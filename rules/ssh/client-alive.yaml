@@ -1,0 +1,96 @@
+id: ssh.client-alive
+version: 1
+title: SSH closes a connection whose client has gone away
+title_ko: SSH가 사라진 클라이언트의 연결을 끊음
+severity: medium
+description: >-
+  Checks two settings of the OpenSSH server together: ClientAliveInterval, how many seconds of silence from the client
+  pass before the server asks whether it is still there, must be from 1 to `max_seconds`; and ClientAliveCountMax, how
+  many of those questions may go unanswered before the server closes the connection, must be from 1 to `max_count`. Only
+  both together make the server close a dead connection: the OpenSSH defaults (an interval of 0, which never asks, and a
+  count of 3) do not, and a count of 0 never closes it (OpenSSH 8.2 and later; older versions closed at the first
+  unanswered question, and a count of 0 fails here too: 1 means the same on every version). The defaults are the same in
+  every OpenSSH version, so a setting the files do not make is taken as its default. On a live host the effective values
+  come from `sshd -T`; in the files a value with a unit (`5m`) cannot be read and the check reports ERROR. A Match block
+  that changes either setting for some users is not looked at.
+description_ko: >-
+  OpenSSH 서버의 두 설정을 함께 확인합니다. 클라이언트가 몇 초 동안 아무 응답이 없으면 서버가 연결이 살아 있는지 물어보는지(ClientAliveInterval)는 1부터
+  `max_seconds` 사이여야 하고, 그 물음에 몇 번까지 응답이 없어도 연결을 유지하는지(ClientAliveCountMax)는 1부터 `max_count` 사이여야 합니다. 둘이 함께
+  맞아야만 서버가 끊긴 연결을 정리합니다. OpenSSH 기본값(한 번도 묻지 않는 간격 0과 횟수 3)으로는 정리하지 않고, 횟수 0이면 연결을 끊지 않습니다(OpenSSH
+  8.2 이상. 그 이전 버전은 첫 번째 무응답에서 끊었지만 여기서는 0도 실패로 봅니다. 1은 모든 버전에서 같은 뜻입니다). 기본값은 모든 OpenSSH 버전에서 같으므로
+  파일이 정하지 않은 설정은 기본값으로 봅니다. 실행 중인 호스트에서는 `sshd -T`가 알려 주는 실제 적용값을 쓰고, 파일에 단위가 붙은 값(`5m`)은 읽을 수 없어
+  ERROR가 됩니다. 일부 사용자에게만 두 설정을 바꾸는 Match 블록은 보지 않습니다.
+rationale: >-
+  A connection whose client went away (a dropped network, a crashed or suspended machine) otherwise stays open on the
+  server with its session, resources and locks. This does not end a session at a terminal that is still running and left
+  unattended: its client keeps answering. That is the shell's idle timeout (TMOUT, accounts.session-timeout-set).
+rationale_ko: >-
+  그러지 않으면 클라이언트가 사라진 연결(끊긴 네트워크, 멈추거나 잠든 컴퓨터)이 세션과 자원, 잠금을 쥔 채 서버에 계속 남습니다. 켜진 채 방치된 터미널의
+  세션은 이것으로 끝나지 않습니다. 그 클라이언트는 계속 응답하기 때문입니다. 그것은 셸의 유휴 시간 제한(TMOUT, accounts.session-timeout-set)이
+  맡습니다.
+remediation: >-
+  Set `ClientAliveInterval 300` and `ClientAliveCountMax 3` (or other values within the limits; their product is how long
+  a dead connection lasts, here 15 minutes) in /etc/ssh/sshd_config (or a file it includes), and reload sshd.
+remediation_ko: >-
+  /etc/ssh/sshd_config(또는 그 파일이 포함하는 파일)에 `ClientAliveInterval 300`과 `ClientAliveCountMax 3`(또는 한도 안의 다른 값. 두 값을
+  곱한 시간만큼 끊긴 연결이 남으며, 이 예에서는 15분입니다)을 설정하고 sshd를 다시 불러오세요.
+applies: >-
+  sshd.present
+params:
+  max_seconds: {type: int, default: 900, stricter: lower, description: Longest silence in seconds before the server checks the client}
+  max_count: {type: int, default: 3, stricter: lower, description: Unanswered checks before the server closes the connection}
+failure: >-
+  The SSH server does not close a connection whose client has gone away within the limits.
+expect: >-
+  int("clientaliveinterval" in sshd.config ? sshd.config.clientaliveinterval.value : "0") >= 1 &&
+  int("clientaliveinterval" in sshd.config ? sshd.config.clientaliveinterval.value : "0") <= params.max_seconds &&
+  int("clientalivecountmax" in sshd.config ? sshd.config.clientalivecountmax.value : "3") >= 1 &&
+  int("clientalivecountmax" in sshd.config ? sshd.config.clientalivecountmax.value : "3") <= params.max_count
+tests:
+  - name: five minutes, three times
+    facts:
+      sshd: {present: true, config: {clientaliveinterval: {value: "300", explicit: true, source: "/etc/ssh/sshd_config:120"}, clientalivecountmax: {value: "3", source: "sshd -T (default)"}}}
+    want: PASS
+  - name: fifteen minutes, once
+    facts:
+      sshd: {present: true, config: {clientaliveinterval: {value: "900", explicit: true}, clientalivecountmax: {value: "1", explicit: true}}}
+    want: PASS
+  - name: the OpenSSH defaults never ask
+    facts:
+      sshd: {present: true, config: {clientaliveinterval: {value: "0", source: "sshd -T (default)"}, clientalivecountmax: {value: "3", source: "sshd -T (default)"}}}
+    want: FAIL
+  - name: asking but never closing
+    facts:
+      sshd: {present: true, config: {clientaliveinterval: {value: "300", explicit: true}, clientalivecountmax: {value: "0", explicit: true}}}
+    want: FAIL
+  - name: an hour is over the limit
+    facts:
+      sshd: {present: true, config: {clientaliveinterval: {value: "3600", explicit: true}, clientalivecountmax: {value: "3", explicit: true}}}
+    want: FAIL
+  - name: ten unanswered questions is too many
+    facts:
+      sshd: {present: true, config: {clientaliveinterval: {value: "300", explicit: true}, clientalivecountmax: {value: "10", explicit: true}}}
+    want: FAIL
+  - name: stricter limits set by parameter
+    params: {max_seconds: 120, max_count: 1}
+    facts:
+      sshd: {present: true, config: {clientaliveinterval: {value: "300", explicit: true}, clientalivecountmax: {value: "3", explicit: true}}}
+    want: FAIL
+  - name: not set in the files of a mounted root is the default, which fails
+    input: absent
+    facts:
+      sshd: {present: true, config: {}}
+    want: FAIL
+  - name: only the interval set, the count is its default
+    facts:
+      sshd: {present: true, config: {clientaliveinterval: {value: "300", explicit: true, source: "/etc/ssh/sshd_config:120"}}}
+    want: PASS
+  - name: a value with a unit from the files cannot be judged
+    input: absent
+    facts:
+      sshd: {present: true, config: {clientaliveinterval: {value: "5m", explicit: true}, clientalivecountmax: {value: "3", explicit: true}}}
+    want: ERROR
+  - name: no SSH server
+    facts:
+      sshd: {present: false}
+    want: NOT_APPLICABLE
