@@ -44,6 +44,7 @@ func TestSysctlFromRealDistributions(t *testing.T) {
 	param(t, s, "net.ipv4.conf.all.rp_filter", "2")
 	param(t, s, "net.ipv4.tcp_syncookies", "")            // only a comment in /etc/sysctl.conf: the kernel's default is not known
 	param(t, s, "net.ipv4.conf.all.accept_redirects", "") // commented out
+	param(t, s, "net.ipv4.conf.all.log_martians", "")     // commented out too
 	param(t, s, "fs.protected_hardlinks", "1")            // from /usr/lib/sysctl.d, the file of a vendor
 	if set := s.Params["kernel.kptr_restrict"]; !set.Explicit || set.Source != "/etc/sysctl.d/10-kernel-hardening.conf:15" {
 		t.Errorf("kptr_restrict = %+v", set)
@@ -128,13 +129,17 @@ func TestSysctlLive(t *testing.T) {
 	m := hostfs.NewMemFS().
 		AddFile("/proc/sys/kernel/kptr_restrict", "1\n", 0o644, 0, 0).
 		AddFile("/proc/sys/net/ipv4/tcp_syncookies", "1\n", 0o644, 0, 0).
-		AddFile("/proc/sys/net/ipv4/conf/all/rp_filter", "2\n", 0o644, 0, 0)
+		AddFile("/proc/sys/net/ipv4/conf/all/rp_filter", "2\n", 0o644, 0, 0).
+		AddFile("/proc/sys/net/ipv4/conf/all/log_martians", "1\n", 0o644, 0, 0).
+		AddFile("/proc/sys/net/ipv4/conf/default/log_martians", "0\n", 0o644, 0, 0)
 	s, complete, _ := sysctlOf(t, m, true)
 	if !complete || !s.Live {
 		t.Fatalf("complete %v live %v", complete, s.Live)
 	}
 	param(t, s, "kernel.kptr_restrict", "1")
 	param(t, s, "net.ipv4.conf.all.rp_filter", "2")
+	param(t, s, "net.ipv4.conf.all.log_martians", "1")
+	param(t, s, "net.ipv4.conf.default.log_martians", "0")
 	param(t, s, "kernel.yama.ptrace_scope", "") // no Yama in this kernel: absent
 	if got := s.Params["kernel.kptr_restrict"]; !got.Explicit || got.Source != "/proc/sys/kernel/kptr_restrict" {
 		t.Errorf("a value the running kernel holds is what it is, not a default: %+v", got)

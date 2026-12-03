@@ -67,6 +67,7 @@ func TestBuiltinContent(t *testing.T) {
 var awaitingProfile = map[string]bool{
 	"ssh.agent-forwarding": true,
 	"ssh.client-alive":     true,
+	"sysctl.log-martians":  true,
 }
 
 // TestRuleFilesAreEmbedded fails on a file under rules/ that go:embed would

@@ -1,0 +1,57 @@
+id: sysctl.log-martians
+version: 1
+title: Packets with impossible source addresses are logged
+title_ko: 있을 수 없는 출발지 주소의 패킷을 기록함
+severity: low
+description: >-
+  Checks net.ipv4.conf.all.log_martians and net.ipv4.conf.default.log_martians, which must both be 1: the kernel then
+  logs "martian" packets, whose source address cannot be right on the interface they came in on (a loopback or
+  reserved address from the network, an address that routing says lives elsewhere). On a running host the values are
+  what the kernel reports; for a mounted root they are what the files of sysctl.d(5) set at boot, and one they do not
+  set cannot be judged. "default" covers the interfaces that appear later.
+description_ko: >-
+  net.ipv4.conf.all.log_martians와 net.ipv4.conf.default.log_martians를 확인하며, 둘 다 1이어야 합니다. 그러면 커널이 "martian" 패킷,
+  즉 들어온 인터페이스에서 나올 수 없는 출발지 주소를 가진 패킷(네트워크에서 온 루프백이나 예약 주소, 라우팅상 다른 쪽에 있어야 할 주소)을 기록합니다.
+  실행 중인 호스트에서는 커널이 알려 주는 값을 쓰고, 마운트한 루트에서는 부팅할 때 sysctl.d(5)의 파일이 정하는 값을 씁니다. 그 파일이 정하지 않은 값은
+  판단할 수 없습니다. "default"는 나중에 생기는 인터페이스에 적용됩니다.
+rationale: >-
+  Martian packets are a sign of spoofing or of a broken network; without a log they are dropped and nobody learns that
+  they arrived.
+rationale_ko: >-
+  martian 패킷은 주소 위조나 잘못된 네트워크 구성의 신호입니다. 기록하지 않으면 조용히 버려져서 그런 패킷이 왔다는 사실을 아무도 모릅니다.
+remediation: >-
+  Set both parameters to 1 in a file of /etc/sysctl.d and apply them with `sysctl --system`. The messages go to the
+  kernel log, so watch its volume on a host that sits on a noisy network.
+remediation_ko: >-
+  /etc/sysctl.d의 파일에서 두 매개변수를 모두 1로 설정하고 `sysctl --system`으로 적용하세요. 기록은 커널 로그로 가므로, 잡음이 많은 네트워크에 있는
+  호스트라면 로그 양을 지켜보세요.
+applies: >-
+  !target.image
+failure: >-
+  The kernel does not log packets with impossible source addresses.
+expect: >-
+  sysctl.params["net.ipv4.conf.all.log_martians"].value == "1" &&
+  sysctl.params["net.ipv4.conf.default.log_martians"].value == "1"
+tests:
+  - name: both logged
+    facts:
+      sysctl: {live: true, params: {"net.ipv4.conf.all.log_martians": {value: "1", source: "/proc/sys/net/ipv4/conf/all/log_martians"}, "net.ipv4.conf.default.log_martians": {value: "1", source: "/proc/sys/net/ipv4/conf/default/log_martians"}}}
+    want: PASS
+  - name: the kernel's default of not logging
+    facts:
+      sysctl: {live: true, params: {"net.ipv4.conf.all.log_martians": {value: "0", source: "/proc/sys/net/ipv4/conf/all/log_martians"}, "net.ipv4.conf.default.log_martians": {value: "0", source: "/proc/sys/net/ipv4/conf/default/log_martians"}}}
+    want: FAIL
+  - name: only all is set, so new interfaces are not logged
+    facts:
+      sysctl: {live: true, params: {"net.ipv4.conf.all.log_martians": {value: "1", source: "/proc/sys/net/ipv4/conf/all/log_martians"}, "net.ipv4.conf.default.log_martians": {value: "0", source: "/proc/sys/net/ipv4/conf/default/log_martians"}}}
+    want: FAIL
+  - name: a container image has no kernel of its own
+    facts:
+      target: {live: false, image: true}
+      sysctl: {live: false, params: {}}
+    want: NOT_APPLICABLE
+  - name: one of them is not set in the files of a mounted root
+    input: absent
+    facts:
+      sysctl: {live: false, params: {"net.ipv4.conf.all.log_martians": {value: "1", source: "/etc/sysctl.d/60-net.conf:3"}}}
+    want: ERROR
