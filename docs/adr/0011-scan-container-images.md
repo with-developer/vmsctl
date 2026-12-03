@@ -66,4 +66,4 @@ save` or `skopeo copy ... oci-archive:` wrote.
 - File capabilities (`security.capability`) are not modeled, so a `cap_setuid` binary is invisible to the
   set-ID checks.
 - Streaming from a registry, zstd layers, directory-form OCI layouts and pushing image scans to the fleet
-  server are later decisions.
+  server are later decisions (directory-form OCI layouts: [ADR 0020](0020-oci-layout-directories.md)).

@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall" //nolint:depguard // a test makes a FIFO; the package itself makes no system call
 	"testing"
 	"time"
 
@@ -631,7 +632,10 @@ func TestOCIDirectoryRefusals(t *testing.T) {
 				}
 			}
 			return append(out, file{name: "index.json/x", body: []byte("{}")})
-		}), "neither manifest.json"},
+		}), "not a regular file"},
+		{"a manifest.json that links out of the directory, next to a good index.json", with(func(files []file) []file {
+			return append(files, file{name: "manifest.json", link: outside})
+		}), "escapes"},
 		{"an empty directory", t.TempDir(), "neither manifest.json"},
 	}
 	for _, tt := range tests {
@@ -655,5 +659,74 @@ func TestOCIDirectoryRefusals(t *testing.T) {
 	})
 	if _, err := Load(context.Background(), dir); err != nil {
 		t.Errorf("a link inside the directory: %v", err)
+	}
+}
+
+// A FIFO in a layout directory is refused before it is opened: opening it would wait for a writer forever (review of #354).
+func TestOCIDirectoryFIFO(t *testing.T) {
+	l := gz(t, layerTar(t, ent{name: "etc/", mode: 0o755}, ent{name: "etc/os-release", body: "ID=debian\n"}))
+	for _, name := range []string{"index.json", "blobs/sha256/" + hexsum(l)} {
+		t.Run(name, func(t *testing.T) {
+			var files []file
+			for _, f := range ociFiles(t, l) {
+				if f.name != name {
+					files = append(files, f)
+				}
+			}
+			dir := layoutDir(t, files...)
+			if err := syscall.Mkfifo(filepath.Join(dir, filepath.FromSlash(name)), 0o644); err != nil {
+				t.Skip("no FIFO here:", err)
+			}
+			done := make(chan error, 1)
+			go func() { _, err := Load(context.Background(), dir); done <- err }()
+			select {
+			case err := <-done:
+				if err == nil || !strings.Contains(err.Error(), "not a regular file") {
+					t.Errorf("err = %v", err)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("the load waits on the FIFO")
+			}
+		})
+	}
+}
+
+// A file that cannot be read is an error, not an absent file (and not a reason to read the other format).
+func TestOCIDirectoryUnreadable(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a file of mode 000")
+	}
+	l := gz(t, layerTar(t, ent{name: "etc/", mode: 0o755}, ent{name: "etc/os-release", body: "ID=debian\n"}))
+	dir := layoutDir(t, ociFiles(t, l)...)
+	if err := os.Chmod(filepath.Join(dir, "index.json"), 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(context.Background(), dir); err == nil || !errors.Is(err, fs.ErrPermission) {
+		t.Errorf("err = %v, want permission denied", err)
+	}
+}
+
+// A layout without a reference is named after its directory, also when it is given as ".".
+func TestOCIDirectoryLabel(t *testing.T) {
+	l := gz(t, layerTar(t, ent{name: "etc/", mode: 0o755}, ent{name: "etc/os-release", body: "ID=debian\n"}))
+	var files []file
+	for _, f := range ociFiles(t, l) {
+		if f.name == "index.json" {
+			f.body = bytes.ReplaceAll(f.body, []byte(`"org.opencontainers.image.ref.name":"app:1"`), []byte(`"x":"y"`))
+		}
+		files = append(files, f)
+	}
+	parent := layoutDir(t)
+	dir := filepath.Join(parent, "myapp")
+	if err := os.Rename(layoutDir(t, files...), dir); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	img, err := Load(context.Background(), ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if img.Label != "myapp" || img.Ref != "" {
+		t.Errorf("label %q ref %q", img.Label, img.Ref)
 	}
 }

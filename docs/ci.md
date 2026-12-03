@@ -45,7 +45,7 @@ failed check ("How to fix"), and the JSON result has it in `remediation`. It is 
 | Input | Meaning |
 |---|---|
 | `image` | An image on the runner, saved with `docker save` and scanned |
-| `image-tar` | A `docker save` or OCI archive to scan |
+| `image-tar` | A `docker save` or OCI archive, or an OCI layout directory, to scan |
 | `root` | A root filesystem mounted or unpacked on the runner |
 | `profile` | The profile, or several separated by spaces (default `kisa-2026`, or the one in `config`) |
 | `pack` | A [policy pack](packs.md) in the repository (a directory of your own checks and profiles); select its profile with `profile` |

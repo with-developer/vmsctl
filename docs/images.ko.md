@@ -52,7 +52,8 @@ vmsctl scan --image-tar app.tar --fail-on high --format sarif --output vmsctl.sa
 
 - `docker save` 아카이브와, 아카이브나 디렉터리에 든 OCI 레이아웃(`index.json`, `blobs/sha256/...`)을 읽습니다. 레이어는
   압축하지 않았거나 gzip이어야 합니다. 아카이브 자체는 일반 tar여야 하므로 `.tar.gz`는 먼저 풀어 주세요. 디렉터리에서는
-  그 디렉터리를 통해 일반 파일만 읽으며, 디렉터리 밖으로 나가는 이름이나 심볼릭 링크는 거부합니다.
+  그 디렉터리를 통해 일반 파일만 읽으며, 디렉터리 밖으로 나가는 이름이나 심볼릭 링크는 거부합니다(하드 링크는 디렉터리의
+  파일로 다루며, 읽은 내용은 그대로 다이제스트로 확인합니다).
 - 아카이브 하나에는 이미지 하나, 플랫폼 하나만 담아야 합니다. 이미지가 여러 개 들었거나 멀티 플랫폼 인덱스인
   아카이브는 거부합니다. `docker save --platform linux/amd64`나 `skopeo copy --override-arch`로 하나만 저장하세요.
 - `linux` 이미지만 읽습니다. zstd, xz, bzip2 레이어는 건너뛰지 않고 안내 메시지와 함께 거부합니다. 아카이브에

@@ -77,5 +77,5 @@ on the trend for the days controls got worse or were fixed, a remediation page, 
 ## Later
 
 - CIS mapping overlays (control IDs only); packs in the agents, packs as a signed bundle or from a registry.
-- More distros (SUSE); scanning an image straight from a registry, zstd layers, an OCI layout directory (#164), an Alpine package reader (#165).
+- More distros (SUSE); scanning an image straight from a registry, zstd layers, an Alpine package reader (#165).
 - Notifications beyond the webhook.

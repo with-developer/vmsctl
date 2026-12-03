@@ -46,7 +46,7 @@ jobs:
 | 입력 | 의미 |
 |---|---|
 | `image` | 러너에 있는 이미지입니다. `docker save`로 저장해 점검합니다 |
-| `image-tar` | 점검할 `docker save` 또는 OCI 아카이브 |
+| `image-tar` | 점검할 `docker save` 또는 OCI 아카이브, 또는 OCI 레이아웃 디렉터리 |
 | `root` | 러너에 마운트했거나 풀어 둔 루트 파일시스템 |
 | `profile` | 프로파일. 공백으로 구분해 여러 개를 줄 수 있습니다(기본값은 `kisa-2026`이고, `config`에 지정했다면 그 값) |
 | `pack` | 저장소에 있는 [정책 팩](packs.ko.md)(직접 만든 점검과 프로파일이 든 디렉터리). 팩의 프로파일은 `profile`로 고릅니다 |

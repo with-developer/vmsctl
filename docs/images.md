@@ -47,7 +47,8 @@ Some images cannot be judged and are refused or report `ERROR`:
 
 - `docker save` archives, and OCI layouts (`index.json`, `blobs/sha256/...`) in an archive or a directory, with
   layers uncompressed or gzip. The archive itself must be a plain tar: unpack a `.tar.gz` first. In a directory, only
-  its regular files are read, through the directory: a name or a symbolic link that leads out of it is refused.
+  its regular files are read, through the directory: a name or a symbolic link that leads out of it is refused (a
+  hard link is a file of the directory; what is read is still checked against the digests).
 - One image, for one platform, per archive. An archive that holds several images or a multi-platform
   index is refused: save one (`docker save --platform linux/amd64`, or `skopeo copy --override-arch`).
 - Only `linux` images. zstd, xz and bzip2 layers are refused with a message, not skipped; layers that

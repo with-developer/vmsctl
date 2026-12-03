@@ -98,7 +98,11 @@ func loadDir(ctx context.Context, dir string) (*Image, error) {
 		return nil, err
 	}
 	defer root.Close()
-	return build(ctx, layout{root: root}, path.Base(filepath.ToSlash(filepath.Clean(dir))))
+	label := filepath.Base(dir)
+	if abs, err := filepath.Abs(dir); err == nil { // "." names the directory it is
+		label = filepath.Base(abs)
+	}
+	return build(ctx, layout{root: root}, label)
 }
 
 // build reads the plan of the image from src and applies its layers.
@@ -113,7 +117,7 @@ func build(ctx context.Context, src source, fallbackLabel string) (*Image, error
 		b.BeginLayer()
 		r, err := src.open(l.name)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("layer %d (%q): %w", i+1, l.name, err)
 		}
 		var diff string
 		if i < len(p.diffIDs) {
@@ -134,7 +138,9 @@ func build(ctx context.Context, src source, fallbackLabel string) (*Image, error
 
 // source is where the files of an image are: the entries of an archive, or the files of a directory.
 type source interface {
-	has(name string) bool                    // a file of that name exists (after links that stay inside)
+	// has says whether an entry of that name is there, whatever it is: reading it then says what is wrong with it, so that a
+	// manifest.json that cannot be read refuses the scan instead of letting index.json be read in its place.
+	has(name string) (bool, error)
 	read(name string) ([]byte, error)        // a small file: a manifest, a configuration (up to maxJSON)
 	open(name string) (io.ReadCloser, error) // a layer
 }
@@ -145,9 +151,9 @@ type archive struct {
 	idx map[string]outerEntry
 }
 
-func (a archive) has(name string) bool {
-	_, _, err := resolveOuter(a.idx, name)
-	return err == nil
+func (a archive) has(name string) (bool, error) {
+	_, ok := a.idx[name]
+	return ok, nil
 }
 
 func (a archive) read(name string) ([]byte, error) { return readOuter(a.f, a.idx, name) }
@@ -165,10 +171,18 @@ type layout struct {
 	root *os.Root
 }
 
-// regular opens name if it is a regular file.
+// regular opens name if it is a regular file. The type is checked before the file is opened (opening a FIFO would wait for a
+// writer, forever) and again on what was opened, which must be the same file.
 func (l layout) regular(name string) (*os.File, int64, error) {
 	if name == "" || strings.HasPrefix(name, "/") || strings.Contains(name, "\x00") {
 		return nil, 0, fmt.Errorf("%q is not a file of the directory", name)
+	}
+	before, err := l.root.Stat(name)
+	if err != nil {
+		return nil, 0, fmt.Errorf("%q: %w", name, err)
+	}
+	if !before.Mode().IsRegular() {
+		return nil, 0, fmt.Errorf("%q is not a regular file", name)
 	}
 	f, err := l.root.Open(name)
 	if err != nil {
@@ -179,20 +193,23 @@ func (l layout) regular(name string) (*os.File, int64, error) {
 		_ = f.Close()
 		return nil, 0, err
 	}
-	if !fi.Mode().IsRegular() {
+	if !fi.Mode().IsRegular() || !os.SameFile(before, fi) {
 		_ = f.Close()
-		return nil, 0, fmt.Errorf("%q is not a regular file", name)
+		return nil, 0, fmt.Errorf("%q changed while it was opened", name)
 	}
 	return f, fi.Size(), nil
 }
 
-func (l layout) has(name string) bool {
-	f, _, err := l.regular(name)
-	if err != nil {
-		return false
+// has is true for any entry of that name, a link (in or out) or anything else: only "no such file" is absent.
+func (l layout) has(name string) (bool, error) {
+	_, err := l.root.Lstat(name)
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.Is(err, fs.ErrNotExist):
+		return false, nil
 	}
-	_ = f.Close()
-	return true
+	return false, fmt.Errorf("%q: %w", name, err)
 }
 
 func (l layout) read(name string) ([]byte, error) {
@@ -353,8 +370,16 @@ type imageConfig struct {
 func readPlan(src source, fallbackLabel string) (*plan, error) {
 	var p plan
 	var configName string
+	hasManifest, err := src.has("manifest.json")
+	if err != nil {
+		return nil, err
+	}
+	hasIndex, err := src.has("index.json")
+	if err != nil {
+		return nil, err
+	}
 	switch {
-	case src.has("manifest.json"):
+	case hasManifest:
 		raw, err := src.read("manifest.json")
 		if err != nil {
 			return nil, err
@@ -388,7 +413,7 @@ func readPlan(src source, fallbackLabel string) (*plan, error) {
 			}
 			p.layers = append(p.layers, ref)
 		}
-	case src.has("index.json"):
+	case hasIndex:
 		if err := readOCI(src, &p, &configName, fallbackLabel); err != nil {
 			return nil, err
 		}
@@ -396,12 +421,10 @@ func readPlan(src source, fallbackLabel string) (*plan, error) {
 		return nil, errors.New("this is not an image archive: it has neither manifest.json (docker save) nor index.json (OCI)")
 	}
 	p.label = sanitizeLabel(p.label)
-	for _, l := range p.layers {
-		r, err := src.open(l.name) // with the reason: not in the archive, a link out of the directory, not a file
-		if err != nil {
-			return nil, fmt.Errorf("a layer is missing or cannot be read: %w", err)
+	for _, l := range p.layers { // a missing layer is said before any is read; one that cannot be read, when it is
+		if ok, err := src.has(l.name); err != nil || !ok {
+			return nil, fmt.Errorf("a layer is missing from the image: %q", l.name)
 		}
-		_ = r.Close()
 	}
 	if configName == "" {
 		return nil, errors.New("the image has no configuration")
