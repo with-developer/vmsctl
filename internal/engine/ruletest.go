@@ -33,7 +33,7 @@ func (f TestFailure) Error() string {
 var testUsers = []struct {
 	name string
 	id   int64
-}{{"root", 0}, {"bin", 1}, {"daemon", 2}, {"sys", 3}, {"adm", 4}, {"user", 1000}}
+}{{"root", 0}, {"bin", 1}, {"daemon", 2}, {"sys", 3}, {"adm", 4}, {"ssh_keys", 993}, {"user", 1000}}
 
 // RunRuleTests runs the tests embedded in every check (ADR 0006 §9) and
 // returns the cases that failed. Each case evaluates the check against the

@@ -1,0 +1,68 @@
+id: files.ssh-host-keys-perms
+version: 1
+title: The SSH server's private host keys are not readable by others
+title_ko: SSH 서버의 개인 호스트 키를 다른 사용자가 읽을 수 없음
+severity: high
+description: >-
+  Checks that each private host key of the OpenSSH server (/etc/ssh/ssh_host_*_key, not the .pub files) is owned by root,
+  belongs to the group root or ssh_keys, and has mode 0640 or stricter, so that no other user can read it. The group
+  ssh_keys may read because Red Hat family systems ship the keys as 0640 with that group (for ssh-keysign); any other
+  group may not, and others never. Only the keys' metadata is read, never their contents. A host without any host key
+  (no SSH server, or an image whose keys are made at first boot) is not applicable.
+description_ko: >-
+  OpenSSH 서버의 개인 호스트 키(/etc/ssh/ssh_host_*_key, .pub 파일 제외)마다 root가 소유하고, 그룹이 root나 ssh_keys이며, 모드가 0640 또는
+  더 엄격해서 다른 사용자가 읽을 수 없는지 확인합니다. Red Hat 계열은 키를 ssh_keys 그룹의 0640으로 배포하므로(ssh-keysign용) 그 그룹은 읽어도
+  됩니다. 다른 그룹은 안 되고, 기타 사용자는 절대 안 됩니다. 키의 메타데이터만 보고 내용은 읽지 않습니다. 호스트 키가 하나도 없는 호스트(SSH 서버가
+  없거나, 처음 부팅할 때 키를 만드는 이미지)에는 해당하지 않습니다.
+rationale: >-
+  Whoever reads a private host key can pretend to be this server: clients that trust it would log in to an impostor
+  without a warning.
+rationale_ko: >-
+  개인 호스트 키를 읽은 사람은 이 서버인 척할 수 있습니다. 이 서버를 믿는 클라이언트는 경고 없이 가짜 서버에 로그인하게 됩니다.
+remediation: >-
+  Run `chown root:root` and `chmod 600` on each listed key (or `chown root:ssh_keys` and `chmod 640` on Red Hat family
+  systems). If a key may have been read by someone else, make new host keys and tell the clients that the server's key
+  changed.
+remediation_ko: >-
+  나열된 키마다 `chown root:root`와 `chmod 600`을 실행하세요(Red Hat 계열은 `chown root:ssh_keys`와 `chmod 640`). 다른 사람이 키를 읽었을
+  수 있다면 호스트 키를 새로 만들고, 서버 키가 바뀌었다고 클라이언트에 알리세요.
+file:
+  paths: [/etc/ssh/ssh_host_*_key]
+  owner: [root]
+  group: [root, ssh_keys]
+  mode: "0640"
+  missing: not_applicable
+  no_match: not_applicable
+tests:
+  - name: root only
+    files:
+      /etc/ssh/ssh_host_ed25519_key: {mode: "0600"}
+      /etc/ssh/ssh_host_rsa_key: {mode: "0600"}
+    want: PASS
+  - name: the Red Hat family default
+    files:
+      /etc/ssh/ssh_host_ed25519_key: {mode: "0640", group: ssh_keys}
+      /etc/ssh/ssh_host_ecdsa_key: {mode: "0640", group: ssh_keys}
+    want: PASS
+  - name: readable by everyone
+    files:
+      /etc/ssh/ssh_host_ed25519_key: {mode: "0600"}
+      /etc/ssh/ssh_host_rsa_key: {mode: "0644"}
+    want: FAIL
+  - name: readable by another group
+    files:
+      /etc/ssh/ssh_host_ed25519_key: {mode: "0640", group: adm}
+    want: FAIL
+  - name: owned by another user
+    files:
+      /etc/ssh/ssh_host_ed25519_key: {mode: "0600", owner: user}
+    want: FAIL
+  - name: no host key at all
+    files:
+      /etc/ssh/sshd_config: {mode: "0644"}
+    want: NOT_APPLICABLE
+  - name: the directory cannot be read
+    input: unavailable
+    files:
+      /etc/ssh: {type: dir, mode: "0700", error: permission}
+    want: ERROR
