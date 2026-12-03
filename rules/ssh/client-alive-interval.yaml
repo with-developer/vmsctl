@@ -1,0 +1,69 @@
+id: ssh.client-alive-interval
+version: 1
+title: SSH checks that an idle client is still there
+title_ko: SSH가 응답 없는 클라이언트를 확인함
+severity: medium
+description: >-
+  Checks the global ClientAliveInterval setting of the OpenSSH server: how many seconds of silence from the client pass
+  before the server asks whether it is still there. It must be more than 0 and at most `max_seconds`. The OpenSSH default
+  of 0 never asks, so a connection whose client went away (a closed laptop, a dropped network) stays open on the server.
+  On a live host the effective value comes from `sshd -T`.
+description_ko: >-
+  OpenSSH 서버의 전역 ClientAliveInterval 설정, 즉 클라이언트가 몇 초 동안 아무 응답이 없으면 서버가 연결이 살아 있는지 물어보는지를 확인합니다.
+  0보다 크고 `max_seconds` 이하여야 합니다. OpenSSH 기본값 0은 한 번도 묻지 않으므로, 클라이언트가 사라진 연결(덮어 둔 노트북, 끊긴 네트워크)이 서버에
+  계속 열려 있습니다. 실행 중인 호스트에서는 `sshd -T`가 알려 주는 실제 적용값을 씁니다.
+rationale: >-
+  An abandoned session that stays open is a logged-in shell waiting for whoever reaches the client next, and it keeps
+  resources and locks on the server.
+rationale_ko: >-
+  버려진 채 열려 있는 세션은 그 클라이언트에 다음으로 손이 닿는 사람을 기다리는, 이미 로그인된 셸입니다. 서버의 자원과 잠금도 계속 붙잡고 있습니다.
+remediation: >-
+  Set `ClientAliveInterval 300` (or another value from 1 to the limit, such as 900) in /etc/ssh/sshd_config (or a file it
+  includes) and reload sshd. Together with ClientAliveCountMax it decides how long an unanswered connection lasts.
+remediation_ko: >-
+  /etc/ssh/sshd_config(또는 그 파일이 포함하는 파일)에 `ClientAliveInterval 300`(또는 1부터 한도 사이의 값, 예를 들어 900)을 설정하고 sshd를
+  다시 불러오세요. ClientAliveCountMax와 함께 응답 없는 연결이 얼마나 유지될지를 정합니다.
+applies: >-
+  sshd.present
+params:
+  max_seconds: {type: int, default: 900, stricter: lower, description: Longest silence in seconds before the server checks the client}
+setting:
+  fact: sshd.config.clientaliveinterval
+  range: {min: 1, max: params.max_seconds}
+  absent: default
+tests:
+  - name: five minutes
+    facts:
+      sshd: {present: true, config: {clientaliveinterval: {value: "300", explicit: true, source: "/etc/ssh/sshd_config:120"}}}
+    want: PASS
+  - name: fifteen minutes, the default limit
+    facts:
+      sshd: {present: true, config: {clientaliveinterval: {value: "900", explicit: true, source: "/etc/ssh/sshd_config.d/50-hardening.conf:2"}}}
+    want: PASS
+  - name: the OpenSSH default of zero never checks
+    facts:
+      sshd: {present: true, config: {clientaliveinterval: {value: "0", source: "sshd -T (default)"}}}
+    want: FAIL
+  - name: an hour is over the limit
+    facts:
+      sshd: {present: true, config: {clientaliveinterval: {value: "3600", explicit: true, source: "/etc/ssh/sshd_config:120"}}}
+    want: FAIL
+  - name: a stricter limit set by parameter
+    params: {max_seconds: 120}
+    facts:
+      sshd: {present: true, config: {clientaliveinterval: {value: "300", explicit: true, source: "/etc/ssh/sshd_config:120"}}}
+    want: FAIL
+  - name: a value with a unit from the files cannot be judged
+    input: absent
+    facts:
+      sshd: {present: true, config: {clientaliveinterval: {value: "5m", explicit: true, source: "/etc/ssh/sshd_config:120"}}}
+    want: ERROR
+  - name: no SSH server
+    facts:
+      sshd: {present: false}
+    want: NOT_APPLICABLE
+  - name: the default is unknown on a mounted root
+    input: absent
+    facts:
+      sshd: {present: true, config: {}}
+    want: ERROR

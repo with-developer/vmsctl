@@ -1,0 +1,67 @@
+id: ssh.client-alive-count-max
+version: 1
+title: SSH closes a connection whose client stops answering
+title_ko: SSH가 응답하지 않는 클라이언트의 연결을 끊음
+severity: medium
+description: >-
+  Checks the global ClientAliveCountMax setting of the OpenSSH server: how many of its checks (every ClientAliveInterval
+  seconds) the client may leave unanswered before the server closes the connection. It must be at least 1 and at most
+  `max_count`. 0 means the server never closes the connection for that reason (OpenSSH 8.2 and later). On a live host the
+  effective value comes from `sshd -T`, so the default of the installed version (3) counts.
+description_ko: >-
+  OpenSSH 서버의 전역 ClientAliveCountMax 설정, 즉 서버의 확인(ClientAliveInterval초마다)에 클라이언트가 몇 번까지 응답하지 않아도 되는지를
+  확인합니다. 이 횟수를 넘으면 서버가 연결을 끊습니다. 1 이상 `max_count` 이하여야 합니다. 0이면 이 이유로는 연결을 끊지 않습니다(OpenSSH 8.2
+  이상). 실행 중인 호스트에서는 `sshd -T`가 알려 주는 실제 적용값을 쓰므로 설치된 버전의 기본값(3)도 반영됩니다.
+rationale: >-
+  The server should give up on a client that no longer answers instead of keeping its session open indefinitely.
+rationale_ko: >-
+  더 이상 응답하지 않는 클라이언트의 세션은 언제까지나 열어 두지 말고 서버가 정리해야 합니다.
+remediation: >-
+  Set `ClientAliveCountMax 3` (or less, at least 1) in /etc/ssh/sshd_config (or a file it includes) and reload sshd.
+  With ClientAliveInterval it decides how long an unanswered connection lasts: 300 seconds × 3 is 15 minutes.
+remediation_ko: >-
+  /etc/ssh/sshd_config(또는 그 파일이 포함하는 파일)에 `ClientAliveCountMax 3`(또는 그보다 작고 1 이상인 값)을 설정하고 sshd를 다시 불러오세요.
+  ClientAliveInterval과 함께 응답 없는 연결이 얼마나 유지될지를 정합니다. 300초 × 3이면 15분입니다.
+applies: >-
+  sshd.present
+params:
+  max_count: {type: int, default: 3, stricter: lower, description: Unanswered checks before the server closes the connection}
+setting:
+  fact: sshd.config.clientalivecountmax
+  range: {min: 1, max: params.max_count}
+  absent: default
+tests:
+  - name: the OpenSSH default of three
+    facts:
+      sshd: {present: true, config: {clientalivecountmax: {value: "3", source: "sshd -T (default)"}}}
+    want: PASS
+  - name: one
+    facts:
+      sshd: {present: true, config: {clientalivecountmax: {value: "1", explicit: true, source: "/etc/ssh/sshd_config:121"}}}
+    want: PASS
+  - name: zero never closes the connection
+    facts:
+      sshd: {present: true, config: {clientalivecountmax: {value: "0", explicit: true, source: "/etc/ssh/sshd_config:121"}}}
+    want: FAIL
+  - name: ten unanswered checks is too many
+    facts:
+      sshd: {present: true, config: {clientalivecountmax: {value: "10", explicit: true, source: "/etc/ssh/sshd_config:121"}}}
+    want: FAIL
+  - name: a stricter limit set by parameter
+    params: {max_count: 1}
+    facts:
+      sshd: {present: true, config: {clientalivecountmax: {value: "3", source: "sshd -T (default)"}}}
+    want: FAIL
+  - name: a value that is not a number cannot be judged
+    facts:
+      sshd: {present: true, config: {clientalivecountmax: {value: "few", explicit: true}}}
+    want: ERROR
+  - name: no SSH server
+    facts:
+      sshd: {present: false}
+    want: NOT_APPLICABLE
+  - name: the default is unknown on a mounted root
+    input: absent
+    facts:
+      sshd: {present: true, config: {}}
+    want: ERROR
