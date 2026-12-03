@@ -1,4 +1,4 @@
-<!-- translated from README.md @ 5eb28a0 -->
+<!-- translated from README.md @ 599fb52 -->
 # vmsctl
 
 [![CI](https://github.com/with-developer/vmsctl/actions/workflows/ci.yml/badge.svg)](https://github.com/with-developer/vmsctl/actions/workflows/ci.yml)
