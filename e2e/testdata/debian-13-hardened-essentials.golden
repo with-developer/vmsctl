@@ -1,9 +1,9 @@
 os: Debian GNU/Linux 13 (trixie) (id debian, version 13, family debian, supported true)
-profile essentials revision 7: MANUAL 2 PASS 22 (and 2 controls of the kernel of the host) (and 3 controls of the firewall, updates and access control of a host)
+profile essentials revision 8: MANUAL 2 PASS 24 (and 3 controls of the kernel of the host) (and 3 controls of the firewall, updates and access control of a host)
 
 ES-01 PASS
   ssh.permit-root-login PASS
-    - "no" (explicit); expected one of [no]  [/etc/ssh/sshd_config:10]
+    - "no" (explicit); expected one of [no]  [/etc/ssh/sshd_config:12]
   ssh.match-permit-root-login PASS
 
 ES-02 PASS
@@ -69,7 +69,7 @@ ES-09 PASS
     - pam.lockout.login.settings.deny = "5" (explicit)  [/etc/security/faillock.conf:1]
     - pam.lockout.sshd.enforced = true
     - pam.lockout.sshd.settings.deny = "5" (explicit)  [/etc/security/faillock.conf:1]
-    - sshd.config.usepam = "yes" (explicit)  [/etc/ssh/sshd_config:97]
+    - sshd.config.usepam = "yes" (explicit)  [/etc/ssh/sshd_config:99]
     - sshd.present = true
 
 ES-10 PASS
@@ -218,10 +218,25 @@ ES-27 PASS
 
 ES-28 PASS
   ssh.weak-algorithms PASS
-    - sshd.config.ciphers = "aes256-ctr,aes192-ctr,aes128-ctr" (explicit)  [/etc/ssh/sshd_config:7]
-    - sshd.config.kexalgorithms = "curve25519-sha256@libssh.org,diffie-hellman-group-exchange-sha256" (explicit)  [/etc/ssh/sshd_config:9]
-    - sshd.config.macs = "hmac-sha2-512,hmac-sha2-256" (explicit)  [/etc/ssh/sshd_config:8]
+    - sshd.config.ciphers = "aes256-ctr,aes192-ctr,aes128-ctr" (explicit)  [/etc/ssh/sshd_config:9]
+    - sshd.config.kexalgorithms = "curve25519-sha256@libssh.org,diffie-hellman-group-exchange-sha256" (explicit)  [/etc/ssh/sshd_config:11]
+    - sshd.config.macs = "hmac-sha2-512,hmac-sha2-256" (explicit)  [/etc/ssh/sshd_config:10]
 
 ES-29 PASS
   ssh.log-level PASS
     - sshd.config.loglevel = "INFO" (default)  [sshd -T (default)]
+
+ES-30 PASS
+  ssh.client-alive PASS
+    - sshd.config.clientalivecountmax = "3" (explicit)  [/etc/ssh/sshd_config:8]
+    - sshd.config.clientaliveinterval = "300" (explicit)  [/etc/ssh/sshd_config:7]
+
+ES-31 (the kernel of the host)
+  sysctl.log-martians
+
+ES-32 PASS
+  files.ssh-host-keys-perms PASS
+    - /etc/ssh/ssh_host_ecdsa_key: root:root 0600  [/etc/ssh/ssh_host_ecdsa_key]
+    - /etc/ssh/ssh_host_ed25519_key: root:root 0600  [/etc/ssh/ssh_host_ed25519_key]
+    - /etc/ssh/ssh_host_key: does not exist  [/etc/ssh/ssh_host_key]
+    - /etc/ssh/ssh_host_rsa_key: root:root 0600  [/etc/ssh/ssh_host_rsa_key]

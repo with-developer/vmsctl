@@ -3,7 +3,7 @@ profile kisa-2026 revision 15: MANUAL 11 PASS 36 NOT_APPLICABLE 20
 
 U-01 PASS
   ssh.permit-root-login PASS
-    - "no" (explicit); expected one of [no]  [/etc/ssh/sshd_config:10]
+    - "no" (explicit); expected one of [no]  [/etc/ssh/sshd_config:12]
   ssh.match-permit-root-login PASS
   services.review-remote-root-login NOT_APPLICABLE: applies is false: services.started.exists(s, s.service in ["telnet", "telnetd", "rlogin", "rlogind", "krlogind", "ktelnet", "ktelnetd"] || (s.service == "login" && s.kind in ["inetd", "xinetd"]) || s.program.matches("/((in\\.)?(telnetd|rlogind)|k(telnetd|rlogind))$"))
     - services.started = [{apt-daily-upgrade apt-daily-upgrade.timer unit /usr/lib/apt/apt.systemd.daily /etc/systemd/system/timers.target.wants/apt-daily-upgrade.timer}, {apt-daily apt-daily.timer unit /usr/lib/apt/apt.systemd.daily /etc/systemd/system/timers.target.wants/apt-daily.timer}, {chrony chrony…
@@ -43,7 +43,7 @@ U-03 PASS
     - pam.lockout.login.settings.deny = "5" (explicit)  [/etc/security/faillock.conf:1]
     - pam.lockout.sshd.enforced = true
     - pam.lockout.sshd.settings.deny = "5" (explicit)  [/etc/security/faillock.conf:1]
-    - sshd.config.usepam = "yes" (explicit)  [/etc/ssh/sshd_config:95]
+    - sshd.config.usepam = "yes" (explicit)  [/etc/ssh/sshd_config:97]
     - sshd.present = true
 
 U-04 PASS

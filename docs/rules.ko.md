@@ -6,7 +6,7 @@
 ([ADR 0006](adr/0006-rule-format-evaluation-results.md), 영어). 점검 항목 ID는 기준 문서에서 오고, 제목과 설명은 vmsctl이 직접 쓴 것입니다.
 매개변수는 [vmsctl.yaml](configuration.ko.md)에서 더 엄격하게 바꿀 수 있습니다. 영어판은 [rules.md](rules.md)입니다.
 
-## essentials (리비전 7)
+## essentials (리비전 8)
 
 vmsctl 에센셜 — 리눅스 서버를 위한 간추린 보안 강화 기준
 
@@ -41,6 +41,9 @@ vmsctl 에센셜 — 리눅스 서버를 위한 간추린 보안 강화 기준
 | ES-27 | 중간 | 필요하지 않으면 인쇄와 네트워크 검색이 꺼져 있음 | [`services.no-print-discovery`](#servicesno-print-discovery) |
 | ES-28 | 중간 | SSH가 깨진 암호, MAC, 키 교환 알고리즘을 제공하지 않음 | [`ssh.weak-algorithms`](#sshweak-algorithms) |
 | ES-29 | 중간 | SSH가 누가 로그인하는지 기록함 | [`ssh.log-level`](#sshlog-level) |
+| ES-30 | 중간 | SSH가 사라진 클라이언트의 연결을 끊음 | [`ssh.client-alive`](#sshclient-alive) |
+| ES-31 | 낮음 | 있을 수 없는 출발지 주소의 패킷을 기록함 | [`sysctl.log-martians`](#sysctllog-martians) |
+| ES-32 | 높음 | SSH 서버의 개인 호스트 키를 다른 사용자가 읽을 수 없음 | [`files.ssh-host-keys-perms`](#filesssh-host-keys-perms) |
 
 ### 점검
 
@@ -360,6 +363,16 @@ hosts.equiv와 root의 .rhosts는 root 소유, 비공개 — 심각도 높음, �
 
 **조치 방법.** `chown root /etc/shadow`와 `chmod 400 /etc/shadow`를 실행하세요.
 
+#### `files.ssh-host-keys-perms`
+
+SSH 서버의 개인 호스트 키를 다른 사용자가 읽을 수 없음 — 심각도 높음, 파일의 메타데이터를 읽습니다.
+
+OpenSSH 서버의 개인 호스트 키(/etc/ssh/ssh_host_*_key와 예전 프로토콜 1 키 /etc/ssh/ssh_host_key. .pub 파일 제외)마다 root가 소유하고 모드가 0640 또는 더 엄격하며, 그룹 권한은 ssh_keys 그룹에만 있는지 확인합니다. Red Hat 계열은 키를 그 그룹의 0640으로 배포합니다(ssh-keysign용). 그래서 0600은 그룹이 무엇이든 통과하고, 0640은 ssh_keys일 때만 통과하며(root 그룹이어도 안 됨), 기타 사용자는 절대 읽을 수 없어야 합니다. 키의 메타데이터만 보고 내용은 읽지 않습니다. HostKey 줄이 다른 곳에 둔 키, ssh_keys 그룹의 구성원(아무도 없어야 합니다), ACL은 보지 않습니다. 호스트 키가 하나도 없는 호스트(SSH 서버가 없거나, 처음 부팅할 때 키를 만드는 이미지)에는 해당하지 않습니다.
+
+**이유.** 개인 호스트 키를 읽은 사람은 이 서버인 척할 수 있습니다. 이 서버를 믿는 클라이언트는 경고 없이 가짜 서버에 로그인하게 됩니다.
+
+**조치 방법.** 나열된 키마다 `chown root:root`와 `chmod 600`을 실행하세요(Red Hat 계열은 `chown root:ssh_keys`와 `chmod 640`). 다른 사람이 키를 읽었을 수 있다면 호스트 키를 새로 만들고, 서버 키가 바뀌었다고 클라이언트에 알리세요.
+
 #### `files.startup-scripts`
 
 시작 스크립트와 유닛은 root 소유, 다른 사용자 쓰기 금지 — 심각도 높음, 파일의 메타데이터를 읽습니다.
@@ -519,6 +532,21 @@ chrony, ntpd, ntpsec, systemd-timesyncd 중 하나가 (유닛이나 init 스크�
 **이유.** 시계가 어긋난 호스트들의 로그는 서로 맞춰 볼 수 없고, 시간에 의존하는 프로토콜이 실패합니다.
 
 **조치 방법.** 시각 동기화 서비스를 켜세요(`systemctl enable --now chronyd`).
+
+#### `ssh.client-alive`
+
+SSH가 사라진 클라이언트의 연결을 끊음 — 심각도 중간, 식을 평가합니다.
+
+OpenSSH 서버의 두 설정을 함께 확인합니다. 클라이언트가 몇 초 동안 아무 응답이 없으면 서버가 연결이 살아 있는지 물어보는지(ClientAliveInterval)는 1부터 `max_seconds` 사이여야 하고, 그 물음에 몇 번까지 응답이 없어도 연결을 유지하는지(ClientAliveCountMax)는 1부터 `max_count` 사이여야 합니다. 둘이 함께 맞아야만 서버가 끊긴 연결을 정리합니다. OpenSSH 기본값(한 번도 묻지 않는 간격 0과 횟수 3)으로는 정리하지 않고, 횟수 0이면 연결을 끊지 않습니다(OpenSSH 8.2 이상. 그 이전 버전은 첫 번째 무응답에서 끊었지만 여기서는 0도 실패로 봅니다. 1은 모든 버전에서 같은 뜻입니다). 기본값은 모든 OpenSSH 버전에서 같으므로 파일이 정하지 않은 설정은 기본값으로 봅니다. 실행 중인 호스트에서는 `sshd -T`가 알려 주는 실제 적용값을 쓰고, 파일에 단위가 붙은 값(`5m`)은 읽을 수 없어 ERROR가 됩니다. 일부 사용자에게만 두 설정을 바꾸는 Match 블록은 보지 않습니다.
+
+**이유.** 그러지 않으면 클라이언트가 사라진 연결(끊긴 네트워크, 멈추거나 잠든 컴퓨터)이 세션과 자원, 잠금을 쥔 채 서버에 계속 남습니다. 켜진 채 방치된 터미널의 세션은 이것으로 끝나지 않습니다. 그 클라이언트는 계속 응답하기 때문입니다. 그것은 셸의 유휴 시간 제한(TMOUT, accounts.session-timeout-set)이 맡습니다.
+
+**조치 방법.** /etc/ssh/sshd_config(또는 그 파일이 포함하는 파일)에 `ClientAliveInterval 300`과 `ClientAliveCountMax 3`(또는 한도 안의 다른 값. 두 값을 곱한 시간만큼 끊긴 연결이 남으며, 이 예에서는 15분입니다)을 설정하고 sshd를 다시 불러오세요.
+
+**매개변수** (설명은 영어).
+
+- `max_count` (int, 기본값 `3`, 더 낮을수록 엄격): Unanswered checks before the server closes the connection
+- `max_seconds` (int, 기본값 `900`, 더 낮을수록 엄격): Longest silence in seconds before the server checks the client
 
 #### `ssh.hostbased-authentication`
 
@@ -711,6 +739,16 @@ net.ipv4.conf.all.accept_redirects, net.ipv4.conf.default.accept_redirects, net.
 **이유.** /proc과 로그에 커널 주소가 보이면 공격자가 커널의 주소 무작위화를 무력화하는 데 쓸 수 있습니다.
 
 **조치 방법.** /etc/sysctl.d의 파일에 `kernel.kptr_restrict = 1`(또는 2)를 설정하고 `sysctl --system`으로 적용하세요.
+
+#### `sysctl.log-martians`
+
+있을 수 없는 출발지 주소의 패킷을 기록함 — 심각도 낮음, 식을 평가합니다.
+
+net.ipv4.conf.all.log_martians가 켜져 있는지(0이 아닌지) 확인합니다. 그러면 커널이 "martian" 패킷, 즉 들어온 인터페이스에서 나올 수 없는 출발지 주소를 가진 패킷(네트워크에서 온 루프백이나 예약 주소. 역방향 경로 필터가 켜져 있으면(sysctl.rp-filter) 라우팅상 다른 쪽에 있어야 할 주소도)을 기록합니다. 커널은 "all"이나 그 인터페이스 자체 설정 중 하나라도 켜져 있으면 기록하므로, "all"이 지금 있는 인터페이스와 나중에 생기는 인터페이스를 모두 덮습니다. net.ipv4.conf.default.log_martians만으로는 그렇지 않습니다. 실행 중인 호스트에서는 커널이 알려 주는 값을 쓰고, 마운트한 루트에서는 부팅할 때 sysctl.d(5)의 파일이 정하는 값을 쓰며, 그 파일이 정하지 않으면 모든 커널의 기본값인 0으로 봅니다. 파일에 와일드카드 줄(net.ipv4.conf.*.log_martians)이 있으면 거기서는 값을 정할 수 없어 ERROR입니다.
+
+**이유.** martian 패킷은 주소 위조나 잘못된 네트워크 구성의 신호입니다. 기록하지 않으면 조용히 버려져서 그런 패킷이 왔다는 사실을 아무도 모릅니다.
+
+**조치 방법.** /etc/sysctl.d의 파일에서 net.ipv4.conf.all.log_martians = 1(여러 가이드가 함께 요구하는 net.ipv4.conf.default.log_martians = 1도)을 설정하고 `sysctl --system`으로 적용하세요. 기록은 커널 로그로 가므로, 잡음이 많은 네트워크에 있는 호스트라면 로그 양을 지켜보세요.
 
 #### `sysctl.protected-links`
 

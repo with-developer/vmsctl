@@ -7,7 +7,7 @@ check applicable to it passes; checks that cannot decide report `MANUAL` or `ERR
 standard; titles and descriptions are vmsctl's own. Parameters can be made stricter in
 [vmsctl.yaml](configuration.md).
 
-## essentials (revision 7)
+## essentials (revision 8)
 
 vmsctl essentials — a short hardening baseline for Linux servers
 
@@ -42,6 +42,9 @@ vmsctl essentials — a short hardening baseline for Linux servers
 | ES-27 | medium | Printing and network discovery are off unless needed (필요하지 않으면 인쇄와 네트워크 검색이 꺼져 있음) | [`services.no-print-discovery`](#servicesno-print-discovery) |
 | ES-28 | medium | SSH offers no broken ciphers, MACs or key exchanges (SSH가 깨진 암호, MAC, 키 교환 알고리즘을 제공하지 않음) | [`ssh.weak-algorithms`](#sshweak-algorithms) |
 | ES-29 | medium | SSH logs who logs in (SSH가 누가 로그인하는지 기록함) | [`ssh.log-level`](#sshlog-level) |
+| ES-30 | medium | SSH closes a connection whose client has gone away (SSH가 사라진 클라이언트의 연결을 끊음) | [`ssh.client-alive`](#sshclient-alive) |
+| ES-31 | low | Packets with impossible source addresses are logged (있을 수 없는 출발지 주소의 패킷을 기록함) | [`sysctl.log-martians`](#sysctllog-martians) |
+| ES-32 | high | The SSH server's private host keys are not readable by others (SSH 서버의 개인 호스트 키를 다른 사용자가 읽을 수 없음) | [`files.ssh-host-keys-perms`](#filesssh-host-keys-perms) |
 
 ### Checks
 
@@ -361,6 +364,16 @@ Checks that /etc/shadow is owned by root with mode 0400 or stricter. Debian-fami
 
 **Fix.** Run `chown root /etc/shadow` and `chmod 400 /etc/shadow`.
 
+#### `files.ssh-host-keys-perms`
+
+The SSH server's private host keys are not readable by others (SSH 서버의 개인 호스트 키를 다른 사용자가 읽을 수 없음) — severity high, reads file metadata.
+
+Checks that each private host key of the OpenSSH server (/etc/ssh/ssh_host_*_key, and the old protocol 1 key /etc/ssh/ssh_host_key; not the .pub files) is owned by root with mode 0640 or stricter, and that only the group ssh_keys may have any access: Red Hat family systems ship the keys as 0640 with that group (for ssh-keysign). So 0600 passes whatever the group, 0640 passes only for ssh_keys (not for root's group), and others never may read. Only the keys' metadata is read, never their contents. Not looked at: keys that a HostKey line puts elsewhere, who is a member of ssh_keys (it should have none), and ACLs. A host without any host key (no SSH server, or an image whose keys are made at first boot) is not applicable.
+
+**Why.** Whoever reads a private host key can pretend to be this server: clients that trust it would log in to an impostor without a warning.
+
+**Fix.** Run `chown root:root` and `chmod 600` on each listed key (or `chown root:ssh_keys` and `chmod 640` on Red Hat family systems). If a key may have been read by someone else, make new host keys and tell the clients that the server's key changed.
+
 #### `files.startup-scripts`
 
 Start-up scripts and units are owned by root and not writable by others (시작 스크립트와 유닛은 root 소유, 다른 사용자 쓰기 금지) — severity high, reads file metadata.
@@ -520,6 +533,21 @@ Checks that chrony, ntpd, ntpsec or systemd-timesyncd is enabled (as a unit or a
 **Why.** Logs from hosts with drifting clocks cannot be correlated, and time-based protocols fail.
 
 **Fix.** Enable a time synchronization service (`systemctl enable --now chronyd`).
+
+#### `ssh.client-alive`
+
+SSH closes a connection whose client has gone away (SSH가 사라진 클라이언트의 연결을 끊음) — severity medium, evaluates an expression.
+
+Checks two settings of the OpenSSH server together: ClientAliveInterval, how many seconds of silence from the client pass before the server asks whether it is still there, must be from 1 to `max_seconds`; and ClientAliveCountMax, how many of those questions may go unanswered before the server closes the connection, must be from 1 to `max_count`. Only both together make the server close a dead connection: the OpenSSH defaults (an interval of 0, which never asks, and a count of 3) do not, and a count of 0 never closes it (OpenSSH 8.2 and later; older versions closed at the first unanswered question, and a count of 0 fails here too: 1 means the same on every version). The defaults are the same in every OpenSSH version, so a setting the files do not make is taken as its default. On a live host the effective values come from `sshd -T`; in the files a value with a unit (`5m`) cannot be read and the check reports ERROR. A Match block that changes either setting for some users is not looked at.
+
+**Why.** A connection whose client went away (a dropped network, a crashed or suspended machine) otherwise stays open on the server with its session, resources and locks. This does not end a session at a terminal that is still running and left unattended: its client keeps answering. That is the shell's idle timeout (TMOUT, accounts.session-timeout-set).
+
+**Fix.** Set `ClientAliveInterval 300` and `ClientAliveCountMax 3` (or other values within the limits; their product is how long a dead connection lasts, here 15 minutes) in /etc/ssh/sshd_config (or a file it includes), and reload sshd.
+
+**Parameters.**
+
+- `max_count` (int, default `3`, lower is stricter): Unanswered checks before the server closes the connection
+- `max_seconds` (int, default `900`, lower is stricter): Longest silence in seconds before the server checks the client
 
 #### `ssh.hostbased-authentication`
 
@@ -712,6 +740,16 @@ Checks the kernel parameter kernel.kptr_restrict (1 or 2 hides kernel pointers f
 **Why.** Kernel addresses in /proc and logs help an attacker defeat address randomization of the kernel.
 
 **Fix.** Set `kernel.kptr_restrict = 1` (or 2) in a file of /etc/sysctl.d and apply it with `sysctl --system`.
+
+#### `sysctl.log-martians`
+
+Packets with impossible source addresses are logged (있을 수 없는 출발지 주소의 패킷을 기록함) — severity low, evaluates an expression.
+
+Checks that net.ipv4.conf.all.log_martians is on (not 0): the kernel then logs "martian" packets, whose source address cannot be right on the interface they came in on (a loopback or reserved address arriving from the network; with reverse-path filtering on, see sysctl.rp-filter, also an address that routing says lives elsewhere). The kernel logs on an interface when "all" or that interface's own setting is on, so "all" covers every interface, the existing ones and those that appear later; net.ipv4.conf.default.log_martians alone does not. On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot, and a value they do not set is the kernel's default, 0, which every kernel has. A wildcard line (net.ipv4.conf.*.log_martians) in the files cannot be resolved there: ERROR.
+
+**Why.** Martian packets are a sign of spoofing or of a broken network; without a log they are dropped and nobody learns that they arrived.
+
+**Fix.** Set net.ipv4.conf.all.log_martians = 1 (and net.ipv4.conf.default.log_martians = 1, which many guides also ask for) in a file of /etc/sysctl.d and apply it with `sysctl --system`. The messages go to the kernel log, so watch its volume on a host that sits on a noisy network.
 
 #### `sysctl.protected-links`
 

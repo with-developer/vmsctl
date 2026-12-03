@@ -217,11 +217,11 @@ best-effort and marked as such.
 
 The `essentials` profile (`--profile essentials`) is a short baseline that most Linux hardening guides
 agree on, outside any national standard: SSH (no root login, no password logins, no empty passwords, few
-attempts, no X11 forwarding, no broken ciphers, logging on, and no `Match` block that undoes them), UID 0 and password files, password
+attempts, no X11 forwarding, no broken ciphers, logging on, dead connections closed, private host keys kept private, and no `Match` block that undoes them), UID 0 and password files, password
 length, hashing, aging and lockout, `su` and sudo, cron, legacy remote services, risky file permissions,
 time synchronization and the kernel parameters that matter (address randomization, `kptr_restrict`, ICMP redirects,
-reverse path filtering, SYN cookies, ...), a host firewall, automatic security updates, mandatory access control (SELinux or AppArmor) and the print and discovery services (CUPS, Avahi). It has 29 controls with its own
-IDs (`ES-01`–`ES-29`), mostly over the checks of the other profile plus ten new SSH checks, eleven of kernel parameters, and
+reverse path filtering, SYN cookies, logging of impossible source addresses, ...), a host firewall, automatic security updates, mandatory access control (SELinux or AppArmor) and the print and discovery services (CUPS, Avahi). It has 32 controls with its own
+IDs (`ES-01`–`ES-32`), mostly over the checks of the other profile plus twelve new SSH checks, twelve of kernel parameters, and
 the firewall, the updates, mandatory access control, empty passwords and the print and discovery services. The kernel, firewall, updates and access control ones do not apply to a container image, which has none of its own.
 
 Your own standard goes into a [policy pack](docs/packs.md): a directory of checks and profiles in the same

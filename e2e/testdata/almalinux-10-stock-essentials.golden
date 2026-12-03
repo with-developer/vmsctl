@@ -1,5 +1,5 @@
 os: AlmaLinux 10.2 (Lavender Lion) (id almalinux, version 10.2, family rhel, supported true)
-profile essentials revision 7: FAIL 2 ERROR 3 MANUAL 2 PASS 10 NOT_APPLICABLE 7 (and 2 controls of the kernel of the host) (and 3 controls of the firewall, updates and access control of a host)
+profile essentials revision 8: FAIL 2 ERROR 3 MANUAL 2 PASS 10 NOT_APPLICABLE 9 (and 3 controls of the kernel of the host) (and 3 controls of the firewall, updates and access control of a host)
 collector pam: ok, complete false  [read /etc/pam.d/system-auth: no such file or directory read /etc/pam.d/postlogin: no such file or directory the passwd stack does not certainly reach pam_unix: the hash of new passwords may be set elsewhere]
 
 ES-01 NOT_APPLICABLE
@@ -202,3 +202,15 @@ ES-28 NOT_APPLICABLE
 ES-29 NOT_APPLICABLE
   ssh.log-level NOT_APPLICABLE: applies is false: sshd.present
     - sshd.present = false
+
+ES-30 NOT_APPLICABLE
+  ssh.client-alive NOT_APPLICABLE: applies is false: sshd.present
+    - sshd.present = false
+
+ES-31 (the kernel of the host)
+  sysctl.log-martians
+
+ES-32 NOT_APPLICABLE
+  files.ssh-host-keys-perms NOT_APPLICABLE: no matching files exist
+    - /etc/ssh/ssh_host_*_key: no matching files  [/etc/ssh/ssh_host_*_key]
+    - /etc/ssh/ssh_host_key: does not exist  [/etc/ssh/ssh_host_key]

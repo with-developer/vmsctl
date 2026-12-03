@@ -1,7 +1,7 @@
 # vmsctl essentials: a short baseline of the settings most Linux server hardening guides agree
 # on, over the same checks as the other profiles. The control IDs and titles are vmsctl's own.
 id: essentials
-revision: 7
+revision: 8
 title: vmsctl essentials — a short hardening baseline for Linux servers
 title_ko: vmsctl 에센셜 — 리눅스 서버를 위한 간추린 보안 강화 기준
 controls:
@@ -179,3 +179,21 @@ controls:
     severity: medium
     area: logs
     checks: [ssh.log-level]
+  - id: ES-30
+    title: SSH closes a connection whose client has gone away
+    title_ko: SSH가 사라진 클라이언트의 연결을 끊음
+    severity: medium
+    area: services
+    checks: [ssh.client-alive]
+  - id: ES-31
+    title: Packets with impossible source addresses are logged
+    title_ko: 있을 수 없는 출발지 주소의 패킷을 기록함
+    severity: low
+    area: logs
+    checks: [sysctl.log-martians]
+  - id: ES-32
+    title: The SSH server's private host keys are not readable by others
+    title_ko: SSH 서버의 개인 호스트 키를 다른 사용자가 읽을 수 없음
+    severity: high
+    area: files
+    checks: [files.ssh-host-keys-perms]
