@@ -10,6 +10,9 @@ docker save app:1.4 -o app.tar
 vmsctl scan --image-tar app.tar --fail-on high --format sarif --output vmsctl.sarif
 ```
 
+`--image-tar` also takes a directory holding an OCI layout, which `skopeo copy docker://app:1.4 oci:app` or
+`crane pull --format oci app:1.4 app` writes: a CI job without a Docker daemon can pull the image that way and scan it.
+
 The report names the image: `host.hostname` is its reference (the first tag of the archive, else the file
 name) and `scan.target.root` is `image:<reference>`, and `scan.target.kind` is `root`, as for `--root`.
 
@@ -42,8 +45,9 @@ Some images cannot be judged and are refused or report `ERROR`:
 
 ## Archives it reads
 
-- `docker save` archives, and OCI layouts (`index.json`, `blobs/sha256/...`), with layers uncompressed or
-  gzip. The archive itself must be a plain tar: unpack a `.tar.gz` first.
+- `docker save` archives, and OCI layouts (`index.json`, `blobs/sha256/...`) in an archive or a directory, with
+  layers uncompressed or gzip. The archive itself must be a plain tar: unpack a `.tar.gz` first. In a directory, only
+  its regular files are read, through the directory: a name or a symbolic link that leads out of it is refused.
 - One image, for one platform, per archive. An archive that holds several images or a multi-platform
   index is refused: save one (`docker save --platform linux/amd64`, or `skopeo copy --override-arch`).
 - Only `linux` images. zstd, xz and bzip2 layers are refused with a message, not skipped; layers that
@@ -92,5 +96,5 @@ A name is a host or an image, never both, and an image has no host ID. Results c
 
 ## Not yet
 
-Streaming from a registry, zstd layers, a directory-form OCI layout, and file capabilities
+Streaming from a registry, zstd layers, and file capabilities
 (`security.capability`), which the set-ID checks cannot see in an image.

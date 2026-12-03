@@ -10,6 +10,9 @@ docker save app:1.4 -o app.tar
 vmsctl scan --image-tar app.tar --fail-on high --format sarif --output vmsctl.sarif
 ```
 
+`--image-tar`에는 OCI 레이아웃이 든 디렉터리도 줄 수 있습니다. `skopeo copy docker://app:1.4 oci:app`이나
+`crane pull --format oci app:1.4 app`이 만드는 형태로, Docker 데몬이 없는 CI 작업도 이렇게 이미지를 받아 점검할 수 있습니다.
+
 보고서에는 이미지가 이렇게 표시됩니다. `host.hostname`은 이미지 참조(아카이브의 첫 태그, 태그가 없으면 파일 이름)이고,
 `scan.target.root`는 `image:<참조>`이며, `scan.target.kind`는 `--root`와 마찬가지로 `root`입니다.
 
@@ -47,8 +50,9 @@ vmsctl scan --image-tar app.tar --fail-on high --format sarif --output vmsctl.sa
 
 ## 읽을 수 있는 아카이브
 
-- `docker save` 아카이브와 OCI 레이아웃(`index.json`, `blobs/sha256/...`)을 읽습니다. 레이어는 압축하지 않았거나
-  gzip이어야 합니다. 아카이브 자체는 일반 tar여야 하므로 `.tar.gz`는 먼저 풀어 주세요.
+- `docker save` 아카이브와, 아카이브나 디렉터리에 든 OCI 레이아웃(`index.json`, `blobs/sha256/...`)을 읽습니다. 레이어는
+  압축하지 않았거나 gzip이어야 합니다. 아카이브 자체는 일반 tar여야 하므로 `.tar.gz`는 먼저 풀어 주세요. 디렉터리에서는
+  그 디렉터리를 통해 일반 파일만 읽으며, 디렉터리 밖으로 나가는 이름이나 심볼릭 링크는 거부합니다.
 - 아카이브 하나에는 이미지 하나, 플랫폼 하나만 담아야 합니다. 이미지가 여러 개 들었거나 멀티 플랫폼 인덱스인
   아카이브는 거부합니다. `docker save --platform linux/amd64`나 `skopeo copy --override-arch`로 하나만 저장하세요.
 - `linux` 이미지만 읽습니다. zstd, xz, bzip2 레이어는 건너뛰지 않고 안내 메시지와 함께 거부합니다. 아카이브에
@@ -99,5 +103,4 @@ vmsctl server token create --name ci --host 'ghcr.io/acme/*'
 
 - 레지스트리에서 바로 읽기
 - zstd 레이어
-- 디렉터리 형태의 OCI 레이아웃
 - 파일 capabilities(`security.capability`). 이미지에서는 SetID 점검이 이를 볼 수 없습니다.

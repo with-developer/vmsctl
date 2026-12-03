@@ -1,5 +1,6 @@
 // Package image reads a container image archive (what `docker save` or `skopeo copy oci-archive:`
-// writes) into a merged in-memory filesystem that the scan reads like a mounted root (ADR 0011).
+// writes), or an OCI layout directory (what `skopeo copy oci:` or `crane pull --format oci` writes), into a
+// merged in-memory filesystem that the scan reads like a mounted root (ADR 0011).
 //
 // The archive is untrusted input. Anything ambiguous, over a limit or different from what a container
 // runtime would see refuses the whole scan: a partial filesystem would make checks for absent files pass.
@@ -21,6 +22,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -50,13 +52,16 @@ type Image struct {
 	Digest string
 }
 
-// Load reads the archive at file. It honors ctx while it reads.
+// Load reads the archive at file, or the OCI layout in the directory file. It honors ctx while it reads.
 func Load(ctx context.Context, file string) (img *Image, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			img, err = nil, fmt.Errorf("the image archive could not be read (internal error: %v)", r)
 		}
 	}()
+	if fi, err := os.Stat(file); err == nil && fi.IsDir() { //nolint:forbidigo // the path the user named, not the scanned host
+		return loadDir(ctx, file)
+	}
 	f, err := os.Open(file) //nolint:forbidigo,gosec // the archive the user named, not the scanned host (G304)
 	if err != nil {
 		return nil, err
@@ -82,7 +87,23 @@ func Load(ctx context.Context, file string) (img *Image, err error) {
 	if err != nil {
 		return nil, err
 	}
-	p, err := readPlan(f, idx, strings.TrimSuffix(path.Base(file), path.Ext(file)))
+	return build(ctx, archive{f: f, idx: idx}, strings.TrimSuffix(path.Base(file), path.Ext(file)))
+}
+
+// loadDir reads an OCI layout (or the files of a docker save) from a directory. Every file is opened through an os.Root of
+// the directory, so no name and no symbolic link reaches outside it; and only regular files are read.
+func loadDir(ctx context.Context, dir string) (*Image, error) {
+	root, err := os.OpenRoot(dir) //nolint:forbidigo // the directory the user named, not the scanned host
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	return build(ctx, layout{root: root}, path.Base(filepath.ToSlash(filepath.Clean(dir))))
+}
+
+// build reads the plan of the image from src and applies its layers.
+func build(ctx context.Context, src source, fallbackLabel string) (*Image, error) {
+	p, err := readPlan(src, fallbackLabel)
 	if err != nil {
 		return nil, err
 	}
@@ -90,7 +111,7 @@ func Load(ctx context.Context, file string) (img *Image, err error) {
 	st := &state{ctx: ctx}
 	for i, l := range p.layers {
 		b.BeginLayer()
-		_, e, err := resolveOuter(idx, l.name)
+		r, err := src.open(l.name)
 		if err != nil {
 			return nil, err
 		}
@@ -98,7 +119,9 @@ func Load(ctx context.Context, file string) (img *Image, err error) {
 		if i < len(p.diffIDs) {
 			diff = p.diffIDs[i]
 		}
-		if err := applyLayer(io.NewSectionReader(f, e.off, e.size), b, st, l.digest, diff); err != nil {
+		err = applyLayer(r, b, st, l.digest, diff)
+		_ = r.Close()
+		if err != nil {
 			return nil, fmt.Errorf("layer %d (%q): %w", i+1, l.name, err)
 		}
 	}
@@ -107,6 +130,96 @@ func Load(ctx context.Context, file string) (img *Image, err error) {
 		loaded.Ref = p.label
 	}
 	return loaded, nil
+}
+
+// source is where the files of an image are: the entries of an archive, or the files of a directory.
+type source interface {
+	has(name string) bool                    // a file of that name exists (after links that stay inside)
+	read(name string) ([]byte, error)        // a small file: a manifest, a configuration (up to maxJSON)
+	open(name string) (io.ReadCloser, error) // a layer
+}
+
+// archive is a source in a tar file: its index of entries.
+type archive struct {
+	f   *os.File
+	idx map[string]outerEntry
+}
+
+func (a archive) has(name string) bool {
+	_, _, err := resolveOuter(a.idx, name)
+	return err == nil
+}
+
+func (a archive) read(name string) ([]byte, error) { return readOuter(a.f, a.idx, name) }
+
+func (a archive) open(name string) (io.ReadCloser, error) {
+	_, e, err := resolveOuter(a.idx, name)
+	if err != nil {
+		return nil, err
+	}
+	return io.NopCloser(io.NewSectionReader(a.f, e.off, e.size)), nil
+}
+
+// layout is a source in a directory, opened as an os.Root: a name or a link that leads out of it is refused.
+type layout struct {
+	root *os.Root
+}
+
+// regular opens name if it is a regular file.
+func (l layout) regular(name string) (*os.File, int64, error) {
+	if name == "" || strings.HasPrefix(name, "/") || strings.Contains(name, "\x00") {
+		return nil, 0, fmt.Errorf("%q is not a file of the directory", name)
+	}
+	f, err := l.root.Open(name)
+	if err != nil {
+		return nil, 0, fmt.Errorf("%q: %w", name, err)
+	}
+	fi, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		return nil, 0, err
+	}
+	if !fi.Mode().IsRegular() {
+		_ = f.Close()
+		return nil, 0, fmt.Errorf("%q is not a regular file", name)
+	}
+	return f, fi.Size(), nil
+}
+
+func (l layout) has(name string) bool {
+	f, _, err := l.regular(name)
+	if err != nil {
+		return false
+	}
+	_ = f.Close()
+	return true
+}
+
+func (l layout) read(name string) ([]byte, error) {
+	f, size, err := l.regular(name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	if size > maxJSON {
+		return nil, fmt.Errorf("%q is %d bytes: %w", name, size, hostfs.ErrImageLimit)
+	}
+	b, err := io.ReadAll(io.LimitReader(f, maxJSON+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > maxJSON { // it grew while read
+		return nil, fmt.Errorf("%q is over %d bytes: %w", name, maxJSON, hostfs.ErrImageLimit)
+	}
+	return b, nil
+}
+
+func (l layout) open(name string) (io.ReadCloser, error) {
+	f, _, err := l.regular(name)
+	if err != nil {
+		return nil, err
+	}
+	return f, nil
 }
 
 func compression(b []byte) string {
@@ -237,11 +350,12 @@ type imageConfig struct {
 }
 
 // readPlan finds out which layers make the image, in which order, and what to check them against.
-func readPlan(f *os.File, idx map[string]outerEntry, fallbackLabel string) (*plan, error) {
+func readPlan(src source, fallbackLabel string) (*plan, error) {
 	var p plan
 	var configName string
-	if _, ok := idx["manifest.json"]; ok {
-		raw, err := readOuter(f, idx, "manifest.json")
+	switch {
+	case src.has("manifest.json"):
+		raw, err := src.read("manifest.json")
 		if err != nil {
 			return nil, err
 		}
@@ -274,23 +388,25 @@ func readPlan(f *os.File, idx map[string]outerEntry, fallbackLabel string) (*pla
 			}
 			p.layers = append(p.layers, ref)
 		}
-	} else if _, ok := idx["index.json"]; ok {
-		if err := readOCI(f, idx, &p, &configName, fallbackLabel); err != nil {
+	case src.has("index.json"):
+		if err := readOCI(src, &p, &configName, fallbackLabel); err != nil {
 			return nil, err
 		}
-	} else {
+	default:
 		return nil, errors.New("this is not an image archive: it has neither manifest.json (docker save) nor index.json (OCI)")
 	}
 	p.label = sanitizeLabel(p.label)
 	for _, l := range p.layers {
-		if _, _, err := resolveOuter(idx, l.name); err != nil {
-			return nil, fmt.Errorf("a layer is missing from the archive: %w", err)
+		r, err := src.open(l.name) // with the reason: not in the archive, a link out of the directory, not a file
+		if err != nil {
+			return nil, fmt.Errorf("a layer is missing or cannot be read: %w", err)
 		}
+		_ = r.Close()
 	}
 	if configName == "" {
 		return nil, errors.New("the image has no configuration")
 	}
-	raw, err := readOuter(f, idx, strings.TrimPrefix(path.Clean("/"+configName), "/"))
+	raw, err := src.read(strings.TrimPrefix(path.Clean("/"+configName), "/"))
 	if err != nil {
 		return nil, fmt.Errorf("the image configuration: %w", err)
 	}
@@ -319,8 +435,8 @@ func readPlan(f *os.File, idx map[string]outerEntry, fallbackLabel string) (*pla
 }
 
 // readOCI reads an OCI layout: index.json names one manifest, the manifest names the layers.
-func readOCI(f *os.File, idx map[string]outerEntry, p *plan, configName *string, fallbackLabel string) error {
-	raw, err := readOuter(f, idx, "index.json")
+func readOCI(src source, p *plan, configName *string, fallbackLabel string) error {
+	raw, err := src.read("index.json")
 	if err != nil {
 		return err
 	}
@@ -341,7 +457,7 @@ func readOCI(f *os.File, idx map[string]outerEntry, p *plan, configName *string,
 	if err != nil {
 		return err
 	}
-	mraw, err := readOuter(f, idx, mname)
+	mraw, err := src.read(mname)
 	if err != nil {
 		return err
 	}

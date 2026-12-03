@@ -93,7 +93,7 @@ need protected files (such as /etc/shadow) report ERROR.`,
 	fl.StringVarP(&f.output, "output", "o", "", "write the report to this file instead of stdout")
 	fl.StringVar(&f.root, "root", "/", "scan a filesystem mounted at this directory instead of the running system")
 	fl.StringVar(&f.name, "name", "", "with --image-tar: the name the image goes by in the result and on a fleet server, such as ghcr.io/acme/app (default: the reference of the archive without its tag)")
-	fl.StringVar(&f.imageTar, "image-tar", "", "scan the filesystem of a container image from this archive (docker save, or an OCI layout) instead of a host (docs/images.md)")
+	fl.StringVar(&f.imageTar, "image-tar", "", "scan the filesystem of a container image from this archive (docker save, or an OCI layout) or OCI layout directory instead of a host (docs/images.md)")
 	fl.StringVar(&f.failOn, "fail-on", "low", "exit with status 1 when a control of this severity or higher fails or could not be checked (ERROR): "+strings.Join(failOnLevels, ", "))
 	fl.StringArrayVar(&f.labels, "label", nil, "add a key=value label to the host in the report (repeatable)")
 	fl.BoolVarP(&f.verbose, "verbose", "v", false, "also list passing and not-applicable controls in the table")

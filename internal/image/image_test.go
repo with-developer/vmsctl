@@ -522,3 +522,138 @@ func TestImageReference(t *testing.T) {
 		})
 	}
 }
+
+// layoutDir writes the files of an outer archive into a directory, as `skopeo copy oci:` or `crane pull --format oci` leave them.
+func layoutDir(t *testing.T, files ...file) string {
+	t.Helper()
+	dir := t.TempDir()
+	for _, f := range files {
+		p := filepath.Join(dir, filepath.FromSlash(f.name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if f.link != "" {
+			if err := os.Symlink(f.link, p); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		if err := os.WriteFile(p, f.body, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// ociFiles are the files of ociArchiveAnnotated, for a directory.
+func ociFiles(t *testing.T, layers ...[]byte) []file {
+	t.Helper()
+	arch := ociArchive(t, layers...)
+	tr := tar.NewReader(bytes.NewReader(arch))
+	var files []file
+	for {
+		h, err := tr.Next()
+		if err != nil {
+			break
+		}
+		var buf bytes.Buffer
+		_, _ = buf.ReadFrom(tr)
+		files = append(files, file{name: h.Name, body: buf.Bytes()})
+	}
+	return files
+}
+
+// An OCI layout directory is the same image as its archive, under the same rules (#164).
+func TestOCIDirectoryIsTheArchive(t *testing.T) {
+	l1 := gz(t, layerTar(t, ent{name: "etc/", mode: 0o755}, ent{name: "etc/os-release", body: "ID=debian\n"}, ent{name: "etc/motd", body: "hi\n"}))
+	l2 := layerTar(t, ent{name: "etc/.wh.motd"}, ent{name: "etc/issue", body: "x\n"})
+	fromTar := mustLoad(t, ociArchive(t, l1, l2))
+	dir := layoutDir(t, ociFiles(t, l1, l2)...)
+	fromDir, err := Load(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fromDir.Digest != fromTar.Digest || fromDir.Label != fromTar.Label || fromDir.Ref != fromTar.Ref || fromDir.Layers != 2 {
+		t.Errorf("dir %+v, tar %+v", fromDir, fromTar)
+	}
+	if read(t, fromDir, "/etc/os-release") != "ID=debian\n" || read(t, fromDir, "/etc/issue") != "x\n" {
+		t.Error("the files of the layers")
+	}
+	missing(t, fromDir, "/etc/motd")
+}
+
+func TestOCIDirectoryRefusals(t *testing.T) {
+	l := gz(t, layerTar(t, ent{name: "etc/", mode: 0o755}, ent{name: "etc/os-release", body: "ID=debian\n"}))
+	good := ociFiles(t, l)
+	with := func(change func(files []file) []file) string {
+		files := append([]file(nil), good...)
+		return layoutDir(t, change(files)...)
+	}
+	outside := filepath.Join(t.TempDir(), "secret")
+	if err := os.WriteFile(outside, []byte("not an image"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	layer := "blobs/sha256/" + hexsum(l)
+	tests := []struct {
+		name string
+		dir  string
+		want string
+	}{
+		{"a blob that links out of the directory", with(func(files []file) []file {
+			for i := range files {
+				if files[i].name == layer {
+					files[i] = file{name: layer, link: outside}
+				}
+			}
+			return files
+		}), "escapes"},
+		{"a blob that links up and out", with(func(files []file) []file {
+			for i := range files {
+				if files[i].name == layer {
+					files[i] = file{name: layer, link: "../../../secret"}
+				}
+			}
+			return files
+		}), "escapes"},
+		{"a layer that does not match its digest", with(func(files []file) []file {
+			for i := range files {
+				if files[i].name == layer {
+					files[i].body = gz(t, layerTar(t, ent{name: "etc/", mode: 0o755}, ent{name: "etc/os-release", body: "ID=evil\n"}))
+				}
+			}
+			return files
+		}), "digest"},
+		{"index.json is not a file", with(func(files []file) []file {
+			var out []file
+			for _, f := range files {
+				if f.name != "index.json" {
+					out = append(out, f)
+				}
+			}
+			return append(out, file{name: "index.json/x", body: []byte("{}")})
+		}), "neither manifest.json"},
+		{"an empty directory", t.TempDir(), "neither manifest.json"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := Load(context.Background(), tt.dir)
+			t.Log(err)
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("err = %v, want it to contain %q", err, tt.want)
+			}
+		})
+	}
+	// A link that stays inside the directory is fine (a layout may share blobs that way).
+	dir := with(func(files []file) []file {
+		for i := range files {
+			if files[i].name == layer {
+				files[i] = file{name: layer, link: "../../shared"}
+				files = append(files, file{name: "shared", body: l})
+			}
+		}
+		return files
+	})
+	if _, err := Load(context.Background(), dir); err != nil {
+		t.Errorf("a link inside the directory: %v", err)
+	}
+}

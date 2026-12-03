@@ -11,7 +11,7 @@ inputs:
     required: false
     default: ""
   image-tar:
-    description: A docker save or OCI archive to scan.
+    description: A docker save or OCI archive, or an OCI layout directory, to scan.
     required: false
     default: ""
   root:
