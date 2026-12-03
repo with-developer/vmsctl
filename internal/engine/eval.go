@@ -755,6 +755,15 @@ func checkFile(spec *FileSpec, fi hostfs.FileInfo, ids *idMap) (Status, string, 
 			bad = append(bad, fmt.Sprintf("group %s is not %s", ids.groupName(fi.GID), strings.Join(spec.Group, " or ")))
 		}
 	}
+	if len(spec.GroupRead) > 0 && fi.Perm()&0o070 != 0 {
+		ok, err := ids.matches(spec.GroupRead, fi.GID, true)
+		if err != nil {
+			return "", "", err
+		}
+		if !ok {
+			bad = append(bad, fmt.Sprintf("group %s has access but only %s may", ids.groupName(fi.GID), strings.Join(spec.GroupRead, " or ")))
+		}
+	}
 	if spec.Mode != "" {
 		maxMode, _ := strconv.ParseUint(spec.Mode, 8, 32)
 		if perm := fi.Perm(); perm&^uint32(maxMode) != 0 {

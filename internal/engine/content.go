@@ -125,12 +125,16 @@ func (b *Bound) UnmarshalYAML(n *yaml.Node) error {
 
 // FileSpec checks ownership and permissions of files.
 type FileSpec struct {
-	Paths   []string `yaml:"paths"`
-	Owner   []string `yaml:"owner"`
-	Group   []string `yaml:"group"`
-	Mode    string   `yaml:"mode"`     // maximum mode, octal string
-	Missing string   `yaml:"missing"`  // pass | fail | not_applicable | error
-	NoMatch string   `yaml:"no_match"` // same values; required when a path has a glob
+	Paths []string `yaml:"paths"`
+	Owner []string `yaml:"owner"`
+	Group []string `yaml:"group"`
+	Mode  string   `yaml:"mode"` // maximum mode, octal string
+	// GroupRead are the only groups that may have any permission on the file: when a group bit is set, the file's group
+	// must be one of them (a key at root:ssh_keys 0640 passes, root:root 0640 does not, root:wheel 0600 does). omitempty
+	// keeps the digest of the checks that do not use it.
+	GroupRead []string `yaml:"group_read" json:",omitempty"`
+	Missing   string   `yaml:"missing"`  // pass | fail | not_applicable | error
+	NoMatch   string   `yaml:"no_match"` // same values; required when a path has a glob
 }
 
 // ViolationsSpec lists the elements of a population that match a condition.
@@ -451,8 +455,8 @@ func validateFile(p *problems, f *FileSpec) {
 	if f.Mode != "" && !modeRe.MatchString(f.Mode) {
 		p.add("file.mode %q must be an octal string such as \"0644\"", f.Mode)
 	}
-	if f.Mode == "" && len(f.Owner) == 0 && len(f.Group) == 0 {
-		p.add("file needs at least one of owner, group or mode")
+	if f.Mode == "" && len(f.Owner) == 0 && len(f.Group) == 0 && len(f.GroupRead) == 0 {
+		p.add("file needs at least one of owner, group, group_read or mode")
 	}
 	if !outcomes[f.Missing] {
 		p.add("file.missing must be pass, fail, not_applicable or error")

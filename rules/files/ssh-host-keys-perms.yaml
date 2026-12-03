@@ -4,16 +4,19 @@ title: The SSH server's private host keys are not readable by others
 title_ko: SSH 서버의 개인 호스트 키를 다른 사용자가 읽을 수 없음
 severity: high
 description: >-
-  Checks that each private host key of the OpenSSH server (/etc/ssh/ssh_host_*_key, not the .pub files) is owned by root,
-  belongs to the group root or ssh_keys, and has mode 0640 or stricter, so that no other user can read it. The group
-  ssh_keys may read because Red Hat family systems ship the keys as 0640 with that group (for ssh-keysign); any other
-  group may not, and others never. Only the keys' metadata is read, never their contents. A host without any host key
-  (no SSH server, or an image whose keys are made at first boot) is not applicable.
+  Checks that each private host key of the OpenSSH server (/etc/ssh/ssh_host_*_key, and the old protocol 1 key
+  /etc/ssh/ssh_host_key; not the .pub files) is owned by root with mode 0640 or stricter, and that only the group ssh_keys
+  may have any access: Red Hat family systems ship the keys as 0640 with that group (for ssh-keysign). So 0600 passes
+  whatever the group, 0640 passes only for ssh_keys (not for root's group), and others never may read. Only the keys'
+  metadata is read, never their contents. Not looked at: keys that a HostKey line puts elsewhere, who is a member of
+  ssh_keys (it should have none), and ACLs. A host without any host key (no SSH server, or an image whose keys are made at
+  first boot) is not applicable.
 description_ko: >-
-  OpenSSH 서버의 개인 호스트 키(/etc/ssh/ssh_host_*_key, .pub 파일 제외)마다 root가 소유하고, 그룹이 root나 ssh_keys이며, 모드가 0640 또는
-  더 엄격해서 다른 사용자가 읽을 수 없는지 확인합니다. Red Hat 계열은 키를 ssh_keys 그룹의 0640으로 배포하므로(ssh-keysign용) 그 그룹은 읽어도
-  됩니다. 다른 그룹은 안 되고, 기타 사용자는 절대 안 됩니다. 키의 메타데이터만 보고 내용은 읽지 않습니다. 호스트 키가 하나도 없는 호스트(SSH 서버가
-  없거나, 처음 부팅할 때 키를 만드는 이미지)에는 해당하지 않습니다.
+  OpenSSH 서버의 개인 호스트 키(/etc/ssh/ssh_host_*_key와 예전 프로토콜 1 키 /etc/ssh/ssh_host_key. .pub 파일 제외)마다 root가 소유하고 모드가
+  0640 또는 더 엄격하며, 그룹 권한은 ssh_keys 그룹에만 있는지 확인합니다. Red Hat 계열은 키를 그 그룹의 0640으로 배포합니다(ssh-keysign용). 그래서
+  0600은 그룹이 무엇이든 통과하고, 0640은 ssh_keys일 때만 통과하며(root 그룹이어도 안 됨), 기타 사용자는 절대 읽을 수 없어야 합니다. 키의 메타데이터만
+  보고 내용은 읽지 않습니다. HostKey 줄이 다른 곳에 둔 키, ssh_keys 그룹의 구성원(아무도 없어야 합니다), ACL은 보지 않습니다. 호스트 키가 하나도 없는
+  호스트(SSH 서버가 없거나, 처음 부팅할 때 키를 만드는 이미지)에는 해당하지 않습니다.
 rationale: >-
   Whoever reads a private host key can pretend to be this server: clients that trust it would log in to an impostor
   without a warning.
@@ -27,9 +30,9 @@ remediation_ko: >-
   나열된 키마다 `chown root:root`와 `chmod 600`을 실행하세요(Red Hat 계열은 `chown root:ssh_keys`와 `chmod 640`). 다른 사람이 키를 읽었을
   수 있다면 호스트 키를 새로 만들고, 서버 키가 바뀌었다고 클라이언트에 알리세요.
 file:
-  paths: [/etc/ssh/ssh_host_*_key]
+  paths: [/etc/ssh/ssh_host_*_key, /etc/ssh/ssh_host_key]
   owner: [root]
-  group: [root, ssh_keys]
+  group_read: [ssh_keys]
   mode: "0640"
   missing: not_applicable
   no_match: not_applicable
@@ -52,6 +55,23 @@ tests:
   - name: readable by another group
     files:
       /etc/ssh/ssh_host_ed25519_key: {mode: "0640", group: adm}
+    want: FAIL
+  - name: readable by root's group, which the RHEL allowance does not cover
+    files:
+      /etc/ssh/ssh_host_ed25519_key: {mode: "0640"}
+    want: FAIL
+  - name: another group without any access
+    files:
+      /etc/ssh/ssh_host_ed25519_key: {mode: "0600", group: adm}
+    want: PASS
+  - name: ssh_keys may read, others may not
+    files:
+      /etc/ssh/ssh_host_ed25519_key: {mode: "0644", group: ssh_keys}
+    want: FAIL
+  - name: the old protocol 1 key readable by everyone
+    files:
+      /etc/ssh/ssh_host_ed25519_key: {mode: "0600"}
+      /etc/ssh/ssh_host_key: {mode: "0644"}
     want: FAIL
   - name: owned by another user
     files:

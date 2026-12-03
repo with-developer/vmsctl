@@ -95,6 +95,9 @@ types, so a misspelled field is an error.
 - Every control of a built-in profile has an `area` (`accounts`, `files`, `services`, `patches` or `logs`; for `kisa-2026`, the
   guide's own sections), which groups it on the dashboard's host page. It is for reading only: it is not in the profile digest and
   needs no new revision. A pack's profile cannot set it, since the server knows only the built-in profiles.
+- A `file` check can say which groups alone may have any access with `group_read`: when the file has a group permission, its group
+  must be one of them (`files.ssh-host-keys-perms`: 0600 whatever the group, 0640 only for `ssh_keys`). It is not in the ADR 0006
+  table, which predates it.
 - A built-in profile that maps only some of a standard's controls says how many the standard has (`standard_controls`), so that the
   dashboard shows "65 of 188" and marks it partial. Like `area`, it is for reading only and is set only in built-in profiles.
 - A check may carry Korean text next to the English: `description_ko`, `rationale_ko`, `remediation_ko` (and `guidance_ko` in `manual`),
