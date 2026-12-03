@@ -127,6 +127,7 @@ Without root, checks that need protected files (such as `/etc/shadow`) report `E
 sudo vmsctl scan --format json --output web-01.json
 
 # A mounted root filesystem (an image, a VM disk); live-only checks report ERROR or NOT_APPLICABLE
+# (docs/images-and-snapshots.md: a disk image or a cloud snapshot before it is promoted)
 sudo vmsctl scan --root /mnt/image
 
 # A container image, from the archive docker save wrote: nothing is mounted, run or written

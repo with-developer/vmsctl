@@ -1,0 +1,88 @@
+# Scanning a machine image or a snapshot before it is used
+
+A pipeline that builds machine images (a disk image from Packer or a similar builder, an AMI, a VM template) can scan
+each image before it is promoted, the same way a container image is scanned before it is pushed
+([docs/images.md](images.md)). The image is never booted: its root filesystem is mounted read-only and scanned with
+`--root`, and the scan reads it like any other host, with the limits of a system that is not running (below).
+
+The commands on this page were run on Ubuntu 24.04 (in a privileged container under Docker on macOS) with vmsctl
+0.49, on a raw disk image with one partition holding an Ubuntu 24.04 root filesystem.
+
+## 1. Mount the image read-only
+
+A raw disk image (`disk.raw`) holds a partition table; the root filesystem starts at an offset. Find it, and mount that
+partition read-only. `noload` keeps ext4 from replaying its journal, which would write to the image:
+
+```sh
+fdisk -l disk.raw
+start=$(sfdisk --dump disk.raw | sed -n 's/.*start= *\([0-9]*\).*/\1/p' | head -1)
+sudo mkdir -p /mnt/image
+sudo mount -o ro,noload,loop,offset=$((start * 512)) disk.raw /mnt/image
+```
+
+```text
+Device     Boot Start     End Sectors Size Id Type
+disk.raw1        2048 4194303 4192256   2G 83 Linux
+```
+
+A disk with several partitions has its root filesystem in one of them: take that one's start. On a machine with udev,
+`losetup --find --show --read-only --partscan disk.raw` gives a device per partition (`/dev/loop0p1`, ...) instead.
+For an XFS root, use `-o ro,norecovery` instead of `noload`.
+
+**A cloud snapshot** (an AMI's EBS snapshot, a disk snapshot on another cloud) is the same once it is a disk: create a
+volume from the snapshot, attach it to a build machine that is not the one it came from, and mount its root partition
+read-only as above (`/dev/nvme1n1p1` or whatever the attached disk is called; no loop device or offset is needed).
+Detach and delete the volume afterwards.
+
+## 2. Scan it
+
+```sh
+sudo vmsctl scan --root /mnt/image --profile essentials --fail-on high
+```
+
+```text
+vmsctl v0.49 · essentials · (no host name) (Ubuntu 24.04.5 LTS)
+mounted root /mnt/image: live checks are not available
+
+✗ FAIL   ES-07  Password hashes are protected [high]
+    ✗ files.shadow-perms — /etc/shadow is owned by root and readable by root only
+        /etc/shadow: root:shadow 0640 — mode 0640 exceeds 0400
+...
+essentials: 32 controls — 12 FAIL, 2 ERROR, 2 MANUAL, 7 PASS, 9 NOT_APPLICABLE
+vmsctl: 5 control(s) failed or could not be checked at severity high or above
+```
+
+The exit code is 1 when a control at `--fail-on` severity or above failed (or could not be checked), 0 otherwise: the
+pipeline step fails and the image is not promoted. Keep the result for the record, then unmount:
+
+```sh
+sudo vmsctl scan --root /mnt/image --profile essentials --format json --output result.json --fail-on none
+sudo umount /mnt/image
+```
+
+`--format sarif` gives a report for a code-scanning view, `--format junit` one for a test view, and `--push` sends the
+result to a fleet server ([docs/fleet.md](fleet.md)). The scan writes nothing to the image: it reads the files only.
+
+## What a scan of a mounted root cannot see
+
+The image is not running, so what only a running system has is not there:
+
+- **Kernel parameters** come from the files of sysctl.d. One the files do not set has no known value: its check
+  reports ERROR (above: ES-21, ES-22), except where the kernel's default never changes (`sysctl.log-martians` takes
+  0, so FAIL).
+- **The SSH server** is read from its configuration files, not from `sshd -T`: a setting the files do not make is the
+  default only where every OpenSSH version has the same one; otherwise the check reports ERROR.
+- **Running services, listening sockets and the live firewall rules** are not seen: checks of services look at what
+  starts at boot (unit files, inetd), and the firewall check at what is enabled to start.
+
+None of these is a PASS by guess: what cannot be decided is ERROR or MANUAL. If the image is booted in the pipeline
+anyway (a test VM), a scan inside it (`sudo vmsctl scan`) sees all of it; with Packer, the last shell provisioner can
+run that scan before the image is captured.
+
+## Gating on the result
+
+- `--fail-on high|medium|low` sets the lowest severity that fails the step (default `low`); `--fail-on none` never fails it. Exit code 2 means the scan could not run.
+- A finding you have decided to accept for these images goes into `vmsctl.yaml` as a waiver, with a reason and an expiry
+  date ([docs/configuration.md](configuration.md#waivers)): the control is then `WAIVED` and does not fail the step.
+  vmsctl reads `vmsctl.yaml` from the machine running the scan, never from the mounted image.
+- Compare two images with `vmsctl diff old.json new.json`: what got worse or better between builds.

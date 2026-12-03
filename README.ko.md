@@ -129,6 +129,7 @@ root가 아니면 `/etc/shadow`처럼 보호된 파일이 필요한 점검은 `E
 sudo vmsctl scan --format json --output web-01.json
 
 # 마운트한 루트 파일시스템(이미지, VM 디스크). 실행 중이어야 알 수 있는 점검은 ERROR나 NOT_APPLICABLE
+# (docs/images-and-snapshots.ko.md: 배포 전에 디스크 이미지나 클라우드 스냅샷 점검하기)
 sudo vmsctl scan --root /mnt/image
 
 # 컨테이너 이미지: docker save로 만든 아카이브를 그대로 점검합니다. 마운트도, 실행도, 쓰기도 하지 않습니다

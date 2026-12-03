@@ -9,6 +9,7 @@
 | [Scanning container images](images.md) | `--image-tar`: what an image scan covers, the limits, sending the result to a server |
 | [Using vmsctl in CI](ci.md) | exit codes, the GitHub Action, GitLab CI, any other CI |
 | [Running vmsctl as a container](container.md) | the release image, what it can scan, verifying it |
+| [Scanning a machine image or a snapshot](images-and-snapshots.md) | `--root` on a disk image or a cloud snapshot mounted read-only, before it is promoted |
 | [The fleet server and dashboard](fleet.md) | pushing results, the agent for on-demand scans, tokens, signed results, the API, running the server |
 | [Configuration](configuration.md) | `vmsctl.yaml`: parameters, waivers, attestations |
 | [The DISA STIG profile](stig.md) | `stig-ubuntu2204`: the US baseline for Ubuntu 22.04, what it covers and what it does not |
