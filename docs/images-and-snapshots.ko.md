@@ -1,4 +1,4 @@
-<!-- translated from docs/images-and-snapshots.md @ HEAD -->
+<!-- translated from docs/images-and-snapshots.md @ 3222be6 -->
 # 머신 이미지·스냅샷을 쓰기 전에 점검하기
 
 머신 이미지(Packer 같은 도구로 만든 디스크 이미지, AMI, VM 템플릿)를 만드는 파이프라인은 이미지를 배포 대상으로 올리기 전에
