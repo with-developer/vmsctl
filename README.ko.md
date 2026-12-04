@@ -21,10 +21,10 @@ vmsctl은 서버의 보안 설정을 읽어서 점검 기준(주요정보통신�
 - **읽기만 하는 바이너리 하나.** 규칙은 스크립트가 아니라 데이터라서 서버를 바꿀 수 없고, 비밀 정보는 결과에 나오지 않습니다.
   서버, 마운트한 루트, 컨테이너 이미지 모두 `vmsctl scan` 하나로 점검합니다.
 - **서버 한 대에서 전체 서버까지.** 호스트가 결과를 보내기만 하고 중앙 서버는 호스트에 접속하지 않습니다. 이력, 추이,
-  악화한 항목, 서명된 결과, 모든 호스트의 모든 점검 항목을 한 장에 보여 주는 매트릭스를 제공합니다.
+  나빠진 항목, 서명된 결과, 모든 호스트의 모든 점검 항목을 한 장에 보여 주는 매트릭스를 제공합니다.
 - **파이프라인에 바로 씁니다.** 스키마가 있는 JSON, SARIF, JUnit, Markdown, CSV와 [GitHub Action](docs/ci.ko.md)을 지원합니다.
 
-**호스트 없이 대시보드부터 보려면:** 브라우저에서 바로 여는 [라이브 데모](https://with-developer.github.io/vmsctl/demo/)(가상의 데이터)나, 내 컴퓨터에서 `vmsctl server demo` ([먼저 설치](#빠른-시작))
+**호스트 없이 대시보드부터 보려면** 브라우저에서 [라이브 데모](https://with-developer.github.io/vmsctl/demo/)(가상의 데이터)를 열거나, 내 컴퓨터에서 `vmsctl server demo`를 실행하세요([먼저 설치](#빠른-시작)).
 
 ## 점검 결과는 이렇게 보입니다
 
@@ -74,7 +74,8 @@ vmsctl server demo      # 가상의 호스트 12대로 둘러보기. 실제로 �
   최근 악화되거나 해결된 점검 항목과 보고가 끊긴 호스트도 한 목록으로 봅니다.
 - **모든 결과에 근거**(파일과 줄)가 붙고, 실패한 항목 옆에 **조치 방법**이 나옵니다.
 - **모든 호스트 × 모든 점검 항목 매트릭스.** 칸을 누르면 그 호스트로 이동합니다.
-- 프로파일(KISA, essentials, 직접 만든 정책 팩)을 **한 번에 하나씩** 골라 봅니다. 목록에는 호스트의 OS와 라벨이 보입니다.
+- **기준마다 카드 하나**(KISA, essentials, Ubuntu 22.04 STIG, 직접 만든 정책 팩)에 통과율이 나오고, 하나를 고르면 모든 화면이
+  그 기준의 숫자로 바뀝니다. 호스트 목록에는 OS와 라벨이 함께 보입니다.
 - **CI에서 점검한 이미지:** `scan --image-tar app.tar --push`를 쓰면 이미지마다 페이지가 생기고, 빌드마다 태그가 이력으로 쌓입니다.
 - **지금 스캔:** 호스트의 에이전트가 먼저 서버에 연결해 두었다가, 대시보드에서 요청하면 호스트가 허용한 프로파일로 점검합니다.
   서버가 호스트에 접속하는 일은 없습니다.
@@ -85,10 +86,10 @@ vmsctl server demo      # 가상의 호스트 12대로 둘러보기. 실제로 �
 ## 더 알아보기
 
 - **기준을 겹쳐 쓸 수 있습니다.** 점검은 한 번만 작성하고 기준마다 점검 항목에 연결합니다. 주요정보통신기반시설 기술적
-  취약점 분석·평가 가이드 2026년판(Unix U-01–U-67), 간추린 `essentials` 기준, 그리고 직접 만든 [정책 팩](docs/packs.ko.md)이
-  있습니다.
+  취약점 분석·평가 가이드 2026년판(Unix U-01–U-67), 미국 DISA의 Ubuntu 22.04 STIG(vmsctl이 판정할 수 있는 항목), 간추린
+  `essentials` 기준, 그리고 직접 만든 [정책 팩](docs/packs.ko.md)이 있습니다.
 - **실행 중인 서버도, 컨테이너 이미지도.** 실행 중인 시스템, 다른 곳에 마운트한 루트 파일시스템(`--root`),
-  `docker save`로 만든 이미지 아카이브(`--image-tar`)를 점검합니다.
+  `docker save`로 만든 이미지 아카이브나 OCI 레이아웃 디렉터리(`--image-tar`)를 점검합니다.
 - **실패한 점검마다 조치 방법.** `explain`, JSON(`remediation`), SARIF(코드 스캐닝이 경고와 함께 보여 주는 규칙 도움말),
   Markdown 요약, HTML 보고서, 대시보드에서 볼 수 있습니다.
 
@@ -114,8 +115,8 @@ docker run --rm -v /:/host:ro ghcr.io/with-developer/vmsctl:0.50.0 scan --root /
 [릴리스](https://github.com/with-developer/vmsctl/releases)에는 `.deb`·`.rpm` 패키지, SBOM, 빌드 출처 증명도
 함께 올라갑니다(`gh attestation verify FILE -R with-developer/vmsctl`). v0.26.0까지는 hostlint라는 이름으로 나왔으므로
 그 버전은 `-R with-developer/hostlint`로 검증하세요. hostlint를 쓰고 계셨다면
-[docs/migrating-from-hostlint.ko.md](docs/migrating-from-hostlint.ko.md)를 보세요. 직접 빌드하려면 Go 1.26 이상이 필요하고,
-바이너리 자체에는 외부 의존성이 없습니다:
+[docs/migrating-from-hostlint.ko.md](docs/migrating-from-hostlint.ko.md)를 보세요. 직접 빌드하려면 Go 1.26 이상이 필요하며,
+만들어진 바이너리는 다른 것 없이 혼자 실행됩니다.
 
 ```sh
 go install github.com/with-developer/vmsctl/cmd/vmsctl@v0.50.0
@@ -157,7 +158,7 @@ sudo VMSCTL_TOKEN=hlt_ing_... vmsctl scan --push https://vmsctl.example.org:8443
 sudo vmsctl scan --config vmsctl.yaml
 ```
 
-각 결과를 결정한 점검은 출력에 나열됩니다. `--config`와 파일 형식은
+점검 항목마다 그 결과를 정한 점검이 출력에 함께 나옵니다. `--config`와 파일 형식은
 [docs/configuration.ko.md](docs/configuration.ko.md)에 설명되어 있습니다.
 
 | 플래그 | 의미 |
@@ -175,8 +176,8 @@ sudo vmsctl scan --config vmsctl.yaml
 | `--color` | `auto`(기본값), `always`, `never` |
 | `-v, --verbose` | 통과·해당 없음 점검 항목도 표에 보여 줍니다 |
 
-> 🚧 **아직 초기 단계입니다.** 흔치 않은 환경에서는 어색한 부분이 있을 수 있으니 알려 주세요.
-> [로드맵](docs/ROADMAP.md)과 [릴리스 이력](docs/RELEASING.md)을 참고하세요.
+> 🚧 **아직 초기 단계입니다.** 흔치 않은 환경에서는 매끄럽지 않은 부분이 있을 수 있으니 알려 주세요.
+> [로드맵](docs/ROADMAP.md)과 [릴리스 목록](https://github.com/with-developer/vmsctl/releases)을 참고하세요.
 
 ## 결과
 
@@ -214,11 +215,11 @@ sudo vmsctl scan --config vmsctl.yaml
 서버(Postfix 외의 메일 서버, BIND 외의 DNS 서버, vsftpd 외의 FTP 서버)의 설정은 `MANUAL`로 나오며, 검토할 사실이
 함께 나열됩니다. 해당 소프트웨어가 실행 중이 아니면 `NOT_APPLICABLE`입니다. 지원 대상은 Ubuntu 22.04/24.04/26.04,
 Debian 12/13, RHEL 호환 9/10(Rocky Linux, AlmaLinux), Amazon Linux 2023, CentOS/RHEL 7(가능한 범위에서 지원)입니다. 그 밖의
-버전도 점검은 하되, 결과에 최선 노력(best-effort) 지원이라고 표시합니다.
+버전도 점검하지만, 결과에 정식 지원 대상이 아니라고(best-effort) 표시합니다.
 
 `essentials` 프로파일(`--profile essentials`)은 특정 국가 표준과 상관없이, 대부분의 리눅스 보안 강화 가이드가 공통으로
 권하는 항목만 추린 짧은 기준입니다. SSH(root 로그인 금지, 비밀번호 로그인 금지, 빈 비밀번호 금지, 시도 횟수 제한,
-X11 전달 금지, 취약한 암호 알고리즘 사용 금지, 로그 기록, 끊긴 연결 정리, 개인 호스트 키 보호, 이를 뒤집는 `Match` 블록 금지), UID 0과 비밀번호 파일, 비밀번호 길이·해시·사용 기간·잠금, `su`와
+X11 포워딩 금지, 취약한 암호 알고리즘 사용 금지, 로그인 기록, 끊긴 연결 정리, 개인 호스트 키 보호, 이를 뒤집는 `Match` 블록 금지), UID 0과 비밀번호 파일, 비밀번호 길이·해시·사용 기간·잠금, `su`와
 sudo, cron, 오래된 원격 서비스, 위험한 파일 권한, 시각 동기화, 중요한 커널 매개변수(주소 무작위화, `kptr_restrict`,
 ICMP 리다이렉트, 역방향 경로 필터링, SYN 쿠키, 있을 수 없는 출발지 주소의 기록 등), 호스트 방화벽, 자동 보안 업데이트, 강제 접근 제어(SELinux나 AppArmor), 빈 비밀번호, 인쇄·네트워크 검색 서비스(CUPS, Avahi)를
 다룹니다. 점검 항목 32개(`ES-01`–`ES-32`)에는 자체 ID가 있고, 대부분 다른 프로파일과 같은 점검을 쓰며, SSH 점검 12개와 커널 매개변수
@@ -236,7 +237,7 @@ ICMP 리다이렉트, 역방향 경로 필터링, SYN 쿠키, 있을 수 없는 
 
 | 개요 | 호스트 목록: 추이, OS, 라벨 |
 |---|---|
-| ![대시보드 개요: 통과율, 시간에 따른 통과율, 가장 많이 실패하는 것](docs/demo/dashboard-overview.png) | ![호스트 목록](docs/demo/dashboard-hosts.png) |
+| ![대시보드 개요: 통과율, 먼저 고칠 것, 최근 바뀐 것](docs/demo/dashboard-overview.png) | ![호스트 목록](docs/demo/dashboard-hosts.png) |
 
 | 호스트 하나: 점검 항목, 근거, 실패마다 조치 방법 | 모든 호스트의 모든 점검 항목 매트릭스(다크) |
 |---|---|

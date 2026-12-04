@@ -73,7 +73,8 @@ vmsctl server demo      # a made-up fleet of twelve hosts, nothing scanned, noth
   pass rate; and what just changed (controls that got worse or were fixed, hosts that stopped reporting).
 - **The evidence behind every result,** the file and the line, with **how to fix it** next to each failure.
 - **A matrix of every control on every host,** one click from a cell to the host.
-- **One profile at a time** (KISA, essentials, your own policy pack), with host OS and labels in the list.
+- **A card for each standard** (KISA, essentials, the Ubuntu 22.04 STIG, your own policy pack) with its pass rate; choose one and
+  every page shows its numbers. Host OS and labels are in the list.
 - **Images from CI:** `scan --image-tar app.tar --push` gives every image its own page: one history, a tag for every build.
 - **Scan now:** an agent on a host dials out and scans when someone asks, with a profile the host allows; the
   server never connects to a host.
@@ -84,9 +85,10 @@ Try it in ten seconds with the demo above, or send real results: [docs/fleet.md]
 ## More about it
 
 - **Standards as overlays.** Checks are written once and mapped to controls: the 2026 edition of Korea's KISA CII technical
-  vulnerability guide (Unix U-01–U-67), a short `essentials` baseline, and your own policy as a [pack](docs/packs.md).
+  vulnerability guide (Unix U-01–U-67), the US DISA STIG for Ubuntu 22.04 (the controls vmsctl can decide), a short `essentials`
+  baseline, and your own policy as a [pack](docs/packs.md).
 - **Live hosts and images.** Scan the running system, a root filesystem mounted elsewhere (`--root`), or a container image
-  straight from the archive `docker save` wrote (`--image-tar`).
+  straight from the archive `docker save` wrote or an OCI layout directory (`--image-tar`).
 - **A fix next to every failure.** In `explain`, the JSON (`remediation`), SARIF (the rule's help, which code scanning shows with
   the alert), the Markdown summary, the HTML report and the dashboard.
 
@@ -174,7 +176,7 @@ described in [docs/configuration.md](docs/configuration.md).
 | `-v, --verbose` | Also list passing and not-applicable controls |
 
 > 🚧 **Early release.** Expect rough edges in the less common setups, and report them. See the
-> [roadmap](docs/ROADMAP.md) and the [release history](docs/RELEASING.md).
+> [roadmap](docs/ROADMAP.md) and the [releases](https://github.com/with-developer/vmsctl/releases).
 
 ## Results
 
@@ -236,7 +238,7 @@ Titles and descriptions are vmsctl's own; profiles reference control IDs only.
 
 | Overview | Hosts, with trend, OS and labels |
 |---|---|
-| ![The overview of the dashboard: pass rate, pass rate over time, what fails most](docs/demo/dashboard-overview.png) | ![The list of hosts](docs/demo/dashboard-hosts.png) |
+| ![The overview of the dashboard: pass rate, what to fix first, what just changed](docs/demo/dashboard-overview.png) | ![The list of hosts](docs/demo/dashboard-hosts.png) |
 
 | A host: its controls, the evidence and how to fix each failure | Matrix of every control on every host (dark) |
 |---|---|
