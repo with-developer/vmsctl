@@ -15,7 +15,7 @@ Use a version tag in anything you keep (`:0.27.0`); `:latest` follows the newest
 
 The files of the host (configuration, accounts, permissions, packages), through the mount. What exists only in a
 running system (kernel parameters in `/proc/sys`, listening sockets, the effective `sshd -T` value) is not seen from a
-container, so those checks report `ERROR` or `NOT_APPLICABLE` or use the file defaults, exactly as for
+container, so those checks report `ERROR` or `NOT_APPLICABLE` or use what the files set, exactly as for
 `--root /mnt/image`. For a complete scan of a live host install the binary (`install.sh`, `.deb`, `.rpm`) and run it
 there.
 
