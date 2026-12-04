@@ -47,8 +47,8 @@ attestations:
 2. 현재 작업 디렉터리의 `vmsctl.yaml`
 3. `/etc/vmsctl/vmsctl.yaml`
 
-처음 찾은 파일을 쓰고, 하나도 없어도 괜찮습니다. 이 파일은 vmsctl을 실행하는 머신의 것입니다. `--root`로
-마운트한 파일시스템 안에서 읽지 않습니다.
+처음 찾은 파일을 쓰고, 하나도 없어도 괜찮습니다. 설정 파일은 vmsctl을 실행하는 머신에서 찾으며, `--root`로
+마운트한 파일시스템 안에서는 찾지 않습니다.
 
 예외는 결과를 가릴 수 있으므로, 다른 사람이 몰래 넣었거나 바꿨을 수 있는 파일은 거부합니다. 일반 파일이어야 하고,
 소유자가 root이거나 vmsctl을 실행한 사용자여야 하며, 그룹이나 다른 사용자가 쓸 수 없어야 합니다. 그래서 본인이
@@ -61,8 +61,8 @@ attestations:
 ## 매개변수
 
 일부 점검에는 기준값이 있습니다. 기준값은 [rules/](../rules/)의 점검 파일에서 `params` 아래에 선언합니다(예:
-`rules/accounts/password-max-age.yaml`의 `max_days`). 프로파일이 요구하는 값을 정하고, `vmsctl.yaml`의
-`params:`로 정수 매개변수를 바꿀 수 있습니다. 단, 더 엄격한 쪽으로만 바꿀 수 있습니다(점검에 `stricter: lower`
+`rules/accounts/password-max-age.yaml`의 `max_days`). 프로파일은 이 값을 자기 기준에 맞게 정할 수 있고, `vmsctl.yaml`의
+`params:`로는 정수 매개변수를 더 엄격한 쪽으로만 바꿀 수 있습니다(어느 쪽이 엄격한지는 점검에 `stricter: lower`
 또는 `higher`로 적혀 있습니다). 더 느슨한 값은 예외를 쓰라는 안내와 함께 오류가 되므로, `PASS`는 언제나 최소한
 프로파일의 기준을 만족했다는 뜻입니다.
 
