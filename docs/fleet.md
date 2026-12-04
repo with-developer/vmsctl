@@ -150,8 +150,8 @@ The server can ask for exactly one thing: a scan with a profile that **this host
 `vmsctl.yaml` stays a file of the host, and the result goes back as `vmsctl scan --push` sends it: the same
 token, the same `--pin`, the same signature. An agent also refuses a request for a profile it does not allow, or one
 that comes less than 45 seconds after its last scan, and it tells the server why. A server that is compromised can make
-hosts scan more often, up to that limit; nothing else. The agent does not take `--pack`: a result of a policy pack is
-not accepted by the server yet.
+hosts scan more often, up to that limit; nothing else. The agent scans with built-in profiles only and takes no
+`--pack`: the results of a policy pack reach the server from `vmsctl scan --pack ... --push` (below).
 
 The host has to have sent a result once (`vmsctl scan --push`), and its token has to be bound to it (`--host`): the
 agent is the host's token, not a new kind of identity. Scheduled scans keep working next to it.
