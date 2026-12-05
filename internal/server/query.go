@@ -835,6 +835,9 @@ type ControlHost struct {
 type ControlDetail struct {
 	ControlSummary
 	Hosts []ControlHost `json:"hosts"`
+	// CheckFails is, for each check that fails somewhere, on how many of the hosts that fail the control it fails too (by check
+	// ID, any parameters): what to fix first.
+	CheckFails map[string]int `json:"checkFails"`
 }
 
 // Control returns the status of one control on every host that has a scan.
@@ -883,12 +886,49 @@ func (s *Store) Control(ctx context.Context, profile, id string, staleAfter time
 			d.Hosts[i].FailingSince = since[d.Hosts[i].HostID]
 		}
 	}
+	if d.CheckFails, err = s.checkFails(ctx, profile, id); err != nil {
+		return nil, err
+	}
 	rank := map[string]int{}
 	for i, st := range statusOrder {
 		rank[st] = i
 	}
 	sort.SliceStable(d.Hosts, func(i, j int) bool { return rank[d.Hosts[i].Status] < rank[d.Hosts[j].Status] })
 	return d, nil
+}
+
+// checkFails counts, for each check ID, the hosts whose latest scan fails the control and that check (any of its references:
+// a check run with other parameters has its own).
+func (s *Store) checkFails(ctx context.Context, profile, id string) (map[string]int, error) {
+	rs, err := s.db.QueryContext(ctx, `
+		SELECT k.ref, k.scan_row FROM scan_checks k
+		JOIN scan_controls c ON c.scan_row = k.scan_row JOIN (`+latestScans+`) l ON l.id = c.scan_row
+		WHERE c.profile = ? AND c.control_id = ? AND c.status = 'FAIL' AND k.status = 'FAIL'`, profile, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rs.Close()
+	scans := map[string]map[int64]bool{}
+	for rs.Next() {
+		var ref string
+		var scan int64
+		if err := rs.Scan(&ref, &scan); err != nil {
+			return nil, err
+		}
+		check, _, _ := strings.Cut(ref, "#")
+		if scans[check] == nil {
+			scans[check] = map[int64]bool{}
+		}
+		scans[check][scan] = true
+	}
+	if err := rs.Err(); err != nil {
+		return nil, err
+	}
+	out := make(map[string]int, len(scans))
+	for check, set := range scans {
+		out[check] = len(set)
+	}
+	return out, nil
 }
 
 // severityWeight orders severities: high 3, medium 2, low 1, anything else 0.
