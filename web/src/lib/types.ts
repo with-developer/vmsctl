@@ -63,7 +63,7 @@ export interface CheckInfo {
 }
 export interface ControlInfo { titleKo?: string; manual?: string; manualKo?: string; checks: CheckInfo[] }
 export interface ControlDetail extends ControlSummary { hosts: ControlHost[] }
-export interface MatrixControl { profile: string; id: string; title: string; titleKo?: string; severity: string }
+export interface MatrixControl { profile: string; id: string; title: string; titleKo?: string; severity: string; area?: string }
 export interface MatrixHost { id: number; name: string; stale: boolean; statuses: string }
 export interface Matrix { controls: MatrixControl[]; hosts: MatrixHost[]; profile?: string; other?: number }
 export interface ProfileFleet { hosts: number; failing: number; counts: Counts; score: number | null }

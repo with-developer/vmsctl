@@ -101,7 +101,7 @@ export function hostsAddress(v: HostsView): string {
 }
 
 /** The list itself ("#/hosts", with or without a query), not a detail page that shows the same component for a bad id. */
-export type ListName = "hosts" | "controls" | "images";
+export type ListName = "hosts" | "controls" | "images" | "matrix";
 
 export function isList(hash: string, list: ListName): boolean {
   const r = parseRoute(hash);
@@ -157,6 +157,22 @@ export function controlsAddress(v: ControlsView): string {
   if (v.area) p.set("area", v.area);
   const qs = p.toString();
   return "#/controls" + (qs ? "?" + qs : "");
+}
+
+export interface MatrixView {
+  severity: string; // "" for every severity
+  area: string; // "" for every area
+}
+
+/** The matrix's column filters as an address says them; an unknown severity or area is every one. */
+export function parseMatrixView(hash: string): MatrixView {
+  const v = parseControlsView(hash);
+  return { severity: v.severity, area: v.area };
+}
+
+/** The address of the matrix with these column filters; the defaults are left out. */
+export function matrixAddress(v: MatrixView): string {
+  return controlsAddress({ q: "", failing: false, ...v }).replace("#/controls", "#/matrix");
 }
 
 export interface ImagesView {

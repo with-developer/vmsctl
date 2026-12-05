@@ -1454,6 +1454,9 @@ func TestBuiltinControlTitlesFromRules(t *testing.T) {
 		if c.ID == "U-01" {
 			n++
 			check("the matrix", c.Title, c.Severity)
+			if c.Area != want.Area {
+				t.Errorf("the matrix: U-01's area is %q, want the rule's %q", c.Area, want.Area)
+			}
 		}
 	}
 	found("the matrix", n)
