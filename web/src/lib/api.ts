@@ -117,6 +117,26 @@ function controlInfo(profile: string, id: string): Promise<ControlInfo | null> {
   return p;
 }
 
+// A stored result never changes: the last few asked for are kept, so that a page that lists a pack control's checks from one and then
+// shows its evidence asks once.
+const scans = new Map<number, Promise<ScanDoc>>();
+const keptScans = 4;
+
+function scan(id: number): Promise<ScanDoc> {
+  let p = scans.get(id);
+  if (p) {
+    scans.delete(id);
+  } else {
+    p = request<ScanDoc>(`/api/v1/scans/${id}`).catch((e: unknown) => {
+      scans.delete(id);
+      throw e;
+    });
+  }
+  scans.set(id, p);
+  if (scans.size > keptScans) scans.delete(scans.keys().next().value as number);
+  return p;
+}
+
 export const api = {
   session: () => request<{ authenticated: boolean; canScan?: boolean }>("/api/v1/session"),
   login: (token: string) => request<{ ok: boolean; name: string }>("/api/v1/login", { method: "POST", headers: json, body: JSON.stringify({ token }) }),
@@ -137,6 +157,6 @@ export const api = {
   host: (id: number, staleDays: number) => request<HostDetail>(withProfile(`/api/v1/hosts/${id}?staleDays=${staleDays}`)),
   hostAgent: (id: number) => request<AgentInfo>(`/api/v1/hosts/${id}/agent`),
   requestScan: (id: number, profile: string) => request<{ job: ScanJob }>(`/api/v1/hosts/${id}/scan`, { method: "POST", headers: json, body: JSON.stringify({ profile }) }),
-  scan: (id: number) => request<ScanDoc>(`/api/v1/scans/${id}`),
+  scan,
   diff: (oldId: number, newId: number) => request<Diff>(`/api/v1/diff?old=${oldId}&new=${newId}`),
 };

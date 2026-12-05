@@ -24,9 +24,13 @@ those checks in the dashboard, while the CSV and the report kept the rule's.
 ## Consequences
 
 - The evidence view of a pack's control shows the same fix as the CSV and the report: the rule's.
-- The remediation page and the control page of a pack's control have no stored result at hand, so they fetch one: the
-  latest result of a host that fails the control (on the control page, of any host when none fails), and list the
-  built-in checks the control has there. Hosts on different versions of a pack may list different checks; the page
-  shows one host's list.
-- The control page of a control a result made up under a built-in profile gets rules with no checks too, as the
-  evidence view does.
+- The remediation page and the control page of a pack's control still show no fix for its built-in checks; they have
+  no stored result at hand to list them. Possible later.
+
+## Note (2026-12-05, the same day)
+
+The "possible later" is done, within this decision: the remediation page and the control page of a pack's control fetch
+one stored result, the newest of a still-reporting host that fails the control (of any host when none fails), and show
+the rules of the built-in checks the control lists there. Hosts on different versions of a pack may list different
+checks; the pages show one host's list. The page of a control a result made up under a built-in profile gets rules with
+no checks, as the evidence view does.

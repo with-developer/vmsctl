@@ -7,7 +7,7 @@ import { lastListAddress, useListAddress } from "../lib/listAddress";
 import { Avatar, Await, Empty, Inline, PageHeader, Severity, Skeleton, StatusBadge, StatusBar } from "../components/ui";
 import { IconSearch } from "../components/icons";
 import { STATUSES, type ControlInfo, type Status } from "../lib/types";
-import { useCheckRules } from "./Host";
+import { ruleScan, useCheckRules } from "./Host";
 import { STALE_DAYS } from "./Overview";
 
 export function ControlsPage() {
@@ -99,7 +99,7 @@ function CheckCards({ profile, id, info, scanId }: { profile: string; id: string
   return useCheckRules(profile, id, info, scanId).map((ch) => (
     <section className="card" key={ch.id}>
       <h2>
-        <span className="mono">{ch.id}</span> {lang === "ko" && ch.titleKo ? ch.titleKo : ch.title}
+        <span className="mono">{ch.id}</span> {ctitle(ch, lang)}
       </h2>
       {[
         ["controls.what", localized(lang, ch.description, ch.descriptionKo), ""],
@@ -156,7 +156,7 @@ export function ControlPage({ profile, id }: { profile: string; id: string }) {
                   <p>{localized(lang, info.manual, info.manualKo)}</p>
                 </section>
               )}
-              <CheckCards profile={c.profile} id={c.id} info={info} scanId={(c.hosts.find((h) => h.status === "FAIL") ?? c.hosts[0])?.scanId} />
+              <CheckCards profile={c.profile} id={c.id} info={info} scanId={ruleScan(c.hosts)} />
 
               <section className="card flush">
                 <div className="toolbar pad">
