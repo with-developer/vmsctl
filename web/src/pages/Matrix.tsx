@@ -15,6 +15,30 @@ const ROWS = 60;
 export function MatrixPage() {
   const { t, lang } = useI18n();
   const state = useAsync(() => api.matrix(STALE_DAYS), []);
+  const [initial] = useState(() => parseMatrixView(location.hash));
+  const [severity, setSeverity] = useState(initial.severity);
+  const [area, setArea] = useState(initial.area);
+  // The column filters are in the address: back from a host opened from a cell, the matrix is filtered as it was.
+  useListAddress(
+    "matrix",
+    { severity, area },
+    (v) => {
+      setSeverity(v.severity);
+      setArea(v.area);
+    },
+    parseMatrixView,
+    matrixAddress,
+  );
+  const choices = useMemo(() => filterChoices(state.data?.controls ?? []), [state.data]);
+  // a severity or area the controls do not have filters nothing: the select could not clear it (until they are known, the address's)
+  const known = state.data !== null;
+  const filters = {
+    ...choices,
+    severity: !known || choices.severities.includes(severity) ? severity : "",
+    area: !known || choices.areas.includes(area) ? area : "",
+    onSeverity: setSeverity,
+    onArea: setArea,
+  };
   return (
     <>
       <PageHeader
@@ -22,7 +46,7 @@ export function MatrixPage() {
         subtitle={t("matrix.subtitle")}
         actions={
           DEMO ? undefined : (
-            <a className="button" href={api.matrixCSV(STALE_DAYS, lang)} download>
+            <a className="button" href={api.matrixCSV(STALE_DAYS, lang, filters.severity, filters.area)} download>
               <IconDownload /> {t("hosts.export")}
             </a>
           )
@@ -38,7 +62,7 @@ export function MatrixPage() {
           ) : (
             <>
               {m.other ? <p className="muted small">{t("profile.other", { n: m.other })}</p> : null}
-              <Heatmap matrix={m} />
+              <Heatmap matrix={m} filters={filters} />
             </>
           )
         }
@@ -58,30 +82,14 @@ export function failingFirst(hosts: MatrixHost[], columns: { i: number }[]): Mat
   return [...hosts].sort((a, b) => (fails.get(b.id) ?? 0) - (fails.get(a.id) ?? 0));
 }
 
-function Heatmap({ matrix }: { matrix: Matrix }) {
+type Filters = { severities: string[]; areas: string[]; severity: string; area: string; onSeverity: (s: string) => void; onArea: (a: string) => void };
+
+function Heatmap({ matrix, filters }: { matrix: Matrix; filters: Filters }) {
   const { t, lang } = useI18n();
   const [rows, setRows] = useState(ROWS);
   const [q, setQ] = useState("");
   const [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(null);
-  // The hosts that match the filter, in the matrix's order: a cell's row number is its place in this list.
-  const choices = useMemo(() => filterChoices(matrix.controls), [matrix.controls]);
-  const [initial] = useState(() => parseMatrixView(location.hash));
-  const [severity, setSeverity] = useState(initial.severity);
-  const [area, setArea] = useState(initial.area);
-  // The column filters are in the address: back from a host opened from a cell, the matrix is filtered as it was.
-  useListAddress(
-    "matrix",
-    { severity, area },
-    (v) => {
-      setSeverity(v.severity);
-      setArea(v.area);
-    },
-    parseMatrixView,
-    matrixAddress,
-  );
-  const shownSeverity = choices.severities.includes(severity) ? severity : "";
-  const shownArea = choices.areas.includes(area) ? area : "";
-  const columns = useMemo(() => matrixColumns(matrix.controls, shownSeverity, shownArea), [matrix.controls, shownSeverity, shownArea]);
+  const columns = useMemo(() => matrixColumns(matrix.controls, filters.severity, filters.area), [matrix.controls, filters.severity, filters.area]);
   // The hosts that match the search, those that fail most of the columns shown first: a cell's row number is its place in this list.
   const matching = useMemo(() => {
     const needle = q.trim().toLowerCase();
@@ -120,7 +128,7 @@ function Heatmap({ matrix }: { matrix: Matrix }) {
             }}
           />
         </label>
-        <ControlFilters className="toolbar-selects" {...choices} severity={severity} area={area} onSeverity={setSeverity} onArea={setArea} />
+        <ControlFilters className="toolbar-selects" {...filters} />
       </div>
       <div className="matrix-legend">
         {STATUSES.map((s) => (

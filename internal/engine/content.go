@@ -30,7 +30,8 @@ const (
 	SeverityHigh   Severity = "high"
 )
 
-func (s Severity) valid() bool {
+// Valid reports whether s is one of the three severities.
+func (s Severity) Valid() bool {
 	return s == SeverityLow || s == SeverityMedium || s == SeverityHigh
 }
 
@@ -231,6 +232,12 @@ func ValidCheckID(id string) bool {
 // areas are the groups a profile's controls can be in, in the order a reader goes through them (the dashboard keeps the same list).
 var areas = []string{"accounts", "files", "services", "patches", "logs"}
 
+// ValidArea reports whether a is one of the areas of a profile's controls.
+func ValidArea(a string) bool { return slices.Contains(areas, a) }
+
+// Areas are the areas of a profile's controls, in their order.
+func Areas() []string { return slices.Clone(areas) }
+
 // Content is the validated set of checks and profiles.
 type Content struct {
 	Checks   map[string]*Check
@@ -350,7 +357,7 @@ func validateCheck(file string, c *Check) error {
 	if strings.TrimSpace(c.Title) == "" {
 		p.add("title is required")
 	}
-	if !c.Severity.valid() {
+	if !c.Severity.Valid() {
 		p.add("severity must be low, medium or high")
 	}
 	for _, pl := range c.Platforms {
@@ -562,10 +569,10 @@ func validateProfile(file string, pr *Profile, checks map[string]*Check) error {
 		if strings.TrimSpace(ctl.Title) == "" {
 			p.add("%s: title is required", ctl.ID)
 		}
-		if !ctl.Severity.valid() {
+		if !ctl.Severity.Valid() {
 			p.add("%s: severity must be low, medium or high", ctl.ID)
 		}
-		if ctl.Area != "" && !slices.Contains(areas, ctl.Area) {
+		if ctl.Area != "" && !ValidArea(ctl.Area) {
 			p.add("%s: area must be one of %s", ctl.ID, strings.Join(areas, ", "))
 		}
 		if (len(ctl.Checks) == 0) == (ctl.Manual == "") {

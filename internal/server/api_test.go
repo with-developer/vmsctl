@@ -1528,3 +1528,60 @@ func TestControlCheckFailsAreTheControls(t *testing.T) {
 		t.Errorf("checkFails without the control's checks = %v, want %v", all.CheckFails, want)
 	}
 }
+
+// The matrix keeps the columns of a severity or an area when asked, with each host's status under the same control, as JSON and
+// as a sheet.
+func TestMatrixColumnsOfASeverityAndArea(t *testing.T) {
+	f := newAPIFixture(t)
+	content, err := engine.Load(rules.FS, profiles.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.srv = New(Config{Store: f.store, Rate: 100000, Now: func() time.Time { return f.clock }, Content: content})
+	var all, some Matrix
+	f.json(t, "/api/v1/matrix?profile=kisa-2026", &all)
+	f.json(t, "/api/v1/matrix?profile=kisa-2026&severity=high&area=accounts", &some)
+	if len(some.Controls) == 0 || len(some.Controls) >= len(all.Controls) || len(some.Hosts) == 0 || len(some.Hosts) != len(all.Hosts) {
+		t.Fatalf("%d of %d columns, %d of %d hosts", len(some.Controls), len(all.Controls), len(some.Hosts), len(all.Hosts))
+	}
+	column := map[string]int{}
+	for i, c := range all.Controls {
+		column[c.ID] = i
+	}
+	row := map[string]string{}
+	for _, h := range all.Hosts {
+		row[h.Name] = h.Statuses
+	}
+	for i := 1; i < len(some.Hosts); i++ {
+		if strings.Count(some.Hosts[i-1].Statuses, "F") < strings.Count(some.Hosts[i].Statuses, "F") {
+			t.Errorf("%s before %s: the hosts that fail most of the columns kept come first", some.Hosts[i-1].Name, some.Hosts[i].Name)
+		}
+	}
+	for i, c := range some.Controls {
+		if c.Severity != "high" || c.Area != "accounts" {
+			t.Errorf("column %s: %s %s", c.ID, c.Severity, c.Area)
+		}
+		for _, h := range some.Hosts {
+			if want := row[h.Name][column[c.ID]]; h.Statuses[i] != want {
+				t.Errorf("%s on %s: %c, want %c", c.ID, h.Name, h.Statuses[i], want)
+			}
+		}
+	}
+	code, sheet := f.get(t, f.api, "/api/v1/matrix?profile=kisa-2026&severity=high&area=accounts&format=csv")
+	rows, err := csv.NewReader(bytes.NewReader(bytes.TrimPrefix(sheet, []byte("\xef\xbb\xbf")))).ReadAll()
+	if code != http.StatusOK || err != nil || len(rows) != 1+len(some.Hosts) || len(rows[0]) != 2+len(some.Controls) {
+		t.Fatalf("the sheet of the high account controls: %d %v %q", code, err, rows)
+	}
+	for r, h := range some.Hosts {
+		for i := range some.Controls {
+			if got, want := rows[1+r][2+i], matrixStatus[h.Statuses[i]]; rows[1+r][0] != h.Name || got != want {
+				t.Errorf("sheet row %d (%s) column %d: %q, want %s %q", r, rows[1+r][0], i, got, h.Name, want)
+			}
+		}
+	}
+	for _, q := range []string{"severity=critical", "area=network"} {
+		if code, _ := f.get(t, f.api, "/api/v1/matrix?"+q); code != http.StatusBadRequest {
+			t.Errorf("%s: %d", q, code)
+		}
+	}
+}

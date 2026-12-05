@@ -503,6 +503,15 @@ func (s *Server) handleMatrix(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	severity, area := r.URL.Query().Get("severity"), r.URL.Query().Get("area")
+	if severity != "" && !engine.Severity(severity).Valid() {
+		writeError(w, http.StatusBadRequest, "severity is high, medium or low")
+		return
+	}
+	if area != "" && !engine.ValidArea(area) {
+		writeError(w, http.StatusBadRequest, "area is "+strings.Join(engine.Areas(), ", ")+" (the areas of the built-in profiles)")
+		return
+	}
 	m, err := s.cfg.Store.Matrix(r.Context(), after, profile)
 	if err != nil {
 		s.fail(w, err)
@@ -513,6 +522,11 @@ func (s *Server) handleMatrix(w http.ResponseWriter, r *http.Request) {
 		if b := s.describe(c.Profile, c.ID, &c.Title, &c.TitleKo, &c.Severity); b != nil {
 			c.Area = b.Area
 		}
+	}
+	if severity != "" || area != "" {
+		m.keepColumns(func(c MatrixControl) bool {
+			return (severity == "" || c.Severity == severity) && (area == "" || c.Area == area)
+		})
 	}
 	switch format := r.URL.Query().Get("format"); format {
 	case "":
