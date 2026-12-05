@@ -445,6 +445,8 @@ html[lang="ko"] .evidence, html[lang="ko"] code, html[lang="ko"] .mono { word-br
 .fixhosts > li { border-top: 1px solid var(--border); }
 .fixhost-row { display: flex; align-items: center; gap: .7rem; flex-wrap: wrap; padding: .6rem 1.1rem; }
 .fixhost-row .push { display: inline-flex; gap: .5rem; align-items: center; margin-left: auto; }
+.fixhost-checks { display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; margin: -.3rem 0 0; padding: 0 1.1rem .6rem; }
+.fixhost-checks .chip-label { overflow-wrap: anywhere; }
 @media (max-width: 900px) {
   .workbench { grid-template-columns: minmax(0, 1fr); }
   .queue { position: static; max-height: 22rem; }

@@ -857,20 +857,24 @@ type ControlHost struct {
 	// FailingSince is, for a host that fails the control, when the run of scans that fail it began: the first of them, as far back
 	// as the stored scans go.
 	FailingSince string `json:"failingSince,omitempty"`
+	// FailingChecks are, for a host that fails a built-in control, those of its checks that fail there (sorted).
+	FailingChecks []string `json:"failingChecks,omitempty"`
 }
 
 // ControlDetail is one control: the hosts, worst status first.
 type ControlDetail struct {
 	ControlSummary
 	Hosts []ControlHost `json:"hosts"`
-	// CheckFails is, for each of the control's checks that fails on a host that fails the control, on how many of those hosts
-	// (by check ID, any parameters): what to fix first. A check that is not in it did not fail there, which is not a PASS.
+	// CheckFails is, for each of the control's checks that fails on a host that fails the control, on how many of those hosts:
+	// what to fix first. It counts the results with the control's own parameters (for a policy pack's control, any check that
+	// fails); a check that is not in it may still be MANUAL, ERROR, or run with other parameters by a host's vmsctl.yaml.
 	CheckFails map[string]int `json:"checkFails"`
 }
 
-// Control returns the status of one control on every host that has a scan. checks are the IDs of the control's checks, for
-// CheckFails; nil when they are not known (a policy pack's control), which counts every check that fails on those hosts.
-func (s *Store) Control(ctx context.Context, profile, id string, staleAfter time.Duration, checks []string) (*ControlDetail, error) {
+// Control returns the status of one control on every host that has a scan. refs are the references of the control's checks as a
+// scan with no configuration writes them, for CheckFails and FailingChecks; nil when they are not known (a policy pack's control),
+// which counts every check that fails on those hosts and lists none per host.
+func (s *Store) Control(ctx context.Context, profile, id string, staleAfter time.Duration, refs []string) (*ControlDetail, error) {
 	hosts, err := s.allHosts(ctx, "", 0, kindHost, staleAfter, "")
 	if err != nil {
 		return nil, err
@@ -921,8 +925,21 @@ func (s *Store) Control(ctx context.Context, profile, id string, staleAfter time
 			failing = append(failing, h.ScanID)
 		}
 	}
-	if d.CheckFails, err = s.checkFails(ctx, failing, checks); err != nil {
+	byScan, err := s.failingChecks(ctx, failing, refs)
+	if err != nil {
 		return nil, err
+	}
+	d.CheckFails = map[string]int{}
+	for _, list := range byScan {
+		for _, check := range list {
+			d.CheckFails[check]++
+		}
+	}
+	// not for a pack's control, whose checks are not known: a host's every failing check would be listed
+	if refs != nil {
+		for i := range d.Hosts {
+			d.Hosts[i].FailingChecks = byScan[d.Hosts[i].ScanID]
+		}
 	}
 	rank := map[string]int{}
 	for i, st := range statusOrder {
@@ -932,23 +949,33 @@ func (s *Store) Control(ctx context.Context, profile, id string, staleAfter time
 	return d, nil
 }
 
-// checkFails counts, for each check ID (of checks, or of any check when checks is nil), the scans that fail it (any of its
-// references: a check run with other parameters has its own).
-func (s *Store) checkFails(ctx context.Context, scans []int64, checks []string) (map[string]int, error) {
-	out := map[string]int{}
+// failingChecks gives, for each of the scans, the IDs of the checks that fail in it, sorted. With refs (a control's, as a scan with
+// no configuration writes them), only the results with exactly those references: a check run with other parameters may be another
+// control's, so it is not counted (a host whose vmsctl.yaml changes a check's parameters is undercounted, never miscounted). Without
+// refs, every check that fails, once per scan.
+func (s *Store) failingChecks(ctx context.Context, scans []int64, refs []string) (map[int64][]string, error) {
+	out := map[int64][]string{}
+	if refs != nil && len(refs) == 0 {
+		return out, nil
+	}
 	for start := 0; start < len(scans); start += maxInList {
 		part := scans[start:min(len(scans), start+maxInList)]
-		args := make([]any, len(part))
-		for i, id := range part {
-			args[i] = id
+		args := make([]any, 0, len(part)+len(refs))
+		for _, id := range part {
+			args = append(args, id)
 		}
-		// The IN list is only "?" marks and its length is bounded: nothing a request says is in the text of the query.
+		// The lists are only "?" marks and their lengths are bounded: nothing a request says is in the text of the query.
 		query := `SELECT scan_row, ref FROM scan_checks WHERE status = 'FAIL' AND scan_row IN (?` + strings.Repeat(", ?", len(part)-1) + `)` //nolint:gosec // only "?" marks are joined in
+		if refs != nil {
+			query += ` AND ref IN (?` + strings.Repeat(", ?", len(refs)-1) + `)`
+			for _, ref := range refs {
+				args = append(args, ref)
+			}
+		}
 		rs, err := s.db.QueryContext(ctx, query, args...)
 		if err != nil {
 			return nil, err
 		}
-		seen := map[string]map[int64]bool{}
 		for rs.Next() {
 			var scan int64
 			var ref string
@@ -956,16 +983,8 @@ func (s *Store) checkFails(ctx context.Context, scans []int64, checks []string) 
 				_ = rs.Close()
 				return nil, err
 			}
-			check := engine.CheckIDOf(ref)
-			if checks != nil && !slices.Contains(checks, check) {
-				continue
-			}
-			if seen[check] == nil {
-				seen[check] = map[int64]bool{}
-			}
-			if !seen[check][scan] {
-				seen[check][scan] = true
-				out[check]++
+			if id := engine.CheckIDOf(ref); !slices.Contains(out[scan], id) {
+				out[scan] = append(out[scan], id)
 			}
 		}
 		err = rs.Err()
@@ -973,6 +992,9 @@ func (s *Store) checkFails(ctx context.Context, scans []int64, checks []string) 
 		if err != nil {
 			return nil, err
 		}
+	}
+	for _, list := range out {
+		slices.Sort(list)
 	}
 	return out, nil
 }
