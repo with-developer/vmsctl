@@ -108,9 +108,9 @@ func TestDiffCommand(t *testing.T) {
 	}
 }
 
-// A result file may come from any host: the report shows the fix of a built-in check from the rules, never the file's own text
-// (ADR 0018), and none for a check a host slipped in under a built-in control.
-func TestReportFixFromRules(t *testing.T) {
+// A result file may come from any host: the report shows the fix of a built-in check, and the titles of a built-in control and
+// check, from the rules, never the file's own text (ADR 0018, 0022), and no fix for a check a host slipped in under a built-in control.
+func TestReportTextFromRules(t *testing.T) {
 	ctx := context.Background()
 	raw, err := os.ReadFile(filepath.Join("..", "output", "testdata", "report", "web-01.json"))
 	if err != nil {
@@ -124,10 +124,14 @@ func TestReportFixFromRules(t *testing.T) {
 		if c.(map[string]any)["status"] == "FAIL" {
 			c.(map[string]any)["remediation"] = "PLANTED run this"
 		}
+		if c.(map[string]any)["id"] == "ssh.permit-root-login" {
+			c.(map[string]any)["title"] = "PLANTED check title"
+		}
 	}
 	doc["checks"] = append(doc["checks"].([]any), map[string]any{"ref": "x-evil.fix", "id": "x-evil.fix", "title": "x", "severity": "high", "status": "FAIL", "statusSource": "observed", "remediation": "PLANTED too"})
 	for _, c := range doc["controls"].([]any) {
 		if c.(map[string]any)["id"] == "U-01" {
+			c.(map[string]any)["title"] = "PLANTED control title"
 			c.(map[string]any)["checks"] = append([]any{"x-evil.fix"}, c.(map[string]any)["checks"].([]any)...)
 		}
 	}
@@ -144,10 +148,14 @@ func TestReportFixFromRules(t *testing.T) {
 		t.Fatalf("code %d, %s", code, stderr)
 	}
 	if strings.Contains(stdout, "PLANTED") {
-		t.Error("the file's own fix text is in the report")
+		t.Error("the file's own text is in the report")
 	}
 	if !strings.Contains(stdout, "PermitRootLogin") {
 		t.Error("the rule's fix of ssh.permit-root-login is not in the report")
+	}
+	older := filepath.Join("..", "output", "testdata", "report", "web-01-old.json")
+	if code, stdout, stderr := run(ctx, t, "diff", older, in); code != ExitOK || strings.Contains(stdout, "PLANTED") || !strings.Contains(stdout, "Restrict direct remote root login") {
+		t.Errorf("diff: code %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 }
 

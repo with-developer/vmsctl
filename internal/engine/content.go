@@ -210,6 +210,18 @@ type Control struct {
 	Params   map[string]map[string]any `yaml:"params"` // check ID → param → value
 }
 
+// Control is the control id of the profile with that ID, or nil when there is no such profile or control.
+func (c *Content) Control(profile, id string) *Control {
+	if p := c.Profiles[profile]; p != nil {
+		for i := range p.Controls {
+			if p.Controls[i].ID == id {
+				return &p.Controls[i]
+			}
+		}
+	}
+	return nil
+}
+
 // ValidCheckID reports whether id is written as a check ID (area.name, lowercase words joined by hyphens), and not absurdly long:
 // the one grammar of check IDs, for whoever takes one from outside (the server's API).
 func ValidCheckID(id string) bool {

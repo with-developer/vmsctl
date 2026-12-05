@@ -218,6 +218,9 @@ func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The rows the pages read name a built-in control with the server's titles and severity, not the host's; the stored result
+	// stays as it came (ADR 0022).
+	output.TrustTitles(res, s.cfg.Content)
 	got, err := s.cfg.Store.IngestScan(ctx, cred, res, raw, remote, opts...)
 	switch {
 	case errors.Is(err, ErrDuplicate):

@@ -46,3 +46,25 @@ func TrustFixes(res *engine.Result, content *engine.Content) {
 		ck.Remediation, ck.RemediationKo = "", ""
 	}
 }
+
+// TrustTitles replaces, in a result that came from elsewhere, the titles and the severity of every control of a profile content has,
+// and of every check content has a rule for, with the rules' own (ADR 0022): a result names a built-in control, it does not describe
+// it, so one host cannot retitle a control, or lower its severity, for every reader of a report or of the fleet. A control or check
+// content does not know (a policy pack's) keeps the result's. A nil content changes nothing.
+func TrustTitles(res *engine.Result, content *engine.Content) {
+	if content == nil || res == nil {
+		return
+	}
+	for i := range res.Controls {
+		c := &res.Controls[i]
+		if ctl := content.Control(c.Profile, c.ID); ctl != nil {
+			c.Title, c.TitleKo, c.Severity = ctl.Title, ctl.TitleKo, ctl.Severity
+		}
+	}
+	for i := range res.Checks {
+		ck := &res.Checks[i]
+		if rule := content.Checks[ck.ID]; rule != nil {
+			ck.Title, ck.TitleKo, ck.Severity = rule.Title, rule.TitleKo, rule.Severity
+		}
+	}
+}

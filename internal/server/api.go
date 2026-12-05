@@ -169,13 +169,13 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for i := range o.TopFailing {
-		o.TopFailing[i].TitleKo = s.titleKo(o.TopFailing[i].Profile, o.TopFailing[i].ID)
+		c := &o.TopFailing[i]
+		s.describe(c.Profile, c.ID, &c.Title, &c.TitleKo, &c.Severity)
 	}
-	for i := range o.RecentRegression {
-		o.RecentRegression[i].TitleKo = s.titleKo(o.RecentRegression[i].Profile, o.RecentRegression[i].ControlID)
-	}
-	for i := range o.RecentFixes {
-		o.RecentFixes[i].TitleKo = s.titleKo(o.RecentFixes[i].Profile, o.RecentFixes[i].ControlID)
+	for _, list := range [][]RegressedControl{o.RecentRegression, o.RecentFixes} {
+		for i := range list {
+			s.describe(list[i].Profile, list[i].ControlID, &list[i].Title, &list[i].TitleKo, &list[i].Severity)
+		}
 	}
 	writeJSON(w, http.StatusOK, o)
 }
@@ -292,8 +292,9 @@ func (s *Server) handleHost(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 	default:
 		for i := range d.Controls {
-			if c := s.builtinControl(d.Controls[i].Profile, d.Controls[i].ID); c != nil {
-				d.Controls[i].TitleKo, d.Controls[i].Area = c.TitleKo, c.Area
+			c := &d.Controls[i]
+			if b := s.describe(c.Profile, c.ID, &c.Title, &c.TitleKo, &c.Severity); b != nil {
+				c.Area = b.Area
 			}
 		}
 		writeJSON(w, http.StatusOK, d)
@@ -334,12 +335,8 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, fmt.Errorf("stored scan %d: %w", id, err))
 		return
 	}
-	for i := range res.Controls { // the Korean titles the dashboard shows for a result that came without them
-		if res.Controls[i].TitleKo == "" {
-			res.Controls[i].TitleKo = s.titleKo(res.Controls[i].Profile, res.Controls[i].ID)
-		}
-	}
-	output.TrustFixes(res, s.cfg.Content) // the fix of a built-in check is the server's (ADR 0018)
+	output.TrustTitles(res, s.cfg.Content) // a built-in control's titles and severity are the server's (ADR 0022)
+	output.TrustFixes(res, s.cfg.Content)  // the fix of a built-in check is the server's (ADR 0018)
 	var buf bytes.Buffer
 	if err := output.Write(&buf, res, "csv", output.Options{}); err != nil {
 		s.fail(w, err)
@@ -407,6 +404,7 @@ func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, fmt.Errorf("stored scan %d: %w", id, err))
 			return
 		}
+		output.TrustTitles(res, s.cfg.Content) // a built-in control as the server's rules describe it (ADR 0022)
 		scans[i] = scan{fmt.Sprintf("scan %d", id), res}
 	}
 	writeJSON(w, http.StatusOK, output.DiffResults(scans[0].name, scans[0].result, scans[1].name, scans[1].result))
@@ -511,7 +509,8 @@ func (s *Server) handleMatrix(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for i := range m.Controls {
-		m.Controls[i].TitleKo = s.titleKo(m.Controls[i].Profile, m.Controls[i].ID)
+		c := &m.Controls[i]
+		s.describe(c.Profile, c.ID, &c.Title, &c.TitleKo, &c.Severity)
 	}
 	switch format := r.URL.Query().Get("format"); format {
 	case "":
@@ -572,8 +571,9 @@ func (s *Server) handleControls(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for i := range list {
-		if c := s.builtinControl(list[i].Profile, list[i].ID); c != nil {
-			list[i].TitleKo, list[i].Area = c.TitleKo, c.Area
+		c := &list[i]
+		if b := s.describe(c.Profile, c.ID, &c.Title, &c.TitleKo, &c.Severity); b != nil {
+			c.Area = b.Area
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"controls": list})
@@ -710,19 +710,22 @@ func (s *Server) handleControl(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		s.fail(w, err)
 	default:
-		if c := s.builtinControl(profile, id); c != nil {
-			d.TitleKo, d.Area = c.TitleKo, c.Area
+		if b := s.describe(profile, id, &d.Title, &d.TitleKo, &d.Severity); b != nil {
+			d.Area = b.Area
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"control": d, "info": s.controlInfo(profile, id)})
 	}
 }
 
-// titleKo is the Korean title of a control from the profiles the server has, or "".
-func (s *Server) titleKo(profile, id string) string {
-	if c := s.builtinControl(profile, id); c != nil {
-		return c.TitleKo
+// describe gives a row of a built-in control the titles and the severity of the server's rules (ADR 0022), and returns the control
+// (nil for one the rules do not have). Results are indexed with them, but a row indexed before that keeps the host's own until its
+// host scans again, and a host that stopped reporting never does.
+func (s *Server) describe(profile, id string, title, titleKo, severity *string) *engine.Control {
+	c := s.builtinControl(profile, id)
+	if c != nil {
+		*title, *titleKo, *severity = c.Title, c.TitleKo, string(c.Severity)
 	}
-	return ""
+	return c
 }
 
 // builtinControl is the control of a profile the server knows (nil for a pack's profile, or without content).
@@ -730,14 +733,7 @@ func (s *Server) builtinControl(profile, id string) *engine.Control {
 	if s.cfg.Content == nil {
 		return nil
 	}
-	if p := s.cfg.Content.Profiles[profile]; p != nil {
-		for i := range p.Controls {
-			if p.Controls[i].ID == id {
-				return &p.Controls[i]
-			}
-		}
-	}
-	return nil
+	return s.cfg.Content.Control(profile, id)
 }
 
 // handleTrend is the fleet's pass rate over the last days, one point a day (?days=30, at most 90).

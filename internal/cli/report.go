@@ -69,7 +69,9 @@ func runReport(cmd *cobra.Command, files []string, out, title string) error {
 		if err != nil {
 			return fmt.Errorf("%s: %w", name, err)
 		}
-		// A result file may come from any host: the fix of a built-in check is the rules' own (ADR 0018).
+		// A result file may come from any host: a built-in control's titles and severity, and the fix of a built-in check, are
+		// the rules' own (ADR 0018, 0022).
+		output.TrustTitles(res, builtin)
 		output.TrustFixes(res, builtin)
 		inputs = append(inputs, output.ReportInput{Name: displayName(name, files), Result: res})
 	}
