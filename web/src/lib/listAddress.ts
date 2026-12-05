@@ -5,7 +5,7 @@ import { isList, parseRoute } from "./format";
 import type { ListName } from "./format";
 import { useDebounced } from "./hooks";
 
-const DEFAULTS: Record<ListName, string> = { hosts: "#/hosts", controls: "#/controls", images: "#/images" };
+const DEFAULTS: Record<ListName, string> = { hosts: "#/hosts", controls: "#/controls", images: "#/images", matrix: "#/matrix" };
 const last: Record<ListName, string> = { ...DEFAULTS };
 
 export function rememberListAddress(list: ListName, address: string): void {

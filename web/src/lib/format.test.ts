@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { localized, ago, compareControls, ctitle, filterChoices, hashParams, matchesControl, controlsAddress, hostsAddress, hue, imagesAddress, isList, parseControlsView, parseHostsView, parseImagesView, parseRoute, percent, score, total } from "./format";
+import { localized, ago, compareControls, ctitle, filterChoices, matrixAddress, parseMatrixView, hashParams, matchesControl, controlsAddress, hostsAddress, hue, imagesAddress, isList, parseControlsView, parseHostsView, parseImagesView, parseRoute, percent, score, total } from "./format";
 
 const t = (key: string, n?: number) => `${key}:${n ?? ""}`;
 
@@ -147,5 +147,14 @@ describe("filtering a list of controls", () => {
   });
   it("offers the severities and areas the controls have, in their order", () => {
     expect(filterChoices([{ severity: "low", area: "logs" }, u24, { severity: "high" }])).toEqual({ severities: ["high", "low"], areas: ["files", "logs"] });
+  });
+});
+
+describe("the address of the matrix", () => {
+  it("keeps the column filters, and drops unknown ones", () => {
+    expect(matrixAddress({ severity: "", area: "" })).toBe("#/matrix");
+    expect(matrixAddress({ severity: "high", area: "logs" })).toBe("#/matrix?severity=high&area=logs");
+    expect(parseMatrixView("#/matrix?severity=high&area=logs")).toEqual({ severity: "high", area: "logs" });
+    expect(parseMatrixView("#/matrix?severity=critical&area=network")).toEqual({ severity: "", area: "" });
   });
 });
