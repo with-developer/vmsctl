@@ -719,14 +719,11 @@ func (s *Server) handleControl(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "not a control")
 		return
 	}
-	var checks []string // nil: a pack's control, whose checks the server does not know
-	if b := s.builtinControl(profile, id); b != nil {
-		checks = []string{}
-		for _, ref := range b.Checks {
-			checks = append(checks, engine.CheckIDOf(ref))
-		}
+	var refs []string // nil: a pack's control, whose checks the server does not know
+	if s.cfg.Content != nil {
+		refs = s.cfg.Content.ControlRefs(profile, id)
 	}
-	d, err := s.cfg.Store.Control(r.Context(), profile, id, after, checks)
+	d, err := s.cfg.Store.Control(r.Context(), profile, id, after, refs)
 	switch {
 	case errors.Is(err, ErrNotFound):
 		writeError(w, http.StatusNotFound, "no such control, or no host has a result for it")

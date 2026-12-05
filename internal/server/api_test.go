@@ -1510,7 +1510,21 @@ func TestControlCheckFailsAreTheControls(t *testing.T) {
 	}
 	doc["scan"].(map[string]any)["id"] = "019a43c2-6f0e-7b51-9b5f-3c2e8d1a4f96"
 	raw, _ := json.Marshal(doc)
-	if code, out := post(t, f.srv, token(t, f.store, ScopeIngest, ""), raw); code != http.StatusCreated {
+	ingest := token(t, f.store, ScopeIngest, "")
+	if code, out := post(t, f.srv, ingest, raw); code != http.StatusCreated {
+		t.Fatalf("%d %v", code, out)
+	}
+	// web-02 fails U-01 too, but its run of ssh.permit-root-login with U-01's parameters passes: the failing run with other
+	// parameters is another control's
+	for _, c := range doc["checks"].([]any) {
+		if c := c.(map[string]any); c["ref"] == "ssh.permit-root-login" {
+			c["status"] = "PASS"
+		}
+	}
+	doc["host"].(map[string]any)["hostname"] = "web-02"
+	doc["scan"].(map[string]any)["id"] = "019a43c2-6f0e-7b51-9b5f-3c2e8d1a4f95"
+	raw, _ = json.Marshal(doc)
+	if code, out := post(t, f.srv, ingest, raw); code != http.StatusCreated {
 		t.Fatalf("%d %v", code, out)
 	}
 	var d struct {
@@ -1521,7 +1535,7 @@ func TestControlCheckFailsAreTheControls(t *testing.T) {
 		t.Errorf("checkFails of U-01 = %v, want %v (not %s, another control's)", d.Control.CheckFails, want, other)
 	}
 	for _, h := range d.Control.Hosts {
-		if want := map[bool][]string{true: {"ssh.permit-root-login"}}[h.Status == "FAIL"]; !reflect.DeepEqual(h.FailingChecks, want) {
+		if want := map[bool][]string{true: {"ssh.permit-root-login"}}[h.Host == "web-01"]; !reflect.DeepEqual(h.FailingChecks, want) {
 			t.Errorf("failing checks of U-01 on %s (%s) = %v, want %v", h.Host, h.Status, h.FailingChecks, want)
 		}
 	}
@@ -1529,7 +1543,7 @@ func TestControlCheckFailsAreTheControls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := map[string]int{"ssh.permit-root-login": 1, other: 1}; !reflect.DeepEqual(all.CheckFails, want) {
+	if want := map[string]int{"ssh.permit-root-login": 2, other: 2}; !reflect.DeepEqual(all.CheckFails, want) {
 		t.Errorf("checkFails without the control's checks = %v, want %v", all.CheckFails, want)
 	}
 	for _, h := range all.Hosts {

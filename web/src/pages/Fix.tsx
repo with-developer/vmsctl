@@ -130,9 +130,9 @@ function FixDetail({ profile, id }: { profile: string; id: string }) {
   );
 }
 
-/** The checks, those that fail on the most of the hosts that fail the control first, and apart those that fail on none of them: not
- * a PASS, since a check may be MANUAL, ERROR or not run there. All of them in the first list when the server does not say (an older
- * server, or no host fails the control). */
+/** The checks, those that fail on the most of the hosts that fail the control first, and apart the others: not a PASS, since a check
+ * may be MANUAL, ERROR, not run, or run there with the parameters of a host's vmsctl.yaml, which the counts leave out. All of them in
+ * the first list when the server does not say (an older server, or no host fails the control). */
 export function byFails<T extends { id: string }>(checks: T[], fails: Record<string, number> | undefined): { failing: T[]; passing: T[] } {
   if (!fails) return { failing: checks, passing: [] };
   const n = (c: T) => fails[c.id] ?? 0;
@@ -199,12 +199,13 @@ function FixHost({ host: h, profile, id, now, info }: { host: ControlHost; profi
           </button>
         </span>
       </div>
-      {(h.failingChecks?.length ?? 0) > 0 && (
+      {/* a control of one check: the list would name it on every host */}
+      {(info?.checks.length ?? 0) > 1 && (h.failingChecks?.length ?? 0) > 0 && (
         <p className="fixhost-checks muted small">
           {t("fix.failingChecks")}:{" "}
-          {h.failingChecks?.map((id) => (
-            <span key={id} className="mono chip-label">
-              {id}
+          {h.failingChecks?.map((check) => (
+            <span key={check} className="mono chip-label">
+              {check}
             </span>
           ))}
         </p>

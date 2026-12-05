@@ -349,6 +349,22 @@ func effectiveParams(c *Check, overrides map[string]any) map[string]any {
 	return params
 }
 
+// ControlRefs are the references of a control's checks as a scan with no configuration writes them (the control's own
+// parameters, no vmsctl.yaml overrides), or nil when there is no such control.
+func (c *Content) ControlRefs(profile, id string) []string {
+	ctl := c.Control(profile, id)
+	if ctl == nil {
+		return nil
+	}
+	refs := []string{}
+	for _, check := range ctl.Checks {
+		if ch := c.Checks[check]; ch != nil {
+			refs = append(refs, checkRef(ch, effectiveParams(ch, ctl.Params[check])))
+		}
+	}
+	return refs
+}
+
 // CheckIDOf is the check ID of a reference (the ID, or the ID and "#" and the digest of other parameters, as checkRef writes it).
 func CheckIDOf(ref string) string {
 	id, _, _ := strings.Cut(ref, "#")
