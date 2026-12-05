@@ -785,8 +785,11 @@ func TestScanCSVOfAHostileResult(t *testing.T) {
 	for i, c := range doc["controls"].([]any) {
 		c.(map[string]any)["title"] = "@SUM(1+1)"
 		delete(c.(map[string]any), "titleKo") // the server fills the Korean title in
-		if i == 0 {
+		switch i {
+		case 0:
 			c.(map[string]any)["profile"], c.(map[string]any)["id"] = "kisa-2026", "U-01"
+		case 1: // a control the rules do not have keeps the result's title, which the CSV has to make text
+			c.(map[string]any)["profile"], c.(map[string]any)["id"] = "kisa-2026", "U-99"
 		}
 	}
 	raw, err := json.Marshal(doc)
@@ -846,6 +849,13 @@ func TestScanCSVOfAHostileResult(t *testing.T) {
 	}
 	if u01 := content.Control("kisa-2026", "U-01"); rows[1][2] != "U-01" || rows[1][3] != u01.Title || rows[1][4] != u01.TitleKo {
 		t.Errorf("a built-in control has the server's titles, not the result's (ADR 0022): %q", rows[1])
+	}
+	madeUp := false
+	for _, row := range rows {
+		madeUp = madeUp || row[2] == "U-99" && row[3] == "'@SUM(1+1)"
+	}
+	if !madeUp {
+		t.Errorf("the made-up control's title is not in the CSV as text: %q", rows)
 	}
 }
 
@@ -1343,36 +1353,119 @@ func TestChecksByID(t *testing.T) {
 	}
 }
 
-// A host names a built-in control; its titles and severity on every page are the server's rules', not the host's (ADR 0022).
+// A host names a built-in control; its titles and severity on every page are the server's rules', not the host's (ADR 0022): those
+// of a result indexed now, and those of a row indexed before the server took them from its rules.
 func TestBuiltinControlTitlesFromRules(t *testing.T) {
 	f := newAPIFixture(t)
 	content, err := engine.Load(rules.FS, profiles.FS)
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.srv = New(Config{Store: f.store, Rate: 100000, Now: func() time.Time { return f.clock }, Content: content})
-	var doc map[string]any
-	if err := json.Unmarshal(fixture(t, "web-01.json"), &doc); err != nil {
-		t.Fatal(err)
+	want := content.Control("kisa-2026", "U-01")
+	planted := func(name, scanID string) []byte {
+		var doc map[string]any
+		if err := json.Unmarshal(fixture(t, name), &doc); err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range doc["controls"].([]any) {
+			if c.(map[string]any)["id"] == "U-01" {
+				// a changed status, so that the diff lists it
+				c.(map[string]any)["title"], c.(map[string]any)["severity"], c.(map[string]any)["status"] = "zzz PLANTED", "low", "PASS"
+			}
+		}
+		doc["scan"].(map[string]any)["id"] = scanID
+		raw, _ := json.Marshal(doc)
+		return raw
 	}
-	u01 := doc["controls"].([]any)[0].(map[string]any)
-	if u01["id"] != "U-01" {
-		t.Fatalf("the fixture's first control is %v", u01["id"])
-	}
-	u01["title"], u01["severity"] = "zzz PLANTED", "low"
-	doc["scan"].(map[string]any)["id"] = "019a43c2-6f0e-7b51-9b5f-3c2e8d1a4f98"
-	planted, _ := json.Marshal(doc)
-	if code, out := post(t, f.srv, token(t, f.store, ScopeIngest, ""), planted); code != http.StatusCreated {
+	ingest := token(t, f.store, ScopeIngest, "")
+	// db-01's row is indexed by a server without its rules, as rows were before ADR 0022
+	if code, out := post(t, f.srv, ingest, planted("db-01.json", "019a43c2-6f0e-7b51-9b5f-3c2e8d1a4f97")); code != http.StatusCreated {
 		t.Fatalf("%d %v", code, out)
 	}
+	f.srv = New(Config{Store: f.store, Rate: 100000, Now: func() time.Time { return f.clock }, Content: content})
+	if code, out := post(t, f.srv, ingest, planted("web-01.json", "019a43c2-6f0e-7b51-9b5f-3c2e8d1a4f98")); code != http.StatusCreated {
+		t.Fatalf("%d %v", code, out)
+	}
+	check := func(where, title, severity string) {
+		t.Helper()
+		if title != want.Title || severity != string(want.Severity) {
+			t.Errorf("%s: U-01 is %q %s, want the rule's %q %s", where, title, severity, want.Title, want.Severity)
+		}
+	}
+	found := func(where string, n int) {
+		t.Helper()
+		if n != 1 {
+			t.Errorf("%s: U-01 found %d times", where, n)
+		}
+	}
+
+	var web01 *HostSummary
+	hosts, _, err := f.store.Hosts(context.Background(), HostFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range hosts {
+		if hosts[i].Name == "web-01" {
+			web01 = &hosts[i]
+		}
+	}
+	if web01 == nil {
+		t.Fatal("no web-01")
+	}
+	var stored struct {
+		Controls []ControlRow `json:"controls"`
+	}
+	f.json(t, "/api/v1/hosts/"+itoa(web01.ID)+"?profile=kisa-2026", &stored)
+	n := 0
+	for _, c := range stored.Controls {
+		if c.ID == "U-01" {
+			n++
+			check("the host page", c.Title, c.Severity)
+		}
+	}
+	found("the host page", n)
+	// indexed with the rules' text: the store's own rows, before a page describes them
+	raw, err := f.store.Controls(context.Background(), "kisa-2026")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range raw {
+		if c.ID == "U-01" && c.Title == "zzz PLANTED" && c.Severity == "low" {
+			t.Errorf("both rows kept the host's text: %+v", c)
+		}
+	}
+
 	var list struct {
 		Controls []ControlSummary `json:"controls"`
 	}
 	f.json(t, "/api/v1/controls?profile=kisa-2026", &list)
-	want := content.Control("kisa-2026", "U-01")
+	n = 0
 	for _, c := range list.Controls {
-		if c.ID == "U-01" && (c.Title != want.Title || c.Severity != string(want.Severity)) {
-			t.Errorf("U-01: %q %s, want the rule's %q %s", c.Title, c.Severity, want.Title, want.Severity)
+		if c.ID == "U-01" {
+			n++
+			check("the control list", c.Title, c.Severity)
 		}
+	}
+	found("the control list", n)
+	var m Matrix
+	f.json(t, "/api/v1/matrix?profile=kisa-2026", &m)
+	n = 0
+	for _, c := range m.Controls {
+		if c.ID == "U-01" {
+			n++
+			check("the matrix", c.Title, c.Severity)
+		}
+	}
+	found("the matrix", n)
+	var detail struct {
+		Scans []struct{ ID int64 } `json:"scans"`
+	}
+	f.json(t, "/api/v1/hosts/"+itoa(web01.ID), &detail)
+	if len(detail.Scans) < 2 {
+		t.Fatalf("scans of web-01: %+v", detail.Scans)
+	}
+	code, diff := f.get(t, f.api, "/api/v1/diff?old="+itoa(detail.Scans[1].ID)+"&new="+itoa(detail.Scans[0].ID))
+	if code != http.StatusOK || bytes.Contains(diff, []byte("PLANTED")) || !bytes.Contains(diff, []byte(want.Title)) {
+		t.Errorf("the diff: %d %s", code, diff)
 	}
 }

@@ -21,14 +21,20 @@ A result names a built-in control; it does not describe it.
 - `output.TrustTitles` replaces, for every control of a profile the rules have and every check they have a rule for, the
   titles (English and Korean) and the severity with the rules' own. A policy pack's controls and checks keep the
   result's.
-- The fleet server applies it to a result before indexing it; the stored result stays as it came, and the evidence view,
-  which shows one host's result, is unchanged. The scan CSV and `vmsctl report` apply it with `TrustFixes`.
+- The fleet server applies it to a result before indexing it, and its pages give every row of a built-in control the
+  rules' titles and severity as they read it, so a row indexed before this change, or of a host that stopped reporting,
+  is described the same way. The stored result stays as it came. The comparison of two scans applies it too.
+- The scan CSV, `vmsctl report` and `vmsctl diff` apply it to the results they read.
 - The server uses the rules it was built with, as for fix text: a host on an older release shows the titles of the
   server's release.
 
 ## Consequences
 
 - One host cannot retitle a built-in control, or change its severity, on the fleet's pages or in a report.
-- Results indexed before this change keep the titles they came with until their host scans again; the pages read the
-  latest scan of each host, so they turn over with the next scans. No migration.
-- A server built without its rules (`Content` nil, only in tests) indexes what results say, as before.
+- The order of what to fix first weighs the severity of the indexed rows: a row indexed before this change counts with
+  the severity its host sent until the host scans again.
+- A control the server's rules do not have under a built-in profile keeps the result's title and severity: it may come
+  from a newer release, and there is nothing to put in its place. Its fix is never shown (ADR 0021).
+- The evidence of one host's result (its checks, in the host page and under a host on the remediation page) shows that
+  result as it came, check titles included.
+- A server built without its rules (`Content` nil, only in tests) shows what results say, as before.

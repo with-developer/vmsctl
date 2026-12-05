@@ -5,7 +5,10 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/with-developer/vmsctl/internal/engine"
 	"github.com/with-developer/vmsctl/internal/output"
+	"github.com/with-developer/vmsctl/profiles"
+	"github.com/with-developer/vmsctl/rules"
 )
 
 type diffFlags struct {
@@ -65,6 +68,13 @@ func runDiff(cmd *cobra.Command, files []string, f diffFlags) error {
 	if err != nil {
 		return err
 	}
+	// Result files may come from any host: a built-in control's titles and severity are the rules' own (ADR 0022).
+	builtin, err := engine.Load(rules.FS, profiles.FS)
+	if err != nil {
+		return err
+	}
+	output.TrustTitles(older, builtin)
+	output.TrustTitles(newer, builtin)
 	d := output.DiffResults(files[0], older, files[1], newer)
 	opts := output.Options{Color: useColor(f.color, f.out, cmd.OutOrStdout()), Lang: lang}
 	if f.out != "" {

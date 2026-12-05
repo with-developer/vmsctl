@@ -153,6 +153,10 @@ func TestReportTextFromRules(t *testing.T) {
 	if !strings.Contains(stdout, "PermitRootLogin") {
 		t.Error("the rule's fix of ssh.permit-root-login is not in the report")
 	}
+	older := filepath.Join("..", "output", "testdata", "report", "web-01-old.json")
+	if code, stdout, stderr := run(ctx, t, "diff", older, in); code != ExitOK || strings.Contains(stdout, "PLANTED") || !strings.Contains(stdout, "Restrict direct remote root login") {
+		t.Errorf("diff: code %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
 }
 
 // One file cannot lend its fix text to another host's control: the report shares one entry per check across hosts, so a planted fix
