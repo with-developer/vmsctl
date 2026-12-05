@@ -350,7 +350,9 @@ table.matrix .cell:hover { outline: 2px solid var(--text); outline-offset: 0; }
 .prose code, .remedy code { background: var(--surface-2); border: 1px solid var(--border); border-radius: 5px; padding: 0 .3em; font: .88em ui-monospace, SFMono-Regular, Menlo, monospace; }
 .packs { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
 button.chip-label { font: inherit; font-size: .76rem; color: inherit; cursor: pointer; }
-button.chip-label:hover, button.chip-label.active { border-color: var(--accent); color: var(--accent); }
+button.chip-label:hover, button.chip-label.active, a.chip-label:hover { border-color: var(--accent); color: var(--accent); }
+a.chip-label { color: inherit; text-decoration: none; }
+.hosthead .hostmeta { padding-left: 0; margin: .1rem 0 .5rem; }
 
 /* A link inside running text is told from the text by more than its colour (WCAG 1.4.1). */
 main p a, main li > div > a { text-decoration: underline; text-underline-offset: 2px; }
