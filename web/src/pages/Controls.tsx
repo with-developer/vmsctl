@@ -2,9 +2,9 @@ import { Fragment, useMemo, useState } from "react";
 import { api } from "../lib/api";
 import { useAsync } from "../lib/hooks";
 import { useI18n } from "../lib/i18n";
-import { compareControls, controlsAddress, ctitle, localized, parseControlsView } from "../lib/format";
+import { compareControls, controlsAddress, ctitle, filterChoices, localized, matchesControl, parseControlsView } from "../lib/format";
 import { lastListAddress, useListAddress } from "../lib/listAddress";
-import { Avatar, Await, Empty, Inline, PageHeader, Severity, Skeleton, StatusBadge, StatusBar } from "../components/ui";
+import { Avatar, Await, ControlFilters, Empty, Inline, PageHeader, Severity, Skeleton, StatusBadge, StatusBar } from "../components/ui";
 import { IconSearch } from "../components/icons";
 import { STATUSES, type ControlInfo, type Status } from "../lib/types";
 import { ruleScan, useCheckRules } from "./Host";
@@ -16,23 +16,32 @@ export function ControlsPage() {
   const [initial] = useState(() => parseControlsView(location.hash));
   const [q, setQ] = useState(initial.q);
   const [failing, setFailing] = useState(initial.failing);
+  const [severity, setSeverity] = useState(initial.severity);
+  const [area, setArea] = useState(initial.area);
   // The filters are in the address, as on the host list.
   useListAddress(
     "controls",
-    { q, failing },
+    { q, failing, severity, area },
     (v) => {
       setQ(v.q);
       setFailing(v.failing);
+      setSeverity(v.severity);
+      setArea(v.area);
     },
     parseControlsView,
     controlsAddress,
   );
-  const rows = useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    return (state.data?.controls ?? [])
-      .filter((c) => (!failing || (c.counts.FAIL ?? 0) > 0) && (!needle || c.id.toLowerCase().includes(needle) || c.title.toLowerCase().includes(needle) || (c.titleKo ?? "").toLowerCase().includes(needle)))
-      .sort((a, b) => (b.counts.FAIL ?? 0) - (a.counts.FAIL ?? 0) || compareControls({ status: "PASS", severity: a.severity, id: a.id }, { status: "PASS", severity: b.severity, id: b.id }));
-  }, [state.data, q, failing]);
+  const choices = useMemo(() => filterChoices(state.data?.controls ?? []), [state.data]);
+  // a severity or area from the address that these controls do not have filters nothing: the select could not clear it
+  const shownSeverity = choices.severities.includes(severity) ? severity : "";
+  const shownArea = choices.areas.includes(area) ? area : "";
+  const rows = useMemo(
+    () =>
+      (state.data?.controls ?? [])
+        .filter((c) => (!failing || (c.counts.FAIL ?? 0) > 0) && matchesControl(c, { q, severity: shownSeverity, area: shownArea }))
+        .sort((a, b) => (b.counts.FAIL ?? 0) - (a.counts.FAIL ?? 0) || compareControls({ status: "PASS", severity: a.severity, id: a.id }, { status: "PASS", severity: b.severity, id: b.id })),
+    [state.data, q, failing, shownSeverity, shownArea],
+  );
   return (
     <>
       <PageHeader title={t("controls.title")} subtitle={t("controls.subtitle")} />
@@ -49,6 +58,7 @@ export function ControlsPage() {
             {t("controls.failingOnly")}
           </button>
         </div>
+        <ControlFilters className="toolbar-selects" {...choices} severity={shownSeverity} area={shownArea} onSeverity={setSeverity} onArea={setArea} />
       </div>
       <Await state={state} skeleton={<div className="card"><Skeleton height={260} /></div>}>
         {() =>

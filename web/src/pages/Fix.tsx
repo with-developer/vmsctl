@@ -2,8 +2,8 @@ import { Fragment, useMemo, useState } from "react";
 import { api } from "../lib/api";
 import { useAsync, useNow } from "../lib/hooks";
 import { useI18n } from "../lib/i18n";
-import { AREAS, ago, ctitle, localized } from "../lib/format";
-import { Await, Empty, Inline, PageHeader, Severity, Skeleton, StatusBadge } from "../components/ui";
+import { ago, ctitle, filterChoices, localized, matchesControl } from "../lib/format";
+import { Await, ControlFilters, Empty, Inline, PageHeader, Severity, Skeleton, StatusBadge } from "../components/ui";
 import { IconSearch } from "../components/icons";
 import { ControlDetail, ruleScan, useCheckRules } from "./Host";
 import { STALE_DAYS } from "./Overview";
@@ -30,16 +30,8 @@ export function FixPage({ profile, id }: { profile?: string; id?: string }) {
   const [severity, setSeverity] = useState("");
   const [area, setArea] = useState("");
   const failing = useMemo(() => (state.data?.controls ?? []).filter((c) => (c.counts.FAIL ?? 0) > 0).sort(fixOrder), [state.data]);
-  const queue = useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    return failing.filter(
-      (c) =>
-        (!severity || c.severity === severity) &&
-        (!area || c.area === area) &&
-        (!needle || c.id.toLowerCase().includes(needle) || c.title.toLowerCase().includes(needle) || (c.titleKo ?? "").toLowerCase().includes(needle)),
-    );
-  }, [failing, q, severity, area]);
-  const areas = AREAS.filter((a) => failing.some((c) => c.area === a));
+  const choices = useMemo(() => filterChoices(failing), [failing]);
+  const queue = useMemo(() => failing.filter((c) => matchesControl(c, { q, severity, area })), [failing, q, severity, area]);
   const chosen = profile && id ? { profile, id } : queue[0] ? { profile: queue[0].profile, id: queue[0].id } : null;
 
   return (
@@ -57,26 +49,7 @@ export function FixPage({ profile, id }: { profile?: string; id?: string }) {
                     <IconSearch />
                     <input type="search" placeholder={t("controls.search")} aria-label={t("controls.search")} value={q} onChange={(e) => setQ(e.target.value)} />
                   </label>
-                  <div className="queue-selects">
-                    <select aria-label={t("fix.severity")} value={severity} onChange={(e) => setSeverity(e.target.value)}>
-                      <option value="">{t("fix.allSeverities")}</option>
-                      {["high", "medium", "low"].map((s) => (
-                        <option key={s} value={s}>
-                          {t(`severity.${s}`)}
-                        </option>
-                      ))}
-                    </select>
-                    {areas.length > 0 && (
-                      <select aria-label={t("fix.area")} value={area} onChange={(e) => setArea(e.target.value)}>
-                        <option value="">{t("fix.allAreas")}</option>
-                        {areas.map((a) => (
-                          <option key={a} value={a}>
-                            {t(`area.${a}`)}
-                          </option>
-                        ))}
-                      </select>
-                    )}
-                  </div>
+                  <ControlFilters className="queue-selects" {...choices} severity={severity} area={area} onSeverity={setSeverity} onArea={setArea} />
                 </div>
                 {queue.length === 0 ? (
                   <Empty>{t("controls.noMatch")}</Empty>

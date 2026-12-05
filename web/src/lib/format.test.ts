@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { localized, ago, compareControls, ctitle, hashParams, controlsAddress, hostsAddress, hue, imagesAddress, isList, parseControlsView, parseHostsView, parseImagesView, parseRoute, percent, score, total } from "./format";
+import { localized, ago, compareControls, ctitle, filterChoices, hashParams, matchesControl, controlsAddress, hostsAddress, hue, imagesAddress, isList, parseControlsView, parseHostsView, parseImagesView, parseRoute, percent, score, total } from "./format";
 
 const t = (key: string, n?: number) => `${key}:${n ?? ""}`;
 
@@ -97,10 +97,12 @@ describe("the address of the host list", () => {
 
 describe("the address of the control list", () => {
   it("leaves the defaults out and round-trips the filters", () => {
-    expect(controlsAddress({ q: "", failing: false })).toBe("#/controls");
-    expect(controlsAddress({ q: "ssh 22", failing: true })).toBe("#/controls?q=ssh+22&status=failing");
-    expect(parseControlsView("#/controls?q=ssh+22&status=failing")).toEqual({ q: "ssh 22", failing: true });
-    expect(parseControlsView("#/controls?status=bogus")).toEqual({ q: "", failing: false });
+    const none = { q: "", failing: false, severity: "", area: "" };
+    expect(controlsAddress(none)).toBe("#/controls");
+    const all = { q: "ssh 22", failing: true, severity: "high", area: "files" };
+    expect(controlsAddress(all)).toBe("#/controls?q=ssh+22&status=failing&severity=high&area=files");
+    expect(parseControlsView(controlsAddress(all))).toEqual(all);
+    expect(parseControlsView("#/controls?status=bogus&severity=critical&area=network")).toEqual(none);
   });
   it("tells the list from a control page", () => {
     expect(isList("#/controls?q=a", "controls")).toBe(true);
@@ -127,5 +129,23 @@ describe("localized", () => {
     expect(localized("ko", "fix it", "")).toBe("fix it");
     expect(localized("ko", "fix it")).toBe("fix it");
     expect(localized("en", "fix it", "고치세요")).toBe("fix it");
+  });
+});
+
+describe("filtering a list of controls", () => {
+  const u24 = { id: "U-24", title: "Users' startup files", titleKo: "사용자 시작 파일", severity: "high", area: "files" };
+  it.each([
+    [{ q: "", severity: "", area: "" }, true],
+    [{ q: "u-2", severity: "high", area: "files" }, true],
+    [{ q: "startup", severity: "", area: "" }, true],
+    [{ q: "시작", severity: "", area: "" }, true],
+    [{ q: "ssh", severity: "", area: "" }, false],
+    [{ q: "", severity: "low", area: "" }, false],
+    [{ q: "", severity: "", area: "logs" }, false],
+  ])("%o matches: %s", (f, want) => {
+    expect(matchesControl(u24, f)).toBe(want);
+  });
+  it("offers the severities and areas the controls have, in their order", () => {
+    expect(filterChoices([{ severity: "low", area: "logs" }, u24, { severity: "high" }])).toEqual({ severities: ["high", "low"], areas: ["files", "logs"] });
   });
 });

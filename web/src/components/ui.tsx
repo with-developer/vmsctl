@@ -217,3 +217,39 @@ export function HostMeta({ os, labels, chip }: { os?: string; labels?: Record<st
     </div>
   );
 }
+
+/** The severity and area filters of a list of controls. It offers only the choices given (those the controls have); a value that is not
+ * one of them shows as "all", and the caller filters by it as such. */
+export function ControlFilters(props: {
+  className: string;
+  severities: string[];
+  areas: string[];
+  severity: string;
+  area: string;
+  onSeverity: (s: string) => void;
+  onArea: (a: string) => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <div className={props.className}>
+      <select aria-label={t("filter.severity")} value={props.severity} onChange={(e) => props.onSeverity(e.target.value)}>
+        <option value="">{t("filter.allSeverities")}</option>
+        {props.severities.map((s) => (
+          <option key={s} value={s}>
+            {t(`severity.${s}`)}
+          </option>
+        ))}
+      </select>
+      {props.areas.length > 0 && (
+        <select aria-label={t("filter.area")} value={props.area} onChange={(e) => props.onArea(e.target.value)}>
+          <option value="">{t("filter.allAreas")}</option>
+          {props.areas.map((a) => (
+            <option key={a} value={a}>
+              {t(`area.${a}`)}
+            </option>
+          ))}
+        </select>
+      )}
+    </div>
+  );
+}

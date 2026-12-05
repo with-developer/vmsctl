@@ -431,7 +431,10 @@ html[lang="ko"] .evidence, html[lang="ko"] code, html[lang="ko"] .mono { word-br
 .workbench-main .fixhosts-head { margin: 0; padding: .9rem 1.1rem .5rem; font-size: .95rem; }
 .queue-filters .search { width: 100%; }
 .queue-selects { display: flex; gap: .5rem; flex-wrap: wrap; }
-.queue-selects select { flex: 1 1 8rem; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: inherit; font: inherit; font-size: .85rem; }
+.queue-selects select { flex: 1 1 8rem; }
+.queue-selects select, .toolbar-selects select { padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: inherit; font: inherit; font-size: .85rem; }
+.toolbar-selects { display: flex; gap: .5rem; flex-wrap: wrap; }
+.toolbar-selects select { padding: 8px 10px; }
 .queue-list { list-style: none; margin: 0; padding: .3rem; overflow-y: auto; }
 .queue-list a { display: grid; gap: .15rem; padding: .55rem .7rem; border-radius: 8px; color: inherit; text-decoration: none; }
 .queue-list a:hover { background: var(--surface-2); }
