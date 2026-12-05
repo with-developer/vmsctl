@@ -115,7 +115,30 @@ export interface ControlsView {
   area: string; // "" for every area
 }
 
-export const SEVERITIES = ["high", "medium", "low"];
+/** The severities, most severe first. */
+export const SEVERITIES = Object.keys(SEVERITY_RANK);
+
+/** What a list of controls filters by: a search in the ID and the titles, a severity and an area ("" for any). */
+export interface ControlFilter {
+  q: string;
+  severity: string;
+  area: string;
+}
+
+/** Whether a control passes the filters of a list of controls. */
+export function matchesControl(c: { id: string; title: string; titleKo?: string; severity: string; area?: string }, f: ControlFilter): boolean {
+  const needle = f.q.trim().toLowerCase();
+  return (
+    (!f.severity || c.severity === f.severity) &&
+    (!f.area || c.area === f.area) &&
+    (!needle || c.id.toLowerCase().includes(needle) || c.title.toLowerCase().includes(needle) || (c.titleKo ?? "").toLowerCase().includes(needle))
+  );
+}
+
+/** The severities and areas that some of these controls have, in their order: what a list offers to filter by. */
+export function filterChoices(controls: { severity: string; area?: string }[]): { severities: string[]; areas: string[] } {
+  return { severities: SEVERITIES.filter((s) => controls.some((c) => c.severity === s)), areas: AREAS.filter((a) => controls.some((c) => c.area === a)) };
+}
 
 /** The control list's filters as an address says them; an unknown severity or area is every one, not an error. */
 export function parseControlsView(hash: string): ControlsView {
