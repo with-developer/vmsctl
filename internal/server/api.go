@@ -510,7 +510,9 @@ func (s *Server) handleMatrix(w http.ResponseWriter, r *http.Request) {
 	}
 	for i := range m.Controls {
 		c := &m.Controls[i]
-		s.describe(c.Profile, c.ID, &c.Title, &c.TitleKo, &c.Severity)
+		if b := s.describe(c.Profile, c.ID, &c.Title, &c.TitleKo, &c.Severity); b != nil {
+			c.Area = b.Area
+		}
 	}
 	switch format := r.URL.Query().Get("format"); format {
 	case "":

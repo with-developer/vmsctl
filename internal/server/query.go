@@ -626,6 +626,7 @@ type MatrixControl struct {
 	Title    string `json:"title"`
 	TitleKo  string `json:"titleKo,omitempty"`
 	Severity string `json:"severity"`
+	Area     string `json:"area,omitempty"` // from the built-in profile (engine areas); empty for a pack's
 }
 
 // MatrixHost is a row: the status of every column in the latest scan of the host, as one

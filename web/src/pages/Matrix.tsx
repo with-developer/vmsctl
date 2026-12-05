@@ -2,9 +2,9 @@ import { useMemo, useState } from "react";
 import { api } from "../lib/api";
 import { useAsync } from "../lib/hooks";
 import { useI18n } from "../lib/i18n";
-import { Await, Empty, PageHeader, Skeleton } from "../components/ui";
+import { Await, ControlFilters, Empty, PageHeader, Skeleton } from "../components/ui";
 import { IconDownload, IconSearch } from "../components/icons";
-import { ctitle } from "../lib/format";
+import { ctitle, filterChoices, matchesControl } from "../lib/format";
 import { STATUSES, type Matrix, type Status } from "../lib/types";
 import { STALE_DAYS } from "./Overview";
 
@@ -57,6 +57,14 @@ function Heatmap({ matrix }: { matrix: Matrix }) {
     return needle ? matrix.hosts.filter((h) => h.name.toLowerCase().includes(needle)) : matrix.hosts;
   }, [matrix.hosts, q]);
   const hosts = useMemo(() => matching.slice(0, rows), [matching, rows]);
+  const choices = useMemo(() => filterChoices(matrix.controls), [matrix.controls]);
+  const [severity, setSeverity] = useState("");
+  const [area, setArea] = useState("");
+  // The columns shown, each with its place in the matrix: a host's statuses are in the matrix's order.
+  const columns = useMemo(
+    () => matrix.controls.map((c, i) => ({ c, i })).filter(({ c }) => matchesControl(c, { q: "", severity, area })),
+    [matrix.controls, severity, area],
+  );
 
   function over(e: React.MouseEvent<HTMLTableElement>) {
     const cell = (e.target as HTMLElement).closest<HTMLElement>("td[data-r]");
@@ -88,6 +96,7 @@ function Heatmap({ matrix }: { matrix: Matrix }) {
             }}
           />
         </label>
+        <ControlFilters className="toolbar-selects" {...choices} severity={severity} area={area} onSeverity={setSeverity} onArea={setArea} />
       </div>
       <div className="matrix-legend">
         {STATUSES.map((s) => (
@@ -104,7 +113,7 @@ function Heatmap({ matrix }: { matrix: Matrix }) {
               <th className="corner">
                 <span className="sr-only">{t("matrix.title")}</span>
               </th>
-              {matrix.controls.map((c) => (
+              {columns.map(({ c }) => (
                 <th key={`${c.profile}/${c.id}`} className="col">
                   <a href={`#/controls/${c.profile}/${c.id}`} title={ctitle(c, lang)}>
                     <span>{c.id}</span>
@@ -121,8 +130,8 @@ function Heatmap({ matrix }: { matrix: Matrix }) {
                     {h.name}
                   </a>
                 </th>
-                {[...h.statuses].map((ch, c) => (
-                  <td key={c} data-r={r} data-c={c} className={`cell m-${ch}`} />
+                {columns.map(({ i }) => (
+                  <td key={i} data-r={r} data-c={i} className={`cell m-${h.statuses[i]}`} />
                 ))}
               </tr>
             ))}
@@ -130,6 +139,7 @@ function Heatmap({ matrix }: { matrix: Matrix }) {
         </table>
       </div>
       {matching.length === 0 && <p className="muted small tablefoot">{t("hosts.none")}</p>}
+      {columns.length === 0 && <p className="muted small tablefoot">{t("controls.noMatch")}</p>}
       {rows < matching.length && (
         <div className="tablefoot">
           <span className="muted small">{t("hosts.showing", { n: hosts.length, total: matching.length })}</span>
