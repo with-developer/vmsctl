@@ -316,6 +316,26 @@ func (f *File) EngineAttestations() []engine.Attestation {
 	return out
 }
 
+// WithoutPacks is the file without what applies only to a policy pack's checks and profiles (an ID that starts with x-): for a scan
+// that loads no pack, the agent's (ADR 0014), next to a timer that scans with a pack and reads the same file. Such an entry names
+// nothing that scan has, and would fail it as unknown.
+func (f *File) WithoutPacks() *File {
+	pack := func(id string) bool { return strings.HasPrefix(id, engine.PackPrefix) }
+	out := *f
+	out.Params = nil
+	for id, p := range f.Params {
+		if !pack(id) {
+			if out.Params == nil {
+				out.Params = map[string]map[string]any{}
+			}
+			out.Params[id] = p
+		}
+	}
+	out.Waivers = slices.DeleteFunc(slices.Clone(f.Waivers), func(w Waiver) bool { return pack(w.Check) || pack(w.Profile) })
+	out.Attestations = slices.DeleteFunc(slices.Clone(f.Attestations), func(a Attestation) bool { return pack(a.Check) })
+	return &out
+}
+
 // Engine returns the parameter overrides and waivers as engine options.
 // Call it after Validate.
 func (f *File) Engine() (map[string]map[string]any, []engine.Waiver) {

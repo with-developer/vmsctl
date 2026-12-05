@@ -69,7 +69,8 @@ Built as decided, with these particulars:
   scan collects (file names, owners and modes under its globs); with it in the agent, the server could pull fresh
   evidence of that kind every minute, where today it leaves the host when the host's owner schedules it. Pack results
   already reach the server from a timer (`vmsctl scan --pack ... --push`), so scanning them on request adds little.
-  The agent does not use `VMSCTL_PACK` either: an environment file shared with such a timer made every request fail.
+  The agent does not use `VMSCTL_PACK` either, and leaves out the entries of `vmsctl.yaml` for a pack's checks and
+  profiles: an environment file or a `vmsctl.yaml` shared with such a timer made every request fail.
 
 ## What the owner decided
 

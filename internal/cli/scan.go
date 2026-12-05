@@ -58,7 +58,7 @@ type scanFlags struct {
 	verifyPack                                  bool
 	verbose                                     bool
 	jobID                                       int64 // the agent's job this scan answers (vmsctl agent)
-	builtinOnly                                 bool  // the agent's scans: no pack, not even one VMSCTL_PACK names (ADR 0014)
+	builtinOnly                                 bool  // the agent's scans: no pack, not even from VMSCTL_PACK, and vmsctl.yaml without a pack's entries (ADR 0014)
 }
 
 func newScanCommand() *cobra.Command {
@@ -180,6 +180,9 @@ func runScan(cmd *cobra.Command, f scanFlags) error {
 		}
 		if cfg, err = config.Load(cfgPath); err != nil {
 			return err
+		}
+		if f.builtinOnly {
+			cfg = cfg.WithoutPacks()
 		}
 	}
 	// The profiles to scan with: --profile, else the one of vmsctl.yaml, else the default.

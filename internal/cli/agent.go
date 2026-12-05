@@ -136,7 +136,7 @@ func runAgent(cmd *cobra.Command, f scanFlags, allow []string) error {
 		log: logf,
 	}
 	if len(packDirsFrom(nil)) > 0 {
-		logf("VMSCTL_PACK is not used: the agent scans with built-in profiles only")
+		logf("the pack in VMSCTL_PACK (or HOSTLINT_PACK) is not used: the agent scans with built-in profiles only")
 	}
 	logf("connected to %s, allowing %s", f.pushURL, strings.Join(allow, ", "))
 	a.run(cmd.Context())
