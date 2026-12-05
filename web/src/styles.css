@@ -353,6 +353,8 @@ button.chip-label { font: inherit; font-size: .76rem; color: inherit; cursor: po
 button.chip-label:hover, button.chip-label.active, a.chip-label:hover { border-color: var(--accent); color: var(--accent); }
 a.chip-label { color: inherit; text-decoration: none; }
 .hosthead .hostmeta { padding-left: 0; margin: .1rem 0 .5rem; }
+.hostmeta .chip-label { overflow-wrap: anywhere; }
+.hosthead-main { min-width: 0; }
 
 /* A link inside running text is told from the text by more than its colour (WCAG 1.4.1). */
 main p a, main li > div > a { text-decoration: underline; text-underline-offset: 2px; }
