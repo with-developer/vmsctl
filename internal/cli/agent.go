@@ -117,7 +117,7 @@ func runAgent(cmd *cobra.Command, f scanFlags, allow []string) error {
 		scan: func(ctx context.Context, job *push.Job) error {
 			// The scan is the one of "vmsctl scan --push": same flags, the profile of the job, no output.
 			sc := f
-			sc.profiles, sc.format, sc.failOn, sc.color, sc.jobID = []string{job.Profile}, "json", "none", "never", job.ID
+			sc.profiles, sc.format, sc.failOn, sc.color, sc.jobID, sc.builtinOnly = []string{job.Profile}, "json", "none", "never", job.ID, true
 			c := &cobra.Command{}
 			c.SetContext(ctx)
 			c.SetOut(io.Discard)
@@ -134,6 +134,9 @@ func runAgent(cmd *cobra.Command, f scanFlags, allow []string) error {
 			}
 		},
 		log: logf,
+	}
+	if len(packDirsFrom(nil)) > 0 {
+		logf("VMSCTL_PACK is not used: the agent scans with built-in profiles only")
 	}
 	logf("connected to %s, allowing %s", f.pushURL, strings.Join(allow, ", "))
 	a.run(cmd.Context())

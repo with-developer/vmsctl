@@ -14,6 +14,12 @@ import (
 
 // The agent polls a real server, and the scan that the dashboard asks for runs and comes back as the answer.
 func TestAgentEndToEnd(t *testing.T) {
+	t.Run("plain", func(t *testing.T) { agentEndToEnd(t, "") })
+	// a pack set for the timer's "vmsctl scan" in a shared environment file is not the agent's: it scans with built-in profiles only
+	t.Run("a pack in the environment", func(t *testing.T) { agentEndToEnd(t, "../../examples/policy-pack") })
+}
+
+func agentEndToEnd(t *testing.T, packEnv string) {
 	store, err := server.OpenStore(":memory:")
 	if err != nil {
 		t.Fatal(err)
@@ -38,6 +44,7 @@ func TestAgentEndToEnd(t *testing.T) {
 		t.Fatalf("hosts %v %v", hosts, err)
 	}
 	row := hosts[0].ID
+	t.Setenv("VMSCTL_PACK", packEnv)
 
 	actx, stop := context.WithCancel(ctx)
 	done := make(chan string, 1)
@@ -80,7 +87,7 @@ func TestAgentEndToEnd(t *testing.T) {
 	stop()
 	select {
 	case stderr := <-done:
-		if !strings.Contains(stderr, "allowing kisa-2026") || !strings.Contains(stderr, "scanning with kisa-2026") {
+		if !strings.Contains(stderr, "allowing kisa-2026") || !strings.Contains(stderr, "scanning with kisa-2026") || strings.Contains(stderr, "VMSCTL_PACK is not used") != (packEnv != "") {
 			t.Errorf("agent log: %q", stderr)
 		}
 	case <-time.After(5 * time.Second):

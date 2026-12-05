@@ -65,6 +65,11 @@ Built as decided, with these particulars:
 - A job claimed but never answered, or a request nobody took, expires after ten minutes; one request per host per
   minute, and one open at a time.
 - The agent has no `--pack`: ADR 0012 keeps results of policy packs out of a fleet server for now.
+  Reconsidered on 2026-12-05, after ADR 0016 let results of packs in: still no `--pack`. A pack decides what evidence a
+  scan collects (file names, owners and modes under its globs); with it in the agent, the server could pull fresh
+  evidence of that kind every minute, where today it leaves the host when the host's owner schedules it. Pack results
+  already reach the server from a timer (`vmsctl scan --pack ... --push`), so scanning them on request adds little.
+  The agent does not use `VMSCTL_PACK` either: an environment file shared with such a timer made every request fail.
 
 ## What the owner decided
 

@@ -58,6 +58,7 @@ type scanFlags struct {
 	verifyPack                                  bool
 	verbose                                     bool
 	jobID                                       int64 // the agent's job this scan answers (vmsctl agent)
+	builtinOnly                                 bool  // the agent's scans: no pack, not even one VMSCTL_PACK names (ADR 0014)
 }
 
 func newScanCommand() *cobra.Command {
@@ -152,7 +153,10 @@ func runScan(cmd *cobra.Command, f scanFlags) error {
 	if err != nil {
 		return fmt.Errorf("built-in content: %w", err)
 	}
-	packDirs := packDirsFrom(f.packs)
+	var packDirs []string
+	if !f.builtinOnly {
+		packDirs = packDirsFrom(f.packs)
+	}
 	if len(packDirs) == 0 && f.verifyPack {
 		return errors.New("--verify-pack is for --pack")
 	}
