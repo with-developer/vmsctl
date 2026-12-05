@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -268,7 +269,7 @@ func TestReportFromServer(t *testing.T) {
 	if strings.Contains(stdout, "PLANTED") {
 		t.Error("a host's own title is in the report")
 	}
-	if !strings.Contains(stdout, "has sent no result for 7 days or more") {
+	if !regexp.MustCompile(`has sent no result for 7 days or more: its latest came on \d{4}-\d\d-\d\d\.`).MatchString(stdout) {
 		t.Error("the report does not note the hosts that stopped reporting")
 	}
 	if code, stdout, stderr := run(ctx, t, "report", "--server", srv.URL, "--token-file", tokenFile, "--profile", "kisa-2026"); code != ExitOK || !strings.Contains(stdout, `"db-01`) {

@@ -149,7 +149,7 @@ func serverInputs(cmd *cobra.Command, srv reportServer, builtin *engine.Content)
 				output.TrustFixes(res, builtin)
 				inputs = append(inputs, output.ReportInput{Name: h.Name, Result: res})
 				if h.Stale {
-					notes = append(notes, fmt.Sprintf("%s has sent no result for %d days or more: its latest is of %s.", h.Name, srv.staleDays, h.LastScanAt))
+					notes = append(notes, fmt.Sprintf("%s has sent no result for %d days or more: its latest came on %s.", h.Name, srv.staleDays, day(h.LastScanAt)))
 				}
 				continue
 			}
@@ -163,6 +163,14 @@ func serverInputs(cmd *cobra.Command, srv reportServer, builtin *engine.Content)
 		return nil, nil, errors.New("no host of the server matches")
 	}
 	return inputs, notes, nil
+}
+
+// day is the date of a time the server gives (RFC 3339), or the text as it came when it is not one.
+func day(t string) string {
+	if parsed, err := time.Parse(time.RFC3339Nano, t); err == nil {
+		return parsed.UTC().Format(time.DateOnly)
+	}
+	return t
 }
 
 // onlyProfile keeps, of a result, the controls of one profile, and says whether it has any.
