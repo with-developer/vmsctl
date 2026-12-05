@@ -104,12 +104,13 @@ export function ControlsPage() {
   );
 }
 
-function CheckCards({ profile, id, info, scanId }: { profile: string; id: string; info: ControlInfo | null; scanId: number | undefined }) {
+function CheckCards({ profile, id, info, scanId, fails }: { profile: string; id: string; info: ControlInfo | null; scanId: number | undefined; fails?: Record<string, number> }) {
   const { t, lang } = useI18n();
   return useCheckRules(profile, id, info, scanId).map((ch) => (
     <section className="card" key={ch.id}>
       <h2>
         <span className="mono">{ch.id}</span> {ctitle(ch, lang)}
+        {fails?.[ch.id] ? <span className="muted small"> · {t("controls.failsOn", fails[ch.id])}</span> : null}
       </h2>
       {[
         ["controls.what", localized(lang, ch.description, ch.descriptionKo), ""],
@@ -166,7 +167,7 @@ export function ControlPage({ profile, id }: { profile: string; id: string }) {
                   <p>{localized(lang, info.manual, info.manualKo)}</p>
                 </section>
               )}
-              <CheckCards profile={c.profile} id={c.id} info={info} scanId={ruleScan(c.hosts)} />
+              <CheckCards profile={c.profile} id={c.id} info={info} scanId={ruleScan(c.hosts)} fails={c.checkFails} />
 
               <section className="card flush">
                 <div className="toolbar pad">
