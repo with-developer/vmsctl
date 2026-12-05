@@ -1,12 +1,16 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/with-developer/vmsctl/internal/server"
 )
 
 func TestReportCommand(t *testing.T) {
@@ -47,7 +51,7 @@ func TestReportCommand(t *testing.T) {
 		args []string
 		want string
 	}{
-		{"no files", []string{"report"}, "requires at least 1 arg"},
+		{"no files", []string{"report"}, "name the result files, or a server with --server"},
 		{"missing file", []string{"report", filepath.Join(dir, "nope.json")}, "nope.json"},
 		{"unknown schema version", []string{"report", web, bad, "-o", failing}, "v2.json: result schema version 2 is not supported"},
 	}
@@ -202,4 +206,78 @@ func TestReportFixNotSharedFromAnotherFile(t *testing.T) {
 	if strings.Contains(stdout, "PLANTED") {
 		t.Error("a file's fix text reached the report")
 	}
+}
+
+// The report of a fleet: the latest result of every matching host of the server, read with a read token, checked here.
+func TestReportFromServer(t *testing.T) {
+	ctx := context.Background()
+	store, err := server.OpenStore(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	srv := httptest.NewServer(server.New(server.Config{Store: store, Rate: 100000}).Handler())
+	t.Cleanup(srv.Close)
+	ingest, _, err := store.CreateCredential(ctx, server.ScopeIngest, "fleet", "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read, _, err := store.CreateCredential(ctx, server.ScopeAPI, "auditor", "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixtures := filepath.Join("..", "output", "testdata", "report")
+	t.Setenv("VMSCTL_TOKEN", ingest)
+	// db-01 retitles a built-in control: the report has the rules' title (ADR 0022)
+	raw, err := os.ReadFile(filepath.Join(fixtures, "db-01.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	planted := filepath.Join(t.TempDir(), "db-01.json")
+	if err := os.WriteFile(planted, bytes.Replace(raw, []byte(`"title": "`), []byte(`"title": "PLANTED `), 1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{filepath.Join(fixtures, "web-01-old.json"), filepath.Join(fixtures, "web-01.json"), planted} {
+		if code, _, stderr := run(ctx, t, "push", file, "--server", srv.URL); code != ExitOK {
+			t.Fatalf("push %s: %d %s", file, code, stderr)
+		}
+	}
+	tokenFile := filepath.Join(t.TempDir(), "read")
+	if err := os.WriteFile(tokenFile, []byte(read+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("VMSCTL_TOKEN", "")
+	code, stdout, stderr := run(ctx, t, "report", "--server", srv.URL, "--token-file", tokenFile)
+	if code != ExitOK {
+		t.Fatalf("code %d, %s", code, stderr)
+	}
+	// both hosts, each once: web-01's latest result, not its older one
+	if !strings.Contains(stdout, `"web-01`) || !strings.Contains(stdout, `"db-01`) || strings.Contains(stdout, "2026-10-01T09:00:00Z") {
+		t.Errorf("the report does not have the latest result of each host")
+	}
+	if strings.Contains(stdout, "PLANTED") {
+		t.Error("a host's own title is in the report")
+	}
+	if code, _, stderr := run(ctx, t, "report", "--server", srv.URL, "--token-file", tokenFile, "--profile", "essentials"); code != ExitError || !strings.Contains(stderr, "left out") {
+		t.Errorf("a profile no host scanned: code %d, %s", code, stderr)
+	}
+	for name, args := range map[string][]string{
+		"files and a server": {"report", "--server", srv.URL, "--token-file", tokenFile, filepath.Join(fixtures, "db-01.json")},
+		"no token":           {"report", "--server", srv.URL},
+		"an ingest token":    {"report", "--server", srv.URL, "--token-file", writeToken(t, ingest)},
+		"a bad kind":         {"report", "--server", srv.URL, "--token-file", tokenFile, "--kind", "vm"},
+	} {
+		if code, _, _ := run(ctx, t, args...); code != ExitError {
+			t.Errorf("%s: code %d, want %d", name, code, ExitError)
+		}
+	}
+}
+
+func writeToken(t *testing.T, token string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(p, []byte(token), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
 }

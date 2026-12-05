@@ -19,8 +19,8 @@ import (
 	"github.com/with-developer/vmsctl/internal/engine"
 )
 
-// maxResultSize bounds one result document read by ReadResult.
-const maxResultSize = 64 << 20
+// MaxResultSize bounds one result document read by ReadResult.
+const MaxResultSize = 64 << 20
 
 //go:embed report/report.css
 var reportCSS string
@@ -68,12 +68,12 @@ type ReportOptions struct {
 // the schema version must be one this vmsctl reads, every status must be
 // known and every reference must resolve.
 func ReadResult(r io.Reader) (*engine.Result, error) {
-	data, err := io.ReadAll(io.LimitReader(r, maxResultSize+1))
+	data, err := io.ReadAll(io.LimitReader(r, MaxResultSize+1))
 	if err != nil {
 		return nil, err
 	}
-	if len(data) > maxResultSize {
-		return nil, fmt.Errorf("larger than %d MiB, not a vmsctl result", maxResultSize>>20)
+	if len(data) > MaxResultSize {
+		return nil, fmt.Errorf("larger than %d MiB, not a vmsctl result", MaxResultSize>>20)
 	}
 	var head struct {
 		SchemaVersion *int `json:"schemaVersion"`

@@ -277,6 +277,19 @@ curl --cacert tls.crt -H "Authorization: Bearer hlt_api_..." https://vmsctl.exam
 | `GET /api/v1/scans/ID` | A stored result, exactly as received; with `?format=csv`, the CSV report of `vmsctl scan --format csv` for a spreadsheet (the dashboard offers it in the history of a host) |
 | `GET /api/v1/diff?old=ID&new=ID` | What changed between two scans, as `vmsctl diff` |
 
+**A report for an auditor.** `vmsctl report --server` makes the HTML report of `vmsctl report` from the latest result of
+every host of the server, with a read token: one file that makes no network requests, to hand over or archive.
+
+```sh
+vmsctl report --server https://vmsctl.example.org:8443 --token-file read.token --profile kisa-2026 -o kisa-2026-q4.html
+```
+
+`--label env=prod` and `--kind image` choose the hosts as the dashboard's list does; `--profile` leaves out the hosts whose
+latest scan has none of its controls (and says how many); a host that has not reported for `--stale-days` (7) is marked as
+such. The results are read on the machine that makes the report and checked there as result files are, with that
+vmsctl's rules for fix text, titles and severity (ADR 0018, 0022); the server does no more than answer the read API. A
+fleet of more than 2,000 matching hosts is refused: narrow it with `--label`.
+
 ### Dashboard sessions
 
 The dashboard exchanges a read token for a session once: `POST /api/v1/login` with

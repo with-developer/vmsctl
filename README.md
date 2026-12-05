@@ -140,6 +140,7 @@ sudo vmsctl scan --fail-on high --format junit --output vmsctl.xml
 
 # One HTML report for many hosts: a single file that makes no network requests
 vmsctl report results/*.json --output report.html
+vmsctl report --server https://vmsctl.example.org:8443 --token-file read.token -o fleet.html   # every host of a fleet server
 
 # What a failed control means and how to fix it
 vmsctl explain --list                         # every control and check with its title
