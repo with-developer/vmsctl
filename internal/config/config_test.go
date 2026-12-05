@@ -270,3 +270,31 @@ func TestValidateProfileOverridden(t *testing.T) {
 		t.Error("an unknown profile in use was accepted")
 	}
 }
+
+func TestWithoutPacksKeepsOnlyWhatABuiltInScanHas(t *testing.T) {
+	text := valid + `  - check: x-acme.motd-owned-by-root
+    reason: the image manages the banner
+    expires: 2027-06-30
+  - control: ACME-01
+    profile: x-acme-baseline
+    revision: 1
+    digest: ` + digest + `
+    reason: accepted
+    expires: 2027-06-30
+` + attestation("  - check: x-acme.review\n    status: PASS\n    digest: "+digest+"\n    by: alice\n    at: 2026-11-01\n    expires: 2027-01-31\n    reason: reviewed\n")
+	text = strings.Replace(text, "params:\n", "params:\n  x-acme.max-age: {max_days: 30}\n", 1)
+	f, err := Load(write(t, t.TempDir(), "vmsctl.yaml", text, 0o644))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Validate(content(), "kisa-2026") == nil {
+		t.Fatal("the pack's entries pass a scan without the pack")
+	}
+	built := f.WithoutPacks()
+	if err := built.Validate(content(), "kisa-2026"); err != nil {
+		t.Fatal(err)
+	}
+	if len(built.Params) != 1 || len(built.Waivers) != 2 || len(built.Attestations) != 1 || len(f.Waivers) != 4 || len(f.Attestations) != 2 {
+		t.Errorf("without packs: %+v; the file itself: %+v", built, f)
+	}
+}

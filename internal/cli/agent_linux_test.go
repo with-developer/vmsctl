@@ -5,6 +5,8 @@ package cli
 import (
 	"context"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +16,11 @@ import (
 
 // The agent polls a real server, and the scan that the dashboard asks for runs and comes back as the answer.
 func TestAgentEndToEnd(t *testing.T) {
+	t.Run("plain", func(t *testing.T) { agentEndToEnd(t, "") })
+	t.Run("next to a timer that scans with a pack", func(t *testing.T) { agentEndToEnd(t, "../../examples/policy-pack") })
+}
+
+func agentEndToEnd(t *testing.T, packEnv string) {
 	store, err := server.OpenStore(":memory:")
 	if err != nil {
 		t.Fatal(err)
@@ -38,11 +45,22 @@ func TestAgentEndToEnd(t *testing.T) {
 		t.Fatalf("hosts %v %v", hosts, err)
 	}
 	row := hosts[0].ID
+	t.Setenv("VMSCTL_PACK", packEnv)
+	t.Setenv("HOSTLINT_PACK", "")
+	args := []string{"agent", "--server", srv.URL, "--root", root, "--allow-profile", "kisa-2026"}
+	if packEnv != "" {
+		cfg := filepath.Join(t.TempDir(), "vmsctl.yaml")
+		waiver := "waivers:\n  - check: x-acme.motd-owned-by-root\n    reason: the image manages the banner\n    expires: 2099-12-31\n"
+		if err := os.WriteFile(cfg, []byte(waiver), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		args = append(args, "--config", cfg)
+	}
 
 	actx, stop := context.WithCancel(ctx)
 	done := make(chan string, 1)
 	go func() {
-		_, _, stderr := run(actx, t, "agent", "--server", srv.URL, "--root", root, "--allow-profile", "kisa-2026")
+		_, _, stderr := run(actx, t, args...)
 		done <- stderr
 	}()
 	t.Cleanup(stop)
@@ -80,7 +98,7 @@ func TestAgentEndToEnd(t *testing.T) {
 	stop()
 	select {
 	case stderr := <-done:
-		if !strings.Contains(stderr, "allowing kisa-2026") || !strings.Contains(stderr, "scanning with kisa-2026") {
+		if !strings.Contains(stderr, "allowing kisa-2026") || !strings.Contains(stderr, "scanning with kisa-2026") || strings.Contains(stderr, "VMSCTL_PACK (or HOSTLINT_PACK) is not used") != (packEnv != "") {
 			t.Errorf("agent log: %q", stderr)
 		}
 	case <-time.After(5 * time.Second):
