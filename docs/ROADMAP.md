@@ -68,6 +68,9 @@ CSV and the dashboard (v0.33), and Korean webhook text.
 The dashboard redesigned around what to do next (v0.43–v0.48): what to fix first with what each fix adds to the pass rate, recent
 changes, what changed on a host since its previous scan, controls grouped by the standard's areas, a card for each standard, marks
 on the trend for the days controls got worse or were fixed, a remediation page, and a top bar.
+Fix text and titles a host cannot change: the fix of a built-in check, and the titles and severity of a built-in control,
+come from the rules everywhere a result from elsewhere is shown (v0.48–v0.51, ADR 0018, 0019, 0021, 0022). One HTML report of a
+fleet server's hosts, made on the auditor's machine with `vmsctl report --server` (v0.52).
 
 **Next:**
 - Roles beyond viewer and operator, and OIDC inside vmsctl: not now ([ADR 0015](adr/0015-dashboard-sign-in.md); an
