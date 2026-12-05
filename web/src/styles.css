@@ -449,3 +449,6 @@ html[lang="ko"] .evidence, html[lang="ko"] code, html[lang="ko"] .mono { word-br
   .workbench { grid-template-columns: minmax(0, 1fr); }
   .queue { position: static; max-height: 22rem; }
 }
+
+.fix-passing { margin-top: .6rem; }
+.fix-passing summary { cursor: pointer; padding: .2rem 0; }

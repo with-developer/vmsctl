@@ -62,7 +62,7 @@ export interface CheckInfo {
   descriptionKo?: string; rationaleKo?: string; remediationKo?: string; // the rule's Korean text, where it has it
 }
 export interface ControlInfo { titleKo?: string; manual?: string; manualKo?: string; checks: CheckInfo[] }
-export interface ControlDetail extends ControlSummary { hosts: ControlHost[] }
+export interface ControlDetail extends ControlSummary { hosts: ControlHost[]; checkFails?: Record<string, number> }
 export interface MatrixControl { profile: string; id: string; title: string; titleKo?: string; severity: string; area?: string }
 export interface MatrixHost { id: number; name: string; stale: boolean; statuses: string }
 export interface Matrix { controls: MatrixControl[]; hosts: MatrixHost[]; profile?: string; other?: number }

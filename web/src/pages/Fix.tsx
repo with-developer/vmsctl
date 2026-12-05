@@ -7,7 +7,7 @@ import { Await, ControlFilters, Empty, Inline, PageHeader, Severity, Skeleton, S
 import { IconSearch } from "../components/icons";
 import { ControlDetail, ruleScan, useCheckRules } from "./Host";
 import { STALE_DAYS } from "./Overview";
-import type { ControlHost, ControlInfo, ControlSummary, ScanDoc } from "../lib/types";
+import type { CheckInfo, ControlHost, ControlInfo, ControlSummary, ScanDoc } from "../lib/types";
 
 /** The weight of a severity in the order to fix in, as the server's (internal/server, the overview's "fix first"). */
 const WEIGHT: Record<string, number> = { high: 3, medium: 2, low: 1 };
@@ -108,7 +108,7 @@ function FixDetail({ profile, id }: { profile: string; id: string }) {
                   <Severity value={c.severity} /> · {c.profile}
                   {c.area ? ` · ${t(`area.${c.area}`)}` : ""} · {t("overview.onHosts", failing.length)}
                 </p>
-                <HowTo profile={c.profile} id={c.id} info={info ?? null} scanId={ruleScan(failing)} />
+                <HowTo profile={c.profile} id={c.id} info={info ?? null} scanId={ruleScan(failing)} fails={failing.length > 0 ? c.checkFails : undefined} />
               </section>
               <section className="card flush">
                 <h3 className="fixhosts-head">{t("fix.hosts")}</h3>
@@ -130,23 +130,42 @@ function FixDetail({ profile, id }: { profile: string; id: string }) {
   );
 }
 
-function HowTo({ profile, id, info, scanId }: { profile: string; id: string; info: ControlInfo | null; scanId: number | undefined }) {
+/** The checks, those that fail on the most of the hosts that fail the control first, and apart those that fail on none of them: not
+ * a PASS, since a check may be MANUAL, ERROR or not run there. All of them in the first list when the server does not say (an older
+ * server, or no host fails the control). */
+export function byFails<T extends { id: string }>(checks: T[], fails: Record<string, number> | undefined): { failing: T[]; passing: T[] } {
+  if (!fails) return { failing: checks, passing: [] };
+  const n = (c: T) => fails[c.id] ?? 0;
+  return { failing: checks.filter((c) => n(c) > 0).sort((a, b) => n(b) - n(a)), passing: checks.filter((c) => n(c) === 0) };
+}
+
+function HowTo(props: { profile: string; id: string; info: ControlInfo | null; scanId: number | undefined; fails?: Record<string, number> }) {
   const { t, lang } = useI18n();
-  const fixes = useCheckRules(profile, id, info, scanId).filter((ch) => localized(lang, ch.remediation, ch.remediationKo));
+  const { info, fails } = props;
+  const withFix = useCheckRules(props.profile, props.id, info, props.scanId).filter((ch) => localized(lang, ch.remediation, ch.remediationKo));
+  const { failing, passing } = byFails(withFix, fails);
+  const fix = (ch: CheckInfo) => (
+    <Fragment key={ch.id}>
+      <p className="small">
+        <span className="mono">{ch.id}</span> {ctitle(ch, lang)}
+        {fails?.[ch.id] ? <span className="muted"> · {t("fix.failsOn", fails[ch.id])}</span> : null}
+      </p>
+      <p className="prose remedy">
+        <Inline text={localized(lang, ch.remediation, ch.remediationKo)} />
+      </p>
+    </Fragment>
+  );
   return (
     <>
-      {(info?.manual || fixes.length > 0) && <h3>{t("fix.howTo")}</h3>}
+      {(info?.manual || withFix.length > 0) && <h3>{t("fix.howTo")}</h3>}
       {info?.manual && <p className="prose">{localized(lang, info.manual, info.manualKo)}</p>}
-      {fixes.map((ch) => (
-        <Fragment key={ch.id}>
-          <p className="small">
-            <span className="mono">{ch.id}</span> {ctitle(ch, lang)}
-          </p>
-          <p className="prose remedy">
-            <Inline text={localized(lang, ch.remediation, ch.remediationKo)} />
-          </p>
-        </Fragment>
-      ))}
+      {failing.map(fix)}
+      {passing.length > 0 && (
+        <details className="fix-passing">
+          <summary className="muted small">{t("fix.passing", passing.length)}</summary>
+          {passing.map(fix)}
+        </details>
+      )}
     </>
   );
 }

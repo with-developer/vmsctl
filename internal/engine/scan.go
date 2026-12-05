@@ -349,6 +349,12 @@ func effectiveParams(c *Check, overrides map[string]any) map[string]any {
 	return params
 }
 
+// CheckIDOf is the check ID of a reference (the ID, or the ID and "#" and the digest of other parameters, as checkRef writes it).
+func CheckIDOf(ref string) string {
+	id, _, _ := strings.Cut(ref, "#")
+	return id
+}
+
 // checkRef is the check ID, plus a parameter digest when the parameters
 // differ from the check's defaults (ADR 0006 §10).
 func checkRef(c *Check, params map[string]any) string {

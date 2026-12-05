@@ -7,10 +7,12 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -396,6 +398,10 @@ func TestControlsAndControl(t *testing.T) {
 	f.json(t, "/api/v1/controls/kisa-2026/U-01", &d)
 	if len(d.Control.Hosts) == 0 || d.Control.Hosts[0].Status != "FAIL" || d.Control.Hosts[0].Host != "web-01" {
 		t.Errorf("hosts of U-01 = %+v", d.Control.Hosts)
+	}
+	// on the hosts that fail U-01 (web-01's latest scan only), the checks that fail
+	if want := map[string]int{"ssh.permit-root-login": 1}; !reflect.DeepEqual(d.Control.CheckFails, want) {
+		t.Errorf("checkFails of U-01 = %v, want %v", d.Control.CheckFails, want)
 	}
 	if d.Info != nil {
 		t.Errorf("info without profiles: %+v", d.Info)
@@ -1470,5 +1476,55 @@ func TestBuiltinControlTitlesFromRules(t *testing.T) {
 	code, diff := f.get(t, f.api, "/api/v1/diff?old="+itoa(detail.Scans[1].ID)+"&new="+itoa(detail.Scans[0].ID))
 	if code != http.StatusOK || bytes.Contains(diff, []byte("PLANTED")) || !bytes.Contains(diff, []byte(want.Title)) {
 		t.Errorf("the diff: %d %s", code, diff)
+	}
+}
+
+// The page of a built-in control counts the failures of its own checks only, on the hosts that fail it, a host once for a check
+// it runs with two sets of parameters; a pack's control, whose checks the server does not know, counts every failing check.
+func TestControlCheckFailsAreTheControls(t *testing.T) {
+	f := newAPIFixture(t)
+	content, err := engine.Load(rules.FS, profiles.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.srv = New(Config{Store: f.store, Rate: 100000, Now: func() time.Time { return f.clock }, Content: content})
+	var doc map[string]any
+	if err := json.Unmarshal(fixture(t, "web-01.json"), &doc); err != nil {
+		t.Fatal(err)
+	}
+	u01 := content.Control("kisa-2026", "U-01").Checks
+	other := ""
+	checks := doc["checks"].([]any)
+	for _, c := range checks {
+		if c := c.(map[string]any); other == "" && !slices.Contains(u01, c["id"].(string)) {
+			c["status"], other = "FAIL", c["id"].(string) // a failing check of another control
+		}
+	}
+	for _, c := range checks {
+		if c := c.(map[string]any); c["id"] == "ssh.permit-root-login" {
+			variant := maps.Clone(c)
+			variant["ref"] = "ssh.permit-root-login#0000abcd"
+			doc["checks"] = append(checks, variant)
+			break
+		}
+	}
+	doc["scan"].(map[string]any)["id"] = "019a43c2-6f0e-7b51-9b5f-3c2e8d1a4f96"
+	raw, _ := json.Marshal(doc)
+	if code, out := post(t, f.srv, token(t, f.store, ScopeIngest, ""), raw); code != http.StatusCreated {
+		t.Fatalf("%d %v", code, out)
+	}
+	var d struct {
+		Control ControlDetail `json:"control"`
+	}
+	f.json(t, "/api/v1/controls/kisa-2026/U-01", &d)
+	if want := map[string]int{"ssh.permit-root-login": 1}; !reflect.DeepEqual(d.Control.CheckFails, want) {
+		t.Errorf("checkFails of U-01 = %v, want %v (not %s, another control's)", d.Control.CheckFails, want, other)
+	}
+	all, err := f.store.Control(context.Background(), "kisa-2026", "U-01", 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]int{"ssh.permit-root-login": 1, other: 1}; !reflect.DeepEqual(all.CheckFails, want) {
+		t.Errorf("checkFails without the control's checks = %v, want %v", all.CheckFails, want)
 	}
 }
