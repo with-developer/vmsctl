@@ -1,4 +1,4 @@
-<!-- translated from docs/fleet.md @ c973c06 -->
+<!-- translated from docs/fleet.md @ 3572610 -->
 # 서버로 모아 보기
 
 > 설계는 [ADR 0010](adr/0010-fleet-server-and-dashboard.md)에 있습니다. 호스트가 결과를 보내고, 서버가 저장해 두었다가 조회
@@ -311,6 +311,20 @@ curl --cacert tls.crt -H "Authorization: Bearer hlt_api_..." https://vmsctl.exam
 | `GET /api/v1/hosts/ID` | 호스트 하나의 최신 점검 항목과 이력 |
 | `GET /api/v1/scans/ID` | 저장된 결과를 받은 그대로. `?format=csv`를 붙이면 `vmsctl scan --format csv`와 같은 스프레드시트용 CSV 보고서(대시보드의 호스트 이력 화면에서 내려받을 수 있습니다) |
 | `GET /api/v1/diff?old=ID&new=ID` | 두 스캔 사이에서 바뀐 것(`vmsctl diff`와 같습니다) |
+
+**감사용 보고서.** `vmsctl report --server`는 읽기 토큰으로 서버에 있는 모든 호스트의 최신 결과를 받아
+`vmsctl report`의 HTML 보고서를 만듭니다. 네트워크 요청을 하지 않는 파일 하나라서 그대로 전달하거나 보관할 수 있습니다.
+
+```sh
+vmsctl report --server https://vmsctl.example.org:8443 --token-file read.token --profile kisa-2026 -o kisa-2026-q4.html
+```
+
+`--label env=prod`와 `--kind image`는 대시보드의 호스트 목록처럼 대상을 고릅니다. `--profile`을 주면 그 프로파일의 점검
+항목만 넣고, 최신 결과에 그 점검 항목이 하나도 없는 호스트는 뺍니다. 보고서의 안내(Notes)에는 뺀 것(읽을 수 없는 결과,
+그 프로파일이 없는 호스트)과 `--stale-days`(기본 7일) 동안 결과를 보내지 않은 호스트가 적힙니다. 결과는 보고서를 만드는
+컴퓨터에서 받아 결과 파일과 똑같이 검사하고, 조치 방법과 제목, 심각도는 그 vmsctl의 규칙을 따릅니다(ADR 0018, 0022).
+서버는 읽기 API에 답할 뿐입니다. 조건에 맞는 호스트가 2,000대를 넘거나 읽는 도중 목록이 바뀌면 거절하므로, 대상이 많으면
+`--label`로 범위를 좁혀 주세요.
 
 ### 대시보드 세션
 

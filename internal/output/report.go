@@ -19,8 +19,8 @@ import (
 	"github.com/with-developer/vmsctl/internal/engine"
 )
 
-// maxResultSize bounds one result document read by ReadResult.
-const maxResultSize = 64 << 20
+// MaxResultSize bounds one result document read by ReadResult.
+const MaxResultSize = 64 << 20
 
 //go:embed report/report.css
 var reportCSS string
@@ -61,6 +61,7 @@ type ReportOptions struct {
 	Title string    // the report's title; "vmsctl report" when empty
 	Tool  string    // the vmsctl version writing the report
 	Now   time.Time // when the report is written
+	Notes []string  // what the report says first about its results, such as the hosts it leaves out
 }
 
 // ReadResult decodes one result document. Result documents come from the
@@ -68,12 +69,12 @@ type ReportOptions struct {
 // the schema version must be one this vmsctl reads, every status must be
 // known and every reference must resolve.
 func ReadResult(r io.Reader) (*engine.Result, error) {
-	data, err := io.ReadAll(io.LimitReader(r, maxResultSize+1))
+	data, err := io.ReadAll(io.LimitReader(r, MaxResultSize+1))
 	if err != nil {
 		return nil, err
 	}
-	if len(data) > maxResultSize {
-		return nil, fmt.Errorf("larger than %d MiB, not a vmsctl result", maxResultSize>>20)
+	if len(data) > MaxResultSize {
+		return nil, fmt.Errorf("larger than %d MiB, not a vmsctl result", MaxResultSize>>20)
 	}
 	var head struct {
 		SchemaVersion *int `json:"schemaVersion"`
@@ -349,7 +350,7 @@ func buildReport(inputs []ReportInput, opts ReportOptions) (*reportData, error) 
 		profiles: map[string]int{},
 	}
 	kept, notes := newestPerHost(inputs)
-	notes = append(notes, contentNotes(kept)...)
+	notes = append(slices.Clone(opts.Notes), append(notes, contentNotes(kept)...)...)
 	b.data.Notes = notes
 	b.addProfiles(kept)
 	names := map[string]int{}

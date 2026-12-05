@@ -1,16 +1,19 @@
 package cli
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/with-developer/vmsctl/internal/engine"
 	"github.com/with-developer/vmsctl/internal/output"
+	"github.com/with-developer/vmsctl/internal/push"
 	"github.com/with-developer/vmsctl/internal/version"
 	"github.com/with-developer/vmsctl/profiles"
 	"github.com/with-developer/vmsctl/rules"
@@ -18,33 +21,159 @@ import (
 
 func newReportCommand() *cobra.Command {
 	var out, title string
+	var srv reportServer
 	cmd := &cobra.Command{
-		Use:   "report FILE...",
+		Use:   "report FILE... | report --server URL",
 		Short: "Merge JSON results from many hosts into one HTML report",
 		Long: `Report merges result documents written by "vmsctl scan --format json"
 into one self-contained HTML file. The file makes no network requests and needs
 no server, so it can be mailed to an auditor or archived.
 
+With --server, the results are the latest one of every host of a fleet server
+that matches (--label, --kind, --profile), read with a read token (scope api).
+They are checked here as result files are, with this vmsctl's rules.
+
 When a host was scanned more than once, the report shows the newest result and
 says which ones it left out. Results with an unknown schema version, or that are
 not well formed, are rejected.`,
 		Example: `  vmsctl report results/*.json --output report.html
-  vmsctl report --title "Q4 audit" web-*.json db-*.json -o q4.html`,
-		Args: cobra.MinimumNArgs(1),
+  vmsctl report --title "Q4 audit" web-*.json db-*.json -o q4.html
+  vmsctl report --server https://vmsctl.example.org:8443 --token-file ~/.vmsctl-read --profile kisa-2026 -o fleet.html`,
+		Args: func(_ *cobra.Command, args []string) error {
+			switch {
+			case srv.url != "" && len(args) > 0:
+				return errors.New("give result files or --server, not both")
+			case srv.url == "" && len(args) == 0:
+				return errors.New("name the result files, or a server with --server")
+			}
+			return nil
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runReport(cmd, args, out, title)
+			return runReport(cmd, args, srv, out, title)
 		},
 	}
 	fl := cmd.Flags()
 	fl.StringVarP(&out, "output", "o", "", "write the report to this file (default: standard output, if it is not a terminal)")
 	fl.StringVar(&title, "title", "", `title of the report (default "vmsctl report")`)
+	fl.StringVar(&srv.url, "server", "", "take the latest result of every matching host from this fleet server, such as https://vmsctl.example.org:8443")
+	fl.StringVar(&srv.tokenFile, "token-file", "", "with --server: read the read token (scope api) from this file (default: the VMSCTL_TOKEN environment variable)")
+	fl.StringVar(&srv.pin, "pin", "", `with --server: trust the server's public key ("sha256/<base64>") instead of the system roots`)
+	fl.StringVar(&srv.label, "label", "", `with --server: only hosts with this label ("key=value")`)
+	fl.StringVar(&srv.kind, "kind", "host", `with --server: "host" or "image"`)
+	fl.StringVar(&srv.profile, "profile", "", "with --server: only this profile's controls, and only the hosts whose latest result has them")
+	fl.IntVar(&srv.staleDays, "stale-days", 7, "with --server: the report notes a host that has not reported for this many days")
 	return cmd
 }
 
-func runReport(cmd *cobra.Command, files []string, out, title string) error {
+// reportServer says where "vmsctl report --server" takes its results from.
+type reportServer struct {
+	url, tokenFile, pin, label, kind, profile string
+	staleDays                                 int
+}
+
+// maxReportHosts bounds the hosts of one report from a server: a larger fleet is narrowed with --label.
+const maxReportHosts = 2000
+
+func runReport(cmd *cobra.Command, files []string, srv reportServer, out, title string) error {
 	if out == "" && isTerminal(cmd.OutOrStdout()) {
 		return errors.New("the report is an HTML file: name it with --output, or redirect standard output")
 	}
+	if srv.url == "" {
+		for _, name := range []string{"token-file", "pin", "label", "kind", "profile", "stale-days"} {
+			if cmd.Flags().Changed(name) {
+				return fmt.Errorf("--%s is for a report from a server (--server)", name)
+			}
+		}
+	}
+	builtin, err := engine.Load(rules.FS, profiles.FS)
+	if err != nil {
+		return err
+	}
+	var inputs []output.ReportInput
+	var notes []string
+	if srv.url != "" {
+		inputs, notes, err = serverInputs(cmd, srv, builtin)
+	} else {
+		inputs, err = fileInputs(files, builtin)
+	}
+	if err != nil {
+		return err
+	}
+	opts := output.ReportOptions{Title: title, Tool: version.Get().Version, Now: time.Now(), Notes: notes}
+	if out == "" {
+		return output.WriteReport(cmd.OutOrStdout(), inputs, opts)
+	}
+	return output.WriteReportFile(out, inputs, opts)
+}
+
+// serverInputs are the latest results of the hosts of a fleet server that match, and the notes the report carries about them: the
+// hosts it leaves out, and those that stopped reporting. The results come from hosts through a server: each is checked as a result
+// file is, and its fix text, titles and severity are this vmsctl's rules' (ADR 0018, 0022).
+func serverInputs(cmd *cobra.Command, srv reportServer, builtin *engine.Content) ([]output.ReportInput, []string, error) {
+	if srv.kind != "host" && srv.kind != "image" {
+		return nil, nil, errors.New(`--kind is "host" or "image"`)
+	}
+	if srv.staleDays < 1 || srv.staleDays > 365 {
+		return nil, nil, errors.New("--stale-days is a number of days from 1 to 365")
+	}
+	token, err := readToken(srv.tokenFile)
+	if err != nil {
+		return nil, nil, err
+	}
+	reader, err := push.NewReader(push.Options{URL: srv.url, Token: token, Pin: srv.pin})
+	if err != nil {
+		return nil, nil, err
+	}
+	hosts, err := reader.Hosts(cmd.Context(), push.HostQuery{Label: srv.label, Kind: srv.kind, StaleDays: srv.staleDays}, maxReportHosts)
+	if err != nil {
+		return nil, nil, err
+	}
+	var inputs []output.ReportInput
+	var notes []string
+	leaveOut := func(format string, args ...any) {
+		note := fmt.Sprintf(format, args...)
+		notes = append(notes, note)
+		fmt.Fprintf(cmd.ErrOrStderr(), "vmsctl: %s\n", oneLineText(note))
+	}
+	other := 0
+	for _, h := range hosts {
+		doc, err := reader.Result(cmd.Context(), h.LatestScan, output.MaxResultSize)
+		if err == nil {
+			var res *engine.Result
+			if res, err = output.ReadResult(bytes.NewReader(doc)); err == nil {
+				if srv.profile != "" && !onlyProfile(res, srv.profile) {
+					other++
+					continue
+				}
+				output.TrustTitles(res, builtin)
+				output.TrustFixes(res, builtin)
+				inputs = append(inputs, output.ReportInput{Name: h.Name, Result: res})
+				if h.Stale {
+					notes = append(notes, fmt.Sprintf("%s has sent no result for %d days or more: its latest is of %s.", h.Name, srv.staleDays, h.LastScanAt))
+				}
+				continue
+			}
+		}
+		leaveOut("%s is left out: its latest result (scan %d) could not be read: %v.", h.Name, h.LatestScan, err)
+	}
+	if other > 0 {
+		leaveOut("%d host(s) are left out: their latest result has no control of %s.", other, srv.profile)
+	}
+	if len(inputs) == 0 {
+		return nil, nil, errors.New("no host of the server matches")
+	}
+	return inputs, notes, nil
+}
+
+// onlyProfile keeps, of a result, the controls of one profile, and says whether it has any.
+func onlyProfile(res *engine.Result, profile string) bool {
+	res.Controls = slices.DeleteFunc(res.Controls, func(c engine.ControlResult) bool { return c.Profile != profile })
+	res.Profiles = slices.DeleteFunc(res.Profiles, func(p engine.ProfileInfo) bool { return p.ID != profile })
+	return len(res.Controls) > 0
+}
+
+// fileInputs are the result files named on the command line.
+func fileInputs(files []string, builtin *engine.Content) ([]output.ReportInput, error) {
 	inputs := make([]output.ReportInput, 0, len(files))
 	seen := map[string]bool{}
 	var unique []string
@@ -60,14 +189,10 @@ func runReport(cmd *cobra.Command, files []string, out, title string) error {
 		}
 	}
 	files = unique
-	builtin, err := engine.Load(rules.FS, profiles.FS)
-	if err != nil {
-		return err
-	}
 	for _, name := range files {
 		res, err := readResultFile(name)
 		if err != nil {
-			return fmt.Errorf("%s: %w", name, err)
+			return nil, fmt.Errorf("%s: %w", name, err)
 		}
 		// A result file may come from any host: a built-in control's titles and severity, and the fix of a built-in check, are
 		// the rules' own (ADR 0018, 0022).
@@ -75,11 +200,7 @@ func runReport(cmd *cobra.Command, files []string, out, title string) error {
 		output.TrustFixes(res, builtin)
 		inputs = append(inputs, output.ReportInput{Name: displayName(name, files), Result: res})
 	}
-	opts := output.ReportOptions{Title: title, Tool: version.Get().Version, Now: time.Now()}
-	if out == "" {
-		return output.WriteReport(cmd.OutOrStdout(), inputs, opts)
-	}
-	return output.WriteReportFile(out, inputs, opts)
+	return inputs, nil
 }
 
 // displayName is how a result file is named in the report: its file name,

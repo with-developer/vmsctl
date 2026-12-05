@@ -1,4 +1,4 @@
-<!-- translated from README.md @ c973c06 -->
+<!-- translated from README.md @ 3572610 -->
 # vmsctl
 
 [![CI](https://github.com/with-developer/vmsctl/actions/workflows/ci.yml/badge.svg)](https://github.com/with-developer/vmsctl/actions/workflows/ci.yml)
@@ -141,6 +141,7 @@ sudo vmsctl scan --fail-on high --format junit --output vmsctl.xml
 
 # 여러 호스트의 결과를 HTML 보고서 하나로: 네트워크 요청을 하지 않는 단일 파일
 vmsctl report results/*.json --output report.html
+vmsctl report --server https://vmsctl.example.org:8443 --token-file read.token -o fleet.html   # 점검 서버의 모든 호스트
 
 # 실패한 점검 항목이 무슨 뜻이고 어떻게 고치는지
 vmsctl explain --list                         # 모든 점검 항목과 점검을 제목과 함께 나열
