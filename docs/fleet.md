@@ -149,7 +149,7 @@ The server can ask for exactly one thing: a scan with a profile that **this host
 (one to eight built-in profiles), and at most once a minute. It cannot send waivers, parameters, paths or commands:
 `vmsctl.yaml` stays a file of the host, and the result goes back as `vmsctl scan --push` sends it: the same
 token, the same `--pin`, the same signature. An agent also refuses a request for a profile it does not allow, or one
-that comes less than 45 seconds after its last scan, and it tells the server why. A server that is compromised can make
+that comes less than a minute after its last scan, and it tells the server why. A server that is compromised can make
 hosts scan more often, up to that limit; nothing else. The agent scans with built-in profiles only: it takes no
 `--pack`, does not use `VMSCTL_PACK`, and leaves out the entries of `vmsctl.yaml` for a pack's checks and profiles, so it
 can share the environment file and `vmsctl.yaml` of a timer that scans with a pack (name the profile, `profile: x-...`,
