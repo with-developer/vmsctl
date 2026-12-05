@@ -74,6 +74,7 @@ func (s *Server) routesRead(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/controls", s.readAPI(s.handleControls))
 	mux.HandleFunc("GET /api/v1/controls/{profile}/{id}", s.readAPI(s.handleControl))
 	mux.HandleFunc("GET /api/v1/controls/{profile}/{id}/info", s.readAPI(s.handleControlInfo))
+	mux.HandleFunc("GET /api/v1/checks", s.readAPI(s.handleChecks))
 	mux.HandleFunc("GET /api/v1/hosts/{id}", s.readAPI(s.handleHost))
 	mux.HandleFunc("GET /api/v1/hosts/{id}/agent", s.readAPI(s.handleHostAgent))
 	mux.HandleFunc("GET /api/v1/scans/{id}", s.readAPI(s.handleScan))
@@ -615,11 +616,7 @@ func (s *Server) controlInfo(profile, id string) *ControlInfo {
 		info := &ControlInfo{TitleKo: c.TitleKo, Manual: strings.TrimSpace(c.Manual), ManualKo: strings.TrimSpace(c.ManualKo), Checks: []CheckInfo{}}
 		for _, ref := range c.Checks {
 			if ch := s.cfg.Content.Checks[ref]; ch != nil {
-				info.Checks = append(info.Checks, CheckInfo{
-					ID: ch.ID, Title: ch.Title, TitleKo: ch.TitleKo,
-					Description: strings.TrimSpace(ch.Description), Rationale: strings.TrimSpace(ch.Rationale), Remediation: strings.TrimSpace(ch.Remediation),
-					DescriptionKo: strings.TrimSpace(ch.DescriptionKo), RationaleKo: strings.TrimSpace(ch.RationaleKo), RemediationKo: strings.TrimSpace(ch.RemediationKo),
-				})
+				info.Checks = append(info.Checks, checkInfo(ch))
 			}
 		}
 		return info
@@ -640,6 +637,57 @@ func (s *Server) handleControlInfo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, info)
+}
+
+// maxCheckIDs is how many checks one request of /api/v1/checks may name.
+const maxCheckIDs = 50
+
+var checkParamRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}\.[a-z0-9][a-z0-9-]{0,63}$`)
+
+// handleChecks gives the rules of built-in checks by ID (?ids=a.b,c.d): what each looks at and how to fix it (ADR 0019). The
+// dashboard shows these for a built-in check that a policy pack's control maps, where the control's own rules are unknown to the
+// server. A check the server has no rule for is left out; a malformed ID is refused.
+func (s *Server) handleChecks(w http.ResponseWriter, r *http.Request) {
+	out := []CheckInfo{}
+	raw := r.URL.Query().Get("ids")
+	if raw == "" {
+		writeJSON(w, http.StatusOK, map[string]any{"checks": out})
+		return
+	}
+	ids := strings.Split(raw, ",")
+	if len(ids) > maxCheckIDs {
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("at most %d checks", maxCheckIDs))
+		return
+	}
+	for _, id := range ids {
+		if !checkParamRe.MatchString(id) {
+			writeError(w, http.StatusBadRequest, "ids are check IDs, separated by commas")
+			return
+		}
+	}
+	if s.cfg.Content == nil {
+		writeError(w, http.StatusServiceUnavailable, "the server has no rules")
+		return
+	}
+	seen := map[string]bool{}
+	for _, id := range ids {
+		ch := s.cfg.Content.Checks[id]
+		if ch == nil || seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, checkInfo(ch))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"checks": out})
+}
+
+// checkInfo is the text of a built-in check's rule.
+func checkInfo(ch *engine.Check) CheckInfo {
+	return CheckInfo{
+		ID: ch.ID, Title: ch.Title, TitleKo: ch.TitleKo,
+		Description: strings.TrimSpace(ch.Description), Rationale: strings.TrimSpace(ch.Rationale), Remediation: strings.TrimSpace(ch.Remediation),
+		DescriptionKo: strings.TrimSpace(ch.DescriptionKo), RationaleKo: strings.TrimSpace(ch.RationaleKo), RemediationKo: strings.TrimSpace(ch.RemediationKo),
+	}
 }
 
 func (s *Server) handleControl(w http.ResponseWriter, r *http.Request) {

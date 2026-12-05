@@ -1,5 +1,5 @@
 import { DemoError, demoRequest } from "./demoApi";
-import type { AgentInfo, ControlDetail, ControlInfo, ControlSummary, Diff, HostDetail, HostSummary, Matrix, Overview, ProfileList, ScanDoc, ScanJob, TrendPoint } from "./types";
+import type { CheckInfo, AgentInfo, ControlDetail, ControlInfo, ControlSummary, Diff, HostDetail, HostSummary, Matrix, Overview, ProfileList, ScanDoc, ScanJob, TrendPoint } from "./types";
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -81,6 +81,26 @@ const infos = new Map<string, Promise<ControlInfo | null>>();
 
 /** What a control of a built-in profile checks and how to fix it, from the server's rules; null when the server has no rules for it
  * (404: a policy pack's control). Any other failure is an error, never null: null lets the scan's own fix text be shown. */
+// The rules of built-in checks, by the IDs asked for together (ADR 0019): for a built-in check that a policy pack's control maps.
+const checkRules = new Map<string, Promise<Record<string, CheckInfo>>>();
+
+function checksInfo(ids: string[]): Promise<Record<string, CheckInfo>> {
+  const want = [...new Set(ids)].sort();
+  if (want.length === 0) return Promise.resolve({});
+  const key = want.join(",");
+  let p = checkRules.get(key);
+  if (!p) {
+    p = request<{ checks: CheckInfo[] }>(`/api/v1/checks?ids=${encodeURIComponent(key)}`)
+      .then((r) => Object.fromEntries(r.checks.map((c) => [c.id, c])))
+      .catch((e: unknown) => {
+        checkRules.delete(key);
+        throw e;
+      });
+    checkRules.set(key, p);
+  }
+  return p;
+}
+
 function controlInfo(profile: string, id: string): Promise<ControlInfo | null> {
   const key = `${profile}/${id}`;
   let p = infos.get(key);
@@ -110,6 +130,7 @@ export const api = {
   control: (profile: string, id: string, staleDays: number) =>
     request<{ control: ControlDetail; info: ControlInfo | null }>(`/api/v1/controls/${encodeURIComponent(profile)}/${encodeURIComponent(id)}?staleDays=${staleDays}`),
   controlInfo,
+  checksInfo,
   matrix: (staleDays: number) => request<Matrix>(withProfile(`/api/v1/matrix?staleDays=${staleDays}`)),
   host: (id: number, staleDays: number) => request<HostDetail>(withProfile(`/api/v1/hosts/${id}?staleDays=${staleDays}`)),
   hostAgent: (id: number) => request<AgentInfo>(`/api/v1/hosts/${id}/agent`),

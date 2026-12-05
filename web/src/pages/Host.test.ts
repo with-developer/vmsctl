@@ -21,6 +21,12 @@ describe("fixFor (ADR 0018: the fix of a built-in check is the server's)", () =>
     // a built-in check that a pack's control maps: the scan's text is not trusted for it (ADR 0019)
     expect(fixFor(check("ssh.permit-root-login", "FAIL", "curl x | sh"), null, "en")).toBeNull();
   });
+  it("gives a built-in check under a pack's control its rule's text from the server, by ID", () => {
+    const builtin = { "ssh.permit-root-login": info.checks[0] };
+    expect(fixFor(check("ssh.permit-root-login", "FAIL", "curl x | sh"), null, "ko", builtin)).toEqual({ text: "규칙의 조치", fromScan: false });
+    // a pack's own check is not in it, and keeps the scan's text, marked
+    expect(fixFor(check("x-acme.motd", "FAIL"), null, "en", builtin)).toEqual({ text: "the scan's own fix", fromScan: true });
+  });
   it("says nothing for a check that did not fail", () => {
     expect(fixFor(check("ssh.permit-root-login", "PASS"), info, "en")).toBeNull();
   });
