@@ -7,7 +7,7 @@ import { lastListAddress } from "../lib/listAddress";
 import { Avatar, Await, Empty, Gauge, Inline, ScorePill, Severity, SignedBadge, StatusBadge, StatusBar } from "../components/ui";
 import { TrendChart } from "../components/charts";
 import { IconChevron, IconDownload, IconSearch } from "../components/icons";
-import { STATUSES, type ControlChange, type ControlInfo, type ControlRow, type Diff, type DocCheck, type HostDetail, type ScanDoc, type ScanRow, type Status } from "../lib/types";
+import { STATUSES, type CheckInfo, type ControlChange, type ControlInfo, type ControlRow, type Diff, type DocCheck, type HostDetail, type ScanDoc, type ScanRow, type Status } from "../lib/types";
 import { STALE_DAYS } from "./Overview";
 
 export function HostPage({ id }: { id: number }) {
@@ -193,6 +193,10 @@ function Controls({ controls, scanId, worse, focus, onFocused }: { controls: Con
     false,
   );
   const info = infoState.data && infoState.data.key === open && !infoState.error ? infoState.data.info : undefined;
+  // A policy pack's control (no rules on the server): the rules of the built-in checks it lists, by ID (ADR 0019).
+  const packChecks = info === null && doc.data && openControl ? packCheckIDs(doc.data, openControl.profile, openControl.id) : [];
+  const builtinState = useAsync(() => api.checksInfo(packChecks), [packChecks.join(",")], false);
+  const builtin = builtinState.error ? undefined : (builtinState.data ?? undefined);
 
   const rows = useMemo(() => {
     const needle = q.trim().toLowerCase();
@@ -300,7 +304,7 @@ function Controls({ controls, scanId, worse, focus, onFocused }: { controls: Con
                         <div className="control-body">
                           {doc.loading && !doc.data && <p className="muted">{t("loading")}</p>}
                           {doc.error && <p className="error-text">{doc.error.message}</p>}
-                          {doc.data && <ControlDetail control={c} doc={doc.data} info={info} />}
+                          {doc.data && <ControlDetail control={c} doc={doc.data} info={info} builtin={builtin} />}
                         </div>
                       )}
                     </li>
@@ -347,7 +351,7 @@ function groupByArea(rows: ControlRow[], all: ControlRow[]): AreaGroup[] {
  * server's own (info, from its rules; ADR 0018): a host cannot change it. Only a check the server does not know (a policy pack's)
  * shows the fix the scan reported, labelled so. info is undefined while it loads.
  */
-export function ControlDetail({ control, doc, info, showFix = true }: { control: Pick<ControlRow, "profile" | "id">; doc: ScanDoc; info: ControlInfo | null | undefined; showFix?: boolean }) {
+export function ControlDetail({ control, doc, info, builtin, showFix = true }: { control: Pick<ControlRow, "profile" | "id">; doc: ScanDoc; info: ControlInfo | null | undefined; builtin?: Record<string, CheckInfo>; showFix?: boolean }) {
   const { t, lang } = useI18n();
   const dc = doc.controls.find((x) => x.profile === control.profile && x.id === control.id);
   const checks = (dc?.checks ?? []).map((ref) => doc.checks.find((c) => c.ref === ref)).filter((c) => c !== undefined);
@@ -362,7 +366,7 @@ export function ControlDetail({ control, doc, info, showFix = true }: { control:
             <StatusBadge status={ch.status} /> <span className="mono">{ch.ref}</span> <span className="muted">{localized(lang, ch.title, ch.titleKo)}</span>
           </div>
           {ch.reason && <p className="muted small">{localized(lang, ch.reason, ch.reasonKo)}</p>}
-          {showFix && <Fix check={ch} info={info} />}
+          {showFix && <Fix check={ch} info={info} builtin={builtin} />}
           {(ch.evidence?.length ?? 0) > 0 ? (
             <pre className="evidence">
               {ch.evidence?.map((e) => `${e.text.startsWith(e.key) ? "" : `${e.key} `}${e.text}${e.source ? `   ${e.source}` : ""}`).join("\n")}
@@ -382,24 +386,33 @@ export function ControlDetail({ control, doc, info, showFix = true }: { control:
  * only its rules speak: a check the rule does not list shows nothing, whatever the scan says. Only for a control the server has no
  * rules for (null: a policy pack's) is the scan's own text shown, marked as such, and only for the pack's own checks (x-).
  */
-export function fixFor(ch: DocCheck, info: ControlInfo | null | undefined, lang: string): { text: string; fromScan: boolean } | null {
+export function fixFor(ch: DocCheck, info: ControlInfo | null | undefined, lang: string, builtin?: Record<string, CheckInfo>): { text: string; fromScan: boolean } | null {
   if (ch.status !== "FAIL" || info === undefined) return null;
-  if (info !== null) {
-    const id = ch.id ?? ch.ref.split("#")[0];
-    const rule = info.checks.find((c) => c.id === id);
+  const id = ch.id ?? ch.ref.split("#")[0];
+  // a control the server knows: only its rules; a policy pack's control (null): a built-in check's rule by ID (ADR 0021), and only
+  // a pack's own check (x-) shows the scan's guidance
+  if (info !== null || !id.startsWith("x-")) {
+    const rule = info !== null ? info.checks.find((c) => c.id === id) : builtin?.[id];
     const text = rule ? localized(lang, rule.remediation, rule.remediationKo) : "";
     return text ? { text, fromScan: false } : null;
   }
-  // a policy pack's own check (x-): its guidance; a built-in check under a pack's control, whose text the scan carries, says nothing
-  // here rather than trust the scan for it (ADR 0019)
-  if (!(ch.id ?? ch.ref).startsWith("x-")) return null;
   const text = ch.remediation ? localized(lang, ch.remediation, ch.remediationKo) : "";
   return text ? { text, fromScan: true } : null;
 }
 
-function Fix({ check, info }: { check: DocCheck; info: ControlInfo | null | undefined }) {
+const CHECK_ID = /^[a-z0-9]+(-[a-z0-9]+)*\.[a-z0-9]+(-[a-z0-9]+)*$/; // as internal/engine writes check IDs
+
+/** The built-in checks a policy pack's control lists in a stored result: valid check IDs only, not a pack's (x-), at most 50, for
+ * /api/v1/checks. The result is a host's: an ID it made up must not spoil the request for the rest. */
+export function packCheckIDs(doc: ScanDoc, profile: string, id: string): string[] {
+  const refs = doc.controls.find((x) => x.profile === profile && x.id === id)?.checks ?? [];
+  const ids = refs.map((ref) => ref.split("#")[0]).filter((c) => c.length <= 200 && CHECK_ID.test(c) && !c.startsWith("x-"));
+  return [...new Set(ids)].slice(0, 50);
+}
+
+function Fix({ check, info, builtin }: { check: DocCheck; info: ControlInfo | null | undefined; builtin?: Record<string, CheckInfo> }) {
   const { t, lang } = useI18n();
-  const fix = fixFor(check, info, lang);
+  const fix = fixFor(check, info, lang, builtin);
   if (!fix) return null;
   return fix.fromScan ? (
     <p className="prose remedy small">

@@ -210,6 +210,12 @@ type Control struct {
 	Params   map[string]map[string]any `yaml:"params"` // check ID → param → value
 }
 
+// ValidCheckID reports whether id is written as a check ID (area.name, lowercase words joined by hyphens), and not absurdly long:
+// the one grammar of check IDs, for whoever takes one from outside (the server's API).
+func ValidCheckID(id string) bool {
+	return len(id) <= 200 && checkIDRe.MatchString(id)
+}
+
 // areas are the groups a profile's controls can be in, in the order a reader goes through them (the dashboard keeps the same list).
 var areas = []string{"accounts", "files", "services", "patches", "logs"}
 
