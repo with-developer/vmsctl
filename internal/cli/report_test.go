@@ -8,7 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/with-developer/vmsctl/internal/server"
 )
@@ -216,7 +218,14 @@ func TestReportFromServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	srv := httptest.NewServer(server.New(server.Config{Store: store, Rate: 100000}).Handler())
+	var later atomic.Bool // the server's clock, ten days on once the results are in
+	now := func() time.Time {
+		if later.Load() {
+			return time.Now().Add(10 * 24 * time.Hour)
+		}
+		return time.Now()
+	}
+	srv := httptest.NewServer(server.New(server.Config{Store: store, Rate: 100000, Now: now}).Handler())
 	t.Cleanup(srv.Close)
 	ingest, _, err := store.CreateCredential(ctx, server.ScopeIngest, "fleet", "", 0)
 	if err != nil {
@@ -247,6 +256,7 @@ func TestReportFromServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("VMSCTL_TOKEN", "")
+	later.Store(true)
 	code, stdout, stderr := run(ctx, t, "report", "--server", srv.URL, "--token-file", tokenFile)
 	if code != ExitOK {
 		t.Fatalf("code %d, %s", code, stderr)
@@ -258,14 +268,21 @@ func TestReportFromServer(t *testing.T) {
 	if strings.Contains(stdout, "PLANTED") {
 		t.Error("a host's own title is in the report")
 	}
+	if !strings.Contains(stdout, "has sent no result for 7 days or more") {
+		t.Error("the report does not note the hosts that stopped reporting")
+	}
+	if code, stdout, stderr := run(ctx, t, "report", "--server", srv.URL, "--token-file", tokenFile, "--profile", "kisa-2026"); code != ExitOK || !strings.Contains(stdout, `"db-01`) {
+		t.Errorf("the hosts of a profile: code %d, %s", code, stderr)
+	}
 	if code, _, stderr := run(ctx, t, "report", "--server", srv.URL, "--token-file", tokenFile, "--profile", "essentials"); code != ExitError || !strings.Contains(stderr, "left out") {
 		t.Errorf("a profile no host scanned: code %d, %s", code, stderr)
 	}
 	for name, args := range map[string][]string{
-		"files and a server": {"report", "--server", srv.URL, "--token-file", tokenFile, filepath.Join(fixtures, "db-01.json")},
-		"no token":           {"report", "--server", srv.URL},
-		"an ingest token":    {"report", "--server", srv.URL, "--token-file", writeToken(t, ingest)},
-		"a bad kind":         {"report", "--server", srv.URL, "--token-file", tokenFile, "--kind", "vm"},
+		"files and a server":         {"report", "--server", srv.URL, "--token-file", tokenFile, filepath.Join(fixtures, "db-01.json")},
+		"no token":                   {"report", "--server", srv.URL},
+		"an ingest token":            {"report", "--server", srv.URL, "--token-file", writeToken(t, ingest)},
+		"a bad kind":                 {"report", "--server", srv.URL, "--token-file", tokenFile, "--kind", "vm"},
+		"a server's filter on files": {"report", filepath.Join(fixtures, "db-01.json"), "--label", "env=prod"},
 	} {
 		if code, _, _ := run(ctx, t, args...); code != ExitError {
 			t.Errorf("%s: code %d, want %d", name, code, ExitError)

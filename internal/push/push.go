@@ -1,6 +1,6 @@
-// Package push sends a scan result to a vmsctl server (ADR 0010). It is the only
-// part of vmsctl that makes a network connection, and only when the user runs
-// `vmsctl push`: scanning never does.
+// Package push is the client of a vmsctl server (ADR 0010): it sends scan results (`vmsctl push`, `scan --push`), polls for the
+// agent's jobs (`vmsctl agent`) and reads results for `vmsctl report --server`. It is the only part of vmsctl, besides the server,
+// that makes a network connection, and only for those commands: scanning never does.
 package push
 
 import (

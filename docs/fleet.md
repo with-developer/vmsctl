@@ -284,11 +284,12 @@ every host of the server, with a read token: one file that makes no network requ
 vmsctl report --server https://vmsctl.example.org:8443 --token-file read.token --profile kisa-2026 -o kisa-2026-q4.html
 ```
 
-`--label env=prod` and `--kind image` choose the hosts as the dashboard's list does; `--profile` leaves out the hosts whose
-latest scan has none of its controls (and says how many); a host that has not reported for `--stale-days` (7) is marked as
-such. The results are read on the machine that makes the report and checked there as result files are, with that
-vmsctl's rules for fix text, titles and severity (ADR 0018, 0022); the server does no more than answer the read API. A
-fleet of more than 2,000 matching hosts is refused: narrow it with `--label`.
+`--label env=prod` and `--kind image` choose the hosts as the dashboard's list does; `--profile` keeps that profile's
+controls only, and leaves out the hosts whose latest result has none. The report's notes name what it leaves out (a result
+that could not be read, the hosts without the profile) and the hosts that have not reported for `--stale-days` (7). The
+results are read on the machine that makes the report and checked there as result files are, with that vmsctl's rules
+for fix text, titles and severity (ADR 0018, 0022); the server does no more than answer the read API. A fleet of more
+than 2,000 matching hosts is refused (narrow it with `--label`), and so is a list that changes while it is read.
 
 ### Dashboard sessions
 

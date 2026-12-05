@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -59,8 +60,8 @@ not well formed, are rejected.`,
 	fl.StringVar(&srv.pin, "pin", "", `with --server: trust the server's public key ("sha256/<base64>") instead of the system roots`)
 	fl.StringVar(&srv.label, "label", "", `with --server: only hosts with this label ("key=value")`)
 	fl.StringVar(&srv.kind, "kind", "host", `with --server: "host" or "image"`)
-	fl.StringVar(&srv.profile, "profile", "", "with --server: only hosts whose latest scan has this profile")
-	fl.IntVar(&srv.staleDays, "stale-days", 7, "with --server: a host that has not reported for this many days is marked stale in the report")
+	fl.StringVar(&srv.profile, "profile", "", "with --server: only this profile's controls, and only the hosts whose latest result has them")
+	fl.IntVar(&srv.staleDays, "stale-days", 7, "with --server: the report notes a host that has not reported for this many days")
 	return cmd
 }
 
@@ -77,74 +78,98 @@ func runReport(cmd *cobra.Command, files []string, srv reportServer, out, title 
 	if out == "" && isTerminal(cmd.OutOrStdout()) {
 		return errors.New("the report is an HTML file: name it with --output, or redirect standard output")
 	}
+	if srv.url == "" {
+		for _, name := range []string{"token-file", "pin", "label", "kind", "profile", "stale-days"} {
+			if cmd.Flags().Changed(name) {
+				return fmt.Errorf("--%s is for a report from a server (--server)", name)
+			}
+		}
+	}
 	builtin, err := engine.Load(rules.FS, profiles.FS)
 	if err != nil {
 		return err
 	}
 	var inputs []output.ReportInput
+	var notes []string
 	if srv.url != "" {
-		inputs, err = serverInputs(cmd, srv, builtin)
+		inputs, notes, err = serverInputs(cmd, srv, builtin)
 	} else {
 		inputs, err = fileInputs(files, builtin)
 	}
 	if err != nil {
 		return err
 	}
-	opts := output.ReportOptions{Title: title, Tool: version.Get().Version, Now: time.Now()}
+	opts := output.ReportOptions{Title: title, Tool: version.Get().Version, Now: time.Now(), Notes: notes}
 	if out == "" {
 		return output.WriteReport(cmd.OutOrStdout(), inputs, opts)
 	}
 	return output.WriteReportFile(out, inputs, opts)
 }
 
-// serverInputs are the latest results of the hosts of a fleet server that match. They come from hosts through a server: each is
-// checked as a result file is, and its fix text, titles and severity are this vmsctl's rules' (ADR 0018, 0022).
-func serverInputs(cmd *cobra.Command, srv reportServer, builtin *engine.Content) ([]output.ReportInput, error) {
+// serverInputs are the latest results of the hosts of a fleet server that match, and the notes the report carries about them: the
+// hosts it leaves out, and those that stopped reporting. The results come from hosts through a server: each is checked as a result
+// file is, and its fix text, titles and severity are this vmsctl's rules' (ADR 0018, 0022).
+func serverInputs(cmd *cobra.Command, srv reportServer, builtin *engine.Content) ([]output.ReportInput, []string, error) {
 	if srv.kind != "host" && srv.kind != "image" {
-		return nil, errors.New(`--kind is "host" or "image"`)
+		return nil, nil, errors.New(`--kind is "host" or "image"`)
 	}
 	if srv.staleDays < 1 || srv.staleDays > 365 {
-		return nil, errors.New("--stale-days is a number of days from 1 to 365")
+		return nil, nil, errors.New("--stale-days is a number of days from 1 to 365")
 	}
 	token, err := readToken(srv.tokenFile)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	opts := push.Options{URL: srv.url, Token: token, Pin: srv.pin}
-	hosts, err := push.Hosts(cmd.Context(), opts, push.HostQuery{Label: srv.label, Kind: srv.kind, Profile: srv.profile, StaleDays: srv.staleDays}, maxReportHosts)
+	reader, err := push.NewReader(push.Options{URL: srv.url, Token: token, Pin: srv.pin})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	hosts, err := reader.Hosts(cmd.Context(), push.HostQuery{Label: srv.label, Kind: srv.kind, StaleDays: srv.staleDays}, maxReportHosts)
+	if err != nil {
+		return nil, nil, err
 	}
 	var inputs []output.ReportInput
+	var notes []string
+	leaveOut := func(format string, args ...any) {
+		note := fmt.Sprintf(format, args...)
+		notes = append(notes, note)
+		fmt.Fprintf(cmd.ErrOrStderr(), "vmsctl: %s\n", oneLineText(note))
+	}
 	other := 0
 	for _, h := range hosts {
-		if srv.profile != "" && h.OtherProfile {
-			other++
-			continue
+		doc, err := reader.Result(cmd.Context(), h.LatestScan, output.MaxResultSize)
+		if err == nil {
+			var res *engine.Result
+			if res, err = output.ReadResult(bytes.NewReader(doc)); err == nil {
+				if srv.profile != "" && !onlyProfile(res, srv.profile) {
+					other++
+					continue
+				}
+				output.TrustTitles(res, builtin)
+				output.TrustFixes(res, builtin)
+				inputs = append(inputs, output.ReportInput{Name: h.Name, Result: res})
+				if h.Stale {
+					notes = append(notes, fmt.Sprintf("%s has sent no result for %d days or more: its latest is of %s.", h.Name, srv.staleDays, h.LastScanAt))
+				}
+				continue
+			}
 		}
-		doc, err := push.Result(cmd.Context(), opts, h.LatestScan, output.MaxResultSize)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", oneLineText(h.Name), err)
-		}
-		res, err := output.ReadResult(bytes.NewReader(doc))
-		if err != nil {
-			return nil, fmt.Errorf("%s (scan %d): %w", oneLineText(h.Name), h.LatestScan, err)
-		}
-		output.TrustTitles(res, builtin)
-		output.TrustFixes(res, builtin)
-		name := h.Name
-		if h.Stale {
-			name += fmt.Sprintf(" (no result for %d days or more)", srv.staleDays)
-		}
-		inputs = append(inputs, output.ReportInput{Name: name, Result: res})
+		leaveOut("%s is left out: its latest result (scan %d) could not be read: %v.", h.Name, h.LatestScan, err)
 	}
 	if other > 0 {
-		fmt.Fprintf(cmd.ErrOrStderr(), "vmsctl: %d host(s) left out: their latest scan has no control of %s\n", other, srv.profile)
+		leaveOut("%d host(s) are left out: their latest result has no control of %s.", other, srv.profile)
 	}
 	if len(inputs) == 0 {
-		return nil, errors.New("no host of the server matches")
+		return nil, nil, errors.New("no host of the server matches")
 	}
-	return inputs, nil
+	return inputs, notes, nil
+}
+
+// onlyProfile keeps, of a result, the controls of one profile, and says whether it has any.
+func onlyProfile(res *engine.Result, profile string) bool {
+	res.Controls = slices.DeleteFunc(res.Controls, func(c engine.ControlResult) bool { return c.Profile != profile })
+	res.Profiles = slices.DeleteFunc(res.Profiles, func(p engine.ProfileInfo) bool { return p.ID != profile })
+	return len(res.Controls) > 0
 }
 
 // fileInputs are the result files named on the command line.

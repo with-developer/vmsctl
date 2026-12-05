@@ -61,6 +61,7 @@ type ReportOptions struct {
 	Title string    // the report's title; "vmsctl report" when empty
 	Tool  string    // the vmsctl version writing the report
 	Now   time.Time // when the report is written
+	Notes []string  // what the report says first about its results, such as the hosts it leaves out
 }
 
 // ReadResult decodes one result document. Result documents come from the
@@ -349,7 +350,7 @@ func buildReport(inputs []ReportInput, opts ReportOptions) (*reportData, error) 
 		profiles: map[string]int{},
 	}
 	kept, notes := newestPerHost(inputs)
-	notes = append(notes, contentNotes(kept)...)
+	notes = append(slices.Clone(opts.Notes), append(notes, contentNotes(kept)...)...)
 	b.data.Notes = notes
 	b.addProfiles(kept)
 	names := map[string]int{}
