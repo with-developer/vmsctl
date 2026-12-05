@@ -5,7 +5,7 @@ import { useI18n } from "../lib/i18n";
 import { AREAS, ago, ctitle, localized } from "../lib/format";
 import { Await, Empty, Inline, PageHeader, Severity, Skeleton, StatusBadge } from "../components/ui";
 import { IconSearch } from "../components/icons";
-import { ControlDetail } from "./Host";
+import { ControlDetail, ruleScan, useCheckRules } from "./Host";
 import { STALE_DAYS } from "./Overview";
 import type { ControlHost, ControlInfo, ControlSummary, ScanDoc } from "../lib/types";
 
@@ -122,7 +122,6 @@ function FixDetail({ profile, id }: { profile: string; id: string }) {
           const failing = c.hosts
             .filter((h) => h.status === "FAIL")
             .sort((a, b) => (a.failingSince && b.failingSince ? a.failingSince.localeCompare(b.failingSince) : a.failingSince ? -1 : b.failingSince ? 1 : 0) || a.host.localeCompare(b.host));
-          const fixes = (info?.checks ?? []).filter((ch) => localized(lang, ch.remediation, ch.remediationKo));
           return (
             <>
               <section className="card">
@@ -136,18 +135,7 @@ function FixDetail({ profile, id }: { profile: string; id: string }) {
                   <Severity value={c.severity} /> · {c.profile}
                   {c.area ? ` · ${t(`area.${c.area}`)}` : ""} · {t("overview.onHosts", failing.length)}
                 </p>
-                {(info?.manual || fixes.length > 0) && <h3>{t("fix.howTo")}</h3>}
-                {info?.manual && <p className="prose">{localized(lang, info.manual, info.manualKo)}</p>}
-                {fixes.map((ch) => (
-                    <Fragment key={ch.id}>
-                      <p className="small">
-                        <span className="mono">{ch.id}</span> {lang === "ko" && ch.titleKo ? ch.titleKo : ch.title}
-                      </p>
-                      <p className="prose remedy">
-                        <Inline text={localized(lang, ch.remediation, ch.remediationKo)} />
-                      </p>
-                    </Fragment>
-                  ))}
+                <HowTo profile={c.profile} id={c.id} info={info ?? null} scanId={ruleScan(failing)} />
               </section>
               <section className="card flush">
                 <h3 className="fixhosts-head">{t("fix.hosts")}</h3>
@@ -166,6 +154,27 @@ function FixDetail({ profile, id }: { profile: string; id: string }) {
         }}
       </Await>
     </div>
+  );
+}
+
+function HowTo({ profile, id, info, scanId }: { profile: string; id: string; info: ControlInfo | null; scanId: number | undefined }) {
+  const { t, lang } = useI18n();
+  const fixes = useCheckRules(profile, id, info, scanId).filter((ch) => localized(lang, ch.remediation, ch.remediationKo));
+  return (
+    <>
+      {(info?.manual || fixes.length > 0) && <h3>{t("fix.howTo")}</h3>}
+      {info?.manual && <p className="prose">{localized(lang, info.manual, info.manualKo)}</p>}
+      {fixes.map((ch) => (
+        <Fragment key={ch.id}>
+          <p className="small">
+            <span className="mono">{ch.id}</span> {ctitle(ch, lang)}
+          </p>
+          <p className="prose remedy">
+            <Inline text={localized(lang, ch.remediation, ch.remediationKo)} />
+          </p>
+        </Fragment>
+      ))}
+    </>
   );
 }
 

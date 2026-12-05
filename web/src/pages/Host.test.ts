@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { fixFor, packCheckIDs } from "./Host";
-import type { ControlInfo, DocCheck, ScanDoc } from "../lib/types";
+import { fixFor, packCheckIDs, ruleScan } from "./Host";
+import type { ControlHost, ControlInfo, DocCheck, ScanDoc } from "../lib/types";
 
 const check = (id: string, status: DocCheck["status"], remediation = "the scan's own fix"): DocCheck => ({ ref: id, id, title: id, status, remediation });
 const info: ControlInfo = { checks: [{ id: "ssh.permit-root-login", title: "t", description: "", rationale: "", remediation: "the rule's fix", remediationKo: "규칙의 조치" }] };
@@ -44,5 +44,18 @@ describe("packCheckIDs", () => {
     expect(ids).toHaveLength(50);
     expect(ids.some((i) => i.startsWith("x-") || i === "Bad.ID" || i === "../etc")).toBe(false);
     expect(packCheckIDs(doc, "x-acme-baseline", "A-2")).toEqual([]);
+  });
+});
+
+describe("ruleScan", () => {
+  const host = (scanId: number, status: ControlHost["status"], stale = false): ControlHost => ({ hostId: scanId, host: `h${scanId}`, status, stale, scanId });
+  it.each([
+    ["a failing host over a newer passing one", [host(1, "FAIL"), host(9, "PASS")], 1],
+    ["a reporting host over a newer stale one", [host(9, "FAIL", true), host(2, "FAIL")], 2],
+    ["the newest result of the reporting failing hosts", [host(2, "FAIL"), host(7, "FAIL"), host(9, "PASS")], 7],
+    ["any host when none fails", [host(3, "PASS", true), host(5, "NOT_APPLICABLE")], 5],
+    ["nothing without a host", [], undefined],
+  ])("takes %s", (_, hosts, want) => {
+    expect(ruleScan(hosts)).toBe(want);
   });
 });

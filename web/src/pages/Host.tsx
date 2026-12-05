@@ -7,7 +7,7 @@ import { lastListAddress } from "../lib/listAddress";
 import { Avatar, Await, Empty, Gauge, Inline, ScorePill, Severity, SignedBadge, StatusBadge, StatusBar } from "../components/ui";
 import { TrendChart } from "../components/charts";
 import { IconChevron, IconDownload, IconSearch } from "../components/icons";
-import { STATUSES, type CheckInfo, type ControlChange, type ControlInfo, type ControlRow, type Diff, type DocCheck, type HostDetail, type ScanDoc, type ScanRow, type Status } from "../lib/types";
+import { STATUSES, type CheckInfo, type ControlChange, type ControlHost, type ControlInfo, type ControlRow, type Diff, type DocCheck, type HostDetail, type ScanDoc, type ScanRow, type Status } from "../lib/types";
 import { STALE_DAYS } from "./Overview";
 
 export function HostPage({ id }: { id: number }) {
@@ -408,6 +408,29 @@ export function packCheckIDs(doc: ScanDoc, profile: string, id: string): string[
   const refs = doc.controls.find((x) => x.profile === profile && x.id === id)?.checks ?? [];
   const ids = refs.map((ref) => ref.split("#")[0]).filter((c) => c.length <= 200 && CHECK_ID.test(c) && !c.startsWith("x-"));
   return [...new Set(ids)].slice(0, 50);
+}
+
+/** The stored result that the pages of a pack's control take its checks from: the newest of a host that fails it (of any host when none
+ * does), a host still reporting before a stale one, which may be on an older version of the pack. */
+export function ruleScan(hosts: ControlHost[]): number | undefined {
+  const failing = hosts.filter((h) => h.status === "FAIL");
+  return [...(failing.length > 0 ? failing : hosts)].sort((a, b) => Number(a.stale) - Number(b.stale) || b.scanId - a.scanId)[0]?.scanId;
+}
+
+/** The rules of a control's checks for the pages that show a control without a host's result at hand: the control's own (ADR 0018),
+ * or for a policy pack's control (info null), those of the built-in checks it lists in the stored result scanId (ADR 0021). */
+export function useCheckRules(profile: string, id: string, info: ControlInfo | null, scanId: number | undefined): CheckInfo[] {
+  const state = useAsync(
+    async () => {
+      if (info !== null || scanId === undefined) return [];
+      const ids = packCheckIDs(await api.scan(scanId), profile, id);
+      const rules = await api.checksInfo(ids);
+      return ids.flatMap((c) => rules[c] ?? []);
+    },
+    [info === null, scanId, profile, id],
+    false,
+  );
+  return info ? info.checks : (state.data ?? []);
 }
 
 function Fix({ check, info, builtin }: { check: DocCheck; info: ControlInfo | null | undefined; builtin?: Record<string, CheckInfo> }) {

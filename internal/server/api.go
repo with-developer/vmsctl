@@ -601,6 +601,8 @@ type ControlInfo struct {
 	Checks   []CheckInfo `json:"checks"`
 }
 
+// controlInfo is the rules of a control from the server's profiles; nil without content, or for a profile the server does not
+// have (a policy pack's).
 func (s *Server) controlInfo(profile, id string) *ControlInfo {
 	if s.cfg.Content == nil {
 		return nil
@@ -621,7 +623,9 @@ func (s *Server) controlInfo(profile, id string) *ControlInfo {
 		}
 		return info
 	}
-	return nil
+	// A built-in profile without that control (a result that made one up): rules with no checks, so that nothing a scan says is
+	// shown for it. Only a profile the server does not have (a pack's) has no rules (ADR 0019, 0021).
+	return &ControlInfo{Checks: []CheckInfo{}}
 }
 
 // handleControlInfo is what a control of a built-in profile checks and how to fix it, from the server's own rules (ADR 0018): the
@@ -632,17 +636,11 @@ func (s *Server) handleControlInfo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	profile, id := r.PathValue("profile"), r.PathValue("id")
-	info := s.controlInfo(profile, id)
-	switch {
-	case info != nil:
+	if info := s.controlInfo(profile, id); info != nil {
 		writeJSON(w, http.StatusOK, info)
-	case s.cfg.Content.Profiles[profile] != nil:
-		// A built-in profile without that control (a result that made one up): rules with no checks, so that nothing a scan
-		// says is shown for it. Only a profile the server does not have (a pack's) answers 404 (ADR 0019).
-		writeJSON(w, http.StatusOK, &ControlInfo{Checks: []CheckInfo{}})
-	default:
-		writeError(w, http.StatusNotFound, "the server has no rules for this control")
+		return
 	}
+	writeError(w, http.StatusNotFound, "the server has no rules for this control")
 }
 
 // maxCheckIDs is how many checks one request of /api/v1/checks may name.
