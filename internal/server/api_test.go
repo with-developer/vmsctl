@@ -1200,6 +1200,10 @@ func TestControlInfo(t *testing.T) {
 	if code, _ := get("/api/v1/controls/x-acme/A-01/info"); code != http.StatusNotFound {
 		t.Errorf("a pack's control: %d", code)
 	}
+	// a control a result made up under a built-in profile: rules with no checks, never "unknown" (which lets a pack's text show)
+	if code, body := get("/api/v1/controls/kisa-2026/U-99/info"); code != http.StatusOK || !strings.Contains(string(body), `"checks":[]`) {
+		t.Errorf("a made-up control of a built-in profile: %d %s", code, body)
+	}
 	// a read endpoint: not without a token
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/controls/kisa-2026/U-01/info", nil)
 	rec := httptest.NewRecorder()
@@ -1303,9 +1307,21 @@ func TestChecksByID(t *testing.T) {
 	if code, list := get(""); code != http.StatusOK || len(list) != 0 {
 		t.Errorf("no ids: %d %+v", code, list)
 	}
-	for _, bad := range []string{"?ids=../etc", "?ids=a.b,%20x", "?ids=" + strings.Repeat("a.b,", 51) + "a.b"} {
+	for _, bad := range []string{"?ids=../etc", "?ids=a.b,%20x", "?ids=a-.b", "?ids=" + strings.Repeat("a.b,", 50) + "a.b", "?ids=" + strings.Repeat("a", 200) + ".b"} {
 		if code, _ := get(bad); code != http.StatusBadRequest {
-			t.Errorf("%s: %d", bad, code)
+			t.Errorf("%.40s: %d", bad, code)
 		}
+	}
+	if code, _ := get("?ids=" + strings.TrimSuffix(strings.Repeat("a.b,", 50), ",")); code != http.StatusOK {
+		t.Errorf("50 IDs: %d", code)
+	}
+	// a server without rules does not answer "none of these", which would read as "no fix"
+	bare := New(Config{Store: f.store, Rate: 100000, Now: func() time.Time { return f.clock }})
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/checks?ids=ssh.permit-root-login", nil)
+	req.Header.Set("Authorization", "Bearer "+f.api)
+	rec := httptest.NewRecorder()
+	bare.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("without rules: %d", rec.Code)
 	}
 }

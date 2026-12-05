@@ -1,6 +1,6 @@
 # 0019. Fix text is trusted per check, in every place that shows a result from elsewhere
 
-- Status: Accepted (amends [0018](0018-fix-text-comes-from-the-rules.md))
+- Status: Accepted (amends [0018](0018-fix-text-comes-from-the-rules.md)); amended by [0021](0021-built-in-checks-under-a-pack-control.md)
 - Date: 2026-11-26
 
 ## Context

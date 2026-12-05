@@ -79,11 +79,11 @@ const json = { "Content-Type": "application/json" };
 // The rules of a control do not change while the page is open: asked once per control (ADR 0018).
 const infos = new Map<string, Promise<ControlInfo | null>>();
 
-/** What a control of a built-in profile checks and how to fix it, from the server's rules; null when the server has no rules for it
- * (404: a policy pack's control). Any other failure is an error, never null: null lets the scan's own fix text be shown. */
-// The rules of built-in checks, by the IDs asked for together (ADR 0019): for a built-in check that a policy pack's control maps.
+// The rules of built-in checks, by the IDs asked for together (ADR 0019, 0021): for a built-in check that a policy pack's control maps.
 const checkRules = new Map<string, Promise<Record<string, CheckInfo>>>();
 
+/** The rules of the built-in checks with these IDs, by ID; an ID the server has no rule for is left out. The IDs must be valid check
+ * IDs, at most 50 (the caller filters what a scan named: see packCheckIDs). */
 function checksInfo(ids: string[]): Promise<Record<string, CheckInfo>> {
   const want = [...new Set(ids)].sort();
   if (want.length === 0) return Promise.resolve({});
@@ -101,6 +101,8 @@ function checksInfo(ids: string[]): Promise<Record<string, CheckInfo>> {
   return p;
 }
 
+/** What a control of a built-in profile checks and how to fix it, from the server's rules; null when the server has no rules for it
+ * (404: a policy pack's control). Any other failure is an error, never null: null lets the scan's own fix text be shown. */
 function controlInfo(profile: string, id: string): Promise<ControlInfo | null> {
   const key = `${profile}/${id}`;
   let p = infos.get(key);

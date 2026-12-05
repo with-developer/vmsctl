@@ -25,3 +25,4 @@ Consequences. Don't edit an accepted ADR to change a decision — add a new ADR 
 | [0018](0018-fix-text-comes-from-the-rules.md) | Fix text comes from the rules, not from a host; no shell commands in rules (accepted) |
 | [0019](0019-fix-text-trusted-per-check.md) | Fix text is trusted per check, in every place that shows a result from elsewhere; amends 0018 (accepted) |
 | [0020](0020-oci-layout-directories.md) | Scanning an OCI layout directory: one flag, read through an os.Root, only regular files (accepted) |
+| [0021](0021-built-in-checks-under-a-pack-control.md) | A built-in check under a policy pack's control shows its rule's fix; amends 0019 (accepted) |

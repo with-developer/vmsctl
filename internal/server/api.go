@@ -631,18 +631,22 @@ func (s *Server) handleControlInfo(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "the server has no rules")
 		return
 	}
-	info := s.controlInfo(r.PathValue("profile"), r.PathValue("id"))
-	if info == nil {
+	profile, id := r.PathValue("profile"), r.PathValue("id")
+	info := s.controlInfo(profile, id)
+	switch {
+	case info != nil:
+		writeJSON(w, http.StatusOK, info)
+	case s.cfg.Content.Profiles[profile] != nil:
+		// A built-in profile without that control (a result that made one up): rules with no checks, so that nothing a scan
+		// says is shown for it. Only a profile the server does not have (a pack's) answers 404 (ADR 0019).
+		writeJSON(w, http.StatusOK, &ControlInfo{Checks: []CheckInfo{}})
+	default:
 		writeError(w, http.StatusNotFound, "the server has no rules for this control")
-		return
 	}
-	writeJSON(w, http.StatusOK, info)
 }
 
 // maxCheckIDs is how many checks one request of /api/v1/checks may name.
 const maxCheckIDs = 50
-
-var checkParamRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}\.[a-z0-9][a-z0-9-]{0,63}$`)
 
 // handleChecks gives the rules of built-in checks by ID (?ids=a.b,c.d): what each looks at and how to fix it (ADR 0019). The
 // dashboard shows these for a built-in check that a policy pack's control maps, where the control's own rules are unknown to the
@@ -660,7 +664,7 @@ func (s *Server) handleChecks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, id := range ids {
-		if !checkParamRe.MatchString(id) {
+		if !engine.ValidCheckID(id) {
 			writeError(w, http.StatusBadRequest, "ids are check IDs, separated by commas")
 			return
 		}
