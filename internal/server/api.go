@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -706,7 +705,14 @@ func (s *Server) handleControl(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "not a control")
 		return
 	}
-	d, err := s.cfg.Store.Control(r.Context(), profile, id, after)
+	var checks []string // nil: a pack's control, whose checks the server does not know
+	if b := s.builtinControl(profile, id); b != nil {
+		checks = []string{}
+		for _, ref := range b.Checks {
+			checks = append(checks, engine.CheckIDOf(ref))
+		}
+	}
+	d, err := s.cfg.Store.Control(r.Context(), profile, id, after, checks)
 	switch {
 	case errors.Is(err, ErrNotFound):
 		writeError(w, http.StatusNotFound, "no such control, or no host has a result for it")
@@ -715,13 +721,6 @@ func (s *Server) handleControl(w http.ResponseWriter, r *http.Request) {
 	default:
 		if b := s.describe(profile, id, &d.Title, &d.TitleKo, &d.Severity); b != nil {
 			d.Area = b.Area
-			// the checks of this control only; for a pack's, whose checks the server does not know, all of them
-			mine := map[string]bool{}
-			for _, ref := range b.Checks {
-				check, _, _ := strings.Cut(ref, "#")
-				mine[check] = true
-			}
-			maps.DeleteFunc(d.CheckFails, func(check string, _ int) bool { return !mine[check] })
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"control": d, "info": s.controlInfo(profile, id)})
 	}

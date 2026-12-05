@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -835,13 +836,14 @@ type ControlHost struct {
 type ControlDetail struct {
 	ControlSummary
 	Hosts []ControlHost `json:"hosts"`
-	// CheckFails is, for each check that fails somewhere, on how many of the hosts that fail the control it fails too (by check
-	// ID, any parameters): what to fix first.
+	// CheckFails is, for each of the control's checks that fails on a host that fails the control, on how many of those hosts
+	// (by check ID, any parameters): what to fix first. A check that is not in it did not fail there, which is not a PASS.
 	CheckFails map[string]int `json:"checkFails"`
 }
 
-// Control returns the status of one control on every host that has a scan.
-func (s *Store) Control(ctx context.Context, profile, id string, staleAfter time.Duration) (*ControlDetail, error) {
+// Control returns the status of one control on every host that has a scan. checks are the IDs of the control's checks, for
+// CheckFails; nil when they are not known (a policy pack's control), which counts every check that fails on those hosts.
+func (s *Store) Control(ctx context.Context, profile, id string, staleAfter time.Duration, checks []string) (*ControlDetail, error) {
 	hosts, err := s.allHosts(ctx, "", 0, kindHost, staleAfter, "")
 	if err != nil {
 		return nil, err
@@ -886,7 +888,13 @@ func (s *Store) Control(ctx context.Context, profile, id string, staleAfter time
 			d.Hosts[i].FailingSince = since[d.Hosts[i].HostID]
 		}
 	}
-	if d.CheckFails, err = s.checkFails(ctx, profile, id); err != nil {
+	var failing []int64
+	for _, h := range d.Hosts {
+		if h.Status == "FAIL" {
+			failing = append(failing, h.ScanID)
+		}
+	}
+	if d.CheckFails, err = s.checkFails(ctx, failing, checks); err != nil {
 		return nil, err
 	}
 	rank := map[string]int{}
@@ -897,39 +905,53 @@ func (s *Store) Control(ctx context.Context, profile, id string, staleAfter time
 	return d, nil
 }
 
-// checkFails counts, for each check ID, the hosts whose latest scan fails the control and that check (any of its references:
-// a check run with other parameters has its own).
-func (s *Store) checkFails(ctx context.Context, profile, id string) (map[string]int, error) {
-	rs, err := s.db.QueryContext(ctx, `
-		SELECT k.ref, k.scan_row FROM scan_checks k
-		JOIN scan_controls c ON c.scan_row = k.scan_row JOIN (`+latestScans+`) l ON l.id = c.scan_row
-		WHERE c.profile = ? AND c.control_id = ? AND c.status = 'FAIL' AND k.status = 'FAIL'`, profile, id)
-	if err != nil {
-		return nil, err
-	}
-	defer rs.Close()
-	scans := map[string]map[int64]bool{}
-	for rs.Next() {
-		var ref string
-		var scan int64
-		if err := rs.Scan(&ref, &scan); err != nil {
+// checkFails counts, for each check ID (of checks, or of any check when checks is nil), the scans that fail it (any of its
+// references: a check run with other parameters has its own).
+func (s *Store) checkFails(ctx context.Context, scans []int64, checks []string) (map[string]int, error) {
+	out := map[string]int{}
+	for start := 0; start < len(scans); start += maxInList {
+		part := scans[start:min(len(scans), start+maxInList)]
+		args := make([]any, len(part))
+		for i, id := range part {
+			args[i] = id
+		}
+		// The IN list is only "?" marks and its length is bounded: nothing a request says is in the text of the query.
+		query := `SELECT scan_row, ref FROM scan_checks WHERE status = 'FAIL' AND scan_row IN (?` + strings.Repeat(", ?", len(part)-1) + `)` //nolint:gosec // only "?" marks are joined in
+		rs, err := s.db.QueryContext(ctx, query, args...)
+		if err != nil {
 			return nil, err
 		}
-		check, _, _ := strings.Cut(ref, "#")
-		if scans[check] == nil {
-			scans[check] = map[int64]bool{}
+		seen := map[string]map[int64]bool{}
+		for rs.Next() {
+			var scan int64
+			var ref string
+			if err := rs.Scan(&scan, &ref); err != nil {
+				_ = rs.Close()
+				return nil, err
+			}
+			check := engine.CheckIDOf(ref)
+			if checks != nil && !slices.Contains(checks, check) {
+				continue
+			}
+			if seen[check] == nil {
+				seen[check] = map[int64]bool{}
+			}
+			if !seen[check][scan] {
+				seen[check][scan] = true
+				out[check]++
+			}
 		}
-		scans[check][scan] = true
-	}
-	if err := rs.Err(); err != nil {
-		return nil, err
-	}
-	out := make(map[string]int, len(scans))
-	for check, set := range scans {
-		out[check] = len(set)
+		err = rs.Err()
+		_ = rs.Close()
+		if err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }
+
+// maxInList bounds the "?" marks of one IN list.
+const maxInList = 500
 
 // severityWeight orders severities: high 3, medium 2, low 1, anything else 0.
 func severityWeight(s string) int {

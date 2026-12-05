@@ -108,7 +108,7 @@ function FixDetail({ profile, id }: { profile: string; id: string }) {
                   <Severity value={c.severity} /> · {c.profile}
                   {c.area ? ` · ${t(`area.${c.area}`)}` : ""} · {t("overview.onHosts", failing.length)}
                 </p>
-                <HowTo profile={c.profile} id={c.id} info={info ?? null} scanId={ruleScan(failing)} fails={c.checkFails} />
+                <HowTo profile={c.profile} id={c.id} info={info ?? null} scanId={ruleScan(failing)} fails={failing.length > 0 ? c.checkFails : undefined} />
               </section>
               <section className="card flush">
                 <h3 className="fixhosts-head">{t("fix.hosts")}</h3>
@@ -130,8 +130,9 @@ function FixDetail({ profile, id }: { profile: string; id: string }) {
   );
 }
 
-/** The checks with a fix, those that fail on the most of the hosts that fail the control first, and apart those that fail on none
- * of them (all of them in the first list when the server does not say: an older server). */
+/** The checks, those that fail on the most of the hosts that fail the control first, and apart those that fail on none of them: not
+ * a PASS, since a check may be MANUAL, ERROR or not run there. All of them in the first list when the server does not say (an older
+ * server, or no host fails the control). */
 export function byFails<T extends { id: string }>(checks: T[], fails: Record<string, number> | undefined): { failing: T[]; passing: T[] } {
   if (!fails) return { failing: checks, passing: [] };
   const n = (c: T) => fails[c.id] ?? 0;

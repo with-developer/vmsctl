@@ -7,6 +7,7 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -1478,7 +1479,8 @@ func TestBuiltinControlTitlesFromRules(t *testing.T) {
 	}
 }
 
-// The page of a built-in control counts the failures of its own checks only, on the hosts that fail it.
+// The page of a built-in control counts the failures of its own checks only, on the hosts that fail it, a host once for a check
+// it runs with two sets of parameters; a pack's control, whose checks the server does not know, counts every failing check.
 func TestControlCheckFailsAreTheControls(t *testing.T) {
 	f := newAPIFixture(t)
 	content, err := engine.Load(rules.FS, profiles.FS)
@@ -1490,10 +1492,20 @@ func TestControlCheckFailsAreTheControls(t *testing.T) {
 	if err := json.Unmarshal(fixture(t, "web-01.json"), &doc); err != nil {
 		t.Fatal(err)
 	}
+	u01 := content.Control("kisa-2026", "U-01").Checks
 	other := ""
-	for _, c := range doc["checks"].([]any) {
-		if c := c.(map[string]any); c["id"] != "ssh.permit-root-login" && other == "" {
-			c["status"], other = "FAIL", c["id"].(string)
+	checks := doc["checks"].([]any)
+	for _, c := range checks {
+		if c := c.(map[string]any); other == "" && !slices.Contains(u01, c["id"].(string)) {
+			c["status"], other = "FAIL", c["id"].(string) // a failing check of another control
+		}
+	}
+	for _, c := range checks {
+		if c := c.(map[string]any); c["id"] == "ssh.permit-root-login" {
+			variant := maps.Clone(c)
+			variant["ref"] = "ssh.permit-root-login#0000abcd"
+			doc["checks"] = append(checks, variant)
+			break
 		}
 	}
 	doc["scan"].(map[string]any)["id"] = "019a43c2-6f0e-7b51-9b5f-3c2e8d1a4f96"
@@ -1507,5 +1519,12 @@ func TestControlCheckFailsAreTheControls(t *testing.T) {
 	f.json(t, "/api/v1/controls/kisa-2026/U-01", &d)
 	if want := map[string]int{"ssh.permit-root-login": 1}; !reflect.DeepEqual(d.Control.CheckFails, want) {
 		t.Errorf("checkFails of U-01 = %v, want %v (not %s, another control's)", d.Control.CheckFails, want, other)
+	}
+	all, err := f.store.Control(context.Background(), "kisa-2026", "U-01", 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]int{"ssh.permit-root-login": 1, other: 1}; !reflect.DeepEqual(all.CheckFails, want) {
+		t.Errorf("checkFails without the control's checks = %v, want %v", all.CheckFails, want)
 	}
 }
