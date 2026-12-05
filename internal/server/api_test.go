@@ -1528,3 +1528,44 @@ func TestControlCheckFailsAreTheControls(t *testing.T) {
 		t.Errorf("checkFails without the control's checks = %v, want %v", all.CheckFails, want)
 	}
 }
+
+// The matrix keeps the columns of a severity or an area when asked, with each host's status under the same control, as JSON and
+// as a sheet.
+func TestMatrixColumnsOfASeverityAndArea(t *testing.T) {
+	f := newAPIFixture(t)
+	content, err := engine.Load(rules.FS, profiles.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.srv = New(Config{Store: f.store, Rate: 100000, Now: func() time.Time { return f.clock }, Content: content})
+	var all, some Matrix
+	f.json(t, "/api/v1/matrix?profile=kisa-2026", &all)
+	f.json(t, "/api/v1/matrix?profile=kisa-2026&severity=high&area=accounts", &some)
+	if len(some.Controls) == 0 || len(some.Controls) >= len(all.Controls) {
+		t.Fatalf("%d of %d columns", len(some.Controls), len(all.Controls))
+	}
+	column := map[string]int{}
+	for i, c := range all.Controls {
+		column[c.ID] = i
+	}
+	for i, c := range some.Controls {
+		if c.Severity != "high" || c.Area != "accounts" {
+			t.Errorf("column %s: %s %s", c.ID, c.Severity, c.Area)
+		}
+		for h := range some.Hosts {
+			if some.Hosts[h].Statuses[i] != all.Hosts[h].Statuses[column[c.ID]] {
+				t.Errorf("%s on %s: %c, want %c", c.ID, some.Hosts[h].Name, some.Hosts[h].Statuses[i], all.Hosts[h].Statuses[column[c.ID]])
+			}
+		}
+	}
+	code, sheet := f.get(t, f.api, "/api/v1/matrix?profile=kisa-2026&severity=high&area=accounts&format=csv")
+	rows, err := csv.NewReader(bytes.NewReader(bytes.TrimPrefix(sheet, []byte("\xef\xbb\xbf")))).ReadAll()
+	if code != http.StatusOK || err != nil || len(rows) == 0 || len(rows[0]) != 2+len(some.Controls) {
+		t.Errorf("the sheet of the high account controls: %d %v %q", code, err, rows)
+	}
+	for _, q := range []string{"severity=critical", "area=network"} {
+		if code, _ := f.get(t, f.api, "/api/v1/matrix?"+q); code != http.StatusBadRequest {
+			t.Errorf("%s: %d", q, code)
+		}
+	}
+}

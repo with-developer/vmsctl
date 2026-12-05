@@ -1,4 +1,4 @@
-<!-- translated from docs/fleet.md @ ff6fc3f -->
+<!-- translated from docs/fleet.md @ 3f0e541 -->
 # 서버로 모아 보기
 
 > 설계는 [ADR 0010](adr/0010-fleet-server-and-dashboard.md)에 있습니다. 호스트가 결과를 보내고, 서버가 저장해 두었다가 조회
@@ -307,7 +307,7 @@ curl --cacert tls.crt -H "Authorization: Bearer hlt_api_..." https://vmsctl.exam
 | `GET /api/v1/hosts` | 호스트 목록과 각 호스트의 최신 스캔 개수·통과율(`?q=`, `?status=failing\|stale`, `?sort=name\|score\|last`, `?limit=`, `?offset=`, `?format=csv`, 이미지를 보려면 `?kind=image`, 레이블이 있는 호스트만 보려면 `?label=env%3Dprod`. 대시보드에서는 레이블을 눌러 거릅니다). 호스트마다 `os`, `labels`(최신 결과가 알려 준 값이고 개수에 상한이 있습니다), `agentOnline`, 최근 스캔의 통과율 `trend`도 들어 있습니다 |
 | `GET /api/v1/controls`, `GET /api/v1/controls/PROFILE/ID` | 점검 항목 전체와 최신 스캔의 상태별 개수(기본 제공 프로파일이면 `area`도). 점검 항목 하나의 경우 해당 호스트(호스트마다 최신 스캔 `scanId`, 실패한 호스트는 실패가 이어지기 시작한 스캔 시각 `failingSince`), 그 항목에 실패한 호스트 중 점검마다 몇 대에서 실패했는지(`checkFails`. 서버가 점검 목록을 모르는 정책 팩의 항목이면 그 호스트들에서 실패한 모든 점검), 무엇을 점검하는지, 어떻게 고치는지. `GET /api/v1/controls/PROFILE/ID/info`는 마지막 부분만 줍니다(서버에 규칙이 없는 점검 항목은 404). 대시보드는 기본 제공 점검의 조치 방법을 호스트가 보낸 결과가 아니라 여기서 가져오므로, 호스트가 대시보드의 조치 안내를 바꿀 수 없습니다([ADR 0018](adr/0018-fix-text-comes-from-the-rules.md)). 기본 제공 점검 항목의 제목과 심각도도 서버의 규칙을 따릅니다([ADR 0022](adr/0022-built-in-titles-come-from-the-rules.md)) |
 | `GET /api/v1/checks?ids=ID,ID` | 기본 제공 점검의 규칙(무엇을 보는지, 어떻게 고치는지). ID는 50개까지이고, 서버에 규칙이 없는 ID는 빠집니다. 정책 팩의 점검 항목이 기본 제공 점검을 쓸 때 대시보드가 이 내용으로 조치 방법을 보여 줍니다([ADR 0021](adr/0021-built-in-checks-under-a-pack-control.md)) |
-| `GET /api/v1/matrix` | 모든 호스트의 모든 점검 항목의 최신 상태. 가장 많이 실패한 호스트가 먼저 나오고, 기본 제공 프로파일의 점검 항목에는 `area`(영역)가 붙습니다. `?format=csv`를 붙이면 스프레드시트용 표(호스트마다 한 행, 점검 항목마다 한 열, `?lang=ko`로 열 제목을 한국어로)로 받으며, 대시보드의 매트릭스 화면에서 내려받을 수 있습니다 |
+| `GET /api/v1/matrix` | 모든 호스트의 모든 점검 항목의 최신 상태. 가장 많이 실패한 호스트가 먼저 나오고, 기본 제공 프로파일의 점검 항목에는 `area`(영역)가 붙습니다. `?severity=high`와 `?area=files`로 그 심각도나 영역의 열만 남길 수 있습니다. `?format=csv`를 붙이면 스프레드시트용 표(호스트마다 한 행, 점검 항목마다 한 열, `?lang=ko`로 열 제목을 한국어로)로 받으며, 대시보드의 매트릭스 화면에서 내려받을 수 있습니다 |
 | `GET /api/v1/hosts/ID` | 호스트 하나의 최신 점검 항목과 이력 |
 | `GET /api/v1/scans/ID` | 저장된 결과를 받은 그대로. `?format=csv`를 붙이면 `vmsctl scan --format csv`와 같은 스프레드시트용 CSV 보고서(대시보드의 호스트 이력 화면에서 내려받을 수 있습니다) |
 | `GET /api/v1/diff?old=ID&new=ID` | 두 스캔 사이에서 바뀐 것(`vmsctl diff`와 같습니다) |

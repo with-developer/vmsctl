@@ -630,6 +630,29 @@ type MatrixControl struct {
 	Area     string `json:"area,omitempty"` // from the built-in profile (engine areas); empty for a pack's
 }
 
+// keepColumns keeps the controls for which keep is true, and their status in every host's row.
+func (m *Matrix) keepColumns(keep func(MatrixControl) bool) {
+	var kept []int
+	controls := []MatrixControl{}
+	for i, c := range m.Controls {
+		if keep(c) {
+			kept = append(kept, i)
+			controls = append(controls, c)
+		}
+	}
+	if len(kept) == len(m.Controls) {
+		return
+	}
+	m.Controls = controls
+	for h := range m.Hosts {
+		row := make([]byte, 0, len(kept))
+		for _, i := range kept {
+			row = append(row, m.Hosts[h].Statuses[i])
+		}
+		m.Hosts[h].Statuses = string(row)
+	}
+}
+
 // MatrixHost is a row: the status of every column in the latest scan of the host, as one
 // letter each (F fail, E error, M manual, W waived, P pass, N not applicable, - not in the scan).
 type MatrixHost struct {

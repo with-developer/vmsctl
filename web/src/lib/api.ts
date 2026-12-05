@@ -146,7 +146,8 @@ export const api = {
   hosts: (params: HostsParams) => request<{ hosts: HostSummary[]; total: number }>(withProfile(`/api/v1/hosts?${hostsQuery(params)}`)),
   scanCSV: (id: number) => `/api/v1/scans/${id}?format=csv`,
   hostsCSV: (params: HostsParams) => withProfile(`/api/v1/hosts?${hostsQuery({ ...params, limit: undefined, offset: undefined })}&format=csv`),
-  matrixCSV: (staleDays: number, lang: string) => withProfile(`/api/v1/matrix?staleDays=${staleDays}&lang=${lang}&format=csv`),
+  matrixCSV: (staleDays: number, lang: string, severity = "", area = "") =>
+    withProfile(`/api/v1/matrix?staleDays=${staleDays}&lang=${lang}&format=csv` + (severity ? `&severity=${severity}` : "") + (area ? `&area=${area}` : "")),
   trend: (days: number) => request<{ points: TrendPoint[] }>(withProfile(`/api/v1/trend?days=${days}`)),
   controls: () => request<{ controls: ControlSummary[] }>(withProfile("/api/v1/controls")),
   control: (profile: string, id: string, staleDays: number) =>
