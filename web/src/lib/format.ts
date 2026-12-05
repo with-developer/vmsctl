@@ -43,6 +43,13 @@ export function ctitle(c: { title: string; titleKo?: string }, lang: string): st
   return lang === "ko" && c.titleKo ? c.titleKo : c.title;
 }
 
+/** The letter of a host's avatar: the first of its name, or for an image (ghcr.io/acme/web) of its repository's last part, so that
+ * the images of one registry do not all show the same letter. */
+export function avatarLetter(name: string): string {
+  const last = name.trim().split("/").filter(Boolean).pop() ?? "";
+  return last.charAt(0).toUpperCase() || "?";
+}
+
 /** A route of the hash-based router: "#/hosts/3" → ["hosts", "3"]. */
 export function parseRoute(hash: string): string[] {
   return hash

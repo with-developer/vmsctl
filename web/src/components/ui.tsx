@@ -1,7 +1,7 @@
 import { Fragment, type ReactNode } from "react";
 import { useI18n } from "../lib/i18n";
 import { IconKey } from "./icons";
-import { hue, percent, total } from "../lib/format";
+import { avatarLetter, hue, percent, total } from "../lib/format";
 import { STATUSES, type Counts, type Status } from "../lib/types";
 import type { Async } from "../lib/hooks";
 
@@ -47,7 +47,7 @@ export function Severity({ value }: { value: string }) {
 export function Avatar({ name, size = 32 }: { name: string; size?: number }) {
   return (
     <span className="avatar" style={{ width: size, height: size, background: `hsl(${hue(name)} 55% 46%)`, fontSize: size * 0.42 }} aria-hidden="true">
-      {name.trim().charAt(0).toUpperCase() || "?"}
+      {avatarLetter(name)}
     </span>
   );
 }
