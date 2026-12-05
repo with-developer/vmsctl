@@ -857,6 +857,8 @@ type ControlHost struct {
 	// FailingSince is, for a host that fails the control, when the run of scans that fail it began: the first of them, as far back
 	// as the stored scans go.
 	FailingSince string `json:"failingSince,omitempty"`
+	// FailingChecks are, for a host that fails a built-in control, those of its checks that fail there (sorted).
+	FailingChecks []string `json:"failingChecks,omitempty"`
 }
 
 // ControlDetail is one control: the hosts, worst status first.
@@ -921,8 +923,21 @@ func (s *Store) Control(ctx context.Context, profile, id string, staleAfter time
 			failing = append(failing, h.ScanID)
 		}
 	}
-	if d.CheckFails, err = s.checkFails(ctx, failing, checks); err != nil {
+	byScan, err := s.failingChecks(ctx, failing, checks)
+	if err != nil {
 		return nil, err
+	}
+	d.CheckFails = map[string]int{}
+	for _, list := range byScan {
+		for _, check := range list {
+			d.CheckFails[check]++
+		}
+	}
+	// not for a pack's control, whose checks are not known: a host's every failing check would be listed
+	if checks != nil {
+		for i := range d.Hosts {
+			d.Hosts[i].FailingChecks = byScan[d.Hosts[i].ScanID]
+		}
 	}
 	rank := map[string]int{}
 	for i, st := range statusOrder {
@@ -932,10 +947,10 @@ func (s *Store) Control(ctx context.Context, profile, id string, staleAfter time
 	return d, nil
 }
 
-// checkFails counts, for each check ID (of checks, or of any check when checks is nil), the scans that fail it (any of its
-// references: a check run with other parameters has its own).
-func (s *Store) checkFails(ctx context.Context, scans []int64, checks []string) (map[string]int, error) {
-	out := map[string]int{}
+// failingChecks gives, for each of the scans, the IDs of the checks that fail in it (of checks, or of any check when checks is nil),
+// once each, sorted: a check run with other parameters has its own references.
+func (s *Store) failingChecks(ctx context.Context, scans []int64, checks []string) (map[int64][]string, error) {
+	out := map[int64][]string{}
 	for start := 0; start < len(scans); start += maxInList {
 		part := scans[start:min(len(scans), start+maxInList)]
 		args := make([]any, len(part))
@@ -948,7 +963,6 @@ func (s *Store) checkFails(ctx context.Context, scans []int64, checks []string) 
 		if err != nil {
 			return nil, err
 		}
-		seen := map[string]map[int64]bool{}
 		for rs.Next() {
 			var scan int64
 			var ref string
@@ -956,16 +970,8 @@ func (s *Store) checkFails(ctx context.Context, scans []int64, checks []string) 
 				_ = rs.Close()
 				return nil, err
 			}
-			check := engine.CheckIDOf(ref)
-			if checks != nil && !slices.Contains(checks, check) {
-				continue
-			}
-			if seen[check] == nil {
-				seen[check] = map[int64]bool{}
-			}
-			if !seen[check][scan] {
-				seen[check][scan] = true
-				out[check]++
+			if check := engine.CheckIDOf(ref); (checks == nil || slices.Contains(checks, check)) && !slices.Contains(out[scan], check) {
+				out[scan] = append(out[scan], check)
 			}
 		}
 		err = rs.Err()
@@ -973,6 +979,9 @@ func (s *Store) checkFails(ctx context.Context, scans []int64, checks []string) 
 		if err != nil {
 			return nil, err
 		}
+	}
+	for _, list := range out {
+		slices.Sort(list)
 	}
 	return out, nil
 }

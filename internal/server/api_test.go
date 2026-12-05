@@ -1520,12 +1520,22 @@ func TestControlCheckFailsAreTheControls(t *testing.T) {
 	if want := map[string]int{"ssh.permit-root-login": 1}; !reflect.DeepEqual(d.Control.CheckFails, want) {
 		t.Errorf("checkFails of U-01 = %v, want %v (not %s, another control's)", d.Control.CheckFails, want, other)
 	}
+	for _, h := range d.Control.Hosts {
+		if want := map[bool][]string{true: {"ssh.permit-root-login"}}[h.Status == "FAIL"]; !reflect.DeepEqual(h.FailingChecks, want) {
+			t.Errorf("failing checks of U-01 on %s (%s) = %v, want %v", h.Host, h.Status, h.FailingChecks, want)
+		}
+	}
 	all, err := f.store.Control(context.Background(), "kisa-2026", "U-01", 0, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if want := map[string]int{"ssh.permit-root-login": 1, other: 1}; !reflect.DeepEqual(all.CheckFails, want) {
 		t.Errorf("checkFails without the control's checks = %v, want %v", all.CheckFails, want)
+	}
+	for _, h := range all.Hosts {
+		if h.FailingChecks != nil {
+			t.Errorf("failing checks of %s without the control's checks: %v", h.Host, h.FailingChecks)
+		}
 	}
 }
 

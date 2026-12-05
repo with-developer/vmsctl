@@ -199,6 +199,16 @@ function FixHost({ host: h, profile, id, now, info }: { host: ControlHost; profi
           </button>
         </span>
       </div>
+      {(h.failingChecks?.length ?? 0) > 0 && (
+        <p className="fixhost-checks muted small">
+          {t("fix.failingChecks")}:{" "}
+          {h.failingChecks?.map((id) => (
+            <span key={id} className="mono chip-label">
+              {id}
+            </span>
+          ))}
+        </p>
+      )}
       {open && (
         <div className="control-body">
           {doc.loading && !doc.data && <p className="muted">{t("loading")}</p>}
