@@ -111,12 +111,18 @@ export function isList(hash: string, list: ListName): boolean {
 export interface ControlsView {
   q: string;
   failing: boolean;
+  severity: string; // "" for every severity
+  area: string; // "" for every area
 }
 
-/** The control list's filters as an address says them. */
+export const SEVERITIES = ["high", "medium", "low"];
+
+/** The control list's filters as an address says them; an unknown severity or area is every one, not an error. */
 export function parseControlsView(hash: string): ControlsView {
   const p = hashParams(hash);
-  return { q: p.get("q") ?? "", failing: p.get("status") === "failing" };
+  const severity = p.get("severity") ?? "";
+  const area = p.get("area") ?? "";
+  return { q: p.get("q") ?? "", failing: p.get("status") === "failing", severity: SEVERITIES.includes(severity) ? severity : "", area: AREAS.includes(area) ? area : "" };
 }
 
 /** The address of the control list with these filters; the defaults are left out. */
@@ -124,6 +130,8 @@ export function controlsAddress(v: ControlsView): string {
   const p = new URLSearchParams();
   if (v.q) p.set("q", v.q);
   if (v.failing) p.set("status", "failing");
+  if (v.severity) p.set("severity", v.severity);
+  if (v.area) p.set("area", v.area);
   const qs = p.toString();
   return "#/controls" + (qs ? "?" + qs : "");
 }

@@ -97,10 +97,12 @@ describe("the address of the host list", () => {
 
 describe("the address of the control list", () => {
   it("leaves the defaults out and round-trips the filters", () => {
-    expect(controlsAddress({ q: "", failing: false })).toBe("#/controls");
-    expect(controlsAddress({ q: "ssh 22", failing: true })).toBe("#/controls?q=ssh+22&status=failing");
-    expect(parseControlsView("#/controls?q=ssh+22&status=failing")).toEqual({ q: "ssh 22", failing: true });
-    expect(parseControlsView("#/controls?status=bogus")).toEqual({ q: "", failing: false });
+    const none = { q: "", failing: false, severity: "", area: "" };
+    expect(controlsAddress(none)).toBe("#/controls");
+    const all = { q: "ssh 22", failing: true, severity: "high", area: "files" };
+    expect(controlsAddress(all)).toBe("#/controls?q=ssh+22&status=failing&severity=high&area=files");
+    expect(parseControlsView(controlsAddress(all))).toEqual(all);
+    expect(parseControlsView("#/controls?status=bogus&severity=critical&area=network")).toEqual(none);
   });
   it("tells the list from a control page", () => {
     expect(isList("#/controls?q=a", "controls")).toBe(true);

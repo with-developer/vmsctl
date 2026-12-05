@@ -2,7 +2,7 @@ import { Fragment, useMemo, useState } from "react";
 import { api } from "../lib/api";
 import { useAsync, useNow } from "../lib/hooks";
 import { useI18n } from "../lib/i18n";
-import { AREAS, ago, ctitle, localized } from "../lib/format";
+import { AREAS, SEVERITIES, ago, ctitle, localized } from "../lib/format";
 import { Await, Empty, Inline, PageHeader, Severity, Skeleton, StatusBadge } from "../components/ui";
 import { IconSearch } from "../components/icons";
 import { ControlDetail, ruleScan, useCheckRules } from "./Host";
@@ -60,7 +60,7 @@ export function FixPage({ profile, id }: { profile?: string; id?: string }) {
                   <div className="queue-selects">
                     <select aria-label={t("fix.severity")} value={severity} onChange={(e) => setSeverity(e.target.value)}>
                       <option value="">{t("fix.allSeverities")}</option>
-                      {["high", "medium", "low"].map((s) => (
+                      {SEVERITIES.map((s) => (
                         <option key={s} value={s}>
                           {t(`severity.${s}`)}
                         </option>
