@@ -6,7 +6,8 @@ import { compareControls, controlsAddress, ctitle, localized, parseControlsView 
 import { lastListAddress, useListAddress } from "../lib/listAddress";
 import { Avatar, Await, Empty, Inline, PageHeader, Severity, Skeleton, StatusBadge, StatusBar } from "../components/ui";
 import { IconSearch } from "../components/icons";
-import { STATUSES, type Status } from "../lib/types";
+import { STATUSES, type ControlInfo, type Status } from "../lib/types";
+import { useCheckRules } from "./Host";
 import { STALE_DAYS } from "./Overview";
 
 export function ControlsPage() {
@@ -93,6 +94,30 @@ export function ControlsPage() {
   );
 }
 
+function CheckCards({ profile, id, info, scanId }: { profile: string; id: string; info: ControlInfo | null; scanId: number | undefined }) {
+  const { t, lang } = useI18n();
+  return useCheckRules(profile, id, info, scanId).map((ch) => (
+    <section className="card" key={ch.id}>
+      <h2>
+        <span className="mono">{ch.id}</span> {lang === "ko" && ch.titleKo ? ch.titleKo : ch.title}
+      </h2>
+      {[
+        ["controls.what", localized(lang, ch.description, ch.descriptionKo), ""],
+        ["controls.why", localized(lang, ch.rationale, ch.rationaleKo), ""],
+        ["controls.fix", localized(lang, ch.remediation, ch.remediationKo), " remedy"],
+      ].map(
+        ([key, text, cls]) =>
+          text && (
+            <Fragment key={key}>
+              <h3>{t(key as "controls.what")}</h3>
+              <p className={`prose${cls}`}><Inline text={text} /></p>
+            </Fragment>
+          ),
+      )}
+    </section>
+  ));
+}
+
 export function ControlPage({ profile, id }: { profile: string; id: string }) {
   const { t, lang } = useI18n();
   const state = useAsync(() => api.control(profile, id, STALE_DAYS), [profile, id], false);
@@ -131,26 +156,7 @@ export function ControlPage({ profile, id }: { profile: string; id: string }) {
                   <p>{localized(lang, info.manual, info.manualKo)}</p>
                 </section>
               )}
-              {info?.checks.map((ch) => (
-                <section className="card" key={ch.id}>
-                  <h2>
-                    <span className="mono">{ch.id}</span> {lang === "ko" && ch.titleKo ? ch.titleKo : ch.title}
-                  </h2>
-                  {[
-                    ["controls.what", localized(lang, ch.description, ch.descriptionKo), ""],
-                    ["controls.why", localized(lang, ch.rationale, ch.rationaleKo), ""],
-                    ["controls.fix", localized(lang, ch.remediation, ch.remediationKo), " remedy"],
-                  ].map(
-                    ([key, text, cls]) =>
-                      text && (
-                        <Fragment key={key}>
-                          <h3>{t(key as "controls.what")}</h3>
-                          <p className={`prose${cls}`}><Inline text={text} /></p>
-                        </Fragment>
-                      ),
-                  )}
-                </section>
-              ))}
+              <CheckCards profile={c.profile} id={c.id} info={info} scanId={(c.hosts.find((h) => h.status === "FAIL") ?? c.hosts[0])?.scanId} />
 
               <section className="card flush">
                 <div className="toolbar pad">

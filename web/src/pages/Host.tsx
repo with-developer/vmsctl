@@ -410,6 +410,22 @@ export function packCheckIDs(doc: ScanDoc, profile: string, id: string): string[
   return [...new Set(ids)].slice(0, 50);
 }
 
+/** The rules of a control's checks for the pages that show a control without a host's result at hand: the control's own (ADR 0018),
+ * or for a policy pack's control (info null), those of the built-in checks it lists in the stored result scanId (ADR 0021). */
+export function useCheckRules(profile: string, id: string, info: ControlInfo | null, scanId: number | undefined): CheckInfo[] {
+  const state = useAsync(
+    async () => {
+      if (info !== null || scanId === undefined) return [];
+      const ids = packCheckIDs(await api.scan(scanId), profile, id);
+      const rules = await api.checksInfo(ids);
+      return ids.flatMap((c) => rules[c] ?? []);
+    },
+    [info === null, scanId, profile, id],
+    false,
+  );
+  return info ? info.checks : (state.data ?? []);
+}
+
 function Fix({ check, info, builtin }: { check: DocCheck; info: ControlInfo | null | undefined; builtin?: Record<string, CheckInfo> }) {
   const { t, lang } = useI18n();
   const fix = fixFor(check, info, lang, builtin);

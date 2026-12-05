@@ -1204,6 +1204,23 @@ func TestControlInfo(t *testing.T) {
 	if code, body := get("/api/v1/controls/kisa-2026/U-99/info"); code != http.StatusOK || !strings.Contains(string(body), `"checks":[]`) {
 		t.Errorf("a made-up control of a built-in profile: %d %s", code, body)
 	}
+	var doc map[string]any
+	if err := json.Unmarshal(fixture(t, "web-01.json"), &doc); err != nil {
+		t.Fatal(err)
+	}
+	doc["controls"].([]any)[0].(map[string]any)["id"] = "U-99"
+	doc["scan"].(map[string]any)["id"] = "019a43c2-6f0e-7b51-9b5f-3c2e8d1a4f99"
+	madeUp, _ := json.Marshal(doc)
+	if code, out := post(t, srv, token(t, f.store, ScopeIngest, ""), madeUp); code != http.StatusCreated {
+		t.Fatalf("%d %v", code, out)
+	}
+	code, body = get("/api/v1/controls/kisa-2026/U-99")
+	var detail struct {
+		Info *ControlInfo `json:"info"`
+	}
+	if err := json.Unmarshal(body, &detail); code != http.StatusOK || err != nil || detail.Info == nil || len(detail.Info.Checks) != 0 {
+		t.Errorf("the page of a made-up control of a built-in profile: %d %s", code, body)
+	}
 	// a read endpoint: not without a token
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/controls/kisa-2026/U-01/info", nil)
 	rec := httptest.NewRecorder()
