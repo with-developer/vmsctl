@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { useI18n } from "../lib/i18n";
 import { IconKey } from "./icons";
 import { hue, percent, total } from "../lib/format";
@@ -202,5 +202,18 @@ export function Inline({ text }: { text: string }) {
     <>
       {parts.map((p, i) => (i % 2 === 1 ? <code key={i}>{p}</code> : <span key={i}>{p}</span>))}
     </>
+  );
+}
+
+/** What a host's latest result says of itself: its OS and its labels, each label ("key=value") drawn by chip. */
+export function HostMeta({ os, labels, chip }: { os?: string; labels?: Record<string, string>; chip: (label: string) => ReactNode }) {
+  if (!os && !labels) return null;
+  return (
+    <div className="hostmeta muted small">
+      {os && <span>{os}</span>}
+      {Object.entries(labels ?? {}).map(([k, v]) => (
+        <Fragment key={k}>{chip(`${k}=${v}`)}</Fragment>
+      ))}
+    </div>
   );
 }

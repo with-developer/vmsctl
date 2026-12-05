@@ -2,9 +2,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api } from "../lib/api";
 import { type Async, useAsync, useNow } from "../lib/hooks";
 import { useI18n } from "../lib/i18n";
-import { AREAS, ago, compareControls, ctitle, localized } from "../lib/format";
+import { AREAS, ago, compareControls, ctitle, hostsAddress, localized, parseHostsView } from "../lib/format";
 import { lastListAddress } from "../lib/listAddress";
-import { Avatar, Await, Empty, Gauge, Inline, ScorePill, Severity, SignedBadge, StatusBadge, StatusBar } from "../components/ui";
+import { Avatar, Await, Empty, Gauge, HostMeta, Inline, ScorePill, Severity, SignedBadge, StatusBadge, StatusBar } from "../components/ui";
 import { TrendChart } from "../components/charts";
 import { IconChevron, IconDownload, IconSearch } from "../components/icons";
 import { STATUSES, type CheckInfo, type ControlChange, type ControlHost, type ControlInfo, type ControlRow, type Diff, type DocCheck, type HostDetail, type ScanDoc, type ScanRow, type Status } from "../lib/types";
@@ -76,6 +76,19 @@ function HostBody({ h, id, reload, tab, setTab }: { h: HostDetail; id: number; r
             )}
             {t("host.lastScan")}: {ago(h.lastScanAt, now, t)} {h.stale && <span className="badge s-MANUAL">{t("stale")}</span>} {h.signed && <SignedBadge fingerprint={h.keyFingerprint} />}
           </p>
+          <HostMeta
+            os={h.os}
+            labels={h.labels}
+            chip={(label) =>
+              h.kind === "image" ? (
+                <span className="chip-label">{label}</span>
+              ) : (
+                <a className="chip-label" href={hostsAddress({ ...parseHostsView(lastListAddress("hosts")), label })} title={t("hosts.filterLabel", { label })}>
+                  {label}
+                </a>
+              )
+            }
+          />
           <StatusBar counts={h.counts} legend />
         </div>
         <Gauge score={h.score} label={t("host.passRate")} />

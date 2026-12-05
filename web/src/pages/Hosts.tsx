@@ -5,7 +5,7 @@ import { useI18n } from "../lib/i18n";
 import { ago, hostsAddress, parseHostsView } from "../lib/format";
 import type { HostFilter, HostSort } from "../lib/format";
 import { useListAddress } from "../lib/listAddress";
-import { Avatar, Await, Empty, PageHeader, ScorePill, Skeleton, SignedBadge, StatusBar } from "../components/ui";
+import { Avatar, Await, Empty, HostMeta, PageHeader, ScorePill, Skeleton, SignedBadge, StatusBar } from "../components/ui";
 import { MiniSpark } from "../components/charts";
 import { IconDownload, IconSearch } from "../components/icons";
 import type { HostSummary } from "../lib/types";
@@ -110,7 +110,7 @@ export function HostsPage() {
                   </thead>
                   <tbody>
                     {d.hosts.map((h) => (
-                      <HostRow key={h.id} host={h} now={now} onLabel={(k, v) => setLabel(`${k}=${v}`)} />
+                      <HostRow key={h.id} host={h} now={now} onLabel={setLabel} />
                     ))}
                   </tbody>
                 </table>
@@ -127,7 +127,7 @@ export function HostsPage() {
   );
 }
 
-function HostRow({ host: h, now, onLabel }: { host: HostSummary; now: number; onLabel: (key: string, value: string) => void }) {
+function HostRow({ host: h, now, onLabel }: { host: HostSummary; now: number; onLabel: (label: string) => void }) {
   const { t } = useI18n();
   return (
     <tr onClick={() => (location.hash = `#/hosts/${h.id}`)} className="clickable">
@@ -141,24 +141,22 @@ function HostRow({ host: h, now, onLabel }: { host: HostSummary; now: number; on
             <span className="agent-dot" /> {t("hosts.agent")}
           </span>
         )}
-        {(h.os || h.labels) && (
-          <div className="hostmeta muted small">
-            {h.os && <span>{h.os}</span>}
-            {Object.entries(h.labels ?? {}).map(([k, v]) => (
-              <button
-                key={k}
-                className="chip-label"
-                title={t("hosts.filterLabel", { label: `${k}=${v}` })}
-                onClick={(e) => {
-                  e.stopPropagation(); // the row opens the host: the label filters the list
-                  onLabel(k, v);
-                }}
-              >
-                {k}={v}
-              </button>
-            ))}
-          </div>
-        )}
+        <HostMeta
+          os={h.os}
+          labels={h.labels}
+          chip={(label) => (
+            <button
+              className="chip-label"
+              title={t("hosts.filterLabel", { label })}
+              onClick={(e) => {
+                e.stopPropagation(); // the row opens the host: the label filters the list
+                onLabel(label);
+              }}
+            >
+              {label}
+            </button>
+          )}
+        />
       </td>
       <td className="bar-cell">
         {h.otherProfile ? <span className="muted small">{t("profile.otherHost")}</span> : <StatusBar counts={h.counts} thin />}
