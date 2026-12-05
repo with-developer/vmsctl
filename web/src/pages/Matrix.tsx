@@ -30,11 +30,12 @@ export function MatrixPage() {
     matrixAddress,
   );
   const choices = useMemo(() => filterChoices(state.data?.controls ?? []), [state.data]);
-  // a severity or area the controls do not have filters nothing: the select could not clear it
+  // a severity or area the controls do not have filters nothing: the select could not clear it (until they are known, the address's)
+  const known = state.data !== null;
   const filters = {
     ...choices,
-    severity: choices.severities.includes(severity) ? severity : "",
-    area: choices.areas.includes(area) ? area : "",
+    severity: !known || choices.severities.includes(severity) ? severity : "",
+    area: !known || choices.areas.includes(area) ? area : "",
     onSeverity: setSeverity,
     onArea: setArea,
   };

@@ -630,7 +630,8 @@ type MatrixControl struct {
 	Area     string `json:"area,omitempty"` // from the built-in profile (engine areas); empty for a pack's
 }
 
-// keepColumns keeps the controls for which keep is true, and their status in every host's row.
+// keepColumns keeps the controls for which keep is true, and their status in every host's row; the hosts that fail most of the
+// columns kept come first, as the dashboard shows them.
 func (m *Matrix) keepColumns(keep func(MatrixControl) bool) {
 	var kept []int
 	controls := []MatrixControl{}
@@ -651,6 +652,9 @@ func (m *Matrix) keepColumns(keep func(MatrixControl) bool) {
 		}
 		m.Hosts[h].Statuses = string(row)
 	}
+	sort.SliceStable(m.Hosts, func(i, j int) bool {
+		return strings.Count(m.Hosts[i].Statuses, "F") > strings.Count(m.Hosts[j].Statuses, "F")
+	})
 }
 
 // MatrixHost is a row: the status of every column in the latest scan of the host, as one

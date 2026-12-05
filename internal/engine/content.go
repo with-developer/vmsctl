@@ -235,6 +235,9 @@ var areas = []string{"accounts", "files", "services", "patches", "logs"}
 // ValidArea reports whether a is one of the areas of a profile's controls.
 func ValidArea(a string) bool { return slices.Contains(areas, a) }
 
+// Areas are the areas of a profile's controls, in their order.
+func Areas() []string { return slices.Clone(areas) }
+
 // Content is the validated set of checks and profiles.
 type Content struct {
 	Checks   map[string]*Check
@@ -569,7 +572,7 @@ func validateProfile(file string, pr *Profile, checks map[string]*Check) error {
 		if !ctl.Severity.Valid() {
 			p.add("%s: severity must be low, medium or high", ctl.ID)
 		}
-		if ctl.Area != "" && !slices.Contains(areas, ctl.Area) {
+		if ctl.Area != "" && !ValidArea(ctl.Area) {
 			p.add("%s: area must be one of %s", ctl.ID, strings.Join(areas, ", "))
 		}
 		if (len(ctl.Checks) == 0) == (ctl.Manual == "") {

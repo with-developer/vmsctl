@@ -504,8 +504,12 @@ func (s *Server) handleMatrix(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	severity, area := r.URL.Query().Get("severity"), r.URL.Query().Get("area")
-	if (severity != "" && !engine.Severity(severity).Valid()) || (area != "" && !engine.ValidArea(area)) {
-		writeError(w, http.StatusBadRequest, "severity is high, medium or low, and area one of the areas of the built-in profiles")
+	if severity != "" && !engine.Severity(severity).Valid() {
+		writeError(w, http.StatusBadRequest, "severity is high, medium or low")
+		return
+	}
+	if area != "" && !engine.ValidArea(area) {
+		writeError(w, http.StatusBadRequest, "area is "+strings.Join(engine.Areas(), ", ")+" (the areas of the built-in profiles)")
 		return
 	}
 	m, err := s.cfg.Store.Matrix(r.Context(), after, profile)
@@ -519,9 +523,11 @@ func (s *Server) handleMatrix(w http.ResponseWriter, r *http.Request) {
 			c.Area = b.Area
 		}
 	}
-	m.keepColumns(func(c MatrixControl) bool {
-		return (severity == "" || c.Severity == severity) && (area == "" || c.Area == area)
-	})
+	if severity != "" || area != "" {
+		m.keepColumns(func(c MatrixControl) bool {
+			return (severity == "" || c.Severity == severity) && (area == "" || c.Area == area)
+		})
+	}
 	switch format := r.URL.Query().Get("format"); format {
 	case "":
 		writeJSON(w, http.StatusOK, m)
