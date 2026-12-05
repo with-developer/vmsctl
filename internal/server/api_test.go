@@ -841,11 +841,11 @@ func TestScanCSVOfAHostileResult(t *testing.T) {
 			}
 		}
 	}
-	if len(rows) < 2 || rows[1][0] != `'=HYPERLINK("http://evil.example/")/../a b"` || rows[1][3] != "'@SUM(1+1)" {
+	if len(rows) < 2 || rows[1][0] != `'=HYPERLINK("http://evil.example/")/../a b"` {
 		t.Errorf("the first row = %q", rows[1])
 	}
-	if rows[1][2] != "U-01" || rows[1][4] == "" {
-		t.Errorf("a control that came without a Korean title gets the server's, as in the dashboard: %q", rows[1])
+	if u01 := content.Control("kisa-2026", "U-01"); rows[1][2] != "U-01" || rows[1][3] != u01.Title || rows[1][4] != u01.TitleKo {
+		t.Errorf("a built-in control has the server's titles, not the result's (ADR 0022): %q", rows[1])
 	}
 }
 
@@ -1340,5 +1340,39 @@ func TestChecksByID(t *testing.T) {
 	bare.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Errorf("without rules: %d", rec.Code)
+	}
+}
+
+// A host names a built-in control; its titles and severity on every page are the server's rules', not the host's (ADR 0022).
+func TestBuiltinControlTitlesFromRules(t *testing.T) {
+	f := newAPIFixture(t)
+	content, err := engine.Load(rules.FS, profiles.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.srv = New(Config{Store: f.store, Rate: 100000, Now: func() time.Time { return f.clock }, Content: content})
+	var doc map[string]any
+	if err := json.Unmarshal(fixture(t, "web-01.json"), &doc); err != nil {
+		t.Fatal(err)
+	}
+	u01 := doc["controls"].([]any)[0].(map[string]any)
+	if u01["id"] != "U-01" {
+		t.Fatalf("the fixture's first control is %v", u01["id"])
+	}
+	u01["title"], u01["severity"] = "zzz PLANTED", "low"
+	doc["scan"].(map[string]any)["id"] = "019a43c2-6f0e-7b51-9b5f-3c2e8d1a4f98"
+	planted, _ := json.Marshal(doc)
+	if code, out := post(t, f.srv, token(t, f.store, ScopeIngest, ""), planted); code != http.StatusCreated {
+		t.Fatalf("%d %v", code, out)
+	}
+	var list struct {
+		Controls []ControlSummary `json:"controls"`
+	}
+	f.json(t, "/api/v1/controls?profile=kisa-2026", &list)
+	want := content.Control("kisa-2026", "U-01")
+	for _, c := range list.Controls {
+		if c.ID == "U-01" && (c.Title != want.Title || c.Severity != string(want.Severity)) {
+			t.Errorf("U-01: %q %s, want the rule's %q %s", c.Title, c.Severity, want.Title, want.Severity)
+		}
 	}
 }

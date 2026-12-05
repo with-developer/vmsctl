@@ -51,3 +51,41 @@ func TestTrustFixes(t *testing.T) {
 	}
 	TrustFixes(res, nil) // no rules: nothing changes, nothing panics
 }
+
+func TestTrustTitles(t *testing.T) {
+	content, err := engine.Load(
+		fstest.MapFS{"x/a.yaml": {Data: []byte("id: x.a\nversion: 1\ntitle: The rule\ntitle_ko: 규칙\nseverity: high\nexpect: >-\n  svc.present\n" +
+			"tests:\n  - {name: p, facts: {svc: {present: true}}, want: PASS}\n  - {name: f, facts: {svc: {present: false}}, want: FAIL}\n  - {name: a, input: absent, want: ERROR}\n")}},
+		fstest.MapFS{"p.yaml": {Data: []byte("id: p\nrevision: 1\ntitle: P\ncontrols:\n  - {id: C, title: The control, title_ko: 항목, severity: high, checks: [x.a]}\n")}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const planted = "PLANTED"
+	res := &engine.Result{
+		Controls: []engine.ControlResult{
+			{Profile: "p", ID: "C", Title: planted, TitleKo: planted, Severity: engine.SeverityLow},
+			{Profile: "p", ID: "U-99", Title: "made up", Severity: engine.SeverityLow},
+			{Profile: "x-pack", ID: "P-1", Title: "the pack's", Severity: engine.SeverityLow},
+		},
+		Checks: []engine.CheckResult{
+			{Ref: "x.a#1", ID: "x.a", Title: planted, TitleKo: planted, Severity: engine.SeverityLow},
+			{Ref: "x-pack.d", ID: "x-pack.d", Title: "the pack's", Severity: engine.SeverityLow},
+		},
+	}
+	TrustTitles(res, content)
+	type text struct{ title, titleKo, severity string }
+	controls := map[string]text{"C": {"The control", "항목", "high"}, "U-99": {"made up", "", "low"}, "P-1": {"the pack's", "", "low"}}
+	for _, c := range res.Controls {
+		if got := (text{c.Title, c.TitleKo, string(c.Severity)}); got != controls[c.ID] {
+			t.Errorf("control %s: %+v, want %+v", c.ID, got, controls[c.ID])
+		}
+	}
+	checks := map[string]text{"x.a#1": {"The rule", "규칙", "high"}, "x-pack.d": {"the pack's", "", "low"}}
+	for _, c := range res.Checks {
+		if got := (text{c.Title, c.TitleKo, string(c.Severity)}); got != checks[c.Ref] {
+			t.Errorf("check %s: %+v, want %+v", c.Ref, got, checks[c.Ref])
+		}
+	}
+	TrustTitles(res, nil)
+}

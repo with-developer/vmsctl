@@ -334,12 +334,8 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, fmt.Errorf("stored scan %d: %w", id, err))
 		return
 	}
-	for i := range res.Controls { // the Korean titles the dashboard shows for a result that came without them
-		if res.Controls[i].TitleKo == "" {
-			res.Controls[i].TitleKo = s.titleKo(res.Controls[i].Profile, res.Controls[i].ID)
-		}
-	}
-	output.TrustFixes(res, s.cfg.Content) // the fix of a built-in check is the server's (ADR 0018)
+	output.TrustTitles(res, s.cfg.Content) // a built-in control's titles and severity are the server's (ADR 0022)
+	output.TrustFixes(res, s.cfg.Content)  // the fix of a built-in check is the server's (ADR 0018)
 	var buf bytes.Buffer
 	if err := output.Write(&buf, res, "csv", output.Options{}); err != nil {
 		s.fail(w, err)
@@ -730,14 +726,7 @@ func (s *Server) builtinControl(profile, id string) *engine.Control {
 	if s.cfg.Content == nil {
 		return nil
 	}
-	if p := s.cfg.Content.Profiles[profile]; p != nil {
-		for i := range p.Controls {
-			if p.Controls[i].ID == id {
-				return &p.Controls[i]
-			}
-		}
-	}
-	return nil
+	return s.cfg.Content.Control(profile, id)
 }
 
 // handleTrend is the fleet's pass rate over the last days, one point a day (?days=30, at most 90).
