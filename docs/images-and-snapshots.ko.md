@@ -52,7 +52,7 @@ essentials: 32 controls — 12 FAIL, 2 ERROR, 2 MANUAL, 7 PASS, 9 NOT_APPLICABLE
 vmsctl: 5 control(s) failed or could not be checked at severity high or above
 ```
 
-`--fail-on`에 준 심각도 이상인 점검 항목이 실패하거나 점검되지 못하면 종료 코드가 1이고, 아니면 0입니다. 그러면 파이프라인
+`--fail-on`에서 지정한 심각도 이상인 점검 항목이 실패하거나 점검되지 못하면 종료 코드가 1이고, 아니면 0입니다. 그러면 파이프라인
 단계가 실패하고 이미지는 배포 대상으로 올라가지 않습니다. 기록용으로 결과를 남긴 뒤 마운트를 해제하세요.
 
 ```sh
@@ -67,9 +67,9 @@ sudo umount /mnt/image
 
 이미지는 실행 중이 아니므로 실행 중인 시스템에만 있는 것은 없습니다.
 
-- **커널 매개변수**는 sysctl.d의 파일에서 읽습니다. 파일이 정하지 않은 값은 알 수 없으므로 그 점검은 ERROR가 됩니다(위 예의
+- **커널 매개변수**는 sysctl.d의 파일에서 읽습니다. 파일에 설정되지 않은 값은 알 수 없으므로 그 점검은 ERROR가 됩니다(위 예의
   ES-21, ES-22). 커널 기본값이 바뀌지 않는 경우만 예외입니다(`sysctl.log-martians`는 0으로 보므로 FAIL).
-- **SSH 서버**는 `sshd -T`가 아니라 설정 파일에서 읽습니다. 파일이 정하지 않은 설정은 모든 OpenSSH 버전의 기본값이 같을 때만
+- **SSH 서버**는 `sshd -T`가 아니라 설정 파일에서 읽습니다. 파일에 설정되지 않은 값은 모든 OpenSSH 버전의 기본값이 같을 때만
   그 기본값으로 보고, 아니면 ERROR가 됩니다.
 - **실행 중인 서비스, 열려 있는 소켓, 실제 적용된 방화벽 규칙**은 보이지 않습니다. 서비스 점검은 부팅 때 시작하도록 설정된 것(유닛
   파일, inetd)을, 방화벽 점검은 시작하도록 켜진 것을 봅니다.
@@ -82,7 +82,7 @@ sudo umount /mnt/image
 
 - `--fail-on high|medium|low`는 단계를 실패시키는 가장 낮은 심각도입니다(기본값 `low`). `--fail-on none`이면 실패시키지
   않습니다. 종료 코드 2는 점검 자체를 실행하지 못했다는 뜻입니다.
-- 이 이미지들에서는 받아들이기로 한 결과는 사유와 만료일을 적어 `vmsctl.yaml`에 예외로 등록하세요
+- 이 이미지들에 대해 수용하기로 한 결과는 사유와 만료일을 적어 `vmsctl.yaml`에 예외로 등록하세요
   ([docs/configuration.ko.md](configuration.ko.md#예외waiver)). 그 점검 항목은 `WAIVED`가 되어 단계를 실패시키지 않습니다. vmsctl은
   `vmsctl.yaml`을 마운트한 이미지가 아니라 점검을 실행하는 머신에서 읽습니다.
 - `vmsctl diff old.json new.json`으로 두 이미지를 비교하면 빌드 사이에 무엇이 나빠지고 좋아졌는지 볼 수 있습니다.
