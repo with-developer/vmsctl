@@ -106,7 +106,7 @@
   <div class="wrap two">
     <div>
       <h2>Run it on a host, get a clear list</h2>
-      <p class="sub" style="margin-bottom:0">Run it as root. The first profile is the KISA technical vulnerability assessment guide for critical infrastructure (Unix, U-01 to U-67, 2026 edition); other baselines are added as profiles over the same checks.</p>
+      <p class="sub" style="margin-bottom:0">Run it as root. The default profile is the KISA technical vulnerability assessment guide for critical infrastructure (Unix, U-01 to U-67, 2026 edition); <code>essentials</code> and the Ubuntu 22.04 STIG are profiles over the same checks, and your own goes into a policy pack.</p>
       <ul class="checks">
         <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg><span><b>Hosts and images.</b> A running system, a filesystem mounted elsewhere, or a container image straight from a <code>docker save</code> archive.</span></li>
         <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg><span><b>Many outputs.</b> Table, JSON (with a schema), SARIF, JUnit, and one self-contained HTML report for many hosts.</span></li>
@@ -141,7 +141,7 @@ kisa-2026: 67 controls — <span class="f">7 FAIL</span>, <span class="m">10 MAN
   <div class="wrap">
     <div class="center">
       <h2>One dashboard for every server</h2>
-      <p class="sub">Hosts scan themselves and push the result to <code>vmsctl server</code>. It keeps the history and shows the pass rate over time, what failed most, what got worse since the last scan, and the evidence behind each result with how to fix it.</p>
+      <p class="sub">Hosts scan themselves and push the result to <code>vmsctl server</code>. It keeps the history and shows what to fix first with what each fix adds to the pass rate, what changed since each host's previous scan, a card for each standard, the pass rate over time, and the evidence behind each result with how to fix it.</p>
     </div>
 
     <div class="tabs" role="tablist" aria-label="Dashboard screens">
@@ -186,7 +186,7 @@ kisa-2026: 67 controls — <span class="f">7 FAIL</span>, <span class="m">10 MAN
   <div class="wrap two">
     <div>
       <h2>Gate the image before it ships</h2>
-      <p class="sub" style="margin-bottom:0"><code>vmsctl scan --image-tar</code> reads a <code>docker save</code> or OCI archive with no daemon and no registry, and gives the same result as a scan inside a container made from that image. The repository is also a GitHub Action: it installs a verified release, uploads SARIF to code scanning and fails the build at the severity you choose.</p>
+      <p class="sub" style="margin-bottom:0"><code>vmsctl scan --image-tar</code> reads a <code>docker save</code> or OCI archive, or an OCI layout directory, with no daemon and no registry, and gives the same result as a scan inside a container made from that image. The repository is also a GitHub Action: it installs a verified release, uploads SARIF to code scanning and fails the build at the severity you choose.</p>
       <p style="margin-top:20px"><a href="https://github.com/with-developer/vmsctl/blob/main/docs/images.md">Scanning images</a> · <a href="https://github.com/with-developer/vmsctl/blob/main/docs/ci.md">Using vmsctl in CI</a></p>
     </div>
     <div class="term">
