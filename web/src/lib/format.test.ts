@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { localized, ago, compareControls, ctitle, filterChoices, matrixAddress, parseMatrixView, hashParams, matchesControl, controlsAddress, hostsAddress, hue, imagesAddress, isList, parseControlsView, parseHostsView, parseImagesView, parseRoute, percent, score, total } from "./format";
+import { localized, ago, avatarLetter, compareControls, ctitle, filterChoices, matrixAddress, parseMatrixView, hashParams, matchesControl, controlsAddress, hostsAddress, hue, imagesAddress, isList, parseControlsView, parseHostsView, parseImagesView, parseRoute, percent, score, total } from "./format";
 
 const t = (key: string, n?: number) => `${key}:${n ?? ""}`;
 
@@ -156,5 +156,16 @@ describe("the address of the matrix", () => {
     expect(matrixAddress({ severity: "high", area: "logs" })).toBe("#/matrix?severity=high&area=logs");
     expect(parseMatrixView("#/matrix?severity=high&area=logs")).toEqual({ severity: "high", area: "logs" });
     expect(parseMatrixView("#/matrix?severity=critical&area=network")).toEqual({ severity: "", area: "" });
+  });
+});
+
+describe("avatarLetter", () => {
+  it.each([
+    ["web-01", "W"],
+    ["ghcr.io/acme/worker", "W"],
+    ["registry.example.org:5000/team/api/", "A"],
+    ["  ", "?"],
+  ])("%s: %s", (name, want) => {
+    expect(avatarLetter(name)).toBe(want);
   });
 });
