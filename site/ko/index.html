@@ -107,7 +107,7 @@
   <div class="wrap two">
     <div>
       <h2>서버에서 실행하면 목록이 바로 나옵니다</h2>
-      <p class="sub" style="margin-bottom:0">root 권한으로 실행합니다. 첫 번째 프로파일은 KISA 주요정보통신기반시설 기술적 취약점 분석·평가 가이드 2026년판(Unix, U-01~U-67)이고, 다른 기준은 같은 점검 위에 프로파일로 더해 갑니다.</p>
+      <p class="sub" style="margin-bottom:0">root 권한으로 실행합니다. 기본 프로파일은 KISA 주요정보통신기반시설 기술적 취약점 분석·평가 가이드 2026년판(Unix, U-01~U-67)이고, <code>essentials</code>와 Ubuntu 22.04 STIG도 같은 점검 위에 만든 프로파일입니다. 우리 조직의 기준은 정책 팩으로 만듭니다.</p>
       <ul class="checks">
         <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg><span><b>서버도, 이미지도.</b> 실행 중인 시스템, 다른 곳에 마운트한 파일시스템, <code>docker save</code>로 만든 컨테이너 이미지 아카이브를 점검합니다.</span></li>
         <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg><span><b>출력 형식이 다양합니다.</b> 표, JSON(스키마 제공), SARIF, JUnit, 여러 서버를 한 파일로 묶는 HTML 보고서.</span></li>
@@ -142,7 +142,7 @@ kisa-2026: 67 controls — <span class="f">7 FAIL</span>, <span class="m">10 MAN
   <div class="wrap">
     <div class="center">
       <h2>모든 서버를 한 화면에서</h2>
-      <p class="sub">각 서버가 스스로 점검해 결과를 <code>vmsctl server</code>로 보냅니다. 서버는 이력을 쌓아 두고, 통과율의 변화, 가장 많이 실패하는 항목, 직전 점검보다 나빠진 항목, 그리고 결과마다 근거와 조치 방법을 보여 줍니다.</p>
+      <p class="sub">각 서버가 스스로 점검해 결과를 <code>vmsctl server</code>로 보냅니다. 서버는 이력을 쌓아 두고, 먼저 고칠 항목과 고치면 오르는 통과율, 호스트마다 지난 점검 이후 바뀐 것, 기준별 카드, 통과율의 변화, 그리고 결과마다 근거와 조치 방법을 보여 줍니다.</p>
     </div>
 
     <div class="tabs" role="tablist" aria-label="대시보드 화면">
@@ -187,7 +187,7 @@ kisa-2026: 67 controls — <span class="f">7 FAIL</span>, <span class="m">10 MAN
   <div class="wrap two">
     <div>
       <h2>배포하기 전에 이미지를 점검하세요</h2>
-      <p class="sub" style="margin-bottom:0"><code>vmsctl scan --image-tar</code>는 데몬도 레지스트리도 없이 <code>docker save</code>나 OCI 아카이브를 읽고, 그 이미지로 띄운 컨테이너 안에서 점검한 것과 같은 결과를 냅니다. 이 저장소는 GitHub Action이기도 해서, 검증된 릴리스를 설치하고 SARIF를 코드 스캐닝에 올리며 정해 둔 심각도 이상이면 빌드를 실패시킵니다.</p>
+      <p class="sub" style="margin-bottom:0"><code>vmsctl scan --image-tar</code>는 데몬도 레지스트리도 없이 <code>docker save</code>나 OCI 아카이브, OCI 레이아웃 디렉터리를 읽고, 그 이미지로 띄운 컨테이너 안에서 점검한 것과 같은 결과를 냅니다. 이 저장소는 GitHub Action이기도 해서, 검증된 릴리스를 설치하고 SARIF를 코드 스캐닝에 올리며 정해 둔 심각도 이상이면 빌드를 실패시킵니다.</p>
       <p style="margin-top:20px"><a href="https://github.com/with-developer/vmsctl/blob/main/docs/images.ko.md">컨테이너 이미지 점검</a> · <a href="https://github.com/with-developer/vmsctl/blob/main/docs/ci.ko.md">CI에서 vmsctl 쓰기</a></p>
     </div>
     <div class="term">
