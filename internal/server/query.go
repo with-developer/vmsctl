@@ -912,19 +912,19 @@ func (s *Store) Control(ctx context.Context, profile, id string, staleAfter time
 		return nil, ErrNotFound
 	}
 	_ = rs.Close()
-	since, err := s.failingSince(ctx, profile, id)
+	var failingHosts, failing []int64 // the hosts that fail the control, and their latest scans
+	for _, h := range d.Hosts {
+		if h.Status == "FAIL" {
+			failingHosts, failing = append(failingHosts, h.HostID), append(failing, h.ScanID)
+		}
+	}
+	since, err := s.failingSince(ctx, profile, id, failingHosts)
 	if err != nil {
 		return nil, err
 	}
 	for i := range d.Hosts {
 		if d.Hosts[i].Status == "FAIL" {
 			d.Hosts[i].FailingSince = since[d.Hosts[i].HostID]
-		}
-	}
-	var failing []int64
-	for _, h := range d.Hosts {
-		if h.Status == "FAIL" {
-			failing = append(failing, h.ScanID)
 		}
 	}
 	byScan, err := s.failingChecks(ctx, failing, refs)
@@ -1017,38 +1017,43 @@ func severityWeight(s string) int {
 	return 0
 }
 
-// failingSince is, for each host, the first scan of the run that fails the control up to now: the first FAIL after the last scan in
-// which the control was anything else (scans in the order of received_at, then id, as everywhere). A scan without the control does
-// not end the run. Each host's scans with the control are read once.
-func (s *Store) failingSince(ctx context.Context, profile, id string) (map[int64]string, error) {
-	rs, err := s.db.QueryContext(ctx, `
-		WITH runs AS (
-		  SELECT s.id AS id, s.host_row AS host_row, s.received_at AS received_at, c.status AS status
-		  FROM scans s JOIN scan_controls c ON c.scan_row = s.id AND c.profile = ? AND c.control_id = ?
-		), last_other AS (
-		  SELECT host_row, received_at, id FROM (
-		    SELECT host_row, received_at, id, ROW_NUMBER() OVER (PARTITION BY host_row ORDER BY received_at DESC, id DESC) AS rn
-		    FROM runs WHERE status != 'FAIL'
-		  ) WHERE rn = 1
-		)
-		SELECT r.host_row, MIN(r.received_at)
-		FROM runs r LEFT JOIN last_other o ON o.host_row = r.host_row
-		WHERE r.status = 'FAIL' AND (o.host_row IS NULL OR r.received_at > o.received_at OR (r.received_at = o.received_at AND r.id > o.id))
-		GROUP BY r.host_row`, profile, id)
+// failingSince is, for each of the hosts (those that fail the control now), the first scan of the run that fails the control up to
+// now: the first FAIL after the last scan in which the control was anything else (scans in the order of received_at, then id, as
+// everywhere). A scan without the control does not end the run.
+func (s *Store) failingSince(ctx context.Context, profile, id string, hosts []int64) (map[int64]string, error) {
+	out := map[int64]string{}
+	if len(hosts) == 0 {
+		return out, nil
+	}
+	// One snapshot for every host: the runs are read as of one moment, whatever is ingested or pruned meanwhile.
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, err
 	}
-	defer rs.Close()
-	out := map[int64]string{}
-	for rs.Next() {
-		var host int64
-		var at string
-		if err := rs.Scan(&host, &at); err != nil {
+	defer func() { _ = tx.Rollback() }()
+	// The run ends at the host's last scan in which the control was not FAIL, looked up from the newest scan back; the first FAIL
+	// after it is found by a range of the index. Both cost the length of the run, not the host's history.
+	stmt, err := tx.PrepareContext(ctx, `
+		SELECT MIN(s.received_at) FROM scans s JOIN scan_controls c ON c.scan_row = s.id AND c.profile = ?1 AND c.control_id = ?2
+		WHERE s.host_row = ?3 AND c.status = 'FAIL' AND (s.received_at, s.id) > (
+		  SELECT COALESCE(MAX(at), ''), COALESCE(MAX(rid), 0) FROM (
+		    SELECT e.received_at AS at, e.id AS rid FROM scans e
+		    JOIN scan_controls ec ON ec.scan_row = e.id AND ec.profile = ?1 AND ec.control_id = ?2
+		    WHERE e.host_row = ?3 AND ec.status != 'FAIL' ORDER BY e.received_at DESC, e.id DESC LIMIT 1))`)
+	if err != nil {
+		return nil, err
+	}
+	defer stmt.Close()
+	for _, host := range hosts {
+		var since sql.NullString
+		if err := stmt.QueryRowContext(ctx, profile, id, host).Scan(&since); err != nil {
 			return nil, err
 		}
-		out[host] = at
+		if since.Valid {
+			out[host] = since.String
+		}
 	}
-	return out, rs.Err()
+	return out, nil
 }
 
 // ProfileUse is a profile that the latest scans have controls of, and how many hosts that is.

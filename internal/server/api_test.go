@@ -1187,6 +1187,14 @@ func TestControlFailingSince(t *testing.T) {
 	if h := get(); h.FailingSince != want {
 		t.Errorf("failing again: since %s, want %s (the last scan)", h.FailingSince, want)
 	}
+	// a passing scan and a failing one received at the same instant: the later stored ends the run, as everywhere
+	f.rescan(t, "web-01.json", "web-01-pass-2", func(cs []any) []any { return setStatus(cs, map[string]string{"U-01": "PASS"}) })
+	f.clock = f.clock.Add(-time.Hour) // rescan moves the clock on: the next scan is received at the same instant
+	f.rescan(t, "web-01.json", "web-01-fail-2", func(cs []any) []any { return cs })
+	want = f.clock.UTC().Format(stampLayout)
+	if h := get(); h.Status != "FAIL" || h.FailingSince != want {
+		t.Errorf("after a pass at the same instant: %+v, want since %s", h, want)
+	}
 }
 
 // The fix text the dashboard shows for a built-in control is the server's own (ADR 0018); a control it does not know has none.
