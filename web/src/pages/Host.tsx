@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api } from "../lib/api";
-import { type Async, useAsync, useNow } from "../lib/hooks";
+import { type Async, useAsync, useDebounced, useNow } from "../lib/hooks";
 import { useI18n } from "../lib/i18n";
 import { AREAS, ago, compareControls, ctitle, hostsAddress, localized, parseHostsView } from "../lib/format";
 import { lastListAddress } from "../lib/listAddress";
@@ -36,12 +36,7 @@ function HostBody({ h, id, reload, tab, setTab }: { h: HostDetail; id: number; r
   const [latest, previous] = h.scans;
   const since = useAsync(() => (previous ? api.diff(previous.id, latest.id) : Promise.resolve(null as Diff | null)), [previous?.id, latest?.id], false);
   // The comparison covers the whole scans; the page shows the controls of the chosen profile.
-  const sinceHere = useMemo(() => {
-    const profiles = new Set(h.controls.map((c) => c.profile));
-    const d = since.data;
-    const here = (list: ControlChange[]) => list.filter((c) => profiles.has(c.profile));
-    return d && { ...d, regressed: here(d.regressed), fixed: here(d.fixed), changed: here(d.changed), added: here(d.added), removed: here(d.removed) };
-  }, [h.controls, since.data]);
+  const sinceHere = useMemo(() => since.data && ofProfiles(since.data, h.controls), [h.controls, since.data]);
   const worse = useMemo(() => new Set((sinceHere?.regressed ?? []).map((c) => `${c.profile}/${c.id}`)), [sinceHere]);
   const show = (next: Tab) => {
     setCompare(null);
@@ -129,7 +124,7 @@ function HostBody({ h, id, reload, tab, setTab }: { h: HostDetail; id: number; r
         </button>
       </div>
 
-      {tab === "controls" ? <Controls controls={h.controls} scanId={h.latestScan} worse={worse} focus={focus} onFocused={() => setFocus(null)} /> : <History key={compare?.n ?? 0} scans={h.scans} initial={compare?.pair ?? null} />}
+      {tab === "controls" ? <Controls controls={h.controls} scanId={h.latestScan} worse={worse} focus={focus} onFocused={() => setFocus(null)} /> : <History key={compare?.n ?? 0} host={h} initial={compare?.pair ?? null} />}
     </div>
   );
 }
@@ -461,15 +456,16 @@ function Fix({ check, info, builtin }: { check: DocCheck; info: ControlInfo | nu
   );
 }
 
-function History({ scans, initial }: { scans: ScanRow[]; initial: [number, number] | null }) {
+function History({ host, initial }: { host: HostDetail; initial: [number, number] | null }) {
   const { t } = useI18n();
+  const scans = host.scans;
   const now = useNow();
   const [pair, setPair] = useState<[number, number] | null>(initial);
   // A comparison asked for from "since the previous scan" is below the chart and the list: bring it into view.
   const card = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (initial) card.current?.scrollIntoView({ block: "start" });
-  }, [initial]);
+    if (pair) card.current?.scrollIntoView({ block: "start" });
+  }, [pair]);
   const diff = useAsync(() => (pair ? api.diff(pair[0], pair[1]) : Promise.resolve(null as Diff | null)), [pair?.[0], pair?.[1]], false);
   return (
     <div className="stack">
@@ -530,6 +526,7 @@ function History({ scans, initial }: { scans: ScanRow[]; initial: [number, numbe
           })}
         </ul>
       </section>
+      <CompareHosts self={host} />
       {pair && (
         <section className="card" ref={card}>
           <div className="titlebar">
@@ -547,7 +544,80 @@ function History({ scans, initial }: { scans: ScanRow[]; initial: [number, numbe
   );
 }
 
-function DiffView({ diff }: { diff: Diff }) {
+/** A comparison of whole results, cut to the profiles of the controls the page shows. */
+export function ofProfiles(d: Diff, controls: { profile: string }[]): Diff {
+  const profiles = new Set(controls.map((c) => c.profile));
+  const here = (list: ControlChange[]) => list.filter((c) => profiles.has(c.profile));
+  return { ...d, regressed: here(d.regressed), fixed: here(d.fixed), changed: here(d.changed), added: here(d.added), removed: here(d.removed) };
+}
+
+/** The notes of a comparison that say nothing about two hosts compared on purpose: that they differ, and in which order they
+ * scanned (both meant for two scans of one host). */
+const sameHostNotes = ["the results are of different hosts", "the first file is newer than the second"];
+
+/** This host's latest result next to another host's of the same kind: where it is worse, where better (a host built from the same
+ * image, a peer that should be configured alike). The list of hosts is asked for when the card is opened. Not in the live demo,
+ * which has recorded only the comparisons of a host's own scans. */
+function CompareHosts({ self }: { self: HostDetail }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const needle = useDebounced(q.trim(), 250);
+  const [otherId, setOtherId] = useState(0);
+  const list = useAsync(
+    () => (open ? api.hosts({ q: needle, kind: self.kind === "image" ? "image" : "host", sort: "name", limit: 500, staleDays: STALE_DAYS }) : Promise.resolve(null)),
+    [open, needle, self.kind],
+  );
+  const others = (list.data?.hosts ?? []).filter((h) => h.id !== self.id && h.latestScan > 0 && !h.otherProfile);
+  const other = others.find((h) => h.id === otherId);
+  const diff = useAsync(() => (other ? api.diff(other.latestScan, self.latestScan) : Promise.resolve(null as Diff | null)), [other?.latestScan, self.latestScan], false);
+  if (DEMO) return null;
+  return (
+    <section className="card">
+      <div className="titlebar">
+        <h2>{t("cmp.title")}</h2>
+        {!open && (
+          <button className="compact" onClick={() => setOpen(true)}>
+            {t("cmp.open")}
+          </button>
+        )}
+      </div>
+      <p className="muted small">{t("cmp.help")}</p>
+      {open && (
+        <div className="toolbar">
+          <label className="search">
+            <IconSearch />
+            <input type="search" placeholder={t("hosts.search")} aria-label={t("hosts.search")} value={q} onChange={(e) => setQ(e.target.value)} />
+          </label>
+          <select aria-label={t("cmp.pick")} value={other?.id ?? ""} onChange={(e) => setOtherId(Number(e.target.value))}>
+            <option value="">{t("cmp.pick")}</option>
+            {others.map((h) => (
+              <option key={h.id} value={h.id}>
+                {h.name}
+              </option>
+            ))}
+          </select>
+          {list.error && <span className="error-text small">{list.error.message}</span>}
+          {(list.data?.total ?? 0) > (list.data?.hosts.length ?? 0) && <span className="muted small">{t("cmp.more", { n: list.data?.hosts.length ?? 0 })}</span>}
+        </div>
+      )}
+      {other && <p className="muted small">{t("cmp.order", { host: other.name })}</p>}
+      {other && (
+        <Await state={diff} skeleton={<p className="muted">{t("loading")}</p>}>
+          {(d) => {
+            if (!d) return null;
+            const mine = ofProfiles(d, self.controls);
+            const same = self.controls.length - mine.added.length - mine.regressed.length - mine.fixed.length - mine.changed.length;
+            return <DiffView diff={{ ...mine, notes: mine.notes.filter((n) => !sameHostNotes.some((s) => n.startsWith(s))), unchanged: same }} versus={other.name} />;
+          }}
+        </Await>
+      )}
+    </section>
+  );
+}
+
+/** What changed from one result to another; with versus, the other result is another host's (named so), not an earlier scan. */
+function DiffView({ diff, versus }: { diff: Diff; versus?: string }) {
   const { t, lang } = useI18n();
   const section = (title: string, tone: string, list: ControlChange[]) =>
     !list || list.length === 0 ? null : (
@@ -560,7 +630,7 @@ function DiffView({ diff }: { diff: Diff }) {
             <li key={`${c.profile}/${c.id}`}>
               <div>
                 <span className="mono id">{c.id}</span> {ctitle(c, lang)} <StatusBadge status={c.old} />
-                {c.old === c.new ? <span className="muted small"> {t("diff.checksChanged")}</span> : <> → <StatusBadge status={c.new} /></>}
+                {c.old === c.new ? <span className="muted small"> {versus ? t("cmp.checksDiffer") : t("diff.checksChanged")}</span> : <> → <StatusBadge status={c.new} /></>}
               </div>
               {c.checks.length > 0 && (
                 <ul>
@@ -583,12 +653,12 @@ function DiffView({ diff }: { diff: Diff }) {
           {n}
         </p>
       ))}
-      {section(t("diff.regressed"), "bad", diff.regressed)}
-      {section(t("diff.fixed"), "good", diff.fixed)}
-      {section(t("diff.changed"), "warn", diff.changed)}
-      {section(t("diff.added"), "", diff.added)}
-      {section(t("diff.removed"), "", diff.removed)}
-      <p className="muted small">{t("diff.unchanged", diff.unchanged)}</p>
+      {section(versus ? t("cmp.worse", { host: versus }) : t("diff.regressed"), "bad", diff.regressed)}
+      {section(versus ? t("cmp.better", { host: versus }) : t("diff.fixed"), "good", diff.fixed)}
+      {section(versus ? t("cmp.changed") : t("diff.changed"), "warn", diff.changed)}
+      {section(versus ? t("cmp.onlyHere") : t("diff.added"), "", diff.added)}
+      {section(versus ? t("cmp.onlyThere", { host: versus }) : t("diff.removed"), "", diff.removed)}
+      <p className="muted small">{versus ? t("cmp.same", diff.unchanged) : t("diff.unchanged", diff.unchanged)}</p>
     </>
   );
 }
