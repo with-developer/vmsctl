@@ -290,3 +290,36 @@ func TestTrendIsCachedBriefly(t *testing.T) {
 		t.Errorf("not computed again after the cache expired: %d hosts", later.Points[1].Hosts)
 	}
 }
+
+// A host's trend line is its last trendScans scans of the chosen profile, the newest: a scan without the profile's controls neither
+// shows nor takes a place.
+func TestHostTrendIsTheLastScansOfTheProfile(t *testing.T) {
+	f := newAPIFixture(t)
+	// web-01 passed U-01 in its first scan and failed it in its second; trendScans more failing scans, then three with no control of the profile
+	for i := range trendScans {
+		f.rescan(t, "web-01.json", fmt.Sprintf("web-01-fail-%d", i), func(cs []any) []any { return cs })
+	}
+	for i := range 3 {
+		f.rescan(t, "web-01.json", fmt.Sprintf("web-01-other-%d", i), func([]any) []any { return []any{} })
+	}
+	var list struct {
+		Hosts []HostSummary `json:"hosts"`
+	}
+	f.json(t, "/api/v1/hosts?profile=kisa-2026", &list)
+	for _, h := range list.Hosts {
+		if h.Name != "web-01" {
+			continue
+		}
+		if len(h.Trend) != trendScans {
+			t.Fatalf("trend of %d scans, want %d: %v", len(h.Trend), trendScans, h.Trend)
+		}
+		for _, v := range h.Trend {
+			if v != h.Trend[0] {
+				t.Errorf("a pass rate of an older scan (U-01 passed then) in the last %d: %v", trendScans, h.Trend)
+				break
+			}
+		}
+		return
+	}
+	t.Fatal("no web-01")
+}

@@ -240,7 +240,8 @@ func (s *Store) addTrends(ctx context.Context, page []HostSummary, profile strin
 	}
 	ids = append(ids, profile, profile) // and their controls of it
 	// The IN list is only "?" marks and the limit is a constant: nothing a request says is in the text of the query. Each host's
-	// last scans are taken from the newest back (the index scans_by_host), not ranked over its whole history.
+	// last scans are taken from the newest back (the index scans_by_host) until there are trendScans of the profile: a short walk,
+	// unless few of the host's scans are of that profile.
 	//nolint:gosec // only "?" marks and a constant are joined in
 	query := `
 		WITH ranked AS MATERIALIZED (
@@ -252,7 +253,7 @@ func (s *Store) addTrends(ctx context.Context, page []HostSummary, profile strin
 		  WHERE k.id IN (` + strings.Join(marks, ",") + `)
 		)
 		SELECT r.host_row, r.rn, c.status, COUNT(*) FROM ranked r JOIN scan_controls c ON c.scan_row = r.id
-		WHERE r.rn <= ` + strconv.Itoa(trendScans) + ` AND (? = '' OR c.profile = ?)
+		WHERE ? = '' OR c.profile = ?
 		GROUP BY r.host_row, r.rn, c.status`
 	rs, err := s.db.QueryContext(ctx, query, ids...)
 	if err != nil {
