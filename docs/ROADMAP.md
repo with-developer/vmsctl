@@ -71,6 +71,9 @@ on the trend for the days controls got worse or were fixed, a remediation page, 
 Fix text and titles a host cannot change: the fix of a built-in check, and the titles and severity of a built-in control,
 come from the rules everywhere a result from elsewhere is shown (v0.48–v0.51, ADR 0018, 0019, 0021, 0022). One HTML report of a
 fleet server's hosts, made on the auditor's machine with `vmsctl report --server` (v0.52).
+Filters for severity and area on the control list and the matrix, and on the remediation page the checks that fail on each
+host (v0.53–v0.57); a host compared with another host, a faster server (2,000 hosts, each page under half a second) and the
+remediation plan as a CSV sheet (v0.58–v0.59).
 
 **Next:**
 - Roles beyond viewer and operator, and OIDC inside vmsctl: not now ([ADR 0015](adr/0015-dashboard-sign-in.md); an
