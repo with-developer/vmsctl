@@ -24,13 +24,18 @@ import (
 //
 //	VMSCTL_LOAD_HOSTS=1000 go test ./internal/server -run TestLoadReadAPI -v -timeout 30m
 func TestLoadReadAPI(t *testing.T) {
-	hosts, _ := strconv.Atoi(os.Getenv("VMSCTL_LOAD_HOSTS"))
-	if hosts == 0 {
+	if os.Getenv("VMSCTL_LOAD_HOSTS") == "" {
 		t.Skip("set VMSCTL_LOAD_HOSTS to measure")
 	}
+	hosts, err := strconv.Atoi(os.Getenv("VMSCTL_LOAD_HOSTS"))
+	if err != nil || hosts < 1 {
+		t.Fatalf("VMSCTL_LOAD_HOSTS is a number of hosts, not %q", os.Getenv("VMSCTL_LOAD_HOSTS"))
+	}
 	scans := 7
-	if v, _ := strconv.Atoi(os.Getenv("VMSCTL_LOAD_SCANS")); v > 0 {
-		scans = v
+	if v := os.Getenv("VMSCTL_LOAD_SCANS"); v != "" {
+		if scans, err = strconv.Atoi(v); err != nil || scans < 1 {
+			t.Fatalf("VMSCTL_LOAD_SCANS is a number of scans, not %q", v)
+		}
 	}
 	content, err := engine.Load(rules.FS, profiles.FS)
 	if err != nil {
@@ -78,18 +83,18 @@ func TestLoadReadAPI(t *testing.T) {
 		}
 	}
 	store.now = time.Now
-	t.Logf("ingested %d hosts × %d scans (%d MiB of results) in %s", hosts, scans, bytesIn>>20, time.Since(started).Round(time.Second))
+	t.Logf("made and ingested %d hosts × %d scans (%d MiB of results) in %s", hosts, scans, bytesIn>>20, time.Since(started).Round(time.Second))
 
 	api, _, err := store.CreateCredential(ctx, ScopeAPI, "reader", "", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := New(Config{Store: store, Rate: 1 << 30, Content: content})
+	handler := New(Config{Store: store, Rate: 1 << 30, Content: content}).Handler()
 	var host HostSummary
 	{
 		list, _, err := store.Hosts(ctx, HostFilter{Limit: 1})
 		if err != nil || len(list) == 0 {
-			t.Fatal(err)
+			t.Fatalf("no host: %v", err)
 		}
 		host = list[0]
 	}
@@ -112,7 +117,7 @@ func TestLoadReadAPI(t *testing.T) {
 			req.Header.Set("Authorization", "Bearer "+api)
 			rec := httptest.NewRecorder()
 			begin := time.Now()
-			srv.Handler().ServeHTTP(rec, req)
+			handler.ServeHTTP(rec, req)
 			if took := time.Since(begin); took < best {
 				best = took
 			}
