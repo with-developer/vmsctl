@@ -912,10 +912,10 @@ func (s *Store) Control(ctx context.Context, profile, id string, staleAfter time
 		return nil, ErrNotFound
 	}
 	_ = rs.Close()
-	var failingHosts []int64
+	var failingHosts, failing []int64 // the hosts that fail the control, and their latest scans
 	for _, h := range d.Hosts {
 		if h.Status == "FAIL" {
-			failingHosts = append(failingHosts, h.HostID)
+			failingHosts, failing = append(failingHosts, h.HostID), append(failing, h.ScanID)
 		}
 	}
 	since, err := s.failingSince(ctx, profile, id, failingHosts)
@@ -925,12 +925,6 @@ func (s *Store) Control(ctx context.Context, profile, id string, staleAfter time
 	for i := range d.Hosts {
 		if d.Hosts[i].Status == "FAIL" {
 			d.Hosts[i].FailingSince = since[d.Hosts[i].HostID]
-		}
-	}
-	var failing []int64
-	for _, h := range d.Hosts {
-		if h.Status == "FAIL" {
-			failing = append(failing, h.ScanID)
 		}
 	}
 	byScan, err := s.failingChecks(ctx, failing, refs)
@@ -1028,22 +1022,31 @@ func severityWeight(s string) int {
 // everywhere). A scan without the control does not end the run.
 func (s *Store) failingSince(ctx context.Context, profile, id string, hosts []int64) (map[int64]string, error) {
 	out := map[int64]string{}
+	if len(hosts) == 0 {
+		return out, nil
+	}
+	// One snapshot for every host: the runs are read as of one moment, whatever is ingested or pruned meanwhile.
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	// The run ends at the host's last scan in which the control was not FAIL, looked up from the newest scan back; the first FAIL
+	// after it is found by a range of the index. Both cost the length of the run, not the host's history.
+	stmt, err := tx.PrepareContext(ctx, `
+		SELECT MIN(s.received_at) FROM scans s JOIN scan_controls c ON c.scan_row = s.id AND c.profile = ?1 AND c.control_id = ?2
+		WHERE s.host_row = ?3 AND c.status = 'FAIL' AND (s.received_at, s.id) > (
+		  SELECT COALESCE(MAX(at), ''), COALESCE(MAX(rid), 0) FROM (
+		    SELECT e.received_at AS at, e.id AS rid FROM scans e
+		    JOIN scan_controls ec ON ec.scan_row = e.id AND ec.profile = ?1 AND ec.control_id = ?2
+		    WHERE e.host_row = ?3 AND ec.status != 'FAIL' ORDER BY e.received_at DESC, e.id DESC LIMIT 1))`)
+	if err != nil {
+		return nil, err
+	}
+	defer stmt.Close()
 	for _, host := range hosts {
-		// The run ends at the host's last scan in which the control did not fail; it is looked up from the newest scan back, so
-		// it costs the length of the run, not the host's history.
-		var endAt string
-		var endID int64
-		err := s.db.QueryRowContext(ctx, `
-			SELECT s.received_at, s.id FROM scans s JOIN scan_controls c ON c.scan_row = s.id AND c.profile = ? AND c.control_id = ?
-			WHERE s.host_row = ? AND c.status != 'FAIL' ORDER BY s.received_at DESC, s.id DESC LIMIT 1`, profile, id, host).Scan(&endAt, &endID)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return nil, err
-		}
 		var since sql.NullString
-		if err := s.db.QueryRowContext(ctx, `
-			SELECT MIN(s.received_at) FROM scans s JOIN scan_controls c ON c.scan_row = s.id AND c.profile = ? AND c.control_id = ?
-			WHERE s.host_row = ? AND c.status = 'FAIL' AND (? = '' OR s.received_at > ? OR (s.received_at = ? AND s.id > ?))`,
-			profile, id, host, endAt, endAt, endAt, endID).Scan(&since); err != nil {
+		if err := stmt.QueryRowContext(ctx, profile, id, host).Scan(&since); err != nil {
 			return nil, err
 		}
 		if since.Valid {
