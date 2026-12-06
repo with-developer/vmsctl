@@ -1,4 +1,4 @@
-<!-- translated from docs/fleet.md @ 3981dda -->
+<!-- translated from docs/fleet.md @ 49a89e8 -->
 # 서버로 모아 보기
 
 > 설계는 [ADR 0010](adr/0010-fleet-server-and-dashboard.md)에 있습니다. 호스트가 결과를 보내고, 서버가 저장해 두었다가 조회
@@ -387,6 +387,8 @@ ENTRYPOINT ["/vmsctl", "server", "run", "--db", "/data/vmsctl.db", "--listen", "
 남깁니다. `vmsctl server prune --older-than 9600h`는 같은 정리를 한 번 실행하고, `vmsctl server stats`는
 데이터베이스에 든 내용을 보여 줍니다. 업그레이드는 바이너리를 바꾸는 것으로 끝납니다. 서버가 시작할 때 스키마를
 자동으로 올립니다.
+
+**규모.** 서버 데이터는 SQLite 파일 하나에 들어갑니다. 호스트 2,000대를 일주일 동안 매일 점검한 결과(14,000건, JSON으로 약 850 MiB)로 노트북에서 재 보면 대시보드의 화면마다 0.5초 안에 응답합니다(v0.58 기준. 소스에서 `VMSCTL_LOAD_HOSTS=2000 go test ./internal/server -run TestLoadReadAPI -v`로 직접 잴 수 있습니다). 응답 시간은 보관한 이력이 아니라 호스트 수에 따라 늘어납니다.
 
 ## 서버가 확인하는 것
 
