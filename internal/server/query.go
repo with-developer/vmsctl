@@ -229,7 +229,8 @@ func (s *Store) addTrends(ctx context.Context, page []HostSummary, profile strin
 	if len(page) == 0 {
 		return nil
 	}
-	ids := make([]any, 0, len(page)+2)
+	ids := make([]any, 0, len(page)+4)
+	ids = append(ids, profile, profile) // the scans of the profile only
 	marks := make([]string, 0, len(page))
 	byHost := map[int64]*HostSummary{}
 	for i := range page {
@@ -237,17 +238,22 @@ func (s *Store) addTrends(ctx context.Context, page []HostSummary, profile strin
 		marks = append(marks, "?")
 		byHost[page[i].ID] = &page[i]
 	}
-	ids = append(ids, profile, profile, profile, profile) // the ranking and the counting both look at the profile
-	// The IN list is only "?" marks and the limit is a constant: nothing a request says is in the text of the query.
+	ids = append(ids, profile, profile) // and their controls of it
+	// The IN list is only "?" marks and the limit is a constant: nothing a request says is in the text of the query. Each host's
+	// last scans are taken from the newest back (the index scans_by_host) until there are trendScans of the profile: a short walk,
+	// unless few of the host's scans are of that profile.
 	//nolint:gosec // only "?" marks and a constant are joined in
 	query := `
-		WITH ranked AS (
-		  SELECT id, host_row, ROW_NUMBER() OVER (PARTITION BY host_row ORDER BY received_at DESC, id DESC) AS rn
-		  FROM scans WHERE host_row IN (` + strings.Join(marks, ",") + `)
-		    AND (? = '' OR EXISTS (SELECT 1 FROM scan_controls x WHERE x.scan_row = scans.id AND x.profile = ?))
+		WITH ranked AS MATERIALIZED (
+		  SELECT s.id AS id, s.host_row AS host_row, ROW_NUMBER() OVER (PARTITION BY s.host_row ORDER BY s.received_at DESC, s.id DESC) AS rn
+		  FROM hosts k JOIN scans s ON s.id IN (
+		    SELECT t.id FROM scans t WHERE t.host_row = k.id
+		      AND (? = '' OR EXISTS (SELECT 1 FROM scan_controls x WHERE x.scan_row = t.id AND x.profile = ?))
+		    ORDER BY t.received_at DESC, t.id DESC LIMIT ` + strconv.Itoa(trendScans) + `)
+		  WHERE k.id IN (` + strings.Join(marks, ",") + `)
 		)
 		SELECT r.host_row, r.rn, c.status, COUNT(*) FROM ranked r JOIN scan_controls c ON c.scan_row = r.id
-		WHERE r.rn <= ` + strconv.Itoa(trendScans) + ` AND (? = '' OR c.profile = ?)
+		WHERE ? = '' OR c.profile = ?
 		GROUP BY r.host_row, r.rn, c.status`
 	rs, err := s.db.QueryContext(ctx, query, ids...)
 	if err != nil {
