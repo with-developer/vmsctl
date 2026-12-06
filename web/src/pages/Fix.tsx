@@ -4,7 +4,7 @@ import { useAsync, useNow } from "../lib/hooks";
 import { useI18n } from "../lib/i18n";
 import { ago, ctitle, filterChoices, localized, matchesControl } from "../lib/format";
 import { Await, ControlFilters, Empty, Inline, PageHeader, Severity, Skeleton, StatusBadge } from "../components/ui";
-import { IconSearch } from "../components/icons";
+import { IconDownload, IconSearch } from "../components/icons";
 import { ControlDetail, ruleScan, useCheckRules } from "./Host";
 import { STALE_DAYS } from "./Overview";
 import type { CheckInfo, ControlHost, ControlInfo, ControlSummary, ScanDoc } from "../lib/types";
@@ -36,7 +36,17 @@ export function FixPage({ profile, id }: { profile?: string; id?: string }) {
 
   return (
     <>
-      <PageHeader title={t("fix.title")} subtitle={t("fix.subtitle")} />
+      <PageHeader
+        title={t("fix.title")}
+        subtitle={t("fix.subtitle")}
+        actions={
+          DEMO ? undefined : (
+            <a className="button" href={api.remediationCSV(lang)} download title={t("fix.exportHelp")}>
+              <IconDownload /> {t("hosts.export")}
+            </a>
+          )
+        }
+      />
       <Await state={state} skeleton={<div className="card"><Skeleton height={260} /></div>}>
         {() =>
           failing.length === 0 ? (

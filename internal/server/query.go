@@ -1261,3 +1261,32 @@ func (s *Store) trendChanges(ctx context.Context, points []TrendPoint, ends []ti
 	}
 	return rows.Err()
 }
+
+// FailingPair is a control that fails in a host's latest scan.
+type FailingPair struct {
+	Profile, ControlID, Title, Severity string
+	HostID                              int64
+	Host                                string
+	ScanID                              int64
+}
+
+// FailingPairs lists the controls that fail in the latest scan of every host (not the images), of one profile or of all ("").
+func (s *Store) FailingPairs(ctx context.Context, profile string) ([]FailingPair, error) {
+	rs, err := s.db.QueryContext(ctx, `
+		SELECT c.profile, c.control_id, c.title, c.severity, h.id, h.name, l.id
+		FROM scan_controls c JOIN (`+latestScans+`) l ON l.id = c.scan_row JOIN hosts h ON h.id = l.host_row
+		WHERE c.status = 'FAIL' AND (? = '' OR c.profile = ?) ORDER BY c.profile, c.control_id, h.name, h.id`, profile, profile)
+	if err != nil {
+		return nil, err
+	}
+	defer rs.Close()
+	var out []FailingPair
+	for rs.Next() {
+		var p FailingPair
+		if err := rs.Scan(&p.Profile, &p.ControlID, &p.Title, &p.Severity, &p.HostID, &p.Host, &p.ScanID); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rs.Err()
+}

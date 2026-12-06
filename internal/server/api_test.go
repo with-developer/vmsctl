@@ -1617,3 +1617,53 @@ func TestMatrixColumnsOfASeverityAndArea(t *testing.T) {
 		}
 	}
 }
+
+// The remediation sheet: a row for each control that fails on a host, with the control's checks that fail there and how to fix
+// each from the rules, in the order to fix them, in English or Korean; a host's own text is made text, never a formula.
+func TestRemediationCSV(t *testing.T) {
+	f := newAPIFixture(t)
+	content, err := engine.Load(rules.FS, profiles.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.srv = New(Config{Store: f.store, Rate: 100000, Now: func() time.Time { return f.clock }, Content: content})
+	var doc map[string]any
+	if err := json.Unmarshal(fixture(t, "web-01.json"), &doc); err != nil {
+		t.Fatal(err)
+	}
+	doc["host"].(map[string]any)["hostname"] = "=web-02"
+	doc["scan"].(map[string]any)["id"] = "019a43c2-6f0e-7b51-9b5f-3c2e8d1a4f94"
+	raw, _ := json.Marshal(doc)
+	if code, out := post(t, f.srv, token(t, f.store, ScopeIngest, ""), raw); code != http.StatusCreated {
+		t.Fatalf("%d %v", code, out)
+	}
+	read := func(path string) [][]string {
+		t.Helper()
+		code, body := f.get(t, f.api, path)
+		rows, err := csv.NewReader(bytes.NewReader(bytes.TrimPrefix(body, []byte("\xef\xbb\xbf")))).ReadAll()
+		if code != http.StatusOK || err != nil {
+			t.Fatalf("%s: %d %v %s", path, code, err, body)
+		}
+		return rows
+	}
+	rows := read("/api/v1/remediation?format=csv&profile=kisa-2026")
+	u01 := content.Control("kisa-2026", "U-01")
+	fix := strings.TrimSpace(content.Checks["ssh.permit-root-login"].Remediation)
+	want := [][]string{
+		{"profile", "control", "title", "severity", "host", "failing_checks", "how_to_fix"},
+		{"kisa-2026", "U-01", u01.Title, "high", "'=web-02", "ssh.permit-root-login", "ssh.permit-root-login: " + fix},
+		{"kisa-2026", "U-01", u01.Title, "high", "web-01", "ssh.permit-root-login", "ssh.permit-root-login: " + fix},
+		// fails on one host, of lower severity: after U-01; its failing check in the fixture is not one the rules map to it
+		{"kisa-2026", "U-08", content.Control("kisa-2026", "U-08").Title, "medium", "db-01", "", ""},
+	}
+	if !reflect.DeepEqual(rows, want) {
+		t.Errorf("rows = %q\nwant %q", rows, want)
+	}
+	ko := read("/api/v1/remediation?format=csv&profile=kisa-2026&lang=ko")
+	if len(ko) != 4 || ko[1][2] != u01.TitleKo || !strings.Contains(ko[1][6], strings.TrimSpace(content.Checks["ssh.permit-root-login"].RemediationKo)) {
+		t.Errorf("Korean rows = %q", ko)
+	}
+	if code, _ := f.get(t, f.api, "/api/v1/remediation"); code != http.StatusBadRequest {
+		t.Errorf("without format=csv: %d", code)
+	}
+}

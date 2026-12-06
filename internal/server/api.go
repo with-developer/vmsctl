@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -72,6 +73,7 @@ func (s *Server) routesRead(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/hosts", s.readAPI(s.handleHosts))
 	mux.HandleFunc("GET /api/v1/matrix", s.readAPI(s.handleMatrix))
 	mux.HandleFunc("GET /api/v1/controls", s.readAPI(s.handleControls))
+	mux.HandleFunc("GET /api/v1/remediation", s.readAPI(s.handleRemediation))
 	mux.HandleFunc("GET /api/v1/controls/{profile}/{id}", s.readAPI(s.handleControl))
 	mux.HandleFunc("GET /api/v1/controls/{profile}/{id}/info", s.readAPI(s.handleControlInfo))
 	mux.HandleFunc("GET /api/v1/checks", s.readAPI(s.handleChecks))
@@ -571,6 +573,106 @@ func writeMatrixCSV(w http.ResponseWriter, m *Matrix, ko bool) {
 	cw.Flush()
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="vmsctl-matrix.csv"`)
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(b.Bytes())
+}
+
+// handleRemediation exports the work of the remediation page as a sheet (?format=csv): a row for each control that fails on a host,
+// in the order to fix them (severity times the hosts that fail, as the overview's "fix first"), with the control's checks that fail
+// on that host and how to fix each, from the server's rules (ADR 0018, 0022), in English or Korean (?lang=ko). For a policy pack's
+// control, whose checks the server does not know, the last two cells are empty.
+func (s *Server) handleRemediation(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("format") != "csv" {
+		writeError(w, http.StatusBadRequest, "format is csv")
+		return
+	}
+	profile, err := s.selectedProfile(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	ko := r.URL.Query().Get("lang") == "ko"
+	pairs, err := s.cfg.Store.FailingPairs(r.Context(), profile)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	type control struct {
+		pairs  []FailingPair
+		weight int
+		checks map[int64][]string // scan → the control's checks that fail in it
+	}
+	controls := map[string]*control{}
+	var order []string
+	for _, p := range pairs {
+		key := p.Profile + "\x00" + p.ControlID
+		if controls[key] == nil {
+			controls[key] = &control{}
+			order = append(order, key)
+		}
+		c := controls[key]
+		c.pairs = append(c.pairs, p)
+		c.weight = max(c.weight, severityWeight(p.Severity))
+	}
+	for _, key := range order {
+		c := controls[key]
+		p := c.pairs[0]
+		if s.cfg.Content == nil {
+			continue
+		}
+		refs := s.cfg.Content.ControlRefs(p.Profile, p.ControlID)
+		if refs == nil {
+			continue // a pack's control
+		}
+		scans := make([]int64, len(c.pairs))
+		for i, q := range c.pairs {
+			scans[i] = q.ScanID
+		}
+		if c.checks, err = s.cfg.Store.failingChecks(r.Context(), scans, refs); err != nil {
+			s.fail(w, err)
+			return
+		}
+	}
+	// the overview's order: severity times the hosts that fail, then the hosts, then the ID
+	sort.SliceStable(order, func(i, j int) bool {
+		a, b := controls[order[i]], controls[order[j]]
+		if wa, wb := a.weight*len(a.pairs), b.weight*len(b.pairs); wa != wb {
+			return wa > wb
+		}
+		if len(a.pairs) != len(b.pairs) {
+			return len(a.pairs) > len(b.pairs)
+		}
+		return a.pairs[0].ControlID < b.pairs[0].ControlID
+	})
+	var b bytes.Buffer
+	b.WriteString("\xef\xbb\xbf") // so that Excel reads Korean text as UTF-8
+	cw := csv.NewWriter(&b)
+	_ = cw.Write([]string{"profile", "control", "title", "severity", "host", "failing_checks", "how_to_fix"})
+	for _, key := range order {
+		c := controls[key]
+		for _, p := range c.pairs {
+			title, titleKo, severity := p.Title, "", p.Severity
+			s.describe(p.Profile, p.ControlID, &title, &titleKo, &severity)
+			if ko && titleKo != "" {
+				title = titleKo
+			}
+			var fixes []string
+			for _, id := range c.checks[p.ScanID] {
+				if rule := s.cfg.Content.Checks[id]; rule != nil {
+					fix := strings.TrimSpace(rule.Remediation)
+					if ko && strings.TrimSpace(rule.RemediationKo) != "" {
+						fix = strings.TrimSpace(rule.RemediationKo)
+					}
+					fixes = append(fixes, id+": "+fix)
+				}
+			}
+			_ = cw.Write([]string{csvText(p.Profile), csvText(p.ControlID), csvText(title), severity, csvText(p.Host),
+				strings.Join(c.checks[p.ScanID], " "), csvText(strings.Join(fixes, "\n"))})
+		}
+	}
+	cw.Flush()
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="vmsctl-remediation.csv"`)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(b.Bytes())
 }
