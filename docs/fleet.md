@@ -353,7 +353,7 @@ once a day, and always keeps the latest scan of every host; `vmsctl server prune
 does it once, and `vmsctl server stats` shows what the database holds. Upgrading is replacing the
 binary: the schema migrates when the server starts.
 
-**Size.** One SQLite file holds the fleet. With 2,000 hosts scanned daily for a week (14,000 results, about 850 MiB of JSON), each page of the dashboard answers in under half a second on a laptop (v0.58; measure your own with `VMSCTL_LOAD_HOSTS=2000 go test ./internal/server -run TestLoadReadAPI -v` in a checkout). The time grows with the number of hosts, not with the history kept.
+**Size.** One SQLite file holds the fleet. With 2,000 hosts scanned daily for a week (14,000 results, about 850 MiB of JSON), each page of the dashboard answers in under half a second on a laptop (v0.58; measure your own with `VMSCTL_LOAD_HOSTS=2000 go test ./internal/server -run TestLoadReadAPI -v` in a checkout). The time grows with the number of hosts; a longer history adds little (four weeks instead of one: the same for most pages, a control's page about three times as long, as it looks back for when each host started failing).
 
 ## What the server checks
 
