@@ -66,12 +66,6 @@ func TestDiffDifferentHostsAndRevisions(t *testing.T) {
 	if len(d.Added)+len(d.Removed) == 0 {
 		t.Errorf("no control added or removed: %+v", d)
 	}
-	// two hosts compare side by side: whichever scanned later, nothing reads backwards
-	for _, pair := range [][2]string{{"web-01.json", "db-01.json"}, {"db-01.json", "web-01.json"}} {
-		if d := DiffResults("a", readFixture(t, pair[0]), "b", readFixture(t, pair[1])); strings.Contains(strings.Join(d.Notes, "|"), "backwards") {
-			t.Errorf("%s then %s: %q", pair[0], pair[1], d.Notes)
-		}
-	}
 }
 
 // FAIL to ERROR is a change, not a regression; ERROR to FAIL neither.

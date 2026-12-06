@@ -15,10 +15,10 @@ has the API only and says so at `/`. Sign in with a read token (`vmsctl server t
 api`): the dashboard shows the fleet overview (pass rate, the pass rate over time for 7, 30 or 90 days with a mark under each day controls got worse or were fixed, hosts with a failing control, hosts that
 stopped reporting, what to fix first with what each fix adds to the pass rate, what just got worse, was fixed or went silent, and, when the hosts are scanned with several standards, a card for each with its pass rate, a click away from showing its numbers on every page), the host list (search, filters,
 sorting, CSV export, and for each host its operating system, labels, a trend line of its latest scans and whether
-its agent is connected), a remediation page (the failing controls in the order to fix them; for the chosen one, how to fix it and the hosts that fail it, the longest failing first, each with its evidence), a list of controls (and for each one what it checks, why it matters, how to fix it and the hosts that fail it), a matrix of every control on every host, and for each host what got worse or was fixed since its previous scan (a click opens the control), its controls grouped by area (accounts, files, services, patches, logs) with the evidence of every check, its history and a
-comparison of any scan with the one before. It is available in English and Korean and follows the
+its agent is connected), a remediation page (the failing controls in the order to fix them; for the chosen one, how to fix it, its checks that fail on the most of those hosts first, and the hosts that fail it, the longest failing first, each with the checks that fail there and its evidence), a list of controls (filters for severity and the standard's area; and for each one what it checks, why it matters, how to fix it and the hosts that fail it), a matrix of every control on every host (the same filters, also for its CSV export), and for each host what got worse or was fixed since its previous scan (a click opens the control), its controls grouped by area (accounts, files, services, patches, logs) with the evidence of every check, its history, a
+comparison of any scan with the one before, and a comparison with another host (one built from the same image, say). It is available in English and Korean and follows the
 system's light or dark theme. Everything a host sent is shown as text. The filters of the host, control and
-image lists are in the address: a link shares a filtered list, and both the browser's back button and the back link of a
+image lists and of the matrix are in the address: a link shares a filtered list, and both the browser's back button and the back link of a
 detail page return to it.
 
 ## Try it without any host
