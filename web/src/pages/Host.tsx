@@ -129,7 +129,7 @@ function HostBody({ h, id, reload, tab, setTab }: { h: HostDetail; id: number; r
         </button>
       </div>
 
-      {tab === "controls" ? <Controls controls={h.controls} scanId={h.latestScan} worse={worse} focus={focus} onFocused={() => setFocus(null)} /> : <History key={compare?.n ?? 0} scans={h.scans} initial={compare?.pair ?? null} />}
+      {tab === "controls" ? <Controls controls={h.controls} scanId={h.latestScan} worse={worse} focus={focus} onFocused={() => setFocus(null)} /> : <History key={compare?.n ?? 0} host={h} initial={compare?.pair ?? null} />}
     </div>
   );
 }
@@ -461,8 +461,9 @@ function Fix({ check, info, builtin }: { check: DocCheck; info: ControlInfo | nu
   );
 }
 
-function History({ scans, initial }: { scans: ScanRow[]; initial: [number, number] | null }) {
+function History({ host, initial }: { host: HostDetail; initial: [number, number] | null }) {
   const { t } = useI18n();
+  const scans = host.scans;
   const now = useNow();
   const [pair, setPair] = useState<[number, number] | null>(initial);
   // A comparison asked for from "since the previous scan" is below the chart and the list: bring it into view.
@@ -530,6 +531,7 @@ function History({ scans, initial }: { scans: ScanRow[]; initial: [number, numbe
           })}
         </ul>
       </section>
+      <CompareHosts self={host} />
       {pair && (
         <section className="card" ref={card}>
           <div className="titlebar">
@@ -547,7 +549,42 @@ function History({ scans, initial }: { scans: ScanRow[]; initial: [number, numbe
   );
 }
 
-function DiffView({ diff }: { diff: Diff }) {
+/** This host's latest result next to another host's of the same kind: where it is worse, where better (a golden image's host, a
+ * peer that should be configured alike). */
+function CompareHosts({ self }: { self: HostDetail }) {
+  const { t } = useI18n();
+  const [otherId, setOtherId] = useState(0);
+  const list = useAsync(() => api.hosts({ kind: self.kind === "image" ? "image" : "host", sort: "name", limit: 500, staleDays: STALE_DAYS }), [self.kind], false);
+  const others = (list.data?.hosts ?? []).filter((h) => h.id !== self.id && h.latestScan > 0);
+  const other = others.find((h) => h.id === otherId);
+  const diff = useAsync(() => (other ? api.diff(other.latestScan, self.latestScan) : Promise.resolve(null as Diff | null)), [other?.latestScan, self.latestScan], false);
+  if (others.length === 0) return null;
+  return (
+    <section className="card">
+      <div className="titlebar">
+        <h2>{t("cmp.title")}</h2>
+        <select aria-label={t("cmp.pick")} value={other?.id ?? ""} onChange={(e) => setOtherId(Number(e.target.value))}>
+          <option value="">{t("cmp.pick")}</option>
+          {others.map((h) => (
+            <option key={h.id} value={h.id}>
+              {h.name}
+            </option>
+          ))}
+        </select>
+      </div>
+      <p className="muted small">{t("cmp.help")}</p>
+      {other && <p className="muted small">{t("cmp.order", { host: other.name })}</p>}
+      {other && (
+        <Await state={diff} skeleton={<p className="muted">{t("loading")}</p>}>
+          {(d) => (d ? <DiffView diff={d} versus={other.name} /> : null)}
+        </Await>
+      )}
+    </section>
+  );
+}
+
+/** What changed from one result to another; with versus, the other result is another host's (named so), not an earlier scan. */
+function DiffView({ diff, versus }: { diff: Diff; versus?: string }) {
   const { t, lang } = useI18n();
   const section = (title: string, tone: string, list: ControlChange[]) =>
     !list || list.length === 0 ? null : (
@@ -578,17 +615,19 @@ function DiffView({ diff }: { diff: Diff }) {
     );
   return (
     <>
-      {diff.notes.map((n) => (
-        <p key={n} className="notice">
-          {n}
-        </p>
-      ))}
-      {section(t("diff.regressed"), "bad", diff.regressed)}
-      {section(t("diff.fixed"), "good", diff.fixed)}
+      {diff.notes
+        .filter((n) => !versus || !n.startsWith("the results are of different hosts"))
+        .map((n) => (
+          <p key={n} className="notice">
+            {n}
+          </p>
+        ))}
+      {section(versus ? t("cmp.worse", { host: versus }) : t("diff.regressed"), "bad", diff.regressed)}
+      {section(versus ? t("cmp.better", { host: versus }) : t("diff.fixed"), "good", diff.fixed)}
       {section(t("diff.changed"), "warn", diff.changed)}
-      {section(t("diff.added"), "", diff.added)}
-      {section(t("diff.removed"), "", diff.removed)}
-      <p className="muted small">{t("diff.unchanged", diff.unchanged)}</p>
+      {section(versus ? t("cmp.onlyHere") : t("diff.added"), "", diff.added)}
+      {section(versus ? t("cmp.onlyThere", { host: versus }) : t("diff.removed"), "", diff.removed)}
+      <p className="muted small">{versus ? t("cmp.same", diff.unchanged) : t("diff.unchanged", diff.unchanged)}</p>
     </>
   );
 }

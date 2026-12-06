@@ -87,7 +87,8 @@ func DiffResults(oldName string, older *engine.Result, newName string, newer *en
 	if older.Scan.Tool.Version != newer.Scan.Tool.Version {
 		d.Notes = append(d.Notes, fmt.Sprintf("vmsctl versions differ (%s and %s): new or changed checks can move results", oneLine(older.Scan.Tool.Version), oneLine(newer.Scan.Tool.Version)))
 	}
-	if scanTime(newer).Before(scanTime(older)) {
+	// of one host only: two hosts' results compare side by side, in no time order
+	if older.Host.Hostname == newer.Host.Hostname && scanTime(newer).Before(scanTime(older)) {
 		d.Notes = append(d.Notes, "the first file is newer than the second: the changes read backwards")
 	}
 	revisions, digests := map[string]int{}, map[string]string{}
