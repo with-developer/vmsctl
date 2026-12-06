@@ -98,11 +98,13 @@ const (
 )
 
 // latestScans is the latest scan of every host: the fleet. Images are not in it: nothing reports for an image on a
-// schedule, so it is never stale, and its numbers are not the fleet's.
-const latestScans = `SELECT s.id AS id, s.host_row AS host_row FROM scans s JOIN hosts k ON k.id = s.host_row AND k.kind = 'host' WHERE s.id = (SELECT id FROM scans WHERE host_row = s.host_row ORDER BY received_at DESC, id DESC LIMIT 1)`
+// schedule, so it is never stale, and its numbers are not the fleet's. The newest scan is looked up once per host (by the index
+// scans_by_host), not once per scan.
+const latestScans = `SELECT s.id AS id, s.host_row AS host_row FROM hosts k JOIN scans s ON s.id = (SELECT id FROM scans WHERE host_row = k.id ORDER BY received_at DESC, id DESC LIMIT 1) WHERE k.kind = 'host'`
 
-// latestAnyScans is the latest scan of every host row of either kind: for a lookup by ID and for the counts of a page.
-const latestAnyScans = `SELECT id, host_row FROM scans s WHERE id = (SELECT id FROM scans WHERE host_row = s.host_row ORDER BY received_at DESC, id DESC LIMIT 1)`
+// latestAnyScans is the latest scan of every host row of either kind, looked up as latestScans: for a lookup by ID and for the
+// counts of a page.
+const latestAnyScans = `SELECT s.id AS id, s.host_row AS host_row FROM hosts k JOIN scans s ON s.id = (SELECT id FROM scans WHERE host_row = k.id ORDER BY received_at DESC, id DESC LIMIT 1)`
 
 // allHosts returns every host whose name contains query (and the host with id, when id is not
 // 0) with the counts of its latest scan, sorted by name.
