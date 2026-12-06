@@ -72,7 +72,11 @@ vmsctl server demo      # a made-up fleet of twelve hosts, nothing scanned, noth
 - **What to fix first:** the failing controls ranked by severity and the hosts that fail them, each with what fixing it adds to the
   pass rate; and what just changed (controls that got worse or were fixed, hosts that stopped reporting).
 - **The evidence behind every result,** the file and the line, with **how to fix it** next to each failure.
-- **A matrix of every control on every host,** one click from a cell to the host.
+- **Fix it host by host:** for each failing control, the checks that fail on the most hosts first and, for every host, the
+  checks that fail there; the whole plan as a CSV sheet for a ticketing system.
+- **A matrix of every control on every host,** one click from a cell to the host; the matrix and the control list filter by
+  severity and by the standard's area.
+- **Compare a host with another** (one built from the same image, say): what is worse here, what is better.
 - **A card for each standard** (KISA, essentials, the Ubuntu 22.04 STIG, your own policy pack) with its pass rate; choose one and
   every page shows its numbers. Host OS and labels are in the list.
 - **Images from CI:** `scan --image-tar app.tar --push` gives every image its own page: one history, a tag for every build.
