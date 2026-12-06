@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -578,11 +580,14 @@ func writeMatrixCSV(w http.ResponseWriter, m *Matrix, ko bool) {
 }
 
 // handleRemediation exports the work of the remediation page as a sheet (?format=csv): a row for each control that fails on a host,
-// in the order to fix them (severity times the hosts that fail, as the overview's "fix first"), with the control's checks that fail
-// on that host and how to fix each, from the server's rules (ADR 0018, 0022), in English or Korean (?lang=ko). For a policy pack's
-// control, whose checks the server does not know, the last two cells are empty.
+// the controls in the order to fix them (severity times the hosts that fail, as the overview's "fix first") and each control's hosts
+// longest failing first, with since when, the control's checks that fail on that host and how to fix them, from the server's rules
+// (ADR 0018, 0022), in English or Korean (?lang=ko). When no failing check of the host is one with the control's own parameters (a
+// vmsctl.yaml that changes them), the fixes of all the control's checks; for a policy pack's control, whose checks the server does
+// not know, none. ?severity= and ?area= keep the controls of a severity or an area, as on the page.
 func (s *Server) handleRemediation(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Query().Get("format") != "csv" {
+	q := r.URL.Query()
+	if q.Get("format") != "csv" {
 		writeError(w, http.StatusBadRequest, "format is csv")
 		return
 	}
@@ -591,90 +596,123 @@ func (s *Server) handleRemediation(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	ko := r.URL.Query().Get("lang") == "ko"
+	severity, area := q.Get("severity"), q.Get("area")
+	if severity != "" && !engine.Severity(severity).Valid() {
+		writeError(w, http.StatusBadRequest, "severity is high, medium or low")
+		return
+	}
+	if area != "" && !engine.ValidArea(area) {
+		writeError(w, http.StatusBadRequest, "area is "+strings.Join(engine.Areas(), ", ")+" (the areas of the built-in profiles)")
+		return
+	}
+	ko := q.Get("lang") == "ko"
 	pairs, err := s.cfg.Store.FailingPairs(r.Context(), profile)
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
 	type control struct {
-		pairs  []FailingPair
-		weight int
-		checks map[int64][]string // scan → the control's checks that fail in it
+		profile, id, title, severity, area string
+		pairs                              []FailingPair
+		since                              map[int64]string   // host → since when it fails the control
+		checks                             map[int64][]string // scan → the control's checks that fail in it
+		refs                               []string
 	}
 	controls := map[string]*control{}
-	var order []string
+	var order []*control
 	for _, p := range pairs {
 		key := p.Profile + "\x00" + p.ControlID
-		if controls[key] == nil {
-			controls[key] = &control{}
-			order = append(order, key)
-		}
 		c := controls[key]
+		if c == nil {
+			c = &control{profile: p.Profile, id: p.ControlID, title: p.Title, severity: p.Severity}
+			titleKo := ""
+			if b := s.describe(p.Profile, p.ControlID, &c.title, &titleKo, &c.severity); b != nil {
+				c.area = b.Area
+			}
+			if ko && titleKo != "" {
+				c.title = titleKo
+			}
+			if s.cfg.Content != nil {
+				c.refs = s.cfg.Content.ControlRefs(p.Profile, p.ControlID)
+			}
+			controls[key] = c
+			order = append(order, c)
+		}
 		c.pairs = append(c.pairs, p)
-		c.weight = max(c.weight, severityWeight(p.Severity))
 	}
-	for _, key := range order {
-		c := controls[key]
-		p := c.pairs[0]
-		if s.cfg.Content == nil {
-			continue
+	order = slices.DeleteFunc(order, func(c *control) bool {
+		return (severity != "" && c.severity != severity) || (area != "" && c.area != area)
+	})
+	for _, c := range order {
+		scans, hosts := make([]int64, len(c.pairs)), make([]int64, len(c.pairs))
+		for i, p := range c.pairs {
+			scans[i], hosts[i] = p.ScanID, p.HostID
 		}
-		refs := s.cfg.Content.ControlRefs(p.Profile, p.ControlID)
-		if refs == nil {
-			continue // a pack's control
-		}
-		scans := make([]int64, len(c.pairs))
-		for i, q := range c.pairs {
-			scans[i] = q.ScanID
-		}
-		if c.checks, err = s.cfg.Store.failingChecks(r.Context(), scans, refs); err != nil {
+		if c.since, err = s.cfg.Store.failingSince(r.Context(), c.profile, c.id, hosts); err != nil {
 			s.fail(w, err)
 			return
 		}
+		if c.refs != nil {
+			if c.checks, err = s.cfg.Store.failingChecks(r.Context(), scans, c.refs); err != nil {
+				s.fail(w, err)
+				return
+			}
+		}
+		// the longest failing first, as on the page
+		sort.SliceStable(c.pairs, func(i, j int) bool {
+			a, b := c.since[c.pairs[i].HostID], c.since[c.pairs[j].HostID]
+			return a != "" && (b == "" || a < b)
+		})
 	}
-	// the overview's order: severity times the hosts that fail, then the hosts, then the ID
 	sort.SliceStable(order, func(i, j int) bool {
-		a, b := controls[order[i]], controls[order[j]]
-		if wa, wb := a.weight*len(a.pairs), b.weight*len(b.pairs); wa != wb {
+		a, b := order[i], order[j]
+		if wa, wb := severityWeight(a.severity)*len(a.pairs), severityWeight(b.severity)*len(b.pairs); wa != wb {
 			return wa > wb
 		}
 		if len(a.pairs) != len(b.pairs) {
 			return len(a.pairs) > len(b.pairs)
 		}
-		return a.pairs[0].ControlID < b.pairs[0].ControlID
+		return a.id < b.id
 	})
-	var b bytes.Buffer
-	b.WriteString("\xef\xbb\xbf") // so that Excel reads Korean text as UTF-8
-	cw := csv.NewWriter(&b)
-	_ = cw.Write([]string{"profile", "control", "title", "severity", "host", "failing_checks", "how_to_fix"})
-	for _, key := range order {
-		c := controls[key]
-		for _, p := range c.pairs {
-			title, titleKo, severity := p.Title, "", p.Severity
-			s.describe(p.Profile, p.ControlID, &title, &titleKo, &severity)
-			if ko && titleKo != "" {
-				title = titleKo
-			}
-			var fixes []string
-			for _, id := range c.checks[p.ScanID] {
-				if rule := s.cfg.Content.Checks[id]; rule != nil {
-					fix := strings.TrimSpace(rule.Remediation)
-					if ko && strings.TrimSpace(rule.RemediationKo) != "" {
-						fix = strings.TrimSpace(rule.RemediationKo)
-					}
-					fixes = append(fixes, id+": "+fix)
+	fixOf := func(ids []string) string {
+		var fixes []string
+		for _, id := range ids {
+			if rule := s.cfg.Content.Checks[id]; rule != nil {
+				fix := strings.TrimSpace(rule.Remediation)
+				if ko && strings.TrimSpace(rule.RemediationKo) != "" {
+					fix = strings.TrimSpace(rule.RemediationKo)
 				}
+				fixes = append(fixes, id+": "+fix)
 			}
-			_ = cw.Write([]string{csvText(p.Profile), csvText(p.ControlID), csvText(title), severity, csvText(p.Host),
-				strings.Join(c.checks[p.ScanID], " "), csvText(strings.Join(fixes, "\n"))})
 		}
+		return strings.Join(fixes, "\n")
 	}
-	cw.Flush()
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="vmsctl-remediation.csv"`)
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(b.Bytes())
+	_, _ = io.WriteString(w, "\xef\xbb\xbf") // so that Excel reads Korean text as UTF-8
+	cw := csv.NewWriter(w)
+	_ = cw.Write([]string{"profile", "control", "title", "severity", "host", "failing_since", "failing_checks", "how_to_fix"})
+	for _, c := range order {
+		allFixes := ""
+		if c.refs != nil {
+			all := make([]string, len(c.refs))
+			for i, ref := range c.refs {
+				all[i] = engine.CheckIDOf(ref)
+			}
+			allFixes = fixOf(all)
+		}
+		for _, p := range c.pairs {
+			failing := c.checks[p.ScanID]
+			fix := allFixes
+			if len(failing) > 0 {
+				fix = fixOf(failing)
+			}
+			_ = cw.Write([]string{csvText(c.profile), csvText(c.id), csvText(c.title), c.severity, csvText(p.Host), c.since[p.HostID],
+				strings.Join(failing, " "), csvText(fix)})
+		}
+	}
+	cw.Flush()
 }
 
 func (s *Server) handleControls(w http.ResponseWriter, r *http.Request) {

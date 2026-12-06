@@ -1618,8 +1618,9 @@ func TestMatrixColumnsOfASeverityAndArea(t *testing.T) {
 	}
 }
 
-// The remediation sheet: a row for each control that fails on a host, with the control's checks that fail there and how to fix
-// each from the rules, in the order to fix them, in English or Korean; a host's own text is made text, never a formula.
+// The remediation sheet: a row for each control that fails on a host, the controls in the order to fix them and each control's hosts
+// longest failing first, with the control's checks that fail there and how to fix each from the rules (or, when none is one of the
+// control's own, all of them), in English or Korean; a host's own text is made text, never a formula.
 func TestRemediationCSV(t *testing.T) {
 	f := newAPIFixture(t)
 	content, err := engine.Load(rules.FS, profiles.FS)
@@ -1627,16 +1628,25 @@ func TestRemediationCSV(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.srv = New(Config{Store: f.store, Rate: 100000, Now: func() time.Time { return f.clock }, Content: content})
-	var doc map[string]any
-	if err := json.Unmarshal(fixture(t, "web-01.json"), &doc); err != nil {
-		t.Fatal(err)
+	ingest := token(t, f.store, ScopeIngest, "")
+	again := func(name, host, scan string) {
+		t.Helper()
+		var doc map[string]any
+		if err := json.Unmarshal(fixture(t, name), &doc); err != nil {
+			t.Fatal(err)
+		}
+		doc["host"].(map[string]any)["hostname"] = host
+		doc["scan"].(map[string]any)["id"] = scan
+		raw, _ := json.Marshal(doc)
+		f.clock = f.clock.Add(time.Hour)
+		if code, out := post(t, f.srv, ingest, raw); code != http.StatusCreated {
+			t.Fatalf("%d %v", code, out)
+		}
 	}
-	doc["host"].(map[string]any)["hostname"] = "=web-02"
-	doc["scan"].(map[string]any)["id"] = "019a43c2-6f0e-7b51-9b5f-3c2e8d1a4f94"
-	raw, _ := json.Marshal(doc)
-	if code, out := post(t, f.srv, token(t, f.store, ScopeIngest, ""), raw); code != http.StatusCreated {
-		t.Fatalf("%d %v", code, out)
-	}
+	again("web-01.json", "=web-02", "019a43c2-6f0e-7b51-9b5f-3c2e8d1a4f94")
+	// U-08 (medium) then fails on three hosts and U-01 (high) on two: the same weight, the more hosts first
+	again("db-01.json", "db-02", "019a43c2-6f0e-7b51-9b5f-3c2e8d1a4f93")
+	again("db-01.json", "db-03", "019a43c2-6f0e-7b51-9b5f-3c2e8d1a4f92")
 	read := func(path string) [][]string {
 		t.Helper()
 		code, body := f.get(t, f.api, path)
@@ -1646,24 +1656,53 @@ func TestRemediationCSV(t *testing.T) {
 		}
 		return rows
 	}
-	rows := read("/api/v1/remediation?format=csv&profile=kisa-2026")
-	u01 := content.Control("kisa-2026", "U-01")
-	fix := strings.TrimSpace(content.Checks["ssh.permit-root-login"].Remediation)
+	fixes := func(ko bool, ids ...string) string {
+		var out []string
+		for _, id := range ids {
+			fix := content.Checks[id].Remediation
+			if ko {
+				fix = content.Checks[id].RemediationKo
+			}
+			out = append(out, id+": "+strings.TrimSpace(fix))
+		}
+		return strings.Join(out, "\n")
+	}
+	var u08checks []string
+	for _, ref := range content.ControlRefs("kisa-2026", "U-08") {
+		if strings.TrimSpace(content.Checks[engine.CheckIDOf(ref)].Remediation) != "" {
+			u08checks = append(u08checks, engine.CheckIDOf(ref))
+		}
+	}
+	u01, u08 := content.Control("kisa-2026", "U-01"), content.Control("kisa-2026", "U-08")
+	ssh := "ssh.permit-root-login"
 	want := [][]string{
 		{"profile", "control", "title", "severity", "host", "failing_checks", "how_to_fix"},
-		{"kisa-2026", "U-01", u01.Title, "high", "'=web-02", "ssh.permit-root-login", "ssh.permit-root-login: " + fix},
-		{"kisa-2026", "U-01", u01.Title, "high", "web-01", "ssh.permit-root-login", "ssh.permit-root-login: " + fix},
-		// fails on one host, of lower severity: after U-01; its failing check in the fixture is not one the rules map to it
-		{"kisa-2026", "U-08", content.Control("kisa-2026", "U-08").Title, "medium", "db-01", "", ""},
+		// the fixture's failing check of U-08 is not one the rules map to it: all its checks' fixes
+		{"kisa-2026", "U-08", u08.Title, "medium", "db-01", "", fixes(false, u08checks...)},
+		{"kisa-2026", "U-08", u08.Title, "medium", "db-02", "", fixes(false, u08checks...)},
+		{"kisa-2026", "U-08", u08.Title, "medium", "db-03", "", fixes(false, u08checks...)},
+		{"kisa-2026", "U-01", u01.Title, "high", "web-01", ssh, fixes(false, ssh)},
+		{"kisa-2026", "U-01", u01.Title, "high", "'=web-02", ssh, fixes(false, ssh)},
+	}
+	rows := read("/api/v1/remediation?format=csv&profile=kisa-2026")
+	var since []string
+	for i := range rows {
+		since = append(since, rows[i][5])
+		rows[i] = slices.Delete(rows[i], 5, 6)
 	}
 	if !reflect.DeepEqual(rows, want) {
 		t.Errorf("rows = %q\nwant %q", rows, want)
 	}
-	ko := read("/api/v1/remediation?format=csv&profile=kisa-2026&lang=ko")
-	if len(ko) != 4 || ko[1][2] != u01.TitleKo || !strings.Contains(ko[1][6], strings.TrimSpace(content.Checks["ssh.permit-root-login"].RemediationKo)) {
-		t.Errorf("Korean rows = %q", ko)
+	if since[0] != "failing_since" || since[1] == "" || since[1] > since[2] || since[4] > since[5] {
+		t.Errorf("failing since, longest first within a control: %q", since)
 	}
-	if code, _ := f.get(t, f.api, "/api/v1/remediation"); code != http.StatusBadRequest {
-		t.Errorf("without format=csv: %d", code)
+	ko := read("/api/v1/remediation?format=csv&profile=kisa-2026&lang=ko&severity=high")
+	if len(ko) != 3 || ko[1][1] != "U-01" || ko[1][2] != u01.TitleKo || ko[1][7] != fixes(true, ssh) {
+		t.Errorf("the high controls in Korean = %q", ko)
+	}
+	for _, path := range []string{"/api/v1/remediation", "/api/v1/remediation?format=csv&severity=critical", "/api/v1/remediation?format=csv&area=network"} {
+		if code, _ := f.get(t, f.api, path); code != http.StatusBadRequest {
+			t.Errorf("%s: %d", path, code)
+		}
 	}
 }

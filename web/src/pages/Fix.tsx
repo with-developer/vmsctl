@@ -41,7 +41,7 @@ export function FixPage({ profile, id }: { profile?: string; id?: string }) {
         subtitle={t("fix.subtitle")}
         actions={
           DEMO ? undefined : (
-            <a className="button" href={api.remediationCSV(lang)} download title={t("fix.exportHelp")}>
+            <a className="button" href={api.remediationCSV(lang, severity, area)} download title={t("fix.exportHelp")}>
               <IconDownload /> {t("hosts.export")}
             </a>
           )
