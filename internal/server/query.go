@@ -582,19 +582,22 @@ func (s *Store) Overview(ctx context.Context, staleAfter time.Duration, profile 
 // FAIL or ERROR now and was not before; a fix is a control that was FAIL and is PASS or NOT_APPLICABLE now (ERROR to PASS is a
 // check that ran again, not a fix, and a waived control is not a fix). At most 20 of each, newest first.
 func (s *Store) recentChanges(ctx context.Context, cutoff, profile string) (regressions, fixes []RegressedControl, err error) {
+	// Each host's latest and previous scans are looked up per host (the index scans_by_host), not ranked over every stored scan.
 	rows, err := s.db.QueryContext(ctx, `
-		WITH ranked AS (
-		  SELECT s.id AS id, s.host_row AS host_row, s.received_at AS received_at, ROW_NUMBER() OVER (PARTITION BY s.host_row ORDER BY s.received_at DESC, s.id DESC) AS rn
-		  FROM scans s JOIN hosts k ON k.id = s.host_row AND k.kind = 'host'
+		WITH pairs AS (
+		  SELECT k.id AS host_row,
+		    (SELECT id FROM scans WHERE host_row = k.id ORDER BY received_at DESC, id DESC LIMIT 1) AS latest,
+		    (SELECT id FROM scans WHERE host_row = k.id ORDER BY received_at DESC, id DESC LIMIT 1 OFFSET 1) AS previous
+		  FROM hosts k WHERE k.kind = 'host'
 		), changed AS (
 		  SELECT h.id AS host_id, h.name AS host, c.profile AS profile, c.control_id AS control_id, c.title AS title, c.severity AS severity,
 		    c.status AS status, l.received_at AS received_at, c.status IN ('FAIL', 'ERROR') AS regressed
-		  FROM ranked l
-		  JOIN ranked pv ON pv.host_row = l.host_row AND pv.rn = 2
-		  JOIN hosts h ON h.id = l.host_row
+		  FROM pairs x
+		  JOIN scans l ON l.id = x.latest
+		  JOIN hosts h ON h.id = x.host_row
 		  JOIN scan_controls c ON c.scan_row = l.id
-		  LEFT JOIN scan_controls p ON p.scan_row = pv.id AND p.profile = c.profile AND p.control_id = c.control_id
-		  WHERE l.rn = 1 AND l.received_at >= ? AND (? = '' OR c.profile = ?) AND (
+		  LEFT JOIN scan_controls p ON p.scan_row = x.previous AND p.profile = c.profile AND p.control_id = c.control_id
+		  WHERE x.previous IS NOT NULL AND l.received_at >= ? AND (? = '' OR c.profile = ?) AND (
 		    (c.status IN ('FAIL', 'ERROR') AND (p.status IS NULL OR p.status NOT IN ('FAIL', 'ERROR')))
 		    OR (c.status IN ('PASS', 'NOT_APPLICABLE') AND p.status = 'FAIL'))
 		), numbered AS (
