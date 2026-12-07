@@ -12,6 +12,7 @@
 | [Scanning a machine image or a snapshot](images-and-snapshots.md) | `--root` on a disk image or a cloud snapshot mounted read-only, before it is promoted |
 | [The fleet server and dashboard](fleet.md) | pushing results, the agent for on-demand scans, tokens, signed results, the API, running the server |
 | [Configuration](configuration.md) | `vmsctl.yaml`: parameters, waivers, attestations |
+| [The KISA profile](kisa.md) | `kisa-2026`: Korea's CII Unix items, what vmsctl decides and what a person reviews, preparing an assessment |
 | [The DISA STIG profile](stig.md) | `stig-ubuntu2204`: the US baseline for Ubuntu 22.04, what it covers and what it does not |
 | [Policy packs](packs.md) | your own checks and profiles |
 | [Moving from hostlint](migrating-from-hostlint.md) | the rename in v0.27 |
