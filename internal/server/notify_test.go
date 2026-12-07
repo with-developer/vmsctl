@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -64,7 +65,7 @@ func TestNotifierReportsRegressionsAndSilentHostsOnce(t *testing.T) {
 	ingest := token(t, store, ScopeIngest, "")
 
 	secret := []byte("s3cret")
-	n := &Notifier{Store: store, Hook: &Webhook{URL: ts.URL, Secret: secret}, StaleAfter: 7 * 24 * time.Hour}
+	n := &Notifier{Store: store, Hook: &Webhook{URL: ts.URL, Secret: secret}, StaleAfter: 7 * 24 * time.Hour, PublicURL: "https://vmsctl.example.org:8443/"}
 	ctx := context.Background()
 	if err := n.Tick(ctx); err != nil { // an empty database: the cursor is set
 		t.Fatal(err)
@@ -94,6 +95,15 @@ func TestNotifierReportsRegressionsAndSilentHostsOnce(t *testing.T) {
 	}
 	if !strings.Contains(evs[0].Text, "web-01") || strings.Contains(string(sink.bodies[0]), "evidence") {
 		t.Errorf("text %q, body %s", evs[0].Text, sink.bodies[0])
+	}
+	hosts, _, err := store.Hosts(ctx, HostFilter{Query: "web-01"})
+	if err != nil || len(hosts) != 1 {
+		t.Fatalf("hosts %v %v", hosts, err)
+	}
+	// the host's page, also at the end of the text that chat services show
+	link := fmt.Sprintf("https://vmsctl.example.org:8443/#/hosts/%d", hosts[0].ID)
+	if evs[0].URL != link || !strings.HasSuffix(evs[0].Text, " "+link) {
+		t.Errorf("url %q, text %q; want %s", evs[0].URL, evs[0].Text, link)
 	}
 	mac := hmac.New(sha256.New, secret)
 	mac.Write(sink.bodies[0])
@@ -127,7 +137,7 @@ func TestNotifierReportsRegressionsAndSilentHostsOnce(t *testing.T) {
 		t.Fatalf("silent: %+v", evs)
 	}
 	for _, e := range evs {
-		if e.Event != "stale" || e.LastScan == "" {
+		if e.Event != "stale" || e.LastScan == "" || !strings.HasPrefix(e.URL, "https://vmsctl.example.org:8443/#/hosts/") || !strings.HasSuffix(e.Text, " "+e.URL) {
 			t.Errorf("event %+v", e)
 		}
 	}
@@ -235,6 +245,18 @@ func TestNotifierTextLanguage(t *testing.T) {
 		}
 		if got := n.staleText("web-01", "2026-11-01"); got != tc.stale {
 			t.Errorf("lang %q stale = %q, want %q", tc.lang, got, tc.stale)
+		}
+	}
+}
+
+func TestValidatePublicURL(t *testing.T) {
+	for raw, ok := range map[string]bool{
+		"https://vmsctl.example.org:8443": true, "http://10.0.0.5:8443/": true, "https://example.org/vmsctl": true,
+		"ftp://example.org": false, "https://": false, "https://u:p@example.org": false, "https://example.org/?a=b": false,
+		"https://example.org/#/hosts": false, "example.org": false,
+	} {
+		if err := ValidatePublicURL(raw); (err == nil) != ok {
+			t.Errorf("%s: %v, want ok=%v", raw, err, ok)
 		}
 	}
 }

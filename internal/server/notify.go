@@ -31,6 +31,15 @@ type Webhook struct {
 	Client *http.Client
 }
 
+// ValidatePublicURL accepts the dashboard's address as people open it: http or https, a host, no credentials, query or fragment.
+func ValidatePublicURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return errors.New("the public URL is the dashboard's address, such as https://vmsctl.example.org:8443")
+	}
+	return nil
+}
+
 // ValidateWebhookURL accepts https, or http to a loopback host (for a local relay and tests).
 func ValidateWebhookURL(raw string) error {
 	u, err := url.Parse(raw)
@@ -60,6 +69,7 @@ type Event struct {
 	HostID    string           `json:"hostId"`
 	Scan      string           `json:"scan,omitempty"`
 	LastScan  string           `json:"lastScan,omitempty"` // stale: when the host last reported
+	URL       string           `json:"url,omitempty"`      // the host's page in the dashboard, when the server knows its address
 	Regressed []RegressedEntry `json:"regressed,omitempty"`
 	More      int              `json:"more,omitempty"`
 }
@@ -125,7 +135,26 @@ type Notifier struct {
 	Hook       *Webhook
 	StaleAfter time.Duration // a host that has not reported for this long is reported (7 days by default)
 	Lang       string        // the language of the Text line: "ko" for Korean, anything else is English
-	Logger     *slog.Logger
+	// PublicURL is the dashboard's address as people open it ("" for none): an event then links to the host's page, in its URL and
+	// at the end of its Text, which chat services make a link.
+	PublicURL string
+	Logger    *slog.Logger
+}
+
+// hostLink is the address of a host's page in the dashboard, or "" without a PublicURL.
+func (n *Notifier) hostLink(hostRow int64) string {
+	if n.PublicURL == "" {
+		return ""
+	}
+	return strings.TrimRight(n.PublicURL, "/") + "/#/hosts/" + strconv.FormatInt(hostRow, 10)
+}
+
+// withLink ends a Text with the link, when there is one.
+func withLink(text, link string) string {
+	if link == "" {
+		return text
+	}
+	return text + " " + link
 }
 
 // Run checks every interval until ctx ends.
@@ -271,7 +300,8 @@ func (n *Notifier) scanPass(ctx context.Context, cur string) (bool, error) {
 				if len(reg) > maxRegressedInEvent {
 					ev.More, ev.Regressed = len(reg)-maxRegressedInEvent, reg[:maxRegressedInEvent]
 				}
-				ev.Text = n.regressionText(x.name, len(reg), joinIDs(reg))
+				ev.URL = n.hostLink(x.host)
+				ev.Text = withLink(n.regressionText(x.name, len(reg), joinIDs(reg)), ev.URL)
 				if err := n.Hook.Send(ctx, ev); err != nil {
 					if !errors.Is(err, ErrRejected) {
 						if serr := save(); serr != nil {
@@ -396,7 +426,8 @@ func (n *Notifier) tickStale(ctx context.Context) error {
 			continue
 		}
 		ev := Event{ID: "stale-" + q.stateName() + "-" + q.stateValue(), Event: "stale", At: st.stamp(), Host: q.name, HostID: q.hostID, LastScan: q.received,
-			Text: n.staleText(q.name, q.received)}
+			URL: n.hostLink(q.host)}
+		ev.Text = withLink(n.staleText(q.name, q.received), ev.URL)
 		if err := n.Hook.Send(ctx, ev); err != nil && !errors.Is(err, ErrRejected) {
 			return err
 		} else if err != nil && n.Logger != nil {
