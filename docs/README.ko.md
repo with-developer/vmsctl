@@ -1,4 +1,4 @@
-<!-- translated from docs/README.md @ 889b99b -->
+<!-- translated from docs/README.md @ 46957b4 -->
 # vmsctl 문서
 
 [English](README.md)

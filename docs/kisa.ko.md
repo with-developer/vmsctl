@@ -1,4 +1,4 @@
-<!-- translated from docs/kisa.md @ 889b99b -->
+<!-- translated from docs/kisa.md @ 46957b4 -->
 # KISA 프로파일 (Unix 서버, 2026년판 가이드)
 
 `kisa-2026`은 KISA가 펴낸 「주요정보통신기반시설 기술적 취약점 분석·평가 방법 상세가이드」 2026년판의 Unix 서버 항목
