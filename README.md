@@ -202,7 +202,7 @@ or a scan that could not run, 130 when interrupted.
 
 ## What it checks
 
-The `kisa-2026` profile maps all 67 Unix controls of the KISA guide (2026 edition), and `stig-ubuntu2204` the 65 controls
+The `kisa-2026` profile maps all 67 Unix controls of the KISA guide (2026 edition) ([preparing an assessment](docs/kisa.md)), and `stig-ubuntu2204` the 65 controls
 of the US DISA STIG for Ubuntu 22.04 that vmsctl can decide ([what it covers](docs/stig.md)); the
 [rule reference](docs/rules.md) lists every control with the checks, parameters and fixes behind it:
 

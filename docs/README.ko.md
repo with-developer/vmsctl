@@ -1,4 +1,4 @@
-<!-- translated from docs/README.md @ 3222be6 -->
+<!-- translated from docs/README.md @ 889b99b -->
 # vmsctl 문서
 
 [English](README.md)
@@ -13,6 +13,7 @@
 | [머신 이미지·스냅샷 점검](images-and-snapshots.ko.md) | 읽기 전용으로 마운트한 디스크 이미지나 클라우드 스냅샷을 배포 전에 `--root`로 점검 |
 | [서버와 대시보드](fleet.ko.md) | 결과 보내기, 요청 시 스캔용 에이전트, 토큰, 서명된 결과, API, 서버 운영 |
 | [설정](configuration.ko.md) | `vmsctl.yaml`: 매개변수, 예외, 증명 |
+| [KISA 프로파일](kisa.ko.md) | `kisa-2026`: 주요정보통신기반시설 Unix 항목, vmsctl이 판정하는 것과 사람이 검토할 것, 점검 준비하기 |
 | [DISA STIG 프로파일](stig.ko.md) | `stig-ubuntu2204`: Ubuntu 22.04용 미국 기준, 어디까지 점검하고 무엇은 점검하지 않는지 |
 | [정책 팩](packs.ko.md) | 직접 만드는 점검과 프로파일 |
 | [hostlint에서 옮기기](migrating-from-hostlint.ko.md) | v0.27의 이름 변경 |
