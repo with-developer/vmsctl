@@ -1,4 +1,4 @@
-<!-- translated from docs/fleet.md @ abe5704 -->
+<!-- translated from docs/fleet.md @ 1e47215 -->
 # 서버로 모아 보기
 
 > 설계는 [ADR 0010](adr/0010-fleet-server-and-dashboard.md)에 있습니다. 호스트가 결과를 보내고, 서버가 저장해 두었다가 조회
@@ -466,7 +466,7 @@ VMSCTL_WEBHOOK_URL=https://hooks.example.com/services/XXX \
 
 본문은 JSON이고 `text` 줄이 들어 있어서 Slack, Mattermost, Discord의 Slack 호환 엔드포인트에 그대로 표시됩니다
 (`--webhook-lang ko`나 `VMSCTL_LANG=ko`를 주면 이 줄이 한국어로 나옵니다).
-점검 항목 ID와 상태만 담고 근거는 절대 담지 않습니다. `--webhook-secret-file`을 주면 본문에 서명을 붙입니다.
+점검 항목 ID와 상태만 담고 근거는 절대 담지 않습니다. `--public-url https://vmsctl.example.org:8443`(사람들이 여는 대시보드 주소)을 주면 이벤트에 대시보드에서 그 호스트를 여는 링크(호스트 목록이나 이미지 목록을 그 이름으로 검색한 화면)가 `url`과 `text` 줄 끝에 붙어, 채팅 서비스에서 눌러 열 수 있습니다. 대시보드는 그 주소의 루트에서 열려야 합니다. `--webhook-secret-file`을 주면 본문에 서명을 붙입니다.
 `X-Hostlint-Signature-256: sha256=<본문의 HMAC-SHA256 16진수>` 형식입니다. URL은 https여야 하고(루프백 주소로
 보낼 때만 http 허용), `--webhook-url`이나 `VMSCTL_WEBHOOK_URL`로 줍니다. 웹훅 URL은 비밀이고 로그에도 남기지
 않으므로 환경 변수를 권장합니다. 리다이렉트는 따라가지 않습니다.

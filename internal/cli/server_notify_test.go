@@ -33,6 +33,8 @@ func TestServerRunRejectsABadWebhook(t *testing.T) {
 	for _, args := range [][]string{
 		{"server", "--db", filepath.Join(t.TempDir(), "s.db"), "run", "--plain-http", "--webhook-url", "http://hooks.example.com/x"},
 		{"server", "--db", filepath.Join(t.TempDir(), "s.db"), "run", "--plain-http", "--webhook-secret-file", "x"},
+		{"server", "--db", filepath.Join(t.TempDir(), "s.db"), "run", "--plain-http", "--public-url", "https://vmsctl.example.org"},
+		{"server", "--db", filepath.Join(t.TempDir(), "s.db"), "run", "--plain-http", "--webhook-url", "https://hooks.example.com/x", "--public-url", "https://example.org/vmsctl"},
 	} {
 		cmd := newRootCommand()
 		cmd.SetArgs(args)

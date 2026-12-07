@@ -64,7 +64,7 @@ func TestNotifierReportsRegressionsAndSilentHostsOnce(t *testing.T) {
 	ingest := token(t, store, ScopeIngest, "")
 
 	secret := []byte("s3cret")
-	n := &Notifier{Store: store, Hook: &Webhook{URL: ts.URL, Secret: secret}, StaleAfter: 7 * 24 * time.Hour}
+	n := &Notifier{Store: store, Hook: &Webhook{URL: ts.URL, Secret: secret}, StaleAfter: 7 * 24 * time.Hour, PublicURL: "https://vmsctl.example.org:8443/"}
 	ctx := context.Background()
 	if err := n.Tick(ctx); err != nil { // an empty database: the cursor is set
 		t.Fatal(err)
@@ -94,6 +94,11 @@ func TestNotifierReportsRegressionsAndSilentHostsOnce(t *testing.T) {
 	}
 	if !strings.Contains(evs[0].Text, "web-01") || strings.Contains(string(sink.bodies[0]), "evidence") {
 		t.Errorf("text %q, body %s", evs[0].Text, sink.bodies[0])
+	}
+	// the host list searched for its name (a row ID can go to another host after a delete), also at the end of the text
+	link := "https://vmsctl.example.org:8443/#/hosts?q=web-01"
+	if evs[0].URL != link || !strings.HasSuffix(evs[0].Text, " "+link) {
+		t.Errorf("url %q, text %q; want %s", evs[0].URL, evs[0].Text, link)
 	}
 	mac := hmac.New(sha256.New, secret)
 	mac.Write(sink.bodies[0])
@@ -127,7 +132,7 @@ func TestNotifierReportsRegressionsAndSilentHostsOnce(t *testing.T) {
 		t.Fatalf("silent: %+v", evs)
 	}
 	for _, e := range evs {
-		if e.Event != "stale" || e.LastScan == "" {
+		if e.Event != "stale" || e.LastScan == "" || e.URL != "https://vmsctl.example.org:8443/#/hosts?q="+e.Host || !strings.HasSuffix(e.Text, " "+e.URL) {
 			t.Errorf("event %+v", e)
 		}
 	}
@@ -236,5 +241,33 @@ func TestNotifierTextLanguage(t *testing.T) {
 		if got := n.staleText("web-01", "2026-11-01"); got != tc.stale {
 			t.Errorf("lang %q stale = %q, want %q", tc.lang, got, tc.stale)
 		}
+	}
+}
+
+func TestValidatePublicURL(t *testing.T) {
+	for raw, ok := range map[string]bool{
+		"https://vmsctl.example.org:8443": true, "http://10.0.0.5:8443/": true,
+		"https://example.org/vmsctl": false, "ftp://example.org": false, "https://": false, "https://u:p@example.org": false,
+		"https://example.org/?a=b": false, "https://example.org/?": false, "https://example.org/#": false, "https://example.org/#/hosts": false,
+		"https://example.org/a b": false, "example.org": false,
+	} {
+		if err := ValidatePublicURL(raw); (err == nil) != ok {
+			t.Errorf("%s: %v, want ok=%v", raw, err, ok)
+		}
+	}
+}
+
+// An event links to the host list, or the image list, searched for the name; nothing without a public URL.
+func TestEventLink(t *testing.T) {
+	n := &Notifier{PublicURL: "https://vmsctl.example.org:8443/"}
+	ev := Event{Host: "ghcr.io/acme/web:1.4"}
+	n.setText(&ev, kindImage, "vmsctl: ghcr.io/acme/web:1.4 got worse")
+	if want := "https://vmsctl.example.org:8443/#/images?q=ghcr.io%2Facme%2Fweb%3A1.4"; ev.URL != want || ev.Text != "vmsctl: ghcr.io/acme/web:1.4 got worse "+want {
+		t.Errorf("url %q, text %q", ev.URL, ev.Text)
+	}
+	plain := Event{Host: "web-01"}
+	(&Notifier{}).setText(&plain, kindHost, "text")
+	if plain.URL != "" || plain.Text != "text" {
+		t.Errorf("without a public URL: %+v", plain)
 	}
 }
