@@ -420,7 +420,7 @@ VMSCTL_WEBHOOK_URL=https://hooks.example.com/services/XXX \
   latest scans.
 
 The body is JSON with a `text` line that Slack, Mattermost and Discord's Slack-compatible endpoint show as it
-is (`--webhook-lang ko`, or `VMSCTL_LANG=ko`, writes that line in Korean). It carries control IDs and statuses, never evidence. With `--public-url https://vmsctl.example.org:8443` (the dashboard's address as people open it) an event also links to the host's page, in `url` and at the end of the `text` line, which chat services make a link. With `--webhook-secret-file` the body is signed:
+is (`--webhook-lang ko`, or `VMSCTL_LANG=ko`, writes that line in Korean). It carries control IDs and statuses, never evidence. With `--public-url https://vmsctl.example.org:8443` (the dashboard's address as people open it) an event also links to the host in the dashboard (the host list, or the image list, searched for its name), in `url` and at the end of the `text` line, which chat services make a link. The dashboard is served at the root of that address. With `--webhook-secret-file` the body is signed:
 `X-Hostlint-Signature-256: sha256=<hex HMAC-SHA256 of the body>`. The URL must be https (http only to a
 loopback address); it is read from `--webhook-url` or `VMSCTL_WEBHOOK_URL` (prefer the variable: a
 webhook URL is a secret, and it is never logged). Redirects are not followed.

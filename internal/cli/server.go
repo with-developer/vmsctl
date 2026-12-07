@@ -90,6 +90,9 @@ HTTP is only allowed on a loopback address, or behind a TLS proxy with --behind-
 				return errors.New("--webhook-secret-file needs --webhook-url")
 			}
 			if publicURL != "" {
+				if hook == nil {
+					return errors.New("--public-url needs --webhook-url: it is for the links of webhook events")
+				}
 				if err := server.ValidatePublicURL(publicURL); err != nil {
 					return fmt.Errorf("--public-url: %w", err)
 				}

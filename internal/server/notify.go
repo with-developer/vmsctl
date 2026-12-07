@@ -31,10 +31,12 @@ type Webhook struct {
 	Client *http.Client
 }
 
-// ValidatePublicURL accepts the dashboard's address as people open it: http or https, a host, no credentials, query or fragment.
+// ValidatePublicURL accepts the dashboard's address as people open it: http or https and a host, at the root of the site (the
+// dashboard is served there), with no credentials, query, fragment or space.
 func ValidatePublicURL(raw string) error {
 	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil || strings.ContainsAny(raw, "?# ") ||
+		(u.Path != "" && u.Path != "/") {
 		return errors.New("the public URL is the dashboard's address, such as https://vmsctl.example.org:8443")
 	}
 	return nil
@@ -69,7 +71,7 @@ type Event struct {
 	HostID    string           `json:"hostId"`
 	Scan      string           `json:"scan,omitempty"`
 	LastScan  string           `json:"lastScan,omitempty"` // stale: when the host last reported
-	URL       string           `json:"url,omitempty"`      // the host's page in the dashboard, when the server knows its address
+	URL       string           `json:"url,omitempty"`      // the host in the dashboard, when the server knows its address
 	Regressed []RegressedEntry `json:"regressed,omitempty"`
 	More      int              `json:"more,omitempty"`
 }
@@ -135,26 +137,25 @@ type Notifier struct {
 	Hook       *Webhook
 	StaleAfter time.Duration // a host that has not reported for this long is reported (7 days by default)
 	Lang       string        // the language of the Text line: "ko" for Korean, anything else is English
-	// PublicURL is the dashboard's address as people open it ("" for none): an event then links to the host's page, in its URL and
-	// at the end of its Text, which chat services make a link.
+	// PublicURL is the dashboard's address as people open it ("" for none): an event then links to the host, in its URL and at the
+	// end of its Text, which chat services make a link.
 	PublicURL string
 	Logger    *slog.Logger
 }
 
-// hostLink is the address of a host's page in the dashboard, or "" without a PublicURL.
-func (n *Notifier) hostLink(hostRow int64) string {
+// setText sets an event's Text and, with a PublicURL, its link: the host list (or the image list) searched for the host's name. Not
+// the host's page by its row ID: a deleted host's ID can go to a host registered later, and a link stays in a chat for good.
+func (n *Notifier) setText(ev *Event, kind, text string) {
+	ev.Text = text
 	if n.PublicURL == "" {
-		return ""
+		return
 	}
-	return strings.TrimRight(n.PublicURL, "/") + "/#/hosts/" + strconv.FormatInt(hostRow, 10)
-}
-
-// withLink ends a Text with the link, when there is one.
-func withLink(text, link string) string {
-	if link == "" {
-		return text
+	list := "hosts"
+	if kind == kindImage {
+		list = "images"
 	}
-	return text + " " + link
+	ev.URL = strings.TrimRight(n.PublicURL, "/") + "/#/" + list + "?q=" + url.QueryEscape(ev.Host)
+	ev.Text += " " + ev.URL
 }
 
 // Run checks every interval until ctx ends.
@@ -260,10 +261,11 @@ func (n *Notifier) scanPass(ctx context.Context, cur string) (bool, error) {
 		id, host     int64
 		scan, name   string
 		hostID, recv string
+		kind         string
 		hasPredecess bool
 	}
 	rs, err := st.db.QueryContext(ctx, `
-		SELECT s.id, s.host_row, s.scan_id, h.name, h.host_id, s.received_at,
+		SELECT s.id, s.host_row, s.scan_id, h.name, h.host_id, s.received_at, h.kind,
 		       EXISTS (SELECT 1 FROM scans p WHERE p.host_row = s.host_row AND (p.received_at, p.id) < (s.received_at, s.id))
 		FROM scans s JOIN hosts h ON h.id = s.host_row WHERE (s.received_at, s.id) > (?, ?) ORDER BY s.received_at, s.id LIMIT ?`, curAt, curID, scanBatch)
 	if err != nil {
@@ -272,7 +274,7 @@ func (n *Notifier) scanPass(ctx context.Context, cur string) (bool, error) {
 	var scans []newScan
 	for rs.Next() {
 		var x newScan
-		if err := rs.Scan(&x.id, &x.host, &x.scan, &x.name, &x.hostID, &x.recv, &x.hasPredecess); err != nil {
+		if err := rs.Scan(&x.id, &x.host, &x.scan, &x.name, &x.hostID, &x.recv, &x.kind, &x.hasPredecess); err != nil {
 			_ = rs.Close()
 			return false, err
 		}
@@ -300,8 +302,7 @@ func (n *Notifier) scanPass(ctx context.Context, cur string) (bool, error) {
 				if len(reg) > maxRegressedInEvent {
 					ev.More, ev.Regressed = len(reg)-maxRegressedInEvent, reg[:maxRegressedInEvent]
 				}
-				ev.URL = n.hostLink(x.host)
-				ev.Text = withLink(n.regressionText(x.name, len(reg), joinIDs(reg)), ev.URL)
+				n.setText(&ev, x.kind, n.regressionText(x.name, len(reg), joinIDs(reg)))
 				if err := n.Hook.Send(ctx, ev); err != nil {
 					if !errors.Is(err, ErrRejected) {
 						if serr := save(); serr != nil {
@@ -425,9 +426,8 @@ func (n *Notifier) tickStale(ctx context.Context) error {
 		if last == q.stateValue() {
 			continue
 		}
-		ev := Event{ID: "stale-" + q.stateName() + "-" + q.stateValue(), Event: "stale", At: st.stamp(), Host: q.name, HostID: q.hostID, LastScan: q.received,
-			URL: n.hostLink(q.host)}
-		ev.Text = withLink(n.staleText(q.name, q.received), ev.URL)
+		ev := Event{ID: "stale-" + q.stateName() + "-" + q.stateValue(), Event: "stale", At: st.stamp(), Host: q.name, HostID: q.hostID, LastScan: q.received}
+		n.setText(&ev, kindHost, n.staleText(q.name, q.received)) // only hosts go stale
 		if err := n.Hook.Send(ctx, ev); err != nil && !errors.Is(err, ErrRejected) {
 			return err
 		} else if err != nil && n.Logger != nil {
