@@ -1,4 +1,4 @@
-<!-- translated from docs/ci.md @ abe5704 -->
+<!-- translated from docs/ci.md @ 051d7d3 -->
 # CI에서 vmsctl 쓰기
 
 vmsctl은 파이프라인에서 쓰기 좋게 만들었습니다. 점검은 데몬도 네트워크 접근도 필요 없는 명령 한 줄이고, 종료
@@ -45,7 +45,7 @@ jobs:
 
 | 입력 | 의미 |
 |---|---|
-| `image` | 러너에 있는 이미지입니다. `docker save`로 저장해 점검합니다 |
+| `image` | 러너에 있는 이미지입니다(없으면 먼저 받아 옵니다). `docker save`로 저장해 점검합니다 |
 | `image-tar` | 점검할 `docker save` 또는 OCI 아카이브, 또는 OCI 레이아웃 디렉터리 |
 | `root` | 러너에 마운트했거나 풀어 둔 루트 파일시스템 |
 | `profile` | 프로파일. 공백으로 구분해 여러 개를 줄 수 있습니다(기본값은 `kisa-2026`이고, `config`에 지정했다면 그 값) |

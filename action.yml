@@ -7,7 +7,7 @@ branding:
 
 inputs:
   image:
-    description: A container image on this runner (for example one the job just built). It is saved with docker save and scanned. Set one of image, image-tar and root.
+    description: A container image, on this runner (for example one the job just built) or pulled when it is not there. It is saved with docker save and scanned. Set one of image, image-tar and root.
     required: false
     default: ""
   image-tar:
@@ -132,6 +132,9 @@ runs:
         target=()
         if [ -n "$INPUT_IMAGE" ]; then
           archive="$RUNNER_TEMP/vmsctl-image.tar"
+          if ! docker image inspect "$INPUT_IMAGE" >/dev/null 2>&1; then
+            docker pull --quiet "$INPUT_IMAGE"
+          fi
           docker save --output "$archive" "$INPUT_IMAGE"
           target=(--image-tar "$archive")
         elif [ -n "$INPUT_IMAGE_TAR" ]; then

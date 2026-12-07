@@ -29,6 +29,12 @@ jobs:
           version: v0.12.0
       - name: The SARIF file is there and is JSON
         run: python3 -c 'import json; r = json.load(open("vmsctl.sarif")); assert r["runs"][0]["results"], "no results"'
+      - name: An image the runner does not have is pulled
+        uses: ./
+        with:
+          image: debian:12-slim
+          fail-on: none
+          version: v0.12.0
       - name: A gate that fails fails the step
         id: gate
         continue-on-error: true
