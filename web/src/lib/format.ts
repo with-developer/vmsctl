@@ -50,6 +50,11 @@ export function avatarLetter(name: string): string {
   return last.charAt(0).toUpperCase() || "?";
 }
 
+/** The address of a control's page; a policy pack's IDs are the pack's own text, so each part is escaped as parseRoute reads it. */
+export function controlAddress(profile: string, id: string): string {
+  return `#/controls/${encodeURIComponent(profile)}/${encodeURIComponent(id)}`;
+}
+
 /** A route of the hash-based router: "#/hosts/3" → ["hosts", "3"]. */
 export function parseRoute(hash: string): string[] {
   return hash

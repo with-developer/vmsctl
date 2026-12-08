@@ -2,7 +2,7 @@ import { Fragment, useMemo, useState } from "react";
 import { api } from "../lib/api";
 import { useAsync } from "../lib/hooks";
 import { useI18n } from "../lib/i18n";
-import { compareControls, controlsAddress, ctitle, filterChoices, localized, matchesControl, parseControlsView } from "../lib/format";
+import { compareControls, controlAddress, controlsAddress, ctitle, filterChoices, localized, matchesControl, parseControlsView } from "../lib/format";
 import { lastListAddress, useListAddress } from "../lib/listAddress";
 import { Avatar, Await, ControlFilters, Empty, Inline, PageHeader, Severity, Skeleton, StatusBadge, StatusBar } from "../components/ui";
 import { IconSearch } from "../components/icons";
@@ -78,9 +78,9 @@ export function ControlsPage() {
                   </thead>
                   <tbody>
                     {rows.map((c) => (
-                      <tr key={`${c.profile}/${c.id}`} className="clickable" onClick={() => (location.hash = `#/controls/${c.profile}/${c.id}`)}>
+                      <tr key={`${c.profile}/${c.id}`} className="clickable" onClick={() => (location.hash = controlAddress(c.profile, c.id))}>
                         <td className="mono id">
-                          <a href={`#/controls/${c.profile}/${c.id}`} onClick={(e) => e.stopPropagation()}>
+                          <a href={controlAddress(c.profile, c.id)} onClick={(e) => e.stopPropagation()}>
                             {c.id}
                           </a>
                         </td>

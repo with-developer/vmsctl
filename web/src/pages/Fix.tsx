@@ -2,7 +2,7 @@ import { Fragment, useMemo, useState } from "react";
 import { api } from "../lib/api";
 import { useAsync, useNow } from "../lib/hooks";
 import { useI18n } from "../lib/i18n";
-import { ago, ctitle, filterChoices, localized, matchesControl } from "../lib/format";
+import { ago, controlAddress, ctitle, filterChoices, localized, matchesControl } from "../lib/format";
 import { Await, ControlFilters, Empty, Inline, PageHeader, Severity, Skeleton, StatusBadge } from "../components/ui";
 import { IconDownload, IconSearch } from "../components/icons";
 import { ControlDetail, ruleScan, useCheckRules } from "./Host";
@@ -112,7 +112,7 @@ function FixDetail({ profile, id }: { profile: string; id: string }) {
                   <h2>
                     <span className="mono">{c.id}</span> {ctitle({ title: c.title, titleKo: c.titleKo ?? info?.titleKo }, lang)}
                   </h2>
-                  <a href={`#/controls/${encodeURIComponent(c.profile)}/${encodeURIComponent(c.id)}`}>{t("fix.controlPage")}</a>
+                  <a href={controlAddress(c.profile, c.id)}>{t("fix.controlPage")}</a>
                 </div>
                 <p className="muted small">
                   <Severity value={c.severity} /> · {c.profile}
