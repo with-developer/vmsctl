@@ -4,7 +4,7 @@ import { useAsync } from "../lib/hooks";
 import { useI18n } from "../lib/i18n";
 import { Await, ControlFilters, Empty, PageHeader, Skeleton } from "../components/ui";
 import { IconDownload, IconSearch } from "../components/icons";
-import { ctitle, filterChoices, matchesControl, matrixAddress, parseMatrixView } from "../lib/format";
+import { controlAddress, ctitle, filterChoices, matchesControl, matrixAddress, parseMatrixView } from "../lib/format";
 import { useListAddress } from "../lib/listAddress";
 import { STATUSES, type Matrix, type MatrixControl, type MatrixHost, type Status } from "../lib/types";
 import { STALE_DAYS } from "./Overview";
@@ -148,7 +148,7 @@ function Heatmap({ matrix, filters }: { matrix: Matrix; filters: Filters }) {
                 </th>
                 {columns.map(({ c }) => (
                   <th key={`${c.profile}/${c.id}`} className="col">
-                    <a href={`#/controls/${c.profile}/${c.id}`} title={ctitle(c, lang)}>
+                    <a href={controlAddress(c.profile, c.id)} title={ctitle(c, lang)}>
                       <span>{c.id}</span>
                     </a>
                   </th>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { localized, ago, avatarLetter, compareControls, ctitle, filterChoices, matrixAddress, parseMatrixView, hashParams, matchesControl, controlsAddress, hostsAddress, hue, imagesAddress, isList, parseControlsView, parseHostsView, parseImagesView, parseRoute, percent, score, total } from "./format";
+import { localized, ago, avatarLetter, controlAddress, compareControls, ctitle, filterChoices, matrixAddress, parseMatrixView, hashParams, matchesControl, controlsAddress, hostsAddress, hue, imagesAddress, isList, parseControlsView, parseHostsView, parseImagesView, parseRoute, percent, score, total } from "./format";
 
 const t = (key: string, n?: number) => `${key}:${n ?? ""}`;
 
@@ -167,5 +167,13 @@ describe("avatarLetter", () => {
     ["  ", "?"],
   ])("%s: %s", (name, want) => {
     expect(avatarLetter(name)).toBe(want);
+  });
+});
+
+describe("controlAddress", () => {
+  it("reads back as the profile and the ID, whatever a pack put in them", () => {
+    for (const [profile, id] of [["kisa-2026", "U-01"], ["x-acme", "A/1?b#c d"]]) {
+      expect(parseRoute(controlAddress(profile, id))).toEqual(["controls", profile, id]);
+    }
   });
 });
