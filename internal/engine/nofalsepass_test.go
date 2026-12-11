@@ -45,3 +45,34 @@ func TestNoBuiltinCheckPassesWithoutItsFacts(t *testing.T) {
 	}
 	t.Logf("%d cases over %d checks", ran, len(e.CheckIDs()))
 }
+
+// No built-in file check passes when it cannot read the directories of its paths: it cannot tell what is there from nothing.
+func TestNoFileCheckPassesWithUnreadableDirectories(t *testing.T) {
+	content, err := engine.Load(rules.FS, profiles.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := engine.New(content, collect.All()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ran := 0
+	for _, id := range e.CheckIDs() {
+		got, detail, ok, err := e.StatusWithUnreadableDirs(context.Background(), id)
+		if !ok {
+			continue
+		}
+		ran++
+		if err != nil {
+			t.Errorf("%s: %v", id, err)
+			continue
+		}
+		if got == engine.StatusPass {
+			t.Errorf("%s passes with the directories of its paths unreadable: %s", id, detail)
+		}
+	}
+	if ran == 0 {
+		t.Error("no file check ran")
+	}
+	t.Logf("%d file checks", ran)
+}

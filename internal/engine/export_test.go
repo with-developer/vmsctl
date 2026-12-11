@@ -2,7 +2,9 @@ package engine
 
 import (
 	"context"
+	"path"
 	"slices"
+	"strings"
 )
 
 // StatusWithoutFacts runs a check as a rule test does, with every collector it reads unavailable (or, with incomplete, every one of
@@ -32,3 +34,27 @@ func (e *Engine) StatusWithoutFacts(ctx context.Context, id string, incomplete b
 
 // CheckIDs are the IDs of the compiled checks.
 func (e *Engine) CheckIDs() []string { return sortedKeys(e.compiled) }
+
+// StatusWithUnreadableDirs runs a file check with the directory of each of its paths unreadable (the directory's own metadata
+// visible, as on Linux): what it looks at can neither be listed nor told missing. ok is false for any other check.
+func (e *Engine) StatusWithUnreadableDirs(ctx context.Context, id string) (status Status, detail string, ok bool, err error) {
+	cc := e.compiled[id]
+	if cc.check.File == nil {
+		return "", "", false, nil
+	}
+	tc := TestCase{Name: "every directory unreadable", Input: "unavailable", Files: map[string]TestFile{}}
+	for _, p := range cc.check.File.Paths {
+		dir := path.Dir(p)
+		for strings.ContainsAny(dir, "*?[") {
+			dir = path.Dir(dir)
+		}
+		tc.Files[dir] = TestFile{Type: "dir", Mode: "0755", Error: "permission"}
+	}
+	for _, name := range cc.vars {
+		if name != "os" && name != "target" {
+			tc.Unavailable = append(tc.Unavailable, name)
+		}
+	}
+	status, detail, err = e.runCase(ctx, cc, tc)
+	return status, detail, true, err
+}
