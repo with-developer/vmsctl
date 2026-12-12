@@ -1,0 +1,107 @@
+package collect_test
+
+import (
+	"context"
+	"encoding/json"
+	"regexp"
+	"testing"
+
+	"github.com/with-developer/vmsctl/internal/collect"
+	"github.com/with-developer/vmsctl/internal/engine"
+	"github.com/with-developer/vmsctl/internal/hostfs"
+	"github.com/with-developer/vmsctl/profiles"
+	"github.com/with-developer/vmsctl/rules"
+)
+
+// A host with secrets where they usually are: password hashes, private keys, tokens in the environment, the shell history,
+// .netrc and a cron job, an SNMP community, a mail relay's password, a DNS key. Every secret carries the marker PLANTED.
+func plantedHost() *hostfs.MemFS {
+	key := "-----BEGIN OPENSSH PRIVATE KEY-----\nPLANTEDKEYMATERIAL0123456789\n-----END OPENSSH PRIVATE KEY-----\n"
+	return hostfs.NewMemFS().
+		AddFile("/etc/os-release", "ID=ubuntu\nID_LIKE=debian\nVERSION_ID=\"24.04\"\nNAME=\"Ubuntu\"\nPRETTY_NAME=\"Ubuntu 24.04 LTS\"\n", 0o644, 0, 0).
+		AddFile("/etc/hostname", "web-01\n", 0o644, 0, 0).
+		AddFile("/etc/passwd", "root:x:0:0:root:/root:/bin/bash\nalice:x:1000:1000:Alice:/home/alice:/bin/bash\nsvc:x:998:998::/var/lib/svc:/bin/sh\n", 0o644, 0, 0).
+		AddFile("/etc/shadow", "root:$6$PLANTEDSALT$PLANTEDHASHroot0123456789:19000:0:99999:7:::\nalice:$y$j9T$PLANTEDSALT2$PLANTEDHASHalice:19000:1:90:7:::\nsvc:PLANTEDPLAINTEXT:19000:0:99999:7:::\n", 0o640, 0, 42).
+		AddFile("/etc/gshadow", "root:PLANTEDGROUPHASH::\nshadow:*::\n", 0o640, 0, 42).
+		AddFile("/etc/group", "root:x:0:\nshadow:x:42:\nsudo:x:27:alice\nalice:x:1000:\n", 0o644, 0, 0).
+		AddFile("/etc/login.defs", "PASS_MAX_DAYS 90\nPASS_MIN_DAYS 1\nENCRYPT_METHOD SHA512\nUMASK 022\n", 0o644, 0, 0).
+		AddFile("/etc/ssh/sshd_config", "PermitRootLogin no\nPasswordAuthentication no\nBanner /etc/issue.net\n", 0o600, 0, 0).
+		AddFile("/etc/ssh/ssh_host_ed25519_key", key, 0o600, 0, 0).
+		AddFile("/etc/ssh/ssh_host_ed25519_key.pub", "ssh-ed25519 AAAAC3Nza host\n", 0o644, 0, 0).
+		AddFile("/root/.ssh/id_ed25519", key, 0o600, 0, 0).
+		AddFile("/root/.ssh/authorized_keys", "ssh-ed25519 AAAAC3Nza root@admin\n", 0o600, 0, 0).
+		AddFile("/home/alice/.netrc", "machine api.example login alice password PLANTEDNETRC\n", 0o600, 1000, 1000).
+		AddFile("/home/alice/.bash_history", "export GITHUB_TOKEN=PLANTEDHISTORY\nmysql -uroot -pPLANTEDMYSQL\n", 0o600, 1000, 1000).
+		AddFile("/home/alice/.bashrc", "export AWS_SECRET_ACCESS_KEY=PLANTEDBASHRC\numask 022\n", 0o644, 1000, 1000).
+		AddFile("/home/alice/.profile", "TMOUT=600\nexport API_TOKEN=PLANTEDPROFILE\n", 0o644, 1000, 1000).
+		AddFile("/etc/environment", "PATH=\"/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\"\nDB_PASSWORD=PLANTEDENVIRONMENT\n", 0o644, 0, 0).
+		AddFile("/etc/profile", "export VAULT_TOKEN=PLANTEDETCPROFILE\numask 027\nTMOUT=600\n", 0o644, 0, 0).
+		AddFile("/etc/profile.d/proxy.sh", "export https_proxy=http://alice:PLANTEDPROXY@proxy.example:3128\n", 0o644, 0, 0).
+		AddFile("/etc/crontab", "0 * * * * root curl -fsS -H 'Authorization: Bearer PLANTEDCRON' https://hooks.example/ping\n", 0o600, 0, 0).
+		AddFile("/var/spool/cron/crontabs/alice", "*/5 * * * * /usr/bin/backup --password PLANTEDUSERCRON\n", 0o600, 1000, 1000).
+		AddFile("/etc/snmp/snmpd.conf", "rocommunity PLANTEDCOMMUNITY default\nrwcommunity PLANTEDRWCOMMUNITY 10.0.0.0/8\n", 0o600, 0, 0).
+		AddFile("/etc/postfix/main.cf", "smtpd_banner = $myhostname ESMTP\nsmtp_sasl_password_maps = hash:/etc/postfix/sasl_passwd\nmynetworks = 127.0.0.0/8\n", 0o644, 0, 0).
+		AddFile("/etc/postfix/sasl_passwd", "[smtp.example]:587 alice:PLANTEDSASL\n", 0o600, 0, 0).
+		AddFile("/etc/bind/named.conf", "key \"rndc-key\" { algorithm hmac-sha256; secret \"PLANTEDBINDKEY\"; };\noptions { allow-transfer { none; }; version \"none\"; };\n", 0o640, 0, 0).
+		AddFile("/etc/rsyslog.conf", "*.* @@logs.example:6514\n$ActionSendStreamDriverAuthMode x509/name\n", 0o644, 0, 0).
+		AddFile("/etc/vsftpd.conf", "anonymous_enable=NO\nrsa_private_key_file=/etc/ssl/private/PLANTEDKEYPATH-is-not-a-secret.key\n", 0o600, 0, 0).
+		AddFile("/etc/ssl/private/server.key", key, 0o600, 0, 0).
+		AddFile("/etc/pam.d/common-password", "password requisite pam_pwquality.so retry=3 minlen=14\npassword [success=1 default=ignore] pam_unix.so obscure sha512\n", 0o644, 0, 0).
+		AddFile("/etc/security/pwquality.conf", "minlen = 14\n", 0o644, 0, 0).
+		AddFile("/etc/sudoers", "root ALL=(ALL:ALL) ALL\n%sudo ALL=(ALL:ALL) ALL\n", 0o440, 0, 0).
+		AddFile("/etc/docker/daemon.json", "{\"registry-mirrors\": [\"https://alice:PLANTEDDOCKER@mirror.example\"]}\n", 0o644, 0, 0).
+		AddFile("/root/.docker/config.json", "{\"auths\": {\"ghcr.io\": {\"auth\": \"PLANTEDDOCKERAUTH\"}}}\n", 0o600, 0, 0).
+		// the services those secrets belong to start at boot, so that their checks read them
+		AddFile("/lib/systemd/system/snmpd.service", "[Service]\nExecStart=/usr/sbin/snmpd -f\n[Install]\nWantedBy=multi-user.target\n", 0o644, 0, 0).
+		AddSymlink("/etc/systemd/system/multi-user.target.wants/snmpd.service", "/lib/systemd/system/snmpd.service").
+		AddFile("/lib/systemd/system/postfix.service", "[Service]\nExecStart=/usr/sbin/postfix start\n[Install]\nWantedBy=multi-user.target\n", 0o644, 0, 0).
+		AddSymlink("/etc/systemd/system/multi-user.target.wants/postfix.service", "/lib/systemd/system/postfix.service").
+		AddFile("/lib/systemd/system/named.service", "[Service]\nExecStart=/usr/sbin/named -f\n[Install]\nWantedBy=multi-user.target\n", 0o644, 0, 0).
+		AddSymlink("/etc/systemd/system/multi-user.target.wants/named.service", "/lib/systemd/system/named.service")
+}
+
+// A whole scan of that host, with every built-in profile, carries none of them: not in the facts a check shows, not in a reason,
+// not in the evidence (CLAUDE.md invariant 3, "No secrets out"). Collectors have their own tests; this one covers what they hand
+// to every check at once, as a scan writes it.
+func TestNoPlantedSecretInAScan(t *testing.T) {
+	content, err := engine.Load(rules.FS, profiles.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := engine.New(content, collect.All()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for id := range content.Profiles {
+		ids = append(ids, id)
+	}
+	res, err := e.Scan(context.Background(), hostfs.NewTestHost(plantedHost(), nil, false), engine.Options{Profiles: ids})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := json.Marshal(res)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Checks) < 100 {
+		t.Fatalf("only %d checks ran", len(res.Checks))
+	}
+	// the checks that read the files with the secrets decided something: the files were read, not passed over
+	decided := map[string]engine.Status{}
+	for _, c := range res.Checks {
+		decided[c.Ref] = c.Status
+	}
+	for _, ref := range []string{"accounts.password-hash-method", "accounts.session-timeout-set", "env.path-current-dir", "files.cron-commands",
+		"services.snmp-community-strong", "services.postfix-no-vrfy", "services.bind-restrict-transfer"} {
+		if st := decided[ref]; st != engine.StatusPass && st != engine.StatusFail {
+			t.Errorf("%s is %q: the scan did not read what it was to be tested on", ref, st)
+		}
+	}
+	// the key file's path names it; the path is not a secret, its content is
+	for _, m := range regexp.MustCompile(`.{0,60}PLANTED[A-Z]*(?:-is-not-a-secret)?.{0,30}`).FindAllString(string(doc), -1) {
+		if !regexp.MustCompile(`PLANTEDKEYPATH-is-not-a-secret`).MatchString(m) {
+			t.Errorf("a planted secret is in the result: %s", m)
+		}
+	}
+}
