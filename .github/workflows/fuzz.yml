@@ -1,0 +1,66 @@
+name: fuzz
+
+# The parsers of untrusted input, fuzzed for a while every week: CI's test job runs only their seed corpus. A failing input is
+# printed (base64) so that it can be added to the package's testdata/fuzz and fixed.
+on:
+  schedule:
+    - cron: "41 3 * * 2"
+  pull_request:
+    paths:
+      - ".github/workflows/fuzz.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  input:
+    name: fuzz ${{ matrix.target.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          # what arrives from outside: image archives, results from hosts, policy packs, configuration a check reads
+          - {name: FuzzLoad, pkg: ./internal/image, time: 5m}
+          - {name: FuzzReadResult, pkg: ./internal/output, time: 5m}
+          - {name: FuzzExtend, pkg: ./internal/engine, time: 3m}
+          - {name: FuzzBindConfig, pkg: ./internal/hostfs, time: 2m}
+          - {name: FuzzSNMPConfig, pkg: ./internal/hostfs, time: 2m}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+      - run: touch "$RUNNER_TEMP/start"
+      - run: go test "${{ matrix.target.pkg }}" -run '^$' -fuzz '^${{ matrix.target.name }}$' -fuzztime '${{ matrix.target.time }}'
+      - name: The failing input
+        if: failure()
+        run: find internal -path '*/testdata/fuzz/*' -newer "$RUNNER_TEMP/start" -type f -exec sh -c 'echo "== $1"; base64 "$1"' _ {} \;
+
+  collectors:
+    name: fuzz the collectors' parsers
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+      - run: touch "$RUNNER_TEMP/start"
+      - name: Every fuzz target of internal/collect, 45 seconds each
+        run: |
+          set -e
+          for name in $(grep -ho '^func Fuzz[A-Za-z0-9]*' internal/collect/*_test.go | sed 's/^func //' | sort -u); do
+            echo "::group::$name"
+            go test ./internal/collect -run '^$' -fuzz "^$name\$" -fuzztime 45s
+            echo "::endgroup::"
+          done
+      - name: The failing input
+        if: failure()
+        run: find internal -path '*/testdata/fuzz/*' -newer "$RUNNER_TEMP/start" -type f -exec sh -c 'echo "== $1"; base64 "$1"' _ {} \;

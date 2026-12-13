@@ -36,7 +36,8 @@ Released (see [docs/ROADMAP.md](docs/ROADMAP.md) for what each version added). K
   and compare with the goldens in `e2e/testdata`; `E2E_RUN=debian-12 E2E_UPDATE=1` rewrites the goldens of one distribution.
 
 CI runs test, lint, build (linux amd64/arm64), vuln and a release snapshot. `ci-ok` is the
-required check on `main`.
+required check on `main`. A weekly workflow fuzzes the parsers of untrusted input and of the collectors for a few minutes
+each (`.github/workflows/fuzz.yml`); CI's test job runs only their seed corpus.
 
 ## Layout
 
