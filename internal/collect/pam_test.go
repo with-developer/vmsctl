@@ -550,6 +550,59 @@ func TestPAMPasswordHash(t *testing.T) {
 	}
 }
 
+// password_rounds is the last rounds= of the pam_unix rule that sets new
+// passwords, as written, whatever decides the hash.
+func TestPAMPasswordRounds(t *testing.T) {
+	if r, ok := pamFacts(t, fixtureFS(t, "debian-12")).Effective["password_rounds"]; ok {
+		t.Errorf("debian 12 sets no rounds, got %+v", r)
+	}
+	tests := []struct{ name, passwd, defs, want string }{
+		{"on the line", "password [success=1 default=ignore] pam_unix.so obscure sha512 shadow rounds=100000", "", "100000"},
+		// pam_unix applies its options in order: the last rounds wins.
+		{"last rounds wins", "password required pam_unix.so sha512 rounds=100000 rounds=5000", "", "5000"},
+		{"as written", "password required pam_unix.so sha512 rounds=lots", "", "lots"},
+		{"hash from login.defs", "password required pam_unix.so rounds=65536", "ENCRYPT_METHOD SHA512\n", "65536"},
+		{"no hash at all", "password required pam_unix.so rounds=65536", "", "65536"},
+		{"none", "password required pam_unix.so sha512", "", ""},
+		// a pam_unix that never runs does not set the rounds of new passwords
+		{"unreached pam_unix", "password requisite pam_deny.so\npassword required pam_unix.so sha512 rounds=100000\npassword [success=1 default=ignore] pam_unix.so sha512 rounds=5000", "", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := hostfs.NewMemFS().AddFile("/etc/pam.d/passwd", tt.passwd+"\n", 0o644, 0, 0)
+			if tt.defs != "" {
+				m.AddFile("/etc/login.defs", tt.defs, 0o644, 0, 0)
+			}
+			p := pamFacts(t, m)
+			r, ok := p.Effective["password_rounds"]
+			if r.Value != tt.want || ok != (tt.want != "") {
+				t.Fatalf("password_rounds = %+v (%v), want %q", r, ok, tt.want)
+			}
+			if ok && (r.Source != "/etc/pam.d/passwd:1" || !r.Explicit) {
+				t.Errorf("source = %+v", r)
+			}
+		})
+	}
+}
+
+// The rounds come from the rounds= argument only: a credential on the same
+// line stays redacted and does not reach the effective settings.
+func TestPAMPasswordRoundsNoSecret(t *testing.T) {
+	m := hostfs.NewMemFS().AddFile("/etc/pam.d/passwd",
+		"password required pam_unix.so sha512 secret=PLANTEDROUNDS rounds=100000 key=PLANTEDKEY\n", 0o644, 0, 0)
+	p := pamFacts(t, m)
+	if r := p.Effective["password_rounds"]; r.Value != "100000" {
+		t.Errorf("password_rounds = %+v", r)
+	}
+	data, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "PLANTED") {
+		t.Errorf("a planted secret is in the facts: %s", data)
+	}
+}
+
 // su restricted by its permissions counts as restricted: only members of an
 // administrators' group can run it.
 func TestPAMSuPermissions(t *testing.T) {
@@ -622,6 +675,11 @@ func TestPAMPasswordHashUnreachedUnix(t *testing.T) {
 		{"pam_deny before pam_unix", "password requisite pam_deny.so\npassword required pam_unix.so sha512\n", false},
 		{"pam_unix then sss", "password required pam_unix.so sha512\npassword optional pam_sss.so\n", false},
 		{"reached without a hash option", "password required pam_unix.so\n", false},
+		// each pam_unix that runs stores the password again with its own options
+		{"two pam_unix, different hashes", "password required pam_unix.so sha512 rounds=100000\npassword required pam_unix.so yescrypt use_authtok\n", true},
+		{"two pam_unix, different rounds", "password required pam_unix.so sha512 rounds=100000\npassword required pam_unix.so sha512 rounds=5000 use_authtok\n", true},
+		{"two pam_unix, same options", "password required pam_unix.so sha512 rounds=100000\npassword required pam_unix.so sha512 rounds=100000 use_authtok\n", false},
+		{"second pam_unix skipped", "password [success=1 default=ignore] pam_unix.so sha512 rounds=100000\npassword required pam_unix.so yescrypt\n", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -630,8 +688,10 @@ func TestPAMPasswordHashUnreachedUnix(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := slices.Contains(f.Unknown, "effective.password_hash"); got != tt.unknown {
-				t.Errorf("unknown %v (%v), want %v", got, f.Unknown, tt.unknown)
+			for _, field := range []string{"effective.password_hash", "effective.password_rounds"} {
+				if got := slices.Contains(f.Unknown, field); got != tt.unknown {
+					t.Errorf("%s unknown %v (%v), want %v", field, got, f.Unknown, tt.unknown)
+				}
 			}
 		})
 	}

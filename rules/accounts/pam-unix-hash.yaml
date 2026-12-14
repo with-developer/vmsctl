@@ -1,0 +1,151 @@
+id: accounts.pam-unix-hash
+version: 1
+title: The pam_unix password line names the hash and rounds that the control requires
+title_ko: pam_unix의 password 줄이 점검 항목이 요구하는 해시와 반복 횟수를 지정함
+severity: medium
+description: >-
+  Checks that the pam_unix rule which sets new passwords in the passwd service's PAM stack names, as its own hashing option,
+  a hash that matches the regular expression `pattern` as a whole (for example sha512). The option counts only on the line
+  itself: a line without one, which falls back to ENCRYPT_METHOD in /etc/login.defs, fails. When the parameter `file` is
+  set, the line must also be in that file (for example /etc/pam.d/common-password). When `min_rounds` is set, the line must
+  also set `rounds=` to at least that number (pam_unix uses the last `rounds=` on the line, and so does this check). The
+  profile that uses this check says which hash, file and rounds. Only a profile sets the parameters.
+description_ko: >-
+  passwd 서비스의 PAM 스택에서 새 비밀번호를 정하는 pam_unix 줄이 자기 해시 옵션으로, 정규 표현식 `pattern`과 전체가 일치하는 해시(예:
+  sha512)를 지정하는지 확인합니다. 옵션은 그 줄에 있을 때만 인정합니다. 옵션이 없어 /etc/login.defs의 ENCRYPT_METHOD를 따르는 줄은
+  실패합니다. 매개변수 `file`을 정하면 그 줄이 그 파일(예: /etc/pam.d/common-password)에 있어야 합니다. `min_rounds`를 정하면 그 줄이
+  `rounds=`를 그 수 이상으로 정해야 하고, pam_unix가 쓰는 그 줄의 마지막 `rounds=`를 봅니다. 어느 해시, 파일, 반복
+  횟수로 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+rationale: >-
+  passwd hashes a new password with the options on pam_unix's line, which take precedence over login.defs: a control that
+  names the hash of stored passwords, or how many rounds make a guess slow, is met only when that line says so.
+rationale_ko: >-
+  passwd는 새 비밀번호를 pam_unix 줄의 옵션으로 해시하고, 이 옵션은 login.defs보다 우선합니다. 저장되는 비밀번호의 해시나, 추측을 느리게
+  만드는 반복 횟수를 정하는 점검 항목은 그 줄이 그렇게 정할 때만 충족됩니다.
+remediation: >-
+  Put the required hash option, and rounds if the control asks for them, on the pam_unix password line (for example
+  `password [success=1 default=ignore] pam_unix.so obscure sha512 rounds=100000` in /etc/pam.d/common-password) and remove
+  any other hashing option from it, then have users change their passwords so that the stored hashes are replaced.
+remediation_ko: >-
+  pam_unix의 password 줄에 요구하는 해시 옵션과, 점검 항목이 요구하면 반복 횟수를 넣고(예: /etc/pam.d/common-password의
+  `password [success=1 default=ignore] pam_unix.so obscure sha512 rounds=100000`) 그 줄의 다른 해시 옵션은 지우세요. 그다음
+  사용자가 비밀번호를 바꾸게 해서 저장된 해시를 새로 만드세요.
+applies: >-
+  params.pattern != ""
+params:
+  pattern: {type: string, default: "", description: "A regular expression the whole hash option must match, for example sha512"}
+  file: {type: string, default: "", description: "The PAM file the pam_unix line must be in, for example /etc/pam.d/common-password; empty for any"}
+  min_rounds: {type: string, default: "", description: "The fewest rounds= the line must set, a whole number; empty for no requirement"}
+failure: >-
+  The pam_unix password line does not name the hash, or the rounds, that the profile requires.
+expect: >-
+  "password_hash" in pam.effective &&
+  pam.effective.password_hash.explicit &&
+  (params.file == "" || pam.effective.password_hash.source.startsWith(params.file + ":")) &&
+  pam.effective.password_hash.value.matches("^(?:" + params.pattern + ")$") &&
+  (params.min_rounds == "" ||
+   ("password_rounds" in pam.effective &&
+    pam.effective.password_rounds.source == pam.effective.password_hash.source &&
+    pam.effective.password_rounds.value.matches("^[0-9]{1,9}$") &&
+    int(pam.effective.password_rounds.value) >= int(params.min_rounds)))
+tests:
+  - name: sha512 with enough rounds
+    params: {pattern: sha512, file: /etc/pam.d/common-password, min_rounds: "100000"}
+    facts:
+      pam:
+        effective:
+          password_hash: {value: sha512, explicit: true, source: "/etc/pam.d/common-password:26"}
+          password_rounds: {value: "100000", explicit: true, source: "/etc/pam.d/common-password:26"}
+    want: PASS
+  - name: no file or rounds named
+    params: {pattern: sha512}
+    facts:
+      pam: {effective: {password_hash: {value: sha512, explicit: true, source: "/etc/pam.d/system-auth:15"}}}
+    want: PASS
+  - name: yescrypt, the Ubuntu 22.04 default
+    params: {pattern: sha512, file: /etc/pam.d/common-password, min_rounds: "100000"}
+    facts:
+      pam: {effective: {password_hash: {value: yescrypt, explicit: true, source: "/etc/pam.d/common-password:25"}}}
+    want: FAIL
+  - name: sha512 without rounds
+    params: {pattern: sha512, file: /etc/pam.d/common-password, min_rounds: "100000"}
+    facts:
+      pam: {effective: {password_hash: {value: sha512, explicit: true, source: "/etc/pam.d/common-password:26"}}}
+    want: FAIL
+  - name: too few rounds
+    params: {pattern: sha512, file: /etc/pam.d/common-password, min_rounds: "100000"}
+    facts:
+      pam:
+        effective:
+          password_hash: {value: sha512, explicit: true, source: "/etc/pam.d/common-password:26"}
+          password_rounds: {value: "5000", explicit: true, source: "/etc/pam.d/common-password:26"}
+    want: FAIL
+  - name: rounds that are not a number
+    params: {pattern: sha512, file: /etc/pam.d/common-password, min_rounds: "100000"}
+    facts:
+      pam:
+        effective:
+          password_hash: {value: sha512, explicit: true, source: "/etc/pam.d/common-password:26"}
+          password_rounds: {value: "lots", explicit: true, source: "/etc/pam.d/common-password:26"}
+    want: FAIL
+  - name: rounds from another line do not count
+    params: {pattern: sha512, file: /etc/pam.d/common-password, min_rounds: "100000"}
+    facts:
+      pam:
+        effective:
+          password_hash: {value: sha512, explicit: true, source: "/etc/pam.d/common-password:26"}
+          password_rounds: {value: "100000", explicit: true, source: "/etc/pam.d/common-password:30"}
+    want: FAIL
+  - name: rounds too large to be a number
+    params: {pattern: sha512, file: /etc/pam.d/common-password, min_rounds: "100000"}
+    facts:
+      pam:
+        effective:
+          password_hash: {value: sha512, explicit: true, source: "/etc/pam.d/common-password:26"}
+          password_rounds: {value: "99999999999999999999", explicit: true, source: "/etc/pam.d/common-password:26"}
+    want: FAIL
+  - name: no option on the line, SHA512 from login.defs
+    params: {pattern: sha512, file: /etc/pam.d/common-password}
+    facts:
+      pam: {effective: {password_hash: {value: sha512, source: "/etc/login.defs:265 (ENCRYPT_METHOD, read by pam_unix)"}}}
+    want: FAIL
+  - name: the line is in another file
+    params: {pattern: sha512, file: /etc/pam.d/common-password}
+    facts:
+      pam: {effective: {password_hash: {value: sha512, explicit: true, source: "/etc/pam.d/passwd:3"}}}
+    want: FAIL
+  - name: a file whose name starts with the one named
+    params: {pattern: sha512, file: /etc/pam.d/common-password}
+    facts:
+      pam: {effective: {password_hash: {value: sha512, explicit: true, source: "/etc/pam.d/common-password-local:2"}}}
+    want: FAIL
+  - name: the pattern matches the whole option
+    params: {pattern: sha5, file: /etc/pam.d/common-password}
+    facts:
+      pam: {effective: {password_hash: {value: sha512, explicit: true, source: "/etc/pam.d/common-password:26"}}}
+    want: FAIL
+  - name: no pam_unix password line
+    input: absent
+    params: {pattern: sha512, file: /etc/pam.d/common-password, min_rounds: "100000"}
+    facts:
+      pam: {}
+    want: FAIL
+  - name: no hash named
+    facts:
+      pam: {effective: {password_hash: {value: sha512, explicit: true, source: "/etc/pam.d/common-password:26"}}}
+    want: NOT_APPLICABLE
+  - name: PAM incomplete
+    input: incomplete
+    incomplete: [pam]
+    params: {pattern: sha512, file: /etc/pam.d/common-password, min_rounds: "100000"}
+    facts:
+      pam:
+        effective:
+          password_hash: {value: sha512, explicit: true, source: "/etc/pam.d/common-password:26"}
+          password_rounds: {value: "100000", explicit: true, source: "/etc/pam.d/common-password:26"}
+    want: ERROR
+  - name: PAM unreadable
+    input: unavailable
+    unavailable: [pam]
+    params: {pattern: sha512, file: /etc/pam.d/common-password, min_rounds: "100000"}
+    want: ERROR

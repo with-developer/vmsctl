@@ -1889,7 +1889,7 @@ Checks the global PermitRootLogin setting of the OpenSSH server. On a live host 
 
 **Fix.** Set `PermitRootLogin no` in /etc/ssh/sshd_config (or a file it includes) and reload sshd. Administrators log in with their own accounts and use sudo or su.
 
-## stig-ubuntu2204 (revision 3)
+## stig-ubuntu2204 (revision 4)
 
 Canonical Ubuntu 22.04 LTS STIG (V2R8), the controls vmsctl checks
 
@@ -1929,6 +1929,7 @@ Canonical Ubuntu 22.04 LTS STIG (V2R8), the controls vmsctl checks
 | UBTU-22-611030 | medium | Passwords are checked against a dictionary (비밀번호를 사전 단어와 대조함) | [`accounts.pwquality-setting`](#accountspwquality-setting) |
 | UBTU-22-611035 | medium | A password has at least 15 characters (비밀번호가 15자 이상임) | [`accounts.password-min-length`](#accountspassword-min-length) |
 | UBTU-22-611040 | medium | A new password changes at least eight characters of the old one (새 비밀번호가 이전 비밀번호에서 8자 이상 바뀜) | [`accounts.pwquality-setting`](#accountspwquality-setting) |
+| UBTU-22-611055 | medium | pam_unix hashes new passwords with SHA-512 and at least 100,000 rounds (pam_unix가 새 비밀번호를 SHA-512로, 10만 번 이상 반복해 해시함) | [`accounts.pam-unix-hash`](#accountspam-unix-hash) |
 | UBTU-22-611065 | high | No account has an empty password (비밀번호가 비어 있는 계정이 없음) | [`accounts.no-empty-passwords`](#accountsno-empty-passwords) |
 | UBTU-22-611070 | medium | login.defs hashes new passwords with SHA-512 (login.defs가 새 비밀번호를 SHA-512로 해시하게 함) | [`accounts.login-defs-setting`](#accountslogin-defs-setting) |
 | UBTU-22-653010 | medium | The audit daemon is installed (감사 데몬(auditd)이 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
@@ -1997,6 +1998,22 @@ Lists the accounts whose password field in /etc/shadow is empty, which means no 
 **Why.** An account without a password lets anyone who can reach a login prompt, a console or su use it.
 
 **Fix.** Set a password for each listed account (`passwd user`), or lock it (`passwd -l user`). Remove `nullok` from the pam_unix lines in the PAM configuration so an empty password is refused.
+
+#### `accounts.pam-unix-hash`
+
+The pam_unix password line names the hash and rounds that the control requires (pam_unix의 password 줄이 점검 항목이 요구하는 해시와 반복 횟수를 지정함) — severity medium, evaluates an expression.
+
+Checks that the pam_unix rule which sets new passwords in the passwd service's PAM stack names, as its own hashing option, a hash that matches the regular expression `pattern` as a whole (for example sha512). The option counts only on the line itself: a line without one, which falls back to ENCRYPT_METHOD in /etc/login.defs, fails. When the parameter `file` is set, the line must also be in that file (for example /etc/pam.d/common-password). When `min_rounds` is set, the line must also set `rounds=` to at least that number (pam_unix uses the last `rounds=` on the line, and so does this check). The profile that uses this check says which hash, file and rounds. Only a profile sets the parameters.
+
+**Why.** passwd hashes a new password with the options on pam_unix's line, which take precedence over login.defs: a control that names the hash of stored passwords, or how many rounds make a guess slow, is met only when that line says so.
+
+**Fix.** Put the required hash option, and rounds if the control asks for them, on the pam_unix password line (for example `password [success=1 default=ignore] pam_unix.so obscure sha512 rounds=100000` in /etc/pam.d/common-password) and remove any other hashing option from it, then have users change their passwords so that the stored hashes are replaced.
+
+**Parameters.**
+
+- `file` (string, default ``): The PAM file the pam_unix line must be in, for example /etc/pam.d/common-password; empty for any
+- `min_rounds` (string, default ``): The fewest rounds= the line must set, a whole number; empty for no requirement
+- `pattern` (string, default ``): A regular expression the whole hash option must match, for example sha512
 
 #### `accounts.password-max-age`
 

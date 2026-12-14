@@ -7,7 +7,7 @@
 # calls, file ownership of system commands, smart cards, FIPS, a boot loader password, ...) is not checked yet, so this profile says nothing about it:
 # it is not a complete STIG assessment. See docs/stig.md.
 id: stig-ubuntu2204
-revision: 3
+revision: 4
 os: [ubuntu-22.04]
 standard_controls: 188
 title: Canonical Ubuntu 22.04 LTS STIG (V2R8), the controls vmsctl checks
@@ -269,6 +269,14 @@ controls:
     checks: [accounts.pwquality-setting]
     params:
       accounts.pwquality-setting: {setting: difok, min: "8"}
+  - id: UBTU-22-611055
+    title: pam_unix hashes new passwords with SHA-512 and at least 100,000 rounds
+    title_ko: pam_unix가 새 비밀번호를 SHA-512로, 10만 번 이상 반복해 해시함
+    severity: medium
+    area: accounts
+    checks: [accounts.pam-unix-hash]
+    params:
+      accounts.pam-unix-hash: {pattern: sha512, file: /etc/pam.d/common-password, min_rounds: "100000"}
   - id: UBTU-22-611065
     title: No account has an empty password
     title_ko: 비밀번호가 비어 있는 계정이 없음
