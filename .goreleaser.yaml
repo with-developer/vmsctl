@@ -58,15 +58,11 @@ nfpms:
     section: admin
     formats: [deb, rpm]
     bindir: /usr/bin
-    # The package replaces the one of the old name, and keeps a link under it for a while (ADR 0017): units, cron
-    # entries and CI that still say hostlint go on working, and the program says it is deprecated.
+    # The package replaces the one of the old name (ADR 0017), so an upgrade from it removes it; since v1.0.0 it
+    # no longer keeps a hostlint link.
     replaces: [hostlint]
-    provides: [hostlint]
     conflicts: [hostlint]
     contents:
-      - src: vmsctl
-        dst: /usr/bin/hostlint
-        type: symlink
       - src: LICENSE
         dst: /usr/share/doc/vmsctl/LICENSE
         file_info:

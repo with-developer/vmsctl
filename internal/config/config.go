@@ -78,48 +78,50 @@ type Waiver struct {
 }
 
 // Locations are searched in order when no file is named. Each place lists the name of the file there and, after
-// it, the name it had before the project was renamed (ADR 0017).
+// it, the name it had before the project was renamed (ADR 0017), which is no longer read.
 var Locations = [][]string{
 	{"vmsctl.yaml", "hostlint.yaml"},
 	{"/etc/vmsctl/vmsctl.yaml", "/etc/hostlint/hostlint.yaml"},
 }
 
-// LegacyName reports whether a configuration file has the name it had before the rename.
-func LegacyName(name string) bool { return path.Base(name) == "hostlint.yaml" }
-
 // Find returns the configuration file to use: explicit when given (it must
 // exist), else the first place of Locations that has one, else "". A place that
-// has both the new name and the old one uses the new one: the old file may be
-// there for hosts that still run a release before v0.27.0, which read only that
-// name.
+// has only the file's old name is an error: reading nothing would drop its
+// waivers, parameters and profile without a word. A place that has both names
+// uses the new one (the old file may be there for hosts that still run a release
+// before v0.27.0).
 func Find(explicit string) (string, error) {
-	path, _, err := FindNotes(explicit)
-	return path, err
-}
-
-// FindNotes is Find, and also the files it did not use because the new name of the same place won.
-func FindNotes(explicit string) (path string, unused []string, err error) {
 	if explicit != "" {
 		if _, err := os.Stat(explicit); err != nil {
-			return "", nil, fmt.Errorf("--config: %w", err)
+			return "", fmt.Errorf("--config: %w", err)
 		}
-		return explicit, nil, nil
+		return explicit, nil
+	}
+	exists := func(p string) (bool, error) {
+		switch _, err := os.Stat(p); {
+		case err == nil:
+			return true, nil
+		case errors.Is(err, fs.ErrNotExist):
+			return false, nil
+		default:
+			return false, err
+		}
 	}
 	for _, place := range Locations {
-		var found []string
-		for _, p := range place {
-			switch _, err := os.Stat(p); {
-			case err == nil:
-				found = append(found, p)
-			case !errors.Is(err, fs.ErrNotExist):
-				return "", nil, err
+		for i, p := range place {
+			found, err := exists(p)
+			if err != nil {
+				return "", err
+			}
+			switch {
+			case found && i == 0:
+				return p, nil
+			case found:
+				return "", fmt.Errorf("%s is no longer read since the project was renamed to vmsctl: rename it to %s", p, place[0])
 			}
 		}
-		if len(found) > 0 {
-			return found[0], found[1:], nil
-		}
 	}
-	return "", nil, nil
+	return "", nil
 }
 
 // maxFile is the largest configuration file.

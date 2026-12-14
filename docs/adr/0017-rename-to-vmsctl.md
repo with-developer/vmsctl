@@ -99,3 +99,14 @@ The container package `ghcr.io/with-developer/hostlint` (images up to 0.26.0) wa
 package of the repository. Pulling the old image name now fails; `ghcr.io/with-developer/vmsctl` is the only image. The other transition
 shims of this ADR (the `hostlint` link of the packages, the old environment variables and configuration file names) are unchanged.
 
+## Amendment (2026-12-14, the owner's decision)
+
+v1.0.0 drops the transition shims, so that 1.x does not carry them: the `hostlint` link of the packages and their
+`Provides: hostlint` (they still replace and conflict with the old package, so an upgrade from it removes it), the warning of
+a binary run under that name, the old environment variables, the configuration file names `hostlint.yaml` and
+`/etc/hostlint/hostlint.yaml`, the default database name `hostlint-server.db` and the pack key `requires_hostlint`. None
+of them is dropped without a word: a leftover configuration file, database or pack key stops vmsctl with the new name to
+use, so does a leftover variable in the commands that would read it, and `install.sh` points out a leftover binary without touching it.
+What is spoken between programs or stored stays as it is: the `X-Hostlint-*` headers, the signature domain, host IDs,
+the token prefixes, and `hostlint` as a tool name the result schema accepts. The dashboard's `localStorage` keys stay
+for the reason given above.

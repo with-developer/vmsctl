@@ -227,24 +227,20 @@ func TestFind(t *testing.T) {
 	}
 }
 
-// The old name of the file is still found; when a place has both names, the new one is used and the old one is reported.
+// A place that has only the file's old name stops the scan with the new name to use; with both, the new one is used.
 func TestFindOldName(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
 	defer func(l [][]string) { Locations = l }(Locations)
 	Locations = [][]string{{"vmsctl.yaml", "hostlint.yaml"}, {filepath.Join(dir, "etc.yaml")}}
+	write(t, dir, "etc.yaml", valid, 0o644)
 	write(t, dir, "hostlint.yaml", valid, 0o644)
-	p, err := Find("")
-	if err != nil || p != "hostlint.yaml" || !LegacyName(p) {
-		t.Errorf("old name: %q, %v", p, err)
+	if p, err := Find(""); err == nil || !strings.Contains(err.Error(), "rename it to vmsctl.yaml") {
+		t.Errorf("only the old name: %q, %v", p, err)
 	}
 	write(t, dir, "vmsctl.yaml", valid, 0o644)
-	p, unused, err := FindNotes("")
-	if err != nil || p != "vmsctl.yaml" || len(unused) != 1 || unused[0] != "hostlint.yaml" {
-		t.Errorf("both names: %q, unused %v, %v", p, unused, err)
-	}
-	if LegacyName("/etc/vmsctl/vmsctl.yaml") {
-		t.Error("the new name counts as the old one")
+	if p, err := Find(""); err != nil || p != "vmsctl.yaml" {
+		t.Errorf("both names: %q, %v", p, err)
 	}
 }
 
