@@ -140,6 +140,9 @@ types, so a misspelled field is an error.
 - Code, comments, commits and issues are in English. User-facing documents (README, guides) have
   a Korean translation next to them (`*.ko.md`), updated in the same pull request.
 - New dependencies need a reason in the pull request; the standard library is preferred.
+- Commands, flags, exit codes, the JSON result, `vmsctl.yaml`, the pack format, `/api/v1` and the IDs
+  of checks and controls are promised for all of 1.x ([docs/compatibility.md](docs/compatibility.md)):
+  a change that breaks one waits for 2.0, and is deprecated first.
 - `make test lint` must pass; CI runs the same plus builds for linux/amd64 and linux/arm64 and
   govulncheck.
 

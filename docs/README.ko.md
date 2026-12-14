@@ -1,4 +1,4 @@
-<!-- translated from docs/README.md @ 46957b4 -->
+<!-- translated from docs/README.md @ 80dd082 -->
 # vmsctl 문서
 
 [English](README.md)
@@ -24,6 +24,7 @@
 - [규칙과 프로파일](rules.ko.md): 모든 점검과 점검 항목이 무엇을 보고, 왜 중요하고, 어떻게 고치는지(영어판: [rules.md](rules.md))
 - [사실(facts)](facts.md): 수집기가 읽는 것. 직접 점검을 만들 때 참고(영어)
 - [결과 스키마](../schema/result-v1.schema.json): JSON 결과와 [올바른 예시](../schema/result-v1.example.json)
+- [호환성 약속](compatibility.ko.md): 1.x 동안 바뀌지 않는 것과 어느 릴리스에서든 바뀔 수 있는 것
 
 ## 프로젝트에 대해
 

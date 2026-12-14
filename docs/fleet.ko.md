@@ -1,9 +1,9 @@
-<!-- translated from docs/fleet.md @ fc758e0 -->
+<!-- translated from docs/fleet.md @ 80dd082 -->
 # 서버로 모아 보기
 
 > 설계는 [ADR 0010](adr/0010-fleet-server-and-dashboard.md)에 있습니다. 호스트가 결과를 보내고, 서버가 저장해 두었다가 조회
-> 요청에 답하며 대시보드도 제공합니다. v1.0 전에는 API와 데이터베이스 스키마가 마이너 릴리스에서 바뀔 수 있고, 바뀌면
-> 릴리스 노트에 적습니다.
+> 요청에 답하며 대시보드도 제공합니다. 1.x 동안 바뀌지 않는 것(`/api/v1` API, 에이전트와 서버가 주고받는 방식, 토큰)은
+> [호환성 약속](compatibility.ko.md#서버-api)에 있습니다.
 
 호스트가 스스로 스캔하고 결과를 서버로 **보냅니다(push)**. 서버가 호스트에 접속하는 일은 없습니다. 서버는
 호스트가 스캔하게 만들 수도, 호스트에서 무언가를 실행하거나 읽을 수도 없습니다.
@@ -312,6 +312,10 @@ curl --cacert tls.crt -H "Authorization: Bearer hlt_api_..." https://vmsctl.exam
 | `GET /api/v1/hosts/ID` | 호스트 하나의 최신 점검 항목과 이력 |
 | `GET /api/v1/scans/ID` | 저장된 결과를 받은 그대로. `?format=csv`를 붙이면 `vmsctl scan --format csv`와 같은 스프레드시트용 CSV 보고서(대시보드의 호스트 이력 화면에서 내려받을 수 있습니다) |
 | `GET /api/v1/diff?old=ID&new=ID` | 두 스캔 사이에서 바뀐 것(`vmsctl diff`와 같습니다) |
+
+이 응답들의 상태와 개수는 서버가 판단한 값입니다. 나중 릴리스에서 서버에 등록한 예외를 적용하게 되면, 호스트가 `FAIL`로
+보낸 점검 항목이 여기서는 `WAIVED`로 보일 수 있습니다. `GET /api/v1/scans/ID`는 그와 상관없이 언제나 호스트가 보낸 문서를
+그대로 돌려줍니다.
 
 **감사용 보고서.** `vmsctl report --server`는 읽기 토큰으로 서버에 있는 모든 호스트의 최신 결과를 받아
 `vmsctl report`의 HTML 보고서를 만듭니다. 네트워크 요청을 하지 않는 파일 하나라서 그대로 전달하거나 보관할 수 있습니다.

@@ -125,8 +125,11 @@ is what is parsed. Running `sudo vmsctl scan --pack ./pack` over files of anothe
 CI workspace of another user, and a Kubernetes ConfigMap (a farm of links) are refused for that reason: copy the pack
 to a place you own.
 
-## The format is not frozen
+## The format is stable from v1.0
 
-Before v1.0 the format of checks and the facts they read can change in a minor release; the release notes
-say when a pack has to change. `requires_vmsctl` keeps a pack from running on a release that is too old. Before v0.27.0
+From v1.0 the pack format (`format: 1`), the keys of checks and profiles, the expressions and the facts of the
+[fact reference](facts.md) stay compatible for all of 1.x: a pack that works with one 1.x release works with every
+later one. [Compatibility](compatibility.md#policy-packs) says what may still be added and what waits for 2.0.
+Before v1.0 they could change in a minor release. `requires_vmsctl` keeps a pack from running on a release that is
+too old, such as one without a fact the pack reads. Before v0.27.0
 the key was `requires_hostlint`; since v1.0.0 a manifest that has it is refused, with the new key to use.

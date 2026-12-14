@@ -1,8 +1,8 @@
 # Fleet server
 
 > [ADR 0010](adr/0010-fleet-server-and-dashboard.md) has the design: hosts push results, the server stores them,
-> answers read requests and serves the dashboard. Before v1.0 the API and the database schema can still change in a
-> minor release; the release notes say so.
+> answers read requests and serves the dashboard. What stays the same across 1.x (the API under `/api/v1`, the
+> agent's protocol, tokens) is in [compatibility.md](compatibility.md#the-server-api).
 
 Hosts scan themselves and **push** the result to a server. The server never connects to a host:
 it cannot make one scan, run anything or read anything there.
@@ -277,6 +277,10 @@ curl --cacert tls.crt -H "Authorization: Bearer hlt_api_..." https://vmsctl.exam
 | `GET /api/v1/hosts/ID` | One host: its latest controls and its history |
 | `GET /api/v1/scans/ID` | A stored result, exactly as received; with `?format=csv`, the CSV report of `vmsctl scan --format csv` for a spreadsheet (the dashboard offers it in the history of a host) |
 | `GET /api/v1/diff?old=ID&new=ID` | What changed between two scans, as `vmsctl diff` |
+
+The statuses and counts of these answers are the server's verdict: a later release may apply waivers registered on the
+server, so a control that a host reported as `FAIL` can read `WAIVED` here, while `GET /api/v1/scans/ID` always returns
+the document the host sent.
 
 **A report for an auditor.** `vmsctl report --server` makes the HTML report of `vmsctl report` from the latest result of
 every host of the server, with a read token: one file that makes no network requests, to hand over or archive.
