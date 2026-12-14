@@ -1889,7 +1889,7 @@ Checks the global PermitRootLogin setting of the OpenSSH server. On a live host 
 
 **Fix.** Set `PermitRootLogin no` in /etc/ssh/sshd_config (or a file it includes) and reload sshd. Administrators log in with their own accounts and use sudo or su.
 
-## stig-ubuntu2204 (revision 2)
+## stig-ubuntu2204 (revision 3)
 
 Canonical Ubuntu 22.04 LTS STIG (V2R8), the controls vmsctl checks
 
@@ -1912,15 +1912,25 @@ Canonical Ubuntu 22.04 LTS STIG (V2R8), the controls vmsctl checks
 | UBTU-22-255010 | high | The SSH server is installed (SSH 서버가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
 | UBTU-22-255015 | high | The SSH service starts at boot (SSH 서비스가 부팅할 때 시작함) | [`services.unit-enabled`](#servicesunit-enabled) |
 | UBTU-22-255025 | high | SSH allows no empty passwords and no user environment (SSH가 빈 비밀번호와 사용자 환경 변수를 허용하지 않음) | [`ssh.permit-empty-passwords`](#sshpermit-empty-passwords), [`ssh.permit-user-environment`](#sshpermit-user-environment) |
+| UBTU-22-255030 | medium | SSH closes a connection after one unanswered check of its client (SSH가 클라이언트 확인에 한 번 응답이 없으면 연결을 끊음) | [`ssh.client-alive`](#sshclient-alive) |
+| UBTU-22-255035 | medium | SSH closes a connection whose client went silent within 10 minutes (SSH가 응답 없는 클라이언트의 연결을 10분 안에 끊음) | [`ssh.client-alive`](#sshclient-alive) |
 | UBTU-22-255040 | high | SSH does not forward X11 (SSH가 X11을 전달하지 않음) | [`ssh.x11-forwarding`](#sshx11-forwarding) |
 | UBTU-22-411010 | medium | The root account is locked (root 계정이 잠겨 있음) | [`accounts.root-locked`](#accountsroot-locked) |
 | UBTU-22-411015 | medium | Every account has its own UID (계정마다 고유한 UID를 가짐) | [`accounts.unique-uids`](#accountsunique-uids) |
 | UBTU-22-411025 | medium | A password cannot be changed again within a day (비밀번호를 하루 안에 다시 바꿀 수 없음) | [`accounts.password-min-age`](#accountspassword-min-age) |
 | UBTU-22-411030 | medium | A password expires after 60 days (비밀번호가 60일 뒤에 만료됨) | [`accounts.password-max-age`](#accountspassword-max-age) |
 | UBTU-22-412030 | medium | An idle shell session ends after 15 minutes (유휴 셸 세션이 15분 뒤에 끝남) | [`accounts.session-timeout-set`](#accountssession-timeout-set), [`accounts.session-timeout-value`](#accountssession-timeout-value) |
+| UBTU-22-412035 | medium | login.defs sets the default umask to 077 (login.defs의 기본 umask가 077임) | [`accounts.login-defs-setting`](#accountslogin-defs-setting) |
 | UBTU-22-431010 | medium | AppArmor is installed (AppArmor가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
+| UBTU-22-611010 | medium | A password has an upper-case letter (비밀번호에 대문자가 있음) | [`accounts.pwquality-setting`](#accountspwquality-setting) |
+| UBTU-22-611015 | medium | A password has a lower-case letter (비밀번호에 소문자가 있음) | [`accounts.pwquality-setting`](#accountspwquality-setting) |
+| UBTU-22-611020 | medium | A password has a digit (비밀번호에 숫자가 있음) | [`accounts.pwquality-setting`](#accountspwquality-setting) |
+| UBTU-22-611025 | medium | A password has a special character (비밀번호에 특수문자가 있음) | [`accounts.pwquality-setting`](#accountspwquality-setting) |
+| UBTU-22-611030 | medium | Passwords are checked against a dictionary (비밀번호를 사전 단어와 대조함) | [`accounts.pwquality-setting`](#accountspwquality-setting) |
 | UBTU-22-611035 | medium | A password has at least 15 characters (비밀번호가 15자 이상임) | [`accounts.password-min-length`](#accountspassword-min-length) |
+| UBTU-22-611040 | medium | A new password changes at least eight characters of the old one (새 비밀번호가 이전 비밀번호에서 8자 이상 바뀜) | [`accounts.pwquality-setting`](#accountspwquality-setting) |
 | UBTU-22-611065 | high | No account has an empty password (비밀번호가 비어 있는 계정이 없음) | [`accounts.no-empty-passwords`](#accountsno-empty-passwords) |
+| UBTU-22-611070 | medium | login.defs hashes new passwords with SHA-512 (login.defs가 새 비밀번호를 SHA-512로 해시하게 함) | [`accounts.login-defs-setting`](#accountslogin-defs-setting) |
 | UBTU-22-653010 | medium | The audit daemon is installed (감사 데몬(auditd)이 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
 | UBTU-22-654010 | medium | Every use of apparmor_parser is audited (apparmor_parser 명령을 쓸 때마다 감사 기록을 남김) | [`audit.command-audited`](#auditcommand-audited) |
 | UBTU-22-654015 | medium | Every use of chacl is audited (chacl 명령을 쓸 때마다 감사 기록을 남김) | [`audit.command-audited`](#auditcommand-audited) |
@@ -1962,6 +1972,21 @@ Canonical Ubuntu 22.04 LTS STIG (V2R8), the controls vmsctl checks
 | UBTU-22-654235 | medium | Changes to /var/log/sudo.log are audited (/var/log/sudo.log의 변경을 감사 기록에 남김) | [`audit.path-audited`](#auditpath-audited) |
 
 ### Checks
+
+#### `accounts.login-defs-setting`
+
+A login.defs setting that the control names has the required value (점검 항목이 정한 login.defs 설정값이 요구하는 값임) — severity medium, evaluates an expression.
+
+Checks that the setting of /etc/login.defs named by the parameter `setting` (such as UMASK or ENCRYPT_METHOD) matches the regular expression `pattern` as a whole. The value is the one shadow-utils uses: the setting in the file, or its documented default where the file does not set it; a setting that is not set and has no known default fails. The profile that uses this check says which setting and value. Only a profile sets the parameters.
+
+**Why.** shadow-utils takes the defaults for new accounts, new files and new passwords from login.defs: a control that fixes one of them is met only when the file says so.
+
+**Fix.** Set the setting to the required value in /etc/login.defs (for example `UMASK 077` or `ENCRYPT_METHOD SHA512`).
+
+**Parameters.**
+
+- `pattern` (string, default ``): A regular expression the whole value must match, for example 0+77
+- `setting` (string, default ``): The login.defs setting, for example UMASK
 
 #### `accounts.no-empty-passwords`
 
@@ -2014,6 +2039,22 @@ Checks that the passwd service's PAM stack enforces password quality (pam_pwqual
 **Parameters.**
 
 - `min_length` (int, default `8`, higher is stricter): Minimum password length
+
+#### `accounts.pwquality-setting`
+
+A password quality setting that the control names is in range (점검 항목이 정한 비밀번호 품질 설정값이 범위 안에 있음) — severity medium, evaluates an expression.
+
+Checks that pam_pwquality checks new passwords in the passwd service's PAM stack, not in warning-only mode, and that its setting named by the parameter `setting` (such as ucredit or difok) is a whole number from `min` to `max` (either may be left empty for no bound). The value is the one libpwquality uses: from pwquality.conf, a file in pwquality.conf.d, an argument on the PAM line, or its documented default; a setting that is not set and has no known default fails. The profile that uses this check says which setting and range. Only a profile sets the parameters.
+
+**Why.** A control that asks for a particular password rule, such as a character class or a number of changed characters, is met only when libpwquality enforces that rule.
+
+**Fix.** Set the setting to a value within the range in /etc/security/pwquality.conf (for example `ucredit = -1` or `difok = 8`), keep pam_pwquality in the password stack (pam-auth-update, authselect), and do not set `enforcing = 0`.
+
+**Parameters.**
+
+- `max` (string, default ``): The largest value allowed, a whole number; empty for no upper bound
+- `min` (string, default ``): The smallest value allowed, a whole number; empty for no lower bound
+- `setting` (string, default ``): The pwquality setting, for example ucredit
 
 #### `accounts.root-locked`
 
@@ -2153,6 +2194,21 @@ Checks that the systemd unit named by the parameter `unit` (such as ctrl-alt-del
 **Parameters.**
 
 - `unit` (string, default ``): The systemd unit that must be masked, for example ctrl-alt-del.target
+
+#### `ssh.client-alive`
+
+SSH closes a connection whose client has gone away (SSH가 사라진 클라이언트의 연결을 끊음) — severity medium, evaluates an expression.
+
+Checks two settings of the OpenSSH server together: ClientAliveInterval, how many seconds of silence from the client pass before the server asks whether it is still there, must be from 1 to `max_seconds`; and ClientAliveCountMax, how many of those questions may go unanswered before the server closes the connection, must be from 1 to `max_count`. Only both together make the server close a dead connection: the OpenSSH defaults (an interval of 0, which never asks, and a count of 3) do not, and a count of 0 never closes it (OpenSSH 8.2 and later; older versions closed at the first unanswered question, and a count of 0 fails here too: 1 means the same on every version). The defaults are the same in every OpenSSH version, so a setting the files do not make is taken as its default. On a live host the effective values come from `sshd -T`; in the files a value with a unit (`5m`) cannot be read and the check reports ERROR. A Match block that changes either setting for some users is not looked at.
+
+**Why.** A connection whose client went away (a dropped network, a crashed or suspended machine) otherwise stays open on the server with its session, resources and locks. This does not end a session at a terminal that is still running and left unattended: its client keeps answering. That is the shell's idle timeout (TMOUT, accounts.session-timeout-set).
+
+**Fix.** Set `ClientAliveInterval 300` and `ClientAliveCountMax 3` (or other values within the limits; their product is how long a dead connection lasts, here 15 minutes) in /etc/ssh/sshd_config (or a file it includes), and reload sshd.
+
+**Parameters.**
+
+- `max_count` (int, default `3`, lower is stricter): Unanswered checks before the server closes the connection
+- `max_seconds` (int, default `900`, lower is stricter): Longest silence in seconds before the server checks the client
 
 #### `ssh.permit-empty-passwords`
 

@@ -2,10 +2,12 @@ package engine_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/with-developer/vmsctl/internal/collect"
 	"github.com/with-developer/vmsctl/internal/engine"
+	"github.com/with-developer/vmsctl/internal/hostfs"
 	"github.com/with-developer/vmsctl/profiles"
 	"github.com/with-developer/vmsctl/rules"
 )
@@ -75,4 +77,26 @@ func TestNoFileCheckPassesWithUnreadableDirectories(t *testing.T) {
 		t.Error("no file check ran")
 	}
 	t.Logf("%d file checks", ran)
+}
+
+// A check that several controls of a profile use with different bounds takes them from the profile only: a configuration
+// that tightened one control's bound would change the others' too (one uses max -1, another max 1).
+func TestProfileOnlyBoundsCannotBeOverridden(t *testing.T) {
+	content, err := engine.Load(rules.FS, profiles.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := engine.New(content, collect.All()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"min", "max"} {
+		_, err := e.Scan(context.Background(), hostfs.NewTestHost(hostfs.NewMemFS(), nil, false), engine.Options{
+			Profile: "stig-ubuntu2204",
+			Params:  map[string]map[string]any{"accounts.pwquality-setting": {name: -2}},
+		})
+		if err == nil || !strings.Contains(err.Error(), "can only be set by the profile") {
+			t.Errorf("overriding %s: %v; want it refused", name, err)
+		}
+	}
 }

@@ -7,7 +7,7 @@
 # calls, file ownership of system commands, smart cards, FIPS, a boot loader password, ...) is not checked yet, so this profile says nothing about it:
 # it is not a complete STIG assessment. See docs/stig.md.
 id: stig-ubuntu2204
-revision: 2
+revision: 3
 os: [ubuntu-22.04]
 standard_controls: 188
 title: Canonical Ubuntu 22.04 LTS STIG (V2R8), the controls vmsctl checks
@@ -139,6 +139,22 @@ controls:
     severity: high
     area: services
     checks: [ssh.permit-empty-passwords, ssh.permit-user-environment]
+  - id: UBTU-22-255030
+    title: SSH closes a connection after one unanswered check of its client
+    title_ko: SSH가 클라이언트 확인에 한 번 응답이 없으면 연결을 끊음
+    severity: medium
+    area: services
+    checks: [ssh.client-alive]
+    params:
+      ssh.client-alive: {max_seconds: 600, max_count: 1}
+  - id: UBTU-22-255035
+    title: SSH closes a connection whose client went silent within 10 minutes
+    title_ko: SSH가 응답 없는 클라이언트의 연결을 10분 안에 끊음
+    severity: medium
+    area: services
+    checks: [ssh.client-alive]
+    params:
+      ssh.client-alive: {max_seconds: 600, max_count: 1}
   - id: UBTU-22-255040
     title: SSH does not forward X11
     title_ko: SSH가 X11을 전달하지 않음
@@ -181,6 +197,14 @@ controls:
     checks: [accounts.session-timeout-set, accounts.session-timeout-value]
     params:
       accounts.session-timeout-value: {max_seconds: 900}
+  - id: UBTU-22-412035
+    title: login.defs sets the default umask to 077
+    title_ko: login.defs의 기본 umask가 077임
+    severity: medium
+    area: files
+    checks: [accounts.login-defs-setting]
+    params:
+      accounts.login-defs-setting: {setting: UMASK, pattern: "0+77"}
   - id: UBTU-22-431010
     title: AppArmor is installed
     title_ko: AppArmor가 설치되어 있음
@@ -189,6 +213,46 @@ controls:
     checks: [packages.installed]
     params:
       packages.installed: {package: apparmor}
+  - id: UBTU-22-611010
+    title: A password has an upper-case letter
+    title_ko: 비밀번호에 대문자가 있음
+    severity: medium
+    area: accounts
+    checks: [accounts.pwquality-setting]
+    params:
+      accounts.pwquality-setting: {setting: ucredit, max: "-1"}
+  - id: UBTU-22-611015
+    title: A password has a lower-case letter
+    title_ko: 비밀번호에 소문자가 있음
+    severity: medium
+    area: accounts
+    checks: [accounts.pwquality-setting]
+    params:
+      accounts.pwquality-setting: {setting: lcredit, max: "-1"}
+  - id: UBTU-22-611020
+    title: A password has a digit
+    title_ko: 비밀번호에 숫자가 있음
+    severity: medium
+    area: accounts
+    checks: [accounts.pwquality-setting]
+    params:
+      accounts.pwquality-setting: {setting: dcredit, max: "-1"}
+  - id: UBTU-22-611025
+    title: A password has a special character
+    title_ko: 비밀번호에 특수문자가 있음
+    severity: medium
+    area: accounts
+    checks: [accounts.pwquality-setting]
+    params:
+      accounts.pwquality-setting: {setting: ocredit, max: "-1"}
+  - id: UBTU-22-611030
+    title: Passwords are checked against a dictionary
+    title_ko: 비밀번호를 사전 단어와 대조함
+    severity: medium
+    area: accounts
+    checks: [accounts.pwquality-setting]
+    params:
+      accounts.pwquality-setting: {setting: dictcheck, min: "1", max: "1"}
   - id: UBTU-22-611035
     title: A password has at least 15 characters
     title_ko: 비밀번호가 15자 이상임
@@ -197,12 +261,28 @@ controls:
     checks: [accounts.password-min-length]
     params:
       accounts.password-min-length: {min_length: 15}
+  - id: UBTU-22-611040
+    title: A new password changes at least eight characters of the old one
+    title_ko: 새 비밀번호가 이전 비밀번호에서 8자 이상 바뀜
+    severity: medium
+    area: accounts
+    checks: [accounts.pwquality-setting]
+    params:
+      accounts.pwquality-setting: {setting: difok, min: "8"}
   - id: UBTU-22-611065
     title: No account has an empty password
     title_ko: 비밀번호가 비어 있는 계정이 없음
     severity: high
     area: accounts
     checks: [accounts.no-empty-passwords]
+  - id: UBTU-22-611070
+    title: login.defs hashes new passwords with SHA-512
+    title_ko: login.defs가 새 비밀번호를 SHA-512로 해시하게 함
+    severity: medium
+    area: accounts
+    checks: [accounts.login-defs-setting]
+    params:
+      accounts.login-defs-setting: {setting: ENCRYPT_METHOD, pattern: SHA512}
   - id: UBTU-22-653010
     title: The audit daemon is installed
     title_ko: 감사 데몬(auditd)이 설치되어 있음

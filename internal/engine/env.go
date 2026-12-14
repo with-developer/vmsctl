@@ -240,6 +240,10 @@ type factPath struct {
 	// mapKey is true when a step selects a map key, which the host may not
 	// have; selecting the path then fails.
 	mapKey bool
+	// param is the string parameter (e.g. "params.setting") whose value is the
+	// key of a step, as in settings[params.setting]; the evidence shows the
+	// value in its place.
+	param string
 }
 
 // factPaths returns the distinct fact paths an expression reads, sorted,
@@ -270,13 +274,25 @@ func factPaths(p *program, known map[string]Collector) []factPath {
 				// whether it was set explicitly.
 				return base, ok
 			}
-			return factPath{base.path + "." + sel.FieldName(), base.mapKey || isMap(sel.Operand())}, ok
+			return factPath{base.path + "." + sel.FieldName(), base.mapKey || isMap(sel.Operand()), base.param}, ok
 		case celast.CallKind:
 			call := e.AsCall()
 			if call.FunctionName() == "_[_]" && len(call.Args()) == 2 && call.Args()[1].Kind() == celast.LiteralKind {
 				if s, isStr := call.Args()[1].AsLiteral().Value().(string); isStr {
 					base, ok := walk(call.Args()[0])
-					return factPath{base.path + "[" + strconv.Quote(s) + "]", base.mapKey || isMap(call.Args()[0])}, ok
+					return factPath{base.path + "[" + strconv.Quote(s) + "]", base.mapKey || isMap(call.Args()[0]), base.param}, ok
+				}
+			}
+			if call.FunctionName() == "_[_]" && len(call.Args()) == 2 && isMap(call.Args()[0]) {
+				// A key named by a string parameter: a profile says which.
+				key := call.Args()[1]
+				if ref, found := ast.ReferenceMap()[key.ID()]; found && strings.HasPrefix(ref.Name, "params.") &&
+					ast.GetType(key.ID()).Kind() == types.StringKind {
+					base, ok := walk(call.Args()[0])
+					if base.param != "" {
+						return factPath{}, false
+					}
+					return factPath{base.path + "[" + ref.Name + "]", true, ref.Name}, ok
 				}
 			}
 		default:
