@@ -43,7 +43,7 @@ each (`.github/workflows/fuzz.yml`); CI's test job runs only their seed corpus.
 
 | Path | Purpose |
 |---|---|
-| `cmd/vmsctl/` | Binary entrypoint (signals, exit code) |
+| `cmd/vmsctl/` | Binary entrypoint (signals, exit code), and the command documentation shown on pkg.go.dev (`doc.go`; a test keeps its commands and example flags in step with the CLI) |
 | `internal/cli/` | Command definitions (Cobra) |
 | `internal/version/` | Build information |
 | `internal/engine/` | Rule loading, evaluation, result model |
