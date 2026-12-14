@@ -57,6 +57,11 @@ export function addDays(day: string, n: number): string {
   return utcDay(d);
 }
 
+/** Whether a host's revision (and, for a pack's profile, digest) can go in a waiver: a result can carry anything. */
+export function usableProfile(profile: string, revision: number, digest: string): boolean {
+  return Number.isSafeInteger(revision) && revision >= 1 && (!profile.startsWith(PACK_PREFIX) || DIGEST.test(digest));
+}
+
 function realDay(s: string): boolean {
   const m = DAY.exec(s);
   if (!m) return false;
@@ -69,7 +74,8 @@ function realDay(s: string): boolean {
  * than the file), and the noncharacters YAML refuses. */
 const ESCAPED = /[\p{Cc}\p{Cf}\u2028\u2029\ufffe\uffff]/u;
 
-/** s as a double-quoted YAML string: nothing in it can end the string or the line. A lone surrogate (not text) becomes U+FFFD. */
+/** s as a double-quoted YAML string: nothing in it can end the string or the line. An escape is \u and four hex digits, or \U and eight
+ * above U+FFFF (YAML reads exactly that many). A lone surrogate (not text) becomes U+FFFD. */
 export function quote(s: string): string {
   let out = '"';
   for (const ch of s) {
@@ -77,7 +83,7 @@ export function quote(s: string): string {
     if (cp >= 0xd800 && cp <= 0xdfff) out += "\ufffd";
     else if (ch === "\\") out += "\\\\";
     else if (ch === '"') out += '\\"';
-    else if (ESCAPED.test(ch)) out += `\\u${cp.toString(16).padStart(4, "0")}`;
+    else if (ESCAPED.test(ch)) out += cp > 0xffff ? `\\U${cp.toString(16).padStart(8, "0")}` : `\\u${cp.toString(16).padStart(4, "0")}`;
     else out += ch;
   }
   return `${out}"`;
@@ -90,9 +96,9 @@ export function literalHost(name: string): string {
 
 /**
  * The waivers to add to vmsctl.yaml: one per profile revision (and digest, for a pack's profile) among the hosts, each limited to its
- * hosts by name. today is YYYY-MM-DD (UTC). Returns the problems instead when there are any.
+ * hosts by name, and how many waivers that is. today is YYYY-MM-DD (UTC). Returns the problems instead when there are any.
  */
-export function waiverYaml(req: WaiverRequest, today: string): { yaml: string; problems: [] } | { yaml: null; problems: WaiverProblem[] } {
+export function waiverYaml(req: WaiverRequest, today: string): { yaml: string; waivers: number; problems: [] } | { yaml: null; problems: WaiverProblem[] } {
   const problems = new Set<WaiverProblem>();
   const reason = cleanReason(req.reason);
   if (!reason) problems.add("reason");
@@ -124,5 +130,5 @@ export function waiverYaml(req: WaiverRequest, today: string): { yaml: string; p
     lines.push(`    reason: ${quote(reason)}`, `    expires: ${quote(req.expires)}`, "    hosts:");
     for (const name of [...g.hosts].sort()) lines.push(`      - ${quote(literalHost(name))}`);
   }
-  return { yaml: `${lines.join("\n")}\n`, problems: [] };
+  return { yaml: `${lines.join("\n")}\n`, waivers: ordered.length, problems: [] };
 }

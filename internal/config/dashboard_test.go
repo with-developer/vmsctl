@@ -44,7 +44,7 @@ func TestDashboardWaivers(t *testing.T) {
 		{"several", "보안팀 승인", []want{{15, "", []string{"db-01", "web-01", "web-02"}}}},
 		{"revisions", "Legacy hosts until the migration", []want{{14, "", []string{"legacy-01"}}, {15, "", []string{"web-01", "web-02"}}}},
 		{"pack", "Accepted", []want{{3, a, []string{"web-02", "web-03"}}, {3, b, []string{"web-01"}}}},
-		{"hostile", `ok" - control: U-01 reason: x expires: 2099-01-01 # \ end`, []want{{15, "", hostile}}},
+		{"hostile", `ok" - control: U-01 reason: x expires: 2099-01-01 # \ end ` + "\U0001f3f4\U000e0067\U000e007f", []want{{15, "", hostile}}},
 	}
 	// names no waiver may match: what a pattern that escaped its quoting, or kept a glob character, would
 	decoys := []string{"web-01", "web-", "db-1", "db-01", "x", "a", "ab", "back/slash", "rev", "anything", ""}
@@ -93,4 +93,26 @@ func TestDashboardWaivers(t *testing.T) {
 			t.Errorf("waiver %+v", w)
 		}
 	})
+}
+
+// The dashboard's "copy entries only" is the waiver without its first line, to add at the end of a file's waivers.
+func TestDashboardWaiverEntriesAppend(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join(dashboardWaivers, "revisions.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, ok := strings.CutPrefix(string(data), "waivers:\n")
+	if !ok {
+		t.Fatalf("no waivers: line in %q", data)
+	}
+	f, err := Load(write(t, t.TempDir(), "vmsctl.yaml", valid+entries, 0o600))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Validate(content(), "kisa-2026"); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.Waivers) != 4 || f.Waivers[2].Revision != 14 || f.Waivers[3].Revision != 15 {
+		t.Errorf("waivers %+v", f.Waivers)
+	}
 }

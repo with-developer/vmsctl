@@ -356,10 +356,11 @@ table.matrix .cell:hover { outline: 2px solid var(--text); outline-offset: 0; }
 .waiver-fields label { display: grid; gap: .3rem; font-size: .85rem; font-weight: 520; }
 .waiver-open { margin: .8rem 0 0; }
 .waiver .command { align-items: flex-start; }
+.waiver-copy { display: grid; gap: .4rem; }
 @media (max-width: 600px) {
   .waiver-fields { grid-template-columns: minmax(0, 1fr); }
   .waiver .command { flex-direction: column; align-items: stretch; }
-  .waiver .command button { align-self: flex-start; }
+  .waiver-copy { display: flex; flex-wrap: wrap; }
 }
 .prose code, .remedy code { background: var(--surface-2); border: 1px solid var(--border); border-radius: 5px; padding: 0 .3em; font: .88em ui-monospace, SFMono-Regular, Menlo, monospace; }
 .packs { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }

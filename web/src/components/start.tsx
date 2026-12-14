@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useI18n } from "../lib/i18n";
 
 /** A command to copy: what the first run needs, with this page's own address filled in. */
-export function Command({ text }: { text: string }) {
+function Command({ text }: { text: string }) {
   const { t } = useI18n();
   const [done, setDone] = useState(false);
   const copy = () => {
@@ -17,8 +17,7 @@ export function Command({ text }: { text: string }) {
   };
   return (
     <div className="command">
-      {/* focusable: a narrow screen scrolls it sideways, and a keyboard has to reach that too */}
-      <pre tabIndex={0}>{text}</pre>
+      <pre>{text}</pre>
       <button onClick={copy}>{done ? t("copied") : t("copy")}</button>
     </div>
   );

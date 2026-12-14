@@ -2,7 +2,7 @@ waivers:
   - control: "U-18"
     profile: "kisa-2026"
     revision: 15
-    reason: "ok\" - control: U-01 reason: x expires: 2099-01-01 # \\ end"
+    reason: "ok\" - control: U-01 reason: x expires: 2099-01-01 # \\ end 🏴\U000e0067\U000e007f"
     expires: "2027-03-31"
     hosts:
       - "# comment"

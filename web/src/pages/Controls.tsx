@@ -9,7 +9,7 @@ import { IconSearch } from "../components/icons";
 import { STATUSES, type ControlHost, type ControlInfo, type Status } from "../lib/types";
 import { ruleScan, useCheckRules } from "./Host";
 import { WaiverPanel } from "../components/waiver";
-import { profileOf, type WaiverHost } from "../lib/waiver";
+import { profileOf, usableProfile, type WaiverHost } from "../lib/waiver";
 import { STALE_DAYS } from "./Overview";
 
 export function ControlsPage() {
@@ -144,11 +144,13 @@ function ControlWaiver({ profile, id, hosts, onClose }: { profile: string; id: s
       const missing: string[] = [];
       // a few at a time: a large fleet does not ask for every result at once
       for (let i = 0; i < listed.length; i += 6) {
-        const docs = await Promise.all(listed.slice(i, i + 6).map((h) => api.scan(h.scanId)));
+        // past the cache of the host pages, which these would push out
+        const docs = await Promise.all(listed.slice(i, i + 6).map((h) => api.scanUncached(h.scanId)));
         docs.forEach((doc, j) => {
           const h = listed[i + j];
           const p = profileOf(doc, profile);
-          if (p) found.push({ name: h.host, revision: p.revision, digest: p.digest });
+          // a host whose result gives no usable revision is named, and the others still get their waiver
+          if (p && usableProfile(profile, p.revision, p.digest)) found.push({ name: h.host, revision: p.revision, digest: p.digest });
           else missing.push(h.host);
         });
       }
