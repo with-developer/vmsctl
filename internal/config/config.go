@@ -209,6 +209,12 @@ func (f *File) ValidateProfiles(content *engine.Content, profileIDs []string) er
 			}
 		}
 	}
+	// Pack profiles are not named after their pack, so an unknown pack profile is one of a pack that is not loaded
+	// only when no pack is.
+	packLoaded := false
+	for id := range content.Profiles {
+		packLoaded = packLoaded || strings.HasPrefix(id, engine.PackPrefix)
+	}
 	for i, w := range f.Waivers {
 		where := fmt.Sprintf("waivers[%d]", i)
 		// The profile a control waiver is for: the one it names, else the scanned one that has the control
@@ -223,11 +229,35 @@ func (f *File) ValidateProfiles(content *engine.Content, profileIDs []string) er
 				holding++
 			}
 		}
+		// A control waiver for a profile this scan does not use (an agent scans one profile per job, a file serves
+		// several) does not stop the scan: it is checked against that profile, and a pack's profile when no pack is
+		// loaded is checked when the pack is. The engine applies a waiver only to the profile it names.
+		elsewhere, unchecked := w.Control != "" && w.Profile != "" && !slices.Contains(profileIDs, w.Profile), false
+		if elsewhere {
+			switch pr := content.Profiles[w.Profile]; {
+			case pr == nil && strings.HasPrefix(w.Profile, engine.PackPrefix) && !packLoaded:
+				unchecked = true
+			case pr == nil:
+				add("%s: unknown profile %q", where, w.Profile)
+				unchecked = true
+			case hasControl(pr, w.Control):
+				profile, holding = pr, 1
+			}
+		}
 		switch {
 		case (w.Check == "") == (w.Control == ""):
 			add("%s: give exactly one of check and control", where)
 		case w.Check != "" && content.Checks[w.Check] == nil:
 			add("%s: unknown check %q", where, w.Check)
+		case unchecked && w.Revision < 1:
+			add("%s: a control waiver needs the profile revision it was written for", where)
+		case unchecked && strings.HasPrefix(w.Profile, engine.PackPrefix) && w.Digest == "":
+			add("%s: a waiver of a control of the pack's profile %s needs its digest (shown in the result and by vmsctl pack show)", where, w.Profile)
+		case unchecked:
+		case elsewhere && profile == nil:
+			add("%s: the profile %s has no control %q", where, w.Profile, w.Control)
+		case w.Control != "" && profile == nil && w.Profile == "":
+			add("%s: the scanned profile(s) %s have no control %q (if the waiver is for another profile, name it: profile: ...)", where, strings.Join(profileIDs, ", "), w.Control)
 		case w.Control != "" && profile == nil:
 			add("%s: the scanned profile(s) %s have no control %q", where, strings.Join(profileIDs, ", "), w.Control)
 		case w.Control != "" && holding > 1:

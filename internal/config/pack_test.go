@@ -306,3 +306,68 @@ func TestControlWaiverNeedsAProfileWhenTwoHaveTheControl(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+// A control waiver for a profile the scan does not use does not stop it (an agent scans one profile per job): it is
+// still checked against that profile, and a profile nobody knows is an error. The checks that do not need the profile
+// still apply when it cannot be checked.
+func TestControlWaiverForAnotherProfile(t *testing.T) {
+	content, err := engine.Load(rules.FS, profiles.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rev, dg := content.Profiles["kisa-2026"].Revision, "sha256:"+strings.Repeat("0", 64)
+	for name, tc := range map[string]struct {
+		w    Waiver
+		want string // "" for no error
+	}{
+		"another profile":                {Waiver{Control: "U-01", Profile: "kisa-2026", Revision: rev, Reason: "x", Expires: "2099-01-01"}, ""},
+		"another profile, no revision":   {Waiver{Control: "U-01", Profile: "kisa-2026", Reason: "x", Expires: "2099-01-01"}, "needs the profile revision"},
+		"another profile, no such ctl":   {Waiver{Control: "U-99", Profile: "kisa-2026", Revision: rev, Reason: "x", Expires: "2099-01-01"}, `the profile kisa-2026 has no control "U-99"`},
+		"another profile, errors":        {Waiver{Control: "U-01", Profile: "kisa-2026", Revision: rev, Reason: "x", Expires: "2099-01-01", Errors: true}, "errors applies to check waivers"},
+		"an unknown profile":             {Waiver{Control: "U-01", Profile: "kisa-2025", Revision: rev, Reason: "x", Expires: "2099-01-01"}, `unknown profile "kisa-2025"`},
+		"an unknown profile, bad expiry": {Waiver{Control: "U-01", Profile: "kisa-2025", Revision: rev, Reason: "x", Expires: "soon"}, "expires must be a date"},
+		"a pack profile not loaded":      {Waiver{Control: "AC-1", Profile: "x-acme", Revision: 1, Digest: dg, Reason: "x", Expires: "2099-01-01"}, ""},
+		"a pack profile, no revision":    {Waiver{Control: "AC-1", Profile: "x-acme", Digest: dg, Reason: "x", Expires: "2099-01-01"}, "needs the profile revision"},
+		"a pack profile, no digest":      {Waiver{Control: "AC-1", Profile: "x-acme", Revision: 1, Reason: "x", Expires: "2099-01-01"}, "needs its digest"},
+		"a pack profile, no reason":      {Waiver{Control: "AC-1", Profile: "x-acme", Revision: 1, Digest: dg, Expires: "2099-01-01"}, "reason is required"},
+		"a pack profile, bad host":       {Waiver{Control: "AC-1", Profile: "x-acme", Revision: 1, Digest: dg, Reason: "x", Expires: "2099-01-01", Hosts: []string{"["}}, "host pattern"},
+		"no profile named, not scanned":  {Waiver{Control: "U-01", Revision: rev, Reason: "x", Expires: "2099-01-01"}, "if the waiver is for another profile, name it"},
+		"check and control, elsewhere":   {Waiver{Check: "ssh-root-login", Control: "U-01", Profile: "x-acme", Reason: "x", Expires: "2099-01-01"}, "exactly one of check and control"},
+	} {
+		f := &File{Waivers: []Waiver{tc.w}}
+		err := f.ValidateProfiles(content, []string{"essentials"})
+		if (tc.want == "") != (err == nil) || err != nil && !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: err = %v, want %q", name, err, tc.want)
+		}
+	}
+}
+
+// Pack profiles are not named after their pack: with a pack loaded, a pack profile nobody knows is a typo, not the
+// profile of a pack that is not loaded, and a waiver naming it would never apply.
+func TestControlWaiverForAnUnknownPackProfile(t *testing.T) {
+	content, err := engine.Load(rules.FS, profiles.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := LoadPack(writePack(t, goodPack()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := content.Extend(p.Source); err != nil {
+		t.Fatal(err)
+	}
+	dg := content.ProfileDigest(content.Profiles["x-acme-baseline"])
+	for name, tc := range map[string]struct {
+		w    Waiver
+		want string // "" for no error
+	}{
+		"the loaded pack's profile, not scanned": {Waiver{Control: "A-01", Profile: "x-acme-baseline", Revision: 1, Digest: dg, Reason: "x", Expires: "2099-01-01"}, ""},
+		"a pack profile with a typo":             {Waiver{Control: "A-01", Profile: "x-acme-basline", Revision: 1, Digest: dg, Reason: "x", Expires: "2099-01-01"}, `unknown profile "x-acme-basline"`},
+	} {
+		f := &File{Waivers: []Waiver{tc.w}}
+		err := f.ValidateProfiles(content, []string{"essentials"})
+		if (tc.want == "") != (err == nil) || err != nil && !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: err = %v, want %q", name, err, tc.want)
+		}
+	}
+}
