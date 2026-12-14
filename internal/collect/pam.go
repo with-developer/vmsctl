@@ -175,13 +175,15 @@ func (pamCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, 
 		// Passwords are changed by another module (pam_sss, pam_ldap, ...), or
 		// pam_unix is not certain to run (a sufficient module before it):
 		// ENCRYPT_METHOD says nothing about them.
-		r.unknownField("effective.password_hash", "the passwd stack does not certainly reach pam_unix: the hash of new passwords may be set elsewhere")
-		r.unknownField("effective.password_rounds", "the passwd stack does not certainly reach pam_unix: the rounds of new passwords may be set elsewhere")
+		why := "the passwd stack does not certainly reach pam_unix: the hash of new passwords may be set elsewhere"
+		r.unknownField("effective.password_hash", why)
+		r.unknownField("effective.password_rounds", why)
 	case hashConflict:
 		// Each pam_unix that runs stores the password again with its own
 		// options; which one the stored hash ends up with is not certain.
-		r.unknownField("effective.password_hash", "more than one pam_unix in the passwd stack sets the password, with different hashing options")
-		r.unknownField("effective.password_rounds", "more than one pam_unix in the passwd stack sets the password, with different hashing options")
+		why := "more than one pam_unix in the passwd stack sets the password, with different hashing options"
+		r.unknownField("effective.password_hash", why)
+		r.unknownField("effective.password_rounds", why)
 	}
 	if rounds, ok := passwordRounds(unix); ok {
 		p.Effective["password_rounds"] = rounds
