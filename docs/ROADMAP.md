@@ -74,11 +74,30 @@ fleet server's hosts, made on the auditor's machine with `vmsctl report --server
 Filters for severity and area on the control list and the matrix, and on the remediation page the checks that fail on each
 host (v0.53–v0.57); a host compared with another host, a faster server (2,000 hosts, each page under half a second) and the
 remediation plan as a CSV sheet (v0.58–v0.59).
+The DISA STIG for Ubuntu 22.04 as the profile `stig-ubuntu2204` ([docs/stig.md](stig.md)): 27 controls in v0.41, 65 with the
+audit rules in v0.42, 76 in v1.0.0. An overview and a host list that no longer rank every stored scan (v0.59.1); webhook events that
+link to the host in the dashboard, and an Action that pulls an image the runner does not have (v0.60); a guide to the KISA profile
+([docs/kisa.md](kisa.md), v0.60.1).
+In v1.0.0: a control waiver for another profile is checked against that profile instead of failing the scan, so one
+`vmsctl.yaml` holds the waivers of every profile an agent scans; the dashboard writes a control waiver for `vmsctl.yaml` to copy;
+the command's documentation on pkg.go.dev; the parsers fuzzed every week; the hostlint names dropped
+([migration guide](migrating-from-hostlint.md)).
 
-**Next:**
+## v1.0.0 — Stable
+
+From v1.0.0 vmsctl follows semantic versioning. [docs/compatibility.md](compatibility.md) states what every 1.x release keeps
+compatible (commands and flags, exit codes, the JSON result, `vmsctl.yaml`, policy packs, the server API, check and
+control IDs) and what may change.
+
+## Next
+
+Candidates for 1.1:
+
+- Waivers stored on the server and managed in the dashboard. The dashboard's `vmsctl.yaml` waiver (v1.0.0) is the first
+  step, and stays as the export of server waivers to `vmsctl.yaml`.
+- PostgreSQL as an option.
 - Roles beyond viewer and operator, and OIDC inside vmsctl: not now ([ADR 0015](adr/0015-dashboard-sign-in.md); an
   authenticating proxy works today).
-- PostgreSQL as an option; waivers managed in the UI.
 
 ## Later
 
