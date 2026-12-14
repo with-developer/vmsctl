@@ -1,0 +1,69 @@
+id: accounts.login-defs-setting
+version: 1
+title: A login.defs setting that the control names has the required value
+title_ko: 점검 항목이 정한 login.defs 설정값이 요구하는 값임
+severity: medium
+description: >-
+  Checks that the setting of /etc/login.defs named by the parameter `setting` (such as UMASK or ENCRYPT_METHOD) matches the
+  regular expression `pattern` as a whole. The value is the one shadow-utils uses: the setting in the file, or its documented
+  default where the file does not set it; a setting that is not set and has no known default fails. The profile that uses
+  this check says which setting and value. Only a profile sets the parameters.
+description_ko: >-
+  매개변수 `setting`이 가리키는 /etc/login.defs 설정(예: UMASK, ENCRYPT_METHOD)이 정규 표현식 `pattern`과 전체가 일치하는지
+  확인합니다. 값은 shadow-utils가 실제로 쓰는 값입니다(파일의 설정, 또는 파일이 정하지 않았을 때 문서에 나온 기본값). 설정하지 않았고 알려진
+  기본값도 없는 설정은 실패합니다. 어느 설정을 어떤 값으로 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+rationale: >-
+  shadow-utils takes the defaults for new accounts, new files and new passwords from login.defs: a control that fixes one of
+  them is met only when the file says so.
+rationale_ko: >-
+  shadow-utils는 새 계정, 새 파일, 새 비밀번호의 기본값을 login.defs에서 가져옵니다. 그중 하나를 정하는 점검 항목은 파일이 그렇게 정할 때만
+  충족됩니다.
+remediation: >-
+  Set the setting to the required value in /etc/login.defs (for example `UMASK 077` or `ENCRYPT_METHOD SHA512`).
+remediation_ko: >-
+  /etc/login.defs에서 그 설정을 요구하는 값으로 정하세요(예: `UMASK 077`, `ENCRYPT_METHOD SHA512`).
+applies: >-
+  params.setting != "" && params.pattern != ""
+params:
+  setting: {type: string, default: "", description: "The login.defs setting, for example UMASK"}
+  pattern: {type: string, default: "", description: "A regular expression the whole value must match, for example 0+77"}
+failure: >-
+  The login.defs setting that the profile names does not have the required value.
+expect: >-
+  params.setting in login_defs.settings &&
+  login_defs.settings[params.setting].value.matches("^(?:" + params.pattern + ")$")
+tests:
+  - name: a private umask
+    params: {setting: UMASK, pattern: "0+77"}
+    facts:
+      login_defs: {present: true, settings: {UMASK: {value: "077", explicit: true, source: "/etc/login.defs:151"}}}
+    want: PASS
+  - name: SHA-512 for new passwords
+    params: {setting: ENCRYPT_METHOD, pattern: SHA512}
+    facts:
+      login_defs: {present: true, settings: {ENCRYPT_METHOD: {value: SHA512, explicit: true}}}
+    want: PASS
+  - name: the default umask is not private
+    params: {setting: UMASK, pattern: "0+77"}
+    facts:
+      login_defs: {present: true, settings: {UMASK: {value: "022", source: "default (login.defs(5))"}}}
+    want: FAIL
+  - name: the pattern matches the whole value
+    params: {setting: ENCRYPT_METHOD, pattern: SHA512}
+    facts:
+      login_defs: {present: true, settings: {ENCRYPT_METHOD: {value: NOTSHA512, explicit: true}}}
+    want: FAIL
+  - name: not set and no default
+    params: {setting: ENCRYPT_METHOD, pattern: SHA512}
+    facts:
+      login_defs: {present: true, settings: {UMASK: {value: "022"}}}
+    want: FAIL
+  - name: no setting named
+    facts:
+      login_defs: {present: true, settings: {UMASK: {value: "077", explicit: true}}}
+    want: NOT_APPLICABLE
+  - name: login.defs unreadable
+    params: {setting: UMASK, pattern: "0+77"}
+    input: unavailable
+    unavailable: [login_defs]
+    want: ERROR

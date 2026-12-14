@@ -1888,7 +1888,7 @@ OpenSSH 서버의 전역 PermitRootLogin 설정을 확인합니다. 실행 중�
 
 **조치 방법.** /etc/ssh/sshd_config(또는 그 파일이 포함하는 파일)에 `PermitRootLogin no`를 설정하고 sshd를 다시 불러오세요. 관리자는 각자의 계정으로 로그인한 뒤 sudo나 su를 사용합니다.
 
-## stig-ubuntu2204 (리비전 2)
+## stig-ubuntu2204 (리비전 3)
 
 Canonical Ubuntu 22.04 LTS STIG(V2R8) 중 vmsctl이 점검하는 항목
 
@@ -1911,15 +1911,25 @@ Canonical Ubuntu 22.04 LTS STIG(V2R8) 중 vmsctl이 점검하는 항목
 | UBTU-22-255010 | 높음 | SSH 서버가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
 | UBTU-22-255015 | 높음 | SSH 서비스가 부팅할 때 시작함 | [`services.unit-enabled`](#servicesunit-enabled) |
 | UBTU-22-255025 | 높음 | SSH가 빈 비밀번호와 사용자 환경 변수를 허용하지 않음 | [`ssh.permit-empty-passwords`](#sshpermit-empty-passwords), [`ssh.permit-user-environment`](#sshpermit-user-environment) |
+| UBTU-22-255030 | 중간 | SSH가 클라이언트 확인에 한 번 응답이 없으면 연결을 끊음 | [`ssh.client-alive`](#sshclient-alive) |
+| UBTU-22-255035 | 중간 | SSH가 응답 없는 클라이언트의 연결을 10분 안에 끊음 | [`ssh.client-alive`](#sshclient-alive) |
 | UBTU-22-255040 | 높음 | SSH가 X11을 전달하지 않음 | [`ssh.x11-forwarding`](#sshx11-forwarding) |
 | UBTU-22-411010 | 중간 | root 계정이 잠겨 있음 | [`accounts.root-locked`](#accountsroot-locked) |
 | UBTU-22-411015 | 중간 | 계정마다 고유한 UID를 가짐 | [`accounts.unique-uids`](#accountsunique-uids) |
 | UBTU-22-411025 | 중간 | 비밀번호를 하루 안에 다시 바꿀 수 없음 | [`accounts.password-min-age`](#accountspassword-min-age) |
 | UBTU-22-411030 | 중간 | 비밀번호가 60일 뒤에 만료됨 | [`accounts.password-max-age`](#accountspassword-max-age) |
 | UBTU-22-412030 | 중간 | 유휴 셸 세션이 15분 뒤에 끝남 | [`accounts.session-timeout-set`](#accountssession-timeout-set), [`accounts.session-timeout-value`](#accountssession-timeout-value) |
+| UBTU-22-412035 | 중간 | login.defs의 기본 umask가 077임 | [`accounts.login-defs-setting`](#accountslogin-defs-setting) |
 | UBTU-22-431010 | 중간 | AppArmor가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
+| UBTU-22-611010 | 중간 | 비밀번호에 대문자가 있음 | [`accounts.pwquality-setting`](#accountspwquality-setting) |
+| UBTU-22-611015 | 중간 | 비밀번호에 소문자가 있음 | [`accounts.pwquality-setting`](#accountspwquality-setting) |
+| UBTU-22-611020 | 중간 | 비밀번호에 숫자가 있음 | [`accounts.pwquality-setting`](#accountspwquality-setting) |
+| UBTU-22-611025 | 중간 | 비밀번호에 특수문자가 있음 | [`accounts.pwquality-setting`](#accountspwquality-setting) |
+| UBTU-22-611030 | 중간 | 비밀번호를 사전 단어와 대조함 | [`accounts.pwquality-setting`](#accountspwquality-setting) |
 | UBTU-22-611035 | 중간 | 비밀번호가 15자 이상임 | [`accounts.password-min-length`](#accountspassword-min-length) |
+| UBTU-22-611040 | 중간 | 새 비밀번호가 이전 비밀번호에서 8자 이상 바뀜 | [`accounts.pwquality-setting`](#accountspwquality-setting) |
 | UBTU-22-611065 | 높음 | 비밀번호가 비어 있는 계정이 없음 | [`accounts.no-empty-passwords`](#accountsno-empty-passwords) |
+| UBTU-22-611070 | 중간 | login.defs가 새 비밀번호를 SHA-512로 해시하게 함 | [`accounts.login-defs-setting`](#accountslogin-defs-setting) |
 | UBTU-22-653010 | 중간 | 감사 데몬(auditd)이 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
 | UBTU-22-654010 | 중간 | apparmor_parser 명령을 쓸 때마다 감사 기록을 남김 | [`audit.command-audited`](#auditcommand-audited) |
 | UBTU-22-654015 | 중간 | chacl 명령을 쓸 때마다 감사 기록을 남김 | [`audit.command-audited`](#auditcommand-audited) |
@@ -1961,6 +1971,21 @@ Canonical Ubuntu 22.04 LTS STIG(V2R8) 중 vmsctl이 점검하는 항목
 | UBTU-22-654235 | 중간 | /var/log/sudo.log의 변경을 감사 기록에 남김 | [`audit.path-audited`](#auditpath-audited) |
 
 ### 점검
+
+#### `accounts.login-defs-setting`
+
+점검 항목이 정한 login.defs 설정값이 요구하는 값임 — 심각도 중간, 식을 평가합니다.
+
+매개변수 `setting`이 가리키는 /etc/login.defs 설정(예: UMASK, ENCRYPT_METHOD)이 정규 표현식 `pattern`과 전체가 일치하는지 확인합니다. 값은 shadow-utils가 실제로 쓰는 값입니다(파일의 설정, 또는 파일이 정하지 않았을 때 문서에 나온 기본값). 설정하지 않았고 알려진 기본값도 없는 설정은 실패합니다. 어느 설정을 어떤 값으로 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+
+**이유.** shadow-utils는 새 계정, 새 파일, 새 비밀번호의 기본값을 login.defs에서 가져옵니다. 그중 하나를 정하는 점검 항목은 파일이 그렇게 정할 때만 충족됩니다.
+
+**조치 방법.** /etc/login.defs에서 그 설정을 요구하는 값으로 정하세요(예: `UMASK 077`, `ENCRYPT_METHOD SHA512`).
+
+**매개변수** (설명은 영어).
+
+- `pattern` (string, 기본값 ``): A regular expression the whole value must match, for example 0+77
+- `setting` (string, 기본값 ``): The login.defs setting, for example UMASK
 
 #### `accounts.no-empty-passwords`
 
@@ -2013,6 +2038,22 @@ passwd 서비스의 PAM 스택이 경고만 하는 모드가 아닌 상태로 �
 **매개변수** (설명은 영어).
 
 - `min_length` (int, 기본값 `8`, 더 높을수록 엄격): Minimum password length
+
+#### `accounts.pwquality-setting`
+
+점검 항목이 정한 비밀번호 품질 설정값이 범위 안에 있음 — 심각도 중간, 식을 평가합니다.
+
+passwd 서비스의 PAM 스택에서 pam_pwquality가 경고만 하는 모드가 아닌 상태로 새 비밀번호를 검사하고, 매개변수 `setting`이 가리키는 설정(예: ucredit, difok)이 `min`부터 `max` 사이의 정수인지 확인합니다(어느 쪽이든 비워 두면 그쪽 한도가 없습니다). 값은 libpwquality가 실제로 쓰는 값입니다(pwquality.conf, pwquality.conf.d의 파일, PAM 줄의 인자, 또는 문서에 나온 기본값). 설정하지 않았고 알려진 기본값도 없는 설정은 실패합니다. 어느 설정을 어떤 범위로 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+
+**이유.** 특정 비밀번호 규칙(문자 종류, 바꿔야 하는 문자 수 등)을 요구하는 점검 항목은 libpwquality가 그 규칙을 실제로 적용할 때만 충족됩니다.
+
+**조치 방법.** /etc/security/pwquality.conf에서 그 설정을 범위 안의 값으로 정하고(예: `ucredit = -1`, `difok = 8`), password 스택에 pam_pwquality를 그대로 두세요(pam-auth-update, authselect). `enforcing = 0`은 설정하지 마세요.
+
+**매개변수** (설명은 영어).
+
+- `max` (string, 기본값 ``): The largest value allowed, a whole number; empty for no upper bound
+- `min` (string, 기본값 ``): The smallest value allowed, a whole number; empty for no lower bound
+- `setting` (string, 기본값 ``): The pwquality setting, for example ucredit
 
 #### `accounts.root-locked`
 
@@ -2152,6 +2193,21 @@ ufw가 켜져 있음 — 심각도 중간, 식을 평가합니다.
 **매개변수** (설명은 영어).
 
 - `unit` (string, 기본값 ``): The systemd unit that must be masked, for example ctrl-alt-del.target
+
+#### `ssh.client-alive`
+
+SSH가 사라진 클라이언트의 연결을 끊음 — 심각도 중간, 식을 평가합니다.
+
+OpenSSH 서버의 두 설정을 함께 확인합니다. 클라이언트가 몇 초 동안 아무 응답이 없으면 서버가 연결이 살아 있는지 물어보는지(ClientAliveInterval)는 1부터 `max_seconds` 사이여야 하고, 그 물음에 몇 번까지 응답이 없어도 연결을 유지하는지(ClientAliveCountMax)는 1부터 `max_count` 사이여야 합니다. 둘이 함께 맞아야만 서버가 끊긴 연결을 정리합니다. OpenSSH 기본값(한 번도 묻지 않는 간격 0과 횟수 3)으로는 정리하지 않고, 횟수 0이면 연결을 끊지 않습니다(OpenSSH 8.2 이상. 그 이전 버전은 첫 번째 무응답에서 끊었지만 여기서는 0도 실패로 봅니다. 1은 모든 버전에서 같은 뜻입니다). 기본값은 모든 OpenSSH 버전에서 같으므로 파일이 정하지 않은 설정은 기본값으로 봅니다. 실행 중인 호스트에서는 `sshd -T`가 알려 주는 실제 적용값을 쓰고, 파일에 단위가 붙은 값(`5m`)은 읽을 수 없어 ERROR가 됩니다. 일부 사용자에게만 두 설정을 바꾸는 Match 블록은 보지 않습니다.
+
+**이유.** 그러지 않으면 클라이언트가 사라진 연결(끊긴 네트워크, 멈추거나 잠든 컴퓨터)이 세션과 자원, 잠금을 쥔 채 서버에 계속 남습니다. 켜진 채 방치된 터미널의 세션은 이것으로 끝나지 않습니다. 그 클라이언트는 계속 응답하기 때문입니다. 그것은 셸의 유휴 시간 제한(TMOUT, accounts.session-timeout-set)이 맡습니다.
+
+**조치 방법.** /etc/ssh/sshd_config(또는 그 파일이 포함하는 파일)에 `ClientAliveInterval 300`과 `ClientAliveCountMax 3`(또는 한도 안의 다른 값. 두 값을 곱한 시간만큼 끊긴 연결이 남으며, 이 예에서는 15분입니다)을 설정하고 sshd를 다시 불러오세요.
+
+**매개변수** (설명은 영어).
+
+- `max_count` (int, 기본값 `3`, 더 낮을수록 엄격): Unanswered checks before the server closes the connection
+- `max_seconds` (int, 기본값 `900`, 더 낮을수록 엄격): Longest silence in seconds before the server checks the client
 
 #### `ssh.permit-empty-passwords`
 

@@ -4,15 +4,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Ubuntu 22.04 STIG: the 65 controls vmsctl checks, and how to fix them — vmsctl</title>
-<meta name="description" content="The 65 controls of the DISA STIG for Canonical Ubuntu 22.04 LTS (V2R8) that vmsctl checks on a server: what each one looks at, why it matters and how to fix it. Not a complete STIG assessment.">
+<title>Ubuntu 22.04 STIG: the 75 controls vmsctl checks, and how to fix them — vmsctl</title>
+<meta name="description" content="The 75 controls of the DISA STIG for Canonical Ubuntu 22.04 LTS (V2R8) that vmsctl checks on a server: what each one looks at, why it matters and how to fix it. Not a complete STIG assessment.">
 <meta name="color-scheme" content="light dark">
 <link rel="canonical" href="https://with-developer.github.io/vmsctl/stig/ubuntu2204/">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="vmsctl">
 <meta property="og:locale" content="en_US">
-<meta property="og:title" content="Ubuntu 22.04 STIG: the 65 controls vmsctl checks, and how to fix them — vmsctl">
-<meta property="og:description" content="The 65 controls of the DISA STIG for Canonical Ubuntu 22.04 LTS (V2R8) that vmsctl checks on a server: what each one looks at, why it matters and how to fix it. Not a complete STIG assessment.">
+<meta property="og:title" content="Ubuntu 22.04 STIG: the 75 controls vmsctl checks, and how to fix them — vmsctl">
+<meta property="og:description" content="The 75 controls of the DISA STIG for Canonical Ubuntu 22.04 LTS (V2R8) that vmsctl checks on a server: what each one looks at, why it matters and how to fix it. Not a complete STIG assessment.">
 <meta property="og:url" content="https://with-developer.github.io/vmsctl/stig/ubuntu2204/">
 <link rel="stylesheet" href="../../style.css">
 </head>
@@ -28,8 +28,8 @@
 </header>
 <main>
 <article class="wrap doc">
-<h1>Ubuntu 22.04 STIG: the 65 controls vmsctl checks</h1>
-<p class="lead">These are 65 of the 188 controls of the DISA Security Technical Implementation Guide for Canonical Ubuntu 22.04 LTS (V2R8) that <code>vmsctl</code> can decide by reading the host, each with what it looks at, why it matters and how to fix it. <strong>This is not a complete STIG assessment:</strong> the other controls (the audit rules for system calls, file ownership of system commands, smart cards, FIPS, the boot loader password, ...) are not checked yet. The control IDs and importance are the STIG's, a US government work; the titles and texts are vmsctl's own. A check is mapped only when it decides exactly what the STIG requires. On a host that is not Ubuntu 22.04 every control is not applicable.</p>
+<h1>Ubuntu 22.04 STIG: the 75 controls vmsctl checks</h1>
+<p class="lead">These are 75 of the 188 controls of the DISA Security Technical Implementation Guide for Canonical Ubuntu 22.04 LTS (V2R8) that <code>vmsctl</code> can decide by reading the host, each with what it looks at, why it matters and how to fix it. <strong>This is not a complete STIG assessment:</strong> the other controls (the audit rules for system calls, file ownership of system commands, smart cards, FIPS, the boot loader password, ...) are not checked yet. The control IDs and importance are the STIG's, a US government work; the titles and texts are vmsctl's own. A check is mapped only when it decides exactly what the STIG requires. On a host that is not Ubuntu 22.04 every control is not applicable.</p>
 <pre class="cmd" tabindex="0"><code>curl -fsSL https://raw.githubusercontent.com/with-developer/vmsctl/main/install.sh | sh
 sudo vmsctl scan --profile stig-ubuntu2204</code></pre>
 <p class="muted">Every result carries its evidence (the value, the file and the line); <code>vmsctl explain UBTU-22-255040</code> prints a control in the terminal. What the profile covers: <a href="https://github.com/with-developer/vmsctl/blob/main/docs/stig.md">docs/stig.md</a>. About the tool: <a href="../../">vmsctl</a>.</p>
@@ -52,15 +52,25 @@ sudo vmsctl scan --profile stig-ubuntu2204</code></pre>
 <li><a href="#ubtu-22-255010"><b>UBTU-22-255010</b> The SSH server is installed</a></li>
 <li><a href="#ubtu-22-255015"><b>UBTU-22-255015</b> The SSH service starts at boot</a></li>
 <li><a href="#ubtu-22-255025"><b>UBTU-22-255025</b> SSH allows no empty passwords and no user environment</a></li>
+<li><a href="#ubtu-22-255030"><b>UBTU-22-255030</b> SSH closes a connection after one unanswered check of its client</a></li>
+<li><a href="#ubtu-22-255035"><b>UBTU-22-255035</b> SSH closes a connection whose client went silent within 10 minutes</a></li>
 <li><a href="#ubtu-22-255040"><b>UBTU-22-255040</b> SSH does not forward X11</a></li>
 <li><a href="#ubtu-22-411010"><b>UBTU-22-411010</b> The root account is locked</a></li>
 <li><a href="#ubtu-22-411015"><b>UBTU-22-411015</b> Every account has its own UID</a></li>
 <li><a href="#ubtu-22-411025"><b>UBTU-22-411025</b> A password cannot be changed again within a day</a></li>
 <li><a href="#ubtu-22-411030"><b>UBTU-22-411030</b> A password expires after 60 days</a></li>
 <li><a href="#ubtu-22-412030"><b>UBTU-22-412030</b> An idle shell session ends after 15 minutes</a></li>
+<li><a href="#ubtu-22-412035"><b>UBTU-22-412035</b> login.defs sets the default umask to 077</a></li>
 <li><a href="#ubtu-22-431010"><b>UBTU-22-431010</b> AppArmor is installed</a></li>
+<li><a href="#ubtu-22-611010"><b>UBTU-22-611010</b> A password has an upper-case letter</a></li>
+<li><a href="#ubtu-22-611015"><b>UBTU-22-611015</b> A password has a lower-case letter</a></li>
+<li><a href="#ubtu-22-611020"><b>UBTU-22-611020</b> A password has a digit</a></li>
+<li><a href="#ubtu-22-611025"><b>UBTU-22-611025</b> A password has a special character</a></li>
+<li><a href="#ubtu-22-611030"><b>UBTU-22-611030</b> Passwords are checked against a dictionary</a></li>
 <li><a href="#ubtu-22-611035"><b>UBTU-22-611035</b> A password has at least 15 characters</a></li>
+<li><a href="#ubtu-22-611040"><b>UBTU-22-611040</b> A new password changes at least eight characters of the old one</a></li>
 <li><a href="#ubtu-22-611065"><b>UBTU-22-611065</b> No account has an empty password</a></li>
+<li><a href="#ubtu-22-611070"><b>UBTU-22-611070</b> login.defs hashes new passwords with SHA-512</a></li>
 <li><a href="#ubtu-22-653010"><b>UBTU-22-653010</b> The audit daemon is installed</a></li>
 <li><a href="#ubtu-22-654010"><b>UBTU-22-654010</b> Every use of apparmor_parser is audited</a></li>
 <li><a href="#ubtu-22-654015"><b>UBTU-22-654015</b> Every use of chacl is audited</a></li>
@@ -290,6 +300,28 @@ sudo vmsctl scan --profile stig-ubuntu2204</code></pre>
 <p><b>How to fix it.</b> Set <code>PermitUserEnvironment no</code> in /etc/ssh/sshd_config (or a file it includes) and reload sshd.</p>
 </div>
 </section>
+<section class="control" id="ubtu-22-255030">
+<h2><span class="cid">UBTU-22-255030</span> SSH closes a connection after one unanswered check of its client</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>ssh.client-alive</code> SSH closes a connection whose client has gone away</h3>
+<p>Checks two settings of the OpenSSH server together: ClientAliveInterval, how many seconds of silence from the client pass before the server asks whether it is still there, must be from 1 to <code>max_seconds</code>; and ClientAliveCountMax, how many of those questions may go unanswered before the server closes the connection, must be from 1 to <code>max_count</code>. Only both together make the server close a dead connection: the OpenSSH defaults (an interval of 0, which never asks, and a count of 3) do not, and a count of 0 never closes it (OpenSSH 8.2 and later; older versions closed at the first unanswered question, and a count of 0 fails here too: 1 means the same on every version). The defaults are the same in every OpenSSH version, so a setting the files do not make is taken as its default. On a live host the effective values come from <code>sshd -T</code>; in the files a value with a unit (<code>5m</code>) cannot be read and the check reports ERROR. A Match block that changes either setting for some users is not looked at.</p>
+<p><b>Why it matters.</b> A connection whose client went away (a dropped network, a crashed or suspended machine) otherwise stays open on the server with its session, resources and locks. This does not end a session at a terminal that is still running and left unattended: its client keeps answering. That is the shell&#39;s idle timeout (TMOUT, accounts.session-timeout-set).</p>
+<p><b>How to fix it.</b> Set <code>ClientAliveInterval 300</code> and <code>ClientAliveCountMax 3</code> (or other values within the limits; their product is how long a dead connection lasts, here 15 minutes) in /etc/ssh/sshd_config (or a file it includes), and reload sshd.</p>
+<p class="muted">Values used for this control: <code>max_count</code> = <code>1</code>, <code>max_seconds</code> = <code>600</code></p>
+</div>
+</section>
+<section class="control" id="ubtu-22-255035">
+<h2><span class="cid">UBTU-22-255035</span> SSH closes a connection whose client went silent within 10 minutes</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>ssh.client-alive</code> SSH closes a connection whose client has gone away</h3>
+<p>Checks two settings of the OpenSSH server together: ClientAliveInterval, how many seconds of silence from the client pass before the server asks whether it is still there, must be from 1 to <code>max_seconds</code>; and ClientAliveCountMax, how many of those questions may go unanswered before the server closes the connection, must be from 1 to <code>max_count</code>. Only both together make the server close a dead connection: the OpenSSH defaults (an interval of 0, which never asks, and a count of 3) do not, and a count of 0 never closes it (OpenSSH 8.2 and later; older versions closed at the first unanswered question, and a count of 0 fails here too: 1 means the same on every version). The defaults are the same in every OpenSSH version, so a setting the files do not make is taken as its default. On a live host the effective values come from <code>sshd -T</code>; in the files a value with a unit (<code>5m</code>) cannot be read and the check reports ERROR. A Match block that changes either setting for some users is not looked at.</p>
+<p><b>Why it matters.</b> A connection whose client went away (a dropped network, a crashed or suspended machine) otherwise stays open on the server with its session, resources and locks. This does not end a session at a terminal that is still running and left unattended: its client keeps answering. That is the shell&#39;s idle timeout (TMOUT, accounts.session-timeout-set).</p>
+<p><b>How to fix it.</b> Set <code>ClientAliveInterval 300</code> and <code>ClientAliveCountMax 3</code> (or other values within the limits; their product is how long a dead connection lasts, here 15 minutes) in /etc/ssh/sshd_config (or a file it includes), and reload sshd.</p>
+<p class="muted">Values used for this control: <code>max_count</code> = <code>1</code>, <code>max_seconds</code> = <code>600</code></p>
+</div>
+</section>
 <section class="control" id="ubtu-22-255040">
 <h2><span class="cid">UBTU-22-255040</span> SSH does not forward X11</h2>
 <p class="meta">Importance <b class="sev-high">high (CAT I)</b></p>
@@ -359,6 +391,17 @@ sudo vmsctl scan --profile stig-ubuntu2204</code></pre>
 <p class="muted">Values used for this control: <code>max_seconds</code> = <code>900</code></p>
 </div>
 </section>
+<section class="control" id="ubtu-22-412035">
+<h2><span class="cid">UBTU-22-412035</span> login.defs sets the default umask to 077</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>accounts.login-defs-setting</code> A login.defs setting that the control names has the required value</h3>
+<p>Checks that the setting of /etc/login.defs named by the parameter <code>setting</code> (such as UMASK or ENCRYPT_METHOD) matches the regular expression <code>pattern</code> as a whole. The value is the one shadow-utils uses: the setting in the file, or its documented default where the file does not set it; a setting that is not set and has no known default fails. The profile that uses this check says which setting and value. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> shadow-utils takes the defaults for new accounts, new files and new passwords from login.defs: a control that fixes one of them is met only when the file says so.</p>
+<p><b>How to fix it.</b> Set the setting to the required value in /etc/login.defs (for example <code>UMASK 077</code> or <code>ENCRYPT_METHOD SHA512</code>).</p>
+<p class="muted">Values used for this control: <code>pattern</code> = <code>0+77</code>, <code>setting</code> = <code>UMASK</code></p>
+</div>
+</section>
 <section class="control" id="ubtu-22-431010">
 <h2><span class="cid">UBTU-22-431010</span> AppArmor is installed</h2>
 <p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
@@ -368,6 +411,61 @@ sudo vmsctl scan --profile stig-ubuntu2204</code></pre>
 <p><b>Why it matters.</b> A control that needs a security tool or a service on the host cannot be met without its package.</p>
 <p><b>How to fix it.</b> Install the package with the package manager (for example <code>apt install &lt;package&gt;</code>).</p>
 <p class="muted">Values used for this control: <code>package</code> = <code>apparmor</code></p>
+</div>
+</section>
+<section class="control" id="ubtu-22-611010">
+<h2><span class="cid">UBTU-22-611010</span> A password has an upper-case letter</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>accounts.pwquality-setting</code> A password quality setting that the control names is in range</h3>
+<p>Checks that pam_pwquality checks new passwords in the passwd service&#39;s PAM stack, not in warning-only mode, and that its setting named by the parameter <code>setting</code> (such as ucredit or difok) is a whole number from <code>min</code> to <code>max</code> (either may be left empty for no bound). The value is the one libpwquality uses: from pwquality.conf, a file in pwquality.conf.d, an argument on the PAM line, or its documented default; a setting that is not set and has no known default fails. The profile that uses this check says which setting and range. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> A control that asks for a particular password rule, such as a character class or a number of changed characters, is met only when libpwquality enforces that rule.</p>
+<p><b>How to fix it.</b> Set the setting to a value within the range in /etc/security/pwquality.conf (for example <code>ucredit = -1</code> or <code>difok = 8</code>), keep pam_pwquality in the password stack (pam-auth-update, authselect), and do not set <code>enforcing = 0</code>.</p>
+<p class="muted">Values used for this control: <code>max</code> = <code>-1</code>, <code>setting</code> = <code>ucredit</code></p>
+</div>
+</section>
+<section class="control" id="ubtu-22-611015">
+<h2><span class="cid">UBTU-22-611015</span> A password has a lower-case letter</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>accounts.pwquality-setting</code> A password quality setting that the control names is in range</h3>
+<p>Checks that pam_pwquality checks new passwords in the passwd service&#39;s PAM stack, not in warning-only mode, and that its setting named by the parameter <code>setting</code> (such as ucredit or difok) is a whole number from <code>min</code> to <code>max</code> (either may be left empty for no bound). The value is the one libpwquality uses: from pwquality.conf, a file in pwquality.conf.d, an argument on the PAM line, or its documented default; a setting that is not set and has no known default fails. The profile that uses this check says which setting and range. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> A control that asks for a particular password rule, such as a character class or a number of changed characters, is met only when libpwquality enforces that rule.</p>
+<p><b>How to fix it.</b> Set the setting to a value within the range in /etc/security/pwquality.conf (for example <code>ucredit = -1</code> or <code>difok = 8</code>), keep pam_pwquality in the password stack (pam-auth-update, authselect), and do not set <code>enforcing = 0</code>.</p>
+<p class="muted">Values used for this control: <code>max</code> = <code>-1</code>, <code>setting</code> = <code>lcredit</code></p>
+</div>
+</section>
+<section class="control" id="ubtu-22-611020">
+<h2><span class="cid">UBTU-22-611020</span> A password has a digit</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>accounts.pwquality-setting</code> A password quality setting that the control names is in range</h3>
+<p>Checks that pam_pwquality checks new passwords in the passwd service&#39;s PAM stack, not in warning-only mode, and that its setting named by the parameter <code>setting</code> (such as ucredit or difok) is a whole number from <code>min</code> to <code>max</code> (either may be left empty for no bound). The value is the one libpwquality uses: from pwquality.conf, a file in pwquality.conf.d, an argument on the PAM line, or its documented default; a setting that is not set and has no known default fails. The profile that uses this check says which setting and range. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> A control that asks for a particular password rule, such as a character class or a number of changed characters, is met only when libpwquality enforces that rule.</p>
+<p><b>How to fix it.</b> Set the setting to a value within the range in /etc/security/pwquality.conf (for example <code>ucredit = -1</code> or <code>difok = 8</code>), keep pam_pwquality in the password stack (pam-auth-update, authselect), and do not set <code>enforcing = 0</code>.</p>
+<p class="muted">Values used for this control: <code>max</code> = <code>-1</code>, <code>setting</code> = <code>dcredit</code></p>
+</div>
+</section>
+<section class="control" id="ubtu-22-611025">
+<h2><span class="cid">UBTU-22-611025</span> A password has a special character</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>accounts.pwquality-setting</code> A password quality setting that the control names is in range</h3>
+<p>Checks that pam_pwquality checks new passwords in the passwd service&#39;s PAM stack, not in warning-only mode, and that its setting named by the parameter <code>setting</code> (such as ucredit or difok) is a whole number from <code>min</code> to <code>max</code> (either may be left empty for no bound). The value is the one libpwquality uses: from pwquality.conf, a file in pwquality.conf.d, an argument on the PAM line, or its documented default; a setting that is not set and has no known default fails. The profile that uses this check says which setting and range. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> A control that asks for a particular password rule, such as a character class or a number of changed characters, is met only when libpwquality enforces that rule.</p>
+<p><b>How to fix it.</b> Set the setting to a value within the range in /etc/security/pwquality.conf (for example <code>ucredit = -1</code> or <code>difok = 8</code>), keep pam_pwquality in the password stack (pam-auth-update, authselect), and do not set <code>enforcing = 0</code>.</p>
+<p class="muted">Values used for this control: <code>max</code> = <code>-1</code>, <code>setting</code> = <code>ocredit</code></p>
+</div>
+</section>
+<section class="control" id="ubtu-22-611030">
+<h2><span class="cid">UBTU-22-611030</span> Passwords are checked against a dictionary</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>accounts.pwquality-setting</code> A password quality setting that the control names is in range</h3>
+<p>Checks that pam_pwquality checks new passwords in the passwd service&#39;s PAM stack, not in warning-only mode, and that its setting named by the parameter <code>setting</code> (such as ucredit or difok) is a whole number from <code>min</code> to <code>max</code> (either may be left empty for no bound). The value is the one libpwquality uses: from pwquality.conf, a file in pwquality.conf.d, an argument on the PAM line, or its documented default; a setting that is not set and has no known default fails. The profile that uses this check says which setting and range. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> A control that asks for a particular password rule, such as a character class or a number of changed characters, is met only when libpwquality enforces that rule.</p>
+<p><b>How to fix it.</b> Set the setting to a value within the range in /etc/security/pwquality.conf (for example <code>ucredit = -1</code> or <code>difok = 8</code>), keep pam_pwquality in the password stack (pam-auth-update, authselect), and do not set <code>enforcing = 0</code>.</p>
+<p class="muted">Values used for this control: <code>max</code> = <code>1</code>, <code>min</code> = <code>1</code>, <code>setting</code> = <code>dictcheck</code></p>
 </div>
 </section>
 <section class="control" id="ubtu-22-611035">
@@ -381,6 +479,17 @@ sudo vmsctl scan --profile stig-ubuntu2204</code></pre>
 <p class="muted">Values used for this control: <code>min_length</code> = <code>15</code></p>
 </div>
 </section>
+<section class="control" id="ubtu-22-611040">
+<h2><span class="cid">UBTU-22-611040</span> A new password changes at least eight characters of the old one</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>accounts.pwquality-setting</code> A password quality setting that the control names is in range</h3>
+<p>Checks that pam_pwquality checks new passwords in the passwd service&#39;s PAM stack, not in warning-only mode, and that its setting named by the parameter <code>setting</code> (such as ucredit or difok) is a whole number from <code>min</code> to <code>max</code> (either may be left empty for no bound). The value is the one libpwquality uses: from pwquality.conf, a file in pwquality.conf.d, an argument on the PAM line, or its documented default; a setting that is not set and has no known default fails. The profile that uses this check says which setting and range. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> A control that asks for a particular password rule, such as a character class or a number of changed characters, is met only when libpwquality enforces that rule.</p>
+<p><b>How to fix it.</b> Set the setting to a value within the range in /etc/security/pwquality.conf (for example <code>ucredit = -1</code> or <code>difok = 8</code>), keep pam_pwquality in the password stack (pam-auth-update, authselect), and do not set <code>enforcing = 0</code>.</p>
+<p class="muted">Values used for this control: <code>min</code> = <code>8</code>, <code>setting</code> = <code>difok</code></p>
+</div>
+</section>
 <section class="control" id="ubtu-22-611065">
 <h2><span class="cid">UBTU-22-611065</span> No account has an empty password</h2>
 <p class="meta">Importance <b class="sev-high">high (CAT I)</b></p>
@@ -389,6 +498,17 @@ sudo vmsctl scan --profile stig-ubuntu2204</code></pre>
 <p>Lists the accounts whose password field in /etc/shadow is empty, which means no password is needed to use them wherever PAM accepts it (the nullok option of pam_unix, which some default configurations still carry). Locked accounts (&#34;!&#34; or &#34;*&#34;) are not listed. Without /etc/shadow there is nothing to check, so the check cannot pass.</p>
 <p><b>Why it matters.</b> An account without a password lets anyone who can reach a login prompt, a console or su use it.</p>
 <p><b>How to fix it.</b> Set a password for each listed account (<code>passwd user</code>), or lock it (<code>passwd -l user</code>). Remove <code>nullok</code> from the pam_unix lines in the PAM configuration so an empty password is refused.</p>
+</div>
+</section>
+<section class="control" id="ubtu-22-611070">
+<h2><span class="cid">UBTU-22-611070</span> login.defs hashes new passwords with SHA-512</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>accounts.login-defs-setting</code> A login.defs setting that the control names has the required value</h3>
+<p>Checks that the setting of /etc/login.defs named by the parameter <code>setting</code> (such as UMASK or ENCRYPT_METHOD) matches the regular expression <code>pattern</code> as a whole. The value is the one shadow-utils uses: the setting in the file, or its documented default where the file does not set it; a setting that is not set and has no known default fails. The profile that uses this check says which setting and value. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> shadow-utils takes the defaults for new accounts, new files and new passwords from login.defs: a control that fixes one of them is met only when the file says so.</p>
+<p><b>How to fix it.</b> Set the setting to the required value in /etc/login.defs (for example <code>UMASK 077</code> or <code>ENCRYPT_METHOD SHA512</code>).</p>
+<p class="muted">Values used for this control: <code>pattern</code> = <code>SHA512</code>, <code>setting</code> = <code>ENCRYPT_METHOD</code></p>
 </div>
 </section>
 <section class="control" id="ubtu-22-653010">
