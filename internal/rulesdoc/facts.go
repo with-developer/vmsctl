@@ -28,7 +28,8 @@ func RenderFacts(e *engine.Engine, src fs.FS, srcDirs ...string) (string, error)
 	b.WriteString("`sshd.config[\"permitrootlogin\"].value` in a rule). A `setting` is a configuration value with `value`, `explicit`\n")
 	b.WriteString("and `source`; one that is not set and has no known default is absent from its map, so a rule that reads it\n")
 	b.WriteString("fails with `ERROR` instead of guessing. `vmsctl pack facts` prints the same names.\n\n")
-	b.WriteString("The fact types are the contract of rule authors, but before v1.0 they can change in a minor release.\n")
+	b.WriteString("The fact types are the contract of rule authors: the facts listed here stay compatible for all of 1.x, and\n")
+	b.WriteString("[Compatibility](compatibility.md#policy-packs) says what a later release may add.\n")
 	for _, f := range e.FactCatalog() {
 		root, _, nested := strings.Cut(f.Path, ".")
 		if !nested {

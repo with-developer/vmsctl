@@ -31,4 +31,5 @@ example:
 
 ## Supported versions
 
-Until v1.0, only the latest release gets fixes.
+Only the latest release gets fixes; a fix ships in a new 1.x release. [docs/compatibility.md](docs/compatibility.md)
+says what an upgrade within 1.x keeps, and [what a security fix may change](docs/compatibility.md#what-is-not-promised).

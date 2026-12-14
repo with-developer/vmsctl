@@ -9,7 +9,8 @@ value under any key of a map (`sshd.config{}.value`, written `sshd.config.permit
 and `source`; one that is not set and has no known default is absent from its map, so a rule that reads it
 fails with `ERROR` instead of guessing. `vmsctl pack facts` prints the same names.
 
-The fact types are the contract of rule authors, but before v1.0 they can change in a minor release.
+The fact types are the contract of rule authors: the facts listed here stay compatible for all of 1.x, and
+[Compatibility](compatibility.md#policy-packs) says what a later release may add.
 
 ## `accounts`
 
