@@ -1,5 +1,3 @@
-// Command vmsctl checks a Linux host's security configuration against
-// hardening baselines.
 package main
 
 import (
