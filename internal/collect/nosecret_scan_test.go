@@ -46,7 +46,7 @@ func plantedHost() *hostfs.MemFS {
 		AddFile("/etc/rsyslog.conf", "*.* @@logs.example:6514\n$ActionSendStreamDriverAuthMode x509/name\n", 0o644, 0, 0).
 		AddFile("/etc/vsftpd.conf", "anonymous_enable=NO\nrsa_private_key_file=/etc/ssl/private/PLANTEDKEYPATH-is-not-a-secret.key\n", 0o600, 0, 0).
 		AddFile("/etc/ssl/private/server.key", key, 0o600, 0, 0).
-		AddFile("/etc/pam.d/common-password", "password requisite pam_pwquality.so retry=3 minlen=14\npassword [success=1 default=ignore] pam_unix.so obscure sha512\n", 0o644, 0, 0).
+		AddFile("/etc/pam.d/common-password", "password requisite pam_pwquality.so retry=3 minlen=14\npassword [success=1 default=ignore] pam_unix.so obscure sha512 rounds=100000 secret=PLANTEDPAMUNIX\n", 0o644, 0, 0).
 		AddFile("/etc/security/pwquality.conf", "minlen = 14\n", 0o644, 0, 0).
 		AddFile("/etc/sudoers", "root ALL=(ALL:ALL) ALL\n%sudo ALL=(ALL:ALL) ALL\n", 0o440, 0, 0).
 		AddFile("/etc/docker/daemon.json", "{\"registry-mirrors\": [\"https://alice:PLANTEDDOCKER@mirror.example\"]}\n", 0o644, 0, 0).

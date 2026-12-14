@@ -1888,7 +1888,7 @@ OpenSSH 서버의 전역 PermitRootLogin 설정을 확인합니다. 실행 중�
 
 **조치 방법.** /etc/ssh/sshd_config(또는 그 파일이 포함하는 파일)에 `PermitRootLogin no`를 설정하고 sshd를 다시 불러오세요. 관리자는 각자의 계정으로 로그인한 뒤 sudo나 su를 사용합니다.
 
-## stig-ubuntu2204 (리비전 3)
+## stig-ubuntu2204 (리비전 4)
 
 Canonical Ubuntu 22.04 LTS STIG(V2R8) 중 vmsctl이 점검하는 항목
 
@@ -1928,6 +1928,7 @@ Canonical Ubuntu 22.04 LTS STIG(V2R8) 중 vmsctl이 점검하는 항목
 | UBTU-22-611030 | 중간 | 비밀번호를 사전 단어와 대조함 | [`accounts.pwquality-setting`](#accountspwquality-setting) |
 | UBTU-22-611035 | 중간 | 비밀번호가 15자 이상임 | [`accounts.password-min-length`](#accountspassword-min-length) |
 | UBTU-22-611040 | 중간 | 새 비밀번호가 이전 비밀번호에서 8자 이상 바뀜 | [`accounts.pwquality-setting`](#accountspwquality-setting) |
+| UBTU-22-611055 | 중간 | pam_unix가 새 비밀번호를 SHA-512로, 10만 번 이상 반복해 해시함 | [`accounts.pam-unix-hash`](#accountspam-unix-hash) |
 | UBTU-22-611065 | 높음 | 비밀번호가 비어 있는 계정이 없음 | [`accounts.no-empty-passwords`](#accountsno-empty-passwords) |
 | UBTU-22-611070 | 중간 | login.defs가 새 비밀번호를 SHA-512로 해시하게 함 | [`accounts.login-defs-setting`](#accountslogin-defs-setting) |
 | UBTU-22-653010 | 중간 | 감사 데몬(auditd)이 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
@@ -1996,6 +1997,22 @@ Canonical Ubuntu 22.04 LTS STIG(V2R8) 중 vmsctl이 점검하는 항목
 **이유.** 비밀번호가 없는 계정은 로그인 화면, 콘솔, su에 닿을 수 있는 누구나 쓸 수 있습니다.
 
 **조치 방법.** 나열된 계정마다 비밀번호를 정하거나(`passwd 사용자`) 잠그세요(`passwd -l 사용자`). PAM 설정의 pam_unix 줄에서 `nullok`을 지우면 빈 비밀번호를 거부합니다.
+
+#### `accounts.pam-unix-hash`
+
+pam_unix의 password 줄이 점검 항목이 요구하는 해시와 반복 횟수를 지정함 — 심각도 중간, 식을 평가합니다.
+
+passwd 서비스의 PAM 스택에서 새 비밀번호를 정하는 pam_unix 줄이 자기 해시 옵션으로, 정규 표현식 `pattern`과 전체가 일치하는 해시(예: sha512)를 지정하는지 확인합니다. 옵션은 그 줄에 있을 때만 인정합니다. 옵션이 없어 /etc/login.defs의 ENCRYPT_METHOD를 따르는 줄은 실패합니다. 매개변수 `file`을 정하면 그 줄이 그 파일(예: /etc/pam.d/common-password)에 있어야 합니다. `min_rounds`를 정하면 그 줄이 `rounds=`를 그 수 이상으로 정해야 하고, pam_unix가 쓰는 그 줄의 마지막 `rounds=`를 봅니다. 어느 해시, 파일, 반복 횟수로 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+
+**이유.** passwd는 새 비밀번호를 pam_unix 줄의 옵션으로 해시하고, 이 옵션은 login.defs보다 우선합니다. 저장되는 비밀번호의 해시나, 추측을 느리게 만드는 반복 횟수를 정하는 점검 항목은 그 줄이 그렇게 정할 때만 충족됩니다.
+
+**조치 방법.** pam_unix의 password 줄에 요구하는 해시 옵션과, 점검 항목이 요구하면 반복 횟수를 넣고(예: /etc/pam.d/common-password의 `password [success=1 default=ignore] pam_unix.so obscure sha512 rounds=100000`) 그 줄의 다른 해시 옵션은 지우세요. 그다음 사용자가 비밀번호를 바꾸게 해서 저장된 해시를 새로 만드세요.
+
+**매개변수** (설명은 영어).
+
+- `file` (string, 기본값 ``): The PAM file the pam_unix line must be in, for example /etc/pam.d/common-password; empty for any
+- `min_rounds` (string, 기본값 ``): The fewest rounds= the line must set, a whole number; empty for no requirement
+- `pattern` (string, 기본값 ``): A regular expression the whole hash option must match, for example sha512
 
 #### `accounts.password-max-age`
 

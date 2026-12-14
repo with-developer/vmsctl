@@ -269,9 +269,10 @@ func factPaths(p *program, known map[string]Collector) []factPath {
 				return factPath{}, false
 			}
 			base, ok := walk(sel.Operand())
-			if sel.FieldName() == "value" && isSetting(sel.Operand()) {
-				// Report the whole setting, so the evidence keeps its source and
-				// whether it was set explicitly.
+			if isSetting(sel.Operand()) {
+				// Report the whole setting, so the evidence keeps its value, its
+				// source and whether it was set explicitly, whichever of them the
+				// expression reads.
 				return base, ok
 			}
 			return factPath{base.path + "." + sel.FieldName(), base.mapKey || isMap(sel.Operand()), base.param}, ok

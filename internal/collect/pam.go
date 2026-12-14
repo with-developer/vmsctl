@@ -51,6 +51,11 @@ type PAM struct {
 	//   - password_hash: the hash pam_unix in the passwd stack uses (md5,
 	//     sha256, sha512, yescrypt, ...): its last hash option, or else the
 	//     first ENCRYPT_METHOD of /etc/login.defs, which pam_unix reads.
+	//   - password_rounds: the last rounds= option of that pam_unix rule,
+	//     as written. Absent when the rule has none (pam_unix may then take
+	//     SHA_CRYPT_MAX_ROUNDS from /etc/login.defs, which is not reported).
+	//   Both are unknown when the passwd stack does not certainly reach
+	//   pam_unix, or when several pam_unix rules that run disagree on them.
 	Effective map[string]facts.Setting `json:"effective"`
 }
 
@@ -160,7 +165,8 @@ func (pamCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, 
 			p.Effective["su_wheel"] = s
 		}
 	}
-	switch s, state := r.passwordHash(p.Stacks["passwd"]); state {
+	s, unix, state := r.passwordHash(p.Stacks["passwd"])
+	switch state {
 	case hashDecided:
 		p.Effective["password_hash"] = s
 	case hashNone:
@@ -169,7 +175,18 @@ func (pamCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, 
 		// Passwords are changed by another module (pam_sss, pam_ldap, ...), or
 		// pam_unix is not certain to run (a sufficient module before it):
 		// ENCRYPT_METHOD says nothing about them.
-		r.unknownField("effective.password_hash", "the passwd stack does not certainly reach pam_unix: the hash of new passwords may be set elsewhere")
+		why := "the passwd stack does not certainly reach pam_unix: the hash of new passwords may be set elsewhere"
+		r.unknownField("effective.password_hash", why)
+		r.unknownField("effective.password_rounds", why)
+	case hashConflict:
+		// Each pam_unix that runs stores the password again with its own
+		// options; which one the stored hash ends up with is not certain.
+		why := "more than one pam_unix in the passwd stack sets the password, with different hashing options"
+		r.unknownField("effective.password_hash", why)
+		r.unknownField("effective.password_rounds", why)
+	}
+	if rounds, ok := passwordRounds(unix); ok {
+		p.Effective["password_rounds"] = rounds
 	}
 	f := engine.Facts{Value: p, Complete: len(r.skipped) == 0, Skipped: append(r.skipped, r.notes...)}
 	for field := range r.unknown {
@@ -825,6 +842,7 @@ const (
 	hashNone      hashState = iota // no password rules to speak of (or none that sets a password)
 	hashDecided                    // the hash is known
 	hashElsewhere                  // password rules exist but pam_unix does not certainly run
+	hashConflict                   // several pam_unix rules run, with different hash or rounds options
 )
 
 // passwordHash returns the hash pam_unix uses in the passwd stack: the last
@@ -832,8 +850,10 @@ const (
 // first ENCRYPT_METHOD of /etc/login.defs (pam_unix reads it with
 // pam_modutil_search_key). When password rules exist but no pam_unix runs, the
 // hash is set elsewhere (hashElsewhere); rules that only deny or permit say
-// nothing.
-func (r *pamReader) passwordHash(rules []PAMRule) (facts.Setting, hashState) {
+// nothing. Several pam_unix rules that run with different hash or rounds
+// options leave it undecided (hashConflict). It also returns the pam_unix
+// rule, or nil when none runs.
+func (r *pamReader) passwordHash(rules []PAMRule) (facts.Setting, *PAMRule, hashState) {
 	_, ran := evaluate(rules, "password", func(rule PAMRule) string {
 		if rule.Module == "pam_deny.so" {
 			return "auth_err"
@@ -841,37 +861,68 @@ func (r *pamReader) passwordHash(rules []PAMRule) (facts.Setting, hashState) {
 		return "success"
 	})
 	setters := false // a password rule that runs, other than pam_deny and pam_permit
+	var unix []PAMRule
 	for i, rule := range rules {
-		if rule.Type != "password" {
+		if rule.Type != "password" || !ran[i] {
 			continue
 		}
-		if ran[i] && rule.Module != "pam_deny.so" && rule.Module != "pam_permit.so" {
+		if rule.Module != "pam_deny.so" && rule.Module != "pam_permit.so" {
 			setters = true
 		}
-		if rule.Module != "pam_unix.so" || !ran[i] {
-			continue
+		if rule.Module == "pam_unix.so" {
+			unix = append(unix, rule)
 		}
-		hash := ""
-		for _, a := range rule.Args {
-			if slices.Contains(pamUnixHashes, a) {
-				hash = a
-			}
-		}
-		if hash != "" {
-			return facts.Setting{Value: hash, Explicit: true, Source: rule.Source}, hashDecided
-		}
-		conf := r.searchKeyConf("/etc/login.defs", []string{"ENCRYPT_METHOD"})
-		if s, ok := conf["encrypt_method"]; ok {
-			s.Value, s.Explicit = strings.ToLower(s.Value), false
-			s.Source += " (ENCRYPT_METHOD, read by pam_unix)"
-			return s, hashDecided
-		}
-		return facts.Setting{}, hashNone
 	}
-	if setters {
-		return facts.Setting{}, hashElsewhere
+	if len(unix) == 0 {
+		if setters {
+			return facts.Setting{}, nil, hashElsewhere
+		}
+		return facts.Setting{}, nil, hashNone
 	}
-	return facts.Setting{}, hashNone
+	rule := unix[0]
+	rounds, _ := passwordRounds(&rule)
+	for _, other := range unix[1:] {
+		if o, _ := passwordRounds(&other); unixHash(other) != unixHash(rule) || o.Value != rounds.Value {
+			return facts.Setting{}, nil, hashConflict
+		}
+	}
+	if hash := unixHash(rule); hash != "" {
+		return facts.Setting{Value: hash, Explicit: true, Source: rule.Source}, &rule, hashDecided
+	}
+	conf := r.searchKeyConf("/etc/login.defs", []string{"ENCRYPT_METHOD"})
+	if s, ok := conf["encrypt_method"]; ok {
+		s.Value, s.Explicit = strings.ToLower(s.Value), false
+		s.Source += " (ENCRYPT_METHOD, read by pam_unix)"
+		return s, &rule, hashDecided
+	}
+	return facts.Setting{}, &rule, hashNone
+}
+
+// unixHash returns the hash option of a pam_unix rule, "" when it has none:
+// pam_unix applies its options in order, so the last one wins.
+func unixHash(rule PAMRule) string {
+	hash := ""
+	for _, a := range rule.Args {
+		if slices.Contains(pamUnixHashes, a) {
+			hash = a
+		}
+	}
+	return hash
+}
+
+// passwordRounds returns the last rounds= option of a pam_unix rule, as
+// written: pam_unix applies its options in order.
+func passwordRounds(rule *PAMRule) (facts.Setting, bool) {
+	if rule == nil {
+		return facts.Setting{}, false
+	}
+	s, found := facts.Setting{}, false
+	for _, a := range rule.Args {
+		if v, ok := strings.CutPrefix(a, "rounds="); ok {
+			s, found = facts.Setting{Value: v, Explicit: true, Source: rule.Source}, true
+		}
+	}
+	return s, found
 }
 
 // --- Configuration files ----------------------------------------------------------
