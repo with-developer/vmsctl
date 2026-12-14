@@ -103,6 +103,10 @@ later 1.x servers) and the fields of the [webhook](fleet.md#notifications) event
 - **Breaking:** removing or renaming a path, a parameter or a field, changing what it means, or a new required
   parameter. Such a change gets a new prefix (`/api/v2`), and `/api/v1` stays for the rest of 1.x.
 
+Names spoken between programs keep the project's old name, as [ADR 0017](adr/0017-rename-to-vmsctl.md) decided, and
+keep it for all of 1.x: the HTTP headers `X-Hostlint-*` (the webhook's signature header among them), the signing
+domain of results and the token prefixes `hlt_ing_`, `hlt_api_` and `hlt_opr_`. They are not leftovers to be renamed.
+
 The status and the counts the read API reports are the **server's** verdict: today they are those of the result the
 host sent, and a later 1.x release may apply waivers registered on the server, so that a control a host reported as
 `FAIL` reads `WAIVED` there. `GET /api/v1/scans/{id}` always returns the document the host sent, unchanged.
