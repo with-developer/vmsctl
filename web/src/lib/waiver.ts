@@ -64,9 +64,10 @@ function realDay(s: string): boolean {
   return !Number.isNaN(d.getTime()) && utcDay(d) === s;
 }
 
-/** Characters written as \u escapes: control characters, line and paragraph separators (YAML line breaks), the byte order mark, and
- * the marks that change the direction of text (they would make the preview read otherwise than the file). */
-const ESCAPED = /[\p{Cc}\u2028\u2029\ufeff\u200e\u200f\u202a-\u202e\u2066-\u2069]/u;
+/** Characters written as \u escapes: control characters, line and paragraph separators (YAML line breaks), format characters (the
+ * byte order mark, zero-width characters, and the marks that change the direction of text, which would make the preview read otherwise
+ * than the file), and the noncharacters YAML refuses. */
+const ESCAPED = /[\p{Cc}\p{Cf}\u2028\u2029\ufffe\uffff]/u;
 
 /** s as a double-quoted YAML string: nothing in it can end the string or the line. A lone surrogate (not text) becomes U+FFFD. */
 export function quote(s: string): string {

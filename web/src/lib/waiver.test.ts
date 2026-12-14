@@ -110,6 +110,7 @@ describe("quote", () => {
   it("escapes what could end the string or the line", () => {
     expect(quote('a"b\\c')).toBe('"a\\"b\\\\c"');
     expect(quote("a\nb\rc\td\u0085e\u2028f\u2029g\ufeffh\u202ei\u0000")).toBe('"a\\u000ab\\u000dc\\u0009d\\u0085e\\u2028f\\u2029g\\ufeffh\\u202ei\\u0000"');
+    expect(quote("a\u200bb\u061cc\ufffed")).toBe('"a\\u200bb\\u061cc\\ufffed"');
     expect(quote("한글 ok")).toBe('"한글 ok"');
     expect(quote("\ud800x")).toBe('"\ufffdx"');
   });
