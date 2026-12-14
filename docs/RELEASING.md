@@ -45,8 +45,9 @@ Before tagging:
 2. `main` is green (`ci-ok`, which includes the `release-snapshot` job).
 3. The docs describe what is being released: README (and its Korean translation) and the
    ROADMAP status.
-4. Choose the version (semver; before 1.0, a minor version for features and a patch version for
-   fixes).
+4. Choose the version (semver: a minor version for features and a patch version for fixes). From
+   1.0, a change that breaks a promise of [compatibility.md](compatibility.md) waits for 2.0; the
+   release notes name what is deprecated.
 5. **The first public release only:** the owner approves the exact commit. Open a
    `needs-approval` issue naming the SHA, and tag only that commit. Later releases follow the
    steps above.
