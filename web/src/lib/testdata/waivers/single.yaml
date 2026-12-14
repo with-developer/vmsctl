@@ -1,0 +1,8 @@
+waivers:
+  - control: "U-18"
+    profile: "kisa-2026"
+    revision: 15
+    reason: "Accepted by the security team (SEC-142)"
+    expires: "2027-03-31"
+    hosts:
+      - "web-01"

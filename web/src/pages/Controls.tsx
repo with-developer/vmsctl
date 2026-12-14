@@ -6,8 +6,10 @@ import { compareControls, controlAddress, controlsAddress, ctitle, filterChoices
 import { lastListAddress, useListAddress } from "../lib/listAddress";
 import { Avatar, Await, ControlFilters, Empty, Inline, PageHeader, Severity, Skeleton, StatusBadge, StatusBar } from "../components/ui";
 import { IconSearch } from "../components/icons";
-import { STATUSES, type ControlInfo, type Status } from "../lib/types";
+import { STATUSES, type ControlHost, type ControlInfo, type Status } from "../lib/types";
 import { ruleScan, useCheckRules } from "./Host";
+import { WaiverPanel } from "../components/waiver";
+import { profileOf, usableProfile, type WaiverHost } from "../lib/waiver";
 import { STALE_DAYS } from "./Overview";
 
 export function ControlsPage() {
@@ -129,10 +131,52 @@ function CheckCards({ profile, id, info, scanId, fails }: { profile: string; id:
   ));
 }
 
+/** The most failing hosts a waiver lists: each one's latest result is read for its profile revision. */
+const WAIVER_HOSTS = 100;
+
+/** A waiver of the control on the hosts that fail it, for vmsctl.yaml: each host's revision of the profile from its latest result. */
+function ControlWaiver({ profile, id, hosts, onClose }: { profile: string; id: string; hosts: ControlHost[]; onClose: () => void }) {
+  const failing = useMemo(() => hosts.filter((h) => h.status === "FAIL").sort((a, b) => (a.host < b.host ? -1 : a.host > b.host ? 1 : 0)), [hosts]);
+  const listed = failing.slice(0, WAIVER_HOSTS);
+  const state = useAsync(
+    async () => {
+      const found: WaiverHost[] = [];
+      const missing: string[] = [];
+      // a few at a time: a large fleet does not ask for every result at once
+      for (let i = 0; i < listed.length; i += 6) {
+        // past the cache of the host pages, which these would push out
+        const docs = await Promise.all(listed.slice(i, i + 6).map((h) => api.scanUncached(h.scanId)));
+        docs.forEach((doc, j) => {
+          const h = listed[i + j];
+          const p = profileOf(doc, profile);
+          // a host whose result gives no usable revision is named, and the others still get their waiver
+          if (p && usableProfile(profile, p.revision, p.digest)) found.push({ name: h.host, revision: p.revision, digest: p.digest });
+          else missing.push(h.host);
+        });
+      }
+      return { found, missing };
+    },
+    [listed.map((h) => h.scanId).join(","), profile],
+    false,
+  );
+  return (
+    <WaiverPanel
+      profile={profile}
+      control={id}
+      hosts={state.data?.found ?? null}
+      missing={state.data?.missing}
+      capped={failing.length > WAIVER_HOSTS ? WAIVER_HOSTS : 0}
+      error={state.error?.message}
+      onClose={onClose}
+    />
+  );
+}
+
 export function ControlPage({ profile, id }: { profile: string; id: string }) {
   const { t, lang } = useI18n();
   const state = useAsync(() => api.control(profile, id, STALE_DAYS), [profile, id], false);
   const [shown, setShown] = useState<Set<Status>>(new Set(["FAIL", "ERROR", "MANUAL", "WAIVED"]));
+  const [waiving, setWaiving] = useState(false);
   return (
     <>
       <p className="crumb">
@@ -172,6 +216,11 @@ export function ControlPage({ profile, id }: { profile: string; id: string }) {
               <section className="card flush">
                 <div className="toolbar pad">
                   <strong>{t("controls.onHosts")}</strong>
+                  {(c.counts.FAIL ?? 0) > 0 && !waiving && (
+                    <button className="compact" onClick={() => setWaiving(true)}>
+                      {t("waiver.openFailing")}
+                    </button>
+                  )}
                   <div className="chips" role="group">
                     {STATUSES.filter((s) => (c.counts[s] ?? 0) > 0).map((s) => (
                       <button key={s} className={`chip s-${s} ${shown.has(s) ? "on" : ""}`} aria-pressed={shown.has(s)} onClick={() => toggle(s)}>
@@ -180,6 +229,11 @@ export function ControlPage({ profile, id }: { profile: string; id: string }) {
                     ))}
                   </div>
                 </div>
+                {waiving && (
+                  <div className="pad">
+                    <ControlWaiver profile={c.profile} id={c.id} hosts={c.hosts} onClose={() => setWaiving(false)} />
+                  </div>
+                )}
                 {hosts.length === 0 ? (
                   <Empty>{t("overview.none")}</Empty>
                 ) : (

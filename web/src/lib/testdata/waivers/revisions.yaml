@@ -1,0 +1,16 @@
+waivers:
+  - control: "U-18"
+    profile: "kisa-2026"
+    revision: 14
+    reason: "Legacy hosts until the migration"
+    expires: "2027-03-31"
+    hosts:
+      - "legacy-01"
+  - control: "U-18"
+    profile: "kisa-2026"
+    revision: 15
+    reason: "Legacy hosts until the migration"
+    expires: "2027-03-31"
+    hosts:
+      - "web-01"
+      - "web-02"

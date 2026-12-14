@@ -161,5 +161,7 @@ export const api = {
   hostAgent: (id: number) => request<AgentInfo>(`/api/v1/hosts/${id}/agent`),
   requestScan: (id: number, profile: string) => request<{ job: ScanJob }>(`/api/v1/hosts/${id}/scan`, { method: "POST", headers: json, body: JSON.stringify({ profile }) }),
   scan,
+  /** A stored result without the cache: for reading many at once. */
+  scanUncached: (id: number) => request<ScanDoc>(`/api/v1/scans/${id}`),
   diff: (oldId: number, newId: number) => request<Diff>(`/api/v1/diff?old=${oldId}&new=${newId}`),
 };

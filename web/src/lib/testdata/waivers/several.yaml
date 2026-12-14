@@ -1,0 +1,10 @@
+waivers:
+  - control: "U-18"
+    profile: "kisa-2026"
+    revision: 15
+    reason: "보안팀 승인"
+    expires: "2027-03-31"
+    hosts:
+      - "db-01"
+      - "web-01"
+      - "web-02"
