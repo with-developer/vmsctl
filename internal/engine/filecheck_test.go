@@ -370,6 +370,23 @@ func TestExpectEvidenceParamKey(t *testing.T) {
 	}
 }
 
+// An expression that reads a setting's source or explicit flag shows the
+// whole setting, value included, in the evidence.
+func TestExpectEvidenceWholeSetting(t *testing.T) {
+	c := &Check{
+		ID:     "x.setting-fields",
+		Expect: `svc.config.permitrootlogin.explicit && svc.config.permitrootlogin.source.startsWith("/etc/ssh/") && svc.config.permitrootlogin.value == "no"`,
+	}
+	got := scanOne(t, c, demoSvc(), demoHost())
+	var texts []string
+	for _, ev := range got.Evidence {
+		texts = append(texts, ev.Text)
+	}
+	if want := []string{`svc.config.permitrootlogin = "no" (explicit)`}; got.Status != StatusFail || !slices.Equal(texts, want) {
+		t.Errorf("status %s, evidence %q; want FAIL, %q", got.Status, texts, want)
+	}
+}
+
 // A "why" field is evidence only when it says something.
 func TestExpectEvidenceSkipsEmptyWhy(t *testing.T) {
 	for _, tt := range []struct {
