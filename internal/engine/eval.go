@@ -396,24 +396,45 @@ func (e *evalEnv) pathEvidence(paths []evidencePath, act cel.Activation) []Evide
 	var ev []Evidence
 	for _, p := range paths {
 		v, _, err := e.eval(p.prog, act)
-		item := Evidence{Key: p.path}
+		path := p.path
+		if p.param != "" {
+			key, ok := paramString(act, p.param)
+			if !ok {
+				continue
+			}
+			path = strings.Replace(path, "["+p.param+"]", "["+strconv.Quote(key)+"]", 1)
+		}
+		item := Evidence{Key: path}
 		switch {
 		case err != nil && p.mapKey && strings.Contains(err.Error(), "no such key"):
 			// Selecting a fact path fails on a map key the host does not have.
-			item.Text = p.path + ": not set"
+			item.Text = path + ": not set"
 		case err != nil:
-			item.Text = p.path + ": " + err.Error()
+			item.Text = path + ": " + err.Error()
 		case types.IsUnknown(v):
 			continue
 		default:
-			if s, ok := v.Value().(string); ok && s == "" && strings.HasSuffix(p.path, ".why") {
+			if s, ok := v.Value().(string); ok && s == "" && strings.HasSuffix(path, ".why") {
 				continue // a "why" says what is wrong, so there is nothing to show without one
 			}
-			item.Text, item.Source = describeValue(p.path, v)
+			item.Text, item.Source = describeValue(path, v)
 		}
 		ev = append(ev, item)
 	}
 	return ev
+}
+
+// paramString is the value of the string parameter name ("params.setting") in act.
+func paramString(act cel.Activation, name string) (string, bool) {
+	v, found := act.ResolveName(name)
+	if !found {
+		return "", false
+	}
+	if rv, isVal := v.(ref.Val); isVal {
+		v = rv.Value()
+	}
+	s, ok := v.(string)
+	return s, ok
 }
 
 // describeValue renders one fact value as evidence text: settings with their

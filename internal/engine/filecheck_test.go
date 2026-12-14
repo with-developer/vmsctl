@@ -343,6 +343,33 @@ func TestExpectEvidence(t *testing.T) {
 	}
 }
 
+// A map key that a string parameter names shows as its value in the evidence.
+func TestExpectEvidenceParamKey(t *testing.T) {
+	for _, tt := range []struct {
+		key      string
+		want     Status
+		evidence string
+	}{
+		{"permitrootlogin", StatusFail, `svc.config["permitrootlogin"] = "no" (explicit)`},
+		{"foo", StatusFail, `svc.config["foo"]: not set`},
+		{"PASS_MAX_DAYS", StatusPass, `svc.config["PASS_MAX_DAYS"] = "75" (explicit)`},
+	} {
+		c := &Check{
+			ID:     "x.param-key",
+			Params: map[string]ParamSpec{"key": {Type: "string", Default: tt.key}},
+			Expect: `params.key in svc.config && svc.config[params.key].value != "no"`,
+		}
+		got := scanOne(t, c, demoSvc(), demoHost())
+		var texts []string
+		for _, ev := range got.Evidence {
+			texts = append(texts, ev.Text)
+		}
+		if got.Status != tt.want || !slices.Equal(texts, []string{tt.evidence}) {
+			t.Errorf("key %s: status %s, evidence %q; want %s, %q", tt.key, got.Status, texts, tt.want, tt.evidence)
+		}
+	}
+}
+
 // A "why" field is evidence only when it says something.
 func TestExpectEvidenceSkipsEmptyWhy(t *testing.T) {
 	for _, tt := range []struct {
