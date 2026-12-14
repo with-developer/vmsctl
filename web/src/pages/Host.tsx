@@ -6,8 +6,10 @@ import { AREAS, ago, compareControls, ctitle, hostsAddress, localized, parseHost
 import { lastListAddress } from "../lib/listAddress";
 import { Avatar, Await, Empty, Gauge, HostMeta, Inline, ScorePill, Severity, SignedBadge, StatusBadge, StatusBar } from "../components/ui";
 import { TrendChart } from "../components/charts";
+import { WaiverPanel } from "../components/waiver";
 import { IconChevron, IconDownload, IconSearch } from "../components/icons";
 import { STATUSES, type CheckInfo, type ControlChange, type ControlHost, type ControlInfo, type ControlRow, type Diff, type DocCheck, type HostDetail, type ScanDoc, type ScanRow, type Status } from "../lib/types";
+import { profileOf } from "../lib/waiver";
 import { STALE_DAYS } from "./Overview";
 
 export function HostPage({ id }: { id: number }) {
@@ -124,7 +126,7 @@ function HostBody({ h, id, reload, tab, setTab }: { h: HostDetail; id: number; r
         </button>
       </div>
 
-      {tab === "controls" ? <Controls controls={h.controls} scanId={h.latestScan} worse={worse} focus={focus} onFocused={() => setFocus(null)} /> : <History key={compare?.n ?? 0} host={h} initial={compare?.pair ?? null} />}
+      {tab === "controls" ? <Controls host={h.name} controls={h.controls} scanId={h.latestScan} worse={worse} focus={focus} onFocused={() => setFocus(null)} /> : <History key={compare?.n ?? 0} host={h} initial={compare?.pair ?? null} />}
     </div>
   );
 }
@@ -184,7 +186,7 @@ function SinceLast({ diff, previous, onOpen, onCompare }: { diff: Async<Diff | n
   );
 }
 
-function Controls({ controls, scanId, worse, focus, onFocused }: { controls: ControlRow[]; scanId: number; worse: Set<string>; focus: string | null; onFocused: () => void }) {
+function Controls({ host, controls, scanId, worse, focus, onFocused }: { host: string; controls: ControlRow[]; scanId: number; worse: Set<string>; focus: string | null; onFocused: () => void }) {
   const { t, lang } = useI18n();
   const [q, setQ] = useState("");
   const [shown, setShown] = useState<Set<Status>>(new Set(["FAIL", "ERROR", "MANUAL", "WAIVED"]));
@@ -313,6 +315,7 @@ function Controls({ controls, scanId, worse, focus, onFocused }: { controls: Con
                           {doc.loading && !doc.data && <p className="muted">{t("loading")}</p>}
                           {doc.error && <p className="error-text">{doc.error.message}</p>}
                           {doc.data && <ControlDetail control={c} doc={doc.data} info={info} builtin={builtin} />}
+                          {doc.data && c.status === "FAIL" && <HostWaiver key={key} host={host} control={c} doc={doc.data} />}
                         </div>
                       )}
                     </li>
@@ -327,6 +330,30 @@ function Controls({ controls, scanId, worse, focus, onFocused }: { controls: Con
   );
 }
 
+
+/** A waiver of a failing control on this host, for vmsctl.yaml: the revision (and a pack's digest) from the host's latest result. */
+function HostWaiver({ host, control, doc }: { host: string; control: ControlRow; doc: ScanDoc }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  if (!open) {
+    return (
+      <p className="waiver-open">
+        <button className="compact" onClick={() => setOpen(true)}>
+          {t("waiver.open")}
+        </button>
+      </p>
+    );
+  }
+  const p = profileOf(doc, control.profile);
+  return (
+    <WaiverPanel
+      profile={control.profile}
+      control={control.id}
+      hosts={[{ name: host, revision: p?.revision ?? 0, digest: p?.digest ?? "" }]}
+      onClose={() => setOpen(false)}
+    />
+  );
+}
 
 type AreaGroup = { key: string; profile: string; area: string; rows: ControlRow[]; counts: Partial<Record<Status, number>> };
 

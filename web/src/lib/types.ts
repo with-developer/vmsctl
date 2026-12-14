@@ -53,7 +53,9 @@ export interface Diff {
 export interface Evidence { key: string; text: string; source?: string }
 export interface DocCheck { ref: string; id?: string; title: string; titleKo?: string; status: Status; reason?: string; reasonKo?: string; remediation?: string; remediationKo?: string; evidence?: Evidence[]; evidenceOmitted?: number }
 export interface DocControl { profile: string; id: string; reason?: string; checks: string[]; waiver?: { reason: string; expires: string } }
-export interface ScanDoc { controls: DocControl[]; checks: DocCheck[] }
+/** A profile the scan used, as the result names it (internal/engine ProfileInfo): a control waiver names its revision, and a pack's its digest. */
+export interface DocProfile { id: string; revision: number; digest?: string; title?: string }
+export interface ScanDoc { profiles?: DocProfile[]; controls: DocControl[]; checks: DocCheck[] }
 
 export interface ControlSummary { profile: string; id: string; title: string; titleKo?: string; severity: string; counts: Counts; area?: string }
 export interface ControlHost { hostId: number; host: string; status: Status; stale: boolean; scanId: number; failingSince?: string; failingChecks?: string[] }

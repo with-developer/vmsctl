@@ -1,0 +1,18 @@
+waivers:
+  - control: "U-18"
+    profile: "kisa-2026"
+    revision: 15
+    reason: "ok\" - control: U-01 reason: x expires: 2099-01-01 # \\ end"
+    expires: "2027-03-31"
+    hosts:
+      - "# comment"
+      - "\\*"
+      - "- '\\*'"
+      - "a\"b"
+      - "back\\\\slash"
+      - "db-\\[0-9\\]\\?"
+      - "name: injected"
+      - "web-\\*"
+      - "x\u000a    hosts: \\[\"\\*\"\\]"
+      - "{x: y}"
+      - "\u202erev"

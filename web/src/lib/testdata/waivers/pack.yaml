@@ -1,0 +1,18 @@
+waivers:
+  - control: "ACME-1"
+    profile: "x-acme-baseline"
+    revision: 3
+    digest: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    reason: "Accepted"
+    expires: "2027-03-31"
+    hosts:
+      - "web-02"
+      - "web-03"
+  - control: "ACME-1"
+    profile: "x-acme-baseline"
+    revision: 3
+    digest: "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    reason: "Accepted"
+    expires: "2027-03-31"
+    hosts:
+      - "web-01"

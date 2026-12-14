@@ -1,0 +1,8 @@
+waivers:
+  - control: "U-18\"\u000a  - check: files.shadow-perms"
+    profile: "kisa\"\u000a    revision: 99"
+    revision: 1
+    reason: "r"
+    expires: "2027-03-31"
+    hosts:
+      - "web-01"
