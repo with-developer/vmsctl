@@ -24,11 +24,10 @@ func publicKeyOf(output string) string {
 
 var tokenRe = regexp.MustCompile(`hlt_(ing|api|opr)_[A-Za-z0-9_-]{20,}`)
 
-// runIn runs vmsctl with the VMSCTL_TOKEN given (and no HOSTLINT_TOKEN of the machine).
+// runIn runs vmsctl with the VMSCTL_TOKEN given.
 func runIn(t *testing.T, token string, args ...string) (int, string, string) {
 	t.Helper()
 	t.Setenv("VMSCTL_TOKEN", token)
-	t.Setenv("HOSTLINT_TOKEN", "")
 	return run(context.Background(), t, args...)
 }
 

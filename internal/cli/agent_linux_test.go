@@ -46,7 +46,6 @@ func agentEndToEnd(t *testing.T, packEnv string) {
 	}
 	row := hosts[0].ID
 	t.Setenv("VMSCTL_PACK", packEnv)
-	t.Setenv("HOSTLINT_PACK", "")
 	args := []string{"agent", "--server", srv.URL, "--root", root, "--allow-profile", "kisa-2026"}
 	if packEnv != "" {
 		cfg := filepath.Join(t.TempDir(), "vmsctl.yaml")
@@ -98,7 +97,7 @@ func agentEndToEnd(t *testing.T, packEnv string) {
 	stop()
 	select {
 	case stderr := <-done:
-		if !strings.Contains(stderr, "allowing kisa-2026") || !strings.Contains(stderr, "scanning with kisa-2026") || strings.Contains(stderr, "VMSCTL_PACK (or HOSTLINT_PACK) is not used") != (packEnv != "") {
+		if !strings.Contains(stderr, "allowing kisa-2026") || !strings.Contains(stderr, "scanning with kisa-2026") || strings.Contains(stderr, "VMSCTL_PACK is not used") != (packEnv != "") {
 			t.Errorf("agent log: %q", stderr)
 		}
 	case <-time.After(5 * time.Second):

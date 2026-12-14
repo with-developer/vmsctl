@@ -34,8 +34,8 @@ release under the new name, and the signing identity is the repository's name, s
 renamed before the tag is pushed**: a release signed under the old name would not verify under the new one.
 Releases up to v0.26.0 stay as they were: their archives are `hostlint_*`, and they verify against
 `with-developer/hostlint` (`cosign --certificate-identity` and `gh attestation verify -R`).
-[`install.sh`](../install.sh) knows both. The `.deb` and `.rpm` packages replace `hostlint` and keep a `hostlint`
-link to `vmsctl` for a while.
+[`install.sh`](../install.sh) knows both. The `.deb` and `.rpm` packages replace `hostlint`; before v1.0.0 they also
+kept a `hostlint` link to `vmsctl`, which v1.0.0 dropped.
 
 ## Checklist
 

@@ -52,17 +52,14 @@ type PackManifest struct {
 	Description string `yaml:"description"`
 	// RequiresVmsctl is the oldest vmsctl release the pack works with, such as v0.27.0.
 	RequiresVmsctl string `yaml:"requires_vmsctl"`
-	// RequiresHostlint is the same, under the key the manifest had before the rename (ADR 0017). A release
-	// before v0.27.0 reads only this key, so a pack for a mixed fleet keeps it.
+	// RequiresHostlint is the key the manifest had before the project was renamed (ADR 0017). It is no longer
+	// read: a manifest that has it is refused with the new name, so the pack's requirement is not dropped.
 	RequiresHostlint string `yaml:"requires_hostlint"`
 }
 
-// Requires is the oldest release the pack works with, from whichever of the two keys the manifest uses.
+// Requires is the oldest release the pack works with.
 func (m *PackManifest) Requires() string {
-	if m.RequiresVmsctl != "" {
-		return m.RequiresVmsctl
-	}
-	return m.RequiresHostlint
+	return m.RequiresVmsctl
 }
 
 // Pack is a policy pack read from a directory (ADR 0012).
@@ -171,17 +168,13 @@ func checkManifest(m *PackManifest, current string) error {
 	case len(m.Description) > 300:
 		return errors.New("description is at most 300 characters")
 	}
-	if m.RequiresVmsctl != "" && m.RequiresHostlint != "" {
-		return errors.New("name the release once: requires_vmsctl, or the old requires_hostlint (not both)")
+	if m.RequiresHostlint != "" {
+		return errors.New("requires_hostlint is no longer read since the project was renamed to vmsctl: call it requires_vmsctl")
 	}
 	if req := m.Requires(); req != "" {
-		key := "requires_vmsctl"
-		if m.RequiresVmsctl == "" {
-			key = "requires_hostlint"
-		}
 		need := packSemverR.FindStringSubmatch(req)
 		if need == nil {
-			return fmt.Errorf("%s %q is not a release such as v0.15.0", key, req)
+			return fmt.Errorf("requires_vmsctl %q is not a release such as v0.15.0", req)
 		}
 		if cur := packSemverR.FindStringSubmatch(current); cur != nil && semverLess(cur, need) {
 			return fmt.Errorf("the pack needs vmsctl %s or later; this is %s", req, current)

@@ -155,7 +155,9 @@ func runScan(cmd *cobra.Command, f scanFlags) error {
 	}
 	var packDirs []string
 	if !f.builtinOnly {
-		packDirs = packDirsFrom(f.packs)
+		if packDirs, err = packDirsFrom(f.packs); err != nil {
+			return err
+		}
 	}
 	if len(packDirs) == 0 && f.verifyPack {
 		return errors.New("--verify-pack is for --pack")
@@ -166,18 +168,12 @@ func runScan(cmd *cobra.Command, f scanFlags) error {
 		return err
 	}
 	opts.Packs = packs.infos
-	cfgPath, unusedCfg, err := config.FindNotes(f.config)
+	cfgPath, err := config.Find(f.config)
 	if err != nil {
 		return err
 	}
-	for _, u := range unusedCfg {
-		fmt.Fprintf(cmd.ErrOrStderr(), "vmsctl: %s is not used: %s has the new name of the file (the old one is for hosts that still run a release before v0.27.0)\n", u, cfgPath)
-	}
 	var cfg *config.File
 	if cfgPath != "" {
-		if config.LegacyName(cfgPath) {
-			fmt.Fprintf(cmd.ErrOrStderr(), "vmsctl: %s has the old name of the file: rename it to vmsctl.yaml\n", cfgPath)
-		}
 		if cfg, err = config.Load(cfgPath); err != nil {
 			return err
 		}

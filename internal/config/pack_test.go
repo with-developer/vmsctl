@@ -149,7 +149,8 @@ func TestLoadPackRefuses(t *testing.T) {
 		"format 2":             {with(map[string]string{"pack.yaml": "format: 2\nname: acme\nversion: 1\n"}), "format must be 1"},
 		"a bad name":           {with(map[string]string{"pack.yaml": "format: 1\nname: Acme Inc\nversion: 1\n"}), "name must be lowercase kebab case"},
 		"no version":           {with(map[string]string{"pack.yaml": "format: 1\nname: acme\n"}), "version is required"},
-		"needs a newer vmsctl": {with(map[string]string{"pack.yaml": "format: 1\nname: acme\nversion: 1\nrequires_hostlint: v99.0.0\n"}), "needs vmsctl v99.0.0 or later"},
+		"needs a newer vmsctl": {with(map[string]string{"pack.yaml": "format: 1\nname: acme\nversion: 1\nrequires_vmsctl: v99.0.0\n"}), "needs vmsctl v99.0.0 or later"},
+		"the old key":          {with(map[string]string{"pack.yaml": "format: 1\nname: acme\nversion: 1\nrequires_hostlint: v0.15.0\n"}), "call it requires_vmsctl"},
 		"a big file":           {with(map[string]string{"rules/x-acme/big.yaml": strings.Repeat("a", maxPackFile+1)}), "larger than 256 KiB"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -157,7 +158,7 @@ func TestLoadPackRefuses(t *testing.T) {
 			// "needs a newer vmsctl" only holds for release builds: a dev build skips the check.
 			_, err := LoadPack(dir)
 			if name == "needs a newer vmsctl" && err == nil {
-				t.Skip("a development build does not check requires_hostlint")
+				t.Skip("a development build does not check requires_vmsctl")
 			}
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("err = %v, want %q", err, tc.want)
@@ -219,17 +220,16 @@ func TestLoadPackTooManyEntries(t *testing.T) {
 	}
 }
 
-// The manifest may say requires_vmsctl or the old requires_hostlint, not both.
-func TestRequiresEitherKey(t *testing.T) {
+// The old key requires_hostlint is refused with the new name, whatever it says (ADR 0017).
+func TestRequiresOldKeyRefused(t *testing.T) {
 	for name, tc := range map[string]struct {
 		m  PackManifest
 		ok bool
 	}{
 		"new key":     {PackManifest{Format: 1, Name: "acme", Version: "1", RequiresVmsctl: "v0.15.0"}, true},
-		"old key":     {PackManifest{Format: 1, Name: "acme", Version: "1", RequiresHostlint: "v0.15.0"}, true},
+		"old key":     {PackManifest{Format: 1, Name: "acme", Version: "1", RequiresHostlint: "v0.15.0"}, false},
 		"both keys":   {PackManifest{Format: 1, Name: "acme", Version: "1", RequiresVmsctl: "v0.15.0", RequiresHostlint: "v0.15.0"}, false},
 		"new too new": {PackManifest{Format: 1, Name: "acme", Version: "1", RequiresVmsctl: "v9.0.0"}, false},
-		"old too new": {PackManifest{Format: 1, Name: "acme", Version: "1", RequiresHostlint: "v9.0.0"}, false},
 		"neither":     {PackManifest{Format: 1, Name: "acme", Version: "1"}, true},
 	} {
 		if err := checkManifest(&tc.m, "v0.27.0"); (err == nil) != tc.ok {
@@ -238,9 +238,9 @@ func TestRequiresEitherKey(t *testing.T) {
 	}
 }
 
-func TestRequiresHostlint(t *testing.T) {
+func TestRequiresVmsctl(t *testing.T) {
 	m := func(req string) *PackManifest {
-		return &PackManifest{Format: 1, Name: "acme", Version: "1", RequiresHostlint: req}
+		return &PackManifest{Format: 1, Name: "acme", Version: "1", RequiresVmsctl: req}
 	}
 	for _, tc := range []struct {
 		requires, current string

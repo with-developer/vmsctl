@@ -35,20 +35,12 @@ they send, it never asks.
 
 The database is one file (--db). Tokens are made with "vmsctl server token create" and
 shown once; only their hash is stored.`,
-		// Without --db the default file is used; a database that has the old default name is kept (ADR 0017).
+		// Without --db the default file is used, unless only the old default name exists (ADR 0017).
 		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
 			if cmd.Flags().Changed("db") || cmd.Name() == "demo" { // demo keeps its data in memory
 				return nil
 			}
-			picked, note, err := pickDefaultDB(dbPath, legacyDBPath)
-			if err != nil {
-				return err
-			}
-			if note != "" {
-				fmt.Fprintln(cmd.ErrOrStderr(), note)
-			}
-			dbPath = picked
-			return nil
+			return checkDefaultDB(dbPath, legacyDBPath)
 		},
 	}
 	cmd.PersistentFlags().StringVar(&dbPath, "db", defaultDBPath, "the server's SQLite database")
@@ -72,7 +64,14 @@ HTTP is only allowed on a loopback address, or behind a TLS proxy with --behind-
   vmsctl server run --listen :8443`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			webhookURL = strings.TrimSpace(firstNonEmpty(webhookURL, env("WEBHOOK_URL")))
+			if webhookURL == "" {
+				v, err := env("WEBHOOK_URL")
+				if err != nil {
+					return err
+				}
+				webhookURL = v
+			}
+			webhookURL = strings.TrimSpace(webhookURL)
 			var hook *server.Webhook
 			if webhookURL != "" {
 				if err := server.ValidateWebhookURL(webhookURL); err != nil {
@@ -550,13 +549,6 @@ be undone: make a backup first, and pass --yes to confirm.`,
 	reset.Flags().StringVar(&newKey, "key", "", "the host's new public key (base64)")
 	cmd.AddCommand(list, del, reset)
 	return cmd
-}
-
-func firstNonEmpty(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
 }
 
 // readSecretFile reads a secret from a file only its owner can read.

@@ -88,13 +88,18 @@ func pushFile(cmd *cobra.Command, name, serverURL, token, pin string, signer ed2
 // readToken is the ingest token: from the file the user named, else from VMSCTL_TOKEN. It is
 // never taken from the command line, where other users could see it.
 func readToken(tokenFile string) (string, error) {
-	token := env("TOKEN")
+	var token string
 	if tokenFile != "" {
 		data, err := os.ReadFile(tokenFile) //nolint:forbidigo,gosec // a file the user named, not the scanned host (G304)
 		if err != nil {
 			return "", err
 		}
 		token = strings.TrimSpace(string(data))
+	} else {
+		var err error
+		if token, err = env("TOKEN"); err != nil {
+			return "", err
+		}
 	}
 	if token == "" {
 		return "", errors.New("no token: set VMSCTL_TOKEN or use --token-file")

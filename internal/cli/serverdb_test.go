@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestPickDefaultDB(t *testing.T) {
+func TestCheckDefaultDB(t *testing.T) {
 	dir := t.TempDir()
 	cur, old := filepath.Join(dir, "vmsctl-server.db"), filepath.Join(dir, "hostlint-server.db")
 	touch := func(p string) {
@@ -16,21 +16,21 @@ func TestPickDefaultDB(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if got, note, err := pickDefaultDB(cur, old); err != nil || got != cur || note != "" {
-		t.Errorf("neither exists: %q %q %v", got, note, err)
+	if err := checkDefaultDB(cur, old); err != nil {
+		t.Errorf("neither exists: %v", err)
 	}
 	touch(old)
-	if got, note, err := pickDefaultDB(cur, old); err != nil || got != old || !strings.Contains(note, "old name") {
-		t.Errorf("only the old one: %q %q %v", got, note, err)
+	if err := checkDefaultDB(cur, old); err == nil || !strings.Contains(err.Error(), "rename it to "+cur) {
+		t.Errorf("only the old one: %v", err)
 	}
 	touch(cur)
-	if _, _, err := pickDefaultDB(cur, old); err == nil || !strings.Contains(err.Error(), "choose one with --db") {
+	if err := checkDefaultDB(cur, old); err == nil || !strings.Contains(err.Error(), "choose one with --db") {
 		t.Errorf("both exist: %v", err)
 	}
 	if err := os.Remove(old); err != nil {
 		t.Fatal(err)
 	}
-	if got, note, err := pickDefaultDB(cur, old); err != nil || got != cur || note != "" {
-		t.Errorf("only the new one: %q %q %v", got, note, err)
+	if err := checkDefaultDB(cur, old); err != nil {
+		t.Errorf("only the new one: %v", err)
 	}
 }

@@ -88,14 +88,14 @@ esac
 
 # Releases before v0.27.0 were published as hostlint (ADR 0017): their archive, binary and signing identity carry
 # that name, so an old version is installed under it, from the repository as it was then named (GitHub redirects).
-# With a download URL (VMSCTL_DOWNLOAD_URL, or the old HOSTLINT_DOWNLOAD_URL: a mirror, or the snapshot build that CI
-# tests) the archive is named for the new project whatever its version.
+# With a download URL (VMSCTL_DOWNLOAD_URL: a mirror, or the snapshot build that CI tests) the archive is named for
+# the new project whatever its version.
 name=vmsctl
 rel=${version#v}
 major=${rel%%.*}
 rest=${rel#*.}
 minor=${rest%%.*}
-download_url=${VMSCTL_DOWNLOAD_URL:-${HOSTLINT_DOWNLOAD_URL:-}}
+download_url=${VMSCTL_DOWNLOAD_URL:-}
 if [ -z "$download_url" ] && [ "$major" = 0 ] && [ "$minor" -lt 27 ] 2>/dev/null; then
 	name=hostlint
 	repo=with-developer/hostlint
@@ -145,9 +145,11 @@ trap 'rm -rf "$tmp" "$new"' EXIT
 installed=$("$bindir/$name" version) || fail "the installed $bindir/$name does not run (a noexec mount, or a build for another system?)"
 say "installed $(printf '%s\n' "$installed" | head -n 1) to $bindir/$name"
 
-# An older install left a hostlint binary that would keep running the old release: point it at the new one, so
-# units, cron entries and CI that still say hostlint keep working for now (it says it is deprecated).
-# Only a file that says it is hostlint is replaced: not a directory, not something else of that name.
-if [ "$name" = vmsctl ] && [ -f "$bindir/hostlint" ] && "$bindir/hostlint" version 2>/dev/null | head -n 1 | grep -q '^hostlint v'; then
-	ln -sf vmsctl "$bindir/hostlint" && say "replaced the old $bindir/hostlint with a link to vmsctl: it will go away in a later release"
+# An older install may have left the old binary, or a link of that name to vmsctl (releases before v1.0.0 made one):
+# say so, and leave it alone. Only a file that says it is hostlint or vmsctl is ours: not something else of that name.
+if [ "$name" = vmsctl ] && [ -f "$bindir/hostlint" ]; then
+	case $("$bindir/hostlint" version 2>/dev/null | head -n 1) in
+	"hostlint v"*) say "note: $bindir/hostlint is an old release under the project's old name, and what still runs hostlint keeps running it: switch that to vmsctl and remove it" ;;
+	"vmsctl v"*) say "note: $bindir/hostlint is vmsctl under its old name, left by an earlier install (releases since v1.0.0 make no such link): switch what runs hostlint to vmsctl and remove it" ;;
+	esac
 fi

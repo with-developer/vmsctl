@@ -129,5 +129,4 @@ to a place you own.
 
 Before v1.0 the format of checks and the facts they read can change in a minor release; the release notes
 say when a pack has to change. `requires_vmsctl` keeps a pack from running on a release that is too old. Before v0.27.0
-the key was `requires_hostlint`, and a release older than v0.27.0 reads only that one: keep it in a pack that has to run
-on both, and use the new key once every host runs v0.27.0 or later (naming both is an error).
+the key was `requires_hostlint`; since v1.0.0 a manifest that has it is refused, with the new key to use.

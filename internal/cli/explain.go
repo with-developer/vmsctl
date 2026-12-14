@@ -44,7 +44,11 @@ control and check with its title, to find the ID.`,
 			if err != nil {
 				return fmt.Errorf("built-in content: %w", err)
 			}
-			if _, err := addPacks(cmd, content, packDirsFrom(packs)); err != nil {
+			dirs, err := packDirsFrom(packs)
+			if err != nil {
+				return err
+			}
+			if _, err := addPacks(cmd, content, dirs); err != nil {
 				return err
 			}
 			lang, err := resolveLang(langFlag)
