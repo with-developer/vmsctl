@@ -176,6 +176,7 @@ described in [docs/configuration.md](docs/configuration.md).
 | `--root` | Scan a filesystem mounted at this directory (it must hold an operating system) |
 | `--image-tar` | Scan the filesystem of a container image from this archive ([docs/images.md](docs/images.md)); with `--push` the image is an asset of its own on the fleet server, `--name` gives it a name |
 | `--config` | Configuration file (default: `./vmsctl.yaml`, then `/etc/vmsctl/vmsctl.yaml`, if present) |
+| `--no-config` | Read no configuration file: scan without its profile, parameters, waivers and attestations, for a baseline to compare with (not with `--config` or `--push`) |
 | `--label key=value` | Add a label to the host in the report |
 | `--color` | `auto` (default), `always` or `never` |
 | `-v, --verbose` | Also list passing and not-applicable controls |

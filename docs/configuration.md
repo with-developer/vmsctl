@@ -49,6 +49,11 @@ attestations:
 The first one found is used; none is fine. The file belongs to the machine running vmsctl: with
 `--root`, it is not read from the mounted filesystem.
 
+`vmsctl scan --no-config` looks for no file at all: the scan has none of its profile, parameters,
+waivers and attestations, for a baseline to compare with (policy packs from `--pack` or
+`VMSCTL_PACK` still load). It cannot be given with `--config`, or with `--push`: a server would
+take the baseline as the host's latest result.
+
 Waivers can hide findings, so vmsctl refuses a file that someone else could have planted or
 changed: it must be a regular file owned by root or by the user running vmsctl, and not
 writable by group or others. Running `sudo vmsctl scan` in a directory with a `vmsctl.yaml`
