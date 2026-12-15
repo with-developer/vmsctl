@@ -17,6 +17,7 @@ import { IconBox, IconGlobe, IconGrid, IconList, IconLogout, IconMoon, IconOverv
 
 type Auth = "checking" | "in" | "out" | "failed";
 
+// The saved theme is on <html data-theme> before the first paint: public/theme.js sets it from localStorage.
 function isDark(): boolean {
   const set = document.documentElement.dataset.theme;
   return set ? set === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
@@ -42,13 +43,6 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    try {
-      const theme = localStorage.getItem("hostlint.theme");
-      if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
-    } catch {
-      // the system theme stays
-    }
-    setDark(isDark());
     // A request the server answers with 401 means the session ended: show the sign-in form.
     setUnauthorizedHandler(() => {
       setExpired(true);
