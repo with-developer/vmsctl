@@ -18,7 +18,7 @@
 <meta property="og:image" content="https://with-developer.github.io/vmsctl/img/dashboard-overview.png">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="800">
-<meta property="og:image:alt" content="The vmsctl dashboard: pass rate, results by status and the pass rate over time">
+<meta property="og:image:alt" content="The vmsctl dashboard: pass rate, results by status, what to fix first and recent changes">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="vmsctl — eslint for Linux servers">
 <meta name="twitter:description" content="Security configuration checks for Linux servers with the evidence behind every verdict. One static binary; a dashboard for the whole fleet.">
@@ -70,7 +70,7 @@
     <div class="stage">
       <div class="frame">
         <div class="bar"><i></i><i></i><i></i><span>vmsctl server · Overview</span></div>
-        <img src="img/dashboard-overview.png" width="1280" height="800" alt="The dashboard's overview: a pass rate of 54 percent, results by status, the pass rate over 30 days, and counts of hosts">
+        <img src="img/dashboard-overview.png" width="1280" height="800" alt="The dashboard's overview: a pass rate of 54 percent, results by status, what to fix first, and the controls that got worse or were fixed in recent scans">
       </div>
     </div>
   </div>
@@ -150,11 +150,12 @@ kisa-2026: 67 controls — <span class="f">7 FAIL</span>, <span class="m">10 MAN
       <button role="tab" id="t4" aria-controls="p4" aria-selected="false" type="button">Matrix</button>
       <button role="tab" id="t5" aria-controls="p5" aria-selected="false" type="button">Images</button>
       <button role="tab" id="t6" aria-controls="p6" aria-selected="false" type="button">Fix</button>
+      <button role="tab" id="t7" aria-controls="p7" aria-selected="false" type="button">Waiver</button>
     </div>
     <div class="stage" style="margin-top:0">
       <div class="panel" id="p2" role="tabpanel" aria-labelledby="t2">
         <div class="frame"><img src="img/dashboard-hosts.png" width="1280" height="800" alt="The host list with search, filters, labels and a trend line for each host"></div>
-        <p class="cap">Search, filter by label, sort. Each host shows its latest result and a trend line.</p>
+        <p class="cap">Search, filter by status or label, sort, export as CSV. Each host shows its latest result and a trend line.</p>
       </div>
       <div class="panel" id="p3" role="tabpanel" aria-labelledby="t3" hidden>
         <div class="frame"><img src="img/dashboard-host.png" width="1280" height="800" alt="One host: what got worse or was fixed since its previous scan, and its controls" loading="lazy"></div>
@@ -171,6 +172,10 @@ kisa-2026: 67 controls — <span class="f">7 FAIL</span>, <span class="m">10 MAN
       <div class="panel" id="p6" role="tabpanel" aria-labelledby="t6" hidden>
         <div class="frame"><img src="img/dashboard-fix.png" width="1280" height="800" alt="The remediation page: the failing controls in the order to fix them, how to fix the chosen one and the hosts that fail it" loading="lazy"></div>
         <p class="cap">The failing controls in the order to fix them; for each, how to fix it and the hosts to fix it on, with how long each has failed, the checks that fail there and its evidence. The whole plan exports as CSV.</p>
+      </div>
+      <div class="panel" id="p7" role="tabpanel" aria-labelledby="t7" hidden>
+        <div class="frame"><img src="img/dashboard-waiver.png" width="1280" height="800" alt="A failing control of a host, opened: its evidence, how to fix it, and the waiver panel with a reason, a last day and the vmsctl.yaml entry to copy" loading="lazy"></div>
+        <p class="cap">A failure you accept gets its waiver written on the dashboard: give a reason and a last day, and copy the entry into vmsctl.yaml. Nothing is saved on the server and nothing changes on the host; the result shows as WAIVED from the next scan, with its evidence kept.</p>
       </div>
     </div>
 
