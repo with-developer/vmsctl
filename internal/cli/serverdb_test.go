@@ -147,3 +147,40 @@ func TestServerRunMakesTheDatabase(t *testing.T) {
 		t.Errorf("no database: %v", err)
 	}
 }
+
+// A --db whose name means something in a SQLite URI (? # %) opens that very file in every command: the one that makes
+// it, the ones that refuse a missing database (which look at the path before SQLite does) and a backup.
+func TestServerCommandsOpenADatabaseWithAnAwkwardName(t *testing.T) {
+	for _, name := range []string{"a?b.db", "a#b.db", "a%3Fb.db"} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Chdir(dir)
+			code, _, stderr := run(t.Context(), t, "server", "token", "create", "--db", name, "--scope", "api", "--name", "dashboard")
+			if code != ExitOK || !strings.Contains(stderr, "made a new database "+filepath.Join(dir, name)) {
+				t.Fatalf("token create: %d %q", code, stderr)
+			}
+			code, out, stderr := run(t.Context(), t, "server", "token", "list", "--db", name)
+			if code != ExitOK || !strings.Contains(out, "dashboard") || strings.Contains(stderr, "new database") {
+				t.Fatalf("token list: %d %q %q", code, out, stderr)
+			}
+			backup := "file:" + name
+			if code, _, stderr := run(t.Context(), t, "server", "backup", backup, "--db", name); code != ExitOK {
+				t.Fatalf("backup: %d %q", code, stderr)
+			}
+			code, out, stderr = run(t.Context(), t, "server", "token", "list", "--db", backup)
+			if code != ExitOK || !strings.Contains(out, "dashboard") {
+				t.Fatalf("token list of the backup: %d %q %q", code, out, stderr)
+			}
+			entries, err := os.ReadDir(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, e := range entries {
+				base := strings.TrimSuffix(strings.TrimSuffix(e.Name(), "-wal"), "-shm")
+				if base != name && base != backup {
+					t.Errorf("another file was made: %q", e.Name())
+				}
+			}
+		})
+	}
+}

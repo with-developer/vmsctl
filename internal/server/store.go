@@ -52,7 +52,7 @@ func OpenStore(path string) (*Store, error) {
 	// Write transactions start with BEGIN IMMEDIATE (_txlock): the server and the command
 	// line share the file, and a transaction that reads and then writes must not fail
 	// halfway on another process's commit.
-	dsn := "file:" + path + "?_txlock=immediate&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)"
+	dsn := sqliteURI(path) + "?_txlock=immediate&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)"
 	if path != ":memory:" {
 		dsn += "&_pragma=journal_mode(WAL)"
 	}
@@ -69,6 +69,27 @@ func OpenStore(path string) (*Store, error) {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return s, nil
+}
+
+// sqliteURI is path as a SQLite URI filename (https://www.sqlite.org/uri.html), so that any file name opens that file:
+// in a URI ? starts the parameters, # a fragment and % an escape, so they are escaped (the driver also cuts its own
+// parameters at the first ?), and an absolute path gets an empty authority, as one that starts with // would otherwise
+// be read as a host. ":memory:" stays the in-memory database.
+func sqliteURI(path string) string {
+	var b strings.Builder
+	b.WriteString("file:")
+	if strings.HasPrefix(path, "/") {
+		b.WriteString("//")
+	}
+	for i := 0; i < len(path); i++ {
+		switch c := path[i]; c {
+		case '%', '?', '#':
+			fmt.Fprintf(&b, "%%%02X", c)
+		default:
+			b.WriteByte(c)
+		}
+	}
+	return b.String()
 }
 
 // securePath makes sure the database is private: the file is created with mode 0600 (SQLite
