@@ -2,8 +2,9 @@ import { useMemo, useState } from "react";
 import { api } from "../lib/api";
 import { useAsync } from "../lib/hooks";
 import { useI18n } from "../lib/i18n";
-import { Await, ControlFilters, Empty, NoResults, PageHeader, Skeleton, useNoResults } from "../components/ui";
-import { IconDownload, IconSearch } from "../components/icons";
+import { Await, ControlFilters, Empty, ExportLink, ImagesOnly, NoResults, PageHeader, Skeleton, useNoResults } from "../components/ui";
+import { IconSearch } from "../components/icons";
+import { imagesOnly, useProfile } from "../lib/profile";
 import { controlAddress, ctitle, filterChoices, matchesControl, matrixAddress, parseMatrixView } from "../lib/format";
 import { useListAddress } from "../lib/listAddress";
 import { STATUSES, type Matrix, type MatrixControl, type MatrixHost, type Status } from "../lib/types";
@@ -16,6 +17,7 @@ export function MatrixPage() {
   const { t, lang } = useI18n();
   const state = useAsync(() => api.matrix(STALE_DAYS), []);
   const nothing = useNoResults();
+  const { list, selected } = useProfile();
   const [initial] = useState(() => parseMatrixView(location.hash));
   const [severity, setSeverity] = useState(initial.severity);
   const [area, setArea] = useState(initial.area);
@@ -47,9 +49,8 @@ export function MatrixPage() {
         subtitle={t("matrix.subtitle")}
         actions={
           DEMO ? undefined : (
-            <a className="button" href={api.matrixCSV(STALE_DAYS, lang, filters.severity, filters.area)} download>
-              <IconDownload /> {t("hosts.export")}
-            </a>
+            // the export has a row for each host of the matrix: none, only its header row (not known while it reloads)
+            <ExportLink href={api.matrixCSV(STALE_DAYS, lang, filters.severity, filters.area)} empty={!state.loading && state.data?.hosts.length === 0} />
           )
         }
       />
@@ -57,7 +58,18 @@ export function MatrixPage() {
         {(m) =>
           m.hosts.length === 0 ? (
             <>
-              {m.other ? <Empty>{t("profile.other", { n: m.other })}</Empty> : nothing ? <NoResults /> : <Empty>{t("hosts.none")}</Empty>}
+              {imagesOnly(list, selected) ? (
+                <Empty>
+                  <ImagesOnly text={t("matrix.imagesOnly")} />
+                  {m.other ? <p className="small">{t("profile.other", { n: m.other })}</p> : null}
+                </Empty>
+              ) : m.other ? (
+                <Empty>{t("profile.other", { n: m.other })}</Empty>
+              ) : nothing ? (
+                <NoResults />
+              ) : (
+                <Empty>{t("hosts.none")}</Empty>
+              )}
             </>
           ) : (
             <>

@@ -8,6 +8,7 @@ import { Avatar, Await, Empty, PageHeader, ScorePill, Skeleton, SignedBadge, Sta
 import { MiniSpark } from "../components/charts";
 import { IconSearch } from "../components/icons";
 import type { HostSummary } from "../lib/types";
+import { imageProfiles, useProfile } from "../lib/profile";
 import { STALE_DAYS } from "./Overview";
 
 /** Container images that CI pushed (ADR 0016): one row per image, its latest scan counted, with the tag and image ID of it. */
@@ -18,6 +19,7 @@ export function ImagesPage() {
   useListAddress("images", { q }, (v) => setQ(v.q), parseImagesView, imagesAddress);
   const query = useDebounced(q, 250);
   const state = useAsync(() => api.hosts({ q: query, kind: "image", sort: "recent", limit: 200, staleDays: STALE_DAYS }), [query]);
+  const { list, selected, select } = useProfile();
   return (
     <>
       <PageHeader title={t("images.title")} subtitle={t("images.subtitle")} />
@@ -28,31 +30,47 @@ export function ImagesPage() {
         </label>
       </div>
       <Await state={state} skeleton={<div className="card"><Skeleton height={180} /></div>}>
-        {(d) => (
-          <section className="card flush">
-            {d.hosts.length === 0 ? (
-              <Empty>{t("images.none")}</Empty>
-            ) : (
-              <div className="table-wrap">
-                <table className="hosts">
-                  <thead>
-                    <tr>
-                      <th>{t("images.title")}</th>
-                      <th>{t("hosts.status")}</th>
-                      <th className="num">{t("hosts.score")}</th>
-                      <th>{t("hosts.lastScan")}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {d.hosts.map((h) => (
-                      <ImageRow key={h.id} image={h} now={now} />
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
-        )}
+        {(d) => {
+          // images scanned with another profile have no result of this one: say which profiles they were scanned with, and switch
+          const other = d.hosts.filter((h) => h.otherProfile).length;
+          return (
+            <>
+              {other > 0 && (
+                <div className="profile-switch muted small">
+                  <span>{t("images.otherProfile", other)}</span>
+                  {imageProfiles(list, selected).map((p) => (
+                    <button key={p.id} className="compact" onClick={() => select(p.id)}>
+                      {t("images.switch", { profile: p.id, n: p.images })}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <section className="card flush">
+                {d.hosts.length === 0 ? (
+                  <Empty>{t("images.none")}</Empty>
+                ) : (
+                  <div className="table-wrap">
+                    <table className="hosts">
+                      <thead>
+                        <tr>
+                          <th>{t("images.title")}</th>
+                          <th>{t("hosts.status")}</th>
+                          <th className="num">{t("hosts.score")}</th>
+                          <th>{t("hosts.lastScan")}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {d.hosts.map((h) => (
+                          <ImageRow key={h.id} image={h} now={now} />
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+            </>
+          );
+        }}
       </Await>
     </>
   );

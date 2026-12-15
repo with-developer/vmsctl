@@ -3,12 +3,12 @@ import { api, problemText } from "../lib/api";
 import { useAsync, useNow } from "../lib/hooks";
 import { useI18n } from "../lib/i18n";
 import { ago, controlAddress, ctitle, filterChoices, localized, matchesControl } from "../lib/format";
-import { Await, ControlFilters, Empty, Inline, NoResults, PageHeader, useNoResults, Severity, Skeleton, StatusBadge } from "../components/ui";
-import { IconDownload, IconSearch } from "../components/icons";
+import { Await, ControlFilters, Empty, ExportLink, ImagesOnly, Inline, NoResults, PageHeader, useNoResults, Severity, Skeleton, StatusBadge } from "../components/ui";
+import { IconSearch } from "../components/icons";
 import { ControlDetail, ruleScan, useCheckRules } from "./Host";
 import { STALE_DAYS } from "./Overview";
-import { useProfile } from "../lib/profile";
-import type { CheckInfo, ControlHost, ControlInfo, ControlSummary, ProfileList, ScanDoc } from "../lib/types";
+import { imagesOnly, useProfile } from "../lib/profile";
+import type { CheckInfo, ControlHost, ControlInfo, ControlSummary, ScanDoc } from "../lib/types";
 
 /** The weight of a severity in the order to fix in, as the server's (internal/server, the overview's "fix first"). */
 const WEIGHT: Record<string, number> = { high: 3, medium: 2, low: 1 };
@@ -18,12 +18,6 @@ export function fixOrder(a: ControlSummary, b: ControlSummary): number {
   const fa = a.counts.FAIL ?? 0;
   const fb = b.counts.FAIL ?? 0;
   return fb * (WEIGHT[b.severity] ?? 1) - fa * (WEIGHT[a.severity] ?? 1) || fb - fa || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-}
-
-/** Whether only container images have results of the profile: the page counts hosts (ADR 0016), so it has nothing of it to list. */
-export function imagesOnly(list: ProfileList | null, selected: string): boolean {
-  const p = list?.profiles.find((u) => u.id === selected);
-  return !!p && p.hosts > 0 && (p.fleet?.hosts ?? 0) === 0;
 }
 
 /**
@@ -41,6 +35,7 @@ export function FixPage({ profile, id }: { profile?: string; id?: string }) {
   const failing = useMemo(() => (state.data?.controls ?? []).filter((c) => (c.counts.FAIL ?? 0) > 0).sort(fixOrder), [state.data]);
   const choices = useMemo(() => filterChoices(failing), [failing]);
   const queue = useMemo(() => failing.filter((c) => matchesControl(c, { q, severity, area })), [failing, q, severity, area]);
+  const exportable = useMemo(() => failing.some((c) => matchesControl(c, { q: "", severity, area })), [failing, severity, area]);
   const chosen = profile && id ? { profile, id } : queue[0] ? { profile: queue[0].profile, id: queue[0].id } : null;
 
   return (
@@ -50,9 +45,8 @@ export function FixPage({ profile, id }: { profile?: string; id?: string }) {
         subtitle={t("fix.subtitle")}
         actions={
           DEMO ? undefined : (
-            <a className="button" href={api.remediationCSV(lang, severity, area)} download title={t("fix.exportHelp")}>
-              <IconDownload /> {t("hosts.export")}
-            </a>
+            // the export has the failing controls of the severity and area chosen (not of the search): none, only its header row
+            <ExportLink href={api.remediationCSV(lang, severity, area)} title={t("fix.exportHelp")} empty={!!state.data && !exportable} />
           )
         }
       />
@@ -63,7 +57,7 @@ export function FixPage({ profile, id }: { profile?: string; id?: string }) {
           ) : state.data?.controls.length === 0 && imagesOnly(list, selected) ? (
             // no host result of the profile now, not only when the profile list (reloaded every few minutes) was fetched
             <Empty>
-              {t("fix.imagesOnly")} <a href="#/images">{t("fix.toImages")}</a>
+              <ImagesOnly text={t("fix.imagesOnly")} />
             </Empty>
           ) : failing.length === 0 ? (
             <Empty>{t("fix.none")}</Empty>

@@ -1,6 +1,6 @@
 import { Fragment, type ReactNode } from "react";
 import { useI18n } from "../lib/i18n";
-import { IconKey } from "./icons";
+import { IconDownload, IconKey } from "./icons";
 import { avatarLetter, hue, percent, total } from "../lib/format";
 import { STATUSES, type Counts, type Status } from "../lib/types";
 import type { Async } from "../lib/hooks";
@@ -205,6 +205,30 @@ export function NoResults() {
     <Empty>
       {t("noResults")} <a href="#/">{t("noResults.how")}</a>
     </Empty>
+  );
+}
+
+/** A page of the fleet's hosts on a profile only container images have results of: what the page shows, and where those results are. */
+export function ImagesOnly({ text }: { text: string }) {
+  const { t } = useI18n();
+  return (
+    <>
+      {text} <a href="#/images">{t("profile.toImages")}</a>
+    </>
+  );
+}
+
+/** The CSV export of a page: a download link, or a disabled button when the page has nothing to export (the file would be only its header row). */
+export function ExportLink({ href, title, empty }: { href: string; title?: string; empty: boolean }) {
+  const { t } = useI18n();
+  return empty ? (
+    <button className="button" disabled title={t("export.nothing")}>
+      <IconDownload /> {t("hosts.export")}
+    </button>
+  ) : (
+    <a className="button" href={href} download title={title}>
+      <IconDownload /> {t("hosts.export")}
+    </a>
   );
 }
 

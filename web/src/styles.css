@@ -120,6 +120,7 @@ input::placeholder { color: var(--muted); }
 .chip.s-PASS.on { background: var(--b-pass); border-color: var(--b-pass); color: var(--on-badge); }
 .chip.s-NOT_APPLICABLE.on { background: var(--b-na); border-color: var(--b-na); color: var(--on-badge); }
 .toolbar { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; margin-bottom: 1rem; }
+.profile-switch { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: 0 0 1rem; }
 .toolbar.pad { padding: .9rem 1.1rem; margin: 0; border-bottom: 1px solid var(--border); }
 .tabs { display: flex; gap: .25rem; border-bottom: 1px solid var(--border); }
 .tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--muted); padding: .6rem .9rem; margin-bottom: -1px; }
