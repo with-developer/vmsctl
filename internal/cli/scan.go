@@ -58,6 +58,7 @@ type scanFlags struct {
 	profiles, packs                             []string
 	verifyPack                                  bool
 	verbose                                     bool
+	noConfig                                    bool  // --no-config: no vmsctl.yaml is looked for or read
 	jobID                                       int64 // the agent's job this scan answers (vmsctl agent)
 	builtinOnly                                 bool  // the agent's scans: no pack, not even from VMSCTL_PACK, and vmsctl.yaml without a pack's entries (ADR 0014)
 }
@@ -105,6 +106,7 @@ need protected files (such as /etc/shadow) report ERROR.`,
 	fl.StringVar(&f.tokenFile, "token-file", "", "with --push: read the ingest token from this file (default: the VMSCTL_TOKEN environment variable)")
 	fl.StringVar(&f.signKey, "sign-key", "", "with --push: sign the result with this key (made with: vmsctl key generate)")
 	fl.StringVar(&f.config, "config", "", "configuration file (default: ./vmsctl.yaml, then /etc/vmsctl/vmsctl.yaml, if present)")
+	fl.BoolVar(&f.noConfig, "no-config", false, "read no configuration file: scan without the profile, parameters, waivers and attestations of vmsctl.yaml (policy packs still load); not with --config or --push")
 	return cmd
 }
 
@@ -133,6 +135,13 @@ func runScan(cmd *cobra.Command, f scanFlags) error {
 		}
 	} else if f.name != "" {
 		return errors.New("--name is for --image-tar")
+	}
+	if f.noConfig && (f.config != "" || cmd.Flags().Changed("config")) {
+		return errors.New("--config and --no-config exclude each other")
+	}
+	if f.noConfig && f.pushURL != "" {
+		// A server keeps the last result of a host: a scan without the host's waivers would show them as new failures.
+		return errors.New("--no-config is for a scan to compare with, not one to push: a server would take it as the host's latest result")
 	}
 	// A scan that cannot be sent is found out before it runs, not after.
 	token := ""
@@ -169,9 +178,13 @@ func runScan(cmd *cobra.Command, f scanFlags) error {
 		return err
 	}
 	opts.Packs = packs.infos
-	cfgPath, err := config.Find(f.config)
-	if err != nil {
-		return err
+	// With --no-config the file is not even looked for: a vmsctl.yaml that would be refused (or one under the old
+	// name) does not stop a scan that does not use it.
+	cfgPath := ""
+	if !f.noConfig {
+		if cfgPath, err = config.Find(f.config); err != nil {
+			return err
+		}
 	}
 	var cfg *config.File
 	if cfgPath != "" {

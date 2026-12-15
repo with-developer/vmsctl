@@ -34,6 +34,10 @@ Choose a profile, a format and the severity that fails the run:
 
 	sudo vmsctl scan --profile essentials --format json --output web-01.json --fail-on high
 
+Scan once without the profile, parameters, waivers and attestations of a vmsctl.yaml, for a baseline to compare with:
+
+	sudo vmsctl scan --no-config
+
 Scan a root filesystem mounted elsewhere, or a container image from the archive docker save wrote (nothing is
 mounted or run):
 

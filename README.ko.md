@@ -1,4 +1,4 @@
-<!-- translated from README.md @ 7f3faee -->
+<!-- translated from README.md @ 01a973b -->
 # vmsctl
 
 [![CI](https://github.com/with-developer/vmsctl/actions/workflows/ci.yml/badge.svg)](https://github.com/with-developer/vmsctl/actions/workflows/ci.yml)
@@ -177,6 +177,7 @@ sudo vmsctl scan --config vmsctl.yaml
 | `--root` | 이 디렉터리에 마운트된 파일시스템을 점검합니다(운영체제가 들어 있어야 합니다) |
 | `--image-tar` | 이 아카이브에 든 컨테이너 이미지의 파일시스템을 점검합니다([docs/images.ko.md](docs/images.ko.md)). `--push`와 함께 쓰면 이미지가 서버에서 독립된 항목이 되고, `--name`으로 이름을 정합니다 |
 | `--config` | 설정 파일 (기본값: `./vmsctl.yaml`, 없으면 `/etc/vmsctl/vmsctl.yaml`) |
+| `--no-config` | 설정 파일을 읽지 않고, 그 파일의 프로파일·매개변수·예외·증명 없이 점검해 비교 기준으로 씀 (`--config`, `--push`와 함께 쓸 수 없음) |
 | `--label key=value` | 결과의 호스트 정보에 라벨을 붙입니다 |
 | `--color` | `auto`(기본값), `always`, `never` |
 | `-v, --verbose` | 통과·해당 없음 점검 항목도 표에 보여 줍니다 |
