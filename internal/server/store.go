@@ -45,6 +45,9 @@ type Store struct {
 // path ":memory:" gives a private in-memory database, for tests.
 func OpenStore(path string) (*Store, error) {
 	if path != ":memory:" {
+		if err := checkOldTarget(path); err != nil {
+			return nil, err
+		}
 		if err := securePath(path); err != nil {
 			return nil, err
 		}
@@ -52,7 +55,7 @@ func OpenStore(path string) (*Store, error) {
 	// Write transactions start with BEGIN IMMEDIATE (_txlock): the server and the command
 	// line share the file, and a transaction that reads and then writes must not fail
 	// halfway on another process's commit.
-	dsn := "file:" + path + "?_txlock=immediate&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)"
+	dsn := sqliteURI(path) + "?_txlock=immediate&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)"
 	if path != ":memory:" {
 		dsn += "&_pragma=journal_mode(WAL)"
 	}
@@ -69,6 +72,82 @@ func OpenStore(path string) (*Store, error) {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return s, nil
+}
+
+// sqliteURI is path as a SQLite URI filename (https://www.sqlite.org/uri.html), so that any file name opens that file:
+// in a URI ? starts the parameters, # a fragment and % an escape, so they are escaped (the driver also cuts its own
+// parameters at the first ?), and an absolute path gets an empty authority, as one that starts with // would otherwise
+// be read as a host. ":memory:" stays the in-memory database.
+func sqliteURI(path string) string {
+	var b strings.Builder
+	b.WriteString("file:")
+	if strings.HasPrefix(path, "/") {
+		b.WriteString("//")
+	}
+	for i := 0; i < len(path); i++ {
+		switch c := path[i]; c {
+		case '%', '?', '#':
+			fmt.Fprintf(&b, "%%%02X", c)
+		default:
+			b.WriteByte(c)
+		}
+	}
+	return b.String()
+}
+
+// oldTarget is the file that path opened before it was escaped (#445): SQLite read "file:"+path as a URI, so the name
+// was cut at the first ? or # and its %HH escapes were decoded. It is "" when that is path itself, or when that path
+// opened nothing (a NUL byte, or a path starting with // which was read as a host).
+func oldTarget(path string) string {
+	if strings.HasPrefix(path, "//") {
+		return ""
+	}
+	cut := path
+	if i := strings.IndexAny(cut, "?#"); i >= 0 {
+		cut = cut[:i]
+	}
+	var b strings.Builder
+	for i := 0; i < len(cut); i++ {
+		if c := cut[i]; c == '%' && i+2 < len(cut) && isHex(cut[i+1]) && isHex(cut[i+2]) {
+			v, _ := strconv.ParseUint(cut[i+1:i+3], 16, 8)
+			b.WriteByte(byte(v))
+			i += 2
+		} else {
+			b.WriteByte(c)
+		}
+	}
+	old := b.String()
+	if old == path || old == "" || strings.ContainsRune(old, 0) {
+		return ""
+	}
+	return old
+}
+
+func isHex(c byte) bool {
+	return '0' <= c && c <= '9' || 'a' <= c && c <= 'f' || 'A' <= c && c <= 'F'
+}
+
+// checkOldTarget refuses to start an empty database where an older vmsctl kept the data elsewhere: with a --db that
+// holds ?, # or %, it made the named file empty (securePath) but SQLite wrote to oldTarget. Opening the empty file now
+// would show a fleet with no hosts, scans or tokens and say nothing.
+func checkOldTarget(path string) error {
+	old := oldTarget(path)
+	if old == "" {
+		return nil
+	}
+	fi, err := os.Stat(path) //nolint:forbidigo // the server's own database, not the scanned host
+	if err != nil || !fi.Mode().IsRegular() || fi.Size() != 0 {
+		return nil
+	}
+	ofi, err := os.Stat(old) //nolint:forbidigo // the file an older vmsctl used for the same --db
+	if err != nil || !ofi.Mode().IsRegular() || ofi.Size() == 0 {
+		return nil
+	}
+	chmod := ""
+	if ofi.Mode().Perm()&0o077 != 0 { // SQLite made it, not securePath
+		chmod = ", then run chmod 600 on it"
+	}
+	return fmt.Errorf("%s is empty, but vmsctl before this version kept the data of this --db in %s (it misread ?, # and %% in the path): stop the server and rename %s (and its -wal and -shm files) to %s%s", path, old, old, path, chmod)
 }
 
 // securePath makes sure the database is private: the file is created with mode 0600 (SQLite

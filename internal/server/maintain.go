@@ -84,7 +84,8 @@ func (s *Store) Backup(ctx context.Context, path string) error {
 	if err := f.Close(); err != nil {
 		return err
 	}
-	if _, err := s.db.ExecContext(ctx, `VACUUM INTO ?`, path); err != nil {
+	// The connection takes URI file names, so a plain one that starts with "file:" would be read as a URI.
+	if _, err := s.db.ExecContext(ctx, `VACUUM INTO ?`, sqliteURI(path)); err != nil {
 		_ = os.Remove(path) //nolint:forbidigo // the empty file this call made
 		return err
 	}
