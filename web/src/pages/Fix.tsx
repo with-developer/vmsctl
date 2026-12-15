@@ -7,7 +7,8 @@ import { Await, ControlFilters, Empty, Inline, NoResults, PageHeader, useNoResul
 import { IconDownload, IconSearch } from "../components/icons";
 import { ControlDetail, ruleScan, useCheckRules } from "./Host";
 import { STALE_DAYS } from "./Overview";
-import type { CheckInfo, ControlHost, ControlInfo, ControlSummary, ScanDoc } from "../lib/types";
+import { useProfile } from "../lib/profile";
+import type { CheckInfo, ControlHost, ControlInfo, ControlSummary, ProfileList, ScanDoc } from "../lib/types";
 
 /** The weight of a severity in the order to fix in, as the server's (internal/server, the overview's "fix first"). */
 const WEIGHT: Record<string, number> = { high: 3, medium: 2, low: 1 };
@@ -19,6 +20,12 @@ export function fixOrder(a: ControlSummary, b: ControlSummary): number {
   return fb * (WEIGHT[b.severity] ?? 1) - fa * (WEIGHT[a.severity] ?? 1) || fb - fa || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
 
+/** Whether only container images have results of the profile: the page counts hosts (ADR 0016), so it has nothing of it to list. */
+export function imagesOnly(list: ProfileList | null, selected: string): boolean {
+  const p = list?.profiles.find((u) => u.id === selected);
+  return !!p && p.hosts > 0 && (p.fleet?.hosts ?? 0) === 0;
+}
+
 /**
  * The remediation page: the failing controls in the order to fix them on the left, and on the right the chosen one's fix and the hosts
  * that fail it, how long each has, and the evidence of each.
@@ -27,6 +34,7 @@ export function FixPage({ profile, id }: { profile?: string; id?: string }) {
   const { t, lang } = useI18n();
   const state = useAsync(() => api.controls(), []);
   const nothing = useNoResults();
+  const { list, selected } = useProfile();
   const [q, setQ] = useState("");
   const [severity, setSeverity] = useState("");
   const [area, setArea] = useState("");
@@ -52,6 +60,11 @@ export function FixPage({ profile, id }: { profile?: string; id?: string }) {
         {() =>
           nothing ? (
             <NoResults />
+          ) : state.data?.controls.length === 0 && imagesOnly(list, selected) ? (
+            // no host result of the profile now, not only when the profile list (reloaded every few minutes) was fetched
+            <Empty>
+              {t("fix.imagesOnly")} <a href="#/images">{t("fix.toImages")}</a>
+            </Empty>
           ) : failing.length === 0 ? (
             <Empty>{t("fix.none")}</Empty>
           ) : (
