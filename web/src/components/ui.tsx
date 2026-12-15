@@ -4,6 +4,8 @@ import { IconKey } from "./icons";
 import { avatarLetter, hue, percent, total } from "../lib/format";
 import { STATUSES, type Counts, type Status } from "../lib/types";
 import type { Async } from "../lib/hooks";
+import { ApiError, problemText } from "../lib/api";
+import { useProfile } from "../lib/profile";
 
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: string; actions?: ReactNode }) {
   return (
@@ -166,16 +168,18 @@ export function PageSkeleton() {
   );
 }
 
-/** Loading, error and refresh states around an async result. */
-export function Await<T>({ state, children, skeleton }: { state: Async<T>; children: (data: T) => ReactNode; skeleton?: ReactNode }) {
+/** Loading, error and refresh states around an async result. notFound says what a 404 means on this page. */
+export function Await<T>({ state, children, skeleton, notFound }: { state: Async<T>; children: (data: T) => ReactNode; skeleton?: ReactNode; notFound?: string }) {
   const { t } = useI18n();
   if (state.error && !state.data) {
+    const status = state.error instanceof ApiError ? state.error.status : -1;
+    const gone = status === 404; // nothing at the address (a host deleted since): asking again would not help
+    const text = problemText(state.error, t);
     return (
       <div className="notice error" role="alert">
-        <p>
-          {t("error")}: {state.error.message}
-        </p>
-        <button onClick={state.reload}>{t("retry")}</button>
+        {/* the server unreachable or the page gone say so in full; a server's own message needs the lead-in */}
+        <p>{gone ? (notFound ?? t("notFound")) : status === 0 ? text : text ? `${t("error")}: ${text}` : t("error")}</p>
+        {!gone && <button onClick={state.reload}>{t("retry")}</button>}
       </div>
     );
   }
@@ -185,6 +189,23 @@ export function Await<T>({ state, children, skeleton }: { state: Async<T>; child
 
 export function Empty({ children }: { children: ReactNode }) {
   return <div className="empty">{children}</div>;
+}
+
+/** Nothing has reported to the server: no result of any host or image, so no profile in use (a fleet whose only results are of
+ * another kind, such as images, is not this). False while the profiles are not known. */
+export function useNoResults(): boolean {
+  const { list } = useProfile();
+  return list !== null && list.profiles.length === 0;
+}
+
+/** A list with nothing in it because no host has sent a result yet: the overview says how to send the first one. */
+export function NoResults() {
+  const { t } = useI18n();
+  return (
+    <Empty>
+      {t("noResults")} <a href="#/">{t("noResults.how")}</a>
+    </Empty>
+  );
 }
 
 /**

@@ -5,7 +5,7 @@ import { useI18n } from "../lib/i18n";
 import { ago, hostsAddress, parseHostsView } from "../lib/format";
 import type { HostFilter, HostSort } from "../lib/format";
 import { useListAddress } from "../lib/listAddress";
-import { Avatar, Await, Empty, HostMeta, PageHeader, ScorePill, Skeleton, SignedBadge, StatusBar } from "../components/ui";
+import { Avatar, Await, Empty, HostMeta, NoResults, PageHeader, ScorePill, Skeleton, SignedBadge, StatusBar } from "../components/ui";
 import { MiniSpark } from "../components/charts";
 import { IconDownload, IconSearch } from "../components/icons";
 import type { HostSummary } from "../lib/types";
@@ -72,7 +72,7 @@ export function HostsPage() {
           <IconSearch />
           <input type="search" placeholder={t("hosts.search")} aria-label={t("hosts.search")} value={q} onChange={(e) => setQ(e.target.value)} />
         </label>
-        <div className="segmented" role="group">
+        <div className="segmented" role="group" aria-label={t("filter.show")}>
           {filters.map(([value, text]) => (
             <button key={value} className={filter === value ? "on" : ""} aria-pressed={filter === value} onClick={() => setFilter(value)}>
               {text}
@@ -93,7 +93,13 @@ export function HostsPage() {
         </div>
       </div>
       <Await state={state} skeleton={<div className="card"><Skeleton height={220} /></div>}>
-        {(d) => (
+        {(d) =>
+          // no host at all, rather than none that matches: nothing has reported yet
+          d.total === 0 && !query && !filter && !label ? (
+            <section className="card flush">
+              <NoResults />
+            </section>
+          ) : (
           <section className="card flush">
             {d.hosts.length === 0 ? (
               <Empty>{t("hosts.none")}</Empty>
@@ -121,7 +127,8 @@ export function HostsPage() {
               {d.hosts.length < d.total && <button onClick={() => setPages((p) => p + 1)}>{t("hosts.more")}</button>}
             </div>
           </section>
-        )}
+          )
+        }
       </Await>
     </>
   );

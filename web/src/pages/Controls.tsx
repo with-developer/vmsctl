@@ -1,10 +1,10 @@
 import { Fragment, useMemo, useState } from "react";
-import { api } from "../lib/api";
+import { api, problemText } from "../lib/api";
 import { useAsync } from "../lib/hooks";
 import { useI18n } from "../lib/i18n";
 import { compareControls, controlAddress, controlsAddress, ctitle, filterChoices, localized, matchesControl, parseControlsView } from "../lib/format";
 import { lastListAddress, useListAddress } from "../lib/listAddress";
-import { Avatar, Await, ControlFilters, Empty, Inline, PageHeader, Severity, Skeleton, StatusBadge, StatusBar } from "../components/ui";
+import { Avatar, Await, ControlFilters, Empty, Inline, NoResults, PageHeader, useNoResults, Severity, Skeleton, StatusBadge, StatusBar } from "../components/ui";
 import { IconSearch } from "../components/icons";
 import { STATUSES, type ControlHost, type ControlInfo, type Status } from "../lib/types";
 import { ruleScan, useCheckRules } from "./Host";
@@ -15,6 +15,7 @@ import { STALE_DAYS } from "./Overview";
 export function ControlsPage() {
   const { t, lang } = useI18n();
   const state = useAsync(() => api.controls(), []);
+  const nothing = useNoResults();
   const [initial] = useState(() => parseControlsView(location.hash));
   const [q, setQ] = useState(initial.q);
   const [failing, setFailing] = useState(initial.failing);
@@ -52,7 +53,7 @@ export function ControlsPage() {
           <IconSearch />
           <input type="search" placeholder={t("controls.search")} aria-label={t("controls.search")} value={q} onChange={(e) => setQ(e.target.value)} />
         </label>
-        <div className="segmented" role="group">
+        <div className="segmented" role="group" aria-label={t("filter.show")}>
           <button className={!failing ? "on" : ""} aria-pressed={!failing} onClick={() => setFailing(false)}>
             {t("hosts.all")}
           </button>
@@ -64,7 +65,9 @@ export function ControlsPage() {
       </div>
       <Await state={state} skeleton={<div className="card"><Skeleton height={260} /></div>}>
         {() =>
-          rows.length === 0 ? (
+          nothing ? (
+            <NoResults />
+          ) : rows.length === 0 ? (
             <Empty>{t("controls.noMatch")}</Empty>
           ) : (
             <section className="card flush">
@@ -136,6 +139,7 @@ const WAIVER_HOSTS = 100;
 
 /** A waiver of the control on the hosts that fail it, for vmsctl.yaml: each host's revision of the profile from its latest result. */
 function ControlWaiver({ profile, id, hosts, onClose }: { profile: string; id: string; hosts: ControlHost[]; onClose: () => void }) {
+  const { t } = useI18n();
   const failing = useMemo(() => hosts.filter((h) => h.status === "FAIL").sort((a, b) => (a.host < b.host ? -1 : a.host > b.host ? 1 : 0)), [hosts]);
   const listed = failing.slice(0, WAIVER_HOSTS);
   const state = useAsync(
@@ -166,7 +170,7 @@ function ControlWaiver({ profile, id, hosts, onClose }: { profile: string; id: s
       hosts={state.data?.found ?? null}
       missing={state.data?.missing}
       capped={failing.length > WAIVER_HOSTS ? WAIVER_HOSTS : 0}
-      error={state.error?.message}
+      error={state.error ? problemText(state.error, t) || t("error") : undefined}
       onClose={onClose}
     />
   );
@@ -182,7 +186,7 @@ export function ControlPage({ profile, id }: { profile: string; id: string }) {
       <p className="crumb">
         <a href={lastListAddress("controls")}>{t("controls.back")}</a>
       </p>
-      <Await state={state}>
+      <Await state={state} notFound={t("controls.notFound")}>
         {({ control: c, info }) => {
           const toggle = (s: Status) =>
             setShown((prev) => {
@@ -221,7 +225,7 @@ export function ControlPage({ profile, id }: { profile: string; id: string }) {
                       {t("waiver.openFailing")}
                     </button>
                   )}
-                  <div className="chips" role="group">
+                  <div className="chips" role="group" aria-label={t("filter.show")}>
                     {STATUSES.filter((s) => (c.counts[s] ?? 0) > 0).map((s) => (
                       <button key={s} className={`chip s-${s} ${shown.has(s) ? "on" : ""}`} aria-pressed={shown.has(s)} onClick={() => toggle(s)}>
                         {t(`status.${s}`)} <span className="count">{c.counts[s]}</span>

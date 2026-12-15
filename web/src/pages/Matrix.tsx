@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { api } from "../lib/api";
 import { useAsync } from "../lib/hooks";
 import { useI18n } from "../lib/i18n";
-import { Await, ControlFilters, Empty, PageHeader, Skeleton } from "../components/ui";
+import { Await, ControlFilters, Empty, NoResults, PageHeader, Skeleton, useNoResults } from "../components/ui";
 import { IconDownload, IconSearch } from "../components/icons";
 import { controlAddress, ctitle, filterChoices, matchesControl, matrixAddress, parseMatrixView } from "../lib/format";
 import { useListAddress } from "../lib/listAddress";
@@ -15,6 +15,7 @@ const ROWS = 60;
 export function MatrixPage() {
   const { t, lang } = useI18n();
   const state = useAsync(() => api.matrix(STALE_DAYS), []);
+  const nothing = useNoResults();
   const [initial] = useState(() => parseMatrixView(location.hash));
   const [severity, setSeverity] = useState(initial.severity);
   const [area, setArea] = useState(initial.area);
@@ -56,8 +57,7 @@ export function MatrixPage() {
         {(m) =>
           m.hosts.length === 0 ? (
             <>
-              {m.other ? <p className="muted small">{t("profile.other", { n: m.other })}</p> : null}
-              <Empty>{t("overview.empty")}</Empty>
+              {m.other ? <Empty>{t("profile.other", { n: m.other })}</Empty> : nothing ? <NoResults /> : <Empty>{t("hosts.none")}</Empty>}
             </>
           ) : (
             <>

@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from "react";
-import { api, ApiError } from "../lib/api";
+import { api, ApiError, problemText } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 import { IconGlobe, IconShield } from "../components/icons";
+import { otherLang } from "../lib/i18n";
 
 export function Login({ onLogin, notice }: { onLogin: () => void; notice?: string }) {
-  const { t, toggle } = useI18n();
+  const { t, lang, toggle } = useI18n();
   const [token, setToken] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -18,7 +19,7 @@ export function Login({ onLogin, notice }: { onLogin: () => void; notice?: strin
       setToken("");
       onLogin();
     } catch (err) {
-      setError(err instanceof ApiError && err.status === 401 ? t("login.failed") : (err as Error).message || t("loadFailed"));
+      setError(err instanceof ApiError && err.status === 401 ? t("login.failed") : problemText(err, t) || t("error"));
     } finally {
       setBusy(false);
     }
@@ -38,7 +39,7 @@ export function Login({ onLogin, notice }: { onLogin: () => void; notice?: strin
         </div>
       </aside>
       <section className="login-form">
-        <button className="ghost lang" onClick={toggle}>
+        <button className="ghost lang" onClick={toggle} lang={otherLang(lang)}>
           <IconGlobe /> {t("lang.switch")}
         </button>
         <form onSubmit={submit}>
