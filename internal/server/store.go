@@ -226,7 +226,7 @@ func (s *Store) IngestScan(ctx context.Context, cred *Credential, res *engine.Re
 	name, hostID := res.Host.Hostname, res.Host.HostID
 	if cred.BoundName != "" {
 		if !boundMatches(cred.BoundName, name) {
-			return nil, fmt.Errorf("%w: the token is for host %q, the result is of %q", ErrIdentity, cred.BoundName, name)
+			return nil, fmt.Errorf("%w: the token is for host %q, the result is of %q: make the token with --host set to the name of this host", ErrIdentity, cred.BoundName, name)
 		}
 		// The first result pins the host ID; after that it must match. The pin is read in
 		// this transaction, not taken from the request's earlier look at the credential.

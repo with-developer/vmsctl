@@ -3,6 +3,7 @@ package push
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -160,9 +161,34 @@ func TestPinTrustsTheKeyAndNothingElse(t *testing.T) {
 	o.Pin = ""
 	if _, err := Send(context.Background(), []byte(`{}`), o); err == nil {
 		t.Error("a self-signed certificate was trusted without a pin")
+	} else if !strings.Contains(err.Error(), "pass it with --pin") {
+		t.Errorf("an untrusted certificate does not say what to do: %v", err)
 	}
 	if hits.Load() != 1 {
 		t.Errorf("a request reached the server through a connection that failed its check: %d hits", hits.Load())
+	}
+}
+
+// The hint to pass --pin comes only with a certificate the server made itself: not for one of a CA for another name.
+func TestPinHintOnlyForSelfSignedCertificates(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer srv.Close()
+	own := srv.Certificate() // signs itself, and names example.com and 127.0.0.1, not localhost
+	byLocalhost := strings.Replace(srv.URL, "127.0.0.1", "localhost", 1)
+	for _, u := range []string{srv.URL, byLocalhost} {
+		if _, err := Send(context.Background(), []byte(`{}`), opts(u)); err == nil || !strings.Contains(err.Error(), "pass it with --pin") {
+			t.Errorf("%s: %v", u, err)
+		}
+	}
+	issued := &x509.Certificate{RawIssuer: []byte("a CA"), RawSubject: own.RawSubject, Raw: own.Raw}
+	for name, err := range map[string]error{
+		"another name, issued by a CA": x509.HostnameError{Certificate: issued, Host: "localhost"},
+		"expired":                      x509.CertificateInvalidError{Cert: own, Reason: x509.Expired},
+		"not a certificate error":      errors.New("connection refused"),
+	} {
+		if selfSigned(err) {
+			t.Errorf("%s: hint given", name)
+		}
 	}
 }
 

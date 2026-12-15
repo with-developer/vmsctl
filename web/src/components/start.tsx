@@ -33,6 +33,7 @@ export function GettingStarted() {
       <p className="muted">{t("start.lead")}</p>
       <h3>{t("start.step1")}</h3>
       <Command text="vmsctl server token create --name web-01 --host web-01" />
+      <p className="muted small">{t("start.step1Note")}</p>
       <h3>{t("start.step2")}</h3>
       <Command text={`sudo VMSCTL_TOKEN=hlt_ing_… vmsctl scan --push ${server}`} />
       <h3>{t("start.step3")}</h3>

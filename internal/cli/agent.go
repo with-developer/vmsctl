@@ -138,7 +138,8 @@ func runAgent(cmd *cobra.Command, f scanFlags, allow []string) error {
 	if dirs, _ := packDirsFrom(nil); len(dirs) > 0 { // the agent never used a pack, under either name
 		logf("the pack in VMSCTL_PACK is not used: the agent scans with built-in profiles only")
 	}
-	logf("connected to %s, allowing %s", f.pushURL, strings.Join(allow, ", "))
+	// Not "connected": nothing has reached the server yet. A poll that fails says so, and the first one that works after it too.
+	logf("waiting for scan requests from %s, allowing %s", f.pushURL, strings.Join(allow, ", "))
 	a.run(cmd.Context())
 	return nil
 }
@@ -158,6 +159,9 @@ func (a *agent) run(ctx context.Context) {
 			a.log("poll: %s (trying again in %s)", clean(err.Error()), wait.Round(time.Second))
 			a.sleep(ctx, wait)
 			continue
+		}
+		if failures > 0 {
+			a.log("poll: the server answers again")
 		}
 		failures = 0
 		if job == nil {

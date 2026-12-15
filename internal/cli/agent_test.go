@@ -3,6 +3,8 @@ package cli
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -20,6 +22,7 @@ type fakeAgent struct {
 	clock   time.Time
 	scanErr error
 	cancel  context.CancelFunc
+	logs    []string
 }
 
 func newFakeAgent(allow ...string) *fakeAgent {
@@ -42,7 +45,7 @@ func newFakeAgent(allow ...string) *fakeAgent {
 		},
 		now:   func() time.Time { return f.clock },
 		sleep: func(_ context.Context, d time.Duration) { f.slept = append(f.slept, d) },
-		log:   func(string, ...any) {},
+		log:   func(format string, args ...any) { f.logs = append(f.logs, fmt.Sprintf(format, args...)) },
 	}
 	return f
 }
@@ -116,6 +119,10 @@ func TestAgentBacksOffAndRecovers(t *testing.T) {
 		if f.slept[i] < base || f.slept[i] > base+base/4 {
 			t.Errorf("wait %d = %s, want %s to %s", i, f.slept[i], base, base+base/4)
 		}
+	}
+	// The log says when the server answers again after failures, once.
+	if n := slices.Index(f.logs, "poll: the server answers again"); n != 3 || slices.Index(f.logs[n+1:], f.logs[n]) != -1 {
+		t.Errorf("log %q", f.logs)
 	}
 	if d := backoff(100); d < agentBackoffCap || d > agentBackoffCap+agentBackoffCap/4 {
 		t.Errorf("backoff is not capped: %s", d)

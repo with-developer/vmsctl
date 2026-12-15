@@ -9,6 +9,7 @@ import (
 	"crypto/ed25519"
 	"crypto/sha256"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -109,7 +110,9 @@ func connect(opts Options, defaultTimeout time.Duration) (string, *http.Client, 
 	client := &http.Client{Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse // a redirect would carry the token elsewhere
 	}}
-	if opts.Pin != "" {
+	if opts.Pin == "" {
+		client.Transport = untrustedHint{http.DefaultTransport}
+	} else {
 		want, err := parsePin(opts.Pin)
 		if err != nil {
 			return "", nil, err
@@ -132,6 +135,34 @@ func connect(opts Options, defaultTimeout time.Duration) (string, *http.Client, 
 		}}
 	}
 	return u.String(), client, nil
+}
+
+// untrustedHint says what to do when the server's certificate is one it made itself, which the system does not trust:
+// the server printed a pin when it started, and the pin is how a client trusts it. Other failures (a certificate of a CA
+// for another name, or expired) get no such hint: pinning would hide them.
+type untrustedHint struct{ next http.RoundTripper }
+
+func (t untrustedHint) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := t.next.RoundTrip(req)
+	if selfSigned(err) {
+		err = fmt.Errorf("%w (a server that made its own certificate printed a pin when it started: pass it with --pin sha256/...)", err)
+	}
+	return resp, err
+}
+
+// selfSigned reports whether err is the refusal of a certificate that signed itself: one of no known authority, or one
+// for another name (the server's own certificate names localhost) that is its own issuer.
+func selfSigned(err error) bool {
+	var unknown x509.UnknownAuthorityError
+	if errors.As(err, &unknown) {
+		return true
+	}
+	var name x509.HostnameError
+	if errors.As(err, &name) && name.Certificate != nil {
+		c := name.Certificate
+		return bytes.Equal(c.RawIssuer, c.RawSubject) && c.CheckSignature(c.SignatureAlgorithm, c.RawTBSCertificate, c.Signature) == nil
+	}
+	return false
 }
 
 // serverError turns a refusal into an error carrying the server's message.

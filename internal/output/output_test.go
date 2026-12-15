@@ -451,6 +451,36 @@ func TestTableHeaderWithoutHostName(t *testing.T) {
 	}
 }
 
+// The second line says what was scanned when it was not the running host: a mounted root, or an image (nothing mounted).
+func TestTableHeaderNamesTheTarget(t *testing.T) {
+	tests := []struct {
+		name   string
+		target engine.TargetInfo
+		want   string
+	}{
+		{"host", engine.TargetInfo{Kind: "host", Root: "/"}, ""},
+		{"mounted root", engine.TargetInfo{Kind: "root", Root: "/mnt/image"}, "mounted root /mnt/image: live checks are not available"},
+		{"image", engine.TargetInfo{Kind: "root", Root: "image:nginx:1.27", Image: &engine.ImageInfo{Ref: "nginx:1.27\x1b[31m"}},
+			`image nginx:1.27\x1b[31m: nothing runs in an image, so live checks are not available`},
+		{"image without a reference", engine.TargetInfo{Kind: "root", Root: "image:app.tar", Image: &engine.ImageInfo{Digest: "sha256:ab"}},
+			"image app.tar: nothing runs in an image, so live checks are not available"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			res := sampleResult()
+			res.Scan.Target = tt.target
+			var b bytes.Buffer
+			if err := Write(&b, res, "table", Options{}); err != nil {
+				t.Fatal(err)
+			}
+			lines := strings.SplitN(b.String(), "\n", 3)
+			if got := lines[1]; got != tt.want {
+				t.Errorf("second line %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 // The fix hint of a failed check reaches SARIF as the rule's help, which code scanning shows with the alert.
 func TestSARIFCarriesTheFixHintAsHelp(t *testing.T) {
 	res := sampleResult()

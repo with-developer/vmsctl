@@ -61,6 +61,17 @@ grep -q 'does not match its SHA-256' "$tmp/tamper.log" || {
 	fail "install.sh refused the tampered archive for another reason than its SHA-256"
 }
 [ ! -e "$tmp/bin2/vmsctl" ] || fail "install.sh left a tampered binary behind"
+# A directory it cannot write to is refused before anything is downloaded (as root every directory is writable).
+if [ "$(id -u)" != 0 ]; then
+	mkdir "$tmp/readonly" && chmod 0555 "$tmp/readonly"
+	if VMSCTL_DOWNLOAD_URL="file://$tmp/nothing-here" sh "$root/install.sh" -v "$version" -b "$tmp/readonly" 2>"$tmp/bindir.log"; then
+		fail "install.sh installed into a directory it cannot write to"
+	fi
+	if ! grep -q 'cannot write to' "$tmp/bindir.log" || grep -q '^install.sh: downloading ' "$tmp/bindir.log"; then
+		cat "$tmp/bindir.log" >&2
+		fail "install.sh did not refuse a directory it cannot write to before downloading"
+	fi
+fi
 # A version is made of what a release tag is made of: it ends up in a URL.
 for bad in 'v1/../../evil' 'v1?x' 'latest' 'v1.2.3/../../evil' 'v1.2.3?x' 'v1.2.3 x'; do
 	if sh "$root/install.sh" -v "$bad" -b "$tmp/bin3" 2>"$tmp/version.log"; then

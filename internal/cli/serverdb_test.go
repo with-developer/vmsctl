@@ -34,3 +34,26 @@ func TestCheckDefaultDB(t *testing.T) {
 		t.Errorf("only the new one: %v", err)
 	}
 }
+
+// A server command that makes a new database says where, so that a token made in the wrong file is noticed; a missing
+// directory is named.
+func TestServerSaysWhenItMakesADatabase(t *testing.T) {
+	dir := t.TempDir()
+	db := filepath.Join(dir, "server.db")
+	code, out, stderr := run(t.Context(), t, "server", "token", "create", "--db", db, "--scope", "api", "--name", "dashboard")
+	if code != ExitOK || !strings.HasPrefix(out, "hlt_api_") || !strings.Contains(stderr, "made a new database "+db) {
+		t.Fatalf("first token: %d %q %q", code, out, stderr)
+	}
+	code, _, stderr = run(t.Context(), t, "server", "token", "list", "--db", db)
+	if code != ExitOK || strings.Contains(stderr, "new database") {
+		t.Errorf("an existing database: %d %q", code, stderr)
+	}
+	missing := filepath.Join(dir, "nope", "server.db")
+	code, _, stderr = run(t.Context(), t, "server", "token", "list", "--db", missing)
+	if code != ExitError || !strings.Contains(stderr, "the directory "+filepath.Join(dir, "nope")+" does not exist") {
+		t.Errorf("a missing directory: %d %q", code, stderr)
+	}
+	if _, err := os.Stat(filepath.Dir(missing)); !os.IsNotExist(err) {
+		t.Errorf("the directory was made: %v", err)
+	}
+}
