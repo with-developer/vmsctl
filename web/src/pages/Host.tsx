@@ -10,6 +10,7 @@ import { WaiverPanel } from "../components/waiver";
 import { IconChevron, IconDownload, IconSearch } from "../components/icons";
 import { STATUSES, type CheckInfo, type ControlChange, type ControlHost, type ControlInfo, type ControlRow, type Diff, type DocCheck, type HostDetail, type ScanDoc, type ScanRow, type Status } from "../lib/types";
 import { profileOf } from "../lib/waiver";
+import { rovingMove } from "../lib/roving";
 import { STALE_DAYS } from "./Overview";
 
 export function HostPage({ id }: { id: number }) {
@@ -20,7 +21,7 @@ export function HostPage({ id }: { id: number }) {
   // key of HostPage).
   const state = useAsync(() => api.host(id, STALE_DAYS), [id]);
   return (
-    <Await state={state} skeleton={<p className="crumb"><a href={lastListAddress("hosts")}>{t("host.back")}</a></p>} notFound={t("host.notFound")}>
+    <Await state={state} skeleton={<p className="crumb"><a href={lastListAddress("hosts")}>{t("host.back")}</a></p>} notFound={t("host.notFound")} notFoundTitle={t("host.notFoundTitle")}>
       {(h) => <HostBody h={h} id={id} reload={state.reload} tab={tab} setTab={setTab} />}
     </Await>
   );
@@ -29,7 +30,8 @@ export function HostPage({ id }: { id: number }) {
 /** How many changes the "since the previous scan" card lists before it points at the comparison. */
 const SINCE_MAX = 8;
 
-type Tab = "controls" | "history";
+const TABS = ["controls", "history"] as const;
+type Tab = (typeof TABS)[number];
 
 function HostBody({ h, id, reload, tab, setTab }: { h: HostDetail; id: number; reload: () => void; tab: Tab; setTab: (t: Tab) => void }) {
   const { t } = useI18n();
@@ -45,6 +47,15 @@ function HostBody({ h, id, reload, tab, setTab }: { h: HostDetail; id: number; r
   const show = (next: Tab) => {
     setCompare(null);
     setTab(next);
+  };
+  // the tabs are one tab stop: the arrows, Home and End choose a tab and move the focus to it (the WAI-ARIA tabs pattern)
+  const tabButtons = useRef<(HTMLButtonElement | null)[]>([]);
+  const tabKey = (e: React.KeyboardEvent) => {
+    const to = rovingMove(e, { row: 0, col: TABS.indexOf(tab) }, 1, TABS.length, { wrap: true });
+    if (!to) return;
+    e.preventDefault();
+    if (TABS[to.col] !== tab) show(TABS[to.col]);
+    tabButtons.current[to.col]?.focus();
   };
   return (
     <div className="stack">
@@ -119,16 +130,29 @@ function HostBody({ h, id, reload, tab, setTab }: { h: HostDetail; id: number; r
         />
       )}
 
-      <div className="tabs" role="tablist">
-        <button role="tab" aria-selected={tab === "controls"} className={tab === "controls" ? "on" : ""} onClick={() => show("controls")}>
-          {t("host.tabControls")} <span className="count">{h.controls.length}</span>
-        </button>
-        <button role="tab" aria-selected={tab === "history"} className={tab === "history" ? "on" : ""} onClick={() => show("history")}>
-          {t("host.tabHistory")} <span className="count">{h.scans.length}</span>
-        </button>
+      <div className="tabs" role="tablist" onKeyDown={tabKey}>
+        {TABS.map((name, i) => (
+          <button
+            key={name}
+            ref={(el) => {
+              tabButtons.current[i] = el;
+            }}
+            role="tab"
+            id={`host-tab-${name}`}
+            aria-selected={tab === name}
+            aria-controls="host-tabpanel"
+            tabIndex={tab === name ? 0 : -1}
+            className={tab === name ? "on" : ""}
+            onClick={() => show(name)}
+          >
+            {name === "controls" ? t("host.tabControls") : t("host.tabHistory")} <span className="count">{name === "controls" ? h.controls.length : h.scans.length}</span>
+          </button>
+        ))}
       </div>
 
-      {tab === "controls" ? <Controls host={h.name} controls={h.controls} scanId={h.latestScan} worse={worse} focus={focus} onFocused={() => setFocus(null)} /> : <History key={compare?.n ?? 0} host={h} initial={compare?.pair ?? null} />}
+      <div role="tabpanel" id="host-tabpanel" aria-labelledby={`host-tab-${tab}`}>
+        {tab === "controls" ? <Controls host={h.name} controls={h.controls} scanId={h.latestScan} worse={worse} focus={focus} onFocused={() => setFocus(null)} /> : <History key={compare?.n ?? 0} host={h} initial={compare?.pair ?? null} />}
+      </div>
     </div>
   );
 }

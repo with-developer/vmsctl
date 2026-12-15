@@ -44,3 +44,26 @@ describe("yAxis", () => {
     }
   });
 });
+
+import { trendSummary } from "./charts";
+import { translate } from "../lib/i18n";
+
+describe("trendSummary", () => {
+  const date = (iso: string) => iso.slice(5, 10);
+  const en = (key: string, vars?: number | Record<string, string | number>) => translate("en", key, vars);
+  const ko = (key: string, vars?: number | Record<string, string | number>) => translate("ko", key, vars);
+  const p = (at: string, score: number | null) => ({ at, score, detail: "" });
+  it("says the period, and the first and the last value in it", () => {
+    const pts = [p("2026-12-01", 0.5), p("2026-12-02", 0.6), p("2026-12-03", 0.75)];
+    expect(trendSummary(pts, "Pass rate", date, en)).toBe("Pass rate, 12-01 to 12-03: 50% at the start, 75% at the end");
+    expect(trendSummary(pts, "통과율", date, ko)).toBe("통과율, 12-01부터 12-03까지: 처음 50%, 마지막 75%");
+  });
+  it("takes the first and the last day that has a value, over the whole period", () => {
+    const pts = [p("2026-12-01", null), p("2026-12-02", 0.6), p("2026-12-03", 0.7), p("2026-12-04", null)];
+    expect(trendSummary(pts, "Pass rate", date, en)).toBe("Pass rate, 12-01 to 12-04: 60% at the start, 70% at the end");
+  });
+  it("is the label alone when nothing was decided", () => {
+    expect(trendSummary([p("2026-12-01", null)], "Pass rate", date, en)).toBe("Pass rate");
+    expect(trendSummary([], "Pass rate", date, en)).toBe("Pass rate");
+  });
+});

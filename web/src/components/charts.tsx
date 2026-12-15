@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { useI18n } from "../lib/i18n";
+import { type Translate, useI18n } from "../lib/i18n";
 import { percent } from "../lib/format";
 
 /** One point of a trend: when, the pass rate (null: nothing was decided), what to say about it, and what moved it (marked under the line). */
@@ -65,7 +65,23 @@ function area(line: string, baseline: number): string {
   return `${line} L${lastX} ${baseline} L${firstX} ${baseline} Z`;
 }
 
-/** The pass rate over time, with a guide and a tooltip under the pointer. */
+/**
+ * What the chart says in a sentence, for a screen reader: its period, and the first and the last pass rate in it (the table under
+ * it has every value). Just the label when nothing was decided.
+ */
+export function trendSummary(points: ChartPoint[], label: string, date: (iso: string) => string, t: Translate): string {
+  const scored = points.filter((p) => p.score !== null);
+  if (points.length === 0 || scored.length === 0) return label;
+  return t("trend.summary", {
+    label,
+    from: date(points[0].at),
+    to: date(points[points.length - 1].at),
+    first: percent(scored[0].score ?? 0),
+    last: percent(scored[scored.length - 1].score ?? 0),
+  });
+}
+
+/** The pass rate over time, with a guide and a tooltip under the pointer; its values in a table for a screen reader. */
 export function TrendChart({ points, label }: { points: ChartPoint[]; label: string }) {
   const { lang, t } = useI18n();
   const marked = points.some((p) => (p.worse ?? 0) > 0 || (p.fixed ?? 0) > 0);
@@ -82,6 +98,7 @@ export function TrendChart({ points, label }: { points: ChartPoint[]; label: str
   const date = (iso: string) => new Date(iso).toLocaleDateString(lang === "ko" ? "ko-KR" : "en-US", { month: "short", day: "numeric" });
   const ticks = Array.from({ length: Math.round((hi - lo) / step) + 1 }, (_, k) => lo + k * step);
   const labelAt = n <= 1 ? [0] : n === 2 ? [0, 1] : [0, Math.floor((n - 1) / 2), n - 1];
+  const summary = trendSummary(points, label, date, t);
 
   const move = (e: React.MouseEvent<SVGSVGElement>) => {
     const r = box.current?.getBoundingClientRect();
@@ -95,7 +112,7 @@ export function TrendChart({ points, label }: { points: ChartPoint[]; label: str
 
   return (
     <div className="trend">
-      <svg ref={box} className="trend-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label} onMouseMove={move} onMouseLeave={() => setHover(null)}>
+      <svg ref={box} className="trend-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={summary} onMouseMove={move} onMouseLeave={() => setHover(null)}>
         {ticks.map((t) => (
           <g key={t}>
             <line className="trend-grid" x1={PAD.l} x2={W - PAD.r} y1={y(t)} y2={y(t)} />
@@ -140,17 +157,31 @@ export function TrendChart({ points, label }: { points: ChartPoint[]; label: str
           {((h.worse ?? 0) > 0 || (h.fixed ?? 0) > 0) && <div className="muted small">{t("trend.changes", { worse: h.worse ?? 0, fixed: h.fixed ?? 0 })}</div>}
         </div>
       )}
-      {marked && (
-        <ul className="sr-only">
-          {points
-            .filter((p) => (p.worse ?? 0) > 0 || (p.fixed ?? 0) > 0)
-            .map((p) => (
-              <li key={p.at}>
-                {date(p.at)}: {t("trend.changes", { worse: p.worse ?? 0, fixed: p.fixed ?? 0 })}
-              </li>
+      {/* the values under the line, for a screen reader (the chart shows them only to a pointer); the table in a hidden box, as a
+          table is as wide as its text whatever its own width, and would widen the page */}
+      <div className="sr-only">
+        <table>
+          <caption>{label}</caption>
+          <thead>
+            <tr>
+              <th scope="col">{t("trend.colDate")}</th>
+              <th scope="col">{t("trend.colRate")}</th>
+              <th scope="col">{t("trend.colDetail")}</th>
+              {marked && <th scope="col">{t("trend.colChanges")}</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {points.map((p, i) => (
+              <tr key={i}>
+                <th scope="row">{date(p.at)}</th>
+                <td>{p.score === null ? "–" : percent(p.score)}</td>
+                <td>{p.detail}</td>
+                {marked && <td>{(p.worse ?? 0) > 0 || (p.fixed ?? 0) > 0 ? t("trend.changes", { worse: p.worse ?? 0, fixed: p.fixed ?? 0 }) : ""}</td>}
+              </tr>
             ))}
-        </ul>
-      )}
+          </tbody>
+        </table>
+      </div>
       {marked && (
         <p className="trend-legend muted small" aria-hidden="true">
           <svg width="10" height="8" aria-hidden="true"><path className="trend-mark-worse" d="M1 1h8l-4 6z" /></svg> {t("trend.legendWorse")}{" "}

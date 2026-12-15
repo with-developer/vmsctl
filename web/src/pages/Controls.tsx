@@ -193,7 +193,7 @@ export function ControlPage({ profile, id }: { profile: string; id: string }) {
       <p className="crumb">
         <a href={lastListAddress("controls")}>{t("controls.back")}</a>
       </p>
-      <Await state={state} notFound={t("controls.notFound")}>
+      <Await state={state} notFound={t("controls.notFound")} notFoundTitle={t("controls.notFoundTitle")}>
         {({ control: c, info }) => {
           const toggle = (s: Status) =>
             setShown((prev) => {
