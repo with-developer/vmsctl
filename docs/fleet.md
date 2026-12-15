@@ -12,7 +12,7 @@ it cannot make one scan, run anything or read anything there.
 `vmsctl server run` serves a web dashboard at its address when the binary was built with it: the
 release binaries are, and a source build uses `make build-web` (Node 22). A binary from `go install`
 has the API only and says so at `/`. Sign in with a read token (`vmsctl server token create --scope
-api`): the dashboard shows the fleet overview (pass rate, the pass rate over time for 7, 30 or 90 days with a mark under each day controls got worse or were fixed, hosts with a failing control, hosts that
+api`, with the `--db` of the server): the dashboard shows the fleet overview (pass rate, the pass rate over time for 7, 30 or 90 days with a mark under each day controls got worse or were fixed, hosts with a failing control, hosts that
 stopped reporting, what to fix first with what each fix adds to the pass rate, what just got worse, was fixed or went silent, and, when the hosts are scanned with several standards, a card for each with its pass rate, a click away from showing its numbers on every page), the host list (search, filters,
 sorting, CSV export, and for each host its operating system, labels, a trend line of its latest scans and whether
 its agent is connected), a remediation page (the failing controls in the order to fix them; for the chosen one, how to fix it, its checks that fail on the most of those hosts first, and the hosts that fail it, the longest failing first, each with the checks that fail there and its evidence; a CSV export of the whole plan, a row per control and host), a list of controls (filters for severity and the standard's area; and for each one what it checks, why it matters, how to fix it and the hosts that fail it), a matrix of every control on every host (the same filters, also for its CSV export), and for each host what got worse or was fixed since its previous scan (a click opens the control), its controls grouped by area (accounts, files, services, patches, logs) with the evidence of every check, its history, a
@@ -36,13 +36,20 @@ the command ends. It needs a binary with the dashboard (a release binary or `mak
 On the server machine:
 
 ```sh
-# One token per host. It is shown once; only its hash is kept.
+# As root. The database, and the certificate the server makes, live in this directory.
+install -d -m 0700 /var/lib/vmsctl
+
+# One token per host. It is shown once; only its hash is kept. --host is the host's name, as hostname prints it there.
 vmsctl server token create --db /var/lib/vmsctl/server.db --name web-01 --host web-01
 
 vmsctl server run --db /var/lib/vmsctl/server.db --listen :8443
 # listening on https://[::]:8443
 # certificate pin: sha256/JSofaoL4gyTKBhYAk1QjTRDCC93WqgtDa3AKhMzYk2U=
 ```
+
+Give every `vmsctl server` command the same `--db`. Without it a command uses `vmsctl-server.db` in the current
+directory, and a token made there does not work on a server that runs with another `--db`. A command that makes a new
+database says so, with its full path.
 
 Without `--tls-cert` and `--tls-key` the server makes a self-signed certificate next to the
 database and prints the pin of its public key. Plain HTTP is allowed only on a loopback address, or
@@ -122,7 +129,7 @@ agent only dials out (the server still never connects to a host): it keeps one H
 the server answers it when someone clicks **Scan now**.
 
 ```sh
-sudo vmsctl server token create --name web-01 --host web-01 --key <public key>   # the host's ingest token, as for --push (--key: the public key `key generate` printed)
+sudo vmsctl server token create --db /var/lib/vmsctl/server.db --name web-01 --host web-01 --key <public key>   # the host's ingest token, as for --push (--key: the public key `key generate` printed)
 sudo vmsctl agent --server https://vmsctl.example.org:8443 --pin sha256/JSofaoL4gyTKBhYAk1QjTRDCC93WqgtDa3AKhMzYk2U= \
   --token-file /etc/vmsctl/token --sign-key /etc/vmsctl/signing-key --allow-profile kisa-2026
 ```

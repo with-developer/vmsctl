@@ -14,6 +14,14 @@ describe("i18n", () => {
     expect(translate("en", "overview.stale", 1)).toBe("Hosts not reporting for 1 day");
     expect(translate("ko", "profile.hosts", 1)).toBe("호스트 1대");
   });
+  it("tells a first run to create tokens in the server's own database", () => {
+    // A token made in another --db (the default file of the current directory) is refused at sign-in.
+    for (const lang of ["en", "ko"] as const) {
+      expect(translate(lang, "login.help")).toContain("--db");
+      expect(translate(lang, "start.step1Note")).toContain("--db");
+      expect(translate(lang, "start.step1Note")).toContain("hostname");
+    }
+  });
   it("picks the language from the stored choice, then the browser", () => {
     expect(initialLang("ko", "en-US")).toBe("ko");
     expect(initialLang(null, "ko-KR")).toBe("ko");

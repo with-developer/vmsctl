@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"regexp"
 	"slices"
@@ -227,6 +228,9 @@ func runScan(cmd *cobra.Command, f scanFlags) error {
 		h.Asset = name
 		imageInfo = &engine.ImageInfo{Ref: img.Ref, Digest: img.Digest}
 	} else if h, err = hostfs.Open(f.root); err != nil {
+		if pe := (*fs.PathError)(nil); f.root != "/" && errors.As(err, &pe) {
+			return fmt.Errorf("--root %s: %w", f.root, err)
+		}
 		return err
 	}
 	defer h.Close()

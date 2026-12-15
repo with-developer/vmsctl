@@ -70,7 +70,11 @@ control and check with its title, to find the ID.`,
 					found = explain(out, content, strings.ToUpper(id), lang) // control IDs are upper case: u-02
 				}
 				if !found {
-					fmt.Fprintf(cmd.ErrOrStderr(), "vmsctl: nothing is called %s: it is neither a check nor a control of a profile (profiles: %s)\n", oneLineText(id), strings.Join(sortedProfileIDs(content), ", "))
+					hint := "vmsctl explain --list shows every ID"
+					if near := nearIDs(content, id); len(near) > 0 {
+						hint = "did you mean " + strings.Join(near, " or ") + "? " + hint
+					}
+					fmt.Fprintf(cmd.ErrOrStderr(), "vmsctl: nothing is called %s: it is neither a check nor a control of a profile (profiles: %s); %s\n", oneLineText(id), strings.Join(sortedProfileIDs(content), ", "), hint)
 					missing++
 				}
 			}
@@ -84,6 +88,45 @@ control and check with its title, to find the ID.`,
 	cmd.Flags().BoolVar(&list, "list", false, "list every control of every profile and every check with its title, to find the ID to explain")
 	cmd.Flags().StringArrayVar(&packs, "pack", nil, "also know the checks and profiles of this policy pack (docs/packs.md)")
 	return cmd
+}
+
+// nearIDs are the IDs of checks and controls that id may have meant: the same letters and digits, or containing them
+// ("ssh.permitrootlogin", "permit-root-login"), at most three. Short input matches only exactly: "u" is no guess.
+func nearIDs(c *engine.Content, id string) []string {
+	norm := func(s string) string {
+		return strings.Map(func(r rune) rune {
+			switch {
+			case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+				return r
+			case r >= 'A' && r <= 'Z':
+				return r + 'a' - 'A'
+			}
+			return -1
+		}, s)
+	}
+	want := norm(id)
+	if want == "" {
+		return nil
+	}
+	ids := slices.Collect(maps.Keys(c.Checks))
+	for _, p := range c.Profiles {
+		for _, ctl := range p.Controls {
+			ids = append(ids, ctl.ID)
+		}
+	}
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
+	var same, within []string
+	for _, cand := range ids {
+		switch n := norm(cand); {
+		case n == want:
+			same = append(same, oneLineText(cand))
+		case len(want) >= 6 && strings.Contains(n, want):
+			within = append(within, oneLineText(cand))
+		}
+	}
+	same = append(same, within...)
+	return same[:min(len(same), 3)]
 }
 
 // listContent prints the controls of every profile and every check, one line each: the IDs that explain takes.

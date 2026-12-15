@@ -100,7 +100,7 @@ HTTP is only allowed on a loopback address, or behind a TLS proxy with --behind-
 			if err != nil {
 				return fmt.Errorf("--webhook-lang: %w", err)
 			}
-			store, err := server.OpenStore(*dbPath)
+			store, err := openStore(cmd.ErrOrStderr(), *dbPath)
 			if err != nil {
 				return err
 			}
@@ -166,7 +166,7 @@ host by --host: it can only send results of that host, and its host ID is pinned
 			if host != "" && anyHost {
 				return errors.New("--host and --any-host exclude each other")
 			}
-			store, err := server.OpenStore(*dbPath)
+			store, err := openStore(cmd.ErrOrStderr(), *dbPath)
 			if err != nil {
 				return err
 			}
@@ -201,7 +201,7 @@ host by --host: it can only send results of that host, and its host ID is pinned
 		Short: "List tokens",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			store, err := server.OpenStore(*dbPath)
+			store, err := openStore(cmd.ErrOrStderr(), *dbPath)
 			if err != nil {
 				return err
 			}
@@ -238,7 +238,7 @@ host by --host: it can only send results of that host, and its host ID is pinned
 			if err != nil {
 				return fmt.Errorf("%q is not a token ID", args[0])
 			}
-			store, err := server.OpenStore(*dbPath)
+			store, err := openStore(cmd.ErrOrStderr(), *dbPath)
 			if err != nil {
 				return err
 			}
@@ -266,7 +266,7 @@ func newServerVerifyCommand(dbPath *string) *cobra.Command {
 it elsewhere, and a later run shows whether history was changed or cut off.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			store, err := server.OpenStore(*dbPath)
+			store, err := openStore(cmd.ErrOrStderr(), *dbPath)
 			if err != nil {
 				return err
 			}
@@ -394,7 +394,7 @@ func newServerPruneCommand(dbPath *string) *cobra.Command {
 		Short: "Delete old scans (the latest scan of every host is kept)",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			store, err := server.OpenStore(*dbPath)
+			store, err := openStore(cmd.ErrOrStderr(), *dbPath)
 			if err != nil {
 				return err
 			}
@@ -420,7 +420,7 @@ It uses SQLite's online copy, so the server can keep running. To restore, stop t
 copy where --db points.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			store, err := server.OpenStore(*dbPath)
+			store, err := openStore(cmd.ErrOrStderr(), *dbPath)
 			if err != nil {
 				return err
 			}
@@ -440,7 +440,7 @@ func newServerStatsCommand(dbPath *string) *cobra.Command {
 		Short: "Show what the database holds",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			store, err := server.OpenStore(*dbPath)
+			store, err := openStore(cmd.ErrOrStderr(), *dbPath)
 			if err != nil {
 				return err
 			}
@@ -462,7 +462,7 @@ func newServerHostCommand(dbPath *string) *cobra.Command {
 		Short: "List the hosts the server knows",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			store, err := server.OpenStore(*dbPath)
+			store, err := openStore(cmd.ErrOrStderr(), *dbPath)
 			if err != nil {
 				return err
 			}
@@ -493,7 +493,7 @@ result registers a key, which leaves a window in which unsigned results are acce
 			if err != nil || id < 1 {
 				return fmt.Errorf("%q is not a host ID (see: vmsctl server host list)", args[0])
 			}
-			store, err := server.OpenStore(*dbPath)
+			store, err := openStore(cmd.ErrOrStderr(), *dbPath)
 			if err != nil {
 				return err
 			}
@@ -529,7 +529,7 @@ be undone: make a backup first, and pass --yes to confirm.`,
 			if !yes {
 				return errors.New("this deletes the host and all its results for good: add --yes to confirm")
 			}
-			store, err := server.OpenStore(*dbPath)
+			store, err := openStore(cmd.ErrOrStderr(), *dbPath)
 			if err != nil {
 				return err
 			}

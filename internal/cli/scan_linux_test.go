@@ -114,6 +114,15 @@ func TestScanRootWithoutOS(t *testing.T) {
 	}
 }
 
+// A --root that is not there is named as the flag the user gave.
+func TestScanRootMissing(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "nope")
+	code, stdout, stderr := run(context.Background(), t, "scan", "--root", missing, "--format", "json")
+	if code != ExitError || stdout != "" || !strings.HasPrefix(stderr, "vmsctl: --root "+missing+": ") {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+}
+
 // U-10 decides on a host with thousands of accounts instead of running out
 // of its evaluation budget.
 func TestScanManyAccounts(t *testing.T) {

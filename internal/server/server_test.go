@@ -105,18 +105,23 @@ func TestIngestRefusals(t *testing.T) {
 		tok  string
 		body []byte
 		want int
+		says string // part of the error the client is shown
 	}{
-		{"no token", "", web, http.StatusUnauthorized},
-		{"unknown token", "hlt_ing_nope", web, http.StatusUnauthorized},
-		{"a read token cannot ingest", api, web, http.StatusUnauthorized},
-		{"not a result", bound, []byte("<html>"), http.StatusUnprocessableEntity},
-		{"a token for another host", bound, fixture(t, "db-01.json"), http.StatusConflict},
-		{"too large", wild, append([]byte(`{"x":"`), bytes.Repeat([]byte("a"), DefaultMaxBody)...), http.StatusRequestEntityTooLarge},
+		{"no token", "", web, http.StatusUnauthorized, ""},
+		{"unknown token", "hlt_ing_nope", web, http.StatusUnauthorized, ""},
+		{"a read token cannot ingest", api, web, http.StatusUnauthorized, ""},
+		{"not a result", bound, []byte("<html>"), http.StatusUnprocessableEntity, ""},
+		{"a token for another host", bound, fixture(t, "db-01.json"), http.StatusConflict, `the result is of "db-01": make the token with --host set to the name of this host`},
+		{"too large", wild, append([]byte(`{"x":"`), bytes.Repeat([]byte("a"), DefaultMaxBody)...), http.StatusRequestEntityTooLarge, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if code, out := post(t, srv, tt.tok, tt.body); code != tt.want {
+			code, out := post(t, srv, tt.tok, tt.body)
+			if code != tt.want {
 				t.Errorf("status %d (%v), want %d", code, out, tt.want)
+			}
+			if msg, _ := out["error"].(string); !strings.Contains(msg, tt.says) {
+				t.Errorf("error %q, want it to say %q", msg, tt.says)
 			}
 		})
 	}

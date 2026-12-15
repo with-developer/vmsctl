@@ -69,6 +69,10 @@ changes the host it scans.`,
 		SilenceErrors: true,
 	}
 	root.SetVersionTemplate("{{.Version}}\n")
+	// Usage is not printed on an error (SilenceUsage): a wrong flag says where to find the right ones.
+	root.SetFlagErrorFunc(func(c *cobra.Command, err error) error {
+		return fmt.Errorf("%w (see: %s --help)", err, c.CommandPath())
+	})
 	root.SetHelpCommand(newHelpCommand())
 	root.AddCommand(newScanCommand(), newReportCommand(), newDiffCommand(), newPushCommand(), newAgentCommand(), newKeyCommand(), newServerCommand(), newPackCommand(), newExplainCommand(), newVersionCommand())
 	return root

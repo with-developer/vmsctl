@@ -1,4 +1,4 @@
-<!-- translated from docs/fleet.md @ 80dd082 -->
+<!-- translated from docs/fleet.md @ 6a80587 -->
 # 서버로 모아 보기
 
 > 설계는 [ADR 0010](adr/0010-fleet-server-and-dashboard.md)에 있습니다. 호스트가 결과를 보내고, 서버가 저장해 두었다가 조회
@@ -13,7 +13,7 @@
 대시보드를 넣어 빌드한 바이너리라면 `vmsctl server run`이 열어 둔 주소에서 웹 대시보드가 열립니다. 릴리스
 바이너리에는 대시보드가 들어 있고, 소스에서 빌드할 때는 `make build-web`(Node 22)을 씁니다. `go install`로
 설치한 바이너리에는 API만 있고, `/`에 접속하면 그렇게 안내합니다. 조회 토큰(`vmsctl server token create
---scope api`)으로 로그인하면 다음을 볼 수 있습니다.
+--scope api`, 서버와 같은 `--db`로 만든 것)으로 로그인하면 다음을 볼 수 있습니다.
 
 - **전체 현황**: 통과율, 7·30·90일간의 통과율 추이(악화되거나 해결된 항목이 있는 날에 표시), 실패한 점검 항목이 있는 호스트, 보고를 멈춘 호스트, 먼저 고칠
   점검 항목과 고치면 오르는 통과율, 최근에 악화되거나 해결된 항목과 보고가 끊긴 호스트. 호스트를 여러 기준으로 점검하면 기준마다
@@ -47,13 +47,20 @@ vmsctl server demo
 서버 머신에서:
 
 ```sh
-# 호스트마다 토큰 하나. 한 번만 보여 주고 해시만 저장합니다.
+# root로 실행합니다. 데이터베이스와 서버가 만드는 인증서가 이 디렉터리에 저장됩니다.
+install -d -m 0700 /var/lib/vmsctl
+
+# 호스트마다 토큰 하나. 한 번만 보여 주고 해시만 저장합니다. --host에는 그 호스트에서 hostname이 출력하는 이름을 넣습니다.
 vmsctl server token create --db /var/lib/vmsctl/server.db --name web-01 --host web-01
 
 vmsctl server run --db /var/lib/vmsctl/server.db --listen :8443
 # listening on https://[::]:8443
 # certificate pin: sha256/JSofaoL4gyTKBhYAk1QjTRDCC93WqgtDa3AKhMzYk2U=
 ```
+
+모든 `vmsctl server` 명령에 같은 `--db`를 지정하세요. 지정하지 않으면 현재 디렉터리의 `vmsctl-server.db`를 쓰므로,
+거기서 만든 토큰은 다른 `--db`로 실행 중인 서버에서 통하지 않습니다. 명령이 데이터베이스를 새로 만들면 전체 경로와 함께
+알려 줍니다.
 
 `--tls-cert`와 `--tls-key`를 주지 않으면 서버가 데이터베이스 옆에 자체 서명 인증서를 만들고 공개 키의 핀을
 출력합니다. 평문 HTTP는 루프백 주소에서만 쓸 수 있습니다. 앞에 TLS 프록시가 있다면
@@ -134,7 +141,7 @@ sudo systemctl enable --now vmsctl-scan.timer
 열어 둔 채(롱 폴링) 기다리다가, 누군가 **지금 스캔**을 누르면 서버가 그 요청에 답을 보냅니다.
 
 ```sh
-sudo vmsctl server token create --name web-01 --host web-01 --key <공개키>   # --push와 같은, 호스트의 수집 토큰 (--key: `key generate`가 출력한 공개키)
+sudo vmsctl server token create --db /var/lib/vmsctl/server.db --name web-01 --host web-01 --key <공개키>   # --push와 같은, 호스트의 수집 토큰 (--key: `key generate`가 출력한 공개키)
 sudo vmsctl agent --server https://vmsctl.example.org:8443 --pin sha256/JSofaoL4gyTKBhYAk1QjTRDCC93WqgtDa3AKhMzYk2U= \
   --token-file /etc/vmsctl/token --sign-key /etc/vmsctl/signing-key --allow-profile kisa-2026
 ```

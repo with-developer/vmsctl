@@ -107,6 +107,12 @@ base=${download_url:-https://github.com/$repo/releases/download/$version}
 [ -z "$download_url" ] || say "warning: downloading from VMSCTL_DOWNLOAD_URL, not from GitHub"
 archive="${name}_${version#v}_linux_$arch.tar.gz"
 
+# Before the download, so that a user who forgot sudo or -b learns it at once: the directory, or the nearest one above
+# it that exists (it is made only after the download is verified), must be writable.
+dir=$bindir
+while [ ! -d "$dir" ] && [ "$dir" != "$(dirname "$dir")" ]; do dir=$(dirname "$dir"); done
+[ -w "$dir" ] || fail "cannot write to $bindir; run as root, or choose a directory with -b"
+
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 trap 'exit 130' INT TERM

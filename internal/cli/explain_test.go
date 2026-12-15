@@ -38,6 +38,16 @@ func TestExplain(t *testing.T) {
 	if code != ExitError || !strings.Contains(out, "files.shadow-perms") || !strings.Contains(stderr, "nothing is called U-999") {
 		t.Errorf("exit %d\n%s\n%s", code, out, stderr)
 	}
+	// A near miss is named, and the list is pointed to.
+	for id, want := range map[string]string{
+		"ssh.permitrootlogin": "did you mean ssh.permit-root-login?",
+		"permit-root-login":   " ssh.permit-root-login?",
+		"U-02-x":              "vmsctl explain --list shows every ID",
+	} {
+		if code, _, stderr := run(context.Background(), t, "explain", id); code != ExitError || !strings.Contains(stderr, want) {
+			t.Errorf("%s: exit %d, %q, want %q", id, code, stderr, want)
+		}
+	}
 	if code, _, _ = run(context.Background(), t, "explain"); code != ExitError {
 		t.Errorf("no arguments: exit %d", code)
 	}

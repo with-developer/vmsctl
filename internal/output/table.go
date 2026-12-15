@@ -63,7 +63,16 @@ func writeTable(w io.Writer, res *engine.Result, opts Options) error {
 		profiles = append(profiles, pr.ID)
 	}
 	fmt.Fprintf(&b, "%s %s · %s · %s\n", p.paint(bold, "vmsctl"), res.Scan.Tool.Version, strings.Join(profiles, ", "), host)
-	if res.Scan.Target.Kind == "root" {
+	switch {
+	case res.Scan.Target.Image != nil:
+		// Nothing is mounted or run for an image (--image-tar): it is named as the image it is, by the file name when the
+		// archive gives it no reference (the root is then "image:" and that name).
+		name := res.Scan.Target.Image.Ref
+		if name == "" {
+			name = strings.TrimPrefix(res.Scan.Target.Root, "image:")
+		}
+		fmt.Fprintf(&b, "%s\n", p.paint(dim, "image "+oneLine(name)+": nothing runs in an image, so live checks are not available"))
+	case res.Scan.Target.Kind == "root":
 		fmt.Fprintf(&b, "%s\n", p.paint(dim, "mounted root "+res.Scan.Target.Root+": live checks are not available"))
 	}
 	if !res.Host.OS.Supported {
