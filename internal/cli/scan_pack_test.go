@@ -214,3 +214,25 @@ func TestProfileOfAConfigFile(t *testing.T) {
 		t.Errorf("profiles = %+v", res.Profiles)
 	}
 }
+
+// A mistyped --profile is reported as an unknown profile even when vmsctl.yaml has waivers, not as waivers for controls the
+// misspelled profile does not have.
+func TestUnknownProfileBeforeTheConfigFile(t *testing.T) {
+	cfg := filepath.Join(t.TempDir(), "vmsctl.yaml")
+	waiver := "waivers:\n  - control: U-18\n    revision: 1\n    reason: accepted\n    expires: 2099-01-31\n"
+	if err := os.WriteFile(cfg, []byte(waiver), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, _, stderr := run(context.Background(), t, "scan", "--image-tar", packImage(t, 0o644), "--config", cfg, "-p", "kisa-2021")
+	if code != ExitError || !strings.Contains(stderr, `unknown profile "kisa-2021" (available: `) || strings.Contains(stderr, "waivers[0]") {
+		t.Errorf("exit %d\n%s", code, stderr)
+	}
+	// The profile of the file is checked with the file, and named with it.
+	if err := os.WriteFile(cfg, []byte("profile: kisa-2021\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, _, stderr = run(context.Background(), t, "scan", "--image-tar", packImage(t, 0o644), "--config", cfg)
+	if code != ExitError || !strings.Contains(stderr, cfg+":\nprofile: unknown profile \"kisa-2021\" (available: ") {
+		t.Errorf("exit %d\n%s", code, stderr)
+	}
+}

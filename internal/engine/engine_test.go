@@ -311,7 +311,7 @@ func TestLoadRejectsInvalidContent(t *testing.T) {
 		name, file, body, want string
 	}{
 		{"id does not match path", "x/z.yaml", valid, "must match its path"},
-		{"unknown field", "x/y.yaml", valid + "shade: red\n", "field shade not found"},
+		{"unknown field", "x/y.yaml", valid + "shade: red\n", `unknown key "shade"`},
 		{"two kinds", "x/y.yaml", valid + "manual: {guidance: g}\n", "exactly one of"},
 		{"failure on a file check", "x/y.yaml", "id: x.y\nversion: 1\ntitle: T\nseverity: low\nfailure: Nope.\nfile: {paths: [/etc/a], mode: \"0644\", missing: error}\n", "only for an expect check"},
 		{"empty failure", "x/y.yaml", valid + "failure: \" \"\n", "only for an expect check"},

@@ -97,6 +97,8 @@ func TestAttestationErrors(t *testing.T) {
 		{"status", strings.Replace(attestation(""), "PASS", "WAIVED", 1), "status must be PASS or FAIL"},
 		{"no digest", strings.Replace(attestation(""), "digest: "+digest+"\n    evidence_digest", "evidence_digest", 1), "digest is required"},
 		{"malformed evidence digest", strings.Replace(attestation(""), "evidence_digest: "+digest, "evidence_digest: abc", 1), "evidence_digest must look like"},
+		// A digest that is there but cut short (the docs' placeholder, say) is not reported as missing.
+		{"malformed digest", strings.Replace(attestation(""), "digest: "+digest+"\n    evidence", "digest: sha256:527ee5b7d83f8…\n    evidence", 1), "digest must look like sha256:<64 hex digits>: copy all of checks[].digest"},
 		{"no author", strings.Replace(attestation(""), "by: alice", "by: \" \"", 1), "by is required"},
 		{"no reason", strings.Replace(attestation(""), "reason: reviewed", "reason: \"\"", 1), "reason is required"},
 		{"no expiry", strings.Replace(attestation(""), "expires: 2027-01-31", "expires: never", 1), "expires must be a date"},
@@ -128,7 +130,9 @@ func TestAttestationErrors(t *testing.T) {
 
 func TestValidateErrors(t *testing.T) {
 	tests := []struct{ name, text, want string }{
-		{"unknown key", "profil: kisa-2026\n", "field profil not found"},
+		{"unknown key", "profil: kisa-2026\n", `line 1: unknown key "profil"`},
+		{"unknown key with a quote", "\"pro\\\"file\": x\n", `line 1: unknown key "pro\"file"`},
+		{"unknown key of a waiver", "waivers:\n  - check: files.shadow-perms\n    reason: r\n    expire: 2027-01-01\n", `line 4: unknown key "expire"`},
 		{"unknown check", "params:\n  x.y: {a: 1}\n", `unknown check "x.y"`},
 		{"unknown parameter", "params:\n  accounts.password-max-age: {days: 1}\n", `has no parameter "days"`},
 		{"string parameter", "params:\n  accounts.password-max-age: {label: y}\n", "cannot be overridden"},
@@ -151,7 +155,7 @@ func TestValidateErrors(t *testing.T) {
 			if err == nil {
 				err = f.Validate(content(), "kisa-2026")
 			}
-			if err == nil || !strings.Contains(err.Error(), tt.want) {
+			if err == nil || !strings.Contains(err.Error(), tt.want) || strings.Contains(err.Error(), "config.") {
 				t.Errorf("err = %v, want one mentioning %q", err, tt.want)
 			}
 		})
@@ -168,7 +172,7 @@ func TestUntrustedFile(t *testing.T) {
 	}
 	type test struct{ name, path, want string }
 	tests := []test{
-		{"writable by others", write(t, dir, "writable.yaml", valid, 0o666), "writable by group or others"},
+		{"writable by others", write(t, dir, "writable.yaml", valid, 0o666), "writable by group or others (mode 0666); vmsctl does not trust it (chmod go-w "},
 		{"not a regular file", notRegular, "not a regular file"},
 	}
 	if os.Getuid() == 0 {
@@ -177,7 +181,7 @@ func TestUntrustedFile(t *testing.T) {
 		if err := os.Chown(other, 12345, 12345); err != nil {
 			t.Fatal(err)
 		}
-		tests = append(tests, test{"owned by another user", other, "neither root nor you"})
+		tests = append(tests, test{"owned by another user", other, "neither root nor you; vmsctl does not trust it (make root its owner: sudo chown root "})
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -185,6 +189,19 @@ func TestUntrustedFile(t *testing.T) {
 				t.Errorf("err = %v; want %q", err, tt.want)
 			}
 		})
+	}
+}
+
+// The command a trust error suggests can be pasted as it is, whatever the path holds.
+func TestShellWord(t *testing.T) {
+	for in, want := range map[string]string{
+		"/etc/vmsctl/vmsctl.yaml":   "/etc/vmsctl/vmsctl.yaml",
+		"/home/a/my configs/v.yaml": "'/home/a/my configs/v.yaml'",
+		"/tmp/it's.yaml":            `'/tmp/it'\''s.yaml'`,
+	} {
+		if got := shellWord(in); got != want {
+			t.Errorf("shellWord(%q) = %s, want %s", in, got, want)
+		}
 	}
 }
 
@@ -262,8 +279,8 @@ func TestValidateProfileOverridden(t *testing.T) {
 	if err := f.Validate(content(), "kisa-2026"); err != nil {
 		t.Errorf("a stale profile in the file stopped a scan that names another: %v", err)
 	}
-	if err := f.Validate(content(), "kisa-2027"); err == nil {
-		t.Error("an unknown profile in use was accepted")
+	if err := f.Validate(content(), "kisa-2027"); err == nil || !strings.Contains(err.Error(), `profile: unknown profile "kisa-2027" (available: kisa-2026)`) {
+		t.Errorf("an unknown profile in use: %v", err)
 	}
 }
 

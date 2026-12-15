@@ -7,6 +7,7 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -52,7 +53,7 @@ func openPack(dir string) (lp *loadedPack, err error) {
 	// What a pack's files are called and say reaches the terminal in these errors.
 	defer func() {
 		if err != nil {
-			err = errors.New(printable(err.Error()))
+			err = errors.New(printableLines(err.Error()))
 		}
 	}()
 	p, err := config.LoadPack(dir)
@@ -184,7 +185,7 @@ func showPack(w io.Writer, lp *loadedPack) {
 			}
 			fmt.Fprintf(w, "      %s  %s  %s: %s\n", t(c.ID), c.Severity, t(c.Title), t(what))
 			for _, id := range slices.Sorted(maps.Keys(c.Params)) {
-				fmt.Fprintf(w, "          parameters of %s: %s\n", t(id), t(fmt.Sprint(c.Params[id])))
+				fmt.Fprintf(w, "          parameters of %s: %s\n", t(id), t(paramList(c.Params[id])))
 			}
 		}
 	}
@@ -205,7 +206,11 @@ func checkLogic(c *engine.Check) []string {
 		s := c.Setting
 		switch {
 		case len(s.In) > 0:
-			out = append(out, fmt.Sprintf("passes when the value is one of %q", s.In))
+			quoted := make([]string, len(s.In))
+			for i, v := range s.In {
+				quoted[i] = strconv.Quote(v)
+			}
+			out = append(out, "passes when the value is one of "+strings.Join(quoted, ", "))
 		case s.Range != nil:
 			out = append(out, fmt.Sprintf("passes when the value is a number from %s to %s", bound(s.Range.Min), bound(s.Range.Max)))
 		case s.Matches != "":
@@ -214,7 +219,7 @@ func checkLogic(c *engine.Check) []string {
 		out = append(out, "when it is not set: "+s.Absent)
 	case c.File != nil:
 		f := c.File
-		out = append(out, fmt.Sprintf("lists the files %s: owner one of %v, group one of %v, mode %q or stricter; a missing file: %s", strings.Join(f.Paths, ", "), f.Owner, f.Group, f.Mode, f.Missing))
+		out = append(out, fmt.Sprintf("lists the files %s: %s; a missing file: %s", strings.Join(f.Paths, ", "), fileRule(f), f.Missing))
 		if f.NoMatch != "" {
 			out = append(out, "a pattern that matches nothing: "+f.NoMatch)
 		}
@@ -230,6 +235,33 @@ func checkLogic(c *engine.Check) []string {
 		}
 	}
 	return out
+}
+
+// fileRule says what a file check asks of the files it lists: only what it sets (a check needs one of them at least).
+func fileRule(f *engine.FileSpec) string {
+	var parts []string
+	if len(f.Owner) > 0 {
+		parts = append(parts, "owner one of "+strings.Join(f.Owner, ", "))
+	}
+	if len(f.Group) > 0 {
+		parts = append(parts, "group one of "+strings.Join(f.Group, ", "))
+	}
+	if len(f.GroupRead) > 0 {
+		parts = append(parts, "group permissions only for the groups "+strings.Join(f.GroupRead, ", "))
+	}
+	if f.Mode != "" {
+		parts = append(parts, "mode "+f.Mode+" or stricter")
+	}
+	return strings.Join(parts, ", ")
+}
+
+// paramList writes the parameters a profile sets for a check as the profile does: max_days 60, in name order.
+func paramList(params map[string]any) string {
+	parts := make([]string, 0, len(params))
+	for _, name := range slices.Sorted(maps.Keys(params)) {
+		parts = append(parts, fmt.Sprintf("%s %v", name, params[name]))
+	}
+	return strings.Join(parts, ", ")
 }
 
 func bound(b *engine.Bound) string {
@@ -297,11 +329,11 @@ func addPacks(cmd *cobra.Command, content *engine.Content, dirs []string) (*load
 	for _, dir := range dirs {
 		p, err := config.LoadPack(dir)
 		if err != nil {
-			return nil, errors.New(printable(err.Error()))
+			return nil, errors.New(printableLines(err.Error()))
 		}
 		added, err := content.Extend(p.Source)
 		if err != nil {
-			return nil, errors.New(printable(fmt.Sprintf("pack %s: %v", p.Name, err)))
+			return nil, errors.New(printableLines(fmt.Sprintf("pack %s: %v", p.Name, err)))
 		}
 		lp.infos = append(lp.infos, engine.PackInfo{Name: p.Name, Version: p.Version, Digest: p.Digest})
 		lp.added = append(lp.added, added)

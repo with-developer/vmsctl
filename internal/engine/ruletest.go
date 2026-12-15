@@ -26,6 +26,9 @@ type TestFailure struct {
 }
 
 func (f TestFailure) Error() string {
+	if f.Detail == "" {
+		return fmt.Sprintf("%s / %s: got %s, want %s", f.Check, f.Case, f.Got, f.Want)
+	}
 	return fmt.Sprintf("%s / %s: got %s, want %s (%s)", f.Check, f.Case, f.Got, f.Want, f.Detail)
 }
 
@@ -156,11 +159,17 @@ func (e *Engine) runCase(ctx context.Context, cc *compiledCheck, tc TestCase) (S
 	if o.showErr != "" {
 		return "", "", fmt.Errorf("show: %s", o.showErr)
 	}
-	detail := o.reason
-	for _, ev := range o.evidence {
-		detail += "; " + ev.Text
+	// What decided the result, for a failed test: the reason, then the evidence, those that say something.
+	var detail []string
+	if o.reason != "" {
+		detail = append(detail, o.reason)
 	}
-	return o.status, detail, nil
+	for _, ev := range o.evidence {
+		if ev.Text != "" {
+			detail = append(detail, ev.Text)
+		}
+	}
+	return o.status, strings.Join(detail, "; "), nil
 }
 
 // decodeFacts decodes a fact document strictly into a new value of t: every

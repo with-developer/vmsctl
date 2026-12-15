@@ -191,6 +191,13 @@ func runScan(cmd *cobra.Command, f scanFlags) error {
 			opts.Profiles = []string{defaultProfile}
 		}
 	}
+	// A mistyped --profile is named as such, before the file is checked against it: else the waivers of the
+	// file would be reported as waivers for controls that the misspelled profile does not have.
+	if len(f.profiles) > 0 {
+		if err := content.CheckProfiles(opts.Profiles); err != nil {
+			return err
+		}
+	}
 	if cfg != nil {
 		if err := cfg.ValidateProfiles(content, opts.Profiles); err != nil {
 			return fmt.Errorf("%s:\n%w", cfgPath, err)
@@ -282,6 +289,16 @@ func printable(s string) string {
 		}
 		return r
 	}, s)
+}
+
+// printableLines is printable for a message of several lines, such as the errors of a pack (one per line, and those of an
+// expression with a caret under the column): its line breaks stay, and nothing else that is a control character does.
+func printableLines(s string) string {
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
+		lines[i] = printable(l)
+	}
+	return strings.Join(lines, "\n")
 }
 
 // hasOSRelease reports whether a filesystem has an os-release file, where an operating system names itself.

@@ -316,13 +316,34 @@ func decodeFile(fsys fs.FS, name string, v any) error {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	if err := dec.Decode(v); err != nil {
-		return fmt.Errorf("%s: %w", name, err)
+		return fmt.Errorf("%s: %w", name, YAMLError(err))
 	}
 	var extra yaml.Node
 	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
 		return fmt.Errorf("%s: more than one YAML document", name)
 	}
 	return nil
+}
+
+// unknownKeyRe is what the YAML decoder says about a key the type it decodes into does not have.
+var unknownKeyRe = regexp.MustCompile(`field (.+) not found in type [\w.]+$`)
+
+// YAMLError rewrites the errors of a strict YAML decoder for whoever wrote the file: a key it does not know is named
+// as an unknown key ("line 4: unknown key \"mod\""), not as a field missing from a Go type
+// ("field mod not found in type engine.FileSpec"). Other errors are returned unchanged.
+func YAMLError(err error) error {
+	var te *yaml.TypeError
+	if !errors.As(err, &te) {
+		return err
+	}
+	out := make([]string, len(te.Errors))
+	for i, e := range te.Errors {
+		out[i] = e
+		if m := unknownKeyRe.FindStringSubmatchIndex(e); m != nil {
+			out[i] = e[:m[0]] + fmt.Sprintf("unknown key %q", e[m[2]:m[3]])
+		}
+	}
+	return &yaml.TypeError{Errors: out}
 }
 
 // problems collects validation errors for one file.

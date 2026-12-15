@@ -31,7 +31,7 @@ inputs:
     required: false
     default: high
   config:
-    description: A vmsctl.yaml (profile choice, stricter parameters, waivers with a reason and an expiry).
+    description: A vmsctl.yaml (profile choice, stricter parameters, waivers with a reason and an expiry). Without it, the scan reads vmsctl.yaml in the workspace directory (where actions/checkout puts the repository unless given a path), then /etc/vmsctl/vmsctl.yaml, as vmsctl scan does.
     required: false
     default: ""
   summary:
@@ -47,7 +47,7 @@ inputs:
     required: false
     default: en
   version:
-    description: The vmsctl release to install, such as v0.12.0. By default the release the action itself is pinned to (uses ...@v0.13.0); a commit pin needs this input. The archive is checked against the signed checksums of the release.
+    description: The vmsctl release to install, a release tag such as v1.0.0. By default the release the action itself is pinned to (the tag after the @ in uses); a commit pin needs this input. The archive is checked against the SHA-256 checksums of the release, and their signature too when cosign is on the runner.
     required: false
     default: ""
 
@@ -166,8 +166,9 @@ runs:
           # Best effort: a vmsctl release from before the markdown format (version: ...) has no summary to give.
           if vmsctl scan "${target[@]}" "${common[@]}" --format markdown --output "$RUNNER_TEMP/vmsctl-summary.md" --fail-on none ${lang[@]+"${lang[@]}"}; then
             cat "$RUNNER_TEMP/vmsctl-summary.md" >> "$GITHUB_STEP_SUMMARY"
-          else
+          elif [[ "$(vmsctl scan --help)" != *markdown* ]]; then
             echo "::warning::no job summary: this vmsctl release cannot write one (it needs v0.16.0 or later); set summary: false to silence this"
           fi
+          # Otherwise the scan itself failed (an unreadable archive, a bad vmsctl.yaml): the scan below says why.
         fi
         vmsctl scan "${target[@]}" "${common[@]}" --fail-on "$INPUT_FAIL_ON" --color always ${lang[@]+"${lang[@]}"}
