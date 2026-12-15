@@ -1,9 +1,9 @@
 import { Fragment, useMemo, useState } from "react";
-import { api } from "../lib/api";
+import { api, problemText } from "../lib/api";
 import { useAsync, useNow } from "../lib/hooks";
 import { useI18n } from "../lib/i18n";
 import { ago, controlAddress, ctitle, filterChoices, localized, matchesControl } from "../lib/format";
-import { Await, ControlFilters, Empty, Inline, PageHeader, Severity, Skeleton, StatusBadge } from "../components/ui";
+import { Await, ControlFilters, Empty, Inline, NoResults, PageHeader, useNoResults, Severity, Skeleton, StatusBadge } from "../components/ui";
 import { IconDownload, IconSearch } from "../components/icons";
 import { ControlDetail, ruleScan, useCheckRules } from "./Host";
 import { STALE_DAYS } from "./Overview";
@@ -26,6 +26,7 @@ export function fixOrder(a: ControlSummary, b: ControlSummary): number {
 export function FixPage({ profile, id }: { profile?: string; id?: string }) {
   const { t, lang } = useI18n();
   const state = useAsync(() => api.controls(), []);
+  const nothing = useNoResults();
   const [q, setQ] = useState("");
   const [severity, setSeverity] = useState("");
   const [area, setArea] = useState("");
@@ -49,7 +50,9 @@ export function FixPage({ profile, id }: { profile?: string; id?: string }) {
       />
       <Await state={state} skeleton={<div className="card"><Skeleton height={260} /></div>}>
         {() =>
-          failing.length === 0 ? (
+          nothing ? (
+            <NoResults />
+          ) : failing.length === 0 ? (
             <Empty>{t("fix.none")}</Empty>
           ) : (
             <div className="workbench">
@@ -99,7 +102,7 @@ function FixDetail({ profile, id }: { profile: string; id: string }) {
   const state = useAsync(() => api.control(profile, id, STALE_DAYS), [profile, id], false);
   return (
     <div className="stack workbench-main">
-      <Await state={state} skeleton={<div className="card"><Skeleton height={200} /></div>}>
+      <Await state={state} skeleton={<div className="card"><Skeleton height={200} /></div>} notFound={t("controls.notFound")}>
         {({ control: c, info }) => {
           // the longest failing first: those have waited the longest
           const failing = c.hosts
@@ -223,7 +226,7 @@ function FixHost({ host: h, profile, id, now, info }: { host: ControlHost; profi
       {open && (
         <div className="control-body">
           {doc.loading && !doc.data && <p className="muted">{t("loading")}</p>}
-          {doc.error && <p className="error-text">{doc.error.message}</p>}
+          {doc.error && <p className="error-text">{problemText(doc.error, t)}</p>}
           {/* the fix is said once, above the hosts: the evidence alone here */}
           {doc.data && <ControlDetail control={{ profile, id }} doc={doc.data} info={info} showFix={false} />}
         </div>

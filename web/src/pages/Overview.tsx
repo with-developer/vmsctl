@@ -1,4 +1,4 @@
-import { api } from "../lib/api";
+import { api, problemText } from "../lib/api";
 import { useState } from "react";
 import { useProfile } from "../lib/profile";
 import { useAsync, useNow } from "../lib/hooks";
@@ -29,8 +29,7 @@ export function OverviewPage() {
         {(o) =>
           o.hosts === 0 ? (
             <>
-              {o.hostsOther ? <p className="muted small">{t("profile.other", { n: o.hostsOther })}</p> : null}
-              {o.hostsOther ? <Empty>{t("overview.empty")}</Empty> : <GettingStarted />}
+              {o.hostsOther ? <Empty>{t("profile.other", { n: o.hostsOther })}</Empty> : <GettingStarted />}
               <Standards />
             </>
           ) : (
@@ -258,7 +257,7 @@ function TrendCard() {
         </div>
       </div>
       {state.error ? (
-        <p className="error-text">{state.error.message}</p>
+        <p className="error-text">{problemText(state.error, t)}</p>
       ) : !state.data ? (
         <p className="muted">{t("loading")}</p>
       ) : !any ? (

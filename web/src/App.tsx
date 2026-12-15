@@ -1,8 +1,8 @@
-import { type ReactElement, useCallback, useEffect, useState } from "react";
+import { type MouseEvent, type ReactElement, useCallback, useEffect, useState } from "react";
 import { api, setUnauthorizedHandler } from "./lib/api";
 import { useAsync, useHash } from "./lib/hooks";
 import { ProfileProvider, useProfile } from "./lib/profile";
-import { useI18n } from "./lib/i18n";
+import { otherLang, useI18n } from "./lib/i18n";
 import { hostsAddress, imagesAddress, parseHostsView, parseImagesView, parseRoute } from "./lib/format";
 import { lastListAddress } from "./lib/listAddress";
 import { Login } from "./pages/Login";
@@ -97,9 +97,17 @@ export function App() {
   );
 }
 
+/** The skip link moves the focus to the page without changing the address: the router reads the hash. */
+function skipToMain(e: MouseEvent<HTMLAnchorElement>) {
+  e.preventDefault();
+  const main = document.getElementById("main");
+  main?.focus();
+  main?.scrollIntoView();
+}
+
 /** The top bar and the page, once the person is signed in and the profiles are known. */
 function Shell({ hash, dark, toggleTheme, logout }: { hash: string; dark: boolean; toggleTheme: () => void; logout: () => void }) {
-  const { t, toggle } = useI18n();
+  const { t, lang, toggle } = useI18n();
   const { list, selected, select } = useProfile();
   const images = useAsync(() => api.hosts({ kind: "image", limit: 1, staleDays: 7 }), []);
   const [page, arg, arg2] = parseRoute(hash);
@@ -129,6 +137,10 @@ function Shell({ hash, dark, toggleTheme, logout }: { hash: string; dark: boolea
 
   return (
     <div className="app">
+      {/* the first stop of the keyboard: past the dozen of the top bar, to the page */}
+      <a className="skip" href="#main" onClick={skipToMain}>
+        {t("skip")}
+      </a>
       <header className="topbar">
         <div className="topbar-in">
           <a className="brand" href="#/">
@@ -177,7 +189,8 @@ function Shell({ hash, dark, toggleTheme, logout }: { hash: string; dark: boolea
             <button className="ghost icon-only" onClick={toggleTheme} aria-label={dark ? t("theme.light") : t("theme.dark")} title={dark ? t("theme.light") : t("theme.dark")}>
               {dark ? <IconSun /> : <IconMoon />}
             </button>
-            <button className="ghost lang-switch" onClick={toggle} aria-label={t("lang.switch")} title={t("lang.switch")}>
+            {/* the name of the other language, in that language: read out as such */}
+            <button className="ghost lang-switch" onClick={toggle} aria-label={t("lang.switch")} title={t("lang.switch")} lang={otherLang(lang)}>
               <IconGlobe />
               <span>{t("lang.switch")}</span>
             </button>
@@ -189,7 +202,7 @@ function Shell({ hash, dark, toggleTheme, logout }: { hash: string; dark: boolea
           </div>
         </div>
       </header>
-      <main key={selected}>
+      <main key={selected} id="main" tabIndex={-1}>
         {DEMO && (
           <p className="demo-banner" role="note">
             {t("demo.banner")}{" "}

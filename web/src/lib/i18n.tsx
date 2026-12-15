@@ -40,6 +40,13 @@ const en = {
   "login.failed": "That is not a valid read token.",
   "loading": "Loading…",
   "error": "Something went wrong",
+  "notFound": "Not found: it may have been deleted, or the address is wrong.",
+  "host.notFound": "There is no such host: it may have been deleted, or the address is wrong.",
+  "controls.notFound": "No host has a result for this control, or the address is wrong.",
+  "noResults": "No host has sent a result yet.",
+  "noResults.how": "How to send the first one",
+  "filter.show": "Show",
+  "skip": "Skip to the page",
   "retry": "Try again",
   "overview.title": "Overview",
   "overview.fixFirst": "Fix first",
@@ -71,7 +78,7 @@ const en = {
   "since.other": "Nothing got worse or was fixed, but the previous scan checked other controls: compare the two scans.",
   "since.more": "{n} more changes",
   "since.compare": "Compare the two scans",
-  "change.stale": "Silent",
+  "change.stale": "Stale",
   "change.staleWhat": "no result for {n} days",
   "overview.tiles": "Hosts at a glance",
   "overview.hosts": "Hosts",
@@ -82,7 +89,6 @@ const en = {
   "overview.scoreHelp": "PASS ÷ (PASS + FAIL + ERROR + MANUAL). Undecided results count against it; WAIVED and NOT_APPLICABLE are shown beside it.",
   "overview.distribution": "Control results across the fleet",
   "overview.none": "Nothing to show.",
-  "overview.empty": "No results yet. Push one with: vmsctl push result.json --server …",
   "hosts.title": "Hosts",
   "hosts.search": "Search by name",
   "hosts.all": "All",
@@ -105,7 +111,7 @@ const en = {
   "scan.expired": "The request expired: the agent did not answer in time.",
   "scan.tooSoon": "A scan of this host was requested a moment ago. Try again in a minute.",
   "scan.refused": "The request was refused: {error}",
-  "scan.hint": "Ask the agent on this host for a scan with one of the profiles it allows.",
+  "scan.hint": "Asking for a scan from here needs an operator token: sign in with one made with --scope operator.",
   "host.howToFix": "How to fix:",
   "host.fixFromScan": "as the scan reported it",
   "overview.trend": "Pass rate over time",
@@ -208,7 +214,6 @@ const en = {
   "ago.minutes": "{n} min ago",
   "ago.hours": "{n} h ago",
   "ago.days": "{n} d ago",
-  "theme.toggle": "Theme",
   "nav.matrix": "Matrix",
   "nav.section": "Fleet",
   "login.tagline": "Know how hardened every server is, and what changed since yesterday.",
@@ -237,7 +242,7 @@ const en = {
   "host.passRate": "Pass rate",
   "sessionExpired": "Your session ended. Sign in again.",
   "loadFailed": "Could not reach the server.",
-  "theme.dark": "Dark",
+  "theme.dark": "Switch to the dark theme",
   "signed": "signed",
   "signed.help": "The host signs its results with a key the server registered ({key}). A stored result can be checked against its signature with: vmsctl server verify.",
   "nav.controls": "Controls",
@@ -254,7 +259,7 @@ const en = {
   "controls.onHosts": "Hosts",
   "controls.noMatch": "No control matches.",
   "diff.checksChanged": "checks changed",
-  "theme.light": "Light",
+  "theme.light": "Switch to the light theme",
 } as const;
 
 export type Key = keyof typeof en;
@@ -291,12 +296,19 @@ const ko: Record<Key, string> = {
   "demo.source": "GitHub",
   "lang.switch": "English",
   "login.title": "로그인",
-  "login.help": "조회 토큰을 붙여 넣으세요. 서버에서 서버 실행 때와 같은 --db를 지정해 만듭니다: vmsctl server token create --scope api --name dashboard (에이전트에 스캔을 요청하려면 --scope operator)",
+  "login.help": "조회 토큰을 붙여 넣으세요. 토큰은 서버에서 vmsctl server run과 같은 --db를 지정해 만듭니다: vmsctl server token create --scope api --name dashboard (에이전트에 스캔을 요청하려면 --scope operator)",
   "login.token": "조회 토큰",
   "login.submit": "로그인",
   "login.failed": "유효한 조회 토큰이 아닙니다.",
   "loading": "불러오는 중…",
   "error": "문제가 생겼습니다",
+  "notFound": "찾을 수 없습니다. 삭제되었거나 주소가 잘못되었을 수 있습니다.",
+  "host.notFound": "이 호스트가 없습니다. 삭제되었거나 주소가 잘못되었을 수 있습니다.",
+  "controls.notFound": "이 점검 항목의 결과가 있는 호스트가 없거나, 주소가 잘못되었습니다.",
+  "noResults": "아직 결과를 보낸 호스트가 없습니다.",
+  "noResults.how": "첫 결과를 보내는 방법",
+  "filter.show": "보기",
+  "skip": "본문으로 건너뛰기",
   "retry": "다시 시도",
   "overview.title": "개요",
   "overview.fixFirst": "먼저 고칠 것",
@@ -339,7 +351,6 @@ const ko: Record<Key, string> = {
   "overview.scoreHelp": "PASS ÷ (PASS + FAIL + ERROR + MANUAL). 판정되지 않은 결과는 통과하지 못한 것으로 계산하고, WAIVED와 NOT_APPLICABLE은 옆에 따로 표시합니다.",
   "overview.distribution": "전체 호스트의 점검 항목 결과",
   "overview.none": "표시할 내용이 없습니다.",
-  "overview.empty": "아직 결과가 없습니다. 이렇게 보내세요: vmsctl push result.json --server …",
   "hosts.title": "호스트",
   "hosts.search": "이름으로 검색",
   "hosts.all": "전체",
@@ -362,9 +373,9 @@ const ko: Record<Key, string> = {
   "scan.expired": "에이전트가 제때 응답하지 않아 요청이 만료되었습니다.",
   "scan.tooSoon": "이 호스트의 스캔을 방금 요청했습니다. 1분 뒤에 다시 시도하세요.",
   "scan.refused": "요청이 거부되었습니다: {error}",
-  "scan.hint": "이 호스트의 에이전트에게 허용된 프로파일 중 하나로 스캔을 요청합니다.",
+  "scan.hint": "여기서 스캔을 요청하려면 운영자 토큰(--scope operator로 만든 토큰)으로 로그인하세요.",
   "host.howToFix": "조치 방법:",
-  "host.fixFromScan": "스캔이 보낸 내용",
+  "host.fixFromScan": "스캔 결과에 적힌 내용",
   "overview.trend": "시간에 따른 통과율",
   "overview.trendHelp": "그날 기준으로 각 호스트의 가장 최근 스캔을 모아 계산한 모습입니다.",
   "trend.days": "{n}일",
@@ -465,7 +476,6 @@ const ko: Record<Key, string> = {
   "ago.minutes": "{n}분 전",
   "ago.hours": "{n}시간 전",
   "ago.days": "{n}일 전",
-  "theme.toggle": "테마",
   "nav.matrix": "매트릭스",
   "nav.section": "전체 현황",
   "login.tagline": "모든 서버의 보안 설정 상태와 어제 이후 달라진 점을 한눈에.",
@@ -494,7 +504,7 @@ const ko: Record<Key, string> = {
   "host.passRate": "통과율",
   "sessionExpired": "세션이 만료되었습니다. 다시 로그인하세요.",
   "loadFailed": "서버에 연결할 수 없습니다.",
-  "theme.dark": "다크",
+  "theme.dark": "다크 테마로 바꾸기",
   "signed": "서명됨",
   "signed.help": "이 호스트는 서버에 등록된 키({key})로 결과에 서명합니다. 저장된 결과는 vmsctl server verify로 서명과 대조할 수 있습니다.",
   "nav.controls": "점검 항목",
@@ -511,7 +521,7 @@ const ko: Record<Key, string> = {
   "controls.onHosts": "호스트",
   "controls.noMatch": "일치하는 점검 항목이 없습니다.",
   "diff.checksChanged": "하위 점검 변경됨",
-  "theme.light": "라이트",
+  "theme.light": "라이트 테마로 바꾸기",
 };
 
 const dictionaries: Record<Lang, Record<Key, string>> = { en, ko };
@@ -537,6 +547,11 @@ export function translate(lang: Lang, key: string, vars?: number | Record<string
   const slots: Record<string, string | number> = typeof vars === "number" ? { n: vars } : (vars ?? {});
   const text = (lang === "en" && slots.n === 1 ? enOne[key] : undefined) ?? (dictionaries[lang] as Record<string, string>)[key] ?? key;
   return text.replace(/\{(\w+)\}/g, (_, name: string) => String(slots[name] ?? `{${name}}`));
+}
+
+/** The language the language button switches to. */
+export function otherLang(lang: Lang): Lang {
+  return lang === "en" ? "ko" : "en";
 }
 
 export function initialLang(stored: string | null, browser: string): Lang {

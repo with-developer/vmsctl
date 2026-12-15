@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { initialLang, translate } from "./i18n";
+import { initialLang, otherLang, translate } from "./i18n";
 
 describe("i18n", () => {
   it("fills slots and falls back to the key", () => {
@@ -21,6 +21,14 @@ describe("i18n", () => {
       expect(translate(lang, "start.step1Note")).toContain("--db");
       expect(translate(lang, "start.step1Note")).toContain("hostname");
     }
+  });
+  it("tells a read token how to get the scan button", () => {
+    // The button shows only to an operator token: the hint in its place says how to get one.
+    for (const lang of ["en", "ko"] as const) expect(translate(lang, "scan.hint")).toContain("--scope operator");
+  });
+  it("names the other language for the language button", () => {
+    expect(otherLang("en")).toBe("ko");
+    expect(otherLang("ko")).toBe("en");
   });
   it("picks the language from the stored choice, then the browser", () => {
     expect(initialLang("ko", "en-US")).toBe("ko");

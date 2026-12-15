@@ -98,6 +98,9 @@ button.wide { width: 100%; justify-content: center; padding: .65rem; }
 button.ghost { border-color: transparent; background: transparent; color: var(--muted); padding: .5rem .7rem; }
 button.ghost:hover { background: var(--surface-2); color: var(--text); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+.skip { position: absolute; left: -9999px; top: .5rem; z-index: 100; padding: .5rem .9rem; border-radius: var(--radius-sm); background: var(--surface); color: var(--accent); font-weight: 600; box-shadow: 0 2px 8px rgb(0 0 0 / .18); }
+.skip:focus { left: 1rem; }
+main:focus { outline: none; } /* the skip link's target: the page itself, not a box around it */
 input[type="search"], input[type="password"], input[type="text"], input[type="date"] { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: .5rem .75rem; width: 100%; }
 input::placeholder { color: var(--muted); }
 .search { position: relative; display: block; min-width: 250px; flex: 0 1 320px; color: var(--muted); }
@@ -130,6 +133,7 @@ input::placeholder { color: var(--muted); }
 .notice { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: .65rem .9rem; margin: .6rem 0; }
 .notice.error { border-color: var(--fail); }
 .empty { text-align: center; color: var(--muted); padding: 2rem 1rem; }
+.empty a { text-decoration: underline; text-underline-offset: 2px; }
 .refreshing { opacity: .55; transition: opacity .15s; }
 .skeleton { background: linear-gradient(90deg, var(--surface-2), var(--surface-3), var(--surface-2)); background-size: 200% 100%; border-radius: 8px; margin: .55rem 0; animation: shimmer 1.3s infinite linear; }
 @keyframes shimmer { to { background-position: -200% 0; } }
@@ -304,7 +308,7 @@ table.matrix .cell:hover { outline: 2px solid var(--text); outline-offset: 0; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 
 .profile-select { display: flex; }
-.profile-select select { max-width: 11rem; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: inherit; font: inherit; font-size: .85rem; text-overflow: ellipsis; }
+.profile-select select { max-width: 13.5rem; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: inherit; font: inherit; font-size: .85rem; text-overflow: ellipsis; }
 
 .scannow { display: grid; gap: .35rem; }
 .scannow-main { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }

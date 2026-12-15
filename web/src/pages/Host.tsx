@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ApiError, api } from "../lib/api";
+import { ApiError, api, problemText } from "../lib/api";
 import { type Async, useAsync, useDebounced, useNow } from "../lib/hooks";
 import { useI18n } from "../lib/i18n";
 import { AREAS, ago, compareControls, ctitle, hostsAddress, localized, parseHostsView } from "../lib/format";
@@ -16,9 +16,11 @@ export function HostPage({ id }: { id: number }) {
   const { t } = useI18n();
   // The tab lives here, outside Await, so that a reload (after "scan now") keeps it.
   const [tab, setTab] = useState<Tab>("controls");
-  const state = useAsync(() => api.host(id, STALE_DAYS), [id], false);
+  // A reload keeps the page shown while it asks again, so that "scan now" can say the scan arrived (another host is another page: the
+  // key of HostPage).
+  const state = useAsync(() => api.host(id, STALE_DAYS), [id]);
   return (
-    <Await state={state} skeleton={<p className="crumb"><a href={lastListAddress("hosts")}>{t("host.back")}</a></p>}>
+    <Await state={state} skeleton={<p className="crumb"><a href={lastListAddress("hosts")}>{t("host.back")}</a></p>} notFound={t("host.notFound")}>
       {(h) => <HostBody h={h} id={id} reload={state.reload} tab={tab} setTab={setTab} />}
     </Await>
   );
@@ -193,7 +195,8 @@ function Controls({ host, controls, scanId, worse, focus, onFocused }: { host: s
   const [open, setOpen] = useState<string | null>(null);
   // The stored result holds the evidence. It is fetched the first time a control is opened and kept.
   const [wanted, setWanted] = useState(false);
-  const doc = useAsync(() => (wanted ? api.scan(scanId) : Promise.resolve(null as ScanDoc | null)), [wanted, scanId]);
+  // not the previous scan's evidence next to a newer scan's status, while the newer one loads ("scan now")
+  const doc = useAsync(() => (wanted ? api.scan(scanId) : Promise.resolve(null as ScanDoc | null)), [wanted, scanId], false);
   // The open control's rules on the server: its fix text (ADR 0018). A control the server does not know answers 404: null.
   const openControl = controls.find((c) => `${c.profile}/${c.id}` === open);
   // the answer carries the control it is for, so that the previous control's answer is never taken for this one's
@@ -252,13 +255,17 @@ function Controls({ host, controls, scanId, worse, focus, onFocused }: { host: s
   };
 
   return (
-    <section className="card flush">
+    <section className="card flush" aria-labelledby="host-controls">
+      {/* the areas below are h3: the list is a section of the page under h1 */}
+      <h2 id="host-controls" className="sr-only">
+        {t("host.controls")}
+      </h2>
       <div className="toolbar pad">
         <label className="search">
           <IconSearch />
           <input type="search" placeholder={t("host.filter")} aria-label={t("host.filter")} value={q} onChange={(e) => setQ(e.target.value)} />
         </label>
-        <div className="chips" role="group">
+        <div className="chips" role="group" aria-label={t("filter.show")}>
           {STATUSES.map((s) => (
             <button key={s} className={`chip s-${s} ${shown.has(s) ? "on" : ""} ${controls.some((c) => c.status === s) ? "" : "zero"}`} aria-pressed={shown.has(s)} onClick={() => toggleStatus(s)}>
               {t(`status.${s}`)} <span className="count">{controls.filter((c) => c.status === s).length}</span>
@@ -313,7 +320,7 @@ function Controls({ host, controls, scanId, worse, focus, onFocused }: { host: s
                       {expanded && (
                         <div className="control-body">
                           {doc.loading && !doc.data && <p className="muted">{t("loading")}</p>}
-                          {doc.error && <p className="error-text">{doc.error.message}</p>}
+                          {doc.error && <p className="error-text">{problemText(doc.error, t)}</p>}
                           {doc.data && <ControlDetail control={c} doc={doc.data} info={info} builtin={builtin} />}
                           {doc.data && c.status === "FAIL" && <HostWaiver key={key} host={host} control={c} doc={doc.data} />}
                         </div>
@@ -624,7 +631,7 @@ function CompareHosts({ self }: { self: HostDetail }) {
               </option>
             ))}
           </select>
-          {list.error && <span className="error-text small">{list.error.message}</span>}
+          {list.error && <span className="error-text small">{problemText(list.error, t)}</span>}
           {(list.data?.total ?? 0) > (list.data?.hosts.length ?? 0) && <span className="muted small">{t("cmp.more", { n: list.data?.hosts.length ?? 0 })}</span>}
         </div>
       )}
@@ -735,7 +742,7 @@ function ScanNow({ hostId, onDone }: { hostId: number; onDone: () => void }) {
       reloadAgent();
     } catch (e) {
       const err = e as ApiError;
-      setRefused(err.status === 429 ? t("scan.tooSoon") : t("scan.refused", { error: err.message }));
+      setRefused(err.status === 429 ? t("scan.tooSoon") : t("scan.refused", { error: problemText(err, t) }));
     } finally {
       setBusy(false);
     }
@@ -762,9 +769,9 @@ function ScanNow({ hostId, onDone }: { hostId: number; onDone: () => void }) {
               {t("scan.button")}
             </button>
           </>
-        ) : (
+        ) : session.data?.canScan === false ? (
           <span className="muted small">{t("scan.hint")}</span>
-        )}
+        ) : null}
       </div>
       <p className="muted small" role="status" aria-live="polite">
         {refused || (arrived ? t("scan.done") : job && job.state !== "done" ? (job.state === "failed" ? t("scan.failed", { error: job.error ?? "" }) : t(`scan.${job.state}`)) : "")}

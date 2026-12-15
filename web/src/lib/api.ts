@@ -1,10 +1,19 @@
 import { DemoError, demoRequest } from "./demoApi";
+import type { Translate } from "./i18n";
 import type { CheckInfo, AgentInfo, ControlDetail, ControlInfo, ControlSummary, Diff, HostDetail, HostSummary, Matrix, Overview, ProfileList, ScanDoc, ScanJob, TrendPoint } from "./types";
 
+/** A failed request: the server's status and message, or status 0 when the server could not be reached at all. */
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
     super(message);
   }
+}
+
+/** What went wrong, in the page's language when the server could not be reached; otherwise the server's own message, which names
+ * what it could not find or refused. "" when there is no message at all. */
+export function problemText(e: unknown, t: Translate): string {
+  if (e instanceof ApiError && e.status === 0) return t("loadFailed");
+  return (e as Error)?.message ?? "";
 }
 
 let onUnauthorized: () => void = () => {};
@@ -23,8 +32,18 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       throw e;
     }
   }
-  const res = await fetch(path, { credentials: "same-origin", ...init });
-  const text = await res.text();
+  let res: Response;
+  try {
+    res = await fetch(path, { credentials: "same-origin", ...init });
+  } catch (e) {
+    throw new ApiError(0, (e as Error).message); // the server stopped, or the network is down: no answer at all
+  }
+  let text: string;
+  try {
+    text = await res.text();
+  } catch (e) {
+    throw new ApiError(0, (e as Error).message); // the connection dropped in the middle of the answer
+  }
   let body: unknown = null;
   try {
     body = text ? JSON.parse(text) : null;
