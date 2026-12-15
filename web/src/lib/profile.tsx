@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, setProfile } from "./api";
 import type { ProfileList } from "./types";
+import { recall, remember } from "./storage";
 
 interface ProfileState {
   list: ProfileList | null;
@@ -9,16 +10,6 @@ interface ProfileState {
 }
 
 const Ctx = createContext<ProfileState>({ list: null, selected: "", select: () => {} });
-
-const KEY = "hostlint.profile";
-
-function remembered(): string {
-  try {
-    return localStorage.getItem(KEY) ?? "";
-  } catch {
-    return "";
-  }
-}
 
 /** Knows the profiles of the latest scans and which one the pages show; renders its children once that is known. */
 export function ProfileProvider({ children }: { children: ReactNode }) {
@@ -36,7 +27,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
       api.profiles().then(
         (l) => {
           if (!alive) return;
-          const want = current.current || remembered();
+          const want = current.current || recall("profile") || "";
           const pick = l.profiles.some((p) => p.id === want) ? want : l.default;
           setProfile(pick);
           setList(l);
@@ -67,11 +58,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
       select: (id) => {
         setProfile(id);
         setSelected(id);
-        try {
-          localStorage.setItem(KEY, id);
-        } catch {
-          // not remembered
-        }
+        remember("profile", id);
       },
     }),
     [list, selected],

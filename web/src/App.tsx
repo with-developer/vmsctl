@@ -5,6 +5,7 @@ import { ProfileProvider, useProfile } from "./lib/profile";
 import { useI18n } from "./lib/i18n";
 import { hostsAddress, imagesAddress, parseHostsView, parseImagesView, parseRoute } from "./lib/format";
 import { lastListAddress } from "./lib/listAddress";
+import { recall, remember } from "./lib/storage";
 import { Login } from "./pages/Login";
 import { OverviewPage } from "./pages/Overview";
 import { HostsPage } from "./pages/Hosts";
@@ -42,12 +43,8 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    try {
-      const theme = localStorage.getItem("hostlint.theme");
-      if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
-    } catch {
-      // the system theme stays
-    }
+    const theme = recall("theme"); // otherwise the system theme stays
+    if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
     setDark(isDark());
     // A request the server answers with 401 means the session ended: show the sign-in form.
     setUnauthorizedHandler(() => {
@@ -61,11 +58,7 @@ export function App() {
     const next = isDark() ? "light" : "dark";
     document.documentElement.dataset.theme = next;
     setDark(next === "dark");
-    try {
-      localStorage.setItem("hostlint.theme", next);
-    } catch {
-      // not remembered
-    }
+    remember("theme", next);
   }
 
   async function logout() {

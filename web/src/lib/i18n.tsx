@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { recall, remember } from "./storage";
 
 export type Lang = "en" | "ko";
 
@@ -551,23 +552,11 @@ interface I18n {
 }
 const Ctx = createContext<I18n>({ lang: "en", t: (k) => k, toggle: () => {} });
 
-function read(key: string): string | null {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null; // storage can be unavailable (private windows)
-  }
-}
-
 export function I18nProvider({ children }: { children: ReactNode }) {
-  const [lang, setLang] = useState<Lang>(() => initialLang(read("hostlint.lang"), navigator.language));
+  const [lang, setLang] = useState<Lang>(() => initialLang(recall("lang"), navigator.language));
   const toggle = useCallback(() => setLang((l) => (l === "en" ? "ko" : "en")), []);
   useEffect(() => {
-    try {
-      localStorage.setItem("hostlint.lang", lang);
-    } catch {
-      // not remembered
-    }
+    remember("lang", lang);
   }, [lang]);
   const value = useMemo<I18n>(() => ({ lang, t: (key, vars) => translate(lang, key, vars), toggle }), [lang, toggle]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

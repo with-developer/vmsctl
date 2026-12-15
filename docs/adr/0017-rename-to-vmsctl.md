@@ -110,3 +110,10 @@ use, so does a leftover variable in the commands that would read it, and `instal
 What is spoken between programs or stored stays as it is: the `X-Hostlint-*` headers, the signature domain, host IDs,
 the token prefixes, and `hostlint` as a tool name the result schema accepts. The dashboard's `localStorage` keys stay
 for the reason given above.
+
+## Amendment (2026-12-15)
+
+The dashboard's `localStorage` keys move to the new name before v1.0.0, so that 1.x does not keep them: `vmsctl.theme`,
+`vmsctl.lang` and `vmsctl.profile`. The reason they stayed, that a rename resets everyone's saved choices, no longer
+holds: when the new key is not set, the dashboard reads the old one once, stores its value under the new key and removes
+the old key (`web/src/lib/storage.ts`). This replaces the row of the table above and the last sentence of the amendment before.
