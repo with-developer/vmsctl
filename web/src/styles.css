@@ -91,7 +91,11 @@ main { padding: 1.6rem clamp(16px, 3vw, 36px) 3rem; max-width: 1312px; width: 10
 /* Controls */
 button, .button { font: inherit; font-weight: 520; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: .45rem .85rem; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: .45rem; transition: background .12s, border-color .12s, color .12s; }
 button:hover, .button:hover { background: var(--surface-2); text-decoration: none; }
-button:disabled { opacity: .5; cursor: default; }
+button:disabled, button[aria-disabled="true"] { opacity: .5; cursor: default; }
+/* a title the keyboard sees: under the control while it has the focus (the pointer gets the browser's own) */
+.focus-tip { position: relative; display: inline-flex; }
+.focus-tip-text { display: none; position: absolute; top: calc(100% + 6px); right: 0; background: var(--text); color: var(--bg); padding: .3rem .6rem; border-radius: 7px; font-size: .8rem; white-space: nowrap; z-index: 20; pointer-events: none; }
+.focus-tip :focus-visible + .focus-tip-text { display: block; }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 button.primary:hover { filter: brightness(1.08); background: var(--accent); }
 button.wide { width: 100%; justify-content: center; padding: .65rem; }
@@ -243,7 +247,7 @@ td.stale { color: var(--manual-text); }
 
 /* Matrix */
 .matrix-legend { display: flex; flex-wrap: wrap; gap: .3rem 1.1rem; align-items: center; padding: .85rem 1.1rem; border-bottom: 1px solid var(--border); font-size: .84rem; }
-.matrix-scroll { overflow: auto; max-height: 72vh; }
+.matrix-scroll { overflow: auto; max-height: 72vh; scroll-padding-top: 3.6rem; } /* a cell the keyboard moves to stays clear of the sticky header row */
 table.matrix { width: auto; border-collapse: separate; border-spacing: 2px; }
 table.matrix th, table.matrix td { padding: 0; border: 0; }
 table.matrix .rowhead { position: sticky; left: 0; z-index: 2; background: var(--surface); text-transform: none; letter-spacing: 0; font-size: .85rem; padding: 0 .8rem 0 1.1rem; text-align: left; white-space: nowrap; font-weight: 600; }
@@ -255,6 +259,7 @@ table.matrix .cell { width: 15px; height: 20px; border-radius: 4px; cursor: poin
 table.matrix .cell.m-F { background: var(--fail); } table.matrix .cell.m-E { background: var(--error); } table.matrix .cell.m-M { background: var(--manual); }
 table.matrix .cell.m-W { background: var(--waived); } table.matrix .cell.m-P { background: var(--pass); opacity: .8; } table.matrix .cell.m-N { background: var(--surface-3); }
 table.matrix .cell:hover { outline: 2px solid var(--text); outline-offset: 0; }
+table.matrix .cell:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; border-radius: 4px; }
 .tooltip { position: fixed; transform: translate(-50%, calc(-100% - 8px)); background: var(--text); color: var(--bg); padding: .3rem .6rem; border-radius: 7px; font-size: .8rem; pointer-events: none; z-index: 20; max-width: 420px; }
 
 /* Login */

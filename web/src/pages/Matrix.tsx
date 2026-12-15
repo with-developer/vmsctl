@@ -1,12 +1,13 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { useAsync } from "../lib/hooks";
-import { useI18n } from "../lib/i18n";
+import { type Translate, useI18n } from "../lib/i18n";
 import { Await, ControlFilters, Empty, ExportLink, ImagesOnly, NoResults, PageHeader, Skeleton, useNoResults } from "../components/ui";
 import { IconSearch } from "../components/icons";
 import { imagesOnly, useProfile } from "../lib/profile";
 import { controlAddress, ctitle, filterChoices, matchesControl, matrixAddress, parseMatrixView } from "../lib/format";
 import { useListAddress } from "../lib/listAddress";
+import { clampPlace, rovingMove, type Place } from "../lib/roving";
 import { STATUSES, type Matrix, type MatrixControl, type MatrixHost, type Status } from "../lib/types";
 import { STALE_DAYS } from "./Overview";
 
@@ -83,6 +84,25 @@ export function MatrixPage() {
   );
 }
 
+/** A status letter of the matrix in words, as the legend says it (no result: a dash on screen). */
+function statusText(letter: string, t: Translate): string {
+  const status = LETTER[letter];
+  return status === "-" || status === undefined ? t("matrix.noResult") : t(`status.${status}`);
+}
+
+/** The place in the grid of a cell of the matrix's table, or of the link in it: the header row and the host column count. */
+function placeOf(el: HTMLElement): Place | null {
+  const cell = el.closest<HTMLTableCellElement>("td, th");
+  const row = cell?.parentElement;
+  return cell && row instanceof HTMLTableRowElement ? { row: row.rowIndex, col: cell.cellIndex } : null;
+}
+
+/** What takes the focus at a place: a header's link, or the cell itself. */
+function focusable(table: HTMLTableElement | null, at: Place): HTMLElement | null {
+  const cell = table?.rows[at.row]?.cells[at.col];
+  return cell?.querySelector("a") ?? cell ?? null;
+}
+
 /** The columns of the matrix that pass the filters, each with its place in the matrix: a host's statuses are in the matrix's order. */
 export function matrixColumns(controls: MatrixControl[], severity: string, area: string): { c: MatrixControl; i: number }[] {
   return controls.map((c, i) => ({ c, i })).filter(({ c }) => matchesControl(c, { q: "", severity, area }));
@@ -110,18 +130,67 @@ function Heatmap({ matrix, filters }: { matrix: Matrix; filters: Filters }) {
   }, [matrix.hosts, matrix.controls.length, q, columns]);
   const hosts = useMemo(() => matching.slice(0, rows), [matching, rows]);
 
-  function over(e: React.MouseEvent<HTMLTableElement>) {
-    const cell = (e.target as HTMLElement).closest<HTMLElement>("td[data-r]");
+  // The grid is one tab stop: the arrows move the focus from cell to cell, over the headers too (row 0 the controls, column 0
+  // the hosts), and the one place that can take the focus by Tab is the last one focused (the WAI-ARIA grid pattern).
+  const table = useRef<HTMLTableElement>(null);
+  const [active, setActive] = useState<Place>({ row: 1, col: 1 });
+  const at = clampPlace(active, hosts.length + 1, columns.length + 1);
+  const stop = (row: number, col: number) => (at.row === row && at.col === col ? 0 : -1);
+
+  // each status letter in words once, not once a cell
+  const words = useMemo(() => Object.fromEntries(Object.keys(LETTER).map((l) => [l, statusText(l, t)])), [t]);
+
+  // the explanation of a cell, under the pointer or the focus
+  function showTip(target: EventTarget | null) {
+    const cell = (target as HTMLElement | null)?.closest<HTMLElement>("td[data-r]");
     if (!cell) return setTip(null);
     const h = hosts[Number(cell.dataset.r)];
     const c = matrix.controls[Number(cell.dataset.c)];
-    const status = LETTER[h.statuses[Number(cell.dataset.c)]];
     const rect = cell.getBoundingClientRect();
-    setTip({ x: rect.left + rect.width / 2, y: rect.top, text: `${h.name} · ${c.id} ${ctitle(c, lang)} · ${status === "-" ? "–" : t(`status.${status}`)}` });
+    setTip({ x: rect.left + rect.width / 2, y: rect.top, text: `${h.name} · ${c.id} ${ctitle(c, lang)} · ${words[h.statuses[Number(cell.dataset.c)]] ?? words["-"]}` });
   }
-  function click(e: React.MouseEvent<HTMLTableElement>) {
-    const cell = (e.target as HTMLElement).closest<HTMLElement>("td[data-r]");
+  // The tip is fixed on the screen: a scroll (of the matrix, by the keyboard's moves too, or of the page) takes it back to the
+  // focused cell, or away when the pointer put it there.
+  const tipShown = tip !== null;
+  useEffect(() => {
+    if (!tipShown) return;
+    const follow = () => {
+      const focusedCell = table.current?.contains(document.activeElement) ? document.activeElement : null;
+      showTip(focusedCell);
+    };
+    addEventListener("scroll", follow, true);
+    return () => removeEventListener("scroll", follow, true);
+  });
+  function open(target: EventTarget): boolean {
+    const cell = (target as HTMLElement).closest<HTMLElement>("td[data-r]");
     if (cell) location.hash = `#/hosts/${hosts[Number(cell.dataset.r)].id}`;
+    return cell !== null;
+  }
+  function keyDown(e: React.KeyboardEvent<HTMLTableElement>) {
+    const from = placeOf(e.target as HTMLElement);
+    if (!from) return;
+    // a cell opens its host as a click does; a header's link follows itself
+    if (e.key === "Enter" && open(e.target)) return e.preventDefault();
+    const to = rovingMove(e, from, hosts.length + 1, columns.length + 1);
+    if (!to) return;
+    e.preventDefault();
+    setActive(to);
+    const el = focusable(table.current, to);
+    el?.focus();
+    if (el) clearOfHosts(el);
+  }
+  // The column of hosts sticks to the left, as wide as their longest name: a cell the keyboard moves to scrolls out from under it.
+  function clearOfHosts(el: HTMLElement) {
+    const box = el.closest<HTMLElement>(".matrix-scroll");
+    const hostsColumn = table.current?.rows[0]?.cells[0];
+    if (!box || !hostsColumn || el.closest("th.rowhead, th.corner")) return;
+    const under = hostsColumn.getBoundingClientRect().right - el.getBoundingClientRect().left;
+    if (under > 0) box.scrollLeft -= under + 4;
+  }
+  function focused(e: React.FocusEvent<HTMLTableElement>) {
+    const place = placeOf(e.target as HTMLElement);
+    if (place) setActive(place);
+    showTip(e.target);
   }
 
   return (
@@ -152,15 +221,26 @@ function Heatmap({ matrix, filters }: { matrix: Matrix; filters: Filters }) {
       </div>
       {columns.length > 0 && (
         <div className="matrix-scroll">
-          <table className="matrix" onMouseOver={over} onMouseLeave={() => setTip(null)} onClick={click}>
+          <table
+            ref={table}
+            className="matrix"
+            role="grid"
+            aria-label={t("matrix.title")}
+            onMouseOver={(e) => showTip(e.target)}
+            onMouseLeave={() => setTip(null)}
+            onClick={(e) => open(e.target)}
+            onKeyDown={keyDown}
+            onFocus={focused}
+            onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setTip(null)}
+          >
             <thead>
-              <tr>
-                <th className="corner">
-                  <span className="sr-only">{t("matrix.title")}</span>
+              <tr role="row">
+                <th className="corner" role="columnheader" tabIndex={stop(0, 0)}>
+                  <span className="sr-only">{t("hosts.name")}</span>
                 </th>
-                {columns.map(({ c }) => (
-                  <th key={`${c.profile}/${c.id}`} className="col">
-                    <a href={controlAddress(c.profile, c.id)} title={ctitle(c, lang)}>
+                {columns.map(({ c }, k) => (
+                  <th key={`${c.profile}/${c.id}`} className="col" role="columnheader">
+                    <a href={controlAddress(c.profile, c.id)} title={ctitle(c, lang)} tabIndex={stop(0, k + 1)}>
                       <span>{c.id}</span>
                     </a>
                   </th>
@@ -169,14 +249,22 @@ function Heatmap({ matrix, filters }: { matrix: Matrix; filters: Filters }) {
             </thead>
             <tbody>
               {hosts.map((h, r) => (
-                <tr key={h.id}>
-                  <th className="rowhead">
-                    <a href={`#/hosts/${h.id}`} onClick={(e) => e.stopPropagation()}>
+                <tr key={h.id} role="row">
+                  <th className="rowhead" role="rowheader">
+                    <a href={`#/hosts/${h.id}`} onClick={(e) => e.stopPropagation()} tabIndex={stop(r + 1, 0)}>
                       {h.name}
                     </a>
                   </th>
-                  {columns.map(({ i }) => (
-                    <td key={i} data-r={r} data-c={i} className={`cell m-${h.statuses[i]}`} />
+                  {columns.map(({ c, i }, k) => (
+                    <td
+                      key={i}
+                      data-r={r}
+                      data-c={i}
+                      className={`cell m-${h.statuses[i]}`}
+                      role="gridcell"
+                      tabIndex={stop(r + 1, k + 1)}
+                      aria-label={`${h.name}, ${c.id}, ${words[h.statuses[i]] ?? words["-"]}`}
+                    />
                   ))}
                 </tr>
               ))}

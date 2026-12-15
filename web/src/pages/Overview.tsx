@@ -103,7 +103,12 @@ function FixFirst({ o }: { o: Overview }) {
                 </div>
               </div>
               {(c.gain ?? 0) > 0 && <span className="gain">{t("overview.gain", { n: points(c.gain ?? 0) })}</span>}
-              <a className="button compact" href={`#/fix/${encodeURIComponent(c.profile)}/${encodeURIComponent(c.id)}`}>
+              {/* the five links read the same: their names say the control (after the words they show, which voice control uses) */}
+              <a
+                className="button compact"
+                href={`#/fix/${encodeURIComponent(c.profile)}/${encodeURIComponent(c.id)}`}
+                aria-label={`${t("overview.howToFix")}: ${c.id} ${ctitle(c, lang)}`}
+              >
                 {t("overview.howToFix")}
               </a>
             </li>

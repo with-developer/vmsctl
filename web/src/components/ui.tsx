@@ -168,19 +168,37 @@ export function PageSkeleton() {
   );
 }
 
-/** Loading, error and refresh states around an async result. notFound says what a 404 means on this page. */
-export function Await<T>({ state, children, skeleton, notFound }: { state: Async<T>; children: (data: T) => ReactNode; skeleton?: ReactNode; notFound?: string }) {
+/**
+ * Loading, error and refresh states around an async result. notFound says what a 404 means on this page; notFoundTitle is the
+ * page's heading then, on a page whose own heading comes with its data (a host's name).
+ */
+export function Await<T>({
+  state,
+  children,
+  skeleton,
+  notFound,
+  notFoundTitle,
+}: {
+  state: Async<T>;
+  children: (data: T) => ReactNode;
+  skeleton?: ReactNode;
+  notFound?: string;
+  notFoundTitle?: string;
+}) {
   const { t } = useI18n();
   if (state.error && !state.data) {
     const status = state.error instanceof ApiError ? state.error.status : -1;
     const gone = status === 404; // nothing at the address (a host deleted since): asking again would not help
     const text = problemText(state.error, t);
     return (
-      <div className="notice error" role="alert">
-        {/* the server unreachable or the page gone say so in full; a server's own message needs the lead-in */}
-        <p>{gone ? (notFound ?? t("notFound")) : status === 0 ? text : text ? `${t("error")}: ${text}` : t("error")}</p>
-        {!gone && <button onClick={state.reload}>{t("retry")}</button>}
-      </div>
+      <>
+        {gone && notFoundTitle && <PageHeader title={notFoundTitle} />}
+        <div className="notice error" role="alert">
+          {/* the server unreachable or the page gone say so in full; a server's own message needs the lead-in */}
+          <p>{gone ? (notFound ?? t("notFound")) : status === 0 ? text : text ? `${t("error")}: ${text}` : t("error")}</p>
+          {!gone && <button onClick={state.reload}>{t("retry")}</button>}
+        </div>
+      </>
     );
   }
   if (!state.data) return <>{skeleton ?? <PageSkeleton />}</>;
@@ -218,13 +236,23 @@ export function ImagesOnly({ text }: { text: string }) {
   );
 }
 
-/** The CSV export of a page: a download link, or a disabled button when the page has nothing to export (the file would be only its header row). */
+/**
+ * The CSV export of a page: a download link, or a disabled button when the page has nothing to export (the file would be only its
+ * header row). The button stays in the tab order (aria-disabled, not disabled), so that the keyboard reaches why: its title, shown
+ * under it while it has the focus (a title shows only to a pointer).
+ */
 export function ExportLink({ href, title, empty }: { href: string; title?: string; empty: boolean }) {
   const { t } = useI18n();
   return empty ? (
-    <button className="button" disabled title={t("export.nothing")}>
-      <IconDownload /> {t("hosts.export")}
-    </button>
+    <span className="focus-tip">
+      <button className="button" aria-disabled="true" title={t("export.nothing")}>
+        <IconDownload /> {t("hosts.export")}
+      </button>
+      {/* the title again, for the eyes only (a screen reader has it from the title) */}
+      <span className="focus-tip-text" aria-hidden="true">
+        {t("export.nothing")}
+      </span>
+    </span>
   ) : (
     <a className="button" href={href} download title={title}>
       <IconDownload /> {t("hosts.export")}
