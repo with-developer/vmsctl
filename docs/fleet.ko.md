@@ -1,4 +1,4 @@
-<!-- translated from docs/fleet.md @ c89e8f1 -->
+<!-- translated from docs/fleet.md @ 7a9eaec -->
 # 서버로 모아 보기
 
 > 설계는 [ADR 0010](adr/0010-fleet-server-and-dashboard.md)에 있습니다. 호스트가 결과를 보내고, 서버가 저장해 두었다가 조회
@@ -308,7 +308,7 @@ curl --cacert tls.crt -H "Authorization: Bearer hlt_api_..." https://vmsctl.exam
 
 | 요청 | 응답 |
 |---|---|
-| `GET /api/v1/profiles` | 최신 스캔에 쓰인 프로파일과 프로파일별 호스트 수, 가장 많은 호스트가 쓰는 프로파일(`default`), 각 프로파일의 제목. 프로파일마다 `fleet`(이미지를 뺀 호스트 기준: 호스트 수, 실패 항목이 있는 호스트 수, 상태별 개수, 통과율)과, 기본 제공 프로파일이면 제목, 매핑한 점검 항목 수, 기준 전체 항목 수(`standardControls`, 일부만 매핑한 프로파일) |
+| `GET /api/v1/profiles` | 최신 스캔에 쓰인 프로파일과 프로파일별 호스트 수(`hosts`, 이미지 포함), 가장 많은 호스트가 쓰는 프로파일(`default`, 호스트 결과가 하나도 없으면 이미지 기준), 각 프로파일의 제목. 프로파일마다 `fleet`(이미지를 뺀 호스트 기준: 호스트 수, 실패 항목이 있는 호스트 수, 상태별 개수, 통과율)과, 기본 제공 프로파일이면 제목, 매핑한 점검 항목 수, 기준 전체 항목 수(`standardControls`, 일부만 매핑한 프로파일) |
 | `GET /api/v1/trend` | 전체 호스트의 최근 추이를 하루에 한 점씩, 오래된 날부터: 호스트 수, 실패한 점검 항목이 있는 호스트 수, 그날 기준의 상태별 개수와 통과율, 그리고 그날 받은 스캔에서 각 호스트의 직전 스캔보다 악화된 항목 수(`worse`)와 해결된 항목 수(`fixed`)(`?days=30`, 1~90). 저장된 스캔으로 계산하므로 `server prune`을 하면 볼 수 있는 날짜가 달라지고, 같은 답을 30초 동안 재사용합니다 |
 | `GET /api/v1/overview` | 호스트 수, 실패한 점검 항목이 있는 호스트 수, 오래 보고하지 않은 호스트 수, 상태별 개수, 심각도와 호스트 수로 정렬한 실패 점검 항목(각각 고치면 오르는 통과율 `gain`, %p 단위), 최근 악화와 최근 해결(`?staleDays=7`) |
 | `GET /api/v1/hosts` | 호스트 목록과 각 호스트의 최신 스캔 개수·통과율(`?q=`, `?status=failing\|stale`, `?sort=name\|score\|last`, `?limit=`, `?offset=`, `?format=csv`, 이미지를 보려면 `?kind=image`, 레이블이 있는 호스트만 보려면 `?label=env%3Dprod`. 대시보드에서는 레이블을 눌러 거릅니다). 호스트마다 `os`, `labels`(최신 결과가 알려 준 값이고 개수에 상한이 있습니다), `agentOnline`, 최근 스캔의 통과율 `trend`도 들어 있습니다 |

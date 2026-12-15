@@ -3,7 +3,7 @@ import { api, setUnauthorizedHandler } from "./lib/api";
 import { useAsync, useHash } from "./lib/hooks";
 import { ProfileProvider, useProfile } from "./lib/profile";
 import { otherLang, useI18n } from "./lib/i18n";
-import { hostsAddress, imagesAddress, parseHostsView, parseImagesView, parseRoute } from "./lib/format";
+import { hostsAddress, imagesAddress, parseHostsView, parseImagesView, parseRoute, profileUse } from "./lib/format";
 import { lastListAddress } from "./lib/listAddress";
 import { Login } from "./pages/Login";
 import { OverviewPage } from "./pages/Overview";
@@ -164,7 +164,7 @@ function Shell({ hash, dark, toggleTheme, logout }: { hash: string; dark: boolea
                 <select id="profile" value={selected} onChange={(e) => select(e.target.value)} title={t("profile.label")}>
                   {list.profiles.map((p) => (
                     <option key={p.id} value={p.id}>
-                      {p.id} ({t("profile.hosts", { n: p.fleet?.hosts ?? p.hosts })})
+                      {p.id} ({profileUse(p, t)})
                     </option>
                   ))}
                 </select>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { localized, ago, avatarLetter, controlAddress, compareControls, ctitle, filterChoices, matrixAddress, parseMatrixView, hashParams, matchesControl, controlsAddress, hostsAddress, hue, imagesAddress, isList, parseControlsView, parseHostsView, parseImagesView, parseRoute, percent, score, total } from "./format";
+import { localized, ago, avatarLetter, controlAddress, compareControls, ctitle, filterChoices, matrixAddress, parseMatrixView, hashParams, matchesControl, controlsAddress, hostsAddress, hue, imagesAddress, isList, parseControlsView, parseHostsView, parseImagesView, parseRoute, percent, profileUse, score, total } from "./format";
 
 const t = (key: string, n?: number) => `${key}:${n ?? ""}`;
 
@@ -11,6 +11,21 @@ describe("score", () => {
     expect(score({ NOT_APPLICABLE: 4 })).toBeNull();
     expect(percent(null)).toBe("–");
     expect(percent(0.876)).toBe("88%");
+  });
+});
+
+describe("profileUse", () => {
+  it("counts the hosts as hosts and the images as images", () => {
+    expect(profileUse({ hosts: 3, fleet: { hosts: 3 } }, t)).toBe("profile.hosts:3");
+    expect(profileUse({ hosts: 3, fleet: { hosts: 2 } }, t)).toBe("profile.hosts:2, profile.images:1");
+  });
+  it("says images, not hosts, for a profile only images use", () => {
+    expect(profileUse({ hosts: 1 }, t)).toBe("profile.images:1");
+    expect(profileUse({ hosts: 2, fleet: undefined }, t)).toBe("profile.images:2");
+  });
+  it("never counts a negative number of images", () => {
+    expect(profileUse({ hosts: 0 }, t)).toBe("profile.hosts:0");
+    expect(profileUse({ hosts: 1, fleet: { hosts: 2 } }, t)).toBe("profile.hosts:2");
   });
 });
 
