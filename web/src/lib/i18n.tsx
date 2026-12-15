@@ -226,6 +226,7 @@ const en = {
   "hosts.subtitle": "Every host with the result of its latest scan",
   "profile.label": "Profile",
   "profile.hosts": "{n} hosts",
+  "profile.images": "{n} images",
   "profile.other": "{n} hosts scanned with another profile are not counted here. Pick that profile to see them.",
   "profile.otherHost": "another profile",
   "profile.hostOther": "The latest scan of this host is of {profiles}. Choose that profile at the top of the page to see its controls.",
@@ -490,6 +491,7 @@ const ko: Record<Key, string> = {
   "hosts.subtitle": "모든 호스트와 최신 스캔 결과",
   "profile.label": "프로파일",
   "profile.hosts": "호스트 {n}대",
+  "profile.images": "이미지 {n}개",
   "profile.other": "다른 프로파일로 스캔한 호스트 {n}대는 여기에 집계하지 않습니다. 그 프로파일을 고르면 볼 수 있습니다.",
   "profile.otherHost": "다른 프로파일",
   "profile.hostOther": "이 호스트의 최신 스캔은 {profiles} 프로파일 기준입니다. 화면 위쪽에서 해당 프로파일을 고르면 점검 항목을 볼 수 있습니다.",
@@ -543,6 +545,7 @@ const enOne: Record<string, string> = {
   "change.staleWhat": "no result for 1 day",
   "trend.days": "1 day",
   "profile.hosts": "1 host",
+  "profile.images": "1 image",
   "profile.other": "1 host scanned with another profile is not counted here. Pick that profile to see it.",
 };
 

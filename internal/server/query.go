@@ -1069,7 +1069,7 @@ func (s *Store) failingSince(ctx context.Context, profile, id string, hosts []in
 // ProfileUse is a profile that the latest scans have controls of, and how many hosts that is.
 type ProfileUse struct {
 	ID    string `json:"id"`
-	Hosts int    `json:"hosts"` // hosts and images, for the choice of the default
+	Hosts int    `json:"hosts"` // hosts and images (Fleet.Hosts is the hosts alone)
 	// Fleet is the profile on the hosts (not the images) whose latest scan has its controls; nil when only images use it.
 	Fleet *ProfileFleet `json:"fleet,omitempty"`
 	// From the built-in profile (empty for a pack's): its titles, how many controls it maps, and how many the standard has.
@@ -1087,12 +1087,15 @@ type ProfileFleet struct {
 	Score   *float64 `json:"score"`
 }
 
-// Profiles lists the profiles of the latest scans, the one most hosts use first (then by name).
+// Profiles lists the profiles of the latest scans, the one most hosts use first: the first is the default. Images count only
+// after the hosts (ADR 0016: their numbers are not the fleet's), so that a profile no host has is the default only when no host
+// has a result; then the number of hosts and images, then the name.
 func (s *Store) Profiles(ctx context.Context) ([]ProfileUse, error) {
 	rs, err := s.db.QueryContext(ctx, `
 		SELECT c.profile, COUNT(DISTINCT l.host_row)
-		FROM scan_controls c JOIN (`+latestAnyScans+`) l ON l.id = c.scan_row
-		GROUP BY c.profile ORDER BY COUNT(DISTINCT l.host_row) DESC, c.profile`)
+		FROM scan_controls c JOIN (`+latestAnyScans+`) l ON l.id = c.scan_row JOIN hosts k ON k.id = l.host_row
+		GROUP BY c.profile
+		ORDER BY COUNT(DISTINCT CASE WHEN k.kind = '`+kindHost+`' THEN l.host_row END) DESC, COUNT(DISTINCT l.host_row) DESC, c.profile`)
 	if err != nil {
 		return nil, err
 	}

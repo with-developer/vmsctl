@@ -43,6 +43,17 @@ export function ctitle(c: { title: string; titleKo?: string }, lang: string): st
   return lang === "ko" && c.titleKo ? c.titleKo : c.title;
 }
 
+/** What a profile of the header's choice was used on, each kind counted as what it is ("2 hosts, 1 image"): an image is not a
+ * host (ADR 0016). The answer's hosts counts the images too; fleet.hosts counts the hosts alone. */
+export function profileUse(p: { hosts: number; fleet?: { hosts: number } }, t: (key: string, n?: number) => string): string {
+  const hosts = p.fleet?.hosts ?? 0;
+  const images = Math.max(0, p.hosts - hosts);
+  const parts: string[] = [];
+  if (hosts > 0 || images === 0) parts.push(t("profile.hosts", hosts));
+  if (images > 0) parts.push(t("profile.images", images));
+  return parts.join(", ");
+}
+
 /** The letter of a host's avatar: the first of its name, or for an image (ghcr.io/acme/web) of its repository's last part, so that
  * the images of one registry do not all show the same letter. */
 export function avatarLetter(name: string): string {
