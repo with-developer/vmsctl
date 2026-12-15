@@ -1,4 +1,4 @@
-<!-- translated from docs/fleet.md @ 6a80587 -->
+<!-- translated from docs/fleet.md @ c89e8f1 -->
 # 서버로 모아 보기
 
 > 설계는 [ADR 0010](adr/0010-fleet-server-and-dashboard.md)에 있습니다. 호스트가 결과를 보내고, 서버가 저장해 두었다가 조회
@@ -59,8 +59,8 @@ vmsctl server run --db /var/lib/vmsctl/server.db --listen :8443
 ```
 
 모든 `vmsctl server` 명령에 같은 `--db`를 지정하세요. 지정하지 않으면 현재 디렉터리의 `vmsctl-server.db`를 쓰므로,
-거기서 만든 토큰은 다른 `--db`로 실행 중인 서버에서 통하지 않습니다. 명령이 데이터베이스를 새로 만들면 전체 경로와 함께
-알려 줍니다.
+거기서 만든 토큰은 다른 `--db`로 실행 중인 서버에서 통하지 않습니다. 데이터베이스를 새로 만드는 명령은 `server run`과
+`server token create`뿐이며, 새로 만들면 전체 경로와 함께 알려 줍니다. 다른 명령은 없는 데이터베이스를 거부합니다.
 
 `--tls-cert`와 `--tls-key`를 주지 않으면 서버가 데이터베이스 옆에 자체 서명 인증서를 만들고 공개 키의 핀을
 출력합니다. 평문 HTTP는 루프백 주소에서만 쓸 수 있습니다. 앞에 TLS 프록시가 있다면
