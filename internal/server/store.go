@@ -45,6 +45,9 @@ type Store struct {
 // path ":memory:" gives a private in-memory database, for tests.
 func OpenStore(path string) (*Store, error) {
 	if path != ":memory:" {
+		if err := checkOldTarget(path); err != nil {
+			return nil, err
+		}
 		if err := securePath(path); err != nil {
 			return nil, err
 		}
@@ -90,6 +93,61 @@ func sqliteURI(path string) string {
 		}
 	}
 	return b.String()
+}
+
+// oldTarget is the file that path opened before it was escaped (#445): SQLite read "file:"+path as a URI, so the name
+// was cut at the first ? or # and its %HH escapes were decoded. It is "" when that is path itself, or when that path
+// opened nothing (a NUL byte, or a path starting with // which was read as a host).
+func oldTarget(path string) string {
+	if strings.HasPrefix(path, "//") {
+		return ""
+	}
+	cut := path
+	if i := strings.IndexAny(cut, "?#"); i >= 0 {
+		cut = cut[:i]
+	}
+	var b strings.Builder
+	for i := 0; i < len(cut); i++ {
+		if c := cut[i]; c == '%' && i+2 < len(cut) && isHex(cut[i+1]) && isHex(cut[i+2]) {
+			v, _ := strconv.ParseUint(cut[i+1:i+3], 16, 8)
+			b.WriteByte(byte(v))
+			i += 2
+		} else {
+			b.WriteByte(c)
+		}
+	}
+	old := b.String()
+	if old == path || old == "" || strings.ContainsRune(old, 0) {
+		return ""
+	}
+	return old
+}
+
+func isHex(c byte) bool {
+	return '0' <= c && c <= '9' || 'a' <= c && c <= 'f' || 'A' <= c && c <= 'F'
+}
+
+// checkOldTarget refuses to start an empty database where an older vmsctl kept the data elsewhere: with a --db that
+// holds ?, # or %, it made the named file empty (securePath) but SQLite wrote to oldTarget. Opening the empty file now
+// would show a fleet with no hosts, scans or tokens and say nothing.
+func checkOldTarget(path string) error {
+	old := oldTarget(path)
+	if old == "" {
+		return nil
+	}
+	fi, err := os.Stat(path) //nolint:forbidigo // the server's own database, not the scanned host
+	if err != nil || !fi.Mode().IsRegular() || fi.Size() != 0 {
+		return nil
+	}
+	ofi, err := os.Stat(old) //nolint:forbidigo // the file an older vmsctl used for the same --db
+	if err != nil || !ofi.Mode().IsRegular() || ofi.Size() == 0 {
+		return nil
+	}
+	chmod := ""
+	if ofi.Mode().Perm()&0o077 != 0 { // SQLite made it, not securePath
+		chmod = ", then run chmod 600 on it"
+	}
+	return fmt.Errorf("%s is empty, but vmsctl before this version kept the data of this --db in %s (it misread ?, # and %% in the path): stop the server and rename %s (and its -wal and -shm files) to %s%s", path, old, old, path, chmod)
 }
 
 // securePath makes sure the database is private: the file is created with mode 0600 (SQLite

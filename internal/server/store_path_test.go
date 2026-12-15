@@ -154,3 +154,63 @@ func TestOpenStoreMemoryMakesNoFile(t *testing.T) {
 		}
 	}
 }
+
+func TestOldTarget(t *testing.T) {
+	for path, want := range map[string]string{
+		"fleet.db":          "",
+		"a?b.db":            "a",
+		"/srv/a#b.db":       "/srv/a",
+		"fleet%201.db":      "fleet 1.db",
+		"a%3Fb.db":          "a?b.db",
+		"100%.db":           "",
+		"a%zz.db":           "",
+		"a%00b.db":          "",
+		"?x.db":             "",
+		"//srv/a?b.db":      "",
+		"file:x.db":         "",
+		"data/x%41?mode=ro": "data/xA",
+	} {
+		if got := oldTarget(path); got != want {
+			t.Errorf("oldTarget(%q) = %q, want %q", path, got, want)
+		}
+	}
+}
+
+// A server set up with an older vmsctl and --db 'fleet?.db' has its data in "fleet" and an empty "fleet?.db": opening
+// the empty file would show an empty fleet, so it is refused with both names.
+func TestOpenStoreRefusesWhenTheDataIsUnderTheOldName(t *testing.T) {
+	dir := t.TempDir()
+	path, old := filepath.Join(dir, "fleet?.db"), filepath.Join(dir, "fleet")
+	writeAndReopen(t, old) // the data, where an older vmsctl wrote it
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := OpenStore(path)
+	if err == nil || !strings.Contains(err.Error(), "rename "+old) || !strings.Contains(err.Error(), "to "+path) {
+		t.Fatalf("opened the empty file: %v", err)
+	}
+	if fi, err := os.Stat(path); err != nil || fi.Size() != 0 {
+		t.Errorf("the empty file was written: %v %v", fi, err)
+	}
+	// After the rename the data is found under the name given.
+	if err := os.Rename(old, path); err != nil {
+		t.Fatal(err)
+	}
+	s, err := OpenStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if n := count(t, s, `SELECT COUNT(*) FROM audit WHERE detail = 'written'`); n != 1 {
+		t.Errorf("%d audit rows after the rename, want 1", n)
+	}
+	// A database already in use under the name given is opened even when the old name exists.
+	if err := os.WriteFile(old, []byte("unrelated"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s2, err := OpenStore(path)
+	if err != nil {
+		t.Fatalf("a non-empty database next to an old name: %v", err)
+	}
+	_ = s2.Close()
+}
