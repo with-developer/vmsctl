@@ -5,6 +5,7 @@ import { ProfileProvider, useProfile } from "./lib/profile";
 import { useI18n } from "./lib/i18n";
 import { hostsAddress, imagesAddress, parseHostsView, parseImagesView, parseRoute } from "./lib/format";
 import { lastListAddress } from "./lib/listAddress";
+import { isDark, watchSystemTheme } from "./lib/theme";
 import { Login } from "./pages/Login";
 import { OverviewPage } from "./pages/Overview";
 import { HostsPage } from "./pages/Hosts";
@@ -17,18 +18,14 @@ import { IconBox, IconGlobe, IconGrid, IconList, IconLogout, IconMoon, IconOverv
 
 type Auth = "checking" | "in" | "out" | "failed";
 
-// The saved theme is on <html data-theme> before the first paint: public/theme.js sets it from localStorage.
-function isDark(): boolean {
-  const set = document.documentElement.dataset.theme;
-  return set ? set === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
-}
-
 export function App() {
   const { t, lang } = useI18n();
   const hash = useHash();
   const [auth, setAuth] = useState<Auth>("checking");
   const [expired, setExpired] = useState(false);
   const [dark, setDark] = useState(isDark);
+
+  useEffect(() => watchSystemTheme(setDark), []);
 
   useEffect(() => {
     document.documentElement.lang = lang;
