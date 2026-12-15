@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -49,11 +50,100 @@ func TestServerSaysWhenItMakesADatabase(t *testing.T) {
 		t.Errorf("an existing database: %d %q", code, stderr)
 	}
 	missing := filepath.Join(dir, "nope", "server.db")
-	code, _, stderr = run(t.Context(), t, "server", "token", "list", "--db", missing)
+	code, _, stderr = run(t.Context(), t, "server", "token", "create", "--db", missing, "--scope", "api", "--name", "dashboard")
 	if code != ExitError || !strings.Contains(stderr, "the directory "+filepath.Join(dir, "nope")+" does not exist") {
 		t.Errorf("a missing directory: %d %q", code, stderr)
 	}
 	if _, err := os.Stat(filepath.Dir(missing)); !os.IsNotExist(err) {
 		t.Errorf("the directory was made: %v", err)
+	}
+}
+
+// The commands that only read or change what a server holds refuse a database that is not there, with its full path
+// and the hint to pass the server's --db, and leave no file behind: neither the database nor SQLite's -wal and -shm.
+// The default path (no --db, in the current directory) follows the same rule.
+func TestServerCommandsRefuseAMissingDatabase(t *testing.T) {
+	commands := []struct {
+		name string
+		args []string
+	}{
+		{"token list", []string{"token", "list"}},
+		{"token revoke", []string{"token", "revoke", "1"}},
+		{"host list", []string{"host", "list"}},
+		{"host delete", []string{"host", "delete", "1", "--yes"}},
+		{"host reset-key", []string{"host", "reset-key", "1"}},
+		{"stats", []string{"stats"}},
+		{"verify", []string{"verify"}},
+		{"backup", []string{"backup", "copy.db"}},
+		{"prune", []string{"prune"}},
+	}
+	for _, tc := range commands {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, viaFlag := range []bool{true, false} {
+				dir := t.TempDir()
+				args := append([]string{"server"}, tc.args...)
+				if viaFlag {
+					args = append(args, "--db", filepath.Join(dir, "typo.db"))
+				}
+				// Relative paths (the default database, the backup's FILE) land in the current directory.
+				t.Chdir(dir)
+				want := filepath.Join(dir, "typo.db")
+				if !viaFlag {
+					want = filepath.Join(dir, defaultDBPath)
+				}
+				code, out, stderr := run(t.Context(), t, args...)
+				if code != ExitError || out != "" || !strings.Contains(stderr, "no database at "+want+": pass the --db the server runs with") {
+					t.Errorf("--db given %v: %d %q %q", viaFlag, code, out, stderr)
+				}
+				if strings.Contains(stderr, "made a new database") {
+					t.Errorf("--db given %v: says it made a database: %q", viaFlag, stderr)
+				}
+				if left, err := os.ReadDir(dir); err != nil || len(left) != 0 {
+					t.Errorf("--db given %v: files were made: %v %v", viaFlag, left, err)
+				}
+			}
+		})
+	}
+}
+
+// An empty --db (an unset shell variable) is named as such, not as a missing database in the current directory.
+func TestServerRefusesAnEmptyDB(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, args := range [][]string{{"stats"}, {"token", "create", "--scope", "api", "--name", "dashboard"}} {
+		code, _, stderr := run(t.Context(), t, append(append([]string{"server"}, args...), "--db", "")...)
+		if code != ExitError || !strings.Contains(stderr, "--db is empty") {
+			t.Errorf("%v: %d %q", args, code, stderr)
+		}
+	}
+}
+
+// Without --db, a directory that holds only the database under its old name still gets the rename hint, not the
+// refusal of a missing database.
+func TestServerReadCommandNamesTheLegacyDatabase(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	if err := os.WriteFile(legacyDBPath, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, _, stderr := run(t.Context(), t, "server", "host", "list")
+	if code != ExitError || !strings.Contains(stderr, "rename it to "+defaultDBPath) || strings.Contains(stderr, "no database at") {
+		t.Errorf("%d %q", code, stderr)
+	}
+	if _, err := os.Stat(defaultDBPath); !os.IsNotExist(err) {
+		t.Errorf("the default database was made: %v", err)
+	}
+}
+
+// "server run" still makes its database, and says so.
+func TestServerRunMakesTheDatabase(t *testing.T) {
+	db := filepath.Join(t.TempDir(), "server.db")
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, _, stderr := run(ctx, t, "server", "--db", db, "run", "--plain-http", "--listen", "127.0.0.1:0", "--retention", "0") // no prune loop writing to stderr after the return
+	if !strings.Contains(stderr, "made a new database "+db) {
+		t.Errorf("no notice: %q", stderr)
+	}
+	if _, err := os.Stat(db); err != nil {
+		t.Errorf("no database: %v", err)
 	}
 }

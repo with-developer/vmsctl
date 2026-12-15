@@ -49,12 +49,30 @@ func checkDefaultDB(current, legacy string) error {
 	return nil
 }
 
-// openStore opens the server's database. A file that is not there yet is made, and the command says so with its full
-// path: a token made in a database the server does not read never works, and a relative --db (or none) lands in the
-// current directory, so a new file is often a mistake that would otherwise go unnoticed.
-func openStore(stderr io.Writer, path string) (*server.Store, error) {
+// How a server command treats a database file that is not there yet.
+type dbOpen int
+
+const (
+	// makeDB makes the file: "server run" and "server token create" set a server up.
+	makeDB dbOpen = iota
+	// existingDB refuses it: a command that only reads or changes what a server holds would otherwise make an empty
+	// database at a mistyped --db (or none, in another directory) and answer as if the server had no tokens or hosts.
+	existingDB
+)
+
+// openStore opens the server's database. A file that is not there yet is made only with makeDB, and the command says
+// so with its full path: a token made in a database the server does not read never works, and a relative --db (or
+// none) lands in the current directory, so a new file is often a mistake that would otherwise go unnoticed. With
+// existingDB it is refused before SQLite is reached, so nothing is left behind: no database, -wal or -shm file.
+func openStore(stderr io.Writer, path string, mode dbOpen) (*server.Store, error) {
+	if path == "" { // such as --db "$DB" with DB unset: the path would be the current directory in the messages below
+		return nil, errors.New("--db is empty: pass the server's database file")
+	}
 	_, err := os.Stat(path) //nolint:forbidigo // the server's own database file, not the scanned host (a link counts as its target)
 	fresh := errors.Is(err, fs.ErrNotExist)
+	if fresh && mode == existingDB {
+		return nil, fmt.Errorf("no database at %s: pass the --db the server runs with (only \"vmsctl server run\" and \"vmsctl server token create\" make a database)", absPath(path))
+	}
 	if fresh {
 		dir := filepath.Dir(path)
 		if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) { //nolint:forbidigo // the directory of the server's own database
@@ -66,10 +84,15 @@ func openStore(stderr io.Writer, path string) (*server.Store, error) {
 		return nil, err
 	}
 	if fresh {
-		if abs, err := filepath.Abs(path); err == nil {
-			path = abs
-		}
-		fmt.Fprintf(stderr, "vmsctl: made a new database %s: give every vmsctl server command of this server the same --db\n", path)
+		fmt.Fprintf(stderr, "vmsctl: made a new database %s: give every vmsctl server command of this server the same --db\n", absPath(path))
 	}
 	return store, nil
+}
+
+// absPath is path made absolute for a message, or path itself if that fails.
+func absPath(path string) string {
+	if abs, err := filepath.Abs(path); err == nil {
+		return abs
+	}
+	return path
 }
