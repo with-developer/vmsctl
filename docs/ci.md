@@ -15,8 +15,8 @@ gate is a container image before it is deployed ([scanning images](images.md)).
 ## GitHub Actions
 
 The repository is a ready-made action (`action.yml`). It installs a vmsctl release, checks the archive
-against the release's signed checksums, scans, and fails the step when a control at or above `fail-on`
-fails:
+against the release's SHA-256 checksums (and their signature, when `cosign` is on the runner, for example from
+`sigstore/cosign-installer`), scans, and fails the step when a control at or above `fail-on` fails:
 
 ```yaml
 jobs:
@@ -50,7 +50,7 @@ failed check ("How to fix"), and the JSON result has it in `remediation`. It is 
 | `profile` | The profile, or several separated by spaces (default `kisa-2026`, or the one in `config`) |
 | `pack` | A [policy pack](packs.md) in the repository (a directory of your own checks and profiles); select its profile with `profile` |
 | `fail-on` | `low`, `medium`, `high` (default) or `none` |
-| `config` | A [`vmsctl.yaml`](configuration.md): stricter thresholds, waivers with a reason and an expiry |
+| `config` | A [`vmsctl.yaml`](configuration.md): stricter thresholds, waivers with a reason and an expiry. Without it, a `vmsctl.yaml` at the root of the checkout is read, as by `vmsctl scan` in that directory |
 | `summary` | `true` (default): write a Markdown report of the findings to the job summary of the run, even when the scan fails the step |
 | `sarif-file` | Also write SARIF here, even when the scan fails the step |
 | `lang` | `en` (default) or `ko`: the titles and fix hints in the log and the job summary in Korean (needs vmsctl v0.33.0 or later; SARIF is not translated) |

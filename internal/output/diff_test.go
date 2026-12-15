@@ -171,10 +171,29 @@ func TestDiffNotesPrivilegesAndTool(t *testing.T) {
 	newer.Host.HostID = "aaaa"
 	older.Host.HostID = "bbbb"
 	notes := strings.Join(DiffResults("o", older, "n", newer).Notes, "|")
-	for _, want := range []string{"as root and the other did not", "different targets", "versions differ", "different host IDs"} {
+	for _, want := range []string{"as root and the other did not", "different targets (the running host and the root /mnt)", "versions differ", "different host IDs"} {
 		if !strings.Contains(notes, want) {
 			t.Errorf("notes lack %q: %s", want, notes)
 		}
+	}
+}
+
+// Two scans of an image are of the same target when they name the same image, whatever build of it (image ID) they read, and
+// the user each scan ran as changes nothing about the files of an image.
+func TestDiffNotesOfImages(t *testing.T) {
+	image := func(digest string, euid int64) *engine.Result {
+		r := readFixture(t, "web-01.json")
+		r.Scan.Target = engine.TargetInfo{Kind: "root", Root: "image:ghcr.io/acme/app:1.4", Image: &engine.ImageInfo{Ref: "ghcr.io/acme/app:1.4", Digest: digest}}
+		r.Scan.Privileges.EUID = euid
+		return r
+	}
+	if d := DiffResults("o", image("sha256:aa", 0), "n", image("sha256:bb", 1000)); len(d.Notes) != 0 {
+		t.Errorf("two scans of one image: %v", d.Notes)
+	}
+	host := readFixture(t, "web-01.json")
+	notes := strings.Join(DiffResults("o", host, "n", image("sha256:aa", host.Scan.Privileges.EUID)).Notes, "|")
+	if !strings.Contains(notes, "different targets (the running host and the image ghcr.io/acme/app:1.4)") {
+		t.Errorf("a host and an image: %s", notes)
 	}
 }
 

@@ -145,7 +145,7 @@ func TestLoadPackRefuses(t *testing.T) {
 		"nested too deep":      {with(map[string]string{"rules/x-acme/sub/a.yaml": "x"}), "nothing else is allowed there"},
 		"a bad file name":      {with(map[string]string{"profiles/Bad_Name.yaml": "x"}), "profiles/<id>.yaml"},
 		"a profile directory":  {with(map[string]string{"profiles/sub/a.yaml": "x"}), "profiles/<id>.yaml"},
-		"an unknown field":     {with(map[string]string{"pack.yaml": "format: 1\nname: acme\nversion: 1\nextra: x\n"}), "field extra not found"},
+		"an unknown field":     {with(map[string]string{"pack.yaml": "format: 1\nname: acme\nversion: 1\nextra: x\n"}), `line 4: unknown key "extra"`},
 		"format 2":             {with(map[string]string{"pack.yaml": "format: 2\nname: acme\nversion: 1\n"}), "format must be 1"},
 		"a bad name":           {with(map[string]string{"pack.yaml": "format: 1\nname: Acme Inc\nversion: 1\n"}), "name must be lowercase kebab case"},
 		"no version":           {with(map[string]string{"pack.yaml": "format: 1\nname: acme\n"}), "version is required"},

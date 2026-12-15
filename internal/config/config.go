@@ -159,7 +159,7 @@ func Load(name string) (*File, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	if err := dec.Decode(&f); err != nil && !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("%s: %w", name, err)
+		return nil, fmt.Errorf("%s: %w", name, engine.YAMLError(err))
 	}
 	// A second document would be waivers that nothing reads: refuse it.
 	var extra yaml.Node
@@ -184,7 +184,7 @@ func (f *File) ValidateProfiles(content *engine.Content, profileIDs []string) er
 	// The file's profile matters only when it is the one scanned: --profile
 	// overrides it.
 	if f.Profile != "" && slices.Contains(profileIDs, f.Profile) && content.Profiles[f.Profile] == nil {
-		add("profile %q does not exist", f.Profile)
+		add("profile: %v", content.CheckProfiles([]string{f.Profile}))
 	}
 	for id, params := range f.Params {
 		c := content.Checks[id]
@@ -297,11 +297,14 @@ func (f *File) ValidateProfiles(content *engine.Content, profileIDs []string) er
 		if a.Status != "PASS" && a.Status != "FAIL" {
 			add("%s: status must be PASS or FAIL", where)
 		}
-		if !digestRe.MatchString(a.Digest) {
+		switch {
+		case a.Digest == "":
 			add("%s: digest is required (checks[].digest in a JSON result)", where)
+		case !digestRe.MatchString(a.Digest):
+			add("%s: digest must look like sha256:<64 hex digits>: copy all of checks[].digest from a JSON result", where)
 		}
 		if a.EvidenceDigest != "" && !digestRe.MatchString(a.EvidenceDigest) {
-			add("%s: evidence_digest must look like sha256:<64 hex digits>", where)
+			add("%s: evidence_digest must look like sha256:<64 hex digits>: copy all of checks[].evidenceDigest from a JSON result", where)
 		}
 		if strings.TrimSpace(a.By) == "" {
 			add("%s: by is required", where)
@@ -405,10 +408,10 @@ func trusted(name string, fi os.FileInfo) error {
 	case !fi.Mode().IsRegular():
 		return fmt.Errorf("%s: not a regular file", name)
 	case fi.Mode().Perm()&0o022 != 0:
-		return fmt.Errorf("%s: writable by group or others (mode %04o); vmsctl does not trust it", name, fi.Mode().Perm())
+		return fmt.Errorf("%s: writable by group or others (mode %04o); vmsctl does not trust it (chmod go-w %s)", name, fi.Mode().Perm(), name)
 	}
 	if uid, ok := hostfs.Owner(fi); ok && uid != 0 && int64(uid) != int64(os.Getuid()) {
-		return fmt.Errorf("%s: owned by uid %d, neither root nor you; vmsctl does not trust it", name, uid)
+		return fmt.Errorf("%s: owned by uid %d, neither root nor you; vmsctl does not trust it (make root its owner: sudo chown root: %s)", name, uid, name)
 	}
 	return nil
 }

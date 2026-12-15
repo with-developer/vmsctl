@@ -1,4 +1,4 @@
-<!-- translated from docs/ci.md @ fc758e0 -->
+<!-- translated from docs/ci.md @ 830e4a1 -->
 # CI에서 vmsctl 쓰기
 
 vmsctl은 파이프라인에서 쓰기 좋게 만들었습니다. 점검은 데몬도 네트워크 접근도 필요 없는 명령 한 줄이고, 종료
@@ -16,7 +16,8 @@ vmsctl은 파이프라인에서 쓰기 좋게 만들었습니다. 점검은 데�
 ## GitHub Actions
 
 이 저장소가 바로 액션(`action.yml`)이므로 워크플로에서 그대로 가져다 쓸 수 있습니다. 액션은 vmsctl 릴리스를 설치하고,
-아카이브를 릴리스의 서명된 체크섬과 대조한 다음 점검하며, `fail-on` 이상의 점검 항목이 실패하면 단계를 실패 처리합니다.
+아카이브를 릴리스의 SHA-256 체크섬과 대조한 다음(러너에 `cosign`이 있으면 체크섬의 서명도 확인합니다. 예를 들어
+`sigstore/cosign-installer`로 설치할 수 있습니다) 점검하며, `fail-on` 이상의 점검 항목이 실패하면 단계를 실패 처리합니다.
 
 ```yaml
 jobs:
@@ -51,7 +52,7 @@ jobs:
 | `profile` | 프로파일. 공백으로 구분해 여러 개를 줄 수 있습니다(기본값은 `kisa-2026`이고, `config`에 지정했다면 그 값) |
 | `pack` | 저장소에 있는 [정책 팩](packs.ko.md)(직접 만든 점검과 프로파일이 든 디렉터리). 팩의 프로파일은 `profile`로 고릅니다 |
 | `fail-on` | `low`, `medium`, `high`(기본값), `none` |
-| `config` | [`vmsctl.yaml`](configuration.ko.md): 더 엄격한 기준, 사유와 만료일을 적은 예외 |
+| `config` | [`vmsctl.yaml`](configuration.ko.md): 더 엄격한 기준, 사유와 만료일을 적은 예외. 지정하지 않으면 체크아웃한 저장소 맨 위의 `vmsctl.yaml`을 읽습니다(그 디렉터리에서 `vmsctl scan`을 실행할 때와 같습니다) |
 | `summary` | `true`(기본값)이면 점검이 단계를 실패시키더라도 발견한 내용을 Markdown 보고서로 만들어 그 실행의 작업 요약(job summary)에 씁니다 |
 | `sarif-file` | 점검이 단계를 실패시키더라도 SARIF를 이 경로에도 씁니다 |
 | `lang` | `en`(기본값) 또는 `ko`: 로그와 작업 요약의 제목과 조치 방법을 한국어로 보여 줍니다(vmsctl v0.33.0 이상 필요, SARIF는 번역하지 않습니다) |

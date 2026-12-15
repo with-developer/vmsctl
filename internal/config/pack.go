@@ -113,7 +113,7 @@ func LoadPack(dir string) (*Pack, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(raw))
 	dec.KnownFields(true)
 	if err := dec.Decode(&m); err != nil {
-		return nil, fmt.Errorf("pack %s: pack.yaml: %w", dir, err)
+		return nil, fmt.Errorf("pack %s: pack.yaml: %w", dir, engine.YAMLError(err))
 	}
 	var second yaml.Node
 	if err := dec.Decode(&second); !errors.Is(err, io.EOF) {

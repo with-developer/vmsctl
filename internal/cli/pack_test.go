@@ -50,10 +50,66 @@ func TestPackTestAndShow(t *testing.T) {
 	if code != ExitOK {
 		t.Fatalf("pack show: exit %d\n%s", code, stderr)
 	}
-	for _, want := range []string{"pack acme 1.0.0", "digest sha256:", "x-acme.motd-owned-by-root  low  file", "lists the files /etc/motd: owner one of [root]", "ACME-02  high", "parameters of accounts.password-max-age"} {
+	for _, want := range []string{"pack acme 1.0.0", "digest sha256:", "x-acme.motd-owned-by-root  low  file",
+		"lists the files /etc/motd: owner one of root, mode 0644 or stricter; a missing file: pass", "ACME-02  high",
+		"parameters of accounts.password-max-age: max_days 60\n"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("pack show lacks %q:\n%s", want, out)
 		}
+	}
+	// What the check does not set is not shown as an empty list, and Go's way of printing a map is not shown at all.
+	for _, unwanted := range []string{"group one of", "[]", "map["} {
+		if strings.Contains(out, unwanted) {
+			t.Errorf("pack show has %q:\n%s", unwanted, out)
+		}
+	}
+}
+
+// The errors of a pack that does not load are read by its author: one per line, an expression's error with the caret under
+// its column, and a mistyped key named as a key, not as a field of a Go type.
+func TestPackErrorsAreReadable(t *testing.T) {
+	dir := copyExamplePack(t)
+	check := filepath.Join(dir, "rules", "x-acme", "motd-owned-by-root.yaml")
+	data, _ := os.ReadFile(check)
+	typo := strings.Replace(string(data), "  mode: \"0644\"", "  mod: \"0644\"", 1)
+	if err := os.WriteFile(check, []byte(typo), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, _, stderr := run(context.Background(), t, "pack", "test", dir)
+	if code != ExitError || !strings.Contains(stderr, `unknown key "mod"`) || strings.Contains(stderr, "engine.") {
+		t.Errorf("a mistyped key: exit %d\n%s", code, stderr)
+	}
+	// The check that did not load leaves the profile that maps it with an unknown check: a second error, on a line of its own.
+	if !strings.Contains(stderr, "\nx-acme-baseline.yaml: ACME-03: unknown check") || strings.Contains(stderr, "?") {
+		t.Errorf("the errors of a pack are not one per line:\n%s", stderr)
+	}
+
+	dir = copyExamplePack(t)
+	cel := `id: x-acme.root-login
+version: 1
+title: Root does not log in over SSH
+severity: low
+description: d
+rationale: r
+remediation: r
+expect: sshd.permit_root_login ==
+tests:
+  - name: no
+    facts: {sshd: {permit_root_login: "no"}}
+    want: PASS
+  - name: yes
+    facts: {sshd: {permit_root_login: "yes"}}
+    want: FAIL
+  - name: absent
+    input: absent
+    want: ERROR
+`
+	if err := os.WriteFile(filepath.Join(dir, "rules", "x-acme", "root-login.yaml"), []byte(cel), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, _, stderr = run(context.Background(), t, "pack", "test", dir)
+	if code != ExitError || !strings.Contains(stderr, "\n | sshd.permit_root_login ==\n") || strings.Contains(stderr, "?") {
+		t.Errorf("an expression that does not compile: exit %d\n%s", code, stderr)
 	}
 }
 
@@ -69,6 +125,19 @@ func TestPackTestFindsProblems(t *testing.T) {
 	code, out, _ := run(context.Background(), t, "pack", "test", dir)
 	if code != ExitFail || !strings.Contains(out, "FAIL x-acme.motd-owned-by-root / writable by everyone") {
 		t.Errorf("a failing test: exit %d\n%s", code, out)
+	}
+
+	// A test that wants PASS where the check fails says why it failed: the evidence, with nothing empty before it.
+	dir = copyExamplePack(t)
+	check = filepath.Join(dir, "rules", "x-acme", "motd-owned-by-root.yaml")
+	data, _ = os.ReadFile(check)
+	broken = strings.Replace(string(data), "/etc/motd: {mode: \"0666\"}\n    want: FAIL", "/etc/motd: {mode: \"0666\"}\n    want: PASS", 1)
+	if err := os.WriteFile(check, []byte(broken), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, out, _ = run(context.Background(), t, "pack", "test", dir)
+	if code != ExitFail || !strings.Contains(out, "writable by everyone: got FAIL, want PASS (/etc/motd: ") {
+		t.Errorf("a test that wants PASS: exit %d\n%s", code, out)
 	}
 
 	// A pack whose checks no profile selects is of no use.

@@ -1,6 +1,7 @@
 package output
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -58,6 +59,17 @@ type Diff struct {
 // bad is a status that says something is wrong or could not be decided.
 func bad(s engine.Status) bool { return s == engine.StatusFail || s == engine.StatusError }
 
+// targetOf names what a scan was of: the running host, a mounted root or an image.
+func targetOf(t engine.TargetInfo) string {
+	switch {
+	case t.Image != nil:
+		return "the image " + cmp.Or(t.Image.Ref, strings.TrimPrefix(t.Root, "image:"))
+	case t.Kind == "host":
+		return "the running host"
+	}
+	return "the root " + t.Root
+}
+
 // DiffResults compares an older and a newer result. A control regressed when it is FAIL
 // or ERROR now and was not before, or when a check of it went wrong while the control's
 // status stayed the same; it is fixed when it was FAIL or ERROR and is not any more. A
@@ -78,11 +90,15 @@ func DiffResults(oldName string, older *engine.Result, newName string, newer *en
 	if older.Host.HostID != "" && newer.Host.HostID != "" && older.Host.HostID != newer.Host.HostID && older.Host.Hostname == newer.Host.Hostname {
 		d.Notes = append(d.Notes, "the results have the same host name but different host IDs: they may be different machines")
 	}
-	if (older.Scan.Privileges.EUID == 0) != (newer.Scan.Privileges.EUID == 0) {
+	// The files of an image are read from its archive, whoever reads them: the user a scan of one ran as changes nothing.
+	images := older.Scan.Target.Image != nil && newer.Scan.Target.Image != nil
+	if !images && (older.Scan.Privileges.EUID == 0) != (newer.Scan.Privileges.EUID == 0) {
 		d.Notes = append(d.Notes, "one scan ran as root and the other did not: controls that need protected files report ERROR or MANUAL without root")
 	}
-	if older.Scan.Target != newer.Scan.Target {
-		d.Notes = append(d.Notes, "the scans have different targets (a running host and a mounted root, or two roots)")
+	// The target is what was scanned, not which build of it: two scans of an image compare the image by its name, and a
+	// new build of it (another image ID) is the change a diff is there to show.
+	if a, b := targetOf(older.Scan.Target), targetOf(newer.Scan.Target); a != b {
+		d.Notes = append(d.Notes, fmt.Sprintf("the scans have different targets (%s and %s)", oneLine(a), oneLine(b)))
 	}
 	if older.Scan.Tool.Version != newer.Scan.Tool.Version {
 		d.Notes = append(d.Notes, fmt.Sprintf("vmsctl versions differ (%s and %s): new or changed checks can move results", oneLine(older.Scan.Tool.Version), oneLine(newer.Scan.Tool.Version)))

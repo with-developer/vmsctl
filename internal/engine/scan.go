@@ -94,6 +94,16 @@ type instance struct {
 	customized bool // parameters overridden by the configuration
 }
 
+// CheckProfiles returns an error for the first of ids that is not a profile of the content, with the profiles there are.
+func (c *Content) CheckProfiles(ids []string) error {
+	for _, id := range ids {
+		if c.Profiles[id] == nil {
+			return fmt.Errorf("unknown profile %q (available: %s)", id, strings.Join(sortedKeys(c.Profiles), ", "))
+		}
+	}
+	return nil
+}
+
 // Scan evaluates the profile's checks on the host.
 func (e *Engine) Scan(ctx context.Context, h *hostfs.Host, opts Options) (*Result, error) {
 	var profiles []*Profile
@@ -106,12 +116,11 @@ func (e *Engine) Scan(ctx context.Context, h *hostfs.Host, opts Options) (*Resul
 			ids = append(ids, id)
 		}
 	}
+	if err := e.content.CheckProfiles(ids); err != nil {
+		return nil, err
+	}
 	for _, id := range ids {
-		profile, ok := e.content.Profiles[id]
-		if !ok {
-			return nil, fmt.Errorf("unknown profile %q (available: %s)", id, strings.Join(sortedKeys(e.content.Profiles), ", "))
-		}
-		profiles = append(profiles, profile)
+		profiles = append(profiles, e.content.Profiles[id])
 	}
 	if len(profiles) == 0 {
 		return nil, errors.New("no profile to scan with")
