@@ -7,6 +7,7 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -205,7 +206,11 @@ func checkLogic(c *engine.Check) []string {
 		s := c.Setting
 		switch {
 		case len(s.In) > 0:
-			out = append(out, fmt.Sprintf("passes when the value is one of %q", s.In))
+			quoted := make([]string, len(s.In))
+			for i, v := range s.In {
+				quoted[i] = strconv.Quote(v)
+			}
+			out = append(out, "passes when the value is one of "+strings.Join(quoted, ", "))
 		case s.Range != nil:
 			out = append(out, fmt.Sprintf("passes when the value is a number from %s to %s", bound(s.Range.Min), bound(s.Range.Max)))
 		case s.Matches != "":

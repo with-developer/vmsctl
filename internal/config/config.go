@@ -408,10 +408,22 @@ func trusted(name string, fi os.FileInfo) error {
 	case !fi.Mode().IsRegular():
 		return fmt.Errorf("%s: not a regular file", name)
 	case fi.Mode().Perm()&0o022 != 0:
-		return fmt.Errorf("%s: writable by group or others (mode %04o); vmsctl does not trust it (chmod go-w %s)", name, fi.Mode().Perm(), name)
+		return fmt.Errorf("%s: writable by group or others (mode %04o); vmsctl does not trust it (chmod go-w %s)", name, fi.Mode().Perm(), shellWord(name))
 	}
 	if uid, ok := hostfs.Owner(fi); ok && uid != 0 && int64(uid) != int64(os.Getuid()) {
-		return fmt.Errorf("%s: owned by uid %d, neither root nor you; vmsctl does not trust it (make root its owner: sudo chown root: %s)", name, uid, name)
+		return fmt.Errorf("%s: owned by uid %d, neither root nor you; vmsctl does not trust it (make root its owner: sudo chown root %s)", name, uid, shellWord(name))
 	}
 	return nil
+}
+
+// shellWord quotes a path for the command a message suggests, so that it can be pasted as it is: in single quotes when it
+// has anything but letters, digits and . _ / - in it.
+func shellWord(p string) string {
+	plain := func(r rune) bool {
+		return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("._/-", r)
+	}
+	if strings.IndexFunc(p, func(r rune) bool { return !plain(r) }) >= 0 {
+		return "'" + strings.ReplaceAll(p, "'", `'\''`) + "'"
+	}
+	return p
 }

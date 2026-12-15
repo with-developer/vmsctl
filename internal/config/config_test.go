@@ -131,6 +131,7 @@ func TestAttestationErrors(t *testing.T) {
 func TestValidateErrors(t *testing.T) {
 	tests := []struct{ name, text, want string }{
 		{"unknown key", "profil: kisa-2026\n", `line 1: unknown key "profil"`},
+		{"unknown key with a quote", "\"pro\\\"file\": x\n", `line 1: unknown key "pro\"file"`},
 		{"unknown key of a waiver", "waivers:\n  - check: files.shadow-perms\n    reason: r\n    expire: 2027-01-01\n", `line 4: unknown key "expire"`},
 		{"unknown check", "params:\n  x.y: {a: 1}\n", `unknown check "x.y"`},
 		{"unknown parameter", "params:\n  accounts.password-max-age: {days: 1}\n", `has no parameter "days"`},
@@ -180,7 +181,7 @@ func TestUntrustedFile(t *testing.T) {
 		if err := os.Chown(other, 12345, 12345); err != nil {
 			t.Fatal(err)
 		}
-		tests = append(tests, test{"owned by another user", other, "neither root nor you; vmsctl does not trust it (make root its owner: sudo chown root: "})
+		tests = append(tests, test{"owned by another user", other, "neither root nor you; vmsctl does not trust it (make root its owner: sudo chown root "})
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -188,6 +189,19 @@ func TestUntrustedFile(t *testing.T) {
 				t.Errorf("err = %v; want %q", err, tt.want)
 			}
 		})
+	}
+}
+
+// The command a trust error suggests can be pasted as it is, whatever the path holds.
+func TestShellWord(t *testing.T) {
+	for in, want := range map[string]string{
+		"/etc/vmsctl/vmsctl.yaml":   "/etc/vmsctl/vmsctl.yaml",
+		"/home/a/my configs/v.yaml": "'/home/a/my configs/v.yaml'",
+		"/tmp/it's.yaml":            `'/tmp/it'\''s.yaml'`,
+	} {
+		if got := shellWord(in); got != want {
+			t.Errorf("shellWord(%q) = %s, want %s", in, got, want)
+		}
 	}
 }
 

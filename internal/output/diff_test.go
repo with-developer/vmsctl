@@ -190,10 +190,23 @@ func TestDiffNotesOfImages(t *testing.T) {
 	if d := DiffResults("o", image("sha256:aa", 0), "n", image("sha256:bb", 1000)); len(d.Notes) != 0 {
 		t.Errorf("two scans of one image: %v", d.Notes)
 	}
+	// Another tag of the image is the same target too; so is a result from before scan.target.image, which names the
+	// image only in its root.
+	newTag := image("sha256:bb", 0)
+	newTag.Scan.Target = engine.TargetInfo{Kind: "root", Root: "image:ghcr.io/acme/app:1.5", Image: &engine.ImageInfo{Ref: "ghcr.io/acme/app:1.5@sha256:bb"}}
+	old := image("", 0)
+	old.Scan.Target = engine.TargetInfo{Kind: "root", Root: "image:ghcr.io/acme/app:1.3"}
+	if d := DiffResults("o", old, "n", newTag); len(d.Notes) != 0 {
+		t.Errorf("an older result and another tag of the image: %v", d.Notes)
+	}
 	host := readFixture(t, "web-01.json")
 	notes := strings.Join(DiffResults("o", host, "n", image("sha256:aa", host.Scan.Privileges.EUID)).Notes, "|")
-	if !strings.Contains(notes, "different targets (the running host and the image ghcr.io/acme/app:1.4)") {
+	if !strings.Contains(notes, "different targets (the running host and the image ghcr.io/acme/app)") {
 		t.Errorf("a host and an image: %s", notes)
+	}
+	// A registry's port is not a tag.
+	if got := repository("localhost:5000/app"); got != "localhost:5000/app" {
+		t.Errorf("repository = %q", got)
 	}
 }
 

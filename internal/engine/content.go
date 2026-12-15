@@ -338,7 +338,10 @@ func YAMLError(err error) error {
 	}
 	out := make([]string, len(te.Errors))
 	for i, e := range te.Errors {
-		out[i] = unknownKeyRe.ReplaceAllString(e, `unknown key "$1"`)
+		out[i] = e
+		if m := unknownKeyRe.FindStringSubmatchIndex(e); m != nil {
+			out[i] = e[:m[0]] + fmt.Sprintf("unknown key %q", e[m[2]:m[3]])
+		}
 	}
 	return &yaml.TypeError{Errors: out}
 }

@@ -52,7 +52,7 @@ jobs:
 | `profile` | 프로파일. 공백으로 구분해 여러 개를 줄 수 있습니다(기본값은 `kisa-2026`이고, `config`에 지정했다면 그 값) |
 | `pack` | 저장소에 있는 [정책 팩](packs.ko.md)(직접 만든 점검과 프로파일이 든 디렉터리). 팩의 프로파일은 `profile`로 고릅니다 |
 | `fail-on` | `low`, `medium`, `high`(기본값), `none` |
-| `config` | [`vmsctl.yaml`](configuration.ko.md): 더 엄격한 기준, 사유와 만료일을 적은 예외. 지정하지 않으면 체크아웃한 저장소 맨 위의 `vmsctl.yaml`을 읽습니다(그 디렉터리에서 `vmsctl scan`을 실행할 때와 같습니다) |
+| `config` | [`vmsctl.yaml`](configuration.ko.md): 더 엄격한 기준, 사유와 만료일을 적은 예외. 지정하지 않으면 워크스페이스 디렉터리의 `vmsctl.yaml`을 읽습니다(`actions/checkout`에 `path`를 주지 않으면 저장소가 놓이는 곳입니다). `vmsctl scan`이 작업 디렉터리의 파일을 읽는 것과 같습니다 |
 | `summary` | `true`(기본값)이면 점검이 단계를 실패시키더라도 발견한 내용을 Markdown 보고서로 만들어 그 실행의 작업 요약(job summary)에 씁니다 |
 | `sarif-file` | 점검이 단계를 실패시키더라도 SARIF를 이 경로에도 씁니다 |
 | `lang` | `en`(기본값) 또는 `ko`: 로그와 작업 요약의 제목과 조치 방법을 한국어로 보여 줍니다(vmsctl v0.33.0 이상 필요, SARIF는 번역하지 않습니다) |

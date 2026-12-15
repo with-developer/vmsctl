@@ -31,7 +31,7 @@ inputs:
     required: false
     default: high
   config:
-    description: A vmsctl.yaml (profile choice, stricter parameters, waivers with a reason and an expiry).
+    description: A vmsctl.yaml (profile choice, stricter parameters, waivers with a reason and an expiry). Without it, the scan reads vmsctl.yaml in the workspace directory (where actions/checkout puts the repository unless given a path), then /etc/vmsctl/vmsctl.yaml, as vmsctl scan does.
     required: false
     default: ""
   summary:

@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/with-developer/vmsctl/internal/engine"
 )
 
 // copyExamplePack copies examples/policy-pack to a new directory with modes that do not depend on the
@@ -62,6 +64,15 @@ func TestPackTestAndShow(t *testing.T) {
 		if strings.Contains(out, unwanted) {
 			t.Errorf("pack show has %q:\n%s", unwanted, out)
 		}
+	}
+}
+
+// pack show writes the values a setting check accepts as a list, not in Go's syntax.
+func TestCheckLogicOfASetting(t *testing.T) {
+	c := &engine.Check{Setting: &engine.SettingSpec{Fact: "sshd.permit_root_login", In: []string{"no", "prohibit-password"}, Absent: "fail"}}
+	got := strings.Join(checkLogic(c), "|")
+	if got != `passes when the value is one of "no", "prohibit-password"|when it is not set: fail` {
+		t.Errorf("checkLogic = %s", got)
 	}
 }
 

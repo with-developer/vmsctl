@@ -59,15 +59,35 @@ type Diff struct {
 // bad is a status that says something is wrong or could not be decided.
 func bad(s engine.Status) bool { return s == engine.StatusFail || s == engine.StatusError }
 
-// targetOf names what a scan was of: the running host, a mounted root or an image.
+// targetOf names what a scan was of: the running host, a mounted root or an image. An image is named by its repository,
+// the name a fleet server keeps its scans under (ADR 0016): another tag or build of it is the same target. A result from
+// before scan.target.image names the image only in its root, "image:<reference>".
 func targetOf(t engine.TargetInfo) string {
 	switch {
-	case t.Image != nil:
-		return "the image " + cmp.Or(t.Image.Ref, strings.TrimPrefix(t.Root, "image:"))
+	case isImage(t):
+		ref := strings.TrimPrefix(t.Root, "image:")
+		if t.Image != nil {
+			ref = cmp.Or(t.Image.Ref, ref)
+		}
+		return "the image " + repository(ref)
 	case t.Kind == "host":
 		return "the running host"
 	}
 	return "the root " + t.Root
+}
+
+func isImage(t engine.TargetInfo) bool {
+	return t.Image != nil || (t.Kind == "root" && strings.HasPrefix(t.Root, "image:"))
+}
+
+// repository is an image reference without its tag and digest: ghcr.io/acme/app for ghcr.io/acme/app:1.4@sha256:...
+// (a registry's port, as in localhost:5000/app, stays).
+func repository(ref string) string {
+	ref, _, _ = strings.Cut(ref, "@")
+	if i := strings.LastIndex(ref, ":"); i > strings.LastIndex(ref, "/") {
+		ref = ref[:i]
+	}
+	return ref
 }
 
 // DiffResults compares an older and a newer result. A control regressed when it is FAIL
@@ -91,12 +111,12 @@ func DiffResults(oldName string, older *engine.Result, newName string, newer *en
 		d.Notes = append(d.Notes, "the results have the same host name but different host IDs: they may be different machines")
 	}
 	// The files of an image are read from its archive, whoever reads them: the user a scan of one ran as changes nothing.
-	images := older.Scan.Target.Image != nil && newer.Scan.Target.Image != nil
+	images := isImage(older.Scan.Target) && isImage(newer.Scan.Target)
 	if !images && (older.Scan.Privileges.EUID == 0) != (newer.Scan.Privileges.EUID == 0) {
 		d.Notes = append(d.Notes, "one scan ran as root and the other did not: controls that need protected files report ERROR or MANUAL without root")
 	}
-	// The target is what was scanned, not which build of it: two scans of an image compare the image by its name, and a
-	// new build of it (another image ID) is the change a diff is there to show.
+	// The target is what was scanned, not which build of it: two scans of an image compare the image by its repository, and
+	// a new tag or build of it is the change a diff is there to show.
 	if a, b := targetOf(older.Scan.Target), targetOf(newer.Scan.Target); a != b {
 		d.Notes = append(d.Notes, fmt.Sprintf("the scans have different targets (%s and %s)", oneLine(a), oneLine(b)))
 	}
