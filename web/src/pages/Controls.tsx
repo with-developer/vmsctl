@@ -4,18 +4,20 @@ import { useAsync } from "../lib/hooks";
 import { useI18n } from "../lib/i18n";
 import { compareControls, controlAddress, controlsAddress, ctitle, filterChoices, localized, matchesControl, parseControlsView } from "../lib/format";
 import { lastListAddress, useListAddress } from "../lib/listAddress";
-import { Avatar, Await, ControlFilters, Empty, Inline, NoResults, PageHeader, useNoResults, Severity, Skeleton, StatusBadge, StatusBar } from "../components/ui";
+import { Avatar, Await, ControlFilters, Empty, ImagesOnly, Inline, NoResults, PageHeader, useNoResults, Severity, Skeleton, StatusBadge, StatusBar } from "../components/ui";
 import { IconSearch } from "../components/icons";
 import { STATUSES, type ControlHost, type ControlInfo, type Status } from "../lib/types";
 import { ruleScan, useCheckRules } from "./Host";
 import { WaiverPanel } from "../components/waiver";
 import { profileOf, usableProfile, type WaiverHost } from "../lib/waiver";
+import { imagesOnly, useProfile } from "../lib/profile";
 import { STALE_DAYS } from "./Overview";
 
 export function ControlsPage() {
   const { t, lang } = useI18n();
   const state = useAsync(() => api.controls(), []);
   const nothing = useNoResults();
+  const { list, selected } = useProfile();
   const [initial] = useState(() => parseControlsView(location.hash));
   const [q, setQ] = useState(initial.q);
   const [failing, setFailing] = useState(initial.failing);
@@ -67,6 +69,11 @@ export function ControlsPage() {
         {() =>
           nothing ? (
             <NoResults />
+          ) : state.data?.controls.length === 0 && imagesOnly(list, selected) ? (
+            // no host result of the profile now, not only when the profile list (reloaded every few minutes) was fetched
+            <Empty>
+              <ImagesOnly text={t("controls.imagesOnly")} />
+            </Empty>
           ) : rows.length === 0 ? (
             <Empty>{t("controls.noMatch")}</Empty>
           ) : (

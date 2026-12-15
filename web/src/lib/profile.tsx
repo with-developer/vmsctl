@@ -1,6 +1,21 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, setProfile } from "./api";
+import { imagesOf } from "./format";
 import type { ProfileList } from "./types";
+
+/**
+ * Whether only container images have results of the profile. The fleet's pages (fix, controls, hosts, matrix) count hosts
+ * (ADR 0016), so they have nothing of it to show and point to the Images page instead.
+ */
+export function imagesOnly(list: ProfileList | null, selected: string): boolean {
+  const p = list?.profiles.find((u) => u.id === selected);
+  return !!p && p.hosts > 0 && (p.fleet?.hosts ?? 0) === 0;
+}
+
+/** The profiles other than the selected one that images have results of, with how many: the Images page offers to switch to them. */
+export function imageProfiles(list: ProfileList | null, selected: string): { id: string; images: number }[] {
+  return (list?.profiles ?? []).filter((p) => p.id !== selected && imagesOf(p) > 0).map((p) => ({ id: p.id, images: imagesOf(p) }));
+}
 
 interface ProfileState {
   list: ProfileList | null;

@@ -43,11 +43,16 @@ export function ctitle(c: { title: string; titleKo?: string }, lang: string): st
   return lang === "ko" && c.titleKo ? c.titleKo : c.title;
 }
 
+/** How many container images have results of a profile: its hosts counts the assets of either kind, its fleet the hosts alone. */
+export function imagesOf(p: { hosts: number; fleet?: { hosts: number } }): number {
+  return Math.max(0, p.hosts - (p.fleet?.hosts ?? 0));
+}
+
 /** What a profile of the header's choice was used on, each kind counted as what it is ("2 hosts, 1 image"): an image is not a
  * host (ADR 0016). The answer's hosts counts the images too; fleet.hosts counts the hosts alone. */
 export function profileUse(p: { hosts: number; fleet?: { hosts: number } }, t: (key: string, n?: number) => string): string {
   const hosts = p.fleet?.hosts ?? 0;
-  const images = Math.max(0, p.hosts - hosts);
+  const images = imagesOf(p);
   const parts: string[] = [];
   if (hosts > 0 || images === 0) parts.push(t("profile.hosts", hosts));
   if (images > 0) parts.push(t("profile.images", images));
