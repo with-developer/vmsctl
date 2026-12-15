@@ -27,3 +27,4 @@ Consequences. Don't edit an accepted ADR to change a decision — add a new ADR 
 | [0020](0020-oci-layout-directories.md) | Scanning an OCI layout directory: one flag, read through an os.Root, only regular files (accepted) |
 | [0021](0021-built-in-checks-under-a-pack-control.md) | A built-in check under a policy pack's control shows its rule's fix; amends 0019 (accepted) |
 | [0022](0022-built-in-titles-come-from-the-rules.md) | A built-in control's titles and severity come from the rules, not from a result (accepted) |
+| [0023](0023-waivers-on-the-server.md) | Waivers kept by the fleet server: one asset each, applied as of a time over untouched rows, made by a new `admin` scope (accepted) |
