@@ -39,6 +39,8 @@ var migrationFS embed.FS
 type Store struct {
 	db  *sql.DB
 	now func() time.Time
+	// schema and known are the database's schema version and the latest this vmsctl knows, set by OpenStoreReadOnly.
+	schema, known int
 }
 
 // OpenStore opens (and creates) the database at path and applies the migrations.
@@ -72,6 +74,94 @@ func OpenStore(path string) (*Store, error) {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return s, nil
+}
+
+// ErrSchemaNewer means the database was migrated by a newer vmsctl: this one does not know its tables.
+var ErrSchemaNewer = errors.New("schema newer than this vmsctl knows")
+
+// OpenStoreReadOnly opens an existing database to read it, as it is: no migration runs and its contents and schema
+// are never changed, so a newer vmsctl can read (and back up) the database of the version it is about to replace,
+// which can still open it. (SQLite itself may still write files as any reader does: in WAL mode it makes the -wal and
+// -shm files, and the last connection to close moves the WAL into the database file.)
+// A database whose schema is newer than this vmsctl knows is refused with ErrSchemaNewer; an older one is opened, and
+// SchemaVersion tells. A file that is not a vmsctl server database is refused.
+func OpenStoreReadOnly(path string) (*Store, error) {
+	if path == ":memory:" {
+		return nil, errors.New("an in-memory database has nothing to read")
+	}
+	if err := checkOldTarget(path); err != nil {
+		return nil, err
+	}
+	fi, err := os.Stat(path) //nolint:forbidigo // the server's own database, not the scanned host
+	if err != nil {
+		return nil, err
+	}
+	if fi.Mode().Perm()&0o077 != 0 {
+		return nil, fmt.Errorf("%s can be read by other users (mode %04o): run chmod 600 on it", path, fi.Mode().Perm())
+	}
+	// query_only refuses every change through this connection. The journal mode is not set: a database in WAL mode
+	// stays in it, and setting it would rewrite the header of one that is not. Transactions are deferred, so a reader
+	// never takes the write lock the running server needs.
+	dsn := sqliteURI(path) + "?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=query_only(1)"
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	s := &Store{db: db, now: time.Now}
+	if err := s.readSchema(context.Background()); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return s, nil
+}
+
+// readSchema records the schema version of the database, and refuses one this vmsctl cannot read.
+func (s *Store) readSchema(ctx context.Context) error {
+	known, err := knownSchema()
+	if err != nil {
+		return err
+	}
+	var tables int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'`).Scan(&tables); err != nil {
+		return err
+	}
+	if tables == 0 {
+		return errors.New("not a vmsctl server database (it has no schema_migrations table)")
+	}
+	var have sql.NullInt64
+	if err := s.db.QueryRowContext(ctx, `SELECT MAX(version) FROM schema_migrations`).Scan(&have); err != nil {
+		return err
+	}
+	if !have.Valid {
+		return errors.New("not a vmsctl server database (no migration was recorded)")
+	}
+	if int(have.Int64) > known {
+		return fmt.Errorf("%w: its schema version is %d, and this vmsctl knows up to %d: a newer vmsctl migrated it, so use that version", ErrSchemaNewer, have.Int64, known)
+	}
+	s.schema, s.known = int(have.Int64), known
+	return nil
+}
+
+// SchemaVersion returns the schema version of a database opened with OpenStoreReadOnly, and the latest one this
+// vmsctl knows: the database is older when have < known (a server of this version migrates it when it starts).
+func (s *Store) SchemaVersion() (have, known int) { return s.schema, s.known }
+
+// knownSchema is the latest schema version this vmsctl has a migration for.
+func knownSchema() (int, error) {
+	entries, err := fs.ReadDir(migrationFS, "migrations")
+	if err != nil {
+		return 0, err
+	}
+	latest := 0
+	for _, e := range entries {
+		v, err := migrationVersion(e.Name())
+		if err != nil {
+			return 0, err
+		}
+		latest = max(latest, v)
+	}
+	return latest, nil
 }
 
 // sqliteURI is path as a SQLite URI filename (https://www.sqlite.org/uri.html), so that any file name opens that file:

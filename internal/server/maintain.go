@@ -85,11 +85,41 @@ func (s *Store) Backup(ctx context.Context, path string) error {
 		return err
 	}
 	// The connection takes URI file names, so a plain one that starts with "file:" would be read as a URI.
-	if _, err := s.db.ExecContext(ctx, `VACUUM INTO ?`, sqliteURI(path)); err != nil {
+	if err := s.vacuumInto(ctx, sqliteURI(path)); err != nil {
 		_ = os.Remove(path) //nolint:forbidigo // the empty file this call made
 		return err
 	}
 	return nil
+}
+
+// vacuumInto runs VACUUM INTO uri. SQLite refuses it on a connection with query_only, as OpenStoreReadOnly opens it,
+// although it only reads the database: query_only is lifted for this one statement on the same connection, and set
+// again before the connection is used for anything else. If it cannot be set again, the store is closed.
+func (s *Store) vacuumInto(ctx context.Context, uri string) (err error) {
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	var queryOnly int
+	if err := conn.QueryRowContext(ctx, `PRAGMA query_only`).Scan(&queryOnly); err != nil {
+		return err
+	}
+	if queryOnly != 0 {
+		if _, err := conn.ExecContext(ctx, `PRAGMA query_only = 0`); err != nil {
+			return err
+		}
+		defer func() {
+			if _, onErr := conn.ExecContext(context.WithoutCancel(ctx), `PRAGMA query_only = 1`); onErr != nil {
+				_ = s.db.Close()
+				if err == nil {
+					err = onErr
+				}
+			}
+		}()
+	}
+	_, err = conn.ExecContext(ctx, `VACUUM INTO ?`, uri)
+	return err
 }
 
 // Stats counts what the database holds, for `vmsctl server stats`.

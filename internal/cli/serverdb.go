@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/with-developer/vmsctl/internal/server"
 )
@@ -58,19 +59,25 @@ const (
 	// existingDB refuses it: a command that only reads or changes what a server holds would otherwise make an empty
 	// database at a mistyped --db (or none, in another directory) and answer as if the server had no tokens or hosts.
 	existingDB
+	// readDB refuses it too, and opens the database as it is, without migrating it (#477): a command that only reads
+	// must not upgrade the database under a server of the previous version, nor make "back up before the upgrade"
+	// with the new binary copy an already migrated database. One whose schema is newer than this vmsctl is refused.
+	readDB
 )
 
 // openStore opens the server's database. A file that is not there yet is made only with makeDB, and the command says
 // so with its full path: a token made in a database the server does not read never works, and a relative --db (or
 // none) lands in the current directory, so a new file is often a mistake that would otherwise go unnoticed. With
-// existingDB it is refused before SQLite is reached, so nothing is left behind: no database, -wal or -shm file.
+// existingDB and readDB it is refused before SQLite is reached, so nothing is left behind: no database, -wal or -shm
+// file. makeDB and existingDB migrate the database; readDB opens it as it is (server.OpenStoreReadOnly), refuses one
+// whose schema is newer than this vmsctl and says so on stderr when it is older. A command that only reads uses readDB.
 func openStore(stderr io.Writer, path string, mode dbOpen) (*server.Store, error) {
 	if path == "" { // such as --db "$DB" with DB unset: the path would be the current directory in the messages below
 		return nil, errors.New("--db is empty: pass the server's database file")
 	}
 	_, err := os.Stat(path) //nolint:forbidigo // the server's own database file, not the scanned host (a link counts as its target)
 	fresh := errors.Is(err, fs.ErrNotExist)
-	if fresh && mode == existingDB {
+	if fresh && mode != makeDB {
 		return nil, fmt.Errorf("no database at %s: pass the --db the server runs with (only \"vmsctl server run\" and \"vmsctl server token create\" make a database)", absPath(path))
 	}
 	if fresh {
@@ -78,6 +85,16 @@ func openStore(stderr io.Writer, path string, mode dbOpen) (*server.Store, error
 		if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) { //nolint:forbidigo // the directory of the server's own database
 			return nil, fmt.Errorf("--db %s: the directory %s does not exist: create it first", path, dir)
 		}
+	}
+	if mode == readDB {
+		store, err := server.OpenStoreReadOnly(path)
+		if err != nil {
+			return nil, err
+		}
+		if have, known := store.SchemaVersion(); have < known {
+			fmt.Fprintf(stderr, "vmsctl: %s has schema version %d, older than this vmsctl's %d: it is read as it is, not migrated (\"vmsctl server run\" of this version migrates it)\n", absPath(path), have, known)
+		}
+		return store, nil
 	}
 	store, err := server.OpenStore(path)
 	if err != nil {
@@ -87,6 +104,19 @@ func openStore(stderr io.Writer, path string, mode dbOpen) (*server.Store, error
 		fmt.Fprintf(stderr, "vmsctl: made a new database %s: give every vmsctl server command of this server the same --db\n", absPath(path))
 	}
 	return store, nil
+}
+
+// readErr is the error of a command that reads a database opened with readDB: one that failed on a database older than
+// this vmsctl, for a table or column it does not have yet, says to upgrade the server first.
+func readErr(store *server.Store, err error) error {
+	if err == nil {
+		return nil
+	}
+	missing := strings.Contains(err.Error(), "no such table") || strings.Contains(err.Error(), "no such column")
+	if have, known := store.SchemaVersion(); missing && have < known {
+		return fmt.Errorf("the database has schema version %d and this vmsctl reads version %d (%w): upgrade the server first (\"vmsctl server run\" of this version migrates the database when it starts; back it up before)", have, known, err)
+	}
+	return err
 }
 
 // absPath is path made absolute for a message, or path itself if that fails.
