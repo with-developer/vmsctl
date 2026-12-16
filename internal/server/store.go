@@ -43,6 +43,9 @@ type Store struct {
 	schema, known int
 	// made is true when OpenStore made the database: the file held none yet.
 	made bool
+	// scanIDMark says the schema keeps the highest scan ID ever given (migration 0011, ADR 0024): ingest gives a new scan
+	// the next one. Without it (a database left at an older schema by a test) SQLite picks the ID, as before.
+	scanIDMark bool
 }
 
 // OpenStore opens (and creates) the database at path and applies the migrations: it sets a server up. A file that is
@@ -402,6 +405,7 @@ func (s *Store) migrateTo(ctx context.Context, last int) error {
 		names = append(names, e.Name())
 	}
 	sort.Strings(names)
+	applied := false
 	for _, name := range names {
 		version, err := migrationVersion(name)
 		if err != nil {
@@ -424,7 +428,21 @@ func (s *Store) migrateTo(ctx context.Context, last int) error {
 		if err := s.applyMigration(ctx, conn, version, string(body)); err != nil {
 			return fmt.Errorf("migration %s: %w", name, err)
 		}
+		applied = true
 	}
+	if applied {
+		// A migration that rebuilt a table wrote all of it to the write-ahead log, which keeps the size it grew to: give
+		// the space back. Only space: the migrations are committed, so a failure (or a reader in another process that
+		// keeps the log in use) does not fail the start.
+		var busy, logged, moved int
+		_ = conn.QueryRowContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`).Scan(&busy, &logged, &moved)
+	}
+	// What the schema is after the migrations decides how ingest numbers scans.
+	var mark int
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'scan_id_mark'`).Scan(&mark); err != nil {
+		return err
+	}
+	s.scanIDMark = mark > 0
 	return nil
 }
 
@@ -672,9 +690,17 @@ func (s *Store) IngestScan(ctx context.Context, cred *Credential, res *engine.Re
 	if img := res.Scan.Target.Image; img != nil {
 		imageRef, imageDigest = img.Ref, img.Digest // bounded by checkLimits
 	}
-	r, err := tx.ExecContext(ctx,
-		`INSERT INTO scans (host_row, received_at, scan_id, started_at, schema_version, tool_version, digest, doc, pubkey, signature, packs, image_ref, image_digest) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		 ON CONFLICT (host_row, scan_id) DO NOTHING`,
+	// A new scan gets the ID after the highest ever given (ADR 0024), never one of a deleted scan; a retry that the
+	// conflict turns into nothing inserts no row, so the trigger does not raise the mark and no ID is used up.
+	insScan := `INSERT INTO scans (id, host_row, received_at, scan_id, started_at, schema_version, tool_version, digest, doc, pubkey, signature, packs, image_ref, image_digest)
+		VALUES ((SELECT last + 1 FROM scan_id_mark), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (host_row, scan_id) DO NOTHING`
+	if !s.scanIDMark {
+		insScan = `INSERT INTO scans (host_row, received_at, scan_id, started_at, schema_version, tool_version, digest, doc, pubkey, signature, packs, image_ref, image_digest)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (host_row, scan_id) DO NOTHING`
+	}
+	r, err := tx.ExecContext(ctx, insScan,
 		hostRow, received, res.Scan.ID, res.Scan.StartedAt, res.SchemaVersion, res.Scan.Tool.Version, digest, gz.Bytes(), in.key, in.sig, packsJSON(res.Scan.Packs), imageRef, imageDigest)
 	if err != nil {
 		return nil, err

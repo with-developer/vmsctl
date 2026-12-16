@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -70,8 +71,9 @@ func deleteHost(t *testing.T, store *Store, id int64) {
 	}
 }
 
-// dump is every row of every table (but the record of the migrations), and the schema of everything but hosts, as text.
-func dump(t *testing.T, store *Store) map[string]string {
+// dump is every row of every table (but the record of the migrations), the schema of everything but the tables a
+// migration rebuilt, and the columns of those, as text.
+func dump(t *testing.T, store *Store, rebuilt ...string) map[string]string {
 	t.Helper()
 	out := map[string]string{}
 	var tables []string
@@ -84,8 +86,8 @@ func dump(t *testing.T, store *Store) map[string]string {
 		if err := rs.Scan(&typ, &name, &sql); err != nil {
 			t.Fatal(err)
 		}
-		// hosts is the table rebuilt: its columns are compared below; the other two change by design.
-		if name != "hosts" && name != "schema_migrations" && name != "sqlite_sequence" {
+		// The tables rebuilt are compared by their columns below; the other two change by design.
+		if !slices.Contains(rebuilt, name) && name != "schema_migrations" && name != "sqlite_sequence" {
 			out["schema "+typ+" "+name] = sql
 		}
 		if typ == "table" && name != "schema_migrations" && name != "sqlite_sequence" {
@@ -96,21 +98,26 @@ func dump(t *testing.T, store *Store) map[string]string {
 		t.Fatal(err)
 	}
 	_ = rs.Close()
-	cols, err := store.db.Query(`SELECT cid, name, type, "notnull", coalesce(dflt_value, 'NULL'), pk FROM pragma_table_info('hosts')`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var b strings.Builder
-	for cols.Next() {
-		var cid, notnull, pk int
-		var name, typ, dflt string
-		if err := cols.Scan(&cid, &name, &typ, &notnull, &dflt, &pk); err != nil {
+	for _, table := range rebuilt {
+		cols, err := store.db.Query(`SELECT cid, name, type, "notnull", coalesce(dflt_value, 'NULL'), pk FROM pragma_table_info(?)`, table)
+		if err != nil {
 			t.Fatal(err)
 		}
-		fmt.Fprintf(&b, "%d %s %s %d %s %d\n", cid, name, typ, notnull, dflt, pk)
+		var b strings.Builder
+		for cols.Next() {
+			var cid, notnull, pk int
+			var name, typ, dflt string
+			if err := cols.Scan(&cid, &name, &typ, &notnull, &dflt, &pk); err != nil {
+				t.Fatal(err)
+			}
+			fmt.Fprintf(&b, "%d %s %s %d %s %d\n", cid, name, typ, notnull, dflt, pk)
+		}
+		_ = cols.Close()
+		if b.Len() == 0 {
+			t.Fatalf("no table %s", table)
+		}
+		out["columns "+table] = b.String()
 	}
-	_ = cols.Close()
-	out["columns hosts"] = b.String()
 	for _, table := range tables {
 		rows, err := store.db.Query(`SELECT * FROM "` + table + `" ORDER BY rowid`)
 		if err != nil {
@@ -138,27 +145,55 @@ func dump(t *testing.T, store *Store) map[string]string {
 	return out
 }
 
-func hostSequence(t *testing.T, store *Store) int64 {
+// sequence is the highest ID SQLite has given in an AUTOINCREMENT table.
+func sequence(t *testing.T, store *Store, table string) int64 {
 	t.Helper()
 	var seq int64
-	if err := store.db.QueryRow(`SELECT seq FROM sqlite_sequence WHERE name = 'hosts'`).Scan(&seq); err != nil {
+	if err := store.db.QueryRow(`SELECT seq FROM sqlite_sequence WHERE name = ?`, table).Scan(&seq); err != nil {
 		t.Fatal(err)
 	}
 	return seq
 }
 
-// A database of an earlier release, with what its server writes, keeps every row, ID and relation through the
-// rebuild of hosts; from then on no host gets the ID of one deleted before or after the upgrade.
-func TestHostRebuildKeepsEveryRowAndNeverReusesAnID(t *testing.T) {
-	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "old.db")
-	old, err := openStore(path, true, lastVersionWithReusedHostIDs)
-	if err != nil {
-		t.Fatal(err)
+// markObjects is what migration 0011 adds, as dump names it.
+var markObjects = []string{"schema table scan_id_mark", "schema trigger scan_id_mark_raise", "rows scan_id_mark"}
+
+// compareDumps reports what changed from before to after, besides what migration 0011 adds when after has it and before
+// does not.
+func compareDumps(t *testing.T, before, after map[string]string) {
+	t.Helper()
+	for key, want := range before {
+		if got := after[key]; got != want {
+			t.Errorf("%s changed:\nbefore %s\nafter  %s", key, want, got)
+		}
 	}
+	for key := range after {
+		if _, ok := before[key]; !ok && !slices.Contains(markObjects, key) {
+			t.Errorf("%s is new", key)
+		}
+	}
+	for _, key := range markObjects {
+		if _, ok := after[key]; !ok {
+			t.Errorf("%s is missing", key)
+		}
+	}
+}
+
+// scanMark is the highest scan ID ever given, as migration 0011 keeps it.
+func scanMark(t *testing.T, store *Store) int64 {
+	t.Helper()
+	return int64(count(t, store, `SELECT last FROM scan_id_mark`))
+}
+
+// fillOldStore stores what a server of an earlier release writes: three fixture results, a signed host, an image, an agent
+// host with a requested, claimed and finished job, an operator session, ingest, API, operator and bound tokens, and
+// notifier state. It returns a fixture over the store (with its API token) and the ingest token.
+func fillOldStore(t *testing.T, old *Store) (*apiFixture, string) {
+	t.Helper()
+	ctx := context.Background()
 	f := storeFixture(old)
 	ingest := token(t, old, ScopeIngest, "")
-	_ = token(t, old, ScopeAPI, "")
+	f.api = token(t, old, ScopeAPI, "")
 	operatorToken := token(t, old, ScopeOperator, "")
 	agentToken := token(t, old, ScopeIngest, "agent-host")
 	for _, name := range []string{"web-01-old.json", "web-01.json", "db-01.json"} {
@@ -167,7 +202,6 @@ func TestHostRebuildKeepsEveryRowAndNeverReusesAnID(t *testing.T) {
 		}
 		f.clock = f.clock.Add(time.Hour)
 	}
-	// A signed host, an image, and a host with an agent that was asked for a scan and answered.
 	keyPath := filepath.Join(t.TempDir(), "host.key")
 	if _, err := signing.Generate(keyPath); err != nil {
 		t.Fatal(err)
@@ -208,13 +242,26 @@ func TestHostRebuildKeepsEveryRowAndNeverReusesAnID(t *testing.T) {
 	if err := old.setState(ctx, "scans", "cursor"); err != nil {
 		t.Fatal(err)
 	}
+	return f, ingest
+}
+
+// A database of an earlier release, with what its server writes, keeps every row, ID and relation through the
+// rebuild of hosts; from then on no host gets the ID of one deleted before or after the upgrade.
+func TestHostRebuildKeepsEveryRowAndNeverReusesAnID(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "old.db")
+	old, err := openStore(path, true, lastVersionWithReusedHostIDs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, ingest := fillOldStore(t, old)
 	// The host with the highest ID is deleted before the upgrade: with the old schema its ID would go to the next host.
 	gone := addHost(t, f, ingest, "gone")
 	deleteHost(t, old, gone)
 	if remaining := int64(count(t, old, `SELECT max(id) FROM hosts`)); remaining >= gone {
 		t.Fatalf("the deleted host %d is not the highest (%d remain)", gone, remaining)
 	}
-	before := dump(t, old)
+	before := dump(t, old, "hosts")
 	if err := old.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -225,17 +272,8 @@ func TestHostRebuildKeepsEveryRowAndNeverReusesAnID(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	after := dump(t, store)
-	for key, want := range before {
-		if got := after[key]; got != want {
-			t.Errorf("%s changed:\nbefore %s\nafter  %s", key, want, got)
-		}
-	}
-	for key := range after {
-		if _, ok := before[key]; !ok {
-			t.Errorf("%s is new", key)
-		}
-	}
+	after := dump(t, store, "hosts")
+	compareDumps(t, before, after)
 	if sql := count(t, store, `SELECT count(*) FROM sqlite_master WHERE name = 'hosts' AND sql LIKE '%AUTOINCREMENT%'`); sql != 1 {
 		t.Error("hosts is not AUTOINCREMENT")
 	}
@@ -245,7 +283,7 @@ func TestHostRebuildKeepsEveryRowAndNeverReusesAnID(t *testing.T) {
 	if n := count(t, store, `SELECT count(*) FROM pragma_foreign_key_check`); n != 0 {
 		t.Errorf("%d rows refer to missing rows", n)
 	}
-	if seq := hostSequence(t, store); seq != gone {
+	if seq := sequence(t, store, "hosts"); seq != gone {
 		t.Errorf("the host sequence is %d, want the ID of the host deleted before the upgrade (%d)", seq, gone)
 	}
 	if _, _, err := store.VerifyAudit(ctx); err != nil {
@@ -367,40 +405,47 @@ func TestHostRebuildOfAnEmptyTableStartsAboveDeletedHosts(t *testing.T) {
 }
 
 // The rebuild of hosts drops the table and renames its copy: the database is still a vmsctl database to every way of
-// opening it (#481), and an earlier release, which knows the migrations only up to lastVersionWithReusedHostIDs, refuses
-// it as newer (#479) rather than as another application's file or not at all.
+// opening it (#481), right after the rebuild and with every migration, and a release that knows only the migrations
+// before its schema refuses it as newer (#479), not as another application's file and not at all.
 func TestHostRebuildKeepsTheDatabaseAVmsctlOne(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "server.db")
-	old, err := openStore(path, true, lastVersionWithReusedHostIDs)
-	if err != nil {
-		t.Fatal(err)
-	}
-	addHost(t, storeFixture(old), token(t, old, ScopeIngest, ""), "a")
-	_ = old.Close()
-	upgraded, err := OpenExistingStore(path)
-	if err != nil {
-		t.Fatalf("the upgrade: %v", err)
-	}
-	if have, _, err := upgraded.checkSchema(ctx, false); err != nil || have <= lastVersionWithReusedHostIDs {
-		t.Fatalf("after the rebuild: schema %d, %v", have, err)
-	}
-	_ = upgraded.Close()
-	for name, open := range map[string]func(string) (*Store, error){"OpenStore": OpenStore, "OpenExistingStore": OpenExistingStore, "OpenStoreReadOnly": OpenStoreReadOnly} {
-		s, err := open(path)
-		if err != nil {
-			t.Errorf("%s refused the rebuilt database: %v", name, err)
-			continue
-		}
-		_ = s.Close()
-	}
-	ro, err := OpenStoreReadOnly(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ro.Close()
-	if _, err := ro.schemaVersionKnowing(ctx, lastVersionWithReusedHostIDs); !errors.Is(err, ErrSchemaNewer) {
-		t.Errorf("an earlier release decided %v, want ErrSchemaNewer", err)
+	for _, last := range []int{lastVersionWithReusedScanIDs, 0} {
+		t.Run(fmt.Sprintf("up to %d", last), func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "server.db")
+			old, err := openStore(path, true, lastVersionWithReusedHostIDs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			addHost(t, storeFixture(old), token(t, old, ScopeIngest, ""), "a")
+			_ = old.Close()
+			upgraded, err := openStore(path, false, last)
+			if err != nil {
+				t.Fatalf("the upgrade: %v", err)
+			}
+			_ = upgraded.Close()
+			ro, err := OpenStoreReadOnly(path)
+			if err != nil {
+				t.Fatalf("OpenStoreReadOnly refused the rebuilt database: %v", err)
+			}
+			have, _ := ro.SchemaVersion()
+			if have <= lastVersionWithReusedHostIDs || last > 0 && have != last {
+				t.Errorf("schema %d after migrating up to %d", have, last)
+			}
+			for earlier := lastVersionWithReusedHostIDs; earlier < have; earlier++ {
+				if _, err := ro.schemaVersionKnowing(ctx, earlier); !errors.Is(err, ErrSchemaNewer) {
+					t.Errorf("a release that knows up to %d decided %v, want ErrSchemaNewer", earlier, err)
+				}
+			}
+			_ = ro.Close()
+			for name, open := range map[string]func(string) (*Store, error){"OpenExistingStore": OpenExistingStore, "OpenStore": OpenStore} {
+				s, err := open(path)
+				if err != nil {
+					t.Errorf("%s refused the rebuilt database: %v", name, err)
+					continue
+				}
+				_ = s.Close()
+			}
+		})
 	}
 }
 
@@ -452,12 +497,12 @@ func TestLoadHostRebuild(t *testing.T) {
 	size := count(t, store, `SELECT page_count * page_size FROM pragma_page_count, pragma_page_size`)
 	rows := count(t, store, `SELECT (SELECT count(*) FROM scans) + (SELECT count(*) FROM scan_controls) + (SELECT count(*) FROM scan_checks)`)
 	begin := time.Now()
-	if err := store.migrateTo(ctx, 0); err != nil {
+	if err := store.migrateTo(ctx, lastVersionWithReusedScanIDs); err != nil {
 		t.Fatal(err)
 	}
 	t.Logf("rebuilt hosts of %d hosts, %d scans (%d rows with the derived ones, %d MiB) in %s", count(t, store, `SELECT count(*) FROM hosts`),
 		count(t, store, `SELECT count(*) FROM scans`), rows, size>>20, time.Since(begin).Round(time.Millisecond))
-	if seq := hostSequence(t, store); seq != highest {
+	if seq := sequence(t, store, "hosts"); seq != highest {
 		t.Errorf("the host sequence is %d, want %d", seq, highest)
 	}
 }
@@ -517,4 +562,351 @@ func TestMigrationAppliedMeanwhileIsSkipped(t *testing.T) {
 	if n := count(t, f.store, `SELECT count(*) FROM hosts`); n != hosts {
 		t.Errorf("an applied migration ran again: %d hosts, want %d", n, hosts)
 	}
+}
+
+// lastVersionWithReusedScanIDs is the schema of the releases whose scans table gave the IDs of a deleted host's scans to
+// the next scans.
+const lastVersionWithReusedScanIDs = 10
+
+// maxScan is the highest scan ID, of one host or (0) of every host.
+func maxScan(t *testing.T, store *Store, host int64) int64 {
+	t.Helper()
+	return int64(count(t, store, fmt.Sprintf(`SELECT coalesce(max(id), 0) FROM scans WHERE %d IN (0, host_row)`, host)))
+}
+
+// A database of an earlier release, with what its server writes, keeps every row, ID and relation through migration 0011;
+// from then on no scan gets the ID of one deleted before or after the upgrade, and a link to a deleted scan
+// does not open another.
+func TestScanIDMarkKeepsEveryRowAndNeverReusesAnID(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "old.db")
+	old, err := openStore(path, true, lastVersionWithReusedScanIDs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, ingest := fillOldStore(t, old)
+	// The host with the newest scans is deleted before the upgrade: with the old schema their IDs would go to the next
+	// scans.
+	gone := addHost(t, f, ingest, "gone")
+	if code, out := post(t, f.srv, ingest, hostDoc(t, "gone", "second-gone", 1)); code != http.StatusCreated {
+		t.Fatalf("second result of gone: %d %v", code, out)
+	}
+	goneScan := maxScan(t, old, gone)
+	deleteHost(t, old, gone)
+	if remaining := maxScan(t, old, 0); remaining >= goneScan-1 {
+		t.Fatalf("the deleted scans %d and %d are not the highest (%d remains)", goneScan-1, goneScan, remaining)
+	}
+	before := dump(t, old)
+	if err := old.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// A newer release starts on the database.
+	store, err := OpenStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	after := dump(t, store)
+	compareDumps(t, before, after)
+	if on := count(t, store, `PRAGMA foreign_keys`); on != 1 {
+		t.Error("foreign keys are off after the migration")
+	}
+	if n := count(t, store, `SELECT count(*) FROM pragma_foreign_key_check`); n != 0 {
+		t.Errorf("%d rows refer to missing rows", n)
+	}
+	if fi, err := os.Stat(path + "-wal"); err != nil || fi.Size() != 0 {
+		t.Errorf("the write-ahead log was not emptied after the migration: %v %v", fi.Size(), err)
+	}
+	if mark := scanMark(t, store); mark != goneScan {
+		t.Errorf("the scan mark is %d, want the ID of the newest scan deleted before the upgrade (%d)", mark, goneScan)
+	}
+	if _, _, err := store.VerifyAudit(ctx); err != nil {
+		t.Errorf("the audit chain: %v", err)
+	}
+	if rep, err := store.VerifySignatures(ctx); err != nil || !rep.OK() || rep.Signed != 1 {
+		t.Errorf("stored scans against the audit chain: %+v %v", rep, err)
+	}
+
+	// The control and check rows still belong to their scans: deleting the host with the newest scan deletes them.
+	f = storeFixture(store)
+	f.api = token(t, store, ScopeAPI, "")
+	newest := maxScan(t, store, 0)
+	var newestHost int64
+	if err := store.db.QueryRow(`SELECT host_row FROM scans WHERE id = ?`, newest).Scan(&newestHost); err != nil {
+		t.Fatal(err)
+	}
+	derived := count(t, store, fmt.Sprintf(`SELECT (SELECT count(*) FROM scan_controls WHERE scan_row = %d) + (SELECT count(*) FROM scan_checks WHERE scan_row = %d)`, newest, newest))
+	if derived == 0 {
+		t.Fatal("the newest scan has no control or check rows")
+	}
+	deleteHost(t, store, newestHost)
+	for _, table := range []string{"scan_controls", "scan_checks"} {
+		if n := count(t, store, `SELECT count(*) FROM `+table+` WHERE scan_row NOT IN (SELECT id FROM scans)`); n != 0 {
+			t.Errorf("%d %s rows of deleted scans remain", n, table)
+		}
+	}
+	// The next scan gets an ID above the scans deleted after and before the upgrade, and their links stay dead.
+	next := maxScan(t, store, addHost(t, f, ingest, "new"))
+	if next != goneScan+1 {
+		t.Errorf("the next scan got ID %d, want %d (above %d deleted after and %d before the upgrade)", next, goneScan+1, newest, goneScan)
+	}
+	for _, id := range []int64{newest, goneScan} {
+		if code, _ := f.get(t, f.api, "/api/v1/scans/"+itoa(id)); code != http.StatusNotFound {
+			t.Errorf("the deleted scan %d answers %d", id, code)
+		}
+	}
+	if code, _ := f.get(t, f.api, "/api/v1/scans/"+itoa(next)); code != http.StatusOK {
+		t.Errorf("the new scan %d answers %d", next, code)
+	}
+
+	// Retention and backups work with the mark and its trigger, and a restored backup does not reuse IDs either.
+	f.clock = testNow.Add(48 * time.Hour)
+	if code, out := post(t, f.srv, ingest, hostDoc(t, "new", "second-new", 1)); code != http.StatusCreated {
+		t.Fatalf("second result of new: %d %v", code, out)
+	}
+	store.now = func() time.Time { return testNow.Add(72 * time.Hour) }
+	pruned, err := store.Prune(ctx, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pruned == 0 {
+		t.Error("nothing was pruned")
+	}
+	if hosts, scans := count(t, store, `SELECT count(*) FROM hosts`), count(t, store, `SELECT count(*) FROM scans`); hosts != scans {
+		t.Errorf("%d hosts, %d scans after pruning, want each host's latest", hosts, scans)
+	}
+	if n := count(t, store, `SELECT count(*) FROM pragma_foreign_key_check`); n != 0 {
+		t.Errorf("%d rows refer to missing rows after pruning", n)
+	}
+	last := maxScan(t, store, 0)
+	deleteHost(t, store, hostRow(t, store, "new"))
+	backup := filepath.Join(t.TempDir(), "backup.db")
+	if err := store.Backup(ctx, backup); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := OpenStore(backup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restored.Close()
+	if id := maxScan(t, restored, addHost(t, storeFixture(restored), ingest, "after-restore")); id != last+1 {
+		t.Errorf("the restored database gave scan ID %d, want %d", id, last+1)
+	}
+}
+
+// Every way the newest scans can be deleted: on a new database and on one of the old schema, the next scan gets a new ID.
+// The old schema is checked too, to show what the test would catch.
+func TestScanIDsAreNeverReused(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		version int // 0: every migration
+		reused  bool
+	}{
+		{"old schema", lastVersionWithReusedScanIDs, true},
+		{"new database", 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store, err := openStore(":memory:", true, tc.version)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer store.Close()
+			f := storeFixture(store)
+			ingest := token(t, store, ScopeIngest, "")
+			a := addHost(t, f, ingest, "a")
+			// A retry of a result already stored takes no ID: the next scan gets the one after it.
+			first := maxScan(t, store, a)
+			if code, out := post(t, f.srv, ingest, hostDoc(t, "a", "first-a", 0)); code != http.StatusOK {
+				t.Fatalf("retry: %d %v", code, out)
+			}
+			b := addHost(t, f, ingest, "b")
+			if code, out := post(t, f.srv, ingest, hostDoc(t, "b", "second-b", 1)); code != http.StatusCreated {
+				t.Fatalf("second result of b: %d %v", code, out)
+			}
+			newest := maxScan(t, store, b)
+			if newest != first+2 {
+				t.Errorf("after scan %d and a retry of it the next two scans got up to %d", first, newest)
+			}
+			deleteHost(t, store, b)
+			if code, out := post(t, f.srv, ingest, hostDoc(t, "a", "second-a", 2)); code != http.StatusCreated {
+				t.Fatalf("second result of a: %d %v", code, out)
+			}
+			if got := maxScan(t, store, a); (got <= newest) != tc.reused {
+				t.Errorf("after deleting the scans up to %d the next scan got %d", newest, got)
+			}
+			// With every scan deleted, the next one still gets a new ID.
+			newest = maxScan(t, store, 0)
+			deleteHost(t, store, a)
+			if got := maxScan(t, store, addHost(t, f, ingest, "c")); (got <= newest) != tc.reused {
+				t.Errorf("after deleting every scan up to %d the next scan got %d", newest, got)
+			}
+		})
+	}
+}
+
+// What still holds a scan ID in a database of the old schema, and the number of results received, each set where the scan
+// mark starts.
+func TestScanIDMarkStartsAboveEveryHeldScanID(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name string
+		hold func(t *testing.T, old *Store, f *apiFixture, ingest string) int64 // the ID the sequence must reach
+	}{
+		{"scans deleted after their IDs were given again", func(t *testing.T, old *Store, f *apiFixture, ingest string) int64 {
+			// Two hosts in turn get the IDs after a's scan and are deleted: only the count of ingests remembers the
+			// second.
+			var highest int64
+			for _, name := range []string{"b", "c"} {
+				row := addHost(t, f, ingest, name)
+				if code, out := post(t, f.srv, ingest, hostDoc(t, name, "second-"+name, 1)); code != http.StatusCreated {
+					t.Fatalf("second result of %s: %d %v", name, code, out)
+				}
+				highest = max(highest, maxScan(t, old, row))
+				deleteHost(t, old, row)
+			}
+			if received := int64(count(t, old, `SELECT count(*) FROM audit WHERE action = 'ingest'`)); received <= highest {
+				t.Fatalf("%d results received, the highest ID was %d: nothing was reused", received, highest)
+			}
+			return int64(count(t, old, `SELECT count(*) FROM audit WHERE action = 'ingest'`))
+		}},
+		{"the webhook's cursor", func(t *testing.T, old *Store, _ *apiFixture, _ string) int64 {
+			if err := old.setState(ctx, "scan-cursor", cursor(testNow.Format(stampLayout), 40)); err != nil {
+				t.Fatal(err)
+			}
+			return 40
+		}},
+		{"the latest scan of a silent host", func(t *testing.T, old *Store, _ *apiFixture, _ string) int64 {
+			q := quiet{host: 1, scan: 50, received: testNow.Format(stampLayout)}
+			if err := old.setState(ctx, q.stateName(), q.stateValue()); err != nil {
+				t.Fatal(err)
+			}
+			return 50
+		}},
+		{"a damaged cursor", func(t *testing.T, old *Store, _ *apiFixture, _ string) int64 {
+			if err := old.setState(ctx, "scan-cursor", cursor(testNow.Format(stampLayout), 9223372036854775807)); err != nil {
+				t.Fatal(err)
+			}
+			return int64(count(t, old, `SELECT count(*) FROM audit WHERE action = 'ingest'`))
+		}},
+		{"an agent job's answer", func(t *testing.T, old *Store, _ *apiFixture, _ string) int64 {
+			if _, err := old.db.Exec(`INSERT INTO agent_jobs (host_row, profile, requested_by, created_at, state, scan_row) VALUES (1, 'kisa-2026', 1, ?, 'done', 60)`, testNow.Format(stampLayout)); err != nil {
+				t.Fatal(err)
+			}
+			return 60
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "old.db")
+			old, err := openStore(path, true, lastVersionWithReusedScanIDs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f := storeFixture(old)
+			ingest := token(t, old, ScopeIngest, "")
+			a := addHost(t, f, ingest, "a")
+			want := tc.hold(t, old, f, ingest)
+			if err := old.setState(ctx, "unrelated", "x|99"); err != nil { // not a scan ID
+				t.Fatal(err)
+			}
+			_ = old.Close()
+			store, err := OpenStore(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer store.Close()
+			if mark := scanMark(t, store); mark != want {
+				t.Errorf("the scan mark is %d, want %d", mark, want)
+			}
+			if code, out := post(t, storeFixture(store).srv, ingest, hostDoc(t, "a", "after", 3)); code != http.StatusCreated {
+				t.Fatalf("result after the upgrade: %d %v", code, out)
+			}
+			if got := maxScan(t, store, a); got != want+1 {
+				t.Errorf("the next scan got %d, want %d", got, want+1)
+			}
+		})
+	}
+}
+
+// An insert that does not take its ID from the mark is refused when SQLite would give it an ID given before, and accepted
+// (raising the mark) when the ID is above every ID given: the trigger keeps the mark whatever inserts the scan.
+func TestScanInsertBelowTheMarkIsRefused(t *testing.T) {
+	store, err := OpenStore(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	f := storeFixture(store)
+	ingest := token(t, store, ScopeIngest, "")
+	a := addHost(t, f, ingest, "a")
+	b := addHost(t, f, ingest, "b")
+	given := maxScan(t, store, b)
+	deleteHost(t, store, b)
+	insert := func(id string) error {
+		_, err := store.db.Exec(`INSERT INTO scans (id, host_row, received_at, scan_id, started_at, schema_version, tool_version, digest, doc)
+			VALUES (`+id+`, ?, ?, ?, ?, 1, 'x', 'd', x'00')`, a, testNow.Format(stampLayout), "raw-"+id, testNow.Format(stampLayout))
+		return err
+	}
+	// No ID: SQLite gives the highest remaining plus one, the ID of b's scan.
+	for _, id := range []string{"NULL", itoa(given)} {
+		if err := insert(id); err == nil || !strings.Contains(err.Error(), "scan ID already given") {
+			t.Errorf("an insert with ID %s was not refused: %v", id, err)
+		}
+	}
+	if mark := scanMark(t, store); mark != given {
+		t.Errorf("a refused insert moved the mark to %d, want %d", mark, given)
+	}
+	if err := insert(itoa(given + 5)); err != nil {
+		t.Fatalf("an ID above the mark was refused: %v", err)
+	}
+	if mark := scanMark(t, store); mark != given+5 {
+		t.Errorf("the mark is %d after an insert of %d", mark, given+5)
+	}
+	// The highest scan is the latest: an insert that names no ID gets one above the mark, and is accepted.
+	if err := insert("NULL"); err != nil {
+		t.Fatalf("an insert above the mark was refused: %v", err)
+	}
+	if mark := scanMark(t, store); mark != given+6 {
+		t.Errorf("the mark is %d, want %d", mark, given+6)
+	}
+	if got := maxScan(t, store, addHost(t, f, ingest, "c")); got != given+7 {
+		t.Errorf("ingest gave %d after the raw inserts, want %d", got, given+7)
+	}
+}
+
+// TestLoadScanIDMark times migration 0011 on a database of the previous schema with the fleet of TestLoadReadAPI, and
+// the ingest of that fleet before and after it. It does not run unless asked: it is a measurement.
+//
+//	VMSCTL_LOAD_HOSTS=2000 go test ./internal/server -run TestLoadScanIDMark -v -timeout 30m
+func TestLoadScanIDMark(t *testing.T) {
+	if os.Getenv("VMSCTL_LOAD_HOSTS") == "" {
+		t.Skip("set VMSCTL_LOAD_HOSTS to measure")
+	}
+	hosts, scans := loadSize(t)
+	t.Log("schema 10:")
+	_, store := loadFleet(t, hosts, scans, lastVersionWithReusedScanIDs)
+	ctx := context.Background()
+	// The host with the newest scan is deleted, so the mark has to come from the audit.
+	newest := maxScan(t, store, 0)
+	var host int64
+	if err := store.db.QueryRow(`SELECT host_row FROM scans WHERE id = ?`, newest).Scan(&host); err != nil {
+		t.Fatal(err)
+	}
+	deleteHost(t, store, host)
+	size := count(t, store, `SELECT page_count * page_size FROM pragma_page_count, pragma_page_size`)
+	// The runner checks the foreign keys before and after every migration: most of the time, as the statements copy nothing.
+	begin := time.Now()
+	_ = count(t, store, `SELECT count(*) FROM pragma_foreign_key_check`)
+	check := time.Since(begin)
+	begin = time.Now()
+	if err := store.migrateTo(ctx, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("migration 0011 on %d scans (%d MiB) took %s; one foreign key check takes %s", count(t, store, `SELECT count(*) FROM scans`), size>>20,
+		time.Since(begin).Round(time.Millisecond), check.Round(time.Millisecond))
+	if mark := scanMark(t, store); mark != newest {
+		t.Errorf("the scan mark is %d, want %d", mark, newest)
+	}
+	t.Log("schema 11:")
+	loadFleet(t, hosts, scans, 0)
 }
