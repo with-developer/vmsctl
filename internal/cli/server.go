@@ -202,14 +202,14 @@ host by --host: it can only send results of that host, and its host ID is pinned
 		Short: "List tokens",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			store, err := openStore(cmd.ErrOrStderr(), *dbPath, existingDB)
+			store, err := openStore(cmd.ErrOrStderr(), *dbPath, readDB)
 			if err != nil {
 				return err
 			}
 			defer store.Close()
 			creds, err := store.ListCredentials(cmd.Context())
 			if err != nil {
-				return err
+				return readErr(store, err)
 			}
 			tw := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
 			fmt.Fprintln(tw, "ID\tSCOPE\tNAME\tPREFIX\tHOST\tLAST USED\tSTATE")
@@ -267,19 +267,19 @@ func newServerVerifyCommand(dbPath *string) *cobra.Command {
 it elsewhere, and a later run shows whether history was changed or cut off.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			store, err := openStore(cmd.ErrOrStderr(), *dbPath, existingDB)
+			store, err := openStore(cmd.ErrOrStderr(), *dbPath, readDB)
 			if err != nil {
 				return err
 			}
 			defer store.Close()
 			rows, last, err := store.VerifyAudit(context.WithoutCancel(cmd.Context()))
 			if err != nil {
-				return err
+				return readErr(store, err)
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "audit chain OK: %d rows, last hash %s\n", rows, last)
 			rep, err := store.VerifySignatures(cmd.Context())
 			if err != nil {
-				return err
+				return readErr(store, err)
 			}
 			if !rep.OK() {
 				var problems []string
@@ -418,10 +418,11 @@ func newServerBackupCommand(dbPath *string) *cobra.Command {
 		Short: "Write a consistent copy of the database (safe while the server runs)",
 		Long: `Backup writes a copy of the database to FILE, which must not exist yet, readable by you only.
 It uses SQLite's online copy, so the server can keep running. To restore, stop the server and put the
-copy where --db points.`,
+copy where --db points. The database is copied as it is, never migrated: a backup taken with a newer
+vmsctl before an upgrade keeps the schema of the version it replaces, which can still open it.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			store, err := openStore(cmd.ErrOrStderr(), *dbPath, existingDB)
+			store, err := openStore(cmd.ErrOrStderr(), *dbPath, readDB)
 			if err != nil {
 				return err
 			}
@@ -441,14 +442,14 @@ func newServerStatsCommand(dbPath *string) *cobra.Command {
 		Short: "Show what the database holds",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			store, err := openStore(cmd.ErrOrStderr(), *dbPath, existingDB)
+			store, err := openStore(cmd.ErrOrStderr(), *dbPath, readDB)
 			if err != nil {
 				return err
 			}
 			defer store.Close()
 			st, err := store.Stats(cmd.Context())
 			if err != nil {
-				return err
+				return readErr(store, err)
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "hosts: %d\nscans: %d (%s to %s)\nactive tokens: %d\n", st.Hosts, st.Scans, orDash(st.Oldest), orDash(st.Newest), st.Credentials)
 			return nil
@@ -463,14 +464,14 @@ func newServerHostCommand(dbPath *string) *cobra.Command {
 		Short: "List the hosts the server knows",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			store, err := openStore(cmd.ErrOrStderr(), *dbPath, existingDB)
+			store, err := openStore(cmd.ErrOrStderr(), *dbPath, readDB)
 			if err != nil {
 				return err
 			}
 			defer store.Close()
 			hosts, err := store.HostList(cmd.Context())
 			if err != nil {
-				return err
+				return readErr(store, err)
 			}
 			tw := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
 			fmt.Fprintln(tw, "ID\tNAME\tHOST ID\tLAST SCAN\tKEY")

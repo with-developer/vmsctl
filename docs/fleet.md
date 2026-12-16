@@ -364,7 +364,12 @@ ENTRYPOINT ["/vmsctl", "server", "run", "--db", "/data/vmsctl.db", "--listen", "
 `--db`. The server deletes scans older than `--retention` (400 days by default, `0` keeps everything)
 once a day, and always keeps the latest scan of every host; `vmsctl server prune --older-than 9600h`
 does it once, and `vmsctl server stats` shows what the database holds. Upgrading is replacing the
-binary: the schema migrates when the server starts.
+binary: the schema migrates when the server starts. Back up before an upgrade, with the binary you replace
+or the new one: `backup`, `stats`, `token list`, `host list` and `verify` only read, and open the database
+as it is, without migrating it, so a backup taken with the new binary keeps the old schema, which the
+version you replace can still open. They refuse a database that a newer vmsctl has migrated (exit 2). The
+commands that change the database (`token create` and `revoke`, `prune`, `host delete` and `reset-key`)
+migrate it first, as the server does.
 
 **Size.** One SQLite file holds the fleet. With 2,000 hosts scanned daily for a week (14,000 results, about 850 MiB of JSON), each page of the dashboard answers in under half a second on a laptop (v0.58; measure your own with `VMSCTL_LOAD_HOSTS=2000 go test ./internal/server -run TestLoadReadAPI -v` in a checkout). The time grows with the number of hosts; a longer history adds little (four weeks instead of one: the same for most pages, the overview and a control's page up to half again as long).
 
