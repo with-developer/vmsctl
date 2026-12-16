@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	_ "modernc.org/sqlite"
 )
@@ -264,5 +266,47 @@ func TestServerReadCommandsRefuseANewerSchema(t *testing.T) {
 	defer raw.Close()
 	if err := raw.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE name = 'schema_migrations'`).Scan(&n); err != nil || n != 0 {
 		t.Errorf("the other database was given a schema_migrations table: %d %v", n, err)
+	}
+}
+
+// A database a newer vmsctl migrated is refused by "server run" and by the commands that change the database (#479),
+// with exit 2 and the message the commands that only read give, before anything is written: going back to an earlier
+// release must not have it write to tables it does not know.
+func TestServerWriteCommandsRefuseANewerSchema(t *testing.T) {
+	latest := latestSchema(t)
+	commands := [][]string{
+		{"run", "--listen", "127.0.0.1:0", "--plain-http"},
+		{"token", "create", "--name", "web-02", "--host", "web-02"},
+		{"token", "revoke", "1"},
+		{"prune", "--older-than", "1h"},
+		{"host", "delete", "1", "--yes"},
+		{"host", "reset-key", "1"},
+	}
+	for _, args := range commands {
+		t.Run(strings.Join(args[:2], " "), func(t *testing.T) {
+			dir := t.TempDir()
+			db := filepath.Join(dir, "new.db")
+			schemaDB(t, db, latest)
+			raw, err := sql.Open("sqlite", "file:"+db)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := raw.Exec(`INSERT INTO schema_migrations (version, applied_at) VALUES (?, '2027-01-01T00:00:00.000000000Z')`, latest+1); err != nil {
+				t.Fatal(err)
+			}
+			_ = raw.Close()
+			before := dbContents(t, db)
+			// A server that started anyway is stopped here, so that the test fails instead of hanging.
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+			code, out, stderr := run(ctx, t, append(append([]string{"server"}, args...), "--db", db)...)
+			want := fmt.Sprintf("its schema version is %d, and this vmsctl knows up to %d: a newer vmsctl migrated it, so use that version", latest+1, latest)
+			if code != ExitError || out != "" || !strings.Contains(stderr, want) {
+				t.Errorf("%d %q %q", code, out, stderr)
+			}
+			if after := dbContents(t, db); after != before {
+				t.Errorf("the database changed:\nbefore %s\nafter %s", before, after)
+			}
+		})
 	}
 }

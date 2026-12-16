@@ -43,7 +43,8 @@ type Store struct {
 	schema, known int
 }
 
-// OpenStore opens (and creates) the database at path and applies the migrations.
+// OpenStore opens (and creates) the database at path and applies the migrations. A database whose schema is newer than
+// this vmsctl knows is refused with ErrSchemaNewer, and left as it is.
 // path ":memory:" gives a private in-memory database, for tests.
 func OpenStore(path string) (*Store, error) {
 	if path != ":memory:" {
@@ -58,9 +59,6 @@ func OpenStore(path string) (*Store, error) {
 	// line share the file, and a transaction that reads and then writes must not fail
 	// halfway on another process's commit.
 	dsn := sqliteURI(path) + "?_txlock=immediate&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)"
-	if path != ":memory:" {
-		dsn += "&_pragma=journal_mode(WAL)"
-	}
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
@@ -69,7 +67,27 @@ func OpenStore(path string) (*Store, error) {
 	// makes an in-memory database one database.
 	db.SetMaxOpenConns(1)
 	s := &Store{db: db, now: time.Now}
-	if err := s.migrate(context.Background()); err != nil {
+	ctx := context.Background()
+	// A database a newer vmsctl migrated is refused before anything is written (#479): this vmsctl does not know its
+	// tables, constraints or triggers, so it must not serve or change it, as happens after going back to an earlier
+	// release. One older than this vmsctl, or a new one, is migrated. The journal mode is set only after this check:
+	// setting it rewrites the header of a database that is not in WAL mode yet, such as a restored backup.
+	if _, _, err := s.schemaVersions(ctx); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	if path != ":memory:" {
+		if _, err := db.ExecContext(ctx, `PRAGMA journal_mode=WAL`); err != nil { // kept in the file: it holds for every connection
+			_ = db.Close()
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+	}
+	if err := s.migrate(ctx); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	// Again after the migrations: a newer vmsctl may have migrated the database since the check above.
+	if _, _, err := s.schemaVersions(ctx); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
@@ -83,8 +101,8 @@ var ErrSchemaNewer = errors.New("schema newer than this vmsctl knows")
 // are never changed, so a newer vmsctl can read (and back up) the database of the version it is about to replace,
 // which can still open it. (SQLite itself may still write files as any reader does: in WAL mode it makes the -wal and
 // -shm files, and the last connection to close moves the WAL into the database file.)
-// A database whose schema is newer than this vmsctl knows is refused with ErrSchemaNewer; an older one is opened, and
-// SchemaVersion tells. A file that is not a vmsctl server database is refused.
+// A database whose schema is newer than this vmsctl knows is refused with ErrSchemaNewer, as OpenStore refuses it; an
+// older one is opened, and SchemaVersion tells. A file that is not a vmsctl server database is refused.
 func OpenStoreReadOnly(path string) (*Store, error) {
 	if path == ":memory:" {
 		return nil, errors.New("an in-memory database has nothing to read")
@@ -118,29 +136,45 @@ func OpenStoreReadOnly(path string) (*Store, error) {
 
 // readSchema records the schema version of the database, and refuses one this vmsctl cannot read.
 func (s *Store) readSchema(ctx context.Context) error {
-	known, err := knownSchema()
-	if err != nil {
+	have, known, err := s.schemaVersions(ctx)
+	switch {
+	case err != nil:
 		return err
+	case have < 0:
+		return errors.New("not a vmsctl server database (it has no schema_migrations table)")
+	case have == 0:
+		return errors.New("not a vmsctl server database (no migration was recorded)")
+	}
+	s.schema, s.known = have, known
+	return nil
+}
+
+// schemaVersions returns the schema version of the database and the latest one this vmsctl knows, and refuses a
+// database whose schema is newer with ErrSchemaNewer: both opening it to read and opening it to migrate do. have is -1
+// when the database has no schema_migrations table, and 0 when it has one but no migration was recorded. It only reads.
+func (s *Store) schemaVersions(ctx context.Context) (have, known int, err error) {
+	known, err = knownSchema()
+	if err != nil {
+		return 0, 0, err
 	}
 	var tables int
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'`).Scan(&tables); err != nil {
-		return err
+		return 0, 0, err
 	}
 	if tables == 0 {
-		return errors.New("not a vmsctl server database (it has no schema_migrations table)")
+		return -1, known, nil
 	}
-	var have sql.NullInt64
-	if err := s.db.QueryRowContext(ctx, `SELECT MAX(version) FROM schema_migrations`).Scan(&have); err != nil {
-		return err
+	var v sql.NullInt64
+	if err := s.db.QueryRowContext(ctx, `SELECT MAX(version) FROM schema_migrations`).Scan(&v); err != nil {
+		return 0, 0, err
 	}
-	if !have.Valid {
-		return errors.New("not a vmsctl server database (no migration was recorded)")
+	if !v.Valid {
+		return 0, known, nil
 	}
-	if int(have.Int64) > known {
-		return fmt.Errorf("%w: its schema version is %d, and this vmsctl knows up to %d: a newer vmsctl migrated it, so use that version", ErrSchemaNewer, have.Int64, known)
+	if int(v.Int64) > known {
+		return 0, 0, fmt.Errorf("%w: its schema version is %d, and this vmsctl knows up to %d: a newer vmsctl migrated it, so use that version", ErrSchemaNewer, v.Int64, known)
 	}
-	s.schema, s.known = int(have.Int64), known
-	return nil
+	return int(v.Int64), known, nil
 }
 
 // SchemaVersion returns the schema version of a database opened with OpenStoreReadOnly, and the latest one this

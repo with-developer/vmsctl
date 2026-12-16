@@ -112,8 +112,9 @@ host sent, and a later 1.x release may apply waivers registered on the server, s
 `FAIL` reads `WAIVED` there. `GET /api/v1/scans/{id}` always returns the document the host sent, unchanged.
 
 The server's database is migrated by a newer release when it starts. Going back to an older release with the same
-database is not supported: keep a copy (`vmsctl server backup`) before an upgrade. The tables themselves are not an
-interface: read the API.
+database is not supported: a 1.x server refuses to start with a database that a newer release has migrated (exit 2),
+and its other server commands refuse it too, so keep a copy (`vmsctl server backup`) before an upgrade, and restore it
+to go back. The tables themselves are not an interface: read the API.
 
 ### Check, control and profile IDs
 
