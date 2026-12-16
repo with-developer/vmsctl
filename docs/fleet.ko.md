@@ -1,4 +1,4 @@
-<!-- translated from docs/fleet.md @ 7778e5f -->
+<!-- translated from docs/fleet.md @ b93b77f -->
 # 서버로 모아 보기
 
 > 설계는 [ADR 0010](adr/0010-fleet-server-and-dashboard.md)에 있습니다. 호스트가 결과를 보내고, 서버가 저장해 두었다가 조회
@@ -401,8 +401,10 @@ ENTRYPOINT ["/vmsctl", "server", "run", "--db", "/data/vmsctl.db", "--listen", "
 자동으로 올립니다. 업그레이드 전에는 백업을 해 두세요. 바꾸기 전 바이너리로 해도, 새 바이너리로 해도 됩니다:
 `backup`, `stats`, `token list`, `host list`, `verify`는 읽기만 하는 명령이라 데이터베이스를 있는 그대로 열고
 스키마를 올리지 않습니다. 그래서 새 바이너리로 만든 백업도 이전 스키마 그대로이고, 바꾸기 전 버전이 열 수 있습니다.
-더 새로운 vmsctl이 스키마를 올린 데이터베이스는 열지 않습니다(종료 코드 2). 데이터베이스를 바꾸는 명령(`token
-create`와 `revoke`, `prune`, `host delete`와 `reset-key`)은 서버처럼 먼저 스키마를 올립니다.
+데이터베이스를 바꾸는 명령(`token create`와 `revoke`, `prune`, `host delete`와 `reset-key`)은 서버처럼 먼저
+스키마를 올립니다. `run`을 포함해 데이터베이스를 여는 서버 명령은 모두, 더 새로운 vmsctl이 스키마를 올린
+데이터베이스를 건드리지 않고 거부합니다(종료 코드 2). 이전 릴리스로 되돌리려면 서버를 멈추고 업그레이드 전에 만든
+백업을 복원하세요.
 
 **규모.** 서버 데이터는 SQLite 파일 하나에 들어갑니다. 호스트 2,000대를 일주일 동안 매일 점검한 결과(14,000건, JSON으로 약 850 MiB)로 노트북에서 재 보면 대시보드의 화면마다 0.5초 안에 응답합니다(v0.58 기준. 소스에서 `VMSCTL_LOAD_HOSTS=2000 go test ./internal/server -run TestLoadReadAPI -v`로 직접 잴 수 있습니다). 응답 시간은 주로 호스트 수에 따라 늘어나고, 이력이 길어지는 영향은 작습니다(일주일 대신 4주: 대부분의 화면은 그대로이고, 개요와 점검 항목 상세가 최대 1.5배 정도 걸립니다).
 
