@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import page from "../index.html?raw";
 import script from "../public/theme.js?raw";
+import { isDark, watchSystemTheme } from "./lib/theme";
 
 // Runs public/theme.js against a page with the given storage and returns the theme it set on <html>.
 function run(storage: { getItem(key: string): string | null }): string | undefined {
@@ -41,5 +42,48 @@ describe("the saved theme", () => {
     expect(head).toMatch(/<script src="\/theme\.js"><\/script>/);
     // The server's Content-Security-Policy (script-src 'self') forbids inline scripts.
     expect(page).not.toMatch(/<script(?![^>]*\bsrc=)[^>]*>/);
+  });
+});
+
+describe("the live system theme", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  function setup() {
+    const root = { dataset: {} as Record<string, string> };
+    const media = Object.assign(new EventTarget(), { matches: false });
+    const query = vi.fn(() => media);
+    vi.stubGlobal("document", { documentElement: root });
+    vi.stubGlobal("matchMedia", query);
+    const change = (dark: boolean) => {
+      media.matches = dark;
+      media.dispatchEvent(new Event("change"));
+    };
+    return { root, query, change };
+  }
+
+  it("resyncs on subscribe, follows both changes, and cleans up", () => {
+    const { change, query } = setup();
+    expect(isDark()).toBe(false);
+    change(true); // a switch between the initial render and effect
+    const setDark = vi.fn();
+    const stop = watchSystemTheme(setDark);
+    change(false);
+    change(true);
+    stop();
+    change(false);
+    expect(setDark.mock.calls).toEqual([[true], [false], [true]]);
+    expect(query).toHaveBeenCalledWith("(prefers-color-scheme: dark)");
+  });
+
+  it("keeps the user's explicit choice, even if made after subscribing", () => {
+    const { root, change } = setup();
+    const setDark = vi.fn();
+    const stop = watchSystemTheme(setDark);
+    root.dataset.theme = "dark";
+    change(true);
+    change(false);
+    expect(isDark()).toBe(true);
+    expect(setDark.mock.calls).toEqual([[false]]);
+    stop();
   });
 });
