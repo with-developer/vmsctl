@@ -460,7 +460,8 @@ vmsctl server host delete --db server.db 4 --yes
 
 A known host name never gets a second host ID: a machine that was re-installed (its host ID changed) is
 refused, and the answer says so. Delete the old host (and everything received from it, so make a
-backup first) and the machine can start again under the same name. Deletions are audited.
+backup first) and the machine can start again under the same name. Deletions are audited. The number a host
+is listed with is never given to another host, not even after the host is deleted.
 
 ## Tokens
 

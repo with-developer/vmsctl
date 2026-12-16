@@ -50,7 +50,7 @@ type Store struct {
 // application is refused and left as it is. A database whose schema is newer than this vmsctl knows is refused with
 // ErrSchemaNewer, and left as it is.
 // path ":memory:" gives a private in-memory database, for tests.
-func OpenStore(path string) (*Store, error) { return openStore(path, true) }
+func OpenStore(path string) (*Store, error) { return openStore(path, true, 0) }
 
 // OpenExistingStore opens the vmsctl server database at path to change it, and applies the migrations as OpenStore
 // does. It makes nothing: a file that is not there, or that is not a vmsctl server database (even an empty one), is
@@ -59,12 +59,12 @@ func OpenExistingStore(path string) (*Store, error) {
 	if path == ":memory:" {
 		return nil, errors.New("an in-memory database is never an existing one")
 	}
-	return openStore(path, false)
+	return openStore(path, false, 0)
 }
 
 // openStore opens the database at path to change it; mayMake says whether a file with no vmsctl database in it yet may
-// be made one.
-func openStore(path string, mayMake bool) (*Store, error) {
+// be made one. It applies the migrations up to version last (0: all of them; the tests set up older databases).
+func openStore(path string, mayMake bool, last int) (*Store, error) {
 	if path != ":memory:" {
 		if err := checkOldTarget(path); err != nil {
 			return nil, err
@@ -104,7 +104,7 @@ func openStore(path string, mayMake bool) (*Store, error) {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
 	}
-	if err := s.migrate(ctx); err != nil {
+	if err := s.migrateTo(ctx, last); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
@@ -169,8 +169,9 @@ func (s *Store) checkSchema(ctx context.Context, mayMake bool) (have, known int,
 		return 0, 0, err
 	}
 	if have > 0 {
-		// The tables of the first migration, which no later one drops: another application may keep its own
-		// schema_migrations table, with the same columns.
+		// The tables of the first migration, which every vmsctl database has: another application may keep its own
+		// schema_migrations table, with the same columns. A later migration may rebuild one of them (0010 drops hosts
+		// and renames its copy to hosts), but within its transaction: a committed database always has all three.
 		var core int
 		if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('hosts', 'scans', 'audit')`).Scan(&core); err != nil {
 			return 0, 0, err
@@ -213,33 +214,43 @@ func (s *Store) schemaVersions(ctx context.Context) (have, known int, err error)
 	if err != nil {
 		return 0, 0, err
 	}
-	var tables int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'`).Scan(&tables); err != nil {
+	have, err = s.schemaVersionKnowing(ctx, known)
+	if err != nil {
 		return 0, 0, err
 	}
+	return have, known, nil
+}
+
+// schemaVersionKnowing is schemaVersions for a vmsctl that knows the migrations up to version known: the tests ask what
+// an earlier release decides.
+func (s *Store) schemaVersionKnowing(ctx context.Context, known int) (have int, err error) {
+	var tables int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'`).Scan(&tables); err != nil {
+		return 0, err
+	}
 	if tables == 0 {
-		return -1, known, nil
+		return -1, nil
 	}
 	// Other migration tools name their table schema_migrations too, without applied_at (and with versions such as
 	// 20230101120000, which would read as a newer vmsctl's).
 	var stamped int
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('schema_migrations') WHERE name = 'applied_at'`).Scan(&stamped); err != nil {
-		return 0, 0, err
+		return 0, err
 	}
 	if stamped == 0 {
-		return 0, 0, notVmsctl("its schema_migrations table is not vmsctl's: it has no applied_at column")
+		return 0, notVmsctl("its schema_migrations table is not vmsctl's: it has no applied_at column")
 	}
 	var v sql.NullInt64
 	if err := s.db.QueryRowContext(ctx, `SELECT MAX(version) FROM schema_migrations`).Scan(&v); err != nil {
-		return 0, 0, err
+		return 0, err
 	}
 	if !v.Valid {
-		return 0, known, nil
+		return 0, nil
 	}
 	if int(v.Int64) > known {
-		return 0, 0, fmt.Errorf("%w: its schema version is %d, and this vmsctl knows up to %d: a newer vmsctl migrated it, so use that version", ErrSchemaNewer, v.Int64, known)
+		return 0, fmt.Errorf("%w: its schema version is %d, and this vmsctl knows up to %d: a newer vmsctl migrated it, so use that version", ErrSchemaNewer, v.Int64, known)
 	}
-	return int(v.Int64), known, nil
+	return int(v.Int64), nil
 }
 
 // Made says whether OpenStore made the database, in a file that held none yet (one that was not there, or empty).
@@ -365,9 +376,21 @@ func securePath(path string, mayMake bool) error {
 // Close closes the database.
 func (s *Store) Close() error { return s.db.Close() }
 
-// migrate applies the numbered SQL files in migrations/ that have not run yet.
-func (s *Store) migrate(ctx context.Context) error {
-	if _, err := s.db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)`); err != nil {
+// migrateTo applies the numbered SQL files in migrations/ that have not run yet, up to version last (0: all of them),
+// each in its own transaction.
+//
+// A migration runs with foreign keys off, as SQLite's procedure for rebuilding a table asks
+// (https://www.sqlite.org/lang_altertable.html#otheralter): dropping a table that others refer to with ON DELETE CASCADE
+// would otherwise delete their rows. PRAGMA foreign_key_check runs before it commits, and a reference it broke fails it;
+// foreign keys are on again afterwards. The pragma has no effect inside a transaction, so it is set on the one
+// connection the migrations run on.
+func (s *Store) migrateTo(ctx context.Context, last int) error {
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)`); err != nil {
 		return err
 	}
 	entries, err := fs.ReadDir(migrationFS, "migrations")
@@ -384,8 +407,11 @@ func (s *Store) migrate(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		if last > 0 && version > last {
+			break
+		}
 		var done int
-		if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM schema_migrations WHERE version = ?`, version).Scan(&done); err != nil {
+		if err := conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM schema_migrations WHERE version = ?`, version).Scan(&done); err != nil {
 			return err
 		}
 		if done > 0 {
@@ -395,28 +421,99 @@ func (s *Store) migrate(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		tx, err := s.db.BeginTx(ctx, nil)
-		if err != nil {
-			return err
-		}
-		for _, stmt := range strings.Split(string(body), "\n;;\n") {
-			if strings.TrimSpace(stmt) == "" {
-				continue
-			}
-			if _, err := tx.ExecContext(ctx, stmt); err != nil {
-				_ = tx.Rollback()
-				return fmt.Errorf("migration %s: %w", name, err)
-			}
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)`, version, s.stamp()); err != nil {
-			_ = tx.Rollback()
-			return err
-		}
-		if err := tx.Commit(); err != nil {
-			return err
+		if err := s.applyMigration(ctx, conn, version, string(body)); err != nil {
+			return fmt.Errorf("migration %s: %w", name, err)
 		}
 	}
 	return nil
+}
+
+// applyMigration runs the statements of one migration (separated by lines holding only ";;") and records it, with
+// foreign keys off (see migrateTo).
+func (s *Store) applyMigration(ctx context.Context, conn *sql.Conn, version int, body string) (err error) {
+	if _, err := conn.ExecContext(ctx, `PRAGMA foreign_keys = OFF`); err != nil {
+		return err
+	}
+	defer func() {
+		// Also when ctx ended: the connection goes back to the pool and must not keep foreign keys off.
+		if _, onErr := conn.ExecContext(context.WithoutCancel(ctx), `PRAGMA foreign_keys = ON`); onErr != nil && err == nil {
+			err = onErr
+		}
+	}()
+	var off int
+	if err := conn.QueryRowContext(ctx, `PRAGMA foreign_keys`).Scan(&off); err != nil {
+		return err
+	}
+	if off != 0 {
+		return errors.New("foreign keys could not be turned off")
+	}
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	// Another process that opened the database at the same time may have applied it while this one waited for the
+	// write lock.
+	var applied int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM schema_migrations WHERE version = ?`, version).Scan(&applied); err != nil {
+		return err
+	}
+	if applied > 0 {
+		return nil
+	}
+	// Only what the migration breaks fails it: a broken reference already there (a row deleted with foreign keys off,
+	// outside vmsctl) must not keep the server from starting.
+	before, err := foreignKeyViolations(ctx, tx)
+	if err != nil {
+		return err
+	}
+	for _, stmt := range strings.Split(body, "\n;;\n") {
+		if strings.TrimSpace(stmt) == "" {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, stmt); err != nil {
+			return err
+		}
+	}
+	after, err := foreignKeyViolations(ctx, tx)
+	if err != nil {
+		return err
+	}
+	for ref, n := range after {
+		if n > before[ref] {
+			return fmt.Errorf("%d rows of %s would refer to missing rows of %s", n-before[ref], ref.table, ref.parent)
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)`, version, s.stamp()); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// foreignKey is one foreign key of a table.
+type foreignKey struct {
+	table, parent string
+	id            int
+}
+
+// foreignKeyViolations counts, for each foreign key, the rows that refer to a row that does not exist. Rows are counted
+// rather than named: a rebuilt table without an INTEGER PRIMARY KEY gives its rows new rowids.
+func foreignKeyViolations(ctx context.Context, tx *sql.Tx) (map[foreignKey]int, error) {
+	rs, err := tx.QueryContext(ctx, `PRAGMA foreign_key_check`)
+	if err != nil {
+		return nil, err
+	}
+	defer rs.Close()
+	out := map[foreignKey]int{}
+	for rs.Next() {
+		var fk foreignKey
+		var row sql.NullInt64
+		if err := rs.Scan(&fk.table, &row, &fk.parent, &fk.id); err != nil {
+			return nil, err
+		}
+		out[fk]++
+	}
+	return out, rs.Err()
 }
 
 // migrationVersion is the number at the start of a migration file name ("0001_init.sql").
@@ -548,7 +645,10 @@ func (s *Store) IngestScan(ctx context.Context, cred *Credential, res *engine.Re
 			return nil, err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO hosts (name, host_id, created_at, kind) VALUES (?, ?, ?, ?)`, name, hostID, received, kind); err != nil {
+	// Only a new host is inserted: an INSERT that a conflict turns into nothing would still use up an ID (hosts is
+	// AUTOINCREMENT), and the IDs would grow with the results rather than the hosts.
+	if _, err := tx.ExecContext(ctx, `INSERT INTO hosts (name, host_id, created_at, kind) SELECT ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM hosts WHERE name = ? AND host_id = ?)`,
+		name, hostID, received, kind, name, hostID); err != nil {
 		return nil, err
 	}
 	var hostRow int64

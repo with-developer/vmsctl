@@ -27,64 +27,9 @@ func TestLoadReadAPI(t *testing.T) {
 	if os.Getenv("VMSCTL_LOAD_HOSTS") == "" {
 		t.Skip("set VMSCTL_LOAD_HOSTS to measure")
 	}
-	hosts, err := strconv.Atoi(os.Getenv("VMSCTL_LOAD_HOSTS"))
-	if err != nil || hosts < 1 {
-		t.Fatalf("VMSCTL_LOAD_HOSTS is a number of hosts, not %q", os.Getenv("VMSCTL_LOAD_HOSTS"))
-	}
-	scans := 7
-	if v := os.Getenv("VMSCTL_LOAD_SCANS"); v != "" {
-		if scans, err = strconv.Atoi(v); err != nil || scans < 1 {
-			t.Fatalf("VMSCTL_LOAD_SCANS is a number of scans, not %q", v)
-		}
-	}
-	content, err := engine.Load(rules.FS, profiles.FS)
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir := t.TempDir()
-	if err := os.Chmod(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	store, err := OpenStore(filepath.Join(dir, "load.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
+	hosts, scans := loadSize(t)
+	content, store := loadFleet(t, hosts, scans, 0)
 	ctx := context.Background()
-	_, credID, err := store.CreateCredential(ctx, ScopeIngest, "load", "", 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cred := &Credential{ID: credID, Scope: ScopeIngest, Name: "load"}
-	profile := content.Profiles["kisa-2026"]
-	now := time.Now()
-	started := time.Now()
-	var bytesIn int
-	for i := range hosts {
-		h := demoFleet[i%len(demoFleet)]
-		h.name = fmt.Sprintf("%s-%04d", h.name, i)
-		h.silent = 0
-		for d := scans - 1; d >= 0; d-- {
-			at := now.Add(-time.Duration(d) * 24 * time.Hour)
-			store.now = func() time.Time { return at }
-			res := demoResult(content, []*engine.Profile{profile}, h, d, scans, at)
-			raw, err := json.Marshal(res)
-			if err != nil {
-				t.Fatal(err)
-			}
-			bytesIn += len(raw)
-			parsed, err := output.ReadResult(bytes.NewReader(raw))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := store.IngestScan(ctx, cred, parsed, raw, "load"); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	store.now = time.Now
-	t.Logf("made and ingested %d hosts × %d scans (%d MiB of results) in %s", hosts, scans, bytesIn>>20, time.Since(started).Round(time.Second))
-
 	api, _, err := store.CreateCredential(ctx, ScopeAPI, "reader", "", 0)
 	if err != nil {
 		t.Fatal(err)
@@ -128,4 +73,76 @@ func TestLoadReadAPI(t *testing.T) {
 		}
 		t.Logf("%-50s %8s %7d KiB", path, best.Round(time.Millisecond), size>>10)
 	}
+}
+
+// loadSize is the fleet the load measurements make: VMSCTL_LOAD_HOSTS hosts with VMSCTL_LOAD_SCANS scans each (7 by
+// default).
+func loadSize(t *testing.T) (hosts, scans int) {
+	t.Helper()
+	hosts, err := strconv.Atoi(os.Getenv("VMSCTL_LOAD_HOSTS"))
+	if err != nil || hosts < 1 {
+		t.Fatalf("VMSCTL_LOAD_HOSTS is a number of hosts, not %q", os.Getenv("VMSCTL_LOAD_HOSTS"))
+	}
+	scans = 7
+	if v := os.Getenv("VMSCTL_LOAD_SCANS"); v != "" {
+		if scans, err = strconv.Atoi(v); err != nil || scans < 1 {
+			t.Fatalf("VMSCTL_LOAD_SCANS is a number of scans, not %q", v)
+		}
+	}
+	return hosts, scans
+}
+
+// loadFleet makes a database file of hosts made-up hosts (the demo's, repeated) with scans scans each, migrated up to
+// version (0: every migration).
+func loadFleet(t *testing.T, hosts, scans, version int) (*engine.Content, *Store) {
+	t.Helper()
+	content, err := engine.Load(rules.FS, profiles.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	store, err := openStore(filepath.Join(dir, "load.db"), true, version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	ctx := context.Background()
+	_, credID, err := store.CreateCredential(ctx, ScopeIngest, "load", "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cred := &Credential{ID: credID, Scope: ScopeIngest, Name: "load"}
+	profile := content.Profiles["kisa-2026"]
+	now := time.Now()
+	started := time.Now()
+	var bytesIn int
+	for i := range hosts {
+		h := demoFleet[i%len(demoFleet)]
+		h.name = fmt.Sprintf("%s-%04d", h.name, i)
+		h.silent = 0
+		for d := scans - 1; d >= 0; d-- {
+			at := now.Add(-time.Duration(d) * 24 * time.Hour)
+			store.now = func() time.Time { return at }
+			res := demoResult(content, []*engine.Profile{profile}, h, d, scans, at)
+			raw, err := json.Marshal(res)
+			if err != nil {
+				t.Fatal(err)
+			}
+			bytesIn += len(raw)
+			parsed, err := output.ReadResult(bytes.NewReader(raw))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := store.IngestScan(ctx, cred, parsed, raw, "load"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	store.now = time.Now
+	t.Logf("made and ingested %d hosts × %d scans (%d MiB of results) in %s", hosts, scans, bytesIn>>20, time.Since(started).Round(time.Second))
+
+	return content, store
 }
