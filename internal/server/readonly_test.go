@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -141,5 +142,69 @@ func TestOpenStoreLeavesANewerDatabase(t *testing.T) {
 		if mode := journal(path); mode != "wal" {
 			t.Errorf("%s: journal mode %s", path, mode)
 		}
+	}
+}
+
+// OpenExistingStore opens a vmsctl server database and migrates it, and makes nothing (#481): a file that is not there
+// is not created, and one that is not a vmsctl server database, even an empty one, is refused and left as it is.
+// OpenStore makes a database in an empty file, and refuses one that holds another application's tables.
+func TestOpenExistingStore(t *testing.T) {
+	dir := t.TempDir()
+	missing := filepath.Join(dir, "missing.db")
+	if _, err := OpenExistingStore(missing); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("missing: err = %v", err)
+	}
+	if _, err := os.Stat(missing); !os.IsNotExist(err) {
+		t.Errorf("a file was made: %v", err)
+	}
+	if _, err := OpenExistingStore(":memory:"); err == nil {
+		t.Error("an in-memory database was opened")
+	}
+
+	empty := filepath.Join(dir, "empty.db")
+	if err := os.WriteFile(empty, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := OpenExistingStore(empty); err == nil || !strings.Contains(err.Error(), `not a vmsctl server database (it has no schema_migrations table: only "vmsctl server run" and "vmsctl server token create" make a database)`) {
+		t.Errorf("empty: err = %v", err)
+	}
+	if fi, err := os.Stat(empty); err != nil || fi.Size() != 0 {
+		t.Errorf("the empty file was written to: %v %v", fi, err)
+	}
+	s, err := OpenStore(empty)
+	if err != nil || !s.Made() {
+		t.Fatalf("OpenStore of an empty file: %v %v", s, err)
+	}
+	_ = s.Close()
+	s, err = OpenExistingStore(empty)
+	if err != nil || s.Made() {
+		t.Fatalf("the database OpenStore made: %v %v", s, err)
+	}
+	_ = s.Close()
+
+	other := filepath.Join(dir, "other.db")
+	raw, err := sql.Open("sqlite", "file:"+other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(`CREATE TABLE notes (body TEXT)`); err != nil {
+		t.Fatal(err)
+	}
+	_ = raw.Close()
+	if err := os.Chmod(other, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := OpenStore(other); err == nil || !strings.Contains(err.Error(), "not a vmsctl server database (it has no schema_migrations table, and it is not empty") {
+		t.Errorf("OpenStore of another database: err = %v", err)
+	}
+	if _, err := OpenExistingStore(other); err == nil || !strings.Contains(err.Error(), "not a vmsctl server database") {
+		t.Errorf("OpenExistingStore of another database: err = %v", err)
+	}
+	if after, _ := os.ReadFile(other); !bytes.Equal(after, before) {
+		t.Error("the other database was written to")
 	}
 }

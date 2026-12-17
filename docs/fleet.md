@@ -50,7 +50,8 @@ vmsctl server run --db /var/lib/vmsctl/server.db --listen :8443
 Give every `vmsctl server` command the same `--db`. Without it a command uses `vmsctl-server.db` in the current
 directory, and a token made there does not work on a server that runs with another `--db`. Only `server run` and
 `server token create` make a new database, and say so with its full path; the other commands refuse a database that
-does not exist.
+does not exist, and an empty file. No command adds its tables to a file that holds anything else, such as another
+application's SQLite database: it refuses it (exit 2) and changes nothing in it.
 
 Without `--tls-cert` and `--tls-key` the server makes a self-signed certificate next to the
 database and prints the pin of its public key. Plain HTTP is allowed only on a loopback address, or
