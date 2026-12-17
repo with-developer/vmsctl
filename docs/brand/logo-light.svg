@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="96" viewBox="0 0 360 96" role="img" aria-label="vmsctl">
+  <rect x="4" y="8" width="80" height="80" rx="18" fill="#1f6feb"/>
+  <path d="M24 50l13 13 27-30" fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="104" y="62" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="46" font-weight="700" fill="#1f2328">vmsctl</text>
+  <text x="106" y="84" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" letter-spacing="2" fill="#59636e">LINUX HARDENING, PROVEN</text>
+</svg>
