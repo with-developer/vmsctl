@@ -119,6 +119,7 @@ func loadFleet(t *testing.T, hosts, scans, version int) (*engine.Content, *Store
 	now := time.Now()
 	started := time.Now()
 	var bytesIn int
+	var ingesting time.Duration // in IngestScan only
 	for i := range hosts {
 		h := demoFleet[i%len(demoFleet)]
 		h.name = fmt.Sprintf("%s-%04d", h.name, i)
@@ -136,13 +137,16 @@ func loadFleet(t *testing.T, hosts, scans, version int) (*engine.Content, *Store
 			if err != nil {
 				t.Fatal(err)
 			}
+			began := time.Now()
 			if _, err := store.IngestScan(ctx, cred, parsed, raw, "load"); err != nil {
 				t.Fatal(err)
 			}
+			ingesting += time.Since(began)
 		}
 	}
 	store.now = time.Now
-	t.Logf("made and ingested %d hosts × %d scans (%d MiB of results) in %s", hosts, scans, bytesIn>>20, time.Since(started).Round(time.Second))
+	t.Logf("made and ingested %d hosts × %d scans (%d MiB of results) in %s, %s of it in IngestScan (%s a scan)", hosts, scans, bytesIn>>20,
+		time.Since(started).Round(time.Second), ingesting.Round(time.Millisecond), (ingesting / time.Duration(hosts*scans)).Round(time.Microsecond))
 
 	return content, store
 }

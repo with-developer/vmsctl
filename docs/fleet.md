@@ -371,7 +371,9 @@ as it is, without migrating it, so a backup taken with the new binary keeps the 
 version you replace can still open. The commands that change the database (`token create` and `revoke`,
 `prune`, `host delete` and `reset-key`) migrate it first, as the server does. Every server command that opens
 the database, `run` included, refuses one that a newer vmsctl has migrated (exit 2) and leaves it as it is: to
-go back to an earlier release, stop the server and restore the backup you took before the upgrade.
+go back to an earlier release, stop the server and restore the backup you took before the upgrade. Upgrade the
+server before running a newer binary's commands that change the database: a server of an earlier release that is
+still running on the database they migrated may refuse results.
 
 **Size.** One SQLite file holds the fleet. With 2,000 hosts scanned daily for a week (14,000 results, about 850 MiB of JSON), each page of the dashboard answers in under half a second on a laptop (v0.58; measure your own with `VMSCTL_LOAD_HOSTS=2000 go test ./internal/server -run TestLoadReadAPI -v` in a checkout). The time grows with the number of hosts; a longer history adds little (four weeks instead of one: the same for most pages, the overview and a control's page up to half again as long).
 
@@ -461,7 +463,8 @@ vmsctl server host delete --db server.db 4 --yes
 A known host name never gets a second host ID: a machine that was re-installed (its host ID changed) is
 refused, and the answer says so. Delete the old host (and everything received from it, so make a
 backup first) and the machine can start again under the same name. Deletions are audited. The number a host
-is listed with is never given to another host, not even after the host is deleted.
+is listed with is never given to another host, and the number of a stored result (`GET /api/v1/scans/ID`) never to
+another result, not even after the host is deleted.
 
 ## Tokens
 

@@ -182,7 +182,8 @@ func TestNotifierBaselineRejectionAndReusedRows(t *testing.T) {
 		t.Errorf("history was reported: %+v", evs)
 	}
 
-	// The newest scan is deleted with its host, a new scan reuses the row: it is still looked at.
+	// The newest scan is deleted with its host, and a new scan comes after it (it took its row before migration
+	// 0011, ADR 0024): it is still looked at.
 	ingestAt(t, f, ingest, 1, f.clock) // web-01, after the old state
 	if err := n.Tick(ctx); err != nil {
 		t.Fatal(err)

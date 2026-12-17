@@ -193,8 +193,9 @@ var ErrRejected = errors.New("the webhook rejected the event")
 // scanBatch is how many scans one pass looks at; a full batch is followed by another pass at once.
 const scanBatch = 200
 
-// cursor is a position among the scans: when one was received, and its row. Row IDs alone are not
-// enough, SQLite reuses them after a delete, but a scan received later is always after the cursor.
+// cursor is a position among the scans: when one was received, and its row. Row IDs alone were not
+// enough before migration 0011 (SQLite reused them after a delete, and a cursor stored then may hold
+// one), but a scan received later is always after the cursor.
 func cursor(at string, id int64) string { return at + "|" + strconv.FormatInt(id, 10) }
 
 func parseCursor(v string) (at string, id int64, err error) {
@@ -411,7 +412,7 @@ func (n *Notifier) quietHosts(ctx context.Context) ([]quiet, error) {
 }
 
 // tickStale reports the hosts that went silent, once for each of their latest scans (the time it was
-// received is kept with its row, which SQLite can reuse).
+// received is kept with its row, which SQLite could reuse before migration 0011).
 func (n *Notifier) tickStale(ctx context.Context) error {
 	st := n.Store
 	qs, err := n.quietHosts(ctx)
