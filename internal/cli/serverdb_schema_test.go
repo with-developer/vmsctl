@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"fmt"
@@ -308,5 +309,130 @@ func TestServerWriteCommandsRefuseANewerSchema(t *testing.T) {
 				t.Errorf("the database changed:\nbefore %s\nafter %s", before, after)
 			}
 		})
+	}
+}
+
+// Every server command that opens the database, by what it finds at --db (#481): only "server run" and "server token
+// create" make a database, in a file that is not there or holds nothing yet; a file another application keeps, or an
+// empty one where a command expects the server's database, is refused with exit 2 and left as it is, byte for byte.
+func TestServerCommandsRefuseAnotherDatabase(t *testing.T) {
+	const (
+		makes   = iota // "server run" and "server token create"
+		changes        // the commands that change the database
+		reads          // the commands that only read it
+	)
+	commands := []struct {
+		args []string
+		kind int
+	}{
+		{[]string{"run", "--listen", "127.0.0.1:0", "--plain-http"}, makes},
+		{[]string{"token", "create", "--name", "web-02", "--host", "web-02"}, makes},
+		{[]string{"token", "revoke", "1"}, changes},
+		{[]string{"prune", "--older-than", "1h"}, changes},
+		{[]string{"host", "delete", "1", "--yes"}, changes},
+		{[]string{"host", "reset-key", "1"}, changes},
+		{[]string{"stats"}, reads},
+		{[]string{"backup", "copy.db"}, reads},
+		{[]string{"token", "list"}, reads},
+		{[]string{"host", "list"}, reads},
+		{[]string{"verify"}, reads},
+	}
+	sqliteFile := func(t *testing.T, path string, stmts ...string) {
+		t.Helper()
+		raw, err := sql.Open("sqlite", "file:"+path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer raw.Close()
+		for _, q := range stmts {
+			if _, err := raw.Exec(q); err != nil {
+				t.Fatalf("%s: %v", q, err)
+			}
+		}
+	}
+	const notVmsctl = "not a vmsctl server database"
+	files := []struct {
+		name string
+		make func(t *testing.T, path string) // nil: no file
+		// refused is the message of the commands that refuse the file, by kind of command; "" means it is opened.
+		refused [3]string
+	}{
+		{"missing", nil, [3]string{"", "no database at", "no database at"}},
+		{"empty file", func(t *testing.T, path string) {
+			if err := os.WriteFile(path, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}, [3]string{"", notVmsctl, notVmsctl}},
+		{"empty SQLite database", func(t *testing.T, path string) {
+			sqliteFile(t, path, `PRAGMA user_version = 7`)
+		}, [3]string{"", notVmsctl, notVmsctl}},
+		{"first migration not done", func(t *testing.T, path string) {
+			sqliteFile(t, path, `CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)`)
+		}, [3]string{"", notVmsctl, notVmsctl}},
+		{"another application's database", func(t *testing.T, path string) {
+			sqliteFile(t, path, `CREATE TABLE notes (body TEXT)`, `INSERT INTO notes VALUES ('keep me')`)
+		}, [3]string{notVmsctl, notVmsctl, notVmsctl}},
+		{"another application's database with an empty schema_migrations", func(t *testing.T, path string) {
+			sqliteFile(t, path, `CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)`, `CREATE TABLE notes (body TEXT)`)
+		}, [3]string{notVmsctl, notVmsctl, notVmsctl}},
+		{"vmsctl database", func(t *testing.T, path string) { schemaDB(t, path, latestSchema(t)) }, [3]string{}},
+	}
+	for _, f := range files {
+		for _, c := range commands {
+			t.Run(f.name+"/"+strings.Join(c.args[:min(2, len(c.args))], " "), func(t *testing.T) {
+				dir := t.TempDir()
+				db := filepath.Join(dir, "server.db")
+				if f.make != nil {
+					f.make(t, db)
+					if err := os.Chmod(db, 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				before, _ := os.ReadFile(db)
+				args := append([]string{"server"}, c.args...)
+				if args[1] == "backup" {
+					args[2] = filepath.Join(dir, "copy.db")
+				}
+				// "server run" serves until the context ends.
+				ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+				defer cancel()
+				code, out, stderr := run(ctx, t, append(args, "--db", db)...)
+
+				if want := f.refused[c.kind]; want != "" {
+					if code != ExitError || out != "" || !strings.Contains(stderr, want) {
+						t.Errorf("not refused: %d %q %q", code, out, stderr)
+					}
+					after, err := os.ReadFile(db)
+					switch {
+					case f.make == nil && !os.IsNotExist(err):
+						t.Errorf("a database was made: %v", err)
+					case f.make != nil && !bytes.Equal(after, before):
+						t.Errorf("the file changed: %d bytes before, %d after (%v)", len(before), len(after), err)
+					}
+					for _, suffix := range []string{"-wal", "-shm", "-journal"} {
+						if _, err := os.Stat(db + suffix); !os.IsNotExist(err) {
+							t.Errorf("%s left behind: %v", suffix, err)
+						}
+					}
+					if _, err := os.Stat(filepath.Join(dir, "copy.db")); !os.IsNotExist(err) {
+						t.Errorf("a backup was written: %v", err)
+					}
+					return
+				}
+				if strings.Contains(stderr, notVmsctl) || strings.Contains(stderr, "no database at") {
+					t.Fatalf("refused: %d %q %q", code, out, stderr)
+				}
+				switch {
+				case c.args[0] == "run":
+					if (code != ExitOK && code != ExitInterrupted) || !strings.Contains(out, "listening on") {
+						t.Errorf("the server did not start: %d %q %q", code, out, stderr)
+					}
+				case c.args[0] == "verify": // its verdict on the made-up audit row of schemaDB does not matter here
+				case c.args[0] == "host" && c.args[1] == "reset-key" && strings.Contains(stderr, "host 1 has no registered key"): // the host of schemaDB has none
+				case code != ExitOK:
+					t.Errorf("%d %q %q", code, out, stderr)
+				}
+			})
+		}
 	}
 }
