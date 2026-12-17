@@ -108,7 +108,7 @@ func openStore(stderr io.Writer, path string, mode dbOpen) (*server.Store, error
 	if err != nil {
 		return nil, err
 	}
-	if fresh {
+	if fresh || store.Made() { // also in a file that was there but held nothing, such as one made with touch
 		fmt.Fprintf(stderr, "vmsctl: made a new database %s: give every vmsctl server command of this server the same --db\n", absPath(path))
 	}
 	return store, nil

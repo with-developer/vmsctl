@@ -165,20 +165,20 @@ func TestOpenExistingStore(t *testing.T) {
 	if err := os.WriteFile(empty, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := OpenExistingStore(empty); err == nil || !strings.Contains(err.Error(), "not a vmsctl server database (it has no schema_migrations table)") {
+	if _, err := OpenExistingStore(empty); err == nil || !strings.Contains(err.Error(), `not a vmsctl server database (it has no schema_migrations table: only "vmsctl server run" and "vmsctl server token create" make a database)`) {
 		t.Errorf("empty: err = %v", err)
 	}
 	if fi, err := os.Stat(empty); err != nil || fi.Size() != 0 {
 		t.Errorf("the empty file was written to: %v %v", fi, err)
 	}
 	s, err := OpenStore(empty)
-	if err != nil {
-		t.Fatalf("OpenStore of an empty file: %v", err)
+	if err != nil || !s.Made() {
+		t.Fatalf("OpenStore of an empty file: %v %v", s, err)
 	}
 	_ = s.Close()
 	s, err = OpenExistingStore(empty)
-	if err != nil {
-		t.Fatalf("the database OpenStore made: %v", err)
+	if err != nil || s.Made() {
+		t.Fatalf("the database OpenStore made: %v %v", s, err)
 	}
 	_ = s.Close()
 

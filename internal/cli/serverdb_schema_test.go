@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -375,6 +376,12 @@ func TestServerCommandsRefuseAnotherDatabase(t *testing.T) {
 		{"another application's database with an empty schema_migrations", func(t *testing.T, path string) {
 			sqliteFile(t, path, `CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)`, `CREATE TABLE notes (body TEXT)`)
 		}, [3]string{notVmsctl, notVmsctl, notVmsctl}},
+		{"another migration tool's schema_migrations", func(t *testing.T, path string) {
+			sqliteFile(t, path, `CREATE TABLE schema_migrations (version TEXT PRIMARY KEY)`, `INSERT INTO schema_migrations VALUES ('20230101120000')`, `CREATE TABLE notes (body TEXT)`)
+		}, [3]string{notVmsctl, notVmsctl, notVmsctl}},
+		{"another application's schema_migrations like vmsctl's", func(t *testing.T, path string) {
+			sqliteFile(t, path, `CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)`, `INSERT INTO schema_migrations VALUES (3, 'x')`, `CREATE TABLE notes (body TEXT)`)
+		}, [3]string{notVmsctl, notVmsctl, notVmsctl}},
 		{"vmsctl database", func(t *testing.T, path string) { schemaDB(t, path, latestSchema(t)) }, [3]string{}},
 	}
 	for _, f := range files {
@@ -393,10 +400,12 @@ func TestServerCommandsRefuseAnotherDatabase(t *testing.T) {
 				if args[1] == "backup" {
 					args[2] = filepath.Join(dir, "copy.db")
 				}
-				// "server run" serves until the context ends.
-				ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+				// "server run" serves until the context ends: it ends once the server says it listens.
+				ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 				defer cancel()
-				code, out, stderr := run(ctx, t, append(args, "--db", db)...)
+				var outBuf, errBuf bytes.Buffer
+				code := Execute(ctx, append(args, "--db", db), &cancelOnWrite{w: &outBuf, mark: "listening on", cancel: cancel}, &errBuf)
+				out, stderr := outBuf.String(), errBuf.String()
 
 				if want := f.refused[c.kind]; want != "" {
 					if code != ExitError || out != "" || !strings.Contains(stderr, want) {
@@ -422,6 +431,9 @@ func TestServerCommandsRefuseAnotherDatabase(t *testing.T) {
 				if strings.Contains(stderr, notVmsctl) || strings.Contains(stderr, "no database at") {
 					t.Fatalf("refused: %d %q %q", code, out, stderr)
 				}
+				if made := strings.Contains(stderr, "made a new database"); made != (c.kind == makes && f.name != "vmsctl database") {
+					t.Errorf("notice of a new database: %v, %q", made, stderr)
+				}
 				switch {
 				case c.args[0] == "run":
 					if (code != ExitOK && code != ExitInterrupted) || !strings.Contains(out, "listening on") {
@@ -435,4 +447,22 @@ func TestServerCommandsRefuseAnotherDatabase(t *testing.T) {
 			})
 		}
 	}
+}
+
+// cancelOnWrite is a writer that calls cancel once what was written holds mark.
+type cancelOnWrite struct {
+	mu     sync.Mutex
+	w      *bytes.Buffer
+	mark   string
+	cancel func()
+}
+
+func (c *cancelOnWrite) Write(p []byte) (int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n, err := c.w.Write(p)
+	if strings.Contains(c.w.String(), c.mark) {
+		c.cancel()
+	}
+	return n, err
 }

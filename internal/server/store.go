@@ -41,6 +41,8 @@ type Store struct {
 	now func() time.Time
 	// schema and known are the database's schema version and the latest this vmsctl knows, set by OpenStoreReadOnly.
 	schema, known int
+	// made is true when OpenStore made the database: the file held none yet.
+	made bool
 }
 
 // OpenStore opens (and creates) the database at path and applies the migrations: it sets a server up. A file that is
@@ -90,10 +92,12 @@ func openStore(path string, mayMake bool) (*Store, error) {
 	// migrations would add the vmsctl tables to another application's file. One older than this vmsctl, or a new one,
 	// is migrated. The journal mode is set only after this check: setting it rewrites the header of a database that is
 	// not in WAL mode yet, such as a restored backup or another application's file.
-	if _, _, err := s.checkSchema(ctx, mayMake); err != nil {
+	have, _, err := s.checkSchema(ctx, mayMake)
+	if err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
+	s.made = have <= 0
 	if path != ":memory:" {
 		if _, err := db.ExecContext(ctx, `PRAGMA journal_mode=WAL`); err != nil { // kept in the file: it holds for every connection
 			_ = db.Close()
@@ -161,31 +165,49 @@ func OpenStoreReadOnly(path string) (*Store, error) {
 // its first migration was done. Only the commands that set a server up make a database. It only reads.
 func (s *Store) checkSchema(ctx context.Context, mayMake bool) (have, known int, err error) {
 	have, known, err = s.schemaVersions(ctx)
-	if err != nil || have > 0 {
-		return have, known, err
+	if err != nil {
+		return 0, 0, err
+	}
+	if have > 0 {
+		// The tables of the first migration, which no later one drops: another application may keep its own
+		// schema_migrations table, with the same columns.
+		var core int
+		if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('hosts', 'scans', 'audit')`).Scan(&core); err != nil {
+			return 0, 0, err
+		}
+		if core != 3 {
+			return 0, 0, notVmsctl("it has a schema_migrations table, but not the tables of vmsctl")
+		}
+		return have, known, nil
+	}
+	// Anything but the table of migrations a first run made: another application's tables, indexes, views or
+	// triggers. (Internal tables such as sqlite_sequence come only with tables of its own.)
+	var other int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE name <> 'schema_migrations'`).Scan(&other); err != nil {
+		return 0, 0, err
 	}
 	why := "it has no schema_migrations table"
 	if have == 0 {
 		why = "no migration was recorded"
 	}
-	if mayMake {
-		// Anything but the table of migrations a first run made: another application's tables, indexes, views or
-		// triggers. (Internal tables such as sqlite_sequence come only with tables of its own.)
-		var other int
-		if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE name <> 'schema_migrations'`).Scan(&other); err != nil {
-			return 0, 0, err
-		}
-		if other == 0 {
-			return have, known, nil
-		}
+	switch {
+	case other == 0 && mayMake:
+		return have, known, nil
+	case other == 0:
+		why += `: only "vmsctl server run" and "vmsctl server token create" make a database`
+	case mayMake:
 		why += ", and it is not empty: vmsctl makes a database only in an empty file"
 	}
-	return 0, 0, fmt.Errorf("not a vmsctl server database (%s)", why)
+	return 0, 0, notVmsctl(why)
 }
+
+// notVmsctl is the error of a file that is not a vmsctl server database, saying why.
+func notVmsctl(why string) error { return fmt.Errorf("not a vmsctl server database (%s)", why) }
 
 // schemaVersions returns the schema version of the database and the latest one this vmsctl knows, and refuses a
 // database whose schema is newer with ErrSchemaNewer: both opening it to read and opening it to migrate do. have is -1
-// when the database has no schema_migrations table, and 0 when it has one but no migration was recorded. It only reads.
+// when the database has no schema_migrations table, and 0 when it has one but no migration was recorded. A
+// schema_migrations table of another kind than vmsctl's (another application's) is refused. It only reads.
 func (s *Store) schemaVersions(ctx context.Context) (have, known int, err error) {
 	known, err = knownSchema()
 	if err != nil {
@@ -197,6 +219,15 @@ func (s *Store) schemaVersions(ctx context.Context) (have, known int, err error)
 	}
 	if tables == 0 {
 		return -1, known, nil
+	}
+	// Other migration tools name their table schema_migrations too, without applied_at (and with versions such as
+	// 20230101120000, which would read as a newer vmsctl's).
+	var stamped int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('schema_migrations') WHERE name = 'applied_at'`).Scan(&stamped); err != nil {
+		return 0, 0, err
+	}
+	if stamped == 0 {
+		return 0, 0, notVmsctl("its schema_migrations table is not vmsctl's: it has no applied_at column")
 	}
 	var v sql.NullInt64
 	if err := s.db.QueryRowContext(ctx, `SELECT MAX(version) FROM schema_migrations`).Scan(&v); err != nil {
@@ -210,6 +241,9 @@ func (s *Store) schemaVersions(ctx context.Context) (have, known int, err error)
 	}
 	return int(v.Int64), known, nil
 }
+
+// Made says whether OpenStore made the database, in a file that held none yet (one that was not there, or empty).
+func (s *Store) Made() bool { return s.made }
 
 // SchemaVersion returns the schema version of a database opened with OpenStoreReadOnly, and the latest one this
 // vmsctl knows: the database is older when have < known (a server of this version migrates it when it starts).
