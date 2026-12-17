@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"text/tabwriter"
 	"time"
 
@@ -114,14 +115,22 @@ HTTP is only allowed on a loopback address, or behind a TLS proxy with --behind-
 			logger := slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), nil))
 			srv := server.New(server.Config{Store: store, MaxBody: maxBody, Rate: rate, Logger: logger, BehindProxy: lc.BehindProxy, Content: content})
 			out := cmd.OutOrStdout()
+			// The prune loop and the notifier use the store: they end, and are waited for, before it is
+			// closed and before the command returns, also when Serve fails before the context ends.
+			ctx, stop := context.WithCancel(cmd.Context())
+			var background sync.WaitGroup
+			defer func() {
+				stop()
+				background.Wait()
+			}()
 			if retention > 0 {
-				go pruneLoop(cmd.Context(), store, retention, logger)
+				background.Go(func() { pruneLoop(ctx, store, retention, logger) })
 			}
 			if hook != nil {
 				n := &server.Notifier{Store: store, Hook: hook, StaleAfter: staleAfter, Lang: lang, PublicURL: publicURL, Logger: logger}
-				go n.Run(cmd.Context(), 30*time.Second)
+				background.Go(func() { n.Run(ctx, 30*time.Second) })
 			}
-			return srv.Serve(cmd.Context(), lc, func(addr, pin string) {
+			return srv.Serve(ctx, lc, func(addr, pin string) {
 				if pin != "" {
 					fmt.Fprintf(out, "listening on https://%s\ncertificate pin: %s\n", addr, pin)
 				} else {
@@ -375,10 +384,12 @@ other built-in profiles), so the dashboard has something to show. The data lives
 // pruneLoop applies the retention once a day while the server runs.
 func pruneLoop(ctx context.Context, store *server.Store, retention time.Duration, logger *slog.Logger) {
 	for {
-		if n, err := store.Prune(ctx, retention); err != nil {
-			logger.Error("prune", "error", err)
-		} else if n > 0 {
+		n, err := store.Prune(ctx, retention)
+		if n > 0 { // also when the prune stopped half way: what it deleted is gone
 			logger.Info("pruned old scans", "scans", n)
+		}
+		if err != nil && ctx.Err() == nil { // not the shutdown cutting a prune short
+			logger.Error("prune", "error", err)
 		}
 		select {
 		case <-ctx.Done():
