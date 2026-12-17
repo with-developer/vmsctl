@@ -139,7 +139,7 @@ func TestServerRunMakesTheDatabase(t *testing.T) {
 	db := filepath.Join(t.TempDir(), "server.db")
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	_, _, stderr := run(ctx, t, "server", "--db", db, "run", "--plain-http", "--listen", "127.0.0.1:0", "--retention", "0") // no prune loop writing to stderr after the return
+	_, _, stderr := run(ctx, t, "server", "--db", db, "run", "--plain-http", "--listen", "127.0.0.1:0")
 	if !strings.Contains(stderr, "made a new database "+db) {
 		t.Errorf("no notice: %q", stderr)
 	}
