@@ -1,0 +1,84 @@
+id: files.sshd-config-perms
+version: 1
+title: The SSH server's configuration is owned by root and not writable by others
+title_ko: SSH 서버 설정은 root 소유, 다른 사용자 쓰기 금지
+severity: high
+description: >-
+  Checks that the OpenSSH server's configuration, /etc/ssh/sshd_config and the drop-in files /etc/ssh/sshd_config.d/*.conf,
+  is owned by root with mode 0644 or stricter, so that neither its group nor other users can change it. Reading it is
+  allowed: the file holds settings, not secrets (the host keys are checked by files.ssh-host-keys-perms), and Debian and
+  Ubuntu ship it as 0644, so asking for 0600 would flag every stock host for little gain. Red Hat family systems ship it as
+  0600, which passes too. Not looked at: files that an Include line puts elsewhere, the directories themselves, and ACLs.
+  A host without an SSH server configuration is not applicable.
+description_ko: >-
+  OpenSSH 서버 설정 /etc/ssh/sshd_config와 추가 설정 파일 /etc/ssh/sshd_config.d/*.conf를 root가 소유하고 모드가 0644 또는 더 엄격해서, 그룹과
+  다른 사용자가 바꿀 수 없는지 확인합니다. 읽기는 허용합니다. 이 파일에는 비밀이 아니라 설정만 들어 있고(호스트 키는 files.ssh-host-keys-perms가 확인합니다),
+  Debian과 Ubuntu는 0644로 배포하므로 0600을 요구하면 기본 설치된 호스트가 모두 걸리지만 얻는 것은 적습니다. Red Hat 계열이 배포하는 0600도 통과합니다.
+  Include 줄이 다른 곳에 둔 파일, 디렉터리 자체, ACL은 보지 않습니다. SSH 서버 설정이 없는 호스트에는 해당하지 않습니다.
+rationale: >-
+  Whoever can change the SSH server's configuration decides who may log in and how, and can make sshd run a program of
+  their choice as root the next time it reloads.
+rationale_ko: >-
+  SSH 서버 설정을 바꿀 수 있는 사람은 누가 어떻게 로그인할지 정할 수 있고, sshd가 다음에 설정을 다시 읽을 때 원하는 프로그램을 root로 실행하게 할 수
+  있습니다.
+remediation: >-
+  Run `chown root` and `chmod 644` (or `chmod 600`) on each listed file, then check that its content is what you expect
+  before reloading sshd.
+remediation_ko: >-
+  나열된 파일마다 `chown root`와 `chmod 644`(또는 `chmod 600`)를 실행하고, sshd를 다시 읽게 하기 전에 내용이 예상한 그대로인지 확인하세요.
+file:
+  paths: [/etc/ssh/sshd_config, /etc/ssh/sshd_config.d/*.conf]
+  owner: [root]
+  mode: "0644"
+  missing: not_applicable
+  no_match: not_applicable
+tests:
+  - name: the Debian and Ubuntu default
+    files:
+      /etc/ssh/sshd_config: {mode: "0644"}
+    want: PASS
+  - name: the Red Hat family default, with a drop-in
+    files:
+      /etc/ssh/sshd_config: {mode: "0600"}
+      /etc/ssh/sshd_config.d/50-redhat.conf: {mode: "0600"}
+    want: PASS
+  - name: readable by another group
+    files:
+      /etc/ssh/sshd_config: {mode: "0640", group: adm}
+    want: PASS
+  - name: writable by the group
+    files:
+      /etc/ssh/sshd_config: {mode: "0664"}
+    want: FAIL
+  - name: a drop-in writable by everyone
+    files:
+      /etc/ssh/sshd_config: {mode: "0644"}
+      /etc/ssh/sshd_config.d/50-cloud-init.conf: {mode: "0644"}
+      /etc/ssh/sshd_config.d/99-local.conf: {mode: "0666"}
+    want: FAIL
+  - name: owned by another user
+    files:
+      /etc/ssh/sshd_config: {mode: "0644", owner: user}
+    want: FAIL
+  - name: executable
+    files:
+      /etc/ssh/sshd_config: {mode: "0755"}
+    want: FAIL
+  - name: a file in the drop-in directory that sshd does not read
+    files:
+      /etc/ssh/sshd_config: {mode: "0644"}
+      /etc/ssh/sshd_config.d/README: {mode: "0666"}
+    want: PASS
+  - name: only the SSH client
+    files:
+      /etc/ssh/ssh_config: {mode: "0644"}
+    want: NOT_APPLICABLE
+  - name: nothing under /etc/ssh
+    input: absent
+    want: NOT_APPLICABLE
+  - name: the drop-in directory cannot be read
+    input: unavailable
+    files:
+      /etc/ssh/sshd_config: {mode: "0644"}
+      /etc/ssh/sshd_config.d: {type: dir, mode: "0700", error: permission}
+    want: ERROR

@@ -65,7 +65,8 @@ func TestBuiltinContent(t *testing.T) {
 // revision, which is the maintainer's decision; remove an entry when its
 // check is mapped.
 var awaitingProfile = map[string]bool{
-	"ssh.agent-forwarding": true,
+	"files.sshd-config-perms": true,
+	"ssh.agent-forwarding":    true,
 }
 
 // TestRuleFilesAreEmbedded fails on a file under rules/ that go:embed would
