@@ -43,15 +43,31 @@ type Store struct {
 	schema, known int
 }
 
-// OpenStore opens (and creates) the database at path and applies the migrations. A database whose schema is newer than
-// this vmsctl knows is refused with ErrSchemaNewer, and left as it is.
+// OpenStore opens (and creates) the database at path and applies the migrations: it sets a server up. A file that is
+// not a vmsctl server database is made one only when it holds nothing yet (#481): one with tables of another
+// application is refused and left as it is. A database whose schema is newer than this vmsctl knows is refused with
+// ErrSchemaNewer, and left as it is.
 // path ":memory:" gives a private in-memory database, for tests.
-func OpenStore(path string) (*Store, error) {
+func OpenStore(path string) (*Store, error) { return openStore(path, true) }
+
+// OpenExistingStore opens the vmsctl server database at path to change it, and applies the migrations as OpenStore
+// does. It makes nothing: a file that is not there, or that is not a vmsctl server database (even an empty one), is
+// refused and left as it is, as OpenStoreReadOnly refuses it.
+func OpenExistingStore(path string) (*Store, error) {
+	if path == ":memory:" {
+		return nil, errors.New("an in-memory database is never an existing one")
+	}
+	return openStore(path, false)
+}
+
+// openStore opens the database at path to change it; mayMake says whether a file with no vmsctl database in it yet may
+// be made one.
+func openStore(path string, mayMake bool) (*Store, error) {
 	if path != ":memory:" {
 		if err := checkOldTarget(path); err != nil {
 			return nil, err
 		}
-		if err := securePath(path); err != nil {
+		if err := securePath(path, mayMake); err != nil {
 			return nil, err
 		}
 	}
@@ -70,9 +86,11 @@ func OpenStore(path string) (*Store, error) {
 	ctx := context.Background()
 	// A database a newer vmsctl migrated is refused before anything is written (#479): this vmsctl does not know its
 	// tables, constraints or triggers, so it must not serve or change it, as happens after going back to an earlier
-	// release. One older than this vmsctl, or a new one, is migrated. The journal mode is set only after this check:
-	// setting it rewrites the header of a database that is not in WAL mode yet, such as a restored backup.
-	if _, _, err := s.schemaVersions(ctx); err != nil {
+	// release. So is a file that is not a vmsctl server database (#481), unless mayMake and it holds nothing yet: the
+	// migrations would add the vmsctl tables to another application's file. One older than this vmsctl, or a new one,
+	// is migrated. The journal mode is set only after this check: setting it rewrites the header of a database that is
+	// not in WAL mode yet, such as a restored backup or another application's file.
+	if _, _, err := s.checkSchema(ctx, mayMake); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
@@ -127,26 +145,42 @@ func OpenStoreReadOnly(path string) (*Store, error) {
 	}
 	db.SetMaxOpenConns(1)
 	s := &Store{db: db, now: time.Now}
-	if err := s.readSchema(context.Background()); err != nil {
+	have, known, err := s.checkSchema(context.Background(), false)
+	if err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
+	s.schema, s.known = have, known
 	return s, nil
 }
 
-// readSchema records the schema version of the database, and refuses one this vmsctl cannot read.
-func (s *Store) readSchema(ctx context.Context) error {
-	have, known, err := s.schemaVersions(ctx)
-	switch {
-	case err != nil:
-		return err
-	case have < 0:
-		return errors.New("not a vmsctl server database (it has no schema_migrations table)")
-	case have == 0:
-		return errors.New("not a vmsctl server database (no migration was recorded)")
+// checkSchema returns the schema version of the database and the latest one this vmsctl knows, and refuses a database
+// this vmsctl must not open: one whose schema is newer (ErrSchemaNewer), and a file that is not a vmsctl server
+// database. Every way of opening the database decides with it. With mayMake, a file that holds nothing yet is not
+// refused, and have is then -1 or 0 (see schemaVersions): an empty file, or one in which the first run stopped before
+// its first migration was done. Only the commands that set a server up make a database. It only reads.
+func (s *Store) checkSchema(ctx context.Context, mayMake bool) (have, known int, err error) {
+	have, known, err = s.schemaVersions(ctx)
+	if err != nil || have > 0 {
+		return have, known, err
 	}
-	s.schema, s.known = have, known
-	return nil
+	why := "it has no schema_migrations table"
+	if have == 0 {
+		why = "no migration was recorded"
+	}
+	if mayMake {
+		// Anything but the table of migrations a first run made: another application's tables, indexes, views or
+		// triggers. (Internal tables such as sqlite_sequence come only with tables of its own.)
+		var other int
+		if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE name <> 'schema_migrations'`).Scan(&other); err != nil {
+			return 0, 0, err
+		}
+		if other == 0 {
+			return have, known, nil
+		}
+		why += ", and it is not empty: vmsctl makes a database only in an empty file"
+	}
+	return 0, 0, fmt.Errorf("not a vmsctl server database (%s)", why)
 }
 
 // schemaVersions returns the schema version of the database and the latest one this vmsctl knows, and refuses a
@@ -276,11 +310,11 @@ func checkOldTarget(path string) error {
 
 // securePath makes sure the database is private: the file is created with mode 0600 (SQLite
 // gives its -wal and -shm files the same mode), and one that others can read is refused. It
-// holds the raw results of the whole fleet.
-func securePath(path string) error {
+// holds the raw results of the whole fleet. A file that is not there is made only with mayMake.
+func securePath(path string, mayMake bool) error {
 	fi, err := os.Stat(path) //nolint:forbidigo // the server's own database, not the scanned host
 	switch {
-	case errors.Is(err, fs.ErrNotExist):
+	case errors.Is(err, fs.ErrNotExist) && mayMake:
 		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) //nolint:forbidigo,gosec // the server creates its own database (G304: --db)
 		if err != nil {
 			return err

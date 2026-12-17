@@ -54,10 +54,13 @@ func checkDefaultDB(current, legacy string) error {
 type dbOpen int
 
 const (
-	// makeDB makes the file: "server run" and "server token create" set a server up.
+	// makeDB makes the file: "server run" and "server token create" set a server up. They make a database in a file
+	// that is there only when it holds nothing yet (server.OpenStore).
 	makeDB dbOpen = iota
 	// existingDB refuses it: a command that only reads or changes what a server holds would otherwise make an empty
 	// database at a mistyped --db (or none, in another directory) and answer as if the server had no tokens or hosts.
+	// It refuses a file that is not a vmsctl server database too (server.OpenExistingStore), an empty one included:
+	// migrating it would add the vmsctl tables to another application's file (#481).
 	existingDB
 	// readDB refuses it too, and opens the database as it is, without migrating it (#477): a command that only reads
 	// must not upgrade the database under a server of the previous version, nor make "back up before the upgrade"
@@ -71,6 +74,7 @@ const (
 // existingDB and readDB it is refused before SQLite is reached, so nothing is left behind: no database, -wal or -shm
 // file. makeDB and existingDB migrate the database; readDB opens it as it is (server.OpenStoreReadOnly), refuses one
 // whose schema is newer than this vmsctl and says so on stderr when it is older. A command that only reads uses readDB.
+// Every mode refuses a file that is not a vmsctl server database, except makeDB one that holds nothing yet.
 func openStore(stderr io.Writer, path string, mode dbOpen) (*server.Store, error) {
 	if path == "" { // such as --db "$DB" with DB unset: the path would be the current directory in the messages below
 		return nil, errors.New("--db is empty: pass the server's database file")
@@ -96,7 +100,11 @@ func openStore(stderr io.Writer, path string, mode dbOpen) (*server.Store, error
 		}
 		return store, nil
 	}
-	store, err := server.OpenStore(path)
+	open := server.OpenExistingStore
+	if mode == makeDB {
+		open = server.OpenStore
+	}
+	store, err := open(path)
 	if err != nil {
 		return nil, err
 	}
