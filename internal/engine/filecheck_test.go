@@ -243,6 +243,64 @@ func TestFilePatternsAreValidated(t *testing.T) {
 	}
 }
 
+// skip_names must be file name patterns, and only for globs.
+func TestFileSkipNamesAreValidated(t *testing.T) {
+	for _, f := range []FileSpec{
+		{Paths: []string{"/etc/x.d/*"}, Mode: "0644", Missing: "error", NoMatch: "pass", SkipNames: []string{"[a"}},
+		{Paths: []string{"/etc/x.d/*"}, Mode: "0644", Missing: "error", NoMatch: "pass", SkipNames: []string{"a/*"}},
+		{Paths: []string{"/etc/x.d/*"}, Mode: "0644", Missing: "error", NoMatch: "pass", SkipNames: []string{""}},
+		{Paths: []string{"/etc/x"}, Mode: "0644", Missing: "error", SkipNames: []string{"*~"}},
+	} {
+		p := &problems{file: "x"}
+		validateFile(p, &f)
+		if p.err() == nil {
+			t.Errorf("%+v was accepted", f)
+		}
+	}
+	p := &problems{file: "x"}
+	validateFile(p, &FileSpec{Paths: []string{"/etc/x.d/*"}, Mode: "0644", Missing: "error", NoMatch: "pass", SkipNames: []string{"*.*", "*~"}})
+	if err := p.err(); err != nil {
+		t.Error(err)
+	}
+}
+
+// skip_names leaves out the matches of a glob that the reading program skips;
+// when nothing else matches, no_match decides. A literal path is never skipped.
+func TestFileSkipNames(t *testing.T) {
+	check := func(paths ...string) *Check {
+		return &Check{ID: "x.dropins", File: &FileSpec{Paths: paths, Owner: []string{"root"}, Mode: "0640",
+			Missing: "fail", NoMatch: "not_applicable", SkipNames: []string{"*.*", "*~"}}}
+	}
+	skipped := func() *hostfs.MemFS {
+		return demoHost().
+			AddFile("/etc/x.d/a.conf", "", 0o666, 0, 0).
+			AddFile("/etc/x.d/a~", "", 0o666, 1000, 0).
+			AddSymlink("/etc/x.d/b.swp", "/nowhere")
+	}
+	tests := []struct {
+		name  string
+		fsys  hostfs.FS
+		paths []string
+		want  Status
+	}{
+		{"only skipped names", skipped(), []string{"/etc/x.d/*"}, StatusNotApplicable},
+		{"a name that is read", skipped().AddFile("/etc/x.d/admins", "", 0o440, 0, 0), []string{"/etc/x.d/*"}, StatusPass},
+		{"a literal path", skipped(), []string{"/etc/x.d/a.conf", "/etc/x.d/*"}, StatusFail},
+	}
+	for _, tt := range tests {
+		if got := scanOne(t, check(tt.paths...), demoSvc(), tt.fsys); got.Status != tt.want {
+			t.Errorf("%s: %s (%q), want %s", tt.name, got.Status, text(got), tt.want)
+		}
+	}
+	// Without skip_names, a glob's wildcards match hidden names, as they always did.
+	hidden := demoHost().AddFile("/etc/x.d/.admins", "", 0o666, 0, 0)
+	c := check("/etc/x.d/*")
+	c.File.SkipNames = nil
+	if got := scanOne(t, c, demoSvc(), hidden); got.Status != StatusFail {
+		t.Errorf("hidden file without skip_names: %s (%q), want FAIL", got.Status, text(got))
+	}
+}
+
 // Owner and group names resolve from the host's files, whatever their
 // size; without the files they cannot be resolved, which is not a FAIL.
 func TestFileCheckNames(t *testing.T) {

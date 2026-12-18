@@ -19,8 +19,10 @@ const (
 )
 
 // Glob returns the paths matching pattern, in lexical order. Each element of
-// the absolute pattern uses path.Match syntax ("*" also matches names starting
-// with a dot). Symbolic links in the middle of a path are followed.
+// the absolute pattern uses path.Match syntax, except that, as in glob(3), a
+// name that starts with a dot is matched only by an element that starts with
+// one (or with an escaped one): "*" and "?x" skip ".x", ".*" matches it.
+// Symbolic links in the middle of a path are followed.
 //
 // Unlike filepath.Glob, it never hides what it could not see: directories it
 // could not read are returned as problems, and the caller must treat the
@@ -29,6 +31,16 @@ const (
 // A symbolic link to a missing target on the way is a problem too, not an
 // empty directory: whoever can create the target controls what matches.
 func Glob(fsys FS, pattern string) (matches, problems []string, err error) {
+	return glob(fsys, pattern, false)
+}
+
+// GlobHidden is Glob whose wildcards also match names that start with a dot,
+// for the programs that read such names from a directory.
+func GlobHidden(fsys FS, pattern string) (matches, problems []string, err error) {
+	return glob(fsys, pattern, true)
+}
+
+func glob(fsys FS, pattern string, hidden bool) (matches, problems []string, err error) {
 	if err := CheckPattern(pattern); err != nil {
 		return nil, nil, err
 	}
@@ -59,7 +71,7 @@ func Glob(fsys FS, pattern string) (matches, problems []string, err error) {
 				continue
 			}
 			for _, e := range entries {
-				if ok, _ := path.Match(elem, e.Name()); ok {
+				if matchElem(elem, e.Name(), hidden) {
 					next = append(next, e.Path)
 				}
 			}
@@ -232,6 +244,16 @@ func Walk(ctx context.Context, fsys FS, root string, opts WalkOptions, fn func(F
 func (r *WalkResult) stop(problem string) {
 	r.Complete = false
 	r.Problems = addProblem(r.Problems, errors.New(problem))
+}
+
+// matchElem reports whether a pattern element matches a name; unless hidden
+// is set, a leading dot of the name has to be matched explicitly.
+func matchElem(elem, name string, hidden bool) bool {
+	if !hidden && strings.HasPrefix(name, ".") && !strings.HasPrefix(elem, ".") && !strings.HasPrefix(elem, `\.`) {
+		return false
+	}
+	ok, _ := path.Match(elem, name)
+	return ok
 }
 
 // CheckPattern reports whether pattern is a valid Glob pattern: an absolute,

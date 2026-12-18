@@ -1,5 +1,5 @@
 id: files.inetd-conf-perms
-version: 1
+version: 2
 title: inetd and xinetd configuration is owned by root and private
 title_ko: inetd·xinetd 설정은 root 소유, 비공개
 severity: high
@@ -21,6 +21,7 @@ file:
   mode: "0600"
   missing: not_applicable
   no_match: not_applicable
+  skip_names: ["*.*", "*~"] # xinetd's includedir skips these
 tests:
   - name: private
     files:
@@ -44,3 +45,10 @@ tests:
     files:
       /etc/xinetd.d: {type: dir, mode: "0700", error: permission}
     want: ERROR
+  - name: names xinetd skips in /etc/xinetd.d
+    files:
+      /etc/xinetd.conf: {mode: "0600"}
+      /etc/xinetd.d/.telnet: {mode: "0666"}
+      /etc/xinetd.d/telnet.rpmnew: {mode: "0666"}
+      /etc/xinetd.d/telnet~: {mode: "0666"}
+    want: PASS

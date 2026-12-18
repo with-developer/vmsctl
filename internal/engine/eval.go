@@ -682,13 +682,17 @@ func (e *evalEnv) evalFile(spec *FileSpec) outcome {
 			continue
 		}
 		problems = append(problems, po.Problems...)
-		if isGlob(pattern) && len(po.Files) == 0 {
+		files := po.Files
+		if isGlob(pattern) && len(spec.SkipNames) > 0 {
+			files = slices.DeleteFunc(slices.Clone(files), func(obs fileObservation) bool { return spec.skipped(obs.Path) })
+		}
+		if isGlob(pattern) && len(files) == 0 {
 			if len(po.Problems) == 0 {
 				add(outcomeStatus(spec.NoMatch), pattern, pattern+": no matching files")
 			}
 			continue
 		}
-		for _, obs := range po.Files {
+		for _, obs := range files {
 			p := obs.Path
 			switch {
 			case obs.Err != "":

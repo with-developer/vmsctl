@@ -388,7 +388,7 @@ Checks that SysV init scripts, rc.local and the systemd units (services, timers,
 
 sudoers files are owned by root and not writable by others (sudoers 파일은 root 소유, 다른 사용자 쓰기 금지) — severity medium, reads file metadata.
 
-Checks that /etc/sudoers and the files in /etc/sudoers.d are owned by root with mode 0640 or stricter.
+Checks that /etc/sudoers and the files sudo reads from /etc/sudoers.d (those whose names have no dot and do not end in "~") are owned by root with mode 0640 or stricter.
 
 **Why.** Whoever can change the sudo rules can give themselves root.
 
@@ -1413,7 +1413,7 @@ Checks that SysV init scripts, rc.local and the systemd units (services, timers,
 
 sudoers files are owned by root and not writable by others (sudoers 파일은 root 소유, 다른 사용자 쓰기 금지) — severity medium, reads file metadata.
 
-Checks that /etc/sudoers and the files in /etc/sudoers.d are owned by root with mode 0640 or stricter.
+Checks that /etc/sudoers and the files sudo reads from /etc/sudoers.d (those whose names have no dot and do not end in "~") are owned by root with mode 0640 or stricter.
 
 **Why.** Whoever can change the sudo rules can give themselves root.
 

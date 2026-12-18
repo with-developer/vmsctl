@@ -1,5 +1,5 @@
 id: files.cron-scripts
-version: 2
+version: 3
 title: Scheduled script directories are owned by root and not writable by others
 title_ko: cron 스크립트 디렉터리는 root 소유, 다른 사용자 쓰기 금지
 severity: high
@@ -21,6 +21,7 @@ file:
   mode: "0755"
   missing: pass
   no_match: pass
+  skip_names: [".*", "*~"] # run-parts skips these
 tests:
   - name: stock
     files:
@@ -48,3 +49,10 @@ tests:
     files:
       /etc/cron.daily: {type: dir, mode: "0700", error: permission}
     want: ERROR
+  - name: hidden and backup files, which run-parts skips
+    files:
+      /etc/cron.daily/logrotate: {mode: "0755"}
+      /etc/cron.daily/.placeholder: {mode: "0666"}
+      /etc/cron.daily/.#backup: {type: symlink, target: user@host.1234}
+      /etc/cron.daily/backup~: {mode: "0777"}
+    want: PASS

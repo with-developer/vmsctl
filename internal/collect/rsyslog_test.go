@@ -81,6 +81,9 @@ func TestRsyslogIncludes(t *testing.T) {
 		AddFile(rsyslogConf, "$IncludeConfig /etc/rsyslog.d/*.conf\ninclude(file=\"/etc/extra.conf\" mode=\"optional\")\ninclude(file=\"/etc/rsyslog.conf\")\n", 0o644, 0, 0).
 		AddDir("/etc/rsyslog.d", 0o755, 0, 0).
 		AddFile("/etc/rsyslog.d/10.conf", "kern.* /var/log/kern.log\n", 0o644, 0, 0).
+		// rsyslog's glob(3) skips hidden files: an editor's lock, a broken link, is not read.
+		AddFile("/etc/rsyslog.d/.20.conf", "auth.* /var/log/hidden.log\n", 0o644, 0, 0).
+		AddSymlink("/etc/rsyslog.d/.#10.conf", "user@host.1234").
 		AddFile("/etc/extra.conf", "mail.* /var/log/mail.log\n", 0o644, 0, 0)
 	r, complete := collectRsyslog(t, m)
 	if !complete || rules(r) != "kern.* -> /var/log/kern.log; mail.* -> /var/log/mail.log" {

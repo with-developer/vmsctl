@@ -387,7 +387,7 @@ SysV init 스크립트, rc.local, /etc/systemd/system의 systemd 유닛(service,
 
 sudoers 파일은 root 소유, 다른 사용자 쓰기 금지 — 심각도 중간, 파일의 메타데이터를 읽습니다.
 
-/etc/sudoers와 /etc/sudoers.d의 파일을 root가 소유하고 모드가 0640 또는 더 엄격한지 확인합니다.
+/etc/sudoers와 sudo가 /etc/sudoers.d에서 읽는 파일(이름에 점이 없고 "~"로 끝나지 않는 파일)을 root가 소유하고 모드가 0640 또는 더 엄격한지 확인합니다.
 
 **이유.** sudo 규칙을 바꿀 수 있는 사람은 스스로 root가 될 수 있습니다.
 
@@ -1412,7 +1412,7 @@ SysV init 스크립트, rc.local, /etc/systemd/system의 systemd 유닛(service,
 
 sudoers 파일은 root 소유, 다른 사용자 쓰기 금지 — 심각도 중간, 파일의 메타데이터를 읽습니다.
 
-/etc/sudoers와 /etc/sudoers.d의 파일을 root가 소유하고 모드가 0640 또는 더 엄격한지 확인합니다.
+/etc/sudoers와 sudo가 /etc/sudoers.d에서 읽는 파일(이름에 점이 없고 "~"로 끝나지 않는 파일)을 root가 소유하고 모드가 0640 또는 더 엄격한지 확인합니다.
 
 **이유.** sudo 규칙을 바꿀 수 있는 사람은 스스로 root가 될 수 있습니다.
 

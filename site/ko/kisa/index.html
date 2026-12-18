@@ -963,7 +963,7 @@ sudo vmsctl scan --profile kisa-2026 --lang ko</code></pre>
 <p class="meta">중요도 <b class="sev-medium">중간</b></p>
 <div class="check">
 <h3><code>files.sudoers-perms</code> sudoers 파일은 root 소유, 다른 사용자 쓰기 금지</h3>
-<p>/etc/sudoers와 /etc/sudoers.d의 파일을 root가 소유하고 모드가 0640 또는 더 엄격한지 확인합니다.</p>
+<p>/etc/sudoers와 sudo가 /etc/sudoers.d에서 읽는 파일(이름에 점이 없고 &#34;~&#34;로 끝나지 않는 파일)을 root가 소유하고 모드가 0640 또는 더 엄격한지 확인합니다.</p>
 <p><b>왜 중요한가.</b> sudo 규칙을 바꿀 수 있는 사람은 스스로 root가 될 수 있습니다.</p>
 <p><b>조치 방법.</b> 각 파일에 <code>chown root</code>와 <code>chmod 440</code>을 실행하세요(visudo는 이 모드를 유지합니다).</p>
 </div>
