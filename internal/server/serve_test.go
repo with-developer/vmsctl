@@ -1,18 +1,26 @@
 package server
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -176,5 +184,246 @@ func TestIsLoopback(t *testing.T) {
 		if got := isLoopback(addr); got != want {
 			t.Errorf("isLoopback(%q) = %v", addr, got)
 		}
+	}
+}
+
+// An upload still running when a stop gives up waiting for it must not meet a closed database: Serve returns, and "server
+// run" closes the store, only once its handler has returned. The upload is held in the middle of its body (the server has
+// said 100 Continue, so the handler is reading it) when the server is told to stop, and its body is finished only after
+// Serve has returned and the store is closed, as "server run" does.
+func TestServeDoesNotReturnUnderARunningUpload(t *testing.T) {
+	store, err := OpenStore(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	var logs syncBuffer
+	srv := New(Config{Store: store, Now: func() time.Time { return testNow }, Logger: slog.New(slog.NewTextHandler(&logs, nil))})
+	tok := token(t, store, ScopeIngest, "")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	addrc := make(chan string, 1)
+	done := make(chan error, 1)
+	go func() {
+		// The stop gives up at once: the upload cannot end before its body comes.
+		done <- srv.Serve(ctx, ListenConfig{Addr: "127.0.0.1:0", PlainHTTP: true, testGrace: time.Nanosecond}, func(addr, _ string) { addrc <- addr })
+	}()
+	var addr string
+	select {
+	case addr = <-addrc:
+	case err := <-done:
+		t.Fatalf("Serve ended: %v", err)
+	}
+	conn, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	_ = conn.SetDeadline(time.Now().Add(30 * time.Second)) // a guard against a hang, not a part of the test
+	body := "not a result"
+	if _, err := fmt.Fprintf(conn, "POST /api/v1/results HTTP/1.1\r\nHost: vmsctl\r\nAuthorization: Bearer %s\r\nContent-Type: application/json\r\n"+
+		"Content-Length: %d\r\nExpect: 100-continue\r\n\r\n", tok, len(body)); err != nil {
+		t.Fatal(err)
+	}
+	br := bufio.NewReader(conn)
+	if line, err := br.ReadString('\n'); err != nil || !strings.Contains(line, "100 Continue") {
+		t.Fatalf("the server did not ask for the body: %q, %v", line, err)
+	}
+	if _, err := br.ReadString('\n'); err != nil { // the blank line after 100 Continue
+		t.Fatal(err)
+	}
+
+	cancel()
+	select {
+	case err = <-done:
+	case <-time.After(30 * time.Second):
+		t.Fatal("Serve did not return")
+	}
+	if err == nil {
+		t.Error("Serve returned no error, though it cut off an upload")
+	}
+	if err := store.Close(); err != nil { // what "server run" does once Serve has returned
+		t.Fatal(err)
+	}
+	_, _ = io.WriteString(conn, body) // the connection is closed once the fix is in: then neither of these does anything
+	_, _ = io.ReadAll(br)
+	if strings.Contains(logs.String(), "database is closed") {
+		t.Errorf("the upload met a closed database after Serve returned:\n%s", logs.String())
+	}
+}
+
+// syncBuffer is a bytes.Buffer that handlers may write to while the test reads it.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// startRequest sends a GET to addr on a connection of its own, and returns once handler has said on entered that it runs.
+func startRequest(t *testing.T, addr string, entered <-chan struct{}) {
+	t.Helper()
+	conn, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	if _, err := io.WriteString(conn, "GET /slow HTTP/1.1\r\nHost: vmsctl\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-entered:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the handler did not start")
+	}
+}
+
+// brokenListener fails every Accept once broken is closed, as a listener whose socket fails does.
+type brokenListener struct {
+	net.Listener
+	broken chan struct{}
+}
+
+var errBrokenListener = errors.New("the listener broke")
+
+func (l *brokenListener) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	select {
+	case <-l.broken:
+		if c != nil {
+			_ = c.Close()
+		}
+		return nil, errBrokenListener
+	default:
+		return c, err
+	}
+}
+
+// Serve returns only once the handlers of the requests it cut off have returned, whether it was told to stop or serving
+// failed with an error of its own. The handler is held after its context has ended (its connection was closed by the
+// stop), and Serve must not return before it is let go.
+func TestServeWaitsForTheHandlersItCutOff(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		failure bool // serving fails, rather than the context ending
+	}{{"told to stop", false}, {"serving fails", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			ln, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			bl := &brokenListener{Listener: ln, broken: make(chan struct{})}
+			entered, canceled, proceed, ended := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
+			h := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				close(entered)
+				<-r.Context().Done()
+				close(canceled)
+				<-proceed // still at work, as a handler rolling back its transaction is
+				close(ended)
+			})
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			done := make(chan error, 1)
+			go func() {
+				done <- serveUntil(ctx, &http.Server{ReadHeaderTimeout: 10 * time.Second}, h, bl, false, time.Nanosecond, 30*time.Second)
+			}()
+			startRequest(t, ln.Addr().String(), entered)
+			if tc.failure {
+				close(bl.broken)
+				if c, err := net.Dial("tcp", ln.Addr().String()); err == nil { // the next Accept fails
+					_ = c.Close()
+				}
+			} else {
+				cancel()
+			}
+			<-canceled
+			// Only a wrong serveUntil returns here; the wait gives it the time to, and a right one never fails on it.
+			select {
+			case err := <-done:
+				close(proceed)
+				t.Fatalf("serveUntil returned (%v) while a handler still ran", err)
+			case <-time.After(50 * time.Millisecond):
+			}
+			close(proceed)
+			select {
+			case err = <-done:
+			case <-time.After(30 * time.Second):
+				t.Fatal("serveUntil did not return")
+			}
+			select {
+			case <-ended:
+			default:
+				t.Error("serveUntil returned while a handler still ran")
+			}
+			if tc.failure && !errors.Is(err, errBrokenListener) {
+				t.Errorf("serveUntil returned %v, want the error of the listener", err)
+			}
+			if !tc.failure && (err == nil || !strings.Contains(err.Error(), "cut off")) {
+				t.Errorf("serveUntil returned %v, want it to say that it cut off requests", err)
+			}
+		})
+	}
+}
+
+// A handler that never returns does not hold the stop forever: it gives up after its two waits, and says how many
+// requests still run.
+func TestServeGivesUpOnAHandlerThatNeverReturns(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	entered, release, ended := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	h := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		close(entered)
+		<-release // not the context: this handler does not stop when its request is cut off
+		close(ended)
+	})
+	defer func() {
+		close(release)
+		<-ended
+	}()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- serveUntil(ctx, &http.Server{ReadHeaderTimeout: 10 * time.Second}, h, ln, false, time.Nanosecond, time.Millisecond)
+	}()
+	startRequest(t, ln.Addr().String(), entered)
+	cancel()
+	select {
+	case err = <-done:
+	case <-time.After(30 * time.Second):
+		t.Fatal("serveUntil did not give up on the handler")
+	}
+	if err == nil || !strings.Contains(err.Error(), "1 request(s) still running") {
+		t.Errorf("serveUntil returned %v, want it to say that a request still runs", err)
+	}
+}
+
+// Once a stop has waited for the handlers, a request that comes after it is refused without reaching the handler.
+func TestInflightRefusesRequestsAfterTheStop(t *testing.T) {
+	var f inflight
+	reached := false
+	h := f.track(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true }))
+	if left := f.end(time.Second); left != 0 {
+		t.Fatalf("end with no handler running: %d left", left)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/overview", nil))
+	if reached || rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("a request after the stop: reached the handler %v, status %d", reached, rec.Code)
+	}
+	if rec.Header().Get("X-Content-Type-Options") != "nosniff" || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Errorf("the refusal lacks the headers every response carries: %v", rec.Header())
 	}
 }
