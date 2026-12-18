@@ -1,13 +1,14 @@
 id: files.cron-files
-version: 1
+version: 2
 title: cron and at configuration is owned by root and not readable by others
 title_ko: cron·at 설정 파일은 root 소유, 다른 사용자 읽기 금지
 severity: high
 description: >-
-  Checks that /etc/crontab, /etc/cron.d/*, and the cron and at allow and deny files are owned by
-  root with mode 0640 or stricter.
+  Checks that /etc/crontab, the files of /etc/cron.d that cron reads (not hidden files nor backups ending in "~"), and
+  the cron and at allow and deny files are owned by root with mode 0640 or stricter.
 description_ko: >-
-  /etc/crontab, /etc/cron.d/*, 그리고 cron과 at의 허용·거부 파일을 root가 소유하고 모드가 0640 또는 더 엄격한지 확인합니다.
+  /etc/crontab, cron이 읽는 /etc/cron.d의 파일(숨김 파일과 "~"로 끝나는 백업 파일은 제외), 그리고 cron과 at의 허용·거부 파일을
+  root가 소유하고 모드가 0640 또는 더 엄격한지 확인합니다.
 rationale: These files decide what runs as root on a schedule and who may schedule jobs.
 rationale_ko: >-
   이 파일들이 root 권한으로 정해진 시간에 무엇을 실행할지, 누가 작업을 예약할 수 있는지를 정합니다.
@@ -20,6 +21,7 @@ file:
   mode: "0640"
   missing: pass
   no_match: pass
+  skip_names: [".*", "*~"] # cron skips these in /etc/cron.d
 tests:
   - name: restricted
     files:
@@ -36,3 +38,10 @@ tests:
       /etc/crontab: {mode: "0600"}
       /etc/cron.d: {type: dir, mode: "0700", error: permission}
     want: ERROR
+  - name: hidden and backup files in /etc/cron.d, which cron skips
+    files:
+      /etc/crontab: {mode: "0600"}
+      /etc/cron.d/.placeholder: {mode: "0666"}
+      /etc/cron.d/.#backup: {type: symlink, target: user@host.1234}
+      /etc/cron.d/backup~: {mode: "0666"}
+    want: PASS

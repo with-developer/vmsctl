@@ -1,5 +1,5 @@
 id: files.cron-spool-rhel
-version: 1
+version: 2
 title: Users' crontabs on the RHEL family are private
 title_ko: RHEL 계열의 사용자 crontab은 본인만 읽고 쓸 수 있음
 severity: high
@@ -24,6 +24,7 @@ file:
   mode: "0600"
   missing: pass
   no_match: pass
+  skip_names: [".*"] # cronie skips hidden files
 tests:
   - name: private
     os: rhel
@@ -50,3 +51,8 @@ tests:
     files:
       /var/spool/cron: {type: dir, mode: "0700", error: permission}
     want: ERROR
+  - name: a hidden file, which cronie skips
+    os: rhel
+    files:
+      /var/spool/cron/.alice.swp: {mode: "0666", owner: user}
+    want: PASS

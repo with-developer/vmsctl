@@ -230,10 +230,7 @@ func (p *sshdParser) include(pattern string, depth int) {
 		return
 	}
 	p.skipped = append(p.skipped, problems...)
-	for _, m := range matches {
-		if strings.HasPrefix(path.Base(m), ".") {
-			continue // sshd's glob(3) skips hidden files
-		}
+	for _, m := range matches { // hidden files only if the pattern names them, as sshd's glob(3) does
 		// sshd restores the Match state after each included file: a Match
 		// block opened in a drop-in ends with it.
 		saved := p.current

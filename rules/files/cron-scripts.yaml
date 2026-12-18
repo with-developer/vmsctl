@@ -1,14 +1,15 @@
 id: files.cron-scripts
-version: 2
+version: 3
 title: Scheduled script directories are owned by root and not writable by others
 title_ko: cron 스크립트 디렉터리는 root 소유, 다른 사용자 쓰기 금지
 severity: high
 description: >-
   Checks that /etc/cron.hourly, /etc/cron.daily, /etc/cron.weekly and /etc/cron.monthly and the
-  scripts in them are owned by root and writable by no one else (mode 0755 or stricter).
+  scripts in them (not hidden files nor backups ending in "~", which run-parts skips) are owned by root and writable by
+  no one else (mode 0755 or stricter).
 description_ko: >-
-  /etc/cron.hourly, /etc/cron.daily, /etc/cron.weekly, /etc/cron.monthly와 그 안의 스크립트를 root가 소유하고 다른
-  사람은 쓸 수 없는지(모드 0755 또는 더 엄격) 확인합니다.
+  /etc/cron.hourly, /etc/cron.daily, /etc/cron.weekly, /etc/cron.monthly와 그 안의 스크립트(run-parts가 건너뛰는 숨김
+  파일과 "~"로 끝나는 백업 파일은 제외)를 root가 소유하고 다른 사람은 쓸 수 없는지(모드 0755 또는 더 엄격) 확인합니다.
 rationale: These scripts run as root on a schedule; whoever can change one gets root at the next run.
 rationale_ko: >-
   이 스크립트들은 root 권한으로 정해진 시간에 실행되므로, 하나라도 바꿀 수 있는 사람은 다음 실행 때 root 권한을 얻습니다.
@@ -21,6 +22,7 @@ file:
   mode: "0755"
   missing: pass
   no_match: pass
+  skip_names: [".*", "*~"] # run-parts skips these
 tests:
   - name: stock
     files:
@@ -48,3 +50,10 @@ tests:
     files:
       /etc/cron.daily: {type: dir, mode: "0700", error: permission}
     want: ERROR
+  - name: hidden and backup files, which run-parts skips
+    files:
+      /etc/cron.daily/logrotate: {mode: "0755"}
+      /etc/cron.daily/.placeholder: {mode: "0666"}
+      /etc/cron.daily/.#backup: {type: symlink, target: user@host.1234}
+      /etc/cron.daily/backup~: {mode: "0777"}
+    want: PASS

@@ -1,5 +1,5 @@
 id: files.cron-spool
-version: 1
+version: 2
 title: Users' crontabs are private
 title_ko: 사용자 crontab은 본인만 읽고 쓸 수 있음
 severity: high
@@ -23,6 +23,7 @@ file:
   mode: "0600"
   missing: pass
   no_match: pass
+  skip_names: [".*"] # cron skips hidden files
 tests:
   - name: private
     files:
@@ -40,3 +41,7 @@ tests:
     files:
       /var/spool/cron/crontabs: {type: dir, mode: "0730", error: permission}
     want: ERROR
+  - name: a hidden file, which cron skips
+    files:
+      /var/spool/cron/crontabs/.alice.swp: {mode: "0666", owner: user}
+    want: PASS

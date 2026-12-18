@@ -75,7 +75,8 @@ func TestSysctlOrderOfFiles(t *testing.T) {
 		AddFile("/usr/lib/sysctl.d/10-b.conf", "kernel.dmesg_restrict = 0\n", 0o644, 0, 0).
 		AddFile("/run/sysctl.d/60-c.conf", "kernel.dmesg_restrict = 1\n", 0o644, 0, 0). // later name wins
 		AddFile("/usr/lib/sysctl.d/70-masked.conf", "kernel.randomize_va_space = 0\n", 0o644, 0, 0).
-		AddSymlink("/etc/sysctl.d/70-masked.conf", "/dev/null"). // a link to /dev/null masks it
+		AddSymlink("/etc/sysctl.d/70-masked.conf", "/dev/null").                            // a link to /dev/null masks it
+		AddFile("/etc/sysctl.d/.80-d.conf", "kernel.yama.ptrace_scope = 1\n", 0o644, 0, 0). // procps's sysctl --system reads hidden files
 		AddFile("/etc/sysctl.conf", "net.ipv4.tcp_syncookies = 1\nnet.ipv4.tcp_syncookies = 0\n", 0o644, 0, 0)
 	s, complete, _ := sysctlOf(t, m, false)
 	if !complete {
@@ -85,6 +86,7 @@ func TestSysctlOrderOfFiles(t *testing.T) {
 	param(t, s, "fs.suid_dumpable", "") // only in the file that was hidden
 	param(t, s, "kernel.dmesg_restrict", "1")
 	param(t, s, "kernel.randomize_va_space", "")
+	param(t, s, "kernel.yama.ptrace_scope", "1")
 	param(t, s, "net.ipv4.tcp_syncookies", "0") // the last line of the last file
 	if got := s.Params["net.ipv4.tcp_syncookies"].Source; got != "/etc/sysctl.conf:2" {
 		t.Errorf("source = %q", got)

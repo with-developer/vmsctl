@@ -100,7 +100,9 @@ func (sysctlCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Facts,
 	masked := map[string]bool{}
 	var skipped []string
 	for _, dir := range sysctlDirs {
-		matches, problems, err := hostfs.Glob(h.FS, dir+"/*.conf")
+		// GlobHidden: systemd-sysctl skips hidden files, but procps's sysctl --system, which applies them where
+		// systemd does not, reads every name ending in .conf. Which one runs is not known here.
+		matches, problems, err := hostfs.GlobHidden(h.FS, dir+"/*.conf")
 		if err != nil {
 			return engine.Facts{}, err
 		}

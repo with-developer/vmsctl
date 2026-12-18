@@ -136,6 +136,20 @@ type FileSpec struct {
 	GroupRead []string `yaml:"group_read" json:",omitempty"`
 	Missing   string   `yaml:"missing"`  // pass | fail | not_applicable | error
 	NoMatch   string   `yaml:"no_match"` // same values; required when a path has a glob
+	// SkipNames leaves out the matches of a glob whose file name matches one of these path.Match patterns: the names
+	// the program reading the directory skips, such as ".*" for sshd's glob(3) and "*.*" and "*~" for sudo's
+	// @includedir. A glob's wildcards match names that start with a dot otherwise. omitempty keeps the digest of the
+	// checks that do not use it.
+	SkipNames []string `yaml:"skip_names" json:",omitempty"`
+}
+
+// skipped reports whether a glob's match is one of the names the check leaves out.
+func (f *FileSpec) skipped(p string) bool {
+	name := path.Base(p)
+	return slices.ContainsFunc(f.SkipNames, func(pat string) bool {
+		ok, _ := path.Match(pat, name)
+		return ok
+	})
 }
 
 // ViolationsSpec lists the elements of a population that match a condition.
@@ -512,6 +526,14 @@ func validateFile(p *problems, f *FileSpec) {
 	}
 	if !glob && f.NoMatch != "" {
 		p.add("file.no_match only applies to globs")
+	}
+	for _, pat := range f.SkipNames {
+		if _, err := path.Match(pat, ""); err != nil || pat == "" || strings.Contains(pat, "/") {
+			p.add("file.skip_names %q must be a valid pattern for a file name", pat)
+		}
+	}
+	if !glob && len(f.SkipNames) > 0 {
+		p.add("file.skip_names only applies to globs")
 	}
 }
 

@@ -98,6 +98,11 @@ types, so a misspelled field is an error.
 - A `file` check can say which groups alone may have any access with `group_read`: when the file has a group permission, its group
   must be one of them (`files.ssh-host-keys-perms`: 0600 whatever the group, 0640 only for `ssh_keys`). It is not in the ADR 0006
   table, which predates it.
+- In a `file` check, the wildcards of a glob also match names that start with a dot. When the program that reads the
+  directory skips some names, the check says which with `skip_names`, file name patterns that leave out a glob's matches
+  (never a literal path): `[".*"]` for sshd's `Include` and other glob(3) users, `["*.*", "*~"]` for sudo's
+  `@includedir`. Leave it out when the program reads hidden files or you are not sure it skips them: a file it reads
+  must never be skipped.
 - A built-in profile that maps only some of a standard's controls says how many the standard has (`standard_controls`), so that the
   dashboard shows "65 of 188" and marks it partial. Like `area`, it is for reading only and is set only in built-in profiles.
 - A check may carry Korean text next to the English: `description_ko`, `rationale_ko`, `remediation_ko` (and `guidance_ko` in `manual`),

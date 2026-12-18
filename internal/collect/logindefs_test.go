@@ -84,14 +84,16 @@ func TestLoginDefsEconf(t *testing.T) {
 		AddFile("/usr/sbin/useradd", "libc.so.6\n", 0o755, 0, 0)
 	econf := hostfs.NewMemFS().AddFile("/etc/login.defs", defs, 0o644, 0, 0).
 		AddFile("/usr/sbin/useradd", "libeconf.so.0\n", 0o755, 0, 0).
-		AddFile("/etc/login.defs.d/50-site.defs", "PASS_MIN_DAYS 1\n", 0o644, 0, 0)
+		AddFile("/etc/login.defs.d/50-site.defs", "PASS_MIN_DAYS 1\n", 0o644, 0, 0).
+		AddFile("/etc/login.defs.d/.60-hidden.defs", "PASS_WARN_AGE 14\n", 0o644, 0, 0) // libeconf reads hidden files too
 	tests := []struct {
 		name         string
 		fsys         *hostfs.MemFS
 		maxDays, min string
+		warn         string
 	}{
-		{"classic", classic, "90", "7"},
-		{"libeconf", econf, "99999", "1"},
+		{"classic", classic, "90", "7", "-1"},
+		{"libeconf", econf, "99999", "1", "14"},
 	}
 	for _, tt := range tests {
 		f, err := collect(t, loginDefsCollector{}, tt.fsys)
@@ -99,8 +101,8 @@ func TestLoginDefsEconf(t *testing.T) {
 			t.Fatal(err)
 		}
 		s := f.Value.(*LoginDefs).Settings
-		if s["PASS_MAX_DAYS"].Value != tt.maxDays || s["PASS_MIN_DAYS"].Value != tt.min {
-			t.Errorf("%s: PASS_MAX_DAYS %+v, PASS_MIN_DAYS %+v", tt.name, s["PASS_MAX_DAYS"], s["PASS_MIN_DAYS"])
+		if s["PASS_MAX_DAYS"].Value != tt.maxDays || s["PASS_MIN_DAYS"].Value != tt.min || s["PASS_WARN_AGE"].Value != tt.warn {
+			t.Errorf("%s: PASS_MAX_DAYS %+v, PASS_MIN_DAYS %+v, PASS_WARN_AGE %+v", tt.name, s["PASS_MAX_DAYS"], s["PASS_MIN_DAYS"], s["PASS_WARN_AGE"])
 		}
 	}
 }

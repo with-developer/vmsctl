@@ -35,8 +35,9 @@ func TestGlob(t *testing.T) {
 		{pattern: "/nowhere/*", want: nil},
 		// The unreadable /home/w is reported, never silently skipped.
 		{pattern: "/home/*/.rhosts", want: []string{"/home/u/.rhosts", "/home/v/.rhosts"}, wantProblems: 1},
-		// "*" matches dot files; a symlinked directory is followed.
-		{pattern: "/home/u/*", want: []string{"/home/u/.rhosts"}},
+		// "*" skips dot files, as in glob(3); a symlinked directory is followed.
+		{pattern: "/home/u/*", want: nil},
+		{pattern: "/home/u/.*", want: []string{"/home/u/.rhosts"}},
 		{pattern: "/home/link/a.*", want: []string{"/home/link/a.conf"}},
 		{pattern: "/", want: []string{"/"}},
 	}
@@ -58,6 +59,61 @@ func TestGlob(t *testing.T) {
 		if _, _, err := Glob(fsys, bad); err == nil {
 			t.Errorf("Glob(%q) succeeded, want an error", bad)
 		}
+	}
+}
+
+// TestGlobHidden: wildcards match a leading dot only when the pattern element
+// starts with one, as in glob(3), unless GlobHidden is used.
+func TestGlobHidden(t *testing.T) {
+	fsys := NewMemFS().
+		AddFile("/etc/ssh/sshd_config.d/50-cloud.conf", "", 0o644, 0, 0).
+		AddFile("/etc/ssh/sshd_config.d/.hidden.conf", "", 0o666, 0, 0).
+		AddSymlink("/etc/ssh/sshd_config.d/.#50-cloud.conf", "user@host.1234").
+		AddFile("/etc/.d/x.conf", "", 0o644, 0, 0).
+		AddFile("/etc/d/x.conf", "", 0o644, 0, 0)
+	tests := []struct {
+		pattern     string
+		want, wantH []string
+	}{
+		{"/etc/ssh/sshd_config.d/*.conf",
+			[]string{"/etc/ssh/sshd_config.d/50-cloud.conf"},
+			[]string{"/etc/ssh/sshd_config.d/.#50-cloud.conf", "/etc/ssh/sshd_config.d/.hidden.conf", "/etc/ssh/sshd_config.d/50-cloud.conf"}},
+		{"/etc/ssh/sshd_config.d/*",
+			[]string{"/etc/ssh/sshd_config.d/50-cloud.conf"},
+			[]string{"/etc/ssh/sshd_config.d/.#50-cloud.conf", "/etc/ssh/sshd_config.d/.hidden.conf", "/etc/ssh/sshd_config.d/50-cloud.conf"}},
+		// "?" and a bracket expression do not match a leading dot either.
+		{"/etc/ssh/sshd_config.d/?hidden.conf", nil, []string{"/etc/ssh/sshd_config.d/.hidden.conf"}},
+		{"/etc/ssh/sshd_config.d/[.]hidden.conf", nil, []string{"/etc/ssh/sshd_config.d/.hidden.conf"}},
+		{"/etc/ssh/sshd_config.d/[^a]hidden.conf", nil, []string{"/etc/ssh/sshd_config.d/.hidden.conf"}},
+		// An element that starts with a dot, literal or escaped, matches it.
+		{"/etc/ssh/sshd_config.d/.*",
+			[]string{"/etc/ssh/sshd_config.d/.#50-cloud.conf", "/etc/ssh/sshd_config.d/.hidden.conf"},
+			[]string{"/etc/ssh/sshd_config.d/.#50-cloud.conf", "/etc/ssh/sshd_config.d/.hidden.conf"}},
+		{`/etc/ssh/sshd_config.d/\.h*`,
+			[]string{"/etc/ssh/sshd_config.d/.hidden.conf"},
+			[]string{"/etc/ssh/sshd_config.d/.hidden.conf"}},
+		// The rule holds for every element, not only the last.
+		{"/etc/*/x.conf", []string{"/etc/d/x.conf"}, []string{"/etc/.d/x.conf", "/etc/d/x.conf"}},
+		{"/etc/.*/x.conf", []string{"/etc/.d/x.conf"}, []string{"/etc/.d/x.conf"}},
+		// A literal path is not a pattern: it is found whatever its name.
+		{"/etc/ssh/sshd_config.d/.hidden.conf", []string{"/etc/ssh/sshd_config.d/.hidden.conf"}, []string{"/etc/ssh/sshd_config.d/.hidden.conf"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.pattern, func(t *testing.T) {
+			for _, g := range []struct {
+				name string
+				fn   func(FS, string) ([]string, []string, error)
+				want []string
+			}{{"Glob", Glob, tt.want}, {"GlobHidden", GlobHidden, tt.wantH}} {
+				got, problems, err := g.fn(fsys, tt.pattern)
+				if err != nil || len(problems) > 0 {
+					t.Fatalf("%s: %v, %v", g.name, problems, err)
+				}
+				if !equal(got, g.want) {
+					t.Errorf("%s = %v, want %v", g.name, got, g.want)
+				}
+			}
+		})
 	}
 }
 

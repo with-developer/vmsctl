@@ -76,6 +76,18 @@ func TestCheckLogicOfASetting(t *testing.T) {
 	}
 }
 
+// pack show says which matches a file check leaves out: a reviewer sees a check that skips every name.
+func TestCheckLogicOfSkipNames(t *testing.T) {
+	c := &engine.Check{File: &engine.FileSpec{Paths: []string{"/etc/x.d/*"}, Owner: []string{"root"}, Missing: "pass", NoMatch: "pass",
+		SkipNames: []string{"*.*", "*~"}}}
+	got := strings.Join(checkLogic(c), "|")
+	want := `lists the files /etc/x.d/*: owner one of root; a missing file: pass|` +
+		`leaves out the matches of a pattern whose name matches "*.*", "*~"|a pattern that matches nothing: pass`
+	if got != want {
+		t.Errorf("checkLogic = %s", got)
+	}
+}
+
 // The errors of a pack that does not load are read by its author: one per line, an expression's error with the caret under
 // its column, and a mistyped key named as a key, not as a field of a Go type.
 func TestPackErrorsAreReadable(t *testing.T) {

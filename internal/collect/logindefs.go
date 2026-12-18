@@ -184,7 +184,8 @@ func usesLibeconf(fsys hostfs.FS) bool {
 func loginDefsDropIns(fsys hostfs.FS) ([]string, error) {
 	byName := map[string]string{}
 	for _, dir := range []string{"/usr/etc/login.defs.d", "/etc/login.defs.d"} {
-		matches, problems, err := hostfs.Glob(fsys, dir+"/*.defs")
+		// libeconf reads every name with the suffix, hidden files included (seen with useradd on openSUSE).
+		matches, problems, err := hostfs.GlobHidden(fsys, dir+"/*.defs")
 		if err != nil {
 			return nil, err
 		}

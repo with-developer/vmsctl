@@ -1,5 +1,5 @@
 id: files.syslog-conf-perms
-version: 3
+version: 4
 title: syslog configuration is owned by a system account and not readable by others
 title_ko: syslog 설정은 시스템 계정 소유, 다른 사용자 읽기 금지
 severity: high
@@ -22,6 +22,7 @@ file:
   mode: "0640"
   missing: not_applicable
   no_match: not_applicable
+  skip_names: [".*"] # the include globs of rsyslog and syslog-ng skip hidden files
 tests:
   - name: private
     files:
@@ -48,3 +49,10 @@ tests:
       /etc/rsyslog.conf: {mode: "0640"}
       /etc/rsyslog.d: {type: dir, mode: "0700", error: permission}
     want: ERROR
+  - name: hidden files in the include directories, which rsyslog's and syslog-ng's globs skip
+    files:
+      /etc/rsyslog.conf: {mode: "0640"}
+      /etc/rsyslog.d/.50-default.conf: {mode: "0666"}
+      /etc/rsyslog.d/.#50-default.conf: {type: symlink, target: user@host.1234}
+      /etc/syslog-ng/conf.d/.x.conf: {mode: "0666"}
+    want: PASS

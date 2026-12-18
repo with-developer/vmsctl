@@ -1203,8 +1203,7 @@ func (r *pamReader) readLibrary(pattern string) ([]byte, bool) {
 	return nil, false
 }
 
-// glob expands pattern without hidden files; unreadable directories make the
-// facts incomplete.
+// glob expands pattern; unreadable directories make the facts incomplete.
 func (r *pamReader) glob(pattern string) []string {
 	matches, problems, err := hostfs.Glob(r.fsys, pattern)
 	if err != nil {
@@ -1214,7 +1213,7 @@ func (r *pamReader) glob(pattern string) []string {
 	for _, p := range problems {
 		r.skip(p)
 	}
-	return slices.DeleteFunc(matches, func(m string) bool { return strings.HasPrefix(path.Base(m), ".") })
+	return matches
 }
 
 func hasArg(rule PAMRule, key string) bool {

@@ -494,8 +494,7 @@ func (s *shellScanner) profileLoop(code, src string, depth int, cond, sources bo
 		for _, p := range problems {
 			s.skip(p)
 		}
-		// bash's globs skip hidden files.
-		files = append(files, slices.DeleteFunc(matches, func(m string) bool { return strings.HasPrefix(path.Base(m), ".") })...)
+		files = append(files, matches...) // hidden files only if the word names them, as bash's globs do
 	}
 	if !listed || list == "" {
 		s.unknownLoop(src)

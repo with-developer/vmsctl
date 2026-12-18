@@ -1,5 +1,5 @@
 id: files.sshd-config-perms
-version: 1
+version: 2
 title: The SSH server's configuration is owned by root and not writable by others
 title_ko: SSH 서버 설정은 root 소유, 다른 사용자 쓰기 금지
 severity: high
@@ -33,6 +33,7 @@ file:
   mode: "0644"
   missing: not_applicable
   no_match: not_applicable
+  skip_names: [".*"] # sshd's Include glob skips hidden files
 tests:
   - name: the Debian and Ubuntu default
     files:
@@ -69,6 +70,12 @@ tests:
     files:
       /etc/ssh/sshd_config: {mode: "0644"}
       /etc/ssh/sshd_config.d/README: {mode: "0666"}
+    want: PASS
+  - name: hidden files in the drop-in directory, which sshd's glob skips
+    files:
+      /etc/ssh/sshd_config: {mode: "0644"}
+      /etc/ssh/sshd_config.d/.99-local.conf: {mode: "0666"}
+      /etc/ssh/sshd_config.d/.#50-cloud-init.conf: {type: symlink, target: user@host.1234}
     want: PASS
   - name: only the SSH client
     files:

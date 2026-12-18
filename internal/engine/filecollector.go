@@ -159,7 +159,8 @@ func observePattern(ctx context.Context, fsys hostfs.FS, pattern string) (patter
 	if !isGlob(pattern) {
 		return patternObservation{Files: []fileObservation{observeFile(fsys, pattern)}}, true
 	}
-	matches, problems, err := hostfs.Glob(fsys, pattern)
+	// Wildcards match hidden names too: what a check leaves out, it says with skip_names.
+	matches, problems, err := hostfs.GlobHidden(fsys, pattern)
 	if err != nil {
 		return patternObservation{Err: err.Error()}, true
 	}
