@@ -89,9 +89,15 @@ From v1.0.0 vmsctl follows semantic versioning. [docs/compatibility.md](compatib
 compatible (commands and flags, exit codes, the JSON result, `vmsctl.yaml`, policy packs, the server API, check and
 control IDs) and what may change.
 
+## v1.1.0
+
+Fixes for the fleet server (a deleted host's host and scan IDs are never given out again; a stop waits for the running
+requests) and the file checks (the names their programs skip, such as hidden files in drop-in directories, are left out),
+and the `skip_names` key for the `file` checks of policy packs.
+
 ## Next
 
-Candidates for 1.1:
+Candidates for 1.2:
 
 - Waivers stored on the server and managed in the dashboard. The dashboard's `vmsctl.yaml` waiver (v1.0.0) is the first
   step, and stays as the export of server waivers to `vmsctl.yaml`.
