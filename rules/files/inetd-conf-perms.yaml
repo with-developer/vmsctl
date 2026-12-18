@@ -4,11 +4,11 @@ title: inetd and xinetd configuration is owned by root and private
 title_ko: inetd·xinetd 설정은 root 소유, 비공개
 severity: high
 description: >-
-  Checks that /etc/inetd.conf, /etc/xinetd.conf and the files in /etc/xinetd.d are owned by
-  root with mode 0600 or stricter. Not applicable when none exists.
+  Checks that /etc/inetd.conf, /etc/xinetd.conf and the files xinetd reads from /etc/xinetd.d (those whose names have
+  no dot and do not end in "~") are owned by root with mode 0600 or stricter. Not applicable when none exists.
 description_ko: >-
-  /etc/inetd.conf, /etc/xinetd.conf와 /etc/xinetd.d의 파일을 root가 소유하고 모드가 0600 또는 더 엄격한지 확인합니다. 이
-  파일들이 하나도 없으면 해당하지 않습니다.
+  /etc/inetd.conf, /etc/xinetd.conf와 xinetd가 /etc/xinetd.d에서 읽는 파일(이름에 점이 없고 "~"로 끝나지 않는 파일)을 root가
+  소유하고 모드가 0600 또는 더 엄격한지 확인합니다. 이 파일들이 하나도 없으면 해당하지 않습니다.
 rationale: The super-server starts the programs these files name, as the users they name.
 rationale_ko: >-
   슈퍼 서버는 이 파일들이 지정한 프로그램을 지정한 사용자 권한으로 시작합니다.

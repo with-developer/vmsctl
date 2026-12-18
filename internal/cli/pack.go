@@ -220,6 +220,13 @@ func checkLogic(c *engine.Check) []string {
 	case c.File != nil:
 		f := c.File
 		out = append(out, fmt.Sprintf("lists the files %s: %s; a missing file: %s", strings.Join(f.Paths, ", "), fileRule(f), f.Missing))
+		if len(f.SkipNames) > 0 {
+			quoted := make([]string, len(f.SkipNames))
+			for i, v := range f.SkipNames {
+				quoted[i] = strconv.Quote(v)
+			}
+			out = append(out, "leaves out the matches of a pattern whose name matches "+strings.Join(quoted, ", "))
+		}
 		if f.NoMatch != "" {
 			out = append(out, "a pattern that matches nothing: "+f.NoMatch)
 		}

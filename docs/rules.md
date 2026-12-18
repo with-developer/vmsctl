@@ -248,7 +248,7 @@ Checks that /usr/bin/crontab and /usr/bin/at are owned by root (or daemon, which
 
 cron and at configuration is owned by root and not readable by others (cron·at 설정 파일은 root 소유, 다른 사용자 읽기 금지) — severity high, reads file metadata.
 
-Checks that /etc/crontab, /etc/cron.d/*, and the cron and at allow and deny files are owned by root with mode 0640 or stricter.
+Checks that /etc/crontab, the files of /etc/cron.d that cron reads (not hidden files nor backups ending in "~"), and the cron and at allow and deny files are owned by root with mode 0640 or stricter.
 
 **Why.** These files decide what runs as root on a schedule and who may schedule jobs.
 
@@ -268,7 +268,7 @@ Checks that root's crontab (/var/spool/cron/crontabs/root on Debian and Ubuntu, 
 
 Scheduled script directories are owned by root and not writable by others (cron 스크립트 디렉터리는 root 소유, 다른 사용자 쓰기 금지) — severity high, reads file metadata.
 
-Checks that /etc/cron.hourly, /etc/cron.daily, /etc/cron.weekly and /etc/cron.monthly and the scripts in them are owned by root and writable by no one else (mode 0755 or stricter).
+Checks that /etc/cron.hourly, /etc/cron.daily, /etc/cron.weekly and /etc/cron.monthly and the scripts in them (not hidden files nor backups ending in "~", which run-parts skips) are owned by root and writable by no one else (mode 0755 or stricter).
 
 **Why.** These scripts run as root on a schedule; whoever can change one gets root at the next run.
 
@@ -1193,7 +1193,7 @@ Checks that /usr/bin/crontab and /usr/bin/at are owned by root (or daemon, which
 
 cron and at configuration is owned by root and not readable by others (cron·at 설정 파일은 root 소유, 다른 사용자 읽기 금지) — severity high, reads file metadata.
 
-Checks that /etc/crontab, /etc/cron.d/*, and the cron and at allow and deny files are owned by root with mode 0640 or stricter.
+Checks that /etc/crontab, the files of /etc/cron.d that cron reads (not hidden files nor backups ending in "~"), and the cron and at allow and deny files are owned by root with mode 0640 or stricter.
 
 **Why.** These files decide what runs as root on a schedule and who may schedule jobs.
 
@@ -1213,7 +1213,7 @@ Checks that root's crontab (/var/spool/cron/crontabs/root on Debian and Ubuntu, 
 
 Scheduled script directories are owned by root and not writable by others (cron 스크립트 디렉터리는 root 소유, 다른 사용자 쓰기 금지) — severity high, reads file metadata.
 
-Checks that /etc/cron.hourly, /etc/cron.daily, /etc/cron.weekly and /etc/cron.monthly and the scripts in them are owned by root and writable by no one else (mode 0755 or stricter).
+Checks that /etc/cron.hourly, /etc/cron.daily, /etc/cron.weekly and /etc/cron.monthly and the scripts in them (not hidden files nor backups ending in "~", which run-parts skips) are owned by root and writable by no one else (mode 0755 or stricter).
 
 **Why.** These scripts run as root on a schedule; whoever can change one gets root at the next run.
 
@@ -1273,7 +1273,7 @@ Checks that /etc/hosts is owned by root with mode 0644 or stricter.
 
 inetd and xinetd configuration is owned by root and private (inetd·xinetd 설정은 root 소유, 비공개) — severity high, reads file metadata.
 
-Checks that /etc/inetd.conf, /etc/xinetd.conf and the files in /etc/xinetd.d are owned by root with mode 0600 or stricter. Not applicable when none exists.
+Checks that /etc/inetd.conf, /etc/xinetd.conf and the files xinetd reads from /etc/xinetd.d (those whose names have no dot and do not end in "~") are owned by root with mode 0600 or stricter. Not applicable when none exists.
 
 **Why.** The super-server starts the programs these files name, as the users they name.
 

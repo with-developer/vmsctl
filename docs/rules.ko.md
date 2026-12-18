@@ -247,7 +247,7 @@ crontab·at 명령은 일반 사용자 실행 금지 — 심각도 높음, 파�
 
 cron·at 설정 파일은 root 소유, 다른 사용자 읽기 금지 — 심각도 높음, 파일의 메타데이터를 읽습니다.
 
-/etc/crontab, /etc/cron.d/*, 그리고 cron과 at의 허용·거부 파일을 root가 소유하고 모드가 0640 또는 더 엄격한지 확인합니다.
+/etc/crontab, cron이 읽는 /etc/cron.d의 파일(숨김 파일과 "~"로 끝나는 백업 파일은 제외), 그리고 cron과 at의 허용·거부 파일을 root가 소유하고 모드가 0640 또는 더 엄격한지 확인합니다.
 
 **이유.** 이 파일들이 root 권한으로 정해진 시간에 무엇을 실행할지, 누가 작업을 예약할 수 있는지를 정합니다.
 
@@ -267,7 +267,7 @@ root의 crontab(Debian과 Ubuntu는 /var/spool/cron/crontabs/root, RHEL 계열�
 
 cron 스크립트 디렉터리는 root 소유, 다른 사용자 쓰기 금지 — 심각도 높음, 파일의 메타데이터를 읽습니다.
 
-/etc/cron.hourly, /etc/cron.daily, /etc/cron.weekly, /etc/cron.monthly와 그 안의 스크립트를 root가 소유하고 다른 사람은 쓸 수 없는지(모드 0755 또는 더 엄격) 확인합니다.
+/etc/cron.hourly, /etc/cron.daily, /etc/cron.weekly, /etc/cron.monthly와 그 안의 스크립트(run-parts가 건너뛰는 숨김 파일과 "~"로 끝나는 백업 파일은 제외)를 root가 소유하고 다른 사람은 쓸 수 없는지(모드 0755 또는 더 엄격) 확인합니다.
 
 **이유.** 이 스크립트들은 root 권한으로 정해진 시간에 실행되므로, 하나라도 바꿀 수 있는 사람은 다음 실행 때 root 권한을 얻습니다.
 
@@ -1192,7 +1192,7 @@ crontab·at 명령은 일반 사용자 실행 금지 — 심각도 높음, 파�
 
 cron·at 설정 파일은 root 소유, 다른 사용자 읽기 금지 — 심각도 높음, 파일의 메타데이터를 읽습니다.
 
-/etc/crontab, /etc/cron.d/*, 그리고 cron과 at의 허용·거부 파일을 root가 소유하고 모드가 0640 또는 더 엄격한지 확인합니다.
+/etc/crontab, cron이 읽는 /etc/cron.d의 파일(숨김 파일과 "~"로 끝나는 백업 파일은 제외), 그리고 cron과 at의 허용·거부 파일을 root가 소유하고 모드가 0640 또는 더 엄격한지 확인합니다.
 
 **이유.** 이 파일들이 root 권한으로 정해진 시간에 무엇을 실행할지, 누가 작업을 예약할 수 있는지를 정합니다.
 
@@ -1212,7 +1212,7 @@ root의 crontab(Debian과 Ubuntu는 /var/spool/cron/crontabs/root, RHEL 계열�
 
 cron 스크립트 디렉터리는 root 소유, 다른 사용자 쓰기 금지 — 심각도 높음, 파일의 메타데이터를 읽습니다.
 
-/etc/cron.hourly, /etc/cron.daily, /etc/cron.weekly, /etc/cron.monthly와 그 안의 스크립트를 root가 소유하고 다른 사람은 쓸 수 없는지(모드 0755 또는 더 엄격) 확인합니다.
+/etc/cron.hourly, /etc/cron.daily, /etc/cron.weekly, /etc/cron.monthly와 그 안의 스크립트(run-parts가 건너뛰는 숨김 파일과 "~"로 끝나는 백업 파일은 제외)를 root가 소유하고 다른 사람은 쓸 수 없는지(모드 0755 또는 더 엄격) 확인합니다.
 
 **이유.** 이 스크립트들은 root 권한으로 정해진 시간에 실행되므로, 하나라도 바꿀 수 있는 사람은 다음 실행 때 root 권한을 얻습니다.
 
@@ -1272,7 +1272,7 @@ RHEL 계열의 사용자 crontab은 본인만 읽고 쓸 수 있음 — 심각�
 
 inetd·xinetd 설정은 root 소유, 비공개 — 심각도 높음, 파일의 메타데이터를 읽습니다.
 
-/etc/inetd.conf, /etc/xinetd.conf와 /etc/xinetd.d의 파일을 root가 소유하고 모드가 0600 또는 더 엄격한지 확인합니다. 이 파일들이 하나도 없으면 해당하지 않습니다.
+/etc/inetd.conf, /etc/xinetd.conf와 xinetd가 /etc/xinetd.d에서 읽는 파일(이름에 점이 없고 "~"로 끝나지 않는 파일)을 root가 소유하고 모드가 0600 또는 더 엄격한지 확인합니다. 이 파일들이 하나도 없으면 해당하지 않습니다.
 
 **이유.** 슈퍼 서버는 이 파일들이 지정한 프로그램을 지정한 사용자 권한으로 시작합니다.
 

@@ -495,7 +495,6 @@ func (s *shellScanner) profileLoop(code, src string, depth int, cond, sources bo
 			s.skip(p)
 		}
 		files = append(files, matches...) // hidden files only if the word names them, as bash's globs do
-
 	}
 	if !listed || list == "" {
 		s.unknownLoop(src)
