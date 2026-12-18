@@ -17,6 +17,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"sync"
 	"time"
 )
 
@@ -29,7 +30,19 @@ type ListenConfig struct {
 	GeneratedDir      string
 	// PlainHTTP serves without TLS. Only a loopback address may do so, unless BehindProxy.
 	PlainHTTP, BehindProxy bool
+	// testGrace and testDrain, when not 0, replace in tests defaultStopGrace and defaultStopDrain.
+	testGrace, testDrain time.Duration
 }
+
+const (
+	// defaultStopGrace is how long a stop lets the requests in progress end by themselves.
+	defaultStopGrace = 10 * time.Second
+	// defaultStopDrain is how long a stop then waits for the handlers of the requests it cut off to return. Closing their
+	// connections makes them return soon: a handler reading the body gets an error, and one at its database work sees its
+	// context end. The bound is for a handler that does not, and it is also the time left to the writes that run without
+	// the request's context (an audit row, finishing a job), which are short.
+	defaultStopDrain = 5 * time.Second
+)
 
 // SPKIPin is the pin of a certificate's public key, as `vmsctl push --pin` takes it.
 func SPKIPin(cert *x509.Certificate) string {
@@ -56,7 +69,6 @@ func (s *Server) Serve(ctx context.Context, lc ListenConfig, onReady func(addr, 
 		return errors.New("plain HTTP is only allowed on a loopback address, or behind a TLS proxy with --behind-proxy")
 	}
 	srv := &http.Server{
-		Handler:           s.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -83,24 +95,131 @@ func (s *Server) Serve(ctx context.Context, lc ListenConfig, onReady func(addr, 
 	if onReady != nil {
 		onReady(ln.Addr().String(), pin)
 	}
+	grace, drain := defaultStopGrace, defaultStopDrain
+	if lc.testGrace > 0 {
+		grace = lc.testGrace
+	}
+	if lc.testDrain > 0 {
+		drain = lc.testDrain
+	}
+	return serveUntil(ctx, srv, s.Handler(), ln, !lc.PlainHTTP, grace, drain)
+}
+
+// serveUntil serves h on ln until ctx ends or serving fails, and returns only once no handler runs any more, or once it
+// has given up waiting for them: the caller closes the store after it, and a handler still running would meet a closed
+// database half way.
+//
+// A stop lets the requests in progress end by themselves for grace (http.Server.Shutdown). Then it closes their
+// connections, which fails the reading of their bodies and cancels their contexts, and waits up to drain for their
+// handlers to return: a request cut off this way is refused (an upload's transaction is rolled back), not stored in
+// part. Requests that come after that are refused without reaching h.
+func serveUntil(ctx context.Context, srv *http.Server, h http.Handler, ln net.Listener, useTLS bool, grace, drain time.Duration) error {
+	reqs := &inflight{}
+	srv.Handler = reqs.track(h)
 	errc := make(chan error, 1)
 	go func() {
-		if lc.PlainHTTP {
-			errc <- srv.Serve(ln)
-		} else {
+		if useTLS {
 			errc <- srv.ServeTLS(ln, "", "")
+		} else {
+			errc <- srv.Serve(ln)
 		}
 	}()
+	var err error
 	select {
 	case <-ctx.Done():
-		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		return srv.Shutdown(shutdown)
-	case err := <-errc:
+	case err = <-errc:
 		if errors.Is(err, http.ErrServerClosed) {
-			return nil
+			err = nil
 		}
-		return err
+	}
+	return errors.Join(err, stop(srv, reqs, grace, drain))
+}
+
+// stop ends srv and waits for the handlers that reqs counts, as serveUntil says.
+func stop(srv *http.Server, reqs *inflight, grace, drain time.Duration) error {
+	shutdown, cancel := context.WithTimeout(context.Background(), grace)
+	defer cancel()
+	err := srv.Shutdown(shutdown)
+	cutOff := errors.Is(err, context.DeadlineExceeded)
+	if err != nil {
+		_ = srv.Close() // closes every connection, so the handlers still running see their contexts end
+	}
+	if left := reqs.end(drain); left > 0 {
+		return fmt.Errorf("%d request(s) still running %s after the server was told to stop: the database may be closed under them", left, grace+drain)
+	}
+	if cutOff {
+		return fmt.Errorf("requests still running %s after the server was told to stop were cut off", grace)
+	}
+	return err
+}
+
+// inflight counts the handlers that run, so that a stop can wait for them.
+type inflight struct {
+	mu    sync.Mutex
+	n     int
+	ended bool
+	idle  chan struct{} // closed when n comes to 0 after end
+}
+
+// track runs next for a request, and counts it while it runs. Once end has been called, it refuses the request.
+func (f *inflight) track(next http.Handler) http.Handler {
+	refuse := secure(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Connection", "close")
+		writeError(w, http.StatusServiceUnavailable, "the server is stopping")
+	}))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !f.enter() {
+			refuse.ServeHTTP(w, r)
+			return
+		}
+		defer f.leave()
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (f *inflight) enter() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.ended {
+		return false
+	}
+	f.n++
+	return true
+}
+
+func (f *inflight) leave() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.n--
+	if f.n == 0 && f.idle != nil {
+		close(f.idle)
+		f.idle = nil
+	}
+}
+
+// end refuses the requests that come from now on, waits up to d for the handlers that run to return, and says how many
+// still run.
+func (f *inflight) end(d time.Duration) int {
+	f.mu.Lock()
+	f.ended = true
+	if f.n == 0 {
+		f.mu.Unlock()
+		return 0
+	}
+	if f.idle == nil {
+		f.idle = make(chan struct{})
+	}
+	idle := f.idle
+	f.mu.Unlock()
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-idle:
+		return 0
+	case <-t.C:
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.n
 	}
 }
 
