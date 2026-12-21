@@ -427,3 +427,74 @@ func TestInflightRefusesRequestsAfterTheStop(t *testing.T) {
 		t.Errorf("the refusal lacks the headers every response carries: %v", rec.Header())
 	}
 }
+
+// An agent's long poll does not hold a stop for the whole grace: the stop ends it at once with 204, as a poll that found
+// no job, and the agent polls again (the server is gone by then, or back). Serve then returns without an error, so that
+// "server run" exits 0 when only agents are connected. The poll would otherwise be held for a minute.
+func TestServeEndsTheAgentsPollAtOnce(t *testing.T) {
+	f := newAgentFixture(t)
+	f.srv.cfg.PollHold = time.Minute
+	f.clock = time.Now() // the poll's write deadline is set from the clock: a fixed one in the past fails the answer
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	addrc := make(chan string, 1)
+	done := make(chan error, 1)
+	const grace = 5 * time.Second // only a server that waits for the poll to end by itself comes to it
+	go func() {
+		done <- f.srv.Serve(ctx, ListenConfig{Addr: "127.0.0.1:0", PlainHTTP: true, testGrace: grace}, func(addr, _ string) { addrc <- addr })
+	}()
+	var addr string
+	select {
+	case addr = <-addrc:
+	case err := <-done:
+		t.Fatalf("Serve ended: %v", err)
+	}
+	type answer struct {
+		code int
+		err  error
+	}
+	polled := make(chan answer, 1)
+	reqCtx, endPoll := context.WithCancel(context.Background())
+	defer endPoll() // a poll still held when the test fails ends with it
+	go func() {
+		req, _ := http.NewRequestWithContext(reqCtx, http.MethodPost, "http://"+addr+"/api/v1/agent/poll", strings.NewReader(`{"allow":["kisa-2026"]}`))
+		req.Header.Set("Authorization", "Bearer "+f.agent)
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			polled <- answer{err: err}
+			return
+		}
+		_ = resp.Body.Close()
+		polled <- answer{code: resp.StatusCode}
+	}()
+	// The poll waits for a job once it has asked for the host's wake-up: stop only then.
+	for waiting := false; !waiting; {
+		f.srv.jobs.mu.Lock()
+		_, waiting = f.srv.jobs.ch[f.host]
+		f.srv.jobs.mu.Unlock()
+		select {
+		case a := <-polled:
+			t.Fatalf("the poll ended before the stop: %d, %v", a.code, a.err)
+		case <-time.After(time.Millisecond):
+		}
+	}
+	start := time.Now()
+	cancel()
+	select {
+	case a := <-polled:
+		if a.err != nil || a.code != http.StatusNoContent {
+			t.Errorf("the poll held at the stop ended with %d, %v; want 204", a.code, a.err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the poll did not end")
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("Serve returned %v after %s, want no error", err, time.Since(start).Round(time.Millisecond))
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("Serve did not return")
+	}
+}

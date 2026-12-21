@@ -116,6 +116,13 @@ func (s *Server) Serve(ctx context.Context, lc ListenConfig, onReady func(addr, 
 func serveUntil(ctx context.Context, srv *http.Server, h http.Handler, ln net.Listener, useTLS bool, grace, drain time.Duration) error {
 	reqs := &inflight{}
 	srv.Handler = reqs.track(h)
+	// The requests that wait for nothing but time (an agent's long poll) end when the stop begins, rather than hold it
+	// for the whole grace. Shutdown runs this once its listeners are closed, so a poll that ends cannot come back.
+	stopping := make(chan struct{})
+	srv.BaseContext = func(net.Listener) context.Context {
+		return context.WithValue(context.Background(), stoppingKey{}, (<-chan struct{})(stopping))
+	}
+	srv.RegisterOnShutdown(sync.OnceFunc(func() { close(stopping) }))
 	errc := make(chan error, 1)
 	go func() {
 		if useTLS {
@@ -133,6 +140,17 @@ func serveUntil(ctx context.Context, srv *http.Server, h http.Handler, ln net.Li
 		}
 	}
 	return errors.Join(err, stop(srv, reqs, grace, drain))
+}
+
+// stoppingKey is the key, in the context of a request that serveUntil serves, of a channel closed when the server
+// begins to stop.
+type stoppingKey struct{}
+
+// serverStopping returns the channel that is closed when the server serving the request of ctx begins to stop: nil,
+// which never is, outside serveUntil.
+func serverStopping(ctx context.Context) <-chan struct{} {
+	c, _ := ctx.Value(stoppingKey{}).(<-chan struct{})
+	return c
 }
 
 // stop ends srv and waits for the handlers that reqs counts, as serveUntil says.

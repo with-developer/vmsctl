@@ -344,6 +344,12 @@ PrivateTmp=yes
 WantedBy=multi-user.target
 ```
 
+On a stop (SIGTERM, as `systemctl stop` sends), the server lets the requests in progress finish, for up to 10 seconds,
+and exits with 0. The agents' long polls end at once, so a stop with only agents connected is immediate; the agents poll
+again and find the server once it runs again. A request still running after the 10 seconds is cut off, its handler gets
+up to 5 seconds more to end, and the server then exits with an error. In a container, give the stop more than those 15
+seconds (`docker stop -t 20`, or `stop_grace_period: 20s` in Compose): Docker kills the process after 10 by default.
+
 Create tokens with `sudo systemd-run --pipe --property=DynamicUser=yes --property=StateDirectory=vmsctl
 vmsctl server token create --db /var/lib/vmsctl/server.db ...`, or run the command as root and
 `chown` the database afterwards: the server refuses a database that other users can read.

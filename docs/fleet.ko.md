@@ -1,4 +1,4 @@
-<!-- translated from docs/fleet.md @ 4ea250d -->
+<!-- translated from docs/fleet.md @ 235ce74 -->
 # 서버로 모아 보기
 
 > 설계는 [ADR 0010](adr/0010-fleet-server-and-dashboard.md)에 있습니다. 호스트가 결과를 보내고, 서버가 저장해 두었다가 조회
@@ -378,6 +378,12 @@ PrivateTmp=yes
 [Install]
 WantedBy=multi-user.target
 ```
+
+서버를 멈추면(`systemctl stop`이 보내는 SIGTERM) 진행 중인 요청이 끝나기를 최대 10초 기다린 뒤 종료 코드 0으로
+끝납니다. 에이전트의 롱 폴링 요청은 곧바로 끝나므로, 에이전트만 연결돼 있으면 바로 멈춥니다. 에이전트는 다시
+폴링하다가 서버가 다시 실행되면 이어서 연결합니다. 10초가 지나도 끝나지 않은 요청은 끊고 처리를 마무리할 시간을
+5초 더 준 뒤, 서버는 오류로 끝납니다. 컨테이너에서는 이 15초보다 넉넉하게 멈출 시간을 주세요(`docker stop -t 20`,
+Compose라면 `stop_grace_period: 20s`). Docker는 기본으로 10초 뒤에 프로세스를 강제로 끝냅니다.
 
 토큰은 `sudo systemd-run --pipe --property=DynamicUser=yes --property=StateDirectory=vmsctl vmsctl server
 token create --db /var/lib/vmsctl/server.db ...`로 만들거나, 명령을 root로 실행한 뒤 데이터베이스를 `chown`하세요.

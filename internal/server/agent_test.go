@@ -416,3 +416,31 @@ func TestIngestBoundsTheFixHint(t *testing.T) {
 		t.Errorf("a hint with a line break: %d %v", code, out)
 	}
 }
+
+// A poll that sees the server stopping before it claims a job takes none, even one that is queued: the agent could not
+// send the result to this server. The poll ends with 204 and the job waits for the next one. (A stop that begins while
+// the claim runs still hands the job out; the job then fails as one the agent never took.)
+func TestAgentPollTakesNoJobWhileTheServerStops(t *testing.T) {
+	f := newAgentFixture(t)
+	if code, _ := f.poll(f.agent, "kisa-2026"); code != http.StatusNoContent { // registers the agent, which the request needs
+		t.Fatalf("an idle poll: %d", code)
+	}
+	f.srv.cfg.PollHold = time.Minute // a poll that waited instead of ending would time the test out
+	if code, out := f.request(f.operator, "kisa-2026"); code != http.StatusAccepted {
+		t.Fatalf("request: %d %v", code, out)
+	}
+	stopping := make(chan struct{})
+	close(stopping)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/agent/poll", strings.NewReader(`{"allow":["kisa-2026"]}`))
+	req = req.WithContext(context.WithValue(req.Context(), stoppingKey{}, (<-chan struct{})(stopping)))
+	req.Header.Set("Authorization", "Bearer "+f.agent)
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	f.srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Errorf("a poll while the server stops: %d %s", rec.Code, rec.Body)
+	}
+	if got := count(t, f.store, `SELECT COUNT(*) FROM agent_jobs WHERE state = 'queued'`); got != 1 {
+		t.Errorf("queued jobs after the poll: %d, want the job still queued", got)
+	}
+}
