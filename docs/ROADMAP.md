@@ -95,6 +95,12 @@ Fixes for the fleet server (a deleted host's host and scan IDs are never given o
 requests) and the file checks (the names their programs skip, such as hidden files in drop-in directories, are left out),
 and the `skip_names` key for the `file` checks of policy packs.
 
+## v1.1.1
+
+Fixes: a sysctl parameter that a hidden file in a sysctl.d directory changes is left undecided on a mounted root,
+since systemd-sysctl skips such files and procps reads them (it could PASS before); and a stop of the fleet server
+ends the agents' long polls at once, so it no longer waits out its grace and exits with an error.
+
 ## Next
 
 Candidates for 1.2:
