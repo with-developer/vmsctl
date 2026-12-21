@@ -343,7 +343,14 @@ func (s *Server) handleAgentPoll(w http.ResponseWriter, r *http.Request) {
 	_ = http.NewResponseController(w).SetWriteDeadline(s.cfg.Now().Add(hold + 15*time.Second))
 	deadline := time.NewTimer(hold)
 	defer deadline.Stop()
+	stopping := serverStopping(ctx)
 	for {
+		select {
+		case <-stopping: // a poll that sees the stop first takes no job: the agent could not send the result to this server
+			w.WriteHeader(http.StatusNoContent)
+			return
+		default:
+		}
 		wake := s.jobs.wait(row) // taken before the check, so a job queued in between is not missed
 		job, err := s.cfg.Store.ClaimJob(ctx, row)
 		if err != nil {
@@ -357,6 +364,9 @@ func (s *Server) handleAgentPoll(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-wake:
 		case <-deadline.C:
+			w.WriteHeader(http.StatusNoContent)
+			return
+		case <-stopping: // the server stops: the agent polls again, and finds it gone or back
 			w.WriteHeader(http.StatusNoContent)
 			return
 		case <-ctx.Done():
