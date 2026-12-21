@@ -36,7 +36,7 @@ applies: >-
 failure: >-
   The kernel does not log packets with impossible source addresses.
 expect: >-
-  int("net.ipv4.conf.all.log_martians" in sysctl.params ? sysctl.params["net.ipv4.conf.all.log_martians"].value : "0") != 0
+  int(sysctl.params[?"net.ipv4.conf.all.log_martians"].value.orValue("0")) != 0
 tests:
   - name: on for all
     facts:

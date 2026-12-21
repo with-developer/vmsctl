@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -106,7 +107,7 @@ func (e *evalEnv) bind(cc *compiledCheck, params map[string]any) (*bindings, err
 			b.strictUnknown = append(b.strictUnknown, cel.AttributePattern(name))
 		}
 		for _, field := range c.facts.Unknown {
-			pat := fieldPattern(name, field)
+			pat := fieldPattern(c.facts.Value, name, field)
 			b.strictUnknown = append(b.strictUnknown, pat)
 			b.partialUnknown = append(b.partialUnknown, pat)
 			b.unknownFields = append(b.unknownFields, name+"."+field)
@@ -114,7 +115,7 @@ func (e *evalEnv) bind(cc *compiledCheck, params map[string]any) (*bindings, err
 		for _, field := range c.facts.Partial {
 			// Unknown to the strict activation only: the partial pass of a
 			// violations check sees what the field holds.
-			b.strictUnknown = append(b.strictUnknown, fieldPattern(name, field))
+			b.strictUnknown = append(b.strictUnknown, fieldPattern(c.facts.Value, name, field))
 			b.partialFields = append(b.partialFields, name+"."+field)
 		}
 	}
@@ -128,28 +129,58 @@ func (e *evalEnv) bind(cc *compiledCheck, params map[string]any) (*bindings, err
 	return b, nil
 }
 
-// fieldPattern matches the dot-separated field of a collector variable.
-func fieldPattern(name, field string) *cel.AttributePatternType {
+// fieldPattern matches the dot-separated field of a collector variable whose
+// facts are value (fieldQualifiers: a map key is the rest of the path).
+func fieldPattern(value any, name, field string) *cel.AttributePatternType {
 	pat := cel.AttributePattern(name)
-	for q := range strings.SplitSeq(field, ".") {
+	quals, ok := fieldQualifiers(reflect.TypeOf(value).Elem(), field)
+	if !ok {
+		quals = strings.Split(field, ".") // runCollector rejects such a field; never reached
+	}
+	for _, q := range quals {
 		pat = pat.QualString(q)
 	}
 	return pat
 }
 
-// unknownReason explains an undetermined result v. It names the collectors
-// v depends on when v says which; otherwise every unknown input.
+// unknownReason explains an undetermined result v. It names the collectors,
+// and the unknown fields, v depends on when v says which; otherwise every
+// unknown input.
 func (e *evalEnv) unknownReason(b *bindings, v ref.Val) string {
-	vars := unknownVars(v)
-	parts := e.unknownParts(b, vars)
-	if len(parts) == 0 && vars != nil {
+	trails := unknownTrails(v)
+	parts := e.unknownParts(b, trails)
+	if len(parts) == 0 && trails != nil {
 		parts = e.unknownParts(b, nil)
 	}
 	return strings.Join(parts, "; ")
 }
 
-func (e *evalEnv) unknownParts(b *bindings, vars map[string]bool) []string {
-	relevant := func(name string) bool { return vars == nil || vars[name] }
+func (e *evalEnv) unknownParts(b *bindings, trails map[string][][]string) []string {
+	relevant := func(name string) bool { _, ok := trails[name]; return trails == nil || ok }
+	// A field is relevant when v read it, or a part of it, or all of it (a
+	// collector marks sysctl.params.kernel.kptr_restrict unknown; a check of
+	// another parameter does not depend on it).
+	relevantField := func(field string) bool {
+		name, rest, _ := strings.Cut(field, ".")
+		if trails == nil {
+			return true
+		}
+		paths, ok := trails[name]
+		if !ok {
+			return false
+		}
+		quals, ok := fieldQualifiers(reflect.TypeOf(e.collected[name].facts.Value).Elem(), rest)
+		if !ok {
+			return true
+		}
+		for _, p := range paths {
+			n := min(len(p), len(quals))
+			if slices.Equal(p[:n], quals[:n]) {
+				return true
+			}
+		}
+		return false
+	}
 	var parts []string
 	for _, name := range b.failed {
 		switch c := e.collected[name]; {
@@ -166,14 +197,14 @@ func (e *evalEnv) unknownParts(b *bindings, vars map[string]bool) []string {
 		}
 	}
 	for _, field := range b.unknownFields {
-		name, _, _ := strings.Cut(field, ".")
-		if relevant(name) {
+		if relevantField(field) {
+			name, _, _ := strings.Cut(field, ".")
 			parts = append(parts, fmt.Sprintf("%s: not determined (%s)", field, summarize(e.collected[name].facts.Skipped)))
 		}
 	}
 	for _, field := range b.partialFields {
-		name, _, _ := strings.Cut(field, ".")
-		if relevant(name) {
+		if relevantField(field) {
+			name, _, _ := strings.Cut(field, ".")
 			parts = append(parts, fmt.Sprintf("%s: incomplete observation (%s)", field, summarize(e.collected[name].facts.Skipped)))
 		}
 	}
@@ -182,21 +213,40 @@ func (e *evalEnv) unknownParts(b *bindings, vars map[string]bool) []string {
 
 // unknownVars returns the variables an unknown value depends on, or nil.
 func unknownVars(v ref.Val) map[string]bool {
+	trails := unknownTrails(v)
+	if trails == nil {
+		return nil
+	}
+	vars := map[string]bool{}
+	for name := range trails {
+		vars[name] = true
+	}
+	return vars
+}
+
+// unknownTrails returns the attributes an unknown value depends on: for each
+// variable, the qualifier paths read from it (as text). It is nil when v does
+// not say.
+func unknownTrails(v ref.Val) map[string][][]string {
 	u, ok := v.(*types.Unknown)
 	if !ok {
 		return nil
 	}
-	vars := map[string]bool{}
+	trails := map[string][][]string{}
 	for _, id := range u.IDs() {
-		trails, _ := u.GetAttributeTrails(id)
-		for _, t := range trails {
-			vars[t.Variable()] = true
+		ts, _ := u.GetAttributeTrails(id)
+		for _, t := range ts {
+			var path []string
+			for _, q := range t.QualifierPath() {
+				path = append(path, fmt.Sprint(q))
+			}
+			trails[t.Variable()] = append(trails[t.Variable()], path)
 		}
 	}
-	if len(vars) == 0 {
+	if len(trails) == 0 {
 		return nil
 	}
-	return vars
+	return trails
 }
 
 // eval evaluates p and reports its cost.

@@ -21,7 +21,9 @@ type Sysctl struct {
 	// default is not known. A container image shares the kernel of its host, so it has no values at all
 	// (the checks do not apply to it).
 	Live bool `json:"live"`
-	// Params are keyed by the parameter's name with dots, e.g. kernel.kptr_restrict.
+	// Params are keyed by the parameter's name with dots, e.g. kernel.kptr_restrict. From the files, a parameter
+	// that hidden files of sysctl.d change is absent and not determined (unknown to the checks): systemd-sysctl
+	// skips hidden files and procps's sysctl --system applies them.
 	Params map[string]facts.Setting `json:"params"`
 }
 
@@ -63,7 +65,7 @@ var sysctlWanted = func() map[string]bool {
 type sysctlCollector struct{}
 
 func (sysctlCollector) Name() string          { return "sysctl" }
-func (sysctlCollector) Version() int          { return 1 }
+func (sysctlCollector) Version() int          { return 2 } // 2: a parameter hidden files change is unknown (#492)
 func (sysctlCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (sysctlCollector) Type() reflect.Type    { return reflect.TypeFor[Sysctl]() }
 
@@ -93,60 +95,122 @@ func (sysctlCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Facts,
 		return engine.Facts{Value: s, Complete: true}, nil
 	}
 
-	// A mounted root: what systemd-sysctl would set at boot. The files of every directory, by name, a file of
-	// an earlier directory hiding the one of the same name later (and a link to /dev/null masking it); in
+	// A mounted root: what the configuration files set at boot. The files of every directory, by name, a file
+	// of an earlier directory hiding the one of the same name later (and a link to /dev/null masking it); in
 	// the order of the names; /etc/sysctl.conf last. The last value of a parameter wins.
-	byName := map[string]string{}
-	masked := map[string]bool{}
+	//
+	// Hidden files (names that start with a dot) are read by procps's sysctl --system but skipped by
+	// systemd-sysctl, and which of the two applies the configuration is not known here. So the parameters are
+	// worked out both ways, and a parameter on which the two disagree is unknown: neither value can pass a
+	// check (#492). Without hidden files both ways are the same.
 	var skipped []string
+	var matches []string
 	for _, dir := range sysctlDirs {
-		// GlobHidden: systemd-sysctl skips hidden files, but procps's sysctl --system, which applies them where
-		// systemd does not, reads every name ending in .conf. Which one runs is not known here.
-		matches, problems, err := hostfs.GlobHidden(h.FS, dir+"/*.conf")
+		m, problems, err := hostfs.GlobHidden(h.FS, dir+"/*.conf")
 		if err != nil {
 			return engine.Facts{}, err
 		}
 		skipped = append(skipped, problems...)
-		for _, m := range matches {
-			name := path.Base(m)
-			if _, seen := byName[name]; seen || masked[name] {
+		matches = append(matches, m...)
+	}
+	type content struct {
+		data []byte
+		ok   bool
+	}
+	read := map[string]content{} // each file is read once, for both ways
+	readFile := func(file string) ([]byte, bool) {
+		if c, seen := read[file]; seen {
+			return c.data, c.ok
+		}
+		data, err := h.FS.ReadFile(file)
+		c := content{data, err == nil}
+		if err != nil && !hostfs.IsMissing(err) {
+			skipped = append(skipped, fmt.Sprintf("%s: %v", file, err))
+		}
+		read[file] = c
+		return c.data, c.ok
+	}
+	allFiles := sysctlFiles(h.FS, matches, true)
+	withHidden := sysctlFromFiles(allFiles, readFile)
+	withoutHidden := sysctlFromFiles(sysctlFiles(h.FS, matches, false), readFile)
+	f := engine.Facts{Value: s, Complete: len(skipped) == 0}
+	var differ []string
+	for _, key := range sysctlKeys {
+		a, inA := withHidden[key]
+		b, inB := withoutHidden[key]
+		switch {
+		case inA != inB || a.Value != b.Value:
+			differ = append(differ, key)
+			f.Unknown = append(f.Unknown, "params."+key)
+		case inB:
+			s.Params[key] = b // the same either way; from a file that is read either way
+		}
+	}
+	f.Skipped = skipped
+	if len(differ) > 0 {
+		// The hidden files that set, or match with a wildcard, a parameter that differs.
+		var hidden []string
+		for _, file := range allFiles {
+			data, ok := readFile(file)
+			if !ok || !strings.HasPrefix(path.Base(file), ".") {
 				continue
 			}
-			if li, err := h.FS.Lstat(m); err == nil && li.IsSymlink() {
-				if target, err := h.FS.ReadLink(m); err == nil && isDevNull(path.Dir(m), target) {
-					masked[name] = true
-					continue
-				}
+			set, invalid := parseSysctl(file, data)
+			if slices.ContainsFunc(differ, func(k string) bool { _, ok := set[k]; return ok || slices.Contains(invalid, k) }) {
+				hidden = append(hidden, file)
 			}
-			byName[name] = m
 		}
+		f.Skipped = append(f.Skipped, fmt.Sprintf("hidden files (%s) change %s: systemd-sysctl skips hidden files, procps's "+
+			"sysctl --system applies them, and which one runs is not known", strings.Join(hidden, ", "), strings.Join(differ, ", ")))
+	}
+	return f, nil
+}
+
+// sysctlFiles orders the configuration files that matches (the *.conf files of sysctlDirs, in their order) hold:
+// by name, a file of an earlier directory hiding the one of the same name later, a link to /dev/null masking it;
+// /etc/sysctl.conf last. Hidden names are left out unless hidden is true.
+func sysctlFiles(fsys hostfs.FS, matches []string, hidden bool) []string {
+	byName := map[string]string{}
+	masked := map[string]bool{}
+	for _, m := range matches {
+		name := path.Base(m)
+		if !hidden && strings.HasPrefix(name, ".") {
+			continue
+		}
+		if _, seen := byName[name]; seen || masked[name] {
+			continue
+		}
+		if li, err := fsys.Lstat(m); err == nil && li.IsSymlink() {
+			if target, err := fsys.ReadLink(m); err == nil && isDevNull(path.Dir(m), target) {
+				masked[name] = true
+				continue
+			}
+		}
+		byName[name] = m
 	}
 	files := make([]string, 0, len(byName)+1)
 	for _, name := range slices.Sorted(maps.Keys(byName)) {
 		files = append(files, byName[name])
 	}
-	files = append(files, "/etc/sysctl.conf")
+	return append(files, "/etc/sysctl.conf")
+}
+
+// sysctlFromFiles is what the files set, in their order, the last value of a parameter winning. read returns
+// a file's content, or false when it is missing or could not be read.
+func sysctlFromFiles(files []string, read func(string) ([]byte, bool)) map[string]facts.Setting {
+	params := map[string]facts.Setting{}
 	for _, file := range files {
-		data, err := h.FS.ReadFile(file)
-		switch {
-		case hostfs.IsMissing(err):
-			continue
-		case err != nil:
-			skipped = append(skipped, fmt.Sprintf("%s: %v", file, err))
+		data, ok := read(file)
+		if !ok {
 			continue
 		}
 		set, invalid := parseSysctl(file, data)
 		for _, key := range invalid {
-			delete(s.Params, key) // a wildcard after an earlier value: what it set is not known
+			delete(params, key) // a wildcard after an earlier value: what it set is not known
 		}
-		for key, v := range set {
-			s.Params[key] = v
-		}
+		maps.Copy(params, set)
 	}
-	if len(skipped) > 0 {
-		return engine.Facts{Value: s, Complete: false, Skipped: skipped}, nil
-	}
-	return engine.Facts{Value: s, Complete: true}, nil
+	return params
 }
 
 // sysctlValue is what a parameter holds as one line of text: runs of white space are one space.

@@ -46,9 +46,12 @@ type Facts struct {
 	// unreadable directory, a walk limit); Skipped says what was missed.
 	Complete bool
 	Skipped  []string
-	// Unknown lists fields (json names, dot-separated) whose values could not
-	// be determined, while the rest is complete: rules reading them cannot
-	// decide. Skipped says why.
+	// Unknown lists fields (json names, dot-separated; a key of a map field is
+	// the rest of the path, dots and all) whose values could not be
+	// determined, while the rest is complete: rules reading them cannot
+	// decide. An expression that reads the whole map of an unknown key (in,
+	// size(), exists()) cannot decide either; one that indexes another key
+	// can. Skipped says why.
 	Unknown []string
 	// Partial lists fields that hold only part of what exists (a list cut
 	// short by a walk limit), while the rest is complete: like an incomplete
@@ -167,24 +170,58 @@ func isFacts(v any, t reflect.Type) bool {
 // hasField reports whether the dot-separated json field path names a field
 // of the struct type t.
 func hasField(t reflect.Type, path string) bool {
-	for name := range strings.SplitSeq(path, ".") {
+	_, ok := fieldQualifiers(t, path)
+	return ok
+}
+
+// fieldQualifiers splits the dot-separated json field path of the struct type
+// t into the names of its fields. A key of a map field is the rest of the
+// path, dots and all, so that a key with dots (sysctl.params.kernel.kptr_restrict)
+// can be named.
+func fieldQualifiers(t reflect.Type, path string) ([]string, bool) {
+	var quals []string
+	for rest := path; ; {
 		if t.Kind() == reflect.Map && t.Key().Kind() == reflect.String {
-			t = t.Elem() // a key of a map field, such as pam.effective.su_wheel
-			continue
+			// A key of a map field, such as pam.effective.su_wheel. A path that goes on past the key into a field
+			// of the element (effective.su_wheel.value) would be read as a key with a dot, which no check reads:
+			// it is refused rather than left to match nothing.
+			if i := strings.LastIndex(rest, "."); i >= 0 && jsonField(t.Elem(), rest[i+1:]) {
+				return nil, false
+			}
+			return append(quals, rest), rest != ""
 		}
 		if t.Kind() != reflect.Struct {
-			return false
+			return nil, false
 		}
-		found := false
-		for i := range t.NumField() {
-			if f := t.Field(i); f.IsExported() && f.Tag.Get("json") == name {
-				t, found = f.Type, true
-				break
-			}
-		}
+		name, more, cont := strings.Cut(rest, ".")
+		f, found := structField(t, name)
 		if !found {
-			return false
+			return nil, false
+		}
+		t = f.Type
+		quals = append(quals, name)
+		if !cont {
+			return quals, true
+		}
+		rest = more
+	}
+}
+
+// structField is the exported field of the struct type t with this json name.
+func structField(t reflect.Type, name string) (reflect.StructField, bool) {
+	for i := range t.NumField() {
+		if f := t.Field(i); f.IsExported() && f.Tag.Get("json") == name {
+			return f, true
 		}
 	}
-	return true
+	return reflect.StructField{}, false
+}
+
+// jsonField reports whether t is a struct with a field of this json name.
+func jsonField(t reflect.Type, name string) bool {
+	if t.Kind() != reflect.Struct {
+		return false
+	}
+	_, ok := structField(t, name)
+	return ok
 }
