@@ -32,8 +32,8 @@ the whole fleet into a dashboard.
 ## Try it in 30 seconds
 
 ```sh
-curl -fsSLO https://raw.githubusercontent.com/with-developer/vmsctl/v1.1.0/install.sh
-sudo sh install.sh -v v1.1.0     # verifies the checksum and, with cosign, the signature
+curl -fsSLO https://raw.githubusercontent.com/with-developer/vmsctl/v1.1.1/install.sh
+sudo sh install.sh -v v1.1.1     # verifies the checksum and, with cosign, the signature
 sudo vmsctl scan                 # the KISA guide, with the evidence and a fix for every failure
 vmsctl server demo               # the dashboard with a made-up fleet: open the address it prints
 ```
@@ -111,7 +111,7 @@ profiles reference control IDs only.
 
 ```text
 $ sudo vmsctl scan
-vmsctl v1.1.0 · kisa-2026 · web-01 (Debian GNU/Linux 12 (bookworm))
+vmsctl v1.1.1 · kisa-2026 · web-01 (Debian GNU/Linux 12 (bookworm))
 
 ✗ FAIL   U-01   Restrict direct remote root login [high]
     ✗ ssh.permit-root-login — SSH does not allow direct root login
