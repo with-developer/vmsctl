@@ -69,7 +69,9 @@ The image is not running, so what only a running system has is not there:
 
 - **Kernel parameters** come from the files of sysctl.d. One the files do not set has no known value: its check
   reports ERROR (above: ES-21, ES-22), except where the kernel's default never changes (`sysctl.log-martians` takes
-  0, so FAIL).
+  0, so FAIL). A parameter that a hidden file (a name that starts with a dot, such as `.99-hardening.conf`) changes is
+  ERROR too: systemd-sysctl skips hidden files and procps's `sysctl --system` applies them, and which of the two applies
+  the configuration at boot is not known from the files.
 - **The SSH server** is read from its configuration files, not from `sshd -T`: a setting the files do not make is the
   default only where every OpenSSH version has the same one; otherwise the check reports ERROR.
 - **Running services, listening sockets and the live firewall rules** are not seen: checks of services look at what

@@ -46,8 +46,9 @@ type Facts struct {
 	// unreadable directory, a walk limit); Skipped says what was missed.
 	Complete bool
 	Skipped  []string
-	// Unknown lists fields (json names, dot-separated) whose values could not
-	// be determined, while the rest is complete: rules reading them cannot
+	// Unknown lists fields (json names, dot-separated; a key of a map field is
+	// the rest of the path, dots and all) whose values could not be
+	// determined, while the rest is complete: rules reading them cannot
 	// decide. Skipped says why.
 	Unknown []string
 	// Partial lists fields that hold only part of what exists (a list cut
@@ -167,14 +168,24 @@ func isFacts(v any, t reflect.Type) bool {
 // hasField reports whether the dot-separated json field path names a field
 // of the struct type t.
 func hasField(t reflect.Type, path string) bool {
-	for name := range strings.SplitSeq(path, ".") {
+	_, ok := fieldQualifiers(t, path)
+	return ok
+}
+
+// fieldQualifiers splits the dot-separated json field path of the struct type
+// t into the names of its fields. A key of a map field is the rest of the
+// path, dots and all, so that a key with dots (sysctl.params.kernel.kptr_restrict)
+// can be named.
+func fieldQualifiers(t reflect.Type, path string) ([]string, bool) {
+	var quals []string
+	for rest := path; ; {
 		if t.Kind() == reflect.Map && t.Key().Kind() == reflect.String {
-			t = t.Elem() // a key of a map field, such as pam.effective.su_wheel
-			continue
+			return append(quals, rest), rest != "" // a key of a map field, such as pam.effective.su_wheel
 		}
 		if t.Kind() != reflect.Struct {
-			return false
+			return nil, false
 		}
+		name, more, cont := strings.Cut(rest, ".")
 		found := false
 		for i := range t.NumField() {
 			if f := t.Field(i); f.IsExported() && f.Tag.Get("json") == name {
@@ -183,8 +194,12 @@ func hasField(t reflect.Type, path string) bool {
 			}
 		}
 		if !found {
-			return false
+			return nil, false
 		}
+		quals = append(quals, name)
+		if !cont {
+			return quals, true
+		}
+		rest = more
 	}
-	return true
 }

@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -106,7 +107,7 @@ func (e *evalEnv) bind(cc *compiledCheck, params map[string]any) (*bindings, err
 			b.strictUnknown = append(b.strictUnknown, cel.AttributePattern(name))
 		}
 		for _, field := range c.facts.Unknown {
-			pat := fieldPattern(name, field)
+			pat := fieldPattern(c.facts.Value, name, field)
 			b.strictUnknown = append(b.strictUnknown, pat)
 			b.partialUnknown = append(b.partialUnknown, pat)
 			b.unknownFields = append(b.unknownFields, name+"."+field)
@@ -114,7 +115,7 @@ func (e *evalEnv) bind(cc *compiledCheck, params map[string]any) (*bindings, err
 		for _, field := range c.facts.Partial {
 			// Unknown to the strict activation only: the partial pass of a
 			// violations check sees what the field holds.
-			b.strictUnknown = append(b.strictUnknown, fieldPattern(name, field))
+			b.strictUnknown = append(b.strictUnknown, fieldPattern(c.facts.Value, name, field))
 			b.partialFields = append(b.partialFields, name+"."+field)
 		}
 	}
@@ -128,10 +129,15 @@ func (e *evalEnv) bind(cc *compiledCheck, params map[string]any) (*bindings, err
 	return b, nil
 }
 
-// fieldPattern matches the dot-separated field of a collector variable.
-func fieldPattern(name, field string) *cel.AttributePatternType {
+// fieldPattern matches the dot-separated field of a collector variable whose
+// facts are value (fieldQualifiers: a map key is the rest of the path).
+func fieldPattern(value any, name, field string) *cel.AttributePatternType {
 	pat := cel.AttributePattern(name)
-	for q := range strings.SplitSeq(field, ".") {
+	quals, ok := fieldQualifiers(reflect.TypeOf(value).Elem(), field)
+	if !ok {
+		quals = strings.Split(field, ".") // runCollector rejects such a field; never reached
+	}
+	for _, q := range quals {
 		pat = pat.QualString(q)
 	}
 	return pat

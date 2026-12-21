@@ -287,6 +287,22 @@ func TestPartialFields(t *testing.T) {
 	}
 }
 
+// A collector can mark a key with dots of a map field unknown (sysctl.params.kernel.kptr_restrict): a check of
+// that key cannot decide, and a check of another key of the map can.
+func TestUnknownMapKeyWithDots(t *testing.T) {
+	svc := demoSvc()
+	svc.facts.Config["kernel.kptr_restrict"] = facts.Setting{Value: "1", Explicit: true, Source: "/etc/svc.conf:1"}
+	svc.unknown = []string{"config.kernel.kptr_restrict"}
+	got := scanOne(t, &Check{ID: "x.kptr", Setting: &SettingSpec{Fact: `svc.config["kernel.kptr_restrict"]`, In: []string{"1"}, Absent: "fail"}}, svc, demoHost())
+	if got.Status != StatusError || !strings.Contains(got.Reason, "svc.config.kernel.kptr_restrict: not determined") {
+		t.Errorf("the unknown key: %s (%q), want ERROR", got.Status, got.Reason)
+	}
+	got = scanOne(t, &Check{ID: "x.root", Setting: &SettingSpec{Fact: "svc.config.permitrootlogin", In: []string{"no"}, Absent: "fail"}}, svc, demoHost())
+	if got.Status != StatusPass {
+		t.Errorf("another key: %s (%q), want PASS", got.Status, got.Reason)
+	}
+}
+
 func uid0Check() *Check {
 	return &Check{ID: "x.uid0", Violations: &ViolationsSpec{Over: "svc.users", As: "u", Where: `u.uid == 0 && u.name != "root"`, Key: "u.name", Text: "u.name"}}
 }
