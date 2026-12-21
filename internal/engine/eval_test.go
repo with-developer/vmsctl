@@ -301,6 +301,22 @@ func TestUnknownMapKeyWithDots(t *testing.T) {
 	if got.Status != StatusPass {
 		t.Errorf("another key: %s (%q), want PASS", got.Status, got.Reason)
 	}
+	// Reading the whole map, even for another key, cannot decide; an optional index of another key can.
+	got = scanOne(t, &Check{ID: "x.in", Expect: `"permitrootlogin" in svc.config`}, svc, demoHost())
+	if got.Status != StatusError {
+		t.Errorf("the whole map: %s (%q), want ERROR", got.Status, got.Reason)
+	}
+	got = scanOne(t, &Check{ID: "x.opt", Expect: `svc.config[?"permitrootlogin"].value.orValue("yes") == "no"`}, svc, demoHost())
+	if got.Status != StatusPass {
+		t.Errorf("an optional index of another key: %s (%q), want PASS", got.Status, got.Reason)
+	}
+	// The reason names the unknown keys the check reads, not the others.
+	svc.facts.Config["kernel.dmesg_restrict"] = facts.Setting{Value: "1", Explicit: true, Source: "/etc/svc.conf:2"}
+	svc.unknown = []string{"config.kernel.dmesg_restrict", "config.kernel.kptr_restrict"}
+	got = scanOne(t, &Check{ID: "x.kptr", Setting: &SettingSpec{Fact: `svc.config["kernel.kptr_restrict"]`, In: []string{"1"}, Absent: "fail"}}, svc, demoHost())
+	if got.Status != StatusError || !strings.Contains(got.Reason, "kptr_restrict") || strings.Contains(got.Reason, "dmesg_restrict") {
+		t.Errorf("two unknown keys: %s (%q), want ERROR naming kptr_restrict only", got.Status, got.Reason)
+	}
 }
 
 func uid0Check() *Check {

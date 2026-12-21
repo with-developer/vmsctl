@@ -241,16 +241,21 @@ func TestSysctlHiddenFiles(t *testing.T) {
 	}
 
 	tests := []struct {
-		name    string
-		files   map[string]string
-		unknown []string          // the parameters that are unknown
-		want    map[string]string // the values of the others ("" absent)
+		name     string
+		files    map[string]string
+		unknown  []string          // the parameters that are unknown
+		want     map[string]string // the values of the others ("" absent)
+		innocent []string          // hidden files that change nothing, and are not named
 	}{
 		{
-			name:    "a hidden file sets a value no other file sets",
-			files:   map[string]string{"/etc/sysctl.d/.99-hardening.conf": "kernel.randomize_va_space = 2\nfs.suid_dumpable = 0\n"},
-			unknown: []string{"params.fs.suid_dumpable", "params.kernel.randomize_va_space"},
-			want:    map[string]string{"kernel.randomize_va_space": "", "fs.suid_dumpable": "", "kernel.kptr_restrict": "1"},
+			name: "a hidden file sets a value no other file sets",
+			files: map[string]string{
+				"/etc/sysctl.d/.99-hardening.conf": "kernel.randomize_va_space = 2\nfs.suid_dumpable = 0\n",
+				"/etc/sysctl.d/.10-old.conf":       "kernel.kptr_restrict = 2\n", // set again later: changes nothing
+			},
+			unknown:  []string{"params.fs.suid_dumpable", "params.kernel.randomize_va_space"},
+			want:     map[string]string{"kernel.randomize_va_space": "", "fs.suid_dumpable": "", "kernel.kptr_restrict": "1"},
+			innocent: []string{"/etc/sysctl.d/.10-old.conf"},
 		},
 		{
 			// Hidden names sort first: a later file of the vendor sets these again, so the result is the same either way.
@@ -315,6 +320,11 @@ func TestSysctlHiddenFiles(t *testing.T) {
 				if len(got.Skipped) != 1 || !strings.Contains(got.Skipped[0], "systemd-sysctl skips hidden files") || !strings.Contains(got.Skipped[0], "/etc/sysctl.d/.") {
 					t.Errorf("skipped %q does not say why", got.Skipped)
 				}
+				for _, file := range tt.innocent {
+					if strings.Contains(got.Skipped[0], file) {
+						t.Errorf("skipped %q names %s, which changes nothing", got.Skipped, file)
+					}
+				}
 			} else if len(got.Skipped) != 0 {
 				t.Errorf("skipped %q, want nothing", got.Skipped)
 			}
@@ -333,25 +343,26 @@ func TestSysctlHiddenFileCannotPassACheck(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	scan := func(file string) engine.CheckResult {
+	scan := func(file string) map[string]engine.CheckResult {
 		t.Helper()
-		m := fixtureFS(t, "sysctl-ubuntu-24.04").AddFile(file, "kernel.randomize_va_space = 2\n", 0o644, 0, 0)
+		m := fixtureFS(t, "sysctl-ubuntu-24.04").
+			AddFile(file, "kernel.randomize_va_space = 2\n", 0o644, 0, 0).
+			AddFile("/etc/sysctl.d/60-net.conf", "net.ipv4.conf.all.log_martians = 1\n", 0o644, 0, 0)
 		res, err := e.Scan(context.Background(), hostfs.NewTestHost(m, nil, false), engine.Options{Profile: "essentials"})
 		if err != nil {
 			t.Fatal(err)
 		}
+		checks := map[string]engine.CheckResult{}
 		for _, c := range res.Checks {
-			if c.ID == "sysctl.aslr" {
-				return c
-			}
+			checks[c.ID] = c
 		}
-		t.Fatal("sysctl.aslr did not run")
-		return engine.CheckResult{}
+		return checks
 	}
-	if got := scan("/etc/sysctl.d/99-hardening.conf"); got.Status != engine.StatusPass {
+	if got := scan("/etc/sysctl.d/99-hardening.conf")["sysctl.aslr"]; got.Status != engine.StatusPass {
 		t.Errorf("a file read either way: %s (%q), want PASS", got.Status, got.Reason)
 	}
-	got := scan("/etc/sysctl.d/.99-hardening.conf")
+	checks := scan("/etc/sysctl.d/.99-hardening.conf")
+	got := checks["sysctl.aslr"]
 	if got.Status == engine.StatusPass || got.Status == engine.StatusFail {
 		t.Fatalf("a hidden file: %s (%q), want a result that is not decided", got.Status, got.Reason)
 	}
@@ -361,4 +372,11 @@ func TestSysctlHiddenFileCannotPassACheck(t *testing.T) {
 		}
 	}
 	t.Logf("%s: %s", got.Status, got.Reason)
+	// A check of a parameter the hidden file does not change is decided as before, including one that reads a
+	// parameter that may be absent (sysctl.log-martians).
+	for _, id := range []string{"sysctl.log-martians", "sysctl.kptr-restrict"} {
+		if got := checks[id]; got.Status != engine.StatusPass {
+			t.Errorf("%s: %s (%q), want PASS", id, got.Status, got.Reason)
+		}
+	}
 }

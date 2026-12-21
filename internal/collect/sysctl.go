@@ -65,7 +65,7 @@ var sysctlWanted = func() map[string]bool {
 type sysctlCollector struct{}
 
 func (sysctlCollector) Name() string          { return "sysctl" }
-func (sysctlCollector) Version() int          { return 1 }
+func (sysctlCollector) Version() int          { return 2 } // 2: a parameter hidden files change is unknown (#492)
 func (sysctlCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (sysctlCollector) Type() reflect.Type    { return reflect.TypeFor[Sysctl]() }
 
@@ -148,14 +148,20 @@ func (sysctlCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Facts,
 	}
 	f.Skipped = skipped
 	if len(differ) > 0 {
+		// The hidden files that set, or match with a wildcard, a parameter that differs.
 		var hidden []string
 		for _, file := range allFiles {
-			if strings.HasPrefix(path.Base(file), ".") {
+			data, ok := readFile(file)
+			if !ok || !strings.HasPrefix(path.Base(file), ".") {
+				continue
+			}
+			set, invalid := parseSysctl(file, data)
+			if slices.ContainsFunc(differ, func(k string) bool { _, ok := set[k]; return ok || slices.Contains(invalid, k) }) {
 				hidden = append(hidden, file)
 			}
 		}
-		f.Skipped = append(f.Skipped, fmt.Sprintf("hidden files (%s) change %s: systemd-sysctl skips hidden files and procps's "+
-			"sysctl --system applies them, and which one applies the configuration is not known", strings.Join(hidden, ", "), strings.Join(differ, ", ")))
+		f.Skipped = append(f.Skipped, fmt.Sprintf("hidden files (%s) change %s: systemd-sysctl skips hidden files, procps's "+
+			"sysctl --system applies them, and which one runs is not known", strings.Join(hidden, ", "), strings.Join(differ, ", ")))
 	}
 	return f, nil
 }

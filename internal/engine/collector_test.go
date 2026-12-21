@@ -11,7 +11,10 @@ import (
 )
 
 type fieldProbe struct {
-	Config    map[string]int    `json:"config"`
+	Config   map[string]int `json:"config"`
+	Settings map[string]struct {
+		Value string `json:"value"`
+	} `json:"settings"`
 	Lockout   map[string]string `json:"lockout"`
 	Name      string            `json:"name"`
 	Nested    struct{ N int }   `json:"nested"`
@@ -24,17 +27,19 @@ type fieldProbe struct {
 func TestHasFieldThroughMapKeys(t *testing.T) {
 	typ := reflect.TypeFor[fieldProbe]()
 	for path, want := range map[string]bool{
-		"config":          true,
-		"config.su_wheel": true,
-		"config.a.b":      true, // a key with dots, such as sysctl.params.kernel.kptr_restrict
-		"config.":         false,
-		"lockout.login":   true,
-		"name":            true,
-		"name.x":          false,
-		"nope":            false,
-		"nope.x":          false,
-		"nested":          true,
-		"anything.x":      false,
+		"config":           true,
+		"config.su_wheel":  true,
+		"config.a.b":       true, // a key with dots, such as sysctl.params.kernel.kptr_restrict
+		"config.":          false,
+		"settings.x.value": false, // past a key into a field of the element: refused, not read as the key "x.value"
+		"settings.x.y":     true,
+		"lockout.login":    true,
+		"name":             true,
+		"name.x":           false,
+		"nope":             false,
+		"nope.x":           false,
+		"nested":           true,
+		"anything.x":       false,
 	} {
 		if got := hasField(typ, path); got != want {
 			t.Errorf("hasField(%q) = %v, want %v", path, got, want)
