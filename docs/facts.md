@@ -527,7 +527,7 @@ Sysctl are the `sysctl` facts: the kernel parameters that checks read (sysctlKey
 | Path | Type | |
 |---|---|---|
 | `sysctl.live` | bool | Live is true when the values are what the running kernel reports (/proc/sys). Otherwise they are what the configuration files set at boot, and a parameter they do not set is absent: the kernel's own default is not known. A container image shares the kernel of its host, so it has no values at all (the checks do not apply to it). |
-| `sysctl.params` | map of setting | Params are keyed by the parameter's name with dots, e.g. kernel.kptr_restrict. From the files, a parameter that hidden files of sysctl.d change is absent and not determined (unknown to the checks): systemd-sysctl skips hidden files and procps's sysctl --system applies them. |
+| `sysctl.params` | map of setting | Params are keyed by the parameter's name with dots, e.g. kernel.kptr_restrict. From the files, a parameter whose value at boot depends on the tool that applies them is absent and not determined (unknown to the checks): such as one that only a wildcard key (net.ipv4.conf.*.log_martians) sets, that a line sets and a later "-key" line takes out, or that hidden files of sysctl.d change. |
 | `sysctl.params{}.value` | string | Value is the effective value as text. |
 | `sysctl.params{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `sysctl.params{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
