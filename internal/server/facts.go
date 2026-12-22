@@ -163,7 +163,8 @@ func (s *Store) factsAre(ctx context.Context, scanRow int64, res *engine.Result,
 	}
 	// A value of another type, which only an edit by hand leaves, reads as -1: a difference, not an error.
 	profiles := map[string]profileFact{}
-	ps, err := s.db.QueryContext(ctx, `SELECT profile, iif(typeof(revision) = 'integer', revision, -1), digest FROM scan_profiles WHERE scan_row = ?`, scanRow)
+	ps, err := s.db.QueryContext(ctx, `SELECT profile, iif(typeof(revision) = 'integer', revision, -1), digest, typeof(profile) = 'text' AND typeof(digest) IN ('text', 'null')
+		FROM scan_profiles WHERE scan_row = ?`, scanRow)
 	if err != nil {
 		return false, err
 	}
@@ -171,7 +172,8 @@ func (s *Store) factsAre(ctx context.Context, scanRow int64, res *engine.Result,
 	for ps.Next() {
 		var id string
 		var p profileFact
-		if err := ps.Scan(&id, &p.revision, &p.digest); err != nil {
+		var typed bool
+		if err := ps.Scan(&id, &p.revision, &p.digest, &typed); err != nil || !typed { // see derivedMatches
 			return false, err
 		}
 		profiles[id] = p

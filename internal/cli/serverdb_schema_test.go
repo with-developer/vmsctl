@@ -170,11 +170,8 @@ func TestServerReadCommandsLeaveAnOlderDatabase(t *testing.T) {
 	if code, out, _ := srv("token", "list"); code != ExitOK || !strings.Contains(out, "web-01") {
 		t.Errorf("token list: %d %q", code, out)
 	}
-	// The host list reads columns that a recent migration added: it either lists the host or says to upgrade first.
-	code, out, stderr = srv("host", "list")
-	listed := code == ExitOK && strings.Contains(out, "aaaa")
-	upgrade := code == ExitError && strings.Contains(stderr, "upgrade the server first")
-	if !listed && !upgrade {
+	// The host list counts nothing, so it does not need the tables a later migration added for that.
+	if code, out, stderr := srv("host", "list"); code != ExitOK || !strings.Contains(out, "aaaa") {
 		t.Errorf("host list: %d %q %q", code, out, stderr)
 	}
 	srv("verify") // its verdict on the made-up audit row does not matter here, only that it changes nothing
@@ -220,7 +217,7 @@ func TestServerReadCommandsSayToUpgradeFirst(t *testing.T) {
 // file that is not a server's database is refused as such.
 func TestServerReadCommandsRefuseANewerSchema(t *testing.T) {
 	latest := latestSchema(t)
-	commands := [][]string{{"stats"}, {"backup", "copy.db"}, {"token", "list"}, {"host", "list"}, {"verify"}}
+	commands := [][]string{{"stats"}, {"backup", "copy.db"}, {"token", "list"}, {"host", "list"}, {"waiver", "list"}, {"verify"}}
 	for _, args := range commands {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			dir := t.TempDir()
@@ -286,6 +283,8 @@ func TestServerWriteCommandsRefuseANewerSchema(t *testing.T) {
 		{"prune", "--older-than", "1h"},
 		{"host", "delete", "1", "--yes"},
 		{"host", "reset-key", "1"},
+		{"waiver", "add", "--host", "1", "--profile", "kisa-2026", "--control", "U-01", "--reason", "x", "--expires", "2027-01-01"},
+		{"waiver", "revoke", "1", "--reason", "x"},
 	}
 	for _, args := range commands {
 		t.Run(strings.Join(args[:2], " "), func(t *testing.T) {
@@ -335,10 +334,13 @@ func TestServerCommandsRefuseAnotherDatabase(t *testing.T) {
 		{[]string{"prune", "--older-than", "1h"}, changes},
 		{[]string{"host", "delete", "1", "--yes"}, changes},
 		{[]string{"host", "reset-key", "1"}, changes},
+		{[]string{"waiver", "add", "--host", "1", "--profile", "kisa-2026", "--control", "U-01", "--reason", "x", "--expires", "2027-01-01"}, changes},
+		{[]string{"waiver", "revoke", "1", "--reason", "x"}, changes},
 		{[]string{"stats"}, reads},
 		{[]string{"backup", "copy.db"}, reads},
 		{[]string{"token", "list"}, reads},
 		{[]string{"host", "list"}, reads},
+		{[]string{"waiver", "list"}, reads},
 		{[]string{"verify"}, reads},
 	}
 	sqliteFile := func(t *testing.T, path string, stmts ...string) {
@@ -444,6 +446,7 @@ func TestServerCommandsRefuseAnotherDatabase(t *testing.T) {
 					}
 				case c.args[0] == "verify": // its verdict on the made-up audit row of schemaDB does not matter here
 				case c.args[0] == "host" && c.args[1] == "reset-key" && strings.Contains(stderr, "host 1 has no registered key"): // the host of schemaDB has none
+				case c.args[0] == "waiver" && (strings.Contains(stderr, "has no control \"U-01\"") || strings.Contains(stderr, "no waiver 1")): // nor a control or a waiver
 				case code != ExitOK:
 					t.Errorf("%d %q %q", code, out, stderr)
 				}

@@ -284,12 +284,13 @@ curl --cacert tls.crt -H "Authorization: Bearer hlt_api_..." https://vmsctl.exam
 | `GET /api/v1/remediation?format=csv` | The remediation page's work as a sheet: a row for each control that fails on a host, the controls in the order to fix them and each one's hosts longest failing first, with since when, the control's checks that fail on that host and how to fix them, from the server's rules (all the control's checks when none of the host's matches the control's own parameters; empty for a policy pack's control, whose checks the server does not know). `?lang=ko` for Korean, `?severity=` and `?area=` as on the page, which offers it |
 | `GET /api/v1/matrix` | The latest status of every control on every host, hosts that fail most first (each control with its `area`, for a built-in profile; `?severity=high` and `?area=files` keep the columns of a severity or an area); with `?format=csv`, a sheet for a spreadsheet (a row per host, a column per control, `?lang=ko` for Korean column titles; the dashboard offers it on the matrix page) |
 | `GET /api/v1/hosts/ID` | One host: its latest controls and its history |
+| `GET /api/v1/waivers` | The [waivers kept by the server](#waivers-kept-by-the-server), those in force first and the one that ends first at the top, and how many match (`total`): each with its host or image, profile, control, revision, reason, last day, who made it and when, its `state` (`active`, `stale`, `expired` or `revoked`), what the latest result says of the control (`hostStatus`) and whether the waiver covers it now (`applies`) (`?state=`, `?host=ID`, `?batch=`, `?limit=100`, 500 at most, `?offset=`) |
 | `GET /api/v1/scans/ID` | A stored result, exactly as received; with `?format=csv`, the CSV report of `vmsctl scan --format csv` for a spreadsheet (the dashboard offers it in the history of a host) |
 | `GET /api/v1/diff?old=ID&new=ID` | What changed between two scans, as `vmsctl diff` |
 
-The statuses and counts of these answers are the server's verdict: a later release may apply waivers registered on the
-server, so a control that a host reported as `FAIL` can read `WAIVED` here, while `GET /api/v1/scans/ID` always returns
-the document the host sent.
+The statuses and counts of these answers are the server's verdict: a control that a host reported as `FAIL` or `MANUAL`
+reads `WAIVED` here while a [waiver kept by the server](#waivers-kept-by-the-server) covers it. `GET /api/v1/scans/ID` always
+returns the document the host sent, and `GET /api/v1/diff` compares two such documents.
 
 **A report for an auditor.** `vmsctl report --server` makes the HTML report of `vmsctl report` from the latest result of
 every host of the server, with a read token: one file that makes no network requests, to hand over or archive.
@@ -303,7 +304,9 @@ controls only, and leaves out the hosts whose latest result has none. The report
 that could not be read, the hosts without the profile) and the hosts that have not reported for `--stale-days` (7). The
 results are read on the machine that makes the report and checked there as result files are, with that vmsctl's rules
 for fix text, titles and severity (ADR 0018, 0022); the server does no more than answer the read API. A fleet of more
-than 2,000 matching hosts is refused (narrow it with `--label`), and so is a list that changes while it is read.
+than 2,000 matching hosts is refused (narrow it with `--label`), and so is a list that changes while it is read. The
+report is made of what the hosts reported: it does not apply the waivers kept by the server yet, so a control that reads
+`WAIVED` in the dashboard because of one is `FAIL` or `MANUAL` in the report.
 
 ### Dashboard sessions
 
@@ -319,6 +322,47 @@ the last `X-Forwarded-For` address as the client: only turn it on when a proxy r
 The score is PASS ÷ (PASS + FAIL + ERROR + MANUAL): results that are not decided count against it, and
 NOT_APPLICABLE and WAIVED are left out of the ratio and listed beside it. A host is stale when it has
 not reported for `staleDays`.
+
+## Waivers kept by the server
+
+A waiver in a host's [`vmsctl.yaml`](configuration.md#waivers) is applied by the scan on that host. The server can keep
+waivers of its own: they accept a finding for the whole team in one place, without changing a file on the host, and apply
+at once ([ADR 0023](adr/0023-waivers-on-the-server.md)). They are managed on the server's machine:
+
+```sh
+vmsctl server host list --db server.db                     # the IDs of the hosts (and images)
+vmsctl server waiver add --db server.db --host 4,7 --profile kisa-2026 --control U-01 \
+  --reason "Accepted by the security team (SEC-142)" --expires 2027-03-31
+vmsctl server waiver list --db server.db                   # those in force; --all adds the expired and revoked ones
+vmsctl server waiver add --db server.db --replace 12 --expires 2027-06-30
+vmsctl server waiver revoke --db server.db 12 --reason "Fixed in the new image"
+```
+
+**What a waiver covers.** One control of one host or image, that the host reported as `FAIL` or `MANUAL` in its latest
+result, until the end of its last day (`--expires`, UTC, at most 366 days ahead). A reason is required: one line, at most
+500 characters. It never covers `PASS`, `NOT_APPLICABLE` or `ERROR`, nor a control with a check that is `ERROR`, and a
+control it covers reads `WAIVED`, never `PASS`. It is bound to the revision of the profile it was written for (for a
+policy pack's profile, to its digest too): when a later result has another one, the control reads `FAIL` again and the waiver is
+listed as `stale`, to be looked at and replaced or revoked. A waiver of an image covers every tag of that image name.
+
+**Several hosts at once.** `--host 4,7` makes a waiver for each of them, all or none, with one batch ID; `waiver revoke
+--batch ID` ends them together. A host added later is not covered.
+
+**Changing one.** A waiver is never edited. `--replace ID` makes a new one with another last day or reason, for the
+control and the host of the old one, and revokes the old one in the same step. To renew a waiver that has expired, replace it too.
+
+**What changes, and what does not.** The current pages (the overview, hosts, controls, matrix, remediation) and their
+sheets follow a waiver at once, when it is made, revoked or over. A control it covers has two more fields in
+`GET /api/v1/hosts/ID` and `GET /api/v1/controls/PROFILE/ID`: `hostStatus`, what the host reported, and `waiver`, with `source: "server"`, its ID, reason, last
+day and who made it. A control waived by the host's own `vmsctl.yaml` has `waiver` with `source: "host"`, and a server waiver adds nothing
+to it. The past stays as it was: each scan of a host's history, and each regression or fix, is judged by the waivers in force when
+the scan arrived, and each point of the trend by those of that moment. "Failing since" counts what the host reported. The stored
+results never change, nothing is sent to a host, and `vmsctl scan` there still says `FAIL`.
+
+**Trace.** Making and revoking a waiver are rows of the audit table with the digest of what the waiver says, and
+`vmsctl server verify` finds a waiver that was made, changed, removed or brought back by editing the database. Deleting a
+host revokes its waivers, and so does a host that had sent no host ID and starts to send one. A waiver covers a host only while it has the name and
+the host ID it had when the waiver was made.
 
 ## Running it
 
@@ -374,16 +418,16 @@ does it once, and `vmsctl server stats` shows what the database holds. Upgrading
 binary: the schema migrates when the server starts. The upgrade from 1.1 to 1.2 reads every stored result once before
 the server listens (60,000 results took 15 seconds on a laptop): it says on standard error that it is upgrading, and
 one that is stopped goes on where it was at the next start. Back up before an upgrade, with the binary you replace
-or the new one: `backup`, `stats`, `token list`, `host list` and `verify` only read, and open the database
+or the new one: `backup`, `stats`, `token list`, `host list`, `waiver list` and `verify` only read, and open the database
 as it is, without migrating it, so a backup taken with the new binary keeps the old schema, which the
 version you replace can still open. The commands that change the database (`token create` and `revoke`,
-`prune`, `host delete` and `reset-key`) migrate it first, as the server does. Every server command that opens
+`waiver add` and `revoke`, `prune`, `host delete` and `reset-key`) migrate it first, as the server does. Every server command that opens
 the database, `run` included, refuses one that a newer vmsctl has migrated (exit 2) and leaves it as it is: to
 go back to an earlier release, stop the server and restore the backup you took before the upgrade. Upgrade the
 server before running a newer binary's commands that change the database: a server of an earlier release that is
 still running on the database they migrated may refuse results.
 
-**Size.** One SQLite file holds the fleet. With 2,000 hosts scanned daily for a week (14,000 results, about 850 MiB of JSON), each page of the dashboard answers in under half a second on a laptop (v0.58; measure your own with `VMSCTL_LOAD_HOSTS=2000 go test ./internal/server -run TestLoadReadAPI -v` in a checkout). The time grows with the number of hosts; a longer history adds little (four weeks instead of one: the same for most pages, the overview and a control's page up to half again as long).
+**Size.** One SQLite file holds the fleet. With 2,000 hosts scanned daily for a week (14,000 results, about 850 MiB of JSON), each page of the dashboard answers in half a second or less on a laptop, with 5,000 waivers kept by the server too (v1.2; measure your own with `VMSCTL_LOAD_HOSTS=2000 VMSCTL_LOAD_WAIVERS=5000 go test ./internal/server -run TestLoadReadAPI -v` in a checkout). Two answers take longer: the 30-day trend, one and a half to two seconds the first time in 30 seconds, and the remediation sheet, under one second. The time grows with the number of hosts; a longer history adds little (four weeks instead of one: the same for most pages, the overview and a control's page up to half again as long).
 
 ## What the server checks
 
@@ -418,7 +462,7 @@ and the dashboard shows the host as signed with the key's fingerprint. `vmsctl s
 checks every stored scan against what the hash-chained audit log recorded when it was received (the
 digest of the document and the key it was signed with) and against its signature, so a result changed in
 the database afterwards, a signature that was removed or replaced, controls shown by the dashboard that
-differ from the stored document, profile revisions, policy packs or marks of an `ERROR` check that differ from it, a scan moved to another host, and a scan with no ingest record are all
+differ from the stored document, profile revisions, policy packs or marks of an `ERROR` check that differ from it, a scan moved to another host or to another time, and a scan with no ingest record are all
 found. A host that signs does not go back in time: a signed result that does not start after the host's
 latest scan is refused (a captured result cannot be replayed once the original was pruned), while a retry
 of a stored scan is still answered as before. A host whose clock ran ahead by a few minutes has to wait until real time catches up (the server accepts start times at most five minutes ahead), and a scan that was delayed behind a newer one is not accepted any more. If a key was replaced on purpose (a re-installed machine), `vmsctl server host reset-key ID --key
@@ -445,8 +489,12 @@ VMSCTL_WEBHOOK_URL=https://hooks.example.com/services/XXX \
 
 - `regression`: a result in which a control is FAIL or ERROR that was not FAIL or ERROR in the host's previous scan.
   It lists the controls (profile, ID, title, severity, old and new status), at most 20.
+  A control that a [waiver kept by the server](#waivers-kept-by-the-server) covered when the result arrived is not one.
 - `stale`: a host that has not reported for `--stale-after` (7 days by default), once for each of its
   latest scans.
+- `waiver`: a waiver kept by the server was made, revoked or is over (`action`: `created`, `revoked` or `expired`), one event for
+  each waiver. `waiver` has its fields, the reason among them, and `reopened` names the host when the control reads `FAIL` or
+  `MANUAL` again after the last day. The `text` line does not have the reason. A replaced waiver is one `created` and one `revoked`.
 
 The body is JSON with a `text` line that Slack, Mattermost and Discord's Slack-compatible endpoint show as it
 is (`--webhook-lang ko`, or `VMSCTL_LANG=ko`, writes that line in Korean). It carries control IDs and statuses, never evidence. With `--public-url https://vmsctl.example.org:8443` (the dashboard's address as people open it) an event also links to the host in the dashboard (the host list, or the image list, searched for its name), in `url` and at the end of the `text` line, which chat services make a link. The dashboard is served at the root of that address. With `--webhook-secret-file` the body is signed:
@@ -470,7 +518,8 @@ vmsctl server host delete --db server.db 4 --yes
 
 A known host name never gets a second host ID: a machine that was re-installed (its host ID changed) is
 refused, and the answer says so. Delete the old host (and everything received from it, so make a
-backup first) and the machine can start again under the same name. Deletions are audited. The number a host
+backup first) and the machine can start again under the same name. Deletions are audited, and the host's
+[waivers](#waivers-kept-by-the-server) are revoked: they do not pass to the new host. The number a host
 is listed with is never given to another host, and the number of a stored result (`GET /api/v1/scans/ID`) never to
 another result, not even after the host is deleted.
 

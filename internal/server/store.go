@@ -49,6 +49,8 @@ type Store struct {
 	scanIDMark bool
 	// scanFacts says the schema has migration 0012: ingest keeps the facts of a scan (see scanFacts).
 	scanFacts bool
+	// waivers says the schema has migration 0013: the server keeps waivers.
+	waivers bool
 }
 
 // OpenStore opens (and creates) the database at path and applies the migrations: it sets a server up. A file that is
@@ -465,9 +467,11 @@ func (s *Store) migrateTo(ctx context.Context, last int) error {
 		// A migration that rebuilt a table wrote all of it to the write-ahead log.
 		emptyWAL(ctx, conn)
 	}
-	// What the schema is after the migrations decides how ingest numbers scans, and whether it keeps their facts.
+	// What the schema is after the migrations decides how ingest numbers scans, whether it keeps their facts, and whether there are
+	// waivers.
 	return conn.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'scan_id_mark'),
-		EXISTS (SELECT 1 FROM schema_migrations WHERE version = ?)`, scanFactsVersion).Scan(&s.scanIDMark, &s.scanFacts)
+		EXISTS (SELECT 1 FROM schema_migrations WHERE version = ?), EXISTS (SELECT 1 FROM schema_migrations WHERE version = ?)`,
+		scanFactsVersion, waiversVersion).Scan(&s.scanIDMark, &s.scanFacts, &s.waivers)
 }
 
 // emptyWAL gives back the space of the write-ahead log, which keeps the size it grew to. Only space: what was written is
@@ -689,8 +693,15 @@ func (s *Store) IngestScan(ctx context.Context, cred *Credential, res *engine.Re
 	}
 	received := s.stamp()
 	if hostID != "" {
-		// A host that first sent no ID and now sends one is the same host: its row takes the ID.
-		if _, err := tx.ExecContext(ctx, `UPDATE hosts SET host_id = ? WHERE name = ? AND host_id = ''`, hostID, name); err != nil {
+		// A host that first sent no ID and now sends one is the same host: its row takes the ID. The waivers made for the
+		// host without one end here: nothing shows that the machine is the one they were made for.
+		var row int64
+		switch err := tx.QueryRowContext(ctx, `UPDATE hosts SET host_id = ? WHERE name = ? AND host_id = '' RETURNING id`, hostID, name).Scan(&row); {
+		case err == nil:
+			if err := s.revokeWaiversOf(ctx, tx, received, actorServer, remote, row, "the host now sends a host ID"); err != nil {
+				return nil, err
+			}
+		case !errors.Is(err, sql.ErrNoRows):
 			return nil, err
 		}
 	}
@@ -902,9 +913,15 @@ func truncate(s string, n int) string {
 }
 
 // VerifyAudit checks the hash chain of the audit table and returns the hash of the last
-// row (to keep elsewhere: a changed or removed row breaks the chain from there on).
+// row (to keep elsewhere: a changed or removed row breaks the chain from there on). The hash is of the fields as text, a line
+// each, so two more things are checked: that every value has the type it was written with (a blob hashes as the same text, and no
+// query that looks for the text finds it), and that only detail has more than one line (what a request said can be in it: moved
+// to the fields beside it, its lines would make another row with the same hash).
 func (s *Store) VerifyAudit(ctx context.Context) (rows int, last string, err error) {
-	rs, err := s.db.QueryContext(ctx, `SELECT seq, at, credential_id, remote, action, detail, digest, key, prev_hash, hash FROM audit ORDER BY seq`)
+	rs, err := s.db.QueryContext(ctx, `SELECT seq, at, credential_id, remote, action, detail, digest, key, prev_hash, hash,
+		typeof(credential_id) = 'integer' AND typeof(at) = 'text' AND typeof(remote) = 'text' AND typeof(action) = 'text' AND typeof(detail) = 'text'
+		  AND typeof(digest) = 'text' AND typeof(key) = 'text' AND typeof(prev_hash) = 'text' AND typeof(hash) = 'text'
+		FROM audit ORDER BY seq`)
 	if err != nil {
 		return 0, "", err
 	}
@@ -913,10 +930,11 @@ func (s *Store) VerifyAudit(ctx context.Context) (rows int, last string, err err
 	for rs.Next() {
 		var seq, cred int64
 		var at, remote, action, detail, digest, key, prevHash, hash string
-		if err := rs.Scan(&seq, &at, &cred, &remote, &action, &detail, &digest, &key, &prevHash, &hash); err != nil {
+		var typed bool
+		if err := rs.Scan(&seq, &at, &cred, &remote, &action, &detail, &digest, &key, &prevHash, &hash, &typed); err != nil {
 			return rows, prev, err
 		}
-		if prevHash != prev || hash != auditHash(prev, at, cred, remote, action, detail, digest, key) {
+		if !typed || strings.Contains(at+remote+action+digest+key, "\n") || prevHash != prev || hash != auditHash(prev, at, cred, remote, action, detail, digest, key) {
 			return rows, prev, fmt.Errorf("the audit chain breaks at row %d", seq)
 		}
 		prev = hash

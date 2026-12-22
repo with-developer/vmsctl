@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -20,9 +21,10 @@ import (
 )
 
 // TestLoadReadAPI times the read API on a fleet of VMSCTL_LOAD_HOSTS made-up hosts (the demo's, repeated) with
-// VMSCTL_LOAD_SCANS scans each (7 by default), in a database file. It does not run unless asked: it is a measurement.
+// VMSCTL_LOAD_SCANS scans each (7 by default), in a database file: without waivers and, with VMSCTL_LOAD_WAIVERS, with that many
+// kept by the server. It does not run unless asked: it is a measurement.
 //
-//	VMSCTL_LOAD_HOSTS=1000 go test ./internal/server -run TestLoadReadAPI -v -timeout 30m
+//	VMSCTL_LOAD_HOSTS=1000 VMSCTL_LOAD_WAIVERS=5000 go test ./internal/server -run TestLoadReadAPI -v -timeout 30m
 func TestLoadReadAPI(t *testing.T) {
 	if os.Getenv("VMSCTL_LOAD_HOSTS") == "" {
 		t.Skip("set VMSCTL_LOAD_HOSTS to measure")
@@ -34,7 +36,8 @@ func TestLoadReadAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := New(Config{Store: store, Rate: 1 << 30, Content: content}).Handler()
+	srv := New(Config{Store: store, Rate: 1 << 30, Content: content})
+	handler := srv.Handler()
 	var host HostSummary
 	{
 		list, _, err := store.Hosts(ctx, HostFilter{Limit: 1})
@@ -43,7 +46,7 @@ func TestLoadReadAPI(t *testing.T) {
 		}
 		host = list[0]
 	}
-	for _, path := range []string{
+	paths := []string{
 		"/api/v1/profiles",
 		"/api/v1/overview?staleDays=7",
 		"/api/v1/trend?days=30",
@@ -52,12 +55,22 @@ func TestLoadReadAPI(t *testing.T) {
 		"/api/v1/controls",
 		"/api/v1/controls/kisa-2026/U-02?staleDays=7",
 		"/api/v1/matrix?staleDays=7",
+		"/api/v1/remediation?format=csv",
+		"/api/v1/waivers?limit=500",
 		"/api/v1/hosts/" + strconv.FormatInt(host.ID, 10) + "?staleDays=7",
 		"/api/v1/scans/" + strconv.FormatInt(host.LatestScan, 10),
-	} {
+	}
+	waivers := 0
+	if v := os.Getenv("VMSCTL_LOAD_WAIVERS"); v != "" {
+		if waivers, err = strconv.Atoi(v); err != nil || waivers < 1 {
+			t.Fatalf("VMSCTL_LOAD_WAIVERS is a number of waivers, not %q", v)
+		}
+	}
+	measure := func(path string) (time.Duration, int) {
 		best := time.Duration(1 << 62)
 		var size int
 		for range 3 {
+			srv.trends = trendCache{} // the time to compute it, not to give it again
 			req := httptest.NewRequest(http.MethodGet, path, nil)
 			req.Header.Set("Authorization", "Bearer "+api)
 			rec := httptest.NewRecorder()
@@ -71,8 +84,57 @@ func TestLoadReadAPI(t *testing.T) {
 			}
 			size = rec.Body.Len()
 		}
+		return best, size
+	}
+	without := map[string]time.Duration{}
+	for _, path := range paths {
+		best, size := measure(path)
+		without[path] = best
 		t.Logf("%-50s %8s %7d KiB", path, best.Round(time.Millisecond), size>>10)
 	}
+	if waivers == 0 {
+		return
+	}
+	loadWaivers(t, store, waivers)
+	for _, path := range paths {
+		best, size := measure(path)
+		t.Logf("%-50s %8s %7d KiB (without waivers %s)", path, best.Round(time.Millisecond), size>>10, without[path].Round(time.Millisecond))
+	}
+	if rep, _, err := store.VerifyWaivers(ctx); err != nil || !rep.OK() || rep.Waivers != waivers {
+		t.Errorf("verify: %+v %v", rep, err)
+	}
+}
+
+// loadWaivers makes n waivers, spread over the hosts and the controls that fail or are MANUAL on them, in batches of 500. They are
+// made as of the first scans, so that they cover the history too.
+func loadWaivers(t *testing.T, store *Store, n int) {
+	t.Helper()
+	rs, err := store.db.Query(`SELECT l.host_row, c.profile, c.control_id FROM scan_controls c JOIN (`+latestScans+`) l ON l.id = c.scan_row
+		WHERE c.status IN ('FAIL', 'MANUAL') AND c.error_check = 0
+		ORDER BY ROW_NUMBER() OVER (PARTITION BY l.host_row ORDER BY c.status, c.control_id), l.host_row LIMIT ?`, n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list []NewWaiver
+	for rs.Next() {
+		w := NewWaiver{Reason: "accepted for the measurement", Expires: time.Now().UTC().AddDate(0, 6, 0).Format(time.DateOnly)}
+		if err := rs.Scan(&w.Asset, &w.Profile, &w.Control); err != nil {
+			t.Fatal(err)
+		}
+		list = append(list, w)
+	}
+	if err := rs.Err(); err != nil || len(list) != n {
+		t.Fatalf("%d controls to waive, not %d: %v", len(list), n, err)
+	}
+	store.now = func() time.Time { return time.Now().AddDate(0, 0, -30) }
+	defer func() { store.now = time.Now }()
+	began := time.Now()
+	for part := range slices.Chunk(list, 500) {
+		if _, err := store.AddWaivers(context.Background(), ActorCLI, "load", part); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Logf("made %d waivers in %s", n, time.Since(began).Round(time.Millisecond))
 }
 
 // loadSize is the fleet the load measurements make: VMSCTL_LOAD_HOSTS hosts with VMSCTL_LOAD_SCANS scans each (7 by
