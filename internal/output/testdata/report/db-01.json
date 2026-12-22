@@ -154,6 +154,7 @@
       "status": "MANUAL",
       "statusSource": "observed",
       "reason": "Review the listed accounts.",
+      "reasonKo": "나열된 계정을 검토하세요.",
       "evidence": [
         {
           "key": "root",
@@ -222,6 +223,7 @@
       "severity": "high",
       "status": "FAIL",
       "statusSource": "observed",
+      "remediation": "Run chown root:root and chmod 644 on <file>.",
       "evidence": [
         {
           "key": "/etc/passwd",

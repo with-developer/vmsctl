@@ -179,6 +179,8 @@
       "severity": "high",
       "status": "FAIL",
       "statusSource": "observed",
+      "remediation": "Set PermitRootLogin no and reload sshd.",
+      "remediationKo": "PermitRootLogin을 no로 설정하고 sshd를 다시 불러오세요.",
       "evidence": [
         {
           "key": "sshd.config.permitrootlogin",
