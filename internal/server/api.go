@@ -229,6 +229,19 @@ func (s *Server) handleHosts(w http.ResponseWriter, r *http.Request) {
 	}
 	format := q.Get("format")
 	f.All = format == "csv" // the export is every host that matches
+	switch v := q.Get("waivers"); {
+	case v != "" && v != "true":
+		writeError(w, http.StatusBadRequest, "waivers is true, or leave it out")
+		return
+	case v != "" && f.All:
+		writeError(w, http.StatusBadRequest, "waivers is for the JSON answer: the sheet counts them in waived_on_server")
+		return
+	default:
+		f.Waivers = v != ""
+	}
+	if f.Waivers { // a whole report's hosts in one answer: over a slow link that takes longer than the server's write timeout
+		_ = http.NewResponseController(w).SetWriteDeadline(s.cfg.Now().Add(2 * time.Minute))
+	}
 	hosts, total, err := s.cfg.Store.Hosts(r.Context(), f)
 	if err != nil {
 		s.fail(w, err)
@@ -246,7 +259,7 @@ func writeHostsCSV(w http.ResponseWriter, hosts []HostSummary) {
 	var b bytes.Buffer
 	b.WriteString("\xef\xbb\xbf") // so that Excel reads Korean host names as UTF-8
 	cw := csv.NewWriter(&b)
-	_ = cw.Write([]string{"host", "host_id", "last_scan", "stale", "score", "FAIL", "ERROR", "MANUAL", "WAIVED", "PASS", "NOT_APPLICABLE", "profile", "other_profile"})
+	_ = cw.Write([]string{"host", "host_id", "last_scan", "stale", "score", "FAIL", "ERROR", "MANUAL", "WAIVED", "PASS", "NOT_APPLICABLE", "profile", "other_profile", "waived_on_server"})
 	for _, h := range hosts {
 		score := ""
 		if h.Score != nil {
@@ -256,7 +269,7 @@ func writeHostsCSV(w http.ResponseWriter, hosts []HostSummary) {
 		for _, st := range statusOrder {
 			row = append(row, strconv.Itoa(h.Counts[st]))
 		}
-		row = append(row, csvText(h.Profile), strconv.FormatBool(h.OtherProfile))
+		row = append(row, csvText(h.Profile), strconv.FormatBool(h.OtherProfile), strconv.Itoa(h.WaivedOnServer))
 		_ = cw.Write(row)
 	}
 	cw.Flush()

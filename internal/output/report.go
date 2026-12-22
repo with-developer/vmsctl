@@ -54,6 +54,61 @@ var reportPage = template.Must(template.New("report").Parse(`<!doctype html>
 type ReportInput struct {
 	Name   string
 	Result *engine.Result
+
+	waived map[controlKey]ServerWaiver // see WaiveOnServer
+}
+
+type controlKey struct{ profile, control string }
+
+// ServerWaiver is a waiver kept by a fleet server (ADR 0023) for one control of a result: a decision of the server, which is no
+// part of the result the host sent.
+type ServerWaiver struct {
+	Profile, Control string
+	ID               int64
+	Reason           string
+	Expires          string // the last day it applies, YYYY-MM-DD
+	By               string // who made it, in words
+}
+
+// What the report shows of a server's text, in characters. The server keeps reasons of at most 500.
+const (
+	maxWaiverReason = 1000
+	maxWaiverBy     = 200
+)
+
+// WaiveOnServer makes the report show a control as waived on the server. Whatever the server says, that is only for a control the
+// result has and the host reported as FAIL or MANUAL: anything else is an error and changes nothing. The result itself stays as the
+// host sent it. Whether a waiver applies (its revision, its days, a check of the control that is ERROR) is not judged again here:
+// only the server does that (ADR 0023 §5).
+func (in *ReportInput) WaiveOnServer(w ServerWaiver) error {
+	key := controlKey{w.Profile, w.Control}
+	i := slices.IndexFunc(in.Result.Controls, func(c engine.ControlResult) bool { return c.Profile == w.Profile && c.ID == w.Control })
+	if i < 0 {
+		return fmt.Errorf("the result has no control %.64q of %.64q", w.Control, w.Profile)
+	}
+	if st := in.Result.Controls[i].Status; st != engine.StatusFail && st != engine.StatusManual {
+		return fmt.Errorf("the host reported %s of %s as %s", w.Control, w.Profile, st)
+	}
+	if _, twice := in.waived[key]; twice {
+		return fmt.Errorf("%s of %s has two waivers", w.Control, w.Profile)
+	}
+	w.Reason, w.By = cut(oneLine(w.Reason), maxWaiverReason), cut(oneLine(w.By), maxWaiverBy)
+	if day, err := time.Parse(time.DateOnly, w.Expires); w.ID < 1 || w.Reason == "" || err != nil || day.Format(time.DateOnly) != w.Expires {
+		return fmt.Errorf("the waiver of %s of %s is not one: it needs an ID, a reason and a last day", w.Control, w.Profile)
+	}
+	if in.waived == nil {
+		in.waived = map[controlKey]ServerWaiver{}
+	}
+	in.waived[key] = w
+	return nil
+}
+
+// cut is s, or its first n characters and an ellipsis.
+func cut(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + "…"
+	}
+	return s
 }
 
 // ReportOptions control WriteReport.
@@ -239,6 +294,17 @@ type reportHostControl struct {
 	Checks     []int            `json:"k"`
 	Waiver     *engine.WaiverOf `json:"w,omitempty"`
 	Customized bool             `json:"x,omitempty"`
+	// Server is the server's waiver that makes Status WAIVED, and Original what the host reported.
+	Server   *reportServerWaiver `json:"sw,omitempty"`
+	Original engine.Status       `json:"o,omitempty"`
+}
+
+// reportServerWaiver is a waiver kept by the server; the reason and who made it are indexes into Strings.
+type reportServerWaiver struct {
+	ID      int64  `json:"id"`
+	Reason  int    `json:"r"`
+	Expires string `json:"e"`
+	By      int    `json:"b,omitempty"`
 }
 
 // reportHostCheck is a host's result for one check: c indexes the report's
@@ -350,7 +416,7 @@ func buildReport(inputs []ReportInput, opts ReportOptions) (*reportData, error) 
 		profiles: map[string]int{},
 	}
 	kept, notes := newestPerHost(inputs)
-	notes = append(slices.Clone(opts.Notes), append(notes, contentNotes(kept)...)...)
+	notes = append(append(serverWaiverNotes(kept), opts.Notes...), append(notes, contentNotes(kept)...)...)
 	b.data.Notes = notes
 	b.addProfiles(kept)
 	names := map[string]int{}
@@ -361,6 +427,21 @@ func buildReport(inputs []ReportInput, opts ReportOptions) (*reportData, error) 
 		b.addHost(in, names[in.Result.Host.Hostname] > 1)
 	}
 	return &b.data, nil
+}
+
+// serverWaiverNotes says that the report has controls the server waives: they are not what the hosts reported.
+func serverWaiverNotes(inputs []ReportInput) []string {
+	controls, hosts := 0, 0
+	for _, in := range inputs {
+		if len(in.waived) > 0 {
+			controls += len(in.waived)
+			hosts++
+		}
+	}
+	if controls == 0 {
+		return nil
+	}
+	return []string{fmt.Sprintf("%d control(s) on %d host(s) read WAIVED because of a waiver kept by the fleet server when this report was made, not because of what the host sent: the host reported FAIL or MANUAL. Each is marked “waived on the server”.", controls, hosts)}
 }
 
 // newestPerHost keeps the newest result of each host; a host is the same
@@ -505,6 +586,10 @@ func (b *reportBuilder) addHost(in ReportInput, ambiguous bool) {
 		}
 		for _, ref := range c.Checks {
 			hc.Checks = append(hc.Checks, checkIndex[ref])
+		}
+		if w, ok := in.waived[controlKey{c.Profile, c.ID}]; ok {
+			hc.Status, hc.Original = engine.StatusWaived, c.Status
+			hc.Server = &reportServerWaiver{ID: w.ID, Reason: b.str(w.Reason), Expires: w.Expires, By: b.str(w.By)}
 		}
 		h.Controls = append(h.Controls, hc)
 	}

@@ -154,6 +154,28 @@ func (f *apiFixture) currentVerdicts(t *testing.T, profile string) map[string]st
 			}
 		}
 	}
+	// What `vmsctl report --server` is told: the same list with the server's waivers, which are the controls that read WAIVED because
+	// of the server, each with what the host's page says of it.
+	var withWaivers struct{ Hosts []HostSummary }
+	f.json(t, "/api/v1/hosts?waivers=true&"+q, &withWaivers)
+	told := map[string]bool{}
+	for i, h := range withWaivers.Hosts {
+		same("the host list with the waivers, "+h.Name, h.Counts, hosts.Hosts[i].Counts)
+		if h.ServerWaivers == nil {
+			t.Errorf("%s has no list of waivers", h.Name)
+		}
+		for _, w := range h.ServerWaivers {
+			if w.Waiver.Source != "server" || w.Waiver.ID == 0 || w.Waiver.Reason == "" || w.Waiver.Expires == "" || w.Waiver.CreatedBy == nil {
+				t.Errorf("the waiver of %s on %s: %+v", w.Control, h.Name, w.Waiver)
+			}
+			if w.Profile == profile {
+				told[h.Name+" "+w.Control] = true
+			}
+		}
+	}
+	if !maps.Equal(told, onServer) || len(withWaivers.Hosts) != len(hosts.Hosts) {
+		t.Errorf("the host list has the waivers of %v, and the matrix of %v", told, onServer)
+	}
 	var failingHosts struct{ Hosts []HostSummary }
 	f.json(t, "/api/v1/hosts?status=failing&"+q, &failingHosts)
 	if len(failingHosts.Hosts) != failing {
@@ -196,6 +218,15 @@ func (f *apiFixture) currentVerdicts(t *testing.T, profile string) map[string]st
 			if row[5+i] != fmt.Sprint(perHost[row[0]][st]) {
 				t.Errorf("the sheet of hosts: %s has %s %s, want %d", row[0], row[5+i], st, perHost[row[0]][st])
 			}
+		}
+		n := 0
+		for key := range onServer {
+			if strings.HasPrefix(key, row[0]+" ") {
+				n++
+			}
+		}
+		if got := row[len(row)-1]; got != fmt.Sprint(n) {
+			t.Errorf("the sheet of hosts: %s has %s waived on the server, want %d", row[0], got, n)
 		}
 	}
 	for _, row := range sheet("/api/v1/matrix?format=csv&" + q) {
@@ -1210,6 +1241,58 @@ func TestWaiverOfAnImage(t *testing.T) {
 	}
 	if got := f.currentVerdicts(t, kisa); !maps.Equal(got, before) {
 		t.Errorf("the hosts: %v, were %v", got, before)
+	}
+	var images struct{ Hosts []HostSummary }
+	f.json(t, "/api/v1/hosts?kind=image&waivers=true", &images)
+	if len(images.Hosts) != 1 || len(images.Hosts[0].ServerWaivers) != 1 || images.Hosts[0].ServerWaivers[0].Control != "U-01" {
+		t.Errorf("the images with their waivers: %+v", images.Hosts)
+	}
+}
+
+// ?waivers=true is one answer for a whole report, and changes no other answer.
+func TestHostsWithWaivers(t *testing.T) {
+	f := waiverFixture(t)
+	w := f.waive(t, "web-01", "U-01", f.until(30))
+	if _, body := f.get(t, f.api, "/api/v1/hosts"); strings.Contains(string(body), "serverWaivers") || !strings.Contains(string(body), `"trend"`) {
+		t.Errorf("the list nobody asked the waivers of: %s", body)
+	}
+	_, body := f.get(t, f.api, "/api/v1/hosts?waivers=true")
+	for _, want := range []string{`"serverWaivers":[]`, `"trend"`} { // db-01 has none; the trends are left out
+		if got := strings.Contains(string(body), want); got != (want != `"trend"`) {
+			t.Errorf("%s in the list with the waivers: %v\n%s", want, got, body)
+		}
+	}
+	if want := fmt.Sprintf(`"serverWaivers":[{"profile":"kisa-2026","control":"U-01","waiver":{"source":"server","id":%d,"reason":"accepted","expires":"%s","createdAt":"%s","createdBy":{"kind":"cli"}}}]`,
+		w.ID, w.Expires, w.CreatedAt); !strings.Contains(string(body), want) {
+		t.Errorf("want %s in\n%s", want, body)
+	}
+	for _, q := range []string{"waivers=1", "waivers=false", "waivers=true&format=csv"} {
+		if code, _ := f.get(t, f.api, "/api/v1/hosts?"+q); code != http.StatusBadRequest {
+			t.Errorf("%s: %d", q, code)
+		}
+	}
+	// A page may have the hosts of a whole report.
+	tx, err := f.store.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range maxHostsPage {
+		if _, err := tx.Exec(`INSERT INTO hosts (name, host_id, created_at) VALUES (?, '', '2026-11-03T00:00:00Z')`, fmt.Sprintf("more-%03d", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	for q, want := range map[string]int{"limit=2000": maxHostsPage, "limit=2000&waivers=true": maxHostsPage + 2} {
+		var page struct {
+			Hosts []HostSummary
+			Total int
+		}
+		f.json(t, "/api/v1/hosts?"+q, &page)
+		if len(page.Hosts) != want || page.Total != maxHostsPage+2 {
+			t.Errorf("%s: %d hosts of %d, want %d", q, len(page.Hosts), page.Total, want)
+		}
 	}
 }
 

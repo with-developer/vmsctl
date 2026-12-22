@@ -98,7 +98,7 @@ The [read and ingest API](fleet.md#reading-results) under `/api/v1` keeps its pa
 its answers, and so do the protocol of `vmsctl agent`, the tokens (a token made by a 1.x server keeps working with
 later 1.x servers) and the fields of the [webhook](fleet.md#notifications) events.
 
-- **Not breaking:** a new path, a new optional parameter, a new field in an answer, a new webhook event. A client must
+- **Not breaking:** a new path, a new optional parameter, a new field in an answer, a new column at the end of a CSV sheet, a new webhook event. A client must
   ignore fields and events it does not know.
 - **Breaking:** removing or renaming a path, a parameter or a field, changing what it means, or a new required
   parameter. Such a change gets a new prefix (`/api/v2`), and `/api/v1` stays for the rest of 1.x.
@@ -110,7 +110,8 @@ domain of results and the token prefixes `hlt_ing_`, `hlt_api_`, `hlt_opr_` and 
 The status and the counts the read API reports are the **server's** verdict: those of the result the host sent, except
 that a control a host reported as `FAIL` or `MANUAL` reads `WAIVED` there while a
 [waiver kept by the server](fleet.md#waivers-kept-by-the-server) (since 1.2) covers it; `hostStatus` then has what the host
-reported. `GET /api/v1/scans/{id}` always returns the document the host sent, unchanged.
+reported. `GET /api/v1/scans/{id}` always returns the document the host sent, unchanged. `vmsctl report --server` has the same
+verdict since 1.2, where the server is 1.2 or later; `--no-server-waivers` gives what the hosts reported.
 
 The server's database is migrated by a newer release when it starts. Going back to an older release with the same
 database is not supported: a 1.x server refuses to start with a database that a newer release has migrated (exit 2),

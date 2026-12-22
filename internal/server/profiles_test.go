@@ -107,10 +107,10 @@ func TestProfilesAreNotAddedUp(t *testing.T) {
 	for _, line := range strings.Split(strings.TrimSpace(csvText), "\n")[1:] {
 		rows[strings.SplitN(line, ",", 2)[0]] = line
 	}
-	if !strings.HasSuffix(rows["ess-01"], ",essentials,false") || !strings.HasSuffix(rows["web-01"], ",essentials,true") {
+	if !strings.HasSuffix(rows["ess-01"], ",essentials,false,0") || !strings.HasSuffix(rows["web-01"], ",essentials,true,0") {
 		t.Errorf("the export does not follow the profile:\n%s", csvText)
 	}
-	if !strings.HasPrefix(csvText, "\xef\xbb\xbfhost,host_id,last_scan,stale,score,FAIL,ERROR,MANUAL,WAIVED,PASS,NOT_APPLICABLE,profile,other_profile") {
+	if !strings.HasPrefix(csvText, "\xef\xbb\xbfhost,host_id,last_scan,stale,score,FAIL,ERROR,MANUAL,WAIVED,PASS,NOT_APPLICABLE,profile,other_profile,waived_on_server\n") {
 		t.Errorf("the columns of the export: %s", strings.SplitN(csvText, "\n", 2)[0])
 	}
 	// ?profile=all adds every profile up, as the dashboard did before there were several.

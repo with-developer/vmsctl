@@ -151,12 +151,18 @@ func (w *waiverScan) dest() []any {
 	return []any{&w.id, &w.reason, &w.expires, &w.created, &w.byKind, &w.byID, &w.bySaved}
 }
 
+// waiver is the waiver that was read, of a row that has one.
+func (w *waiverScan) waiver() ControlWaiver {
+	return ControlWaiver{Source: "server", ID: w.id.Int64, Reason: w.reason.String, Expires: w.expires.String,
+		CreatedAt: w.created.String, CreatedBy: &Actor{Kind: w.byKind.String, ID: w.byID.Int64, Name: w.bySaved.String}}
+}
+
 // verdict is the server's verdict on a control of a profile that the host's latest result says is so, and what the answer says of waivers.
 func (w *waiverScan) verdict(is finding, profile string) (string, WaivedBy) {
 	switch {
 	case w.id.Valid:
-		return "WAIVED", WaivedBy{HostStatus: is.status, Waiver: &ControlWaiver{Source: "server", ID: w.id.Int64, Reason: w.reason.String, Expires: w.expires.String,
-			CreatedAt: w.created.String, CreatedBy: &Actor{Kind: w.byKind.String, ID: w.byID.Int64, Name: w.bySaved.String}}}
+		by := w.waiver()
+		return "WAIVED", WaivedBy{HostStatus: is.status, Waiver: &by}
 	case is.status == "WAIVED":
 		return is.status, WaivedBy{Waiver: &ControlWaiver{Source: "host"}, Waivable: is.waivable(profile)}
 	}

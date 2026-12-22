@@ -33,6 +33,11 @@ With --server, the results are the latest one of every host of a fleet server
 that matches (--label, --kind, --profile), read with a read token (scope api).
 They are checked here as result files are, with this vmsctl's rules.
 
+A control that a waiver kept by the server covers now, and that the host
+reported as FAIL or MANUAL, is WAIVED in the report as it is in the dashboard,
+and marked "waived on the server". --no-server-waivers leaves these waivers
+out: the report then has only what the hosts reported.
+
 When a host was scanned more than once, the report shows the newest result and
 says which ones it left out. Results with an unknown schema version, or that are
 not well formed, are rejected.`,
@@ -61,6 +66,7 @@ not well formed, are rejected.`,
 	fl.StringVar(&srv.label, "label", "", `with --server: only hosts with this label ("key=value")`)
 	fl.StringVar(&srv.kind, "kind", "host", `with --server: "host" or "image"`)
 	fl.StringVar(&srv.profile, "profile", "", "with --server: only this profile's controls, and only the hosts whose latest result has them")
+	fl.BoolVar(&srv.noWaivers, "no-server-waivers", false, "with --server: leave out the waivers kept by the server, for what the hosts themselves reported")
 	fl.IntVar(&srv.staleDays, "stale-days", 7, "with --server: the report notes a host that has not reported for this many days")
 	return cmd
 }
@@ -69,6 +75,7 @@ not well formed, are rejected.`,
 type reportServer struct {
 	url, tokenFile, pin, label, kind, profile string
 	staleDays                                 int
+	noWaivers                                 bool
 }
 
 // maxReportHosts bounds the hosts of one report from a server: a larger fleet is narrowed with --label.
@@ -79,7 +86,7 @@ func runReport(cmd *cobra.Command, files []string, srv reportServer, out, title 
 		return errors.New("the report is an HTML file: name it with --output, or redirect standard output")
 	}
 	if srv.url == "" {
-		for _, name := range []string{"token-file", "pin", "label", "kind", "profile", "stale-days"} {
+		for _, name := range []string{"token-file", "pin", "label", "kind", "profile", "stale-days", "no-server-waivers"} {
 			if cmd.Flags().Changed(name) {
 				return fmt.Errorf("--%s is for a report from a server (--server)", name)
 			}
@@ -124,7 +131,7 @@ func serverInputs(cmd *cobra.Command, srv reportServer, builtin *engine.Content)
 	if err != nil {
 		return nil, nil, err
 	}
-	hosts, err := reader.Hosts(cmd.Context(), push.HostQuery{Label: srv.label, Kind: srv.kind, StaleDays: srv.staleDays}, maxReportHosts)
+	hosts, err := reader.Hosts(cmd.Context(), push.HostQuery{Label: srv.label, Kind: srv.kind, StaleDays: srv.staleDays, Waivers: !srv.noWaivers}, maxReportHosts)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -134,6 +141,12 @@ func serverInputs(cmd *cobra.Command, srv reportServer, builtin *engine.Content)
 		note := fmt.Sprintf(format, args...)
 		notes = append(notes, note)
 		fmt.Fprintf(cmd.ErrOrStderr(), "vmsctl: %s\n", oneLineText(note))
+	}
+	// A server before 1.2 keeps no waivers and does not know the question: its report is what it always was.
+	waivers := !srv.noWaivers
+	if waivers && slices.ContainsFunc(hosts, func(h push.Host) bool { return h.ServerWaivers == nil }) {
+		waivers = false
+		fmt.Fprintln(cmd.ErrOrStderr(), "vmsctl: the server does not say which waivers it keeps (it is older than 1.2): the report has what the hosts reported")
 	}
 	other := 0
 	for _, h := range hosts {
@@ -147,7 +160,13 @@ func serverInputs(cmd *cobra.Command, srv reportServer, builtin *engine.Content)
 				}
 				output.TrustTitles(res, builtin)
 				output.TrustFixes(res, builtin)
-				inputs = append(inputs, output.ReportInput{Name: h.Name, Result: res})
+				in := output.ReportInput{Name: h.Name, Result: res}
+				if waivers {
+					if n, err := waiveOnServer(&in, h.ServerWaivers, srv.profile); n > 0 {
+						leaveOut("%d waiver(s) the server gives for %s are not applied; the first: %v.", n, h.Name, err)
+					}
+				}
+				inputs = append(inputs, in)
 				if h.Stale {
 					notes = append(notes, fmt.Sprintf("%s has sent no result for %d days or more: its latest came on %s.", h.Name, srv.staleDays, day(h.LastScanAt)))
 				}
@@ -163,6 +182,36 @@ func serverInputs(cmd *cobra.Command, srv reportServer, builtin *engine.Content)
 		return nil, nil, errors.New("no host of the server matches")
 	}
 	return inputs, notes, nil
+}
+
+// waiveOnServer applies the waivers the server says cover a result, those of one profile when it is given, and returns how many could
+// not be, with why for the first. The answer of the server is not trusted: see output.ReportInput.WaiveOnServer.
+func waiveOnServer(in *output.ReportInput, list []push.ServerWaiver, profile string) (refused int, first error) {
+	for _, w := range list {
+		if profile != "" && w.Profile != profile {
+			continue // the report does not have its control
+		}
+		by := w.Waiver.CreatedBy
+		who := "" // a kind this vmsctl does not know: the report says nobody rather than something wrong
+		switch by.Kind {
+		case "token":
+			who = fmt.Sprintf("the token %q", by.Name)
+		case "cli":
+			who = "the server's command line"
+		}
+		var err error
+		if w.Waiver.Source != "server" {
+			err = fmt.Errorf("the waiver of %.64q is not one of the server", w.Control)
+		} else {
+			err = in.WaiveOnServer(output.ServerWaiver{Profile: w.Profile, Control: w.Control, ID: w.Waiver.ID, Reason: w.Waiver.Reason, Expires: w.Waiver.Expires, By: who})
+		}
+		if err != nil {
+			if refused++; first == nil {
+				first = err
+			}
+		}
+	}
+	return refused, first
 }
 
 // day is the date of a time the server gives (RFC 3339), or the text as it came when it is not one.

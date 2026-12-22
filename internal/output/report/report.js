@@ -183,7 +183,7 @@
     const body = rows.map((hi) => el('tr', {}, el('th', {class: 'row'}, hostLink(hi)), cols.map((ci) => {
       const s = statusOf(hi, ci);
       if (!s) return el('td', {class: 'none', title: 'not in this host\'s result'}, '');
-      const label = data.hosts[hi].name + ' · ' + p.controls[ci].id + ' · ' + NAME[s];
+      const label = data.hosts[hi].name + ' · ' + p.controls[ci].id + ' · ' + NAME[s] + (cell[pi][hi].get(ci).sw ? ' on the server' : '');
       return el('td', {class: 's-' + s + (state.shown.has(s) ? '' : ' dim')},
         el('a', {href: '#/host/' + hi + '/' + pi + '/' + ci, title: label, 'aria-label': label}, MARK[s]));
     })));
@@ -258,7 +258,8 @@
         const c = p.controls[hc.c];
         const focus = pi === focusP && hc.c === focusC;
         const d = el('details', {class: 'control', id: 'c-' + pi + '-' + hc.c, open: focus || undefined},
-          el('summary', {}, badge(hc.s), ' ', el('strong', {}, c.id), ' ', title(c), ' ', sev(c.severity)),
+          el('summary', {}, badge(hc.s), ' ', el('strong', {}, c.id), ' ', title(c), ' ', sev(c.severity),
+            hc.sw ? el('span', {class: 'tag'}, 'waived on the server') : null),
           el('p', {class: 'small'}, el('a', {href: '#/control/' + pi + '/' + hc.c}, 'Compare ' + c.id + ' across hosts →')),
           controlBody(h, hc));
         out.push(d);
@@ -267,8 +268,10 @@
     return out;
   }
 
-  function controlBody(h, hc) {
+  // serverIDs: the server's waivers of a group of hosts with the same result, each host having its own.
+  function controlBody(h, hc, serverIDs) {
     return el('div', {class: 'body'},
+      hc.sw ? serverWaiver(hc, serverIDs || [hc.sw.id]) : null,
       hc.r ? el('p', {class: 'reason'}, str(hc.r)) : null,
       hc.w ? waiver(hc.w) : null,
       hc.x ? el('p', {class: 'muted small'}, 'Evaluated with parameters stricter than the profile\'s (customized).') : null,
@@ -276,6 +279,15 @@
   }
 
   const attestation = (a) => el('p', {class: 'waiver'}, 'Attested ' + a.status + ' by ' + a.by + ' on ' + a.at + ', until ' + a.expires + (a.note ? ': ' + a.note : ''));
+
+  // A waiver kept by the fleet server: its decision, not part of what the host sent.
+  function serverWaiver(hc, ids) {
+    ids.sort((a, b) => a - b);
+    const shown = ids.slice(0, 20).join(', ') + (ids.length > 20 ? ' and ' + (ids.length - 20) + ' more' : '');
+    return el('p', {class: 'waiver'}, el('strong', {}, 'Waived on the server'),
+      ' (' + (ids.length === 1 ? 'waiver ' : 'waivers ') + shown + ') until ' + hc.sw.e + (hc.sw.b ? ', made by ' + str(hc.sw.b) : '') + ': ' + str(hc.sw.r) +
+      ' — the host reported ' + NAME[hc.o] + '.');
+  }
 
   const waiver = (w) => el('p', {class: 'waiver'}, 'Waived (' + w.scope + (w.errors ? ', including errors' : '') + ') until ' + w.expires + ': ' + w.reason);
 
@@ -318,7 +330,7 @@
       for (const hi of these) {
         const h = data.hosts[hi];
         const hc = cell[pi][hi].get(ci);
-        const key = JSON.stringify([hc.s, hc.r, hc.w, hc.x, hc.k.map((k) => h.checks[k])]);
+        const key = JSON.stringify([hc.s, hc.r, hc.w, hc.x, hc.k.map((k) => h.checks[k]), hc.o, hc.sw && [hc.sw.r, hc.sw.e, hc.sw.b]]);
         if (!groups.has(key)) groups.set(key, []);
         groups.get(key).push(hi);
       }
@@ -327,7 +339,7 @@
         const first = data.hosts[group[0]];
         out.push(el('div', {class: 'group'},
           el('p', {class: 'hosts-line'}, group.length > 1 ? 'Same result on ' + group.length + ' hosts: ' : 'Host: ', hostChips(group, pi, ci)),
-          controlBody(first, cell[pi][group[0]].get(ci))));
+          controlBody(first, cell[pi][group[0]].get(ci), cell[pi][group[0]].get(ci).sw && group.map((hi) => cell[pi][hi].get(ci).sw.id))));
       }
     }
     return out;
