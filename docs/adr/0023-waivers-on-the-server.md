@@ -237,3 +237,12 @@ The design was argued against by a separate reviewer given only the problem and 
 - Waivers live in the same database and audit chain, so `server backup` and `server verify` cover them.
 - This builds what ADR 0010 left out of phase 1 ("editing waivers in the UI") and the `admin` role of ADR 0015. Neither ADR
   is changed.
+
+## Amendments
+
+**2026-12-23, one webhook event for what one action did (#515).** §5 gave the `waiver` event a stable ID per waiver and action: a
+batch of 500 hosts would have been 500 messages in a chat channel, and 500 more on the day it ends. Before 1.2 is released, the event
+is of an action instead: the waivers made as one batch, those revoked in one transaction, and those of a batch that end on the same
+day are one event each. It says once what they have in common, lists at most 100 of them with what differs, and counts all of them. Its ID is
+stable and names the action, its time and the first waiver, and each entry has its waiver's ID, so a receiver can still tell repeats per waiver and
+action. Not chosen: one event per waiver with one summarised `text`, since a chat service shows the `text` of every event.

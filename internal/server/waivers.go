@@ -254,16 +254,39 @@ type NewWaiver struct {
 	Replaces int64
 }
 
+// WaiverError is why waivers are not made or not revoked, in words for the person who asked: they name hosts, controls and waivers, which
+// everyone who reads the fleet can see. Any other error of AddWaivers and RevokeWaivers is the server's own trouble.
+type WaiverError struct {
+	Kind WaiverErrorKind
+	msg  string
+}
+
+func (e *WaiverError) Error() string { return e.msg }
+
+// WaiverErrorKind is what a WaiverError is about.
+type WaiverErrorKind int
+
+// Kinds of a WaiverError.
+const (
+	WaiverInvalid  WaiverErrorKind = iota // the request itself: a reason or a day that is missing or wrong
+	WaiverMissing                         // it names a host, a waiver or a batch that is not there
+	WaiverConflict                        // what it asks for does not fit the latest result or the waivers there are
+)
+
+func waiverErr(kind WaiverErrorKind, format string, args ...any) error {
+	return &WaiverError{Kind: kind, msg: fmt.Sprintf(format, args...)}
+}
+
 // checkWaiverText checks a reason: required, one line, bounded.
 func checkWaiverText(reason string) (string, error) {
 	reason = strings.TrimSpace(reason)
 	switch {
 	case reason == "":
-		return "", errors.New("a reason is required")
+		return "", waiverErr(WaiverInvalid, "a reason is required")
 	case !plainText(reason):
-		return "", errors.New("the reason is one line of text, without control characters")
+		return "", waiverErr(WaiverInvalid, "the reason is one line of text, without control characters")
 	case utf8.RuneCountInString(reason) > maxWaiverReason:
-		return "", fmt.Errorf("the reason is longer than %d characters", maxWaiverReason)
+		return "", waiverErr(WaiverInvalid, "the reason is longer than %d characters", maxWaiverReason)
 	}
 	return reason, nil
 }
@@ -271,19 +294,19 @@ func checkWaiverText(reason string) (string, error) {
 // checkWaiverDay checks the last day of a waiver made at the time at.
 func checkWaiverDay(day string, at time.Time) error {
 	if day == "" {
-		return errors.New("the last day the waiver applies is required (YYYY-MM-DD)")
+		return waiverErr(WaiverInvalid, "the last day the waiver applies is required (YYYY-MM-DD)")
 	}
 	t, err := time.Parse(time.DateOnly, day)
 	if err != nil || t.Format(time.DateOnly) != day {
-		return fmt.Errorf("%q is not a day (YYYY-MM-DD)", day)
+		return waiverErr(WaiverInvalid, "%.40q is not a day (YYYY-MM-DD)", day)
 	}
 	today := at.UTC().Truncate(24 * time.Hour)
 	last := today.AddDate(0, 0, maxWaiverDays)
 	switch {
 	case t.Before(today):
-		return fmt.Errorf("%s is over (today is %s, UTC)", day, today.Format(time.DateOnly))
+		return waiverErr(WaiverInvalid, "%s is over (today is %s, UTC)", day, today.Format(time.DateOnly))
 	case t.After(last):
-		return fmt.Errorf("%s is more than %d days away: a waiver lasts until %s at most", day, maxWaiverDays, last.Format(time.DateOnly))
+		return waiverErr(WaiverInvalid, "%s is more than %d days away: a waiver lasts until %s at most", day, maxWaiverDays, last.Format(time.DateOnly))
 	}
 	return nil
 }
@@ -293,9 +316,9 @@ func checkWaiverDay(day string, at time.Time) error {
 func (s *Store) AddWaivers(ctx context.Context, by Actor, remote string, list []NewWaiver) ([]*Waiver, error) {
 	switch {
 	case len(list) == 0:
-		return nil, errors.New("no host to waive the control on")
+		return nil, waiverErr(WaiverInvalid, "no host to waive the control on")
 	case len(list) > maxWaiverBatch:
-		return nil, fmt.Errorf("at most %d waivers are made at once", maxWaiverBatch)
+		return nil, waiverErr(WaiverInvalid, "at most %d waivers are made at once", maxWaiverBatch)
 	}
 	var id [8]byte
 	if _, err := rand.Read(id[:]); err != nil {
@@ -310,22 +333,37 @@ func (s *Store) AddWaivers(ctx context.Context, by Actor, remote string, list []
 	now := s.now()
 	at := now.UTC().Format(stampLayout)
 	out := make([]*Waiver, 0, len(list))
+	replaced := map[int64]bool{}
+	var olds []*Waiver
 	for _, n := range list {
-		w, err := addWaiver(ctx, tx, by, remote, batch, n, now, at)
+		if n.Replaces != 0 && replaced[n.Replaces] {
+			return nil, waiverErr(WaiverInvalid, "waiver %d is replaced twice", n.Replaces)
+		}
+		replaced[n.Replaces] = true
+		w, old, err := addWaiver(ctx, tx, by, remote, batch, n, now, at)
 		if err != nil {
 			return nil, err
 		}
+		if old != nil {
+			old.ReplacedBy = w.ID
+			olds = append(olds, old)
+		}
 		out = append(out, w)
+	}
+	// Once all are made: the audit rows of each action are then together, which the webhook makes one event.
+	for _, old := range olds {
+		if err := revokeWaiver(ctx, tx, at, by, remote, old, fmt.Sprintf("replaced by waiver %d", old.ReplacedBy), old.ReplacedBy); err != nil {
+			return nil, err
+		}
 	}
 	return out, tx.Commit()
 }
 
-func addWaiver(ctx context.Context, tx *sql.Tx, by Actor, remote, batch string, n NewWaiver, now time.Time, at string) (*Waiver, error) {
-	var old *Waiver
+// addWaiver makes one waiver, and returns it with the one it replaces, which the caller revokes.
+func addWaiver(ctx context.Context, tx *sql.Tx, by Actor, remote, batch string, n NewWaiver, now time.Time, at string) (w, old *Waiver, err error) {
 	if n.Replaces != 0 {
-		var err error
 		if old, err = waiverToEnd(ctx, tx, n.Replaces); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		n.Asset, n.Profile, n.Control = old.Asset.ID, old.Profile, old.Control
 		if n.Reason == "" {
@@ -337,43 +375,41 @@ func addWaiver(ctx context.Context, tx *sql.Tx, by Actor, remote, batch string, 
 	}
 	reason, err := checkWaiverText(n.Reason)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := checkWaiverDay(n.Expires, now); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	w := &Waiver{Batch: batch, Asset: WaiverAsset{ID: n.Asset}, Profile: n.Profile, Control: n.Control, Reason: reason, Expires: n.Expires, CreatedAt: at, CreatedBy: by, Replaces: n.Replaces}
+	w = &Waiver{Batch: batch, Asset: WaiverAsset{ID: n.Asset}, Profile: n.Profile, Control: n.Control, Reason: reason, Expires: n.Expires, CreatedAt: at, CreatedBy: by, Replaces: n.Replaces}
 	if err := fillFromLatest(ctx, tx, w, n); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	// One waiver at a time covers a control of an asset: which one applies, and what revoking it does, is then never a question.
 	same, err := waiversWhere(ctx, tx, `w.asset = ? AND w.profile = ? AND w.control_id = ? AND w.revision = ? AND w.digest = ? AND w.revoked_at IS NULL AND w.expires >= ? AND w.id != ?`,
 		w.Asset.ID, w.Profile, w.Control, w.Revision, w.Digest, dayOf(at), n.Replaces)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	if slices.ContainsFunc(same, func(o *Waiver) bool { return o.Batch == batch }) {
+		return nil, nil, waiverErr(WaiverInvalid, "%s of %s on %s is asked for twice", w.Control, w.Profile, w.Asset.Name)
 	}
 	if len(same) > 0 {
-		return nil, fmt.Errorf("waiver %d already covers %s of %s on %s until %s: replace it to change it", same[0].ID, w.Control, w.Profile, w.Asset.Name, same[0].Expires)
+		return nil, nil, waiverErr(WaiverConflict, "waiver %d already covers %s of %s on %s until %s: replace it to change it", same[0].ID, w.Control, w.Profile, w.Asset.Name, same[0].Expires)
 	}
 	r, err := tx.ExecContext(ctx, `INSERT INTO waivers (batch, asset, asset_name, asset_host_id, asset_kind, profile, control_id, revision, digest, reason, expires,
 		created_at, created_by_kind, created_by_id, created_by_name, replaces) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		w.Batch, w.Asset.ID, w.Asset.Name, w.Asset.HostID, w.Asset.Kind, w.Profile, w.Control, w.Revision, w.Digest, w.Reason, w.Expires,
 		w.CreatedAt, by.Kind, by.ID, by.Name, w.Replaces)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if w.ID, err = r.LastInsertId(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := appendAuditKey(ctx, tx, at, by.ID, remote, auditWaiverCreated, waiverAuditDetail(w, fmt.Sprintf("until %s, batch %s", w.Expires, w.Batch)), w.createdDigest(), ""); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if old != nil {
-		if err := revokeWaiver(ctx, tx, at, by, remote, old, fmt.Sprintf("replaced by waiver %d", w.ID), w.ID); err != nil {
-			return nil, err
-		}
-	}
-	return w, nil
+	return w, old, nil
 }
 
 // fillFromLatest gives a new waiver what the asset and its latest result say: a waiver is written for a finding that is there,
@@ -384,7 +420,7 @@ func fillFromLatest(ctx context.Context, tx *sql.Tx, w *Waiver, n NewWaiver) err
 	err := tx.QueryRowContext(ctx, `SELECT name, host_id, kind, (SELECT id FROM scans WHERE host_row = hosts.id ORDER BY received_at DESC, id DESC LIMIT 1) FROM hosts WHERE id = ?`, a.ID).
 		Scan(&a.Name, &a.HostID, &a.Kind, &scan)
 	if errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("no host or image %d", a.ID)
+		return waiverErr(WaiverMissing, "no host or image %d", a.ID)
 	}
 	if err != nil {
 		return err
@@ -395,7 +431,7 @@ func fillFromLatest(ctx context.Context, tx *sql.Tx, w *Waiver, n NewWaiver) err
 	err = tx.QueryRowContext(ctx, `SELECT c.status, c.error_check, p.revision, p.digest FROM scan_controls c LEFT JOIN scan_profiles p ON p.scan_row = c.scan_row AND p.profile = c.profile
 		WHERE c.scan_row = ? AND c.profile = ? AND c.control_id = ?`, scan, w.Profile, w.Control).Scan(&status, &errorCheck, &revision, &digest)
 	if errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("the latest result of %s has no control %q of profile %q", a.Name, w.Control, w.Profile)
+		return waiverErr(WaiverConflict, "the latest result of %s has no control %.64q of profile %.64q", a.Name, w.Control, w.Profile)
 	}
 	if err != nil {
 		return err
@@ -403,15 +439,15 @@ func fillFromLatest(ctx context.Context, tx *sql.Tx, w *Waiver, n NewWaiver) err
 	pack := strings.HasPrefix(w.Profile, engine.PackPrefix)
 	switch {
 	case status != "FAIL" && status != "MANUAL" && status != "WAIVED": // one the host waives may move to the server
-		return fmt.Errorf("%s is %s in the latest result of %s: a waiver accepts a control that is FAIL or MANUAL", w.Control, status, a.Name)
+		return waiverErr(WaiverConflict, "%s is %s in the latest result of %s: a waiver accepts a control that is FAIL or MANUAL", w.Control, status, a.Name)
 	case !errorCheck.Valid || errorCheck.Int64 != 0:
-		return fmt.Errorf("a check of %s could not be decided (ERROR) in the latest result of %s: a waiver does not cover that", w.Control, a.Name)
+		return waiverErr(WaiverConflict, "a check of %s could not be decided (ERROR) in the latest result of %s: a waiver does not cover that", w.Control, a.Name)
 	case !revision.Valid || (pack && digest.String == ""):
-		return fmt.Errorf("the latest result of %s does not say which revision (and, for a policy pack, digest) of %s it used", a.Name, w.Profile)
+		return waiverErr(WaiverConflict, "the latest result of %s does not say which revision (and, for a policy pack, digest) of %s it used", a.Name, w.Profile)
 	case n.Revision != 0 && n.Revision != revision.Int64:
-		return fmt.Errorf("the latest result of %s has revision %d of %s, not %d: look at the control again", a.Name, revision.Int64, w.Profile, n.Revision)
+		return waiverErr(WaiverConflict, "the latest result of %s has revision %d of %s, not %d: look at the control again", a.Name, revision.Int64, w.Profile, n.Revision)
 	case n.Digest != "" && n.Digest != digest.String:
-		return fmt.Errorf("the latest result of %s has another digest of %s: look at the control again", a.Name, w.Profile)
+		return waiverErr(WaiverConflict, "the latest result of %s has another digest of %s: look at the control again", a.Name, w.Profile)
 	}
 	w.Revision = revision.Int64
 	if pack {
@@ -427,9 +463,9 @@ func waiverToEnd(ctx context.Context, tx *sql.Tx, id int64) (*Waiver, error) {
 	case err != nil:
 		return nil, err
 	case len(list) == 0:
-		return nil, fmt.Errorf("no waiver %d", id)
+		return nil, waiverErr(WaiverMissing, "no waiver %d", id)
 	case list[0].RevokedAt != "":
-		return nil, fmt.Errorf("waiver %d was revoked already", id)
+		return nil, waiverErr(WaiverConflict, "waiver %d was revoked already", id)
 	}
 	return list[0], nil
 }
@@ -484,6 +520,18 @@ func (s *Store) revokeWaiversOf(ctx context.Context, tx *sql.Tx, at string, by A
 	return nil
 }
 
+// WaiverBatch is the batch ID of a waiver.
+func (s *Store) WaiverBatch(ctx context.Context, id int64) (string, error) {
+	list, err := waiversWhere(ctx, s.db, `w.id = ?`, id)
+	if err != nil {
+		return "", err
+	}
+	if len(list) == 0 {
+		return "", waiverErr(WaiverMissing, "no waiver %d", id)
+	}
+	return list[0].Batch, nil
+}
+
 // RevokeWaivers revokes the waivers with these IDs, or those of a batch that are still in force (batch != ""), all of them or
 // none, and returns them.
 func (s *Store) RevokeWaivers(ctx context.Context, by Actor, remote string, ids []int64, batch, reason string) ([]*Waiver, error) {
@@ -503,7 +551,7 @@ func (s *Store) RevokeWaivers(ctx context.Context, by Actor, remote string, ids 
 			return nil, err
 		}
 		if len(list) == 0 {
-			return nil, fmt.Errorf("no waiver of batch %q is in force", batch)
+			return nil, waiverErr(WaiverConflict, "no waiver of batch %.40q is in force", batch)
 		}
 	}
 	for _, id := range ids {
@@ -515,12 +563,12 @@ func (s *Store) RevokeWaivers(ctx context.Context, by Actor, remote string, ids 
 			return nil, err
 		}
 		if w.ended(at) {
-			return nil, fmt.Errorf("waiver %d ended after %s", id, w.Expires)
+			return nil, waiverErr(WaiverConflict, "waiver %d ended after %s", id, w.Expires)
 		}
 		list = append(list, w)
 	}
 	if len(list) == 0 {
-		return nil, errors.New("no waiver to revoke")
+		return nil, waiverErr(WaiverInvalid, "no waiver to revoke")
 	}
 	for _, w := range list {
 		if err := revokeWaiver(ctx, tx, at, by, remote, w, reason, 0); err != nil {

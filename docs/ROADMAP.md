@@ -108,7 +108,7 @@ Candidates for 1.2:
 - Waivers stored on the server and managed in the dashboard. The dashboard's `vmsctl.yaml` waiver (v1.0.0) is the first
   step, and stays as the export of server waivers to `vmsctl.yaml`.
 - PostgreSQL as an option.
-- Roles beyond viewer and operator, and OIDC inside vmsctl: not now ([ADR 0015](adr/0015-dashboard-sign-in.md); an
+- Roles beyond viewer, operator and admin, and OIDC inside vmsctl: not now ([ADR 0015](adr/0015-dashboard-sign-in.md); an
   authenticating proxy works today).
 
 ## Later

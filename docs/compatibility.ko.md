@@ -1,4 +1,4 @@
-<!-- translated from docs/compatibility.md @ e311ba9 -->
+<!-- translated from docs/compatibility.md @ b26e43a -->
 # 호환성 약속
 
 v1.0.0에 맞춰 만든 CI 작업, 스크립트, `vmsctl.yaml`, 정책 팩이 이후의 모든 1.x 릴리스에서도 그대로 동작하도록
@@ -102,7 +102,7 @@ ID(`ssh.permit-root-login` 등)이며 기본값이 아닌 매개변수로 점검
 
 프로그램끼리 주고받는 이름은 [ADR 0017](adr/0017-rename-to-vmsctl.md)에서 정한 대로 프로젝트의 옛 이름을 그대로
 쓰며, 1.x 동안 바꾸지 않습니다. HTTP 헤더 `X-Hostlint-*`(웹훅의 서명 헤더 포함), 결과 서명에 쓰는 도메인, 토큰
-접두어 `hlt_ing_`, `hlt_api_`, `hlt_opr_`가 그렇습니다. 미처 바꾸지 못한 이름이 아니라 일부러 남긴 이름입니다.
+접두어 `hlt_ing_`, `hlt_api_`, `hlt_opr_`, `hlt_adm_`(1.2부터 있는 admin 토큰)가 그렇습니다. 미처 바꾸지 못한 이름이 아니라 일부러 남긴 이름입니다.
 
 조회 API가 알려 주는 상태와 개수는 **서버가 판단한** 값입니다. 호스트가 보낸 결과의 값을 따르되, 호스트가 `FAIL`이나
 `MANUAL`로 보낸 점검 항목에 [서버에 등록한 예외](fleet.ko.md#서버에-등록하는-예외)(1.2부터)가 적용되는 동안에는 `WAIVED`로

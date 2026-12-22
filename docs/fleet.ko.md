@@ -1,4 +1,4 @@
-<!-- translated from docs/fleet.md @ e311ba9 -->
+<!-- translated from docs/fleet.md @ b26e43a -->
 # 서버로 모아 보기
 
 > 설계는 [ADR 0010](adr/0010-fleet-server-and-dashboard.md)에 있습니다. 호스트가 결과를 보내고, 서버가 저장해 두었다가 조회
@@ -286,6 +286,10 @@ server {
 - 서버의 감사 기록에는 사람이 아니라 프록시의 토큰이 남습니다. 누가 접속했는지는 프록시의 접근 로그에 있습니다.
 - 프록시를 통과한 사람은 모든 것을 읽을 수 있습니다. 로그인할 수 있는 사람은 프록시에서 제한하세요(그룹,
   도메인 등).
+- 읽기뿐 아니라 프록시의 토큰으로 할 수 있는 일은 모두 할 수 있습니다. **프록시가 `admin` 토큰을 쓰면 프록시를 통과한 사람 모두가
+  관리자가 됩니다.** 누가 예외를 등록하거나 취소해도 프록시가 한 것으로 기록됩니다. 프록시에는 `api` 토큰을 주세요. 관리자용으로는 같은
+  로그인을 거치되 토큰을 붙이지 않는 주소를 따로 두고, 관리자가 각자의 토큰으로 대시보드에 로그인하게 하세요. 이 주소에서는 프록시가
+  `Host` 헤더를 그대로 넘겨야 합니다(`proxy_set_header Host $http_host;`). 세션으로는 서버 자신의 사이트에서만 변경할 수 있기 때문입니다.
 - 프록시의 토큰도 다른 토큰처럼 교체하세요. `server token create`로 새로 만들고, 파일을 바꾸고,
   `server token revoke`로 이전 것을 폐기합니다.
 
@@ -320,6 +324,7 @@ curl --cacert tls.crt -H "Authorization: Bearer hlt_api_..." https://vmsctl.exam
 | `GET /api/v1/matrix` | 모든 호스트의 모든 점검 항목의 최신 상태. 가장 많이 실패한 호스트가 먼저 나오고, 기본 제공 프로파일의 점검 항목에는 `area`(영역)가 붙습니다. `?severity=high`와 `?area=files`로 그 심각도나 영역의 열만 남길 수 있습니다. `?format=csv`를 붙이면 스프레드시트용 표(호스트마다 한 행, 점검 항목마다 한 열, `?lang=ko`로 열 제목을 한국어로)로 받으며, 대시보드의 매트릭스 화면에서 내려받을 수 있습니다 |
 | `GET /api/v1/hosts/ID` | 호스트 하나의 최신 점검 항목과 이력 |
 | `GET /api/v1/waivers` | [서버에 등록한 예외](#서버에-등록하는-예외) 목록과 조건에 맞는 개수(`total`). 유효한 예외가 먼저, 그중에서도 먼저 끝나는 예외가 맨 위에 나옵니다. 예외마다 호스트나 이미지, 프로파일, 점검 항목, 리비전, 이유, 마지막 날, 등록한 주체와 시각, 상태 `state`(`active`, `stale`, `expired`, `revoked`), 최신 결과의 상태 `hostStatus`, 지금 적용되고 있는지(`applies`)가 들어 있습니다(`?state=`, `?host=ID`, `?batch=`, `?limit=100`(최대 500), `?offset=`) |
+| `POST /api/v1/waivers`, `POST /api/v1/waivers/ID/revoke` | admin 토큰으로 서버에 예외를 등록하고 취소합니다. [아래](#서버에-등록하는-예외)를 보세요 |
 | `GET /api/v1/scans/ID` | 저장된 결과를 받은 그대로. `?format=csv`를 붙이면 `vmsctl scan --format csv`와 같은 스프레드시트용 CSV 보고서(대시보드의 호스트 이력 화면에서 내려받을 수 있습니다) |
 | `GET /api/v1/diff?old=ID&new=ID` | 두 스캔 사이에서 바뀐 것(`vmsctl diff`와 같습니다) |
 
@@ -347,9 +352,11 @@ vmsctl report --server https://vmsctl.example.org:8443 --token-file read.token -
 대시보드는 조회 토큰을 세션으로 한 번 바꿔 씁니다. `{"token": "hlt_api_..."}`를 담아 `POST /api/v1/login`(콘텐츠
 타입은 `application/json`)을 보내면 `hl_session` 쿠키가 설정됩니다(`HttpOnly`, `SameSite=Strict`, TLS에서는
 `Secure`). `POST /api/v1/logout`으로 세션을 끝내고, `GET /api/v1/session`으로 세션이 아직 유효한지 확인합니다.
+이 응답에는 세션을 시작한 토큰의 이름과 범위(`name`, `scope`. 로그인 응답에도 있습니다), 그 토큰으로 할 수 있는 일(`canScan`, `canWaive`)도 들어 있습니다.
 세션은 사용하지 않은 채 8시간이 지나거나 만든 지 24시간이 지나면, 또는 토큰이 폐기되거나 만료되면 끝납니다.
-토큰 하나에 세션은 최대 20개까지 둡니다. 쿠키는 `GET` 요청의 인증에만 쓰입니다. 로그인은 주소당 분당 10번으로
-제한합니다. TLS 프록시 뒤(`--plain-http --behind-proxy`)에서는 서버가 `Secure` 속성을 정할 때
+토큰 하나에 세션은 최대 20개까지 둡니다. 쿠키로는 `GET` 요청을 할 수 있고, 토큰에 권한이 있으면 스캔 요청과
+예외 등록·취소도 할 수 있습니다. 이런 변경 요청은 본문이 JSON이고 `Origin`이 서버 자신의 사이트일 때만 받아들이므로, 다른 사이트의
+페이지가 대신 보낼 수 없습니다. 로그인은 주소당 분당 10번으로 제한합니다. TLS 프록시 뒤(`--plain-http --behind-proxy`)에서는 서버가 `Secure` 속성을 정할 때
 `X-Forwarded-Proto`를 믿고, 클라이언트 주소는 마지막 `X-Forwarded-For`를 믿습니다. 프록시가 실제로 앞에 있을
 때만 켜세요.
 
@@ -361,7 +368,7 @@ NOT_APPLICABLE과 WAIVED는 비율 계산에서 빼고 옆에 따로 표시합�
 
 호스트의 [`vmsctl.yaml`](configuration.ko.md#예외waiver)에 적은 예외는 그 호스트가 스캔할 때 적용됩니다. 서버에도 예외를
 따로 등록할 수 있습니다. 호스트의 파일을 고치지 않고 한곳에서 관리하며, 등록하는 즉시 적용됩니다([ADR 0023](adr/0023-waivers-on-the-server.md)).
-등록과 취소는 서버가 있는 머신에서 명령으로 합니다.
+등록과 취소는 서버가 있는 머신에서 명령으로 하거나, `admin` 토큰으로 API를 호출해서 합니다.
 
 ```sh
 vmsctl server host list --db server.db                     # 호스트와 이미지의 번호 확인
@@ -386,6 +393,30 @@ vmsctl server waiver revoke --db server.db 12 --reason "새 이미지에서 해�
 **바꾸기.** 등록한 예외는 수정할 수 없습니다. 마지막 날이나 이유를 바꾸려면 `--replace ID`를 쓰세요. 같은 호스트와 점검 항목에
 새 예외를 등록하면서 이전 예외를 취소합니다. 만료된 예외를 연장할 때도 같은 방법을 씁니다.
 
+**API로 관리하기.** `POST /api/v1/waivers`는 예외를 하나 또는 여러 개 등록합니다. 여러 개일 때 하나라도 등록할 수 없으면 모두 등록하지
+않습니다. 취소는 `POST /api/v1/waivers/ID/revoke`로 합니다.
+
+```sh
+vmsctl server token create --db server.db --name kim --scope admin    # 관리자마다 하나씩. 누가 등록했는지 예외에 남습니다
+curl --cacert tls.crt -H "Authorization: Bearer hlt_adm_..." -H "Content-Type: application/json" \
+  -d '{"waivers": [{"host": 4, "profile": "kisa-2026", "control": "U-01", "revision": 3,
+                    "reason": "보안팀 승인(SEC-142)", "expires": "2027-03-31"}]}' \
+  https://vmsctl.example.org:8443/api/v1/waivers
+curl --cacert tls.crt -H "Authorization: Bearer hlt_adm_..." -H "Content-Type: application/json" \
+  -d '{"reason": "새 이미지에서 해결"}' https://vmsctl.example.org:8443/api/v1/waivers/12/revoke
+```
+
+- `waivers`의 항목마다 `host`(호스트나 이미지의 번호), `profile`, `control`, `reason`, `expires`를 적습니다. 기존 예외를 바꿀 때는
+  `replaces`에 그 예외의 ID를 적고 새 `reason`이나 `expires`를 함께 보냅니다.
+- `revision`(정책 팩이면 `digest`도)에는 확인한 결과에 나온 프로파일의 값을 적습니다. 그사이 호스트의 최신 결과가 다른 리비전으로
+  바뀌었으면 등록을 거부하므로, 점검 항목을 다시 확인하세요. 적지 않으면 최신 결과를 기준으로 등록합니다.
+- 취소할 때 본문에 `"wholeBatch": true`를 넣으면 그 예외와 함께 등록한 예외 중 유효한 것을 모두 취소합니다.
+- 응답의 `waivers`에는 등록한 예외(201, `batch` 포함)나 취소한 예외(200)가 들어 있습니다. 실패하면 `error`에 이유가 나옵니다. 요청이
+  잘못됐으면 400, 호스트나 예외가 없으면 404, 최신 결과나 기존 예외와 맞지 않으면 409, 본문이 너무 크면 413입니다. 서버가 모르는
+  필드가 있어도 거부합니다. `revision`이나 `digest`가 `null`이어도 거부합니다. 필드 이름을 잘못 적거나 값이 비었을 때
+  비교 없이 넘어가는 일을 막기 위해서입니다.
+- 요청 하나로 예외를 5,000개까지 등록할 수 있고 본문은 4 MiB까지입니다. 토큰마다 분당 60번까지 요청할 수 있습니다(`--rate`).
+
 **바뀌는 것과 바뀌지 않는 것.** 예외를 등록하거나 취소하거나 기간이 끝나면 현재 상태를 보여 주는 화면(전체 현황, 호스트,
 점검 항목, 매트릭스, 조치)과 그 CSV에 바로 반영됩니다. `GET /api/v1/hosts/ID`와 `GET /api/v1/controls/PROFILE/ID`에서
 예외가 적용된 점검 항목에는 필드가 두 개 더 있습니다. `hostStatus`는 호스트가 보고한 상태이고, `waiver`에는
@@ -395,7 +426,7 @@ vmsctl server waiver revoke --db server.db 12 --reason "새 이미지에서 해�
 판단합니다. 실패가 시작된 시각은 호스트가 보고한 상태로 계산합니다. 저장된 결과는 그대로 두고 호스트에도 아무것도 보내지
 않으므로, 그 호스트에서 `vmsctl scan`을 실행하면 여전히 `FAIL`로 나옵니다.
 
-**기록과 검증.** 예외를 등록하거나 취소할 때마다 그 내용의 다이제스트가 감사 기록에 남습니다. 데이터베이스를 직접 고쳐 예외를
+**기록과 검증.** 예외를 등록하거나 취소할 때마다 그 내용의 다이제스트, 토큰의 ID와 이름, 요청이 온 주소가 감사 기록에 남습니다. 데이터베이스를 직접 고쳐 예외를
 만들거나, 바꾸거나, 지우거나, 되살리면 `vmsctl server verify`가 찾아냅니다. 호스트를 삭제하면 그 호스트의 예외도 취소됩니다.
 호스트 ID 없이 보고하던 호스트가 ID를 보내기 시작할 때도 마찬가지입니다. 예외는 호스트의 이름과 호스트 ID가 등록할 때와 같을
 때만 적용됩니다.
@@ -538,13 +569,13 @@ VMSCTL_WEBHOOK_URL=https://hooks.example.com/services/XXX \
   적용되던 점검 항목은 알리지 않습니다.
 - `stale`: `--stale-after`(기본 7일) 동안 보고하지 않은 호스트입니다. 그 호스트의 최신 스캔마다 한 번씩
   보냅니다.
-- `waiver`: 서버에 예외가 등록되거나, 취소되거나, 기간이 끝났을 때(`action`: `created`, `revoked`, `expired`) 예외마다 하나씩
-  보냅니다. `waiver`에 이유를 포함한 예외의 내용이 들어 있고, 기간이 끝난 뒤 점검 항목이 다시 `FAIL`이나 `MANUAL`이 되면
-  `reopened`에 그 호스트가 나옵니다. `text` 줄에는 이유를 넣지 않습니다. 예외를 새 예외로 바꾸면 `created`와 `revoked`가 하나씩 갑니다.
+- `waiver`: 서버에 예외가 등록되거나, 취소되거나, 기간이 끝났을 때(`action`: `created`, `revoked`, `expired`) 보냅니다. 한꺼번에 처리한
+  예외는 개수와 관계없이 이벤트 하나로 보냅니다. 함께 등록한 예외, 함께 취소한 예외, 함께 등록했고 같은 날 끝난 예외가 각각 이벤트 하나입니다.
+  예외를 새 예외로 바꾸면 `created`와 `revoked`가 하나씩 갑니다. `text` 줄에는 이유를 넣지 않습니다. 필드는 [아래](#waiver-이벤트)에 있습니다.
 
 본문은 JSON이고 `text` 줄이 들어 있어서 Slack, Mattermost, Discord의 Slack 호환 엔드포인트에 그대로 표시됩니다
 (`--webhook-lang ko`나 `VMSCTL_LANG=ko`를 주면 이 줄이 한국어로 나옵니다).
-점검 항목 ID와 상태만 담고 근거는 절대 담지 않습니다. `--public-url https://vmsctl.example.org:8443`(사람들이 여는 대시보드 주소)을 주면 이벤트에 대시보드에서 그 호스트를 여는 링크(호스트 목록이나 이미지 목록을 그 이름으로 검색한 화면)가 `url`과 `text` 줄 끝에 붙어, 채팅 서비스에서 눌러 열 수 있습니다. 대시보드는 그 주소의 루트에서 열려야 합니다. `--webhook-secret-file`을 주면 본문에 서명을 붙입니다.
+점검 항목 ID와 상태만 담고 근거는 절대 담지 않습니다. `--public-url https://vmsctl.example.org:8443`(사람들이 여는 대시보드 주소)을 주면 이벤트에 대시보드에서 그 호스트를 여는 링크(호스트 목록이나 이미지 목록을 그 이름으로 검색한 화면. 여러 호스트의 예외이면 점검 항목 화면이나 호스트 목록)가 `url`과 `text` 줄 끝에 붙어, 채팅 서비스에서 눌러 열 수 있습니다. 대시보드는 그 주소의 루트에서 열려야 합니다. `--webhook-secret-file`을 주면 본문에 서명을 붙입니다.
 `X-Hostlint-Signature-256: sha256=<본문의 HMAC-SHA256 16진수>` 형식입니다. URL은 https여야 하고(루프백 주소로
 보낼 때만 http 허용), `--webhook-url`이나 `VMSCTL_WEBHOOK_URL`로 줍니다. 웹훅 URL은 비밀이고 로그에도 남기지
 않으므로 환경 변수를 권장합니다. 리다이렉트는 따라가지 않습니다.
@@ -554,6 +585,34 @@ VMSCTL_WEBHOOK_URL=https://hooks.example.com/services/XXX \
 뜻이라서 로그에 남기고 버리므로, 뒤따르는 이벤트를 막지 않습니다. 모든 이벤트에는 `id`가 있고 `X-Hostlint-Delivery`
 헤더로도 보내며, 같은 이벤트를 다시 보낼 때도 값이 같습니다. 중복을 걸러 내는 데 쓰세요. 호스트의 직전 스캔에
 없던 점검 항목(새 규칙이나 프로파일)은 악화로 알리지 않습니다.
+
+### `waiver` 이벤트
+
+```json
+{
+  "id": "waiver-created-2026-12-21T10:15:00.123456789Z-41", "event": "waiver", "action": "created",
+  "text": "vmsctl: 호스트 120대(web-001, web-002, web-003, ...)의 U-01 (kisa-2026) 항목에 2027-03-31까지 예외 120건을 등록했습니다",
+  "at": "2026-12-21T10:15:12.004518822Z", "host": "", "hostId": "", "total": 120,
+  "waiver": {
+    "batch": "3f9c2a7be1d04458", "profile": "kisa-2026", "control": "U-01", "revision": 3,
+    "reason": "보안팀 승인(SEC-142)", "expires": "2027-03-31",
+    "createdAt": "2026-12-21T10:15:00.123456789Z", "createdBy": {"kind": "token", "id": 9, "name": "kim"}
+  },
+  "waivers": [
+    {"id": 41, "asset": {"id": 4, "name": "web-001", "hostId": "8c1f...", "kind": "host"}},
+    {"id": 42, "asset": {"id": 5, "name": "web-002", "hostId": "02ab...", "kind": "host"}}
+  ]
+}
+```
+
+- `total`은 예외의 개수입니다. `waivers`에는 100개까지만 나오고, 함께 등록한 예외 전체는 `GET /api/v1/waivers?batch=`로 볼 수 있습니다.
+- `waiver`에는 모든 예외에 공통인 값이 `GET /api/v1/waivers`와 같은 필드 이름으로 들어 있습니다. `waivers`의 항목에는 나머지, 즉 `id`와
+  `asset`(항상 있음), 그리고 예외마다 다른 값(예: `control`, `revision`)이 들어 있습니다. `waiver`와 항목을 합치면 예외 하나의 전체 내용이 됩니다.
+- `host`와 `hostId`는 모든 예외가 같은 호스트(또는 이미지)의 것일 때만 채워지고, 아니면 비어 있습니다.
+- `expired`의 `reopened`는 예외가 끝나 점검 항목이 다시 `FAIL`이나 `MANUAL`로 나오는 예외의 개수입니다(없으면 필드가 빠집니다). 이런
+  예외가 `waivers`의 앞쪽에 나오고, 지금 상태가 `status`에 있습니다.
+- `id`는 같은 이벤트를 다시 보낼 때 그대로이고, 다른 이벤트와 겹치지 않습니다. 이벤트는 통째로 전달되거나 거절됩니다. 예외 단위로 중복을 가리려면
+  `action`과 항목의 `id`를 함께 쓰세요. 예외 하나의 등록은 한 번, 취소나 만료도 많아야 한 번입니다.
 
 ## 호스트 관리
 
@@ -576,4 +635,16 @@ vmsctl server token list   --db server.db
 vmsctl server token revoke --db server.db 3
 vmsctl server token create --db server.db --name ci --any-host --expires-in 2160h
 vmsctl server token create --db server.db --name ops --scope operator --any-host   # 조회도 하고, 에이전트에게 스캔도 요청합니다
+vmsctl server token create --db server.db --name kim --scope admin                 # operator의 권한에 더해 예외를 등록하고 취소합니다
 ```
+
+| 범위 | 결과 보내기 | 조회 | 에이전트에 스캔 요청 | [예외](#서버에-등록하는-예외) 등록·취소 |
+|---|---|---|---|---|
+| `ingest` | 예 | | | |
+| `api` | | 예 | | |
+| `operator` | | 예 | 예 | |
+| `admin` | | 예 | 예 | 예 |
+
+admin 토큰은 관리자마다 하나씩 만들어 주세요. 예외와 감사 기록에는 토큰의 이름이 남기 때문에, 여러 사람이 함께 쓰는 토큰이나
+[프록시](#회사-계정으로-로그인하기)가 모두에게 붙여 주는 토큰으로는 누가 했는지 알 수 없습니다. 토큰과 호스트, 오래된 결과의 정리는
+서버가 있는 머신에서만 관리합니다. 어떤 토큰으로도 다른 토큰을 만들거나 호스트를 삭제할 수 없습니다.
