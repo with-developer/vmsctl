@@ -22,7 +22,7 @@ func publicKeyOf(output string) string {
 	return ""
 }
 
-var tokenRe = regexp.MustCompile(`hlt_(ing|api|opr)_[A-Za-z0-9_-]{20,}`)
+var tokenRe = regexp.MustCompile(`hlt_(ing|api|opr|adm)_[A-Za-z0-9_-]{20,}`)
 
 // runIn runs vmsctl with the VMSCTL_TOKEN given.
 func runIn(t *testing.T, token string, args ...string) (int, string, string) {
@@ -51,6 +51,12 @@ func TestServerAdministration(t *testing.T) {
 	api := tokenRe.FindString(out)
 	if code != ExitOK || !strings.HasPrefix(api, "hlt_api_") {
 		t.Fatalf("create api: %d %q", code, out)
+	}
+	if code, out, errOut := srv("token", "create", "--name", "kim", "--scope", "admin"); code != ExitOK || !strings.HasPrefix(tokenRe.FindString(out), "hlt_adm_") {
+		t.Fatalf("create admin: %d %q %q", code, out, errOut)
+	}
+	if code, out, errOut := srv("token", "create", "--name", "kim", "--scope", "admin", "--host", "web-01"); code == ExitOK || tokenRe.MatchString(out) || !strings.Contains(errOut, "cannot be bound to a host") {
+		t.Errorf("an admin token was bound to a host: %d %q %q", code, out, errOut)
 	}
 	if code, _, errOut := srv("token", "create", "--name", "x", "--scope", "root"); code == ExitOK {
 		t.Errorf("an unknown scope was accepted: %q", errOut)

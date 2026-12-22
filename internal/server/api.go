@@ -54,7 +54,7 @@ func (s *Server) readAPI(next apiHandler) http.HandlerFunc {
 }
 
 // readCredential authenticates a read request: a read token in the Authorization header, or
-// the session cookie of the dashboard. A session is only ever used for GET.
+// the session cookie of the dashboard, for GET only: what a session may change goes through writeCredential.
 func (s *Server) readCredential(r *http.Request) (*Credential, error) {
 	if tok := bearer(r); tok != "" {
 		return s.cfg.Store.Authenticate(r.Context(), tok, ScopeAPI)
@@ -506,7 +506,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		Name: SessionCookie, Value: value, Path: "/", MaxAge: int(sessionAbsolute.Seconds()),
 		HttpOnly: true, Secure: s.secureCookie(r), SameSite: http.SameSiteStrictMode,
 	})
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "name": cred.Name})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "name": cred.Name, "scope": cred.Scope})
 }
 
 // handleLogout ends the session of the request's cookie.
@@ -526,15 +526,17 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-// handleSession tells the dashboard whether its cookie is still good.
+// handleSession tells the dashboard whether its cookie is still good, which token it acts with (behind a proxy, the proxy's) and what
+// that may do.
 func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 	cred, err := s.readCredential(r)
 	if err != nil {
 		writeError(w, http.StatusUnauthorized, "a valid read token or session is required")
 		return
 	}
-	// canScan tells the dashboard whether to offer "scan now": only an operator may ask for one.
-	writeJSON(w, http.StatusOK, map[string]bool{"authenticated": true, "canScan": cred.Scope == ScopeOperator})
+	// canScan and canWaive tell the dashboard whether to offer "scan now" and the server's waivers; the server decides either way.
+	writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "name": cred.Name, "scope": cred.Scope,
+		"canScan": scopeCovers(cred.Scope, ScopeOperator), "canWaive": scopeCovers(cred.Scope, ScopeAdmin)})
 }
 
 func (s *Server) handleMatrix(w http.ResponseWriter, r *http.Request) {

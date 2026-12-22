@@ -923,3 +923,101 @@ func TestLoadScanIDMark(t *testing.T) {
 	t.Log("schema 11:")
 	loadFleet(t, hosts, scans, lastVersionWithoutScanFacts)
 }
+
+// The rebuild of credentials for the admin scope keeps every token, session and row of a v1.1.1 database: what a token may do does not
+// change, and a revoked or expired one stays so.
+func TestAdminScopeRebuildKeepsEveryToken(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "old.db")
+	old, err := openStore(path, true, lastVersionWithoutScanFacts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, _ := fillOldStore(t, old)
+	if _, err := old.db.Exec(`INSERT INTO credentials (kind, scope, name, prefix, hash, created_at) VALUES ('token', 'admin', 'x', 'x', 'x', 'x')`); err == nil {
+		t.Fatal("the old schema takes an admin token: nothing to migrate")
+	}
+	type made struct {
+		name, scope, token, session string
+		id                          int64
+		good                        bool
+	}
+	var all []made
+	for _, scope := range []string{ScopeIngest, ScopeAPI, ScopeOperator} {
+		for _, kind := range []string{"good", "revoked", "expired"} {
+			life := time.Duration(0)
+			if kind == "expired" {
+				life = time.Hour
+			}
+			tok, id, err := old.CreateCredential(ctx, scope, kind+" "+scope, "", life)
+			if err != nil {
+				t.Fatal(err)
+			}
+			m := made{name: kind + " " + scope, scope: scope, token: tok, id: id, good: kind == "good"}
+			if scope != ScopeIngest {
+				if m.session, err = old.CreateSession(ctx, id); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if kind == "revoked" {
+				if ok, err := old.RevokeCredential(ctx, id); !ok || err != nil {
+					t.Fatal(ok, err)
+				}
+			}
+			all = append(all, m)
+		}
+	}
+	f.clock = f.clock.Add(2 * time.Hour) // the short ones are over, and a session is not idle yet
+	before := dump(t, old, "credentials")
+	_, hash, err := old.VerifyAudit(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = old.Close()
+
+	store, err := OpenStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	after := dump(t, store, "credentials")
+	for _, key := range []string{"columns credentials", "rows credentials", "schema table sessions", "rows sessions", "schema index sessions_by_credential", "schema index sessions_by_seen", "rows audit", "rows agent_jobs"} {
+		if before[key] == "" || after[key] != before[key] {
+			t.Errorf("%s changed:\nbefore %s\nafter  %s", key, before[key], after[key])
+		}
+	}
+	if _, now, err := store.VerifyAudit(ctx); err != nil || now != hash {
+		t.Errorf("the audit chain ends in %s, was %s: %v", now, hash, err)
+	}
+	if n := count(t, store, `SELECT count(*) FROM pragma_foreign_key_check`); n != 0 {
+		t.Errorf("%d rows refer to missing rows", n)
+	}
+	store.now = func() time.Time { return f.clock }
+	for _, m := range all {
+		for _, want := range []string{ScopeIngest, ScopeAPI, ScopeOperator, ScopeAdmin} {
+			may := m.good && (m.scope == want || m.scope == ScopeOperator && want == ScopeAPI)
+			if c, err := store.Authenticate(ctx, m.token, want); (err == nil) != may || (may && c.ID != m.id) {
+				t.Errorf("the %s token as %s: %+v %v", m.name, want, c, err)
+			}
+		}
+		if m.session != "" {
+			if c, err := store.AuthenticateSession(ctx, m.session); (err == nil) != m.good || (m.good && (c.ID != m.id || c.Scope != m.scope)) {
+				t.Errorf("the session of the %s token: %+v %v", m.name, c, err)
+			}
+		}
+	}
+	// A session still ends with its token's row, and new tokens go on after the old ones.
+	tok, id, err := store.CreateCredential(ctx, ScopeAdmin, "admin", "", 0)
+	if err != nil || id != all[len(all)-1].id+1 {
+		t.Fatalf("an admin token: %d %v", id, err)
+	}
+	if _, err := store.Authenticate(ctx, tok, ScopeAdmin); err != nil {
+		t.Error(err)
+	}
+	if _, err := store.db.Exec(`DELETE FROM credentials WHERE id = ?`, all[3].id); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, store, fmt.Sprintf(`SELECT count(*) FROM sessions WHERE credential_id = %d`, all[3].id)); n != 0 {
+		t.Errorf("%d sessions of a token that is gone", n)
+	}
+}

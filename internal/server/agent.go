@@ -416,12 +416,40 @@ func (s *Server) handleJobFail(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-// writeCredential is the credential of a request that changes something: an operator token, or the session of
-// an operator when the request is one a page of this site could have made and a page of another site could not
-// (JSON, and an Origin that is this site's: cookies are SameSite=Strict as well).
-func (s *Server) writeCredential(r *http.Request) (*Credential, error) {
+// writeAPI wraps a handler that changes something with the checks every such request has: an address limit, and a credential of the
+// scope (writeCredential). who and may are the answers to a request without one: what is required, and what a good token of a lesser
+// scope may not do. A refused request changes nothing but when its token was last used.
+func (s *Server) writeAPI(scope, who, may string, next func(w http.ResponseWriter, r *http.Request, cred *Credential, remote string)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		remote := s.remote(r)
+		if !s.limiter.allow("rip:"+remote, s.cfg.Rate*10) {
+			w.Header().Set("Retry-After", "60")
+			writeError(w, http.StatusTooManyRequests, "too many requests from this address")
+			return
+		}
+		cred, err := s.writeCredential(r, scope)
+		switch {
+		case errors.Is(err, ErrUnauthorized):
+			s.cfg.Logger.Info("request refused", "reason", "no valid "+scope+" credential", "remote", remote)
+			w.Header().Set("WWW-Authenticate", `Bearer realm="vmsctl"`)
+			writeError(w, http.StatusUnauthorized, who)
+		case errors.Is(err, ErrForbidden):
+			s.cfg.Logger.Info("request refused", "reason", "not a credential of scope "+scope, "remote", remote)
+			writeError(w, http.StatusForbidden, may)
+		case err != nil:
+			s.fail(w, err)
+		default:
+			next(w, r, cred, remote)
+		}
+	}
+}
+
+// writeCredential is the credential of a request that changes something: a token of a scope that covers scope, or the session of
+// one when the request is one a page of this site could have made and a page of another site could not (JSON, and an Origin that is
+// this site's: cookies are SameSite=Strict as well).
+func (s *Server) writeCredential(r *http.Request, scope string) (*Credential, error) {
 	if tok := bearer(r); tok != "" {
-		cred, err := s.cfg.Store.Authenticate(r.Context(), tok, ScopeOperator)
+		cred, err := s.cfg.Store.Authenticate(r.Context(), tok, scope)
 		if errors.Is(err, ErrUnauthorized) {
 			// A good read token is told it may not, a wrong one that it is unknown.
 			if _, rerr := s.cfg.Store.Authenticate(r.Context(), tok, ScopeAPI); rerr == nil {
@@ -438,7 +466,7 @@ func (s *Server) writeCredential(r *http.Request) (*Credential, error) {
 	if err != nil {
 		return nil, err
 	}
-	if cred.Scope != ScopeOperator {
+	if !scopeCovers(cred.Scope, scope) {
 		return nil, ErrForbidden
 	}
 	return cred, nil
@@ -458,26 +486,7 @@ func sameOrigin(r *http.Request) bool {
 }
 
 // handleScanRequest asks the agent of a host for a scan.
-func (s *Server) handleScanRequest(w http.ResponseWriter, r *http.Request) {
-	remote := s.remote(r)
-	if !s.limiter.allow("rip:"+remote, s.cfg.Rate*10) {
-		w.Header().Set("Retry-After", "60")
-		writeError(w, http.StatusTooManyRequests, "too many requests from this address")
-		return
-	}
-	cred, err := s.writeCredential(r)
-	switch {
-	case errors.Is(err, ErrUnauthorized):
-		w.Header().Set("WWW-Authenticate", `Bearer realm="vmsctl"`)
-		writeError(w, http.StatusUnauthorized, "an operator token or the session of one is required")
-		return
-	case errors.Is(err, ErrForbidden):
-		writeError(w, http.StatusForbidden, "this token may read, not ask for scans: use an operator token")
-		return
-	case err != nil:
-		s.fail(w, err)
-		return
-	}
+func (s *Server) handleScanRequest(w http.ResponseWriter, r *http.Request, cred *Credential, remote string) {
 	id, ok := pathID(r)
 	if !ok || !jsonRequest(r) {
 		writeError(w, http.StatusBadRequest, "send application/json to /api/v1/hosts/{id}/scan")

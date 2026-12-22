@@ -256,6 +256,10 @@ your proxy: check it against its documentation. Things to know:
   address, or on a host where only the proxy can reach it, and let nothing else listen next to it.
 - The server's audit trail names the proxy's token, not the person; the proxy's access log has the person.
 - Everyone who gets through the proxy can read everything: restrict who may sign in at the proxy (a group, a domain).
+- They can also do whatever else the proxy's token may do. **A proxy that holds an `admin` token makes everyone it lets in an admin**,
+  and every waiver they make or revoke is recorded as made by the proxy. Give the proxy an `api` token. For the admins, add an
+  address behind the same sign-in that adds no token, where each signs in to the dashboard with a token of their own. The proxy
+  has to pass the `Host` header on unchanged there (`proxy_set_header Host $http_host;`): a session may change something only from the server's own site.
 - Rotate the proxy's token like any other: `server token create`, change the file, `server token revoke`.
 
 ## Reading results
@@ -285,6 +289,7 @@ curl --cacert tls.crt -H "Authorization: Bearer hlt_api_..." https://vmsctl.exam
 | `GET /api/v1/matrix` | The latest status of every control on every host, hosts that fail most first (each control with its `area`, for a built-in profile; `?severity=high` and `?area=files` keep the columns of a severity or an area); with `?format=csv`, a sheet for a spreadsheet (a row per host, a column per control, `?lang=ko` for Korean column titles; the dashboard offers it on the matrix page) |
 | `GET /api/v1/hosts/ID` | One host: its latest controls and its history |
 | `GET /api/v1/waivers` | The [waivers kept by the server](#waivers-kept-by-the-server), those in force first and the one that ends first at the top, and how many match (`total`): each with its host or image, profile, control, revision, reason, last day, who made it and when, its `state` (`active`, `stale`, `expired` or `revoked`), what the latest result says of the control (`hostStatus`) and whether the waiver covers it now (`applies`) (`?state=`, `?host=ID`, `?batch=`, `?limit=100`, 500 at most, `?offset=`) |
+| `POST /api/v1/waivers`, `POST /api/v1/waivers/ID/revoke` | Makes and revokes such waivers, with an admin token: see [below](#waivers-kept-by-the-server) |
 | `GET /api/v1/scans/ID` | A stored result, exactly as received; with `?format=csv`, the CSV report of `vmsctl scan --format csv` for a spreadsheet (the dashboard offers it in the history of a host) |
 | `GET /api/v1/diff?old=ID&new=ID` | What changed between two scans, as `vmsctl diff` |
 
@@ -313,9 +318,11 @@ report is made of what the hosts reported: it does not apply the waivers kept by
 The dashboard exchanges a read token for a session once: `POST /api/v1/login` with
 `{"token": "hlt_api_..."}` (content type `application/json`) sets the `hl_session` cookie
 (`HttpOnly`, `SameSite=Strict`, and `Secure` over TLS), `POST /api/v1/logout` ends it, and
-`GET /api/v1/session` says whether it is still good. A session ends after 8 hours without use or 24
+`GET /api/v1/session` says whether it is still good, which token it acts with (`name` and `scope`, which the login answers too) and
+what that may do (`canScan`, `canWaive`). A session ends after 8 hours without use or 24
 hours in all, or when its token is revoked or expires; a token keeps at most 20 sessions. The cookie
-authenticates `GET` requests only. Logins are limited to 10 a minute per address. Behind a TLS proxy
+authenticates `GET` requests and, for a token that may, asking for a scan and making or revoking waivers: those only with a JSON
+body and an `Origin` that is the server's own site, so a page of another site cannot do it for you. Logins are limited to 10 a minute per address. Behind a TLS proxy
 (`--plain-http --behind-proxy`) the server trusts `X-Forwarded-Proto` for the `Secure` attribute and
 the last `X-Forwarded-For` address as the client: only turn it on when a proxy really sits in front.
 
@@ -327,7 +334,7 @@ not reported for `staleDays`.
 
 A waiver in a host's [`vmsctl.yaml`](configuration.md#waivers) is applied by the scan on that host. The server can keep
 waivers of its own: they accept a finding for the whole team in one place, without changing a file on the host, and apply
-at once ([ADR 0023](adr/0023-waivers-on-the-server.md)). They are managed on the server's machine:
+at once ([ADR 0023](adr/0023-waivers-on-the-server.md)). They are managed on the server's machine, or over the API with an `admin` token:
 
 ```sh
 vmsctl server host list --db server.db                     # the IDs of the hosts (and images)
@@ -351,6 +358,29 @@ listed as `stale`, to be looked at and replaced or revoked. A waiver of an image
 **Changing one.** A waiver is never edited. `--replace ID` makes a new one with another last day or reason, for the
 control and the host of the old one, and revokes the old one in the same step. To renew a waiver that has expired, replace it too.
 
+**Over the API.** `POST /api/v1/waivers` makes one waiver or a batch, all or none, and `POST /api/v1/waivers/ID/revoke` revokes one:
+
+```sh
+vmsctl server token create --db server.db --name kim --scope admin    # a token for each admin: the waivers say who made them
+curl --cacert tls.crt -H "Authorization: Bearer hlt_adm_..." -H "Content-Type: application/json" \
+  -d '{"waivers": [{"host": 4, "profile": "kisa-2026", "control": "U-01", "revision": 3,
+                    "reason": "Accepted by the security team (SEC-142)", "expires": "2027-03-31"}]}' \
+  https://vmsctl.example.org:8443/api/v1/waivers
+curl --cacert tls.crt -H "Authorization: Bearer hlt_adm_..." -H "Content-Type: application/json" \
+  -d '{"reason": "Fixed in the new image"}' https://vmsctl.example.org:8443/api/v1/waivers/12/revoke
+```
+
+- Each entry of `waivers` has `host` (the ID of a host or an image), `profile`, `control`, `reason` and `expires`; or `replaces`, the ID of
+  the waiver it takes the place of, with a new `reason`, `expires` or both.
+- `revision` and, for a policy pack, `digest` are those of the profile in the result you looked at. When the host's latest result has
+  another one, the request is refused: look at the control again. Without them the waiver is for the latest result, whatever it is.
+- `"wholeBatch": true` in the body of a revocation revokes every waiver in force of the batch that waiver was made in.
+- The answer has the `waivers` made (201, with their `batch`) or revoked (200), or an `error`: 400 for a request that is not right, 404 for
+  a host or waiver that does not exist, 409 when it does not fit the latest result or the waivers there are, 413 when it is too
+  large. A field the server does not know is refused, and so is a `null` `revision` or `digest`: neither may skip the comparison
+  unnoticed.
+- A request makes at most 5,000 waivers and has at most 4 MiB, and a token may send 60 a minute (`--rate`).
+
 **What changes, and what does not.** The current pages (the overview, hosts, controls, matrix, remediation) and their
 sheets follow a waiver at once, when it is made, revoked or over. A control it covers has two more fields in
 `GET /api/v1/hosts/ID` and `GET /api/v1/controls/PROFILE/ID`: `hostStatus`, what the host reported, and `waiver`, with `source: "server"`, its ID, reason, last
@@ -359,7 +389,8 @@ to it. The past stays as it was: each scan of a host's history, and each regress
 the scan arrived, and each point of the trend by those of that moment. "Failing since" counts what the host reported. The stored
 results never change, nothing is sent to a host, and `vmsctl scan` there still says `FAIL`.
 
-**Trace.** Making and revoking a waiver are rows of the audit table with the digest of what the waiver says, and
+**Trace.** Making and revoking a waiver are rows of the audit table with the digest of what the waiver says, the token (its ID and name) and
+the address it came from, and
 `vmsctl server verify` finds a waiver that was made, changed, removed or brought back by editing the database. Deleting a
 host revokes its waivers, and so does a host that had sent no host ID and starts to send one. A waiver covers a host only while it has the name and
 the host ID it had when the waiver was made.
@@ -492,12 +523,12 @@ VMSCTL_WEBHOOK_URL=https://hooks.example.com/services/XXX \
   A control that a [waiver kept by the server](#waivers-kept-by-the-server) covered when the result arrived is not one.
 - `stale`: a host that has not reported for `--stale-after` (7 days by default), once for each of its
   latest scans.
-- `waiver`: a waiver kept by the server was made, revoked or is over (`action`: `created`, `revoked` or `expired`), one event for
-  each waiver. `waiver` has its fields, the reason among them, and `reopened` names the host when the control reads `FAIL` or
-  `MANUAL` again after the last day. The `text` line does not have the reason. A replaced waiver is one `created` and one `revoked`.
+- `waiver`: waivers kept by the server were made, revoked or are over (`action`: `created`, `revoked` or `expired`). What one action did
+  is one event, however many waivers it is about: those made as one batch, those revoked together, and those of a batch that end on
+  the same day. Replacing waivers is a `created` and a `revoked`. [The fields](#the-waiver-event) are below. The `text` line does not have the reason.
 
 The body is JSON with a `text` line that Slack, Mattermost and Discord's Slack-compatible endpoint show as it
-is (`--webhook-lang ko`, or `VMSCTL_LANG=ko`, writes that line in Korean). It carries control IDs and statuses, never evidence. With `--public-url https://vmsctl.example.org:8443` (the dashboard's address as people open it) an event also links to the host in the dashboard (the host list, or the image list, searched for its name), in `url` and at the end of the `text` line, which chat services make a link. The dashboard is served at the root of that address. With `--webhook-secret-file` the body is signed:
+is (`--webhook-lang ko`, or `VMSCTL_LANG=ko`, writes that line in Korean). It carries control IDs and statuses, never evidence. With `--public-url https://vmsctl.example.org:8443` (the dashboard's address as people open it) an event also links to the host in the dashboard (the host list, or the image list, searched for its name; for waivers of several hosts, the control's page or the host list), in `url` and at the end of the `text` line, which chat services make a link. The dashboard is served at the root of that address. With `--webhook-secret-file` the body is signed:
 `X-Hostlint-Signature-256: sha256=<hex HMAC-SHA256 of the body>`. The URL must be https (http only to a
 loopback address); it is read from `--webhook-url` or `VMSCTL_WEBHOOK_URL` (prefer the variable: a
 webhook URL is a secret, and it is never logged). Redirects are not followed.
@@ -508,6 +539,34 @@ of 4xx (other than 408 and 429) means the event is refused for good: it is logge
 hold back the rest. Every event has an `id`, also sent as `X-Hostlint-Delivery`, that is the same for every
 delivery of it: use it to drop repeats. A control that the host's previous scan did not have (a new rule or
 profile) is not reported as a regression.
+
+### The `waiver` event
+
+```json
+{
+  "id": "waiver-created-2026-12-21T10:15:00.123456789Z-41", "event": "waiver", "action": "created",
+  "text": "vmsctl: 120 waivers were made for U-01 (kisa-2026) on 120 hosts (web-001, web-002, web-003, ...), until 2027-03-31",
+  "at": "2026-12-21T10:15:12.004518822Z", "host": "", "hostId": "", "total": 120,
+  "waiver": {
+    "batch": "3f9c2a7be1d04458", "profile": "kisa-2026", "control": "U-01", "revision": 3,
+    "reason": "Accepted by the security team (SEC-142)", "expires": "2027-03-31",
+    "createdAt": "2026-12-21T10:15:00.123456789Z", "createdBy": {"kind": "token", "id": 9, "name": "kim"}
+  },
+  "waivers": [
+    {"id": 41, "asset": {"id": 4, "name": "web-001", "hostId": "8c1f...", "kind": "host"}},
+    {"id": 42, "asset": {"id": 5, "name": "web-002", "hostId": "02ab...", "kind": "host"}}
+  ]
+}
+```
+
+- `total` is the number of waivers. `waivers` lists at most 100 of them; `GET /api/v1/waivers?batch=` has all of a batch.
+- `waiver` has the fields that are the same in all of them, by the names of `GET /api/v1/waivers`, and each entry of `waivers` has the rest:
+  always `id` and `asset`, and whatever differs, such as `control` or `revision`. An entry together with `waiver` is the whole waiver.
+- `host` and `hostId` are set when all of them are of one host or image, and empty otherwise.
+- For `expired`, `reopened` is on how many of them the control reads `FAIL` or `MANUAL` again because of that (left out when none). Those come first in
+  `waivers`, with what it reads as their `status`.
+- `id` is the same for every delivery of the event, and no other event has it. An event is delivered or refused as a whole. To drop repeats per waiver,
+  use `action` with the `id` of the entry: each waiver is made once, and revoked or expired at most once.
 
 ## Hosts
 
@@ -530,4 +589,16 @@ vmsctl server token list   --db server.db
 vmsctl server token revoke --db server.db 3
 vmsctl server token create --db server.db --name ci --any-host --expires-in 2160h
 vmsctl server token create --db server.db --name ops --scope operator --any-host   # reads, and asks agents for scans
+vmsctl server token create --db server.db --name kim --scope admin                 # what an operator may, and makes and revokes waivers
 ```
+
+| Scope | Sends results | Reads | Asks agents for scans | Makes and revokes [waivers](#waivers-kept-by-the-server) |
+|---|---|---|---|---|
+| `ingest` | yes | | | |
+| `api` | | yes | | |
+| `operator` | | yes | yes | |
+| `admin` | | yes | yes | yes |
+
+Give each admin a token of their own: a waiver and its row in the audit table name the token that made it, and a token that several
+people share, or that a [proxy](#signing-people-in-with-your-companys-identity) adds for everyone, does not say who it was. Tokens, hosts
+and pruning are managed on the server's machine only: no token can make another token or delete a host.

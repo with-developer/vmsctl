@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -74,20 +75,19 @@ type Event struct {
 	URL       string           `json:"url,omitempty"`      // the host in the dashboard, when the server knows its address
 	Regressed []RegressedEntry `json:"regressed,omitempty"`
 	More      int              `json:"more,omitempty"`
-	// Of a waiver event (ADR 0023): what happened to the waiver ("created", "revoked" or "expired"), the waiver and, for one that
-	// expired, the assets on which the control reads FAIL or MANUAL again.
-	Action   string          `json:"action,omitempty"`
-	Waiver   *Waiver         `json:"waiver,omitempty"`
-	Reopened []ReopenedAsset `json:"reopened,omitempty"`
+	// Of a waiver event (ADR 0023): what happened ("created", "revoked" or "expired") to how many waivers (Total). Waivers are at most
+	// maxWaiversInEvent of them, each with its ID, its host or image and what differs between them; Waiver is what all of them have
+	// in common, so a waiver is Waiver with the fields of its entry added. Reopened is on how many the control reads FAIL or MANUAL
+	// again after the last day: their entries, which come first, have that as their status.
+	Action   string         `json:"action,omitempty"`
+	Waiver   WaiverFields   `json:"waiver,omitempty"`
+	Waivers  []WaiverFields `json:"waivers,omitempty"`
+	Total    int            `json:"total,omitempty"`
+	Reopened int            `json:"reopened,omitempty"`
 }
 
-// ReopenedAsset is a host or image on which a control reads FAIL or MANUAL again.
-type ReopenedAsset struct {
-	Host   string `json:"host"`
-	HostID string `json:"hostId"`
-	Kind   string `json:"kind"`
-	Status string `json:"status"`
-}
+// WaiverFields are fields of a Waiver in JSON, by the names the read API gives them.
+type WaiverFields map[string]json.RawMessage
 
 // RegressedEntry is a control that is FAIL or ERROR now and was not in the host's previous scan.
 type RegressedEntry struct {
@@ -156,19 +156,24 @@ type Notifier struct {
 	Logger    *slog.Logger
 }
 
-// setText sets an event's Text and, with a PublicURL, its link: the host list (or the image list) searched for the host's name. Not
-// the host's page by its row ID: a deleted host's ID can go to a host registered later, and a link stays in a chat for good.
-func (n *Notifier) setText(ev *Event, kind, text string) {
+// setText sets an event's Text and, with a PublicURL, its link to a page of the dashboard, such as hostPage.
+func (n *Notifier) setText(ev *Event, page, text string) {
 	ev.Text = text
 	if n.PublicURL == "" {
 		return
 	}
+	ev.URL = strings.TrimRight(n.PublicURL, "/") + "/#/" + page
+	ev.Text += " " + ev.URL
+}
+
+// hostPage is the host list (or the image list) searched for the host's name. Not the host's page by its row ID: a link stays in a
+// chat for good, and the ID of a deleted host is of no use.
+func hostPage(kind, name string) string {
 	list := "hosts"
 	if kind == kindImage {
 		list = "images"
 	}
-	ev.URL = strings.TrimRight(n.PublicURL, "/") + "/#/" + list + "?q=" + url.QueryEscape(ev.Host)
-	ev.Text += " " + ev.URL
+	return list + "?q=" + url.QueryEscape(name)
 }
 
 // Run checks every interval until ctx ends.
@@ -321,7 +326,7 @@ func (n *Notifier) scanPass(ctx context.Context, cur string) (bool, error) {
 				if len(reg) > maxRegressedInEvent {
 					ev.More, ev.Regressed = len(reg)-maxRegressedInEvent, reg[:maxRegressedInEvent]
 				}
-				n.setText(&ev, x.kind, n.regressionText(x.name, len(reg), joinIDs(reg)))
+				n.setText(&ev, hostPage(x.kind, x.name), n.regressionText(x.name, len(reg), joinIDs(reg)))
 				if err := n.Hook.Send(ctx, ev); err != nil {
 					if !errors.Is(err, ErrRejected) {
 						if serr := save(); serr != nil {
@@ -360,15 +365,19 @@ func (n *Notifier) staleText(host, since string) string {
 }
 
 func joinIDs(reg []RegressedEntry) string {
-	ids := make([]string, 0, 3)
+	ids := make([]string, len(reg))
 	for i, r := range reg {
-		if i == 3 {
-			ids = append(ids, "...")
-			break
-		}
-		ids = append(ids, r.ID)
+		ids[i] = r.ID
 	}
-	return strings.Join(ids, ", ")
+	return firstThree(ids)
+}
+
+// firstThree is a list for a line of text: its first three names, and that there are more.
+func firstThree(names []string) string {
+	if len(names) > 3 {
+		names = append(slices.Clone(names[:3]), "...")
+	}
+	return strings.Join(names, ", ")
 }
 
 // regressedIn lists the controls that are FAIL or ERROR in a scan and were not in the host's scan before it.
@@ -451,7 +460,7 @@ func (n *Notifier) tickStale(ctx context.Context) error {
 			continue
 		}
 		ev := Event{ID: "stale-" + q.stateName() + "-" + q.stateValue(), Event: "stale", At: st.stamp(), Host: q.name, HostID: q.hostID, LastScan: q.received}
-		n.setText(&ev, kindHost, n.staleText(q.name, q.received)) // only hosts go stale
+		n.setText(&ev, hostPage(kindHost, q.name), n.staleText(q.name, q.received)) // only hosts go stale
 		if err := n.Hook.Send(ctx, ev); err != nil && !errors.Is(err, ErrRejected) {
 			return err
 		} else if err != nil && n.Logger != nil {

@@ -19,9 +19,12 @@ const (
 	ScopeAPI    = "api"    // may read
 	// ScopeOperator may read and ask a host's agent for a scan (ADR 0014, ADR 0015).
 	ScopeOperator = "operator"
+	// ScopeAdmin may do what an operator may, and make and revoke the server's waivers (ADR 0023). Tokens, hosts and pruning stay on
+	// the command line of the server's machine.
+	ScopeAdmin = "admin"
 )
 
-var scopePrefix = map[string]string{ScopeIngest: "hlt_ing_", ScopeAPI: "hlt_api_", ScopeOperator: "hlt_opr_"}
+var scopePrefix = map[string]string{ScopeIngest: "hlt_ing_", ScopeAPI: "hlt_api_", ScopeOperator: "hlt_opr_", ScopeAdmin: "hlt_adm_"}
 
 // Credential is a token known to the server. Only its hash is stored.
 type Credential struct {
@@ -120,9 +123,7 @@ func WithKey(pub string) CredentialOption { return func(o *credentialOptions) { 
 
 // Authenticate finds the credential a token belongs to and records its use.
 func (s *Store) Authenticate(ctx context.Context, token, scope string) (*Credential, error) {
-	prefix := scopePrefix[scope]
-	// An operator may read too: a read credential is a token of either scope.
-	if prefix == "" || len(token) > 128 || !hasScopePrefix(token, scope) {
+	if len(token) > 128 || !hasScopePrefix(token, scope) {
 		return nil, ErrUnauthorized
 	}
 	var c Credential
@@ -146,15 +147,29 @@ func (s *Store) Authenticate(ctx context.Context, token, scope string) (*Credent
 	return &c, nil
 }
 
-// scopeCovers reports whether a credential of scope have may be used where scope want is asked for: an operator
-// may read, so a read credential is one of either scope.
+// scopeCovers reports whether a credential of scope have may be used where scope want is asked for. This is the one place that says
+// what a scope may do: an operator may also read, and an admin may also read and ask for scans. Nothing but an ingest token sends
+// results.
 func scopeCovers(have, want string) bool {
-	return have == want || want == ScopeAPI && have == ScopeOperator
+	switch want {
+	case ScopeAPI:
+		return have == ScopeAPI || have == ScopeOperator || have == ScopeAdmin
+	case ScopeOperator:
+		return have == ScopeOperator || have == ScopeAdmin
+	case ScopeIngest, ScopeAdmin:
+		return have == want
+	}
+	return false
 }
 
 // hasScopePrefix reports whether a token has the prefix of a scope that covers want.
 func hasScopePrefix(token, want string) bool {
-	return strings.HasPrefix(token, scopePrefix[want]) || want == ScopeAPI && strings.HasPrefix(token, scopePrefix[ScopeOperator])
+	for scope, prefix := range scopePrefix {
+		if scopeCovers(scope, want) && strings.HasPrefix(token, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // usable is the one place that decides whether a credential may be used now: its scope, that it
@@ -228,6 +243,9 @@ func (s *Store) RevokeCredential(ctx context.Context, id int64) (bool, error) {
 // ("ghcr.io/acme/*", for the CI of an organization that pushes many images). A prefix ends with "/*" after an owner, so it
 // stops at a path boundary ("ghcr.io/acme*" would take ghcr.io/acme-evil too): "*" alone is --any-host, a choice of its own.
 func checkBoundName(scope, name string) error {
+	if scope == ScopeAdmin { // it would look limited to that host, and is not
+		return errors.New("an admin token is for the whole fleet: it cannot be bound to a host")
+	}
 	if !strings.Contains(name, "*") {
 		return nil
 	}

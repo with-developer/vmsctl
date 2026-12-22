@@ -692,7 +692,7 @@ func TestAddWaiverRefusals(t *testing.T) {
 		{"another digest", with(func(n *NewWaiver) { n.Digest = imageDigest1 }), "another digest"},
 		{"an unknown waiver to replace", with(func(n *NewWaiver) { n.Replaces = 9 }), "no waiver 9"},
 		{"one of two", append(with(func(*NewWaiver) {}), with(func(n *NewWaiver) { n.Asset = db; n.Control = "U-01" })...), "U-01 is PASS"},
-		{"the same host twice", append(with(func(*NewWaiver) {}), good), "already covers"},
+		{"the same host twice", append(with(func(*NewWaiver) {}), good), "asked for twice"},
 	} {
 		if _, err := f.store.AddWaivers(t.Context(), ActorCLI, "cli", tc.list); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: %v, want %q", tc.name, err, tc.want)
@@ -1091,53 +1091,101 @@ func TestWaiverOfAnImage(t *testing.T) {
 	}
 }
 
+// waiversOf are the waivers of an event as a receiver reads them: what they have in common with the fields of each entry added.
+func waiversOf(t *testing.T, e Event) (list []*Waiver, status []string) {
+	t.Helper()
+	for _, entry := range e.Waivers {
+		all := maps.Clone(e.Waiver)
+		for name, v := range entry {
+			if _, ok := all[name]; ok {
+				t.Errorf("%s: %s is said twice", e.ID, name)
+			}
+			all[name] = v
+		}
+		b, err := json.Marshal(all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var w struct {
+			Waiver
+			Status string
+		}
+		if err := json.Unmarshal(b, &w); err != nil {
+			t.Fatal(err)
+		}
+		list, status = append(list, &w.Waiver), append(status, w.Status)
+	}
+	return list, status
+}
+
+// ticker runs the notifier and compares the events by their action and the IDs of their waivers ("created 2 3"), each of which has to
+// have an ID of its own.
+func (f *apiFixture) ticker(t *testing.T, n *Notifier, sink *hookSink) func(want ...string) []Event {
+	seen := map[string]bool{}
+	return func(want ...string) []Event {
+		t.Helper()
+		if err := n.Tick(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		f.clock = f.clock.Add(time.Second)
+		evs := sink.take()
+		var got []string
+		for _, e := range evs {
+			if seen[e.ID] {
+				t.Errorf("%s was sent twice", e.ID)
+			}
+			seen[e.ID] = true
+			line := e.Action
+			list, _ := waiversOf(t, e)
+			for _, w := range list {
+				line += fmt.Sprintf(" %d", w.ID)
+			}
+			if len(list) != min(e.Total, maxWaiversInEvent) {
+				t.Errorf("%s lists %d waivers of %d", e.ID, len(list), e.Total)
+			}
+			got = append(got, line)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("events %q, want %q", got, want)
+		}
+		return evs
+	}
+}
+
 // The webhook tells of every waiver made, revoked and expired: once, in order, with the same ID when it is sent again, and nothing of
 // what was there before it was enabled.
 func TestWaiverEvents(t *testing.T) {
 	f := waiverFixture(t)
 	sink := &hookSink{}
 	n := &Notifier{Store: f.store, Hook: hookTo(t, sink), PublicURL: "https://vmsctl.example.org"}
-	tick := func(want ...string) []Event {
-		t.Helper()
-		if err := n.Tick(context.Background()); err != nil {
-			t.Fatal(err)
-		}
-		evs := sink.take()
-		var got []string
-		for _, e := range evs {
-			got = append(got, e.ID)
-		}
-		if !slices.Equal(got, want) {
-			t.Errorf("events %v, want %v", got, want)
-		}
-		return evs
-	}
+	tick := f.ticker(t, n, sink)
 	f.waive(t, "db-01", "U-08", f.until(0))
 	tick() // enabled: what is there is not news
 	w := f.waive(t, "web-01", "U-01", f.until(1))
+	f.clock = f.clock.Add(time.Second)
 	short := f.waive(t, "web-01", "U-07", f.until(5))
 	sink.status = http.StatusInternalServerError
 	if err := n.Tick(context.Background()); err == nil {
 		t.Error("a webhook that is down was not reported")
 	}
 	sink.status = 0
-	evs := tick("waiver-created-2", "waiver-created-3")
-	if e := evs[0]; e.Event != "waiver" || e.Action != "created" || e.Host != "web-01" || !reflect.DeepEqual(e.Waiver, w) || e.Reopened != nil ||
+	e := tick("created 2", "created 3")[0]
+	if list, _ := waiversOf(t, e); e.Event != "waiver" || e.Host != "web-01" || e.Total != 1 || !reflect.DeepEqual(list[0], w) || e.Reopened != 0 || e.ID != "waiver-created-"+w.CreatedAt+"-2" ||
 		e.Text != "vmsctl: U-01 (kisa-2026) is waived on web-01 until "+w.Expires+" https://vmsctl.example.org/#/hosts?q=web-01" {
 		t.Errorf("created: %+v", e)
 	}
-	if strings.Contains(evs[0].Text, "accepted") {
+	if strings.Contains(e.Text, "accepted") {
 		t.Error("the line has the reason")
 	}
 	tick()
 	f.revoke(t, short.ID)
-	if e := tick("waiver-revoked-3")[0]; e.Action != "revoked" || e.Waiver.RevokeReason != "not needed" || e.Waiver.RevokedBy == nil {
-		t.Errorf("revoked: %+v", e)
+	if list, _ := waiversOf(t, tick("revoked 3")[0]); list[0].RevokeReason != "not needed" || list[0].RevokedBy == nil {
+		t.Errorf("revoked: %+v", list[0])
 	}
 	// Two days later the first waivers are over: U-08 was before the webhook, but its last day is not.
 	f.clock = f.clock.Add(48 * time.Hour)
-	evs = tick("waiver-expired-1", "waiver-expired-2")
-	if e := evs[1]; e.Action != "expired" || !reflect.DeepEqual(e.Reopened, []ReopenedAsset{{Host: "web-01", Kind: "host", Status: "FAIL"}}) || !strings.Contains(e.Text, "it reads FAIL again") {
+	e = tick("expired 1", "expired 2")[1]
+	if _, status := waiversOf(t, e); e.Reopened != 1 || status[0] != "FAIL" || !strings.Contains(e.Text, "it reads FAIL again") || e.ID != "waiver-expired-"+w.Expires+"-2" {
 		t.Errorf("expired: %+v", e)
 	}
 	tick()
@@ -1145,7 +1193,7 @@ func TestWaiverEvents(t *testing.T) {
 	if _, err := f.store.AddWaivers(t.Context(), ActorCLI, "cli", []NewWaiver{{Replaces: w.ID, Expires: f.until(3)}}); err != nil {
 		t.Fatal(err)
 	}
-	tick("waiver-created-4")
+	tick("created 4")
 	// One that is over while its control passes again opens nothing, and one that a deleted host had is revoked.
 	f.clock = f.clock.Add(time.Hour)
 	doc := strings.ReplaceAll(string(fixture(t, "web-01-old.json")), scanIDOf(t, "web-01-old.json"), "fixed")
@@ -1153,7 +1201,7 @@ func TestWaiverEvents(t *testing.T) {
 		t.Fatalf("%d %v", code, out)
 	}
 	f.clock = f.clock.Add(4 * 24 * time.Hour)
-	if e := tick("waiver-expired-4")[0]; e.Reopened != nil {
+	if e := tick("expired 4")[0]; e.Reopened != 0 || strings.Contains(e.Text, "again") {
 		t.Errorf("a fixed control is open again: %+v", e)
 	}
 	f.waive(t, "db-01", "U-07", f.until(3))
@@ -1165,8 +1213,153 @@ func TestWaiverEvents(t *testing.T) {
 	tick()
 	f.waive(t, "web-01", "U-07", f.until(3))
 	n.Lang = "ko"
-	if e := tick("waiver-created-6")[0]; !strings.HasPrefix(e.Text, "vmsctl: web-01의 U-07 (kisa-2026) 항목을 ") {
+	if e := tick("created 6")[0]; !strings.HasPrefix(e.Text, "vmsctl: web-01의 U-07 (kisa-2026) 항목을 ") {
 		t.Errorf("%q", e.Text)
+	}
+}
+
+// What one action did to several waivers is one event, that says once what they share (#515).
+func TestWaiverEventsOfABatch(t *testing.T) {
+	f := waiverFixture(t)
+	sink := &hookSink{}
+	n := &Notifier{Store: f.store, Hook: hookTo(t, sink), PublicURL: "https://vmsctl.example.org/", StaleAfter: 365 * 24 * time.Hour}
+	tick := f.ticker(t, n, sink)
+	tick()
+	web, db := hostRow(t, f.store, "web-01"), hostRow(t, f.store, "db-01")
+	add := func(list ...NewWaiver) []*Waiver {
+		t.Helper()
+		for i := range list {
+			if list[i].Replaces == 0 {
+				list[i].Profile, list[i].Reason = kisa, "accepted"
+			}
+			if list[i].Expires == "" {
+				list[i].Expires = f.until(2)
+			}
+		}
+		made, err := f.store.AddWaivers(t.Context(), ActorCLI, "cli", list)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return made
+	}
+	keys := func(m WaiverFields) string { return strings.Join(slices.Sorted(maps.Keys(m)), " ") }
+
+	// The same control on two hosts, whose results are of two revisions of the profile.
+	made := add(NewWaiver{Asset: web, Control: "U-07"}, NewWaiver{Asset: db, Control: "U-07"})
+	e := tick("created 1 2")[0]
+	if list, _ := waiversOf(t, e); !reflect.DeepEqual(list, made) {
+		t.Errorf("a receiver reads %+v, want %+v", list, made)
+	}
+	if got := keys(e.Waiver); got != "batch control createdAt createdBy expires profile reason" {
+		t.Errorf("in common: %s", got)
+	}
+	if got := keys(e.Waivers[0]); got != "asset id revision" {
+		t.Errorf("of each: %s", got)
+	}
+	if want := "vmsctl: 2 waivers were made for U-07 (kisa-2026) on 2 hosts (web-01, db-01), until " + made[0].Expires + " https://vmsctl.example.org/#/controls/kisa-2026/U-07"; e.Text != want || e.Host != "" || e.Total != 2 {
+		t.Errorf("%q, want %q (%+v)", e.Text, want, e)
+	}
+
+	// Renewed together: the new ones are one event and the old ones another.
+	again := add(NewWaiver{Replaces: 1}, NewWaiver{Replaces: 2})
+	evs := tick("created 3 4", "revoked 1 2")
+	if list, _ := waiversOf(t, evs[1]); list[0].ReplacedBy != again[0].ID || list[1].RevokeReason != "replaced by waiver 4" || !strings.Contains(evs[1].Text, "were replaced by others") {
+		t.Errorf("replaced: %+v", evs[1])
+	}
+	if list, _ := waiversOf(t, evs[0]); list[1].Replaces != 2 || list[1].RevokedAt != "" {
+		t.Errorf("the new ones: %+v", evs[0])
+	}
+
+	// Two controls of one host, that end on two days; revoked together with one of another batch, and the rest with its host.
+	add(NewWaiver{Asset: db, Control: "U-08", Expires: f.until(9)})
+	f.clock = f.clock.Add(time.Second)
+	add(NewWaiver{Asset: web, Control: "U-01", Expires: f.until(3)})
+	tick("created 5", "created 6")
+	if _, err := f.store.RevokeWaivers(t.Context(), Actor{Kind: "token", ID: 7, Name: "ops"}, "192.0.2.1", []int64{4, 6}, "", "withdrawn"); err != nil {
+		t.Fatal(err)
+	}
+	e = tick("revoked 4 6")[0]
+	if want := "vmsctl: 2 waivers of 2 controls (U-07, U-01) on 2 hosts (db-01, web-01) were revoked https://vmsctl.example.org/#/hosts"; e.Text != want {
+		t.Errorf("%q, want %q", e.Text, want)
+	}
+	if string(e.Waiver["revokeReason"]) != `"withdrawn"` || string(e.Waiver["revokedBy"]) != `{"kind":"token","id":7,"name":"ops"}` || e.Waiver["control"] != nil {
+		t.Errorf("in common: %v", e.Waiver)
+	}
+	add(NewWaiver{Asset: db, Control: "U-07"})
+	tick("created 7")
+	deleteHost(t, f.store, db)
+	if e = tick("revoked 5 7")[0]; e.Host != "db-01" || string(e.Waiver["revokeReason"]) != `"host deleted"` {
+		t.Errorf("a deleted host: %+v", e)
+	}
+
+	// A batch that ends on two days ends in two events, each once.
+	n.Lang = "ko"
+	add(NewWaiver{Asset: web, Control: "U-01", Expires: f.until(5)})
+	f.clock = f.clock.Add(time.Second)
+	add(NewWaiver{Replaces: 3, Expires: f.until(6)}, NewWaiver{Replaces: 8, Expires: f.until(5)})
+	evs = tick("created 8", "created 9 10", "revoked 3 8")
+	if want := "vmsctl: web-01의 점검 항목 2개(U-07, U-01)에 예외 2건을 등록했습니다 https://vmsctl.example.org/#/hosts?q=web-01"; evs[1].Text != want {
+		t.Errorf("%q, want %q", evs[1].Text, want)
+	}
+	f.clock = f.clock.AddDate(0, 0, 30)
+	tick("expired 10", "expired 9")
+	tick()
+}
+
+// An event of many waivers is bounded: those that read FAIL or MANUAL again come first, and the numbers count all of them.
+func TestWaiverEventIsBounded(t *testing.T) {
+	f := waiverFixture(t)
+	sink := &hookSink{}
+	n := &Notifier{Store: f.store, Hook: hookTo(t, sink)}
+	if err := n.Tick(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	ingest := token(t, f.store, ScopeIngest, "")
+	const hosts = maxWaiversInEvent + 20
+	doc := func(i int, base string) []byte { // the same machine twice: U-01 FAIL, and PASS in the older fixture
+		s := strings.ReplaceAll(string(fixture(t, base)), "web-01", fmt.Sprintf("many-%03d", i))
+		return []byte(strings.ReplaceAll(s, scanIDOf(t, base), fmt.Sprintf("%s-%d", base, i)))
+	}
+	var list []NewWaiver
+	for i := range hosts {
+		if code, out := post(t, f.srv, ingest, doc(i, "web-01.json")); code != http.StatusCreated {
+			t.Fatalf("%d %v", code, out)
+		}
+		list = append(list, NewWaiver{Asset: hostRow(t, f.store, fmt.Sprintf("many-%03d", i)), Profile: kisa, Control: "U-01", Reason: "accepted", Expires: f.until(1)})
+	}
+	made, err := f.store.AddWaivers(t.Context(), ActorCLI, "cli", list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.clock = f.clock.Add(time.Minute)
+	for i := range 50 { // fixed on the first ones
+		if code, out := post(t, f.srv, ingest, doc(i, "web-01-old.json")); code != http.StatusCreated {
+			t.Fatalf("%d %v", code, out)
+		}
+	}
+	f.clock = f.clock.Add(48 * time.Hour)
+	if err := n.Tick(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	var evs []Event
+	for _, e := range sink.take() {
+		if e.Event == "waiver" {
+			evs = append(evs, e)
+		}
+	}
+	if len(evs) != 2 || evs[0].Total != hosts || len(evs[0].Waivers) != maxWaiversInEvent {
+		t.Fatalf("%d events, the first of %d waivers", len(evs), evs[0].Total)
+	}
+	e := evs[1]
+	got, status := waiversOf(t, e)
+	if e.ID != fmt.Sprintf("waiver-expired-%s-%d", made[0].Expires, made[0].ID) || e.Total != hosts || e.Reopened != hosts-50 || len(got) != maxWaiversInEvent {
+		t.Errorf("expired: %s, %d of %d, %d listed", e.ID, e.Reopened, e.Total, len(got))
+	}
+	if status[0] != "FAIL" || status[hosts-51] != "FAIL" || status[hosts-50] != "" || got[0].ID != made[50].ID {
+		t.Errorf("the order: %v", status)
+	}
+	if want := fmt.Sprintf("vmsctl: %d waivers of U-01 (kisa-2026) on %d hosts (many-050, many-051, many-052, ...) ended after %s: %d read FAIL or MANUAL again", hosts, hosts, made[0].Expires, hosts-50); e.Text != want {
+		t.Errorf("%q, want %q", e.Text, want)
 	}
 }
 
@@ -1206,9 +1399,16 @@ func TestWaiverEventsHoldNothingElseBack(t *testing.T) {
 	if err := n.Tick(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	f.waive(t, "db-01", "U-07", f.until(0))
-	f.waive(t, "web-01", "U-07", f.until(30))
-	f.waive(t, "web-01", "U-01", f.until(30))
+	first := f.waive(t, "db-01", "U-07", f.until(0))
+	f.clock = f.clock.Add(time.Second)
+	batch, err := f.store.AddWaivers(t.Context(), ActorCLI, "cli", []NewWaiver{
+		{Asset: hostRow(t, f.store, "web-01"), Profile: kisa, Control: "U-07", Reason: "accepted", Expires: f.until(30)},
+		{Asset: hostRow(t, f.store, "web-01"), Profile: kisa, Control: "U-01", Reason: "accepted", Expires: f.until(30)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.revoke(t, batch[0].ID)
 	f.clock = f.clock.Add(48 * time.Hour)
 	if err := n.Tick(t.Context()); err == nil {
 		t.Error("the refused event is not an error")
@@ -1221,14 +1421,14 @@ func TestWaiverEventsHoldNothingElseBack(t *testing.T) {
 	if err := n.Tick(t.Context()); err == nil {
 		t.Error("the refused event is not an error")
 	}
-	if at := count(t, f.store, `SELECT (SELECT CAST(value AS INTEGER) FROM notify_state WHERE name = 'waiver-audit') - (SELECT min(seq) FROM audit WHERE action = 'waiver-created')`); at != 1 {
-		t.Errorf("the cursor is %d rows after the first waiver, want 1", at)
+	if at := count(t, f.store, `SELECT (SELECT CAST(value AS INTEGER) FROM notify_state WHERE name = 'waiver-audit') - (SELECT min(seq) FROM audit WHERE action = 'waiver-created')`); at != 2 {
+		t.Errorf("the cursor is %d rows after the first waiver, want 2: the batch was delivered, its revocation was not", at)
 	}
 	left = 9
 	if err := n.Tick(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"waiver-created-1", "waiver-created-2", "waiver-created-3", "waiver-expired-1"}; !slices.Equal(got, want) {
+	if want := []string{"waiver-created-" + first.CreatedAt + "-1", "waiver-created-" + batch[0].CreatedAt + "-2", "waiver-revoked-" + batch[0].CreatedAt + "-2", "waiver-expired-" + first.Expires + "-1"}; !slices.Equal(got, want) {
 		t.Errorf("sent %v, want %v", got, want)
 	}
 }
@@ -1254,7 +1454,7 @@ func TestStaleWaiverEndsQuietly(t *testing.T) {
 		t.Fatal(err)
 	}
 	evs := sink.take()
-	if e := evs[len(evs)-1]; e.ID != "waiver-expired-1" || e.Reopened != nil {
+	if e := evs[len(evs)-1]; !strings.HasPrefix(e.ID, "waiver-expired-") || e.Reopened != 0 {
 		t.Errorf("%+v", e)
 	}
 }

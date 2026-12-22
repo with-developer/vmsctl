@@ -262,12 +262,12 @@ func TestValidatePublicURL(t *testing.T) {
 func TestEventLink(t *testing.T) {
 	n := &Notifier{PublicURL: "https://vmsctl.example.org:8443/"}
 	ev := Event{Host: "ghcr.io/acme/web:1.4"}
-	n.setText(&ev, kindImage, "vmsctl: ghcr.io/acme/web:1.4 got worse")
+	n.setText(&ev, hostPage(kindImage, ev.Host), "vmsctl: ghcr.io/acme/web:1.4 got worse")
 	if want := "https://vmsctl.example.org:8443/#/images?q=ghcr.io%2Facme%2Fweb%3A1.4"; ev.URL != want || ev.Text != "vmsctl: ghcr.io/acme/web:1.4 got worse "+want {
 		t.Errorf("url %q, text %q", ev.URL, ev.Text)
 	}
 	plain := Event{Host: "web-01"}
-	(&Notifier{}).setText(&plain, kindHost, "text")
+	(&Notifier{}).setText(&plain, hostPage(kindHost, plain.Host), "text")
 	if plain.URL != "" || plain.Text != "text" {
 		t.Errorf("without a public URL: %+v", plain)
 	}

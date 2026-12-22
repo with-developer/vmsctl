@@ -221,7 +221,7 @@ func TestScanFactsUpgradeKeepsEveryRowAndAnswer(t *testing.T) {
 	defer tables.Close()
 	upgradeTables(t, tables)
 	answered := answers(tables)
-	before := dump(t, old)
+	before := dump(t, old, "credentials")
 	_ = old.Close()
 
 	store, err := OpenStore(path)
@@ -256,7 +256,7 @@ func TestScanFactsUpgradeKeepsEveryRowAndAnswer(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	compareDumps(t, before, dump(t, stripped))
+	compareDumps(t, before, dump(t, stripped, "credentials")) // rebuilt by 0014
 	for p, got := range answers(store) {
 		if got != answered[p] {
 			t.Errorf("%s answers differently after the upgrade:\nbefore %s\nafter  %s", p, answered[p], got)

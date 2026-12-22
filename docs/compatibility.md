@@ -105,7 +105,7 @@ later 1.x servers) and the fields of the [webhook](fleet.md#notifications) event
 
 Names spoken between programs keep the project's old name, as [ADR 0017](adr/0017-rename-to-vmsctl.md) decided, and
 keep it for all of 1.x: the HTTP headers `X-Hostlint-*` (the webhook's signature header among them), the signing
-domain of results and the token prefixes `hlt_ing_`, `hlt_api_` and `hlt_opr_`. They are not leftovers to be renamed.
+domain of results and the token prefixes `hlt_ing_`, `hlt_api_`, `hlt_opr_` and `hlt_adm_` (admin tokens, since 1.2). They are not leftovers to be renamed.
 
 The status and the counts the read API reports are the **server's** verdict: those of the result the host sent, except
 that a control a host reported as `FAIL` or `MANUAL` reads `WAIVED` there while a

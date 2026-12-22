@@ -91,7 +91,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/results", s.handleIngest)
 	mux.HandleFunc("POST /api/v1/agent/poll", s.handleAgentPoll)
 	mux.HandleFunc("POST /api/v1/agent/jobs/{id}/fail", s.handleJobFail)
-	mux.HandleFunc("POST /api/v1/hosts/{id}/scan", s.handleScanRequest)
+	mux.HandleFunc("POST /api/v1/hosts/{id}/scan", s.writeAPI(ScopeOperator, "an operator token or the session of one is required",
+		"this token may read, not ask for scans: use an operator token", s.handleScanRequest))
+	s.routesWaivers(mux)
 	s.routesRead(mux)
 	mux.Handle("GET /{path...}", s.webHandler())
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
