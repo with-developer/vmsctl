@@ -66,8 +66,14 @@ func TestReportFixturesMatchSchema(t *testing.T) {
 	}
 }
 
+// The golden data is also what web/src/report.test.ts renders with the page's script: a kind of text that the fixtures lack is not
+// covered there.
 func TestReportData(t *testing.T) {
-	data, err := buildReport(reportInputs(t), reportOpts)
+	inputs := reportInputs(t)
+	if err := inputs[1].WaiveOnServer(ServerWaiver{Profile: "kisa-2026", Control: "U-08", ID: 7, Reason: "SEC-142", Expires: "2027-03-31", By: "kim"}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := buildReport(inputs, reportOpts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -381,6 +387,7 @@ func TestReportKeepsTheFixHintOfAFailingHost(t *testing.T) {
 	for _, in := range inputs {
 		for i := range in.Result.Checks {
 			c := &in.Result.Checks[i]
+			c.Remediation = ""
 			if c.Status == engine.StatusFail && hint == "" {
 				hint = "Fix " + c.ID
 				c.Remediation = hint

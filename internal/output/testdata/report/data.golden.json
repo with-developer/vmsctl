@@ -4,6 +4,7 @@
   "generated": "2026-11-03T09:00:00Z",
   "files": 3,
   "notes": [
+    "1 control(s) on 1 host(s) read WAIVED because of a waiver kept by the fleet server when this report was made, not because of what the host sent: the host reported FAIL or MANUAL. Each is marked “waived on the server”.",
     "web-01 was scanned more than once; showing web-01.json (2026-11-02T12:00:00Z), not web-01-old.json (2026-10-01T09:00:00Z)"
   ],
   "profiles": [
@@ -84,14 +85,17 @@
       "id": "ssh.permit-root-login",
       "version": 1,
       "title": "SSH does not allow direct root login",
-      "severity": "high"
+      "severity": "high",
+      "remediation": "Set PermitRootLogin no and reload sshd.",
+      "remediationKo": "PermitRootLogin을 no로 설정하고 sshd를 다시 불러오세요."
     },
     {
       "ref": "accounts.passwd-perms",
       "id": "accounts.passwd-perms",
       "version": 1,
       "title": "/etc/passwd is owned by root and not writable by others",
-      "severity": "high"
+      "severity": "high",
+      "remediation": "Run chown root:root and chmod 644 on \u003cfile\u003e."
     }
   ],
   "hosts": [
@@ -131,7 +135,7 @@
           "p": 0,
           "c": 2,
           "s": "WAIVED",
-          "r": 14,
+          "r": 15,
           "k": [
             2
           ],
@@ -145,7 +149,7 @@
           "p": 0,
           "c": 3,
           "s": "NOT_APPLICABLE",
-          "r": 15,
+          "r": 16,
           "k": [
             3
           ]
@@ -162,10 +166,17 @@
         {
           "p": 0,
           "c": 5,
-          "s": "FAIL",
+          "s": "WAIVED",
           "k": [
             5
-          ]
+          ],
+          "sw": {
+            "id": 7,
+            "r": 17,
+            "e": "2027-03-31",
+            "b": 18
+          },
+          "o": "FAIL"
         }
       ],
       "checks": [
@@ -183,14 +194,15 @@
           "c": 1,
           "s": "MANUAL",
           "r": 3,
+          "rk": 4,
           "e": [
             [
-              4,
-              5
+              5,
+              6
             ],
             [
-              6,
-              7
+              7,
+              8
             ]
           ],
           "m": 3
@@ -198,20 +210,20 @@
         {
           "c": 2,
           "s": "ERROR",
-          "r": 8
+          "r": 9
         },
         {
           "c": 3,
           "s": "NOT_APPLICABLE",
-          "r": 9
+          "r": 10
         },
         {
           "c": 4,
           "s": "PASS",
           "e": [
             [
-              10,
-              11
+              11,
+              12
             ]
           ]
         },
@@ -220,8 +232,8 @@
           "s": "FAIL",
           "e": [
             [
-              12,
-              13
+              13,
+              14
             ]
           ]
         }
@@ -273,7 +285,7 @@
           "p": 0,
           "c": 2,
           "s": "ERROR",
-          "r": 17,
+          "r": 20,
           "k": [
             2
           ]
@@ -282,7 +294,7 @@
           "p": 0,
           "c": 3,
           "s": "NOT_APPLICABLE",
-          "r": 15,
+          "r": 16,
           "k": [
             3
           ]
@@ -314,11 +326,11 @@
           "r": 3,
           "e": [
             [
-              4,
+              5,
               0
             ],
             [
-              16,
+              19,
               0
             ]
           ]
@@ -326,20 +338,20 @@
         {
           "c": 2,
           "s": "ERROR",
-          "r": 8
+          "r": 9
         },
         {
           "c": 3,
           "s": "NOT_APPLICABLE",
-          "r": 9
+          "r": 10
         },
         {
           "c": 4,
           "s": "FAIL",
           "e": [
             [
-              10,
-              11
+              11,
+              12
             ]
           ]
         }
@@ -351,6 +363,7 @@
     "\"60\" (explicit); expected 1–60",
     "/etc/login.defs:165",
     "Review the listed accounts.",
+    "나열된 계정을 검토하세요.",
     "root (uid 0, /bin/bash)",
     "/etc/passwd:1",
     "x\u003c/script\u003e\u003cscript\u003ealert(1)\u003c/script\u003e\u003c!-- \u0026 \"quoted\" \u2028",
@@ -363,6 +376,8 @@
     "/etc/passwd",
     "waived: accepted until the database moves (SEC-7)",
     "accounts.su-wheel-only: applies is false",
+    "SEC-142",
+    "kim",
     "alice (uid 1000, /bin/bash)",
     "accounts.shadow-file: shadow: permission denied (run vmsctl as root)"
   ]

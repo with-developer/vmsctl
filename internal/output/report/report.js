@@ -294,11 +294,12 @@
   function check(hk) {
     const c = data.checks[hk.c];
     const ev = hk.e || [];
+    // The fix is the check's, shared by all hosts: it shows where the check failed, not where it could not be decided.
     return el('div', {class: 'check'},
       el('div', {class: 'check-head'}, badge(hk.s), ' ', el('code', {}, c.id), ' ', title(c),
         hk.o ? el('span', {class: 'muted'}, ' (was ' + NAME[hk.o] + ')') : null),
       hk.r ? el('p', {class: 'reason'}, str(state.lang === 'ko' && hk.rk ? hk.rk : hk.r)) : null,
-      c.remediation && (hk.s === 'FAIL' || hk.s === 'ERROR' || hk.s === 'WAIVED') ? el('p', {class: 'remedy'}, el('strong', {}, state.lang === 'ko' && c.remediationKo ? '조치 방법: ' : 'How to fix: '), str(state.lang === 'ko' && c.remediationKo ? c.remediationKo : c.remediation)) : null,
+      c.remediation && (hk.s === 'FAIL' || hk.o === 'FAIL') ? el('p', {class: 'remedy'}, el('strong', {}, state.lang === 'ko' && c.remediationKo ? '조치 방법: ' : 'How to fix: '), state.lang === 'ko' && c.remediationKo ? c.remediationKo : c.remediation) : null,
       hk.a ? attestation(hk.a) : null,
       hk.w ? waiver(hk.w) : null,
       c.params ? el('p', {class: 'muted small'}, 'Parameters: ' + JSON.stringify(c.params)) : null,
