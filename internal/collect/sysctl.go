@@ -22,8 +22,9 @@ type Sysctl struct {
 	// (the checks do not apply to it).
 	Live bool `json:"live"`
 	// Params are keyed by the parameter's name with dots, e.g. kernel.kptr_restrict. From the files, a parameter
-	// that hidden files of sysctl.d change is absent and not determined (unknown to the checks): systemd-sysctl
-	// skips hidden files and procps's sysctl --system applies them.
+	// whose value at boot depends on the tool that applies them is absent and not determined (unknown to the checks):
+	// one that only a wildcard key (net.ipv4.conf.*.log_martians) sets, that a line sets and a later "-key" line takes
+	// out, or that hidden files of sysctl.d change.
 	Params map[string]facts.Setting `json:"params"`
 }
 
@@ -53,11 +54,11 @@ var sysctlKeys = []string{
 // before another hides the file of that name in the later one.
 var sysctlDirs = []string{"/etc/sysctl.d", "/run/sysctl.d", "/usr/local/lib/sysctl.d", "/usr/lib/sysctl.d", "/lib/sysctl.d"}
 
-// sysctlWanted is sysctlKeys as a set; it is never changed.
-var sysctlWanted = func() map[string]bool {
-	m := map[string]bool{}
+// sysctlByPath maps the path of a parameter below /proc/sys to its name in sysctlKeys; it is never changed.
+var sysctlByPath = func() map[string]string {
+	m := map[string]string{}
 	for _, k := range sysctlKeys {
-		m[k] = true
+		m[strings.ReplaceAll(k, ".", "/")] = k
 	}
 	return m
 }()
@@ -65,7 +66,7 @@ var sysctlWanted = func() map[string]bool {
 type sysctlCollector struct{}
 
 func (sysctlCollector) Name() string          { return "sysctl" }
-func (sysctlCollector) Version() int          { return 2 } // 2: a parameter hidden files change is unknown (#492)
+func (sysctlCollector) Version() int          { return 3 } // 2: a parameter hidden files change is unknown (#492); 3: so is one only a wildcard sets (#501)
 func (sysctlCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (sysctlCollector) Type() reflect.Type    { return reflect.TypeFor[Sysctl]() }
 
@@ -135,28 +136,37 @@ func (sysctlCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Facts,
 	withoutHidden := sysctlFromFiles(sysctlFiles(h.FS, matches, false), readFile)
 	f := engine.Facts{Value: s, Complete: len(skipped) == 0}
 	var differ []string
+	var doubts []sysctlDoubt // of the files that are read either way, in the order of sysctlKeys
+	inDoubt := map[sysctlDoubt][]string{}
 	for _, key := range sysctlKeys {
-		a, inA := withHidden[key]
-		b, inB := withoutHidden[key]
+		a, b := withHidden[key], withoutHidden[key]
 		switch {
-		case inA != inB || a.Value != b.Value:
+		case b.doubt != sysctlDoubt{}:
+			if inDoubt[b.doubt] == nil {
+				doubts = append(doubts, b.doubt)
+			}
+			inDoubt[b.doubt] = append(inDoubt[b.doubt], key)
+			f.Unknown = append(f.Unknown, "params."+key)
+		case a.doubt != sysctlDoubt{} || a.set != b.set || a.setting.Value != b.setting.Value:
 			differ = append(differ, key)
 			f.Unknown = append(f.Unknown, "params."+key)
-		case inB:
-			s.Params[key] = b // the same either way; from a file that is read either way
+		case b.set:
+			s.Params[key] = b.setting // the same either way; from a file that is read either way
 		}
 	}
 	f.Skipped = skipped
+	for _, d := range doubts {
+		f.Skipped = append(f.Skipped, fmt.Sprintf("%s: %s: %s", d.at, strings.Join(inDoubt[d], ", "), d.why))
+	}
 	if len(differ) > 0 {
-		// The hidden files that set, or match with a wildcard, a parameter that differs.
+		// The hidden files with a line for a parameter that differs.
 		var hidden []string
 		for _, file := range allFiles {
 			data, ok := readFile(file)
 			if !ok || !strings.HasPrefix(path.Base(file), ".") {
 				continue
 			}
-			set, invalid := parseSysctl(file, data)
-			if slices.ContainsFunc(differ, func(k string) bool { _, ok := set[k]; return ok || slices.Contains(invalid, k) }) {
+			if slices.ContainsFunc(parseSysctl(file, data), func(l sysctlLine) bool { return slices.Contains(differ, l.key) }) {
 				hidden = append(hidden, file)
 			}
 		}
@@ -195,67 +205,147 @@ func sysctlFiles(fsys hostfs.FS, matches []string, hidden bool) []string {
 	return append(files, "/etc/sysctl.conf")
 }
 
-// sysctlFromFiles is what the files set, in their order, the last value of a parameter winning. read returns
-// a file's content, or false when it is missing or could not be read.
-func sysctlFromFiles(files []string, read func(string) ([]byte, bool)) map[string]facts.Setting {
-	params := map[string]facts.Setting{}
+// sysctlDoubt is why the files do not say what a parameter is at boot: the line at fault ("file:line") and the reason.
+type sysctlDoubt struct{ at, why string }
+
+const (
+	doubtWildcard = "set by a wildcard key, which not every version of systemd-sysctl and procps's sysctl --system applies"
+	doubtExcluded = `taken out by a "-key" line after a line that sets it: systemd-sysctl does not set it, procps's sysctl --system does`
+	doubtSpelling = "the key is spelled in a way that systemd-sysctl and procps's sysctl --system do not read alike"
+)
+
+// sysctlState is what the files say of one parameter: its setting when set, or the doubt about it, or neither
+// when they leave the kernel's default.
+type sysctlState struct {
+	set     bool
+	setting facts.Setting
+	doubt   sysctlDoubt
+
+	excluded bool   // a "-key" line keeps wildcards from setting it
+	wildcard string // the last wildcard line that covers it ("file:line")
+}
+
+// sysctlFromFiles is what the files, in their order, say of the parameters. read returns a file's content, or
+// false when it is missing or could not be read.
+//
+// It follows what systemd-sysctl (219 to 259) and procps's sysctl --system (3.3.10 to 4.0.4) do. The last line
+// that names a parameter wins, and a wildcard never changes a parameter that a line names, before or after it, in
+// any file. Of the parameters no line names, a wildcard sets those that no "-key" line excludes; systemd 219 and
+// procps 3.3 of some distributions ignore wildcards, so what it sets is in doubt. A "-key" line after one that sets the key
+// unsets it for systemd-sysctl only.
+func sysctlFromFiles(files []string, read func(string) ([]byte, bool)) map[string]sysctlState {
+	states := map[string]sysctlState{}
 	for _, file := range files {
 		data, ok := read(file)
 		if !ok {
 			continue
 		}
-		set, invalid := parseSysctl(file, data)
-		for _, key := range invalid {
-			delete(params, key) // a wildcard after an earlier value: what it set is not known
+		for _, l := range parseSysctl(file, data) {
+			st := states[l.key]
+			switch {
+			case l.odd && l.hasValue:
+				st = sysctlState{doubt: sysctlDoubt{l.at, doubtSpelling}}
+			case l.wildcard:
+				st.wildcard = l.at
+			case l.hasValue:
+				st = sysctlState{set: true, setting: facts.Setting{Value: l.value, Explicit: true, Source: l.at}}
+			case st.set:
+				st = sysctlState{doubt: sysctlDoubt{l.at, doubtExcluded}}
+			case !l.odd:
+				st.excluded = true
+			}
+			states[l.key] = st
 		}
-		maps.Copy(params, set)
 	}
-	return params
+	for key, st := range states {
+		if !st.set && st.doubt == (sysctlDoubt{}) && st.wildcard != "" && !st.excluded {
+			st.doubt = sysctlDoubt{st.wildcard, doubtWildcard}
+			states[key] = st
+		}
+	}
+	return states
 }
 
 // sysctlValue is what a parameter holds as one line of text: runs of white space are one space.
 func sysctlValue(s string) string { return strings.Join(strings.Fields(s), " ") }
 
+// sysctlLine is what one line of a file says of one parameter of sysctlKeys.
+type sysctlLine struct {
+	key      string
+	at       string // "file:line"
+	value    string
+	hasValue bool // false for "-key", which excludes the parameter from wildcards
+	wildcard bool // the key of the line is a wildcard that covers the parameter
+	odd      bool // the key is spelled in a way that the tools do not read alike
+}
+
 // parseSysctl reads one file of sysctl.d(5): "key = value" lines, "#" and ";" comments, a leading "-" on the
-// key (an error to ignore), "/" or "." between the parts of a key. It returns the parameters of sysctlKeys
-// that the file sets, the last line of a key winning, and the parameters that a wildcard key (net.ipv4.conf.*.rp_filter)
-// set after any earlier value: the wildcard changed them to something that is not read from it, so what an earlier file
-// said about them is no longer known.
-func parseSysctl(file string, data []byte) (set map[string]facts.Setting, invalid []string) {
-	set = map[string]facts.Setting{}
-	invalidated := map[string]bool{}
+// key (an error to ignore; without a value, a parameter that wildcards leave alone), wildcard keys. It returns the
+// lines about the parameters of sysctlKeys in their order, a wildcard key as one line for each it covers.
+func parseSysctl(file string, data []byte) []sysctlLine {
+	var lines []sysctlLine
 	for i, line := range strings.Split(string(data), "\n") {
 		text := strings.TrimSpace(line)
 		if text == "" || text[0] == '#' || text[0] == ';' {
 			continue
 		}
-		key, value, ok := strings.Cut(text, "=")
-		if !ok {
+		key, value, hasValue := strings.Cut(text, "=")
+		key, dash := strings.CutPrefix(strings.TrimSpace(key), "-")
+		if !hasValue && !dash {
 			continue
 		}
-		key = strings.TrimPrefix(strings.TrimSpace(key), "-")
-		key = strings.ReplaceAll(key, "/", ".")
-		if strings.ContainsAny(key, "*?[") {
-			for _, k := range sysctlKeys {
-				if ok, _ := path.Match(strings.ReplaceAll(key, ".", "/"), strings.ReplaceAll(k, ".", "/")); ok {
-					delete(set, k)
-					invalidated[k] = true
-				}
+		name, odd := sysctlPath(key)
+		l := sysctlLine{at: fmt.Sprintf("%s:%d", file, i+1), value: sysctlValue(value), hasValue: hasValue, odd: odd}
+		if !strings.ContainsAny(name, "*?[") {
+			if k, ok := sysctlByPath[name]; ok {
+				l.key = k
+				lines = append(lines, l)
 			}
 			continue
 		}
-		if !sysctlWanted[key] {
-			continue
+		if !hasValue {
+			continue // only a key without wildcards excludes
 		}
-		set[key] = facts.Setting{Value: sysctlValue(value), Explicit: true, Source: fmt.Sprintf("%s:%d", file, i+1)}
-		delete(invalidated, key)
-	}
-	for _, k := range sysctlKeys {
-		if invalidated[k] {
-			invalid = append(invalid, k)
+		l.wildcard = true
+		for _, k := range sysctlKeys {
+			if sysctlCovers(name, strings.ReplaceAll(k, ".", "/")) {
+				l.key = k
+				lines = append(lines, l)
+			}
 		}
 	}
-	return set, invalid
+	return lines
+}
+
+// sysctlPath is the path below /proc/sys that a key names: the first "." or "/" of the key says which of the two
+// separates its parts, and when it is "." a "/" stands for a dot in a part. A key with more in it than that (a
+// second "-", white space after the "-", empty, "." or ".." parts) is odd: one tool cleans it up where another
+// takes it as it is.
+func sysctlPath(key string) (name string, odd bool) {
+	bare := strings.TrimLeft(key, "- \t")
+	p := bare
+	if i := strings.IndexAny(p, "./"); i >= 0 && p[i] == '.' {
+		p = strings.NewReplacer(".", "/", "/", ".").Replace(p)
+	}
+	name = strings.TrimPrefix(path.Clean("/"+p), "/")
+	return name, bare != key || name != p
+}
+
+// sysctlCovers reports whether the wildcard pattern can match the parameter at the path name. Character classes
+// and braces, which path.Match does not read as glob(3) does, count as matching anything: a parameter that is
+// wrongly covered is not determined, one that is wrongly left out would be taken for not set.
+func sysctlCovers(pattern, name string) bool {
+	if strings.Contains(pattern, "{") {
+		return strings.HasPrefix(name, pattern[:strings.IndexAny(pattern, `*?[{\`)])
+	}
+	parts := strings.Split(pattern, "/")
+	for i, part := range parts {
+		if strings.Contains(part, "[") {
+			parts[i] = "*"
+		}
+	}
+	ok, err := path.Match(strings.Join(parts, "/"), name)
+	return ok || err != nil
 }
 
 // isDevNull reports whether a link in dir with this target leads to /dev/null, however it is written.

@@ -10,15 +10,15 @@ description: >-
   an interface when "all" or that interface's own setting is on, so "all" covers every interface, the existing ones and
   those that appear later; net.ipv4.conf.default.log_martians alone does not. On a running host the value is what the
   kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot, and a value they do not set is the
-  kernel's default, 0, which every kernel has. A wildcard line (net.ipv4.conf.*.log_martians) in the files cannot be
-  resolved there: ERROR.
+  kernel's default, 0, which every kernel has. When only a wildcard line (net.ipv4.conf.*.log_martians) in the files
+  sets it, its value there is not known: ERROR.
 description_ko: >-
   net.ipv4.conf.all.log_martians가 켜져 있는지(0이 아닌지) 확인합니다. 그러면 커널이 "martian" 패킷, 즉 들어온 인터페이스에서 나올 수 없는
   출발지 주소를 가진 패킷(네트워크에서 온 루프백이나 예약 주소. 역방향 경로 필터가 켜져 있으면(sysctl.rp-filter) 라우팅상 다른 쪽에 있어야 할 주소도)을
   기록합니다. 커널은 "all"이나 그 인터페이스 자체 설정 중 하나라도 켜져 있으면 기록하므로, "all"이 지금 있는 인터페이스와 나중에 생기는 인터페이스를 모두
   덮습니다. net.ipv4.conf.default.log_martians만으로는 그렇지 않습니다. 실행 중인 호스트에서는 커널이 알려 주는 값을 쓰고, 마운트한 루트에서는 부팅할 때
-  sysctl.d(5)의 파일이 정하는 값을 쓰며, 그 파일이 정하지 않으면 모든 커널의 기본값인 0으로 봅니다. 파일에 와일드카드
-  줄(net.ipv4.conf.*.log_martians)이 있으면 거기서는 값을 정할 수 없어 ERROR입니다.
+  sysctl.d(5)의 파일이 정하는 값을 쓰며, 그 파일이 정하지 않으면 모든 커널의 기본값인 0으로 봅니다. 파일에서 와일드카드
+  줄(net.ipv4.conf.*.log_martians)만 이 값을 정하면 실제 값을 알 수 없어 ERROR입니다.
 rationale: >-
   Martian packets are a sign of spoofing or of a broken network; without a log they are dropped and nobody learns that
   they arrived.

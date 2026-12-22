@@ -3,6 +3,7 @@ package collect
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"slices"
 	"strings"
@@ -97,7 +98,8 @@ func TestSysctlOrderOfFiles(t *testing.T) {
 }
 
 func TestParseSysctl(t *testing.T) {
-	got, _ := parseSysctl("/f", []byte(`
+	got := map[string]sysctlLine{}
+	for _, l := range parseSysctl("/f", []byte(`
 # a comment
 ; another
 kernel.kptr_restrict=2
@@ -109,7 +111,15 @@ net.ipv4.conf.all.accept_redirects = 0 # not a comment of its own
 not.a.wanted.key = 5
 kernel.randomize_va_space = 2
 kernel.randomize_va_space = 1
-`))
+`)) {
+		if l.wildcard {
+			if l.key != "net.ipv4.conf.all.accept_source_route" || l.at != "/f:8" {
+				t.Errorf("the wildcard covers %+v", l)
+			}
+			continue
+		}
+		got[l.key] = l
+	}
 	want := map[string]string{
 		"kernel.kptr_restrict":               "2",
 		"net.ipv4.tcp_syncookies":            "1",
@@ -121,12 +131,12 @@ kernel.randomize_va_space = 1
 		t.Errorf("got %v", got)
 	}
 	for k, v := range want {
-		if got[k].Value != v || !got[k].Explicit {
+		if got[k].value != v || !got[k].hasValue || got[k].odd {
 			t.Errorf("%s = %+v, want %q", k, got[k], v)
 		}
 	}
-	if got["kernel.randomize_va_space"].Source != "/f:12" {
-		t.Errorf("source = %q", got["kernel.randomize_va_space"].Source)
+	if got["kernel.randomize_va_space"].at != "/f:12" {
+		t.Errorf("at = %q", got["kernel.randomize_va_space"].at)
 	}
 }
 
@@ -173,34 +183,93 @@ func TestSysctlOfAnImageHasNothing(t *testing.T) {
 	_ = errors.New
 }
 
-// A wildcard key sets many parameters at once: after an earlier explicit value it makes that value stale, so
-// the parameter is unknown, not the old value.
-func TestSysctlWildcardMakesEarlierValuesUnknown(t *testing.T) {
-	m := hostfs.NewMemFS().
-		AddFile("/etc/sysctl.d/10-a.conf", "net.ipv4.conf.all.rp_filter = 1\nnet.ipv4.conf.all.accept_source_route = 0\nkernel.kptr_restrict = 1\n", 0o644, 0, 0).
-		AddFile("/etc/sysctl.d/99-b.conf", "net.ipv4.conf.*.rp_filter = 0\n", 0o644, 0, 0)
-	s, complete, _ := sysctlOf(t, m, false)
-	if !complete {
-		t.Fatal("incomplete")
-	}
-	param(t, s, "net.ipv4.conf.all.rp_filter", "")
-	param(t, s, "net.ipv4.conf.all.accept_source_route", "0")
-	param(t, s, "kernel.kptr_restrict", "1")
+// Wildcards, exclusions and the order of the lines. The wanted results are what systemd-sysctl (219, 249, 252, 255,
+// 257, 259) and procps's sysctl --system (3.3.10, 3.3.17, 4.0.2, 4.0.4) did with these lines in containers of the
+// supported distributions: a value when all of them set it, unknown when they do not agree (#501).
+func TestSysctlWildcards(t *testing.T) {
+	const (
+		all  = "net.ipv4.conf.all.log_martians"
+		star = "net.ipv4.conf.*.log_martians"
+	)
+	tests := []struct {
+		name  string
+		files []string // the contents of 10.conf, 20.conf, ... in /etc/sysctl.d
+		want  string   // the value of all; "" when nothing sets it, "?" when it is unknown
+		at    string   // the line that the reason names
+	}{
+		{name: "a wildcard alone", files: []string{star + " = 1\n"}, want: "?", at: "/etc/sysctl.d/10.conf:1"},
+		{name: "the last of two wildcards", files: []string{star + " = 1\n", "#\nnet.ipv4.conf.a*.log_martians = 0\n"}, want: "?", at: "/etc/sysctl.d/20.conf:2"},
+		{name: "a wildcard whose failure is ignored", files: []string{"-" + star + " = 1\n"}, want: "?", at: "/etc/sysctl.d/10.conf:1"},
+		{name: "a wildcard with slashes", files: []string{"net/ipv4/conf/*/log_martians = 1\n"}, want: "?", at: "/etc/sysctl.d/10.conf:1"},
+		{name: "a wildcard with an extra slash", files: []string{"/net/ipv4/conf/*/log_martians = 1\n"}, want: "?", at: "/etc/sysctl.d/10.conf:1"},
+		{name: "a wildcard in the last part", files: []string{"net.ipv4.conf.all.log_* = 1\n"}, want: "?", at: "/etc/sysctl.d/10.conf:1"},
 
-	// An explicit line after the wildcard, in the same file or a later one, is the last word again.
-	m = hostfs.NewMemFS().
-		AddFile("/etc/sysctl.d/10-a.conf", "net.ipv4.conf.all.rp_filter = 1\n", 0o644, 0, 0).
-		AddFile("/etc/sysctl.d/50-b.conf", "net.ipv4.conf.*.rp_filter = 0\nnet.ipv4.conf.all.rp_filter = 2\n", 0o644, 0, 0)
-	s, _, _ = sysctlOf(t, m, false)
-	param(t, s, "net.ipv4.conf.all.rp_filter", "2")
-	// Before the wildcard in the same file: the wildcard wins.
-	m = hostfs.NewMemFS().AddFile("/etc/sysctl.d/50-b.conf", "net.ipv4.conf.all.rp_filter = 2\nnet.ipv4.conf.*.rp_filter = 0\n", 0o644, 0, 0)
-	s, _, _ = sysctlOf(t, m, false)
-	param(t, s, "net.ipv4.conf.all.rp_filter", "")
-	// Other wildcards: ones that match no parameter of the list change nothing.
-	m = hostfs.NewMemFS().AddFile("/etc/sysctl.d/50-b.conf", "kernel.kptr_restrict = 1\nnet.ipv6.conf.*.accept_ra = 0\nvm.*=1\n", 0o644, 0, 0)
-	s, _, _ = sysctlOf(t, m, false)
-	param(t, s, "kernel.kptr_restrict", "1")
+		// The line that names the parameter wins, wherever it is.
+		{name: "the exact key after the wildcard", files: []string{star + " = 1\n" + all + " = 2\n"}, want: "2"},
+		{name: "the exact key in a later file", files: []string{star + " = 1\n", all + " = 2\n"}, want: "2"},
+		{name: "the exact key before the wildcard", files: []string{all + " = 2\n" + star + " = 1\n"}, want: "2"},
+		{name: "the exact key in an earlier file", files: []string{all + " = 2\n", star + " = 1\n"}, want: "2"},
+		{name: "the exact key with slashes", files: []string{"net/ipv4/conf/all/log_martians = 2\n" + star + " = 1\n"}, want: "2"},
+		{name: "the exact key, its failure ignored", files: []string{star + " = 1\n-" + all + " = 2\n"}, want: "2"},
+
+		// "-key" without a value: wildcards leave the parameter alone, and nothing sets it.
+		{name: "excluded after the wildcard", files: []string{star + " = 1\n-" + all + "\n"}, want: ""},
+		{name: "excluded in an earlier file", files: []string{"-" + all + "\n", star + " = 1\n"}, want: ""},
+		{name: "excluded with slashes", files: []string{star + " = 1\n-net/ipv4/conf/all/log_martians\n"}, want: ""},
+		{name: "a wildcard excludes nothing", files: []string{star + " = 1\n-net.ipv4.conf.a*.log_martians\n"}, want: "?", at: "/etc/sysctl.d/10.conf:1"},
+		{name: "an exclusion with a comment is another key", files: []string{star + " = 1\n-" + all + " # x\n"}, want: "?", at: "/etc/sysctl.d/10.conf:1"},
+		{name: "a key without a value or a dash is no line", files: []string{star + " = 1\n" + all + "\n"}, want: "?", at: "/etc/sysctl.d/10.conf:1"},
+		{name: "set after the exclusion", files: []string{"-" + all + "\n" + all + " = 2\n" + star + " = 1\n"}, want: "2"},
+		{name: "set, then taken out", files: []string{all + " = 2\n", "-" + all + "\n"}, want: "?", at: "/etc/sysctl.d/20.conf:1"}, // systemd: not set, procps: 2
+		{name: "set, taken out, set", files: []string{all + " = 2\n-" + all + "\n" + all + " = 2\n"}, want: "2"},
+
+		// Spellings that one tool cleans up and the other takes as they are.
+		{name: "white space after the dash", files: []string{all + " = 1\n- " + all + " = 0\n"}, want: "?", at: "/etc/sysctl.d/10.conf:2"},
+		{name: "two dashes", files: []string{all + " = 1\n--" + all + " = 0\n"}, want: "?", at: "/etc/sysctl.d/10.conf:2"},
+		{name: "a slash at the end", files: []string{"net/ipv4/conf/all/log_martians/ = 1\n"}, want: "?", at: "/etc/sysctl.d/10.conf:1"},
+		{name: "a wildcard with an extra slash after the exact key", files: []string{all + " = 2\n/net/ipv4/conf/*/log_martians = 0\n"}, want: "?", at: "/etc/sysctl.d/10.conf:2"},
+		{name: "an exclusion with white space after the dash", files: []string{star + " = 1\n- " + all + "\n"}, want: "?", at: "/etc/sysctl.d/10.conf:1"},
+		{name: "separators that are mixed name another parameter", files: []string{"net/ipv4/conf/all.log_martians = 1\nnet/ipv4/conf/*.log_martians = 1\n"}, want: ""},
+
+		// Classes and braces: covered when in doubt.
+		{name: "a negated class", files: []string{"net.ipv4.conf.[!d]*.log_martians = 1\n"}, want: "?", at: "/etc/sysctl.d/10.conf:1"},
+		{name: "a named class", files: []string{"net.ipv4.conf.[[:alpha:]]*.log_martians = 1\n"}, want: "?", at: "/etc/sysctl.d/10.conf:1"},
+		{name: "braces", files: []string{"net.ipv4.{conf.all,x*}.log_martians = 1\n"}, want: "?", at: "/etc/sysctl.d/10.conf:1"},
+		{name: "a class for another parameter", files: []string{"net.ipv4.conf.[ew]*.rp_filter = 1\n"}, want: ""},
+
+		// Wildcards that do not match it.
+		{name: "one part only", files: []string{"net.ipv4.*.log_martians = 1\nnet.* = 1\n* = 1\n"}, want: ""},
+		{name: "other parameters", files: []string{"net.ipv4.conf.*.rp_filter = 1\nnet.ipv6.conf.*.accept_ra = 0\n"}, want: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := hostfs.NewMemFS().AddFile("/usr/lib/sysctl.d/99-other.conf", "kernel.kptr_restrict = 1\n", 0o644, 0, 0)
+			for i, content := range tt.files {
+				m.AddFile(fmt.Sprintf("/etc/sysctl.d/%d0.conf", i+1), content, 0o644, 0, 0)
+			}
+			got := sysctlFacts(t, m)
+			s := got.Value.(*Sysctl)
+			if !got.Complete {
+				t.Errorf("incomplete: %v", got.Skipped)
+			}
+			param(t, s, "kernel.kptr_restrict", "1") // no line here covers it
+			unknown := slices.Contains(got.Unknown, "params."+all)
+			if tt.want != "?" {
+				param(t, s, all, tt.want)
+				if unknown {
+					t.Errorf("unknown: %v", got.Skipped)
+				}
+				return
+			}
+			param(t, s, all, "")
+			if !unknown {
+				t.Fatal("not marked unknown")
+			}
+			if !slices.ContainsFunc(got.Skipped, func(s string) bool { return strings.HasPrefix(s, tt.at+": ") && strings.Contains(s, all) }) {
+				t.Errorf("skipped %q does not name %s", got.Skipped, tt.at)
+			}
+		})
+	}
 }
 
 func TestSysctlMaskedByAnyLinkToDevNull(t *testing.T) {
@@ -276,17 +345,24 @@ func TestSysctlHiddenFiles(t *testing.T) {
 			want: map[string]string{"kernel.randomize_va_space": "", "kernel.dmesg_restrict": "", "kernel.kptr_restrict": "1"},
 		},
 		{
-			// A wildcard in a hidden file after a value of the same file: absent with it, the value without it.
+			// With the hidden files one is set and the other is in doubt; without them neither is set.
 			name:    "a hidden wildcard after a value of another hidden file",
 			files:   map[string]string{"/etc/sysctl.d/.10-a.conf": "net.ipv4.conf.all.log_martians = 1\n", "/etc/sysctl.d/.20-b.conf": "net.ipv4.conf.*.log_martians = 0\n"},
-			unknown: nil, // both are hidden: neither way has a value
-			want:    map[string]string{"net.ipv4.conf.all.log_martians": ""},
+			unknown: []string{"params.net.ipv4.conf.all.log_martians", "params.net.ipv4.conf.default.log_martians"},
+			want:    map[string]string{"net.ipv4.conf.all.log_martians": "", "net.ipv4.conf.default.log_martians": ""},
 		},
 		{
-			name:    "a hidden wildcard after a value of a file that is read either way",
+			// A wildcard does not change a parameter that a line names.
+			name:    "a hidden wildcard and a value of a file that is read either way",
 			files:   map[string]string{"/etc/sysctl.d/+10-a.conf": "net.ipv4.conf.all.log_martians = 1\n", "/etc/sysctl.d/.20-b.conf": "net.ipv4.conf.*.log_martians = 0\n"},
-			unknown: []string{"params.net.ipv4.conf.all.log_martians"},
-			want:    map[string]string{"net.ipv4.conf.all.log_martians": ""},
+			unknown: []string{"params.net.ipv4.conf.default.log_martians"},
+			want:    map[string]string{"net.ipv4.conf.all.log_martians": "1", "net.ipv4.conf.default.log_martians": ""},
+		},
+		{
+			name:    "a hidden file takes a value out",
+			files:   map[string]string{"/etc/sysctl.d/+10-a.conf": "net.ipv4.conf.all.log_martians = 1\n", "/etc/sysctl.d/.20-b.conf": "-kernel.kptr_restrict\n", "/etc/sysctl.d/.30-c.conf": "-net.ipv4.conf.all.log_martians\n"},
+			unknown: []string{"params.net.ipv4.conf.all.log_martians"}, // kptr_restrict is set again after its exclusion
+			want:    map[string]string{"net.ipv4.conf.all.log_martians": "", "kernel.kptr_restrict": "1"},
 		},
 	}
 	for _, tt := range tests {
@@ -332,9 +408,9 @@ func TestSysctlHiddenFiles(t *testing.T) {
 	}
 }
 
-// What a check of a parameter that a hidden file sets decides: never PASS (CLAUDE.md invariant 5), and the
-// reason names the hidden file. The same value in a file that is read either way passes.
-func TestSysctlHiddenFileCannotPassACheck(t *testing.T) {
+// scanSysctl scans a mounted root with the built-in rules and returns the results by check.
+func scanSysctl(t *testing.T, m *hostfs.MemFS) map[string]engine.CheckResult {
+	t.Helper()
 	content, err := engine.Load(builtinrules.FS, profiles.FS)
 	if err != nil {
 		t.Fatal(err)
@@ -343,20 +419,81 @@ func TestSysctlHiddenFileCannotPassACheck(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	res, err := e.Scan(context.Background(), hostfs.NewTestHost(m, nil, false), engine.Options{Profile: "essentials"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	checks := map[string]engine.CheckResult{}
+	for _, c := range res.Checks {
+		checks[c.ID] = c
+	}
+	return checks
+}
+
+// A parameter that only a wildcard sets is not known, so its check is an ERROR that names the wildcard's line:
+// not a FAIL of the kernel's default (#501), and never a PASS. The checks of other parameters are as before.
+func TestSysctlWildcardLeavesChecksUndecided(t *testing.T) {
+	const file = "/etc/sysctl.d/60-net.conf"
+	scan := func(content string) map[string]engine.CheckResult {
+		return scanSysctl(t, fixtureFS(t, "sysctl-ubuntu-24.04").AddFile(file, content, 0o644, 0, 0))
+	}
+	before := scan("")
+	if got := before["sysctl.log-martians"]; got.Status != engine.StatusFail {
+		t.Fatalf("without the wildcard: %s (%q), want FAIL", got.Status, got.Reason)
+	}
+	after := scan("# all interfaces\nnet.ipv4.conf.*.log_martians = 1\n")
+	got := after["sysctl.log-martians"]
+	if got.Status != engine.StatusError {
+		t.Errorf("%s (%q), want ERROR", got.Status, got.Reason)
+	}
+	for _, want := range []string{"sysctl.params.net.ipv4.conf.all.log_martians: not determined", file + ":2", "wildcard"} {
+		if !strings.Contains(got.Reason, want) {
+			t.Errorf("reason %q does not say %q", got.Reason, want)
+		}
+	}
+	for id, b := range before {
+		if a := after[id]; id != "sysctl.log-martians" && (a.Status != b.Status || a.Reason != b.Reason) {
+			t.Errorf("%s: %s (%q), want %s (%q) as without the wildcard", id, a.Status, a.Reason, b.Status, b.Reason)
+		}
+	}
+
+	// Set by its own line, or excluded, so that the kernel's default stays.
+	for content, want := range map[string]engine.Status{
+		"net.ipv4.conf.all.log_martians = 1\nnet.ipv4.conf.*.log_martians = 0\n": engine.StatusPass,
+		"net.ipv4.conf.*.log_martians = 1\nnet.ipv4.conf.all.log_martians = 0\n": engine.StatusFail,
+		"net.ipv4.conf.*.log_martians = 1\n-net.ipv4.conf.all.log_martians\n":    engine.StatusFail,
+		"net.ipv4.conf.all.log_martians = 1\n-net.ipv4.conf.all.log_martians\n":  engine.StatusError,
+	} {
+		if got := scan(content)["sysctl.log-martians"]; got.Status != want {
+			t.Errorf("%q: %s (%q), want %s", content, got.Status, got.Reason, want)
+		}
+	}
+
+	// Every sysctl check, when wildcards alone set what it reads.
+	checked := 0
+	for id, got := range scanSysctl(t, hostfs.NewMemFS().AddFile("/etc/os-release", "ID=ubuntu\nVERSION_ID=\"24.04\"\n", 0o644, 0, 0).
+		AddFile(file, "fs.* = 1\nkernel.* = 1\nkernel.yama.* = 1\nnet.ipv4.* = 1\nnet.ipv4.conf.*.* = 1\n", 0o644, 0, 0)) {
+		if !strings.HasPrefix(id, "sysctl.") {
+			continue
+		}
+		checked++
+		if got.Status != engine.StatusError || !strings.Contains(got.Reason, "not determined") || !strings.Contains(got.Reason, file) {
+			t.Errorf("%s: %s (%q), want ERROR that names %s", id, got.Status, got.Reason, file)
+		}
+	}
+	if checked < 12 {
+		t.Errorf("%d sysctl checks, want all of them", checked)
+	}
+}
+
+// What a check of a parameter that a hidden file sets decides: never PASS (CLAUDE.md invariant 5), and the
+// reason names the hidden file. The same value in a file that is read either way passes.
+func TestSysctlHiddenFileCannotPassACheck(t *testing.T) {
 	scan := func(file string) map[string]engine.CheckResult {
 		t.Helper()
-		m := fixtureFS(t, "sysctl-ubuntu-24.04").
+		return scanSysctl(t, fixtureFS(t, "sysctl-ubuntu-24.04").
 			AddFile(file, "kernel.randomize_va_space = 2\n", 0o644, 0, 0).
-			AddFile("/etc/sysctl.d/60-net.conf", "net.ipv4.conf.all.log_martians = 1\n", 0o644, 0, 0)
-		res, err := e.Scan(context.Background(), hostfs.NewTestHost(m, nil, false), engine.Options{Profile: "essentials"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		checks := map[string]engine.CheckResult{}
-		for _, c := range res.Checks {
-			checks[c.ID] = c
-		}
-		return checks
+			AddFile("/etc/sysctl.d/60-net.conf", "net.ipv4.conf.all.log_martians = 1\n", 0o644, 0, 0))
 	}
 	if got := scan("/etc/sysctl.d/99-hardening.conf")["sysctl.aslr"]; got.Status != engine.StatusPass {
 		t.Errorf("a file read either way: %s (%q), want PASS", got.Status, got.Reason)

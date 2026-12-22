@@ -71,7 +71,9 @@ The image is not running, so what only a running system has is not there:
   reports ERROR (above: ES-21, ES-22), except where the kernel's default never changes (`sysctl.log-martians` takes
   0, so FAIL). A parameter that a hidden file (a name that starts with a dot, such as `.99-hardening.conf`) changes is
   ERROR too: systemd-sysctl skips hidden files and procps's `sysctl --system` applies them, and which of the two applies
-  the configuration at boot is not known from the files.
+  the configuration at boot is not known from the files. So is a parameter that only a wildcard line
+  (`net.ipv4.conf.*.log_martians = 1`) sets, because older versions of both tools ignore wildcards; set the parameter by
+  its own name (`net.ipv4.conf.all.log_martians = 1`) and the check can decide.
 - **The SSH server** is read from its configuration files, not from `sshd -T`: a setting the files do not make is the
   default only where every OpenSSH version has the same one; otherwise the check reports ERROR.
 - **Running services, listening sockets and the live firewall rules** are not seen: checks of services look at what
