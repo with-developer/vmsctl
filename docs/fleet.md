@@ -427,7 +427,7 @@ go back to an earlier release, stop the server and restore the backup you took b
 server before running a newer binary's commands that change the database: a server of an earlier release that is
 still running on the database they migrated may refuse results.
 
-**Size.** One SQLite file holds the fleet. With 2,000 hosts scanned daily for a week (14,000 results, about 850 MiB of JSON), each page of the dashboard answers in under half a second on a laptop, with 5,000 waivers kept by the server too (v1.2; measure your own with `VMSCTL_LOAD_HOSTS=2000 VMSCTL_LOAD_WAIVERS=5000 go test ./internal/server -run TestLoadReadAPI -v` in a checkout). Two answers take longer: the 30-day trend, one and a half to two seconds the first time in 30 seconds, and the remediation sheet, under one second. The time grows with the number of hosts; a longer history adds little (four weeks instead of one: the same for most pages, the overview and a control's page up to half again as long).
+**Size.** One SQLite file holds the fleet. With 2,000 hosts scanned daily for a week (14,000 results, about 850 MiB of JSON), each page of the dashboard answers in half a second or less on a laptop, with 5,000 waivers kept by the server too (v1.2; measure your own with `VMSCTL_LOAD_HOSTS=2000 VMSCTL_LOAD_WAIVERS=5000 go test ./internal/server -run TestLoadReadAPI -v` in a checkout). Two answers take longer: the 30-day trend, one and a half to two seconds the first time in 30 seconds, and the remediation sheet, under one second. The time grows with the number of hosts; a longer history adds little (four weeks instead of one: the same for most pages, the overview and a control's page up to half again as long).
 
 ## What the server checks
 

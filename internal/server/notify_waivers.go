@@ -63,10 +63,7 @@ func (n *Notifier) waiverCursors(ctx context.Context) (waiverCursors, error) {
 // tickWaivers reports the waivers made, revoked and expired since the last tick. Every action of a waiver is one event with an ID
 // of its own, that is the same if it is sent again.
 func (n *Notifier) tickWaivers(ctx context.Context, c waiverCursors) error {
-	if err := n.tickAuditedWaivers(ctx, c.audit); err != nil {
-		return err
-	}
-	return n.tickExpiredWaivers(ctx, c)
+	return errors.Join(n.tickAuditedWaivers(ctx, c.audit), n.tickExpiredWaivers(ctx, c))
 }
 
 func (n *Notifier) tickAuditedWaivers(ctx context.Context, from int64) error {
@@ -99,7 +96,6 @@ func (n *Notifier) tickAuditedWaivers(ctx context.Context, from int64) error {
 	if err := rs.Err(); err != nil {
 		return err
 	}
-	done := from
 	for _, a := range actions {
 		list, err := waiversWhere(ctx, st.db, `w.id = ?`, a.waiver)
 		if err != nil {
@@ -118,14 +114,12 @@ func (n *Notifier) tickAuditedWaivers(ctx context.Context, from int64) error {
 			w.RevokedAt, w.RevokedBy, w.RevokeReason, w.ReplacedBy = "", nil, "", 0 // as it was made: revoking it is the next event
 		}
 		if err := n.sendWaiver(ctx, name, &w, nil); err != nil {
-			if done > from {
-				if serr := st.setState(ctx, waiverAuditState, strconv.FormatInt(done, 10)); serr != nil {
-					return serr
-				}
-			}
 			return err
 		}
-		done = a.seq
+		// After each one: a server that stops in the middle of a batch does not send all of it again.
+		if err := st.setState(ctx, waiverAuditState, strconv.FormatInt(a.seq, 10)); err != nil {
+			return err
+		}
 	}
 	return st.setState(ctx, waiverAuditState, strconv.FormatInt(last, 10))
 }
@@ -155,15 +149,16 @@ func (n *Notifier) tickExpiredWaivers(ctx context.Context, c waiverCursors) erro
 	return nil
 }
 
-// reopened is the asset of a waiver that ended, if the control reads FAIL or MANUAL there now: not when the host fixed it, or
-// another waiver covers it.
+// reopened is the asset of a waiver that ended, if the control reads FAIL or MANUAL there now because of that: not when the host
+// fixed it, another waiver covers it, or this one would not have covered the latest result on its last day (a stale one).
 func (n *Notifier) reopened(ctx context.Context, w *Waiver) ([]ReopenedAsset, error) {
 	st := n.Store
 	//nolint:gosec // verdictSQL and waiverSQL of constants: nothing a request says is in the text
 	rs, err := st.db.QueryContext(ctx, `
 		SELECT h.name, h.host_id, h.kind, `+verdictSQL("c", "h.id", "?4")+` AS verdict
 		FROM hosts h JOIN (`+latestAnyScans+`) l ON l.host_row = h.id JOIN scan_controls c ON c.scan_row = l.id
-		WHERE h.id = ?1 AND c.profile = ?2 AND c.control_id = ?3 AND verdict IN ('FAIL', 'MANUAL')`, w.Asset.ID, w.Profile, w.Control, st.stamp())
+		WHERE h.id = ?1 AND c.profile = ?2 AND c.control_id = ?3 AND verdict IN ('FAIL', 'MANUAL')
+		  AND `+waiverSQL("c", "h.id", "?5")+` = ?6`, w.Asset.ID, w.Profile, w.Control, st.stamp(), w.Expires+"T23:59:59.999999999Z", w.ID)
 	if err != nil {
 		return nil, err
 	}

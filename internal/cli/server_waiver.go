@@ -3,7 +3,6 @@ package cli
 import (
 	"errors"
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -57,7 +56,7 @@ one takes the control and the host of the old one, which is revoked in the same 
 				if n.Reason == "" && n.Expires == "" {
 					return errors.New("--replace needs --expires, --reason or both: what the new waiver changes")
 				}
-				for _, id := range replace {
+				for _, id := range unique(replace) {
 					if id < 1 {
 						return fmt.Errorf("%d is not a waiver ID (see: vmsctl server waiver list)", id)
 					}
@@ -69,7 +68,7 @@ one takes the control and the host of the old one, which is revoked in the same 
 				if len(hosts) == 0 || n.Profile == "" || n.Control == "" {
 					return errors.New("--host, --profile and --control say what is waived (or --replace a waiver)")
 				}
-				for _, id := range hosts {
+				for _, id := range unique(hosts) {
 					w := n
 					w.Asset = id
 					list = append(list, w)
@@ -105,6 +104,19 @@ one takes the control and the host of the old one, which is revoked in the same 
 	fl.StringVar(&n.Digest, "digest", "", "refuse if the host's latest result has another digest of the profile than this")
 	fl.Int64SliceVar(&replace, "replace", nil, "the ID of a waiver to replace; repeat it or separate IDs with commas")
 	return cmd
+}
+
+// unique is ids without the repeated ones, in the same order.
+func unique(ids []int64) []int64 {
+	out := make([]int64, 0, len(ids))
+	seen := map[int64]bool{}
+	for _, id := range ids {
+		if !seen[id] {
+			out = append(out, id)
+		}
+		seen[id] = true
+	}
+	return out
 }
 
 func newWaiverListCommand(dbPath *string) *cobra.Command {
@@ -170,10 +182,9 @@ What they covered before stays in the history.`,
 				if err != nil || id < 1 {
 					return fmt.Errorf("%q is not a waiver ID (see: vmsctl server waiver list)", a)
 				}
-				if !slices.Contains(ids, id) {
-					ids = append(ids, id)
-				}
+				ids = append(ids, id)
 			}
+			ids = unique(ids)
 			if strings.TrimSpace(reason) == "" {
 				return errors.New("--reason is required: why the waiver ends")
 			}

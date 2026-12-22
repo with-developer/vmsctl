@@ -88,7 +88,7 @@ func TestServerWaivers(t *testing.T) {
 		t.Fatalf("U-01 is %s", got)
 	}
 
-	out := ok("waiver 1: U-07 (kisa-2026, revision 1) on web-01 until "+last, "waiver", "add", "--host", "1,2", "--profile", "kisa-2026", "--control", "U-07", "--reason", "Reviewed in SEC-1", "--expires", last)
+	out := ok("waiver 1: U-07 (kisa-2026, revision 1) on web-01 until "+last, "waiver", "add", "--host", "1,2,1", "--profile", "kisa-2026", "--control", "U-07", "--reason", "Reviewed in SEC-1", "--expires", last)
 	batch := regexp.MustCompile(`(?m)^batch ([0-9a-f]{16})$`).FindStringSubmatch(out)
 	if batch == nil || !strings.Contains(out, "waiver 2: U-07 (kisa-2026, revision 2) on db-01") {
 		t.Fatalf("add: %q", out)
@@ -101,7 +101,7 @@ func TestServerWaivers(t *testing.T) {
 
 	refused("leave --host out", "waiver", "add", "--replace", "3", "--host", "1", "--expires", later)
 	refused("--replace needs", "waiver", "add", "--replace", "3")
-	ok("waiver 4: U-01 (kisa-2026, revision 1) on web-01 until "+later+", in place of waiver 3", "waiver", "add", "--replace", "3", "--expires", later)
+	ok("waiver 4: U-01 (kisa-2026, revision 1) on web-01 until "+later+", in place of waiver 3", "waiver", "add", "--replace", "3,3", "--expires", later)
 	list := ok("Accepted in SEC-2", "waiver", "list")
 	if lines := strings.Split(strings.TrimSpace(list), "\n"); len(lines) != 4 || !strings.HasPrefix(lines[1], "1 ") || !strings.HasPrefix(lines[3], "4 ") || !strings.Contains(lines[3], "active") {
 		t.Errorf("list: %q", list)
@@ -113,7 +113,7 @@ func TestServerWaivers(t *testing.T) {
 	refused("or --batch", "waiver", "revoke", "4", "--batch", batch[1], "--reason", "x")
 	refused("not a waiver ID", "waiver", "revoke", "U-01", "--reason", "x")
 	refused("was revoked already", "waiver", "revoke", "4", "3", "--reason", "x")
-	ok("waiver 4 revoked: U-01 (kisa-2026) on web-01", "waiver", "revoke", "4", "--reason", "Fixed")
+	ok("waiver 4 revoked: U-01 (kisa-2026) on web-01", "waiver", "revoke", "4", "4", "--reason", "Fixed")
 	if a, b := status("U-01"), status("U-07"); a != "FAIL" || b != "WAIVED" {
 		t.Errorf("U-01 is %s and U-07 is %s", a, b)
 	}

@@ -265,10 +265,8 @@ func (n *Notifier) Tick(ctx context.Context) error {
 			return err
 		}
 	}
-	if err := n.tickWaivers(ctx, waiverCursors); err != nil {
-		return err
-	}
-	return n.tickStale(ctx)
+	// A webhook that does not take one kind of event still gets the other: a host that went silent is reported.
+	return errors.Join(n.tickWaivers(ctx, waiverCursors), n.tickStale(ctx))
 }
 
 // scanPass reports the regressions of the next batch of scans after the cursor, and says whether the batch was full.

@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -1175,6 +1176,87 @@ func hookTo(t *testing.T, sink *hookSink) *Webhook {
 	ts := httptest.NewServer(sink)
 	t.Cleanup(ts.Close)
 	return &Webhook{URL: ts.URL}
+}
+
+// A webhook that takes no waiver event (it answers 500) still hears of the hosts that went silent, and one that stops in the middle
+// of a batch gets only the rest of it.
+func TestWaiverEventsHoldNothingElseBack(t *testing.T) {
+	f := waiverFixture(t)
+	var mu sync.Mutex
+	var got []string
+	left := 0 // how many waiver events are taken
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		var ev Event
+		if err := json.NewDecoder(r.Body).Decode(&ev); err != nil {
+			t.Error(err)
+		}
+		if ev.Event == "waiver" {
+			if left == 0 {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			left--
+		}
+		got = append(got, ev.ID)
+	}))
+	defer ts.Close()
+	n := &Notifier{Store: f.store, Hook: &Webhook{URL: ts.URL}, StaleAfter: 24 * time.Hour}
+	if err := n.Tick(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	f.waive(t, "db-01", "U-07", f.until(0))
+	f.waive(t, "web-01", "U-07", f.until(30))
+	f.waive(t, "web-01", "U-01", f.until(30))
+	f.clock = f.clock.Add(48 * time.Hour)
+	if err := n.Tick(t.Context()); err == nil {
+		t.Error("the refused event is not an error")
+	}
+	if len(got) != 2 || !strings.HasPrefix(got[0], "stale-") || !strings.HasPrefix(got[1], "stale-") {
+		t.Errorf("sent %v, want the two silent hosts", got)
+	}
+	// Each delivered event is remembered as it is delivered: the server can stop at any of them.
+	got, left = nil, 2
+	if err := n.Tick(t.Context()); err == nil {
+		t.Error("the refused event is not an error")
+	}
+	if at := count(t, f.store, `SELECT (SELECT CAST(value AS INTEGER) FROM notify_state WHERE name = 'waiver-audit') - (SELECT min(seq) FROM audit WHERE action = 'waiver-created')`); at != 1 {
+		t.Errorf("the cursor is %d rows after the first waiver, want 1", at)
+	}
+	left = 9
+	if err := n.Tick(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"waiver-created-1", "waiver-created-2", "waiver-created-3", "waiver-expired-1"}; !slices.Equal(got, want) {
+		t.Errorf("sent %v, want %v", got, want)
+	}
+}
+
+// The end of a waiver that covered nothing any more opens nothing: the control read FAIL since the revision changed.
+func TestStaleWaiverEndsQuietly(t *testing.T) {
+	f := waiverFixture(t)
+	sink := &hookSink{}
+	n := &Notifier{Store: f.store, Hook: hookTo(t, sink)}
+	if err := n.Tick(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	f.waive(t, "web-01", "U-01", f.until(1))
+	doc := strings.ReplaceAll(strings.Replace(string(fixture(t, "web-01.json")), `"revision": 1`, `"revision": 2`, 1), scanIDOf(t, "web-01.json"), "revision-2")
+	if code, out := post(t, f.srv, token(t, f.store, ScopeIngest, ""), []byte(doc)); code != http.StatusCreated {
+		t.Fatalf("%d %v", code, out)
+	}
+	if got := f.currentVerdicts(t, kisa)["web-01 U-01"]; got != "FAIL" {
+		t.Fatalf("U-01 is %s", got)
+	}
+	f.clock = f.clock.Add(48 * time.Hour)
+	if err := n.Tick(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	evs := sink.take()
+	if e := evs[len(evs)-1]; e.ID != "waiver-expired-1" || e.Reopened != nil {
+		t.Errorf("%+v", e)
+	}
 }
 
 func scanIDOf(t *testing.T, name string) string {
