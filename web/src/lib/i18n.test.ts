@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { initialLang, otherLang, translate } from "./i18n";
+import { dictionaries, initialLang, otherLang, translate } from "./i18n";
 
 describe("i18n", () => {
   it("fills slots and falls back to the key", () => {
@@ -40,5 +40,12 @@ describe("i18n", () => {
     expect(initialLang("ko", "en-US")).toBe("ko");
     expect(initialLang(null, "ko-KR")).toBe("ko");
     expect(initialLang("fr", "en-US")).toBe("en");
+  });
+  it("speaks to a Korean reader in one tone: 합니다, and 하세요 for what to do", () => {
+    // a sentence that ends in 요, other than 하세요; 필요 and the like are nouns
+    const casual = /(?<!세|필|개|중|주)요(?=[.!?…:)’]|$)/;
+    for (const text of ["예외가 없어요.", "취소했어요. 다시 표시됩니다.", "그대로예요"]) expect(text).toMatch(casual);
+    for (const text of ["예외가 없습니다.", "호스트를 고르세요.", "다시 확인 필요", "개요"]) expect(text).not.toMatch(casual);
+    expect(Object.entries(dictionaries.ko).filter(([, text]) => casual.test(text))).toEqual([]);
   });
 });
