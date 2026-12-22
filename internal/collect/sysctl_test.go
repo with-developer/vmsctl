@@ -548,3 +548,51 @@ func TestSysctlHiddenFileCannotPassACheck(t *testing.T) {
 		}
 	}
 }
+
+// Debian 13 has no /etc/sysctl.conf and no link to it: systemd-sysctl, which applies the files at boot, does not read one
+// that an administrator writes. A value that is only there cannot pass a check (#511).
+func TestSysctlConfThatBootDoesNotReadCannotPassACheck(t *testing.T) {
+	const line = "net.ipv4.conf.all.log_martians = 1\n"
+	scan := func(files map[string]string, link string) map[string]engine.CheckResult {
+		t.Helper()
+		m := fixtureFS(t, "sysctl-debian-13")
+		for name, content := range files {
+			m.AddFile(name, content, 0o644, 0, 0)
+		}
+		if link != "" {
+			m.AddSymlink("/etc/sysctl.d/"+link, "../sysctl.conf")
+		}
+		return scanSysctl(t, m)
+	}
+	const id = "sysctl.log-martians"
+	before := scan(nil, "")
+	if got := before[id]; got.Status != engine.StatusFail {
+		t.Fatalf("without the file: %s (%q), want FAIL", got.Status, got.Reason)
+	}
+	after := scan(map[string]string{"/etc/sysctl.conf": "# martians\n" + line}, "")
+	got := after[id]
+	if got.Status != engine.StatusError {
+		t.Errorf("only in /etc/sysctl.conf: %s (%q), want ERROR", got.Status, got.Reason)
+	}
+	for _, want := range []string{"sysctl.params.net.ipv4.conf.all.log_martians: not determined", "/etc/sysctl.conf:2", "systemd-sysctl"} {
+		if !strings.Contains(got.Reason, want) {
+			t.Errorf("reason %q does not say %q", got.Reason, want)
+		}
+	}
+	for other, b := range before {
+		if a := after[other]; other != id && (a.Status != b.Status || a.Reason != b.Reason) {
+			t.Errorf("%s: %s (%q), want %s (%q) as without the file", other, a.Status, a.Reason, b.Status, b.Reason)
+		}
+	}
+	// With the link, or with the same value in a file that is read either way, it passes. A file after the link has the
+	// last word at boot.
+	if got := scan(map[string]string{"/etc/sysctl.conf": line}, "99-sysctl.conf")[id]; got.Status != engine.StatusPass {
+		t.Errorf("with the link: %s (%q), want PASS", got.Status, got.Reason)
+	}
+	if got := scan(map[string]string{"/etc/sysctl.conf": line, "/etc/sysctl.d/60-net.conf": line}, "")[id]; got.Status != engine.StatusPass {
+		t.Errorf("the same value in sysctl.d: %s (%q), want PASS", got.Status, got.Reason)
+	}
+	if got := scan(map[string]string{"/etc/sysctl.conf": line, "/etc/sysctl.d/zz.conf": strings.Replace(line, "1", "0", 1)}, "99-sysctl.conf")[id]; got.Status != engine.StatusError {
+		t.Errorf("another value after the link: %s (%q), want ERROR", got.Status, got.Reason)
+	}
+}
