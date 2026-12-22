@@ -22,7 +22,7 @@ import (
 // HeaderWebhookSignature carries "sha256=" and the hex HMAC-SHA256 of the request body, when a secret is set.
 const HeaderWebhookSignature = "X-Hostlint-Signature-256"
 
-// Webhook is where the server reports events: a host got worse, a host went silent. It is a URL the
+// Webhook is where the server reports events: a host got worse, a host went silent, a waiver was made or ended. It is a URL the
 // operator chose; the server posts JSON to it and reads nothing back.
 type Webhook struct {
 	URL    string
@@ -60,11 +60,11 @@ func ValidateWebhookURL(raw string) error {
 }
 
 // Event is what is posted. Text is a one-line summary that chat services with incoming webhooks
-// (Slack, Mattermost, Discord's Slack-compatible endpoint) show as it is. It carries control IDs and
-// statuses only, never evidence.
+// (Slack, Mattermost, Discord's Slack-compatible endpoint) show as it is. An event carries control IDs and
+// statuses only, never evidence, and for a waiver what it says.
 type Event struct {
 	ID        string           `json:"id"`    // the same for every delivery of one event: receivers can drop repeats
-	Event     string           `json:"event"` // "regression" or "stale"
+	Event     string           `json:"event"` // "regression", "stale" or "waiver"
 	Text      string           `json:"text"`
 	At        string           `json:"at"`
 	Host      string           `json:"host"`
@@ -74,6 +74,19 @@ type Event struct {
 	URL       string           `json:"url,omitempty"`      // the host in the dashboard, when the server knows its address
 	Regressed []RegressedEntry `json:"regressed,omitempty"`
 	More      int              `json:"more,omitempty"`
+	// Of a waiver event (ADR 0023): what happened to the waiver ("created", "revoked" or "expired"), the waiver and, for one that
+	// expired, the assets on which the control reads FAIL or MANUAL again.
+	Action   string          `json:"action,omitempty"`
+	Waiver   *Waiver         `json:"waiver,omitempty"`
+	Reopened []ReopenedAsset `json:"reopened,omitempty"`
+}
+
+// ReopenedAsset is a host or image on which a control reads FAIL or MANUAL again.
+type ReopenedAsset struct {
+	Host   string `json:"host"`
+	HostID string `json:"hostId"`
+	Kind   string `json:"kind"`
+	Status string `json:"status"`
 }
 
 // RegressedEntry is a control that is FAIL or ERROR now and was not in the host's previous scan.
@@ -236,6 +249,10 @@ func (n *Notifier) Tick(ctx context.Context) error {
 			}
 		}
 	}
+	waiverCursors, err := n.waiverCursors(ctx)
+	if err != nil {
+		return err
+	}
 	for {
 		full, err := n.scanPass(ctx, cur)
 		if err != nil {
@@ -247,6 +264,9 @@ func (n *Notifier) Tick(ctx context.Context) error {
 		if cur, _, err = st.state(ctx, "scan-cursor"); err != nil {
 			return err
 		}
+	}
+	if err := n.tickWaivers(ctx, waiverCursors); err != nil {
+		return err
 	}
 	return n.tickStale(ctx)
 }
@@ -354,16 +374,21 @@ func joinIDs(reg []RegressedEntry) string {
 }
 
 // regressedIn lists the controls that are FAIL or ERROR in a scan and were not in the host's scan before it.
-// A control the previous scan did not have (a new rule, another profile) is not a regression of the host.
+// A control the previous scan did not have (a new rule, another profile) is not a regression of the host. Both scans are judged as
+// of their receive times (ADR 0023): a control a server waiver covered when the new scan arrived did not get worse, and one that was
+// covered in the previous scan and is not any more did.
 func (s *Store) regressedIn(ctx context.Context, scanRow, hostRow int64) ([]RegressedEntry, error) {
+	//nolint:gosec // verdictSQL and waiverSQL of constants: nothing a request says is in the text
 	rs, err := s.db.QueryContext(ctx, `
-		SELECT c.profile, c.control_id, c.title, c.severity, p.status, c.status
+		SELECT * FROM (
+		SELECT c.profile AS profile, c.control_id AS control_id, c.title, c.severity,
+		  `+verdictSQL("p", "prev.host_row", "prev.received_at")+` AS old, `+verdictSQL("c", "cur.host_row", "cur.received_at")+` AS new
 		FROM scans cur
 		JOIN scans prev ON prev.id = (SELECT id FROM scans WHERE host_row = cur.host_row AND (received_at, id) < (cur.received_at, cur.id) ORDER BY received_at DESC, id DESC LIMIT 1)
 		JOIN scan_controls c ON c.scan_row = cur.id AND c.status IN ('FAIL', 'ERROR')
-		LEFT JOIN scan_controls p ON p.scan_row = prev.id AND p.profile = c.profile AND p.control_id = c.control_id
-		WHERE cur.id = ? AND cur.host_row = ? AND p.status IS NOT NULL AND p.status NOT IN ('FAIL', 'ERROR')
-		ORDER BY c.profile, c.control_id`, scanRow, hostRow)
+		JOIN scan_controls p ON p.scan_row = prev.id AND p.profile = c.profile AND p.control_id = c.control_id
+		WHERE cur.id = ? AND cur.host_row = ?
+		) WHERE new IN ('FAIL', 'ERROR') AND old NOT IN ('FAIL', 'ERROR') ORDER BY profile, control_id`, scanRow, hostRow)
 	if err != nil {
 		return nil, err
 	}

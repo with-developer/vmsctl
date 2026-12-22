@@ -46,7 +46,7 @@ shown once; only their hash is stored.`,
 		},
 	}
 	cmd.PersistentFlags().StringVar(&dbPath, "db", defaultDBPath, "the server's SQLite database")
-	cmd.AddCommand(newServerRunCommand(&dbPath), newServerTokenCommand(&dbPath), newServerVerifyCommand(&dbPath), newServerDemoCommand(), newServerPruneCommand(&dbPath), newServerBackupCommand(&dbPath), newServerStatsCommand(&dbPath), newServerHostCommand(&dbPath))
+	cmd.AddCommand(newServerRunCommand(&dbPath), newServerTokenCommand(&dbPath), newServerVerifyCommand(&dbPath), newServerDemoCommand(), newServerPruneCommand(&dbPath), newServerBackupCommand(&dbPath), newServerStatsCommand(&dbPath), newServerHostCommand(&dbPath), newServerWaiverCommand(&dbPath))
 	return cmd
 }
 
@@ -147,7 +147,7 @@ HTTP is only allowed on a loopback address, or behind a TLS proxy with --behind-
 	fl.BoolVar(&lc.BehindProxy, "behind-proxy", false, "allow --plain-http on a non-loopback address: a TLS proxy is in front")
 	fl.Int64Var(&maxBody, "max-result-bytes", server.DefaultMaxBody, "the largest result accepted")
 	fl.IntVar(&rate, "rate", 60, "results per minute one token may send")
-	fl.StringVar(&webhookURL, "webhook-url", "", "post an event here when a host gets worse or stops reporting (https; or set VMSCTL_WEBHOOK_URL: the URL can be a secret)")
+	fl.StringVar(&webhookURL, "webhook-url", "", "post an event here when a host gets worse or stops reporting, and when a waiver kept by the server is made, revoked or expires (https; or set VMSCTL_WEBHOOK_URL: the URL can be a secret)")
 	fl.StringVar(&webhookSecretFile, "webhook-secret-file", "", "a file with the secret the webhook body is signed with (HMAC-SHA256 in "+server.HeaderWebhookSignature+")")
 	fl.StringVar(&publicURL, "public-url", "", "the dashboard's address as people open it, such as https://vmsctl.example.org:8443: webhook events link to the host's page")
 	fl.StringVar(&webhookLang, "webhook-lang", "", "the language of the one-line text of a webhook event: en or ko (default: VMSCTL_LANG, else en)")
@@ -273,7 +273,8 @@ func newServerVerifyCommand(dbPath *string) *cobra.Command {
 		Use:   "verify",
 		Short: "Check the audit chain of the database",
 		Long: `Verify recomputes the hash chain of the audit table. It prints the hash of the last row: keep
-it elsewhere, and a later run shows whether history was changed or cut off.`,
+it elsewhere, and a later run shows whether history was changed or cut off. It then checks the stored
+results, and the waivers the server keeps, against what the chain recorded.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			store, err := openStore(cmd.Context(), cmd.ErrOrStderr(), *dbPath, readDB)
@@ -290,10 +291,14 @@ it elsewhere, and a later run shows whether history was changed or cut off.`,
 			if err != nil {
 				return readErr(store, err)
 			}
-			if !rep.OK() {
+			waivers, hasWaivers, err := store.VerifyWaivers(cmd.Context())
+			if err != nil {
+				return readErr(store, err)
+			}
+			if !rep.OK() || !waivers.OK() {
 				var problems []string
 				if len(rep.Mismatched) > 0 {
-					problems = append(problems, fmt.Sprintf("%d stored scans differ from what was recorded when they were received (document, signature or key)%s: the database was changed afterwards", len(rep.Mismatched), idList(rep.Mismatched)))
+					problems = append(problems, fmt.Sprintf("%d stored scans differ from what was recorded when they were received (document, signature, key or time)%s: the database was changed afterwards", len(rep.Mismatched), idList(rep.Mismatched)))
 				}
 				if len(rep.Derived) > 0 {
 					problems = append(problems, fmt.Sprintf("%d scans have other controls, profile revisions, packs or marks of an ERROR check, or another host, than their stored document says%s", len(rep.Derived), idList(rep.Derived)))
@@ -301,16 +306,31 @@ it elsewhere, and a later run shows whether history was changed or cut off.`,
 				if len(rep.Unrecorded) > 0 {
 					problems = append(problems, fmt.Sprintf("%d scans have no ingest record in the audit chain%s", len(rep.Unrecorded), idList(rep.Unrecorded)))
 				}
+				if len(waivers.Changed) > 0 {
+					problems = append(problems, fmt.Sprintf("%d waivers differ from what was recorded when they were made or revoked%s: the database was changed afterwards", len(waivers.Changed), idListOf("waiver", waivers.Changed)))
+				}
+				if len(waivers.Missing) > 0 {
+					problems = append(problems, fmt.Sprintf("%d recorded waivers are gone%s", len(waivers.Missing), idListOf("waiver", waivers.Missing)))
+				}
+				if len(waivers.Misplaced) > 0 {
+					problems = append(problems, fmt.Sprintf("%d waivers in force are of a host that is gone or has another name or host ID%s", len(waivers.Misplaced), idListOf("waiver", waivers.Misplaced)))
+				}
 				return errors.New(strings.Join(problems, "; "))
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "signatures OK: %d signed scans verify, %d are unsigned\n", rep.Signed, rep.Unsigned)
+			if hasWaivers {
+				fmt.Fprintf(cmd.OutOrStdout(), "waivers OK: %d are as they were recorded\n", waivers.Waivers)
+			}
 			return nil
 		},
 	}
 }
 
 // idList shows up to twenty scan IDs.
-func idList(ids []int64) string {
+func idList(ids []int64) string { return idListOf("scan", ids) }
+
+// idListOf shows up to twenty IDs of what.
+func idListOf(what string, ids []int64) string {
 	shown := ids[:min(len(ids), 20)]
 	parts := make([]string, len(shown))
 	for i, id := range shown {
@@ -320,7 +340,7 @@ func idList(ids []int64) string {
 	if len(ids) > len(shown) {
 		more = ", …"
 	}
-	return " (scan IDs " + strings.Join(parts, ", ") + more + ")"
+	return " (" + what + " IDs " + strings.Join(parts, ", ") + more + ")"
 }
 
 func orDash(s string) string {

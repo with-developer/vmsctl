@@ -49,6 +49,8 @@ type Store struct {
 	scanIDMark bool
 	// scanFacts says the schema has migration 0012: ingest keeps the facts of a scan (see scanFacts).
 	scanFacts bool
+	// waivers says the schema has migration 0013: the server keeps waivers.
+	waivers bool
 }
 
 // OpenStore opens (and creates) the database at path and applies the migrations: it sets a server up. A file that is
@@ -465,9 +467,11 @@ func (s *Store) migrateTo(ctx context.Context, last int) error {
 		// A migration that rebuilt a table wrote all of it to the write-ahead log.
 		emptyWAL(ctx, conn)
 	}
-	// What the schema is after the migrations decides how ingest numbers scans, and whether it keeps their facts.
+	// What the schema is after the migrations decides how ingest numbers scans, whether it keeps their facts, and whether there are
+	// waivers.
 	return conn.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'scan_id_mark'),
-		EXISTS (SELECT 1 FROM schema_migrations WHERE version = ?)`, scanFactsVersion).Scan(&s.scanIDMark, &s.scanFacts)
+		EXISTS (SELECT 1 FROM schema_migrations WHERE version = ?), EXISTS (SELECT 1 FROM schema_migrations WHERE version = ?)`,
+		scanFactsVersion, waiversVersion).Scan(&s.scanIDMark, &s.scanFacts, &s.waivers)
 }
 
 // emptyWAL gives back the space of the write-ahead log, which keeps the size it grew to. Only space: what was written is
@@ -689,8 +693,15 @@ func (s *Store) IngestScan(ctx context.Context, cred *Credential, res *engine.Re
 	}
 	received := s.stamp()
 	if hostID != "" {
-		// A host that first sent no ID and now sends one is the same host: its row takes the ID.
-		if _, err := tx.ExecContext(ctx, `UPDATE hosts SET host_id = ? WHERE name = ? AND host_id = ''`, hostID, name); err != nil {
+		// A host that first sent no ID and now sends one is the same host: its row takes the ID. The waivers made for the
+		// host without one end here: nothing shows that the machine is the one they were made for.
+		var row int64
+		switch err := tx.QueryRowContext(ctx, `UPDATE hosts SET host_id = ? WHERE name = ? AND host_id = '' RETURNING id`, hostID, name).Scan(&row); {
+		case err == nil:
+			if err := s.revokeWaiversOf(ctx, tx, received, actorServer, remote, row, "the host now sends a host ID"); err != nil {
+				return nil, err
+			}
+		case !errors.Is(err, sql.ErrNoRows):
 			return nil, err
 		}
 	}

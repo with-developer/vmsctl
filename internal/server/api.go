@@ -83,6 +83,7 @@ func (s *Server) routesRead(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/hosts/{id}/agent", s.readAPI(s.handleHostAgent))
 	mux.HandleFunc("GET /api/v1/scans/{id}", s.readAPI(s.handleScan))
 	mux.HandleFunc("GET /api/v1/diff", s.readAPI(s.handleDiff))
+	mux.HandleFunc("GET /api/v1/waivers", s.readAPI(s.handleWaivers))
 }
 
 // staleAfter reads ?staleDays= (1 to 365, 7 by default).
@@ -412,6 +413,46 @@ func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request) {
 		scans[i] = scan{fmt.Sprintf("scan %d", id), res}
 	}
 	writeJSON(w, http.StatusOK, output.DiffResults(scans[0].name, scans[0].result, scans[1].name, scans[1].result))
+}
+
+// handleWaivers lists the waivers the server keeps, with the state of each now (ADR 0023): who accepted what is visible to everyone
+// who reads the fleet. ?state= is one of WaiverStates, ?host= the number of a host or an image, ?batch= the waivers of one action.
+// Unlike the pages of controls, it lists every profile's.
+func (s *Server) handleWaivers(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	f := WaiverFilter{State: q.Get("state"), Batch: q.Get("batch"), Limit: 100}
+	if f.State != "" && !slices.Contains(WaiverStates, f.State) {
+		writeError(w, http.StatusBadRequest, "state is "+strings.Join(WaiverStates, ", "))
+		return
+	}
+	if v := q.Get("host"); v != "" {
+		id, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || id < 1 {
+			writeError(w, http.StatusBadRequest, "host is a host ID")
+			return
+		}
+		f.Asset = id
+	}
+	for name, dst := range map[string]*int{"limit": &f.Limit, "offset": &f.Offset} {
+		if v := q.Get(name); v != "" {
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 0 {
+				writeError(w, http.StatusBadRequest, name+" is a number")
+				return
+			}
+			*dst = n
+		}
+	}
+	if f.Limit == 0 { // as for the hosts
+		f.Limit = 100
+	}
+	f.Limit = min(f.Limit, 500)
+	list, total, err := s.cfg.Store.Waivers(r.Context(), f)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"waivers": list, "total": total})
 }
 
 // secureCookie reports whether the session cookie gets the Secure attribute: when the

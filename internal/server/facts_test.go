@@ -179,7 +179,7 @@ func TestScanFactsOfNewAndStoredResults(t *testing.T) {
 }
 
 // A database of v1.1.1, with what its server writes, keeps every row through the upgrade, which adds only the facts, and
-// the read API answers the same as before.
+// the read API answers the same as before the results are read.
 func TestScanFactsUpgradeKeepsEveryRowAndAnswer(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "old.db")
 	old, err := openStore(path, true, lastVersionWithoutScanFacts)
@@ -208,8 +208,19 @@ func TestScanFactsUpgradeKeepsEveryRowAndAnswer(t *testing.T) {
 		}
 		return out
 	}
-	answered := answers(old)
-	// Reading with a token stamps its last use: the rows are read after these answers, and before the next ones.
+	// This vmsctl answers from the tables later migrations add: on a copy that has them, before the stored results are read for
+	// their facts.
+	unread := filepath.Join(t.TempDir(), "unread.db")
+	if err := old.Backup(t.Context(), unread); err != nil {
+		t.Fatal(err)
+	}
+	tables, err := openStore(unread, false, lastVersionWithoutScanFacts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tables.Close()
+	upgradeTables(t, tables)
+	answered := answers(tables)
 	before := dump(t, old)
 	_ = old.Close()
 
@@ -240,7 +251,7 @@ func TestScanFactsUpgradeKeepsEveryRowAndAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer stripped.Close()
-	for _, q := range []string{`DROP TRIGGER scan_facts_todo_add`, `DROP TABLE scan_facts_todo`, `DROP TABLE scan_profiles`, `ALTER TABLE scan_controls DROP COLUMN error_check`} {
+	for _, q := range []string{`DROP TRIGGER scan_facts_todo_add`, `DROP TABLE scan_facts_todo`, `DROP TABLE scan_profiles`, `ALTER TABLE scan_controls DROP COLUMN error_check`, `DROP TABLE waivers`} {
 		if _, err := stripped.db.Exec(q); err != nil {
 			t.Fatal(err)
 		}

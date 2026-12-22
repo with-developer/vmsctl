@@ -107,9 +107,10 @@ Names spoken between programs keep the project's old name, as [ADR 0017](adr/001
 keep it for all of 1.x: the HTTP headers `X-Hostlint-*` (the webhook's signature header among them), the signing
 domain of results and the token prefixes `hlt_ing_`, `hlt_api_` and `hlt_opr_`. They are not leftovers to be renamed.
 
-The status and the counts the read API reports are the **server's** verdict: today they are those of the result the
-host sent, and a later 1.x release may apply waivers registered on the server, so that a control a host reported as
-`FAIL` reads `WAIVED` there. `GET /api/v1/scans/{id}` always returns the document the host sent, unchanged.
+The status and the counts the read API reports are the **server's** verdict: those of the result the host sent, except
+that a control a host reported as `FAIL` or `MANUAL` reads `WAIVED` there while a
+[waiver kept by the server](fleet.md#waivers-kept-by-the-server) (since 1.2) covers it; `hostStatus` then has what the host
+reported. `GET /api/v1/scans/{id}` always returns the document the host sent, unchanged.
 
 The server's database is migrated by a newer release when it starts. Going back to an older release with the same
 database is not supported: a 1.x server refuses to start with a database that a newer release has migrated (exit 2),
