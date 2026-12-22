@@ -65,3 +65,45 @@ func TestReaderHosts(t *testing.T) {
 		})
 	}
 }
+
+// The waivers of the server come with the list, of a whole report in one answer; a server that does not know them says nothing.
+func TestReaderHostsWithWaivers(t *testing.T) {
+	for name, tc := range map[string]struct {
+		waivers bool
+		answer  string
+		query   string // of the only request
+		check   func(h Host) bool
+	}{
+		"asked for": {true, `{"total":1,"hosts":[{"id":1,"serverWaivers":[{"profile":"p","control":"C","waiver":{"source":"server","id":7,"reason":"r","expires":"2027-01-01","createdBy":{"kind":"token","id":2,"name":"kim"},"later":1}}]}]}`,
+			"limit=2000&offset=0&sort=name&waivers=true", func(h Host) bool {
+				return len(h.ServerWaivers) == 1 && h.ServerWaivers[0].Control == "C" && h.ServerWaivers[0].Waiver.ID == 7 && h.ServerWaivers[0].Waiver.CreatedBy.Name == "kim"
+			}},
+		"none":                 {true, `{"total":1,"hosts":[{"id":1,"serverWaivers":[]}]}`, "limit=2000&offset=0&sort=name&waivers=true", func(h Host) bool { return h.ServerWaivers != nil && len(h.ServerWaivers) == 0 }},
+		"a server before 1.2":  {true, `{"total":1,"hosts":[{"id":1}]}`, "limit=2000&offset=0&sort=name&waivers=true", func(h Host) bool { return h.ServerWaivers == nil }},
+		"not asked for":        {false, `{"total":1,"hosts":[{"id":1}]}`, "limit=500&offset=0&sort=name", func(h Host) bool { return h.ServerWaivers == nil }},
+		"an answer of another": {true, `{"total":1,"hosts":[{"id":1,"serverWaivers":[{"waiver":{"id":"7"}}]}]}`, "limit=2000&offset=0&sort=name&waivers=true", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var queries []string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				queries = append(queries, r.URL.RawQuery)
+				_, _ = w.Write([]byte(tc.answer))
+			}))
+			defer srv.Close()
+			r, err := NewReader(opts(srv.URL))
+			if err != nil {
+				t.Fatal(err)
+			}
+			hosts, err := r.Hosts(t.Context(), HostQuery{Waivers: tc.waivers}, 2000)
+			if len(queries) != 1 || queries[0] != tc.query {
+				t.Errorf("asked %q, want %q", queries, tc.query)
+			}
+			switch {
+			case tc.check == nil && err == nil:
+				t.Error("no error")
+			case tc.check != nil && (err != nil || len(hosts) != 1 || !tc.check(hosts[0])):
+				t.Errorf("%+v, %v", hosts, err)
+			}
+		})
+	}
+}

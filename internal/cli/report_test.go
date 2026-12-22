@@ -4,10 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"maps"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -288,6 +292,223 @@ func TestReportFromServer(t *testing.T) {
 		if code, _, _ := run(ctx, t, args...); code != ExitError {
 			t.Errorf("%s: code %d, want %d", name, code, ExitError)
 		}
+	}
+}
+
+// The data the report page shows.
+type reportPage struct {
+	Notes   []string
+	Strings []string
+	Hosts   []struct {
+		Name     string
+		Controls []struct {
+			P, C int
+			S, O string
+			SW   *struct {
+				ID   int64
+				R, B int
+				E    string
+			}
+		}
+	}
+	Profiles []struct{ Controls []struct{ ID string } }
+}
+
+func readReport(t *testing.T, page string) (data reportPage, raw string) {
+	t.Helper()
+	m := regexp.MustCompile(`(?s)<script id="report-data" type="application/json">(.*?)</script>`).FindStringSubmatch(page)
+	if m == nil {
+		t.Fatal("no data in the page")
+	}
+	if err := json.Unmarshal([]byte(m[1]), &data); err != nil {
+		t.Fatal(err)
+	}
+	return data, regexp.MustCompile(`"generated":"[^"]*"`).ReplaceAllString(m[1], "")
+}
+
+// status is what the report says of a control of a host, and by which waiver of the server.
+func (d reportPage) status(host, control string) string {
+	for _, h := range d.Hosts {
+		for _, c := range h.Controls {
+			if h.Name == host && d.Profiles[c.P].Controls[c.C].ID == control {
+				if c.SW == nil {
+					return c.S
+				}
+				return fmt.Sprintf("%s (was %s) by waiver %d until %s, %s: %s", c.S, c.O, c.SW.ID, c.SW.E, d.Strings[c.SW.B], d.Strings[c.SW.R])
+			}
+		}
+	}
+	return ""
+}
+
+// counts are the statuses of each host in the report.
+func (d reportPage) counts() map[string]map[string]int {
+	out := map[string]map[string]int{}
+	for _, h := range d.Hosts {
+		out[h.Name] = map[string]int{}
+		for _, c := range h.Controls {
+			out[h.Name][c.S]++
+		}
+	}
+	return out
+}
+
+// The report of a fleet agrees with the dashboard: the server's waivers are in it, marked as the server's, and --no-server-waivers
+// gives the report of what the hosts sent.
+func TestReportWithServerWaivers(t *testing.T) {
+	ctx := t.Context()
+	store, err := server.OpenStore(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	handler := server.New(server.Config{Store: store, Rate: 100000}).Handler()
+	// edit changes the host list on its way to the command: what an older server, or one that is not to be trusted, answers.
+	var edit func(hosts []any)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if edit == nil || r.URL.Path != "/api/v1/hosts" {
+			handler.ServeHTTP(w, r)
+			return
+		}
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, r)
+		var list map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+			t.Error(err)
+		}
+		edit(list["hosts"].([]any))
+		_ = json.NewEncoder(w).Encode(list)
+	}))
+	t.Cleanup(srv.Close)
+	credential := func(scope, name string) string {
+		tok, _, err := store.CreateCredential(ctx, scope, name, "", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tok
+	}
+	fixtures := filepath.Join("..", "output", "testdata", "report")
+	t.Setenv("VMSCTL_TOKEN", credential(server.ScopeIngest, "fleet"))
+	for _, file := range []string{"web-01.json", "db-01.json"} {
+		if code, _, stderr := run(ctx, t, "push", filepath.Join(fixtures, file), "--server", srv.URL); code != ExitOK {
+			t.Fatalf("push %s: %d %s", file, code, stderr)
+		}
+	}
+	read := credential(server.ScopeAPI, "auditor")
+	t.Setenv("VMSCTL_TOKEN", read)
+	report := func(args ...string) (reportPage, string, string) {
+		t.Helper()
+		code, stdout, stderr := run(ctx, t, append([]string{"report", "--server", srv.URL}, args...)...)
+		if code != ExitOK {
+			t.Fatalf("%v: code %d, %s", args, code, stderr)
+		}
+		data, raw := readReport(t, stdout)
+		return data, raw, stderr
+	}
+	_, before, _ := report()
+	if strings.Contains(before, `"sw"`) {
+		t.Error("a waiver of the server in the report, and the server has none")
+	}
+
+	var ids struct{ Hosts []server.HostSummary }
+	list := func(query string) {
+		t.Helper()
+		ids.Hosts = nil
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/hosts?"+query, nil)
+		req.Header.Set("Authorization", "Bearer "+read)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if err := json.Unmarshal(rec.Body.Bytes(), &ids); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list("")
+	until := time.Now().UTC().AddDate(0, 0, 30).Format(time.DateOnly)
+	kim := server.Actor{Kind: "token", ID: 9, Name: "kim"}
+	var waivers []server.NewWaiver
+	for _, h := range ids.Hosts {
+		waivers = append(waivers, server.NewWaiver{Asset: h.ID, Profile: "kisa-2026", Control: "U-07", Reason: "SEC-142 =1+1", Expires: until})
+	}
+	made, err := store.AddWaivers(ctx, kim, "test", waivers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.AddWaivers(ctx, server.ActorCLI, "cli", []server.NewWaiver{{Asset: ids.Hosts[1].ID, Profile: "kisa-2026", Control: "U-01", Reason: "a bastion", Expires: until}}); err != nil {
+		t.Fatal(err)
+	}
+
+	data, _, stderr := report()
+	if stderr != "" {
+		t.Errorf("stderr %q", stderr)
+	}
+	if want := fmt.Sprintf(`WAIVED (was MANUAL) by waiver %d until %s, the token "kim": SEC-142 =1+1`, made[0].ID, until); data.status("db-01", "U-07") != want {
+		t.Errorf("db-01 U-07 is %s, want %s", data.status("db-01", "U-07"), want)
+	}
+	if got := data.status("web-01", "U-01"); !strings.HasPrefix(got, "WAIVED (was FAIL)") || !strings.Contains(got, "the server's command line: a bastion") {
+		t.Errorf("web-01 U-01 is %s", got)
+	}
+	if got := data.status("db-01", "U-04"); got != "WAIVED" { // by the host's own file
+		t.Errorf("db-01 U-04 is %s", got)
+	}
+	if len(data.Notes) == 0 || !strings.Contains(data.Notes[0], "3 control(s) on 2 host(s) read WAIVED because of a waiver kept by the fleet server") {
+		t.Errorf("notes: %q", data.Notes)
+	}
+	list("profile=all")
+	for _, h := range ids.Hosts {
+		if got := data.counts()[h.Name]; !maps.Equal(got, h.Counts) {
+			t.Errorf("%s: the report counts %v and the server %v", h.Name, got, h.Counts)
+		}
+	}
+	if d, _, stderr := report("--profile", "kisa-2026"); d.status("web-01", "U-07") != data.status("web-01", "U-07") || stderr != "" {
+		t.Errorf("of one profile: %s, stderr %q", d.status("web-01", "U-07"), stderr)
+	}
+
+	// The hosts' own view is the report there was before the waivers.
+	if _, raw, stderr := report("--no-server-waivers"); raw != before || stderr != "" {
+		t.Errorf("--no-server-waivers: stderr %q\n%s\nwant\n%s", stderr, raw, before)
+	}
+	// So is that of a server before 1.2, which does not say what it waives: the command says so, the report does not change.
+	edit = func(hosts []any) {
+		for _, h := range hosts {
+			delete(h.(map[string]any), "serverWaivers")
+		}
+	}
+	if _, raw, stderr := report(); raw != before || !strings.Contains(stderr, "does not say which waivers it keeps") {
+		t.Errorf("an older server: stderr %q\n%s\nwant\n%s", stderr, raw, before)
+	}
+
+	// Waivers that fit nothing the hosts reported are left out and said.
+	waiver := func(control, source string, id int) any {
+		return map[string]any{"profile": "kisa-2026", "control": control, "waiver": map[string]any{"source": source, "id": id, "reason": "x\x1b[2J", "expires": until, "createdBy": map[string]any{"kind": "wizard", "name": "w"}}}
+	}
+	edit = func(hosts []any) {
+		for _, h := range hosts {
+			if h := h.(map[string]any); h["name"] == "web-01" {
+				// PASS, ERROR, NOT_APPLICABLE, unknown, of the host's file, without an ID, twice
+				h["serverWaivers"] = []any{waiver("U-02", "server", 1), waiver("U-04", "server", 2), waiver("U-06", "server", 3), waiver("U-99\x1b[2J", "server", 4),
+					waiver("U-01", "host", 5), waiver("U-01", "server", 0), waiver("U-07", "server", 7), waiver("U-07", "server", 8)}
+			}
+		}
+	}
+	data, _, stderr = report()
+	for control, want := range map[string]string{"U-02": "PASS", "U-04": "ERROR", "U-06": "NOT_APPLICABLE", "U-01": "FAIL", "U-07": "WAIVED (was MANUAL) by waiver 7 until " + until + `, : x\x1b[2J`} {
+		if got := data.status("web-01", control); got != want {
+			t.Errorf("web-01 %s is %s, want %s", control, got, want)
+		}
+	}
+	if want := `7 waiver(s) the server gives for web-01 are not applied: the host reported U-02 of kisa-2026 as PASS.`; !slices.Contains(data.Notes, want) || !strings.Contains(stderr, want) {
+		t.Errorf("notes %q, stderr %q", data.Notes, stderr)
+	}
+	if strings.Contains(stderr, "\x1b") {
+		t.Errorf("a control character reached the terminal: %q", stderr)
+	}
+
+	// Nothing the server keeps changed, and its records still check out.
+	if rep, ok, err := store.VerifyWaivers(ctx); err != nil || !ok || !rep.OK() {
+		t.Errorf("verify: %+v %v %v", rep, ok, err)
+	}
+	if code, _, stderr := run(ctx, t, "report", "--no-server-waivers", filepath.Join(fixtures, "db-01.json")); code != ExitError || !strings.Contains(stderr, "--no-server-waivers is for a report from a server") {
+		t.Errorf("on files: %d %q", code, stderr)
 	}
 }
 

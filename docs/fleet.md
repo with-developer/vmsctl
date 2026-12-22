@@ -283,7 +283,7 @@ curl --cacert tls.crt -H "Authorization: Bearer hlt_api_..." https://vmsctl.exam
 | `GET /api/v1/profiles` | The profiles of the latest scans with the number of hosts of each (`hosts`, images included), the one most hosts use (`default`; images count only when no host has a result), and their titles; for each, `fleet` (on the hosts, not the images: hosts, hosts with a failing control, status counts and pass rate) and, for a built-in profile, its titles, how many controls it maps and how many the standard has (`standardControls`, for a profile that maps only some) |
 | `GET /api/v1/trend` | The fleet over the last days, one point a day, oldest first: hosts, hosts with a failing control, counts and pass rate as of that day, and `worse` and `fixed`: the controls that got worse or were fixed in the scans received that day, each against its host's previous scan (`?days=30`, 1 to 90). It is computed from the scans that are stored, so `server prune` changes the days it covers, and is served again for 30 seconds |
 | `GET /api/v1/overview` | Hosts, hosts with a failing control, stale hosts, counts, the failing controls ranked by severity times hosts with the `gain` in pass rate (percentage points) of fixing each, recent regressions and recent fixes (`?staleDays=7`) |
-| `GET /api/v1/hosts` | The hosts with the counts and score of their latest scan (`?q=`, `?status=failing\|stale`, `?sort=name\|score\|last`, `?limit=`, `?offset=`, `?format=csv`, `?kind=image` for the images, `?label=env%3Dprod` for the hosts with a label; the dashboard filters by a clicked label); each host also has its `os`, `labels` (what its latest result says, bounded), `agentOnline` and a `trend` of the pass rate of its latest scans |
+| `GET /api/v1/hosts` | The hosts with the counts and score of their latest scan (`?q=`, `?status=failing\|stale`, `?sort=name\|score\|last`, `?limit=`, `?offset=`, `?format=csv`, `?kind=image` for the images, `?label=env%3Dprod` for the hosts with a label; the dashboard filters by a clicked label); each host also has its `os`, `labels` (what its latest result says, bounded), `agentOnline` and a `trend` of the pass rate of its latest scans. The sheet (`?format=csv`) ends with `waived_on_server`: how many of the `WAIVED` are because of a [waiver kept by the server](#waivers-kept-by-the-server). With `?waivers=true` (since 1.2), each host has `serverWaivers` instead of the trend: the `profile` and `control` of each control of its latest scan, of any profile, that such a waiver covers now, with the `waiver`; a page then has up to 2,000 hosts (`?limit=`), so that the hosts and their waivers are of one moment |
 | `GET /api/v1/controls`, `GET /api/v1/controls/PROFILE/ID` | Every control with the status counts of the latest scans (and its `area`, for a built-in profile); one control with its hosts (each with its latest scan, `scanId`, and for a failing host `failingSince`, the first scan of the run of scans that fail it, and for a built-in control `failingChecks`, its checks that fail there), `checkFails` (on how many of the hosts that fail it each of its checks fails too, run with the control's own parameters; for a policy pack's control, whose checks the server does not know, every check that fails on those hosts), and what it checks and how to fix it; `GET /api/v1/controls/PROFILE/ID/info` is the last part alone (404 for a control the server has no rules for). The dashboard shows the fix of a built-in check from these, never from a host's result, so a host cannot change what the dashboard tells people to do ([ADR 0018](adr/0018-fix-text-comes-from-the-rules.md)); the titles and the severity of a built-in control are the server's too ([ADR 0022](adr/0022-built-in-titles-come-from-the-rules.md)) |
 | `GET /api/v1/checks?ids=ID,ID` | The rules of built-in checks (what each looks at and how to fix it), up to 50 IDs; an ID the server has no rule for is left out. The dashboard shows these for a built-in check that a policy pack's control maps ([ADR 0021](adr/0021-built-in-checks-under-a-pack-control.md)) |
 | `GET /api/v1/remediation?format=csv` | The remediation page's work as a sheet: a row for each control that fails on a host, the controls in the order to fix them and each one's hosts longest failing first, with since when, the control's checks that fail on that host and how to fix them, from the server's rules (all the control's checks when none of the host's matches the control's own parameters; empty for a policy pack's control, whose checks the server does not know). `?lang=ko` for Korean, `?severity=` and `?area=` as on the page, which offers it |
@@ -310,9 +310,14 @@ controls only, and leaves out the hosts whose latest result has none. The report
 that could not be read, the hosts without the profile) and the hosts that have not reported for `--stale-days` (7). The
 results are read on the machine that makes the report and checked there as result files are, with that vmsctl's rules
 for fix text, titles and severity (ADR 0018, 0022); the server does no more than answer the read API. A fleet of more
-than 2,000 matching hosts is refused (narrow it with `--label`), and so is a list that changes while it is read. The
-report is made of what the hosts reported: it does not apply the waivers kept by the server yet, so a control that reads
-`WAIVED` in the dashboard because of one is `FAIL` or `MANUAL` in the report.
+than 2,000 matching hosts is refused (narrow it with `--label`), and so is a list that changes while it is read.
+
+The report agrees with the dashboard (since 1.2): a control that a [waiver kept by the server](#waivers-kept-by-the-server) covers
+is `WAIVED` in it. The server says which waivers are in force on each result, and the command applies them only where the result
+says `FAIL` or `MANUAL`. Each is marked *Waived on the server*, with its ID, reason, last day, who made it and what the host
+reported, so that nobody takes it for part of the result the host sent (and may have signed); a note at the top counts them.
+`--no-server-waivers` leaves them out, for a report of what the hosts themselves reported. A server older than 1.2 does not say which waivers it keeps
+(it keeps none): the command says so on standard error, and the report has what the hosts reported.
 
 ### Dashboard sessions
 
@@ -395,14 +400,14 @@ curl --cacert tls.crt -H "Authorization: Bearer hlt_adm_..." -H "Content-Type: a
   unnoticed.
 - A request makes at most 5,000 waivers and has at most 4 MiB, and a token may send 60 a minute (`--rate`).
 
-**What changes, and what does not.** The current pages (the overview, hosts, controls, matrix, remediation) and their
-sheets follow a waiver at once, when it is made, revoked or over. A control it covers has two more fields in
+**What changes, and what does not.** The current pages (the overview, hosts, controls, matrix, remediation), their
+sheets and `vmsctl report --server` follow a waiver at once, when it is made, revoked or over. A control it covers has two more fields in
 `GET /api/v1/hosts/ID` and `GET /api/v1/controls/PROFILE/ID`: `hostStatus`, what the host reported, and `waiver`, with `source: "server"`, its ID, reason, last
 day and who made it. A control waived by the host's own `vmsctl.yaml` has `waiver` with `source: "host"`, and a server waiver adds nothing
 to it. A control that a waiver could be made for has `waivable`: the `revision` (and `digest`) to send with it. In `GET /api/v1/matrix`, `waivedOnServer` of
 a host has the columns that read `WAIVED` because of the server. The past stays as it was: each scan of a host's history, and each regression or fix, is judged by the waivers in force when
 the scan arrived, and each point of the trend by those of that moment. "Failing since" counts what the host reported. The stored
-results never change, nothing is sent to a host, and `vmsctl scan` there still says `FAIL`.
+results (and their sheet, `GET /api/v1/scans/ID?format=csv`) never change, nothing is sent to a host, and `vmsctl scan` there still says `FAIL`.
 
 **Trace.** Making and revoking a waiver are rows of the audit table with the digest of what the waiver says, the token (its ID and name) and
 the address it came from, and

@@ -218,6 +218,82 @@ func TestReadResultRejects(t *testing.T) {
 	}
 }
 
+// A waiver of the server covers what the host reported as FAIL or MANUAL and nothing else, whatever the server says, and the report
+// tells it apart from what the host sent.
+func TestReportWaivedOnServer(t *testing.T) {
+	input := func(status engine.Status) ReportInput {
+		return ReportInput{Name: "h", Result: &engine.Result{
+			Host:     engine.HostInfo{Hostname: "h"},
+			Profiles: []engine.ProfileInfo{{ID: "p", Revision: 1}},
+			Controls: []engine.ControlResult{{Profile: "p", ID: "C-1", Status: status, Severity: engine.SeverityHigh, Reason: "found"}, {Profile: "p", ID: "C-2", Status: engine.StatusFail, Severity: engine.SeverityHigh}},
+		}}
+	}
+	good := ServerWaiver{Profile: "p", Control: "C-1", ID: 7, Reason: "SEC-142", Expires: "2027-03-31", By: "kim"}
+	for _, status := range engine.Statuses() {
+		in := input(status)
+		err := in.WaiveOnServer(good)
+		data, berr := buildReport([]ReportInput{in}, reportOpts)
+		if berr != nil {
+			t.Fatal(berr)
+		}
+		c, other := data.Hosts[0].Controls[0], data.Hosts[0].Controls[1]
+		if covered := status == engine.StatusFail || status == engine.StatusManual; covered {
+			if err != nil || c.Status != engine.StatusWaived || c.Original != status || c.Server == nil || c.Server.ID != 7 || c.Server.Expires != "2027-03-31" ||
+				data.Strings[c.Server.Reason] != "SEC-142" || data.Strings[c.Server.By] != "kim" || data.Strings[c.Reason] != "found" || c.Waiver != nil {
+				t.Errorf("%s: %v, %+v", status, err, c)
+			}
+			if len(data.Notes) != 1 || !strings.Contains(data.Notes[0], "1 control(s) on 1 host(s) read WAIVED because of a waiver kept by the fleet server") {
+				t.Errorf("%s: notes %q", status, data.Notes)
+			}
+		} else if err == nil || c.Status != status || c.Server != nil || c.Original != "" || len(data.Notes) != 0 {
+			t.Errorf("%s: %v, %+v, notes %q", status, err, c, data.Notes)
+		}
+		if in.Result.Controls[0].Status != status || other.Status != engine.StatusFail || other.Server != nil {
+			t.Errorf("%s: the host's own result, or another control, changed", status)
+		}
+	}
+	for name, edit := range map[string]func(w *ServerWaiver){
+		"another control":   func(w *ServerWaiver) { w.Control = "C-9" },
+		"another profile":   func(w *ServerWaiver) { w.Profile = "q" },
+		"no ID":             func(w *ServerWaiver) { w.ID = 0 },
+		"no reason":         func(w *ServerWaiver) { w.Reason = " \n\t" },
+		"no last day":       func(w *ServerWaiver) { w.Expires = "" },
+		"a day that is not": func(w *ServerWaiver) { w.Expires = "2027-02-30" },
+		"a time":            func(w *ServerWaiver) { w.Expires = "2027-03-31T00:00:00Z" },
+	} {
+		in, w := input(engine.StatusFail), good
+		edit(&w)
+		if err := in.WaiveOnServer(w); err == nil || len(in.waived) != 0 {
+			t.Errorf("%s: applied", name)
+		}
+	}
+	in := input(engine.StatusFail)
+	if err := in.WaiveOnServer(good); err != nil {
+		t.Fatal(err)
+	}
+	if err := in.WaiveOnServer(good); err == nil {
+		t.Error("two waivers for one control")
+	}
+	// The server's text cannot end the page's data element, hide in control characters or fill the page.
+	in = input(engine.StatusFail)
+	hostile := good
+	hostile.Reason, hostile.By = "a\u202eb\x1b[2J\nc </script><script>alert(1)</script>"+strings.Repeat("x", 5000), strings.Repeat("관", 5000)
+	if err := in.WaiveOnServer(hostile); err != nil {
+		t.Fatal(err)
+	}
+	got := in.waived[controlKey{"p", "C-1"}]
+	if !strings.HasPrefix(got.Reason, `a\u202eb\x1b[2J c </script>`) || len([]rune(got.Reason)) != maxWaiverReason+1 || got.By != strings.Repeat("관", maxWaiverBy)+"…" {
+		t.Errorf("the reason %.80q (%d), by %.20q (%d)", got.Reason, len(got.Reason), got.By, len(got.By))
+	}
+	var page bytes.Buffer
+	if err := WriteReport(&page, []ReportInput{in}, reportOpts); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(page.String(), "<script>alert") {
+		t.Error("the reason reached the page unescaped")
+	}
+}
+
 func TestReportNeedsResults(t *testing.T) {
 	if err := WriteReport(&bytes.Buffer{}, nil, reportOpts); err == nil {
 		t.Error("a report without results was written")

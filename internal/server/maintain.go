@@ -176,7 +176,7 @@ func (s *Store) DeleteHost(ctx context.Context, id int64) (bool, error) {
 // HostList is the hosts and images of the database as `vmsctl server host list` shows them, without the counts of their results: the
 // command reads the database of an earlier release too, which has no waivers to count with.
 func (s *Store) HostList(ctx context.Context) ([]HostSummary, error) {
-	return s.hostRows(ctx, "", 0, kindAny)
+	return s.hostRows(ctx, s.db, "", 0, kindAny)
 }
 
 // SignatureReport is what VerifySignatures found.
