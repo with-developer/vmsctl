@@ -101,13 +101,20 @@ Fixes: a sysctl parameter that a hidden file in a sysctl.d directory changes is 
 since systemd-sysctl skips such files and procps reads them (it could PASS before); and a stop of the fleet server
 ends the agents' long polls at once, so it no longer waits out its grace and exits with an error.
 
+## v1.2.0
+
+Waivers kept by the fleet server ([ADR 0023](adr/0023-waivers-on-the-server.md)): made and revoked in the dashboard, over the
+API with an `admin` token, or on the server's command line; followed by the webhook, the CSV sheets and
+`vmsctl report --server`. The dashboard's `vmsctl.yaml` waiver (v1.0.0) stays, also as the export of a server waiver.
+Fixes: a sysctl parameter that `systemd-sysctl` and `sysctl --system` set differently on a mounted root is left undecided,
+and `vmsctl report` shows how to fix a failed check.
+
 ## Next
 
-Candidates for 1.2:
+- The dashboard: a review of every page, then either step-by-step fixes or a redesign (#520).
 
-- Waivers stored on the server and managed in the dashboard ([ADR 0023](adr/0023-waivers-on-the-server.md)). On `main`: the store and
-  its command line, the API with an admin token, the webhook event, the dashboard, the CSV sheets and `vmsctl report --server`: complete. The
-  dashboard's `vmsctl.yaml` waiver (v1.0.0) stays, also as the export of a server waiver.
+Candidates for a later 1.x:
+
 - PostgreSQL as an option.
 - Roles beyond viewer, operator and admin, and OIDC inside vmsctl: not now ([ADR 0015](adr/0015-dashboard-sign-in.md); an
   authenticating proxy works today).
