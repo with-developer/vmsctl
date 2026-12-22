@@ -139,6 +139,9 @@ function Heatmap({ matrix, filters }: { matrix: Matrix; filters: Filters }) {
 
   // each status letter in words once, not once a cell
   const words = useMemo(() => Object.fromEntries(Object.keys(LETTER).map((l) => [l, statusText(l, t)])), [t]);
+  // a WAIVED cell says where its waiver is
+  const waived = useMemo(() => ({ host: `${words.W} (${t("swaiver.source.host")})`, server: `${words.W} (${t("swaiver.source.server")})` }), [words, t]);
+  const cellText = (h: MatrixHost, i: number) => (h.statuses[i] === "W" ? waived[h.waivedOnServer?.includes(i) ? "server" : "host"] : (words[h.statuses[i]] ?? words["-"]));
 
   // the explanation of a cell, under the pointer or the focus
   function showTip(target: EventTarget | null) {
@@ -147,7 +150,7 @@ function Heatmap({ matrix, filters }: { matrix: Matrix; filters: Filters }) {
     const h = hosts[Number(cell.dataset.r)];
     const c = matrix.controls[Number(cell.dataset.c)];
     const rect = cell.getBoundingClientRect();
-    setTip({ x: rect.left + rect.width / 2, y: rect.top, text: `${h.name} · ${c.id} ${ctitle(c, lang)} · ${words[h.statuses[Number(cell.dataset.c)]] ?? words["-"]}` });
+    setTip({ x: rect.left + rect.width / 2, y: rect.top, text: `${h.name} · ${c.id} ${ctitle(c, lang)} · ${cellText(h, Number(cell.dataset.c))}` });
   }
   // The tip is fixed on the screen: a scroll (of the matrix, by the keyboard's moves too, or of the page) takes it back to the
   // focused cell, or away when the pointer put it there.
@@ -263,7 +266,7 @@ function Heatmap({ matrix, filters }: { matrix: Matrix; filters: Filters }) {
                       className={`cell m-${h.statuses[i]}`}
                       role="gridcell"
                       tabIndex={stop(r + 1, k + 1)}
-                      aria-label={`${h.name}, ${c.id}, ${words[h.statuses[i]] ?? words["-"]}`}
+                      aria-label={`${h.name}, ${c.id}, ${cellText(h, i)}`}
                     />
                   ))}
                 </tr>

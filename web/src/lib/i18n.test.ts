@@ -5,7 +5,7 @@ describe("i18n", () => {
   it("fills slots and falls back to the key", () => {
     expect(translate("en", "overview.stale", 7)).toBe("Hosts not reporting for 7 days");
     expect(translate("ko", "ago.hours", 3)).toBe("3시간 전");
-    expect(translate("en", "host.waived", { reason: "legacy", expires: "2027-01-01" })).toBe("Waived: legacy (until 2027-01-01)");
+    expect(translate("en", "host.waived", { reason: "legacy", expires: "2027-01-01" })).toBe("Waived on the host (vmsctl.yaml): legacy (until 2027-01-01)");
     expect(translate("en", "no.such.key")).toBe("no.such.key");
   });
   it("uses the singular for exactly one in English", () => {
@@ -25,6 +25,12 @@ describe("i18n", () => {
   it("tells a read token how to get the scan button", () => {
     // The button shows only to an operator token: the hint in its place says how to get one.
     for (const lang of ["en", "ko"] as const) expect(translate(lang, "scan.hint")).toContain("--scope operator");
+  });
+  it("says at sign-in which token does what, and how to get one that makes waivers", () => {
+    for (const lang of ["en", "ko"] as const) {
+      for (const scope of ["api", "operator", "admin"]) expect(translate(lang, "login.help")).toContain(`--scope ${scope}`);
+      expect(translate(lang, "waivers.howToken")).toContain("--scope admin");
+    }
   });
   it("names the other language for the language button", () => {
     expect(otherLang("en")).toBe("ko");

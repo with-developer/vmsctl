@@ -100,9 +100,10 @@ reported as `WAIVED` with the reason, and keeps its original status and evidence
 The [dashboard](fleet.md#dashboard) writes control waivers for you. Open a failing control on a host's page (or a control's page,
 for every host that fails it), click *Write a waiver*, give the reason and the last day, and copy the waiver it shows into this
 file. It takes the profile revision, and a pack profile's digest, from each host's latest result, writes one waiver for each
-revision, and limits each to its hosts by name, with any glob characters in a name escaped. The dashboard saves nothing and
+revision, and limits each to its hosts by name, with any glob characters in a name escaped. This saves nothing on the server and
 changes nothing on the hosts: the waiver applies from the next scan that reads the file. Host names are what the hosts
-reported, so read the waiver before you paste it.
+reported, so read the waiver before you paste it. To accept a finding for the whole team without a file on the host, use a
+[waiver kept by the server](fleet.md#waivers-kept-by-the-server); the dashboard writes one of those out for this file too.
 
 ## Attestations
 

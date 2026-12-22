@@ -416,14 +416,17 @@ func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleWaivers lists the waivers the server keeps, with the state of each now (ADR 0023): who accepted what is visible to everyone
-// who reads the fleet. ?state= is one of WaiverStates, ?host= the number of a host or an image, ?batch= the waivers of one action.
+// who reads the fleet. ?state= is one or more of WaiverStates and WaiverEnding (with commas between them), ?host= the number of a host or an image, ?batch= the waivers of one action.
 // Unlike the pages of controls, it lists every profile's.
 func (s *Server) handleWaivers(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	f := WaiverFilter{State: q.Get("state"), Batch: q.Get("batch"), Limit: 100}
-	if f.State != "" && !slices.Contains(WaiverStates, f.State) {
-		writeError(w, http.StatusBadRequest, "state is "+strings.Join(WaiverStates, ", "))
-		return
+	f := WaiverFilter{Batch: q.Get("batch"), Limit: 100}
+	if v := q.Get("state"); v != "" {
+		f.States = strings.Split(v, ",")
+		if known := append([]string{WaiverEnding}, WaiverStates...); slices.ContainsFunc(f.States, func(st string) bool { return !slices.Contains(known, st) }) {
+			writeError(w, http.StatusBadRequest, "state is "+strings.Join(known, ", ")+", or several of them with commas")
+			return
+		}
 	}
 	if v := q.Get("host"); v != "" {
 		id, err := strconv.ParseInt(v, 10, 64)
@@ -447,12 +450,16 @@ func (s *Server) handleWaivers(w http.ResponseWriter, r *http.Request) {
 		f.Limit = 100
 	}
 	f.Limit = min(f.Limit, 500)
-	list, total, err := s.cfg.Store.Waivers(r.Context(), f)
+	list, err := s.cfg.Store.Waivers(r.Context(), f)
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"waivers": list, "total": total})
+	for i := range list.Waivers {
+		l := &list.Waivers[i]
+		s.describe(l.Profile, l.Control, &l.Title, &l.TitleKo, &l.Severity)
+	}
+	writeJSON(w, http.StatusOK, list)
 }
 
 // secureCookie reports whether the session cookie gets the Secure attribute: when the

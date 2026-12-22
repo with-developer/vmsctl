@@ -70,9 +70,12 @@ func (f *apiFixture) currentVerdicts(t *testing.T, profile string) map[string]st
 	f.json(t, "/api/v1/matrix?"+q, &m)
 	out := map[string]string{}
 	fleet, perControl, perHost, failing := Counts{}, map[string]Counts{}, map[string]Counts{}, 0
-	fails := map[string]bool{}
+	fails, onServer := map[string]bool{}, map[string]bool{}
 	for _, h := range m.Hosts {
 		perHost[h.Name] = Counts{}
+		for _, i := range h.WaivedOnServer {
+			onServer[h.Name+" "+m.Controls[i].ID] = true
+		}
 		for i, c := range m.Controls {
 			st := letters[h.Statuses[i]]
 			if st == "" {
@@ -144,6 +147,11 @@ func (f *apiFixture) currentVerdicts(t *testing.T, profile string) map[string]st
 				t.Errorf("the page of %s: %s is %s, and in the matrix %s", h.Name, c.ID, c.Status, out[h.Name+" "+c.ID])
 			}
 			checkWaivedBy(t, h.Name+" "+c.ID, c.Status, c.WaivedBy)
+			if h.Kind != kindImage {
+				if got, want := onServer[h.Name+" "+c.ID], c.Waiver != nil && c.Waiver.Source == "server"; got != want {
+					t.Errorf("the matrix says of %s %s that the server waives it: %v, want %v", h.Name, c.ID, got, want)
+				}
+			}
 		}
 	}
 	var failingHosts struct{ Hosts []HostSummary }
@@ -203,6 +211,10 @@ func (f *apiFixture) currentVerdicts(t *testing.T, profile string) map[string]st
 // checkWaivedBy checks that a WAIVED control says where its waiver is, and any other control nothing.
 func checkWaivedBy(t *testing.T, what, status string, w WaivedBy) {
 	t.Helper()
+	if w.Waivable != nil && status != "FAIL" && status != "MANUAL" && (status != "WAIVED" || w.Waiver == nil || w.Waiver.Source != "host") {
+		t.Errorf("%s is %s and may be waived: %+v", what, status, w)
+	}
+	w.Waivable = nil // TestWaivableIsWhatTheServerAccepts
 	switch {
 	case status != "WAIVED" && w != (WaivedBy{}):
 		t.Errorf("%s is %s and has a waiver: %+v", what, status, w)
@@ -298,8 +310,8 @@ func TestWaiverCoversOnlyWhatItWasMadeFor(t *testing.T) {
 				t.Errorf("%v\nwant %v", got, want)
 			}
 			// The list says the same: a waiver that covers nothing does not apply.
-			list, _, err := store.Waivers(t.Context(), WaiverFilter{})
-			if err != nil || len(list) != 1 || list[0].Applies != tc.covered {
+			list, err := store.Waivers(t.Context(), WaiverFilter{})
+			if err != nil || len(list.Waivers) != 1 || list.Waivers[0].Applies != tc.covered {
 				t.Errorf("listed: %+v %v", list, err)
 			}
 		})
@@ -415,8 +427,29 @@ func TestWaiverBesideTheHostsOwn(t *testing.T) {
 		}
 		return ""
 	}
+	// The list offers to put another waiver in place of one only where the server would take it.
+	replaceable := func(id int64, want bool) {
+		t.Helper()
+		var list WaiverList
+		f.json(t, "/api/v1/waivers", &list)
+		i := slices.IndexFunc(list.Waivers, func(l ListedWaiver) bool { return l.ID == id })
+		if got := list.Waivers[i].Waivable != nil; got != want {
+			t.Errorf("replacing waiver %d is offered: %v, want %v", id, got, want)
+		}
+		if want {
+			return
+		}
+		if _, err := f.store.AddWaivers(t.Context(), ActorCLI, "cli", []NewWaiver{{Replaces: id, Expires: f.until(5)}}); err == nil {
+			t.Errorf("waiver %d was not to be replaced", id)
+		}
+	}
 	send("waived-by-the-host", "WAIVED")
+	over := f.waive(t, "db-01", "U-04", f.until(0))
+	f.clock = f.clock.Add(24 * time.Hour)
+	replaceable(over.ID, true)
 	w := f.waive(t, "db-01", "U-04", f.until(30))
+	replaceable(over.ID, false) // the host waives the control itself, so that w covers nothing now: it is in force all the same
+	replaceable(w.ID, true)
 	if got := source(); got != "WAIVED host" {
 		t.Errorf("U-04 is %s", got)
 	}
@@ -430,6 +463,7 @@ func TestWaiverBesideTheHostsOwn(t *testing.T) {
 	if got := source(); got != "" {
 		t.Errorf("revoked, U-04 is %s", got)
 	}
+	replaceable(over.ID, true)
 }
 
 // history is every answer about the past: each host's scans, the stored results and their comparison, the regressions and the points
@@ -715,6 +749,51 @@ func TestAddWaiverRefusals(t *testing.T) {
 	}
 }
 
+// An answer offers a waiver exactly where the server makes one, with what the request has to say; a later result refuses it.
+func TestWaivableIsWhatTheServerAccepts(t *testing.T) {
+	f := waiverFixture(t)
+	doc := factsDoc(t, "packed-01", func(doc map[string]any) {
+		doc["scan"].(map[string]any)["packs"] = []any{onePack("acme", "1.2.0", goodDigest)}
+		namePackProfile(doc, packProfile)
+		firstOf(doc, "controls")["profile"] = packProfile
+	})
+	if code, out := post(t, f.srv, token(t, f.store, ScopeIngest, ""), doc); code != http.StatusCreated {
+		t.Fatalf("%d %v", code, out)
+	}
+	offered := 0
+	for _, host := range []string{"web-01", "db-01", "packed-01"} {
+		id := hostRow(t, f.store, host)
+		var d HostDetail
+		f.json(t, fmt.Sprintf("/api/v1/hosts/%d?profile=all", id), &d)
+		for _, c := range d.Controls {
+			var page struct{ Control ControlDetail }
+			f.json(t, "/api/v1/controls/"+c.Profile+"/"+c.ID, &page)
+			i := slices.IndexFunc(page.Control.Hosts, func(h ControlHost) bool { return h.HostID == id })
+			if !reflect.DeepEqual(page.Control.Hosts[i].Waivable, c.Waivable) {
+				t.Errorf("%s %s: the page of the control offers %+v, the page of the host %+v", host, c.ID, page.Control.Hosts[i].Waivable, c.Waivable)
+			}
+			ask := NewWaiver{Asset: id, Profile: c.Profile, Control: c.ID, Reason: "x", Expires: f.until(5)}
+			if c.Waivable != nil {
+				offered++
+				ask.Revision, ask.Digest = c.Waivable.Revision, c.Waivable.Digest
+				if ask.Revision < 1 || (ask.Digest != "") != (c.Profile == packProfile) {
+					t.Errorf("%s %s: %+v", host, c.ID, c.Waivable)
+				}
+			}
+			made, err := f.store.AddWaivers(t.Context(), ActorCLI, "cli", []NewWaiver{ask})
+			if (err == nil) != (c.Waivable != nil) {
+				t.Errorf("%s %s (%s) is offered: %v, and the server says %v", host, c.ID, c.Status, c.Waivable != nil, err)
+			}
+			if err == nil {
+				f.revoke(t, made[0].ID)
+			}
+		}
+	}
+	if offered < 5 {
+		t.Errorf("only %d controls were offered", offered)
+	}
+}
+
 // Waivers made together are revoked together; a waiver is revoked once, for a reason.
 func TestWaiverBatchAndRevocation(t *testing.T) {
 	f := waiverFixture(t)
@@ -924,8 +1003,8 @@ func TestDeletingAHostRevokesItsWaivers(t *testing.T) {
 	f.waive(t, "web-01", "U-01", f.until(30))
 	f.waive(t, "db-01", "U-08", f.until(30))
 	deleteHost(t, f.store, hostRow(t, f.store, "web-01"))
-	list, _, err := f.store.Waivers(t.Context(), WaiverFilter{State: WaiverRevoked})
-	if err != nil || len(list) != 1 || list[0].Asset.Name != "web-01" || list[0].RevokeReason != "host deleted" || list[0].HostStatus != "" {
+	list, err := f.store.Waivers(t.Context(), WaiverFilter{States: []string{WaiverRevoked}})
+	if err != nil || len(list.Waivers) != 1 || list.Waivers[0].Asset.Name != "web-01" || list.Waivers[0].RevokeReason != "host deleted" || list.Waivers[0].HostStatus != "" || list.Waivers[0].Waivable != nil {
 		t.Errorf("%+v %v", list, err)
 	}
 	if rep := verifyWaivers(t, f.store); !rep.OK() || rep.Waivers != 2 {
@@ -980,11 +1059,11 @@ func TestTakingAHostIDEndsTheWaivers(t *testing.T) {
 	if rep := verifyWaivers(t, f.store); !rep.OK() {
 		t.Errorf("verify: %+v", rep)
 	}
-	list, _, err := f.store.Waivers(t.Context(), WaiverFilter{})
-	if err != nil || len(list) != 2 {
+	list, err := f.store.Waivers(t.Context(), WaiverFilter{})
+	if err != nil || len(list.Waivers) != 2 {
 		t.Fatalf("%+v %v", list, err)
 	}
-	for _, l := range list {
+	for _, l := range list.Waivers {
 		want := map[int64]string{ended.ID: WaiverExpired, w.ID: WaiverRevoked}[l.ID]
 		if l.State != want || l.RevokedBy == nil || l.RevokedBy.Kind != "server" {
 			t.Errorf("waiver %d is %s, want %s: %+v", l.ID, l.State, want, l.Waiver)
@@ -998,7 +1077,7 @@ func TestWaiversAPI(t *testing.T) {
 		Waivers []ListedWaiver `json:"waivers"`
 		Total   int            `json:"total"`
 	}
-	if code, body := f.get(t, f.api, "/api/v1/waivers"); code != http.StatusOK || string(body) != `{"total":0,"waivers":[]}`+"\n" {
+	if code, body := f.get(t, f.api, "/api/v1/waivers"); code != http.StatusOK || string(body) != `{"waivers":[],"total":0,"counts":{"active":0,"ending":0,"expired":0,"revoked":0,"stale":0}}`+"\n" {
 		t.Errorf("none: %d %q", code, body)
 	}
 	for _, tok := range []string{"", token(t, f.store, ScopeIngest, "")} {
@@ -1031,6 +1110,8 @@ func TestWaiversAPI(t *testing.T) {
 		{"?state=stale", fmt.Sprintf("%d stale", long.ID), 1},
 		{"?state=expired", fmt.Sprintf("%d expired", short.ID), 1},
 		{"?state=revoked", fmt.Sprintf("%d revoked", gone.ID), 1},
+		{"?state=expired,revoked", fmt.Sprintf("%d expired, %d revoked", short.ID, gone.ID), 2},
+		{"?state=ending", fmt.Sprintf("%d active", soon.ID), 1},
 		{fmt.Sprintf("?host=%d", long.Asset.ID), fmt.Sprintf("%d stale, %d revoked", long.ID, gone.ID), 2},
 		{"?batch=" + soon.Batch, fmt.Sprintf("%d active", soon.ID), 1},
 		{"?limit=1&offset=1", fmt.Sprintf("%d stale", long.ID), 4},
@@ -1049,7 +1130,48 @@ func TestWaiversAPI(t *testing.T) {
 			t.Errorf("%q: %s (%d), want %s (%d)", tc.query, s, got.Total, tc.want, tc.total)
 		}
 	}
-	for _, q := range []string{"?state=over", "?host=web-01", "?host=0", "?limit=x", "?offset=-1"} {
+	// What the page says of each: the control, whether it ends soon, what may replace it, and the size of its batch.
+	f.clock = f.clock.Add(-24 * time.Hour)
+	batch, err := f.store.AddWaivers(t.Context(), ActorCLI, "cli", []NewWaiver{
+		{Asset: long.Asset.ID, Profile: kisa, Control: "U-08", Reason: "x", Expires: f.until(0)}, {Asset: soon.Asset.ID, Profile: kisa, Control: "U-07", Reason: "x", Expires: f.until(16), Replaces: short.ID},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.clock = f.clock.Add(24 * time.Hour)
+	var page WaiverList
+	f.json(t, "/api/v1/waivers", &page)
+	if want := map[string]int{"active": 2, "ending": 1, "stale": 1, "expired": 1, "revoked": 2}; !maps.Equal(page.Counts, want) {
+		t.Errorf("counts: %v, want %v", page.Counts, want)
+	}
+	f.json(t, "/api/v1/waivers?state=stale", &got)
+	if !maps.Equal(page.Counts, map[string]int{"active": 2, "ending": 1, "stale": 1, "expired": 1, "revoked": 2}) || page.Total != 6 {
+		t.Errorf("the filter by state changes the counts: %v", page.Counts)
+	}
+	about := map[int64]string{}
+	for _, l := range page.Waivers {
+		revision := int64(0)
+		if l.Waivable != nil {
+			revision = l.Waivable.Revision
+		}
+		about[l.ID] = fmt.Sprintf("%s ending:%v replace:%d batch:%d/%d", l.HostStatus, l.Ending, revision, l.BatchInForce, l.BatchSize)
+		if l.Title == "" || l.Severity == "" {
+			t.Errorf("waiver %d has no title or severity: %+v", l.ID, l)
+		}
+	}
+	for id, want := range map[int64]string{
+		soon.ID:     "FAIL ending:true replace:1 batch:1/1",
+		long.ID:     "MANUAL ending:false replace:3 batch:1/1", // for the revision of the latest result
+		gone.ID:     "FAIL ending:false replace:0 batch:0/1",
+		short.ID:    "MANUAL ending:false replace:0 batch:0/1", // replaced
+		batch[0].ID: "FAIL ending:false replace:3 batch:1/2",   // ended by itself: it may be renewed
+		batch[1].ID: "MANUAL ending:false replace:1 batch:1/2",
+	} {
+		if about[id] != want {
+			t.Errorf("waiver %d: %s, want %s", id, about[id], want)
+		}
+	}
+	for _, q := range []string{"?state=over", "?state=active,over", "?state=active,", "?host=web-01", "?host=0", "?limit=x", "?offset=-1"} {
 		if code, _ := f.get(t, f.api, "/api/v1/waivers"+q); code != http.StatusBadRequest {
 			t.Errorf("%s: %d", q, code)
 		}
@@ -1487,7 +1609,7 @@ func TestVerifyWaiversOfAnOlderDatabase(t *testing.T) {
 	if rep, ok, err := ro.VerifyWaivers(t.Context()); err != nil || ok || !rep.OK() {
 		t.Errorf("%+v %v %v", rep, ok, err)
 	}
-	if _, _, err := ro.Waivers(t.Context(), WaiverFilter{}); err == nil || errors.Is(err, ErrNotFound) {
+	if _, err := ro.Waivers(t.Context(), WaiverFilter{}); err == nil || errors.Is(err, ErrNotFound) {
 		t.Errorf("listed: %v", err)
 	}
 }

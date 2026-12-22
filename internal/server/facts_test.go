@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -257,8 +258,13 @@ func TestScanFactsUpgradeKeepsEveryRowAndAnswer(t *testing.T) {
 		}
 	}
 	compareDumps(t, before, dump(t, stripped, "credentials")) // rebuilt by 0014
+	// Whether a control may be waived is one of the facts: only it is new in the answers.
+	waivable := regexp.MustCompile(`,"waivable":\{"revision":\d+\}`)
 	for p, got := range answers(store) {
-		if got != answered[p] {
+		if waivable.MatchString(answered[p]) {
+			t.Errorf("%s offers a waiver for a result that was not read: %s", p, answered[p])
+		}
+		if got = waivable.ReplaceAllString(got, ""); got != answered[p] {
 			t.Errorf("%s answers differently after the upgrade:\nbefore %s\nafter  %s", p, answered[p], got)
 		}
 	}

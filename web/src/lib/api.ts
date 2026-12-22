@@ -1,6 +1,6 @@
 import { DemoError, demoRequest } from "./demoApi";
 import type { Translate } from "./i18n";
-import type { CheckInfo, AgentInfo, ControlDetail, ControlInfo, ControlSummary, Diff, HostDetail, HostSummary, Matrix, Overview, ProfileList, ScanDoc, ScanJob, TrendPoint } from "./types";
+import type { CheckInfo, AgentInfo, ControlDetail, ControlInfo, ControlSummary, Diff, HostDetail, HostSummary, Matrix, NewWaiver, Overview, ProfileList, ScanDoc, ScanJob, Session, TrendPoint, Waiver, WaiverList } from "./types";
 
 /** A failed request: the server's status and message, or status 0 when the server could not be reached at all. */
 export class ApiError extends Error {
@@ -157,7 +157,7 @@ function scan(id: number): Promise<ScanDoc> {
 }
 
 export const api = {
-  session: () => request<{ authenticated: boolean; canScan?: boolean }>("/api/v1/session"),
+  session: () => request<Session>("/api/v1/session"),
   login: (token: string) => request<{ ok: boolean; name: string }>("/api/v1/login", { method: "POST", headers: json, body: JSON.stringify({ token }) }),
   logout: () => request<{ ok: boolean }>("/api/v1/logout", { method: "POST", headers: json, body: "{}" }),
   profiles: () => request<ProfileList>("/api/v1/profiles"),
@@ -183,4 +183,16 @@ export const api = {
   /** A stored result without the cache: for reading many at once. */
   scanUncached: (id: number) => request<ScanDoc>(`/api/v1/scans/${id}`),
   diff: (oldId: number, newId: number) => request<Diff>(`/api/v1/diff?old=${oldId}&new=${newId}`),
+  /** The waivers the server keeps (ADR 0023), of every profile. state is one or more states, with commas; host 0 and batch "" are any. */
+  waivers: (p: { state: string; batch: string; host: number; limit: number; offset: number }) => {
+    const q = new URLSearchParams({ state: p.state, limit: String(p.limit), offset: String(p.offset) });
+    if (p.batch) q.set("batch", p.batch);
+    if (p.host) q.set("host", String(p.host));
+    return request<WaiverList>(`/api/v1/waivers?${q}`);
+  },
+  /** Makes waivers on the server, all of them or none. */
+  addWaivers: (waivers: NewWaiver[]) => request<{ batch: string; waivers: Waiver[] }>("/api/v1/waivers", { method: "POST", headers: json, body: JSON.stringify({ waivers }) }),
+  /** Revokes a waiver, or every waiver in force that was made with it. */
+  revokeWaiver: (id: number, reason: string, wholeBatch: boolean) =>
+    request<{ waivers: Waiver[] }>(`/api/v1/waivers/${id}/revoke`, { method: "POST", headers: json, body: JSON.stringify({ reason, wholeBatch }) }),
 };

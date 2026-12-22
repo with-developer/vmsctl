@@ -96,6 +96,34 @@ func TestDemoFleetShowsWhatTheDashboardIsFor(t *testing.T) {
 	}
 }
 
+// The demo has a waiver of every state, and a batch, for the Waivers page to show.
+func TestDemoHasWaivers(t *testing.T) {
+	srv, tok := seeded(t)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/waivers?limit=500", nil)
+	req.Header.Set("Authorization", "Bearer "+tok)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	var list server.WaiverList
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatalf("%d %v", rec.Code, err)
+	}
+	batch := 0
+	for _, w := range list.Waivers {
+		batch = max(batch, w.BatchSize)
+		if w.Title == "" || w.Severity == "" {
+			t.Errorf("waiver %d has no title or severity", w.ID)
+		}
+	}
+	for _, state := range []string{"active", "ending", "stale", "expired", "revoked"} {
+		if list.Counts[state] == 0 {
+			t.Errorf("no waiver is %s: %v", state, list.Counts)
+		}
+	}
+	if batch < 2 {
+		t.Errorf("the largest batch has %d waivers", batch)
+	}
+}
+
 // The same inputs give the same fleet: a demo is reproducible.
 func TestDemoIsDeterministic(t *testing.T) {
 	a, ta := seeded(t)

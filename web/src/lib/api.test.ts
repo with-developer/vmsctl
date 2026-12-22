@@ -35,4 +35,17 @@ describe("request", () => {
     expect((err as ApiError).status).toBe(404);
     expect((err as ApiError).message).toBe("no such host");
   });
+  it("writes waivers as JSON, with only what the server knows", async () => {
+    const sent: [string, RequestInit][] = [];
+    vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
+      sent.push([url, init]);
+      return Promise.resolve(new Response(JSON.stringify({ batch: "b", waivers: [] }), { status: 201 }));
+    });
+    await api.addWaivers([{ host: 3, profile: "kisa-2026", control: "U-01", revision: 15, reason: "<b>why</b>", expires: "2027-03-01" }]);
+    await api.revokeWaiver(7, "fixed", true);
+    expect(sent.map(([url, init]) => [init.method, url, new Headers(init.headers).get("Content-Type"), JSON.parse(String(init.body))])).toEqual([
+      ["POST", "/api/v1/waivers", "application/json", { waivers: [{ host: 3, profile: "kisa-2026", control: "U-01", revision: 15, reason: "<b>why</b>", expires: "2027-03-01" }] }],
+      ["POST", "/api/v1/waivers/7/revoke", "application/json", { reason: "fixed", wholeBatch: true }],
+    ]);
+  });
 });
