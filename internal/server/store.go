@@ -913,9 +913,15 @@ func truncate(s string, n int) string {
 }
 
 // VerifyAudit checks the hash chain of the audit table and returns the hash of the last
-// row (to keep elsewhere: a changed or removed row breaks the chain from there on).
+// row (to keep elsewhere: a changed or removed row breaks the chain from there on). The hash is of the fields as text, a line
+// each, so two more things are checked: that every value has the type it was written with (a blob hashes as the same text, and no
+// query that looks for the text finds it), and that only detail has more than one line (what a request said can be in it: moved
+// to the fields beside it, its lines would make another row with the same hash).
 func (s *Store) VerifyAudit(ctx context.Context) (rows int, last string, err error) {
-	rs, err := s.db.QueryContext(ctx, `SELECT seq, at, credential_id, remote, action, detail, digest, key, prev_hash, hash FROM audit ORDER BY seq`)
+	rs, err := s.db.QueryContext(ctx, `SELECT seq, at, credential_id, remote, action, detail, digest, key, prev_hash, hash,
+		typeof(credential_id) = 'integer' AND typeof(at) = 'text' AND typeof(remote) = 'text' AND typeof(action) = 'text' AND typeof(detail) = 'text'
+		  AND typeof(digest) = 'text' AND typeof(key) = 'text' AND typeof(prev_hash) = 'text' AND typeof(hash) = 'text'
+		FROM audit ORDER BY seq`)
 	if err != nil {
 		return 0, "", err
 	}
@@ -924,10 +930,11 @@ func (s *Store) VerifyAudit(ctx context.Context) (rows int, last string, err err
 	for rs.Next() {
 		var seq, cred int64
 		var at, remote, action, detail, digest, key, prevHash, hash string
-		if err := rs.Scan(&seq, &at, &cred, &remote, &action, &detail, &digest, &key, &prevHash, &hash); err != nil {
+		var typed bool
+		if err := rs.Scan(&seq, &at, &cred, &remote, &action, &detail, &digest, &key, &prevHash, &hash, &typed); err != nil {
 			return rows, prev, err
 		}
-		if prevHash != prev || hash != auditHash(prev, at, cred, remote, action, detail, digest, key) {
+		if !typed || strings.Contains(at+remote+action+digest+key, "\n") || prevHash != prev || hash != auditHash(prev, at, cred, remote, action, detail, digest, key) {
 			return rows, prev, fmt.Errorf("the audit chain breaks at row %d", seq)
 		}
 		prev = hash

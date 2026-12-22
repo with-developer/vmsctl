@@ -853,14 +853,67 @@ func TestVerifyFindsChangedWaivers(t *testing.T) {
 	})
 }
 
-// The receive time decides which scan is the latest and which waivers covered it: a scan moved in time is found.
-func TestVerifyFindsAScanMovedInTime(t *testing.T) {
+// What decides a verdict is compared with what was recorded by its type too: a blob reads as the same text in Go, and is another value
+// for the queries.
+func TestVerifyFindsWhatWouldChangeAVerdict(t *testing.T) {
+	blob := func(column string) string { return column + ` = CAST(` + column + ` AS BLOB)` }
+	for _, tc := range []struct {
+		name, sql string
+		finds     string // "audit", "scans" or "derived"
+	}{
+		{"nothing", ``, ""},
+		{"a scan moved in time", `UPDATE scans SET received_at = '2026-11-20T00:00:00.000000000Z' WHERE id = 1`, "scans"},
+		{"a receive time of another type", `UPDATE scans SET ` + blob("received_at") + ` WHERE id = 1`, "scans"},
+		{"a revocation nobody finds", `UPDATE audit SET ` + blob("action") + ` WHERE action = 'waiver-revoked';
+			UPDATE waivers SET revoked_at = NULL, revoked_by_kind = NULL, revoked_by_id = NULL, revoked_by_name = NULL, revoke_reason = NULL, replaced_by = NULL WHERE id = 1`, "audit"},
+		{"a second revision", `INSERT INTO scan_profiles SELECT scan_row, CAST(profile AS BLOB), revision, digest FROM scan_profiles WHERE scan_row = 2; UPDATE scan_profiles SET revision = 9 WHERE scan_row = 2 AND typeof(profile) = 'text'`, "derived"},
+		{"a digest of another type", `UPDATE scan_profiles SET ` + blob("digest") + ` WHERE scan_row = 2`, "derived"},
+		{"a second status", `INSERT INTO scan_controls (scan_row, profile, control_id, severity, status, title, error_check) SELECT scan_row, profile, CAST(control_id AS BLOB), severity, status, title, error_check FROM scan_controls WHERE scan_row = 2 AND control_id = 'U-01';
+			UPDATE scan_controls SET status = 'WAIVED' WHERE scan_row = 2 AND control_id = 'U-01'`, "derived"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := waiverFixture(t)
+			f.revoke(t, f.waive(t, "web-01", "U-01", f.until(30)).ID)
+			if _, err := f.store.db.Exec(tc.sql); err != nil {
+				t.Fatal(err)
+			}
+			_, _, audit := f.store.VerifyAudit(t.Context())
+			rep, err := f.store.VerifySignatures(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (audit != nil) != (tc.finds == "audit") || (len(rep.Mismatched) > 0) != (tc.finds == "scans") || (len(rep.Derived) > 0) != (tc.finds == "derived") {
+				t.Errorf("audit: %v, results: %+v, want %q", audit, rep, tc.finds)
+			}
+		})
+	}
+}
+
+// The lines of a detail cannot become fields of the row: what a request said would then make a record of a waiver, with the same hash.
+func TestVerifyFindsADetailReadAsFields(t *testing.T) {
 	f := waiverFixture(t)
-	if _, err := f.store.db.Exec(`UPDATE scans SET received_at = '2026-11-20T00:00:00.000000000Z' WHERE id = 1`); err != nil {
+	if err := f.store.Audit(t.Context(), 1, "192.0.2.1", "reject", "x\nwaiver-created\nwaiver 1: x\nsha256:made-up\nz"); err != nil {
 		t.Fatal(err)
 	}
-	if rep, err := f.store.VerifySignatures(t.Context()); err != nil || !slices.Equal(rep.Mismatched, []int64{1}) {
-		t.Errorf("%+v %v", rep, err)
+	if _, _, err := f.store.VerifyAudit(t.Context()); err != nil {
+		t.Fatalf("a detail of several lines: %v", err)
+	}
+	if _, err := f.store.db.Exec(`UPDATE audit SET remote = '192.0.2.1' || char(10) || 'reject' || char(10) || 'x', action = 'waiver-created', detail = 'waiver 1: x', digest = 'sha256:made-up', key = 'z' || char(10) WHERE action = 'reject'`); err != nil {
+		t.Fatal(err)
+	}
+	var row struct {
+		at, remote, action, detail, digest, key, prev, hash string
+		cred                                                int64
+	}
+	if err := f.store.db.QueryRow(`SELECT at, credential_id, remote, action, detail, digest, key, prev_hash, hash FROM audit ORDER BY seq DESC LIMIT 1`).
+		Scan(&row.at, &row.cred, &row.remote, &row.action, &row.detail, &row.digest, &row.key, &row.prev, &row.hash); err != nil {
+		t.Fatal(err)
+	}
+	if row.hash != auditHash(row.prev, row.at, row.cred, row.remote, row.action, row.detail, row.digest, row.key) {
+		t.Fatal("the fields make another hash: this tests nothing")
+	}
+	if _, _, err := f.store.VerifyAudit(t.Context()); err == nil {
+		t.Error("the row reads as a waiver's")
 	}
 }
 
