@@ -1,6 +1,7 @@
 package collect
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"maps"
@@ -25,7 +26,8 @@ type Sysctl struct {
 	// Params are keyed by the parameter's name with dots, e.g. kernel.kptr_restrict. From the files, a parameter
 	// whose value at boot depends on the tool that applies them is absent and not determined (unknown to the checks):
 	// such as one that only a wildcard key (net.ipv4.conf.*.log_martians) sets, that a line sets and a later "-key"
-	// line takes out, or that hidden files of sysctl.d change.
+	// line takes out, that hidden files of sysctl.d change, or that /etc/sysctl.conf changes where no link in sysctl.d
+	// has systemd-sysctl read it or a later file sets another value.
 	Params map[string]facts.Setting `json:"params"`
 }
 
@@ -55,6 +57,10 @@ var sysctlKeys = []string{
 // before another hides the file of that name in the later one.
 var sysctlDirs = []string{"/etc/sysctl.d", "/run/sysctl.d", "/usr/local/lib/sysctl.d", "/usr/lib/sysctl.d", "/lib/sysctl.d"}
 
+// sysctlConf is not in a directory of sysctl.d. procps's sysctl --system reads it after every other file; systemd-sysctl
+// only where a link in sysctlDirs (/etc/sysctl.d/99-sysctl.conf, when the distribution has it) leads to it.
+const sysctlConf = "/etc/sysctl.conf"
+
 // sysctlByPath maps the path of a parameter below /proc/sys to its name in sysctlKeys; it is never changed.
 var sysctlByPath = func() map[string]string {
 	m := map[string]string{}
@@ -66,8 +72,11 @@ var sysctlByPath = func() map[string]string {
 
 type sysctlCollector struct{}
 
-func (sysctlCollector) Name() string          { return "sysctl" }
-func (sysctlCollector) Version() int          { return 3 } // 2: a parameter hidden files change is unknown (#492); 3: so is one only a wildcard sets (#501)
+func (sysctlCollector) Name() string { return "sysctl" }
+
+// Version 2 leaves unknown what hidden files change (#492), 3 what only a wildcard sets (#501), and 4 what /etc/sysctl.conf
+// changes where systemd-sysctl does not read it last (#511).
+func (sysctlCollector) Version() int          { return 4 }
 func (sysctlCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (sysctlCollector) Type() reflect.Type    { return reflect.TypeFor[Sysctl]() }
 
@@ -99,12 +108,13 @@ func (sysctlCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Facts,
 
 	// A mounted root: what the configuration files set at boot. The files of every directory, by name, a file
 	// of an earlier directory hiding the one of the same name later (and a link to /dev/null masking it); in
-	// the order of the names; /etc/sysctl.conf last. The last value of a parameter wins.
+	// the order of the names. The last value of a parameter wins.
 	//
-	// Hidden files (names that start with a dot) are read by procps's sysctl --system but skipped by
-	// systemd-sysctl, and which of the two applies the configuration is not known here. So the parameters are
-	// worked out both ways, and a parameter on which the two disagree is unknown: neither value can pass a
-	// check (#492). Without hidden files both ways are the same.
+	// procps's sysctl --system reads hidden files (names that start with a dot) too, and /etc/sysctl.conf last;
+	// systemd-sysctl skips hidden files, and reads /etc/sysctl.conf only as a link in sysctl.d, in the place of the
+	// link's name. Every tested distribution runs systemd-sysctl at boot, but an administrator or another init may run
+	// procps's, and which one applied the files last is not known here. So the parameters are worked out both ways, and
+	// a parameter on which the two disagree is unknown: neither value can pass a check (#492, #511).
 	var skipped []string
 	var matches []string
 	for _, dir := range sysctlDirs {
@@ -132,24 +142,39 @@ func (sysctlCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Facts,
 		read[file] = c
 		return c.data, c.ok
 	}
-	allFiles := sysctlFiles(h.FS, matches, true)
-	dash := sysctlDashOf(h.FS)
-	withHidden := sysctlFromFiles(allFiles, readFile, dash)
-	withoutHidden := sysctlFromFiles(sysctlFiles(h.FS, matches, false), readFile, dash)
+	tools := sysctlToolsOf(h.FS)
+	procpsFiles := append(sysctlFiles(h.FS, matches, true, readFile), sysctlConf)
+	systemdFiles := sysctlFiles(h.FS, matches, false, readFile)
+	if tools.confLast {
+		systemdFiles = append(systemdFiles, sysctlConf)
+	}
+	procps := sysctlFromFiles(procpsFiles, readFile, tools.dash)
+	systemd := sysctlFromFiles(systemdFiles, readFile, tools.dash)
+	// What /etc/sysctl.conf alone changes, without the hidden files: to say which of the two is the reason.
+	withConf := sysctlFromFiles(append(slices.Clone(systemdFiles), sysctlConf), readFile, tools.dash)
 	f := engine.Facts{Value: s, Complete: len(skipped) == 0}
 	var differ []string
-	var doubts []sysctlDoubt // of the files that are read either way, in the order of sysctlKeys
+	var doubts []sysctlDoubt // of all but the hidden files, in the order of sysctlKeys
 	inDoubt := map[sysctlDoubt][]string{}
+	doubt := func(key string, d sysctlDoubt) {
+		if inDoubt[d] == nil {
+			doubts = append(doubts, d)
+		}
+		inDoubt[d] = append(inDoubt[d], key)
+		f.Unknown = append(f.Unknown, "params."+key)
+	}
 	for _, key := range sysctlKeys {
-		a, b := withHidden[key], withoutHidden[key]
+		a, b, c := procps[key], systemd[key], withConf[key]
 		switch {
-		case b.doubt != sysctlDoubt{}:
-			if inDoubt[b.doubt] == nil {
-				doubts = append(doubts, b.doubt)
+		case b.doubt != sysctlDoubt{} && !c.set:
+			doubt(key, b.doubt)
+		case !c.same(b): // the line of /etc/sysctl.conf that makes the difference is the last that says something of the key
+			why := doubtConf
+			if slices.Contains(systemdFiles, sysctlConf) { // it has the parameter from a line after the link
+				why = fmt.Sprintf(doubtConfLink, b.at())
 			}
-			inDoubt[b.doubt] = append(inDoubt[b.doubt], key)
-			f.Unknown = append(f.Unknown, "params."+key)
-		case a.doubt != sysctlDoubt{} || a.set != b.set || a.setting.Value != b.setting.Value:
+			doubt(key, sysctlDoubt{c.at(), why})
+		case !a.same(b):
 			differ = append(differ, key)
 			f.Unknown = append(f.Unknown, "params."+key)
 		case b.set:
@@ -168,7 +193,7 @@ func (sysctlCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Facts,
 	if len(differ) > 0 {
 		// The hidden files with a line for a parameter that differs.
 		var hidden []string
-		for _, file := range allFiles {
+		for _, file := range procpsFiles {
 			data, ok := readFile(file)
 			if !ok || !strings.HasPrefix(path.Base(file), ".") {
 				continue
@@ -184,9 +209,10 @@ func (sysctlCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Facts,
 }
 
 // sysctlFiles orders the configuration files that matches (the *.conf files of sysctlDirs, in their order) hold:
-// by name, a file of an earlier directory hiding the one of the same name later, a link to /dev/null masking it;
-// /etc/sysctl.conf last. Hidden names are left out unless hidden is true.
-func sysctlFiles(fsys hostfs.FS, matches []string, hidden bool) []string {
+// by name, a file of an earlier directory hiding the one of the same name later, a link to /dev/null masking it.
+// Hidden names are left out unless hidden is true. A link that leads to /etc/sysctl.conf is given as that file, which is
+// the one to edit; read returns a file's content.
+func sysctlFiles(fsys hostfs.FS, matches []string, hidden bool, read func(string) ([]byte, bool)) []string {
 	byName := map[string]string{}
 	masked := map[string]bool{}
 	for _, m := range matches {
@@ -202,14 +228,43 @@ func sysctlFiles(fsys hostfs.FS, matches []string, hidden bool) []string {
 				masked[name] = true
 				continue
 			}
+			if leadsToSysctlConf(fsys, m, read) {
+				m = sysctlConf
+			}
 		}
 		byName[name] = m
 	}
-	files := make([]string, 0, len(byName)+1)
+	files := make([]string, 0, len(byName))
 	for _, name := range slices.Sorted(maps.Keys(byName)) {
 		files = append(files, byName[name])
 	}
-	return append(files, "/etc/sysctl.conf")
+	return files
+}
+
+// leadsToSysctlConf reports whether a link leads to /etc/sysctl.conf, over other links or not. The targets are followed by
+// name only, which a linked directory can lead astray, so the content must be the same too.
+func leadsToSysctlConf(fsys hostfs.FS, link string, read func(string) ([]byte, bool)) bool {
+	data, ok := read(link)
+	if !ok {
+		return false
+	}
+	conf, ok := read(sysctlConf)
+	if !ok || !bytes.Equal(data, conf) {
+		return false
+	}
+	for range 10 {
+		target, err := fsys.ReadLink(link)
+		if err != nil {
+			return false // not a link: another file
+		}
+		if !path.IsAbs(target) {
+			target = path.Join(path.Dir(link), target)
+		}
+		if link = path.Clean(target); link == sysctlConf {
+			return true
+		}
+	}
+	return false
 }
 
 // sysctlDoubt is why the files do not say what a parameter is at boot: the line at fault ("file:line") and the reason.
@@ -219,6 +274,8 @@ const (
 	doubtWildcard = "set by a wildcard key, which not every version of systemd-sysctl and procps's sysctl --system applies"
 	doubtExcluded = `taken out by a "-key" line after a line that sets it: systemd-sysctl does not set it, procps's sysctl --system does`
 	doubtDash     = `set by a "-key = value" line, which not every version of systemd-sysctl and procps's sysctl --system applies`
+	doubtConf     = "procps's sysctl --system reads this file after all others, systemd-sysctl does not read it (no link in sysctl.d leads to it), and which one runs is not known"
+	doubtConfLink = "procps's sysctl --system reads this file after all others, systemd-sysctl in the place of its link in sysctl.d, before %s, and which one runs is not known"
 	doubtSpelling = "the key is spelled in a way that systemd-sysctl and procps's sysctl --system do not read alike"
 )
 
@@ -231,16 +288,23 @@ const (
 	dashInName            // part of the name of a parameter that does not exist: the line does nothing
 )
 
-// sysctlDashOf goes by the release: the tested ones know the dash, except Enterprise Linux 7. Of the others, Debian 10
-// does not and in Enterprise Linux 8 only systemd-sysctl does.
-func sysctlDashOf(fsys hostfs.FS) sysctlDash {
+// sysctlTools is what differs between the tools of the releases.
+type sysctlTools struct {
+	dash     sysctlDash
+	confLast bool // systemd-sysctl reads /etc/sysctl.conf itself, after all other files, as procps does
+}
+
+// sysctlToolsOf goes by the release: the tested ones know the dash and leave /etc/sysctl.conf to a link, except
+// Enterprise Linux 7 (systemd 208 and 219 of 7.0 to 7.9). Of the others, Debian 10 does not know the dash and in Enterprise
+// Linux 8 only systemd-sysctl does.
+func sysctlToolsOf(fsys hostfs.FS) sysctlTools {
 	switch os, err := hostfs.DetectOS(fsys); {
 	case err != nil || !os.Supported:
-		return dashUnsure
+		return sysctlTools{dash: dashUnsure}
 	case os.Family == hostfs.FamilyRHEL && os.VersionMajor == 7:
-		return dashInName
+		return sysctlTools{dash: dashInName, confLast: true}
 	default:
-		return dashKnown
+		return sysctlTools{dash: dashKnown}
 	}
 }
 
@@ -253,6 +317,19 @@ type sysctlState struct {
 
 	excluded bool   // a "-key" line keeps wildcards from setting it
 	wildcard string // the last wildcard line that covers it ("file:line")
+}
+
+// same reports whether two states say the same of the parameter, wherever they have it from.
+func (s sysctlState) same(o sysctlState) bool {
+	return s.doubt == o.doubt && s.set == o.set && s.setting.Value == o.setting.Value
+}
+
+// at is the line that decides the state ("file:line").
+func (s sysctlState) at() string {
+	if s.set {
+		return s.setting.Source
+	}
+	return s.doubt.at
 }
 
 // sysctlFromFiles is what the files, in their order, say of the parameters. read returns a file's content, or

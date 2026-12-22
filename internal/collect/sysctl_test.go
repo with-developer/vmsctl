@@ -82,7 +82,8 @@ func TestSysctlOrderOfFiles(t *testing.T) {
 		AddFile("/run/sysctl.d/60-c.conf", "kernel.dmesg_restrict = 1\n", 0o644, 0, 0). // later name wins
 		AddFile("/usr/lib/sysctl.d/70-masked.conf", "kernel.randomize_va_space = 0\n", 0o644, 0, 0).
 		AddSymlink("/etc/sysctl.d/70-masked.conf", "/dev/null"). // a link to /dev/null masks it
-		AddFile("/etc/sysctl.conf", "net.ipv4.tcp_syncookies = 1\nnet.ipv4.tcp_syncookies = 0\n", 0o644, 0, 0)
+		AddFile("/etc/sysctl.conf", "net.ipv4.tcp_syncookies = 1\nnet.ipv4.tcp_syncookies = 0\n", 0o644, 0, 0).
+		AddSymlink("/etc/sysctl.d/99-sysctl.conf", "../sysctl.conf")
 	s, complete, _ := sysctlOf(t, m, false)
 	if !complete {
 		t.Fatal("incomplete")
@@ -545,6 +546,154 @@ func TestSysctlHiddenFileCannotPassACheck(t *testing.T) {
 	for _, id := range []string{"sysctl.log-martians", "sysctl.kptr-restrict"} {
 		if got := checks[id]; got.Status != engine.StatusPass {
 			t.Errorf("%s: %s (%q), want PASS", id, got.Status, got.Reason)
+		}
+	}
+}
+
+// Debian 13 has no /etc/sysctl.conf and no link to it: systemd-sysctl, which applies the files at boot, does not read one
+// that an administrator writes. A value that is only there cannot pass a check (#511).
+func TestSysctlConfThatBootDoesNotReadCannotPassACheck(t *testing.T) {
+	const line = "net.ipv4.conf.all.log_martians = 1\n"
+	scan := func(files map[string]string, link string) map[string]engine.CheckResult {
+		t.Helper()
+		m := fixtureFS(t, "sysctl-debian-13")
+		for name, content := range files {
+			m.AddFile(name, content, 0o644, 0, 0)
+		}
+		if link != "" {
+			m.AddSymlink("/etc/sysctl.d/"+link, "../sysctl.conf")
+		}
+		return scanSysctl(t, m)
+	}
+	const id = "sysctl.log-martians"
+	before := scan(nil, "")
+	if got := before[id]; got.Status != engine.StatusFail {
+		t.Fatalf("without the file: %s (%q), want FAIL", got.Status, got.Reason)
+	}
+	after := scan(map[string]string{"/etc/sysctl.conf": "# martians\n" + line}, "")
+	got := after[id]
+	if got.Status != engine.StatusError {
+		t.Errorf("only in /etc/sysctl.conf: %s (%q), want ERROR", got.Status, got.Reason)
+	}
+	for _, want := range []string{"sysctl.params.net.ipv4.conf.all.log_martians: not determined", "/etc/sysctl.conf:2", "systemd-sysctl does not read it"} {
+		if !strings.Contains(got.Reason, want) {
+			t.Errorf("reason %q does not say %q", got.Reason, want)
+		}
+	}
+	for other, b := range before {
+		if a := after[other]; other != id && (a.Status != b.Status || a.Reason != b.Reason) {
+			t.Errorf("%s: %s (%q), want %s (%q) as without the file", other, a.Status, a.Reason, b.Status, b.Reason)
+		}
+	}
+	// With the link, or with the same value in a file that is read either way, it passes. A file after the link has the
+	// last word at boot.
+	if got := scan(map[string]string{"/etc/sysctl.conf": line}, "99-sysctl.conf")[id]; got.Status != engine.StatusPass {
+		t.Errorf("with the link: %s (%q), want PASS", got.Status, got.Reason)
+	}
+	if got := scan(map[string]string{"/etc/sysctl.conf": line, "/etc/sysctl.d/60-net.conf": line}, "")[id]; got.Status != engine.StatusPass {
+		t.Errorf("the same value in sysctl.d: %s (%q), want PASS", got.Status, got.Reason)
+	}
+	if got := scan(map[string]string{"/etc/sysctl.conf": line, "/etc/sysctl.d/zz.conf": strings.Replace(line, "1", "0", 1)}, "99-sysctl.conf")[id]; got.Status != engine.StatusError {
+		t.Errorf("another value after the link: %s (%q), want ERROR", got.Status, got.Reason)
+	} else if !strings.Contains(got.Reason, "in the place of its link in sysctl.d, before /etc/sysctl.d/zz.conf:1") {
+		t.Errorf("reason %q does not name the later line", got.Reason)
+	}
+}
+
+// Where /etc/sysctl.conf is read. The wanted results are what systemd-sysctl and procps's sysctl --system did with these files
+// in containers of every supported distribution: a value when both set it, unknown when they do not agree. In Enterprise
+// Linux 7 systemd-sysctl reads the file itself, last, as procps does everywhere.
+func TestSysctlConf(t *testing.T) {
+	const (
+		key  = "net.ipv4.conf.all.log_martians"
+		one  = key + " = 1\n"
+		two  = key + " = 2\n"
+		conf = "/etc/sysctl.conf"
+	)
+	type tree map[string]string // the content of a file, or "-> target" of a link
+	tests := []struct {
+		name string
+		tree tree
+		want string // the value; "" when nothing sets it, "?" when it is unknown
+		at   string // the source of the value, or the line that the reason names
+		el7  string // the value in Enterprise Linux 7
+	}{
+		{"no link", tree{conf: "#\n" + one}, "?", conf + ":2", "1"},
+		{"no link, the same value in sysctl.d", tree{conf: one, "/etc/sysctl.d/50-b.conf": one}, "1", "/etc/sysctl.d/50-b.conf:1", "1"},
+		{"no link, another value in sysctl.d", tree{conf: one, "/etc/sysctl.d/50-b.conf": two}, "?", conf + ":1", "1"},
+		{"no link, only comments", tree{conf: "# " + one}, "", "", ""},
+		{"no link, another parameter", tree{conf: "kernel.sysrq = 0\n", "/etc/sysctl.d/50-b.conf": two}, "2", "/etc/sysctl.d/50-b.conf:1", "2"},
+		{"no link, set in place of a wildcard", tree{conf: one, "/etc/sysctl.d/50-b.conf": "net.ipv4.conf.a*.log_martians = 1\n"}, "?", conf + ":1", "1"},
+		{"no link, a wildcard", tree{conf: "net.ipv4.conf.a*.log_martians = 1\n"}, "?", conf + ":1", "?"},
+		{"the link of the distributions", tree{conf: one, "/etc/sysctl.d/99-sysctl.conf": "-> ../sysctl.conf"}, "1", conf + ":1", "1"},
+		{"a later file sets another value", tree{conf: one, "/etc/sysctl.d/99-sysctl.conf": "-> ../sysctl.conf", "/etc/sysctl.d/99-z.conf": two}, "?", conf + ":1", "1"},
+		{"an earlier file sets another value", tree{conf: one, "/etc/sysctl.d/99-sysctl.conf": "-> ../sysctl.conf", "/etc/sysctl.d/50-b.conf": two}, "1", conf + ":1", "1"},
+		{"an absolute link of another name", tree{conf: one, "/etc/sysctl.d/10-any.conf": "-> /etc/sysctl.conf"}, "1", conf + ":1", "1"},
+		{"a file after a link of another name", tree{conf: one, "/etc/sysctl.d/10-any.conf": "-> /etc/sysctl.conf", "/etc/sysctl.d/50-b.conf": two}, "?", conf + ":1", "1"},
+		{"a link in the vendor's directory", tree{conf: one, "/usr/lib/sysctl.d/99-sysctl.conf": "-> ../../../etc/sysctl.conf"}, "1", conf + ":1", "1"},
+		{"a link that leads elsewhere", tree{conf: one, "/usr/lib/sysctl.d/99-sysctl.conf": "-> ../../etc/sysctl.conf"}, "?", conf + ":1", "1"},
+		{"a link that /dev/null masks", tree{conf: one, "/usr/lib/sysctl.d/99-sysctl.conf": "-> /etc/sysctl.conf", "/etc/sysctl.d/99-sysctl.conf": "-> /dev/null"}, "?", conf + ":1", "1"},
+		{"a link that a file of its name hides", tree{conf: one, "/usr/lib/sysctl.d/99-sysctl.conf": "-> /etc/sysctl.conf", "/etc/sysctl.d/99-sysctl.conf": "#\n"}, "?", conf + ":1", "1"},
+		{"a link without .conf", tree{conf: one, "/etc/sysctl.d/99-sysctl": "-> ../sysctl.conf"}, "?", conf + ":1", "1"},
+		{"a link with a hidden name", tree{conf: one, "/etc/sysctl.d/.99-sysctl.conf": "-> ../sysctl.conf"}, "?", conf + ":1", "1"},
+		{"a link to another file with the same content", tree{conf: one, "/opt/h.conf": one, "/etc/sysctl.d/60-h.conf": "-> /opt/h.conf"}, "1", "/etc/sysctl.d/60-h.conf:1", "1"},
+		{"a link over a link", tree{conf: one, "/etc/mid": "-> sysctl.conf", "/etc/sysctl.d/99-sysctl.conf": "-> ../mid"}, "1", conf + ":1", "1"},
+		{"a link to a file that is missing", tree{"/etc/sysctl.d/99-sysctl.conf": "-> ../sysctl.conf"}, "", "", ""},
+		{"the file is a link elsewhere", tree{"/etc/real.conf": one, conf: "-> real.conf"}, "?", conf + ":1", "1"},
+		{"the file is a link into sysctl.d", tree{"/etc/sysctl.d/50-x.conf": one, conf: "-> sysctl.d/50-x.conf"}, "1", "/etc/sysctl.d/50-x.conf:1", "1"},
+		{"the file takes the value out", tree{conf: "-" + key + "\n", "/etc/sysctl.d/50-b.conf": one}, "?", conf + ":1", "1"},
+		{"a hidden file sets what the file sets", tree{conf: one, "/etc/sysctl.d/.50-b.conf": one}, "?", conf + ":1", "1"},
+		{"a hidden file sets another value than the link", tree{conf: one, "/etc/sysctl.d/99-sysctl.conf": "-> ../sysctl.conf", "/etc/sysctl.d/.50-b.conf": two}, "1", conf + ":1", "1"},
+	}
+	for _, tt := range tests {
+		for _, os := range []string{"ID=debian\nVERSION_ID=13\n", "ID=centos\nVERSION_ID=7\n"} {
+			el7 := strings.Contains(os, "centos")
+			want := tt.want
+			if el7 {
+				want = tt.el7
+			}
+			t.Run(fmt.Sprintf("%s, el7 %v", tt.name, el7), func(t *testing.T) {
+				m := hostfs.NewMemFS().AddFile("/etc/os-release", os, 0o644, 0, 0).AddFile("/usr/lib/sysctl.d/00-other.conf", "kernel.kptr_restrict = 1\n", 0o644, 0, 0)
+				for name, content := range tt.tree {
+					if target, ok := strings.CutPrefix(content, "-> "); ok {
+						m.AddSymlink(name, target)
+						continue
+					}
+					m.AddFile(name, content, 0o644, 0, 0)
+				}
+				got := sysctlFacts(t, m)
+				s := got.Value.(*Sysctl)
+				if !got.Complete {
+					t.Errorf("incomplete: %v", got.Skipped)
+				}
+				param(t, s, "kernel.kptr_restrict", "1")
+				if want == "?" {
+					param(t, s, key, "")
+					if !slices.Contains(got.Unknown, "params."+key) {
+						t.Fatal("not marked unknown")
+					}
+					if len(got.Skipped) != 1 || !strings.HasPrefix(got.Skipped[0], tt.at+": "+key+": ") {
+						t.Errorf("skipped %q does not name %s", got.Skipped, tt.at)
+					}
+					return
+				}
+				param(t, s, key, want)
+				if len(got.Unknown) != 0 || len(got.Skipped) != 0 {
+					t.Errorf("unknown %v, skipped %q", got.Unknown, got.Skipped)
+				}
+				if source := s.Params[key].Source; want != "" && !el7 && source != tt.at {
+					t.Errorf("source %q, want %q", source, tt.at)
+				}
+			})
+		}
+	}
+}
+
+// As installed, no supported distribution has a parameter that depends on /etc/sysctl.conf.
+func TestSysctlConfOfRealDistributions(t *testing.T) {
+	for _, name := range []string{"sysctl-ubuntu-24.04", "sysctl-debian-13", "sysctl-rocky-9", "sysctl-centos-7", "sysctl-amazonlinux-2023"} {
+		if got := sysctlFacts(t, fixtureFS(t, name)); !got.Complete || len(got.Unknown) != 0 || len(got.Skipped) != 0 {
+			t.Errorf("%s: complete %v, unknown %v, skipped %q", name, got.Complete, got.Unknown, got.Skipped)
 		}
 	}
 }
