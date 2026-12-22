@@ -52,6 +52,8 @@ type HostQuery struct {
 	Waivers   bool   // each host with its ServerWaivers
 }
 
+var errTooLarge = errors.New("the server's answer is larger")
+
 // Reader reads the read API of a fleet server with one client, so that its connections are reused.
 type Reader struct {
 	opts   Options
@@ -61,7 +63,7 @@ type Reader struct {
 
 // NewReader checks the options (Token is a read token) and makes the client.
 func NewReader(opts Options) (*Reader, error) {
-	base, client, err := connect(opts, 60*time.Second)
+	base, client, err := connect(opts, 2*time.Minute) // as long as the server gives the list with its waivers
 	if err != nil {
 		return nil, err
 	}
@@ -75,10 +77,11 @@ func (r *Reader) Hosts(ctx context.Context, q HostQuery, maxHosts int) ([]Host, 
 	var all []Host
 	seen := map[int64]bool{}
 	total := 0
-	// With the waivers, a server gives a whole report's hosts in one answer, so that all of it is of one moment.
+	// With the waivers, a server gives a whole report's hosts in one answer, so that all of it is of one moment: 2,000 hosts with 80
+	// waivers each, all with the longest reason, fit.
 	limit, maxBytes := 500, int64(16<<20)
 	if q.Waivers {
-		limit, maxBytes = maxHosts, 64<<20
+		limit, maxBytes = maxHosts, 256<<20
 	}
 	for offset := 0; ; {
 		v := url.Values{"limit": {strconv.Itoa(limit)}, "offset": {strconv.Itoa(offset)}, "sort": {"name"}}
@@ -95,6 +98,13 @@ func (r *Reader) Hosts(ctx context.Context, q HostQuery, maxHosts int) ([]Host, 
 			v.Set("waivers", "true")
 		}
 		data, err := r.body(ctx, r.base+"/api/v1/hosts?"+v.Encode(), maxBytes)
+		if errors.Is(err, errTooLarge) {
+			hint := "narrow the list (--label)"
+			if q.Waivers {
+				hint += ", or leave the server's waivers out (--no-server-waivers)"
+			}
+			err = fmt.Errorf("%w: %s", err, hint)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -159,7 +169,7 @@ func (r *Reader) body(ctx context.Context, u string, maxBytes int64) ([]byte, er
 		return nil, serverError(resp.StatusCode, data)
 	}
 	if int64(len(data)) > maxBytes {
-		return nil, fmt.Errorf("the server's answer is larger than %d MiB", maxBytes>>20)
+		return nil, fmt.Errorf("%w than %d MiB", errTooLarge, maxBytes>>20)
 	}
 	return data, nil
 }

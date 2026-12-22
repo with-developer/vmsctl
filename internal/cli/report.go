@@ -163,7 +163,7 @@ func serverInputs(cmd *cobra.Command, srv reportServer, builtin *engine.Content)
 				in := output.ReportInput{Name: h.Name, Result: res}
 				if waivers {
 					if n, err := waiveOnServer(&in, h.ServerWaivers, srv.profile); n > 0 {
-						leaveOut("%d waiver(s) the server gives for %s are not applied: %v.", n, h.Name, err)
+						leaveOut("%d waiver(s) the server gives for %s are not applied; the first: %v.", n, h.Name, err)
 					}
 				}
 				inputs = append(inputs, in)

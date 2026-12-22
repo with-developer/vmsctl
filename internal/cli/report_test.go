@@ -496,7 +496,7 @@ func TestReportWithServerWaivers(t *testing.T) {
 			t.Errorf("web-01 %s is %s, want %s", control, got, want)
 		}
 	}
-	if want := `7 waiver(s) the server gives for web-01 are not applied: the host reported U-02 of kisa-2026 as PASS.`; !slices.Contains(data.Notes, want) || !strings.Contains(stderr, want) {
+	if want := `7 waiver(s) the server gives for web-01 are not applied; the first: the host reported U-02 of kisa-2026 as PASS.`; !slices.Contains(data.Notes, want) || !strings.Contains(stderr, want) {
 		t.Errorf("notes %q, stderr %q", data.Notes, stderr)
 	}
 	if strings.Contains(stderr, "\x1b") {

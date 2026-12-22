@@ -78,7 +78,8 @@ const (
 
 // WaiveOnServer makes the report show a control as waived on the server. Whatever the server says, that is only for a control the
 // result has and the host reported as FAIL or MANUAL: anything else is an error and changes nothing. The result itself stays as the
-// host sent it. Whether a waiver applies is not judged again here: only the server does that.
+// host sent it. Whether a waiver applies (its revision, its days, a check of the control that is ERROR) is not judged again here:
+// only the server does that (ADR 0023 §5).
 func (in *ReportInput) WaiveOnServer(w ServerWaiver) error {
 	key := controlKey{w.Profile, w.Control}
 	i := slices.IndexFunc(in.Result.Controls, func(c engine.ControlResult) bool { return c.Profile == w.Profile && c.ID == w.Control })

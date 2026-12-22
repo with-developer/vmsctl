@@ -239,6 +239,9 @@ func (s *Server) handleHosts(w http.ResponseWriter, r *http.Request) {
 	default:
 		f.Waivers = v != ""
 	}
+	if f.Waivers { // a whole report's hosts in one answer: over a slow link that takes longer than the server's write timeout
+		_ = http.NewResponseController(w).SetWriteDeadline(s.cfg.Now().Add(2 * time.Minute))
+	}
 	hosts, total, err := s.cfg.Store.Hosts(r.Context(), f)
 	if err != nil {
 		s.fail(w, err)

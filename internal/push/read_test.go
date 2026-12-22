@@ -107,3 +107,18 @@ func TestReaderHostsWithWaivers(t *testing.T) {
 		})
 	}
 }
+
+// A list too large to read says what to do about it.
+func TestReaderHostsTooLarge(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(make([]byte, 16<<20+1))
+	}))
+	defer srv.Close()
+	r, err := NewReader(opts(srv.URL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Hosts(t.Context(), HostQuery{}, 2000); err == nil || err.Error() != "the server's answer is larger than 16 MiB: narrow the list (--label)" {
+		t.Errorf("err %v", err)
+	}
+}
