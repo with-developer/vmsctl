@@ -185,7 +185,8 @@ func TestSysctlOfAnImageHasNothing(t *testing.T) {
 
 // Wildcards, exclusions and the order of the lines. The wanted results are what systemd-sysctl (219, 249, 252, 255,
 // 257, 259) and procps's sysctl --system (3.3.10, 3.3.17, 4.0.2, 4.0.4) did with these lines in containers of the
-// supported distributions: a value when all of them set it, unknown when they do not agree (#501).
+// supported distributions: a value when all of them set it, unknown when they do not agree (#501). Only the old tools
+// of Enterprise Linux 7 differ on "-key = value", and those systems are known by their os-release.
 func TestSysctlWildcards(t *testing.T) {
 	const (
 		all  = "net.ipv4.conf.all.log_martians"
@@ -193,6 +194,7 @@ func TestSysctlWildcards(t *testing.T) {
 	)
 	tests := []struct {
 		name  string
+		el7   bool
 		files []string // the contents of 10.conf, 20.conf, ... in /etc/sysctl.d
 		want  string   // the value of all; "" when nothing sets it, "?" when it is unknown
 		at    string   // the line that the reason names
@@ -212,6 +214,9 @@ func TestSysctlWildcards(t *testing.T) {
 		{name: "the exact key with slashes", files: []string{"net/ipv4/conf/all/log_martians = 2\n" + star + " = 1\n"}, want: "2"},
 		{name: "the exact key, its failure ignored", files: []string{star + " = 1\n-" + all + " = 2\n"}, want: "2"},
 
+		{name: "the exact key, its failure ignored, on el7", el7: true, files: []string{"-" + all + " = 2\n" + star + " = 1\n"}, want: "?", at: "/etc/sysctl.d/10.conf:1"},
+		{name: "the exact key again without the dash on el7", el7: true, files: []string{"-" + all + " = 2\n" + all + " = 1\n" + star + " = 0\n"}, want: "1"},
+
 		// "-key" without a value: wildcards leave the parameter alone, and nothing sets it.
 		{name: "excluded after the wildcard", files: []string{star + " = 1\n-" + all + "\n"}, want: ""},
 		{name: "excluded in an earlier file", files: []string{"-" + all + "\n", star + " = 1\n"}, want: ""},
@@ -226,6 +231,7 @@ func TestSysctlWildcards(t *testing.T) {
 		// Spellings that one tool cleans up and the other takes as they are.
 		{name: "white space after the dash", files: []string{all + " = 1\n- " + all + " = 0\n"}, want: "?", at: "/etc/sysctl.d/10.conf:2"},
 		{name: "two dashes", files: []string{all + " = 1\n--" + all + " = 0\n"}, want: "?", at: "/etc/sysctl.d/10.conf:2"},
+		{name: "an odd spelling before the exact key", files: []string{"net/ipv4/conf/../conf/all/log_martians = 0\n" + all + " = 1\n"}, want: "?", at: "/etc/sysctl.d/10.conf:1"},
 		{name: "a slash at the end", files: []string{"net/ipv4/conf/all/log_martians/ = 1\n"}, want: "?", at: "/etc/sysctl.d/10.conf:1"},
 		{name: "a wildcard with an extra slash after the exact key", files: []string{all + " = 2\n/net/ipv4/conf/*/log_martians = 0\n"}, want: "?", at: "/etc/sysctl.d/10.conf:2"},
 		{name: "an exclusion with white space after the dash", files: []string{star + " = 1\n- " + all + "\n"}, want: "?", at: "/etc/sysctl.d/10.conf:1"},
@@ -244,6 +250,11 @@ func TestSysctlWildcards(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			m := hostfs.NewMemFS().AddFile("/usr/lib/sysctl.d/99-other.conf", "kernel.kptr_restrict = 1\n", 0o644, 0, 0)
+			if tt.el7 {
+				m.AddFile("/etc/os-release", "ID=\"centos\"\nID_LIKE=\"rhel fedora\"\nVERSION_ID=\"7\"\n", 0o644, 0, 0)
+			} else {
+				m.AddFile("/etc/os-release", "ID=\"rocky\"\nID_LIKE=\"rhel centos fedora\"\nVERSION_ID=\"9.4\"\n", 0o644, 0, 0)
+			}
 			for i, content := range tt.files {
 				m.AddFile(fmt.Sprintf("/etc/sysctl.d/%d0.conf", i+1), content, 0o644, 0, 0)
 			}

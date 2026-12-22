@@ -23,8 +23,8 @@ type Sysctl struct {
 	Live bool `json:"live"`
 	// Params are keyed by the parameter's name with dots, e.g. kernel.kptr_restrict. From the files, a parameter
 	// whose value at boot depends on the tool that applies them is absent and not determined (unknown to the checks):
-	// one that only a wildcard key (net.ipv4.conf.*.log_martians) sets, that a line sets and a later "-key" line takes
-	// out, or that hidden files of sysctl.d change.
+	// such as one that only a wildcard key (net.ipv4.conf.*.log_martians) sets, that a line sets and a later "-key"
+	// line takes out, or that hidden files of sysctl.d change.
 	Params map[string]facts.Setting `json:"params"`
 }
 
@@ -132,8 +132,11 @@ func (sysctlCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Facts,
 		return c.data, c.ok
 	}
 	allFiles := sysctlFiles(h.FS, matches, true)
-	withHidden := sysctlFromFiles(allFiles, readFile)
-	withoutHidden := sysctlFromFiles(sysctlFiles(h.FS, matches, false), readFile)
+	// The tools of Enterprise Linux 7 take the "-" of "-key = value" as part of the name, and set nothing.
+	os, err := hostfs.DetectOS(h.FS)
+	dashFails := err == nil && os.Family == hostfs.FamilyRHEL && os.VersionKnown && os.VersionMajor < 8
+	withHidden := sysctlFromFiles(allFiles, readFile, dashFails)
+	withoutHidden := sysctlFromFiles(sysctlFiles(h.FS, matches, false), readFile, dashFails)
 	f := engine.Facts{Value: s, Complete: len(skipped) == 0}
 	var differ []string
 	var doubts []sysctlDoubt // of the files that are read either way, in the order of sysctlKeys
@@ -211,6 +214,7 @@ type sysctlDoubt struct{ at, why string }
 const (
 	doubtWildcard = "set by a wildcard key, which not every version of systemd-sysctl and procps's sysctl --system applies"
 	doubtExcluded = `taken out by a "-key" line after a line that sets it: systemd-sysctl does not set it, procps's sysctl --system does`
+	doubtDash     = `set by a "-key = value" line, which the systemd-sysctl and sysctl --system of this system's version do not apply`
 	doubtSpelling = "the key is spelled in a way that systemd-sysctl and procps's sysctl --system do not read alike"
 )
 
@@ -226,14 +230,16 @@ type sysctlState struct {
 }
 
 // sysctlFromFiles is what the files, in their order, say of the parameters. read returns a file's content, or
-// false when it is missing or could not be read.
+// false when it is missing or could not be read. dashFails is true when the tools of the system do not know
+// "-key = value".
 //
 // It follows what systemd-sysctl (219 to 259) and procps's sysctl --system (3.3.10 to 4.0.4) do. The last line
 // that names a parameter wins, and a wildcard never changes a parameter that a line names, before or after it, in
 // any file. Of the parameters no line names, a wildcard sets those that no "-key" line excludes; systemd 219 and
 // procps 3.3 of some distributions ignore wildcards, so what it sets is in doubt. A "-key" line after one that sets the key
-// unsets it for systemd-sysctl only.
-func sysctlFromFiles(files []string, read func(string) ([]byte, bool)) map[string]sysctlState {
+// unsets it for systemd-sysctl only. An odd spelling leaves the parameter in doubt whatever follows: whether a
+// later line replaces it differs between the versions too.
+func sysctlFromFiles(files []string, read func(string) ([]byte, bool), dashFails bool) map[string]sysctlState {
 	states := map[string]sysctlState{}
 	for _, file := range files {
 		data, ok := read(file)
@@ -243,10 +249,13 @@ func sysctlFromFiles(files []string, read func(string) ([]byte, bool)) map[strin
 		for _, l := range parseSysctl(file, data) {
 			st := states[l.key]
 			switch {
+			case st.doubt.why == doubtSpelling:
 			case l.odd && l.hasValue:
 				st = sysctlState{doubt: sysctlDoubt{l.at, doubtSpelling}}
 			case l.wildcard:
 				st.wildcard = l.at
+			case l.hasValue && l.dash && dashFails:
+				st = sysctlState{doubt: sysctlDoubt{l.at, doubtDash}}
 			case l.hasValue:
 				st = sysctlState{set: true, setting: facts.Setting{Value: l.value, Explicit: true, Source: l.at}}
 			case st.set:
@@ -275,6 +284,7 @@ type sysctlLine struct {
 	at       string // "file:line"
 	value    string
 	hasValue bool // false for "-key", which excludes the parameter from wildcards
+	dash     bool // the key starts with "-"
 	wildcard bool // the key of the line is a wildcard that covers the parameter
 	odd      bool // the key is spelled in a way that the tools do not read alike
 }
@@ -295,7 +305,7 @@ func parseSysctl(file string, data []byte) []sysctlLine {
 			continue
 		}
 		name, odd := sysctlPath(key)
-		l := sysctlLine{at: fmt.Sprintf("%s:%d", file, i+1), value: sysctlValue(value), hasValue: hasValue, odd: odd}
+		l := sysctlLine{at: fmt.Sprintf("%s:%d", file, i+1), value: sysctlValue(value), hasValue: hasValue, dash: dash, odd: odd}
 		if !strings.ContainsAny(name, "*?[") {
 			if k, ok := sysctlByPath[name]; ok {
 				l.key = k
