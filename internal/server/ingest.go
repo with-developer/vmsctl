@@ -355,13 +355,14 @@ var imageDigestRe = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 // maxImageRef bounds the reference of an image in a received result.
 const maxImageRef = 200
 
-var packDigestRe = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+// digestRe is the digest of a pack or of a profile.
+var digestRe = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
 // validPack is a pack as a result may name it: a name, a version that may be empty, and the digest that is its identity,
 // all short plain text.
 func validPack(p engine.PackInfo) bool {
 	return p.Name != "" && len(p.Name) <= maxPackText && len(p.Version) <= maxPackText &&
-		plainText(p.Name) && plainText(p.Version) && packDigestRe.MatchString(p.Digest)
+		plainText(p.Name) && plainText(p.Version) && digestRe.MatchString(p.Digest)
 }
 
 // maxRemediation bounds the fix hint of a check in a received result (the engine writes at most 1500 bytes).

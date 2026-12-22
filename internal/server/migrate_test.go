@@ -119,7 +119,7 @@ func dump(t *testing.T, store *Store, rebuilt ...string) map[string]string {
 		out["columns "+table] = b.String()
 	}
 	for _, table := range tables {
-		rows, err := store.db.Query(`SELECT * FROM "` + table + `" ORDER BY rowid`)
+		rows, err := store.db.Query(`SELECT * FROM "` + table + `" ORDER BY 1`) // not rowid: scan_profiles has none
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -154,6 +154,9 @@ func sequence(t *testing.T, store *Store, table string) int64 {
 	}
 	return seq
 }
+
+// lastVersionWithoutScanFacts is the schema of the releases that did not keep the facts of a scan (v1.1.1).
+const lastVersionWithoutScanFacts = 11
 
 // markObjects is what migration 0011 adds, as dump names it.
 var markObjects = []string{"schema table scan_id_mark", "schema trigger scan_id_mark_raise", "rows scan_id_mark"}
@@ -266,14 +269,19 @@ func TestHostRebuildKeepsEveryRowAndNeverReusesAnID(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	upgraded, err := openStore(path, true, lastVersionWithoutScanFacts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	compareDumps(t, before, dump(t, upgraded, "hosts"))
+	_ = upgraded.Close()
+
 	// A newer release starts on the database.
 	store, err := OpenStore(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	after := dump(t, store, "hosts")
-	compareDumps(t, before, after)
 	if sql := count(t, store, `SELECT count(*) FROM sqlite_master WHERE name = 'hosts' AND sql LIKE '%AUTOINCREMENT%'`); sql != 1 {
 		t.Error("hosts is not AUTOINCREMENT")
 	}
@@ -437,7 +445,7 @@ func TestHostRebuildKeepsTheDatabaseAVmsctlOne(t *testing.T) {
 				}
 			}
 			_ = ro.Close()
-			for name, open := range map[string]func(string) (*Store, error){"OpenExistingStore": OpenExistingStore, "OpenStore": OpenStore} {
+			for name, open := range map[string]func(string, ...OpenOption) (*Store, error){"OpenExistingStore": OpenExistingStore, "OpenStore": OpenStore} {
 				s, err := open(path)
 				if err != nil {
 					t.Errorf("%s refused the rebuilt database: %v", name, err)
@@ -601,14 +609,19 @@ func TestScanIDMarkKeepsEveryRowAndNeverReusesAnID(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	upgraded, err := openStore(path, true, lastVersionWithoutScanFacts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	compareDumps(t, before, dump(t, upgraded))
+	_ = upgraded.Close()
+
 	// A newer release starts on the database.
 	store, err := OpenStore(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	after := dump(t, store)
-	compareDumps(t, before, after)
 	if on := count(t, store, `PRAGMA foreign_keys`); on != 1 {
 		t.Error("foreign keys are off after the migration")
 	}
@@ -899,7 +912,7 @@ func TestLoadScanIDMark(t *testing.T) {
 	_ = count(t, store, `SELECT count(*) FROM pragma_foreign_key_check`)
 	check := time.Since(begin)
 	begin = time.Now()
-	if err := store.migrateTo(ctx, 0); err != nil {
+	if err := store.migrateTo(ctx, lastVersionWithoutScanFacts); err != nil {
 		t.Fatal(err)
 	}
 	t.Logf("migration 0011 on %d scans (%d MiB) took %s; one foreign key check takes %s", count(t, store, `SELECT count(*) FROM scans`), size>>20,
@@ -908,5 +921,5 @@ func TestLoadScanIDMark(t *testing.T) {
 		t.Errorf("the scan mark is %d, want %d", mark, newest)
 	}
 	t.Log("schema 11:")
-	loadFleet(t, hosts, scans, 0)
+	loadFleet(t, hosts, scans, lastVersionWithoutScanFacts)
 }

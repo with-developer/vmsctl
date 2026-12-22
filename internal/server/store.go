@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -46,6 +47,8 @@ type Store struct {
 	// scanIDMark says the schema keeps the highest scan ID ever given (migration 0011, ADR 0024): ingest gives a new scan
 	// the next one. Without it (a database left at an older schema by a test) SQLite picks the ID, as before.
 	scanIDMark bool
+	// scanFacts says the schema has migration 0012: ingest keeps the facts of a scan (see scanFacts).
+	scanFacts bool
 }
 
 // OpenStore opens (and creates) the database at path and applies the migrations: it sets a server up. A file that is
@@ -53,21 +56,45 @@ type Store struct {
 // application is refused and left as it is. A database whose schema is newer than this vmsctl knows is refused with
 // ErrSchemaNewer, and left as it is.
 // path ":memory:" gives a private in-memory database, for tests.
-func OpenStore(path string) (*Store, error) { return openStore(path, true, 0) }
+func OpenStore(path string, opts ...OpenOption) (*Store, error) {
+	return openStore(path, true, 0, opts...)
+}
+
+// OpenOption adds to opening a database to change it.
+type OpenOption func(*openOptions)
+
+type openOptions struct {
+	ctx     context.Context
+	reading func(results int)
+}
+
+// WithContext stops the long part of an upgrade, reading the stored results, when ctx ends: opening the database fails,
+// and the next time goes on from there.
+func WithContext(ctx context.Context) OpenOption { return func(o *openOptions) { o.ctx = ctx } }
+
+// OnReadingResults calls f with the number of stored results that are about to be read for an upgrade (see fillScanFacts).
+// It can take minutes, in which the caller has nothing else to show.
+func OnReadingResults(f func(results int)) OpenOption {
+	return func(o *openOptions) { o.reading = f }
+}
 
 // OpenExistingStore opens the vmsctl server database at path to change it, and applies the migrations as OpenStore
 // does. It makes nothing: a file that is not there, or that is not a vmsctl server database (even an empty one), is
 // refused and left as it is, as OpenStoreReadOnly refuses it.
-func OpenExistingStore(path string) (*Store, error) {
+func OpenExistingStore(path string, opts ...OpenOption) (*Store, error) {
 	if path == ":memory:" {
 		return nil, errors.New("an in-memory database is never an existing one")
 	}
-	return openStore(path, false, 0)
+	return openStore(path, false, 0, opts...)
 }
 
 // openStore opens the database at path to change it; mayMake says whether a file with no vmsctl database in it yet may
 // be made one. It applies the migrations up to version last (0: all of them; the tests set up older databases).
-func openStore(path string, mayMake bool, last int) (*Store, error) {
+func openStore(path string, mayMake bool, last int, opts ...OpenOption) (*Store, error) {
+	with := openOptions{ctx: context.Background(), reading: func(int) {}}
+	for _, o := range opts {
+		o(&with)
+	}
 	if path != ":memory:" {
 		if err := checkOldTarget(path); err != nil {
 			return nil, err
@@ -107,7 +134,11 @@ func openStore(path string, mayMake bool, last int) (*Store, error) {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
 	}
-	if err := s.migrateTo(ctx, last); err != nil {
+	err = s.migrateTo(ctx, last)
+	if err == nil && s.scanFacts {
+		err = s.fillFacts(with.ctx, with.reading)
+	}
+	if err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
@@ -431,19 +462,19 @@ func (s *Store) migrateTo(ctx context.Context, last int) error {
 		applied = true
 	}
 	if applied {
-		// A migration that rebuilt a table wrote all of it to the write-ahead log, which keeps the size it grew to: give
-		// the space back. Only space: the migrations are committed, so a failure (or a reader in another process that
-		// keeps the log in use) does not fail the start.
-		var busy, logged, moved int
-		_ = conn.QueryRowContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`).Scan(&busy, &logged, &moved)
+		// A migration that rebuilt a table wrote all of it to the write-ahead log.
+		emptyWAL(ctx, conn)
 	}
-	// What the schema is after the migrations decides how ingest numbers scans.
-	var mark int
-	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'scan_id_mark'`).Scan(&mark); err != nil {
-		return err
-	}
-	s.scanIDMark = mark > 0
-	return nil
+	// What the schema is after the migrations decides how ingest numbers scans, and whether it keeps their facts.
+	return conn.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'scan_id_mark'),
+		EXISTS (SELECT 1 FROM schema_migrations WHERE version = ?)`, scanFactsVersion).Scan(&s.scanIDMark, &s.scanFacts)
+}
+
+// emptyWAL gives back the space of the write-ahead log, which keeps the size it grew to. Only space: what was written is
+// committed, so a failure (or a reader in another process that keeps the log in use) does not matter.
+func emptyWAL(ctx context.Context, conn *sql.Conn) {
+	var busy, logged, moved int
+	_ = conn.QueryRowContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`).Scan(&busy, &logged, &moved)
 }
 
 // applyMigration runs the statements of one migration (separated by lines holding only ";;") and records it, with
@@ -739,6 +770,16 @@ func (s *Store) IngestScan(ctx context.Context, cred *Credential, res *engine.Re
 			return nil, err
 		}
 	}
+	if s.scanFacts {
+		facts, err := newFactsWriter(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		defer facts.close()
+		if err := facts.write(ctx, scanRow, factsOf(res)); err != nil {
+			return nil, err
+		}
+	}
 	insCheck, err := tx.PrepareContext(ctx, `INSERT INTO scan_checks (scan_row, ref, severity, status) VALUES (?, ?, ?, ?)`)
 	if err != nil {
 		return nil, err
@@ -938,9 +979,10 @@ func plainText(s string) bool {
 	return utf8.ValidString(s) && !strings.ContainsFunc(s, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) })
 }
 
-// packsJSON is the packs a result names, as the scans table keeps them ("" for none); checkLimits has bounded them.
+// packsJSON is the packs a result names, as the scans table keeps them: "" for none, and for packs checkLimits would
+// refuse, which a result stored before the server checked them can name.
 func packsJSON(packs []engine.PackInfo) string {
-	if len(packs) == 0 {
+	if len(packs) == 0 || len(packs) > maxPacks || slices.ContainsFunc(packs, func(p engine.PackInfo) bool { return !validPack(p) }) {
 		return ""
 	}
 	b, err := json.Marshal(packs)

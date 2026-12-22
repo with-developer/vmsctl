@@ -469,9 +469,18 @@ func (s *Store) ScanDoc(ctx context.Context, id int64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	zr, err := gzip.NewReader(bytes.NewReader(gz))
+	doc, err := expandDoc(gz)
 	if err != nil {
 		return nil, fmt.Errorf("scan %d: %w", id, err)
+	}
+	return doc, nil
+}
+
+// expandDoc is the document of a scan as it was received, from the scans table's doc column.
+func expandDoc(gz []byte) ([]byte, error) {
+	zr, err := gzip.NewReader(bytes.NewReader(gz))
+	if err != nil {
+		return nil, err
 	}
 	defer zr.Close()
 	return io.ReadAll(io.LimitReader(zr, maxStoredDoc))

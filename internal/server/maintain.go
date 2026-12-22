@@ -180,8 +180,9 @@ type SignatureReport struct {
 	// Mismatched are the scans whose stored document, signature or key does not match what the audit chain
 	// recorded when they were received: a changed document, a removed or replaced signature.
 	Mismatched []int64
-	// Derived are the scans whose host or control statuses, as the dashboard shows them, differ from the stored
-	// document (the individual check rows are not compared).
+	// Derived are the scans whose host, control statuses or facts (see scanFacts), as the server uses them, differ from
+	// the stored document (the individual check rows are not compared). A database of an earlier release, opened to read it
+	// as it is, has no facts to compare.
 	Derived []int64
 	// Unrecorded are the scans that no ingest audit row accounts for (not received through the server).
 	Unrecorded []int64
@@ -241,6 +242,10 @@ func (s *Store) VerifySignatures(ctx context.Context) (SignatureReport, error) {
 		return rep, err
 	}
 	_ = rs.Close()
+	var facts bool
+	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version = ?)`, scanFactsVersion).Scan(&facts); err != nil {
+		return rep, err
+	}
 	for _, r := range rows {
 		if r.sig == "" {
 			rep.Unsigned++
@@ -269,42 +274,51 @@ func (s *Store) VerifySignatures(ctx context.Context) (SignatureReport, error) {
 			rep.Mismatched = append(rep.Mismatched, r.id)
 			continue
 		}
-		if !s.derivedMatches(ctx, r.id, r.name, r.hid, doc) {
+		matches, err := s.derivedMatches(ctx, r.id, r.name, r.hid, doc, facts)
+		if err != nil {
+			return rep, fmt.Errorf("scan %d: %w", r.id, err)
+		}
+		if !matches {
 			rep.Derived = append(rep.Derived, r.id)
 		}
 	}
 	return rep, nil
 }
 
-// derivedMatches reports whether the controls stored for a scan, and the host it is filed under, are
-// what its document says.
-func (s *Store) derivedMatches(ctx context.Context, scanRow int64, name, hostID string, doc []byte) bool {
+// derivedMatches reports whether the controls stored for a scan, the host it is filed under and (with facts) the scan's
+// facts are what its document says.
+func (s *Store) derivedMatches(ctx context.Context, scanRow int64, name, hostID string, doc []byte, facts bool) (bool, error) {
 	res, err := output.ReadResult(bytes.NewReader(doc))
 	if err != nil || res.Host.Hostname != name || res.Host.HostID != hostID {
-		return false
+		return false, nil //nolint:nilerr // a document that is not a result does not match: a finding
+	}
+	if facts {
+		if ok, err := s.factsMatch(ctx, scanRow, res); err != nil || !ok {
+			return false, err
+		}
 	}
 	rs, err := s.db.QueryContext(ctx, `SELECT profile, control_id, status FROM scan_controls WHERE scan_row = ?`, scanRow)
 	if err != nil {
-		return false
+		return false, err
 	}
 	defer rs.Close()
 	got := map[string]string{}
 	for rs.Next() {
 		var p, id, st string
 		if err := rs.Scan(&p, &id, &st); err != nil {
-			return false
+			return false, err
 		}
 		got[p+"\x00"+id] = st
 	}
-	if rs.Err() != nil || len(got) != len(res.Controls) {
-		return false
+	if err := rs.Err(); err != nil || len(got) != len(res.Controls) {
+		return false, err
 	}
 	for _, c := range res.Controls {
 		if got[c.Profile+"\x00"+c.ID] != string(c.Status) {
-			return false
+			return false, nil
 		}
 	}
-	return true
+	return true, nil
 }
 
 // ResetHostKey replaces the key registered for a host. newKey "" forgets it, so that the next signed

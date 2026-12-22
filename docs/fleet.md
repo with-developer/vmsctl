@@ -371,7 +371,9 @@ ENTRYPOINT ["/vmsctl", "server", "run", "--db", "/data/vmsctl.db", "--listen", "
 `--db`. The server deletes scans older than `--retention` (400 days by default, `0` keeps everything)
 once a day, and always keeps the latest scan of every host; `vmsctl server prune --older-than 9600h`
 does it once, and `vmsctl server stats` shows what the database holds. Upgrading is replacing the
-binary: the schema migrates when the server starts. Back up before an upgrade, with the binary you replace
+binary: the schema migrates when the server starts. The upgrade from 1.1 to 1.2 reads every stored result once before
+the server listens (60,000 results took 15 seconds on a laptop): it says on standard error that it is upgrading, and
+one that is stopped goes on where it was at the next start. Back up before an upgrade, with the binary you replace
 or the new one: `backup`, `stats`, `token list`, `host list` and `verify` only read, and open the database
 as it is, without migrating it, so a backup taken with the new binary keeps the old schema, which the
 version you replace can still open. The commands that change the database (`token create` and `revoke`,
@@ -416,7 +418,7 @@ and the dashboard shows the host as signed with the key's fingerprint. `vmsctl s
 checks every stored scan against what the hash-chained audit log recorded when it was received (the
 digest of the document and the key it was signed with) and against its signature, so a result changed in
 the database afterwards, a signature that was removed or replaced, controls shown by the dashboard that
-differ from the stored document, a scan moved to another host, and a scan with no ingest record are all
+differ from the stored document, profile revisions, policy packs or marks of an `ERROR` check that differ from it, a scan moved to another host, and a scan with no ingest record are all
 found. A host that signs does not go back in time: a signed result that does not start after the host's
 latest scan is refused (a captured result cannot be replayed once the original was pruned), while a retry
 of a stored scan is still answered as before. A host whose clock ran ahead by a few minutes has to wait until real time catches up (the server accepts start times at most five minutes ahead), and a scan that was delayed behind a newer one is not accepted any more. If a key was replaced on purpose (a re-installed machine), `vmsctl server host reset-key ID --key

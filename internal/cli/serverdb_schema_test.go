@@ -120,7 +120,7 @@ func dbContents(t *testing.T, path string) string {
 	}
 	_ = rs.Close()
 	for _, table := range tables {
-		rows, err := db.Query(`SELECT * FROM "` + table + `" ORDER BY rowid`)
+		rows, err := db.Query(`SELECT * FROM "` + table + `" ORDER BY 1`) // not rowid: scan_profiles has none
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -189,12 +189,15 @@ func TestServerReadCommandsLeaveAnOlderDatabase(t *testing.T) {
 		t.Errorf("backup mode: %v %v", fi, err)
 	}
 
-	// A command that writes still migrates, as the server does.
-	if code, _, stderr := srv("token", "revoke", "1"); code != ExitOK {
+	// A command that writes still migrates, as the server does, and says so when it has to read the stored results.
+	if code, _, stderr := srv("token", "revoke", "1"); code != ExitOK || !strings.Contains(stderr, fmt.Sprintf("upgrading %s: reading its 1 stored results", db)) {
 		t.Fatalf("revoke: %d %q", code, stderr)
 	}
 	if got := dbContents(t, db); !strings.HasPrefix(got, fmt.Sprintf("schema version %d\n", latest)) {
 		t.Errorf("a command that writes did not migrate: %q", got[:40])
+	}
+	if code, _, stderr := srv("token", "revoke", "1"); code == ExitOK || strings.Contains(stderr, "upgrading") {
+		t.Errorf("a second command that writes: %d %q", code, stderr)
 	}
 }
 

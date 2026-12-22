@@ -120,6 +120,12 @@ func waiveChecks(waivers []Waiver, checks map[string]*CheckResult, hostname stri
 	return notes
 }
 
+// HasErrorCheck reports whether any check of the control is ERROR: a control waiver does not cover the control then, neither
+// one of vmsctl.yaml nor one of the fleet server. A check whose ERROR was waived itself (errors: true) is WAIVED.
+func (cr *ControlResult) HasErrorCheck(checks map[string]*CheckResult) bool {
+	return slices.ContainsFunc(cr.Checks, func(ref string) bool { return checks[ref] != nil && checks[ref].Status == StatusError })
+}
+
 // waiveControl applies control waivers to one aggregated control. A control
 // waiver does not apply while any of the control's checks is ERROR, and
 // goes stale when the profile revision changes.
@@ -142,8 +148,7 @@ func waiveControl(waivers []Waiver, profile *Profile, digest string, cr *Control
 			notes = append(notes, w.note("stale: written for another content of "+profile.ID+" than the one scanned (its digest is now "+digest+")"))
 			continue
 		}
-		erroring := slices.ContainsFunc(cr.Checks, func(ref string) bool { return checks[ref].Status == StatusError })
-		if erroring {
+		if cr.HasErrorCheck(checks) {
 			notes = append(notes, w.note("not applied: a check of the control is ERROR"))
 			continue
 		}
