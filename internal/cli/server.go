@@ -102,7 +102,7 @@ HTTP is only allowed on a loopback address, or behind a TLS proxy with --behind-
 			if err != nil {
 				return fmt.Errorf("--webhook-lang: %w", err)
 			}
-			store, err := openStore(cmd.ErrOrStderr(), *dbPath, makeDB)
+			store, err := openStore(cmd.Context(), cmd.ErrOrStderr(), *dbPath, makeDB)
 			if err != nil {
 				return err
 			}
@@ -176,7 +176,7 @@ host by --host: it can only send results of that host, and its host ID is pinned
 			if host != "" && anyHost {
 				return errors.New("--host and --any-host exclude each other")
 			}
-			store, err := openStore(cmd.ErrOrStderr(), *dbPath, makeDB)
+			store, err := openStore(cmd.Context(), cmd.ErrOrStderr(), *dbPath, makeDB)
 			if err != nil {
 				return err
 			}
@@ -211,7 +211,7 @@ host by --host: it can only send results of that host, and its host ID is pinned
 		Short: "List tokens",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			store, err := openStore(cmd.ErrOrStderr(), *dbPath, readDB)
+			store, err := openStore(cmd.Context(), cmd.ErrOrStderr(), *dbPath, readDB)
 			if err != nil {
 				return err
 			}
@@ -248,7 +248,7 @@ host by --host: it can only send results of that host, and its host ID is pinned
 			if err != nil {
 				return fmt.Errorf("%q is not a token ID", args[0])
 			}
-			store, err := openStore(cmd.ErrOrStderr(), *dbPath, existingDB)
+			store, err := openStore(cmd.Context(), cmd.ErrOrStderr(), *dbPath, existingDB)
 			if err != nil {
 				return err
 			}
@@ -276,7 +276,7 @@ func newServerVerifyCommand(dbPath *string) *cobra.Command {
 it elsewhere, and a later run shows whether history was changed or cut off.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			store, err := openStore(cmd.ErrOrStderr(), *dbPath, readDB)
+			store, err := openStore(cmd.Context(), cmd.ErrOrStderr(), *dbPath, readDB)
 			if err != nil {
 				return err
 			}
@@ -296,7 +296,7 @@ it elsewhere, and a later run shows whether history was changed or cut off.`,
 					problems = append(problems, fmt.Sprintf("%d stored scans differ from what was recorded when they were received (document, signature or key)%s: the database was changed afterwards", len(rep.Mismatched), idList(rep.Mismatched)))
 				}
 				if len(rep.Derived) > 0 {
-					problems = append(problems, fmt.Sprintf("%d scans show other controls or another host than their stored document says%s", len(rep.Derived), idList(rep.Derived)))
+					problems = append(problems, fmt.Sprintf("%d scans have other controls, profile revisions, packs or marks of an ERROR check, or another host, than their stored document says%s", len(rep.Derived), idList(rep.Derived)))
 				}
 				if len(rep.Unrecorded) > 0 {
 					problems = append(problems, fmt.Sprintf("%d scans have no ingest record in the audit chain%s", len(rep.Unrecorded), idList(rep.Unrecorded)))
@@ -406,7 +406,7 @@ func newServerPruneCommand(dbPath *string) *cobra.Command {
 		Short: "Delete old scans (the latest scan of every host is kept)",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			store, err := openStore(cmd.ErrOrStderr(), *dbPath, existingDB)
+			store, err := openStore(cmd.Context(), cmd.ErrOrStderr(), *dbPath, existingDB)
 			if err != nil {
 				return err
 			}
@@ -433,7 +433,7 @@ copy where --db points. The database is copied as it is, never migrated: a backu
 vmsctl before an upgrade keeps the schema of the version it replaces, which can still open it.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			store, err := openStore(cmd.ErrOrStderr(), *dbPath, readDB)
+			store, err := openStore(cmd.Context(), cmd.ErrOrStderr(), *dbPath, readDB)
 			if err != nil {
 				return err
 			}
@@ -453,7 +453,7 @@ func newServerStatsCommand(dbPath *string) *cobra.Command {
 		Short: "Show what the database holds",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			store, err := openStore(cmd.ErrOrStderr(), *dbPath, readDB)
+			store, err := openStore(cmd.Context(), cmd.ErrOrStderr(), *dbPath, readDB)
 			if err != nil {
 				return err
 			}
@@ -475,7 +475,7 @@ func newServerHostCommand(dbPath *string) *cobra.Command {
 		Short: "List the hosts the server knows",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			store, err := openStore(cmd.ErrOrStderr(), *dbPath, readDB)
+			store, err := openStore(cmd.Context(), cmd.ErrOrStderr(), *dbPath, readDB)
 			if err != nil {
 				return err
 			}
@@ -506,7 +506,7 @@ result registers a key, which leaves a window in which unsigned results are acce
 			if err != nil || id < 1 {
 				return fmt.Errorf("%q is not a host ID (see: vmsctl server host list)", args[0])
 			}
-			store, err := openStore(cmd.ErrOrStderr(), *dbPath, existingDB)
+			store, err := openStore(cmd.Context(), cmd.ErrOrStderr(), *dbPath, existingDB)
 			if err != nil {
 				return err
 			}
@@ -542,7 +542,7 @@ be undone: make a backup first, and pass --yes to confirm.`,
 			if !yes {
 				return errors.New("this deletes the host and all its results for good: add --yes to confirm")
 			}
-			store, err := openStore(cmd.ErrOrStderr(), *dbPath, existingDB)
+			store, err := openStore(cmd.Context(), cmd.ErrOrStderr(), *dbPath, existingDB)
 			if err != nil {
 				return err
 			}

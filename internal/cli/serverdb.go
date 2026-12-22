@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -72,10 +73,11 @@ const (
 // so with its full path: a token made in a database the server does not read never works, and a relative --db (or
 // none) lands in the current directory, so a new file is often a mistake that would otherwise go unnoticed. With
 // existingDB and readDB it is refused before SQLite is reached, so nothing is left behind: no database, -wal or -shm
-// file. makeDB and existingDB migrate the database; readDB opens it as it is (server.OpenStoreReadOnly), refuses one
+// file. makeDB and existingDB migrate the database (until ctx ends, and saying so on stderr when
+// its results have to be read for that); readDB opens it as it is (server.OpenStoreReadOnly), refuses one
 // whose schema is newer than this vmsctl and says so on stderr when it is older. A command that only reads uses readDB.
 // Every mode refuses a file that is not a vmsctl server database, except makeDB one that holds nothing yet.
-func openStore(stderr io.Writer, path string, mode dbOpen) (*server.Store, error) {
+func openStore(ctx context.Context, stderr io.Writer, path string, mode dbOpen) (*server.Store, error) {
 	if path == "" { // such as --db "$DB" with DB unset: the path would be the current directory in the messages below
 		return nil, errors.New("--db is empty: pass the server's database file")
 	}
@@ -104,7 +106,9 @@ func openStore(stderr io.Writer, path string, mode dbOpen) (*server.Store, error
 	if mode == makeDB {
 		open = server.OpenStore
 	}
-	store, err := open(path)
+	store, err := open(path, server.WithContext(ctx), server.OnReadingResults(func(n int) {
+		fmt.Fprintf(stderr, "vmsctl: upgrading %s: reading its %d stored results, which can take minutes when there are many (if it is stopped, the next start goes on from there)\n", absPath(path), n)
+	}))
 	if err != nil {
 		return nil, err
 	}
