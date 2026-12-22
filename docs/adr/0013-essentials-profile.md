@@ -122,3 +122,11 @@ Like every revision that adds controls, it changes the revision, so waivers of `
 The revision changes, so waivers of `essentials` controls have to be written again for revision 7 (the scan says which). The end-to-end hardening
 script sets modern lists so that the hardened hosts keep passing.
 
+
+## Amendment: kernel parameters that the boot tools do not agree on (2026-12-23, issues #492, #501, #511, decided by the maintainer)
+
+This replaces "in the order systemd-sysctl applies them" and "`/etc/sysctl.conf` last" of revision 2. On a mounted root the collector works
+the files out as systemd-sysctl and as procps's `sysctl --system` apply them, and a parameter on which the two disagree is not determined
+(`ERROR`, never a guessed PASS). They differ on hidden files, on some `-key` lines and wildcards, and on `/etc/sysctl.conf`: procps
+reads it last, systemd-sysctl only as a link in sysctl.d, in the place of the link's name. Only in Enterprise Linux 7 does systemd-sysctl
+read it itself, last. The supported distributions all run systemd-sysctl at boot, but which tool applied the files last is not in the files.

@@ -169,7 +169,11 @@ func (sysctlCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Facts,
 		case b.doubt != sysctlDoubt{} && !c.set:
 			doubt(key, b.doubt)
 		case !c.same(b): // the line of /etc/sysctl.conf that makes the difference is the last that says something of the key
-			doubt(key, sysctlDoubt{c.at(), doubtConf})
+			why := doubtConf
+			if slices.Contains(systemdFiles, sysctlConf) { // it has the parameter from a line after the link
+				why = fmt.Sprintf(doubtConfLink, b.at())
+			}
+			doubt(key, sysctlDoubt{c.at(), why})
 		case !a.same(b):
 			differ = append(differ, key)
 			f.Unknown = append(f.Unknown, "params."+key)
@@ -224,12 +228,8 @@ func sysctlFiles(fsys hostfs.FS, matches []string, hidden bool, read func(string
 				masked[name] = true
 				continue
 			}
-			// The same content is enough: where the link leads makes no difference then.
-			if conf, ok := read(sysctlConf); ok {
-				if data, ok := read(m); ok && bytes.Equal(data, conf) {
-					byName[name] = sysctlConf
-					continue
-				}
+			if leadsToSysctlConf(fsys, m, read) {
+				m = sysctlConf
 			}
 		}
 		byName[name] = m
@@ -241,6 +241,32 @@ func sysctlFiles(fsys hostfs.FS, matches []string, hidden bool, read func(string
 	return files
 }
 
+// leadsToSysctlConf reports whether a link leads to /etc/sysctl.conf, over other links or not. The targets are followed by
+// name only, which a linked directory can lead astray, so the content must be the same too.
+func leadsToSysctlConf(fsys hostfs.FS, link string, read func(string) ([]byte, bool)) bool {
+	data, ok := read(link)
+	if !ok {
+		return false
+	}
+	conf, ok := read(sysctlConf)
+	if !ok || !bytes.Equal(data, conf) {
+		return false
+	}
+	for range 10 {
+		target, err := fsys.ReadLink(link)
+		if err != nil {
+			return false // not a link: another file
+		}
+		if !path.IsAbs(target) {
+			target = path.Join(path.Dir(link), target)
+		}
+		if link = path.Clean(target); link == sysctlConf {
+			return true
+		}
+	}
+	return false
+}
+
 // sysctlDoubt is why the files do not say what a parameter is at boot: the line at fault ("file:line") and the reason.
 type sysctlDoubt struct{ at, why string }
 
@@ -248,7 +274,8 @@ const (
 	doubtWildcard = "set by a wildcard key, which not every version of systemd-sysctl and procps's sysctl --system applies"
 	doubtExcluded = `taken out by a "-key" line after a line that sets it: systemd-sysctl does not set it, procps's sysctl --system does`
 	doubtDash     = `set by a "-key = value" line, which not every version of systemd-sysctl and procps's sysctl --system applies`
-	doubtConf     = "procps's sysctl --system reads this file after all others, systemd-sysctl only where a link in sysctl.d leads to it, and which one runs is not known"
+	doubtConf     = "procps's sysctl --system reads this file after all others, systemd-sysctl does not read it (no link in sysctl.d leads to it), and which one runs is not known"
+	doubtConfLink = "procps's sysctl --system reads this file after all others, systemd-sysctl in the place of its link in sysctl.d, before %s, and which one runs is not known"
 	doubtSpelling = "the key is spelled in a way that systemd-sysctl and procps's sysctl --system do not read alike"
 )
 

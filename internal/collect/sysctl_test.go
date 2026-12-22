@@ -575,7 +575,7 @@ func TestSysctlConfThatBootDoesNotReadCannotPassACheck(t *testing.T) {
 	if got.Status != engine.StatusError {
 		t.Errorf("only in /etc/sysctl.conf: %s (%q), want ERROR", got.Status, got.Reason)
 	}
-	for _, want := range []string{"sysctl.params.net.ipv4.conf.all.log_martians: not determined", "/etc/sysctl.conf:2", "systemd-sysctl"} {
+	for _, want := range []string{"sysctl.params.net.ipv4.conf.all.log_martians: not determined", "/etc/sysctl.conf:2", "systemd-sysctl does not read it"} {
 		if !strings.Contains(got.Reason, want) {
 			t.Errorf("reason %q does not say %q", got.Reason, want)
 		}
@@ -595,6 +595,8 @@ func TestSysctlConfThatBootDoesNotReadCannotPassACheck(t *testing.T) {
 	}
 	if got := scan(map[string]string{"/etc/sysctl.conf": line, "/etc/sysctl.d/zz.conf": strings.Replace(line, "1", "0", 1)}, "99-sysctl.conf")[id]; got.Status != engine.StatusError {
 		t.Errorf("another value after the link: %s (%q), want ERROR", got.Status, got.Reason)
+	} else if !strings.Contains(got.Reason, "in the place of its link in sysctl.d, before /etc/sysctl.d/zz.conf:1") {
+		t.Errorf("reason %q does not name the later line", got.Reason)
 	}
 }
 
@@ -634,6 +636,7 @@ func TestSysctlConf(t *testing.T) {
 		{"a link that a file of its name hides", tree{conf: one, "/usr/lib/sysctl.d/99-sysctl.conf": "-> /etc/sysctl.conf", "/etc/sysctl.d/99-sysctl.conf": "#\n"}, "?", conf + ":1", "1"},
 		{"a link without .conf", tree{conf: one, "/etc/sysctl.d/99-sysctl": "-> ../sysctl.conf"}, "?", conf + ":1", "1"},
 		{"a link with a hidden name", tree{conf: one, "/etc/sysctl.d/.99-sysctl.conf": "-> ../sysctl.conf"}, "?", conf + ":1", "1"},
+		{"a link to another file with the same content", tree{conf: one, "/opt/h.conf": one, "/etc/sysctl.d/60-h.conf": "-> /opt/h.conf"}, "1", "/etc/sysctl.d/60-h.conf:1", "1"},
 		{"a link over a link", tree{conf: one, "/etc/mid": "-> sysctl.conf", "/etc/sysctl.d/99-sysctl.conf": "-> ../mid"}, "1", conf + ":1", "1"},
 		{"a link to a file that is missing", tree{"/etc/sysctl.d/99-sysctl.conf": "-> ../sysctl.conf"}, "", "", ""},
 		{"the file is a link elsewhere", tree{"/etc/real.conf": one, conf: "-> real.conf"}, "?", conf + ":1", "1"},
