@@ -6,6 +6,7 @@ import (
 	"maps"
 	"path"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -132,11 +133,9 @@ func (sysctlCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Facts,
 		return c.data, c.ok
 	}
 	allFiles := sysctlFiles(h.FS, matches, true)
-	// The tools of Enterprise Linux 7 take the "-" of "-key = value" as part of the name, and set nothing.
-	os, err := hostfs.DetectOS(h.FS)
-	dashFails := err == nil && os.Family == hostfs.FamilyRHEL && os.VersionKnown && os.VersionMajor < 8
-	withHidden := sysctlFromFiles(allFiles, readFile, dashFails)
-	withoutHidden := sysctlFromFiles(sysctlFiles(h.FS, matches, false), readFile, dashFails)
+	dash := sysctlDashOf(h.FS)
+	withHidden := sysctlFromFiles(allFiles, readFile, dash)
+	withoutHidden := sysctlFromFiles(sysctlFiles(h.FS, matches, false), readFile, dash)
 	f := engine.Facts{Value: s, Complete: len(skipped) == 0}
 	var differ []string
 	var doubts []sysctlDoubt // of the files that are read either way, in the order of sysctlKeys
@@ -158,8 +157,13 @@ func (sysctlCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Facts,
 		}
 	}
 	f.Skipped = skipped
-	for _, d := range doubts {
-		f.Skipped = append(f.Skipped, fmt.Sprintf("%s: %s: %s", d.at, strings.Join(inDoubt[d], ", "), d.why))
+	if len(doubts) > 0 {
+		// One note for all: the reason of a check shows only so many notes, and its own must not be left out.
+		notes := make([]string, len(doubts))
+		for i, d := range doubts {
+			notes[i] = fmt.Sprintf("%s: %s: %s", d.at, strings.Join(inDoubt[d], ", "), d.why)
+		}
+		f.Skipped = append(f.Skipped, strings.Join(notes, "; "))
 	}
 	if len(differ) > 0 {
 		// The hidden files with a line for a parameter that differs.
@@ -214,9 +218,31 @@ type sysctlDoubt struct{ at, why string }
 const (
 	doubtWildcard = "set by a wildcard key, which not every version of systemd-sysctl and procps's sysctl --system applies"
 	doubtExcluded = `taken out by a "-key" line after a line that sets it: systemd-sysctl does not set it, procps's sysctl --system does`
-	doubtDash     = `set by a "-key = value" line, which the systemd-sysctl and sysctl --system of this system's version do not apply`
+	doubtDash     = `set by a "-key = value" line, which not every version of systemd-sysctl and procps's sysctl --system applies`
 	doubtSpelling = "the key is spelled in a way that systemd-sysctl and procps's sysctl --system do not read alike"
 )
+
+// sysctlDash is what the tools of a system do with the "-" of a "-key" line.
+type sysctlDash int
+
+const (
+	dashUnsure sysctlDash = iota
+	dashKnown             // an error to ignore, or an exclusion
+	dashInName            // part of the name of a parameter that does not exist: the line does nothing
+)
+
+// sysctlDashOf goes by the release: the tested ones know the dash, except Enterprise Linux 7. Of the others, Debian 10
+// does not and in Enterprise Linux 8 only systemd-sysctl does.
+func sysctlDashOf(fsys hostfs.FS) sysctlDash {
+	switch os, err := hostfs.DetectOS(fsys); {
+	case err != nil || !os.Supported:
+		return dashUnsure
+	case os.Family == hostfs.FamilyRHEL && os.VersionMajor == 7:
+		return dashInName
+	default:
+		return dashKnown
+	}
+}
 
 // sysctlState is what the files say of one parameter: its setting when set, or the doubt about it, or neither
 // when they leave the kernel's default.
@@ -230,16 +256,15 @@ type sysctlState struct {
 }
 
 // sysctlFromFiles is what the files, in their order, say of the parameters. read returns a file's content, or
-// false when it is missing or could not be read. dashFails is true when the tools of the system do not know
-// "-key = value".
+// false when it is missing or could not be read.
 //
 // It follows what systemd-sysctl (219 to 259) and procps's sysctl --system (3.3.10 to 4.0.4) do. The last line
 // that names a parameter wins, and a wildcard never changes a parameter that a line names, before or after it, in
 // any file. Of the parameters no line names, a wildcard sets those that no "-key" line excludes; systemd 219 and
-// procps 3.3 of some distributions ignore wildcards, so what it sets is in doubt. A "-key" line after one that sets the key
-// unsets it for systemd-sysctl only. An odd spelling leaves the parameter in doubt whatever follows: whether a
-// later line replaces it differs between the versions too.
-func sysctlFromFiles(files []string, read func(string) ([]byte, bool), dashFails bool) map[string]sysctlState {
+// procps 3.3 of some distributions ignore wildcards, so what it sets is in doubt. A "-key" line after one that sets
+// the key unsets it for systemd-sysctl only. An odd spelling leaves the parameter in doubt whatever follows: whether
+// a later line replaces it differs between the versions too.
+func sysctlFromFiles(files []string, read func(string) ([]byte, bool), dash sysctlDash) map[string]sysctlState {
 	states := map[string]sysctlState{}
 	for _, file := range files {
 		data, ok := read(file)
@@ -250,11 +275,14 @@ func sysctlFromFiles(files []string, read func(string) ([]byte, bool), dashFails
 			st := states[l.key]
 			switch {
 			case st.doubt.why == doubtSpelling:
+				// stays in doubt
+			case l.dash && dash == dashInName && !l.wildcard && (l.hasValue || st.set):
+				// the line does nothing
 			case l.odd && l.hasValue:
 				st = sysctlState{doubt: sysctlDoubt{l.at, doubtSpelling}}
 			case l.wildcard:
 				st.wildcard = l.at
-			case l.hasValue && l.dash && dashFails:
+			case l.hasValue && l.dash && dash != dashKnown:
 				st = sysctlState{doubt: sysctlDoubt{l.at, doubtDash}}
 			case l.hasValue:
 				st = sysctlState{set: true, setting: facts.Setting{Value: l.value, Explicit: true, Source: l.at}}
@@ -317,8 +345,9 @@ func parseSysctl(file string, data []byte) []sysctlLine {
 			continue // only a key without wildcards excludes
 		}
 		l.wildcard = true
+		covers := sysctlPattern(name)
 		for _, k := range sysctlKeys {
-			if sysctlCovers(name, strings.ReplaceAll(k, ".", "/")) {
+			if covers(strings.ReplaceAll(k, ".", "/")) {
 				l.key = k
 				lines = append(lines, l)
 			}
@@ -341,22 +370,52 @@ func sysctlPath(key string) (name string, odd bool) {
 	return name, bare != key || name != p
 }
 
-// sysctlCovers reports whether the wildcard pattern can match the parameter at the path name. Character classes
-// and braces, which path.Match does not read as glob(3) does, count as matching anything: a parameter that is
-// wrongly covered is not determined, one that is wrongly left out would be taken for not set.
-func sysctlCovers(pattern, name string) bool {
-	if strings.Contains(pattern, "{") {
-		return strings.HasPrefix(name, pattern[:strings.IndexAny(pattern, `*?[{\`)])
-	}
-	parts := strings.Split(pattern, "/")
-	for i, part := range parts {
-		if strings.Contains(part, "[") {
-			parts[i] = "*"
+// sysctlPattern returns what reports whether a wildcard, a glob(3) pattern, matches the parameter at a path. It has the
+// character classes and the braces of glob(3), braces because systemd-sysctl expands them. A pattern that it cannot
+// read matches every parameter that starts like it: a parameter that is wrongly covered is not determined, one that is
+// wrongly left out would be taken for not set.
+func sysctlPattern(pattern string) func(name string) bool {
+	var re strings.Builder
+	readable := !strings.Contains(pattern, `\`)
+	depth := 0 // of braces
+	for i := 0; i < len(pattern) && readable; i++ {
+		switch c := pattern[i]; {
+		case c == '*':
+			re.WriteString("[^/]*")
+		case c == '?':
+			re.WriteString("[^/]")
+		case c == '[':
+			class := globClass.FindString(pattern[i:])
+			if class == "" {
+				readable = false
+				break
+			}
+			i += len(class) - 1
+			if after, ok := strings.CutPrefix(class, "[!"); ok {
+				class = "[^" + after
+			}
+			re.WriteString(class)
+		case c == '{':
+			re.WriteString("(?:")
+			depth++
+		case c == ',' && depth > 0:
+			re.WriteByte('|')
+		case c == '}':
+			re.WriteByte(')')
+			depth--
+		default:
+			re.WriteString(regexp.QuoteMeta(pattern[i : i+1]))
 		}
 	}
-	ok, err := path.Match(strings.Join(parts, "/"), name)
-	return ok || err != nil
+	if compiled, err := regexp.Compile("^(?:" + re.String() + ")$"); err == nil && readable && depth == 0 {
+		return compiled.MatchString
+	}
+	start := pattern[:strings.IndexAny(pattern, `*?[{}\`)]
+	return func(name string) bool { return strings.HasPrefix(name, start) }
 }
+
+// globClass is a character class of glob(3) at the start of the text: a "]" that comes first is one of its characters.
+var globClass = regexp.MustCompile(`^\[[!^]?\]?(?:\[:[a-z]+:\]|[^\]])*\]`)
 
 // isDevNull reports whether a link in dir with this target leads to /dev/null, however it is written.
 func isDevNull(dir, target string) bool {

@@ -185,8 +185,8 @@ func TestSysctlOfAnImageHasNothing(t *testing.T) {
 
 // Wildcards, exclusions and the order of the lines. The wanted results are what systemd-sysctl (219, 249, 252, 255,
 // 257, 259) and procps's sysctl --system (3.3.10, 3.3.17, 4.0.2, 4.0.4) did with these lines in containers of the
-// supported distributions: a value when all of them set it, unknown when they do not agree (#501). Only the old tools
-// of Enterprise Linux 7 differ on "-key = value", and those systems are known by their os-release.
+// supported distributions: a value when all of them set it, unknown when they do not agree (#501). The tools of
+// Enterprise Linux 7 do not know "-key" lines, and of a release that is not tested that is not known.
 func TestSysctlWildcards(t *testing.T) {
 	const (
 		all  = "net.ipv4.conf.all.log_martians"
@@ -194,7 +194,7 @@ func TestSysctlWildcards(t *testing.T) {
 	)
 	tests := []struct {
 		name  string
-		el7   bool
+		os    string   // "ID VERSION_ID"; "rocky 9.4" when empty
 		files []string // the contents of 10.conf, 20.conf, ... in /etc/sysctl.d
 		want  string   // the value of all; "" when nothing sets it, "?" when it is unknown
 		at    string   // the line that the reason names
@@ -214,8 +214,12 @@ func TestSysctlWildcards(t *testing.T) {
 		{name: "the exact key with slashes", files: []string{"net/ipv4/conf/all/log_martians = 2\n" + star + " = 1\n"}, want: "2"},
 		{name: "the exact key, its failure ignored", files: []string{star + " = 1\n-" + all + " = 2\n"}, want: "2"},
 
-		{name: "the exact key, its failure ignored, on el7", el7: true, files: []string{"-" + all + " = 2\n" + star + " = 1\n"}, want: "?", at: "/etc/sysctl.d/10.conf:1"},
-		{name: "the exact key again without the dash on el7", el7: true, files: []string{"-" + all + " = 2\n" + all + " = 1\n" + star + " = 0\n"}, want: "1"},
+		{name: "a failure ignored on el7", os: "centos 7", files: []string{"-" + all + " = 2\n"}, want: ""},
+		{name: "a failure ignored and a wildcard on el7", os: "centos 7", files: []string{"-" + all + " = 2\n" + star + " = 1\n"}, want: "?", at: "/etc/sysctl.d/10.conf:2"},
+		{name: "a failure ignored after a value on el7", os: "centos 7", files: []string{all + " = 2\n-" + all + " = 1\n- " + all + " = 0\n"}, want: "2"},
+		{name: "taken out after a value on el7", os: "centos 7", files: []string{all + " = 2\n-" + all + "\n"}, want: "2"},
+		{name: "a failure ignored on debian 10", os: "debian 10", files: []string{"-" + all + " = 2\n"}, want: "?", at: "/etc/sysctl.d/10.conf:1"},
+		{name: "set again without the dash on debian 10", os: "debian 10", files: []string{"-" + all + " = 2\n" + all + " = 1\n"}, want: "1"},
 
 		// "-key" without a value: wildcards leave the parameter alone, and nothing sets it.
 		{name: "excluded after the wildcard", files: []string{star + " = 1\n-" + all + "\n"}, want: ""},
@@ -237,10 +241,17 @@ func TestSysctlWildcards(t *testing.T) {
 		{name: "an exclusion with white space after the dash", files: []string{star + " = 1\n- " + all + "\n"}, want: "?", at: "/etc/sysctl.d/10.conf:1"},
 		{name: "separators that are mixed name another parameter", files: []string{"net/ipv4/conf/all.log_martians = 1\nnet/ipv4/conf/*.log_martians = 1\n"}, want: ""},
 
-		// Classes and braces: covered when in doubt.
+		// Classes and braces: covered when the pattern cannot be read.
 		{name: "a negated class", files: []string{"net.ipv4.conf.[!d]*.log_martians = 1\n"}, want: "?", at: "/etc/sysctl.d/10.conf:1"},
 		{name: "a named class", files: []string{"net.ipv4.conf.[[:alpha:]]*.log_martians = 1\n"}, want: "?", at: "/etc/sysctl.d/10.conf:1"},
 		{name: "braces", files: []string{"net.ipv4.{conf.all,x*}.log_martians = 1\n"}, want: "?", at: "/etc/sysctl.d/10.conf:1"},
+		{name: "nested braces", files: []string{"net.ipv4.conf.{a{ll,x},lo*}.log_martians = 1\n"}, want: "?", at: "/etc/sysctl.d/10.conf:1"},
+		{name: "braces before a wildcard", files: []string{"net.{ipv4,ipv6}.conf.*.log_martians = 1\n"}, want: "?", at: "/etc/sysctl.d/10.conf:1"},
+		{name: "a class with a bracket", files: []string{"net.ipv4.conf.[]a]ll.log_martians = 1\n"}, want: "?", at: "/etc/sysctl.d/10.conf:1"},
+		{name: "a class that is not closed", files: []string{"net.ipv4.conf.[a*.log_martians = 1\n"}, want: "?", at: "/etc/sysctl.d/10.conf:1"},
+		{name: "a wildcard character in a class", files: []string{"net.ipv4.conf.[*]ll.log_martians = 1\n"}, want: ""},
+		{name: "a class for other interfaces", files: []string{"net.ipv4.conf.[ew]*.log_martians = 1\nnet.ipv4.conf.[!a]*.log_martians = 1\n"}, want: ""},
+		{name: "braces for other parameters", files: []string{"net.{ipv4,ipv6}.conf.*.{rp_filter,accept_redirects} = 1\n"}, want: ""},
 		{name: "a class for another parameter", files: []string{"net.ipv4.conf.[ew]*.rp_filter = 1\n"}, want: ""},
 
 		// Wildcards that do not match it.
@@ -250,11 +261,11 @@ func TestSysctlWildcards(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			m := hostfs.NewMemFS().AddFile("/usr/lib/sysctl.d/99-other.conf", "kernel.kptr_restrict = 1\n", 0o644, 0, 0)
-			if tt.el7 {
-				m.AddFile("/etc/os-release", "ID=\"centos\"\nID_LIKE=\"rhel fedora\"\nVERSION_ID=\"7\"\n", 0o644, 0, 0)
-			} else {
-				m.AddFile("/etc/os-release", "ID=\"rocky\"\nID_LIKE=\"rhel centos fedora\"\nVERSION_ID=\"9.4\"\n", 0o644, 0, 0)
+			id, version, ok := strings.Cut(tt.os, " ")
+			if !ok {
+				id, version = "rocky", "9.4"
 			}
+			m.AddFile("/etc/os-release", fmt.Sprintf("ID=%s\nVERSION_ID=%q\n", id, version), 0o644, 0, 0)
 			for i, content := range tt.files {
 				m.AddFile(fmt.Sprintf("/etc/sysctl.d/%d0.conf", i+1), content, 0o644, 0, 0)
 			}
@@ -477,6 +488,15 @@ func TestSysctlWildcardLeavesChecksUndecided(t *testing.T) {
 	} {
 		if got := scan(content)["sysctl.log-martians"]; got.Status != want {
 			t.Errorf("%q: %s (%q), want %s", content, got.Status, got.Reason, want)
+		}
+	}
+
+	// However many wildcard lines there are, the reason names the line that the check is undecided for.
+	many := scan("net.ipv4.conf.*.accept_redirects = 0\nnet.ipv4.conf.*.accept_source_route = 0\nnet.ipv4.conf.*.send_redirects = 0\n" +
+		"net.ipv4.tcp_syn* = 1\nnet.ipv4.icmp_* = 1\nfs.* = 1\nkernel.d* = 1\nnet.ipv4.conf.*.log_martians = 1\nkernel.r* = 2\n")
+	for id, want := range map[string]string{"sysctl.log-martians": file + ":8", "sysctl.aslr": file + ":9"} {
+		if got := many[id]; got.Status != engine.StatusError || !strings.Contains(got.Reason, want) {
+			t.Errorf("%s: %s (%q), want ERROR that names %s", id, got.Status, got.Reason, want)
 		}
 	}
 
