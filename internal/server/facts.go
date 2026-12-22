@@ -13,6 +13,10 @@ import (
 	"github.com/with-developer/vmsctl/internal/output"
 )
 
+// scanFactsVersion is the migration that adds the facts of a scan. Whether a database has them is decided by it, not by its
+// tables: one of them missing from a database that had the migration is an error, not a database of an earlier release.
+const scanFactsVersion = 12
+
 // scanFacts is what a waiver kept by the server has to match besides a control's status (ADR 0023 §2), as a result says
 // it. Ingest, the migration of the scans stored before and "vmsctl server verify" all read it with factsOf. What a
 // document does not say is kept as not known, never guessed: a waiver does not apply then.
@@ -120,9 +124,31 @@ func (w *factsWriter) write(ctx context.Context, scanRow int64, f *scanFacts) er
 // factsMatch reports whether the facts and the packs stored for a scan are what its document says. A scan whose document
 // was not read for them yet has to have none.
 func (s *Store) factsMatch(ctx context.Context, scanRow int64, res *engine.Result) (bool, error) {
+	before, err := s.factsTodo(ctx, scanRow)
+	if err != nil {
+		return false, err
+	}
+	ok, err := s.factsAre(ctx, scanRow, res, before)
+	if err != nil || ok || !before {
+		return ok, err
+	}
+	// Another process can have read the document and stored the facts since the first look: they are all there then.
+	if after, err := s.factsTodo(ctx, scanRow); err != nil || after {
+		return false, err
+	}
+	return s.factsAre(ctx, scanRow, res, false)
+}
+
+// factsTodo reports whether the document of a scan was not read for its facts yet.
+func (s *Store) factsTodo(ctx context.Context, scanRow int64) (todo bool, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM scan_facts_todo WHERE scan_row = ?)`, scanRow).Scan(&todo)
+	return todo, err
+}
+
+// factsAre reports whether the facts and the packs stored for a scan are those of its document, or with todo none.
+func (s *Store) factsAre(ctx context.Context, scanRow int64, res *engine.Result, todo bool) (bool, error) {
 	var packs string
-	var todo bool
-	if err := s.db.QueryRowContext(ctx, `SELECT packs, EXISTS (SELECT 1 FROM scan_facts_todo WHERE scan_row = scans.id) FROM scans WHERE id = ?`, scanRow).Scan(&packs, &todo); err != nil {
+	if err := s.db.QueryRowContext(ctx, `SELECT packs FROM scans WHERE id = ?`, scanRow).Scan(&packs); err != nil {
 		return false, err
 	}
 	want, wantPacks := factsOf(res), packsJSON(res.Scan.Packs)
@@ -186,7 +212,7 @@ func (s *Store) fillFacts(ctx context.Context, reading func(results int)) error 
 	}
 	defer conn.Close()
 	var n int
-	if err := conn.QueryRowContext(always, `SELECT count(*) FROM scan_facts_todo`).Scan(&n); err != nil || n == 0 {
+	if err := conn.QueryRowContext(always, `SELECT count(*) FROM scan_facts_todo t JOIN scans s ON s.id = t.scan_row`).Scan(&n); err != nil || n == 0 {
 		return err
 	}
 	reading(n)

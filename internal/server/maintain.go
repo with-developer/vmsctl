@@ -243,7 +243,7 @@ func (s *Store) VerifySignatures(ctx context.Context) (SignatureReport, error) {
 	}
 	_ = rs.Close()
 	var facts bool
-	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'scan_facts_todo')`).Scan(&facts); err != nil {
+	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version = ?)`, scanFactsVersion).Scan(&facts); err != nil {
 		return rep, err
 	}
 	for _, r := range rows {

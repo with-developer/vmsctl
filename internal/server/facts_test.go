@@ -594,3 +594,100 @@ func TestScanFactsAreDeletedWithTheirScan(t *testing.T) {
 		t.Errorf("%d facts of deleted scans, %d left of %d", n, left, before)
 	}
 }
+
+// Facts changed by hand are not hidden by taking away the list of the scans that wait to be read: the database is refused.
+func TestScanFactsNeedTheirList(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "s.db")
+	store, err := OpenStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	postCases(t, store)
+	for _, q := range []string{`UPDATE scan_profiles SET revision = 99`, `DROP TRIGGER scan_facts_todo_add`, `DROP TABLE scan_facts_todo`} {
+		if _, err := store.db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if rep, err := store.VerifySignatures(t.Context()); err == nil {
+		t.Errorf("verify: %+v", rep)
+	}
+	_ = store.Close()
+	if s, err := OpenStore(path); err == nil {
+		_ = s.Close()
+		t.Error("a database without the list was opened to change it")
+	}
+}
+
+// A verify that runs while another process reads the stored results does not take a scan for a changed one when its facts
+// are written between two of the queries.
+func TestVerifyDuringTheScanFactsUpgrade(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "s.db")
+	filling, err := openStore(path, true, lastVersionWithoutScanFacts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer filling.Close()
+	f := storeFixture(filling)
+	ingest := token(t, filling, ScopeIngest, "")
+	for i := range 60 {
+		addHost(t, f, ingest, fmt.Sprintf("h-%d", i))
+	}
+	upgradeTables(t, filling)
+	ro, err := OpenStoreReadOnly(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ro.Close()
+	conn, err := filling.db.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	for range 5 {
+		done := make(chan error, 1)
+		go func() { done <- fillScanFacts(ctx, conn, 1) }()
+		for reading := true; reading; {
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Fatal(err)
+				}
+				reading = false
+			default:
+			}
+			if rep, err := ro.VerifySignatures(ctx); err != nil || !rep.OK() {
+				t.Fatalf("verify: %+v %v", rep, err)
+			}
+		}
+		// Back to where the upgrade starts.
+		for _, q := range []string{`INSERT INTO scan_facts_todo SELECT id FROM scans`, `DELETE FROM scan_profiles`, `UPDATE scan_controls SET error_check = 0`} {
+			if _, err := conn.ExecContext(ctx, `BEGIN IMMEDIATE; `+q+`; COMMIT`); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+// A scan deleted with foreign keys off (the sqlite3 shell's default) stays on the list: there is nothing to read of it.
+func TestScanFactsOfADeletedScanAreNotAnnounced(t *testing.T) {
+	path, old := oldStore(t)
+	upgradeTables(t, old)
+	for _, q := range []string{`PRAGMA foreign_keys = OFF`, `DELETE FROM scans WHERE id = 1`, `PRAGMA foreign_keys = ON`} {
+		if _, err := old.db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = old.Close()
+	for i, want := range []string{fmt.Sprint([]int{len(factsCases) - 1}), "[]"} {
+		var reading []int
+		s, err := OpenStore(path, OnReadingResults(func(n int) { reading = append(reading, n) }))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = s.Close()
+		if fmt.Sprint(reading) != want {
+			t.Errorf("start %d was to read %v results, want %s", i+1, reading, want)
+		}
+	}
+}

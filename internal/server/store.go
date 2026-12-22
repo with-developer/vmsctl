@@ -467,7 +467,7 @@ func (s *Store) migrateTo(ctx context.Context, last int) error {
 	}
 	// What the schema is after the migrations decides how ingest numbers scans, and whether it keeps their facts.
 	return conn.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'scan_id_mark'),
-		EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'scan_facts_todo')`).Scan(&s.scanIDMark, &s.scanFacts)
+		EXISTS (SELECT 1 FROM schema_migrations WHERE version = ?)`, scanFactsVersion).Scan(&s.scanIDMark, &s.scanFacts)
 }
 
 // emptyWAL gives back the space of the write-ahead log, which keeps the size it grew to. Only space: what was written is
