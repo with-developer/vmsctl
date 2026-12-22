@@ -105,8 +105,9 @@ ends the agents' long polls at once, so it no longer waits out its grace and exi
 
 Candidates for 1.2:
 
-- Waivers stored on the server and managed in the dashboard. The dashboard's `vmsctl.yaml` waiver (v1.0.0) is the first
-  step, and stays as the export of server waivers to `vmsctl.yaml`.
+- Waivers stored on the server and managed in the dashboard ([ADR 0023](adr/0023-waivers-on-the-server.md)). On `main`: the store and
+  its command line, the API with an admin token, the webhook event, and the dashboard. To come: the CSV columns and `vmsctl report --server`. The
+  dashboard's `vmsctl.yaml` waiver (v1.0.0) stays, also as the export of a server waiver.
 - PostgreSQL as an option.
 - Roles beyond viewer, operator and admin, and OIDC inside vmsctl: not now ([ADR 0015](adr/0015-dashboard-sign-in.md); an
   authenticating proxy works today).

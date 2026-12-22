@@ -129,7 +129,7 @@ export function hostsAddress(v: HostsView): string {
 }
 
 /** The list itself ("#/hosts", with or without a query), not a detail page that shows the same component for a bad id. */
-export type ListName = "hosts" | "controls" | "images" | "matrix";
+export type ListName = "hosts" | "controls" | "images" | "matrix" | "waivers";
 
 export function isList(hash: string, list: ListName): boolean {
   const r = parseRoute(hash);

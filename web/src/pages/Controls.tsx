@@ -9,6 +9,9 @@ import { IconSearch } from "../components/icons";
 import { STATUSES, type ControlHost, type ControlInfo, type Status } from "../lib/types";
 import { ruleScan, useCheckRules } from "./Host";
 import { WaiverPanel } from "../components/waiver";
+import { Done, WaiveOnServer, WaiverSource, useOpener } from "../components/serverWaiver";
+import { actorName, waivableHosts, waiversAddress } from "../lib/serverWaiver";
+import { useSession } from "../lib/session";
 import { profileOf, usableProfile, type WaiverHost } from "../lib/waiver";
 import { imagesOnly, useProfile } from "../lib/profile";
 import { STALE_DAYS } from "./Overview";
@@ -185,9 +188,13 @@ function ControlWaiver({ profile, id, hosts, onClose }: { profile: string; id: s
 
 export function ControlPage({ profile, id }: { profile: string; id: string }) {
   const { t, lang } = useI18n();
-  const state = useAsync(() => api.control(profile, id, STALE_DAYS), [profile, id], false);
+  const state = useAsync(() => api.control(profile, id, STALE_DAYS), [profile, id]);
+  const session = useSession();
   const [shown, setShown] = useState<Set<Status>>(new Set(["FAIL", "ERROR", "MANUAL", "WAIVED"]));
-  const [waiving, setWaiving] = useState(false);
+  const [waiving, setWaiving] = useState<"" | "server" | "yaml">("");
+  const [done, setDone] = useState<{ hosts: number; expires: string; batch: string } | null>(null);
+  const openServer = useOpener(waiving === "server");
+  const openYaml = useOpener(waiving === "yaml");
   return (
     <>
       <p className="crumb">
@@ -203,6 +210,11 @@ export function ControlPage({ profile, id }: { profile: string; id: string }) {
               return next;
             });
           const hosts = c.hosts.filter((h) => shown.has(h.status));
+          const waivable = waivableHosts(c.hosts);
+          const open = (what: "server" | "yaml") => {
+            setDone(null);
+            setWaiving(what);
+          };
           return (
             <div className="stack">
               <header className="card">
@@ -227,8 +239,13 @@ export function ControlPage({ profile, id }: { profile: string; id: string }) {
               <section className="card flush">
                 <div className="toolbar pad">
                   <strong>{t("controls.onHosts")}</strong>
+                  {session.canWaive && waivable.length > 0 && !waiving && (
+                    <button className="compact" ref={openServer} onClick={() => open("server")}>
+                      {t("swaiver.open")}
+                    </button>
+                  )}
                   {(c.counts.FAIL ?? 0) > 0 && !waiving && (
-                    <button className="compact" onClick={() => setWaiving(true)}>
+                    <button className="compact" ref={openYaml} onClick={() => open("yaml")}>
                       {t("waiver.openFailing")}
                     </button>
                   )}
@@ -240,9 +257,37 @@ export function ControlPage({ profile, id }: { profile: string; id: string }) {
                     ))}
                   </div>
                 </div>
-                {waiving && (
+                {waiving === "yaml" && (
                   <div className="pad">
-                    <ControlWaiver profile={c.profile} id={c.id} hosts={c.hosts} onClose={() => setWaiving(false)} />
+                    <ControlWaiver profile={c.profile} id={c.id} hosts={c.hosts} onClose={() => setWaiving("")} />
+                  </div>
+                )}
+                {waiving === "server" && (
+                  <div className="pad">
+                    <WaiveOnServer
+                      profile={c.profile}
+                      control={c.id}
+                      hosts={waivable}
+                      pick
+                      left={(c.counts.FAIL ?? 0) + (c.counts.MANUAL ?? 0) - waivable.length}
+                      onDone={(n, expires, batch) => {
+                        setWaiving("");
+                        setDone({ hosts: n, expires, batch });
+                        state.reload();
+                      }}
+                      onStale={() => {
+                        setWaiving("");
+                        state.reload();
+                      }}
+                      onClose={() => setWaiving("")}
+                    />
+                  </div>
+                )}
+                {done && (
+                  <div className="pad">
+                    <Done key={done.batch}>
+                      {t("swaiver.doneHosts", { n: done.hosts, expires: done.expires })} <a href={waiversAddress({ batch: done.batch })}>{t("swaiver.manage")}</a>
+                    </Done>
                   </div>
                 )}
                 {hosts.length === 0 ? (
@@ -255,6 +300,12 @@ export function ControlPage({ profile, id }: { profile: string; id: string }) {
                           <Avatar name={h.host} size={28} /> {h.host}
                         </a>
                         {h.stale && <span className="badge s-MANUAL">{t("stale")}</span>}
+                        {h.status === "WAIVED" && (
+                          <span className="waived-by muted small">
+                            <WaiverSource waiver={h.waiver} />
+                            {h.waiver?.source === "server" && <span>{t("swaiver.brief", { reason: h.waiver.reason ?? "", expires: h.waiver.expires ?? "", who: actorName(h.waiver.createdBy, t) })}</span>}
+                          </span>
+                        )}
                         <span className="push">
                           <StatusBadge status={h.status} />
                         </span>

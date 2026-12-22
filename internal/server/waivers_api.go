@@ -42,7 +42,7 @@ func (s *Server) waiverBody(w http.ResponseWriter, r *http.Request, cred *Creden
 	}
 	var tooLarge *http.MaxBytesError
 	if errors.As(err, &tooLarge) {
-		writeError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("the request may not exceed %d bytes", limit))
+		writeError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("the request may not exceed %d bytes: make fewer waivers at once, or give a shorter reason", limit))
 		return false
 	}
 	writeError(w, http.StatusBadRequest, "send "+usage)

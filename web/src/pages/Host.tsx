@@ -6,7 +6,9 @@ import { AREAS, ago, compareControls, ctitle, hostsAddress, localized, parseHost
 import { lastListAddress } from "../lib/listAddress";
 import { Avatar, Await, Empty, Gauge, HostMeta, Inline, ScorePill, Severity, SignedBadge, StatusBadge, StatusBar } from "../components/ui";
 import { TrendChart } from "../components/charts";
+import { Done, ServerWaiverNote, WaiveOnServer, WaiverSource, useOpener } from "../components/serverWaiver";
 import { WaiverPanel } from "../components/waiver";
+import { useSession } from "../lib/session";
 import { IconChevron, IconDownload, IconSearch } from "../components/icons";
 import { STATUSES, type CheckInfo, type ControlChange, type ControlHost, type ControlInfo, type ControlRow, type Diff, type DocCheck, type HostDetail, type ScanDoc, type ScanRow, type Status } from "../lib/types";
 import { profileOf } from "../lib/waiver";
@@ -118,6 +120,7 @@ function HostBody({ h, id, reload, tab, setTab }: { h: HostDetail; id: number; r
       {previous && (
         <SinceLast
           diff={{ ...since, data: sinceHere }}
+          waived={h.controls.some((c) => c.waiver?.source === "server")}
           previous={previous}
           onOpen={(key) => {
             show("controls");
@@ -151,14 +154,14 @@ function HostBody({ h, id, reload, tab, setTab }: { h: HostDetail; id: number; r
       </div>
 
       <div role="tabpanel" id="host-tabpanel" aria-labelledby={`host-tab-${tab}`}>
-        {tab === "controls" ? <Controls host={h.name} controls={h.controls} scanId={h.latestScan} worse={worse} focus={focus} onFocused={() => setFocus(null)} /> : <History key={compare?.n ?? 0} host={h} initial={compare?.pair ?? null} />}
+        {tab === "controls" ? <Controls host={h} reload={reload} controls={h.controls} scanId={h.latestScan} worse={worse} focus={focus} onFocused={() => setFocus(null)} /> : <History key={compare?.n ?? 0} host={h} initial={compare?.pair ?? null} />}
       </div>
     </div>
   );
 }
 
 /** What changed between the host's previous scan and its latest one: the controls that got worse or were fixed. */
-function SinceLast({ diff, previous, onOpen, onCompare }: { diff: Async<Diff | null>; previous: ScanRow; onOpen: (key: string) => void; onCompare: () => void }) {
+function SinceLast({ diff, waived, previous, onOpen, onCompare }: { diff: Async<Diff | null>; waived: boolean; previous: ScanRow; onOpen: (key: string) => void; onCompare: () => void }) {
   const { t, lang } = useI18n();
   const now = useNow();
   if (diff.error) return null; // the history still compares the scans and says what went wrong
@@ -208,15 +211,18 @@ function SinceLast({ diff, previous, onOpen, onCompare }: { diff: Async<Diff | n
         </ul>
       )}
       {more > 0 && <p className="muted small">{t("since.more", more)}</p>}
+      {waived && <p className="muted small">{t("swaiver.diff")}</p>}
     </section>
   );
 }
 
-function Controls({ host, controls, scanId, worse, focus, onFocused }: { host: string; controls: ControlRow[]; scanId: number; worse: Set<string>; focus: string | null; onFocused: () => void }) {
+function Controls({ host, reload, controls, scanId, worse, focus, onFocused }: { host: HostDetail; reload: () => void; controls: ControlRow[]; scanId: number; worse: Set<string>; focus: string | null; onFocused: () => void }) {
   const { t, lang } = useI18n();
   const [q, setQ] = useState("");
   const [shown, setShown] = useState<Set<Status>>(new Set(["FAIL", "ERROR", "MANUAL", "WAIVED"]));
   const [open, setOpen] = useState<string | null>(null);
+  // The control just waived on the server, and until when: said in its place while it is open.
+  const [waived, setWaived] = useState<{ key: string; expires: string } | null>(null);
   // The stored result holds the evidence. It is fetched the first time a control is opened and kept.
   const [wanted, setWanted] = useState(false);
   // not the previous scan's evidence next to a newer scan's status, while the newer one loads ("scan now")
@@ -275,6 +281,7 @@ function Controls({ host, controls, scanId, worse, focus, onFocused }: { host: s
     });
   const toggleOpen = (key: string) => {
     setWanted(true);
+    setWaived(null);
     setOpen((cur) => (cur === key ? null : key));
   };
 
@@ -336,7 +343,7 @@ function Controls({ host, controls, scanId, worse, focus, onFocused }: { host: s
                         <IconChevron open={expanded} />
                         <span className="mono id">{c.id}</span>
                         <span className="control-title">
-                          {worse.has(key) && <span className="kind kind-regressed">{t("change.regressed")}</span>} {ctitle(c, lang)}
+                          {worse.has(key) && <span className="kind kind-regressed">{t("change.regressed")}</span>} {ctitle(c, lang)} {c.status === "WAIVED" && <WaiverSource waiver={c.waiver} />}
                         </span>
                         <Severity value={c.severity} />
                         <StatusBadge status={c.status} />
@@ -345,8 +352,26 @@ function Controls({ host, controls, scanId, worse, focus, onFocused }: { host: s
                         <div className="control-body">
                           {doc.loading && !doc.data && <p className="muted">{t("loading")}</p>}
                           {doc.error && <p className="error-text">{problemText(doc.error, t)}</p>}
+                          {waived?.key === key && <Done>{t("swaiver.done", { expires: waived.expires })}</Done>}
+                          <ServerWaiverNote by={c} asset={host.id} />
+                          {c.waiver?.source === "host" && doc.data && !doc.data.controls.some((x) => x.profile === c.profile && x.id === c.id && x.waiver) && (
+                            <p className="notice">{t("swaiver.hostNote")}</p>
+                          )}
                           {doc.data && <ControlDetail control={c} doc={doc.data} info={info} builtin={builtin} />}
-                          {doc.data && c.status === "FAIL" && <HostWaiver key={key} host={host} control={c} doc={doc.data} />}
+                          {doc.data && (c.status === "FAIL" || c.status === "MANUAL") && (
+                            <HostWaiver
+                              key={key}
+                              host={host}
+                              control={c}
+                              doc={doc.data}
+                              onDone={(expires) => {
+                                setWaived({ key, expires });
+                                setShown((s) => new Set(s).add("WAIVED")); // or the row goes away, with what was done
+                                reload();
+                              }}
+                              onStale={reload}
+                            />
+                          )}
                         </div>
                       )}
                     </li>
@@ -362,27 +387,54 @@ function Controls({ host, controls, scanId, worse, focus, onFocused }: { host: s
 }
 
 
-/** A waiver of a failing control on this host, for vmsctl.yaml: the revision (and a pack's digest) from the host's latest result. */
-function HostWaiver({ host, control, doc }: { host: string; control: ControlRow; doc: ScanDoc }) {
+/** What accepts a control on this host: a waiver the server keeps, for an admin, and for a failing one a waiver for the host's vmsctl.yaml, with
+ * the revision (and a pack's digest) from the host's latest result. */
+function HostWaiver({ host, control, doc, onDone, onStale }: { host: HostDetail; control: ControlRow; doc: ScanDoc; onDone: (expires: string) => void; onStale: () => void }) {
   const { t } = useI18n();
-  const [open, setOpen] = useState(false);
-  if (!open) {
+  const session = useSession();
+  const [open, setOpen] = useState<"" | "server" | "yaml">("");
+  const server = useOpener(open === "server");
+  const yaml = useOpener(open === "yaml");
+  const close = () => setOpen("");
+  if (open === "server") {
     return (
-      <p className="waiver-open">
-        <button className="compact" onClick={() => setOpen(true)}>
-          {t("waiver.open")}
-        </button>
-      </p>
+      <WaiveOnServer
+        profile={control.profile}
+        control={control.id}
+        hosts={[{ hostId: host.id, host: host.name, status: control.status, stale: host.stale, scanId: host.latestScan, waivable: control.waivable }]}
+        pick={false}
+        image={host.kind === "image"}
+        onDone={(_, expires) => {
+          close();
+          onDone(expires);
+        }}
+        onStale={() => {
+          close();
+          onStale();
+        }}
+        onClose={close}
+      />
     );
   }
-  const p = profileOf(doc, control.profile);
+  if (open === "yaml") {
+    const p = profileOf(doc, control.profile);
+    return <WaiverPanel profile={control.profile} control={control.id} hosts={[{ name: host.name, revision: p?.revision ?? 0, digest: p?.digest ?? "" }]} onClose={close} />;
+  }
+  const onServer = session.canWaive && control.waivable;
+  if (!onServer && control.status !== "FAIL") return null;
   return (
-    <WaiverPanel
-      profile={control.profile}
-      control={control.id}
-      hosts={[{ name: host, revision: p?.revision ?? 0, digest: p?.digest ?? "" }]}
-      onClose={() => setOpen(false)}
-    />
+    <p className="waiver-open">
+      {onServer && (
+        <button className="compact" ref={server} onClick={() => setOpen("server")}>
+          {t("swaiver.open")}
+        </button>
+      )}
+      {control.status === "FAIL" && (
+        <button className="compact" ref={yaml} onClick={() => setOpen("yaml")}>
+          {t("waiver.open")}
+        </button>
+      )}
+    </p>
   );
 }
 
@@ -541,6 +593,7 @@ function History({ host, initial }: { host: HostDetail; initial: [number, number
         )}
       </section>
       <section className="card flush">
+        {!DEMO && <p className="muted small waivers-help">{t("host.asReported")}</p>}
         <ul className="scans">
           {scans.map((s, i) => {
             const previous = scans[i + 1];
@@ -569,7 +622,7 @@ function History({ host, initial }: { host: HostDetail; initial: [number, number
                 </span>
                 <span className="push">
                   {!DEMO && (
-                    <a className="button compact" href={api.scanCSV(s.id)} download title={t("host.csv")} aria-label={`CSV: ${t("host.scan", { id: s.id })}`}>
+                    <a className="button compact" href={api.scanCSV(s.id)} download title={t("host.csv")} aria-label={t("host.csvOf", { scan: t("host.scan", { id: s.id }) })}>
                       <IconDownload /> CSV
                     </a>
                   )}
@@ -727,7 +780,7 @@ function DiffView({ diff, versus }: { diff: Diff; versus?: string }) {
  */
 function ScanNow({ hostId, onDone }: { hostId: number; onDone: () => void }) {
   const { t } = useI18n();
-  const session = useAsync(() => api.session(), [], false);
+  const session = useSession();
   const agent = useAsync(() => api.hostAgent(hostId), [hostId], false);
   const [profile, setProfile] = useState("");
   const [busy, setBusy] = useState(false);
@@ -775,7 +828,7 @@ function ScanNow({ hostId, onDone }: { hostId: number; onDone: () => void }) {
     <section className="card scannow" aria-label={t("scan.title")}>
       <div className="scannow-main">
         <span className="badge s-PASS">{t("scan.agentOnline")}</span>
-        {session.data?.canScan ? (
+        {session.canScan ? (
           <>
             {data.profiles.length > 1 && (
               <label className="inline">
@@ -793,7 +846,7 @@ function ScanNow({ hostId, onDone }: { hostId: number; onDone: () => void }) {
               {t("scan.button")}
             </button>
           </>
-        ) : session.data?.canScan === false ? (
+        ) : session.canScan === false ? (
           <span className="muted small">{t("scan.hint")}</span>
         ) : null}
       </div>

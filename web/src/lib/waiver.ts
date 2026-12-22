@@ -62,7 +62,7 @@ export function usableProfile(profile: string, revision: number, digest: string)
   return Number.isSafeInteger(revision) && revision >= 1 && (!profile.startsWith(PACK_PREFIX) || DIGEST.test(digest));
 }
 
-function realDay(s: string): boolean {
+export function realDay(s: string): boolean {
   const m = DAY.exec(s);
   if (!m) return false;
   const d = new Date(`${s}T00:00:00Z`);

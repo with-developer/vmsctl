@@ -71,12 +71,62 @@ func mayDifferSQL(c, p, host string) string {
 	return `(` + c + `.status IS NOT ` + p + `.status OR EXISTS (SELECT 1 FROM waivers sww WHERE sww.asset = ` + host + ` AND sww.profile = ` + c + `.profile AND sww.control_id = ` + c + `.control_id))`
 }
 
-// WaivedBy is what an answer adds to a control that reads WAIVED: where the waiver is, and for one of the server what the host
-// reported.
+// WaivedBy is what an answer adds to a control about waivers. For one that reads WAIVED: where the waiver is, and for one of the server
+// what the host reported. For one that a waiver of the server could be made for: what the request has to say of it.
 type WaivedBy struct {
 	HostStatus string         `json:"hostStatus,omitempty"`
 	Waiver     *ControlWaiver `json:"waiver,omitempty"`
+	Waivable   *Waivable      `json:"waivable,omitempty"`
 }
+
+// Waivable is the profile an asset's latest result was made with, where a waiver of the server could be made for a control of it: who
+// asks for the waiver sends it back, and is refused when a later result has another one by then. Digest is only of a policy pack's.
+type Waivable struct {
+	Revision int64  `json:"revision"`
+	Digest   string `json:"digest,omitempty"`
+}
+
+// finding is what an asset's latest result says of a control, as far as a waiver is concerned.
+type finding struct {
+	status               string
+	errorCheck, revision sql.NullInt64
+	digest               sql.NullString
+}
+
+// findingColumns are the columns of a finding after its status, of the control's row c joined by findingProfile.
+const (
+	findingColumns = `c.error_check, p.revision, p.digest`
+	findingProfile = `LEFT JOIN scan_profiles p ON p.scan_row = c.scan_row AND p.profile = c.profile`
+)
+
+func (f *finding) dest() []any { return []any{&f.errorCheck, &f.revision, &f.digest} }
+
+// refusal is why no waiver of the control can be made for the asset named so, or nil. This is the only place that decides it.
+func (f *finding) refusal(asset, profile, control string) error {
+	switch {
+	case f.status != "FAIL" && f.status != "MANUAL" && f.status != "WAIVED": // one the host waives may move to the server
+		return waiverErr(WaiverConflict, "%s is %s in the latest result of %s: a waiver accepts a control that is FAIL or MANUAL", control, f.status, asset)
+	case !f.errorCheck.Valid || f.errorCheck.Int64 != 0:
+		return waiverErr(WaiverConflict, "a check of %s could not be decided (ERROR) in the latest result of %s: a waiver does not cover that", control, asset)
+	case !f.revision.Valid || (isPack(profile) && f.digest.String == ""):
+		return waiverErr(WaiverConflict, "the latest result of %s does not say which revision (and, for a policy pack, digest) of %s it used", asset, profile)
+	}
+	return nil
+}
+
+// waivable is what a request for a waiver of the control has to say, or nil when none can be made.
+func (f *finding) waivable(profile string) *Waivable {
+	if f.refusal("", profile, "") != nil {
+		return nil
+	}
+	w := &Waivable{Revision: f.revision.Int64}
+	if isPack(profile) {
+		w.Digest = f.digest.String
+	}
+	return w
+}
+
+func isPack(profile string) bool { return strings.HasPrefix(profile, engine.PackPrefix) }
 
 // ControlWaiver is the waiver of a control: Source "server" for one kept by the server, with its fields, or "host" for one of
 // the host's vmsctl.yaml, whose reason is in the document the host sent.
@@ -101,16 +151,16 @@ func (w *waiverScan) dest() []any {
 	return []any{&w.id, &w.reason, &w.expires, &w.created, &w.byKind, &w.byID, &w.bySaved}
 }
 
-// verdict is the server's verdict on a control the host reported as status, and what the answer says of its waiver.
-func (w *waiverScan) verdict(status string) (string, WaivedBy) {
+// verdict is the server's verdict on a control of a profile that the host's latest result says is so, and what the answer says of waivers.
+func (w *waiverScan) verdict(is finding, profile string) (string, WaivedBy) {
 	switch {
 	case w.id.Valid:
-		return "WAIVED", WaivedBy{HostStatus: status, Waiver: &ControlWaiver{Source: "server", ID: w.id.Int64, Reason: w.reason.String, Expires: w.expires.String,
+		return "WAIVED", WaivedBy{HostStatus: is.status, Waiver: &ControlWaiver{Source: "server", ID: w.id.Int64, Reason: w.reason.String, Expires: w.expires.String,
 			CreatedAt: w.created.String, CreatedBy: &Actor{Kind: w.byKind.String, ID: w.byID.Int64, Name: w.bySaved.String}}}
-	case status == "WAIVED":
-		return status, WaivedBy{Waiver: &ControlWaiver{Source: "host"}}
+	case is.status == "WAIVED":
+		return is.status, WaivedBy{Waiver: &ControlWaiver{Source: "host"}, Waivable: is.waivable(profile)}
 	}
-	return status, WaivedBy{}
+	return is.status, WaivedBy{Waivable: is.waivable(profile)}
 }
 
 // Actor is who made or revoked a waiver: the command line of the server's machine, a token (by its ID and the name it had), or
@@ -425,34 +475,26 @@ func fillFromLatest(ctx context.Context, tx *sql.Tx, w *Waiver, n NewWaiver) err
 	if err != nil {
 		return err
 	}
-	var status string
-	var errorCheck, revision sql.NullInt64
-	var digest sql.NullString
-	err = tx.QueryRowContext(ctx, `SELECT c.status, c.error_check, p.revision, p.digest FROM scan_controls c LEFT JOIN scan_profiles p ON p.scan_row = c.scan_row AND p.profile = c.profile
-		WHERE c.scan_row = ? AND c.profile = ? AND c.control_id = ?`, scan, w.Profile, w.Control).Scan(&status, &errorCheck, &revision, &digest)
+	var f finding
+	err = tx.QueryRowContext(ctx, `SELECT c.status, `+findingColumns+` FROM scan_controls c `+findingProfile+`
+		WHERE c.scan_row = ? AND c.profile = ? AND c.control_id = ?`, scan, w.Profile, w.Control).Scan(append([]any{&f.status}, f.dest()...)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return waiverErr(WaiverConflict, "the latest result of %s has no control %.64q of profile %.64q", a.Name, w.Control, w.Profile)
 	}
 	if err != nil {
 		return err
 	}
-	pack := strings.HasPrefix(w.Profile, engine.PackPrefix)
+	if err := f.refusal(a.Name, w.Profile, w.Control); err != nil {
+		return err
+	}
 	switch {
-	case status != "FAIL" && status != "MANUAL" && status != "WAIVED": // one the host waives may move to the server
-		return waiverErr(WaiverConflict, "%s is %s in the latest result of %s: a waiver accepts a control that is FAIL or MANUAL", w.Control, status, a.Name)
-	case !errorCheck.Valid || errorCheck.Int64 != 0:
-		return waiverErr(WaiverConflict, "a check of %s could not be decided (ERROR) in the latest result of %s: a waiver does not cover that", w.Control, a.Name)
-	case !revision.Valid || (pack && digest.String == ""):
-		return waiverErr(WaiverConflict, "the latest result of %s does not say which revision (and, for a policy pack, digest) of %s it used", a.Name, w.Profile)
-	case n.Revision != 0 && n.Revision != revision.Int64:
-		return waiverErr(WaiverConflict, "the latest result of %s has revision %d of %s, not %d: look at the control again", a.Name, revision.Int64, w.Profile, n.Revision)
-	case n.Digest != "" && n.Digest != digest.String:
+	case n.Revision != 0 && n.Revision != f.revision.Int64:
+		return waiverErr(WaiverConflict, "the latest result of %s has revision %d of %s, not %d: look at the control again", a.Name, f.revision.Int64, w.Profile, n.Revision)
+	case n.Digest != "" && n.Digest != f.digest.String:
 		return waiverErr(WaiverConflict, "the latest result of %s has another digest of %s: look at the control again", a.Name, w.Profile)
 	}
-	w.Revision = revision.Int64
-	if pack {
-		w.Digest = digest.String
-	}
+	as := f.waivable(w.Profile)
+	w.Revision, w.Digest = as.Revision, as.Digest
 	return nil
 }
 
@@ -586,53 +628,96 @@ const (
 	WaiverRevoked = "revoked"
 )
 
-// WaiverStates are the states a waiver can be listed with.
+// WaiverStates are the states a waiver can have.
 var WaiverStates = []string{WaiverActive, WaiverStale, WaiverExpired, WaiverRevoked}
+
+// WaiverEnding selects, among the active waivers, those whose last day is at most waiverEndingDays away (ADR 0023 §5).
+const (
+	WaiverEnding     = "ending"
+	waiverEndingDays = 14
+)
 
 // ListedWaiver is a waiver as the list shows it, with what is true of it now.
 type ListedWaiver struct {
 	Waiver
 	State string `json:"state"`
+	// Ending is true for an active waiver whose last day is near.
+	Ending bool `json:"ending,omitempty"`
 	// HostStatus is what the asset's latest result says of the control, "" when it does not have it. Applies is true when the
 	// control reads WAIVED because of this waiver now.
 	HostStatus string `json:"hostStatus"`
 	Applies    bool   `json:"applies"`
+	// Waivable is there when another waiver could take the place of this one now: what the request has to say.
+	Waivable *Waivable `json:"waivable,omitempty"`
+	// Title and Severity are the control's, "" when the latest result does not have it.
+	Title    string `json:"title"`
+	TitleKo  string `json:"titleKo,omitempty"`
+	Severity string `json:"severity"`
+	// BatchSize is how many waivers were made with this one (itself included), and BatchInForce how many of them revoking the whole
+	// batch would end.
+	BatchSize    int `json:"batchSize"`
+	BatchInForce int `json:"batchInForce"`
 }
 
 // WaiverFilter selects and pages the waivers.
 type WaiverFilter struct {
-	State  string // one of WaiverStates; "" for all
+	States []string // of WaiverStates and WaiverEnding; none for all
 	Asset  int64
 	Batch  string
 	Limit  int // 0: all of them
 	Offset int
 }
 
-// Waivers lists the waivers and how many match: those in force first, the one that ends first at the top, then those that
-// ended, latest first.
-func (s *Store) Waivers(ctx context.Context, f WaiverFilter) ([]ListedWaiver, int, error) {
+// WaiverList is a page of the waivers.
+type WaiverList struct {
+	Waivers []ListedWaiver `json:"waivers"` // never nil: the JSON is [], not null
+	Total   int            `json:"total"`   // how many match
+	// Counts is, for each of WaiverStates and WaiverEnding, how many match without the filter by state.
+	Counts map[string]int `json:"counts"`
+}
+
+// Waivers lists the waivers: those in force first, the one that ends first at the top, then those that ended, latest first.
+func (s *Store) Waivers(ctx context.Context, f WaiverFilter) (*WaiverList, error) {
 	at := s.stamp()
+	soon := s.now().UTC().AddDate(0, 0, waiverEndingDays).Format(time.DateOnly)
+	batches, err := s.waiverBatches(ctx, dayOf(at))
+	if err != nil {
+		return nil, err
+	}
 	//nolint:gosec // verdictSQL and waiverSQL of constants: nothing a request says is in the text
 	rs, err := s.db.QueryContext(ctx, `
 		SELECT `+waiverFields+`,
 		  EXISTS (SELECT 1 FROM waivers sww JOIN hosts swa ON `+waiverFitsAsset+` JOIN scan_profiles swp ON swp.scan_row = l.id AND `+waiverFitsProfile+` WHERE sww.id = w.id),
-		  coalesce(c.status, ''), coalesce(`+waiverSQL("c", "w.asset", "?1")+` = w.id, 0)
+		  coalesce(`+waiverSQL("c", "w.asset", "?1")+`, 0), coalesce(c.title, ''), coalesce(c.severity, ''), coalesce(c.status, ''),
+		  EXISTS (SELECT 1 FROM waivers o WHERE o.asset = w.asset AND o.profile = w.profile AND o.control_id = w.control_id AND o.revision = p.revision
+		    AND o.digest IN ('', p.digest) AND o.revoked_at IS NULL AND o.expires >= substr(?1, 1, 10) AND o.id != w.id), `+findingColumns+`
 		FROM waivers w LEFT JOIN (`+latestAnyScans+`) l ON l.host_row = w.asset
 		LEFT JOIN scan_controls c ON c.scan_row = l.id AND c.profile = w.profile AND c.control_id = w.control_id
+		`+findingProfile+`
 		WHERE (?2 = 0 OR w.asset = ?2) AND (?3 = '' OR w.batch = ?3)`, at, f.Asset, f.Batch)
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 	defer rs.Close()
-	all := []ListedWaiver{} // never nil: the JSON is [], not null
+	counts := map[string]int{WaiverEnding: 0}
+	for _, state := range WaiverStates {
+		counts[state] = 0
+	}
+	all := []ListedWaiver{}
 	for rs.Next() {
 		var l ListedWaiver
-		var fits bool
-		w, err := readWaiver(rs, &fits, &l.HostStatus, &l.Applies)
+		var fits, taken bool // taken: another waiver in force is for the same finding, as addWaiver asks
+		var covering int64   // the waiver in force that covers the control now: this one, another one, or 0
+		var is finding
+		w, err := readWaiver(rs, append([]any{&fits, &covering, &l.Title, &l.Severity, &is.status, &taken}, is.dest()...)...)
 		if err != nil {
-			return nil, 0, err
+			return nil, err
 		}
-		l.Waiver = *w
+		l.Waiver, l.HostStatus, l.Applies = *w, is.status, covering == w.ID
+		l.BatchSize, l.BatchInForce = batches[w.Batch].size, batches[w.Batch].inForce
+		if w.RevokedAt == "" && !taken {
+			l.Waivable = is.waivable(w.Profile)
+		}
 		switch {
 		case w.RevokedAt != "" && !w.ended(w.RevokedAt): // one revoked after its last day had ended already
 			l.State = WaiverRevoked
@@ -642,13 +727,18 @@ func (s *Store) Waivers(ctx context.Context, f WaiverFilter) ([]ListedWaiver, in
 			l.State = WaiverStale
 		default:
 			l.State = WaiverActive
+			l.Ending = w.Expires <= soon
 		}
-		if f.State == "" || l.State == f.State {
+		counts[l.State]++
+		if l.Ending {
+			counts[WaiverEnding]++
+		}
+		if len(f.States) == 0 || slices.Contains(f.States, l.State) || l.Ending && slices.Contains(f.States, WaiverEnding) {
 			all = append(all, l)
 		}
 	}
 	if err := rs.Err(); err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 	over := func(l ListedWaiver) string { // when it ended; "" while it is in force
 		switch l.State {
@@ -677,7 +767,29 @@ func (s *Store) Waivers(ctx context.Context, f WaiverFilter) ([]ListedWaiver, in
 	if f.Limit > 0 {
 		all = all[:min(f.Limit, len(all))]
 	}
-	return all, total, nil
+	return &WaiverList{Waivers: all, Total: total, Counts: counts}, nil
+}
+
+// batchCount is how many waivers a batch has, and how many of them are in force.
+type batchCount struct{ size, inForce int }
+
+// waiverBatches counts the waivers of every batch as of a day; those in force are the ones RevokeWaivers revokes with the batch.
+func (s *Store) waiverBatches(ctx context.Context, day string) (map[string]batchCount, error) {
+	rs, err := s.db.QueryContext(ctx, `SELECT batch, COUNT(*), SUM(revoked_at IS NULL AND expires >= ?) FROM waivers GROUP BY batch`, day)
+	if err != nil {
+		return nil, err
+	}
+	defer rs.Close()
+	out := map[string]batchCount{}
+	for rs.Next() {
+		var batch string
+		var n batchCount
+		if err := rs.Scan(&batch, &n.size, &n.inForce); err != nil {
+			return nil, err
+		}
+		out[batch] = n
+	}
+	return out, rs.Err()
 }
 
 // WaiverReport is what VerifyWaivers found.

@@ -16,7 +16,8 @@ api`, with the `--db` of the server): the dashboard shows the fleet overview (pa
 stopped reporting, what to fix first with what each fix adds to the pass rate, what just got worse, was fixed or went silent, and, when the hosts are scanned with several standards, a card for each with its pass rate, a click away from showing its numbers on every page), the host list (search, filters,
 sorting, CSV export, and for each host its operating system, labels, a trend line of its latest scans and whether
 its agent is connected), a remediation page (the failing controls in the order to fix them; for the chosen one, how to fix it, its checks that fail on the most of those hosts first, and the hosts that fail it, the longest failing first, each with the checks that fail there and its evidence; a CSV export of the whole plan, a row per control and host), a list of controls (filters for severity and the standard's area; and for each one what it checks, why it matters, how to fix it and the hosts that fail it), a matrix of every control on every host (the same filters, also for its CSV export), and for each host what got worse or was fixed since its previous scan (a click opens the control), its controls grouped by area (accounts, files, services, patches, logs) with the evidence of every check, its history, a
-comparison of any scan with the one before, and a comparison with another host (one built from the same image, say). It is available in English and Korean and follows the
+comparison of any scan with the one before, and a comparison with another host (one built from the same image, say), and the
+[waivers kept by the server](#waivers-kept-by-the-server): those in force, ending soon, out of date and over. An `admin` token makes, replaces and revokes them there. It is available in English and Korean and follows the
 system's light or dark theme. Everything a host sent is shown as text. The filters of the host, control and
 image lists and of the matrix are in the address: a link shares a filtered list, and both the browser's back button and the back link of a
 detail page return to it.
@@ -288,7 +289,7 @@ curl --cacert tls.crt -H "Authorization: Bearer hlt_api_..." https://vmsctl.exam
 | `GET /api/v1/remediation?format=csv` | The remediation page's work as a sheet: a row for each control that fails on a host, the controls in the order to fix them and each one's hosts longest failing first, with since when, the control's checks that fail on that host and how to fix them, from the server's rules (all the control's checks when none of the host's matches the control's own parameters; empty for a policy pack's control, whose checks the server does not know). `?lang=ko` for Korean, `?severity=` and `?area=` as on the page, which offers it |
 | `GET /api/v1/matrix` | The latest status of every control on every host, hosts that fail most first (each control with its `area`, for a built-in profile; `?severity=high` and `?area=files` keep the columns of a severity or an area); with `?format=csv`, a sheet for a spreadsheet (a row per host, a column per control, `?lang=ko` for Korean column titles; the dashboard offers it on the matrix page) |
 | `GET /api/v1/hosts/ID` | One host: its latest controls and its history |
-| `GET /api/v1/waivers` | The [waivers kept by the server](#waivers-kept-by-the-server), those in force first and the one that ends first at the top, and how many match (`total`): each with its host or image, profile, control, revision, reason, last day, who made it and when, its `state` (`active`, `stale`, `expired` or `revoked`), what the latest result says of the control (`hostStatus`) and whether the waiver covers it now (`applies`) (`?state=`, `?host=ID`, `?batch=`, `?limit=100`, 500 at most, `?offset=`) |
+| `GET /api/v1/waivers` | The [waivers kept by the server](#waivers-kept-by-the-server), those in force first and the one that ends first at the top, and how many match (`total`): each with its host or image, profile, control, revision, reason, last day, who made it and when, its `state` (`active`, `stale`, `expired` or `revoked`), what the latest result says of the control (`hostStatus`) and whether the waiver covers it now (`applies`), whether it ends within 14 days (`ending`), the title and `severity` of the control, how many waivers were made with it and how many of those are in force (`batchSize`, `batchInForce`), and `waivable` where another waiver could take its place. `counts` has how many match in each state, and `ending`, whichever states are asked for (`?state=`: one or more of the states and `ending`, separated by commas; `?host=ID`, `?batch=`, `?limit=100`, 500 at most, `?offset=`) |
 | `POST /api/v1/waivers`, `POST /api/v1/waivers/ID/revoke` | Makes and revokes such waivers, with an admin token: see [below](#waivers-kept-by-the-server) |
 | `GET /api/v1/scans/ID` | A stored result, exactly as received; with `?format=csv`, the CSV report of `vmsctl scan --format csv` for a spreadsheet (the dashboard offers it in the history of a host) |
 | `GET /api/v1/diff?old=ID&new=ID` | What changed between two scans, as `vmsctl diff` |
@@ -334,7 +335,8 @@ not reported for `staleDays`.
 
 A waiver in a host's [`vmsctl.yaml`](configuration.md#waivers) is applied by the scan on that host. The server can keep
 waivers of its own: they accept a finding for the whole team in one place, without changing a file on the host, and apply
-at once ([ADR 0023](adr/0023-waivers-on-the-server.md)). They are managed on the server's machine, or over the API with an `admin` token:
+at once ([ADR 0023](adr/0023-waivers-on-the-server.md)). They are managed in the dashboard or over the API with an `admin`
+token, or on the server's machine:
 
 ```sh
 vmsctl server host list --db server.db                     # the IDs of the hosts (and images)
@@ -344,6 +346,18 @@ vmsctl server waiver list --db server.db                   # those in force; --a
 vmsctl server waiver add --db server.db --replace 12 --expires 2027-06-30
 vmsctl server waiver revoke --db server.db 12 --reason "Fixed in the new image"
 ```
+
+**In the dashboard.** Sign in with an `admin` token (`vmsctl server token create --scope admin --name kim`; one for each person). Open a
+control that is `FAIL` or `MANUAL` on a host's page and click *Waive on the server*, or do it on the control's page for several hosts at
+once: you choose the hosts, and the waivers are made for all of them or for none. The *Waivers* page lists the waivers in force, those
+ending within 14 days, those out of date (`stale`) and those that ended or were revoked. There you replace a waiver (another last day or
+reason, or the same for the profile revision the host scans with now), revoke it, or revoke every waiver made with it. When a result, or a
+waiver, changed since the page was loaded, the server refuses, nothing is saved, and the page asks you to reload and look again. Every
+read token sees the page and where a `WAIVED` comes from (the host's file or the server, with the reason, the last day and who made it);
+only an `admin` sees the buttons that change something, and the server checks each request. A waiver in force can also be written out as an entry
+for [`vmsctl.yaml`](configuration.md#waivers), to copy.
+
+![The Waivers page: the waivers in force, each with its control, host, reason, last day and who made it](demo/dashboard-waivers.png)
 
 **What a waiver covers.** One control of one host or image, that the host reported as `FAIL` or `MANUAL` in its latest
 result, until the end of its last day (`--expires`, UTC, at most 366 days ahead). A reason is required: one line, at most
@@ -385,7 +399,8 @@ curl --cacert tls.crt -H "Authorization: Bearer hlt_adm_..." -H "Content-Type: a
 sheets follow a waiver at once, when it is made, revoked or over. A control it covers has two more fields in
 `GET /api/v1/hosts/ID` and `GET /api/v1/controls/PROFILE/ID`: `hostStatus`, what the host reported, and `waiver`, with `source: "server"`, its ID, reason, last
 day and who made it. A control waived by the host's own `vmsctl.yaml` has `waiver` with `source: "host"`, and a server waiver adds nothing
-to it. The past stays as it was: each scan of a host's history, and each regression or fix, is judged by the waivers in force when
+to it. A control that a waiver could be made for has `waivable`: the `revision` (and `digest`) to send with it. In `GET /api/v1/matrix`, `waivedOnServer` of
+a host has the columns that read `WAIVED` because of the server. The past stays as it was: each scan of a host's history, and each regression or fix, is judged by the waivers in force when
 the scan arrived, and each point of the trend by those of that moment. "Failing since" counts what the host reported. The stored
 results never change, nothing is sent to a host, and `vmsctl scan` there still says `FAIL`.
 

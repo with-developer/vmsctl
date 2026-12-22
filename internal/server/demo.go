@@ -79,6 +79,12 @@ func SeedDemo(ctx context.Context, store *Store, content *engine.Content, profil
 	}
 	_ = token // the demo has no host that sends
 	cred := &Credential{ID: id, Scope: ScopeIngest, Name: "demo"}
+	// Who made the demo's waivers. Its token is not shown to anybody either: the demo is for reading.
+	_, admin, err := store.CreateCredential(ctx, ScopeAdmin, "security-team", "", 0)
+	if err != nil {
+		return 0, err
+	}
+	waive := demoWaivers{store: store, by: Actor{Kind: "token", ID: admin, Name: "security-team"}, profile: profileID}
 	realNow := store.now
 	defer func() { store.now = realNow }()
 
@@ -92,6 +98,9 @@ func SeedDemo(ctx context.Context, store *Store, content *engine.Content, profil
 			at := now.Add(-time.Duration(d)*24*time.Hour - time.Duration(len(h.name))*7*time.Minute)
 			store.now = func() time.Time { return at.Add(3 * time.Minute) }
 			res := demoResult(content, profilesOf(h), h, d, days, at)
+			if h.name == demoStaleHost && d > demoNewRevision { // scanned with the profile before its last change
+				res.Profiles[0].Revision = max(1, res.Profiles[0].Revision-1)
+			}
 			raw, err := json.Marshal(res)
 			if err != nil {
 				return n, err
@@ -109,7 +118,15 @@ func SeedDemo(ctx context.Context, store *Store, content *engine.Content, profil
 				return n, fmt.Errorf("demo result of %s: %w", h.name, err)
 			}
 			n++
+			store.now = func() time.Time { return at.Add(10 * time.Minute) }
+			if err := waive.after(ctx, h.name, d, res); err != nil {
+				return n, fmt.Errorf("demo waivers of %s: %w", h.name, err)
+			}
 		}
+	}
+	store.now = func() time.Time { return now.Add(-10 * time.Minute) }
+	if err := waive.batch(ctx); err != nil {
+		return n, fmt.Errorf("demo waivers: %w", err)
 	}
 	// The images CI built over the same two weeks: one asset each, a tag for every build.
 	for _, img := range demoImages {
@@ -367,4 +384,118 @@ func demoLabels(name string) map[string]string {
 func demoImageDigest(tag string) string {
 	sum := sha256.Sum256([]byte(tag))
 	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+// The host whose demo waiver is stale: it scanned with a new revision of the profile from this many days ago on.
+const (
+	demoStaleHost   = "cache-01"
+	demoNewRevision = 5
+)
+
+// demoWaivers makes the waivers of the demo, as an admin would have: one of every state, and a batch.
+type demoWaivers struct {
+	store   *Store
+	by      Actor
+	profile string
+	// latest are the last results of the web servers, for the batch.
+	latest []*engine.Result
+	names  []string
+}
+
+// after makes the waivers that were made right after a host's scan of a day.
+func (d *demoWaivers) after(ctx context.Context, host string, daysAgo int, res *engine.Result) error {
+	if strings.HasPrefix(host, "web-") && daysAgo == 0 {
+		d.latest, d.names = append(d.latest, res), append(d.names, host)
+	}
+	for _, w := range []struct {
+		host             string
+		made, days       int // days ago, and how long it lasts
+		status           engine.Status
+		nth              int // which of the host's controls with the status
+		reason, revoked  string
+		revokedAfterDays int
+	}{
+		{"bastion-01", 10, 90, engine.StatusManual, 0, "Reviewed with the platform team (SEC-142)", "", 0},
+		{"api-03", 7, 16, engine.StatusFail, 1, "The monitoring agent needs it until its next release (SEC-151)", "", 0},
+		{demoStaleHost, 8, 120, engine.StatusFail, 0, "Reachable from the internal network only (SEC-137)", "", 0},
+		{"batch-01", 11, 8, engine.StatusFail, 0, "Migration in progress (OPS-88)", "", 0},
+		{"db-02", 9, 60, engine.StatusFail, 0, "Waiting for the maintenance window (SEC-129)", "Fixed in the maintenance window", 5},
+	} {
+		if w.host != host {
+			continue
+		}
+		id := demoControl(res, d.profile, w.status, w.nth)
+		if w.made == daysAgo && id != "" {
+			if err := d.add(ctx, []string{host}, id, w.reason, w.days); err != nil {
+				return err
+			}
+		}
+		if w.revoked != "" && w.made-w.revokedAfterDays == daysAgo {
+			list, err := d.store.Waivers(ctx, WaiverFilter{States: []string{WaiverActive}})
+			if err != nil {
+				return err
+			}
+			for _, l := range list.Waivers {
+				if l.Asset.Name == host {
+					if _, err := d.store.RevokeWaivers(ctx, d.by, "demo", []int64{l.ID}, "", w.revoked); err != nil {
+						return err
+					}
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// batch waives, on every web server that fails it, the first control that most of them fail.
+func (d *demoWaivers) batch(ctx context.Context) error {
+	hosts, order := map[string][]string{}, []string{}
+	for i, res := range d.latest {
+		for nth := 0; ; nth++ {
+			id := demoControl(res, d.profile, engine.StatusFail, nth)
+			if id == "" {
+				break
+			}
+			if hosts[id] == nil {
+				order = append(order, id)
+			}
+			hosts[id] = append(hosts[id], d.names[i])
+		}
+	}
+	slices.SortStableFunc(order, func(a, b string) int { return len(hosts[b]) - len(hosts[a]) })
+	if len(order) == 0 {
+		return nil
+	}
+	return d.add(ctx, hosts[order[0]], order[0], "Accepted by the security team until the new base image (SEC-160)", 180)
+}
+
+func (d *demoWaivers) add(ctx context.Context, hosts []string, control, reason string, days int) error {
+	list := make([]NewWaiver, 0, len(hosts))
+	for _, name := range hosts {
+		n := NewWaiver{Profile: d.profile, Control: control, Reason: reason, Expires: d.store.now().UTC().AddDate(0, 0, days).Format(time.DateOnly)}
+		if err := d.store.db.QueryRowContext(ctx, `SELECT id FROM hosts WHERE name = ?`, name).Scan(&n.Asset); err != nil {
+			return err
+		}
+		list = append(list, n)
+	}
+	_, err := d.store.AddWaivers(ctx, d.by, "demo", list)
+	return err
+}
+
+// demoControl is the nth control of a profile that has a status in a demo result and no check that is ERROR, "" when there is none.
+func demoControl(res *engine.Result, profile string, status engine.Status, nth int) string {
+	undecided := map[string]bool{}
+	for _, c := range res.Checks {
+		undecided[c.Ref] = c.Status == engine.StatusError
+	}
+	for _, c := range res.Controls {
+		if c.Profile != profile || c.Status != status || slices.ContainsFunc(c.Checks, func(ref string) bool { return undecided[ref] }) {
+			continue
+		}
+		if nth == 0 {
+			return c.ID
+		}
+		nth--
+	}
+	return ""
 }

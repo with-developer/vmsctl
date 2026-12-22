@@ -63,6 +63,9 @@ for (const pair of pairs) {
   await record(`/api/v1/diff?old=${older}&new=${newer}`, { optional: true });
 }
 for (const id of latest) await record(`/api/v1/scans/${id}`);
+// The waivers the server keeps, in full: the demo filters them itself.
+const waivers = await record("/api/v1/waivers?limit=500");
+if (waivers.total > waivers.waivers.length) throw new Error("the demo has more waivers than one page of 500: record them in pages");
 for (const c of controls.values()) {
   await record(`/api/v1/controls/${encodeURIComponent(c.profile)}/${encodeURIComponent(c.id)}?staleDays=${STALE}`);
   // the fix text of the evidence view comes from the server's rules (ADR 0018)

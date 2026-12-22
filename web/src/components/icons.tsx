@@ -40,6 +40,11 @@ export const IconList = () => (
     <path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01" />
   </Icon>
 );
+export const IconWaiver = () => (
+  <Icon>
+    <path d="M6 3h8l4 4v14H6zM14 3v4h4M9 14l2 2 4-4" />
+  </Icon>
+);
 export const IconSearch = () => (
   <Icon>
     <circle cx="11" cy="11" r="6.5" />

@@ -2,7 +2,7 @@
 // `vmsctl server demo` in demo-data.json; this answers the same requests from it. The fleet is made up. Lists are filtered and
 // sorted here the way the server does it, since a search box or a sort button asks for a list nobody recorded.
 import { demoKey } from "./demoKey.js";
-import type { HostSummary } from "./types";
+import type { HostSummary, WaiverList } from "./types";
 
 export class DemoError extends Error {
   constructor(public status: number, message: string) {
@@ -14,12 +14,15 @@ type Data = Record<string, unknown>;
 let loading: Promise<Data> | null = null;
 
 /** The fields of the API that hold a moment; other strings (a scan's evidence, a name) are never moved. */
-const timeFields = new Set(["receivedAt", "lastScanAt", "at", "startedAt", "finishedAt", "scanned", "createdAt"]);
+const timeFields = new Set(["receivedAt", "lastScanAt", "at", "startedAt", "finishedAt", "scanned", "createdAt", "revokedAt"]);
 const timestamp = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/;
+/** The last day of a waiver: it moves by whole days, so that it is as far away as it was. */
+const day = /^\d{4}-\d\d-\d\d$/;
 
 /** Moves every timestamp of the recorded answers forward by ms, so that the fleet looks as fresh as it did when it was recorded. */
 export function shiftTimes<T>(value: T, ms: number, field = ""): T {
   if (typeof value === "string") {
+    if (field === "expires" && day.test(value)) return new Date(Date.parse(value) + Math.floor(ms / 86_400_000) * 86_400_000).toISOString().slice(0, 10) as T;
     return (timeFields.has(field) && timestamp.test(value) ? new Date(Date.parse(value) + ms).toISOString() : value) as T;
   }
   if (Array.isArray(value)) return value.map((v) => shiftTimes(v, ms, field)) as T;
@@ -73,10 +76,26 @@ export function filterHosts(list: HostSummary[], params: URLSearchParams): { hos
   return { hosts: out.slice(offset, offset + limit), total };
 }
 
+/** The waivers as the server answers them: the recorded list, filtered and paged. Their states are the server's. */
+export function filterWaivers(list: WaiverList, params: URLSearchParams): WaiverList {
+  const states = (params.get("state") ?? "").split(",").filter(Boolean);
+  const batch = params.get("batch") ?? "";
+  const host = Number(params.get("host") ?? 0);
+  const some = list.waivers.filter((w) => (!batch || w.batch === batch) && (!host || w.asset.id === host));
+  const counts = { active: 0, ending: 0, stale: 0, expired: 0, revoked: 0 };
+  for (const w of some) {
+    counts[w.state]++;
+    if (w.ending) counts.ending++;
+  }
+  const out = some.filter((w) => states.length === 0 || states.includes(w.state) || (w.ending && states.includes("ending")));
+  const offset = Number(params.get("offset") ?? 0) || 0;
+  return { waivers: out.slice(offset, offset + (Number(params.get("limit") ?? 0) || 100)), total: out.length, counts };
+}
+
 export async function demoRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const url = new URL(path, "http://demo.invalid");
   const method = init?.method ?? "GET";
-  if (url.pathname === "/api/v1/session") return { authenticated: true, canScan: false } as T;
+  if (url.pathname === "/api/v1/session") return { authenticated: true, name: "demo", scope: "api", canScan: false, canWaive: false } as T;
   if (url.pathname === "/api/v1/login" || url.pathname === "/api/v1/logout") return { ok: true, name: "demo" } as T;
   if (method !== "GET") throw new DemoError(403, "this is a demo with made-up data: nothing can be changed here");
   const data = await load();
@@ -85,6 +104,10 @@ export async function demoRequest<T>(path: string, init?: RequestInit): Promise<
     const profile = url.searchParams.get("profile");
     const recorded = data[demoKey(`/api/v1/hosts?kind=${kind}&limit=500${profile ? `&profile=${encodeURIComponent(profile)}` : ""}`)] as { hosts: HostSummary[] } | undefined;
     return filterHosts(recorded?.hosts ?? [], url.searchParams) as T;
+  }
+  if (url.pathname === "/api/v1/waivers") {
+    const recorded = data[demoKey("/api/v1/waivers?limit=500")] as WaiverList | undefined;
+    return filterWaivers(recorded ?? ({ waivers: [] } as unknown as WaiverList), url.searchParams) as T;
   }
   const hit = data[demoKey(path)];
   if (hit !== undefined) return hit as T;

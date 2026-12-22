@@ -4,28 +4,31 @@ import { useI18n } from "../lib/i18n";
 import { addDays, utcDay, waiverYaml, type WaiverHost } from "../lib/waiver";
 
 /** How long a new waiver lasts unless the operator picks another day. */
-const DEFAULT_DAYS = 90;
+export const DEFAULT_DAYS = 90;
 
 /**
  * A waiver of a failing control for vmsctl.yaml, to copy (docs/configuration.md#waivers). The page only writes text: the operator puts
  * it in the file on the machine that scans, and it applies from the next scan. hosts is null while their results are read; missing
  * names the hosts whose result gives no usable revision of the profile, left out; capped is set when not every failing host is in.
  */
-export function WaiverPanel({ profile, control, hosts, missing = [], capped = 0, error, onClose }: {
+export function WaiverPanel({ profile, control, hosts, missing = [], capped = 0, error, reason: first = "", expires: firstDay, onClose }: {
   profile: string;
   control: string;
   hosts: WaiverHost[] | null;
   missing?: string[];
   capped?: number;
   error?: string;
+  /** Those of a waiver the server keeps, to write the same one for the file. */
+  reason?: string;
+  expires?: string;
   onClose: () => void;
 }) {
   const { t } = useI18n();
   const id = useId();
   // the day the engine compares expires with, kept current while the panel is open
   const today = utcDay(new Date(useNow()));
-  const [reason, setReason] = useState("");
-  const [expires, setExpires] = useState(() => addDays(today, DEFAULT_DAYS));
+  const [reason, setReason] = useState(first);
+  const [expires, setExpires] = useState(() => firstDay ?? addDays(today, DEFAULT_DAYS));
   const result = useMemo(() => (hosts ? waiverYaml({ profile, control, reason, expires, hosts }, today) : null), [hosts, profile, control, reason, expires, today]);
   return (
     <section className="waiver" aria-labelledby={`${id}-title`}>
@@ -39,7 +42,7 @@ export function WaiverPanel({ profile, control, hosts, missing = [], capped = 0,
       <div className="waiver-fields">
         <label>
           <span>{t("waiver.reason")}</span>
-          <input type="text" maxLength={300} value={reason} placeholder={t("waiver.reasonHint")} onChange={(e) => setReason(e.target.value)} />
+          <input type="text" maxLength={500} value={reason} placeholder={t("waiver.reasonHint")} onChange={(e) => setReason(e.target.value)} />
         </label>
         <label>
           <span>{t("waiver.expires")}</span>

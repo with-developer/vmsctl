@@ -3,6 +3,8 @@ import { api, setUnauthorizedHandler } from "./lib/api";
 import { useAsync, useHash } from "./lib/hooks";
 import { ProfileProvider, useProfile } from "./lib/profile";
 import { otherLang, useI18n } from "./lib/i18n";
+import { SessionContext } from "./lib/session";
+import type { Session } from "./lib/types";
 import { hostsAddress, imagesAddress, parseHostsView, parseImagesView, parseRoute, profileUse } from "./lib/format";
 import { lastListAddress } from "./lib/listAddress";
 import { isDark, watchSystemTheme } from "./lib/theme";
@@ -14,7 +16,8 @@ import { MatrixPage } from "./pages/Matrix";
 import { ImagesPage } from "./pages/Images";
 import { ControlPage, ControlsPage } from "./pages/Controls";
 import { FixPage } from "./pages/Fix";
-import { IconBox, IconGlobe, IconGrid, IconList, IconLogout, IconMoon, IconOverview, IconSearch, IconServer, IconShield, IconSun, IconWrench } from "./components/icons";
+import { WaiversPage } from "./pages/Waivers";
+import { IconBox, IconGlobe, IconGrid, IconList, IconLogout, IconMoon, IconOverview, IconSearch, IconServer, IconShield, IconSun, IconWaiver, IconWrench } from "./components/icons";
 
 type Auth = "checking" | "in" | "out" | "failed";
 
@@ -23,6 +26,7 @@ export function App() {
   const hash = useHash();
   const [auth, setAuth] = useState<Auth>("checking");
   const [expired, setExpired] = useState(false);
+  const [session, setSession] = useState<Session>({ authenticated: false });
   const [dark, setDark] = useState(isDark);
 
   useEffect(() => watchSystemTheme(setDark), []);
@@ -31,11 +35,17 @@ export function App() {
     document.documentElement.lang = lang;
   }, [lang]);
 
-  const check = useCallback(() => {
+  const check = useCallback((signedIn = false) => {
     setAuth("checking");
     api.session().then(
-      () => setAuth("in"),
-      (e: { status?: number }) => setAuth(e.status === 401 ? "out" : "failed"),
+      (s) => {
+        setSession(s); // which token acts, and what it may do
+        setAuth("in");
+      },
+      (e: { status?: number }) => {
+        if (signedIn && e.status === 401) setExpired(true); // the browser did not keep the session it was just given: say something
+        setAuth(e.status === 401 ? "out" : "failed");
+      },
     );
   }, []);
 
@@ -73,7 +83,7 @@ export function App() {
     return (
       <div className="center">
         <p className="error-text">{t("loadFailed")}</p>
-        <button onClick={check}>{t("retry")}</button>
+        <button onClick={() => check()}>{t("retry")}</button>
       </div>
     );
   if (auth === "out")
@@ -82,15 +92,17 @@ export function App() {
         notice={expired ? t("sessionExpired") : undefined}
         onLogin={() => {
           setExpired(false);
-          setAuth("in");
+          check(true);
         }}
       />
     );
 
   return (
-    <ProfileProvider>
-      <Shell hash={hash} dark={dark} toggleTheme={toggleTheme} logout={logout} />
-    </ProfileProvider>
+    <SessionContext value={session}>
+      <ProfileProvider>
+        <Shell hash={hash} dark={dark} toggleTheme={toggleTheme} logout={logout} />
+      </ProfileProvider>
+    </SessionContext>
   );
 }
 
@@ -117,9 +129,10 @@ function Shell({ hash, dark, toggleTheme, logout }: { hash: string; dark: boolea
   else if (page === "images") view = <ImagesPage />;
   else if (page === "controls" && arg && arg2) view = <ControlPage key={`${arg}/${arg2}`} profile={arg} id={arg2} />;
   else if (page === "controls") view = <ControlsPage />;
+  else if (page === "waivers") view = <WaiversPage />;
   else if (page === "fix") view = <FixPage profile={arg} id={arg2} />;
   else view = <OverviewPage />;
-  const current = page === "hosts" || page === "matrix" || page === "controls" || page === "images" || page === "fix" ? page : "overview";
+  const current = page === "hosts" || page === "matrix" || page === "controls" || page === "images" || page === "fix" || page === "waivers" ? page : "overview";
   const searchImages = current === "images"; // on the images, the top search looks for images
 
   const nav: [string, string, string, ReactElement][] = [
@@ -128,6 +141,7 @@ function Shell({ hash, dark, toggleTheme, logout }: { hash: string; dark: boolea
     ["hosts", "#/hosts", t("nav.hosts"), <IconServer key="h" />],
     ["controls", "#/controls", t("nav.controls"), <IconList key="c" />],
     ["matrix", "#/matrix", t("nav.matrix"), <IconGrid key="m" />],
+    ["waivers", "#/waivers", t("nav.waivers"), <IconWaiver key="w" />],
   ];
   // Images show up once CI has pushed one.
   if ((images.data?.total ?? 0) > 0) nav.splice(3, 0, ["images", "#/images", t("nav.images"), <IconBox key="i" />]);

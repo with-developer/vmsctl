@@ -429,20 +429,21 @@ func (s *Store) Host(ctx context.Context, id int64, staleAfter time.Duration, pr
 		_ = ps.Close()
 		//nolint:gosec // verdictSQL and waiverSQL of constants: nothing a request says is in the text
 		rs, err := s.db.QueryContext(ctx, `
-			SELECT c.profile, c.control_id, c.title, c.severity, c.status, `+waiverColumns+`
-			FROM scan_controls c LEFT JOIN waivers w ON w.id = `+waiverSQL("c", "?3", "?4")+`
+			SELECT c.profile, c.control_id, c.title, c.severity, c.status, `+findingColumns+`, `+waiverColumns+`
+			FROM scan_controls c `+findingProfile+` LEFT JOIN waivers w ON w.id = `+waiverSQL("c", "?3", "?4")+`
 			WHERE c.scan_row = ?1 AND (?2 = '' OR c.profile = ?2) ORDER BY c.profile, c.control_id`, d.LatestScan, profile, id, s.stamp())
 		if err != nil {
 			return nil, err
 		}
 		for rs.Next() {
 			var c ControlRow
+			var is finding
 			var w waiverScan
-			if err := rs.Scan(append([]any{&c.Profile, &c.ID, &c.Title, &c.Severity, &c.Status}, w.dest()...)...); err != nil {
+			if err := rs.Scan(slices.Concat([]any{&c.Profile, &c.ID, &c.Title, &c.Severity, &is.status}, is.dest(), w.dest())...); err != nil {
 				_ = rs.Close()
 				return nil, err
 			}
-			c.Status, c.WaivedBy = w.verdict(c.Status)
+			c.Status, c.WaivedBy = w.verdict(is, c.Profile)
 			d.Controls = append(d.Controls, c)
 		}
 		if err := rs.Err(); err != nil {
@@ -710,10 +711,14 @@ func (m *Matrix) keepColumns(keep func(MatrixControl) bool) {
 	m.Controls = controls
 	for h := range m.Hosts {
 		row := make([]byte, 0, len(kept))
-		for _, i := range kept {
+		var onServer []int
+		for to, i := range kept {
 			row = append(row, m.Hosts[h].Statuses[i])
+			if slices.Contains(m.Hosts[h].WaivedOnServer, i) {
+				onServer = append(onServer, to)
+			}
 		}
-		m.Hosts[h].Statuses = string(row)
+		m.Hosts[h].Statuses, m.Hosts[h].WaivedOnServer = string(row), onServer
 	}
 	sort.SliceStable(m.Hosts, func(i, j int) bool {
 		return strings.Count(m.Hosts[i].Statuses, "F") > strings.Count(m.Hosts[j].Statuses, "F")
@@ -727,6 +732,8 @@ type MatrixHost struct {
 	Name     string `json:"name"`
 	Stale    bool   `json:"stale"`
 	Statuses string `json:"statuses"`
+	// WaivedOnServer are the columns (from 0) that read W because of a waiver of the server; the host waived the other ones itself.
+	WaivedOnServer []int `json:"waivedOnServer,omitempty"`
 }
 
 // Matrix is the hosts × controls view of the latest scans.
@@ -748,7 +755,7 @@ func (s *Store) Matrix(ctx context.Context, staleAfter time.Duration, profile st
 	}
 	//nolint:gosec // verdictSQL and waiverSQL of constants: nothing a request says is in the text
 	rs, err := s.db.QueryContext(ctx, `
-		SELECT c.scan_row, c.profile, c.control_id, c.title, c.severity, `+verdictSQL("c", "l.host_row", "?2")+`
+		SELECT c.scan_row, c.profile, c.control_id, c.title, c.severity, c.status, `+waiverSQL("c", "l.host_row", "?2")+` IS NOT NULL
 		FROM scan_controls c JOIN (`+latestScans+`) l ON l.id = c.scan_row
 		WHERE ?1 = '' OR c.profile = ?1`, profile, s.stamp())
 	if err != nil {
@@ -759,11 +766,13 @@ func (s *Store) Matrix(ctx context.Context, staleAfter time.Duration, profile st
 	var order []key
 	cols := map[key]MatrixControl{}
 	byScan := map[int64]map[key]byte{}
+	const onServer = 'w' // WAIVED by a waiver of the server, until the rows are made
 	for rs.Next() {
 		var scan int64
 		var c MatrixControl
 		var status string
-		if err := rs.Scan(&scan, &c.Profile, &c.ID, &c.Title, &c.Severity, &status); err != nil {
+		var covered bool
+		if err := rs.Scan(&scan, &c.Profile, &c.ID, &c.Title, &c.Severity, &status, &covered); err != nil {
 			return nil, err
 		}
 		k := key{c.Profile, c.ID}
@@ -775,6 +784,9 @@ func (s *Store) Matrix(ctx context.Context, staleAfter time.Duration, profile st
 			byScan[scan] = map[key]byte{}
 		}
 		byScan[scan][k] = statusLetter[status]
+		if covered {
+			byScan[scan][k] = onServer
+		}
 	}
 	if err := rs.Err(); err != nil {
 		return nil, err
@@ -796,14 +808,18 @@ func (s *Store) Matrix(ctx context.Context, staleAfter time.Duration, profile st
 			continue
 		}
 		row := make([]byte, len(order))
+		var waived []int
 		for i, k := range order {
-			if st, ok := byScan[h.LatestScan][k]; ok && st != 0 {
-				row[i] = st
-			} else {
+			switch st := byScan[h.LatestScan][k]; st {
+			case 0:
 				row[i] = '-'
+			case onServer:
+				row[i], waived = statusLetter["WAIVED"], append(waived, i)
+			default:
+				row[i] = st
 			}
 		}
-		m.Hosts = append(m.Hosts, MatrixHost{ID: h.ID, Name: h.Name, Stale: h.Stale, Statuses: string(row)})
+		m.Hosts = append(m.Hosts, MatrixHost{ID: h.ID, Name: h.Name, Stale: h.Stale, Statuses: string(row), WaivedOnServer: waived})
 	}
 	// Hosts with the most failing controls first, then by name.
 	sort.SliceStable(m.Hosts, func(i, j int) bool {
@@ -951,8 +967,9 @@ func (s *Store) Control(ctx context.Context, profile, id string, staleAfter time
 	}
 	//nolint:gosec // verdictSQL and waiverSQL of constants: nothing a request says is in the text
 	rs, err := s.db.QueryContext(ctx, `
-		SELECT h.id, h.name, l.id, c.title, c.severity, c.status, `+waiverColumns+`
+		SELECT h.id, h.name, l.id, c.title, c.severity, c.status, `+findingColumns+`, `+waiverColumns+`
 		FROM scan_controls c JOIN (`+latestScans+`) l ON l.id = c.scan_row JOIN hosts h ON h.id = l.host_row
+		`+findingProfile+`
 		LEFT JOIN waivers w ON w.id = `+waiverSQL("c", "l.host_row", "?3")+`
 		WHERE c.profile = ?1 AND c.control_id = ?2 ORDER BY h.name`, profile, id, s.stamp())
 	if err != nil {
@@ -963,11 +980,12 @@ func (s *Store) Control(ctx context.Context, profile, id string, staleAfter time
 	for rs.Next() {
 		var h ControlHost
 		var title, sev string
+		var is finding
 		var w waiverScan
-		if err := rs.Scan(append([]any{&h.HostID, &h.Host, &h.ScanID, &title, &sev, &h.Status}, w.dest()...)...); err != nil {
+		if err := rs.Scan(slices.Concat([]any{&h.HostID, &h.Host, &h.ScanID, &title, &sev, &is.status}, is.dest(), w.dest())...); err != nil {
 			return nil, err
 		}
-		h.Status, h.WaivedBy = w.verdict(h.Status)
+		h.Status, h.WaivedBy = w.verdict(is, profile)
 		h.Stale = stale[h.HostID]
 		d.Title, d.Severity = title, sev
 		d.Counts[h.Status]++

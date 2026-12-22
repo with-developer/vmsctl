@@ -27,7 +27,7 @@ standard: Korea's **KISA** CII Unix guide, the US **DISA STIG** for Ubuntu 22.04
 or your own policy. One static binary, read-only, and it never guesses a PASS. A server collects the results of
 the whole fleet into a dashboard.
 
-![A tour of the vmsctl dashboard: what to fix first, each standard, the fix plan, a host since its last scan with the evidence and a waiver, a control, the matrix, Korean](docs/demo/dashboard-tour.gif)
+![A tour of the vmsctl dashboard: what to fix first, each standard, the fix plan, a host since its last scan with the evidence and a waiver, a control, the matrix, the waivers, Korean](docs/demo/dashboard-tour.gif)
 
 ## Try it in 30 seconds
 
@@ -140,8 +140,10 @@ Abridged, from a Debian 12 container with `PermitRootLogin yes` and an inetd tel
 | ![The overview of the dashboard](docs/demo/dashboard-overview.png) | ![A host](docs/demo/dashboard-host.png) |
 | **Every control on every host** | **The fix plan, host by host (and as CSV)** |
 | ![The matrix](docs/demo/dashboard-matrix.png) | ![The remediation page](docs/demo/dashboard-fix.png) |
-| **A failure you accept: a waiver for `vmsctl.yaml`, to copy** | **Images from CI: one history per image, a tag for every build** |
-| ![A failing control with its evidence, its fix and a waiver](docs/demo/dashboard-waiver.png) | ![The list of images](docs/demo/dashboard-images.png) |
+| **A failure you accept: a waiver for `vmsctl.yaml`, to copy** | **Or for the whole team: waivers kept by the server** |
+| ![A failing control with its evidence, its fix and a waiver](docs/demo/dashboard-waiver.png) | ![The waivers in force, each with its host, reason and last day](docs/demo/dashboard-waivers.png) |
+| **Images from CI: one history per image, a tag for every build** | |
+| ![The list of images](docs/demo/dashboard-images.png) | |
 
 English and Korean, light and dark, fits a phone. A host can be compared with another, and an agent on a host scans
 on request (it dials out). How it works: [docs/fleet.md](docs/fleet.md).

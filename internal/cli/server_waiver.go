@@ -134,13 +134,13 @@ latest result of its host is not of the profile revision it was written for, so 
 				return err
 			}
 			defer store.Close()
-			list, _, err := store.Waivers(cmd.Context(), server.WaiverFilter{})
+			list, err := store.Waivers(cmd.Context(), server.WaiverFilter{})
 			if err != nil {
 				return readErr(store, err)
 			}
 			tw := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
 			fmt.Fprintln(tw, "ID\tSTATE\tHOST\tPROFILE\tREVISION\tCONTROL\tREPORTED\tLAST DAY\tMADE BY\tBATCH\tREASON")
-			for _, w := range list {
+			for _, w := range list.Waivers {
 				if !all && w.State != server.WaiverActive && w.State != server.WaiverStale {
 					continue
 				}
