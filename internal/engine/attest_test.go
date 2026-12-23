@@ -2,10 +2,13 @@ package engine
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"cel.dev/cel-go/cel"
 	"cel.dev/cel-go/common/types"
 	"cel.dev/cel-go/common/types/ref"
 
@@ -187,6 +190,108 @@ func TestShowDigestIsFalseWhenPartOfTheValueIsUnknown(t *testing.T) {
 	nested := types.NewRefValList(adapter, []ref.Val{whole, partial})
 	if _, ok := showDigest(nested); ok {
 		t.Error("a nested unknown element must make the value incomplete")
+	}
+}
+
+// showOf evaluates expr as the show of a manual check without facts.
+func showOf(t *testing.T, expr string) ref.Val {
+	t.Helper()
+	env, err := newBaseEnv(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := compileExpr(env, nil, "x", expr, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, _, err := (&evalEnv{ctx: context.Background()}).eval(p, cel.NoVars())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+// JSON has no NaN and no infinities, but a show can give them: each has a digest of its own, not that of
+// another number or of a text, wherever it is in the value.
+func TestShowDigestOfNumbersThatJSONDoesNotHave(t *testing.T) {
+	for _, form := range []string{`%s`, `[%s]`, `[1.5, [%s]]`, `{"a": %s}`, `{"a": [{"b": %s}]}`, `{1: "x", "1": %s}`, `optional.of(%s)`} {
+		seen := map[string]string{}
+		for _, number := range []string{`0.0 / 0.0`, `1.0 / 0.0`, `-1.0 / 0.0`, `0.0`, `1.7976931348623157e308`, `"NaN"`, `"float64:NaN"`, `"0e999"`, `"+Inf"`, `"1e999"`} {
+			expr := fmt.Sprintf(form, number)
+			d, ok := showDigest(showOf(t, expr))
+			if !ok {
+				t.Errorf("%s has no digest", expr)
+			}
+			if again, _ := showDigest(showOf(t, expr)); again != d {
+				t.Errorf("%s: digests %s and %s", expr, d, again)
+			}
+			if other, dup := seen[d]; dup {
+				t.Errorf("%s and %s have one digest", expr, other)
+			}
+			seen[d] = expr
+		}
+	}
+	// A NaN key cannot be looked up, so what it holds is not covered: no digest, rather than one that misses it.
+	if d, ok := showDigest(showOf(t, `{0.0 / 0.0: 1}`)); ok {
+		t.Errorf("digest %s of a map with a key that cannot be looked up", d)
+	}
+}
+
+// Every other value keeps the digest it had: the attestations made with an earlier version stay valid.
+func TestShowDigestStaysTheSame(t *testing.T) {
+	for expr, want := range map[string]string{ // taken before NaN had a digest
+		`[0.0, -0.0, 1.0, 2.5, 1e21, 1e-7, 1.7976931348623157e308]`: "sha256:d036cd39c6a6dd2167411f6e64d5f83b77f79d0858b0f02ed3bef816466cf734",
+		`2.5`: "sha256:b8736b999909049671d0ea075a42b308a5fbe2df1854899123fe09eb0ee9de61",
+		`[1, 2u, true, "x", b"x", null, duration("5s")]`: "sha256:1b832057f75d934644fce540bed4d206c6c6f63fc594a1b51765c8079c968bb7",
+		`["float64:NaN", "NaN", "+Inf"]`:                 "sha256:99bbc278168bb9f41aacc898be92d95acae7f6b57f2b76593ebbf8cb8acafd8f",
+	} {
+		if got, ok := showDigest(showOf(t, expr)); !ok || got != want {
+			t.Errorf("%s: %s, want %s", expr, got, want)
+		}
+	}
+}
+
+// One manual check that shows such a number neither ends the scan nor keeps the result from being written, and can be attested.
+func TestScanWithAShowOfNaN(t *testing.T) {
+	content := &Content{Checks: map[string]*Check{}, Profiles: map[string]*Profile{"p": {ID: "p", Revision: 1, Title: "P"}}}
+	for id, c := range map[string]*Check{
+		"x.nan":   {Manual: &ManualSpec{Guidance: "look", Show: `[0.0 / 0.0, 1.0 / 0.0, -1.0 / 0.0]`}},
+		"x.other": {Expect: `svc.config.permitrootlogin.value == "no"`},
+	} {
+		c.ID, c.Version, c.Title, c.Severity = id, 1, "T", SeverityLow
+		content.Checks[id] = c
+		content.Profiles["p"].Controls = append(content.Profiles["p"].Controls, Control{ID: "C-" + id, Title: "C", Severity: SeverityLow, Checks: []string{id}})
+	}
+	e, err := New(content, demoSvc())
+	if err != nil {
+		t.Fatal(err)
+	}
+	scan := func(atts ...Attestation) *Result {
+		t.Helper()
+		res, err := e.Scan(context.Background(), hostfs.NewTestHost(demoHost(), nil, false), Options{Profile: "p", Attestations: atts,
+			Now: func() time.Time { return time.Date(2026, 11, 3, 12, 0, 0, 0, time.UTC) }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		validateSchema(t, res)
+		return res
+	}
+	res := scan()
+	nan := checkOf(t, res, "x.nan")
+	var shown []string
+	for _, ev := range nan.Evidence {
+		shown = append(shown, ev.Text)
+	}
+	if nan.Status != StatusManual || nan.EvidenceDigest == "" || !slices.Equal(shown, []string{"NaN", "+Inf", "-Inf"}) {
+		t.Errorf("%s, digest %q, evidence %q", nan.Status, nan.EvidenceDigest, shown)
+	}
+	if other := checkOf(t, res, "x.other"); other.Status != StatusPass {
+		t.Errorf("the other check is %s (%s)", other.Status, other.Reason)
+	}
+	res = scan(Attestation{Check: "x.nan", Status: StatusPass, Digest: nan.Digest, EvidenceDigest: nan.EvidenceDigest,
+		By: "alice", At: day("2026-11-02"), Expires: day("2026-12-31"), Note: "reviewed"})
+	if got := checkOf(t, res, "x.nan"); got.Status != StatusPass || got.StatusSource != "attested" {
+		t.Errorf("attested: %s (%s), %+v", got.Status, got.StatusSource, res.Attestations)
 	}
 }
 
