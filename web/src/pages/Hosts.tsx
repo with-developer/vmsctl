@@ -132,8 +132,7 @@ function HostRow({ host: h, now, onLabel }: { host: HostSummary; now: number; on
         <a className="hostname" href={`#/hosts/${h.id}`} onClick={(e) => e.stopPropagation()}>
           {h.name}
         </a>{" "}
-        {h.signed && <SignedBadge fingerprint={h.keyFingerprint} />}
-        {h.agentOnline && <AgentTag text={t("hosts.agent")} help={t("hosts.agentHelp")} />}
+        {h.signed && <SignedBadge fingerprint={h.keyFingerprint} />} {h.agentOnline && <AgentTag text={t("hosts.agent")} help={t("hosts.agentHelp")} />}
         <HostMeta
           os={h.os}
           labels={h.labels}

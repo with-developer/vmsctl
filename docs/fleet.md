@@ -353,12 +353,12 @@ vmsctl server waiver revoke --db server.db 12 --reason "Fixed in the new image"
 ```
 
 **In the dashboard.** Sign in with an `admin` token (`vmsctl server token create --scope admin --name kim`; one for each person). Open a
-control that is `FAIL` or `MANUAL` on a host's page and click *Waive on the server*, or do it on the control's page for several hosts at
+control that is *Failed* (`FAIL`) or *Manual check* (`MANUAL`) on a host's page and click *Waive on the server*, or do it on the control's page for several hosts at
 once: you choose the hosts, and the waivers are made for all of them or for none. The *Waivers* page lists the waivers in force, those
 ending within 14 days, those out of date (`stale`) and those that ended or were revoked. There you replace a waiver (another last day or
 reason, or the same for the profile revision the host scans with now), revoke it, or revoke every waiver made with it. When a result, or a
 waiver, changed since the page was loaded, the server refuses, nothing is saved, and the page asks you to reload and look again. Every
-read token sees the page and where a `WAIVED` comes from (the host's file or the server, with the reason, the last day and who made it);
+read token sees the page and where a *Waived* (`WAIVED`) comes from (the host's file or the server, with the reason, the last day and who made it);
 only an `admin` sees the buttons that change something, and the server checks each request. A waiver in force can also be written out as an entry
 for [`vmsctl.yaml`](configuration.md#waivers), to copy.
 

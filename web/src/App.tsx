@@ -5,7 +5,7 @@ import { ProfileProvider, useProfile } from "./lib/profile";
 import { otherLang, useI18n } from "./lib/i18n";
 import { SessionContext } from "./lib/session";
 import type { Session } from "./lib/types";
-import { imagesOf, parseRoute, profileUse } from "./lib/format";
+import { parseRoute, profileUse } from "./lib/format";
 import { isDark, watchSystemTheme } from "./lib/theme";
 import { Login } from "./pages/Login";
 import { OverviewPage } from "./pages/Overview";
@@ -138,16 +138,17 @@ function Shell({ hash, dark, toggleTheme, logout }: { hash: string; dark: boolea
   // the order to fix in and the matrix are views of the controls
   const current = page === "fix" || page === "matrix" ? "controls" : page === "hosts" || page === "controls" || page === "images" || page === "waivers" ? page : "overview";
 
-  // The numbers beside the entries are of the profile chosen above them, and only those that are known already.
+  // A number beside an entry is what its page lists, and only where that is known already. The host list has the hosts of every profile:
+  // how many those are is known when there is one. The controls are of the profile chosen above, which the waivers' page hides.
   const used = list?.profiles.find((p) => p.id === selected);
   const nav: [name: string, href: string, count?: number][] = [
     ["overview", "#/"],
-    ["hosts", "#/hosts", used?.fleet?.hosts],
-    ["controls", "#/controls", used?.controls],
+    ["hosts", "#/hosts", list?.profiles.length === 1 ? used?.fleet?.hosts : undefined],
+    ["controls", "#/controls", current === "waivers" ? undefined : used?.controls],
     ["waivers", "#/waivers"],
   ];
   // Images show up once CI has pushed one.
-  if ((images.data?.total ?? 0) > 0) nav.splice(2, 0, ["images", "#/images", used && imagesOf(used)]);
+  if ((images.data?.total ?? 0) > 0) nav.splice(2, 0, ["images", "#/images", images.data?.total]);
 
   const menu = useMenu();
   const go = (e: MouseEvent) => {

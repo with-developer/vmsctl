@@ -150,6 +150,7 @@ main { width: 100%; max-width: 1560px; min-width: 0; padding: var(--space-24) va
 .notice.error, .notice.done { border-color: var(--ink); }
 .notice.error { font-weight: 500; }
 .notice button { margin-top: var(--space-8); }
+main > .notice { margin-bottom: var(--space-16); }
 .empty { padding: var(--space-32) var(--space-16); text-align: center; color: var(--muted); }
 .refreshing { opacity: .55; transition: opacity .15s; }
 .skeleton { margin: var(--space-8) 0; border-radius: var(--radius-control); background: linear-gradient(90deg, var(--sunk), var(--line), var(--sunk)); background-size: 200% 100%; animation: shimmer 1.3s infinite linear; }
@@ -361,7 +362,7 @@ code { padding: 0 var(--space-4); border: 1px solid var(--line-strong); border-r
 
 /* The order to fix in: the queue on the left, the chosen control on the right */
 .workbench { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); gap: var(--space-16); align-items: start; }
-.queue { position: sticky; top: var(--space-16); display: flex; flex-direction: column; max-height: calc(100vh - var(--space-32)); }
+.queue { position: sticky; top: calc(var(--bar-height) + var(--space-16)); display: flex; flex-direction: column; max-height: calc(100vh - var(--bar-height) - var(--space-32)); }
 .queue-filters { display: flex; flex-wrap: wrap; gap: var(--space-8) var(--space-12); padding: var(--space-12); border-bottom: 1px solid var(--line); }
 .queue-filters .search { flex: 1 0 100%; max-width: none; }
 .queue-filters .select-field { flex: 1 1 40%; min-width: 0; }
