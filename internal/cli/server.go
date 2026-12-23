@@ -455,6 +455,9 @@ func newServerPruneCommand(dbPath *string) *cobra.Command {
 			defer store.Close()
 			n, err := store.Prune(cmd.Context(), olderThan)
 			if err != nil {
+				if olderThan > 0 { // interrupted or failed, not refused: what it deleted until then is gone
+					fmt.Fprintf(cmd.OutOrStdout(), "%d scans deleted before it stopped\n", n)
+				}
 				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "%d scans deleted\n", n)
