@@ -123,7 +123,8 @@ The dashboard redesigned page by page (#520); every address, filter and token wo
 - **One design system** ([web/DESIGN.md](../web/DESIGN.md)): colour is for a status only, and a status is a colour, a sign and a name (*Failed*
   for `FAIL`). A menu beside the page with five entries; the fix order and the matrix are views of the controls.
 - **The overview** in one panel, what to fix first with the hosts that fail it, and the twelve hosts with the lowest pass rate by area. With
-  2,000 hosts it shows in about half a second instead of one.
+  2,000 hosts it shows in about half a second instead of one, and its 30-day trend after four weeks in under 0.3 seconds instead of 4 to 6
+  ([ADR 0025](adr/0025-reported-statuses-in-memory.md)).
 - **A host**: the list of its controls beside the chosen one, with its evidence, fix and waivers; what changed and the history are tabs.
 - **The controls**: the hosts that fail a control beside how to fix it, on its own page and in the fix order, which goes on to the next; a denser
   list, with a filter for errors; the areas marked on the matrix, whose KISA columns all fit from 1280 px.

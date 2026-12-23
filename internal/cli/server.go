@@ -126,6 +126,11 @@ HTTP is only allowed on a loopback address, or behind a TLS proxy with --behind-
 			if retention > 0 {
 				background.Go(func() { pruneLoop(ctx, store, retention, logger) })
 			}
+			background.Go(func() {
+				if err := store.ReadTrendScans(ctx); err != nil && ctx.Err() == nil {
+					logger.Warn("reading the scans of the trend: the first trend will take longer", "error", err)
+				}
+			})
 			if hook != nil {
 				n := &server.Notifier{Store: store, Hook: hook, StaleAfter: staleAfter, Lang: lang, PublicURL: publicURL, Logger: logger}
 				background.Go(func() { n.Run(ctx, 30*time.Second) })

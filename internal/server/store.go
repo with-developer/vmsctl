@@ -51,6 +51,8 @@ type Store struct {
 	scanFacts bool
 	// waivers says the schema has migration 0013: the server keeps waivers.
 	waivers bool
+	// reported is what the hosts reported in the scans of the trend, kept in memory.
+	reported reportedScans
 }
 
 // OpenStore opens (and creates) the database at path and applies the migrations: it sets a server up. A file that is
