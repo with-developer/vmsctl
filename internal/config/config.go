@@ -179,8 +179,8 @@ func (f *File) Validate(content *engine.Content, profileID string) error {
 
 // ValidateProfiles is Validate for a scan of several profiles at once.
 func (f *File) ValidateProfiles(content *engine.Content, profileIDs []string) error {
-	var errs []string
-	add := func(format string, args ...any) { errs = append(errs, fmt.Sprintf(format, args...)) }
+	var errs []error
+	add := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
 	// The file's profile matters only when it is the one scanned: --profile
 	// overrides it.
 	if f.Profile != "" && slices.Contains(profileIDs, f.Profile) && content.Profiles[f.Profile] == nil {
@@ -328,10 +328,7 @@ func (f *File) ValidateProfiles(content *engine.Content, profileIDs []string) er
 			}
 		}
 	}
-	if len(errs) > 0 {
-		return errors.New(strings.Join(errs, "\n"))
-	}
-	return nil
+	return errors.Join(errs...) // one per line
 }
 
 var digestRe = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)

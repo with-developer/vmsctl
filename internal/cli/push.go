@@ -50,7 +50,7 @@ result is refused here.`,
 			for _, name := range args {
 				got, err := pushFile(cmd, name, serverURL, token, pin, signer)
 				if err != nil {
-					fmt.Fprintf(cmd.ErrOrStderr(), "vmsctl: %s: %v\n", name, err)
+					fmt.Fprintf(cmd.ErrOrStderr(), "vmsctl: %s: %s\n", printable(name), errorText(err))
 					failed = append(failed, name)
 					continue
 				}
@@ -58,7 +58,7 @@ result is refused here.`,
 				if got.Duplicate {
 					state = "already received"
 				}
-				fmt.Fprintf(cmd.OutOrStdout(), "%s: %s (scan %d, %s)\n", name, state, got.Scan, got.Digest)
+				fmt.Fprintf(cmd.OutOrStdout(), "%s: %s (scan %d, %s)\n", printable(name), state, got.Scan, printable(got.Digest))
 			}
 			if len(failed) > 0 {
 				return fmt.Errorf("%d of %d results were not sent", len(failed), len(args))
@@ -121,6 +121,6 @@ func pushScan(cmd *cobra.Command, res *engine.Result, f scanFlags, token string,
 	if got.Duplicate {
 		state = "already received"
 	}
-	fmt.Fprintf(cmd.ErrOrStderr(), "result %s to %s (scan %d)\n", state, f.pushURL, got.Scan)
+	fmt.Fprintf(cmd.ErrOrStderr(), "result %s to %s (scan %d)\n", state, printable(f.pushURL), got.Scan)
 	return nil
 }

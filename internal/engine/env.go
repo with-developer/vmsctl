@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 	"regexp"
@@ -198,7 +199,12 @@ func compilePaths(env *cel.Env, known map[string]Collector, p *program) ([]evide
 func compileExpr(env *cel.Env, known map[string]Collector, what, src string, want *cel.Type) (*program, error) {
 	ast, iss := env.Compile(src)
 	if iss.Err() != nil {
-		return nil, fmt.Errorf("%s: %w", what, iss.Err())
+		// The expression and a caret under the column are on lines of their own, which stay when the error is printed.
+		var errs []error
+		for _, l := range strings.Split(iss.Err().Error(), "\n") {
+			errs = append(errs, errors.New(l))
+		}
+		return nil, fmt.Errorf("%s: %w", what, errors.Join(errs...))
 	}
 	if want != nil && !ast.OutputType().IsExactType(want) {
 		return nil, fmt.Errorf("%s: must be %s, not %s", what, want, ast.OutputType())

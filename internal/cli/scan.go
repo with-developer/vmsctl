@@ -213,7 +213,7 @@ func runScan(cmd *cobra.Command, f scanFlags) error {
 	}
 	if cfg != nil {
 		if err := cfg.ValidateProfiles(content, opts.Profiles); err != nil {
-			return fmt.Errorf("%s:\n%w", cfgPath, err)
+			return errors.Join(fmt.Errorf("%s:", cfgPath), err) //nolint:revive,staticcheck // the line above the list
 		}
 		opts.Params, opts.Waivers = cfg.Engine()
 		opts.Attestations = cfg.EngineAttestations()
@@ -294,7 +294,8 @@ func runScan(cmd *cobra.Command, f scanFlags) error {
 	return nil
 }
 
-// printable replaces the control characters of s: names from an image reach the terminal and CI logs.
+// printable replaces the control characters of s, line breaks too: paths, and names from an image, reach the terminal and
+// CI logs. The error a command returns goes through it when it is printed (errorText).
 func printable(s string) string {
 	return strings.Map(func(r rune) rune {
 		if r < 0x20 || (r >= 0x7f && r < 0xa0) {
@@ -302,16 +303,6 @@ func printable(s string) string {
 		}
 		return r
 	}, s)
-}
-
-// printableLines is printable for a message of several lines, such as the errors of a pack (one per line, and those of an
-// expression with a caret under the column): its line breaks stay, and nothing else that is a control character does.
-func printableLines(s string) string {
-	lines := strings.Split(s, "\n")
-	for i, l := range lines {
-		lines[i] = printable(l)
-	}
-	return strings.Join(lines, "\n")
 }
 
 // hasOSRelease reports whether a filesystem has an os-release file, where an operating system names itself.

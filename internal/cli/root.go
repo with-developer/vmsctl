@@ -44,7 +44,7 @@ func Execute(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	case errors.As(err, &findings), errors.As(err, &regressed), errors.As(err, &packProblems):
 		// The scan finished and its result was written; a signal that came
 		// afterwards does not make it interrupted.
-		_, _ = fmt.Fprintf(stderr, "vmsctl: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "vmsctl: %s\n", errorText(err))
 		return ExitFail
 	case err == nil:
 		return ExitOK
@@ -52,7 +52,11 @@ func Execute(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stderr, "vmsctl: interrupted")
 		return ExitInterrupted
 	default:
-		_, _ = fmt.Fprintf(stderr, "vmsctl: %v\n", err)
+		text := errorText(err)
+		if _, _, unknown := cmd.Find(args); unknown != nil {
+			text = err.Error() // cobra's: the command is quoted, and the ones it suggests are on lines of their own
+		}
+		_, _ = fmt.Fprintf(stderr, "vmsctl: %s\n", text)
 		return ExitError
 	}
 }
@@ -92,4 +96,29 @@ func newHelpCommand() *cobra.Command {
 			return target.Help()
 		},
 	}
+}
+
+// errorText is the text of an error as it is printed. An error repeats what it was given (a path, a flag, the answer of a
+// server), so each of its lines goes through printable: a line break in a path does not begin a line of the output, which a
+// CI log could take for a command. A line break stays only between the errors of an errors.Join, so an error that is a list
+// (of problems, or the lines of an expression with a caret under the column) is made with it.
+func errorText(err error) string {
+	if list, ok := err.(interface{ Unwrap() []error }); ok { // this error, not one it wraps
+		var raw, lines []string
+		for _, e := range list.Unwrap() {
+			raw, lines = append(raw, e.Error()), append(lines, errorText(e))
+		}
+		if strings.Join(raw, "\n") != err.Error() { // of an fmt.Errorf with more than one %w
+			return printable(err.Error())
+		}
+		return strings.Join(lines, "\n")
+	}
+	text := err.Error()
+	if inner := errors.Unwrap(err); inner != nil {
+		// The last one: a path in front can have the same text.
+		if i := strings.LastIndex(text, inner.Error()); i >= 0 {
+			return printable(text[:i]) + errorText(inner) + printable(text[i+len(inner.Error()):])
+		}
+	}
+	return printable(text)
 }

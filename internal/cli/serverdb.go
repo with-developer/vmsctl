@@ -98,7 +98,7 @@ func openStore(ctx context.Context, stderr io.Writer, path string, mode dbOpen) 
 			return nil, err
 		}
 		if have, known := store.SchemaVersion(); have < known {
-			fmt.Fprintf(stderr, "vmsctl: %s has schema version %d, older than this vmsctl's %d: it is read as it is, not migrated (\"vmsctl server run\" of this version migrates it)\n", absPath(path), have, known)
+			fmt.Fprintf(stderr, "vmsctl: %s has schema version %d, older than this vmsctl's %d: it is read as it is, not migrated (\"vmsctl server run\" of this version migrates it)\n", printable(absPath(path)), have, known)
 		}
 		return store, nil
 	}
@@ -107,13 +107,13 @@ func openStore(ctx context.Context, stderr io.Writer, path string, mode dbOpen) 
 		open = server.OpenStore
 	}
 	store, err := open(path, server.WithContext(ctx), server.OnReadingResults(func(n int) {
-		fmt.Fprintf(stderr, "vmsctl: upgrading %s: reading its %d stored results, which can take minutes when there are many (if it is stopped, the next start goes on from there)\n", absPath(path), n)
+		fmt.Fprintf(stderr, "vmsctl: upgrading %s: reading its %d stored results, which can take minutes when there are many (if it is stopped, the next start goes on from there)\n", printable(absPath(path)), n)
 	}))
 	if err != nil {
 		return nil, err
 	}
 	if fresh || store.Made() { // also in a file that was there but held nothing, such as one made with touch
-		fmt.Fprintf(stderr, "vmsctl: made a new database %s: give every vmsctl server command of this server the same --db\n", absPath(path))
+		fmt.Fprintf(stderr, "vmsctl: made a new database %s: give every vmsctl server command of this server the same --db\n", printable(absPath(path)))
 	}
 	return store, nil
 }

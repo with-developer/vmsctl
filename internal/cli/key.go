@@ -27,7 +27,7 @@ result is still the document that was signed. Keep the key file on the host, rea
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "key written to %s (mode 0600)\npublic key: %s\nfingerprint: %s\n", args[0], pub, signing.Fingerprint(pub))
+			fmt.Fprintf(cmd.OutOrStdout(), "key written to %s (mode 0600)\npublic key: %s\nfingerprint: %s\n", printable(args[0]), pub, signing.Fingerprint(pub))
 			return nil
 		},
 	})

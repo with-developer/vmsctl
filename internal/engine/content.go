@@ -344,20 +344,21 @@ var unknownKeyRe = regexp.MustCompile(`field (.+) not found in type [\w.]+$`)
 
 // YAMLError rewrites the errors of a strict YAML decoder for whoever wrote the file: a key it does not know is named
 // as an unknown key ("line 4: unknown key \"mod\""), not as a field missing from a Go type
-// ("field mod not found in type engine.FileSpec"). Other errors are returned unchanged.
+// ("field mod not found in type engine.FileSpec"). The text is that of a yaml.TypeError, as an errors.Join of its lines:
+// whoever prints an error keeps only those line breaks. Other errors are returned unchanged.
 func YAMLError(err error) error {
 	var te *yaml.TypeError
 	if !errors.As(err, &te) {
 		return err
 	}
-	out := make([]string, len(te.Errors))
-	for i, e := range te.Errors {
-		out[i] = e
+	out := []error{errors.New("yaml: unmarshal errors:")} //nolint:revive,staticcheck // the line above the list
+	for _, e := range te.Errors {
 		if m := unknownKeyRe.FindStringSubmatchIndex(e); m != nil {
-			out[i] = e[:m[0]] + fmt.Sprintf("unknown key %q", e[m[2]:m[3]])
+			e = e[:m[0]] + fmt.Sprintf("unknown key %q", e[m[2]:m[3]])
 		}
+		out = append(out, errors.New("  "+e))
 	}
-	return &yaml.TypeError{Errors: out}
+	return errors.Join(out...)
 }
 
 // problems collects validation errors for one file.
