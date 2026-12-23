@@ -538,10 +538,13 @@ results that are unsigned or signed with another key (a stolen token alone is no
 and the dashboard shows the host as signed with the key's fingerprint. `vmsctl server verify` also
 checks every stored scan against what the hash-chained audit log recorded when it was received (the
 digest of the document and the key it was signed with) and against its signature, so a result changed in
-the database afterwards, a signature that was removed or replaced, controls shown by the dashboard that
-differ from the stored document, profile revisions, policy packs or marks of an `ERROR` check that differ from it, a scan moved to another host or to another time, a scan whose host does not exist, a
+the database afterwards, a signature that was removed or replaced, controls or failing checks shown by the dashboard that
+differ from the stored document, profile revisions, policy packs or marks of an `ERROR` check that differ from it, a scan ID, start time, version or image that differs from it,
+a host whose last scan time, operating system, labels or kind are not those of its last result, a scan moved to another host or to another time, a scan whose host does not exist, a
 value of a type the server never writes in a scan's row or its host's, and a scan with no ingest record are all
-found. The first twenty scan IDs of each kind of problem are printed, and the rest of the scans is still checked. The results a host sent before it had a host ID still match once it sends one; a result with another host ID does not. It
+found. The first twenty IDs of each kind of problem are printed, and the rest is still checked. Four things are not compared with the document: the titles and severities of built-in controls and checks,
+which come from the rules of the server that received the scan (those of a policy pack are compared); what a release from before a column existed left empty (the database says when the column was added, and the audit chain does not vouch for that); the operating system and the labels of a host whose last result was pruned,
+which only happens after the server's clock was set back; and what the server itself keeps of a host (when it was first seen, its agent and its registered key). Nor does it list the results that are gone, except that a host whose last one was removed is found. The results a host sent before it had a host ID still match once it sends one; a result with another host ID does not. It
 can run while the server does: results that arrive or are deleted meanwhile are no finding. On a restored backup, let it end before you start the
 server on that file, which otherwise says that the database is locked. A host that signs does not go back in time: a signed result that does not start after the host's
 latest scan is refused (a captured result cannot be replayed once the original was pruned), while a retry

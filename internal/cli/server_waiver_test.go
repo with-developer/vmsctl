@@ -148,4 +148,24 @@ func TestServerWaivers(t *testing.T) {
 	ok("deleted", "host", "delete", "1", "--yes")
 	ok("revoked: host deleted", "waiver", "list", "--all")
 	ok("waivers OK: 5", "verify")
+
+	// A waivers table made by hand, with a NULL in it: that waiver is a finding, beside the others and those of the scans.
+	exec := func(q string) {
+		t.Helper()
+		if _, err := raw.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const changedScan = "vmsctl: 1 stored scans differ from what was recorded when they were received (document, signature, key or time) (scan IDs 2): the database was changed afterwards; "
+	exec(`UPDATE scans SET doc = x'00'; ALTER TABLE waivers RENAME TO made; CREATE TABLE waivers AS SELECT * FROM made; UPDATE waivers SET reason = NULL WHERE id = 1; UPDATE waivers SET reason = 'x' WHERE id = 3`)
+	refused(changedScan+"2 waivers differ from what was recorded when they were made or revoked (waiver IDs 1, 3)", "verify")
+	// An error in one of the checks does not hide what the other one found.
+	exec(`ALTER TABLE waivers RENAME TO loose`)
+	refused(changedScan+"and the check did not finish: SQL logic error: no such table: waivers", "verify")
+	exec(`ALTER TABLE loose RENAME TO waivers; ALTER TABLE hosts RENAME COLUMN labels TO gone`)
+	refused("vmsctl: 2 waivers differ from what was recorded when they were made or revoked (waiver IDs 1, 3): the database was changed afterwards; and the check did not finish: SQL logic error: no such column: h.labels", "verify")
+	exec(`DROP TABLE waivers`)
+	refused("vmsctl: SQL logic error: no such column: h.labels (1); SQL logic error: no such table: waivers (1)", "verify")
+	exec(`ALTER TABLE made RENAME TO waivers`)
+	refused("vmsctl: SQL logic error: no such column: h.labels (1)\n", "verify")
 }

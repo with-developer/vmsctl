@@ -191,9 +191,10 @@ type SignatureReport struct {
 	// recorded when they were received: a changed document, a removed or replaced signature, a scan moved in time (the
 	// receive time decides which scan is the latest and which waivers covered it). A value of another type is a change.
 	Mismatched []int64
-	// Derived are the scans whose host, control statuses or facts (see scanFacts), as the server uses them, differ from
-	// the stored document (the individual check rows are not compared). A database of an earlier release, opened to read it
-	// as it is, has no facts to compare.
+	// Derived are the scans whose host, or whose own row and rows of controls, checks and facts (see scanFacts), as the server
+	// uses them, differ from the stored document. The title and the severity are compared where they are the document's, for a
+	// policy pack: those of a built-in control or check are of the rules of the release that received the scan (ADR 0022). A
+	// database of an earlier release, opened to read it as it is, has no facts to compare.
 	Derived []int64
 	// Unrecorded are the scans that no ingest audit row accounts for (not received through the server).
 	Unrecorded []int64
@@ -203,11 +204,15 @@ type SignatureReport struct {
 	// their own row, besides what Mismatched is about, or in their host's. Neither this nor NoHost hides what else is wrong
 	// with a scan: it is in the other lists too.
 	Mistyped []int64
+	// Hosts are the hosts (not scans) whose time of the last scan, operating system, labels or kind are not those of the last
+	// result received of them, or whose last result is gone though a prune would have kept it (a prune leaves every host the
+	// latest). 0 is one without a number. A host whose scans are all in the lists above is not compared.
+	Hosts []int64
 }
 
 // OK reports whether every check passed.
 func (r SignatureReport) OK() bool {
-	return len(r.Mismatched)+len(r.Derived)+len(r.Unrecorded)+len(r.NoHost)+len(r.Mistyped) == 0
+	return len(r.Mismatched)+len(r.Derived)+len(r.Unrecorded)+len(r.NoHost)+len(r.Mistyped)+len(r.Hosts) == 0
 }
 
 // rowTypes is, by the migration that added the columns, that the values of a scan s, and of its host h with the reference to it,
@@ -227,11 +232,13 @@ var rowTypes = []struct {
 
 // VerifySignatures checks every stored scan against what the hash-chained audit table recorded at its
 // ingest (the digest of the document and the key it was signed with), against its signature, and
-// against the rows derived from it. Whoever changes a stored document, strips or replaces its signature,
-// moves a scan to another host or edits what the dashboard shows has to rewrite the audit chain too,
+// against the rows derived from it, and every host against its last result. Whoever changes a stored
+// document, strips or replaces its signature, moves a scan to another host or edits what the dashboard
+// shows of a document has to rewrite the audit chain too,
 // which the hash kept elsewhere ("vmsctl server verify" prints it) exposes. A database error is an
 // error, not a finding. What was put in the rows is not an error: a document that cannot be read back (corrupt, cut off or
-// emptied), a host that does not exist or a NULL is a finding of that scan, and the others are still checked.
+// emptied), a host that does not exist or a NULL is a finding of that scan, and the others are still checked. With an error comes
+// what was found until then.
 //
 // It reads one snapshot of the database: scans that the running server receives, prunes or deletes with their host
 // meanwhile are neither an error nor a finding. In WAL mode, which the server sets, that does not hold up its writes; a
@@ -273,9 +280,17 @@ func (s *Store) VerifySignatures(ctx context.Context) (SignatureReport, error) {
 	}
 	_ = ar.Close()
 
-	var version int
-	if err := tx.QueryRowContext(ctx, `SELECT coalesce(max(version), 0) FROM schema_migrations`).Scan(&version); err != nil {
+	migrated, err := migrationTimes(ctx, tx)
+	if err != nil {
 		return rep, err
+	}
+	version := 0
+	for v := range migrated {
+		version = max(version, v)
+	}
+	images := "NULL, NULL"
+	if version >= imagesVersion {
+		images = textOrNull("s.image_ref") + ", " + textOrNull("s.image_digest")
 	}
 	var scanTypes, hostTypes []string
 	for _, t := range rowTypes {
@@ -289,7 +304,8 @@ func (s *Store) VerifySignatures(ctx context.Context) (SignatureReport, error) {
 	rs, err := tx.QueryContext(ctx, `SELECT s.id, iif(typeof(h.id) = 'integer', h.id, NULL),
 		coalesce(s.received_at, ''), coalesce(s.digest, ''), coalesce(s.pubkey, ''), coalesce(s.signature, ''), coalesce(h.name, ''), coalesce(h.host_id, ''),
 		typeof(s.received_at) = 'text' AND typeof(s.digest) = 'text' AND typeof(s.doc) = 'blob' AND typeof(s.pubkey) = 'text' AND typeof(s.signature) = 'text',
-		`+strings.Join(scanTypes, " AND ")+` AND (h.id IS NULL OR `+strings.Join(hostTypes, " AND ")+`)
+		`+strings.Join(scanTypes, " AND ")+` AND (h.id IS NULL OR `+strings.Join(hostTypes, " AND ")+`),
+		`+textOrNull("s.scan_id")+`, `+textOrNull("s.started_at")+`, `+textOrNull("s.tool_version")+`, iif(typeof(s.schema_version) = 'integer', s.schema_version, NULL), `+images+`
 		FROM scans s LEFT JOIN hosts h ON h.id = s.host_row ORDER BY s.id`)
 	if err != nil {
 		return rep, err
@@ -299,11 +315,13 @@ func (s *Store) VerifySignatures(ctx context.Context) (SignatureReport, error) {
 		host                                  sql.NullInt64 // NULL: there is no such host
 		received, digest, key, sig, name, hid string
 		sealed, typed                         bool // the types: of what the ingest recorded, and of the rest
+		columns                               storedColumns
 	}
 	var rows []row
 	for rs.Next() {
 		var r row
-		if err := rs.Scan(&r.id, &r.host, &r.received, &r.digest, &r.key, &r.sig, &r.name, &r.hid, &r.sealed, &r.typed); err != nil {
+		if err := rs.Scan(&r.id, &r.host, &r.received, &r.digest, &r.key, &r.sig, &r.name, &r.hid, &r.sealed, &r.typed,
+			&r.columns.scanID, &r.columns.startedAt, &r.columns.toolVersion, &r.columns.schemaVersion, &r.columns.imageRef, &r.columns.imageDigest); err != nil {
 			_ = rs.Close()
 			return rep, err
 		}
@@ -313,10 +331,7 @@ func (s *Store) VerifySignatures(ctx context.Context) (SignatureReport, error) {
 		return rep, err
 	}
 	_ = rs.Close()
-	var facts bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version = ?)`, scanFactsVersion).Scan(&facts); err != nil {
-		return rep, err
-	}
+	_, facts := migrated[scanFactsVersion]
 	// A host known without a host ID takes the ID of the first result that has one (see IngestScan), and its earlier
 	// documents keep saying none. From then on every result of the host has the ID. So a document without an ID fits a host
 	// with one only if it was received before the first stored document that says this ID, and not from a host of that name
@@ -328,6 +343,7 @@ func (s *Store) VerifySignatures(ctx context.Context) (SignatureReport, error) {
 	}
 	var before []withoutID
 	gotID := map[int64]int64{} // host → the audit row of the first of its stored documents that says its ID
+	last := map[int64]*lastResult{}
 	for _, r := range rows {
 		if r.sig == "" {
 			rep.Unsigned++
@@ -336,6 +352,10 @@ func (s *Store) VerifySignatures(ctx context.Context) (SignatureReport, error) {
 		}
 		if !r.host.Valid {
 			rep.NoHost = append(rep.NoHost, r.id)
+		} else if l := last[r.host.Int64]; l == nil {
+			last[r.host.Int64] = &lastResult{newest: r.received}
+		} else {
+			l.newest = max(l.newest, r.received)
 		}
 		if !r.typed {
 			rep.Mistyped = append(rep.Mistyped, r.id)
@@ -378,6 +398,16 @@ func (s *Store) VerifySignatures(ctx context.Context) (SignatureReport, error) {
 				gotID[r.host.Int64] = seq
 			}
 		}
+		of := columnsOf(res)
+		if seq := ingests[ingest].seq; r.host.Valid && seq > last[r.host.Int64].seq {
+			l := last[r.host.Int64]
+			l.seq, l.at, l.kind = seq, r.received, of.kind
+			l.os, l.labels = hostInfo(res)
+		}
+		if !r.columns.match(of, r.received < migrated[imagesVersion]) {
+			rep.Derived = append(rep.Derived, r.id)
+			continue
+		}
 		matches, err := derivedMatches(ctx, tx, r.id, res, facts)
 		if err != nil {
 			return rep, fmt.Errorf("scan %d: %w", r.id, err)
@@ -393,7 +423,184 @@ func (s *Store) VerifySignatures(ctx context.Context) (SignatureReport, error) {
 	}
 	slices.Sort(rep.Derived)
 	rep.Derived = slices.Compact(rep.Derived) // the controls of such a scan can differ as well
-	return rep, nil
+	rep.Hosts, err = changedHosts(ctx, tx, migrated, last)
+	return rep, err
+}
+
+// The migrations that added columns read from the document to rows that were there: a row from before keeps them empty. When a
+// migration was applied is not in the audit chain, so whoever changes that too can empty these columns, and only that, unnoticed.
+const (
+	hostInfoVersion = 7 // hosts.os and hosts.labels
+	imagesVersion   = 9 // hosts.kind, scans.image_ref and scans.image_digest
+)
+
+// migrationTimes is when each migration of the database was applied.
+func migrationTimes(ctx context.Context, q queryer) (map[int]string, error) {
+	rs, err := q.QueryContext(ctx, `SELECT version, coalesce(applied_at, '') FROM schema_migrations`)
+	if err != nil {
+		return nil, err
+	}
+	defer rs.Close()
+	out := map[int]string{}
+	for rs.Next() {
+		var version int
+		var at string
+		if err := rs.Scan(&version, &at); err != nil {
+			return nil, err
+		}
+		out[version] = at
+	}
+	return out, rs.Err()
+}
+
+// textOrNull is an SQL expression: a column when it is text. One of another type, which rowTypes tells, is not compared too.
+func textOrNull(column string) string {
+	return `iif(typeof(` + column + `) = 'text', ` + column + `, NULL)`
+}
+
+// differs reports whether a value read with textOrNull is there and not the wanted one.
+func differs(got sql.NullString, want string) bool { return got.Valid && got.String != want }
+
+// storedColumns are the scanColumns in a scan's row; those that are NULL are not compared.
+type storedColumns struct {
+	scanID, startedAt, toolVersion, imageRef, imageDigest sql.NullString
+	schemaVersion                                         sql.NullInt64
+}
+
+// match reports whether the columns are those of the scan's document. A scan from before the server knew images
+// (beforeImages) can have an image in its document and none in its row.
+func (c *storedColumns) match(of scanColumns, beforeImages bool) bool {
+	if differs(c.scanID, of.scanID) || differs(c.startedAt, of.startedAt) || differs(c.toolVersion, of.toolVersion) ||
+		(c.schemaVersion.Valid && c.schemaVersion.Int64 != int64(of.schemaVersion)) {
+		return false
+	}
+	if beforeImages && c.imageRef.String == "" && c.imageDigest.String == "" {
+		return true
+	}
+	return !differs(c.imageRef, of.imageRef) && !differs(c.imageDigest, of.imageDigest)
+}
+
+// lastResult is what the stored scans say of a host.
+type lastResult struct {
+	newest string // when the latest of them by the server's clock was received: a prune keeps that one
+	// Of the last one received, by the audit table, among the scans that are what it recorded: its ingest's row there (0 when
+	// there is none), when that was, and what ingest wrote into the host's row.
+	seq                  int64
+	at, os, labels, kind string
+}
+
+// changedHosts returns the hosts whose row is not what the ingest of their last result wrote (see SignatureReport.Hosts). last
+// has the hosts with a scan.
+//
+// The last result received is not always there: when the server's clock was set back, it is not the latest one by that clock, and
+// a prune can delete it. The audit table still says when it was received; what it said of the operating system and the labels
+// is gone, and not compared. Without that the host's row is not of a result. A result that a prune would have kept, later than all that
+// are there, was removed by hand: the pages show an older one as the latest, whatever the host's row says.
+func changedHosts(ctx context.Context, q queryer, migrated map[int]string, last map[int64]*lastResult) ([]int64, error) {
+	infoColumns, kindColumn := "NULL, NULL", "NULL"
+	if _, ok := migrated[hostInfoVersion]; ok {
+		infoColumns = textOrNull("os") + ", " + textOrNull("labels")
+	}
+	if _, ok := migrated[imagesVersion]; ok {
+		kindColumn = textOrNull("kind")
+	}
+	rs, err := q.QueryContext(ctx, `SELECT iif(typeof(id) = 'integer', id, 0), coalesce(name, ''), typeof(last_scan_at) IN ('text', 'null'), coalesce(last_scan_at, ''), `+infoColumns+`, `+kindColumn+` FROM hosts ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rs.Close()
+	type host struct {
+		id   int64
+		at   string // the time of the last scan
+		gone bool   // which is of no scan that is there: the audit table has to say it
+		last *lastResult
+	}
+	changed := map[int64]bool{}
+	hosts := map[string][]*host{} // by name
+	for rs.Next() {
+		var h host
+		var name string
+		var typed bool
+		var osName, labels, kind sql.NullString
+		if err := rs.Scan(&h.id, &name, &typed, &h.at, &osName, &labels, &kind); err != nil {
+			return sortedIDs(changed), err
+		}
+		if h.last = last[h.id]; h.last == nil {
+			changed[h.id] = true
+			continue
+		}
+		l := h.last
+		if l.seq == 0 { // each of its scans is a finding, and there is nothing to compare with
+			continue
+		}
+		hosts[name] = append(hosts[name], &h)
+		// A host from before the server knew images is one, whatever its documents say.
+		if differs(kind, l.kind) && (kind.String != kindHost || l.at >= migrated[imagesVersion]) {
+			changed[h.id] = true
+		}
+		switch {
+		case !typed: // in SignatureReport.Mistyped
+		case h.at != l.at:
+			h.gone = true
+		case osName.String == "" && labels.String == "" && h.at < migrated[hostInfoVersion]:
+		case differs(osName, l.os) || differs(labels, l.labels):
+			changed[h.id] = true
+		}
+	}
+	if err := rs.Err(); err != nil {
+		return sortedIDs(changed), err
+	}
+	_ = rs.Close()
+	ar, err := q.QueryContext(ctx, `SELECT seq, at, detail FROM audit WHERE action = 'ingest'`)
+	if err != nil {
+		return sortedIDs(changed), err
+	}
+	defer ar.Close()
+	for ar.Next() {
+		var seq int64
+		var at, detail string
+		if err := ar.Scan(&seq, &at, &detail); err != nil {
+			return sortedIDs(changed), err
+		}
+		names := ingestedNames(detail)
+		for _, name := range names {
+			for _, h := range hosts[name] {
+				if seq <= h.last.seq {
+					continue
+				}
+				if at == h.at {
+					h.gone = false
+				}
+				if at > h.last.newest && len(names) == 1 { // for sure of this host
+					changed[h.id] = true
+				}
+			}
+		}
+	}
+	for _, list := range hosts {
+		for _, h := range list {
+			if h.gone {
+				changed[h.id] = true
+			}
+		}
+	}
+	return sortedIDs(changed), ar.Err()
+}
+
+// ingestedNames is the name of the host in the detail of the audit row of an ingest (see ingestDetail), or the names it can be read
+// as when the name or the scan ID has the words between them.
+func ingestedNames(detail string) []string {
+	const between = " scan "
+	detail = strings.TrimPrefix(detail, "host ")
+	var names []string
+	for i := 0; ; i++ {
+		n := strings.Index(detail[i:], between)
+		if n < 0 {
+			return names
+		}
+		i += n
+		names = append(names, detail[:i])
+	}
 }
 
 // deletedHost is the name in the detail of the audit row that DeleteHost writes.
@@ -402,39 +609,74 @@ func deletedHost(detail string) string {
 	return rest[:max(strings.LastIndex(rest, " with "), 0)]
 }
 
-// derivedMatches reports whether the controls stored for a scan and (with facts) the scan's facts are what its document
-// says.
+// derivedMatches reports whether the controls and the checks stored for a scan and (with facts) the scan's facts are what its
+// document says.
 func derivedMatches(ctx context.Context, q queryer, scanRow int64, res *engine.Result, facts bool) (bool, error) {
 	if facts {
 		if ok, err := factsMatch(ctx, q, scanRow, res); err != nil || !ok {
 			return false, err
 		}
 	}
-	// A row of another type beside the right one would read as the same control here, and not in the queries of the pages. (A
-	// NULL would not read as text at all.)
-	rs, err := q.QueryContext(ctx, `SELECT coalesce(profile, ''), coalesce(control_id, ''), coalesce(status, ''), typeof(profile) = 'text' AND typeof(control_id) = 'text' AND typeof(status) = 'text' FROM scan_controls WHERE scan_row = ?`, scanRow)
+	// The title and the severity: ingest takes those of a built-in control or check from the server's rules (output.TrustTitles),
+	// of the release it was then, and before v0.51.1 from the document. Only those of a policy pack are the document's for sure.
+	want := map[string]indexed{}
+	for i := range res.Controls {
+		c := &res.Controls[i]
+		row := indexed{status: string(c.Status)}
+		if isPack(c.Profile) {
+			row.severity, row.title = string(c.Severity), indexedTitle(c)
+		}
+		want[c.Profile+"\x00"+c.ID] = row
+	}
+	if ok, err := indexMatches(ctx, q, `SELECT coalesce(profile, '') || char(0) || coalesce(control_id, ''), coalesce(status, ''), coalesce(severity, ''), coalesce(title, ''),
+		typeof(profile) = 'text' AND typeof(control_id) = 'text' AND typeof(status) = 'text' AND typeof(severity) = 'text' AND typeof(title) = 'text'
+		FROM scan_controls WHERE scan_row = ?`, scanRow, want); err != nil || !ok {
+		return false, err
+	}
+	want = map[string]indexed{}
+	for i := range res.Checks {
+		c := &res.Checks[i]
+		if !indexedCheck(c) {
+			continue
+		}
+		row := indexed{status: string(c.Status)}
+		if isPack(c.ID) {
+			row.severity = string(c.Severity)
+		}
+		want[c.Ref] = row
+	}
+	return indexMatches(ctx, q, `SELECT coalesce(ref, ''), coalesce(status, ''), coalesce(severity, ''), '',
+		typeof(ref) = 'text' AND typeof(status) = 'text' AND typeof(severity) = 'text' FROM scan_checks WHERE scan_row = ?`, scanRow, want)
+}
+
+// indexed is what a row of scan_controls or scan_checks says of a control or a check. A wanted severity of "", which no document
+// has, says that neither it nor the title is compared.
+type indexed struct{ status, severity, title string }
+
+// indexMatches reports whether the rows a query gives for a scan (the key, the values of indexed, and whether all have the type
+// they were written with) are the wanted ones. A row of another type beside the right one would read as the same one here, and
+// not in the queries of the pages.
+func indexMatches(ctx context.Context, q queryer, query string, scanRow int64, want map[string]indexed) (bool, error) {
+	rs, err := q.QueryContext(ctx, query, scanRow)
 	if err != nil {
 		return false, err
 	}
 	defer rs.Close()
-	got := map[string]string{}
+	seen := map[string]bool{}
 	for rs.Next() {
-		var p, id, st string
+		var key string
+		var got indexed
 		var typed bool
-		if err := rs.Scan(&p, &id, &st, &typed); err != nil || !typed {
+		if err := rs.Scan(&key, &got.status, &got.severity, &got.title, &typed); err != nil {
 			return false, err
 		}
-		got[p+"\x00"+id] = st
-	}
-	if err := rs.Err(); err != nil || len(got) != len(res.Controls) {
-		return false, err
-	}
-	for _, c := range res.Controls {
-		if got[c.Profile+"\x00"+c.ID] != string(c.Status) {
+		w, ok := want[key]
+		if !typed || !ok || got.status != w.status || (w.severity != "" && got != w) {
 			return false, nil
 		}
+		seen[key] = true
 	}
-	return true, nil
+	return len(seen) == len(want), rs.Err()
 }
 
 // ResetHostKey replaces the key registered for a host. newKey "" forgets it, so that the next signed

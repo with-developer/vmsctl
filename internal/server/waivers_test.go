@@ -934,6 +934,11 @@ func TestVerifyFindsChangedWaivers(t *testing.T) {
 		// A blob reads as the same text and sorts after every text: a last day that never comes.
 		{"a last day of another type", loose(`UPDATE waivers SET expires = CAST(expires AS BLOB) WHERE id = 1`), []int64{1}, nil, nil},
 		{"a revocation of another type", loose(`UPDATE waivers SET revoked_at = CAST(revoked_at AS BLOB) WHERE id = 2`), []int64{2}, nil, nil},
+		{"no batch", loose(`UPDATE waivers SET batch = NULL WHERE id = 1; UPDATE waivers SET reason = 'x' WHERE id = 3`), []int64{1, 3}, nil, nil},
+		{"no last day, and another one removed", loose(`UPDATE waivers SET expires = NULL WHERE id = 1; DELETE FROM waivers WHERE id = 2`), []int64{1}, []int64{2}, nil},
+		{"no number", loose(`UPDATE waivers SET id = NULL WHERE id = 1`), []int64{0}, []int64{1}, nil},
+		{"text for a number", loose(`UPDATE waivers SET id = 'x' WHERE id = 1`), []int64{0}, []int64{1}, nil},
+		{"revoked at no time", `UPDATE waivers SET revoked_at = '', revoked_by_kind = 'cli', revoked_by_id = 0, revoked_by_name = '', revoke_reason = 'x', replaced_by = 0 WHERE id = 1`, []int64{1}, nil, nil},
 		{"the host renamed", `UPDATE hosts SET name = 'web-02' WHERE id = 1`, nil, nil, []int64{1, 3}},
 		{"the host's ID changed", `UPDATE hosts SET host_id = 'x' WHERE id = 1`, nil, nil, []int64{1, 3}},
 		{"the host removed", `DELETE FROM hosts WHERE id = 1`, nil, nil, []int64{1, 3}},
@@ -954,6 +959,38 @@ func TestVerifyFindsChangedWaivers(t *testing.T) {
 			}
 		})
 	}
+	// Every column, with whatever is not of its type: a finding of that waiver, and the one after it is still checked.
+	t.Run("a value of another type", func(t *testing.T) {
+		f := waiverFixture(t)
+		f.waive(t, "web-01", "U-01", f.until(30))
+		f.revoke(t, f.waive(t, "web-01", "U-07", f.until(30)).ID)
+		f.waive(t, "db-01", "U-08", f.until(30))
+		if _, err := f.store.db.Exec(loose(`UPDATE waivers SET reason = 'x' WHERE id = 3; CREATE TABLE good AS SELECT * FROM waivers`)); err != nil {
+			t.Fatal(err)
+		}
+		tried := 0
+		for _, column := range strings.Split(waiverFields, ",") {
+			column = strings.TrimPrefix(strings.TrimSpace(column), "w.")
+			if column == "id" { // above
+				continue
+			}
+			for _, value := range []string{`NULL`, `x'00ff'`, `1.5`, `CAST(` + column + ` AS BLOB)`, `iif(typeof(` + column + `) = 'integer', 'x', 7)`} {
+				tried++
+				if _, err := f.store.db.Exec(`UPDATE waivers SET ` + column + ` = ` + value + ` WHERE id = 2`); err != nil {
+					t.Fatal(err)
+				}
+				if rep := verifyWaivers(t, f.store); !slices.Equal(rep.Changed, []int64{2, 3}) || len(rep.Missing)+len(rep.Misplaced) != 0 || rep.Waivers != 3 {
+					t.Errorf("%s = %s: %+v", column, value, rep)
+				}
+				if _, err := f.store.db.Exec(`DELETE FROM waivers; INSERT INTO waivers SELECT * FROM good`); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		if tried != 22*5 {
+			t.Errorf("%d values were tried", tried)
+		}
+	})
 	t.Run("an audit row for it", func(t *testing.T) {
 		f := waiverFixture(t)
 		insertWaiver(t, f.store, Waiver{Asset: WaiverAsset{ID: 1, Name: "web-01"}, Profile: kisa, Control: "U-01", Revision: 1, Expires: f.until(3), CreatedAt: f.store.stamp()})

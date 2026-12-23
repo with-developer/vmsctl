@@ -459,7 +459,6 @@ func TestVerifyReportsAScanWithoutAHost(t *testing.T) {
 // that scan and not the end of the check: the damaged scan after it is still reported.
 func TestVerifyReportsAValueOfAnotherType(t *testing.T) {
 	nullable := map[string]bool{"hosts.last_scan_at": true, "hosts.agent_seen_at": true, "scan_profiles.digest": true, "scan_controls.error_check": true}
-	notCompared := map[string]bool{"scan_controls.severity": true, "scan_controls.title": true} // see SignatureReport.Derived
 	base := filepath.Join(t.TempDir(), "s.db")
 	store, err := OpenStore(base)
 	if err != nil {
@@ -474,7 +473,7 @@ func TestVerifyReportsAValueOfAnotherType(t *testing.T) {
 	if _, err := store.db.Exec(`UPDATE hosts SET agent_seen_at = created_at`); err != nil {
 		t.Fatal(err)
 	}
-	tables := map[string]string{"scans": "id", "hosts": "id", "scan_controls": "scan_row", "scan_profiles": "scan_row"}
+	tables := map[string]string{"scans": "id", "hosts": "id", "scan_controls": "scan_row", "scan_profiles": "scan_row", "scan_checks": "scan_row"}
 	looseColumns(t, store, slices.Collect(maps.Keys(tables))...)
 	// The key of a table WITHOUT ROWID is never NULL, whatever the schema says: only a table made anew lets it be.
 	if _, err := store.db.Exec(`CREATE TABLE copy (scan_row INTEGER, profile TEXT, revision INTEGER, digest TEXT); INSERT INTO copy SELECT * FROM scan_profiles;
@@ -501,9 +500,6 @@ func TestVerifyReportsAValueOfAnotherType(t *testing.T) {
 		}
 		_ = rs.Close()
 		for column, typ := range types {
-			if notCompared[table+"."+column] {
-				continue
-			}
 			values := map[string]string{"NULL": "NULL", "a blob": "x'00ff'", "the same as a blob": "CAST(" + column + " AS BLOB)"}
 			switch typ {
 			case "INTEGER":
@@ -532,8 +528,8 @@ func TestVerifyReportsAValueOfAnotherType(t *testing.T) {
 						where = `id = ` + itoa(id)
 					case "hosts":
 						where = `name = 'edited'`
-					case "scan_controls": // one of them
-						where = `rowid = (SELECT min(rowid) FROM scan_controls WHERE ` + where + `)`
+					case "scan_controls", "scan_checks": // one of them
+						where = `rowid = (SELECT min(rowid) FROM ` + table + ` WHERE ` + where + `)`
 					}
 					r, err := raw.Exec(`UPDATE ` + table + ` SET ` + column + ` = ` + value + ` WHERE ` + where)
 					if err != nil {
@@ -558,7 +554,7 @@ func TestVerifyReportsAValueOfAnotherType(t *testing.T) {
 			}
 		}
 	}
-	if tried < 80 {
+	if tried < 95 {
 		t.Errorf("only %d values were tried", tried)
 	}
 }
@@ -684,5 +680,332 @@ func TestVerifyOfAHostThatGotItsIDLater(t *testing.T) {
 				t.Errorf("verify: %+v %v, want %v in Derived", rep, err, tc.derived)
 			}
 		})
+	}
+}
+
+// migratedAt says when the migrations that added what a scan's document says of a host and of an image were applied. (The tests
+// receive their results at testNow, which is before the database was made.)
+func migratedAt(t *testing.T, store *Store, at string) {
+	t.Helper()
+	if _, err := store.db.Exec(`UPDATE schema_migrations SET applied_at = ? WHERE version IN (?, ?)`, at, hostInfoVersion, imagesVersion); err != nil {
+		t.Fatal(err)
+	}
+}
+
+const (
+	beforeTheScans = "2026-01-01T00:00:00.000000000Z"
+	afterTheScans  = "2027-01-01T00:00:00.000000000Z"
+)
+
+// Every column that is read from a result is compared with the stored document. A column of these tables that is not in this
+// test, as one a migration adds, has to be put in it.
+func TestVerifyComparesEveryColumnOfTheDocument(t *testing.T) {
+	const (
+		recorded = "compared with what the audit table recorded" // see SignatureReport.Mismatched
+		identity = "a key or a reference"
+		servers  = "the server's own"
+		rules    = "of the rules of the release that received the scan"
+	)
+	// The scans: 1 and 2 are of a host (row 1), 3 of a host with a policy pack (row 2) and 4 of an image (row 3).
+	text := map[string]string{"empty": `''`, "another": `'other'`}
+	columns := map[string]struct {
+		not     string            // why it is not compared, or where else
+		values  map[string]string // what is put in
+		where   string
+		derived []int64
+		hosts   []int64
+	}{
+		"scans.id":             {not: identity},
+		"scans.host_row":       {not: identity},
+		"scans.received_at":    {not: recorded},
+		"scans.digest":         {not: recorded},
+		"scans.doc":            {not: recorded},
+		"scans.pubkey":         {not: recorded},
+		"scans.signature":      {not: recorded},
+		"scans.scan_id":        {values: text, where: `id = 1`, derived: []int64{1}},
+		"scans.started_at":     {values: map[string]string{"empty": `''`, "later": `'2026-11-02T13:00:00Z'`, "the same moment": `'2026-11-02T12:00:00+00:00'`}, where: `id = 1`, derived: []int64{1}},
+		"scans.schema_version": {values: map[string]string{"another": `2`}, where: `id = 1`, derived: []int64{1}},
+		"scans.tool_version":   {values: text, where: `id = 1`, derived: []int64{1}},
+		"scans.packs":          {values: text, where: `id = 3`, derived: []int64{3}},
+		"scans.image_ref":      {values: text, where: `id = 4`, derived: []int64{4}},
+		"scans.image_digest":   {values: text, where: `id = 4`, derived: []int64{4}},
+
+		"hosts.id":             {not: identity},
+		"hosts.name":           {values: text, where: `id = 1`, derived: []int64{1, 2}},
+		"hosts.host_id":        {values: text, where: `id = 1`, derived: []int64{1, 2}},
+		"hosts.created_at":     {not: servers},
+		"hosts.pubkey":         {not: servers},
+		"hosts.agent_seen_at":  {not: servers},
+		"hosts.agent_profiles": {not: servers},
+		"hosts.last_scan_at":   {values: map[string]string{"empty": `''`, "NULL": `NULL`, "of the scan before": `(SELECT received_at FROM scans WHERE id = 1)`, "later": `'2026-12-01T00:00:00.000000000Z'`, "earlier": `'2026-10-01T00:00:00.000000000Z'`}, where: `id = 1`, hosts: []int64{1}},
+		"hosts.os":             {values: text, where: `id = 1`, hosts: []int64{1}},
+		"hosts.labels":         {values: map[string]string{"empty": `''`, "another": `'{"env":"test"}'`, "of the scan before": `'{"run":"1"}'`}, where: `id = 1`, hosts: []int64{1}},
+		"hosts.kind":           {values: map[string]string{"empty": `''`, "another": `'image'`}, where: `id = 1`, hosts: []int64{1}},
+
+		"scan_controls.scan_row":    {not: identity},
+		"scan_controls.profile":     {values: text, where: `scan_row = 1 AND control_id = 'U-01'`, derived: []int64{1}},
+		"scan_controls.control_id":  {values: text, where: `scan_row = 1 AND control_id = 'U-01'`, derived: []int64{1}},
+		"scan_controls.status":      {values: map[string]string{"another": `'PASS'`}, where: `scan_row = 1 AND control_id = 'U-01'`, derived: []int64{1}},
+		"scan_controls.error_check": {values: map[string]string{"another": `1`, "not known": `NULL`}, where: `scan_row = 1 AND control_id = 'U-01'`, derived: []int64{1}},
+		"scan_controls.severity":    {values: map[string]string{"another": `'low'`}, where: `scan_row = 3 AND control_id = 'U-01'`, derived: []int64{3}},
+		"scan_controls.title":       {values: text, where: `scan_row = 3 AND control_id = 'U-01'`, derived: []int64{3}},
+
+		"scan_checks.scan_row": {not: identity},
+		"scan_checks.ref":      {values: text, where: `scan_row = 1 AND status = 'FAIL'`, derived: []int64{1}},
+		"scan_checks.status":   {values: map[string]string{"another": `'MANUAL'`, "one that has no row": `'PASS'`}, where: `scan_row = 1 AND status = 'FAIL'`, derived: []int64{1}},
+		"scan_checks.severity": {values: map[string]string{"another": `'low'`}, where: `scan_row = 3 AND ref = 'x-acme.check'`, derived: []int64{3}},
+
+		"scan_profiles.scan_row": {not: identity},
+		"scan_profiles.profile":  {values: text, where: `scan_row = 1`, derived: []int64{1}},
+		"scan_profiles.revision": {values: map[string]string{"another": `9`}, where: `scan_row = 1`, derived: []int64{1}},
+		"scan_profiles.digest":   {values: text, where: `scan_row = 1`, derived: []int64{1}},
+	}
+	store, err := OpenStore(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	migratedAt(t, store, beforeTheScans)
+	f := storeFixture(store)
+	ingest := token(t, store, ScopeIngest, "")
+	for i, doc := range [][]byte{
+		factsDoc(t, "web", func(doc map[string]any) { doc["host"].(map[string]any)["labels"] = map[string]any{"run": "1"} }),
+		bytes.ReplaceAll(factsDoc(t, "web", func(doc map[string]any) { doc["host"].(map[string]any)["labels"] = map[string]any{"run": "2"} }), []byte("facts-web"), []byte("facts-web-2")),
+		factsDoc(t, "pack", func(doc map[string]any) {
+			doc["scan"].(map[string]any)["packs"] = []any{onePack("acme", "1.2.0", goodDigest)}
+			namePackProfile(doc, packProfile)
+			control, check := firstOf(doc, "controls"), firstOf(doc, "checks")
+			control["profile"], control["title"], control["severity"] = packProfile, "\x00"+strings.Repeat("가", 100), "high"
+			for _, c := range doc["controls"].([]any) {
+				for i, ref := range c.(map[string]any)["checks"].([]any) {
+					if ref == check["ref"] {
+						c.(map[string]any)["checks"].([]any)[i] = "x-acme.check"
+					}
+				}
+			}
+			check["ref"], check["id"], check["severity"], check["status"] = "x-acme.check", "x-acme.check", "high", "FAIL"
+		}),
+		imageDoc(t, "ghcr.io/acme/app", "ghcr.io/acme/app:1.4", imageDigest1, "img", 10),
+	} {
+		f.clock = f.clock.Add(time.Minute)
+		if code, out := post(t, f.srv, ingest, doc); code != 201 {
+			t.Fatalf("scan %d: %d %v", i+1, code, out)
+		}
+	}
+	rs, err := store.db.Query(`SELECT t.name || '.' || c.name FROM sqlite_schema t, pragma_table_info(t.name) c WHERE t.name IN ('scans', 'hosts', 'scan_controls', 'scan_checks', 'scan_profiles')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rs.Close()
+	var all []string
+	for rs.Next() {
+		var name string
+		if err := rs.Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		all = append(all, name)
+	}
+	if err := rs.Err(); err != nil {
+		t.Fatal(err)
+	}
+	_ = rs.Close()
+	if got := slices.Sorted(maps.Keys(columns)); !slices.Equal(got, slices.Sorted(slices.Values(all))) {
+		t.Errorf("the test has the columns %v, the tables %v", got, all)
+	}
+	// try verifies a copy of the database after a change.
+	try := func(t *testing.T, change string, derived, hosts []int64) {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "changed.db")
+		if err := store.Backup(t.Context(), path); err != nil {
+			t.Fatal(err)
+		}
+		changed, err := sql.Open("sqlite", path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer changed.Close()
+		if change != "" {
+			r, err := changed.Exec(change)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n, _ := r.RowsAffected(); n != 1 {
+				t.Fatalf("%d rows changed", n)
+			}
+		}
+		ro, err := OpenStoreReadOnly(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer ro.Close()
+		rep, err := ro.VerifySignatures(t.Context())
+		if err != nil || !slices.Equal(rep.Derived, derived) || !slices.Equal(rep.Hosts, hosts) || len(rep.Mismatched)+len(rep.Unrecorded)+len(rep.NoHost)+len(rep.Mistyped) != 0 ||
+			rep.OK() != (derived == nil && hosts == nil) {
+			t.Errorf("verify: %+v %v, want %v in Derived and %v in Hosts", rep, err, derived, hosts)
+		}
+	}
+	t.Run("as received", func(t *testing.T) { try(t, "", nil, nil) })
+	for name, c := range columns {
+		table, column, _ := strings.Cut(name, ".")
+		for what, value := range c.values {
+			t.Run(name+" is "+what, func(t *testing.T) {
+				try(t, `UPDATE `+table+` SET `+column+` = `+value+` WHERE `+c.where, c.derived, c.hosts)
+			})
+		}
+	}
+	// Whole rows.
+	for name, change := range map[string]string{
+		"a check removed":        `DELETE FROM scan_checks WHERE scan_row = 1 AND status = 'FAIL'`,
+		"a check made up":        `INSERT INTO scan_checks (scan_row, ref, severity, status) VALUES (1, 'other', 'high', 'FAIL')`,
+		"a check that passed":    `INSERT INTO scan_checks (scan_row, ref, severity, status) SELECT 1, 'accounts.password-files-owner', 'high', 'PASS'`,
+		"a control removed":      `DELETE FROM scan_controls WHERE scan_row = 1 AND control_id = 'U-01'`,
+		"a second one by a blob": `INSERT INTO scan_checks (scan_row, ref, severity, status) SELECT 1, CAST(ref AS BLOB), severity, status FROM scan_checks WHERE scan_row = 1 AND status = 'FAIL'`,
+	} {
+		t.Run(name, func(t *testing.T) { try(t, change, []int64{1}, nil) })
+	}
+	// The title and the severity of a built-in control are not the document's for sure: another release had other ones.
+	t.Run(rules, func(t *testing.T) {
+		try(t, `UPDATE scan_controls SET title = 'of another release', severity = 'low' WHERE scan_row = 1 AND control_id = 'U-01'`, nil, nil)
+		try(t, `UPDATE scan_checks SET severity = 'low' WHERE scan_row = 1 AND status = 'FAIL'`, nil, nil)
+	})
+}
+
+// What a release that did not know images, or did not keep a host's operating system, left empty is not taken for a change: only of a
+// scan from before the migration that added the columns, and only when all of it is empty.
+func TestVerifyOfRowsFromBeforeTheirColumns(t *testing.T) {
+	const left = `UPDATE hosts SET os = '', labels = '', kind = 'host'; UPDATE scans SET image_ref = '', image_digest = ''`
+	for _, tc := range []struct {
+		name, migrated, sql string
+		derived, hosts      []int64
+	}{
+		{"before", afterTheScans, left, nil, nil},
+		{"after", beforeTheScans, left, []int64{2}, []int64{1, 2}},
+		{"as a later release stores them", afterTheScans, ``, nil, nil},
+		{"another operating system", afterTheScans, left + `; UPDATE hosts SET os = 'other' WHERE id = 1`, nil, []int64{1}},
+		{"other labels", afterTheScans, left + `; UPDATE hosts SET labels = '{"a":"b"}' WHERE id = 1`, nil, []int64{1}},
+		{"another image", afterTheScans, left + `; UPDATE scans SET image_ref = 'other' WHERE id = 2`, []int64{2}, nil},
+		{"a host as an image", afterTheScans, left + `; UPDATE hosts SET kind = 'image' WHERE id = 1`, nil, []int64{1}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store, err := OpenStore(":memory:")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer store.Close()
+			f := storeFixture(store)
+			ingest := token(t, store, ScopeIngest, "")
+			addHost(t, f, ingest, "web")
+			if code, out := post(t, f.srv, ingest, imageDoc(t, "app", "app:1", imageDigest1, "img", 1)); code != 201 {
+				t.Fatalf("%d %v", code, out)
+			}
+			migratedAt(t, store, tc.migrated)
+			if _, err := store.db.Exec(tc.sql); err != nil {
+				t.Fatal(err)
+			}
+			rep, err := store.VerifySignatures(t.Context())
+			if err != nil || !slices.Equal(rep.Derived, tc.derived) || !slices.Equal(rep.Hosts, tc.hosts) {
+				t.Errorf("verify: %+v %v, want %v in Derived and %v in Hosts", rep, err, tc.derived, tc.hosts)
+			}
+		})
+	}
+}
+
+// The last result received is not always the latest by the server's clock, which can be set back: the host's row is of the former,
+// and a prune keeps the latter.
+func TestVerifyOfAHostWhoseLastResultIsGone(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		back  bool // the clock was set back between the two results
+		prune bool
+		sql   string
+		hosts []int64
+	}{
+		{"the clock went on", false, false, ``, nil},
+		{"and a prune", false, true, ``, nil},
+		{"and the last result was deleted by hand", false, false, `DELETE FROM scans WHERE id = 2`, []int64{1}},
+		{"deleted, and the host as the one before left it", false, false, `DELETE FROM scans WHERE id = 2; UPDATE hosts SET os = 'first', last_scan_at = (SELECT received_at FROM scans WHERE id = 1) WHERE id = 1`, []int64{1}},
+		{"and every result was", false, false, `DELETE FROM scans WHERE host_row = 1`, []int64{1}},
+		{"the clock was set back", true, false, ``, nil},
+		{"back, and a prune", true, true, ``, nil},
+		{"back, a prune and another time", true, true, `UPDATE hosts SET last_scan_at = '2026-11-01T00:00:00.000000000Z' WHERE id = 1`, []int64{1}},
+		{"back, a prune and the time of another host", true, true, `UPDATE hosts SET last_scan_at = (SELECT last_scan_at FROM hosts WHERE id = 2) WHERE id = 1`, []int64{1}},
+		{"back, a prune and another kind", true, true, `UPDATE hosts SET kind = 'image' WHERE id = 1`, []int64{1}},
+		{"back, a prune and the time of the one that is left", true, true, `UPDATE hosts SET last_scan_at = (SELECT received_at FROM scans WHERE host_row = 1) WHERE id = 1`, []int64{1}},
+		{"back, and the operating system of the latest", true, false, `UPDATE hosts SET os = 'first' WHERE id = 1`, []int64{1}},
+		{"the last document is damaged", false, false, `UPDATE scans SET doc = x'00' WHERE id = 2`, nil}, // the scan is a finding
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store, err := OpenStore(":memory:")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer store.Close()
+			migratedAt(t, store, beforeTheScans)
+			f := storeFixture(store)
+			ingest := token(t, store, ScopeIngest, "")
+			second := testNow.Add(time.Hour)
+			if tc.back {
+				second = testNow.Add(-time.Hour)
+			}
+			for i, r := range []struct {
+				host, os string
+				at       time.Time
+			}{{"web", "first", testNow}, {"web", "second", second}, {"other", "x", testNow.Add(-30 * time.Minute)}} {
+				f.clock = r.at
+				doc := factsDoc(t, r.host, func(doc map[string]any) {
+					doc["host"].(map[string]any)["os"].(map[string]any)["name"] = r.os
+					doc["scan"].(map[string]any)["id"] = strconv.Itoa(i)
+					doc["scan"].(map[string]any)["startedAt"] = r.at.Format(time.RFC3339)
+				})
+				if code, out := post(t, f.srv, ingest, doc); code != 201 {
+					t.Fatalf("scan %d: %d %v", i, code, out)
+				}
+			}
+			if tc.prune {
+				f.clock = testNow.AddDate(0, 0, 9)
+				if n, err := store.Prune(t.Context(), 24*time.Hour); n != 1 || err != nil {
+					t.Fatalf("pruned %d: %v", n, err)
+				}
+			}
+			if _, err := store.db.Exec(tc.sql); err != nil {
+				t.Fatal(err)
+			}
+			rep, err := store.VerifySignatures(t.Context())
+			if err != nil || !slices.Equal(rep.Hosts, tc.hosts) || len(rep.Derived)+len(rep.Unrecorded)+len(rep.NoHost) != 0 {
+				t.Errorf("verify: %+v %v, want %v in Hosts", rep, err, tc.hosts)
+			}
+		})
+	}
+}
+
+// The detail of an ingest's audit row does not always say where the host's name ends. A row that can be another host's is no
+// finding of this one.
+func TestVerifyOfNamesThatReadAsTwo(t *testing.T) {
+	for detail, want := range map[string][]string{
+		ingestDetail("web", "1"):             {"web"},
+		ingestDetail("web scan x", "1"):      {"web", "web scan x"},
+		ingestDetail("web", "x scan 1"):      {"web", "web scan x"},
+		ingestDetail("web scan scan x", "1"): {"web", "web scan", "web scan scan x"},
+		ingestDetail("host web", "host 1"):   {"host web"},
+		"":                                   nil,
+	} {
+		if got := ingestedNames(detail); !slices.Equal(got, want) {
+			t.Errorf("%q: %q, want %q", detail, got, want)
+		}
+	}
+	store, err := OpenStore(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	f := storeFixture(store)
+	ingest := token(t, store, ScopeIngest, "")
+	for _, name := range []string{"web", "web scan x"} {
+		f.clock = f.clock.Add(time.Minute)
+		addHost(t, f, ingest, name)
+	}
+	deleteHost(t, store, 2)
+	if rep, err := store.VerifySignatures(t.Context()); err != nil || !rep.OK() {
+		t.Errorf("verify: %+v %v", rep, err)
 	}
 }

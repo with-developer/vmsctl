@@ -411,7 +411,7 @@ func TestScanFactsUpgradeLetsOthersWrite(t *testing.T) {
 	if _, err := other.db.Exec(`PRAGMA query_only = 0`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := other.db.Exec(`DELETE FROM scans WHERE id = 2`); err != nil {
+	if _, err := other.db.Exec(`DELETE FROM hosts WHERE id = 2`); err != nil { // and its scan
 		t.Fatalf("another process could not write: %v", err)
 	}
 	tx, err := conn.BeginTx(ctx, nil)
@@ -433,9 +433,9 @@ func TestScanFactsUpgradeLetsOthersWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	if n := count(t, other, `SELECT (SELECT count(*) FROM scan_profiles WHERE scan_row = 2) + (SELECT count(*) FROM scan_facts_todo)`); n != 0 {
-		t.Errorf("%d rows of a pruned scan", n)
+		t.Errorf("%d rows of a deleted scan", n)
 	}
-	verifyOK(t, other, "after a scan was pruned meanwhile")
+	verifyOK(t, other, "after a scan was deleted meanwhile")
 }
 
 // A server of v1.1.1 that is still running on the upgraded database stores results without their facts: they are not taken
