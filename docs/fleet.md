@@ -12,15 +12,40 @@ it cannot make one scan, run anything or read anything there.
 `vmsctl server run` serves a web dashboard at its address when the binary was built with it: the
 release binaries are, and a source build uses `make build-web` (Node 22). A binary from `go install`
 has the API only and says so at `/`. Sign in with a read token (`vmsctl server token create --scope
-api`, with the `--db` of the server; one of `--scope operator` or `admin` may do more there, and a host's own token cannot sign in): the dashboard shows the fleet overview (pass rate and how many results have each status, hosts with a failing control and hosts that
-stopped reporting, each a link to their list, the pass rate over time, which opens to 7, 30 or 90 days with a mark under each day controls got worse or were fixed, what to fix first with the hosts that fail it and what each fix adds to the pass rate, what just got worse, was fixed or went silent, the twelve hosts with the lowest pass rate with their results by area, and, when the hosts are scanned with several standards, the pass rate of each, a click away from showing its numbers on every page), the host list (search by name, filters for the hosts with a failure, those that went silent and a label,
-sorting, CSV export, and for each host its operating system, labels, pass rate with a trend line of its latest scans, how many controls failed or ended in an error, its last result and whether
-its agent is connected), the order to fix in (the failing controls, with what fixing each adds to the pass rate; beside them the chosen one, with the hosts that fail it, the longest failing first, each with the checks that fail there and its evidence, and how to fix it, the check that fails on the most of those hosts first; a button to go on to the next; a CSV export of the whole plan, a row per control and host), a list of controls (those that failed on the most hosts first, or by ID; filters for those that failed, those that ended in an error, severity and the standard's area; and a page for each one with its hosts of every status beside how to fix it, what it checks and why it matters), a matrix of every control on every host, marked where each area begins (the same filters for severity and area, also for its CSV export), and for each host its controls, those that failed first, with filters for the status and the area (accounts, files, services, patches, logs), and the chosen one beside the list: how it was in the previous scan, the evidence of every check and how to fix it; what got worse or was fixed since its previous scan (a click opens the control), its history, a
-comparison of any scan with the one before, and a comparison with another host (one built from the same image, say), and the
-[waivers kept by the server](#waivers-kept-by-the-server): those in force, ending soon, out of date and over. An `admin` token makes, replaces and revokes them there. It is available in English and Korean and follows the
-system's light or dark theme. Everything a host sent is shown as text. The filters of the host, control and
-image lists and of the matrix are in the address: a link shares a filtered list, and both the browser's back button and the back link of a
-detail page return to it. The address of a host's page has the control you open, so a link leads to one finding on one host.
+api`, with the `--db` of the server; one of `--scope operator` or `admin` may do more there, and a host's own token cannot sign in). The dashboard has:
+
+- **Overview**: the pass rate and how many results have each status, the hosts with a failed control and those that stopped reporting
+  (each a link to their list), and the pass rate over time, which opens to 7, 30 or 90 days with a mark under each day controls got
+  worse or were fixed. Then what to fix first, with the hosts that fail it and what each fix adds to the pass rate; what just got
+  worse, was fixed or went silent; and the twelve hosts with the lowest pass rate, with their results by area. When the hosts are
+  scanned with several standards, it has the pass rate of each: choosing one shows its numbers on every page but the waivers, which are not split by standard.
+- **Hosts**: search by name, filters for the hosts with a failure, those that went silent and a label, sorting, CSV export. Each host
+  has its operating system, labels, pass rate with a trend line of its latest scans, how many controls failed or ended in an error,
+  its last result and whether its agent is connected.
+- **A host**: its controls, those that failed first, with filters for the status and the area (accounts, files, services, patches,
+  logs), and the chosen one beside the list: how it was in the previous scan, the evidence of every check and how to fix it. Also what
+  got worse or was fixed since its previous scan (a click opens the control), its history, a comparison of any scan with the one
+  before, and a comparison with another host (one built from the same image, say).
+- **Images**: the container images that were scanned and sent, with the same pages as a host.
+- **Controls**, in three views:
+  - the *list*: those that failed on the most hosts first, or by ID; filters for those that failed, those that ended in an error, the
+    severity and the standard's area. Each control has a page with its hosts of every status beside how to fix it, what it checks and
+    why it matters;
+  - the *fix order*: the failing controls, with what fixing each adds to the pass rate. Beside them is the chosen one: the hosts that
+    fail it, the longest failing first, each with the checks that fail there and its evidence, and how to fix it, the check that fails
+    on the most of those hosts first. A button goes on to the next, and the whole plan exports as CSV, a row per control and host;
+  - the *matrix*: every control on every host, marked where each area begins, with the same filters for severity and area, also for
+    its CSV export.
+- **Waivers**: the [waivers kept by the server](#waivers-kept-by-the-server) that are in force, ending soon, out of date and over. An
+  `admin` token makes, replaces and revokes them there.
+
+The pages name each status in words: *Failed*, *Error*, *Manual check*, *Waived*, *Passed* and *Not applicable* are the `FAIL`, `ERROR`,
+`MANUAL`, `WAIVED`, `PASS` and `NOT_APPLICABLE` of the command line, the API and the exports.
+
+It is available in English and Korean and follows the system's light or dark theme. Everything a host sent is shown as text. The
+filters of the host, control and image lists and of the matrix are in the address: a link shares a filtered list, and both the
+browser's back button and the back link of a detail page return to it. The address of a host's page has the control you open, so a
+link leads to one finding on one host.
 
 ## Try it without any host
 
@@ -287,7 +312,7 @@ curl --cacert tls.crt -H "Authorization: Bearer hlt_api_..." https://vmsctl.exam
 | `GET /api/v1/labels` | The labels of the hosts' latest results, each with how many hosts have it, those of the most hosts first and at most 200: what `?label=` can be (`?kind=image` for the images; since 1.3). The dashboard offers them as a filter of the host list |
 | `GET /api/v1/controls`, `GET /api/v1/controls/PROFILE/ID` | Every control with the status counts of the latest scans (and its `area`, for a built-in profile); one control with its hosts (each with its latest scan, `scanId`, and for a failing host `failingSince`, the first scan of the run of scans that fail it, and for a built-in control `failingChecks`, its checks that fail there), `checkFails` (on how many of the hosts that fail it each of its checks fails too, run with the control's own parameters; for a policy pack's control, whose checks the server does not know, every check that fails on those hosts), and what it checks and how to fix it; `GET /api/v1/controls/PROFILE/ID/info` is the last part alone (404 for a control the server has no rules for). The dashboard shows the fix of a built-in check from these, never from a host's result, so a host cannot change what the dashboard tells people to do ([ADR 0018](adr/0018-fix-text-comes-from-the-rules.md)); the titles and the severity of a built-in control are the server's too ([ADR 0022](adr/0022-built-in-titles-come-from-the-rules.md)) |
 | `GET /api/v1/checks?ids=ID,ID` | The rules of built-in checks (what each looks at and how to fix it), up to 50 IDs; an ID the server has no rule for is left out. The dashboard shows these for a built-in check that a policy pack's control maps ([ADR 0021](adr/0021-built-in-checks-under-a-pack-control.md)) |
-| `GET /api/v1/remediation?format=csv` | The remediation page's work as a sheet: a row for each control that fails on a host, the controls in the order to fix them and each one's hosts longest failing first, with since when, the control's checks that fail on that host and how to fix them, from the server's rules (all the control's checks when none of the host's matches the control's own parameters; empty for a policy pack's control, whose checks the server does not know). `?lang=ko` for Korean, `?severity=` and `?area=` as on the page, which offers it |
+| `GET /api/v1/remediation?format=csv` | The fix order as a sheet: a row for each control that fails on a host, the controls in the order to fix them and each one's hosts longest failing first, with since when, the control's checks that fail on that host and how to fix them, from the server's rules (all the control's checks when none of the host's matches the control's own parameters; empty for a policy pack's control, whose checks the server does not know). `?lang=ko` for Korean, `?severity=` and `?area=` as on the page, which offers it |
 | `GET /api/v1/matrix` | The latest status of every control on every host, hosts that fail most first (each control with its `area`, for a built-in profile; `?severity=high` and `?area=files` keep the columns of a severity or an area); with `?format=csv`, a sheet for a spreadsheet (a row per host, a column per control, `?lang=ko` for Korean column titles; the dashboard offers it on the matrix page) |
 | `GET /api/v1/hosts/ID` | One host: its latest controls and its history |
 | `GET /api/v1/waivers` | The [waivers kept by the server](#waivers-kept-by-the-server), those in force first and the one that ends first at the top, and how many match (`total`): each with its host or image, profile, control, revision, reason, last day, who made it and when, its `state` (`active`, `stale`, `expired` or `revoked`), what the latest result says of the control (`hostStatus`) and whether the waiver covers it now (`applies`), whether it ends within 14 days (`ending`), the title and `severity` of the control, how many waivers were made with it and how many of those are in force (`batchSize`, `batchInForce`), and `waivable` where another waiver could take its place. `counts` has how many match in each state, and `ending`, whichever states are asked for (`?state=`: one or more of the states and `ending`, separated by commas; `?host=ID`, `?batch=`, `?limit=100`, 500 at most, `?offset=`) |
@@ -354,12 +379,12 @@ vmsctl server waiver revoke --db server.db 12 --reason "Fixed in the new image"
 ```
 
 **In the dashboard.** Sign in with an `admin` token (`vmsctl server token create --scope admin --name kim`; one for each person). Open a
-control that is *Failed* (`FAIL`) or *Manual check* (`MANUAL`) on a host's page and click *Waive on the server*, or do it on the control's page for several hosts at
+control that is *Failed* or *Manual check* on a host's page and click *Waive on the server*, or do it on the control's page for several hosts at
 once: you choose the hosts, and the waivers are made for all of them or for none. The *Waivers* page lists the waivers in force, those
 ending within 14 days, those out of date (`stale`) and those that ended or were revoked. Waivers made together for one control are one entry: the control, the reason, who made them and the last day, with the hosts beside it. There you replace a waiver of a host (another last day or
 reason, or the same for the profile revision the host scans with now), revoke it (also on the host's page), or revoke every waiver made with it. When a result, or a
 waiver, changed since the page was loaded, the server refuses, nothing is saved, and the page asks you to reload and look again. Every
-read token sees the page and where a *Waived* (`WAIVED`) comes from (the host's file or the server, with the reason, the last day and who made it);
+read token sees the page and where a *Waived* comes from (the host's file or the server, with the reason, the last day and who made it);
 only an `admin` sees the buttons that change something, and the server checks each request. A waiver in force can also be written out as an entry
 for [`vmsctl.yaml`](configuration.md#waivers), to copy.
 
@@ -401,7 +426,7 @@ curl --cacert tls.crt -H "Authorization: Bearer hlt_adm_..." -H "Content-Type: a
   unnoticed.
 - A request makes at most 5,000 waivers and has at most 4 MiB, and a token may send 60 a minute (`--rate`).
 
-**What changes, and what does not.** The current pages (the overview, hosts, controls, matrix, remediation), their
+**What changes, and what does not.** The current pages (the overview, the hosts, the controls, the fix order, the matrix), their
 sheets and `vmsctl report --server` follow a waiver at once, when it is made, revoked or over. A control it covers has two more fields in
 `GET /api/v1/hosts/ID` and `GET /api/v1/controls/PROFILE/ID`: `hostStatus`, what the host reported, and `waiver`, with `source: "server"`, its ID, reason, last
 day and who made it. A control waived by the host's own `vmsctl.yaml` has `waiver` with `source: "host"`, and a server waiver adds nothing
@@ -479,7 +504,7 @@ go back to an earlier release, stop the server and restore the backup you took b
 server before running a newer binary's commands that change the database: a server of an earlier release that is
 still running on the database they migrated may refuse results.
 
-**Size.** One SQLite file holds the fleet. With 2,000 hosts scanned daily for a week (14,000 results, about 850 MiB of JSON), each page of the dashboard answers in half a second or less on a laptop, with 5,000 waivers kept by the server too (v1.3; measure your own with `VMSCTL_LOAD_HOSTS=2000 VMSCTL_LOAD_WAIVERS=5000 go test ./internal/server -run TestLoadReadAPI -v` in a checkout). Two answers take longer: the 30-day trend, one to one and a half seconds the first time in 30 seconds (the overview shows everything else before it), and the remediation sheet, under one second. The time grows with the number of hosts; a longer history adds little (four weeks instead of one: the same for most pages, a control's page up to half again as long), except to the trend and the remediation sheet, which read it (four weeks: four and a half to six seconds, and under two).
+**Size.** One SQLite file holds the fleet. With 2,000 hosts scanned daily for a week (14,000 results, about 850 MiB of JSON), each page of the dashboard answers in half a second or less on a laptop, with 5,000 waivers kept by the server too (v1.3; measure your own with `VMSCTL_LOAD_HOSTS=2000 VMSCTL_LOAD_WAIVERS=5000 go test ./internal/server -run TestLoadReadAPI -v` in a checkout). Two answers take longer: the 30-day trend, one to one and a half seconds the first time in 30 seconds (the overview shows everything else before it), and the sheet of the fix order, under one second. The time grows with the number of hosts; a longer history adds little (four weeks instead of one: the same for most pages, a control's page up to half again as long), except to the trend and the sheet of the fix order, which read it (four weeks: four and a half to six seconds, and under two).
 
 ## What the server checks
 

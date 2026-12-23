@@ -18,7 +18,7 @@
 <meta property="og:image" content="https://with-developer.github.io/vmsctl/img/dashboard-overview.png">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="800">
-<meta property="og:image:alt" content="The vmsctl dashboard: pass rate, results by status, what to fix first and recent changes">
+<meta property="og:image:alt" content="The vmsctl dashboard: the pass rate, the results by status, what to fix first with the hosts that fail it, and recent changes">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="vmsctl — eslint for Linux servers">
 <meta name="twitter:description" content="Security configuration checks for Linux servers with the evidence behind every verdict. One static binary; a dashboard for the whole fleet.">
@@ -32,7 +32,7 @@
 <header class="top">
   <div class="wrap">
     <a class="brand" href="#">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.2 8-8 9-4.8-1-8-4.5-8-9V6l8-3z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>
+      <svg width="22" height="22" viewBox="0 0 80 80" aria-hidden="true"><rect width="80" height="80" rx="18" fill="#1f6feb"/><path d="M20 42l13 13 27-30" fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></svg>
       vmsctl
     </a>
     <nav>
@@ -70,7 +70,7 @@
     <div class="stage">
       <div class="frame">
         <div class="bar"><i></i><i></i><i></i><span>vmsctl server · Overview</span></div>
-        <img src="img/dashboard-overview.png" width="1280" height="800" alt="The dashboard's overview: a pass rate of 54 percent, results by status, what to fix first, and the controls that got worse or were fixed in recent scans">
+        <img src="img/dashboard-overview.png" width="1280" height="800" alt="The dashboard's overview: a pass rate of 54 percent and its trend, the results by status, what to fix first with the hosts that fail it, and the controls that got worse or were fixed in recent scans">
       </div>
     </div>
   </div>
@@ -141,7 +141,7 @@ kisa-2026: 67 controls — <span class="f">7 FAIL</span>, <span class="m">10 MAN
   <div class="wrap">
     <div class="center">
       <h2>One dashboard for every server</h2>
-      <p class="sub">Hosts scan themselves and push the result to <code>vmsctl server</code>. It keeps the history and shows what to fix first with what each fix adds to the pass rate, what changed since each host's previous scan, a card for each standard, the pass rate over time, and the evidence behind each result with how to fix it.</p>
+      <p class="sub">Hosts scan themselves and push the result to <code>vmsctl server</code>. It keeps the history and shows what to fix first, the hosts to fix it on and what each fix adds to the pass rate, what changed since each host's previous scan, the pass rate over time and of each standard, and the evidence behind each result beside how to fix it.</p>
     </div>
 
     <div class="tabs" role="tablist" aria-label="Dashboard screens">
@@ -149,33 +149,33 @@ kisa-2026: 67 controls — <span class="f">7 FAIL</span>, <span class="m">10 MAN
       <button role="tab" id="t3" aria-controls="p3" aria-selected="false" type="button">A host</button>
       <button role="tab" id="t4" aria-controls="p4" aria-selected="false" type="button">Matrix</button>
       <button role="tab" id="t5" aria-controls="p5" aria-selected="false" type="button">Images</button>
-      <button role="tab" id="t6" aria-controls="p6" aria-selected="false" type="button">Fix</button>
+      <button role="tab" id="t6" aria-controls="p6" aria-selected="false" type="button">Fix order</button>
       <button role="tab" id="t7" aria-controls="p7" aria-selected="false" type="button">Waiver</button>
     </div>
     <div class="stage" style="margin-top:0">
       <div class="panel" id="p2" role="tabpanel" aria-labelledby="t2">
-        <div class="frame"><img src="img/dashboard-hosts.png" width="1280" height="800" alt="The host list with search, filters, labels and a trend line for each host"></div>
-        <p class="cap">Search, filter by status or label, sort, export as CSV. Each host shows its latest result and a trend line.</p>
+        <div class="frame"><img src="img/dashboard-hosts.png" width="1280" height="800" alt="The host list: for each host its system and labels, the pass rate with a trend line, a bar of its results, and the last result"></div>
+        <p class="cap">Search, filter by label or by the hosts that fail or went silent, sort, export as CSV. Each host shows its latest result and a trend line. <i>Failed</i> on these pages is the FAIL of the command line.</p>
       </div>
       <div class="panel" id="p3" role="tabpanel" aria-labelledby="t3" hidden>
-        <div class="frame"><img src="img/dashboard-host.png" width="1280" height="800" alt="One host: what got worse or was fixed since its previous scan, and its controls" loading="lazy"></div>
-        <p class="cap">The evidence behind every check, how to fix a failure, the scan history, a comparison with the scan before, and a comparison with another host.</p>
+        <div class="frame"><img src="img/dashboard-host.png" width="1280" height="800" alt="One host: the list of its controls, those that failed first, and beside it the chosen control with its evidence and how to fix it" loading="lazy"></div>
+        <p class="cap">Go through the controls of a host with the evidence and the fix beside them. Two more tabs show what changed since its previous scan and its history, and a host can be compared with another.</p>
       </div>
       <div class="panel" id="p4" role="tabpanel" aria-labelledby="t4" hidden>
-        <div class="frame"><img src="img/dashboard-matrix.png" width="1280" height="800" alt="A matrix of every control on every host" loading="lazy"></div>
+        <div class="frame"><img src="img/dashboard-matrix.png" width="1280" height="800" alt="The matrix: a row for each host, a column for each control, with a line where an area begins" loading="lazy"></div>
         <p class="cap">Every control on every host in one table. The hosts that fail most come first; filter the columns by severity or area.</p>
       </div>
       <div class="panel" id="p5" role="tabpanel" aria-labelledby="t5" hidden>
-        <div class="frame"><img src="img/dashboard-images.png" width="1280" height="800" alt="Container images scanned in CI, one history for each" loading="lazy"></div>
+        <div class="frame"><img src="img/dashboard-images.png" width="1280" height="800" alt="The container images scanned in CI, each with its latest tag, pass rate and trend" loading="lazy"></div>
         <p class="cap">Container images your CI scans, with one history for each image.</p>
       </div>
       <div class="panel" id="p6" role="tabpanel" aria-labelledby="t6" hidden>
-        <div class="frame"><img src="img/dashboard-fix.png" width="1280" height="800" alt="The remediation page: the failing controls in the order to fix them, how to fix the chosen one and the hosts that fail it" loading="lazy"></div>
+        <div class="frame"><img src="img/dashboard-fix.png" width="1280" height="800" alt="The fix order: the failing controls with what each fix adds to the pass rate, and beside them the chosen one with the hosts that fail it and how to fix it" loading="lazy"></div>
         <p class="cap">The failing controls in the order to fix them; for each, how to fix it and the hosts to fix it on, with how long each has failed, the checks that fail there and its evidence. The whole plan exports as CSV.</p>
       </div>
       <div class="panel" id="p7" role="tabpanel" aria-labelledby="t7" hidden>
-        <div class="frame"><img src="img/dashboard-waiver.png" width="1280" height="800" alt="A failing control of a host, opened: its evidence, how to fix it, and the waiver panel with a reason, a last day and the vmsctl.yaml entry to copy" loading="lazy"></div>
-        <p class="cap">A failure you accept gets its waiver written on the dashboard: give a reason and a last day, and copy the entry into vmsctl.yaml. Nothing is saved on the server and nothing changes on the host; the result shows as WAIVED from the next scan, with its evidence kept.</p>
+        <div class="frame"><img src="img/dashboard-waiver.png" width="1280" height="800" alt="A failed control of a host: its evidence, how to fix it, and the waiver with a reason, a last day and the vmsctl.yaml entry to copy" loading="lazy"></div>
+        <p class="cap">A failure you accept gets a reason and a last day. Copy the entry into vmsctl.yaml, and the host reports it as waived from the next scan; or let an admin waive it on the server, for several hosts at once. The evidence is kept either way.</p>
       </div>
     </div>
 
