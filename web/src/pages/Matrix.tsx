@@ -2,8 +2,8 @@ import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState }
 import { api } from "../lib/api";
 import { useAsync } from "../lib/hooks";
 import { type Translate, useI18n } from "../lib/i18n";
-import { Await, ControlFilters, ControlsHeader, Empty, ExportLink, ImagesOnly, NoResults, SearchBox, Skeleton, useNoResults } from "../components/ui";
-import { imagesOnly, useProfile } from "../lib/profile";
+import { Await, ControlFilters, ControlsHeader, ExportLink, NoHosts, NoMatch, NoResults, PanelSkeleton, SearchBox, useNoResults } from "../components/ui";
+import { useProfile } from "../lib/profile";
 import { controlAddress, ctitle, filterChoices, matchesControl, matrixAddress, parseMatrixView } from "../lib/format";
 import { controlKey, hostAddress } from "../lib/hostView";
 import { useListAddress } from "../lib/listAddress";
@@ -18,7 +18,6 @@ export function MatrixPage() {
   const { t, lang } = useI18n();
   const state = useAsync(() => api.matrix(STALE_DAYS), []);
   const nothing = useNoResults();
-  const { list, selected } = useProfile();
   const [initial] = useState(() => parseMatrixView(location.hash));
   const [severity, setSeverity] = useState(initial.severity);
   const [area, setArea] = useState(initial.area);
@@ -46,23 +45,10 @@ export function MatrixPage() {
   return (
     <>
       <ControlsHeader view="matrix" subtitle={t("matrix.subtitle")} />
-      <Await state={state} skeleton={<div className="card"><Skeleton height={300} /></div>}>
+      <Await state={state} skeleton={<PanelSkeleton />}>
         {(m) =>
           m.hosts.length === 0 ? (
-            <>
-              {imagesOnly(list, selected) ? (
-                <Empty>
-                  <ImagesOnly text={t("matrix.imagesOnly")} />
-                  {m.other ? <p className="small">{t("profile.other", { n: m.other })}</p> : null}
-                </Empty>
-              ) : m.other ? (
-                <Empty>{t("profile.other", { n: m.other })}</Empty>
-              ) : nothing ? (
-                <NoResults />
-              ) : (
-                <Empty>{t("hosts.none")}</Empty>
-              )}
-            </>
+            <section className="card flush">{nothing ? <NoResults /> : <NoHosts />}</section>
           ) : (
             <>
               {m.other ? <p className="muted small page-note">{t("profile.other", { n: m.other })}</p> : null}
@@ -344,9 +330,15 @@ function Heatmap({ matrix, filters, exportCSV }: { matrix: Matrix; filters: Filt
         </div>
       )}
       {columns.length === 0 ? (
-        <p className="tablefoot">{t("controls.noMatch")}</p>
+        <NoMatch
+          text={t("controls.noMatch")}
+          onClear={() => {
+            filters.onSeverity("");
+            filters.onArea("");
+          }}
+        />
       ) : (
-        matching.length === 0 && <p className="tablefoot">{t("hosts.none")}</p>
+        matching.length === 0 && <NoMatch text={t("hosts.none")} onClear={() => setQ("")} />
       )}
       {columns.length > 0 && rows < matching.length && (
         <div className="tablefoot">

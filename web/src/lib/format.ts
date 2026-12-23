@@ -1,4 +1,4 @@
-import { STATUSES, type Counts, type FailingControl, type ProfileFleet, type ProfileList, type ProfileUse, type Status } from "./types";
+import { STATUSES, type Counts, type FailingControl, type LabelUse, type ProfileFleet, type ProfileList, type ProfileUse, type Status } from "./types";
 
 /** PASS ÷ (PASS + FAIL + ERROR + MANUAL), as the server computes it. */
 export function score(c: Counts): number | null {
@@ -132,6 +132,16 @@ export function parseRoute(hash: string): string[] {
     });
 }
 
+const PAGES = ["overview", "hosts", "images", "controls", "fix", "matrix", "waivers"];
+
+/** Whether there is a page at an address; one of a host or an image needs its number. What a page has nothing for it says itself. */
+export function pageExists(hash: string): boolean {
+  const [page, arg] = parseRoute(hash);
+  if (page === undefined) return true; // the overview
+  if (!PAGES.includes(page)) return false;
+  return !((page === "hosts" || page === "images") && arg !== undefined) || /^[1-9]\d{0,14}$/.test(arg);
+}
+
 /** The query of a route: "#/hosts?status=failing" → status=failing. Filters live in the address, so a link or the back button keeps them. */
 export function hashParams(hash: string): URLSearchParams {
   const i = hash.indexOf("?");
@@ -171,6 +181,24 @@ export function hostsAddress(v: HostsView): string {
   if (v.label) p.set("label", v.label);
   const qs = p.toString(); // not p.size: older browsers have no such property
   return "#/hosts" + (qs ? "?" + qs : "");
+}
+
+/** The labels the host list can be filtered by, in their order; one from the address that no host has now is among them, so that the
+ * filter shows what it filters by. */
+export function labelChoices(uses: LabelUse[], chosen: string): string[] {
+  const all = new Set(uses.map((u) => u.label));
+  if (chosen) all.add(chosen);
+  return [...all].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+}
+
+/** The tag of an image beside its name: what its reference has after the name, or the whole reference when that is not of the name. */
+export function imageTag(name: string, ref = ""): string {
+  return ref.startsWith(`${name}:`) ? ref.slice(name.length + 1) : ref;
+}
+
+/** An image ID as the container tools shorten it: the first 12 digits. */
+export function shortDigest(digest: string): string {
+  return digest.replace(/^sha256:/, "").slice(0, 12);
 }
 
 /** The list itself ("#/hosts", with or without a query), not a detail page that shows the same component for a bad id. */

@@ -1,23 +1,25 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
-import { ago, controlAddress, ctitle } from "../lib/format";
+import { ago, controlAddress, controlsAddress, ctitle } from "../lib/format";
 import { useAsync, useNow } from "../lib/hooks";
+import { hostAddress } from "../lib/hostView";
 import { useI18n } from "../lib/i18n";
 import { useListAddress } from "../lib/listAddress";
-import { WAIVER_TABS, actorName, parseWaiversView, replacement, waiversAddress, type WaiverTab, type WaiversView } from "../lib/serverWaiver";
+import { WAIVER_TABS, actorName, daysLeft, parseWaiversView, replacement, waiverGroups, waiversAddress, type WaiverTab, type WaiversView } from "../lib/serverWaiver";
 import { useSession } from "../lib/session";
 import type { Waiver, WaiverList } from "../lib/types";
 import { addDays, utcDay } from "../lib/waiver";
-import { Await, Empty, PageHeader, Severity, Skeleton, StatusLabel, Tag } from "../components/ui";
+import { Await, Command, Empty, NoMatch, PageHeader, RowsSkeleton, Severity, StatusLabel, StatusSign, Tag } from "../components/ui";
 import { Done, Revoke, WaiverForm } from "../components/serverWaiver";
 import { DEFAULT_DAYS, WaiverPanel } from "../components/waiver";
 
 const PAGE = 50;
 const TABS = Object.keys(WAIVER_TABS) as WaiverTab[];
 
-/** The waivers the server keeps (ADR 0023 §5): in force, ending soon, out of date, and those that ended, each with its host and batch. */
+/** The waivers the server keeps (ADR 0023 §5): in force, ending soon, out of date, and those that ended, each decision with the hosts
+ * it was made for. */
 export function WaiversPage() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const session = useSession();
   const [view, setView] = useState<WaiversView>(() => parseWaiversView(location.hash));
   const [pages, setPages] = useState(1);
@@ -53,7 +55,7 @@ export function WaiversPage() {
           <div className="segmented" role="group" aria-label={t("filter.show")}>
             {TABS.map((tab) => (
               <button key={tab} aria-pressed={view.tab === tab} onClick={() => choose({ tab })}>
-                {t(`waivers.tab.${tab}`)} {count(tab) !== null && <span className="count">{count(tab)}</span>}
+                {t(`waivers.tab.${tab}`)} {count(tab) !== null && <span className="count">{count(tab)?.toLocaleString(lang)}</span>}
               </button>
             ))}
           </div>
@@ -71,127 +73,221 @@ export function WaiversPage() {
         <h2 id="waivers-list" className="sr-only">
           {t(`waivers.tab.${view.tab}`)}
         </h2>
-        <Await state={state} skeleton={<div className="pad"><Skeleton height={220} /></div>}>
-          {(d) => (
-            <>
-              <p className="card-note">{t(`waivers.help.${view.tab}`)}</p>
-              {d.waivers.length === 0 ? (
-                <Empty>
-                  {t(none && !view.batch && !view.host ? "waivers.noneYet" : "waivers.none")}{" "}
-                  {none && !view.batch && !view.host && t(session.canWaive ? "waivers.howAdmin" : "waivers.howToken")}
-                </Empty>
+        <Await state={state} skeleton={<RowsSkeleton rows={8} />}>
+          {(d) =>
+            none && !view.batch && !view.host ? (
+              <Empty>
+                <p>{t("waivers.noneYet")}</p>
+                {session.canWaive ? (
+                  <>
+                    <p className="small">{t("waivers.howAdmin")}</p>
+                    <a className="button" href={controlsAddress({ q: "", status: "failing", sort: "failing", severity: "", area: "" })}>
+                      {t("waivers.toControls")}
+                    </a>
+                  </>
+                ) : (
+                  <>
+                    <p className="small">{t("waivers.howToken")}</p>
+                    <Command text="vmsctl server token create --scope admin --name kim" />
+                  </>
+                )}
+              </Empty>
+            ) : d.waivers.length === 0 ? (
+              view.batch || view.host ? (
+                <NoMatch text={t("waivers.none")} onClear={() => choose({ batch: "", host: 0 })} />
               ) : (
+                <Empty>{t("waivers.none")}</Empty>
+              )
+            ) : (
+              <>
+                <p className="card-note">{t(`waivers.help.${view.tab}`)}</p>
                 <ul className="waivers">
-                  {d.waivers.map((w) => (
-                    <WaiverItem key={w.id} w={w} may={session.canWaive === true} onBatch={(batch) => choose({ batch })} onDone={finish} onStale={state.reload} />
+                  {waiverGroups(d.waivers).map((g) => (
+                    <WaiverItem key={g.key} waivers={g.waivers} may={session.canWaive === true} complete={d.waivers.length === d.total} batchShown={view.batch !== ""} onBatch={(batch) => choose({ batch })} onDone={finish} onStale={state.reload} />
                   ))}
                 </ul>
-              )}
-              <div className="tablefoot">
-                <span>{t("waivers.showing", { n: d.waivers.length, total: d.total })}</span>
-                {d.waivers.length < d.total && <button onClick={() => setPages((p) => p + 1)}>{t("hosts.more")}</button>}
-              </div>
-            </>
-          )}
+                <div className="tablefoot">
+                  <span>{t("waivers.showing", { n: d.waivers.length, total: d.total })}</span>
+                  {d.waivers.length < d.total && <button onClick={() => setPages((p) => p + 1)}>{t("hosts.more")}</button>}
+                </div>
+              </>
+            )
+          }
         </Await>
       </section>
     </>
   );
 }
 
-type Panel = "replace" | "revoke" | "batch" | "yaml";
+/** How many hosts of a decision are listed at first. */
+const HOSTS = 10;
 
-function WaiverItem({ w, may, onBatch, onDone, onStale }: { w: Waiver; may: boolean; onBatch: (batch: string) => void; onDone: (text: string) => void; onStale: () => void }) {
+type Open = { panel: "replace" | "revoke"; id: number } | { panel: "batch" | "yaml" };
+
+/** One decision: the control, why and until when, and beside it the hosts and images it is for. */
+function WaiverItem({ waivers, may, complete, batchShown, onBatch, onDone, onStale }: {
+  waivers: Waiver[];
+  may: boolean;
+  /** Whether the list has every waiver that matches, not only the first pages. */
+  complete: boolean;
+  /** Whether the list shows only the waivers of one batch. */
+  batchShown: boolean;
+  onBatch: (batch: string) => void;
+  onDone: (text: string) => void;
+  onStale: () => void;
+}) {
   const { t, lang } = useI18n();
   const now = useNow();
-  const [panel, setPanel] = useState<Panel | null>(null);
-  const inForce = w.state === "active" || w.state === "stale";
-  const who = (a: Waiver["createdBy"] | undefined, at: string) => ({ who: actorName(a, t), ago: ago(at, now, t) });
-  const actions: [Panel, string][] = [];
-  // the server says where another waiver could take its place: not where the host passes the control now
-  if (may && w.waivable) actions.push(["replace", t(w.state === "expired" ? "waivers.renew" : "waivers.replace")]);
-  if (may && inForce) actions.push(["revoke", t("waivers.revoke")]);
-  if (may && inForce && w.batchInForce > 1) actions.push(["batch", t("waivers.revokeBatch", w.batchInForce)]);
-  if (w.state === "active") actions.push(["yaml", t("waivers.export")]);
+  const [open, setOpen] = useState<Open | null>(null);
+  const [all, setAll] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const close = () => {
-    setPanel(null);
+    setOpen(null);
     opener.current?.focus(); // the button is still there: the keyboard goes on from it
   };
-  const stale = () => {
-    close();
-    onStale();
+  const forms = {
+    onClose: close,
+    onStale: () => {
+      close();
+      onStale();
+    },
+    onDone: (text: string) => {
+      setOpen(null); // a renewed waiver stays on the list of those that ended
+      onDone(text);
+    },
   };
-  const finish = (text: string) => {
-    setPanel(null); // a renewed waiver stays on the list of those that ended
-    onDone(text);
+  /** A button that opens a form of this decision, or closes it. */
+  const opens = (what: Open, text: string, of: string) => {
+    const on = open?.panel === what.panel && (!("id" in what) || ("id" in open && open.id === what.id));
+    return (
+      <button
+        className="compact"
+        aria-expanded={on}
+        aria-label={`${text}: ${of}`}
+        onClick={(e) => {
+          opener.current = e.currentTarget;
+          setOpen(on ? null : what);
+        }}
+      >
+        {text}
+      </button>
+    );
   };
+
+  const w = waivers[0];
+  const inForce = w.state === "active" || w.state === "stale";
+  const known = waivers.find((x) => x.title) ?? w; // the latest result of a host may not have the control
+  const who = (a: Waiver["createdBy"] | undefined, at: string) => ({ who: actorName(a, t), ago: ago(at, now, t) });
+  const left = daysLeft(w.expires, utcDay(new Date(now)));
+  const shown = all || waivers.length <= HOSTS + 2 ? waivers : waivers.slice(0, HOSTS);
+  // why a waiver does not apply: said once where it is the same for every host, else at each host
+  const noteOf = (x: Waiver) => {
+    if (x.state === "stale") return x.waivable && x.waivable.revision !== x.revision ? t("waivers.staleRevision", { old: x.revision, new: x.waivable.revision }) : t("waivers.staleWhy", { old: x.revision });
+    return x.state === "active" && !x.applies ? t("waivers.idle") : "";
+  };
+  const note = noteOf(w);
+  const sameNote = waivers.every((x) => noteOf(x) === note);
   return (
-    <li>
+    <li className={inForce ? "" : "over"}>
       <div className="waiver-item">
         <div className="waiver-what">
-          <a href={controlAddress(w.profile, w.control)}>{ctitle(w, lang)}</a>
-          <span className="id">{w.control}</span>
-          {w.severity && <Severity value={w.severity} />}
-          <span className="muted small">{w.profile}</span>
+          <h3>
+            <a href={controlAddress(w.profile, w.control)}>{ctitle(known, lang) || w.control}</a>
+          </h3>
+          <p className="facts">
+            <span className="id">{w.control}</span>
+            {known.severity && <Severity value={known.severity} />}
+            <span>{w.profile}</span>
+          </p>
+          <p className="waiver-reason">{w.reason}</p>
+          <p className="muted small">
+            {t("swaiver.madeBy", who(w.createdBy, w.createdAt))}
+            {w.batchSize > 1 && (
+              <>
+                {" · "}
+                {/* those not in this group: of another control, or ended since */}
+                {batchShown || waivers.length === w.batchSize ? (
+                  t("waivers.batch", w.batchSize)
+                ) : (
+                  <button className="linkbutton" onClick={() => onBatch(w.batch)}>
+                    {t("waivers.batch", w.batchSize)}
+                  </button>
+                )}
+              </>
+            )}
+          </p>
+          {sameNote && note && <p className="small">{note}</p>}
+          <div className="waiver-actions">
+            {may && inForce && w.batchInForce > 1 && opens({ panel: "batch" }, t("waivers.revokeBatch", w.batchInForce), w.control)}
+            {w.state === "active" && opens({ panel: "yaml" }, t("waivers.export"), w.control)}
+          </div>
         </div>
-        <div className="waiver-asset">
-          {/* a waiver that ended can be of a host that was deleted since */}
-          {inForce ? <a href={`#/hosts/${w.asset.id}`}>{w.asset.name}</a> : <span>{w.asset.name}</span>}
-          {w.asset.kind === "image" && <Tag>{t("host.image")}</Tag>}
-        </div>
-        <p className="waiver-reason">{w.reason}</p>
-        <p className="muted small">
-          <span className={w.ending ? "ending" : ""}>{t(inForce ? "waivers.until" : "waivers.wasUntil", { expires: w.expires })}</span> · {t("swaiver.madeBy", who(w.createdBy, w.createdAt))}
-          {w.batchSize > 1 && (
+        <div className="waiver-end">
+          {inForce ? (
             <>
-              {" "}
-              ·{" "}
-              <button className="linkbutton" onClick={() => onBatch(w.batch)}>
-                {t("waivers.batch", w.batchSize)}
-              </button>
+              <p className={w.ending ? "ending" : ""}>
+                {left > 0 ? t("waivers.daysLeft", left) : t("waivers.lastDay")} {w.ending && left > 0 && <Tag>{t("waivers.soon")}</Tag>}
+              </p>
+              <p className="muted small">{t("waivers.until", { expires: w.expires })}</p>
+            </>
+          ) : (
+            <>
+              <p>
+                <Tag>{t(`waivers.state.${w.state}`)}</Tag>
+              </p>
+              <p className="muted small">{t("waivers.wasUntil", { expires: w.expires })}</p>
             </>
           )}
-        </p>
-        {w.revokedAt && (
-          <p className="muted small">{w.replacedBy ? t("waivers.replacedBy", { id: w.replacedBy, ...who(w.revokedBy, w.revokedAt) }) : t("waivers.revokedBy", { reason: w.revokeReason ?? "", ...who(w.revokedBy, w.revokedAt) })}</p>
-        )}
-        {w.state === "stale" && <p className="small">{w.waivable && w.waivable.revision !== w.revision ? t("waivers.staleRevision", { old: w.revision, new: w.waivable.revision }) : t("waivers.staleWhy", { old: w.revision })}</p>}
-        {w.state === "active" && !w.applies && <p className="small">{t("waivers.idle")}</p>}
-        <div className="waiver-state">
-          {w.applies ? <StatusLabel status="WAIVED" /> : <Tag>{t(`waivers.state.${w.state}`)}</Tag>}
-          {w.hostStatus && (
-            <span className="muted small">
-              {t("swaiver.hostReported")} <StatusLabel status={w.hostStatus} />
-            </span>
-          )}
+          {w.revokedAt && !w.replacedBy && <p className="muted small">{t("waivers.revokedBy", { reason: w.revokeReason ?? "", ...who(w.revokedBy, w.revokedAt) })}</p>}
         </div>
-        {actions.length > 0 && (
-          <div className="waiver-actions">
-            {actions.map(([name, text]) => (
-              <button
-                key={name}
-                className="compact"
-                aria-expanded={panel === name}
-                aria-label={`${text}: ${w.control}, ${w.asset.name}`}
-                onClick={(e) => {
-                  opener.current = e.currentTarget;
-                  setPanel(panel === name ? null : name);
-                }}
-              >
-                {text}
+        <ul className="waiver-assets" aria-label={t("overview.hosts")}>
+          {shown.map((x) => (
+            <li key={x.id}>
+              <div className="waiver-asset">
+                {x.applies && <StatusSign status="WAIVED" />}
+                <span className="waiver-host-name">
+                  {/* a waiver that ended can be of a host that was deleted since */}
+                  {inForce ? (
+                    <a className="hostname" href={hostAddress(x.asset.id, { page: x.asset.kind === "image" ? "images" : "hosts", control: `${x.profile}/${x.control}` })}>
+                      {x.asset.name}
+                    </a>
+                  ) : (
+                    <span className="hostname">{x.asset.name}</span>
+                  )}
+                  {x.asset.kind === "image" && <Tag>{t("host.image")}</Tag>}
+                  {inForce && !x.applies && <Tag>{t(`waivers.state.${x.state}`)}</Tag>}
+                  {x.hostStatus && (
+                    <span className="muted small">
+                      {t("swaiver.hostReported")} <StatusLabel status={x.hostStatus} />
+                    </span>
+                  )}
+                  {x.revokedAt && x.replacedBy && <span className="muted small">{t("waivers.replacedBy", { id: x.replacedBy, ...who(x.revokedBy, x.revokedAt) })}</span>}
+                </span>
+                {/* the server says where another waiver could take its place: not where the host passes the control now */}
+                {may && x.waivable && opens({ panel: "replace", id: x.id }, t(x.state === "expired" ? "waivers.renew" : "waivers.replace"), `${x.control}, ${x.asset.name}`)}
+                {may && inForce && opens({ panel: "revoke", id: x.id }, t("waivers.revoke"), `${x.control}, ${x.asset.name}`)}
+              </div>
+              {!sameNote && noteOf(x) && <p className="waiver-note small">{noteOf(x)}</p>}
+              {open?.panel === "replace" && open.id === x.id && <Replace w={x} {...forms} />}
+              {open?.panel === "revoke" && open.id === x.id && <Revoke id={x.id} control={x.control} host={x.asset.name} {...forms} />}
+            </li>
+          ))}
+          {shown.length < waivers.length && (
+            <li>
+              <button className="compact" onClick={() => setAll(true)}>
+                {t("waivers.moreHosts", waivers.length - shown.length)}
               </button>
-            ))}
-          </div>
-        )}
+            </li>
+          )}
+        </ul>
       </div>
-      {panel === "replace" && <Replace w={w} onDone={finish} onStale={stale} onClose={close} />}
-      {(panel === "revoke" || panel === "batch") && <Revoke key={panel} id={w.id} control={w.control} host={w.asset.name} batch={panel === "batch" ? w.batchInForce : 0} onDone={finish} onStale={stale} onClose={close} />}
-      {panel === "yaml" && (
+      {open?.panel === "batch" && <Revoke id={w.id} control={w.control} host={w.asset.name} batch={w.batchInForce} {...forms} />}
+      {open?.panel === "yaml" && (
         <WaiverPanel
           profile={w.profile}
           control={w.control}
-          hosts={exported(w)}
+          hosts={waivers.map((x) => ({ name: x.asset.name, revision: x.revision, digest: x.digest ?? "" }))}
+          note={!complete && waivers.length < w.batchSize ? t("waivers.exportPart", waivers.length) : undefined}
           reason={w.reason}
           expires={w.expires}
           onClose={close}
@@ -199,11 +295,6 @@ function WaiverItem({ w, may, onBatch, onDone, onStale }: { w: Waiver; may: bool
       )}
     </li>
   );
-}
-
-/** The host of a waiver for a vmsctl.yaml entry. */
-function exported(w: Waiver) {
-  return [{ name: w.asset.name, revision: w.revision, digest: w.digest ?? "" }];
 }
 
 type FormProps = { w: Waiver; onDone: (text: string) => void; onStale: () => void; onClose: () => void };

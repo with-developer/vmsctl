@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { gains, mostFailing, points, localized, ago, controlAddress, compareControls, ctitle, filterChoices, fleetUses, matrixAddress, parseMatrixView, hashParams, matchesControl, controlsAddress, hostsAddress, imagesAddress, isList, parseControlsView, parseHostsView, parseImagesView, parseRoute, percent, profileUse, score, shortDate, topThree, total } from "./format";
+import { imageTag, labelChoices, pageExists, shortDigest, gains, mostFailing, points, localized, ago, controlAddress, compareControls, ctitle, filterChoices, fleetUses, matrixAddress, parseMatrixView, hashParams, matchesControl, controlsAddress, hostsAddress, imagesAddress, isList, parseControlsView, parseHostsView, parseImagesView, parseRoute, percent, profileUse, score, shortDate, topThree, total } from "./format";
 
 const t = (key: string, n?: number) => `${key}:${n ?? ""}`;
 
@@ -220,5 +220,31 @@ describe("the numbers and the order of the controls", () => {
     expect(gains(all)(all[1])).toBe(0);
     expect(gains([])(all[0])).toBe(0);
     expect([12.34, 0.04, 0.004].map(points)).toEqual(["12.3", "0.04", "<0.01"]);
+  });
+});
+
+describe("pageExists", () => {
+  it("knows the pages, and that a host and an image have a number", () => {
+    for (const hash of ["", "#/", "#/overview", "#/hosts", "#/hosts?q=web", "#/hosts/12", "#/images/3?tab=history", "#/controls/kisa-2026/U-01", "#/fix/kisa-2026/U-01", "#/matrix", "#/waivers?state=ended"]) expect([hash, pageExists(hash)]).toEqual([hash, true]);
+    for (const hash of ["#/host", "#/hosts/web-01", "#/hosts/0", "#/hosts/-1", "#/hosts/1.5", "#/images/x", "#/constructor"]) expect([hash, pageExists(hash)]).toEqual([hash, false]);
+  });
+});
+
+describe("the labels to filter by", () => {
+  it("are in their order, with the one filtered by though no host has it now", () => {
+    const uses = [{ label: "env=prod", hosts: 9 }, { label: "rack=10", hosts: 2 }, { label: "rack=2", hosts: 1 }];
+    expect(labelChoices(uses, "")).toEqual(["env=prod", "rack=2", "rack=10"]);
+    expect(labelChoices(uses, "env=prod")).toEqual(["env=prod", "rack=2", "rack=10"]);
+    expect(labelChoices([], "env=old")).toEqual(["env=old"]);
+  });
+});
+
+describe("what is said of an image beside its name", () => {
+  it("is its tag alone, and an ID as the container tools shorten it", () => {
+    expect(imageTag("ghcr.io/acme/api", "ghcr.io/acme/api:1.4")).toBe("1.4");
+    expect(imageTag("localhost:5000/api", "localhost:5000/api:dev")).toBe("dev");
+    expect(imageTag("api", "other:1")).toBe("other:1");
+    expect(imageTag("api")).toBe("");
+    expect(shortDigest("sha256:0123456789abcdef0123")).toBe("0123456789ab");
   });
 });

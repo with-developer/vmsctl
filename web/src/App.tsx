@@ -1,13 +1,13 @@
 import { type FocusEvent, type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
-import { api, setUnauthorizedHandler } from "./lib/api";
+import { api, problemText, setUnauthorizedHandler } from "./lib/api";
 import { useHash } from "./lib/hooks";
 import { ProfileProvider, useProfile } from "./lib/profile";
 import { otherLang, useI18n } from "./lib/i18n";
 import { SessionContext } from "./lib/session";
 import type { Session } from "./lib/types";
-import { parseRoute, profileUse } from "./lib/format";
+import { pageExists, parseRoute, profileUse } from "./lib/format";
 import { isDark, watchSystemTheme } from "./lib/theme";
-import { Login } from "./pages/Login";
+import { Gate, Login } from "./pages/Login";
 import { OverviewPage } from "./pages/Overview";
 import { HostsPage } from "./pages/Hosts";
 import { HostPage } from "./pages/Host";
@@ -16,6 +16,7 @@ import { ImagesPage } from "./pages/Images";
 import { ControlPage, ControlsPage } from "./pages/Controls";
 import { FixPage } from "./pages/Fix";
 import { WaiversPage } from "./pages/Waivers";
+import { Loading, PageHeader, Skeleton } from "./components/ui";
 import { IconExpand, IconMenu, Logo } from "./components/icons";
 
 type Auth = "checking" | "in" | "out" | "failed";
@@ -24,7 +25,8 @@ export function App() {
   const { t, lang } = useI18n();
   const hash = useHash();
   const [auth, setAuth] = useState<Auth>("checking");
-  const [expired, setExpired] = useState(false);
+  const [notice, setNotice] = useState<"" | "sessionExpired" | "login.noCookie">(""); // why the sign-in form is back
+  const [failure, setFailure] = useState<unknown>(null);
   const [session, setSession] = useState<Session>({ authenticated: false });
   const [dark, setDark] = useState(isDark);
 
@@ -42,7 +44,8 @@ export function App() {
         setAuth("in");
       },
       (e: { status?: number }) => {
-        if (signedIn && e.status === 401) setExpired(true); // the browser did not keep the session it was just given: say something
+        if (signedIn && e.status === 401) setNotice("login.noCookie"); // the browser did not keep the session it was just given
+        setFailure(e);
         setAuth(e.status === 401 ? "out" : "failed");
       },
     );
@@ -51,7 +54,7 @@ export function App() {
   useEffect(() => {
     // A request the server answers with 401 means the session ended: show the sign-in form.
     setUnauthorizedHandler(() => {
-      setExpired(true);
+      setNotice("sessionExpired");
       setAuth("out");
     });
     check();
@@ -72,25 +75,28 @@ export function App() {
     try {
       await api.logout();
     } finally {
-      setExpired(false);
+      setNotice("");
       setAuth("out");
     }
   }
 
-  if (auth === "checking") return <p className="muted center">{t("loading")}</p>;
+  if (auth === "checking") return <p className="muted center waiting">{t("loading")}</p>;
   if (auth === "failed")
     return (
-      <div className="center">
-        <p className="error-text">{t("loadFailed")}</p>
-        <button onClick={() => check()}>{t("retry")}</button>
-      </div>
+      <Gate>
+        <h1>{t("gate.failed")}</h1>
+        <p role="alert">{problemText(failure, t) || t("error")}</p>
+        <button className="wide" onClick={() => check()}>
+          {t("retry")}
+        </button>
+      </Gate>
     );
   if (auth === "out")
     return (
       <Login
-        notice={expired ? t("sessionExpired") : undefined}
+        notice={notice && t(notice)}
         onLogin={() => {
-          setExpired(false);
+          setNotice("");
           check(true);
         }}
       />
@@ -117,15 +123,25 @@ function skipToMain(e: MouseEvent<HTMLAnchorElement>) {
   document.getElementById("main")?.scrollIntoView();
 }
 
-/** The menu beside the page (a bar over it in a narrow window) and the page, once the person is signed in and the profiles are known. */
+/** The menu beside the page (a bar over it in a narrow window) and the page, once the person is signed in. The frame is there at once; the
+ * page asks for its answers when the profile to ask about is known. */
 function Shell({ hash, dark, toggleTheme, logout }: { hash: string; dark: boolean; toggleTheme: () => void; logout: () => void }) {
   const { t, lang, toggle } = useI18n();
-  const { list, selected } = useProfile();
+  const { ready, list, selected } = useProfile();
   const [page, arg, arg2] = parseRoute(hash);
   const hostId = Number(arg);
+  // the order to fix in and the matrix are views of the controls
+  const current = !pageExists(hash) ? "" : page === "fix" || page === "matrix" ? "controls" : (page ?? "overview");
   let view;
+  if (!current) view = <NotFoundPage />;
+  else if (!ready)
+    view = (
+      <Loading>
+        <PageHeader title={t(`nav.${current}`)} />
+      </Loading>
+    );
   // an image's page is the host page of its row, under Images in the menu
-  if ((page === "hosts" || page === "images") && arg && Number.isInteger(hostId) && hostId > 0) view = <HostPage key={hostId} id={hostId} />;
+  else if ((page === "hosts" || page === "images") && arg) view = <HostPage key={hostId} id={hostId} />;
   else if (page === "hosts") view = <HostsPage />;
   else if (page === "matrix") view = <MatrixPage />;
   else if (page === "images") view = <ImagesPage />;
@@ -134,8 +150,6 @@ function Shell({ hash, dark, toggleTheme, logout }: { hash: string; dark: boolea
   else if (page === "waivers") view = <WaiversPage />;
   else if (page === "fix") view = <FixPage profile={arg} id={arg2} />;
   else view = <OverviewPage />;
-  // the order to fix in and the matrix are views of the controls
-  const current = page === "fix" || page === "matrix" ? "controls" : page === "hosts" || page === "controls" || page === "images" || page === "waivers" ? page : "overview";
 
   // A number beside an entry is what its page lists. The host list has the hosts of every profile; the controls are of the profile
   // chosen above, which the waivers' page hides.
@@ -172,7 +186,8 @@ function Shell({ hash, dark, toggleTheme, logout }: { hash: string; dark: boolea
           <IconMenu /> {t("nav.menu")}
         </button>
         <div id="menu" className={`menu${menu.open ? " open" : ""}`}>
-          <nav aria-label={t("nav.main")}>
+          {/* the entries wait a moment for the profiles, which say whether there are images: none moves when they come */}
+          <nav aria-label={t("nav.main")} className={ready ? undefined : "waiting"}>
             {nav.map(([name, href, count]) => (
               <a key={name} href={href} aria-current={current === name ? "page" : undefined} onClick={go}>
                 {t(`nav.${name}`)} {count ? <span className="count">{count.toLocaleString(lang)}</span> : null}
@@ -199,6 +214,22 @@ function Shell({ hash, dark, toggleTheme, logout }: { hash: string; dark: boolea
         {view}
       </main>
     </div>
+  );
+}
+
+/** An address that no page has, as a mistyped or cut-off link does. */
+function NotFoundPage() {
+  const { t } = useI18n();
+  return (
+    <>
+      <PageHeader title={t("page.notFound")} />
+      <div className="notice error">
+        <p>{t("page.notFoundHelp")}</p>
+        <a className="button" href="#/">
+          {t("page.toOverview")}
+        </a>
+      </div>
+    </>
   );
 }
 
@@ -236,8 +267,16 @@ function useMenu() {
  * it is the browser's own, unseen. A page that is of every profile says so in its place. */
 function ProfileSelect({ everyProfile }: { everyProfile: boolean }) {
   const { t } = useI18n();
-  const { list, selected, select } = useProfile();
+  const { ready, list, selected, select } = useProfile();
   const used = list?.profiles.find((p) => p.id === selected);
+  if (!ready)
+    return (
+      <div className="profile-box">
+        <Loading>
+          <Skeleton height={19} />
+        </Loading>
+      </div>
+    );
   if (!list || !used) return null; // nothing has reported yet
   if (everyProfile)
     return (

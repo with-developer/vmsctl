@@ -5,10 +5,9 @@ import { useI18n } from "../lib/i18n";
 import { type ControlFilter, controlAddress, ctitle, filterChoices, fixAddress, gains, matchesControl, points } from "../lib/format";
 import { controlKey } from "../lib/hostView";
 import { rovingMove } from "../lib/roving";
-import { Await, ControlFilters, ControlsHeader, Empty, ExportLink, ImagesOnly, NoResults, SearchBox, Severity, Skeleton, useNoResults } from "../components/ui";
+import { Await, ControlFilters, ControlsHeader, Empty, EmptyPanel, ExportLink, NoHosts, NoMatch, NoResults, PanelSkeleton, SearchBox, Severity, Skeleton, useNoResults } from "../components/ui";
 import { ControlHead, ControlParts, hostOrder } from "../components/control";
 import { STALE_DAYS } from "./Overview";
-import { imagesOnly, useProfile } from "../lib/profile";
 import type { ControlSummary } from "../lib/types";
 
 /** The weight of a severity in the order to fix in, as the server's (internal/server, the overview's "fix first"). */
@@ -29,22 +28,16 @@ export function FixPage({ profile, id }: { profile?: string; id?: string }) {
   const { t } = useI18n();
   const state = useAsync(() => api.controls(), []);
   const nothing = useNoResults();
-  const { list, selected } = useProfile();
   const failing = useMemo(() => (state.data?.controls ?? []).filter((c) => (c.counts.FAIL ?? 0) > 0).sort(fixOrder), [state.data]);
   return (
     <>
       <ControlsHeader view="fix" subtitle={t("fix.subtitle")} />
-      <Await state={state} skeleton={<div className="card"><Skeleton height={260} /></div>}>
+      <Await state={state} skeleton={<PanelSkeleton />}>
         {({ controls }) =>
-          nothing ? (
-            <NoResults />
-          ) : controls.length === 0 && imagesOnly(list, selected) ? (
-            // no host result of the profile now, not only when the profile list (reloaded every few minutes) was fetched
-            <Empty>
-              <ImagesOnly text={t("fix.imagesOnly")} />
-            </Empty>
+          controls.length === 0 ? (
+            <section className="card flush">{nothing ? <NoResults /> : <NoHosts />}</section>
           ) : failing.length === 0 && !(profile && id) ? (
-            <Empty>{t("fix.none")}</Empty>
+            <EmptyPanel>{t("fix.none")}</EmptyPanel>
           ) : (
             <Workbench failing={failing} gain={gains(controls)} named={profile && id ? { profile, id } : null} />
           )
@@ -126,8 +119,10 @@ function Workbench({ failing, gain, named }: { failing: ControlSummary[]; gain: 
       </div>
       <div className="split workbench">
         <div className="split-list">
-          {queue.length === 0 ? (
-            <Empty>{t(failing.length === 0 ? "fix.none" : "controls.noMatch")}</Empty>
+          {failing.length === 0 ? (
+            <Empty>{t("fix.none")}</Empty>
+          ) : queue.length === 0 ? (
+            <NoMatch text={t("controls.noMatch")} onClear={() => filter({ q: "", severity: "", area: "" })} />
           ) : (
             <ol className="queue" ref={items} onKeyDown={keyDown}>
               {queue.map((c, i) => {

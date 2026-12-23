@@ -4,7 +4,7 @@ import { useAsync, useDebounced, useNow } from "../lib/hooks";
 import { useI18n } from "../lib/i18n";
 import { ago, ctitle, total } from "../lib/format";
 import { type HostView, controlKey } from "../lib/hostView";
-import { Await, Empty, Score, SearchBox, SignedBadge, Skeleton, StatusLabel } from "../components/ui";
+import { Await, EmptyPanel, Score, SearchBox, SignedBadge, Skeleton, StatusLabel } from "../components/ui";
 import { TrendChart } from "../components/charts";
 import type { ControlChange, Diff, HostDetail } from "../lib/types";
 import { STALE_DAYS } from "./Overview";
@@ -29,7 +29,7 @@ export function History({ host, scan, setScan, link }: { host: HostDetail; scan:
   const older = at < 0 ? undefined : scans[at + 1];
   const table = useRef<HTMLTableElement>(null);
   const asked = useRef(false); // by a button here, not by the address
-  if (scans.length === 0) return <Empty>{t("host.noControls")}</Empty>;
+  if (scans.length === 0) return <EmptyPanel>{t("host.noControls")}</EmptyPanel>;
   const image = host.kind === "image";
   const name = (id: number) => t("host.scan", { id });
   return (

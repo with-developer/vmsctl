@@ -1,6 +1,6 @@
 import { DemoError, demoRequest } from "./demoApi";
 import type { Translate } from "./i18n";
-import type { CheckInfo, AgentInfo, ControlDetail, ControlInfo, ControlSummary, Diff, HostDetail, HostSummary, Matrix, NewWaiver, Overview, ProfileList, ScanDoc, ScanJob, Session, TrendPoint, Waiver, WaiverList } from "./types";
+import type { CheckInfo, AgentInfo, ControlDetail, ControlInfo, ControlSummary, Diff, HostDetail, HostSummary, LabelUse, Matrix, NewWaiver, Overview, ProfileList, ScanDoc, ScanJob, Session, TrendPoint, Waiver, WaiverList } from "./types";
 
 /** A failed request: the server's status and message, or status 0 when the server could not be reached at all. */
 export class ApiError extends Error {
@@ -156,6 +156,9 @@ function scan(id: number): Promise<ScanDoc> {
   return p;
 }
 
+/** The most hosts the server lists in one answer (maxHostsPage). */
+const MOST_HOSTS = 500;
+
 export const api = {
   session: () => request<Session>("/api/v1/session"),
   login: (token: string) => request<{ ok: boolean; name: string }>("/api/v1/login", { method: "POST", headers: json, body: JSON.stringify({ token }) }),
@@ -163,6 +166,16 @@ export const api = {
   profiles: () => request<ProfileList>("/api/v1/profiles"),
   overview: (staleDays: number) => request<Overview>(withProfile(`/api/v1/overview?staleDays=${staleDays}`)),
   hosts: (params: HostsParams) => request<{ hosts: HostSummary[]; total: number }>(withProfile(`/api/v1/hosts?${hostsQuery(params)}`)),
+  /** The first n of a list: in one request, or in as many as the most rows of one page need. */
+  firstHosts: async (params: HostsParams, n: number) => {
+    const starts = Array.from({ length: Math.ceil(n / MOST_HOSTS) }, (_, i) => i * MOST_HOSTS);
+    const answers = await Promise.all(starts.map((offset) => api.hosts({ ...params, limit: Math.min(MOST_HOSTS, n - offset), offset })));
+    // a result that comes between two of the answers moves the rows: none is listed twice
+    const all = new Map(answers.flatMap((a) => a.hosts).map((h) => [h.id, h]));
+    return { hosts: [...all.values()], total: answers[answers.length - 1].total };
+  },
+  /** The labels of the hosts, which their list can be filtered by; at most 200, those of the most hosts. */
+  labels: () => request<{ labels: LabelUse[] }>("/api/v1/labels"),
   scanCSV: (id: number) => `/api/v1/scans/${id}?format=csv`,
   hostsCSV: (params: HostsParams) => withProfile(`/api/v1/hosts?${hostsQuery({ ...params, limit: undefined, offset: undefined })}&format=csv`),
   remediationCSV: (lang: string, severity = "", area = "") =>

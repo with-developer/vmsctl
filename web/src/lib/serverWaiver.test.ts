@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { actorName, dayProblem, newWaivers, parseWaiversView, reasonProblem, replacement, waivableHosts, waiversAddress, writeFailure } from "./serverWaiver";
+import { actorName, dayProblem, daysLeft, waiverGroups, newWaivers, parseWaiversView, reasonProblem, replacement, waivableHosts, waiversAddress, writeFailure } from "./serverWaiver";
 import { ApiError } from "./api";
 import type { ControlHost, Waiver } from "./types";
 import type { Translate } from "./i18n";
@@ -82,5 +82,26 @@ describe("the Waivers page", () => {
     expect(actorName({ kind: "token", id: 4 }, t)).toBe("#4");
     expect(actorName({ kind: "cli" }, t)).toBe("swaiver.by.cli");
     expect(actorName({ kind: "server" }, t)).toBe("swaiver.by.server");
+  });
+});
+
+describe("waivers that are one decision", () => {
+  const waiver = (id: number, change: Partial<Waiver> = {}): Waiver =>
+    ({ id, batch: "b1", batchSize: 3, profile: "kisa-2026", control: "U-01", reason: "legacy", expires: "2027-01-31", state: "active", asset: { id, name: `web-0${id}`, kind: "host" }, ...change }) as Waiver;
+  const ids = (list: Waiver[]) => waiverGroups(list).map((g) => g.waivers.map((w) => w.id));
+
+  it("are shown together, in the order of the list", () => {
+    expect(ids([])).toEqual([]);
+    expect(ids([waiver(1), waiver(9, { batch: "b2" }), waiver(2), waiver(3)])).toEqual([[1, 2, 3], [9]]);
+  });
+  it("are apart where the control, the state, or how they ended differ", () => {
+    expect(ids([waiver(1), waiver(2, { control: "U-02" }), waiver(3, { state: "stale" })])).toEqual([[1], [2], [3]]);
+    const revoked = { state: "revoked", revokedAt: "2026-12-01T00:00:00Z" } as const;
+    expect(ids([waiver(1, { ...revoked, revokeReason: "fixed" }), waiver(2, { ...revoked, revokeReason: "fixed" }), waiver(3, { ...revoked, revokeReason: "moved" })])).toEqual([[1, 2], [3]]);
+  });
+  it("say how many days they have left", () => {
+    expect(daysLeft("2026-12-23", "2026-12-23")).toBe(0);
+    expect(daysLeft("2027-01-01", "2026-12-23")).toBe(9);
+    expect(daysLeft("2026-12-20", "2026-12-23")).toBe(-3);
   });
 });

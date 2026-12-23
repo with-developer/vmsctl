@@ -81,6 +81,7 @@ func TestWhoMayDoWhat(t *testing.T) {
 		"GET /api/v1/profiles":                     read,
 		"GET /api/v1/overview":                     read,
 		"GET /api/v1/trend":                        read,
+		"GET /api/v1/labels":                       read,
 		"GET /api/v1/hosts":                        read,
 		"GET /api/v1/matrix":                       read,
 		"GET /api/v1/controls":                     read,

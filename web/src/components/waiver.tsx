@@ -12,12 +12,14 @@ export const DEFAULT_DAYS = 90;
  * it in the file on the machine that scans, and it applies from the next scan. hosts is null while their results are read; missing
  * names the hosts whose result gives no usable revision of the profile, left out; capped is set when not every failing host is in.
  */
-export function WaiverPanel({ profile, control, hosts, missing = [], capped = 0, error, reason: first = "", expires: firstDay, onClose }: {
+export function WaiverPanel({ profile, control, hosts, missing = [], capped = 0, note, error, reason: first = "", expires: firstDay, onClose }: {
   profile: string;
   control: string;
   hosts: WaiverHost[] | null;
   missing?: string[];
   capped?: number;
+  /** What else to know of the hosts that are in. */
+  note?: string;
   error?: string;
   /** Those of a waiver the server keeps, to write the same one for the file. */
   reason?: string;
@@ -75,6 +77,7 @@ export function WaiverPanel({ profile, control, hosts, missing = [], capped = 0,
         </>
       )}
       {missing.length > 0 && <p className="muted small">{t("waiver.missing", { hosts: missing.join(", ") })}</p>}
+      {note && <p className="muted small">{note}</p>}
       {capped > 0 && <p className="muted small">{t("waiver.capped", capped)}</p>}
     </section>
   );

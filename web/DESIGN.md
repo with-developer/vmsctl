@@ -51,17 +51,19 @@ They are in [`src/components/ui.tsx`](src/components/ui.tsx). Use one before wri
 | For | Use |
 |---|---|
 | A status | `StatusSign` where the row has its own title, `StatusLabel` where the name is to be read |
-| Counts of statuses | `StatusBar` (`thin` in a list, `legend` in a heading), `StatusLegend` for the counts alone, `Findings` for what is left to do, `StatusChips` to filter |
+| Counts of statuses | `StatusBar` (`thin` in a list, `legend` in a heading), `StatusLegend` for the counts alone, `StatusChips` to filter |
 | A trend | `Spark` for the line alone, beside text that says its first and last value; `TrendChart` for the chart with axes, which a button opens |
 | A severity, a pass rate | `Severity`, `Score` |
 | A word about a host or a waiver | `Tag` |
+| Hosts or images in a list | `ResultHeads` and `ResultCells` for what the latest result says; `LastResult` for when it came, in bold with a tag when the host stopped reporting |
 | A list and the details of one | `.split`: `.split-list` and `.split-detail`, see [below](#the-page-of-a-host) |
 | A control over its hosts and how to fix it | `ControlHead`, `ControlParts` ([`control.tsx`](src/components/control.tsx)), the same on its page and in the order to fix in |
 | What the checks of a control observed, and the fix | `ControlDetail` ([`checks.tsx`](src/components/checks.tsx)); a fix that a scan reported is marked so and has no copy button |
 | A text to copy | `CopyButton`; `Inline` shows the commands in a rule's text, `plainText` is what is copied |
+| A command to run | `Command`: it goes on in the next line between two options, never inside one, so nothing of it is out of view and nothing scrolls |
 | The tools of a list | `.toolbar` at the top of its panel: `SearchBox`, the filters with their names (`SelectField`, `ControlFilters`, `.segmented`), the order, and `ExportLink` at the right end |
 | The heading of a page | `PageHeader`; `ControlsHeader` for the three views of the controls |
-| Loading, an error, nothing to show | `Await`, `Empty`, `NoResults` |
+| Loading, an error, nothing to show | `Await` with `RowsSkeleton` or `PanelSkeleton`; `Empty`, `EmptyPanel`, `NoResults`, `NoHosts`, `NoMatch`: see [below](#waiting-errors-and-nothing-to-show) |
 
 A table whose rows do not fit a phone becomes a list there: each row two or three lines, its title and its number on the first,
 and no header; a number that needed the header gets a `.phone-label`. A host's name breaks only where it is wider than its place.
@@ -107,6 +109,35 @@ Three views of the same controls: the list, the order to fix in and the matrix.
 - **The matrix** shows the 67 controls of the KISA guide without scrolling from 1280 px, and a longer standard (76) from 1440. A line
   and a name mark where an area begins; an area of one or two columns has only the line, and the title of its columns says the name.
   The way back from a host finds the matrix as it was left, scrolled and searched; by the keyboard, with the same cell in focus.
+
+## The hosts and the images
+
+A host is a line: what it is, its pass rate with the scans before, its controls as a bar, how many failed or ended in an error, and its
+last result. 22 of them fit a screen of 1440 × 900. The images are the same list with their tag and ID. The trend goes under 1200 px;
+on a phone the bar goes too: the numbers get their signs, and the manual checks a number of their own.
+
+## The waivers
+
+An entry is a decision: a control accepted for a reason until a day, by someone, and beside it the hosts it is for. Waivers made
+together are one entry while they are of the same control and in the same state; one that was replaced or revoked since is an entry of
+its own that links to the others. What changes one host is on the line of the host and opens under it; what changes all is under the
+decision, and says how many. Why a waiver does not
+apply is said once under the decision, or on the line of each host where the reasons differ. The days left are bold with a tag in the last two weeks; an entry that ended says how, and its title is lighter.
+
+## Signing in
+
+One column: the token, then how to make one. The field says *Token*, not which: an `api`, an `operator` and an `admin` token all sign in, and the
+command below changes with what the token is to do. A token never gets into the address, the storage of the browser or a message
+([ADR 0015](../docs/adr/0015-dashboard-sign-in.md)). A refusal says what to do about it: another token, a minute's wait, cookies.
+
+## Waiting, errors and nothing to show
+
+- **Every state has the heading of its page**, one `h1`: while it loads, when it failed, and for an address that is no page.
+- **Waiting** shows nothing for a fifth of a second, as most answers are there by then, and after it grey lines where the answer will be.
+  Tools that need no answer are there at once, and nothing moves when it comes. An answer that is asked for again leaves the old one, faint.
+- **An error** says what happened and has *Try again*, in the panel that has no answer. One that asking again cannot help has none.
+- **Nothing to show** is said in a panel, never on the bare page, and with the way on: `NoResults` (nothing was ever sent: how to send the
+  first), `NoHosts` (only another profile, or images, have results: go there), `NoMatch` (the filters: clear them).
 
 ## The frame
 
