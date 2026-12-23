@@ -43,6 +43,8 @@ type evalEnv struct {
 	// files holds the file collector's observations; nil when no planned
 	// check is a file check.
 	files *collected
+	// orders are the orders of the maps in the facts that were needed so far.
+	orders mapOrders
 }
 
 // outcome is a check's result before waivers and attestations.
@@ -251,6 +253,12 @@ func unknownTrails(v ref.Val) map[string][][]string {
 
 // eval evaluates p and reports its cost.
 func (e *evalEnv) eval(p *program, act cel.Activation) (ref.Val, uint64, error) {
+	if p.ordersMaps {
+		var err error
+		if act, err = e.withMapOrders(act); err != nil {
+			return nil, 0, err
+		}
+	}
 	v, det, err := p.prg.ContextEval(e.ctx, act)
 	var cost uint64
 	if c := det.ActualCost(); c != nil {
@@ -675,7 +683,7 @@ func render(v ref.Val) string {
 		}
 		return "[" + strings.Join(parts, ", ") + "]"
 	}
-	return fmt.Sprint(v.Value())
+	return goText(v)
 }
 
 // listEvidence turns a show value into evidence items, one per list element

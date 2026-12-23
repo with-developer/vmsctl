@@ -158,13 +158,18 @@ func canonical(v ref.Val) (any, bool) {
 	}
 	if m, ok := v.(traits.Mapper); ok {
 		out := map[string]any{}
-		for it := m.Iterator(); it.HasNext() == types.True; {
-			k := it.Next()
-			item, ok := canonical(m.Get(k))
+		var entries []any
+		for _, e := range mapEntries(m, false) {
+			item, ok := canonical(m.Get(e.key))
 			if !ok {
 				return nil, false
 			}
-			out[fmt.Sprint(k.Value())] = item
+			text := fmt.Sprint(e.key.Value())
+			out[text] = item
+			entries = append(entries, []any{e.key.Type().TypeName(), text, item})
+		}
+		if len(out) < len(entries) { // keys of one text, such as 1 and "1": each value counts
+			return entries, true
 		}
 		return out, true
 	}
@@ -172,5 +177,5 @@ func canonical(v ref.Val) (any, bool) {
 	case string, bool, int64, uint64, float64:
 		return x, true
 	}
-	return fmt.Sprintf("%T:%v", v.Value(), v.Value()), true
+	return fmt.Sprintf("%T:%s", v.Value(), goText(v)), true
 }
