@@ -169,7 +169,10 @@ function HostRow({ host: h, c, now, info }: { host: ControlHost; c: Control; now
           {doc.loading && !doc.data && <p className="muted">{t("loading")}</p>}
           {doc.error && (
             <p className="error-text" role="alert">
-              {problemText(doc.error, t) || t("error")}
+              {problemText(doc.error, t) || t("error")}{" "}
+              <button className="linkbutton" onClick={doc.reload}>
+                {t("retry")}
+              </button>
             </p>
           )}
           {/* the fix of the server's rules is said once, beside the hosts; that of a policy pack's own check only its scan has (ADR 0019) */}

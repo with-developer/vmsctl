@@ -110,7 +110,7 @@ export function failingFirst(hosts: MatrixHost[], columns: { i: number }[]): Mat
 }
 
 /** The columns in which another area begins than in the one before, by their place, each with its area and how many columns it goes on
- * for. None when the controls have no areas (STIG, a policy pack), or all have the same one (a filter). */
+ * for. None when the controls have no areas (a policy pack), or all have the same one (a filter). */
 export function areaStarts(columns: { c: MatrixControl }[]): Map<number, { area: string; length: number }> {
   const starts = new Map<number, { area: string; length: number }>();
   let last: { area: string; length: number } | undefined;
@@ -130,23 +130,30 @@ export function tipPlace(cell: { left: number; top: number; width: number; heigh
   return { left, top: over >= 0 ? over : cell.top + cell.height + gap };
 }
 
-/** What the matrix was scrolled to and showed when it was left, kept in its entry of the browser's history: back from a host it is as it
- * was, and opened anew it starts at the beginning. */
+/** What the matrix was scrolled to and showed when it was left by a link or a cell, kept in its entry of the browser's history: back from
+ * a host it is as it was, and opened anew, or with another profile, it starts at the beginning. */
 interface Left {
+  profile: string;
   q: string;
   rows: number;
   active: Place;
   x: number;
   y: number;
   page: number;
+  /** it was left by the keyboard, which goes on from the same cell */
+  keyboard: boolean;
 }
-const left = (): Partial<Left> => (history.state as { matrix?: Left } | null)?.matrix ?? {};
+function left(profile: string): Partial<Left> {
+  const was = (history.state as { matrix?: Left } | null)?.matrix;
+  return was?.profile === profile ? was : {};
+}
 
 type Filters = { severities: string[]; areas: string[]; severity: string; area: string; onSeverity: (s: string) => void; onArea: (a: string) => void };
 
 function Heatmap({ matrix, filters, exportCSV }: { matrix: Matrix; filters: Filters; exportCSV: ReactNode }) {
   const { t, lang } = useI18n();
-  const [was] = useState(left);
+  const { selected: profile } = useProfile();
+  const [was] = useState(() => left(profile));
   const [rows, setRows] = useState(was.rows ?? ROWS);
   const [q, setQ] = useState(was.q ?? "");
   const [tip, setTip] = useState<{ cell: DOMRect; text: string } | null>(null);
@@ -204,11 +211,12 @@ function Heatmap({ matrix, filters, exportCSV }: { matrix: Matrix; filters: Filt
   useLayoutEffect(() => {
     scroll.current?.scrollTo(was.x ?? 0, was.y ?? 0);
     if (was.page) scrollTo(0, was.page);
+    if (was.keyboard && was.active) focusable(table.current, was.active)?.focus({ preventScroll: true });
   }, [was]);
   // Said to the history before the page is left, by whatever link: while the address is still the matrix's.
-  const leave = useRef(() => {});
-  leave.current = () => {
-    const matrix: Left = { q, rows, active, x: scroll.current?.scrollLeft ?? 0, y: scroll.current?.scrollTop ?? 0, page: scrollY };
+  const leave = useRef((_keyboard: boolean) => {});
+  leave.current = (keyboard) => {
+    const matrix: Left = { profile, q, rows, active, x: scroll.current?.scrollLeft ?? 0, y: scroll.current?.scrollTop ?? 0, page: scrollY, keyboard };
     try {
       history.replaceState({ matrix }, "");
     } catch {
@@ -216,15 +224,16 @@ function Heatmap({ matrix, filters, exportCSV }: { matrix: Matrix; filters: Filt
     }
   };
   useEffect(() => {
-    const on = () => leave.current();
+    // a link that the keyboard follows is a click without a button of the mouse, and one outside the grid leaves the focus there
+    const on = (e: MouseEvent) => (e.target as Element).closest("a") && leave.current(e.detail === 0 && (table.current?.contains(e.target as Element) ?? false));
     addEventListener("click", on, true);
     return () => removeEventListener("click", on, true);
   }, []);
-  function open(target: EventTarget): boolean {
+  function open(target: EventTarget, keyboard = false): boolean {
     const cell = (target as HTMLElement).closest<HTMLElement>("td[data-r]");
     if (cell) {
       const h = hosts[Number(cell.dataset.r)], i = Number(cell.dataset.c);
-      leave.current(); // not every way here is a click
+      leave.current(keyboard);
       location.hash = hostAddress(h.id, { control: h.statuses[i] === "-" ? "" : controlKey(matrix.controls[i]) }); // a host can have no result of it
     }
     return cell !== null;
@@ -233,7 +242,7 @@ function Heatmap({ matrix, filters, exportCSV }: { matrix: Matrix; filters: Filt
     const from = placeOf(e.target as HTMLElement);
     if (!from) return;
     // a cell opens its host as a click does; a header's link follows itself
-    if (e.key === "Enter" && open(e.target)) return e.preventDefault();
+    if (e.key === "Enter" && open(e.target, true)) return e.preventDefault();
     const to = rovingMove(e, from, hosts.length + 1, columns.length + 1);
     if (!to) return;
     e.preventDefault();

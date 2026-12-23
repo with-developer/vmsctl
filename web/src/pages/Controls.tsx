@@ -81,47 +81,49 @@ export function ControlsPage() {
                 {all.length > 0 && <button onClick={() => change({ q: "", status: "", severity: "", area: "" })}>{t("filter.clear")}</button>}
               </Empty>
             ) : (
-              <table className="controltable">
-                <thead>
-                  <tr>
-                    <th scope="col">ID</th>
-                    <th scope="col">{t("overview.control")}</th>
-                    <th scope="col">{t("filter.severity")}</th>
-                    <th scope="col">{t("controls.hosts")}</th>
-                    {WORK.map((s) => (
-                      <th scope="col" key={s} className="num">
-                        {t(`status.${s}`)}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((c) => (
-                    <tr key={controlKey(c)} className="clickable" onClick={() => (location.hash = controlAddress(c.profile, c.id))}>
-                      <td className="id">{c.id}</td>
-                      <td>
-                        <a className="hostname" href={controlAddress(c.profile, c.id)} onClick={(e) => e.stopPropagation()}>
-                          {ctitle(c, lang)}
-                        </a>
-                      </td>
-                      <td>
-                        <Severity value={c.severity} />
-                      </td>
-                      <td className="bar-cell">
-                        <StatusBar counts={c.counts} thin />
-                      </td>
+              <div className="table-wrap">
+                <table className="controltable">
+                  <thead>
+                    <tr>
+                      <th scope="col">ID</th>
+                      <th scope="col">{t("overview.control")}</th>
+                      <th scope="col">{t("filter.severity")}</th>
+                      <th scope="col">{t("controls.hosts")}</th>
                       {WORK.map((s) => (
-                        <td key={s} className={`num${c.counts[s] ? "" : " none"}`}>
-                          <span className="phone-label">
-                            <StatusSign status={s} />{" "}
-                          </span>
-                          {(c.counts[s] ?? 0).toLocaleString(lang)}
-                        </td>
+                        <th scope="col" key={s} className="num">
+                          {t(`status.${s}`)}
+                        </th>
                       ))}
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {rows.map((c) => (
+                      <tr key={controlKey(c)} className="clickable" onClick={() => (location.hash = controlAddress(c.profile, c.id))}>
+                        <td className="id">{c.id}</td>
+                        <td>
+                          <a className="hostname" href={controlAddress(c.profile, c.id)} onClick={(e) => e.stopPropagation()}>
+                            {ctitle(c, lang)}
+                          </a>
+                        </td>
+                        <td>
+                          <Severity value={c.severity} />
+                        </td>
+                        <td className="bar-cell">
+                          <StatusBar counts={c.counts} thin />
+                        </td>
+                        {WORK.map((s) => (
+                          <td key={s} className={`num${c.counts[s] ? "" : " none"}`}>
+                            <span className="phone-label">
+                              <StatusSign status={s} />{" "}
+                            </span>
+                            {(c.counts[s] ?? 0).toLocaleString(lang)}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )
           }
         </Await>
@@ -181,6 +183,8 @@ const SEARCH_FROM = 20;
 export function ControlPage({ profile, id }: { profile: string; id: string }) {
   const { t } = useI18n();
   const state = useAsync(() => api.control(profile, id, STALE_DAYS), [profile, id]);
+  // kept here: loading the control again after a waiver can fail, which takes the hosts away until it is there
+  const [view, setView] = useState<HostsView>({ chosen: null, q: "", done: null });
   return (
     <>
       <p className="crumb">
@@ -190,7 +194,7 @@ export function ControlPage({ profile, id }: { profile: string; id: string }) {
         {({ control, info }) => (
           <div className="stack">
             <ControlHead c={control} info={info} as="h1" />
-            <ControlHosts c={control} info={info} reload={state.reload} />
+            <ControlHosts c={control} info={info} view={view} change={(some) => setView((v) => ({ ...v, ...some }))} reload={state.reload} />
           </div>
         )}
       </Await>
@@ -198,14 +202,21 @@ export function ControlPage({ profile, id }: { profile: string; id: string }) {
   );
 }
 
+interface HostsView {
+  /** the statuses chosen; null for those shown at first */
+  chosen: Set<Status> | null;
+  q: string;
+  /** the waivers just made */
+  done: { hosts: number; expires: string; batch: string } | null;
+}
+
+type ControlHostsProps = { c: ControlDetail; info: ControlInfo | null; view: HostsView; change: (some: Partial<HostsView>) => void; reload: () => void };
+
 /** The hosts of a control with the filters for them and the waivers to make, and how to fix it beside them. */
-function ControlHosts({ c, info, reload }: { c: ControlDetail; info: ControlInfo | null; reload: () => void }) {
+function ControlHosts({ c, info, view: { chosen, q, done }, change, reload }: ControlHostsProps) {
   const { t } = useI18n();
   const session = useSession();
-  const [chosen, setChosen] = useState<Set<Status> | null>(null);
-  const [q, setQ] = useState("");
   const [waiving, setWaiving] = useState<"" | "server" | "yaml">("");
-  const [done, setDone] = useState<{ hosts: number; expires: string; batch: string } | null>(null);
   const openServer = useOpener(waiving === "server");
   const openYaml = useOpener(waiving === "yaml");
   const shown = useMemo(() => chosen ?? firstShown(c.hosts), [chosen, c.hosts]);
@@ -216,18 +227,18 @@ function ControlHosts({ c, info, reload }: { c: ControlDetail; info: ControlInfo
   const toggle = (s: Status) => {
     const next = new Set(shown);
     if (!next.delete(s)) next.add(s);
-    setChosen(next);
+    change({ chosen: next });
   };
   const waivable = waivableHosts(c.hosts);
   const open = (what: "server" | "yaml") => {
-    setDone(null);
+    change({ done: null });
     setWaiving(what);
   };
   return (
     <div className="card flush">
       <h2 className="sr-only">{t("controls.hosts")}</h2> {/* over the title of a waiver's form */}
       <div className="toolbar">
-        {c.hosts.length > SEARCH_FROM && <SearchBox label={t("matrix.search")} value={q} onChange={setQ} />}
+        {c.hosts.length > SEARCH_FROM && <SearchBox label={t("matrix.search")} value={q} onChange={(q) => change({ q })} />}
         <StatusChips counts={c.counts} shown={shown} onToggle={toggle} />
         {!waiving && (
           <div className="toolbar-actions">
@@ -259,7 +270,7 @@ function ControlHosts({ c, info, reload }: { c: ControlDetail; info: ControlInfo
             left={(c.counts.FAIL ?? 0) + (c.counts.MANUAL ?? 0) - waivable.length}
             onDone={(n, expires, batch) => {
               setWaiving("");
-              setDone({ hosts: n, expires, batch });
+              change({ done: { hosts: n, expires, batch } });
               reload();
             }}
             onStale={() => {
@@ -285,14 +296,7 @@ function ControlHosts({ c, info, reload }: { c: ControlDetail; info: ControlInfo
         none={
           <>
             <p>{t("hosts.none")}</p>
-            <button
-              onClick={() => {
-                setQ("");
-                setChosen(null);
-              }}
-            >
-              {t("filter.clear")}
-            </button>
+            <button onClick={() => change({ q: "", chosen: null })}>{t("filter.clear")}</button>
           </>
         }
       />

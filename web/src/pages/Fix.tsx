@@ -81,7 +81,7 @@ function Workbench({ failing, gain, named }: { failing: ControlSummary[]; gain: 
     setFilter(next);
     // the chosen control is filtered away: the first of what is left takes its place
     const left = failing.filter((c) => matchesControl(c, next));
-    if (left.length > 0 && queue.some((c) => controlKey(c) === current) && !left.some((c) => controlKey(c) === current)) setAhead(left[0]);
+    if (left.length > 0 && !left.some((c) => controlKey(c) === current)) setAhead(left[0]);
   };
 
   const place = queue.findIndex((c) => controlKey(c) === current);
@@ -95,11 +95,12 @@ function Workbench({ failing, gain, named }: { failing: ControlSummary[]; gain: 
     links[to.row]?.focus();
   };
 
-  // Another control is chosen: its row and the top of its details come into view.
+  // Another control is chosen: its row and the top of its details come into view. The page itself stays where it is when it has just
+  // opened, and when only the filters moved the row.
   const detail = useRef<HTMLElement>(null);
-  const before = useRef(current);
+  const before = useRef("");
   useLayoutEffect(() => {
-    if (before.current === current) return;
+    const chose = before.current !== "" && before.current !== current;
     before.current = current;
     const box = items.current;
     const row = box?.children[place]?.getBoundingClientRect();
@@ -108,8 +109,8 @@ function Workbench({ failing, gain, named }: { failing: ControlSummary[]; gain: 
       const frame = box.getBoundingClientRect();
       if (row.top < frame.top) box.scrollTop -= frame.top - row.top;
       else if (row.bottom > frame.bottom) box.scrollTop += row.bottom - frame.bottom;
-    } else box?.children[place]?.scrollIntoView({ block: "nearest" });
-    if (detail.current) {
+    } else if (chose) box?.children[place]?.scrollIntoView({ block: "nearest" });
+    if (chose && detail.current) {
       detail.current.scrollTop = 0;
       if (detail.current.getBoundingClientRect().top < 0) detail.current.scrollIntoView();
     }

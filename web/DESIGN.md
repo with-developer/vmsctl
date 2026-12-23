@@ -106,7 +106,7 @@ Three views of the same controls: the list, the order to fix in and the matrix.
   as the scan's (ADR 0018, 0019, 0021, 0022).
 - **The matrix** shows the 67 controls of the KISA guide without scrolling from 1280 px, and a longer standard (76) from 1440. A line
   and a name mark where an area begins; an area of one or two columns has only the line, and the title of its columns says the name.
-  The way back from a host finds the matrix as it was left: scrolled, searched, and with the same cell in focus.
+  The way back from a host finds the matrix as it was left, scrolled and searched; by the keyboard, with the same cell in focus.
 
 ## The frame
 
