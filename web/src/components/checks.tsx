@@ -138,19 +138,23 @@ export function ruleScan(hosts: ControlHost[]): number | undefined {
 }
 
 /** The rules of a control's checks for the pages that show a control without a host's result at hand: the control's own (ADR 0018),
- * or for a policy pack's control (info null), those of the built-in checks it lists in the stored result scanId (ADR 0021). */
-export function useCheckRules(profile: string, id: string, info: ControlInfo | null, scanId: number | undefined): CheckInfo[] {
+ * or for a policy pack's control (info null), those of the built-in checks it lists in the stored result scanId (ADR 0021). own: the
+ * pack's control has checks of the pack's, which the server has no rules for. */
+export function useCheckRules(profile: string, id: string, info: ControlInfo | null, scanId: number | undefined): { rules: CheckInfo[]; own: boolean; loading: boolean; failed: boolean; reload: () => void } {
   const state = useAsync(
     async () => {
-      if (info !== null || scanId === undefined) return [];
-      const ids = packCheckIDs(await api.scan(scanId), profile, id);
+      if (info !== null || scanId === undefined) return { rules: [], own: false };
+      const doc = await api.scan(scanId);
+      const ids = packCheckIDs(doc, profile, id);
       const rules = await api.checksInfo(ids);
-      return ids.flatMap((c) => rules[c] ?? []);
+      const refs = doc.controls.find((x) => x.profile === profile && x.id === id)?.checks ?? [];
+      return { rules: ids.flatMap((c) => rules[c] ?? []), own: refs.some((ref) => ref.startsWith("x-")) };
     },
     [info === null, scanId, profile, id],
     false,
   );
-  return info ? info.checks : (state.data ?? []);
+  if (info) return { rules: info.checks, own: false, loading: false, failed: false, reload: state.reload };
+  return { rules: state.data?.rules ?? [], own: state.data?.own ?? false, loading: state.loading, failed: state.error !== null, reload: state.reload };
 }
 
 function Fix({ check, info, builtin }: { check: DocCheck; info: ControlInfo | null | undefined; builtin?: Record<string, CheckInfo> }) {
@@ -170,11 +174,12 @@ function Fix({ check, info, builtin }: { check: DocCheck; info: ControlInfo | nu
   );
 }
 
-function FixBox({ label, note, action, children }: { label: string; note?: string; action?: ReactNode; children: ReactNode }) {
+/** The text of a fix. Without a label where the heading over it says what it is. */
+export function FixBox({ label, note, action, children }: { label?: string; note?: string; action?: ReactNode; children: ReactNode }) {
   return (
     <div className="remedy fix">
       <div>
-        <strong className="small">{label}</strong> {note && <span className="muted small">({note})</span>}
+        {label && <strong className="small">{label}</strong>} {note && <span className="muted small">({note})</span>}
         <p className="prose">{children}</p>
       </div>
       {action}

@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api, problemText } from "../lib/api";
 import { type Async, useAsync, useNow } from "../lib/hooks";
 import { useI18n } from "../lib/i18n";
-import { ago, hostsAddress, parseHostsView, percent } from "../lib/format";
+import { ago, firstShown, hostsAddress, parseHostsView, percent } from "../lib/format";
 import { HOST_TABS, type HostTab, controlKey, hostAddress, useHostView } from "../lib/hostView";
 import { lastListAddress } from "../lib/listAddress";
 import { useProfile } from "../lib/profile";
@@ -10,7 +10,7 @@ import { rovingMove } from "../lib/roving";
 import { useSession } from "../lib/session";
 import { AgentTag, Await, Empty, HostMeta, Score, SelectField, SignedBadge, Skeleton, Tag } from "../components/ui";
 import type { Diff, HostDetail, ScanRow } from "../lib/types";
-import { type Filters, Controls, firstShown } from "./HostControls";
+import { type Filters, Controls } from "./HostControls";
 import { CompareHosts, type ControlLink, DiffView, History, changesOf, ofProfiles } from "./HostHistory";
 import { STALE_DAYS } from "./Overview";
 

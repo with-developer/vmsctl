@@ -3,7 +3,7 @@ import { api, problemText } from "../lib/api";
 import { useProfile } from "../lib/profile";
 import { type Async, useAsync, useNow } from "../lib/hooks";
 import { useI18n } from "../lib/i18n";
-import { ago, AREAS, ctitle, fleetUses, hostsAddress, percent, shortDate, topThree } from "../lib/format";
+import { ago, AREAS, ctitle, fixAddress, fleetUses, hostsAddress, percent, points, shortDate, topThree } from "../lib/format";
 import { controlKey, hostAddress } from "../lib/hostView";
 import { Await, Empty, PageHeader, Score, Severity, Skeleton, StatusBar, StatusLegend, StatusSign, Tag } from "../components/ui";
 import { IconChevron, IconSearch } from "../components/icons";
@@ -248,7 +248,7 @@ function FixFirst({ o }: { o: Overview }) {
                 <td className="num score">{(c.gain ?? 0) > 0 && t("overview.gain", { n: points(c.gain ?? 0) })}</td>
                 <td className="num">
                   {/* the links read the same: their names say the control (after the words they show, which voice control uses) */}
-                  <a href={`#/fix/${encodeURIComponent(c.profile)}/${encodeURIComponent(c.id)}`} aria-label={`${t("overview.howToFix")}: ${c.id} ${ctitle(c, lang)}`}>
+                  <a href={fixAddress(c)} aria-label={`${t("overview.howToFix")}: ${c.id} ${ctitle(c, lang)}`}>
                     {t("overview.howToFix")}
                   </a>
                 </td>
@@ -283,11 +283,6 @@ function FailingHosts({ c }: { c: FailingControl }) {
       </div>
     </>
   );
-}
-
-/** Percentage points for display: one decimal, or two for a small gain so that it does not read as zero. */
-function points(g: number): string {
-  return g >= 0.1 ? g.toFixed(1) : g >= 0.01 ? g.toFixed(2) : "<0.01";
 }
 
 type Change = { key: string; at: string; href: string; host: string; what: string; id?: string; kind?: "regressed" | "fixed"; status?: Status };

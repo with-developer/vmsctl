@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { useAsync } from "../lib/hooks";
 import { type Translate, useI18n } from "../lib/i18n";
@@ -109,13 +109,54 @@ export function failingFirst(hosts: MatrixHost[], columns: { i: number }[]): Mat
   return [...hosts].sort((a, b) => (fails.get(b.id) ?? 0) - (fails.get(a.id) ?? 0));
 }
 
+/** The columns in which another area begins than in the one before, by their place, each with its area and how many columns it goes on
+ * for. None when the controls have no areas (a policy pack), or all have the same one (a filter). */
+export function areaStarts(columns: { c: MatrixControl }[]): Map<number, { area: string; length: number }> {
+  const starts = new Map<number, { area: string; length: number }>();
+  let last: { area: string; length: number } | undefined;
+  columns.forEach(({ c }, k) => {
+    const area = c.area ?? "";
+    if (last?.area === area) last.length++;
+    else starts.set(k, (last = { area, length: 1 }));
+  });
+  return starts.size > 1 ? starts : new Map();
+}
+
+/** Where a tip of this size goes for a cell: over its middle, or under it at the top of the window, and never past the sides. */
+export function tipPlace(cell: { left: number; top: number; width: number; height: number }, tip: { width: number; height: number }, windowWidth: number): { left: number; top: number } {
+  const gap = 8;
+  const left = Math.max(gap, Math.min(cell.left + cell.width / 2 - tip.width / 2, windowWidth - tip.width - gap));
+  const over = cell.top - tip.height - gap;
+  return { left, top: over >= 0 ? over : cell.top + cell.height + gap };
+}
+
+/** What the matrix was scrolled to and showed when it was left by a link or a cell, kept in its entry of the browser's history: back from
+ * a host it is as it was, and opened anew, or with another profile, it starts at the beginning. */
+interface Left {
+  profile: string;
+  q: string;
+  rows: number;
+  active: Place;
+  x: number;
+  y: number;
+  page: number;
+  /** it was left by the keyboard, which goes on from the same cell */
+  keyboard: boolean;
+}
+function left(profile: string): Partial<Left> {
+  const was = (history.state as { matrix?: Left } | null)?.matrix;
+  return was?.profile === profile ? was : {};
+}
+
 type Filters = { severities: string[]; areas: string[]; severity: string; area: string; onSeverity: (s: string) => void; onArea: (a: string) => void };
 
 function Heatmap({ matrix, filters, exportCSV }: { matrix: Matrix; filters: Filters; exportCSV: ReactNode }) {
   const { t, lang } = useI18n();
-  const [rows, setRows] = useState(ROWS);
-  const [q, setQ] = useState("");
-  const [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(null);
+  const { selected: profile } = useProfile();
+  const [was] = useState(() => left(profile));
+  const [rows, setRows] = useState(was.rows ?? ROWS);
+  const [q, setQ] = useState(was.q ?? "");
+  const [tip, setTip] = useState<{ cell: DOMRect; text: string } | null>(null);
   const columns = useMemo(() => matrixColumns(matrix.controls, filters.severity, filters.area), [matrix.controls, filters.severity, filters.area]);
   // The hosts that match the search, those that fail most of the columns shown first: a cell's row number is its place in this list.
   const matching = useMemo(() => {
@@ -123,12 +164,13 @@ function Heatmap({ matrix, filters, exportCSV }: { matrix: Matrix; filters: Filt
     const found = needle ? matrix.hosts.filter((h) => h.name.toLowerCase().includes(needle)) : matrix.hosts;
     return columns.length === matrix.controls.length ? found : failingFirst(found, columns);
   }, [matrix.hosts, matrix.controls.length, q, columns]);
+  const areas = useMemo(() => areaStarts(columns), [columns]);
   const hosts = useMemo(() => matching.slice(0, rows), [matching, rows]);
 
   // The grid is one tab stop: the arrows move the focus from cell to cell, over the headers too (row 0 the controls, column 0
   // the hosts), and the one place that can take the focus by Tab is the last one focused (the WAI-ARIA grid pattern).
   const table = useRef<HTMLTableElement>(null);
-  const [active, setActive] = useState<Place>({ row: 1, col: 1 });
+  const [active, setActive] = useState<Place>(was.active ?? { row: 1, col: 1 });
   const at = clampPlace(active, hosts.length + 1, columns.length + 1);
   const stop = (row: number, col: number) => (at.row === row && at.col === col ? 0 : -1);
 
@@ -144,9 +186,15 @@ function Heatmap({ matrix, filters, exportCSV }: { matrix: Matrix; filters: Filt
     if (!cell) return setTip(null);
     const h = hosts[Number(cell.dataset.r)];
     const c = matrix.controls[Number(cell.dataset.c)];
-    const rect = cell.getBoundingClientRect();
-    setTip({ x: rect.left + rect.width / 2, y: rect.top, text: `${h.name} · ${c.id} ${ctitle(c, lang)} · ${cellText(h, Number(cell.dataset.c))}` });
+    setTip({ cell: cell.getBoundingClientRect(), text: `${h.name} · ${c.id} ${ctitle(c, lang)} · ${cellText(h, Number(cell.dataset.c))}` });
   }
+  const tipBox = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!tip || !tipBox.current) return;
+    const at = tipPlace(tip.cell, tipBox.current.getBoundingClientRect(), document.documentElement.clientWidth);
+    tipBox.current.style.left = `${at.left}px`;
+    tipBox.current.style.top = `${at.top}px`;
+  }, [tip]);
   // The tip is fixed on the screen: a scroll (of the matrix, by the keyboard's moves too, or of the page) takes it back to the
   // focused cell, or away when the pointer put it there.
   const tipShown = tip !== null;
@@ -159,10 +207,33 @@ function Heatmap({ matrix, filters, exportCSV }: { matrix: Matrix; filters: Filt
     addEventListener("scroll", follow, true);
     return () => removeEventListener("scroll", follow, true);
   });
-  function open(target: EventTarget): boolean {
+  const scroll = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    scroll.current?.scrollTo(was.x ?? 0, was.y ?? 0);
+    if (was.page) scrollTo(0, was.page);
+    if (was.keyboard && was.active) focusable(table.current, was.active)?.focus({ preventScroll: true });
+  }, [was]);
+  // Said to the history before the page is left, by whatever link: while the address is still the matrix's.
+  const leave = useRef((_keyboard: boolean) => {});
+  leave.current = (keyboard) => {
+    const matrix: Left = { profile, q, rows, active, x: scroll.current?.scrollLeft ?? 0, y: scroll.current?.scrollTop ?? 0, page: scrollY, keyboard };
+    try {
+      history.replaceState({ matrix }, "");
+    } catch {
+      // a convenience: a browser that refuses it starts the matrix anew
+    }
+  };
+  useEffect(() => {
+    // a link that the keyboard follows is a click without a button of the mouse, and one outside the grid leaves the focus there
+    const on = (e: MouseEvent) => (e.target as Element).closest("a") && leave.current(e.detail === 0 && (table.current?.contains(e.target as Element) ?? false));
+    addEventListener("click", on, true);
+    return () => removeEventListener("click", on, true);
+  }, []);
+  function open(target: EventTarget, keyboard = false): boolean {
     const cell = (target as HTMLElement).closest<HTMLElement>("td[data-r]");
     if (cell) {
       const h = hosts[Number(cell.dataset.r)], i = Number(cell.dataset.c);
+      leave.current(keyboard);
       location.hash = hostAddress(h.id, { control: h.statuses[i] === "-" ? "" : controlKey(matrix.controls[i]) }); // a host can have no result of it
     }
     return cell !== null;
@@ -171,7 +242,7 @@ function Heatmap({ matrix, filters, exportCSV }: { matrix: Matrix; filters: Filt
     const from = placeOf(e.target as HTMLElement);
     if (!from) return;
     // a cell opens its host as a click does; a header's link follows itself
-    if (e.key === "Enter" && open(e.target)) return e.preventDefault();
+    if (e.key === "Enter" && open(e.target, true)) return e.preventDefault();
     const to = rovingMove(e, from, hosts.length + 1, columns.length + 1);
     if (!to) return;
     e.preventDefault();
@@ -217,11 +288,11 @@ function Heatmap({ matrix, filters, exportCSV }: { matrix: Matrix; filters: Filt
         <span className="push">{t("matrix.legend")}</span>
       </div>
       {columns.length > 0 && (
-        <div className="matrix-scroll">
+        <div className="matrix-scroll" ref={scroll}>
           <div className="matrix-wide">
             <table
               ref={table}
-              className="matrix"
+              className={`matrix${areas.size > 0 ? " by-area" : ""}${columns.length > 70 ? " many" : ""}`} // many: narrower cells, where the widths of 67 have no room for more
               role="grid"
               aria-label={t("matrix.title")}
               onMouseOver={(e) => showTip(e.target)}
@@ -237,8 +308,9 @@ function Heatmap({ matrix, filters, exportCSV }: { matrix: Matrix; filters: Filt
                     <span className="sr-only">{t("hosts.name")}</span>
                   </th>
                   {columns.map(({ c }, k) => (
-                    <th key={`${c.profile}/${c.id}`} className="col" role="columnheader">
-                      <a href={controlAddress(c.profile, c.id)} title={ctitle(c, lang)} tabIndex={stop(0, k + 1)}>
+                    <th key={`${c.profile}/${c.id}`} className={`col${areas.has(k) ? " area-start" : ""}`} role="columnheader">
+                      <AreaName start={areas.get(k)} />
+                      <a href={controlAddress(c.profile, c.id)} title={c.area ? `${ctitle(c, lang)} (${t(`area.${c.area}`)})` : ctitle(c, lang)} tabIndex={stop(0, k + 1)}>
                         <span>{c.id}</span>
                       </a>
                     </th>
@@ -258,7 +330,7 @@ function Heatmap({ matrix, filters, exportCSV }: { matrix: Matrix; filters: Filt
                         key={i}
                         data-r={r}
                         data-c={i}
-                        className={`cell m-${h.statuses[i]}`}
+                        className={`cell m-${h.statuses[i]}${areas.has(k) ? " area-start" : ""}`}
                         role="gridcell"
                         tabIndex={stop(r + 1, k + 1)}
                         aria-label={`${h.name}, ${c.id}, ${cellText(h, i)}`}
@@ -283,10 +355,21 @@ function Heatmap({ matrix, filters, exportCSV }: { matrix: Matrix; filters: Filt
         </div>
       )}
       {tip && (
-        <div className="tooltip" style={{ left: tip.x, top: tip.y }} role="tooltip">
+        <div className="tooltip" ref={tipBox} role="tooltip">
           {tip.text}
         </div>
       )}
     </section>
+  );
+}
+
+/** The name of an area over its first column, where its columns have room for a word: for the eyes, as each ID's title has it too. */
+function AreaName({ start }: { start?: { area: string; length: number } }) {
+  const { t } = useI18n();
+  if (!start || start.length < 3) return null;
+  return (
+    <span className="area-name" aria-hidden="true" style={{ width: `calc(${start.length} * (var(--cell) + 2px) - 4px)` }}>
+      {t(`areaShort.${start.area || "other"}`)}
+    </span>
   );
 }

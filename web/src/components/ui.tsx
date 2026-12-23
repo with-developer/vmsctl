@@ -84,13 +84,13 @@ export function Findings({ counts }: { counts: Counts }) {
 
 /** The statuses to show in a list, each with how many there are. One with none is dim, and can still be chosen. */
 export function StatusChips({ statuses = STATUSES, counts, shown, onToggle }: { statuses?: Status[]; counts: Counts; shown: Set<Status>; onToggle: (s: Status) => void }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   return (
     <div className="chips" role="group" aria-label={t("filter.show")}>
       {statuses.map((s) => (
         <button key={s} className={`chip${shown.has(s) ? " on" : ""}${counts[s] ? "" : " zero"}`} aria-pressed={shown.has(s)} title={s} onClick={() => onToggle(s)}>
           <Sign status={s} />
-          {t(`status.${s}`)} <span className="count">{counts[s] ?? 0}</span>
+          {t(`status.${s}`)} <span className="count">{(counts[s] ?? 0).toLocaleString(lang)}</span>
         </button>
       ))}
     </div>
