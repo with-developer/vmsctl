@@ -1,5 +1,5 @@
 name: vmsctl
-description: Check a container image, an image archive or a mounted root filesystem against a hardening profile (KISA 2026 by default), and gate the build on what it finds.
+description: Check a container image, image archive or root filesystem against a hardening profile (KISA 2026) and gate the build.
 author: with-developer
 branding:
   icon: shield
