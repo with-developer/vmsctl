@@ -2,15 +2,12 @@ package server
 
 import (
 	"bytes"
-	"compress/flate"
-	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"slices"
@@ -212,7 +209,7 @@ func (r SignatureReport) OK() bool {
 // against the rows derived from it. Whoever changes a stored document, strips or replaces its signature,
 // moves a scan to another host or edits what the dashboard shows has to rewrite the audit chain too,
 // which the hash kept elsewhere ("vmsctl server verify" prints it) exposes. A database error is an
-// error, not a finding; a document that cannot be read back (corrupt) is a mismatch.
+// error, not a finding; a document that cannot be read back (corrupt, cut off or emptied) is a mismatch.
 //
 // It reads one snapshot of the database: scans that the running server receives, prunes or deletes with their host
 // meanwhile are neither an error nor a finding. In WAL mode, which the server sets, that does not hold up its writes; a
@@ -305,14 +302,14 @@ func (s *Store) VerifySignatures(ctx context.Context) (SignatureReport, error) {
 			rep.Unrecorded = append(rep.Unrecorded, r.id)
 			continue
 		}
-		doc, err := scanDoc(ctx, tx, r.id)
-		var corrupt flate.CorruptInputError
-		switch {
-		case errors.Is(err, gzip.ErrHeader), errors.Is(err, gzip.ErrChecksum), errors.Is(err, io.ErrUnexpectedEOF), errors.As(err, &corrupt):
+		gz, err := storedDoc(ctx, tx, r.id)
+		if err != nil {
+			return rep, fmt.Errorf("scan %d: %w", r.id, err)
+		}
+		doc, err := expandDoc(gz)
+		if err != nil { // the database gave what it holds: an error here is about that
 			rep.Mismatched = append(rep.Mismatched, r.id)
 			continue
-		case err != nil:
-			return rep, fmt.Errorf("scan %d: %w", r.id, err)
 		}
 		sum := sha256.Sum256(doc)
 		// The fingerprint is "" for an unsigned scan, as the ingest recorded it.

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -342,6 +343,60 @@ func TestVerifyWhileScansComeAndGo(t *testing.T) {
 	}
 	if at < 100 {
 		t.Errorf("verify looked at its context %d times only: were all its queries reached?", at)
+	}
+}
+
+// Whatever was made of a stored document, verify reports that scan and checks the others.
+func TestVerifyReportsAnUnreadableDocument(t *testing.T) {
+	f := newAPIFixture(t)
+	db := f.store.db
+	ingest := token(t, f.store, ScopeIngest, "")
+	damaged := int64(count(t, f.store, `SELECT id FROM scans WHERE host_row = `+itoa(addHost(t, f, ingest, "damaged"))))
+	changed := int64(count(t, f.store, `SELECT id FROM scans WHERE host_row = `+itoa(addHost(t, f, ingest, "changed after it"))))
+	var whole []byte
+	if err := db.QueryRow(`SELECT doc FROM scans WHERE id = ?`, damaged).Scan(&whole); err != nil {
+		t.Fatal(err)
+	}
+	// The column is NOT NULL: only who edits the schema too can store a NULL.
+	for _, q := range []string{
+		`UPDATE scans SET doc = x'00' WHERE id = ` + itoa(changed),
+		`PRAGMA writable_schema = ON`,
+		`UPDATE sqlite_schema SET sql = replace(sql, 'BLOB NOT NULL', 'BLOB') WHERE name = 'scans'`,
+		`PRAGMA writable_schema = RESET`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	docs := map[string]any{
+		"empty": []byte{}, "empty text": "", "NULL": nil, "a number": 7, "not gzip": []byte("a stored document"),
+		"with more after it": append(slices.Clone(whole), 0), "two of them": append(slices.Clone(whole), whole...),
+		"an unknown compression": append([]byte{0x1f, 0x8b, 9}, whole[3:]...), "an unknown block": append(slices.Clone(whole[:10]), 0xff, 0xff),
+	}
+	for _, n := range []int{1, 9, 10, 11, len(whole) / 2, len(whole) - 8, len(whole) - 1} {
+		docs[fmt.Sprintf("cut to %d bytes", n)] = whole[:n]
+	}
+	for name, doc := range docs {
+		t.Run(name, func(t *testing.T) {
+			if _, err := db.Exec(`UPDATE scans SET doc = ? WHERE id = ?`, doc, damaged); err != nil {
+				t.Fatal(err)
+			}
+			rep, err := f.store.VerifySignatures(t.Context())
+			if err != nil || !slices.Equal(rep.Mismatched, []int64{damaged, changed}) || len(rep.Derived)+len(rep.Unrecorded) != 0 {
+				t.Errorf("verify: %+v %v, want scans %d and %d in Mismatched", rep, err, damaged, changed)
+			}
+		})
+	}
+}
+
+// A document that the database does not give is an error of verify, not a changed scan.
+func TestVerifyOfADocumentReportsADatabaseError(t *testing.T) {
+	f := newAPIFixture(t)
+	if _, err := f.store.db.Exec(`ALTER TABLE scans RENAME COLUMN doc TO gone`); err != nil {
+		t.Fatal(err)
+	}
+	if rep, err := f.store.VerifySignatures(t.Context()); err == nil || !strings.Contains(err.Error(), "no such column: doc") || len(rep.Mismatched) != 0 {
+		t.Errorf("verify: %+v %v", rep, err)
 	}
 }
 
