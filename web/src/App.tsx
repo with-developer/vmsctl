@@ -1,6 +1,6 @@
 import { type FocusEvent, type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
 import { api, setUnauthorizedHandler } from "./lib/api";
-import { useAsync, useHash } from "./lib/hooks";
+import { useHash } from "./lib/hooks";
 import { ProfileProvider, useProfile } from "./lib/profile";
 import { otherLang, useI18n } from "./lib/i18n";
 import { SessionContext } from "./lib/session";
@@ -121,7 +121,6 @@ function skipToMain(e: MouseEvent<HTMLAnchorElement>) {
 function Shell({ hash, dark, toggleTheme, logout }: { hash: string; dark: boolean; toggleTheme: () => void; logout: () => void }) {
   const { t, lang, toggle } = useI18n();
   const { list, selected } = useProfile();
-  const images = useAsync(() => api.hosts({ kind: "image", limit: 1, staleDays: 7 }), []);
   const [page, arg, arg2] = parseRoute(hash);
   const hostId = Number(arg);
   let view;
@@ -138,17 +137,17 @@ function Shell({ hash, dark, toggleTheme, logout }: { hash: string; dark: boolea
   // the order to fix in and the matrix are views of the controls
   const current = page === "fix" || page === "matrix" ? "controls" : page === "hosts" || page === "controls" || page === "images" || page === "waivers" ? page : "overview";
 
-  // A number beside an entry is what its page lists, and only where that is known already. The host list has the hosts of every profile:
-  // how many those are is known when there is one. The controls are of the profile chosen above, which the waivers' page hides.
+  // A number beside an entry is what its page lists. The host list has the hosts of every profile; the controls are of the profile
+  // chosen above, which the waivers' page hides.
   const used = list?.profiles.find((p) => p.id === selected);
   const nav: [name: string, href: string, count?: number][] = [
     ["overview", "#/"],
-    ["hosts", "#/hosts", list?.profiles.length === 1 ? used?.fleet?.hosts : undefined],
+    ["hosts", "#/hosts", list?.hosts],
     ["controls", "#/controls", current === "waivers" ? undefined : used?.controls],
     ["waivers", "#/waivers"],
   ];
   // Images show up once CI has pushed one.
-  if ((images.data?.total ?? 0) > 0) nav.splice(2, 0, ["images", "#/images", images.data?.total]);
+  if (list?.images) nav.splice(2, 0, ["images", "#/images", list.images]);
 
   const menu = useMenu();
   const go = (e: MouseEvent) => {
@@ -176,7 +175,7 @@ function Shell({ hash, dark, toggleTheme, logout }: { hash: string; dark: boolea
           <nav aria-label={t("nav.main")}>
             {nav.map(([name, href, count]) => (
               <a key={name} href={href} aria-current={current === name ? "page" : undefined} onClick={go}>
-                {t(`nav.${name}`)} {count ? <span className="count">{count}</span> : null}
+                {t(`nav.${name}`)} {count ? <span className="count">{count.toLocaleString(lang)}</span> : null}
               </a>
             ))}
           </nav>

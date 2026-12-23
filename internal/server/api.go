@@ -121,7 +121,7 @@ func (s *Server) selectedProfile(r *http.Request) (string, error) {
 }
 
 // handleProfiles lists the profiles of the latest scans with the number of hosts, and the one the pages show without
-// a choice.
+// a choice; and how many hosts and images there are, whatever they scanned with.
 func (s *Server) handleProfiles(w http.ResponseWriter, r *http.Request) {
 	uses, err := s.cfg.Store.Profiles(r.Context())
 	if err != nil {
@@ -140,6 +140,11 @@ func (s *Server) handleProfiles(w http.ResponseWriter, r *http.Request) {
 	for i := range uses {
 		uses[i].Fleet = fleet[uses[i].ID]
 	}
+	hosts, images, err := s.cfg.Store.Assets(r.Context())
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
 	titles := map[string]string{}
 	if s.cfg.Content != nil {
 		for i, u := range uses {
@@ -149,7 +154,7 @@ func (s *Server) handleProfiles(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"profiles": uses, "default": def, "titles": titles})
+	writeJSON(w, http.StatusOK, map[string]any{"profiles": uses, "default": def, "titles": titles, "hosts": hosts, "images": images})
 }
 
 func pathID(r *http.Request) (int64, bool) {
@@ -168,7 +173,12 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	o, err := s.cfg.Store.Overview(r.Context(), after, profile)
+	o, err := s.cfg.Store.Overview(r.Context(), after, profile, func(profile, id string) string {
+		if c := s.builtinControl(profile, id); c != nil {
+			return c.Area
+		}
+		return ""
+	})
 	if err != nil {
 		s.fail(w, err)
 		return

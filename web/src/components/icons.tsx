@@ -9,13 +9,6 @@ function Icon({ children, size = 18 }: { children: ReactNode; size?: number }) {
   );
 }
 
-export const IconServer = () => (
-  <Icon>
-    <rect x="3" y="4" width="18" height="6.5" rx="2" />
-    <rect x="3" y="13.5" width="18" height="6.5" rx="2" />
-    <path d="M7 7.25h.01M7 16.75h.01" />
-  </Icon>
-);
 export const IconSearch = () => (
   <Icon>
     <circle cx="11" cy="11" r="6.5" />
@@ -25,17 +18,6 @@ export const IconSearch = () => (
 export const IconDownload = () => (
   <Icon>
     <path d="M12 4v11M7.5 11 12 15.5 16.5 11M5 20h14" />
-  </Icon>
-);
-export const IconAlert = () => (
-  <Icon>
-    <path d="M12 3.5 2.8 19.5h18.4L12 3.5zM12 10v4.5M12 17.2h.01" />
-  </Icon>
-);
-export const IconClock = () => (
-  <Icon>
-    <circle cx="12" cy="12" r="9" />
-    <path d="M12 7v5l3 2" />
   </Icon>
 );
 export const IconChevron = ({ open }: { open: boolean }) => (
