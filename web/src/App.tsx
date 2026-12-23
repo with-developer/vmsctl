@@ -1,12 +1,11 @@
-import { type MouseEvent, type ReactElement, useCallback, useEffect, useState } from "react";
+import { type FocusEvent, type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
 import { api, setUnauthorizedHandler } from "./lib/api";
 import { useAsync, useHash } from "./lib/hooks";
 import { ProfileProvider, useProfile } from "./lib/profile";
 import { otherLang, useI18n } from "./lib/i18n";
 import { SessionContext } from "./lib/session";
 import type { Session } from "./lib/types";
-import { hostsAddress, imagesAddress, parseHostsView, parseImagesView, parseRoute, profileUse } from "./lib/format";
-import { lastListAddress } from "./lib/listAddress";
+import { imagesOf, parseRoute, profileUse } from "./lib/format";
 import { isDark, watchSystemTheme } from "./lib/theme";
 import { Login } from "./pages/Login";
 import { OverviewPage } from "./pages/Overview";
@@ -17,7 +16,7 @@ import { ImagesPage } from "./pages/Images";
 import { ControlPage, ControlsPage } from "./pages/Controls";
 import { FixPage } from "./pages/Fix";
 import { WaiversPage } from "./pages/Waivers";
-import { IconBox, IconGlobe, IconGrid, IconList, IconLogout, IconMoon, IconOverview, IconSearch, IconServer, IconShield, IconSun, IconWaiver, IconWrench } from "./components/icons";
+import { IconExpand, IconMenu, Logo } from "./components/icons";
 
 type Auth = "checking" | "in" | "out" | "failed";
 
@@ -106,18 +105,22 @@ export function App() {
   );
 }
 
+/** Puts the focus on the page itself, where the next Tab goes on from. */
+function focusMain() {
+  document.getElementById("main")?.focus({ preventScroll: true });
+}
+
 /** The skip link moves the focus to the page without changing the address: the router reads the hash. */
 function skipToMain(e: MouseEvent<HTMLAnchorElement>) {
   e.preventDefault();
-  const main = document.getElementById("main");
-  main?.focus();
-  main?.scrollIntoView();
+  focusMain();
+  document.getElementById("main")?.scrollIntoView();
 }
 
-/** The top bar and the page, once the person is signed in and the profiles are known. */
+/** The menu beside the page (a bar over it in a narrow window) and the page, once the person is signed in and the profiles are known. */
 function Shell({ hash, dark, toggleTheme, logout }: { hash: string; dark: boolean; toggleTheme: () => void; logout: () => void }) {
   const { t, lang, toggle } = useI18n();
-  const { list, selected, select } = useProfile();
+  const { list, selected } = useProfile();
   const images = useAsync(() => api.hosts({ kind: "image", limit: 1, staleDays: 7 }), []);
   const [page, arg, arg2] = parseRoute(hash);
   const hostId = Number(arg);
@@ -132,84 +135,57 @@ function Shell({ hash, dark, toggleTheme, logout }: { hash: string; dark: boolea
   else if (page === "waivers") view = <WaiversPage />;
   else if (page === "fix") view = <FixPage profile={arg} id={arg2} />;
   else view = <OverviewPage />;
-  const current = page === "hosts" || page === "matrix" || page === "controls" || page === "images" || page === "fix" || page === "waivers" ? page : "overview";
-  const searchImages = current === "images"; // on the images, the top search looks for images
+  // the order to fix in and the matrix are views of the controls
+  const current = page === "fix" || page === "matrix" ? "controls" : page === "hosts" || page === "controls" || page === "images" || page === "waivers" ? page : "overview";
 
-  const nav: [string, string, string, ReactElement][] = [
-    ["overview", "#/", t("nav.overview"), <IconOverview key="o" />],
-    ["fix", "#/fix", t("nav.fix"), <IconWrench key="f" />],
-    ["hosts", "#/hosts", t("nav.hosts"), <IconServer key="h" />],
-    ["controls", "#/controls", t("nav.controls"), <IconList key="c" />],
-    ["matrix", "#/matrix", t("nav.matrix"), <IconGrid key="m" />],
-    ["waivers", "#/waivers", t("nav.waivers"), <IconWaiver key="w" />],
+  // The numbers beside the entries are of the profile chosen above them, and only those that are known already.
+  const used = list?.profiles.find((p) => p.id === selected);
+  const nav: [name: string, href: string, count?: number][] = [
+    ["overview", "#/"],
+    ["hosts", "#/hosts", used?.fleet?.hosts],
+    ["controls", "#/controls", used?.controls],
+    ["waivers", "#/waivers"],
   ];
   // Images show up once CI has pushed one.
-  if ((images.data?.total ?? 0) > 0) nav.splice(3, 0, ["images", "#/images", t("nav.images"), <IconBox key="i" />]);
+  if ((images.data?.total ?? 0) > 0) nav.splice(2, 0, ["images", "#/images", used && imagesOf(used)]);
 
+  const menu = useMenu();
+  const go = (e: MouseEvent) => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey) return; // to another tab: this page stays as it is
+    if (menu.open) focusMain(); // the menu goes away with the link in it
+    menu.close();
+    scrollTo(0, 0);
+  };
   return (
     <div className="app">
-      {/* the first stop of the keyboard: past the dozen of the top bar, to the page */}
+      {/* the first stop of the keyboard: past the menu, to the page */}
       <a className="skip" href="#main" onClick={skipToMain}>
         {t("skip")}
       </a>
-      <header className="topbar">
-        <div className="topbar-in">
-          <a className="brand" href="#/">
-            <IconShield size={22} />
-            <span>{t("app.name")}</span>
-          </a>
-          <nav className="topnav" aria-label={t("nav.section")}>
-            {nav.map(([key, href, label, icon]) => (
-              <a key={key} href={href} aria-current={current === key ? "page" : undefined}>
-                {icon}
-                <span>{label}</span>
+      <header className="rail" ref={menu.header} onBlur={menu.onBlur}>
+        <a className="brand" href="#/" onClick={go}>
+          <Logo />
+          <span>{t("app.name")}</span>
+        </a>
+        <ProfileSelect everyProfile={current === "waivers"} />
+        <button className="menu-button" ref={menu.button} aria-expanded={menu.open} aria-controls="menu" onClick={menu.toggle}>
+          <IconMenu /> {t("nav.menu")}
+        </button>
+        <div id="menu" className={`menu${menu.open ? " open" : ""}`}>
+          <nav aria-label={t("nav.main")}>
+            {nav.map(([name, href, count]) => (
+              <a key={name} href={href} aria-current={current === name ? "page" : undefined} onClick={go}>
+                {t(`nav.${name}`)} {count ? <span className="count">{count}</span> : null}
               </a>
             ))}
           </nav>
-          <div className="topbar-tools">
-            {list && list.profiles.length > 1 && (
-              <div className="profile-select">
-                <label htmlFor="profile" className="sr-only">
-                  {t("profile.label")}
-                </label>
-                <select id="profile" value={selected} onChange={(e) => select(e.target.value)} title={t("profile.label")}>
-                  {list.profiles.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.id} ({profileUse(p, t)})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-            <form
-              className="topsearch search"
-              role="search"
-              onSubmit={(e) => {
-                e.preventDefault();
-                const q = String(new FormData(e.currentTarget).get("q") ?? "").trim();
-                // the list's own filters stay; the list's search box takes the text from here, so this one empties
-                location.hash = searchImages
-                  ? imagesAddress({ ...parseImagesView(lastListAddress("images")), q })
-                  : hostsAddress({ ...parseHostsView(lastListAddress("hosts")), q });
-                e.currentTarget.reset();
-              }}
-            >
-              <IconSearch />
-              <input type="search" name="q" placeholder={t(searchImages ? "top.searchImages" : "top.search")} aria-label={t(searchImages ? "top.searchImages" : "top.search")} />
-            </form>
-            <button className="ghost icon-only" onClick={toggleTheme} aria-label={dark ? t("theme.light") : t("theme.dark")} title={dark ? t("theme.light") : t("theme.dark")}>
-              {dark ? <IconSun /> : <IconMoon />}
-            </button>
+          <div className="menu-settings">
             {/* the name of the other language, in that language: read out as such */}
-            <button className="ghost lang-switch" onClick={toggle} aria-label={t("lang.switch")} title={t("lang.switch")} lang={otherLang(lang)}>
-              <IconGlobe />
-              <span>{t("lang.switch")}</span>
+            <button onClick={toggle} lang={otherLang(lang)}>
+              {t("lang.switch")}
             </button>
-            {!DEMO && (
-              <button className="ghost icon-only" onClick={logout} aria-label={t("nav.logout")} title={t("nav.logout")}>
-                <IconLogout />
-              </button>
-            )}
+            <button onClick={toggleTheme}>{dark ? t("theme.light") : t("theme.dark")}</button>
+            {!DEMO && <button onClick={logout}>{t("nav.logout")}</button>}
           </div>
         </div>
       </header>
@@ -222,6 +198,75 @@ function Shell({ hash, dark, toggleTheme, logout }: { hash: string; dark: boolea
         )}
         {view}
       </main>
+    </div>
+  );
+}
+
+/** The menu that a narrow window folds behind a button (a wide one always shows it, by the style sheet alone). It is open until Escape,
+ * which gives the focus back to the button, a click outside, or the focus going on to the page that it covers. */
+function useMenu() {
+  const [open, setOpen] = useState(false);
+  const header = useRef<HTMLElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const close = useCallback(() => setOpen(false), []);
+  useEffect(() => {
+    if (!open) return;
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      close();
+      button.current?.focus();
+    };
+    const press = (e: PointerEvent) => {
+      if (!header.current?.contains(e.target as Node)) close();
+    };
+    document.addEventListener("keydown", key);
+    document.addEventListener("pointerdown", press);
+    return () => {
+      document.removeEventListener("keydown", key);
+      document.removeEventListener("pointerdown", press);
+    };
+  }, [open, close]);
+  const onBlur = (e: FocusEvent) => {
+    if (e.relatedTarget && !header.current?.contains(e.relatedTarget)) close();
+  };
+  return { open, close, toggle: () => setOpen((v) => !v), header, button, onBlur };
+}
+
+/** The profile whose numbers the pages show. The box is drawn here, with what the profile was used on under its name; the select over
+ * it is the browser's own, unseen. A page that is of every profile says so in its place. */
+function ProfileSelect({ everyProfile }: { everyProfile: boolean }) {
+  const { t } = useI18n();
+  const { list, selected, select } = useProfile();
+  const used = list?.profiles.find((p) => p.id === selected);
+  if (!list || !used) return null; // nothing has reported yet
+  if (everyProfile)
+    return (
+      <div className="profile-box">
+        <span className="profile-name">{t("profile.every")}</span>
+        <span className="profile-use">{t("profile.everyHelp")}</span>
+      </div>
+    );
+  const several = list.profiles.length > 1;
+  return (
+    <div className={`profile-box${several ? " profile-select" : ""}`}>
+      <span className="profile-name" aria-hidden={several}>
+        {used.id}
+      </span>
+      <span className="profile-use" aria-hidden={several}>
+        {profileUse(used, t)}
+      </span>
+      {several && (
+        <>
+          <IconExpand />
+          <select value={selected} onChange={(e) => select(e.target.value)} aria-label={t("profile.label")}>
+            {list.profiles.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.id} ({profileUse(p, t)})
+              </option>
+            ))}
+          </select>
+        </>
+      )}
     </div>
   );
 }

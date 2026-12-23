@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { api, ApiError, problemText } from "../lib/api";
 import { useI18n } from "../lib/i18n";
-import { IconGlobe, IconShield } from "../components/icons";
+import { Logo } from "../components/icons";
 import { otherLang } from "../lib/i18n";
 
 export function Login({ onLogin, notice }: { onLogin: () => void; notice?: string }) {
@@ -29,7 +29,7 @@ export function Login({ onLogin, notice }: { onLogin: () => void; notice?: strin
     <main className="login">
       <aside className="login-art">
         <div className="login-brand">
-          <IconShield size={28} /> {t("app.name")}
+          <Logo size={28} /> {t("app.name")}
         </div>
         <p className="login-tagline">{t("login.tagline")}</p>
         <div className="login-bars" aria-hidden="true">
@@ -39,8 +39,8 @@ export function Login({ onLogin, notice }: { onLogin: () => void; notice?: strin
         </div>
       </aside>
       <section className="login-form">
-        <button className="ghost lang" onClick={toggle} lang={otherLang(lang)}>
-          <IconGlobe /> {t("lang.switch")}
+        <button className="lang" onClick={toggle} lang={otherLang(lang)}>
+          {t("lang.switch")}
         </button>
         <form onSubmit={submit}>
           <h1>{t("login.title")}</h1>

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { type Translate, useI18n } from "../lib/i18n";
 import { percent } from "../lib/format";
 
@@ -11,7 +11,6 @@ export interface ChartPoint {
   fixed?: number;
 }
 
-const W = 800;
 const H = 220;
 const PAD = { l: 44, r: 16, t: 14, b: 28 };
 const MARKS = 22; // the strip under the plot for the marks of the days that changed
@@ -88,6 +87,15 @@ export function TrendChart({ points, label }: { points: ChartPoint[]; label: str
   const strip = marked ? MARKS : 0;
   const [hover, setHover] = useState<number | null>(null);
   const box = useRef<SVGSVGElement>(null);
+  // Drawn at the width it has, not scaled to it: the text keeps its size and the line its weight in any window.
+  const frame = useRef<HTMLDivElement>(null);
+  const [W, setW] = useState(800);
+  useEffect(() => {
+    if (!frame.current) return;
+    const watch = new ResizeObserver(([e]) => setW(Math.max(240, Math.round(e.contentRect.width))));
+    watch.observe(frame.current);
+    return () => watch.disconnect();
+  }, []);
   const n = points.length;
   const x = (i: number) => PAD.l + (n <= 1 ? 0.5 : i / (n - 1)) * (W - PAD.l - PAD.r);
   const scores = points.map((p) => p.score);
@@ -111,8 +119,8 @@ export function TrendChart({ points, label }: { points: ChartPoint[]; label: str
   const tipLeft = hover === null ? 0 : (x(hover) / W) * 100;
 
   return (
-    <div className="trend">
-      <svg ref={box} className="trend-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={summary} onMouseMove={move} onMouseLeave={() => setHover(null)}>
+    <div className="trend" ref={frame}>
+      <svg ref={box} className="trend-svg" width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={summary} onMouseMove={move} onMouseLeave={() => setHover(null)}>
         {ticks.map((t) => (
           <g key={t}>
             <line className="trend-grid" x1={PAD.l} x2={W - PAD.r} y1={y(t)} y2={y(t)} />
@@ -192,7 +200,7 @@ export function TrendChart({ points, label }: { points: ChartPoint[]; label: str
   );
 }
 
-/** A host's pass rate over its latest scans, small enough for a table row; the colour says which way it went. */
+/** A host's pass rate over its latest scans, small enough for a table row. */
 export function MiniSpark({ values }: { values: number[] }) {
   if (values.length < 2) return null;
   const w = 76;
@@ -204,10 +212,8 @@ export function MiniSpark({ values }: { values: number[] }) {
   const x = (i: number) => 2 + (i / (values.length - 1)) * (w - 4);
   const y = (v: number) => h - 3 - ((v - lo) / span) * (h - 6);
   const d = values.map((v, i) => `${i === 0 ? "M" : "L"}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join(" ");
-  const delta = values[values.length - 1] - values[0];
-  const dir = Math.abs(delta) < 0.005 ? "flat" : delta > 0 ? "up" : "down";
   return (
-    <svg className={`mini mini-${dir}`} width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="img" aria-label={values.map(percent).join(" → ")}>
+    <svg className="mini" width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="img" aria-label={values.map(percent).join(" → ")}>
       <path d={d} />
       <circle cx={x(values.length - 1)} cy={y(values[values.length - 1])} r="2.2" />
     </svg>

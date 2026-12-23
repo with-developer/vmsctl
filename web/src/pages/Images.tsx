@@ -4,9 +4,7 @@ import { useAsync, useDebounced, useNow } from "../lib/hooks";
 import { useI18n } from "../lib/i18n";
 import { ago, imagesAddress, parseImagesView } from "../lib/format";
 import { useListAddress } from "../lib/listAddress";
-import { Avatar, Await, Empty, PageHeader, ScorePill, Skeleton, SignedBadge, StatusBar } from "../components/ui";
-import { MiniSpark } from "../components/charts";
-import { IconSearch } from "../components/icons";
+import { Await, Empty, PageHeader, ResultCells, SearchBox, SignedBadge, Skeleton } from "../components/ui";
 import type { HostSummary } from "../lib/types";
 import { imageProfiles, useProfile } from "../lib/profile";
 import { STALE_DAYS } from "./Overview";
@@ -23,29 +21,26 @@ export function ImagesPage() {
   return (
     <>
       <PageHeader title={t("images.title")} subtitle={t("images.subtitle")} />
-      <div className="toolbar">
-        <label className="search">
-          <IconSearch />
-          <input type="search" placeholder={t("images.search")} aria-label={t("images.search")} value={q} onChange={(e) => setQ(e.target.value)} />
-        </label>
-      </div>
-      <Await state={state} skeleton={<div className="card"><Skeleton height={180} /></div>}>
-        {(d) => {
-          // images scanned with another profile have no result of this one: say which profiles they were scanned with, and switch
-          const other = d.hosts.filter((h) => h.otherProfile).length;
-          return (
-            <>
-              {other > 0 && (
-                <div className="profile-switch muted small">
-                  <span>{t("images.otherProfile", other)}</span>
-                  {imageProfiles(list, selected).map((p) => (
-                    <button key={p.id} className="compact" onClick={() => select(p.id)}>
-                      {t("images.switch", { profile: p.id, n: p.images })}
-                    </button>
-                  ))}
-                </div>
-              )}
-              <section className="card flush">
+      <section className="card flush" aria-label={t("images.title")}>
+        <div className="toolbar">
+          <SearchBox label={t("images.search")} value={q} onChange={setQ} />
+        </div>
+        <Await state={state} skeleton={<div className="pad"><Skeleton height={180} /></div>}>
+          {(d) => {
+            // images scanned with another profile have no result of this one: say which profiles they were scanned with, and switch
+            const other = d.hosts.filter((h) => h.otherProfile).length;
+            return (
+              <>
+                {other > 0 && (
+                  <div className="card-note">
+                    <span>{t("images.otherProfile", other)}</span>
+                    {imageProfiles(list, selected).map((p) => (
+                      <button key={p.id} className="compact" onClick={() => select(p.id)}>
+                        {t("images.switch", { profile: p.id, n: p.images })}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 {d.hosts.length === 0 ? (
                   <Empty>{t("images.none")}</Empty>
                 ) : (
@@ -67,11 +62,11 @@ export function ImagesPage() {
                     </table>
                   </div>
                 )}
-              </section>
-            </>
-          );
-        }}
-      </Await>
+              </>
+            );
+          }}
+        </Await>
+      </section>
     </>
   );
 }
@@ -82,7 +77,7 @@ function ImageRow({ image: h, now }: { image: HostSummary; now: number }) {
     <tr onClick={() => (location.hash = `#/images/${h.id}`)} className="clickable">
       <td>
         <a className="hostname" href={`#/images/${h.id}`} onClick={(e) => e.stopPropagation()}>
-          <Avatar name={h.name} /> {h.name}
+          {h.name}
         </a>{" "}
         {h.signed && <SignedBadge fingerprint={h.keyFingerprint} />}
         <div className="hostmeta muted small">
@@ -95,23 +90,8 @@ function ImageRow({ image: h, now }: { image: HostSummary; now: number }) {
           {h.os && <span>{h.os}</span>}
         </div>
       </td>
-      <td className="bar-cell">
-        {h.otherProfile ? <span className="muted small">{t("profile.otherHost")}</span> : <StatusBar counts={h.counts} thin />}
-        <div className="muted small counts">
-          {h.counts.FAIL ? <span className="c-FAIL">{h.counts.FAIL} FAIL</span> : null}
-          {h.counts.ERROR ? <span className="c-ERROR">{h.counts.ERROR} ERROR</span> : null}
-          {h.counts.MANUAL ? <span>{h.counts.MANUAL} MANUAL</span> : null}
-        </div>
-      </td>
-      <td className="num scorecell">
-        {h.otherProfile ? "–" : (
-          <>
-            {h.trend && <MiniSpark values={h.trend} />}
-            <ScorePill score={h.score} />
-          </>
-        )}
-      </td>
-      <td>{ago(h.lastScanAt, now, t)}</td>
+      <ResultCells host={h} />
+      <td className="last-scan">{ago(h.lastScanAt, now, t)}</td>
     </tr>
   );
 }

@@ -5,9 +5,7 @@ import { useI18n } from "../lib/i18n";
 import { ago, hostsAddress, parseHostsView } from "../lib/format";
 import type { HostFilter, HostSort } from "../lib/format";
 import { useListAddress } from "../lib/listAddress";
-import { Avatar, Await, Empty, ExportLink, HostMeta, ImagesOnly, NoResults, PageHeader, ScorePill, Skeleton, SignedBadge, StatusBar } from "../components/ui";
-import { MiniSpark } from "../components/charts";
-import { IconSearch } from "../components/icons";
+import { AgentTag, Await, Empty, ExportLink, HostMeta, ImagesOnly, NoResults, PageHeader, ResultCells, SearchBox, SelectField, SignedBadge, Skeleton, Tag } from "../components/ui";
 import { imagesOnly, useProfile } from "../lib/profile";
 import type { HostSummary } from "../lib/types";
 import { STALE_DAYS } from "./Overview";
@@ -51,104 +49,77 @@ export function HostsPage() {
     ["stale", t("hosts.stale")],
   ];
   const sorts: [Sort, string][] = [
-    ["name", t("hosts.name")],
+    ["name", t("hosts.sortName")],
     ["score", t("hosts.score")],
     ["last", t("hosts.lastScan")],
   ];
 
   return (
     <>
-      <PageHeader
-        title={t("hosts.title")}
-        subtitle={t("hosts.subtitle")}
-        actions={
-          DEMO ? undefined : (
-            // the export has the hosts these filters list: none, only its header row (the shown answer can be of the filters before)
-            <ExportLink href={api.hostsCSV(params)} empty={!state.loading && state.data?.total === 0} />
-          )
-        }
-      />
-      <div className="toolbar">
-        <label className="search">
-          <IconSearch />
-          <input type="search" placeholder={t("hosts.search")} aria-label={t("hosts.search")} value={q} onChange={(e) => setQ(e.target.value)} />
-        </label>
-        <div className="segmented" role="group" aria-label={t("filter.show")}>
-          {filters.map(([value, text]) => (
-            <button key={value} className={filter === value ? "on" : ""} aria-pressed={filter === value} onClick={() => setFilter(value)}>
-              {text}
+      <PageHeader title={t("hosts.title")} subtitle={t("hosts.subtitle")} />
+      <section className="card flush" aria-label={t("hosts.title")}>
+        <div className="toolbar">
+          <SearchBox label={t("hosts.search")} value={q} onChange={setQ} />
+          <div className="segmented" role="group" aria-label={t("filter.show")}>
+            {filters.map(([value, text]) => (
+              <button key={value} aria-pressed={filter === value} onClick={() => setFilter(value)}>
+                {text}
+              </button>
+            ))}
+          </div>
+          <SelectField label={t("hosts.sortBy")} value={sort} options={sorts} onChange={(v) => setSort(v as Sort)} />
+          {label && (
+            <button className="tag" onClick={() => setLabel("")} title={t("hosts.clearLabel")}>
+              {label} ×
             </button>
-          ))}
+          )}
+          {/* the export has the hosts these filters list: none, only its header row (the shown answer can be of the filters before) */}
+          {!DEMO && <ExportLink href={api.hostsCSV(params)} empty={!state.loading && state.data?.total === 0} />}
         </div>
-        {label && (
-          <button className="chip-label active" onClick={() => setLabel("")} title={t("hosts.clearLabel")}>
-            {label} ×
-          </button>
-        )}
-        <div className="segmented" role="group" aria-label={t("hosts.sortBy")}>
-          {sorts.map(([value, text]) => (
-            <button key={value} className={sort === value ? "on" : ""} aria-pressed={sort === value} onClick={() => setSort(value)}>
-              {text}
-            </button>
-          ))}
-        </div>
-      </div>
-      <Await state={state} skeleton={<div className="card"><Skeleton height={220} /></div>}>
-        {(d) => {
-          // no host listed has a result of the profile (they scanned with another one), as the profile list says
-          const images = imagesOnly(list, selected) && d.hosts.every((h) => h.otherProfile);
-          // no host at all, rather than none that matches: nothing has reported yet, or only images have
-          const none = d.total === 0 && !query && !filter && !label;
-          return (
-            <>
-              {images && !none && (
-                <p className="muted small">
-                  <ImagesOnly text={t("hosts.imagesOnly")} />
-                </p>
-              )}
-              {none ? (
-                <section className="card flush">
-                  {images ? (
-                    <Empty>
-                      <ImagesOnly text={t("hosts.imagesOnly")} />
-                    </Empty>
-                  ) : (
-                    <NoResults />
-                  )}
-                </section>
-              ) : (
-                <section className="card flush">
-                  {d.hosts.length === 0 ? (
-                    <Empty>{t("hosts.none")}</Empty>
-                  ) : (
-                    <div className="table-wrap">
-                      <table className="hosts">
-                        <thead>
-                          <tr>
-                            <th>{t("hosts.name")}</th>
-                            <th>{t("hosts.status")}</th>
-                            <th className="num">{t("hosts.score")}</th>
-                            <th>{t("hosts.lastScan")}</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {d.hosts.map((h) => (
-                            <HostRow key={h.id} host={h} now={now} onLabel={setLabel} />
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                  <div className="tablefoot">
-                    <span className="muted small">{t("hosts.showing", { n: d.hosts.length, total: d.total })}</span>
-                    {d.hosts.length < d.total && <button onClick={() => setPages((p) => p + 1)}>{t("hosts.more")}</button>}
+        <Await state={state} skeleton={<div className="pad"><Skeleton height={220} /></div>}>
+          {(d) => {
+            // no host listed has a result of the profile (they scanned with another one), as the profile list says
+            const images = imagesOnly(list, selected) && d.hosts.every((h) => h.otherProfile);
+            // no host at all, rather than none that matches: nothing has reported yet, or only images have
+            const none = d.total === 0 && !query && !filter && !label;
+            if (none) return images ? <Empty><ImagesOnly text={t("hosts.imagesOnly")} /></Empty> : <NoResults />;
+            return (
+              <>
+                {images && (
+                  <p className="card-note">
+                    <ImagesOnly text={t("hosts.imagesOnly")} />
+                  </p>
+                )}
+                {d.hosts.length === 0 ? (
+                  <Empty>{t("hosts.none")}</Empty>
+                ) : (
+                  <div className="table-wrap">
+                    <table className="hosts">
+                      <thead>
+                        <tr>
+                          <th>{t("hosts.name")}</th>
+                          <th>{t("hosts.status")}</th>
+                          <th className="num">{t("hosts.score")}</th>
+                          <th>{t("hosts.lastScan")}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {d.hosts.map((h) => (
+                          <HostRow key={h.id} host={h} now={now} onLabel={setLabel} />
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
-                </section>
-              )}
-            </>
-          );
-        }}
-      </Await>
+                )}
+                <div className="tablefoot">
+                  <span>{t("hosts.showing", { n: d.hosts.length, total: d.total })}</span>
+                  {d.hosts.length < d.total && <button onClick={() => setPages((p) => p + 1)}>{t("hosts.more")}</button>}
+                </div>
+              </>
+            );
+          }}
+        </Await>
+      </section>
     </>
   );
 }
@@ -159,20 +130,16 @@ function HostRow({ host: h, now, onLabel }: { host: HostSummary; now: number; on
     <tr onClick={() => (location.hash = `#/hosts/${h.id}`)} className="clickable">
       <td>
         <a className="hostname" href={`#/hosts/${h.id}`} onClick={(e) => e.stopPropagation()}>
-          <Avatar name={h.name} /> {h.name}
+          {h.name}
         </a>{" "}
         {h.signed && <SignedBadge fingerprint={h.keyFingerprint} />}
-        {h.agentOnline && (
-          <span className="agent-badge" title={t("hosts.agentHelp")}>
-            <span className="agent-dot" /> {t("hosts.agent")}
-          </span>
-        )}
+        {h.agentOnline && <AgentTag text={t("hosts.agent")} help={t("hosts.agentHelp")} />}
         <HostMeta
           os={h.os}
           labels={h.labels}
           chip={(label) => (
             <button
-              className="chip-label"
+              className="tag"
               title={t("hosts.filterLabel", { label })}
               onClick={(e) => {
                 e.stopPropagation(); // the row opens the host: the label filters the list
@@ -184,24 +151,9 @@ function HostRow({ host: h, now, onLabel }: { host: HostSummary; now: number; on
           )}
         />
       </td>
-      <td className="bar-cell">
-        {h.otherProfile ? <span className="muted small">{t("profile.otherHost")}</span> : <StatusBar counts={h.counts} thin />}
-        <div className="muted small counts">
-          {h.counts.FAIL ? <span className="c-FAIL">{h.counts.FAIL} FAIL</span> : null}
-          {h.counts.ERROR ? <span className="c-ERROR">{h.counts.ERROR} ERROR</span> : null}
-          {h.counts.MANUAL ? <span>{h.counts.MANUAL} MANUAL</span> : null}
-        </div>
-      </td>
-      <td className="num scorecell">
-        {h.otherProfile ? "–" : (
-          <>
-            {h.trend && <MiniSpark values={h.trend} />}
-            <ScorePill score={h.score} />
-          </>
-        )}
-      </td>
-      <td className={h.stale ? "stale" : ""}>
-        {ago(h.lastScanAt, now, t)} {h.stale && <span className="badge s-MANUAL">{t("stale")}</span>}
+      <ResultCells host={h} />
+      <td className="last-scan">
+        {ago(h.lastScanAt, now, t)} {h.stale && <Tag>{t("stale")}</Tag>}
       </td>
     </tr>
   );

@@ -3,9 +3,9 @@ import { useState } from "react";
 import { useProfile } from "../lib/profile";
 import { useAsync, useNow } from "../lib/hooks";
 import { useI18n } from "../lib/i18n";
-import { ago, ctitle, percent } from "../lib/format";
-import { Await, Donut, Empty, Gauge, PageHeader, ScorePill, Severity, StatusBadge, StatusBar, Stat } from "../components/ui";
-import { IconAlert, IconClock, IconServer } from "../components/icons";
+import { ago, ctitle, hostsAddress, percent } from "../lib/format";
+import { Await, Donut, Empty, Gauge, PageHeader, Score, Severity, Stat, StatusBar, StatusSign, Tag } from "../components/ui";
+import { IconAlert, IconClock, IconSearch, IconServer } from "../components/icons";
 import { TrendChart } from "../components/charts";
 import { GettingStarted } from "../components/start";
 import type { FailingControl, HostSummary, Overview, ProfileUse, RegressedControl } from "../lib/types";
@@ -24,7 +24,7 @@ export function OverviewPage() {
   const silent = useAsync(() => api.hosts({ status: "stale", sort: "recent", limit: 2, staleDays: STALE_DAYS }), []);
   return (
     <>
-      <PageHeader title={t("overview.title")} subtitle={t("overview.subtitle")} />
+      <PageHeader title={t("overview.title")} subtitle={t("overview.subtitle")} actions={<FindHost />} />
       <Await state={state}>
         {(o) =>
           o.hosts === 0 ? (
@@ -57,8 +57,8 @@ export function OverviewPage() {
 
               <section className="grid3">
                 <Stat icon={<IconServer />} value={o.hosts} label={t("overview.hosts")} />
-                <Stat icon={<IconAlert />} value={o.hostsFailing} label={t("overview.failing")} tone={o.hostsFailing > 0 ? "bad" : "good"} help={t("overview.failRate", { n: o.hostsFailing, total: o.hosts })} />
-                <Stat icon={<IconClock />} value={o.hostsStale} label={t("overview.stale", o.staleAfterDays)} tone={o.hostsStale > 0 ? "warn" : "good"} />
+                <Stat icon={<IconAlert />} value={o.hostsFailing} label={t("overview.failing")} help={t("overview.failRate", { n: o.hostsFailing, total: o.hosts })} />
+                <Stat icon={<IconClock />} value={o.hostsStale} label={t("overview.stale", o.staleAfterDays)} />
               </section>
 
               {(hosts.data?.hosts.length ?? 0) > 0 && <HostTiles hosts={hosts.data?.hosts ?? []} />}
@@ -67,6 +67,25 @@ export function OverviewPage() {
         }
       </Await>
     </>
+  );
+}
+
+/** From the overview straight to the hosts whose name has a text; the list of hosts has a search box of its own. */
+function FindHost() {
+  const { t } = useI18n();
+  return (
+    <form
+      className="search"
+      role="search"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const q = String(new FormData(e.currentTarget).get("q") ?? "").trim();
+        location.hash = hostsAddress({ q, filter: "", sort: "name", label: "" });
+      }}
+    >
+      <IconSearch />
+      <input type="search" name="q" placeholder={t("overview.findHost")} aria-label={t("overview.findHost")} />
+    </form>
   );
 }
 
@@ -95,11 +114,11 @@ function FixFirst({ o }: { o: Overview }) {
           {list.map((c: FailingControl) => (
             <li key={`${c.profile}/${c.id}`}>
               <div className="fixlist-main">
-                <div className="fixlist-title">
-                  <span className="mono id">{c.id}</span> {ctitle(c, lang)}
-                </div>
-                <div className="muted small">
-                  <Severity value={c.severity} /> · {t("overview.onHosts", c.hosts)}
+                <div className="fixlist-title">{ctitle(c, lang)}</div>
+                <div className="facts">
+                  <span className="id">{c.id}</span>
+                  <Severity value={c.severity} />
+                  <span>{t("overview.onHosts", c.hosts)}</span>
                 </div>
               </div>
               {(c.gain ?? 0) > 0 && <span className="gain">{t("overview.gain", { n: points(c.gain ?? 0) })}</span>}
@@ -124,15 +143,14 @@ function points(g: number): string {
   return g >= 0.1 ? g.toFixed(1) : g >= 0.01 ? g.toFixed(2) : "<0.01";
 }
 
-type Change = { key: string; kind: "regressed" | "fixed" | "stale"; at: string; hostId: number; host: string; what: string; status?: RegressedControl["status"] };
+type Change = { key: string; kind: "regressed" | "fixed" | "stale"; at: string; hostId: number; host: string; what: string; id?: string; status?: RegressedControl["status"] };
 
 /** What changed lately, newest first: controls that got worse or were fixed, and hosts that stopped reporting. */
 function Changes({ o, silent: stale }: { o: Overview; silent: HostSummary[] }) {
   const { t, lang } = useI18n();
   const now = useNow();
   const control = (kind: "regressed" | "fixed") => (r: RegressedControl): Change => ({
-    key: `${kind}/${r.hostId}/${r.profile}/${r.id}`, kind, at: r.receivedAt, hostId: r.hostId, host: r.host, what: `${r.id} ${ctitle(r, lang)}`,
-    status: kind === "regressed" && r.status === "ERROR" ? r.status : undefined, // worse because the check could not run, not because it failed
+    key: `${kind}/${r.hostId}/${r.profile}/${r.id}`, kind, at: r.receivedAt, hostId: r.hostId, host: r.host, what: ctitle(r, lang), id: r.id, status: r.status,
   });
   const silent = stale.map((h): Change => ({
       key: `stale/${h.id}`, kind: "stale", at: h.lastScanAt, hostId: h.id, host: h.name,
@@ -155,12 +173,18 @@ function Changes({ o, silent: stale }: { o: Overview; silent: HostSummary[] }) {
         <ul className="changes">
           {all.map((c) => (
             <li key={c.key}>
-              <span className={`kind kind-${c.kind}`}>{t(`change.${c.kind}`)}</span>
+              {c.status ? <StatusSign status={c.status} /> : <span className="silent" aria-hidden="true" />}
               <span className="changes-what">
-                <a href={`#/hosts/${c.hostId}`}>{c.host}</a> · {c.what} {c.status && <StatusBadge status={c.status} />}
+                <a className="hostname" href={`#/hosts/${c.hostId}`}>
+                  {c.host}
+                </a>{" "}
+                {c.what} {c.id && <span className="id">{c.id}</span>}
               </span>
               {/* a silent host says how long already */}
-              <span className="muted small">{c.kind === "stale" ? "" : ago(c.at, now, t)}</span>
+              <span className="muted small">
+                {t(`change.${c.kind}`)}
+                {c.kind !== "stale" && ` · ${ago(c.at, now, t)}`}
+              </span>
             </li>
           ))}
         </ul>
@@ -184,7 +208,7 @@ function HostTiles({ hosts }: { hosts: HostSummary[] }) {
           <li key={h.id}>
             <a className="tile" href={`#/hosts/${h.id}`}>
               <span className="tile-name">{h.name}</span>
-              <ScorePill score={h.score} />
+              <Score score={h.score} />
               <span className="muted small">{h.stale ? t("stale") : ago(h.lastScanAt, now, t)}</span>
             </a>
           </li>
@@ -212,20 +236,21 @@ function Standards() {
           const partial = !!p.standardControls && !!p.controls && p.controls < p.standardControls;
           return (
             <li key={p.id}>
-              <button className={`standard${shown ? " on" : ""}`} aria-pressed={shown} onClick={() => select(p.id)}>
+              <button className="standard" aria-pressed={shown} onClick={() => select(p.id)}>
                 <span className="standard-head">
-                  <span className="mono">{p.id}</span>
-                  {shown && <span className="tag tag-shown">{t("standard.shown")}</span>}
+                  <span>{p.id}</span>
+                  {shown && <Tag>{t("standard.shown")}</Tag>}
                 </span>
                 <span className="standard-title small">{(lang === "ko" && p.titleKo) || p.title || p.id}</span>
                 <span className="standard-score">
-                  <ScorePill score={p.fleet.score} />
+                  <Score score={p.fleet.score} />
                   <span className="muted small">{t("standard.failing", { failing: p.fleet.failing, hosts: p.fleet.hosts })}</span>
                 </span>
                 <StatusBar counts={p.fleet.counts} />
                 <span className="muted small">
                   {p.standardControls ? t("standard.coverage", { n: p.controls ?? 0, total: p.standardControls }) : t("standard.controls", { n: p.controls ?? 0 })}
-                  {partial && <span className="tag tag-partial">{t("standard.partial")}</span>}
+                  {partial && " "}
+                  {partial && <Tag>{t("standard.partial")}</Tag>}
                 </span>
               </button>
             </li>
@@ -255,7 +280,7 @@ function TrendCard() {
         </div>
         <div className="segmented" role="group" aria-label={t("overview.trend")}>
           {[7, 30, 90].map((d) => (
-            <button key={d} className={days === d ? "on" : ""} aria-pressed={days === d} onClick={() => setDays(d)}>
+            <button key={d} aria-pressed={days === d} onClick={() => setDays(d)}>
               {t("trend.days", { n: d })}
             </button>
           ))}

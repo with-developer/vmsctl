@@ -8,7 +8,7 @@ import { WAIVER_TABS, actorName, parseWaiversView, replacement, waiversAddress, 
 import { useSession } from "../lib/session";
 import type { Waiver, WaiverList } from "../lib/types";
 import { addDays, utcDay } from "../lib/waiver";
-import { Avatar, Await, Empty, PageHeader, Severity, Skeleton, StatusBadge } from "../components/ui";
+import { Await, Empty, PageHeader, Severity, Skeleton, StatusLabel, Tag } from "../components/ui";
 import { Done, WaiverForm } from "../components/serverWaiver";
 import { DEFAULT_DAYS, WaiverPanel } from "../components/waiver";
 
@@ -47,52 +47,54 @@ export function WaiversPage() {
   return (
     <>
       <PageHeader title={t("waivers.title")} subtitle={t("waivers.subtitle")} />
-      <div className="toolbar">
-        <div className="segmented wrap" role="group" aria-label={t("filter.show")}>
-          {TABS.map((tab) => (
-            <button key={tab} className={view.tab === tab ? "on" : ""} aria-pressed={view.tab === tab} onClick={() => choose({ tab })}>
-              {t(`waivers.tab.${tab}`)} {count(tab) !== null && <span className="count">{count(tab)}</span>}
-            </button>
-          ))}
-        </div>
-        {view.batch && (
-          <button className="chip-label active" onClick={() => choose({ batch: "" })} title={t("waivers.clear")}>
-            {t("waivers.batchFilter", { batch: view.batch })} ×
-          </button>
-        )}
-        {view.host > 0 && (
-          <button className="chip-label active" onClick={() => choose({ host: 0 })} title={t("waivers.clear")}>
-            {hostName} ×
-          </button>
-        )}
-      </div>
       {done && <Done key={done.n}>{done.text}</Done>}
-      <Await state={state} skeleton={<div className="card"><Skeleton height={220} /></div>}>
-        {(d) => (
-          <section className="card flush" aria-labelledby="waivers-list">
-            <h2 id="waivers-list" className="sr-only">
-              {t(`waivers.tab.${view.tab}`)}
-            </h2>
-            <p className="muted small waivers-help">{t(`waivers.help.${view.tab}`)}</p>
-            {d.waivers.length === 0 ? (
-              <Empty>
-                {t(none && !view.batch && !view.host ? "waivers.noneYet" : "waivers.none")}{" "}
-                {none && !view.batch && !view.host && t(session.canWaive ? "waivers.howAdmin" : "waivers.howToken")}
-              </Empty>
-            ) : (
-              <ul className="waivers">
-                {d.waivers.map((w) => (
-                  <WaiverItem key={w.id} w={w} may={session.canWaive === true} onBatch={(batch) => choose({ batch })} onDone={finish} onStale={state.reload} />
-                ))}
-              </ul>
-            )}
-            <div className="tablefoot">
-              <span className="muted small">{t("waivers.showing", { n: d.waivers.length, total: d.total })}</span>
-              {d.waivers.length < d.total && <button onClick={() => setPages((p) => p + 1)}>{t("hosts.more")}</button>}
-            </div>
-          </section>
-        )}
-      </Await>
+      <section className="card flush" aria-labelledby="waivers-list">
+        <div className="toolbar">
+          <div className="segmented" role="group" aria-label={t("filter.show")}>
+            {TABS.map((tab) => (
+              <button key={tab} aria-pressed={view.tab === tab} onClick={() => choose({ tab })}>
+                {t(`waivers.tab.${tab}`)} {count(tab) !== null && <span className="count">{count(tab)}</span>}
+              </button>
+            ))}
+          </div>
+          {view.batch && (
+            <button className="tag" onClick={() => choose({ batch: "" })} title={t("waivers.clear")}>
+              {t("waivers.batchFilter", { batch: view.batch })} ×
+            </button>
+          )}
+          {view.host > 0 && (
+            <button className="tag" onClick={() => choose({ host: 0 })} title={t("waivers.clear")}>
+              {hostName} ×
+            </button>
+          )}
+        </div>
+        <h2 id="waivers-list" className="sr-only">
+          {t(`waivers.tab.${view.tab}`)}
+        </h2>
+        <Await state={state} skeleton={<div className="pad"><Skeleton height={220} /></div>}>
+          {(d) => (
+            <>
+              <p className="card-note">{t(`waivers.help.${view.tab}`)}</p>
+              {d.waivers.length === 0 ? (
+                <Empty>
+                  {t(none && !view.batch && !view.host ? "waivers.noneYet" : "waivers.none")}{" "}
+                  {none && !view.batch && !view.host && t(session.canWaive ? "waivers.howAdmin" : "waivers.howToken")}
+                </Empty>
+              ) : (
+                <ul className="waivers">
+                  {d.waivers.map((w) => (
+                    <WaiverItem key={w.id} w={w} may={session.canWaive === true} onBatch={(batch) => choose({ batch })} onDone={finish} onStale={state.reload} />
+                  ))}
+                </ul>
+              )}
+              <div className="tablefoot">
+                <span>{t("waivers.showing", { n: d.waivers.length, total: d.total })}</span>
+                {d.waivers.length < d.total && <button onClick={() => setPages((p) => p + 1)}>{t("hosts.more")}</button>}
+              </div>
+            </>
+          )}
+        </Await>
+      </section>
     </>
   );
 }
@@ -128,17 +130,15 @@ function WaiverItem({ w, may, onBatch, onDone, onStale }: { w: Waiver; may: bool
     <li>
       <div className="waiver-item">
         <div className="waiver-what">
-          <a href={controlAddress(w.profile, w.control)}>
-            <span className="mono id">{w.control}</span> {ctitle(w, lang)}
-          </a>{" "}
+          <a href={controlAddress(w.profile, w.control)}>{ctitle(w, lang)}</a>
+          <span className="id">{w.control}</span>
           {w.severity && <Severity value={w.severity} />}
-          <span className="muted small mono">{w.profile}</span>
+          <span className="muted small">{w.profile}</span>
         </div>
         <div className="waiver-asset">
-          <Avatar name={w.asset.name} size={24} />
           {/* a waiver that ended can be of a host that was deleted since */}
           {inForce ? <a href={`#/hosts/${w.asset.id}`}>{w.asset.name}</a> : <span>{w.asset.name}</span>}
-          {w.asset.kind === "image" && <span className="chip-label">{t("host.image")}</span>}
+          {w.asset.kind === "image" && <Tag>{t("host.image")}</Tag>}
         </div>
         <p className="waiver-reason">{w.reason}</p>
         <p className="muted small">
@@ -159,10 +159,10 @@ function WaiverItem({ w, may, onBatch, onDone, onStale }: { w: Waiver; may: bool
         {w.state === "stale" && <p className="small">{w.waivable && w.waivable.revision !== w.revision ? t("waivers.staleRevision", { old: w.revision, new: w.waivable.revision }) : t("waivers.staleWhy", { old: w.revision })}</p>}
         {w.state === "active" && !w.applies && <p className="small">{t("waivers.idle")}</p>}
         <div className="waiver-state">
-          {w.applies ? <StatusBadge status="WAIVED" /> : <span className="chip-label">{t(`waivers.state.${w.state}`)}</span>}
+          {w.applies ? <StatusLabel status="WAIVED" /> : <Tag>{t(`waivers.state.${w.state}`)}</Tag>}
           {w.hostStatus && (
             <span className="muted small">
-              {t("swaiver.hostReported")} <StatusBadge status={w.hostStatus} />
+              {t("swaiver.hostReported")} <StatusLabel status={w.hostStatus} />
             </span>
           )}
         </div>

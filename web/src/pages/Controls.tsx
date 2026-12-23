@@ -4,8 +4,7 @@ import { useAsync } from "../lib/hooks";
 import { useI18n } from "../lib/i18n";
 import { compareControls, controlAddress, controlsAddress, ctitle, filterChoices, localized, matchesControl, parseControlsView } from "../lib/format";
 import { lastListAddress, useListAddress } from "../lib/listAddress";
-import { Avatar, Await, ControlFilters, Empty, ImagesOnly, Inline, NoResults, PageHeader, useNoResults, Severity, Skeleton, StatusBadge, StatusBar } from "../components/ui";
-import { IconSearch } from "../components/icons";
+import { Await, ControlFilters, ControlsHeader, Empty, ImagesOnly, Inline, NoResults, SearchBox, Severity, Skeleton, StatusBar, StatusChips, StatusSign, Tag, useNoResults } from "../components/ui";
 import { STATUSES, type ControlHost, type ControlInfo, type Status } from "../lib/types";
 import { ruleScan, useCheckRules } from "./Host";
 import { WaiverPanel } from "../components/waiver";
@@ -52,41 +51,39 @@ export function ControlsPage() {
   );
   return (
     <>
-      <PageHeader title={t("controls.title")} subtitle={t("controls.subtitle")} />
-      <div className="toolbar">
-        <label className="search">
-          <IconSearch />
-          <input type="search" placeholder={t("controls.search")} aria-label={t("controls.search")} value={q} onChange={(e) => setQ(e.target.value)} />
-        </label>
-        <div className="segmented" role="group" aria-label={t("filter.show")}>
-          <button className={!failing ? "on" : ""} aria-pressed={!failing} onClick={() => setFailing(false)}>
-            {t("hosts.all")}
-          </button>
-          <button className={failing ? "on" : ""} aria-pressed={failing} onClick={() => setFailing(true)}>
-            {t("controls.failingOnly")}
-          </button>
+      <ControlsHeader view="controls" subtitle={t("controls.subtitle")} />
+      <section className="card flush" aria-label={t("controls.view.controls")}>
+        <div className="toolbar">
+          <SearchBox label={t("controls.search")} value={q} onChange={setQ} />
+          <div className="segmented" role="group" aria-label={t("filter.show")}>
+            <button aria-pressed={!failing} onClick={() => setFailing(false)}>
+              {t("filter.all")}
+            </button>
+            <button aria-pressed={failing} onClick={() => setFailing(true)}>
+              {t("controls.failingOnly")}
+            </button>
+          </div>
+          <ControlFilters {...choices} severity={shownSeverity} area={shownArea} onSeverity={setSeverity} onArea={setArea} />
         </div>
-        <ControlFilters className="toolbar-selects" {...choices} severity={shownSeverity} area={shownArea} onSeverity={setSeverity} onArea={setArea} />
-      </div>
-      <Await state={state} skeleton={<div className="card"><Skeleton height={260} /></div>}>
-        {() =>
-          nothing ? (
-            <NoResults />
-          ) : state.data?.controls.length === 0 && imagesOnly(list, selected) ? (
-            // no host result of the profile now, not only when the profile list (reloaded every few minutes) was fetched
-            <Empty>
-              <ImagesOnly text={t("controls.imagesOnly")} />
-            </Empty>
-          ) : rows.length === 0 ? (
-            <Empty>{t("controls.noMatch")}</Empty>
-          ) : (
-            <section className="card flush">
+        <Await state={state} skeleton={<div className="pad"><Skeleton height={260} /></div>}>
+          {() =>
+            nothing ? (
+              <NoResults />
+            ) : state.data?.controls.length === 0 && imagesOnly(list, selected) ? (
+              // no host result of the profile now, not only when the profile list (reloaded every few minutes) was fetched
+              <Empty>
+                <ImagesOnly text={t("controls.imagesOnly")} />
+              </Empty>
+            ) : rows.length === 0 ? (
+              <Empty>{t("controls.noMatch")}</Empty>
+            ) : (
               <div className="table-wrap">
                 <table className="controltable">
                   <thead>
                     <tr>
                       <th>ID</th>
                       <th>{t("controls.title")}</th>
+                      <th>{t("filter.severity")}</th>
                       <th>{t("controls.hosts")}</th>
                       <th className="num">{t("status.FAIL")}</th>
                     </tr>
@@ -94,30 +91,31 @@ export function ControlsPage() {
                   <tbody>
                     {rows.map((c) => (
                       <tr key={`${c.profile}/${c.id}`} className="clickable" onClick={() => (location.hash = controlAddress(c.profile, c.id))}>
-                        <td className="mono id">
-                          <a href={controlAddress(c.profile, c.id)} onClick={(e) => e.stopPropagation()}>
-                            {c.id}
+                        <td className="id">{c.id}</td>
+                        <td>
+                          <a className="hostname" href={controlAddress(c.profile, c.id)} onClick={(e) => e.stopPropagation()}>
+                            {ctitle(c, lang)}
                           </a>
                         </td>
                         <td>
-                          {ctitle(c, lang)} <Severity value={c.severity} />
+                          <Severity value={c.severity} />
                         </td>
                         <td className="bar-cell">
                           <StatusBar counts={c.counts} thin />
                         </td>
                         <td className="num">
-                          {c.counts.FAIL ? <strong className="c-FAIL">{c.counts.FAIL}</strong> : <span className="muted">0</span>}
-                          <span className="phone-label muted small"> {t("status.FAIL")}</span>
+                          <span className="phone-label muted small">{t("status.FAIL")} </span>
+                          {c.counts.FAIL ? <strong>{c.counts.FAIL}</strong> : <span className="muted">0</span>}
                         </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-            </section>
-          )
-        }
-      </Await>
+            )
+          }
+        </Await>
+      </section>
     </>
   );
 }
@@ -127,19 +125,19 @@ function CheckCards({ profile, id, info, scanId, fails }: { profile: string; id:
   return useCheckRules(profile, id, info, scanId).map((ch) => (
     <section className="card" key={ch.id}>
       <h2>
-        <span className="mono">{ch.id}</span> {ctitle(ch, lang)}
+        {ctitle(ch, lang)} <span className="id">{ch.id}</span>
         {fails?.[ch.id] ? <span className="muted small"> · {t("controls.failsOn", fails[ch.id])}</span> : null}
       </h2>
       {[
-        ["controls.what", localized(lang, ch.description, ch.descriptionKo), ""],
-        ["controls.why", localized(lang, ch.rationale, ch.rationaleKo), ""],
-        ["controls.fix", localized(lang, ch.remediation, ch.remediationKo), " remedy"],
+        ["controls.what", localized(lang, ch.description, ch.descriptionKo), "prose"],
+        ["controls.why", localized(lang, ch.rationale, ch.rationaleKo), "prose"],
+        ["controls.fix", localized(lang, ch.remediation, ch.remediationKo), "prose remedy"],
       ].map(
         ([key, text, cls]) =>
           text && (
             <Fragment key={key}>
               <h3>{t(key as "controls.what")}</h3>
-              <p className={`prose${cls}`}><Inline text={text} /></p>
+              <p className={cls}><Inline text={text} /></p>
             </Fragment>
           ),
       )}
@@ -223,7 +221,7 @@ export function ControlPage({ profile, id }: { profile: string; id: string }) {
               <header className="card">
                 <div className="titlebar">
                   <h1>
-                    <span className="mono">{c.id}</span> {ctitle({ title: c.title, titleKo: c.titleKo ?? info?.titleKo }, lang)}
+                    <span className="id">{c.id}</span> {ctitle({ title: c.title, titleKo: c.titleKo ?? info?.titleKo }, lang)}
                   </h1>
                   <Severity value={c.severity} />
                 </div>
@@ -240,8 +238,9 @@ export function ControlPage({ profile, id }: { profile: string; id: string }) {
               <CheckCards profile={c.profile} id={c.id} info={info} scanId={ruleScan(c.hosts)} fails={c.checkFails} />
 
               <section className="card flush">
-                <div className="toolbar pad">
-                  <strong>{t("controls.onHosts")}</strong>
+                <div className="toolbar">
+                  <h2>{t("controls.onHosts")}</h2>
+                  <StatusChips statuses={STATUSES.filter((s) => (c.counts[s] ?? 0) > 0)} counts={c.counts} shown={shown} onToggle={toggle} />
                   {session.canWaive && waivable.length > 0 && !waiving && (
                     <button className="compact" ref={openServer} onClick={() => open("server")}>
                       {t("swaiver.open")}
@@ -252,13 +251,6 @@ export function ControlPage({ profile, id }: { profile: string; id: string }) {
                       {t("waiver.openFailing")}
                     </button>
                   )}
-                  <div className="chips" role="group" aria-label={t("filter.show")}>
-                    {STATUSES.filter((s) => (c.counts[s] ?? 0) > 0).map((s) => (
-                      <button key={s} className={`chip s-${s} ${shown.has(s) ? "on" : ""}`} aria-pressed={shown.has(s)} onClick={() => toggle(s)}>
-                        {t(`status.${s}`)} <span className="count">{c.counts[s]}</span>
-                      </button>
-                    ))}
-                  </div>
                 </div>
                 {waiving === "yaml" && (
                   <div className="pad">
@@ -299,19 +291,17 @@ export function ControlPage({ profile, id }: { profile: string; id: string }) {
                   <ul className="hostlist">
                     {hosts.map((h) => (
                       <li key={h.hostId}>
+                        <StatusSign status={h.status} />
                         <a className="hostname" href={`#/hosts/${h.hostId}`}>
-                          <Avatar name={h.host} size={28} /> {h.host}
+                          {h.host}
                         </a>
-                        {h.stale && <span className="badge s-MANUAL">{t("stale")}</span>}
+                        {h.stale && <Tag>{t("stale")}</Tag>}
                         {h.status === "WAIVED" && (
                           <span className="waived-by muted small">
                             <WaiverSource waiver={h.waiver} />
                             {h.waiver?.source === "server" && <span>{t("swaiver.brief", { reason: h.waiver.reason ?? "", expires: h.waiver.expires ?? "", who: actorName(h.waiver.createdBy, t) })}</span>}
                           </span>
                         )}
-                        <span className="push">
-                          <StatusBadge status={h.status} />
-                        </span>
                       </li>
                     ))}
                   </ul>
