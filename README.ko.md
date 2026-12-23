@@ -1,4 +1,4 @@
-<!-- translated from README.md @ 82a07ae -->
+<!-- translated from README.md @ 4e9b53a -->
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-dark.svg">
@@ -150,7 +150,7 @@ Debian 12 컨테이너에 `PermitRootLogin yes`와 inetd telnet 서비스를 넣
 
 | 방법 | |
 |---|---|
-| `install.sh` | 위의 방법. 리눅스 amd64와 arm64. SHA-256을, `cosign`이 있으면 Sigstore 서명까지 확인합니다 |
+| `install.sh` | 위의 방법. 리눅스 amd64와 arm64. SHA-256을, `cosign`(v2.4.2 이상)이 있으면 Sigstore 서명까지 확인합니다 |
 | `.deb`, `.rpm` | 모든 [릴리스](https://github.com/with-developer/vmsctl/releases)에 SBOM, 빌드 출처 증명(`gh attestation verify FILE -R with-developer/vmsctl`)과 함께 있습니다 |
 | 컨테이너 | `docker run --rm -v /:/host:ro ghcr.io/with-developer/vmsctl:1.0.0 scan --root /host` ([docs/container.ko.md](docs/container.ko.md)) |
 | Go | `go install github.com/with-developer/vmsctl/cmd/vmsctl@latest` (Go 1.26 이상. 이렇게 만든 바이너리의 서버에는 대시보드가 없습니다) |

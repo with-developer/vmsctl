@@ -61,6 +61,30 @@ grep -q 'does not match its SHA-256' "$tmp/tamper.log" || {
 	fail "install.sh refused the tampered archive for another reason than its SHA-256"
 }
 [ ! -e "$tmp/bin2/vmsctl" ] || fail "install.sh left a tampered binary behind"
+# A signature that cosign does not verify is refused, whatever cosign it is; one too old to read it is named as the reason.
+mkdir "$tmp/signed" "$tmp/fake"
+cp "$dist/checksums.txt" "$dist/vmsctl_${version#v}_linux_$arch.tar.gz" "$tmp/signed/"
+echo '{}' >"$tmp/signed/checksums.txt.sigstore.json"
+cat >"$tmp/fake/cosign" <<'EOF'
+#!/bin/sh
+[ "$1" = version ] || exit 1
+printf 'cosign: A tool for signing\n\nGitVersion:    %s\nGoVersion:     go1.99.0\n' "$FAKE_COSIGN"
+EOF
+chmod 0755 "$tmp/fake/cosign"
+for v in v1.13.6 v2.0.0 v2.4.1 2.4.1 v2.4.2 v2.10.0 v3.0.1 v10.0.0 v0.0.0-20261201120000-abcdef123456 devel ''; do
+	case $v in
+	v1.* | v2.0.* | *2.4.1*) want='is too old to read this signature' ;;
+	*) want='the signature of checksums.txt does not verify; not installing' ;;
+	esac
+	if FAKE_COSIGN=$v PATH="$tmp/fake:$PATH" VMSCTL_DOWNLOAD_URL="file://$tmp/signed" sh "$root/install.sh" -v "$version" -b "$tmp/bin4" 2>"$tmp/cosign.log"; then
+		fail "install.sh installed what cosign '$v' did not verify"
+	fi
+	grep -qF "$want" "$tmp/cosign.log" || {
+		cat "$tmp/cosign.log" >&2
+		fail "install.sh did not say '$want' with cosign '$v'"
+	}
+	[ ! -e "$tmp/bin4" ] || fail "install.sh left something behind with cosign '$v'"
+done
 # A directory it cannot write to is refused before anything is downloaded (as root every directory is writable).
 if [ "$(id -u)" != 0 ]; then
 	mkdir "$tmp/readonly" && chmod 0555 "$tmp/readonly"

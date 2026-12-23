@@ -126,7 +126,7 @@ release:
     ## Verify
 
     `checksums.txt` has the SHA-256 of every file here and is signed with Sigstore by this
-    repository's release workflow:
+    repository's release workflow (cosign v2.4.2 or later reads the signature):
 
     ```sh
     cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json \

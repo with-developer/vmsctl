@@ -5,8 +5,9 @@
 #   sh install.sh -v v0.1.0 -b "$HOME/.local/bin"
 #
 # The archive must match its SHA-256 in the release's checksums.txt. When
-# cosign is installed, the signature of checksums.txt is verified first: it
-# must have been signed by this repository's release workflow for that tag.
+# cosign (v2.4.2 or later) is installed, the signature of checksums.txt is
+# verified first: it must have been signed by this repository's release
+# workflow for that tag.
 set -eu
 
 repo=with-developer/vmsctl
@@ -65,6 +66,18 @@ sha256() {
 	else
 		fail "sha256sum or shasum is required to verify the download"
 	fi
+}
+
+# old_cosign prints the version of cosign when it is older than v2.4.2, the first that reads the signature bundle of the
+# releases without being told its format. It prints nothing for a later version, and for anything but a plain
+# release number (a build of a branch can say v0.0.0 and a date).
+old_cosign() {
+	cosign version 2>&1 | awk '$1 == "GitVersion:" && $2 ~ /^v?[0-9]+[.][0-9]+[.][0-9]+$/ {
+		v = $2
+		sub(/^v/, "", v)
+		split(v, n, /[.]/)
+		if (n[1] * 1000000 + n[2] * 1000 + n[3] < 2004002) print "v" n[1] "." n[2] "." n[3]
+	}' || true
 }
 
 if [ -z "$version" ]; then
@@ -128,11 +141,13 @@ if command -v cosign >/dev/null 2>&1; then
 		--certificate-identity "https://github.com/$repo/.github/workflows/release.yml@refs/tags/$version" \
 		--certificate-oidc-issuer https://token.actions.githubusercontent.com >"$tmp/cosign.log" 2>&1 || {
 		cat "$tmp/cosign.log" >&2
+		old=$(old_cosign)
+		[ -z "$old" ] || fail "cosign $old is too old to read this signature, so checksums.txt is not verified; not installing (upgrade cosign to v2.4.2 or later and run this again)"
 		fail "the signature of checksums.txt does not verify; not installing"
 	}
 	say "verified the signature of checksums.txt"
 else
-	say "cosign not found: checking the SHA-256 only (install cosign to also verify the signature)"
+	say "cosign not found: checking the SHA-256 only (install cosign v2.4.2 or later to also verify the signature)"
 fi
 
 want=$(awk -v f="$archive" '$2 == f { print $1 }' "$tmp/checksums.txt")

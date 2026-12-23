@@ -152,7 +152,7 @@ on request (it dials out). How it works: [docs/fleet.md](docs/fleet.md).
 
 | How | |
 |---|---|
-| `install.sh` | Shown above. Linux amd64 and arm64; verifies the SHA-256 and, when `cosign` is installed, the Sigstore signature |
+| `install.sh` | Shown above. Linux amd64 and arm64; verifies the SHA-256 and, when `cosign` (v2.4.2 or later) is installed, the Sigstore signature |
 | `.deb`, `.rpm` | On every [release](https://github.com/with-developer/vmsctl/releases), with SBOMs and build provenance (`gh attestation verify FILE -R with-developer/vmsctl`) |
 | Container | `docker run --rm -v /:/host:ro ghcr.io/with-developer/vmsctl:1.0.0 scan --root /host` ([docs/container.md](docs/container.md)) |
 | Go | `go install github.com/with-developer/vmsctl/cmd/vmsctl@latest` (Go 1.26+; the server then has no dashboard) |
