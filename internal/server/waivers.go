@@ -247,6 +247,7 @@ func dayOf(at string) string { return at[:min(len(at), len(time.DateOnly))] }
 // queryer is a database, a connection or a transaction.
 type queryer interface {
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
 // waiverFields are the columns readWaiver reads, of the waivers row w.

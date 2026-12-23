@@ -122,33 +122,14 @@ func (w *factsWriter) write(ctx context.Context, scanRow int64, f *scanFacts) er
 }
 
 // factsMatch reports whether the facts and the packs stored for a scan are what its document says. A scan whose document
-// was not read for them yet has to have none.
-func (s *Store) factsMatch(ctx context.Context, scanRow int64, res *engine.Result) (bool, error) {
-	before, err := s.factsTodo(ctx, scanRow)
-	if err != nil {
+// was not read for them yet has to have none. q is one snapshot of the database: another process can store the facts meanwhile.
+func factsMatch(ctx context.Context, q queryer, scanRow int64, res *engine.Result) (bool, error) {
+	var todo bool
+	if err := q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM scan_facts_todo WHERE scan_row = ?)`, scanRow).Scan(&todo); err != nil {
 		return false, err
 	}
-	ok, err := s.factsAre(ctx, scanRow, res, before)
-	if err != nil || ok || !before {
-		return ok, err
-	}
-	// Another process can have read the document and stored the facts since the first look: they are all there then.
-	if after, err := s.factsTodo(ctx, scanRow); err != nil || after {
-		return false, err
-	}
-	return s.factsAre(ctx, scanRow, res, false)
-}
-
-// factsTodo reports whether the document of a scan was not read for its facts yet.
-func (s *Store) factsTodo(ctx context.Context, scanRow int64) (todo bool, err error) {
-	err = s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM scan_facts_todo WHERE scan_row = ?)`, scanRow).Scan(&todo)
-	return todo, err
-}
-
-// factsAre reports whether the facts and the packs stored for a scan are those of its document, or with todo none.
-func (s *Store) factsAre(ctx context.Context, scanRow int64, res *engine.Result, todo bool) (bool, error) {
 	var packs string
-	if err := s.db.QueryRowContext(ctx, `SELECT packs FROM scans WHERE id = ?`, scanRow).Scan(&packs); err != nil {
+	if err := q.QueryRowContext(ctx, `SELECT packs FROM scans WHERE id = ?`, scanRow).Scan(&packs); err != nil {
 		return false, err
 	}
 	want, wantPacks := factsOf(res), packsJSON(res.Scan.Packs)
@@ -163,7 +144,7 @@ func (s *Store) factsAre(ctx context.Context, scanRow int64, res *engine.Result,
 	}
 	// A value of another type, which only an edit by hand leaves, reads as -1: a difference, not an error.
 	profiles := map[string]profileFact{}
-	ps, err := s.db.QueryContext(ctx, `SELECT profile, iif(typeof(revision) = 'integer', revision, -1), digest, typeof(profile) = 'text' AND typeof(digest) IN ('text', 'null')
+	ps, err := q.QueryContext(ctx, `SELECT profile, iif(typeof(revision) = 'integer', revision, -1), digest, typeof(profile) = 'text' AND typeof(digest) IN ('text', 'null')
 		FROM scan_profiles WHERE scan_row = ?`, scanRow)
 	if err != nil {
 		return false, err
@@ -182,7 +163,7 @@ func (s *Store) factsAre(ctx context.Context, scanRow int64, res *engine.Result,
 		return false, err
 	}
 	errorChecks := map[controlKey]sql.NullInt64{}
-	cs, err := s.db.QueryContext(ctx, `SELECT profile, control_id, iif(typeof(error_check) IN ('integer', 'null'), error_check, -1) FROM scan_controls WHERE scan_row = ? AND error_check IS NOT 0`, scanRow)
+	cs, err := q.QueryContext(ctx, `SELECT profile, control_id, iif(typeof(error_check) IN ('integer', 'null'), error_check, -1) FROM scan_controls WHERE scan_row = ? AND error_check IS NOT 0`, scanRow)
 	if err != nil {
 		return false, err
 	}

@@ -579,8 +579,12 @@ const maxStoredDoc = 64 << 20
 
 // ScanDoc returns the document of a scan exactly as it was received.
 func (s *Store) ScanDoc(ctx context.Context, id int64) ([]byte, error) {
+	return scanDoc(ctx, s.db, id)
+}
+
+func scanDoc(ctx context.Context, q queryer, id int64) ([]byte, error) {
 	var gz []byte
-	err := s.db.QueryRowContext(ctx, `SELECT doc FROM scans WHERE id = ?`, id).Scan(&gz)
+	err := q.QueryRowContext(ctx, `SELECT doc FROM scans WHERE id = ?`, id).Scan(&gz)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}

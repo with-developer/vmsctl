@@ -5,8 +5,10 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -147,5 +149,158 @@ func TestDeleteHostLetsAReinstalledMachineStartAgain(t *testing.T) {
 	}
 	if _, _, err := f.store.VerifyAudit(ctx); err != nil {
 		t.Errorf("audit chain: %v", err)
+	}
+}
+
+// hookContext calls hook at the at-th look at its Done channel. database/sql looks at it before and during every query,
+// so counting at up from 1 reaches every moment between two queries of what runs with it.
+type hookContext struct {
+	context.Context
+	mu        sync.Mutex
+	looks, at int
+	hook      func()
+}
+
+func (c *hookContext) Done() <-chan struct{} {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.looks++; c.looks == c.at {
+		c.hook()
+	}
+	return c.Context.Done()
+}
+
+// stop ends the counting and reports whether the hook was called.
+func (c *hookContext) stop() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	called := c.at <= c.looks
+	c.at = -1
+	return called
+}
+
+// A host deleted and a result received while verify runs, at any moment of it, are no error and no finding, and the rest
+// is checked: the damaged document after them is still reported.
+func TestVerifyWhileScansComeAndGo(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "s.db")
+	store, err := OpenStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	f := storeFixture(store)
+	ingest := token(t, store, ScopeIngest, "")
+	ro, err := OpenStoreReadOnly(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ro.Close()
+
+	called := true
+	at := 1
+	for ; called; at += 5 { // every query looks more often than that
+		if at > 5000 {
+			t.Fatal("verify never ends")
+		}
+		addHost(t, f, ingest, "stays")
+		goes := addHost(t, f, ingest, "goes")
+		damaged := addHost(t, f, ingest, "damaged")
+		setDoc(t, store, "damaged", []byte("damaged"))
+		id := int64(count(t, store, `SELECT id FROM scans WHERE host_row = `+itoa(damaged)))
+		ctx := &hookContext{Context: t.Context(), at: at, hook: func() {
+			if ok, err := store.DeleteHost(context.Background(), goes); !ok || err != nil {
+				t.Errorf("delete: %v %v", ok, err)
+			}
+			if code, out := post(t, f.srv, ingest, hostDoc(t, "comes", "first", 0)); code != 201 {
+				t.Errorf("ingest: %d %v", code, out)
+			}
+		}}
+		rep, err := ro.VerifySignatures(ctx)
+		called = ctx.stop()
+		if err != nil || len(rep.Mismatched) != 1 || rep.Mismatched[0] != id || len(rep.Derived)+len(rep.Unrecorded) != 0 || rep.Unsigned < 3 {
+			t.Errorf("changed at look %d: verify: %+v %v, want only scan %d in Mismatched", at, rep, err, id)
+		}
+		if _, err := store.db.Exec(`DELETE FROM hosts; DELETE FROM audit`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if at < 100 {
+		t.Errorf("verify looked at its context %d times only: were all its queries reached?", at)
+	}
+}
+
+// The scans of a host known without a host ID stay as they are when it starts to send one: their documents say none. Only
+// those are let through: an ID that no stored document says, another one, none after the host had one, or none from an
+// earlier host of that name is reported.
+func TestVerifyOfAHostThatGotItsIDLater(t *testing.T) {
+	const name = "late with 2 scans" // reads as the end of the audit row of a deletion
+	doc := func(id int, hostID string) []byte {
+		out := bytes.ReplaceAll(hostDoc(t, name, "late-"+strconv.Itoa(id), id), []byte(`"hostId":"id-`+name+`"`), []byte(`"hostId":"`+hostID+`"`))
+		if hostID == "" {
+			out = bytes.ReplaceAll(out, []byte(`"hostId":"",`), nil)
+		}
+		return out
+	}
+	for _, tc := range []struct {
+		name    string
+		sql     string
+		derived []int64
+	}{
+		{"as received", ``, nil},
+		{"the scans with the ID are gone", `DELETE FROM scans WHERE id IN (4, 5)`, []int64{2, 3}},
+		{"another ID", `UPDATE hosts SET host_id = 'y' WHERE id = 2`, []int64{2, 3, 4, 5}},
+		{"no ID", `UPDATE hosts SET name = 'x' WHERE id = 4; UPDATE hosts SET host_id = '' WHERE id = 2`, []int64{4, 5, 7}},
+		{"another name", `UPDATE hosts SET name = 'x' WHERE id = 2`, []int64{2, 3, 4, 5}},
+		{"other controls in a scan without the ID", `UPDATE scan_controls SET status = 'PASS' WHERE scan_row = 2`, []int64{2}},
+		{"other controls, and the scans with the ID are gone", `DELETE FROM scans WHERE id IN (4, 5); UPDATE scan_controls SET status = 'PASS' WHERE scan_row = 2`, []int64{2, 3}},
+		{"the document that says the ID is damaged", `DELETE FROM scans WHERE id = 5; UPDATE scans SET doc = x'00' WHERE id = 4`, []int64{2, 3}},
+		{"a scan with another ID moved here", `UPDATE scans SET host_row = 2 WHERE id = 6`, []int64{6}},
+		{"a later scan without an ID moved here", `UPDATE scans SET host_row = 2 WHERE id = 7`, []int64{7}},
+		{"a later scan without an ID moved here and numbered before", `PRAGMA foreign_keys = OFF; UPDATE scan_controls SET scan_row = -1 WHERE scan_row = 7; UPDATE scan_profiles SET scan_row = -1 WHERE scan_row = 7; UPDATE scans SET host_row = 2, id = -1 WHERE id = 7`, []int64{-1}},
+		{"a scan of the deleted host put back here", `UPDATE old_scans SET id = 8, host_row = 2; UPDATE old_controls SET scan_row = 8; UPDATE old_profiles SET scan_row = 8; INSERT INTO scans SELECT * FROM old_scans;
+			INSERT INTO scan_controls SELECT * FROM old_controls; INSERT INTO scan_profiles SELECT * FROM old_profiles; DELETE FROM scan_facts_todo`, []int64{8}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store, err := OpenStore(":memory:")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer store.Close()
+			f := storeFixture(store)
+			ingest := token(t, store, ScopeIngest, "")
+			send := func(id int, hostID string, minute int) {
+				t.Helper()
+				f.clock = testNow.Add(time.Duration(minute) * time.Minute)
+				store.now = func() time.Time { return f.clock }
+				if code, out := post(t, f.srv, ingest, doc(id, hostID)); code != 201 {
+					t.Fatalf("scan %d: %d %v", id, code, out)
+				}
+			}
+			exec := func(q string) {
+				t.Helper()
+				if _, err := store.db.Exec(q); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// Host 1 is deleted, and host 2 gets its ID with scan 4, when the server's clock was set back.
+			send(1, "", 20)
+			exec(`CREATE TEMP TABLE old_scans AS SELECT * FROM scans; CREATE TEMP TABLE old_controls AS SELECT * FROM scan_controls; CREATE TEMP TABLE old_profiles AS SELECT * FROM scan_profiles`)
+			deleteHost(t, store, 1)
+			send(2, "", 21)
+			send(3, "", 22)
+			send(4, "x", 11)
+			send(5, "x", 12)
+			// Two more hosts sent results under the same name, which the server refuses while it knows host 2 by it.
+			exec(`UPDATE hosts SET name = 'hidden-2' WHERE id = 2`)
+			send(6, "other", 13)
+			exec(`UPDATE hosts SET name = 'hidden-3' WHERE id = 3`)
+			send(7, "", 14)
+			exec(`UPDATE hosts SET name = '` + name + `' WHERE id IN (2, 3)`)
+			exec(tc.sql)
+			rep, err := store.VerifySignatures(t.Context())
+			if err != nil || !slices.Equal(rep.Derived, tc.derived) || len(rep.Unrecorded) != 0 {
+				t.Errorf("verify: %+v %v, want %v in Derived", rep, err, tc.derived)
+			}
+		})
 	}
 }
