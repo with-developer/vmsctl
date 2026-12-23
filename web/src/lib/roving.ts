@@ -15,30 +15,32 @@ export interface KeyPress {
 
 /**
  * Where a key moves the focus in a grid of rows × cols that keeps one tab stop (a roving tabindex, as the WAI-ARIA grid and tabs
- * patterns do): the arrows one step, Home and End to the ends of the row, with Ctrl (Cmd) to the first and the last place of the
- * grid. wrap makes the arrows go round at the ends (tabs), otherwise they stop there (a grid). null: the key is not a move, the
+ * patterns do): the arrows one step, Home and End to the ends of the row (of the column in a grid of one: a list), with Ctrl (Cmd) to
+ * the first and the last place of the grid. wrap makes the arrows go round at the ends (tabs), otherwise they stop there (a grid). null: the key is not a move, the
  * browser keeps it, as it does an arrow with a modifier (Alt+Left and Cmd+Left are the browser's back).
  */
 export function rovingMove(press: KeyPress, at: Place, rows: number, cols: number, opts: { wrap?: boolean } = {}): Place | null {
   if (rows <= 0 || cols <= 0 || press.altKey || press.shiftKey) return null;
   const ctrl = !!(press.ctrlKey || press.metaKey);
+  const list = cols === 1 && rows > 1;
   const key = press.key;
   if (ctrl && key.startsWith("Arrow")) return null;
   const step = (v: number, by: number, n: number) => (opts.wrap ? (v + by + n) % n : Math.min(n - 1, Math.max(0, v + by)));
   switch (key) {
+    // and a single column (a list) has no left and right
     case "ArrowRight":
-      return { row: at.row, col: step(at.col, 1, cols) };
+      return list ? null : { row: at.row, col: step(at.col, 1, cols) };
     case "ArrowLeft":
-      return { row: at.row, col: step(at.col, -1, cols) };
+      return list ? null : { row: at.row, col: step(at.col, -1, cols) };
     // a single row (tabs) has no up and down: the page keeps them to scroll
     case "ArrowDown":
       return rows > 1 ? { row: step(at.row, 1, rows), col: at.col } : null;
     case "ArrowUp":
       return rows > 1 ? { row: step(at.row, -1, rows), col: at.col } : null;
     case "Home":
-      return ctrl ? { row: 0, col: 0 } : { row: at.row, col: 0 };
+      return ctrl || list ? { row: 0, col: 0 } : { row: at.row, col: 0 };
     case "End":
-      return ctrl ? { row: rows - 1, col: cols - 1 } : { row: at.row, col: cols - 1 };
+      return ctrl || list ? { row: rows - 1, col: cols - 1 } : { row: at.row, col: cols - 1 };
     default:
       return null;
   }

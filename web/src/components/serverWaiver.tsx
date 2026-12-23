@@ -154,6 +154,25 @@ export function WaiverForm({ title, help, reason: first = "", expires: firstDay,
   );
 }
 
+/** Ends a waiver of the server, or every one in force that was made with it: batch is how many those are, 0 for this one alone. */
+export function Revoke({ id, control, host, batch = 0, onDone, onStale, onClose }: { id: number; control: string; host: string; batch?: number; onDone: (text: string) => void; onStale: () => void; onClose: () => void }) {
+  const { t } = useI18n();
+  return (
+    <WaiverForm
+      title={batch ? t("waivers.revokeBatchTitle", batch) : t("waivers.revokeTitle", { control, host })}
+      help={<p>{t(batch ? "waivers.revokeBatchHelp" : "waivers.revokeHelp")}</p>}
+      day={false}
+      submit={batch ? t("waivers.revokeBatch", batch) : t("waivers.revoke")}
+      onSubmit={async (reason) => {
+        const { waivers } = await api.revokeWaiver(id, reason, batch > 0);
+        onDone(batch ? t("waivers.revokedMany", waivers.length) : t("waivers.revoked", { control, host }));
+      }}
+      onStale={onStale}
+      onClose={onClose}
+    />
+  );
+}
+
 /**
  * "Waive on the server": accepts a control on one or several hosts (or one image), all of them or none. The hosts, and the profile revision each
  * one's result was shown with, are those of the page when the form was opened: a result that came since makes the server refuse, so that

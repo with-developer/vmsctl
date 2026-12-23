@@ -66,7 +66,7 @@ export interface Diff {
 // The stored result document: only the parts the dashboard shows. Every string is host text.
 export interface Evidence { key: string; text: string; source?: string }
 export interface DocCheck { ref: string; id?: string; title: string; titleKo?: string; status: Status; reason?: string; reasonKo?: string; remediation?: string; remediationKo?: string; evidence?: Evidence[]; evidenceOmitted?: number }
-export interface DocControl { profile: string; id: string; reason?: string; checks: string[]; waiver?: { reason: string; expires: string } }
+export interface DocControl { profile: string; id: string; status?: Status; reason?: string; checks: string[]; waiver?: { reason: string; expires: string } }
 /** A profile the scan used, as the result names it (internal/engine ProfileInfo): a control waiver names its revision, and a pack's its digest. */
 export interface DocProfile { id: string; revision: number; digest?: string; title?: string }
 export interface ScanDoc { profiles?: DocProfile[]; controls: DocControl[]; checks: DocCheck[] }

@@ -15,12 +15,12 @@ has the API only and says so at `/`. Sign in with a read token (`vmsctl server t
 api`, with the `--db` of the server): the dashboard shows the fleet overview (pass rate and how many results have each status, hosts with a failing control and hosts that
 stopped reporting, each a link to their list, the pass rate over time, which opens to 7, 30 or 90 days with a mark under each day controls got worse or were fixed, what to fix first with the hosts that fail it and what each fix adds to the pass rate, what just got worse, was fixed or went silent, the twelve hosts with the lowest pass rate with their results by area, and, when the hosts are scanned with several standards, the pass rate of each, a click away from showing its numbers on every page), the host list (search, filters,
 sorting, CSV export, and for each host its operating system, labels, a trend line of its latest scans and whether
-its agent is connected), a remediation page (the failing controls in the order to fix them; for the chosen one, how to fix it, its checks that fail on the most of those hosts first, and the hosts that fail it, the longest failing first, each with the checks that fail there and its evidence; a CSV export of the whole plan, a row per control and host), a list of controls (filters for severity and the standard's area; and for each one what it checks, why it matters, how to fix it and the hosts that fail it), a matrix of every control on every host (the same filters, also for its CSV export), and for each host what got worse or was fixed since its previous scan (a click opens the control), its controls grouped by area (accounts, files, services, patches, logs) with the evidence of every check, its history, a
+its agent is connected), a remediation page (the failing controls in the order to fix them; for the chosen one, how to fix it, its checks that fail on the most of those hosts first, and the hosts that fail it, the longest failing first, each with the checks that fail there and its evidence; a CSV export of the whole plan, a row per control and host), a list of controls (filters for severity and the standard's area; and for each one what it checks, why it matters, how to fix it and the hosts that fail it), a matrix of every control on every host (the same filters, also for its CSV export), and for each host its controls, those that failed first, with filters for the status and the area (accounts, files, services, patches, logs), and the chosen one beside the list: how it was in the previous scan, the evidence of every check and how to fix it; what got worse or was fixed since its previous scan (a click opens the control), its history, a
 comparison of any scan with the one before, and a comparison with another host (one built from the same image, say), and the
 [waivers kept by the server](#waivers-kept-by-the-server): those in force, ending soon, out of date and over. An `admin` token makes, replaces and revokes them there. It is available in English and Korean and follows the
 system's light or dark theme. Everything a host sent is shown as text. The filters of the host, control and
 image lists and of the matrix are in the address: a link shares a filtered list, and both the browser's back button and the back link of a
-detail page return to it.
+detail page return to it. The address of a host's page has the control you open, so a link leads to one finding on one host.
 
 ## Try it without any host
 
@@ -356,7 +356,7 @@ vmsctl server waiver revoke --db server.db 12 --reason "Fixed in the new image"
 control that is *Failed* (`FAIL`) or *Manual check* (`MANUAL`) on a host's page and click *Waive on the server*, or do it on the control's page for several hosts at
 once: you choose the hosts, and the waivers are made for all of them or for none. The *Waivers* page lists the waivers in force, those
 ending within 14 days, those out of date (`stale`) and those that ended or were revoked. There you replace a waiver (another last day or
-reason, or the same for the profile revision the host scans with now), revoke it, or revoke every waiver made with it. When a result, or a
+reason, or the same for the profile revision the host scans with now), revoke it (also on the host's page), or revoke every waiver made with it. When a result, or a
 waiver, changed since the page was loaded, the server refuses, nothing is saved, and the page asks you to reload and look again. Every
 read token sees the page and where a *Waived* (`WAIVED`) comes from (the host's file or the server, with the reason, the last day and who made it);
 only an `admin` sees the buttons that change something, and the server checks each request. A waiver in force can also be written out as an entry

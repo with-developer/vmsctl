@@ -3,8 +3,9 @@ import { api, problemText } from "../lib/api";
 import { useAsync, useNow } from "../lib/hooks";
 import { useI18n } from "../lib/i18n";
 import { ago, controlAddress, ctitle, filterChoices, localized, matchesControl } from "../lib/format";
+import { controlKey, hostAddress } from "../lib/hostView";
 import { Await, ControlFilters, ControlsHeader, Empty, ExportLink, ImagesOnly, Inline, NoResults, SearchBox, Severity, Skeleton, StatusSign, Tag, useNoResults } from "../components/ui";
-import { ControlDetail, ruleScan, useCheckRules } from "./Host";
+import { ControlDetail, ruleScan, useCheckRules } from "../components/checks";
 import { STALE_DAYS } from "./Overview";
 import { imagesOnly, useProfile } from "../lib/profile";
 import type { CheckInfo, ControlHost, ControlInfo, ControlSummary, ScanDoc } from "../lib/types";
@@ -199,7 +200,7 @@ function FixHost({ host: h, profile, id, now, info }: { host: ControlHost; profi
     <li className={open ? "open" : ""}>
       <div className="fixhost-row">
         <StatusSign status={h.status} />
-        <a className="hostname" href={`#/hosts/${h.hostId}`}>
+        <a className="hostname" href={hostAddress(h.hostId, { control: controlKey({ profile, id }) })}>
           {h.host}
         </a>
         {h.stale && <Tag>{t("stale")}</Tag>}

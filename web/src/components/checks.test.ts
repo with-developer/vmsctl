@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { fixFor, ofProfiles, packCheckIDs, ruleScan } from "./Host";
-import type { ControlChange, ControlHost, ControlInfo, Diff, DocCheck, ScanDoc } from "../lib/types";
+import { checkOrder, controlReason, fixFor, packCheckIDs, ruleScan } from "./checks";
+import type { ControlHost, ControlInfo, DocCheck, ScanDoc } from "../lib/types";
 
 const check = (id: string, status: DocCheck["status"], remediation = "the scan's own fix"): DocCheck => ({ ref: id, id, title: id, status, remediation });
 const info: ControlInfo = { checks: [{ id: "ssh.permit-root-login", title: "t", description: "", rationale: "", remediation: "the rule's fix", remediationKo: "규칙의 조치" }] };
@@ -60,16 +60,26 @@ describe("ruleScan", () => {
   });
 });
 
-describe("ofProfiles", () => {
-  it("keeps the changes of the profiles the page shows, in every list", () => {
-    const change = (profile: string, id: string): ControlChange => ({ profile, id, title: id, severity: "high", old: "PASS", new: "FAIL", checks: [] });
-    const d: Diff = {
-      old: { file: "a", scanned: "" }, new: { file: "b", scanned: "" }, notes: ["n"],
-      regressed: [change("kisa-2026", "U-01"), change("stig-ubuntu2204", "V-1")], fixed: [change("stig-ubuntu2204", "V-2")],
-      changed: [], added: [change("kisa-2026", "U-02")], removed: [change("essentials", "ES-01")], unchanged: 7,
-    };
-    const mine = ofProfiles(d, [{ profile: "kisa-2026" }]);
-    expect([mine.regressed, mine.fixed, mine.added, mine.removed].map((l) => l.map((c) => c.id))).toEqual([["U-01"], [], ["U-02"], []]);
-    expect(mine.notes).toEqual(["n"]);
+describe("controlReason", () => {
+  const dc = (reason: string, waiver?: { reason: string; expires: string }) => ({ profile: "p", id: "U-01", checks: [], reason, waiver });
+  const checks = [{ ref: "accounts.review#1a2b", id: "accounts.review" }, { ref: "files.review" }];
+  it("leaves out what only repeats the checks or the waiver", () => {
+    expect(controlReason(dc("accounts.review: Look at each account.; files.review: Look at each file."), checks)).toBe("");
+    expect(controlReason(dc("files.review: Look at each file."), checks)).toBe("");
+    expect(controlReason(dc("waived: legacy", { reason: "legacy", expires: "2027-03-31" }), checks)).toBe("");
+  });
+  it("keeps what nothing else says", () => {
+    expect(controlReason(dc("Review the patch policy."), [])).toBe("Review the patch policy.");
+    expect(controlReason(dc("this profile is for ubuntu-22.04; the host is Debian 12"), checks)).toBe("this profile is for ubuntu-22.04; the host is Debian 12");
+    expect(controlReason(undefined, [])).toBe("");
+  });
+});
+
+describe("checkOrder", () => {
+  it("puts the checks that need something first, the worst first, and the others apart", () => {
+    const checks = (["PASS", "MANUAL", "FAIL", "NOT_APPLICABLE", "ERROR", "FAIL", "WAIVED"] as const).map((status, n) => ({ status, n }));
+    const { open, rest } = checkOrder(checks);
+    expect(open.map((c) => c.n)).toEqual([2, 5, 4, 1]);
+    expect(rest.map((c) => c.n)).toEqual([6, 0, 3]);
   });
 });

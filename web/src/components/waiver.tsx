@@ -2,6 +2,7 @@ import { useId, useMemo, useState } from "react";
 import { useNow } from "../lib/hooks";
 import { useI18n } from "../lib/i18n";
 import { addDays, utcDay, waiverYaml, type WaiverHost } from "../lib/waiver";
+import { CopyButton } from "./ui";
 
 /** How long a new waiver lasts unless the operator picks another day. */
 export const DEFAULT_DAYS = 90;
@@ -77,20 +78,4 @@ export function WaiverPanel({ profile, control, hosts, missing = [], capped = 0,
       {capped > 0 && <p className="muted small">{t("waiver.capped", capped)}</p>}
     </section>
   );
-}
-
-function CopyButton({ text, label }: { text: string; label: string }) {
-  const { t } = useI18n();
-  const [done, setDone] = useState(false);
-  const copy = () => {
-    // The clipboard is not there on plain http or without permission: the text is selectable anyway.
-    navigator.clipboard?.writeText(text).then(
-      () => {
-        setDone(true);
-        setTimeout(() => setDone(false), 1500);
-      },
-      () => {},
-    );
-  };
-  return <button onClick={copy}>{done ? t("copied") : label}</button>;
 }

@@ -55,6 +55,9 @@ They are in [`src/components/ui.tsx`](src/components/ui.tsx). Use one before wri
 | A trend | `Spark` for the line alone, beside text that says its first and last value; `TrendChart` for the chart with axes, which a button opens |
 | A severity, a pass rate | `Severity`, `Score` |
 | A word about a host or a waiver | `Tag` |
+| A list and the details of one | `.split`: `.split-list` and `.split-detail`, see [below](#the-page-of-a-host) |
+| What the checks of a control observed, and the fix | `ControlDetail` ([`checks.tsx`](src/components/checks.tsx)); a fix that a scan reported is marked so and has no copy button |
+| A text to copy | `CopyButton`; `Inline` shows the commands in a rule's text, `plainText` is what is copied |
 | The tools of a list | `.toolbar` at the top of its panel: `SearchBox`, the filters with their names (`SelectField`, `ControlFilters`, `.segmented`), the order, and `ExportLink` at the right end |
 | The heading of a page | `PageHeader`; `ControlsHeader` for the three views of the controls |
 | Loading, an error, nothing to show | `Await`, `Empty`, `NoResults` |
@@ -69,6 +72,22 @@ A filter with a count of 0 is faint, and can still be pressed. A button is outli
 It answers, from the top, how the hosts are, what to fix first and what changed, and which hosts need it most. The first two fit
 a screen of 1440 × 900. It shows the first of each and links to the page that has all of them. One request brings
 everything but the trend, which takes the server longer and is asked for after it; a new number goes into that answer.
+
+## The page of a host
+
+It answers how the host is, what is wrong with it and how to fix that. An image has the same page.
+
+- **The head** is the name with the pass rate and the one before, then what the latest result says of the host in one line, and the
+  actions at the right. What is seldom looked at (IDs, keys, versions, digests) is folded.
+- **Three tabs:** the controls, what changed since the previous scan, and the history. The comparison with another host takes their
+  place while it is open. The tab, the open control and what is compared are in the address. A tab and a comparison are steps
+  for the back button; going through the controls is not.
+- **The controls** are a list beside the details of one, the first to begin with. The details stay in view as the list scrolls, and
+  scroll by themselves when they are longer than the window. Up to 760 px the details open under their row, and none is open at first.
+- **The list is by status, then severity:** what to fix is together at the top. By area, the failures were spread over the whole list
+  (on a host of the demo the 13th and last came in row 23 rather than 13), so the area is a filter.
+- **By the keyboard** the list is one stop: the arrows, Home and End go through it, Tab goes on to the details.
+- Evidence of more than nine lines shows eight, and the checks that need nothing are folded below those that do.
 
 ## The frame
 

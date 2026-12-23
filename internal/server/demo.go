@@ -244,6 +244,7 @@ func demoControls(content *engine.Content, profile *engine.Profile, h demoHost, 
 	for _, ctl := range profile.Controls {
 		cr := engine.ControlResult{Profile: profile.ID, ID: ctl.ID, Title: ctl.Title, TitleKo: ctl.TitleKo, Severity: ctl.Severity, Checks: []string{}}
 		worst := engine.StatusNotApplicable
+		var reasons []string
 		mixed := false // some checks are automated, some ask for a person
 		for _, id := range ctl.Checks {
 			if c := content.Checks[id]; c != nil && c.Manual != nil {
@@ -278,13 +279,16 @@ func demoControls(content *engine.Content, profile *engine.Profile, h demoHost, 
 				cres.RemediationKo = truncate(strings.TrimSpace(check.RemediationKo), maxRemediationKo)
 			}
 			res.Checks = append(res.Checks, cres)
+			if st == engine.StatusManual {
+				reasons = append(reasons, id+": "+cres.Reason)
+			}
 			if rank(st) > rank(worst) {
 				worst = st
 			}
 		}
 		cr.Status = worst
 		if worst == engine.StatusManual {
-			cr.Reason = "Review the listed facts."
+			cr.Reason = truncate(strings.Join(reasons, "; "), maxText) // the engine says it so: the reasons of its manual checks in one line
 		}
 		counts[worst]++
 		res.Controls = append(res.Controls, cr)

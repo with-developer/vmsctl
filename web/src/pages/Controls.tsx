@@ -3,10 +3,11 @@ import { api, problemText } from "../lib/api";
 import { useAsync } from "../lib/hooks";
 import { useI18n } from "../lib/i18n";
 import { compareControls, controlAddress, controlsAddress, ctitle, filterChoices, localized, matchesControl, parseControlsView } from "../lib/format";
+import { controlKey, hostAddress } from "../lib/hostView";
 import { lastListAddress, useListAddress } from "../lib/listAddress";
 import { Await, ControlFilters, ControlsHeader, Empty, ImagesOnly, Inline, NoResults, SearchBox, Severity, Skeleton, StatusBar, StatusChips, StatusSign, Tag, useNoResults } from "../components/ui";
 import { STATUSES, type ControlHost, type ControlInfo, type Status } from "../lib/types";
-import { ruleScan, useCheckRules } from "./Host";
+import { ruleScan, useCheckRules } from "../components/checks";
 import { WaiverPanel } from "../components/waiver";
 import { Done, WaiveOnServer, WaiverSource, useOpener } from "../components/serverWaiver";
 import { actorName, waivableHosts, waiversAddress } from "../lib/serverWaiver";
@@ -292,7 +293,7 @@ export function ControlPage({ profile, id }: { profile: string; id: string }) {
                     {hosts.map((h) => (
                       <li key={h.hostId}>
                         <StatusSign status={h.status} />
-                        <a className="hostname" href={`#/hosts/${h.hostId}`}>
+                        <a className="hostname" href={hostAddress(h.hostId, { control: controlKey(c) })}>
                           {h.host}
                         </a>
                         {h.stale && <Tag>{t("stale")}</Tag>}
