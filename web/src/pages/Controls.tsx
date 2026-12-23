@@ -82,7 +82,7 @@ export function ControlsPage() {
           ) : (
             <section className="card flush">
               <div className="table-wrap">
-                <table>
+                <table className="controltable">
                   <thead>
                     <tr>
                       <th>ID</th>
@@ -105,7 +105,10 @@ export function ControlsPage() {
                         <td className="bar-cell">
                           <StatusBar counts={c.counts} thin />
                         </td>
-                        <td className="num">{c.counts.FAIL ? <strong className="c-FAIL">{c.counts.FAIL}</strong> : <span className="muted">0</span>}</td>
+                        <td className="num">
+                          {c.counts.FAIL ? <strong className="c-FAIL">{c.counts.FAIL}</strong> : <span className="muted">0</span>}
+                          <span className="phone-label muted small"> {t("status.FAIL")}</span>
+                        </td>
                       </tr>
                     ))}
                   </tbody>

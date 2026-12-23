@@ -224,55 +224,57 @@ function Heatmap({ matrix, filters }: { matrix: Matrix; filters: Filters }) {
       </div>
       {columns.length > 0 && (
         <div className="matrix-scroll">
-          <table
-            ref={table}
-            className="matrix"
-            role="grid"
-            aria-label={t("matrix.title")}
-            onMouseOver={(e) => showTip(e.target)}
-            onMouseLeave={() => setTip(null)}
-            onClick={(e) => open(e.target)}
-            onKeyDown={keyDown}
-            onFocus={focused}
-            onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setTip(null)}
-          >
-            <thead>
-              <tr role="row">
-                <th className="corner" role="columnheader" tabIndex={stop(0, 0)}>
-                  <span className="sr-only">{t("hosts.name")}</span>
-                </th>
-                {columns.map(({ c }, k) => (
-                  <th key={`${c.profile}/${c.id}`} className="col" role="columnheader">
-                    <a href={controlAddress(c.profile, c.id)} title={ctitle(c, lang)} tabIndex={stop(0, k + 1)}>
-                      <span>{c.id}</span>
-                    </a>
+          <div className="matrix-wide">
+            <table
+              ref={table}
+              className="matrix"
+              role="grid"
+              aria-label={t("matrix.title")}
+              onMouseOver={(e) => showTip(e.target)}
+              onMouseLeave={() => setTip(null)}
+              onClick={(e) => open(e.target)}
+              onKeyDown={keyDown}
+              onFocus={focused}
+              onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setTip(null)}
+            >
+              <thead>
+                <tr role="row">
+                  <th className="corner" role="columnheader" tabIndex={stop(0, 0)}>
+                    <span className="sr-only">{t("hosts.name")}</span>
                   </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {hosts.map((h, r) => (
-                <tr key={h.id} role="row">
-                  <th className="rowhead" role="rowheader">
-                    <a href={`#/hosts/${h.id}`} onClick={(e) => e.stopPropagation()} tabIndex={stop(r + 1, 0)}>
-                      {h.name}
-                    </a>
-                  </th>
-                  {columns.map(({ c, i }, k) => (
-                    <td
-                      key={i}
-                      data-r={r}
-                      data-c={i}
-                      className={`cell m-${h.statuses[i]}`}
-                      role="gridcell"
-                      tabIndex={stop(r + 1, k + 1)}
-                      aria-label={`${h.name}, ${c.id}, ${cellText(h, i)}`}
-                    />
+                  {columns.map(({ c }, k) => (
+                    <th key={`${c.profile}/${c.id}`} className="col" role="columnheader">
+                      <a href={controlAddress(c.profile, c.id)} title={ctitle(c, lang)} tabIndex={stop(0, k + 1)}>
+                        <span>{c.id}</span>
+                      </a>
+                    </th>
                   ))}
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {hosts.map((h, r) => (
+                  <tr key={h.id} role="row">
+                    <th className="rowhead" role="rowheader">
+                      <a href={`#/hosts/${h.id}`} onClick={(e) => e.stopPropagation()} tabIndex={stop(r + 1, 0)}>
+                        {h.name}
+                      </a>
+                    </th>
+                    {columns.map(({ c, i }, k) => (
+                      <td
+                        key={i}
+                        data-r={r}
+                        data-c={i}
+                        className={`cell m-${h.statuses[i]}`}
+                        role="gridcell"
+                        tabIndex={stop(r + 1, k + 1)}
+                        aria-label={`${h.name}, ${c.id}, ${cellText(h, i)}`}
+                      />
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
       {columns.length === 0 ? (
