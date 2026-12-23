@@ -109,6 +109,13 @@ API with an `admin` token, or on the server's command line; followed by the webh
 Fixes: a sysctl parameter that `systemd-sysctl` and `sysctl --system` set differently on a mounted root is left undecided,
 and `vmsctl report` shows how to fix a failed check.
 
+## v1.2.1
+
+Fixes: `vmsctl server verify` no longer stops, or reports results as changed, when results come and go while it runs, when
+a host starts to send a host ID, or when a stored document was emptied; a prune that stops half way records what it
+deleted; `install.sh` says which cosign it needs when an old one cannot read the signature; and the Action's description
+is short enough for the GitHub Marketplace.
+
 ## Next
 
 - The dashboard: a review of every page, then either step-by-step fixes or a redesign (#520).
