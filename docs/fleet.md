@@ -602,7 +602,9 @@ refused, and the answer says so. Delete the old host (and everything received fr
 backup first) and the machine can start again under the same name. Deletions are audited, and the host's
 [waivers](#waivers-kept-by-the-server) are revoked: they do not pass to the new host. The number a host
 is listed with is never given to another host, and the number of a stored result (`GET /api/v1/scans/ID`) never to
-another result, not even after the host is deleted.
+another result, not even after the host is deleted. Only restoring a backup, such as the one from before an upgrade,
+undoes that: the numbers given out since the backup was made can be given out again, and a saved link or a script that
+has one may then mean another host or result.
 
 ## Tokens
 
