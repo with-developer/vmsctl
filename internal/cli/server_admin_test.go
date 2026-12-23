@@ -3,11 +3,13 @@ package cli
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/with-developer/vmsctl/internal/server"
@@ -120,6 +122,11 @@ func TestServerAdministration(t *testing.T) {
 	// Nothing older than a long time is deleted, and the latest scan of a host is always kept.
 	if code, out, _ := srv("prune", "--older-than", "1h"); code != ExitOK || !strings.Contains(out, "0 scans deleted") {
 		t.Errorf("prune: %d %q", code, out)
+	}
+
+	// A retention that is refused deletes nothing, and says nothing of scans.
+	if code, out, errOut := srv("prune", "--older-than", "0s"); code != ExitError || out != "" || !strings.Contains(errOut, "longer than zero") {
+		t.Errorf("prune with no retention: %d %q %q", code, out, errOut)
 	}
 
 	// A host is deleted only when asked twice (--yes), and its results go with it.
@@ -237,5 +244,99 @@ func TestServerSignedResultsAndResetKey(t *testing.T) {
 	}
 	if code, _, _ := srv("host", "reset-key", "99", "--key", newPub); code == ExitOK {
 		t.Error("the key of an unknown host was reset")
+	}
+}
+
+// checkContext calls check every time something asks whether it ended, until stop: the driver does so from goroutines too,
+// which can come late.
+type checkContext struct {
+	context.Context
+	mu    sync.Mutex
+	check func()
+}
+
+func (c *checkContext) checked() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.check != nil {
+		c.check()
+	}
+}
+
+func (c *checkContext) stop() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.check = nil
+}
+
+func (c *checkContext) Done() <-chan struct{} { c.checked(); return c.Context.Done() }
+func (c *checkContext) Err() error            { c.checked(); return c.Context.Err() }
+
+// A prune that is interrupted or fails after its first batch says how many scans are gone, and ends with the exit code of
+// what stopped it.
+func TestServerPruneThatStopsSaysWhatItDeleted(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		interrupt bool
+		code      int
+		stderr    string
+	}{
+		{"interrupted", true, ExitInterrupted, "vmsctl: interrupted"},
+		{"failed", false, ExitError, "no more"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "server.db")
+			schemaDB(t, path, latestSchema(t))
+			db, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(5000)")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			// Old scans of the host of schemaDB, more than one batch of them.
+			const old = 1000
+			if _, err := db.Exec(`WITH RECURSIVE n(i) AS (SELECT 2 UNION ALL SELECT i + 1 FROM n WHERE i <= ?)
+				INSERT INTO scans (id, host_row, received_at, scan_id, started_at, schema_version, tool_version, digest, doc)
+				SELECT i, 1, '2026-01-01T00:00:00Z', 'old-' || i, '2026-01-01T00:00:00Z', 1, 'x', 'x', x'' FROM n`, old); err != nil {
+				t.Fatal(err)
+			}
+			left := func() int {
+				var n int
+				if err := db.QueryRow(`SELECT count(*) FROM scans WHERE id > 1`).Scan(&n); err != nil {
+					t.Error(err)
+				}
+				return n
+			}
+			parent, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			ctx := &checkContext{Context: parent}
+			if tc.interrupt {
+				ctx.check = func() { // often: the audit table has few rows, the scans many
+					var batches int
+					if parent.Err() != nil {
+						return
+					}
+					if err := db.QueryRow(`SELECT count(*) FROM audit WHERE action = 'prune'`).Scan(&batches); err != nil {
+						t.Error(err)
+					} else if batches > 0 {
+						cancel()
+					}
+				}
+			} else if _, err := db.Exec(`CREATE TRIGGER stop BEFORE DELETE ON scans WHEN (SELECT count(*) FROM audit WHERE action = 'prune') = 1
+				BEGIN SELECT RAISE(ABORT, 'no more'); END`); err != nil {
+				t.Fatal(err)
+			}
+			code, out, errOut := run(ctx, t, "server", "--db", path, "prune", "--older-than", "1h")
+			ctx.stop()
+			gone := old - left()
+			if gone == 0 || gone == old {
+				t.Fatalf("%d of %d scans are gone: the prune did not stop half way (%d %q %q)", gone, old, code, out, errOut)
+			}
+			if code != tc.code || !strings.Contains(errOut, tc.stderr) {
+				t.Errorf("exit code %d, want %d: %q", code, tc.code, errOut)
+			}
+			if want := fmt.Sprintf("%d scans deleted before it stopped\n", gone); out != want {
+				t.Errorf("said %q, want %q", out, want)
+			}
+		})
 	}
 }

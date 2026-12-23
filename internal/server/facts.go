@@ -281,7 +281,7 @@ func readSomeFacts(ctx context.Context, conn *sql.Conn, batch int) ([]readScan, 
 		workers.Go(func() {
 			for d := range docs {
 				sc := readScan{id: d.id}
-				if doc, err := expandDoc(d.gz); err == nil {
+				if doc, err := expandDoc(d.gz, maxStoredDoc); err == nil {
 					if res, err := output.ReadResult(bytes.NewReader(doc)); err == nil {
 						sc.facts, sc.packs = factsOf(res), packsJSON(res.Scan.Packs)
 					}

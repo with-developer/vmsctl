@@ -40,6 +40,8 @@ var migrationFS embed.FS
 type Store struct {
 	db  *sql.DB
 	now func() time.Time
+	// maxDoc is maxStoredDoc; a test lowers it.
+	maxDoc int64
 	// schema and known are the database's schema version and the latest this vmsctl knows, set by OpenStoreReadOnly.
 	schema, known int
 	// made is true when OpenStore made the database: the file held none yet.
@@ -118,7 +120,7 @@ func openStore(path string, mayMake bool, last int, opts ...OpenOption) (*Store,
 	// One writer at a time is what SQLite gives; one connection keeps it simple and
 	// makes an in-memory database one database.
 	db.SetMaxOpenConns(1)
-	s := &Store{db: db, now: time.Now}
+	s := &Store{db: db, now: time.Now, maxDoc: maxStoredDoc}
 	ctx := context.Background()
 	// A database a newer vmsctl migrated is refused before anything is written (#479): this vmsctl does not know its
 	// tables, constraints or triggers, so it must not serve or change it, as happens after going back to an earlier
@@ -186,7 +188,7 @@ func OpenStoreReadOnly(path string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	s := &Store{db: db, now: time.Now}
+	s := &Store{db: db, now: time.Now, maxDoc: maxStoredDoc}
 	have, known, err := s.checkSchema(context.Background(), false)
 	if err != nil {
 		_ = db.Close()

@@ -369,7 +369,7 @@ func (s *Store) VerifySignatures(ctx context.Context) (SignatureReport, error) {
 		if err != nil {
 			return rep, fmt.Errorf("scan %d: %w", r.id, err)
 		}
-		doc, err := expandDoc(gz)
+		doc, err := expandDoc(gz, s.maxDoc)
 		if err != nil { // the database gave what it holds: an error here is about that
 			rep.Mismatched = append(rep.Mismatched, r.id)
 			continue
