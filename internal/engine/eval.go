@@ -78,15 +78,16 @@ func errorOutcome(format string, args ...any) outcome {
 // collectors, and the fields a collector could not determine, are CEL
 // unknowns. partial also binds the facts of incomplete collectors.
 type bindings struct {
-	strict, partial               cel.PartialActivation
-	strictUnknown, partialUnknown []*cel.AttributePatternType
-	failed, incomplete            []string // collectors
-	unknownFields, partialFields  []string // collector.field
+	strict, partial              cel.PartialActivation
+	strictUnknown                []*cel.AttributePatternType // of strict
+	failed, incomplete           []string                    // collectors
+	unknownFields, partialFields []string                    // collector.field
 }
 
 func (e *evalEnv) bind(cc *compiledCheck, params map[string]any) (*bindings, error) {
 	b := &bindings{}
 	strictVars, partialVars := map[string]any{}, map[string]any{}
+	var strict, partial [][]string // the paths that are unknown: a variable, then the qualifiers of a field
 	for name, v := range params {
 		strictVars["params."+name] = v
 		partialVars["params."+name] = v
@@ -95,8 +96,8 @@ func (e *evalEnv) bind(cc *compiledCheck, params map[string]any) (*bindings, err
 		c := e.collected[name]
 		if c == nil || !c.ok() {
 			b.failed = append(b.failed, name)
-			b.strictUnknown = append(b.strictUnknown, cel.AttributePattern(name))
-			b.partialUnknown = append(b.partialUnknown, cel.AttributePattern(name))
+			strict = append(strict, []string{name})
+			partial = append(partial, []string{name})
 			continue
 		}
 		partialVars[name] = c.facts.Value
@@ -104,43 +105,59 @@ func (e *evalEnv) bind(cc *compiledCheck, params map[string]any) (*bindings, err
 			strictVars[name] = c.facts.Value
 		} else {
 			b.incomplete = append(b.incomplete, name)
-			b.strictUnknown = append(b.strictUnknown, cel.AttributePattern(name))
+			strict = append(strict, []string{name})
 		}
 		for _, field := range c.facts.Unknown {
-			pat := fieldPattern(c.facts.Value, name, field)
-			b.strictUnknown = append(b.strictUnknown, pat)
-			b.partialUnknown = append(b.partialUnknown, pat)
+			p := fieldPath(c.facts.Value, name, field)
+			strict = append(strict, p)
+			partial = append(partial, p)
 			b.unknownFields = append(b.unknownFields, name+"."+field)
 		}
 		for _, field := range c.facts.Partial {
 			// Unknown to the strict activation only: the partial pass of a
 			// violations check sees what the field holds.
-			b.strictUnknown = append(b.strictUnknown, fieldPattern(c.facts.Value, name, field))
+			strict = append(strict, fieldPath(c.facts.Value, name, field))
 			b.partialFields = append(b.partialFields, name+"."+field)
 		}
 	}
+	b.strictUnknown = unknownPatterns(strict)
 	var err error
 	if b.strict, err = cel.PartialVars(strictVars, b.strictUnknown...); err != nil {
 		return nil, err
 	}
-	if b.partial, err = cel.PartialVars(partialVars, b.partialUnknown...); err != nil {
+	if b.partial, err = cel.PartialVars(partialVars, unknownPatterns(partial)...); err != nil {
 		return nil, err
 	}
 	return b, nil
 }
 
-// fieldPattern matches the dot-separated field of a collector variable whose
-// facts are value (fieldQualifiers: a map key is the rest of the path).
-func fieldPattern(value any, name, field string) *cel.AttributePatternType {
-	pat := cel.AttributePattern(name)
+// fieldPath is the path of the dot-separated field of a collector variable
+// whose facts are value (fieldQualifiers: a map key is the rest of the path).
+func fieldPath(value any, name, field string) []string {
 	quals, ok := fieldQualifiers(reflect.TypeOf(value).Elem(), field)
 	if !ok {
 		quals = strings.Split(field, ".") // runCollector rejects such a field; never reached
 	}
-	for _, q := range quals {
-		pat = pat.QualString(q)
+	return append([]string{name}, quals...)
+}
+
+// unknownPatterns are the patterns of the unknown paths, without a path inside
+// another: it is unknown with the other. No two of them match one read as
+// different paths, so an unknown value always says the same about what it
+// depends on. cel-go reports the first pattern that matches, in map order.
+func unknownPatterns(paths [][]string) []*cel.AttributePatternType {
+	var pats []*cel.AttributePatternType
+	for _, p := range paths {
+		if slices.ContainsFunc(paths, func(q []string) bool { return len(q) < len(p) && slices.Equal(q, p[:len(q)]) }) {
+			continue
+		}
+		pat := cel.AttributePattern(p[0])
+		for _, q := range p[1:] {
+			pat = pat.QualString(q)
+		}
+		pats = append(pats, pat)
 	}
-	return pat
+	return pats
 }
 
 // unknownReason explains an undetermined result v. It names the collectors,
@@ -159,7 +176,9 @@ func (e *evalEnv) unknownParts(b *bindings, trails map[string][][]string) []stri
 	relevant := func(name string) bool { _, ok := trails[name]; return trails == nil || ok }
 	// A field is relevant when v read it, or a part of it, or all of it (a
 	// collector marks sysctl.params.kernel.kptr_restrict unknown; a check of
-	// another parameter does not depend on it).
+	// another parameter does not depend on it). Of a collector, or a map, that
+	// is itself unknown, v does not say which part it read (unknownPatterns):
+	// every field in it is named.
 	relevantField := func(field string) bool {
 		name, rest, _ := strings.Cut(field, ".")
 		if trails == nil {
