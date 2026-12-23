@@ -294,7 +294,7 @@ func (e *Engine) checkResult(in *instance, o outcome) *CheckResult {
 		Title: c.Title, TitleKo: c.TitleKo, Severity: c.Severity,
 		Status: o.status, StatusSource: "observed", Reason: truncate(o.reason, maxReasonLen),
 		Evidence: ev, EvidenceOmitted: omitted, Coverage: o.coverage, EvidenceDigest: o.evidenceDigest,
-		shows: c.Manual != nil && c.Manual.Show != "",
+		shows: c.Manual != nil && c.Manual.Show != "", panicked: o.panicked,
 	}
 	if len(in.params) > 0 {
 		cr.Params = in.params

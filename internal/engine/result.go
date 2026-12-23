@@ -190,6 +190,8 @@ type CheckResult struct {
 
 	// shows is true for a MANUAL check with a value to show (not serialized).
 	shows bool
+	// panicked is true when the evaluation of the check panicked: no waiver covers it (not serialized).
+	panicked bool
 }
 
 // Evidence is one observation supporting a result.
