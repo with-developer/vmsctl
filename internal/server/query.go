@@ -579,15 +579,7 @@ const maxStoredDoc = 64 << 20
 
 // ScanDoc returns the document of a scan exactly as it was received.
 func (s *Store) ScanDoc(ctx context.Context, id int64) ([]byte, error) {
-	return scanDoc(ctx, s.db, id)
-}
-
-func scanDoc(ctx context.Context, q queryer, id int64) ([]byte, error) {
-	var gz []byte
-	err := q.QueryRowContext(ctx, `SELECT doc FROM scans WHERE id = ?`, id).Scan(&gz)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNotFound
-	}
+	gz, err := storedDoc(ctx, s.db, id)
 	if err != nil {
 		return nil, err
 	}
@@ -598,7 +590,17 @@ func scanDoc(ctx context.Context, q queryer, id int64) ([]byte, error) {
 	return doc, nil
 }
 
-// expandDoc is the document of a scan as it was received, from the scans table's doc column.
+// storedDoc is the scans table's doc column of a scan, for expandDoc. An error is the database's, whatever the column holds.
+func storedDoc(ctx context.Context, q queryer, id int64) ([]byte, error) {
+	var gz []byte
+	err := q.QueryRowContext(ctx, `SELECT doc FROM scans WHERE id = ?`, id).Scan(&gz)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return gz, err
+}
+
+// expandDoc is the document of a scan as it was received, from the scans table's doc column. An error is about what the column holds.
 func expandDoc(gz []byte) ([]byte, error) {
 	zr, err := gzip.NewReader(bytes.NewReader(gz))
 	if err != nil {
