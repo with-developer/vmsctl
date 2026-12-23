@@ -133,6 +133,11 @@ The dashboard redesigned page by page (#520); every address, filter and token wo
 - **The API**, additions only: `GET /api/v1/labels`; the failing hosts, the lowest hosts and the silent hosts in `GET /api/v1/overview`; the
   number of hosts and images in `GET /api/v1/profiles`.
 
+Fixes: `vmsctl server verify` compares every column taken from a result with the stored document, each host with its last result,
+reports a scan without a host, and goes on past a broken row; the GitHub Action warns when `summary` is neither `true` nor
+`false`, and nothing an input or a program prints can be a workflow command in its log; and a line break in a path no
+longer starts a line of an error message.
+
 ## Next
 
 Candidates for a later 1.x:
