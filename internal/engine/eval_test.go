@@ -330,7 +330,7 @@ func TestUnknownReasonIsStable(t *testing.T) {
 	svc := demoSvc()
 	svc.complete = false
 	svc.facts.Config["kernel.kptr_restrict"] = facts.Setting{Value: "1", Explicit: true, Source: "/etc/svc.conf:1"}
-	svc.unknown = []string{"config.kernel.kptr_restrict"}
+	svc.unknown = []string{"config.kernel.kptr_restrict", "config.permitrootlogin"}
 	c := &Check{ID: "x.kptr", Setting: &SettingSpec{Fact: `svc.config["kernel.kptr_restrict"]`, In: []string{"1"}, Absent: "fail"}}
 	first := ""
 	for i := range 500 {
