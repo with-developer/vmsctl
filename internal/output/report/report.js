@@ -370,7 +370,8 @@
     if (kind === 'host') view = hostPage(parts[1], parts[2], parts[3]);
     else if (kind === 'control') view = controlPage(parts[1], parts[2]);
     else view = overview();
-    document.getElementById('app').replaceChildren(...view);
+    // A page leaves out a part with null, as el() lets its children; replaceChildren would write it as text.
+    document.getElementById('app').replaceChildren(...view.filter((part) => part !== null));
     if (kind === 'host' && Number.isInteger(parts[3])) {
       const target = document.getElementById('c-' + parts[2] + '-' + parts[3]);
       if (target) target.scrollIntoView({block: 'start'});

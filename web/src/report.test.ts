@@ -32,7 +32,7 @@ class FakeNode {
 }
 
 interface Data {
-  profiles: { controls: unknown[] }[];
+  profiles: { controls: { titleKo?: string }[] }[];
   checks: { id: string; remediation?: string; remediationKo?: string }[];
   hosts: { name: string; checks: { c: number; s: string; o?: string }[] }[];
   strings: string[];
@@ -108,5 +108,12 @@ describe("the page of vmsctl report", () => {
     const shown = pages.flatMap((page) => ["en", "ko"].map((language) => open(page, language).textContent)).join("\n");
     expect(data.strings.filter((text) => !shown.includes(text))).toEqual([]);
     expect(shown).not.toContain("undefined");
+  });
+
+  // A control of a policy pack may have no Korean title.
+  it.each(["en", "ko"])("shows a control without a Korean title (%s)", (language) => {
+    const edited = parse();
+    for (const p of edited.profiles) for (const c of p.controls) delete c.titleKo;
+    for (const page of controlPages) expect(open(page, language, edited).children.map((e) => e.textContent)).not.toContain("null");
   });
 });

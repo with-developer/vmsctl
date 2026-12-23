@@ -127,6 +127,8 @@ details.control > p, details.control > .body { margin: 8px 14px; }
 .check-head code { font-weight: 600; }
 .reason { margin: 4px 0; }
 .waiver { margin: 4px 0; color: var(--WAIVED); }
+/* Guidance, fixes and the reasons of waivers may have several lines. */
+.reason, .remedy, .waiver, .callout li { white-space: pre-wrap; overflow-wrap: anywhere; }
 .evidence { margin: 4px 0; padding-left: 18px; }
 .evidence li { margin: 2px 0; }
 .evidence .text { white-space: pre-wrap; overflow-wrap: anywhere; }
