@@ -5,6 +5,7 @@ import { type Translate, useI18n } from "../lib/i18n";
 import { Await, ControlFilters, ControlsHeader, Empty, ExportLink, ImagesOnly, NoResults, SearchBox, Skeleton, useNoResults } from "../components/ui";
 import { imagesOnly, useProfile } from "../lib/profile";
 import { controlAddress, ctitle, filterChoices, matchesControl, matrixAddress, parseMatrixView } from "../lib/format";
+import { controlKey, hostAddress } from "../lib/hostView";
 import { useListAddress } from "../lib/listAddress";
 import { clampPlace, rovingMove, type Place } from "../lib/roving";
 import { STATUSES, type Matrix, type MatrixControl, type MatrixHost, type Status } from "../lib/types";
@@ -160,7 +161,10 @@ function Heatmap({ matrix, filters, exportCSV }: { matrix: Matrix; filters: Filt
   });
   function open(target: EventTarget): boolean {
     const cell = (target as HTMLElement).closest<HTMLElement>("td[data-r]");
-    if (cell) location.hash = `#/hosts/${hosts[Number(cell.dataset.r)].id}`;
+    if (cell) {
+      const h = hosts[Number(cell.dataset.r)], i = Number(cell.dataset.c);
+      location.hash = hostAddress(h.id, { control: h.statuses[i] === "-" ? "" : controlKey(matrix.controls[i]) }); // a host can have no result of it
+    }
     return cell !== null;
   }
   function keyDown(e: React.KeyboardEvent<HTMLTableElement>) {

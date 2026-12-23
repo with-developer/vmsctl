@@ -4,6 +4,7 @@ import { useProfile } from "../lib/profile";
 import { type Async, useAsync, useNow } from "../lib/hooks";
 import { useI18n } from "../lib/i18n";
 import { ago, AREAS, ctitle, fleetUses, hostsAddress, percent, shortDate, topThree } from "../lib/format";
+import { controlKey, hostAddress } from "../lib/hostView";
 import { Await, Empty, PageHeader, Score, Severity, Skeleton, StatusBar, StatusLegend, StatusSign, Tag } from "../components/ui";
 import { IconChevron, IconSearch } from "../components/icons";
 import { Spark, TrendChart, trendSummary } from "../components/charts";
@@ -289,17 +290,17 @@ function points(g: number): string {
   return g >= 0.1 ? g.toFixed(1) : g >= 0.01 ? g.toFixed(2) : "<0.01";
 }
 
-type Change = { key: string; at: string; hostId: number; host: string; what: string; id?: string; kind?: "regressed" | "fixed"; status?: Status };
+type Change = { key: string; at: string; href: string; host: string; what: string; id?: string; kind?: "regressed" | "fixed"; status?: Status };
 
 /** What changed lately, newest first: controls that got worse or were fixed, and hosts that stopped reporting. */
 function Changes({ o }: { o: Overview }) {
   const { t, lang } = useI18n();
   const now = useNow();
   const control = (kind: "regressed" | "fixed") => (r: RegressedControl): Change => ({
-    kind, key: `${r.status}/${r.hostId}/${r.profile}/${r.id}`, at: r.receivedAt, hostId: r.hostId, host: r.host, what: ctitle(r, lang), id: r.id, status: r.status,
+    kind, key: `${r.status}/${r.hostId}/${r.profile}/${r.id}`, at: r.receivedAt, href: hostAddress(r.hostId, { control: controlKey(r) }), host: r.host, what: ctitle(r, lang), id: r.id, status: r.status,
   });
   const silent = o.silentHosts.map((h): Change => ({
-    key: `silent/${h.id}`, at: h.lastScanAt, hostId: h.id, host: h.name, what: t("change.staleWhat", Math.max(1, Math.floor((now - Date.parse(h.lastScanAt)) / 86400000))),
+    key: `silent/${h.id}`, at: h.lastScanAt, href: hostAddress(h.id), host: h.name, what: t("change.staleWhat", Math.max(1, Math.floor((now - Date.parse(h.lastScanAt)) / 86400000))),
   }));
   // A share for each kind, so that a burst of regressions does not hide the fixes and the silent hosts.
   const all = [...o.recentRegressions.slice(0, 5).map(control("regressed")), ...(o.recentFixes ?? []).slice(0, 3).map(control("fixed")), ...silent].sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
@@ -314,7 +315,7 @@ function Changes({ o }: { o: Overview }) {
             <li key={c.key}>
               {c.status ? <StatusSign status={c.status} /> : <span className="silent" aria-hidden="true" />}
               <span className="changes-what">
-                <a className="hostname" href={`#/hosts/${c.hostId}`}>
+                <a className="hostname" href={c.href}>
                   {c.host}
                 </a>{" "}
                 {c.id && <span className="id">{c.id}</span>} {c.what}

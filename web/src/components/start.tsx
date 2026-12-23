@@ -1,24 +1,13 @@
-import { useState } from "react";
 import { useI18n } from "../lib/i18n";
+import { CopyButton } from "./ui";
 
 /** A command to copy: what the first run needs, with this page's own address filled in. */
 function Command({ text }: { text: string }) {
   const { t } = useI18n();
-  const [done, setDone] = useState(false);
-  const copy = () => {
-    // The clipboard is not there on plain http or without permission: the text is selectable anyway.
-    navigator.clipboard?.writeText(text).then(
-      () => {
-        setDone(true);
-        setTimeout(() => setDone(false), 1500);
-      },
-      () => {},
-    );
-  };
   return (
     <div className="command">
       <pre>{text}</pre>
-      <button onClick={copy}>{done ? t("copied") : t("copy")}</button>
+      <CopyButton text={text} label={t("copy")} />
     </div>
   );
 }

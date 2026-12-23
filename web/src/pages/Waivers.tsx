@@ -9,7 +9,7 @@ import { useSession } from "../lib/session";
 import type { Waiver, WaiverList } from "../lib/types";
 import { addDays, utcDay } from "../lib/waiver";
 import { Await, Empty, PageHeader, Severity, Skeleton, StatusLabel, Tag } from "../components/ui";
-import { Done, WaiverForm } from "../components/serverWaiver";
+import { Done, Revoke, WaiverForm } from "../components/serverWaiver";
 import { DEFAULT_DAYS, WaiverPanel } from "../components/waiver";
 
 const PAGE = 50;
@@ -186,7 +186,7 @@ function WaiverItem({ w, may, onBatch, onDone, onStale }: { w: Waiver; may: bool
         )}
       </div>
       {panel === "replace" && <Replace w={w} onDone={finish} onStale={stale} onClose={close} />}
-      {(panel === "revoke" || panel === "batch") && <Revoke key={panel} w={w} batch={panel === "batch"} onDone={finish} onStale={stale} onClose={close} />}
+      {(panel === "revoke" || panel === "batch") && <Revoke key={panel} id={w.id} control={w.control} host={w.asset.name} batch={panel === "batch" ? w.batchInForce : 0} onDone={finish} onStale={stale} onClose={close} />}
       {panel === "yaml" && (
         <WaiverPanel
           profile={w.profile}
@@ -229,25 +229,6 @@ function Replace({ w: now, onDone, onStale, onClose }: FormProps) {
       onSubmit={async (reason, expires) => {
         await api.addWaivers(replacement(w, reason, expires));
         onDone(t("waivers.replaced", { control: w.control, host: w.asset.name, expires }));
-      }}
-      onStale={onStale}
-      onClose={onClose}
-    />
-  );
-}
-
-/** Ends a waiver, or every one in force that was made with it. */
-function Revoke({ w, batch, onDone, onStale, onClose }: FormProps & { batch: boolean }) {
-  const { t } = useI18n();
-  return (
-    <WaiverForm
-      title={batch ? t("waivers.revokeBatchTitle", w.batchInForce) : t("waivers.revokeTitle", { control: w.control, host: w.asset.name })}
-      help={<p>{t(batch ? "waivers.revokeBatchHelp" : "waivers.revokeHelp")}</p>}
-      day={false}
-      submit={batch ? t("waivers.revokeBatch", w.batchInForce) : t("waivers.revoke")}
-      onSubmit={async (reason) => {
-        const { waivers } = await api.revokeWaiver(w.id, reason, batch);
-        onDone(batch ? t("waivers.revokedMany", waivers.length) : t("waivers.revoked", { control: w.control, host: w.asset.name }));
       }}
       onStale={onStale}
       onClose={onClose}

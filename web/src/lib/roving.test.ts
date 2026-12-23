@@ -29,6 +29,13 @@ describe("rovingMove", () => {
     expect(rovingMove({ key: "ArrowDown" }, { row: 0, col: 0 }, 1, 2, { wrap: true })).toBeNull();
     expect(rovingMove({ key: "ArrowUp" }, { row: 0, col: 0 }, 1, 2, { wrap: true })).toBeNull();
   });
+  it("walks a list, a grid of one column, up and down, with Home and End to its ends", () => {
+    expect(rovingMove({ key: "ArrowDown" }, { row: 1, col: 0 }, 3, 1)).toEqual({ row: 2, col: 0 });
+    expect(rovingMove({ key: "Home" }, { row: 1, col: 0 }, 3, 1)).toEqual({ row: 0, col: 0 });
+    expect(rovingMove({ key: "End" }, { row: 1, col: 0 }, 3, 1)).toEqual({ row: 2, col: 0 });
+    expect(rovingMove({ key: "ArrowRight" }, { row: 1, col: 0 }, 3, 1)).toBeNull();
+    expect(rovingMove({ key: "ArrowLeft" }, { row: 1, col: 0 }, 3, 1)).toBeNull();
+  });
   it("leaves an arrow with a modifier to the browser: Alt+Left and Cmd+Left go back", () => {
     expect(rovingMove({ key: "ArrowLeft", altKey: true }, at, 3, 4)).toBeNull();
     expect(rovingMove({ key: "ArrowLeft", metaKey: true }, at, 3, 4)).toBeNull();

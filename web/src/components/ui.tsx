@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from "react";
+import { Fragment, type ReactNode, useState } from "react";
 import { useI18n } from "../lib/i18n";
 import { IconDownload, IconKey, IconSearch } from "./icons";
 import { percent, total } from "../lib/format";
@@ -174,25 +174,6 @@ export function Score({ score }: { score: number | null }) {
   return <span className="score">{percent(score)}</span>;
 }
 
-/** A half-circle gauge with the pass rate. */
-export function Gauge({ score, label }: { score: number | null; label: string }) {
-  const r = 70;
-  const arc = Math.PI * r;
-  const v = score ?? 0;
-  return (
-    <div className="gauge">
-      <svg width="180" height="104" viewBox="0 0 180 104" role="img" aria-label={`${label}: ${percent(score)}`}>
-        <path className="gauge-bg" d="M20 90 A70 70 0 0 1 160 90" />
-        {v > 0 && <path className="gauge-fg" d="M20 90 A70 70 0 0 1 160 90" strokeDasharray={`${arc * v} ${arc}`} />}
-        <text x="90" y="86" textAnchor="middle" className="gauge-value">
-          {percent(score)}
-        </text>
-      </svg>
-      <div className="gauge-label">{label}</div>
-    </div>
-  );
-}
-
 /** The cells of a host or an image in its list: its controls, and its pass rate with the scans before. */
 export function ResultCells({ host: h }: { host: HostSummary }) {
   const { t } = useI18n();
@@ -339,33 +320,65 @@ export function ExportLink({ href, title, empty }: { href: string; title?: strin
   );
 }
 
-/**
- * Text with `code` spans, as the rules write their prose. Every part is React text (escaped); only the backticks mean
- * anything, and an odd one out stays a plain character.
- */
-export function Inline({ text }: { text: string }) {
+/** The parts of a text with `code` spans, as the rules write their prose: every second one is code. Only the backticks mean anything,
+ * and an odd one out stays a plain character. */
+function codeParts(text: string): string[] {
   const parts = text.split("`");
   if (parts.length % 2 === 0) {
     // an unclosed backtick: the last two parts are plain text again
     const tail = parts.splice(-2).join("`");
     parts.push(tail);
   }
+  return parts;
+}
+
+/** Text with `code` spans. Every part is React text (escaped). */
+export function Inline({ text }: { text: string }) {
   return (
     <>
-      {parts.map((p, i) => (i % 2 === 1 ? <code key={i}>{p}</code> : <span key={i}>{p}</span>))}
+      {codeParts(text).map((p, i) => (i % 2 === 1 ? <code key={i}>{p}</code> : <span key={i}>{p}</span>))}
     </>
   );
 }
 
-/** What a host's latest result says of itself: its OS and its labels, each label ("key=value") drawn by chip. */
-export function HostMeta({ os, labels, chip }: { os?: string; labels?: Record<string, string>; chip: (label: string) => ReactNode }) {
-  if (!os && !labels) return null;
+/** Text with `code` spans as the page shows it, without the backticks: to copy. */
+export function plainText(text: string): string {
+  return codeParts(text).join("");
+}
+
+/** Copies a text; of says to a screen reader which one, where a page has several. */
+export function CopyButton({ text, label, of }: { text: string; label: string; of?: string }) {
+  const { t } = useI18n();
+  const [done, setDone] = useState(false);
+  const copy = () => {
+    // The clipboard is not there on plain http or without permission: the text is selectable anyway.
+    navigator.clipboard?.writeText(text).then(
+      () => {
+        setDone(true);
+        setTimeout(() => setDone(false), 1500);
+      },
+      () => {},
+    );
+  };
+  return (
+    <button onClick={copy}>
+      {done ? t("copied") : label}
+      {of && <span className="sr-only">: {of}</span>}
+    </button>
+  );
+}
+
+/** What a host's latest result says of itself: its OS and its labels, each label ("key=value") drawn by chip; then what else there is to
+ * say in the same line. */
+export function HostMeta({ os, labels, chip, children }: { os?: string; labels?: Record<string, string>; chip: (label: string) => ReactNode; children?: ReactNode }) {
+  if (!os && !labels && !children) return null;
   return (
     <div className="hostmeta muted small">
       {os && <span>{os}</span>}
       {Object.entries(labels ?? {}).map(([k, v]) => (
         <Fragment key={k}>{chip(`${k}=${v}`)}</Fragment>
       ))}
+      {children}
     </div>
   );
 }
