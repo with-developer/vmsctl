@@ -832,7 +832,8 @@ func (s *Store) waiverBatches(ctx context.Context, day string) (map[string]batch
 type WaiverReport struct {
 	Waivers int
 	// Changed are the waivers that are not what the audit rows of their creation and revocation recorded: made, changed,
-	// revoked or brought back outside vmsctl.
+	// revoked or brought back outside vmsctl. One with a value of another type (a NULL, say) is one of them, and one without
+	// a number is 0.
 	Changed []int64
 	// Missing are the waivers the audit table recorded that are gone.
 	Missing []int64
@@ -845,7 +846,7 @@ func (r WaiverReport) OK() bool { return len(r.Changed)+len(r.Missing)+len(r.Mis
 
 // waiverTypes is that every value of the waivers row w has the type its column was made with. The table is STRICT, so another
 // type takes a rebuilt table; it would read as the same text and compare in another way.
-const waiverTypes = `typeof(w.asset) = 'integer' AND typeof(w.revision) = 'integer' AND typeof(w.created_by_id) = 'integer' AND typeof(w.replaces) = 'integer'
+const waiverTypes = `typeof(w.id) = 'integer' AND typeof(w.asset) = 'integer' AND typeof(w.revision) = 'integer' AND typeof(w.created_by_id) = 'integer' AND typeof(w.replaces) = 'integer'
 	AND typeof(w.batch) = 'text' AND typeof(w.asset_name) = 'text' AND typeof(w.asset_host_id) = 'text' AND typeof(w.asset_kind) = 'text'
 	AND typeof(w.profile) = 'text' AND typeof(w.control_id) = 'text' AND typeof(w.digest) = 'text' AND typeof(w.reason) = 'text' AND typeof(w.expires) = 'text'
 	AND typeof(w.created_at) = 'text' AND typeof(w.created_by_kind) = 'text' AND typeof(w.created_by_name) = 'text'
@@ -853,10 +854,31 @@ const waiverTypes = `typeof(w.asset) = 'integer' AND typeof(w.revision) = 'integ
 	  typeof(w.revoked_at) = 'text' AND typeof(w.revoked_by_kind) = 'text' AND typeof(w.revoked_by_id) = 'integer' AND typeof(w.revoked_by_name) = 'text'
 	  AND typeof(w.revoke_reason) = 'text' AND typeof(w.replaced_by) = 'integer')`
 
+// waiverIntegers are the columns of waiverFields that are numbers.
+var waiverIntegers = []string{"w.id", "w.asset", "w.revision", "w.created_by_id", "w.replaces", "w.revoked_by_id", "w.replaced_by"}
+
+// anyWaiverFields is waiverFields for a table that may hold anything, so that readWaiver reads every row of it: a number that is not
+// one reads as 0 and a NULL as "", which waiverTypes tells apart. (A NULL revoked_at stays: the waiver was not revoked.)
+func anyWaiverFields() string {
+	fields := strings.Split(waiverFields, ",")
+	for i, f := range fields {
+		f = strings.TrimSpace(f)
+		switch {
+		case slices.Contains(waiverIntegers, f):
+			f = `iif(typeof(` + f + `) = 'integer', ` + f + `, 0)`
+		case f != "w.revoked_at":
+			f = `coalesce(` + f + `, '')`
+		}
+		fields[i] = f
+	}
+	return strings.Join(fields, ", ")
+}
+
 // VerifyWaivers checks the waivers against the audit table (whose chain VerifyAudit checks): each is what was recorded when it
 // was made and when it was revoked, every recorded one is still there, and each one in force is of an asset with the name and
 // host ID it recorded. Making the dashboard show WAIVED by editing the database therefore needs a forged audit chain. ok is
-// false for the database of an earlier release, which has no waivers.
+// false for the database of an earlier release, which has no waivers. As for VerifySignatures, a database error is an error, with
+// what was found until then in rep, and a value the server never writes is a finding of that waiver.
 func (s *Store) VerifyWaivers(ctx context.Context) (rep WaiverReport, ok bool, err error) {
 	// One snapshot: a waiver made or revoked meanwhile is in both tables or in neither.
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -885,7 +907,8 @@ func (s *Store) VerifyWaivers(ctx context.Context) (rep WaiverReport, ok bool, e
 	if err := ar.Err(); err != nil {
 		return rep, true, err
 	}
-	rs, err := tx.QueryContext(ctx, `SELECT `+waiverFields+`, `+waiverTypes+`,
+	//nolint:gosec // made of constants
+	rs, err := tx.QueryContext(ctx, `SELECT `+anyWaiverFields()+`, `+waiverTypes+`,
 		EXISTS (SELECT 1 FROM hosts a WHERE a.id = w.asset AND a.name = w.asset_name AND a.host_id = w.asset_host_id) FROM waivers w ORDER BY w.id`)
 	if err != nil {
 		return rep, true, err
@@ -893,6 +916,7 @@ func (s *Store) VerifyWaivers(ctx context.Context) (rep WaiverReport, ok bool, e
 	defer rs.Close()
 	at := s.stamp()
 	there, changed := map[int64]bool{}, map[int64]bool{}
+	defer func() { rep.Changed = sortedIDs(changed) }() // also when an error ends the check
 	for rs.Next() {
 		var typed, placed bool
 		w, err := readWaiver(rs, &typed, &placed)
@@ -906,10 +930,10 @@ func (s *Store) VerifyWaivers(ctx context.Context) (rep WaiverReport, ok bool, e
 			delete(recorded, action+" "+digest)
 			return ok && id == w.ID
 		}
-		if !typed || !found(auditWaiverCreated, w.createdDigest()) || (w.RevokedAt != "" && !found(auditWaiverRevoked, w.revokedDigest())) {
+		if !typed || !found(auditWaiverCreated, w.createdDigest()) || (w.RevokedBy != nil && !found(auditWaiverRevoked, w.revokedDigest())) {
 			changed[w.ID] = true
 		}
-		if w.RevokedAt == "" && !w.ended(at) && !placed {
+		if w.RevokedBy == nil && !w.ended(at) && !placed {
 			rep.Misplaced = append(rep.Misplaced, w.ID)
 		}
 	}
@@ -924,7 +948,7 @@ func (s *Store) VerifyWaivers(ctx context.Context) (rep WaiverReport, ok bool, e
 			missing[id] = true
 		}
 	}
-	rep.Changed, rep.Missing = sortedIDs(changed), sortedIDs(missing)
+	rep.Missing = sortedIDs(missing)
 	return rep, true, nil
 }
 

@@ -201,8 +201,14 @@ func TestServerSignedResultsAndResetKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer raw.Close()
+	var startedAt string
+	if err := raw.QueryRow(`SELECT started_at FROM scans`).Scan(&startedAt); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct{ do, want, undo string }{
-		{`UPDATE scans SET host_row = 999`, "1 scans are of a host that does not exist (scan IDs 1)", `UPDATE scans SET host_row = 1`},
+		{`UPDATE scans SET host_row = 999`, "1 scans are of a host that does not exist (scan IDs 1); 1 hosts have another time of the last scan, operating system, labels or kind than their last result says, or their last result is gone (host IDs 1)", `UPDATE scans SET host_row = 1`},
+		{`UPDATE scans SET started_at = '2020-01-01T00:00:00Z'`, "1 scans have other controls, checks, profile revisions, packs, marks of an ERROR check, scan ID, start time, versions or image, or another host, than their stored document says (scan IDs 1)", `UPDATE scans SET started_at = '` + startedAt + `'`},
+		{`UPDATE hosts SET os = 'x'`, "1 hosts have another time of the last scan, operating system, labels or kind than their last result says, or their last result is gone (host IDs 1)", `UPDATE hosts SET os = 'Ubuntu 24.04.1 LTS'`},
 		{`UPDATE scans SET tool_version = CAST(tool_version AS BLOB)`, "1 scans have a value of a type the server never writes (NULL or another one) in their row or their host's (scan IDs 1)", `UPDATE scans SET tool_version = CAST(tool_version AS TEXT)`},
 	} {
 		if _, err := raw.Exec(tc.do); err != nil {

@@ -676,10 +676,8 @@ func (s *Store) IngestScan(ctx context.Context, cred *Credential, res *engine.Re
 		return nil, fmt.Errorf("%w: the name %q is known with a host ID and this result has none", ErrIdentity, name)
 	}
 	// A name is a host or an image, not both: a result must not take over the row of the other kind.
-	kind := kindHost
-	if res.Scan.Target.Image != nil {
-		kind = kindImage
-	}
+	of := columnsOf(res)
+	kind := of.kind
 	// A prefix token is for the images of an organization's CI: it does not make hosts that count in the fleet's numbers.
 	if kind != kindImage && strings.HasSuffix(cred.BoundName, "*") {
 		return nil, fmt.Errorf("%w: a token bound to a prefix is for images, and this is the result of a host", ErrIdentity)
@@ -728,10 +726,6 @@ func (s *Store) IngestScan(ctx context.Context, cred *Credential, res *engine.Re
 			return nil, err
 		}
 	}
-	imageRef, imageDigest := "", ""
-	if img := res.Scan.Target.Image; img != nil {
-		imageRef, imageDigest = img.Ref, img.Digest // bounded by checkLimits
-	}
 	// A new scan gets the ID after the highest ever given (ADR 0024), never one of a deleted scan; a retry that the
 	// conflict turns into nothing inserts no row, so the trigger does not raise the mark and no ID is used up.
 	insScan := `INSERT INTO scans (id, host_row, received_at, scan_id, started_at, schema_version, tool_version, digest, doc, pubkey, signature, packs, image_ref, image_digest)
@@ -743,7 +737,7 @@ func (s *Store) IngestScan(ctx context.Context, cred *Credential, res *engine.Re
 		ON CONFLICT (host_row, scan_id) DO NOTHING`
 	}
 	r, err := tx.ExecContext(ctx, insScan,
-		hostRow, received, res.Scan.ID, res.Scan.StartedAt, res.SchemaVersion, res.Scan.Tool.Version, digest, gz.Bytes(), in.key, in.sig, packsJSON(res.Scan.Packs), imageRef, imageDigest)
+		hostRow, received, of.scanID, of.startedAt, of.schemaVersion, of.toolVersion, digest, gz.Bytes(), in.key, in.sig, packsJSON(res.Scan.Packs), of.imageRef, of.imageDigest)
 	if err != nil {
 		return nil, err
 	}
@@ -777,7 +771,7 @@ func (s *Store) IngestScan(ctx context.Context, cred *Credential, res *engine.Re
 	}
 	defer insControl.Close()
 	for _, c := range res.Controls {
-		if _, err := insControl.ExecContext(ctx, scanRow, c.Profile, c.ID, string(c.Severity), string(c.Status), truncate(c.Title, 200)); err != nil {
+		if _, err := insControl.ExecContext(ctx, scanRow, c.Profile, c.ID, string(c.Severity), string(c.Status), indexedTitle(&c)); err != nil {
 			return nil, err
 		}
 	}
@@ -797,8 +791,7 @@ func (s *Store) IngestScan(ctx context.Context, cred *Credential, res *engine.Re
 	}
 	defer insCheck.Close()
 	for _, c := range res.Checks {
-		// Passing checks can be read from the stored document; the rows are for what needs a look.
-		if c.Status == engine.StatusPass || c.Status == engine.StatusNotApplicable {
+		if !indexedCheck(&c) {
 			continue
 		}
 		if _, err := insCheck.ExecContext(ctx, scanRow, c.Ref, string(c.Severity), string(c.Status)); err != nil {
@@ -847,13 +840,41 @@ func (s *Store) IngestScan(ctx context.Context, cred *Credential, res *engine.Re
 			return nil, fmt.Errorf("%w: a signed result must be newer than the host's latest scan (started %s)", ErrIdentity, latest.UTC().Format(time.RFC3339))
 		}
 	}
-	if err := appendAuditKey(ctx, tx, received, cred.ID, remote, "ingest", fmt.Sprintf("host %s scan %s", name, res.Scan.ID), digest, signing.Fingerprint(in.key)); err != nil {
+	if err := appendAuditKey(ctx, tx, received, cred.ID, remote, "ingest", ingestDetail(name, res.Scan.ID), digest, signing.Fingerprint(in.key)); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 	return &IngestResult{ScanRow: scanRow, HostRow: hostRow, ReceivedAt: received, Digest: digest}, nil
+}
+
+// ingestDetail is the detail of the audit row of an ingest, which ingestedNames reads.
+func ingestDetail(host, scanID string) string { return "host " + host + " scan " + scanID }
+
+// scanColumns is what the scans table keeps of a result besides the document and its packs (see packsJSON), and the kind of the
+// host's row. Like hostInfo, indexedTitle and indexedCheck, it is what both ingest and "vmsctl server verify" take from a result.
+type scanColumns struct {
+	scanID, startedAt, toolVersion string
+	schemaVersion                  int
+	kind, imageRef, imageDigest    string
+}
+
+func columnsOf(res *engine.Result) scanColumns {
+	c := scanColumns{scanID: res.Scan.ID, startedAt: res.Scan.StartedAt, toolVersion: res.Scan.Tool.Version, schemaVersion: res.SchemaVersion, kind: kindHost}
+	if img := res.Scan.Target.Image; img != nil {
+		c.kind, c.imageRef, c.imageDigest = kindImage, img.Ref, img.Digest // bounded by checkLimits
+	}
+	return c
+}
+
+// indexedTitle is the title of a control as scan_controls keeps it.
+func indexedTitle(c *engine.ControlResult) string { return truncate(c.Title, 200) }
+
+// indexedCheck reports whether scan_checks has a row for the check: passing checks can be read from the stored document; the
+// rows are for what needs a look.
+func indexedCheck(c *engine.CheckResult) bool {
+	return c.Status != engine.StatusPass && c.Status != engine.StatusNotApplicable
 }
 
 // Audit records an event that is not an ingest (a rejected request, a token created).
