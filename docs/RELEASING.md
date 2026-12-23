@@ -25,7 +25,8 @@ dashboard are those of `web/package-lock.json`; the SBOMs of the archives list t
 
 [`install.sh`](../install.sh) installs the archive for the machine's architecture. It refuses an
 archive whose SHA-256 does not match `checksums.txt`. When cosign is installed, it first verifies
-the signature of `checksums.txt` against the release workflow's identity for that tag.
+the signature of `checksums.txt` against the release workflow's identity for that tag. That needs cosign v2.4.2
+or later: an older one cannot read the bundle, and `install.sh` then installs nothing and says which version it needs.
 
 ## The rename (v0.27.0)
 
@@ -78,9 +79,9 @@ The workflow then:
 
 After it is published:
 
-- From a clean machine, install with `install.sh` (with cosign installed) on Ubuntu and on Rocky
+- From a clean machine, install with `install.sh` (with cosign v2.4.2 or later installed) on Ubuntu and on Rocky
   Linux, and check `vmsctl version`.
-- Verify the signature and provenance as the release notes show.
+- Verify the signature (cosign v2.4.2 or later) and provenance as the release notes show.
 - Check that `go install github.com/with-developer/vmsctl/cmd/vmsctl@<version>` works.
 - Announcements (Hacker News, Reddit, GeekNews, social media) need the owner's approval.
 
