@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { localized, ago, controlAddress, compareControls, ctitle, filterChoices, matrixAddress, parseMatrixView, hashParams, matchesControl, controlsAddress, hostsAddress, imagesAddress, isList, parseControlsView, parseHostsView, parseImagesView, parseRoute, percent, profileUse, score, total } from "./format";
+import { localized, ago, controlAddress, compareControls, ctitle, filterChoices, fleetUses, matrixAddress, parseMatrixView, hashParams, matchesControl, controlsAddress, hostsAddress, imagesAddress, isList, parseControlsView, parseHostsView, parseImagesView, parseRoute, percent, profileUse, score, shortDate, topThree, total } from "./format";
 
 const t = (key: string, n?: number) => `${key}:${n ?? ""}`;
 
@@ -11,6 +11,36 @@ describe("score", () => {
     expect(score({ NOT_APPLICABLE: 4 })).toBeNull();
     expect(percent(null)).toBe("–");
     expect(percent(0.876)).toBe("88%");
+  });
+});
+
+describe("topThree", () => {
+  const o = (score: number | null, ...gains: (number | undefined)[]) => ({ score, topFailing: gains.map((gain) => ({ gain })) });
+  it("is the pass rate with the first three fixed", () => {
+    expect(topThree(o(0.54, 1.1, 1.1, 0.8, 9))).toBeCloseTo(0.57);
+    expect(topThree(o(0.99, 5, 5, 5))).toBe(1);
+  });
+  it("is null where it says nothing: fewer than three, no gain known, or the same percent", () => {
+    expect(topThree(o(0.54, 1.1, 1.1))).toBeNull();
+    expect(topThree(o(0.54, 1.1, undefined, 0.8))).toBeNull();
+    expect(topThree(o(null, 1, 1, 1))).toBeNull();
+    expect(topThree(o(0.541, 0.01, 0.01, 0.01))).toBeNull();
+  });
+});
+
+describe("fleetUses", () => {
+  const fleet = (hosts: number) => ({ hosts, failing: 0, counts: {}, score: null });
+  it("leaves out the profiles that only images have", () => {
+    const profiles = [{ id: "a", hosts: 2, fleet: fleet(2) }, { id: "b", hosts: 1 }, { id: "c", hosts: 1, fleet: fleet(0) }];
+    expect(fleetUses({ default: "a", titles: {}, hosts: 2, images: 2, profiles }).map((p) => p.id)).toEqual(["a"]);
+    expect(fleetUses(null)).toEqual([]);
+  });
+});
+
+describe("shortDate", () => {
+  it("is the day in the language of the page", () => {
+    expect(shortDate("2026-12-09T12:00:00Z", "en")).toBe("Dec 9");
+    expect(shortDate("2026-12-09T12:00:00Z", "ko")).toBe("12월 9일");
   });
 });
 

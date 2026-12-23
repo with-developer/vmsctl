@@ -51,14 +51,24 @@ They are in [`src/components/ui.tsx`](src/components/ui.tsx). Use one before wri
 | For | Use |
 |---|---|
 | A status | `StatusSign` where the row has its own title, `StatusLabel` where the name is to be read |
-| Counts of statuses | `StatusBar` (`thin` in a list, `legend` in a heading), `Findings` for what is left to do, `StatusChips` to filter |
+| Counts of statuses | `StatusBar` (`thin` in a list, `legend` in a heading), `StatusLegend` for the counts alone, `Findings` for what is left to do, `StatusChips` to filter |
+| A trend | `Spark` for the line alone, beside text that says its first and last value; `TrendChart` for the chart with axes, which a button opens |
 | A severity, a pass rate | `Severity`, `Score` |
 | A word about a host or a waiver | `Tag` |
 | The tools of a list | `.toolbar` at the top of its panel: `SearchBox`, the filters with their names (`SelectField`, `ControlFilters`, `.segmented`), the order, and `ExportLink` at the right end |
 | The heading of a page | `PageHeader`; `ControlsHeader` for the three views of the controls |
 | Loading, an error, nothing to show | `Await`, `Empty`, `NoResults` |
 
+A table whose rows do not fit a phone becomes a list there: each row two or three lines, its title and its number on the first,
+and no header; a number that needed the header gets a `.phone-label`. A host's name breaks only where it is wider than its place.
+
 A filter with a count of 0 is faint, and can still be pressed. A button is outlined; `primary` is for the one action of a form.
+
+## The overview
+
+It answers, from the top, how the hosts are, what to fix first and what changed, and which hosts need it most. The first two fit
+a screen of 1440 × 900. It shows the first of each and links to the page that has all of them. One request brings
+everything but the trend, which takes the server longer and is asked for after it; a new number goes into that answer.
 
 ## The frame
 

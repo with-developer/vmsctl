@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { type Translate, useI18n } from "../lib/i18n";
-import { percent } from "../lib/format";
+import { percent, shortDate } from "../lib/format";
 
 /** One point of a trend: when, the pass rate (null: nothing was decided), what to say about it, and what moved it (marked under the line). */
 export interface ChartPoint {
@@ -68,7 +68,7 @@ function area(line: string, baseline: number): string {
  * What the chart says in a sentence, for a screen reader: its period, and the first and the last pass rate in it (the table under
  * it has every value). Just the label when nothing was decided.
  */
-export function trendSummary(points: ChartPoint[], label: string, date: (iso: string) => string, t: Translate): string {
+export function trendSummary(points: Pick<ChartPoint, "at" | "score">[], label: string, date: (iso: string) => string, t: Translate): string {
   const scored = points.filter((p) => p.score !== null);
   if (points.length === 0 || scored.length === 0) return label;
   return t("trend.summary", {
@@ -103,7 +103,7 @@ export function TrendChart({ points, label }: { points: ChartPoint[]; label: str
   const y = (v: number) => PAD.t + (1 - (v - lo) / (hi - lo)) * (H - PAD.t - PAD.b - strip);
   const lines = segments(scores, x, y);
   const baseline = H - PAD.b - strip;
-  const date = (iso: string) => new Date(iso).toLocaleDateString(lang === "ko" ? "ko-KR" : "en-US", { month: "short", day: "numeric" });
+  const date = (iso: string) => shortDate(iso, lang);
   const ticks = Array.from({ length: Math.round((hi - lo) / step) + 1 }, (_, k) => lo + k * step);
   const labelAt = n <= 1 ? [0] : n === 2 ? [0, 1] : [0, Math.floor((n - 1) / 2), n - 1];
   const summary = trendSummary(points, label, date, t);
@@ -197,6 +197,24 @@ export function TrendChart({ points, label }: { points: ChartPoint[]; label: str
         </p>
       )}
     </div>
+  );
+}
+
+/** The pass rate over time as a line alone, as wide as its place; what stands beside it says the values and what it is of. */
+export function Spark({ scores }: { scores: (number | null)[] }) {
+  const w = 300;
+  const h = 40;
+  const { lo, hi } = yAxis(scores);
+  const lines = segments(scores, (i) => (i * w) / Math.max(1, scores.length - 1), (v) => h - ((v - lo) / (hi - lo)) * h);
+  return (
+    <svg className="spark" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" aria-hidden="true">
+      {lines.map((l, k) => (
+        <g key={k}>
+          <path className="trend-area" d={area(l, h)} />
+          <path className="trend-line" d={l} />
+        </g>
+      ))}
+    </svg>
   );
 }
 

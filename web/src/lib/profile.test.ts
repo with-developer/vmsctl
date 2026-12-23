@@ -7,6 +7,8 @@ const fleet = (hosts: number) => ({ hosts, failing: 0, counts: {}, score: null }
 const list: ProfileList = {
   default: "kisa-2026",
   titles: {},
+  hosts: 9,
+  images: 2,
   profiles: [
     { id: "kisa-2026", hosts: 3, fleet: fleet(2) },
     { id: "essentials", hosts: 1 },

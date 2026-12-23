@@ -133,9 +133,6 @@ main { width: 100%; max-width: 1560px; min-width: 0; padding: var(--space-24) va
 /* Panels */
 .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-16); }
 .stack .tabs { margin-bottom: 0; }
-.two { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: var(--space-16); align-items: start; }
-.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-16); }
-.grid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-16); }
 .card { min-width: 0; padding: var(--space-16); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-panel); }
 .card.flush { padding: 0; overflow: hidden; }
 .card > h2 + *, .titlebar + * { margin-top: var(--space-4); }
@@ -266,44 +263,56 @@ tr.clickable:hover td { background: var(--sunk); }
 .mini circle { fill: var(--ink); }
 
 /* Overview */
-.hero { display: grid; grid-template-columns: 180px minmax(0, 1fr) 140px; gap: var(--space-24); align-items: center; }
-.hero h2 { margin-bottom: var(--space-12); }
-.hero p { margin-top: var(--space-12); }
+/* the summary: the pass rate, the counts behind it, and the trend, which opens the chart under them */
+.summary { display: grid; grid-template-columns: auto minmax(0, 1fr) 264px; gap: var(--space-16) var(--space-24); align-items: center; }
+.rate { font-size: var(--text-36); font-weight: 650; line-height: 1.2; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.summary-counts { display: grid; gap: var(--space-8); }
+.summary-counts .legend { margin: 0; column-gap: var(--space-12); }
+.summary-counts .legend strong { font-size: var(--text-16); }
+.spark-button { display: grid; gap: var(--space-4); padding: var(--space-4) var(--space-8); border-color: transparent; background: none; color: var(--muted); font-size: var(--text-12); font-weight: 400; text-align: left; }
+.spark-head, .spark-ends { display: flex; justify-content: space-between; align-items: center; width: 100%; font-variant-numeric: tabular-nums; }
+.spark { display: block; width: 100%; height: 40px; }
+.spark path { vector-effect: non-scaling-stroke; }
+.summary-chart { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-8); margin-top: var(--space-16); padding-top: var(--space-16); border-top: 1px solid var(--line); }
+.summary-chart .titlebar { align-items: center; }
+/* what to fix, beside what changed */
+.overview-work { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(300px, 1fr); gap: var(--space-16); }
+.part-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-8); padding: var(--space-12) var(--space-16) var(--space-4); }
+.part-head > a { margin-left: auto; }
+.fixfirst td { padding-block: var(--space-8); }
+.fixfirst td:first-child { width: 0; }
+.fixfirst-title { font-weight: 600; overflow-wrap: anywhere; }
+.fixfirst .num { white-space: nowrap; }
+.fixfirst .name { display: inline-block; max-width: 100%; overflow-wrap: anywhere; } /* a name breaks only where it is wider than its column */
+.names-more { white-space: nowrap; }
+.changes { padding: 0 var(--space-16) var(--space-8); list-style: none; }
+.changes li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: baseline; gap: var(--space-8); padding: var(--space-8) 0; }
+.changes li > :first-child { align-self: start; margin-top: 2px; }
+.changes-what { overflow-wrap: anywhere; }
+.changes-what .id { display: inline-block; } /* the hyphen of U-16 is no place to break a line */
+.silent { width: 16px; height: 16px; border: 1.5px dashed var(--rule); border-radius: 50%; }
+/* the hosts with the lowest pass rate, by area where the profile has areas */
+.lowest td { padding-block: var(--space-8); }
+.lowest-all, .lowest-area { width: 15%; }
+.lowest:not(.by-area) .lowest-all { width: 45%; }
+.by-area .lowest-all { display: none; }
+.lowest .num { white-space: nowrap; }
+.lowest-stale { font-weight: 600; }
+.hostbar { display: grid; grid-template-columns: minmax(0, 1fr) 1.25rem; align-items: center; gap: var(--space-8); font-size: var(--text-12); font-weight: 600; font-variant-numeric: tabular-nums; }
+.hostbar .statusbar { height: 12px; }
+.standards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 0 var(--space-16); padding: 0 var(--space-8) var(--space-8); list-style: none; }
+.standard { display: grid; grid-template-columns: minmax(0, 1fr) auto 2.5rem; justify-content: stretch; gap: 0 var(--space-8); width: 100%; padding: var(--space-8); border-color: transparent; background: none; font-weight: 400; text-align: left; }
+.standard .score { text-align: right; }
+.standard-part { grid-column: 1 / -1; }
+.standard-name { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-8); font-weight: 600; }
 .gauge { text-align: center; }
-.gauge svg, .donut { display: block; margin-inline: auto; }
+.gauge svg { display: block; margin-inline: auto; }
 .gauge path { fill: none; stroke-width: 12; stroke-linecap: round; }
 .gauge-bg { stroke: var(--sunk); }
 .gauge .gauge-fg { stroke: var(--ink); }
 .gauge-value { font-size: var(--text-36); font-weight: 650; fill: var(--ink); }
 .gauge-label { font-size: var(--text-12); color: var(--muted); }
-.donut-seg { fill: none; stroke: var(--c); stroke-width: 16; }
-.donut-total { font-size: var(--text-24); font-weight: 650; fill: var(--ink); }
-.donut-caption { font-size: var(--text-12); fill: var(--muted); }
-.stat { display: flex; align-items: center; gap: var(--space-12); }
-.stat-icon { display: inline-flex; color: var(--muted); }
-.stat-value { font-size: var(--text-24); font-weight: 650; line-height: 1.2; font-variant-numeric: tabular-nums; }
-.fixlist, .changes { margin-top: var(--space-8); padding: 0; list-style: none; }
-.fixlist li, .changes li { display: grid; align-items: center; gap: var(--space-4) var(--space-12); padding: var(--space-8) 0; border-top: 1px solid var(--line); }
-.fixlist li:first-child, .changes li:first-child { border-top: 0; }
-.fixlist li { grid-template-columns: minmax(0, 1fr) auto auto; }
-.fixlist-title { font-weight: 600; overflow-wrap: anywhere; }
-.gain { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.changes li { grid-template-columns: auto minmax(0, 1fr) auto; }
-.changes-what { overflow-wrap: anywhere; }
-.changes-what .id { display: inline-block; } /* the hyphen of U-16 is no place to break a line */
-.silent { width: 16px; height: 16px; border: 1.5px dashed var(--rule); border-radius: 50%; }
 .since-status { display: inline-flex; align-items: center; gap: var(--space-4); white-space: nowrap; }
-.tiles, .standards { display: grid; gap: var(--space-12); margin-top: var(--space-12); padding: 0; list-style: none; }
-.tiles { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
-.tile { display: grid; gap: var(--space-4); padding: var(--space-12); border: 1px solid var(--line); border-radius: var(--radius-control); text-decoration: none; }
-.tile:hover { border-color: var(--rule); }
-.tile-name { font-weight: 600; overflow-wrap: anywhere; }
-.standards { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
-.standard { display: grid; align-content: start; justify-content: stretch; gap: var(--space-8); width: 100%; height: 100%; padding: var(--space-12); border-color: var(--line); font-weight: 400; text-align: left; }
-.standard[aria-pressed="true"] { border-color: var(--ink); }
-.standard-head { display: flex; justify-content: space-between; align-items: center; gap: var(--space-8); font-weight: 600; }
-.standard-title { color: var(--muted); overflow-wrap: anywhere; }
-.standard-score { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); }
 
 /* The pass rate over time */
 .trend { position: relative; margin-top: var(--space-8); }
@@ -458,9 +467,9 @@ table.matrix .cell:is(:hover, :focus-visible) { outline: 2px solid var(--ink); o
 .login-form .lang { position: absolute; top: var(--space-16); right: var(--space-16); }
 
 @media (max-width: 1199px) {
-  .hero { grid-template-columns: 180px minmax(0, 1fr); }
-  .hero .donut { display: none; } /* the bar and its legend say the same */
-  .two { grid-template-columns: minmax(0, 1fr); }
+  .summary { grid-template-columns: auto minmax(0, 1fr) 200px; column-gap: var(--space-24); }
+  .overview-work { grid-template-columns: minmax(0, 1fr); }
+  .by-area .lowest-area { width: 12%; }
   .bar-cell { width: 28%; min-width: 160px; } /* the labels of a host fit in one line beside it */
 }
 /* The menu folds behind a button in a bar over the page */
@@ -484,7 +493,7 @@ table.matrix .cell:is(:hover, :focus-visible) { outline: 2px solid var(--ink); o
   .queue { position: static; max-height: 22rem; }
 }
 @media (max-width: 760px) {
-  .hero, .hosthead, .grid3, .grid4 { grid-template-columns: minmax(0, 1fr); }
+  .hosthead { grid-template-columns: minmax(0, 1fr); }
   .search { flex: 1 1 100%; max-width: none; }
   .pagehead-actions { flex: 1 1 100%; }
   .pagehead-actions .search { width: 100%; }
@@ -492,10 +501,25 @@ table.matrix .cell:is(:hover, :focus-visible) { outline: 2px solid var(--ink); o
   .select-field select { flex: 1; }
   .login { grid-template-columns: minmax(0, 1fr); }
   .login-art { display: none; }
-  .fixlist li { grid-template-columns: minmax(0, 1fr) auto; }
-  .fixlist li .button { grid-column: 1 / -1; justify-self: start; }
-  .changes li { grid-template-columns: auto minmax(0, 1fr); }
-  .changes li > :last-child { grid-column: 2; }
+  .summary { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: var(--space-16); }
+  .summary-counts { grid-area: 2 / 1 / auto / -1; }
+  /* what to fix: the title with its gain, its ID and severity, then the hosts with the link */
+  .fixfirst thead, .lowest thead { display: none; }
+  :is(.fixfirst, .lowest), :is(.fixfirst, .lowest) tbody { display: block; }
+  :is(.fixfirst, .lowest) tr { display: grid; gap: var(--space-4) var(--space-12); padding: var(--space-12) var(--space-16); border-bottom: 1px solid var(--line); }
+  :is(.fixfirst, .lowest) tr:last-child { border-bottom: 0; }
+  :is(.fixfirst, .lowest) tr td { display: block; padding: 0; border: 0; }
+  .fixfirst tr { grid-template-columns: minmax(0, 1fr) auto; }
+  .fixfirst td:nth-child(1) { display: none; }
+  .fixfirst td:nth-child(3) { grid-area: 2 / 1; }
+  .fixfirst td:nth-child(3) > div { display: inline; }
+  .fixfirst td:nth-child(4) { grid-area: 1 / 2; }
+  .fixfirst td:nth-child(5) { grid-area: 2 / 2; align-self: end; }
+  /* a host: its name, pass rate and last result, and one bar for all its results */
+  .lowest tr { grid-template-columns: minmax(0, 1fr) auto 4.5rem; align-items: baseline; }
+  .lowest .lowest-area { display: none; }
+  .lowest .lowest-all { display: block; grid-area: 2 / 1 / auto / -1; }
+  .lowest:not(.by-area) .lowest-all, .fixfirst td { width: auto; }
   /* a control: its sign and title, then its ID and severity */
   .control-row { grid-template-columns: 16px auto minmax(0, 1fr) 16px; row-gap: var(--space-4); }
   .control-row .control-title { grid-area: 1 / 2 / auto / 4; }

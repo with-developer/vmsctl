@@ -64,6 +64,35 @@ func verdictSQL(c, host, at string) string {
 	return `CASE WHEN ` + waiverSQL(c, host, at) + ` IS NOT NULL THEN 'WAIVED' ELSE ` + c + `.status END`
 }
 
+// waivedOnServer is the letter of a control that reads WAIVED because of a waiver of the server, beside those of statusLetter.
+const waivedOnServer = 'w'
+
+// verdictLettersSQL is an SQL expression: the server's verdicts on all controls of a scan as of a time, as one text with a letter for
+// each control in no order (statusLetter: the first letter of the status; waivedOnServer where a waiver of the server covers it), NULL
+// when there is none. countLetters counts it: over a fleet that takes half the time of a GROUP BY of the verdicts, which SQLite sorts.
+// Its arguments are SQL expressions, as those of waiverSQL; an empty profile is every profile.
+func verdictLettersSQL(scan, host, at, profile string) string {
+	return `(SELECT group_concat(CASE WHEN ` + waiverSQL("c", host, at) + ` IS NOT NULL THEN '` + string(waivedOnServer) + `' ELSE substr(c.status, 1, 1) END, '')
+		FROM scan_controls c WHERE c.scan_row = ` + scan + ` AND (` + profile + ` = '' OR c.profile = ` + profile + `))`
+}
+
+// countLetters is how many of the letters are of each status (nil for none), and how many of the WAIVED are by a waiver of the server.
+func countLetters(letters string) (counts Counts, onServer int) {
+	if letters == "" {
+		return nil, 0
+	}
+	counts = Counts{}
+	for _, status := range statusOrder {
+		if n := strings.Count(letters, string(statusLetter[status])); n > 0 {
+			counts[status] = n
+		}
+	}
+	if onServer = strings.Count(letters, string(waivedOnServer)); onServer > 0 {
+		counts["WAIVED"] += onServer
+	}
+	return counts, onServer
+}
+
 // mayDifferSQL is an SQL condition for a comparison of two scans of a host: whether the server's verdicts on a control of the two (the
 // aliases c and p of its rows, p NULL when that scan does not have it) can differ at all. They cannot when the host reported the
 // same status in both and the control never had a waiver there, which is nearly every control: those need no verdict.

@@ -108,6 +108,22 @@ func (f *apiFixture) currentVerdicts(t *testing.T, profile string) map[string]st
 	if o.HostsFailing != failing {
 		t.Errorf("overview: %d hosts failing, and the matrix has %d", o.HostsFailing, failing)
 	}
+	if len(o.LowestHosts) != min(len(m.Hosts), overviewHosts) {
+		t.Errorf("overview: %d hosts in the table, and the matrix has %d", len(o.LowestHosts), len(m.Hosts))
+	}
+	for _, h := range o.LowestHosts {
+		same("overview, "+h.Name, h.Counts, perHost[h.Name])
+	}
+	for _, c := range o.TopFailing {
+		if c.Hosts != perControl[c.ID]["FAIL"] || len(c.FailingHosts) != min(c.Hosts, overviewFailing) {
+			t.Errorf("overview: %s fails on %d hosts, of which it names %v, and the matrix has %d", c.ID, c.Hosts, c.FailingHosts, perControl[c.ID]["FAIL"])
+		}
+		for _, h := range c.FailingHosts {
+			if !fails[h.Name+" "+c.ID] {
+				t.Errorf("overview: %s does not fail on %s", c.ID, h.Name)
+			}
+		}
+	}
 	for _, c := range o.TopFailing {
 		if c.Hosts != perControl[c.ID]["FAIL"] {
 			t.Errorf("overview: %s fails on %d hosts, and in the matrix on %d", c.ID, c.Hosts, perControl[c.ID]["FAIL"])

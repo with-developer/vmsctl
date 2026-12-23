@@ -134,28 +134,38 @@ export function Severity({ value, bare = false }: { value: string; bare?: boolea
   );
 }
 
-/** The counts as one stacked bar, with the legend when asked for. In a row of a list (thin) only what fails has its full colour. */
+/** The counts as one stacked bar, with the legend under it when asked for. In a row of a list (thin) only what fails has its full colour. */
 export function StatusBar({ counts, legend = false, thin = false }: { counts: Counts; legend?: boolean; thin?: boolean }) {
   const { t } = useI18n();
   const sum = total(counts);
+  const bar = (
+    <div className={`statusbar${thin ? " thin" : ""}`} role="img" aria-label={STATUSES.map((s) => `${t(`status.${s}`)} ${counts[s] ?? 0}`).join(", ")}>
+      {STATUSES.filter((s) => (counts[s] ?? 0) > 0).map((s) => (
+        <span key={s} className={`seg s-${s}`} style={{ width: `${(100 * (counts[s] ?? 0)) / sum}%` }} title={`${t(`status.${s}`)}: ${counts[s]}`} />
+      ))}
+    </div>
+  );
+  if (!legend) return bar;
   return (
     <div className="bar">
-      <div className={`statusbar${thin ? " thin" : ""}`} role="img" aria-label={STATUSES.map((s) => `${t(`status.${s}`)} ${counts[s] ?? 0}`).join(", ")}>
-        {STATUSES.filter((s) => (counts[s] ?? 0) > 0).map((s) => (
-          <span key={s} className={`seg s-${s}`} style={{ width: `${(100 * (counts[s] ?? 0)) / sum}%` }} title={`${t(`status.${s}`)}: ${counts[s]}`} />
-        ))}
-      </div>
-      {legend && (
-        <ul className="legend">
-          {STATUSES.map((s) => (
-            <li key={s} title={s}>
-              <Sign status={s} />
-              <strong>{counts[s] ?? 0}</strong> {t(`status.${s}`)}
-            </li>
-          ))}
-        </ul>
-      )}
+      {bar}
+      <StatusLegend counts={counts} />
     </div>
+  );
+}
+
+/** How many results have each status, by its sign and its name. */
+export function StatusLegend({ counts }: { counts: Counts }) {
+  const { t, lang } = useI18n();
+  return (
+    <ul className="legend">
+      {STATUSES.map((s) => (
+        <li key={s} title={s}>
+          <Sign status={s} />
+          <strong>{(counts[s] ?? 0).toLocaleString(lang)}</strong> {t(`status.${s}`)}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -179,43 +189,6 @@ export function Gauge({ score, label }: { score: number | null; label: string })
         </text>
       </svg>
       <div className="gauge-label">{label}</div>
-    </div>
-  );
-}
-
-/** A ring chart of the counts with the number of controls in the middle. */
-export function Donut({ counts, label }: { counts: Counts; label: string }) {
-  const r = 52;
-  const c = 2 * Math.PI * r;
-  const sum = total(counts);
-  let offset = 0;
-  return (
-    <svg className="donut" width="140" height="140" viewBox="0 0 140 140" role="img" aria-label={label}>
-      {STATUSES.filter((s) => (counts[s] ?? 0) > 0).map((s) => {
-        const len = (c * (counts[s] ?? 0)) / sum;
-        const el = <circle key={s} className={`donut-seg s-${s}`} cx="70" cy="70" r={r} strokeDasharray={`${Math.max(len - 1.5, 0)} ${c}`} strokeDashoffset={-offset} transform="rotate(-90 70 70)" />;
-        offset += len;
-        return el;
-      })}
-      <text x="70" y="72" textAnchor="middle" className="donut-total">
-        {sum}
-      </text>
-      <text x="70" y="90" textAnchor="middle" className="donut-caption">
-        {label}
-      </text>
-    </svg>
-  );
-}
-
-/** A number of the fleet with what it counts. */
-export function Stat({ icon, value, label, help }: { icon: ReactNode; value: ReactNode; label: string; help?: string }) {
-  return (
-    <div className="card stat" title={help}>
-      <span className="stat-icon">{icon}</span>
-      <div>
-        <div className="stat-value">{value}</div>
-        <div className="muted small">{label}</div>
-      </div>
     </div>
   );
 }
@@ -265,18 +238,11 @@ export function Skeleton({ height = 16, width = "100%" }: { height?: number; wid
 export function PageSkeleton() {
   return (
     <div className="stack" aria-busy="true">
-      <div className="grid4">
-        {[0, 1, 2, 3].map((i) => (
-          <div key={i} className="card">
-            <Skeleton height={28} width="40%" />
-            <Skeleton height={12} width="70%" />
-          </div>
-        ))}
-      </div>
-      <div className="card">
-        <Skeleton height={12} width="30%" />
-        <Skeleton height={140} />
-      </div>
+      {[88, 320].map((height) => (
+        <div key={height} className="card">
+          <Skeleton height={height} />
+        </div>
+      ))}
     </div>
   );
 }

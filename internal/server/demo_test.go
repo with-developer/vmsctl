@@ -55,7 +55,8 @@ func TestDemoFleetShowsWhatTheDashboardIsFor(t *testing.T) {
 		return rec.Body.String()
 	}
 	overview := get("/api/v1/overview")
-	for _, want := range []string{`"hosts":12`, `"hostsStale":1`, `"recentRegressions":[{`, `"topFailing":[{`} {
+	for _, want := range []string{`"hosts":12`, `"hostsStale":1`, `"recentRegressions":[{`, `"topFailing":[{`, `"failingHosts":[{`, `"lowestHosts":[{`, `"areas":{`,
+		`"silentHosts":[{`} {
 		if !strings.Contains(overview, want) {
 			t.Errorf("overview lacks %s:\n%.600s", want, overview)
 		}

@@ -1,67 +1,44 @@
+import { Fragment, type ReactNode, useState } from "react";
 import { api, problemText } from "../lib/api";
-import { useState } from "react";
 import { useProfile } from "../lib/profile";
-import { useAsync, useNow } from "../lib/hooks";
+import { type Async, useAsync, useNow } from "../lib/hooks";
 import { useI18n } from "../lib/i18n";
-import { ago, ctitle, hostsAddress, percent } from "../lib/format";
-import { Await, Donut, Empty, Gauge, PageHeader, Score, Severity, Stat, StatusBar, StatusSign, Tag } from "../components/ui";
-import { IconAlert, IconClock, IconSearch, IconServer } from "../components/icons";
-import { TrendChart } from "../components/charts";
+import { ago, AREAS, ctitle, fleetUses, hostsAddress, percent, shortDate, topThree } from "../lib/format";
+import { Await, Empty, PageHeader, Score, Severity, Skeleton, StatusBar, StatusLegend, StatusSign, Tag } from "../components/ui";
+import { IconChevron, IconSearch } from "../components/icons";
+import { Spark, TrendChart, trendSummary } from "../components/charts";
 import { GettingStarted } from "../components/start";
-import type { FailingControl, HostSummary, Overview, ProfileUse, RegressedControl } from "../lib/types";
+import type { Counts, FailingControl, Overview, OverviewHost, RegressedControl, Status, TrendPoint } from "../lib/types";
 
 export const STALE_DAYS = 7;
 
-/** How many controls the "fix first" list shows, and how many of them the pass-rate sentence adds up. */
-const FIX_FIRST = 5;
-const TOP = 3;
+/** How many controls the "fix first" table shows. */
+const FIX_FIRST = 7;
 
+/** The first page: how the hosts are, what to fix first, what changed, and the hosts that need it most. Everything but the trend comes
+ * in one answer; the trend takes the server longer, so it is asked for after it. */
 export function OverviewPage() {
   const { t } = useI18n();
   const state = useAsync(() => api.overview(STALE_DAYS), []);
-  const hosts = useAsync(() => api.hosts({ sort: "score", limit: 60, staleDays: STALE_DAYS }), []);
-  // The hosts that went silent most recently, wherever their score puts them in the tiles.
-  const silent = useAsync(() => api.hosts({ status: "stale", sort: "recent", limit: 2, staleDays: STALE_DAYS }), []);
   return (
     <>
-      <PageHeader title={t("overview.title")} subtitle={t("overview.subtitle")} actions={<FindHost />} />
+      <PageHeader title={t("overview.title")} actions={<FindHost />} />
       <Await state={state}>
         {(o) =>
           o.hosts === 0 ? (
-            <>
+            <div className="stack">
               {o.hostsOther ? <Empty>{t("profile.other", { n: o.hostsOther })}</Empty> : <GettingStarted />}
               <Standards />
-            </>
+            </div>
           ) : (
             <div className="stack">
-              {o.hostsOther ? <p className="muted small">{t("profile.other", { n: o.hostsOther })}</p> : null}
-              <section className="hero card">
-                <Gauge score={o.score} label={t("overview.score")} />
-                <div className="hero-body">
-                  <h2>{t("overview.distribution")}</h2>
-                  <StatusBar counts={o.counts} legend />
-                  <p className="muted small">{t("overview.scoreHelp")}</p>
-                  <TopThree o={o} />
-                </div>
-                <Donut counts={o.counts} label={t("overview.results")} />
-              </section>
-
-              <div className="two">
+              <Summary o={o} />
+              <div className="overview-work">
                 <FixFirst o={o} />
-                <Changes o={o} silent={silent.data?.hosts ?? []} />
+                <Changes o={o} />
               </div>
-
               <Standards />
-
-              <TrendCard />
-
-              <section className="grid3">
-                <Stat icon={<IconServer />} value={o.hosts} label={t("overview.hosts")} />
-                <Stat icon={<IconAlert />} value={o.hostsFailing} label={t("overview.failing")} help={t("overview.failRate", { n: o.hostsFailing, total: o.hosts })} />
-                <Stat icon={<IconClock />} value={o.hostsStale} label={t("overview.stale", o.staleAfterDays)} />
-              </section>
-
-              {(hosts.data?.hosts.length ?? 0) > 0 && <HostTiles hosts={hosts.data?.hosts ?? []} />}
+              <LowestHosts o={o} />
             </div>
           )
         }
@@ -89,195 +66,82 @@ function FindHost() {
   );
 }
 
-/** The pass rate the fleet would have if the first controls of the list were fixed on every host that fails them. */
-function TopThree({ o }: { o: Overview }) {
+/** The pass rate with the counts behind it, how many hosts it is about, and its trend. */
+function Summary({ o }: { o: Overview }) {
   const { t } = useI18n();
-  const gains = o.topFailing.slice(0, TOP).map((c) => c.gain ?? 0);
-  if (o.score === null || gains.length < TOP || gains.some((g) => g <= 0)) return null;
-  const after = Math.min(1, o.score + gains.reduce((a, b) => a + b, 0) / 100);
-  if (percent(after) === percent(o.score)) return null; // a lift too small to show
-  return <p className="topthree">{t("overview.topThree", { score: percent(after) })}</p>;
-}
-
-/** The failing controls in the order to fix them: severity times the hosts that fail, with what each adds to the pass rate. */
-function FixFirst({ o }: { o: Overview }) {
-  const { t, lang } = useI18n();
-  const list = o.topFailing.slice(0, FIX_FIRST);
+  const after = topThree(o);
+  const [open, setOpen] = useState(false);
+  const month = useAsync(() => api.trend(30), []);
+  const hosts = (filter: "failing" | "stale", text: string) => <a href={hostsAddress({ q: "", filter, sort: "name", label: "" })}>{text}</a>;
   return (
-    <section className="card">
-      <h2>{t("overview.fixFirst")}</h2>
-      <p className="muted small">{t("overview.fixFirstHelp")}</p>
-      {list.length === 0 ? (
-        <Empty>{t("overview.none")}</Empty>
-      ) : (
-        <ol className="fixlist">
-          {list.map((c: FailingControl) => (
-            <li key={`${c.profile}/${c.id}`}>
-              <div className="fixlist-main">
-                <div className="fixlist-title">{ctitle(c, lang)}</div>
-                <div className="facts">
-                  <span className="id">{c.id}</span>
-                  <Severity value={c.severity} />
-                  <span>{t("overview.onHosts", c.hosts)}</span>
-                </div>
-              </div>
-              {(c.gain ?? 0) > 0 && <span className="gain">{t("overview.gain", { n: points(c.gain ?? 0) })}</span>}
-              {/* the five links read the same: their names say the control (after the words they show, which voice control uses) */}
-              <a
-                className="button compact"
-                href={`#/fix/${encodeURIComponent(c.profile)}/${encodeURIComponent(c.id)}`}
-                aria-label={`${t("overview.howToFix")}: ${c.id} ${ctitle(c, lang)}`}
-              >
-                {t("overview.howToFix")}
-              </a>
-            </li>
-          ))}
-        </ol>
-      )}
-    </section>
-  );
-}
-
-/** Percentage points for display: one decimal, or two for a small gain so that it does not read as zero. */
-function points(g: number): string {
-  return g >= 0.1 ? g.toFixed(1) : g >= 0.01 ? g.toFixed(2) : "<0.01";
-}
-
-type Change = { key: string; kind: "regressed" | "fixed" | "stale"; at: string; hostId: number; host: string; what: string; id?: string; status?: RegressedControl["status"] };
-
-/** What changed lately, newest first: controls that got worse or were fixed, and hosts that stopped reporting. */
-function Changes({ o, silent: stale }: { o: Overview; silent: HostSummary[] }) {
-  const { t, lang } = useI18n();
-  const now = useNow();
-  const control = (kind: "regressed" | "fixed") => (r: RegressedControl): Change => ({
-    key: `${kind}/${r.hostId}/${r.profile}/${r.id}`, kind, at: r.receivedAt, hostId: r.hostId, host: r.host, what: ctitle(r, lang), id: r.id, status: r.status,
-  });
-  const silent = stale.map((h): Change => ({
-      key: `stale/${h.id}`, kind: "stale", at: h.lastScanAt, hostId: h.id, host: h.name,
-      what: t("change.staleWhat", Math.max(1, Math.floor((now - Date.parse(h.lastScanAt)) / 86400000))),
-    }));
-  // A share for each kind, so that a burst of regressions does not hide the fixes and the silent hosts.
-  const newest = (a: Change, b: Change) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0);
-  const all = [
-    ...o.recentRegressions.map(control("regressed")).sort(newest).slice(0, 5),
-    ...(o.recentFixes ?? []).map(control("fixed")).sort(newest).slice(0, 3),
-    ...silent.sort(newest).slice(0, 2),
-  ].sort(newest);
-  return (
-    <section className="card">
-      <h2>{t("overview.changes")}</h2>
-      <p className="muted small">{t("overview.changesHelp")}</p>
-      {all.length === 0 ? (
-        <Empty>{t("overview.none")}</Empty>
-      ) : (
-        <ul className="changes">
-          {all.map((c) => (
-            <li key={c.key}>
-              {c.status ? <StatusSign status={c.status} /> : <span className="silent" aria-hidden="true" />}
-              <span className="changes-what">
-                <a className="hostname" href={`#/hosts/${c.hostId}`}>
-                  {c.host}
-                </a>{" "}
-                {c.what} {c.id && <span className="id">{c.id}</span>}
-              </span>
-              {/* a silent host says how long already */}
-              <span className="muted small">
-                {t(`change.${c.kind}`)}
-                {c.kind !== "stale" && ` · ${ago(c.at, now, t)}`}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}
-
-/** Every host as a tile with its pass rate, worst first: a fleet at a glance. */
-function HostTiles({ hosts }: { hosts: HostSummary[] }) {
-  const { t } = useI18n();
-  const now = useNow();
-  return (
-    <section className="card">
-      <div className="titlebar">
-        <h2>{t("overview.tiles")}</h2>
-        <a href="#/hosts">{t("overview.viewAll")}</a>
+    <section className="card" aria-label={t("overview.score")}>
+      <div className="summary">
+        <div className="summary-rate">
+          <div className="muted small">{t("overview.score")}</div>
+          <div className="rate">{percent(o.score)}</div>
+          {after !== null && <div className="muted small">{t("overview.topThree", { score: percent(after) })}</div>}
+        </div>
+        <div className="summary-counts">
+          <StatusLegend counts={o.counts} />
+          <StatusBar counts={o.counts} />
+          <p className="muted small">
+            {o.hostsFailing === 0 ? t("overview.noneFailing") : hosts("failing", o.hosts === 1 ? t("overview.failingOnly") : t("overview.failing", { n: o.hostsFailing, total: o.hosts }))}
+            {o.hostsStale > 0 && <> · {hosts("stale", t("overview.stale", { n: o.hostsStale, days: o.staleAfterDays }))}</>}
+          </p>
+          {o.hostsOther ? <p className="muted small">{t("profile.other", { n: o.hostsOther })}</p> : null}
+        </div>
+        <TrendButton state={month} open={open} toggle={() => setOpen(!open)} />
       </div>
-      <ul className="tiles">
-        {hosts.map((h) => (
-          <li key={h.id}>
-            <a className="tile" href={`#/hosts/${h.id}`}>
-              <span className="tile-name">{h.name}</span>
-              <Score score={h.score} />
-              <span className="muted small">{h.stale ? t("stale") : ago(h.lastScanAt, now, t)}</span>
-            </a>
-          </li>
-        ))}
-      </ul>
+      {open && <Trend month={month} />}
     </section>
   );
 }
 
-/** Every standard the hosts are scanned with, as a card with its pass rate; choosing one shows its numbers on every page. */
-function Standards() {
+/** The days of a trend from the first with a result on: the days before it have nothing to show. */
+function sinceFirst(points: TrendPoint[]): TrendPoint[] {
+  const first = points.findIndex((p) => p.score !== null);
+  return first < 0 ? [] : points.slice(first);
+}
+
+/** The pass rate of the last 30 days as a small line, which opens the chart. */
+function TrendButton({ state, open, toggle }: { state: Async<{ points: TrendPoint[] }>; open: boolean; toggle: () => void }) {
   const { t, lang } = useI18n();
-  const { selected, select } = useProfile();
-  // Asked again with the overview, so that the card of the shown standard agrees with the numbers above it.
-  const fresh = useAsync(() => api.profiles(), []);
-  const used = (fresh.data?.profiles ?? []).filter((p): p is ProfileUse & { fleet: NonNullable<ProfileUse["fleet"]> } => !!p.fleet && p.fleet.hosts > 0);
-  if (used.length < 2) return null; // one standard: the page above is all about it
+  if (!state.data) return <div className="summary-trend muted small">{state.error ? problemText(state.error, t) : <Skeleton height={64} />}</div>;
+  const points = sinceFirst(state.data.points);
+  if (points.length < 2) return <p className="summary-trend muted small">{t("trend.none")}</p>; // one day is a dot, not a trend
+  const last = points.filter((p) => p.score !== null).at(-1) ?? points[0];
   return (
-    <section className="card">
-      <h2>{t("overview.standards")}</h2>
-      <p className="muted small">{t("overview.standardsHelp")}</p>
-      <ul className="standards">
-        {used.map((p) => {
-          const shown = p.id === selected;
-          const partial = !!p.standardControls && !!p.controls && p.controls < p.standardControls;
-          return (
-            <li key={p.id}>
-              <button className="standard" aria-pressed={shown} onClick={() => select(p.id)}>
-                <span className="standard-head">
-                  <span>{p.id}</span>
-                  {shown && <Tag>{t("standard.shown")}</Tag>}
-                </span>
-                <span className="standard-title small">{(lang === "ko" && p.titleKo) || p.title || p.id}</span>
-                <span className="standard-score">
-                  <Score score={p.fleet.score} />
-                  <span className="muted small">{t("standard.failing", { failing: p.fleet.failing, hosts: p.fleet.hosts })}</span>
-                </span>
-                <StatusBar counts={p.fleet.counts} />
-                <span className="muted small">
-                  {p.standardControls ? t("standard.coverage", { n: p.controls ?? 0, total: p.standardControls }) : t("standard.controls", { n: p.controls ?? 0 })}
-                  {partial && " "}
-                  {partial && <Tag>{t("standard.partial")}</Tag>}
-                </span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-    </section>
+    <button className="summary-trend spark-button" aria-expanded={open} aria-controls="trend" onClick={toggle}>
+      <span className="spark-head">
+        <span>{t("overview.trend")}</span>
+        <IconChevron open={open} />
+      </span>
+      {/* the line in words, for a screen reader */}
+      <span className="sr-only">. {trendSummary(points, t("trend.last", 30), (iso) => shortDate(iso, lang), t)}</span>
+      <Spark scores={points.map((p) => p.score)} />
+      <span className="spark-ends" aria-hidden="true">
+        <span>
+          {shortDate(points[0].at, lang)} {percent(points[0].score)}
+        </span>
+        <span>
+          {last === points[points.length - 1] ? t("trend.today") : shortDate(last.at, lang)} {percent(last.score)}
+        </span>
+      </span>
+    </button>
   );
 }
 
-/** The fleet's pass rate over the last days (7, 30 or 90), one point a day. */
-function TrendCard() {
+/** The chart of the pass rate over 7, 30 or 90 days, one point a day, with a mark under each day that changed something. */
+function Trend({ month }: { month: Async<{ points: TrendPoint[] }> }) {
   const { t } = useI18n();
   const [days, setDays] = useState(30);
-  const state = useAsync(() => api.trend(days), [days]);
-  // The chart starts where the fleet does: days before the first scan have nothing to show.
-  const all = state.data?.points ?? [];
-  const first = all.findIndex((p) => p.score !== null);
-  const points = first < 0 ? [] : all.slice(first);
-  const any = points.length >= 2; // one day is a dot, not a trend
+  const other = useAsync(() => (days === 30 ? Promise.resolve(null) : api.trend(days)), [days]);
+  const state = days === 30 ? month : other;
+  const points = sinceFirst(state.data?.points ?? []);
   return (
-    <section className="card">
+    <div className="summary-chart" id="trend">
       <div className="titlebar">
-        <div>
-          <h2>{t("overview.trend")}</h2>
-          <p className="muted small">{t("overview.trendHelp")}</p>
-        </div>
+        <p className="muted small">{t("overview.trendHelp")}</p>
         <div className="segmented" role="group" aria-label={t("overview.trend")}>
           {[7, 30, 90].map((d) => (
             <button key={d} aria-pressed={days === d} onClick={() => setDays(d)}>
@@ -289,8 +153,8 @@ function TrendCard() {
       {state.error ? (
         <p className="error-text">{problemText(state.error, t)}</p>
       ) : !state.data ? (
-        <p className="muted">{t("loading")}</p>
-      ) : !any ? (
+        <Skeleton height={220} />
+      ) : points.length < 2 ? (
         <Empty>{t("trend.none")}</Empty>
       ) : (
         <TrendChart
@@ -298,6 +162,258 @@ function TrendCard() {
           points={points.map((p) => ({ at: p.at, score: p.score, detail: p.hosts === 0 ? "" : t("trend.detail", { hosts: p.hosts, failing: p.failing }), worse: p.worse, fixed: p.fixed }))}
         />
       )}
+      <p className="muted small">{t("overview.scoreHelp")}</p>
+    </div>
+  );
+}
+
+/** The heading of a part of the overview: what it is, how to read it, and the page that has all of it. */
+function PartHead({ title, help, children }: { title: string; help?: string; children?: ReactNode }) {
+  return (
+    <div className="part-head">
+      <h2>{title}</h2>
+      {help && <p className="muted small">{help}</p>}
+      {children}
+    </div>
+  );
+}
+
+/** The failing controls in the order to fix them: severity times the hosts that fail, with what each adds to the pass rate. */
+function FixFirst({ o }: { o: Overview }) {
+  const { t, lang } = useI18n();
+  const list = o.topFailing.slice(0, FIX_FIRST);
+  return (
+    <section className="card flush">
+      <PartHead title={t("overview.fixFirst")} help={list.length > 0 ? t("overview.fixFirstHelp") : undefined}>
+        {list.length > 0 && (
+          <a className="small" href="#/fix">
+            {t("overview.viewAll")}
+          </a>
+        )}
+      </PartHead>
+      {list.length === 0 ? (
+        <Empty>{t("fix.none")}</Empty>
+      ) : (
+        <table className="fixfirst">
+          <thead>
+            <tr>
+              <th scope="col">
+                <span className="sr-only">{t("overview.rank")}</span>
+              </th>
+              <th scope="col">{t("overview.control")}</th>
+              <th scope="col">{t("fix.hosts")}</th>
+              <th scope="col" className="num">
+                {t("overview.score")}
+              </th>
+              <th scope="col">
+                <span className="sr-only">{t("overview.howToFix")}</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {list.map((c, i) => (
+              <tr key={`${c.profile}/${c.id}`}>
+                <td className="num muted">{i + 1}</td>
+                <td>
+                  <div className="fixfirst-title">{ctitle(c, lang)}</div>
+                  <div className="facts">
+                    <span className="id">{c.id}</span>
+                    <Severity value={c.severity} />
+                  </div>
+                </td>
+                <td>
+                  <FailingHosts c={c} />
+                </td>
+                <td className="num score">{(c.gain ?? 0) > 0 && t("overview.gain", { n: points(c.gain ?? 0) })}</td>
+                <td className="num">
+                  {/* the links read the same: their names say the control (after the words they show, which voice control uses) */}
+                  <a href={`#/fix/${encodeURIComponent(c.profile)}/${encodeURIComponent(c.id)}`} aria-label={`${t("overview.howToFix")}: ${c.id} ${ctitle(c, lang)}`}>
+                    {t("overview.howToFix")}
+                  </a>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  );
+}
+
+/** How many hosts fail a control, and the first of them by name. */
+function FailingHosts({ c }: { c: FailingControl }) {
+  const { t } = useI18n();
+  const more = c.hosts - c.failingHosts.length;
+  return (
+    <>
+      <div className="score">
+        <span className="phone-label">{t("overview.failsOn")}</span> {t("overview.onHosts", c.hosts)}
+      </div>{" "}
+      <div className="muted small names">
+        {c.failingHosts.map((h, i) => (
+          <Fragment key={h.id}>
+            <span className="name">
+              {h.name}
+              {i < c.failingHosts.length - 1 && ","}
+            </span>{" "}
+          </Fragment>
+        ))}
+        {more > 0 && <span className="names-more">{t("overview.andMore", more)}</span>}
+      </div>
+    </>
+  );
+}
+
+/** Percentage points for display: one decimal, or two for a small gain so that it does not read as zero. */
+function points(g: number): string {
+  return g >= 0.1 ? g.toFixed(1) : g >= 0.01 ? g.toFixed(2) : "<0.01";
+}
+
+type Change = { key: string; at: string; hostId: number; host: string; what: string; id?: string; status?: Status };
+
+/** What changed lately, newest first: controls that got worse or were fixed, and hosts that stopped reporting. */
+function Changes({ o }: { o: Overview }) {
+  const { t, lang } = useI18n();
+  const now = useNow();
+  const control = (r: RegressedControl): Change => ({
+    key: `${r.status}/${r.hostId}/${r.profile}/${r.id}`, at: r.receivedAt, hostId: r.hostId, host: r.host, what: ctitle(r, lang), id: r.id, status: r.status,
+  });
+  const silent = o.silentHosts.map((h): Change => ({
+    key: `silent/${h.id}`, at: h.lastScanAt, hostId: h.id, host: h.name, what: t("change.staleWhat", Math.max(1, Math.floor((now - Date.parse(h.lastScanAt)) / 86400000))),
+  }));
+  // A share for each kind, so that a burst of regressions does not hide the fixes and the silent hosts.
+  const all = [...o.recentRegressions.slice(0, 5).map(control), ...(o.recentFixes ?? []).slice(0, 3).map(control), ...silent].sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
+  return (
+    <section className="card flush">
+      <PartHead title={t("overview.changes")} help={all.length > 0 ? t("overview.changesHelp") : undefined} />
+      {all.length === 0 ? (
+        <Empty>{t("overview.noChanges")}</Empty>
+      ) : (
+        <ul className="changes">
+          {all.map((c) => (
+            <li key={c.key}>
+              {c.status ? <StatusSign status={c.status} /> : <span className="silent" aria-hidden="true" />}
+              <span className="changes-what">
+                <a className="hostname" href={`#/hosts/${c.hostId}`}>
+                  {c.host}
+                </a>{" "}
+                {c.id && <span className="id">{c.id}</span>} {c.what}
+              </span>
+              {/* a silent host says how long already */}
+              {c.status && <span className="muted small">{ago(c.at, now, t)}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** The results of a host, or of one area of it, as a bar where only what fails stands out, and how many those are. */
+function HostBar({ counts }: { counts?: Counts }) {
+  if (!counts) return null;
+  const bad = (counts.FAIL ?? 0) + (counts.ERROR ?? 0);
+  return (
+    <div className="hostbar">
+      <StatusBar counts={counts} thin />
+      {/* the bar says it to a screen reader */}
+      <span aria-hidden="true">{bad || ""}</span>
+    </div>
+  );
+}
+
+/** The hosts with the lowest pass rate, each with its results by area. A profile without areas (a policy pack's) has one bar for all
+ * of a host's results, and so has every host on a phone. */
+function LowestHosts({ o }: { o: Overview }) {
+  const { t } = useI18n();
+  const now = useNow();
+  const list = o.lowestHosts;
+  const areas = AREAS.filter((a) => list.some((h) => h.areas?.[a]));
+  return (
+    <section className="card flush">
+      <PartHead title={t("overview.hosts")} help={o.hosts > list.length ? t("overview.hostsHelpSome", { n: list.length, total: o.hosts }) : t("overview.hostsHelp")}>
+        <a className="small" href={hostsAddress({ q: "", filter: "", sort: "score", label: "" })}>
+          {t("overview.viewAll")}
+        </a>
+      </PartHead>
+      <table className={`lowest${areas.length > 0 ? " by-area" : ""}`}>
+        <thead>
+          <tr>
+            <th scope="col">{t("hosts.name")}</th>
+            <th scope="col" className="num">
+              {t("overview.score")}
+            </th>
+            <th scope="col" className="lowest-all">
+              {t("hosts.status")}
+            </th>
+            {areas.map((a) => (
+              <th key={a} scope="col" className="lowest-area" title={t(`area.${a}`)}>
+                {t(`areaShort.${a}`)}
+              </th>
+            ))}
+            <th scope="col" className="num">
+              {t("overview.lastResult")}
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {list.map((h: OverviewHost) => (
+            <tr key={h.id}>
+              <td>
+                <a className="hostname" href={`#/hosts/${h.id}`}>
+                  {h.name}
+                </a>
+                {h.os && <div className="muted small">{h.os}</div>}
+              </td>
+              <td className="num">
+                <Score score={h.score} />
+              </td>
+              <td className="lowest-all">
+                <HostBar counts={h.counts} />
+              </td>
+              {areas.map((a) => (
+                <td key={a} className="lowest-area">
+                  <HostBar counts={h.areas?.[a]} />
+                </td>
+              ))}
+              <td className={`num small ${h.stale ? "lowest-stale" : "muted"}`}>{ago(h.lastScanAt, now, t)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+/** Every standard the hosts are scanned with, each with its pass rate; choosing one shows its numbers on every page. */
+function Standards() {
+  const { t, lang } = useI18n();
+  const { list, selected, select } = useProfile();
+  const several = fleetUses(list).length > 1;
+  // Asked again with the overview, so that the line of the shown standard agrees with the numbers above it.
+  const fresh = useAsync(() => (several ? api.profiles() : Promise.resolve(null)), [several]);
+  const used = fleetUses(fresh.data ?? list);
+  if (used.length < 2) return null; // one standard: the page is all about it
+  return (
+    <section className="card flush">
+      <PartHead title={t("overview.standards")} help={t("overview.standardsHelp")} />
+      <ul className="standards">
+        {used.map((p) => (
+          <li key={p.id}>
+            <button className="standard" aria-pressed={p.id === selected} onClick={() => select(p.id)} title={(lang === "ko" && p.titleKo) || p.title}>
+              <span className="standard-name">
+                {p.id} {p.id === selected && <Tag>{t("standard.shown")}</Tag>}
+              </span>
+              <span className="muted small">{t("standard.failing", { n: p.fleet.failing, hosts: p.fleet.hosts })}</span>
+              <Score score={p.fleet.score} />
+              {/* a profile that has only some of its standard's controls says so */}
+              {p.standardControls && p.controls && p.controls < p.standardControls ? (
+                <span className="standard-part muted small">{t("standard.coverage", { n: p.controls, total: p.standardControls })}</span>
+              ) : null}
+            </button>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

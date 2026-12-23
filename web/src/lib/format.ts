@@ -1,4 +1,4 @@
-import type { Counts, Status } from "./types";
+import type { Counts, FailingControl, ProfileFleet, ProfileList, ProfileUse, Status } from "./types";
 
 /** PASS ÷ (PASS + FAIL + ERROR + MANUAL), as the server computes it. */
 export function score(c: Counts): number | null {
@@ -7,6 +7,25 @@ export function score(c: Counts): number | null {
 }
 
 export const percent = (v: number | null): string => (v === null ? "–" : `${Math.round(v * 100)}%`);
+
+/** The pass rate the hosts would have with the first three controls of the "fix first" list fixed on every host that fails them; null
+ * when there are not three to fix, or when they would not move the number shown. */
+export function topThree(o: { score: number | null; topFailing: Pick<FailingControl, "gain">[] }): number | null {
+  const gains = o.topFailing.slice(0, 3).map((c) => c.gain ?? 0);
+  if (o.score === null || gains.length < 3 || gains.some((g) => g <= 0)) return null;
+  const after = Math.min(1, o.score + gains.reduce((a, b) => a + b, 0) / 100);
+  return percent(after) === percent(o.score) ? null : after;
+}
+
+/** The profiles that hosts have results of (not only images), with the numbers on those hosts. */
+export function fleetUses(list: ProfileList | null): (ProfileUse & { fleet: ProfileFleet })[] {
+  return (list?.profiles ?? []).filter((p): p is ProfileUse & { fleet: ProfileFleet } => !!p.fleet && p.fleet.hosts > 0);
+}
+
+/** A day as an axis or a sentence has it: "Dec 9", "12월 9일". */
+export function shortDate(iso: string, lang: string): string {
+  return new Date(iso).toLocaleDateString(lang === "ko" ? "ko-KR" : "en-US", { month: "short", day: "numeric" });
+}
 
 /** Seconds, minutes, hours or days since an RFC 3339 time, for a given "now". */
 export function ago(iso: string, now: number, t: (key: string, n?: number) => string): string {

@@ -45,12 +45,17 @@ export interface PackInfo { name: string; version: string; digest: string }
 export interface HostDetail extends HostSummary { profiles?: string[]; controls: ControlRow[]; scans: ScanRow[]; packs?: PackInfo[] }
 export interface ScanJob { id: number; profile: string; state: "queued" | "claimed" | "done" | "failed" | "expired"; createdAt: string; finishedAt?: string; scan?: number; error?: string }
 export interface AgentInfo { online: boolean; profiles: string[]; job?: ScanJob }
-export interface FailingControl { profile: string; id: string; title: string; titleKo?: string; severity: string; hosts: number; gain?: number }
+export interface FailingControl { profile: string; id: string; title: string; titleKo?: string; severity: string; hosts: number; gain?: number; /** The first few of them, the lowest pass rate first. */ failingHosts: HostRef[] }
+export interface HostRef { id: number; name: string }
+/** A host of the overview's table. areas has the counts of each area of a built-in profile; there is none for a pack's. */
+export interface OverviewHost extends HostRef { os?: string; lastScanAt: string; stale: boolean; counts: Counts; score: number | null; areas?: Record<string, Counts> }
 export interface RegressedControl { hostId: number; host: string; profile: string; id: string; title: string; titleKo?: string; severity: string; status: Status; receivedAt: string }
 export interface Overview {
   hosts: number; hostsFailing: number; hostsStale: number; counts: Counts; score: number | null;
   topFailing: FailingControl[]; recentRegressions: RegressedControl[]; recentFixes?: RegressedControl[]; staleAfterDays: number;
   profile?: string; hostsOther?: number;
+  /** The hosts with the lowest pass rate, lowest first, and the silent ones that reported last. */
+  lowestHosts: OverviewHost[]; silentHosts: (HostRef & { lastScanAt: string })[];
 }
 export interface CheckChange { ref: string; title: string; old: Status | ""; new: Status | "" }
 export interface ControlChange { profile: string; id: string; title: string; titleKo?: string; severity: string; old: Status | ""; new: Status | ""; checks: CheckChange[] }
@@ -79,7 +84,7 @@ export interface MatrixHost { id: number; name: string; stale: boolean; statuses
 export interface Matrix { controls: MatrixControl[]; hosts: MatrixHost[]; profile?: string; other?: number }
 export interface ProfileFleet { hosts: number; failing: number; counts: Counts; score: number | null }
 export interface ProfileUse { id: string; hosts: number; fleet?: ProfileFleet; title?: string; titleKo?: string; controls?: number; standardControls?: number }
-export interface ProfileList { profiles: ProfileUse[]; default: string; titles: Record<string, string> }
+export interface ProfileList { profiles: ProfileUse[]; default: string; titles: Record<string, string>; /** All the server knows, whatever profile they scanned with. */ hosts: number; images: number }
 
 export type WaiverState = "active" | "stale" | "expired" | "revoked";
 /** A waiver the server keeps, with what is true of it now (GET /api/v1/waivers). */
