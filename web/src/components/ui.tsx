@@ -1,8 +1,9 @@
 import { Fragment, type ReactNode } from "react";
 import { useI18n } from "../lib/i18n";
-import { IconDownload, IconKey } from "./icons";
-import { avatarLetter, hue, percent, total } from "../lib/format";
-import { STATUSES, type Counts, type Status } from "../lib/types";
+import { IconDownload, IconKey, IconSearch } from "./icons";
+import { percent, total } from "../lib/format";
+import { STATUSES, type Counts, type HostSummary, type Status } from "../lib/types";
+import { MiniSpark } from "./charts";
 import type { Async } from "../lib/hooks";
 import { ApiError, problemText } from "../lib/api";
 import { useProfile } from "../lib/profile";
@@ -19,10 +20,90 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
   );
 }
 
-export function StatusBadge({ status }: { status: Status | "" }) {
+/** The sign of each status on a grid of 10: with the colour and the name, the third way to tell a status. N/A is an empty square. */
+const SIGNS: Record<Status, string> = {
+  FAIL: "M2 2l6 6M8 2l-6 6",
+  ERROR: "M5 1.5v4.2M5 8.4v.1",
+  MANUAL: "M3.2 3.4a1.8 1.8 0 1 1 2.6 1.6c-.6.3-.8.6-.8 1.1M5 8.4v.1",
+  WAIVED: "M2 5h6",
+  PASS: "M1.8 5.3l2.2 2.2 4.2-5",
+  NOT_APPLICABLE: "",
+};
+
+/** The square with the sign, for the eyes only: what stands next to it says the status in words. */
+export function Sign({ status }: { status: Status }) {
+  return (
+    <span className={`sign s-${status}`} aria-hidden="true">
+      <svg viewBox="0 0 10 10">
+        <path d={SIGNS[status]} />
+      </svg>
+    </span>
+  );
+}
+
+/** A status in a list, before the title it belongs to: the sign alone, its name for a screen reader. The title is the value that the
+ * command line, the exports and the API have for it. */
+export function StatusSign({ status }: { status: Status }) {
   const { t } = useI18n();
-  if (!status) return <span className="badge none">–</span>;
-  return <span className={`badge s-${status}`}>{t(`status.${status}`)}</span>;
+  return (
+    <span className="status-sign" title={status}>
+      <Sign status={status} />
+      <span className="sr-only">{t(`status.${status}`)}</span>
+    </span>
+  );
+}
+
+/** A status on its own or in a sentence: the sign and the name. */
+export function StatusLabel({ status }: { status: Status | "" }) {
+  const { t } = useI18n();
+  if (!status) return <span className="muted">–</span>;
+  return (
+    <span className={`status s-${status}`} title={status}>
+      <Sign status={status} />
+      {t(`status.${status}`)}
+    </span>
+  );
+}
+
+/** How many controls need work, next to a bar: each status that has any, by its sign and number. */
+export function Findings({ counts }: { counts: Counts }) {
+  const { t } = useI18n();
+  return (
+    <div className="findings">
+      {(["FAIL", "ERROR", "MANUAL"] as const)
+        .filter((s) => counts[s])
+        .map((s) => (
+          <span key={s} title={`${t(`status.${s}`)} (${s})`}>
+            <Sign status={s} />
+            <span className="sr-only">{t(`status.${s}`)}</span> {counts[s]}
+          </span>
+        ))}
+    </div>
+  );
+}
+
+/** The statuses to show in a list, each with how many there are. One with none is dim, and can still be chosen. */
+export function StatusChips({ statuses = STATUSES, counts, shown, onToggle }: { statuses?: Status[]; counts: Counts; shown: Set<Status>; onToggle: (s: Status) => void }) {
+  const { t } = useI18n();
+  return (
+    <div className="chips" role="group" aria-label={t("filter.show")}>
+      {statuses.map((s) => (
+        <button key={s} className={`chip${shown.has(s) ? " on" : ""}${counts[s] ? "" : " zero"}`} aria-pressed={shown.has(s)} title={s} onClick={() => onToggle(s)}>
+          <Sign status={s} />
+          {t(`status.${s}`)} <span className="count">{counts[s] ?? 0}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** A word about a host, an image or a waiver that is not a control's status: it has no colour. */
+export function Tag({ children, title }: { children: ReactNode; title?: string }) {
+  return (
+    <span className="tag" title={title}>
+      {children}
+    </span>
+  );
 }
 
 /** The host signs its results: shown with the key it registered. */
@@ -35,32 +116,31 @@ export function SignedBadge({ fingerprint }: { fingerprint?: string }) {
   );
 }
 
-export function Severity({ value }: { value: string }) {
+const SEVERITY_BARS: Record<string, number> = { high: 3, medium: 2, low: 1 };
+
+/** A severity: one to three bars, and the word unless there is room only for the bars (a screen reader has it either way). */
+export function Severity({ value, bare = false }: { value: string; bare?: boolean }) {
   const { t } = useI18n();
+  const name = t(`severity.${value}`);
   return (
-    <span className={`sev sev-${value}`}>
-      <span className="sev-dot" />
-      {t(`severity.${value}`)}
+    <span className="sev" title={bare ? name : undefined}>
+      <span className="sev-bars" aria-hidden="true">
+        {[1, 2, 3].map((n) => (
+          <i key={n} className={n <= (SEVERITY_BARS[value] ?? 0) ? "on" : ""} />
+        ))}
+      </span>
+      <span className={bare ? "sr-only" : ""}>{name}</span>
     </span>
   );
 }
 
-/** A round avatar with the host's initial, in a colour that is the same every time. */
-export function Avatar({ name, size = 32 }: { name: string; size?: number }) {
-  return (
-    <span className="avatar" style={{ width: size, height: size, background: `hsl(${hue(name)} 55% 46%)`, fontSize: size * 0.42 }} aria-hidden="true">
-      {avatarLetter(name)}
-    </span>
-  );
-}
-
-/** The counts as one stacked bar, with the legend when asked for. */
+/** The counts as one stacked bar, with the legend when asked for. In a row of a list (thin) only what fails has its full colour. */
 export function StatusBar({ counts, legend = false, thin = false }: { counts: Counts; legend?: boolean; thin?: boolean }) {
   const { t } = useI18n();
   const sum = total(counts);
   return (
-    <div className="statusbar-wrap">
-      <div className={`statusbar ${thin ? "thin" : ""}`} role="img" aria-label={STATUSES.map((s) => `${t(`status.${s}`)} ${counts[s] ?? 0}`).join(", ")}>
+    <div className="bar">
+      <div className={`statusbar${thin ? " thin" : ""}`} role="img" aria-label={STATUSES.map((s) => `${t(`status.${s}`)} ${counts[s] ?? 0}`).join(", ")}>
         {STATUSES.filter((s) => (counts[s] ?? 0) > 0).map((s) => (
           <span key={s} className={`seg s-${s}`} style={{ width: `${(100 * (counts[s] ?? 0)) / sum}%` }} title={`${t(`status.${s}`)}: ${counts[s]}`} />
         ))}
@@ -68,9 +148,9 @@ export function StatusBar({ counts, legend = false, thin = false }: { counts: Co
       {legend && (
         <ul className="legend">
           {STATUSES.map((s) => (
-            <li key={s}>
-              <span className={`dot s-${s}`} />
-              {t(`status.${s}`)} <strong>{counts[s] ?? 0}</strong>
+            <li key={s} title={s}>
+              <Sign status={s} />
+              <strong>{counts[s] ?? 0}</strong> {t(`status.${s}`)}
             </li>
           ))}
         </ul>
@@ -79,13 +159,9 @@ export function StatusBar({ counts, legend = false, thin = false }: { counts: Co
   );
 }
 
-function tone(score: number | null): "none" | "good" | "warn" | "bad" {
-  return score === null ? "none" : score >= 0.9 ? "good" : score >= 0.6 ? "warn" : "bad";
-}
-
-/** The pass rate as a pill: green, amber or red. */
-export function ScorePill({ score }: { score: number | null }) {
-  return <span className={`pill pill-${tone(score)}`}>{percent(score)}</span>;
+/** The pass rate: a number, without a colour. */
+export function Score({ score }: { score: number | null }) {
+  return <span className="score">{percent(score)}</span>;
 }
 
 /** A half-circle gauge with the pass rate. */
@@ -94,11 +170,11 @@ export function Gauge({ score, label }: { score: number | null; label: string })
   const arc = Math.PI * r;
   const v = score ?? 0;
   return (
-    <div className={`gauge gauge-${tone(score)}`}>
-      <svg viewBox="0 0 180 104" role="img" aria-label={`${label}: ${percent(score)}`}>
+    <div className="gauge">
+      <svg width="180" height="104" viewBox="0 0 180 104" role="img" aria-label={`${label}: ${percent(score)}`}>
         <path className="gauge-bg" d="M20 90 A70 70 0 0 1 160 90" />
-        <path className="gauge-fg" d="M20 90 A70 70 0 0 1 160 90" strokeDasharray={`${arc * v} ${arc}`} />
-        <text x="90" y="82" textAnchor="middle" className="gauge-value">
+        {v > 0 && <path className="gauge-fg" d="M20 90 A70 70 0 0 1 160 90" strokeDasharray={`${arc * v} ${arc}`} />}
+        <text x="90" y="86" textAnchor="middle" className="gauge-value">
           {percent(score)}
         </text>
       </svg>
@@ -114,34 +190,71 @@ export function Donut({ counts, label }: { counts: Counts; label: string }) {
   const sum = total(counts);
   let offset = 0;
   return (
-    <svg className="donut" viewBox="0 0 140 140" role="img" aria-label={label}>
-      <circle className="donut-bg" cx="70" cy="70" r={r} />
+    <svg className="donut" width="140" height="140" viewBox="0 0 140 140" role="img" aria-label={label}>
       {STATUSES.filter((s) => (counts[s] ?? 0) > 0).map((s) => {
         const len = (c * (counts[s] ?? 0)) / sum;
         const el = <circle key={s} className={`donut-seg s-${s}`} cx="70" cy="70" r={r} strokeDasharray={`${Math.max(len - 1.5, 0)} ${c}`} strokeDashoffset={-offset} transform="rotate(-90 70 70)" />;
         offset += len;
         return el;
       })}
-      <text x="70" y="68" textAnchor="middle" className="donut-total">
+      <text x="70" y="72" textAnchor="middle" className="donut-total">
         {sum}
       </text>
-      <text x="70" y="86" textAnchor="middle" className="donut-caption">
+      <text x="70" y="90" textAnchor="middle" className="donut-caption">
         {label}
       </text>
     </svg>
   );
 }
 
-/** The pass rate over scans, oldest to newest. */
-export function Stat({ icon, value, label, tone, help }: { icon: ReactNode; value: ReactNode; label: string; tone?: "bad" | "warn" | "good"; help?: string }) {
+/** A number of the fleet with what it counts. */
+export function Stat({ icon, value, label, help }: { icon: ReactNode; value: ReactNode; label: string; help?: string }) {
   return (
-    <div className={`stat ${tone ?? ""}`} title={help}>
+    <div className="card stat" title={help}>
       <span className="stat-icon">{icon}</span>
       <div>
         <div className="stat-value">{value}</div>
-        <div className="stat-label">{label}</div>
+        <div className="muted small">{label}</div>
       </div>
     </div>
+  );
+}
+
+/** The cells of a host or an image in its list: its controls, and its pass rate with the scans before. */
+export function ResultCells({ host: h }: { host: HostSummary }) {
+  const { t } = useI18n();
+  return (
+    <>
+      <td className="bar-cell">
+        {h.otherProfile ? (
+          <span className="muted small">{t("profile.otherHost")}</span>
+        ) : (
+          <>
+            <StatusBar counts={h.counts} thin />
+            <Findings counts={h.counts} />
+          </>
+        )}
+      </td>
+      <td className="num scorecell">
+        {h.otherProfile ? (
+          "–"
+        ) : (
+          <>
+            {h.trend && <MiniSpark values={h.trend} />}
+            <Score score={h.score} />
+          </>
+        )}
+      </td>
+    </>
+  );
+}
+
+/** The host's agent is connected. */
+export function AgentTag({ text, help }: { text: string; help?: string }) {
+  return (
+    <span className="agent" title={help}>
+      {text}
+    </span>
   );
 }
 
@@ -291,10 +404,25 @@ export function HostMeta({ os, labels, chip }: { os?: string; labels?: Record<st
   );
 }
 
+/** A choice with its name in front of it: a filter of a list, or its order. */
+export function SelectField({ label, value, options, onChange }: { label: string; value: string; options: [value: string, text: string][]; onChange: (value: string) => void }) {
+  return (
+    <label className="select-field">
+      <span>{label}</span>
+      <select value={value} onChange={(e) => onChange(e.target.value)}>
+        {options.map(([v, text]) => (
+          <option key={v} value={v}>
+            {text}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 /** The severity and area filters of a list of controls. It offers only the choices given (those the controls have); a value that is not
  * one of them shows as "all", and the caller filters by it as such. */
 export function ControlFilters(props: {
-  className: string;
   severities: string[];
   areas: string[];
   severity: string;
@@ -303,26 +431,39 @@ export function ControlFilters(props: {
   onArea: (a: string) => void;
 }) {
   const { t } = useI18n();
+  const all: [string, string] = ["", t("filter.all")];
   return (
-    <div className={props.className}>
-      <select aria-label={t("filter.severity")} value={props.severity} onChange={(e) => props.onSeverity(e.target.value)}>
-        <option value="">{t("filter.allSeverities")}</option>
-        {props.severities.map((s) => (
-          <option key={s} value={s}>
-            {t(`severity.${s}`)}
-          </option>
+    <>
+      <SelectField label={t("filter.severity")} value={props.severity} options={[all, ...props.severities.map((s): [string, string] => [s, t(`severity.${s}`)])]} onChange={props.onSeverity} />
+      {props.areas.length > 0 && <SelectField label={t("filter.area")} value={props.area} options={[all, ...props.areas.map((a): [string, string] => [a, t(`area.${a}`)])]} onChange={props.onArea} />}
+    </>
+  );
+}
+
+/** The search box of a list. */
+export function SearchBox({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
+  return (
+    <label className="search">
+      <IconSearch />
+      <input type="search" placeholder={label} aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} />
+    </label>
+  );
+}
+
+/** The heading of the three views of the controls (the list, the order to fix them in, the matrix): one page with tabs, each tab with an
+ * address of its own. */
+export function ControlsHeader({ view, subtitle, actions }: { view: "controls" | "fix" | "matrix"; subtitle: string; actions?: ReactNode }) {
+  const { t } = useI18n();
+  return (
+    <>
+      <PageHeader title={t("controls.title")} subtitle={subtitle} actions={actions} />
+      <nav className="tabs" aria-label={t("controls.views")}>
+        {(["controls", "fix", "matrix"] as const).map((v) => (
+          <a key={v} href={`#/${v}`} aria-current={v === view ? "page" : undefined}>
+            {t(`controls.view.${v}`)}
+          </a>
         ))}
-      </select>
-      {props.areas.length > 0 && (
-        <select aria-label={t("filter.area")} value={props.area} onChange={(e) => props.onArea(e.target.value)}>
-          <option value="">{t("filter.allAreas")}</option>
-          {props.areas.map((a) => (
-            <option key={a} value={a}>
-              {t(`area.${a}`)}
-            </option>
-          ))}
-        </select>
-      )}
-    </div>
+      </nav>
+    </>
   );
 }

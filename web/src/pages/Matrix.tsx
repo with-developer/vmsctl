@@ -1,9 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { useAsync } from "../lib/hooks";
 import { type Translate, useI18n } from "../lib/i18n";
-import { Await, ControlFilters, Empty, ExportLink, ImagesOnly, NoResults, PageHeader, Skeleton, useNoResults } from "../components/ui";
-import { IconSearch } from "../components/icons";
+import { Await, ControlFilters, ControlsHeader, Empty, ExportLink, ImagesOnly, NoResults, SearchBox, Skeleton, useNoResults } from "../components/ui";
 import { imagesOnly, useProfile } from "../lib/profile";
 import { controlAddress, ctitle, filterChoices, matchesControl, matrixAddress, parseMatrixView } from "../lib/format";
 import { useListAddress } from "../lib/listAddress";
@@ -45,16 +44,7 @@ export function MatrixPage() {
   };
   return (
     <>
-      <PageHeader
-        title={t("matrix.title")}
-        subtitle={t("matrix.subtitle")}
-        actions={
-          DEMO ? undefined : (
-            // the export has a row for each host of the matrix: none, only its header row (not known while it reloads)
-            <ExportLink href={api.matrixCSV(STALE_DAYS, lang, filters.severity, filters.area)} empty={!state.loading && state.data?.hosts.length === 0} />
-          )
-        }
-      />
+      <ControlsHeader view="matrix" subtitle={t("matrix.subtitle")} />
       <Await state={state} skeleton={<div className="card"><Skeleton height={300} /></div>}>
         {(m) =>
           m.hosts.length === 0 ? (
@@ -74,8 +64,12 @@ export function MatrixPage() {
             </>
           ) : (
             <>
-              {m.other ? <p className="muted small">{t("profile.other", { n: m.other })}</p> : null}
-              <Heatmap matrix={m} filters={filters} />
+              {m.other ? <p className="muted small page-note">{t("profile.other", { n: m.other })}</p> : null}
+              <Heatmap
+                matrix={m}
+                filters={filters}
+                exportCSV={!DEMO && <ExportLink href={api.matrixCSV(STALE_DAYS, lang, filters.severity, filters.area)} empty={false} />}
+              />
             </>
           )
         }
@@ -116,7 +110,7 @@ export function failingFirst(hosts: MatrixHost[], columns: { i: number }[]): Mat
 
 type Filters = { severities: string[]; areas: string[]; severity: string; area: string; onSeverity: (s: string) => void; onArea: (a: string) => void };
 
-function Heatmap({ matrix, filters }: { matrix: Matrix; filters: Filters }) {
+function Heatmap({ matrix, filters, exportCSV }: { matrix: Matrix; filters: Filters; exportCSV: ReactNode }) {
   const { t, lang } = useI18n();
   const [rows, setRows] = useState(ROWS);
   const [q, setQ] = useState("");
@@ -198,29 +192,25 @@ function Heatmap({ matrix, filters }: { matrix: Matrix; filters: Filters }) {
 
   return (
     <section className="card flush">
-      <div className="toolbar pad">
-        <label className="search">
-          <IconSearch />
-          <input
-            type="search"
-            placeholder={t("matrix.search")}
-            aria-label={t("matrix.search")}
-            value={q}
-            onChange={(e) => {
-              setQ(e.target.value);
-              setRows(ROWS);
-            }}
-          />
-        </label>
-        <ControlFilters className="toolbar-selects" {...filters} />
+      <div className="toolbar">
+        <SearchBox
+          label={t("matrix.search")}
+          value={q}
+          onChange={(v) => {
+            setQ(v);
+            setRows(ROWS);
+          }}
+        />
+        <ControlFilters {...filters} />
+        {exportCSV}
       </div>
       <div className="matrix-legend">
         {STATUSES.map((s) => (
-          <span key={s}>
-            <span className={`dot s-${s}`} /> {t(`status.${s}`)}
+          <span key={s} title={s}>
+            <span className={`cell m-${s[0]}`} /> {t(`status.${s}`)}
           </span>
         ))}
-        <span className="muted small push">{t("matrix.legend")}</span>
+        <span className="push">{t("matrix.legend")}</span>
       </div>
       {columns.length > 0 && (
         <div className="matrix-scroll">
@@ -278,13 +268,13 @@ function Heatmap({ matrix, filters }: { matrix: Matrix; filters: Filters }) {
         </div>
       )}
       {columns.length === 0 ? (
-        <p className="muted small tablefoot">{t("controls.noMatch")}</p>
+        <p className="tablefoot">{t("controls.noMatch")}</p>
       ) : (
-        matching.length === 0 && <p className="muted small tablefoot">{t("hosts.none")}</p>
+        matching.length === 0 && <p className="tablefoot">{t("hosts.none")}</p>
       )}
       {columns.length > 0 && rows < matching.length && (
         <div className="tablefoot">
-          <span className="muted small">{t("hosts.showing", { n: hosts.length, total: matching.length })}</span>
+          <span>{t("hosts.showing", { n: hosts.length, total: matching.length })}</span>
           <button onClick={() => setRows((n) => n + ROWS)}>{t("matrix.moreHosts")}</button>
         </div>
       )}

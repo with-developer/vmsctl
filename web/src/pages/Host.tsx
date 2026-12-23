@@ -4,12 +4,12 @@ import { type Async, useAsync, useDebounced, useNow } from "../lib/hooks";
 import { useI18n } from "../lib/i18n";
 import { AREAS, ago, compareControls, ctitle, hostsAddress, localized, parseHostsView } from "../lib/format";
 import { lastListAddress } from "../lib/listAddress";
-import { Avatar, Await, Empty, Gauge, HostMeta, Inline, ScorePill, Severity, SignedBadge, StatusBadge, StatusBar } from "../components/ui";
+import { AgentTag, Await, Empty, Findings, Gauge, HostMeta, Inline, Score, SearchBox, SelectField, Severity, SignedBadge, StatusBar, StatusChips, StatusLabel, StatusSign, Tag } from "../components/ui";
 import { TrendChart } from "../components/charts";
 import { Done, ServerWaiverNote, WaiveOnServer, WaiverSource, useOpener } from "../components/serverWaiver";
 import { WaiverPanel } from "../components/waiver";
 import { useSession } from "../lib/session";
-import { IconChevron, IconDownload, IconSearch } from "../components/icons";
+import { IconChevron, IconDownload } from "../components/icons";
 import { STATUSES, type CheckInfo, type ControlChange, type ControlHost, type ControlInfo, type ControlRow, type Diff, type DocCheck, type HostDetail, type ScanDoc, type ScanRow, type Status } from "../lib/types";
 import { profileOf } from "../lib/waiver";
 import { rovingMove } from "../lib/roving";
@@ -65,7 +65,6 @@ function HostBody({ h, id, reload, tab, setTab }: { h: HostDetail; id: number; r
         {h.kind === "image" ? <a href={lastListAddress("images")}>{t("host.backImages")}</a> : <a href={lastListAddress("hosts")}>{t("host.back")}</a>}
       </p>
       <header className="card hosthead">
-        <Avatar name={h.name} size={52} />
         <div className="hosthead-main">
           <h1>{h.name}</h1>
           <p className="muted small">
@@ -76,7 +75,7 @@ function HostBody({ h, id, reload, tab, setTab }: { h: HostDetail; id: number; r
             )}
             {h.kind === "image" && (
               <>
-                <span className="badge s-WAIVED">{t("host.image")}</span>{" "}
+                <Tag>{t("host.image")}</Tag>{" "}
                 {h.imageRef && <span className="mono">{h.imageRef}</span>}{" "}
                 {h.imageDigest && (
                   <span className="mono" title={h.imageDigest}>
@@ -86,16 +85,16 @@ function HostBody({ h, id, reload, tab, setTab }: { h: HostDetail; id: number; r
                 ·{" "}
               </>
             )}
-            {t("host.lastScan")}: {ago(h.lastScanAt, now, t)} {h.stale && <span className="badge s-MANUAL">{t("stale")}</span>} {h.signed && <SignedBadge fingerprint={h.keyFingerprint} />}
+            {t("host.lastScan")}: {ago(h.lastScanAt, now, t)} {h.stale && <Tag>{t("stale")}</Tag>} {h.signed && <SignedBadge fingerprint={h.keyFingerprint} />}
           </p>
           <HostMeta
             os={h.os}
             labels={h.labels}
             chip={(label) =>
               h.kind === "image" ? (
-                <span className="chip-label">{label}</span>
+                <Tag>{label}</Tag>
               ) : (
-                <a className="chip-label" href={hostsAddress({ ...parseHostsView(lastListAddress("hosts")), label })} title={t("hosts.filterLabel", { label })}>
+                <a className="tag" href={hostsAddress({ ...parseHostsView(lastListAddress("hosts")), label })} title={t("hosts.filterLabel", { label })}>
                   {label}
                 </a>
               )
@@ -110,9 +109,9 @@ function HostBody({ h, id, reload, tab, setTab }: { h: HostDetail; id: number; r
         <p className="muted small packs">
           {t("host.packs")}:{" "}
           {h.packs?.map((p) => (
-            <span key={`${p.name}/${p.version}/${p.digest}`} className="chip-label" title={p.digest}>
+            <Tag key={`${p.name}/${p.version}/${p.digest}`} title={p.digest}>
               {p.name} {p.version} <span className="mono">{(p.digest ?? "").slice(0, 19)}</span>
-            </span>
+            </Tag>
           ))}
         </p>
       )}
@@ -145,7 +144,6 @@ function HostBody({ h, id, reload, tab, setTab }: { h: HostDetail; id: number; r
             aria-selected={tab === name}
             aria-controls="host-tabpanel"
             tabIndex={tab === name ? 0 : -1}
-            className={tab === name ? "on" : ""}
             onClick={() => show(name)}
           >
             {name === "controls" ? t("host.tabControls") : t("host.tabHistory")} <span className="count">{name === "controls" ? h.controls.length : h.scans.length}</span>
@@ -189,20 +187,21 @@ function SinceLast({ diff, waived, previous, onOpen, onCompare }: { diff: Async<
         <ul className="changes">
           {items.slice(0, SINCE_MAX).map(({ c, kind }) => (
             <li key={`${kind}/${c.profile}/${c.id}`}>
-              <span className={`kind kind-${kind}`}>{t(`change.${kind}`)}</span>
+              <Tag>{t(`change.${kind}`)}</Tag>
               <span className="changes-what">
                 <button className="linkbutton" onClick={() => onOpen(`${c.profile}/${c.id}`)}>
-                  <span className="mono id">{c.id}</span> {ctitle(c, lang)}
-                </button>
+                  {ctitle(c, lang)}
+                </button>{" "}
+                <span className="id">{c.id}</span>
               </span>
               <span className="since-status">
                 {c.old === c.new ? (
                   <>
-                    <StatusBadge status={c.new} /> <span className="muted small">{t("diff.checksChanged")}</span>
+                    <StatusLabel status={c.new} /> <span className="muted small">{t("diff.checksChanged")}</span>
                   </>
                 ) : (
                   <>
-                    <StatusBadge status={c.old} /> → <StatusBadge status={c.new} />
+                    <StatusLabel status={c.old} /> → <StatusLabel status={c.new} />
                   </>
                 )}
               </span>
@@ -272,6 +271,7 @@ function Controls({ host, reload, controls, scanId, worse, focus, onFocused }: {
   }, [open, rows, jump]);
 
   if (controls.length === 0) return <Empty>{t("host.noControls")}</Empty>;
+  const counts = Object.fromEntries(STATUSES.map((s) => [s, controls.filter((c) => c.status === s).length]));
   const toggleStatus = (s: Status) =>
     setShown((prev) => {
       const next = new Set(prev);
@@ -291,18 +291,9 @@ function Controls({ host, reload, controls, scanId, worse, focus, onFocused }: {
       <h2 id="host-controls" className="sr-only">
         {t("host.controls")}
       </h2>
-      <div className="toolbar pad">
-        <label className="search">
-          <IconSearch />
-          <input type="search" placeholder={t("host.filter")} aria-label={t("host.filter")} value={q} onChange={(e) => setQ(e.target.value)} />
-        </label>
-        <div className="chips" role="group" aria-label={t("filter.show")}>
-          {STATUSES.map((s) => (
-            <button key={s} className={`chip s-${s} ${shown.has(s) ? "on" : ""} ${controls.some((c) => c.status === s) ? "" : "zero"}`} aria-pressed={shown.has(s)} onClick={() => toggleStatus(s)}>
-              {t(`status.${s}`)} <span className="count">{controls.filter((c) => c.status === s).length}</span>
-            </button>
-          ))}
-        </div>
+      <div className="toolbar">
+        <SearchBox label={t("host.filter")} value={q} onChange={setQ} />
+        <StatusChips counts={counts} shown={shown} onToggle={toggleStatus} />
       </div>
       {rows.length === 0 ? (
         <Empty>{t("host.empty")}</Empty>
@@ -312,13 +303,7 @@ function Controls({ host, reload, controls, scanId, worse, focus, onFocused }: {
             <section key={g.key} aria-labelledby={g.area ? `area-${g.key}` : undefined}>
               {g.area !== "" && (
                 <h3 className="area-head" id={`area-${g.key}`}>
-                  {g.profile && <span className="mono">{g.profile}</span>} {t(`area.${g.area}`)}{" "}
-                  <span className="muted small">
-                    {(["FAIL", "ERROR", "MANUAL"] as Status[])
-                      .filter((st) => g.counts[st])
-                      .map((st) => `${t(`status.${st}`)} ${g.counts[st]}`)
-                      .join(" · ")}
-                  </span>
+                  {g.profile && <span>{g.profile}</span>} {t(`area.${g.area}`)} <Findings counts={g.counts} />
                 </h3>
               )}
               <ul className="controls">
@@ -340,13 +325,13 @@ function Controls({ host, reload, controls, scanId, worse, focus, onFocused }: {
                           }
                         }}
                       >
-                        <IconChevron open={expanded} />
-                        <span className="mono id">{c.id}</span>
+                        <StatusSign status={c.status} />
+                        <span className="id">{c.id}</span>
                         <span className="control-title">
-                          {worse.has(key) && <span className="kind kind-regressed">{t("change.regressed")}</span>} {ctitle(c, lang)} {c.status === "WAIVED" && <WaiverSource waiver={c.waiver} />}
+                          {ctitle(c, lang)} {worse.has(key) && <Tag>{t("change.regressed")}</Tag>} {c.status === "WAIVED" && <WaiverSource waiver={c.waiver} />}
                         </span>
                         <Severity value={c.severity} />
-                        <StatusBadge status={c.status} />
+                        <IconChevron open={expanded} />
                       </div>
                       {expanded && (
                         <div className="control-body">
@@ -481,7 +466,7 @@ export function ControlDetail({ control, doc, info, builtin, showFix = true }: {
       {checks.map((ch) => (
         <div key={ch.ref} className="check">
           <div className="check-head">
-            <StatusBadge status={ch.status} /> <span className="mono">{ch.ref}</span> <span className="muted">{localized(lang, ch.title, ch.titleKo)}</span>
+            <StatusLabel status={ch.status} /> <span>{localized(lang, ch.title, ch.titleKo)}</span> <span className="id">{ch.ref}</span>
           </div>
           {ch.reason && <p className="muted small">{localized(lang, ch.reason, ch.reasonKo)}</p>}
           {showFix && <Fix check={ch} info={info} builtin={builtin} />}
@@ -556,11 +541,11 @@ function Fix({ check, info, builtin }: { check: DocCheck; info: ControlInfo | nu
   const fix = fixFor(check, info, lang, builtin);
   if (!fix) return null;
   return fix.fromScan ? (
-    <p className="prose remedy small">
+    <p className="prose remedy">
       <strong>{t("host.howToFix")}</strong> <span className="muted">({t("host.fixFromScan")})</span> {fix.text}
     </p>
   ) : (
-    <p className="prose remedy small">
+    <p className="prose remedy">
       <strong>{t("host.howToFix")}</strong> <Inline text={fix.text} />
     </p>
   );
@@ -593,7 +578,7 @@ function History({ host, initial }: { host: HostDetail; initial: [number, number
         )}
       </section>
       <section className="card flush">
-        {!DEMO && <p className="muted small waivers-help">{t("host.asReported")}</p>}
+        {!DEMO && <p className="card-note">{t("host.asReported")}</p>}
         <ul className="scans">
           {scans.map((s, i) => {
             const previous = scans[i + 1];
@@ -614,12 +599,9 @@ function History({ host, initial }: { host: HostDetail; initial: [number, number
                 ) : (
                   <span className="muted small mono">{s.toolVersion}</span>
                 )}
-                <ScorePill score={s.score} />
+                <Score score={s.score} />
                 {s.signed && <SignedBadge />}
-                <span className="small">
-                  {s.counts.FAIL ? <span className="badge s-FAIL">{s.counts.FAIL}</span> : null}
-                  {s.counts.ERROR ? <span className="badge s-ERROR">{s.counts.ERROR}</span> : null}
-                </span>
+                <Findings counts={{ FAIL: s.counts.FAIL, ERROR: s.counts.ERROR }} />
                 <span className="push">
                   {!DEMO && (
                     <a className="button compact" href={api.scanCSV(s.id)} download title={t("host.csv")} aria-label={t("host.csvOf", { scan: t("host.scan", { id: s.id }) })}>
@@ -695,11 +677,8 @@ function CompareHosts({ self }: { self: HostDetail }) {
       </div>
       <p className="muted small">{t("cmp.help")}</p>
       {open && (
-        <div className="toolbar">
-          <label className="search">
-            <IconSearch />
-            <input type="search" placeholder={t("hosts.search")} aria-label={t("hosts.search")} value={q} onChange={(e) => setQ(e.target.value)} />
-          </label>
+        <div className="toolbar plain">
+          <SearchBox label={t("hosts.search")} value={q} onChange={setQ} />
           <select aria-label={t("cmp.pick")} value={other?.id ?? ""} onChange={(e) => setOtherId(Number(e.target.value))}>
             <option value="">{t("cmp.pick")}</option>
             {others.map((h) => (
@@ -730,9 +709,9 @@ function CompareHosts({ self }: { self: HostDetail }) {
 /** What changed from one result to another; with versus, the other result is another host's (named so), not an earlier scan. */
 function DiffView({ diff, versus }: { diff: Diff; versus?: string }) {
   const { t, lang } = useI18n();
-  const section = (title: string, tone: string, list: ControlChange[]) =>
+  const section = (title: string, list: ControlChange[]) =>
     !list || list.length === 0 ? null : (
-      <div key={title} className={`diffgroup ${tone}`}>
+      <div key={title}>
         <h3>
           {title} <span className="count">{list.length}</span>
         </h3>
@@ -740,14 +719,14 @@ function DiffView({ diff, versus }: { diff: Diff; versus?: string }) {
           {list.map((c) => (
             <li key={`${c.profile}/${c.id}`}>
               <div>
-                <span className="mono id">{c.id}</span> {ctitle(c, lang)} <StatusBadge status={c.old} />
-                {c.old === c.new ? <span className="muted small"> {versus ? t("cmp.checksDiffer") : t("diff.checksChanged")}</span> : <> → <StatusBadge status={c.new} /></>}
+                <span className="id">{c.id}</span> {ctitle(c, lang)} <StatusLabel status={c.old} />
+                {c.old === c.new ? <span className="muted small"> {versus ? t("cmp.checksDiffer") : t("diff.checksChanged")}</span> : <> → <StatusLabel status={c.new} /></>}
               </div>
               {c.checks.length > 0 && (
                 <ul>
                   {c.checks.map((ch) => (
                     <li key={ch.ref} className="small">
-                      <span className="mono">{ch.ref}</span> <StatusBadge status={ch.old} /> → <StatusBadge status={ch.new} />
+                      <span className="id">{ch.ref}</span> <StatusLabel status={ch.old} /> → <StatusLabel status={ch.new} />
                     </li>
                   ))}
                 </ul>
@@ -764,11 +743,11 @@ function DiffView({ diff, versus }: { diff: Diff; versus?: string }) {
           {n}
         </p>
       ))}
-      {section(versus ? t("cmp.worse", { host: versus }) : t("diff.regressed"), "bad", diff.regressed)}
-      {section(versus ? t("cmp.better", { host: versus }) : t("diff.fixed"), "good", diff.fixed)}
-      {section(versus ? t("cmp.changed") : t("diff.changed"), "warn", diff.changed)}
-      {section(versus ? t("cmp.onlyHere") : t("diff.added"), "", diff.added)}
-      {section(versus ? t("cmp.onlyThere", { host: versus }) : t("diff.removed"), "", diff.removed)}
+      {section(versus ? t("cmp.worse", { host: versus }) : t("diff.regressed"), diff.regressed)}
+      {section(versus ? t("cmp.better", { host: versus }) : t("diff.fixed"), diff.fixed)}
+      {section(versus ? t("cmp.changed") : t("diff.changed"), diff.changed)}
+      {section(versus ? t("cmp.onlyHere") : t("diff.added"), diff.added)}
+      {section(versus ? t("cmp.onlyThere", { host: versus }) : t("diff.removed"), diff.removed)}
       <p className="muted small">{versus ? t("cmp.same", diff.unchanged) : t("diff.unchanged", diff.unchanged)}</p>
     </>
   );
@@ -827,20 +806,11 @@ function ScanNow({ hostId, onDone }: { hostId: number; onDone: () => void }) {
   return (
     <section className="card scannow" aria-label={t("scan.title")}>
       <div className="scannow-main">
-        <span className="badge s-PASS">{t("scan.agentOnline")}</span>
+        <AgentTag text={t("scan.agentOnline")} />
         {session.canScan ? (
           <>
             {data.profiles.length > 1 && (
-              <label className="inline">
-                {t("scan.profile")}{" "}
-                <select value={chosen} onChange={(e) => setProfile(e.target.value)}>
-                  {data.profiles.map((p) => (
-                    <option key={p} value={p}>
-                      {p}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <SelectField label={t("scan.profile")} value={chosen} options={data.profiles.map((p): [string, string] => [p, p])} onChange={setProfile} />
             )}
             <button className="primary" disabled={busy || pending} onClick={ask}>
               {t("scan.button")}

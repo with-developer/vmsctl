@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { localized, ago, avatarLetter, controlAddress, compareControls, ctitle, filterChoices, matrixAddress, parseMatrixView, hashParams, matchesControl, controlsAddress, hostsAddress, hue, imagesAddress, isList, parseControlsView, parseHostsView, parseImagesView, parseRoute, percent, profileUse, score, total } from "./format";
+import { localized, ago, controlAddress, compareControls, ctitle, filterChoices, matrixAddress, parseMatrixView, hashParams, matchesControl, controlsAddress, hostsAddress, imagesAddress, isList, parseControlsView, parseHostsView, parseImagesView, parseRoute, percent, profileUse, score, total } from "./format";
 
 const t = (key: string, n?: number) => `${key}:${n ?? ""}`;
 
@@ -81,11 +81,6 @@ describe("parseRoute and total", () => {
     expect(p.get("q")).toBe("web 01");
     expect(hashParams("#/hosts").get("status")).toBeNull();
     expect(hashParams("").toString()).toBe("");
-  });
-  it("gives a name a stable hue", () => {
-    expect(hue("web-01")).toBe(hue("web-01"));
-    expect(hue("web-01")).toBeGreaterThanOrEqual(0);
-    expect(hue("web-01")).toBeLessThan(360);
   });
 });
 
@@ -171,17 +166,6 @@ describe("the address of the matrix", () => {
     expect(matrixAddress({ severity: "high", area: "logs" })).toBe("#/matrix?severity=high&area=logs");
     expect(parseMatrixView("#/matrix?severity=high&area=logs")).toEqual({ severity: "high", area: "logs" });
     expect(parseMatrixView("#/matrix?severity=critical&area=network")).toEqual({ severity: "", area: "" });
-  });
-});
-
-describe("avatarLetter", () => {
-  it.each([
-    ["web-01", "W"],
-    ["ghcr.io/acme/worker", "W"],
-    ["registry.example.org:5000/team/api/", "A"],
-    ["  ", "?"],
-  ])("%s: %s", (name, want) => {
-    expect(avatarLetter(name)).toBe(want);
   });
 });
 

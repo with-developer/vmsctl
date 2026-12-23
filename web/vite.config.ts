@@ -21,5 +21,5 @@ export default defineConfig(({ mode }) => ({
     // `npm run dev` talks to a vmsctl server on this address.
     proxy: { "/api": { target: loadEnv(mode, ".", "").VMSCTL_SERVER || "http://127.0.0.1:8443", changeOrigin: false } },
   },
-  test: { environment: "node" },
+  test: { environment: "node", css: true }, // css: the text of the style sheet, which vitest leaves empty otherwise (src/tokens.test.ts)
 }));

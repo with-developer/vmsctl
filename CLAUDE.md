@@ -54,7 +54,7 @@ each (`.github/workflows/fuzz.yml`); CI's test job runs only their seed corpus.
 | `internal/signing/` | Ed25519 signing of results (ADR 0010) |
 | `internal/push/` | The client of the fleet server: `scan --push`, `vmsctl agent`, `report --server`; the only package besides `internal/server` that uses `net/http` |
 | `internal/server/` | The fleet server: SQLite store and migrations, ingest, read API, sessions, webhook, the agent's jobs, the waivers it keeps (ADR 0010, 0014, 0023) |
-| `web/` | The dashboard (React and TypeScript), built into `internal/server/webdist` and embedded with `-tags web` |
+| `web/` | The dashboard (React and TypeScript), built into `internal/server/webdist` and embedded with `-tags web`; its design rules are in `web/DESIGN.md` |
 | `internal/config/` | `vmsctl.yaml`: parameter overrides and waivers, read from the machine running vmsctl (not the scanned host), trust-checked |
 | `internal/rulesdoc/` | Renders the rule reference `docs/rules.md` and the fact reference `docs/facts.md` from the built-in rules, profiles and collectors |
 | `internal/output/` | Terminal, JSON, SARIF, JUnit and HTML output |

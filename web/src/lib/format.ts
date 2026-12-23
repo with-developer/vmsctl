@@ -59,13 +59,6 @@ export function profileUse(p: { hosts: number; fleet?: { hosts: number } }, t: (
   return parts.join(", ");
 }
 
-/** The letter of a host's avatar: the first of its name, or for an image (ghcr.io/acme/web) of its repository's last part, so that
- * the images of one registry do not all show the same letter. */
-export function avatarLetter(name: string): string {
-  const last = name.trim().split("/").filter(Boolean).pop() ?? "";
-  return last.charAt(0).toUpperCase() || "?";
-}
-
 /** The address of a control's page; a policy pack's IDs are the pack's own text, so each part is escaped as parseRoute reads it. */
 export function controlAddress(profile: string, id: string): string {
   return `#/controls/${encodeURIComponent(profile)}/${encodeURIComponent(id)}`;
@@ -221,11 +214,4 @@ export function imagesAddress(v: ImagesView): string {
 /** The text in the language of the page: the Korean one when the page is Korean and there is one. */
 export function localized(lang: string, en: string, ko?: string): string {
   return lang === "ko" && ko ? ko : en;
-}
-
-/** A stable hue (0-359) for a name, for the avatars. */
-export function hue(name: string): number {
-  let h = 0;
-  for (const ch of name) h = (h * 31 + ch.codePointAt(0)!) % 360;
-  return h;
 }

@@ -268,7 +268,7 @@ your proxy: check it against its documentation. Things to know:
 Hosts may scan with different profiles (`--profile`, `essentials`, a policy pack), so every number of the dashboard is of
 **one profile**: the overview, the host list, the matrix and the control list take `?profile=ID` and, without it, use the
 profile that most hosts scanned with (**a script that read these calls without `profile` before v0.19 now reads one profile: pass `?profile=all` for every profile added up, as before**). A host whose latest scan has none of its controls is not counted in the numbers (a silent host is still counted as stale, whatever it scanned with): the dashboard
-says how many such hosts there are and marks them in the list. In the dashboard a selector in the top bar picks the
+says how many such hosts there are and marks them in the list. In the dashboard a selector in the menu picks the
 profile (and remembers it) when there is more than one.
 
 A read token (`--scope api`) lets a script or CI ask the server what it knows:
@@ -353,12 +353,12 @@ vmsctl server waiver revoke --db server.db 12 --reason "Fixed in the new image"
 ```
 
 **In the dashboard.** Sign in with an `admin` token (`vmsctl server token create --scope admin --name kim`; one for each person). Open a
-control that is `FAIL` or `MANUAL` on a host's page and click *Waive on the server*, or do it on the control's page for several hosts at
+control that is *Failed* (`FAIL`) or *Manual check* (`MANUAL`) on a host's page and click *Waive on the server*, or do it on the control's page for several hosts at
 once: you choose the hosts, and the waivers are made for all of them or for none. The *Waivers* page lists the waivers in force, those
 ending within 14 days, those out of date (`stale`) and those that ended or were revoked. There you replace a waiver (another last day or
 reason, or the same for the profile revision the host scans with now), revoke it, or revoke every waiver made with it. When a result, or a
 waiver, changed since the page was loaded, the server refuses, nothing is saved, and the page asks you to reload and look again. Every
-read token sees the page and where a `WAIVED` comes from (the host's file or the server, with the reason, the last day and who made it);
+read token sees the page and where a *Waived* (`WAIVED`) comes from (the host's file or the server, with the reason, the last day and who made it);
 only an `admin` sees the buttons that change something, and the server checks each request. A waiver in force can also be written out as an entry
 for [`vmsctl.yaml`](configuration.md#waivers), to copy.
 

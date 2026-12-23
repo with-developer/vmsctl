@@ -5,15 +5,15 @@ import { useNow } from "../lib/hooks";
 import { useI18n } from "../lib/i18n";
 import { MAX_BATCH, MAX_DAYS, actorName, dayProblem, newWaivers, reasonProblem, waiversAddress, writeFailure } from "../lib/serverWaiver";
 import { useSession } from "../lib/session";
-import type { ControlHost, ControlWaiver, Status, WaivedBy } from "../lib/types";
+import type { ControlHost, ControlWaiver, WaivedBy } from "../lib/types";
 import { addDays, cleanReason, utcDay } from "../lib/waiver";
-import { StatusBadge } from "./ui";
+import { StatusLabel, StatusSign, Tag } from "./ui";
 import { DEFAULT_DAYS } from "./waiver";
 
 /** Where the waiver of a WAIVED control is, in a word: on the host (its vmsctl.yaml) or on the server. */
 export function WaiverSource({ waiver }: { waiver?: ControlWaiver }) {
   const { t } = useI18n();
-  return waiver ? <span className="chip-label">{t(`swaiver.source.${waiver.source}`)}</span> : null;
+  return waiver ? <Tag>{t(`swaiver.source.${waiver.source}`)}</Tag> : null;
 }
 
 /** The waiver of the server that a control reads WAIVED for: why, until when, who made it, and what the host reported. */
@@ -26,7 +26,7 @@ export function ServerWaiverNote({ by, asset }: { by: WaivedBy; asset?: number }
     <div className="notice">
       <p>{t("swaiver.note", { reason: w.reason ?? "", expires: w.expires ?? "" })}</p>
       <p className="muted small">
-        {t("swaiver.madeBy", { who: actorName(w.createdBy, t), ago: ago(w.createdAt ?? "", now, t) })} · {t("swaiver.hostReported")} <StatusBadge status={by.hostStatus ?? ""} />
+        {t("swaiver.madeBy", { who: actorName(w.createdBy, t), ago: ago(w.createdAt ?? "", now, t) })} · {t("swaiver.hostReported")} <StatusLabel status={by.hostStatus ?? ""} />
         {asset ? (
           <>
             {" "}
@@ -222,11 +222,9 @@ export function WaiveOnServer({ profile, control, hosts, pick, image, left = 0, 
             {offered.map((h) => (
               <label key={h.hostId} className="waiver-host">
                 <input type="checkbox" checked={chosen.has(h.hostId)} onChange={() => toggle(h.hostId)} />
+                <StatusSign status={h.status} />
                 <span>{h.host}</span>
-                {h.stale && <span className="badge s-MANUAL">{t("stale")}</span>}
-                <span className="push">
-                  <StatusBadge status={h.status as Status} />
-                </span>
+                {h.stale && <Tag>{t("stale")}</Tag>}
               </label>
             ))}
           </div>
