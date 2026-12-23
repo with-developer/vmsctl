@@ -1,4 +1,4 @@
-<!-- translated from README.md @ 4e9b53a -->
+<!-- translated from README.md @ 5b9da1c -->
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-dark.svg">
@@ -32,8 +32,8 @@ vmsctl은 리눅스 서버의 보안 설정을 읽어서 점검 기준의 항목
 ## 30초 만에 써 보기
 
 ```sh
-curl -fsSLO https://raw.githubusercontent.com/with-developer/vmsctl/v1.2.0/install.sh
-sudo sh install.sh -v v1.2.0     # 체크섬을, cosign이 있으면 서명까지 확인합니다
+curl -fsSLO https://raw.githubusercontent.com/with-developer/vmsctl/v1.2.1/install.sh
+sudo sh install.sh -v v1.2.1     # 체크섬을, cosign이 있으면 서명까지 확인합니다
 sudo vmsctl scan                 # KISA 가이드 기준 점검: 실패마다 근거와 조치 방법
 vmsctl server demo               # 가상의 서버들로 대시보드 띄우기: 출력된 주소를 여세요
 ```
@@ -109,7 +109,7 @@ vmsctl server demo               # 가상의 서버들로 대시보드 띄우기
 
 ```text
 $ sudo vmsctl scan
-vmsctl v1.2.0 · kisa-2026 · web-01 (Debian GNU/Linux 12 (bookworm))
+vmsctl v1.2.1 · kisa-2026 · web-01 (Debian GNU/Linux 12 (bookworm))
 
 ✗ FAIL   U-01   Restrict direct remote root login [high]
     ✗ ssh.permit-root-login — SSH does not allow direct root login
