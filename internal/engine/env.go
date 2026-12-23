@@ -89,6 +89,8 @@ type program struct {
 	ast    *cel.Ast
 	prg    cel.Program
 	vars   []string // referenced collector variables
+	// ordersMaps is true when a macro of the expression may go over a map (orderedMaps).
+	ordersMaps bool
 }
 
 // compileCheck compiles every expression of c against base, which declares
@@ -209,15 +211,20 @@ func compileExpr(env *cel.Env, known map[string]Collector, what, src string, wan
 	if want != nil && !ast.OutputType().IsExactType(want) {
 		return nil, fmt.Errorf("%s: must be %s, not %s", what, want, ast.OutputType())
 	}
-	prg, err := env.Program(ast,
+	opts := []cel.ProgramOption{
 		cel.EvalOptions(cel.OptPartialEval),
 		cel.CostLimit(celCostLimit),
 		cel.InterruptCheckFrequency(celInterruptEvery),
-	)
+	}
+	ordered := orderedMaps(ast.NativeRep())
+	if ordered != nil {
+		opts = append(opts, ordered)
+	}
+	prg, err := env.Program(ast, opts...)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", what, err)
 	}
-	p := &program{source: src, prg: prg, ast: ast}
+	p := &program{source: src, prg: prg, ast: ast, ordersMaps: ordered != nil}
 	seen := map[string]bool{}
 	for _, ref := range ast.NativeRep().ReferenceMap() {
 		if _, ok := known[ref.Name]; ok && !seen[ref.Name] {
