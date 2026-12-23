@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/with-developer/vmsctl/internal/engine"
 	"github.com/with-developer/vmsctl/internal/output"
 	"github.com/with-developer/vmsctl/internal/signing"
 )
@@ -205,22 +206,39 @@ func (r SignatureReport) OK() bool {
 // moves a scan to another host or edits what the dashboard shows has to rewrite the audit chain too,
 // which the hash kept elsewhere ("vmsctl server verify" prints it) exposes. A database error is an
 // error, not a finding; a document that cannot be read back (corrupt) is a mismatch.
+//
+// It reads one snapshot of the database: scans that the running server receives, prunes or deletes with their host
+// meanwhile are neither an error nor a finding. In WAL mode, which the server sets, that does not hold up its writes; a
+// copy that no server has opened yet (a restored backup) is not in it, and cannot be opened to change it meanwhile.
 func (s *Store) VerifySignatures(ctx context.Context) (SignatureReport, error) {
 	var rep SignatureReport
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return rep, err
+	}
+	defer func() { _ = tx.Rollback() }()
 	// A document can be received more than once (after a host was deleted, say): every ingest of a
 	// digest is kept, and a stored scan has to match one of them.
-	type ingested struct{ key, at string }
-	recorded := map[string][]ingested{} // digest of a document → the key fingerprints and times its ingests recorded
-	ar, err := s.db.QueryContext(ctx, `SELECT digest, key, at FROM audit WHERE action = 'ingest'`)
+	type ingested struct {
+		key, at string
+		seq     int64
+	}
+	recorded := map[string][]ingested{} // digest of a document → what its ingests recorded
+	deleted := map[string]int64{}       // name of a host → the last audit row that says it was deleted
+	ar, err := tx.QueryContext(ctx, `SELECT seq, digest, key, at, iif(action = 'host-deleted', detail, '') FROM audit WHERE action IN ('ingest', 'host-deleted') ORDER BY seq`)
 	if err != nil {
 		return rep, err
 	}
 	for ar.Next() {
-		var digest string
+		var digest, deletion string
 		var in ingested
-		if err := ar.Scan(&digest, &in.key, &in.at); err != nil {
+		if err := ar.Scan(&in.seq, &digest, &in.key, &in.at, &deletion); err != nil {
 			_ = ar.Close()
 			return rep, err
+		}
+		if deletion != "" {
+			deleted[deletedHost(deletion)] = in.seq
+			continue
 		}
 		recorded[digest] = append(recorded[digest], in)
 	}
@@ -230,7 +248,7 @@ func (s *Store) VerifySignatures(ctx context.Context) (SignatureReport, error) {
 	_ = ar.Close()
 
 	// A blob reads as the same text here, and sorts after every text where the latest scan is looked for: the types are checked too.
-	rs, err := s.db.QueryContext(ctx, `SELECT s.id, s.host_row, s.received_at, s.digest, s.pubkey, s.signature, h.name, h.host_id,
+	rs, err := tx.QueryContext(ctx, `SELECT s.id, s.host_row, s.received_at, s.digest, s.pubkey, s.signature, h.name, h.host_id,
 		typeof(s.received_at) = 'text' AND typeof(s.digest) = 'text' AND typeof(s.pubkey) = 'text' AND typeof(s.signature) = 'text' AND typeof(h.name) = 'text' AND typeof(h.host_id) = 'text'
 		FROM scans s JOIN hosts h ON h.id = s.host_row ORDER BY s.id`)
 	if err != nil {
@@ -255,9 +273,20 @@ func (s *Store) VerifySignatures(ctx context.Context) (SignatureReport, error) {
 	}
 	_ = rs.Close()
 	var facts bool
-	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version = ?)`, scanFactsVersion).Scan(&facts); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version = ?)`, scanFactsVersion).Scan(&facts); err != nil {
 		return rep, err
 	}
+	// A host known without a host ID takes the ID of the first result that has one (see IngestScan), and its earlier
+	// documents keep saying none. From then on every result of the host has the ID. So a document without an ID fits a host
+	// with one only if it was received before the first stored document that says this ID, and not from a host of that name
+	// that was deleted since. The rows of the audit table tell the order: their chain vouches for it, and it does not
+	// depend on the clock. Without a document that says the ID, nothing shows that the host has it.
+	type withoutID struct {
+		id, host, seq int64
+		name          string
+	}
+	var before []withoutID
+	gotID := map[int64]int64{} // host → the audit row of the first of its stored documents that says its ID
 	for _, r := range rows {
 		if r.sig == "" {
 			rep.Unsigned++
@@ -269,7 +298,7 @@ func (s *Store) VerifySignatures(ctx context.Context) (SignatureReport, error) {
 			rep.Unrecorded = append(rep.Unrecorded, r.id)
 			continue
 		}
-		doc, err := s.ScanDoc(ctx, r.id)
+		doc, err := scanDoc(ctx, tx, r.id)
 		var corrupt flate.CorruptInputError
 		switch {
 		case errors.Is(err, gzip.ErrHeader), errors.Is(err, gzip.ErrChecksum), errors.Is(err, io.ErrUnexpectedEOF), errors.As(err, &corrupt):
@@ -279,15 +308,30 @@ func (s *Store) VerifySignatures(ctx context.Context) (SignatureReport, error) {
 			return rep, fmt.Errorf("scan %d: %w", r.id, err)
 		}
 		sum := sha256.Sum256(doc)
+		// The fingerprint is "" for an unsigned scan, as the ingest recorded it.
+		ingest := slices.IndexFunc(ingests, func(in ingested) bool { return in.key == signing.Fingerprint(r.key) && in.at == r.received })
 		switch {
 		case !r.typed,
 			"sha256:"+hex.EncodeToString(sum[:]) != r.digest,
-			!slices.Contains(ingests, ingested{signing.Fingerprint(r.key), r.received}), // the fingerprint is "" for an unsigned scan, as the ingest recorded it
+			ingest < 0,
 			r.sig != "" && signing.Verify(r.key, r.sig, doc) != nil:
 			rep.Mismatched = append(rep.Mismatched, r.id)
 			continue
 		}
-		matches, err := s.derivedMatches(ctx, r.id, r.name, r.hid, doc, facts)
+		res, err := output.ReadResult(bytes.NewReader(doc))
+		if err != nil || res.Host.Hostname != r.name || (res.Host.HostID != r.hid && res.Host.HostID != "") {
+			rep.Derived = append(rep.Derived, r.id) // a document that is not a result does not match either
+			continue
+		}
+		if r.hid != "" {
+			seq := ingests[ingest].seq
+			if first, ok := gotID[r.host]; res.Host.HostID == "" {
+				before = append(before, withoutID{r.id, r.host, seq, r.name})
+			} else if !ok || seq < first {
+				gotID[r.host] = seq
+			}
+		}
+		matches, err := derivedMatches(ctx, tx, r.id, res, facts)
 		if err != nil {
 			return rep, fmt.Errorf("scan %d: %w", r.id, err)
 		}
@@ -295,23 +339,32 @@ func (s *Store) VerifySignatures(ctx context.Context) (SignatureReport, error) {
 			rep.Derived = append(rep.Derived, r.id)
 		}
 	}
+	for _, r := range before {
+		if first, ok := gotID[r.host]; !ok || r.seq > first || r.seq < deleted[r.name] {
+			rep.Derived = append(rep.Derived, r.id)
+		}
+	}
+	slices.Sort(rep.Derived)
+	rep.Derived = slices.Compact(rep.Derived) // the controls of such a scan can differ as well
 	return rep, nil
 }
 
-// derivedMatches reports whether the controls stored for a scan, the host it is filed under and (with facts) the scan's
-// facts are what its document says.
-func (s *Store) derivedMatches(ctx context.Context, scanRow int64, name, hostID string, doc []byte, facts bool) (bool, error) {
-	res, err := output.ReadResult(bytes.NewReader(doc))
-	if err != nil || res.Host.Hostname != name || res.Host.HostID != hostID {
-		return false, nil //nolint:nilerr // a document that is not a result does not match: a finding
-	}
+// deletedHost is the name in the detail of the audit row that DeleteHost writes.
+func deletedHost(detail string) string {
+	_, rest, _ := strings.Cut(strings.TrimPrefix(detail, "host "), " ")
+	return rest[:max(strings.LastIndex(rest, " with "), 0)]
+}
+
+// derivedMatches reports whether the controls stored for a scan and (with facts) the scan's facts are what its document
+// says.
+func derivedMatches(ctx context.Context, q queryer, scanRow int64, res *engine.Result, facts bool) (bool, error) {
 	if facts {
-		if ok, err := s.factsMatch(ctx, scanRow, res); err != nil || !ok {
+		if ok, err := factsMatch(ctx, q, scanRow, res); err != nil || !ok {
 			return false, err
 		}
 	}
 	// A row of another type beside the right one would read as the same control here, and not in the queries of the pages.
-	rs, err := s.db.QueryContext(ctx, `SELECT profile, control_id, status, typeof(profile) = 'text' AND typeof(control_id) = 'text' AND typeof(status) = 'text' FROM scan_controls WHERE scan_row = ?`, scanRow)
+	rs, err := q.QueryContext(ctx, `SELECT profile, control_id, status, typeof(profile) = 'text' AND typeof(control_id) = 'text' AND typeof(status) = 'text' FROM scan_controls WHERE scan_row = ?`, scanRow)
 	if err != nil {
 		return false, err
 	}

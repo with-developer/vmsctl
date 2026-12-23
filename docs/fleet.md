@@ -514,7 +514,9 @@ checks every stored scan against what the hash-chained audit log recorded when i
 digest of the document and the key it was signed with) and against its signature, so a result changed in
 the database afterwards, a signature that was removed or replaced, controls shown by the dashboard that
 differ from the stored document, profile revisions, policy packs or marks of an `ERROR` check that differ from it, a scan moved to another host or to another time, and a scan with no ingest record are all
-found. A host that signs does not go back in time: a signed result that does not start after the host's
+found. The results a host sent before it had a host ID still match once it sends one; a result with another host ID does not. It
+can run while the server does: results that arrive or are deleted meanwhile are no finding. On a restored backup, let it end before you start the
+server on that file, which otherwise says that the database is locked. A host that signs does not go back in time: a signed result that does not start after the host's
 latest scan is refused (a captured result cannot be replayed once the original was pruned), while a retry
 of a stored scan is still answered as before. A host whose clock ran ahead by a few minutes has to wait until real time catches up (the server accepts start times at most five minutes ahead), and a scan that was delayed behind a newer one is not accepted any more. If a key was replaced on purpose (a re-installed machine), `vmsctl server host reset-key ID --key
 <new public key>` replaces the registered one at once (without `--key` it is forgotten, and until the next
