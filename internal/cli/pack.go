@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -49,13 +48,7 @@ type loadedPack struct {
 }
 
 // openPack loads the pack in dir next to the built-in content and compiles it.
-func openPack(dir string) (lp *loadedPack, err error) {
-	// What a pack's files are called and say reaches the terminal in these errors.
-	defer func() {
-		if err != nil {
-			err = errors.New(printableLines(err.Error()))
-		}
-	}()
+func openPack(dir string) (*loadedPack, error) {
 	p, err := config.LoadPack(dir)
 	if err != nil {
 		return nil, err
@@ -336,11 +329,11 @@ func addPacks(cmd *cobra.Command, content *engine.Content, dirs []string) (*load
 	for _, dir := range dirs {
 		p, err := config.LoadPack(dir)
 		if err != nil {
-			return nil, errors.New(printableLines(err.Error()))
+			return nil, err
 		}
 		added, err := content.Extend(p.Source)
 		if err != nil {
-			return nil, errors.New(printableLines(fmt.Sprintf("pack %s: %v", p.Name, err)))
+			return nil, fmt.Errorf("pack %s: %w", p.Name, err)
 		}
 		lp.infos = append(lp.infos, engine.PackInfo{Name: p.Name, Version: p.Version, Digest: p.Digest})
 		lp.added = append(lp.added, added)
@@ -363,7 +356,7 @@ func (lp *loadedPacks) check(cmd *cobra.Command, e *engine.Engine, selected []st
 			return fmt.Errorf("pack %s has no profile: nothing can select its checks", name)
 		}
 		if !slices.ContainsFunc(selected, func(id string) bool { return slices.Contains(added.Profiles, id) }) {
-			return errors.New(printable(fmt.Sprintf("pack %s is loaded, but none of its profiles is selected: add --profile %s", name, strings.Join(added.Profiles, " or --profile "))))
+			return fmt.Errorf("pack %s is loaded, but none of its profiles is selected: add --profile %s", name, strings.Join(added.Profiles, " or --profile "))
 		}
 		if verify {
 			if failures := e.RunRuleTestsOf(cmd.Context(), added.Checks); len(failures) > 0 {

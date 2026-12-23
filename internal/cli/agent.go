@@ -96,7 +96,7 @@ func runAgent(cmd *cobra.Command, f scanFlags, allow []string) error {
 		return push.Options{URL: f.pushURL, Token: token, Pin: f.pin}, err
 	}
 	logf := func(format string, args ...any) {
-		fmt.Fprintf(cmd.ErrOrStderr(), "%s vmsctl agent: %s\n", time.Now().UTC().Format(time.RFC3339), fmt.Sprintf(format, args...))
+		fmt.Fprintf(cmd.ErrOrStderr(), "%s vmsctl agent: %s\n", time.Now().UTC().Format(time.RFC3339), printable(fmt.Sprintf(format, args...)))
 	}
 	a := &agent{
 		allow: slices.Clone(allow),

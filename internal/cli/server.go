@@ -375,7 +375,7 @@ func orDash(s string) string {
 // oneLineCLI keeps a name from a database on one line of the terminal.
 func oneLineCLI(s string) string {
 	return strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f {
+		if r < 0x20 || (r >= 0x7f && r < 0xa0) {
 			return ' '
 		}
 		return r
@@ -483,7 +483,7 @@ vmsctl before an upgrade keeps the schema of the version it replaces, which can 
 			if err := store.Backup(cmd.Context(), args[0]); err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "backup written to %s\n", args[0])
+			fmt.Fprintf(cmd.OutOrStdout(), "backup written to %s\n", printable(args[0]))
 			return nil
 		},
 	}
