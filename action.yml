@@ -66,6 +66,7 @@ runs:
           echo "::error::vmsctl runs on Linux runners, not $RUNNER_OS"
           exit 2
         fi
+        . "$ACTION_PATH/scripts/action-log.sh" # escaped, no_commands
         version="$INPUT_VERSION"
         if [ -z "$version" ]; then
           if [[ "$ACTION_REF" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
@@ -74,14 +75,14 @@ runs:
             echo "::error::the action is pinned to a commit: set the version input to the vmsctl release to install (a commit says nothing about which one)"
             exit 2
           elif [ -n "$ACTION_REF" ]; then
-            echo "::warning::the action is pinned to $ACTION_REF, which is not a release tag: installing the latest vmsctl release. Pin the action to a release tag, or set the version input."
+            echo "::warning::the action is pinned to $(escaped "$ACTION_REF"), which is not a release tag: installing the latest vmsctl release. Pin the action to a release tag, or set the version input."
           fi
         fi
         bin="$RUNNER_TEMP/vmsctl-bin"
         mkdir -p "$bin"
         args=(-b "$bin")
         if [ -n "$version" ]; then args+=(-v "$version"); fi
-        sh "$ACTION_PATH/install.sh" "${args[@]}"
+        sh "$ACTION_PATH/install.sh" "${args[@]}" 2>&1 | no_commands
         # A release before v0.27.0 is installed under its old name, hostlint (ADR 0017): the steps below say vmsctl.
         if [ ! -e "$bin/vmsctl" ] && [ -e "$bin/hostlint" ]; then ln -s hostlint "$bin/vmsctl"; fi
         echo "$bin" >> "$GITHUB_PATH"
@@ -99,10 +100,13 @@ runs:
         INPUT_SARIF_FILE: ${{ inputs.sarif-file }}
         INPUT_SUMMARY: ${{ inputs.summary }}
         INPUT_LANG: ${{ inputs.lang }}
+        ACTION_PATH: ${{ github.action_path }}
       run: |
         set -euo pipefail
         # The inputs reach the shell as variables, never as text of the script.
         # All of them are checked before anything is done.
+        # What is printed of a value goes through escaped, and what docker (the answer of a registry) and vmsctl print through no_commands: neither can be a workflow command.
+        . "$ACTION_PATH/scripts/action-log.sh"
         chosen=0
         for v in "$INPUT_IMAGE" "$INPUT_IMAGE_TAR" "$INPUT_ROOT"; do
           if [ -n "$v" ]; then chosen=$((chosen + 1)); fi
@@ -114,14 +118,14 @@ runs:
         case "$INPUT_FAIL_ON" in
           low | medium | high | none) ;;
           *)
-            echo "::error::fail-on is low, medium, high or none, not: $INPUT_FAIL_ON"
+            echo "::error::fail-on is low, medium, high or none, not: $(escaped "$INPUT_FAIL_ON")"
             exit 2
             ;;
         esac
         case "$INPUT_LANG" in
           en | ko) ;;
           *)
-            echo "::error::lang is en or ko, not: $INPUT_LANG"
+            echo "::error::lang is en or ko, not: $(escaped "$INPUT_LANG")"
             exit 2
             ;;
         esac
@@ -129,26 +133,20 @@ runs:
         case "$INPUT_SUMMARY" in
           true | false) ;;
           *)
-            shown="${INPUT_SUMMARY:0:100}"
-            if [ "$shown" != "$INPUT_SUMMARY" ]; then shown="$shown..."; fi
-            # Escaped as workflow commands want it, so that a line break in the value cannot start another command.
-            shown="${shown//'%'/%25}"
-            shown="${shown//$'\r'/%0D}"
-            shown="${shown//$'\n'/%0A}"
-            echo "::warning::no job summary: summary is true or false, not: \"$shown\""
+            echo "::warning::no job summary: summary is true or false, not: \"$(escaped "$INPUT_SUMMARY")\""
             ;;
         esac
         if [ -n "$INPUT_IMAGE" ] && ! [[ "$INPUT_IMAGE" =~ ^[A-Za-z0-9][A-Za-z0-9._:/@+-]*$ ]]; then
-          echo "::error::image is not an image reference: $INPUT_IMAGE"
+          echo "::error::image is not an image reference: $(escaped "$INPUT_IMAGE")"
           exit 2
         fi
         target=()
         if [ -n "$INPUT_IMAGE" ]; then
           archive="$RUNNER_TEMP/vmsctl-image.tar"
           if ! docker image inspect "$INPUT_IMAGE" >/dev/null 2>&1; then
-            docker pull --quiet "$INPUT_IMAGE"
+            docker pull --quiet "$INPUT_IMAGE" 2>&1 | no_commands
           fi
-          docker save --output "$archive" "$INPUT_IMAGE"
+          docker save --output "$archive" "$INPUT_IMAGE" 2>&1 | no_commands
           target=(--image-tar "$archive")
         elif [ -n "$INPUT_IMAGE_TAR" ]; then
           target=(--image-tar "$INPUT_IMAGE_TAR")
@@ -159,7 +157,7 @@ runs:
         set -f # no file name expansion of the profile list
         for p in $INPUT_PROFILE; do
           if ! [[ "$p" =~ ^[a-z0-9][a-z0-9-]*$ ]]; then
-            echo "::error::profile is a profile ID, or several separated by spaces, not: $p"
+            echo "::error::profile is a profile ID, or several separated by spaces, not: $(escaped "$p")"
             exit 2
           fi
           common+=(--profile "$p")
@@ -172,16 +170,16 @@ runs:
         if [ "$INPUT_LANG" != en ]; then lang=(--lang "$INPUT_LANG"); fi
         # The SARIF file first, with nothing that fails: the report is wanted when the gate fails, too.
         if [ -n "$INPUT_SARIF_FILE" ]; then
-          vmsctl scan "${target[@]}" "${common[@]}" --format sarif --output "$INPUT_SARIF_FILE" --fail-on none
+          vmsctl scan "${target[@]}" "${common[@]}" --format sarif --output "$INPUT_SARIF_FILE" --fail-on none 2>&1 | no_commands
         fi
         # The job summary, also written before the gate. What it shows is escaped, since it comes from the scanned image.
         if [ "$INPUT_SUMMARY" = true ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
           # Best effort: a vmsctl release from before the markdown format (version: ...) has no summary to give.
-          if vmsctl scan "${target[@]}" "${common[@]}" --format markdown --output "$RUNNER_TEMP/vmsctl-summary.md" --fail-on none ${lang[@]+"${lang[@]}"}; then
+          if vmsctl scan "${target[@]}" "${common[@]}" --format markdown --output "$RUNNER_TEMP/vmsctl-summary.md" --fail-on none ${lang[@]+"${lang[@]}"} 2>&1 | no_commands; then
             cat "$RUNNER_TEMP/vmsctl-summary.md" >> "$GITHUB_STEP_SUMMARY"
           elif [[ "$(vmsctl scan --help)" != *markdown* ]]; then
             echo "::warning::no job summary: this vmsctl release cannot write one (it needs v0.16.0 or later); set summary: false to silence this"
           fi
           # Otherwise the scan itself failed (an unreadable archive, a bad vmsctl.yaml): the scan below says why.
         fi
-        vmsctl scan "${target[@]}" "${common[@]}" --fail-on "$INPUT_FAIL_ON" --color always ${lang[@]+"${lang[@]}"}
+        vmsctl scan "${target[@]}" "${common[@]}" --fail-on "$INPUT_FAIL_ON" --color always ${lang[@]+"${lang[@]}"} 2>&1 | no_commands
