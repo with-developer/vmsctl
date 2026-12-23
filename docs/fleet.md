@@ -539,8 +539,9 @@ and the dashboard shows the host as signed with the key's fingerprint. `vmsctl s
 checks every stored scan against what the hash-chained audit log recorded when it was received (the
 digest of the document and the key it was signed with) and against its signature, so a result changed in
 the database afterwards, a signature that was removed or replaced, controls shown by the dashboard that
-differ from the stored document, profile revisions, policy packs or marks of an `ERROR` check that differ from it, a scan moved to another host or to another time, and a scan with no ingest record are all
-found. The results a host sent before it had a host ID still match once it sends one; a result with another host ID does not. It
+differ from the stored document, profile revisions, policy packs or marks of an `ERROR` check that differ from it, a scan moved to another host or to another time, a scan whose host does not exist, a
+value of a type the server never writes in a scan's row or its host's, and a scan with no ingest record are all
+found. The first twenty scan IDs of each kind of problem are printed, and the rest of the scans is still checked. The results a host sent before it had a host ID still match once it sends one; a result with another host ID does not. It
 can run while the server does: results that arrive or are deleted meanwhile are no finding. On a restored backup, let it end before you start the
 server on that file, which otherwise says that the database is locked. A host that signs does not go back in time: a signed result that does not start after the host's
 latest scan is refused (a captured result cannot be replayed once the original was pruned), while a retry

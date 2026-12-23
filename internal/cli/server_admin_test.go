@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"database/sql"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -192,6 +193,30 @@ func TestServerSignedResultsAndResetKey(t *testing.T) {
 	}
 	if _, out, _ := srv("host", "list"); !strings.Contains(out, "web-01") {
 		t.Errorf("host list: %q", out)
+	}
+
+	// What is wrong with a stored scan is an error that says which scan, and nothing of what is stored.
+	raw, err := sql.Open("sqlite", db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	for _, tc := range []struct{ do, want, undo string }{
+		{`UPDATE scans SET host_row = 999`, "1 scans are of a host that does not exist (scan IDs 1)", `UPDATE scans SET host_row = 1`},
+		{`UPDATE scans SET tool_version = CAST(tool_version AS BLOB)`, "1 scans have a value of a type the server never writes (NULL or another one) in their row or their host's (scan IDs 1)", `UPDATE scans SET tool_version = CAST(tool_version AS TEXT)`},
+	} {
+		if _, err := raw.Exec(tc.do); err != nil {
+			t.Fatal(err)
+		}
+		if code, out, errOut := srv("verify"); code != ExitError || strings.Contains(out, "signatures OK") || strings.TrimSpace(errOut) != "vmsctl: "+tc.want {
+			t.Errorf("verify after %s: %d %q %q", tc.do, code, out, errOut)
+		}
+		if _, err := raw.Exec(tc.undo); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if code, out, _ := srv("verify"); code != ExitOK || !strings.Contains(out, "1 signed scans verify") {
+		t.Errorf("verify after all was put back: %d %q", code, out)
 	}
 
 	// reset-key: a malformed key is refused, a good one is registered at once.
