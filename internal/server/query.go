@@ -638,7 +638,8 @@ type OverviewHost struct {
 	Stale      bool     `json:"stale"`
 	Counts     Counts   `json:"counts"`
 	Score      *float64 `json:"score"`
-	// Areas has the counts of each area of the built-in profile; none for a pack's profile, whose controls have no area.
+	// Areas has the counts of each area of the built-in profile, and under "other" those of the controls the server's rules do not
+	// know (a host with a newer vmsctl); none for a pack's profile, whose controls have no area.
 	Areas map[string]Counts `json:"areas,omitempty"`
 }
 
@@ -855,8 +856,9 @@ func (s *Store) failsIn(ctx context.Context, q queryer, at string, controls []*F
 // withAreas are the hosts for the overview's table, with the counts of each area.
 func (s *Store) withAreas(ctx context.Context, q queryer, at string, hosts []HostSummary, profile string, areaOf func(profile, control string) string) ([]OverviewHost, error) {
 	out := make([]OverviewHost, 0, len(hosts))
+	known := false // whether any control has an area
 	for _, h := range hosts {
-		row := OverviewHost{HostRef: HostRef{h.ID, h.Name}, OS: h.OS, LastScanAt: h.LastScanAt, Stale: h.Stale, Counts: h.Counts, Score: h.Score}
+		row := OverviewHost{Areas: map[string]Counts{}, HostRef: HostRef{h.ID, h.Name}, OS: h.OS, LastScanAt: h.LastScanAt, Stale: h.Stale, Counts: h.Counts, Score: h.Score}
 		rs, err := q.QueryContext(ctx, `SELECT c.profile, c.control_id, `+verdictSQL("c", "?2", "?3")+` FROM scan_controls c
 			WHERE c.scan_row = ?1 AND (?4 = '' OR c.profile = ?4)`, h.LatestScan, h.ID, at, profile)
 		if err != nil {
@@ -869,12 +871,8 @@ func (s *Store) withAreas(ctx context.Context, q queryer, at string, hosts []Hos
 				return nil, err
 			}
 			area := areaOf(of, id)
-			if area == "" {
-				continue
-			}
-			if row.Areas == nil {
-				row.Areas = map[string]Counts{}
-			}
+			known = known || area != ""
+			area = cmp.Or(area, "other")
 			if row.Areas[area] == nil {
 				row.Areas[area] = Counts{}
 			}
@@ -886,6 +884,11 @@ func (s *Store) withAreas(ctx context.Context, q queryer, at string, hosts []Hos
 			return nil, err
 		}
 		out = append(out, row)
+	}
+	if !known {
+		for i := range out {
+			out[i].Areas = nil
+		}
 	}
 	return out, nil
 }

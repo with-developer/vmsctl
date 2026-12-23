@@ -269,7 +269,7 @@ tr.clickable:hover td { background: var(--sunk); }
 .summary-counts { display: grid; gap: var(--space-8); }
 .summary-counts .legend { margin: 0; column-gap: var(--space-12); }
 .summary-counts .legend strong { font-size: var(--text-16); }
-.spark-button { display: grid; gap: var(--space-4); padding: var(--space-4) var(--space-8); border-color: transparent; background: none; color: var(--muted); font-size: var(--text-12); font-weight: 400; text-align: left; }
+.spark-button { display: grid; justify-content: stretch; gap: var(--space-4); padding: var(--space-4) var(--space-8); border-color: transparent; background: none; color: var(--muted); font-size: var(--text-12); font-weight: 400; text-align: left; }
 .spark-head, .spark-ends { display: flex; justify-content: space-between; align-items: center; width: 100%; font-variant-numeric: tabular-nums; }
 .spark { display: block; width: 100%; height: 40px; }
 .spark path { vector-effect: non-scaling-stroke; }
@@ -293,7 +293,8 @@ tr.clickable:hover td { background: var(--sunk); }
 .silent { width: 16px; height: 16px; border: 1.5px dashed var(--rule); border-radius: 50%; }
 /* the hosts with the lowest pass rate, by area where the profile has areas */
 .lowest td { padding-block: var(--space-8); }
-.lowest-all, .lowest-area { width: 15%; }
+.lowest-area { width: 15%; }
+.lowest:has(.area-other) .lowest-area { width: 12%; }
 .lowest:not(.by-area) .lowest-all { width: 45%; }
 .by-area .lowest-all { display: none; }
 .lowest .num { white-space: nowrap; }

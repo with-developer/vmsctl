@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -99,6 +100,17 @@ func TestOverviewLowestHosts(t *testing.T) {
 	f.waive(t, "all-fail", "U-01", f.until(30))
 	if o, _ = read(); o.LowestHosts[0].Areas["accounts"]["WAIVED"] != 1 || o.LowestHosts[0].Counts["WAIVED"] != 1 {
 		t.Errorf("a waiver of U-01: areas %v", o.LowestHosts[0].Areas)
+	}
+	// A control the server's rules do not know (a newer vmsctl sent it) is in the areas too, also when a host has no other.
+	unknown := func(controls []any) []any {
+		for _, c := range controls {
+			c.(map[string]any)["id"] = "X-" + c.(map[string]any)["id"].(string)
+		}
+		return setStatus(controls, map[string]string{"X-U-01": "FAIL"})
+	}
+	f.rescan(t, "web-01.json", "newer", unknown)
+	if o, _ = read(); !slices.ContainsFunc(o.LowestHosts, func(h OverviewHost) bool { return h.Name == "web-01" && h.Areas["other"]["FAIL"] == 1 }) {
+		t.Errorf("the controls the server does not know are missing: %+v", o.LowestHosts)
 	}
 	// The controls of no built-in profile have no area.
 	f.addHost(t, "of-a-pack", "acme-2026", all("FAIL"))

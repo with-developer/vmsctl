@@ -47,7 +47,7 @@ export interface ScanJob { id: number; profile: string; state: "queued" | "claim
 export interface AgentInfo { online: boolean; profiles: string[]; job?: ScanJob }
 export interface FailingControl { profile: string; id: string; title: string; titleKo?: string; severity: string; hosts: number; gain?: number; /** The first few of them, the lowest pass rate first. */ failingHosts: HostRef[] }
 export interface HostRef { id: number; name: string }
-/** A host of the overview's table. areas has the counts of each area of a built-in profile; there is none for a pack's. */
+/** A host of the overview's table. areas has the counts of each area of a built-in profile (other: of the controls the server does not know); there is none for a pack's. */
 export interface OverviewHost extends HostRef { os?: string; lastScanAt: string; stale: boolean; counts: Counts; score: number | null; areas?: Record<string, Counts> }
 export interface RegressedControl { hostId: number; host: string; profile: string; id: string; title: string; titleKo?: string; severity: string; status: Status; receivedAt: string }
 export interface Overview {

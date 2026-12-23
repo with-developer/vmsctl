@@ -89,6 +89,8 @@ function Summary({ o }: { o: Overview }) {
             {o.hostsStale > 0 && <> · {hosts("stale", t("overview.stale", { n: o.hostsStale, days: o.staleAfterDays }))}</>}
           </p>
           {o.hostsOther ? <p className="muted small">{t("profile.other", { n: o.hostsOther })}</p> : null}
+          {/* the chart says how the rate is counted; a new server has no chart to open yet */}
+          {month.data && sinceFirst(month.data.points).length < 2 && <p className="muted small">{t("overview.scoreHelp")}</p>}
         </div>
         <TrendButton state={month} open={open} toggle={() => setOpen(!open)} />
       </div>
@@ -106,16 +108,34 @@ function sinceFirst(points: TrendPoint[]): TrendPoint[] {
 /** The pass rate of the last 30 days as a small line, which opens the chart. */
 function TrendButton({ state, open, toggle }: { state: Async<{ points: TrendPoint[] }>; open: boolean; toggle: () => void }) {
   const { t, lang } = useI18n();
-  if (!state.data) return <div className="summary-trend muted small">{state.error ? problemText(state.error, t) : <Skeleton height={64} />}</div>;
+  const head = (
+    <span className="spark-head">
+      <span>{t("overview.trend")}</span>
+      <IconChevron open={open} />
+    </span>
+  );
+  if (state.error) {
+    // it still opens: the chart asks again, and for fewer days
+    return (
+      <button className="summary-trend spark-button" aria-expanded={open} aria-controls="trend" onClick={toggle}>
+        {head}
+        <span>{problemText(state.error, t)}</span>
+      </button>
+    );
+  }
+  if (!state.data) {
+    return (
+      <div className="summary-trend">
+        <Skeleton height={64} />
+      </div>
+    );
+  }
   const points = sinceFirst(state.data.points);
   if (points.length < 2) return <p className="summary-trend muted small">{t("trend.none")}</p>; // one day is a dot, not a trend
   const last = points.filter((p) => p.score !== null).at(-1) ?? points[0];
   return (
     <button className="summary-trend spark-button" aria-expanded={open} aria-controls="trend" onClick={toggle}>
-      <span className="spark-head">
-        <span>{t("overview.trend")}</span>
-        <IconChevron open={open} />
-      </span>
+      {head}
       {/* the line in words, for a screen reader */}
       <span className="sr-only">. {trendSummary(points, t("trend.last", 30), (iso) => shortDate(iso, lang), t)}</span>
       <Spark scores={points.map((p) => p.score)} />
@@ -144,7 +164,7 @@ function Trend({ month }: { month: Async<{ points: TrendPoint[] }> }) {
         <p className="muted small">{t("overview.trendHelp")}</p>
         <div className="segmented" role="group" aria-label={t("overview.trend")}>
           {[7, 30, 90].map((d) => (
-            <button key={d} aria-pressed={days === d} onClick={() => setDays(d)}>
+            <button key={d} aria-pressed={days === d} onClick={() => (days === d && state.error ? state.reload() : setDays(d))}>
               {t("trend.days", { n: d })}
             </button>
           ))}
@@ -247,7 +267,7 @@ function FailingHosts({ c }: { c: FailingControl }) {
   return (
     <>
       <div className="score">
-        <span className="phone-label">{t("overview.failsOn")}</span> {t("overview.onHosts", c.hosts)}
+        <span className="phone-label">{t("overview.failsOn")}</span> {t("overview.hostCount", c.hosts)}
       </div>{" "}
       <div className="muted small names">
         {c.failingHosts.map((h, i) => (
@@ -269,20 +289,20 @@ function points(g: number): string {
   return g >= 0.1 ? g.toFixed(1) : g >= 0.01 ? g.toFixed(2) : "<0.01";
 }
 
-type Change = { key: string; at: string; hostId: number; host: string; what: string; id?: string; status?: Status };
+type Change = { key: string; at: string; hostId: number; host: string; what: string; id?: string; kind?: "regressed" | "fixed"; status?: Status };
 
 /** What changed lately, newest first: controls that got worse or were fixed, and hosts that stopped reporting. */
 function Changes({ o }: { o: Overview }) {
   const { t, lang } = useI18n();
   const now = useNow();
-  const control = (r: RegressedControl): Change => ({
-    key: `${r.status}/${r.hostId}/${r.profile}/${r.id}`, at: r.receivedAt, hostId: r.hostId, host: r.host, what: ctitle(r, lang), id: r.id, status: r.status,
+  const control = (kind: "regressed" | "fixed") => (r: RegressedControl): Change => ({
+    kind, key: `${r.status}/${r.hostId}/${r.profile}/${r.id}`, at: r.receivedAt, hostId: r.hostId, host: r.host, what: ctitle(r, lang), id: r.id, status: r.status,
   });
   const silent = o.silentHosts.map((h): Change => ({
     key: `silent/${h.id}`, at: h.lastScanAt, hostId: h.id, host: h.name, what: t("change.staleWhat", Math.max(1, Math.floor((now - Date.parse(h.lastScanAt)) / 86400000))),
   }));
   // A share for each kind, so that a burst of regressions does not hide the fixes and the silent hosts.
-  const all = [...o.recentRegressions.slice(0, 5).map(control), ...(o.recentFixes ?? []).slice(0, 3).map(control), ...silent].sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
+  const all = [...o.recentRegressions.slice(0, 5).map(control("regressed")), ...(o.recentFixes ?? []).slice(0, 3).map(control("fixed")), ...silent].sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
   return (
     <section className="card flush">
       <PartHead title={t("overview.changes")} help={all.length > 0 ? t("overview.changesHelp") : undefined} />
@@ -300,7 +320,11 @@ function Changes({ o }: { o: Overview }) {
                 {c.id && <span className="id">{c.id}</span>} {c.what}
               </span>
               {/* a silent host says how long already */}
-              {c.status && <span className="muted small">{ago(c.at, now, t)}</span>}
+              {c.kind && (
+                <span className="muted small">
+                  {t(`change.${c.kind}`)} · {ago(c.at, now, t)}
+                </span>
+              )}
             </li>
           ))}
         </ul>
@@ -328,7 +352,7 @@ function LowestHosts({ o }: { o: Overview }) {
   const { t } = useI18n();
   const now = useNow();
   const list = o.lowestHosts;
-  const areas = AREAS.filter((a) => list.some((h) => h.areas?.[a]));
+  const areas = [...AREAS, "other"].filter((a) => list.some((h) => h.areas?.[a]));
   return (
     <section className="card flush">
       <PartHead title={t("overview.hosts")} help={o.hosts > list.length ? t("overview.hostsHelpSome", { n: list.length, total: o.hosts }) : t("overview.hostsHelp")}>
@@ -347,7 +371,7 @@ function LowestHosts({ o }: { o: Overview }) {
               {t("hosts.status")}
             </th>
             {areas.map((a) => (
-              <th key={a} scope="col" className="lowest-area" title={t(`area.${a}`)}>
+              <th key={a} scope="col" className={`lowest-area area-${a}`} title={t(`area.${a}`)}>
                 {t(`areaShort.${a}`)}
               </th>
             ))}
@@ -400,16 +424,18 @@ function Standards() {
       <ul className="standards">
         {used.map((p) => (
           <li key={p.id}>
-            <button className="standard" aria-pressed={p.id === selected} onClick={() => select(p.id)} title={(lang === "ko" && p.titleKo) || p.title}>
+            <button className="standard" aria-pressed={p.id === selected} onClick={() => select(p.id)}>
               <span className="standard-name">
                 {p.id} {p.id === selected && <Tag>{t("standard.shown")}</Tag>}
               </span>
               <span className="muted small">{t("standard.failing", { n: p.fleet.failing, hosts: p.fleet.hosts })}</span>
               <Score score={p.fleet.score} />
               {/* a profile that has only some of its standard's controls says so */}
-              {p.standardControls && p.controls && p.controls < p.standardControls ? (
-                <span className="standard-part muted small">{t("standard.coverage", { n: p.controls, total: p.standardControls })}</span>
-              ) : null}
+              <span className="standard-part muted small">
+                {[(lang === "ko" && p.titleKo) || p.title, p.standardControls && p.controls && p.controls < p.standardControls && t("standard.coverage", { n: p.controls, total: p.standardControls })]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
             </button>
           </li>
         ))}
