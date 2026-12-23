@@ -3,8 +3,10 @@ package server
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -389,14 +391,223 @@ func TestVerifyReportsAnUnreadableDocument(t *testing.T) {
 	}
 }
 
+// looseColumns takes NOT NULL off the columns of tables, as only who edits the schema by hand can.
+func looseColumns(t *testing.T, store *Store, tables ...string) {
+	t.Helper()
+	list := `('` + strings.Join(tables, `', '`) + `')`
+	for _, q := range []string{
+		`PRAGMA writable_schema = ON`,
+		`UPDATE sqlite_schema SET sql = replace(sql, ' NOT NULL', '') WHERE type = 'table' AND name IN ` + list,
+		`PRAGMA writable_schema = RESET`,
+	} {
+		if _, err := store.db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// A scan of a host that is not there is reported. Neither that nor a value of another type hides what else is wrong with it.
+func TestVerifyReportsAScanWithoutAHost(t *testing.T) {
+	for _, tc := range []struct {
+		name, sql                             string
+		noHost, mismatched, derived, mistyped []int64
+	}{
+		{"as received", ``, nil, nil, nil, nil},
+		{"moved to a host that does not exist", `UPDATE scans SET host_row = 999 WHERE id = 1`, []int64{1}, nil, nil, nil},
+		{"the host is gone", `DELETE FROM hosts WHERE name = 'second'`, []int64{2}, nil, nil, nil},
+		{"every host is gone", `DELETE FROM hosts`, []int64{1, 2, 3}, nil, nil, nil},
+		{"no host", `UPDATE scans SET host_row = NULL WHERE id = 1`, []int64{1}, nil, nil, nil},
+		{"text for a host", `UPDATE scans SET host_row = 'first' WHERE id = 1`, []int64{1}, nil, nil, nil},
+		{"a part of a host", `UPDATE scans SET host_row = 1.5 WHERE id = 1`, []int64{1}, nil, nil, nil},
+		{"and a changed document", `UPDATE scans SET host_row = 999, doc = x'00' WHERE id = 1; UPDATE scans SET doc = x'00' WHERE id = 3`, []int64{1}, []int64{1, 3}, nil, nil},
+		{"and other controls", `UPDATE scans SET host_row = 999 WHERE id = 1; UPDATE scan_controls SET status = 'PASS' WHERE scan_row IN (1, 3)`, []int64{1}, nil, []int64{1, 3}, nil},
+		{"and a value of another type", `UPDATE scans SET host_row = 999, tool_version = NULL WHERE id = 1`, []int64{1}, nil, nil, []int64{1}},
+		{"a value of another type and other controls", `UPDATE hosts SET labels = CAST(labels AS BLOB) WHERE name = 'first'; UPDATE scan_controls SET status = 'PASS' WHERE scan_row = 1`, nil, nil, []int64{1}, []int64{1}},
+		{"no packs and other controls", `UPDATE scans SET packs = NULL WHERE id = 1; UPDATE scan_controls SET status = 'PASS' WHERE scan_row = 1`, nil, nil, []int64{1}, []int64{1}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "s.db")
+			store, err := OpenStore(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer store.Close()
+			f := storeFixture(store)
+			ingest := token(t, store, ScopeIngest, "")
+			for _, name := range []string{"first", "second", "third"} {
+				addHost(t, f, ingest, name)
+			}
+			looseColumns(t, store, "scans")
+			if _, err := store.db.Exec(`PRAGMA foreign_keys = OFF; ` + tc.sql); err != nil {
+				t.Fatal(err)
+			}
+			ro, err := OpenStoreReadOnly(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer ro.Close()
+			rep, err := ro.VerifySignatures(t.Context())
+			if err != nil || !slices.Equal(rep.NoHost, tc.noHost) || !slices.Equal(rep.Mismatched, tc.mismatched) ||
+				!slices.Equal(rep.Derived, tc.derived) || !slices.Equal(rep.Mistyped, tc.mistyped) || len(rep.Unrecorded) != 0 || rep.OK() != (tc.sql == "") || rep.Unsigned != 3 {
+				t.Errorf("verify: %+v %v, want %v in NoHost, %v in Mismatched, %v in Derived, %v in Mistyped", rep, err, tc.noHost, tc.mismatched, tc.derived, tc.mistyped)
+			}
+		})
+	}
+}
+
+// A value that the server never writes, in any column of a scan or of its host, or in the rows derived from it, is a finding of
+// that scan and not the end of the check: the damaged scan after it is still reported.
+func TestVerifyReportsAValueOfAnotherType(t *testing.T) {
+	nullable := map[string]bool{"hosts.last_scan_at": true, "hosts.agent_seen_at": true, "scan_profiles.digest": true, "scan_controls.error_check": true}
+	notCompared := map[string]bool{"scan_controls.severity": true, "scan_controls.title": true} // see SignatureReport.Derived
+	base := filepath.Join(t.TempDir(), "s.db")
+	store, err := OpenStore(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	f := storeFixture(store)
+	ingest := token(t, store, ScopeIngest, "")
+	id := int64(count(t, store, `SELECT id FROM scans WHERE host_row = `+itoa(addHost(t, f, ingest, "edited"))))
+	damaged := int64(count(t, store, `SELECT id FROM scans WHERE host_row = `+itoa(addHost(t, f, ingest, "damaged"))))
+	setDoc(t, store, "damaged", []byte("damaged"))
+	if _, err := store.db.Exec(`UPDATE hosts SET agent_seen_at = created_at`); err != nil {
+		t.Fatal(err)
+	}
+	tables := map[string]string{"scans": "id", "hosts": "id", "scan_controls": "scan_row", "scan_profiles": "scan_row"}
+	looseColumns(t, store, slices.Collect(maps.Keys(tables))...)
+	// The key of a table WITHOUT ROWID is never NULL, whatever the schema says: only a table made anew lets it be.
+	if _, err := store.db.Exec(`CREATE TABLE copy (scan_row INTEGER, profile TEXT, revision INTEGER, digest TEXT); INSERT INTO copy SELECT * FROM scan_profiles;
+		DROP TABLE scan_profiles; ALTER TABLE copy RENAME TO scan_profiles`); err != nil {
+		t.Fatal(err)
+	}
+
+	tried := 0
+	for table, key := range tables {
+		rs, err := store.db.Query(`SELECT name, type FROM pragma_table_info(?) WHERE name != ?`, table, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		types := map[string]string{}
+		for rs.Next() {
+			var name, typ string
+			if err := rs.Scan(&name, &typ); err != nil {
+				t.Fatal(err)
+			}
+			types[name] = typ
+		}
+		if err := rs.Err(); err != nil {
+			t.Fatal(err)
+		}
+		_ = rs.Close()
+		for column, typ := range types {
+			if notCompared[table+"."+column] {
+				continue
+			}
+			values := map[string]string{"NULL": "NULL", "a blob": "x'00ff'", "the same as a blob": "CAST(" + column + " AS BLOB)"}
+			switch typ {
+			case "INTEGER":
+				values["text"], values["a fraction"] = "'x'", "1.5"
+			case "BLOB":
+				values = map[string]string{"NULL": "NULL", "the same as text": "CAST(doc AS TEXT)"}
+			}
+			if nullable[table+"."+column] {
+				delete(values, "NULL")
+			}
+			for what, value := range values {
+				tried++
+				t.Run(table+"."+column+" is "+what, func(t *testing.T) {
+					path := filepath.Join(t.TempDir(), "changed.db")
+					if err := store.Backup(t.Context(), path); err != nil {
+						t.Fatal(err)
+					}
+					raw, err := sql.Open("sqlite", path)
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer raw.Close()
+					where := `scan_row = ` + itoa(id)
+					switch table {
+					case "scans":
+						where = `id = ` + itoa(id)
+					case "hosts":
+						where = `name = 'edited'`
+					case "scan_controls": // one of them
+						where = `rowid = (SELECT min(rowid) FROM scan_controls WHERE ` + where + `)`
+					}
+					r, err := raw.Exec(`UPDATE ` + table + ` SET ` + column + ` = ` + value + ` WHERE ` + where)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if n, _ := r.RowsAffected(); n != 1 {
+						t.Fatalf("%d rows changed", n)
+					}
+					ro, err := OpenStoreReadOnly(path)
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer ro.Close()
+					rep, err := ro.VerifySignatures(t.Context())
+					found := slices.Concat(rep.Mismatched, rep.Derived, rep.Unrecorded, rep.NoHost, rep.Mistyped)
+					slices.Sort(found)
+					found = slices.Compact(found)
+					if err != nil || rep.OK() || !slices.Equal(found, []int64{id, damaged}) || !slices.Contains(rep.Mismatched, damaged) {
+						t.Errorf("verify: %+v %v, want scan %d, and scan %d in Mismatched", rep, err, id, damaged)
+					}
+				})
+			}
+		}
+	}
+	if tried < 80 {
+		t.Errorf("only %d values were tried", tried)
+	}
+}
+
 // A document that the database does not give is an error of verify, not a changed scan.
 func TestVerifyOfADocumentReportsADatabaseError(t *testing.T) {
 	f := newAPIFixture(t)
 	if _, err := f.store.db.Exec(`ALTER TABLE scans RENAME COLUMN doc TO gone`); err != nil {
 		t.Fatal(err)
 	}
-	if rep, err := f.store.VerifySignatures(t.Context()); err == nil || !strings.Contains(err.Error(), "no such column: doc") || len(rep.Mismatched) != 0 {
+	if rep, err := f.store.VerifySignatures(t.Context()); err == nil || !strings.Contains(err.Error(), "no such column: s.doc") || !rep.OK() {
 		t.Errorf("verify: %+v %v", rep, err)
+	}
+	if _, err := storedDoc(t.Context(), f.store.db, 1); err == nil || !strings.Contains(err.Error(), "no such column: doc") {
+		t.Errorf("the document: %v", err)
+	}
+}
+
+// verify asks a database of an earlier release only for the columns it has, and every one since the signatures finds a scan
+// without a host.
+func TestVerifyOfTheDatabaseOfEveryRelease(t *testing.T) {
+	latest, err := knownSchema()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for version := 4; version <= latest; version++ {
+		t.Run(strconv.Itoa(version), func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "s.db")
+			old, err := openStore(path, true, version)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer old.Close()
+			ro, err := OpenStoreReadOnly(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer ro.Close()
+			if rep, err := ro.VerifySignatures(t.Context()); err != nil || !rep.OK() {
+				t.Errorf("nothing in it: %+v %v", rep, err)
+			}
+			if _, err := old.db.Exec(`PRAGMA foreign_keys = OFF; INSERT INTO scans (id, host_row, received_at, scan_id, started_at, schema_version, tool_version, digest, doc)
+				VALUES (7, 999, 'x', 'x', 'x', 1, 'x', 'x', x'00')`); err != nil {
+				t.Fatal(err)
+			}
+			if rep, err := ro.VerifySignatures(t.Context()); err != nil || !slices.Equal(rep.NoHost, []int64{7}) || !slices.Equal(rep.Unrecorded, []int64{7}) {
+				t.Errorf("a scan without a host: %+v %v", rep, err)
+			}
+		})
 	}
 }
 

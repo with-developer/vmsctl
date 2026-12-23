@@ -306,6 +306,12 @@ results, and the waivers the server keeps, against what the chain recorded.`,
 				if len(rep.Unrecorded) > 0 {
 					problems = append(problems, fmt.Sprintf("%d scans have no ingest record in the audit chain%s", len(rep.Unrecorded), idList(rep.Unrecorded)))
 				}
+				if len(rep.NoHost) > 0 {
+					problems = append(problems, fmt.Sprintf("%d scans are of a host that does not exist%s", len(rep.NoHost), idList(rep.NoHost)))
+				}
+				if len(rep.Mistyped) > 0 {
+					problems = append(problems, fmt.Sprintf("%d scans have a value of a type the server never writes (NULL or another one) in their row or their host's%s", len(rep.Mistyped), idList(rep.Mistyped)))
+				}
 				if len(waivers.Changed) > 0 {
 					problems = append(problems, fmt.Sprintf("%d waivers differ from what was recorded when they were made or revoked%s: the database was changed afterwards", len(waivers.Changed), idListOf("waiver", waivers.Changed)))
 				}

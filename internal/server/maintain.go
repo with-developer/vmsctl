@@ -189,7 +189,7 @@ type SignatureReport struct {
 	Signed, Unsigned int
 	// Mismatched are the scans whose stored document, signature, key or receive time does not match what the audit chain
 	// recorded when they were received: a changed document, a removed or replaced signature, a scan moved in time (the
-	// receive time decides which scan is the latest and which waivers covered it).
+	// receive time decides which scan is the latest and which waivers covered it). A value of another type is a change.
 	Mismatched []int64
 	// Derived are the scans whose host, control statuses or facts (see scanFacts), as the server uses them, differ from
 	// the stored document (the individual check rows are not compared). A database of an earlier release, opened to read it
@@ -197,11 +197,32 @@ type SignatureReport struct {
 	Derived []int64
 	// Unrecorded are the scans that no ingest audit row accounts for (not received through the server).
 	Unrecorded []int64
+	// NoHost are the scans whose host does not exist: no page of the fleet counts them.
+	NoHost []int64
+	// Mistyped are the scans with a value of a type the server never writes (a NULL, or a blob that reads as the same text) in
+	// their own row, besides what Mismatched is about, or in their host's. Neither this nor NoHost hides what else is wrong
+	// with a scan: it is in the other lists too.
+	Mistyped []int64
 }
 
 // OK reports whether every check passed.
 func (r SignatureReport) OK() bool {
-	return len(r.Mismatched)+len(r.Derived)+len(r.Unrecorded) == 0
+	return len(r.Mismatched)+len(r.Derived)+len(r.Unrecorded)+len(r.NoHost)+len(r.Mistyped) == 0
+}
+
+// rowTypes is, by the migration that added the columns, that the values of a scan s, and of its host h with the reference to it,
+// have the types the server writes. received_at, digest, doc, pubkey and signature of the scan are not in it: see VerifySignatures.
+var rowTypes = []struct {
+	version    int
+	scan, host string
+}{
+	{1, `typeof(s.scan_id) = 'text' AND typeof(s.started_at) = 'text' AND typeof(s.schema_version) = 'integer' AND typeof(s.tool_version) = 'text'`,
+		`typeof(s.host_row) = 'integer' AND typeof(h.name) = 'text' AND typeof(h.host_id) = 'text' AND typeof(h.created_at) = 'text' AND typeof(h.last_scan_at) IN ('text', 'null')`},
+	{4, `1`, `typeof(h.pubkey) = 'text'`},
+	{6, `1`, `typeof(h.agent_seen_at) IN ('text', 'null') AND typeof(h.agent_profiles) = 'text'`},
+	{7, `1`, `typeof(h.os) = 'text' AND typeof(h.labels) = 'text'`},
+	{8, `typeof(s.packs) = 'text'`, `1`},
+	{9, `typeof(s.image_ref) = 'text' AND typeof(s.image_digest) = 'text'`, `typeof(h.kind) = 'text'`},
 }
 
 // VerifySignatures checks every stored scan against what the hash-chained audit table recorded at its
@@ -209,7 +230,8 @@ func (r SignatureReport) OK() bool {
 // against the rows derived from it. Whoever changes a stored document, strips or replaces its signature,
 // moves a scan to another host or edits what the dashboard shows has to rewrite the audit chain too,
 // which the hash kept elsewhere ("vmsctl server verify" prints it) exposes. A database error is an
-// error, not a finding; a document that cannot be read back (corrupt, cut off or emptied) is a mismatch.
+// error, not a finding. What was put in the rows is not an error: a document that cannot be read back (corrupt, cut off or
+// emptied), a host that does not exist or a NULL is a finding of that scan, and the others are still checked.
 //
 // It reads one snapshot of the database: scans that the running server receives, prunes or deletes with their host
 // meanwhile are neither an error nor a finding. In WAL mode, which the server sets, that does not hold up its writes; a
@@ -251,22 +273,37 @@ func (s *Store) VerifySignatures(ctx context.Context) (SignatureReport, error) {
 	}
 	_ = ar.Close()
 
-	// A blob reads as the same text here, and sorts after every text where the latest scan is looked for: the types are checked too.
-	rs, err := tx.QueryContext(ctx, `SELECT s.id, s.host_row, s.received_at, s.digest, s.pubkey, s.signature, h.name, h.host_id,
-		typeof(s.received_at) = 'text' AND typeof(s.digest) = 'text' AND typeof(s.pubkey) = 'text' AND typeof(s.signature) = 'text' AND typeof(h.name) = 'text' AND typeof(h.host_id) = 'text'
-		FROM scans s JOIN hosts h ON h.id = s.host_row ORDER BY s.id`)
+	var version int
+	if err := tx.QueryRowContext(ctx, `SELECT coalesce(max(version), 0) FROM schema_migrations`).Scan(&version); err != nil {
+		return rep, err
+	}
+	var scanTypes, hostTypes []string
+	for _, t := range rowTypes {
+		if t.version <= version {
+			scanTypes, hostTypes = append(scanTypes, t.scan), append(hostTypes, t.host)
+		}
+	}
+	// A blob reads as the same text here, and sorts after every text where the latest scan is looked for: the types are checked
+	// too. A NULL, which only an edit of the schema lets in, reads as "": the types tell it apart.
+	//nolint:gosec // rowTypes are constants
+	rs, err := tx.QueryContext(ctx, `SELECT s.id, iif(typeof(h.id) = 'integer', h.id, NULL),
+		coalesce(s.received_at, ''), coalesce(s.digest, ''), coalesce(s.pubkey, ''), coalesce(s.signature, ''), coalesce(h.name, ''), coalesce(h.host_id, ''),
+		typeof(s.received_at) = 'text' AND typeof(s.digest) = 'text' AND typeof(s.doc) = 'blob' AND typeof(s.pubkey) = 'text' AND typeof(s.signature) = 'text',
+		`+strings.Join(scanTypes, " AND ")+` AND (h.id IS NULL OR `+strings.Join(hostTypes, " AND ")+`)
+		FROM scans s LEFT JOIN hosts h ON h.id = s.host_row ORDER BY s.id`)
 	if err != nil {
 		return rep, err
 	}
 	type row struct {
-		id, host                              int64
+		id                                    int64
+		host                                  sql.NullInt64 // NULL: there is no such host
 		received, digest, key, sig, name, hid string
-		typed                                 bool
+		sealed, typed                         bool // the types: of what the ingest recorded, and of the rest
 	}
 	var rows []row
 	for rs.Next() {
 		var r row
-		if err := rs.Scan(&r.id, &r.host, &r.received, &r.digest, &r.key, &r.sig, &r.name, &r.hid, &r.typed); err != nil {
+		if err := rs.Scan(&r.id, &r.host, &r.received, &r.digest, &r.key, &r.sig, &r.name, &r.hid, &r.sealed, &r.typed); err != nil {
 			_ = rs.Close()
 			return rep, err
 		}
@@ -297,6 +334,12 @@ func (s *Store) VerifySignatures(ctx context.Context) (SignatureReport, error) {
 		} else {
 			rep.Signed++
 		}
+		if !r.host.Valid {
+			rep.NoHost = append(rep.NoHost, r.id)
+		}
+		if !r.typed {
+			rep.Mistyped = append(rep.Mistyped, r.id)
+		}
 		ingests, ok := recorded[r.digest]
 		if !ok {
 			rep.Unrecorded = append(rep.Unrecorded, r.id)
@@ -315,7 +358,7 @@ func (s *Store) VerifySignatures(ctx context.Context) (SignatureReport, error) {
 		// The fingerprint is "" for an unsigned scan, as the ingest recorded it.
 		ingest := slices.IndexFunc(ingests, func(in ingested) bool { return in.key == signing.Fingerprint(r.key) && in.at == r.received })
 		switch {
-		case !r.typed,
+		case !r.sealed,
 			"sha256:"+hex.EncodeToString(sum[:]) != r.digest,
 			ingest < 0,
 			r.sig != "" && signing.Verify(r.key, r.sig, doc) != nil:
@@ -323,16 +366,16 @@ func (s *Store) VerifySignatures(ctx context.Context) (SignatureReport, error) {
 			continue
 		}
 		res, err := output.ReadResult(bytes.NewReader(doc))
-		if err != nil || res.Host.Hostname != r.name || (res.Host.HostID != r.hid && res.Host.HostID != "") {
+		if err != nil || (r.host.Valid && (res.Host.Hostname != r.name || (res.Host.HostID != r.hid && res.Host.HostID != ""))) {
 			rep.Derived = append(rep.Derived, r.id) // a document that is not a result does not match either
 			continue
 		}
-		if r.hid != "" {
+		if r.hid != "" { // and so has a host
 			seq := ingests[ingest].seq
-			if first, ok := gotID[r.host]; res.Host.HostID == "" {
-				before = append(before, withoutID{r.id, r.host, seq, r.name})
+			if first, ok := gotID[r.host.Int64]; res.Host.HostID == "" {
+				before = append(before, withoutID{r.id, r.host.Int64, seq, r.name})
 			} else if !ok || seq < first {
-				gotID[r.host] = seq
+				gotID[r.host.Int64] = seq
 			}
 		}
 		matches, err := derivedMatches(ctx, tx, r.id, res, facts)
@@ -367,8 +410,9 @@ func derivedMatches(ctx context.Context, q queryer, scanRow int64, res *engine.R
 			return false, err
 		}
 	}
-	// A row of another type beside the right one would read as the same control here, and not in the queries of the pages.
-	rs, err := q.QueryContext(ctx, `SELECT profile, control_id, status, typeof(profile) = 'text' AND typeof(control_id) = 'text' AND typeof(status) = 'text' FROM scan_controls WHERE scan_row = ?`, scanRow)
+	// A row of another type beside the right one would read as the same control here, and not in the queries of the pages. (A
+	// NULL would not read as text at all.)
+	rs, err := q.QueryContext(ctx, `SELECT coalesce(profile, ''), coalesce(control_id, ''), coalesce(status, ''), typeof(profile) = 'text' AND typeof(control_id) = 'text' AND typeof(status) = 'text' FROM scan_controls WHERE scan_row = ?`, scanRow)
 	if err != nil {
 		return false, err
 	}

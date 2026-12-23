@@ -129,7 +129,7 @@ func factsMatch(ctx context.Context, q queryer, scanRow int64, res *engine.Resul
 		return false, err
 	}
 	var packs string
-	if err := q.QueryRowContext(ctx, `SELECT packs FROM scans WHERE id = ?`, scanRow).Scan(&packs); err != nil {
+	if err := q.QueryRowContext(ctx, `SELECT coalesce(packs, '') FROM scans WHERE id = ?`, scanRow).Scan(&packs); err != nil {
 		return false, err
 	}
 	want, wantPacks := factsOf(res), packsJSON(res.Scan.Packs)
@@ -142,9 +142,10 @@ func factsMatch(ctx context.Context, q queryer, scanRow int64, res *engine.Resul
 	if packs != wantPacks {
 		return false, nil
 	}
-	// A value of another type, which only an edit by hand leaves, reads as -1: a difference, not an error.
+	// A value of another type, which only an edit by hand leaves, reads as -1 (a NULL for a text as ""): a difference, not an
+	// error. VerifySignatures reports the type of packs itself.
 	profiles := map[string]profileFact{}
-	ps, err := q.QueryContext(ctx, `SELECT profile, iif(typeof(revision) = 'integer', revision, -1), digest, typeof(profile) = 'text' AND typeof(digest) IN ('text', 'null')
+	ps, err := q.QueryContext(ctx, `SELECT coalesce(profile, ''), iif(typeof(revision) = 'integer', revision, -1), digest, typeof(profile) = 'text' AND typeof(digest) IN ('text', 'null')
 		FROM scan_profiles WHERE scan_row = ?`, scanRow)
 	if err != nil {
 		return false, err
@@ -163,7 +164,7 @@ func factsMatch(ctx context.Context, q queryer, scanRow int64, res *engine.Resul
 		return false, err
 	}
 	errorChecks := map[controlKey]sql.NullInt64{}
-	cs, err := q.QueryContext(ctx, `SELECT profile, control_id, iif(typeof(error_check) IN ('integer', 'null'), error_check, -1) FROM scan_controls WHERE scan_row = ? AND error_check IS NOT 0`, scanRow)
+	cs, err := q.QueryContext(ctx, `SELECT coalesce(profile, ''), coalesce(control_id, ''), iif(typeof(error_check) IN ('integer', 'null'), error_check, -1) FROM scan_controls WHERE scan_row = ? AND error_check IS NOT 0`, scanRow)
 	if err != nil {
 		return false, err
 	}
