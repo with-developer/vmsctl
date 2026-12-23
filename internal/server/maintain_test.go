@@ -3,10 +3,12 @@ package server
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -62,6 +64,121 @@ func TestPruneKeepsTheLatestScanOfEveryHost(t *testing.T) {
 	}
 	if _, err := f.store.Prune(ctx, 0); err == nil {
 		t.Error("a zero retention was accepted")
+	}
+}
+
+// oldScans adds n scans of web-01 that a prune deletes, and returns how many scans there are then.
+func oldScans(t *testing.T, store *Store, n int) int {
+	t.Helper()
+	if _, err := store.db.Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+		INSERT INTO scans (id, host_row, received_at, scan_id, started_at, schema_version, tool_version, digest, doc)
+		SELECT (SELECT last FROM scan_id_mark) + i, (SELECT id FROM hosts WHERE name = 'web-01'), '2026-01-01T00:00:00Z', 'old-' || i, '2026-01-01T00:00:00Z', 1, 'x', 'x', x'' FROM n ORDER BY i`, n); err != nil {
+		t.Fatal(err)
+	}
+	return count(t, store, `SELECT count(*) FROM scans`)
+}
+
+// checkPruned checks that n scans of all are gone and that the audit table says so.
+func checkPruned(t *testing.T, store *Store, all, n int) {
+	t.Helper()
+	if gone := all - count(t, store, `SELECT count(*) FROM scans`); gone != n {
+		t.Errorf("%d scans are gone, Prune says %d", gone, n)
+	}
+	// CAST reads the digits the detail starts with.
+	if got := count(t, store, `SELECT coalesce(sum(CAST(detail AS INTEGER)), 0) FROM audit WHERE action = 'prune' AND detail LIKE '% scans received before %'`); got != n {
+		t.Errorf("the audit table says %d scans were deleted, want %d", got, n)
+	}
+	if _, _, err := store.VerifyAudit(t.Context()); err != nil {
+		t.Errorf("audit chain: %v", err)
+	}
+}
+
+// lookContext calls look every time something asks whether it ended, until stop: the driver does so from goroutines too,
+// which can come late.
+type lookContext struct {
+	context.Context
+	mu   sync.Mutex
+	look func()
+}
+
+func (c *lookContext) looked() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.look()
+}
+
+func (c *lookContext) stop() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.look = func() {}
+}
+
+func (c *lookContext) Done() <-chan struct{} { c.looked(); return c.Context.Done() }
+func (c *lookContext) Err() error            { c.looked(); return c.Context.Err() }
+
+// A prune whose context ends after a batch, as when the server stops, stops there, and the audit table says how many
+// scans are gone.
+func TestPruneStoppedHalfWayIsAudited(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "s.db")
+	store, err := OpenStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	addHost(t, storeFixture(store), token(t, store, ScopeIngest, ""), "web-01")
+	all := oldScans(t, store, 3*pruneBatch)
+	watch, err := OpenStoreReadOnly(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer watch.Close()
+	parent, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	ctx := &lookContext{Context: parent, look: func() {
+		var left int
+		if err := watch.db.QueryRow(`SELECT count(*) FROM scans`).Scan(&left); err != nil {
+			t.Error(err)
+		} else if left < all {
+			cancel()
+		}
+	}}
+	n, err := store.Prune(ctx, 24*time.Hour)
+	ctx.stop()
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("pruned %d: %v, want the context's error", n, err)
+	}
+	if gone := all - count(t, store, `SELECT count(*) FROM scans`); gone != pruneBatch {
+		t.Errorf("%d scans are gone, want one batch", gone)
+	}
+	checkPruned(t, store, all, all-count(t, store, `SELECT count(*) FROM scans`))
+	// The next one deletes and records the rest.
+	if n, err := store.Prune(t.Context(), 24*time.Hour); err != nil || n != 2*pruneBatch {
+		t.Errorf("the rest: pruned %d: %v", n, err)
+	}
+	checkPruned(t, store, all, 3*pruneBatch)
+}
+
+// What is deleted is recorded, also when the database refuses a later batch, or the audit row itself.
+func TestPruneThatFailsIsAudited(t *testing.T) {
+	for _, tc := range []struct {
+		name, trigger string
+		pruned        int
+	}{
+		{"in the second batch", `BEFORE DELETE ON scans WHEN (SELECT count(*) FROM audit WHERE action = 'prune') = 1`, pruneBatch},
+		{"at the first audit row", `BEFORE INSERT ON audit WHEN NEW.action = 'prune'`, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newAPIFixture(t)
+			all := oldScans(t, f.store, 2*pruneBatch)
+			if _, err := f.store.db.Exec(`CREATE TEMP TRIGGER stop ` + tc.trigger + ` BEGIN SELECT RAISE(ABORT, 'stopped'); END`); err != nil {
+				t.Fatal(err)
+			}
+			n, err := f.store.Prune(t.Context(), 24*time.Hour)
+			if err == nil || !strings.Contains(err.Error(), "stopped") || n != tc.pruned {
+				t.Errorf("pruned %d: %v", n, err)
+			}
+			checkPruned(t, f.store, all, tc.pruned)
+		})
 	}
 }
 

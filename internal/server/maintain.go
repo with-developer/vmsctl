@@ -27,43 +27,50 @@ const pruneBatch = 200
 
 // Prune deletes the scans received before now-olderThan, except the latest scan of every host: a
 // host's last evidence is never removed, however old. The derived rows go with their scan. It returns how many
-// scans were deleted and records the pruning in the audit table.
+// scans were deleted. The audit table gets a row for each batch, in the transaction that deletes it: whatever stops the
+// prune half way, what is gone is recorded. (A batch that ctx cuts off just as it commits can be missing from the
+// number returned, not from the table.)
 func (s *Store) Prune(ctx context.Context, olderThan time.Duration) (int, error) {
 	if olderThan <= 0 {
 		return 0, errors.New("the retention must be longer than zero")
 	}
 	cutoff := s.now().UTC().Add(-olderThan).Format(stampLayout)
-	total := 0
-	for {
-		r, err := s.db.ExecContext(ctx, `
-			DELETE FROM scans WHERE id IN (
-				SELECT id FROM scans s
-				WHERE received_at < ?
-				  AND id != (SELECT id FROM scans WHERE host_row = s.host_row ORDER BY received_at DESC, id DESC LIMIT 1)
-				LIMIT ?)`, cutoff, pruneBatch)
-		if err != nil {
-			return total, err
-		}
-		n, err := r.RowsAffected()
-		if err != nil {
-			return total, err
-		}
-		total += int(n)
-		if n < pruneBatch {
-			break
-		}
-		select {
-		case <-ctx.Done():
-			return total, ctx.Err()
-		default:
-		}
-	}
-	if total > 0 {
-		if err := s.Audit(ctx, 0, "maintenance", "prune", fmt.Sprintf("%d scans received before %s", total, cutoff)); err != nil {
+	for total := 0; ; {
+		n, err := s.pruneSome(ctx, cutoff)
+		total += n
+		if err != nil || n < pruneBatch {
 			return total, err
 		}
 	}
-	return total, nil
+}
+
+// pruneSome deletes at most pruneBatch of the scans that Prune is about, and returns how many.
+func (s *Store) pruneSome(ctx context.Context, cutoff string) (int, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	r, err := tx.ExecContext(ctx, `
+		DELETE FROM scans WHERE id IN (
+			SELECT id FROM scans s
+			WHERE received_at < ?
+			  AND id != (SELECT id FROM scans WHERE host_row = s.host_row ORDER BY received_at DESC, id DESC LIMIT 1)
+			LIMIT ?)`, cutoff, pruneBatch)
+	if err != nil {
+		return 0, err
+	}
+	n, err := r.RowsAffected()
+	if err != nil || n == 0 {
+		return 0, err
+	}
+	if err := appendAudit(ctx, tx, s.stamp(), 0, "maintenance", "prune", fmt.Sprintf("%d scans received before %s", n, cutoff)); err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return int(n), nil
 }
 
 // Backup writes a consistent copy of the database to path, which must not exist, with mode 0600.
