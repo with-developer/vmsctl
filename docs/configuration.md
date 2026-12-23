@@ -89,7 +89,8 @@ reported as `WAIVED` with the reason, and keeps its original status and evidence
 | `errors` | Check waivers only: `true` to also accept `ERROR`: a deliberate decision that the check cannot run there |
 
 - A waiver changes `FAIL` and `MANUAL` results, and `ERROR` only with `errors: true`. `PASS`
-  and `NOT_APPLICABLE` stay as they are.
+  and `NOT_APPLICABLE` stay as they are. An `ERROR` whose reason says that the evaluation of the
+  check panicked is a bug of vmsctl to report, and no waiver covers it.
 - A control waiver applies to the control's combined result. It does not apply while any of the
   control's checks is `ERROR`, and it stops applying when the profile's revision changes, so
   checks added to the control later are not accepted without a look. The validation error for

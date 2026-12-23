@@ -156,6 +156,9 @@ func (e *Engine) runCase(ctx context.Context, cc *compiledCheck, tc TestCase) (S
 		params[name] = v
 	}
 	o := env.evaluate(cc, params)
+	if o.panicked {
+		return "", "", errors.New(o.reason)
+	}
 	if o.showErr != "" {
 		return "", "", fmt.Errorf("show: %s", o.showErr)
 	}

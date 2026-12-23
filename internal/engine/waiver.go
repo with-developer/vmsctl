@@ -92,12 +92,17 @@ func waiveChecks(waivers []Waiver, checks map[string]*CheckResult, hostname stri
 			continue
 		}
 		found, applied, blocked := false, false, ""
+		var panicked []string
 		for _, ref := range slices.Sorted(maps.Keys(checks)) {
 			cr := checks[ref]
 			if cr.ID != w.Check {
 				continue
 			}
 			found = true
+			if cr.panicked { // errors: true accepts that the check cannot run here, not a bug of vmsctl
+				panicked = append(panicked, ref)
+				continue
+			}
 			if !waivable(cr.Status, w.Errors) {
 				if cr.Status == StatusError {
 					blocked = "not applied: the check is ERROR here; set errors: true to accept that it cannot run"
@@ -115,6 +120,10 @@ func waiveChecks(waivers []Waiver, checks map[string]*CheckResult, hostname stri
 			notes = append(notes, w.note("not applied: the check is not in the scanned profile"))
 		case !applied && blocked != "":
 			notes = append(notes, w.note(blocked))
+		}
+		if len(panicked) > 0 {
+			notes = append(notes, w.note("not applied to "+strings.Join(panicked, ", ")+
+				": the evaluation of the check panicked, which is a bug of vmsctl and not something to accept"))
 		}
 	}
 	return notes
