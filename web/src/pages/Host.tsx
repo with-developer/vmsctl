@@ -2,13 +2,13 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api, problemText } from "../lib/api";
 import { type Async, useAsync, useNow } from "../lib/hooks";
 import { useI18n } from "../lib/i18n";
-import { ago, firstShown, hostsAddress, parseHostsView, percent } from "../lib/format";
+import { ago, firstShown, hostsAddress, parseHostsView, parseRoute, percent } from "../lib/format";
 import { HOST_TABS, type HostTab, controlKey, hostAddress, useHostView } from "../lib/hostView";
 import { lastListAddress } from "../lib/listAddress";
 import { useProfile } from "../lib/profile";
 import { rovingMove } from "../lib/roving";
 import { useSession } from "../lib/session";
-import { AgentTag, Await, Empty, HostMeta, Score, SelectField, SignedBadge, Skeleton, Tag } from "../components/ui";
+import { AgentTag, Await, EmptyPanel, HostMeta, PanelSkeleton, Score, SelectField, SignedBadge, Skeleton, Tag } from "../components/ui";
 import type { Diff, HostDetail, ScanRow } from "../lib/types";
 import { type Filters, Controls } from "./HostControls";
 import { CompareHosts, type ControlLink, DiffView, History, changesOf, ofProfiles } from "./HostHistory";
@@ -20,10 +20,14 @@ export function HostPage({ id }: { id: number }) {
   // A reload keeps the page shown while it asks again, so that "scan now" can say the scan arrived (another host is another page: the
   // key of HostPage).
   const state = useAsync(() => api.host(id, STALE_DAYS), [id]);
+  const image = state.data ? state.data.kind === "image" : parseRoute(location.hash)[0] === "images";
   return (
-    <Await state={state} skeleton={<p className="crumb"><a href={lastListAddress("hosts")}>{t("host.back")}</a></p>} notFound={t("host.notFound")} notFoundTitle={t("host.notFoundTitle")}>
-      {(h) => <HostBody h={h} reload={state.reload} />}
-    </Await>
+    <>
+      <p className="crumb">{image ? <a href={lastListAddress("images")}>{t("host.backImages")}</a> : <a href={lastListAddress("hosts")}>{t("host.back")}</a>}</p>
+      <Await state={state} title={t(image ? "host.image" : "hosts.name")} skeleton={<PanelSkeleton />} notFoundTitle={t(image ? "images.notFoundTitle" : "host.notFoundTitle")}>
+        {(h) => <HostBody h={h} reload={state.reload} />}
+      </Await>
+    </>
   );
 }
 
@@ -68,7 +72,7 @@ function HostBody({ h, reload }: { h: HostDetail; reload: () => void }) {
   let panel: ReactNode;
   if (view.tab === "history") panel = <History host={h} scan={view.scan} setScan={(scan) => go({ scan }, true)} link={link} />;
   else if (h.otherProfile) panel = <OtherProfile profiles={h.profiles ?? []} />;
-  else if (h.controls.length === 0) panel = <Panel>{t("host.noControls")}</Panel>;
+  else if (h.controls.length === 0) panel = <EmptyPanel>{t("host.noControls")}</EmptyPanel>;
   else if (view.tab === "changes") panel = <Changes state={since} diff={changes} previous={previous} waived={h.controls.some((c) => c.waiver?.source === "server")} link={link} />;
   else
     panel = (
@@ -90,7 +94,6 @@ function HostBody({ h, reload }: { h: HostDetail; reload: () => void }) {
 
   return (
     <div className="stack">
-      <p className="crumb">{image ? <a href={lastListAddress("images")}>{t("host.backImages")}</a> : <a href={lastListAddress("hosts")}>{t("host.back")}</a>}</p>
       <Head h={h} previous={previous} reload={reload}>
         {canCompare && (
           <button ref={compareButton} aria-expanded={openCompare} aria-controls={openCompare ? "host-compare" : undefined} onClick={() => (openCompare ? closeCompare() : setComparing(true))}>
@@ -149,12 +152,6 @@ function HostBody({ h, reload }: { h: HostDetail; reload: () => void }) {
   );
 }
 
-const Panel = ({ children }: { children: ReactNode }) => (
-  <section className="card flush">
-    <Empty>{children}</Empty>
-  </section>
-);
-
 /** The address names a control that is not among those shown, as a link that somebody sent can: of another profile, or gone since. */
 function Missing({ h, control }: { h: HostDetail; control: string }) {
   const { t } = useI18n();
@@ -176,7 +173,7 @@ function OtherProfile({ profiles }: { profiles: string[] }) {
   const { t } = useI18n();
   const { select } = useProfile();
   return (
-    <Panel>
+    <EmptyPanel>
       <p>{t("profile.hostOther", { profiles: profiles.join(", ") })}</p>
       <p className="other-profiles">
         {profiles.map((p) => (
@@ -185,7 +182,7 @@ function OtherProfile({ profiles }: { profiles: string[] }) {
           </button>
         ))}
       </p>
-    </Panel>
+    </EmptyPanel>
   );
 }
 
@@ -264,7 +261,7 @@ function Head({ h, previous, reload, children }: { h: HostDetail; previous?: Sca
 function Changes({ state, diff, previous, waived, link }: { state: Async<Diff | null>; diff: Diff | null; previous?: ScanRow; waived: boolean; link: ControlLink }) {
   const { t } = useI18n();
   const now = useNow();
-  if (!previous) return <Panel>{t("since.first")}</Panel>;
+  if (!previous) return <EmptyPanel>{t("since.first")}</EmptyPanel>;
   return (
     <section className="card">
       <h2>{t("host.tab.changes")}</h2>

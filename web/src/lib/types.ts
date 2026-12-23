@@ -29,6 +29,8 @@ export interface HostSummary {
   /** The pass rate of the host's latest scans, oldest first. */
   trend?: number[];
 }
+/** A label of the hosts, "key=value", and how many have it (GET /api/v1/labels). */
+export interface LabelUse { label: string; hosts: number }
 export interface TrendPoint { at: string; hosts: number; failing: number; score: number | null; counts: Counts; worse?: number; fixed?: number }
 /** Who made or revoked a waiver of the server: a token (by the name it had), the command line of the server's machine, or the server. */
 export interface Actor { kind: "token" | "cli" | "server"; id?: number; name?: string }

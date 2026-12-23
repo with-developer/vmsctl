@@ -1,14 +1,39 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { api, ApiError, problemText } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 import { Logo } from "../components/icons";
 import { otherLang } from "../lib/i18n";
+import { Command } from "../components/ui";
+
+/** What is there before the dashboard is: the sign-in, or that the server could not say who is asking. */
+export function Gate({ children }: { children: ReactNode }) {
+  const { t, lang, toggle } = useI18n();
+  return (
+    <main className="login">
+      <button className="lang" onClick={toggle} lang={otherLang(lang)}>
+        {t("lang.switch")}
+      </button>
+      <div className="login-box">
+        <p className="brand">
+          <Logo />
+          {t("app.name")}
+        </p>
+        {children}
+      </div>
+    </main>
+  );
+}
+
+/** The scopes of the tokens that open the dashboard, each allowing what the one before does and more; one for sending results does not. */
+const SCOPES = ["api", "operator", "admin"] as const;
 
 export function Login({ onLogin, notice }: { onLogin: () => void; notice?: string }) {
-  const { t, lang, toggle } = useI18n();
+  const { t } = useI18n();
   const [token, setToken] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [scope, setScope] = useState<(typeof SCOPES)[number]>("api");
+  const input = useRef<HTMLInputElement>(null);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -19,46 +44,60 @@ export function Login({ onLogin, notice }: { onLogin: () => void; notice?: strin
       setToken("");
       onLogin();
     } catch (err) {
-      setError(err instanceof ApiError && err.status === 401 ? t("login.failed") : problemText(err, t) || t("error"));
+      const status = err instanceof ApiError ? err.status : -1;
+      setError(status === 401 ? t("login.failed") : status === 429 ? t("login.tooMany") : problemText(err, t) || t("error"));
+      input.current?.focus();
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <main className="login">
-      <aside className="login-art">
-        <div className="login-brand">
-          <Logo size={28} /> {t("app.name")}
-        </div>
-        <p className="login-tagline">{t("login.tagline")}</p>
-        <div className="login-bars" aria-hidden="true">
-          {[92, 74, 58, 83, 66].map((w, i) => (
-            <span key={i} style={{ width: `${w}%` }} />
+    <Gate>
+      <form className="login-form" onSubmit={submit}>
+        <h1>{t("login.title")}</h1>
+        {notice && !error && (
+          <p className="notice" role="status">
+            {notice}
+          </p>
+        )}
+        <label htmlFor="token">{t("login.token")}</label>
+        <input
+          ref={input}
+          id="token"
+          type="password"
+          autoComplete="off"
+          spellCheck={false}
+          value={token}
+          onChange={(e) => setToken(e.target.value)}
+          placeholder="hlt_…"
+          autoFocus
+          required
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? "login-error" : undefined}
+        />
+        {error && (
+          <p className="error-text" role="alert" id="login-error">
+            {error}
+          </p>
+        )}
+        <button type="submit" className="primary wide" disabled={busy || token.trim() === ""}>
+          {t("login.submit")}
+        </button>
+      </form>
+      <section className="login-help" aria-labelledby="login-help">
+        <h2 id="login-help">{t("login.noToken")}</h2>
+        <p className="muted small">{t("login.make")}</p>
+        <div className="segmented" role="group" aria-label={t("login.scope")}>
+          {SCOPES.map((s) => (
+            <button key={s} aria-pressed={scope === s} onClick={() => setScope(s)}>
+              {t(`login.scope.${s}`)}
+            </button>
           ))}
         </div>
-      </aside>
-      <section className="login-form">
-        <button className="lang" onClick={toggle} lang={otherLang(lang)}>
-          {t("lang.switch")}
-        </button>
-        <form onSubmit={submit}>
-          <h1>{t("login.title")}</h1>
-          <p className="muted">{t("login.hint")}</p>
-          {notice && <p className="notice">{notice}</p>}
-          <label htmlFor="token">{t("login.token")}</label>
-          <input id="token" type="password" autoComplete="off" spellCheck={false} value={token} onChange={(e) => setToken(e.target.value)} placeholder="hlt_api_…" autoFocus required />
-          <p className="muted small">{t("login.help")}</p>
-          {error && (
-            <p className="error-text" role="alert">
-              {error}
-            </p>
-          )}
-          <button type="submit" className="primary wide" disabled={busy || token.trim() === ""}>
-            {t("login.submit")}
-          </button>
-        </form>
+        <Command text={`vmsctl server token create --scope ${scope} --name dashboard`} />
+        <p className="muted small">{t(`login.may.${scope}`)}</p>
       </section>
-    </main>
+    </Gate>
   );
 }

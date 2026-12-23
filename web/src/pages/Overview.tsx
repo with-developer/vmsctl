@@ -1,11 +1,11 @@
 import { Fragment, type ReactNode, useState } from "react";
 import { api, problemText } from "../lib/api";
-import { useProfile } from "../lib/profile";
+import { imagesOnly, useProfile } from "../lib/profile";
 import { type Async, useAsync, useNow } from "../lib/hooks";
 import { useI18n } from "../lib/i18n";
 import { ago, AREAS, ctitle, fixAddress, fleetUses, hostsAddress, percent, points, shortDate, topThree } from "../lib/format";
 import { controlKey, hostAddress } from "../lib/hostView";
-import { Await, Empty, PageHeader, Score, Severity, Skeleton, StatusBar, StatusLegend, StatusSign, Tag } from "../components/ui";
+import { Await, Empty, LastResult, Loading, NoHosts, PageHeader, RowsSkeleton, Score, Severity, Skeleton, StatusBar, StatusLegend, StatusSign, Tag } from "../components/ui";
 import { IconChevron, IconSearch } from "../components/icons";
 import { Spark, TrendChart, trendSummary } from "../components/charts";
 import { GettingStarted } from "../components/start";
@@ -20,15 +20,22 @@ const FIX_FIRST = 7;
  * in one answer; the trend takes the server longer, so it is asked for after it. */
 export function OverviewPage() {
   const { t } = useI18n();
+  const { list, selected } = useProfile();
   const state = useAsync(() => api.overview(STALE_DAYS), []);
   return (
     <>
-      <PageHeader title={t("overview.title")} actions={<FindHost />} />
-      <Await state={state}>
+      {/* nothing to find among no hosts; the list has those of the other profiles too */}
+      <PageHeader title={t("overview.title")} actions={!state.data || state.data.hosts || state.data.hostsOther ? <FindHost /> : undefined} />
+      <Await state={state} skeleton={<OverviewSkeleton />}>
         {(o) =>
           o.hosts === 0 ? (
             <div className="stack">
-              {o.hostsOther ? <Empty>{t("profile.other", { n: o.hostsOther })}</Empty> : <GettingStarted />}
+              {(o.hostsOther || imagesOnly(list, selected)) && (
+                <section className="card flush">
+                  <NoHosts />
+                </section>
+              )}
+              {!o.hostsOther && <GettingStarted />}
               <Standards />
             </div>
           ) : (
@@ -45,6 +52,27 @@ export function OverviewPage() {
         }
       </Await>
     </>
+  );
+}
+
+/** The parts of the first screen, each about as high as it will be. */
+function OverviewSkeleton() {
+  return (
+    <div className="stack">
+      <div className="card">
+        <Loading>
+          <Skeleton height={78} />
+        </Loading>
+      </div>
+      <div className="overview-work">
+        <div className="card flush">
+          <RowsSkeleton rows={18} />
+        </div>
+        <div className="card flush">
+          <RowsSkeleton rows={14} />
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -396,7 +424,9 @@ function LowestHosts({ o }: { o: Overview }) {
                   <HostBar counts={h.areas?.[a]} />
                 </td>
               ))}
-              <td className={`num small ${h.stale ? "lowest-stale" : "muted"}`}>{ago(h.lastScanAt, now, t)}</td>
+              <td className="num">
+                <LastResult host={h} now={now} />
+              </td>
             </tr>
           ))}
         </tbody>

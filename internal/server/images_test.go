@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -285,5 +286,39 @@ func TestHostsByLabel(t *testing.T) {
 		if code, _ := f.get(t, f.api, "/api/v1/hosts?"+bad); code != http.StatusBadRequest {
 			t.Errorf("%s: %d, want 400", bad, code)
 		}
+	}
+
+	// what the list can be filtered by: the labels of the latest results, those most hosts have first
+	labels := func(path string) []LabelUse {
+		var out struct{ Labels []LabelUse }
+		f.json(t, path, &out)
+		return out.Labels
+	}
+	uses := map[string]int{}
+	all := labels("/api/v1/labels")
+	for i, u := range all {
+		uses[u.Label] = u.Hosts
+		if i > 0 && all[i-1].Hosts < u.Hosts {
+			t.Errorf("%v comes after %v", u, all[i-1])
+		}
+		var out struct{ Total int }
+		if f.json(t, "/api/v1/hosts?label="+url.QueryEscape(u.Label), &out); out.Total != u.Hosts {
+			t.Errorf("%s: %d hosts, and the list has %d", u.Label, u.Hosts, out.Total)
+		}
+	}
+	if uses["role=web"] < 2 || uses["env=staging"] < 1 || uses["role=db"] < 1 {
+		t.Errorf("labels: %v", all)
+	}
+	withLabels("lab-c", "l-c2", map[string]string{"zone": "a"}) // a later result has other labels
+	for _, u := range labels("/api/v1/labels") {
+		if u.Label == "role=db" && u.Hosts == uses["role=db"] {
+			t.Errorf("a label that lab-c no longer has: %v", u)
+		}
+	}
+	if got := labels("/api/v1/labels?kind=image"); got == nil || len(got) != 0 {
+		t.Errorf("no image has a label: %v", got)
+	}
+	if code, _ := f.get(t, f.api, "/api/v1/labels?kind=x"); code != http.StatusBadRequest {
+		t.Errorf("another kind: %d, want 400", code)
 	}
 }

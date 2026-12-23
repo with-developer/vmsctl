@@ -18,12 +18,14 @@ export function imageProfiles(list: ProfileList | null, selected: string): { id:
 }
 
 interface ProfileState {
+  /** Whether the profiles are known, or that they will not be: a page asks for nothing before. */
+  ready: boolean;
   list: ProfileList | null;
   selected: string;
   select: (id: string) => void;
 }
 
-const Ctx = createContext<ProfileState>({ list: null, selected: "", select: () => {} });
+const Ctx = createContext<ProfileState>({ ready: false, list: null, selected: "", select: () => {} });
 
 const KEY = "hostlint.profile";
 
@@ -35,7 +37,7 @@ function remembered(): string {
   }
 }
 
-/** Knows the profiles of the latest scans and which one the pages show; renders its children once that is known. */
+/** Knows the profiles of the latest scans and which one the pages show. */
 export function ProfileProvider({ children }: { children: ReactNode }) {
   const [list, setList] = useState<ProfileList | null>(null);
   const [selected, setSelected] = useState("");
@@ -77,6 +79,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<ProfileState>(
     () => ({
+      ready,
       list,
       selected,
       select: (id) => {
@@ -89,9 +92,8 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
         }
       },
     }),
-    [list, selected],
+    [ready, list, selected],
   );
-  if (!ready) return null;
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

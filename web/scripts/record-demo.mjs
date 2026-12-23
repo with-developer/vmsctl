@@ -57,6 +57,7 @@ for (const p of profiles) {
   }
 }
 // What does not depend on the profile, once.
+await record("/api/v1/labels");
 for (const id of assets.keys()) await record(`/api/v1/hosts/${id}/agent`, { optional: true });
 for (const pair of pairs) {
   const [older, newer] = pair.split("/");

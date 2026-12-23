@@ -1,12 +1,12 @@
 import { Fragment, type ReactNode, useState } from "react";
 import { useI18n } from "../lib/i18n";
 import { IconDownload, IconKey, IconSearch } from "./icons";
-import { percent, total } from "../lib/format";
+import { ago, fleetUses, percent, total } from "../lib/format";
 import { STATUSES, type Counts, type HostSummary, type Status } from "../lib/types";
 import { MiniSpark } from "./charts";
 import type { Async } from "../lib/hooks";
 import { ApiError, problemText } from "../lib/api";
-import { useProfile } from "../lib/profile";
+import { imagesOnly, useProfile } from "../lib/profile";
 
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: string; actions?: ReactNode }) {
   return (
@@ -62,23 +62,6 @@ export function StatusLabel({ status }: { status: Status | "" }) {
       <Sign status={status} />
       {t(`status.${status}`)}
     </span>
-  );
-}
-
-/** How many controls need work, next to a bar: each status that has any, by its sign and number. */
-export function Findings({ counts }: { counts: Counts }) {
-  const { t } = useI18n();
-  return (
-    <div className="findings">
-      {(["FAIL", "ERROR", "MANUAL"] as const)
-        .filter((s) => counts[s])
-        .map((s) => (
-          <span key={s} title={`${t(`status.${s}`)} (${s})`}>
-            <Sign status={s} />
-            <span className="sr-only">{t(`status.${s}`)}</span> {counts[s]}
-          </span>
-        ))}
-    </div>
   );
 }
 
@@ -174,32 +157,75 @@ export function Score({ score }: { score: number | null }) {
   return <span className="score">{percent(score)}</span>;
 }
 
-/** The cells of a host or an image in its list: its controls, and its pass rate with the scans before. */
-export function ResultCells({ host: h }: { host: HostSummary }) {
+/** The columns of a list of hosts or images for what the latest result says, as ResultCells fills them. */
+export function ResultHeads() {
   const { t } = useI18n();
   return (
     <>
-      <td className="bar-cell">
-        {h.otherProfile ? (
-          <span className="muted small">{t("profile.otherHost")}</span>
-        ) : (
+      <th scope="col" className="num">
+        {t("overview.score")}
+      </th>
+      <th scope="col" className="trend-cell">
+        {t("hosts.trend")}
+      </th>
+      <th scope="col">{t("hosts.status")}</th>
+      {(["FAIL", "ERROR"] as const).map((s) => (
+        <th key={s} scope="col" className="num">
+          {t(`status.${s}`)}
+        </th>
+      ))}
+      <th scope="col" className="num">
+        {t("overview.lastResult")}
+      </th>
+    </>
+  );
+}
+
+/** The latest result of a host or an image in its list: the pass rate with that of the scans before, the controls as a bar, how many failed
+ * or ended in an error, and when it came. */
+export function ResultCells({ host: h, now }: { host: HostSummary; now: number }) {
+  const { t, lang } = useI18n();
+  return (
+    <>
+      <td className="num scorecell">{h.otherProfile ? <span className="muted">–</span> : <Score score={h.score} />}</td>
+      <td className="trend-cell">{!h.otherProfile && h.trend && <MiniSpark values={h.trend} />}</td>
+      <td className="bar-cell">{h.otherProfile ? <span className="muted small">{t("profile.otherHost")}</span> : (
           <>
             <StatusBar counts={h.counts} thin />
-            <Findings counts={h.counts} />
+            {/* the bar is too much for a phone: of what is only in it, the manual checks are what someone has to do */}
+            <span className="phone-label">
+              <StatusSign status="MANUAL" /> {(h.counts.MANUAL ?? 0).toLocaleString(lang)}
+            </span>
           </>
-        )}
-      </td>
-      <td className="num scorecell">
-        {h.otherProfile ? (
-          "–"
-        ) : (
-          <>
-            {h.trend && <MiniSpark values={h.trend} />}
-            <Score score={h.score} />
-          </>
-        )}
+        )}</td>
+      {(["FAIL", "ERROR"] as const).map((s) => (
+        <td key={s} className={`num count-cell${h.counts[s] ? "" : " none"}`}>
+          {!h.otherProfile && (
+            <>
+              <span className="phone-label">
+                <StatusSign status={s} />{" "}
+              </span>
+              {(h.counts[s] ?? 0).toLocaleString(lang)}
+            </>
+          )}
+        </td>
+      ))}
+      <td className="num last-cell">
+        <LastResult host={h} now={now} />
       </td>
     </>
+  );
+}
+
+/** When the latest result of a host came. One that stopped reporting stands out, in words too. */
+export function LastResult({ host: h, now }: { host: { lastScanAt: string; stale: boolean }; now: number }) {
+  const { t } = useI18n();
+  return h.stale ? (
+    <span className="last-result silent-host">
+      <Tag>{t("stale")}</Tag> {ago(h.lastScanAt, now, t)}
+    </span>
+  ) : (
+    <span className="last-result muted">{ago(h.lastScanAt, now, t)}</span>
   );
 }
 
@@ -216,32 +242,67 @@ export function Skeleton({ height = 16, width = "100%" }: { height?: number; wid
   return <div className="skeleton" style={{ height, width }} />;
 }
 
-export function PageSkeleton() {
+/** What stands where the answer will be, as high as the answer is likely to be, so that nothing jumps when it comes. It shows only after a
+ * moment: most answers are there sooner, and a flash of grey would be the only thing to see of it. */
+export function Loading({ children }: { children: ReactNode }) {
+  const { t } = useI18n();
   return (
-    <div className="stack" aria-busy="true">
-      {[88, 320].map((height) => (
-        <div key={height} className="card">
-          <Skeleton height={height} />
-        </div>
+    <div className="loading" aria-busy="true">
+      <span className="sr-only">{t("loading")}</span>
+      {children}
+    </div>
+  );
+}
+
+function Rows({ n }: { n: number }) {
+  return (
+    <div className="pad">
+      {Array.from({ length: n }, (_, i) => (
+        <Skeleton key={i} height={14} />
       ))}
     </div>
   );
 }
 
+/** The rows of a list that is loading. */
+export function RowsSkeleton({ rows = 12 }: { rows?: number }) {
+  return (
+    <Loading>
+      <Rows n={rows} />
+    </Loading>
+  );
+}
+
+/** A panel of a page that is loading: its tools and its rows. */
+export function PanelSkeleton({ rows = 12 }: { rows?: number }) {
+  return (
+    <Loading>
+      <section className="card flush">
+        <div className="toolbar">
+          <Skeleton height={32} width={280} />
+        </div>
+        <Rows n={rows} />
+      </section>
+    </Loading>
+  );
+}
+
 /**
- * Loading, error and refresh states around an async result. notFound says what a 404 means on this page; notFoundTitle is the
- * page's heading then, on a page whose own heading comes with its data (a host's name).
+ * Loading, error and refresh states around an async result. title is the heading of a page whose own heading comes with its data (a host's
+ * name): it stands there while that loads and when it failed. notFound says what a 404 means on this page, under notFoundTitle.
  */
 export function Await<T>({
   state,
   children,
   skeleton,
+  title,
   notFound,
   notFoundTitle,
 }: {
   state: Async<T>;
   children: (data: T) => ReactNode;
   skeleton?: ReactNode;
+  title?: string;
   notFound?: string;
   notFoundTitle?: string;
 }) {
@@ -250,9 +311,10 @@ export function Await<T>({
     const status = state.error instanceof ApiError ? state.error.status : -1;
     const gone = status === 404; // nothing at the address (a host deleted since): asking again would not help
     const text = problemText(state.error, t);
+    const heading = (gone && notFoundTitle) || title;
     return (
       <>
-        {gone && notFoundTitle && <PageHeader title={notFoundTitle} />}
+        {heading && <PageHeader title={heading} />}
         <div className="notice error" role="alert">
           {/* the server unreachable or the page gone say so in full; a server's own message needs the lead-in */}
           <p>{gone ? (notFound ?? t("notFound")) : status === 0 ? text : text ? `${t("error")}: ${text}` : t("error")}</p>
@@ -261,12 +323,27 @@ export function Await<T>({
       </>
     );
   }
-  if (!state.data) return <>{skeleton ?? <PageSkeleton />}</>;
+  if (!state.data)
+    return (
+      <>
+        {title && <PageHeader title={title} />}
+        {skeleton ?? <PanelSkeleton />}
+      </>
+    );
   return <div className={state.loading ? "refreshing" : ""}>{children(state.data)}</div>;
 }
 
 export function Empty({ children }: { children: ReactNode }) {
   return <div className="empty">{children}</div>;
+}
+
+/** Nothing to show, said in a panel of its own: a page, or a part of it, that has no other. */
+export function EmptyPanel({ children }: { children: ReactNode }) {
+  return (
+    <section className="card flush">
+      <Empty>{children}</Empty>
+    </section>
+  );
 }
 
 /** Nothing has reported to the server: no result of any host or image, so no profile in use (a fleet whose only results are of
@@ -281,18 +358,48 @@ export function NoResults() {
   const { t } = useI18n();
   return (
     <Empty>
-      {t("noResults")} <a href="#/">{t("noResults.how")}</a>
+      <p>{t("noResults")}</p>
+      <a className="button" href="#/">
+        {t("noResults.how")}
+      </a>
     </Empty>
   );
 }
 
-/** A page of the fleet's hosts on a profile only container images have results of: what the page shows, and where those results are. */
-export function ImagesOnly({ text }: { text: string }) {
+/** No host has a result of the profile shown, though the server has results: why, and the ways to those. */
+export function NoHosts() {
+  const { t } = useI18n();
+  const { list, selected, select } = useProfile();
+  const images = imagesOnly(list, selected);
+  return (
+    <Empty>
+      <p>{t(images ? "profile.imagesOnly" : "profile.noHosts")}</p>
+      <div className="empty-actions">
+        {images && (
+          <a className="button" href="#/images">
+            {t("profile.toImages")}
+          </a>
+        )}
+        {fleetUses(list)
+          .filter((p) => p.id !== selected)
+          .map((p) => (
+            <button key={p.id} onClick={() => select(p.id)}>
+              {t("profile.switch", { profile: p.id })}
+            </button>
+          ))}
+      </div>
+    </Empty>
+  );
+}
+
+/** Nothing passes the filters of a list. */
+export function NoMatch({ text, onClear }: { text: string; onClear: () => void }) {
   const { t } = useI18n();
   return (
-    <>
-      {text} <a href="#/images">{t("profile.toImages")}</a>
-    </>
+    <Empty>
+      <p>{text}</p>
+      <button onClick={onClear}>{t("filter.clear")}</button>
+    </Empty>
   );
 }
 
@@ -361,10 +468,39 @@ export function CopyButton({ text, label, of }: { text: string; label: string; o
     );
   };
   return (
-    <button onClick={copy}>
+    <button type="button" onClick={copy}>
       {done ? t("copied") : label}
       {of && <span className="sr-only">: {of}</span>}
     </button>
+  );
+}
+
+/** The words of a command with each option and its value together: where it may go on in the next line. */
+export function commandParts(text: string): string[] {
+  const parts: string[] = [];
+  for (const word of text.split(" ")) {
+    const last = parts.at(-1);
+    if (last?.startsWith("-") && !last.includes(" ") && !word.startsWith("-")) parts[parts.length - 1] = `${last} ${word}`;
+    else parts.push(word);
+  }
+  return parts;
+}
+
+/** A command to copy. It wraps between its options and never inside one, so that it is all in view on a phone too. */
+export function Command({ text }: { text: string }) {
+  const { t } = useI18n();
+  return (
+    <div className="command">
+      <code>
+        {commandParts(text).map((part, i) => (
+          <Fragment key={i}>
+            {i > 0 && " "}
+            <span>{part}</span>
+          </Fragment>
+        ))}
+      </code>
+      <CopyButton text={text} label={t("copy")} of={text} />
+    </div>
   );
 }
 

@@ -61,6 +61,30 @@ export function actorName(a: Actor | undefined, t: Translate): string {
   return t(a?.kind === "server" ? "swaiver.by.server" : "swaiver.by.cli");
 }
 
+/** Waivers that are one decision: a control accepted for a reason until a day on several hosts at once, and still in the same state. */
+export interface WaiverGroup {
+  key: string;
+  waivers: Waiver[]; // never empty
+}
+
+/** The waivers of a list as the decisions they were made in, in the order of the list. Those made together differ in more than the host
+ * when the API made them for several controls, or when some were revoked or replaced since: those are groups of their own. */
+export function waiverGroups(list: Waiver[]): WaiverGroup[] {
+  const groups = new Map<string, WaiverGroup>();
+  for (const w of list) {
+    const key = JSON.stringify([w.batch, w.profile, w.control, w.reason, w.expires, w.state, w.revokedAt, w.revokeReason]);
+    const group = groups.get(key);
+    if (group) group.waivers.push(w);
+    else groups.set(key, { key, waivers: [w] });
+  }
+  return [...groups.values()];
+}
+
+/** How many days a waiver still covers after today, from its last day and today (both YYYY-MM-DD in UTC): 0 on its last day. */
+export function daysLeft(expires: string, today: string): number {
+  return Math.round((Date.parse(expires) - Date.parse(today)) / 86_400_000);
+}
+
 /** The lists of the Waivers page, with the states of the server each one asks for. */
 export const WAIVER_TABS = { active: "active", ending: "ending", stale: "stale", ended: "expired,revoked" } as const;
 export type WaiverTab = keyof typeof WAIVER_TABS;

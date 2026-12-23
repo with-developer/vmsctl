@@ -53,6 +53,7 @@ func TestLoadReadAPI(t *testing.T) {
 		"/api/v1/hosts?staleDays=7&limit=50",
 		"/api/v1/hosts?staleDays=7&format=csv",
 		"/api/v1/hosts?staleDays=7&limit=2000&waivers=true",
+		"/api/v1/labels",
 		"/api/v1/controls",
 		"/api/v1/controls/kisa-2026/U-02?staleDays=7",
 		"/api/v1/matrix?staleDays=7",

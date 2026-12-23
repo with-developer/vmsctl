@@ -1,18 +1,7 @@
 import { useI18n } from "../lib/i18n";
-import { CopyButton } from "./ui";
+import { Command, Inline } from "./ui";
 
-/** A command to copy: what the first run needs, with this page's own address filled in. */
-function Command({ text }: { text: string }) {
-  const { t } = useI18n();
-  return (
-    <div className="command">
-      <pre>{text}</pre>
-      <CopyButton text={text} label={t("copy")} />
-    </div>
-  );
-}
-
-/** The first run: nothing has reported yet, so the page says how to send a result. */
+/** The first run: no host has reported yet, so the page says how to send a result, with this server's own address filled in. */
 export function GettingStarted() {
   const { t } = useI18n();
   const server = location.origin;
@@ -20,13 +9,26 @@ export function GettingStarted() {
     <section className="card start">
       <h2>{t("start.title")}</h2>
       <p className="muted">{t("start.lead")}</p>
-      <h3>{t("start.step1")}</h3>
-      <Command text="vmsctl server token create --name web-01 --host web-01" />
-      <p className="muted small">{t("start.step1Note")}</p>
-      <h3>{t("start.step2")}</h3>
-      <Command text={`sudo VMSCTL_TOKEN=hlt_ing_… vmsctl scan --push ${server}`} />
-      <h3>{t("start.step3")}</h3>
-      <p className="muted small">{t("start.note")}</p>
+      <ol>
+        <li>
+          <h3>{t("start.step1")}</h3>
+          <Command text="vmsctl server token create --name web-01 --host web-01" />
+          <p className="muted small"><Inline text={t("start.step1Note")} /></p>
+        </li>
+        <li>
+          <h3>{t("start.step2")}</h3>
+          <Command text={`sudo VMSCTL_TOKEN=hlt_ing_… vmsctl scan --push ${server}`} />
+          <p className="muted small">
+            <Inline text={`${t("start.step2Note")}${server.startsWith("https:") ? ` ${t("start.pinNote")}` : ""}`} />
+          </p>
+        </li>
+        <li>
+          <h3>{t("start.step3")}</h3>
+          <button onClick={() => location.reload()}>{t("start.reload")}</button>
+        </li>
+      </ol>
+      <h3>{t("start.demo")}</h3>
+      <Command text="vmsctl server demo" />
     </section>
   );
 }

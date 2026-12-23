@@ -73,6 +73,7 @@ func (s *Server) routesRead(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/overview", s.readAPI(s.handleOverview))
 	mux.HandleFunc("GET /api/v1/trend", s.readAPI(s.handleTrend))
 	mux.HandleFunc("GET /api/v1/hosts", s.readAPI(s.handleHosts))
+	mux.HandleFunc("GET /api/v1/labels", s.readAPI(s.handleLabels))
 	mux.HandleFunc("GET /api/v1/matrix", s.readAPI(s.handleMatrix))
 	mux.HandleFunc("GET /api/v1/controls", s.readAPI(s.handleControls))
 	mux.HandleFunc("GET /api/v1/remediation", s.readAPI(s.handleRemediation))
@@ -193,6 +194,25 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, o)
+}
+
+// handleLabels lists the labels the host list can be filtered by (?kind=image: the image list).
+func (s *Server) handleLabels(w http.ResponseWriter, r *http.Request) {
+	kind := r.URL.Query().Get("kind")
+	switch kind {
+	case "":
+		kind = kindHost
+	case kindHost, kindImage:
+	default:
+		writeError(w, http.StatusBadRequest, `kind is "host" or "image"`)
+		return
+	}
+	labels, err := s.cfg.Store.Labels(r.Context(), kind)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"labels": labels})
 }
 
 func (s *Server) handleHosts(w http.ResponseWriter, r *http.Request) {

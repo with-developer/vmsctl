@@ -35,6 +35,22 @@ describe("request", () => {
     expect((err as ApiError).status).toBe(404);
     expect((err as ApiError).message).toBe("no such host");
   });
+  it("asks for a long list of hosts in answers the server gives, and lists none twice", async () => {
+    const fleet = Array.from({ length: 1230 }, (_, i) => ({ id: i + 1 }));
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", (url: string) => {
+      const q = new URL(url, "http://localhost").searchParams;
+      const [limit, offset] = [Number(q.get("limit")), Number(q.get("offset"))];
+      asked.push(`${limit}+${offset}`);
+      const from = Math.max(0, offset - (offset ? 1 : 0)); // a result came meanwhile: the later answers begin a row earlier
+      return Promise.resolve(new Response(JSON.stringify({ hosts: fleet.slice(from, from + Math.min(limit, 500)), total: fleet.length }), { status: 200 }));
+    });
+    expect((await api.firstHosts({ kind: "image", staleDays: 7 }, 50)).hosts).toHaveLength(50);
+    const { hosts, total } = await api.firstHosts({ kind: "image", staleDays: 7 }, 1050);
+    expect(asked).toEqual(["50+0", "500+0", "500+500", "50+1000"]);
+    expect(total).toBe(1230);
+    expect(hosts.map((h) => h.id)).toEqual(Array.from({ length: 1049 }, (_, i) => i + 1));
+  });
   it("writes waivers as JSON, with only what the server knows", async () => {
     const sent: [string, RequestInit][] = [];
     vi.stubGlobal("fetch", (url: string, init: RequestInit) => {

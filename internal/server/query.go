@@ -1493,6 +1493,36 @@ func (s *Store) Assets(ctx context.Context) (hosts, images int, err error) {
 	return hosts, images, err
 }
 
+// maxLabelChoices bounds the labels Labels lists: a label that names one host each (an instance ID) must not fill the answer.
+const maxLabelChoices = 200
+
+// LabelUse is a label of the latest results, "key=value" as HostFilter.Label has it, and how many hosts have it.
+type LabelUse struct {
+	Label string `json:"label"`
+	Hosts int    `json:"hosts"`
+}
+
+// Labels lists the labels of the hosts (or, for kindImage, the images), those that the most have first: what their list can be
+// filtered by.
+func (s *Store) Labels(ctx context.Context, kind string) ([]LabelUse, error) {
+	rs, err := s.db.QueryContext(ctx, `
+		SELECT l.key || '=' || l.value AS label, COUNT(*) AS n FROM hosts h JOIN json_each(CASE WHEN json_valid(h.labels) THEN h.labels ELSE '{}' END) l
+		WHERE h.kind = ? GROUP BY label ORDER BY n DESC, label LIMIT ?`, kind, maxLabelChoices)
+	if err != nil {
+		return nil, err
+	}
+	defer rs.Close()
+	out := []LabelUse{} // never nil: the JSON is [], not null
+	for rs.Next() {
+		var u LabelUse
+		if err := rs.Scan(&u.Label, &u.Hosts); err != nil {
+			return nil, err
+		}
+		out = append(out, u)
+	}
+	return out, rs.Err()
+}
+
 // TrendPoint is the fleet at one moment: each host's latest scan until then, counted.
 type TrendPoint struct {
 	At      string   `json:"at"`

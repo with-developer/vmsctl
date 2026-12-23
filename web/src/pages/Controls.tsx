@@ -5,7 +5,7 @@ import { useI18n } from "../lib/i18n";
 import { type ControlSort, type ControlStatusFilter, type ControlsView, controlAddress, controlsAddress, ctitle, filterChoices, firstShown, matchesControl, mostFailing, parseControlsView } from "../lib/format";
 import { controlKey } from "../lib/hostView";
 import { lastListAddress, useListAddress } from "../lib/listAddress";
-import { Await, ControlFilters, ControlsHeader, Empty, ImagesOnly, NoResults, SearchBox, SelectField, Severity, Skeleton, StatusBar, StatusChips, StatusSign, useNoResults } from "../components/ui";
+import { Await, ControlFilters, ControlsHeader, NoHosts, NoMatch, NoResults, PanelSkeleton, RowsSkeleton, SearchBox, SelectField, Severity, StatusBar, StatusChips, StatusSign, useNoResults } from "../components/ui";
 import type { ControlDetail, ControlHost, ControlInfo, ControlSummary, Status } from "../lib/types";
 import { ControlHead, ControlParts, hostOrder } from "../components/control";
 import { WaiverPanel } from "../components/waiver";
@@ -13,7 +13,6 @@ import { Done, WaiveOnServer, useOpener } from "../components/serverWaiver";
 import { waivableHosts, waiversAddress } from "../lib/serverWaiver";
 import { useSession } from "../lib/session";
 import { profileOf, usableProfile, type WaiverHost } from "../lib/waiver";
-import { imagesOnly, useProfile } from "../lib/profile";
 import { STALE_DAYS } from "./Overview";
 
 const passesStatus = (c: ControlSummary, status: ControlStatusFilter): boolean => !status || (c.counts[status === "failing" ? "FAIL" : "ERROR"] ?? 0) > 0;
@@ -22,7 +21,6 @@ export function ControlsPage() {
   const { t, lang } = useI18n();
   const state = useAsync(() => api.controls(), []);
   const nothing = useNoResults();
-  const { list, selected } = useProfile();
   // The filters and the order are in the address, as on the host list.
   const [view, setView] = useState(() => parseControlsView(location.hash));
   const change = (some: Partial<ControlsView>) => setView((v) => ({ ...v, ...some }));
@@ -66,20 +64,16 @@ export function ControlsPage() {
             onChange={(sort) => change({ sort: sort as ControlSort })}
           />
         </div>
-        <Await state={state} skeleton={<div className="pad"><Skeleton height={260} /></div>}>
+        <Await state={state} skeleton={<RowsSkeleton rows={20} />}>
           {() =>
-            nothing ? (
-              <NoResults />
-            ) : all.length === 0 && imagesOnly(list, selected) ? (
-              // no host result of the profile now, not only when the profile list (reloaded every few minutes) was fetched
-              <Empty>
-                <ImagesOnly text={t("controls.imagesOnly")} />
-              </Empty>
+            all.length === 0 ? (
+              nothing ? (
+                <NoResults />
+              ) : (
+                <NoHosts />
+              )
             ) : rows.length === 0 ? (
-              <Empty>
-                <p>{t(view.status === "failing" && found.length === all.length ? "fix.none" : "controls.noMatch")}</p>
-                {all.length > 0 && <button onClick={() => change({ q: "", status: "", severity: "", area: "" })}>{t("filter.clear")}</button>}
-              </Empty>
+              <NoMatch text={t(view.status === "failing" && found.length === all.length ? "fix.none" : "controls.noMatch")} onClear={() => change({ q: "", status: "", severity: "", area: "" })} />
             ) : (
               <div className="table-wrap">
                 <table className="controltable">
@@ -190,7 +184,8 @@ export function ControlPage({ profile, id }: { profile: string; id: string }) {
       <p className="crumb">
         <a href={lastListAddress("controls")}>{t("controls.back")}</a>
       </p>
-      <Await state={state} notFound={t("controls.notFound")} notFoundTitle={t("controls.notFoundTitle")}>
+      {/* until its title is there, or when it does not come: the ID that the address has */}
+      <Await state={state} title={id} skeleton={<PanelSkeleton />} notFound={t("controls.notFound")} notFoundTitle={t("controls.notFoundTitle")}>
         {({ control, info }) => (
           <div className="stack">
             <ControlHead c={control} info={info} as="h1" />

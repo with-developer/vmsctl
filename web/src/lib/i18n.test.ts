@@ -22,7 +22,7 @@ describe("i18n", () => {
   it("tells a first run to create tokens in the server's own database", () => {
     // A token made in another --db (the default file of the current directory) is refused at sign-in.
     for (const lang of ["en", "ko"] as const) {
-      expect(translate(lang, "login.help")).toContain("--db");
+      for (const key of ["login.make", "waivers.howToken"]) expect(translate(lang, key)).toContain("--db");
       expect(translate(lang, "start.step1Note")).toContain("--db");
       expect(translate(lang, "start.step1Note")).toContain("hostname");
     }
@@ -31,11 +31,9 @@ describe("i18n", () => {
     // The button shows only to an operator token: the hint in its place says how to get one.
     for (const lang of ["en", "ko"] as const) expect(translate(lang, "scan.hint")).toContain("--scope operator");
   });
-  it("says at sign-in which token does what, and how to get one that makes waivers", () => {
-    for (const lang of ["en", "ko"] as const) {
-      for (const scope of ["api", "operator", "admin"]) expect(translate(lang, "login.help")).toContain(`--scope ${scope}`);
-      expect(translate(lang, "waivers.howToken")).toContain("--scope admin");
-    }
+  it("has the same slots in both languages", () => {
+    const slots = (text: string) => [...new Set(text.match(/\{\w+\}/g))].sort();
+    for (const [key, text] of Object.entries(dictionaries.en)) expect([key, slots(dictionaries.ko[key as keyof typeof dictionaries.en])]).toEqual([key, slots(text)]);
   });
   it("names the other language for the language button", () => {
     expect(otherLang("en")).toBe("ko");
