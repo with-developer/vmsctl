@@ -56,6 +56,7 @@ They are in [`src/components/ui.tsx`](src/components/ui.tsx). Use one before wri
 | A severity, a pass rate | `Severity`, `Score` |
 | A word about a host or a waiver | `Tag` |
 | A list and the details of one | `.split`: `.split-list` and `.split-detail`, see [below](#the-page-of-a-host) |
+| A control over its hosts and how to fix it | `ControlHead`, `ControlParts` ([`control.tsx`](src/components/control.tsx)), the same on its page and in the order to fix in |
 | What the checks of a control observed, and the fix | `ControlDetail` ([`checks.tsx`](src/components/checks.tsx)); a fix that a scan reported is marked so and has no copy button |
 | A text to copy | `CopyButton`; `Inline` shows the commands in a rule's text, `plainText` is what is copied |
 | The tools of a list | `.toolbar` at the top of its panel: `SearchBox`, the filters with their names (`SelectField`, `ControlFilters`, `.segmented`), the order, and `ExportLink` at the right end |
@@ -88,6 +89,24 @@ It answers how the host is, what is wrong with it and how to fix that. An image 
   (on a host of the demo the 13th and last came in row 23 rather than 13), so the area is a filter.
 - **By the keyboard** the list is one stop: the arrows, Home and End go through it, Tab goes on to the details.
 - Evidence of more than nine lines shows eight, and the checks that need nothing are folded below those that do.
+
+## The controls
+
+Three views of the same controls: the list, the order to fix in and the matrix.
+
+- **The list** has a control in one line, 22 of them on a screen of 1440 × 900. Those that failed on the most hosts come first, then
+  those that ended in an error, so that a control nobody could check is not under the ones that passed. The order and the filters
+  are in the address.
+- **A control** is its hosts beside how to fix it, and both begin on the first screen; under 680 px of its own width (not the
+  window's) the hosts are over the fix. Ten hosts are listed at first. The checks that fail come first, each with its fix open and what
+  it checks folded; the checks that fail nowhere are one line each. A host says which checks fail there by their titles, not IDs.
+- **The order to fix in** is a queue beside the chosen control. Next and Previous stay in view and are steps for the back button; the
+  arrows in the queue are not. Under 1200 px the queue is over the control, a few rows high.
+- **Fixes and titles of built-in checks are the server's own.** What a scan reported is shown only in the evidence of its host, marked
+  as the scan's (ADR 0018, 0019, 0021, 0022).
+- **The matrix** shows the 67 controls of the KISA guide without scrolling from 1280 px, and a longer standard (76) from 1440. A line
+  and a name mark where an area begins; an area of one or two columns has only the line, and the title of its columns says the name.
+  The way back from a host finds the matrix as it was left: scrolled, searched, and with the same cell in focus.
 
 ## The frame
 

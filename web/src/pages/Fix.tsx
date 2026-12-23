@@ -1,14 +1,15 @@
-import { Fragment, useMemo, useState } from "react";
-import { api, problemText } from "../lib/api";
-import { useAsync, useNow } from "../lib/hooks";
+import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { api } from "../lib/api";
+import { useAsync } from "../lib/hooks";
 import { useI18n } from "../lib/i18n";
-import { ago, controlAddress, ctitle, filterChoices, localized, matchesControl } from "../lib/format";
-import { controlKey, hostAddress } from "../lib/hostView";
-import { Await, ControlFilters, ControlsHeader, Empty, ExportLink, ImagesOnly, Inline, NoResults, SearchBox, Severity, Skeleton, StatusSign, Tag, useNoResults } from "../components/ui";
-import { ControlDetail, ruleScan, useCheckRules } from "../components/checks";
+import { type ControlFilter, controlAddress, ctitle, filterChoices, fixAddress, gains, matchesControl, points } from "../lib/format";
+import { controlKey } from "../lib/hostView";
+import { rovingMove } from "../lib/roving";
+import { Await, ControlFilters, ControlsHeader, Empty, ExportLink, ImagesOnly, NoResults, SearchBox, Severity, Skeleton, useNoResults } from "../components/ui";
+import { ControlHead, ControlParts, hostOrder } from "../components/control";
 import { STALE_DAYS } from "./Overview";
 import { imagesOnly, useProfile } from "../lib/profile";
-import type { CheckInfo, ControlHost, ControlInfo, ControlSummary, ScanDoc } from "../lib/types";
+import type { ControlSummary } from "../lib/types";
 
 /** The weight of a severity in the order to fix in, as the server's (internal/server, the overview's "fix first"). */
 const WEIGHT: Record<string, number> = { high: 3, medium: 2, low: 1 };
@@ -21,77 +22,31 @@ export function fixOrder(a: ControlSummary, b: ControlSummary): number {
 }
 
 /**
- * The remediation page: the failing controls in the order to fix them on the left, and on the right the chosen one's fix and the hosts
- * that fail it, how long each has, and the evidence of each.
+ * The remediation page: the failing controls in the order to fix them, and beside them the chosen one, as its own page shows it: the hosts
+ * that fail it and how to fix it.
  */
 export function FixPage({ profile, id }: { profile?: string; id?: string }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const state = useAsync(() => api.controls(), []);
   const nothing = useNoResults();
   const { list, selected } = useProfile();
-  const [q, setQ] = useState("");
-  const [severity, setSeverity] = useState("");
-  const [area, setArea] = useState("");
   const failing = useMemo(() => (state.data?.controls ?? []).filter((c) => (c.counts.FAIL ?? 0) > 0).sort(fixOrder), [state.data]);
-  const choices = useMemo(() => filterChoices(failing), [failing]);
-  const queue = useMemo(() => failing.filter((c) => matchesControl(c, { q, severity, area })), [failing, q, severity, area]);
-  const exportable = useMemo(() => failing.some((c) => matchesControl(c, { q: "", severity, area })), [failing, severity, area]);
-  const chosen = profile && id ? { profile, id } : queue[0] ? { profile: queue[0].profile, id: queue[0].id } : null;
-
   return (
     <>
-      <ControlsHeader
-        view="fix"
-        subtitle={t("fix.subtitle")}
-        actions={
-          DEMO ? undefined : (
-            // the export has the failing controls of the severity and area chosen (not of the search): none, only its header row
-            <ExportLink href={api.remediationCSV(lang, severity, area)} title={t("fix.exportHelp")} empty={!!state.data && !exportable} />
-          )
-        }
-      />
+      <ControlsHeader view="fix" subtitle={t("fix.subtitle")} />
       <Await state={state} skeleton={<div className="card"><Skeleton height={260} /></div>}>
-        {() =>
+        {({ controls }) =>
           nothing ? (
             <NoResults />
-          ) : state.data?.controls.length === 0 && imagesOnly(list, selected) ? (
+          ) : controls.length === 0 && imagesOnly(list, selected) ? (
             // no host result of the profile now, not only when the profile list (reloaded every few minutes) was fetched
             <Empty>
               <ImagesOnly text={t("fix.imagesOnly")} />
             </Empty>
-          ) : failing.length === 0 ? (
+          ) : failing.length === 0 && !(profile && id) ? (
             <Empty>{t("fix.none")}</Empty>
           ) : (
-            <div className="workbench">
-              <section className="card flush queue" aria-label={t("fix.queue")}>
-                <div className="queue-filters">
-                  <SearchBox label={t("controls.search")} value={q} onChange={setQ} />
-                  <ControlFilters {...choices} severity={severity} area={area} onSeverity={setSeverity} onArea={setArea} />
-                </div>
-                {queue.length === 0 ? (
-                  <Empty>{t("controls.noMatch")}</Empty>
-                ) : (
-                  <ol className="queue-list">
-                    {queue.map((c) => {
-                      const on = chosen?.profile === c.profile && chosen.id === c.id;
-                      return (
-                        <li key={`${c.profile}/${c.id}`}>
-                          <a href={`#/fix/${encodeURIComponent(c.profile)}/${encodeURIComponent(c.id)}`} aria-current={on ? "true" : undefined}>
-                            <span className="queue-title">{ctitle(c, lang)}</span>
-                            <span className="facts">
-                              <span className="id">{c.id}</span>
-                              <Severity value={c.severity} />
-                              <span>{t("overview.onHosts", c.counts.FAIL ?? 0)}</span>
-                            </span>
-                          </a>
-                        </li>
-                      );
-                    })}
-                  </ol>
-                )}
-              </section>
-              {chosen && <FixDetail key={`${chosen.profile}/${chosen.id}`} profile={chosen.profile} id={chosen.id} />}
-            </div>
+            <Workbench failing={failing} gain={gains(controls)} named={profile && id ? { profile, id } : null} />
           )
         }
       </Await>
@@ -99,144 +54,145 @@ export function FixPage({ profile, id }: { profile?: string; id?: string }) {
   );
 }
 
-/** One control: what to do, and the hosts to do it on. */
-function FixDetail({ profile, id }: { profile: string; id: string }) {
+type Ref = { profile: string; id: string };
+
+function Workbench({ failing, gain, named }: { failing: ControlSummary[]; gain: (c: ControlSummary) => number; named: Ref | null }) {
   const { t, lang } = useI18n();
-  const now = useNow();
-  const state = useAsync(() => api.control(profile, id, STALE_DAYS), [profile, id], false);
-  return (
-    <div className="workbench-main">
-      <Await state={state} skeleton={<div className="card"><Skeleton height={200} /></div>} notFound={t("controls.notFound")}>
-        {({ control: c, info }) => {
-          // the longest failing first: those have waited the longest
-          const failing = c.hosts
-            .filter((h) => h.status === "FAIL")
-            .sort((a, b) => (a.failingSince && b.failingSince ? a.failingSince.localeCompare(b.failingSince) : a.failingSince ? -1 : b.failingSince ? 1 : 0) || a.host.localeCompare(b.host));
-          return (
-            <div className="stack">
-              <section className="card">
-                <div className="titlebar">
-                  <h2>
-                    <span className="id">{c.id}</span> {ctitle({ title: c.title, titleKo: c.titleKo ?? info?.titleKo }, lang)}
-                  </h2>
-                  <a href={controlAddress(c.profile, c.id)}>{t("fix.controlPage")}</a>
-                </div>
-                <p className="facts">
-                  <Severity value={c.severity} />
-                  <span>{c.profile}</span>
-                  {c.area && <span>{t(`area.${c.area}`)}</span>}
-                  <span>{t("overview.onHosts", failing.length)}</span>
-                </p>
-                <HowTo profile={c.profile} id={c.id} info={info ?? null} scanId={ruleScan(failing)} fails={failing.length > 0 ? c.checkFails : undefined} />
-              </section>
-              <section className="card flush">
-                <h3 className="card-head">{t("fix.hosts")}</h3>
-                {failing.length === 0 ? (
-                  <Empty>{t("overview.none")}</Empty>
-                ) : (
-                  <ul className="fixhosts">
-                    {failing.map((h) => (
-                      <FixHost key={h.hostId} host={h} profile={c.profile} id={c.id} now={now} info={info ?? null} />
-                    ))}
-                  </ul>
-                )}
-              </section>
-            </div>
-          );
-        }}
-      </Await>
-    </div>
-  );
-}
+  const [f, setFilter] = useState<ControlFilter>({ q: "", severity: "", area: "" });
+  const choices = useMemo(() => filterChoices(failing), [failing]);
+  const queue = useMemo(() => failing.filter((c) => matchesControl(c, f)), [failing, f]);
+  const exportable = useMemo(() => failing.some((c) => matchesControl(c, { ...f, q: "" })), [failing, f]);
 
-/** The checks, those that fail on the most of the hosts that fail the control first, and apart the others: not a PASS, since a check
- * may be MANUAL, ERROR, not run, or run there with the parameters of a host's vmsctl.yaml, which the counts leave out. All of them in
- * the first list when the server does not say (an older server, or no host fails the control). */
-export function byFails<T extends { id: string }>(checks: T[], fails: Record<string, number> | undefined): { failing: T[]; passing: T[] } {
-  if (!fails) return { failing: checks, passing: [] };
-  const n = (c: T) => fails[c.id] ?? 0;
-  return { failing: checks.filter((c) => n(c) > 0).sort((a, b) => n(b) - n(a)), passing: checks.filter((c) => n(c) === 0) };
-}
+  // The chosen control is the one of the address, or the first. The arrow keys and the filters are ahead of the address by a moment: they
+  // replace it once they rest, so that going through the list neither asks for every control nor fills the history. A link is a step
+  // of its own, which the back button undoes.
+  const chosen = named ?? queue[0] ?? null;
+  const chosenKey = chosen ? controlKey(chosen) : "";
+  const [ahead, setAhead] = useState<Ref | null>(null);
+  const current = ahead ? controlKey(ahead) : chosenKey;
+  useEffect(() => setAhead(null), [chosenKey]);
+  useEffect(() => {
+    if (!ahead) return;
+    const timer = setTimeout(() => location.replace(fixAddress(ahead)), 150);
+    return () => clearTimeout(timer);
+  }, [ahead]);
+  const filter = (some: Partial<ControlFilter>) => {
+    const next = { ...f, ...some };
+    setFilter(next);
+    // the chosen control is filtered away: the first of what is left takes its place
+    const left = failing.filter((c) => matchesControl(c, next));
+    if (left.length > 0 && queue.some((c) => controlKey(c) === current) && !left.some((c) => controlKey(c) === current)) setAhead(left[0]);
+  };
 
-function HowTo(props: { profile: string; id: string; info: ControlInfo | null; scanId: number | undefined; fails?: Record<string, number> }) {
-  const { t, lang } = useI18n();
-  const { info, fails } = props;
-  const withFix = useCheckRules(props.profile, props.id, info, props.scanId).filter((ch) => localized(lang, ch.remediation, ch.remediationKo));
-  const { failing, passing } = byFails(withFix, fails);
-  const fix = (ch: CheckInfo) => (
-    <Fragment key={ch.id}>
-      <p>
-        {ctitle(ch, lang)} <span className="id">{ch.id}</span>
-        {fails?.[ch.id] ? <span className="muted small"> · {t("fix.failsOn", fails[ch.id])}</span> : null}
-      </p>
-      <p className="prose remedy">
-        <Inline text={localized(lang, ch.remediation, ch.remediationKo)} />
-      </p>
-    </Fragment>
-  );
-  return (
-    <>
-      {(info?.manual || withFix.length > 0) && <h3>{t("fix.howTo")}</h3>}
-      {info?.manual && <p className="prose">{localized(lang, info.manual, info.manualKo)}</p>}
-      {failing.map(fix)}
-      {passing.length > 0 && (
-        <details className="fix-passing">
-          <summary className="muted small">{t("fix.passing", passing.length)}</summary>
-          {passing.map(fix)}
-        </details>
-      )}
-    </>
-  );
-}
+  const place = queue.findIndex((c) => controlKey(c) === current);
+  const items = useRef<HTMLOListElement>(null);
+  const keyDown = (e: KeyboardEvent) => {
+    const links = [...(items.current?.querySelectorAll("a") ?? [])];
+    const to = rovingMove(e, { row: links.indexOf(e.target as HTMLAnchorElement), col: 0 }, queue.length, 1);
+    if (!to) return;
+    e.preventDefault();
+    setAhead(queue[to.row]);
+    links[to.row]?.focus();
+  };
 
-/** A host that fails the control: since when, and, on request, the evidence of its latest scan. */
-function FixHost({ host: h, profile, id, now, info }: { host: ControlHost; profile: string; id: string; now: number; info: ControlInfo | null }) {
-  const { t } = useI18n();
-  const [open, setOpen] = useState(false);
-  // fetched the first time it is opened, and kept when it is closed
-  const [wanted, setWanted] = useState(false);
-  const doc = useAsync(() => (wanted ? api.scan(h.scanId) : Promise.resolve(null as ScanDoc | null)), [wanted, h.scanId]);
+  // Another control is chosen: its row and the top of its details come into view.
+  const detail = useRef<HTMLElement>(null);
+  const before = useRef(current);
+  useLayoutEffect(() => {
+    if (before.current === current) return;
+    before.current = current;
+    const box = items.current;
+    const row = box?.children[place]?.getBoundingClientRect();
+    if (box && row && box.scrollHeight > box.clientHeight) {
+      // the list scrolls by itself in a narrow window: only the list moves
+      const frame = box.getBoundingClientRect();
+      if (row.top < frame.top) box.scrollTop -= frame.top - row.top;
+      else if (row.bottom > frame.bottom) box.scrollTop += row.bottom - frame.bottom;
+    } else box?.children[place]?.scrollIntoView({ block: "nearest" });
+    if (detail.current) {
+      detail.current.scrollTop = 0;
+      if (detail.current.getBoundingClientRect().top < 0) detail.current.scrollIntoView();
+    }
+  }, [current, place]);
+
   return (
-    <li className={open ? "open" : ""}>
-      <div className="fixhost-row">
-        <StatusSign status={h.status} />
-        <a className="hostname" href={hostAddress(h.hostId, { control: controlKey({ profile, id }) })}>
-          {h.host}
-        </a>
-        {h.stale && <Tag>{t("stale")}</Tag>}
-        <span className="muted small">{h.failingSince ? t("fix.since", { ago: ago(h.failingSince, now, t) }) : ""}</span>
-        <span className="push">
-          <button
-            className="compact"
-            aria-expanded={open}
-            onClick={() => {
-              setWanted(true);
-              setOpen((v) => !v);
-            }}
-          >
-            {open ? t("fix.hideEvidence") : t("fix.showEvidence")}
-          </button>
-        </span>
+    <section className="card flush" aria-label={t("fix.queue")}>
+      <div className="toolbar">
+        <SearchBox label={t("controls.search")} value={f.q} onChange={(q) => filter({ q })} />
+        <ControlFilters {...choices} severity={f.severity} area={f.area} onSeverity={(severity) => filter({ severity })} onArea={(area) => filter({ area })} />
+        {/* the export has the failing controls of the severity and area chosen (not of the search): none, only its header row */}
+        {!DEMO && <ExportLink href={api.remediationCSV(lang, f.severity, f.area)} title={t("fix.exportHelp")} empty={!exportable} />}
       </div>
-      {/* a control of one check: the list would name it on every host */}
-      {(info?.checks.length ?? 0) > 1 && (h.failingChecks?.length ?? 0) > 0 && (
-        <p className="fixhost-checks muted small">
-          {t("fix.failingChecks")}:{" "}
-          {h.failingChecks?.map((check) => (
-            <span key={check} className="tag mono">
-              {check}
-            </span>
-          ))}
-        </p>
-      )}
-      {open && (
-        <div className="control-body">
-          {doc.loading && !doc.data && <p className="muted">{t("loading")}</p>}
-          {doc.error && <p className="error-text">{problemText(doc.error, t)}</p>}
-          {/* the fix is said once, above the hosts: the evidence alone here */}
-          {doc.data && <ControlDetail control={{ profile, id }} doc={doc.data} info={info} showFix={false} />}
+      <div className="split workbench">
+        <div className="split-list">
+          {queue.length === 0 ? (
+            <Empty>{t(failing.length === 0 ? "fix.none" : "controls.noMatch")}</Empty>
+          ) : (
+            <ol className="queue" ref={items} onKeyDown={keyDown}>
+              {queue.map((c, i) => {
+                const on = i === place;
+                return (
+                  <li key={controlKey(c)}>
+                    <a href={fixAddress(c)} aria-current={on ? "true" : undefined} tabIndex={on || (place < 0 && i === 0) ? 0 : -1}>
+                      {/* its place among all that fail, whatever is filtered */}
+                      <span className="queue-rank">{failing.indexOf(c) + 1}</span>
+                      <span className="queue-title">{ctitle(c, lang)}</span>
+                      <span className="queue-gain score" title={t("fix.gainHelp")}>
+                        {t("overview.gain", { n: points(gain(c)) })}
+                      </span>
+                      <span className="facts">
+                        <span className="id">{c.id}</span>
+                        <Severity value={c.severity} />
+                        <span>{t("overview.onHosts", c.counts.FAIL ?? 0)}</span>
+                      </span>
+                    </a>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+        </div>
+        {chosen && (
+          // focusable: it scrolls by itself, which the keyboard has to reach
+          <section className="split-detail" aria-label={t("fix.chosen")} tabIndex={0} ref={detail}>
+            <div className="stepper">
+              <span className="muted small">{place >= 0 && t("fix.place", { n: place + 1, total: queue.length })}</span>
+              <Step to={place > 0 ? queue[place - 1] : undefined} text={t("fix.previous")} />
+              <Step to={queue[place + 1]} text={t("fix.next")} titled />
+            </div>
+            <Chosen profile={chosen.profile} id={chosen.id} />
+          </section>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/** A link to the control before or after the chosen one. It stays, without a target, where there is none: it keeps the focus. */
+function Step({ to, text, titled = false }: { to?: ControlSummary; text: string; titled?: boolean }) {
+  const { lang } = useI18n();
+  return (
+    <a className={`button compact${titled ? " step-titled" : ""}`} {...(to ? { href: fixAddress(to) } : { role: "link", "aria-disabled": true, tabIndex: 0 })}>
+      {text}
+      {to && <span className={titled ? "step-title" : "sr-only"}>{ctitle(to, lang)}</span>}
+    </a>
+  );
+}
+
+/** The chosen control: the hosts that fail it and how to fix it. The one before stays, faint, until this one is there. */
+function Chosen({ profile, id }: Ref) {
+  const { t } = useI18n();
+  const state = useAsync(() => api.control(profile, id, STALE_DAYS), [profile, id]);
+  return (
+    <Await state={state} skeleton={<Skeleton height={200} />} notFound={t("controls.notFound")}>
+      {({ control: c, info }) => (
+        <div className="stack" key={controlKey(c)}>
+          <ControlHead c={c} info={info} as="h2">
+            <a href={controlAddress(c.profile, c.id)}>{t("fix.controlPage")}</a>
+          </ControlHead>
+          <ControlParts c={c} info={info} hosts={c.hosts.filter((h) => h.status === "FAIL").sort(hostOrder)} as="h3" scrolls={false} none={t("control.noneFailing")} />
         </div>
       )}
-    </li>
+    </Await>
   );
 }

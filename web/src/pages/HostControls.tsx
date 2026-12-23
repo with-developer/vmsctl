@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, problemText } from "../lib/api";
 import { useAsync, useMedia, useNow } from "../lib/hooks";
 import { useI18n } from "../lib/i18n";
-import { ago, compareControls, controlAddress, ctitle, filterChoices, fleetUses, matchesControl } from "../lib/format";
+import { ago, compareControls, controlAddress, ctitle, filterChoices, firstShown, fleetUses, matchesControl } from "../lib/format";
 import { type HostView, controlKey, hostAddress } from "../lib/hostView";
 import { useProfile } from "../lib/profile";
 import { rovingMove } from "../lib/roving";
@@ -20,14 +20,6 @@ export interface Filters {
   q: string;
   area: string; // "" for every area
   shown: Set<Status>;
-}
-
-/** The statuses to show at first: what is not simply fine, or, on a host with nothing of the kind, the first status it has. */
-export function firstShown(controls: { status: Status }[]): Set<Status> {
-  const work: Status[] = ["FAIL", "ERROR", "MANUAL", "WAIVED"];
-  const has = (s: Status) => controls.some((c) => c.status === s);
-  const first = STATUSES.find(has);
-  return new Set(first && !work.some(has) ? [...work, first] : work);
 }
 
 /** Whether the filters let a control through. */

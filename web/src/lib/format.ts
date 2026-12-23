@@ -1,4 +1,4 @@
-import type { Counts, FailingControl, ProfileFleet, ProfileList, ProfileUse, Status } from "./types";
+import { STATUSES, type Counts, type FailingControl, type ProfileFleet, type ProfileList, type ProfileUse, type Status } from "./types";
 
 /** PASS ÷ (PASS + FAIL + ERROR + MANUAL), as the server computes it. */
 export function score(c: Counts): number | null {
@@ -15,6 +15,18 @@ export function topThree(o: { score: number | null; topFailing: Pick<FailingCont
   if (o.score === null || gains.length < 3 || gains.some((g) => g <= 0)) return null;
   const after = Math.min(1, o.score + gains.reduce((a, b) => a + b, 0) / 100);
   return percent(after) === percent(o.score) ? null : after;
+}
+
+/** What fixing each control on every host that fails it would add to the pass rate, in percentage points, as the server says it for the
+ * overview's first few: each host moves one result from FAIL to PASS, over the same total. controls are all of the profile's. */
+export function gains(controls: { counts: Counts }[]): (c: { counts: Counts }) => number {
+  const decided = controls.reduce((sum, { counts: c }) => sum + (c.PASS ?? 0) + (c.FAIL ?? 0) + (c.ERROR ?? 0) + (c.MANUAL ?? 0), 0);
+  return (c) => (decided > 0 ? (100 * (c.counts.FAIL ?? 0)) / decided : 0);
+}
+
+/** Percentage points for display: one decimal, or two for a small gain so that it does not read as zero. */
+export function points(g: number): string {
+  return g >= 0.1 ? g.toFixed(1) : g >= 0.01 ? g.toFixed(2) : "<0.01";
 }
 
 /** The profiles that hosts have results of (not only images), with the numbers on those hosts. */
@@ -57,6 +69,22 @@ export function compareControls(a: { status: Status; severity: string; id: strin
   );
 }
 
+/** The controls whose failures are on the most hosts first, then those with the most errors, then manual checks: an error hides a result, so
+ * it comes before what passes. Otherwise by severity and ID. */
+export function mostFailing(a: { counts: Counts; severity: string; id: string }, b: { counts: Counts; severity: string; id: string }): number {
+  const more = (s: Status) => (b.counts[s] ?? 0) - (a.counts[s] ?? 0);
+  return more("FAIL") || more("ERROR") || more("MANUAL") || compareControls({ ...a, status: "PASS" }, { ...b, status: "PASS" });
+}
+
+/** The statuses to show at first in a list with a filter for them: what is not simply fine, or, when nothing is of the kind, the first
+ * status there is, so that the list is not empty. */
+export function firstShown(rows: { status: Status }[]): Set<Status> {
+  const work: Status[] = ["FAIL", "ERROR", "MANUAL", "WAIVED"];
+  const has = (s: Status) => rows.some((c) => c.status === s);
+  const first = STATUSES.find(has);
+  return new Set(first && !work.some(has) ? [...work, first] : work);
+}
+
 /** The title of a control in the language of the page; the English one when there is no translation. */
 export function ctitle(c: { title: string; titleKo?: string }, lang: string): string {
   return lang === "ko" && c.titleKo ? c.titleKo : c.title;
@@ -81,6 +109,11 @@ export function profileUse(p: { hosts: number; fleet?: { hosts: number } }, t: (
 /** The address of a control's page; a policy pack's IDs are the pack's own text, so each part is escaped as parseRoute reads it. */
 export function controlAddress(profile: string, id: string): string {
   return `#/controls/${encodeURIComponent(profile)}/${encodeURIComponent(id)}`;
+}
+
+/** The address of a control in the order to fix them in. */
+export function fixAddress(c: { profile: string; id: string }): string {
+  return `#/fix/${encodeURIComponent(c.profile)}/${encodeURIComponent(c.id)}`;
 }
 
 /** A route of the hash-based router: "#/hosts/3" → ["hosts", "3"]. */
@@ -148,9 +181,12 @@ export function isList(hash: string, list: ListName): boolean {
   return r.length === 1 && r[0] === list;
 }
 
+export type ControlStatusFilter = "" | "failing" | "error";
+export type ControlSort = "failing" | "id";
 export interface ControlsView {
   q: string;
-  failing: boolean;
+  status: ControlStatusFilter; // "" for every control
+  sort: ControlSort;
   severity: string; // "" for every severity
   area: string; // "" for every area
 }
@@ -180,19 +216,21 @@ export function filterChoices(controls: { severity: string; area?: string }[]): 
   return { severities: SEVERITIES.filter((s) => controls.some((c) => c.severity === s)), areas: AREAS.filter((a) => controls.some((c) => c.area === a)) };
 }
 
-/** The control list's filters as an address says them; an unknown severity or area is every one, not an error. */
+/** The control list's filters as an address says them; what it does not know is the default, not an error. */
 export function parseControlsView(hash: string): ControlsView {
   const p = hashParams(hash);
   const severity = p.get("severity") ?? "";
   const area = p.get("area") ?? "";
-  return { q: p.get("q") ?? "", failing: p.get("status") === "failing", severity: SEVERITIES.includes(severity) ? severity : "", area: AREAS.includes(area) ? area : "" };
+  const status = p.get("status") ?? "";
+  return { q: p.get("q") ?? "", status: status === "failing" || status === "error" ? status : "", sort: p.get("sort") === "id" ? "id" : "failing", severity: SEVERITIES.includes(severity) ? severity : "", area: AREAS.includes(area) ? area : "" };
 }
 
 /** The address of the control list with these filters; the defaults are left out. */
 export function controlsAddress(v: ControlsView): string {
   const p = new URLSearchParams();
   if (v.q) p.set("q", v.q);
-  if (v.failing) p.set("status", "failing");
+  if (v.status) p.set("status", v.status);
+  if (v.sort !== "failing") p.set("sort", v.sort);
   if (v.severity) p.set("severity", v.severity);
   if (v.area) p.set("area", v.area);
   const qs = p.toString();
@@ -212,7 +250,7 @@ export function parseMatrixView(hash: string): MatrixView {
 
 /** The address of the matrix with these column filters; the defaults are left out. */
 export function matrixAddress(v: MatrixView): string {
-  return controlsAddress({ q: "", failing: false, ...v }).replace("#/controls", "#/matrix");
+  return controlsAddress({ q: "", status: "", sort: "failing", ...v }).replace("#/controls", "#/matrix");
 }
 
 export interface ImagesView {

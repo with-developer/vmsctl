@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { byFails, fixOrder } from "./Fix";
-import type { ControlSummary } from "../lib/types";
+import { byFails, hostOrder } from "../components/control";
+import { fixOrder } from "./Fix";
+import type { ControlHost, ControlSummary, Status } from "../lib/types";
 
 const c = (id: string, severity: string, fail: number): ControlSummary => ({ profile: "p", id, title: id, severity, counts: { FAIL: fail } });
 
@@ -21,5 +22,17 @@ describe("byFails", () => {
   });
   it("keeps every check in the first list when the server does not say", () => {
     expect(byFails(checks, undefined)).toEqual({ failing: checks, passing: [] });
+  });
+  it("keeps every check in the first list when the counts name none: something fails, and none of them may be hidden", () => {
+    expect(byFails(checks, {})).toEqual({ failing: checks, passing: [] });
+    expect(byFails(checks, { other: 3 })).toEqual({ failing: checks, passing: [] });
+  });
+});
+
+describe("hostOrder", () => {
+  it("puts the worst status first, and of those that fail the longest failing", () => {
+    const host = (name: string, status: Status, failingSince?: string): ControlHost => ({ hostId: 1, host: name, status, stale: false, scanId: 1, failingSince });
+    const list = [host("a", "PASS"), host("b", "FAIL", "2026-12-10T00:00:00Z"), host("e", "FAIL"), host("d", "FAIL", "2026-12-01T00:00:00Z"), host("c", "FAIL", "2026-12-10T00:00:00Z"), host("z", "ERROR")];
+    expect(list.sort(hostOrder).map((h) => h.host)).toEqual(["d", "b", "c", "e", "z", "a"]);
   });
 });

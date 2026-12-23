@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ControlRow, Diff, Status } from "../lib/types";
-import { type Filters, firstShown, passes, revealing, statusBefore } from "./HostControls";
+import { firstShown } from "../lib/format";
+import { type Filters, passes, revealing, statusBefore } from "./HostControls";
 
 const control = (id: string, status: Status, more: Partial<ControlRow> = {}): ControlRow => ({ profile: "kisa-2026", id, title: `Title of ${id}`, severity: "high", area: "accounts", status, ...more });
 const filters = (more: Partial<Filters> = {}): Filters => ({ q: "", area: "", shown: new Set<Status>(["FAIL"]), ...more });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { localized, ago, controlAddress, compareControls, ctitle, filterChoices, fleetUses, matrixAddress, parseMatrixView, hashParams, matchesControl, controlsAddress, hostsAddress, imagesAddress, isList, parseControlsView, parseHostsView, parseImagesView, parseRoute, percent, profileUse, score, shortDate, topThree, total } from "./format";
+import { gains, mostFailing, points, localized, ago, controlAddress, compareControls, ctitle, filterChoices, fleetUses, matrixAddress, parseMatrixView, hashParams, matchesControl, controlsAddress, hostsAddress, imagesAddress, isList, parseControlsView, parseHostsView, parseImagesView, parseRoute, percent, profileUse, score, shortDate, topThree, total } from "./format";
 
 const t = (key: string, n?: number) => `${key}:${n ?? ""}`;
 
@@ -137,12 +137,13 @@ describe("the address of the host list", () => {
 
 describe("the address of the control list", () => {
   it("leaves the defaults out and round-trips the filters", () => {
-    const none = { q: "", failing: false, severity: "", area: "" };
+    const none = { q: "", status: "" as const, sort: "failing" as const, severity: "", area: "" };
     expect(controlsAddress(none)).toBe("#/controls");
-    const all = { q: "ssh 22", failing: true, severity: "high", area: "files" };
-    expect(controlsAddress(all)).toBe("#/controls?q=ssh+22&status=failing&severity=high&area=files");
+    const all = { q: "ssh 22", status: "failing" as const, sort: "id" as const, severity: "high", area: "files" };
+    expect(controlsAddress(all)).toBe("#/controls?q=ssh+22&status=failing&sort=id&severity=high&area=files");
     expect(parseControlsView(controlsAddress(all))).toEqual(all);
-    expect(parseControlsView("#/controls?status=bogus&severity=critical&area=network")).toEqual(none);
+    expect(parseControlsView("#/controls?status=bogus&sort=nope&severity=critical&area=network")).toEqual(none);
+    expect(parseControlsView("#/controls?status=error").status).toBe("error");
   });
   it("tells the list from a control page", () => {
     expect(isList("#/controls?q=a", "controls")).toBe(true);
@@ -204,5 +205,20 @@ describe("controlAddress", () => {
     for (const [profile, id] of [["kisa-2026", "U-01"], ["x-acme", "A/1?b#c d"]]) {
       expect(parseRoute(controlAddress(profile, id))).toEqual(["controls", profile, id]);
     }
+  });
+});
+
+describe("the numbers and the order of the controls", () => {
+  const c = (id: string, counts: Record<string, number>, severity = "high") => ({ id, severity, counts });
+  it("puts errors before what passes, however few", () => {
+    const list = [c("U-01", { PASS: 12 }), c("U-02", { MANUAL: 12 }), c("U-03", { ERROR: 1, PASS: 11 }), c("U-10", { FAIL: 1 }), c("U-9", { FAIL: 1 }), c("U-05", { FAIL: 1, ERROR: 1 }), c("U-04", { FAIL: 7 }, "low")];
+    expect(list.sort(mostFailing).map((x) => x.id)).toEqual(["U-04", "U-05", "U-9", "U-10", "U-03", "U-02", "U-01"]);
+  });
+  it("counts a gain over the decided results, as the server does", () => {
+    const all = [c("a", { FAIL: 2, PASS: 1, WAIVED: 5 }), c("b", { ERROR: 1, MANUAL: 1, PASS: 5, NOT_APPLICABLE: 9 })];
+    expect(gains(all)(all[0])).toBe(20);
+    expect(gains(all)(all[1])).toBe(0);
+    expect(gains([])(all[0])).toBe(0);
+    expect([12.34, 0.04, 0.004].map(points)).toEqual(["12.3", "0.04", "<0.01"]);
   });
 });
