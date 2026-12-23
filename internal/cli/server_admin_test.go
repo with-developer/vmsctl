@@ -310,8 +310,14 @@ func TestServerPruneThatStopsSaysWhatItDeleted(t *testing.T) {
 			defer cancel()
 			ctx := &checkContext{Context: parent}
 			if tc.interrupt {
-				ctx.check = func() {
-					if parent.Err() == nil && left() < old {
+				ctx.check = func() { // often: the audit table has few rows, the scans many
+					var batches int
+					if parent.Err() != nil {
+						return
+					}
+					if err := db.QueryRow(`SELECT count(*) FROM audit WHERE action = 'prune'`).Scan(&batches); err != nil {
+						t.Error(err)
+					} else if batches > 0 {
 						cancel()
 					}
 				}
