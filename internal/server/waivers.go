@@ -41,22 +41,50 @@ const (
 		AND (swp.digest = sww.digest OR (sww.digest = '' AND substr(sww.profile, 1, 2) != '` + engine.PackPrefix + `'))`
 )
 
+// waivableSQL is an SQL condition: a waiver of the server could cover the control, by what the host reported (c is the alias of its row
+// of scan_controls). Only FAIL and MANUAL are, with no check that is ERROR, so that nothing undecided is hidden and nothing ever
+// becomes PASS. It does not change for a stored scan once the scan's facts were read (see scan_facts_todo).
+func waivableSQL(c string) string {
+	return c + `.status IN ('FAIL', 'MANUAL') AND ` + c + `.error_check = 0`
+}
+
+// waiverInForceSQL is an SQL condition: the waiver sww was in force at a time (an SQL expression, in stampLayout).
+func waiverInForceSQL(at string) string {
+	return `sww.created_at <= ` + at + ` AND (sww.revoked_at IS NULL OR sww.revoked_at > ` + at + `) AND sww.expires >= substr(` + at + `, 1, 10)`
+}
+
 // waiverSQL is an SQL expression: the ID of the waiver that covers a control of a scan as of a time, or NULL. c is the alias of
 // the control's row of scan_controls, host an expression of the scan's host row and at one of the time (in stampLayout). None of
-// them may come from a request. This is the only place that decides whether a waiver applies. (CROSS JOIN makes SQLite look for a
-// waiver of the control first: there is none for nearly every control, and the rest is looked up only for those that have one.)
-//
-// Only what the host reported as FAIL or MANUAL is covered, with no check that is ERROR, so that nothing undecided is hidden and
-// nothing ever becomes PASS.
+// them may come from a request. The four conditions it is made of (waiverFitsAsset, waiverFitsProfile, waivableSQL and
+// waiverInForceSQL) are the only place that decides whether a waiver applies; waivedScansSQL and waiversAtSQL put the same
+// ones together for many scans and times at once. (CROSS JOIN makes SQLite look for a waiver of the control first: there is none for nearly every control, and the rest
+// is looked up only for those that have one.)
 func waiverSQL(c, host, at string) string {
-	return `(CASE WHEN ` + c + `.status IN ('FAIL', 'MANUAL') AND ` + c + `.error_check = 0 THEN (
+	return `(CASE WHEN ` + waivableSQL(c) + ` THEN (
 		SELECT sww.id FROM waivers sww
 		CROSS JOIN hosts swa ON ` + waiverFitsAsset + `
 		CROSS JOIN scan_profiles swp ON swp.scan_row = ` + c + `.scan_row AND ` + waiverFitsProfile + `
 		WHERE sww.asset = ` + host + ` AND sww.profile = ` + c + `.profile AND sww.control_id = ` + c + `.control_id
-		  AND sww.created_at <= ` + at + ` AND (sww.revoked_at IS NULL OR sww.revoked_at > ` + at + `) AND sww.expires >= substr(` + at + `, 1, 10)
+		  AND ` + waiverInForceSQL(at) + `
 		ORDER BY sww.id DESC LIMIT 1) END)`
 }
+
+// waiversAtSQL reads the waivers of the server on a profile ?2 (or on every one, when it is empty), each with those of the times of the
+// JSON list ?1 that it is in force at, by their places in the list.
+var waiversAtSQL = `
+	SELECT sww.id, sww.asset, sww.profile, sww.control_id, (SELECT json_group_array(t.key) FROM json_each(?1) t WHERE ` + waiverInForceSQL("t.value") + `)
+	FROM waivers sww WHERE ?2 = '' OR sww.profile = ?2`
+
+// waivedScansSQL reads which waivers of the server fit which scans, of the hosts from ?1 to ?2 and received from ?3 to ?4, and whether
+// each was in force when the scan was received. It leaves waivableSQL to the caller, who knows it of the scans already (reportedSQL):
+// looking the controls up takes most of the time.
+var waivedScansSQL = `
+	SELECT sww.id, s.id, ` + waiverInForceSQL("s.received_at") + `
+	FROM waivers sww
+	CROSS JOIN hosts swa ON ` + waiverFitsAsset + `
+	CROSS JOIN scans s ON s.host_row = sww.asset AND s.received_at BETWEEN ?3 AND ?4
+	CROSS JOIN scan_profiles swp ON swp.scan_row = s.id AND ` + waiverFitsProfile + `
+	WHERE sww.asset BETWEEN ?1 AND ?2`
 
 // verdictSQL is an SQL expression: the server's verdict on a control of a scan as of a time, WAIVED when a waiver covers it and
 // otherwise the status the host reported. Its arguments are those of waiverSQL.

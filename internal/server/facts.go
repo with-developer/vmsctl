@@ -76,7 +76,8 @@ func newFactsWriter(ctx context.Context, tx *sql.Tx) (*factsWriter, error) {
 		sql string
 	}{
 		// The scan can be gone, or have its rows, by the time its document was read: another process prunes, or fills the
-		// facts too. The document gives the same rows.
+		// facts too. The document gives the same rows. (Once a scan is off scan_facts_todo, the trend keeps its error_check in
+		// memory: reportedScans, ADR 0025.)
 		{&w.profile, `INSERT INTO scan_profiles (scan_row, profile, revision, digest) SELECT id, ?, ?, ? FROM scans WHERE id = ? ON CONFLICT DO NOTHING`},
 		{&w.errorCheck, `UPDATE scan_controls SET error_check = ? WHERE scan_row = ? AND profile = ? AND control_id = ?`},
 		{&w.unknown, `UPDATE scan_controls SET error_check = NULL WHERE scan_row = ?`},

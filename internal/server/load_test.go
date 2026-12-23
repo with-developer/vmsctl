@@ -88,6 +88,11 @@ func TestLoadReadAPI(t *testing.T) {
 		}
 		return best, size
 	}
+	begin := time.Now()
+	if err := store.ReadTrendScans(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("read %d scans for the trend after the start, in the background, in %s (about %d KiB of memory)", len(store.reported.scans), time.Since(begin).Round(time.Millisecond), store.reported.size>>10)
 	without := map[string]time.Duration{}
 	for _, path := range paths {
 		best, size := measure(path)
