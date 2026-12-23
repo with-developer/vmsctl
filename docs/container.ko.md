@@ -1,4 +1,4 @@
-<!-- translated from docs/container.md @ 5b9da1c -->
+<!-- translated from docs/container.md @ 4d45c61 -->
 # vmsctl을 컨테이너로 실행하기
 
 릴리스마다 `ghcr.io/with-developer/vmsctl` 이미지(linux/amd64, linux/arm64)도 함께 게시합니다. 정적 바이너리를
@@ -37,6 +37,9 @@ docker run --rm -v /:/host:ro -v /etc/vmsctl:/etc/vmsctl:ro ghcr.io/with-develop
 ## 이미지 검증
 
 이미지는 릴리스 파이프라인이 서명하고(Sigstore 키리스 방식) 빌드 출처 증명과 SBOM도 함께 담습니다.
+`cosign verify` 명령에는 cosign v2.6.3 이상이 필요합니다. v2.6.0~v2.6.2에서는 `--new-bundle-format` 옵션을 붙여야 하고,
+그보다 오래된 버전에서는 `no signatures found` 오류가 납니다. (이미지가 아니라 릴리스의 체크섬을 검증하는 `install.sh`에는
+v2.4.2 이상이면 됩니다.)
 
 ```sh
 cosign verify ghcr.io/with-developer/vmsctl:1.2.1 \

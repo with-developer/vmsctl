@@ -34,7 +34,9 @@ Images up to 0.26.0 were published as `ghcr.io/with-developer/hostlint`; that pa
 
 ## Verifying the image
 
-The image is signed by the release pipeline (Sigstore keyless) and carries build provenance and an SBOM:
+The image is signed by the release pipeline (Sigstore keyless) and carries build provenance and an SBOM. The `cosign verify`
+command needs cosign v2.6.3 or later. With v2.6.0 to v2.6.2, add `--new-bundle-format`; older versions say `no signatures found`.
+(`install.sh`, which verifies the checksums of a release and not an image, needs only v2.4.2.)
 
 ```sh
 cosign verify ghcr.io/with-developer/vmsctl:1.2.1 \
