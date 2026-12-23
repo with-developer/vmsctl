@@ -323,6 +323,34 @@ func uid0Check() *Check {
 	return &Check{ID: "x.uid0", Violations: &ViolationsSpec{Over: "svc.users", As: "u", Where: `u.uid == 0 && u.name != "root"`, Key: "u.name", Text: "u.name"}}
 }
 
+// The reason of an unknown result is the same on every run: an incomplete
+// collector and one of its unknown fields are unknown patterns over the same
+// attribute, and cel-go picks between them in map order.
+func TestUnknownReasonIsStable(t *testing.T) {
+	svc := demoSvc()
+	svc.complete = false
+	svc.facts.Config["kernel.kptr_restrict"] = facts.Setting{Value: "1", Explicit: true, Source: "/etc/svc.conf:1"}
+	svc.unknown = []string{"config.kernel.kptr_restrict"}
+	c := &Check{ID: "x.kptr", Setting: &SettingSpec{Fact: `svc.config["kernel.kptr_restrict"]`, In: []string{"1"}, Absent: "fail"}}
+	first := ""
+	for i := range 500 {
+		got := scanOne(t, c, svc, demoHost())
+		if got.Status != StatusError {
+			t.Fatalf("run %d: %s (%q), want ERROR", i, got.Status, got.Reason)
+		}
+		if i == 0 {
+			first = got.Reason
+			if !strings.Contains(first, "svc.config.kernel.kptr_restrict: not determined") {
+				t.Fatalf("reason %q does not name the unknown field", first)
+			}
+			continue
+		}
+		if got.Reason != first {
+			t.Fatalf("run %d: reason %q, first run %q", i, got.Reason, first)
+		}
+	}
+}
+
 // A collector can ask for more time than the scan's collector timeout.
 func TestCollectorTimeout(t *testing.T) {
 	h := hostfs.NewTestHost(hostfs.NewMemFS(), nil, false)
