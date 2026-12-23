@@ -125,6 +125,19 @@ runs:
             exit 2
             ;;
         esac
+        # A warning and not an error, which would break the workflows that have such a value and pass today.
+        case "$INPUT_SUMMARY" in
+          true | false) ;;
+          *)
+            shown="${INPUT_SUMMARY:0:100}"
+            if [ "$shown" != "$INPUT_SUMMARY" ]; then shown="$shown..."; fi
+            # Escaped as workflow commands want it, so that a line break in the value cannot start another command.
+            shown="${shown//'%'/%25}"
+            shown="${shown//$'\r'/%0D}"
+            shown="${shown//$'\n'/%0A}"
+            echo "::warning::no job summary: summary is true or false, not: \"$shown\""
+            ;;
+        esac
         if [ -n "$INPUT_IMAGE" ] && ! [[ "$INPUT_IMAGE" =~ ^[A-Za-z0-9][A-Za-z0-9._:/@+-]*$ ]]; then
           echo "::error::image is not an image reference: $INPUT_IMAGE"
           exit 2

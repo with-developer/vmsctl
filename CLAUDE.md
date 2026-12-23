@@ -67,7 +67,7 @@ each (`.github/workflows/fuzz.yml`); CI's test job runs only their seed corpus.
 | `action.yml` | The GitHub Action (composite): installs a verified release and scans an image, an archive or a root |
 | `packaging/container/` | The Dockerfile of the release image on ghcr.io (`.github/workflows/container.yml`) |
 | `install.sh` | The installer: downloads a release, verifies it, installs the binary |
-| `scripts/` | Release checks, the translation check, lint guards and the live demo build (`check-release.sh`, `check-translations.sh`, `lint-guards.sh`, `build-demo.sh`) |
+| `scripts/` | Release checks, the test of the Action's scan step, the translation check, lint guards and the live demo build (`check-release.sh`, `check-action.sh`, `check-translations.sh`, `lint-guards.sh`, `build-demo.sh`) |
 | `site/` | The project page for GitHub Pages (English, and `ko/`, with the generated pages `ko/kisa/` and `stig/ubuntu2204/`, both from `internal/rulesdoc/site.go` by `make docs`) and the live demo `demo/` (built, not committed); published by `.github/workflows/pages.yml` |
 | `.goreleaser.yaml` | Release build: archives, packages, SBOMs, checksums and signing (docs/RELEASING.md) |
 

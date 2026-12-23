@@ -154,6 +154,7 @@ jobs:
           args: release --snapshot --clean --skip=sign
       - run: shellcheck install.sh scripts/*.sh
       - run: scripts/check-release.sh dist
+      - run: scripts/check-action.sh
 
   # Single required status check for branch protection. Fails unless every
   # job above succeeded (a skipped or cancelled job counts as a failure).

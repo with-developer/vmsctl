@@ -52,6 +52,13 @@ jobs:
           fail-on: none
           lang: ko
           version: v0.37.0
+      - name: A summary that is neither true nor false is a warning, not a failure
+        uses: ./
+        with:
+          image: debian:12
+          fail-on: none
+          summary: "yes"
+          version: v0.37.0
       - name: A language that is none of ours is refused
         id: badlang
         continue-on-error: true
