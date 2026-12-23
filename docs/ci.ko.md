@@ -1,4 +1,4 @@
-<!-- translated from docs/ci.md @ 5b9da1c -->
+<!-- translated from docs/ci.md @ 4d45c61 -->
 # CI에서 vmsctl 쓰기
 
 vmsctl은 파이프라인에서 쓰기 좋게 만들었습니다. 점검은 데몬도 네트워크 접근도 필요 없는 명령 한 줄이고, 종료
@@ -53,7 +53,7 @@ jobs:
 | `pack` | 저장소에 있는 [정책 팩](packs.ko.md)(직접 만든 점검과 프로파일이 든 디렉터리). 팩의 프로파일은 `profile`로 고릅니다 |
 | `fail-on` | `low`, `medium`, `high`(기본값), `none` |
 | `config` | [`vmsctl.yaml`](configuration.ko.md): 더 엄격한 기준, 사유와 만료일을 적은 예외. 지정하지 않으면 워크스페이스 디렉터리의 `vmsctl.yaml`을 읽습니다(`actions/checkout`에 `path`를 주지 않으면 저장소가 놓이는 곳입니다). `vmsctl scan`이 작업 디렉터리의 파일을 읽는 것과 같습니다 |
-| `summary` | `true`(기본값)이면 점검이 단계를 실패시키더라도 발견한 내용을 Markdown 보고서로 만들어 그 실행의 작업 요약(job summary)에 씁니다 |
+| `summary` | `true`(기본값)이면 점검이 단계를 실패시키더라도 발견한 내용을 Markdown 보고서로 만들어 그 실행의 작업 요약(job summary)에 씁니다. `false`이면 쓰지 않습니다. `yes` 같은 그 밖의 값이면 경고를 남기고 쓰지 않습니다 |
 | `sarif-file` | 점검이 단계를 실패시키더라도 SARIF를 이 경로에도 씁니다 |
 | `lang` | `en`(기본값) 또는 `ko`: 로그와 작업 요약의 제목과 조치 방법을 한국어로 보여 줍니다(vmsctl v0.33.0 이상 필요, SARIF는 번역하지 않습니다) |
 | `version` | 설치할 릴리스. 기본값은 액션을 고정한 릴리스(`@v1.2.1`)입니다 |
