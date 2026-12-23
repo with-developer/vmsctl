@@ -208,7 +208,7 @@ function Shell({ hash, dark, toggleTheme, logout }: { hash: string; dark: boolea
         {DEMO && (
           <p className="demo-banner" role="note">
             {t("demo.banner")}{" "}
-            <a href="https://github.com/with-developer/vmsctl#quick-start">{t("demo.install")}</a> · <a href="https://github.com/with-developer/vmsctl">{t("demo.source")}</a>
+            <a href="https://github.com/with-developer/vmsctl#try-it-in-30-seconds">{t("demo.install")}</a> · <a href="https://github.com/with-developer/vmsctl">{t("demo.source")}</a>
           </p>
         )}
         {view}

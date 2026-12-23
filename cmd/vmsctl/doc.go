@@ -84,7 +84,7 @@ A scan prints a table by default, or JSON (with a JSON Schema), SARIF, JUnit, Ma
   - [Policy packs]: your own checks and profiles
 
 [live demo]: https://with-developer.github.io/vmsctl/demo/
-[install guide]: https://github.com/with-developer/vmsctl#quick-start
+[install guide]: https://github.com/with-developer/vmsctl#install
 [README]: https://github.com/with-developer/vmsctl#readme
 [Rule reference]: https://github.com/with-developer/vmsctl/blob/main/docs/rules.md
 [Fleet server]: https://github.com/with-developer/vmsctl/blob/main/docs/fleet.md

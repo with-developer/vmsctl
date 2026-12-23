@@ -116,9 +116,23 @@ a host starts to send a host ID, or when a stored document was emptied; a prune 
 deleted; `install.sh` says which cosign it needs when an old one cannot read the signature; and the Action's description
 is short enough for the GitHub Marketplace.
 
-## Next
+## v1.3.0
 
-- The dashboard: a review of every page, then either step-by-step fixes or a redesign (#520).
+The dashboard redesigned page by page (#520); every address, filter and token works as before.
+
+- **One design system** ([web/DESIGN.md](../web/DESIGN.md)): colour is for a status only, and a status is a colour, a sign and a name (*Failed*
+  for `FAIL`). A menu beside the page with five entries; the fix order and the matrix are views of the controls.
+- **The overview** in one panel, what to fix first with the hosts that fail it, and the twelve hosts with the lowest pass rate by area. With
+  2,000 hosts it shows in about half a second instead of one.
+- **A host**: the list of its controls beside the chosen one, with its evidence, fix and waivers; what changed and the history are tabs.
+- **The controls**: the hosts that fail a control beside how to fix it, on its own page and in the fix order, which goes on to the next; a denser
+  list, with a filter for errors; the areas marked on the matrix, whose KISA columns all fit from 1280 px.
+- **The lists and the waivers**: denser lists of hosts and images, a filter by label, waivers made together as one entry with the days left, and
+  a way on from every empty, failed or wrong page and from a refused sign-in.
+- **The API**, additions only: `GET /api/v1/labels`; the failing hosts, the lowest hosts and the silent hosts in `GET /api/v1/overview`; the
+  number of hosts and images in `GET /api/v1/profiles`.
+
+## Next
 
 Candidates for a later 1.x:
 

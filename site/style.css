@@ -6,10 +6,10 @@
   --fg: #14171f;
   --mut: #5a6272;
   --line: #e2e4ec;
-  --acc: #4f46e5;
-  --acc2: #6d63f5;
+  --acc: #1a5fd0;
+  --acc2: #1f6feb;
   --accfg: #ffffff;
-  --soft: #eceafe;
+  --soft: #e8f0fd;
   --shadow: 0 1px 2px rgba(20, 23, 31, .06), 0 12px 32px rgba(20, 23, 31, .08);
   --term: #0e1117;
   --termfg: #d7dce5;
@@ -28,10 +28,10 @@
     --fg: #e8eaf1;
     --mut: #98a0b3;
     --line: #262b3a;
-    --acc: #8b84ff;
-    --acc2: #a39dff;
+    --acc: #6ea8ff;
+    --acc2: #8fbcff;
     --accfg: #0b0d13;
-    --soft: #1d2040;
+    --soft: #152744;
     --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 16px 40px rgba(0, 0, 0, .45);
     --term: #070910;
   }
@@ -56,7 +56,6 @@ img { max-width: 100%; height: auto; }
 .top { position: sticky; top: 0; z-index: 10; backdrop-filter: saturate(1.4) blur(12px); background: color-mix(in srgb, var(--bg) 82%, transparent); border-bottom: 1px solid var(--line); }
 .top .wrap { display: flex; align-items: center; gap: 20px; height: 56px; }
 .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; color: var(--fg); text-decoration: none; letter-spacing: -.01em; }
-.brand svg { color: var(--acc); }
 .top nav { margin-left: auto; display: flex; align-items: center; gap: 4px; font-size: .92rem; }
 .top nav a { color: var(--mut); text-decoration: none; padding: 6px 10px; border-radius: 8px; }
 .top nav a:hover { color: var(--fg); background: var(--bg2); }

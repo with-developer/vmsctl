@@ -1,4 +1,4 @@
-<!-- translated from README.md @ 5b9da1c -->
+<!-- translated from README.md @ b856191 -->
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-dark.svg">
@@ -27,7 +27,7 @@ vmsctl은 리눅스 서버의 보안 설정을 읽어서 점검 기준의 항목
 가이드**(KISA, Unix 편), 미국 **DISA STIG**(Ubuntu 22.04), 대부분의 가이드가 공통으로 요구하는 **essentials**, 그리고 직접 만든 정책입니다.
 바이너리 하나로 읽기만 하고, 판단하지 못한 것을 PASS로 추측하지 않습니다. 여러 서버의 결과는 중앙 서버가 모아 대시보드로 보여 줍니다.
 
-![vmsctl 대시보드 둘러보기: 먼저 고칠 것, 점검 기준별 현황, 조치 계획, 직전 스캔 이후 달라진 호스트와 근거, 예외 항목 만들기, 점검 항목, 매트릭스, 예외 목록, 한국어 화면](docs/demo/dashboard-tour.gif)
+![vmsctl 대시보드 둘러보기: 먼저 고칠 것이 나오는 개요, 조치 순서에서 고른 점검 항목과 실패한 호스트, 그 호스트의 점검 항목별 근거와 지난 스캔 이후 바뀐 것, 매트릭스, 예외, 한국어 개요](docs/demo/dashboard-tour.gif)
 
 ## 30초 만에 써 보기
 
@@ -133,18 +133,18 @@ Debian 12 컨테이너에 `PermitRootLogin yes`와 inetd telnet 서비스를 넣
 
 ## 대시보드
 
-| 먼저 고칠 것과 서버 전체의 상태 | 호스트 하나: 모든 점검 항목, 근거, 조치 방법 |
+| 전체 현황과 먼저 고칠 것 | 호스트 하나: 점검 항목 목록과 나란히 보는 근거·조치 방법 |
 |---|---|
-| ![대시보드 개요](docs/demo/dashboard-overview.png) | ![호스트](docs/demo/dashboard-host.png) |
-| **모든 호스트의 모든 점검 항목** | **호스트별 조치 계획(CSV로도)** |
-| ![매트릭스](docs/demo/dashboard-matrix.png) | ![조치 페이지](docs/demo/dashboard-fix.png) |
+| ![개요: 통과율, 상태별 결과, 먼저 고칠 항목과 실패한 호스트, 최근 바뀐 것](docs/demo/dashboard-overview.png) | ![호스트: 점검 항목 목록과 고른 항목의 근거, 조치 방법](docs/demo/dashboard-host.png) |
+| **모든 호스트의 모든 점검 항목** | **조치 순서: 항목마다 고칠 호스트와 조치 방법(CSV로도)** |
+| ![매트릭스: 호스트가 행, 점검 항목이 열이고 영역별로 구분](docs/demo/dashboard-matrix.png) | ![조치 순서: 고치면 오르는 통과율과 함께 나오는 실패 항목, 고른 항목의 호스트와 조치 방법](docs/demo/dashboard-fix.png) |
 | **받아들이기로 한 실패: 복사해 쓰는 `vmsctl.yaml` 예외 항목** | **팀 전체에 적용할 때: 서버에 등록하는 예외** |
-| ![근거, 조치 방법, 예외 항목이 보이는 실패한 점검 항목](docs/demo/dashboard-waiver.png) | ![호스트, 이유, 마지막 날이 나오는 적용 중인 예외 목록](docs/demo/dashboard-waivers.png) |
+| ![호스트에서 실패한 점검 항목의 근거, 조치 방법, 복사할 예외 항목](docs/demo/dashboard-waiver.png) | ![적용 중인 예외: 이유, 남은 날, 적용된 호스트](docs/demo/dashboard-waivers.png) |
 | **CI가 점검한 이미지: 이미지마다 이력 하나, 빌드마다 태그** | |
-| ![이미지 목록](docs/demo/dashboard-images.png) | |
+| ![이미지 목록: 최신 태그, 통과율, 추이](docs/demo/dashboard-images.png) | |
 
-한국어와 영어, 밝은 화면과 어두운 화면, 휴대폰 화면을 지원합니다. 호스트끼리 비교할 수 있고, 호스트의 에이전트는 요청을 받으면
-점검합니다(에이전트가 바깥으로 연결합니다). 동작 방식: [docs/fleet.ko.md](docs/fleet.ko.md).
+화면의 *실패*는 명령줄의 `FAIL`과 같은 결과이고, 다른 상태도 이름만 다릅니다. 한국어와 영어, 밝은 화면과 어두운 화면, 휴대폰
+화면을 지원합니다. 호스트끼리 비교할 수 있고, 호스트의 에이전트는 요청을 받으면 점검합니다(에이전트가 바깥으로 연결합니다). 동작 방식: [docs/fleet.ko.md](docs/fleet.ko.md).
 
 ## 설치
 
