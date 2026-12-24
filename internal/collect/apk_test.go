@@ -183,11 +183,11 @@ func TestPackagesApkReplacedWhileRead(t *testing.T) {
 	}
 }
 
-// The image loader keeps every database, whatever its size: one it dropped
-// would read as too large.
+// The image loader keeps every database of a compressed layer, whatever its
+// size: the scan does not have to unpack the layer again for it.
 func TestImageKeepsApkDatabases(t *testing.T) {
 	for _, name := range apkDatabases {
-		if !hostfs.ImageKeeps(name, 20<<20) {
+		if !hostfs.ImageReadOften(name, 20<<20) {
 			t.Errorf("%s is not kept", name)
 		}
 	}

@@ -195,6 +195,12 @@ func (e *Engine) Scan(ctx context.Context, h *hostfs.Host, opts Options) (*Resul
 		env.files = runCollector(ctx, &fileCollector{patterns: sortedKeys(patterns)}, h, timeout)
 	}
 	hostc := runCollector(ctx, hostCollector{}, h, timeout)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := h.Err(); err != nil {
+		return nil, err
+	}
 
 	// Evaluate.
 	checks := map[string]*CheckResult{}

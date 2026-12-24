@@ -1,23 +1,47 @@
 package hostfs
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io/fs"
 	"path"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
-// ImageFS is the merged filesystem of a container image, held in memory (ADR 0011). It is built once by
+// ImageFS is the merged filesystem of a container image (ADR 0011). Its tree is held in memory; the contents of
+// a file are read from the layer they are in when a collector asks for them (ADR 0027). It is built once by
 // an ImageBuilder from untrusted layers and never changes afterwards, so collectors may read it from
 // several goroutines. Like every FS here it is read-only, symbolic links resolve inside it, the denylist
 // applies to content reads, and only regular files can be read.
 //
 // Nothing outside the image is reachable, so symbolic links are followed whoever owns them.
 type ImageFS struct {
-	root *imgNode
+	root   *imgNode
+	reader ImageReader
+
+	mu   sync.Mutex // guards imgContent.data of the tree, kept and err
+	kept int64
+	err  error
+}
+
+// ImageReader reads the contents of files again from the layers of the image. It is used from several goroutines.
+type ImageReader interface {
+	// ReadLayer returns the size bytes at offset off of a layer, unpacked.
+	ReadLayer(layer int, off, size int64) ([]byte, error)
+	Close() error
+}
+
+// ImageStored is where the contents of a file are: in which layer (the number its ImageReader knows it by), at which
+// offset of the unpacked layer, and the SHA-256 they had when the digests of the layer were checked.
+type ImageStored struct {
+	Layer  int
+	Offset int64
+	Sum    [sha256.Size]byte
 }
 
 type imgNode struct {
@@ -26,8 +50,8 @@ type imgNode struct {
 	size     int64
 	mtime    time.Time
 	content  *imgContent
-	// notKept is a regular file whose contents the loader did not keep (too large): it reads as "too
-	// large", never as empty or absent.
+	// notKept is a regular file whose contents the loader can neither keep nor find again (a large sparse
+	// file): it reads as "too large", never as empty or absent.
 	notKept  bool
 	denied   bool // content reads refused (a hard link to a denylisted file)
 	links    *int // how many names the file has: hard links share it
@@ -36,10 +60,11 @@ type imgNode struct {
 	layer    int
 }
 
-// imgContent is the bytes of a regular file; hard links share it.
+// imgContent is the bytes of a regular file; hard links share it. data is nil while they are only in the layer.
 type imgContent struct {
-	data []byte
-	refs int
+	data   []byte
+	refs   int
+	stored ImageStored
 }
 
 var _ FS = (*ImageFS)(nil)
@@ -48,10 +73,10 @@ var _ FS = (*ImageFS)(nil)
 const (
 	// MaxImageNodes is the most files, directories and links an image may have.
 	MaxImageNodes = 1_000_000
-	// MaxImageContent is the most bytes of file contents kept in memory.
-	MaxImageContent = 512 << 20
-	// ImageKeepSize is the largest file whose contents are kept; bigger files are metadata only,
-	// except the package databases (see ImageKeeps).
+	// MaxImageContent is the most bytes of file contents kept in memory. Contents that do not fit are read
+	// from their layer each time they are asked for.
+	MaxImageContent = 64 << 20
+	// ImageKeepSize is the largest file whose contents are kept, except for the package databases.
 	ImageKeepSize = 1 << 20
 	maxImagePath  = 4096
 	maxImageName  = 255
@@ -62,21 +87,39 @@ const (
 // filesystem would make checks for absent files pass.
 var ErrImageLimit = errors.New("the image is past a limit")
 
-// ImageKeeps reports whether the contents of the regular file at name, size bytes long, are kept: small
-// files always, the package databases up to what the collectors read of them.
-func ImageKeeps(name string, size int64) bool {
-	if size <= ImageKeepSize {
-		return true
+// imageOften are the places where the collectors read most of what they read (path.Match syntax for a file, or a
+// directory with a trailing slash). It decides nothing but speed: see ImageReadOften.
+var imageOften = []string{
+	"/etc/", "/usr/etc/", "/root/", "/usr/lib/systemd/", "/lib/systemd/", "/usr/lib/pam.d/", "/usr/share/crypto-policies/",
+	"/usr/lib/os-release", "/usr/bin/su", "/bin/su", "/bin/busybox", "/usr/sbin/useradd", "/usr/sbin/sshd",
+	"/usr/lib*/security/pam_*.so", "/usr/lib/*/security/pam_*.so", "/lib*/security/pam_*.so", "/lib/*/security/pam_*.so",
+	"/usr/lib*/libpwquality.so*", "/usr/lib/*/libpwquality.so*",
+}
+
+// imagePackageDBs are the package databases, which are kept whatever their size.
+var imagePackageDBs = []string{
+	"/var/lib/dpkg/status", "/var/lib/rpm/", "/usr/lib/sysimage/rpm/",
+	"/lib/apk/db/installed", "/usr/lib/apk/db/installed", "/lib/apk/db-uvol/installed", "/usr/lib/apk/db-uvol/installed",
+}
+
+// ImageReadOften reports whether the regular file at name, size bytes long, is one that a scan is likely to read. The
+// loader keeps those of a compressed layer, where reading a file again means unpacking the layer up to it. A file that
+// is not among them is read all the same, only slower: nothing may depend on this being right.
+func ImageReadOften(name string, size int64) bool {
+	return anyImagePlace(imagePackageDBs, name) || size <= ImageKeepSize && anyImagePlace(imageOften, name)
+}
+
+func anyImagePlace(places []string, name string) bool {
+	for _, p := range places {
+		if strings.HasSuffix(p, "/") {
+			if strings.HasPrefix(name, p) {
+				return true
+			}
+		} else if ok, _ := path.Match(p, name); ok {
+			return true
+		}
 	}
-	if size > MaxImageContent {
-		return false
-	}
-	switch name {
-	case "/var/lib/dpkg/status", "/lib/apk/db/installed", "/usr/lib/apk/db/installed",
-		"/lib/apk/db-uvol/installed", "/usr/lib/apk/db-uvol/installed":
-		return true
-	}
-	return strings.HasPrefix(name, "/var/lib/rpm/") || strings.HasPrefix(name, "/usr/lib/sysimage/rpm/")
+	return false
 }
 
 // ImageEntryType is what an entry of a layer is.
@@ -99,10 +142,12 @@ type ImageEntry struct {
 	UID     int64
 	GID     int64
 	ModTime time.Time
-	// Size is the size of a regular file. Data holds its contents when Keep is set.
-	Size int64
-	Data []byte
-	Keep bool
+	// Size is the size of a regular file. Data holds its contents when Keep is set; else Stored says where they are.
+	// A file with neither has contents that cannot be read ("too large").
+	Size   int64
+	Data   []byte
+	Keep   bool
+	Stored *ImageStored
 	// Target is the target of a symbolic link, or the absolute path of the file a hard link points to.
 	Target string
 	// Special is the file type of a device or a pipe (fs.ModeDevice, fs.ModeCharDevice, fs.ModeNamedPipe).
@@ -127,14 +172,15 @@ func NewImageBuilder() *ImageBuilder {
 // layers before it made, wherever in the layer it is.
 func (b *ImageBuilder) BeginLayer() { b.layer++ }
 
-// Finish ends the build. The builder cannot be used after that.
-func (b *ImageBuilder) Finish() *ImageFS {
+// Finish ends the build. The builder cannot be used after that. The filesystem reads the contents that were not kept
+// through r, and closes it.
+func (b *ImageBuilder) Finish(r ImageReader) *ImageFS {
 	b.done = true
-	return &ImageFS{root: b.root}
+	return &ImageFS{root: b.root, reader: r, kept: b.kept}
 }
 
-// Fits reports whether the contents of a file of size bytes still fit in the budget: ask before reading
-// them into memory.
+// Fits reports whether the contents of a file of size bytes still fit in what is kept in memory: ask before
+// reading them.
 func (b *ImageBuilder) Fits(size int64) bool { return b.kept+size <= MaxImageContent }
 
 func newDir(layer int) *imgNode {
@@ -269,7 +315,8 @@ func (b *ImageBuilder) Add(e ImageEntry) error {
 	case ImageFile:
 		n.mode, n.size, n.links = modeFromPerm(e.Perm), e.Size, new(int)
 		*n.links = 1
-		if e.Keep {
+		switch {
+		case e.Keep:
 			if int64(len(e.Data)) != e.Size {
 				return fmt.Errorf("%q: %d bytes kept of %d", e.Path, len(e.Data), e.Size)
 			}
@@ -278,7 +325,12 @@ func (b *ImageBuilder) Add(e ImageEntry) error {
 			}
 			b.kept += e.Size
 			n.content = &imgContent{data: e.Data, refs: 1}
-		} else {
+			if e.Data == nil { // an empty file is kept too
+				n.content.data = []byte{}
+			}
+		case e.Stored != nil:
+			n.content = &imgContent{refs: 1, stored: *e.Stored}
+		default:
 			n.notKept = true
 		}
 	case ImageSymlink:
@@ -521,11 +573,70 @@ func (f *ImageFS) read(name string, enforceDenylist bool, limit int64) ([]byte, 
 	if err != nil {
 		return nil, &fs.PathError{Op: "read", Path: name, Err: err}
 	}
-	out := []byte{}
-	if n.content != nil {
-		out = append(out, n.content.data...)
+	data, err := f.contents(n)
+	if err != nil {
+		return nil, &fs.PathError{Op: "read", Path: name, Err: err}
 	}
-	return out, nil
+	return data, nil
+}
+
+// contents returns a copy of the contents of a regular file: those in memory, or those in its layer, which must be what
+// they were when the digest of the layer was checked. A failure is kept for Err.
+func (f *ImageFS) contents(n *imgNode) ([]byte, error) {
+	c := n.content
+	f.mu.Lock()
+	data := c.data
+	f.mu.Unlock()
+	if data != nil {
+		return append([]byte{}, data...), nil
+	}
+	data, err := f.readStored(c.stored, n.size)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err != nil {
+		if f.err == nil {
+			f.err = err
+		}
+		return nil, err
+	}
+	if c.data == nil && n.size <= ImageKeepSize && f.kept+n.size <= MaxImageContent { // a scan reads many files more than once
+		c.data = bytes.Clone(data)
+		f.kept += n.size
+	}
+	return data, nil
+}
+
+func (f *ImageFS) readStored(at ImageStored, size int64) ([]byte, error) {
+	if f.reader == nil {
+		return nil, errors.New("the image has no layers to read from")
+	}
+	data, err := f.reader.ReadLayer(at.Layer, at.Offset, size)
+	if err != nil {
+		// Only the text: the file is in the image, so an error of its archive ("no such file", for a layer that was
+		// removed) must not read as the absence of the file.
+		return nil, errors.New("reading the image again: " + err.Error())
+	}
+	if int64(len(data)) != size || sha256.Sum256(data) != at.Sum {
+		return nil, errors.New("the image changed while it was scanned")
+	}
+	return data, nil
+}
+
+// Err returns why the contents of a file could not be read from the image, nil if that never happened. It says nothing
+// about a file that a filesystem refuses for good (denied, too large, absent). A collector may take a file it cannot read
+// for one that says nothing, so a scan that ends with an error here is refused, as if the image had not loaded.
+func (f *ImageFS) Err() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.err
+}
+
+// Close closes the image. Contents that are not in memory cannot be read after it.
+func (f *ImageFS) Close() error {
+	if f.reader == nil {
+		return nil
+	}
+	return f.reader.Close()
 }
 
 // ReadDir implements FS.

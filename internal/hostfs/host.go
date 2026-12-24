@@ -67,6 +67,15 @@ func (h *Host) Close() error {
 	return h.close()
 }
 
+// Err returns why what was read of the host cannot be trusted to be what is on it: a file of an image could not be read
+// from its archive any more. A scan is refused then.
+func (h *Host) Err() error {
+	if f, ok := h.FS.(*ImageFS); ok {
+		return f.Err()
+	}
+	return nil
+}
+
 // NewTestHost returns a Host backed by fsys and runner, for tests. With live
 // false, the runner is replaced by one that refuses every command, as for a
 // mounted root.
@@ -82,6 +91,6 @@ func NewTestHost(fsys FS, runner Runner, live bool) *Host {
 func NewImageHost(fsys *ImageFS, label string) *Host {
 	return &Host{
 		FS: fsys, Runner: unavailableRunner{reason: "a container image is not a running system"},
-		Root: "image:" + label, Mounts: []Mount{}, Image: true, label: label,
+		Root: "image:" + label, Mounts: []Mount{}, Image: true, label: label, close: fsys.Close,
 	}
 }

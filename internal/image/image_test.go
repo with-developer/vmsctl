@@ -338,8 +338,11 @@ func TestBigFilesAreNotAbsent(t *testing.T) {
 	if err != nil || fi.Size != int64(len(big)) {
 		t.Fatalf("size: %+v %v", fi, err)
 	}
-	if _, err := img.FS.ReadFile("/etc/big.conf"); !errors.Is(err, hostfs.ErrTooLarge) {
-		t.Errorf("a file whose contents were not kept: %v", err)
+	if got, err := img.FS.ReadFile("/etc/big.conf"); err != nil || string(got) != big { // as on a host
+		t.Errorf("a file of more than what is kept: %d %v", len(got), err)
+	}
+	if _, err := hostfs.ReadLargeFile(img.FS, "/etc/big.conf", hostfs.ImageKeepSize); !errors.Is(err, hostfs.ErrTooLarge) {
+		t.Errorf("a file of more than what was asked for: %v", err)
 	}
 	if got, err := hostfs.ReadLargeFile(img.FS, "/var/lib/dpkg/status", 1<<30); err != nil || len(got) != len(big) {
 		t.Errorf("the package database: %d %v", len(got), err)
@@ -496,6 +499,12 @@ func FuzzLoad(f *testing.F) {
 	f.Add(dockerArchive(f, nil, gz(f, l1)))
 	f.Add(ociArchive(f, gz(f, l1), l2))
 	f.Add(ociArchive(f, l1))
+	// Files that are read from the layer when the scan asks: replaced, linked, with a long name, sparse, in a compressed layer.
+	l3 := layerTar(f, ent{name: "opt/a", body: "first"}, ent{name: "opt/" + strings.Repeat("n", 120), body: strings.Repeat("y", 600)}, ent{name: "opt/a", body: "again"},
+		ent{name: "opt/h", typ: tar.TypeLink, link: "opt/a"}, ent{name: "opt/s", typ: tar.TypeSymlink, link: "h"}, ent{name: "opt/e"})
+	f.Add(dockerArchive(f, nil, l1, l3))
+	f.Add(ociArchive(f, gz(f, l3), gz(f, sparseTar(f, "opt/sparse", "head", 2000)), l1))
+	f.Add(dockerArchive(f, nil, sparseTar(f, "opt/sparse", "head", 5<<30)))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		p := filepath.Join(t.TempDir(), "f.tar")
 		if err := os.WriteFile(p, data, 0o600); err != nil {
@@ -512,10 +521,49 @@ func FuzzLoad(f *testing.F) {
 		if err == nil && img.FS == nil {
 			t.Fatal("no filesystem and no error")
 		}
+		if err == nil {
+			defer img.FS.Close()
+			readAll(ctx, t, img.FS)
+		}
 		if d := time.Since(start); d > 6*time.Second {
 			t.Fatalf("Load took %v on %d bytes (the context allowed 5s)", d, len(data))
 		}
 	})
+}
+
+// readAll reads the first files of an image that loaded. The archive did not change since, so each has its contents, or is one
+// that a filesystem refuses.
+func readAll(ctx context.Context, t *testing.T, fsys *hostfs.ImageFS) {
+	left := 200
+	var walk func(dir string)
+	walk = func(dir string) {
+		entries, err := fsys.ReadDir(dir)
+		if err != nil {
+			t.Fatalf("%q: %v", dir, err)
+		}
+		for _, fi := range entries {
+			if left--; left < 0 || ctx.Err() != nil {
+				return
+			}
+			switch {
+			case fi.IsDir():
+				walk(fi.Path)
+			case fi.IsRegular():
+				got, err := fsys.ReadFile(fi.Path)
+				switch {
+				case errors.Is(err, hostfs.ErrDenied), errors.Is(err, hostfs.ErrTooLarge), ctx.Err() != nil:
+				case err != nil:
+					t.Fatalf("%q: %v", fi.Path, err)
+				case int64(len(got)) != fi.Size:
+					t.Fatalf("%q: %d bytes of %d", fi.Path, len(got), fi.Size)
+				}
+			}
+		}
+	}
+	walk("/")
+	if err := fsys.Err(); err != nil && ctx.Err() == nil {
+		t.Fatal(err)
+	}
 }
 
 // A tar whose first name begins with the letters of the bzip2 magic is a tar.

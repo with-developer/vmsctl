@@ -24,6 +24,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/with-developer/vmsctl/internal/hostfs"
@@ -33,14 +34,17 @@ import (
 const (
 	maxOuterEntries = 100_000
 	maxJSON         = 8 << 20
-	maxEntries      = 3_000_000       // entries over all layers
-	maxBytes        = int64(16) << 30 // decompressed bytes over all layers
+	maxEntries      = 3_000_000        // entries over all layers
+	maxBytes        = int64(16) << 30  // decompressed bytes over all layers
+	maxAgain        = int64(64) << 30  // decompressed bytes to find contents again in compressed layers, over the scan
+	maxContents     = int64(512) << 20 // the largest file whose contents can be read (what collectors read of a package database)
 	maxOuterLinks   = 8
 )
 
 // Image is a loaded image.
 type Image struct {
-	// FS is the merged filesystem of the layers.
+	// FS is the merged filesystem of the layers. It reads from the archive, which has to stay where it is until the scan
+	// is over; closing it closes the archive.
 	FS *hostfs.ImageFS
 	// Label names the image in the report: its reference when the archive has one, else the file name.
 	Label string
@@ -52,7 +56,8 @@ type Image struct {
 	Digest string
 }
 
-// Load reads the archive at file, or the OCI layout in the directory file. It honors ctx while it reads.
+// Load reads the archive at file, or the OCI layout in the directory file. It honors ctx while it reads, and so does the
+// filesystem of the image when it reads contents later.
 func Load(ctx context.Context, file string) (img *Image, err error) {
 	defer func() {
 		if recover() != nil { // what the panic says can hold a value of the image: the error does not have it (ADR 0026)
@@ -66,7 +71,11 @@ func Load(ctx context.Context, file string) (img *Image, err error) {
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer func() {
+		if img == nil {
+			_ = f.Close()
+		}
+	}()
 	fi, err := f.Stat()
 	if err != nil {
 		return nil, err
@@ -92,12 +101,16 @@ func Load(ctx context.Context, file string) (img *Image, err error) {
 
 // loadDir reads an OCI layout (or the files of a docker save) from a directory. Every file is opened through an os.Root of
 // the directory, so no name and no symbolic link reaches outside it; and only regular files are read.
-func loadDir(ctx context.Context, dir string) (*Image, error) {
+func loadDir(ctx context.Context, dir string) (img *Image, err error) {
 	root, err := os.OpenRoot(dir) //nolint:forbidigo // the directory the user named, not the scanned host
 	if err != nil {
 		return nil, err
 	}
-	defer root.Close()
+	defer func() {
+		if img == nil {
+			_ = root.Close()
+		}
+	}()
 	label := filepath.Base(dir)
 	if abs, err := filepath.Abs(dir); err == nil { // "." names the directory it is
 		label = filepath.Base(abs)
@@ -106,13 +119,20 @@ func loadDir(ctx context.Context, dir string) (*Image, error) {
 }
 
 // build reads the plan of the image from src and applies its layers.
-func build(ctx context.Context, src source, fallbackLabel string) (*Image, error) {
+func build(ctx context.Context, src source, fallbackLabel string) (img *Image, err error) {
 	p, err := readPlan(src, fallbackLabel)
 	if err != nil {
 		return nil, err
 	}
 	b := hostfs.NewImageBuilder()
-	st := &state{ctx: ctx}
+	st := &state{ctx: ctx, buf: make([]byte, 64<<10)}
+	ls := &layers{src: src}
+	ls.ctx, ls.stop = context.WithCancel(ctx) // the scan reads through it: ctx has to last as long
+	defer func() {
+		if img == nil {
+			ls.stop()
+		}
+	}()
 	for i, l := range p.layers {
 		b.BeginLayer()
 		r, err := src.open(l.name)
@@ -123,17 +143,18 @@ func build(ctx context.Context, src source, fallbackLabel string) (*Image, error
 		if i < len(p.diffIDs) {
 			diff = p.diffIDs[i]
 		}
-		err = applyLayer(r, b, st, l.digest, diff)
+		packed, err := applyLayer(r, b, st, i, l.digest, diff)
 		_ = r.Close()
 		if err != nil {
 			return nil, fmt.Errorf("layer %d (%q): %w", i+1, l.name, err)
 		}
+		ls.list = append(ls.list, layer{name: l.name, packed: packed})
 	}
-	loaded := &Image{FS: b.Finish(), Label: p.label, Layers: len(p.layers), Digest: p.configDigest}
+	img = &Image{FS: b.Finish(ls), Label: p.label, Layers: len(p.layers), Digest: p.configDigest}
 	if p.fromRef {
-		loaded.Ref = p.label
+		img.Ref = p.label
 	}
-	return loaded, nil
+	return img, nil
 }
 
 // source is where the files of an image are: the entries of an archive, or the files of a directory.
@@ -141,8 +162,123 @@ type source interface {
 	// has says whether an entry of that name is there, whatever it is: reading it then says what is wrong with it, so that a
 	// manifest.json that cannot be read refuses the scan instead of letting index.json be read in its place.
 	has(name string) (bool, error)
-	read(name string) ([]byte, error)        // a small file: a manifest, a configuration (up to maxJSON)
-	open(name string) (io.ReadCloser, error) // a layer
+	read(name string) ([]byte, error) // a small file: a manifest, a configuration (up to maxJSON)
+	open(name string) (blob, error)   // a layer
+	Close() error
+}
+
+// blob is an open layer, as it is stored.
+type blob interface {
+	io.Reader
+	io.ReaderAt
+	io.Closer
+}
+
+// layers reads the contents of files again from the layers of a loaded image (ADR 0027). The layers were checked against
+// their digests when they were loaded; the caller checks that what it gets is still the same.
+type layers struct {
+	ctx  context.Context
+	stop context.CancelFunc
+	src  source
+	list []layer
+
+	// One compressed layer is open at a time, at a position: files asked for in the order of the layer cost one pass.
+	mu    sync.Mutex
+	cur   int
+	blob  blob
+	zr    *gzip.Reader
+	pos   int64
+	again int64
+}
+
+type layer struct {
+	name   string
+	packed bool // compressed with gzip: a file is reached by unpacking what is before it
+}
+
+// ReadLayer implements hostfs.ImageReader.
+func (ls *layers) ReadLayer(n int, off, size int64) ([]byte, error) {
+	if err := ls.ctx.Err(); err != nil {
+		return nil, err
+	}
+	l := ls.list[n]
+	if l.packed {
+		return ls.unpack(n, off, size)
+	}
+	b, err := ls.src.open(l.name)
+	if err != nil {
+		return nil, err
+	}
+	defer b.Close()
+	data := make([]byte, size)
+	if _, err := io.ReadFull(io.NewSectionReader(b, off, size), data); err != nil {
+		return nil, fmt.Errorf("%q: %w", l.name, err)
+	}
+	return data, nil
+}
+
+func (ls *layers) unpack(n int, off, size int64) (data []byte, err error) {
+	ls.mu.Lock()
+	defer ls.mu.Unlock()
+	defer func() {
+		if err != nil {
+			ls.drop() // its position is not known any more
+			err = fmt.Errorf("%q: %w", ls.list[n].name, err)
+		}
+	}()
+	if ls.blob == nil || ls.cur != n || ls.pos > off {
+		ls.drop()
+		if ls.blob, err = ls.src.open(ls.list[n].name); err != nil {
+			return nil, err
+		}
+		if ls.zr, err = gzip.NewReader(bufio.NewReaderSize(ls.blob, 64<<10)); err != nil {
+			return nil, err
+		}
+		ls.cur, ls.pos = n, 0
+	}
+	r := &againReader{ls: ls}
+	if _, err := io.CopyN(io.Discard, r, off-ls.pos); err != nil {
+		return nil, err
+	}
+	data = make([]byte, size)
+	if _, err := io.ReadFull(r, data); err != nil {
+		return nil, err
+	}
+	return data, nil
+}
+
+// drop closes the compressed layer that is open.
+func (ls *layers) drop() {
+	if ls.blob != nil {
+		_ = ls.blob.Close()
+	}
+	ls.blob, ls.zr = nil, nil
+}
+
+// Close implements hostfs.ImageReader.
+func (ls *layers) Close() error {
+	ls.stop() // a collector that ran out of time may still be reading
+	ls.mu.Lock()
+	defer ls.mu.Unlock()
+	ls.drop()
+	return ls.src.Close()
+}
+
+// againReader unpacks from the open layer, within the bounds of the scan.
+type againReader struct{ ls *layers }
+
+func (r *againReader) Read(p []byte) (int, error) {
+	ls := r.ls
+	if err := ls.ctx.Err(); err != nil {
+		return 0, err
+	}
+	if ls.again >= maxAgain {
+		return 0, fmt.Errorf("more than %d GiB unpacked to read files again: %w", maxAgain>>30, hostfs.ErrImageLimit)
+	}
+	n, err := ls.zr.Read(p)
+	ls.pos += int64(n)
+	ls.again += int64(n)
+	return n, err
 }
 
 // archive is a source in a tar file: its index of entries.
@@ -158,12 +294,19 @@ func (a archive) has(name string) (bool, error) {
 
 func (a archive) read(name string) ([]byte, error) { return readOuter(a.f, a.idx, name) }
 
-func (a archive) open(name string) (io.ReadCloser, error) {
+func (a archive) Close() error { return a.f.Close() }
+
+// section is a layer in the archive, which stays open when the layer is closed.
+type section struct{ *io.SectionReader }
+
+func (section) Close() error { return nil }
+
+func (a archive) open(name string) (blob, error) {
 	_, e, err := resolveOuter(a.idx, name)
 	if err != nil {
 		return nil, err
 	}
-	return io.NopCloser(io.NewSectionReader(a.f, e.off, e.size)), nil
+	return section{io.NewSectionReader(a.f, e.off, e.size)}, nil
 }
 
 // layout is a source in a directory, opened as an os.Root: a name or a link that leads out of it is refused.
@@ -231,7 +374,9 @@ func (l layout) read(name string) ([]byte, error) {
 	return b, nil
 }
 
-func (l layout) open(name string) (io.ReadCloser, error) {
+func (l layout) Close() error { return l.root.Close() }
+
+func (l layout) open(name string) (blob, error) {
 	f, _, err := l.regular(name)
 	if err != nil {
 		return nil, err
@@ -590,12 +735,14 @@ type state struct {
 	ctx     context.Context
 	bytes   int64
 	entries int
+	buf     []byte // for hashing
 }
 
-// countReader bounds the decompressed bytes and stops when the scan is interrupted.
+// countReader bounds the decompressed bytes and stops when the scan is interrupted. pos is how much of the layer was read.
 type countReader struct {
-	r  io.Reader
-	st *state
+	r   io.Reader
+	st  *state
+	pos int64
 }
 
 func (c *countReader) Read(p []byte) (int, error) {
@@ -603,64 +750,69 @@ func (c *countReader) Read(p []byte) (int, error) {
 		return 0, err
 	}
 	n, err := c.r.Read(p)
+	c.pos += int64(n)
 	if c.st.bytes += int64(n); c.st.bytes > maxBytes {
 		return n, fmt.Errorf("more than %d GiB unpacked: %w", maxBytes>>30, hostfs.ErrImageLimit)
 	}
 	return n, err
 }
 
-// applyLayer unpacks one layer into the builder and checks it against its digests.
-func applyLayer(r io.Reader, b *hostfs.ImageBuilder, st *state, wantStored, wantUnpacked string) error {
-	stored, unpacked := sha256.New(), sha256.New()
+// applyLayer unpacks layer n into the builder and checks it against its digests. It reports whether the layer is
+// compressed.
+func applyLayer(r io.Reader, b *hostfs.ImageBuilder, st *state, n int, wantStored, wantUnpacked string) (packed bool, err error) {
+	stored := sha256.New()
+	unpacked := stored // of a layer that is not compressed, they are the same bytes
 	br := bufio.NewReaderSize(io.TeeReader(r, stored), 64<<10)
 	head, _ := br.Peek(8)
-	var dec io.Reader = br
+	u := &countReader{r: br, st: st}
+	var lr io.Reader = u
 	switch kind := compression(head); kind {
 	case "":
 	case "gzip":
 		zr, err := gzip.NewReader(br)
 		if err != nil {
-			return fmt.Errorf("gzip: %w", err)
+			return false, fmt.Errorf("gzip: %w", err)
 		}
 		defer zr.Close()
-		dec = zr
+		packed, unpacked = true, sha256.New()
+		u.r = zr
+		lr = io.TeeReader(u, unpacked)
 	default:
-		return fmt.Errorf("the layer is %s-compressed, which is not supported: save the image with gzip or uncompressed layers", kind)
+		return false, fmt.Errorf("the layer is %s-compressed, which is not supported: save the image with gzip or uncompressed layers", kind)
 	}
-	u := &countReader{r: dec, st: st}
-	tr := tar.NewReader(io.TeeReader(u, unpacked))
+	tr := tar.NewReader(lr)
 	for {
 		hdr, err := tr.Next()
 		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
-			return err
+			return false, err
 		}
 		if st.entries++; st.entries > maxEntries {
-			return fmt.Errorf("more than %d entries: %w", maxEntries, hostfs.ErrImageLimit)
+			return false, fmt.Errorf("more than %d entries: %w", maxEntries, hostfs.ErrImageLimit)
 		}
-		if err := applyEntry(tr, hdr, b); err != nil {
-			return err
+		if err := applyEntry(tr, hdr, b, st, contents{layer: n, off: u.pos, packed: packed}); err != nil {
+			return false, err
 		}
 	}
 	// What follows the end of the archive still counts: it is hashed, and it is bounded.
-	if _, err := io.Copy(io.Discard, io.TeeReader(u, unpacked)); err != nil {
-		return err
+	if _, err := io.Copy(io.Discard, lr); err != nil {
+		return false, err
 	}
 	if _, err := io.Copy(io.Discard, br); err != nil {
-		return err
+		return false, err
 	}
 	if wantStored != "" && hex.EncodeToString(stored.Sum(nil)) != wantStored {
-		return errors.New("the layer does not match its digest")
+		return false, errors.New("the layer does not match its digest")
 	}
 	if wantUnpacked != "" && hex.EncodeToString(unpacked.Sum(nil)) != wantUnpacked {
-		return errors.New("the layer does not match the digest in the image configuration")
+		return false, errors.New("the layer does not match the digest in the image configuration")
 	}
-	return nil
+	return packed, nil
 }
 
-func applyEntry(tr *tar.Reader, hdr *tar.Header, b *hostfs.ImageBuilder) error {
+func applyEntry(tr *tar.Reader, hdr *tar.Header, b *hostfs.ImageBuilder, st *state, at contents) error {
 	if hdr.Typeflag == tar.TypeXGlobalHeader {
 		return nil
 	}
@@ -689,14 +841,8 @@ func applyEntry(tr *tar.Reader, hdr *tar.Header, b *hostfs.ImageBuilder) error {
 		e.Type = hostfs.ImageDir
 	case tar.TypeReg:
 		e.Type, e.Size = hostfs.ImageFile, hdr.Size
-		if e.Keep = hostfs.ImageKeeps(abs, hdr.Size); e.Keep {
-			if !b.Fits(hdr.Size) {
-				return fmt.Errorf("more than %d MiB of file contents: %w", hostfs.MaxImageContent>>20, hostfs.ErrImageLimit)
-			}
-			e.Data = make([]byte, hdr.Size)
-			if _, err := io.ReadFull(tr, e.Data); err != nil {
-				return fmt.Errorf("%q: %w", abs, err)
-			}
+		if err := addContents(tr, hdr, b, st, at, &e); err != nil {
+			return fmt.Errorf("%q: %w", abs, err)
 		}
 	case tar.TypeSymlink:
 		e.Type, e.Target = hostfs.ImageSymlink, hdr.Linkname
@@ -719,4 +865,44 @@ func applyEntry(tr *tar.Reader, hdr *tar.Header, b *hostfs.ImageBuilder) error {
 		e.ModTime = time.Unix(0, 0).UTC()
 	}
 	return b.Add(e)
+}
+
+// contents is where the contents of an entry begin: at offset off of the unpacked layer.
+type contents struct {
+	layer  int
+	off    int64
+	packed bool
+}
+
+// addContents says where the contents of a regular file are, or keeps them (ADR 0027).
+func addContents(tr *tar.Reader, hdr *tar.Header, b *hostfs.ImageBuilder, st *state, at contents, e *hostfs.ImageEntry) error {
+	sparse := isSparse(hdr)
+	switch {
+	case sparse && hdr.Size > hostfs.ImageKeepSize, hdr.Size > maxContents:
+		return nil // reads as too large
+	case sparse && !b.Fits(hdr.Size):
+		return fmt.Errorf("more than %d MiB of contents of sparse files: %w", hostfs.MaxImageContent>>20, hostfs.ErrImageLimit)
+	case sparse, hdr.Size == 0, at.packed && hostfs.ImageReadOften(e.Path, hdr.Size) && b.Fits(hdr.Size):
+		e.Keep, e.Data = true, make([]byte, hdr.Size)
+		_, err := io.ReadFull(tr, e.Data)
+		return err
+	}
+	h := sha256.New()
+	if _, err := io.CopyBuffer(h, tr, st.buf); err != nil {
+		return err
+	}
+	e.Stored = &hostfs.ImageStored{Layer: at.layer, Offset: at.off}
+	h.Sum(e.Stored.Sum[:0])
+	return nil
+}
+
+// isSparse reports whether the layer has only the parts of the file that are not zeros, with a map of them: what the
+// layer has at one place is not its contents. (The older kind, tar.TypeGNUSparse, is not supported at all.)
+func isSparse(hdr *tar.Header) bool {
+	for k := range hdr.PAXRecords {
+		if strings.HasPrefix(k, "GNU.sparse.") {
+			return true
+		}
+	}
+	return false
 }

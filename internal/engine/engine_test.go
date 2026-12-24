@@ -100,6 +100,34 @@ func demoHost() *hostfs.MemFS {
 		AddDir("/etc/cron.d", 0o755, 0, 0)
 }
 
+// goneLayers is the reader of an image whose archive cannot be read any more.
+type goneLayers struct{}
+
+func (goneLayers) ReadLayer(int, int64, int64) ([]byte, error) {
+	return nil, errors.New("the archive is gone")
+}
+func (goneLayers) Close() error { return nil }
+
+// A collector may take a file that it cannot read for one that says nothing. When a file of an image could not be read from
+// its archive, no result comes out, so nothing passes because of it.
+func TestScanIsRefusedWhenAnImageCannotBeReadAgain(t *testing.T) {
+	b := hostfs.NewImageBuilder()
+	b.BeginLayer()
+	for _, e := range []hostfs.ImageEntry{
+		{Path: "/etc/os-release", Type: hostfs.ImageFile, Perm: 0o644, Size: 10, Keep: true, Data: []byte("ID=debian\n")},
+		{Path: "/etc/passwd", Type: hostfs.ImageFile, Perm: 0o644, Size: 10, Stored: &hostfs.ImageStored{}},
+	} {
+		if err := b.Add(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := hostfs.NewImageHost(b.Finish(goneLayers{}), "app:1")
+	res, err := newDemoEngine(t, demoSvc()).Scan(context.Background(), h, Options{Profile: "demo-1"})
+	if res != nil || err == nil || !strings.Contains(err.Error(), "the archive is gone") {
+		t.Errorf("result %v, err = %v", res != nil, err)
+	}
+}
+
 func demoSvc() *fakeCollector {
 	return &fakeCollector{name: "svc", access: AccessFilesystem, complete: true, facts: &svcFacts{
 		Present: true,

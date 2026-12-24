@@ -1,6 +1,6 @@
 # 0011. Scanning container images from a tar
 
-- Status: Accepted
+- Status: Accepted (the contents kept in memory and their limit: amended by [0027](0027-image-contents-read-on-demand.md))
 - Date: 2026-11-07
 
 ## Context
