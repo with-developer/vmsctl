@@ -1,4 +1,4 @@
-<!-- translated from docs/stig.md @ 617f944 -->
+<!-- translated from docs/stig.md @ dc38488 -->
 # DISA STIG 프로파일 (Ubuntu 22.04)
 
 `stig-ubuntu2204`는 미 국방부가 DISA를 통해 공개하는
@@ -59,8 +59,13 @@ vmsctl이 직접 짧게 쓴 것입니다. 연결은 [ComplianceAsCode](https://g
 실행하는 pam_unix 줄을 읽습니다. 그 줄의 마지막 해시 옵션이 `sha512`여야 하고(같은 줄 뒤쪽에 `yescrypt`가 있으면 pam_unix는 그것을 쓰지만
 STIG의 `grep`은 `sha512`를 찾아냅니다), 그 줄에 `rounds=`가 100000 이상으로 있어야 합니다. STIG의 점검처럼 그 줄을 읽으므로, pam_unix가
 login.defs의 `SHA_CRYPT_MAX_ROUNDS`에서 가져올 반복 횟수는 인정하지 않습니다. 스택에서 둘 다 실행되는 pam_unix 줄이 서로 다른 옵션을 가지면
-결과는 `ERROR`입니다. 감사 규칙은 실행 중인 커널이 아니라 호스트가 부팅할 때 불러오는 파일(`/etc/audit/rules.d/*.rules`, 없으면 `/etc/audit/audit.rules`)에서
-읽습니다. 부팅한 뒤 `auditctl`로 추가한 규칙은 보이지 않고, vmsctl이 읽을 수 없는 줄이 있으면 결과는 `ERROR`이며 통과로 처리하지 않습니다.
+결과는 `ERROR`입니다. 감사 규칙은 실행 중인 커널이 아니라 호스트가 부팅할 때 불러오는 파일에서 읽습니다. 부팅한 뒤 `auditctl`로 추가한 규칙은 보이지 않고,
+vmsctl이 읽을 수 없는 줄이 있으면 결과는 `ERROR`이며 통과로 처리하지 않습니다. 읽는 파일은 `/etc/audit/rules.d/*.rules`이고,
+`auditd.service`가 시작할 때 실행하는 `augenrules --load`와 같은 방식으로 합칩니다(어느 파일에 있든 `-D`는 맨 앞, 마지막 `-e`는 맨 뒤).
+`/etc/audit/audit.rules`에만 있는 규칙은 rules.d가 없거나 유닛이 augenrules 대신 `auditctl -R`을 실행할 때만 인정합니다. 규칙과 상관없이
+실패로 보는 경우는 `auditd.service`가 활성화되어 있지 않거나 마스크되었거나 없을 때, 커널이 `audit=0`으로 실행 중일 때, 파일에 `-e 0`이나
+`-a task,never`가 있을 때입니다. 유닛이 다른 방식으로 규칙을 불러오거나 바꾸면 결과는 `ERROR`입니다. `arch=b32`나 `arch=b64`가 있는 규칙은 둘 다
+있어야 인정합니다. STIG가 명령과 파일에 대해 정한 규칙에는 `arch`가 없고, 그런 규칙은 양쪽 모두에 적용됩니다.
 명령 규칙은 STIG가 정한 형태(`-a always,exit -F path=... -F perm=x -F auid>=1000 -F auid!=unset`)일 때만 인정하고, 경로도 STIG의
 경로(`/usr/bin/su`가 아니라 `/bin/su`)여야 합니다. 사용자, 종료 코드, 성공 여부 같은 다른 필터로 범위가 좁아진 규칙은 인정하지 않고, 경로에
 대한 `never` 규칙이 있으면 그 경로를 빼며, 경로를 지정하지 않는 `never` 규칙이 있으면 결과는 `ERROR`입니다. 디렉터리에 건 규칙은 그

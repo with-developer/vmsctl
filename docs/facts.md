@@ -45,15 +45,19 @@ Accounts are the `accounts` facts: /etc/passwd and /etc/group.
 ## `audit`
 
 Audit are the `audit` facts: what the audit rules that the host loads at boot audit, read from the files, not from the running
-kernel (a rule added with auditctl since boot is not seen; see the `services` facts for whether auditd starts). The files are
-/etc/audit/rules.d/*.rules in name order, which is what augenrules merges into /etc/audit/audit.rules; /etc/audit/audit.rules
-itself when there is no rules.d file. A rule counts only when it audits every event for its path: a rule narrowed by another
-filter (a user, an exit code, success) is left out, and a "never" rule for a path removes the path. A line that cannot be read
-makes the facts incomplete.
+kernel (a rule added with auditctl since boot, or a file that augenrules has not merged yet, makes no difference). auditd.service
+(with audit-rules.service, where there is one) loads them: with augenrules --load, which makes /etc/audit/audit.rules from
+/etc/audit/rules.d/*.rules first (a -D of any file comes first, and the last -e last; a rule that is only in audit.rules is
+lost), or with auditctl -R, which reads audit.rules as it is. Without /etc/audit/rules.d, audit.rules is read as it is too; without
+systemd, also when rules.d has no file, and whether anything loads the rules at all is not looked at. A rule counts only when it audits every event for its path: a rule narrowed by another
+filter (a user, an exit code, success) is left out, one for 64-bit programs (arch=b64) needs one for 32-bit programs (arch=b32)
+beside it, and a "never" rule for a path removes the path. A line that cannot be read makes the facts incomplete, and so does a
+unit that loads the rules in a way that is not known.
 
 | Path | Type | |
 |---|---|---|
-| `audit.present` | bool | Present is true when a rules file exists. |
+| `audit.present` | bool | Present is true when a rules file exists that the host loads. |
+| `audit.problem` | string | Problem says why nothing is recorded, whatever the rules are: auditd.service is not enabled, masked or missing, the kernel runs with audit=0, or a rules file has "-e 0" or "-a task,never". It is "" when nothing prevents it. When it is about the units or the kernel, the rules are not read. |
 | `audit.paths` | map of object | Paths holds, for every path that a watch (-w) or an always,exit rule with path= or dir= and perm= audits, the permissions it audits (the union over the rules, in the order r, w, a, x: "wa", "x"), whoever the user is. A directory has no trailing "/". A rule on a directory is stored under the directory, not under the files in it. |
 | `audit.paths{}.perms` | string |  |
 | `audit.paths{}.source` | string | Source is the file and line of the first rule that audits it. |

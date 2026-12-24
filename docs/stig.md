@@ -59,9 +59,13 @@ pass it; and `accounts.password-max-age` also fails a value of 0 or less. `UBTU-
 actually runs, in /etc/pam.d/common-password: `sha512` must be its last hashing option (a later `yescrypt` on the same line wins in pam_unix,
 though the STIG's `grep` would still see `sha512`), and `rounds=` must be on it, 100000 or more: like the STIG's check, it reads the line, so
 rounds that pam_unix would take from `SHA_CRYPT_MAX_ROUNDS` in login.defs do not count. Two pam_unix lines in the stack that both run with
-different options make the result `ERROR`. The audit rules are read from the files that the host loads at boot (`/etc/audit/rules.d/*.rules`, or `/etc/audit/audit.rules` without them),
-not from the running kernel: a rule added with `auditctl` since boot is not seen, and a line that vmsctl cannot read makes the result `ERROR`,
-never a pass. A command rule counts only in the form the STIG gives (`-a always,exit -F path=... -F perm=x -F auid>=1000 -F auid!=unset`); the
+different options make the result `ERROR`. The audit rules are read from the files that the host loads at boot, not from the running kernel: a rule added with `auditctl` since boot is
+not seen, and a line that vmsctl cannot read makes the result `ERROR`, never a pass. The files are `/etc/audit/rules.d/*.rules`, put together
+as `augenrules --load` does it when `auditd.service` starts (a `-D` in any of them comes first, and the last `-e` last); a rule that is only
+in `/etc/audit/audit.rules` counts when there is no rules.d, or when the unit runs `auditctl -R` in place of augenrules. The controls fail,
+whatever the rules are, when `auditd.service` is not enabled, masked or missing, when the kernel runs with `audit=0`, and when a file has
+`-e 0` or `-a task,never`; a unit that loads or changes the rules in another way makes the result `ERROR`. A rule with `arch=b32` or `arch=b64` counts
+only when both are there; the STIG's own rules for commands and files have no `arch`, which covers both. A command rule counts only in the form the STIG gives (`-a always,exit -F path=... -F perm=x -F auid>=1000 -F auid!=unset`); the
 path must be the STIG's own (`/bin/su`, not `/usr/bin/su`). A rule narrowed by another filter (a user, an exit code, success) does not count, a
 `never` rule for a path removes it, and a `never` rule that names no path makes the result `ERROR`; a rule on a directory counts for the directory
 only. More controls come as the checks they need exist (the audit rules for system

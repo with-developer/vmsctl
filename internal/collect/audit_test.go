@@ -20,17 +20,21 @@ func auditOf(t *testing.T, m *hostfs.MemFS) (*Audit, bool, []string) {
 
 func rulesFS(files map[string]string) *hostfs.MemFS {
 	m := hostfs.NewMemFS().AddDir("/etc", 0o755, 0, 0).AddDir("/etc/audit", 0o750, 0, 0).AddDir("/etc/audit/rules.d", 0o750, 0, 0)
+	m.AddSymlink("/usr/bin/awk", "gawk")
 	for name, content := range files {
 		m.AddFile(name, content, 0o640, 0, 0)
 	}
 	return m
 }
 
-// The rules file that the auditd package of Ubuntu 22.04 installs sets how the audit system runs and audits nothing.
-func TestAuditDefaultRulesOfUbuntu(t *testing.T) {
-	a, complete, skipped := auditOf(t, fixtureFS(t, "audit/ubuntu-22.04"))
-	if !complete || !a.Present || len(a.Paths) != 0 {
-		t.Errorf("complete %v %v, %+v", complete, skipped, a)
+// The rules file that the packages of the distributions install sets how the audit system runs and audits nothing, and their units load
+// it.
+func TestAuditDefaultRulesOfThePackages(t *testing.T) {
+	for _, name := range auditPackages {
+		a, complete, skipped := auditOf(t, auditdFS(t, name, nil))
+		if !complete || !a.Present || a.Problem != "" || len(a.Paths) != 0 {
+			t.Errorf("%s: complete %v %v, %+v", name, complete, skipped, a)
+		}
 	}
 }
 
@@ -79,12 +83,23 @@ func TestAuditRuleForms(t *testing.T) {
 		{"narrowed to one user", "-a always,exit -F path=/etc/x -F perm=wa -F auid=1000\n", "/etc/x", "", false},
 		{"narrowed to a uid", "-a always,exit -F path=/usr/bin/z -F perm=x -F auid>=1000 -F auid!=unset -F uid=0\n", "/usr/bin/z", "", false},
 		{"narrowed to a failure", "-a always,exit -F path=/etc/x -F perm=wa -F success=0\n", "/etc/x", "", false},
-		{"an architecture does not narrow", "-a always,exit -F arch=b64 -F path=/etc/x -F perm=wa\n", "/etc/x", "wa", false},
+		{"b32 alone leaves 64-bit programs out", "-a always,exit -F arch=b32 -F path=/usr/bin/z -F perm=x -F auid>=1000 -F auid!=unset\n", "/usr/bin/z", "", false},
+		{"b64 alone leaves 32-bit programs out", "-a always,exit -F arch=b64 -F path=/etc/x -F perm=wa\n", "/etc/x", "", false},
+		{"b32 and b64 are all programs", "-a always,exit -F arch=b32 -F path=/usr/bin/z -F perm=x -F auid>=1000 -F auid!=unset\n-a always,exit -F arch=b64 -F path=/usr/bin/z -F perm=x -F auid>=1000 -F auid!=unset\n", "/usr/bin/z", "x", true},
+		{"b32 and b64 for other permissions", "-a always,exit -F arch=b32 -F path=/etc/x -F perm=wa\n-a always,exit -F arch=b64 -F path=/etc/x -F perm=rw\n", "/etc/x", "w", false},
+		{"b32 for logged-in users and b64 for all", "-a always,exit -F arch=b32 -F path=/usr/bin/z -F perm=x -F auid>=1000 -F auid!=unset\n-a always,exit -F arch=b64 -F path=/usr/bin/z -F perm=x\n", "/usr/bin/z", "x", false},
+		{"a watch covers what an arch leaves out", "-a always,exit -F arch=b32 -F path=/etc/x -F perm=wa\n-w /etc/x -p wa\n", "/etc/x", "wa", false},
+		{"-F key= is -k", "-a always,exit -F path=/usr/bin/z -F perm=x -F auid>=1000 -F auid!=unset -F key=privileged\n", "/usr/bin/z", "x", true},
+		{"a never rule for the directory above removes it", "-a never,exit -F dir=/etc/\n-w /etc/a/x -p wa\n", "/etc/a/x", "", false},
+		{"a never rule for the path of the directory above does not", "-a never,exit -F path=/etc\n-w /etc/x -p wa\n", "/etc/x", "wa", false},
+		{"an exclude rule for one harmless kind of message", "-a always,exclude -F msgtype=CWD\n-w /etc/x -p wa\n", "/etc/x", "wa", false},
+		{"never rules for pseudo-filesystems, of the package's examples", "-a never,filesystem -F fstype=tracefs\n-a never,filesystem -F fstype=debugfs\n-w /etc/x -p wa\n", "/etc/x", "wa", false},
+		{"-e 2 comes last", "-e 2\n-w /etc/x -p wa\n", "/etc/x", "wa", false},
 		{"a never rule for the path after it removes it", "-w /etc/x -p wa\n-a never,exit -F path=/etc/x\n", "/etc/x", "", false},
 		{"a never rule for the path before it removes it too", "-a never,exit -F path=/etc/x\n-w /etc/x -p wa\n", "/etc/x", "", false},
 		{"a never rule for another path leaves it", "-w /etc/x -p wa\n-a never,exit -F path=/etc/y\n", "/etc/x", "wa", false},
 		{"a comment is not a rule", "# -w /etc/x -p wa\n", "/etc/x", "", false},
-		{"-D deletes what came before", "-w /etc/x -p wa\n-D\n", "/etc/x", "", false},
+		{"-D comes first wherever it is", "-w /etc/x -p wa\n-D\n", "/etc/x", "wa", false},
 		{"what follows -D counts", "-D\n-w /etc/x -p wa\n", "/etc/x", "wa", false},
 	} {
 		a, complete, skipped := auditOf(t, rulesFS(map[string]string{"/etc/audit/rules.d/a.rules": tc.rules}))
@@ -100,16 +115,17 @@ func TestAuditRuleForms(t *testing.T) {
 	}
 }
 
-// Rules files are read in name order, and audit.rules only when there is no .rules file in rules.d; -D of a later file deletes
-// the rules of an earlier one, as the loader does.
+// Every .rules file counts, and audit.rules only when there is no .rules file in rules.d; -D of a later file deletes nothing of an
+// earlier one, as augenrules puts it first.
 func TestAuditFilesAndOrder(t *testing.T) {
 	a, _, _ := auditOf(t, rulesFS(map[string]string{
 		"/etc/audit/rules.d/10-a.rules": "-w /etc/a -p wa\n",
 		"/etc/audit/rules.d/99-b.rules": "-D\n-w /etc/b -p wa\n",
 		"/etc/audit/rules.d/notes.txt":  "-w /etc/c -p wa\n",
+		"/etc/audit/rules.d/.x.rules":   "-w /etc/c -p wa\n",
 		"/etc/audit/audit.rules":        "-w /etc/d -p wa\n",
 	}))
-	if _, ok := a.Paths["/etc/a"]; ok || a.Paths["/etc/b"].Perms != "wa" || len(a.Paths) != 1 {
+	if a.Paths["/etc/a"].Perms != "wa" || a.Paths["/etc/b"].Source != "/etc/audit/rules.d/99-b.rules:2" || len(a.Paths) != 2 {
 		t.Errorf("paths = %+v", a.Paths)
 	}
 	a, _, _ = auditOf(t, rulesFS(map[string]string{"/etc/audit/audit.rules": "-w /etc/d -p wa\n"}))
@@ -138,6 +154,18 @@ func TestAuditUnreadableLinesMakeTheFactsIncomplete(t *testing.T) {
 		"a permission twice":                 "-w /etc/x -p ww\n",
 		"a bad perm=":                        "-a always,exit -F path=/etc/x -F perm=z\n",
 		"a rule inside a rule":               "-w /etc/x -a always,exit\n",
+		"a rule for a machine by name":       "-a always,exit -F arch=x86_64 -F path=/etc/x -F perm=wa\n",
+		"an arch after the system calls":     "-a always,exit -S all -F arch=b64 -F path=/etc/x -F perm=wa\n",
+		"an arch for a watch":                "-w /etc/x -p wa -F arch=b64\n",
+		"a never rule for some tasks":        "-a task,never -F uid=1000\n",
+		"an exclude rule for a user":         "-a always,exclude -F auid=1000\n",
+		"an exclude rule for the records":    "-a always,exclude -F msgtype=PATH\n",
+		"an exclude rule for a range":        "-a always,exclude -F msgtype>=1300\n",
+		"a never rule for a filesystem":      "-a never,filesystem -F fstype=0xEF53\n",
+		"a bad -e":                           "-e 3\n",
+		"a tab between the words":            "-w /etc/x\t-p wa\n",
+		"a no-break space between the words": "-w /etc/x\u00a0-p wa -p\n",
+		"a carriage return":                  "-w /etc/x -p wa\r\n",
 		"spaces inside a field":              "-a always,exit -F path=/usr/bin/z -F perm=x -F auid >= 1000\n",
 	} {
 		a, complete, skipped := auditOf(t, rulesFS(map[string]string{"/etc/audit/rules.d/a.rules": rules}))
