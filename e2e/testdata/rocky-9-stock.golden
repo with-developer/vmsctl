@@ -309,17 +309,21 @@ U-49 NOT_APPLICABLE
 U-50 NOT_APPLICABLE
   services.bind-restrict-transfer NOT_APPLICABLE: applies is false: bind.present && (bind.started || services.started.exists(s, s.service in ["named", "bind", "bind9", "named-chroot"] || s.program.matches("/named$")))
     - bind.present = false
+    - bind.started = false
     - services.started = []
   services.review-dns-other NOT_APPLICABLE: applies is false: services.started.exists(s, s.service in ["pdns", "pdns-server", "knot", "nsd"] || s.program.matches("/(pdns_server|knotd|nsd)$")) || (!bind.present && (bind.started || services.started.exists(s, s.service in ["named", "bind", "bind9", "named-chroot"] || s.program.matches("/named$"))))
     - bind.present = false
+    - bind.started = false
     - services.started = []
 
 U-51 NOT_APPLICABLE
   services.bind-restrict-update NOT_APPLICABLE: applies is false: bind.present && (bind.started || services.started.exists(s, s.service in ["named", "bind", "bind9", "named-chroot"] || s.program.matches("/named$")))
     - bind.present = false
+    - bind.started = false
     - services.started = []
   services.review-dns-other NOT_APPLICABLE: applies is false: services.started.exists(s, s.service in ["pdns", "pdns-server", "knot", "nsd"] || s.program.matches("/(pdns_server|knotd|nsd)$")) || (!bind.present && (bind.started || services.started.exists(s, s.service in ["named", "bind", "bind9", "named-chroot"] || s.program.matches("/named$"))))
     - bind.present = false
+    - bind.started = false
     - services.started = []
 
 U-52 PASS
