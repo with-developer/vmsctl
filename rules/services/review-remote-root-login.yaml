@@ -35,7 +35,7 @@ manual:
     그 서비스로 root가 로그인할 수 없는지 확인하세요(그 모듈이 있는 곳에서는 auth 스택의 pam_securetty와 /etc/securetty에 pts/N 줄이
     없는 것). 더 좋은 방법은 서비스를 끄는 것입니다.
   show: >-
-    services.started.filter(s, s.service in ["telnet", "telnetd", "rlogin", "rlogind", "krlogind", "ktelnet", "ktelnetd"] || (s.service == "login" && s.kind in ["inetd", "xinetd"]) || s.program.matches("/((in\\.)?(telnetd|rlogind)|k(telnetd|rlogind))$")).map(s, s.name + " (" + s.kind + ") at " + s.source)
+    services.started.filter(s, s.service in ["telnet", "telnetd", "rlogin", "rlogind", "krlogind", "ktelnet", "ktelnetd"] || (s.service == "login" && s.kind in ["inetd", "xinetd"]) || s.program.matches("/((in\\.)?(telnetd|rlogind)|k(telnetd|rlogind))$")).map(s, s.name + " (" + s.kind + (s.program != "" ? ", " + s.program : "") + ") at " + s.source)
 tests:
   - name: not started
     facts:

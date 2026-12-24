@@ -56,7 +56,7 @@ type Services struct {
 	// port (kind "listening": FTP, telnet, TFTP, finger, SNMP, the r-services,
 	// talk, echo, discard, daytime and chargen), whatever program has the port;
 	// only rsyslogd, syslog-ng and sshd are known to be another service. On the
-	// loopback interface only the service's own programs count. It is partial
+	// loopback interface a program that is seen has to be the service's own. It is partial
 	// when the active units or the sockets are unknown.
 	Started []StartedService `json:"started"`
 }

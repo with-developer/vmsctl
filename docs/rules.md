@@ -469,7 +469,7 @@ SELinux: /etc/selinux/config sets SELINUX=enforcing (permissive only logs what t
 
 The finger service is not started (finger 서비스 미사용) — severity high, lists what violates it.
 
-Lists the ways the finger service (fingerd, cfingerd) is started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (tcp 79) that none of these starts is listed too, whatever program it is (on the loopback interface only the service's own programs). An image or a mounted root cannot show that.
+Lists the ways the finger service (fingerd, cfingerd) is started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (tcp 79) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. An image or a mounted root cannot show listeners.
 
 **Why.** finger tells anyone on the network who your users are and when they log in.
 
@@ -499,7 +499,7 @@ Lists the ways CUPS (cupsd, cups-browsed) and Avahi (avahi-daemon) are started: 
 
 The r-services are not started (r 계열 서비스 미사용) — severity high, lists what violates it.
 
-Lists the ways rsh, rlogin and rexec (inetd's shell, login and exec services, or their units) are started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (tcp 512, 513, 514) that none of these starts is listed too, whatever program it is (on the loopback interface only the service's own programs). For rsh, rsyslogd and syslog-ng, which receive logs on tcp 514, do not count. An image or a mounted root cannot show that.
+Lists the ways rsh, rlogin and rexec (inetd's shell, login and exec services, or their units) are started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (tcp 512, 513, 514) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. rsyslogd and syslog-ng, which receive logs on tcp 514, do not count when they are seen, so run the scan as root on a log server. An image or a mounted root cannot show listeners.
 
 **Why.** The r-services send passwords in clear text and trust hosts by address.
 
@@ -509,7 +509,7 @@ Lists the ways rsh, rlogin and rexec (inetd's shell, login and exec services, or
 
 Telnet is not started (텔넷 서비스 미사용) — severity medium, lists what violates it.
 
-Lists the ways the telnet service is started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (tcp 23) that none of these starts is listed too, whatever program it is (on the loopback interface only the service's own programs). An image or a mounted root cannot show that.
+Lists the ways the telnet service is started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (tcp 23) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. An image or a mounted root cannot show listeners.
 
 **Why.** Telnet sends passwords and sessions in clear text.
 
@@ -519,7 +519,7 @@ Lists the ways the telnet service is started: enabled units, units running now, 
 
 tftp and talk are not started (tftp, talk 서비스 미사용) — severity high, lists what violates it.
 
-Lists the ways the tftp, talk and ntalk services are started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (udp 69, 517, 518) that none of these starts is listed too, whatever program it is (on the loopback interface only the service's own programs). An image or a mounted root cannot show that.
+Lists the ways the tftp, talk and ntalk services are started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (udp 69, 517, 518) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. An image or a mounted root cannot show listeners.
 
 **Why.** tftp serves files without authentication; talk is an old, unneeded chat service.
 
@@ -1545,7 +1545,7 @@ Lists the ways the automounter (autofs) is started: enabled units, units running
 
 Services that amplify traffic are not started (트래픽을 증폭하는 서비스 미사용) — severity high, lists what violates it.
 
-Lists the ways the echo, discard, daytime and chargen services are started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name. On a running system, a listener on the port (7, 9, 13, 19) that none of these starts is listed too, whatever program it is (on the loopback interface only the service's own programs). An image or a mounted root cannot show that.
+Lists the ways the echo, discard, daytime and chargen services are started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name. On a running system, a listener on the port (7, 9, 13, 19) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. An image or a mounted root cannot show listeners.
 
 **Why.** These test services answer anyone, so attackers can bounce and amplify traffic through them.
 
@@ -1555,7 +1555,7 @@ Lists the ways the echo, discard, daytime and chargen services are started: enab
 
 The finger service is not started (finger 서비스 미사용) — severity high, lists what violates it.
 
-Lists the ways the finger service (fingerd, cfingerd) is started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (tcp 79) that none of these starts is listed too, whatever program it is (on the loopback interface only the service's own programs). An image or a mounted root cannot show that.
+Lists the ways the finger service (fingerd, cfingerd) is started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (tcp 79) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. An image or a mounted root cannot show listeners.
 
 **Why.** finger tells anyone on the network who your users are and when they log in.
 
@@ -1585,7 +1585,7 @@ Lists the ways the NIS server and client daemons (ypserv, ypbind, yppasswdd, ypx
 
 The r-services are not started (r 계열 서비스 미사용) — severity high, lists what violates it.
 
-Lists the ways rsh, rlogin and rexec (inetd's shell, login and exec services, or their units) are started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (tcp 512, 513, 514) that none of these starts is listed too, whatever program it is (on the loopback interface only the service's own programs). For rsh, rsyslogd and syslog-ng, which receive logs on tcp 514, do not count. An image or a mounted root cannot show that.
+Lists the ways rsh, rlogin and rexec (inetd's shell, login and exec services, or their units) are started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (tcp 512, 513, 514) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. rsyslogd and syslog-ng, which receive logs on tcp 514, do not count when they are seen, so run the scan as root on a log server. An image or a mounted root cannot show listeners.
 
 **Why.** The r-services send passwords in clear text and trust hosts by address.
 
@@ -1605,7 +1605,7 @@ Lists the ways legacy RPC services (rusersd, rwalld, sprayd, rstatd, rexd, the C
 
 SNMP is not started unless needed (필요하지 않으면 SNMP 서비스를 시작하지 않음) — severity medium, lists what violates it.
 
-Lists the ways the SNMP agent (snmpd) is started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (161) that none of these starts is listed too, whatever program it is (on the loopback interface only the service's own programs). An image or a mounted root cannot show that.
+Lists the ways the SNMP agent (snmpd) is started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (161) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. An image or a mounted root cannot show listeners.
 
 **Why.** An SNMP agent exposes system details and, misconfigured, lets others change settings.
 
@@ -1615,7 +1615,7 @@ Lists the ways the SNMP agent (snmpd) is started: enabled units, units running n
 
 Telnet is not started (텔넷 서비스 미사용) — severity medium, lists what violates it.
 
-Lists the ways the telnet service is started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (tcp 23) that none of these starts is listed too, whatever program it is (on the loopback interface only the service's own programs). An image or a mounted root cannot show that.
+Lists the ways the telnet service is started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (tcp 23) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. An image or a mounted root cannot show listeners.
 
 **Why.** Telnet sends passwords and sessions in clear text.
 
@@ -1625,7 +1625,7 @@ Lists the ways the telnet service is started: enabled units, units running now, 
 
 tftp and talk are not started (tftp, talk 서비스 미사용) — severity high, lists what violates it.
 
-Lists the ways the tftp, talk and ntalk services are started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (udp 69, 517, 518) that none of these starts is listed too, whatever program it is (on the loopback interface only the service's own programs). An image or a mounted root cannot show that.
+Lists the ways the tftp, talk and ntalk services are started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (udp 69, 517, 518) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. An image or a mounted root cannot show listeners.
 
 **Why.** tftp serves files without authentication; talk is an old, unneeded chat service.
 
@@ -1765,7 +1765,7 @@ Shows what the host has for applying updates: the release and whether it is in t
 
 Review the SNMP agent (SNMP 에이전트 설정 검토) — severity high, a review (`MANUAL`).
 
-Applies when an SNMP agent is started but no configuration of it was found (it may take it from elsewhere); then shows how it was started, for a review of its configuration. When there is one, services.snmp-v3-only, services.snmp-community-strong and services.snmp-access-restricted decide. Not applicable otherwise.
+Applies when an SNMP agent is started but no configuration of it was found (it may take it from elsewhere); then shows how it was started, for a review of its configuration. When there is one, services.snmp-v3-only, services.snmp-community-strong and services.snmp-access-restricted decide. Not applicable otherwise. On a running system, a listener on port 161 that nothing else starts counts as an SNMP agent, whatever program it is.
 
 **Why.** SNMP v1/v2c communities travel in clear text and default ones are the first thing scanners try.
 

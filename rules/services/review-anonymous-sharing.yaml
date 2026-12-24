@@ -34,7 +34,7 @@ manual:
     나열된 서비스가 익명 접근을 허용하지 않는지 확인하세요. vsftpd는 `anonymous_enable=NO`, NFS는 아는 호스트만 허용하고 root_squash를
     쓰기, Samba는 게스트 접근 금지입니다.
   show: >-
-    services.started.filter(s, s.service in ["vsftpd", "proftpd", "pure-ftpd", "ftp", "ftpd", "nfs-server", "nfs-kernel-server", "nfs", "smb", "smbd", "samba"] || s.program.matches("/(vsftpd|proftpd|pure-ftpd|(in\\.)?ftpd|rpc\\.nfsd|smbd)$")).map(s, s.name + " (" + s.kind + ") at " + s.source)
+    services.started.filter(s, s.service in ["vsftpd", "proftpd", "pure-ftpd", "ftp", "ftpd", "nfs-server", "nfs-kernel-server", "nfs", "smb", "smbd", "samba"] || s.program.matches("/(vsftpd|proftpd|pure-ftpd|(in\\.)?ftpd|rpc\\.nfsd|smbd)$")).map(s, s.name + " (" + s.kind + (s.program != "" ? ", " + s.program : "") + ") at " + s.source)
 tests:
   - name: not started
     facts:

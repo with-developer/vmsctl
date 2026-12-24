@@ -140,13 +140,13 @@ Now `services.started` itself has these services, with the kind `listening`, so 
 - **Any program on the port counts**, because busybox, socat or a container's proxy can serve telnet as well as telnetd. The
   entry names the program, so that a reader can tell, and waive the check if it is another service. Three programs
   are known to be one, when their file is root's: rsyslogd and syslog-ng, which receive logs on tcp 514, and sshd.
-- **On the loopback interface only the service's own programs count.** Such a listener is not reachable from the network, and
-  any user's program may be behind a tunnel or a test there. The service's own program does count, as a unit that
-  starts it does, whatever address it listens on.
+- **On the loopback interface another program than the service's own does not count.** Such a listener is not reachable
+  from the network, and any user's program may be behind a tunnel or a test there. The service's own program does count,
+  as a unit that starts it does, whatever address it listens on.
 - A listener is left out when a unit, script or inetd entry already starts the service, unless its owner is seen and is
   neither the service's own program nor systemd or inetd.
 - The owner comes from `/proc/<pid>/fd` and `/proc/<pid>/exe`, which are read only when one of these ports has a listener.
-  Without root the owner is not seen, and the entry has no program: it still counts, except on the loopback interface.
+  Without root the owner is not seen, and the entry has no program and counts on every address, so a log server on tcp 514 has to be scanned as root.
 - When the sockets of a running host cannot be read (another network namespace, no `/proc/net`), `services.started` is
   partial, so that these checks cannot pass. Without root vmsctl cannot compare its namespace with that of process 1; it
   then uses the sockets that it sees, because it is almost always the same one and every service check would be `ERROR` otherwise.

@@ -1,6 +1,7 @@
 package collect
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -51,8 +52,8 @@ var superServers = []string{"systemd", "init", "inetd", "inetutils-inetd", "xine
 
 // listeners adds to the started services those that nothing starts but that
 // listen on their port: started by hand, by rc.local or by cron. On the loopback
-// interface, where a program of any user's may have the port, the program has to
-// be one of the service's own.
+// interface, where a program of any user's may have the port, a program that is
+// seen has to be one of the service's own.
 func listeners(ctx context.Context, h *hostfs.Host, started []StartedService) ([]StartedService, error) {
 	f, err := socketsCollector{}.Collect(ctx, h)
 	if err != nil {
@@ -62,14 +63,10 @@ func listeners(ctx context.Context, h *hostfs.Host, started []StartedService) ([
 		return started, errors.New("services that listen without a unit are not seen: " + strings.Join(f.Skipped, "; "))
 	}
 	var sockets []Socket
-	var ports []servicePort         // of each socket
 	owners := map[string][]string{} // programs, by the inode of the socket
 	for _, s := range f.Value.(*Sockets).Listening {
-		i := slices.IndexFunc(servicePorts, func(p servicePort) bool {
-			return p.port == s.Port && (p.protocol == "" || p.protocol == s.Protocol)
-		})
-		if i >= 0 {
-			sockets, ports = append(sockets, s), append(ports, servicePorts[i])
+		if _, ok := portOf(s); ok {
+			sockets = append(sockets, s)
 			owners[s.inode] = nil
 		}
 	}
@@ -77,37 +74,70 @@ func listeners(ctx context.Context, h *hostfs.Host, started []StartedService) ([
 		return started, nil
 	}
 	socketOwners(ctx, h.FS, owners)
-	for i, s := range sockets {
-		p, owned := ports[i], owners[s.inode]
-		program := ""
+	// The order of the kernel's table changes; what is reported should not.
+	slices.SortStableFunc(sockets, func(a, b Socket) int {
+		return cmp.Or(loopbackLast(a, b), cmp.Compare(a.Port, b.Port), cmp.Compare(a.Protocol, b.Protocol), cmp.Compare(a.Address, b.Address))
+	})
+	for _, s := range sockets {
+		p, _ := portOf(s)
+		owned := owners[s.inode]
+		// systemd or inetd, which can share the socket with the service.
+		super := slices.IndexFunc(owned, func(o string) bool { return slices.Contains(superServers, path.Base(o)) })
 		own := slices.IndexFunc(owned, func(o string) bool { return slices.Contains(p.programs, daemonName(o)) })
+		service, program := p.service, ""
 		switch {
 		case own >= 0:
 			program = owned[own]
-			p.service, p.names, p.programs = daemonName(program), []string{daemonName(program)}, []string{daemonName(program)}
-		case s.Loopback || slices.ContainsFunc(owned, func(o string) bool { return otherServer(h.FS, o) }):
+			service = daemonName(program)
+		case slices.ContainsFunc(owned, func(o string) bool { return otherServer(h.FS, o) }), s.Loopback && len(owned) > 0:
 			continue
 		case len(owned) > 0:
-			program = owned[len(owned)-1] // systemd or inetd, which can share it with the service, comes first
-		}
-		// It is the service that something starts, unless another program
-		// has the port.
-		same := own >= 0 || program == "" || slices.Contains(superServers, path.Base(program))
-		if slices.ContainsFunc(started, func(o StartedService) bool {
-			if o.Kind == "listening" { // on another address
-				return o.Service == p.service && o.Program == program
+			program = owned[0]
+			if other := slices.IndexFunc(owned, func(o string) bool { return !slices.Contains(superServers, path.Base(o)) }); other >= 0 {
+				program = owned[other]
 			}
-			return same && (slices.Contains(p.names, o.Service) || slices.Contains(p.programs, daemonName(o.Program)))
+		}
+		if slices.ContainsFunc(started, func(o StartedService) bool {
+			switch of := daemonName(o.Program); {
+			case o.Kind == "listening": // on another address
+				return o.Service == service && o.Program == program
+			case own >= 0:
+				// Of another server of the same kind this one is not a part.
+				return service == o.Service || service == of || o.Program == "" && slices.Contains(p.names, o.Service) && !slices.Contains(p.programs, o.Service)
+			default: // unless another program has the port
+				return (len(owned) == 0 || super >= 0) && (slices.Contains(p.names, o.Service) || slices.Contains(p.programs, of))
+			}
 		}) {
 			continue
 		}
 		file, _, _ := strings.Cut(s.Source, ":") // the line is another one at each scan
 		started = append(started, StartedService{
-			Service: p.service, Name: fmt.Sprintf("%s port %d of %s", s.Protocol, s.Port, s.Address), Kind: "listening",
+			Service: service, Name: fmt.Sprintf("%s port %d of %s", s.Protocol, s.Port, s.Address), Kind: "listening",
 			Program: program, Source: file,
 		})
 	}
 	return started, nil
+}
+
+func loopbackLast(a, b Socket) int {
+	switch {
+	case a.Loopback == b.Loopback:
+		return 0
+	case a.Loopback:
+		return 1
+	}
+	return -1
+}
+
+// portOf returns the service that a socket's port tells, if it is one.
+func portOf(s Socket) (servicePort, bool) {
+	i := slices.IndexFunc(servicePorts, func(p servicePort) bool {
+		return p.port == s.Port && (p.protocol == "" || p.protocol == s.Protocol)
+	})
+	if i < 0 {
+		return servicePort{}, false
+	}
+	return servicePorts[i], true
 }
 
 // otherServer reports whether a program is one of otherServers: by its name, and

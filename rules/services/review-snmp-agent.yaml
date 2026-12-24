@@ -1,16 +1,18 @@
 id: services.review-snmp-agent
-version: 2
+version: 3
 title: Review the SNMP agent
 title_ko: SNMP 에이전트 설정 검토
 severity: high
 description: >-
   Applies when an SNMP agent is started but no configuration of it was found (it may take it from elsewhere);
   then shows how it was started, for a review of its configuration. When there is one, services.snmp-v3-only,
-  services.snmp-community-strong and services.snmp-access-restricted decide. Not applicable otherwise.
+  services.snmp-community-strong and services.snmp-access-restricted decide. Not applicable otherwise. On a
+  running system, a listener on port 161 that nothing else starts counts as an SNMP agent, whatever program it
+  is.
 description_ko: >-
-  SNMP 에이전트가 시작되어 있는데 그 설정이 발견되지 않았을 때 적용됩니다(설정을 다른 곳에서 가져올 수 있습니다).
-  설정을 검토할 수 있도록 에이전트가 시작된 경로를 보여 줍니다. 설정이 있으면 services.snmp-v3-only,
-  services.snmp-community-strong, services.snmp-access-restricted가 판단합니다. 그 밖에는 해당하지 않습니다.
+  SNMP 에이전트가 시작되어 있는데 그 설정이 발견되지 않았을 때 적용됩니다(설정을 다른 곳에서 가져올 수 있습니다). 설정을 검토할 수 있도록 에이전트가 시작된 경로를 보여 줍니다. 설정이
+  있으면 services.snmp-v3-only, services.snmp-community-strong, services.snmp-access-restricted가 판단합니다. 그 밖에는
+  해당하지 않습니다. 실행 중인 시스템에서는 다른 시작 경로 없이 포트 161에서 수신 대기하는 프로그램도 종류와 상관없이 SNMP 에이전트로 봅니다.
 rationale: >-
   SNMP v1/v2c communities travel in clear text and default ones are the first thing scanners try.
 rationale_ko: >-
@@ -28,7 +30,7 @@ manual:
     SNMP 에이전트가 인증과 암호화가 있는 SNMPv3만 받는지, 기본값이나 추측하기 쉬운 community를 쓰지 않는지, 필요한 관리 호스트에게만 응답하는지
     확인하세요.
   show: >-
-    services.started.filter(s, s.service in ["snmpd"] || s.program.matches("/snmpd$")).map(s, s.name + " (" + s.kind + ") at " + s.source)
+    services.started.filter(s, s.service in ["snmpd"] || s.program.matches("/snmpd$")).map(s, s.name + " (" + s.kind + (s.program != "" ? ", " + s.program : "") + ") at " + s.source)
 tests:
   - name: not started
     facts:
@@ -45,3 +47,8 @@ tests:
       services: {started: [{service: snmpd, name: snmpd.service, kind: unit, source: "/etc/systemd/system/multi-user.target.wants/snmpd.service"}]}
       snmp: {present: true}
     want: NOT_APPLICABLE
+  - name: only listening
+    facts:
+      services: {started: [{service: snmpd, name: udp port 161 of 0.0.0.0, kind: listening, program: /usr/bin/docker-proxy, source: /proc/net/udp}]}
+      snmp: {present: false}
+    want: MANUAL

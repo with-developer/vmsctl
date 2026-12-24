@@ -47,16 +47,24 @@ func TestListeningServices(t *testing.T) {
 		change  func(*hostfs.MemFS)
 		want    string
 	}{
-		"nothing":                       {"tcp 0.0.0.0:22 /usr/sbin/sshd", nil, ""},
-		"telnet":                        {"tcp 0.0.0.0:23 /usr/sbin/in.telnetd", nil, "telnetd /usr/sbin/in.telnetd tcp port 23 of 0.0.0.0"},
-		"another program":               {"tcp 192.0.2.1:23 /usr/bin/busybox", nil, "telnet /usr/bin/busybox tcp port 23 of 192.0.2.1"},
-		"an owner that is not seen":     {"tcp 0.0.0.0:23", nil, "telnet  tcp port 23 of 0.0.0.0"},
-		"a deleted program":             {"tcp 0.0.0.0:23 /usr/sbin/telnetd_(deleted)", nil, "telnetd /usr/sbin/telnetd tcp port 23 of 0.0.0.0"},
-		"a program and its child":       {"tcp 0.0.0.0:23 /usr/sbin/telnetd /bin/sh", nil, "telnetd /usr/sbin/telnetd tcp port 23 of 0.0.0.0"},
-		"inetd shares the socket":       {"udp 0.0.0.0:69 /usr/sbin/inetd /opt/tftp", nil, "tftp /opt/tftp udp port 69 of 0.0.0.0"},
+		"nothing":                      {"tcp 0.0.0.0:22 /usr/sbin/sshd", nil, ""},
+		"telnet":                       {"tcp 0.0.0.0:23 /usr/sbin/in.telnetd", nil, "telnetd /usr/sbin/in.telnetd tcp port 23 of 0.0.0.0"},
+		"another program":              {"tcp 192.0.2.1:23 /usr/bin/busybox", nil, "telnet /usr/bin/busybox tcp port 23 of 192.0.2.1"},
+		"an owner that is not seen":    {"tcp 0.0.0.0:23", nil, "telnet  tcp port 23 of 0.0.0.0"},
+		"a deleted program":            {"tcp 0.0.0.0:23 /usr/sbin/telnetd_(deleted)", nil, "telnetd /usr/sbin/telnetd tcp port 23 of 0.0.0.0"},
+		"a program and its child":      {"tcp 0.0.0.0:23 /usr/sbin/telnetd /bin/sh", nil, "telnetd /usr/sbin/telnetd tcp port 23 of 0.0.0.0"},
+		"inetd shares the socket":      {"udp 0.0.0.0:69 /usr/sbin/inetd /opt/tftp", nil, "tftp /opt/tftp udp port 69 of 0.0.0.0"},
+		"inetd's child has another ID": {"udp 0.0.0.0:69 /opt/tftp /usr/sbin/inetd", inetd("tftp dgram udp wait root /opt/tftp"), ""},
+		"an init script": {"udp 0.0.0.0:69 /usr/sbin/in.tftpd", func(m *hostfs.MemFS) {
+			m.AddFile("/etc/init.d/tftpd-hpa", "", 0o755, 0, 0).AddSymlink("/etc/rc2.d/S01tftpd-hpa", "../init.d/tftpd-hpa")
+		}, ""},
+		"an init script of another server": {"tcp 0.0.0.0:21 /usr/sbin/proftpd", func(m *hostfs.MemFS) {
+			m.AddFile("/etc/init.d/vsftpd", "", 0o755, 0, 0).AddSymlink("/etc/rc2.d/S01vsftpd", "../init.d/vsftpd")
+		}, "proftpd /usr/sbin/proftpd tcp port 21 of 0.0.0.0"},
+		"loopback first":                {"tcp 127.0.0.1:23 /usr/sbin/telnetd,tcp 192.0.2.1:23 /usr/sbin/telnetd", nil, "telnetd /usr/sbin/telnetd tcp port 23 of 192.0.2.1"},
 		"two addresses":                 {"tcp 192.0.2.1:23,tcp 192.0.2.2:23", nil, "telnet  tcp port 23 of 192.0.2.1"},
 		"loopback, any program":         {"tcp 127.0.0.1:23 /usr/bin/python3", nil, ""},
-		"loopback, not seen":            {"tcp 127.0.0.1:23", nil, ""},
+		"loopback, not seen":            {"tcp 127.0.0.1:23", nil, "telnet  tcp port 23 of 127.0.0.1"},
 		"loopback, the service":         {"tcp 127.0.0.1:23 /usr/sbin/in.telnetd", nil, "telnetd /usr/sbin/in.telnetd tcp port 23 of 127.0.0.1"},
 		"a log server":                  {"tcp 0.0.0.0:514 /usr/sbin/rsyslogd", nil, ""},
 		"rsh":                           {"tcp 0.0.0.0:514 /usr/sbin/in.rshd", nil, "rshd /usr/sbin/in.rshd tcp port 514 of 0.0.0.0"},
