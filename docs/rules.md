@@ -756,7 +756,7 @@ Checks the kernel parameter kernel.kptr_restrict (1 or 2 hides kernel pointers f
 
 Packets with impossible source addresses are logged (있을 수 없는 출발지 주소의 패킷을 기록함) — severity low, evaluates an expression.
 
-Checks that net.ipv4.conf.all.log_martians is on (not 0): the kernel then logs "martian" packets, whose source address cannot be right on the interface they came in on (a loopback or reserved address arriving from the network; with reverse-path filtering on, see sysctl.rp-filter, also an address that routing says lives elsewhere). The kernel logs on an interface when "all" or that interface's own setting is on, so "all" covers every interface, the existing ones and those that appear later; net.ipv4.conf.default.log_martians alone does not. On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot, and a value they do not set is the kernel's default, 0, which every kernel has. When only a wildcard line (net.ipv4.conf.*.log_martians) in the files sets it, or /etc/sysctl.conf changes it where systemd-sysctl does not read that file last, its value there is not known: ERROR.
+Checks that log_martians is on (not 0) for every network interface: the kernel then logs "martian" packets, whose source address cannot be right on the interface they came in on (a loopback or reserved address arriving from the network; with reverse-path filtering on, see sysctl.rp-filter, also an address that routing says lives elsewhere). The kernel logs on an interface when "all" or that interface's own setting is on, so net.ipv4.conf.all.log_martians covers every interface, the existing ones and those that appear later. When it is 0, each interface must have its own on, and net.ipv4.conf.default.log_martians too, which is what an interface added later starts with; "default" alone does not reach an interface that has an address already. On a running host the values are what the kernel reports, for every interface but the loopback one. For a mounted root they are what the files of sysctl.d(5) set at boot, and a value they do not set is the kernel's default, 0, which every kernel has. When only "default" or a wildcard line (net.ipv4.conf.*.log_martians) in the files turns it on, or /etc/sysctl.conf changes it where systemd-sysctl does not read that file last, what the interfaces end up with is not known: ERROR.
 
 **Why.** Martian packets are a sign of spoofing or of a broken network; without a log they are dropped and nobody learns that they arrived.
 
@@ -784,19 +784,19 @@ Checks the kernel parameter kernel.yama.ptrace_scope (1 or more limits ptrace to
 
 #### `sysctl.rp-filter`
 
-Packets with a source that cannot come from their interface are dropped (출발지가 인터페이스와 맞지 않는 패킷을 버림) — severity medium, compares one setting.
+Packets with a source that cannot come from their interface are dropped (출발지가 인터페이스와 맞지 않는 패킷을 버림) — severity medium, evaluates an expression.
 
-Checks the kernel parameter net.ipv4.conf.all.rp_filter (1: strict, 2: loose reverse path filtering). On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot, and a parameter they do not set cannot be judged.
+Checks that reverse path filtering (rp_filter: 1 strict, 2 loose) is on for every network interface. The kernel uses the higher value of net.ipv4.conf.all.rp_filter and of the interface's own, so "all" covers every interface when it is on. When it is 0, as many distributions leave it, each interface must have its own on, and net.ipv4.conf.default.rp_filter too, which is what an interface added later starts with. On a running host the values are what the kernel reports, for every interface but the loopback one. For a mounted root they are what the files of sysctl.d(5) set at boot. When they do not set "all", or leave it at 0 and turn the filter on with "default" or a wildcard (net.ipv4.conf.*.rp_filter), what each interface ends up with is not known: ERROR.
 
 **Why.** Reverse path filtering drops packets with forged source addresses.
 
-**Fix.** Set `net.ipv4.conf.all.rp_filter = 1` (or 2) in a file of /etc/sysctl.d and apply it with `sysctl --system`.
+**Fix.** Set `net.ipv4.conf.all.rp_filter = 1` (or 2, for a host with asymmetric routes) in a file of /etc/sysctl.d and apply it with `sysctl --system`.
 
 #### `sysctl.source-routing`
 
-Source-routed packets are refused (소스 라우팅 패킷을 거부함) — severity medium, compares one setting.
+Source-routed packets are refused (소스 라우팅 패킷을 거부함) — severity medium, evaluates an expression.
 
-Checks the kernel parameter net.ipv4.conf.all.accept_source_route (0: ignore packets that name their own route). On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot, and a parameter they do not set cannot be judged.
+Checks that no network interface accepts packets that name their own route. The kernel accepts them only where accept_source_route is on for both "all" and the interface, so net.ipv4.conf.all.accept_source_route = 0 refuses them everywhere. When it is on, each interface must have its own off, and net.ipv4.conf.default.accept_source_route too, which is what an interface added later starts with. On a running host the values are what the kernel reports, for every interface but the loopback one. For a mounted root they are what the files of sysctl.d(5) set at boot. When they do not set "all", or turn it on and set 0 only with "default" or a wildcard (net.ipv4.conf.*.accept_source_route), what each interface ends up with is not known: ERROR.
 
 **Why.** A sender that picks the route of its packets can steer them around the filters of the network.
 

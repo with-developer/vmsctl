@@ -1,26 +1,28 @@
 id: sysctl.log-martians
-version: 1
+version: 2
 title: Packets with impossible source addresses are logged
 title_ko: 있을 수 없는 출발지 주소의 패킷을 기록함
 severity: low
 description: >-
-  Checks that net.ipv4.conf.all.log_martians is on (not 0): the kernel then logs "martian" packets, whose source address
-  cannot be right on the interface they came in on (a loopback or reserved address arriving from the network; with
+  Checks that log_martians is on (not 0) for every network interface: the kernel then logs "martian" packets, whose source
+  address cannot be right on the interface they came in on (a loopback or reserved address arriving from the network; with
   reverse-path filtering on, see sysctl.rp-filter, also an address that routing says lives elsewhere). The kernel logs on
-  an interface when "all" or that interface's own setting is on, so "all" covers every interface, the existing ones and
-  those that appear later; net.ipv4.conf.default.log_martians alone does not. On a running host the value is what the
-  kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot, and a value they do not set is the
-  kernel's default, 0, which every kernel has. When only a wildcard line (net.ipv4.conf.*.log_martians) in the files
-  sets it, or /etc/sysctl.conf changes it where systemd-sysctl does not read that file last, its value there is not known:
-  ERROR.
+  an interface when "all" or that interface's own setting is on, so net.ipv4.conf.all.log_martians covers every interface,
+  the existing ones and those that appear later. When it is 0, each interface must have its own on, and
+  net.ipv4.conf.default.log_martians too, which is what an interface added later starts with; "default" alone does not
+  reach an interface that has an address already. On a running host the values are what the kernel reports, for every
+  interface but the loopback one. For a mounted root they are what the files of sysctl.d(5) set at boot, and a value they
+  do not set is the kernel's default, 0, which every kernel has. When only "default" or a wildcard line
+  (net.ipv4.conf.*.log_martians) in the files turns it on, or /etc/sysctl.conf changes it where systemd-sysctl does not read
+  that file last, what the interfaces end up with is not known: ERROR.
 description_ko: >-
-  net.ipv4.conf.all.log_martians가 켜져 있는지(0이 아닌지) 확인합니다. 그러면 커널이 "martian" 패킷, 즉 들어온 인터페이스에서 나올 수 없는
-  출발지 주소를 가진 패킷(네트워크에서 온 루프백이나 예약 주소. 역방향 경로 필터가 켜져 있으면(sysctl.rp-filter) 라우팅상 다른 쪽에 있어야 할 주소도)을
-  기록합니다. 커널은 "all"이나 그 인터페이스 자체 설정 중 하나라도 켜져 있으면 기록하므로, "all"이 지금 있는 인터페이스와 나중에 생기는 인터페이스를 모두
-  덮습니다. net.ipv4.conf.default.log_martians만으로는 그렇지 않습니다. 실행 중인 호스트에서는 커널이 알려 주는 값을 쓰고, 마운트한 루트에서는 부팅할 때
-  sysctl.d(5)의 파일이 정하는 값을 쓰며, 그 파일이 정하지 않으면 모든 커널의 기본값인 0으로 봅니다. 파일에서 와일드카드
-  줄(net.ipv4.conf.*.log_martians)만 이 값을 정하거나, systemd-sysctl이 마지막에 읽지 않는 /etc/sysctl.conf 때문에 값이 달라지면 실제 값을 알 수 없어
-  ERROR입니다.
+  모든 네트워크 인터페이스에서 log_martians가 켜져 있는지(0이 아닌지) 확인합니다. 그러면 커널이 "martian" 패킷, 즉 들어온 인터페이스에서 나올 수 없는 출발지 주소를
+  가진 패킷(네트워크에서 온 루프백이나 예약 주소. 역방향 경로 필터가 켜져 있으면(sysctl.rp-filter) 라우팅상 다른 쪽에 있어야 할 주소도)을 기록합니다. 커널은 "all"이나
+  그 인터페이스 자체 설정 중 하나라도 켜져 있으면 기록하므로, net.ipv4.conf.all.log_martians가 지금 있는 인터페이스와 나중에 생기는 인터페이스를 모두 덮습니다.
+  "all"이 0이면 인터페이스마다 켜져 있어야 하고, 나중에 추가되는 인터페이스가 물려받는 net.ipv4.conf.default.log_martians도 켜져 있어야 합니다. "default"만으로는 이미
+  주소가 있는 인터페이스까지 켜지지 않습니다. 실행 중인 호스트에서는 루프백을 뺀 모든 인터페이스의 값을 커널에서 읽습니다. 마운트한 루트에서는 부팅할 때 sysctl.d(5)의
+  파일이 정하는 값을 쓰며, 그 파일이 정하지 않으면 모든 커널의 기본값인 0으로 봅니다. 파일에서 "default"나 와일드카드 줄(net.ipv4.conf.*.log_martians)만 이 값을 켜거나,
+  systemd-sysctl이 마지막에 읽지 않는 /etc/sysctl.conf 때문에 값이 달라지면 인터페이스가 실제로 갖는 값을 알 수 없어 ERROR입니다.
 rationale: >-
   Martian packets are a sign of spoofing or of a broken network; without a log they are dropped and nobody learns that
   they arrived.
@@ -36,11 +38,11 @@ remediation_ko: >-
 applies: >-
   !target.image
 failure: >-
-  The kernel does not log packets with impossible source addresses.
+  The kernel does not log packets with impossible source addresses on every network interface.
 expect: >-
-  int(sysctl.params[?"net.ipv4.conf.all.log_martians"].value.orValue("0")) != 0
+  int(sysctl.params[?"net.ipv4.conf.all.log_martians"].value.orValue("0")) == 1 ? true : size(sysctl.interfaces_not_logging_martians) == 0
 tests:
-  - name: on for all
+  - name: as required
     facts:
       sysctl: {live: true, params: {"net.ipv4.conf.all.log_martians": {value: "1", source: "/proc/sys/net/ipv4/conf/all/log_martians"}, "net.ipv4.conf.default.log_martians": {value: "1", source: "/proc/sys/net/ipv4/conf/default/log_martians"}}}
     want: PASS
@@ -48,27 +50,45 @@ tests:
     facts:
       sysctl: {live: true, params: {"net.ipv4.conf.all.log_martians": {value: "1", source: "/proc/sys/net/ipv4/conf/all/log_martians"}, "net.ipv4.conf.default.log_martians": {value: "0", source: "/proc/sys/net/ipv4/conf/default/log_martians"}}}
     want: PASS
-  - name: any value but 0 is on, as the kernel reads it
-    facts:
-      sysctl: {live: false, params: {"net.ipv4.conf.all.log_martians": {value: "01", source: "/etc/sysctl.d/60-net.conf:3"}}}
-    want: PASS
-  - name: the kernel's default of not logging
-    facts:
-      sysctl: {live: true, params: {"net.ipv4.conf.all.log_martians": {value: "0", source: "/proc/sys/net/ipv4/conf/all/log_martians"}, "net.ipv4.conf.default.log_martians": {value: "0", source: "/proc/sys/net/ipv4/conf/default/log_martians"}}}
-    want: FAIL
-  - name: only default is on, so the existing interfaces are not logged
+  - name: every interface has it, and so do the ones added later
     facts:
       sysctl: {live: true, params: {"net.ipv4.conf.all.log_martians": {value: "0", source: "/proc/sys/net/ipv4/conf/all/log_martians"}, "net.ipv4.conf.default.log_martians": {value: "1", source: "/proc/sys/net/ipv4/conf/default/log_martians"}}}
-    want: FAIL
-  - name: not set in the files of a mounted root is the kernel's default
-    input: absent
+    want: PASS
+  - name: neither all nor the interfaces
     facts:
-      sysctl: {live: false, params: {"net.ipv4.conf.default.log_martians": {value: "1", source: "/etc/sysctl.d/60-net.conf:4"}}}
+      sysctl: {live: true, params: {"net.ipv4.conf.all.log_martians": {value: "0", source: "/proc/sys/net/ipv4/conf/all/log_martians"}, "net.ipv4.conf.default.log_martians": {value: "0", source: "/proc/sys/net/ipv4/conf/default/log_martians"}}, interfaces_not_logging_martians: ["default (/proc/sys/net/ipv4/conf/default/log_martians)", "eth0 (/proc/sys/net/ipv4/conf/eth0/log_martians)"]}
+    want: FAIL
+  - name: one interface does not
+    facts:
+      sysctl: {live: true, params: {"net.ipv4.conf.all.log_martians": {value: "0", source: "/proc/sys/net/ipv4/conf/all/log_martians"}, "net.ipv4.conf.default.log_martians": {value: "1", source: "/proc/sys/net/ipv4/conf/default/log_martians"}}, interfaces_not_logging_martians: ["eth0 (/proc/sys/net/ipv4/conf/eth0/log_martians)"]}
+    want: FAIL
+  - name: only the ones added later do not
+    facts:
+      sysctl: {live: true, params: {"net.ipv4.conf.all.log_martians": {value: "0", source: "/proc/sys/net/ipv4/conf/all/log_martians"}, "net.ipv4.conf.default.log_martians": {value: "0", source: "/proc/sys/net/ipv4/conf/default/log_martians"}}, interfaces_not_logging_martians: ["default (/proc/sys/net/ipv4/conf/default/log_martians)"]}
+    want: FAIL
+  - name: the interfaces could not be read
+    input: incomplete
+    incomplete: [sysctl]
+    facts:
+      sysctl: {live: true, params: {"net.ipv4.conf.all.log_martians": {value: "0", source: "/proc/sys/net/ipv4/conf/all/log_martians"}, "net.ipv4.conf.default.log_martians": {value: "1", source: "/proc/sys/net/ipv4/conf/default/log_martians"}}}
+    want: ERROR
+  - name: a file of a mounted root names an interface without it
+    facts:
+      sysctl: {live: false, params: {"net.ipv4.conf.all.log_martians": {value: "0", source: "/etc/sysctl.d/60-net.conf:1"}, "net.ipv4.conf.default.log_martians": {value: "1", source: "/etc/sysctl.d/60-net.conf:2"}}, interfaces_not_logging_martians: ["eth0 (/etc/sysctl.d/60-net.conf:3)"]}
     want: FAIL
   - name: a value that is not a number cannot be judged
     facts:
-      sysctl: {live: true, params: {"net.ipv4.conf.all.log_martians": {value: "yes", source: "/proc/sys/net/ipv4/conf/all/log_martians"}}}
+      sysctl: {live: false, params: {"net.ipv4.conf.all.log_martians": {value: "many", source: "/etc/sysctl.d/60-net.conf:1"}}}
     want: ERROR
+  - name: any value but 0 is on, as the kernel reads it
+    facts:
+      sysctl: {live: false, params: {"net.ipv4.conf.all.log_martians": {value: "01", source: "/etc/sysctl.d/60-net.conf:1"}}}
+    want: PASS
+  - name: not set in the files of a mounted root is the kernel's default
+    input: absent
+    facts:
+      sysctl: {live: false, params: {}, interfaces_not_logging_martians: ["default (not set, the kernel's default)"]}
+    want: FAIL
   - name: a container image has no kernel of its own
     facts:
       target: {live: false, image: true}
