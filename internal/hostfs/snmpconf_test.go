@@ -13,7 +13,7 @@ func snmpMem(text string) *MemFS {
 
 func readSNMP(t *testing.T, m *MemFS) *SNMPConfig {
 	t.Helper()
-	cfg, err := ReadSNMPConfig(m)
+	cfg, err := ReadSNMPConfig(m, SNMPAgent{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,8 +145,11 @@ func TestSNMPFilesAreDenied(t *testing.T) {
 	m := snmpMem("rocommunity secret\n").
 		AddFile("/etc/snmp/snmpd.local.conf", "x", 0o644, 0, 0).
 		AddFile("/etc/snmp/snmpd.conf.d/a.conf", "x", 0o644, 0, 0).
-		AddFile("/var/lib/net-snmp/snmpd.conf", "usmUser x", 0o600, 0, 0)
-	for _, name := range []string{"/etc/snmp/snmpd.conf", "/etc/snmp/snmpd.local.conf", "/etc/snmp/snmpd.conf.d/a.conf", "/var/lib/net-snmp/snmpd.conf"} {
+		AddFile("/var/lib/net-snmp/snmpd.conf", "usmUser x", 0o600, 0, 0).
+		AddFile("/var/net-snmp/snmpd.conf", "usmUser x", 0o600, 0, 0).
+		AddFile("/usr/lib/x86_64-linux-gnu/snmp/snmpd.conf", "x", 0o644, 0, 0).
+		AddFile("/usr/share/snmp/snmp.conf", "x", 0o644, 0, 0)
+	for _, name := range []string{"/var/net-snmp/snmpd.conf", "/usr/lib/x86_64-linux-gnu/snmp/snmpd.conf", "/usr/share/snmp/snmp.conf", "/etc/snmp/snmpd.conf", "/etc/snmp/snmpd.local.conf", "/etc/snmp/snmpd.conf.d/a.conf", "/var/lib/net-snmp/snmpd.conf"} {
 		if _, err := m.ReadFile(name); !errors.Is(err, ErrDenied) {
 			t.Errorf("ReadFile(%s) err = %v, want ErrDenied", name, err)
 		}
@@ -155,7 +158,7 @@ func TestSNMPFilesAreDenied(t *testing.T) {
 
 func TestSNMPUnreadable(t *testing.T) {
 	m := snmpMem("rocommunity x\n").SetError("/etc/snmp/snmpd.conf", fs.ErrPermission)
-	if _, err := ReadSNMPConfig(m); !errors.Is(err, fs.ErrPermission) {
+	if _, err := ReadSNMPConfig(m, SNMPAgent{}); !errors.Is(err, fs.ErrPermission) {
 		t.Errorf("err = %v", err)
 	}
 }
@@ -164,7 +167,7 @@ func FuzzSNMPConfig(f *testing.F) {
 	f.Add("rocommunity public default\ncom2sec n 10.0.0.0/8 secret\nagentaddress 127.0.0.1,[::1]\nincludeDir /etc/snmp/snmpd.conf.d\n")
 	f.Add("rocommunity \"unterminated\n")
 	f.Fuzz(func(_ *testing.T, text string) {
-		_, _ = ReadSNMPConfig(snmpMem(text))
+		_, _ = ReadSNMPConfig(snmpMem(text), SNMPAgent{})
 	})
 }
 
@@ -185,6 +188,20 @@ func TestSNMPIncludeOfASecretFileIsRefused(t *testing.T) {
 	m := snmpMem("includeFile /etc/ssh/ssh_host_rsa_key\n").
 		AddFile("/etc/ssh/ssh_host_rsa_key", "rocommunity public\n", 0o600, 0, 0)
 	cfg := readSNMP(t, m)
+	if len(cfg.Communities) != 0 || len(cfg.Skipped) != 1 {
+		t.Errorf("communities %+v, skipped %v", cfg.Communities, cfg.Skipped)
+	}
+}
+
+// The path of an included file may not lead out of the agent's directories and
+// still count as one of its own files.
+func TestSNMPOwnFilePaths(t *testing.T) {
+	m := snmpMem("includeFile /etc/snmp/../wpa_supplicant.conf\nincludeFile ../wpa_supplicant.conf\n").
+		AddFile("/etc/wpa_supplicant.conf", "rocommunity public\n", 0o600, 0, 0)
+	cfg, err := ReadSNMPConfig(m, SNMPAgent{Files: []string{"/etc/snmp/../wpa_supplicant.conf"}, ConfDirs: []string{"/etc/snmp/../snmp"}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(cfg.Communities) != 0 || len(cfg.Skipped) != 1 {
 		t.Errorf("communities %+v, skipped %v", cfg.Communities, cfg.Skipped)
 	}

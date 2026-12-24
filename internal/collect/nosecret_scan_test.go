@@ -40,6 +40,9 @@ func plantedHost() *hostfs.MemFS {
 		AddFile("/etc/crontab", "0 * * * * root curl -fsS -H 'Authorization: Bearer PLANTEDCRON' https://hooks.example/ping\n", 0o600, 0, 0).
 		AddFile("/var/spool/cron/crontabs/alice", "*/5 * * * * /usr/bin/backup --password PLANTEDUSERCRON\n", 0o600, 1000, 1000).
 		AddFile("/etc/snmp/snmpd.conf", "rocommunity PLANTEDCOMMUNITY default\nrwcommunity PLANTEDRWCOMMUNITY 10.0.0.0/8\n", 0o600, 0, 0).
+		AddFile("/etc/default/snmpd", "SNMP_TOKEN=PLANTEDSNMPENVIRONMENT\nEXTRA='-Y \"rwcommunity PLANTEDCOMMUNITYVARIABLE\"'\n", 0o600, 0, 0).
+		AddFile("/root/agent.conf", "rocommunity PLANTEDCOMMUNITYFILE\n", 0o600, 0, 0).
+		AddFile("/var/lib/snmp/snmpd.conf", "createUser alice SHA PLANTEDPASSPHRASE\nrocommunity PLANTEDCOMMUNITYSTATE\n", 0o600, 0, 0).
 		AddFile("/etc/postfix/main.cf", "smtpd_banner = $myhostname ESMTP\nsmtp_sasl_password_maps = hash:/etc/postfix/sasl_passwd\nmynetworks = 127.0.0.0/8\n", 0o644, 0, 0).
 		AddFile("/etc/postfix/sasl_passwd", "[smtp.example]:587 alice:PLANTEDSASL\n", 0o600, 0, 0).
 		AddFile("/etc/bind/named.conf", "key \"rndc-key\" { algorithm hmac-sha256; secret \"PLANTEDBINDKEY\"; };\noptions { allow-transfer { none; }; version \"none\"; };\n", 0o640, 0, 0).
@@ -52,7 +55,7 @@ func plantedHost() *hostfs.MemFS {
 		AddFile("/etc/docker/daemon.json", "{\"registry-mirrors\": [\"https://alice:PLANTEDDOCKER@mirror.example\"]}\n", 0o644, 0, 0).
 		AddFile("/root/.docker/config.json", "{\"auths\": {\"ghcr.io\": {\"auth\": \"PLANTEDDOCKERAUTH\"}}}\n", 0o600, 0, 0).
 		// the services those secrets belong to start at boot, so that their checks read them
-		AddFile("/lib/systemd/system/snmpd.service", "[Service]\nExecStart=/usr/sbin/snmpd -f\n[Install]\nWantedBy=multi-user.target\n", 0o644, 0, 0).
+		AddFile("/lib/systemd/system/snmpd.service", "[Service]\nEnvironmentFile=/etc/default/snmpd\nExecStart=/usr/sbin/snmpd -f --rocommunity=PLANTEDCOMMUNITYOPTION $EXTRA -c /root/agent.conf\n[Install]\nWantedBy=multi-user.target\n", 0o644, 0, 0).
 		AddSymlink("/etc/systemd/system/multi-user.target.wants/snmpd.service", "/lib/systemd/system/snmpd.service").
 		AddFile("/lib/systemd/system/postfix.service", "[Service]\nExecStart=/usr/sbin/postfix start\n[Install]\nWantedBy=multi-user.target\n", 0o644, 0, 0).
 		AddSymlink("/etc/systemd/system/multi-user.target.wants/postfix.service", "/lib/systemd/system/postfix.service").
