@@ -68,6 +68,11 @@ func (otherSSHCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fa
 				continue
 			}
 		}
+		if st.Kind == "openrc" {
+			if _, err := h.FS.ReadFile(st.Source); err != nil && !hostfs.IsMissing(err) {
+				problems = append(problems, "which program the service "+st.Name+" starts is not known: "+err.Error())
+			}
+		}
 		i := slices.IndexFunc(otherSSHDaemons, func(d daemon[struct{}]) bool { return d.startedBy(s, st) })
 		if i < 0 {
 			continue
@@ -122,6 +127,9 @@ func (d *daemon[O]) startedBy(s *daemonStarts[sshdOptions], st StartedService) b
 		// dpkg takes the right to run from the script of a removed package.
 		fi, err := fsys.Stat(initScript(fsys, st.Service))
 		return named && (err != nil || fi.Mode&0o111 != 0)
+	case "openrc":
+		text, _ := fsys.ReadFile(st.Source)
+		return named || d.program(fsys, st.Program) != "" || d.namedIn(fsys, text)
 	}
 	return named || d.program(fsys, st.Program) != ""
 }

@@ -57,6 +57,26 @@ func TestOtherSSHServers(t *testing.T) {
 		"dropbear's init script": {func(m *hostfs.MemFS) {
 			m.AddFile("/etc/init.d/dropbear", "", 0o755, 0, 0).AddSymlink("/etc/rc2.d/S01dropbear", "../init.d/dropbear")
 		}, false, manual, "dropbear: dropbear at /etc/rc2.d/S01dropbear"},
+		"dropbear by OpenRC": {func(m *hostfs.MemFS) {
+			openrcScriptFile(m, "dropbear")
+			runlevel(m, "default", "dropbear")
+		}, false, manual, "dropbear: dropbear at /etc/runlevels/default/dropbear"},
+		"dropbear by OpenRC, under another name": {func(m *hostfs.MemFS) {
+			dropbear(m)
+			m.AddFile("/etc/init.d/remote", "#!/sbin/openrc-run\ncommand=/usr/sbin/dropbear\n", 0o755, 0, 0)
+			runlevel(m, "default", "remote")
+		}, false, manual, "dropbear: remote at /etc/runlevels/default/remote"},
+		"dropbear by the text of an OpenRC script": {func(m *hostfs.MemFS) {
+			dropbear(m)
+			m.AddFile("/etc/init.d/remote", "#!/sbin/openrc-run\nstart() {\n\tebegin\n\t/usr/bin/env A=1 /usr/sbin/dropbear -p 22\n}\n", 0o755, 0, 0)
+			runlevel(m, "default", "remote")
+		}, false, manual, "dropbear: remote at "},
+		"dropbear, installed with OpenRC": {func(m *hostfs.MemFS) { openrcScriptFile(m, "dropbear") }, false, none, ""},
+		"an OpenRC script that cannot be read": {func(m *hostfs.MemFS) {
+			openrcScriptFile(m, "remote")
+			m.SetError("/etc/init.d/remote", fs.ErrPermission)
+			runlevel(m, "default", "remote")
+		}, false, unsure, "remote"},
 		"dropbear by inetd": {func(m *hostfs.MemFS) {
 			m.AddFile("/etc/inetd.conf", "ssh stream tcp nowait root /usr/sbin/tcpd /usr/sbin/dropbear -i\n", 0o644, 0, 0)
 		}, false, manual, "dropbear: ssh at /etc/inetd.conf:1"},
