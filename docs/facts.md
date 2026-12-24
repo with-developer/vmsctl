@@ -531,6 +531,8 @@ Sysctl are the `sysctl` facts: the kernel parameters that checks read (sysctlKey
 | `sysctl.params{}.value` | string | Value is the effective value as text. |
 | `sysctl.params{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `sysctl.params{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+| `sysctl.interfaces_accepting_redirects` | list of string | InterfacesAcceptingRedirects are the network interfaces that accept ICMP redirects, each as "eth0 (where the value is from)". On a running host the kernel's own rule decides, for every interface but the loopback one: accept_redirects of "all" or of the interface is on, or both where the interface forwards. From the files they are the interfaces that a line turns it on for by name. Where others may too (a wildcard, net.ipv4.conf.*.accept_redirects = 1, or one that could not be read) an empty list is not determined, and one with an interface in it may not have all of them. |
+| `sysctl.interfaces_sending_redirects` | list of string | InterfacesSendingRedirects are the same for sending: send_redirects of "all" or of the interface is on. The kernel sends redirects only while it forwards, which this does not look at. |
 
 ## `target`
 
