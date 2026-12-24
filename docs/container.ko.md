@@ -1,4 +1,4 @@
-<!-- translated from docs/container.md @ 3a7d1b1 -->
+<!-- translated from docs/container.md @ 33a5d32 -->
 # vmsctl을 컨테이너로 실행하기
 
 릴리스마다 `ghcr.io/with-developer/vmsctl` 이미지(linux/amd64, linux/arm64)도 함께 게시합니다. 정적 바이너리를
@@ -10,6 +10,8 @@ vmsctl은 읽기만 하므로 호스트의 루트를 읽기 전용으로 마운�
 docker run --rm -v /:/host:ro ghcr.io/with-developer/vmsctl:1.3.1 scan --root /host
 docker run --rm -v /:/host:ro ghcr.io/with-developer/vmsctl:1.3.1 scan --root /host --fail-on high --format json > web-01.json
 ```
+
+`--root /host`를 빼면 호스트가 아니라 vmsctl이 들어 있는 컨테이너 자신을 점검하며, 이때는 표준 오류에 경고가 나옵니다.
 
 CI 설정처럼 오래 두고 쓰는 곳에는 버전 태그(`:0.27.0`)를 쓰세요. `:latest`는 가장 최근의 정식 릴리스를 따라가고,
 프리릴리스는 따라가지 않습니다.

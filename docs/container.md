@@ -9,6 +9,8 @@ docker run --rm -v /:/host:ro ghcr.io/with-developer/vmsctl:1.3.1 scan --root /h
 docker run --rm -v /:/host:ro ghcr.io/with-developer/vmsctl:1.3.1 scan --root /host --fail-on high --format json > web-01.json
 ```
 
+Without `--root /host` vmsctl scans its own container, and says so on standard error.
+
 Use a version tag in anything you keep (`:0.27.0`); `:latest` follows the newest release and never a pre-release.
 
 ## What it scans

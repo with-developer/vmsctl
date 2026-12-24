@@ -103,4 +103,10 @@ for bad in 'v1/../../evil' 'v1?x' 'latest' 'v1.2.3/../../evil' 'v1.2.3?x' 'v1.2.
 	fi
 	grep -q 'not a release version' "$tmp/version.log" || fail "install.sh did not reject the version $bad as such"
 done
+# A version without -v is not taken for the latest release.
+if sh "$root/install.sh" "$version" -b "$tmp/bin3" 2>"$tmp/args.log"; then
+	fail "install.sh ignored an argument it does not know"
+fi
+grep -q "unexpected argument: $version (a version is given with -v)" "$tmp/args.log" || fail "install.sh did not name the argument it does not know"
+[ ! -e "$tmp/bin3" ] || fail "install.sh installed something in spite of an argument it does not know"
 echo "release artifacts OK"

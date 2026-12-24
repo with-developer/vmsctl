@@ -79,6 +79,42 @@ func TestScanImage(t *testing.T) {
 	}
 }
 
+// A profile for another system checks nothing: the exit code stays 0, and the reason is in the table, or on stderr when the
+// report is a file or a format that does not say it.
+func TestScanWithAProfileForAnotherSystem(t *testing.T) {
+	p := imageArchive(t, "app:1", map[string]string{"etc/os-release": "ID=debian\nVERSION_ID=\"12\"\n", "etc/passwd": "root:x:0:0:root:/root:/bin/bash\n"})
+	want := "stig-ubuntu2204: nothing was checked, no control applies here: this profile is for ubuntu-22.04; the host is debian-12"
+	for _, tt := range []struct {
+		args     []string
+		onStdout bool
+	}{
+		{nil, true},
+		{[]string{"--format", "markdown"}, true},
+		{[]string{"--format", "json"}, false},
+		{[]string{"--output", filepath.Join(t.TempDir(), "report.txt")}, false},
+	} {
+		code, stdout, stderr := run(context.Background(), t, append([]string{"scan", "--no-config", "--image-tar", p, "--profile", "stig-ubuntu2204"}, tt.args...)...)
+		if code != ExitOK {
+			t.Errorf("%q: exit code %d, want %d: %s", tt.args, code, ExitOK, stderr)
+		}
+		if got := strings.Contains(strings.ReplaceAll(stdout, "&#58;", ":"), want); got != tt.onStdout {
+			t.Errorf("%q: on stdout: %v, want %v:\n%.600s", tt.args, got, tt.onStdout, stdout)
+		}
+		if got := strings.Contains(stderr, "vmsctl: warning: "+want); got == tt.onStdout {
+			t.Errorf("%q: on stderr: %v, want %v: %s", tt.args, got, !tt.onStdout, stderr)
+		}
+	}
+}
+
+// The reason of that warning has the names of the image's system, which cannot drive the terminal.
+func TestWarningOfAnotherSystemIsSafeToPrint(t *testing.T) {
+	p := imageArchive(t, "app:1", map[string]string{"etc/os-release": "ID=debian\nVERSION_ID=\"12\u202eX\"\n"})
+	_, _, stderr := run(context.Background(), t, "scan", "--no-config", "--image-tar", p, "--profile", "stig-ubuntu2204", "--format", "json")
+	if strings.Contains(stderr, "\u202e") || !strings.Contains(stderr, `debian-12\u202eX`) {
+		t.Errorf("stderr %q", stderr)
+	}
+}
+
 func TestScanImageRefusals(t *testing.T) {
 	scratch := imageArchive(t, "scratch:1", map[string]string{"app": "binary"})
 	good := imageArchive(t, "app:1", map[string]string{"etc/os-release": "ID=debian\nVERSION_ID=\"12\"\n"})

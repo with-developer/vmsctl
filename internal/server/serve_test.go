@@ -121,7 +121,7 @@ func TestCertificateIsReusedAndFilesComeInAPair(t *testing.T) {
 		t.Error("the certificate changed between two starts: the pin of the first would stop working")
 	}
 	for _, lc := range []ListenConfig{{CertFile: "a.crt"}, {KeyFile: "a.key"}} {
-		if _, err := loadOrCreateCertificate(lc); err == nil || !strings.Contains(err.Error(), "go together") {
+		if err := lc.Validate(); err == nil || !strings.Contains(err.Error(), "go together") {
 			t.Errorf("%+v: %v", lc, err)
 		}
 	}
