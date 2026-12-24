@@ -470,7 +470,7 @@ func (s *Store) AddWaivers(ctx context.Context, by Actor, remote string, list []
 			return nil, err
 		}
 	}
-	return out, tx.Commit()
+	return out, commit(ctx, tx)
 }
 
 // addWaiver makes one waiver, and returns it with the one it replaces, which the caller revokes.
@@ -681,7 +681,7 @@ func (s *Store) RevokeWaivers(ctx context.Context, by Actor, remote string, ids 
 			return nil, err
 		}
 	}
-	return list, tx.Commit()
+	return list, commit(ctx, tx)
 }
 
 // States of a waiver.

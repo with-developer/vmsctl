@@ -99,7 +99,7 @@ func (s *Store) CreateCredential(ctx context.Context, scope, name, boundName str
 	if err := appendAudit(ctx, tx, at, id, "cli", "token-created", fmt.Sprintf("%s token %q for %s", scope, truncate(name, 100), orAny(boundName))); err != nil {
 		return "", 0, err
 	}
-	if err := tx.Commit(); err != nil {
+	if err := commit(ctx, tx); err != nil {
 		return "", 0, err
 	}
 	return token, id, nil
@@ -236,7 +236,7 @@ func (s *Store) RevokeCredential(ctx context.Context, id int64) (bool, error) {
 	if err := appendAudit(ctx, tx, at, id, "cli", "token-revoked", fmt.Sprintf("token %d", id)); err != nil {
 		return false, err
 	}
-	return true, tx.Commit()
+	return true, commit(ctx, tx)
 }
 
 // checkBoundName allows what an ingest token may be bound to: one name, or the names that start with a prefix
