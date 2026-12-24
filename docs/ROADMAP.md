@@ -153,6 +153,24 @@ passed with v1.3.0 on the same host.
 - **When something goes wrong**: a panic makes one check an error instead of ending the scan, and its text, which could quote a file, is not
   shown; a stored document over the limit is refused instead of cut off; an interrupted server command ends with 130.
 
+## v1.4.0
+
+Again mostly checks that passed on hosts that were not secure, found by comparing vmsctl with the real programs. A scan with v1.4.0 can fail,
+or report an error for, a control that passed with v1.3.1 on the same host; the release notes list which.
+
+- **What is started** ([ADR 0008](adr/0008-package-service-socket-facts.md)): OpenRC, `inittab`, init scripts beside units, and servers that a
+  unit runs through a shell are read, and a service that listens on its port is not taken as off. What a removed package leaves behind no
+  longer counts.
+- **SSH**: a server that is not OpenSSH asks for a review, one that has not started yet is judged, and `sshd_config` is split into words as
+  sshd does.
+- **SNMP, vsftpd, BIND and Postfix** are judged with the files and options they are started with, or the files that their settings name.
+- **Accounts and sessions**: lockout, `su` and umask settings that other settings switch off, password dates that are empty or in the future,
+  and password fields in `/etc/passwd`. Shell code in startup files that is not understood is an error for the timeout and umask checks.
+- **Audit rules** of the Ubuntu STIG count when the host loads them at boot, on both architectures, and something records the events.
+- **Firewall, access control and network**: a firewall that accepts everything or does not start at boot fails, and `rp_filter`,
+  `log_martians` and source routes are judged by what each interface does.
+- **Images** of any size are scanned, with less memory, and policy packs can read the packages of Alpine.
+
 ## Next
 
 Candidates for a later 1.x:
