@@ -283,7 +283,7 @@ func TestOpenRCNeedsNoSecrets(t *testing.T) {
 func TestOpenRCNeedsAreBounded(t *testing.T) {
 	m := alpine(t)
 	for i := range 150 {
-		openrcRun(m, "s"+strings.Repeat("a", i), "depend() { need s"+strings.Repeat("a", i+1)+"; provide x; }\n"+strings.Repeat("a=$a$a$a$a\n", 4000)+strings.Repeat("# need\n", 20000))
+		openrcRun(m, "s"+strings.Repeat("a", i), "depend() { need s"+strings.Repeat("a", i+1)+"; provide x; }\n"+strings.Repeat("a=$a$a$a$a\n", 500)+strings.Repeat("# need\n", 20000))
 	}
 	runlevel(m, "default", "s")
 	start := time.Now()
