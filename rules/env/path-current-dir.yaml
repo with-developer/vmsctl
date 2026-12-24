@@ -1,60 +1,67 @@
 id: env.path-current-dir
-version: 2
+version: 3
 title: PATH does not search the current directory first
 title_ko: PATH에서 현재 디렉터리를 먼저 찾지 않음
 severity: high
 description: >-
-  Lists PATH assignments in the system-wide and root's startup files that put the current
-  directory (".", an empty entry, or a relative one such as "./bin" or "bin") anywhere but last.
+  Follows PATH through the system-wide and root's startup files, as a login shell and the shells
+  started in it run them, and through ENV_PATH and ENV_SUPATH of login.defs. Lists what puts the current directory (".", an
+  empty entry, also from a variable that is not set, or a relative one such as "./bin" or "bin")
+  anywhere but last in the PATH that results.
 description_ko: >-
-  시스템 전체 시작 파일과 root의 시작 파일에서 PATH에 현재 디렉터리(".", 빈 항목, "./bin"이나 "bin" 같은 상대 경로)를 맨 뒤가 아닌 곳에 넣은
-  대입을 나열합니다.
+  시스템 전체 시작 파일과 root의 시작 파일을 로그인 셸과 그 안에서 시작한 셸이 실행하는 순서대로 따라가고, login.defs의 ENV_PATH와 ENV_SUPATH도 확인합니다.
+  그 결과로 정해지는 PATH에서 현재 디렉터리(".", 설정되지 않은 변수로 생긴 것을 포함한 빈 항목, "./bin"이나 "bin" 같은 상대 경로)를 맨 뒤가 아닌 곳에 넣는 설정을 나열합니다.
 rationale: >-
   With the current directory early in PATH, a program named like a system command in the
-  directory you are in runs instead of it, as you.
+  directory you are in runs instead of it, as you. A "." added at the end is no longer last once
+  a later file adds a directory after it.
 rationale_ko: >-
   PATH 앞쪽에 현재 디렉터리가 있으면, 지금 있는 디렉터리에 시스템 명령과 같은 이름으로 만들어 둔 프로그램이 그 명령 대신 실행됩니다. 실행하는 사람의 권한으로
-  말입니다.
-remediation: Remove "." , empty and relative entries from PATH, or move them to the end.
+  말입니다. 맨 뒤에 넣은 "."도 나중에 읽는 파일이 그 뒤에 디렉터리를 추가하면 더는 맨 뒤가 아닙니다.
+remediation: >-
+  Remove ".", empty and relative entries from PATH. Add a variable to PATH only when it is set,
+  as in `PATH="${EXTRA:+$EXTRA:}$PATH"`.
 remediation_ko: >-
-  PATH에서 ".", 빈 항목, 상대 경로를 지우거나 맨 뒤로 옮기세요.
+  PATH에서 ".", 빈 항목, 상대 경로를 지우세요. 변수는 `PATH="${EXTRA:+$EXTRA:}$PATH"`처럼 값이 있을 때만 PATH에 추가하세요.
 violations:
-  over: shell_env.path
+  over: shell_env.path_current_dir
   as: p
-  where: >-
-    p.value.split(":").slice(0, p.value.split(":").size() - 1).exists(e, e == "" || !(e.startsWith("/") || e.startsWith("$") || e.startsWith("~")))
+  where: "!p.last"
   key: p.source
   text: >-
-    "PATH=" + p.value + (p.conditional ? " (conditional)" : "") + " at " + p.source
+    "PATH=" + p.value + " at " + p.source + " adds " +
+    (p.entry == "" ? "an empty entry" : p.entry == "." ? "\".\"" : "a relative directory") +
+    (p.followed_by == "" ? "" : ", with more after it from " + p.followed_by) +
+    (p.conditional ? " (conditional)" : "")
   allow_empty: true
 tests:
-  - name: system directories
+  - name: no current directory
     facts:
-      shell_env: {path: [{value: "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin", source: "/etc/profile:4"}]}
+      shell_env: {path_current_dir: []}
     want: PASS
   - name: dot at the end
     facts:
-      shell_env: {path: [{value: "$PATH:.", source: "/root/.bashrc:9"}]}
+      shell_env: {path_current_dir: [{entry: ".", last: true, value: "$PATH:.", source: "/root/.bashrc:9"}]}
     want: PASS
   - name: dot first
     facts:
-      shell_env: {path: [{value: ".:$PATH", source: "/root/.bashrc:9"}]}
+      shell_env: {path_current_dir: [{entry: ".", value: ".:$PATH", source: "/root/.bashrc:9"}]}
     want: FAIL
-  - name: empty entry in the middle
+  - name: dot at the end, and a later file adds to it
     facts:
-      shell_env: {path: [{value: "/usr/bin::/bin", source: "/etc/profile:4"}]}
+      shell_env: {path_current_dir: [{entry: ".", value: "$PATH:.", source: "/etc/profile.d/dot.sh:1", followed_by: "/root/.bash_profile:10"}]}
+    want: FAIL
+  - name: empty entry in the middle, in some sessions
+    facts:
+      shell_env: {path_current_dir: [{entry: "", conditional: true, value: "/usr/bin::/bin", source: "/etc/profile:4"}]}
     want: FAIL
   - name: a relative directory first
     facts:
-      shell_env: {path: [{value: "./bin:/usr/bin", source: "/root/.bashrc:9"}]}
+      shell_env: {path_current_dir: [{entry: relative, value: "./bin:/usr/bin", source: "/root/.bashrc:9"}]}
     want: FAIL
-  - name: variable and home entries are absolute
-    facts:
-      shell_env: {path: [{value: "$HOME/bin:~/tools:${PATH}:/usr/bin", source: "/root/.bashrc:9"}]}
-    want: PASS
   - name: startup files incomplete
     input: incomplete
     incomplete: [shell_env]
     facts:
-      shell_env: {path: []}
+      shell_env: {path_current_dir: []}
     want: ERROR

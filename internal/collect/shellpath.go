@@ -1,0 +1,1654 @@
+package collect
+
+import (
+	"cmp"
+	"context"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// This file follows PATH through the startup files, over the commands that
+// shellcode.go reads: what each assignment makes of the value before it, on
+// every way a login shell may take. What is known of a variable is the set of
+// texts it may have. Nothing is ever run, and a text never leaves this file:
+// variables may hold secrets.
+
+// What stands for text that is not known. Startup files cannot hold these bytes: plainText replaces them.
+const (
+	unknownText = "\x00" // anything: the output of a command, or a variable that is not followed
+	systemDirs  = "\x01" // entries that are absolute directories
+	markText    = "\x02" // around the assignment that adds the entry it starts, and the one that adds what follows it
+	unsetText   = "\x03" // the whole text of a variable that is not set
+)
+
+const (
+	maxShellTexts = 16       // the texts kept for one variable
+	maxTextLen    = 32 << 10 // of one text
+	maxShellCalls = 8        // functions and files inside each other
+	maxLoopRuns   = 64
+	maxTestWords  = 1000       // of one [ or [[
+	maxShellWork  = 20_000_000 // in variables and bytes copied
+)
+
+// shellTexts are the texts a variable may have.
+type shellTexts []string
+
+// shellState is what is known where the shell gets to a command. It is not
+// changed once made; nil is a place the shell does not get to.
+type shellState struct {
+	vars   map[string]shellTexts
+	opaque bool  // code ran that is not followed: any variable that no file sets may be set
+	locked truth // PATH is read-only: fails for no, holds for yes
+}
+
+// shellFlow is where a command leaves the shell: with success, or without.
+type shellFlow struct{ yes, no *shellState }
+
+func either(st *shellState) shellFlow { return shellFlow{st, st} }
+
+type pathWalk struct {
+	ctx     context.Context
+	scanner *shellScanner
+	work    int
+	at      string // the line being run: that of the call, for a function
+	inCall  bool
+	depth   int
+	returns *shellFlow // of the function or file being run
+	breaks  *shellFlow // of the loop: yes is what breaks out of it, no goes on with the next round
+	locals  map[string]shellTexts
+	ended   *shellState // sessions that go on in another program
+	bodies  []*shellNode
+	writes  []ShellValue // the assignments to PATH that were run
+	noLogin bool         // the shell being run is not a login shell
+	gaveUp  bool
+}
+
+var (
+	// Text that sets PATH once a shell runs it, and commands that print such text.
+	setsPathRe     = regexp.MustCompile(`(?:^|[^\w$])PATH(?:\[[^]]*\])?\+?=`)
+	printsPathRe   = regexp.MustCompile(`\b(?:echo|printf|cat)\b[^;|&]*[^\w$]PATH\+?=`)
+	shellNameRe    = regexp.MustCompile(`^(?:[A-Za-z_]\w*|[0-9]|[-@*#?$!])`)
+	shellParamRe   = regexp.MustCompile(`(?s)^([A-Za-z_]\w*|[0-9]+|[-@*#?$!])(.*)$`)
+	positionalRe   = regexp.MustCompile(`^(?:[0-9]+|[#@])$`)
+	shellAllArgsRe = regexp.MustCompile(`^"?\$(?:[@*]|\{[@*]\})"?$`)
+	variableNameRe = regexp.MustCompile(`\$\{?([A-Za-z_]\w*|[0-9])`)
+	userIDRe       = regexp.MustCompile("^(?:\\$\\(|`)\\s*(?:(?:/usr)?/bin/)?id (?:-u|-ru|-u -r|-r -u|--user)\\s*(?:2>\\s*/dev/null)?\\s*[)`]$")
+	pathWordRe     = regexp.MustCompile(`\$(?:PATH\b|\{PATH\})`)
+	identifierRe   = regexp.MustCompile(`[A-Za-z_]\w*`)
+	// What the stock files of the distributions run: it sets the variables of the
+	// locale, of ls and of less, no others.
+	stockEvalRe  = regexp.MustCompile("^(?:\\$\\(|`)\\s*(?:SHELL=/bin/sh )?(?:(?:/usr)?/bin/)?(?:dircolors|lesspipe|locale-check)\\b[^;|&\n]*[)`]$")
+	stockEval    = `$(/usr/bin/sed -r -e 's/^[[:blank:]]*([[:upper:]_]+)=([[:print:][:digit:]\._-]+|"[[:print:][:digit:]\._-]+")/export \1=\2/;t;d' ${config})`
+	stockSources = []string{"/etc/locale.conf", "/root/.i18n"}
+	// Variables that login, sshd or bash itself sets.
+	loginVariableRe = regexp.MustCompile(`^(?:USER|LOGNAME|MAIL|TERM|LANG|LANGUAGE|HOSTNAME|HOSTTYPE|MACHTYPE|E?UID|PPID|SHLVL|IFS|PS[0-4]|BASH\w*|RANDOM|SECONDS|LINENO|GROUPS|HIST(?:FILE|SIZE|FILESIZE|CMD)|COLUMNS|LINES|OLDPWD|OPTIND|DISPLAY|LS_COLORS|LESSOPEN|LESSCLOSE|(?:LC|SSH|XDG|DBUS|SUDO|TMUX)_\w+|[-*@?$!0_])$`)
+)
+
+// followPath finds the entries of PATH that are the current directory; login
+// is the file of root that bash reads, "" for none.
+func (s *shellScanner) followPath(login string) {
+	starts := []ShellValue{{}} // what PATH holds before the files: directories that login sets
+	settings, _, err := readLoginDefs(s.fsys)
+	if err != nil {
+		s.unread("PATH", "/etc/login.defs")
+	}
+	for _, key := range []string{"ENV_SUPATH", "ENV_PATH"} {
+		value := strings.TrimPrefix(settings[key].Value, "PATH=")
+		if value != "" && slices.ContainsFunc(strings.Split(value, ":"), func(e string) bool { return entryKind(plainText(e)) != "" }) {
+			starts = append(starts, ShellValue{Value: value, Source: settings[key].Source})
+		}
+	}
+	for _, start := range starts {
+		w := &pathWalk{ctx: s.ctx, scanner: s}
+		st := &shellState{vars: map[string]shellTexts{"PATH": {systemDirs}}, locked: fails}
+		if start.Source != "" {
+			w.at = start.Source
+			st = w.setPath(st, shellTexts{plainText(start.Value)}, start.Value)
+			w.check(st)
+		}
+		if st = w.environment(st); setsPathIn(s.trees[envFile]) {
+			w.check(st)
+		}
+		w.check(w.file("/etc/profile", st))
+		if login != "" {
+			for _, name := range []string{"UID", "EUID"} {
+				st = w.store(st, name, shellTexts{"0"})
+			}
+			w.ended = nil
+			st = w.file(login, w.file("/etc/profile", st))
+			w.check(st)
+			w.inner(st)
+		}
+		if w.gaveUp {
+			s.unread("PATH", w.at)
+		}
+	}
+}
+
+// inner checks the shells that root starts in a login shell: they get PATH and
+// the other variables that are exported, and read the bashrc files again.
+func (w *pathWalk) inner(st *shellState) {
+	if st == nil {
+		return
+	}
+	inner := &shellState{vars: map[string]shellTexts{"PATH": w.lookup(st, "PATH")}, opaque: st.opaque, locked: fails}
+	for name, texts := range st.vars {
+		if name == "HOME" || loginVariableRe.MatchString(name) { // they are exported, or bash sets them again
+			inner.vars[name] = texts
+			continue
+		}
+		if exported := w.lookup(st, "+"+name); name != "PATH" && !slices.Equal(exported, shellTexts{unsetText}) {
+			if slices.Contains(exported, unsetText) {
+				texts = union(texts, shellTexts{unsetText})
+			}
+			inner.vars[name] = texts
+		}
+	}
+	w.ended, w.noLogin = nil, true
+	w.check(w.file("/root/.bashrc", w.file("/etc/bash.bashrc", inner)))
+}
+
+// environment reads /etc/environment as pam_env does: values are taken as they are written.
+func (w *pathWalk) environment(st *shellState) *shellState {
+	tree := w.scanner.trees[envFile]
+	if tree == nil {
+		return st
+	}
+	for _, part := range tree.parts {
+		for _, n := range part.nodes {
+			for _, word := range n.cmd.words {
+				if m := shellAssignRe.FindStringSubmatch(word.text); m != nil && m[2]+m[3] == "" {
+					w.at = n.src
+					st = w.set(w.store(st, "+"+m[1], shellTexts{"exported"}), m[1], shellTexts{plainText(m[4])}, m[4])
+				}
+			}
+		}
+	}
+	return st
+}
+
+// check notes the entries that are the current directory in the PATH of st.
+func (w *pathWalk) check(st *shellState) {
+	st = w.join(st, w.ended)
+	if st == nil {
+		return
+	}
+	type found struct {
+		ShellPathEntry
+		in, before map[int]bool // the texts that have it, and those that have it before another entry
+	}
+	var entries []found
+	texts := w.lookup(st, "PATH")
+	for t, text := range texts {
+		list := strings.Split(text, ":")
+		for k, e := range list {
+			added, after, rest := splitMark(e)
+			kind := entryKind(rest)
+			if kind == "" {
+				continue
+			}
+			var by ShellValue
+			if added >= 0 {
+				by = w.writes[added]
+			}
+			if kind == unknownText {
+				w.scanner.unread("PATH", cmp.Or(by.Source, w.at))
+				continue
+			}
+			entry := ShellPathEntry{Entry: strings.TrimPrefix(kind, "empty"), Value: by.Value, Source: by.Source, Last: k == len(list)-1 || w.noLogin && nothingNew(list, k)}
+			if after >= 0 && after != added {
+				entry.FollowedBy = w.writes[after].Source
+			}
+			at := slices.IndexFunc(entries, func(f found) bool {
+				return f.Source == entry.Source && f.Value == entry.Value && f.Entry == entry.Entry
+			})
+			if at < 0 {
+				at = len(entries)
+				entries = append(entries, found{entry, map[int]bool{}, map[int]bool{}})
+			} else if entries[at].Last && !entry.Last {
+				entries[at].ShellPathEntry = entry
+			}
+			entries[at].in[t] = true
+			if !entry.Last {
+				entries[at].before[t] = true
+			}
+		}
+	}
+	list := &w.scanner.env.PathCurrentDir
+	for _, f := range entries {
+		f.Conditional = len(f.in) < len(texts) || !f.Last && len(f.before) < len(texts)
+		at := slices.IndexFunc(*list, func(e ShellPathEntry) bool { return e.Source == f.Source && e.Value == f.Value && e.Entry == f.Entry })
+		switch {
+		case at < 0:
+			*list = append(*list, f.ShellPathEntry)
+		case (*list)[at].Last && !f.Last, (*list)[at].Last == f.Last && !f.Conditional:
+			(*list)[at] = f.ShellPathEntry
+		}
+	}
+}
+
+// nothingNew reports whether the entries after list[k] are the current directory
+// too, or are before it as well: a shell in a shell adds what is there already.
+func nothingNew(list []string, k int) bool {
+	before := map[string]bool{}
+	for _, e := range list[:k] {
+		before[stripMarks(e)] = true
+	}
+	return !slices.ContainsFunc(list[k+1:], func(e string) bool {
+		e = stripMarks(e)
+		kind := entryKind(e)
+		return kind != "empty" && kind != "." && (!before[e] || e == systemDirs)
+	})
+}
+
+// entryKind tells what an entry of PATH is, without its mark: "" for an
+// absolute directory, "empty", "." or "relative" for the current directory or
+// one in it, unknownText for one that may be anything. Unknown text is taken for
+// a directory when it is only a part of the entry ($JAVA_HOME/bin).
+func entryKind(e string) string {
+	switch {
+	case e == "":
+		return "empty"
+	case strings.Trim(e, unknownText) == "":
+		return unknownText
+	case strings.TrimRight(e, "/") == ".":
+		return "."
+	case strings.IndexByte("/~"+systemDirs+unknownText, e[0]) >= 0: // bash looks up a ~ here itself
+		return ""
+	}
+	return "relative"
+}
+
+// splitMark returns the assignments in the mark an entry has (-1 for none), and the entry without marks.
+func splitMark(e string) (added, after int, rest string) {
+	added, after = -1, -1
+	for {
+		before, mark, ok := strings.Cut(e, markText)
+		if !ok {
+			return added, after, e
+		}
+		mark, behind, _ := strings.Cut(mark, markText)
+		if added < 0 {
+			a, b, _ := strings.Cut(mark, ",")
+			added, _ = strconv.Atoi(a)
+			after, _ = strconv.Atoi(b)
+		}
+		e = before + behind
+	}
+}
+
+// markEntries marks the entries of a new PATH that are the current directory, or unknown, as added by the assignment id.
+func markEntries(text string, id int) string {
+	if text == unsetText {
+		text = ""
+	}
+	list := strings.Split(text, ":")
+	for k, e := range list {
+		added, after, rest := splitMark(e)
+		if entryKind(rest) == "" {
+			list[k] = rest
+			continue
+		}
+		if added < 0 {
+			added = id
+		}
+		if after < 0 && k < len(list)-1 {
+			after = id
+		}
+		list[k] = markText + strconv.Itoa(added) + "," + strconv.Itoa(after) + markText + rest
+	}
+	return strings.Join(list, ":")
+}
+
+// stripMarks returns text without its marks.
+func stripMarks(text string) string {
+	_, _, rest := splitMark(text)
+	return rest
+}
+
+// plainText replaces the bytes that stand for something here.
+func plainText(text string) string {
+	return strings.Map(func(r rune) rune {
+		if r < 4 {
+			return '?'
+		}
+		return r
+	}, text)
+}
+
+// known returns a text as the shell has it, false when a part of it is not known.
+func known(text string) (string, bool) {
+	if text == unsetText {
+		return "", true
+	}
+	text = stripMarks(text)
+	return text, !strings.ContainsAny(text, unknownText+systemDirs)
+}
+
+// coarser keeps of each text only what matters in a PATH: which entries are not absolute, and where.
+func coarser(texts shellTexts) shellTexts {
+	var out shellTexts
+	for _, text := range texts {
+		if text != unsetText {
+			var list []string
+			for _, e := range strings.Split(text, ":") {
+				if _, _, rest := splitMark(e); entryKind(rest) == "" {
+					if e = systemDirs; len(list) > 0 && list[len(list)-1] == e {
+						continue
+					}
+				}
+				list = append(list, e)
+			}
+			text = strings.Join(list, ":")
+		}
+		if !slices.Contains(out, text) {
+			out = append(out, text)
+		}
+	}
+	return out
+}
+
+// union returns the texts of both, as unknown when they are too many.
+func union(a, b shellTexts) shellTexts {
+	out := slices.Clip(a)
+	for _, text := range b {
+		if !slices.Contains(out, text) {
+			out = append(out, text)
+		}
+	}
+	if len(out) > maxShellTexts {
+		if out = coarser(out); len(out) > maxShellTexts {
+			return shellTexts{unknownText}
+		}
+	}
+	return out
+}
+
+// concat returns every text of a followed by every one of b.
+func (w *pathWalk) concat(a, b shellTexts) shellTexts {
+	if len(a)*len(b) > maxShellTexts {
+		if a, b = coarser(a), coarser(b); len(a)*len(b) > maxShellTexts {
+			return shellTexts{unknownText}
+		}
+	}
+	var out shellTexts
+	for _, x := range a {
+		for _, y := range b {
+			text := strings.TrimSuffix(x, unsetText) + strings.TrimSuffix(y, unsetText)
+			if w.spend(len(text)); len(text) > maxTextLen {
+				return shellTexts{unknownText}
+			}
+			if !slices.Contains(out, text) {
+				out = append(out, text)
+			}
+		}
+	}
+	return out
+}
+
+func (w *pathWalk) spend(n int) {
+	if w.work += n + 1; w.work > maxShellWork {
+		w.gaveUp = true
+	}
+}
+
+// lookup returns the texts a variable may have. "()f" is the function f, and
+// "+X" is set when X is exported ("+*": when set -a exports all).
+func (w *pathWalk) lookup(st *shellState, name string) shellTexts {
+	if texts, ok := st.vars[name]; ok {
+		return texts
+	}
+	switch {
+	case name == "HOME" || name == "PWD":
+		return shellTexts{"/root"}
+	case name == "SHELL":
+		return shellTexts{"/bin/bash"}
+	case name == "OSTYPE":
+		return shellTexts{"linux-gnu"}
+	case name == "BASH_VERSION":
+		return shellTexts{"5" + unknownText}
+	case name == "#":
+		return shellTexts{"0"}
+	case name != "0" && positionalRe.MatchString(name) || strings.HasPrefix(name, "()") || strings.HasPrefix(name, "+"):
+		return shellTexts{unsetText}
+	case st.opaque || loginVariableRe.MatchString(name):
+		return shellTexts{unknownText}
+	}
+	return shellTexts{unsetText}
+}
+
+// store returns st with a variable changed, whatever it is.
+func (w *pathWalk) store(st *shellState, name string, texts shellTexts) *shellState {
+	w.spend(len(st.vars))
+	out := *st
+	out.vars = make(map[string]shellTexts, len(st.vars)+1)
+	for k, v := range st.vars {
+		out.vars[k] = v
+	}
+	out.vars[name] = texts
+	return &out
+}
+
+// set assigns to a variable; written is the assignment, for PATH.
+func (w *pathWalk) set(st *shellState, name string, texts shellTexts, written string) *shellState {
+	if name == "PATH" {
+		return w.setPath(st, texts, written)
+	}
+	if all := w.lookup(st, "+*"); slices.Contains(all, "exported") { // set -a
+		if len(all) > 1 {
+			all = union(all, w.lookup(st, "+"+name))
+		}
+		st = w.store(st, "+"+name, all)
+	}
+	return w.store(st, name, texts)
+}
+
+func (w *pathWalk) setPath(st *shellState, texts shellTexts, written string) *shellState {
+	if st.locked == holds {
+		return st
+	}
+	write := ShellValue{Value: written, Source: w.at}
+	id := slices.Index(w.writes, write)
+	if id < 0 {
+		id = len(w.writes)
+		w.writes = append(w.writes, write)
+	}
+	w.spend(len(w.writes))
+	var out shellTexts
+	for _, text := range texts {
+		out = union(out, shellTexts{markEntries(text, id)})
+	}
+	if st.locked == unsure {
+		out = union(out, w.lookup(st, "PATH"))
+	}
+	return w.store(st, "PATH", out)
+}
+
+func (w *pathWalk) join(a, b *shellState) *shellState {
+	switch {
+	case a == b || b == nil:
+		return a
+	case a == nil:
+		return b
+	}
+	w.spend(len(a.vars) + len(b.vars))
+	out := &shellState{vars: make(map[string]shellTexts, len(a.vars)), opaque: a.opaque || b.opaque, locked: a.locked}
+	if a.locked != b.locked {
+		out.locked = unsure
+	}
+	for name, texts := range a.vars {
+		if other := w.lookup(b, name); slices.Equal(texts, other) {
+			out.vars[name] = texts
+		} else {
+			out.vars[name] = union(texts, other)
+		}
+	}
+	for name, texts := range b.vars {
+		if _, ok := a.vars[name]; !ok {
+			out.vars[name] = union(w.lookup(a, name), texts)
+		}
+	}
+	return out
+}
+
+func (w *pathWalk) same(a, b *shellState) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil || len(a.vars) != len(b.vars) || a.opaque != b.opaque || a.locked != b.locked {
+		return false
+	}
+	w.spend(len(a.vars))
+	for name, texts := range a.vars {
+		if !slices.Equal(texts, b.vars[name]) {
+			return false
+		}
+	}
+	return true
+}
+
+// file runs a startup file that was read.
+func (w *pathWalk) file(name string, st *shellState) *shellState {
+	tree := w.scanner.trees[name]
+	if tree == nil || st == nil {
+		return st
+	}
+	f := w.enter(func() shellFlow { return w.list(tree.parts[0].nodes, st) })
+	out := w.join(f.yes, f.no)
+	if tree.kind == "unclear" { // the shell may have run none of it
+		return w.join(st, out)
+	}
+	return out
+}
+
+// enter runs a file or the body of a function, which a return ends.
+func (w *pathWalk) enter(run func() shellFlow) shellFlow {
+	outer := w.returns
+	w.returns = &shellFlow{}
+	w.depth++
+	f := run()
+	f = shellFlow{w.join(f.yes, w.returns.yes), w.join(f.no, w.returns.no)}
+	w.depth--
+	w.returns = outer
+	return f
+}
+
+func (w *pathWalk) list(nodes []*shellNode, st *shellState) shellFlow {
+	cur := shellFlow{yes: st}
+	for _, n := range nodes {
+		if w.gaveUp || w.ctx.Err() != nil {
+			w.gaveUp = true
+			return either(w.join(cur.yes, cur.no))
+		}
+		switch n.op {
+		case "&&":
+			f := w.node(n, cur.yes)
+			cur = shellFlow{f.yes, w.join(cur.no, f.no)}
+		case "||":
+			f := w.node(n, cur.no)
+			cur = shellFlow{w.join(cur.yes, f.yes), f.no}
+		default:
+			cur = w.node(n, w.join(cur.yes, cur.no))
+		}
+	}
+	return cur
+}
+
+func (w *pathWalk) node(n *shellNode, st *shellState) shellFlow {
+	if st == nil {
+		return shellFlow{}
+	}
+	w.spend(1)
+	if n.piped || n.op == "|" {
+		return either(st) // a subshell
+	}
+	if !w.inCall {
+		w.at = n.src
+	}
+	var f shellFlow
+	switch {
+	case n.function != "":
+		id := slices.Index(w.bodies, n)
+		if id < 0 {
+			id = len(w.bodies)
+			w.bodies = append(w.bodies, n)
+		}
+		f.yes = w.store(st, "()"+n.function, shellTexts{strconv.Itoa(id)})
+	case n.kind == "":
+		f = w.command(n, st)
+	case n.kind == "{":
+		f = w.list(n.parts[0].nodes, st)
+	case n.kind == "if":
+		f = either(w.branches(n, st))
+	case n.kind == "case":
+		f = either(w.cases(n, st))
+	case n.kind == "loop":
+		f = either(w.loop(n, st))
+	default:
+		f = either(st) // a subshell
+	}
+	if n.negate {
+		f.yes, f.no = f.no, f.yes
+	}
+	return f
+}
+
+func (w *pathWalk) branches(n *shellNode, st *shellState) (out *shellState) {
+	var cond shellFlow
+	for _, part := range n.parts {
+		switch part.word {
+		case "then":
+			f := w.list(part.nodes, cond.yes)
+			out, st = w.join(out, w.join(f.yes, f.no)), cond.no
+		case "else":
+			f := w.list(part.nodes, st)
+			out, st = w.join(out, w.join(f.yes, f.no)), nil
+		default: // if, elif
+			cond = w.list(part.nodes, st)
+		}
+	}
+	return w.join(out, st)
+}
+
+func (w *pathWalk) cases(n *shellNode, st *shellState) (out *shellState) {
+	if texts := w.lookup(st, "PATH"); len(texts) > 1 && pathWordRe.MatchString(n.subject.raw) {
+		for _, text := range texts { // each takes the branch that it matches
+			out = w.join(out, w.cases(n, w.store(st, "PATH", shellTexts{text})))
+		}
+		return out
+	}
+	flags := isShellFlags(n.subject.text)
+	subject := w.expand(&st, n.subject.raw, false)
+	var before *shellState // the branch before goes on to this one
+	for _, part := range n.parts {
+		match := fails
+		for _, p := range part.patterns {
+			t := unsure
+			switch {
+			case p.raw == "*" || flags && matchesI(p):
+				t = holds
+			case !flags:
+				t = w.match(st, p.raw, subject)
+			}
+			if t == holds || match == holds {
+				match = holds
+			} else if t == unsure {
+				match = unsure
+			}
+		}
+		in := before
+		if match != fails {
+			in = w.join(in, st)
+		}
+		if match == holds {
+			st = nil
+		}
+		f := w.list(part.nodes, in)
+		done := w.join(f.yes, f.no)
+		if before = nil; part.goesOn {
+			before, st = done, w.join(st, done)
+		} else {
+			out = w.join(out, done)
+		}
+	}
+	return w.join(out, st)
+}
+
+func (w *pathWalk) loop(n *shellNode, st *shellState) *shellState {
+	var head, body []*shellNode
+	for _, part := range n.parts {
+		if part.word == "do" {
+			body = part.nodes
+		} else {
+			head = part.nodes
+		}
+	}
+	outer := w.breaks
+	w.breaks = &shellFlow{}
+	defer func() { w.breaks = outer }()
+	round := func(st *shellState) *shellState { // the body, once
+		f := w.list(body, st)
+		next := w.join(w.join(f.yes, f.no), w.breaks.no)
+		w.breaks.no = nil
+		return next
+	}
+	words := []shellWord{{}}
+	if len(head) > 0 && len(head[0].cmd.words) > 0 {
+		words = head[0].cmd.words
+	}
+	name := words[0].text
+	if (name == "for" || name == "select") && len(words) > 1 && words[1].raw != "((" {
+		items, exact := w.items(n, words, &st)
+		for _, item := range items {
+			if st == nil || w.gaveUp {
+				break
+			}
+			next := round(w.set(st, words[1].text, shellTexts{item}, "$"+words[1].text))
+			if !exact || name == "select" { // it may run any number of times
+				if next != nil {
+					next = w.join(next, round(next))
+				}
+				next = w.join(st, next)
+			}
+			st = next
+		}
+		return w.join(st, w.breaks.yes)
+	}
+	if name == "for" { // for (( ))
+		head = nil
+	}
+	var out *shellState
+	for run := 0; st != nil && !w.gaveUp; run++ {
+		cond := either(st)
+		if len(head) > 0 {
+			cond = w.list(head, st)
+		}
+		if n.subject.raw == "until" {
+			cond.yes, cond.no = cond.no, cond.yes
+		}
+		out = w.join(out, cond.no)
+		next := round(cond.yes)
+		if next == nil {
+			break
+		}
+		if cond.no != nil { // it may end after any round: what matters are the kinds of entries
+			next = w.join(st, w.store(next, "PATH", coarser(w.lookup(next, "PATH"))))
+		}
+		if w.same(next, st) {
+			break
+		}
+		if run == maxLoopRuns {
+			if slices.ContainsFunc(body, setsPathIn) {
+				next = w.setPath(next, shellTexts{unknownText}, "")
+			}
+			out = w.join(out, next)
+			break
+		}
+		st = next
+	}
+	return w.join(out, w.breaks.yes)
+}
+
+// items returns what a for loop goes over, exact when that is each of them once.
+func (w *pathWalk) items(n *shellNode, words []shellWord, st **shellState) (items []string, exact bool) {
+	if files, ok := w.scanner.loops[n.src]; ok {
+		for _, f := range files {
+			items = append(items, plainText(f))
+		}
+		return items, true
+	}
+	list := []shellWord{{raw: `"$@"`}}
+	if len(words) > 2 {
+		list = words[3:]
+	}
+	exact = true
+	for _, texts := range w.fields(st, list) {
+		if len(texts) != 1 || strings.Contains(texts[0], unknownText) {
+			exact = false
+		}
+		items = append(items, texts...)
+	}
+	if !exact { // the same file may be listed twice
+		items = slices.Compact(slices.Sorted(slices.Values(items)))
+	}
+	return items, exact
+}
+
+// fields returns the arguments that words give a command.
+func (w *pathWalk) fields(st **shellState, words []shellWord) (out []shellTexts) {
+	for _, word := range words {
+		if shellAllArgsRe.MatchString(word.raw) {
+			n, ok := known(w.lookup(*st, "#")[0])
+			count, err := strconv.Atoi(n)
+			if !ok || err != nil || len(w.lookup(*st, "#")) != 1 {
+				out = append(out, shellTexts{unknownText})
+				continue
+			}
+			for k := 1; k <= count; k++ {
+				out = append(out, w.lookup(*st, strconv.Itoa(k)))
+			}
+			continue
+		}
+		texts := w.expand(st, word.raw, false)
+		if strings.ContainsAny(word.raw, `"'`) {
+			out = append(out, texts)
+			continue
+		}
+		for k, text := range texts { // the names of files that a pattern matches
+			if at := strings.IndexAny(text, "*?["); at >= 0 {
+				texts = slices.Clone(texts)
+				texts[k] = text[:at] + unknownText
+			}
+		}
+		if strings.Contains(word.raw, "{") && strings.Contains(word.raw, ",") { // {a,b}
+			out = append(out, shellTexts{unknownText})
+			continue
+		}
+		if !strings.Contains(word.raw, "$") {
+			out = append(out, texts)
+			continue
+		}
+		// An expansion without quotes is split into words.
+		_, separator := (*st).vars["IFS"]
+		one, ok := known(texts[0])
+		switch {
+		case separator && strings.ContainsRune(strings.Join(texts, ""), ':'), len(texts) > 1 && strings.ContainsAny(strings.Join(texts, ""), " \t\n"):
+			out = append(out, shellTexts{unknownText})
+		case len(texts) == 1 && ok:
+			for _, f := range strings.Fields(one) {
+				out = append(out, shellTexts{f})
+			}
+		default:
+			out = append(out, texts)
+		}
+	}
+	return out
+}
+
+// expand returns the texts that a word as written may give; an assignment in it (${X:=y}) changes st.
+func (w *pathWalk) expand(st **shellState, raw string, quoted bool) shellTexts {
+	out := shellTexts{""}
+	var literal strings.Builder
+	add := func(texts shellTexts) {
+		if literal.Len() > 0 {
+			out = w.concat(out, shellTexts{plainText(literal.String())})
+			literal.Reset()
+		}
+		if texts != nil {
+			out = w.concat(out, texts)
+		}
+	}
+	if w.spend(4 * len(raw)); w.gaveUp { // each level of a ${a:-${b:-...}} reads the rest a few times
+		return shellTexts{unknownText}
+	}
+	home := true // a ~ here is a home directory
+	for i := 0; i < len(raw); {
+		rest, c, start := raw[i:], raw[i], home
+		home = false
+		switch {
+		case c == '\\':
+			if i+1 < len(raw) && raw[i+1] != '\n' {
+				if quoted && strings.IndexByte("\"\\$`", raw[i+1]) < 0 {
+					literal.WriteByte('\\')
+				}
+				literal.WriteByte(raw[i+1])
+			}
+			i += 2
+		case c == '"':
+			quoted = !quoted
+			i++
+		case c == '\'' && !quoted:
+			text, _, _ := strings.Cut(rest[1:], "'")
+			literal.WriteString(text)
+			i += len(text) + 2
+		case strings.HasPrefix(rest, "$'") && !quoted:
+			n := skipANSIQuote(rest)
+			if text := strings.TrimSuffix(rest[2:n], "'"); strings.Contains(text, `\`) {
+				add(shellTexts{unknownText})
+			} else {
+				literal.WriteString(text)
+			}
+			i += n
+		case strings.HasPrefix(rest, "${"):
+			n := skipExpansion(rest)
+			add(w.param(st, strings.TrimSuffix(rest[2:n], "}"), quoted))
+			i += n
+		case (c == '`' || c == '$' || !quoted) && skipExpansion(rest) > 0:
+			n := skipExpansion(rest)
+			if userIDRe.MatchString(rest[:n]) {
+				add(w.lookup(*st, "UID"))
+			} else {
+				add(shellTexts{unknownText})
+			}
+			i += n
+		case c == '$' && shellNameRe.MatchString(rest[1:]):
+			name := shellNameRe.FindString(rest[1:])
+			add(w.param(st, name, quoted))
+			i += 1 + len(name)
+		case c == '~' && start && !quoted:
+			user := strings.IndexAny(rest+"/", "/:")
+			if user == 1 {
+				add(w.lookup(*st, "HOME"))
+			} else {
+				literal.WriteString("/" + rest[:user])
+			}
+			i += user
+		default:
+			literal.WriteByte(c)
+			home = c == ':' && !quoted
+			i++
+		}
+	}
+	add(nil)
+	return out
+}
+
+// param returns what ${body} gives.
+func (w *pathWalk) param(st **shellState, body string, quoted bool) shellTexts {
+	m := shellParamRe.FindStringSubmatch(body)
+	if m == nil {
+		return shellTexts{unknownText}
+	}
+	name, op := m[1], m[2]
+	if (name == "#" || name == "!") && op != "" { // a length, or another name
+		return shellTexts{unknownText}
+	}
+	var texts shellTexts
+	if name == "@" || name == "*" {
+		texts = shellTexts{""}
+		for k, arg := range w.fields(st, []shellWord{{raw: `"$@"`}}) {
+			if k > 0 {
+				texts = w.concat(texts, shellTexts{" "})
+			}
+			texts = w.concat(texts, arg)
+		}
+	} else {
+		texts = w.lookup(*st, name)
+	}
+	if op == "" {
+		return texts
+	}
+	colon := strings.HasPrefix(op, ":")
+	op = strings.TrimPrefix(op, ":")
+	if op == "" {
+		return shellTexts{unknownText}
+	}
+	kind, word := op[0], op[1:]
+	missing := func(text string) truth { // whether the word is used instead
+		switch {
+		case text == unsetText:
+			return holds
+		case stripMarks(text) == unknownText:
+			return unsure
+		case colon && stripMarks(text) == "":
+			return holds
+		}
+		return fails
+	}
+	var out shellTexts
+	switch kind {
+	case '-', '=', '+', '?':
+		instead := w.expand(st, word, quoted)
+		for _, text := range texts {
+			gone := missing(text)
+			if kind == '+' {
+				if gone != fails {
+					out = union(out, shellTexts{""})
+				}
+				if gone != holds {
+					out = union(out, instead)
+				}
+				continue
+			}
+			if gone != holds {
+				out = union(out, shellTexts{text})
+			}
+			if gone != fails && kind != '?' {
+				out = union(out, instead)
+			}
+		}
+		if out == nil {
+			out = shellTexts{""}
+		}
+		if kind == '=' && !slices.Equal(out, texts) {
+			*st = w.set(*st, name, out, "${"+name+"="+"}")
+		}
+		return out
+	case '#', '%': // only a plain text to cut off
+		word = strings.TrimPrefix(word, string(kind))
+		if colon || hasGlob(word) {
+			break
+		}
+		cut := w.expand(st, word, quoted)
+		if plain, ok := known(cut[0]); ok && len(cut) == 1 {
+			for _, text := range texts {
+				if strings.Contains(text, markText) || strings.Contains(text, unknownText) {
+					return shellTexts{unknownText}
+				}
+				if kind == '#' {
+					text = strings.TrimPrefix(text, plain)
+				} else {
+					text = strings.TrimSuffix(text, plain)
+				}
+				out = union(out, shellTexts{text})
+			}
+			return out
+		}
+	}
+	return shellTexts{unknownText}
+}
+
+// hasGlob reports whether a pattern as written has more than plain text.
+func hasGlob(raw string) bool {
+	for i := 0; i < len(raw); {
+		if n := skipQuoted(raw[i:]); n > 0 {
+			i += n
+			continue
+		}
+		if strings.IndexByte("*?[(", raw[i]) >= 0 {
+			return true
+		}
+		i++
+	}
+	return false
+}
+
+// match tells whether the subject matches a pattern as written: a text with or without a * before and after it.
+func (w *pathWalk) match(st *shellState, raw string, subject shellTexts) truth {
+	middle := strings.TrimLeft(raw, "*")
+	before := middle != raw
+	after := strings.HasSuffix(middle, "*") && !strings.HasSuffix(middle, `\*`)
+	if middle = strings.TrimSuffix(middle, "*"); hasGlob(middle) || st == nil {
+		return unsure
+	}
+	return w.compare(subject, w.expand(&st, middle, false), before, after)
+}
+
+// compare tells whether every text of a equals (contains, with before and after) every one of b, or none does.
+func (w *pathWalk) compare(a, b shellTexts, before, after bool) truth {
+	result := unsure
+	for k, x := range a {
+		for j, y := range b {
+			w.spend(len(x))
+			t := compareText(x, y, before, after)
+			if t == unsure || (k > 0 || j > 0) && t != result {
+				return unsure
+			}
+			result = t
+		}
+	}
+	return result
+}
+
+func compareText(text, part string, before, after bool) truth {
+	part, ok := known(part)
+	if !ok {
+		return unsure
+	}
+	text, ok = known(text)
+	contains := strings.Contains(text, part)
+	switch {
+	case !ok && before && after && contains:
+		return holds
+	case !ok && !strings.Contains(text, unknownText) && before && after && strings.HasPrefix(part, ":") && strings.HasSuffix(part, ":") &&
+		len(part) > 1 && entryKind(strings.Trim(part, ":")) != "":
+		return fails // an absolute directory is not this one
+	case !ok:
+		return unsure
+	case before && after && contains, before && !after && strings.HasSuffix(text, part), after && !before && strings.HasPrefix(text, part), text == part:
+		return holds
+	}
+	return fails
+}
+
+// shellScope is what a condition is read with. All of its methods take nil for nothing known.
+type shellScope struct {
+	walk *pathWalk
+	st   *shellState
+}
+
+func (s *shellScope) texts(word shellWord) shellTexts {
+	st := s.st
+	return s.walk.expand(&st, word.raw, false)
+}
+
+// login tells whether the shell is a login shell.
+func (s *shellScope) login() truth {
+	if s != nil && s.walk.noLogin {
+		return fails
+	}
+	return holds
+}
+
+// nonEmpty tells whether a word gives any text.
+func (s *shellScope) nonEmpty(word shellWord) truth {
+	if s == nil {
+		return unsure
+	}
+	var all []truth
+	for _, text := range s.texts(word) {
+		all = append(all, hasText(text))
+	}
+	if len(slices.Compact(all)) > 1 {
+		return unsure
+	}
+	return all[0]
+}
+
+// set tells whether a variable is set, for a -v.
+func (s *shellScope) set(name string) truth {
+	if s == nil || identifierRe.FindString(name) != name {
+		return unsure
+	}
+	texts := s.walk.lookup(s.st, name)
+	switch missing := slices.Contains(texts, unsetText); {
+	case missing && len(texts) == 1:
+		return fails
+	case missing || slices.Contains(texts, unknownText):
+		return unsure
+	}
+	return holds
+}
+
+func hasText(text string) truth {
+	switch text = stripMarks(text); {
+	case text == "" || text == unsetText:
+		return fails
+	case strings.Trim(text, unknownText) == "":
+		return unsure
+	}
+	return holds
+}
+
+// file tells whether a file test holds: it does for the files that were read.
+func (s *shellScope) file(op string, word shellWord, double bool) truth {
+	if s == nil {
+		return unsure
+	}
+	texts := s.texts(word)
+	name, ok := known(texts[0])
+	switch {
+	case !ok || len(texts) > 1:
+		return unsure
+	case name == "" && !double && !strings.Contains(word.raw, `"`):
+		return holds // [ -d ] is a test of the text -d
+	case name == "":
+		return fails
+	case op == "-d":
+		for read := range s.walk.scanner.read {
+			if strings.HasPrefix(read, strings.TrimSuffix(name, "/")+"/") {
+				return holds
+			}
+		}
+	case slices.Contains([]string{"-e", "-f", "-r", "-s"}, op) && s.walk.scanner.read[name]:
+		return holds
+	}
+	return unsure
+}
+
+// compare evaluates a test with two sides.
+func (s *shellScope) compare(left shellWord, op string, right shellWord, double bool) truth {
+	if s == nil {
+		return unsure
+	}
+	for _, word := range []shellWord{left, right} { // an empty word without quotes is not there
+		if !double && !strings.ContainsAny(word.raw, `"'`) && s.nonEmpty(word) != holds {
+			return unsure
+		}
+	}
+	a := s.texts(left)
+	switch op {
+	case "=", "==", "!=":
+		var t truth
+		if double {
+			t = s.walk.match(s.st, right.raw, a)
+		} else {
+			t = s.walk.compare(a, s.texts(right), false, false)
+		}
+		if op == "!=" {
+			return t.not()
+		}
+		return t
+	case "=~":
+		if strings.HasPrefix(right.raw, `"`) && skipQuoted(right.raw) == len(right.raw) {
+			return s.walk.compare(a, s.texts(right), true, true)
+		}
+	case "-eq", "-ne", "-lt", "-le", "-gt", "-ge":
+		b := s.texts(right)
+		x, okX := known(a[0])
+		y, okY := known(b[0])
+		n, errX := strconv.Atoi(x)
+		m, errY := strconv.Atoi(y)
+		if !okX || !okY || errX != nil || errY != nil || len(a) > 1 || len(b) > 1 {
+			return unsure
+		}
+		if map[string]bool{"-eq": n == m, "-ne": n != m, "-lt": n < m, "-le": n <= m, "-gt": n > m, "-ge": n >= m}[op] {
+			return holds
+		}
+		return fails
+	}
+	return unsure
+}
+
+// refine returns st where a test came out as t, nil when it cannot: after
+// [ -n "$X" ], X is not empty. Of each variable in the test, it keeps the texts
+// with which the test may come out so.
+func (w *pathWalk) refine(st *shellState, words []shellWord, t truth) *shellState {
+	var names []string
+	for k, word := range words {
+		for _, m := range variableNameRe.FindAllStringSubmatch(word.raw, -1) {
+			names = append(names, m[1])
+		}
+		if k > 0 && words[k-1].text == "-v" {
+			names = append(names, word.text)
+		}
+	}
+	slices.Sort(names)
+	for _, name := range slices.Compact(names) {
+		texts := w.lookup(st, name)
+		if len(texts) < 2 {
+			continue
+		}
+		var kept shellTexts
+		for _, text := range texts {
+			if conditionOf(words, &shellScope{w, w.store(st, name, shellTexts{text})}) != t.not() {
+				kept = append(kept, text)
+			}
+		}
+		if kept == nil {
+			return nil
+		}
+		if len(kept) < len(texts) {
+			st = w.store(st, name, kept)
+		}
+	}
+	return st
+}
+
+// command runs a simple command.
+func (w *pathWalk) command(n *shellNode, st *shellState) shellFlow {
+	assigned, words, builtin := n.cmd.split()
+	if len(words) == 0 {
+		if len(assigned) < len(n.cmd.words) {
+			return either(st)
+		}
+		done := true
+		for _, word := range assigned {
+			st = w.assign(st, word)
+			done = done && word.text == word.own
+		}
+		if done {
+			return shellFlow{yes: st}
+		}
+		return either(st) // the outcome is that of the $( )
+	}
+	name, args := words[0].text, words[1:]
+	if strings.ContainsAny(name, "$`") {
+		texts := w.expand(&st, words[0].raw, false)
+		if one, ok := known(texts[0]); ok && len(texts) == 1 {
+			name = one
+		}
+	}
+	if bodies := w.lookup(st, "()"+name); !builtin && !slices.Equal(bodies, shellTexts{unsetText}) {
+		return w.call(bodies, args, st)
+	}
+	switch name {
+	case "exec": // the program gets the variables set before it
+		session := st
+		for _, word := range assigned {
+			session = w.assign(session, word)
+		}
+		if slices.ContainsFunc(args, func(word shellWord) bool { return setsPathRe.MatchString(word.raw) }) {
+			session = w.setPath(session, shellTexts{unknownText}, "")
+		}
+		if f := w.leave(name, args, session); f.yes == nil {
+			return f
+		}
+		return shellFlow{yes: st}
+	case "return", "exit", "break", "continue":
+		return w.leave(name, args, st)
+	case "export", "readonly", "declare", "typeset", "local":
+		for _, word := range assigned {
+			if strings.HasPrefix(word.text, "PATH") {
+				st = w.setPath(st, shellTexts{unknownText}, "")
+			}
+		}
+		return shellFlow{yes: w.declare(name, args, st)}
+	case "unset":
+		return shellFlow{yes: w.unset(args, st)}
+	case "shift":
+		return shellFlow{yes: w.shift(args, st)}
+	case "set":
+		return shellFlow{yes: w.setOptions(args, st)}
+	case ":":
+		for _, word := range args {
+			w.expand(&st, word.raw, false)
+		}
+		return shellFlow{yes: st}
+	case "[", "[[", "test":
+		return w.test(words, st)
+	case "eval":
+		return either(w.eval(append(slices.Clone(args), n.cmd.here...), st))
+	case ".", "source":
+		return either(w.source(args, n.cmd.here, st))
+	case "read", "mapfile", "readarray", "getopts", "printf", "let", "((":
+		return either(w.fill(name, args, st))
+	}
+	switch conditionOf(words, &shellScope{w, st}) {
+	case holds:
+		return shellFlow{yes: st}
+	case fails:
+		return shellFlow{no: st}
+	default:
+		return either(st)
+	}
+}
+
+func (w *pathWalk) test(words []shellWord, st *shellState) shellFlow {
+	switch conditionOf(words, &shellScope{w, st}) {
+	case holds:
+		return shellFlow{yes: st}
+	case fails:
+		return shellFlow{no: st}
+	default:
+		return shellFlow{w.refine(st, words, holds), w.refine(st, words, fails)}
+	}
+}
+
+// assign runs NAME=value or NAME+=value.
+func (w *pathWalk) assign(st *shellState, word shellWord) *shellState {
+	m := shellAssignRe.FindStringSubmatch(word.text)
+	if m == nil {
+		return st
+	}
+	var texts shellTexts
+	if raw := shellAssignRe.FindStringSubmatch(word.raw); raw != nil {
+		texts = w.expand(&st, raw[4], false)
+	} else { // the name is inside the quotes
+		for _, text := range w.expand(&st, word.raw, false) {
+			_, value, _ := strings.Cut(text, "=")
+			texts = append(texts, value)
+		}
+	}
+	switch {
+	case m[2] != "" || strings.HasPrefix(m[4], "("): // an array
+		texts = shellTexts{unknownText}
+	case m[3] != "":
+		texts = w.concat(w.lookup(st, m[1]), texts)
+	}
+	return w.set(st, m[1], texts, writtenPath(m))
+}
+
+// writtenPath is the value of an assignment that shellAssignRe matched, as written.
+func writtenPath(m []string) string {
+	if m[3] != "" {
+		return "$PATH" + withoutCommands(m[4])
+	}
+	return withoutCommands(m[4])
+}
+
+// withoutCommands returns text as written, without the commands in it: they may hold secrets.
+func withoutCommands(text string) string {
+	var out strings.Builder
+	for i := 0; i < len(text); {
+		n := max(skipExpansion(text[i:]), 1)
+		switch part := text[i : i+n]; {
+		case n > 1 && isSubstitution(part):
+			out.WriteString("$(...)")
+		case strings.Contains(part, "$(") || strings.Contains(part, "`") || strings.Contains(part, "<(") || strings.Contains(part, ">("):
+			out.WriteString("${...}")
+		default:
+			out.WriteString(part)
+		}
+		i += n
+	}
+	return out.String()
+}
+
+func (w *pathWalk) declare(name string, args []shellWord, st *shellState) *shellState {
+	readonly, exports, array := name == "readonly", name == "export", false
+	global := readonly || exports
+	for _, word := range args {
+		if strings.HasPrefix(word.text, "-") {
+			if strings.ContainsAny(word.text, "fF") {
+				return st // functions
+			}
+			readonly = readonly || strings.Contains(word.text, "r")
+			array = array || strings.ContainsAny(word.text, "aA") || name != "export" && strings.Contains(word.text, "n")
+			global = global || strings.Contains(word.text, "g")
+			exports = exports && word.text != "-n" || strings.Contains(word.text, "x")
+			continue
+		}
+		m := shellAssignRe.FindStringSubmatch(word.text)
+		if m == nil && strings.Contains(word.text, "$") { // the name is in a variable
+			for _, text := range w.expand(&st, word.raw, false) {
+				if a := shellAssignRe.FindStringSubmatch(text); a != nil && a[1] == "PATH" {
+					st = w.join(st, w.setPath(st, shellTexts{a[4]}, withoutCommands(word.text)))
+				}
+			}
+			continue
+		}
+		variable := word.text
+		if m != nil {
+			variable = m[1]
+		}
+		if _, saved := w.locals[variable]; !global && !saved && w.locals != nil {
+			w.locals[variable] = w.lookup(st, variable)
+			if m == nil {
+				st = w.set(st, variable, shellTexts{unsetText}, "")
+			}
+		}
+		if exports && identifierRe.FindString(variable) == variable {
+			st = w.store(st, "+"+variable, shellTexts{"exported"})
+		}
+		switch {
+		case m != nil && array:
+			st = w.set(st, variable, shellTexts{unknownText}, "")
+		case m != nil:
+			st = w.assign(st, word)
+		}
+		if readonly && variable == "PATH" {
+			locked := *st
+			locked.locked = holds
+			st = &locked
+		}
+	}
+	return st
+}
+
+func (w *pathWalk) unset(args []shellWord, st *shellState) *shellState {
+	functions := false
+	for _, word := range args {
+		switch name := word.text; {
+		case strings.HasPrefix(name, "-"):
+			functions = strings.Contains(name, "f")
+		case strings.ContainsAny(name, "$`"):
+		case functions:
+			st = w.store(st, "()"+name, shellTexts{unsetText})
+		default:
+			st = w.set(st, name, shellTexts{unsetText}, "")
+		}
+	}
+	return st
+}
+
+// setOptions runs set: options, then what the arguments become.
+func (w *pathWalk) setOptions(args []shellWord, st *shellState) *shellState {
+	for k := 0; k < len(args); k++ {
+		option := args[k].text
+		if option == "--" || option == "-" {
+			if option == "-" && k == len(args)-1 {
+				return st
+			}
+			return w.positional(st, w.fields(&st, args[k+1:]))
+		}
+		if len(option) < 2 || option[0] != '-' && option[0] != '+' {
+			return w.positional(st, w.fields(&st, args[k:]))
+		}
+		all := strings.Contains(option, "a")
+		if strings.HasSuffix(option, "o") && k+1 < len(args) {
+			k++
+			all = all || args[k].text == "allexport"
+		}
+		if all && option[0] == '-' {
+			st = w.store(st, "+*", shellTexts{"exported"})
+		} else if all {
+			st = w.store(st, "+*", shellTexts{unsetText})
+		}
+	}
+	return st
+}
+
+// positional returns st with the arguments of a function, or of set.
+func (w *pathWalk) positional(st *shellState, args []shellTexts) *shellState {
+	w.spend(len(st.vars) + len(args))
+	out := *st
+	out.vars = make(map[string]shellTexts, len(st.vars)+len(args)+1)
+	for name, texts := range st.vars {
+		if !positionalRe.MatchString(name) {
+			out.vars[name] = texts
+		}
+	}
+	for k, texts := range args {
+		out.vars[strconv.Itoa(k+1)] = texts
+	}
+	out.vars["#"] = shellTexts{strconv.Itoa(len(args))}
+	return &out
+}
+
+func (w *pathWalk) shift(args []shellWord, st *shellState) *shellState {
+	by := 1
+	if len(args) > 0 {
+		n, err := strconv.Atoi(args[0].text)
+		if err != nil || n < 0 {
+			return st
+		}
+		by = n
+	}
+	if list := w.fields(&st, []shellWord{{raw: `"$@"`}}); by <= len(list) {
+		return w.positional(st, list[by:])
+	}
+	return st
+}
+
+// leave runs a command after which the shell does not go on to the next one.
+func (w *pathWalk) leave(name string, args []shellWord, st *shellState) shellFlow {
+	switch name {
+	case "exec":
+		if !slices.ContainsFunc(args, func(word shellWord) bool { return !strings.HasPrefix(word.text, "-") }) {
+			return shellFlow{yes: st} // only redirections
+		}
+		w.ended = w.join(w.ended, st)
+	case "return":
+		if w.returns == nil {
+			return either(st)
+		}
+		f := either(st)
+		if len(args) > 0 {
+			if n, err := strconv.Atoi(args[0].text); err == nil && n == 0 {
+				f.no = nil
+			} else if err == nil {
+				f.yes = nil
+			}
+		}
+		w.returns.yes, w.returns.no = w.join(w.returns.yes, f.yes), w.join(w.returns.no, f.no)
+	case "break", "continue":
+		switch {
+		case w.breaks == nil:
+			return either(st)
+		case name == "break":
+			w.breaks.yes = w.join(w.breaks.yes, st)
+		default:
+			w.breaks.no = w.join(w.breaks.no, st)
+		}
+	}
+	return shellFlow{}
+}
+
+// call runs a function: one of the bodies it may have.
+func (w *pathWalk) call(bodies shellTexts, args []shellWord, st *shellState) (out shellFlow) {
+	values := w.fields(&st, args)
+	for _, id := range bodies {
+		k, err := strconv.Atoi(id)
+		if err != nil { // no function here
+			out = shellFlow{out.yes, w.join(out.no, st)}
+			continue
+		}
+		body := w.bodies[k]
+		if w.depth >= maxShellCalls {
+			if setsPathIn(body) {
+				st = w.setPath(st, shellTexts{unknownText}, "")
+			}
+			out = shellFlow{w.join(out.yes, st), w.join(out.no, st)}
+			continue
+		}
+		if body.kind != "{" {
+			out = shellFlow{w.join(out.yes, st), w.join(out.no, st)}
+			continue
+		}
+		locals, breaks, inCall := w.locals, w.breaks, w.inCall
+		w.locals, w.breaks, w.inCall = map[string]shellTexts{}, nil, true
+		f := w.enter(func() shellFlow { return w.list(body.parts[0].nodes, w.positional(st, values)) })
+		saved := w.locals
+		w.locals, w.breaks, w.inCall = locals, breaks, inCall
+		f.yes, f.no = w.leaveCall(f.yes, st, saved), w.leaveCall(f.no, st, saved)
+		out = shellFlow{w.join(out.yes, f.yes), w.join(out.no, f.no)}
+	}
+	return out
+}
+
+// leaveCall gives st the arguments and local variables that were there before the call.
+func (w *pathWalk) leaveCall(st, before *shellState, locals map[string]shellTexts) *shellState {
+	if st == nil {
+		return nil
+	}
+	w.spend(len(st.vars))
+	out := *st
+	out.vars = make(map[string]shellTexts, len(st.vars))
+	for name, texts := range st.vars {
+		if !positionalRe.MatchString(name) {
+			out.vars[name] = texts
+		}
+	}
+	for name, texts := range before.vars {
+		if positionalRe.MatchString(name) {
+			out.vars[name] = texts
+		}
+	}
+	for name, texts := range locals {
+		out.vars[name] = texts
+		if name == "PATH" {
+			out.locked = before.locked
+		}
+	}
+	return &out
+}
+
+func opaque(st *shellState) *shellState {
+	if st.opaque {
+		return st
+	}
+	out := *st
+	out.opaque = true
+	return &out
+}
+
+// eval runs text that is not followed: PATH is unknown after it when the text names it.
+func (w *pathWalk) eval(words []shellWord, st *shellState) *shellState {
+	for _, word := range words {
+		if setsPathRe.MatchString(word.own) || printsPathRe.MatchString(word.text) ||
+			slices.ContainsFunc(w.expand(&st, word.raw, false), setsPathRe.MatchString) {
+			st = w.setPath(st, shellTexts{unknownText}, "")
+		}
+	}
+	if len(words) == 1 && (stockEvalRe.MatchString(words[0].text) || words[0].text == stockEval) {
+		return st
+	}
+	return opaque(st)
+}
+
+// source runs the files that were read under the names a word gives.
+func (w *pathWalk) source(args, here []shellWord, st *shellState) *shellState {
+	if len(args) == 0 {
+		return st
+	}
+	texts := w.expand(&st, args[0].raw, false)
+	name, ok := known(texts[0])
+	if tree := w.scanner.trees[name]; ok && len(texts) == 1 && tree != nil {
+		if w.depth < maxShellCalls {
+			return w.file(name, st)
+		}
+		if setsPathIn(tree) {
+			return w.setPath(st, shellTexts{unknownText}, "")
+		}
+	}
+	if ok && len(texts) == 1 && slices.Contains(stockSources, name) {
+		return st
+	}
+	return w.eval(append([]shellWord{args[0]}, here...), st)
+}
+
+// fill runs a command that sets the variables it names to what is not known here.
+func (w *pathWalk) fill(command string, args []shellWord, st *shellState) *shellState {
+	var names []string
+	for k, word := range args {
+		switch command {
+		case "let", "((":
+			for _, name := range identifierRe.FindAllString(word.text, -1) {
+				if name != "PATH" { // a number is no directory
+					names = append(names, name)
+				}
+			}
+		case "printf":
+			if name, ok := strings.CutPrefix(word.text, "-v"); ok && k == 0 && name != "" {
+				names = append(names, name)
+			} else if k == 1 && args[0].text == "-v" {
+				names = append(names, word.text)
+			}
+		default:
+			names = append(names, word.text)
+		}
+	}
+	for _, name := range names {
+		name, _, _ = strings.Cut(name, "[")
+		if name != "" && identifierRe.FindString(name) == name {
+			st = w.set(st, name, shellTexts{unknownText}, "")
+		}
+	}
+	return st
+}
+
+// setsPathIn reports whether a command, or one inside it, names PATH as what it sets.
+func setsPathIn(n *shellNode) bool {
+	if n == nil {
+		return false
+	}
+	for _, word := range n.cmd.words {
+		if setsPathRe.MatchString(word.raw) {
+			return true
+		}
+	}
+	return slices.ContainsFunc(n.parts, func(p shellPart) bool { return slices.ContainsFunc(p.nodes, setsPathIn) })
+}

@@ -505,12 +505,19 @@ rules decide what to accept.
 | `shell_env.umask[].conditional` | bool | may not run; see ShellEnv |
 | `shell_env.umask[].unset` | bool | an unset command (TMOUT only); Value is "" |
 | `shell_env.umask[].source` | string |  |
-| `shell_env.path` | list of object | PATH assignments |
+| `shell_env.path` | list of object | PATH assignments, as written |
 | `shell_env.path[].value` | string |  |
 | `shell_env.path[].readonly` | bool | readonly or declare -r on the same command |
 | `shell_env.path[].conditional` | bool | may not run; see ShellEnv |
 | `shell_env.path[].unset` | bool | an unset command (TMOUT only); Value is "" |
 | `shell_env.path[].source` | string |  |
+| `shell_env.path_current_dir` | list of object | PathCurrentDir are the entries of PATH that search the current directory, in the value that the files leave: what the assignments amount to in a login shell of any user after the system-wide files, in one of root after its own, and in a shell that root starts from it, and what /etc/environment and the ENV_PATH and ENV_SUPATH of login.defs (which su and login start with) hold by themselves. Partial when an entry cannot be told: the output of a command, or a variable that code vmsctl does not run may set. |
+| `shell_env.path_current_dir[].entry` | string | "" for an empty one, "." or "relative" for another relative directory |
+| `shell_env.path_current_dir[].last` | bool | no other entry follows it |
+| `shell_env.path_current_dir[].conditional` | bool | some sessions may not have it |
+| `shell_env.path_current_dir[].value` | string | the assignment that adds it, as written |
+| `shell_env.path_current_dir[].source` | string | where that assignment is, or the function call that runs it |
+| `shell_env.path_current_dir[].followed_by` | string | where a later assignment adds the entries after it, "" when none does |
 | `shell_env.effective` | map of setting | Effective maps a variable to what its unconditional assignments and unsets leave, in reading order (once it is read-only, later changes fail). A variable is absent when no value survives. The map is unknown when that depends on code vmsctl does not evaluate: a conditional readonly, a command that sets the variable in a way it does not read (printf -v, read, +=, eval), a value after a return that some sessions may take, or an exec of another program. Only TMOUT is tracked. |
 | `shell_env.effective{}.value` | string | Value is the effective value as text. |
 | `shell_env.effective{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |

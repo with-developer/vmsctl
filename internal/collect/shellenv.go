@@ -31,7 +31,15 @@ import (
 type ShellEnv struct {
 	TMOUT []ShellValue `json:"tmout"` // TMOUT assignments and unsets; partial when a command changes it another way (eval, printf -v)
 	Umask []ShellValue `json:"umask"` // umask commands; partial when one is run another way (eval)
-	Path  []ShellValue `json:"path"`  // PATH assignments
+	Path  []ShellValue `json:"path"`  // PATH assignments, as written
+	// PathCurrentDir are the entries of PATH that search the current directory,
+	// in the value that the files leave: what the assignments amount to in a
+	// login shell of any user after the system-wide files, in one of root after
+	// its own, and in a shell that root starts from it, and what /etc/environment and the ENV_PATH and ENV_SUPATH
+	// of login.defs (which su and login start with) hold by themselves.
+	// Partial when an entry cannot be told: the output of a command, or a
+	// variable that code vmsctl does not run may set.
+	PathCurrentDir []ShellPathEntry `json:"path_current_dir"`
 	// Effective maps a variable to what its unconditional assignments and
 	// unsets leave, in reading order (once it is read-only, later changes
 	// fail). A variable is absent when no value survives. The map is unknown
@@ -55,8 +63,18 @@ type ShellValue struct {
 	Source      string `json:"source"`
 }
 
+// ShellPathEntry is an entry of PATH that is the current directory, or is
+// looked up in it.
+type ShellPathEntry struct {
+	Entry       string `json:"entry"`       // "" for an empty one, "." or "relative" for another relative directory
+	Last        bool   `json:"last"`        // no other entry follows it
+	Conditional bool   `json:"conditional"` // some sessions may not have it
+	Value       string `json:"value"`       // the assignment that adds it, as written
+	Source      string `json:"source"`      // where that assignment is, or the function call that runs it
+	FollowedBy  string `json:"followed_by"` // where a later assignment adds the entries after it, "" when none does
+}
+
 var (
-	pathRe   = regexp.MustCompile(`(?:^|[;&|\s(])(?:export\s+)?PATH=("[^"]*"|'[^']*'|[^\s;&|)]*)`)
 	sourceRe = regexp.MustCompile(`(?:^|[;&|{(]\s*|\b(?:then|do|else)\s+)(?:\.|source)\s+("[^"]+"|'[^']+'|[^\s;&|)]+)`)
 	forRe    = regexp.MustCompile(`^\s*for\s`)
 	// A for keyword anywhere a command can start: loops that do not begin
@@ -91,15 +109,17 @@ type shellEnvCollector struct{}
 func (shellEnvCollector) Name() string { return "shell_env" }
 
 // Version 2 reads the files command by command, and leaves unknown what depends on code it does not evaluate (#584).
-func (shellEnvCollector) Version() int          { return 2 }
+// Version 3 follows the value of PATH through them (#633).
+func (shellEnvCollector) Version() int          { return 3 }
 func (shellEnvCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (shellEnvCollector) Type() reflect.Type    { return reflect.TypeFor[ShellEnv]() }
 
 func (shellEnvCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, error) {
-	s := &shellScanner{ctx: ctx, fsys: h.FS, env: &ShellEnv{TMOUT: []ShellValue{}, Umask: []ShellValue{}, Path: []ShellValue{}}, read: map[string]bool{}, functions: map[string]bool{}, execs: map[string]bool{}}
+	s := &shellScanner{ctx: ctx, fsys: h.FS, env: &ShellEnv{TMOUT: []ShellValue{}, Umask: []ShellValue{}, Path: []ShellValue{}, PathCurrentDir: []ShellPathEntry{}}, trees: map[string]*shellNode{}, loops: map[string][]string{}, read: map[string]bool{}, functions: map[string]bool{}, execs: map[string]bool{}}
 	s.file(envFile, false, "", 0)
 	s.file("/etc/profile", false, "", 0)
 	system := len(s.events)
+	login := ""
 	// bash reads the first of these that exists; one that cannot be looked
 	// at leaves unknown which it reads.
 	for _, f := range loginFiles {
@@ -111,9 +131,11 @@ func (shellEnvCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fa
 			s.skip(err.Error())
 		} else {
 			s.file(f, false, "", 0)
+			login = f
 		}
 		break
 	}
+	s.followPath(login)
 	if err := ctx.Err(); err != nil {
 		return engine.Facts{}, err
 	}
@@ -157,6 +179,8 @@ type shellScanner struct {
 	env     *ShellEnv
 	events  []shellEvent
 	read    map[string]bool
+	trees   map[string]*shellNode // the commands of each file read
+	loops   map[string][]string   // the files a loop over /etc/profile.d lists, by its line
 	files   int
 	skipped []string
 	partial []string // the lists that miss a change vmsctl does not read
@@ -183,6 +207,7 @@ func (s *shellScanner) file(name string, cond bool, end string, depth int) {
 	data, err := s.fsys.ReadFile(name)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
+		s.trees[name] = &shellNode{parts: []shellPart{{}}}
 		return
 	case err != nil:
 		s.skip(err.Error())
@@ -202,6 +227,11 @@ func (s *shellScanner) file(name string, cond bool, end string, depth int) {
 			s.unread("umask", c.src)
 		}
 	})
+	tree := c.reader.blocks[0].node
+	if name == envFile {
+		tree = &shellNode{kind: "file"}
+	}
+	s.trees[name] = tree
 	for idx, l := range lines {
 		code := l.code
 		opens, closes := blockWords(code)
@@ -214,24 +244,24 @@ func (s *shellScanner) file(name string, cond bool, end string, depth int) {
 		// else branch of one) makes them conditional.
 		loopCond := cond || hasControlOperator(code) || !stockGuards(openers)
 		c.sourceEnd = c.mayEnd()
+		c.reader.src = c.src
 		c.reader.line(l.raw)
 		if name == envFile { // no shell reads it: each line stands alone
+			tree.parts = append(tree.parts, c.reader.blocks[0].node.parts...)
 			c.reader = newShellReader(c.command, func(string) {})
-		}
-		for _, m := range pathRe.FindAllStringSubmatch(code, -1) {
-			s.env.Path = append(s.env.Path, ShellValue{Value: strings.Trim(m[1], `"'`), Conditional: c.cond, Source: c.src})
 		}
 		s.follow(code, c.src, c.cond, loopCond, c.sourceEnd, depth, func() string { return loopBody(lines, idx) })
 		depthBlocks = max(depthBlocks+opens-closes, 0)
 		openers = updateOpeners(openers, code, opens)
 	}
 	if name != envFile && (!understood || c.reader.confused || len(c.reader.blocks) > 1) {
+		tree.kind = "unclear"
 		s.notUnderstood(name, lines, first)
 	}
 }
 
 // notUnderstood notes a file whose blocks or quotes do not match up, when it
-// has anything to do with TMOUT or the umask. The shell may have read none of
+// has anything to do with TMOUT, PATH or the umask. The shell may have read none of
 // it, so the note comes before the changes from the first on, which are of this file.
 func (s *shellScanner) notUnderstood(name string, lines []shellLine, first int) {
 	mentions := func(what string) bool {
@@ -239,6 +269,9 @@ func (s *shellScanner) notUnderstood(name string, lines []shellLine, first int) 
 	}
 	if mentions("umask") {
 		s.unread("umask", name)
+	}
+	if slices.ContainsFunc(lines, func(l shellLine) bool { return setsPathRe.MatchString(l.raw) }) {
+		s.unread("PATH", name)
 	}
 	if mentions("TMOUT") || len(s.events) > first {
 		s.unread("TMOUT", name)
@@ -512,8 +545,8 @@ func (s *shellScanner) afterLoop(src, after string) string {
 // not absent.
 func (s *shellScanner) profileLoop(code, src string, depth int, cond, sources bool, end string) string {
 	list, rest, ok := loopList(code)
-	var files []string
-	listed := ok // the loop lists literal paths or globs
+	var files, listing []string // what the loop sources, and all it goes over
+	listed := ok                // the loop lists literal paths or globs
 	for _, word := range strings.Fields(list) {
 		word = strings.Trim(word, `"'`)
 		if !strings.HasPrefix(word, "/etc/profile.d/") || strings.ContainsAny(word, "$`()~{") {
@@ -521,7 +554,7 @@ func (s *shellScanner) profileLoop(code, src string, depth int, cond, sources bo
 			break
 		}
 		if !hostfs.HasMeta(word) {
-			files = append(files, word)
+			files, listing = append(files, word), append(listing, word)
 			continue
 		}
 		matches, problems, err := hostfs.Glob(s.fsys, word)
@@ -532,12 +565,18 @@ func (s *shellScanner) profileLoop(code, src string, depth int, cond, sources bo
 		for _, p := range problems {
 			s.skip(p)
 		}
+		if len(matches) == 0 { // the loop goes over the pattern itself
+			listing = append(listing, word)
+			s.trees[word] = &shellNode{parts: []shellPart{{}}}
+		}
+		listing = append(listing, matches...)
 		files = append(files, matches...) // hidden files only if the word names them, as bash's globs do
 	}
 	if !listed || list == "" {
 		s.unknownLoop(src)
 		return rest
 	}
+	s.loops[src] = append(s.loops[src], listing...)
 	if !sources {
 		return rest // the loop never uses what it lists
 	}
@@ -637,6 +676,7 @@ func (s *shellScanner) runParts(expr string, hasRegex, doubleQuoted bool, src st
 			mode = fi.Mode
 		}
 		if mode.IsRegular() {
+			s.loops[src] = append(s.loops[src], p)
 			s.file(p, cond, end, depth+1)
 		}
 	}

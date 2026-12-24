@@ -209,11 +209,11 @@ Lists accounts that share a UID with another account.
 
 PATH does not search the current directory first (PATH에서 현재 디렉터리를 먼저 찾지 않음) — severity high, lists what violates it.
 
-Lists PATH assignments in the system-wide and root's startup files that put the current directory (".", an empty entry, or a relative one such as "./bin" or "bin") anywhere but last.
+Follows PATH through the system-wide and root's startup files, as a login shell and the shells started in it run them, and through ENV_PATH and ENV_SUPATH of login.defs. Lists what puts the current directory (".", an empty entry, also from a variable that is not set, or a relative one such as "./bin" or "bin") anywhere but last in the PATH that results.
 
-**Why.** With the current directory early in PATH, a program named like a system command in the directory you are in runs instead of it, as you.
+**Why.** With the current directory early in PATH, a program named like a system command in the directory you are in runs instead of it, as you. A "." added at the end is no longer last once a later file adds a directory after it.
 
-**Fix.** Remove "." , empty and relative entries from PATH, or move them to the end.
+**Fix.** Remove ".", empty and relative entries from PATH. Add a variable to PATH only when it is set, as in `PATH="${EXTRA:+$EXTRA:}$PATH"`.
 
 #### `env.umask-login-defs`
 
@@ -1155,11 +1155,11 @@ Lists accounts that share a UID with another account.
 
 PATH does not search the current directory first (PATH에서 현재 디렉터리를 먼저 찾지 않음) — severity high, lists what violates it.
 
-Lists PATH assignments in the system-wide and root's startup files that put the current directory (".", an empty entry, or a relative one such as "./bin" or "bin") anywhere but last.
+Follows PATH through the system-wide and root's startup files, as a login shell and the shells started in it run them, and through ENV_PATH and ENV_SUPATH of login.defs. Lists what puts the current directory (".", an empty entry, also from a variable that is not set, or a relative one such as "./bin" or "bin") anywhere but last in the PATH that results.
 
-**Why.** With the current directory early in PATH, a program named like a system command in the directory you are in runs instead of it, as you.
+**Why.** With the current directory early in PATH, a program named like a system command in the directory you are in runs instead of it, as you. A "." added at the end is no longer last once a later file adds a directory after it.
 
-**Fix.** Remove "." , empty and relative entries from PATH, or move them to the end.
+**Fix.** Remove ".", empty and relative entries from PATH. Add a variable to PATH only when it is set, as in `PATH="${EXTRA:+$EXTRA:}$PATH"`.
 
 #### `env.umask-login-defs`
 

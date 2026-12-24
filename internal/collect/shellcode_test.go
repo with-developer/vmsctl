@@ -169,6 +169,7 @@ func TestShellEnvOtherWaysToSet(t *testing.T) {
 		{`grep -q TMOUT= /etc/profile; sh -c 'umask 000'`, "600", ""},
 		{`[ "${TMOUT:-0}" -gt 0 ] && echo "TMOUT=$TMOUT"; export X="$TMOUT ${TMOUT:+x}"`, "600", ""},
 		{"read -r a b <<< word\ntrue \"<<END\"", "600", ""},
+		{"x=${y%%[<{(]*}\ncase $x in a) x=b ;;& *) x=c ;; esac", "600", ""},
 		{`old=$(umask); MSG="TMOUT and umask are set"; printf '%s' TMOUT; printf -v x TMOUT`, "600", ""},
 		{"alias ll='ls -l'; trap 'echo bye' EXIT; eval \"$(dircolors -b)\"", "600", ""},
 		{"awk '\n  TMOUT == 1 { return }\n  umask { }\n' /etc/x", "600", ""},
