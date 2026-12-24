@@ -93,6 +93,7 @@ type bindings struct {
 func (e *evalEnv) bind(cc *compiledCheck, params map[string]any) (*bindings, error) {
 	b := &bindings{}
 	strictVars, partialVars := map[string]any{}, map[string]any{}
+	var strictPats, partialPats []unknownPattern
 	for name, v := range params {
 		strictVars["params."+name] = v
 		partialVars["params."+name] = v
@@ -101,8 +102,9 @@ func (e *evalEnv) bind(cc *compiledCheck, params map[string]any) (*bindings, err
 		c := e.collected[name]
 		if c == nil || !c.ok() {
 			b.failed = append(b.failed, name)
-			b.strictUnknown = append(b.strictUnknown, cel.AttributePattern(name))
-			b.partialUnknown = append(b.partialUnknown, cel.AttributePattern(name))
+			whole := wholePattern(name)
+			strictPats = append(strictPats, whole)
+			partialPats = append(partialPats, whole)
 			continue
 		}
 		partialVars[name] = c.facts.Value
@@ -110,21 +112,23 @@ func (e *evalEnv) bind(cc *compiledCheck, params map[string]any) (*bindings, err
 			strictVars[name] = c.facts.Value
 		} else {
 			b.incomplete = append(b.incomplete, name)
-			b.strictUnknown = append(b.strictUnknown, cel.AttributePattern(name))
+			strictPats = append(strictPats, wholePattern(name))
 		}
 		for _, field := range c.facts.Unknown {
 			pat := fieldPattern(c.facts.Value, name, field)
-			b.strictUnknown = append(b.strictUnknown, pat)
-			b.partialUnknown = append(b.partialUnknown, pat)
+			strictPats = append(strictPats, pat)
+			partialPats = append(partialPats, pat)
 			b.unknownFields = append(b.unknownFields, name+"."+field)
 		}
 		for _, field := range c.facts.Partial {
 			// Unknown to the strict activation only: the partial pass of a
 			// violations check sees what the field holds.
-			b.strictUnknown = append(b.strictUnknown, fieldPattern(c.facts.Value, name, field))
+			strictPats = append(strictPats, fieldPattern(c.facts.Value, name, field))
 			b.partialFields = append(b.partialFields, name+"."+field)
 		}
 	}
+	b.strictUnknown = pruneUnknown(strictPats)
+	b.partialUnknown = pruneUnknown(partialPats)
 	var err error
 	if b.strict, err = cel.PartialVars(strictVars, b.strictUnknown...); err != nil {
 		return nil, err
@@ -135,18 +139,47 @@ func (e *evalEnv) bind(cc *compiledCheck, params map[string]any) (*bindings, err
 	return b, nil
 }
 
+// unknownPattern is an unknown pattern of a binding and the path it matches:
+// the variable, then its qualifiers.
+type unknownPattern struct {
+	path []string
+	pat  *cel.AttributePatternType
+}
+
+func wholePattern(name string) unknownPattern {
+	return unknownPattern{path: []string{name}, pat: cel.AttributePattern(name)}
+}
+
+// pruneUnknown drops every pattern that has a proper prefix also in the set.
+// cel-go returns the first pattern that matches an attribute, and it goes over
+// its candidates in map order: two overlapping patterns (a whole collector and
+// one of its unknown fields) would make the unknown trail, and so the reason of
+// an ERROR, differ from run to run. The prefix covers the attributes it matches.
+func pruneUnknown(ps []unknownPattern) []*cel.AttributePatternType {
+	var out []*cel.AttributePatternType
+	for _, p := range ps {
+		covered := slices.ContainsFunc(ps, func(q unknownPattern) bool {
+			return len(q.path) < len(p.path) && slices.Equal(q.path, p.path[:len(q.path)])
+		})
+		if !covered {
+			out = append(out, p.pat)
+		}
+	}
+	return out
+}
+
 // fieldPattern matches the dot-separated field of a collector variable whose
 // facts are value (fieldQualifiers: a map key is the rest of the path).
-func fieldPattern(value any, name, field string) *cel.AttributePatternType {
-	pat := cel.AttributePattern(name)
+func fieldPattern(value any, name, field string) unknownPattern {
 	quals, ok := fieldQualifiers(reflect.TypeOf(value).Elem(), field)
 	if !ok {
 		quals = strings.Split(field, ".") // runCollector rejects such a field; never reached
 	}
+	pat := cel.AttributePattern(name)
 	for _, q := range quals {
 		pat = pat.QualString(q)
 	}
-	return pat
+	return unknownPattern{path: append([]string{name}, quals...), pat: pat}
 }
 
 // unknownReason explains an undetermined result v. It names the collectors,
