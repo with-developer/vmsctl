@@ -245,9 +245,9 @@ in them.
 | `nfs.exports` | list of object | Exports has one entry per client of each exported directory. |
 | `nfs.exports[].path` | string |  |
 | `nfs.exports[].client` | string | Client is the host, network, netgroup or wildcard the entry is for; "*" when the line names none (an export with only options is open to everyone). |
-| `nfs.exports[].everyone` | bool | Everyone is true when the entry applies to every host: "*", or a client list that is only options. |
-| `nfs.exports[].no_root_squash` | bool | NoRootSquash is true when the entry lets a remote root act as root. |
-| `nfs.exports[].writable` | bool | Writable is true for rw (read-write is also allowed to be the default of no option: exports are read-only unless rw is given, as in exports(5)). |
+| `nfs.exports[].everyone` | bool | Everyone is true when the client does not limit the hosts: "*", a name pattern without a letter or digit outside its wildcards (?*, *.*), a network with an IPv4 prefix under 8 or an IPv6 prefix under 7, or gss/krb5 (any host with a Kerberos ticket). Who is in a netgroup is not looked up. |
+| `nfs.exports[].no_root_squash` | bool | NoRootSquash is true when the entry lets a remote root act as root, with one of its security flavors (sec=) at least. The options of the line that start with a dash (-no_root_squash) count, and the last of two opposite options does. |
+| `nfs.exports[].writable` | bool | Writable is true for rw, with one of the security flavors at least; the default is read-only. |
 | `nfs.exports[].where` | string |  |
 
 ## `os`

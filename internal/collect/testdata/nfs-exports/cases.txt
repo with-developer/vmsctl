@@ -1,0 +1,50 @@
+/srv 10.0.0.1(rw)\n
+/srv 10.0.0.1 10.0.0.2(ro)\n
+/srv -no_root_squash 10.0.0.1(rw)\n
+/srv -no_root_squash 10.0.0.1(rw,root_squash)\n
+/srv -rw,no_root_squash 10.0.0.1 10.0.0.2(ro) 10.0.0.3(all_squash)\n
+/srv 10.0.0.1(rw) -no_root_squash 10.0.0.2(rw)\n
+/srv -rw 10.0.0.1 -no_root_squash 10.0.0.2\n
+/srv -ro -no_root_squash 10.0.0.1(rw)\n
+/srv -rw,no_root_squash\n
+/srv 10.0.0.1(rw) -no_root_squash\n
+/srv -no_root_squash 10.0.0.1(rw)\n/opt 10.0.0.1(rw)\n
+/srv 10.0.0.1(no_root_squash,root_squash)\n
+/srv 10.0.0.1(root_squash,no_root_squash)\n
+/srv 10.0.0.1(rw,no_root_squash,all_squash)\n
+/srv 10.0.0.1(all_squash,no_root_squash,no_all_squash)\n
+/srv -all_squash,no_root_squash 10.0.0.1(no_all_squash) 10.0.0.2\n
+/srv 10.0.0.1(sec=sys,root_squash,sec=krb5,rw,no_root_squash)\n
+/srv 10.0.0.1(no_root_squash,sec=sys,root_squash)\n
+/srv 10.0.0.1(no_root_squash,sec=krb5:sys,root_squash,sec=krb5,no_root_squash,sec=sys)\n
+/srv -sec=sys,rw,no_root_squash 10.0.0.1(root_squash) 10.0.0.2(sec=sys,root_squash)\n
+/srv 10.0.0.1(root_squash,no_root_squash,sec=sys:krb5)\n
+/srv *(ro) ?*(rw) *.*(rw) [a-z]*(rw) *.example.com(rw) @*(rw) @hosts(rw) gss/krb5(rw)\n
+/srv 0.0.0.0/0(rw) ::/0(rw) 0.0.0.0/0.0.0.0(rw) 10.0.0.1/(rw) 0.0.0.0/1(rw) 10.0.0.0/0.0.0.255(rw)\n
+/srv 0/0(rw) 10.0.0.0/33(rw) 10.0.0.0/255.0(rw) 10.0.0.0/8(rw)\n
+/srv 10.0.0.1 (rw)\n
+/srv\n
+/srv # the home directories\n
+/srv "" 10.0.0.1(rw)\n
+"/srv/a b" 10.0.0.1(rw)\n/srv/a\\040c 10.0.0.1(rw)\n/s"rv/a d" 10.0.0.1(rw)\n
+/srv \\052(rw) 10.0.0.1(rw\\054no_root_squash)\n
+/srv 10.0.0.1(rw) # not for *(rw,no_root_squash) \\\n/opt 10.0.0.2(rw)\n
+/srv 10.0.0.1(rw)#c\n/opt *(rw)\n
+/srv 10.0.0.1(rw) \\\n    10.0.0.2(rw,no_root_squash)\n
+/srv 10.0.0.1(rw,\\\n    no_root_squash)\n
+/srv\\\n10.0.0.1(rw)\n
+# c\n\n  # indented\n\t/srv\t10.0.0.1(rw)\n
+/srv 10.0.0.1(rw)\r\n/opt 10.0.0.2(rw)\r\n
+/srv 10.0.0.1(rw)\r\n\r\n/opt *(rw)\r\n
+/srv 10.0.0.1(rw)\n/opt 10.0.0.1(rw,no_rootsquash) *(rw)\n/opt *(rw)\n
+/srv 10.0.0.1(RW)\n
+/srv 10.0.0.1(rw,,sync) *(rw)\n
+/srv 10.0.0.1(rw,)\n
+/srv 10.0.0.1(rw, no_root_squash)\n
+/srv "10.0.0.1(rw, no_root_squash)"\n
+/srv 10.0.0.1(rw)(no_root_squash)\n
+/srv 10.0.0.1(rw\n
+/srv 10.0.0.1(sec=krb4,rw)\n
+/srv 10.0.0.1(ro) 10.0.0.1(rw,no_root_squash)\n/srv 10.0.0.1(rw)\n
+srv 10.0.0.1(rw)\n
+/srv 10.0.0.1(rw,async,fsid=0,crossmnt,no_subtree_check,insecure,no_wdelay,anonuid=1000,anongid=1000,mp,refer=/a@10.0.0.9,no_acl)\n
