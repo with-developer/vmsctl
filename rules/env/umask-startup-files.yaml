@@ -1,14 +1,15 @@
 id: env.umask-startup-files
-version: 1
+version: 2
 title: Startup files do not set a permissive umask
 title_ko: 시작 파일이 느슨한 umask를 설정하지 않음
 severity: medium
 description: >-
   Lists umask commands in the system-wide and root's startup files that leave write permission
-  for group or others, including those inside if or case blocks, and symbolic ones to review.
+  for group or others, including those inside if or case blocks, and symbolic ones to review. When none is found but
+  a umask is set in a way that vmsctl does not read (`eval "umask 000"`), the check is an ERROR.
 description_ko: >-
   시스템 전체 시작 파일과 root의 시작 파일에서 그룹이나 다른 사용자에게 쓰기 권한을 남기는 umask 명령을 나열합니다. if나 case 블록 안의 것과, 검토가 필요한
-  기호식 umask도 포함합니다.
+  기호식 umask도 포함합니다. 그런 명령은 없지만 vmsctl이 읽지 못하는 방법(`eval "umask 000"`)으로 umask를 바꾸는 코드가 있으면 ERROR입니다.
 rationale: A permissive umask in a startup file overrides the system default for every session.
 rationale_ko: >-
   시작 파일에 느슨한 umask가 있으면 모든 세션에서 시스템 기본값을 덮어씁니다.
