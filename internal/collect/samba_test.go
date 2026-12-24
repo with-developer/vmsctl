@@ -312,11 +312,6 @@ func TestSambaStartVerdicts(t *testing.T) {
 			m.AddFile("/etc/systemd/system/smb.service", "[Service]\nExecStart=/bin/sh -c 'exec /usr/sbin/smbd -F'\n", 0o644, 0, 0)
 		}, "ERROR"},
 
-		{"a unit with its name that starts a script, and no smbd in the usual places", "rocky-9", closedSamba, func(m *hostfs.MemFS) {
-			m.SetError("/usr/sbin/smbd", fs.ErrNotExist).SetError("/usr/sbin/samba", fs.ErrNotExist).
-				AddFile("/etc/systemd/system/smb.service", "[Service]\nExecStart=/opt/samba/start.sh\n", 0o644, 0, 0).AddFile("/opt/samba/start.sh", "exec /opt/samba/sbin/smbd -F -s /srv/site.conf\n", 0o755, 0, 0)
-		}, "ERROR"},
-
 		{"the init script, with sysvinit", "debian-12", closedSamba, sysvSamba("smbd", "SMBDOPTIONS=\"-s /srv/site.conf\"\n"), "FAIL"},
 		{"the init script without options", "debian-12", closedSamba, sysvSamba("smbd", "NMBDOPTIONS=\"-s /srv/site.conf\"\n"), "PASS"},
 		{"the init script, and a file that sets the environment", "debian-12", closedSamba, sysvSamba("smbd", "export SMB_CONF_PATH=/srv/site.conf\n"), "ERROR"},
@@ -369,6 +364,17 @@ func TestSambaWithoutConfiguration(t *testing.T) {
 	m.AddFile(sambaConfig, openSamba, 0o644, 0, 0)
 	if got := sambaVerdict(t, builtinEngine(t), m); got.Status != engine.StatusFail {
 		t.Errorf("smbd under another name: %s", got.Status)
+	}
+}
+
+// A unit with the name of Samba may start it in a way that is not seen, also when no smbd is where it usually is.
+func TestSambaStartedByAScript(t *testing.T) {
+	for _, command := range []string{"/opt/samba/start.sh", "/usr/bin/docker run --rm --network host example/samba"} {
+		m := smbConf(closedSamba).AddFile("/opt/samba/start.sh", "exec /opt/samba/sbin/smbd -F -s /srv/site.conf\n", 0o755, 0, 0)
+		enable(m, "samba.service", "[Service]\nExecStart="+command+"\n")
+		if got := sambaVerdict(t, builtinEngine(t), m); got.Status != engine.StatusError {
+			t.Errorf("%s: %s", command, got.Status)
+		}
 	}
 }
 
