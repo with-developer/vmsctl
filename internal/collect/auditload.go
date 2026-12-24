@@ -28,10 +28,11 @@ type auditLoad struct {
 	problem string
 	// direct is true when auditctl reads audit.rules as it is; else augenrules makes it from rules.d first.
 	direct bool
-	// unmanaged is true when systemd does not start auditd: what loads the rules is not looked for.
-	unmanaged bool
-	// needsDir is true when auditd does not start if augenrules fails, which it does without rules.d although it loads audit.rules.
-	needsDir bool
+	// mustLoad is true when auditd does not start if loading the rules fails, as augenrules does without rules.d although it loads
+	// audit.rules.
+	mustLoad bool
+	// links is true when auditd reads an auditd.conf that is a symbolic link (-l).
+	links bool
 	// auditdLater is true when auditd may start after the rules are loaded (Debian 13). It turns auditing on, so a -e 0 does not last.
 	auditdLater bool
 }
@@ -56,33 +57,61 @@ func readAuditLoad(h *hostfs.Host) (auditLoad, error) {
 		}
 	}
 
-	r := &serviceReader{fsys: h.FS, unitFiles: newUnitFiles(h.FS, h.Live)}
-	units := r.units()
+	r := newServiceReader(h)
+	units, scripts := r.units(), r.sysv()
 	if len(r.skipped) > 0 {
 		return auditLoad{}, undecided("whether auditd starts is not known: " + r.skipped[0])
 	}
-	if !r.systemd {
-		return auditLoad{unmanaged: true}, nil
+	var load auditLoad
+	var err error
+	if r.bySystemd && r.systemd {
+		load, err = r.auditdOfSystemd(units, scripts, cmdline)
+	} else {
+		load, err = r.auditdOfInit(scripts)
 	}
+	if err == nil && load.problem == "" {
+		err = auditdRecords(h.FS, load.links)
+	}
+	return load, err
+}
+
+// auditdOfSystemd reads the units of auditd.
+func (r *serviceReader) auditdOfSystemd(units map[string]Unit, scripts map[string]SysVScript, cmdline []string) (auditLoad, error) {
 	auditd, rules := r.unitFiles.canonical(auditdUnit), r.unitFiles.canonical(auditRulesUnit)
 	unit, settings := units[auditd], r.unitFiles.load(auditd)
+	enabled := unit.Enabled || units[auditdUnit].Enabled
+	// Without a unit file systemd makes the unit from the init script; on a running system that unit is there to read.
+	ofScript := unit.File == "" && !unit.Masked || r.scriptUnit(auditd) == "auditd"
+	_, hasScript := scripts["auditd"]
 	problem := ""
 	switch {
 	case unit.Masked:
 		problem = auditdUnit + " is masked"
-	case unit.File == "" && r.sysv()["auditd"].Enabled:
-		return auditLoad{unmanaged: true}, nil // systemd runs the init script
-	case unit.File == "":
+	case ofScript && (r.unsureUnits[auditdUnit] != "" || r.madeUnits[auditdUnit] && r.wantedScripts["auditd"] == ""):
+		return auditLoad{}, undecided("which init script " + auditdUnit + " is made from is not known")
+	case ofScript && !hasScript:
 		problem = auditdUnit + " does not exist"
-	case !unit.Enabled && !units[auditdUnit].Enabled:
+	case !enabled && (!ofScript || !scripts["auditd"].Enabled):
 		problem = auditdUnit + " is not enabled"
+	case ofScript:
+		if len(settings.problems)+len(settings.ownTree)+len(settings.conditions) > 0 || settings.runsMore() || unit.File == "" && len(settings.exec) > 0 {
+			return auditLoad{}, undecided("what the drop-ins of " + auditdUnit + ", which is made from an init script, change is not known")
+		}
+		load, err := r.auditdScript(initScript(r.fsys, "auditd"))
+		if err != nil {
+			return auditLoad{}, err
+		}
+		return r.withoutOthers(units, scripts, []string{auditd}, load)
 	case len(settings.exec) == 0 && len(settings.problems) == 0:
+		if !r.hasUnitFile(auditd) {
+			return auditLoad{}, undecided(unit.Source + ": " + unit.File + ", which it leads to, is not there: it may be on a file system that is not mounted")
+		}
 		problem = auditdUnit + " starts nothing"
 	case units[rules].Masked && slices.Contains(settings.requires, auditRulesUnit):
 		problem = auditRulesUnit + " is masked"
 	}
 	if problem != "" {
-		return r.withoutOthers(units, []string{auditd}, auditLoad{problem: problem})
+		return r.withoutOthers(units, scripts, []string{auditd}, auditLoad{problem: problem})
 	}
 	loaders := []string{auditd}
 	if !units[rules].Masked && (units[rules].Enabled || slices.Contains(settings.requires, auditRulesUnit) || slices.Contains(settings.wants, auditRulesUnit)) {
@@ -92,21 +121,36 @@ func readAuditLoad(h *hostfs.Host) (auditLoad, error) {
 	if err != nil {
 		return auditLoad{}, err
 	}
-	return r.withoutOthers(units, loaders, load)
+	return r.withoutOthers(units, scripts, loaders, load)
 }
 
-// withoutOthers returns load, unless another unit than those named is enabled and runs auditctl or augenrules: it may load the rules
+// withoutOthers returns load, unless another unit than those named, or an init script, runs auditctl or augenrules: it may load the rules
 // when auditd does not, and delete them or turn auditing off when auditd does.
-func (r *serviceReader) withoutOthers(units map[string]Unit, names []string, load auditLoad) (auditLoad, error) {
+func (r *serviceReader) withoutOthers(units map[string]Unit, scripts map[string]SysVScript, names []string, load auditLoad) (auditLoad, error) {
+	files := map[string]bool{} // the init scripts that systemd starts
+	for name, script := range scripts {
+		if unit := name + ".service"; script.Enabled && !units[unit].Masked && !r.hasUnitFile(unit) {
+			files[initScript(r.fsys, name)] = true
+		}
+	}
+	for name := range r.wantedScripts {
+		files[initScript(r.fsys, name)] = true
+	}
 	for _, name := range slices.Sorted(maps.Keys(units)) {
 		if u := units[name]; !u.Enabled || u.Masked || !strings.HasSuffix(name, ".service") || slices.Contains(names, r.unitFiles.canonical(name)) {
 			continue
+		}
+		if script := r.scriptUnit(name); script != "" {
+			files[initScript(r.fsys, script)] = true
 		}
 		for _, c := range r.unitFiles.commands(name) {
 			if runsAuditTool(c) {
 				return auditLoad{}, undecided(cmp.Or(load.problem, auditdUnit+" loads the rules") + ", but " + name + " may change them (" + c.source + "): what is recorded is not known")
 			}
 		}
+	}
+	if file := r.scriptWithRules(files); file != "" {
+		return auditLoad{}, undecided(cmp.Or(load.problem, auditdUnit+" loads the rules") + ", but " + file + " may change them: what is recorded is not known")
 	}
 	return load, nil
 }
@@ -131,14 +175,14 @@ func (r *serviceReader) auditLoader(names []string, masked bool, cmdline []strin
 			args, known := knownArgs(c)
 			switch program := path.Base(c.program); {
 			case program == "auditd":
-				if !known || !auditdEnables(args) {
-					return load, undecided(c.source + ": whether auditd turns auditing on with these arguments is not known")
+				links, records := auditdOptions(args)
+				if !known || !records {
+					return load, undecided(c.source + ": whether auditd turns auditing on and writes its log with these arguments is not known")
 				}
-				starts = true
+				starts, load.links = true, links
 				continue
 			case program == "augenrules" && known && slices.Equal(args, []string{"--load"}):
 				merges = true
-				load.needsDir = !c.mayFail && (name == names[0] || slices.Contains(auditd.requires, auditRulesUnit))
 			case program == "auditctl" && known && slices.Equal(args, []string{"-R", auditRulesFile}):
 				loads = true
 			case runsAuditTool(c):
@@ -146,6 +190,7 @@ func (r *serviceReader) auditLoader(names []string, masked bool, cmdline []strin
 			default:
 				continue
 			}
+			load.mustLoad = !c.mayFail && (name == names[0] || slices.Contains(auditd.requires, auditRulesUnit))
 			load.auditdLater = name != names[0] && !slices.Contains(auditd.before, auditRulesUnit) && !slices.Contains(s.after, auditdUnit)
 		}
 	}
@@ -197,23 +242,31 @@ func knownArgs(c startCommand) ([]string, bool) {
 	return args, c.problem == ""
 }
 
-// auditdEnables reports whether auditd turns auditing on when it starts, which it does unless -s says something else.
-func auditdEnables(args []string) bool {
-	for i, a := range args {
-		if state, ok := strings.CutPrefix(a, "-s"); ok {
-			if state == "" && i+1 < len(args) {
-				state = args[i+1]
-			}
-			return state == "enable"
+// auditdOptions reads the arguments of auditd: links is true when it follows a symbolic link to its configuration (-l), and records
+// when it turns auditing on, as it does unless -s says something else, and writes the log that auditd.conf asks for. -c names another
+// configuration, and with -f the events go to the terminal.
+func auditdOptions(args []string) (links, records bool) {
+	for i := 0; i < len(args); i++ {
+		switch {
+		case args[i] == "-l":
+			links = true
+		case args[i] == "-n", args[i] == "-senable":
+		case args[i] == "-s" && i+1 < len(args) && args[i+1] == "enable":
+			i++
+		default:
+			return links, false
 		}
 	}
-	return true
+	return links, true
 }
 
 // runsAuditTool reports whether a command line names a program that changes the audit rules.
 func runsAuditTool(c startCommand) bool {
-	names := func(s string) bool { return strings.Contains(s, "auditctl") || strings.Contains(s, "augenrules") }
-	return names(c.program) || slices.ContainsFunc(c.args, func(a commandArg) bool { return names(a.text) })
+	return namesAuditTool(c.program) || slices.ContainsFunc(c.args, func(a commandArg) bool { return namesAuditTool(a.text) })
+}
+
+func namesAuditTool(s string) bool {
+	return strings.Contains(s, "auditctl") || strings.Contains(s, "augenrules")
 }
 
 // auditFile is a rules file as it was read.
@@ -225,24 +278,27 @@ type auditFile struct {
 // auditLine is one line of the rules as auditctl gets them.
 type auditLine struct{ text, source string }
 
-// joinAuditFiles puts files one after another as cat does: the last line of one that does not end it goes on in the next file.
-func joinAuditFiles(files []auditFile) []auditLine {
-	var out []auditLine
+// joinAuditFiles puts files one after another as cat does: the last line of one that does not end it goes on in the next file. No more
+// than auditMaxLines are read, and all is false when there are more.
+func joinAuditFiles(files []auditFile) (out []auditLine, all bool) {
 	open := false
 	for _, f := range files {
 		n := 0
 		for text := range strings.Lines(f.data) {
 			n++
 			line, ended := strings.CutSuffix(text, "\n")
-			if open {
+			switch {
+			case open:
 				out[len(out)-1].text += line
-			} else {
+			case len(out) >= auditMaxLines:
+				return out, false
+			default:
 				out = append(out, auditLine{line, fmt.Sprintf("%s:%d", f.name, n)})
 			}
 			open = !ended
 		}
 	}
-	return out
+	return out, true
 }
 
 // augenrules is what differs between the versions of the script and of the awk that it runs.
@@ -286,17 +342,20 @@ func augenrulesOf(fsys hostfs.FS) []augenrules {
 	return []augenrules{a, b}
 }
 
-// merge makes the lines of audit.rules from the files of rules.d: comments and empty lines are left out, the last -D comes first, then
-// the last -b and the last -f, and the last -e comes last.
-func (a augenrules) merge(files []auditFile) []auditLine {
+// auditMerge is what augenrules makes of the files of rules.d.
+type auditMerge struct {
+	first [3]*auditLine // the last -D, -b and -f
+	rest  []auditLine
+	last  *auditLine // the last -e
+}
+
+// merge sorts the lines of rules.d: comments and empty lines are left out.
+func (a augenrules) merge(lines []auditLine) (m auditMerge) {
 	blanks := ""
 	if a.blanks {
 		blanks = " \t\r\v\f"
 	}
-	var first [3]*auditLine // -D, -b, -f
-	var last *auditLine     // -e
-	var rest []auditLine
-	for _, l := range joinAuditFiles(files) {
+	for _, l := range lines {
 		if a.stripsCR {
 			l.text = strings.TrimSuffix(l.text, "\r")
 		}
@@ -304,28 +363,52 @@ func (a augenrules) merge(files []auditFile) []auditLine {
 		switch {
 		case l.text == "" || strings.HasPrefix(text, "#"):
 		case strings.HasPrefix(text, "-e"):
-			last = &l
+			m.last = &l
 		case strings.TrimRight(text, blanks) == "-D":
-			first[0] = &l
+			m.first[0] = &l
 		case strings.HasPrefix(text, "-b"):
-			first[1] = &l
+			m.first[1] = &l
 		case strings.HasPrefix(text, "-f"):
-			first[2] = &l
+			m.first[2] = &l
 		default:
-			rest = append(rest, l)
+			m.rest = append(m.rest, l)
 		}
 	}
-	var out []auditLine
-	for _, l := range first {
+	return m
+}
+
+// lines are the lines of audit.rules in their order.
+func (m auditMerge) lines() (out []auditLine) {
+	for _, l := range m.first {
 		if l != nil {
 			out = append(out, *l)
 		}
 	}
-	out = append(out, rest...)
-	if last != nil {
-		out = append(out, *last)
+	out = append(out, m.rest...)
+	if m.last != nil {
+		out = append(out, *m.last)
 	}
 	return out
+}
+
+// file is audit.rules as the script writes it.
+func (m auditMerge) file() string {
+	var b strings.Builder
+	b.WriteString("## This file is automatically generated from " + auditRulesDir + "\n")
+	write := func(l *auditLine) {
+		if l != nil {
+			b.WriteString(l.text)
+		}
+		b.WriteByte('\n')
+	}
+	for _, l := range m.first {
+		write(l)
+	}
+	for i := range m.rest {
+		write(&m.rest[i])
+	}
+	write(m.last)
+	return b.String()
 }
 
 // auditFiles are the names of the rules files in the order they are loaded, as l loads them: rules.d/*.rules in the order of ls -v (a
@@ -368,10 +451,10 @@ func auditFiles(h *hostfs.Host, l *auditLoad) (files []string, problem string, s
 		if len(files) > 0 || len(skipped) > 0 {
 			return files, "", skipped, nil
 		}
-		if missing && l.needsDir {
+		if missing && l.mustLoad {
 			return nil, "", nil, undecided("augenrules fails without it, and " + auditdUnit + " does not start then")
 		}
-		if !missing && !l.unmanaged {
+		if !missing {
 			if hasFile {
 				problem = auditRulesDir + " has no .rules file, so augenrules empties " + auditRulesFile + " at boot"
 			}

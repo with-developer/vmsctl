@@ -214,8 +214,7 @@ func (servicesCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fa
 // active units are not known; the reader's skipped, unitProblems and sockets say what else
 // is missing.
 func readServices(ctx context.Context, h *hostfs.Host) (*Services, *serviceReader, error) {
-	r := &serviceReader{fsys: h.FS, unitFiles: newUnitFiles(h.FS, h.Live), wantedScripts: map[string]string{}, madeUnits: map[string]bool{}, unsureUnits: map[string]string{}}
-	r.openrc, r.bySystemd = r.openrcServices(h.Live), r.startedBySystemd(h.Live)
+	r := newServiceReader(h)
 	s := &Services{Units: r.units(), SysV: r.sysv(), Inetd: r.inetd(), Xinetd: r.xinetd(), Active: map[string]string{}}
 	s.Systemd, s.BySystemd = r.systemd, r.bySystemd
 	err := s.readActive(ctx, h)
@@ -471,6 +470,13 @@ type serviceReader struct {
 	// cannot be read may provide, by name, and why. They are not in Units.
 	unsureUnits map[string]string
 	sockets     error // why the listening sockets are not known
+}
+
+// newServiceReader returns a reader that knows what starts the target.
+func newServiceReader(h *hostfs.Host) *serviceReader {
+	r := &serviceReader{fsys: h.FS, unitFiles: newUnitFiles(h.FS, h.Live), wantedScripts: map[string]string{}, madeUnits: map[string]bool{}, unsureUnits: map[string]string{}}
+	r.openrc, r.bySystemd = r.openrcServices(h.Live), r.startedBySystemd(h.Live)
+	return r
 }
 
 // readDir lists dir; a missing directory is empty, an unreadable one is

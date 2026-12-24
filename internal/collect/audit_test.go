@@ -3,6 +3,7 @@ package collect
 import (
 	"context"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 
@@ -18,13 +19,46 @@ func auditOf(t *testing.T, m *hostfs.MemFS) (*Audit, bool, []string) {
 	return got.Value.(*Audit), got.Complete, got.Skipped
 }
 
-func rulesFS(files map[string]string) *hostfs.MemFS {
-	m := hostfs.NewMemFS().AddDir("/etc", 0o755, 0, 0).AddDir("/etc/audit", 0o750, 0, 0).AddDir("/etc/audit/rules.d", 0o750, 0, 0)
-	m.AddSymlink("/usr/bin/awk", "gawk")
+// auditDirs adds the directories of the paths that the tests have rules for, with the links of a merged /usr.
+func auditDirs(m *hostfs.MemFS) *hostfs.MemFS {
+	for _, dir := range []string{
+		"/etc/a", "/etc/audit", "/etc/cron.d", "/etc/security", "/etc/sudoers.d", "/etc/y", "/run", "/usr/bin", "/usr/lib/openssh", "/usr/sbin", "/var/log/journal", "/var/spool/cron",
+	} {
+		m.AddDir(dir, 0o755, 0, 0)
+	}
+	return m.AddSymlink("/bin", "usr/bin").AddSymlink("/sbin", "usr/sbin").AddSymlink("/var/run", "/run")
+}
+
+const (
+	machineX86 = 62 // of an ELF file
+	machineARM = 183
+)
+
+// auditPrograms adds auditctl and auditd, with as much of them as is looked at.
+func auditPrograms(m *hostfs.MemFS, machine byte) *hostfs.MemFS {
+	elf := "\x7fELF\x02\x01" + strings.Repeat("\x00", 12) + string([]byte{machine, 0})
+	return m.AddFile("/usr/sbin/auditctl", elf, 0o755, 0, 0).AddDir("/var/log/audit", 0o750, 0, 0).
+		AddFile("/etc/passwd", "root:x:0:0::/root:/bin/sh\n", 0o644, 0, 0).AddFile("/etc/group", "root:x:0:\nadm:x:4:\n", 0o644, 0, 0).
+		AddFile("/usr/sbin/auditd", elf+"\x00"+strings.Join(auditdNewSettings, "\x00")+"\x00", 0o755, 0, 0)
+}
+
+// bareFS is a host with rules files that nothing loads.
+func bareFS(files map[string]string) *hostfs.MemFS {
+	m := auditDirs(hostfs.NewMemFS()).AddDir("/etc/audit/rules.d", 0o750, 0, 0).AddSymlink("/usr/bin/awk", "gawk")
 	for name, content := range files {
 		m.AddFile(name, content, 0o640, 0, 0)
 	}
 	return m
+}
+
+// rulesFS is a host without systemd, where the init script of Debian loads the rules.
+func rulesFS(files map[string]string) *hostfs.MemFS {
+	script, err := os.ReadFile("testdata/audit/ubuntu-22.04/etc/init.d/auditd")
+	if err != nil {
+		panic(err)
+	}
+	m := auditPrograms(bareFS(files), machineX86).AddFile("/usr/sbin/init", "", 0o755, 0, 0)
+	return m.AddFile("/etc/init.d/auditd", string(script), 0o755, 0, 0).AddSymlink("/etc/rc3.d/S01auditd", "../init.d/auditd")
 }
 
 // The rules file that the packages of the distributions install sets how the audit system runs and audits nothing, and their units load
@@ -41,7 +75,11 @@ func TestAuditDefaultRulesOfThePackages(t *testing.T) {
 // What the fix text of the STIG asks for is read as the STIG's check reads it: the commands as rules for logged-in users, the files
 // and the modules as watches.
 func TestAuditStigRules(t *testing.T) {
-	a, complete, skipped := auditOf(t, fixtureFS(t, "audit/stig-ubuntu-22.04"))
+	rules, err := fixtureFS(t, "audit/stig-ubuntu-22.04").ReadFile("/etc/audit/rules.d/stig.rules")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, complete, skipped := auditOf(t, auditdFS(t, "ubuntu-22.04", map[string]string{"/etc/audit/rules.d/stig.rules": string(rules)}))
 	if !complete {
 		t.Fatalf("incomplete: %v", skipped)
 	}
@@ -77,7 +115,7 @@ func TestAuditRuleForms(t *testing.T) {
 		{"without the auid filters it is not for logged-in users", "-a always,exit -F path=/usr/bin/z -F perm=x\n", "/usr/bin/z", "x", false},
 		{"auid>=1000 alone is not enough", "-a always,exit -F path=/usr/bin/z -F perm=x -F auid>=1000\n", "/usr/bin/z", "x", false},
 		{"a never rule audits nothing", "-a never,exit -F path=/usr/bin/z -F perm=x\n", "/usr/bin/z", "", false},
-		{"a rule on another list audits nothing here", "-a always,user -F path=/usr/bin/z -F perm=x\n", "/usr/bin/z", "", false},
+		{"a rule on another list audits nothing here", "-a always,user -F auid>=1000\n", "/usr/bin/z", "", false},
 		{"-S all is the STIG's own form", "-a always,exit -S all -F path=/usr/bin/z -F perm=x -F auid>=1000 -F auid!=-1\n", "/usr/bin/z", "x", true},
 		{"a rule for some system calls is not a rule for a path", "-a always,exit -F arch=b64 -S open -F path=/etc/x -F perm=wa\n", "/etc/x", "", false},
 		{"narrowed to one user", "-a always,exit -F path=/etc/x -F perm=wa -F auid=1000\n", "/etc/x", "", false},
@@ -128,12 +166,8 @@ func TestAuditFilesAndOrder(t *testing.T) {
 	if a.Paths["/etc/a"].Perms != "wa" || a.Paths["/etc/b"].Source != "/etc/audit/rules.d/99-b.rules:2" || len(a.Paths) != 2 {
 		t.Errorf("paths = %+v", a.Paths)
 	}
-	a, _, _ = auditOf(t, rulesFS(map[string]string{"/etc/audit/audit.rules": "-w /etc/d -p wa\n"}))
-	if a.Paths["/etc/d"].Perms != "wa" || !a.Present {
-		t.Errorf("audit.rules alone: %+v", a)
-	}
-	a, complete, _ := auditOf(t, hostfs.NewMemFS().AddDir("/etc", 0o755, 0, 0))
-	if a.Present || len(a.Paths) != 0 || !complete {
+	a, complete, _ := auditOf(t, bareFS(nil).AddFile("/usr/sbin/init", "", 0o755, 0, 0))
+	if a.Present || len(a.Paths) != 0 || !complete || a.Problem != "auditd is not installed" {
 		t.Errorf("no audit: %+v, complete %v", a, complete)
 	}
 }
@@ -154,7 +188,7 @@ func TestAuditUnreadableLinesMakeTheFactsIncomplete(t *testing.T) {
 		"a permission twice":                 "-w /etc/x -p ww\n",
 		"a bad perm=":                        "-a always,exit -F path=/etc/x -F perm=z\n",
 		"a rule inside a rule":               "-w /etc/x -a always,exit\n",
-		"a rule for a machine by name":       "-a always,exit -F arch=x86_64 -F path=/etc/x -F perm=wa\n",
+		"a rule for another machine":         "-a always,exit -F arch=aarch64 -F path=/etc/x -F perm=wa\n",
 		"an arch after the system calls":     "-a always,exit -S all -F arch=b64 -F path=/etc/x -F perm=wa\n",
 		"an arch for a watch":                "-w /etc/x -p wa -F arch=b64\n",
 		"a never rule for some tasks":        "-a task,never -F uid=1000\n",
