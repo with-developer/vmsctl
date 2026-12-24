@@ -1,0 +1,57 @@
+C:Q1iNkz1vlHV1TThC7ycRSWRNBcSQk=
+P:bind
+V:9.20.30-r0
+A:aarch64
+S:208320
+I:613934
+T:The ISC DNS server
+U:https://www.isc.org/bind/
+L:MPL-2.0
+o:bind
+m:Mike Crute <mike@crute.us>
+t:1792686133
+c:a498009539a532b0cf5796021e4344a187d1857f
+D:dns-root-hints bind-tools /bin/sh so:libc.musl-aarch64.so.1 so:libcap.so.2 so:libcrypto.so.3 so:libdns-9.20.30.so so:libfstrm.so.0 so:libisc-9.20.30.so so:libisccc-9.20.30.so so:libisccfg-9.20.30.so so:libjson-c.so.5 so:libnghttp2.so.14 so:libns-9.20.30.so so:libprotobuf-c.so.1 so:liburcu.so.8 so:libuv.so.1 so:libxml2.so.2 so:libz.so.1
+p:cmd:named-checkconf=9.20.30-r0 cmd:named=9.20.30-r0 cmd:rndc=9.20.30-r0
+F:etc
+F:etc/bind
+M:0:101:750
+R:named.conf.authoritative
+Z:Q1laa2+ThvOEaFhW38HTUMbkNziGM=
+R:named.conf.recursive
+Z:Q1bUNTTpmKX0jTF5e9OYfZ5+suHcQ=
+F:usr
+F:usr/bin
+R:named-checkconf
+a:0:0:755
+Z:Q1S7o2dEyRn+r4T3LOyrY1SfE7364=
+F:usr/sbin
+R:named
+a:0:0:755
+Z:Q1vDaeL+UwF97/XVUVYsMoBfbS8+s=
+R:rndc
+a:0:0:755
+Z:Q1Fu+UQOKWRzECqo0S0QI8v0pHgAg=
+F:var
+F:var/bind
+M:0:101:770
+R:named.ca
+a:0:0:777
+Z:Q1nSrp4uffMWrzipdqMIWRCGCM0Eo=
+R:root.cache
+a:0:0:777
+Z:Q1bNOOoL9P2Y63AX90Lnu0i+hPJpI=
+F:var/bind/dyn
+M:0:101:770
+F:var/bind/pri
+M:0:101:750
+R:127.zone
+Z:Q1Z4djX9RLHyncNLMQU8oo5DU/aeA=
+R:localhost.zone
+Z:Q1DnvfHPMHtVOlcqZ3Xv1p2aJUp3w=
+F:var/bind/sec
+M:0:101:770
+F:var/run
+F:var/run/named
+M:0:101:770
+

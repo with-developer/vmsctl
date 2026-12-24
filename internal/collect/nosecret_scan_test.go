@@ -79,7 +79,12 @@ func plantedHost() *hostfs.MemFS {
 		AddFile("/etc/default/ssh", "SSHD_TOKEN=PLANTEDENVIRONMENTFILE\nSSHD_OPTS=\"-o PermitRootLogin=yes\"\n", 0o644, 0, 0).
 		AddSymlink("/etc/systemd/system/multi-user.target.wants/ssh.service", "/lib/systemd/system/ssh.service").
 		AddFile("/lib/systemd/system/named.service", "[Service]\nExecStart=/usr/sbin/named -f\n[Install]\nWantedBy=multi-user.target\n", 0o644, 0, 0).
-		AddSymlink("/etc/systemd/system/multi-user.target.wants/named.service", "/lib/systemd/system/named.service")
+		AddSymlink("/etc/systemd/system/multi-user.target.wants/named.service", "/lib/systemd/system/named.service").
+		AddFile("/lib/systemd/system/named2.service", "[Service]\nEnvironmentFile=/etc/default/named2\nExecStart=/usr/sbin/named -f -c /srv/dns/site.conf -t /srv/jail\nExecStart=/usr/sbin/named -Y $TOKEN\n[Install]\nWantedBy=multi-user.target\n", 0o644, 0, 0).
+		AddSymlink("/etc/systemd/system/multi-user.target.wants/named2.service", "/lib/systemd/system/named2.service").
+		AddFile("/etc/default/named2", "TOKEN=PLANTEDBINDOPTION\n", 0o644, 0, 0).
+		AddFile("/srv/jail/srv/dns/site.conf", "include \"/etc/bind/x.key\"; zone \"open.example\" { type master; allow-update { any; }; allow-transfer { PLANTEDBINDACL; }; };\n", 0o644, 0, 0).
+		AddFile("/srv/jail/etc/bind/x.key", "key \"x\" { algorithm hmac-sha256; secret \"PLANTEDBINDKEYJAIL\"; };\nsecret \"PLANTEDBINDKEYOPEN", 0o600, 0, 0)
 }
 
 // A whole scan of that host, with every built-in profile, carries none of them: not in the facts a check shows, not in a reason,
@@ -115,12 +120,12 @@ func TestNoPlantedSecretInAScan(t *testing.T) {
 		decided[c.Ref] = c.Status
 	}
 	for _, ref := range []string{"accounts.password-hash-method", "accounts.session-timeout-set", "env.path-current-dir", "files.cron-commands", "ssh.permit-root-login",
-		"files.rhosts-homes", "firewall.enabled", "services.snmp-community-strong", "services.postfix-no-vrfy", "services.bind-restrict-transfer"} {
+		"files.rhosts-homes", "firewall.enabled", "services.snmp-community-strong", "services.postfix-no-vrfy", "services.bind-restrict-update"} {
 		if st := decided[ref]; st != engine.StatusPass && st != engine.StatusFail {
 			t.Errorf("%s is %q: the scan did not read what it was to be tested on", ref, st)
 		}
 	}
-	for _, file := range []string{"/srv/homes/agent/.snmp/snmpd.conf", "/usr/local/etc/snmp/snmpd.conf"} {
+	for _, file := range []string{"/srv/homes/agent/.snmp/snmpd.conf", "/usr/local/etc/snmp/snmpd.conf", "/srv/jail/srv/dns/site.conf"} {
 		if !strings.Contains(string(doc), file+":1") {
 			t.Errorf("%s was not read", file)
 		}

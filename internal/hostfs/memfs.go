@@ -270,7 +270,12 @@ func (m *MemFS) readSensitive(name string) ([]byte, error) { return m.read(name,
 
 // readSNMP implements sensitiveReader.
 func (m *MemFS) readSNMP(name string) ([]byte, error) {
-	return m.read(name, otherSecret, MaxReadSize)
+	return m.read(name, anySecret&^snmpSecret, MaxReadSize)
+}
+
+// readBind implements sensitiveReader.
+func (m *MemFS) readBind(name string) ([]byte, error) {
+	return m.read(name, anySecret&^bindSecret, MaxReadSize)
 }
 
 // readLarge reads a file that may be larger than MaxReadSize, up to limit.

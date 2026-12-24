@@ -1,15 +1,15 @@
 id: services.review-dns-other
-version: 3
+version: 4
 title: Review zone transfers and updates of the DNS server
 title_ko: DNS 서버의 존 전송·업데이트 설정 검토
 severity: high
 description: >-
-  Applies when a DNS server other than BIND is started, or BIND is started and has no named.conf at
-  the usual places (BIND with a configuration is checked by services.bind-restrict-transfer and
+  Applies when a DNS server other than BIND is started, or BIND is started and has no named.conf
+  where it looks for it (BIND with a configuration is checked by services.bind-restrict-transfer and
   services.bind-restrict-update); then shows how it was started, for a review of its configuration.
   Not applicable otherwise.
 description_ko: >-
-  BIND가 아닌 DNS 서버가 시작되어 있거나, BIND가 시작되어 있는데 일반적인 위치에 named.conf가 없을 때 적용됩니다(설정이 있는 BIND는
+  BIND가 아닌 DNS 서버가 시작되어 있거나, BIND가 시작되어 있는데 BIND가 읽는 위치에 named.conf가 없을 때 적용됩니다(설정이 있는 BIND는
   services.bind-restrict-transfer와 services.bind-restrict-update가 봅니다). 설정을 검토할 수 있도록 서버가 시작된 경로를
   보여 줍니다. 그 밖에는 해당하지 않습니다.
 rationale: >-
@@ -22,32 +22,33 @@ remediation_ko: >-
   DNS 서버가 존 전송을 secondary에게만 허용하고, 동적 업데이트는 키가 있을 때만 허용하거나 아예 막는지 확인하세요.
 applies: >-
   services.started.exists(s, s.service in ["pdns", "pdns-server", "knot", "nsd"] || s.program.matches("/(pdns_server|knotd|nsd)$")) ||
-  (!bind.present && services.started.exists(s, s.service in ["named", "bind", "bind9", "named-chroot"] || s.program.matches("/named$")))
+  (!bind.present && (bind.started || services.started.exists(s, s.service in ["named", "bind", "bind9", "named-chroot"] || s.program.matches("/named$"))))
 manual:
   guidance: >-
     Check that the DNS server allows zone transfers only to its secondaries and dynamic updates only with keys or not at all.
   guidance_ko: >-
     DNS 서버가 존 전송을 secondary에게만 허용하고, 동적 업데이트는 키가 있을 때만 허용하거나 아예 막는지 확인하세요.
   show: >-
-    services.started.filter(s, s.service in ["named", "bind9", "named-chroot", "bind", "pdns", "pdns-server", "knot", "nsd"] || s.program.matches("/(named|pdns_server|knotd|nsd)$")).map(s, s.name + " (" + s.kind + ") at " + s.source)
+    services.started.filter(s, s.service in ["named", "bind9", "named-chroot", "bind", "pdns", "pdns-server", "knot", "nsd"] || s.program.matches("/(named|pdns_server|knotd|nsd)$")).map(s, s.name + " (" + s.kind + ") at " + s.source) +
+    (bind.started && !services.started.exists(s, s.service in ["named", "bind", "bind9", "named-chroot"] || s.program.matches("/named$")) ? ["BIND, started by a program or service of another name"] : [])
 tests:
   - name: not started
     facts:
       services: {started: []}
-      bind: {present: false, zones: []}
+      bind: {present: false, started: false, zones: []}
     want: NOT_APPLICABLE
   - name: knot
     facts:
       services: {started: [{service: knot, name: knot.service, kind: unit, source: "/etc/systemd/system/multi-user.target.wants/knot.service"}]}
-      bind: {present: false, zones: []}
+      bind: {present: false, started: false, zones: []}
     want: MANUAL
   - name: BIND with a configuration is checked by its own checks
     facts:
       services: {started: [{service: named, name: named.service, kind: unit, source: "/etc/systemd/system/multi-user.target.wants/named.service"}]}
-      bind: {present: true, zones: []}
+      bind: {present: true, started: true, zones: []}
     want: NOT_APPLICABLE
-  - name: BIND without a configuration at the usual places
+  - name: BIND without a configuration where it looks for it
     facts:
       services: {started: [{service: named, name: named.service, kind: unit, source: "/etc/systemd/system/multi-user.target.wants/named.service"}]}
-      bind: {present: false, zones: []}
+      bind: {present: false, started: true, zones: []}
     want: MANUAL
