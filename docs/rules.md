@@ -1523,11 +1523,11 @@ Checks that the ftp account, if it exists, has a shell such as /sbin/nologin or 
 
 NFS exports are limited to the hosts that need them (NFS 공유가 필요한 호스트로 제한됨) — severity high, lists what violates it.
 
-Lists the entries of /etc/exports and /etc/exports.d/*.exports that are open to every host (a client of "*", or only options, as in `/srv (rw)`, which is the usual slip of a space before the parenthesis) and the ones that let a remote root act as root (no_root_squash). An export added at run time with exportfs is not in these files. Applies when an NFS server is started and /etc/exports or /etc/exports.d is there; otherwise services.review-nfs-other asks for a review.
+Lists the entries of /etc/exports and /etc/exports.d/*.exports that do not limit the hosts, and the ones that let a remote root act as root (no_root_squash). The entries are read as exportfs reads them. The first are a client of "*"; no client, or only options, as in `/srv (rw)`, which is the usual slip of a space before the parenthesis; a name pattern that names no host or domain (`?*`, `*.*`); a network wider than any private one (`0.0.0.0/0`, or an IPv4 prefix under 8 or an IPv6 prefix under 7); and `gss/krb5`, which is any host with a Kerberos ticket. For the second, the default options of a line (`/srv -no_root_squash host1(rw)`) count too, and the last of opposite options does. Which hosts are in a netgroup (`@name`) is not looked up, and a pattern for a whole domain passes, however wide (`*.com`). When no entry fails but the files have an option that is not known, or something else that exportfs stops reading a file at, the check is an error. An export added at run time with exportfs is not in these files. Applies when an NFS server is started and /etc/exports or /etc/exports.d is there; otherwise services.review-nfs-other asks for a review.
 
 **Why.** An export open to everyone, or without root_squash, hands the shared files to any host on the network.
 
-**Fix.** List the hosts or networks that need each export (`/srv/data 192.0.2.0/24(rw)`), put no space before the parenthesis, and keep root_squash.
+**Fix.** List the hosts or networks that need each export (`/srv/data 192.0.2.0/24(rw)`), put no space before the parenthesis, remove no_root_squash from the options of the client and from the default options of the line (`-no_root_squash`), and apply the change with `exportfs -ra`. `exportfs -v` then shows the options in effect.
 
 #### `services.no-automount`
 
