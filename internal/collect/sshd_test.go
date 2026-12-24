@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"testing"
 
+	"github.com/with-developer/vmsctl/internal/engine"
 	"github.com/with-developer/vmsctl/internal/facts"
 	"github.com/with-developer/vmsctl/internal/hostfs"
 )
@@ -201,5 +202,93 @@ func TestSSHDKeywordAliases(t *testing.T) {
 	}
 	if v := s.Config["pubkeyacceptedalgorithms"]; v.Value != "ssh-ed25519" || !v.Explicit {
 		t.Errorf("pubkeyacceptedalgorithms = %+v", v)
+	}
+}
+
+// How sshd reads a line, as OpenSSH 8.0 (Rocky Linux 8), 8.9, 9.6 and 10.2 do
+// with these files (sshd -T -C user=root). In each, the file that a Match
+// block includes allows root logins, or the line itself does.
+func TestSSHDIncludeForms(t *testing.T) {
+	const pass, fail, unsure = engine.StatusPass, engine.StatusFail, engine.StatusError
+	const match = "Match user root\n  "
+	e := builtinEngine(t)
+	for name, tc := range map[string]struct {
+		lines            string
+		now, old, either engine.Status // OpenSSH 8.7 and later, before it, and not known (a mounted root)
+	}{
+		"plain":                 {match + `Include /etc/ssh/a.conf`, fail, fail, fail},
+		"double quotes":         {match + `Include "/etc/ssh/a b/x.conf"`, fail, fail, fail},
+		"single quotes":         {match + `Include '/etc/ssh/a b/x.conf'`, fail, pass, unsure},
+		"an escaped space":      {match + `Include /etc/ssh/a\ b/x.conf`, fail, unsure, unsure},
+		"quotes inside a word":  {match + `Include /etc/ssh/"a b"/*.conf`, fail, pass, unsure},
+		"with a comment":        {match + `Include "/etc/ssh/a b/x.conf" # why`, fail, fail, fail},
+		"=":                     {match + `Include="/etc/ssh/a b/x.conf"`, fail, fail, fail},
+		"relative":              {match + `Include "a b/x.conf"`, fail, fail, fail},
+		"the second":            {match + `Include /none "a b/x.conf"`, fail, fail, fail},
+		"an escaped *":          {match + `Include "/etc/ssh/s\*r.conf"`, fail, fail, fail},
+		"[!x]":                  {match + `Include /etc/ssh/a[!c]b.conf`, fail, fail, fail},
+		"[^x]":                  {match + `Include /etc/ssh/a[^c]b.conf`, fail, fail, fail},
+		"a file with a slash":   {match + `Include /etc/ssh/a.conf/`, pass, pass, pass},
+		"a directory":           {match + `Include /etc/ssh/sub`, pass, pass, pass},
+		".. after nothing":      {match + `Include /etc/ssh/none/../a.conf`, pass, pass, pass},
+		".. after a pattern":    {match + `Include /etc/ssh/s*/../a.conf`, unsure, unsure, unsure},
+		"a value not closed":    {match + `PermitRootLogin "no`, unsure, pass, unsure}, // the old one refuses it,
+		"a value with a #":      {match + `PermitRootLogin no#x`, fail, pass, unsure},
+		"a class":               {match + `Include /etc/ssh/a[[:punct:]]b.conf`, unsure, unsure, unsure},
+		"[ not closed":          {match + `Include /etc/ssh/a[b.conf`, unsure, unsure, unsure},
+		"# in a word":           {match + `Include /etc/ssh/a.conf#x`, pass, fail, unsure},
+		"~ is not a home":       {match + `Include ~/t.conf`, fail, fail, fail},
+		".. after a directory":  {match + `Include /etc/ssh/sub/../a.conf`, fail, fail, fail},
+		".. after a link":       {match + `Include /etc/ssh/link/../up.conf`, unsure, unsure, unsure},
+		"a quoted Include":      {match + `"Include" /etc/ssh/a.conf`, fail, fail, fail},
+		"a quoted keyword":      {match + `"PermitRootLogin" yes`, fail, fail, fail},
+		"= before the keyword":  {match + `= PermitRootLogin yes`, fail, fail, fail},
+		"a quoted Match":        {"\"Match\" user root\nPermitRootLogin yes", fail, fail, fail},
+		"a quote not closed":    {match + `Include "/etc/ssh/a b/x.conf`, unsure, unsure, unsure},
+		"an empty argument":     {match + `Include "" /etc/ssh/none`, unsure, unsure, unsure},
+		"no argument":           {match + `Include`, unsure, unsure, unsure},
+		"nothing there":         {match + `Include "/etc/ssh/none/*.conf" # it's (fine)`, pass, pass, pass},
+		"a commented-out line":  {match + `  #Include /etc/ssh/a.conf`, pass, pass, pass},
+		"a hidden file by name": {match + `Include "/etc/ssh/a b/.h.conf"`, fail, fail, fail},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for version, want := range map[string]engine.Status{"now": tc.now, "old": tc.old, "": tc.either} {
+				m := hostfs.NewMemFS().AddFile("/usr/sbin/sshd", "", 0o755, 0, 0).
+					AddFile("/etc/ssh/sshd_config", "PermitRootLogin no\n"+tc.lines+"\n", 0o600, 0, 0).
+					AddDir("/etc/ssh/sub/d", 0o755, 0, 0).AddSymlink("/etc/ssh/link", "/etc/ssh/sub/d")
+				for _, file := range []string{"/etc/ssh/a b/x.conf", "/etc/ssh/a b/.h.conf", "/etc/ssh/a.conf", "/etc/ssh/a-b.conf", "/etc/ssh/acb.conf", "/etc/ssh/s*r.conf", "/etc/ssh/sub/up.conf", "/~/t.conf"} {
+					m.AddFile(file, "PermitRootLogin yes\n", 0o600, 0, 0)
+				}
+				out := "permitrootlogin no\n"
+				if version == "old" {
+					out += "challengeresponseauthentication no\n"
+				}
+				h := hostfs.NewTestHost(m, hostfs.RecordedRunner{"sshd -T": {Stdout: out}}, true)
+				if version == "" {
+					h = hostfs.NewTestHost(m, nil, false)
+				}
+				if c := scanChecks(t, e, h)["ssh.match-permit-root-login"]; c.Status != want {
+					t.Errorf("version %q: %s, want %s (%s)", version, c.Status, want, c.Reason)
+				}
+			}
+		})
+	}
+}
+
+// An -o option is read as a line of the file is.
+func TestSSHDOptionQuotes(t *testing.T) {
+	for line, want := range map[string]string{
+		`"PermitRootLogin" yes`:  "yes",
+		`= PermitRootLogin=yes`:  "yes",
+		`PermitRootLogin 'yes'`:  "yes",
+		`PermitRootLogin yes #x`: "yes",
+		`PermitRootLogin "yes`:   "",
+		`"PermitRootLogin yes`:   "",
+	} {
+		o := sshdOptions{set: map[string]facts.Setting{}, unknown: map[string]string{}}
+		problem := o.setting(commandArg{text: line, open: -1})
+		if got := o.set["permitrootlogin"].Value; got != want || (problem == "") != (want != "") {
+			t.Errorf("%s: %q, want %q (%s)", line, got, want, problem)
+		}
 	}
 }

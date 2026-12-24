@@ -149,14 +149,13 @@ func (o *sshdOptions) add(key, value, source string) {
 
 // setting reads the "Keyword=value" of -o. The problem never shows its text.
 func (o *sshdOptions) setting(v commandArg) (problem string) {
-	text := strings.TrimLeft(v.text, " \t")
-	v.open -= len(v.text) - len(text)
-	raw, value := splitSSHDLine(text)
-	raw = strings.ToLower(raw)
+	raw, rest := sshdLine(v.text)
+	args, closed := sshdArgs(rest)
+	raw, value := strings.ToLower(raw), strings.Join(args, " ")
 	switch {
-	case v.open >= 0 && v.open <= len(raw):
+	case v.open >= 0 && v.open < len(v.text)-len(rest):
 		return "an -o option that is not known"
-	case !sshdKeyword.MatchString(raw) || value == "" || raw == "match" || raw == "include":
+	case !closed || !sshdKeyword.MatchString(raw) || value == "" || raw == "match" || raw == "include":
 		return "an -o option that sshd does not take"
 	}
 	key := raw

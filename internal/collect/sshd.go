@@ -87,9 +87,21 @@ func (sshdCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts,
 	}
 
 	r := &sshdReader{h: h, files: map[string]*sshdParser{}}
+	r.effective, r.effectiveErr = sshdEffective(ctx, h)
+	if err := r.effectiveErr; errors.Is(err, hostfs.ErrUnavailable) || errors.Is(err, hostfs.ErrNotInstalled) || errors.Is(err, errSSHDNeverStarted) {
+		// A mounted root, no server program, or a server that has not run
+		// yet: only explicit values are known.
+		r.effectiveErr = nil
+	}
+	if r.effective != nil && !slices.ContainsFunc(servers, func(s sshdServer) bool { return !s.testedProgram(h.FS) }) {
+		r.splits = splitsNew
+		if _, separate := r.effective[sshdChallenge]; separate {
+			r.splits = splitsOld
+		}
+	}
 	var configs []sshdServerConfig
 	for _, server := range servers {
-		c, problem := r.config(ctx, server)
+		c, problem := r.config(server)
 		if problem != "" {
 			problems = append(problems, problem)
 			continue
@@ -102,7 +114,7 @@ func (sshdCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts,
 	}
 	if len(configs) == 0 {
 		// Nothing starts a server: the files say how it would be configured.
-		c, _ := r.config(ctx, sshdServer{})
+		c, _ := r.config(sshdServer{})
 		configs = append(configs, c)
 	}
 	if r.err != nil {
@@ -140,7 +152,7 @@ type sshdReader struct {
 	// effective is what sshd -T prints, nil when only the files are known.
 	effective    map[string]string
 	effectiveErr error // why sshd -T, which was to print it, did not
-	asked        bool
+	splits       sshdSplits
 	skipped      []string
 	err          error // the facts cannot be collected
 }
@@ -150,7 +162,7 @@ func (r *sshdReader) file(name string) (*sshdParser, error) {
 	if p, ok := r.files[name]; ok {
 		return p, nil
 	}
-	p := &sshdParser{fsys: r.h.FS, global: map[string]facts.Setting{}}
+	p := &sshdParser{fsys: r.h.FS, splits: r.splits, global: map[string]facts.Setting{}}
 	if name != "" {
 		if err := p.parseFile(name, 0); err != nil && (name != sshdConfig || !errors.Is(err, fs.ErrNotExist)) {
 			return nil, err
@@ -162,7 +174,7 @@ func (r *sshdReader) file(name string) (*sshdParser, error) {
 
 // config returns the configuration of a server. The problem says why it is
 // not known; an error that leaves no server's known is in r.err.
-func (r *sshdReader) config(ctx context.Context, server sshdServer) (c sshdServerConfig, problem string) {
+func (r *sshdReader) config(server sshdServer) (c sshdServerConfig, problem string) {
 	name, problem := server.configFile(r.h.FS)
 	if problem != "" {
 		return c, problem
@@ -174,15 +186,6 @@ func (r *sshdReader) config(ctx context.Context, server sshdServer) (c sshdServe
 			return c, ""
 		}
 		return c, fmt.Sprintf("the configuration file of %s cannot be read: %v", server.name, err)
-	}
-	if !r.asked {
-		r.asked = true
-		r.effective, err = sshdEffective(ctx, r.h)
-		if !errors.Is(err, hostfs.ErrUnavailable) && !errors.Is(err, hostfs.ErrNotInstalled) && !errors.Is(err, errSSHDNeverStarted) {
-			r.effectiveErr = err
-		}
-		// Otherwise a mounted root, no server program, or a server that has
-		// not run yet: only explicit values are known.
 	}
 	tested := server.testedProgram(r.h.FS)
 	if r.effectiveErr != nil && tested && name == sshdConfig {
@@ -242,7 +245,7 @@ func (r *sshdReader) testedFile() (*sshdParser, error) {
 	if p, ok := r.files[sshdConfig]; ok {
 		return p, nil
 	}
-	p := &sshdParser{fsys: r.h.FS, global: map[string]facts.Setting{}}
+	p := &sshdParser{fsys: r.h.FS, splits: r.splits, global: map[string]facts.Setting{}}
 	if err := p.parseFile(sshdConfig, 0); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
@@ -404,6 +407,7 @@ func sshdEffective(ctx context.Context, h *hostfs.Host) (map[string]string, erro
 // first-value-wins rule.
 type sshdParser struct {
 	fsys    hostfs.FS
+	splits  sshdSplits
 	global  map[string]facts.Setting
 	matches []SSHDMatch
 	current *SSHDMatch // nil outside a Match block
@@ -438,22 +442,31 @@ func (p *sshdParser) parseFile(name string, depth int) error {
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
 	for line := 1; sc.Scan(); line++ {
-		text := strings.TrimSpace(sc.Text())
-		if text == "" || strings.HasPrefix(text, "#") {
+		text := sc.Text()
+		if p.splits == splitsOld {
+			text, _, _ = strings.Cut(text, "#")
+		}
+		key, rest := sshdLine(text)
+		if key == "" || key[0] == '#' {
 			continue
 		}
-		key, value := splitSSHDLine(text)
-		key = strings.ToLower(key)
+		args, closed := sshdArgs(rest)
+		key, value := strings.ToLower(key), strings.Join(args, " ")
 		raw := key
 		if canonical, ok := sshdAliases[key]; ok {
 			key = canonical // sshd -T prints the current name
 		}
 		src := fmt.Sprintf("%s:%d", name, line)
+		switch {
+		case p.splits == splitsOld || key == "include": // which looks itself
+		case !closed:
+			p.skipped = append(p.skipped, src+": a quote that is not closed")
+		case p.splits == splitsUnknown && strings.Contains(value, "#"):
+			p.skipped = append(p.skipped, src+": a value with a #, which begins a comment in OpenSSH before 8.7, and the version is not known")
+		}
 		switch key {
 		case "include":
-			for _, pattern := range strings.Fields(value) {
-				p.include(pattern, depth)
-			}
+			p.include(src, rest, args, closed, depth)
 		case "match":
 			p.matches = append(p.matches, SSHDMatch{Criteria: value, Settings: map[string]facts.Setting{}, Source: src})
 			p.current = &p.matches[len(p.matches)-1]
@@ -485,45 +498,191 @@ func (p *sshdParser) parseFile(name string, depth int) error {
 	return sc.Err()
 }
 
-func (p *sshdParser) include(pattern string, depth int) {
-	if !path.IsAbs(pattern) {
-		pattern = path.Join("/etc/ssh", pattern)
+// include reads the files that an Include line at src names. rest is the line
+// after the keyword, args how OpenSSH 8.7 and later splits it.
+func (p *sshdParser) include(src, rest string, args []string, closed bool, depth int) {
+	if p.splits == splitsOld {
+		args, closed = sshdOldArgs(rest)
 	}
-	matches, problems, err := hostfs.Glob(p.fsys, path.Clean(pattern))
-	if err != nil {
-		p.skipped = append(p.skipped, fmt.Sprintf("Include %s: %v", pattern, err))
-		return
+	files := p.included(src, args)
+	switch old, _ := sshdOldArgs(rest); {
+	case !closed:
+		p.skipped = append(p.skipped, src+": Include with a quote that is not closed")
+	case len(args) == 0 || slices.Contains(args, ""):
+		p.skipped = append(p.skipped, src+": Include without a file name")
+	case p.splits == splitsUnknown && !slices.Equal(old, args) && !slices.Equal(files, p.included(src, old)):
+		p.skipped = append(p.skipped, src+": Include names other files in OpenSSH before 8.7, and the version is not known")
 	}
-	p.skipped = append(p.skipped, problems...)
-	for _, m := range matches { // hidden files only if the pattern names them, as sshd's glob(3) does
+	for _, file := range files {
 		// sshd restores the Match state after each included file: a Match
 		// block opened in a drop-in ends with it.
 		saved := p.current
-		if err := p.parseFile(m, depth+1); err != nil {
+		if err := p.parseFile(file, depth+1); err != nil {
 			p.skipped = append(p.skipped, err.Error())
 		}
 		p.current = saved
 	}
 }
 
-// splitSSHDLine splits "Keyword value" or "Keyword=value".
-func splitSSHDLine(text string) (string, string) {
-	i := strings.IndexAny(text, " \t=")
-	if i < 0 {
-		return text, ""
+// included returns the files that patterns of an Include line match, in the
+// order in which sshd reads them. What cannot be told is in p.skipped.
+func (p *sshdParser) included(src string, patterns []string) (files []string) {
+	for _, pattern := range patterns {
+		if pattern == "" {
+			continue // sshd refuses it
+		}
+		name, err := sshdGlob(p.fsys, pattern)
+		var matches, problems []string
+		if err == nil && name != "" {
+			// Hidden files only if the pattern names them, as glob(3) does.
+			matches, problems, err = hostfs.Glob(p.fsys, name)
+		}
+		if err != nil {
+			problems = append(problems, fmt.Sprintf("%s: Include %s: %v", src, pattern, err))
+		}
+		for _, problem := range problems {
+			if !slices.Contains(p.skipped, problem) {
+				p.skipped = append(p.skipped, problem)
+			}
+		}
+		for _, file := range matches {
+			// sshd reads nothing from a directory.
+			if fi, err := p.fsys.Stat(file); err != nil || !fi.IsDir() {
+				files = append(files, file)
+			}
+		}
 	}
-	key, rest := text[:i], strings.TrimLeft(text[i:], " \t")
-	rest = strings.TrimPrefix(rest, "=")
-	return key, strings.Join(sshdArgs(rest), " ")
+	return files
+}
+
+// sshdGlob turns a pattern of Include, which sshd gives to its own glob(3),
+// into one of hostfs.Glob; "" when it cannot match a file.
+func sshdGlob(fsys hostfs.FS, pattern string) (string, error) {
+	switch pattern[0] {
+	case '/':
+	case '~': // not a home directory: sshd takes it as it is, from its working directory
+		pattern = "/" + pattern
+	default:
+		pattern = "/etc/ssh/" + pattern
+	}
+	for _, class := range []string{"[:", "[.", "[="} {
+		if strings.Contains(pattern, class) {
+			return "", errors.New("character classes are not supported")
+		}
+	}
+	if strings.HasSuffix(pattern, "/") {
+		return "", nil // only a directory
+	}
+	name := "/"
+	for elem := range strings.SplitSeq(pattern, "/") {
+		if elem == ".." && name != "/" {
+			// Taking the name before it out is right only for a directory.
+			switch fi, err := fsys.Lstat(name); {
+			case errors.Is(err, fs.ErrNotExist) && !hostfs.HasMeta(name):
+				return "", nil
+			case err != nil || !fi.IsDir():
+				return "", errors.New(".. after a link or a pattern is not supported")
+			}
+		}
+		name = path.Join(name, sshdBrackets(elem))
+	}
+	return name, nil
+}
+
+// sshdBrackets writes [!x] as the [^x] of path.Match, and [^x], which is not
+// a negation for sshd, as [\^x].
+func sshdBrackets(elem string) string {
+	var b strings.Builder
+	in := false // a bracket expression
+	for i := 0; i < len(elem); i++ {
+		b.WriteByte(elem[i])
+		switch {
+		case elem[i] == '\\' && i+1 < len(elem):
+			i++
+			b.WriteByte(elem[i])
+		case in:
+			in = elem[i] != ']'
+		case elem[i] == '[':
+			in = true
+			switch next := elem[i+1:]; {
+			case strings.HasPrefix(next, "!"):
+				i++
+				b.WriteByte('^')
+			case strings.HasPrefix(next, "^"):
+				i++
+				b.WriteString(`\^`)
+			}
+		}
+	}
+	return b.String()
+}
+
+const sshdSpace = " \t\r\n"
+
+// sshdLine splits a line of sshd_config, or an -o option, into its keyword and
+// the rest, as sshd does. The keyword is "" for an empty line and one that sshd
+// passes over.
+func sshdLine(line string) (keyword, rest string) {
+	line = strings.TrimRight(line, sshdSpace+"\f")
+	keyword, rest, _ = sshdDelim(line)
+	if keyword == "" { // leading white space, or =
+		keyword, rest, _ = sshdDelim(rest)
+	}
+	return keyword, rest
+}
+
+// sshdDelim takes the next word from a line, as OpenSSH's strdelim does: it
+// ends at white space, which may have one = in it, or at the end of a part in
+// double quotes. ok is false when a quote is not closed.
+func sshdDelim(s string) (word, rest string, ok bool) {
+	i := strings.IndexAny(s, sshdSpace+`"=`)
+	if i < 0 {
+		return s, "", true
+	}
+	word, rest = s[:i], s[i+1:]
+	if s[i] == '"' {
+		quoted, after, closed := strings.Cut(rest, `"`)
+		if !closed {
+			return "", "", false
+		}
+		return word + quoted, strings.TrimLeft(after, sshdSpace), true
+	}
+	rest = strings.TrimLeft(rest, sshdSpace)
+	if s[i] != '=' && strings.HasPrefix(rest, "=") {
+		rest = strings.TrimLeft(rest[1:], sshdSpace)
+	}
+	return word, rest, true
+}
+
+// sshdSplits is how the server splits the arguments of a line.
+type sshdSplits int
+
+const (
+	splitsUnknown sshdSplits = iota
+	splitsOld                // OpenSSH before 8.7: sshdOldArgs
+	splitsNew                // sshdArgs
+)
+
+// sshdOldArgs splits the arguments of Include as OpenSSH before 8.7 does:
+// single quotes and backslashes are ordinary characters, and a # anywhere
+// begins a comment.
+func sshdOldArgs(s string) (args []string, closed bool) {
+	s, _, _ = strings.Cut(s, "#")
+	for {
+		word, rest, ok := sshdDelim(s)
+		if !ok || word == "" {
+			return args, ok
+		}
+		args, s = append(args, word), rest
+	}
 }
 
 // sshdArgs splits a value as OpenSSH's argv_split does (8.7 and later):
 // single or double quotes group words, a backslash escapes a quote, a
 // backslash or (unquoted) a space, and a word starting with # begins a
-// comment. Older versions reject a trailing comment, so sshd does not start
-// with it at all.
-func sshdArgs(s string) []string {
-	var args []string
+// comment. closed is false when a quote is not closed, which sshd
+// refuses.
+func sshdArgs(s string) (args []string, closed bool) {
 	for i := 0; i < len(s); {
 		for i < len(s) && (s[i] == ' ' || s[i] == '\t') {
 			i++
@@ -554,8 +713,11 @@ func sshdArgs(s string) []string {
 			break
 		}
 		args = append(args, arg.String())
+		if quote != 0 {
+			return args, false
+		}
 	}
-	return args
+	return args, true
 }
 
 // normalizeSSHDValue lowercases the yes/no style values sshd compares
