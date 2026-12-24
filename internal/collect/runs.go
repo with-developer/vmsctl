@@ -128,6 +128,8 @@ type commandReader struct {
 	// in any order, or not at all.
 	depends func(words []string, branch bool)
 	every   bool
+	// watch gets each command, and no script is read, when it is set. See runsProgram.
+	watch func(words []string)
 	// unread is true after a file that the script reads was not read then.
 	unread bool
 
@@ -187,6 +189,22 @@ func (u *unitFiles) serversOf(unit string) (servers []string, of []int, unknown 
 		}
 	}
 	return servers, of, unknown
+}
+
+// runsProgram reports whether a command runs a program by its name alone, through a shell or a program that runs another one.
+func runsProgram(fsys hostfs.FS, c startCommand, name string) bool {
+	found := false
+	r := &commandReader{
+		units: newUnitFiles(fsys, false), vars: map[string]string{}, lost: map[string]bool{}, work: maxCommandWork,
+		env:   func(string) (string, varState) { return "", varUnset },
+		watch: func(words []string) { found = found || words[0] == name },
+	}
+	words := []string{c.program}
+	for _, a := range c.args {
+		words = append(words, a.text)
+	}
+	r.run(words, 0)
+	return found || r.work < 0
 }
 
 // spend counts work, and reports whether there may be more.
@@ -249,6 +267,9 @@ func (r *commandReader) run(words []string, depth int) {
 	if r.depends != nil {
 		r.depends(words, r.branch)
 		return
+	}
+	if r.watch != nil {
+		r.watch(words)
 	}
 	name, args := path.Base(words[0]), words[1:]
 	known, runs := runners[name]
@@ -413,6 +434,9 @@ func (r *commandReader) file(name string) (string, bool) {
 // something that is not known is not told: only what it names. shell is true for
 // the file that a shell is told to run.
 func (r *commandReader) script(file string, args []string, shell bool, depth int) {
+	if r.watch != nil {
+		return
+	}
 	key := ""
 	if slices.Contains(r.reading, file) {
 		// "$0 stop" in a script: what matters is the first argument, and the others can grow.

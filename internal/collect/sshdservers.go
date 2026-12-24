@@ -223,7 +223,7 @@ var sshdDaemon = daemon[sshdOptions]{
 	parse: parseSSHDOptions,
 	// Another build by its name and options, as /usr/sbin/sshd-old -D is and
 	// sshd-keygen is not.
-	seems: func(c startCommand) bool {
+	seems: func(_ hostfs.FS, c startCommand) bool {
 		return strings.HasPrefix(path.Base(c.program), "sshd") && slices.ContainsFunc(c.args, func(a commandArg) bool {
 			return a.text == "-D" || strings.HasPrefix(a.text, "-o")
 		})

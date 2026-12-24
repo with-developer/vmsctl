@@ -74,20 +74,19 @@ func (sambaCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts
 	}
 	for _, d := range started.servers {
 		one := server{file: d.options.file, ports: d.options.ports}
-		if one.file == "" || one.file == sambaConfig { // smbd cannot tell the usual file from none
-			if d.unit != "" {
-				switch v, state := started.units.variable(started.units.load(d.unit), d.unit, sambaConfigVariable); {
-				case state == varUnset || state == varSet && v.value == "":
-				case state == varSet && sambaPath(v.value):
-					one.file = path.Clean(v.value)
-				default:
-					s.Present, problems = true, append(problems, "which configuration file the smbd of "+d.name+" reads is not known ("+sambaConfigVariable+")")
-					continue
-				}
-			}
-		}
 		prefixes, known := installPrefixes(h.FS, d.program)
 		one.packaged = known && len(prefixes) == 0
+		// smbd cannot tell the file that it was built with from none, and the variable counts then. That of another build is not known.
+		if one.file == "" || one.file == sambaConfig || !one.packaged {
+			switch v, state := sambaVariable(started, d); {
+			case state == varUnset || state == varSet && v == "":
+			case state == varSet && sambaPath(v) && (one.packaged || one.file == ""):
+				one.file = path.Clean(v)
+			default:
+				s.Present, problems = true, append(problems, "which configuration file the smbd of "+d.name+" reads is not known ("+sambaConfigVariable+")")
+				continue
+			}
+		}
 		if one.file == "" {
 			if !one.packaged {
 				s.Present, problems = true, append(problems, "which configuration file the smbd of "+d.name+" reads was decided when it was built")
@@ -121,13 +120,13 @@ func (sambaCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts
 		}
 		s.Present, problems, ports = true, append(problems, p.problems...), append(ports, cmp.Or(one.ports, p.ports()))
 	}
-	if h.Live && s.Present && len(problems) == 0 {
+	if h.Live && (!started.found || len(problems) == 0) {
 		why := "which is not in the configuration that was read, so another one may be in use"
 		if !started.found {
 			ports, why = nil, "but nothing is seen that starts it, so its configuration is not known"
 		}
 		if port, listens := otherSmbd(ctx, h, ports); listens {
-			s.Started, problems = true, append(problems, fmt.Sprintf("an smbd listens on tcp port %d, %s", port, why))
+			s.Present, s.Started, problems = true, true, append(problems, fmt.Sprintf("an smbd listens on tcp port %d, %s", port, why))
 		}
 	}
 	f := engine.Facts{Value: s, Complete: true, Skipped: problems}
@@ -135,6 +134,20 @@ func (sambaCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts
 		f.Partial = []string{"shares"}
 	}
 	return f, nil
+}
+
+// sambaVariable finds SMB_CONF_PATH in the environment that a smbd is started with.
+func sambaVariable(started *daemonStarts[sambaOptions], d daemonStart[sambaOptions]) (value string, state varState) {
+	if unit := cmp.Or(d.unit, d.scriptUnit); unit != "" {
+		v, state := started.units.variable(started.units.load(unit), unit, sambaConfigVariable)
+		return v.value, state
+	}
+	for _, x := range started.services.Xinetd {
+		if d.name == x.Name+" (xinetd)" && strings.Contains(x.Settings["env"], sambaConfigVariable) {
+			return "", varUnknown
+		}
+	}
+	return "", varUnset
 }
 
 // readSamba reads the configuration of a smbd that is started with a file: that file, or the one that its "config file" names.
@@ -221,102 +234,7 @@ var sambaDaemon = daemon[sambaOptions]{
 	programs: []string{"/usr/sbin/smbd", "/usr/sbin/samba", "/usr/local/sbin/smbd", "/usr/local/samba/sbin/smbd"},
 	parse:    parseSambaOptions, script: sambaScriptArgs,
 	// Without a path, "samba" can also be the name of a user.
-	seems: func(c startCommand) bool {
-		words := []string{c.program}
-		for _, a := range c.args {
-			words = append(words, a.text)
-		}
-		return runsSamba(words, 0)
-	},
-}
-
-// sambaUserOption is an option of a program that runs another one whose value is a user or a group.
-var sambaUserOption = regexp.MustCompile(`^--(user|group|groups|supp-group|other-user|(r|e|re)?[ug]id|userspec)$`)
-
-// runsSamba reports whether a command runs "samba", found by its name, through a shell or another program of wrappers.
-func runsSamba(words []string, depth int) bool {
-	for len(words) > 0 && (strings.Contains(words[0], "=") || slices.Contains([]string{"if", "then", "else", "elif", "do", "while", "until", "!", "{"}, words[0])) {
-		words = words[1:]
-	}
-	if len(words) == 0 || depth > 8 {
-		return depth > 8
-	}
-	program, args := path.Base(words[0]), words[1:]
-	script := func(text string) bool {
-		return slices.ContainsFunc(shellCommands(text), func(c []string) bool { return runsSamba(c, depth+1) })
-	}
-	shell := func(program string) bool {
-		return slices.Contains([]string{"sh", "bash", "dash", "ash", "ksh", "zsh", "busybox"}, program)
-	}
-	userOf := func(a string) bool { // the next word is a user or a group
-		short := len(a) > 1 && a[0] == '-' && a[1] != '-' && strings.IndexByte("ugUG", a[len(a)-1]) >= 0
-		return sambaUserOption.MatchString(a) || short && slices.Contains([]string{"sudo", "runuser", "env", "strace", "systemd-run", "ionice"}, program)
-	}
-	switch {
-	case words[0] == "samba":
-		return true
-	case shell(program) || program == "su" || program == "runuser" && !slices.ContainsFunc(args, func(a string) bool { return a == "-u" || a == "--user" || strings.HasPrefix(a, "--user=") }):
-		// What they run is the value of -c. The other words are options, a user, and the arguments of the script.
-		for i, a := range args {
-			if text, ok := strings.CutPrefix(a, "--command="); ok && script(text) {
-				return true
-			}
-			isC := a == "--command" || a == "--session-command" || len(a) > 1 && a[0] == '-' && a[1] != '-' && a[len(a)-1] == 'c'
-			if isC && i+1 < len(args) && script(args[i+1]) {
-				return true
-			}
-		}
-		return program == "busybox" && runsSamba(args, depth+1)
-	case !slices.Contains(wrappers, program):
-		return false
-	}
-	for i := 0; i < len(args); i++ {
-		switch a := args[i]; {
-		case a == "--":
-			return runsSamba(args[i+1:], depth+1)
-		case userOf(a):
-			i++
-		case a == "samba", slices.Contains(wrappers, path.Base(a)), shell(path.Base(a)):
-			return runsSamba(args[i:], depth+1)
-		}
-	}
-	return false
-}
-
-// shellCommands splits the text of a script into its commands and their words, without quotes.
-func shellCommands(text string) (commands [][]string) {
-	var words []string
-	var word []byte
-	open, quote := false, byte(0)
-	endWord := func() {
-		if open {
-			words, word, open = append(words, string(word)), nil, false
-		}
-	}
-	for i := 0; i < len(text); i++ {
-		switch c := text[i]; {
-		case quote != 0 && c == quote:
-			quote = 0
-		case c == '\\' && quote != '\'' && i+1 < len(text):
-			i++
-			if text[i] != '\n' {
-				word, open = append(word, text[i]), true
-			}
-		case quote != 0:
-			word = append(word, c)
-		case c == '\'' || c == '"':
-			quote, open = c, true
-		case c == ' ' || c == '\t':
-			endWord()
-		case strings.IndexByte("\n;&|()`", c) >= 0:
-			endWord()
-			commands, words = append(commands, words), nil
-		default:
-			word, open = append(word, c), true
-		}
-	}
-	endWord()
-	return append(commands, words)
+	seems: func(fsys hostfs.FS, c startCommand) bool { return runsProgram(fsys, c, "samba") },
 }
 
 // sambaOptions are the options of smbd that decide its configuration.

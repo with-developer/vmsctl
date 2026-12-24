@@ -246,6 +246,7 @@ func TestSambaOtherSmbdListens(t *testing.T) {
 		{"a domain controller", "", "", true, append(slices.Clone(usual), listening{88, samba}, listening{389, samba}), true, "PASS"},
 		{"another program", "", "", true, append(slices.Clone(usual), listening{1445, "/usr/bin/nc"}), true, "PASS"},
 		{"nothing starts it", "", "", false, usual, true, "ERROR"},
+		{"nothing starts it, and a problem", "registry shares = yes", "", false, usual, true, "ERROR"},
 		{"nothing starts it, not a live target", "", "", false, usual, false, "NOT_APPLICABLE"},
 		{"nothing starts Samba", "", "", false, usual[2:], true, "NOT_APPLICABLE"},
 	} {
@@ -418,6 +419,17 @@ func TestSambaStartVerdicts(t *testing.T) {
 			m.AddFile("/usr/local/samba/sbin/smbd", "\x7fELF2", 0o755, 0, 0)
 			enable(m, "own.service", "[Service]\nExecStart=/usr/local/samba/sbin/smbd -F -s /srv/closed.conf\n")
 		}, "PASS"},
+		{"smbd that was built here, with a file and the variable", "rocky-9", openSamba, func(m *hostfs.MemFS) {
+			options("/etc/none", "")(m)
+			m.AddFile("/usr/local/samba/sbin/smbd", "\x7fELF2", 0o755, 0, 0)
+			enable(m, "own.service", "[Service]\nEnvironment=SMB_CONF_PATH=/srv/closed.conf\nExecStart=/usr/local/samba/sbin/smbd -F -s /etc/samba/smb.conf\n")
+			m.AddSymlink("/etc/systemd/system/smb.service", "/dev/null")
+		}, "ERROR"},
+		{"smbd that was built here, with the variable", "rocky-9", closedSamba, func(m *hostfs.MemFS) {
+			options("/etc/none", "")(m)
+			m.AddFile("/usr/local/samba/sbin/smbd", "\x7fELF2", 0o755, 0, 0)
+			enable(m, "own.service", "[Service]\nEnvironment=SMB_CONF_PATH=/srv/site.conf\nExecStart=/usr/local/samba/sbin/smbd -F\n")
+		}, "FAIL"},
 		{"smbd that was built here, where user shares can be for guests", "rocky-9", closedSamba, func(m *hostfs.MemFS) {
 			m.AddFile("/usr/local/samba/sbin/smbd", "\x7fELF2", 0o755, 0, 0).AddFile("/srv/site.conf", guestShares, 0o644, 0, 0)
 			enable(m, "own.service", "[Service]\nExecStart=/usr/local/samba/sbin/smbd -F -s /srv/site.conf\n")
@@ -437,6 +449,11 @@ func TestSambaStartVerdicts(t *testing.T) {
 		{"the init script without options", "debian-12", closedSamba, sysvSamba("smbd", "NMBDOPTIONS=\"-s /srv/site.conf\"\n"), "PASS"},
 		{"the init script, and a file that sets the environment", "debian-12", closedSamba, sysvSamba("smbd", "export SMB_CONF_PATH=/srv/site.conf\n"), "ERROR"},
 		{"the init script of a domain controller", "debian-12", closedSamba, sysvSamba("samba-ad-dc", "SAMBAOPTIONS='-s /srv/site.conf'\n"), "FAIL"},
+		{"the init script, and a drop-in that sets the environment", "debian-12", closedSamba, func(m *hostfs.MemFS) {
+			m.AddSymlink("/etc/rc2.d/S01smbd", "../init.d/smbd").AddFile("/etc/default/samba", "", 0o644, 0, 0).AddFile("/srv/site.conf", openSamba, 0o644, 0, 0).
+				AddFile("/etc/systemd/system/smbd.service", "[Service]\nType=forking\nExecStart=/etc/init.d/smbd start\n", 0o644, 0, 0).
+				AddFile("/etc/systemd/system/smbd.service.d/x.conf", "[Service]\nEnvironment=SMB_CONF_PATH=/srv/site.conf\n", 0o644, 0, 0)
+		}, "FAIL"},
 		{"another init script", "debian-12", closedSamba, func(m *hostfs.MemFS) {
 			sysvSamba("smbd", "")(m)
 			m.AddFile("/etc/init.d/smbd", "#!/bin/sh\nexec /usr/sbin/smbd $X\n", 0o755, 0, 0)
@@ -507,11 +524,46 @@ func TestSambaStartedByAScript(t *testing.T) {
 	}
 }
 
-// "samba" is the server where a program is named, and a user or a group elsewhere.
+// A smbd that something else starts, on a host with no /etc/samba/smb.conf or only an init script.
+func TestSambaStartedElsewhere(t *testing.T) {
+	e := builtinEngine(t)
+	listens := func(m *hostfs.MemFS) *hostfs.MemFS {
+		return m.AddFile("/proc/net/tcp", procNetHeader+"   0: 00000000:01BD 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 9000 1 0 100 0 0 10 0\n", 0o444, 0, 0).
+			AddFile("/proc/net/udp", procNetHeader, 0o444, 0, 0).AddSymlink("/proc/self/ns/net", "net:[1]").AddSymlink("/proc/1/ns/net", "net:[1]").
+			AddDir("/proc/7/fd", 0o500, 0, 0).AddSymlink("/proc/7/fd/3", "socket:[9000]").AddSymlink("/proc/7/exe", "/usr/local/samba/sbin/smbd")
+	}
+	if got := scanChecks(t, e, hostfs.NewTestHost(listens(hostfs.NewMemFS()), nil, true))["services.samba-no-guest"]; got.Status != engine.StatusError {
+		t.Errorf("no smb.conf: %s %s", got.Status, got.Reason)
+	}
+
+	// systemd makes a unit of the init script, which has drop-ins.
+	const open = "[Service]\nEnvironment=SMB_CONF_PATH=/srv/site.conf\n"
+	m := smbConf(closedSamba).AddFile("/usr/lib/systemd/systemd", "", 0o755, 0, 0).AddSymlink("/sbin/init", "/usr/lib/systemd/systemd").
+		AddFile("/usr/sbin/smbd", "\x7fELF", 0o755, 0, 0).AddFile("/srv/site.conf", openSamba, 0o644, 0, 0).
+		AddFile("/etc/systemd/system/smbd.service.d/x.conf", open, 0o644, 0, 0).AddSymlink("/etc/rc2.d/S01smbd", "../init.d/smbd")
+	script, err := fixtureFS(t, "samba/debian-12").ReadFile("/etc/init.d/smbd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.AddFile("/etc/init.d/smbd", string(script), 0o755, 0, 0)
+	if got := sambaVerdict(t, e, m); got.Status != engine.StatusFail {
+		t.Errorf("a drop-in for an init script: %s %s", got.Status, got.Reason)
+	}
+
+	x := smbConf(closedSamba).AddFile("/usr/sbin/smbd", "\x7fELF", 0o755, 0, 0).AddSymlink("/etc/rc3.d/S10xinetd", "../init.d/xinetd").AddFile("/etc/init.d/xinetd", "", 0o755, 0, 0).
+		AddFile("/etc/xinetd.conf", "service microsoft-ds\n{\n  server = /usr/sbin/smbd\n  env = SMB_CONF_PATH=/srv/PLANTED\n}\n", 0o644, 0, 0)
+	got := sambaVerdict(t, e, x)
+	if got.Status != engine.StatusError || !strings.Contains(got.Reason, "microsoft-ds") || strings.Contains(got.Reason, "PLANTED") {
+		t.Errorf("env of xinetd: %s %s", got.Status, got.Reason)
+	}
+}
+
+// "samba" is the server where a program is named, and a user, a group or something else elsewhere.
 func TestRunsSamba(t *testing.T) {
 	for line, want := range map[string]bool{
 		`/usr/bin/env samba -D`:                                       true,
 		`/usr/bin/env -i A=1 samba -D`:                                true,
+		`/usr/bin/env -S "samba -D"`:                                  true,
 		`/usr/bin/nice -n 5 samba -D`:                                 true,
 		`/usr/bin/sudo -u root samba -D`:                              true,
 		`/usr/bin/sudo -u samba samba -D`:                             true,
@@ -520,8 +572,10 @@ func TestRunsSamba(t *testing.T) {
 		`/usr/bin/unshare -U samba -D`:                                true,
 		`/usr/bin/tini -g -- samba -F`:                                true,
 		`/usr/sbin/chroot /srv/dc samba -D`:                           true,
+		`/usr/bin/systemd-run --user --unit dc samba -D`:              true,
+		`/sbin/ip netns exec dc samba -D`:                             true,
 		`/bin/su samba -c "samba -D"`:                                 true,
-		`/bin/su - samba --command="exec samba -D"`:                   true,
+		`/bin/su - samba -c "exec samba -D"`:                          true,
 		`/bin/sh -c "exec samba -F"`:                                  true,
 		`/bin/sh -ec "cd / && X=1 samba -F"`:                          true,
 		`/bin/bash -lc "if true; then samba -F; fi"`:                  true,
@@ -533,12 +587,17 @@ func TestRunsSamba(t *testing.T) {
 		`/usr/sbin/runuser samba -c /usr/bin/true`:                    false,
 		`/usr/bin/sudo -u samba /usr/bin/true`:                        false,
 		`/usr/bin/sudo -nu samba -g samba /usr/bin/true`:              false,
+		`/usr/bin/sudo chown samba /srv`:                              false,
 		`/bin/su samba`:                                               false,
 		`/bin/su - samba -c /usr/bin/true`:                            false,
 		`/bin/su -s /bin/sh -c "/usr/bin/true x" samba`:               false,
 		`/usr/bin/setpriv --reuid samba --regid samba /usr/bin/true`:  false,
-		`/usr/sbin/chroot --userspec samba /srv /usr/bin/true`:        false,
+		`/usr/sbin/chroot --userspec=samba:samba /srv /usr/bin/true`:  false,
 		`/usr/bin/systemd-run --uid samba --gid samba /bin/true`:      false,
+		`/usr/bin/systemd-run --unit samba /bin/true`:                 false,
+		`/sbin/ip link add samba type bridge`:                         false,
+		`/sbin/ip netns add samba`:                                    false,
+		`/sbin/ip netns exec samba /usr/bin/true`:                     false,
 		`/sbin/start-stop-daemon --start --chuid samba --exec /bin/x`: false,
 		`/sbin/start-stop-daemon --start --user samba --group samba`:  false,
 		`/bin/sh -c "chown samba /srv; sudo -u samba /usr/bin/true"`:  false,
@@ -547,9 +606,11 @@ func TestRunsSamba(t *testing.T) {
 		`/bin/sh /opt/start.sh samba`:                                 false,
 		`/usr/bin/true samba`:                                         false,
 	} {
-		c := shellCommands(line)[0]
-		if got := runsSamba(c, 0); got != want {
-			t.Errorf("%s: %v (%q)", line, got, c)
+		m := hostfs.NewMemFS()
+		enable(m, "job.service", "[Service]\nExecStart="+line+"\n")
+		_, runs, problems := sambaDaemon.ofUnit(sambaDaemon.starts(context.Background(), hostfs.NewTestHost(m, nil, false)).units, "job.service")
+		if runs != want {
+			t.Errorf("%s: %v %v", line, runs, problems)
 		}
 	}
 }
