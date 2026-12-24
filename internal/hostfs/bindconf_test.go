@@ -383,6 +383,10 @@ func TestBindInheritanceAndLists(t *testing.T) {
 		{"a short network", list("!10/8; 192.168/16; 172.16.1;"), "restricted"},
 		{"every address, short", list("0/0;"), "any"},
 		{"every address, in two halves", list("0.0.0.0/1; 128.0.0.0/1;"), "any"},
+		{"every address, in quarters", list("0.0.0.0/2; 64.0.0.0/2; 128.0.0.0/2; 192.0.0.0/2;"), "any"},
+		{"every IPv6 address of the internet", list("2000::/3;"), "any"},
+		{"no address by quarters", list("!0/2; !64/2; !128/2; !192/2; !::/0; any;"), "none"},
+		{"private addresses", list("10.0.0.0/8; fc00::/7; fe80::/10;"), "restricted"},
 		{"half of the addresses", list("128.0.0.0/1;"), "any"},
 		{"not every IPv4 address, and then any", list("!0.0.0.0/0; any;"), "any"},
 		{"the same by an acl", `acl v4 { 0.0.0.0/0; }; ` + list("!v4; any;"), "any"},
@@ -439,6 +443,8 @@ func TestBindServerFiles(t *testing.T) {
 		{"another file that is missing", map[string]string{"/etc/named.conf": zone("usual")}, nil, BindServer{File: "/srv/dns.conf"}, "-", ""},
 		{"built from source", map[string]string{"/usr/local/etc/named.conf": zone("own")}, nil, BindServer{Prefixes: []string{"/usr/local"}}, "own", ""},
 		{"built from source, and the usual one", map[string]string{"/usr/local/etc/named.conf": zone("own"), "/etc/named.conf": zone("usual")}, nil, BindServer{Prefixes: []string{"/usr/local"}}, "usual", "both /etc/named.conf and /usr/local/etc/named.conf exist"},
+		{"a link to the usual one", map[string]string{"/etc/bind/named.conf": zone("usual")}, map[string]string{"/etc/named.conf": "bind/named.conf"}, BindServer{}, "usual", ""},
+		{"a link from the usual one", map[string]string{"/etc/named.conf": zone("usual")}, map[string]string{"/etc/bind": "/srv/bind", "/srv/bind/named.conf": "/etc/named.conf"}, BindServer{}, "usual", ""},
 		{"a new root", map[string]string{"/etc/named.conf": zone("host"), "/jail/etc/named.conf": `include "/etc/more";`, "/jail/etc/more": zone("jail"), "/etc/more": zone("wrong")}, nil, BindServer{Root: "/jail"}, "jail", ""},
 		{"a link in the new root", map[string]string{"/srv/conf": zone("wrong"), "/jail/srv/conf": zone("jail")}, map[string]string{"/jail/etc/named.conf": "/srv/conf"}, BindServer{Root: "/jail"}, "jail", ""},
 		{"links in the new root", map[string]string{"/srv/dns/named.conf": zone("wrong"), "/jail/srv/dns/named.conf": zone("jail")},
@@ -447,7 +453,7 @@ func TestBindServerFiles(t *testing.T) {
 		{"a file of the new root, and a mount of it", map[string]string{"/etc/named.conf": zone("host"), "/jail/etc/named.conf": zone("jail")}, nil, BindServer{Root: "/jail", Mounted: []string{"/etc/named.conf"}}, "jail", ""},
 		{"an empty file of the new root, and a mount of it", map[string]string{"/etc/named.conf": zone("host"), "/jail/etc/named.conf": ""}, nil, BindServer{Root: "/jail", Mounted: []string{"/etc/named.conf"}}, "host", ""},
 		{"mounts that are not there yet", map[string]string{"/etc/named.conf": `include "/etc/named/a.conf"; include "/etc/other";`, "/etc/named/a.conf": zone("a"), "/etc/other": zone("wrong")}, nil,
-			BindServer{Root: "/jail", Mounted: []string{"/etc/named.conf", "/etc/named"}}, "a", "/etc/other: no such file"},
+			BindServer{Root: "/jail", Mounted: []string{"/etc/named.conf", "/etc/named"}}, "a", "/etc/named.conf:1: the file that is included does not exist"},
 		{"a directory of the new root that is not empty", map[string]string{"/etc/named/a.conf": zone("wrong"), "/jail/etc/named/b.conf": zone("b")}, nil,
 			BindServer{Root: "/jail", Mounted: []string{"/etc/named"}, File: "/etc/named/a.conf"}, "-", ""},
 	}
@@ -503,8 +509,9 @@ func TestBindProblemsHoldNoText(t *testing.T) {
 	for _, conf := range []string{
 		`zone "a" { type master; allow-update { PLANTED; "PLANTED"; !PLANTED; }; };`,
 		`key k { secret PLANTED`, `key k { secret "PLANTED`, "key k { secret \"PLANTED\n\n", `secret "PLANTED"; } }`, `zone "a" { type master; template PLANTED; };`,
+		`include PLANTED;`, `include "/etc/bind/PLANTED.key";`, `include "/etc/ssl/private/PLANTED";`,
 	} {
-		cfg := readBind(t, map[string]string{"/etc/named.conf": conf})
+		cfg := readBind(t, map[string]string{"/etc/named.conf": conf, "/etc/ssl/private/PLANTED": "x"})
 		if text := fmt.Sprintf("%+v", cfg); strings.Contains(text, "PLANTED") || len(cfg.Skipped) == 0 {
 			t.Errorf("%s: %s", conf, text)
 		}

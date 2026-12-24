@@ -22,6 +22,7 @@ import (
 // daemon is a server program. O is what its command line says.
 type daemon[O any] struct {
 	name     string   // of the program
+	builds   []string // other names of the program, as packages have it
 	what     string   // what it is, after "an" or "the"
 	services []string // the names of the services that start it
 	programs []string // where the program usually is
@@ -178,7 +179,7 @@ func (d *daemon[O]) named(unit string) bool {
 func (d *daemon[O]) program(fsys hostfs.FS, program string) string {
 	p := program
 	for range 8 { // links to links
-		if path.Base(p) == d.name {
+		if base := path.Base(p); base == d.name || slices.Contains(d.builds, base) {
 			return p
 		}
 		target, err := fsys.ReadLink(p)

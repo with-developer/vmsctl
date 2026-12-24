@@ -123,7 +123,8 @@ func (bindCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts,
 
 // namedDaemon is the server of BIND.
 var namedDaemon = daemon[namedOptions]{
-	name: "named", what: "BIND", services: []string{"named", "bind9", "bind", "named-chroot"},
+	name: "named", what: "BIND", services: []string{"named", "bind9", "bind", "named-chroot", "named-sdb", "named-sdb-chroot", "named-pkcs11"},
+	builds:   []string{"named-sdb", "named-pkcs11"}, // of Red Hat
 	programs: []string{"/usr/sbin/named", "/usr/local/sbin/named"},
 	parse:    parseNamedOptions, script: namedScriptArgs,
 }
@@ -229,9 +230,9 @@ var (
 )
 
 // defaultTransfer says who may transfer a zone without allow-transfer: nobody since BIND 9.20.0, and everybody before, or when the
-// version is not known. Only the package of the program tells it.
+// version is not known. Only the package of the program tells it, so the program has to be where that has it, and no link to another one.
 func defaultTransfer(ctx context.Context, h *hostfs.Host, program string) string {
-	if !slices.Contains([]string{"/usr/sbin", "/usr/bin", "/sbin", "/bin"}, path.Dir(program)) {
+	if _, err := h.FS.ReadLink(program); err == nil || program != "/usr/sbin/named" {
 		return "any"
 	}
 	f, err := packagesCollector{}.Collect(ctx, h)

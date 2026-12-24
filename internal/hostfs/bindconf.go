@@ -115,13 +115,14 @@ func ReadBindConfig(fsys FS, server BindServer) (*BindConfig, error) {
 	}
 	var found []string
 	var stmts []bindStmt
+	var used string // the file that is read, without the links to it
 	for _, name := range files {
+		at, _ := p.locate(name)
+		file, _ := inRoot(fsys, "/", cmp.Or(at, "/"))
 		if len(found) > 0 {
 			// Only whether a second file exists matters: it is not read.
-			if at, err := p.locate(name); err == nil {
-				if _, err := fsys.Stat(at); err == nil {
-					found = append(found, name)
-				}
+			if _, err := fsys.Stat(file); err == nil && at != "" && file != used {
+				found = append(found, name)
 			}
 			continue
 		}
@@ -132,7 +133,7 @@ func ReadBindConfig(fsys FS, server BindServer) (*BindConfig, error) {
 		case err != nil:
 			return nil, err
 		}
-		found = append(found, name)
+		found, used = append(found, name), file
 	}
 	if len(found) > 1 {
 		// named loads one of them, and which was decided when it was built.
@@ -271,9 +272,12 @@ func (p *bindParser) splice(stmts []bindStmt, depth int) []bindStmt {
 			inc, err := p.file(s.words[1], depth+1)
 			switch {
 			case errors.Is(err, fs.ErrNotExist):
-				p.skipped = append(p.skipped, s.words[1]+": no such file")
+				p.skipped = append(p.skipped, s.where+": the file that is included does not exist")
 			case err != nil:
-				p.skipped = append(p.skipped, fmt.Sprintf("%s: %v", s.words[1], err))
+				if pe, ok := errors.AsType[*fs.PathError](err); ok { // the name that the file has is text of the configuration
+					err = pe.Err
+				}
+				p.skipped = append(p.skipped, fmt.Sprintf("%s: the file that is included cannot be read: %v", s.where, err))
 			}
 			out = append(out, inc...)
 			continue
@@ -433,17 +437,11 @@ type bindMatch struct {
 	some bool      // it lets some addresses or keys in
 }
 
-// bindRange are ranges of addresses, each at least half of what there is of its kind: one that is let in is as good as everybody.
-type bindRange uint8
+// bindRange are the eighths of the IPv4 addresses (the lower byte) and of the IPv6 addresses. One that is let in is as good as
+// everybody: 2000::/3 has all that there are on the internet.
+type bindRange uint16
 
-const (
-	bindLower4 bindRange = 1 << iota // 0.0.0.0/1
-	bindUpper4                       // 128.0.0.0/1
-	bindLower6                       // ::/1
-	bindUpper6                       // 8000::/1
-
-	bindEverybody = bindLower4 | bindUpper4 | bindLower6 | bindUpper6
-)
+const bindEverybody bindRange = 1<<16 - 1
 
 func (m bindMatch) String() string {
 	switch {
@@ -631,31 +629,26 @@ func bindAddress(w string) bool {
 	return err == nil
 }
 
-// bindRangeOf returns the ranges that a network has all of: those of 0/0, ::/0, 0.0.0.0/1 and the like.
-func bindRangeOf(network string) bindRange {
+// bindRangeOf returns the ranges that a network has all of: those of 0/0, ::/0, 0.0.0.0/1 and the like. It has none when it is smaller.
+func bindRangeOf(network string) (r bindRange) {
 	address, size, _ := strings.Cut(network, "/")
-	lower, upper := bindLower4, bindUpper4
-	if strings.Contains(address, ":") {
-		lower, upper = bindLower6, bindUpper6
+	bits, err := strconv.Atoi(size)
+	if err != nil || bits > 3 {
+		return 0
 	}
-	switch strings.TrimLeft(size, "0") {
-	case "":
-		if size != "" {
-			return lower | upper
-		}
-	case "1":
-		first := 0 // of the bytes of the address
-		if ip := net.ParseIP(address); lower == bindLower6 && ip != nil {
-			first = int(ip.To16()[0])
-		} else if octet, _, _ := strings.Cut(address, "."); lower == bindLower4 {
-			first, _ = strconv.Atoi(octet)
-		}
-		if first < 128 {
-			return lower
-		}
-		return upper
+	first, shift := 0, 0 // the first byte of the address
+	if ip := net.ParseIP(address); ip != nil && strings.Contains(address, ":") {
+		first, shift = int(ip.To16()[0]), 8
+	} else {
+		octet, _, _ := strings.Cut(address, ".")
+		first, _ = strconv.Atoi(octet)
 	}
-	return 0
+	for i := range 8 {
+		if i>>(3-bits) == first>>5>>(3-bits) {
+			r |= 1 << (shift + i)
+		}
+	}
+	return r
 }
 
 // bindFile reports whether name is one of BIND's own configuration files, which can hold keys: those in the etc directory of the host, of a

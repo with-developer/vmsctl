@@ -128,6 +128,10 @@ func TestBindStartVerdicts(t *testing.T) {
 			enable(m, "zz.service", "[Service]\nExecStart=/usr/local/sbin/named -f -c /etc/bind/named.conf\n")
 		}, "FAIL", "PASS", false},
 
+		{"no allow-transfer, and the program is a link to another BIND", "debian-13", plainBind, func(m *hostfs.MemFS) {
+			m.AddSymlink("/usr/sbin/named", "/opt/bind/sbin/named").AddFile("/opt/bind/sbin/named", "\x7fELF2", 0o755, 0, 0)
+		}, "FAIL", "PASS", false},
+
 		{"OPTIONS of /etc/default/named", "debian-12", closedBind, func(m *hostfs.MemFS) {
 			m.AddFile("/etc/default/named", "RESOLVCONF=no\nOPTIONS=\"-u bind -c /etc/bind/site.conf\"\n", 0o644, 0, 0).AddFile("/etc/bind/site.conf", openBind, 0o644, 0, 0)
 		}, "FAIL", "FAIL", false},
@@ -177,6 +181,13 @@ func TestBindStartVerdicts(t *testing.T) {
 		{"named-chroot, before its mounts", "rocky-9", openBind, namedChroot, "FAIL", "FAIL", true},
 		{"named-chroot, before its mounts, safe", "rocky-9", closedBind, namedChroot, "PASS", "PASS", true},
 		{"named-chroot of CentOS 7, before its mounts", "centos-7", openBind, namedChroot, "FAIL", "FAIL", true},
+		{"named-sdb-chroot of CentOS 7, before its mounts", "centos-7", openBind, func(m *hostfs.MemFS) {
+			m.AddFile("/usr/lib/systemd/system/named-sdb-chroot-setup.service", "[Unit]\nBindsTo=named-sdb-chroot.service\n[Service]\nExecStart=/usr/libexec/setup-named-chroot.sh /var/named/chroot_sdb on /etc/named-chroot.files\n", 0o644, 0, 0)
+			enable(m, "named-sdb-chroot.service", "[Unit]\nRequires=named-sdb-chroot-setup.service\n[Service]\nEnvironment=NAMEDCONF=/etc/named.conf\nEnvironmentFile=-/etc/sysconfig/named\nExecStart=/usr/sbin/named-sdb -u named -c ${NAMEDCONF} -t /var/named/chroot_sdb $OPTIONS\n")
+		}, "FAIL", "FAIL", true},
+		{"named-pkcs11, without allow-transfer", "rocky-9", plainBind, func(m *hostfs.MemFS) {
+			enable(m, "named-pkcs11.service", "[Service]\nEnvironment=NAMEDCONF=/etc/named.conf\nExecStart=/usr/sbin/named-pkcs11 -u named -c ${NAMEDCONF} $OPTIONS\n")
+		}, "FAIL", "PASS", true},
 		{"named-chroot, with a file of its own", "rocky-9", closedBind, func(m *hostfs.MemFS) {
 			namedChroot(m)
 			m.AddFile("/var/named/chroot/etc/named.conf", openBind, 0o640, 0, 0)
@@ -244,6 +255,12 @@ func TestBindWithoutConfiguration(t *testing.T) {
 	got := scanChecks(t, builtinEngine(t), hostfs.NewTestHost(m, nil, false))
 	if a, b := got["services.bind-restrict-transfer"].Status, got["services.review-dns-other"].Status; a != engine.StatusNotApplicable || b != engine.StatusManual {
 		t.Errorf("transfer %s, review %s", a, b)
+	}
+
+	m = hostfs.NewMemFS().AddFile("/usr/sbin/named", "\x7fELF", 0o755, 0, 0).AddSymlink("/usr/local/bin/resolver", "/usr/sbin/named")
+	enable(m, "resolver.service", "[Service]\nExecStart=/usr/local/bin/resolver -f\n")
+	if r := scanChecks(t, builtinEngine(t), hostfs.NewTestHost(m, nil, false))["services.review-dns-other"]; r.Status != engine.StatusManual || len(r.Evidence) == 0 {
+		t.Errorf("another name: %s, evidence %v", r.Status, r.Evidence)
 	}
 }
 

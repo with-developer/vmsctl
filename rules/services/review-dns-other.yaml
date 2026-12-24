@@ -29,7 +29,8 @@ manual:
   guidance_ko: >-
     DNS 서버가 존 전송을 secondary에게만 허용하고, 동적 업데이트는 키가 있을 때만 허용하거나 아예 막는지 확인하세요.
   show: >-
-    services.started.filter(s, s.service in ["named", "bind9", "named-chroot", "bind", "pdns", "pdns-server", "knot", "nsd"] || s.program.matches("/(named|pdns_server|knotd|nsd)$")).map(s, s.name + " (" + s.kind + ") at " + s.source)
+    services.started.filter(s, s.service in ["named", "bind9", "named-chroot", "bind", "pdns", "pdns-server", "knot", "nsd"] || s.program.matches("/(named|pdns_server|knotd|nsd)$")).map(s, s.name + " (" + s.kind + ") at " + s.source) +
+    (bind.started && !services.started.exists(s, s.service in ["named", "bind", "bind9", "named-chroot"] || s.program.matches("/named$")) ? ["BIND, started by a program or service of another name"] : [])
 tests:
   - name: not started
     facts:
