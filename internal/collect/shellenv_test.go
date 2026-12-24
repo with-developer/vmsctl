@@ -558,7 +558,7 @@ func TestShellEnvReviewedEdgeCases(t *testing.T) {
 	if env := scan("cat <<EOF\nTMOUT=0\numask 000\nEOF\nTMOUT=600\n"); len(env.TMOUT) != 1 || len(env.Umask) != 0 || env.Effective["TMOUT"].Value != "600" {
 		t.Errorf("heredoc: tmout %+v umask %+v", env.TMOUT, env.Umask)
 	}
-	if env := scan("cat > /tmp/x <<'END'\nTMOUT=0\nEND\nsh <<EOF\numask 000\nEOF\n"); len(env.TMOUT) != 0 || len(env.Umask) != 1 {
+	if env := scan("cat > /tmp/x <<'END'\nTMOUT=0\nEND\nsh <<EOF\numask 000\nEOF\n. /dev/stdin <<EOF\numask 022\nEOF\n"); len(env.TMOUT) != 0 || len(env.Umask) != 1 || env.Umask[0].Value != "022" {
 		t.Errorf("heredoc: tmout %+v umask %+v", env.TMOUT, env.Umask)
 	}
 	// umask: printing options are no value; short numbers and expansions are listed.

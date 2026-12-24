@@ -5,12 +5,17 @@ title_ko: PATH에서 현재 디렉터리를 먼저 찾지 않음
 severity: high
 description: >-
   Follows PATH through the system-wide and root's startup files, as a login shell and the shells
-  started in it run them, and through ENV_PATH and ENV_SUPATH of login.defs. Lists what puts the current directory (".", an
-  empty entry, also from a variable that is not set, or a relative one such as "./bin" or "bin")
-  anywhere but last in the PATH that results.
+  started in it run them, and through ENV_PATH and ENV_SUPATH of login.defs. Lists what puts the
+  current directory (".", an empty entry, also from a variable that is not set, or a relative one
+  such as "./bin" or "bin") anywhere but last in the PATH that results. The result is an error when
+  that PATH cannot be told: a line has the current directory first as it is written, but may have no
+  effect, or code runs that is not followed, as SDKMAN, RVM, bash-it, oh-my-bash, oraenv and
+  scl_source do. A PATH that `eval` or `export` takes from the content of a file is not seen.
 description_ko: >-
   시스템 전체 시작 파일과 root의 시작 파일을 로그인 셸과 그 안에서 시작한 셸이 실행하는 순서대로 따라가고, login.defs의 ENV_PATH와 ENV_SUPATH도 확인합니다.
   그 결과로 정해지는 PATH에서 현재 디렉터리(".", 설정되지 않은 변수로 생긴 것을 포함한 빈 항목, "./bin"이나 "bin" 같은 상대 경로)를 맨 뒤가 아닌 곳에 넣는 설정을 나열합니다.
+  PATH가 어떻게 정해지는지 알 수 없으면 오류로 표시합니다. 현재 디렉터리를 앞에 적은 줄이 있지만 실제로 적용되는지 확실하지 않거나, SDKMAN, RVM, bash-it, oh-my-bash, oraenv, scl_source처럼
+  따라갈 수 없는 코드를 실행하는 경우입니다. `eval`이나 `export`가 파일 내용에서 가져오는 PATH는 확인하지 못합니다.
 rationale: >-
   With the current directory early in PATH, a program named like a system command in the
   directory you are in runs instead of it, as you. A "." added at the end is no longer last once

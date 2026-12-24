@@ -505,7 +505,7 @@ rules decide what to accept.
 | `shell_env.tmout[].conditional` | bool | may not run; see ShellEnv |
 | `shell_env.tmout[].unset` | bool | an unset command (TMOUT only); Value is "" |
 | `shell_env.tmout[].source` | string |  |
-| `shell_env.umask` | list of object | umask commands; partial when one is run another way (eval, a file sourced under a name in a variable) |
+| `shell_env.umask` | list of object | umask commands; partial when one is run another way (eval) |
 | `shell_env.umask[].value` | string |  |
 | `shell_env.umask[].readonly` | bool | readonly or declare -r on the same command |
 | `shell_env.umask[].conditional` | bool | may not run; see ShellEnv |
@@ -517,7 +517,7 @@ rules decide what to accept.
 | `shell_env.path[].conditional` | bool | may not run; see ShellEnv |
 | `shell_env.path[].unset` | bool | an unset command (TMOUT only); Value is "" |
 | `shell_env.path[].source` | string |  |
-| `shell_env.path_current_dir` | list of object | PathCurrentDir are the entries of PATH that search the current directory, in the value that the files leave: what the assignments amount to in a login shell of any user after the system-wide files, in one of root after its own, and in a shell that root starts from it, and what /etc/environment and the ENV_PATH and ENV_SUPATH of login.defs (which su and login start with) hold by themselves. Partial when an entry cannot be told: the output of a command, a variable that code vmsctl does not run may set, or what a file does whose name is not known. |
+| `shell_env.path_current_dir` | list of object | PathCurrentDir are the entries of PATH that search the current directory, in the value that the files leave: what the assignments amount to in a login shell of any user after the system-wide files, in one of root after its own, and in a shell that root starts from it, and what /etc/environment and the ENV_PATH and ENV_SUPATH of login.defs (which su and login start with) hold by themselves. Partial when an entry cannot be told: the output of a command, a variable that code vmsctl does not run may set, or what a file does whose name is not known. Partial too when a line has the current directory before another entry as it is written, and no such entry is found: vmsctl does not take it that the line has no effect. |
 | `shell_env.path_current_dir[].entry` | string | "" for an empty one, "." or "relative" for another relative directory |
 | `shell_env.path_current_dir[].last` | bool | no other entry follows it |
 | `shell_env.path_current_dir[].conditional` | bool | some sessions may not have it |

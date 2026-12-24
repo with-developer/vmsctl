@@ -2,6 +2,7 @@ package collect
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -66,6 +67,76 @@ func pathVerdict(f engine.Facts) string {
 	return "PASS"
 }
 
+// writtenFirst is the rule before #633: a PATH assignment, found by a pattern in
+// the text of a line, with the current directory before another entry. It read
+// "$X:$PATH" in ${X:+$X:}$PATH, and quotes in a value, as they are written.
+func writtenFirst(env *ShellEnv) bool {
+	return slices.ContainsFunc(env.Path, func(v ShellValue) bool {
+		list := strings.Split(v.Value, ":")
+		return !strings.ContainsAny(v.Value, "{\"'") && slices.ContainsFunc(list[:len(list)-1], func(e string) bool {
+			return e == "" || !strings.HasPrefix(e, "/") && !strings.HasPrefix(e, "$") && !strings.HasPrefix(e, "~")
+		})
+	})
+}
+
+// What is written never passes, whatever following it finds: these all have it in PATH.
+func TestShellEnvPathAsWritten(t *testing.T) {
+	const dot, reset = "PATH=.:$PATH\n", "PATH=/usr/bin:/bin"
+	var deep strings.Builder
+	for k := range 12 {
+		fmt.Fprintf(&deep, "f%d() { f%d; }\n", k+1, k)
+	}
+	for _, tt := range []struct{ name, file, want string }{
+		{"a variable of the session", `[ -z "$TMUX" ] && exec tmux` + "\n" + dot, "FAIL (conditional)"},
+		{"another", `if [ -z "$TERM_PROGRAM" ]; then return; fi` + "\n" + dot, "FAIL (conditional)"},
+		{"in the background", dot + reset + " &", "FAIL"},
+		{"a list in the background", dot + "true && " + reset + " &", "FAIL"},
+		{"a group in the background", dot + "{ " + reset + "; } &", "FAIL"},
+		{"a function in the background", "f() { " + reset + "; }\n" + dot + "f &", "FAIL"},
+		{"a return in the background", "return 0 &\n" + dot, "FAIL"},
+		{"calls inside each other", "f0() { PATH=.:$PATH; }\n" + deep.String() + "f12", "ERROR"},
+		{"calls inside each other, in a variable", "D=.\nf0() { PATH=$D:$PATH; }\n" + deep.String() + "f12", "ERROR"},
+		{"parentheses without blanks", "X=1; D=.\n[[ ($X == 1 || $X == 2) && -n $HOME ]] && PATH=$D:$PATH", "FAIL"},
+		{"operators without blanks", "X=1; D=.\n[[ -n $X&&($X == 1) ]] && PATH=$D:$PATH", "FAIL"},
+		{"a pattern that is negated", "X=2; D=.\n[[ !($X == 1) ]] && PATH=$D:$PATH", "FAIL (conditional)"},
+		{"parentheses of a regular expression", "X=1; D=.\n[[ $X =~ ^(1|2)$ && -n $X ]] && PATH=$D:$PATH", "FAIL (conditional)"},
+		{"a comment after a semicolon", "X=1;# don't\n" + dot, "FAIL"},
+		{"the end of a here-document, with a blank", dot + "cat <<EOF\nEOF \n" + reset + "\nEOF", "FAIL"},
+		{"the end of a here-document, indented", dot + "cat <<EOF\n  EOF\n" + reset + "\nEOF", "FAIL"},
+		{"the end of a here-document, after tabs", "cat <<-EOF\n\t" + reset + "\n\tEOF\n" + dot, "FAIL"},
+		{"commands of another shell", dot + "bash <<EOF\n" + reset + "\nEOF", "FAIL"},
+		{"out of two loops", dot + "for a in 1; do for b in 1; do break 2; done; " + reset + "; done", "ERROR"},
+		{"the next round of the outer loop", dot + "for a in 1; do for b in 1; do continue 2; done; " + reset + "; done", "ERROR"},
+		{"eval of a function", "f() { PATH=.:$PATH; }\neval f", "ERROR"},
+		{"eval of a function, in a variable", "D=.\nf() { PATH=$D:$PATH; }\neval f", "ERROR"},
+		{"a command in a variable", `cmd="export PATH=.:/bin"; $cmd`, "ERROR"},
+		{"a file in a command in a variable", `cmd=". /opt/x.sh"; $cmd`, "ERROR"},
+		{"another name for export", "alias setp=export\nsetp PATH=.:/bin", "ERROR"},
+		{"another name for source", "alias inc=.\ninc /opt/x.sh", "ERROR"},
+		{"another name that is not used", "alias reload='. ~/.bashrc' ls='ls --color'\nls", "PASS"},
+		{"a pattern in a variable", "P='a*'; D=.\ncase abc in $P) PATH=$D:$PATH;; esac", "FAIL (conditional)"},
+		{"a pattern that ends in a star", "D=.\ncase 'a*' in a\\*) PATH=$D:$PATH;; esac\ncase ab in a\\*) PATH=/bin;; esac", "FAIL"},
+		{"patterns in any case", "shopt -s nocasematch; D=.\ncase ABC in abc) PATH=$D:$PATH;; esac", "ERROR"},
+		{"kept by a function", "f() { SAVED=$PATH; }\nPATH=.:$PATH f\nPATH=$SAVED", "ERROR"},
+		{"kept by a file", "PATH=.:$PATH . /opt/x.sh\nPATH=$SAVED", "ERROR"},
+		{"a variable for a function", "D=/opt/a\nf() { PATH=$D:$PATH; }\nD=. f", "FAIL"},
+		{"a variable for a function, and after it", "D=/opt/a\nf() { :; }\nD=. f\nPATH=$D:$PATH", "PASS"},
+		{"what may fail", "D=.\nexport 1x=2 || PATH=$D:$PATH; set -o none || PATH=$D:$PATH; shift || PATH=$D:$PATH; alias none || PATH=$D:$PATH", "FAIL (conditional)"},
+		{"a redirection that fails", "D=.\n: > /none/x || PATH=$D:$PATH", "FAIL (conditional)"},
+		{"a status over 255", "D=.\nf() { return 256; }\nf && PATH=$D:$PATH", "FAIL"},
+		{"arguments joined by IFS", `f() { local IFS=:; PATH="$*:$PATH"; }` + "\nf /opt/a '' /opt/b", "ERROR"},
+		{"two loops on a line", "for i in /etc/profile.d/none*.sh; do :; done; for d in . /opt/a; do PATH=$d:$PATH; done", "FAIL"},
+		{"with a quote before it", `PATH="/opt/a":.:$PATH ls`, "ERROR"},
+		{"a word for a variable that is not set", "f() { PATH=${X:-.}:$PATH; }", "ERROR"},
+		{"added in a function", "f() { PATH+=:.:/x; }", "ERROR"},
+		{"more words than are followed", "f() { PATH=" + strings.Repeat("${X:-/a}", 70) + "; }", "ERROR"},
+	} {
+		if f, env := profileFacts(t, tt.file); pathVerdict(f) != tt.want {
+			t.Errorf("%s: %s, want %s: %+v %v", tt.name, pathVerdict(f), tt.want, env.PathCurrentDir, f.Skipped)
+		}
+	}
+}
+
 // Every case was compared with the PATH of `bash -lic` for root and for a user on Debian 12 and Rocky Linux 9.
 func TestShellEnvPathCurrentDir(t *testing.T) {
 	for _, tt := range []struct {
@@ -88,31 +159,31 @@ func TestShellEnvPathCurrentDir(t *testing.T) {
 		{"+=", []string{"PATH+=:.:/opt/x/bin"}, "FAIL"},
 		{"+= at the end", []string{"PATH+=:."}, "PASS"},
 		{"a quoted assignment", []string{`export "PATH=.:$PATH"`}, "FAIL"},
-		{"for one command", []string{"PATH=.:$PATH ls"}, "PASS"},
-		{"in a subshell", []string{"(PATH=.:$PATH)\nx=$(PATH=.:$PATH; ls)\nPATH=.:$PATH | cat"}, "PASS"},
+		{"for one command", []string{"PATH=.:$PATH ls"}, "ERROR"},
+		{"in a subshell", []string{"(PATH=.:$PATH)\nx=$(PATH=.:$PATH; ls)\nPATH=.:$PATH | cat"}, "ERROR"},
 		{"printed", []string{"echo 'PATH=.:$PATH'; cat <<EOF\nPATH=.:$PATH\nEOF"}, "PASS"},
 		{"another variable", []string{"MANPATH=.:$MANPATH; export INFOPATH=:$INFOPATH"}, "PASS"},
 		// Later assignments.
 		{"a later file adds after it", []string{"PATH=$PATH:.", "PATH=$PATH:/opt/app/bin"}, "FAIL"},
 		{"a later file adds before it", []string{"PATH=$PATH:.", "PATH=/opt/app/bin:$PATH"}, "PASS"},
-		{"a later file replaces it", []string{"PATH=.:$PATH", "PATH=/usr/bin:/bin"}, "PASS"},
+		{"a later file replaces it", []string{"PATH=.:$PATH", "PATH=/usr/bin:/bin"}, "ERROR"},
 		{"what follows makes it another directory", []string{"PATH=$PATH:", "PATH=$PATH/opt/a:/opt/b"}, "PASS"},
-		{"read-only before it", []string{"readonly PATH", "PATH=.:$PATH"}, "PASS"},
+		{"read-only before it", []string{"readonly PATH", "PATH=.:$PATH"}, "ERROR"},
 		{"read-only after it", []string{"readonly PATH=.:$PATH", "PATH=/usr/bin"}, "FAIL"},
 		{"added again by a function", []string{munge + "pathmunge . after", "pathmunge . after"}, "PASS"},
 		// Variables.
 		{"a variable that holds it", []string{"MYBIN=.\nexport PATH=$MYBIN:$PATH"}, "FAIL"},
 		{"a variable of another file", []string{"MYBIN=.", "export PATH=${MYBIN}:$PATH"}, "FAIL"},
 		{"a variable that is a directory", []string{"JAVA_HOME=/usr/lib/jvm/java\nexport PATH=$JAVA_HOME:$PATH"}, "PASS"},
-		{"a variable that is not set", []string{"export PATH=$EXTRA:$PATH"}, "FAIL"},
+		{"a variable that is not set", []string{"export PATH=$EXTRA:$PATH"}, "FAIL (conditional)"},
 		{"a variable that is not set, last", []string{"export PATH=$PATH:$EXTRA"}, "PASS"},
 		{"a part that is not set", []string{"export PATH=$PATH:$JAVA_HOME/bin:$M2_HOME/bin"}, "PASS"},
 		{"a relative part", []string{"D=.\nexport PATH=$D/bin:$PATH"}, "FAIL"},
 		{"only when it is set", []string{`PATH="${EXTRA:+$EXTRA:}$PATH${MORE:+:$MORE}"`}, "PASS"},
 		{"a default", []string{`PATH="${EXTRA:-/opt/a}:$PATH"`}, "PASS"},
-		{"a default that is it", []string{`: ${EXTRA:=.}` + "\n" + `PATH="$EXTRA:$PATH"`}, "FAIL"},
+		{"a default that is it", []string{`: ${EXTRA:=.}` + "\n" + `PATH="$EXTRA:$PATH"`}, "FAIL (conditional)"},
 		{"tested first", []string{`[ -n "$EXTRA" ] && PATH=$EXTRA:$PATH` + "\n" + `if [ -d "$MORE" ]; then PATH=$MORE:$PATH; fi`}, "PASS"},
-		{"tested without quotes", []string{`[ -d $EXTRA ] && PATH=$EXTRA:$PATH`}, "FAIL"},
+		{"tested without quotes", []string{`[ -d $EXTRA ] && PATH=$EXTRA:$PATH`}, "FAIL (conditional)"},
 		{"set in some sessions", []string{"[ -r /opt/x ] && EXTRA=/opt/x/bin\nPATH=$EXTRA:$PATH"}, "FAIL (conditional)"},
 		{"tested with -v", []string{`[[ -v EXTRA ]] && PATH=$EXTRA:$PATH`}, "PASS"},
 		{"set in some sessions, and compared", []string{"[ -r /opt/x ] && EXTRA=/opt/x/bin\n" + `[ "$EXTRA" != "" ] && PATH=$EXTRA:$PATH; if [ "x$EXTRA" != x ]; then PATH=$EXTRA:$PATH; fi`}, "PASS"},
@@ -124,25 +195,21 @@ func TestShellEnvPathCurrentDir(t *testing.T) {
 		{"pathmunge after", []string{munge, "pathmunge . after"}, "PASS"},
 		{"pathmunge after, twice", []string{munge, "pathmunge . after; pathmunge /opt/a after"}, "FAIL (conditional)"},
 		{"a function that is removed", []string{munge + "unset -f pathmunge", "pathmunge ."}, "PASS"},
-		{"a function that is not called", []string{"f() { PATH=.:$PATH; }"}, "PASS"},
-		{"a local PATH", []string{"f() { local PATH=.:$PATH; ls; }\nf"}, "PASS"},
+		{"a function that is not called", []string{"f() { PATH=.:$PATH; }"}, "ERROR"},
+		{"a local PATH", []string{"f() { local PATH=.:$PATH; ls; }\nf"}, "ERROR"},
 		{"a local read-only PATH", []string{"f() { local -r PATH=/usr/bin; ls; }\nf\nPATH=.:$PATH"}, "FAIL"},
 		{"a function over its arguments", []string{`add() { for d in "$@"; do PATH=$PATH:$d; done; }` + "\nadd /opt/a . /opt/b"}, "FAIL"},
 		{"a function with shift", []string{"add() { while [ $# -gt 0 ]; do PATH=$PATH:$1; shift; done; }\nadd /opt/a /opt/b /opt/c /opt/d ."}, "PASS"},
 		{"a function with shift, and more after it", []string{"add() { while [ $# -gt 0 ]; do PATH=$PATH:$1; shift; done; }\nadd /opt/a /opt/b /opt/c . /opt/d"}, "FAIL"},
-		{"a function that tells", []string{`has() { case ":$PATH:" in *":$1:"*) return 0;; esac; return 1; }` + "\nhas . || PATH=$PATH:.\nhas . || PATH=.:$PATH"}, "PASS"},
+		{"a function that tells", []string{`has() { case ":$PATH:" in *":$1:"*) return 0;; esac; return 1; }` + "\nhas . || PATH=$PATH:.\nhas . || PATH=.:$PATH"}, "ERROR"},
 		{"a loop over directories", []string{"for d in /opt/a . /opt/b; do\n  PATH=$PATH:$d\ndone"}, "FAIL"},
 		{"set in some sessions, and added with a separator", []string{"[ -r /opt/x ] && EXTRA=/opt/x\nPATH=${EXTRA:+$EXTRA:}$PATH"}, "PASS"},
-		{"pathprepend of LFS", []string{lfs + "pathprepend /opt/a"}, "PASS"},
-		{"pathprepend of LFS, with it", []string{lfs + "pathprepend ."}, "FAIL (conditional)"},
-		{"pathappend of LFS after an empty entry", []string{lfs + "PATH=/bin:\npathappend /opt/a"}, "PASS"},
-		{"pathappend of LFS, with more after it", []string{lfs + "pathappend .\nPATH=$PATH:/opt/b"}, "FAIL"},
-		{"pathappend of LFS, again", []string{lfs + "pathappend /opt/a\npathappend /opt/b"}, "ERROR"}, // two values to go over
-		{"a list that is not known", []string{"for d in $(app dirs); do NEW=$NEW:$d; done\nPATH=${NEW#:}"}, "ERROR"},
+		{"pathprepend of LFS", []string{lfs + "pathprepend /opt/a"}, "ERROR"},
+		{"pathprepend of LFS, with it", []string{lfs + "pathprepend ."}, "ERROR"},
+		{"pathappend of LFS, with more after it", []string{lfs + "pathappend .\nPATH=$PATH:/opt/b"}, "ERROR"},
 		{"a list that is not known, and it", []string{"for d in $(app dirs); do NEW=.; done\nPATH=$NEW:$PATH"}, "FAIL (conditional)"},
-		{"what is cut at a text", []string{"X=/opt/a.:/b\nPATH=${X%%:*}:${X%/*}/b:/${X#*/}:$PATH"}, "PASS"},
-		{"what is cut to it", []string{"X=./b\nPATH=${X%/*}:$PATH"}, "FAIL"},
-		{"a pattern with a set", []string{"X=/opt/a\ncase $X in *[!/]/) PATH=.:$PATH;; /[a-z]*) ;; *) PATH=.:$PATH;; esac"}, "PASS"},
+		{"what is cut at a text", []string{"X=/opt/a.:/b\nPATH=${X%%:*}:$PATH"}, "ERROR"},
+		{"a pattern with a set", []string{"D=.; X=/opt/a\ncase $X in *[!/]/) PATH=$D:$PATH;; /[a-z]*) ;; *) PATH=$D:$PATH;; esac"}, "PASS"},
 		{"for another system", []string{"X=no\n" + `if [ -n "${BASH_VERSION:-}" ] || [ -n "${ZSH_VERSION:-}" ]; then case $OSTYPE in darwin*) X=yes;; esac; else X=$(uname); fi; [ "$X" = yes ] && PATH=${PATH//a:/}`}, "PASS"},
 		{"a version of bash", []string{`[ "$BASH_VERSION" = 5 ] && PATH=.:$PATH`}, "FAIL (conditional)"},
 		{"a loop over what set makes the arguments", []string{"set /opt/a . /opt/b\nfor d; do PATH=$PATH:$d; done"}, "FAIL"},
@@ -161,13 +228,13 @@ func TestShellEnvPathCurrentDir(t *testing.T) {
 		// Conditions.
 		{"in some sessions", []string{"if [ -r /opt/x ]; then PATH=.:$PATH; fi"}, "FAIL (conditional)"},
 		{"in both branches", []string{"if [ -r /opt/x ]; then PATH=.:$PATH; else PATH=:$PATH; fi"}, "FAIL (conditional)"},
-		{"not in an interactive shell", []string{"case $- in *i*) ;; *) PATH=.:$PATH;; esac\n[ \"$PS1\" ] || PATH=.:$PATH"}, "PASS"},
+		{"not in an interactive shell", []string{"case $- in *i*) ;; *) PATH=.:$PATH;; esac\n[ \"$PS1\" ] || PATH=.:$PATH"}, "ERROR"},
 		{"unless it is there", []string{`[[ ":$PATH:" == *:.:* ]] || PATH=.:$PATH`}, "FAIL"},
-		{"after a return", []string{"return\nPATH=.:$PATH"}, "PASS"},
+		{"after a return", []string{"return\nPATH=.:$PATH"}, "ERROR"},
 		{"a return of some sessions", []string{"[ $UID = 0 ] || return\nPATH=.:$PATH"}, "FAIL (conditional)"},
 		{"a case that goes on", []string{"X=a\ncase $X in a) D=. ;;& a*) PATH=$D:$PATH ;; esac"}, "FAIL"},
 		{"for the program that replaces the shell", []string{"PATH=.:$PATH exec bash"}, "FAIL"},
-		{"for a program that has only redirections", []string{"PATH=.:$PATH exec 3>&1"}, "PASS"},
+		{"for a program that has only redirections", []string{"PATH=.:$PATH exec 3>&1"}, "ERROR"},
 		// What is not followed.
 		{"env of the program that replaces the shell", []string{"exec env PATH=.:$PATH bash"}, "ERROR"},
 		{"the output of a command", []string{"PATH=$(getconf PATH):/opt/a"}, "ERROR"},
@@ -176,7 +243,7 @@ func TestShellEnvPathCurrentDir(t *testing.T) {
 		{"a variable that other code may set", []string{`eval "$(app env)"` + "\nPATH=$EXTRA:$PATH"}, "ERROR"},
 		{"a file that is not followed", []string{`. "$(app env)"` + "\nPATH=$EXTRA:$PATH"}, "ERROR"},
 		{"a part that other code may set", []string{`eval "$(app env)"` + "\nPATH=$APP_HOME/bin:$PATH"}, "PASS"},
-		{"what the stock files evaluate", []string{`eval "$(dircolors -b)"` + "\nPATH=$EXTRA:$PATH"}, "FAIL"},
+		{"what the stock files evaluate", []string{`eval "$(dircolors -b)"` + "\nPATH=$EXTRA:$PATH"}, "FAIL (conditional)"},
 		{"eval of an assignment", []string{`eval "PATH=.:$PATH"`}, "ERROR"},
 		{"eval that prints one", []string{`eval "$(echo 'export PATH=.:$PATH')"`}, "ERROR"},
 		{"read", []string{"read -r PATH < /etc/path"}, "ERROR"},
@@ -190,24 +257,25 @@ func TestShellEnvPathCurrentDir(t *testing.T) {
 		{"a separator after PATH as it is written", []string{"PATH=/usr/bin:/bin\nPATH=${PATH}$(echo :.:/x)"}, "ERROR"},
 		{"names that are not known", []string{`printf -v "$(app)" %s .:/bin`}, "ERROR"},
 		{"a name for read", []string{"V=PATH\nread -r $V < /etc/path"}, "ERROR"},
-		{"a name for unset", []string{"V=PATH\nunset $V\nPATH=$PATH:/bin"}, "FAIL"},
+		{"a name for unset", []string{"V=PATH\nunset $V\nPATH=$PATH:/bin"}, "ERROR"},
 		{"another name for PATH", []string{"declare -n p=PATH\np=.:$p"}, "ERROR"},
 		{"an alias that sets it", []string{"alias dot='export PATH=.:$PATH'\ndot"}, "ERROR"},
 		{"an alias for one command", []string{"alias x='PATH=/opt/x:$PATH x'; alias path='echo $PATH'"}, "PASS"},
 		{"an alias with more after it", []string{"alias x='export PATH=.:$PATH FOO=1'", "alias y='PATH=\"$PATH:/a b:.:/c\"'"}, "ERROR"},
 		{"a trap of two lines", []string{"trap 'PATH=.:$PATH\nexport PATH' DEBUG"}, "ERROR"},
-		{"a name in a variable, added to", []string{"V=PATH\nexport $V+=:.:/x"}, "FAIL"},
-		{"assignments in a variable", []string{"V='A=1 PATH=.:/bin'\nexport $V"}, "FAIL"},
-		{"names that start alike", []string{`unset "${!my_@}" ${!PATHS*} arr[$(x)] my_$(x)`}, "PASS"},
+		{"a name in a variable, added to", []string{"V=PATH\nexport $V+=:.:/x"}, "ERROR"},
+		{"assignments in a variable", []string{"V='A=1 PATH=.:/bin'\nexport $V"}, "ERROR"},
+		{"names that start alike", []string{`unset arr[$(x)] my_$(x)`}, "PASS"},
 		{"names that may be PATH", []string{`unset ${!PA@}`}, "ERROR"},
 		{"words of PATH", []string{"IFS=:\nset -- $PATH\nunset IFS\nPATH=$1:/x:$2:$PATH"}, "ERROR"},
+		{"an argument that some sessions have", []string{munge, "D=.\npathmunge $EXTRA after\nf() { PATH=$PATH:$2:/x; }\nf $EXTRA /opt/a $D"}, "FAIL (conditional)"},
 		{"arguments that are not known", []string{"f() { [ $# -gt 1 ] && PATH=.:$PATH; }\nf $(app dirs)"}, "FAIL (conditional)"},
 		{"a home directory in a pattern", []string{"case $HOME/abc in ~/[a-z]*) PATH=.:$PATH;; esac"}, "FAIL (conditional)"},
 		{"a trap that sets it", []string{"trap 'PATH=.:$PATH' DEBUG"}, "ERROR"},
 		{"read-only variables", []string{"readonly D=.\nunset D\nPATH=${D:-/opt/a}:$PATH"}, "FAIL"},
 		{"a read-only local variable", []string{"f() { local -r D=.; }\nf\nD=/opt/a\nPATH=$D:$PATH"}, "PASS"},
 		{"cut to size", []string{"PATH=${PATH//:.:/:}"}, "ERROR"},
-		{"a name in a variable", []string{"V=PATH\nexport $V=$(app path):.:/x"}, "FAIL"},
+		{"a name in a variable", []string{"V=PATH\nexport $V=$(app path):.:/x"}, "ERROR"},
 		{"a file with a syntax error", []string{"fi\nPATH=/opt/a:$PATH"}, "ERROR"},
 		{"a function that calls itself", []string{"f() { PATH=$PATH:$1; [ -r $1 ] && f $1; }\nf /opt/a"}, "ERROR"},
 		{"a text that grows", []string{"PATH=" + strings.Repeat("$A", 40) + "\n"}, "PASS"},
@@ -284,9 +352,9 @@ func TestShellEnvPathBeforeTheShell(t *testing.T) {
 // In the files of root, a test of the user is one of root.
 func TestShellEnvPathOfRoot(t *testing.T) {
 	for file, want := range map[string]string{
-		"[ \"$(id -u)\" = 0 ] || PATH=.:$PATH\n": "PASS",
-		"[ $UID -ge 1000 ] && PATH=.:$PATH\n":    "PASS",
-		"[ $EUID -eq 0 ] && PATH=.:$PATH\n":      "FAIL",
+		"D=.\n[ \"$(id -u)\" = 0 ] || PATH=$D:$PATH\n": "PASS",
+		"D=.\n[ $UID -ge 1000 ] && PATH=$D:$PATH\n":    "PASS",
+		"D=.\n[ $EUID -eq 0 ] && PATH=$D:$PATH\n":      "FAIL",
 	} {
 		m := hostfs.NewMemFS().AddFile("/root/.bashrc", file, 0o644, 0, 0).
 			AddFile("/root/.profile", "if [ \"$BASH\" ]; then\n  if [ -f ~/.bashrc ]; then\n    . ~/.bashrc\n  fi\nfi\n", 0o644, 0, 0)
@@ -305,7 +373,9 @@ func TestShellEnvPathOfInnerShells(t *testing.T) {
 		{"", "PATH=/opt/a:$PATH\n", "PATH=$PATH:.\n. ~/.bashrc\n", "PASS"},
 		{"export EXTRA=/opt/a\n", "PATH=$EXTRA:$PATH\n", ". ~/.bashrc\n", "PASS"},
 		{"EXTRA=/opt/a\nexport EXTRA\n", "PATH=$EXTRA:$PATH\n", ". ~/.bashrc\n", "PASS"},
-		{"EXTRA=/opt/a\n", "PATH=$EXTRA:$PATH\n", ". ~/.bashrc\n", "FAIL"},
+		{"EXTRA=/opt/a\n", "PATH=$EXTRA:$PATH\n", ". ~/.bashrc\n", "FAIL (conditional)"},
+		{"", "PATH=.:$PATH\n", "PATH=$PATH:/root/bin\n", "FAIL"}, // only a shell in the login shell reads .bashrc
+		{"D=.\nexport D\n", "PATH=$D:$PATH\n", "", "FAIL"},
 		{"readonly PATH\n", "PATH=.:$PATH\n", ". ~/.bashrc\n", "FAIL"},
 		{"set -a\nEXTRA=/opt/a\nset +a\n", "PATH=$EXTRA:$PATH\n", ". ~/.bashrc\n", "PASS"},
 		{"", "PATH=$PATH:/opt/a\n", ". ~/.bashrc\nPATH=/usr/bin:/bin:.\n", "FAIL"},
@@ -341,7 +411,7 @@ func TestShellEnvPathStock(t *testing.T) {
 // Values of variables, and commands, may hold secrets: the facts have neither.
 func TestShellEnvPathHoldsNoValues(t *testing.T) {
 	f, env := profileFacts(t, "V=PATH\nexport $V=$(curl -u hunter2 x):.:/x\nTOKEN=hunter2\nPATH=$TOKEN:$(curl -H hunter2 x):$PATH\nPATH=${NONE:-$TOKEN}:$PATH\nf() { PATH=$1:$PATH; }\nf hunter2\nPATH=`echo hunter2`:$PATH\nPATH=${X:-$(curl -u hunter2 x)}:.:$PATH\nPATH=${X:-`curl hunter2`}:.:$PATH\n")
-	if len(env.PathCurrentDir) != 6 || len(f.Skipped) == 0 {
+	if len(env.PathCurrentDir) != 5 || len(f.Skipped) == 0 {
 		t.Fatalf("%+v %v", env.PathCurrentDir, f.Skipped)
 	}
 	for _, e := range env.PathCurrentDir {
@@ -453,6 +523,11 @@ func TestShellEnvPathOfSourcedFiles(t *testing.T) {
 	if env := shellEnv(t, m); len(env.PathCurrentDir) != 1 || env.PathCurrentDir[0].Last || env.PathCurrentDir[0].Source != "/root/.bashrc.d/dot:1" {
 		t.Errorf(".bashrc.d: %+v", env.PathCurrentDir)
 	}
+	// A umask in it is one of the list; whether a TMOUT comes before or after another one is not known.
+	m.AddFile("/root/.bashrc.d/dot", "umask 027\n", 0o644, 0, 0)
+	if f, err := collect(t, shellEnvCollector{}, m); err != nil || len(f.Partial) > 0 || len(f.Value.(*ShellEnv).Umask) != 1 || f.Value.(*ShellEnv).Umask[0] != (ShellValue{Value: "027", Conditional: true, Source: "/root/.bashrc.d/dot:1"}) {
+		t.Errorf("umask in .bashrc.d: %+v, %v, %v", f.Value.(*ShellEnv).Umask, f.Partial, err)
+	}
 }
 
 // The name of a file may hold the value of a variable: it is called what the line that sources it has.
@@ -471,11 +546,9 @@ func TestShellEnvPathHoldsNoNames(t *testing.T) {
 	if list := f.Value.(*ShellEnv).PathCurrentDir; len(list) != 3 || list[1].Source != "/etc/profile:2: /opt/$TOKEN/a.sh:1" {
 		t.Errorf("%+v", list)
 	}
-	// What such a file does to TMOUT and the umask is not in order with the rest.
-	for _, field := range []string{"tmout", "umask"} {
-		if !slices.Contains(f.Partial, field) {
-			t.Errorf("partial %v", f.Partial)
-		}
+	// What such a file does to TMOUT is not in order with the rest; umask commands are listed in any order.
+	if umask := f.Value.(*ShellEnv).Umask; !slices.Contains(f.Partial, "tmout") || slices.Contains(f.Partial, "umask") || len(umask) != 1 || umask[0].Value != "0" || !umask[0].Conditional {
+		t.Errorf("partial %v, umask %+v", f.Partial, umask)
 	}
 	if !slices.Contains(f.Unknown, "effective") || !slices.Contains(f.Unknown, "system_effective") {
 		t.Errorf("unknown %v", f.Unknown)

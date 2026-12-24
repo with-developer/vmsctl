@@ -81,6 +81,25 @@ func addShellSeeds(f *testing.F) {
 	f.Add([]byte("p() { local IFS=:; local V=${2:-PATH} N d; for d in ${!V}; do N=${N:+$N:}$d; done; export $V=\"$N\"; }\np /a\np /b\n"))
 }
 
+// A line that the rule before #633 reported never passes: dotAsWritten finds each.
+func FuzzShellEnvAsWritten(f *testing.F) {
+	for _, line := range []string{"export PATH=.:$PATH", `x="a PATH=:b"; PATH=/a:"$X"`, "PATH+=:.:/x", "(PATH=${X:-.}:a)", "PATH=$(a:b):.:c PATH=::"} {
+		f.Add(line)
+	}
+	f.Fuzz(func(t *testing.T, line string) {
+		if strings.Contains(line, "\n") {
+			return
+		}
+		env := &ShellEnv{}
+		for _, m := range pathRe.FindAllStringSubmatch(line, -1) {
+			env.Path = append(env.Path, ShellValue{Value: withoutCommands(strings.Trim(m[1], `"'`))})
+		}
+		if writtenFirst(env) && !dotAsWritten(line) {
+			t.Errorf("%q", line)
+		}
+	})
+}
+
 func FuzzShellEnvProfile(f *testing.F) {
 	addShellSeeds(f)
 	fuzzCollector(f, shellEnvCollector{}, "/etc/profile", "debian-12", "rocky-9")

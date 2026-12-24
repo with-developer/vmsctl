@@ -28,16 +28,18 @@ import (
 // rules decide what to accept.
 type ShellEnv struct {
 	TMOUT []ShellValue `json:"tmout"` // TMOUT assignments and unsets; partial when a command changes it another way (eval, printf -v, a file sourced under a name in a variable)
-	Umask []ShellValue `json:"umask"` // umask commands; partial when one is run another way (eval, a file sourced under a name in a variable)
+	Umask []ShellValue `json:"umask"` // umask commands; partial when one is run another way (eval)
 	Path  []ShellValue `json:"path"`  // PATH assignments, as written
 	// PathCurrentDir are the entries of PATH that search the current directory,
 	// in the value that the files leave: what the assignments amount to in a
 	// login shell of any user after the system-wide files, in one of root after
-	// its own, and in a shell that root starts from it, and what /etc/environment and the ENV_PATH and ENV_SUPATH
-	// of login.defs (which su and login start with) hold by themselves.
-	// Partial when an entry cannot be told: the output of a command, a
-	// variable that code vmsctl does not run may set, or what a file does whose
-	// name is not known.
+	// its own, and in a shell that root starts from it, and what
+	// /etc/environment and the ENV_PATH and ENV_SUPATH of login.defs (which su
+	// and login start with) hold by themselves. Partial when an entry cannot be
+	// told: the output of a command, a variable that code vmsctl does not run
+	// may set, or what a file does whose name is not known. Partial too when a
+	// line has the current directory before another entry as it is written, and
+	// no such entry is found: vmsctl does not take it that the line has no effect.
 	PathCurrentDir []ShellPathEntry `json:"path_current_dir"`
 	// Effective maps a variable to what its unconditional assignments and
 	// unsets leave, in reading order (once it is read-only, later changes
@@ -74,6 +76,7 @@ type ShellPathEntry struct {
 }
 
 var (
+	pathRe   = regexp.MustCompile(`(?:^|[;&|\s(])(?:export\s+)?PATH=("[^"]*"|'[^']*'|[^\s;&|)]*)`)
 	sourceRe = regexp.MustCompile(`(?:^|[;&|{(]\s*|\b(?:then|do|else)\s+)(?:\.|source)\s+("[^"]+"|'[^']+'|[^\s;&|)]+)`)
 	forRe    = regexp.MustCompile(`^\s*for\s`)
 	// A for keyword anywhere a command can start: loops that do not begin
@@ -200,47 +203,61 @@ type shellScanner struct {
 	labels  map[string]string   // what they are called in facts, as their name may hold the value of a variable
 	shown   map[string]bool     // names that are written in a file as they are, or that a pattern matched
 	globs   map[string][]string // the files that patterns match
+	dots    []string            // the lines that put the current directory first in PATH, or in the middle, as they are written
 }
 
 // label is what a file is called in facts and notes.
 func (s *shellScanner) label(name string) string { return cmp.Or(s.labels[name], name) }
 
-// load reads a file that a startup file sources under a name that only
-// following its variables tells, and returns its commands. It goes through the
-// same reads as any other. What the file does to TMOUT and the umask is not put
-// in order with the rest: it is noted as a change that is not read.
-func (s *shellScanner) load(name, label string, system bool) *shellNode {
-	if tree := s.trees[name]; tree != nil {
-		return tree
+// load reads a file that only following the startup files finds, through the
+// same reads as any other, and returns what it does to TMOUT and the umask; nil
+// when it was read before.
+func (s *shellScanner) load(name string) *shellScanner {
+	if s.trees[name] != nil {
+		return nil
 	}
-	if !s.shown[name] {
-		s.labels[name] = label
-	}
-	label = s.label(name)
 	before := *s
 	s.env, s.events, s.skipped, s.partial, s.notes, s.loading = &ShellEnv{}, nil, nil, nil, nil, true
 	s.file(name, false, "", 0)
 	found := *s
 	*s = before
-	s.files, s.lines, s.nodes = found.files, found.lines, found.nodes
+	s.files, s.lines, s.nodes, s.dots = found.files, found.lines, found.nodes, found.dots
 	if len(found.skipped) > 0 || slices.Contains(found.partial, "path_current_dir") {
-		s.unread("PATH", label)
+		s.unread("PATH", s.label(name))
 	}
-	if len(found.env.Umask) > 0 || slices.Contains(found.partial, "umask") {
-		s.unread("umask", label)
+	if s.trees[name] == nil { // it cannot be read
+		s.trees[name] = &shellNode{parts: []shellPart{{}}}
+	}
+	return &found
+}
+
+// loadSourced loads a file that a startup file sources under a name that only
+// following its variables tells; label is what to call it when the name may hold
+// the value of one. Where it stands among the other changes to TMOUT is not
+// known, so one in it is not read; the umask commands are only listed.
+func (s *shellScanner) loadSourced(name, label string, system bool) {
+	if !s.shown[name] && s.trees[name] == nil {
+		s.labels[name] = label
+	}
+	found := s.load(name)
+	if found == nil {
+		return
+	}
+	for _, v := range found.env.Umask {
+		v.Conditional = true
+		s.env.Umask = append(s.env.Umask, v)
+	}
+	if slices.Contains(found.partial, "umask") {
+		s.unread("umask", s.label(name))
 	}
 	if len(found.events) > 0 || slices.Contains(found.partial, "tmout") {
-		s.unread("TMOUT", label)
+		s.unread("TMOUT", s.label(name))
 		if system {
 			last := len(s.events) - 1
 			s.events = slices.Insert(s.events[:last], s.system, s.events[last])
 			s.system++
 		}
 	}
-	if s.trees[name] == nil { // it cannot be read
-		s.trees[name] = &shellNode{parts: []shellPart{{}}}
-	}
-	return s.trees[name]
 }
 
 // glob returns the files that a pattern matches, or the pattern when there are
@@ -323,6 +340,12 @@ func (s *shellScanner) file(name string, cond bool, end string, depth int) {
 		if name == envFile { // no shell reads it: each line stands alone
 			tree.parts = append(tree.parts, c.reader.blocks[0].node.parts...)
 			c.reader = newShellReader(c.command, func(string) {}, &s.nodes)
+		}
+		for _, m := range pathRe.FindAllStringSubmatch(code, -1) {
+			s.env.Path = append(s.env.Path, ShellValue{Value: withoutCommands(strings.Trim(m[1], `"'`)), Conditional: c.cond, Source: c.src})
+		}
+		if dotAsWritten(code) {
+			s.dots = append(s.dots, c.src)
 		}
 		if !s.loading {
 			s.follow(code, c.src, c.cond, loopCond, c.sourceEnd, depth, func() string { return loopBody(lines, idx) })
@@ -453,7 +476,7 @@ func joinLines(text []string, next int, nested bool) (code string, end int, ok b
 				for _, word := range heredocs[bodies:] {
 					for end < len(text) {
 						end++
-						if strings.TrimSpace(text[end-1]) == word {
+						if line := text[end-1]; line == word || strings.HasPrefix(word, "\t") && strings.TrimLeft(line, "\t") == word[1:] {
 							break
 						}
 					}
@@ -484,8 +507,8 @@ func trimLine(code string) string {
 }
 
 var (
-	// A shell reading the body runs it: its lines are commands.
-	shellReaderRe = regexp.MustCompile(`(?:^|[;&|\s(])(?:sh|bash|dash|zsh|ksh|eval|source|\.)\s`)
+	// The shell runs the body of these (. /dev/stdin <<END): its lines are commands.
+	shellReaderRe = regexp.MustCompile(`(?:^|[;&|\s(])(?:source|\.)\s`)
 	loopVarRe     = regexp.MustCompile(`^\s*for\s+(\w+)\s+in\b`)
 	loopOpenRe    = regexp.MustCompile(`(?:^|[;&|{(]\s*|\b(?:then|do|else)\s+)(?:for|while|until|select)\s`)
 	loopCloseRe   = regexp.MustCompile(`(?:^|[;&|(){}]\s*|\b(?:then|do|else)\s+)done\b`)

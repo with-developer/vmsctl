@@ -16,11 +16,12 @@ import (
 // its command substitutions, which run in a subshell and change nothing here.
 type shellWord struct{ raw, text, own string }
 
-// shellCommand is one simple command: here holds its here-strings, piped
-// whether it reads from a pipe.
+// shellCommand is one simple command: here holds its here-strings, and mayFail
+// says that it has a redirection to or from a file: without the file, it does not run.
 type shellCommand struct {
-	words []shellWord
-	here  []shellWord
+	words   []shellWord
+	here    []shellWord
+	mayFail bool
 }
 
 // reached says whether an interactive login shell gets to a command.
@@ -72,7 +73,7 @@ type shellNode struct {
 	src      string // its line
 	op       string // what joins it to the one before: "", && or || or |
 	negate   bool
-	piped    bool      // its output goes to the next one
+	subshell bool      // its output goes to the next one, or it runs in the background: it changes nothing here
 	function string    // the function whose body it is
 	subject  shellWord // of a case, or the word a while or until loop starts with
 	parts    []shellPart
@@ -136,9 +137,22 @@ func (p *shellReader) add(n *shellNode) {
 	}
 	list := &in.parts[len(in.parts)-1].nodes
 	if n.op == "|" && len(*list) > 0 {
-		(*list)[len(*list)-1].piped = true
+		(*list)[len(*list)-1].subshell = true
 	}
 	*list = append(*list, n)
+}
+
+// background marks the commands that a & ends: those since the last ; or newline.
+func (p *shellReader) background() {
+	if in := p.top().node; len(in.parts) > 0 {
+		list := in.parts[len(in.parts)-1].nodes
+		for k := len(list) - 1; k >= 0; k-- {
+			list[k].subshell = true
+			if list[k].op == "" {
+				break
+			}
+		}
+	}
 }
 
 // part starts the next list of the open block.
@@ -335,7 +349,7 @@ func (p *shellReader) line(code string) {
 			case strings.IndexByte("(|\n;&<>", c) >= 0:
 				i++
 			default:
-				w, n := readShellWord(rest, false)
+				w, n := readShellWord(rest, commandStop)
 				i += n
 				if len(cmd.words) == 0 && w.raw == "esac" {
 					p.keyword("esac")
@@ -346,7 +360,13 @@ func (p *shellReader) line(code string) {
 		case len(cmd.words) > 0 && cmd.words[0].raw == "[[" && c == '\n':
 			i++
 		case len(cmd.words) > 0 && cmd.words[0].raw == "[[": // a condition has its own operators
-			w, n := readShellWord(rest, true)
+			w, n := readShellWord(rest, conditionStop)
+			switch {
+			case cmd.words[len(cmd.words)-1].raw == "=~": // in a regular expression, parentheses are text
+				w, n = readShellWord(rest, "")
+			case strings.HasPrefix(rest, "&&") || strings.HasPrefix(rest, "||"):
+				w, n = shellWord{rest[:2], rest[:2], rest[:2]}, 2
+			}
 			i += n
 			cmd.words = append(cmd.words, w)
 			if w.raw == "]]" {
@@ -386,6 +406,9 @@ func (p *shellReader) line(code string) {
 			}
 		case c == ';' || c == '&':
 			flush()
+			if c == '&' {
+				p.background()
+			}
 			p.op = ""
 			i++
 		case c == '(':
@@ -421,14 +444,16 @@ func (p *shellReader) line(code string) {
 				i++
 			}
 			if i < len(code) && (strings.IndexByte("\n;&|()<>", code[i]) < 0 || strings.HasPrefix(code[i:], "<(") || strings.HasPrefix(code[i:], ">(")) {
-				w, n := readShellWord(code[i:], false)
+				w, n := readShellWord(code[i:], commandStop)
 				i += n
 				if op == "<<<" {
 					cmd.here = append(cmd.here, w)
+				} else if op != "<<" && op != "<<-" && !strings.HasSuffix(op, "&") && w.text != "/dev/null" {
+					cmd.mayFail = true
 				}
 			}
 		default:
-			w, n := readShellWord(rest, false)
+			w, n := readShellWord(rest, commandStop)
 			i += n
 			if i < len(code) && (code[i] == '<' || code[i] == '>') && strings.Trim(w.raw, "0123456789") == "" {
 				continue // the file descriptor of a redirection
@@ -457,9 +482,14 @@ func (p *shellReader) line(code string) {
 	}
 }
 
-// readShellWord reads the word code starts with and returns how long it is
-// (at least 1). Inside [[ ]] only a blank ends a word.
-func readShellWord(code string, condition bool) (w shellWord, n int) {
+// What ends a word besides a blank: in a command, and inside [[ ]].
+const (
+	commandStop   = ";&|()<>"
+	conditionStop = ";&|()"
+)
+
+// readShellWord reads the word code starts with and returns how long it is (at least 1).
+func readShellWord(code, stop string) (w shellWord, n int) {
 	var text, own strings.Builder
 	both := func(s string) { text.WriteString(s); own.WriteString(s) }
 	i := 0
@@ -521,11 +551,10 @@ scan:
 			n := skipParens(rest)
 			both(rest[:n])
 			i += n
-		case !condition && strings.IndexByte(";&|()<>", c) >= 0:
-			break scan
-		case condition && c == ']' && i == 0 && strings.HasPrefix(rest, "]]"):
-			both("]]")
-			i = 2
+		case strings.IndexByte(stop, c) >= 0:
+			if i == 0 {
+				both(rest[:1])
+			}
 			break scan
 		default:
 			both(rest[:1])
@@ -640,8 +669,8 @@ func skipANSIQuote(code string) int {
 
 // shellText is what a line leaves for the next ones: where its comment starts
 // (its length when it has none), whether it is still inside a quote, a $( ), an
-// array or a [[ ]], and the terminators of its here-documents, in order, with
-// where the first one starts.
+// array or a [[ ]], and the terminators of its here-documents, in order (after
+// a tab when it may be indented with tabs), with where the first one starts.
 func shellText(code string) (comment int, open bool, heredocs []string, first int) {
 	var in []byte // what is open: a double quote, and the $( and =( with the parentheses in them
 	condition := false
@@ -665,7 +694,7 @@ func shellText(code string) (comment int, open bool, heredocs []string, first in
 		}
 		start := i == 0 || strings.IndexByte(" \t\n;&|(!", code[i-1]) >= 0 // a word starts here
 		switch {
-		case rest[0] == '#' && (i == 0 || strings.IndexByte(" \t\n", code[i-1]) >= 0):
+		case rest[0] == '#' && (i == 0 || strings.IndexByte(" \t\n;&|()", code[i-1]) >= 0):
 			return i, len(in) > 0 || condition, heredocs, first
 		case strings.HasPrefix(rest, "$(("), strings.HasPrefix(rest, "((") && start && len(in) == 0 && !condition:
 			arithmetic := strings.TrimPrefix(rest, "$")
@@ -683,12 +712,17 @@ func shellText(code string) (comment int, open bool, heredocs []string, first in
 				first = i
 			}
 			i += 2
-			for i < len(code) && strings.IndexByte("- \t", code[i]) >= 0 {
+			tabs := ""
+			if i < len(code) && code[i] == '-' {
+				tabs = "\t"
+				i++
+			}
+			for i < len(code) && strings.IndexByte(" \t", code[i]) >= 0 {
 				i++
 			}
 			if i < len(code) {
-				w, n := readShellWord(code[i:], false)
-				heredocs = append(heredocs, w.text)
+				w, n := readShellWord(code[i:], commandStop)
+				heredocs = append(heredocs, tabs+w.text)
 				i += n
 			}
 		case strings.HasPrefix(rest, "$("), strings.HasPrefix(rest, "=("):
@@ -814,6 +848,9 @@ func evalTest(args []shellWord, double bool, scope *shellScope) truth {
 	}
 	switch len(args) {
 	case 1:
+		if args[0].text == args[0].raw && strings.Contains(args[0].raw, "!(") { // [[ !($X) ]]
+			return unsure
+		}
 		if set, known := variable(args[0]); known {
 			return truthOf(set)
 		}
@@ -1048,10 +1085,6 @@ func (c *shellFile) leave(name string, args []shellWord) {
 // assign reads NAME=value, which readonly may make read-only.
 func (c *shellFile) assign(w shellWord, readonly bool) {
 	m := shellAssignRe.FindStringSubmatch(w.text)
-	if m != nil && m[1] == "PATH" {
-		s := c.scanner
-		s.env.Path = append(s.env.Path, ShellValue{Value: writtenPath(m), Readonly: readonly, Conditional: c.cond, Source: c.src})
-	}
 	switch {
 	case m == nil:
 	case m[1] != "TMOUT": // some command may run its value later
