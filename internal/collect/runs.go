@@ -207,6 +207,9 @@ func (r *commandReader) add(program string) {
 	if !programPath.MatchString(program) {
 		program = r.units.findProgram(path.Base(program))
 	}
+	if server := r.linked(program); server != "" {
+		program = server
+	}
 	if !slices.Contains(r.servers, program) {
 		r.servers = append(r.servers, program)
 	}
@@ -291,11 +294,13 @@ func (r *commandReader) run(words []string, depth int) {
 }
 
 // linked returns the server that a program is a link to under another name, ""
-// for any other program.
+// for any other program. A link called cmsd is followed too: XRootD has a cmsd,
+// which services.no-rpc allows, and the link can be to the rpc.cmsd of CDE.
 func (r *commandReader) linked(program string) string {
-	if unwantedServer.MatchString(path.Base(program)) || strings.Contains(program, notKnown) {
+	if name := path.Base(program); name != "cmsd" && unwantedServer.MatchString(name) || strings.Contains(program, notKnown) {
 		return ""
 	}
+	server := ""
 	p, ok := r.file(r.units.findProgram(program))
 	for range 8 { // links to links
 		if !ok {
@@ -309,10 +314,13 @@ func (r *commandReader) linked(program string) string {
 			target = path.Join(path.Dir(p), target)
 		}
 		if p = path.Clean(target); unwantedServer.MatchString(path.Base(p)) {
-			return p
+			server = p
+			if path.Base(p) != "cmsd" {
+				break
+			}
 		}
 	}
-	return ""
+	return server
 }
 
 // runNamed follows the program that the arguments of a runner name.

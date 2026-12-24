@@ -25,7 +25,9 @@ import (
 type NFS struct {
 	// Present is true when /etc/exports or a file in /etc/exports.d exists.
 	Present bool `json:"present"`
-	// Exports has one entry per client of each exported directory.
+	// Exports has one entry per client of each exported directory. An entry
+	// for the same directory and client as an earlier one of its file is left
+	// out: exportfs ignores it.
 	Exports []NFSExport `json:"exports"`
 }
 
@@ -57,7 +59,7 @@ type NFSExport struct {
 type nfsCollector struct{}
 
 func (nfsCollector) Name() string          { return "nfs" }
-func (nfsCollector) Version() int          { return 3 }
+func (nfsCollector) Version() int          { return 4 }
 func (nfsCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (nfsCollector) Type() reflect.Type    { return reflect.TypeFor[NFS]() }
 
@@ -125,8 +127,16 @@ func nfsUnreadable(name string, err error) string {
 // at all, or with nothing after such a word, is open to everyone. At something it cannot
 // read, exportfs stops and leaves out the rest of the file, and so does this, with a problem.
 // Only an option that is not known does not stop this: a newer exportfs may know it.
+//
+// Of two entries for the same directory and client, exportfs keeps the first ("incompatible
+// duplicated export entries ... [IGNORED]"), and never reads the second when it stops at the
+// first. So the second one is left out here, when both are in this file and are written the
+// same way. Where they are not, both are listed: /srv and /srv/ are the same directory only
+// when it exists, exportfs keeps 10.0.0.0/24 and 10.0.0.0/255.255.255.0 apart, and it reads
+// a later file also when it stopped in an earlier one.
 func parseExports(name string, data []byte, n *NFS) (problems []string) {
 	r := &exportsReader{data: data, line: 1}
+	seen := map[[2]string]bool{}
 	for {
 		r.skip(" \t\n\x00")
 		where := fmt.Sprintf("%s:%d", name, r.line)
@@ -190,6 +200,14 @@ func parseExports(name string, data []byte, n *NFS) (problems []string) {
 					unknown()
 				}
 			}
+			if host == "" && hasOptions {
+				host = "*"
+			}
+			entry := [2]string{dir, host} // exportfs does not take a client that is left out for *
+			if seen[entry] {
+				continue
+			}
+			seen[entry] = true
 			if host == "" {
 				host = "*"
 			}

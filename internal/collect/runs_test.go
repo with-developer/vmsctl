@@ -200,6 +200,32 @@ func TestServersOfAUnitKeepNoSecret(t *testing.T) {
 }
 
 // A socket or a timer starts what its service runs, and a masked unit nothing.
+// Whether a cmsd is the one of XRootD or of CDE is told by its path, also behind
+// a shell and a link.
+func TestServersCalledCmsd(t *testing.T) {
+	for exec, want := range map[string]string{
+		"/usr/bin/cmsd -l /var/log/cmsd.log":        "/usr/bin/cmsd",
+		"/bin/sh -c 'exec /usr/bin/cmsd -n x'":      "/usr/bin/cmsd",
+		"/bin/sh -c 'exec /usr/dt/bin/rpc.cmsd'":    "/usr/dt/bin/rpc.cmsd",
+		"/usr/local/bin/cmsd":                       "/usr/dt/bin/rpc.cmsd",
+		"/bin/sh -c 'exec /usr/local/bin/cmsd'":     "/usr/dt/bin/rpc.cmsd",
+		"/usr/bin/socat - EXEC:/usr/local/bin/cmsd": "/usr/dt/bin/rpc.cmsd",
+		"/bin/sh -c 'exec /opt/links/cmsd'":         "/usr/dt/bin/rpc.cmsd", // a link to a link
+		"/bin/sh -c 'exec /opt/loop/cmsd'":          "/opt/loop/cmsd",
+	} {
+		m := unitThatRuns("ExecStart="+exec).
+			AddFile("/usr/bin/cmsd", "\x7fELF", 0o755, 0, 0).AddFile("/usr/dt/bin/rpc.cmsd", "\x7fELF", 0o755, 0, 0).AddFile("/usr/bin/socat", "\x7fELF", 0o755, 0, 0).
+			AddSymlink("/usr/local/bin/cmsd", "../../dt/bin/rpc.cmsd").AddSymlink("/opt/links/cmsd", "/usr/local/bin/cmsd").AddSymlink("/opt/loop/cmsd", "cmsd")
+		var got []string
+		for _, s := range servicesCollect(t, hostfs.NewTestHost(m, nil, false)).Value.(*Services).Started {
+			got = append(got, s.Program)
+		}
+		if g := strings.Join(got, " "); g != want {
+			t.Errorf("%s: got %q, want %q", exec, g, want)
+		}
+	}
+}
+
 func TestServersOfAnActivatedUnit(t *testing.T) {
 	m := hostfs.NewMemFS().
 		AddFile("/lib/systemd/system/remote.socket", "[Socket]\nListenStream=23\nAccept=yes\n", 0o644, 0, 0).
