@@ -5,6 +5,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/with-developer/vmsctl/internal/engine"
@@ -148,14 +149,20 @@ func TestSSHDStartVerdicts(t *testing.T) {
 	}
 }
 
-// builtinEngine scans with the built-in checks and all collectors.
-func builtinEngine(t *testing.T) *engine.Engine {
-	t.Helper()
+// compiledBuiltins compiles the built-in checks once for the whole package: it takes far longer than a scan, and an engine
+// has no state of its scans.
+var compiledBuiltins = sync.OnceValues(func() (*engine.Engine, error) {
 	content, err := engine.Load(builtin.FS, profiles.FS)
 	if err != nil {
-		t.Fatal(err)
+		return nil, err
 	}
-	e, err := engine.New(content, All()...)
+	return engine.New(content, All()...)
+})
+
+// builtinEngine scans with the built-in checks and all collectors. The tests share it.
+func builtinEngine(t *testing.T) *engine.Engine {
+	t.Helper()
+	e, err := compiledBuiltins()
 	if err != nil {
 		t.Fatal(err)
 	}
