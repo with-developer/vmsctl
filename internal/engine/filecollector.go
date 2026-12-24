@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/with-developer/vmsctl/internal/hostfs"
 )
@@ -21,7 +22,8 @@ import (
 // Patterns are observed independently, a few at a time. When the timeout
 // expires, what was observed is kept: a path that hangs (a dead network
 // mount) or a pattern that cannot be expanded only affects the checks that
-// name it.
+// name it. A panic is a bug of vmsctl: after one, nothing that was observed is
+// relied on, and the collector fails.
 type fileCollector struct {
 	patterns []string // absolute paths and globs
 }
@@ -79,10 +81,22 @@ func (c *fileCollector) Collect(ctx context.Context, h *hostfs.Host) (Facts, err
 		observed = map[string]patternObservation{}
 		ids      *idMap
 		wg       sync.WaitGroup
+		panicked atomic.Bool
 	)
+	// runCollector recovers from a panic in its own goroutine only: one in these would end vmsctl.
+	start := func(work func()) {
+		wg.Go(func() {
+			defer func() {
+				if recover() != nil {
+					panicked.Store(true)
+				}
+			}()
+			work()
+		})
+	}
 	work := make(chan string)
 	for range fileWorkers {
-		wg.Go(func() {
+		start(func() {
 			for pattern := range work {
 				if o, ok := observePattern(ctx, h.FS, pattern); ok {
 					mu.Lock()
@@ -92,7 +106,7 @@ func (c *fileCollector) Collect(ctx context.Context, h *hostfs.Host) (Facts, err
 			}
 		})
 	}
-	wg.Go(func() {
+	start(func() {
 		m := loadIDMap(h.FS)
 		mu.Lock()
 		ids = m
@@ -118,6 +132,9 @@ func (c *fileCollector) Collect(ctx context.Context, h *hostfs.Host) (Facts, err
 	case <-ctx.Done():
 		// Keep what was observed; workers still blocked in I/O write to
 		// the original map, not to this copy.
+	}
+	if panicked.Load() {
+		return Facts{}, panickedError(fileCollectorName)
 	}
 	mu.Lock()
 	ff := &fileFacts{Patterns: maps.Clone(observed), IDs: ids}
