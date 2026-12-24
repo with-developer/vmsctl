@@ -293,10 +293,12 @@ type postfixMatchList struct {
 	raw       map[string]string
 	files     int
 	// everything are the lines that match everything, unknown says what could
-	// not be judged. Neither has what is in a file or in a table.
+	// not be judged. Neither quotes a file: main.cf may name one that is no list
+	// of patterns, with a secret in it.
 	everything, unknown []string
 }
 
+// cannotJudge says why; what it says must not hold a part of a pattern.
 func (l *postfixMatchList) cannotJudge(format string, args ...any) {
 	if msg := l.param + " " + fmt.Sprintf(format, args...); !slices.Contains(l.unknown, msg) {
 		l.unknown = append(l.unknown, msg)
@@ -312,8 +314,8 @@ func (l *postfixMatchList) read(list, source string, excluded bool, nesting int)
 			tok, not = tok[1:], !not
 		}
 		switch {
-		case l.hasUnknownMacro(tok):
-			l.cannotJudge("has a macro that cannot be followed (%s)", source)
+		case unknownPostfixMacro(tok, l.raw), strings.HasPrefix(tok, "{"):
+			l.cannotJudge("has a value that cannot be followed (%s)", source)
 		case strings.HasPrefix(tok, "/"):
 			l.readFile(tok, source, not, nesting)
 		case not: // what is excluded makes the list match less
@@ -325,19 +327,28 @@ func (l *postfixMatchList) read(list, source string, excluded bool, nesting int)
 	}
 }
 
-// hasUnknownMacro reports whether a macro is left in a pattern that decides what
-// it matches. One that stands for a parameter main.cf does not set, or a part of
-// a domain ("localhost.$mydomain"), does not: no default matches everything.
-func (l *postfixMatchList) hasUnknownMacro(tok string) bool {
+// unknownPostfixMacro reports whether a macro is left in a pattern or in a
+// restriction that decides what it does. One that stands for a parameter main.cf
+// does not set, or a part of a domain ("localhost.$mydomain"), does not: no
+// default matches everything.
+func unknownPostfixMacro(tok string, raw map[string]string) bool {
 	if !strings.Contains(tok, "$") {
 		return false
 	}
 	for _, m := range postfixMacro.FindAllString(tok, -1) {
-		if _, set := l.raw[strings.Trim(m, "${}()")]; set {
+		if _, set := raw[strings.Trim(m, "${}()")]; set {
 			return true // the expansion ended before it
 		}
 	}
 	return strings.ContainsAny(postfixMacro.ReplaceAllString(tok, ""), "$/:{(")
+}
+
+// readFailure is why a file could not be read, without its name.
+func readFailure(err error) error {
+	if pe, ok := errors.AsType[*fs.PathError](err); ok {
+		return pe.Err
+	}
+	return errors.New("read error")
 }
 
 func (l *postfixMatchList) readFile(name, source string, excluded bool, nesting int) {
@@ -348,7 +359,7 @@ func (l *postfixMatchList) readFile(name, source string, excluded bool, nesting 
 	name = path.Clean(name)
 	data, err := l.fsys.ReadFile(name)
 	if err != nil {
-		l.cannotJudge("names a file that cannot be read (%s): %v", source, err)
+		l.cannotJudge("names a file that cannot be read (%s): %v", source, readFailure(err))
 		return
 	}
 	n := 0
@@ -373,20 +384,25 @@ func (l *postfixMatchList) table(tok, source string) {
 		// Exact keys: a list of addresses or domains, however long.
 	case kind == "cidr" && l.addresses && strings.HasPrefix(name, "/"):
 		l.cidrTable(path.Clean(name), source)
-	case postfixTableType.MatchString(kind):
+	case slices.Contains(postfixTableTypes, kind):
 		l.cannotJudge("has a %s table, which is not followed (%s)", kind, source)
 	default:
 		l.cannotJudge("has a table that is not followed (%s)", source)
 	}
 }
 
-var postfixTableType = regexp.MustCompile(`^[a-z][a-z0-9_]{0,15}$`)
+// postfixTableTypes are the other types of tables (DATABASE_README), whose names
+// may be shown.
+var postfixTableTypes = []string{
+	"cidr", "environ", "fail", "internal", "ldap", "memcache", "mongodb", "mysql", "netinfo", "nis", "nisplus", "pcre", "pgsql",
+	"pipemap", "randmap", "regexp", "socketmap", "sqlite", "tcp", "unionmap", "unix",
+}
 
 // cidrTable looks for a pattern with a prefix length of 0 in a cidr_table(5).
 func (l *postfixMatchList) cidrTable(name, source string) {
 	data, err := l.fsys.ReadFile(name)
 	if err != nil {
-		l.cannotJudge("has a cidr table that cannot be read (%s): %v", source, err)
+		l.cannotJudge("has a cidr table that cannot be read (%s): %v", source, readFailure(err))
 		return
 	}
 	n, conditions := 0, 0
@@ -412,26 +428,42 @@ func (l *postfixMatchList) cidrTable(name, source string) {
 	}
 }
 
-// postfixListOpen reports whether a restriction list lets mail for any
-// destination through. Restrictions are tried in order; a list that reaches its
+// postfixDecision is what a restriction list does with mail for any destination.
+type postfixDecision int
+
+const (
+	postfixRefuses postfixDecision = iota
+	postfixUndecided
+	postfixPermits
+)
+
+// postfixDecides follows a restriction list. Restrictions are tried in order; a list that reaches its
 // end without a decision permits (the implicit default), so only a refusal of
 // unauthorized destinations (reject_unauth_destination, defer_unauth_destination)
 // or a bare reject or defer first makes it safe, and a bare permit first opens it.
-// With anyDestination, every destination is authorized: those refusals refuse nothing.
-func postfixListOpen(list string, anyDestination bool) bool {
+// With anyDestination, every destination is authorized: those refusals refuse
+// nothing, and permit_auth_destination permits.
+func postfixDecides(list string, raw map[string]string, anyDestination bool) postfixDecision {
 	for _, tok := range postfixFields(list) {
+		if unknownPostfixMacro(tok, raw) {
+			return postfixUndecided
+		}
 		switch strings.ToLower(tok) {
 		case "reject_unauth_destination", "defer_unauth_destination":
 			if !anyDestination {
-				return false
+				return postfixRefuses
+			}
+		case "permit_auth_destination":
+			if anyDestination {
+				return postfixPermits
 			}
 		case "reject", "defer", "reject_all", "defer_all":
-			return false
+			return postfixRefuses
 		case "permit":
-			return true
+			return postfixPermits
 		}
 	}
-	return true
+	return postfixPermits
 }
 
 // postfixRelayProblems says why mail can be relayed by anyone, and what could
@@ -459,14 +491,28 @@ func postfixRelayProblems(fsys hostfs.FS, conf postfixMain) (problems, unknown [
 	// Postfix uses the safe default, which no recipient list can open.
 	relay, relaySource, hasRelay := conf.get("smtpd_relay_restrictions")
 	rcpt, _, _ := conf.get("smtpd_recipient_restrictions")
-	if hasRelay && postfixListOpen(relay, false) && postfixListOpen(rcpt, false) {
-		problems = append(problems, fmt.Sprintf("smtpd_relay_restrictions lets mail for any destination through (no reject_unauth_destination or defer_unauth_destination before a permit or the end of the list) (%s)", relaySource))
+	decision := func(anyDestination bool) postfixDecision {
+		return min(postfixDecides(relay, conf.raw, anyDestination), postfixDecides(rcpt, conf.raw, anyDestination))
+	}
+	const undecided = "the restriction lists have a value that cannot be followed (smtpd_relay_restrictions, smtpd_recipient_restrictions)"
+	if hasRelay {
+		switch decision(false) {
+		case postfixPermits:
+			problems = append(problems, fmt.Sprintf("smtpd_relay_restrictions lets mail for any destination through (no reject_unauth_destination or defer_unauth_destination before a permit or the end of the list) (%s)", relaySource))
+		case postfixUndecided:
+			unknown = append(unknown, undecided)
+		case postfixRefuses:
+		}
 	}
 	// Mail for relay_domains is relayed for anyone, unless a list refuses
 	// everything that it did not permit (a bare reject or defer).
-	if postfixListOpen(relay, true) && postfixListOpen(rcpt, true) {
-		if at := matches("relay_domains", false); len(at) > 0 {
+	if d := decision(true); d != postfixRefuses {
+		switch at := matches("relay_domains", false); {
+		case len(at) == 0:
+		case d == postfixPermits:
 			problems = append(problems, fmt.Sprintf("relay_domains has every domain, so mail for any destination is relayed (%s)", at[0]))
+		case !slices.Contains(unknown, undecided):
+			unknown = append(unknown, undecided)
 		}
 	}
 	return problems, unknown

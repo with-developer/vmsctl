@@ -2,6 +2,7 @@ package collect
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -217,9 +218,9 @@ func TestPostfixMatchLists(t *testing.T) {
 		{"mynetworks = regexp:/etc/postfix/networks", "", "has a regexp table, which is not followed"},
 		{"mynetworks = proxy:mysql:/etc/postfix/networks.cf", "", "has a mysql table, which is not followed"},
 		{"mynetworks = 127.0.0.0/8 $mynetworks_more", "", ""},
-		{"mynetworks = ${x?0.0.0.0/0}", "", "has a macro that cannot be followed"},
-		{"mynetworks = 0.0.0.0/$bits", "", "has a macro that cannot be followed"},
-		{"a = $b\nb = $c\nc = $d\nd = $e\ne = $f\nf = $g\ng = 0/0\nmynetworks = $a", "", "has a macro that cannot be followed"},
+		{"mynetworks = ${x?0.0.0.0/0}", "", "has a value that cannot be followed"},
+		{"mynetworks = 0.0.0.0/$bits", "", "has a value that cannot be followed"},
+		{"a = $b\nb = $c\nc = $d\nd = $e\ne = $f\nf = $g\ng = 0/0\nmynetworks = $a", "", "has a value that cannot be followed"},
 		{"relay_domains = static:all", "relay_domains has every domain, so mail for any destination is relayed (/etc/postfix/main.cf:1)", ""},
 		{"relay_domains = /etc/postfix/domains", "/etc/postfix/domains:2", ""},
 		{"relay_domains = $mydestination, localhost.$mydomain, hash:/etc/postfix/relay", "", ""},
@@ -228,8 +229,19 @@ func TestPostfixMatchLists(t *testing.T) {
 		{"relay_domains = 0.0.0.0/0", "", ""}, // a domain of that name, which no recipient has
 		{"relay_domains = regexp:/etc/postfix/relay", "", "relay_domains has a regexp table"},
 		{"relay_domains = cidr:/etc/postfix/all.cidr", "", "relay_domains has a cidr table"},
-		{"relay_domains = Secret,x:y", "", "relay_domains has a x table"},
+		{"relay_domains = Secret,x:y", "", "relay_domains has a table that is not followed (/etc/postfix/main.cf:1)"},
 		{"relay_domains = Sup3r.Secret:y", "", "relay_domains has a table that is not followed"},
+		{"mynetworks = { 127.0.0.0/8 0.0.0.0/0 }", "", "has a value that cannot be followed"}, // Postfix 2 has no braces
+		{"smtpd_relay_restrictions = ${x? permit } reject_unauth_destination", "", "the restriction lists have a value that cannot be followed"},
+		{"smtpd_relay_restrictions = ${x ? { permit } : { reject }}, reject_unauth_destination", "", "the restriction lists have a value"},
+		{"smtpd_relay_restrictions = permit_mynetworks, reject_unauth_destination, ${x?permit}", "", ""},
+		{"smtpd_relay_restrictions = ${x?permit}\nsmtpd_recipient_restrictions = reject_unauth_destination", "", ""},
+		{"smtpd_relay_restrictions = $undefined permit", "smtpd_relay_restrictions lets mail", ""},
+		{"relay_domains = static:all\nsmtpd_relay_restrictions = reject_unauth_destination ${x?reject}", "", "the restriction lists have a value"},
+		// permit_auth_destination permits what relay_domains has
+		{"relay_domains = static:all\nsmtpd_relay_restrictions = permit_mynetworks, permit_auth_destination, reject", "relay_domains has every domain", ""},
+		{"relay_domains = regexp:/x\nsmtpd_relay_restrictions = permit_mynetworks, permit_auth_destination, reject", "", "has a regexp table"},
+		{"relay_domains = example.org\nsmtpd_relay_restrictions = permit_mynetworks, permit_auth_destination, reject", "", ""},
 		// a bare reject refuses what the list did not permit, also for relay_domains
 		{"relay_domains = static:all\nsmtpd_relay_restrictions = permit_mynetworks, reject", "", ""},
 		{"relay_domains = regexp:/x\nsmtpd_recipient_restrictions = permit_mynetworks, reject", "", ""},
@@ -253,6 +265,22 @@ func TestPostfixMatchLists(t *testing.T) {
 		}
 		if strings.Contains(unknown+problems, "Sup3r") {
 			t.Errorf("%q: the value of the list is in %q", tt.conf, unknown+problems)
+		}
+	}
+}
+
+// A file that main.cf names may be no list of patterns at all. No part of it is shown.
+func TestPostfixMatchListsQuoteNoFile(t *testing.T) {
+	secret := "/MIIEpAIBAAKCAQEAsecret/line\nhunter2pw:foo\nhunter2pw:/foo proxy:hunter2pw:x\ncidr:/hunter2pw static:hunter2pw\n${hunter2pw?x} {hunter2pw}\n!/hunter2pw\n"
+	for _, param := range []string{"mynetworks", "relay_domains"} {
+		m := postfixConf(param+" = /srv/credentials\n").AddFile("/srv/credentials", secret, 0o600, 0, 0)
+		f, err := postfixCollector{}.Collect(context.Background(), hostfs.NewTestHost(m, nil, false))
+		if err != nil {
+			t.Fatal(err)
+		}
+		shown := fmt.Sprintf("%+v %v", f.Value, f.Skipped)
+		if len(f.Skipped) == 0 || strings.Contains(shown, "hunter2pw") || strings.Contains(shown, "MIIEp") {
+			t.Errorf("%s: %s", param, shown)
 		}
 	}
 }
