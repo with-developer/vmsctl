@@ -157,10 +157,37 @@ func TestSambaIncludeEdges(t *testing.T) {
 	}
 }
 
+// Samba goes on with the file that "config file" names, when it is there, and has no share of the first one.
+func TestSambaConfigFile(t *testing.T) {
+	const first = "[global]\n  config file = /etc/samba/2.conf\n[old]\n  guest ok = yes\n"
+	for name, tt := range map[string]struct{ second, third, want string }{
+		"not there":       {"", "", "[{old true /etc/samba/smb.conf:4}] true"},
+		"another file":    {"[new]\n  guest ok = yes\n", "", "[{new true /etc/samba/2.conf:2}] true"},
+		"names itself":    {"[global]\n  config file = /etc/samba/2.conf\n[new]\n", "", "[{new false /etc/samba/2.conf:3}] true"},
+		"names a third":   {"[global]\n  config file = /etc/samba/3.conf\n[new]\n", "[last]\n", "[{last false /etc/samba/3.conf:1}] true"},
+		"names the first": {"[global]\n  config file = /etc/samba/smb.conf\n[new]\n", "", "[] false"},
+	} {
+		m := smbConf(first)
+		if tt.second != "" {
+			m.AddFile("/etc/samba/2.conf", tt.second, 0o644, 0, 0)
+		}
+		if tt.third != "" {
+			m.AddFile("/etc/samba/3.conf", tt.third, 0o644, 0, 0)
+		}
+		if s, complete := collectSamba(t, m); fmt.Sprint(s.Shares, complete) != tt.want {
+			t.Errorf("%s: %v %v, want %s", name, s.Shares, complete, tt.want)
+		}
+	}
+	if s, complete := collectSamba(t, smbConf(first).AddFile("/etc/samba/2.conf", "x", 0o644, 0, 0).SetError("/etc/samba/2.conf", hostfs.ErrDenied)); complete {
+		t.Errorf("a file that cannot be read: %+v", s)
+	}
+}
+
 func TestSambaIncompleteAndAbsent(t *testing.T) {
 	for name, conf := range map[string]string{
 		"an include with a macro": "include = /etc/samba/%m.conf\n[a]\n",
 		"a config file":           "[global]\n  config file = /etc/samba/%m.conf\n",
+		"a relative config file":  "[global]\n  config file = x.conf\n",
 		"a value not a bool":      "[a]\n  guest ok = maybe\n",
 		"an open bracket":         "[a\n",
 		"no name of a section":    "[]\n",
@@ -312,6 +339,10 @@ func TestSambaStartVerdicts(t *testing.T) {
 			m.AddFile("/etc/systemd/system/smb.service", "[Service]\nExecStart=/bin/sh -c 'exec /usr/sbin/smbd -F'\n", 0o644, 0, 0)
 		}, "ERROR"},
 
+		{"the samba of a domain controller by a shell", "rocky-9", closedSamba, func(m *hostfs.MemFS) {
+			enable(m, "dc.service", "[Service]\nExecStart=/bin/sh -c 'exec samba -F -s /srv/site.conf'\n")
+		}, "ERROR"},
+
 		{"the init script, with sysvinit", "debian-12", closedSamba, sysvSamba("smbd", "SMBDOPTIONS=\"-s /srv/site.conf\"\n"), "FAIL"},
 		{"the init script without options", "debian-12", closedSamba, sysvSamba("smbd", "NMBDOPTIONS=\"-s /srv/site.conf\"\n"), "PASS"},
 		{"the init script, and a file that sets the environment", "debian-12", closedSamba, sysvSamba("smbd", "export SMB_CONF_PATH=/srv/site.conf\n"), "ERROR"},
@@ -324,6 +355,14 @@ func TestSambaStartVerdicts(t *testing.T) {
 		{"OpenRC", "alpine-3.23", closedSamba, options("/etc/conf.d/samba", "daemon_list=\"smbd nmbd\"\nsmbd_options=\"-D -s /srv/site.conf\"\n"), "FAIL"},
 		{"OpenRC, samba_options without samba", "alpine-3.23", closedSamba, options("/etc/conf.d/samba", "daemon_list=\"smbd nmbd\"\nsamba_options=\"-s /srv/site.conf\"\n"), "PASS"},
 		{"OpenRC, a domain controller", "alpine-3.23", closedSamba, options("/etc/conf.d/samba", "daemon_list=\"samba\"\nsamba_options=\"-D -s /srv/site.conf\"\n"), "FAIL"},
+		{"OpenRC, neither", "alpine-3.23", closedSamba, options("/etc/conf.d/samba", "daemon_list=winbindd\nsmbd_options=\"-s /srv/site.conf\"\n"), "PASS"},
+		{"OpenRC, a service for smbd", "alpine-3.23", closedSamba, func(m *hostfs.MemFS) {
+			options("/etc/conf.d/samba.smbd", "daemon_list=nmbd\nsmbd_options=\"-s /srv/site.conf\"\n")(m)
+			m.AddFile("/etc/conf.d/samba", "daemon_list=nmbd\n", 0o644, 0, 0).AddSymlink("/etc/init.d/samba.smbd", "samba").AddSymlink("/etc/runlevels/default/samba.smbd", "/etc/init.d/samba.smbd")
+		}, "FAIL"},
+		{"OpenRC, a service for nmbd", "alpine-3.23", closedSamba, func(m *hostfs.MemFS) {
+			m.AddSymlink("/etc/init.d/samba.nmbd", "samba").AddSymlink("/etc/runlevels/default/samba.nmbd", "/etc/init.d/samba.nmbd")
+		}, "PASS"},
 		{"OpenRC, both", "alpine-3.23", closedSamba, options("/etc/conf.d/samba", "daemon_list=\"smbd samba\"\n"), "ERROR"},
 		{"OpenRC, quotes that stay", "alpine-3.23", closedSamba, options("/etc/conf.d/samba", "daemon_list=smbd\nsmbd_options=\"-s '/srv/site.conf'\"\n"), "ERROR"},
 		{"OpenRC, the environment", "alpine-3.23", closedSamba, options("/etc/conf.d/samba", "daemon_list=smbd\nexport SMB_CONF_PATH=/srv/site.conf\n"), "ERROR"},
@@ -502,7 +541,13 @@ func TestSambaUserShares(t *testing.T) {
 			m.AddFile("/srv/f", "", 0o644, 0, 0).AddFile(pub, strings.Replace(file, "/srv/pub", "/srv/f", 1), 0o644, 0, 0)
 		}, ""},
 		{"a path that is not there may come back", allowed, add(strings.Replace(file, "/srv/pub", "/media/usb", 1), 0o644, 0), "pub!"},
-		{"a directory of another user", allowed, add(file, 0o644, 1000), ""},
+		{"a directory of another user", allowed, func(m *hostfs.MemFS) {
+			m.AddDir("/srv/pub", 0o755, 0, 0).AddFile("/srv/pub/f", "", 0o644, 0, 0).AddFile(pub, file, 0o644, 1000, 0)
+		}, ""},
+		{"an empty directory of root may be a mount point", allowed, add(file, 0o644, 1000), "pub!"},
+		{"an empty directory of another user", allowed, func(m *hostfs.MemFS) {
+			m.AddDir("/srv/pub", 0o755, 1001, 0).AddFile(pub, file, 0o644, 1000, 0)
+		}, ""},
 		{"a directory of the same user", allowed, func(m *hostfs.MemFS) {
 			m.AddDir("/srv/pub", 0o755, 1000, 0).AddFile(pub, file, 0o644, 1000, 0)
 		}, "pub!"},

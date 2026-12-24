@@ -480,7 +480,7 @@ func expandShell(word string, vars map[string]string, depth int) string {
 
 // openrcScript is what is known of the packaged OpenRC script of a server.
 type openrcScript struct {
-	service string   // its name, when it is not that of the server
+	service string   // its name, when it is not that of the server. A link to it can be "name.program", for one of its programs
 	sums    []string // SHA-256
 	// vars are the variables that its settings may have, besides those of
 	// openrc (rc_...). Another one may be for openrc-run (chroot, start_pre), or
@@ -493,6 +493,9 @@ type openrcScript struct {
 	// instead, by the configuration.
 	variants []string
 }
+
+// startsNone is said of a script whose settings start other programs than the server.
+const startsNone = "none"
 
 // openrcScripts are the scripts of Alpine 3.18 to 3.23, by the name of the
 // server.
@@ -547,10 +550,16 @@ var openrcScripts = map[string]openrcScript{
 		vars: []string{"daemon_list", "piddir", "smbd_options", "samba_options", "nmbd_options", "winbindd_options", "bgqd_options"},
 		args: func(s rcSettings, script string) ([]commandArg, string) {
 			list := s.first("daemon_list")
+			if _, one, ok := strings.Cut(path.Base(script), "."); ok {
+				list.value = one
+			}
 			programs := strings.Fields(list.value)
-			smbd := slices.Contains(programs, "smbd")
-			if smbd == slices.Contains(programs, "samba") {
-				return nil, cmp.Or(list.source, script)
+			smbd, samba := slices.Contains(programs, "smbd"), slices.Contains(programs, "samba")
+			switch {
+			case smbd && samba:
+				return nil, list.source
+			case !smbd && !samba:
+				return nil, startsNone
 			}
 			opts := s.first("samba_options")
 			if smbd {
@@ -622,7 +631,11 @@ func (d *daemon[O]) ofOpenRC(r *serviceReader, st StartedService) (servers []dae
 		return []daemonStart[O]{s}, true, ""
 	}
 	known := openrcScripts[d.name]
-	if st.Name != cmp.Or(known.service, d.name) || !packagedScript(text, known.sums...) {
+	name := st.Name
+	if known.service != "" {
+		name, _, _ = strings.Cut(name, ".")
+	}
+	if name != cmp.Or(known.service, d.name) || !packagedScript(text, known.sums...) {
 		return nil, true, unknown(service.script + " is not the packaged one")
 	}
 	settings := r.rcSettings(st.Name, service.script)
@@ -635,6 +648,9 @@ func (d *daemon[O]) ofOpenRC(r *serviceReader, st StartedService) (servers []dae
 		return nil, true, unknown(settings.unsure)
 	}
 	args, where := known.args(settings, service.script)
+	if where == startsNone {
+		return nil, false, ""
+	}
 	if where != "" {
 		return nil, true, unknown(where)
 	}

@@ -10,8 +10,8 @@ description: >-
   [IPC$], do not count. The configuration is the file that smbd is started with, and what it includes: the usual
   /etc/samba/smb.conf, or that of the options -s and --configfile or of SMB_CONF_PATH in a unit, its environment file (such as
   /etc/default/samba or /etc/sysconfig/samba) or an init script. When several are started, each one counts. The result is ERROR,
-  unless a guest share was found, when shares are in the registry of Samba (registry shares, config backend = registry), for a
-  config file line, an include with a macro or without a full path, a line that Samba does not take, and when it is not known how
+  unless a guest share was found, when shares are in the registry of Samba (registry shares, config backend = registry), for an
+  include or config file with a macro or without a full path, a line that Samba does not take, and when it is not known how
   smbd is started. Applies when Samba is started and has an smb.conf; otherwise services.review-anonymous-sharing asks for a review.
 description_ko: >-
   누구나 암호 없이 쓸 수 있는 공유를 나열합니다. "guest ok = yes"(또는 "public = yes")나 "guest only = yes"가 공유 자체나 그 공유가 copy로
@@ -19,8 +19,8 @@ description_ko: >-
   받아들이는 조건이면 포함합니다. "available = no"인 공유와 [printers], [IPC$] 섹션은 제외합니다. 설정은 smbd가 시작할 때 읽는 파일과 그 파일이
   포함하는 파일에서 읽습니다. 보통 /etc/samba/smb.conf이며, 유닛과 환경 파일(/etc/default/samba, /etc/sysconfig/samba 등), init
   스크립트에 -s나 --configfile 옵션 또는 SMB_CONF_PATH가 있으면 그 파일입니다. smbd가 여러 개 시작되면 모두 점검합니다. 게스트 공유가 발견되지
-  않은 상태에서 Samba 레지스트리에 공유가 있거나(registry shares, config backend = registry), config file 줄, 매크로나 상대 경로를 쓴
-  include, Samba가 받아들이지 않는 줄이 있거나, smbd를 시작하는 방법을 알 수 없으면 결과는 ERROR입니다. Samba가 시작되어 있고 smb.conf가 있을 때
+  않은 상태에서 Samba 레지스트리에 공유가 있거나(registry shares, config backend = registry), 매크로나 상대 경로를 쓴 include나 config
+  file, Samba가 받아들이지 않는 줄이 있거나, smbd를 시작하는 방법을 알 수 없으면 결과는 ERROR입니다. Samba가 시작되어 있고 smb.conf가 있을 때
   적용되며, 그렇지 않으면 services.review-anonymous-sharing이 검토를 요청합니다.
 rationale: >-
   A share open to guests lets anyone who can reach the server read, and sometimes write, its files.
@@ -28,12 +28,12 @@ rationale_ko: >-
   게스트에게 열린 공유는 서버에 닿을 수 있는 누구나 그 파일을 읽을 수 있게 하고, 때로는 쓸 수도 있게 합니다.
 remediation: >-
   Set `guest ok = no` on the share (and remove `public = yes` and `guest only = yes`), and give the users that need it Samba
-  accounts. Remove a user share with `net usershare delete NAME`; `usershare allow guests = no` in [global] turns guest access off
-  for all of them.
+  accounts. Remove a user share with `net usershare delete NAME`. To turn guest access off for all of them, set
+  `usershare allow guests = no` in [global], and leave `guest ok` and `guest only` off there and in the usershare template share.
 remediation_ko: >-
   공유에 `guest ok = no`를 설정하고(`public = yes`와 `guest only = yes`는 지우고), 필요한 사용자에게는 Samba 계정을 만들어 주세요. 사용자가 만든
-  공유는 `net usershare delete 이름`으로 삭제하며, [global]에 `usershare allow guests = no`를 설정하면 사용자가 만든 모든 공유에서 게스트 접근이
-  꺼집니다.
+  공유는 `net usershare delete 이름`으로 삭제합니다. 사용자가 만든 모든 공유에서 게스트 접근을 끄려면 [global]에
+  `usershare allow guests = no`를 설정하고, [global]과 usershare template share로 지정한 공유에서 `guest ok`와 `guest only`를 켜지 않아야 합니다.
 applies: >-
   samba.present && (samba.started || services.started.exists(s, s.service in ["smb", "smbd", "samba", "samba-ad-dc"] || s.program.matches("/(smbd|samba)$")))
 violations:

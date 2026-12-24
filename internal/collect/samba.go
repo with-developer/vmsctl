@@ -99,7 +99,7 @@ func (sambaCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts
 	}
 	seen := map[SambaShare]bool{}
 	for _, one := range servers {
-		data, err := h.FS.ReadFile(one.file)
+		shares, trouble, err := readSamba(ctx, h.FS, one.file, one.packaged)
 		switch {
 		case hostfs.IsMissing(err) && one.file == sambaConfig:
 			continue
@@ -111,22 +111,56 @@ func (sambaCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts
 			s.Present, problems = true, append(problems, "a configuration file that smbd is started with cannot be read: "+err.Error())
 			continue
 		}
-		s.Present = true
-		p := &sambaParser{fsys: h.FS, current: -1, index: map[string]int{}, globals: map[string]envEntry{}, reading: map[string]bool{one.file: true}}
-		p.defaults[sambaAvailable].on, p.defaults[sambaValid].on = true, true
-		p.feed(one.file, data, 0)
-		for _, sh := range p.shares(ctx, one.file, one.packaged) {
+		s.Present, problems = true, append(problems, trouble...)
+		for _, sh := range shares {
 			if !seen[sh] {
 				seen[sh], s.Shares = true, append(s.Shares, sh)
 			}
 		}
-		problems = append(problems, p.problems...)
 	}
 	f := engine.Facts{Value: s, Complete: true, Skipped: problems}
 	if len(problems) > 0 {
 		f.Partial = []string{"shares"}
 	}
 	return f, nil
+}
+
+// readSamba reads the configuration of a smbd that is started with a file: that file, or the one that its "config file" names.
+func readSamba(ctx context.Context, fsys hostfs.FS, file string, packaged bool) (shares []SambaShare, problems []string, err error) {
+	for read := map[string]bool{}; ; {
+		data, err := fsys.ReadFile(file)
+		if err != nil && len(read) > 0 {
+			return nil, append(problems, "the config file of smb.conf cannot be read"+errorReason(err)), nil
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		read[file] = true
+		p := &sambaParser{fsys: fsys, current: -1, index: map[string]int{}, globals: map[string]envEntry{}, reading: map[string]bool{file: true}}
+		p.defaults[sambaAvailable].on, p.defaults[sambaValid].on = true, true
+		p.feed(file, data, 0)
+		other := p.globals["configfile"]
+		next := path.Clean(other.value)
+		switch {
+		case other.value == "" || next == file:
+			other.value = ""
+		case !sambaPath(other.value):
+			p.problems = append(p.problems, other.source+": a config file with a macro, or without a full path, is not followed")
+			other.value = ""
+		case !isFile(fsys, next): // Samba stays with this file, unless it cannot be told
+			if _, err := fsys.Stat(next); err != nil && !hostfs.IsMissing(err) {
+				p.problems = append(p.problems, other.source+": the config file cannot be read"+errorReason(err))
+			}
+			other.value = ""
+		case read[next]:
+			return nil, append(append(problems, p.problems...), other.source+": the config files name each other"), nil
+		}
+		if other.value == "" {
+			shares = p.shares(ctx, packaged)
+			return shares, append(problems, p.problems...), nil
+		}
+		file, problems = next, append(problems, p.problems...)
+	}
 }
 
 // sambaDaemon is the file server of Samba. The samba of a domain controller starts smbd with its own configuration file.
@@ -537,11 +571,8 @@ func errorReason(err error) string {
 	return ""
 }
 
-// shares returns the shares of the configuration that was read from file, and those of users.
-func (p *sambaParser) shares(ctx context.Context, file string, packaged bool) []SambaShare {
-	if other := p.globals["configfile"]; other.value != "" && other.value != file {
-		p.problems = append(p.problems, other.source+": config file is not followed")
-	}
+// shares returns the shares of the configuration that was read, and those of users.
+func (p *sambaParser) shares(ctx context.Context, packaged bool) []SambaShare {
 	if backend := p.globals["configbackend"]; sambaName(backend.value) == "registry" {
 		p.problems = append(p.problems, backend.source+": Samba takes its configuration from the registry, which is not read, and none from this file")
 		return nil
@@ -628,7 +659,7 @@ func (p *sambaParser) userShares(ctx context.Context, packaged bool) (shares []S
 			unread = errorReason(err)
 			return nil
 		}
-		open, ok := p.userShare(fi, data)
+		open, ok := p.userShare(ctx, fi, data)
 		if !ok {
 			return nil
 		}
@@ -644,7 +675,7 @@ func (p *sambaParser) userShares(ctx context.Context, packaged bool) (shares []S
 		shares = append(shares, sh)
 		return nil
 	})
-	if err != nil || !seen.Complete {
+	if err != nil || !seen.Complete || len(seen.NotEntered) > 0 {
 		p.problems = append(p.problems, root+": not all of the shares of users were read")
 	}
 	if unread != "" {
@@ -660,7 +691,7 @@ func sambaUsershareFile(fi hostfs.FileInfo) bool {
 }
 
 // userShare reads the file of a user share. open is what it says about guests; ok is false when smbd does not take it.
-func (p *sambaParser) userShare(fi hostfs.FileInfo, data []byte) (open, ok bool) {
+func (p *sambaParser) userShare(ctx context.Context, fi hostfs.FileInfo, data []byte) (open, ok bool) {
 	lines := strings.Split(string(data), "\n")
 	for i, l := range lines {
 		if end := strings.IndexAny(l, "\r\x00"); end >= 0 {
@@ -697,9 +728,22 @@ func (p *sambaParser) userShare(fi hostfs.FileInfo, data []byte) (open, ok bool)
 	if sambaPath(dir) {
 		switch at, err := p.fsys.Stat(path.Clean(dir)); {
 		case err != nil:
-		case !at.IsDir(), onlyOwner && fi.UID != 0 && at.UID != fi.UID:
+		case !at.IsDir():
+			return false, false
+		case onlyOwner && fi.UID != 0 && at.UID != fi.UID && (at.UID != 0 || !mayMount(ctx, p.fsys, at.Path)):
 			return false, false
 		}
 	}
 	return len(starts) > 4 && strings.HasPrefix(lines[4], "guest_ok=y"), true
+}
+
+// mayMount reports whether a directory may be a mount point where nothing is mounted now: an automount, or an empty directory.
+func mayMount(ctx context.Context, fsys hostfs.FS, dir string) bool {
+	entries := 0
+	opts := hostfs.WalkOptions{MaxEntries: 3, MaxDirEntries: 1, MaxDepth: 1, Timeout: 5 * time.Second, Prune: func(hostfs.FileInfo) bool { return true }}
+	_, err := hostfs.Walk(ctx, fsys, dir, opts, func(hostfs.FileInfo) error {
+		entries++
+		return nil
+	})
+	return err != nil || entries < 2 // the directory itself is one
 }
