@@ -1,4 +1,4 @@
-<!-- translated from docs/fleet.md @ bd67068 -->
+<!-- translated from docs/fleet.md @ d2efc05 -->
 # 서버로 모아 보기
 
 > 설계는 [ADR 0010](adr/0010-fleet-server-and-dashboard.md)에 있습니다. 호스트가 결과를 보내고, 서버가 저장해 두었다가 조회
@@ -113,6 +113,7 @@ After=network-online.target
 
 [Service]
 Type=oneshot
+# .deb 또는 .rpm 패키지로 설치했다면 /usr/bin/vmsctl
 ExecStart=/usr/local/bin/vmsctl scan --fail-on none --format json --output /dev/null \
   --push https://vmsctl.example.org:8443 --pin sha256/JSofaoL4gyTKBhYAk1QjTRDCC93WqgtDa3AKhMzYk2U= \
   --token-file /etc/vmsctl/token --sign-key /etc/vmsctl/signing-key
@@ -135,6 +136,7 @@ WantedBy=timers.target
 ```
 
 ```sh
+sudo install -d -m 755 /etc/vmsctl
 sudo install -m 600 /dev/null /etc/vmsctl/token      # 그런 다음 토큰을 넣습니다
 sudo vmsctl key generate /etc/vmsctl/signing-key   # 공개 키를 출력합니다. `server token create --key`로 토큰에 묶으세요
 sudo systemctl enable --now vmsctl-scan.timer
@@ -167,6 +169,7 @@ Wants=network-online.target
 After=network-online.target
 
 [Service]
+# .deb 또는 .rpm 패키지로 설치했다면 /usr/bin/vmsctl
 ExecStart=/usr/local/bin/vmsctl agent --server https://vmsctl.example.org:8443 --pin sha256/... \
   --token-file /etc/vmsctl/token --sign-key /etc/vmsctl/signing-key --allow-profile kisa-2026
 Restart=always
@@ -476,6 +479,7 @@ After=network-online.target
 [Service]
 DynamicUser=yes
 StateDirectory=vmsctl
+# .deb 또는 .rpm 패키지로 설치했다면 /usr/bin/vmsctl
 ExecStart=/usr/local/bin/vmsctl server run --db /var/lib/vmsctl/server.db --listen :8443
 Restart=on-failure
 NoNewPrivileges=yes
@@ -494,8 +498,9 @@ WantedBy=multi-user.target
 Compose라면 `stop_grace_period: 20s`). Docker는 기본으로 10초 뒤에 프로세스를 강제로 끝냅니다.
 
 토큰은 `sudo systemd-run --pipe --property=DynamicUser=yes --property=StateDirectory=vmsctl vmsctl server
-token create --db /var/lib/vmsctl/server.db ...`로 만들거나, 명령을 root로 실행한 뒤 데이터베이스를 `chown`하세요.
-서버는 다른 사용자가 읽을 수 있는 데이터베이스를 거부합니다.
+token create --db /var/lib/vmsctl/server.db ...`로 만들거나, 명령을 root로 실행하세요.
+root로 실행하면서 데이터베이스가 새로 만들어졌다면 소유자를 서버의 사용자로 바꿔야 합니다
+(`sudo chown --reference=/var/lib/vmsctl /var/lib/vmsctl/server.db`). 서버는 다른 사용자가 읽을 수 있는 데이터베이스를 거부합니다.
 
 컨테이너로 실행하려면 대시보드가 들어 있는 바이너리, 빈 `scratch` 이미지, uid 65532가 소유한 데이터용 볼륨을
 씁니다.
@@ -510,7 +515,7 @@ ENTRYPOINT ["/vmsctl", "server", "run", "--db", "/data/vmsctl.db", "--listen", "
 ```
 
 **백업과 보존 기간.** `vmsctl server backup FILE`은 서버가 실행 중이어도 일관된 사본을 만듭니다(파일이 이미
-있으면 안 되고, 만든 사용자만 읽을 수 있습니다). 복원하려면 서버를 멈추고 사본을 `--db` 경로에 두세요. 서버는
+있으면 안 되고, 만든 사용자만 읽을 수 있습니다). 복원하는 방법은 [아래](#백업-복원)에 있습니다. 서버는
 `--retention`(기본 400일, `0`이면 모두 보관)보다 오래된 스캔을 하루에 한 번 지우되, 호스트마다 최신 스캔은 항상
 남깁니다. `vmsctl server prune --older-than 9600h`는 같은 정리를 한 번 실행하고, `vmsctl server stats`는
 데이터베이스에 든 내용을 보여 줍니다. 업그레이드는 바이너리를 바꾸는 것으로 끝납니다. 서버가 시작할 때 스키마를
@@ -526,6 +531,25 @@ ENTRYPOINT ["/vmsctl", "server", "run", "--db", "/data/vmsctl.db", "--listen", "
 데이터베이스에서 이전 버전의 서버가 계속 돌고 있으면 결과 저장을 거부할 수 있습니다.
 
 **규모.** 서버 데이터는 SQLite 파일 하나에 들어갑니다. 호스트 2,000대를 일주일 동안 매일 점검한 결과(14,000건, JSON으로 약 850 MiB)로 노트북에서 재 보면 대시보드의 화면마다 0.5초 안에 응답합니다. 서버에 예외를 5,000개 등록해도 마찬가지입니다(v1.3 기준. 소스에서 `VMSCTL_LOAD_HOSTS=2000 VMSCTL_LOAD_WAIVERS=5000 go test ./internal/server -run TestLoadReadAPI -v`로 직접 잴 수 있습니다). 다만 조치 순서의 CSV는 1초 가까이 걸립니다. 응답 시간은 주로 호스트 수에 따라 늘어나고, 이력이 길어지는 영향은 작습니다(일주일 대신 4주: 대부분의 화면은 그대로이고, 점검 항목 상세가 최대 1.5배 정도, 30일 추이가 0.1~0.3초 걸립니다). 이력을 모두 읽는 조치 순서의 CSV는 예외로, 4주치면 2초 가까이 걸립니다. 추이를 빨리 계산하려고 서버는 추이에 나오는 기간의 스캔에서 호스트가 보고한 상태를 메모리에 둡니다. 호스트 2,000대의 4주치가 10 MiB 정도이고, 최대 128 MiB까지만 씁니다. 서버를 시작하면 백그라운드에서 1~2초 동안(컴퓨터를 켠 뒤 파일을 처음 읽을 때는 더 오래) 읽어 두며, 그 전에 추이를 열면 그만큼 기다립니다([ADR 0025](adr/0025-reported-statuses-in-memory.md)).
+
+### 백업 복원
+
+서버를 멈추고 백업 파일을 `--db` 경로에 복사한 다음, 소유자를 서버의 사용자로 바꾸세요. root가 복사한
+파일은 root 소유라서, 그대로 두면 위의 서비스가 데이터베이스를 열지 못합니다(`permission denied`).
+
+```sh
+sudo systemctl stop vmsctl-server
+sudo rm -f /var/lib/vmsctl/server.db-wal /var/lib/vmsctl/server.db-shm   # 이전 데이터베이스의 파일이 남아 있으면 지웁니다
+sudo install -m 600 backup.db /var/lib/vmsctl/server.db
+sudo chown --reference=/var/lib/vmsctl /var/lib/vmsctl/server.db
+sudo systemctl start vmsctl-server
+```
+
+새 서버로 옮길 때는 `/var/lib/vmsctl`부터 만드세요(`sudo install -d -m 700 /var/lib/vmsctl`). `tls.crt`와 `tls.key`도 함께
+옮기고 소유자를 똑같이 바꾸세요. 두 파일이 없으면 서버가 인증서를 새로 만들어, 호스트에 설정해 둔 `--pin`이 맞지 않게 됩니다.
+
+토큰도 백업을 만든 시점의 상태로 돌아갑니다. 백업 이후에 폐기한 토큰은 다시 쓸 수 있게 되므로, `vmsctl server token list`로
+확인하고 다시 폐기하세요.
 
 ## 서버가 확인하는 것
 
@@ -545,6 +569,7 @@ ENTRYPOINT ["/vmsctl", "server", "run", "--db", "/data/vmsctl.db", "--listen", "
 키가 무엇이라고 말했는지에 대한 증거로 쓸 수 있습니다.
 
 ```sh
+sudo install -d -m 755 /etc/vmsctl
 sudo vmsctl key generate /etc/vmsctl/sign.key      # 호스트마다 한 번. 지문을 출력합니다
 sudo VMSCTL_TOKEN=hlt_ing_... vmsctl scan --push https://vmsctl.example.org:8443 \
   --sign-key /etc/vmsctl/sign.key

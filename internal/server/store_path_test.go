@@ -2,6 +2,8 @@ package server
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -213,4 +215,38 @@ func TestOpenStoreRefusesWhenTheDataIsUnderTheOldName(t *testing.T) {
 		t.Fatalf("a non-empty database next to an old name: %v", err)
 	}
 	_ = s2.Close()
+}
+
+// A database of another user, such as a backup that root restored, is refused with the reason, not with SQLite's
+// "unable to open database file".
+func TestOpenDatabaseOfAnotherUser(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can open every file")
+	}
+	path := filepath.Join(t.TempDir(), "server.db")
+	s, err := OpenStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0); err != nil { // as a file with mode 0600 of another user: this one may not read it
+		t.Fatal(err)
+	}
+	for name, open := range map[string]func() (*Store, error){
+		"OpenStore":         func() (*Store, error) { return OpenStore(path) },
+		"OpenExistingStore": func() (*Store, error) { return OpenExistingStore(path) },
+		"OpenStoreReadOnly": func() (*Store, error) { return OpenStoreReadOnly(path) },
+	} {
+		s, err := open()
+		if err == nil {
+			_ = s.Close()
+			t.Errorf("%s opened a file this user may not read", name)
+			continue
+		}
+		if !errors.Is(err, fs.ErrPermission) || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "chown") {
+			t.Errorf("%s: %v, want it to name the file, the denied permission and chown", name, err)
+		}
+	}
 }

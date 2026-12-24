@@ -474,8 +474,9 @@ func newServerBackupCommand(dbPath *string) *cobra.Command {
 		Use:   "backup FILE",
 		Short: "Write a consistent copy of the database (safe while the server runs)",
 		Long: `Backup writes a copy of the database to FILE, which must not exist yet, readable by you only.
-It uses SQLite's online copy, so the server can keep running. To restore, stop the server and put the
-copy where --db points. The database is copied as it is, never migrated: a backup taken with a newer
+It uses SQLite's online copy, so the server can keep running. To restore, stop the server, put the
+copy where --db points (without the -wal and -shm files of the old one) and give it to the server's
+user (docs/fleet.md has the commands). The database is copied as it is, never migrated: a backup taken with a newer
 vmsctl before an upgrade keeps the schema of the version it replaces, which can still open it.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
