@@ -62,7 +62,8 @@ func (sambaCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts
 	s := &Samba{Started: started.found, Shares: []SambaShare{}}
 	var problems []string
 	servers := []server{{sambaConfig, true}} // nothing starts smbd: the file says how it would be configured
-	if started.found || installed(h.FS, sambaDaemon.programs) {
+	named := slices.ContainsFunc(started.services.Started, func(st StartedService) bool { return slices.Contains(sambaDaemon.services, st.Service) })
+	if started.found || named || installed(h.FS, sambaDaemon.programs) { // a unit with its name may start it in a way that is not seen
 		problems = started.problems
 	}
 	if started.found {
@@ -573,6 +574,9 @@ func (p *sambaParser) userShares(ctx context.Context, packaged bool) (shares []S
 	if t := p.globals["usersharetemplateshare"].value; t != "" {
 		i, ok := p.index[sambaName(t)]
 		if !ok {
+			if strings.ContainsFunc(t, func(r rune) bool { return r >= 0x80 }) { // Samba may know it in another case
+				p.problems = append(p.problems, p.globals["usersharetemplateshare"].source+": a usershare template share that was not found")
+			}
 			return nil // smbd loads none then
 		}
 		base = p.services[i].flags

@@ -312,6 +312,11 @@ func TestSambaStartVerdicts(t *testing.T) {
 			m.AddFile("/etc/systemd/system/smb.service", "[Service]\nExecStart=/bin/sh -c 'exec /usr/sbin/smbd -F'\n", 0o644, 0, 0)
 		}, "ERROR"},
 
+		{"a unit with its name that starts a script, and no smbd in the usual places", "rocky-9", closedSamba, func(m *hostfs.MemFS) {
+			m.SetError("/usr/sbin/smbd", fs.ErrNotExist).SetError("/usr/sbin/samba", fs.ErrNotExist).
+				AddFile("/etc/systemd/system/smb.service", "[Service]\nExecStart=/opt/samba/start.sh\n", 0o644, 0, 0).AddFile("/opt/samba/start.sh", "exec /opt/samba/sbin/smbd -F -s /srv/site.conf\n", 0o755, 0, 0)
+		}, "ERROR"},
+
 		{"the init script, with sysvinit", "debian-12", closedSamba, sysvSamba("smbd", "SMBDOPTIONS=\"-s /srv/site.conf\"\n"), "FAIL"},
 		{"the init script without options", "debian-12", closedSamba, sysvSamba("smbd", "NMBDOPTIONS=\"-s /srv/site.conf\"\n"), "PASS"},
 		{"the init script, and a file that sets the environment", "debian-12", closedSamba, sysvSamba("smbd", "export SMB_CONF_PATH=/srv/site.conf\n"), "ERROR"},
@@ -535,6 +540,7 @@ func TestSambaUserSharesNotRead(t *testing.T) {
 		"a file that cannot be read":           shares().SetError(pub, fsErrPermission),
 		"a directory that cannot be read":      shares().SetError(sambaUsershares, fsErrPermission),
 		"a directory that is not a full path":  smbConf(guestShares + "  usershare path = us\n"),
+		"a template in another case":           smbConf(guestShares + "  usershare template share = \u00d6\n[\u00f6]\n"),
 		"a directory below a parent directory": smbConf(guestShares + "  usershare path = /srv/../us\n"),
 	} {
 		if s, complete := collectSamba(t, m); complete || !s.Present {
