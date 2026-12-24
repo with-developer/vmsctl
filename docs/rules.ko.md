@@ -1764,7 +1764,7 @@ telnet이나 rlogin이 시작되어 있을 때 적용됩니다. 그 서비스로
 
 SNMP 에이전트 설정 검토 — 심각도 높음, 사람이 검토합니다(`MANUAL`).
 
-SNMP 에이전트가 시작되어 있는데 /etc/snmp/snmpd.conf가 없을 때 적용됩니다(설정을 다른 곳에서 가져올 수 있습니다). 설정을 검토할 수 있도록 에이전트가 시작된 경로를 보여 줍니다. 파일이 있으면 services.snmp-v3-only, services.snmp-community-strong, services.snmp-access-restricted가 판단합니다. 그 밖에는 해당하지 않습니다.
+SNMP 에이전트가 시작되어 있는데 그 설정이 발견되지 않았을 때 적용됩니다(설정을 다른 곳에서 가져올 수 있습니다). 설정을 검토할 수 있도록 에이전트가 시작된 경로를 보여 줍니다. 설정이 있으면 services.snmp-v3-only, services.snmp-community-strong, services.snmp-access-restricted가 판단합니다. 그 밖에는 해당하지 않습니다.
 
 **이유.** SNMP v1/v2c의 community는 평문으로 오가고, 기본 community는 스캐너가 가장 먼저 시도하는 것입니다.
 
@@ -1794,7 +1794,7 @@ SNMP 에이전트가 시작되어 있는데 /etc/snmp/snmpd.conf가 없을 때 �
 
 SNMP는 필요한 호스트에만 응답 — 심각도 높음, 위반하는 것을 나열합니다.
 
-/etc/snmp/snmpd.conf와 그 파일이 포함하는 파일에서, 에이전트가 agentAddress로 호스트 자신에게만 한정되어 있지 않은데 모든 출발지 주소에 응답하는 community 항목을 나열합니다. 실행 중인 호스트에서는 다른 호스트에게 열린 UDP 161번 포트 소켓도 한정되지 않은 것으로 봅니다. 명령줄의 대기 주소(예: /etc/default/snmpd)가 agentAddress를 덮어쓰기 때문입니다. 에이전트가 시작되어 있고 설정이 일반적인 위치에 있을 때 적용됩니다.
+에이전트가 agentAddress나 명령줄의 주소로 호스트 자신에게만 한정되어 있지 않은데, 모든 출발지 주소에 응답하는 community 항목을 나열합니다. 설정은 에이전트가 읽는 파일(/etc/snmp 등 net-snmp 디렉터리의 snmpd.conf, 상태를 저장하는 /var/lib/snmp나 /var/lib/net-snmp의 파일, 그 파일들이 포함하는 파일)과 시작할 때 받는 옵션(유닛, 환경 파일, init 스크립트에 있는 -c, -C, --rocommunity=... 등)에서 읽습니다. 실행 중인 호스트에서는 다른 호스트에게 열린 UDP 161번 포트 소켓이 있어도 한정되지 않은 것으로 봅니다. 에이전트가 어떻게 시작되는지 알 수 없으면 결과는 ERROR입니다. 에이전트가 시작되어 있고 설정이 발견됐을 때 적용됩니다.
 
 **이유.** community 문자열만 맞으면 어떤 주소에든 응답하는 에이전트는 닿을 수 있는 누구나 질의할 수 있습니다.
 
@@ -1804,7 +1804,7 @@ SNMP는 필요한 호스트에만 응답 — 심각도 높음, 위반하는 것�
 
 SNMP community 문자열은 추측하기 어려움 — 심각도 높음, 위반하는 것을 나열합니다.
 
-/etc/snmp/snmpd.conf와 그 파일이 포함하는 파일에서, 잘 알려진 이름(public, private 등)이거나 8자보다 짧은 community 문자열을 나열합니다. 문자열 자체는 결과에 담지 않습니다. 에이전트가 시작되어 있고 설정이 일반적인 위치에 있을 때 적용됩니다.
+에이전트 설정에서, 잘 알려진 이름(public, private 등)이거나 8자보다 짧은 community 문자열을 나열합니다. 설정은 에이전트가 읽는 파일(/etc/snmp 등 net-snmp 디렉터리의 snmpd.conf, 상태를 저장하는 /var/lib/snmp나 /var/lib/net-snmp의 파일, 그 파일들이 포함하는 파일)과 시작할 때 받는 옵션(유닛, 환경 파일, init 스크립트에 있는 -c, -C, --rocommunity=... 등)에서 읽습니다. 문자열 자체는 결과에 담지 않습니다. 에이전트가 어떻게 시작되는지 알 수 없으면, 발견된 약한 문자열이 없는 한 결과는 ERROR입니다. 에이전트가 시작되어 있고 설정이 발견됐을 때 적용됩니다.
 
 **이유.** 기본 community 이름은 스캐너가 가장 먼저 시도하는 것이고, 짧은 문자열은 추측으로 뚫립니다.
 
@@ -1814,7 +1814,7 @@ SNMP community 문자열은 추측하기 어려움 — 심각도 높음, 위반�
 
 SNMP 에이전트에 SNMPv1·v2c 접근이 없음 — 심각도 높음, 위반하는 것을 나열합니다.
 
-/etc/snmp/snmpd.conf와 그 파일이 포함하는 파일에서 SNMPv1과 v2c 접근 항목(rocommunity, rwcommunity, authcommunity, com2sec)을 나열합니다. v1과 v2c는 community 문자열을 평문으로 보내고 사용자를 인증할 수 없습니다. SNMPv3 사용자(rouser, rwuser)의 보안 수준은 판단하지 않습니다. 에이전트가 시작되어 있고 설정이 일반적인 위치에 있을 때 적용되며, 그렇지 않으면 services.review-snmp-agent가 검토를 요청합니다.
+에이전트 설정에 있는 SNMPv1과 v2c 접근 항목(rocommunity, rwcommunity, authcommunity, com2sec)을 나열합니다. 설정은 에이전트가 읽는 파일(/etc/snmp 등 net-snmp 디렉터리의 snmpd.conf, 상태를 저장하는 /var/lib/snmp나 /var/lib/net-snmp의 파일, 그 파일들이 포함하는 파일)과 시작할 때 받는 옵션(유닛, 환경 파일, init 스크립트에 있는 -c, -C, --rocommunity=... 등)에서 읽습니다. v1과 v2c는 community 문자열을 평문으로 보내고 사용자를 인증할 수 없습니다. SNMPv3 사용자(rouser, rwuser)의 보안 수준은 판단하지 않습니다. 에이전트가 어떻게 시작되는지 알 수 없으면, 발견된 항목이 없는 한 결과는 ERROR입니다. 에이전트가 시작되어 있고 설정이 발견됐을 때 적용되며, 그렇지 않으면 services.review-snmp-agent가 검토를 요청합니다.
 
 **이유.** community 문자열을 엿본 사람은 에이전트가 드러내는 정보를 읽을 수 있고, rwcommunity라면 바꿀 수도 있습니다.
 
@@ -1834,7 +1834,7 @@ chrony, ntpd, ntpsec, systemd-timesyncd 중 하나가 (유닛이나 init 스크�
 
 vsftpd 접속 배너에 버전이 없음 — 심각도 낮음, 식을 평가합니다.
 
-vsftpd가 접속한 클라이언트에게 무엇을 알려 주는지 확인합니다. ftpd_banner나 banner_file이 없으면 "(vsFTPd x.y.z)"라고 알립니다. 버전 번호나 vsftpd라는 이름이 아직 들어 있는 직접 쓴 문구나 파일도 실패합니다. 기본 vsftpd.conf만 읽습니다(두 번째 기본 파일이나 그 옆의 다른 .conf가 있으면 결과는 ERROR입니다). vsftpd가 시작되어 있고 vsftpd.conf가 있을 때 적용되며, 다른 FTP 서버는 services.review-ftp-other가 봅니다.
+vsftpd가 접속한 클라이언트에게 무엇을 알려 주는지 확인합니다. ftpd_banner나 banner_file이 없으면 "(vsFTPd x.y.z)"라고 알립니다. 버전 번호나 vsftpd라는 이름이 아직 들어 있는 직접 쓴 문구나 파일도 실패합니다. 설정은 vsftpd가 유닛, inetd, init 스크립트에서 시작할 때 받는 파일과 옵션(-o)에서 읽고, 없으면 기본 vsftpd.conf에서 읽습니다. vsftpd가 여러 개 시작되면 모두 통과해야 하고, 어떻게 시작되는지 알 수 없는 것이 있으면 결과는 ERROR입니다. vsftpd가 시작되어 있고 설정이 있을 때 적용되며, 다른 FTP 서버는 services.review-ftp-other가 봅니다.
 
 **이유.** 버전이 적힌 배너는 공격자에게 어떤 공격을 시도할지 알려 줍니다.
 
@@ -1844,7 +1844,7 @@ vsftpd가 접속한 클라이언트에게 무엇을 알려 주는지 확인합�
 
 vsftpd가 익명 로그인을 허용하지 않음 — 심각도 높음, 설정 하나를 비교합니다.
 
-vsftpd.conf의 anonymous_enable을 확인합니다. vsftpd는 이 값이 NO가 아니면 익명 로그인을 허용합니다(배포판 패키지의 설정은 NO로 둡니다). 기본 vsftpd.conf만 읽습니다(두 번째 기본 파일이나 그 옆의 다른 .conf가 있으면 결과는 ERROR입니다). vsftpd가 시작되어 있고 vsftpd.conf가 있을 때 적용되며, 그렇지 않으면 services.review-anonymous-sharing이 검토를 요청합니다.
+vsftpd의 anonymous_enable을 확인합니다. vsftpd는 이 값이 NO가 아니면 익명 로그인을 허용합니다(배포판 패키지의 설정은 NO로 둡니다). 설정은 vsftpd가 유닛, inetd, init 스크립트에서 시작할 때 받는 파일과 옵션(-o)에서 읽고, 없으면 기본 vsftpd.conf에서 읽습니다. vsftpd가 여러 개 시작되면 모두 통과해야 하고, 어떻게 시작되는지 알 수 없는 것이 있으면 결과는 ERROR입니다. vsftpd가 시작되어 있고 설정이 있을 때 적용되며, 그렇지 않으면 services.review-anonymous-sharing이 검토를 요청합니다.
 
 **이유.** 익명 FTP는 누구나 공유 파일을 읽을 수 있게 하고, 때로는 쓸 수도 있게 합니다.
 
@@ -1854,7 +1854,7 @@ vsftpd.conf의 anonymous_enable을 확인합니다. vsftpd는 이 값이 NO가 �
 
 root가 vsftpd에 로그인할 수 없음 — 심각도 중간, 식을 평가합니다.
 
-root가 거부되는지 확인합니다. FTP 서비스의 PAM 스택에 root를 담은 파일(/etc/ftpusers, /etc/vsftpd/ftpusers)을 가리키는 pam_listfile 줄(item=user, sense=deny)이 있거나, userlist_enable 때문에 vsftpd가 root를 거부하는 경우입니다(root가 들어 있는 사용자 목록에 userlist_deny=YES이거나, 들어 있지 않은 목록에 userlist_deny=NO). 중첩된 PAM include는 따라가지 않으며, root가 pam_listfile을 건너뛰게 할 수 있는 규칙(sufficient, include)이 그 앞에 있으면 결과는 ERROR입니다. 기본 vsftpd.conf만 읽습니다(두 번째 기본 파일이나 그 옆의 다른 .conf가 있으면 결과는 ERROR입니다). vsftpd가 시작되어 있고 vsftpd.conf가 있을 때 적용되며, 다른 FTP 서버는 services.review-ftp-other가 봅니다.
+root가 거부되는지 확인합니다. FTP 서비스의 PAM 스택에 root를 담은 파일(/etc/ftpusers, /etc/vsftpd/ftpusers)을 가리키는 pam_listfile 줄(item=user, sense=deny)이 있거나, userlist_enable 때문에 vsftpd가 root를 거부하는 경우입니다(root가 들어 있는 사용자 목록에 userlist_deny=YES이거나, 들어 있지 않은 목록에 userlist_deny=NO). 중첩된 PAM include는 따라가지 않으며, root가 pam_listfile을 건너뛰게 할 수 있는 규칙(sufficient, include)이 그 앞에 있으면 결과는 ERROR입니다. 설정은 vsftpd가 유닛, inetd, init 스크립트에서 시작할 때 받는 파일과 옵션(-o)에서 읽고, 없으면 기본 vsftpd.conf에서 읽습니다. vsftpd가 여러 개 시작되면 모두 통과해야 하고, 어떻게 시작되는지 알 수 없는 것이 있으면 결과는 ERROR입니다. vsftpd가 시작되어 있고 설정이 있을 때 적용되며, 다른 FTP 서버는 services.review-ftp-other가 봅니다.
 
 **이유.** FTP로 보내는 root 비밀번호는 TLS를 쓰더라도, 로그인 한 번에 호스트 전체의 운명이 달리게 만듭니다.
 
@@ -1864,7 +1864,7 @@ root가 거부되는지 확인합니다. FTP 서비스의 PAM 스택에 root를 
 
 vsftpd가 TLS를 요구함 — 심각도 중간, 식을 평가합니다.
 
-vsftpd.conf의 ssl_enable과, 로컬 로그인이 여전히 TLS를 쓰도록 강제되는지(force_local_logins_ssl, 기본값은 YES)를 확인합니다. 일반 FTP는 비밀번호와 파일을 평문으로 보냅니다. 기본 vsftpd.conf만 읽습니다(두 번째 기본 파일이나 그 옆의 다른 .conf가 있으면 결과는 ERROR입니다). vsftpd가 시작되어 있고 vsftpd.conf가 있을 때 적용되며, 다른 FTP 서버는 services.review-ftp-other가 봅니다.
+vsftpd의 ssl_enable과, 로컬 로그인이 여전히 TLS를 쓰도록 강제되는지(force_local_logins_ssl, 기본값은 YES)를 확인합니다. 일반 FTP는 비밀번호와 파일을 평문으로 보냅니다. 설정은 vsftpd가 유닛, inetd, init 스크립트에서 시작할 때 받는 파일과 옵션(-o)에서 읽고, 없으면 기본 vsftpd.conf에서 읽습니다. vsftpd가 여러 개 시작되면 모두 통과해야 하고, 어떻게 시작되는지 알 수 없는 것이 있으면 결과는 ERROR입니다. vsftpd가 시작되어 있고 설정이 있을 때 적용되며, 다른 FTP 서버는 services.review-ftp-other가 봅니다.
 
 **이유.** 일반 FTP는 비밀번호를 평문으로 보냅니다.
 

@@ -1,15 +1,21 @@
 id: services.vsftpd-banner
-version: 1
+version: 2
 title: The vsftpd banner does not show the version
 title_ko: vsftpd 접속 배너에 버전이 없음
 severity: low
 description: >-
-  Checks what vsftpd tells a client that connects. Without ftpd_banner or banner_file it says "(vsFTPd x.y.z)"; a custom text or file that still contains a version number or the name vsftpd fails too. Only the default vsftpd.conf is read (a second default file or another .conf next to it makes the result ERROR). Applies when vsftpd is started and has a vsftpd.conf; another FTP server is services.review-ftp-other.
+  Checks what vsftpd tells a client that connects. Without ftpd_banner or banner_file it says "(vsFTPd
+  x.y.z)"; a custom text or file that still contains a version number or the name vsftpd fails too. The
+  configuration is that of the files and options (-o) that vsftpd is started with in a unit, inetd or an init
+  script, or else the default vsftpd.conf. When several vsftpd are started, every one must pass; when it is
+  not known how one is started, the result is ERROR. Applies when vsftpd is started and has a configuration;
+  another FTP server is services.review-ftp-other.
 description_ko: >-
-  vsftpd가 접속한 클라이언트에게 무엇을 알려 주는지 확인합니다. ftpd_banner나 banner_file이 없으면 "(vsFTPd x.y.z)"라고 알립니다. 버전
-  번호나 vsftpd라는 이름이 아직 들어 있는 직접 쓴 문구나 파일도 실패합니다. 기본 vsftpd.conf만 읽습니다(두 번째 기본 파일이나 그 옆의 다른 .conf가
-  있으면 결과는 ERROR입니다). vsftpd가 시작되어 있고 vsftpd.conf가 있을 때 적용되며, 다른 FTP 서버는 services.review-ftp-other가
-  봅니다.
+  vsftpd가 접속한 클라이언트에게 무엇을 알려 주는지 확인합니다. ftpd_banner나 banner_file이 없으면 "(vsFTPd
+  x.y.z)"라고 알립니다. 버전 번호나 vsftpd라는 이름이 아직 들어 있는 직접 쓴 문구나 파일도 실패합니다. 설정은 vsftpd가
+  유닛, inetd, init 스크립트에서 시작할 때 받는 파일과 옵션(-o)에서 읽고, 없으면 기본 vsftpd.conf에서 읽습니다.
+  vsftpd가 여러 개 시작되면 모두 통과해야 하고, 어떻게 시작되는지 알 수 없는 것이 있으면 결과는 ERROR입니다. vsftpd가
+  시작되어 있고 설정이 있을 때 적용되며, 다른 FTP 서버는 services.review-ftp-other가 봅니다.
 rationale: >-
   A version banner tells attackers which exploits to try.
 rationale_ko: >-

@@ -24,8 +24,6 @@ var (
 		"/etc/ssl/private/*/*", "/etc/letsencrypt/archive/*/*", "/etc/letsencrypt/live/*/*",
 		"/etc/wireguard/*", "/etc/ipsec.secrets", "/etc/ipsec.d/private/*", "/etc/ppp/*-secrets",
 		"/etc/mysql/debian.cnf", "/etc/kubernetes/*.conf", "/etc/kubernetes/pki/*", "/etc/kubernetes/pki/*/*",
-		// net-snmp: community strings and SNMPv3 passphrases (hostfs.ReadSNMPConfig).
-		"/etc/snmp/*.conf", "/etc/snmp/*/*.conf", "/usr/share/snmp/snmpd*.conf", "/var/lib/net-snmp/*", "/var/lib/snmp/*",
 		// BIND: TSIG keys (hostfs.ReadBindConfig).
 		"/etc/bind/named.conf*", "/etc/bind/*.key", "/etc/bind/rndc.*", "/etc/rndc.*", "/var/named/chroot/etc/*", "/var/named/chroot/etc/*/*", "/var/named/*.key", "/etc/named.conf", "/etc/named.conf.*", "/etc/named/*.conf", "/etc/named/*.key", "/etc/named.*.key",
 		"/boot/grub/user.cfg", "/boot/grub2/user.cfg",
@@ -62,6 +60,9 @@ var identityPaths = []string{
 
 // denied reports whether the contents of the file at name must not be read.
 func denied(name string) bool {
+	if snmpOwnFile(name) {
+		return true
+	}
 	for _, p := range deniedPaths {
 		if ok, _ := path.Match(p, name); ok {
 			return true

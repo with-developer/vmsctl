@@ -170,13 +170,15 @@ enough. ufw is the case: its unit is enabled by installing the package, while th
 
 ## `ftp`
 
-FTP is the `ftp` facts: how vsftpd is configured. Other FTP servers are not
-read.
+FTP is the `ftp` facts: how vsftpd is configured, by the files and options
+that it is started with (a unit with its drop-ins and environment files, an
+init script, inetd), or by the default vsftpd.conf. Other FTP servers are not
+read. When several vsftpd are started, a fact is that of the least secure one.
 
 | Path | Type | |
 |---|---|---|
-| `ftp.present` | bool | Present is false when there is no vsftpd.conf. |
-| `ftp.settings` | map of setting | Settings are the options the checks read: set in vsftpd.conf, or their built-in defaults (vsftpd.conf(5)). Booleans are YES or NO. |
+| `ftp.present` | bool | Present is false when vsftpd has no configuration: there is no vsftpd.conf, and no option sets anything. |
+| `ftp.settings` | map of setting | Settings are the options the checks read: set in a configuration file or on the command line (-o), or their built-in defaults (vsftpd.conf(5)). Booleans are YES or NO. |
 | `ftp.settings{}.value` | string | Value is the effective value as text. |
 | `ftp.settings{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `ftp.settings{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
@@ -471,22 +473,25 @@ rules decide what to accept.
 
 ## `snmp`
 
-SNMP is the `snmp` facts: how the net-snmp agent is configured to be reached.
+SNMP is the `snmp` facts: how the net-snmp agent is configured to be reached,
+by the files it reads and by the options it is started with (a unit with its
+drop-ins and environment files, an init script, inetd). When several agents
+are started, the entries of all are listed.
 A community string is a password: the configuration files are on the denylist
 and hostfs.ReadSNMPConfig keeps only what can be said without the string
 (whether it is a well-known name or short, which source it answers).
 
 | Path | Type | |
 |---|---|---|
-| `snmp.present` | bool | Present is false when none of the agent's configuration files exists. |
+| `snmp.present` | bool | Present is false when the agent has no configuration: none of its files exists, and no option sets one. |
 | `snmp.communities` | list of object | Communities are the SNMPv1 and v2c access entries: rocommunity, rwcommunity, authcommunity and com2sec lines. |
 | `snmp.communities[].directive` | string | Directive is the configuration keyword (rocommunity, com2sec, ...). |
 | `snmp.communities[].weak` | string | Weak says why the string is easy to guess: "a well-known name" or "shorter than 8 characters"; "" when it is neither. |
 | `snmp.communities[].unrestricted` | bool | Unrestricted is true when the entry answers every source address. |
 | `snmp.communities[].source` | string | Source is the address the entry is limited to, "" for none. |
-| `snmp.communities[].where` | string | Where is file:line. |
-| `snmp.listen` | list of string | Listen are the agentAddress addresses, as written; empty when the files do not set them (the agent then listens on every interface). A listen address given on the command line overrides them and is not seen here. |
-| `snmp.loopback_only` | bool | LoopbackOnly is true when agentAddress is set and every address is a loopback address. |
+| `snmp.communities[].where` | string | Where is file:line, of the command line for an option. |
+| `snmp.listen` | list of string | Listen are the addresses the agent listens on, as written: those of its command line and of agentAddress. Without any, the agent listens on every interface. |
+| `snmp.loopback_only` | bool | LoopbackOnly is true when an address is set and every one is a loopback address. |
 
 ## `sockets`
 

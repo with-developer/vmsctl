@@ -1765,7 +1765,7 @@ Shows what the host has for applying updates: the release and whether it is in t
 
 Review the SNMP agent (SNMP 에이전트 설정 검토) — severity high, a review (`MANUAL`).
 
-Applies when an SNMP agent is started but /etc/snmp/snmpd.conf is not there (it may take its configuration from elsewhere); then shows how it was started, for a review of its configuration. When the file is there, services.snmp-v3-only, services.snmp-community-strong and services.snmp-access-restricted decide. Not applicable otherwise.
+Applies when an SNMP agent is started but no configuration of it was found (it may take it from elsewhere); then shows how it was started, for a review of its configuration. When there is one, services.snmp-v3-only, services.snmp-community-strong and services.snmp-access-restricted decide. Not applicable otherwise.
 
 **Why.** SNMP v1/v2c communities travel in clear text and default ones are the first thing scanners try.
 
@@ -1795,7 +1795,7 @@ Lists the shares of /etc/samba/smb.conf with "guest ok = yes" or "public = yes",
 
 SNMP answers only the hosts that need it (SNMP는 필요한 호스트에만 응답) — severity high, lists what violates it.
 
-Lists the community entries of /etc/snmp/snmpd.conf and the files it includes that answer every source address while the agent is not limited to the host itself with agentAddress. On a live host, a UDP socket on port 161 that is open to other hosts also counts as not limited, since a listen address on the command line (for example in /etc/default/snmpd) overrides agentAddress. Applies when the agent is started and the configuration is at its usual place.
+Lists the community entries of the agent that answer every source address while the agent is not limited to the host itself, by agentAddress or by the addresses of its command line. The entries are read from the files it reads (snmpd.conf and the like in /etc/snmp and the other directories of net-snmp, its state in /var/lib/snmp or /var/lib/net-snmp, and what they include) and the options it is started with (-c, -C, --rocommunity=... in a unit, an environment file or an init script). On a live host, a UDP socket on port 161 that is open to other hosts also counts as not limited. When it is not known how the agent is started, the result is ERROR. Applies when the agent is started and a configuration was found.
 
 **Why.** An agent that answers any address with a community string can be asked by anyone who can reach it.
 
@@ -1805,7 +1805,7 @@ Lists the community entries of /etc/snmp/snmpd.conf and the files it includes th
 
 SNMP community strings are not guessable (SNMP community 문자열은 추측하기 어려움) — severity high, lists what violates it.
 
-Lists the community strings of /etc/snmp/snmpd.conf and the files it includes that are a well-known name (public, private, ...) or shorter than 8 characters. The strings themselves are never read into the result. Applies when the agent is started and the configuration is at its usual place.
+Lists the community strings of the agent that are a well-known name (public, private, ...) or shorter than 8 characters: in the files it reads (snmpd.conf and the like in /etc/snmp and the other directories of net-snmp, its state in /var/lib/snmp or /var/lib/net-snmp, and what they include) and the options it is started with (-c, -C, --rocommunity=... in a unit, an environment file or an init script). The strings themselves are never read into the result. When it is not known how the agent is started, the result is ERROR unless a weak string was found. Applies when the agent is started and a configuration was found.
 
 **Why.** Default community names are the first thing scanners try; a short one falls to guessing.
 
@@ -1815,7 +1815,7 @@ Lists the community strings of /etc/snmp/snmpd.conf and the files it includes th
 
 The SNMP agent has no SNMPv1 or v2c access (SNMP 에이전트에 SNMPv1·v2c 접근이 없음) — severity high, lists what violates it.
 
-Lists the SNMPv1 and v2c access entries (rocommunity, rwcommunity, authcommunity, com2sec) of /etc/snmp/snmpd.conf and the files it includes. v1 and v2c send their community string in clear text and cannot authenticate a user. The security level of SNMPv3 users (rouser, rwuser) is not judged. Applies when the agent is started and its configuration is at the usual place; otherwise services.review-snmp-agent asks for a review.
+Lists the SNMPv1 and v2c access entries (rocommunity, rwcommunity, authcommunity, com2sec) of the agent: in the files it reads (snmpd.conf and the like in /etc/snmp and the other directories of net-snmp, its state in /var/lib/snmp or /var/lib/net-snmp, and what they include) and the options it is started with (-c, -C, --rocommunity=... in a unit, an environment file or an init script). v1 and v2c send their community string in clear text and cannot authenticate a user. The security level of SNMPv3 users (rouser, rwuser) is not judged. When it is not known how the agent is started, the result is ERROR unless an entry was found. Applies when the agent is started and a configuration was found; otherwise services.review-snmp-agent asks for a review.
 
 **Why.** Whoever sniffs a community string can read, and with rwcommunity change, what the agent exposes.
 
@@ -1835,7 +1835,7 @@ Checks that chrony, ntpd, ntpsec or systemd-timesyncd is enabled (as a unit or a
 
 The vsftpd banner does not show the version (vsftpd 접속 배너에 버전이 없음) — severity low, evaluates an expression.
 
-Checks what vsftpd tells a client that connects. Without ftpd_banner or banner_file it says "(vsFTPd x.y.z)"; a custom text or file that still contains a version number or the name vsftpd fails too. Only the default vsftpd.conf is read (a second default file or another .conf next to it makes the result ERROR). Applies when vsftpd is started and has a vsftpd.conf; another FTP server is services.review-ftp-other.
+Checks what vsftpd tells a client that connects. Without ftpd_banner or banner_file it says "(vsFTPd x.y.z)"; a custom text or file that still contains a version number or the name vsftpd fails too. The configuration is that of the files and options (-o) that vsftpd is started with in a unit, inetd or an init script, or else the default vsftpd.conf. When several vsftpd are started, every one must pass; when it is not known how one is started, the result is ERROR. Applies when vsftpd is started and has a configuration; another FTP server is services.review-ftp-other.
 
 **Why.** A version banner tells attackers which exploits to try.
 
@@ -1845,7 +1845,7 @@ Checks what vsftpd tells a client that connects. Without ftpd_banner or banner_f
 
 vsftpd allows no anonymous login (vsftpd가 익명 로그인을 허용하지 않음) — severity high, compares one setting.
 
-Checks anonymous_enable in vsftpd.conf. vsftpd allows anonymous logins unless it is set to NO (the packaged configurations set it). Only the default vsftpd.conf is read (a second default file or another .conf next to it makes the result ERROR). Applies when vsftpd is started and has a vsftpd.conf; otherwise services.review-anonymous-sharing asks for a review.
+Checks anonymous_enable of vsftpd, which allows anonymous logins unless it is set to NO (the packaged configurations set it). The configuration is that of the files and options (-o) that vsftpd is started with in a unit, inetd or an init script, or else the default vsftpd.conf. When several vsftpd are started, every one must pass; when it is not known how one is started, the result is ERROR. Applies when vsftpd is started and has a configuration; otherwise services.review-anonymous-sharing asks for a review.
 
 **Why.** Anonymous FTP lets anyone read, and sometimes write, the files it shares.
 
@@ -1855,7 +1855,7 @@ Checks anonymous_enable in vsftpd.conf. vsftpd allows anonymous logins unless it
 
 root cannot log in to vsftpd (root가 vsftpd에 로그인할 수 없음) — severity medium, evaluates an expression.
 
-Checks that root is refused: the FTP service's PAM stack has a pam_listfile line (item=user, sense=deny) whose file lists root (/etc/ftpusers, /etc/vsftpd/ftpusers), or userlist_enable makes vsftpd refuse root (a user list that holds it with userlist_deny=YES, or one that does not with userlist_deny=NO). Nested PAM includes are not followed, and a PAM rule before pam_listfile that may let root skip it (sufficient, an include) makes the result ERROR. Only the default vsftpd.conf is read (a second default file or another .conf next to it makes the result ERROR). Applies when vsftpd is started and has a vsftpd.conf; another FTP server is services.review-ftp-other.
+Checks that root is refused: the FTP service's PAM stack has a pam_listfile line (item=user, sense=deny) whose file lists root (/etc/ftpusers, /etc/vsftpd/ftpusers), or userlist_enable makes vsftpd refuse root (a user list that holds it with userlist_deny=YES, or one that does not with userlist_deny=NO). Nested PAM includes are not followed, and a PAM rule before pam_listfile that may let root skip it (sufficient, an include) makes the result ERROR. The configuration is that of the files and options (-o) that vsftpd is started with in a unit, inetd or an init script, or else the default vsftpd.conf. When several vsftpd are started, every one must pass; when it is not known how one is started, the result is ERROR. Applies when vsftpd is started and has a configuration; another FTP server is services.review-ftp-other.
 
 **Why.** A root password sent over FTP, even over TLS, puts the whole host at the mercy of one login.
 
@@ -1865,7 +1865,7 @@ Checks that root is refused: the FTP service's PAM stack has a pam_listfile line
 
 vsftpd requires TLS (vsftpd가 TLS를 요구함) — severity medium, evaluates an expression.
 
-Checks ssl_enable in vsftpd.conf and that local logins are still required to use it (force_local_logins_ssl, YES by default). Plain FTP sends passwords and files in clear text. Only the default vsftpd.conf is read (a second default file or another .conf next to it makes the result ERROR). Applies when vsftpd is started and has a vsftpd.conf; another FTP server is services.review-ftp-other.
+Checks ssl_enable of vsftpd and that local logins are still required to use it (force_local_logins_ssl, YES by default). Plain FTP sends passwords and files in clear text. The configuration is that of the files and options (-o) that vsftpd is started with in a unit, inetd or an init script, or else the default vsftpd.conf. When several vsftpd are started, every one must pass; when it is not known how one is started, the result is ERROR. Applies when vsftpd is started and has a configuration; another FTP server is services.review-ftp-other.
 
 **Why.** Plain FTP sends passwords in clear text.
 
