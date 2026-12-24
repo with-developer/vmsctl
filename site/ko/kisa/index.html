@@ -178,9 +178,9 @@ sudo vmsctl scan --profile kisa-2026 --lang ko</code></pre>
 <p class="meta">중요도 <b class="sev-high">높음</b></p>
 <div class="check">
 <h3><code>accounts.lockout-threshold</code> 로그인에 여러 번 실패하면 계정이 잠김</h3>
-<p>login과 (SSH 서버가 있으면) sshd의 PAM 스택이 pam_faillock이나 pam_tally2로 로그인 실패 <code>max_failures</code>번 이내에 계정을 잠그는지 확인합니다. pam_faillock은 authfail 줄과 함께 preauth나 authsucc 줄이 있어야 잠그고, sshd는 UsePAM이 yes일 때만(sshd_config나 서버를 시작할 때 넘기는 옵션으로 정합니다) PAM을 사용합니다.</p>
+<p>login과 (SSH 서버가 있으면) sshd의 PAM 스택이 pam_faillock이나 pam_tally2로 로그인 실패 <code>max_failures</code>번 이내에 계정을 잠그는지 확인합니다. pam_faillock은 authfail 줄과 함께 preauth나 authsucc 줄이 있어야 잠그고, sshd는 UsePAM이 yes일 때만(sshd_config나 서버를 시작할 때 넘기는 옵션으로 정합니다) PAM을 사용합니다. sshd는 서버가 실제로 쓰는 PAM 서비스(PAMServiceName)의 스택을 봅니다. root를 뺀, 비밀번호가 있는 모든 계정이 잠겨야 합니다. 일부 사용자에게 잠금을 건너뛰게 하는 pam_succeed_if 같은 줄, even_deny_root 없는 admin_group, 줄마다 옵션이 달라 결코 잠기지 않는 설정, pam_tally2의 magic_root는 잠금을 없앱니다. 실패 횟수는 <code>min_seconds</code>초 이상 함께 세어야 하고(fail_interval), 잠금도 그만큼 유지되어야 합니다(unlock_time, 0이면 관리자가 풀 때까지). 이보다 짧으면 거의 쉬지 않고 계속 추측할 수 있습니다. /etc/passwd에 없는 계정의 잠금은 해당 디렉터리 서비스에 맡깁니다(local_users_only).</p>
 <p><b>왜 중요한가.</b> 잠금이 없으면 공격자가 한 계정에 대해 비밀번호를 끝없이 시도할 수 있습니다.</p>
-<p><b>조치 방법.</b> pam_faillock을 켜고(<code>authselect enable-feature with-faillock</code>, Debian에서는 preauth, authfail, account 줄 추가), /etc/security/faillock.conf에 <code>deny = 10</code> 이하를 설정하고, sshd_config에는 <code>UsePAM yes</code>를 유지하세요.</p>
+<p><b>조치 방법.</b> pam_faillock을 켜고(<code>authselect enable-feature with-faillock</code>, Debian에서는 preauth, authfail, account 줄 추가), /etc/security/faillock.conf에 <code>deny = 10</code> 이하를 설정하고, sshd_config에는 <code>UsePAM yes</code>를 유지하세요. fail_interval과 unlock_time은 기본값(900초, 600초) 이상으로 두고, 모든 pam_faillock 줄에 같은 옵션을 쓰며, admin_group을 설정했으면 even_deny_root도 추가하세요.</p>
 </div>
 </section>
 <section class="control" id="u-04">
@@ -214,9 +214,9 @@ sudo vmsctl scan --profile kisa-2026 --lang ko</code></pre>
 <p class="meta">중요도 <b class="sev-high">높음</b></p>
 <div class="check">
 <h3><code>accounts.su-wheel-only</code> wheel 그룹 구성원만 su를 쓸 수 있음</h3>
-<p>su의 PAM 스택에 wheel 그룹(또는 group=으로 지정한 그룹) 밖의 사용자를 거부하는 pam_wheel 줄이 있는지, 또는 su 자체가 권한으로 제한되어 있는지(root 소유, 그룹은 wheel, sudo, admin, adm 중 하나, setuid, 다른 사용자는 실행 불가) 확인합니다. trust나 deny가 붙은 줄, 거부하지 않는 제어값(optional, sufficient), 스택에서 더 앞에 있는 sufficient 규칙은 su를 제한하지 못합니다.</p>
+<p>su의 PAM 스택과 <code>su -</code>가 쓰는 서비스인 su-l의 스택에 wheel 그룹(또는 group=으로 지정한 그룹) 밖의 사용자를 거부하는 pam_wheel 줄이 있는지, 또는 su 자체가 권한으로 제한되어 있는지(root 소유, 그룹은 wheel, sudo, admin, adm 중 하나, setuid, 다른 사용자는 실행 불가) 확인합니다. trust나 deny가 붙은 줄, 거부하지 않는 제어값(optional, sufficient), 스택에서 더 앞에 있는 sufficient 규칙, 일부 사용자에게 이 줄을 건너뛰게 하는 pam_succeed_if 같은 규칙은 su를 제한하지 못합니다. runuser는 root만 쓸 수 있어 확인하지 않습니다.</p>
 <p><b>왜 중요한가.</b> 제한이 없으면 root 비밀번호를 알게 된 사용자는 누구나 su로 root가 될 수 있습니다.</p>
-<p><b>조치 방법.</b> /etc/pam.d/su에서 common-auth나 system-auth 포함 줄보다 앞에 <code>auth required pam_wheel.so use_uid</code>를 추가하고, 관리자를 wheel 그룹에 넣으세요. 또는 프로그램 자체를 관리자 그룹으로 제한하세요(<code>chgrp wheel /usr/bin/su &amp;&amp; chmod 4750 /usr/bin/su</code>. Debian과 Ubuntu에서는 그룹을 sudo로 하고 <code>dpkg-statoverride</code>를 써야 패키지 업데이트 뒤에도 유지됩니다).</p>
+<p><b>조치 방법.</b> /etc/pam.d/su에서 common-auth나 system-auth 포함 줄과 다른 줄을 건너뛰게 하는 규칙보다 앞에 <code>auth required pam_wheel.so use_uid</code>를 추가하고, 관리자를 wheel 그룹에 넣으세요. /etc/pam.d/su-l이 su를 포함하지 않으면 그 파일에도 똑같이 추가하세요. 또는 프로그램 자체를 관리자 그룹으로 제한하세요(<code>chgrp wheel /usr/bin/su &amp;&amp; chmod 4750 /usr/bin/su</code>. Debian과 Ubuntu에서는 그룹을 sudo로 하고 <code>dpkg-statoverride</code>를 써야 패키지 업데이트 뒤에도 유지됩니다).</p>
 </div>
 </section>
 <section class="control" id="u-07">
@@ -488,10 +488,10 @@ sudo vmsctl scan --profile kisa-2026 --lang ko</code></pre>
 <h2><span class="cid">U-30</span> umask 설정</h2>
 <p class="meta">중요도 <b class="sev-medium">중간</b></p>
 <div class="check">
-<h3><code>env.umask-login-defs</code> 기본 umask가 그룹·기타 사용자의 쓰기를 막음 (login.defs)</h3>
-<p>/etc/login.defs의 UMASK가 그룹과 다른 사용자의 쓰기 권한을 없애는지(022 또는 더 엄격한 값) 확인합니다. shadow-utils와 pam_umask가 새 세션과 홈 디렉터리에 이 값을 씁니다. 이 점검은 UMASK만 읽습니다. <code>USERGROUPS_ENAB yes</code>(Debian과 Red Hat 계열의 기본값)이면 기본 그룹이 자기 이름의 전용 그룹인 사용자는 그룹 쓰기 권한이 더해집니다.</p>
+<h3><code>env.umask-login-defs</code> 기본 umask가 그룹·기타 사용자의 쓰기를 막음 (login.defs, PAM)</h3>
+<p>로그인할 때 처음 적용되는 umask가 그룹과 다른 사용자의 쓰기 권한을 없애는지(022 또는 더 엄격한 값) 확인합니다. shadow-utils와 pam_umask가 쓰는 /etc/login.defs의 UMASK와, pam_umask가 login, sshd, su, su -l의 PAM 세션에서 그 대신 적용하는 값(umask= 옵션, /etc/passwd에 있는 계정의 GECOS 필드에 적힌 umask=)을 함께 보고 가장 느슨한 값을 표시합니다. 셸 시작 파일이 나중에 값을 바꿀 수 있지만, sftp나 시작 파일을 읽지 않는 명령에는 적용되지 않습니다(시작 파일은 env.umask-startup-files가 확인합니다). <code>USERGROUPS_ENAB yes</code>(Debian과 Red Hat 계열의 기본값)이거나 pam_umask에 usergroups 옵션이 있으면 기본 그룹이 자기 이름의 전용 그룹인 사용자는 그룹 쓰기 권한이 더해지며, 이것은 위반으로 보지 않습니다.</p>
 <p><b>왜 중요한가.</b> umask가 느슨하면 새로 만든 파일을 다른 사용자가 수정할 수 있습니다.</p>
-<p><b>조치 방법.</b> /etc/login.defs에 <code>UMASK 022</code>(또는 <code>027</code>)을 설정하세요.</p>
+<p><b>조치 방법.</b> /etc/login.defs에 <code>UMASK 022</code>(또는 <code>027</code>)을 설정하세요. 출처가 /etc/pam.d의 파일이면 그 줄에서 pam_umask의 umask= 옵션을 지우거나 022 이상으로 엄격하게 바꾸고, /etc/passwd이면 그 계정의 GECOS 필드에서 umask=를 지우세요(<code>usermod -c</code>).</p>
 </div>
 <div class="check">
 <h3><code>env.umask-startup-files</code> 시작 파일이 느슨한 umask를 설정하지 않음</h3>

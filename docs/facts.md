@@ -216,6 +216,10 @@ LoginDefs are the `login_defs` facts: /etc/login.defs (shadow-utils).
 | `login_defs.settings{}.value` | string | Value is the effective value as text. |
 | `login_defs.settings{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `login_defs.settings{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+| `login_defs.effective` | map of setting | Effective holds what the settings amount to together with others: - umask: the most permissive umask that a login (login, SSH, su) gets before the startup files of the shell. That is UMASK of login.defs, or what pam_umask sets in the PAM session: its umask= option, or else the first UMASK of login.defs or /etc/default/login; and the umask= in the GECOS field of an account in /etc/passwd, which pam_umask applies too. That USERGROUPS_ENAB, or usergroups of pam_umask, adds write permission for a user's own private group is not counted. |
+| `login_defs.effective{}.value` | string | Value is the effective value as text. |
+| `login_defs.effective{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `login_defs.effective{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
 
 ## `mac`
 
@@ -287,7 +291,7 @@ do not have to re-implement PAM.
 
 | Path | Type | |
 |---|---|---|
-| `pam.stacks` | map of list of object | Stacks maps a service (login, sshd, su, passwd) to its rules, with @include, include and substack expanded in place. A service without its own file gets the "other" stack, as PAM does. |
+| `pam.stacks` | map of list of object | Stacks maps a service (login, sshd, su, su-l, passwd) to its rules, with @include, include and substack expanded in place. A service without its own file gets the "other" stack, as PAM does. sshd is the service of the SSH server, whatever its name (PAMServiceName, or in OpenSSH before 9.8 the name that it is started by). |
 | `pam.stacks{}[].type` | string | auth, account, password or session |
 | `pam.stacks{}[].control` | string | required, requisite, sufficient, optional or [...] |
 | `pam.stacks{}[].module` | string | base name, e.g. pam_pwquality.so |
@@ -310,14 +314,14 @@ do not have to re-implement PAM.
 | `pam.password_history.ignored` | list of string | Ignored lists modules of this kind that are in the stack but cannot reject a password, with why (e.g. a sufficient rule ends the stack first). |
 | `pam.lockout` | map of object | Lockout maps a service to the lockout policy of its auth stack. |
 | `pam.lockout{}.module` | string | "" when neither is in the stack |
-| `pam.lockout{}.settings` | map of setting |  |
+| `pam.lockout{}.settings` | map of setting | Settings are those of the line that checks for a lock. unlock_time (0: until an administrator unlocks) and fail_interval of pam_faillock are the shorter ones of that line and of the one that counts. |
 | `pam.lockout{}.settings{}.value` | string | Value is the effective value as text. |
 | `pam.lockout{}.settings{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `pam.lockout{}.settings{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
 | `pam.lockout{}.actions` | list of string | Actions are the pam_faillock modes present: preauth, authfail and authsucc on auth lines, and account for an account line. |
-| `pam.lockout{}.enforced` | bool | Enforced is true when the auth stack, evaluated as libpam does, counts a wrong password, denies a locked account even with the right password, and still lets an unlocked account in. |
+| `pam.lockout{}.enforced` | bool | Enforced is true when the auth stack, evaluated as libpam does, counts a wrong password, denies a locked account even with the right password, and still lets an unlocked account in, for every account of the host but root, and no option (admin_group, magic_root, options that differ between the lines) takes the lock away. |
 | `pam.lockout{}.why` | string | Why says what is missing when Enforced is false. |
-| `pam.effective` | map of setting | Effective holds what the stacks amount to. A key is absent when the stacks do not decide it: - su_wheel: "restricted" when the su stack denies a user outside the pam_wheel group who knows root's password; otherwise "not restricted: <why>". "restricted" also when every su found is restricted by its permissions: setuid root, a group of administrators (wheel, sudo, admin, adm), not executable by others. Absent when neither the su stack has a pam_wheel.so nor su is so restricted. - password_hash: the hash pam_unix in the passwd stack uses (md5, sha256, sha512, yescrypt, ...): its last hash option, or else the first ENCRYPT_METHOD of /etc/login.defs, which pam_unix reads. - password_rounds: the last rounds= option of that pam_unix rule, as written. Absent when the rule has none (pam_unix may then take SHA_CRYPT_MAX_ROUNDS from /etc/login.defs, which is not reported). Both are unknown when the passwd stack does not certainly reach pam_unix, or when several pam_unix rules that run disagree on them. |
+| `pam.effective` | map of setting | Effective holds what the stacks amount to. A key is absent when the stacks do not decide it: - su_wheel: "restricted" when the su stack, and the su-l stack of "su -", deny a user outside the pam_wheel group who knows root's password, whatever other modules say of that user; otherwise "not restricted: <why>". Unknown when a module that vmsctl does not know may skip pam_wheel. "restricted" also when every su found is restricted by its permissions: setuid root, a group of administrators (wheel, sudo, admin, adm), not executable by others. Absent when neither stack has a pam_wheel.so nor su is so restricted. - password_hash: the hash pam_unix in the passwd stack uses (md5, sha256, sha512, yescrypt, ...): its last hash option, or else the first ENCRYPT_METHOD of /etc/login.defs, which pam_unix reads. - password_rounds: the last rounds= option of that pam_unix rule, as written. Absent when the rule has none (pam_unix may then take SHA_CRYPT_MAX_ROUNDS from /etc/login.defs, which is not reported). Both are unknown when the passwd stack does not certainly reach pam_unix, or when several pam_unix rules that run disagree on them. |
 | `pam.effective{}.value` | string | Value is the effective value as text. |
 | `pam.effective{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `pam.effective{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
@@ -515,7 +519,7 @@ Nor are variables that "systemctl set-environment" gives to systemd itself.
 | Path | Type | |
 |---|---|---|
 | `sshd.present` | bool | Present is true when an sshd program or its configuration exists. |
-| `sshd.config` | map of setting | Config holds the effective global settings, keyed by lowercase keyword. On a live host the values come from `sshd -T`, so defaults of the installed version are included (explicit=false); otherwise only values set in the files are known. An option of the server's command line (-o, -q, ...) wins over the files, and its source is the file and line that has the option. With -f, the values are those of that file. When several servers are started, a keyword that they do not agree on is not determined (for the ports, addresses, keys and other keywords that tell one server from another, the values of all are listed). |
+| `sshd.config` | map of setting | Config holds the effective global settings, keyed by lowercase keyword. On a live host the values come from `sshd -T`, so defaults of the installed version are included (explicit=false); otherwise only values set in the files are known. An option of the server's command line (-o, -q, ...) wins over the files, and its source is the file and line that has the option. With -f, the values are those of that file. When several servers are started, a keyword that they do not agree on is not determined (for the ports, addresses, keys and other keywords that tell one server from another, the values of all are listed). pamservicename is always there, unless it is not known: OpenSSH before 9.8 takes the name that it is started by. |
 | `sshd.config{}.value` | string | Value is the effective value as text. |
 | `sshd.config{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `sshd.config{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |

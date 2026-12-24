@@ -52,15 +52,16 @@ vmsctl essentials — a short hardening baseline for Linux servers
 
 Accounts lock after repeated login failures (로그인에 여러 번 실패하면 계정이 잠김) — severity high, evaluates an expression.
 
-Checks that the login and (when an SSH server is present) sshd PAM stacks lock an account after at most `max_failures` failed attempts, with pam_faillock or pam_tally2. pam_faillock only locks with an authfail line plus a preauth or authsucc line, and sshd only uses PAM with UsePAM yes, in sshd_config or as an option the server is started with.
+Checks that the login and (when an SSH server is present) sshd PAM stacks lock an account after at most `max_failures` failed attempts, with pam_faillock or pam_tally2. pam_faillock only locks with an authfail line plus a preauth or authsucc line, and sshd only uses PAM with UsePAM yes, in sshd_config or as an option the server is started with; the stack is that of the PAM service it uses (PAMServiceName). The lock must hold for every account of the host but root that has a password: a pam_succeed_if or similar line that skips it for some users, admin_group without even_deny_root, and options that differ between the lines so that they never lock take it away, as magic_root of pam_tally2 does. Failures must count together for at least `min_seconds` (fail_interval), and a lock must last as long (unlock_time, 0 for one that an administrator ends): with less, guessing goes on almost without a pause. Accounts that are not in /etc/passwd are left to their directory (local_users_only).
 
 **Why.** Without a lockout, an attacker can try passwords against an account indefinitely.
 
-**Fix.** Enable pam_faillock (authselect enable-feature with-faillock, or preauth, authfail and account lines on Debian), set `deny = 10` or less in /etc/security/faillock.conf, and keep `UsePAM yes` in sshd_config.
+**Fix.** Enable pam_faillock (authselect enable-feature with-faillock, or preauth, authfail and account lines on Debian), set `deny = 10` or less in /etc/security/faillock.conf, and keep `UsePAM yes` in sshd_config. Keep fail_interval and unlock_time at their defaults (900 and 600 seconds) or longer, use the same options on every pam_faillock line, and add even_deny_root when admin_group is set.
 
 **Parameters.**
 
 - `max_failures` (int, default `10`, lower is stricter): Failed attempts before an account locks
+- `min_seconds` (int, default `120`, higher is stricter): Seconds that failures count together and that a lock lasts
 
 #### `accounts.no-empty-passwords`
 
@@ -178,11 +179,11 @@ Checks that /etc/shadow exists, so hashes are kept out of the world-readable /et
 
 Only members of the wheel group can use su (wheel 그룹 구성원만 su를 쓸 수 있음) — severity high, compares one setting.
 
-Checks that the su PAM stack has a pam_wheel line that denies users outside the wheel group (or the group given with group=), or that su itself is restricted by its permissions (owned by root, group wheel, sudo, admin or adm, setuid, not executable by others). A line with trust or deny, a control that does not deny (optional, sufficient), or a sufficient rule earlier in the stack does not restrict su.
+Checks that the su PAM stack, and that of the service su-l which `su -` uses, have a pam_wheel line that denies users outside the wheel group (or the group given with group=), or that su itself is restricted by its permissions (owned by root, group wheel, sudo, admin or adm, setuid, not executable by others). A line with trust or deny, a control that does not deny (optional, sufficient), a sufficient rule earlier in the stack, or a pam_succeed_if or similar rule that skips the line for some users does not restrict su. runuser is not checked: only root can use it.
 
 **Why.** Without the restriction, any user who learns the root password can become root with su.
 
-**Fix.** Add `auth required pam_wheel.so use_uid` to /etc/pam.d/su, before the common-auth or system-auth include, and add administrators to the wheel group. Or restrict the program to an administrators' group (`chgrp wheel /usr/bin/su && chmod 4750 /usr/bin/su`; on Debian and Ubuntu use the group sudo and `dpkg-statoverride`, so that package updates keep it).
+**Fix.** Add `auth required pam_wheel.so use_uid` to /etc/pam.d/su, before the common-auth or system-auth include and any rule that skips others, and add administrators to the wheel group. Do the same in /etc/pam.d/su-l unless it includes su. Or restrict the program to an administrators' group (`chgrp wheel /usr/bin/su && chmod 4750 /usr/bin/su`; on Debian and Ubuntu use the group sudo and `dpkg-statoverride`, so that package updates keep it).
 
 #### `accounts.uid0-only-root`
 
@@ -216,13 +217,13 @@ Lists PATH assignments in the system-wide and root's startup files that put the 
 
 #### `env.umask-login-defs`
 
-The default umask keeps new files unwritable by group and others (기본 umask가 그룹·기타 사용자의 쓰기를 막음 (login.defs)) — severity medium, compares one setting.
+The default umask keeps new files unwritable by group and others (기본 umask가 그룹·기타 사용자의 쓰기를 막음 (login.defs, PAM)) — severity medium, compares one setting.
 
-Checks that UMASK in /etc/login.defs removes write permission for group and others (022 or stricter). shadow-utils and pam_umask use it for new sessions and home directories. The check reads UMASK only: with `USERGROUPS_ENAB yes` (the default of Debian and Red Hat family systems) users whose primary group is their own private group get group write added to it.
+Checks that the umask a login starts with removes write permission for group and others (022 or stricter). That is UMASK in /etc/login.defs, which shadow-utils and pam_umask use, and what pam_umask sets in the PAM sessions of login, sshd, su and su -l instead of it: its umask= option, or umask= in the GECOS field of an account in /etc/passwd. The most permissive one is shown. A startup file of the shell can still change it, but not for sftp or a command that does not read one (env.umask-startup-files reads those files). With `USERGROUPS_ENAB yes` (the default of Debian and Red Hat family systems) or the usergroups option of pam_umask, users whose primary group is their own private group get group write added to it, which is not counted.
 
 **Why.** A permissive umask makes new files writable by other users.
 
-**Fix.** Set `UMASK 022` (or `027`) in /etc/login.defs.
+**Fix.** Set `UMASK 022` (or `027`) in /etc/login.defs. When the source is a file in /etc/pam.d, remove the umask= option of pam_umask there, or set it to 022 or stricter; when it is /etc/passwd, remove umask= from the GECOS field of the account (`usermod -c`).
 
 #### `files.at-spool`
 
@@ -901,15 +902,16 @@ KISA CII technical vulnerability assessment guide, 2026 edition — Unix servers
 
 Accounts lock after repeated login failures (로그인에 여러 번 실패하면 계정이 잠김) — severity high, evaluates an expression.
 
-Checks that the login and (when an SSH server is present) sshd PAM stacks lock an account after at most `max_failures` failed attempts, with pam_faillock or pam_tally2. pam_faillock only locks with an authfail line plus a preauth or authsucc line, and sshd only uses PAM with UsePAM yes, in sshd_config or as an option the server is started with.
+Checks that the login and (when an SSH server is present) sshd PAM stacks lock an account after at most `max_failures` failed attempts, with pam_faillock or pam_tally2. pam_faillock only locks with an authfail line plus a preauth or authsucc line, and sshd only uses PAM with UsePAM yes, in sshd_config or as an option the server is started with; the stack is that of the PAM service it uses (PAMServiceName). The lock must hold for every account of the host but root that has a password: a pam_succeed_if or similar line that skips it for some users, admin_group without even_deny_root, and options that differ between the lines so that they never lock take it away, as magic_root of pam_tally2 does. Failures must count together for at least `min_seconds` (fail_interval), and a lock must last as long (unlock_time, 0 for one that an administrator ends): with less, guessing goes on almost without a pause. Accounts that are not in /etc/passwd are left to their directory (local_users_only).
 
 **Why.** Without a lockout, an attacker can try passwords against an account indefinitely.
 
-**Fix.** Enable pam_faillock (authselect enable-feature with-faillock, or preauth, authfail and account lines on Debian), set `deny = 10` or less in /etc/security/faillock.conf, and keep `UsePAM yes` in sshd_config.
+**Fix.** Enable pam_faillock (authselect enable-feature with-faillock, or preauth, authfail and account lines on Debian), set `deny = 10` or less in /etc/security/faillock.conf, and keep `UsePAM yes` in sshd_config. Keep fail_interval and unlock_time at their defaults (900 and 600 seconds) or longer, use the same options on every pam_faillock line, and add even_deny_root when admin_group is set.
 
 **Parameters.**
 
 - `max_failures` (int, default `10`, lower is stricter): Failed attempts before an account locks
+- `min_seconds` (int, default `120`, higher is stricter): Seconds that failures count together and that a lock lasts
 
 #### `accounts.passwd-no-hashes`
 
@@ -1099,11 +1101,11 @@ Checks that /etc/shadow exists, so hashes are kept out of the world-readable /et
 
 Only members of the wheel group can use su (wheel 그룹 구성원만 su를 쓸 수 있음) — severity high, compares one setting.
 
-Checks that the su PAM stack has a pam_wheel line that denies users outside the wheel group (or the group given with group=), or that su itself is restricted by its permissions (owned by root, group wheel, sudo, admin or adm, setuid, not executable by others). A line with trust or deny, a control that does not deny (optional, sufficient), or a sufficient rule earlier in the stack does not restrict su.
+Checks that the su PAM stack, and that of the service su-l which `su -` uses, have a pam_wheel line that denies users outside the wheel group (or the group given with group=), or that su itself is restricted by its permissions (owned by root, group wheel, sudo, admin or adm, setuid, not executable by others). A line with trust or deny, a control that does not deny (optional, sufficient), a sufficient rule earlier in the stack, or a pam_succeed_if or similar rule that skips the line for some users does not restrict su. runuser is not checked: only root can use it.
 
 **Why.** Without the restriction, any user who learns the root password can become root with su.
 
-**Fix.** Add `auth required pam_wheel.so use_uid` to /etc/pam.d/su, before the common-auth or system-auth include, and add administrators to the wheel group. Or restrict the program to an administrators' group (`chgrp wheel /usr/bin/su && chmod 4750 /usr/bin/su`; on Debian and Ubuntu use the group sudo and `dpkg-statoverride`, so that package updates keep it).
+**Fix.** Add `auth required pam_wheel.so use_uid` to /etc/pam.d/su, before the common-auth or system-auth include and any rule that skips others, and add administrators to the wheel group. Do the same in /etc/pam.d/su-l unless it includes su. Or restrict the program to an administrators' group (`chgrp wheel /usr/bin/su && chmod 4750 /usr/bin/su`; on Debian and Ubuntu use the group sudo and `dpkg-statoverride`, so that package updates keep it).
 
 #### `accounts.system-account-shells`
 
@@ -1151,13 +1153,13 @@ Lists PATH assignments in the system-wide and root's startup files that put the 
 
 #### `env.umask-login-defs`
 
-The default umask keeps new files unwritable by group and others (기본 umask가 그룹·기타 사용자의 쓰기를 막음 (login.defs)) — severity medium, compares one setting.
+The default umask keeps new files unwritable by group and others (기본 umask가 그룹·기타 사용자의 쓰기를 막음 (login.defs, PAM)) — severity medium, compares one setting.
 
-Checks that UMASK in /etc/login.defs removes write permission for group and others (022 or stricter). shadow-utils and pam_umask use it for new sessions and home directories. The check reads UMASK only: with `USERGROUPS_ENAB yes` (the default of Debian and Red Hat family systems) users whose primary group is their own private group get group write added to it.
+Checks that the umask a login starts with removes write permission for group and others (022 or stricter). That is UMASK in /etc/login.defs, which shadow-utils and pam_umask use, and what pam_umask sets in the PAM sessions of login, sshd, su and su -l instead of it: its umask= option, or umask= in the GECOS field of an account in /etc/passwd. The most permissive one is shown. A startup file of the shell can still change it, but not for sftp or a command that does not read one (env.umask-startup-files reads those files). With `USERGROUPS_ENAB yes` (the default of Debian and Red Hat family systems) or the usergroups option of pam_umask, users whose primary group is their own private group get group write added to it, which is not counted.
 
 **Why.** A permissive umask makes new files writable by other users.
 
-**Fix.** Set `UMASK 022` (or `027`) in /etc/login.defs.
+**Fix.** Set `UMASK 022` (or `027`) in /etc/login.defs. When the source is a file in /etc/pam.d, remove the umask= option of pam_umask there, or set it to 022 or stricter; when it is /etc/passwd, remove umask= from the GECOS field of the account (`usermod -c`).
 
 #### `env.umask-startup-files`
 

@@ -37,7 +37,9 @@ type SSHD struct {
 	// that has the option. With -f, the values are those of that file. When
 	// several servers are started, a keyword that they do not agree on is not
 	// determined (for the ports, addresses, keys and other keywords that tell
-	// one server from another, the values of all are listed).
+	// one server from another, the values of all are listed). pamservicename
+	// is always there, unless it is not known: OpenSSH before 9.8 takes the
+	// name that it is started by.
 	Config map[string]facts.Setting `json:"config"`
 	// Match lists the Match blocks, whose settings override the global ones,
 	// and the options of the command line, for matching connections.
@@ -219,7 +221,19 @@ func (r *sshdReader) config(ctx context.Context, server sshdServer) (c sshdServe
 	}
 	o := server.options
 	separate = separate && (name != sshdConfig || o.kbd != nil || o.challenge != nil)
-	return sshdServerConfig{name: server.name, config: o.withOptions(config, p, separate), unknown: o.unknown}, ""
+	c = sshdServerConfig{name: server.name, config: o.withOptions(config, p, separate), unknown: maps.Clone(o.unknown)}
+	if _, set := c.config[sshdPAMService]; !set && c.unknown[sshdPAMService] == "" {
+		_, has := r.effective[sshdPAMService]
+		if service, err := server.pamService(r.h.FS, r.effective != nil && tested && !has); err == nil {
+			c.config[sshdPAMService] = service
+		} else {
+			if c.unknown == nil {
+				c.unknown = map[string]string{}
+			}
+			c.unknown[sshdPAMService] = err.Error()
+		}
+	}
+	return c, ""
 }
 
 // testedFile parses the file that sshd -T reads, for a server with another
@@ -326,6 +340,8 @@ func mergeSSHDConfigs(servers []sshdServerConfig) (config map[string]facts.Setti
 const (
 	sshdKbd       = "kbdinteractiveauthentication"
 	sshdChallenge = "challengeresponseauthentication"
+	// sshdPAMService names the PAM service, from OpenSSH 9.8 on.
+	sshdPAMService = "pamservicename"
 )
 
 // sshdAliases are keywords with two names; sshd -T prints the one here.

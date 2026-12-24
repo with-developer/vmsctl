@@ -1,5 +1,5 @@
 id: accounts.lockout-threshold
-version: 2
+version: 3
 title: Accounts lock after repeated login failures
 title_ko: 로그인에 여러 번 실패하면 계정이 잠김
 severity: high
@@ -7,72 +7,111 @@ description: >-
   Checks that the login and (when an SSH server is present) sshd PAM stacks lock an account
   after at most `max_failures` failed attempts, with pam_faillock or pam_tally2. pam_faillock
   only locks with an authfail line plus a preauth or authsucc line, and sshd only uses PAM with
-  UsePAM yes, in sshd_config or as an option the server is started with.
+  UsePAM yes, in sshd_config or as an option the server is started with; the stack is that of the PAM
+  service it uses (PAMServiceName). The lock must hold for every account of the host but root that has a password: a
+  pam_succeed_if or similar line that skips it for some users, admin_group without even_deny_root, and
+  options that differ between the lines so that they never lock take it away, as magic_root of pam_tally2
+  does. Failures must count together for at least `min_seconds`
+  (fail_interval), and a lock must last as long (unlock_time, 0 for one that an administrator ends): with
+  less, guessing goes on almost without a pause. Accounts that are not in /etc/passwd are left to their
+  directory (local_users_only).
 description_ko: >-
   login과 (SSH 서버가 있으면) sshd의 PAM 스택이 pam_faillock이나 pam_tally2로 로그인 실패 `max_failures`번 이내에 계정을
   잠그는지 확인합니다. pam_faillock은 authfail 줄과 함께 preauth나 authsucc 줄이 있어야 잠그고, sshd는 UsePAM이 yes일 때만(sshd_config나
-  서버를 시작할 때 넘기는 옵션으로 정합니다) PAM을 사용합니다.
+  서버를 시작할 때 넘기는 옵션으로 정합니다) PAM을 사용합니다. sshd는 서버가 실제로 쓰는 PAM 서비스(PAMServiceName)의 스택을 봅니다. root를 뺀, 비밀번호가 있는 모든 계정이 잠겨야
+  합니다. 일부 사용자에게 잠금을 건너뛰게 하는 pam_succeed_if 같은 줄, even_deny_root 없는 admin_group, 줄마다 옵션이 달라 결코 잠기지 않는 설정, pam_tally2의
+  magic_root는 잠금을 없앱니다. 실패 횟수는 `min_seconds`초 이상 함께 세어야 하고(fail_interval), 잠금도 그만큼 유지되어야 합니다(unlock_time, 0이면 관리자가 풀 때까지).
+  이보다 짧으면 거의 쉬지 않고 계속 추측할 수 있습니다. /etc/passwd에 없는 계정의 잠금은 해당 디렉터리 서비스에 맡깁니다(local_users_only).
 rationale: Without a lockout, an attacker can try passwords against an account indefinitely.
 rationale_ko: >-
   잠금이 없으면 공격자가 한 계정에 대해 비밀번호를 끝없이 시도할 수 있습니다.
 remediation: >-
   Enable pam_faillock (authselect enable-feature with-faillock, or preauth, authfail and
   account lines on Debian), set `deny = 10` or less in /etc/security/faillock.conf, and keep
-  `UsePAM yes` in sshd_config.
+  `UsePAM yes` in sshd_config. Keep fail_interval and unlock_time at their defaults (900 and 600 seconds) or
+  longer, use the same options on every pam_faillock line, and add even_deny_root when admin_group is set.
 remediation_ko: >-
   pam_faillock을 켜고(`authselect enable-feature with-faillock`, Debian에서는 preauth, authfail, account
-  줄 추가), /etc/security/faillock.conf에 `deny = 10` 이하를 설정하고, sshd_config에는 `UsePAM yes`를 유지하세요.
+  줄 추가), /etc/security/faillock.conf에 `deny = 10` 이하를 설정하고, sshd_config에는 `UsePAM yes`를 유지하세요. fail_interval과 unlock_time은
+  기본값(900초, 600초) 이상으로 두고, 모든 pam_faillock 줄에 같은 옵션을 쓰며, admin_group을 설정했으면 even_deny_root도 추가하세요.
 params:
   max_failures: {type: int, default: 10, stricter: lower, description: Failed attempts before an account locks}
+  min_seconds: {type: int, default: 120, stricter: higher, description: Seconds that failures count together and that a lock lasts}
 expect: >-
   pam.lockout.login.enforced && pam.lockout.login.why == "" &&
   int(pam.lockout.login.settings.deny.value) >= 1 &&
   int(pam.lockout.login.settings.deny.value) <= params.max_failures &&
+  (pam.lockout.login.module != "pam_faillock.so" || int(pam.lockout.login.settings.fail_interval.value) >= params.min_seconds) &&
+  (int(pam.lockout.login.settings.unlock_time.value) == 0 || int(pam.lockout.login.settings.unlock_time.value) >= params.min_seconds) &&
   (!sshd.present ||
    (sshd.config.usepam.value == "yes" &&
     pam.lockout.sshd.enforced && pam.lockout.sshd.why == "" &&
     int(pam.lockout.sshd.settings.deny.value) >= 1 &&
-    int(pam.lockout.sshd.settings.deny.value) <= params.max_failures))
+    int(pam.lockout.sshd.settings.deny.value) <= params.max_failures &&
+    (pam.lockout.sshd.module != "pam_faillock.so" || int(pam.lockout.sshd.settings.fail_interval.value) >= params.min_seconds) &&
+    (int(pam.lockout.sshd.settings.unlock_time.value) == 0 || int(pam.lockout.sshd.settings.unlock_time.value) >= params.min_seconds)))
 tests:
   - name: faillock on both stacks
     facts:
       sshd: {present: true, config: {usepam: {value: "yes"}}}
-      pam: {lockout: {login: {module: pam_faillock.so, enforced: true, actions: [preauth, authfail], settings: {deny: {value: "5", explicit: true}}}, sshd: {module: pam_faillock.so, enforced: true, actions: [preauth, authfail], settings: {deny: {value: "3", source: "default (faillock.conf(5))"}}}}}
+      pam: {lockout: {login: {module: pam_faillock.so, enforced: true, actions: [preauth, authfail], settings: {deny: {value: "5", explicit: true}, fail_interval: {value: "900"}, unlock_time: {value: "600"}}}, sshd: {module: pam_faillock.so, enforced: true, actions: [preauth, authfail], settings: {deny: {value: "3", source: "default (faillock.conf(5))"}, fail_interval: {value: "900"}, unlock_time: {value: "600"}}}}}
     want: PASS
   - name: no SSH server, login stack locks
     facts:
       sshd: {present: false}
-      pam: {lockout: {login: {module: pam_tally2.so, enforced: true, settings: {deny: {value: "10", explicit: true}}}, sshd: {settings: {}}}}
+      pam: {lockout: {login: {module: pam_tally2.so, enforced: true, settings: {deny: {value: "10", explicit: true}, unlock_time: {value: "0"}}}, sshd: {settings: {}}}}
     want: PASS
   - name: preauth only never counts failures
     facts:
       sshd: {present: false}
-      pam: {lockout: {login: {module: pam_faillock.so, enforced: false, why: "no pam_faillock line counts a failed login", actions: [preauth], settings: {deny: {value: "5"}}}, sshd: {settings: {}}}}
+      pam: {lockout: {login: {module: pam_faillock.so, enforced: false, why: "no pam_faillock line counts a failed login", actions: [preauth], settings: {deny: {value: "5"}, fail_interval: {value: "900"}, unlock_time: {value: "600"}}}, sshd: {settings: {}}}}
     want: FAIL
   - name: sshd stack does not lock
     facts:
       sshd: {present: true, config: {usepam: {value: "yes"}}}
-      pam: {lockout: {login: {module: pam_faillock.so, enforced: true, settings: {deny: {value: "5"}}}, sshd: {settings: {}}}}
+      pam: {lockout: {login: {module: pam_faillock.so, enforced: true, settings: {deny: {value: "5"}, fail_interval: {value: "900"}, unlock_time: {value: "600"}}}, sshd: {settings: {}}}}
     want: FAIL
   - name: sshd does not use PAM
     facts:
       sshd: {present: true, config: {usepam: {value: "no"}}}
-      pam: {lockout: {login: {module: pam_faillock.so, enforced: true, settings: {deny: {value: "5"}}}, sshd: {module: pam_faillock.so, enforced: true, settings: {deny: {value: "5"}}}}}
+      pam: {lockout: {login: {module: pam_faillock.so, enforced: true, settings: {deny: {value: "5"}, fail_interval: {value: "900"}, unlock_time: {value: "600"}}}, sshd: {module: pam_faillock.so, enforced: true, settings: {deny: {value: "5"}, fail_interval: {value: "900"}, unlock_time: {value: "600"}}}}}
     want: FAIL
   - name: tally2 without deny never locks
     facts:
       sshd: {present: false}
-      pam: {lockout: {login: {module: pam_tally2.so, enforced: true, settings: {deny: {value: "0", source: "default (pam_tally2(8): no lockout)"}}}, sshd: {settings: {}}}}
+      pam: {lockout: {login: {module: pam_tally2.so, enforced: true, settings: {deny: {value: "0", source: "default (pam_tally2(8): no lockout)"}, unlock_time: {value: "0"}}}, sshd: {settings: {}}}}
     want: FAIL
   - name: too many attempts allowed
     facts:
       sshd: {present: false}
-      pam: {lockout: {login: {module: pam_faillock.so, enforced: true, settings: {deny: {value: "20"}}}, sshd: {settings: {}}}}
+      pam: {lockout: {login: {module: pam_faillock.so, enforced: true, settings: {deny: {value: "20"}, fail_interval: {value: "900"}, unlock_time: {value: "600"}}}, sshd: {settings: {}}}}
     want: FAIL
+  - name: failures are forgotten after a second
+    facts:
+      sshd: {present: false}
+      pam: {lockout: {login: {module: pam_faillock.so, enforced: true, settings: {deny: {value: "5"}, fail_interval: {value: "1", explicit: true}, unlock_time: {value: "600"}}}, sshd: {settings: {}}}}
+    want: FAIL
+  - name: a lock lasts a second
+    facts:
+      sshd: {present: false}
+      pam: {lockout: {login: {module: pam_faillock.so, enforced: true, settings: {deny: {value: "5"}, fail_interval: {value: "900"}, unlock_time: {value: "1", explicit: true}}}, sshd: {settings: {}}}}
+    want: FAIL
+  - name: some accounts are never locked
+    facts:
+      sshd: {present: false}
+      pam: {lockout: {login: {module: pam_faillock.so, enforced: false, why: "members of the group users are never locked", settings: {deny: {value: "5"}, fail_interval: {value: "900"}, unlock_time: {value: "0"}}}, sshd: {settings: {}}}}
+    want: FAIL
+  - name: the PAM service of sshd is not known
+    input: incomplete
+    incomplete: [sshd]
+    facts:
+      sshd: {present: true, config: {usepam: {value: "yes"}}}
+      pam: {lockout: {login: {module: pam_faillock.so, enforced: true, settings: {deny: {value: "5"}, fail_interval: {value: "900"}, unlock_time: {value: "600"}}}, sshd: {module: pam_faillock.so, enforced: true, settings: {deny: {value: "5"}, fail_interval: {value: "900"}, unlock_time: {value: "600"}}}}}
+    want: ERROR
   - name: PAM incomplete
     input: incomplete
     incomplete: [pam]
     facts:
       sshd: {present: false}
-      pam: {lockout: {login: {module: pam_faillock.so, enforced: true, settings: {deny: {value: "5"}}}, sshd: {settings: {}}}}
+      pam: {lockout: {login: {module: pam_faillock.so, enforced: true, settings: {deny: {value: "5"}, fail_interval: {value: "900"}, unlock_time: {value: "600"}}}, sshd: {settings: {}}}}
     want: ERROR
