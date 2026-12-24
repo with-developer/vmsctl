@@ -725,11 +725,11 @@ Checks the kernel parameter net.ipv4.icmp_echo_ignore_broadcasts (1: do not answ
 
 ICMP redirects are neither accepted nor sent (ICMP 리다이렉트를 받지도 보내지도 않음) — severity medium, evaluates an expression.
 
-Checks net.ipv4.conf.all.accept_redirects, net.ipv4.conf.default.accept_redirects, net.ipv4.conf.all.send_redirects and net.ipv4.conf.default.send_redirects, which must all be 0. On a running host the values are what the kernel reports; for a mounted root they are what the files of sysctl.d(5) set at boot, and one they do not set cannot be judged. The interfaces that exist are not looked at one by one: "default" covers the ones that appear later, and "all" the setting of every interface for accepting redirects.
+Checks net.ipv4.conf.all.accept_redirects, net.ipv4.conf.default.accept_redirects, net.ipv4.conf.all.send_redirects and net.ipv4.conf.default.send_redirects, which must all be 0, and that no network interface accepts or sends redirects on its own. "all" does not cover the interfaces: the kernel sends redirects where "all" or the interface has it on, and accepts them where either has (on an interface that forwards, where both have). "default" covers only interfaces that have no address yet. On a running host the values are what the kernel reports, for every interface but the loopback one, where no redirect arrives from a network. For a mounted root they are what the files of sysctl.d(5) set at boot: one of the four that they do not set cannot be judged, a line that turns redirects on for an interface by name fails, and one that does so with a wildcard (net.ipv4.conf.*.send_redirects = 1) cannot be judged, because not every version of the tools applies it.
 
 **Why.** A forged redirect changes the routes of a host, and a host that sends redirects tells others about its network.
 
-**Fix.** Set the four parameters to 0 in a file of /etc/sysctl.d and apply them with `sysctl --system`.
+**Fix.** Set the four parameters to 0 in a file of /etc/sysctl.d and apply them with `sysctl --system`. Interfaces that already have an address keep their own value, so turn it off there too, as root: `for i in /proc/sys/net/ipv4/conf/*; do echo 0 > "$i/accept_redirects"; echo 0 > "$i/send_redirects"; done`. After a restart the interfaces take the value of "default". Remove any line that turns redirects on for an interface (net.ipv4.conf.eth0.send_redirects = 1) from the files of sysctl.d.
 
 #### `sysctl.kptr-restrict`
 
