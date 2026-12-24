@@ -11,7 +11,8 @@ import (
 )
 
 // fixtureFS loads testdata/<name> (files captured from a real distribution)
-// into a MemFS, every file 0644 root:root; symbolic links stay links.
+// into a MemFS, every file 0644 root:root, except the init scripts that are
+// executable; symbolic links stay links.
 func fixtureFS(t *testing.T, name string) *hostfs.MemFS {
 	t.Helper()
 	m := hostfs.NewMemFS()
@@ -33,7 +34,11 @@ func fixtureFS(t *testing.T, name string) *hostfs.MemFS {
 		if err != nil {
 			return err
 		}
-		m.AddFile(target, string(data), 0o644, 0, 0)
+		mode := uint32(0o644)
+		if fi, err := d.Info(); err == nil && fi.Mode()&0o111 != 0 && filepath.Base(filepath.Dir(p)) == "init.d" {
+			mode = 0o755
+		}
+		m.AddFile(target, string(data), mode, 0, 0)
 		return nil
 	})
 	if err != nil {

@@ -44,10 +44,12 @@ type unitSettings struct {
 	accept    bool              // a socket's Accept=
 	activates string            // the unit a socket, timer or path unit names
 	ownTree   map[string]string // the lines that may give the service another /etc, by setting
-	wants     []string          // the units that Wants= and Upholds= name
-	requires  []string          // the units that Requires= and BindsTo= name
-	after     []string          // the units that After= names
-	before    []string          // the units that Before= names
+	// ownFiles has a setting that may give the service other files than those of the target, in any place.
+	ownFiles map[string]bool
+	wants    []string // the units that Wants= and Upholds= name
+	requires []string // the units that Requires= and BindsTo= name
+	after    []string // the units that After= names
+	before   []string // the units that Before= names
 	// conditions are the Condition*=, Assert*= and ExecCondition= lines, the empty ones that take back others too.
 	conditions []updateUnitLine
 	problems   []string // what could not be read
@@ -217,12 +219,10 @@ func (u *unitFiles) load(name string) *unitSettings {
 	}
 	s := &unitSettings{}
 	u.loaded[name] = s
-	file := u.file(name)
-	if file == "" {
-		return s
+	// systemd can make the unit of an init script, which has no file here. Its drop-ins count.
+	if file := u.file(name); file != "" {
+		u.parse(s, file)
 	}
-	u.parse(s, file)
-
 	names := dropinNames(name)
 	for _, alias := range slices.Sorted(mapsKeys(u.aliasOf)) {
 		if alias != name && u.canonical(alias) == name {
@@ -331,7 +331,11 @@ func (u *unitFiles) parse(s *unitSettings, file string) {
 		case "Service.RootDirectory", "Service.RootImage", "Service.ExtensionImages", "Service.ExtensionDirectories",
 			"Service.BindPaths", "Service.BindReadOnlyPaths", "Service.TemporaryFileSystem", "Service.MountImages":
 			if s.ownTree == nil {
-				s.ownTree = map[string]string{}
+				s.ownTree, s.ownFiles = map[string]string{}, map[string]bool{}
+			}
+			// Only what can bring files. The two kinds of BindPaths= are one list.
+			if key := strings.Replace(l.key, "ReadOnly", "", 1); key != "TemporaryFileSystem" {
+				s.ownFiles[key] = l.value != "" && (key != "RootDirectory" || l.value != "/")
 			}
 			switch {
 			case l.value == "":

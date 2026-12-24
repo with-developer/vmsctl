@@ -56,6 +56,11 @@ func (otherSSHCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fa
 	o := &OtherSSH{Servers: []SSHServer{}}
 	s := sshdDaemon.starts(ctx, h)
 	problems := slices.Clone(s.unread)
+	for name, why := range s.unsure {
+		if slices.ContainsFunc(otherSSHDaemons, func(d daemon[struct{}]) bool { return d.named(name) }) {
+			problems = append(problems, why)
+		}
+	}
 	seen := map[string]bool{}
 	activated := map[string]bool{} // the names of the services that sockets start
 	for _, l := range s.initLines {
@@ -125,19 +130,12 @@ func (d *daemon[O]) startedBy(s *daemonStarts[sshdOptions], st StartedService) b
 	named := st.Service == d.name || slices.Contains(d.services, st.Service)
 	switch st.Kind {
 	case "unit", "active":
-		if named {
-			// A removed package leaves its link, to nothing.
-			_, err := fsys.Stat(s.units.file(st.Name))
-			return !hostfs.IsMissing(err)
-		}
-		return slices.ContainsFunc(s.units.commands(s.units.service(st.Name)), func(c startCommand) bool {
+		return named || slices.ContainsFunc(s.units.commands(s.units.service(st.Name)), func(c startCommand) bool {
 			multi := path.Base(c.program) == d.name+"multi" && len(c.args) > 0 && path.Base(c.args[0].text) == d.name
 			return multi || d.program(fsys, c.program) != "" || d.mentionedIn(fsys, c)
 		})
 	case "sysv":
-		// dpkg takes the right to run from the script of a removed package.
-		fi, err := fsys.Stat(initScript(fsys, st.Service))
-		return named && (err != nil || fi.Mode&0o111 != 0)
+		return named
 	case "openrc":
 		text, _ := fsys.ReadFile(s.openrc[st.Name].script)
 		return named || d.program(fsys, st.Program) != "" || d.namedIn(fsys, text)

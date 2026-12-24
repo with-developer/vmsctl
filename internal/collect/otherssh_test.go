@@ -124,7 +124,8 @@ func TestOtherSSHServers(t *testing.T) {
 			start(m, "dropbear.service")
 		}, false, manual, "dropbear: "},
 		"dropbear, removed": {func(m *hostfs.MemFS) { // what dpkg leaves
-			m.AddFile("/usr/sbin/dropbear", "x", 0o755, 0, 0).AddFile("/etc/init.d/dropbear", "", 0o644, 0, 0).AddSymlink("/etc/rc2.d/S01dropbear", "../init.d/dropbear")
+			m.AddFile("/usr/sbin/dropbear", "x", 0o755, 0, 0).AddFile("/etc/init.d/dropbear", "", 0o644, 0, 0).AddSymlink("/etc/rc2.d/S01dropbear", "../init.d/dropbear").
+				AddFile("/lib/systemd/system/apt-daily.timer", "", 0o644, 0, 0)
 			start(m, "dropbear.service")
 		}, false, none, ""},
 		"dropbear, removed, without systemd": {func(m *hostfs.MemFS) {

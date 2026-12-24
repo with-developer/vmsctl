@@ -55,7 +55,9 @@ type daemonStarts[O any] struct {
 	// may be a server that was not seen.
 	problems []string
 	// unread are the problems of reading the services themselves.
-	unread   []string
+	unread []string
+	// unsure are units that may start and have no file, see serviceReader.unsureUnits.
+	unsure   map[string]string
 	services *Services
 	units    *unitFiles
 	// openrc are the services of OpenRC, initLines the lines of /etc/inittab.
@@ -81,13 +83,21 @@ func (d *daemon[O]) starts(ctx context.Context, h *hostfs.Host) *daemonStarts[O]
 	if err != nil {
 		out.unread = append(out.unread, err.Error())
 	}
-	out.problems = slices.Clone(out.unread)
+	out.problems, out.unsure = slices.Clone(out.unread), r.unsureUnits
+	for name, why := range r.unsureUnits {
+		if d.named(name) {
+			out.problems = append(out.problems, why)
+		}
+	}
 	seen := map[string]bool{}
 	for _, st := range services.Started {
 		switch st.Kind {
 		case "unit", "active":
 			unit := out.units.service(st.Name)
 			out.problems = append(out.problems, out.units.load(st.Name).problems...)
+			if r.madeUnits[st.Name] && len(out.units.load(unit).exec) == 0 {
+				continue // its init script is there too
+			}
 			if seen[unit] || !strings.HasSuffix(unit, ".service") || out.masked(unit) {
 				continue
 			}
@@ -153,6 +163,12 @@ func (d *daemon[O]) starts(ctx context.Context, h *hostfs.Host) *daemonStarts[O]
 	slices.Sort(out.problems)
 	out.problems = slices.Compact(out.problems)
 	return out
+}
+
+// named reports whether a unit has the name of this daemon.
+func (d *daemon[O]) named(unit string) bool {
+	service := serviceName(unit)
+	return service == d.name || slices.Contains(d.services, service)
 }
 
 // program returns the path of the server when a program is this daemon, also
