@@ -449,7 +449,7 @@ Lists accounts with a login shell whose home directory is owned by another accou
 
 Users' startup files belong to them and others cannot change them (사용자 시작 파일은 본인·root 소유, 다른 사용자 쓰기 금지) — severity high, lists what violates it.
 
-Lists accounts whose shell startup files (.profile, .bashrc, .bash_profile, ...) are owned by someone other than the account or root, are writable by group or others, or are symbolic links to missing files.
+Lists accounts whose shell startup files (.profile, .bashrc, .bash_profile, ...) are owned by someone other than the account or root, are writable by group or others, or are symbolic links to missing files. The files that the .bashrc of a distribution reads count too: .bash_aliases (Debian, Ubuntu), and .bashrc.d with the files in it (RHEL 9 and later).
 
 **Why.** A startup file runs whenever its user logs in; whoever can change it runs commands as that user.
 
@@ -1495,7 +1495,7 @@ Lists accounts with a login shell whose home directory is owned by another accou
 
 Users' startup files belong to them and others cannot change them (사용자 시작 파일은 본인·root 소유, 다른 사용자 쓰기 금지) — severity high, lists what violates it.
 
-Lists accounts whose shell startup files (.profile, .bashrc, .bash_profile, ...) are owned by someone other than the account or root, are writable by group or others, or are symbolic links to missing files.
+Lists accounts whose shell startup files (.profile, .bashrc, .bash_profile, ...) are owned by someone other than the account or root, are writable by group or others, or are symbolic links to missing files. The files that the .bashrc of a distribution reads count too: .bash_aliases (Debian, Ubuntu), and .bashrc.d with the files in it (RHEL 9 and later).
 
 **Why.** A startup file runs whenever its user logs in; whoever can change it runs commands as that user.
 

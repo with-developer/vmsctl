@@ -211,7 +211,7 @@ Homes are the `homes` facts: the home directory of every account in
 | `homes.accounts[].exists` | bool | Exists is false when nothing is at Path (or Path is empty). |
 | `homes.accounts[].owner_uid` | int | Owner and Mode describe Path (following a symbolic link) when it exists. |
 | `homes.accounts[].mode` | string | octal, e.g. "0750" |
-| `homes.accounts[].startup_files` | list of object | StartupFiles are the shell startup files present in the directory. |
+| `homes.accounts[].startup_files` | list of object | StartupFiles are the shell startup files present in the directory, those that the stock ones read in turn (.bash_aliases on Debian and Ubuntu, .bashrc.d/* on RHEL 9 and later), and the directory .bashrc.d itself. |
 | `homes.accounts[].startup_files[].path` | string |  |
 | `homes.accounts[].startup_files[].uid` | int |  |
 | `homes.accounts[].startup_files[].mode` | string |  |

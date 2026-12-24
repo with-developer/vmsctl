@@ -32,7 +32,9 @@ type Home struct {
 	// Owner and Mode describe Path (following a symbolic link) when it exists.
 	OwnerUID int64  `json:"owner_uid"`
 	Mode     string `json:"mode"` // octal, e.g. "0750"
-	// StartupFiles are the shell startup files present in the directory.
+	// StartupFiles are the shell startup files present in the directory, those
+	// that the stock ones read in turn (.bash_aliases on Debian and Ubuntu,
+	// .bashrc.d/* on RHEL 9 and later), and the directory .bashrc.d itself.
 	StartupFiles []HomeFile `json:"startup_files"`
 }
 
@@ -47,17 +49,26 @@ type HomeFile struct {
 	Dangling bool `json:"dangling"`
 }
 
-// startupFiles are the per-user shell and session startup files.
+// startupFiles are the per-user shell and session startup files, with the one
+// that the .bashrc of Debian and Ubuntu reads.
 var startupFiles = []string{
+	".bash_aliases",
 	".profile", ".bash_profile", ".bash_login", ".bashrc", ".bash_logout",
 	".cshrc", ".login", ".logout", ".kshrc", ".zshenv", ".zprofile", ".zshrc", ".zlogin",
 	".exrc", ".xinitrc", ".xsession", ".zlogout", ".xprofile", ".tcshrc", ".pam_environment", ".ssh/rc",
 }
 
+// startupDir is the directory whose files the .bashrc of RHEL 9 and later reads
+// (~/.bashrc.d/*); maxStartupDir is how many of them are looked at.
+const (
+	startupDir    = ".bashrc.d"
+	maxStartupDir = 1000
+)
+
 type homesCollector struct{}
 
 func (homesCollector) Name() string          { return "homes" }
-func (homesCollector) Version() int          { return 1 }
+func (homesCollector) Version() int          { return 2 }
 func (homesCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (homesCollector) Type() reflect.Type    { return reflect.TypeFor[Homes]() }
 
@@ -126,10 +137,9 @@ func observeHome(fsys hostfs.FS, home *Home) error {
 		return nil
 	}
 	var problems []error // a file that cannot be looked at does not hide the others
-	for _, name := range startupFiles {
-		file := path.Join(p, name)
+	look := func(file string, counts func(hostfs.FileInfo) bool) bool {
 		if pointsToNull(fsys, file) {
-			continue // a blanked file: nothing runs
+			return false // a blanked file: nothing runs
 		}
 		f, err := fsys.Stat(file)
 		switch {
@@ -137,12 +147,40 @@ func observeHome(fsys hostfs.FS, home *Home) error {
 			if _, ok := hostfs.DanglingLink(fsys, file); ok {
 				home.StartupFiles = append(home.StartupFiles, HomeFile{Path: file, Dangling: true})
 			}
-			continue
+			return false
 		case err != nil:
 			problems = append(problems, err)
-			continue
+			return false
+		case !counts(f):
+			return false
 		}
 		home.StartupFiles = append(home.StartupFiles, HomeFile{Path: file, UID: f.UID, Mode: fmt.Sprintf("%04o", f.Perm())})
+		return true
+	}
+	for _, name := range startupFiles {
+		look(path.Join(p, name), func(hostfs.FileInfo) bool { return true })
+	}
+	// Whoever can write the directory can add a file to it, so it counts too.
+	// .bashrc reads the regular files that "*" gives: none that starts with a dot.
+	dir := path.Join(p, startupDir)
+	if !look(dir, hostfs.FileInfo.IsDir) {
+		return errors.Join(problems...)
+	}
+	entries, err := fsys.ReadDir(dir)
+	if err != nil {
+		return errors.Join(append(problems, err)...)
+	}
+	n := 0
+	for _, e := range entries {
+		name := path.Base(e.Path)
+		if name[0] == '.' {
+			continue
+		}
+		if n++; n > maxStartupDir {
+			problems = append(problems, fmt.Errorf("%s: more than %d files", dir, maxStartupDir))
+			break
+		}
+		look(path.Join(dir, name), hostfs.FileInfo.IsRegular)
 	}
 	return errors.Join(problems...)
 }

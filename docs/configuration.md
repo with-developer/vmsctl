@@ -85,7 +85,7 @@ reported as `WAIVED` with the reason, and keeps its original status and evidence
 | `revision` | Control waivers only, required: the profile revision the waiver was written for |
 | `profile` | Control waivers only: the profile of the control, required when several scanned profiles (`-p` repeated) have a control with this ID. A waiver that names a profile the scan does not use (an agent's job for another profile, say) is checked against that profile and not applied, so one file can hold the control waivers of every profile; one for a pack's profile is checked when a pack is loaded |
 | `digest` | Control waivers of a [policy pack](packs.md)'s profile only, required: the digest of the profile the waiver was written for (a pack author can change what a control maps without changing the revision); the validation error and the result give it |
-| `hosts` | Hostname globs such as `web-*`; the waiver applies to every host when omitted |
+| `hosts` | Hostname globs such as `web-*`; the waiver applies to every host when `hosts` is left out or is an empty list (`hosts: []`) |
 | `errors` | Check waivers only: `true` to also accept `ERROR`: a deliberate decision that the check cannot run there |
 
 - A waiver changes `FAIL` and `MANUAL` results, and `ERROR` only with `errors: true`. `PASS`
@@ -133,7 +133,7 @@ Read both from a scan's JSON result (`vmsctl scan --format json`): `checks[].dig
 | `at` | Required. The day of the verdict, `YYYY-MM-DD` |
 | `expires` | Required. The last day it applies, `YYYY-MM-DD` (UTC) |
 | `reason` | Required. What you checked and why the verdict holds |
-| `hosts` | Hostname globs such as `web-*`; every host when omitted |
+| `hosts` | Hostname globs such as `web-*`; every host when left out or an empty list (`hosts: []`) |
 
 - An attestation applies to `MANUAL` results only. If the check is `ERROR`, `FAIL` or `PASS`, it
   is not applied.

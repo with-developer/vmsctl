@@ -1,4 +1,4 @@
-<!-- translated from docs/stig.md @ dc38488 -->
+<!-- translated from docs/stig.md @ 78cb11a -->
 # DISA STIG 프로파일 (Ubuntu 22.04)
 
 `stig-ubuntu2204`는 미 국방부가 DISA를 통해 공개하는
@@ -21,11 +21,11 @@ vmsctl explain UBTU-22-255040          # 점검 항목이 무엇을 보고, 왜 
 | 영역 | 점검 항목 |
 |---|---|
 | 부팅과 커널 | `UBTU-22-211015`(Ctrl-Alt-Delete 마스크), `UBTU-22-213010`(커널 로그), `UBTU-22-213020`(ASLR), `UBTU-22-253010`(SYN 쿠키) |
-| 패키지 | 설치되어 있어야 함: `215010`(libpam-pwquality), `215015`(chrony), `251010`(ufw), `255010`(openssh-server), `431010`(apparmor), `653010`(auditd). 설치되어 있지 않아야 함: `215020`(systemd-timesyncd), `215025`(ntp), `215030`(rsh-server), `215035`(telnetd), `215040`(nfs-kernel-server) |
+| 패키지 | 설치되어 있어야 함: `215010`(libpam-pwquality), `215015`(chrony), `251010`(ufw), `255010`(openssh-server), `431010`(apparmor), `653010`(auditd). 설치되어 있지 않아야 함: `215020`(systemd-timesyncd), `215025`(ntp), `215030`(rsh-server), `215035`(telnetd, telnetd-ssl, inetutils-telnetd), `215040`(nfs-kernel-server) |
 | 방화벽 | `251015`(ufw가 켜져 있음), `251020`(ufw 서비스가 부팅할 때 시작) |
 | SSH | `255015`(서비스가 부팅할 때 시작), `255025`(빈 비밀번호와 사용자 환경 변수 금지), `255030`, `255035`(응답 없는 연결 정리: 한 번 응답이 없으면, 10분 안에), `255040`(X11 포워딩 금지) |
 | 감사 규칙 | 명령: `654010`, `654015`, `654020`, `654025`, `654030`, `654035`, `654040`(apparmor_parser, chacl, chage, chcon, chfn, chsh, crontab), `654050`, `654065`, `654070`, `654075`, `654080`, `654085`, `654090`, `654095`, `654100`, `654105`, `654110`, `654115`, `654120`, `654125`(gpasswd, mount, newgrp, pam_timestamp_check, passwd, setfacl, ssh-agent, ssh-keysign, su, sudo, sudoedit, umount, unix_update, usermod). `-w`로 감시하는 프로그램: `654045`(fdisk), `654055`(kmod), `654060`(modprobe). 파일: `654130`, `654135`, `654140`, `654145`, `654150`(group, gshadow, opasswd, passwd, shadow), `654190`, `654195`, `654200`, `654205`, `654210`, `654215`(저널, btmp, wtmp, utmp, faillog, lastlog), `654220`, `654225`(sudoers, sudoers.d), `654235`(sudo.log) |
-| 계정과 비밀번호 | `411010`(root 잠금), `411015`(고유한 UID), `411025`(최소 사용 기간 1일), `411030`(최대 사용 기간 60일), `412030`(유휴 셸 15분), `412035`(`UMASK 077`), `611010`, `611015`, `611020`, `611025`(대문자, 소문자, 숫자, 특수문자), `611030`(사전 단어 검사), `611035`(15자), `611040`(8자 이상 변경), `611055`(pam_unix: SHA-512, 10만 번 반복), `611065`(빈 비밀번호 금지), `611070`(login.defs: SHA-512) |
+| 계정과 비밀번호 | `411010`(root 잠금), `411015`(고유한 UID), `411025`(최소 사용 기간 1일), `411030`(최대 사용 기간 60일), `412030`(유휴 셸 15분), `412035`(`UMASK 077`), `611010`, `611015`, `611020`, `611025`(대문자, 소문자, 숫자, 특수문자), `611030`(사전 단어 검사), `611035`(15자), `611040`(8자 이상 변경), `611055`(pam_unix: SHA-512, 10만 번 반복), `611065`(/etc/shadow와 /etc/passwd에서 빈 비밀번호 금지), `611070`(login.defs: SHA-512) |
 
 (점검 항목 ID는 `UBTU-22-` 뒤에 번호가 붙은 것입니다.)
 
@@ -55,7 +55,8 @@ vmsctl이 직접 짧게 쓴 것입니다. 연결은 [ComplianceAsCode](https://g
 값을 읽고(STIG의 pwquality.conf `grep`과 달리 PAM 줄의 인자도 인정합니다), pam_pwquality가 password 스택에 없거나 경고만 하면 실패로 봅니다.
 `UBTU-22-611035`가 쓰는 `accounts.password-min-length`는 양수 `dcredit`,
 `ucredit` 크레딧을 `minlen`에서 빼므로, `minlen = 15`에 양수 크레딧을 함께 설정한 호스트는 STIG라면 통과시킬 것을 실패로 볼 수 있습니다.
-`accounts.password-max-age`는 0 이하의 값도 실패로 봅니다. `UBTU-22-611055`는 /etc/pam.d/common-password에서 passwd 스택이 실제로
+`accounts.password-max-age`는 0 이하의 값도 실패로 봅니다. `UBTU-22-611065`는 /etc/passwd의 비밀번호 필드가 비어
+있어도 실패로 봅니다. 이때는 /etc/shadow의 내용과 관계없이 `su`가 비밀번호를 묻지 않기 때문입니다(STIG는 /etc/shadow만 확인합니다). `UBTU-22-611055`는 /etc/pam.d/common-password에서 passwd 스택이 실제로
 실행하는 pam_unix 줄을 읽습니다. 그 줄의 마지막 해시 옵션이 `sha512`여야 하고(같은 줄 뒤쪽에 `yescrypt`가 있으면 pam_unix는 그것을 쓰지만
 STIG의 `grep`은 `sha512`를 찾아냅니다), 그 줄에 `rounds=`가 100000 이상으로 있어야 합니다. STIG의 점검처럼 그 줄을 읽으므로, pam_unix가
 login.defs의 `SHA_CRYPT_MAX_ROUNDS`에서 가져올 반복 횟수는 인정하지 않습니다. 스택에서 둘 다 실행되는 pam_unix 줄이 서로 다른 옵션을 가지면

@@ -429,7 +429,7 @@ sudo vmsctl scan --profile kisa-2026 --lang ko</code></pre>
 <p class="meta">중요도 <b class="sev-high">높음</b></p>
 <div class="check">
 <h3><code>homes.startup-files</code> 사용자 시작 파일은 본인·root 소유, 다른 사용자 쓰기 금지</h3>
-<p>셸 시작 파일(.profile, .bashrc, .bash_profile 등)을 그 계정이나 root가 아닌 다른 사람이 소유하고 있거나, 그룹이나 다른 사용자가 쓸 수 있거나, 없는 파일을 가리키는 심볼릭 링크인 계정을 나열합니다.</p>
+<p>셸 시작 파일(.profile, .bashrc, .bash_profile 등)을 그 계정이나 root가 아닌 다른 사람이 소유하고 있거나, 그룹이나 다른 사용자가 쓸 수 있거나, 없는 파일을 가리키는 심볼릭 링크인 계정을 나열합니다. 배포판의 기본 .bashrc가 읽는 .bash_aliases(Debian, Ubuntu)와 .bashrc.d 디렉터리와 그 안의 파일(RHEL 9 이후)도 함께 확인합니다.</p>
 <p><b>왜 중요한가.</b> 시작 파일은 그 사용자가 로그인할 때마다 실행되므로, 이 파일을 바꿀 수 있는 사람은 그 사용자의 권한으로 명령을 실행할 수 있습니다.</p>
 <p><b>조치 방법.</b> 나열된 파일마다 <code>chown 사용자</code>와 <code>chmod go-w</code>를 실행하고, 없는 파일을 가리키는 링크는 지우세요.</p>
 </div>
