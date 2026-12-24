@@ -48,16 +48,22 @@ Audit are the `audit` facts: what the audit rules that the host loads at boot au
 kernel (a rule added with auditctl since boot, or a file that augenrules has not merged yet, makes no difference). auditd.service
 (with audit-rules.service, where there is one) loads them: with augenrules --load, which makes /etc/audit/audit.rules from
 /etc/audit/rules.d/*.rules first (a -D of any file comes first, and the last -e last; a rule that is only in audit.rules is
-lost), or with auditctl -R, which reads audit.rules as it is. Without /etc/audit/rules.d, audit.rules is read as it is too; without
-systemd, also when rules.d has no file, and whether anything loads the rules at all is not looked at. A rule counts only when it audits every event for its path: a rule narrowed by another
+lost), or with auditctl -R, which reads audit.rules as it is. Without /etc/audit/rules.d, audit.rules is read as it is too. Without
+systemd, or when auditd has no unit file, its init script loads them: that of Debian and Ubuntu as augenrules does, that of Alpine
+from audit.rules only, and what another one does is not known. auditctl stops at a rule that the kernel refuses, so the rules after it
+do not count, unless there is a -i or -c before it: a rule for a path in a directory that does not exist, and one that is there
+already. A rule counts only when it audits every event for its path: a rule narrowed by another
 filter (a user, an exit code, success) is left out, one for 64-bit programs (arch=b64) needs one for 32-bit programs (arch=b32)
-beside it, and a "never" rule for a path removes the path. A line that cannot be read makes the facts incomplete, and so does a
-unit that loads the rules in a way that is not known.
+beside it, and a "never" rule for a path removes the path, by any name of the file, and the directories with a rule that it is in. A
+rule for a directory by a symbolic link audits the link only, so it does not count. A line that cannot be read makes the facts
+incomplete, also one with a system call, a user or another value that auditctl may not know and stop at, and so do a unit or an init script that loads the rules in a way that is not known, and an auditd.conf that auditd does
+not start with or that keeps the events out of its log (local_events = no, write_logs = no): they can still get to the journal.
 
 | Path | Type | |
 |---|---|---|
 | `audit.present` | bool | Present is true when a rules file exists that the host loads. |
-| `audit.problem` | string | Problem says why nothing is recorded, whatever the rules are: auditd.service is not enabled, masked or missing, the kernel runs with audit=0, or a rules file has "-e 0" or "-a task,never". It is "" when nothing prevents it. When it is about the units or the kernel, the rules are not read. |
+| `audit.problem` | string | Problem says why nothing is recorded, whatever the rules are: auditd.service is not enabled, masked or missing, no init script starts auditd, the kernel runs with audit=0, auditctl refuses audit.rules (it is not owned by root, or everyone can write to it, with audit 3.0 and older), loading the rules fails where auditd does not start then (audit 4), or a rules file has "-e 0" or "-a task,never". It is "" when nothing prevents it. When it is about the units or the kernel, the rules are not read. |
+| `audit.stopped` | string | Stopped is the rule at which auditctl stops, and why: the rules after it are not loaded. It is "" when it stops at none: after -i or -c it passes over those that it cannot load. |
 | `audit.paths` | map of object | Paths holds, for every path that a watch (-w) or an always,exit rule with path= or dir= and perm= audits, the permissions it audits (the union over the rules, in the order r, w, a, x: "wa", "x"), whoever the user is. A directory has no trailing "/". A rule on a directory is stored under the directory, not under the files in it. |
 | `audit.paths{}.perms` | string |  |
 | `audit.paths{}.source` | string | Source is the file and line of the first rule that audits it. |

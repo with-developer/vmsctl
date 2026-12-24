@@ -61,13 +61,17 @@ actually runs, in /etc/pam.d/common-password: `sha512` must be its last hashing 
 though the STIG's `grep` would still see `sha512`), and `rounds=` must be on it, 100000 or more: like the STIG's check, it reads the line, so
 rounds that pam_unix would take from `SHA_CRYPT_MAX_ROUNDS` in login.defs do not count. Two pam_unix lines in the stack that both run with
 different options make the result `ERROR`. The audit rules are read from the files that the host loads at boot, not from the running kernel: a rule added with `auditctl` since boot is
-not seen, and a line that vmsctl cannot read makes the result `ERROR`, never a pass. The files are `/etc/audit/rules.d/*.rules`, put together
+not seen, and a line that vmsctl cannot read makes the result `ERROR`, never a pass; so does one with a name that `auditctl` may not know and stop at, such as a system call that the machine does not have (`-S chown` with `arch=b64` on arm64). The files are `/etc/audit/rules.d/*.rules`, put together
 as `augenrules --load` does it when `auditd.service` starts (a `-D` in any of them comes first, and the last `-e` last); a rule that is only
-in `/etc/audit/audit.rules` counts when there is no rules.d, or when the unit runs `auditctl -R` in place of augenrules. The controls fail,
-whatever the rules are, when `auditd.service` is not enabled, masked or missing, when the kernel runs with `audit=0`, and when a file has
-`-e 0` or `-a task,never`; a unit that loads or changes the rules in another way makes the result `ERROR`. A rule with `arch=b32` or `arch=b64` counts
+in `/etc/audit/audit.rules` counts when there is no rules.d, or when the unit runs `auditctl -R` in place of augenrules. Rules after one that
+`auditctl` cannot load do not count, as it stops there: a rule that is there already, or one for a path in a directory that does not exist,
+unless `-i` or `-c` is before it. The evidence names that rule (`audit.stopped`). The controls fail,
+whatever the rules are, when auditd is not installed or nothing starts it at boot (`auditd.service` is not enabled or masked), when `auditctl`
+refuses `audit.rules` because it is not root's or everyone can write to it (audit 3.0 and older, as on Ubuntu 22.04), when the kernel runs with `audit=0`, and when a file has
+`-e 0` or `-a task,never`. A unit or an init script that loads or changes the rules in another way makes the result `ERROR`, and so does an
+`auditd.conf` that has `local_events = no` or `write_logs = no`, or a setting that auditd may not start with. A rule with `arch=b32` or `arch=b64` counts
 only when both are there; the STIG's own rules for commands and files have no `arch`, which covers both. A command rule counts only in the form the STIG gives (`-a always,exit -F path=... -F perm=x -F auid>=1000 -F auid!=unset`); the
 path must be the STIG's own (`/bin/su`, not `/usr/bin/su`). A rule narrowed by another filter (a user, an exit code, success) does not count, a
-`never` rule for a path removes it, and a `never` rule that names no path makes the result `ERROR`; a rule on a directory counts for the directory
+`never` rule for a path removes it, also when it has another name of the same file (`/usr/bin/su` for `/bin/su`), and a `never` rule that names no path makes the result `ERROR`; a rule on a directory counts for the directory
 only. More controls come as the checks they need exist (the audit rules for system
 calls are the largest group left).

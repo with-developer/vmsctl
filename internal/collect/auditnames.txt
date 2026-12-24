@@ -1,0 +1,84 @@
+# The names that auditctl knows in audit 2.8.5 and in every later version up to 4.0.3. A rule with another name is not read, as
+# auditctl may stop at it. A section is headed by the machines that have its system calls, or by the filter that its names are values of.
+[x86_64 i386 aarch64 arm]
+accept4 acct add_key adjtimex bind bpf brk capget capset chdir chroot clock_adjtime clock_getres clock_gettime clock_nanosleep
+clock_settime clone close connect copy_file_range delete_module dup dup3 epoll_create1 epoll_ctl eventfd2 execve execveat exit
+exit_group faccessat fallocate fanotify_init fanotify_mark fchdir fchmod fchmodat fchown fchownat fcntl fdatasync fgetxattr
+finit_module flistxattr flock fremovexattr fsetxattr fstatfs fsync ftruncate futex get_mempolicy get_robust_list getcpu getcwd
+getdents getegid geteuid getgid getgroups getitimer getpeername getpgid getpid getppid getpriority getrandom getresgid getresuid
+getrlimit getrusage getsid getsockname getsockopt gettid gettimeofday getuid getxattr init_module inotify_add_watch inotify_init1
+inotify_rm_watch io_cancel io_destroy io_getevents io_setup io_submit ioctl ioprio_get ioprio_set kcmp keyctl kill lgetxattr
+linkat listen listxattr llistxattr lookup_dcookie lremovexattr lseek lsetxattr madvise mbind membarrier memfd_create mincore
+mkdirat mknodat mlock mlock2 mlockall mmap mount move_pages mprotect mq_getsetattr mq_notify mq_open mq_timedreceive mq_timedsend
+mq_unlink mremap msync munlock munlockall munmap name_to_handle_at nanosleep nfsservctl open_by_handle_at openat perf_event_open
+personality pipe2 pivot_root pkey_alloc pkey_free pkey_mprotect prctl preadv preadv2 prlimit64 process_vm_readv process_vm_writev
+ptrace pwritev pwritev2 quotactl read readahead readlinkat readv reboot recvfrom recvmmsg recvmsg remap_file_pages removexattr
+renameat renameat2 request_key restart_syscall rt_sigaction rt_sigpending rt_sigprocmask rt_sigqueueinfo rt_sigreturn
+rt_sigsuspend rt_sigtimedwait rt_tgsigqueueinfo sched_get_priority_max sched_get_priority_min sched_getaffinity sched_getattr
+sched_getparam sched_getscheduler sched_rr_get_interval sched_setaffinity sched_setattr sched_setparam sched_setscheduler
+sched_yield seccomp sendfile sendmmsg sendmsg sendto set_mempolicy set_robust_list set_tid_address setdomainname setfsgid setfsuid
+setgid setgroups sethostname setitimer setns setpgid setpriority setregid setresgid setresuid setreuid setrlimit setsid setsockopt
+settimeofday setuid setxattr shutdown sigaltstack signalfd4 socket socketpair splice statfs statx swapoff swapon symlinkat sync
+sync_file_range syncfs sysinfo syslog tee tgkill timer_create timer_delete timer_getoverrun timer_gettime timer_settime
+timerfd_gettime timerfd_settime times tkill truncate umask umount2 uname unlinkat unshare userfaultfd utimensat vhangup vmsplice
+wait4 waitid write writev
+[i386 arm]
+bdflush chown32 fadvise64_64 fchown32 fcntl64 fstat64 fstatat64 fstatfs64 ftruncate64 getegid32 geteuid32 getgid32 getgroups32
+getresgid32 getresuid32 getuid32 ipc lchown32 lstat64 mmap2 nice pread64 pwrite64 readdir sendfile64 setfsgid32 setfsuid32
+setgid32 setgroups32 setregid32 setresgid32 setresuid32 setreuid32 setuid32 sigaction sigpending sigprocmask sigreturn sigsuspend
+socketcall stat64 statfs64 stime truncate64 ugetrlimit umount
+[x86_64 i386 arm]
+access alarm chmod chown creat dup2 epoll_create epoll_wait eventfd fork fstat futimesat getdents64 getpgrp inotify_init lchown
+link lstat mkdir mknod open pause pipe poll readlink rename rmdir rseq select signalfd stat symlink sysfs time unlink uselib ustat
+utime utimes vfork vserver
+[i386]
+_llseek _newselect break ftime gtty idle lock madvise1 mpx oldfstat oldlstat oldolduname oldstat olduname prof profil sgetmask
+signal ssetmask stty sys_kexec_load ulimit vm86 vm86old waitpid
+[x86_64 aarch64 arm]
+accept kexec_load msgctl msgget msgrcv msgsnd semctl semget semop semtimedop shmat shmctl shmdt shmget
+[x86_64 i386]
+_sysctl afs_syscall arch_prctl create_module get_kernel_syms get_thread_area getpmsg ioperm iopl modify_ldt putpmsg query_module
+set_thread_area
+[arm]
+llseek newselect pciconfig_iobase pciconfig_read pciconfig_write recv send syscall sysctl
+[x86_64 i386 aarch64]
+epoll_pwait fadvise64 io_pgetevents migrate_pages ppoll pselect6
+[x86_64]
+epoll_ctl_old epoll_wait_old kexec_file_load security tuxcall
+[x86_64 aarch64]
+newfstatat pread pwrite
+[aarch64]
+newfstat
+[aarch64 arm]
+timerfd_create
+[errno]
+E2BIG EACCES EADDRINUSE EADDRNOTAVAIL EADV EAFNOSUPPORT EAGAIN EALREADY EBADE EBADF EBADFD EBADMSG EBADR EBADRQC EBADSLT EBFONT
+EBUSY ECANCELED ECHILD ECHRNG ECOMM ECONNABORTED ECONNREFUSED ECONNRESET EDEADLK EDEADLOCK EDESTADDRREQ EDOM EDOTDOT EDQUOT EEXIST
+EFAULT EFBIG EHOSTDOWN EHOSTUNREACH EHWPOISON EIDRM EILSEQ EINPROGRESS EINTR EINVAL EIO EISCONN EISDIR EISNAM EKEYEXPIRED
+EKEYREJECTED EKEYREVOKED EL2HLT EL2NSYNC EL3HLT EL3RST ELIBACC ELIBBAD ELIBEXEC ELIBMAX ELIBSCN ELNRNG ELOOP EMEDIUMTYPE EMFILE
+EMLINK EMSGSIZE EMULTIHOP ENAMETOOLONG ENAVAIL ENETDOWN ENETRESET ENETUNREACH ENFILE ENOANO ENOBUFS ENOCSI ENODATA ENODEV ENOENT
+ENOEXEC ENOKEY ENOLCK ENOLINK ENOMEDIUM ENOMEM ENOMSG ENONET ENOPKG ENOPROTOOPT ENOSPC ENOSR ENOSTR ENOSYS ENOTBLK ENOTCONN
+ENOTDIR ENOTEMPTY ENOTNAM ENOTRECOVERABLE ENOTSOCK ENOTTY ENOTUNIQ ENXIO EOPNOTSUPP EOVERFLOW EOWNERDEAD EPERM EPFNOSUPPORT EPIPE
+EPROTO EPROTONOSUPPORT EPROTOTYPE ERANGE EREMCHG EREMOTE EREMOTEIO ERESTART ERFKILL EROFS ESHUTDOWN ESOCKTNOSUPPORT ESPIPE ESRCH
+ESRMNT ESTALE ESTRPIPE ETIME ETIMEDOUT ETOOMANYREFS ETXTBSY EUCLEAN EUNATCH EUSERS EWOULDBLOCK EXDEV EXFULL
+[msgtype]
+ACCT_LOCK ACCT_UNLOCK ADD_GROUP ADD_USER ANOM_ABEND ANOM_ACCESS_FS ANOM_ADD_ACCT ANOM_AMTU_FAIL ANOM_CRYPTO_FAIL ANOM_DEL_ACCT
+ANOM_EXEC ANOM_LINK ANOM_LOGIN_ACCT ANOM_LOGIN_FAILURES ANOM_LOGIN_LOCATION ANOM_LOGIN_SERVICE ANOM_LOGIN_SESSIONS ANOM_LOGIN_TIME
+ANOM_MAX_DAC ANOM_MAX_MAC ANOM_MK_EXEC ANOM_MOD_ACCT ANOM_PROMISCUOUS ANOM_RBAC_FAIL ANOM_RBAC_INTEGRITY_FAIL ANOM_ROOT_TRANS
+AVC AVC_PATH BPRM_FCAPS
+CAPSET CHGRP_ID CHUSER_ID CONFIG_CHANGE CRED_ACQ CRED_DISP CRED_REFR CRYPTO_FAILURE_USER CRYPTO_IKE_SA CRYPTO_IPSEC_SA
+CRYPTO_KEY_USER CRYPTO_LOGIN CRYPTO_LOGOUT CRYPTO_PARAM_CHANGE_USER CRYPTO_REPLAY_USER CRYPTO_SESSION CRYPTO_TEST_USER CWD
+DAC_CHECK DAEMON_ABORT DAEMON_ACCEPT DAEMON_CLOSE DAEMON_CONFIG DAEMON_END DAEMON_ERR DAEMON_RESUME DAEMON_ROTATE DAEMON_START
+DEL_GROUP DEL_USER DEV_ALLOC DEV_DEALLOC EOE EXECVE FANOTIFY FD_PAIR FEATURE_CHANGE FS_RELABEL GRP_AUTH GRP_CHAUTHTOK GRP_MGMT
+INTEGRITY_DATA INTEGRITY_HASH INTEGRITY_METADATA INTEGRITY_PCR INTEGRITY_RULE INTEGRITY_STATUS IPC IPC_SET_PERM KERNEL
+KERNEL_OTHER KERN_MODULE LABEL_LEVEL_CHANGE LABEL_OVERRIDE LOGIN MAC_CALIPSO_ADD MAC_CALIPSO_DEL MAC_CHECK MAC_CIPSOV4_ADD
+MAC_CIPSOV4_DEL MAC_CONFIG_CHANGE MAC_IPSEC_ADDSA MAC_IPSEC_ADDSPD MAC_IPSEC_DELSA MAC_IPSEC_DELSPD MAC_IPSEC_EVENT MAC_MAP_ADD
+MAC_MAP_DEL MAC_POLICY_LOAD MAC_STATUS MAC_UNLBL_ALLOW MAC_UNLBL_STCADD MAC_UNLBL_STCDEL MMAP MQ_GETSETATTR MQ_NOTIFY MQ_OPEN
+MQ_SENDRECV NETFILTER_CFG NETFILTER_PKT OBJ_PID PATH PROCTITLE RESP_ACCT_LOCK RESP_ACCT_LOCK_TIMED RESP_ACCT_REMOTE
+RESP_ACCT_UNLOCK_TIMED RESP_ALERT RESP_ANOMALY RESP_EXEC RESP_HALT RESP_KILL_PROC RESP_ORIGIN_BLOCK RESP_ORIGIN_BLOCK_TIMED
+RESP_SEBOOL RESP_SINGLE RESP_TERM_ACCESS RESP_TERM_LOCK ROLE_ASSIGN ROLE_MODIFY ROLE_REMOVE SECCOMP SELINUX_ERR SERVICE_START
+SERVICE_STOP SOCKADDR SOCKETCALL SOFTWARE_UPDATE SYSCALL SYSTEM_BOOT SYSTEM_RUNLEVEL SYSTEM_SHUTDOWN TEST TRUSTED_APP TTY USER
+USER_ACCT USER_AUTH USER_AVC USER_CHAUTHTOK USER_CMD USER_DEVICE USER_END USER_ERR USER_LABELED_EXPORT USER_LOGIN USER_LOGOUT
+USER_MAC_CONFIG_CHANGE USER_MAC_POLICY_LOAD USER_MGMT USER_ROLE_CHANGE USER_SELINUX_ERR USER_START USER_TTY USER_UNLABELED_EXPORT
+USYS_CONFIG VIRT_CONTROL VIRT_CREATE VIRT_DESTROY VIRT_INTEGRITY_CHECK VIRT_MACHINE_ID VIRT_MIGRATE_IN VIRT_MIGRATE_OUT
+VIRT_RESOURCE
