@@ -88,7 +88,8 @@ func TestSNMPAgentConfiguration(t *testing.T) {
 		"-Y":                          {snmpd("-Y rwcommunity=private"), dropin + ":3", ""},
 		"another name":                {both(snmpd("-n foo"), add("/etc/snmp/foo.conf", public), add("/etc/snmp/snmpd.conf", public)), "/etc/snmp/foo.conf:1", ""},
 		"after an address":            {snmpd("udp:127.0.0.1:161 -c " + otherSNMP), otherSNMP + ":1", ""},
-		"after a log file":            {snmpd("-Lf /var/log/c -LS w daemon -LSwd -LO 6 -LF 0-3 /x -c " + otherSNMP), "", "how the SNMP agent of snmpd.service is configured is not known"},
+		"after a log file":            {snmpd("-Lf /var/log/c -LS w daemon -LSwd -LO 6 -LF 0-3 /x -c " + otherSNMP), otherSNMP + ":1", ""},
+		"-L alone":                    {snmpd("-L -c " + otherSNMP), otherSNMP + ":1", ""},
 		"after log options":           {snmpd("-Lf /var/log/c -LSwd -LO 6 -LE4 -LF0-3 /x -LS4d -c " + otherSNMP), otherSNMP + ":1", ""},
 		"-D takes nothing":            {snmpd("-D -c " + otherSNMP + " -DALL"), otherSNMP + ":1", ""},
 		"the state, Debian":           {add("/var/lib/snmp/snmpd.conf", public), "/var/lib/snmp/snmpd.conf:1", ""},
@@ -111,6 +112,20 @@ func TestSNMPAgentConfiguration(t *testing.T) {
 		}, otherSNMP + ":1", ""},
 		"inetd": {add(inetdConf, "snmp dgram udp wait root /usr/sbin/snmpd snmpd -c "+otherSNMP+"\n"), otherSNMP + ":1", ""},
 
+		"-Y in words":        {snmpd(`-Y "rocommunity public=x"`), dropin + ":3", ""},
+		"a searched include": {both(add("/etc/snmp/snmpd.conf", "includeSearch extra\n"), add("/usr/share/snmp/extra.conf", public)), "/usr/share/snmp/extra.conf:1", ""},
+		"its own directories, not the state": {both(unit("Environment=SNMPCONFPATH=/srv/a SNMP_PERSISTENT_DIR=/srv/b"),
+			add("/srv/a/snmpd.conf", "rouser x\n"), add("/srv/b/snmpd.conf", public), add("/var/lib/snmp/snmpd.conf", public)), "", ""},
+
+		"a name with a space":     {snmpd(`"--rocommunity public=x"`), "", "a setting without its value"},
+		"a variable as a value":   {unit("PassEnvironment=X\nExecStart=\nExecStart=/usr/sbin/snmpd -p $X"), "", "an option with a value that is not known"},
+		"a variable after -L":     {unit("PassEnvironment=X\nExecStart=\nExecStart=/usr/sbin/snmpd -L${X}"), "", "that is not known"},
+		"a variable to log to":    {unit("PassEnvironment=X\nExecStart=\nExecStart=/usr/sbin/snmpd -Lf $X"), "", "a log option that vmsctl does not know"},
+		"a relative directory":    {unit("Environment=SNMPCONFPATH=conf"), "", "reads are not known (SNMPCONFPATH)"},
+		"no directory":            {unit("Environment=SNMPCONFPATH="), "", "reads are not known (SNMPCONFPATH)"},
+		"a relative state":        {unit("Environment=SNMP_PERSISTENT_DIR=x"), "", "reads are not known (SNMP_PERSISTENT_DIR)"},
+		"a user not in passwd":    {unit("User=ldap"), "", "reads are not known (the home directory of its user)"},
+		"a relative home":         {unit("Environment=HOME=x"), "", "reads are not known (HOME)"},
 		"a missing file":          {snmpd("-c /etc/none"), "", "a configuration file that the agent is started with: read /etc/none"},
 		"a relative file":         {snmpd("-c other.conf"), "", "a configuration file without a full path"},
 		"a variable":              {unit("PassEnvironment=X\nExecStart=\nExecStart=/usr/sbin/snmpd $X"), "", "it has an argument that is not known at " + dropin},
@@ -120,7 +135,7 @@ func TestSNMPAgentConfiguration(t *testing.T) {
 		"another program":         {startWith("snmpd.service", "/opt/start-agent"), "", "snmpd.service does not start snmpd itself"},
 		"an option of the future": {snmpd("-Z"), "", "an option that vmsctl does not know"},
 		"no option value":         {snmpd("-c"), "", "an option without its argument"},
-		"an empty log option":     {snmpd(`-L ""`), "", "a log option that vmsctl does not know"},
+		"an empty log option":     {snmpd(`-fL ""`), "", "a log option that vmsctl does not know"},
 		"a file tree of its own":  {unit("RootDirectory=/srv"), "", "it has a file tree of its own"},
 	} {
 		s, f := snmpFacts(t, snmpdHost(t, tc.change))
@@ -273,6 +288,20 @@ func TestVsftpdConfiguration(t *testing.T) {
 				AddFile("/usr/lib/systemd/system/vsftpd.target", "[Unit]\n", 0o644, 0, 0)
 		}, "unknown", "/etc/vsftpd/old.conf: another vsftpd configuration exists"},
 
+		"a file for each session": {func(m *hostfs.MemFS) {
+			vsftpd("-oanonymous_enable=NO")(m)
+			m.AddFile(unitDir+"vsftpd.service.d/p.conf", "[Service]\nEnvironment=VSFTPD_LOAD_CONF="+otherVsftpd+"\n", 0o644, 0, 0)
+		}, "YES " + otherVsftpd + ":1", ""},
+		"a file for each session, not known": {func(m *hostfs.MemFS) {
+			m.AddFile(dropin, "[Service]\nPassEnvironment=VSFTPD_LOAD_CONF\n", 0o644, 0, 0)
+		}, "unknown", "which file vsftpd of vsftpd.service reads for a session is not known"},
+		"access rules that name one": {func(m *hostfs.MemFS) {
+			m.AddFile("/etc/hosts.allow", "vsftpd: ALL: setenv VSFTPD_LOAD_CONF /x\n", 0o644, 0, 0)
+		}, "unknown", "/etc/hosts.allow may give a session of vsftpd another configuration"},
+		"other access rules": {func(m *hostfs.MemFS) { m.AddFile("/etc/hosts.allow", "vsftpd: ALL\n", 0o644, 0, 0) }, "NO " + conf + ":1", ""},
+		"a long file": {func(m *hostfs.MemFS) {
+			m.AddFile(conf, "anonymous_enable=NO\n"+strings.Repeat("#\n", 50_000), 0o600, 0, 0)
+		}, "unknown", conf + " is longer than what vsftpd reads of it"},
 		"a missing file":        {vsftpd("/etc/none.conf"), "unknown", "read /etc/none.conf"},
 		"a relative file":       {vsftpd("vsftpd.conf"), "unknown", "a configuration file without a full path"},
 		"a secret file":         {vsftpd("/etc/shadow"), "unknown", "sensitive file"},
@@ -361,8 +390,6 @@ func TestInitScriptOptions(t *testing.T) {
 	const (
 		script   = "/etc/init.d/snmpd"
 		defaults = "/etc/default/snmpd"
-		// A short one as Red Hat's was.
-		redHat = "#!/bin/bash\n. /etc/init.d/functions\nOPTIONS=\"-LS0-6d -Lf /dev/null -p /var/run/snmpd.pid\"\n[ -e /etc/sysconfig/snmpd ] && . /etc/sysconfig/snmpd\nstart() {\n\techo -n \"Starting: \"\n\tdaemon /usr/sbin/snmpd $OPTIONS\n}\n"
 	)
 	for name, tc := range map[string]struct {
 		change       func(*hostfs.MemFS)
@@ -372,14 +399,10 @@ func TestInitScriptOptions(t *testing.T) {
 		"options":              {file(defaults, "SNMPDOPTS='-LSwd -c "+otherSNMP+"'\n"), otherSNMP + ":1", ""},
 		"directories":          {file(defaults, "export SNMPCONFPATH=/srv\n"), "", "are not known (" + defaults + ":1)"},
 		"a computed value":     {file(defaults, "SNMPDOPTS=\"$X\"\n"), "", "are not known (" + defaults + ":1)"},
-		"options of its own":   {file(script, strings.Replace(tree[script], `="$SNMPDOPTS -p`, `="$SNMPDOPTS -c /x -p`, 1)), "", "are not known (" + script + ":28)"},
-		"another file":         {file(script, ". /etc/x\n/usr/sbin/snmpd $SNMPDOPTS\n"), "", "are not known (" + script + ":1)"},
-		"without the variable": {file(script, "/usr/sbin/snmpd\n"), "", "are not known (" + script + ":1)"},
-		"Red Hat, stock":       {file(script, redHat), "", ""},
-		"Red Hat, options": {func(m *hostfs.MemFS) {
-			file(script, redHat)(m)
-			file("/etc/sysconfig/snmpd", "OPTIONS=\"-c "+otherSNMP+"\"\n")(m)
-		}, otherSNMP + ":1", ""},
+		"harmless ones":        {file(defaults, "export MIBS=\nMIBDIRS='/a b'\nSNMPDRUN=yes\n"), "", ""},
+		"more in the line":     {file(defaults, "MIBS= SNMPCONFPATH=/srv\n"), "", "are not known (" + defaults + ":1)"},
+		"a script in the file": {file(defaults, "# x\nDAEMON=/opt/x\n"), "", "are not known (" + defaults + ":2)"},
+		"another script":       {file(script, tree[script]+"\n"), "", "are not known (" + script + " is not the packaged one)"},
 	} {
 		s, f := snmpFacts(t, host("snmpd", tc.change))
 		got := ""
@@ -395,12 +418,10 @@ func TestInitScriptOptions(t *testing.T) {
 		change       func(*hostfs.MemFS)
 		want, reason string
 	}{
-		"stock":             {nil, "NO", ""},
-		"the default file":  {file(vsftpdScript, "/usr/sbin/vsftpd /etc/vsftpd.conf &\n"), "NO", ""},
-		"another file":      {file(vsftpdScript, strings.Replace(tree[vsftpdScript], "--exec ${DAEMON}\n", "--exec ${DAEMON} "+otherVsftpd+"\n", 1)), "", "are not known (" + vsftpdScript + ":48)"},
-		"no server in it":   {file(vsftpdScript, "/opt/x\n"), "", "are not known (" + vsftpdScript + ":1)"},
-		"not readable":      {func(m *hostfs.MemFS) { m.SetError(vsftpdScript, fsErrPermission) }, "", "are not known (read " + vsftpdScript},
-		"a variable or two": {file(vsftpdScript, "$DAEMON $CONFFILE\n"), "", "are not known (" + vsftpdScript + ":1)"},
+		"stock":          {nil, "NO", ""},
+		"another script": {file(vsftpdScript, tree[vsftpdScript]+"\n"), "", "are not known (" + vsftpdScript + " is not the packaged one)"},
+		"of Debian 13":   {file(vsftpdScript, loadTree(t, "initscripts/debian-13")[vsftpdScript]), "NO", ""},
+		"not readable":   {func(m *hostfs.MemFS) { m.SetError(vsftpdScript, fsErrPermission) }, "", "are not known (read " + vsftpdScript},
 	} {
 		s, f := ftpFacts(t, host("vsftpd", tc.change))
 		if got, reason := s.Settings["anonymous_enable"].Value, strings.Join(f.Skipped, "\n"); got != tc.want || !strings.Contains(reason, tc.reason) || tc.reason == "" && reason != "" {

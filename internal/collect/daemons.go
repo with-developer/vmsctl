@@ -3,8 +3,8 @@ package collect
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"fmt"
-	"iter"
 	"maps"
 	"path"
 	"slices"
@@ -280,30 +280,11 @@ func isFile(fsys hostfs.FS, name string) bool {
 	return err == nil && fi.IsRegular()
 }
 
-// scriptLines are the lines of a shell script, without comments and quotes, and
-// with the number that each starts at. A line that ends in a backslash goes on
-// in the next one.
-func scriptLines(script []byte) iter.Seq2[int, string] {
-	return func(yield func(int, string) bool) {
-		n, start, joined := 0, 0, ""
-		for text := range strings.Lines(string(script)) {
-			if n++; joined == "" {
-				start = n
-			}
-			text = strings.TrimRight(text, "\r\n")
-			if strings.HasPrefix(strings.TrimSpace(text), "#") {
-				continue
-			}
-			if more, ok := strings.CutSuffix(text, `\`); ok && len(joined) < 4096 {
-				joined += more + " "
-				continue
-			}
-			text, joined = joined+text, ""
-			if !yield(start, strings.NewReplacer(`"`, "", "'", "").Replace(text)) {
-				return
-			}
-		}
-	}
+// packagedScript reports whether an init script is one of those with these
+// SHA-256 sums. What another script starts its daemon with cannot be told from
+// its text: a shell can put it together in any way.
+func packagedScript(text []byte, sums ...string) bool {
+	return slices.Contains(sums, fmt.Sprintf("%x", sha256.Sum256(text)))
 }
 
 // sourcedArgs reads the arguments in a variable of a file that an init script

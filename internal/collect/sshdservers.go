@@ -271,8 +271,21 @@ func sshdScriptArgs(fsys hostfs.FS, script string, text []byte) (args []commandA
 // variable starts sshd in a way of its own, which counts as its first line.
 func ownOptions(script []byte, variable string) int {
 	uses := func(word string) bool { return word == "$"+variable || word == "${"+variable+"}" }
-	used := false
-	for start, text := range scriptLines(script) {
+	n, start, used, joined := 0, 0, false, ""
+	for text := range strings.Lines(string(script)) {
+		if n++; joined == "" {
+			start = n
+		}
+		text = strings.TrimRight(text, "\r\n")
+		if strings.HasPrefix(strings.TrimSpace(text), "#") {
+			continue
+		}
+		if more, ok := strings.CutSuffix(text, `\`); ok && len(joined) < 4096 {
+			joined += more + " "
+			continue
+		}
+		text, joined = joined+text, ""
+		text = strings.NewReplacer(`"`, "", "'", "").Replace(text)
 		if strings.Contains(text, variable+"=") || strings.Contains(text, variable+"+=") {
 			// Debian's adds its second argument, which systemd and init do not give.
 			if strings.TrimSpace(text) != variable+"=$"+variable+" $2" {

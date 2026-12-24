@@ -61,9 +61,12 @@ type SNMPAgent struct {
 	// Listen are the addresses of the command line. Those of the files are
 	// added to them.
 	Listen []string
-	// ConfDirs and PersistentDirs stand in for the usual directories
-	// (SNMPCONFPATH, SNMP_PERSISTENT_DIR); empty for the usual ones.
-	ConfDirs, PersistentDirs []string
+	// ConfDirs are the only directories that the agent looks in
+	// (SNMPCONFPATH); empty for the usual ones.
+	ConfDirs []string
+	// PersistentDir is where the agent keeps its state
+	// (SNMP_PERSISTENT_DIR); "" for the usual directories.
+	PersistentDir string
 	// Home is the home directory of the agent, "" when it has none.
 	Home string
 }
@@ -102,6 +105,7 @@ const (
 	snmpMaxFiles     = 50
 	snmpMaxDepth     = 4
 	snmpMaxBackups   = 10
+	snmpMaxDirs      = 50
 )
 
 // ReadSNMPConfig parses the configuration of an agent. A file of /etc/snmp that
@@ -112,8 +116,23 @@ func ReadSNMPConfig(fsys FS, agent SNMPAgent) (*SNMPConfig, error) {
 		return nil, &fs.PathError{Op: "read", Path: "/etc/snmp/snmpd.conf", Err: errors.ErrUnsupported}
 	}
 	p := &snmpParser{
-		fsys: fsys, read: sr.readSensitive, name: strings.ToLower(cmp.Or(agent.Name, "snmpd")), seen: map[string]bool{},
+		fsys: fsys, read: sr.readSensitive, name: cmp.Or(agent.Name, "snmpd"), seen: map[string]bool{},
 		cfg: &SNMPConfig{Communities: []SNMPCommunity{}, Listen: []string{}},
+	}
+	p.dirs = agent.ConfDirs
+	if len(p.dirs) > snmpMaxDirs {
+		p.dirs, p.skipped = p.dirs[:snmpMaxDirs], append(p.skipped, "too many configuration directories")
+	}
+	persistent := []string(nil) // with directories of its own, the agent does not read its state
+	if len(p.dirs) == 0 {
+		multiarch, problems, _ := Glob(fsys, snmpMultiarchDirs)
+		p.dirs, p.skipped = slices.Concat(snmpConfDirs, multiarch), append(p.skipped, problems...)
+		if agent.Home != "" {
+			p.dirs = append(p.dirs, path.Join(agent.Home, ".snmp"))
+		}
+		if persistent = snmpPersistentDirs; agent.PersistentDir != "" {
+			persistent = []string{agent.PersistentDir}
+		}
 	}
 	for _, l := range agent.Lines {
 		p.cfg.Present = true
@@ -122,16 +141,8 @@ func ReadSNMPConfig(fsys FS, agent SNMPAgent) (*SNMPConfig, error) {
 	for _, a := range agent.Listen {
 		p.listen(a)
 	}
-	p.dirs = agent.ConfDirs
-	if len(p.dirs) == 0 {
-		multiarch, problems, _ := Glob(fsys, snmpMultiarchDirs)
-		p.dirs, p.skipped = slices.Concat(snmpConfDirs, multiarch), append(p.skipped, problems...)
-		if agent.Home != "" {
-			p.dirs = append(p.dirs, path.Join(agent.Home, ".snmp"))
-		}
-	}
 	if !agent.NoDefaults {
-		if err := p.usualFiles(cmp.Or(agent.Name, "snmpd"), agent.PersistentDirs); err != nil {
+		if err := p.usualFiles(persistent); err != nil {
 			return nil, err
 		}
 	}
@@ -154,51 +165,61 @@ func ReadSNMPConfig(fsys FS, agent SNMPAgent) (*SNMPConfig, error) {
 
 // usualFiles reads what an agent reads without being told: its own files, and
 // those for all programs of net-snmp and for AgentX, in the configuration
-// directories and in the one where it keeps its state.
-func (p *snmpParser) usualFiles(own string, persistent []string) error {
-	if len(persistent) == 0 {
-		persistent = snmpPersistentDirs
-	}
-	for _, kind := range []string{own, "snmp", "agentx"} {
-		var files []string
-		for _, dir := range p.dirs {
-			files = append(files, path.Join(dir, kind+".conf"), path.Join(dir, kind+".local.conf"))
+// directories and in the ones where it keeps its state.
+func (p *snmpParser) usualFiles(persistent []string) error {
+	kinds := []string{p.name, "snmp", "agentx"}
+	for _, dir := range p.dirs {
+		for _, kind := range kinds {
+			for _, name := range []string{kind + ".conf", kind + ".local.conf"} {
+				if err := p.usualFile(path.Join(dir, name), kind); err != nil && kind == p.name && dir == snmpConfDirs[0] {
+					return err
+				}
+			}
 		}
-		for _, dir := range persistent {
+	}
+	if len(persistent) > 0 {
+		persistent = append(slices.Clone(persistent), p.persistent...)
+	}
+	for _, dir := range persistent {
+		for _, kind := range kinds {
 			for n := range snmpMaxBackups { // a state that was being saved
 				name := path.Join(dir, kind+"."+strconv.Itoa(n)+".conf")
 				if _, err := p.fsys.Stat(name); err != nil {
 					break
 				}
-				files = append(files, name)
+				_ = p.usualFile(name, kind)
 			}
-			files = append(files, path.Join(dir, kind+".conf"), path.Join(dir, kind+".local.conf"))
-		}
-		for _, name := range files {
-			err := p.file(name, strings.ToLower(kind), 0)
-			switch {
-			case err == nil:
-				// The settings for all programs do not make an agent.
-				p.cfg.Present = p.cfg.Present || kind == own
-			case IsMissing(err):
-			case kind == own && strings.HasPrefix(name, "/etc/snmp/"):
-				return err
-			default:
-				p.skipped = append(p.skipped, err.Error())
-			}
+			_ = p.usualFile(path.Join(dir, kind+".conf"), kind)
+			_ = p.usualFile(path.Join(dir, kind+".local.conf"), kind)
 		}
 	}
 	return nil
 }
 
+// usualFile reads a file that need not be there. An error is also in skipped.
+func (p *snmpParser) usualFile(name, kind string) error {
+	switch err := p.file(name, kind, 0); {
+	case err == nil:
+		// The settings for all programs do not make an agent.
+		p.cfg.Present = p.cfg.Present || kind == p.name
+	case !IsMissing(err):
+		p.skipped = append(p.skipped, err.Error())
+		return err
+	}
+	return nil
+}
+
 type snmpParser struct {
-	fsys    FS
-	read    func(string) ([]byte, error)
-	name    string   // of the agent: only the settings for it count
-	dirs    []string // the configuration directories
-	cfg     *SNMPConfig
-	seen    map[string]bool
-	skipped []string
+	fsys FS
+	read func(string) ([]byte, error)
+	name string   // of the agent: only the settings for it count
+	dirs []string // the configuration directories
+	// persistent are the directories that persistentDir names.
+	persistent []string
+	files      int // read
+	cfg        *SNMPConfig
+	seen       map[string]bool
+	skipped    []string
 }
 
 // file reads a file. section says which program its settings are for, until a
@@ -211,7 +232,7 @@ func (p *snmpParser) file(name, section string, depth int) error {
 		return nil
 	case p.seen[key]:
 		return nil // an include cycle, or a file included twice
-	case len(p.seen) >= snmpMaxFiles:
+	case p.files >= snmpMaxFiles:
 		if !slices.Contains(p.skipped, "too many included files") {
 			p.skipped = append(p.skipped, "too many included files")
 		}
@@ -228,6 +249,7 @@ func (p *snmpParser) file(name, section string, depth int) error {
 	if err != nil {
 		return err
 	}
+	p.files++
 	defer clear(data)
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
@@ -243,7 +265,8 @@ func (p *snmpParser) file(name, section string, depth int) error {
 }
 
 // line reads one line and returns the section of the next one. A section alone
-// on a line is for the rest of the file, one before a setting only for it.
+// on a line is for the rest of the file, one before a setting only for it. One
+// that the agent does not know changes nothing.
 func (p *snmpParser) line(text, section, where, dir string, depth int) string {
 	fields, ok := snmpFields(text)
 	if !ok {
@@ -256,14 +279,28 @@ func (p *snmpParser) line(text, section, where, dir string, depth int) string {
 	}
 	of := section
 	if f := fields[0]; len(f) > 2 && f[0] == '[' && f[len(f)-1] == ']' {
-		if of, fields = strings.ToLower(f[1:len(f)-1]), fields[1:]; len(fields) == 0 {
+		if slices.Contains([]string{p.name, "snmp", "agentx"}, f[1:len(f)-1]) {
+			of = f[1 : len(f)-1]
+		}
+		if fields = fields[1:]; len(fields) == 0 {
 			return of
 		}
 	}
 	switch key := strings.ToLower(fields[0]); {
-	case key == "includefile" || key == "includedir":
-		if len(fields) == 2 {
-			p.include(fields[1], of, dir, depth, key == "includedir")
+	case key == "includefile" || key == "includedir" || key == "includesearch":
+		// The name is all that follows, quotes and comments too.
+		at := strings.Index(strings.ToLower(text), key) + len(key)
+		if name := strings.TrimSpace(text[at:]); name != "" {
+			p.include(key, name, of, where, dir, depth)
+		}
+	case key == "persistentdir" && of == "snmp" && len(fields) > 1:
+		if !path.IsAbs(fields[1]) {
+			p.skipped = append(p.skipped, where+": persistentDir without a full path")
+			break
+		}
+		p.persistent = append(p.persistent, fields[1])
+		if len(p.persistent) > snmpMaxDirs {
+			p.persistent, p.skipped = p.persistent[:1], append(p.skipped, "too many persistentDir settings")
 		}
 	case of == p.name:
 		p.directive(key, fields[1:], where)
@@ -319,60 +356,58 @@ func argOr(args []string, i int) string {
 	return ""
 }
 
-// include reads a file named by includeFile, or the .conf files of a directory
-// named by includeDir. A name without a full path is looked for next to the
-// file that has it (dir), and in the configuration directories.
-func (p *snmpParser) include(name, section, dir string, depth int, directory bool) {
-	places := []string{path.Clean(name)}
-	if !path.IsAbs(name) {
-		places = places[:0]
-		for _, d := range append([]string{dir}, p.dirs...) {
-			if place := path.Join(d, name); !slices.Contains(places, place) {
-				places = append(places, place)
+// include reads a file named by includeFile, the .conf files of a directory
+// named by includeDir, or the files with a name in the configuration
+// directories (includeSearch). A file without a full path is next to the one
+// that has the line (dir); a directory would be in the agent's working
+// directory.
+func (p *snmpParser) include(key, name, section, where, dir string, depth int) {
+	switch {
+	case key == "includesearch":
+		for _, d := range p.dirs {
+			if file := path.Join(d, name+".conf"); p.exists(file) {
+				p.includeOne(file, section, depth)
+			}
+		}
+	case key == "includefile":
+		if !path.IsAbs(name) {
+			name = path.Join(dir, name)
+		}
+		// A file that is nowhere could hold anything: the config is
+		// incomplete.
+		p.includeOne(path.Clean(name), section, depth)
+	case !path.IsAbs(name):
+		p.skipped = append(p.skipped, where+": includeDir without a full path")
+	default:
+		entries, err := p.fsys.ReadDir(path.Clean(name))
+		switch {
+		case errors.Is(err, fs.ErrNotExist): // ignored, as net-snmp does
+		case err != nil:
+			p.skipped = append(p.skipped, err.Error())
+		}
+		for _, e := range entries {
+			if RegularFile(p.fsys, e) && strings.HasSuffix(path.Base(e.Path), ".conf") {
+				p.includeOne(e.Path, section, depth)
 			}
 		}
 	}
-	found := false
-	for _, c := range places {
-		if directory {
-			entries, err := p.fsys.ReadDir(c)
-			switch {
-			case errors.Is(err, fs.ErrNotExist):
-				continue
-			case err != nil:
-				p.skipped = append(p.skipped, fmt.Sprintf("%s: %v", c, err))
-				found = true
-				continue
-			}
-			found = true
-			for _, e := range entries {
-				if RegularFile(p.fsys, e) && strings.HasSuffix(path.Base(e.Path), ".conf") {
-					p.includeOne(e.Path, section, depth)
-				}
-			}
-			continue
-		}
-		if _, err := p.fsys.Stat(c); err == nil {
-			found = true
-			p.includeOne(c, section, depth)
-		}
-	}
-	// net-snmp ignores a missing includeDir, but a file named by includeFile
-	// that is nowhere could hold anything: the config is incomplete.
-	if !found && !directory {
-		p.skipped = append(p.skipped, name+": no such file")
-	}
+}
+
+func (p *snmpParser) exists(name string) bool {
+	_, err := p.fsys.Stat(name)
+	return !IsMissing(err)
 }
 
 func (p *snmpParser) includeOne(name, section string, depth int) {
 	if err := p.file(name, section, depth+1); err != nil {
-		p.skipped = append(p.skipped, fmt.Sprintf("%s: %v", name, err))
+		p.skipped = append(p.skipped, err.Error())
 	}
 }
 
 // snmpFields splits a line into words. A quote starts a quoted word only at the
-// start of a word, as in net-snmp (an apostrophe inside a word is literal), and
-// a word starting with # ends the line. ok is false for an unbalanced quote.
+// start of a word, as in net-snmp (an apostrophe inside a word is literal), a
+// backslash quotes the next character, and a word starting with # ends the
+// line. ok is false for an unbalanced quote.
 func snmpFields(line string) (fields []string, ok bool) {
 	var cur strings.Builder
 	inWord, quote := false, byte(0)
@@ -386,6 +421,10 @@ func snmpFields(line string) (fields []string, ok bool) {
 	for i := 0; i < len(line); i++ {
 		c := line[i]
 		switch {
+		case c == '\\' && i+1 < len(line):
+			i++
+			cur.WriteByte(line[i])
+			inWord = true
 		case quote != 0:
 			if c == quote {
 				quote = 0

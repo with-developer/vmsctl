@@ -13,7 +13,6 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/with-developer/vmsctl/internal/engine"
@@ -47,6 +46,9 @@ type FTP struct {
 }
 
 var vsftpdConfigs = []string{"/etc/vsftpd.conf", "/etc/vsftpd/vsftpd.conf"}
+
+// vsftpdMaxFile is how much of a configuration file vsftpd reads.
+const vsftpdMaxFile = 100_000
 
 // vsftpdDefaults are the built-in defaults of the options the checks read.
 var vsftpdDefaults = map[string]string{
@@ -97,6 +99,7 @@ type vsftpdArg struct {
 	file         string // "" for a setting
 	name, value  string
 	optionSource string
+	session      bool // the file is read for each session
 }
 
 // parseVsftpdOptions reads the arguments of vsftpd (vsftpd(8)), which knows only
@@ -127,30 +130,41 @@ func parseVsftpdOptions(args []commandArg) (o vsftpdOptions, server bool, proble
 	return o, true, ""
 }
 
-// vsftpdScriptArgs reads what an init script starts vsftpd with: nothing, in the
-// script of Debian, or a default configuration file.
+// vsftpdScriptArgs is for the init scripts of Debian and Ubuntu, which start
+// vsftpd without arguments.
 func vsftpdScriptArgs(_ hostfs.FS, script string, text []byte) (args []commandArg, unknown string) {
-	named := false
-	for n, line := range scriptLines(text) {
-		for command := range strings.FieldsFuncSeq(line, func(r rune) bool { return strings.ContainsRune(";&|()`", r) }) {
-			server := false // the words are arguments of vsftpd
-			for _, w := range strings.Fields(command) {
-				switch {
-				case path.Base(w) == "vsftpd" || w == "$DAEMON" || w == "${DAEMON}":
-					server, named = true, true
-				case !server || w == "--" || w == "-":
-				case slices.Contains(vsftpdConfigs, w):
-					args = append(args, commandArg{text: w, open: -1, source: script + ":" + strconv.Itoa(n)})
-				case strings.HasPrefix(w, "-") || strings.HasPrefix(w, "$") || strings.HasPrefix(w, "/"):
-					return nil, script + ":" + strconv.Itoa(n)
-				}
-			}
+	if !packagedScript(text, "0ca26f1fbb1c65c0c43ec212e92027c167a18342059645a47a1fdee957144f76", "1aa826ecfb6388246ce8d3e952779025425755b2fd101e3c5772546c8636933f") {
+		return nil, script + " is not the packaged one"
+	}
+	return nil, ""
+}
+
+// vsftpdLoadConf is a variable that names a file which vsftpd reads for each
+// session, after its configuration.
+const vsftpdLoadConf = "VSFTPD_LOAD_CONF"
+
+// vsftpdSession adds that file, of the environment of a unit, to the options.
+// The access rules of tcp_wrappers can set the variable too.
+func vsftpdSession(units *unitFiles, s daemonStart[vsftpdOptions]) (o vsftpdOptions, problem string) {
+	o = s.options
+	if s.unit != "" {
+		switch v, state := units.variable(units.load(s.unit), s.unit, vsftpdLoadConf); {
+		case state == varUnknown || state == varSet && !path.IsAbs(v.value):
+			return nil, "which file vsftpd of " + s.unit + " reads for a session is not known (" + vsftpdLoadConf + ")"
+		case state == varSet:
+			o = append(slices.Clone(o), vsftpdArg{file: path.Clean(v.value), session: true})
 		}
 	}
-	if !named {
-		return nil, script + ":1"
+	for _, file := range []string{"/etc/hosts.allow", "/etc/hosts.deny"} {
+		data, err := units.fsys.ReadFile(file)
+		if err != nil && !hostfs.IsMissing(err) {
+			return nil, err.Error()
+		}
+		if bytes.Contains(data, []byte(vsftpdLoadConf)) {
+			return nil, file + " may give a session of vsftpd another configuration"
+		}
 	}
-	return args, ""
+	return o, ""
 }
 
 // ftpServer is the configuration of one vsftpd.
@@ -172,7 +186,12 @@ func (ftpCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, 
 	problems := started.problems
 	options := make([]vsftpdOptions, 0, 1)
 	for _, s := range started.servers {
-		options = append(options, s.options)
+		o, problem := vsftpdSession(started.units, s)
+		if problem != "" {
+			problems = append(problems, problem)
+			continue
+		}
+		options = append(options, o)
 	}
 	if !started.found {
 		options = append(options, nil) // nothing starts it: the file says how it would be configured
@@ -300,8 +319,12 @@ func vsftpdOthers(fsys hostfs.FS, started *daemonStarts[vsftpdOptions]) string {
 func readVsftpd(fsys hostfs.FS, options vsftpdOptions) (s ftpServer, skipped []string, problem string, err error) {
 	args := slices.Clone(options)
 	conf := "" // the last file: it tells whose packaging this is
-	for _, a := range args {
-		if a.file != "" {
+	session := len(args)
+	for i, a := range args {
+		switch {
+		case a.session:
+			session = i
+		case a.file != "":
 			conf = a.file
 		}
 	}
@@ -313,7 +336,7 @@ func readVsftpd(fsys hostfs.FS, options vsftpdOptions) (s ftpServer, skipped []s
 			case conf != "":
 				return s, nil, fmt.Sprintf("both %s and %s exist, and which one vsftpd reads is not seen", conf, c), nil
 			default:
-				conf, args = c, append(args, vsftpdArg{file: c})
+				conf, args = c, slices.Insert(args, session, vsftpdArg{file: c})
 			}
 		}
 	}
@@ -342,6 +365,8 @@ func readVsftpd(fsys hostfs.FS, options vsftpdOptions) (s ftpServer, skipped []s
 			return s, nil, "", errors.New("vsftpd.conf cannot be read (run vmsctl as root)")
 		case err != nil:
 			return s, nil, "a configuration file that vsftpd is started with cannot be read: " + err.Error(), nil
+		case len(data) > vsftpdMaxFile:
+			return s, nil, a.file + " is longer than what vsftpd reads of it", nil
 		}
 		sc := bufio.NewScanner(bytes.NewReader(data))
 		sc.Buffer(make([]byte, 0, 64<<10), 1<<20)

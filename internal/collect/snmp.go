@@ -81,6 +81,7 @@ func (snmpCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts,
 	}
 	s := &SNMP{Communities: []SNMPCommunity{}, Listen: []string{}}
 	loopback := 0 // agents that only the host itself can reach
+	communities, addresses := map[SNMPCommunity]bool{}, map[string]bool{}
 	for _, agent := range agents {
 		cfg, err := hostfs.ReadSNMPConfig(h.FS, agent)
 		if err != nil {
@@ -91,13 +92,13 @@ func (snmpCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts,
 		}
 		s.Present = s.Present || cfg.Present
 		for _, c := range cfg.Communities {
-			if c := SNMPCommunity(c); !slices.Contains(s.Communities, c) {
-				s.Communities = append(s.Communities, c)
+			if c := SNMPCommunity(c); !communities[c] {
+				communities[c], s.Communities = true, append(s.Communities, c)
 			}
 		}
 		for _, a := range cfg.Listen {
-			if !slices.Contains(s.Listen, a) {
-				s.Listen = append(s.Listen, a)
+			if !addresses[a] {
+				addresses[a], s.Listen = true, append(s.Listen, a)
 			}
 		}
 		if cfg.LoopbackOnly {
@@ -151,6 +152,9 @@ func parseSNMPDOptions(args []commandArg) (o snmpdOptions, server bool, problem 
 	at := func(what string, a commandArg) string { return what + " at " + a.source }
 	for i := 0; i < len(args); i++ {
 		a := args[i]
+		if a.text == "-L" && a.open < 0 { // snmpd takes it as -Le
+			continue
+		}
 		if a.open == 0 || a.open == 1 && strings.HasPrefix(a.text, "-") {
 			return o, true, at("an argument that is not known", a)
 		}
@@ -196,7 +200,8 @@ func parseSNMPDOptions(args []commandArg) (o snmpdOptions, server bool, problem 
 				}
 				v = args[i]
 			}
-			if v.open >= 0 && strings.IndexByte("cLnY-", flag) >= 0 {
+			// A variable that is a word of its own can hold more words.
+			if v.open == 0 || v.open > 0 && strings.IndexByte("cLnY-", flag) >= 0 {
 				return o, true, at("an option with a value that is not known", v)
 			}
 			switch flag {
@@ -205,24 +210,26 @@ func parseSNMPDOptions(args []commandArg) (o snmpdOptions, server bool, problem 
 					return o, false, ""
 				}
 				name, value, ok := strings.Cut(v.text, "=")
-				if !ok {
+				if !ok || strings.ContainsAny(name, " \t") {
 					return o, true, at("a setting without its value", v)
 				}
 				o.Lines = append(o.Lines, hostfs.SNMPLine{Text: name + " " + value, Where: v.source})
 			case 'Y':
-				o.Lines = append(o.Lines, hostfs.SNMPLine{Text: strings.Replace(v.text, "=", " ", 1), Where: v.source})
+				line := v.text
+				if end := strings.IndexAny(line, " \t="); end >= 0 {
+					line = line[:end] + " " + line[end+1:]
+				}
+				o.Lines = append(o.Lines, hostfs.SNMPLine{Text: line, Where: v.source})
 			case 'c': // the last one counts
 				o.Files = slices.DeleteFunc(strings.Split(v.text, ","), func(f string) bool { return f == "" })
 			case 'n':
 				o.Name = v.text
 			case 'L':
-				more, ok := snmpLogTakesNext(v.text)
+				more, ok := snmpLogWords(v.text, args[i+1:])
 				if !ok {
 					return o, true, at("a log option that vmsctl does not know", v)
 				}
-				if more {
-					i++
-				}
+				i += more
 			}
 			break
 		}
@@ -251,24 +258,35 @@ func (o *snmpdOptions) address(a commandArg) (problem string) {
 	return ""
 }
 
-// snmpLogTakesNext reports whether the log option -L with this argument also
-// takes the next word (snmpcmd(1)): "-Lf /var/log/snmpd.log", "-LS w daemon".
-func snmpLogTakesNext(v string) (next, ok bool) {
+// snmpLogWords returns how many of the next words the log option -L takes too
+// (snmpcmd(1)): "-Lf /var/log/snmpd.log", "-LS w daemon". ok is false when that
+// is not known.
+func snmpLogWords(v string, next []commandArg) (words int, ok bool) {
 	if v == "" {
-		return false, false
+		return 0, false
 	}
 	kind, rest := v[0], strings.TrimLeft(strings.TrimPrefix(v[1:], "="), " ")
-	switch kind {
-	case 'e', 'o', 'n':
-		return false, true
-	case 'E', 'O', 'N', 'f', 's':
-		return rest == "", true
-	case 'F', 'S':
+	if strings.IndexByte("eon", kind) >= 0 {
+		return 0, true
+	}
+	take := func() {
+		if rest = ""; words < len(next) {
+			rest = next[words].text
+			ok = ok && next[words].open < 0
+		}
+		words++
+	}
+	if ok = strings.IndexByte("EONfsFS", kind) >= 0; rest == "" {
+		take()
+	}
+	if kind == 'F' || kind == 'S' {
 		// A priority, or two, before the file or the facility.
 		token := strings.TrimLeft(snmpPriority.ReplaceAllString(rest, ""), " ")
-		return token == "", rest != "" && token != rest
+		if ok = ok && token != rest; token == "" {
+			take()
+		}
 	}
-	return false, false
+	return words, ok
 }
 
 var snmpPriority = regexp.MustCompile(`^[0-7!aAcCeEwWnNiIdD](-[0-7!aAcCeEwWnNiIdD])?`)
@@ -280,23 +298,32 @@ func (o snmpdOptions) agent(units *unitFiles, unit string) (agent hostfs.SNMPAge
 		return agent, ""
 	}
 	s := units.load(unit)
-	for name, dirs := range map[string]*[]string{"SNMPCONFPATH": &agent.ConfDirs, "SNMP_PERSISTENT_DIR": &agent.PersistentDirs} {
-		switch v, state := units.variable(s, unit, name); state {
-		case varUnknown:
-			return agent, "the directories that the SNMP agent of " + unit + " reads are not known (" + name + ")"
-		case varSet:
-			*dirs = slices.DeleteFunc(strings.Split(v.value, ":"), func(d string) bool { return d == "" })
-		case varUnset:
+	unknown := func(name string) string {
+		return "the directories that the SNMP agent of " + unit + " reads are not known (" + name + ")"
+	}
+	dirs, state := units.variable(s, unit, "SNMPCONFPATH")
+	if state == varUnknown {
+		return agent, unknown("SNMPCONFPATH")
+	}
+	agent.ConfDirs = slices.DeleteFunc(strings.Split(dirs.value, ":"), func(d string) bool { return d == "" })
+	if state == varSet && len(agent.ConfDirs) == 0 || slices.ContainsFunc(agent.ConfDirs, func(d string) bool { return !path.IsAbs(d) }) {
+		return agent, unknown("SNMPCONFPATH")
+	}
+	persistent, state := units.variable(s, unit, "SNMP_PERSISTENT_DIR")
+	if state == varUnknown || state == varSet && !path.IsAbs(persistent.value) {
+		return agent, unknown("SNMP_PERSISTENT_DIR")
+	}
+	agent.PersistentDir = persistent.value
+	// systemd sets HOME only for a unit with a user.
+	if home, state := units.variable(s, unit, "HOME"); state == varSet {
+		agent.Home = home.value
+	} else if s.user != "" {
+		if agent.Home = homeOf(units.fsys, s.user); agent.Home == "" {
+			return agent, unknown("the home directory of its user")
 		}
 	}
-	// systemd sets HOME only for a unit with a user.
-	if v, state := units.variable(s, unit, "HOME"); state == varSet {
-		agent.Home = v.value
-	} else if s.user != "" {
-		agent.Home = homeOf(units.fsys, s.user)
-	}
-	if !path.IsAbs(agent.Home) {
-		agent.Home = ""
+	if agent.Home != "" && !path.IsAbs(agent.Home) {
+		return agent, unknown("HOME")
 	}
 	return agent, ""
 }
@@ -315,42 +342,22 @@ func homeOf(fsys hostfs.FS, user string) string {
 	return ""
 }
 
-var (
-	// snmpdScriptOption is a word of an init script that gives the agent
-	// another configuration: an option, an address or a variable.
-	snmpdScriptOption = regexp.MustCompile(`^([A-Za-z_]+=)?(-[cCnY]|--[A-Za-z0-9:]+=|(udp|tcp|unix|dtls|tls)[a-z0-9]*:|[0-9]+\.[0-9]|\[[0-9A-Fa-f:]+\]|SNMPCONFPATH|SNMP_PERSISTENT)`)
-	// Other files that the scripts of the distributions source.
-	initFunctions = []string{"/lib/init/init-d-script", "/lib/lsb/init-functions", "/etc/rc.d/init.d/functions", "/etc/init.d/functions", "/etc/sysconfig/network"}
-)
+// snmpdDefaults are the settings of /etc/default/snmpd that do not change how
+// the agent is configured.
+var snmpdDefaults = regexp.MustCompile(`^(export )?(MIBS|MIBDIRS|SNMPDRUN|SNMPDCOMPAT|TRAPDRUN|TRAPDOPTS)=("[^"$\\` + "`" + `]*"|'[^']*'|[\w,.:/+-]*)$`)
 
-// snmpdScriptArgs reads the options that an init script passes to snmpd: those
-// of the variable that the script of Debian, or of Red Hat, takes from a file.
+// snmpdScriptArgs reads the options that the init script of Debian and Ubuntu
+// passes to snmpd: those of a variable that it takes from a file.
 func snmpdScriptArgs(fsys hostfs.FS, script string, text []byte) (args []commandArg, unknown string) {
-	file, variable := "/etc/default/snmpd", "SNMPDOPTS"
-	if !strings.Contains(string(text), "$"+variable) {
-		file, variable = "/etc/sysconfig/snmpd", "OPTIONS"
-	}
-	used := false
-	for n, line := range scriptLines(text) {
-		previous := ""
-		for _, w := range strings.Fields(line) {
-			w = strings.TrimRight(w, ";")
-			switch {
-			case (previous == "." || previous == "source") && w != file && !slices.Contains(initFunctions, w),
-				w == "eval", strings.ContainsAny(w, "`") || strings.Contains(w, "$("),
-				snmpdScriptOption.MatchString(w) && (w != "-n" || !slices.Contains([]string{"[", "[[", "test", "echo"}, previous)):
-				return nil, script + ":" + strconv.Itoa(n)
-			}
-			used = used || strings.Contains(w, "$"+variable) || strings.Contains(w, "${"+variable+"}")
-			previous = w
-		}
-	}
-	if !used {
-		return nil, script + ":1"
+	const file, variable = "/etc/default/snmpd", "SNMPDOPTS"
+	if !packagedScript(text, "f9d11f5e05e1160b8a7f742e2a07c95566458c69b27a9d297be12454589ff7dd") {
+		return nil, script + " is not the packaged one"
 	}
 	if data, err := fsys.ReadFile(file); err == nil {
-		for n, line := range scriptLines(data) {
-			if strings.Contains(line, "SNMPCONFPATH") || strings.Contains(line, "SNMP_PERSISTENT") {
+		n := 0
+		for line := range strings.Lines(string(data)) {
+			n++
+			if line = strings.TrimSpace(line); line != "" && line[0] != '#' && !strings.HasPrefix(line, variable+"=") && !snmpdDefaults.MatchString(line) {
 				return nil, file + ":" + strconv.Itoa(n)
 			}
 		}
