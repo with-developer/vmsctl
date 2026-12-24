@@ -233,10 +233,10 @@ func TestAbsentReason(t *testing.T) {
 	svc, other := demoSvc(), demoSvc()
 	svc.absent, other.name = "not started", "other"
 	for expect, want := range map[string]string{
-		`svc.config.none.value == "x"`:                  "expect: no such key: none (not started)",
-		`svc.config["no.ne"].value == "x"`:              "expect: no such key: no.ne (not started)",
-		`other.config.none.value == "x"`:                "expect: no such key: none",
-		`svc.present && other.config.none.value == "x"`: "expect: no such key: none",
+		`svc.config.none.value == "x"`:                  "svc.config.none is not set and its default is not known (not started)",
+		`svc.config["no.ne"].value == "x"`:              `svc.config["no.ne"] is not set and its default is not known (not started)`,
+		`other.config.none.value == "x"`:                "other.config.none is not set and its default is not known",
+		`svc.present && other.config.none.value == "x"`: "other.config.none is not set and its default is not known",
 	} {
 		content := &Content{
 			Checks: map[string]*Check{"x.a": {ID: "x.a", Version: 1, Title: "T", Severity: SeverityLow, Expect: expect}},

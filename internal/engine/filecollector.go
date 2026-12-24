@@ -6,11 +6,12 @@ import (
 	"maps"
 	"path"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 
 	"github.com/with-developer/vmsctl/internal/hostfs"
+	"github.com/with-developer/vmsctl/internal/panics"
 )
 
 // fileCollector observes the files that the planned file checks name: glob
@@ -81,36 +82,41 @@ func (c *fileCollector) Collect(ctx context.Context, h *hostfs.Host) (Facts, err
 		observed = map[string]patternObservation{}
 		ids      *idMap
 		wg       sync.WaitGroup
-		panicked atomic.Bool
+		panicked []string // where, for each panic
 	)
 	// runCollector recovers from a panic in its own goroutine only: one in these would end vmsctl.
-	start := func(work func()) {
-		wg.Go(func() {
-			defer func() {
-				if recover() != nil {
-					panicked.Store(true)
-				}
-			}()
-			work()
-		})
+	guard := func(work func()) {
+		defer func() {
+			if recover() != nil {
+				at := panics.Site()
+				mu.Lock()
+				defer mu.Unlock()
+				panicked = append(panicked, at)
+			}
+		}()
+		work()
 	}
 	work := make(chan string)
 	for range fileWorkers {
-		start(func() {
+		wg.Go(func() {
 			for pattern := range work {
-				if o, ok := observePattern(ctx, h.FS, pattern); ok {
-					mu.Lock()
-					observed[pattern] = o
-					mu.Unlock()
-				}
+				guard(func() {
+					if o, ok := observePattern(ctx, h.FS, pattern); ok {
+						mu.Lock()
+						observed[pattern] = o
+						mu.Unlock()
+					}
+				})
 			}
 		})
 	}
-	start(func() {
-		m := loadIDMap(h.FS)
-		mu.Lock()
-		ids = m
-		mu.Unlock()
+	wg.Go(func() {
+		guard(func() {
+			m := loadIDMap(h.FS)
+			mu.Lock()
+			ids = m
+			mu.Unlock()
+		})
 	})
 	go func() {
 		defer close(work)
@@ -133,12 +139,13 @@ func (c *fileCollector) Collect(ctx context.Context, h *hostfs.Host) (Facts, err
 		// Keep what was observed; workers still blocked in I/O write to
 		// the original map, not to this copy.
 	}
-	if panicked.Load() {
-		return Facts{}, panickedError(fileCollectorName)
-	}
 	mu.Lock()
 	ff := &fileFacts{Patterns: maps.Clone(observed), IDs: ids}
+	at := slices.Clone(panicked)
 	mu.Unlock()
+	if len(at) > 0 {
+		return Facts{}, panickedError{fileCollectorName, slices.Min(at)} // not the first one: that differs from run to run
+	}
 	if ff.IDs == nil {
 		err := errors.New("/etc/passwd and /etc/group" + notObserved)
 		ff.IDs = &idMap{users: idTable{err: err}, groups: idTable{err: err}}

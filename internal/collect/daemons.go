@@ -54,6 +54,8 @@ type daemonStarts[O any] struct {
 	// problems say that a server's configuration is not known, or that there
 	// may be a server that was not seen.
 	problems []string
+	// unread are the problems of reading the services themselves.
+	unread   []string
 	services *Services
 	units    *unitFiles
 }
@@ -72,10 +74,11 @@ func (s *daemonStarts[O]) masked(unit string) bool {
 // One that listens on its port is found, with a problem that says so.
 func (d *daemon[O]) starts(ctx context.Context, h *hostfs.Host) *daemonStarts[O] {
 	services, r, err := readServices(ctx, h)
-	out := &daemonStarts[O]{services: services, units: r.unitFiles, problems: slices.Clone(r.skipped)}
+	out := &daemonStarts[O]{services: services, units: r.unitFiles, unread: slices.Clone(r.skipped)}
 	if err != nil {
-		out.problems = append(out.problems, err.Error())
+		out.unread = append(out.unread, err.Error())
 	}
+	out.problems = slices.Clone(out.unread)
 	seen := map[string]bool{}
 	for _, st := range services.Started {
 		switch st.Kind {
@@ -89,9 +92,15 @@ func (d *daemon[O]) starts(ctx context.Context, h *hostfs.Host) *daemonStarts[O]
 			started, runs, trouble := d.ofUnit(out.units, unit)
 			out.servers, out.found, out.problems = append(out.servers, started...), out.found || runs, append(out.problems, trouble...)
 		case "sysv":
-			if slices.Contains(d.services, st.Service) {
+			script := initScript(h.FS, st.Service)
+			if seen[script] {
+				continue // it starts several servers
+			}
+			seen[script] = true
+			text, _ := h.FS.ReadFile(script)
+			if slices.Contains(d.services, st.Service) || d.namedIn(h.FS, text) {
 				out.found = true
-				s, problem := d.ofScript(h.FS, initScript(h.FS, st.Service))
+				s, problem := d.ofScript(h.FS, script)
 				if problem != "" {
 					out.problems = append(out.problems, problem)
 					continue
@@ -99,6 +108,10 @@ func (d *daemon[O]) starts(ctx context.Context, h *hostfs.Host) *daemonStarts[O]
 				out.servers = append(out.servers, s)
 			}
 		case "openrc":
+			if seen[st.Name] {
+				continue // it starts several servers
+			}
+			seen[st.Name] = true
 			started, runs, problem := d.ofOpenRC(r, st)
 			out.servers, out.found = append(out.servers, started...), out.found || runs
 			if problem != "" {

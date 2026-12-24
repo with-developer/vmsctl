@@ -11,9 +11,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"path"
 	"regexp"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -23,6 +21,7 @@ import (
 
 	"github.com/with-developer/vmsctl/internal/engine"
 	"github.com/with-developer/vmsctl/internal/output"
+	"github.com/with-developer/vmsctl/internal/panics"
 	"github.com/with-developer/vmsctl/internal/signing"
 )
 
@@ -114,29 +113,12 @@ func (s *Server) guardPanics(next http.Handler) http.Handler {
 			case http.ErrAbortHandler:
 				panic(p)
 			default:
-				s.cfg.Logger.Error("a request panicked: this is a bug of vmsctl, please report it", "route", r.Pattern, "at", panicSite())
+				s.cfg.Logger.Error("a request panicked: this is a bug of vmsctl, please report it", "route", r.Pattern, "at", panics.Site())
 				panic(http.ErrAbortHandler) // net/http logs nothing for this one
 			}
 		}()
 		next.ServeHTTP(w, r)
 	})
-}
-
-// panicSite says where the panic that a deferred function recovers from was, as the functions and lines of vmsctl on the stack, the
-// innermost first. Unlike debug.Stack it has no arguments, so nothing in it comes from the data.
-func panicSite() string {
-	pcs := make([]uintptr, 64)
-	frames := runtime.CallersFrames(pcs[:runtime.Callers(3, pcs)]) // 3: without Callers, panicSite and the deferred function
-	var at []string
-	for {
-		f, more := frames.Next()
-		if name, ok := strings.CutPrefix(f.Function, "github.com/with-developer/vmsctl/internal/"); ok {
-			at = append(at, fmt.Sprintf("%s %s:%d", name, path.Base(f.File), f.Line))
-		}
-		if !more {
-			return strings.Join(at, ", ")
-		}
-	}
 }
 
 // secure sets the headers every response carries. The API returns JSON only.

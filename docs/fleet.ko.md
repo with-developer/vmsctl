@@ -1,4 +1,4 @@
-<!-- translated from docs/fleet.md @ d2efc05 -->
+<!-- translated from docs/fleet.md @ 7e7accc -->
 # 서버로 모아 보기
 
 > 설계는 [ADR 0010](adr/0010-fleet-server-and-dashboard.md)에 있습니다. 호스트가 결과를 보내고, 서버가 저장해 두었다가 조회
@@ -664,6 +664,11 @@ VMSCTL_WEBHOOK_URL=https://hooks.example.com/services/XXX \
 뜻이라서 로그에 남기고 버리므로, 뒤따르는 이벤트를 막지 않습니다. 모든 이벤트에는 `id`가 있고 `X-Hostlint-Delivery`
 헤더로도 보내며, 같은 이벤트를 다시 보낼 때도 값이 같습니다. 중복을 걸러 내는 데 쓰세요. 호스트의 직전 스캔에
 없던 점검 항목(새 규칙이나 프로파일)은 악화로 알리지 않습니다.
+
+서버 로그에 `background work panicked`라는 줄이 있으면 vmsctl의 버그입니다. 그 줄의 `at` 값과 함께 이슈로 알려 주세요. `at`에는
+vmsctl 코드의 위치만 있고 호스트에서 온 값은 없습니다. 서버는 멈추지 않고, 실패한 작업은 다음 차례에 다시 실행합니다.
+`work=webhook`이면 30초 뒤에 다시 시도하는데, 이 줄이 계속 나오는 동안에는 이벤트가 전달되지 않을 수 있습니다. 데이터베이스 연결까지
+끊긴 경우에만 그 내용을 오류로 남기고 서버가 종료되며, 위의 유닛을 쓰면 systemd가 다시 시작합니다.
 
 ### `waiver` 이벤트
 

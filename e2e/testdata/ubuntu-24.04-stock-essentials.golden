@@ -1,15 +1,19 @@
 os: Ubuntu 24.04.5 LTS (id ubuntu, version 24.04, family debian, supported true)
-profile essentials revision 8: FAIL 7 MANUAL 2 PASS 8 NOT_APPLICABLE 9 (and 3 controls of the kernel of the host) (and 3 controls of the firewall, updates and access control of a host)
+profile essentials revision 9: FAIL 7 MANUAL 2 PASS 8 NOT_APPLICABLE 9 (and 3 controls of the kernel of the host) (and 3 controls of the firewall, updates and access control of a host)
 
 ES-01 NOT_APPLICABLE
   ssh.permit-root-login NOT_APPLICABLE: applies is false: sshd.present
     - sshd.present = false
   ssh.match-permit-root-login NOT_APPLICABLE: applies is false: sshd.present
     - sshd.present = false
+  ssh.review-other-server NOT_APPLICABLE: applies is false: other_ssh.servers.size() > 0
+    - other_ssh.servers = []
 
 ES-02 NOT_APPLICABLE
   ssh.password-authentication NOT_APPLICABLE: applies is false: sshd.present
     - sshd.present = false
+  ssh.review-other-server NOT_APPLICABLE: applies is false: other_ssh.servers.size() > 0
+    - other_ssh.servers = []
 
 ES-03 NOT_APPLICABLE
   ssh.permit-empty-passwords NOT_APPLICABLE: applies is false: sshd.present
@@ -20,6 +24,8 @@ ES-03 NOT_APPLICABLE
     - sshd.present = false
   ssh.permit-user-environment NOT_APPLICABLE: applies is false: sshd.present
     - sshd.present = false
+  ssh.review-other-server NOT_APPLICABLE: applies is false: other_ssh.servers.size() > 0
+    - other_ssh.servers = []
 
 ES-04 NOT_APPLICABLE
   ssh.max-auth-tries NOT_APPLICABLE: applies is false: sshd.present
@@ -28,6 +34,8 @@ ES-04 NOT_APPLICABLE
     - sshd.present = false
   ssh.x11-forwarding NOT_APPLICABLE: applies is false: sshd.present
     - sshd.present = false
+  ssh.review-other-server NOT_APPLICABLE: applies is false: other_ssh.servers.size() > 0
+    - other_ssh.servers = []
 
 ES-05 NOT_APPLICABLE
   ssh.match-hardening NOT_APPLICABLE: applies is false: sshd.present
@@ -218,14 +226,20 @@ ES-27 PASS
 ES-28 NOT_APPLICABLE
   ssh.weak-algorithms NOT_APPLICABLE: applies is false: sshd.present
     - sshd.present = false
+  ssh.review-other-server NOT_APPLICABLE: applies is false: other_ssh.servers.size() > 0
+    - other_ssh.servers = []
 
 ES-29 NOT_APPLICABLE
   ssh.log-level NOT_APPLICABLE: applies is false: sshd.present
     - sshd.present = false
+  ssh.review-other-server NOT_APPLICABLE: applies is false: other_ssh.servers.size() > 0
+    - other_ssh.servers = []
 
 ES-30 NOT_APPLICABLE
   ssh.client-alive NOT_APPLICABLE: applies is false: sshd.present
     - sshd.present = false
+  ssh.review-other-server NOT_APPLICABLE: applies is false: other_ssh.servers.size() > 0
+    - other_ssh.servers = []
 
 ES-31 (the kernel of the host)
   sysctl.log-martians

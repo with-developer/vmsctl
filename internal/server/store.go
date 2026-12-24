@@ -70,8 +70,9 @@ func OpenStore(path string, opts ...OpenOption) (*Store, error) {
 type OpenOption func(*openOptions)
 
 type openOptions struct {
-	ctx     context.Context
-	reading func(results int)
+	ctx      context.Context
+	reading  func(results int)
+	panicked func(results int, at string)
 }
 
 // WithContext stops the long part of an upgrade, reading the stored results, when ctx ends: opening the database fails,
@@ -82,6 +83,12 @@ func WithContext(ctx context.Context) OpenOption { return func(o *openOptions) {
 // It can take minutes, in which the caller has nothing else to show.
 func OnReadingResults(f func(results int)) OpenOption {
 	return func(o *openOptions) { o.reading = f }
+}
+
+// OnPanickedResults calls f when the reading of stored results for an upgrade panicked, with their number and where the first was. The
+// database opens all the same, and the next opening reads them again (see fillScanFacts).
+func OnPanickedResults(f func(results int, at string)) OpenOption {
+	return func(o *openOptions) { o.panicked = f }
 }
 
 // OpenExistingStore opens the vmsctl server database at path to change it, and applies the migrations as OpenStore
@@ -97,7 +104,7 @@ func OpenExistingStore(path string, opts ...OpenOption) (*Store, error) {
 // openStore opens the database at path to change it; mayMake says whether a file with no vmsctl database in it yet may
 // be made one. It applies the migrations up to version last (0: all of them; the tests set up older databases).
 func openStore(path string, mayMake bool, last int, opts ...OpenOption) (*Store, error) {
-	with := openOptions{ctx: context.Background(), reading: func(int) {}}
+	with := openOptions{ctx: context.Background(), reading: func(int) {}, panicked: func(int, string) {}}
 	for _, o := range opts {
 		o(&with)
 	}
@@ -142,7 +149,7 @@ func openStore(path string, mayMake bool, last int, opts ...OpenOption) (*Store,
 	}
 	err = s.migrateTo(ctx, last)
 	if err == nil && s.scanFacts {
-		err = s.fillFacts(with.ctx, with.reading)
+		err = s.fillFacts(with.ctx, with.reading, with.panicked)
 	}
 	if err != nil {
 		_ = db.Close()

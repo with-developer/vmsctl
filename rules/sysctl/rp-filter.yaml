@@ -1,47 +1,87 @@
 id: sysctl.rp-filter
-version: 1
+version: 2
 title: Packets with a source that cannot come from their interface are dropped
 title_ko: 출발지가 인터페이스와 맞지 않는 패킷을 버림
 severity: medium
 description: >-
-  Checks the kernel parameter net.ipv4.conf.all.rp_filter (1: strict, 2: loose reverse path filtering). On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot, and a parameter they do not set cannot be judged.
+  Checks that reverse path filtering (rp_filter: 1 strict, 2 loose) is on for every network interface. The kernel uses
+  the higher value of net.ipv4.conf.all.rp_filter and of the interface's own, so "all" covers every interface when it is
+  on. When it is 0, as many distributions leave it, each interface must have its own on, and
+  net.ipv4.conf.default.rp_filter too, which is what an interface added later starts with. On a running host the values
+  are what the kernel reports, for every interface but the loopback one. For a mounted root they are what the files of
+  sysctl.d(5) set at boot. When they do not set "all", or leave it at 0 and turn the filter on with "default" or a wildcard
+  (net.ipv4.conf.*.rp_filter), what each interface ends up with is not known: ERROR.
 description_ko: >-
-  커널 매개변수 net.ipv4.conf.all.rp_filter를 확인합니다(1은 엄격한 역경로 필터링, 2는 느슨한 역경로 필터링입니다). 실행 중인 호스트에서는 커널이
-  알려 주는 값을 쓰고, 마운트한 루트에서는 부팅할 때 sysctl.d(5)의 파일이 정하는 값을 씁니다. 그 파일이 정하지 않은 매개변수는 판단할 수 없습니다.
+  모든 네트워크 인터페이스에서 역방향 경로 필터(rp_filter. 1은 엄격, 2는 느슨)가 켜져 있는지 확인합니다. 커널은 net.ipv4.conf.all.rp_filter와 인터페이스
+  자체 값 중 큰 쪽을 쓰므로, "all"이 켜져 있으면 모든 인터페이스에 적용됩니다. 많은 배포판처럼 "all"이 0이면 인터페이스마다 켜져 있어야 하고, 나중에 추가되는
+  인터페이스가 물려받는 net.ipv4.conf.default.rp_filter도 켜져 있어야 합니다. 실행 중인 호스트에서는 루프백을 뺀 모든 인터페이스의 값을 커널에서 읽습니다.
+  마운트한 루트에서는 부팅할 때 sysctl.d(5)의 파일이 정하는 값을 씁니다. 파일이 "all"을 정하지 않거나, "all"은 0으로 두고 "default"나
+  와일드카드(net.ipv4.conf.*.rp_filter)로만 켜면 인터페이스가 실제로 갖는 값을 알 수 없어 ERROR입니다.
 rationale: >-
   Reverse path filtering drops packets with forged source addresses.
 rationale_ko: >-
-  역경로 필터링은 출발지 주소가 위조된 패킷을 버립니다.
+  역방향 경로 필터는 출발지 주소가 위조된 패킷을 버립니다.
 remediation: >-
-  Set `net.ipv4.conf.all.rp_filter = 1` (or 2) in a file of /etc/sysctl.d and apply it with `sysctl --system`.
+  Set `net.ipv4.conf.all.rp_filter = 1` (or 2, for a host with asymmetric routes) in a file of /etc/sysctl.d and apply it
+  with `sysctl --system`.
 remediation_ko: >-
-  /etc/sysctl.d의 파일에 `net.ipv4.conf.all.rp_filter = 1`(또는 2)를 설정하고 `sysctl --system`으로 적용하세요.
+  /etc/sysctl.d의 파일에 `net.ipv4.conf.all.rp_filter = 1`(오가는 경로가 다른 호스트라면 2)을 설정하고 `sysctl --system`으로 적용하세요.
 applies: >-
   !target.image
-setting:
-  fact: sysctl.params["net.ipv4.conf.all.rp_filter"]
-  range: {min: 1, max: 2}
-  absent: default
+failure: >-
+  A network interface takes packets whatever source address they claim to come from.
+expect: >-
+  int(sysctl.params["net.ipv4.conf.all.rp_filter"].value) in [1, 2] ? true : size(sysctl.interfaces_without_rp_filter) == 0
 tests:
   - name: as required
     facts:
-      sysctl: {live: true, params: {"net.ipv4.conf.all.rp_filter": {value: "1", source: "/proc/sys/net/ipv4/conf/all/rp_filter"}}}
+      sysctl: {live: true, params: {"net.ipv4.conf.all.rp_filter": {value: "1", source: "/proc/sys/net/ipv4/conf/all/rp_filter"}, "net.ipv4.conf.default.rp_filter": {value: "1", source: "/proc/sys/net/ipv4/conf/default/rp_filter"}}}
     want: PASS
-  - name: set weaker
+  - name: all alone covers every interface
     facts:
-      sysctl: {live: true, params: {"net.ipv4.conf.all.rp_filter": {value: "0", source: "/proc/sys/net/ipv4/conf/all/rp_filter"}}}
+      sysctl: {live: true, params: {"net.ipv4.conf.all.rp_filter": {value: "1", source: "/proc/sys/net/ipv4/conf/all/rp_filter"}, "net.ipv4.conf.default.rp_filter": {value: "0", source: "/proc/sys/net/ipv4/conf/default/rp_filter"}}}
+    want: PASS
+  - name: every interface has it, and so do the ones added later
+    facts:
+      sysctl: {live: true, params: {"net.ipv4.conf.all.rp_filter": {value: "0", source: "/proc/sys/net/ipv4/conf/all/rp_filter"}, "net.ipv4.conf.default.rp_filter": {value: "1", source: "/proc/sys/net/ipv4/conf/default/rp_filter"}}}
+    want: PASS
+  - name: neither all nor the interfaces
+    facts:
+      sysctl: {live: true, params: {"net.ipv4.conf.all.rp_filter": {value: "0", source: "/proc/sys/net/ipv4/conf/all/rp_filter"}, "net.ipv4.conf.default.rp_filter": {value: "0", source: "/proc/sys/net/ipv4/conf/default/rp_filter"}}, interfaces_without_rp_filter: ["default (/proc/sys/net/ipv4/conf/default/rp_filter)", "eth0 (/proc/sys/net/ipv4/conf/eth0/rp_filter)"]}
+    want: FAIL
+  - name: one interface does not
+    facts:
+      sysctl: {live: true, params: {"net.ipv4.conf.all.rp_filter": {value: "0", source: "/proc/sys/net/ipv4/conf/all/rp_filter"}, "net.ipv4.conf.default.rp_filter": {value: "1", source: "/proc/sys/net/ipv4/conf/default/rp_filter"}}, interfaces_without_rp_filter: ["eth0 (/proc/sys/net/ipv4/conf/eth0/rp_filter)"]}
+    want: FAIL
+  - name: only the ones added later do not
+    facts:
+      sysctl: {live: true, params: {"net.ipv4.conf.all.rp_filter": {value: "0", source: "/proc/sys/net/ipv4/conf/all/rp_filter"}, "net.ipv4.conf.default.rp_filter": {value: "0", source: "/proc/sys/net/ipv4/conf/default/rp_filter"}}, interfaces_without_rp_filter: ["default (/proc/sys/net/ipv4/conf/default/rp_filter)"]}
+    want: FAIL
+  - name: the interfaces could not be read
+    input: incomplete
+    incomplete: [sysctl]
+    facts:
+      sysctl: {live: true, params: {"net.ipv4.conf.all.rp_filter": {value: "0", source: "/proc/sys/net/ipv4/conf/all/rp_filter"}, "net.ipv4.conf.default.rp_filter": {value: "1", source: "/proc/sys/net/ipv4/conf/default/rp_filter"}}}
+    want: ERROR
+  - name: a file of a mounted root names an interface without it
+    facts:
+      sysctl: {live: false, params: {"net.ipv4.conf.all.rp_filter": {value: "0", source: "/etc/sysctl.d/60-net.conf:1"}, "net.ipv4.conf.default.rp_filter": {value: "1", source: "/etc/sysctl.d/60-net.conf:2"}}, interfaces_without_rp_filter: ["eth0 (/etc/sysctl.d/60-net.conf:3)"]}
     want: FAIL
   - name: a value that is not a number cannot be judged
     facts:
-      sysctl: {live: false, params: {"net.ipv4.conf.all.rp_filter": {value: "many", explicit: true, source: "/etc/sysctl.d/99-x.conf:1"}}}
+      sysctl: {live: false, params: {"net.ipv4.conf.all.rp_filter": {value: "many", source: "/etc/sysctl.d/60-net.conf:1"}}}
+    want: ERROR
+  - name: loose filtering on the interfaces only, as systemd sets it
+    facts:
+      sysctl: {live: true, params: {"net.ipv4.conf.all.rp_filter": {value: "0", source: "/proc/sys/net/ipv4/conf/all/rp_filter"}, "net.ipv4.conf.default.rp_filter": {value: "2", source: "/proc/sys/net/ipv4/conf/default/rp_filter"}}}
+    want: PASS
+  - name: not set in the files of a mounted root, and the default of the kernel is not known
+    input: absent
+    facts:
+      sysctl: {live: false, params: {}}
     want: ERROR
   - name: a container image has no kernel of its own
     facts:
       target: {live: false, image: true}
       sysctl: {live: false, params: {}}
     want: NOT_APPLICABLE
-  - name: not set in the files of a mounted root, and the default of the kernel is not known
-    input: absent
-    facts:
-      sysctl: {live: false, params: {}}
-    want: ERROR

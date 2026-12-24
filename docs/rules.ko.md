@@ -6,16 +6,16 @@
 ([ADR 0006](adr/0006-rule-format-evaluation-results.md), 영어). 점검 항목 ID는 기준 문서에서 오고, 제목과 설명은 vmsctl이 직접 쓴 것입니다.
 매개변수는 [vmsctl.yaml](configuration.ko.md)에서 더 엄격하게 바꿀 수 있습니다. 영어판은 [rules.md](rules.md)입니다.
 
-## essentials (리비전 8)
+## essentials (리비전 9)
 
 vmsctl 에센셜 — 리눅스 서버를 위한 간추린 보안 강화 기준
 
 | 점검 항목 | 심각도 | 제목 | 점검 |
 |---|---|---|---|
-| ES-01 | 높음 | SSH로 root가 직접 로그인할 수 없음 | [`ssh.permit-root-login`](#sshpermit-root-login), [`ssh.match-permit-root-login`](#sshmatch-permit-root-login) |
-| ES-02 | 중간 | SSH 로그인에 비밀번호 대신 키를 사용 | [`ssh.password-authentication`](#sshpassword-authentication) |
-| ES-03 | 높음 | SSH가 빈 비밀번호와 호스트 기반 신뢰를 허용하지 않음 | [`ssh.permit-empty-passwords`](#sshpermit-empty-passwords), [`ssh.ignore-rhosts`](#sshignore-rhosts), [`ssh.hostbased-authentication`](#sshhostbased-authentication), [`ssh.permit-user-environment`](#sshpermit-user-environment) |
-| ES-04 | 중간 | SSH가 시도 횟수, 시간과 기능을 제한함 | [`ssh.max-auth-tries`](#sshmax-auth-tries), [`ssh.login-grace-time`](#sshlogin-grace-time), [`ssh.x11-forwarding`](#sshx11-forwarding) |
+| ES-01 | 높음 | SSH로 root가 직접 로그인할 수 없음 | [`ssh.permit-root-login`](#sshpermit-root-login), [`ssh.match-permit-root-login`](#sshmatch-permit-root-login), [`ssh.review-other-server`](#sshreview-other-server) |
+| ES-02 | 중간 | SSH 로그인에 비밀번호 대신 키를 사용 | [`ssh.password-authentication`](#sshpassword-authentication), [`ssh.review-other-server`](#sshreview-other-server) |
+| ES-03 | 높음 | SSH가 빈 비밀번호와 호스트 기반 신뢰를 허용하지 않음 | [`ssh.permit-empty-passwords`](#sshpermit-empty-passwords), [`ssh.ignore-rhosts`](#sshignore-rhosts), [`ssh.hostbased-authentication`](#sshhostbased-authentication), [`ssh.permit-user-environment`](#sshpermit-user-environment), [`ssh.review-other-server`](#sshreview-other-server) |
+| ES-04 | 중간 | SSH가 시도 횟수, 시간과 기능을 제한함 | [`ssh.max-auth-tries`](#sshmax-auth-tries), [`ssh.login-grace-time`](#sshlogin-grace-time), [`ssh.x11-forwarding`](#sshx11-forwarding), [`ssh.review-other-server`](#sshreview-other-server) |
 | ES-05 | 중간 | SSH Match 블록이 설정을 약화시키지 않음 | [`ssh.match-hardening`](#sshmatch-hardening) |
 | ES-06 | 높음 | UID 0은 root뿐이고 계정마다 고유한 UID를 가짐 | [`accounts.uid0-only-root`](#accountsuid0-only-root), [`accounts.unique-uids`](#accountsunique-uids) |
 | ES-07 | 높음 | 비밀번호 해시가 보호됨 | [`accounts.passwd-no-hashes`](#accountspasswd-no-hashes), [`accounts.shadow-file`](#accountsshadow-file), [`files.shadow-perms`](#filesshadow-perms), [`files.passwd-perms`](#filespasswd-perms) |
@@ -39,9 +39,9 @@ vmsctl 에센셜 — 리눅스 서버를 위한 간추린 보안 강화 기준
 | ES-25 | 중간 | 강제 접근 제어가 켜져 있음 | [`mac.enabled`](#macenabled) |
 | ES-26 | 높음 | 비밀번호가 비어 있는 계정이 없음 | [`accounts.no-empty-passwords`](#accountsno-empty-passwords) |
 | ES-27 | 중간 | 필요하지 않으면 인쇄와 네트워크 검색이 꺼져 있음 | [`services.no-print-discovery`](#servicesno-print-discovery) |
-| ES-28 | 중간 | SSH가 깨진 암호, MAC, 키 교환 알고리즘을 제공하지 않음 | [`ssh.weak-algorithms`](#sshweak-algorithms) |
-| ES-29 | 중간 | SSH가 누가 로그인하는지 기록함 | [`ssh.log-level`](#sshlog-level) |
-| ES-30 | 중간 | SSH가 사라진 클라이언트의 연결을 끊음 | [`ssh.client-alive`](#sshclient-alive) |
+| ES-28 | 중간 | SSH가 깨진 암호, MAC, 키 교환 알고리즘을 제공하지 않음 | [`ssh.weak-algorithms`](#sshweak-algorithms), [`ssh.review-other-server`](#sshreview-other-server) |
+| ES-29 | 중간 | SSH가 누가 로그인하는지 기록함 | [`ssh.log-level`](#sshlog-level), [`ssh.review-other-server`](#sshreview-other-server) |
+| ES-30 | 중간 | SSH가 사라진 클라이언트의 연결을 끊음 | [`ssh.client-alive`](#sshclient-alive), [`ssh.review-other-server`](#sshreview-other-server) |
 | ES-31 | 낮음 | 있을 수 없는 출발지 주소의 패킷을 기록함 | [`sysctl.log-martians`](#sysctllog-martians) |
 | ES-32 | 높음 | SSH 서버의 개인 호스트 키를 다른 사용자가 읽을 수 없음 | [`files.ssh-host-keys-perms`](#filesssh-host-keys-perms) |
 
@@ -671,6 +671,16 @@ OpenSSH 서버의 전역 PermitUserEnvironment 설정을 확인합니다. 실행
 
 **조치 방법.** /etc/ssh/sshd_config(또는 그 파일이 포함하는 파일)에 `PermitUserEnvironment no`를 설정하고 sshd를 다시 불러오세요.
 
+#### `ssh.review-other-server`
+
+OpenSSH가 아닌 SSH 서버의 설정 검토 — 심각도 높음, 사람이 검토합니다(`MANUAL`).
+
+OpenSSH가 아닌 SSH 서버(dropbear, tinysshd, lshd, wolfsshd, Tectia)를 systemd 유닛, init 스크립트, inetd, xinetd가 시작할 때 적용됩니다. 설정을 검토할 수 있도록 어떤 서버를 무엇이 시작하는지 보여 줍니다. OpenSSH도 이런 서버도 없는 실행 중인 호스트에서는 루프백이 아닌 TCP 22번 포트가 열려 있을 때도 적용됩니다. 다른 SSH 점검은 OpenSSH 설정만 읽으므로 이런 서버를 통한 로그인은 판정하지 못합니다. 그 밖에는 해당하지 않으며, 서버가 설치만 되어 있고 시작되지 않을 때도 해당하지 않습니다.
+
+**이유.** sshd_config를 안전하게 설정해도 다른 SSH 서버가 함께 실행되고 있으면 그쪽으로는 여전히 로그인할 수 있습니다.
+
+**조치 방법.** 필요 없는 서버라면 끄고, 필요하다면 점검 항목이 요구하는 대로 설정하세요. dropbear는 설정을 옵션으로 받습니다(Debian과 Ubuntu에서는 /etc/default/dropbear). `-w`는 root 로그인을, `-s`는 비밀번호 로그인을 거부하고, `-T`는 인증 시도 횟수를 제한하고, `-I`는 유휴 연결을 끊습니다. tinysshd는 비밀번호 로그인이 없지만 root가 키로 로그인할 수 있습니다.
+
 #### `ssh.weak-algorithms`
 
 SSH가 깨진 암호, MAC, 키 교환 알고리즘을 제공하지 않음 — 심각도 중간, 식을 평가합니다.
@@ -745,7 +755,7 @@ net.ipv4.conf.all.accept_redirects, net.ipv4.conf.default.accept_redirects, net.
 
 있을 수 없는 출발지 주소의 패킷을 기록함 — 심각도 낮음, 식을 평가합니다.
 
-net.ipv4.conf.all.log_martians가 켜져 있는지(0이 아닌지) 확인합니다. 그러면 커널이 "martian" 패킷, 즉 들어온 인터페이스에서 나올 수 없는 출발지 주소를 가진 패킷(네트워크에서 온 루프백이나 예약 주소. 역방향 경로 필터가 켜져 있으면(sysctl.rp-filter) 라우팅상 다른 쪽에 있어야 할 주소도)을 기록합니다. 커널은 "all"이나 그 인터페이스 자체 설정 중 하나라도 켜져 있으면 기록하므로, "all"이 지금 있는 인터페이스와 나중에 생기는 인터페이스를 모두 덮습니다. net.ipv4.conf.default.log_martians만으로는 그렇지 않습니다. 실행 중인 호스트에서는 커널이 알려 주는 값을 쓰고, 마운트한 루트에서는 부팅할 때 sysctl.d(5)의 파일이 정하는 값을 쓰며, 그 파일이 정하지 않으면 모든 커널의 기본값인 0으로 봅니다. 파일에서 와일드카드 줄(net.ipv4.conf.*.log_martians)만 이 값을 정하거나, systemd-sysctl이 마지막에 읽지 않는 /etc/sysctl.conf 때문에 값이 달라지면 실제 값을 알 수 없어 ERROR입니다.
+모든 네트워크 인터페이스에서 log_martians가 켜져 있는지(0이 아닌지) 확인합니다. 그러면 커널이 "martian" 패킷, 즉 들어온 인터페이스에서 나올 수 없는 출발지 주소를 가진 패킷(네트워크에서 온 루프백이나 예약 주소. 역방향 경로 필터가 켜져 있으면(sysctl.rp-filter) 라우팅상 다른 쪽에 있어야 할 주소도)을 기록합니다. 커널은 "all"이나 그 인터페이스 자체 설정 중 하나라도 켜져 있으면 기록하므로, net.ipv4.conf.all.log_martians가 지금 있는 인터페이스와 나중에 생기는 인터페이스를 모두 덮습니다. "all"이 0이면 인터페이스마다 켜져 있어야 하고, 나중에 추가되는 인터페이스가 물려받는 net.ipv4.conf.default.log_martians도 켜져 있어야 합니다. "default"만으로는 이미 주소가 있는 인터페이스까지 켜지지 않습니다. 실행 중인 호스트에서는 루프백을 뺀 모든 인터페이스의 값을 커널에서 읽습니다. 마운트한 루트에서는 부팅할 때 sysctl.d(5)의 파일이 정하는 값을 쓰며, 그 파일이 정하지 않으면 모든 커널의 기본값인 0으로 봅니다. 파일에서 "default"나 와일드카드 줄(net.ipv4.conf.*.log_martians)만 이 값을 켜거나, systemd-sysctl이 마지막에 읽지 않는 /etc/sysctl.conf 때문에 값이 달라지면 인터페이스가 실제로 갖는 값을 알 수 없어 ERROR입니다.
 
 **이유.** martian 패킷은 주소 위조나 잘못된 네트워크 구성의 신호입니다. 기록하지 않으면 조용히 버려져서 그런 패킷이 왔다는 사실을 아무도 모릅니다.
 
@@ -773,19 +783,19 @@ fs.protected_hardlinks와 fs.protected_symlinks를 확인하며, 둘 다 1이어
 
 #### `sysctl.rp-filter`
 
-출발지가 인터페이스와 맞지 않는 패킷을 버림 — 심각도 중간, 설정 하나를 비교합니다.
+출발지가 인터페이스와 맞지 않는 패킷을 버림 — 심각도 중간, 식을 평가합니다.
 
-커널 매개변수 net.ipv4.conf.all.rp_filter를 확인합니다(1은 엄격한 역경로 필터링, 2는 느슨한 역경로 필터링입니다). 실행 중인 호스트에서는 커널이 알려 주는 값을 쓰고, 마운트한 루트에서는 부팅할 때 sysctl.d(5)의 파일이 정하는 값을 씁니다. 그 파일이 정하지 않은 매개변수는 판단할 수 없습니다.
+모든 네트워크 인터페이스에서 역방향 경로 필터(rp_filter. 1은 엄격, 2는 느슨)가 켜져 있는지 확인합니다. 커널은 net.ipv4.conf.all.rp_filter와 인터페이스 자체 값 중 큰 쪽을 쓰므로, "all"이 켜져 있으면 모든 인터페이스에 적용됩니다. 많은 배포판처럼 "all"이 0이면 인터페이스마다 켜져 있어야 하고, 나중에 추가되는 인터페이스가 물려받는 net.ipv4.conf.default.rp_filter도 켜져 있어야 합니다. 실행 중인 호스트에서는 루프백을 뺀 모든 인터페이스의 값을 커널에서 읽습니다. 마운트한 루트에서는 부팅할 때 sysctl.d(5)의 파일이 정하는 값을 씁니다. 파일이 "all"을 정하지 않거나, "all"은 0으로 두고 "default"나 와일드카드(net.ipv4.conf.*.rp_filter)로만 켜면 인터페이스가 실제로 갖는 값을 알 수 없어 ERROR입니다.
 
-**이유.** 역경로 필터링은 출발지 주소가 위조된 패킷을 버립니다.
+**이유.** 역방향 경로 필터는 출발지 주소가 위조된 패킷을 버립니다.
 
-**조치 방법.** /etc/sysctl.d의 파일에 `net.ipv4.conf.all.rp_filter = 1`(또는 2)를 설정하고 `sysctl --system`으로 적용하세요.
+**조치 방법.** /etc/sysctl.d의 파일에 `net.ipv4.conf.all.rp_filter = 1`(오가는 경로가 다른 호스트라면 2)을 설정하고 `sysctl --system`으로 적용하세요.
 
 #### `sysctl.source-routing`
 
-소스 라우팅 패킷을 거부함 — 심각도 중간, 설정 하나를 비교합니다.
+소스 라우팅 패킷을 거부함 — 심각도 중간, 식을 평가합니다.
 
-커널 매개변수 net.ipv4.conf.all.accept_source_route를 확인합니다(0이면 패킷이 스스로 지정한 경로를 무시합니다). 실행 중인 호스트에서는 커널이 알려 주는 값을 쓰고, 마운트한 루트에서는 부팅할 때 sysctl.d(5)의 파일이 정하는 값을 씁니다. 그 파일이 정하지 않은 매개변수는 판단할 수 없습니다.
+스스로 경로를 지정한 패킷을 받아들이는 네트워크 인터페이스가 없는지 확인합니다. 커널은 accept_source_route가 "all"과 해당 인터페이스 양쪽에서 켜져 있을 때만 이런 패킷을 받으므로, net.ipv4.conf.all.accept_source_route가 0이면 모든 인터페이스에서 거부합니다. "all"이 켜져 있으면 인터페이스마다 꺼져 있어야 하고, 나중에 추가되는 인터페이스가 물려받는 net.ipv4.conf.default.accept_source_route도 꺼져 있어야 합니다. 실행 중인 호스트에서는 루프백을 뺀 모든 인터페이스의 값을 커널에서 읽습니다. 마운트한 루트에서는 부팅할 때 sysctl.d(5)의 파일이 정하는 값을 씁니다. 파일이 "all"을 정하지 않거나, "all"은 켜 두고 "default"나 와일드카드(net.ipv4.conf.*.accept_source_route)로만 끄면 인터페이스가 실제로 갖는 값을 알 수 없어 ERROR입니다.
 
 **이유.** 패킷의 경로를 보내는 쪽이 고를 수 있으면, 네트워크의 필터를 우회하도록 패킷을 유도할 수 있습니다.
 
@@ -821,13 +831,13 @@ Debian과 Ubuntu: unattended-upgrades가 설치되어 있고, APT::Periodic::Una
 
 **조치 방법.** Debian이나 Ubuntu: `apt install unattended-upgrades` 후 `dpkg-reconfigure -plow unattended-upgrades`를 실행하면 /etc/apt/apt.conf.d/20auto-upgrades에 `APT::Periodic::Update-Package-Lists "1";`와 `APT::Periodic::Unattended-Upgrade "1";`가 적힙니다. RHEL 계열: `dnf install dnf-automatic` 후 `systemctl enable --now dnf-automatic-install.timer`(또는 /etc/dnf/automatic.conf에 `apply_updates = yes`를 설정하고 dnf-automatic.timer를 켜세요). `problem`이 표시되면 거기에 적힌 원인을 해결하세요. 서비스가 마스크되어 있다면 `systemctl unmask apt-daily.service apt-daily-upgrade.service`, origin 문제라면 /etc/apt/apt.conf.d/50unattended-upgrades를 수정하고(`apt-config dump Unattended-Upgrade`로 적용된 값을 확인), Amazon Linux 2023이라면 `echo latest > /etc/dnf/vars/releasever`를 실행하세요.
 
-## kisa-2026 (리비전 15)
+## kisa-2026 (리비전 16)
 
 주요정보통신기반시설 기술적 취약점 분석·평가 상세가이드 (2026) — Unix 서버
 
 | 점검 항목 | 심각도 | 제목 | 점검 |
 |---|---|---|---|
-| U-01 | 높음 | 원격에서 root로 직접 로그인하지 못하게 함 | [`ssh.permit-root-login`](#sshpermit-root-login), [`ssh.match-permit-root-login`](#sshmatch-permit-root-login), [`services.review-remote-root-login`](#servicesreview-remote-root-login) |
+| U-01 | 높음 | 원격에서 root로 직접 로그인하지 못하게 함 | [`ssh.permit-root-login`](#sshpermit-root-login), [`ssh.match-permit-root-login`](#sshmatch-permit-root-login), [`ssh.review-other-server`](#sshreview-other-server), [`services.review-remote-root-login`](#servicesreview-remote-root-login) |
 | U-02 | 높음 | 비밀번호 정책 | [`accounts.password-min-length`](#accountspassword-min-length), [`accounts.password-complexity`](#accountspassword-complexity), [`accounts.password-quality-root`](#accountspassword-quality-root), [`accounts.password-max-age`](#accountspassword-max-age), [`accounts.password-max-age-existing`](#accountspassword-max-age-existing), [`accounts.password-min-age`](#accountspassword-min-age), [`accounts.password-history`](#accountspassword-history) |
 | U-03 | 높음 | 로그인 실패 시 계정 잠금 | [`accounts.lockout-threshold`](#accountslockout-threshold) |
 | U-04 | 높음 | 비밀번호 해시 보호 | [`accounts.passwd-no-hashes`](#accountspasswd-no-hashes), [`accounts.shadow-file`](#accountsshadow-file) |
@@ -1890,7 +1900,17 @@ OpenSSH 서버의 전역 PermitRootLogin 설정을 확인합니다. 실행 중�
 
 **조치 방법.** /etc/ssh/sshd_config(또는 그 파일이 포함하는 파일)에 `PermitRootLogin no`를 설정하고 sshd를 다시 불러오세요. 증거에 /etc/default/ssh, /etc/sysconfig/sshd나 유닛 파일 같은 다른 파일이 나오면 서버를 시작할 때 넘기는 옵션이 sshd_config보다 우선하는 것이니, 그 파일에서 옵션을 지우고 서비스를 다시 시작하세요. 관리자는 각자의 계정으로 로그인한 뒤 sudo나 su를 사용합니다.
 
-## stig-ubuntu2204 (리비전 4)
+#### `ssh.review-other-server`
+
+OpenSSH가 아닌 SSH 서버의 설정 검토 — 심각도 높음, 사람이 검토합니다(`MANUAL`).
+
+OpenSSH가 아닌 SSH 서버(dropbear, tinysshd, lshd, wolfsshd, Tectia)를 systemd 유닛, init 스크립트, inetd, xinetd가 시작할 때 적용됩니다. 설정을 검토할 수 있도록 어떤 서버를 무엇이 시작하는지 보여 줍니다. OpenSSH도 이런 서버도 없는 실행 중인 호스트에서는 루프백이 아닌 TCP 22번 포트가 열려 있을 때도 적용됩니다. 다른 SSH 점검은 OpenSSH 설정만 읽으므로 이런 서버를 통한 로그인은 판정하지 못합니다. 그 밖에는 해당하지 않으며, 서버가 설치만 되어 있고 시작되지 않을 때도 해당하지 않습니다.
+
+**이유.** sshd_config를 안전하게 설정해도 다른 SSH 서버가 함께 실행되고 있으면 그쪽으로는 여전히 로그인할 수 있습니다.
+
+**조치 방법.** 필요 없는 서버라면 끄고, 필요하다면 점검 항목이 요구하는 대로 설정하세요. dropbear는 설정을 옵션으로 받습니다(Debian과 Ubuntu에서는 /etc/default/dropbear). `-w`는 root 로그인을, `-s`는 비밀번호 로그인을 거부하고, `-T`는 인증 시도 횟수를 제한하고, `-I`는 유휴 연결을 끊습니다. tinysshd는 비밀번호 로그인이 없지만 root가 키로 로그인할 수 있습니다.
+
+## stig-ubuntu2204 (리비전 5)
 
 Canonical Ubuntu 22.04 LTS STIG(V2R8) 중 vmsctl이 점검하는 항목
 
@@ -1912,10 +1932,10 @@ Canonical Ubuntu 22.04 LTS STIG(V2R8) 중 vmsctl이 점검하는 항목
 | UBTU-22-253010 | 중간 | TCP SYN 쿠키가 켜져 있음 | [`sysctl.syncookies`](#sysctlsyncookies) |
 | UBTU-22-255010 | 높음 | SSH 서버가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
 | UBTU-22-255015 | 높음 | SSH 서비스가 부팅할 때 시작함 | [`services.unit-enabled`](#servicesunit-enabled) |
-| UBTU-22-255025 | 높음 | SSH가 빈 비밀번호와 사용자 환경 변수를 허용하지 않음 | [`ssh.permit-empty-passwords`](#sshpermit-empty-passwords), [`ssh.permit-user-environment`](#sshpermit-user-environment) |
-| UBTU-22-255030 | 중간 | SSH가 클라이언트 확인에 한 번 응답이 없으면 연결을 끊음 | [`ssh.client-alive`](#sshclient-alive) |
-| UBTU-22-255035 | 중간 | SSH가 응답 없는 클라이언트의 연결을 10분 안에 끊음 | [`ssh.client-alive`](#sshclient-alive) |
-| UBTU-22-255040 | 높음 | SSH가 X11을 전달하지 않음 | [`ssh.x11-forwarding`](#sshx11-forwarding) |
+| UBTU-22-255025 | 높음 | SSH가 빈 비밀번호와 사용자 환경 변수를 허용하지 않음 | [`ssh.permit-empty-passwords`](#sshpermit-empty-passwords), [`ssh.permit-user-environment`](#sshpermit-user-environment), [`ssh.review-other-server`](#sshreview-other-server) |
+| UBTU-22-255030 | 중간 | SSH가 클라이언트 확인에 한 번 응답이 없으면 연결을 끊음 | [`ssh.client-alive`](#sshclient-alive), [`ssh.review-other-server`](#sshreview-other-server) |
+| UBTU-22-255035 | 중간 | SSH가 응답 없는 클라이언트의 연결을 10분 안에 끊음 | [`ssh.client-alive`](#sshclient-alive), [`ssh.review-other-server`](#sshreview-other-server) |
+| UBTU-22-255040 | 높음 | SSH가 X11을 전달하지 않음 | [`ssh.x11-forwarding`](#sshx11-forwarding), [`ssh.review-other-server`](#sshreview-other-server) |
 | UBTU-22-411010 | 중간 | root 계정이 잠겨 있음 | [`accounts.root-locked`](#accountsroot-locked) |
 | UBTU-22-411015 | 중간 | 계정마다 고유한 UID를 가짐 | [`accounts.unique-uids`](#accountsunique-uids) |
 | UBTU-22-411025 | 중간 | 비밀번호를 하루 안에 다시 바꿀 수 없음 | [`accounts.password-min-age`](#accountspassword-min-age) |
@@ -2247,6 +2267,16 @@ OpenSSH 서버의 전역 PermitUserEnvironment 설정을 확인합니다. 실행
 **이유.** 사용자가 자기 파일로 지정하는 환경 변수는 로그인 셸과 PAM 모듈의 동작을 바꿀 수 있어서, 그 계정에 걸어 둔 제한을 무력화합니다.
 
 **조치 방법.** /etc/ssh/sshd_config(또는 그 파일이 포함하는 파일)에 `PermitUserEnvironment no`를 설정하고 sshd를 다시 불러오세요.
+
+#### `ssh.review-other-server`
+
+OpenSSH가 아닌 SSH 서버의 설정 검토 — 심각도 높음, 사람이 검토합니다(`MANUAL`).
+
+OpenSSH가 아닌 SSH 서버(dropbear, tinysshd, lshd, wolfsshd, Tectia)를 systemd 유닛, init 스크립트, inetd, xinetd가 시작할 때 적용됩니다. 설정을 검토할 수 있도록 어떤 서버를 무엇이 시작하는지 보여 줍니다. OpenSSH도 이런 서버도 없는 실행 중인 호스트에서는 루프백이 아닌 TCP 22번 포트가 열려 있을 때도 적용됩니다. 다른 SSH 점검은 OpenSSH 설정만 읽으므로 이런 서버를 통한 로그인은 판정하지 못합니다. 그 밖에는 해당하지 않으며, 서버가 설치만 되어 있고 시작되지 않을 때도 해당하지 않습니다.
+
+**이유.** sshd_config를 안전하게 설정해도 다른 SSH 서버가 함께 실행되고 있으면 그쪽으로는 여전히 로그인할 수 있습니다.
+
+**조치 방법.** 필요 없는 서버라면 끄고, 필요하다면 점검 항목이 요구하는 대로 설정하세요. dropbear는 설정을 옵션으로 받습니다(Debian과 Ubuntu에서는 /etc/default/dropbear). `-w`는 root 로그인을, `-s`는 비밀번호 로그인을 거부하고, `-T`는 인증 시도 횟수를 제한하고, `-I`는 유휴 연결을 끊습니다. tinysshd는 비밀번호 로그인이 없지만 root가 키로 로그인할 수 있습니다.
 
 #### `ssh.x11-forwarding`
 

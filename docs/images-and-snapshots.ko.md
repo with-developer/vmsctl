@@ -1,4 +1,4 @@
-<!-- translated from docs/images-and-snapshots.md @ 5bfa74a -->
+<!-- translated from docs/images-and-snapshots.md @ 1877041 -->
 # 머신 이미지·스냅샷을 쓰기 전에 점검하기
 
 머신 이미지(Packer 같은 도구로 만든 디스크 이미지, AMI, VM 템플릿)를 만드는 파이프라인은 이미지를 배포 대상으로 올리기 전에
@@ -68,7 +68,9 @@ sudo umount /mnt/image
 이미지는 실행 중이 아니므로, 실행 중인 시스템에만 있는 정보는 볼 수 없습니다.
 
 - **커널 매개변수**는 sysctl.d의 파일에서 읽습니다. 파일에 설정되지 않은 값은 알 수 없으므로 그 점검은 ERROR가 됩니다(위 예의
-  ES-21, ES-22). 커널 기본값이 바뀌지 않는 경우만 예외입니다(`sysctl.log-martians`는 0으로 보므로 FAIL). 숨김 파일(`.99-hardening.conf`처럼
+  ES-21, ES-22). 커널 기본값이 바뀌지 않는 경우만 예외입니다(`sysctl.log-martians`는 0으로 보므로 FAIL). `all`은 0으로 두고
+  네트워크 인터페이스에만 값을 주는 설정(`net.ipv4.conf.default.rp_filter = 1`)도 ERROR가 됩니다. 호스트에 어떤 인터페이스가 있고 실제로 어떤 값을
+  갖는지는 파일에 없기 때문입니다. 숨김 파일(`.99-hardening.conf`처럼
   이름이 점으로 시작하는 파일)이 바꾸는 매개변수도 ERROR가 됩니다. systemd-sysctl은 숨김 파일을 건너뛰고 procps의 `sysctl --system`은
   적용하는데, 부팅할 때 둘 중 어느 쪽이 설정을 적용하는지는 파일만으로 알 수 없기 때문입니다. 와일드카드
   줄(`net.ipv4.conf.*.log_martians = 1`)로만 설정한 매개변수도 ERROR가 됩니다. 두 도구 모두 이전 버전에서는 와일드카드를 무시하기

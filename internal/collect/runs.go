@@ -1,0 +1,944 @@
+package collect
+
+import (
+	"cmp"
+	"fmt"
+	"maps"
+	"path"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/with-developer/vmsctl/internal/hostfs"
+)
+
+// This file finds the servers that a command line of a unit runs, also through
+// a shell, a script or a program that runs another one:
+//
+//	/bin/sh -c 'exec /usr/sbin/in.telnetd -debug 23'
+//
+// It looks for the servers that a check wants off (unwantedServer) only, and
+// never keeps other text of the command line, which can hold a secret.
+
+const (
+	// maxCommandWork bounds the work on one command line, in bytes read.
+	maxCommandWork = 2 << 20
+	// maxCommandDepth is how many programs may run each other.
+	maxCommandDepth = 32
+)
+
+// runner is how to find the program that the arguments of another one name.
+type runner struct {
+	values string   // the short options that have a value
+	long   []string // the long options that have one as the next argument
+	skip   int      // how many arguments come before the program
+}
+
+// runners are programs that run the program their arguments name.
+var runners = map[string]runner{
+	"chpst":        {values: "ugpnbdorstcmef/U"},
+	"chroot":       {skip: 1},
+	"chrt":         {values: "TPD", skip: 1},
+	"command":      {},
+	"daemon":       {values: "nuUFPeoOlLrMDX", long: []string{"--name", "--user", "--pidfile", "--chdir", "--output"}},
+	"daemonize":    {values: "acoepuEl"},
+	"dumb-init":    {values: "r"},
+	"env":          {values: "uC", long: []string{"--unset", "--chdir"}},
+	"exec":         {values: "a"},
+	"flock":        {values: "wE", long: []string{"--wait", "--timeout", "--conflict-exit-code"}, skip: 1},
+	"gosu":         {skip: 1},
+	"ionice":       {values: "cnpPu", long: []string{"--class", "--classdata"}},
+	"nice":         {values: "n", long: []string{"--adjustment"}},
+	"nohup":        {},
+	"nsenter":      {values: "tSG", long: []string{"--target", "--setuid", "--setgid"}},
+	"prlimit":      {},
+	"runuser":      {values: "ugGsw", long: []string{"--user", "--group", "--supp-group", "--shell"}},
+	"s6-setuidgid": {skip: 1},
+	"setarch":      {},
+	"setpriv":      {long: []string{"--ruid", "--euid", "--rgid", "--egid", "--reuid", "--regid", "--groups", "--inh-caps", "--ambient-caps", "--bounding-set", "--securebits", "--pdeathsig", "--selinux-label", "--apparmor-profile", "--ptracer"}},
+	"setsid":       {},
+	"setuidgid":    {skip: 1},
+	"softlimit":    {values: "acdflmnoprst"},
+	"stdbuf":       {values: "ioe", long: []string{"--input", "--output", "--error"}},
+	"strace":       {values: "aeopsuEbIOPSXU"},
+	"su-exec":      {skip: 1},
+	"sudo":         {values: "ughpCrtTUDR", long: []string{"--user", "--group", "--host", "--prompt", "--chdir", "--chroot", "--role", "--type"}},
+	"systemd-run":  {values: "upEMHt", long: []string{"--unit", "--property", "--setenv", "--machine", "--host", "--description", "--slice", "--uid", "--gid", "--working-directory", "--service-type"}},
+	"taskset":      {skip: 1},
+	"time":         {values: "fo"},
+	"timeout":      {values: "ks", long: []string{"--kill-after", "--signal"}, skip: 1},
+	"tini":         {values: "pe"},
+	"unshare":      {values: "SGRw", long: []string{"--setuid", "--setgid", "--root", "--wd", "--map-user", "--map-group"}},
+	"catatonit":    {},
+	"fakeroot":     {},
+}
+
+// shells run the command of -c, or a script.
+var shells = []string{"sh", "bash", "dash", "ash", "ksh", "mksh", "zsh", "rbash"}
+
+// bystanders are programs that may name a server without starting it.
+var bystanders = []string{
+	"[", "[[", "test", "true", "false", ":", "echo", "printf", "logger", "trap", "type", "which", "hash", "cd",
+	"kill", "killall", "pkill", "pgrep", "pidof", "pidofproc", "killproc", "status", "checkproc",
+	"ls", "stat", "rm", "cp", "mv", "ln", "cat", "grep", "chmod", "chown", "chgrp", "touch", "mkdir", "install",
+	"setcap", "getcap", "restorecon", "chcon", "apparmor_parser", "dpkg", "dpkg-query", "rpm", "systemctl",
+}
+
+// commandWords are the words of the shell that come before a command.
+var commandWords = []string{"if", "then", "elif", "else", "fi", "while", "until", "do", "done", "{", "}", "!", "esac"}
+
+var (
+	shellSets = regexp.MustCompile(`(?s)^([A-Za-z_]\w*)\+?=(.*)$`)
+	shellName = regexp.MustCompile(`[A-Za-z_]\w*`)
+	// systemdVariable is one that systemd fills in, with a value that is not known.
+	systemdVariable  = regexp.MustCompile(`\$\{\w+\}`)
+	systemdSpecifier = regexp.MustCompile(`%.`)
+	// whichProgram is a command that prints the path of a program.
+	whichProgram = regexp.MustCompile(`^\s*(?:command\s+-v|which|type\s+-p)\s+([\w./-]+)\s*(?:2>\s*/dev/null\s*)?$`)
+)
+
+// commandReader follows what a command line runs.
+type commandReader struct {
+	units *unitFiles
+	// env looks up a variable of the environment.
+	env func(name string) (string, varState)
+	// vars are the variables that the shell has set, lost those that it set to
+	// something that is not known. One can have a part that is notKnown.
+	vars map[string]string
+	lost map[string]bool
+	// sourced is true after the shell read a file that may set any variable.
+	sourced bool
+	// params are $0, $1 and so on.
+	params []string
+	// branch is true for a command that may not run: a part of an if, a loop
+	// or a case, or one behind && or ||.
+	branch bool
+	// dir is the working directory, "" when it is not known.
+	dir  string
+	work int
+	// reading are the files that are being read, which can run themselves again,
+	// and seen the scripts that were read, with what they were run with.
+	reading []string
+	seen    map[string]bool
+
+	// servers are the servers it runs, with their paths. unknown is true when
+	// it runs a program that is not known.
+	servers []string
+	unknown bool
+}
+
+// serversOf returns the servers that the start commands of a unit run which a
+// check wants off. of is the command that runs each. unknown are the lines of
+// commands whose program is not known.
+func (u *unitFiles) serversOf(unit string) (servers []string, of []int, unknown []string) {
+	s, unit := u.load(unit), u.canonical(unit)
+	dir, known := expandSpecifiers(cmp.Or(s.dir, "/"), unit)
+	if !known || !path.IsAbs(dir) { // ~ is the home of the user
+		dir = ""
+	}
+	for i, c := range slices.Concat(s.pre, s.exec, s.post) {
+		if c.invalid {
+			continue // systemd does not run it
+		}
+		r := &commandReader{units: u, vars: map[string]string{}, lost: map[string]bool{}, dir: dir, work: maxCommandWork}
+		r.env = func(name string) (string, varState) {
+			e, state := u.variable(s, unit, name)
+			return e.value, state
+		}
+		start := u.startCommand(s, unit, c)
+		words := []string{start.program}
+		if program, known := expandSpecifiers(c.program, unit); !known {
+			words[0] = systemdSpecifier.ReplaceAllLiteralString(program, notKnown)
+		}
+		for _, a := range start.args {
+			if a.open >= 0 {
+				a.text = systemdVariable.ReplaceAllLiteralString(a.text, notKnown)
+				if strings.HasPrefix(a.text[min(a.open, len(a.text)):], "%") {
+					a.text = systemdSpecifier.ReplaceAllLiteralString(a.text, notKnown)
+				}
+			}
+			words = append(words, a.text)
+		}
+		switch {
+		case start.args == nil && start.problem != "" && len(c.words) > 0:
+			r.unknown = true // too long
+		case c.shell:
+			r.shell(strings.Join(words, " "), nil, 0)
+		default:
+			r.run(words, 0)
+		}
+		for _, p := range r.servers {
+			if !slices.Contains(servers, p) {
+				servers, of = append(servers, p), append(of, i-len(s.pre))
+			}
+		}
+		if r.unknown {
+			unknown = append(unknown, c.source)
+		}
+	}
+	return servers, of, unknown
+}
+
+// spend counts work, and reports whether there may be more.
+func (r *commandReader) spend(n, depth int) bool {
+	if r.work -= n + 1; r.work < 0 || depth > maxCommandDepth {
+		r.unknown = true
+		return false
+	}
+	return true
+}
+
+// add adds a server by the path or the name that a command has.
+func (r *commandReader) add(program string) {
+	if !path.IsAbs(program) && slices.ContainsFunc(r.servers, func(s string) bool { return path.Base(s) == path.Base(program) }) {
+		return
+	}
+	program = r.units.findProgram(program)
+	if !programPath.MatchString(program) {
+		program = r.units.findProgram(path.Base(program))
+	}
+	if !slices.Contains(r.servers, program) {
+		r.servers = append(r.servers, program)
+	}
+}
+
+// mentions adds the servers that the arguments of another program name with
+// their full path, as "socat TCP-LISTEN:23 EXEC:/usr/sbin/in.telnetd" does.
+func (r *commandReader) mentions(args []string) {
+	for _, a := range args {
+		if !r.spend(len(a), 0) {
+			return
+		}
+		for p := range strings.FieldsFuncSeq(a, func(c rune) bool { return strings.ContainsRune(" \t\r\n\"'`=:;,&|<>()", c) }) {
+			if path.IsAbs(p) && unwantedServer.MatchString(path.Base(p)) && !notPrograms.MatchString(p) && looksRunnable(r.units.fsys, p) {
+				r.add(p)
+			}
+		}
+	}
+}
+
+// looksRunnable reports whether a path is that of a program, and not of a
+// directory or a file with the same name. One that is missing is judged by its
+// directory.
+func looksRunnable(fsys hostfs.FS, name string) bool {
+	if fi, err := fsys.Stat(name); err == nil {
+		return fi.IsRegular() && fi.Mode&0o111 != 0
+	}
+	return slices.Contains([]string{"sbin", "bin", "libexec"}, path.Base(path.Dir(name)))
+}
+
+// run follows a command: a program and its arguments. The words are as the
+// program gets them, except that they can have notKnown.
+func (r *commandReader) run(words []string, depth int) {
+	if len(words) == 0 || !r.spend(len(words), depth) {
+		return
+	}
+	name, args := path.Base(words[0]), words[1:]
+	known, runs := runners[name]
+	if server := r.linked(words[0]); server != "" {
+		r.add(server)
+		return
+	}
+	switch {
+	case strings.Contains(name, notKnown):
+		r.unknown = true
+		r.mentions(args)
+	case unwantedServer.MatchString(name):
+		r.add(words[0])
+	case slices.Contains(shells, name):
+		r.runShell(args, depth)
+	case strings.HasPrefix(name, "busybox"), name == "toybox":
+		r.run(args, depth+1)
+		r.script(words[0], args, false, depth+1) // busybox.sh is none
+	case name == "command" && len(args) > 0 && strings.HasPrefix(args[0], "-") && strings.ContainsAny(args[0], "vV"):
+	case slices.Contains(bystanders, name), name == "start-stop-daemon" && slices.ContainsFunc(args, func(a string) bool {
+		return slices.Contains([]string{"--stop", "-K", "--status", "-T"}, a)
+	}):
+	case name == "su", name == "runuser" && !slices.ContainsFunc(args, func(a string) bool { return a == "-u" || strings.HasPrefix(a, "--user") }):
+		if i := slices.IndexFunc(args, func(a string) bool { return a == "-c" || a == "--command" || a == "--session-command" }); i >= 0 && i+1 < len(args) {
+			r.shell(args[i+1], nil, depth+1)
+		} else {
+			r.mentions(args)
+		}
+	case name == "ip":
+		if i := slices.Index(args, "exec"); i >= 0 && i+2 < len(args) {
+			r.run(args[i+2:], depth+1)
+		}
+	case runs:
+		r.runNamed(name, known, args, depth)
+	default:
+		r.mentions(args)
+		program := words[0]
+		if !strings.Contains(program, "/") {
+			program = r.units.findProgram(program)
+		}
+		r.script(program, args, false, depth+1)
+	}
+}
+
+// linked returns the server that a program is a link to under another name, ""
+// for any other program.
+func (r *commandReader) linked(program string) string {
+	if unwantedServer.MatchString(path.Base(program)) || strings.Contains(program, notKnown) {
+		return ""
+	}
+	p, ok := r.file(r.units.findProgram(program))
+	for range 8 { // links to links
+		if !ok {
+			break
+		}
+		target, err := r.units.fsys.ReadLink(p)
+		if err != nil {
+			break
+		}
+		if !path.IsAbs(target) {
+			target = path.Join(path.Dir(p), target)
+		}
+		if p = path.Clean(target); unwantedServer.MatchString(path.Base(p)) {
+			return p
+		}
+	}
+	return ""
+}
+
+// runNamed follows the program that the arguments of a runner name.
+func (r *commandReader) runNamed(name string, of runner, args []string, depth int) {
+	var sets []string
+	i := 0
+	for ; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case name == "env" && (a == "-S" || a == "--split-string") && i+1 < len(args):
+			r.shell(strings.Join(args[i+1:], " "), nil, depth+1)
+			return
+		case name == "env" && (strings.HasPrefix(a, "-S") || strings.HasPrefix(a, "--split-string=")):
+			r.shell(strings.TrimPrefix(strings.TrimPrefix(a, "--split-string="), "-S")+" "+strings.Join(args[i+1:], " "), nil, depth+1)
+			return
+		case a == "--":
+			i++
+		case strings.HasPrefix(a, "--"):
+			if slices.Contains(of.long, a) {
+				i++
+			}
+			continue
+		case strings.HasPrefix(a, "-") && a != "-":
+			// The first option with a value takes the rest of the word, or the next one.
+			if at := strings.IndexAny(a[1:], of.values); of.values != "" && at >= 0 && at == len(a)-2 {
+				i++
+			}
+			continue
+		case name == "env" && shellSets.MatchString(a):
+			sets = append(sets, a)
+			continue
+		}
+		break
+	}
+	if i += of.skip; i < len(args) {
+		if name == "flock" && (args[i] == "-c" || args[i] == "--command") && i+1 < len(args) {
+			r.shell(args[i+1], nil, depth+1)
+			return
+		}
+		r.with(sets, func() { r.run(args[i:], depth+1) })
+	}
+	r.mentions(args) // also behind an option that is not known here
+}
+
+// runShell follows the command of a shell's -c, or its script.
+func (r *commandReader) runShell(args []string, depth int) {
+	command := false
+	i := 0
+	for ; i < len(args) && len(args[i]) > 1 && (args[i][0] == '-' || args[i][0] == '+'); i++ {
+		a := args[i]
+		if a == "--" {
+			i++
+			break
+		}
+		if a == "--rcfile" || a == "--init-file" {
+			i++
+		}
+		if a[1] == '-' {
+			continue
+		}
+		command = command || strings.Contains(a, "c")
+		i += strings.Count(strings.ToLower(a), "o") // -o pipefail
+	}
+	switch {
+	case i >= len(args):
+	case command:
+		r.shell(args[i], args[i+1:], depth+1)
+	default:
+		r.mentions(args[i+1:])
+		file := args[i]
+		if p, ok := r.file(file); ok && !strings.Contains(file, "/") && !isFile(r.units.fsys, p) {
+			file = r.units.findProgram(file) // as bash does
+		}
+		r.script(file, args[i+1:], true, depth+1)
+	}
+}
+
+// file returns the full path of a file, if it is known.
+func (r *commandReader) file(name string) (string, bool) {
+	if !path.IsAbs(name) {
+		if r.dir == "" {
+			return "", false
+		}
+		name = path.Join(r.dir, name)
+	}
+	return path.Clean(name), !strings.Contains(name, notKnown)
+}
+
+// script looks for servers in a script, with these arguments. Whether it runs
+// something that is not known is not told: only what it names. shell is true for
+// the file that a shell is told to run.
+func (r *commandReader) script(file string, args []string, shell bool, depth int) {
+	key := ""
+	if slices.Contains(r.reading, file) {
+		// "$0 stop" in a script: what matters is the first argument, and the others can grow.
+		key = fmt.Sprint(file, args[:min(1, len(args))])
+	} else {
+		key = fmt.Sprint(file, args, r.dir, r.vars, r.lost)
+	}
+	if !r.spend(len(key), depth) || r.seen[key] {
+		return
+	}
+	text, ok := r.scriptText(file, shell)
+	if !ok {
+		return
+	}
+	if r.seen == nil {
+		r.seen = map[string]bool{}
+	}
+	r.seen[key] = true
+	of := &commandReader{units: r.units, vars: map[string]string{}, lost: map[string]bool{}, dir: r.dir, work: r.work, servers: r.servers, seen: r.seen, reading: append(slices.Clip(r.reading), file)}
+	of.env = func(name string) (string, varState) {
+		if v, ok := r.vars[name]; ok {
+			return v, varSet
+		}
+		if r.lost[name] {
+			return "", varUnknown
+		}
+		return r.env(name)
+	}
+	of.read(text, append([]string{file}, args...), depth)
+	r.work, r.servers = of.work, of.servers
+	r.unknown = r.unknown || r.work < 0
+}
+
+// scriptText reads a script.
+func (r *commandReader) scriptText(file string, shell bool) (string, bool) {
+	file, ok := r.file(file)
+	if !ok {
+		r.unknown = r.unknown || shell
+		return "", false
+	}
+	fi, err := r.units.fsys.Stat(file)
+	switch {
+	case err != nil:
+		r.unknown = r.unknown || shell && !hostfs.IsMissing(err)
+		return "", false
+	case !fi.IsRegular() || !shell && r.units.noScripts[file]:
+		return "", false
+	case fi.Size > maxScript:
+		r.unknown = r.unknown || shell // or else it is no script
+		return "", false
+	}
+	data, err := r.units.fsys.ReadFile(file)
+	if err != nil {
+		r.unknown = r.unknown || shell
+		return "", false
+	}
+	if !shell && !isShellScript(string(data)) {
+		r.units.noScripts[file] = true // to read each program once only
+		return "", false
+	}
+	if !r.spend(len(data), 0) {
+		return "", false
+	}
+	return string(data), true
+}
+
+// isShellScript reports whether the first line of a file names a shell.
+func isShellScript(text string) bool {
+	first, _, _ := strings.Cut(text, "\n")
+	words := strings.FieldsFunc(first, func(c rune) bool { return strings.ContainsRune("#!/ \t\r", c) })
+	return strings.HasPrefix(first, "#!") && slices.ContainsFunc(words, func(w string) bool { return slices.Contains(shells, w) })
+}
+
+// read looks for servers in the text of a script: as a shell reads it, and line
+// by line, because a construct that is not known here can hide what follows it.
+func (r *commandReader) read(text string, params []string, depth int) {
+	vars := map[string]string{}
+	for _, m := range shellName.FindAllString(text, 1000) {
+		if value, state := r.env(m); state == varSet {
+			vars[m] = value
+		}
+	}
+	for _, p := range scanScript(text, vars).servers {
+		r.add(p)
+	}
+	r.shell(text, params, depth)
+}
+
+// value fills in the variables of $NAME or ${...}.
+func (r *commandReader) value(word string) string {
+	vars := map[string]string{}
+	for _, name := range shellName.FindAllString(word, -1) {
+		if v, ok := r.vars[name]; ok {
+			vars[name] = v
+		} else if !r.lost[name] {
+			if v, state := r.env(name); state == varSet || state == varUnset && !r.sourced {
+				vars[name] = v
+			}
+		}
+	}
+	return expandShell(word, vars, 0)
+}
+
+func (r *commandReader) set(name, value string) {
+	delete(r.lost, name)
+	r.vars[name] = value
+}
+
+func (r *commandReader) lose(name string) {
+	delete(r.vars, name)
+	r.lost[name] = true
+}
+
+// setInBranch sets a variable that may also keep the value it has: of the two,
+// it gets the one that says more about a server.
+func (r *commandReader) setInBranch(name, value string) {
+	old := r.value("${" + name + "}")
+	server := func(v string) bool { return unwantedServer.MatchString(path.Base(firstWord(v))) }
+	open := func(v string) bool { return strings.Contains(firstWord(v), notKnown) }
+	switch {
+	case server(old) && !server(value):
+		r.unknown = r.unknown || open(value)
+		value = old
+	case server(value):
+		r.unknown = r.unknown || open(old) || server(old) && path.Base(firstWord(old)) != path.Base(firstWord(value))
+	case open(old):
+		value = old
+	}
+	r.set(name, value)
+}
+
+// shell follows the commands of a shell's text. params are $0, $1 and so on.
+func (r *commandReader) shell(text string, params []string, depth int) {
+	if !r.spend(len(text), depth) {
+		return
+	}
+	defer func(params []string, branch bool) { r.params, r.branch = params, branch }(r.params, r.branch)
+	r.params = params
+	var words []string
+	lead := true           // only words of the shell came before in the command
+	behind := false        // the command is behind && or ||
+	levels := 0            // of if and loops
+	var documents []string // the ends of the here-documents that follow the line
+	document := false      // the next word is one
+	var word strings.Builder
+	in := false     // a word
+	target := false // the next word is the file of a redirection
+	parens, cases := 0, 0
+	endWord := func() {
+		if in && !target {
+			w := word.String()
+			if lead {
+				switch w {
+				case "case":
+					cases++
+				case "esac":
+					cases = max(cases-1, 0)
+				case "if", "while", "until", "for", "select":
+					levels++
+				case "fi", "done":
+					levels = max(levels-1, 0)
+				}
+				lead = slices.Contains(commandWords, w)
+			}
+			words = append(words, w)
+		}
+		if in {
+			if document {
+				documents = append(documents, word.String())
+			}
+			target, document = false, false
+		}
+		in = false
+		word.Reset()
+	}
+	endCommand := func() {
+		endWord()
+		if len(words) > 0 {
+			r.branch = behind || levels > 0 || cases > 0
+			r.simple(words, depth)
+		}
+		words, target, document, lead, behind = nil, false, false, true, false
+	}
+	put := func(value string, quoted bool) {
+		if !r.spend(len(value), depth) {
+			return
+		}
+		if quoted {
+			in = true
+			word.WriteString(value)
+			return
+		}
+		for i, f := range strings.FieldsFunc(value, isBlank) {
+			if i > 0 || isBlank(rune(value[0])) {
+				endWord()
+			}
+			in = true
+			word.WriteString(f)
+		}
+		if value != "" && isBlank(rune(value[len(value)-1])) {
+			endWord()
+		}
+	}
+	// dollar expands what a $ or a ` starts, and returns where it ends.
+	dollar := func(i int, quoted bool) int {
+		rest := text[i:]
+		var inner string
+		var end int
+		switch {
+		case rest[0] == '`':
+			if end = strings.IndexByte(rest[1:], '`'); end >= 0 {
+				inner, end = rest[1:1+end], end+1
+			}
+		case strings.HasPrefix(rest, "$(("):
+			if end = strings.Index(rest, "))"); end >= 0 {
+				put(notKnown, true)
+				return i + end + 1
+			}
+		case strings.HasPrefix(rest, "$("):
+			if end = closing(rest[1:], '(', ')'); end >= 0 {
+				inner, end = rest[2:1+end], end+1
+			}
+		case strings.HasPrefix(rest, "${"):
+			if end = closing(rest[1:], '{', '}'); end >= 0 {
+				if v, ok := parameter(rest[2:1+end], r.params); ok {
+					put(v, quoted && v != "")
+				} else {
+					put(r.value(rest[:end+2]), quoted)
+				}
+				return i + end + 1
+			}
+		case len(rest) == 1:
+			put("$", true)
+			return i
+		default:
+			if v, ok := parameter(rest[1:2], r.params); ok {
+				put(v, quoted && rest[1] != '@')
+				return i + 1
+			}
+			if m := shellName.FindStringIndex(rest[1:]); m != nil && m[0] == 0 {
+				put(r.value(rest[:1+m[1]]), quoted)
+				return i + m[1]
+			}
+			if strings.IndexByte("?!$-", rest[1]) >= 0 {
+				put(notKnown, true)
+				return i + 1
+			}
+			put("$", true)
+			return i
+		}
+		if end < 0 {
+			r.unknown = true // it never ends
+			return len(text)
+		}
+		if m := whichProgram.FindStringSubmatch(inner); m != nil {
+			put(m[1], true)
+			return i + end
+		}
+		r.shell(inner, r.params, depth+1)
+		put(notKnown, true)
+		return i + end
+	}
+	for i := 0; i < len(text) && r.work >= 0; i++ {
+		switch c := text[i]; c {
+		case ' ', '\t', '\r':
+			endWord()
+		case '\n':
+			endCommand()
+			for _, end := range documents {
+				for i+1 < len(text) {
+					line, _, _ := strings.Cut(text[i+1:], "\n")
+					if i = min(i+1+len(line), len(text)); strings.TrimSpace(line) == end {
+						break
+					}
+				}
+			}
+			documents = nil
+		case ';', '&', '|':
+			endCommand()
+			if c != ';' && i+1 < len(text) && text[i+1] == c {
+				i++
+				behind = true
+			}
+		case '(':
+			parens++
+			endCommand()
+		case ')':
+			if parens == 0 && cases > 0 { // the pattern of a case
+				endWord()
+				words, lead = nil, true
+				continue
+			}
+			parens = max(parens-1, 0)
+			endCommand()
+		case '<', '>':
+			if _, err := strconv.Atoi(word.String()); err == nil {
+				in = false
+				word.Reset()
+			}
+			endWord()
+			start := i
+			for i+1 < len(text) && strings.IndexByte("<>|", text[i+1]) >= 0 {
+				i++
+			}
+			target, document = true, text[start:i+1] == "<<"
+			if document && i+1 < len(text) && text[i+1] == '-' {
+				i++
+			}
+			if i+1 < len(text) && text[i+1] == '&' { // of another descriptor
+				i++
+			}
+		case '#':
+			if !in {
+				if end := strings.IndexByte(text[i:], '\n'); end >= 0 {
+					i += end - 1
+				} else {
+					i = len(text)
+				}
+				continue
+			}
+			word.WriteByte(c)
+		case '\'':
+			end := strings.IndexByte(text[i+1:], '\'')
+			if end < 0 {
+				r.unknown = true
+				end = len(text) - i - 1
+			}
+			put(text[i+1:i+1+end], true)
+			i += end + 1
+		case '"':
+			in = true
+			for i++; i < len(text) && text[i] != '"'; i++ {
+				switch {
+				case text[i] == '\\' && i+1 < len(text):
+					if i++; strings.IndexByte("$`\"\\\n", text[i]) < 0 {
+						word.WriteByte('\\')
+					}
+					if text[i] != '\n' {
+						word.WriteByte(text[i])
+					}
+				case text[i] == '$' || text[i] == '`':
+					i = dollar(i, true)
+				default:
+					word.WriteByte(text[i])
+				}
+			}
+			r.unknown = r.unknown || i >= len(text)
+		case '\\':
+			if i++; i < len(text) && text[i] != '\n' {
+				in = true
+				word.WriteByte(text[i])
+			}
+		case '$', '`':
+			i = dollar(i, false)
+		default:
+			in = true
+			word.WriteByte(c)
+		}
+	}
+	endCommand()
+}
+
+func isBlank(c rune) bool { return c == ' ' || c == '\t' || c == '\r' || c == '\n' }
+
+// closing returns where the bracket that s starts with is closed, -1 when it
+// is not.
+func closing(s string, open, end byte) int {
+	level := 0
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '\\':
+			i++
+		case '\'':
+			if open == '{' {
+				continue
+			}
+			n := strings.IndexByte(s[i+1:], '\'')
+			if n < 0 {
+				return -1
+			}
+			i += n + 1
+		case open:
+			level++
+		case end:
+			if level--; level == 0 {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+// parameter returns the value of $0, $1, $@ or $*.
+func parameter(name string, params []string) (string, bool) {
+	switch n, err := strconv.Atoi(name); {
+	case name == "@" || name == "*":
+		if len(params) < 2 {
+			return "", true
+		}
+		return strings.Join(params[1:], " "), true
+	case err != nil || n < 0:
+		return "", false
+	case n < len(params):
+		return params[n], true
+	}
+	return "", true
+}
+
+// simple follows a simple command of a shell.
+func (r *commandReader) simple(words []string, depth int) {
+	for len(words) > 0 && slices.Contains(commandWords, words[0]) {
+		words = words[1:]
+	}
+	i := 0
+	for i < len(words) && shellSets.MatchString(words[i]) {
+		i++
+	}
+	set, words := words[:i], words[i:]
+	if len(words) > 0 && slices.Contains([]string{"export", "readonly", "local", "declare", "typeset"}, words[0]) {
+		set, words = words[1:], nil
+	}
+	if len(words) == 0 {
+		for _, w := range set {
+			m := shellSets.FindStringSubmatch(w)
+			if m == nil {
+				continue
+			}
+			value := m[2]
+			if strings.HasPrefix(w[len(m[1]):], "+") {
+				value = r.value("${"+m[1]+"}") + value
+			}
+			if r.branch {
+				r.setInBranch(m[1], value)
+			} else {
+				r.set(m[1], value)
+			}
+		}
+		return
+	}
+	switch words[0] {
+	case "for", "select":
+		if len(words) > 1 {
+			r.lose(words[1])
+			r.mentions(words[2:])
+		}
+	case "read":
+		for _, w := range words[1:] {
+			r.lose(w)
+		}
+	case "unset":
+		for _, w := range words[1:] {
+			r.set(w, "")
+		}
+	case "cd":
+		dir := ""
+		if len(words) == 2 {
+			dir, _ = r.file(words[1])
+		}
+		r.dir = dir
+	case "set":
+		r.setParams(words[1:])
+	case "shift":
+		n := 1
+		if len(words) > 1 {
+			var err error
+			if n, err = strconv.Atoi(words[1]); err != nil {
+				r.params = []string{"", notKnown}
+				return
+			}
+		}
+		if n > 0 && len(r.params) > 1 {
+			r.params = slices.Concat(r.params[:1], r.params[min(1+n, len(r.params)):])
+		}
+	case "case", "function", "exit", "return", "wait", "umask", "ulimit":
+	case ".", "source":
+		r.source(words[1:], depth)
+	case "eval":
+		r.shell(strings.Join(words[1:], " "), r.params, depth+1)
+	default:
+		r.with(set, func() { r.run(words, depth+1) })
+	}
+}
+
+// with calls f with the variables that are set for one command only.
+func (r *commandReader) with(sets []string, f func()) {
+	if len(sets) > 0 {
+		defer func(vars map[string]string, lost map[string]bool) { r.vars, r.lost = vars, lost }(maps.Clone(r.vars), maps.Clone(r.lost))
+	}
+	for _, w := range sets {
+		if m := shellSets.FindStringSubmatch(w); m != nil && r.spend(len(r.vars), 0) {
+			r.set(m[1], m[2])
+		}
+	}
+	f()
+}
+
+// setParams follows "set": what comes after the options is $1 and so on.
+func (r *commandReader) setParams(args []string) {
+	i := 0
+	for ; i < len(args) && len(args[i]) > 1 && (args[i][0] == '-' || args[i][0] == '+'); i++ {
+		if args[i] == "--" {
+			r.params = append([]string{""}, args[i+1:]...)
+			return
+		}
+		if strings.HasSuffix(args[i], "o") {
+			i++ // -o pipefail
+		}
+	}
+	if i < len(args) {
+		r.params = append([]string{""}, args[i:]...)
+	}
+}
+
+// source follows a file that the shell reads: the servers that it names, and the
+// variables that it sets. A file that does more than set variables, or that is
+// not there, may set any other.
+func (r *commandReader) source(args []string, depth int) {
+	if len(args) == 0 {
+		return
+	}
+	before := r.sourced
+	r.sourced = true
+	if slices.Contains(r.reading, args[0]) {
+		return
+	}
+	r.reading = append(r.reading, args[0])
+	defer func() { r.reading = r.reading[:len(r.reading)-1] }()
+	text, ok := r.scriptText(args[0], true)
+	if !ok {
+		return
+	}
+	only := true
+	for line := range strings.Lines(text) {
+		if line = strings.TrimSpace(line); line == "" || line[0] == '#' {
+			continue
+		}
+		if m := rcAssignment.FindStringSubmatch(line); m != nil {
+			r.set(m[1], m[2]+m[3]+m[4])
+		} else {
+			only = false
+		}
+	}
+	if only {
+		r.sourced = before
+		return
+	}
+	unknown := r.unknown
+	r.read(text, r.params, depth+1)
+	r.unknown = unknown || r.work < 0
+}

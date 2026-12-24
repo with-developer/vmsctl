@@ -259,6 +259,8 @@ type factPath struct {
 	// key of a step, as in settings[params.setting]; the evidence shows the
 	// value in its place.
 	param string
+	// setting is true when the path leads to a facts.Setting.
+	setting bool
 }
 
 // factPaths returns the distinct fact paths an expression reads, sorted,
@@ -290,13 +292,13 @@ func factPaths(p *program, known map[string]Collector) []factPath {
 				// expression reads.
 				return base, ok
 			}
-			return factPath{base.path + "." + sel.FieldName(), base.mapKey || isMap(sel.Operand()), base.param}, ok
+			return factPath{path: base.path + "." + sel.FieldName(), mapKey: base.mapKey || isMap(sel.Operand()), param: base.param, setting: isSetting(e)}, ok
 		case celast.CallKind:
 			call := e.AsCall()
 			if call.FunctionName() == "_[_]" && len(call.Args()) == 2 && call.Args()[1].Kind() == celast.LiteralKind {
 				if s, isStr := call.Args()[1].AsLiteral().Value().(string); isStr {
 					base, ok := walk(call.Args()[0])
-					return factPath{base.path + "[" + strconv.Quote(s) + "]", base.mapKey || isMap(call.Args()[0]), base.param}, ok
+					return factPath{path: base.path + "[" + strconv.Quote(s) + "]", mapKey: base.mapKey || isMap(call.Args()[0]), param: base.param, setting: isSetting(e)}, ok
 				}
 			}
 			if call.FunctionName() == "_[_]" && len(call.Args()) == 2 && isMap(call.Args()[0]) {
@@ -308,7 +310,7 @@ func factPaths(p *program, known map[string]Collector) []factPath {
 					if base.param != "" {
 						return factPath{}, false
 					}
-					return factPath{base.path + "[" + ref.Name + "]", true, ref.Name}, ok
+					return factPath{path: base.path + "[" + ref.Name + "]", mapKey: true, param: ref.Name, setting: isSetting(e)}, ok
 				}
 			}
 		default:

@@ -69,7 +69,8 @@ The image is not running, so what only a running system has is not there:
 
 - **Kernel parameters** come from the files of sysctl.d. One the files do not set has no known value: its check
   reports ERROR (above: ES-21, ES-22), except where the kernel's default never changes (`sysctl.log-martians` takes
-  0, so FAIL). A parameter that a hidden file (a name that starts with a dot, such as `.99-hardening.conf`) changes is
+  0, so FAIL). A value that the files give only to the network interfaces (`net.ipv4.conf.default.rp_filter = 1`
+  with `all` at 0) is ERROR as well: which interfaces the host has, and what they hold, is not in the files. A parameter that a hidden file (a name that starts with a dot, such as `.99-hardening.conf`) changes is
   ERROR too: systemd-sysctl skips hidden files and procps's `sysctl --system` applies them, and which of the two applies
   the configuration at boot is not known from the files. So is a parameter that only a wildcard line
   (`net.ipv4.conf.*.log_martians = 1`) sets, because older versions of both tools ignore wildcards; set the parameter by

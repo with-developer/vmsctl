@@ -7,7 +7,7 @@
 # calls, file ownership of system commands, smart cards, FIPS, a boot loader password, ...) is not checked yet, so this profile says nothing about it:
 # it is not a complete STIG assessment. See docs/stig.md.
 id: stig-ubuntu2204
-revision: 4
+revision: 5
 os: [ubuntu-22.04]
 standard_controls: 188
 title: Canonical Ubuntu 22.04 LTS STIG (V2R8), the controls vmsctl checks
@@ -138,13 +138,13 @@ controls:
     title_ko: SSH가 빈 비밀번호와 사용자 환경 변수를 허용하지 않음
     severity: high
     area: services
-    checks: [ssh.permit-empty-passwords, ssh.permit-user-environment]
+    checks: [ssh.permit-empty-passwords, ssh.permit-user-environment, ssh.review-other-server]
   - id: UBTU-22-255030
     title: SSH closes a connection after one unanswered check of its client
     title_ko: SSH가 클라이언트 확인에 한 번 응답이 없으면 연결을 끊음
     severity: medium
     area: services
-    checks: [ssh.client-alive]
+    checks: [ssh.client-alive, ssh.review-other-server]
     params:
       ssh.client-alive: {max_seconds: 600, max_count: 1}
   - id: UBTU-22-255035
@@ -152,7 +152,7 @@ controls:
     title_ko: SSH가 응답 없는 클라이언트의 연결을 10분 안에 끊음
     severity: medium
     area: services
-    checks: [ssh.client-alive]
+    checks: [ssh.client-alive, ssh.review-other-server]
     params:
       ssh.client-alive: {max_seconds: 600, max_count: 1}
   - id: UBTU-22-255040
@@ -160,7 +160,7 @@ controls:
     title_ko: SSH가 X11을 전달하지 않음
     severity: high
     area: services
-    checks: [ssh.x11-forwarding]
+    checks: [ssh.x11-forwarding, ssh.review-other-server]
   - id: UBTU-22-411010
     title: The root account is locked
     title_ko: root 계정이 잠겨 있음
