@@ -205,6 +205,8 @@ func TestPostfixMatchLists(t *testing.T) {
 		{"mynetworks = !/etc/postfix/not-all", "/etc/postfix/not-all:1", ""},
 		{"mynetworks = !!0.0.0.0/0", "main.cf:1", ""},
 		{"mynetworks = 0.0.0.0/1 128.0.0.0/1", "mynetworks trusts a large part of all addresses (/etc/postfix/main.cf:1)", ""},
+		{"mynetworks = 0.0.0.0/1 /etc/postfix/all", "mynetworks trusts every address (/etc/postfix/all:3)", ""},
+		{"mynetworks = 0.0.0.0/0 0.0.0.0/1", "mynetworks trusts every address", ""},
 		{"mynetworks = [2000::]/3", "mynetworks trusts a large part of all addresses", ""},
 		{"mynetworks = 0.0.0.0/00", "mynetworks trusts every address (/etc/postfix/main.cf:1)", ""},
 		{"mynetworks = 16.0.0.0/4 [fd00::]/8", "", ""},
@@ -257,6 +259,13 @@ func TestPostfixMatchLists(t *testing.T) {
 		{"smtpd_restriction_classes = own\nown = permit\nsmtpd_relay_restrictions = permit_mynetworks, reject_unauth_destination, own", "", ""},
 		{"smtpd_restriction_classes = own\nown = permit\nsmtpd_recipient_restrictions = own", "", ""}, // the default relay list refuses
 		{"smtpd_restriction_classes = own\nown = permit\nsmtpd_relay_restrictions = permit, own", "smtpd_relay_restrictions lets mail", ""},
+		{"x = 1\nsmtpd_restriction_classes = ${x?own}\nown = permit\nsmtpd_relay_restrictions = own, reject_unauth_destination", "", "the restriction lists have a value"},
+		// a refusal that is only logged: smtpd stops when there is no other for the destinations that are not authorized
+		{"smtpd_relay_restrictions = permit_mynetworks, warn_if_reject reject_unauth_destination, permit", "", ""},
+		{"relay_domains = static:all\nsmtpd_relay_restrictions = reject_unauth_destination, warn_if_reject reject", "relay_domains has every domain", ""},
+		{"relay_domains = static:all\nsmtpd_relay_restrictions = reject_unauth_destination, warn_if_reject reject_unknown_client_hostname, reject", "", ""},
+		// a line of any length
+		{"#" + strings.Repeat("x", 2<<20) + "\nmynetworks = 0.0.0.0/0", "mynetworks trusts every address (/etc/postfix/main.cf:2)", ""},
 		// permit_auth_destination permits what relay_domains has
 		{"relay_domains = static:all\nsmtpd_relay_restrictions = permit_mynetworks, permit_auth_destination, reject", "relay_domains has every domain", ""},
 		{"relay_domains = regexp:/x\nsmtpd_relay_restrictions = permit_mynetworks, permit_auth_destination, reject", "", "has a regexp table"},
@@ -383,6 +392,9 @@ func TestPostfixOverriddenReferences(t *testing.T) {
 		"smtpd -o a=1":                              "a",
 		"smtpd -o smtpd_restriction_classes=x":      "smtpd_restriction_classes",
 		"smtpd -o mydestination=static:all":         "", // trivial-rewrite decides
+		"smtp -o mydestination=x -o rl=x":           "", // it delivers mail
+		"smtp -o mynetworks=x":                      "mynetworks",
+		"trivial-rewrite -o rl=x":                   "",
 		"trivial-rewrite -o mydestination=x":        "mydestination",
 		"smtpd -o mydomain=x -o myorigin=$mydomain": "",
 	} {

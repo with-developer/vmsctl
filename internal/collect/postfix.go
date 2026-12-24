@@ -3,7 +3,6 @@ package collect
 import (
 	"bufio"
 	"bytes"
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -120,14 +119,19 @@ func (c postfixMain) with(params ...string) map[string]bool {
 // parameter the checks read, or one that its value in main.cf names, also written
 // as "-o { name = value }" (Postfix 3.0).
 func postfixOverrides(data []byte, conf postfixMain) []string {
-	watched := conf.with(postfixOverridden...)
-	// smtpd asks trivial-rewrite for the relay domains, which has its own options.
-	watchedOfSMTPD := conf.with(slices.DeleteFunc(slices.Clone(postfixOverridden), func(p string) bool { return p == "relay_domains" })...)
+	watched := map[string]bool{} // of a service that is neither of these
+	for _, name := range postfixOverridden {
+		watched[name] = true
+	}
+	watchedOf := map[string]map[string]bool{
+		"smtpd":           conf.with(slices.DeleteFunc(slices.Clone(postfixOverridden), func(p string) bool { return p == "relay_domains" })...),
+		"trivial-rewrite": conf.with("relay_domains"), // smtpd asks it for the relay domains
+	}
 	var out []string
 	var lines [][]string // with the lines that continue them
 	var first []int
 	sc := bufio.NewScanner(bytes.NewReader(data))
-	sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
+	sc.Buffer(make([]byte, 0, 64<<10), hostfs.MaxReadSize+1) // any line of a file that was read
 	for n := 1; sc.Scan(); n++ {
 		text := sc.Text()
 		trimmed := strings.TrimSpace(text)
@@ -144,8 +148,8 @@ func postfixOverrides(data []byte, conf postfixMain) []string {
 	for i, l := range lines {
 		f := postfixFields(strings.Join(l, " "))
 		changes := watched
-		if len(f) > 7 && f[7] == "smtpd" {
-			changes = watchedOfSMTPD
+		if len(f) > 7 && watchedOf[f[7]] != nil {
+			changes = watchedOf[f[7]]
 		}
 		for j := 0; j < len(f); j++ {
 			m := postfixOption.FindStringSubmatch(f[j])
@@ -195,7 +199,7 @@ func parsePostfix(data []byte, settings map[string]facts.Setting) postfixMain {
 	var entries []entry
 	continues := false // the line before was an assignment
 	sc := bufio.NewScanner(bytes.NewReader(data))
-	sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
+	sc.Buffer(make([]byte, 0, 64<<10), hostfs.MaxReadSize+1) // any line of a file that was read
 	for line := 1; sc.Scan(); line++ {
 		text := sc.Text()
 		trimmed := strings.TrimSpace(text)
@@ -332,17 +336,16 @@ type postfixMatchList struct {
 	unknown    []string
 }
 
-// matchesEverything notes a line that matches everything.
-func (l *postfixMatchList) matchesEverything(source string) {
-	l.everything = cmp.Or(l.everything, source)
+// matchesEverything notes a line that matches everything, or a large part of it.
+func (l *postfixMatchList) matchesEverything(source string, part bool) {
+	if l.everything == "" || l.part && !part {
+		l.everything, l.part = source, part
+	}
 }
 
 // matchesNetwork notes a line with a wide network.
 func (l *postfixMatchList) matchesNetwork(network, source string) {
-	if l.everything == "" {
-		l.part = !strings.HasSuffix(strings.TrimRight(network, "]0"), "/")
-	}
-	l.matchesEverything(source)
+	l.matchesEverything(source, !strings.HasSuffix(strings.TrimRight(network, "0"), "/"))
 }
 
 // cannotJudge says why; what it says must not hold a part of a pattern.
@@ -351,12 +354,13 @@ func (l *postfixMatchList) cannotJudge(format string, args ...any) {
 		return // a file can have any number of them
 	}
 	msg := l.param + " " + fmt.Sprintf(format, args...)
+	if slices.Contains(l.unknown, msg) {
+		return
+	}
 	if len(l.unknown) == postfixMaxProblems {
 		msg = l.param + " has more that cannot be followed"
 	}
-	if !slices.Contains(l.unknown, msg) {
-		l.unknown = append(l.unknown, msg)
-	}
+	l.unknown = append(l.unknown, msg)
 }
 
 // read looks at one line of patterns. "!" before a pattern excludes what it
@@ -436,7 +440,7 @@ func (l *postfixMatchList) table(tok, source string) {
 	kind, name, _ := strings.Cut(tok, ":")
 	switch {
 	case kind == "static":
-		l.matchesEverything(source)
+		l.matchesEverything(source, false)
 	case slices.Contains([]string{"hash", "btree", "lmdb", "cdb", "dbm", "sdbm", "texthash", "inline"}, kind):
 		// Exact keys: a list of addresses or domains, however long.
 	case kind == "cidr" && l.addresses && strings.HasPrefix(name, "/"):
@@ -501,7 +505,13 @@ const (
 // With anyDestination, every destination is authorized: those refusals refuse
 // nothing, and permit_auth_destination permits. A restriction class is not followed.
 func postfixDecides(list string, raw map[string]string, anyDestination bool) postfixDecision {
-	classes := postfixFields(expandPostfix(raw["smtpd_restriction_classes"], raw))
+	// Also the names in a macro that is not followed: ${x?name}.
+	classes := strings.FieldsFunc(expandPostfix(raw["smtpd_restriction_classes"], raw), func(r rune) bool {
+		return strings.ContainsRune(" ,\t\r\n${}()?:<>=!", r)
+	})
+	// After warn_if_reject a refusal is only logged. It counts for the authorized
+	// destinations only: smtpd does not run without a real refusal of the others.
+	warn := false
 	for _, tok := range postfixFields(list) {
 		if strings.Contains(tok, "$") {
 			// What is left may stand for a restriction, unless it is the name
@@ -513,7 +523,10 @@ func postfixDecides(list string, raw map[string]string, anyDestination bool) pos
 			}
 			tok = rest // a parameter that is not set, mostly
 		}
-		switch strings.ToLower(tok) {
+		warned := warn
+		switch warn = false; strings.ToLower(tok) {
+		case "warn_if_reject":
+			warn = true
 		case "reject_unauth_destination", "defer_unauth_destination":
 			if !anyDestination {
 				return postfixRefuses
@@ -523,7 +536,9 @@ func postfixDecides(list string, raw map[string]string, anyDestination bool) pos
 				return postfixPermits
 			}
 		case "reject", "defer", "reject_all", "defer_all":
-			return postfixRefuses
+			if !warned || !anyDestination {
+				return postfixRefuses
+			}
 		case "permit":
 			return postfixPermits
 		default:

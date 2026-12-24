@@ -122,8 +122,9 @@ func (c homesCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fac
 // homeLooker looks at the homes of a host.
 type homeLooker struct {
 	fsys     hostfs.FS
-	max      int // how many startup files are looked at
-	left     int // how many of them are left
+	max      int  // how many startup files are looked at
+	left     int  // how many of them are left
+	over     bool // there are more
 	problems []string
 	noted    map[string]bool
 }
@@ -160,7 +161,7 @@ func (l *homeLooker) observe(home *Home) {
 		return
 	}
 	home.Exists, home.OwnerUID, home.Mode = true, fi.UID, fmt.Sprintf("%04o", fi.Perm())
-	if !fi.IsDir() || l.full() {
+	if !fi.IsDir() || l.over {
 		return
 	}
 	for _, name := range startupFiles {
@@ -187,14 +188,6 @@ func (l *homeLooker) observe(home *Home) {
 	}
 }
 
-// full reports whether as many startup files as allowed were looked at, and notes it.
-func (l *homeLooker) full() bool {
-	if l.left <= 0 {
-		l.problem("the homes have more than %d startup files; the rest were not looked at", l.max)
-	}
-	return l.left <= 0
-}
-
 // look adds the startup file to those of the home, if there is one that counts,
 // and reports whether it is there. One that cannot be looked at does not hide the others.
 func (l *homeLooker) look(home *Home, file string, counts func(hostfs.FileInfo) bool) bool {
@@ -213,7 +206,9 @@ func (l *homeLooker) look(home *Home, file string, counts func(hostfs.FileInfo) 
 	if pointsToNull(l.fsys, file) {
 		return false // a blanked file: nothing runs
 	}
-	if l.full() {
+	if l.left == 0 {
+		l.problem("the homes have more than %d startup files; the rest were not looked at", l.max)
+		l.over = true
 		return false
 	}
 	l.left--

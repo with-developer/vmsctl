@@ -260,6 +260,19 @@ func TestHomesAreBounded(t *testing.T) {
 		t.Errorf("links to one home: complete %v (%v), %d files, %d stats", f.Complete, f.Skipped, files, stats)
 	}
 
+	// As many as allowed are not too many.
+	f, files, _ = collect(func(i int) string { return fmt.Sprintf("/e/%d", i) }, func(m *hostfs.MemFS) {
+		for i := range accounts {
+			m.AddDir(fmt.Sprintf("/e/%d", i), 0o755, 0, 0)
+		}
+		for i := range limit {
+			m.AddFile(fmt.Sprintf("/e/%d/.profile", i), "", 0o644, 0, 0)
+		}
+	})
+	if !f.Complete || files != limit {
+		t.Errorf("as many startup files as allowed: complete %v (%v), %d files", f.Complete, f.Skipped, files)
+	}
+
 	// Startup files that cannot be looked at count too, and what is said about them ends.
 	f, _, _ = collect(func(i int) string { return fmt.Sprintf("/b/%d", i) }, func(m *hostfs.MemFS) {
 		for i := range accounts {
