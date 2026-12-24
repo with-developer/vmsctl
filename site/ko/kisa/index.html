@@ -214,7 +214,7 @@ sudo vmsctl scan --profile kisa-2026 --lang ko</code></pre>
 <p class="meta">중요도 <b class="sev-high">높음</b></p>
 <div class="check">
 <h3><code>accounts.su-wheel-only</code> wheel 그룹 구성원만 su를 쓸 수 있음</h3>
-<p>su의 PAM 스택과 <code>su -</code>가 쓰는 서비스인 su-l의 스택에 wheel 그룹(또는 group=으로 지정한 그룹) 밖의 사용자를 거부하는 pam_wheel 줄이 있는지, 또는 su 자체가 권한으로 제한되어 있는지(root 소유, 그룹은 wheel, sudo, admin, adm 중 하나, setuid, 다른 사용자는 실행 불가) 확인합니다. trust나 deny가 붙은 줄, 거부하지 않는 제어값(optional, sufficient), 스택에서 더 앞에 있는 sufficient 규칙, 일부 사용자에게 이 줄을 건너뛰게 하는 pam_succeed_if 같은 규칙은 su를 제한하지 못합니다. runuser는 root만 쓸 수 있어 확인하지 않습니다.</p>
+<p>su의 PAM 스택과 <code>su -</code>가 쓰는 서비스인 su-l의 스택에 wheel 그룹(또는 group=으로 지정한 그룹) 밖의 사용자를 거부하는 pam_wheel 줄이 있는지, 또는 su 자체가 권한으로 제한되어 있는지(root 소유, 그룹은 wheel, sudo, admin, adm 중 하나, setuid, 다른 사용자는 실행 불가) 확인합니다. trust나 deny가 붙은 줄, 거부하지 않는 제어값(optional, sufficient), 스택에서 더 앞에 있는 sufficient 규칙, 일부 사용자에게 이 줄을 건너뛰게 하는 pam_succeed_if 같은 규칙은 su를 제한하지 못합니다. 모든 계정이 속한 그룹을 지정해도 마찬가지입니다. 관리자 그룹인지 판단할 수 없으면 ERROR가 됩니다. 사람이 로그인하는 계정이 모두 그 그룹에 속해 있거나, 여러 계정의 기본 그룹이거나, 많은 시스템에서 새 계정이 자동으로 들어가는 users이거나, 디렉터리 서비스(LDAP 등)에서 오는 그룹인 경우입니다. wheel, sudo, admin, adm은 누가 속해 있든 관리자 그룹으로 봅니다. runuser는 root만 쓸 수 있어 확인하지 않습니다.</p>
 <p><b>왜 중요한가.</b> 제한이 없으면 root 비밀번호를 알게 된 사용자는 누구나 su로 root가 될 수 있습니다.</p>
 <p><b>조치 방법.</b> /etc/pam.d/su에서 common-auth나 system-auth 포함 줄과 다른 줄을 건너뛰게 하는 규칙보다 앞에 <code>auth required pam_wheel.so use_uid</code>를 추가하고, 관리자를 wheel 그룹에 넣으세요. /etc/pam.d/su-l이 su를 포함하지 않으면 그 파일에도 똑같이 추가하세요. 또는 프로그램 자체를 관리자 그룹으로 제한하세요(<code>chgrp wheel /usr/bin/su &amp;&amp; chmod 4750 /usr/bin/su</code>. Debian과 Ubuntu에서는 그룹을 sudo로 하고 <code>dpkg-statoverride</code>를 써야 패키지 업데이트 뒤에도 유지됩니다).</p>
 </div>
@@ -451,16 +451,16 @@ sudo vmsctl scan --profile kisa-2026 --lang ko</code></pre>
 <h2><span class="cid">U-27</span> .rhosts·hosts.equiv 신뢰 관계 제한</h2>
 <p class="meta">중요도 <b class="sev-high">높음</b></p>
 <div class="check">
-<h3><code>files.rhosts</code> hosts.equiv와 root의 .rhosts는 root 소유, 비공개</h3>
-<p>/etc/hosts.equiv와 /root/.rhosts를 root가 소유하고 비공개인지(모드 0600 또는 더 엄격) 확인합니다. 다른 사용자의 .rhosts 파일은 files.rhosts-homes가 봅니다. r-서비스가 필요하지 않다면 이런 파일은 없어야 합니다.</p>
-<p><b>왜 중요한가.</b> 이 파일들이 있으면 해당 호스트와 사용자가 rlogin과 rsh로 비밀번호 없이 로그인할 수 있습니다.</p>
-<p><b>조치 방법.</b> 파일을 지우세요. r-서비스가 정말 필요하다면 <code>chmod 600</code>을 실행하고 &#34;+&#34; 항목은 절대 쓰지 마세요.</p>
+<h3><code>files.rhosts</code> hosts.equiv와 root의 .rhosts는 비공개, 모두를 신뢰하지 않음</h3>
+<p>/etc/hosts.equiv와 root의 .rhosts가 있다면 root 소유이고 비공개인지(모드 0600 또는 더 엄격), 그리고 &#34;+&#34; 항목이 없는지 확인합니다. &#34;+&#34;는 모든 호스트(&#34;+&#34;, &#34;+ alice&#34;)나 한 호스트의 모든 사용자(&#34;web1 +&#34;)를 신뢰한다는 뜻입니다. netgroup 항목(+@그룹)에 누가 들어 있는지는 보지 않습니다. 다른 사용자의 .rhosts 파일은 files.rhosts-homes가 봅니다. r-서비스가 필요하지 않다면 이런 파일은 없어야 합니다.</p>
+<p><b>왜 중요한가.</b> 이 파일들이 있으면 해당 호스트와 사용자가 rlogin과 rsh로 비밀번호 없이 로그인할 수 있습니다. &#34;+&#34;는 모두에게 열어 줍니다.</p>
+<p><b>조치 방법.</b> 파일을 지우세요. r-서비스가 정말 필요하다면 <code>chmod 600</code>을 실행하고, &#34;+&#34; 대신 허용할 호스트와 사용자를 하나씩 적으세요.</p>
 </div>
 <div class="check">
-<h3><code>files.rhosts-homes</code> 사용자의 .rhosts는 비공개</h3>
-<p>/home 아래 홈 디렉터리의 .rhosts 파일이 비공개인지(모드 0600 또는 더 엄격) 확인합니다. 소유자는 홈의 사용자와 비교하지 않습니다. 사용자 자신의 파일이 정상이기 때문입니다. r-서비스가 필요하지 않다면 이런 파일은 없어야 합니다.</p>
-<p><b>왜 중요한가.</b> .rhosts 파일이 있으면 해당 호스트와 사용자가 rlogin과 rsh로 비밀번호 없이 로그인할 수 있습니다.</p>
-<p><b>조치 방법.</b> 파일을 지우세요. r-서비스가 정말 필요하다면 <code>chmod 600</code>을 실행하고 &#34;+&#34; 항목은 절대 쓰지 마세요.</p>
+<h3><code>files.rhosts-homes</code> 사용자의 .rhosts는 비공개, 모두를 신뢰하지 않음</h3>
+<p>홈 디렉터리(/home 아래와 /etc/passwd에 있는 계정의 홈)의 .rhosts 파일이 비공개인지(모드 0600 또는 더 엄격), 그리고 &#34;+&#34; 항목이 없는지 확인합니다. &#34;+&#34;는 모든 호스트(&#34;+&#34;, &#34;+ alice&#34;)나 한 호스트의 모든 사용자(&#34;web1 +&#34;)를 신뢰한다는 뜻입니다. netgroup 항목(+@그룹)에 누가 들어 있는지는 보지 않습니다. 소유자는 홈의 사용자와 비교하지 않습니다. 사용자 자신의 파일이 정상이기 때문입니다. r-서비스가 필요하지 않다면 이런 파일은 없어야 합니다.</p>
+<p><b>왜 중요한가.</b> .rhosts 파일이 있으면 해당 호스트와 사용자가 rlogin과 rsh로 비밀번호 없이 로그인할 수 있습니다. &#34;+&#34;는 모두에게 열어 줍니다.</p>
+<p><b>조치 방법.</b> 파일을 지우세요. r-서비스가 정말 필요하다면 <code>chmod 600</code>을 실행하고, &#34;+&#34; 대신 허용할 호스트와 사용자를 하나씩 적으세요.</p>
 </div>
 </section>
 <section class="control" id="u-28">

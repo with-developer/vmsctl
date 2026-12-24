@@ -1,39 +1,63 @@
 id: files.rhosts
-version: 2
-title: hosts.equiv and root's .rhosts are owned by root and private
-title_ko: hosts.equiv와 root의 .rhosts는 root 소유, 비공개
+version: 3
+title: hosts.equiv and root's .rhosts are private and do not trust everyone
+title_ko: hosts.equiv와 root의 .rhosts는 비공개, 모두를 신뢰하지 않음
 severity: high
 description: >-
-  Checks that /etc/hosts.equiv and /root/.rhosts are owned by root and private (mode 0600 or
-  stricter); the .rhosts files of other users are files.rhosts-homes. Such files should not exist
-  unless the r-services are needed.
+  Checks that /etc/hosts.equiv and root's .rhosts, if they exist, are owned by root, are private (mode 0600 or
+  stricter), and have no "+" entry, which trusts every host ("+", "+ alice") or every user of a host ("web1 +"). An
+  entry for a netgroup (+@group) is not looked into. The .rhosts files of other users are files.rhosts-homes. Such files
+  should not exist unless the r-services are needed.
 description_ko: >-
-  /etc/hosts.equiv와 /root/.rhosts를 root가 소유하고 비공개인지(모드 0600 또는 더 엄격) 확인합니다. 다른 사용자의 .rhosts 파일은
-  files.rhosts-homes가 봅니다. r-서비스가 필요하지 않다면 이런 파일은 없어야 합니다.
-rationale: These files let hosts and users log in through rlogin and rsh without a password.
+  /etc/hosts.equiv와 root의 .rhosts가 있다면 root 소유이고 비공개인지(모드 0600 또는 더 엄격), 그리고 "+" 항목이 없는지 확인합니다. "+"는 모든
+  호스트("+", "+ alice")나 한 호스트의 모든 사용자("web1 +")를 신뢰한다는 뜻입니다. netgroup 항목(+@그룹)에 누가 들어 있는지는 보지 않습니다. 다른
+  사용자의 .rhosts 파일은 files.rhosts-homes가 봅니다. r-서비스가 필요하지 않다면 이런 파일은 없어야 합니다.
+rationale: These files let hosts and users log in through rlogin and rsh without a password; "+" lets everyone in.
 rationale_ko: >-
-  이 파일들이 있으면 해당 호스트와 사용자가 rlogin과 rsh로 비밀번호 없이 로그인할 수 있습니다.
-remediation: Remove the files; if the r-services are really needed, `chmod 600` them and never use "+" entries.
+  이 파일들이 있으면 해당 호스트와 사용자가 rlogin과 rsh로 비밀번호 없이 로그인할 수 있습니다. "+"는 모두에게 열어 줍니다.
+remediation: Remove the files; if the r-services are really needed, `chmod 600` them and name each host and user instead of "+".
 remediation_ko: >-
-  파일을 지우세요. r-서비스가 정말 필요하다면 `chmod 600`을 실행하고 "+" 항목은 절대 쓰지 마세요.
-file:
-  paths: [/etc/hosts.equiv, /root/.rhosts]
-  owner: [root]
-  mode: "0600"
-  missing: pass
+  파일을 지우세요. r-서비스가 정말 필요하다면 `chmod 600`을 실행하고, "+" 대신 허용할 호스트와 사용자를 하나씩 적으세요.
+violations:
+  over: rhosts.system
+  as: f
+  where: >-
+    f.uid != 0 || !f.mode.matches("^0[0246]00$") || size(f.anyone) > 0
+  key: f.path
+  text: >-
+    f.path + ": " + [
+    f.uid == 0 ? "" : "owned by uid " + string(f.uid) + ", not root",
+    f.mode.matches("^0[0246]00$") ? "" : "mode " + f.mode + " exceeds 0600",
+    size(f.anyone) == 0 ? "" : "trusts every host, or every user of a host (" + f.anyone.join(", ") + ")"].filter(t, t != "").join("; ")
+  allow_empty: true
 tests:
   - name: none
+    facts:
+      rhosts: {system: []}
+    want: PASS
+  - name: a private file that names a host and a user
+    facts:
+      rhosts: {system: [{path: /etc/hosts.equiv, uid: 0, mode: "0600", anyone: []}]}
     want: PASS
   - name: root file readable by all
-    files:
-      /root/.rhosts: {mode: "0644"}
+    facts:
+      rhosts: {system: [{path: /root/.rhosts, uid: 0, mode: "0644", anyone: []}]}
     want: FAIL
   - name: hosts.equiv writable
-    files:
-      /etc/hosts.equiv: {mode: "0666"}
+    facts:
+      rhosts: {system: [{path: /etc/hosts.equiv, uid: 0, mode: "0666", anyone: []}]}
+    want: FAIL
+  - name: owned by another user
+    facts:
+      rhosts: {system: [{path: /etc/hosts.equiv, uid: 1000, mode: "0600", anyone: []}]}
+    want: FAIL
+  - name: a private file that trusts everyone
+    facts:
+      rhosts: {system: [{path: /etc/hosts.equiv, uid: 0, mode: "0600", anyone: ["/etc/hosts.equiv:1"]}]}
     want: FAIL
   - name: /root unreadable
-    input: unavailable
-    files:
-      /root: {type: dir, mode: "0700", error: permission}
+    input: incomplete
+    incomplete: [rhosts]
+    facts:
+      rhosts: {system: []}
     want: ERROR

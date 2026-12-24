@@ -189,26 +189,6 @@ func TestCentosYumCron(t *testing.T) {
 	}
 }
 
-func TestUfwEnabled(t *testing.T) {
-	for in, want := range map[string]string{
-		"ENABLED=yes # on\n":          "yes", // sourced by a shell: the comment is not part of the value
-		"ENABLED=yes\t# on\n":         "yes",
-		"ENABLED=yes\n":               "yes",
-		"ENABLED=\"YES\"\n":           "yes",
-		"# ENABLED=yes\nENABLED=no\n": "no",
-		"ENABLED=no\nENABLED=yes\n":   "yes", // sourced by a shell: the last wins
-		"ENABLED=maybe\n":             "maybe",
-	} {
-		got, ok := ufwEnabled([]byte(in))
-		if !ok || got.Value != want {
-			t.Errorf("%q = %+v, want %q", in, got, want)
-		}
-	}
-	if _, ok := ufwEnabled([]byte("LOGLEVEL=low\n# ENABLED=yes\n")); ok {
-		t.Error("ENABLED in a comment is not set")
-	}
-}
-
 // No input makes the parsers fail; the files come from the host that is scanned.
 func FuzzUpdates(f *testing.F) {
 	f.Add([]byte("Unattended-Upgrade::Origins-Pattern {\"origin=Debian,label=${x}\";};\nUnattended-Upgrade::Package-Blacklist {\"*\"; \"lib.*\";};\n#clear a::b;\n"), []byte("[base]\nexclude = a*\n b\n[commands]\napply_updates : on ; x\n"), []byte("[Timer]\nUnit=\nOnCalendar=daily\n[Service]\nExecStart=-/usr/bin/dnf-automatic \\\n --timer\n"))

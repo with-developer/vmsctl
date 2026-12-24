@@ -127,10 +127,7 @@ ES-14 PASS
   services.no-telnet PASS
   services.no-r-services PASS
   files.rhosts PASS
-    - /etc/hosts.equiv: does not exist  [/etc/hosts.equiv]
-    - /root/.rhosts: does not exist  [/root/.rhosts]
   files.rhosts-homes PASS
-    - /home/*/.rhosts: no matching files  [/home/*/.rhosts]
   services.no-tftp-talk PASS
   services.no-finger PASS
   services.no-nis PASS

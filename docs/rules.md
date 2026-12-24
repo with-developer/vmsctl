@@ -179,7 +179,7 @@ Checks that /etc/shadow exists, so hashes are kept out of the world-readable /et
 
 Only members of the wheel group can use su (wheel 그룹 구성원만 su를 쓸 수 있음) — severity high, compares one setting.
 
-Checks that the su PAM stack, and that of the service su-l which `su -` uses, have a pam_wheel line that denies users outside the wheel group (or the group given with group=), or that su itself is restricted by its permissions (owned by root, group wheel, sudo, admin or adm, setuid, not executable by others). A line with trust or deny, a control that does not deny (optional, sufficient), a sufficient rule earlier in the stack, or a pam_succeed_if or similar rule that skips the line for some users does not restrict su. runuser is not checked: only root can use it.
+Checks that the su PAM stack, and that of the service su-l which `su -` uses, have a pam_wheel line that denies users outside the wheel group (or the group given with group=), or that su itself is restricted by its permissions (owned by root, group wheel, sudo, admin or adm, setuid, not executable by others). A line with trust or deny, a control that does not deny (optional, sufficient), a sufficient rule earlier in the stack, or a pam_succeed_if or similar rule that skips the line for some users does not restrict su. Neither does a group that every account is in. The result is ERROR where that cannot be told: every account that people log in with is in the group, it is the primary group of several, it is the group users, where new accounts are put on many systems, or it comes from a directory. The groups wheel, sudo, admin and adm are taken for administrators' groups, whoever is in them. runuser is not checked: only root can use it.
 
 **Why.** Without the restriction, any user who learns the root password can become root with su.
 
@@ -327,23 +327,23 @@ Lists every file with the set-user-ID or set-group-ID bit on local filesystems.
 
 #### `files.rhosts`
 
-hosts.equiv and root's .rhosts are owned by root and private (hosts.equiv와 root의 .rhosts는 root 소유, 비공개) — severity high, reads file metadata.
+hosts.equiv and root's .rhosts are private and do not trust everyone (hosts.equiv와 root의 .rhosts는 비공개, 모두를 신뢰하지 않음) — severity high, lists what violates it.
 
-Checks that /etc/hosts.equiv and /root/.rhosts are owned by root and private (mode 0600 or stricter); the .rhosts files of other users are files.rhosts-homes. Such files should not exist unless the r-services are needed.
+Checks that /etc/hosts.equiv and root's .rhosts, if they exist, are owned by root, are private (mode 0600 or stricter), and have no "+" entry, which trusts every host ("+", "+ alice") or every user of a host ("web1 +"). An entry for a netgroup (+@group) is not looked into. The .rhosts files of other users are files.rhosts-homes. Such files should not exist unless the r-services are needed.
 
-**Why.** These files let hosts and users log in through rlogin and rsh without a password.
+**Why.** These files let hosts and users log in through rlogin and rsh without a password; "+" lets everyone in.
 
-**Fix.** Remove the files; if the r-services are really needed, `chmod 600` them and never use "+" entries.
+**Fix.** Remove the files; if the r-services are really needed, `chmod 600` them and name each host and user instead of "+".
 
 #### `files.rhosts-homes`
 
-Users' .rhosts files are private (사용자의 .rhosts는 비공개) — severity high, reads file metadata.
+Users' .rhosts files are private and do not trust everyone (사용자의 .rhosts는 비공개, 모두를 신뢰하지 않음) — severity high, lists what violates it.
 
-Checks that the .rhosts files of the home directories under /home are private (mode 0600 or stricter). The owner is not compared with the home's user: a user's own file is the normal case. Such files should not exist unless the r-services are needed.
+Checks that the .rhosts files in the home directories, those under /home and those of the accounts in /etc/passwd, are private (mode 0600 or stricter) and have no "+" entry, which trusts every host ("+", "+ alice") or every user of a host ("web1 +"). An entry for a netgroup (+@group) is not looked into. The owner is not compared with the home's user: a user's own file is the normal case. Such files should not exist unless the r-services are needed.
 
-**Why.** A .rhosts file lets hosts and users log in through rlogin and rsh without a password.
+**Why.** A .rhosts file lets hosts and users log in through rlogin and rsh without a password; "+" lets everyone in.
 
-**Fix.** Remove the files; if the r-services are really needed, `chmod 600` them and never use "+" entries.
+**Fix.** Remove the files; if the r-services are really needed, `chmod 600` them and name each host and user instead of "+".
 
 #### `files.setid-outside-system-dirs`
 
@@ -419,21 +419,21 @@ Lists regular files that every user can write, and directories every user can wr
 
 A host firewall is enabled (호스트 방화벽이 켜져 있음) — severity medium, evaluates an expression.
 
-Looks for a host firewall that starts at boot: ufw with ENABLED=yes in /etc/ufw/ufw.conf (installing the package enables its unit, so the unit alone says nothing), firewalld, or an nftables, netfilter-persistent or iptables service. It does not read the rules: a firewall that starts can still allow everything (the check that follows asks for them to be reviewed when only such a service is found). A network that filters before the host, such as a cloud security group, is a choice to record as a waiver with its reason.
+Looks for a host firewall that starts at boot and filters incoming traffic: ufw with ENABLED=yes in /etc/ufw/ufw.conf (installing the package enables its unit, so the unit alone says nothing), firewalld, or an nftables, netfilter-persistent or iptables service. ufw does not count when it accepts what no rule denies (DEFAULT_INPUT_POLICY="ACCEPT" and no deny rule), nor does firewalld when its default zone, or a zone for every address, accepts everything (trusted, or another zone with the target ACCEPT). The rules themselves (open ports, services, policies, the zone that NetworkManager gives a connection) are not read; the check that follows asks for a review where the configuration does not settle it. A network that filters before the host, such as a cloud security group, is a choice to record as a waiver with its reason.
 
 **Why.** Without a firewall, every service that listens on an address is open to everyone who can reach it, including the one that was started by mistake.
 
-**Fix.** Turn one on and allow what the host serves: `ufw allow 22/tcp` and `ufw enable` on Ubuntu or Debian, `systemctl enable --now firewalld` on RHEL and its relatives. Allow your own SSH connection first.
+**Fix.** Turn one on and allow what the host serves: `ufw allow 22/tcp` and `ufw enable` on Ubuntu or Debian, `systemctl enable --now firewalld` on RHEL and its relatives. Allow your own SSH connection first. If one is on and accepts everything, change its default: `ufw default deny incoming`, or `firewall-cmd --set-default-zone=public`.
 
 #### `firewall.review-rules`
 
 Review the rules of the firewall (방화벽 규칙 검토) — severity medium, a review (`MANUAL`).
 
-Asks for the rules to be read when the only firewall found is an nftables, netfilter-persistent or iptables service: a service that starts at boot says nothing about what its rules allow, and vmsctl does not read them. It does not apply when ufw is on or firewalld is enabled, which keep rules of their own that a person set with their commands, nor when no such service is enabled (the check before it fails then).
+Asks for the rules to be read when a firewall starts and its configuration does not tell whether it protects the host: an nftables, netfilter-persistent or iptables service (a service that starts at boot says nothing about what its rules allow, and vmsctl does not read them), ufw that accepts by default and has rules that deny some traffic, or firewalld with some interfaces, or very large networks, in a zone that accepts everything. It does not apply when ufw or firewalld filters what it does not know, nor when no such firewall is enabled (the check before it fails then).
 
 **Why.** A firewall whose rules accept everything protects nothing, and a default of "accept" is what a fresh nftables or iptables setup has.
 
-**Fix.** List the rules (`nft list ruleset`, or `iptables-save`) and check that the input chain drops what the host does not serve; set the policy of the chain to drop and allow SSH first.
+**Fix.** List the rules (`nft list ruleset`, `iptables-save`, `ufw status verbose` or `firewall-cmd --list-all-zones`) and check that the input chain drops what the host does not serve; set the policy of the chain to drop and allow SSH first.
 
 #### `homes.owner-perms`
 
@@ -459,11 +459,11 @@ Lists accounts whose shell startup files (.profile, .bashrc, .bash_profile, ...)
 
 Mandatory access control is on (강제 접근 제어가 켜져 있음) — severity medium, evaluates an expression.
 
-SELinux: /etc/selinux/config sets SELINUX=enforcing (permissive only logs what the policy would have denied, and disabled loads no policy). AppArmor: the apparmor package is installed and its unit is enabled, which is what Ubuntu and Debian do by default. This reads what the next boot does, not the running kernel: a kernel started without the module (a boot parameter, or a kernel that was built without it) or `setenforce 0` since boot is not seen here. Only these two are looked for: SELinux on any host with its configuration file, AppArmor on a Debian-style host (the supported RHEL relatives use SELinux). Without systemd the units of AppArmor cannot be read, so the check applies only where SELinux has a configuration file. A host that confines its services another way, such as a hardened container runtime around it, is a choice to record as a waiver with its reason.
+SELinux: /etc/selinux/config sets SELINUX=enforcing (permissive only logs what the policy would have denied, and disabled loads no policy). AppArmor: the apparmor package is installed and its unit is enabled, which is what Ubuntu and Debian do by default. On a running system the kernel must have the one that is configured: a kernel started without it (a boot parameter, or a kernel that was built without it, which is common around a container) or `setenforce 0` since boot fails. In a mounted root only the configuration, which is what the next boot does, is read. Only these two are looked for: SELinux on any host with its configuration file, AppArmor on a Debian-style host (the supported RHEL relatives use SELinux). Without systemd the units of AppArmor cannot be read, so the check applies only where SELinux has a configuration file. A host that confines its services another way, such as a hardened container runtime around it, is a choice to record as a waiver with its reason.
 
 **Why.** Mandatory access control limits what a compromised service can reach, whatever its own permissions are: a flaw in a web server then does not hand over the rest of the host.
 
-**Fix.** RHEL and its relatives: set `SELINUX=enforcing` in /etc/selinux/config and run `setenforce 1` (after a time with SELinux disabled, label the files first with `touch /.autorelabel` and reboot). Debian and Ubuntu: `apt install apparmor apparmor-utils` and `systemctl enable --now apparmor`.
+**Fix.** RHEL and its relatives: set `SELINUX=enforcing` in /etc/selinux/config and run `setenforce 1` (after a time with SELinux disabled, label the files first with `touch /.autorelabel` and reboot). Debian and Ubuntu: `apt install apparmor apparmor-utils` and `systemctl enable --now apparmor`. When the kernel does not have it, remove `apparmor=0`, `selinux=0` or an `lsm=` without it from the boot parameters and reboot; a container has the kernel of its host, so it is turned on there.
 
 #### `services.no-finger`
 
@@ -1101,7 +1101,7 @@ Checks that /etc/shadow exists, so hashes are kept out of the world-readable /et
 
 Only members of the wheel group can use su (wheel 그룹 구성원만 su를 쓸 수 있음) — severity high, compares one setting.
 
-Checks that the su PAM stack, and that of the service su-l which `su -` uses, have a pam_wheel line that denies users outside the wheel group (or the group given with group=), or that su itself is restricted by its permissions (owned by root, group wheel, sudo, admin or adm, setuid, not executable by others). A line with trust or deny, a control that does not deny (optional, sufficient), a sufficient rule earlier in the stack, or a pam_succeed_if or similar rule that skips the line for some users does not restrict su. runuser is not checked: only root can use it.
+Checks that the su PAM stack, and that of the service su-l which `su -` uses, have a pam_wheel line that denies users outside the wheel group (or the group given with group=), or that su itself is restricted by its permissions (owned by root, group wheel, sudo, admin or adm, setuid, not executable by others). A line with trust or deny, a control that does not deny (optional, sufficient), a sufficient rule earlier in the stack, or a pam_succeed_if or similar rule that skips the line for some users does not restrict su. Neither does a group that every account is in. The result is ERROR where that cannot be told: every account that people log in with is in the group, it is the primary group of several, it is the group users, where new accounts are put on many systems, or it comes from a directory. The groups wheel, sudo, admin and adm are taken for administrators' groups, whoever is in them. runuser is not checked: only root can use it.
 
 **Why.** Without the restriction, any user who learns the root password can become root with su.
 
@@ -1353,23 +1353,23 @@ Lists every file with the set-user-ID or set-group-ID bit on local filesystems.
 
 #### `files.rhosts`
 
-hosts.equiv and root's .rhosts are owned by root and private (hosts.equiv와 root의 .rhosts는 root 소유, 비공개) — severity high, reads file metadata.
+hosts.equiv and root's .rhosts are private and do not trust everyone (hosts.equiv와 root의 .rhosts는 비공개, 모두를 신뢰하지 않음) — severity high, lists what violates it.
 
-Checks that /etc/hosts.equiv and /root/.rhosts are owned by root and private (mode 0600 or stricter); the .rhosts files of other users are files.rhosts-homes. Such files should not exist unless the r-services are needed.
+Checks that /etc/hosts.equiv and root's .rhosts, if they exist, are owned by root, are private (mode 0600 or stricter), and have no "+" entry, which trusts every host ("+", "+ alice") or every user of a host ("web1 +"). An entry for a netgroup (+@group) is not looked into. The .rhosts files of other users are files.rhosts-homes. Such files should not exist unless the r-services are needed.
 
-**Why.** These files let hosts and users log in through rlogin and rsh without a password.
+**Why.** These files let hosts and users log in through rlogin and rsh without a password; "+" lets everyone in.
 
-**Fix.** Remove the files; if the r-services are really needed, `chmod 600` them and never use "+" entries.
+**Fix.** Remove the files; if the r-services are really needed, `chmod 600` them and name each host and user instead of "+".
 
 #### `files.rhosts-homes`
 
-Users' .rhosts files are private (사용자의 .rhosts는 비공개) — severity high, reads file metadata.
+Users' .rhosts files are private and do not trust everyone (사용자의 .rhosts는 비공개, 모두를 신뢰하지 않음) — severity high, lists what violates it.
 
-Checks that the .rhosts files of the home directories under /home are private (mode 0600 or stricter). The owner is not compared with the home's user: a user's own file is the normal case. Such files should not exist unless the r-services are needed.
+Checks that the .rhosts files in the home directories, those under /home and those of the accounts in /etc/passwd, are private (mode 0600 or stricter) and have no "+" entry, which trusts every host ("+", "+ alice") or every user of a host ("web1 +"). An entry for a netgroup (+@group) is not looked into. The owner is not compared with the home's user: a user's own file is the normal case. Such files should not exist unless the r-services are needed.
 
-**Why.** A .rhosts file lets hosts and users log in through rlogin and rsh without a password.
+**Why.** A .rhosts file lets hosts and users log in through rlogin and rsh without a password; "+" lets everyone in.
 
-**Fix.** Remove the files; if the r-services are really needed, `chmod 600` them and never use "+" entries.
+**Fix.** Remove the files; if the r-services are really needed, `chmod 600` them and name each host and user instead of "+".
 
 #### `files.services-perms`
 

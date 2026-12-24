@@ -147,3 +147,17 @@ fails, and one that does so with a wildcard is not determined.
 - The checks of `rp_filter` (the higher of the two counts), `accept_source_route` (both must be on) and `log_martians` (either) need no such
   list: with the value they ask of `all`, no interface can be weaker.
 - The check's version changes, not the profile's revision: the mapping is the same, and so the waivers of `essentials` controls stay.
+
+## Amendment: a firewall that filters nothing, and the running kernel (2026-12-25, issue #586, decided by the maintainer)
+
+Two checks passed where nothing was protected. The mapping is the same, so the revision is not changed; the versions of the checks are.
+
+- **ES-23** `firewall.enabled` also asks what the firewall does with traffic that its configuration does not name. ufw whose
+  `DEFAULT_INPUT_POLICY` is `ACCEPT`, or nothing that ufw can use, fails; with deny rules of its own `firewall.review-rules` asks for a review. firewalld fails when
+  its default zone, or a zone for `0.0.0.0/0` or `::/0`, has the target `ACCEPT`; an interface in such a zone asks for a review, unless it is a bridge that a container
+  engine or libvirt makes, for which the zone `trusted` is the documented place. Not read: services, ports, rich rules and policies of
+  firewalld, and the zone of a NetworkManager connection (its files hold secrets and are on the denylist). The checks say so.
+- **ES-25** `mac.enabled` reads the running kernel of a live host too: what is configured has to be in it and on, and SELinux must not be
+  permissive at the moment. A container on a kernel with neither fails, as does a host started with `apparmor=0`. A container on a kernel with SELinux whose
+  own AppArmor is configured fails as well: its runtime may confine it, which is for a waiver with its reason. A mounted root is
+  judged by its configuration, as before.

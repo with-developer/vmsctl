@@ -7,8 +7,11 @@ import (
 	"io/fs"
 	"maps"
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/with-developer/vmsctl/internal/facts"
+	"github.com/with-developer/vmsctl/internal/hostfs"
 )
 
 // suWheel decides whether su lets only the pam_wheel group become root. "su -"
@@ -72,17 +75,30 @@ func (r *pamReader) suHasLogin() bool {
 
 func (r *pamReader) suStack(service string, rules []PAMRule) suVerdict {
 	v := suVerdict{service: service}
-	var groups []string // of the pam_wheel lines, which the user is not in
+	var groups []string           // of the pam_wheel lines, which the user is not in
+	everyone := map[string]bool{} // those of them that every user is in
+	members := ""                 // why it is not known whether every user is in one
 	for _, rule := range rules {
-		if rule.Type == "auth" && rule.Module == "pam_wheel.so" {
-			v.wheel = cmp.Or(v.wheel, rule.Source)
-			groups = append(groups, argValue(rule, "group", "wheel"))
+		if rule.Type != "auth" || rule.Module != "pam_wheel.so" {
+			continue
 		}
+		v.wheel = cmp.Or(v.wheel, rule.Source)
+		group := wheelGroup(rule)
+		if !slices.Contains(rule.Args, "deny") { // a line that denies members lets others in, whoever they are
+			is, why := r.everyonesGroup(group)
+			members = cmp.Or(members, why)
+			if everyone[group] = is; is {
+				continue
+			}
+		}
+		groups = append(groups, group)
 	}
 	denied, complete := false, true
 	var open, openFor, unsure string
 	for _, caller := range otherAccounts {
-		caller.member = func(group string) (bool, bool) { return false, slices.Contains(groups, group) }
+		caller.member = func(group string) (is, known bool) {
+			return everyone[group], everyone[group] || slices.Contains(groups, group)
+		}
 		login := pamLogin{service: service, user: r.root(), caller: caller}
 		options := func(i int) []string {
 			rule := rules[i]
@@ -90,13 +106,7 @@ func (r *pamReader) suStack(service string, rules []PAMRule) suVerdict {
 			case "pam_deny.so":
 				return refused // always
 			case "pam_wheel.so":
-				switch {
-				case !slices.Contains(rule.Args, "deny"):
-					return []string{"perm_denied"} // trust only changes what members get
-				case slices.Contains(rule.Args, "trust"):
-					return passed
-				}
-				return []string{"ignore"} // reversed: it only denies members
+				return []string{wheelResult(rule, everyone[wheelGroup(rule)])}
 			case "pam_faillock.so", "pam_tally2.so":
 				return passed
 			}
@@ -127,6 +137,9 @@ func (r *pamReader) suStack(service string, rules []PAMRule) suVerdict {
 					break
 				}
 				why = "pam_wheel.so does not deny users outside the group"
+				if group := wheelGroup(rule); everyone[group] {
+					why = "every account that people log in with is in the group " + group
+				}
 			}
 			by, opaque := c.decidedBy(rules, login)
 			if by != "" {
@@ -150,7 +163,125 @@ func (r *pamReader) suStack(service string, rules []PAMRule) suVerdict {
 	case unsure != "" && !denied:
 		v.open = unsure
 	default:
-		v.unknown = unsure
+		v.unknown = cmp.Or(unsure, members)
 	}
 	return v
+}
+
+// wheelGroup is the group that a pam_wheel line asks for: the last group= counts, and an empty one is none.
+func wheelGroup(rule PAMRule) string {
+	group := ""
+	for _, a := range rule.Args {
+		if g, ok := strings.CutPrefix(a, "group="); ok {
+			group = g
+		}
+	}
+	return cmp.Or(group, "wheel")
+}
+
+// wheelResult is what pam_wheel gives a user who is a member of its group, or is not.
+func wheelResult(rule PAMRule, member bool) string {
+	deny, trust := slices.Contains(rule.Args, "deny"), slices.Contains(rule.Args, "trust")
+	switch {
+	case member && deny, !member && !deny:
+		return "perm_denied"
+	case trust:
+		return "success"
+	}
+	return "ignore"
+}
+
+// everyonesGroup reports whether every user is in the group of a pam_wheel line, so that the line stops nobody; unsure says why that
+// is not known. The groups of administrators are for the check of their members. The group users is where useradd and adduser put
+// accounts on many systems, so it is everyone's when all the accounts that people log in with are in it, and may be so anyway. Another group may
+// be everyone's when all of those accounts (more than one) are in it, or when it is the primary group of more than one; when one is not, it was
+// given to the others.
+func (r *pamReader) everyonesGroup(name string) (is bool, unsure string) {
+	if name == "root" || slices.Contains(adminGroups, name) {
+		return false, ""
+	}
+	in, primary, others, found, err := r.groupAccounts(name)
+	switch {
+	case err != nil:
+		return false, "who is in the group " + name + " is not known: " + err.Error()
+	case !found && r.otherGroupSource() != "":
+		return false, "who is in the group " + name + " is not known: it is not in /etc/group, and " + r.otherGroupSource()
+	case name == "users" && in > 0 && others == 0:
+		return true, ""
+	case name == "users":
+		return false, "the group users is the one that new accounts are put in on many systems, so it may be the group of all users rather than of administrators"
+	case in > 1 && others == 0:
+		return false, "every account that people log in with is in the group " + name + ", so it may be the group of all users rather than of administrators"
+	case primary > 1:
+		return false, "the group " + name + " is the primary group of " + strconv.Itoa(primary) + " accounts, so it may be the group of all users rather than of administrators"
+	}
+	return false, ""
+}
+
+// groupAccounts counts the accounts that people log in with: those in a group of /etc/group, those of them whose primary group it is, and
+// the others.
+func (r *pamReader) groupAccounts(name string) (in, primary, others int, found bool, err error) {
+	var skipped []string
+	var gid int64
+	var members []string
+	err = eachRecord(r.fsys, "/etc/group", 4, func(f []string, _ string) error {
+		if f[0] != name || found { // the first entry counts
+			return nil
+		}
+		n, err := strconv.ParseInt(f[2], 10, 64)
+		if err != nil {
+			return errMalformed
+		}
+		gid, found, members = n, true, strings.Split(f[3], ",")
+		return nil
+	}, &skipped)
+	if err == nil && found {
+		err = eachRecord(r.fsys, "/etc/passwd", 7, func(f []string, _ string) error {
+			uid, err := strconv.ParseInt(f[2], 10, 64)
+			if err != nil {
+				return errMalformed
+			}
+			switch {
+			case uid < regularAccount.uidMin || uid > regularAccount.uidMax || noLoginShells[f[6]]:
+			case f[3] == strconv.FormatInt(gid, 10):
+				in, primary = in+1, primary+1
+			case slices.Contains(members, f[0]):
+				in++
+			default:
+				others++
+			}
+			return nil
+		}, &skipped)
+	}
+	switch {
+	case hostfs.IsMissing(err):
+		err = nil
+	case err == nil && len(skipped) > 0:
+		err = errors.New(skipped[0])
+	}
+	return in, primary, others, found, err
+}
+
+// otherGroupSource names where /etc/nsswitch.conf has groups from besides /etc/group, such as a directory; "" for nowhere.
+func (r *pamReader) otherGroupSource() string {
+	data, err := r.fsys.ReadFile("/etc/nsswitch.conf")
+	if err != nil {
+		if hostfs.IsMissing(err) {
+			return ""
+		}
+		return err.Error()
+	}
+	for line := range strings.Lines(string(data)) {
+		line, _, _ = strings.Cut(line, "#")
+		database, services, _ := strings.Cut(line, ":")
+		if trimASCII(database) != "group" {
+			continue
+		}
+		for _, service := range []string{"sss", "ldap", "winbind", "nis", "nisplus", "hesiod"} {
+			if slices.Contains(fieldsASCII(services), service) {
+				return "/etc/nsswitch.conf names " + service + " for groups too"
+			}
+		}
+	}
+	return ""
 }

@@ -54,6 +54,14 @@ func plantedHost() *hostfs.MemFS {
 		AddFile("/etc/sudoers", "root ALL=(ALL:ALL) ALL\n%sudo ALL=(ALL:ALL) ALL\n", 0o440, 0, 0).
 		AddFile("/etc/docker/daemon.json", "{\"registry-mirrors\": [\"https://alice:PLANTEDDOCKER@mirror.example\"]}\n", 0o644, 0, 0).
 		AddFile("/root/.docker/config.json", "{\"auths\": {\"ghcr.io\": {\"auth\": \"PLANTEDDOCKERAUTH\"}}}\n", 0o600, 0, 0).
+		AddFile("/home/alice/.rhosts", "+ PLANTEDREMOTEUSER\nPLANTEDHOST PLANTEDREMOTEUSER\n", 0o600, 1000, 1000).
+		AddFile("/etc/ufw/ufw.conf", "ENABLED=yes\n# PLANTEDUFWCOMMENT\n", 0o644, 0, 0).
+		AddFile("/etc/default/ufw", "DEFAULT_INPUT_POLICY=PLANTEDUFWPOLICY\n", 0o644, 0, 0).
+		AddFile("/lib/systemd/system/ufw.service", "[Service]\nExecStart=/usr/lib/ufw/ufw-init start\n[Install]\nWantedBy=multi-user.target\n", 0o644, 0, 0).
+		AddSymlink("/etc/systemd/system/multi-user.target.wants/ufw.service", "/lib/systemd/system/ufw.service").
+		AddFile("/etc/firewalld/firewalld.conf", "DefaultZone=public\n", 0o644, 0, 0).
+		AddFile("/etc/firewalld/zones/public.xml", "<zone><description>PLANTEDZONE", 0o644, 0, 0).
+		AddFile("/lib/systemd/system/firewalld.service", "[Service]\nExecStart=/usr/sbin/firewalld\n[Install]\nWantedBy=multi-user.target\n", 0o644, 0, 0).
 		// the services those secrets belong to start at boot, so that their checks read them
 		AddFile("/lib/systemd/system/snmpd.service", "[Service]\nEnvironmentFile=/etc/default/snmpd\nExecStart=/usr/sbin/snmpd -f --rocommunity=PLANTEDCOMMUNITYOPTION $EXTRA -c /root/agent.conf\n[Install]\nWantedBy=multi-user.target\n", 0o644, 0, 0).
 		AddSymlink("/etc/systemd/system/multi-user.target.wants/snmpd.service", "/lib/systemd/system/snmpd.service").
@@ -99,7 +107,7 @@ func TestNoPlantedSecretInAScan(t *testing.T) {
 		decided[c.Ref] = c.Status
 	}
 	for _, ref := range []string{"accounts.password-hash-method", "accounts.session-timeout-set", "env.path-current-dir", "files.cron-commands", "ssh.permit-root-login",
-		"services.snmp-community-strong", "services.postfix-no-vrfy", "services.bind-restrict-transfer"} {
+		"files.rhosts-homes", "firewall.enabled", "services.snmp-community-strong", "services.postfix-no-vrfy", "services.bind-restrict-transfer"} {
 		if st := decided[ref]; st != engine.StatusPass && st != engine.StatusFail {
 			t.Errorf("%s is %q: the scan did not read what it was to be tested on", ref, st)
 		}

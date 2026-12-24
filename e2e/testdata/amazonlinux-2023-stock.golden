@@ -167,10 +167,7 @@ U-26 PASS
 
 U-27 PASS
   files.rhosts PASS
-    - /etc/hosts.equiv: does not exist  [/etc/hosts.equiv]
-    - /root/.rhosts: does not exist  [/root/.rhosts]
   files.rhosts-homes PASS
-    - /home/*/.rhosts: no matching files  [/home/*/.rhosts]
 
 U-28 MANUAL
   services.review-network-access MANUAL: Check that services accept connections only from the addresses that need them, with a host firewall (nftables, iptables, firewalld) or the services' own access rules. The list shows the firewall services that are enabled and the sockets that listen beyond the host itself.
