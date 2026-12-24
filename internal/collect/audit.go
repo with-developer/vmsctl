@@ -7,6 +7,7 @@ import (
 	"path"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -26,8 +27,10 @@ import (
 // filter (a user, an exit code, success) is left out, one for 64-bit programs (arch=b64) needs one for 32-bit programs (arch=b32)
 // beside it, and a "never" rule for a path removes the path, by any name of the file, and the directories with a rule that it is in. A
 // rule for a directory by a symbolic link audits the link only, so it does not count. A line that cannot be read makes the facts
-// incomplete, also one with a system call, a user or another value that auditctl may not know and stop at, and so do a unit or an init script that loads the rules in a way that is not known, and an auditd.conf that auditd does
-// not start with or that keeps the events out of its log (local_events = no, write_logs = no): they can still get to the journal.
+// incomplete, also one with a system call, a user or another value that auditctl may not know and stop at, and so do a limit on the
+// events of a second (-r), above which they are lost, a unit or an init script that loads the rules in a way that is not known, and an
+// auditd.conf that auditd does not start with or that keeps the events out of its log (local_events = no, write_logs = no): they can
+// still get to the journal.
 type Audit struct {
 	// Present is true when a rules file exists that the host loads.
 	Present bool `json:"present"`
@@ -61,6 +64,7 @@ const (
 	auditMaxFiles     = 100
 	auditMaxRules     = 5000
 	auditMaxLine      = 4096
+	auditMaxWait      = 60000 // of --backlog_wait_time
 	auditMaxLines     = 50000
 	auditMaxSkipped   = 50 // lines that are not understood
 	auditMaxFileBytes = 1 << 20
@@ -77,7 +81,7 @@ func (auditCollector) Type() reflect.Type    { return reflect.TypeFor[Audit]() }
 // auditState is what the rules read so far amount to.
 type auditState struct {
 	paths, userPaths map[string]auditCover
-	rules            int
+	rules            int // also those that a -D deletes
 	seen             auditSeen
 	// never are the places that a never rule names: the kernel takes the first rule that matches an event, but it has several lists of
 	// rules, so a never rule after an always rule for the path can keep the event out of the audit log too. A directory (true) stands
@@ -102,7 +106,7 @@ type auditCover struct {
 	dir      bool // a rule covers all in the directory
 }
 
-func (auditCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Facts, error) {
+func (auditCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, error) {
 	a := &Audit{Paths: map[string]AuditPath{}, UserPaths: map[string]AuditPath{}}
 	incomplete := func(skipped ...string) (engine.Facts, error) {
 		return engine.Facts{Value: a, Complete: false, Skipped: skipped}, nil
@@ -142,11 +146,11 @@ func (auditCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Facts, 
 	if !all {
 		skipped = append(skipped, fmt.Sprintf("more than %d lines of audit rules", auditMaxLines))
 	}
-	tree := &auditTree{fsys: h.FS, live: h.Live, host: newAuditHost(h.FS), dirs: map[string]auditPlace{}, filled: map[string]bool{}}
+	tree := &auditTree{fsys: h.FS, live: h.Live, host: newAuditHost(h.FS), dirs: map[string]auditDir{}, filled: map[string]bool{}, files: map[string]auditEntry{}}
 	var st *auditState
 	var made []string // what augenrules may write to audit.rules
 	if load.direct {
-		st = tree.readRules(lines)
+		st = tree.readRules(ctx, lines)
 	} else {
 		var merged []auditLine
 		for i, version := range augenrulesOf(h.FS) {
@@ -154,11 +158,14 @@ func (auditCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Facts, 
 			made = append(made, m.file())
 			if i == 0 {
 				merged = m.lines()
-				st = tree.readRules(merged)
-			} else if lines := m.lines(); !slices.Equal(lines, merged) && !reflect.DeepEqual(tree.readRules(lines), st) {
+				st = tree.readRules(ctx, merged)
+			} else if lines := m.lines(); !slices.Equal(lines, merged) && !reflect.DeepEqual(tree.readRules(ctx, lines), st) {
 				skipped = append(skipped, auditRulesDir+": what augenrules does with a blank before or after -D, -b, -f, -e or before # depends on the awk of the host, which is not known")
 			}
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return incomplete(auditRulesFile + ": " + err.Error())
 	}
 	if len(names) > 0 {
 		refused, err := auditRulesRefused(h.FS, made)
@@ -240,16 +247,27 @@ func auditOption(words []string) bool {
 	switch name {
 	case "-f":
 		return value == "0" || value == "1" || value == "2"
-	case "-b", "-r", "--backlog_wait_time":
+	case "-r":
+		return value == "0"
+	case "-b":
 		return value != "" && isDigit(value[0])
+	case "--backlog_wait_time": // the kernel takes ten minutes, counted in ticks: 100 to 1000 in a second
+		n, err := strconv.ParseUint(value, 10, 32)
+		return err == nil && n <= auditMaxWait
 	}
 	return false
+}
+
+// auditRate reports whether the value of -r is a limit.
+func auditRate(value string) bool {
+	n, err := strconv.ParseUint(value, 10, 32)
+	return err == nil && n > 0
 }
 
 // readRules reads the rules as auditctl -R does, line by line, up to the one that it stops at. A line that this does not understand may
 // be the rule that a check looks for, or a "-d" that removes one, and auditctl stops at one that it refuses, so the facts are incomplete
 // and a check cannot pass on them.
-func (t *auditTree) readRules(lines []auditLine) *auditState {
+func (t *auditTree) readRules(ctx context.Context, lines []auditLine) *auditState {
 	st := &auditState{}
 	st.reset()
 	skip := func(l auditLine, why string) { st.skipped = append(st.skipped, l.source+": "+why) }
@@ -269,6 +287,13 @@ func (t *auditTree) readRules(lines []auditLine) *auditState {
 			skip(l, "nothing is read from here on, as too many lines before are not understood")
 			return st
 		}
+		if ctx.Err() != nil {
+			return st // the caller reports it
+		}
+		if len(l.text) > auditMaxLine { // auditctl reads the end of one with 6143 characters or more as another line, of a comment too
+			skip(l, "line too long")
+			continue
+		}
 		line := strings.Trim(l.text, " ")
 		if line == "" || line[0] == '#' {
 			continue
@@ -278,8 +303,8 @@ func (t *auditTree) readRules(lines []auditLine) *auditState {
 			return st
 		}
 		switch {
-		case len(line) > auditMaxLine:
-			skip(l, "line too long")
+		case strings.Contains(line, "\\"):
+			skip(l, "a line with a backslash, which can stand for a blank, is not read")
 			continue
 		case strings.ContainsFunc(line, unicode.IsControl):
 			skip(l, "auditctl takes a tab or a carriage return as a part of the word")
@@ -299,6 +324,9 @@ func (t *auditTree) readRules(lines []auditLine) *auditState {
 				locked = l.source
 			}
 			continue
+		case words[0] == "-r" && len(words) == 2 && auditRate(words[1]):
+			skip(l, "-r drops the events above a number in a second: what is recorded is not known")
+			continue
 		case auditOption(words):
 			st.goesOn = st.goesOn || words[0] == "-i" || words[0] == "-c"
 			st.tells = st.tells || words[0] == "-c"
@@ -311,9 +339,12 @@ func (t *auditTree) readRules(lines []auditLine) *auditState {
 			skip(l, "more rules than are read")
 			return st
 		}
-		r, ok := parseAuditRule(words, l.source)
-		if !ok || !t.host.takes(&r) {
-			skip(l, "the rule is not read")
+		r, why := parseAuditRule(words, l.source)
+		if why == "" {
+			why = t.host.takes(&r)
+		}
+		if why != "" {
+			skip(l, "the rule is not read: "+why)
 			continue
 		}
 		st.rules++
@@ -344,7 +375,7 @@ func (t *auditTree) readRules(lines []auditLine) *auditState {
 
 // reset forgets the rules, as -D does.
 func (st *auditState) reset() {
-	st.paths, st.userPaths, st.never, st.rules, st.noTasks = map[string]auditCover{}, map[string]auditCover{}, map[string]bool{}, 0, ""
+	st.paths, st.userPaths, st.never, st.noTasks = map[string]auditCover{}, map[string]auditCover{}, map[string]bool{}, ""
 	st.neverIn = map[string]bool{}
 	st.neverInodes, st.seen = map[[2]uint64]bool{}, auditSeen{same: map[auditSum]string{}, like: map[auditSum]auditForms{}}
 }
@@ -400,19 +431,24 @@ func parseAuditField(v string) (f auditField, ok bool) {
 	return f, false
 }
 
-// parseAuditRule reads one rule. It is false for one that auditctl refuses, as far as that shows in the words, and for one that this
-// does not know.
-func parseAuditRule(words []string, source string) (r auditRule, ok bool) {
+const (
+	auditKeyPlace = "its key comes before what it is a key for"
+	auditOnePath  = "it can have one of path=, dir= and inode= only, a path= without a / at its end, and for the exit list"
+)
+
+// parseAuditRule reads one rule. why says what is wrong with one that auditctl refuses, as far as that shows in the words, and with one
+// that this does not know; it never holds a word of the rule. It is "" for a rule that is read.
+func parseAuditRule(words []string, source string) (r auditRule, why string) {
 	r.source = source
 	var keys []string
 	hasPerm, hasExe, hasInode := false, false, false
 	if len(words)%2 != 0 {
-		return r, false // every option has a value
+		return r, "an option has no value"
 	}
 	for i := 0; i+1 < len(words); i += 2 {
 		w, v := words[i], words[i+1]
 		if (w == "-w" || w == "-a" || w == "-A") != (r.kind == "") {
-			return r, false // the list comes first, and once
+			return r, "a rule has to start with one -w, -a or -A"
 		}
 		switch w {
 		case "-w":
@@ -428,15 +464,15 @@ func parseAuditRule(words []string, source string) (r auditRule, ok bool) {
 				case slices.Contains([]string{"exit", "task", "user", "exclude", "filesystem"}, part) && r.list == "":
 					r.list = part
 				default:
-					return r, false
+					return r, "its list or action is not known"
 				}
 			}
 			if r.action == "" || r.list == "" {
-				return r, false
+				return r, "its list or action is not known"
 			}
 		case "-p":
 			if len(r.sent) == 0 || !auditPerms(v) {
-				return r, false
+				return r, "its -p is not one that auditctl takes"
 			}
 			perm := auditField{"perm", "=", canonicalAuditPerms(v)}
 			if i := slices.IndexFunc(r.sent, func(f auditField) bool { return f.name == "perm" }); i >= 0 {
@@ -447,12 +483,12 @@ func parseAuditRule(words []string, source string) (r auditRule, ok bool) {
 			hasPerm = true
 		case "-k":
 			if !r.takesKey() {
-				return r, false
+				return r, auditKeyPlace
 			}
 			keys = append(keys, v)
 		case "-S":
 			if r.list != "exit" {
-				return r, false
+				return r, "system calls are for the exit list only"
 			}
 			r.calls = append(r.calls, strings.Split(v, ",")...)
 		case "-C":
@@ -463,24 +499,24 @@ func parseAuditRule(words []string, source string) (r auditRule, ok bool) {
 			}
 			a, b, found := strings.Cut(v, op)
 			if !found || a == "" || b == "" {
-				return r, false
+				return r, "its -C is not a comparison of two fields"
 			}
 			r.sent = append(r.sent, auditField{"compare", op, min(a, b) + " " + max(a, b)}) // the same both ways round
 		case "-F":
 			f, ok := parseAuditField(v)
 			if !ok {
-				return r, false
+				return r, "a filter has a field, an operator or a value that is not known"
 			}
 			switch f.name {
 			case "exe":
 				if hasExe {
-					return r, false // the kernel takes one
+					return r, "it has more than one exe="
 				}
 				hasExe = true
 				r.fields = append(r.fields, v)
 			case "inode":
 				if hasInode {
-					return r, false
+					return r, auditOnePath
 				}
 				hasInode = true
 				r.fields = append(r.fields, v)
@@ -489,12 +525,12 @@ func parseAuditRule(words []string, source string) (r auditRule, ok bool) {
 				continue
 			case "path", "dir":
 				if r.path != "" || r.list != "exit" || f.name == "path" && strings.HasSuffix(f.value, "/") {
-					return r, false // the kernel takes one, for the exit list
+					return r, auditOnePath
 				}
 				r.path, r.dir = cleanAuditPath(f.value), f.name == "dir"
 			case "arch":
 				if len(r.calls) > 0 || r.kind == "watch" || r.arch != "" {
-					return r, false // auditctl wants it before the system calls, and none for a watch
+					return r, "its arch= is not the only one, or not before the system calls"
 				}
 				f.value = strings.ToLower(f.value)
 				if f.op != "=" {
@@ -503,7 +539,7 @@ func parseAuditRule(words []string, source string) (r auditRule, ok bool) {
 				r.arch = f.value
 			case "perm":
 				if hasPerm || !auditPerms(f.value) {
-					return r, false // of two, an access has to match both
+					return r, "its perm= is not the only one, or not one that auditctl takes"
 				}
 				f.value, hasPerm = canonicalAuditPerms(f.value), true
 			default:
@@ -511,30 +547,31 @@ func parseAuditRule(words []string, source string) (r auditRule, ok bool) {
 			}
 			r.sent = append(r.sent, f)
 		default:
-			return r, false // -R, -d, -l or something this does not know: not read
+			return r, "it has an option that is not known" // such as -R, -d or -l
 		}
 	}
 	if len(r.calls) > 0 {
-		if slices.Contains(r.calls, "") {
-			return r, false
-		}
-		if slices.Contains(r.calls, "all") {
-			r.calls = []string{"all"}
-		} else {
+		if !slices.Contains(r.calls, "all") {
 			r.fields = append(r.fields, "S") // a rule for some system calls only: not a rule for a path
 		}
 	}
 	if len(keys) > 0 {
 		key := strings.Join(keys, "\x01")
-		if len(key) > auditKeyLength || !r.takesKey() {
-			return r, false
+		if !r.takesKey() {
+			return r, auditKeyPlace
+		}
+		if len(key) > auditKeyLength {
+			return r, "its key is too long"
 		}
 		r.sent = append(r.sent, auditField{"key", "=", key})
 	}
 	if i := slices.IndexFunc(r.sent, func(f auditField) bool { return f.name == "perm" }); i >= 0 {
 		r.perms = r.sent[i].value
 	}
-	return r, !hasInode || r.path == "" // the kernel takes one of path=, dir= and inode=
+	if hasInode && r.path != "" {
+		return r, auditOnePath
+	}
+	return r, ""
 }
 
 // takesKey reports whether a rule has what auditctl asks for before a key.

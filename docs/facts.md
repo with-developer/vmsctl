@@ -56,8 +56,10 @@ already. A rule counts only when it audits every event for its path: a rule narr
 filter (a user, an exit code, success) is left out, one for 64-bit programs (arch=b64) needs one for 32-bit programs (arch=b32)
 beside it, and a "never" rule for a path removes the path, by any name of the file, and the directories with a rule that it is in. A
 rule for a directory by a symbolic link audits the link only, so it does not count. A line that cannot be read makes the facts
-incomplete, also one with a system call, a user or another value that auditctl may not know and stop at, and so do a unit or an init script that loads the rules in a way that is not known, and an auditd.conf that auditd does
-not start with or that keeps the events out of its log (local_events = no, write_logs = no): they can still get to the journal.
+incomplete, also one with a system call, a user or another value that auditctl may not know and stop at, and so do a limit on the
+events of a second (-r), above which they are lost, a unit or an init script that loads the rules in a way that is not known, and an
+auditd.conf that auditd does not start with or that keeps the events out of its log (local_events = no, write_logs = no): they can
+still get to the journal.
 
 | Path | Type | |
 |---|---|---|

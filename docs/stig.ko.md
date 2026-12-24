@@ -61,7 +61,7 @@ vmsctl이 직접 짧게 쓴 것입니다. 연결은 [ComplianceAsCode](https://g
 STIG의 `grep`은 `sha512`를 찾아냅니다), 그 줄에 `rounds=`가 100000 이상으로 있어야 합니다. STIG의 점검처럼 그 줄을 읽으므로, pam_unix가
 login.defs의 `SHA_CRYPT_MAX_ROUNDS`에서 가져올 반복 횟수는 인정하지 않습니다. 스택에서 둘 다 실행되는 pam_unix 줄이 서로 다른 옵션을 가지면
 결과는 `ERROR`입니다. 감사 규칙은 실행 중인 커널이 아니라 호스트가 부팅할 때 불러오는 파일에서 읽습니다. 부팅한 뒤 `auditctl`로 추가한 규칙은 보이지 않고,
-vmsctl이 읽을 수 없는 줄이 있으면 결과는 `ERROR`이며 통과로 처리하지 않습니다. `auditctl`이 모르는 이름이라 거기서 멈출 수 있는 줄도 마찬가지입니다. 예를 들어 arm64에서 `arch=b64`에 `-S chown`을 쓰면 그 기계에는 없는 시스템 호출입니다. 읽는 파일은 `/etc/audit/rules.d/*.rules`이고,
+vmsctl이 읽을 수 없는 줄이 있으면 결과는 `ERROR`이며 통과로 처리하지 않습니다. `auditctl`이 모르는 이름이라 거기서 멈출 수 있는 줄도 마찬가지입니다. 예를 들어 arm64에서 `arch=b64`에 `-S chown`을 쓰면 그 기계에는 없는 시스템 호출입니다. `openat2`처럼 audit 2.8 뒤에 생긴 이름은 호스트의 libaudit에 있는지 확인합니다. `-r`로 초당 한도를 두면 넘치는 기록이 사라지므로 이때도 `ERROR`입니다. 읽는 파일은 `/etc/audit/rules.d/*.rules`이고,
 `auditd.service`가 시작할 때 실행하는 `augenrules --load`와 같은 방식으로 합칩니다(어느 파일에 있든 `-D`는 맨 앞, 마지막 `-e`는 맨 뒤).
 `/etc/audit/audit.rules`에만 있는 규칙은 rules.d가 없거나 유닛이 augenrules 대신 `auditctl -R`을 실행할 때만 인정합니다. `auditctl`은
 불러올 수 없는 규칙을 만나면 거기서 멈추므로 그 뒤의 규칙은 인정하지 않습니다. 이미 있는 규칙과 같은 규칙, 없는 디렉터리 안의 경로에 대한 규칙이

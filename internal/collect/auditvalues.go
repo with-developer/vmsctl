@@ -1,6 +1,7 @@
 package collect
 
 import (
+	"bytes"
 	_ "embed"
 	"encoding/binary"
 	"slices"
@@ -45,6 +46,7 @@ var auditNames = sync.OnceValue(func() map[string]map[string]bool {
 const (
 	auditMaxFields = 63
 	auditMaxCall   = 2048 // the numbers of system calls that a rule has room for
+	auditMaxFamily = 46   // the families of addresses of the C library, one more in later versions
 	auditUnset     = "4294967295"
 )
 
@@ -58,22 +60,61 @@ var auditMachines = map[string]string{
 type auditHost struct {
 	b64, b32      []string // the machine of 64-bit and of 32-bit programs; more than one when it is not known
 	users, groups map[string]bool
+	libraries     [][]byte        // libaudit, see auditLibraries
+	has           map[string]bool // whether they have a name, for those that were looked for
+}
+
+// auditMaxLibrary is more than ten times the size of libaudit in the supported distributions.
+const auditMaxLibrary = 4 << 20
+
+// auditLibraries returns the copies of libaudit for a machine where the dynamic linker looks for one: most often one, by two names. It
+// returns none when one of them cannot be read.
+func auditLibraries(fsys hostfs.FS, machine string) (libraries [][]byte) {
+	for _, prefix := range []string{"/usr/local", "/usr", ""} {
+		for _, dir := range []string{"/lib/" + machine + "-linux-gnu", "/lib64", "/lib"} {
+			name := prefix + dir + "/libaudit.so.1"
+			fi, err := fsys.Stat(name)
+			if hostfs.IsMissing(err) {
+				continue
+			}
+			if err != nil || fi.Size > auditMaxLibrary {
+				return nil
+			}
+			data, err := fsys.ReadFile(name)
+			if err != nil {
+				return nil
+			}
+			if elfMachine(data) == machine && !slices.ContainsFunc(libraries, func(l []byte) bool { return bytes.Equal(l, data) }) {
+				libraries = append(libraries, data)
+			}
+		}
+	}
+	return libraries
+}
+
+// elfMachine returns the machine of a 64-bit program or library, "" for one that this does not know.
+func elfMachine(data []byte) string {
+	if len(data) < 20 || string(data[:6]) != "\x7fELF\x02\x01" { // little-endian
+		return ""
+	}
+	switch binary.LittleEndian.Uint16(data[18:]) {
+	case 62:
+		return "x86_64"
+	case 183:
+		return "aarch64"
+	}
+	return ""
 }
 
 func newAuditHost(fsys hostfs.FS) *auditHost {
-	h := &auditHost{b64: []string{"x86_64", "aarch64"}, b32: []string{"i386", "arm"}, users: accountNames(fsys, "/etc/passwd"), groups: accountNames(fsys, "/etc/group")}
+	h := &auditHost{has: map[string]bool{}, b64: []string{"x86_64", "aarch64"}, b32: []string{"i386", "arm"}, users: accountNames(fsys, "/etc/passwd"), groups: accountNames(fsys, "/etc/group")}
 	for _, program := range auditctlPrograms {
-		data, err := fsys.ReadFile(program)
-		if err != nil || len(data) < 20 || string(data[:6]) != "\x7fELF\x02\x01" { // a 64-bit program, little-endian
-			continue
+		data, _ := fsys.ReadFile(program)
+		if i := slices.Index(h.b64, elfMachine(data)); i >= 0 {
+			h.b64, h.b32 = h.b64[i:i+1], h.b32[i:i+1]
+			h.libraries = auditLibraries(fsys, h.b64[0])
+			break
 		}
-		switch binary.LittleEndian.Uint16(data[18:]) {
-		case 62:
-			h.b64, h.b32 = h.b64[:1], h.b32[:1]
-		case 183:
-			h.b64, h.b32 = h.b64[1:], h.b32[1:]
-		}
-		break
 	}
 	return h
 }
@@ -90,26 +131,27 @@ func accountNames(fsys hostfs.FS, file string) map[string]bool {
 	return names
 }
 
-// takes reports whether auditctl is known to take all that a rule names. It writes the machine of a rule as b64 or b32 when it is that
-// of the host.
-func (h *auditHost) takes(r *auditRule) bool {
+// takes returns why auditctl is not known to take all that a rule names, "" when it is. It writes the machine of a rule as b64 or b32 when
+// it is that of the host.
+func (h *auditHost) takes(r *auditRule) (why string) {
+	const notMachine = "auditctl may not take its arch="
 	machines := h.b64
 	for i, f := range r.sent {
 		if f.name != "arch" {
-			if !h.takesField(r.list, f) {
-				return false
+			if why := h.takesField(r.list, f); why != "" {
+				return why
 			}
 			continue
 		}
 		machine := auditMachines[f.value]
 		switch {
 		case r.list != "exit" || f.op != "=" && f.op != "!=":
-			return false
+			return notMachine
 		case f.value == "b64":
 		case f.value == "b32":
 			machines = h.b32
 		case machine == "" || len(h.b64) > 1:
-			return false
+			return notMachine
 		case machine == h.b64[0]:
 			f.value = "b64"
 		case machine == h.b32[0]:
@@ -121,18 +163,52 @@ func (h *auditHost) takes(r *auditRule) bool {
 	}
 	for _, call := range r.calls {
 		n, err := strconv.ParseUint(call, 10, 32)
-		if call == "all" || err == nil && n < auditMaxCall {
+		if call == "all" || err == nil && n < auditMaxCall || h.knowsLater("later", call) {
 			continue
 		}
 		if slices.ContainsFunc(machines, func(m string) bool { return !auditNames()[m][call] }) {
-			return false
+			return "it has a system call that auditctl may not know on this machine"
 		}
 	}
-	return len(r.sent) <= auditMaxFields
+	if slices.Contains(r.calls, "all") {
+		r.calls = []string{"all"}
+	}
+	if len(r.sent) > auditMaxFields {
+		return "it has too many filters"
+	}
+	return ""
 }
 
-// takesField reports whether auditctl is known to take a filter other than arch= on a list.
-func (h *auditHost) takesField(list string, f auditField) bool {
+// knowsLater reports whether the target's libaudit has a name that not every version has, of a section of auditnames.txt. Its tables hold
+// the names with a zero before and after them. It has a table for each machine, but a name of these sections came into all of them at once.
+func (h *auditHost) knowsLater(section, name string) bool {
+	return auditNames()[section][name] && h.libraryHas(name)
+}
+
+func (h *auditHost) libraryHas(name string) bool {
+	has, known := h.has[name]
+	if !known {
+		has = len(h.libraries) > 0 && !slices.ContainsFunc(h.libraries, func(l []byte) bool { return !bytes.Contains(l, []byte("\x00"+name+"\x00")) })
+		h.has[name] = has
+	}
+	return has
+}
+
+// takesField returns why auditctl is not known to take a filter other than arch= on a list, "" when it is.
+func (h *auditHost) takesField(list string, f auditField) (why string) {
+	switch {
+	case h.knowsField(list, f):
+		return ""
+	case f.name == "msgtype":
+		return "it has a kind of message that auditctl may not know, or not on this list"
+	case f.name == "compare":
+		return "its -C is not one that auditctl takes"
+	}
+	return "auditctl or the kernel may not take its " + f.name + "= with this list, operator or value" // a name of auditFields
+}
+
+// knowsField reports whether auditctl and the kernel are known to take a filter on a list.
+func (h *auditHost) knowsField(list string, f auditField) bool {
 	exit, files := list == "exit", list == "filesystem"
 	equal := f.op == "=" || f.op == "!="
 	compares := f.op != "&" && f.op != "&="
@@ -160,8 +236,10 @@ func (h *auditHost) takesField(list string, f auditField) bool {
 	case "exit":
 		return exit && compares && (number(f.value) || auditNames()["errno"][strings.TrimPrefix(f.value, "-")])
 	case "msgtype":
-		return (list == "exclude" || list == "user") && compares && (digits(f.value) || auditNames()["msgtype"][strings.ToUpper(f.value)])
-	case "subj_user", "subj_role", "subj_type", "subj_sen", "subj_clr":
+		return (list == "exclude" || list == "user") && compares && (digits(f.value) || auditNames()["msgtype"][strings.ToUpper(f.value)] || h.knowsLater("later-msgtype", strings.ToUpper(f.value)))
+	case "subj_role":
+		return false // AppArmor takes the name of a profile that is loaded only
+	case "subj_user", "subj_type", "subj_sen", "subj_clr":
 		return (exit || list == "exclude" || list == "user") && equal
 	case "obj_user", "obj_role", "obj_type", "obj_lev_low", "obj_lev_high":
 		return exit && equal
@@ -179,6 +257,9 @@ func (h *auditHost) takesField(list string, f auditField) bool {
 		return exit && equal && digits(f.value)
 	case "devmajor", "devminor", "success", "ppid", "pers":
 		return exit && compares && digits(f.value)
+	case "saddr_fam":
+		n, err := strconv.ParseUint(f.value, 0, 32)
+		return (exit || list == "task") && compares && err == nil && n < auditMaxFamily && h.libraryHas("saddr_fam")
 	case "pid":
 		return !files && compares && digits(f.value)
 	}

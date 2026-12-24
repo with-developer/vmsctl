@@ -16,11 +16,12 @@ description: >-
   is not root's or everyone can write to it), the kernel runs with audit=0, or a rules file has `-e 0` or `-a task,never`. When a
   unit or an init script loads or changes the rules in another way, or auditd.conf has `local_events = no` or `write_logs = no` or a
   setting that auditd may not start with, the result is ERROR; so it is with a rule that names something auditctl may not know, such
-  as a system call that the machine does not have. A rule with `arch=b64` counts only beside the same rule with `arch=b32`: without
-  it, what 32-bit programs do is not recorded, and the other way round; a rule without `arch` is for both. It reads the files, not
-  the running kernel: a rule added with auditctl since boot is not seen. A rule that is narrowed by another filter (a user, an exit
-  code), and a path with a `never` rule for its file, by whatever name, do not count; a rule on a directory (`dir=`) counts for the
-  directory only, so name the path the rule names. Only a profile sets the parameters. Not applicable to a container image.
+  as a system call that the machine does not have, and with `-r` above 0, as the events above that number in a second are lost. A
+  rule with `arch=b64` counts only beside the same rule with `arch=b32`: without it, what 32-bit programs do is not recorded, and
+  the other way round; a rule without `arch` is for both. It reads the files, not the running kernel: a rule added with auditctl
+  since boot is not seen. A rule that is narrowed by another filter (a user, an exit code), and a path with a `never` rule for its
+  file, by whatever name, do not count; a rule on a directory (`dir=`) counts for the directory only, so name the path the rule
+  names. Only a profile sets the parameters. Not applicable to a container image.
 description_ko: >-
   호스트가 부팅할 때 불러오는 감사 규칙이 매개변수 `path`의 경로를 `perms`의 권한(r, w, a, x 순서, 예: `wa`나 `x`)으로 감사하는지 확인합니다.
   감시 규칙(`-w /etc/passwd -p wa`)이나 `path=`와 `perm=`이 있는 always,exit 규칙이면 되고, 사용자는 가리지 않습니다. 어느 경로와
@@ -33,11 +34,12 @@ description_ko: >-
   마스크됨), auditctl이 audit.rules를 거부하는 경우(audit 3.0까지, 소유자가 root가 아니거나 누구나 쓸 수 있을 때), 커널이 audit=0으로
   실행 중인 경우, 규칙 파일에 `-e 0`이나 `-a task,never`가 있는 경우입니다. 유닛이나 init 스크립트가 다른 방식으로 규칙을 불러오거나 바꾸는 경우,
   auditd.conf에 `local_events = no`나 `write_logs = no`, 또는 auditd가 시작하지 못할 수 있는 설정이 있는 경우 결과는
-  ERROR입니다. 그 기계에 없는 시스템 호출처럼 auditctl이 모를 수 있는 이름을 쓴 규칙이 있을 때도 ERROR입니다. `arch=b64` 규칙은 같은 내용의
-  `arch=b32` 규칙이 함께 있어야 인정합니다. 하나만 있으면 32비트나 64비트 프로그램 중 한쪽이 기록되지 않습니다. `arch`가 없는 규칙은 둘 다에
-  적용됩니다. 실행 중인 커널이 아니라 파일을 읽으므로, 부팅한 뒤 auditctl로 추가한 규칙은 보이지 않습니다. 사용자나 종료 코드 같은 다른 필터로 범위가 좁아진
-  규칙과 같은 파일에 대한 `never` 규칙이 있는 경로(다른 이름으로 적은 것도 포함)는 인정하지 않고, `dir=` 규칙은 그 디렉터리에만 해당하므로 규칙에 적은 경로
-  그대로 지정해야 합니다. 매개변수는 프로파일만 정합니다. 컨테이너 이미지에는 해당하지 않습니다.
+  ERROR입니다. 그 기계에 없는 시스템 호출처럼 auditctl이 모를 수 있는 이름을 쓴 규칙이 있을 때도 ERROR입니다. `-r`이 0보다 커도 ERROR입니다.
+  1초에 그 수를 넘는 기록은 사라지기 때문입니다. `arch=b64` 규칙은 같은 내용의 `arch=b32` 규칙이 함께 있어야 인정합니다. 하나만 있으면 32비트나
+  64비트 프로그램 중 한쪽이 기록되지 않습니다. `arch`가 없는 규칙은 둘 다에 적용됩니다. 실행 중인 커널이 아니라 파일을 읽으므로, 부팅한 뒤 auditctl로
+  추가한 규칙은 보이지 않습니다. 사용자나 종료 코드 같은 다른 필터로 범위가 좁아진 규칙과 같은 파일에 대한 `never` 규칙이 있는 경로(다른 이름으로 적은 것도
+  포함)는 인정하지 않고, `dir=` 규칙은 그 디렉터리에만 해당하므로 규칙에 적은 경로 그대로 지정해야 합니다. 매개변수는 프로파일만 정합니다. 컨테이너 이미지에는
+  해당하지 않습니다.
 rationale: >-
   Without a record of who changed a security file or ran a privileged program, an incident cannot be investigated or attributed.
 rationale_ko: >-

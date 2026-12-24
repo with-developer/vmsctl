@@ -1,5 +1,7 @@
-# The names that auditctl knows in audit 2.8.5 and in every later version up to 4.0.3. A rule with another name is not read, as
-# auditctl may stop at it. A section is headed by the machines that have its system calls, or by the filter that its names are values of.
+# The names that auditctl knows. A rule with another name is not read, as auditctl may stop at it. A section is headed by the machines
+# that have its system calls, or by the filter that its names are values of: those are in audit 2.8.5 and in every later version up to
+# 4.2.1. The names of [later] and [later-msgtype] came after 2.8.5, or are left out of some builds, so they are looked for in the
+# libaudit of the target. Those of [later] are the system calls that each version has for all machines or for none.
 [x86_64 i386 aarch64 arm]
 accept4 acct add_key adjtimex bind bpf brk capget capset chdir chroot clock_adjtime clock_getres clock_gettime clock_nanosleep
 clock_settime clone close connect copy_file_range delete_module dup dup3 epoll_create1 epoll_ctl eventfd2 execve execveat exit
@@ -82,3 +84,13 @@ USER_ACCT USER_AUTH USER_AVC USER_CHAUTHTOK USER_CMD USER_DEVICE USER_END USER_E
 USER_MAC_CONFIG_CHANGE USER_MAC_POLICY_LOAD USER_MGMT USER_ROLE_CHANGE USER_SELINUX_ERR USER_START USER_TTY USER_UNLABELED_EXPORT
 USYS_CONFIG VIRT_CONTROL VIRT_CREATE VIRT_DESTROY VIRT_INTEGRITY_CHECK VIRT_MACHINE_ID VIRT_MIGRATE_IN VIRT_MIGRATE_OUT
 VIRT_RESOURCE
+[later]
+cachestat clone3 close_range epoll_pwait2 faccessat2 fchmodat2 file_getattr file_setattr fsconfig fsmount fsopen fspick
+futex_requeue futex_wait futex_waitv futex_wake io_uring_enter io_uring_register io_uring_setup landlock_add_rule
+landlock_create_ruleset landlock_restrict_self listmount listns lsm_get_self_attr lsm_list_modules lsm_set_self_attr
+map_shadow_stack mount_setattr move_mount mseal open_tree open_tree_attr openat2 pidfd_getfd pidfd_open pidfd_send_signal
+process_madvise process_mrelease quotactl_fd rseq_slice_yield set_mempolicy_home_node statmount
+[later-msgtype]
+ANOM_CREAT ANOM_LOGIN_ROOT ANOM_ORIGIN_FAILURES ANOM_SESSION APPARMOR APPARMOR_ALLOWED APPARMOR_AUDIT APPARMOR_DENIED
+APPARMOR_ERROR APPARMOR_HINT APPARMOR_KILL APPARMOR_STATUS BPF DM_CTRL DM_EVENT EVENT_LISTENER INTEGRITY_EVM_XATTR
+INTEGRITY_POLICY_RULE OPENAT2 RESP_ORIGIN_UNBLOCK_TIMED TIME_ADJNTPVAL TIME_INJOFFSET URINGOP USER_MAC_STATUS

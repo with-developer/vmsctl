@@ -1,6 +1,7 @@
 package collect
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -198,9 +199,9 @@ func TestAuditNeverRuleForAnotherName(t *testing.T) {
 	st := &auditState{}
 	st.reset()
 	for i, name := range []string{"/srv/other", "/usr/bin/su"} {
-		r, ok := parseAuditRule([]string{"-a", []string{"never,exit", "always,exit"}[i], "-F", "path=" + name, "-F", "perm=x"}, "f:1")
-		if why := st.add(r, auditPlace{path: name, found: true, inode: [2]uint64{1, 7}}); !ok || why != "" {
-			t.Fatal(ok, why)
+		r, bad := parseAuditRule([]string{"-a", []string{"never,exit", "always,exit"}[i], "-F", "path=" + name, "-F", "perm=x"}, "f:1")
+		if why := st.add(r, auditPlace{path: name, found: true, inode: [2]uint64{1, 7}}); bad != "" || why != "" {
+			t.Fatal(bad, why)
 		}
 	}
 	a := &Audit{Paths: map[string]AuditPath{}, UserPaths: map[string]AuditPath{}}
@@ -222,7 +223,7 @@ func TestAuditRulesWithWrongWords(t *testing.T) {
 			t.Errorf("%q: complete %v, %+v", rule, complete, a)
 		}
 	}
-	for _, rule := range []string{"-b 8192", "-f 1", "-r 100", "--backlog_wait_time 60000", "--backlog_wait_time=0", "--loginuid-immutable", "-a always,exit -F path=/etc/x -p wa"} {
+	for _, rule := range []string{"-b 8192", "-f 1", "-r 0", "--backlog_wait_time 60000", "--backlog_wait_time=0", "--loginuid-immutable", "-a always,exit -F path=/etc/x -p wa"} {
 		if a, complete, skipped := auditOf(t, rulesFS(map[string]string{"/etc/audit/rules.d/a.rules": rule + "\n"})); !complete {
 			t.Errorf("%q: %v, %+v", rule, skipped, a)
 		}
@@ -244,6 +245,9 @@ func TestAuditValuesThatAuditctlRefuses(t *testing.T) {
 		exit + "-S openat -F uid!=unset", exit + "-S openat -F euid=-1", exit + "-S openat -F uid=0xffffffff", exit + "-S openat -F gid=4294967295", exit + "-S openat -F auid<4294967295", exit + "-S openat -F auid>=unset",
 		exit + "-F inode=5 -F path=/etc/x -F perm=wa", exit + "-F path=/etc/x -F inode=5", exit + "-S openat -F inode=5 -F inode=6",
 		"-a never,filesystem -F fstype>1", "-e 3", "-e 2x", "-f 11",
+		exit + "-S all,nosuch", exit + "-S nosuch,all", exit + "-S all -S nosuch", "--backlog_wait_time 60001", "--backlog_wait_time=700000", "--backlog_wait_time 60x",
+		exit + "-S openat -F subj_role=x", "-a always,exclude -F subj_role=x", exit + "-S connect -F saddr_fam=2", exit + "-S openat2", "-a always,exclude -F msgtype=BPF", // without libaudit
+		"-r 100", `-w /etc/a\ b -p wa`, `-w /etc/a\\b -p wa`, `-w /etc/ab\`, "#" + strings.Repeat("x", 6142) + "-D", strings.Repeat(" ", 6143) + "-D",
 		exit + "-S openat" + strings.Repeat(" -F a0=1", 64),
 	} {
 		m := auditPrograms(directFS(t, rule+"\n"+afterRule), machineARM)
@@ -258,6 +262,7 @@ func TestAuditValuesThatAuditctlRefuses(t *testing.T) {
 		exit + "-S openat -F sessionid=1", exit + "-S openat -F inode=5", exit + "-S openat -F subj_type=x", exit + "-S openat -F obj_type=x", exit + "-S all -F exe=/usr/bin/su -F path=/etc/x",
 		exit + "-S openat -F auid=-1", exit + "-S openat -F suid=-2", exit + "-S openat -F inode=5 -F exe=/bin/su",
 		"-a always,exclude -F msgtype=cwd", "-a never,exclude -F msgtype=AVC", "-a never,user -F msgtype=1100", "-a never,user -F subj_type=crond_t", "-a always,task -F euid=0",
+		exit + "-S all,openat", "--backlog_wait_time 60000", "-r 0",
 		"-a never,filesystem -F fstype=tracefs", exit + "-F uid=0", exit + "-S all",
 	} {
 		m := auditPrograms(directFS(t, rule+"\n"+afterRule), machineARM)
@@ -275,6 +280,113 @@ func TestAuditValuesThatAuditctlRefuses(t *testing.T) {
 	// The name of the host's machine is the same as b64.
 	if a, _, _ := auditOf(t, directFS(t, exit+"-F arch=x86_64 -S open\n"+exit+"-F arch=b64 -S open\n")); a.Stopped == "" {
 		t.Errorf("%+v", a)
+	}
+}
+
+// auditLibrary is libaudit with some names in its tables.
+func auditLibrary(machine byte, names ...string) string {
+	return "\x7fELF\x02\x01" + strings.Repeat("\x00", 12) + string([]byte{machine, 0}) + "\x00" + strings.Join(names, "\x00") + "\x00"
+}
+
+// Names that came after audit 2.8.5 are looked for in the libaudit of the host. The rules that come with audit 3.0 use openat2.
+func TestAuditNamesOfTheLibrary(t *testing.T) {
+	const (
+		opens  = "-a always,exit -F arch=b32 -S open,openat,openat2,open_by_handle_at -F exit=-EACCES -F auid>=1000 -F auid!=unset -F key=access\n"
+		lib    = "/usr/lib/x86_64-linux-gnu/libaudit.so.1"
+		other  = "/usr/local/lib/libaudit.so.1"
+		rules  = "-a always,exclude -F msgtype=BPF\n-a always,exit -S connect -F saddr_fam=2\n"
+		later  = "the rule is not read: it has a system call that auditctl may not know on this machine"
+		source = "/etc/audit/audit.rules:1: "
+	)
+	current := auditLibrary(machineX86, "openat2", "BPF", "saddr_fam")
+	old := auditLibrary(machineX86, "openat")
+	for _, tc := range []struct {
+		name, rules string
+		libraries   map[string]string
+		skipped     string // the first message; "" when all is read
+	}{
+		{"known", opens + rules, map[string]string{lib: current}, ""},
+		{"known, Red Hat", opens + rules, map[string]string{"/usr/lib64/libaudit.so.1": current, "/usr/lib/libaudit.so.1": auditLibrary(3)}, ""},
+		{"audit 2.8", opens, map[string]string{lib: old}, source + later},
+		{"no library", opens, nil, source + later},
+		{"for another machine", opens, map[string]string{lib: auditLibrary(machineARM, "openat2")}, source + later},
+		{"a part of a name only", opens, map[string]string{lib: auditLibrary(machineX86, "xopenat2", "openat2x")}, source + later},
+		{"two that differ", opens, map[string]string{lib: current, other: old}, source + later},
+		{"too large", opens, map[string]string{lib: current + strings.Repeat("x", auditMaxLibrary)}, source + later},
+		{"a name that is not a system call", "-a always,exit -S BPF\n", map[string]string{lib: current}, source + later},
+		{"a system call that is not a kind of message", "-a always,exclude -F msgtype=openat2\n", map[string]string{lib: current}, source + "the rule is not read: it has a kind of message that auditctl may not know, or not on this list"},
+		{"a family that is not there", "-a always,exit -S connect -F saddr_fam=46\n", map[string]string{lib: current}, source + "the rule is not read: auditctl or the kernel may not take its saddr_fam= with this list, operator or value"},
+	} {
+		m := directFS(t, tc.rules+afterRule)
+		for name, data := range tc.libraries {
+			m.AddFile(name, data, 0o644, 0, 0)
+		}
+		a, complete, skipped := auditOf(t, m)
+		if complete != (tc.skipped == "") || !complete && skipped[0] != tc.skipped || complete && a.Paths["/etc/after"].Perms != "wa" {
+			t.Errorf("%s: complete %v %v, %+v", tc.name, complete, skipped, a)
+		}
+	}
+	m := directFS(t, opens).AddFile(lib, current, 0o644, 0, 0).AddFile(other, current, 0o644, 0, 0).SetError(other, hostfs.ErrUnsafeSymlink)
+	if a, complete, _ := auditOf(t, m); complete {
+		t.Errorf("a library that cannot be read: %+v", a)
+	}
+}
+
+// The messages say what kind of thing is not read, and hold no word of the rule.
+func TestAuditWhyARuleIsNotRead(t *testing.T) {
+	for rule, why := range map[string]string{
+		"-a always,exit -S hunter2":              "it has a system call that auditctl may not know on this machine",
+		"-a always,exclude -F msgtype=HUNTER2":   "it has a kind of message that auditctl may not know, or not on this list",
+		"-a always,exit -F hunter2=1":            "a filter has a field, an operator or a value that is not known",
+		"-a always,exit -S all -F uid=hunter2":   "auditctl or the kernel may not take its uid= with this list, operator or value",
+		"-a always,exit -F arch=hunter2 -S open": "auditctl may not take its arch=",
+		"-a always,exit -C hunter2!=uid":         "its -C is not one that auditctl takes",
+		"-a always,hunter2":                      "its list or action is not known",
+		"-w /etc/x --hunter2 x":                  "it has an option that is not known",
+		"-a always,exit -k hunter2":              auditKeyPlace,
+	} {
+		a, complete, skipped := auditOf(t, directFS(t, rule+"\n"))
+		if want := "/etc/audit/audit.rules:1: the rule is not read: " + why; complete || len(skipped) != 1 || skipped[0] != want {
+			t.Errorf("%q: %v, want %q, %+v", rule, skipped, want, a)
+		}
+	}
+}
+
+// lstatFS counts how often files are looked up.
+type lstatFS struct {
+	hostfs.FS
+	lstats int
+}
+
+func (c *lstatFS) Lstat(name string) (hostfs.FileInfo, error) {
+	c.lstats++
+	return c.FS.Lstat(name)
+}
+
+// Many rules for a directory that is far away do not look up the way there again and again, and a scan that is stopped ends.
+func TestAuditManyRulesFarAway(t *testing.T) {
+	far := strings.Repeat("/d", 60)
+	var b strings.Builder
+	for i := range auditMaxRules {
+		fmt.Fprintf(&b, "-w /l/%d -p wa\n", i)
+		if i%100 == 0 {
+			b.WriteString(" -D\n") // which does not make room for more rules
+		}
+	}
+	m := directFS(t, b.String()+afterRule).AddDir(far, 0o755, 0, 0).AddSymlink("/l", far)
+	fsys := &lstatFS{FS: m}
+	got, err := auditCollector{}.Collect(t.Context(), hostfs.NewTestHost(fsys, nil, true))
+	if err != nil || got.Complete || !strings.HasSuffix(got.Skipped[0], "more rules than are read") {
+		t.Errorf("%v %v", got.Skipped, err)
+	}
+	if fsys.lstats > 2*auditMaxRules {
+		t.Errorf("%d files looked up", fsys.lstats)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	got, err = auditCollector{}.Collect(ctx, hostfs.NewTestHost(m, nil, true))
+	if a := got.Value.(*Audit); err != nil || got.Complete || len(a.Paths) != 0 {
+		t.Errorf("stopped: %+v %v", got, err)
 	}
 }
 

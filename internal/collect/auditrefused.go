@@ -18,6 +18,8 @@ import (
 const (
 	auditMaxDepth = 64 // of the directories of a path
 	auditMaxLinks = 40
+	// auditMaxEntries is how many files are looked up. Each rule needs a few.
+	auditMaxEntries = 20000
 )
 
 // auditTree looks up the paths of the rules on the target.
@@ -25,8 +27,9 @@ type auditTree struct {
 	fsys   hostfs.FS
 	live   bool
 	host   *auditHost
-	dirs   map[string]auditPlace // of directories, by the path of a rule
+	dirs   map[string]auditDir   // of directories, by the path of a rule
 	filled map[string]bool       // whether a directory has entries
+	files  map[string]auditEntry // by their paths without links
 }
 
 // auditPlace is where a path leads to.
@@ -93,11 +96,7 @@ func (t *auditTree) parent(name string) (dir auditPlace, base, refused, unknown 
 	if base == "." || base == ".." {
 		return dir, base, "", "a path that ends in a dot is not looked up"
 	}
-	dir, known := t.dirs[parent]
-	if !known {
-		dir = t.look(parent)
-		t.dirs[parent] = dir
-	}
+	dir = t.dir(parent).place
 	refused, unknown = t.missing(dir, "the directory of its path")
 	return dir, base, refused, unknown
 }
@@ -134,59 +133,109 @@ func (t *auditTree) hasEntries(dir string) bool {
 	return has
 }
 
+// auditDir is where the directory of a path leads to, and what it took to get there.
+type auditDir struct {
+	place        auditPlace
+	links, steps int
+}
+
+// auditEntry is a file as it was looked up, and where it leads to when it is a symbolic link.
+type auditEntry struct {
+	fi     hostfs.FileInfo
+	target string
+	err    error
+}
+
+// entry looks up a file once: the rules can name many files of one directory.
+func (t *auditTree) entry(name string) auditEntry {
+	e, known := t.files[name]
+	if known {
+		return e
+	}
+	if len(t.files) >= auditMaxEntries || len(name) > auditMaxLine {
+		return auditEntry{err: undecided("too many files")}
+	}
+	if e.fi, e.err = t.fsys.Lstat(name); e.err == nil && e.fi.IsSymlink() {
+		e.target, e.err = t.fsys.ReadLink(name)
+	}
+	t.files[name] = e
+	return e
+}
+
 // look follows a path as the kernel does: all links in it, and one at its end when the path ends in "/", which has to be a directory
 // then.
 func (t *auditTree) look(name string) auditPlace {
 	follow := strings.HasSuffix(name, "/")
+	name = strings.TrimRight(name, "/")
+	parent, base := path.Split(name)
+	if base == "" {
+		return auditPlace{path: "/", found: true, isDir: true}
+	}
+	dir := t.dir(parent)
+	if dir.place.err != nil || !dir.place.found {
+		dir.place.below = true
+		return dir.place
+	}
+	return t.walk(dir, base, follow).place
+}
+
+// dir follows a path that ends in "/". The rest of the path below what is missing is not looked at.
+func (t *auditTree) dir(name string) auditDir {
+	d, known := t.dirs[name]
+	if !known {
+		d = t.walk(auditDir{place: auditPlace{path: "/", found: true, isDir: true}}, name, true)
+		t.dirs[name] = d
+	}
+	return d
+}
+
+// walk follows a path from a directory on.
+func (t *auditTree) walk(d auditDir, name string, follow bool) auditDir {
 	parts := strings.FieldsFunc(name, func(c rune) bool { return c == '/' })
-	at, links, steps := auditPlace{path: "/", found: true, isDir: true}, 0, 0
+	end := func(p auditPlace) auditDir { return auditDir{p, d.links, d.steps} }
 	for len(parts) > 0 {
 		part := parts[0]
 		parts = parts[1:]
-		if steps++; steps > auditMaxDepth+auditMaxLinks {
-			return auditPlace{path: name, err: undecided("too many directories")}
+		if d.steps++; d.steps > auditMaxDepth+auditMaxLinks {
+			return end(auditPlace{path: name, err: undecided("too many directories")})
 		}
-		if !at.isDir {
-			return auditPlace{path: path.Join(at.path, part), below: len(parts) > 0} // below a file there is nothing
+		if !d.place.isDir {
+			return end(auditPlace{path: path.Join(d.place.path, part), below: len(parts) > 0}) // below a file there is nothing
 		}
 		switch part {
 		case ".":
 			continue
 		case "..":
-			at = auditPlace{path: path.Dir(at.path), found: true, isDir: true}
+			d.place = auditPlace{path: path.Dir(d.place.path), found: true, isDir: true}
 			continue
 		}
-		next := path.Join(at.path, part)
-		fi, err := t.fsys.Lstat(next)
-		if hostfs.IsMissing(err) {
-			return auditPlace{path: next, below: len(parts) > 0}
+		next := path.Join(d.place.path, part)
+		e := t.entry(next)
+		if hostfs.IsMissing(e.err) {
+			return end(auditPlace{path: next, below: len(parts) > 0})
 		}
-		if err != nil {
-			return auditPlace{path: next, err: err}
+		if e.err != nil {
+			return end(auditPlace{path: next, err: e.err})
 		}
-		if !fi.IsSymlink() || len(parts) == 0 && !follow {
-			at = auditPlace{path: next, found: true, isDir: fi.IsDir(), link: fi.IsSymlink()}
-			if fi.Ino != 0 {
-				at.inode = [2]uint64{fi.Dev, fi.Ino}
+		if !e.fi.IsSymlink() || len(parts) == 0 && !follow {
+			d.place = auditPlace{path: next, found: true, isDir: e.fi.IsDir(), link: e.fi.IsSymlink()}
+			if e.fi.Ino != 0 {
+				d.place.inode = [2]uint64{e.fi.Dev, e.fi.Ino}
 			}
 			continue
 		}
-		target, err := t.fsys.ReadLink(next)
-		if err != nil {
-			return auditPlace{path: next, err: err}
+		if d.links++; d.links > auditMaxLinks {
+			return end(auditPlace{path: next, err: undecided("too many links")})
 		}
-		if links++; links > auditMaxLinks {
-			return auditPlace{path: next, err: undecided("too many links")}
+		if path.IsAbs(e.target) {
+			d.place = auditPlace{path: "/", found: true, isDir: true}
 		}
-		if path.IsAbs(target) {
-			at = auditPlace{path: "/", found: true, isDir: true}
-		}
-		parts = append(strings.FieldsFunc(target, func(c rune) bool { return c == '/' }), parts...)
+		parts = append(strings.FieldsFunc(e.target, func(c rune) bool { return c == '/' }), parts...)
 	}
-	if follow && !at.isDir {
-		return auditPlace{path: at.path}
+	if follow && !d.place.isDir {
+		return end(auditPlace{path: d.place.path})
 	}
-	return at
+	return d
 }
 
 type auditSum [sha256.Size]byte
