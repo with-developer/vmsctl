@@ -483,10 +483,10 @@ func (s *Store) Host(ctx context.Context, id int64, staleAfter time.Duration, pr
 		if err != nil {
 			return nil, err
 		}
+		defer ps.Close() // also after a panic, which the server goes on from: the database has only this connection
 		for ps.Next() {
 			var p string
 			if err := ps.Scan(&p); err != nil {
-				_ = ps.Close()
 				return nil, err
 			}
 			d.Profiles = append(d.Profiles, p)
@@ -494,7 +494,7 @@ func (s *Store) Host(ctx context.Context, id int64, staleAfter time.Duration, pr
 		if err := ps.Err(); err != nil {
 			return nil, err
 		}
-		_ = ps.Close()
+		_ = ps.Close() // the next query needs the connection
 		//nolint:gosec // verdictSQL and waiverSQL of constants: nothing a request says is in the text
 		rs, err := s.db.QueryContext(ctx, `
 			SELECT c.profile, c.control_id, c.title, c.severity, c.status, `+findingColumns+`, `+waiverColumns+`
@@ -503,12 +503,12 @@ func (s *Store) Host(ctx context.Context, id int64, staleAfter time.Duration, pr
 		if err != nil {
 			return nil, err
 		}
+		defer rs.Close()
 		for rs.Next() {
 			var c ControlRow
 			var is finding
 			var w waiverScan
 			if err := rs.Scan(slices.Concat([]any{&c.Profile, &c.ID, &c.Title, &c.Severity, &is.status}, is.dest(), w.dest())...); err != nil {
-				_ = rs.Close()
 				return nil, err
 			}
 			c.Status, c.WaivedBy = w.verdict(is, c.Profile)
@@ -1323,31 +1323,14 @@ func (s *Store) failingChecks(ctx context.Context, scans []int64, refs []string)
 			args = append(args, id)
 		}
 		// The lists are only "?" marks and their lengths are bounded: nothing a request says is in the text of the query.
-		query := `SELECT scan_row, ref FROM scan_checks WHERE status = 'FAIL' AND scan_row IN (?` + strings.Repeat(", ?", len(part)-1) + `)` //nolint:gosec // only "?" marks are joined in
+		query := `SELECT scan_row, ref FROM scan_checks WHERE status = 'FAIL' AND scan_row IN (?` + strings.Repeat(", ?", len(part)-1) + `)`
 		if refs != nil {
 			query += ` AND ref IN (?` + strings.Repeat(", ?", len(refs)-1) + `)`
 			for _, ref := range refs {
 				args = append(args, ref)
 			}
 		}
-		rs, err := s.db.QueryContext(ctx, query, args...)
-		if err != nil {
-			return nil, err
-		}
-		for rs.Next() {
-			var scan int64
-			var ref string
-			if err := rs.Scan(&scan, &ref); err != nil {
-				_ = rs.Close()
-				return nil, err
-			}
-			if id := engine.CheckIDOf(ref); !slices.Contains(out[scan], id) {
-				out[scan] = append(out[scan], id)
-			}
-		}
-		err = rs.Err()
-		_ = rs.Close()
-		if err != nil {
+		if err := s.addCheckIDs(ctx, out, query, args); err != nil {
 			return nil, err
 		}
 	}
@@ -1355,6 +1338,26 @@ func (s *Store) failingChecks(ctx context.Context, scans []int64, refs []string)
 		slices.Sort(list)
 	}
 	return out, nil
+}
+
+// addCheckIDs adds the checks that a query gives (rows of a scan and the reference of a check) to those of their scans, each once.
+func (s *Store) addCheckIDs(ctx context.Context, checks map[int64][]string, query string, args []any) error {
+	rs, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return err
+	}
+	defer rs.Close()
+	for rs.Next() {
+		var scan int64
+		var ref string
+		if err := rs.Scan(&scan, &ref); err != nil {
+			return err
+		}
+		if id := engine.CheckIDOf(ref); !slices.Contains(checks[scan], id) {
+			checks[scan] = append(checks[scan], id)
+		}
+	}
+	return rs.Err()
 }
 
 // maxInList bounds the "?" marks of one IN list.

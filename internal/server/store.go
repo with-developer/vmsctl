@@ -985,6 +985,11 @@ func truncate(s string, n int) string {
 // query that looks for the text finds it), and that only detail has more than one line (what a request said can be in it: moved
 // to the fields beside it, its lines would make another row with the same hash).
 func (s *Store) VerifyAudit(ctx context.Context) (rows int, last string, err error) {
+	defer func() {
+		if recover() != nil {
+			err = s.verifyPanicked()
+		}
+	}()
 	rs, err := s.db.QueryContext(ctx, `SELECT seq, at, credential_id, remote, action, detail, digest, key, prev_hash, hash,
 		typeof(credential_id) = 'integer' AND typeof(at) = 'text' AND typeof(remote) = 'text' AND typeof(action) = 'text' AND typeof(detail) = 'text'
 		  AND typeof(digest) = 'text' AND typeof(key) = 'text' AND typeof(prev_hash) = 'text' AND typeof(hash) = 'text'

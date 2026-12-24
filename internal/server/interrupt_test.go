@@ -13,11 +13,13 @@ import (
 	"github.com/with-developer/vmsctl/internal/output"
 )
 
-// watchedDB opens connections that call after when a statement has run, before its caller goes on.
+// watchedDB opens connections that call after when a statement has run, before its caller goes on, and rows, if there is one, with
+// what a query gave.
 type watchedDB struct {
 	driver driver.Driver
 	dsn    string
 	after  func()
+	rows   func(driver.Rows) driver.Rows
 }
 
 func (w *watchedDB) Driver() driver.Driver { return w.driver }
@@ -55,6 +57,9 @@ func (c *watchedConn) ExecContext(ctx context.Context, query string, args []driv
 func (c *watchedConn) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
 	r, err := c.sqliteConn.QueryContext(ctx, query, args)
 	c.w.after()
+	if err == nil && c.w.rows != nil {
+		r = c.w.rows(r)
+	}
 	return r, err
 }
 

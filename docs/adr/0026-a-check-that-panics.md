@@ -46,3 +46,6 @@ A report of such an error could not be acted on: it named the check or the colle
 - A stored result whose reading panics during an upgrade stays as it was, and the database opens: waivers of the server do not apply to it,
   and the next start reads it again. To refuse to start would lock the fleet out until a fixed release, since an earlier one does not
   open the upgraded database; to take its facts for unreadable would last beyond the fix.
+- `vmsctl server verify` goes on after a panic over one stored result, too (issue #627). It says which results it could not check and where
+  the panic was, and ends with an error: such a result is not verified, and nothing is said against it either. A panic anywhere else in its
+  checks, or one of the driver that loses the connection, ends that check with an error of the same kind, after what it found until then.

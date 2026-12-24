@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"testing"
 
@@ -174,6 +175,39 @@ func TestAssetName(t *testing.T) {
 		got, err := assetName(tc.flag, tc.ref)
 		if (err != nil) != tc.wantErr || got != tc.want {
 			t.Errorf("assetName(%q, %q) = %q, %v; want %q (error %v)", tc.flag, tc.ref, got, err, tc.want, tc.wantErr)
+		}
+	}
+}
+
+// The archive, or the directory of an OCI layout, is closed however the scan ends.
+func TestScanImageClosesTheArchive(t *testing.T) {
+	defer debug.SetGCPercent(debug.SetGCPercent(-1)) // the garbage collector closes a file that nobody closed
+	system := imageArchive(t, "app:1", map[string]string{"etc/os-release": "ID=debian\nVERSION_ID=\"12\"\n"})
+	empty := imageArchive(t, "app:1", map[string]string{"app": "x"})
+	open := func() int {
+		t.Helper()
+		fds, err := os.ReadDir("/dev/fd")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(fds)
+	}
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string // of the error; "" for none
+	}{
+		{"a scan", []string{"--image-tar", system, "--fail-on", "none"}, ""}, // first: it opens what stays open, if anything
+		{"no operating system", []string{"--image-tar", empty}, "no operating system found"},
+		{"a bad name", []string{"--image-tar", system, "--name", "a name"}, "--name"},
+	} {
+		before := open()
+		code, _, stderr := run(t.Context(), t, append([]string{"scan"}, tc.args...)...)
+		if (code != ExitOK) != (tc.want != "") || !strings.Contains(stderr, tc.want) {
+			t.Errorf("%s: exit code %d, %q", tc.name, code, stderr)
+		}
+		if after := open(); after != before {
+			t.Errorf("%s: %d files are open, %d before it", tc.name, after, before)
 		}
 	}
 }

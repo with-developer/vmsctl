@@ -229,6 +229,11 @@ func runScan(cmd *cobra.Command, f scanFlags) error {
 		return err
 	}
 	var h *hostfs.Host
+	defer func() {
+		if h != nil {
+			_ = h.Close()
+		}
+	}()
 	var imageInfo *engine.ImageInfo
 	name := ""
 	if f.imageTar != "" {
@@ -236,6 +241,7 @@ func runScan(cmd *cobra.Command, f scanFlags) error {
 		if err != nil {
 			return fmt.Errorf("--image-tar %s: %s", f.imageTar, printable(err.Error()))
 		}
+		h = hostfs.NewImageHost(img.FS, img.Label) // from here on the archive is closed, whatever fails
 		if !hasOSRelease(img.FS) {
 			// A scratch or distroless image has no operating system to judge: absent files would pass.
 			return fmt.Errorf("--image-tar %s: no operating system found in the image (no os-release): a scratch or distroless image cannot be checked", f.imageTar)
@@ -247,7 +253,6 @@ func runScan(cmd *cobra.Command, f scanFlags) error {
 				return fmt.Errorf("--image-tar %s: %w", f.imageTar, err)
 			}
 		}
-		h = hostfs.NewImageHost(img.FS, img.Label)
 		h.Asset = name
 		imageInfo = &engine.ImageInfo{Ref: img.Ref, Digest: img.Digest}
 	} else if h, err = hostfs.Open(f.root); err != nil {
@@ -256,7 +261,6 @@ func runScan(cmd *cobra.Command, f scanFlags) error {
 		}
 		return err
 	}
-	defer h.Close()
 
 	info := version.Get()
 	opts.Tool = engine.ToolInfo{Name: "vmsctl", Version: info.Version, Commit: info.Commit}

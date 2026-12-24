@@ -913,7 +913,14 @@ func (s *Store) VerifyWaivers(ctx context.Context) (rep WaiverReport, ok bool, e
 	if err != nil {
 		return rep, false, err
 	}
-	defer func() { _ = tx.Rollback() }()
+	defer func() {
+		if recover() != nil {
+			err = s.verifyPanicked()
+		}
+		if !errors.Is(err, errConnectionLost) {
+			_ = tx.Rollback()
+		}
+	}()
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version = ?) OR EXISTS (SELECT 1 FROM audit WHERE action IN (?, ?))`,
 		waiversVersion, auditWaiverCreated, auditWaiverRevoked).Scan(&ok); err != nil || !ok {
 		return rep, false, err

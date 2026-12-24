@@ -18,6 +18,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/with-developer/vmsctl/internal/engine"
+	"github.com/with-developer/vmsctl/internal/panics"
 	"github.com/with-developer/vmsctl/internal/server"
 	"github.com/with-developer/vmsctl/internal/signing"
 	"github.com/with-developer/vmsctl/profiles"
@@ -312,42 +313,8 @@ results, and the waivers the server keeps, against what the chain recorded.`,
 				stopped = fmt.Errorf("%w; %w", stopped, err)
 			}
 			stopped = readErr(store, stopped)
-			if !rep.OK() || !waivers.OK() {
-				var problems []string
-				if len(rep.Mismatched) > 0 {
-					problems = append(problems, fmt.Sprintf("%d stored scans differ from what was recorded when they were received (document, signature, key or time)%s: the database was changed afterwards", len(rep.Mismatched), idList(rep.Mismatched)))
-				}
-				if len(rep.Derived) > 0 {
-					problems = append(problems, fmt.Sprintf("%d scans have other controls, checks, profile revisions, packs, marks of an ERROR check, scan ID, start time, versions or image, or another host, than their stored document says%s", len(rep.Derived), idList(rep.Derived)))
-				}
-				if len(rep.Unrecorded) > 0 {
-					problems = append(problems, fmt.Sprintf("%d scans have no ingest record in the audit chain%s", len(rep.Unrecorded), idList(rep.Unrecorded)))
-				}
-				if len(rep.NoHost) > 0 {
-					problems = append(problems, fmt.Sprintf("%d scans are of a host that does not exist%s", len(rep.NoHost), idList(rep.NoHost)))
-				}
-				if len(rep.Mistyped) > 0 {
-					problems = append(problems, fmt.Sprintf("%d scans have a value of a type the server never writes (NULL or another one) in their row or their host's%s", len(rep.Mistyped), idList(rep.Mistyped)))
-				}
-				if len(rep.Hosts) > 0 {
-					problems = append(problems, fmt.Sprintf("%d hosts have another time of the last scan, operating system, labels or kind than their last result says, or their last result is gone%s", len(rep.Hosts), idListOf("host", rep.Hosts)))
-				}
-				if len(waivers.Changed) > 0 {
-					problems = append(problems, fmt.Sprintf("%d waivers differ from what was recorded when they were made or revoked%s: the database was changed afterwards", len(waivers.Changed), idListOf("waiver", waivers.Changed)))
-				}
-				if len(waivers.Missing) > 0 {
-					problems = append(problems, fmt.Sprintf("%d recorded waivers are gone%s", len(waivers.Missing), idListOf("waiver", waivers.Missing)))
-				}
-				if len(waivers.Misplaced) > 0 {
-					problems = append(problems, fmt.Sprintf("%d waivers in force are of a host that is gone or has another name or host ID%s", len(waivers.Misplaced), idListOf("waiver", waivers.Misplaced)))
-				}
-				if stopped != nil {
-					problems = append(problems, fmt.Sprintf("and the check did not finish: %v", stopped))
-				}
-				return errors.New(strings.Join(problems, "; "))
-			}
-			if stopped != nil {
-				return stopped
+			if err := verifyError(rep, waivers, stopped); err != nil {
+				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "signatures OK: %d signed scans verify, %d are unsigned\n", rep.Signed, rep.Unsigned)
 			if hasWaivers {
@@ -356,6 +323,52 @@ results, and the waivers the server keeps, against what the chain recorded.`,
 			return nil
 		},
 	}
+}
+
+// verifyError is the error of "vmsctl server verify" for what its checks found, and for the error that stopped one of them, if any; nil
+// when all is well.
+func verifyError(rep server.SignatureReport, waivers server.WaiverReport, stopped error) error {
+	if rep.OK() && waivers.OK() {
+		return stopped
+	}
+	var problems []string
+	if len(rep.Mismatched) > 0 {
+		problems = append(problems, fmt.Sprintf("%d stored scans differ from what was recorded when they were received (document, signature, key or time)%s: the database was changed afterwards", len(rep.Mismatched), idList(rep.Mismatched)))
+	}
+	if len(rep.Derived) > 0 {
+		problems = append(problems, fmt.Sprintf("%d scans have other controls, checks, profile revisions, packs, marks of an ERROR check, scan ID, start time, versions or image, or another host, than their stored document says%s", len(rep.Derived), idList(rep.Derived)))
+	}
+	if len(rep.Unrecorded) > 0 {
+		problems = append(problems, fmt.Sprintf("%d scans have no ingest record in the audit chain%s", len(rep.Unrecorded), idList(rep.Unrecorded)))
+	}
+	if len(rep.NoHost) > 0 {
+		problems = append(problems, fmt.Sprintf("%d scans are of a host that does not exist%s", len(rep.NoHost), idList(rep.NoHost)))
+	}
+	if len(rep.Mistyped) > 0 {
+		problems = append(problems, fmt.Sprintf("%d scans have a value of a type the server never writes (NULL or another one) in their row or their host's%s", len(rep.Mistyped), idList(rep.Mistyped)))
+	}
+	if len(rep.Hosts) > 0 {
+		problems = append(problems, fmt.Sprintf("%d hosts have another time of the last scan, operating system, labels or kind than their last result says, or their last result is gone%s", len(rep.Hosts), idListOf("host", rep.Hosts)))
+	}
+	if len(waivers.Changed) > 0 {
+		problems = append(problems, fmt.Sprintf("%d waivers differ from what was recorded when they were made or revoked%s: the database was changed afterwards", len(waivers.Changed), idListOf("waiver", waivers.Changed)))
+	}
+	if len(waivers.Missing) > 0 {
+		problems = append(problems, fmt.Sprintf("%d recorded waivers are gone%s", len(waivers.Missing), idListOf("waiver", waivers.Missing)))
+	}
+	if len(waivers.Misplaced) > 0 {
+		problems = append(problems, fmt.Sprintf("%d waivers in force are of a host that is gone or has another name or host ID%s", len(waivers.Misplaced), idListOf("waiver", waivers.Misplaced)))
+	}
+	if len(rep.Panicked) > 0 {
+		problems = append(problems, fmt.Sprintf("the check of %d stored scans panicked%s, so they are not verified: %s", len(rep.Panicked), idList(rep.Panicked), panics.Bug(rep.PanickedAt)))
+	}
+	if len(rep.Undecided) > 0 {
+		problems = append(problems, fmt.Sprintf("%d scans without a host ID could not be checked against such a scan of their host%s", len(rep.Undecided), idList(rep.Undecided)))
+	}
+	if stopped != nil {
+		problems = append(problems, fmt.Sprintf("and the check did not finish: %v", stopped))
+	}
+	return errors.New(strings.Join(problems, "; "))
 }
 
 // idList shows up to twenty scan IDs.
