@@ -39,7 +39,7 @@ func TestInittab(t *testing.T) {
 		"once":                    {busybox, "::once:" + telnetd + "\n", telnetd + "@1"},
 		"with its console":        {busybox, "ttyS0::askfirst:-" + telnetd + "\n", telnetd + "@1"},
 		"without its path":        {busybox, "::respawn:telnetd -F\n", telnetd + "@1"},
-		"through a shell":         {busybox, "::respawn:/bin/sh -c 'exec " + telnetd + " -F'\n", "/bin/sh@1 " + telnetd + "@1"},
+		"through a shell":         {busybox, "::respawn:/bin/sh -c 'exec " + telnetd + " -F'\n", telnetd + "@1"},
 		"with a redirection":      {busybox, "::respawn:" + telnetd + " -F >/dev/null 2>&1\n", telnetd + "@1"},
 		"through another program": {busybox, "::respawn:/usr/bin/nice -n 5 " + telnetd + "\n", "/usr/bin/nice@1 " + telnetd + "@1"},
 		"as an applet":            {busybox, "::respawn:/bin/busybox telnetd -F\n", "/bin/busybox@1 " + telnetd + "@1"},
@@ -65,13 +65,18 @@ func TestInittab(t *testing.T) {
 		"systemd does not read it":      {func(m *hostfs.MemFS) { m.AddSymlink("/sbin/init", "/lib/systemd/systemd") }, "::respawn:" + telnetd + "\n", ""},
 		"openrc-init does not read it":  {func(m *hostfs.MemFS) { m.AddSymlink("/sbin/init", "openrc-init") }, "::respawn:" + telnetd + "\n", ""},
 		"a variable of the shell":       {busybox, "::respawn:X=" + telnetd + "; $X\n", telnetd + "@1"},
-		"a program that is not known":   {busybox, "::respawn:/bin/sh -c 'exec $SERVER'\n", "/bin/sh@1?"},
+		"a program that is not known":   {busybox, "::respawn:/bin/sh -c 'exec $SERVER'\n", "?"},
 		"a program from a command":      {busybox, "::respawn:$(cat /etc/server)\n", "?"},
 		"arguments that are not known":  {busybox, "::respawn:/usr/bin/web $(cat /etc/args)\n", "/usr/bin/web@1"},
-		"the variables that init gives": {busybox, "::respawn:/bin/sh -c 'exec $SHELL -c " + telnetd + "'\n", "/bin/sh@1 " + telnetd + "@1"},
+		"the variables that init gives": {busybox, "::respawn:/bin/sh -c 'exec $SHELL -c " + telnetd + "'\n", telnetd + "@1"},
+		"behind cd":                     {busybox, "::respawn:/bin/sh -c 'cd / && exec /usr/sbin/vsftpd'\n::once:X=1 /usr/bin/web; (" + telnetd + ")\n", "/usr/sbin/vsftpd@1 /usr/bin/web@2 " + telnetd + "@2"},
+		"no such program":               {busybox, "::respawn:cd /; nothing\n", ""},
 	} {
 		m := hostfs.NewMemFS().AddFile("/etc/inittab", tc.inittab, 0o644, 0, 0).AddFile(telnetd, "", 0o755, 0, 0).
 			AddFile("/etc/rc.boot", "#!/bin/sh\nmount -a\n[ -x "+telnetd+" ] && "+telnetd+"\n", 0o755, 0, 0)
+		for _, p := range []string{"/usr/bin/web", "/usr/sbin/vsftpd", "/usr/sbin/inetd", "/bin/sh"} {
+			m.AddFile(p, "", 0o755, 0, 0)
+		}
 		tc.init(m)
 		f := servicesCollect(t, hostfs.NewTestHost(m, nil, false))
 		got := startedByInit(f.Value.(*Services))
@@ -144,6 +149,11 @@ func TestInittabOptions(t *testing.T) {
 		"/bin/sh -c 'exec /usr/sbin/sshd -oPermitRootLogin=yes'":  {"", "init starts sshd through another program (/etc/inittab:1)"},
 		"/usr/sbin/sshd -oPermitRootLogin=yes 2>/dev/null":        {"", "init starts sshd through another program (/etc/inittab:1)"},
 		"/usr/bin/env X=1 /usr/sbin/sshd -oPermitRootLogin=yes":   {"", "init starts sshd through another program (/etc/inittab:1)"},
+		"cd /; /usr/sbin/sshd -D -oPermitRootLogin=yes":           {"", "init starts sshd through another program (/etc/inittab:1)"},
+		"[ -x /usr/sbin/sshd ] && exec /usr/sbin/sshd -D":         {"", "init starts sshd through another program (/etc/inittab:1)"},
+		"X=1 /usr/sbin/sshd -D":                                   {"", "init starts sshd through another program (/etc/inittab:1)"},
+		"(/usr/sbin/sshd -D)":                                     {"", "init starts sshd through another program (/etc/inittab:1)"},
+		"/usr/sbin/sshd;":                                         {"", "init starts sshd through another program (/etc/inittab:1)"},
 		"/usr/sbin/sshd -D -f /etc/ssh/b.conf\nx:1:off:/bin/true": {"yes", ""},
 	} {
 		m := alpine(t).AddFile("/etc/inittab", "::respawn:"+line+"\n", 0o644, 0, 0).AddFile(sshdConfig, "PermitRootLogin no\n", 0o600, 0, 0).
@@ -157,7 +167,7 @@ func TestInittabOptions(t *testing.T) {
 			t.Errorf("%s: %q, want %q; %s", line, got, want.value, reason)
 		}
 	}
-	m := alpine(t).AddFile("/etc/inittab", "::respawn:/usr/sbin/snmpd -f -c "+otherSNMP+"\n::respawn:/usr/sbin/dropbear -F\n::once:/bin/sh -c 'exec /usr/sbin/tinysshd -v'\n", 0o644, 0, 0).
+	m := alpine(t).AddFile("/etc/inittab", "::respawn:/usr/sbin/snmpd -f -c "+otherSNMP+"\n::respawn:/usr/sbin/dropbear -F\n::once:cd /; /usr/sbin/tinysshd -v; telnetd\n", 0o644, 0, 0).
 		AddFile(otherSNMP, "rocommunity public\n", 0o600, 0, 0)
 	h := hostfs.NewTestHost(m, nil, false)
 	if s, f := snmpFacts(t, h); len(s.Communities) != 1 || len(f.Skipped) > 0 {

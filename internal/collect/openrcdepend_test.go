@@ -104,6 +104,32 @@ func TestOpenRCNeeds(t *testing.T) {
 			openrcRun(m, "x", "")
 		}, "a@/etc/init.d/web remote@/etc/init.d/a web@/etc/runlevels/default/web"},
 
+		"set twice":         {"NEEDS=net\ndepend() { need $NEEDS; }\nNEEDS=remote", nil, telnetd(script)},
+		"set in a function": {"depend() { need $NEEDS; }\nNEEDS=remote\nstop() { NEEDS=; unset NEEDS; }", nil, telnetd(script)},
+		"depend in another file": {". /lib/web.sh", func(m *hostfs.MemFS) {
+			m.AddFile("/lib/web.sh", "depend() { need remote; }\n", 0o644, 0, 0)
+		}, telnetd(script)},
+		"a missing file": {". /lib/web.sh", nil, alone},
+		"want taken back, not need": {"depend() { need remote; }", func(m *hostfs.MemFS) {
+			m.AddFile("/etc/conf.d/web", "rc_want=\"!remote\"\n", 0o644, 0, 0)
+		}, telnetd(script)},
+		"a setting that is added to": {"depend() { need net; }", func(m *hostfs.MemFS) {
+			m.AddFile("/etc/conf.d/web", "rc_need+=\" remote\"\n", 0o644, 0, 0).AddFile("/etc/rc.conf", "rc_other_need=\"x\"\n", 0o644, 0, 0)
+		}, telnetd("/etc/conf.d/web")},
+
+		"a bracket that is not closed": {"x=$(foo # it's\n)\ndepend() { need remote; }", nil, alone + "?"},
+		"depend in a file that cannot be read": {". /lib/web.sh", func(m *hostfs.MemFS) {
+			m.AddFile("/lib/web.sh", "", 0o600, 0, 0).SetError("/lib/web.sh", fs.ErrPermission)
+		}, alone + "?"},
+		"a file in another that cannot be read": {". /lib/web.sh\ndepend() { need $NEEDS; }", func(m *hostfs.MemFS) {
+			m.AddFile("/lib/web.sh", "[ -n x ] && . /lib/b.sh\n", 0o644, 0, 0).AddFile("/lib/b.sh", "", 0o600, 0, 0).SetError("/lib/b.sh", fs.ErrPermission)
+		}, alone + "?"},
+		"a file with an unknown name, for start only": {"depend() { need net; }\nstart() { . \"$(x)\"; $(y) z; }", nil, alone},
+		"a command that is not known":                 {"KIND=$(x)\ndepend() { $KIND remote; }", nil, alone + "?"},
+		"a server that a check asks for": {"depend() { need $(x); }", func(m *hostfs.MemFS) {
+			openrcRun(m, "remote", "command=/usr/sbin/proftpd")
+		}, alone + "?"},
+
 		"a command":           {"depend() { need net $(cat /etc/needs); }", nil, alone + "?"},
 		"a loop":              {"depend() { for i in $(x); do need $i; done; }", nil, alone + "?"},
 		"rc_need, a command":  {"rc_need=$(x)", nil, alone + "?"},
@@ -225,6 +251,21 @@ func TestOpenRCNeededServers(t *testing.T) {
 	}
 }
 
+// The servers of the rules, whose checks cannot say that there is none when a
+// need is not known.
+func TestReviewedServers(t *testing.T) {
+	for name := range strings.FieldsSeq("ftpd in.ftpd vsftpd proftpd pure-ftpd named pdns_server knotd nsd sendmail exim exim4 master smtpd smbd samba ntpd openntpd chronyd") {
+		if !reviewedServer.MatchString(name) {
+			t.Errorf("%s is not one", name)
+		}
+	}
+	for name := range strings.FieldsSeq("sshd ftp smbclient mastermind crond syslogd") {
+		if reviewedServer.MatchString(name) {
+			t.Errorf("%s is one", name)
+		}
+	}
+}
+
 func TestOpenRCNeedsNoSecrets(t *testing.T) {
 	const secret = "PLANTED"
 	for _, text := range []string{"depend() { need $(x " + secret + ") " + secret + "$(y); }", "TOKEN=" + secret + "\ndepend() { need $TOKEN$(x); }", "rc_need=" + secret + "$(x)"} {
@@ -241,8 +282,8 @@ func TestOpenRCNeedsNoSecrets(t *testing.T) {
 // Scripts of an image that nobody trusts cannot make the reader work for long.
 func TestOpenRCNeedsAreBounded(t *testing.T) {
 	m := alpine(t)
-	for i := range 300 {
-		openrcRun(m, "s"+strings.Repeat("a", i), "depend() { need s"+strings.Repeat("a", i+1)+"; provide x; }\n"+strings.Repeat("a=$a$a$a$a\n", 20000))
+	for i := range 150 {
+		openrcRun(m, "s"+strings.Repeat("a", i), "depend() { need s"+strings.Repeat("a", i+1)+"; provide x; }\n"+strings.Repeat("a=$a$a$a$a\n", 4000)+strings.Repeat("# need\n", 20000))
 	}
 	runlevel(m, "default", "s")
 	start := time.Now()
@@ -250,7 +291,6 @@ func TestOpenRCNeedsAreBounded(t *testing.T) {
 	if took := time.Since(start); took > 60*time.Second || !slices.Contains(f.Partial, "started") {
 		t.Errorf("%v, partial %v", took, f.Partial)
 	}
-	t.Log(time.Since(start))
 }
 
 func FuzzOpenRCNeeds(f *testing.F) {

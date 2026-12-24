@@ -63,7 +63,7 @@ type Services struct {
 	// unit or of /etc/inittab runs a program that cannot be told, as "sh -c" with a
 	// variable that only the running service has, and when it cannot be told which
 	// services another one of OpenRC needs while one that is not started has a
-	// server that a check wants off.
+	// server that a check asks for.
 	Started []StartedService `json:"started"`
 }
 
@@ -85,7 +85,6 @@ type StartedService struct {
 	// Source is the file that says so: for a service that another one of OpenRC
 	// needs or wants, the script or the settings of that one.
 	Source string `json:"source"`
-	script string // of a service of OpenRC
 }
 
 // Unit is how one systemd unit is set up.
@@ -253,7 +252,7 @@ func (r *serviceReader) started(ctx context.Context, s *Services) []StartedServi
 			r.unitProblems = append(r.unitProblems, problem)
 		}
 		for _, program := range programs {
-			out = append(out, StartedService{Service: name, Name: name, Kind: "openrc", Program: program, Source: r.openrc[name].source, script: r.openrc[name].script})
+			out = append(out, StartedService{Service: name, Name: name, Kind: "openrc", Program: program, Source: r.openrc[name].source})
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(s.SysV)) {

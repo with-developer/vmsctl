@@ -58,18 +58,9 @@ type daemonStarts[O any] struct {
 	unread   []string
 	services *Services
 	units    *unitFiles
-	// initLines are those of /etc/inittab.
+	// openrc are the services of OpenRC, initLines the lines of /etc/inittab.
+	openrc    map[string]openrcService
 	initLines []inittabLine
-}
-
-// initCommand returns the command of the line of /etc/inittab that starts a
-// service.
-func (s *daemonStarts[O]) initCommand(st StartedService) startCommand {
-	i := slices.IndexFunc(s.initLines, func(l inittabLine) bool { return l.source == st.Source })
-	if i < 0 {
-		return startCommand{}
-	}
-	return s.initLines[i].command(s.units)
 }
 
 func (s *daemonStarts[O]) masked(unit string) bool {
@@ -86,7 +77,7 @@ func (s *daemonStarts[O]) masked(unit string) bool {
 // One that listens on its port is found, with a problem that says so.
 func (d *daemon[O]) starts(ctx context.Context, h *hostfs.Host) *daemonStarts[O] {
 	services, r, err := readServices(ctx, h)
-	out := &daemonStarts[O]{services: services, units: r.unitFiles, initLines: r.initLines, unread: slices.Clone(r.skipped)}
+	out := &daemonStarts[O]{services: services, units: r.unitFiles, openrc: r.openrc, initLines: r.initLines, unread: slices.Clone(r.skipped)}
 	if err != nil {
 		out.unread = append(out.unread, err.Error())
 	}
@@ -129,16 +120,6 @@ func (d *daemon[O]) starts(ctx context.Context, h *hostfs.Host) *daemonStarts[O]
 			if problem != "" {
 				out.problems = append(out.problems, problem)
 			}
-		case "inittab":
-			if seen[st.Source] {
-				continue // it starts several programs
-			}
-			seen[st.Source] = true
-			started, runs, problem := d.ofInittab(h.FS, out.initCommand(st))
-			out.servers, out.found = append(out.servers, started...), out.found || runs
-			if problem != "" {
-				out.problems = append(out.problems, problem)
-			}
 		case "inetd", "xinetd":
 			program := d.program(h.FS, st.Program)
 			if program == "" {
@@ -153,6 +134,14 @@ func (d *daemon[O]) starts(ctx context.Context, h *hostfs.Host) *daemonStarts[O]
 			case server:
 				out.servers = append(out.servers, daemonStart[O]{name: st.Name + " (" + st.Kind + ")", program: program, argv0: cmp.Or(argv0, st.Program), options: o})
 			}
+		}
+	}
+	// Not those of services.Started: it has no line for a program that is not known.
+	for _, l := range r.initLines {
+		started, runs, problem := d.ofInittab(h.FS, l.command(out.units))
+		out.servers, out.found = append(out.servers, started...), out.found || runs
+		if problem != "" {
+			out.problems = append(out.problems, problem)
 		}
 	}
 	if by := slices.IndexFunc(services.Started, func(st StartedService) bool {

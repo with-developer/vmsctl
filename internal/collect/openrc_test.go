@@ -72,7 +72,7 @@ func TestOpenRCRunlevels(t *testing.T) {
 		"through a shell": {func(m *hostfs.MemFS) {
 			m.AddFile("/etc/inittab", inittab(`::wait:/bin/sh -c "exec /sbin/openrc -q last"`), 0o644, 0, 0)
 			runlevel(m, "last", "other")
-		}, "b other s sh"},
+		}, "b other s"},
 		"sysvinit": {func(m *hostfs.MemFS) {
 			m.AddFile("/sbin/init", "", 0o755, 0, 0).AddFile("/etc/inittab", "id:3:initdefault:\nsi::sysinit:/sbin/openrc sysinit\nrc::bootwait:/sbin/openrc boot\n"+
 				"l0:0:wait:/sbin/openrc shutdown\nl1:1:wait:/sbin/openrc single\nl2:2:wait:/sbin/openrc nonetwork\nl3:345:wait:/sbin/openrc last\n", 0o644, 0, 0)

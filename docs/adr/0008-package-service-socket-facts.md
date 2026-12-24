@@ -233,11 +233,11 @@ A server that is in no runlevel can start at every boot in two more ways, and pa
   `/etc/rc.conf`. `use`, `after` and `before` start nothing. `rc_need="!net"` takes a need of the script back.
 - A name that a service provides (`provide portmap`) is that service. With several providers it is the one in a runlevel, or else the first by name.
 - A script counts when it is one of OpenRC (`openrc-run`), or has an LSB header, which the OpenRC of Debian reads (`Required-Start:`).
-- `depend()` is shell code, read by the reader of issue #608. A need behind a condition counts. For the 766 scripts of OpenRC that Alpine 3.22
-  packages have, 757 have the same needs and provided names as OpenRC's own `gendepends.sh` prints; the others have more, for a condition that
-  is false on that system.
-- **A need that cannot be told** (the output of a command, settings that cannot be read) makes `services.started` partial only when the system has
-  a service that is not started and that runs a server which a check wants off. Without one, there is nothing that the need could start. The
+- `depend()` is shell code, read by the reader of issue #608. A need behind a condition counts, and so does every value that the script gives to a
+  variable, because its functions can run in any order. Of the 775 scripts of OpenRC in the packages of Alpine 3.22, 762 have the same needs and
+  provided names as OpenRC's own `gendepends.sh` prints; the others have more, for a condition that is false on that system.
+- **A need that cannot be told** (the output of a command, a command of `depend()` that is not known, a file that cannot be read) makes
+  `services.started` partial only when the system has a service that is not started and that runs a server which a check asks for. Without one, there is nothing that the need could start. The
   scripts `nfs` and `nfsmount` have such commands; what these can print is known by the checksum of their text.
 - `services.sysv` does not say that such a script is enabled: it is in no runlevel, and may start only behind a condition.
 

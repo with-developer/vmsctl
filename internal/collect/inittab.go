@@ -158,14 +158,30 @@ func (r *serviceReader) ofInittab() []StartedService {
 		}
 		reader.run(words, 0)
 		work = reader.work
-		programs := reader.servers
-		first := c.program
-		if c.problem != "" { // what the shell runs says more
-			first = r.unitFiles.findProgram(firstWord(strings.TrimPrefix(words[2], "exec ")))
+		// The other programs: what a shell runs says more than the shell.
+		var programs []string
+		commands := *reader
+		commands.vars, commands.lost = map[string]string{}, map[string]bool{}
+		commands.depends = func(command []string, _ bool) {
+			if command[0] == "exec" && len(command) > 1 {
+				command = command[1:]
+			}
+			p := r.unitFiles.findProgram(command[0])
+			name := path.Base(p)
+			if c := slices.Index(command, "-c"); slices.Contains(shells, name) && c > 0 && c+1 < len(command) {
+				commands.shell(command[c+1], nil, 1)
+				return
+			}
+			if programPath.MatchString(p) && !unwantedServer.MatchString(name) &&
+				!slices.Contains(bystanders, name) && !slices.Contains(ofInit, name) && !slices.Contains(programs, p) &&
+				(c.problem == "" || isFile(r.fsys, p)) { // or else the word can be anything
+				programs = append(programs, p)
+			}
 		}
-		if programPath.MatchString(first) && !unwantedServer.MatchString(path.Base(first)) && !slices.Contains(bystanders, path.Base(first)) && !slices.Contains(ofInit, path.Base(first)) {
-			programs = append([]string{first}, programs...)
-		}
+		commands.depends(words, false)
+		work = min(work, commands.work)
+		reader.unknown = reader.unknown || commands.unknown
+		programs = append(programs, reader.servers...)
 		for _, p := range programs {
 			name := path.Base(p)
 			out = append(out, StartedService{Service: name, Name: name, Kind: "inittab", Program: p, Source: l.source})

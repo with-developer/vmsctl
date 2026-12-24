@@ -123,8 +123,13 @@ type commandReader struct {
 	reading []string
 	seen    map[string]bool
 	// depends gets each command instead when it is set, to read what a script
-	// of OpenRC says of other services. See openrcReader.
+	// of OpenRC says of other services. See openrcReader. With every, a variable
+	// keeps all values that it gets, because the functions of a script can run
+	// in any order, or not at all.
 	depends func(words []string, branch bool)
+	every   bool
+	// unread is true after a file that the script reads was not read then.
+	unread bool
 
 	// servers are the servers it runs, with their paths. unknown is true when
 	// it runs a program that is not known.
@@ -513,6 +518,15 @@ func (r *commandReader) lose(name string) {
 	r.lost[name] = true
 }
 
+// assign follows an assignment of the shell.
+func (r *commandReader) assign(name, value string) {
+	if r.branch || r.every {
+		r.setInBranch(name, value)
+	} else {
+		r.set(name, value)
+	}
+}
+
 // setInBranch sets a variable that may also keep the value it has: of the two,
 // it gets the one that says more about a server.
 func (r *commandReader) setInBranch(name, value string) {
@@ -520,9 +534,17 @@ func (r *commandReader) setInBranch(name, value string) {
 	server := func(v string) bool { return unwantedServer.MatchString(path.Base(firstWord(v))) }
 	open := func(v string) bool { return strings.Contains(firstWord(v), notKnown) }
 	switch {
-	case r.depends != nil: // it is a list of services
-		value = old + " " + value
-		if len(value) > maxValue {
+	case r.depends != nil: // it can be a list of services
+		if old == "" || value == old || !r.spend(len(old)+len(value), 0) {
+			break
+		}
+		has := strings.Fields(old)
+		for _, w := range strings.Fields(value) {
+			if !slices.Contains(has, w) {
+				has = append(has, w)
+			}
+		}
+		if value = strings.Join(has, " "); len(value) > maxValue {
 			value = notKnown
 		}
 	case server(old) && !server(value):
@@ -842,11 +864,7 @@ func (r *commandReader) simple(words []string, depth int) {
 			if strings.HasPrefix(w[len(m[1]):], "+") {
 				value = r.value("${"+m[1]+"}") + value
 			}
-			if r.branch {
-				r.setInBranch(m[1], value)
-			} else {
-				r.set(m[1], value)
-			}
+			r.assign(m[1], value)
 		}
 		return
 	}
@@ -862,7 +880,9 @@ func (r *commandReader) simple(words []string, depth int) {
 		}
 	case "unset":
 		for _, w := range words[1:] {
-			r.set(w, "")
+			if !r.every {
+				r.set(w, "")
+			}
 		}
 	case "cd":
 		dir := ""
@@ -931,6 +951,10 @@ func (r *commandReader) source(args []string, depth int) {
 	if len(args) == 0 {
 		return
 	}
+	if r.depends != nil {
+		r.sourceDepends(args[0], depth)
+		return
+	}
 	before := r.sourced
 	r.sourced = true
 	if slices.Contains(r.reading, args[0]) {
@@ -940,9 +964,6 @@ func (r *commandReader) source(args []string, depth int) {
 	defer func() { r.reading = r.reading[:len(r.reading)-1] }()
 	text, ok := r.scriptText(args[0], true)
 	if !ok {
-		if r.depends != nil && !r.unknown {
-			r.sourced = before // OpenRC reads no such file either
-		}
 		return
 	}
 	only := true
@@ -963,7 +984,4 @@ func (r *commandReader) source(args []string, depth int) {
 	unknown := r.unknown
 	r.read(text, r.params, depth+1)
 	r.unknown = unknown || r.work < 0
-	if r.depends != nil {
-		r.sourced = before // what it sets has been read
-	}
 }
