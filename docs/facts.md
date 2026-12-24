@@ -156,17 +156,22 @@ everything, so what it holds can fail a check but never make one pass.
 ## `firewall`
 
 Firewall are the `firewall` facts: what the configuration of the host firewalls says, where the state of the unit is not
-enough. ufw is the case: its unit is enabled by installing the package, while the firewall is on only when
-/etc/ufw/ufw.conf says ENABLED=yes. (Whether a unit is enabled is in the `services` facts.)
+enough. The unit of ufw is enabled by installing the package, while the firewall is on only when /etc/ufw/ufw.conf says
+ENABLED=yes; and both ufw and firewalld can start with a configuration that accepts everything. (Whether a unit is enabled is in
+the `services` facts.)
 
 | Path | Type | |
 |---|---|---|
 | `firewall.ufw` | object |  |
-| `firewall.ufw.present` | bool | Present is true when the file exists. |
-| `firewall.ufw.settings` | map of setting | Settings has "enabled", the ENABLED of the file: "yes" or "no" (case and quotes do not matter); absent when the file does not set it. |
+| `firewall.ufw.present` | bool | Present is true when /etc/ufw/ufw.conf exists. |
+| `firewall.ufw.settings` | map of setting | Settings has "enabled", the ENABLED of the files: "yes" or "no" (quotes do not matter); absent when they do not set it. |
 | `firewall.ufw.settings{}.value` | string | Value is the effective value as text. |
 | `firewall.ufw.settings{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `firewall.ufw.settings{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+| `firewall.effective` | map of setting | Effective says what a firewall does, once it is on, with the incoming traffic that its configuration does not name: "filtered", "open: <why>" when it accepts everything, or "review: <why>" when it accepts only some of it, so that a person has to look. A key is absent when the firewall is not installed: - ufw: its DEFAULT_INPUT_POLICY. "open" when that is ACCEPT, or nothing that ufw can use; "review" when it is ACCEPT and an administrator added rules that deny some traffic. - firewalld: the target of its zones. "open" when the default zone, or a zone for every address, accepts everything (the target ACCEPT, which the zone trusted has); "review" when only some interfaces or large networks are in such a zone, or when some interfaces are in one that filters. Bridges on the host for its own containers and virtual machines do not count. The zone that NetworkManager gives a connection is not read. |
+| `firewall.effective{}.value` | string | Value is the effective value as text. |
+| `firewall.effective{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `firewall.effective{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
 
 ## `ftp`
 
@@ -225,10 +230,10 @@ LoginDefs are the `login_defs` facts: /etc/login.defs (shadow-utils).
 
 ## `mac`
 
-MAC are the `mac` facts: the configuration of mandatory access control where a package or a unit alone does not say it. SELinux
-is the case: the mode it starts in is the SELINUX of /etc/selinux/config. (AppArmor has no such file for it: it is on when its
-package is installed and its unit is enabled, which are the `packages` and `services` facts.) The file says what the next boot
-does, not what the running kernel does.
+MAC are the `mac` facts: the configuration of mandatory access control where a package or a unit alone does not say it, and what
+the running kernel has of it. SELinux starts in the mode that is the SELINUX of /etc/selinux/config. (AppArmor has no such file
+for it: it is on when its package is installed and its unit is enabled, which are the `packages` and `services` facts.) The file
+says what the next boot does, not what the running kernel does.
 
 | Path | Type | |
 |---|---|---|
@@ -238,6 +243,11 @@ does, not what the running kernel does.
 | `mac.selinux.settings{}.value` | string | Value is the effective value as text. |
 | `mac.selinux.settings{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `mac.selinux.settings{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+| `mac.kernel` | object |  |
+| `mac.kernel.known` | bool | Known is false for an image and a mounted root, which have no running kernel; the other fields say nothing then. |
+| `mac.kernel.apparmor` | bool | Apparmor is true when AppArmor is in the kernel and on (/sys/module/apparmor/parameters/enabled). |
+| `mac.kernel.selinux` | bool | Selinux is true when SELinux is in the kernel and on (selinuxfs in /proc/filesystems). |
+| `mac.kernel.selinux_permissive` | bool | SelinuxPermissive is true when SELinux only logs at the moment (/sys/fs/selinux/enforce is 0, as after `setenforce 0`). |
 
 ## `nfs`
 
@@ -337,7 +347,7 @@ do not have to re-implement PAM.
 | `pam.lockout{}.actions` | list of string | Actions are the pam_faillock modes present: preauth, authfail and authsucc on auth lines, and account for an account line. |
 | `pam.lockout{}.enforced` | bool | Enforced is true when the auth stack, evaluated as libpam does, counts a wrong password, denies a locked account even with the right password, and still lets an unlocked account in, for every account of the host but root, and no option (admin_group, magic_root, options that differ between the lines) takes the lock away. |
 | `pam.lockout{}.why` | string | Why says what is missing when Enforced is false. |
-| `pam.effective` | map of setting | Effective holds what the stacks amount to. A key is absent when the stacks do not decide it: - su_wheel: "restricted" when the su stack, and the su-l stack of "su -", deny a user outside the pam_wheel group who knows root's password, whatever other modules say of that user; otherwise "not restricted: <why>". Unknown when a module that vmsctl does not know may skip pam_wheel. "restricted" also when every su found is restricted by its permissions: setuid root, a group of administrators (wheel, sudo, admin, adm), not executable by others. Absent when neither stack has a pam_wheel.so nor su is so restricted. - password_hash: the hash pam_unix in the passwd stack uses (md5, sha256, sha512, yescrypt, ...): its last hash option, or else the first ENCRYPT_METHOD of /etc/login.defs, which pam_unix reads. - password_rounds: the last rounds= option of that pam_unix rule, as written. Absent when the rule has none (pam_unix may then take SHA_CRYPT_MAX_ROUNDS from /etc/login.defs, which is not reported). Both are unknown when the passwd stack does not certainly reach pam_unix, or when several pam_unix rules that run disagree on them. |
+| `pam.effective` | map of setting | Effective holds what the stacks amount to. A key is absent when the stacks do not decide it: - su_wheel: "restricted" when the su stack, and the su-l stack of "su -", deny a user outside the pam_wheel group who knows root's password, whatever other modules say of that user; otherwise "not restricted: <why>". Unknown when a module that vmsctl does not know may skip pam_wheel, or when the group of pam_wheel may be one that every user is in. "restricted" also when every su found is restricted by its permissions: setuid root, a group of administrators (wheel, sudo, admin, adm), not executable by others. Absent when neither stack has a pam_wheel.so nor su is so restricted. - password_hash: the hash pam_unix in the passwd stack uses (md5, sha256, sha512, yescrypt, ...): its last hash option, or else the first ENCRYPT_METHOD of /etc/login.defs, which pam_unix reads. - password_rounds: the last rounds= option of that pam_unix rule, as written. Absent when the rule has none (pam_unix may then take SHA_CRYPT_MAX_ROUNDS from /etc/login.defs, which is not reported). Both are unknown when the passwd stack does not certainly reach pam_unix, or when several pam_unix rules that run disagree on them. |
 | `pam.effective{}.value` | string | Value is the effective value as text. |
 | `pam.effective{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `pam.effective{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
@@ -354,6 +364,24 @@ Postfix is the `postfix` facts: /etc/postfix/main.cf.
 | `postfix.settings{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `postfix.settings{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
 | `postfix.relay_problems` | list of string | RelayProblems say why the configuration lets anyone relay mail through the server, one sentence each; empty when it does not. |
+
+## `rhosts`
+
+Rhosts are the `rhosts` facts: the files that let rlogin, rsh and pam_rhosts in without a password. Of what is in them only the
+places of the entries for anyone are given, no name of a host or a user.
+
+| Path | Type | |
+|---|---|---|
+| `rhosts.system` | list of object | System are /etc/hosts.equiv and the .rhosts of root, where they exist. |
+| `rhosts.system[].path` | string |  |
+| `rhosts.system[].uid` | int |  |
+| `rhosts.system[].mode` | string | octal, e.g. "0600" |
+| `rhosts.system[].anyone` | list of string | Anyone are the entries that trust every host ("+", "+ alice") or every user of a host ("web1 +"), as "/root/.rhosts:3". |
+| `rhosts.homes` | list of object | Homes are the .rhosts files of the other home directories: those in /home, and those of the accounts in /etc/passwd. |
+| `rhosts.homes[].path` | string |  |
+| `rhosts.homes[].uid` | int |  |
+| `rhosts.homes[].mode` | string | octal, e.g. "0600" |
+| `rhosts.homes[].anyone` | list of string | Anyone are the entries that trust every host ("+", "+ alice") or every user of a host ("web1 +"), as "/root/.rhosts:3". |
 
 ## `rsyslog`
 

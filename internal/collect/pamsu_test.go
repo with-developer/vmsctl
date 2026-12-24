@@ -1,6 +1,7 @@
 package collect
 
 import (
+	"io/fs"
 	"slices"
 	"strings"
 	"testing"
@@ -77,6 +78,60 @@ func TestPAMSuSkippedWheel(t *testing.T) {
 	} {
 		m := hostfs.NewMemFS().AddFile("/etc/pam.d/su", "auth sufficient pam_rootok.so\n"+tc.line+"\nauth required pam_wheel.so use_uid\nauth required pam_unix.so\n", 0o644, 0, 0).
 			AddFile("/etc/group", "root:x:0:\nwheel:x:10:\n", 0o644, 0, 0)
+		f, err := collect(t, pamCollector{}, m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := f.Value.(*PAM).Effective["su_wheel"].Value
+		if slices.Contains(f.Unknown, "effective.su_wheel") {
+			got = "unknown: " + strings.Join(f.Skipped, "; ")
+		}
+		if got != tc.want {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
+	}
+}
+
+// A group that every user is in restricts nobody. The groups and options were tried with su on Debian 12.
+func TestPAMSuWheelGroup(t *testing.T) {
+	const passwd = "root:x:0:0::/root:/bin/bash\ndaemon:x:1:1::/:/usr/sbin/nologin\nalice:x:1000:1000::/home/alice:/bin/bash\nbob:x:1001:1001::/home/bob:/bin/sh\nnobody:x:65534:65534::/:/usr/sbin/nologin\n"
+	const everyone = "not restricted: every account that people log in with is in the group users"
+	const maybe = "unknown: /etc/pam.d/su: the group users is the one that new accounts are put in on many systems, so it may be the group of all users rather than of administrators"
+	const every = "unknown: /etc/pam.d/su: every account that people log in with is in the group staff, so it may be the group of all users rather than of administrators"
+	const primary = "unknown: /etc/pam.d/su: the group staff is the primary group of 2 accounts, so it may be the group of all users rather than of administrators"
+	const staff = "auth required pam_wheel.so use_uid group=staff"
+	for name, tc := range map[string]struct{ line, passwd, group, want string }{
+		"users":                        {"auth required pam_wheel.so use_uid group=users", passwd, "users:x:100:alice,bob\n", everyone},
+		"users without some":           {"auth required pam_wheel.so use_uid group=users", passwd, "users:x:100:alice\n", maybe},
+		"users with nobody":            {"auth required pam_wheel.so use_uid group=users", passwd, "users:x:100:\n", maybe},
+		"users, as pam_wheel reads it": {"auth required pam_wheel.so group=wheel group=users", passwd, "users:x:100:alice,bob\n", everyone},
+		"the last group counts":        {"auth required pam_wheel.so group=users group=wheel", passwd, "users:x:100:\n", "restricted"},
+		"an empty group is wheel":      {"auth required pam_wheel.so group=", passwd, "", "restricted"},
+		"users are denied":             {"auth required pam_wheel.so deny group=users", passwd, "users:x:100:alice\n", "not restricted: pam_wheel.so does not deny users outside the group"},
+		"trust for users":              {"auth sufficient pam_wheel.so trust group=users", passwd, "users:x:100:alice,bob\n", everyone},
+		"wheel with every account":     {"auth required pam_wheel.so", passwd, "wheel:x:10:alice,bob\n", "restricted"},
+		"a group of administrators":    {staff, passwd, "staff:x:50:alice\n", "restricted"},
+		"a group of nobody":            {staff, passwd, "staff:x:50:\n", "restricted"},
+		"a group that is not there":    {staff, passwd, "", "restricted"},
+		"a group of all accounts":      {staff, passwd, "staff:x:50:alice,bob\n", every},
+		"the only account":             {staff, strings.Replace(passwd, "bob:x:1001", "bob:x:999", 1), "staff:x:50:alice\n", "restricted"},
+		"the primary group of all":     {staff, strings.ReplaceAll(strings.ReplaceAll(passwd, ":1000::", ":50::"), ":1001::", ":50::"), "staff:x:50:\n", every},
+		"the primary group of most":    {staff, strings.ReplaceAll(strings.ReplaceAll(passwd, ":1000::", ":50::"), ":1001::", ":50::") + "deploy:x:1002:1002::/srv:/bin/sh\n", "staff:x:50:\n", primary},
+		"accounts are denied":          {"auth required pam_wheel.so deny group=staff", passwd, "staff:x:50:alice,bob\n", "not restricted: pam_wheel.so does not deny users outside the group"},
+		"an entry that is broken":      {staff, passwd + "PLANTED:x:PLANTED:1::/:/bin/sh\n", "staff:x:50:alice\n", "unknown: /etc/pam.d/su: who is in the group staff is not known: /etc/passwd:6: malformed entry"},
+		"no accounts to be read":       {staff, "", "staff:x:50:alice\n", "unknown: /etc/pam.d/su: who is in the group staff is not known: read /etc/passwd: permission denied"},
+		"a group of a directory":       {"auth required pam_wheel.so group=domain_users", passwd, "", "unknown: /etc/pam.d/su: who is in the group domain_users is not known: it is not in /etc/group, and /etc/nsswitch.conf names sss for groups too"},
+	} {
+		m := hostfs.NewMemFS().AddFile("/etc/pam.d/su", "auth sufficient pam_rootok.so\n"+tc.line+"\nauth required pam_unix.so\n", 0o644, 0, 0).
+			AddFile("/etc/passwd", tc.passwd, 0o644, 0, 0).AddFile("/etc/group", "root:x:0:\n"+tc.group, 0o644, 0, 0)
+		if name == "a group of a directory" {
+			m.AddFile("/etc/nsswitch.conf", "passwd: files sss # x\ngroup:\tfiles [SUCCESS=merge] sss systemd\n", 0o644, 0, 0)
+		} else {
+			m.AddFile("/etc/nsswitch.conf", "passwd: files sss\ngroup: files systemd # sss\n", 0o644, 0, 0)
+		}
+		if tc.passwd == "" {
+			m.SetError("/etc/passwd", fs.ErrPermission)
+		}
 		f, err := collect(t, pamCollector{}, m)
 		if err != nil {
 			t.Fatal(err)

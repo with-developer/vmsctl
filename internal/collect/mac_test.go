@@ -3,6 +3,8 @@ package collect
 import (
 	"context"
 	"errors"
+	"io/fs"
+	"slices"
 	"strings"
 	"testing"
 
@@ -69,13 +71,71 @@ func TestSelinuxConfigSyntax(t *testing.T) {
 	}
 }
 
-// An unreadable file is incomplete, so a check says ERROR and never takes it for "no SELinux".
-func TestSelinuxConfigUnreadableIsIncomplete(t *testing.T) {
+// An unreadable file is unknown, so a check says ERROR and never takes it for "no SELinux".
+func TestSelinuxConfigUnreadableIsUnknown(t *testing.T) {
 	m := hostfs.NewMemFS()
 	m.AddFile("/etc/selinux/config", "SELINUX=enforcing\n", 0o644, 0, 0)
 	m.SetError("/etc/selinux/config", errors.New("permission denied"))
-	f, complete, skipped := macOf(t, m)
-	if complete || len(skipped) == 0 || f.Selinux.Present {
-		t.Errorf("unreadable: %+v complete %v skipped %v", f.Selinux, complete, skipped)
+	got, err := collect(t, macCollector{}, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got.Unknown, []string{"selinux"}) || len(got.Skipped) != 1 || got.Value.(*MAC).Selinux.Present {
+		t.Errorf("unreadable: %+v", got)
+	}
+}
+
+// What the running kernel has, as the kernel's files say it.
+func TestMACOfTheRunningKernel(t *testing.T) {
+	const plain, selinux = "nodev\tsysfs\nnodev\ttmpfs\n\text4\n", "nodev\tsysfs\nnodev\tselinuxfs\n\txfs\n"
+	const enabled, enforce = "/sys/module/apparmor/parameters/enabled", "/sys/fs/selinux/enforce"
+	for name, tc := range map[string]struct {
+		files   map[string]string // "!" is a file that cannot be read
+		want    MACKernel
+		unknown bool
+	}{
+		"AppArmor":                      {map[string]string{"/proc/filesystems": plain, enabled: "Y\n"}, MACKernel{Known: true, Apparmor: true}, false},
+		"apparmor=0":                    {map[string]string{"/proc/filesystems": plain, enabled: "N\n"}, MACKernel{Known: true}, false},
+		"SELinux":                       {map[string]string{"/proc/filesystems": selinux, enforce: "1", "/sys/module/x/y": ""}, MACKernel{Known: true, Selinux: true}, false},
+		"setenforce 0":                  {map[string]string{"/proc/filesystems": selinux, enforce: "0", "/sys/module/x/y": ""}, MACKernel{Known: true, Selinux: true, SelinuxPermissive: true}, false},
+		"SELinux seen from a container": {map[string]string{"/proc/filesystems": selinux, "/sys/module/x/y": ""}, MACKernel{Known: true, Selinux: true}, false},
+		"neither":                       {map[string]string{"/proc/filesystems": plain, "/sys/module/x/y": ""}, MACKernel{Known: true}, false},
+		"no sysfs":                      {map[string]string{"/proc/filesystems": plain}, MACKernel{}, true},
+		"no proc":                       {map[string]string{enabled: "Y\n"}, MACKernel{}, true},
+		"AppArmor cannot be read":       {map[string]string{"/proc/filesystems": plain, enabled: "!"}, MACKernel{}, true},
+		"enforce cannot be read":        {map[string]string{"/proc/filesystems": selinux, enforce: "!", enabled: "N\n"}, MACKernel{}, true},
+	} {
+		m := hostfs.NewMemFS()
+		for file, text := range tc.files {
+			m.AddFile(file, text, 0o444, 0, 0)
+			if text == "!" {
+				m.SetError(file, fs.ErrPermission)
+			}
+		}
+		for _, live := range []bool{true, false} {
+			got, err := macCollector{}.Collect(context.Background(), hostfs.NewTestHost(m, nil, live))
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, unknown := tc.want, tc.unknown
+			if !live {
+				want, unknown = MACKernel{}, false // the files of a mounted root say nothing of a kernel
+			}
+			if k := got.Value.(*MAC).Kernel; k != want || slices.Contains(got.Unknown, "kernel") != unknown || unknown != (len(got.Skipped) > 0) {
+				t.Errorf("%s (live %v): %+v, unknown %v, %v", name, live, k, got.Unknown, got.Skipped)
+			}
+		}
+	}
+}
+
+// A container on a host with SELinux does not see whether it only logs there: that matters where the file says enforcing.
+func TestSelinuxModeUnknownInAContainer(t *testing.T) {
+	for mode, want := range map[string][]string{"enforcing": {"kernel.selinux_permissive"}, "permissive": nil} {
+		m := hostfs.NewMemFS().AddFile("/proc/filesystems", "nodev\tselinuxfs\n", 0o444, 0, 0).AddDir("/sys/module", 0o755, 0, 0).
+			AddFile("/etc/selinux/config", "SELINUX="+mode+"\n", 0o644, 0, 0)
+		got, err := macCollector{}.Collect(context.Background(), hostfs.NewTestHost(m, nil, true))
+		if err != nil || !slices.Equal(got.Unknown, want) || len(got.Skipped) != len(want) {
+			t.Errorf("%s: %+v, %v", mode, got, err)
+		}
 	}
 }

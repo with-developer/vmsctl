@@ -1,5 +1,5 @@
 id: accounts.su-wheel-only
-version: 2
+version: 3
 title: Only members of the wheel group can use su
 title_ko: wheel 그룹 구성원만 su를 쓸 수 있음
 severity: high
@@ -8,13 +8,19 @@ description: >-
   that denies users outside the wheel group (or the group given with group=), or that su itself is restricted by its permissions (owned
   by root, group wheel, sudo, admin or adm, setuid, not executable by others). A line with trust or
   deny, a control that does not deny (optional, sufficient), a sufficient rule earlier in
-  the stack, or a pam_succeed_if or similar rule that skips the line for some users does not restrict su.
+  the stack, or a pam_succeed_if or similar rule that skips the line for some users does not restrict su. Neither
+  does a group that every account is in. The result is ERROR where that cannot be told: every account that people log in with is
+  in the group, it is the primary group of several, it is the group users, where new accounts are put on many systems, or it comes from a directory. The groups
+  wheel, sudo, admin and adm are taken for administrators' groups, whoever is in them.
   runuser is not checked: only root can use it.
 description_ko: >-
   su의 PAM 스택과 `su -`가 쓰는 서비스인 su-l의 스택에 wheel 그룹(또는 group=으로 지정한 그룹) 밖의 사용자를 거부하는 pam_wheel 줄이 있는지, 또는 su 자체가 권한으로 제한되어
   있는지(root 소유, 그룹은 wheel, sudo, admin, adm 중 하나, setuid, 다른 사용자는 실행 불가) 확인합니다. trust나 deny가 붙은 줄,
   거부하지 않는 제어값(optional, sufficient), 스택에서 더 앞에 있는 sufficient 규칙, 일부 사용자에게 이 줄을 건너뛰게 하는 pam_succeed_if 같은
-  규칙은 su를 제한하지 못합니다. runuser는 root만 쓸 수 있어 확인하지 않습니다.
+  규칙은 su를 제한하지 못합니다. 모든 계정이
+  속한 그룹을 지정해도 마찬가지입니다. 관리자 그룹인지 판단할 수 없으면 ERROR가 됩니다. 사람이 로그인하는 계정이 모두 그 그룹에 속해 있거나, 여러 계정의 기본 그룹이거나, 많은
+  시스템에서 새 계정이 자동으로 들어가는 users이거나, 디렉터리 서비스(LDAP 등)에서 오는 그룹인 경우입니다. wheel, sudo, admin, adm은 누가 속해 있든 관리자 그룹으로
+  봅니다. runuser는 root만 쓸 수 있어 확인하지 않습니다.
 rationale: >-
   Without the restriction, any user who learns the root password can become root with su.
 rationale_ko: >-
@@ -41,6 +47,10 @@ tests:
   - name: trust does not restrict
     facts:
       pam: {effective: {su_wheel: {value: "not restricted: trust (users outside the group are not denied)", explicit: true, source: "/etc/pam.d/su:19"}}}
+    want: FAIL
+  - name: a group that every user is in
+    facts:
+      pam: {effective: {su_wheel: {value: "not restricted: every account that people log in with is in the group users", explicit: true, source: "/etc/pam.d/su:15"}}}
     want: FAIL
   - name: su - has a stack of its own
     facts:

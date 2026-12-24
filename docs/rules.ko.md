@@ -178,7 +178,7 @@ root(GID 0), wheel, sudo, admin 그룹의 구성원을 나열합니다. 해당 �
 
 wheel 그룹 구성원만 su를 쓸 수 있음 — 심각도 높음, 설정 하나를 비교합니다.
 
-su의 PAM 스택과 `su -`가 쓰는 서비스인 su-l의 스택에 wheel 그룹(또는 group=으로 지정한 그룹) 밖의 사용자를 거부하는 pam_wheel 줄이 있는지, 또는 su 자체가 권한으로 제한되어 있는지(root 소유, 그룹은 wheel, sudo, admin, adm 중 하나, setuid, 다른 사용자는 실행 불가) 확인합니다. trust나 deny가 붙은 줄, 거부하지 않는 제어값(optional, sufficient), 스택에서 더 앞에 있는 sufficient 규칙, 일부 사용자에게 이 줄을 건너뛰게 하는 pam_succeed_if 같은 규칙은 su를 제한하지 못합니다. runuser는 root만 쓸 수 있어 확인하지 않습니다.
+su의 PAM 스택과 `su -`가 쓰는 서비스인 su-l의 스택에 wheel 그룹(또는 group=으로 지정한 그룹) 밖의 사용자를 거부하는 pam_wheel 줄이 있는지, 또는 su 자체가 권한으로 제한되어 있는지(root 소유, 그룹은 wheel, sudo, admin, adm 중 하나, setuid, 다른 사용자는 실행 불가) 확인합니다. trust나 deny가 붙은 줄, 거부하지 않는 제어값(optional, sufficient), 스택에서 더 앞에 있는 sufficient 규칙, 일부 사용자에게 이 줄을 건너뛰게 하는 pam_succeed_if 같은 규칙은 su를 제한하지 못합니다. 모든 계정이 속한 그룹을 지정해도 마찬가지입니다. 관리자 그룹인지 판단할 수 없으면 ERROR가 됩니다. 사람이 로그인하는 계정이 모두 그 그룹에 속해 있거나, 여러 계정의 기본 그룹이거나, 많은 시스템에서 새 계정이 자동으로 들어가는 users이거나, 디렉터리 서비스(LDAP 등)에서 오는 그룹인 경우입니다. wheel, sudo, admin, adm은 누가 속해 있든 관리자 그룹으로 봅니다. runuser는 root만 쓸 수 있어 확인하지 않습니다.
 
 **이유.** 제한이 없으면 root 비밀번호를 알게 된 사용자는 누구나 su로 root가 될 수 있습니다.
 
@@ -326,23 +326,23 @@ SUID·SGID 파일 검토 — 심각도 중간, 사람이 검토합니다(`MANUAL
 
 #### `files.rhosts`
 
-hosts.equiv와 root의 .rhosts는 root 소유, 비공개 — 심각도 높음, 파일의 메타데이터를 읽습니다.
+hosts.equiv와 root의 .rhosts는 비공개, 모두를 신뢰하지 않음 — 심각도 높음, 위반하는 것을 나열합니다.
 
-/etc/hosts.equiv와 /root/.rhosts를 root가 소유하고 비공개인지(모드 0600 또는 더 엄격) 확인합니다. 다른 사용자의 .rhosts 파일은 files.rhosts-homes가 봅니다. r-서비스가 필요하지 않다면 이런 파일은 없어야 합니다.
+/etc/hosts.equiv와 root의 .rhosts가 있다면 root 소유이고 비공개인지(모드 0600 또는 더 엄격), 그리고 "+" 항목이 없는지 확인합니다. "+"는 모든 호스트("+", "+ alice")나 한 호스트의 모든 사용자("web1 +")를 신뢰한다는 뜻입니다. netgroup 항목(+@그룹)에 누가 들어 있는지는 보지 않습니다. 다른 사용자의 .rhosts 파일은 files.rhosts-homes가 봅니다. r-서비스가 필요하지 않다면 이런 파일은 없어야 합니다.
 
-**이유.** 이 파일들이 있으면 해당 호스트와 사용자가 rlogin과 rsh로 비밀번호 없이 로그인할 수 있습니다.
+**이유.** 이 파일들이 있으면 해당 호스트와 사용자가 rlogin과 rsh로 비밀번호 없이 로그인할 수 있습니다. "+"는 모두에게 열어 줍니다.
 
-**조치 방법.** 파일을 지우세요. r-서비스가 정말 필요하다면 `chmod 600`을 실행하고 "+" 항목은 절대 쓰지 마세요.
+**조치 방법.** 파일을 지우세요. r-서비스가 정말 필요하다면 `chmod 600`을 실행하고, "+" 대신 허용할 호스트와 사용자를 하나씩 적으세요.
 
 #### `files.rhosts-homes`
 
-사용자의 .rhosts는 비공개 — 심각도 높음, 파일의 메타데이터를 읽습니다.
+사용자의 .rhosts는 비공개, 모두를 신뢰하지 않음 — 심각도 높음, 위반하는 것을 나열합니다.
 
-/home 아래 홈 디렉터리의 .rhosts 파일이 비공개인지(모드 0600 또는 더 엄격) 확인합니다. 소유자는 홈의 사용자와 비교하지 않습니다. 사용자 자신의 파일이 정상이기 때문입니다. r-서비스가 필요하지 않다면 이런 파일은 없어야 합니다.
+홈 디렉터리(/home 아래와 /etc/passwd에 있는 계정의 홈)의 .rhosts 파일이 비공개인지(모드 0600 또는 더 엄격), 그리고 "+" 항목이 없는지 확인합니다. "+"는 모든 호스트("+", "+ alice")나 한 호스트의 모든 사용자("web1 +")를 신뢰한다는 뜻입니다. netgroup 항목(+@그룹)에 누가 들어 있는지는 보지 않습니다. 소유자는 홈의 사용자와 비교하지 않습니다. 사용자 자신의 파일이 정상이기 때문입니다. r-서비스가 필요하지 않다면 이런 파일은 없어야 합니다.
 
-**이유.** .rhosts 파일이 있으면 해당 호스트와 사용자가 rlogin과 rsh로 비밀번호 없이 로그인할 수 있습니다.
+**이유.** .rhosts 파일이 있으면 해당 호스트와 사용자가 rlogin과 rsh로 비밀번호 없이 로그인할 수 있습니다. "+"는 모두에게 열어 줍니다.
 
-**조치 방법.** 파일을 지우세요. r-서비스가 정말 필요하다면 `chmod 600`을 실행하고 "+" 항목은 절대 쓰지 마세요.
+**조치 방법.** 파일을 지우세요. r-서비스가 정말 필요하다면 `chmod 600`을 실행하고, "+" 대신 허용할 호스트와 사용자를 하나씩 적으세요.
 
 #### `files.setid-outside-system-dirs`
 
@@ -418,21 +418,21 @@ sudoers 파일은 root 소유, 다른 사용자 쓰기 금지 — 심각도 중�
 
 호스트 방화벽이 켜져 있음 — 심각도 중간, 식을 평가합니다.
 
-부팅할 때 시작하는 호스트 방화벽이 있는지 찾습니다. /etc/ufw/ufw.conf에 ENABLED=yes가 있는 ufw(패키지를 설치하면 유닛이 켜지므로 유닛만으로는 알 수 없습니다), firewalld, 또는 nftables, netfilter-persistent, iptables 서비스를 봅니다. 규칙은 읽지 않습니다. 방화벽이 시작되어도 모든 것을 허용할 수 있습니다(그런 서비스만 있을 때는 다음 점검이 규칙을 검토하라고 알려 줍니다). 클라우드 보안 그룹처럼 호스트보다 앞에서 걸러 주는 네트워크가 있다면, 그 이유를 적어 예외(waiver)로 기록하세요.
+부팅할 때 시작해서 들어오는 트래픽을 걸러 주는 호스트 방화벽이 있는지 찾습니다. /etc/ufw/ufw.conf에 ENABLED=yes가 있는 ufw(패키지를 설치하면 유닛이 켜지므로 유닛만으로는 알 수 없습니다), firewalld, 또는 nftables, netfilter-persistent, iptables 서비스를 봅니다. ufw의 기본 정책이 허용(DEFAULT_INPUT_POLICY="ACCEPT")이고 차단 규칙이 없으면 방화벽으로 보지 않습니다. firewalld도 기본 zone이나 모든 주소에 적용되는 zone이 모든 트래픽을 허용하면(trusted처럼 target이 ACCEPT인 zone) 마찬가지입니다. 열어 둔 포트와 서비스, policy 같은 개별 규칙과 NetworkManager가 연결에 지정한 zone은 읽지 않으며, 설정만으로 판단할 수 없으면 다음 점검이 검토하라고 알려 줍니다. 클라우드 보안 그룹처럼 호스트보다 앞에서 걸러 주는 네트워크가 있다면, 그 이유를 적어 예외(waiver)로 기록하세요.
 
 **이유.** 방화벽이 없으면 주소를 열고 대기 중인 모든 서비스가, 실수로 띄운 것까지 포함해, 접근할 수 있는 모든 사람에게 열립니다.
 
-**조치 방법.** 하나를 켜고 호스트가 제공하는 서비스만 허용하세요. Ubuntu나 Debian에서는 `ufw allow 22/tcp` 후 `ufw enable`, RHEL 계열에서는 `systemctl enable --now firewalld`입니다. 지금 쓰고 있는 SSH 접속을 먼저 허용하세요.
+**조치 방법.** 하나를 켜고 호스트가 제공하는 서비스만 허용하세요. Ubuntu나 Debian에서는 `ufw allow 22/tcp` 후 `ufw enable`, RHEL 계열에서는 `systemctl enable --now firewalld`입니다. 지금 쓰고 있는 SSH 접속을 먼저 허용하세요. 이미 켜져 있는데 모든 트래픽을 허용하고 있다면 기본값을 바꾸세요(`ufw default deny incoming` 또는 `firewall-cmd --set-default-zone=public`).
 
 #### `firewall.review-rules`
 
 방화벽 규칙 검토 — 심각도 중간, 사람이 검토합니다(`MANUAL`).
 
-찾은 방화벽이 nftables, netfilter-persistent, iptables 서비스뿐일 때 규칙을 직접 읽어 보라고 안내합니다. 부팅할 때 시작하는 서비스라는 사실만으로는 규칙이 무엇을 허용하는지 알 수 없고, vmsctl은 그 규칙을 읽지 않습니다. ufw가 켜져 있거나 firewalld가 활성화되어 있으면 사람이 그 명령으로 정한 자체 규칙이 있으므로 해당하지 않고, 그런 서비스가 하나도 없을 때도 해당하지 않습니다(앞의 점검이 실패합니다).
+방화벽이 켜져 있지만 설정만으로는 호스트를 지키는지 알 수 없을 때 규칙을 직접 읽어 보라고 안내합니다. nftables, netfilter-persistent, iptables 서비스가 시작되는 경우(서비스가 시작된다는 사실만으로는 규칙이 무엇을 허용하는지 알 수 없고, vmsctl은 그 규칙을 읽지 않습니다), ufw의 기본 정책이 허용이고 일부 트래픽만 차단하는 규칙이 있는 경우, firewalld에서 일부 인터페이스나 아주 넓은 주소 대역이 모든 트래픽을 허용하는 zone에 속한 경우입니다. ufw나 firewalld가 허용하지 않은 트래픽을 차단하고 있으면 해당하지 않고, 켜져 있는 방화벽이 없을 때도 해당하지 않습니다(앞의 점검이 실패합니다).
 
 **이유.** 모든 것을 받아들이는 규칙의 방화벽은 아무것도 지켜 주지 않으며, 새로 설치한 nftables나 iptables의 기본 정책이 바로 "accept"입니다.
 
-**조치 방법.** 규칙을 확인하세요(`nft list ruleset` 또는 `iptables-save`). 입력 체인이 호스트가 제공하지 않는 것을 버리는지 보고, 체인의 정책을 drop으로 정한 뒤 SSH를 먼저 허용하세요.
+**조치 방법.** 규칙을 확인하세요(`nft list ruleset`, `iptables-save`, `ufw status verbose`, `firewall-cmd --list-all-zones`). 입력 체인이 호스트가 제공하지 않는 것을 버리는지 보고, 체인의 정책을 drop으로 정한 뒤 SSH를 먼저 허용하세요.
 
 #### `homes.owner-perms`
 
@@ -458,11 +458,11 @@ sudoers 파일은 root 소유, 다른 사용자 쓰기 금지 — 심각도 중�
 
 강제 접근 제어가 켜져 있음 — 심각도 중간, 식을 평가합니다.
 
-SELinux는 /etc/selinux/config가 SELINUX=enforcing으로 설정되어 있는지 봅니다(permissive는 정책이 거부했을 일을 기록만 하고, disabled는 정책을 불러오지 않습니다). AppArmor는 apparmor 패키지가 설치되어 있고 그 유닛이 활성화되어 있는지 보며, Ubuntu와 Debian의 기본 상태입니다. 실행 중인 커널이 아니라 다음 부팅에서 일어날 일을 읽으므로, 모듈 없이 시작한 커널(부팅 매개변수나 모듈 없이 빌드한 커널)이나 부팅 뒤의 `setenforce 0`은 여기서 알 수 없습니다. 이 두 가지만 찾습니다. SELinux는 설정 파일이 있는 모든 호스트에서, AppArmor는 Debian 계열 호스트에서만 봅니다(지원하는 RHEL 계열은 SELinux를 씁니다). systemd가 없으면 AppArmor의 유닛을 읽을 수 없으므로, 이때는 SELinux 설정 파일이 있는 곳에만 적용됩니다. 호스트를 감싼 보안을 강화한 컨테이너 런타임으로 호스트를 감싸는 것처럼 서비스를 다른 방식으로 가두는 호스트라면, 그 이유를 적어 예외(waiver)로 기록하세요.
+SELinux는 /etc/selinux/config가 SELINUX=enforcing으로 설정되어 있는지 봅니다(permissive는 정책이 거부했을 일을 기록만 하고, disabled는 정책을 불러오지 않습니다). AppArmor는 apparmor 패키지가 설치되어 있고 그 유닛이 활성화되어 있는지 보며, Ubuntu와 Debian의 기본 상태입니다. 실행 중인 시스템에서는 설정된 모듈이 커널에도 켜져 있어야 합니다. 모듈 없이 시작한 커널(부팅 매개변수로 껐거나 모듈 없이 빌드한 커널로, 컨테이너 환경에서 흔합니다)이거나 부팅 뒤에 `setenforce 0`을 실행했다면 실패합니다. 마운트한 루트에서는 다음 부팅에 적용될 설정만 읽습니다. 이 두 가지만 찾습니다. SELinux는 설정 파일이 있는 모든 호스트에서, AppArmor는 Debian 계열 호스트에서만 봅니다(지원하는 RHEL 계열은 SELinux를 씁니다). systemd가 없으면 AppArmor의 유닛을 읽을 수 없으므로, 이때는 SELinux 설정 파일이 있는 곳에만 적용됩니다. 보안을 강화한 컨테이너 런타임으로 호스트를 감싸는 것처럼 서비스를 다른 방식으로 가두는 호스트라면, 그 이유를 적어 예외(waiver)로 기록하세요.
 
 **이유.** 강제 접근 제어는 서비스 자체의 권한과 상관없이 침해된 서비스가 닿을 수 있는 범위를 제한합니다. 그래서 웹 서버의 취약점 하나가 호스트의 나머지를 넘겨주지 않습니다.
 
-**조치 방법.** RHEL 계열: /etc/selinux/config에 `SELINUX=enforcing`을 설정하고 `setenforce 1`을 실행하세요(SELinux를 꺼 두었던 호스트는 먼저 `touch /.autorelabel`로 파일에 레이블을 다시 붙이고 재부팅합니다). Debian과 Ubuntu: `apt install apparmor apparmor-utils`, `systemctl enable --now apparmor`.
+**조치 방법.** RHEL 계열: /etc/selinux/config에 `SELINUX=enforcing`을 설정하고 `setenforce 1`을 실행하세요(SELinux를 꺼 두었던 호스트는 먼저 `touch /.autorelabel`로 파일에 레이블을 다시 붙이고 재부팅합니다). Debian과 Ubuntu: `apt install apparmor apparmor-utils`, `systemctl enable --now apparmor`. 커널에 모듈이 없다면 커널 부팅 매개변수에서 `apparmor=0`, `selinux=0`이나 이 모듈이 빠진 `lsm=`을 지우고 재부팅하세요. 컨테이너는 호스트의 커널을 그대로 쓰므로 호스트에서 켜야 합니다.
 
 #### `services.no-finger`
 
@@ -1110,7 +1110,7 @@ root(GID 0), wheel, sudo, admin 그룹의 구성원을 나열합니다. 해당 �
 
 wheel 그룹 구성원만 su를 쓸 수 있음 — 심각도 높음, 설정 하나를 비교합니다.
 
-su의 PAM 스택과 `su -`가 쓰는 서비스인 su-l의 스택에 wheel 그룹(또는 group=으로 지정한 그룹) 밖의 사용자를 거부하는 pam_wheel 줄이 있는지, 또는 su 자체가 권한으로 제한되어 있는지(root 소유, 그룹은 wheel, sudo, admin, adm 중 하나, setuid, 다른 사용자는 실행 불가) 확인합니다. trust나 deny가 붙은 줄, 거부하지 않는 제어값(optional, sufficient), 스택에서 더 앞에 있는 sufficient 규칙, 일부 사용자에게 이 줄을 건너뛰게 하는 pam_succeed_if 같은 규칙은 su를 제한하지 못합니다. runuser는 root만 쓸 수 있어 확인하지 않습니다.
+su의 PAM 스택과 `su -`가 쓰는 서비스인 su-l의 스택에 wheel 그룹(또는 group=으로 지정한 그룹) 밖의 사용자를 거부하는 pam_wheel 줄이 있는지, 또는 su 자체가 권한으로 제한되어 있는지(root 소유, 그룹은 wheel, sudo, admin, adm 중 하나, setuid, 다른 사용자는 실행 불가) 확인합니다. trust나 deny가 붙은 줄, 거부하지 않는 제어값(optional, sufficient), 스택에서 더 앞에 있는 sufficient 규칙, 일부 사용자에게 이 줄을 건너뛰게 하는 pam_succeed_if 같은 규칙은 su를 제한하지 못합니다. 모든 계정이 속한 그룹을 지정해도 마찬가지입니다. 관리자 그룹인지 판단할 수 없으면 ERROR가 됩니다. 사람이 로그인하는 계정이 모두 그 그룹에 속해 있거나, 여러 계정의 기본 그룹이거나, 많은 시스템에서 새 계정이 자동으로 들어가는 users이거나, 디렉터리 서비스(LDAP 등)에서 오는 그룹인 경우입니다. wheel, sudo, admin, adm은 누가 속해 있든 관리자 그룹으로 봅니다. runuser는 root만 쓸 수 있어 확인하지 않습니다.
 
 **이유.** 제한이 없으면 root 비밀번호를 알게 된 사용자는 누구나 su로 root가 될 수 있습니다.
 
@@ -1362,23 +1362,23 @@ SUID·SGID 파일 검토 — 심각도 중간, 사람이 검토합니다(`MANUAL
 
 #### `files.rhosts`
 
-hosts.equiv와 root의 .rhosts는 root 소유, 비공개 — 심각도 높음, 파일의 메타데이터를 읽습니다.
+hosts.equiv와 root의 .rhosts는 비공개, 모두를 신뢰하지 않음 — 심각도 높음, 위반하는 것을 나열합니다.
 
-/etc/hosts.equiv와 /root/.rhosts를 root가 소유하고 비공개인지(모드 0600 또는 더 엄격) 확인합니다. 다른 사용자의 .rhosts 파일은 files.rhosts-homes가 봅니다. r-서비스가 필요하지 않다면 이런 파일은 없어야 합니다.
+/etc/hosts.equiv와 root의 .rhosts가 있다면 root 소유이고 비공개인지(모드 0600 또는 더 엄격), 그리고 "+" 항목이 없는지 확인합니다. "+"는 모든 호스트("+", "+ alice")나 한 호스트의 모든 사용자("web1 +")를 신뢰한다는 뜻입니다. netgroup 항목(+@그룹)에 누가 들어 있는지는 보지 않습니다. 다른 사용자의 .rhosts 파일은 files.rhosts-homes가 봅니다. r-서비스가 필요하지 않다면 이런 파일은 없어야 합니다.
 
-**이유.** 이 파일들이 있으면 해당 호스트와 사용자가 rlogin과 rsh로 비밀번호 없이 로그인할 수 있습니다.
+**이유.** 이 파일들이 있으면 해당 호스트와 사용자가 rlogin과 rsh로 비밀번호 없이 로그인할 수 있습니다. "+"는 모두에게 열어 줍니다.
 
-**조치 방법.** 파일을 지우세요. r-서비스가 정말 필요하다면 `chmod 600`을 실행하고 "+" 항목은 절대 쓰지 마세요.
+**조치 방법.** 파일을 지우세요. r-서비스가 정말 필요하다면 `chmod 600`을 실행하고, "+" 대신 허용할 호스트와 사용자를 하나씩 적으세요.
 
 #### `files.rhosts-homes`
 
-사용자의 .rhosts는 비공개 — 심각도 높음, 파일의 메타데이터를 읽습니다.
+사용자의 .rhosts는 비공개, 모두를 신뢰하지 않음 — 심각도 높음, 위반하는 것을 나열합니다.
 
-/home 아래 홈 디렉터리의 .rhosts 파일이 비공개인지(모드 0600 또는 더 엄격) 확인합니다. 소유자는 홈의 사용자와 비교하지 않습니다. 사용자 자신의 파일이 정상이기 때문입니다. r-서비스가 필요하지 않다면 이런 파일은 없어야 합니다.
+홈 디렉터리(/home 아래와 /etc/passwd에 있는 계정의 홈)의 .rhosts 파일이 비공개인지(모드 0600 또는 더 엄격), 그리고 "+" 항목이 없는지 확인합니다. "+"는 모든 호스트("+", "+ alice")나 한 호스트의 모든 사용자("web1 +")를 신뢰한다는 뜻입니다. netgroup 항목(+@그룹)에 누가 들어 있는지는 보지 않습니다. 소유자는 홈의 사용자와 비교하지 않습니다. 사용자 자신의 파일이 정상이기 때문입니다. r-서비스가 필요하지 않다면 이런 파일은 없어야 합니다.
 
-**이유.** .rhosts 파일이 있으면 해당 호스트와 사용자가 rlogin과 rsh로 비밀번호 없이 로그인할 수 있습니다.
+**이유.** .rhosts 파일이 있으면 해당 호스트와 사용자가 rlogin과 rsh로 비밀번호 없이 로그인할 수 있습니다. "+"는 모두에게 열어 줍니다.
 
-**조치 방법.** 파일을 지우세요. r-서비스가 정말 필요하다면 `chmod 600`을 실행하고 "+" 항목은 절대 쓰지 마세요.
+**조치 방법.** 파일을 지우세요. r-서비스가 정말 필요하다면 `chmod 600`을 실행하고, "+" 대신 허용할 호스트와 사용자를 하나씩 적으세요.
 
 #### `files.services-perms`
 

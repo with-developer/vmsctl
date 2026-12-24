@@ -47,7 +47,8 @@ type PAM struct {
 	//     deny a user outside the pam_wheel group who knows root's password,
 	//     whatever other modules say of that user; otherwise "not
 	//     restricted: <why>". Unknown when a module that vmsctl does not know
-	//     may skip pam_wheel. "restricted" also when every su found is
+	//     may skip pam_wheel, or when the group of pam_wheel may be one that
+	//     every user is in. "restricted" also when every su found is
 	//     restricted by its permissions: setuid root, a group of
 	//     administrators (wheel, sudo, admin, adm), not executable by others.
 	//     Absent when neither stack has a pam_wheel.so nor su is so restricted.
@@ -145,7 +146,7 @@ var secretArg = regexp.MustCompile(`(?i)^(.*[_-])?(secret|pass|passwd|password|p
 type pamCollector struct{}
 
 func (pamCollector) Name() string          { return "pam" }
-func (pamCollector) Version() int          { return 2 }
+func (pamCollector) Version() int          { return 3 }
 func (pamCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (pamCollector) Type() reflect.Type    { return reflect.TypeFor[PAM]() }
 
