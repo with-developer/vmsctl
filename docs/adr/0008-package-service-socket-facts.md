@@ -116,6 +116,11 @@ at all. So a drop-in could make any unit start telnet unseen, and sshd with
   until somebody connects (Ubuntu 22.10 and later), one that never ran has no host keys. vmsctl does not make
   them; it asks `sshd -G` (OpenSSH 9.3 and later), which prints the same without them. An older sshd
   leaves the defaults unknown, and the reason of the check says so (`Facts.Absent`).
+- `other_ssh.servers` are the other SSH servers that the target starts (dropbear, tinysshd, ...), found by service name
+  and program in units, init scripts, inetd and xinetd. Only `ssh.review-other-server` uses it: the
+  SSH controls are MANUAL and name the server. An installed server that nothing starts does not count. On a live
+  target without any known server, a listener on TCP port 22 counts, since something accepts logins there; on
+  another port it is not seen. A collector of its own: a broken `sshd_config` does not hide the other server.
 - Several servers have one `sshd.config`. A keyword that they do not agree on is not determined, so
   its checks are ERROR and say where it is set (and to what, only for keywords that cannot hold a
   secret). An option that vmsctl does not know, a file that cannot
