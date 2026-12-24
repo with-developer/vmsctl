@@ -56,12 +56,12 @@ ES-07 PASS
     - /etc/passwd: root:root 0644  [/etc/passwd]
 
 ES-08 ERROR
-  accounts.password-min-length ERROR: pam: incomplete observation (read /etc/pam.d/system-auth: no such file or directory; read /etc/pam.d/postlogin: no such file or directory; the passwd stack does not certainly reach pam_unix: the hash of new passwords may be set elsewhere); pam.effective.password_hash: not determined (read /etc/pam.d/system-auth: no such file or directory; read /etc/pam.d/postlogin: no such file or directory; the passwd stack does not certainly reach pam_unix: the hash of new passwords may be set elsewhere); pam.effective.password_rounds: not determined (read /etc/pam.d/system-auth: no such file or directory; read /etc/pam.d/postlogin: no such file or directory; the passwd stack does not certainly reach pam_unix: the hash of new passwords may be set elsewhere)
-  accounts.password-hash-method ERROR: pam: incomplete observation (read /etc/pam.d/system-auth: no such file or directory; read /etc/pam.d/postlogin: no such file or directory; the passwd stack does not certainly reach pam_unix: the hash of new passwords may be set elsewhere); pam.effective.password_hash: not determined (read /etc/pam.d/system-auth: no such file or directory; read /etc/pam.d/postlogin: no such file or directory; the passwd stack does not certainly reach pam_unix: the hash of new passwords may be set elsewhere); pam.effective.password_rounds: not determined (read /etc/pam.d/system-auth: no such file or directory; read /etc/pam.d/postlogin: no such file or directory; the passwd stack does not certainly reach pam_unix: the hash of new passwords may be set elsewhere)
+  accounts.password-min-length ERROR: pam: incomplete observation (read /etc/pam.d/system-auth: no such file or directory; read /etc/pam.d/postlogin: no such file or directory; the passwd stack does not certainly reach pam_unix: the hash of new passwords may be set elsewhere)
+  accounts.password-hash-method ERROR: pam: incomplete observation (read /etc/pam.d/system-auth: no such file or directory; read /etc/pam.d/postlogin: no such file or directory; the passwd stack does not certainly reach pam_unix: the hash of new passwords may be set elsewhere); pam.effective.password_hash: not determined (read /etc/pam.d/system-auth: no such file or directory; read /etc/pam.d/postlogin: no such file or directory; the passwd stack does not certainly reach pam_unix: the hash of new passwords may be set elsewhere)
   accounts.password-hash-strength PASS
 
 ES-09 ERROR
-  accounts.lockout-threshold ERROR: pam: incomplete observation (read /etc/pam.d/system-auth: no such file or directory; read /etc/pam.d/postlogin: no such file or directory; the passwd stack does not certainly reach pam_unix: the hash of new passwords may be set elsewhere); pam.effective.password_hash: not determined (read /etc/pam.d/system-auth: no such file or directory; read /etc/pam.d/postlogin: no such file or directory; the passwd stack does not certainly reach pam_unix: the hash of new passwords may be set elsewhere); pam.effective.password_rounds: not determined (read /etc/pam.d/system-auth: no such file or directory; read /etc/pam.d/postlogin: no such file or directory; the passwd stack does not certainly reach pam_unix: the hash of new passwords may be set elsewhere)
+  accounts.lockout-threshold ERROR: pam: incomplete observation (read /etc/pam.d/system-auth: no such file or directory; read /etc/pam.d/postlogin: no such file or directory; the passwd stack does not certainly reach pam_unix: the hash of new passwords may be set elsewhere)
 
 ES-10 FAIL
   accounts.password-max-age FAIL
@@ -69,7 +69,7 @@ ES-10 FAIL
   accounts.password-max-age-existing PASS
 
 ES-11 ERROR
-  accounts.su-wheel-only ERROR: pam: incomplete observation (read /etc/pam.d/system-auth: no such file or directory; read /etc/pam.d/postlogin: no such file or directory; the passwd stack does not certainly reach pam_unix: the hash of new passwords may be set elsewhere); pam.effective.password_hash: not determined (read /etc/pam.d/system-auth: no such file or directory; read /etc/pam.d/postlogin: no such file or directory; the passwd stack does not certainly reach pam_unix: the hash of new passwords may be set elsewhere); pam.effective.password_rounds: not determined (read /etc/pam.d/system-auth: no such file or directory; read /etc/pam.d/postlogin: no such file or directory; the passwd stack does not certainly reach pam_unix: the hash of new passwords may be set elsewhere)
+  accounts.su-wheel-only ERROR: pam: incomplete observation (read /etc/pam.d/system-auth: no such file or directory; read /etc/pam.d/postlogin: no such file or directory; the passwd stack does not certainly reach pam_unix: the hash of new passwords may be set elsewhere)
   files.sudoers-perms NOT_APPLICABLE: no matching files exist
     - /etc/sudoers: does not exist  [/etc/sudoers]
     - /etc/sudoers.d/*: no matching files  [/etc/sudoers.d/*]

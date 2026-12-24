@@ -89,10 +89,11 @@ type bindings struct {
 	strictUnknown, partialUnknown []*cel.AttributePatternType
 	failed, incomplete            []string // collectors
 	unknownFields, partialFields  []string // collector.field
+	params                        map[string]any
 }
 
 func (e *evalEnv) bind(cc *compiledCheck, params map[string]any) (*bindings, error) {
-	b := &bindings{}
+	b := &bindings{params: params}
 	strictVars, partialVars := map[string]any{}, map[string]any{}
 	var strictPats, partialPats []unknownPattern
 	for name, v := range params {
@@ -183,45 +184,44 @@ func fieldPattern(value any, name, field string) unknownPattern {
 	return unknownPattern{path: append([]string{name}, quals...), pat: pat}
 }
 
-// unknownReason explains an undetermined result v. It names the collectors,
-// and the unknown fields, v depends on when v says which; otherwise every
-// unknown input.
-func (e *evalEnv) unknownReason(b *bindings, v ref.Val) string {
+// unknownReason explains an undetermined result v of an expression with these reads. It names the collectors, and the fields that were not
+// determined, that it reads and v depends on.
+func (e *evalEnv) unknownReason(b *bindings, reads []factRead, v ref.Val) string {
 	trails := unknownTrails(v)
-	parts := e.unknownParts(b, trails)
+	parts := e.unknownParts(b, reads, trails)
 	if len(parts) == 0 && trails != nil {
-		parts = e.unknownParts(b, nil)
+		parts = e.unknownParts(b, reads, nil)
+	}
+	if len(parts) == 0 {
+		parts = e.unknownParts(b, nil, nil) // never reached: something that it reads is unknown
 	}
 	return strings.Join(parts, "; ")
 }
 
-func (e *evalEnv) unknownParts(b *bindings, trails map[string][][]string) []string {
-	relevant := func(name string) bool { _, ok := trails[name]; return trails == nil || ok }
-	// A field is relevant when v read it, or a part of it, or all of it (a
-	// collector marks sysctl.params.kernel.kptr_restrict unknown; a check of
-	// another parameter does not depend on it). Of a collector, or a map, that
-	// is itself unknown, v does not say which part it read (pruneUnknown):
-	// every field in it is named.
+// unknownParts lists the inputs that are unknown, in the order of the bindings. reads limits them to what an expression reads, trails
+// to what its result says it depends on; nil limits nothing. Neither is enough: an expression has reads that did not matter, and of a collector,
+// or a map, that is itself unknown the trails do not say which part was read (pruneUnknown).
+func (e *evalEnv) unknownParts(b *bindings, reads []factRead, trails map[string][][]string) []string {
+	relevant := func(name string) bool {
+		_, ok := trails[name]
+		return (trails == nil || ok) && (reads == nil || slices.ContainsFunc(reads, func(r factRead) bool { return r.name == name }))
+	}
 	relevantField := func(field string) bool {
 		name, rest, _ := strings.Cut(field, ".")
-		if trails == nil {
-			return true
-		}
-		paths, ok := trails[name]
-		if !ok {
+		if !relevant(name) {
 			return false
 		}
 		quals, ok := fieldQualifiers(reflect.TypeOf(e.collected[name].facts.Value).Elem(), rest)
 		if !ok {
 			return true
 		}
-		for _, p := range paths {
-			n := min(len(p), len(quals))
-			if slices.Equal(p[:n], quals[:n]) {
-				return true
-			}
+		if reads != nil && !slices.ContainsFunc(reads, func(r factRead) bool { return r.name == name && r.covers(quals, b.params) }) {
+			return false
 		}
-		return false
+		return trails == nil || slices.ContainsFunc(trails[name], func(p []string) bool {
+			n := min(len(p), len(quals))
+			return slices.Equal(p[:n], quals[:n])
+		})
 	}
 	var parts []string
 	for _, name := range b.failed {
@@ -357,7 +357,7 @@ func (e *evalEnv) evaluateCheck(cc *compiledCheck, params map[string]any) outcom
 		case err != nil:
 			return errorOutcome("applies: %v", err)
 		case types.IsUnknown(v):
-			return errorOutcome("cannot decide whether the check applies: %s", e.unknownReason(b, v))
+			return errorOutcome("cannot decide whether the check applies: %s", e.unknownReason(b, cc.applies.reads, v))
 		case v == types.False:
 			return outcome{status: StatusNotApplicable, reason: "applies is false: " + cc.applies.source,
 				evidence: e.pathEvidence(cc.appliesPaths, b.strict)}
@@ -387,7 +387,7 @@ func (e *evalEnv) evaluateCheck(cc *compiledCheck, params map[string]any) outcom
 			}
 			return errorOutcome("expect: %v%s", err, note)
 		case types.IsUnknown(v):
-			return errorOutcome("%s", e.unknownReason(b, v))
+			return errorOutcome("%s", e.unknownReason(b, cc.expect.reads, v))
 		}
 		o := outcome{status: StatusFail, evidence: e.pathEvidence(cc.evidencePaths, b.strict)}
 		if v == types.True {
@@ -408,7 +408,7 @@ func (e *evalEnv) evaluateCheck(cc *compiledCheck, params map[string]any) outcom
 				o.note(" (evidence unavailable: " + err.Error() + ")")
 				o.showErr = err.Error()
 			case types.IsUnknown(v):
-				o.note(" (evidence unavailable: " + e.unknownReason(b, v) + ")")
+				o.note(" (evidence unavailable: " + e.unknownReason(b, cc.show.reads, v) + ")")
 			default:
 				o.evidence, o.omitted = listEvidence("show", v)
 				o.evidenceDigest, _ = showDigest(v)
@@ -437,7 +437,7 @@ func (e *evalEnv) evalSetting(cc *compiledCheck, params map[string]any, b *bindi
 		return errorOutcome("setting.fact: %v", err)
 	case types.IsUnknown(v):
 		// The unreadable part may hold the value that matters: never decide.
-		return errorOutcome("%s", e.unknownReason(b, v))
+		return errorOutcome("%s", e.unknownReason(b, cc.setting.reads, v))
 	}
 	opt, ok := v.(*types.Optional)
 	if !ok {
@@ -621,7 +621,7 @@ func (e *evalEnv) evalViolations(cc *compiledCheck, b *bindings) outcome {
 		}
 		return o
 	}
-	reason := e.unknownReason(b, over)
+	reason := e.unknownReason(b, slices.Concat(cc.over.reads, cc.where.reads), over)
 	for name := range unknownVars(over) {
 		if slices.Contains(b.failed, name) {
 			return errorOutcome("%s", reason)
@@ -715,7 +715,7 @@ func (e *evalEnv) matchViolations(cc *compiledCheck, b *bindings, over ref.Val) 
 	case firstErr != nil:
 		return errorOutcome("violations.where: %v", firstErr)
 	case firstUnknown != nil:
-		return errorOutcome("%s", e.unknownReason(b, firstUnknown))
+		return errorOutcome("%s", e.unknownReason(b, cc.where.reads, firstUnknown))
 	}
 	return o
 }
