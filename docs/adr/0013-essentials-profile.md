@@ -145,8 +145,22 @@ fails, and one that does so with a wildcard is not determined.
   address before any file is applied. No other interface is: a bridge or a container's interface routes packets like any other, and those
   made after `default` is 0 start from 0, so a hardened container host has none to list.
 - The checks of `rp_filter` (the higher of the two counts), `accept_source_route` (both must be on) and `log_martians` (either) need no such
-  list: with the value they ask of `all`, no interface can be weaker.
+  list: with the value they ask of `all`, no interface can be weaker. (Replaced by the next amendment.)
 - The check's version changes, not the profile's revision: the mapping is the same, and so the waivers of `essentials` controls stay.
+
+## Amendment: rp_filter, log_martians and accept_source_route of each interface (2026-12-24, decided by the maintainer)
+
+This replaces the bullet on these three above. A right `all` does cover every interface, but a wrong one does not make the interfaces wrong:
+distributions (systemd's 50-default.conf) set `default` and a wildcard and leave `all` at 0, and such a host failed although every interface
+filtered (#594). So the three checks pass when `all` has the wanted value, or else when every interface but the loopback one does.
+
+- `default` counts as an interface: one that is added later starts with its value. A host whose interfaces are right today and whose
+  `default` is not fails.
+- On a mounted root the interfaces are not known. With a wrong `all`, a line that names an interface with the wrong value fails, and so does
+  a `default` that is wrong or not set. Where `default` or a wildcard has the wanted value the check is not determined: an interface that has
+  an address before the files are applied keeps its own, and not every tool applies wildcards.
+- The combinations were measured on a kernel 7.2 (dropped, logged and accepted packets), not only read in its documentation.
+- The versions of the checks change, not the profile's revision, as above.
 
 ## Amendment: a firewall that filters nothing, and the running kernel (2026-12-25, issue #586, decided by the maintainer)
 

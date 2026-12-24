@@ -281,6 +281,19 @@ OS describes the target's operating system: the `os` variable.
 | `os.family` | string | debian, rhel or unknown |
 | `os.supported` | bool |  |
 
+## `other_ssh`
+
+OtherSSH are the `other_ssh` facts: the SSH servers besides OpenSSH, whose
+configuration vmsctl does not read. They are apart from the `sshd` facts, so
+that a configuration of OpenSSH that cannot be read does not hide them.
+
+| Path | Type | |
+|---|---|---|
+| `other_ssh.servers` | list of object | Servers are those that the target starts, such as dropbear and tinysshd: by a systemd unit, an init script, inetd or xinetd. One that is only installed is not here. On a live target without OpenSSH and without one of these, it has whatever listens on TCP port 22; a server that is started in another way and listens on another port is not seen. |
+| `other_ssh.servers[].server` | string | Server is the program, such as dropbear, or "an unknown server" for a port that somebody listens on. |
+| `other_ssh.servers[].name` | string | Name is the unit, script, inetd or xinetd service, or port. |
+| `other_ssh.servers[].source` | string |  |
+
 ## `packages`
 
 Packages are the `packages` facts: what the package manager has installed.
@@ -437,11 +450,11 @@ them if they run.
 | `services.xinetd[].disabled` | bool | Disabled is true when the service says disable = yes, or the defaults section disables it (its disabled list, or an enabled list without it). |
 | `services.xinetd[].settings` | map of string | Settings are the section's other attributes (socket_type, protocol, user, server, only_from, ...), with += values appended. |
 | `services.xinetd[].source` | string |  |
-| `services.started` | list of object | Started lists everything above that starts a service: enabled units that are not masked, active units (live), enabled SysV scripts without a unit of the same name, the services of the boot runlevels of OpenRC and those that it has started (live), inetd lines and enabled xinetd services. Checks for a service match it by name or program. On a live target it also lists the services that nothing above starts but that listen on their port (kind "listening": FTP, telnet, TFTP, finger, SNMP, the r-services, talk, echo, discard, daytime and chargen), whatever program has the port; only rsyslogd, syslog-ng and sshd are known to be another service. On the loopback interface a program that is seen has to be the service's own. It is partial when the active units or the sockets are unknown. |
+| `services.started` | list of object | Started lists everything above that starts a service: enabled units that are not masked, active units (live), enabled SysV scripts (with systemd, those without a unit of the same name), the services of the boot runlevels of OpenRC and those that it has started (live), inetd lines and enabled xinetd services. Checks for a service match it by name or program. On a live target it also lists the services that nothing above starts but that listen on their port (kind "listening": FTP, telnet, TFTP, finger, SNMP, the r-services, talk, echo, discard, daytime and chargen), whatever program has the port; only rsyslogd, syslog-ng and sshd are known to be another service. On the loopback interface a program that is seen has to be the service's own. It is partial when the active units or the sockets are unknown, and when a command of a unit runs a program that cannot be told, as "sh -c" with a variable that only the running service has. |
 | `services.started[].service` | string | Service is the service's name without unit type or instance: "telnet" for telnet.socket, telnet@.service or an inetd telnet line. |
 | `services.started[].name` | string | Name is the unit, script or inetd/xinetd service name. A listening one has its port and address, "tcp port 23 of 0.0.0.0". |
 | `services.started[].kind` | string | unit, active, sysv, openrc, inetd, xinetd or listening |
-| `services.started[].program` | string | Program is the path of the program it runs, when known. Which program has a port is known to root only. |
+| `services.started[].program` | string | Program is the path of the program it runs, when known. A unit or an init script that also runs a server that a check wants off, itself or through a shell, a script or another program, is there with that one too. Which program has a port is known to root only. |
 | `services.started[].source` | string |  |
 
 ## `shadow`
@@ -582,6 +595,9 @@ Sysctl are the `sysctl` facts: the kernel parameters that checks read (sysctlKey
 | `sysctl.params{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
 | `sysctl.interfaces_accepting_redirects` | list of string | InterfacesAcceptingRedirects are the network interfaces that accept ICMP redirects, each as "eth0 (where the value is from)". On a running host the kernel's own rule decides, for every interface but the loopback one: accept_redirects of "all" or of the interface is on, or both where the interface forwards. From the files they are the interfaces that a line turns it on for by name. Where others may too (a wildcard, net.ipv4.conf.*.accept_redirects = 1, or one that could not be read) an empty list is not determined, and one with an interface in it may not have all of them. |
 | `sysctl.interfaces_sending_redirects` | list of string | InterfacesSendingRedirects are the same for sending: send_redirects of "all" or of the interface is on. The kernel sends redirects only while it forwards, which this does not look at. |
+| `sysctl.interfaces_without_rp_filter` | list of string | InterfacesWithoutRPFilter are the network interfaces that do not filter by the reverse path, each as "eth0 (where the value is from)": rp_filter of "all" and of the interface are both 0, since the kernel takes the higher one. "default" is in the list for the interfaces that are added later, which start with its value. The loopback interface is left out. From the files they are the interfaces that a line names, and "default" (the kernel's default when no line sets it). Where only "default" or a wildcard turns it on, an empty list is not determined: an interface that had an address before the files were applied keeps its value, and not every tool applies wildcards. |
+| `sysctl.interfaces_not_logging_martians` | list of string | InterfacesNotLoggingMartians are the same for log_martians: it is 0 for both "all" and the interface. |
+| `sysctl.interfaces_accepting_source_routes` | list of string | InterfacesAcceptingSourceRoutes are the same for accept_source_route: it is on for both "all" and the interface, as the kernel needs both. |
 
 ## `target`
 

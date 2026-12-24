@@ -1,6 +1,7 @@
 package collect
 
 import (
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -315,27 +316,63 @@ var programPath = regexp.MustCompile(`^/[\w./+@:-]+$`)
 // kilobytes.
 const maxScript = 256 << 10
 
-// openrcProgram returns the program that a script starts, "" when that cannot
-// be told: one that a check wants off, wherever the script names it, or else the
-// variable command, the program that start-stop-daemon starts, or the only one
-// that the script runs by its full path.
-func (r *serviceReader) openrcProgram(name string, service openrcService) (program, problem string) {
+// openrcPrograms returns the programs that a script starts, only "" when that
+// cannot be told: those that a check wants off, wherever the script names them,
+// or else the variable command, the program that start-stop-daemon starts, or
+// the only one that the script runs by its full path.
+func (r *serviceReader) openrcPrograms(name string, service openrcService) (programs []string, problem string) {
+	unknown := []string{""}
 	text, err := r.fsys.ReadFile(service.script)
 	switch {
 	case hostfs.IsMissing(err):
-		return "", "" // of a service that runs
+		return unknown, "" // of a service that runs
 	case err != nil:
-		return "", "which program the service " + name + " starts is not known: " + err.Error()
+		return unknown, "which program the service " + name + " starts is not known: " + err.Error()
 	case len(text) > maxScript:
-		return "", "which program the service " + name + " starts is not known: " + service.script + " is too long"
+		return unknown, "which program the service " + name + " starts is not known: " + service.script + " is too long"
 	}
 	vars := map[string]string{"SVCNAME": name, "RC_SVCNAME": name}
 	for k, e := range r.rcSettings(name, service.script).vars {
 		vars[k] = e.value
 	}
-	unwanted, daemon := "", ""
-	var named []string
-	for line := range strings.Lines(string(text)) {
+	servers, _ := r.namedServers(service.script, string(text), maps.Clone(vars), "start")
+	found := scanScript(string(text), vars)
+	command := firstWord(vars["command"])
+	program := ""
+	switch {
+	case unwantedServer.MatchString(path.Base(command)):
+		c := &commandReader{units: r.unitFiles, servers: servers}
+		c.add(command)
+		return c.servers, ""
+	case len(servers) > 0:
+		return servers, ""
+	case command != "":
+		program = r.unitFiles.findProgram(command)
+	case found.daemon != "":
+		program = found.daemon
+	case len(found.named) == 1:
+		program = found.named[0]
+	}
+	switch {
+	case programPath.MatchString(program):
+		return []string{program}, ""
+	case strings.Contains(path.Base(program), notKnown):
+		return unknown, "which program the service " + name + " starts is not known: the variable command of " + service.script
+	}
+	return unknown, ""
+}
+
+// scriptPrograms are the programs that the text of a script names.
+type scriptPrograms struct {
+	servers []string // those that a check wants off, by path or name
+	daemon  string   // the first that start-stop-daemon starts
+	named   []string // those that are run by their full path
+}
+
+// scanScript reads a script line by line. vars are the variables it starts
+// with, and get those that it sets.
+func scanScript(text string, vars map[string]string) (found scriptPrograms) {
+	for line := range strings.Lines(text) {
 		line = strings.TrimRight(line, "\r\n")
 		if m := rcDefault.FindStringSubmatch(line); m != nil {
 			if vars[m[1]] == "" {
@@ -356,41 +393,25 @@ func (r *serviceReader) openrcProgram(name string, service openrcService) (progr
 			words := strings.Fields(strings.TrimPrefix(strings.TrimSpace(command), "{ "))
 			for i, w := range words {
 				p := firstWord(expandShell(w, vars, 0))
-				if unwanted == "" && unwantedServer.MatchString(path.Base(p)) && (i == 0 || path.IsAbs(p) && !notPrograms.MatchString(p)) {
-					unwanted = p
+				if i == 0 && slices.Contains(bystanders, p) {
+					break
+				}
+				if unwantedServer.MatchString(path.Base(p)) && !stops && (i == 0 || path.IsAbs(p) && !notPrograms.MatchString(p)) && !slices.Contains(found.servers, p) {
+					found.servers = append(found.servers, p)
 				}
 				if !programPath.MatchString(p) {
 					continue
 				}
-				if before := words[max(i-1, 0)]; daemon == "" && !stops && (before == "--exec" || before == "--startas" || short && (before == "-x" || before == "-a")) {
-					daemon = p
+				if before := words[max(i-1, 0)]; found.daemon == "" && !stops && (before == "--exec" || before == "--startas" || short && (before == "-x" || before == "-a")) {
+					found.daemon = p
 				}
-				if dir := path.Base(path.Dir(w)); i == 0 && path.IsAbs(w) && (dir == "sbin" || dir == "bin" || dir == "libexec") && !slices.Contains(named, p) {
-					named = append(named, p)
+				if dir := path.Base(path.Dir(w)); i == 0 && path.IsAbs(w) && (dir == "sbin" || dir == "bin" || dir == "libexec") && !slices.Contains(found.named, p) {
+					found.named = append(found.named, p)
 				}
 			}
 		}
 	}
-	command := firstWord(vars["command"])
-	switch {
-	case unwantedServer.MatchString(path.Base(command)):
-		program = r.unitFiles.findProgram(command)
-	case unwanted != "":
-		program = r.unitFiles.findProgram(unwanted)
-	case command != "":
-		program = r.unitFiles.findProgram(command)
-	case daemon != "":
-		program = daemon
-	case len(named) == 1:
-		program = named[0]
-	}
-	switch {
-	case programPath.MatchString(program):
-		return program, ""
-	case strings.Contains(path.Base(program), notKnown):
-		return "", "which program the service " + name + " starts is not known: the variable command of " + service.script
-	}
-	return "", ""
+	return found
 }
 
 func firstWord(s string) string {

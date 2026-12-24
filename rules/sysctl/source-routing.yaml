@@ -1,13 +1,22 @@
 id: sysctl.source-routing
-version: 1
+version: 2
 title: Source-routed packets are refused
 title_ko: 소스 라우팅 패킷을 거부함
 severity: medium
 description: >-
-  Checks the kernel parameter net.ipv4.conf.all.accept_source_route (0: ignore packets that name their own route). On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot, and a parameter they do not set cannot be judged.
+  Checks that no network interface accepts packets that name their own route. The kernel accepts them only where
+  accept_source_route is on for both "all" and the interface, so net.ipv4.conf.all.accept_source_route = 0 refuses them
+  everywhere. When it is on, each interface must have its own off, and net.ipv4.conf.default.accept_source_route too, which
+  is what an interface added later starts with. On a running host the values are what the kernel reports, for every
+  interface but the loopback one. For a mounted root they are what the files of sysctl.d(5) set at boot. When they do not
+  set "all", or turn it on and set 0 only with "default" or a wildcard (net.ipv4.conf.*.accept_source_route), what each
+  interface ends up with is not known: ERROR.
 description_ko: >-
-  커널 매개변수 net.ipv4.conf.all.accept_source_route를 확인합니다(0이면 패킷이 스스로 지정한 경로를 무시합니다). 실행 중인 호스트에서는
-  커널이 알려 주는 값을 쓰고, 마운트한 루트에서는 부팅할 때 sysctl.d(5)의 파일이 정하는 값을 씁니다. 그 파일이 정하지 않은 매개변수는 판단할 수 없습니다.
+  스스로 경로를 지정한 패킷을 받아들이는 네트워크 인터페이스가 없는지 확인합니다. 커널은 accept_source_route가 "all"과 해당 인터페이스 양쪽에서 켜져 있을 때만
+  이런 패킷을 받으므로, net.ipv4.conf.all.accept_source_route가 0이면 모든 인터페이스에서 거부합니다. "all"이 켜져 있으면 인터페이스마다 꺼져 있어야 하고, 나중에
+  추가되는 인터페이스가 물려받는 net.ipv4.conf.default.accept_source_route도 꺼져 있어야 합니다. 실행 중인 호스트에서는 루프백을 뺀 모든 인터페이스의 값을
+  커널에서 읽습니다. 마운트한 루트에서는 부팅할 때 sysctl.d(5)의 파일이 정하는 값을 씁니다. 파일이 "all"을 정하지 않거나, "all"은 켜 두고 "default"나
+  와일드카드(net.ipv4.conf.*.accept_source_route)로만 끄면 인터페이스가 실제로 갖는 값을 알 수 없어 ERROR입니다.
 rationale: >-
   A sender that picks the route of its packets can steer them around the filters of the network.
 rationale_ko: >-
@@ -18,30 +27,56 @@ remediation_ko: >-
   /etc/sysctl.d의 파일에 `net.ipv4.conf.all.accept_source_route = 0`을 설정하고 `sysctl --system`으로 적용하세요.
 applies: >-
   !target.image
-setting:
-  fact: sysctl.params["net.ipv4.conf.all.accept_source_route"]
-  in: ["0"]
-  absent: default
+failure: >-
+  A network interface accepts packets that name their own route.
+expect: >-
+  int(sysctl.params["net.ipv4.conf.all.accept_source_route"].value) == 0 ? true : size(sysctl.interfaces_accepting_source_routes) == 0
 tests:
   - name: as required
     facts:
-      sysctl: {live: true, params: {"net.ipv4.conf.all.accept_source_route": {value: "0", source: "/proc/sys/net/ipv4/conf/all/accept_source_route"}}}
+      sysctl: {live: true, params: {"net.ipv4.conf.all.accept_source_route": {value: "0", source: "/proc/sys/net/ipv4/conf/all/accept_source_route"}, "net.ipv4.conf.default.accept_source_route": {value: "0", source: "/proc/sys/net/ipv4/conf/default/accept_source_route"}}}
     want: PASS
-  - name: set weaker
+  - name: all alone covers every interface
     facts:
-      sysctl: {live: true, params: {"net.ipv4.conf.all.accept_source_route": {value: "1", source: "/proc/sys/net/ipv4/conf/all/accept_source_route"}}}
+      sysctl: {live: true, params: {"net.ipv4.conf.all.accept_source_route": {value: "0", source: "/proc/sys/net/ipv4/conf/all/accept_source_route"}, "net.ipv4.conf.default.accept_source_route": {value: "1", source: "/proc/sys/net/ipv4/conf/default/accept_source_route"}}}
+    want: PASS
+  - name: every interface has it, and so do the ones added later
+    facts:
+      sysctl: {live: true, params: {"net.ipv4.conf.all.accept_source_route": {value: "1", source: "/proc/sys/net/ipv4/conf/all/accept_source_route"}, "net.ipv4.conf.default.accept_source_route": {value: "0", source: "/proc/sys/net/ipv4/conf/default/accept_source_route"}}}
+    want: PASS
+  - name: neither all nor the interfaces
+    facts:
+      sysctl: {live: true, params: {"net.ipv4.conf.all.accept_source_route": {value: "1", source: "/proc/sys/net/ipv4/conf/all/accept_source_route"}, "net.ipv4.conf.default.accept_source_route": {value: "1", source: "/proc/sys/net/ipv4/conf/default/accept_source_route"}}, interfaces_accepting_source_routes: ["default (/proc/sys/net/ipv4/conf/default/accept_source_route)", "eth0 (/proc/sys/net/ipv4/conf/eth0/accept_source_route)"]}
     want: FAIL
-  - name: an unexpected value
+  - name: one interface does not
     facts:
-      sysctl: {live: false, params: {"net.ipv4.conf.all.accept_source_route": {value: "many", explicit: true, source: "/etc/sysctl.d/99-x.conf:1"}}}
+      sysctl: {live: true, params: {"net.ipv4.conf.all.accept_source_route": {value: "1", source: "/proc/sys/net/ipv4/conf/all/accept_source_route"}, "net.ipv4.conf.default.accept_source_route": {value: "0", source: "/proc/sys/net/ipv4/conf/default/accept_source_route"}}, interfaces_accepting_source_routes: ["eth0 (/proc/sys/net/ipv4/conf/eth0/accept_source_route)"]}
     want: FAIL
-  - name: a container image has no kernel of its own
+  - name: only the ones added later do not
     facts:
-      target: {live: false, image: true}
-      sysctl: {live: false, params: {}}
-    want: NOT_APPLICABLE
+      sysctl: {live: true, params: {"net.ipv4.conf.all.accept_source_route": {value: "1", source: "/proc/sys/net/ipv4/conf/all/accept_source_route"}, "net.ipv4.conf.default.accept_source_route": {value: "1", source: "/proc/sys/net/ipv4/conf/default/accept_source_route"}}, interfaces_accepting_source_routes: ["default (/proc/sys/net/ipv4/conf/default/accept_source_route)"]}
+    want: FAIL
+  - name: the interfaces could not be read
+    input: incomplete
+    incomplete: [sysctl]
+    facts:
+      sysctl: {live: true, params: {"net.ipv4.conf.all.accept_source_route": {value: "1", source: "/proc/sys/net/ipv4/conf/all/accept_source_route"}, "net.ipv4.conf.default.accept_source_route": {value: "0", source: "/proc/sys/net/ipv4/conf/default/accept_source_route"}}}
+    want: ERROR
+  - name: a file of a mounted root names an interface without it
+    facts:
+      sysctl: {live: false, params: {"net.ipv4.conf.all.accept_source_route": {value: "1", source: "/etc/sysctl.d/60-net.conf:1"}, "net.ipv4.conf.default.accept_source_route": {value: "0", source: "/etc/sysctl.d/60-net.conf:2"}}, interfaces_accepting_source_routes: ["eth0 (/etc/sysctl.d/60-net.conf:3)"]}
+    want: FAIL
+  - name: a value that is not a number cannot be judged
+    facts:
+      sysctl: {live: false, params: {"net.ipv4.conf.all.accept_source_route": {value: "many", source: "/etc/sysctl.d/60-net.conf:1"}}}
+    want: ERROR
   - name: not set in the files of a mounted root, and the default of the kernel is not known
     input: absent
     facts:
       sysctl: {live: false, params: {}}
     want: ERROR
+  - name: a container image has no kernel of its own
+    facts:
+      target: {live: false, image: true}
+      sysctl: {live: false, params: {}}
+    want: NOT_APPLICABLE

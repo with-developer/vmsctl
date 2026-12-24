@@ -7,16 +7,16 @@ check applicable to it passes; checks that cannot decide report `MANUAL` or `ERR
 standard; titles and descriptions are vmsctl's own. Parameters can be made stricter in
 [vmsctl.yaml](configuration.md).
 
-## essentials (revision 8)
+## essentials (revision 9)
 
 vmsctl essentials — a short hardening baseline for Linux servers
 
 | Control | Severity | Title | Checks |
 |---|---|---|---|
-| ES-01 | high | SSH does not allow root to log in (SSH로 root가 직접 로그인할 수 없음) | [`ssh.permit-root-login`](#sshpermit-root-login), [`ssh.match-permit-root-login`](#sshmatch-permit-root-login) |
-| ES-02 | medium | SSH logins use keys, not passwords (SSH 로그인에 비밀번호 대신 키를 사용) | [`ssh.password-authentication`](#sshpassword-authentication) |
-| ES-03 | high | SSH accepts no empty passwords and no host-based trust (SSH가 빈 비밀번호와 호스트 기반 신뢰를 허용하지 않음) | [`ssh.permit-empty-passwords`](#sshpermit-empty-passwords), [`ssh.ignore-rhosts`](#sshignore-rhosts), [`ssh.hostbased-authentication`](#sshhostbased-authentication), [`ssh.permit-user-environment`](#sshpermit-user-environment) |
-| ES-04 | medium | SSH limits attempts, time and features (SSH가 시도 횟수, 시간과 기능을 제한함) | [`ssh.max-auth-tries`](#sshmax-auth-tries), [`ssh.login-grace-time`](#sshlogin-grace-time), [`ssh.x11-forwarding`](#sshx11-forwarding) |
+| ES-01 | high | SSH does not allow root to log in (SSH로 root가 직접 로그인할 수 없음) | [`ssh.permit-root-login`](#sshpermit-root-login), [`ssh.match-permit-root-login`](#sshmatch-permit-root-login), [`ssh.review-other-server`](#sshreview-other-server) |
+| ES-02 | medium | SSH logins use keys, not passwords (SSH 로그인에 비밀번호 대신 키를 사용) | [`ssh.password-authentication`](#sshpassword-authentication), [`ssh.review-other-server`](#sshreview-other-server) |
+| ES-03 | high | SSH accepts no empty passwords and no host-based trust (SSH가 빈 비밀번호와 호스트 기반 신뢰를 허용하지 않음) | [`ssh.permit-empty-passwords`](#sshpermit-empty-passwords), [`ssh.ignore-rhosts`](#sshignore-rhosts), [`ssh.hostbased-authentication`](#sshhostbased-authentication), [`ssh.permit-user-environment`](#sshpermit-user-environment), [`ssh.review-other-server`](#sshreview-other-server) |
+| ES-04 | medium | SSH limits attempts, time and features (SSH가 시도 횟수, 시간과 기능을 제한함) | [`ssh.max-auth-tries`](#sshmax-auth-tries), [`ssh.login-grace-time`](#sshlogin-grace-time), [`ssh.x11-forwarding`](#sshx11-forwarding), [`ssh.review-other-server`](#sshreview-other-server) |
 | ES-05 | medium | No Match block weakens the SSH settings (SSH Match 블록이 설정을 약화시키지 않음) | [`ssh.match-hardening`](#sshmatch-hardening) |
 | ES-06 | high | Only root has UID 0, and every account has its own UID (UID 0은 root뿐이고 계정마다 고유한 UID를 가짐) | [`accounts.uid0-only-root`](#accountsuid0-only-root), [`accounts.unique-uids`](#accountsunique-uids) |
 | ES-07 | high | Password hashes are protected (비밀번호 해시가 보호됨) | [`accounts.passwd-no-hashes`](#accountspasswd-no-hashes), [`accounts.shadow-file`](#accountsshadow-file), [`files.shadow-perms`](#filesshadow-perms), [`files.passwd-perms`](#filespasswd-perms) |
@@ -40,9 +40,9 @@ vmsctl essentials — a short hardening baseline for Linux servers
 | ES-25 | medium | Mandatory access control is on (강제 접근 제어가 켜져 있음) | [`mac.enabled`](#macenabled) |
 | ES-26 | high | No account has an empty password (비밀번호가 비어 있는 계정이 없음) | [`accounts.no-empty-passwords`](#accountsno-empty-passwords) |
 | ES-27 | medium | Printing and network discovery are off unless needed (필요하지 않으면 인쇄와 네트워크 검색이 꺼져 있음) | [`services.no-print-discovery`](#servicesno-print-discovery) |
-| ES-28 | medium | SSH offers no broken ciphers, MACs or key exchanges (SSH가 깨진 암호, MAC, 키 교환 알고리즘을 제공하지 않음) | [`ssh.weak-algorithms`](#sshweak-algorithms) |
-| ES-29 | medium | SSH logs who logs in (SSH가 누가 로그인하는지 기록함) | [`ssh.log-level`](#sshlog-level) |
-| ES-30 | medium | SSH closes a connection whose client has gone away (SSH가 사라진 클라이언트의 연결을 끊음) | [`ssh.client-alive`](#sshclient-alive) |
+| ES-28 | medium | SSH offers no broken ciphers, MACs or key exchanges (SSH가 깨진 암호, MAC, 키 교환 알고리즘을 제공하지 않음) | [`ssh.weak-algorithms`](#sshweak-algorithms), [`ssh.review-other-server`](#sshreview-other-server) |
+| ES-29 | medium | SSH logs who logs in (SSH가 누가 로그인하는지 기록함) | [`ssh.log-level`](#sshlog-level), [`ssh.review-other-server`](#sshreview-other-server) |
+| ES-30 | medium | SSH closes a connection whose client has gone away (SSH가 사라진 클라이언트의 연결을 끊음) | [`ssh.client-alive`](#sshclient-alive), [`ssh.review-other-server`](#sshreview-other-server) |
 | ES-31 | low | Packets with impossible source addresses are logged (있을 수 없는 출발지 주소의 패킷을 기록함) | [`sysctl.log-martians`](#sysctllog-martians) |
 | ES-32 | high | The SSH server's private host keys are not readable by others (SSH 서버의 개인 호스트 키를 다른 사용자가 읽을 수 없음) | [`files.ssh-host-keys-perms`](#filesssh-host-keys-perms) |
 
@@ -672,6 +672,16 @@ Checks the global PermitUserEnvironment setting of the OpenSSH server. On a live
 
 **Fix.** Set `PermitUserEnvironment no` in /etc/ssh/sshd_config (or a file it includes) and reload sshd.
 
+#### `ssh.review-other-server`
+
+Review the SSH server that is not OpenSSH (OpenSSH가 아닌 SSH 서버의 설정 검토) — severity high, a review (`MANUAL`).
+
+Applies when the host starts an SSH server other than OpenSSH (dropbear, tinysshd, lshd, wolfsshd or Tectia) from a systemd unit, an init script, inetd or xinetd; then shows which one, and what starts it, for a review of its configuration. On a live host without OpenSSH and without one of these, it also applies when something listens on TCP port 22 that is not loopback. The other SSH checks read only the configuration of OpenSSH, so they say nothing about logins through such a server. Not applicable otherwise, also when the server is installed and nothing starts it.
+
+**Why.** Whoever hardens sshd_config and leaves a second SSH server running has hardened only one of two doors.
+
+**Fix.** Turn the server off if nobody needs it, or give it the settings that the control asks for. dropbear takes them as options, in /etc/default/dropbear on Debian and Ubuntu: `-w` refuses root logins, `-s` refuses passwords, `-T` limits the attempts and `-I` closes idle connections. tinysshd has no password logins, but lets root log in with a key.
+
 #### `ssh.weak-algorithms`
 
 SSH offers no broken ciphers, MACs or key exchanges (SSH가 깨진 암호, MAC, 키 교환 알고리즘을 제공하지 않음) — severity medium, evaluates an expression.
@@ -746,7 +756,7 @@ Checks the kernel parameter kernel.kptr_restrict (1 or 2 hides kernel pointers f
 
 Packets with impossible source addresses are logged (있을 수 없는 출발지 주소의 패킷을 기록함) — severity low, evaluates an expression.
 
-Checks that net.ipv4.conf.all.log_martians is on (not 0): the kernel then logs "martian" packets, whose source address cannot be right on the interface they came in on (a loopback or reserved address arriving from the network; with reverse-path filtering on, see sysctl.rp-filter, also an address that routing says lives elsewhere). The kernel logs on an interface when "all" or that interface's own setting is on, so "all" covers every interface, the existing ones and those that appear later; net.ipv4.conf.default.log_martians alone does not. On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot, and a value they do not set is the kernel's default, 0, which every kernel has. When only a wildcard line (net.ipv4.conf.*.log_martians) in the files sets it, or /etc/sysctl.conf changes it where systemd-sysctl does not read that file last, its value there is not known: ERROR.
+Checks that log_martians is on (not 0) for every network interface: the kernel then logs "martian" packets, whose source address cannot be right on the interface they came in on (a loopback or reserved address arriving from the network; with reverse-path filtering on, see sysctl.rp-filter, also an address that routing says lives elsewhere). The kernel logs on an interface when "all" or that interface's own setting is on, so net.ipv4.conf.all.log_martians covers every interface, the existing ones and those that appear later. When it is 0, each interface must have its own on, and net.ipv4.conf.default.log_martians too, which is what an interface added later starts with; "default" alone does not reach an interface that has an address already. On a running host the values are what the kernel reports, for every interface but the loopback one. For a mounted root they are what the files of sysctl.d(5) set at boot, and a value they do not set is the kernel's default, 0, which every kernel has. When only "default" or a wildcard line (net.ipv4.conf.*.log_martians) in the files turns it on, or /etc/sysctl.conf changes it where systemd-sysctl does not read that file last, what the interfaces end up with is not known: ERROR.
 
 **Why.** Martian packets are a sign of spoofing or of a broken network; without a log they are dropped and nobody learns that they arrived.
 
@@ -774,19 +784,19 @@ Checks the kernel parameter kernel.yama.ptrace_scope (1 or more limits ptrace to
 
 #### `sysctl.rp-filter`
 
-Packets with a source that cannot come from their interface are dropped (출발지가 인터페이스와 맞지 않는 패킷을 버림) — severity medium, compares one setting.
+Packets with a source that cannot come from their interface are dropped (출발지가 인터페이스와 맞지 않는 패킷을 버림) — severity medium, evaluates an expression.
 
-Checks the kernel parameter net.ipv4.conf.all.rp_filter (1: strict, 2: loose reverse path filtering). On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot, and a parameter they do not set cannot be judged.
+Checks that reverse path filtering (rp_filter: 1 strict, 2 loose) is on for every network interface. The kernel uses the higher value of net.ipv4.conf.all.rp_filter and of the interface's own, so "all" covers every interface when it is on. When it is 0, as many distributions leave it, each interface must have its own on, and net.ipv4.conf.default.rp_filter too, which is what an interface added later starts with. On a running host the values are what the kernel reports, for every interface but the loopback one. For a mounted root they are what the files of sysctl.d(5) set at boot. When they do not set "all", or leave it at 0 and turn the filter on with "default" or a wildcard (net.ipv4.conf.*.rp_filter), what each interface ends up with is not known: ERROR.
 
 **Why.** Reverse path filtering drops packets with forged source addresses.
 
-**Fix.** Set `net.ipv4.conf.all.rp_filter = 1` (or 2) in a file of /etc/sysctl.d and apply it with `sysctl --system`.
+**Fix.** Set `net.ipv4.conf.all.rp_filter = 1` (or 2, for a host with asymmetric routes) in a file of /etc/sysctl.d and apply it with `sysctl --system`.
 
 #### `sysctl.source-routing`
 
-Source-routed packets are refused (소스 라우팅 패킷을 거부함) — severity medium, compares one setting.
+Source-routed packets are refused (소스 라우팅 패킷을 거부함) — severity medium, evaluates an expression.
 
-Checks the kernel parameter net.ipv4.conf.all.accept_source_route (0: ignore packets that name their own route). On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot, and a parameter they do not set cannot be judged.
+Checks that no network interface accepts packets that name their own route. The kernel accepts them only where accept_source_route is on for both "all" and the interface, so net.ipv4.conf.all.accept_source_route = 0 refuses them everywhere. When it is on, each interface must have its own off, and net.ipv4.conf.default.accept_source_route too, which is what an interface added later starts with. On a running host the values are what the kernel reports, for every interface but the loopback one. For a mounted root they are what the files of sysctl.d(5) set at boot. When they do not set "all", or turn it on and set 0 only with "default" or a wildcard (net.ipv4.conf.*.accept_source_route), what each interface ends up with is not known: ERROR.
 
 **Why.** A sender that picks the route of its packets can steer them around the filters of the network.
 
@@ -822,13 +832,13 @@ Debian and Ubuntu: unattended-upgrades is installed, APT::Periodic::Unattended-U
 
 **Fix.** On Debian or Ubuntu: `apt install unattended-upgrades` and `dpkg-reconfigure -plow unattended-upgrades`, which writes /etc/apt/apt.conf.d/20auto-upgrades with `APT::Periodic::Update-Package-Lists "1";` and `APT::Periodic::Unattended-Upgrade "1";`. On RHEL and its relatives: `dnf install dnf-automatic` and `systemctl enable --now dnf-automatic-install.timer` (or set `apply_updates = yes` in /etc/dnf/automatic.conf and enable dnf-automatic.timer). When a `problem` is shown, fix what it names: `systemctl unmask apt-daily.service apt-daily-upgrade.service` for services that are masked, the origins in /etc/apt/apt.conf.d/50unattended-upgrades (`apt-config dump Unattended-Upgrade` shows what is in effect), or `echo latest > /etc/dnf/vars/releasever` on Amazon Linux 2023.
 
-## kisa-2026 (revision 15)
+## kisa-2026 (revision 16)
 
 KISA CII technical vulnerability assessment guide, 2026 edition — Unix servers
 
 | Control | Severity | Title | Checks |
 |---|---|---|---|
-| U-01 | high | Restrict direct remote root login (원격에서 root로 직접 로그인하지 못하게 함) | [`ssh.permit-root-login`](#sshpermit-root-login), [`ssh.match-permit-root-login`](#sshmatch-permit-root-login), [`services.review-remote-root-login`](#servicesreview-remote-root-login) |
+| U-01 | high | Restrict direct remote root login (원격에서 root로 직접 로그인하지 못하게 함) | [`ssh.permit-root-login`](#sshpermit-root-login), [`ssh.match-permit-root-login`](#sshmatch-permit-root-login), [`ssh.review-other-server`](#sshreview-other-server), [`services.review-remote-root-login`](#servicesreview-remote-root-login) |
 | U-02 | high | Password policy (비밀번호 정책) | [`accounts.password-min-length`](#accountspassword-min-length), [`accounts.password-complexity`](#accountspassword-complexity), [`accounts.password-quality-root`](#accountspassword-quality-root), [`accounts.password-max-age`](#accountspassword-max-age), [`accounts.password-max-age-existing`](#accountspassword-max-age-existing), [`accounts.password-min-age`](#accountspassword-min-age), [`accounts.password-history`](#accountspassword-history) |
 | U-03 | high | Account lockout threshold (로그인 실패 시 계정 잠금) | [`accounts.lockout-threshold`](#accountslockout-threshold) |
 | U-04 | high | Protect password hashes (비밀번호 해시 보호) | [`accounts.passwd-no-hashes`](#accountspasswd-no-hashes), [`accounts.shadow-file`](#accountsshadow-file) |
@@ -1891,7 +1901,17 @@ Checks the global PermitRootLogin setting of the OpenSSH server. On a live host 
 
 **Fix.** Set `PermitRootLogin no` in /etc/ssh/sshd_config (or a file it includes) and reload sshd. When the evidence names another file, such as /etc/default/ssh, /etc/sysconfig/sshd or a unit file, the server is started with an option that wins over sshd_config: take it out there and restart the service. Administrators log in with their own accounts and use sudo or su.
 
-## stig-ubuntu2204 (revision 4)
+#### `ssh.review-other-server`
+
+Review the SSH server that is not OpenSSH (OpenSSH가 아닌 SSH 서버의 설정 검토) — severity high, a review (`MANUAL`).
+
+Applies when the host starts an SSH server other than OpenSSH (dropbear, tinysshd, lshd, wolfsshd or Tectia) from a systemd unit, an init script, inetd or xinetd; then shows which one, and what starts it, for a review of its configuration. On a live host without OpenSSH and without one of these, it also applies when something listens on TCP port 22 that is not loopback. The other SSH checks read only the configuration of OpenSSH, so they say nothing about logins through such a server. Not applicable otherwise, also when the server is installed and nothing starts it.
+
+**Why.** Whoever hardens sshd_config and leaves a second SSH server running has hardened only one of two doors.
+
+**Fix.** Turn the server off if nobody needs it, or give it the settings that the control asks for. dropbear takes them as options, in /etc/default/dropbear on Debian and Ubuntu: `-w` refuses root logins, `-s` refuses passwords, `-T` limits the attempts and `-I` closes idle connections. tinysshd has no password logins, but lets root log in with a key.
+
+## stig-ubuntu2204 (revision 5)
 
 Canonical Ubuntu 22.04 LTS STIG (V2R8), the controls vmsctl checks
 
@@ -1913,10 +1933,10 @@ Canonical Ubuntu 22.04 LTS STIG (V2R8), the controls vmsctl checks
 | UBTU-22-253010 | medium | TCP SYN cookies are on (TCP SYN 쿠키가 켜져 있음) | [`sysctl.syncookies`](#sysctlsyncookies) |
 | UBTU-22-255010 | high | The SSH server is installed (SSH 서버가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
 | UBTU-22-255015 | high | The SSH service starts at boot (SSH 서비스가 부팅할 때 시작함) | [`services.unit-enabled`](#servicesunit-enabled) |
-| UBTU-22-255025 | high | SSH allows no empty passwords and no user environment (SSH가 빈 비밀번호와 사용자 환경 변수를 허용하지 않음) | [`ssh.permit-empty-passwords`](#sshpermit-empty-passwords), [`ssh.permit-user-environment`](#sshpermit-user-environment) |
-| UBTU-22-255030 | medium | SSH closes a connection after one unanswered check of its client (SSH가 클라이언트 확인에 한 번 응답이 없으면 연결을 끊음) | [`ssh.client-alive`](#sshclient-alive) |
-| UBTU-22-255035 | medium | SSH closes a connection whose client went silent within 10 minutes (SSH가 응답 없는 클라이언트의 연결을 10분 안에 끊음) | [`ssh.client-alive`](#sshclient-alive) |
-| UBTU-22-255040 | high | SSH does not forward X11 (SSH가 X11을 전달하지 않음) | [`ssh.x11-forwarding`](#sshx11-forwarding) |
+| UBTU-22-255025 | high | SSH allows no empty passwords and no user environment (SSH가 빈 비밀번호와 사용자 환경 변수를 허용하지 않음) | [`ssh.permit-empty-passwords`](#sshpermit-empty-passwords), [`ssh.permit-user-environment`](#sshpermit-user-environment), [`ssh.review-other-server`](#sshreview-other-server) |
+| UBTU-22-255030 | medium | SSH closes a connection after one unanswered check of its client (SSH가 클라이언트 확인에 한 번 응답이 없으면 연결을 끊음) | [`ssh.client-alive`](#sshclient-alive), [`ssh.review-other-server`](#sshreview-other-server) |
+| UBTU-22-255035 | medium | SSH closes a connection whose client went silent within 10 minutes (SSH가 응답 없는 클라이언트의 연결을 10분 안에 끊음) | [`ssh.client-alive`](#sshclient-alive), [`ssh.review-other-server`](#sshreview-other-server) |
+| UBTU-22-255040 | high | SSH does not forward X11 (SSH가 X11을 전달하지 않음) | [`ssh.x11-forwarding`](#sshx11-forwarding), [`ssh.review-other-server`](#sshreview-other-server) |
 | UBTU-22-411010 | medium | The root account is locked (root 계정이 잠겨 있음) | [`accounts.root-locked`](#accountsroot-locked) |
 | UBTU-22-411015 | medium | Every account has its own UID (계정마다 고유한 UID를 가짐) | [`accounts.unique-uids`](#accountsunique-uids) |
 | UBTU-22-411025 | medium | A password cannot be changed again within a day (비밀번호를 하루 안에 다시 바꿀 수 없음) | [`accounts.password-min-age`](#accountspassword-min-age) |
@@ -2248,6 +2268,16 @@ Checks the global PermitUserEnvironment setting of the OpenSSH server. On a live
 **Why.** Environment settings from a user's own files can change how the login shell and PAM modules behave, which defeats restrictions set for the account.
 
 **Fix.** Set `PermitUserEnvironment no` in /etc/ssh/sshd_config (or a file it includes) and reload sshd.
+
+#### `ssh.review-other-server`
+
+Review the SSH server that is not OpenSSH (OpenSSH가 아닌 SSH 서버의 설정 검토) — severity high, a review (`MANUAL`).
+
+Applies when the host starts an SSH server other than OpenSSH (dropbear, tinysshd, lshd, wolfsshd or Tectia) from a systemd unit, an init script, inetd or xinetd; then shows which one, and what starts it, for a review of its configuration. On a live host without OpenSSH and without one of these, it also applies when something listens on TCP port 22 that is not loopback. The other SSH checks read only the configuration of OpenSSH, so they say nothing about logins through such a server. Not applicable otherwise, also when the server is installed and nothing starts it.
+
+**Why.** Whoever hardens sshd_config and leaves a second SSH server running has hardened only one of two doors.
+
+**Fix.** Turn the server off if nobody needs it, or give it the settings that the control asks for. dropbear takes them as options, in /etc/default/dropbear on Debian and Ubuntu: `-w` refuses root logins, `-s` refuses passwords, `-T` limits the attempts and `-I` closes idle connections. tinysshd has no password logins, but lets root log in with a key.
 
 #### `ssh.x11-forwarding`
 

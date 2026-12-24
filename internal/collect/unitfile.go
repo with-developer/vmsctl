@@ -40,6 +40,7 @@ type unitSettings struct {
 	passEnv   []string
 	unsetEnv  []string
 	user      string            // User=
+	dir       string            // WorkingDirectory=, "" for /
 	accept    bool              // a socket's Accept=
 	activates string            // the unit a socket, timer or path unit names
 	ownTree   map[string]string // the lines that may give the service another /etc, by setting
@@ -108,12 +109,14 @@ type unitFiles struct {
 	dropins map[string][]string
 	loaded  map[string]*unitSettings
 	manager *unitSettings // see managerSettings
+	// noScripts are the programs that were read and are no scripts of a shell.
+	noScripts map[string]bool
 }
 
 func newUnitFiles(fsys hostfs.FS, live bool) *unitFiles {
 	return &unitFiles{
 		fsys: fsys, live: live, files: map[string]string{}, aliasOf: map[string]string{},
-		dropins: map[string][]string{}, loaded: map[string]*unitSettings{},
+		dropins: map[string][]string{}, loaded: map[string]*unitSettings{}, noScripts: map[string]bool{},
 	}
 }
 
@@ -297,6 +300,8 @@ func (u *unitFiles) parse(s *unitSettings, file string) {
 			}
 		case "Service.User":
 			s.user = l.value
+		case "Service.WorkingDirectory":
+			s.dir = strings.TrimPrefix(l.value, "-")
 		case "Service.PassEnvironment":
 			s.passEnv = addNames(s.passEnv, l.value)
 		case "Service.UnsetEnvironment":

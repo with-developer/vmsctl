@@ -71,12 +71,12 @@ snapshot: $(GORELEASER) ## Build the release artifacts into dist/ without publis
 docs: ## Regenerate docs/rules.md and docs/facts.md from rules/, profiles/ and the collectors
 	go test ./internal/rulesdoc -run 'TestRulesDocIsUpToDate|TestRulesKoDocIsUpToDate|TestKISASiteKoIsUpToDate|TestStigSiteIsUpToDate|TestFactsDocIsUpToDate' -update
 
-# E2E_RUN selects distributions (e.g. debian-12); E2E_UPDATE=1 rewrites their goldens.
+# E2E_RUN selects one distribution (e.g. debian-12); E2E_UPDATE=1 rewrites its goldens.
 E2E_RUN ?=
 E2E_UPDATE ?=
 
-e2e: ## Scan every supported distribution in Docker, stock and hardened, against e2e/testdata
-	cd e2e && go test -tags e2e -count=1 -timeout 60m $(if $(E2E_RUN),-run 'TestE2E/$(E2E_RUN)-') $(if $(E2E_UPDATE),-update) .
+e2e: ## Scan every supported distribution in Docker, stock, hardened and as an image archive, against e2e/testdata
+	cd e2e && go test -tags e2e -count=1 -timeout 60m . $(if $(E2E_RUN),-distro '$(E2E_RUN)') $(if $(E2E_UPDATE),-update)
 
 clean: ## Remove build output and downloaded tools
 	rm -rf $(BINARY) dist/ $(TOOLS)

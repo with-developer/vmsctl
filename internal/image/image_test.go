@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall" //nolint:depguard // a test makes a FIFO; the package itself makes no system call
 	"testing"
@@ -475,7 +476,7 @@ type panicContext struct {
 
 func (c panicContext) Err() error { panic(c.said) }
 
-// What a panic says can hold a value of the image: the error of the loader does not have it.
+// What a panic says can hold a value of the image: the error of the loader does not have it, only where it was.
 func TestPanicSaysNothingOfTheImage(t *testing.T) {
 	const secret = "s3cret-of-the-image"
 	raw := dockerArchive(t, nil, layerTar(t, ent{name: "etc/"}, ent{name: "etc/a", body: "x"}))
@@ -491,8 +492,8 @@ func TestPanicSaysNothingOfTheImage(t *testing.T) {
 				if img != nil || err == nil {
 					t.Fatalf("Load = %v, %v; want only an error", img, err)
 				}
-				if err.Error() != panicked {
-					t.Errorf("err = %q, want %q", err, panicked)
+				if !regexp.MustCompile(`^` + regexp.QuoteMeta(panicked) + ` \(at image\.panicContext\.Err image_test\.go:\d+, image\.[^ ]+ \w+\.go:\d+`).MatchString(err.Error()) {
+					t.Errorf("err = %q, want %q and where the panic was", err, panicked)
 				}
 				if all := fmt.Sprintf("%v %+v %#v", err, err, err); strings.Contains(all, secret) || errors.Unwrap(err) != nil {
 					t.Errorf("the error has what the panic said: %s", all)
@@ -529,7 +530,7 @@ func FuzzLoad(f *testing.F) {
 		defer cancel()
 		start := time.Now()
 		img, err := Load(ctx, p)
-		if err != nil && err.Error() == panicked {
+		if err != nil && strings.HasPrefix(err.Error(), panicked) {
 			t.Fatal("the loader panicked") // Load recovers from it, so the fuzzer would not see it
 		}
 		if err == nil && img.FS == nil {

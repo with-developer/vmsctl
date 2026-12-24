@@ -23,6 +23,12 @@ var (
 		"/etc/docker/key.json", "/etc/openvpn/*pass*", "/etc/openvpn/auth*",
 		"/etc/ssl/private/*/*", "/etc/letsencrypt/archive/*/*", "/etc/letsencrypt/live/*/*",
 		"/etc/wireguard/*", "/etc/ipsec.secrets", "/etc/ipsec.d/private/*", "/etc/ppp/*-secrets",
+		"/etc/ssmtp/ssmtp.conf", "/etc/msmtprc", "/etc/exim4/passwd.client", "/etc/mail/authinfo*", "/etc/fetchmailrc",
+		"/etc/nslcd.conf", "/etc/pam_ldap.conf", "/etc/libnss-ldap.conf", "/etc/pam_radius_auth.conf", "/etc/rsyncd.secrets",
+		"/etc/chrony.keys", "/etc/chrony/chrony.keys", "/etc/ntp.keys", "/etc/ntp/keys", "/etc/iscsi/iscsid.conf",
+		"/etc/iscsi/nodes/*/*", "/etc/iscsi/nodes/*/*/*", "/var/lib/iscsi/nodes/*/*", "/var/lib/iscsi/nodes/*/*/*",
+		"/etc/apt/auth.conf", "/etc/apt/auth.conf.d/*", "/etc/pgbouncer/userlist.txt", "/etc/ceph/*.keyring",
+		"/etc/rancher/*/*.yaml", "/etc/rancher/*/config.yaml.d/*", "/etc/rancher/node/password",
 		"/etc/mysql/debian.cnf", "/etc/kubernetes/*.conf", "/etc/kubernetes/pki/*", "/etc/kubernetes/pki/*/*",
 		// BIND: TSIG keys (hostfs.ReadBindConfig).
 		"/etc/bind/named.conf*", "/etc/bind/*.key", "/etc/bind/rndc.*", "/etc/rndc.*", "/var/named/chroot/etc/*", "/var/named/chroot/etc/*/*", "/var/named/*.key", "/etc/named.conf", "/etc/named.conf.*", "/etc/named/*.conf", "/etc/named/*.key", "/etc/named.*.key",
@@ -43,12 +49,17 @@ var (
 	deniedNames = []string{
 		"shadow", "shadow-", "gshadow", "gshadow-", "opasswd",
 		".*_history", ".my.cnf", ".pgpass", ".netrc", ".git-credentials", ".vault-token",
-		"*.keytab", "*.key", "*.p12", "*.pfx", "*privkey*.pem",
+		".mylogin.cnf", ".smbcredentials", ".htpasswd", ".msmtprc", ".fetchmailrc", ".npmrc", ".pypirc", ".s3cfg", ".boto",
+		"*.keytab", "*.key", "*.p12", "*.pfx", "*.jks", "*.ppk", "*.kdbx", "*privkey*.pem",
 	}
 	// Directory names whose files are denied, wherever the directory is.
-	deniedDirs = []string{".ssh", ".gnupg"}
-	// "<dir>/<file>" pairs denied wherever they appear.
-	deniedPairs = []string{".docker/config.json", ".aws/credentials", ".kube/config", "gh/hosts.yml"}
+	deniedDirs = []string{".ssh", ".gnupg", "legacy_credentials"}
+	// "<dir>/<file>" pairs (path.Match syntax) denied wherever they appear.
+	deniedPairs = []string{
+		".docker/config.json", "containers/auth.json", ".aws/credentials", ".kube/config", "gh/hosts.yml",
+		".azure/*.json", "gcloud/*.db", "gcloud/*credentials.json", ".cargo/credentials*", "rclone/rclone.conf",
+		"msmtp/config", ".terraform.d/credentials*.json",
+	}
 )
 
 // identityPaths are stat'ed when a host is opened; ReadFile refuses any file
@@ -58,11 +69,31 @@ var identityPaths = []string{
 	"/etc/shadow", "/etc/shadow-", "/etc/gshadow", "/etc/gshadow-", "/etc/security/opasswd",
 }
 
-// denied reports whether the contents of the file at name must not be read.
-func denied(name string) bool {
-	if snmpOwnFile(name) {
-		return true
+// secret says why a file is on the denylist.
+type secret uint8
+
+const (
+	// snmpSecret is a configuration file of net-snmp, which only its parser reads (ReadSNMPConfig).
+	snmpSecret secret = 1 << iota
+	// otherSecret is any other file of the denylist.
+	otherSecret
+
+	anySecret = snmpSecret | otherSecret
+)
+
+// secretKind returns why the contents of the file at name must not be read, 0 when they may.
+func secretKind(name string) (kind secret) {
+	if snmpFile(name) {
+		kind |= snmpSecret
 	}
+	if denied(name) {
+		kind |= otherSecret
+	}
+	return kind
+}
+
+// denied reports whether the file at name is on the lists above.
+func denied(name string) bool {
 	for _, p := range deniedPaths {
 		if ok, _ := path.Match(p, name); ok {
 			return true
@@ -89,7 +120,7 @@ func denied(name string) bool {
 	}
 	pair := path.Base(path.Dir(name)) + "/" + base
 	for _, p := range deniedPairs {
-		if pair == p {
+		if ok, _ := path.Match(p, pair); ok {
 			return true
 		}
 	}

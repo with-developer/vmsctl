@@ -120,31 +120,38 @@ HTTP is only allowed on a loopback address, or behind a TLS proxy with --behind-
 			out := cmd.OutOrStdout()
 			// The prune loop and the notifier use the store: they end, and are waited for, before it is
 			// closed and before the command returns, also when Serve fails before the context ends.
-			ctx, stop := context.WithCancel(cmd.Context())
+			ctx, stop := context.WithCancelCause(cmd.Context())
 			var background sync.WaitGroup
 			defer func() {
-				stop()
+				stop(nil)
 				background.Wait()
 			}()
+			bg := server.Background{Logger: logger, Lost: stop}
 			if retention > 0 {
-				background.Go(func() { pruneLoop(ctx, store, retention, logger) })
+				background.Go(func() { pruneLoop(ctx, store, retention, logger, bg) })
 			}
 			background.Go(func() {
-				if err := store.ReadTrendScans(ctx); err != nil && ctx.Err() == nil {
-					logger.Warn("reading the scans of the trend: the first trend will take longer", "error", err)
-				}
+				bg.Run("trend", func() {
+					if err := store.ReadTrendScans(ctx); err != nil && ctx.Err() == nil {
+						logger.Warn("reading the scans of the trend: the first trend will take longer", "error", err)
+					}
+				})
 			})
 			if hook != nil {
-				n := &server.Notifier{Store: store, Hook: hook, StaleAfter: staleAfter, Lang: lang, PublicURL: publicURL, Logger: logger}
+				n := &server.Notifier{Store: store, Hook: hook, StaleAfter: staleAfter, Lang: lang, PublicURL: publicURL, Logger: logger, Lost: stop}
 				background.Go(func() { n.Run(ctx, 30*time.Second) })
 			}
-			return srv.Serve(ctx, lc, func(addr, pin string) {
+			err = srv.Serve(ctx, lc, func(addr, pin string) {
 				if pin != "" {
 					fmt.Fprintf(out, "listening on https://%s\ncertificate pin: %s\n", addr, pin)
 				} else {
 					fmt.Fprintf(out, "listening on http://%s\n", addr)
 				}
 			})
+			if cause := context.Cause(ctx); errors.Is(cause, server.ErrDatabaseLost) {
+				return cause // an error, so that a service manager starts the server again
+			}
+			return err
 		},
 	}
 	fl := cmd.Flags()
@@ -428,15 +435,17 @@ other built-in profiles), so the dashboard has something to show. The data lives
 }
 
 // pruneLoop applies the retention once a day while the server runs.
-func pruneLoop(ctx context.Context, store *server.Store, retention time.Duration, logger *slog.Logger) {
+func pruneLoop(ctx context.Context, store *server.Store, retention time.Duration, logger *slog.Logger, bg server.Background) {
 	for {
-		n, err := store.Prune(ctx, retention)
-		if n > 0 { // also when the prune stopped half way: what it deleted is gone
-			logger.Info("pruned old scans", "scans", n)
-		}
-		if err != nil && ctx.Err() == nil { // not the shutdown cutting a prune short
-			logger.Error("prune", "error", err)
-		}
+		bg.Run("prune", func() {
+			n, err := store.Prune(ctx, retention)
+			if n > 0 { // also when the prune stopped half way: what it deleted is gone
+				logger.Info("pruned old scans", "scans", n)
+			}
+			if err != nil && ctx.Err() == nil { // not the shutdown cutting a prune short
+				logger.Error("prune", "error", err)
+			}
+		})
 		select {
 		case <-ctx.Done():
 			return

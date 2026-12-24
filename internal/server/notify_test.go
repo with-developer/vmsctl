@@ -1,16 +1,20 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -270,5 +274,70 @@ func TestEventLink(t *testing.T) {
 	(&Notifier{}).setText(&plain, hostPage(kindHost, plain.Host), "text")
 	if plain.URL != "" || plain.Text != "text" {
 		t.Errorf("without a public URL: %+v", plain)
+	}
+}
+
+// panicTransport panics, with the URL and the body it was to send, for the requests that on picks, and passes the others on.
+type panicTransport struct{ on func(body string) bool }
+
+func (p panicTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		return nil, err
+	}
+	if p.on(string(body)) {
+		panic(r.URL.String() + string(body))
+	}
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+// A panic in a tick does not end the server: it is logged with its place, not with what it said, the database can be used, and the event is
+// sent by a later tick. What was sent before it is not sent again.
+func TestNotifierGoesOnAfterAPanic(t *testing.T) {
+	sink := &hookSink{}
+	ts := httptest.NewServer(sink)
+	defer ts.Close()
+	f := newAPIFixture(t)
+	ingest := token(t, f.store, ScopeIngest, "")
+	for _, name := range []string{"web-01-old.json", "web-01.json"} { // web-02 gets worse too, after web-01
+		if code, out := post(t, f.srv, ingest, bytes.ReplaceAll(fixture(t, name), []byte("web-01"), []byte("web-02"))); code != http.StatusCreated {
+			t.Fatalf("%s: %d %v", name, code, out)
+		}
+		f.clock = f.clock.Add(time.Hour)
+	}
+	var panics atomic.Int32
+	hook := &Webhook{URL: ts.URL + "/s3cret", Client: &http.Client{Transport: panicTransport{func(body string) bool {
+		return strings.Contains(body, "web-02") && panics.Add(1) <= 5
+	}}}}
+	var logs bytes.Buffer
+	n := &Notifier{Store: f.store, Hook: hook, Logger: slog.New(slog.NewTextHandler(&logs, nil)), Lost: func(err error) { t.Error(err) }}
+	if err := f.store.setState(t.Context(), "scan-cursor", cursor("", 0)); err != nil { // everything is new
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		n.Run(ctx, time.Millisecond)
+	}()
+	var sent []string
+	for deadline := time.Now().Add(30 * time.Second); !slices.Contains(sent, "regression web-02") && time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+		for _, ev := range sink.take() {
+			sent = append(sent, ev.Event+" "+ev.Host)
+		}
+	}
+	cancel()
+	<-done
+	if want := []string{"regression web-01", "regression web-02"}; !slices.Equal(sent, want) {
+		t.Errorf("sent %q, want %q", sent, want)
+	}
+	log := logs.String()
+	if n := strings.Count(log, `level=ERROR msg="background work panicked: this is a bug of vmsctl, please report it" work=webhook at="server.panicTransport.RoundTrip`); n != 5 ||
+		!strings.Contains(log, "server.(*Webhook).Send notify.go:") {
+		t.Errorf("the log says %d times where the panic was, want 5: %s", n, log)
+	}
+	if strings.Contains(log, "s3cret") || strings.Contains(log, "web-0") {
+		t.Errorf("the log has what the panic said: %s", log)
 	}
 }

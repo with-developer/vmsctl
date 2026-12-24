@@ -114,7 +114,7 @@ kernel.randomize_va_space = 2
 kernel.randomize_va_space = 1
 `)) {
 		if l.wildcard {
-			if l.key != "net.ipv4.conf.all.accept_source_route" || l.at != "/f:8" {
+			if l.key != "net.ipv4.conf.all.accept_source_route" && l.key != "net.ipv4.conf.default.accept_source_route" || l.at != "/f:8" {
 				t.Errorf("the wildcard covers %+v", l)
 			}
 			continue
@@ -122,11 +122,12 @@ kernel.randomize_va_space = 1
 		got[l.key] = l
 	}
 	want := map[string]string{
-		"kernel.kptr_restrict":               "2",
-		"net.ipv4.tcp_syncookies":            "1",
-		"kernel.dmesg_restrict":              "1",
-		"net.ipv4.conf.all.accept_redirects": "0 # not a comment of its own",
-		"kernel.randomize_va_space":          "1",
+		"kernel.kptr_restrict":                        "2",
+		"net.ipv4.tcp_syncookies":                     "1",
+		"kernel.dmesg_restrict":                       "1",
+		"net.ipv4.conf.all.accept_redirects":          "0 # not a comment of its own",
+		"kernel.randomize_va_space":                   "1",
+		interfaceKey(anyInterface, acceptSourceRoute): "0",
 	}
 	if len(got) != len(want) {
 		t.Errorf("got %v", got)
@@ -371,7 +372,7 @@ func TestSysctlHiddenFiles(t *testing.T) {
 			// With the hidden files one is set and the other is in doubt; without them neither is set.
 			name:    "a hidden wildcard after a value of another hidden file",
 			files:   map[string]string{"/etc/sysctl.d/.10-a.conf": "net.ipv4.conf.all.log_martians = 1\n", "/etc/sysctl.d/.20-b.conf": "net.ipv4.conf.*.log_martians = 0\n"},
-			unknown: []string{"params.net.ipv4.conf.all.log_martians", "params.net.ipv4.conf.default.log_martians"},
+			unknown: []string{"params.net.ipv4.conf.all.log_martians", "params.net.ipv4.conf.default.log_martians", "interfaces_not_logging_martians"},
 			want:    map[string]string{"net.ipv4.conf.all.log_martians": "", "net.ipv4.conf.default.log_martians": ""},
 		},
 		{
@@ -384,7 +385,7 @@ func TestSysctlHiddenFiles(t *testing.T) {
 		{
 			name:    "a hidden file takes a value out",
 			files:   map[string]string{"/etc/sysctl.d/+10-a.conf": "net.ipv4.conf.all.log_martians = 1\n", "/etc/sysctl.d/.20-b.conf": "-kernel.kptr_restrict\n", "/etc/sysctl.d/.30-c.conf": "-net.ipv4.conf.all.log_martians\n"},
-			unknown: []string{"params.net.ipv4.conf.all.log_martians"}, // kptr_restrict is set again after its exclusion
+			unknown: []string{"params.net.ipv4.conf.all.log_martians", "interfaces_not_logging_martians"}, // kptr_restrict is set again after its exclusion
 			want:    map[string]string{"net.ipv4.conf.all.log_martians": "", "kernel.kptr_restrict": "1"},
 		},
 	}
@@ -491,12 +492,14 @@ func TestSysctlWildcardLeavesChecksUndecided(t *testing.T) {
 		}
 	}
 
-	// Set by its own line, or excluded, so that the kernel's default stays.
+	// Set by its own line, or excluded.
 	for content, want := range map[string]engine.Status{
 		"net.ipv4.conf.all.log_martians = 1\nnet.ipv4.conf.*.log_martians = 0\n": engine.StatusPass,
-		"net.ipv4.conf.*.log_martians = 1\nnet.ipv4.conf.all.log_martians = 0\n": engine.StatusFail,
-		"net.ipv4.conf.*.log_martians = 1\n-net.ipv4.conf.all.log_martians\n":    engine.StatusFail,
-		"net.ipv4.conf.all.log_martians = 1\n-net.ipv4.conf.all.log_martians\n":  engine.StatusError,
+		// The wildcard sets it for the interfaces, where the tool applies wildcards.
+		"net.ipv4.conf.*.log_martians = 1\nnet.ipv4.conf.all.log_martians = 0\n":                                   engine.StatusError,
+		"net.ipv4.conf.*.log_martians = 1\n-net.ipv4.conf.all.log_martians\n":                                      engine.StatusError,
+		"net.ipv4.conf.*.log_martians = 0\n-net.ipv4.conf.all.log_martians\n-net.ipv4.conf.default.log_martians\n": engine.StatusFail,
+		"net.ipv4.conf.all.log_martians = 1\n-net.ipv4.conf.all.log_martians\n":                                    engine.StatusError,
 	} {
 		if got := scan(content)["sysctl.log-martians"]; got.Status != want {
 			t.Errorf("%q: %s (%q), want %s", content, got.Status, got.Reason, want)
@@ -700,10 +703,15 @@ func TestSysctlConf(t *testing.T) {
 	}
 }
 
-// As installed, no supported distribution has a parameter that depends on /etc/sysctl.conf.
+// As installed, no supported distribution has a parameter that depends on /etc/sysctl.conf. Those that turn rp_filter on with
+// "default" and a wildcard do not say what the interfaces have.
 func TestSysctlConfOfRealDistributions(t *testing.T) {
 	for _, name := range []string{"sysctl-ubuntu-24.04", "sysctl-debian-13", "sysctl-rocky-9", "sysctl-centos-7", "sysctl-amazonlinux-2023"} {
-		if got := sysctlFacts(t, fixtureFS(t, name)); !got.Complete || len(got.Unknown) != 0 || len(got.Skipped) != 0 {
+		var unknown []string
+		if name == "sysctl-debian-13" || name == "sysctl-rocky-9" {
+			unknown = []string{"interfaces_without_rp_filter"}
+		}
+		if got := sysctlFacts(t, fixtureFS(t, name)); !got.Complete || !slices.Equal(got.Unknown, unknown) || strings.Contains(strings.Join(got.Skipped, " "), sysctlConf) {
 			t.Errorf("%s: complete %v, unknown %v, skipped %q", name, got.Complete, got.Unknown, got.Skipped)
 		}
 	}

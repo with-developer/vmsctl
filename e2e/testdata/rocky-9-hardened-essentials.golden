@@ -1,16 +1,20 @@
 os: Rocky Linux 9.8 (Blue Onyx) (id rocky, version 9.8, family rhel, supported true)
-profile essentials revision 8: MANUAL 2 PASS 24 (and 3 controls of the kernel of the host) (and 3 controls of the firewall, updates and access control of a host)
+profile essentials revision 9: MANUAL 2 PASS 24 (and 3 controls of the kernel of the host) (and 3 controls of the firewall, updates and access control of a host)
 
 ES-01 PASS
   ssh.permit-root-login PASS
     - "no" (explicit); expected one of [no]  [/etc/ssh/sshd_config:12]
   ssh.match-permit-root-login PASS
+  ssh.review-other-server NOT_APPLICABLE: applies is false: other_ssh.servers.size() > 0
+    - other_ssh.servers = []
 
 ES-02 PASS
   ssh.password-authentication PASS
     - sshd.config.challengeresponseauthentication: not set
     - sshd.config.kbdinteractiveauthentication = "no" (explicit)  [/etc/ssh/sshd_config:2]
     - sshd.config.passwordauthentication = "no" (explicit)  [/etc/ssh/sshd_config:1]
+  ssh.review-other-server NOT_APPLICABLE: applies is false: other_ssh.servers.size() > 0
+    - other_ssh.servers = []
 
 ES-03 PASS
   ssh.permit-empty-passwords PASS
@@ -21,6 +25,8 @@ ES-03 PASS
     - "no" (default); expected one of [no]  [sshd -T (default)]
   ssh.permit-user-environment PASS
     - "no" (default); expected one of [no]  [sshd -T (default)]
+  ssh.review-other-server NOT_APPLICABLE: applies is false: other_ssh.servers.size() > 0
+    - other_ssh.servers = []
 
 ES-04 PASS
   ssh.max-auth-tries PASS
@@ -29,6 +35,8 @@ ES-04 PASS
     - "60" (explicit); expected 1–60  [/etc/ssh/sshd_config:5]
   ssh.x11-forwarding PASS
     - "no" (explicit); expected one of [no]  [/etc/ssh/sshd_config:6]
+  ssh.review-other-server NOT_APPLICABLE: applies is false: other_ssh.servers.size() > 0
+    - other_ssh.servers = []
 
 ES-05 PASS
   ssh.match-hardening PASS
@@ -221,15 +229,21 @@ ES-28 PASS
     - sshd.config.ciphers = "aes256-ctr,aes192-ctr,aes128-ctr" (explicit)  [/etc/ssh/sshd_config:9]
     - sshd.config.kexalgorithms = "curve25519-sha256@libssh.org,diffie-hellman-group-exchange-sha256" (explicit)  [/etc/ssh/sshd_config:11]
     - sshd.config.macs = "hmac-sha2-512,hmac-sha2-256" (explicit)  [/etc/ssh/sshd_config:10]
+  ssh.review-other-server NOT_APPLICABLE: applies is false: other_ssh.servers.size() > 0
+    - other_ssh.servers = []
 
 ES-29 PASS
   ssh.log-level PASS
     - sshd.config.loglevel = "INFO" (default)  [sshd -T (default)]
+  ssh.review-other-server NOT_APPLICABLE: applies is false: other_ssh.servers.size() > 0
+    - other_ssh.servers = []
 
 ES-30 PASS
   ssh.client-alive PASS
     - sshd.config.clientalivecountmax = "3" (explicit)  [/etc/ssh/sshd_config:8]
     - sshd.config.clientaliveinterval = "300" (explicit)  [/etc/ssh/sshd_config:7]
+  ssh.review-other-server NOT_APPLICABLE: applies is false: other_ssh.servers.size() > 0
+    - other_ssh.servers = []
 
 ES-31 (the kernel of the host)
   sysctl.log-martians
