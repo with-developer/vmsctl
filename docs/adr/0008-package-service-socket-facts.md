@@ -1,6 +1,6 @@
 # 0008. Package, service and socket facts
 
-- Status: Accepted; amended below (apk and several package databases, start options, listening services, OpenRC, what init starts itself, removed packages)
+- Status: Accepted; amended below (apk and several package databases, start options, listening services, OpenRC, what init starts itself, removed packages, servers of scripts with another name)
 - Date: 2026-11-03
 
 ## Context
@@ -356,3 +356,32 @@ Counted on purpose, although no guest could read files: a user share whose direc
 `usershare prefix deny list` refuses, or whose name a share of smb.conf has; a share without a path; and a share of a printer. Not seen: a value that Samba does not take
 in a parameter that has nothing to do with guests. A smbd that runs then keeps a guest share that a later line closes. Nor a second smbd that `/etc/rc.local` or a user
 starts, when it has the same ports on another address, and when the target is an image or a root directory, or vmsctl does not run as root.
+
+## Amendment: servers that a script of another name starts (2026-12-25, issue #651)
+
+sshd, snmpd, vsftpd, named and smbd were found in an init script with another name only when the script had their full path as it is. With
+`DAEMON=$PREFIX/sbin/smbd`, `prog=smbd`, a loop over names, or a function that is given the name, the checks of that server passed or did not
+apply. What a script that a unit, OpenRC or init runs starts was not looked at. We ran each form with the smbd of Debian 12.
+
+- The reader of issue #608 follows the script, and is told now which of these servers it runs: as the program of a command, as what
+  `start-stop-daemon` and the like start, or by its full path in the arguments of another program. A function of the script is followed again with its
+  arguments when these can name a server. A command that only tests something (`sshd -t`, `named -v`, by the same reader of options as for a unit) starts none.
+- **Only which server it is counts, not its options**, also when they are plain to see. A shell can put them together in any way, so the
+  configuration is not known, and the checks `ERROR`. The packaged scripts, known by their checksums, are as before. For sshd the options file of
+  Debian's and Red Hat's script counts only for a script with their name that starts the usual program: `/etc/init.d/sshd` with
+  `SSHD=/opt/ssh/sbin/sshd` passed by `/etc/ssh/sshd_config`.
+- **A program that is not known counts as a server only with a sign of it**: the rest of its name fits (`$DIR/smb$X`), and a variable,
+  a list or the name of the init script (as a whole word) has the name of the server. Most scripts run something that is not known, and no check would say anything otherwise. The name in a message
+  (`"a file named x"`), a comment, an option such as `--chuid named`, or after `service` and the like is none.
+- A text that is not read to its end (it takes too long) counts when it has the name of the server anywhere but in a message. What follows a quote
+  without an end is read from the next line on.
+- When a script, or a file with the program that a script reads, cannot be read, nothing is known of any of these servers. Root reads every file.
+- `services.started` has the server with the script or unit, so that the checks of a server apply. For snmpd and vsftpd, whose checks have no other
+  fact that says so, it is partial when one of them may be started.
+- `su --command=X`, `-cX` and `-lc X` are followed as `su -c X`, the program of `start-stop-daemon --exec` as any other, and
+  `command` with `command_args` of an OpenRC script too. This counts for all servers that a check wants off.
+
+We read the 1842 init scripts of Debian 12 and CentOS 6 and 7 with EPEL, the 778 scripts of OpenRC of Alpine 3.22, and 1854 units of Debian 12 and CentOS 7: a server is
+seen in the scripts and units that start it, and in no other one.
+
+Not seen: a script in another language, a program that a helper outside the script's text names, and a server that a script only names in a file which a compiled program reads.

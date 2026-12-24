@@ -233,8 +233,6 @@ var sambaDaemon = daemon[sambaOptions]{
 	name: "smbd", what: "smbd", services: []string{"smbd", "smb", "samba", "samba-ad-dc"}, builds: []string{"samba"},
 	programs: []string{"/usr/sbin/smbd", "/usr/sbin/samba", "/usr/local/sbin/smbd", "/usr/local/samba/sbin/smbd"},
 	parse:    parseSambaOptions, script: sambaScriptArgs,
-	// Without a path, "samba" can also be the name of a user.
-	seems: func(fsys hostfs.FS, c startCommand) bool { return runsProgram(fsys, c, "samba") },
 }
 
 // sambaOptions are the options of smbd that decide its configuration.

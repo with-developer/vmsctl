@@ -55,6 +55,8 @@ type daemonStarts[O any] struct {
 	// found is true when something starts a server, even one whose
 	// configuration is not known.
 	found bool
+	// listens is true when that is only one that listens.
+	listens bool
 	// problems say that a server's configuration is not known, or that there
 	// may be a server that was not seen.
 	problems []string
@@ -67,6 +69,8 @@ type daemonStarts[O any] struct {
 	// openrc are the services of OpenRC, initLines the lines of /etc/inittab.
 	openrc    map[string]openrcService
 	initLines []inittabLine
+	// runs are the daemons that init scripts and the lines of the inittab run, see serviceReader.daemonRuns.
+	runs map[string]*daemonRuns
 }
 
 func (s *daemonStarts[O]) masked(unit string) bool {
@@ -83,7 +87,7 @@ func (s *daemonStarts[O]) masked(unit string) bool {
 // One that listens on its port is found, with a problem that says so.
 func (d *daemon[O]) starts(ctx context.Context, h *hostfs.Host) *daemonStarts[O] {
 	services, r, err := readServices(ctx, h)
-	out := &daemonStarts[O]{services: services, units: r.unitFiles, openrc: r.openrc, initLines: r.initLines, unread: slices.Clone(r.skipped)}
+	out := &daemonStarts[O]{services: services, units: r.unitFiles, openrc: r.openrc, initLines: r.initLines, runs: r.daemonRuns, unread: slices.Clone(r.skipped)}
 	if err != nil {
 		out.unread = append(out.unread, err.Error())
 	}
@@ -115,9 +119,9 @@ func (d *daemon[O]) starts(ctx context.Context, h *hostfs.Host) *daemonStarts[O]
 			}
 			seen[script] = true
 			text, _ := h.FS.ReadFile(script)
-			if slices.Contains(d.services, st.Service) || d.namedIn(h.FS, text) {
+			if of := r.daemonRuns[script]; slices.Contains(d.services, st.Service) || d.namedIn(h.FS, text) || of.starts(d.name) {
 				out.found = true
-				s, problem := d.ofScript(h.FS, script)
+				s, problem := d.ofScript(h.FS, script, of)
 				if problem != "" {
 					out.problems = append(out.problems, problem)
 					continue
@@ -126,6 +130,8 @@ func (d *daemon[O]) starts(ctx context.Context, h *hostfs.Host) *daemonStarts[O]
 					s.scriptUnit = st.Service + ".service"
 				}
 				out.servers = append(out.servers, s)
+			} else if of.unknown() {
+				out.problems = append(out.problems, "whether the init script "+script+" starts "+d.name+" is not known")
 			}
 		case "openrc":
 			if seen[st.Name] {
@@ -155,7 +161,7 @@ func (d *daemon[O]) starts(ctx context.Context, h *hostfs.Host) *daemonStarts[O]
 	}
 	// Not those of services.Started: it has no line for a program that is not known.
 	for _, l := range r.initLines {
-		started, runs, problem := d.ofInittab(h.FS, l.command(out.units))
+		started, runs, problem := d.ofInittab(h.FS, l.command(out.units), r.daemonRuns[l.source])
 		out.servers, out.found = append(out.servers, started...), out.found || runs
 		if problem != "" {
 			out.problems = append(out.problems, problem)
@@ -164,7 +170,7 @@ func (d *daemon[O]) starts(ctx context.Context, h *hostfs.Host) *daemonStarts[O]
 	if by := slices.IndexFunc(services.Started, func(st StartedService) bool {
 		return st.Kind == "listening" && (slices.Contains(d.services, st.Service) || d.program(h.FS, st.Program) != "")
 	}); by >= 0 && !out.found {
-		out.found = true
+		out.found, out.listens = true, true
 		out.problems = append(out.problems, fmt.Sprintf("an %s listens (%s) but no unit, init script or inetd starts it, so its options are not known", d.what, services.Started[by].Name))
 	}
 	slices.Sort(out.problems)
@@ -225,11 +231,16 @@ func (d *daemon[O]) ofUnit(units *unitFiles, unit string) (servers []daemonStart
 	settings := units.load(unit)
 	problems = slices.Clone(settings.problems)
 	named := false // some command starts a server, or may
-	for _, c := range units.commands(unit) {
+	runsOf := units.runsOf(unit)
+	for i, c := range units.commands(unit) {
+		var of *daemonRuns
+		if i < len(runsOf) {
+			of = runsOf[i]
+		}
 		if dir, base := path.Split(c.program); path.Base(dir) == "init.d" && slices.Contains(d.services, base) {
 			// The unit that systemd-sysv-generator writes for an init script.
 			named, runs = true, true
-			s, problem := d.ofScript(units.fsys, c.program)
+			s, problem := d.ofScript(units.fsys, c.program, of)
 			if problem != "" {
 				problems = append(problems, problem)
 				continue
@@ -244,9 +255,14 @@ func (d *daemon[O]) ofUnit(units *unitFiles, unit string) (servers []daemonStart
 			case d.seems != nil && d.seems(units.fsys, c):
 				named, runs = true, true
 				problems = append(problems, fmt.Sprintf("%s starts %s, which may be an %s (%s)", unit, c.program, d.what, c.source))
-			case d.mentionedIn(units.fsys, c):
+			case d.mentionedIn(units.fsys, c) || of.runs(d.name):
 				named, runs = true, true
 				problems = append(problems, fmt.Sprintf("%s starts %s through another program (%s), so its options are not known", unit, d.name, c.source))
+			case of.mayRun(d.name):
+				named, runs = true, true
+				problems = append(problems, fmt.Sprintf("%s runs a program that is not known and may be %s (%s)", unit, d.name, c.source))
+			case of.unknown():
+				problems = append(problems, fmt.Sprintf("whether %s starts %s is not known (%s)", unit, d.name, c.source))
 			}
 			continue
 		}
@@ -319,12 +335,18 @@ func (d *daemon[O]) startedAs(fsys hostfs.FS, name string) bool {
 	return slices.Contains([]string{"sbin", "bin", "libexec"}, path.Base(path.Dir(name)))
 }
 
-// ofScript returns the server that an init script starts.
-func (d *daemon[O]) ofScript(fsys hostfs.FS, script string) (daemonStart[O], string) {
+// ofScript returns the server that an init script starts. of is what is known of what the script runs.
+func (d *daemon[O]) ofScript(fsys hostfs.FS, script string, of *daemonRuns) (daemonStart[O], string) {
 	s := daemonStart[O]{name: path.Base(script) + " (init script)", program: d.programs[0], argv0: d.programs[0]}
+	program, several := of.program(d.name)
+	if program != "" {
+		s.program, s.argv0 = program, program
+	}
 	var args []commandArg
 	unknown := ""
-	if text, err := fsys.ReadFile(script); err != nil {
+	if several {
+		unknown = "it has several programs"
+	} else if text, err := fsys.ReadFile(script); err != nil {
 		unknown = err.Error()
 	} else {
 		args, unknown = d.script(fsys, script, text)

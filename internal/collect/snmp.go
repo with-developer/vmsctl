@@ -64,10 +64,12 @@ func (snmpCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts,
 	agents := usual[:1] // nothing starts an agent: the files say how it would be configured
 	var problems []string
 	hidden := false // there is an agent whose configuration is not known
+	unseen := false // nothing is known of the configuration of those that are started
 	if started := snmpdDaemon.starts(ctx, h); started.found || installed(h.FS, append([]string{"/etc/snmp", "/usr/share/snmp"}, snmpdDaemon.programs...)) {
 		problems = started.problems
 		if hidden = len(problems) > 0; started.found {
 			agents = nil
+			unseen = hidden && len(started.servers) == 0 && !started.listens
 		}
 		for _, s := range started.servers {
 			agent, problem := s.options.agent(started.units, s.unit)
@@ -114,7 +116,7 @@ func (snmpCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts,
 		if hidden && !s.Present {
 			// Whether an agent has a configuration is then said by the usual files.
 			cfg, err := hostfs.ReadSNMPConfig(h.FS, agent)
-			s.Present = err != nil || cfg.Present
+			s.Present = err != nil || cfg.Present || unseen
 		}
 	}
 	f := engine.Facts{Value: s, Complete: true}
@@ -180,7 +182,7 @@ func installed(fsys hostfs.FS, paths []string) bool {
 
 // snmpdDaemon is the agent of net-snmp.
 var snmpdDaemon = daemon[snmpdOptions]{
-	name: "snmpd", what: "SNMP agent", services: []string{"snmpd"}, programs: []string{"/usr/sbin/snmpd", "/usr/local/sbin/snmpd"},
+	name: snmpdName, what: "SNMP agent", services: []string{"snmpd"}, programs: []string{"/usr/sbin/snmpd", "/usr/local/sbin/snmpd"},
 	parse: parseSNMPDOptions, script: snmpdScriptArgs,
 }
 

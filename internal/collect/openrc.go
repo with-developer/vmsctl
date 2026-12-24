@@ -304,17 +304,25 @@ func (r *serviceReader) openrcPrograms(name string, service openrcService) (prog
 	case hostfs.IsMissing(err):
 		return unknown, "" // of a service that runs
 	case err != nil:
+		r.daemonsOf(service.script).hides()
 		return unknown, "which program the service " + name + " starts is not known: " + err.Error()
 	case len(text) > maxScript:
+		r.daemonsOf(service.script).hides()
 		return unknown, "which program the service " + name + " starts is not known: " + service.script + " is too long"
 	}
 	vars := map[string]string{"SVCNAME": name, "RC_SVCNAME": name}
 	for k, e := range r.rcSettings(name, service.script).vars {
 		vars[k] = e.value
 	}
-	servers, _ := r.namedServers(service.script, string(text), maps.Clone(vars), "start")
+	servers, set := r.namedServers(service.script, string(text), maps.Clone(vars), "start")
 	found := scanScript(string(text), vars)
 	command := firstWord(vars["command"])
+	if command != "" { // openrc-run starts it, unless the script does
+		c := &commandReader{units: r.unitFiles, vars: map[string]string{}, lost: map[string]bool{}, dir: "/", work: maxCommandWork, daemons: r.daemonsOf(service.script), servers: servers}
+		c.env = func(string) (string, varState) { return "", varUnset }
+		c.shell(vars["command"]+" "+cmp.Or(set["command_args"], vars["command_args"]), nil, 0)
+		servers = c.servers
+	}
 	program := ""
 	switch {
 	case unwantedServer.MatchString(path.Base(command)):
@@ -617,8 +625,12 @@ func evalArgs(e envEntry) (args []commandArg, unknown string) {
 func (d *daemon[O]) ofOpenRC(r *serviceReader, st StartedService) (servers []daemonStart[O], runs bool, problem string) {
 	service := r.openrc[st.Name]
 	text, err := r.fsys.ReadFile(service.script)
-	if !slices.Contains(d.services, st.Service) && (st.Program == "" || d.program(r.fsys, st.Program) == "") && !d.namedIn(r.fsys, text) {
-		return nil, false, ""
+	of := r.daemonRuns[service.script]
+	if !slices.Contains(d.services, st.Service) && (st.Program == "" || d.program(r.fsys, st.Program) == "") && !d.namedIn(r.fsys, text) && !of.starts(d.name) {
+		if of.unknown() {
+			problem = "whether the init script " + service.script + " starts " + d.name + " is not known"
+		}
+		return nil, false, problem
 	}
 	unknown := func(why string) string {
 		return "the options that the init script " + service.script + " starts " + d.name + " with are not known (" + why + ")"
@@ -628,7 +640,7 @@ func (d *daemon[O]) ofOpenRC(r *serviceReader, st StartedService) (servers []dae
 	}
 	if first, _, _ := strings.Cut(string(text), "\n"); !strings.HasSuffix(strings.TrimSpace(first), "/openrc-run") && !strings.HasSuffix(strings.TrimSpace(first), "/runscript") {
 		// OpenRC of Debian starts the scripts of sysvinit.
-		s, problem := d.ofScript(r.fsys, service.script)
+		s, problem := d.ofScript(r.fsys, service.script, of)
 		if problem != "" {
 			return nil, true, problem
 		}

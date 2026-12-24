@@ -61,6 +61,8 @@ var runners = map[string]runner{
 	"setsid":       {},
 	"setuidgid":    {skip: 1},
 	"softlimit":    {values: "acdflmnoprst"},
+	"start_daemon": {values: "np"}, // of the LSB
+	"startproc":    {values: "gilnpstTu"},
 	"stdbuf":       {values: "ioe", long: []string{"--input", "--output", "--error"}},
 	"strace":       {values: "aeopsuEbIOPSXU"},
 	"su-exec":      {skip: 1},
@@ -84,6 +86,7 @@ var bystanders = []string{
 	"kill", "killall", "pkill", "pgrep", "pidof", "pidofproc", "killproc", "status", "checkproc",
 	"ls", "stat", "rm", "cp", "mv", "ln", "cat", "grep", "chmod", "chown", "chgrp", "touch", "mkdir", "install",
 	"setcap", "getcap", "restorecon", "chcon", "apparmor_parser", "dpkg", "dpkg-query", "rpm", "systemctl",
+	"file", "ldd", "md5sum", "sha1sum", "sha256sum", "sha512sum", "cksum", "cmp", "diff", "wc", "strings",
 }
 
 // commandWords are the words of the shell that come before a command.
@@ -128,8 +131,10 @@ type commandReader struct {
 	// in any order, or not at all.
 	depends func(words []string, branch bool)
 	every   bool
-	// watch gets each command, and no script is read, when it is set. See runsProgram.
-	watch func(words []string)
+	// daemons is told of what runs, when it is set. functions are where the ones that the script itself has begin in its text.
+	daemons   *daemonRuns
+	text      string
+	functions map[string]int
 	// unread is true after a file that the script reads was not read then.
 	unread bool
 
@@ -142,17 +147,21 @@ type commandReader struct {
 // serversOf returns the servers that the start commands of a unit run which a
 // check wants off. of is the command that runs each. unknown are the lines of
 // commands whose program is not known.
+//
+// It keeps which daemons each command runs, for runsOf.
 func (u *unitFiles) serversOf(unit string) (servers []string, of []int, unknown []string) {
 	s, unit := u.load(unit), u.canonical(unit)
+	runs := make([]*daemonRuns, 0, len(s.pre)+len(s.exec)+len(s.post))
+	defer func() { u.daemonRuns[unit] = runs }()
 	dir, known := expandSpecifiers(cmp.Or(s.dir, "/"), unit)
 	if !known || !path.IsAbs(dir) { // ~ is the home of the user
 		dir = ""
 	}
 	for i, c := range slices.Concat(s.pre, s.exec, s.post) {
-		if c.invalid {
+		if runs = append(runs, newDaemonRuns(u)); c.invalid {
 			continue // systemd does not run it
 		}
-		r := &commandReader{units: u, vars: map[string]string{}, lost: map[string]bool{}, dir: dir, work: maxCommandWork}
+		r := &commandReader{units: u, vars: map[string]string{}, lost: map[string]bool{}, dir: dir, work: maxCommandWork, daemons: runs[i]}
 		r.env = func(name string) (string, varState) {
 			e, state := u.variable(s, unit, name)
 			return e.value, state
@@ -174,6 +183,7 @@ func (u *unitFiles) serversOf(unit string) (servers []string, of []int, unknown 
 		switch {
 		case start.args == nil && start.problem != "" && len(c.words) > 0:
 			r.unknown = true // too long
+			r.daemons.breaks()
 		case c.shell:
 			r.shell(strings.Join(words, " "), nil, 0)
 		default:
@@ -191,26 +201,20 @@ func (u *unitFiles) serversOf(unit string) (servers []string, of []int, unknown 
 	return servers, of, unknown
 }
 
-// runsProgram reports whether a command runs a program by its name alone, through a shell or a program that runs another one.
-func runsProgram(fsys hostfs.FS, c startCommand, name string) bool {
-	found := false
-	r := &commandReader{
-		units: newUnitFiles(fsys, false), vars: map[string]string{}, lost: map[string]bool{}, work: maxCommandWork,
-		env:   func(string) (string, varState) { return "", varUnset },
-		watch: func(words []string) { found = found || words[0] == name },
+// runsOf returns which daemons each command of a unit runs, in the order of commands.
+func (u *unitFiles) runsOf(unit string) []*daemonRuns {
+	unit = u.canonical(unit)
+	if _, ok := u.daemonRuns[unit]; !ok {
+		u.serversOf(unit)
 	}
-	words := []string{c.program}
-	for _, a := range c.args {
-		words = append(words, a.text)
-	}
-	r.run(words, 0)
-	return found || r.work < 0
+	return u.daemonRuns[unit]
 }
 
 // spend counts work, and reports whether there may be more.
 func (r *commandReader) spend(n, depth int) bool {
 	if r.work -= n + 1; r.work < 0 || depth > maxCommandDepth {
 		r.unknown = true
+		r.daemons.breaks()
 		return false
 	}
 	return true
@@ -268,11 +272,24 @@ func (r *commandReader) run(words []string, depth int) {
 		r.depends(words, r.branch)
 		return
 	}
-	if r.watch != nil {
-		r.watch(words)
-	}
 	name, args := path.Base(words[0]), words[1:]
 	known, runs := runners[name]
+	stands := slices.Contains(bystanders, name) || name == "start-stop-daemon" && slices.ContainsFunc(args, func(a string) bool {
+		return slices.Contains([]string{"--stop", "-K", "--status", "-T"}, a)
+	})
+	if !stands {
+		if at, ok := r.functions[words[0]]; ok {
+			r.call(r.text[at:], words, depth)
+		} else if startsService(words[0]) {
+			defer func(d *daemonRuns) { r.daemons = d }(r.daemons)
+			r.daemons = nil // /sbin/service is a script
+		} else {
+			r.daemons.run(words)
+		}
+	}
+	if of := launched(words); of != nil && !stands {
+		r.run(of, depth+1)
+	}
 	if server := r.linked(words[0]); server != "" {
 		r.add(server)
 		return
@@ -289,13 +306,13 @@ func (r *commandReader) run(words []string, depth int) {
 		r.run(args, depth+1)
 		r.script(words[0], args, false, depth+1) // busybox.sh is none
 	case name == "command" && len(args) > 0 && strings.HasPrefix(args[0], "-") && strings.ContainsAny(args[0], "vV"):
-	case slices.Contains(bystanders, name), name == "start-stop-daemon" && slices.ContainsFunc(args, func(a string) bool {
-		return slices.Contains([]string{"--stop", "-K", "--status", "-T"}, a)
-	}):
+	case stands:
 	case name == "su", name == "runuser" && !slices.ContainsFunc(args, func(a string) bool { return a == "-u" || strings.HasPrefix(a, "--user") }):
-		if i := slices.IndexFunc(args, func(a string) bool { return a == "-c" || a == "--command" || a == "--session-command" }); i >= 0 && i+1 < len(args) {
-			r.shell(args[i+1], nil, depth+1)
-		} else {
+		commands := suCommands(args)
+		for _, c := range commands {
+			r.shell(c, nil, depth+1)
+		}
+		if len(commands) == 0 {
 			r.mentions(args)
 		}
 	case name == "ip":
@@ -312,6 +329,34 @@ func (r *commandReader) run(words []string, depth int) {
 		}
 		r.script(program, args, false, depth+1)
 	}
+}
+
+// suCommands returns the commands that su and runuser give to a shell, as getopt reads their options: "-c X", "-cX", "-lc X",
+// "--command X" and "--command=X", also with a shorter name.
+func suCommands(args []string) (commands []string) {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		value, has, is := "", false, false
+		if long, ok := strings.CutPrefix(a, "--"); ok {
+			long, value, has = strings.Cut(long, "=")
+			is = slices.ContainsFunc([]string{"command", "session-command"}, func(name string) bool {
+				return long != "" && long != "s" && strings.HasPrefix(name, long)
+			})
+		} else if at := strings.IndexAny(a, "cgGsuw"); at > 0 && a[0] == '-' { // the first option with a value
+			is, value = a[at] == 'c', a[at+1:]
+			if has = value != ""; !is && !has {
+				i++
+			}
+		}
+		if is && !has && i+1 < len(args) {
+			i++
+			value, has = args[i], true
+		}
+		if is && has {
+			commands = append(commands, value)
+		}
+	}
+	return commands
 }
 
 // linked returns the server that a program is a link to under another name, ""
@@ -434,9 +479,6 @@ func (r *commandReader) file(name string) (string, bool) {
 // something that is not known is not told: only what it names. shell is true for
 // the file that a shell is told to run.
 func (r *commandReader) script(file string, args []string, shell bool, depth int) {
-	if r.watch != nil {
-		return
-	}
 	key := ""
 	if slices.Contains(r.reading, file) {
 		// "$0 stop" in a script: what matters is the first argument, and the others can grow.
@@ -447,15 +489,21 @@ func (r *commandReader) script(file string, args []string, shell bool, depth int
 	if !r.spend(len(key), depth) || r.seen[key] {
 		return
 	}
-	text, ok := r.scriptText(file, shell)
+	text, ok, lost := r.scriptText(file, shell)
 	if !ok {
+		switch {
+		case shell && lost:
+			r.daemons.hides()
+		case shell && strings.Contains(file, notKnown):
+			r.daemons.breaks()
+		}
 		return
 	}
 	if r.seen == nil {
 		r.seen = map[string]bool{}
 	}
 	r.seen[key] = true
-	of := &commandReader{units: r.units, vars: map[string]string{}, lost: map[string]bool{}, dir: r.dir, work: r.work, servers: r.servers, seen: r.seen, reading: append(slices.Clip(r.reading), file)}
+	of := &commandReader{units: r.units, vars: map[string]string{}, lost: map[string]bool{}, dir: r.dir, work: r.work, servers: r.servers, seen: r.seen, reading: append(slices.Clip(r.reading), file), daemons: r.daemons, text: text, functions: functionsOf(text)}
 	of.env = func(name string) (string, varState) {
 		if v, ok := r.vars[name]; ok {
 			return v, varSet
@@ -470,37 +518,35 @@ func (r *commandReader) script(file string, args []string, shell bool, depth int
 	r.unknown = r.unknown || r.work < 0
 }
 
-// scriptText reads a script.
-func (r *commandReader) scriptText(file string, shell bool) (string, bool) {
-	file, ok := r.file(file)
+// scriptText reads a script. lost is true for a file that is there and cannot be read, or is too long for a script.
+func (r *commandReader) scriptText(file string, shell bool) (text string, ok, lost bool) {
+	file, ok = r.file(file)
 	if !ok {
 		r.unknown = r.unknown || shell
-		return "", false
+		return "", false, false
 	}
 	fi, err := r.units.fsys.Stat(file)
 	switch {
 	case err != nil:
-		r.unknown = r.unknown || shell && !hostfs.IsMissing(err)
-		return "", false
+		lost = !hostfs.IsMissing(err)
+		r.unknown = r.unknown || shell && lost
+		return "", false, lost
 	case !fi.IsRegular() || !shell && r.units.noScripts[file]:
-		return "", false
+		return "", false, false
 	case fi.Size > maxScript:
 		r.unknown = r.unknown || shell // or else it is no script
-		return "", false
+		return "", false, true
 	}
 	data, err := r.units.fsys.ReadFile(file)
 	if err != nil {
 		r.unknown = r.unknown || shell
-		return "", false
+		return "", false, true
 	}
 	if !shell && !isShellScript(string(data)) {
 		r.units.noScripts[file] = true // to read each program once only
-		return "", false
+		return "", false, false
 	}
-	if !r.spend(len(data), 0) {
-		return "", false
-	}
-	return string(data), true
+	return string(data), r.spend(len(data), 0), false
 }
 
 // isShellScript reports whether the first line of a file names a shell.
@@ -508,6 +554,63 @@ func isShellScript(text string) bool {
 	first, _, _ := strings.Cut(text, "\n")
 	words := strings.FieldsFunc(first, func(c rune) bool { return strings.ContainsRune("#!/ \t\r", c) })
 	return strings.HasPrefix(first, "#!") && slices.ContainsFunc(words, func(w string) bool { return slices.Contains(shells, w) })
+}
+
+// shellFunction is the beginning of a function of a shell.
+var shellFunction = regexp.MustCompile(`(?m)^[ \t]*(?:function[ \t]+([\w.-]+)|([\w.-]+)[ \t]*\([ \t]*\))`)
+
+// functionsOf returns where the functions of a script begin, by name.
+func functionsOf(text string) map[string]int {
+	at := map[string]int{}
+	for _, m := range shellFunction.FindAllStringSubmatchIndex(text, 1000) {
+		name := max(m[2], m[4]) // -1 for the other form
+		at[text[name:max(m[3], m[5])]] = m[1]
+	}
+	return at
+}
+
+// call follows a function with the arguments that it is given, for the daemons that it runs when these have a part in it:
+//
+//	launch() { "$DIR/sbin/$1" -D; }
+//	launch smbd
+//
+// Without them, read follows the text of each function where it is.
+func (r *commandReader) call(text string, words []string, depth int) {
+	if r.daemons == nil || !r.daemons.takes(words[1:]) {
+		return
+	}
+	key := "()" + strings.Join(words, " ")
+	if r.seen[key] || !r.daemons.spend(len(key)) {
+		return
+	}
+	if r.seen == nil {
+		r.seen = map[string]bool{}
+	}
+	r.seen[key] = true
+	if end := closing(text, '{', '}'); end >= 0 {
+		text = text[:end]
+	}
+	r.aside(text, words, depth+1)
+}
+
+// aside follows a text for the daemons that it runs only: nothing else changes, and the work is that of the daemons.
+func (r *commandReader) aside(text string, params []string, depth int) {
+	if r.daemons == nil || !r.daemons.spend(len(r.vars)+len(r.lost)) {
+		return
+	}
+	of := &commandReader{units: r.units, env: r.env, vars: maps.Clone(r.vars), lost: maps.Clone(r.lost), sourced: r.sourced, dir: r.dir, work: r.daemons.work, seen: r.seen,
+		reading: r.reading, daemons: r.daemons, text: r.text, functions: r.functions}
+	of.shell(text, params, depth)
+	r.daemons.work = min(of.work, r.daemons.work)
+}
+
+// lostIn is told where a shell's text has something without an end, which can be something that is not known here. What
+// comes after the line is followed on its own.
+func (r *commandReader) lostIn(rest string, depth int) {
+	r.unknown = true
+	if _, rest, ok := strings.Cut(rest, "\n"); ok {
+		r.aside(rest, r.params, depth+1)
+	}
 }
 
 // read looks for servers in the text of a script: as a shell reads it, and line
@@ -553,8 +656,10 @@ func (r *commandReader) lose(name string) {
 // assign follows an assignment of the shell.
 func (r *commandReader) assign(name, value string) {
 	if r.branch || r.every {
+		r.daemons.sets(r.vars[name], value)
 		r.setInBranch(name, value)
 	} else {
+		r.daemons.sets("", value)
 		r.set(name, value)
 	}
 }
@@ -595,6 +700,7 @@ func (r *commandReader) shell(text string, params []string, depth int) {
 	if !r.spend(len(text), depth) {
 		return
 	}
+	r.daemons.reads(text)
 	defer func(params []string, branch bool) { r.params, r.branch = params, branch }(r.params, r.branch)
 	r.params = params
 	var words []string
@@ -710,7 +816,7 @@ func (r *commandReader) shell(text string, params []string, depth int) {
 			return i
 		}
 		if end < 0 {
-			r.unknown = true // it never ends
+			r.lostIn(rest, depth)
 			return len(text)
 		}
 		if m := whichProgram.FindStringSubmatch(inner); m != nil {
@@ -789,13 +895,14 @@ func (r *commandReader) shell(text string, params []string, depth int) {
 		case '\'':
 			end := strings.IndexByte(text[i+1:], '\'')
 			if end < 0 {
-				r.unknown = true
+				r.lostIn(text[i:], depth)
 				end = len(text) - i - 1
 			}
 			put(text[i+1:i+1+end], true)
 			i += end + 1
 		case '"':
 			in = true
+			start := i
 			for i++; i < len(text) && text[i] != '"'; i++ {
 				switch {
 				case text[i] == '\\' && i+1 < len(text):
@@ -811,7 +918,9 @@ func (r *commandReader) shell(text string, params []string, depth int) {
 					word.WriteByte(text[i])
 				}
 			}
-			r.unknown = r.unknown || i >= len(text)
+			if i >= len(text) {
+				r.lostIn(text[start:], depth)
+			}
 		case '\\':
 			if i++; i < len(text) && text[i] != '\n' {
 				in = true
@@ -904,6 +1013,7 @@ func (r *commandReader) simple(words []string, depth int) {
 	case "for", "select":
 		if len(words) > 1 {
 			r.lose(words[1])
+			r.daemons.names(words[2:])
 			r.mentions(words[2:])
 		}
 	case "read":
@@ -923,6 +1033,7 @@ func (r *commandReader) simple(words []string, depth int) {
 		}
 		r.dir = dir
 	case "set":
+		r.daemons.names(words[1:])
 		r.setParams(words[1:])
 	case "shift":
 		n := 1
@@ -994,8 +1105,11 @@ func (r *commandReader) source(args []string, depth int) {
 	}
 	r.reading = append(r.reading, args[0])
 	defer func() { r.reading = r.reading[:len(r.reading)-1] }()
-	text, ok := r.scriptText(args[0], true)
+	text, ok, lost := r.scriptText(args[0], true)
 	if !ok {
+		if lost {
+			r.daemons.loses()
+		}
 		return
 	}
 	only := true
@@ -1010,6 +1124,7 @@ func (r *commandReader) source(args []string, depth int) {
 		}
 	}
 	if only {
+		r.daemons.reads(text)
 		r.sourced = before
 		return
 	}

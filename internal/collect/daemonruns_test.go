@@ -1,0 +1,344 @@
+package collect
+
+import (
+	"fmt"
+	"io/fs"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/with-developer/vmsctl/internal/engine"
+	"github.com/with-developer/vmsctl/internal/hostfs"
+)
+
+// ranDaemon is a server of a test: a check that passes for the usual configuration, or does not apply when nothing starts the server.
+type ranDaemon struct {
+	name, check  string
+	config, text string
+	option       string // that names another configuration
+}
+
+var ranDaemons = []ranDaemon{
+	{"sshd", "ssh.permit-root-login", sshdConfig, "PermitRootLogin no\n", "-f /srv/open.conf"},
+	{"snmpd", "services.snmp-access-restricted", "/etc/snmp/snmpd.conf", "agentaddress udp:161\nrouser alice\n", "-C -c /srv/open.conf"},
+	{"vsftpd", "services.vsftpd-no-anonymous", "/etc/vsftpd.conf", "anonymous_enable=NO\n", "/srv/open.conf"},
+	{"named", "services.bind-restrict-transfer", "/etc/named.conf", "options { allow-transfer { none; }; };\nzone \"a.example\" { type master; file \"a\"; };\n", "-c /srv/open.conf"},
+	{"smbd", "services.samba-no-guest", sambaConfig, closedSamba, "-D -s /srv/open.conf"},
+}
+
+// scriptHost is a host with the usual configuration of all servers that starts an init script called "files" without systemd.
+func scriptHost(d ranDaemon, script string) *hostfs.MemFS {
+	m := hostfs.NewMemFS().AddSymlink("/sbin/init", "/lib/sysvinit/init").AddSymlink("/etc/rc2.d/S01files", "../init.d/files").
+		AddFile("/opt/x/sbin/"+d.name, "\x7fELF of "+d.name, 0o755, 0, 0).AddFile("/usr/bin/tool", "\x7fELF", 0o755, 0, 0)
+	for _, other := range ranDaemons {
+		m.AddFile(other.config, other.text, 0o600, 0, 0)
+	}
+	return m.AddFile("/etc/init.d/files", "#!/bin/sh\n"+strings.NewReplacer("NAME", d.name, "OPTION", d.option).Replace(script), 0o755, 0, 0)
+}
+
+// scriptForms start NAME with the option OPTION. We ran each with the smbd of Debian 12.
+var scriptForms = map[string]string{
+	"the path in a variable":         "DAEMON=/opt/x/sbin/NAME\n$DAEMON OPTION\n",
+	"a prefix in a variable":         "P=/opt/x\nDAEMON=$P/sbin/NAME\n$DAEMON OPTION\n",
+	"options in a variable":          "P=/opt/x\nOPTS='OPTION'\n${P}/sbin/NAME $OPTS\n",
+	"by its name":                    "PATH=/opt/x/sbin:$PATH\nprog=NAME\n$prog OPTION\n",
+	"by its name only":               "PATH=/opt/x/sbin\nNAME OPTION\n",
+	"a prefix that is not known":     "$PREFIX/sbin/NAME OPTION\n",
+	"start-stop-daemon":              "D=/opt/x/sbin\nstart-stop-daemon --start --quiet --exec $D/NAME -- OPTION\n",
+	"start-stop-daemon, in short":    "D=/opt/x/sbin\nstart-stop-daemon -S -q -x $D/NAME -- OPTION\n",
+	"start-stop-daemon, as":          "D=/opt/x/sbin\nstart-stop-daemon --start --startas=$D/NAME -- OPTION\n",
+	"daemon of Red Hat":              ". /etc/init.d/functions\nprog=NAME\ndaemon --pidfile=/run/x.pid $prog OPTION\n",
+	"start_daemon of the LSB":        "D=/opt/x\nstart_daemon -p /run/x.pid $D/sbin/NAME OPTION\n",
+	"a file with the variable":       ". /etc/default/files\n$BIN OPTION\n",
+	"a file with half of it":         ". /etc/default/files\n$DIR/$WHICH OPTION\n",
+	"a loop":                         "for d in tool NAME; do /opt/x/sbin/$d OPTION; done\n",
+	"a loop over a variable":         "ALL='tool NAME'\nfor d in $ALL; do\n  /opt/x/sbin/$d OPTION\ndone\n",
+	"a function":                     "launch() {\n  \"/opt/x/sbin/$1\" OPTION\n}\nlaunch NAME\n",
+	"a function in a loop":           "launch() { $DIR/$1 OPTION; }\nfor d in tool NAME; do launch $d; done\n",
+	"a choice":                       "D=$P/sbin/NAME\n[ -x \"$D\" ] || D=/usr/bin/tool\n$D OPTION\n",
+	"another script":                 "P=/opt/x\n$P/start.sh\n",
+	"start-stop-daemon and a script": "P=/opt/x\nstart-stop-daemon --start --exec $P/start.sh\n",
+	"start-stop-daemon and a shell":  "P=/opt/x/sbin\nstart-stop-daemon --start --exec /bin/sh -- -c \"exec $P/NAME OPTION\"\n",
+	"readlink":                       "P=/opt/x/sbin\n$(readlink -f $P/NAME) OPTION\n",
+	"su":                             "P=/opt/x/sbin\nsu root -c \"$P/NAME OPTION\"\n",
+	"su --command=":                  "P=/opt/x/sbin\nsu - root --command=\"$P/NAME OPTION\"\n",
+	"su -lc":                         "P=/opt/x/sbin\nsu -lc \"$P/NAME OPTION\" root\n",
+	"a link under another name":      "P=/opt/x\n$P/sbin/other OPTION\n",
+	"init-d-script of Debian":        "P=/opt/x\nDAEMON=$P/sbin/NAME\n. /lib/init/init-d-script\n",
+	"behind a quote without an end":  "echo it's here\nP=/opt/x\n$P/sbin/NAME OPTION\n",
+}
+
+func withFiles(m *hostfs.MemFS, d ranDaemon) *hostfs.MemFS {
+	return m.AddFile("/etc/default/files", "BIN=/opt/x/sbin/"+d.name+"\nDIR=/opt/x/sbin\nWHICH="+d.name+"\n", 0o644, 0, 0).
+		AddFile("/opt/x/start.sh", "#!/bin/sh\nD=/opt/x/sbin\nexec $D/"+d.name+" "+d.option+"\n", 0o755, 0, 0).
+		AddSymlink("/opt/x/sbin/other", d.name).
+		AddFile("/lib/init/init-d-script", "do_start() { start-stop-daemon --start --exec $DAEMON -- $DAEMON_ARGS; }\n", 0o755, 0, 0)
+}
+
+// An init script with another name that starts a server through a variable: which configuration it reads is not known.
+func TestServersOfAScriptOfAnotherName(t *testing.T) {
+	e := builtinEngine(t)
+	for _, d := range ranDaemons {
+		for name, script := range scriptForms {
+			c := scanChecks(t, e, hostfs.NewTestHost(withFiles(scriptHost(d, script), d), nil, false))[d.check]
+			if c.Status != engine.StatusError {
+				t.Errorf("%s, %s: %s (%s)", d.name, name, c.Status, c.Reason)
+			}
+		}
+	}
+}
+
+// The same in what a unit, OpenRC or init runs.
+func TestServersOfAScriptOfAUnit(t *testing.T) {
+	e := builtinEngine(t)
+	const command = "P=/opt/x\n$P/sbin/NAME OPTION\n"
+	for _, d := range ranDaemons {
+		script := strings.NewReplacer("NAME", d.name, "OPTION", d.option).Replace(command)
+		for name, change := range map[string]func(*hostfs.MemFS){
+			"a unit": func(m *hostfs.MemFS) { enable(m, "files.service", "[Service]\nExecStart=/opt/x/start.sh\n") },
+			"a unit with a shell": func(m *hostfs.MemFS) {
+				enable(m, "files.service", "[Service]\nEnvironment=P=/opt/x\nExecStart=/bin/sh -c 'exec $P/sbin/"+d.name+" "+d.option+"'\n")
+			},
+			"a unit with su": func(m *hostfs.MemFS) {
+				enable(m, "files.service", "[Service]\nExecStart=/bin/su - root --command=\"/opt/x/sbin/"+d.name+" "+d.option+"\"\n")
+			},
+			"a unit's ExecStartPre=": func(m *hostfs.MemFS) {
+				enable(m, "files.service", "[Service]\nExecStartPre=/opt/x/start.sh\nExecStart=/usr/bin/tool\n")
+			},
+			"OpenRC": func(m *hostfs.MemFS) {
+				m.AddSymlink("/sbin/init", "/bin/busybox").AddSymlink("/etc/runlevels/default/files", "/etc/init.d/files").
+					AddFile("/etc/init.d/files", "#!/sbin/openrc-run\nstart() {\n"+script+"}\n", 0o755, 0, 0)
+			},
+			"command of OpenRC": func(m *hostfs.MemFS) {
+				m.AddSymlink("/sbin/init", "/bin/busybox").AddSymlink("/etc/runlevels/default/files", "/etc/init.d/files").
+					AddFile("/etc/conf.d/files", "P=/opt/x\n", 0o644, 0, 0).
+					AddFile("/etc/init.d/files", "#!/sbin/openrc-run\ncommand=\"$P/start.sh\"\n", 0o755, 0, 0)
+			},
+			"command_args of OpenRC": func(m *hostfs.MemFS) {
+				m.AddSymlink("/sbin/init", "/bin/busybox").AddSymlink("/etc/runlevels/default/files", "/etc/init.d/files").
+					AddFile("/etc/init.d/files", "#!/sbin/openrc-run\nP=/opt/x\ncommand=/bin/sh\ncommand_args=\"-c '$P/sbin/"+d.name+" "+d.option+"'\"\n", 0o755, 0, 0)
+			},
+			"inittab": func(m *hostfs.MemFS) {
+				m.AddFile("/etc/inittab", "x:2345:once:/opt/x/start.sh\n", 0o644, 0, 0)
+			},
+		} {
+			m := withFiles(scriptHost(d, ""), d)
+			if strings.HasPrefix(name, "a unit") {
+				m = withFiles(scriptHost(d, ""), d).AddSymlink("/sbin/init", "/lib/systemd/systemd")
+			}
+			change(m)
+			c := scanChecks(t, e, hostfs.NewTestHost(m, nil, false))[d.check]
+			if c.Status != engine.StatusError {
+				t.Errorf("%s, %s: %s (%s)", d.name, name, c.Status, c.Reason)
+			}
+		}
+	}
+}
+
+// Scripts that name a server and do not start it, or that run a program that is not known and cannot be the server.
+func TestScriptsThatStartNoServer(t *testing.T) {
+	e := builtinEngine(t)
+	for _, d := range ranDaemons {
+		stock := scanChecks(t, e, hostfs.NewTestHost(withFiles(scriptHost(d, ""), d), nil, false))
+		for name, script := range map[string]string{
+			"a program that is not known":          ". /etc/default/none\n$DAEMON $OPTIONS\n",
+			"a message":                            "echo \"no file named NAME\"\n$DAEMON $OPTIONS\n",
+			"a message in a variable":              "M=\"There are processes NAME, which run.\"\n$DAEMON $OPTIONS\n",
+			"a comment":                            "# Required-Start: $NAME\n# starts NAME\n$DAEMON\n",
+			"it stops the server":                  "P=/opt/x\nstart-stop-daemon --stop --exec $P/sbin/NAME\nkillproc NAME\npidof NAME\n$DAEMON\n",
+			"the server's own script":              "service NAME reload\ninvoke-rc.d NAME restart\n$DAEMON\n",
+			"a function that reloads the server":   "reload() {\n  service $1 reload\n}\n$DAEMON\nreload NAME\n",
+			"a similar name":                       "for d in NAMEx xNAME NAME.pid; do $DIR/$d; done\n",
+			"half a name":                          "ALL='NAME tool'\nX=NAME\n/usr/bin/foo-$X\n",
+			"files of the server":                  "D=/var/run/$X\ntool --chdir $D/NAME --pid /run/NAME /etc/default/NAME\n$DAEMON\n",
+			"a call of a service in a broken text": "service NAME start\n\"$DAEMON\n",
+			"a user":                               "tool --user NAME\nchown NAME /srv\nsu NAME -c /usr/bin/tool\nstart-stop-daemon --start --chuid NAME --exec $DAEMON\ndaemon --user=NAME $PROG\n",
+			"a checksum":                           "P=/opt/x/sbin\nsha256sum $P/NAME\nldd $P/NAME\n",
+			"a test through start-stop-daemon":     "P=/opt/x/sbin\nstart-stop-daemon --start --exec /usr/bin/tool -- $X\n$DAEMON\n",
+		} {
+			c := scanChecks(t, e, hostfs.NewTestHost(withFiles(scriptHost(d, script), d), nil, false))[d.check]
+			if want := stock[d.check]; c.Status != want.Status {
+				t.Errorf("%s, %s: %s (%s), want %s", d.name, name, c.Status, c.Reason, want.Status)
+			}
+		}
+	}
+	// The usual ways to test a configuration or to print a version start nothing.
+	for _, line := range []string{"sshd -t", "sshd -T", "snmpd -v", "vsftpd -v", "named -v", "named -V", "smbd -V", "smbd --build-options"} {
+		name, _, _ := strings.Cut(line, " ")
+		d := ranDaemons[slices.IndexFunc(ranDaemons, func(d ranDaemon) bool { return d.name == name })]
+		m := scriptHost(d, "").AddSymlink("/sbin/init", "/lib/systemd/systemd").
+			AddFile("/opt/x/check.sh", "#!/bin/sh\nP=/opt/x/sbin\n$P/"+line+" && timeout 5 $P/"+line+"\n", 0o755, 0, 0)
+		stock := scanChecks(t, e, hostfs.NewTestHost(m, nil, false))[d.check].Status
+		enable(m, "check.service", "[Service]\nExecStart=/opt/x/check.sh\n")
+		if c := scanChecks(t, e, hostfs.NewTestHost(m, nil, false))[d.check]; c.Status != stock && c.Status != engine.StatusPass {
+			t.Errorf("%s: %s (%s), want %s", line, c.Status, c.Reason, stock)
+		}
+	}
+}
+
+// Without the right to read a script, or the file that says what it runs, no server is decided.
+func TestScriptThatHidesWhatItStarts(t *testing.T) {
+	e := builtinEngine(t)
+	for _, d := range ranDaemons {
+		for name, file := range map[string]string{"the script": "/etc/init.d/files", "its settings": "/etc/default/files"} {
+			m := withFiles(scriptHost(d, ". /etc/default/files\n$BIN\n"), d).SetError(file, fs.ErrPermission)
+			if c := scanChecks(t, e, hostfs.NewTestHost(m, nil, false))[d.check]; c.Status != engine.StatusError {
+				t.Errorf("%s, %s: %s (%s)", d.name, name, c.Status, c.Reason)
+			}
+		}
+		// A file that sets nothing which is run.
+		m := withFiles(scriptHost(d, "BIN=/usr/bin/tool\n. /etc/default/files\n$BIN\n"), d)
+		stock := scanChecks(t, e, hostfs.NewTestHost(withFiles(scriptHost(d, ""), d), nil, false))[d.check].Status
+		m.SetError("/etc/default/files", fs.ErrPermission)
+		if c := scanChecks(t, e, hostfs.NewTestHost(m, nil, false))[d.check]; c.Status != stock {
+			t.Errorf("%s: %s (%s), want %s", d.name, c.Status, c.Reason, stock)
+		}
+	}
+}
+
+// No text of a script is in what is said of it.
+func TestScriptsOfDaemonsHoldNoSecret(t *testing.T) {
+	const secret = "PLANTED"
+	for _, d := range ranDaemons {
+		for _, script := range []string{
+			"P=/opt/x\nPW=" + secret + "\n$P/sbin/NAME --key " + secret + " OPTION\n",
+			"for d in NAME " + secret + "; do $DIR/$d " + secret + "; done\n",
+			"P=/opt/" + secret + "\n$" + secret + "/sbin/NAME " + secret + "\nsu x --command=\"" + secret + "\"\n",
+		} {
+			m := withFiles(scriptHost(d, script), d)
+			h := hostfs.NewTestHost(m, nil, false)
+			for _, c := range All() {
+				if f, err := c.Collect(t.Context(), h); strings.Contains(fmt.Sprintf("%v %v", f.Skipped, err), secret) {
+					t.Errorf("%s of %s: %v %v", c.Name(), d.name, f.Skipped, err)
+				}
+			}
+		}
+	}
+}
+
+// A program of another place than the usual one has another configuration, also in the script with the server's name.
+func TestInitScriptOfAnotherProgram(t *testing.T) {
+	d := ranDaemons[0]
+	for script, want := range map[string]engine.Status{
+		"SSHD=/usr/sbin/sshd\n$SSHD $OPTIONS\n":                                     engine.StatusPass,
+		"SSHD=/opt/x/sbin/sshd\n$SSHD $OPTIONS\n":                                   engine.StatusError,
+		"SSHD=/usr/sbin/sshd\n$SSHD $OPTIONS\nP=/opt/x\n$P/sbin/sshd $OPTIONS\n":    engine.StatusError,
+		"SSHD=/usr/sbin/sshd\n$SSHD $OPTIONS\n[ -x /opt/x/sbin/sshd ] && exit 1\n":  engine.StatusPass,
+		"SSHD=/usr/sbin/sshd\nOPTIONS=\"-f /srv/open.conf\"\n$SSHD $OPTIONS\n":      engine.StatusError,
+		"OPTS=\"-f /srv/open.conf\"\nSSHD=/usr/sbin/sshd\n$SSHD $OPTIONS $OPTS\n":   engine.StatusError,
+		"SSHD=/usr/sbin/sshd\n$SSHD -t && $SSHD $OPTIONS && echo started && exit\n": engine.StatusPass,
+	} {
+		m := scriptHost(d, "").AddFile("/usr/sbin/sshd", "\x7fELF", 0o755, 0, 0).
+			AddSymlink("/etc/rc2.d/S02sshd", "../init.d/sshd").AddFile("/etc/init.d/sshd", "#!/bin/sh\n"+script, 0o755, 0, 0)
+		if c := scanChecks(t, builtinEngine(t), hostfs.NewTestHost(m, nil, false))[d.check]; c.Status != want {
+			t.Errorf("%q: %s (%s), want %s", script, c.Status, c.Reason, want)
+		}
+	}
+	// Another name with the script's own variable.
+	m := scriptHost(d, "/usr/sbin/sshd $SSHD_OPTS\n").AddFile("/usr/sbin/sshd", "\x7fELF", 0o755, 0, 0)
+	if c := scanChecks(t, builtinEngine(t), hostfs.NewTestHost(m, nil, false))[d.check]; c.Status != engine.StatusError {
+		t.Errorf("another name: %s (%s)", c.Status, c.Reason)
+	}
+}
+
+func TestSuCommands(t *testing.T) {
+	for line, want := range map[string]string{
+		"- user -c X":                      "X",
+		"user -cX":                         "X",
+		"-lc X user":                       "X",
+		"-lcX user":                        "X",
+		"-s /bin/sh -c X user":             "X",
+		"-s -c X user":                     "",
+		"-g c user":                        "",
+		"--command X user":                 "X",
+		"--command=X user":                 "X",
+		"--comm=X user":                    "X",
+		"--session-command=X user":         "X",
+		"--session-command X user":         "X",
+		"--shell=/bin/sh --command=X u":    "X",
+		"-c X --command=Y user":            "X,Y",
+		"- user":                           "",
+		"-":                                "",
+		"--":                               "",
+		"user -c":                          "",
+		"--supp-group=c --shell command u": "",
+	} {
+		if got := strings.Join(suCommands(strings.Fields(line)), ","); got != want {
+			t.Errorf("su %s: %q, want %q", line, got, want)
+		}
+	}
+}
+
+// Scripts that call themselves, that never end what they begin, or that are far too long: bounded, and never a pass.
+func TestServersOfAScriptAreBounded(t *testing.T) {
+	d := ranDaemons[4]
+	for name, script := range map[string]string{
+		"a function that calls itself":  "f() { f \"$1 $1 NAME\"; g \"$1$1\"; }\ng() { f \"$1\" NAME; g $1 NAME $1; }\nf NAME\n$P/sbin/NAME\n",
+		"functions without an end":      strings.Repeat("f() { \nf NAME $X\n", 8000) + "$P/sbin/NAME\n",
+		"quotes without an end":         strings.Repeat("a='$(\n`\n\"\n", 15000) + "\n$P/sbin/NAME\n",
+		"substitutions without an end":  strings.Repeat("$(", 60000) + "\n$P/sbin/NAME\n",
+		"a value that grows":            "A=NAME\n" + strings.Repeat("A=\"$A $A\"\nf $A\n", 5000) + "$P/sbin/NAME\n",
+		"many programs":                 manyPrograms(20000) + "$P/sbin/NAME\n",
+		"a script that starts itself":   "P=/etc/init.d\nstart-stop-daemon --exec $P/files -- $1 $1\n$0 NAME$1\n$P/sbin/NAME\n",
+		"start-stop-daemon in a circle": "start-stop-daemon --exec start-stop-daemon -- --exec start-stop-daemon -- --exec NAME\n",
+	} {
+		script = strings.ReplaceAll(script, "NAME", d.name)
+		start := time.Now()
+		c := scanDaemon(t, d, script)
+		if took := time.Since(start); took > 20*time.Second {
+			t.Errorf("%s: took %s", name, took)
+		}
+		if c.runs(d.name) || c.mayRun(d.name) {
+			continue
+		}
+		t.Errorf("%s: %s is not seen", name, d.name)
+	}
+}
+
+func manyPrograms(n int) string {
+	var b strings.Builder
+	for i := range n {
+		fmt.Fprintf(&b, "/o/%d\n", i)
+	}
+	return b.String()
+}
+
+func scanDaemon(t *testing.T, d ranDaemon, script string) *daemonRuns {
+	t.Helper()
+	_, r, err := readServices(t.Context(), hostfs.NewTestHost(scriptHost(d, script), nil, false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(r.unitFiles.daemonPrograms); n > maxDaemonPrograms {
+		t.Errorf("%d programs are kept", n)
+	}
+	return r.daemonRuns["/etc/init.d/files"]
+}
+
+// An open configuration of the usual server still fails beside a server that a script starts. The facts of sshd and snmpd
+// are those of all their servers together, and are not known then.
+func TestOpenServerBesideAScript(t *testing.T) {
+	e := builtinEngine(t)
+	open := map[string]string{
+		"sshd": "PermitRootLogin yes\n", "snmpd": "agentaddress udp:161\nrocommunity public\n", "vsftpd": "anonymous_enable=YES\n",
+		"named": "options { allow-transfer { any; }; };\nzone \"a.example\" { type master; file \"a\"; };\n",
+		"smbd":  "[global]\nmap to guest = bad user\n[a]\npath = /srv\nguest ok = yes\n",
+	}
+	for _, d := range ranDaemons {
+		for _, script := range []string{"", "P=/opt/x\n$P/sbin/NAME OPTION\n"} {
+			m := withFiles(scriptHost(d, script), d).AddSymlink("/sbin/init", "/lib/systemd/systemd").
+				AddFile(d.config, open[d.name], 0o600, 0, 0).AddFile("/usr/sbin/"+d.name, "\x7fELF", 0o755, 0, 0)
+			enable(m, "usual.service", "[Service]\nExecStart=/usr/sbin/"+d.name+"\n")
+			enable(m, "files.service", "[Service]\nExecStart=/etc/init.d/files\n")
+			c := scanChecks(t, e, hostfs.NewTestHost(m, nil, false))[d.check]
+			want := engine.StatusFail
+			if script != "" && (d.name == "sshd" || d.name == "snmpd") {
+				want = engine.StatusError
+			}
+			if c.Status != want {
+				t.Errorf("%s, %q: %s (%s), want %s", d.name, script, c.Status, c.Reason, want)
+			}
+		}
+	}
+}

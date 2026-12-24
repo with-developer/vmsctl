@@ -121,12 +121,16 @@ type unitFiles struct {
 	manager *unitSettings // see managerSettings
 	// noScripts are the programs that were read and are no scripts of a shell.
 	noScripts map[string]bool
+	// daemonRuns are what runsOf returns, by unit, and daemonPrograms the index of the watched daemon that a program is, -1 for none.
+	daemonRuns     map[string][]*daemonRuns
+	daemonPrograms map[string]int
 }
 
 func newUnitFiles(fsys hostfs.FS, live bool) *unitFiles {
 	return &unitFiles{
 		fsys: fsys, live: live, files: map[string]string{}, aliasOf: map[string]string{},
 		dropins: map[string][]string{}, loaded: map[string]*unitSettings{}, noScripts: map[string]bool{},
+		daemonRuns: map[string][]*daemonRuns{}, daemonPrograms: map[string]int{},
 	}
 }
 

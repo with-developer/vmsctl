@@ -71,7 +71,8 @@ type Services struct {
 	// when the active units or the sockets are unknown, when an init script that may be the
 	// one of an enabled unit without a file cannot be read, when a command of a
 	// unit or of /etc/inittab runs a program that cannot be told, as "sh -c" with a
-	// variable that only the running service has, and when it cannot be told which
+	// variable that only the running service has, when a script runs a program that cannot be told and
+	// that may be snmpd or vsftpd because the script names it, and when it cannot be told which
 	// services another one of OpenRC needs while one that is not started has a
 	// server that a check asks for.
 	Started []StartedService `json:"started"`
@@ -88,7 +89,8 @@ type StartedService struct {
 	Name string `json:"name"`
 	Kind string `json:"kind"` // unit, active, sysv, openrc, inittab, inetd, xinetd or listening
 	// Program is the path of the program it runs, when known. A unit or an
-	// init script that also runs a server that a check wants off, itself or
+	// init script that also runs a server that a check wants off, or one whose
+	// configuration is read (sshd, snmpd, vsftpd, named, smbd), itself or
 	// through a shell, a script or another program, is there with that one
 	// too. Which program has a port is known to root only.
 	Program string `json:"program"`
@@ -278,6 +280,12 @@ func (r *serviceReader) started(ctx context.Context, s *Services) []StartedServi
 		if problem != "" {
 			r.unitProblems = append(r.unitProblems, problem)
 		}
+		if len(programs) == 1 && programs[0] == "" {
+			programs = nil
+		}
+		if programs = r.withDaemons(programs, r.daemonsOf(r.openrc[name].script), "the init script "+r.openrc[name].script); len(programs) == 0 {
+			programs = []string{""}
+		}
 		for _, program := range programs {
 			out = append(out, StartedService{Service: name, Name: name, Kind: "openrc", Program: program, Source: r.openrc[name].source})
 		}
@@ -338,10 +346,33 @@ func (r *serviceReader) programs(name string) []string {
 			r.unknownPrograms = append(r.unknownPrograms, p)
 		}
 	}
-	if slices.Contains(servers, first) || slices.Contains(of, 0) {
-		return servers
+	programs := servers
+	if !slices.Contains(servers, first) && !slices.Contains(of, 0) {
+		programs = append([]string{first}, servers...)
 	}
-	return append([]string{first}, servers...)
+	for _, runs := range r.unitFiles.runsOf(service) {
+		programs = r.withDaemons(programs, runs, service)
+	}
+	return programs
+}
+
+// withDaemons adds the daemons that a unit, an init script or init runs to its programs.
+func (r *serviceReader) withDaemons(programs []string, runs *daemonRuns, place string) []string {
+	for _, p := range runs.programs() {
+		if !slices.ContainsFunc(programs, func(has string) bool { return path.Base(has) == path.Base(p) }) {
+			programs = append(programs, p)
+		}
+	}
+	problem := ""
+	if name := runs.unsure(); name != "" {
+		problem = place + " runs a program that is not known and may be " + name
+	} else if runs.unknown() && !runs.hidden { // the callers know of a script that cannot be read
+		problem = "which program " + place + " starts is not known, because a file that it reads cannot be read"
+	}
+	if problem != "" && !slices.Contains(r.unknownPrograms, problem) {
+		r.unknownPrograms = append(r.unknownPrograms, problem)
+	}
+	return programs
 }
 
 // scriptServers returns the programs that an init script starts and that a
@@ -354,15 +385,18 @@ func (r *serviceReader) scriptServers(name string) []string {
 	}
 	if err != nil || len(text) > maxScript {
 		r.unknownPrograms = append(r.unknownPrograms, "which program the init script "+script+" starts is not known")
+		r.daemonsOf(script).hides()
 		return []string{""}
 	}
 	servers, vars := r.namedServers(script, string(text), map[string]string{}, "start")
 	// The scripts of Debian that init-d-script runs only set DAEMON.
+	r.daemonsOf(script).holds(firstWord(vars["DAEMON"]))
 	if p := firstWord(vars["DAEMON"]); unwantedServer.MatchString(path.Base(p)) {
 		c := &commandReader{units: r.unitFiles, servers: servers}
 		c.add(p)
 		servers = c.servers
 	}
+	servers = r.withDaemons(servers, r.daemonsOf(script), "the init script "+script)
 	if len(servers) == 0 {
 		return []string{""}
 	}
@@ -372,7 +406,9 @@ func (r *serviceReader) scriptServers(name string) []string {
 // namedServers returns the servers that a check wants off and that a script
 // names, and the variables it sets. vars are those it starts with.
 func (r *serviceReader) namedServers(script, text string, vars map[string]string, args ...string) ([]string, map[string]string) {
-	c := &commandReader{units: r.unitFiles, vars: map[string]string{}, lost: map[string]bool{}, dir: "/", work: maxCommandWork}
+	c := &commandReader{units: r.unitFiles, vars: map[string]string{}, lost: map[string]bool{}, dir: "/", work: maxCommandWork, daemons: r.daemonsOf(script), text: text, functions: functionsOf(text)}
+	c.daemons.work = maxCommandWork
+	c.daemons.calls(path.Base(script))
 	c.env = func(name string) (string, varState) {
 		if v, ok := vars[name]; ok {
 			return v, varSet
@@ -381,6 +417,17 @@ func (r *serviceReader) namedServers(script, text string, vars map[string]string
 	}
 	c.read(text, append([]string{script}, args...), 0)
 	return c.servers, c.vars
+}
+
+// daemonsOf returns what is known of the daemons that an init script, or the command of a line of an inittab, runs.
+func (r *serviceReader) daemonsOf(place string) *daemonRuns {
+	if r.daemonRuns == nil {
+		r.daemonRuns = map[string]*daemonRuns{}
+	}
+	if r.daemonRuns[place] == nil {
+		r.daemonRuns[place] = newDaemonRuns(r.unitFiles)
+	}
+	return r.daemonRuns[place]
 }
 
 // startedBySystemd reports whether systemd starts the target. It is taken to
@@ -469,7 +516,9 @@ type serviceReader struct {
 	// unsureUnits are the enabled units without a file that a script which
 	// cannot be read may provide, by name, and why. They are not in Units.
 	unsureUnits map[string]string
-	sockets     error // why the listening sockets are not known
+	// daemonRuns are the daemons that an init script or a line of an inittab runs, by its path or its place.
+	daemonRuns map[string]*daemonRuns
+	sockets    error // why the listening sockets are not known
 }
 
 // newServiceReader returns a reader that knows what starts the target.
