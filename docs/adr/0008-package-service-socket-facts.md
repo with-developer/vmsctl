@@ -72,3 +72,39 @@ behind them. Three constraints shape how:
   it is unavailable under `--root`. The live active state covers what the files miss.
 - **Socket owners from `/proc/<pid>/fd`** — catches daemons on unusual ports, but without root
   only some processes can be inspected; it can follow once facts can be partly incomplete.
+
+## Amendment: what a unit starts, and the options of the SSH server (2026-12-24, decided by the maintainer)
+
+A unit's program was read from its own file only, and the start options of a server were not read
+at all. So a drop-in could make any unit start telnet unseen, and sshd with
+`-o PermitRootLogin=yes` in `/etc/default/ssh` passed the check of `sshd_config`.
+
+- The command line of a unit is read as systemd reads it: the unit file on the whole search path
+  with its drop-ins, specifiers, and the variables of `Environment=`, `EnvironmentFile=` and
+  `DefaultEnvironment=`. We compared this reader with systemd 249 and 257 on about 340 units. What
+  the files do not tell (a variable that systemd sets for each start, an environment file that
+  cannot be read) is kept as not known. `services.started` uses it for the program. The same reader is meant
+  for other services with options that matter, such as `snmpd -c`.
+- Only the variables that a command line uses are looked up. Environment files and command lines
+  can hold secrets, so facts, evidence and reasons carry a setting that is known (`-o` with a
+  keyword and its value) and the file and line of anything else, never its text.
+- `sshd.config` is the configuration of the servers that the target starts: enabled or active
+  units, init scripts, inetd and xinetd, also when they start sshd by a link or a copy with another
+  name. Options win over the file, the file is that of `-f`, and
+  Match blocks win over options, as in sshd. The options are not given to `sshd -T`, whose
+  arguments stay fixed (ADR 0004); it tells the defaults.
+- Several servers have one `sshd.config`. A keyword that they do not agree on is not determined, so
+  its checks are ERROR and say where it is set (and to what, only for keywords that cannot hold a
+  secret). An option that vmsctl does not know, a file that cannot
+  be read and a wrapper around sshd make the facts partial: a check on them cannot pass.
+- A unit that is neither enabled nor active does not count, unless nothing starts a server; then
+  the distribution's own unit does.
+- `/proc/<pid>/cmdline` stays on the denylist, because command lines hold secrets. So a server that
+  is started by hand, by a user's script or as a container's command is not seen. Nor are the
+  variables that `systemctl set-environment` gives to systemd itself. These are known gaps,
+  documented on the fact.
+- An init script counts with the options file of Debian's or Red Hat's script. When the script gives
+  sshd options of its own, or the file is more than a plain assignment, they are not known.
+
+Alternative considered: `systemctl show -p ExecStart` gives the command line that systemd loaded, but
+with the variables not filled in, only on a live host, and with arguments that can hold secrets.
