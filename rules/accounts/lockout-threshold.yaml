@@ -7,11 +7,11 @@ description: >-
   Checks that the login and (when an SSH server is present) sshd PAM stacks lock an account
   after at most `max_failures` failed attempts, with pam_faillock or pam_tally2. pam_faillock
   only locks with an authfail line plus a preauth or authsucc line, and sshd only uses PAM with
-  UsePAM yes.
+  UsePAM yes, in sshd_config or as an option the server is started with.
 description_ko: >-
   login과 (SSH 서버가 있으면) sshd의 PAM 스택이 pam_faillock이나 pam_tally2로 로그인 실패 `max_failures`번 이내에 계정을
-  잠그는지 확인합니다. pam_faillock은 authfail 줄과 함께 preauth나 authsucc 줄이 있어야 잠그고, sshd는 UsePAM yes일 때만 PAM을
-  사용합니다.
+  잠그는지 확인합니다. pam_faillock은 authfail 줄과 함께 preauth나 authsucc 줄이 있어야 잠그고, sshd는 UsePAM이 yes일 때만(sshd_config나
+  서버를 시작할 때 넘기는 옵션으로 정합니다) PAM을 사용합니다.
 rationale: Without a lockout, an attacker can try passwords against an account indefinitely.
 rationale_ko: >-
   잠금이 없으면 공격자가 한 계정에 대해 비밀번호를 끝없이 시도할 수 있습니다.

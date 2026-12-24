@@ -381,7 +381,7 @@ run.
 | `services.units{}.masked` | bool | Masked is true when the unit is linked to /dev/null or empty: it cannot start, enabled or not. |
 | `services.units{}.file` | string | File is the unit file systemd loads (a template's for an instance), "" when there is none. |
 | `services.units{}.alias_of` | string | AliasOf names the unit this name is an alias of, if it is one. |
-| `services.units{}.exec` | string | Exec is the program of a service's first ExecStart= line in its unit file (drop-ins are not read), so a renamed unit is still recognized. |
+| `services.units{}.exec` | string | Exec is the program of a service's first ExecStart= line, from its unit file and its drop-ins, so a renamed or changed unit is still recognized. |
 | `services.units{}.source` | string | Source is the link that enables the unit, else its file. |
 | `services.sysv` | map of object | SysV maps an /etc/init.d script to whether a boot runlevel starts it. systemd runs such scripts too, unless a unit of the same name exists. |
 | `services.sysv{}.enabled` | bool | Enabled is true when an S link in /etc/rc[2-5S].d (or /etc/rc.d/rc[2-5].d) starts it. |
@@ -503,16 +503,23 @@ get theirs from rpcbind): checks combine sockets with other signals.
 
 ## `sshd`
 
-SSHD are the `sshd` facts: the OpenSSH server configuration.
+SSHD are the `sshd` facts: the OpenSSH server configuration, with the
+options that the server is started with. These come from the systemd units
+(with their drop-ins and environment files, such as /etc/default/ssh and
+/etc/sysconfig/sshd), init scripts, and inetd and xinetd entries that start
+it. A server that is started in another way, such as the command of a
+container or a user's own script, is not seen, and its options are not
+(command lines of processes are not read, because they can hold secrets).
+Nor are variables that "systemctl set-environment" gives to systemd itself.
 
 | Path | Type | |
 |---|---|---|
 | `sshd.present` | bool | Present is true when an sshd program or its configuration exists. |
-| `sshd.config` | map of setting | Config holds the effective global settings, keyed by lowercase keyword. On a live host the values come from `sshd -T`, so defaults of the installed version are included (explicit=false); otherwise only values set in the files are known. |
+| `sshd.config` | map of setting | Config holds the effective global settings, keyed by lowercase keyword. On a live host the values come from `sshd -T`, so defaults of the installed version are included (explicit=false); otherwise only values set in the files are known. An option of the server's command line (-o, -q, ...) wins over the files, and its source is the file and line that has the option. With -f, the values are those of that file. When several servers are started, a keyword that they do not agree on is not determined (for the ports, addresses, keys and other keywords that tell one server from another, the values of all are listed). |
 | `sshd.config{}.value` | string | Value is the effective value as text. |
 | `sshd.config{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `sshd.config{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
-| `sshd.match` | list of object | Match lists the Match blocks, whose settings override the global ones for matching connections. |
+| `sshd.match` | list of object | Match lists the Match blocks, whose settings override the global ones, and the options of the command line, for matching connections. |
 | `sshd.match[].criteria` | string |  |
 | `sshd.match[].settings` | map of setting |  |
 | `sshd.match[].settings{}.value` | string | Value is the effective value as text. |
