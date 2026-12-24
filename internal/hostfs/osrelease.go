@@ -28,6 +28,7 @@ type OS struct {
 	// VersionKnown is false when VERSION_ID is missing or not numeric; then
 	// VersionMajor is 0 and must not be relied on.
 	VersionKnown bool
+	Codename     string // os-release VERSION_CODENAME, e.g. "noble", "bookworm"; "" when it has none
 	Name         string // human-readable name, e.g. "Ubuntu 24.04.1 LTS"
 	Family       string // FamilyDebian, FamilyRHEL or FamilyUnknown
 	// Supported is true for versions in the tested matrix (ROADMAP v0.1
@@ -133,6 +134,7 @@ func fromOSRelease(kv map[string]string) OS {
 		ID:        strings.ToLower(kv["ID"]),
 		IDLike:    strings.Fields(strings.ToLower(kv["ID_LIKE"])),
 		VersionID: kv["VERSION_ID"],
+		Codename:  kv["VERSION_CODENAME"],
 		Name:      kv["PRETTY_NAME"],
 	}
 	if o.Name == "" {

@@ -68,7 +68,8 @@ target without systemd, and they never read a command.
 - **ES-24** `updates.security-automatic`: Debian and Ubuntu need unattended-upgrades installed, `Unattended-Upgrade` and
   `Update-Package-Lists` not 0, `APT::Periodic::Enable` not 0 (container images set it to 0) and the apt-daily and apt-daily-upgrade
   timers enabled; RHEL and its relatives need dnf-automatic's install timer enabled, or its timer with `apply_updates = yes`, or
-  yum-cron enabled with `apply_updates = yes`. What may be installed (the origins, `upgrade_type`) is not read.
+  yum-cron enabled with `apply_updates = yes`. What may be installed (the origins, `upgrade_type`) is not read (since #579 it
+  is: a host where the configuration makes it certain that nothing is installed fails).
 - Not added: auditd and persistent-journal checks (a legitimate "no" is too common for a default `FAIL`).
 - The e2e goldens leave the results of these controls out for containers, like the kernel's.
 

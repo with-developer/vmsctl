@@ -1,11 +1,9 @@
 package collect
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"fmt"
-	"path"
+	"maps"
 	"reflect"
 	"regexp"
 	"slices"
@@ -17,173 +15,127 @@ import (
 	"github.com/with-developer/vmsctl/internal/hostfs"
 )
 
-// Updates are the `updates` facts: the configuration of the tools that install updates by themselves. Whether their units
+// Updates are the `updates` facts: whether the tools that install updates by themselves can do so. Whether their units
 // (timers, services) are enabled is in the `services` facts, and whether a package is installed in `packages`.
 type Updates struct {
-	// Apt is what apt's configuration says about periodic runs (unattended-upgrades).
+	// Apt is what apt's configuration says about periodic runs and unattended-upgrades.
 	Apt AptPeriodic `json:"apt"`
 	// Dnf is /etc/dnf/automatic.conf (dnf-automatic) and Yum is /etc/yum/yum-cron.conf (yum-cron).
 	Dnf Automatic `json:"dnf_automatic"`
 	Yum Automatic `json:"yum_cron"`
+	// Units has what apt-daily.timer, apt-daily-upgrade.timer, dnf-automatic.timer, dnf-automatic-install.timer,
+	// yum-cron.service and crond.service run, for those of them that exist.
+	Units map[string]UpdateUnit `json:"units"`
 }
 
-// AptPeriodic are the APT::Periodic settings of /etc/apt/apt.conf.d/* and /etc/apt/apt.conf, in the order apt reads them
-// (the last one wins). A setting no file makes is absent from Settings: Enable is 1 and the others are 0 then. A value is
-// the number of days, as text ("1", "7"); "0" is off.
+// AptPeriodic is the configuration in /etc/apt/apt.conf.d/* and /etc/apt/apt.conf, read as apt reads it (the last statement
+// wins, #clear removes what came before).
 type AptPeriodic struct {
 	// Present is true when a file of the apt configuration directory or /etc/apt/apt.conf exists.
 	Present bool `json:"present"`
-	// Settings has "enable", "update_package_lists" and "unattended_upgrade" (APT::Periodic::Enable and so on).
+	// Settings has "enable", "update_package_lists" and "unattended_upgrade" (APT::Periodic::Enable and so on). A setting
+	// no file makes is absent: Enable is 1 and the others are 0 then. A value is the number of days, as text ("1", "7");
+	// "0" is off.
 	Settings map[string]facts.Setting `json:"settings"`
+	// Problem says why unattended-upgrades installs no security updates with this configuration: no origin has them, every
+	// installed package is excluded or on hold, it stops with an error, or Update-Days has no day. It is "" when nothing
+	// prevents it, and unknown when that cannot be told.
+	Problem string `json:"problem"`
+	// OnShutdown is true when unattended-upgrades installs only while the system shuts down (InstallOnShutdown), which
+	// unattended-upgrades.service does.
+	OnShutdown bool `json:"on_shutdown"`
 }
 
 // Automatic is the configuration of dnf-automatic or yum-cron: the [commands] section.
 type Automatic struct {
 	Present bool `json:"present"`
-	// Settings has "apply_updates", "yes" or "no" (yes, true, on and 1 are yes; the other spellings of no are no), and
-	// "upgrade_type", what is installed: "security" or "default" (everything); for yum-cron it is update_cmd, which has the same usual values.
+	// Settings has "apply_updates" and "download_updates", "yes" or "no" as the program reads them ("not a boolean" for what
+	// it refuses), and "upgrade_type", what is installed: "security" or "default" (everything); for yum-cron it is
+	// update_cmd, which has the same usual values.
 	Settings map[string]facts.Setting `json:"settings"`
+	// Problem says why nothing is installed whatever the settings are: the file cannot be parsed, every installed package is
+	// excluded, the repositories of the distribution have nothing to offer it, or the cron job of yum-cron is gone. It is ""
+	// when nothing prevents it, and unknown when that cannot be told.
+	Problem string `json:"problem"`
 }
 
 type updatesCollector struct{}
 
 func (updatesCollector) Name() string          { return "updates" }
-func (updatesCollector) Version() int          { return 1 }
+func (updatesCollector) Version() int          { return 2 }
 func (updatesCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (updatesCollector) Type() reflect.Type    { return reflect.TypeFor[Updates]() }
 
 const (
-	aptConfDir   = "/etc/apt/apt.conf.d"
-	aptConfFile  = "/etc/apt/apt.conf"
 	dnfAutomatic = "/etc/dnf/automatic.conf"
+	dnfConf      = "/etc/dnf/dnf.conf"
 	yumCron      = "/etc/yum/yum-cron.conf"
+	yumConf      = "/etc/yum.conf"
+	yumCronJob   = "/etc/cron.daily/0yum-daily.cron"
 )
 
-// aptFileName is what apt reads in apt.conf.d: letters, digits, "-" and "_", with no extension or ".conf" (apt-config(5)).
-var aptFileName = regexp.MustCompile(`^[A-Za-z0-9_-]+(\.conf)?$`)
-
-func (updatesCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Facts, error) {
-	u := &Updates{Apt: AptPeriodic{Settings: map[string]facts.Setting{}}, Dnf: Automatic{Settings: map[string]facts.Setting{}}, Yum: Automatic{Settings: map[string]facts.Setting{}}}
-	var skipped []string
-
-	// apt: the files in the order of their names, then apt.conf.
-	var files []string
-	entries, err := h.FS.ReadDir(aptConfDir)
-	switch {
-	case hostfs.IsMissing(err):
-	case err != nil:
-		skipped = append(skipped, fmt.Sprintf("%s: %v", aptConfDir, err))
-	default:
-		for _, e := range entries {
-			if hostfs.RegularFile(h.FS, e) && aptFileName.MatchString(path.Base(e.Path)) {
-				files = append(files, e.Path)
-			}
-		}
-		slices.Sort(files)
-		u.Apt.Present = len(entries) > 0
-	}
-	files = append(files, aptConfFile)
-	for _, file := range files {
-		data, err := h.FS.ReadFile(file)
-		switch {
-		case hostfs.IsMissing(err):
-			continue
-		case err != nil:
-			skipped = append(skipped, fmt.Sprintf("%s: %v", file, err))
-			continue
-		}
-		u.Apt.Present = true
-		skipped = append(skipped, parseAptPeriodic(file, data, &u.Apt)...)
+func (updatesCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, error) {
+	u := &Updates{Units: map[string]UpdateUnit{}}
+	f := engine.Facts{Value: u}
+	unknown := func(field string, err error) {
+		f.Unknown, f.Skipped = append(f.Unknown, field), append(f.Skipped, err.Error())
 	}
 
-	// dnf-automatic and yum-cron.
+	conf := readAptConf(ctx, h.FS)
+	incomplete := conf.skipped
+	u.Apt = AptPeriodic{Present: conf.present, Settings: map[string]facts.Setting{}, OnShutdown: conf.root.bool(uuShutdown, false)}
+	incomplete = append(incomplete, aptPeriodic(conf.root, u.Apt.Settings)...)
+	var err error
+	if u.Apt.Present {
+		if u.Apt.Problem, err = unattendedProblem(ctx, h, conf.root); err != nil {
+			unknown("apt.problem", err)
+		}
+	}
+
 	for _, c := range []struct {
-		file string
-		into *Automatic
-		keys [2]string
-	}{
-		{dnfAutomatic, &u.Dnf, [2]string{"apply_updates", "upgrade_type"}},
-		{yumCron, &u.Yum, [2]string{"apply_updates", "update_cmd"}},
-	} {
-		data, err := h.FS.ReadFile(c.file)
-		switch {
-		case hostfs.IsMissing(err):
-			continue
-		case err != nil:
-			skipped = append(skipped, fmt.Sprintf("%s: %v", c.file, err))
-			continue
+		field string
+		tool  automaticTool
+		into  *Automatic
+	}{{"dnf_automatic", dnfTool, &u.Dnf}, {"yum_cron", yumTool, &u.Yum}} {
+		if *c.into, err = c.tool.read(ctx, h); err != nil {
+			unknown(c.field+".problem", err)
 		}
-		c.into.Present = true
-		parseAutomatic(c.file, data, c.keys, c.into)
 	}
-	return engine.Facts{Value: u, Complete: len(skipped) == 0, Skipped: skipped}, nil
+
+	units := updateUnitReader{h.FS}
+	for _, name := range slices.Sorted(maps.Keys(updateUnits)) {
+		unit, exists, err := units.unit(name)
+		if exists {
+			u.Units[name] = unit
+		}
+		if err != nil {
+			unknown("units."+name, err)
+		}
+	}
+	f.Complete, f.Skipped = len(incomplete) == 0, append(incomplete, f.Skipped...)
+	return f, nil
 }
 
-var (
-	// aptStatement is one APT::Periodic statement alone on its line: the only form that is read.
-	aptStatement = regexp.MustCompile(`(?i)^\s*APT::Periodic::([A-Za-z-]+)\s+"([^"]*)"\s*;\s*$`)
-	aptPeriodic  = regexp.MustCompile(`(?i)periodic`)
-	aptInterval  = regexp.MustCompile(`^([0-9]+)([smhdw]?)$`)
-)
-
-// parseAptPeriodic reads the APT::Periodic statements of one apt configuration file into a: later statements replace earlier
-// ones. Only a statement alone on its line is read. What else a file does with Periodic (the block form
-// APT::Periodic { ... };, several statements on a line, APT { Periodic { ... } }, a /* */ comment, #clear, a value that
-// is not an interval) is returned as a problem and the facts are incomplete: what the file sets is not known, so a
-// check cannot decide on a value that may be old or wrong.
-func parseAptPeriodic(file string, data []byte, a *AptPeriodic) (problems []string) {
-	if !aptPeriodic.Match(data) {
-		return nil // nothing about Periodic in the file: nothing to read, nothing to be unsure about
-	}
-	sc := bufio.NewScanner(bytes.NewReader(data))
-	sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
-	problem := func(line int, why string) { problems = append(problems, fmt.Sprintf("%s:%d: %s", file, line, why)) }
-	for line := 1; sc.Scan(); line++ {
-		text := sc.Text()
-		trimmed := strings.TrimSpace(text)
-		switch {
-		case strings.HasPrefix(trimmed, "#clear") || strings.HasPrefix(trimmed, "#include"):
-			if aptPeriodic.MatchString(trimmed) {
-				problem(line, "a #clear or #include directive about Periodic is not read")
-			}
-			continue
-		case trimmed == "" || trimmed[0] == '#' || strings.HasPrefix(trimmed, "//"):
-			continue
-		}
-		if i := strings.Index(text, "//"); i >= 0 {
-			text = text[:i]
-		}
-		if strings.Contains(text, "/*") || strings.Contains(text, "*/") {
-			problem(line, "a /* */ comment is not read")
-			continue
-		}
-		if !aptPeriodic.MatchString(text) {
-			continue
-		}
-		m := aptStatement.FindStringSubmatch(text)
-		if m == nil {
-			problem(line, "this form of APT::Periodic is not read")
-			continue
-		}
-		var name string
-		switch strings.ToLower(m[1]) {
-		case "enable":
-			name = "enable"
-		case "update-package-lists":
-			name = "update_package_lists"
-		case "unattended-upgrade":
-			name = "unattended_upgrade"
-		default:
-			continue // another key of Periodic, none a check reads
-		}
-		days, ok := aptDays(m[2])
+// aptPeriodic reads the APT::Periodic settings that a check uses. A value that is not an interval is a problem: apt reads it
+// as something, but not what the author meant.
+func aptPeriodic(conf *aptItem, into map[string]facts.Setting) (problems []string) {
+	for _, s := range []struct{ key, name string }{
+		{"Enable", "enable"}, {"Update-Package-Lists", "update_package_lists"}, {"Unattended-Upgrade", "unattended_upgrade"},
+	} {
+		value, source, ok := conf.setting("APT::Periodic::" + s.key)
 		if !ok {
-			problem(line, fmt.Sprintf("the value %q of APT::Periodic::%s is not an interval", m[2], m[1]))
+			continue
 		}
-		a.Settings[name] = facts.Setting{Value: days, Explicit: true, Source: fmt.Sprintf("%s:%d", file, line)}
+		days, ok := aptDays(value)
+		if !ok {
+			problems = append(problems, fmt.Sprintf("%s: the value of APT::Periodic::%s is not an interval", source, s.key))
+		}
+		into[s.name] = facts.Setting{Value: days, Explicit: true, Source: source}
 	}
 	return problems
 }
+
+var aptInterval = regexp.MustCompile(`^([0-9]+)([smhdw]?)$`)
 
 // aptDays is a Periodic value as a number in text, whatever the unit: "1" and "1d" are 1, "12h" is 12, "always" is 1 (it
 // runs every time) and "0" is off. ok is false for what is none of these: apt would read it as 0, but it is not certain
@@ -204,60 +156,7 @@ func aptDays(v string) (days string, ok bool) {
 	return strconv.Itoa(n), true
 }
 
-// parseAutomatic reads the [commands] section of an INI file for the two keys: the last line of a key wins.
-func parseAutomatic(file string, data []byte, keys [2]string, into *Automatic) {
-	sc := bufio.NewScanner(bytes.NewReader(data))
-	sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
-	inCommands := false
-	for line := 1; sc.Scan(); line++ {
-		text := strings.TrimSpace(sc.Text())
-		if text == "" || text[0] == '#' || text[0] == ';' {
-			continue
-		}
-		if text[0] == '[' {
-			inCommands = strings.EqualFold(text, "[commands]")
-			continue
-		}
-		if !inCommands {
-			continue
-		}
-		key, value, ok := strings.Cut(text, "=")
-		if !ok {
-			continue
-		}
-		key = strings.TrimSpace(key)
-		value = stripInlineComment(value)
-		value = strings.ToLower(strings.Trim(strings.TrimSpace(value), `"'`))
-		set := facts.Setting{Explicit: true, Source: fmt.Sprintf("%s:%d", file, line)}
-		switch key {
-		case keys[0]:
-			set.Value = yesNo(value)
-			into.Settings["apply_updates"] = set
-		case keys[1]:
-			set.Value = value
-			into.Settings["upgrade_type"] = set
-		}
-	}
-}
+// undecided says why a fact is not known although everything was read.
+type undecided string
 
-// yesNo is the boolean of an INI value as "yes" or "no"; what is neither (a typo) is kept as it is, so it is not taken
-// for either.
-func yesNo(v string) string {
-	switch v {
-	case "yes", "true", "on", "1":
-		return "yes"
-	case "no", "false", "off", "0":
-		return "no"
-	}
-	return v
-}
-
-// stripInlineComment removes a comment that follows white space: "yes # all" and "yes\t; all" are yes.
-func stripInlineComment(v string) string {
-	for i := 1; i < len(v); i++ {
-		if (v[i] == '#' || v[i] == ';') && (v[i-1] == ' ' || v[i-1] == '\t') {
-			return v[:i]
-		}
-	}
-	return v
-}
+func (e undecided) Error() string { return string(e) }
