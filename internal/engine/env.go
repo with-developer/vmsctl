@@ -89,6 +89,7 @@ type program struct {
 	ast    *cel.Ast
 	prg    cel.Program
 	vars   []string // referenced collector variables
+	reads  []factRead
 	// ordersMaps is true when a macro of the expression may go over a map (orderedMaps).
 	ordersMaps bool
 }
@@ -233,6 +234,7 @@ func compileExpr(env *cel.Env, known map[string]Collector, what, src string, wan
 		}
 	}
 	sort.Strings(p.vars)
+	p.reads = factReads(p, known)
 	return p, nil
 }
 
@@ -341,6 +343,92 @@ func factPaths(p *program, known map[string]Collector) []factPath {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].path < out[j].path })
 	return out
+}
+
+// factRead is a place in the facts that an expression reads: a collector variable, then fields and map keys. It ends where the
+// expression does not say which element it takes, so it stands for everything below it.
+type factRead struct {
+	name  string
+	quals []readQual
+}
+
+// readQual is a field or a key, or the string parameter that has the key.
+type readQual struct{ text, param string }
+
+// factReads returns what an expression reads of the facts, for the reason of a result that is not determined. Unlike factPaths, which
+// is for the evidence, it has every read: also the ones of has(), of an optional selection, and of a whole map (in, size()) next to
+// one of its keys.
+func factReads(p *program, known map[string]Collector) []factRead {
+	ast := p.ast.NativeRep()
+	// step is the operand and the qualifier of a selection. dynamic is true when the expression computes the qualifier.
+	step := func(e celast.Expr) (operand celast.Expr, q readQual, dynamic, ok bool) {
+		switch e.Kind() {
+		case celast.SelectKind:
+			return e.AsSelect().Operand(), readQual{text: e.AsSelect().FieldName()}, false, true
+		case celast.CallKind:
+			call := e.AsCall()
+			if f := call.FunctionName(); len(call.Args()) != 2 || f != "_[_]" && f != "_[?_]" && f != "_?._" {
+				return nil, q, false, false
+			}
+			key := call.Args()[1]
+			if key.Kind() == celast.LiteralKind {
+				if s, isStr := key.AsLiteral().Value().(string); isStr {
+					return call.Args()[0], readQual{text: s}, false, true
+				}
+			}
+			if ref, found := ast.ReferenceMap()[key.ID()]; found && strings.HasPrefix(ref.Name, "params.") {
+				return call.Args()[0], readQual{param: ref.Name}, false, true
+			}
+			return call.Args()[0], q, true, true
+		default:
+			return nil, q, false, false
+		}
+	}
+	// chain is the read that a chain of selections makes.
+	var chain func(e celast.Expr) (r factRead, closed, ok bool)
+	chain = func(e celast.Expr) (r factRead, closed, ok bool) {
+		if e.Kind() == celast.IdentKind {
+			_, ok := known[e.AsIdent()]
+			return factRead{name: e.AsIdent()}, false, ok
+		}
+		operand, q, dynamic, isStep := step(e)
+		if !isStep {
+			return factRead{}, false, false
+		}
+		if r, closed, ok = chain(operand); !ok || closed || dynamic {
+			return r, true, ok
+		}
+		r.quals = append(r.quals, q)
+		return r, false, true
+	}
+	var reads []factRead
+	inner := map[int64]bool{} // the operands of a selection: the whole chain is the read
+	celast.PreOrderVisit(ast.Expr(), celast.NewExprVisitor(func(e celast.Expr) {
+		if operand, _, _, ok := step(e); ok {
+			inner[operand.ID()] = true
+		}
+		if inner[e.ID()] {
+			return
+		}
+		if r, _, ok := chain(e); ok {
+			reads = append(reads, r)
+		}
+	}))
+	return reads
+}
+
+// covers reports whether the read needs the field with these qualifiers, a part of it, or something it is a part of.
+func (r factRead) covers(quals []string, params map[string]any) bool {
+	for i := range min(len(r.quals), len(quals)) {
+		text := r.quals[i].text
+		if name, ok := strings.CutPrefix(r.quals[i].param, "params."); ok {
+			text, _ = params[name].(string)
+		}
+		if text != quals[i] {
+			return false
+		}
+	}
+	return true
 }
 
 var lastIndexRe = regexp.MustCompile(`^(.*)\[("[^"\\]+")\]$`)
