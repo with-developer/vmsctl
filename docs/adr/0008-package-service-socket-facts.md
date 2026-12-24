@@ -364,18 +364,20 @@ sshd, snmpd, vsftpd, named and smbd were found in an init script with another na
 apply. What a script that a unit, OpenRC or init runs starts was not looked at. We ran each form with the smbd of Debian 12.
 
 - The reader of issue #608 follows the script, and is told now which of these servers it runs: as the program of a command, as what
-  `start-stop-daemon` and the like start, or by its full path in the arguments of another program. A function of the script is followed again with its
-  arguments when these can name a server. A command that only tests something (`sshd -t`, `named -v`, by the same reader of options as for a unit) starts none.
+  `start-stop-daemon` and the like start, or by its full path in the arguments of another program. A function of the script, or of a file that it reads, is followed where it is called,
+  with its arguments and the variables of then. So is what a here-document gives to a shell. A command that only tests something (`sshd -t`, `named -v`, by the same reader of options as for a unit) starts none.
 - **Only which server it is counts, not its options**, also when they are plain to see. A shell can put them together in any way, so the
   configuration is not known, and the checks `ERROR`. The packaged scripts, known by their checksums, are as before. For sshd the options file of
   Debian's and Red Hat's script counts only for a script with their name that starts the usual program: `/etc/init.d/sshd` with
-  `SSHD=/opt/ssh/sbin/sshd` passed by `/etc/ssh/sshd_config`.
+  `SSHD=/opt/ssh/sbin/sshd`, also as one of two choices, passed by `/etc/ssh/sshd_config`.
 - **A program that is not known counts as a server only with a sign of it**: the rest of its name fits (`$DIR/smb$X`), and a variable,
   a list or the name of the init script (as a whole word) has the name of the server. Most scripts run something that is not known, and no check would say anything otherwise. The name in a message
   (`"a file named x"`), a comment, an option such as `--chuid named`, or after `service` and the like is none.
-- A text that is not read to its end (it takes too long) counts when it has the name of the server anywhere but in a message. What follows a quote
+- A text that is not read to its end (it takes too long) counts when what was read has the name of the server anywhere but in a message.
+  More would make the checks `ERROR` on hosts with ordinary long scripts, as the one of `network` in CentOS 6 and `dkms`. What follows a quote
   without an end is read from the next line on.
-- When a script, or a file with the program that a script reads, cannot be read, nothing is known of any of these servers. Root reads every file.
+- When a script, or a file with the program that a script reads, cannot be read, nothing is known of any of these servers. A file of `/usr/bin`
+  and the like that is not started by a shell is taken for a program. Root reads every file.
 - `services.started` has the server with the script or unit, so that the checks of a server apply. For snmpd and vsftpd, whose checks have no other
   fact that says so, it is partial when one of them may be started.
 - `su --command=X`, `-cX` and `-lc X` are followed as `su -c X`, the program of `start-stop-daemon --exec` as any other, and
@@ -384,4 +386,4 @@ apply. What a script that a unit, OpenRC or init runs starts was not looked at. 
 We read the 1842 init scripts of Debian 12 and CentOS 6 and 7 with EPEL, the 778 scripts of OpenRC of Alpine 3.22, and 1854 units of Debian 12 and CentOS 7: a server is
 seen in the scripts and units that start it, and in no other one.
 
-Not seen: a script in another language, a program that a helper outside the script's text names, and a server that a script only names in a file which a compiled program reads.
+Not seen: a script in another language, one that comes after so many long ones (2 MiB) that it is not read any more, a program that a helper outside the script's text names, and a server that a script only names in a file which a compiled program reads.

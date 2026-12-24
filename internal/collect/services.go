@@ -352,6 +352,9 @@ func (r *serviceReader) programs(name string) []string {
 	}
 	for _, runs := range r.unitFiles.runsOf(service) {
 		programs = r.withDaemons(programs, runs, service)
+		if p := service + ": which program it starts is not known, because a script cannot be read"; runs.hidden && len(unknown) == 0 && !slices.Contains(r.unknownPrograms, p) {
+			r.unknownPrograms = append(r.unknownPrograms, p)
+		}
 	}
 	return programs
 }
@@ -406,8 +409,8 @@ func (r *serviceReader) scriptServers(name string) []string {
 // namedServers returns the servers that a check wants off and that a script
 // names, and the variables it sets. vars are those it starts with.
 func (r *serviceReader) namedServers(script, text string, vars map[string]string, args ...string) ([]string, map[string]string) {
-	c := &commandReader{units: r.unitFiles, vars: map[string]string{}, lost: map[string]bool{}, dir: "/", work: maxCommandWork, daemons: r.daemonsOf(script), text: text, functions: functionsOf(text)}
-	c.daemons.work, c.daemons.seen = maxCommandWork, map[string]bool{}
+	c := &commandReader{units: r.unitFiles, vars: map[string]string{}, lost: map[string]bool{}, dir: "/", work: maxCommandWork, daemons: r.daemonsOf(script), functions: functionsOf(script, text)}
+	c.daemons.work, c.daemons.seen = maxDaemonWork, map[string]bool{}
 	c.daemons.calls(path.Base(script))
 	c.env = func(name string) (string, varState) {
 		if v, ok := vars[name]; ok {

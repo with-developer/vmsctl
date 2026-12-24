@@ -34,45 +34,56 @@ func scriptHost(d ranDaemon, script string) *hostfs.MemFS {
 	for _, other := range ranDaemons {
 		m.AddFile(other.config, other.text, 0o600, 0, 0)
 	}
-	return m.AddFile("/etc/init.d/files", "#!/bin/sh\n"+strings.NewReplacer("NAME", d.name, "OPTION", d.option).Replace(script), 0o755, 0, 0)
+	return m.AddFile("/etc/init.d/files", "#!/bin/sh\n"+strings.NewReplacer("NAME", d.name, "HALF", strings.TrimSuffix(d.name, "d"), "OPTION", d.option).Replace(script), 0o755, 0, 0)
 }
 
 // scriptForms start NAME with the option OPTION. We ran each with the smbd of Debian 12.
 var scriptForms = map[string]string{
-	"the path in a variable":         "DAEMON=/opt/x/sbin/NAME\n$DAEMON OPTION\n",
-	"a prefix in a variable":         "P=/opt/x\nDAEMON=$P/sbin/NAME\n$DAEMON OPTION\n",
-	"options in a variable":          "P=/opt/x\nOPTS='OPTION'\n${P}/sbin/NAME $OPTS\n",
-	"by its name":                    "PATH=/opt/x/sbin:$PATH\nprog=NAME\n$prog OPTION\n",
-	"by its name only":               "PATH=/opt/x/sbin\nNAME OPTION\n",
-	"a prefix that is not known":     "$PREFIX/sbin/NAME OPTION\n",
-	"start-stop-daemon":              "D=/opt/x/sbin\nstart-stop-daemon --start --quiet --exec $D/NAME -- OPTION\n",
-	"start-stop-daemon, in short":    "D=/opt/x/sbin\nstart-stop-daemon -S -q -x $D/NAME -- OPTION\n",
-	"start-stop-daemon, as":          "D=/opt/x/sbin\nstart-stop-daemon --start --startas=$D/NAME -- OPTION\n",
-	"daemon of Red Hat":              ". /etc/init.d/functions\nprog=NAME\ndaemon --pidfile=/run/x.pid $prog OPTION\n",
-	"start_daemon of the LSB":        "D=/opt/x\nstart_daemon -p /run/x.pid $D/sbin/NAME OPTION\n",
-	"a file with the variable":       ". /etc/default/files\n$BIN OPTION\n",
-	"a file with half of it":         ". /etc/default/files\n$DIR/$WHICH OPTION\n",
-	"a loop":                         "for d in tool NAME; do /opt/x/sbin/$d OPTION; done\n",
-	"a loop over a variable":         "ALL='tool NAME'\nfor d in $ALL; do\n  /opt/x/sbin/$d OPTION\ndone\n",
-	"a function":                     "launch() {\n  \"/opt/x/sbin/$1\" OPTION\n}\nlaunch NAME\n",
-	"a function in a loop":           "launch() { $DIR/$1 OPTION; }\nfor d in tool NAME; do launch $d; done\n",
-	"a choice":                       "D=$P/sbin/NAME\n[ -x \"$D\" ] || D=/usr/bin/tool\n$D OPTION\n",
-	"another script":                 "P=/opt/x\n$P/start.sh\n",
-	"start-stop-daemon and a script": "P=/opt/x\nstart-stop-daemon --start --exec $P/start.sh\n",
-	"start-stop-daemon and a shell":  "P=/opt/x/sbin\nstart-stop-daemon --start --exec /bin/sh -- -c \"exec $P/NAME OPTION\"\n",
-	"readlink":                       "P=/opt/x/sbin\n$(readlink -f $P/NAME) OPTION\n",
-	"su":                             "P=/opt/x/sbin\nsu root -c \"$P/NAME OPTION\"\n",
-	"su --command=":                  "P=/opt/x/sbin\nsu - root --command=\"$P/NAME OPTION\"\n",
-	"su -lc":                         "P=/opt/x/sbin\nsu -lc \"$P/NAME OPTION\" root\n",
-	"a link under another name":      "P=/opt/x\n$P/sbin/other OPTION\n",
-	"init-d-script of Debian":        "P=/opt/x\nDAEMON=$P/sbin/NAME\n. /lib/init/init-d-script\n",
-	"behind a quote without an end":  "echo it's here\nP=/opt/x\n$P/sbin/NAME OPTION\n",
+	"the path in a variable":          "DAEMON=/opt/x/sbin/NAME\n$DAEMON OPTION\n",
+	"a prefix in a variable":          "P=/opt/x\nDAEMON=$P/sbin/NAME\n$DAEMON OPTION\n",
+	"options in a variable":           "P=/opt/x\nOPTS='OPTION'\n${P}/sbin/NAME $OPTS\n",
+	"by its name":                     "PATH=/opt/x/sbin:$PATH\nprog=NAME\n$prog OPTION\n",
+	"by its name only":                "PATH=/opt/x/sbin\nNAME OPTION\n",
+	"a prefix that is not known":      "$PREFIX/sbin/NAME OPTION\n",
+	"start-stop-daemon":               "D=/opt/x/sbin\nstart-stop-daemon --start --quiet --exec $D/NAME -- OPTION\n",
+	"start-stop-daemon, in short":     "D=/opt/x/sbin\nstart-stop-daemon -S -q -x $D/NAME -- OPTION\n",
+	"start-stop-daemon, as":           "D=/opt/x/sbin\nstart-stop-daemon --start --startas=$D/NAME -- OPTION\n",
+	"daemon of Red Hat":               ". /etc/init.d/functions\nprog=NAME\ndaemon --pidfile=/run/x.pid $prog OPTION\n",
+	"start_daemon of the LSB":         "D=/opt/x\nstart_daemon -p /run/x.pid $D/sbin/NAME OPTION\n",
+	"a file with the variable":        ". /etc/default/files\n$BIN OPTION\n",
+	"a file with half of it":          ". /etc/default/files\n$DIR/$WHICH OPTION\n",
+	"a loop":                          "for d in tool NAME; do /opt/x/sbin/$d OPTION; done\n",
+	"a loop over a variable":          "ALL='tool NAME'\nfor d in $ALL; do\n  /opt/x/sbin/$d OPTION\ndone\n",
+	"a function":                      "launch() {\n  \"/opt/x/sbin/$1\" OPTION\n}\nlaunch NAME\n",
+	"a function in a loop":            "launch() { $DIR/$1 OPTION; }\nfor d in tool NAME; do launch $d; done\n",
+	"a choice":                        "D=$P/sbin/NAME\n[ -x \"$D\" ] || D=/usr/bin/tool\n$D OPTION\n",
+	"another script":                  "P=/opt/x\n$P/start.sh\n",
+	"start-stop-daemon and a script":  "P=/opt/x\nstart-stop-daemon --start --exec $P/start.sh\n",
+	"start-stop-daemon and a shell":   "P=/opt/x/sbin\nstart-stop-daemon --start --exec /bin/sh -- -c \"exec $P/NAME OPTION\"\n",
+	"readlink":                        "P=/opt/x/sbin\n$(readlink -f $P/NAME) OPTION\n",
+	"su":                              "P=/opt/x/sbin\nsu root -c \"$P/NAME OPTION\"\n",
+	"su --command=":                   "P=/opt/x/sbin\nsu - root --command=\"$P/NAME OPTION\"\n",
+	"su -lc":                          "P=/opt/x/sbin\nsu -lc \"$P/NAME OPTION\" root\n",
+	"a link under another name":       "P=/opt/x\n$P/sbin/other OPTION\n",
+	"init-d-script of Debian":         "P=/opt/x\nDAEMON=$P/sbin/NAME\n. /lib/init/init-d-script\n",
+	"behind a quote without an end":   "echo it's here\nP=/opt/x\n$P/sbin/NAME OPTION\n",
+	"a function before its variables": "start() { $P/sbin/$prog OPTION; }\nP=/opt/x\nprog=NAME\nstart\n",
+	"a function that sets it":         "setup() { DAEMON=$P/sbin/$prog; }\nP=/opt/x\nprog=NAME\nsetup\n$DAEMON OPTION\n",
+	"a function called twice":         "launch() { $D/$1 $OPTS; }\nD=/opt/x/sbin\nOPTS=--version\ncase $1 in version) launch tool ;; esac\nD=/usr/bin\nlaunch NAME >/dev/null\nD=/opt/x/sbin\nOPTS='OPTION'\nlaunch NAME\n",
+	"half of the name in a function":  "launch() { $D/${1}d OPTION; }\nD=/opt/x/sbin\nN=NAME\nlaunch ${N%d}\nlaunch HALF\n",
+	"a function of another file":      ". /opt/x/lib.sh\nlaunch NAME\n",
+	"a wrapper of start-stop-daemon":  "D=/opt/x/sbin\nstart-stop-daemon --start --exec $D/NAME --startas /usr/bin/tool -- OPTION\n",
+	"a default that is set":           "P=/opt/x\n: ${DAEMON:=$P/sbin/NAME}\n$DAEMON OPTION\n",
+	"a default":                       ". /etc/default/none\n${DAEMON:-/opt/x/sbin/NAME} OPTION\n",
+	"a here-document of a shell":      "P=/opt/x\nsh <<EOF\n$P/sbin/NAME OPTION\nEOF\n",
+	"a here-document of a loop":       "while read d; do\n  /opt/x/sbin/$d OPTION\ndone <<EOF\nNAME\nEOF\n",
 }
 
 func withFiles(m *hostfs.MemFS, d ranDaemon) *hostfs.MemFS {
 	return m.AddFile("/etc/default/files", "BIN=/opt/x/sbin/"+d.name+"\nDIR=/opt/x/sbin\nWHICH="+d.name+"\n", 0o644, 0, 0).
 		AddFile("/opt/x/start.sh", "#!/bin/sh\nD=/opt/x/sbin\nexec $D/"+d.name+" "+d.option+"\n", 0o755, 0, 0).
 		AddSymlink("/opt/x/sbin/other", d.name).
+		AddFile("/opt/x/lib.sh", "launch() {\n  /opt/x/sbin/$1 "+d.option+"\n}\n", 0o644, 0, 0).
 		AddFile("/lib/init/init-d-script", "do_start() { start-stop-daemon --start --exec $DAEMON -- $DAEMON_ARGS; }\n", 0o755, 0, 0)
 }
 
@@ -154,6 +165,8 @@ func TestScriptsThatStartNoServer(t *testing.T) {
 			"files of the server":                  "D=/var/run/$X\ntool --chdir $D/NAME --pid /run/NAME /etc/default/NAME\n$DAEMON\n",
 			"a call of a service in a broken text": "service NAME start\n\"$DAEMON\n",
 			"a user":                               "tool --user NAME\nchown NAME /srv\nsu NAME -c /usr/bin/tool\nstart-stop-daemon --start --chuid NAME --exec $DAEMON\ndaemon --user=NAME $PROG\n",
+			"it looks for the server":              "P=/opt/x/sbin\ncommand -v $P/NAME >/dev/null || exit 0\nstart-stop-daemon -Kq -x $P/NAME\n",
+			"a here-document":                      "cat <<EOF\nthere is no process named NAME here\nEOF\n$DAEMON\n",
 			"a checksum":                           "P=/opt/x/sbin\nsha256sum $P/NAME\nldd $P/NAME\n",
 			"a test through start-stop-daemon":     "P=/opt/x/sbin\nstart-stop-daemon --start --exec /usr/bin/tool -- $X\n$DAEMON\n",
 		} {
@@ -183,6 +196,19 @@ func TestScriptThatHidesWhatItStarts(t *testing.T) {
 	for _, d := range ranDaemons {
 		for name, file := range map[string]string{"the script": "/etc/init.d/files", "its settings": "/etc/default/files"} {
 			m := withFiles(scriptHost(d, ". /etc/default/files\n$BIN\n"), d).SetError(file, fs.ErrPermission)
+			if c := scanChecks(t, e, hostfs.NewTestHost(m, nil, false))[d.check]; c.Status != engine.StatusError {
+				t.Errorf("%s, %s: %s (%s)", d.name, name, c.Status, c.Reason)
+			}
+		}
+		for name, unit := range map[string]string{
+			"a script of a unit":       "ExecStart=/opt/x/start.sh\n",
+			"a script without a place": "WorkingDirectory=~\nExecStart=/bin/sh start.sh\n",
+		} {
+			m := withFiles(scriptHost(d, ""), d).AddSymlink("/sbin/init", "/lib/systemd/systemd")
+			if name == "a script of a unit" {
+				m.SetError("/opt/x/start.sh", fs.ErrPermission)
+			}
+			enable(m, "files.service", "[Service]\n"+unit)
 			if c := scanChecks(t, e, hostfs.NewTestHost(m, nil, false))[d.check]; c.Status != engine.StatusError {
 				t.Errorf("%s, %s: %s (%s)", d.name, name, c.Status, c.Reason)
 			}
@@ -221,13 +247,15 @@ func TestScriptsOfDaemonsHoldNoSecret(t *testing.T) {
 func TestInitScriptOfAnotherProgram(t *testing.T) {
 	d := ranDaemons[0]
 	for script, want := range map[string]engine.Status{
-		"SSHD=/usr/sbin/sshd\n$SSHD $OPTIONS\n":                                     engine.StatusPass,
-		"SSHD=/opt/x/sbin/sshd\n$SSHD $OPTIONS\n":                                   engine.StatusError,
-		"SSHD=/usr/sbin/sshd\n$SSHD $OPTIONS\nP=/opt/x\n$P/sbin/sshd $OPTIONS\n":    engine.StatusError,
-		"SSHD=/usr/sbin/sshd\n$SSHD $OPTIONS\n[ -x /opt/x/sbin/sshd ] && exit 1\n":  engine.StatusPass,
-		"SSHD=/usr/sbin/sshd\nOPTIONS=\"-f /srv/open.conf\"\n$SSHD $OPTIONS\n":      engine.StatusError,
-		"OPTS=\"-f /srv/open.conf\"\nSSHD=/usr/sbin/sshd\n$SSHD $OPTIONS $OPTS\n":   engine.StatusError,
-		"SSHD=/usr/sbin/sshd\n$SSHD -t && $SSHD $OPTIONS && echo started && exit\n": engine.StatusPass,
+		"SSHD=/usr/sbin/sshd\n$SSHD $OPTIONS\n":                                         engine.StatusPass,
+		"SSHD=/opt/x/sbin/sshd\n$SSHD $OPTIONS\n":                                       engine.StatusError,
+		"SSHD=/usr/sbin/sshd\n$SSHD $OPTIONS\nP=/opt/x\n$P/sbin/sshd $OPTIONS\n":        engine.StatusError,
+		"SSHD=/usr/sbin/sshd\n$SSHD $OPTIONS\n[ -x /opt/x/sbin/sshd ] && exit 1\n":      engine.StatusPass,
+		"SSHD=/usr/sbin/sshd\nOPTIONS=\"-f /srv/open.conf\"\n$SSHD $OPTIONS\n":          engine.StatusError,
+		"OPTS=\"-f /srv/open.conf\"\nSSHD=/usr/sbin/sshd\n$SSHD $OPTIONS $OPTS\n":       engine.StatusError,
+		"SSHD=/opt/x/sbin/sshd\n[ -x $SSHD ] || SSHD=/usr/sbin/sshd\n$SSHD $OPTIONS\n":  engine.StatusError,
+		"SSHD=/usr/sbin/sshd\n$SSHD $OPTIONS\nfor i in sshd; do /opt/x/sbin/$i; done\n": engine.StatusError,
+		"SSHD=/usr/sbin/sshd\n$SSHD -t && $SSHD $OPTIONS && echo started && exit\n":     engine.StatusPass,
 	} {
 		m := scriptHost(d, "").AddFile("/usr/sbin/sshd", "\x7fELF", 0o755, 0, 0).
 			AddSymlink("/etc/rc2.d/S02sshd", "../init.d/sshd").AddFile("/etc/init.d/sshd", "#!/bin/sh\n"+script, 0o755, 0, 0)

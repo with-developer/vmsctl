@@ -54,6 +54,25 @@ var watchedDaemons = func() []watchedDaemon {
 	return all
 }()
 
+// daemonStems are the names of the servers without the d that a script can add: "$D/${1}d".
+var daemonStems = func() (stems []string) {
+	for _, d := range watchedDaemons {
+		for _, n := range d.names {
+			if stem := strings.TrimSuffix(n, "d"); stem != "name" {
+				n = stem
+			}
+			if !slices.ContainsFunc(stems, func(has string) bool { return strings.Contains(n, has) }) {
+				stems = append(stems, n)
+			}
+		}
+	}
+	return stems
+}()
+
+func hasDaemonStem(text string) bool {
+	return slices.ContainsFunc(daemonStems, func(n string) bool { return strings.Contains(text, n) })
+}
+
 const (
 	// The servers that have no fact of their own that says whether they are started.
 	snmpdName, vsftpdName = "snmpd", "vsftpd"
@@ -61,6 +80,8 @@ const (
 	daemonLookup = 64
 	// maxDaemonPrograms is how many programs unitFiles keeps that of.
 	maxDaemonPrograms = 10000
+	// maxDaemonWork is the work of finding the daemons of one script, which follows each function where it is called.
+	maxDaemonWork = 4 * maxCommandWork
 )
 
 // daemonRuns are the watched servers that a command runs. The keys are their
@@ -78,12 +99,15 @@ type daemonRuns struct {
 	// mentioned are those that a text has anywhere but in a comment. They count when broken is true: a text was not read to its end.
 	mentioned map[string]bool
 	broken    bool
+	// signs is true when a text has a name of a server, or most of one, anywhere. Most scripts have none, and their functions
+	// and what comes after an unterminated quote are not followed again.
+	signs bool
 	// unread is true when a file with settings cannot be read, and hidden when a script cannot.
 	unread, hidden bool
 }
 
 func newDaemonRuns(units *unitFiles) *daemonRuns {
-	return &daemonRuns{units: units, work: maxCommandWork, seen: map[string]bool{}, started: map[string][]string{}, named: map[string]bool{}, open: map[string]bool{}, mentioned: map[string]bool{}}
+	return &daemonRuns{units: units, work: maxDaemonWork, seen: map[string]bool{}, started: map[string][]string{}, named: map[string]bool{}, open: map[string]bool{}, mentioned: map[string]bool{}}
 }
 
 // runs reports whether a server is run.
@@ -236,39 +260,62 @@ func (s *daemonRuns) names(words []string) {
 	}
 }
 
-// launched returns the command that the options of start-stop-daemon name, nil when there is none.
-func launched(words []string) []string {
+// startStopValues are the short options of start-stop-daemon that take a value, in Debian's and in OpenRC's.
+const startStopValues = "acdegIkNnOpPRrsuwx12"
+
+// startStopOption returns the first letter among letters that is a short option in a word of start-stop-daemon, 0 for none.
+// alone is true when its value is the next word.
+func startStopOption(word, letters string) (option byte, alone bool) {
+	if len(word) < 2 || word[0] != '-' || word[1] == '-' {
+		return 0, false
+	}
+	for i := 1; i < len(word); i++ {
+		if strings.IndexByte(letters, word[i]) >= 0 {
+			return word[i], i == len(word)-1
+		}
+		if strings.IndexByte(startStopValues, word[i]) >= 0 {
+			break // the rest is its value
+		}
+	}
+	return 0, false
+}
+
+// stopsDaemon reports whether a word tells start-stop-daemon to stop a program, or to say whether it runs.
+func stopsDaemon(word string) bool {
+	option, _ := startStopOption(word, "KT")
+	return option != 0 || word == "--stop" || word == "--status"
+}
+
+// launched returns the commands that the options of start-stop-daemon name. The one of --startas is what starts, and that of
+// --exec what it is known by: a wrapper can start it.
+func launched(words []string) (commands [][]string) {
 	if name := path.Base(words[0]); name != "start-stop-daemon" && name != "supervise-daemon" {
 		return nil
 	}
-	var program, as string
+	var programs, args []string
 	for i := 1; i < len(words); i++ {
-		w, next := words[i], ""
-		if i+1 < len(words) {
-			next = words[i+1]
-		}
-		short := len(w) > 1 && w[0] == '-' && w[1] != '-'
-		switch {
-		case w == "--exec" || short && w[len(w)-1] == 'x':
-			program = next
-		case w == "--startas" || short && w[len(w)-1] == 'a':
-			as = next
-		case strings.HasPrefix(w, "--exec="):
-			program = strings.TrimPrefix(w, "--exec=")
-		case strings.HasPrefix(w, "--startas="):
-			as = strings.TrimPrefix(w, "--startas=")
-		}
-		if w == "--" || i == len(words)-1 {
-			if as != "" {
-				program = as
-			}
-			if program != "" {
-				return append([]string{program}, words[i+1:]...)
-			}
+		w := words[i]
+		if w == "--" {
+			args = words[i+1:]
 			break
 		}
+		option, alone := startStopOption(w, "xa")
+		long, value, has := strings.Cut(w, "=")
+		switch {
+		case alone || !has && (w == "--exec" || w == "--startas"):
+			if i++; i < len(words) {
+				programs = append(programs, words[i])
+			}
+		case option != 0:
+			programs = append(programs, w[strings.IndexByte(w, option)+1:])
+		case has && (long == "--exec" || long == "--startas"):
+			programs = append(programs, value)
+		}
 	}
-	return nil
+	for _, p := range programs[:min(2, len(programs))] {
+		commands = append(commands, append([]string{p}, args...))
+	}
+	return commands
 }
 
 // add adds a server, unless its arguments only make it test something.
@@ -307,15 +354,6 @@ func (s *daemonRuns) path(p string) *watchedDaemon {
 	return s.serverOf(p)
 }
 
-// takes reports whether arguments of a function can say which server it runs.
-func (s *daemonRuns) takes(args []string) bool {
-	return slices.ContainsFunc(args, func(a string) bool {
-		return strings.Contains(a, notKnown) || slices.ContainsFunc(watchedDaemons, func(d watchedDaemon) bool {
-			return slices.ContainsFunc(d.names, func(n string) bool { return strings.Contains(a, n) })
-		})
-	})
-}
-
 // opens is told of the name of a program that has a part which is not known.
 func (s *daemonRuns) opens(name string) {
 	first, _, _ := strings.Cut(name, notKnown)
@@ -352,6 +390,7 @@ func (s *daemonRuns) reads(text string) {
 	if s == nil || !s.spend(len(text)) {
 		return
 	}
+	s.signs = s.signs || hasDaemonStem(text)
 	for line := range strings.Lines(text) {
 		if first := firstWord(strings.TrimSpace(line)); strings.HasPrefix(first, "#") || first == "echo" || first == "printf" || strings.HasPrefix(first, "log_") {
 			continue // a message, which can have the word "named"

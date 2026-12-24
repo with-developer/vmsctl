@@ -372,13 +372,16 @@ func scanScript(text string, vars map[string]string) (found scriptPrograms) {
 		if strings.HasPrefix(strings.TrimSpace(line), "#") {
 			continue
 		}
-		stops := strings.Contains(line, "--stop")
 		short := strings.Contains(line, "start-stop-daemon") // -x is also a test of the shell
+		stops := strings.Contains(line, "--stop")
 		for command := range strings.FieldsFuncSeq(line, func(c rune) bool { return strings.ContainsRune(";&|()`", c) }) {
 			words := strings.Fields(strings.TrimPrefix(strings.TrimSpace(command), "{ "))
+			if at := slices.IndexFunc(words, func(w string) bool { return path.Base(w) == "start-stop-daemon" }); at >= 0 && slices.ContainsFunc(words[at:], stopsDaemon) {
+				continue
+			}
 			for i, w := range words {
 				p := firstWord(expandShell(w, vars, 0))
-				if i == 0 && slices.Contains(bystanders, p) {
+				if i == 0 && (slices.Contains(bystanders, p) || looksUp(words)) {
 					break
 				}
 				if unwantedServer.MatchString(path.Base(p)) && !stops && (i == 0 || path.IsAbs(p) && !notPrograms.MatchString(p)) && !slices.Contains(found.servers, p) {

@@ -228,7 +228,7 @@ var sshdDaemon = daemon[sshdOptions]{
 			return a.text == "-D" || strings.HasPrefix(a.text, "-o")
 		})
 	},
-	script: sshdScriptArgs,
+	script: sshdScriptArgs, changed: true,
 }
 
 // sshdServers finds the servers that the target starts, and with which

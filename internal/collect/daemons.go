@@ -36,6 +36,8 @@ type daemon[O any] struct {
 	// script reads the arguments that an init script passes to the program.
 	// unknown says where it does something else.
 	script func(fsys hostfs.FS, script string, text []byte) (args []commandArg, unknown string)
+	// changed is true when script also knows the arguments of one that is not as its package has it.
+	changed bool
 }
 
 // daemonStart is one way the target starts a server.
@@ -346,6 +348,8 @@ func (d *daemon[O]) ofScript(fsys hostfs.FS, script string, of *daemonRuns) (dae
 	unknown := ""
 	if several {
 		unknown = "it has several programs"
+	} else if d.changed && of.mayRun(d.name) {
+		unknown = "it also runs a program that is not known"
 	} else if text, err := fsys.ReadFile(script); err != nil {
 		unknown = err.Error()
 	} else {
