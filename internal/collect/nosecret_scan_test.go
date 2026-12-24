@@ -43,7 +43,7 @@ func plantedHost() *hostfs.MemFS {
 		AddFile("/etc/snmp/snmpd.conf", "rocommunity PLANTEDCOMMUNITY default\nrwcommunity PLANTEDRWCOMMUNITY 10.0.0.0/8\n", 0o600, 0, 0).
 		AddFile("/etc/default/snmpd", "SNMP_TOKEN=PLANTEDSNMPENVIRONMENT\nEXTRA='-Y \"rwcommunity PLANTEDCOMMUNITYVARIABLE\"'\n", 0o600, 0, 0).
 		AddFile("/srv/homes/agent/.snmp/snmpd.conf", "rwcommunity PLANTEDCOMMUNITYHOME\ncreateUser bob SHA PLANTEDPASSPHRASEHOME\n", 0o600, 0, 0).
-		AddFile("/root/.snmp/snmp.conf", "defAuthPassphrase PLANTEDPASSPHRASEUSER\n", 0o600, 0, 0).
+		AddFile("/srv/homes/agent/.snmp/snmp.conf", "defAuthPassphrase PLANTEDPASSPHRASEUSER\n", 0o600, 0, 0).
 		AddFile("/root/agent.conf", "rocommunity PLANTEDCOMMUNITYFILE\n", 0o600, 0, 0).
 		AddFile("/var/lib/snmp/snmpd.conf", "createUser alice SHA PLANTEDPASSPHRASE\nrocommunity PLANTEDCOMMUNITYSTATE\n", 0o600, 0, 0).
 		AddFile("/etc/postfix/main.cf", "smtpd_banner = $myhostname ESMTP\nsmtp_sasl_password_maps = hash:/etc/postfix/sasl_passwd\nmynetworks = 127.0.0.0/8\n", 0o644, 0, 0).

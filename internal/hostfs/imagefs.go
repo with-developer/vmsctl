@@ -60,8 +60,8 @@ type imgNode struct {
 	// notKept is a regular file whose contents the loader can neither keep nor find again (a large sparse
 	// file): it reads as "too large", never as empty or absent.
 	notKept  bool
-	denied   bool // content reads refused (a hard link to a denylisted file)
-	links    *int // how many names the file has: hard links share it
+	denied   secret // the kinds of the files on the denylist that it is a hard link to
+	links    *int   // how many names the file has: hard links share it
 	target   string
 	children map[string]*imgNode
 	layer    int
@@ -370,7 +370,7 @@ func (b *ImageBuilder) Add(e ImageEntry) error {
 		// A hard link is the same file: mode and owner come from it, not from the link's header.
 		c := *t
 		c.layer = b.layer
-		c.denied = t.denied || denied(e.Target) || denied(canon) // by the name given and by where it really is
+		c.denied = t.denied | secretKind(e.Target) | secretKind(canon) // by the name given and by where it really is
 		if c.content != nil {
 			c.content.refs++
 		}
@@ -557,28 +557,28 @@ func (f *ImageFS) ReadLink(name string) (string, error) {
 }
 
 // ReadFile implements FS.
-func (f *ImageFS) ReadFile(name string) ([]byte, error) { return f.read(name, denied, MaxReadSize) }
+func (f *ImageFS) ReadFile(name string) ([]byte, error) { return f.read(name, anySecret, MaxReadSize) }
 
 // readSensitive reads a denylisted file for a parser in this package.
-func (f *ImageFS) readSensitive(name string) ([]byte, error) { return f.read(name, nil, MaxReadSize) }
+func (f *ImageFS) readSensitive(name string) ([]byte, error) { return f.read(name, 0, MaxReadSize) }
 
-// readSNMPHome implements sensitiveReader.
-func (f *ImageFS) readSNMPHome(name string) ([]byte, error) {
-	return f.read(name, deniedButSNMP, MaxReadSize)
+// readSNMP implements sensitiveReader.
+func (f *ImageFS) readSNMP(name string) ([]byte, error) {
+	return f.read(name, otherSecret, MaxReadSize)
 }
 
 // readLarge reads a file that may be larger than MaxReadSize, up to limit.
 func (f *ImageFS) readLarge(name string, limit int64) ([]byte, error) {
-	return f.read(name, denied, limit)
+	return f.read(name, anySecret, limit)
 }
 
-// read reads a file, unless deny holds for its name, or for that of the file that it is a link to. Without deny
-// it does not look for another file's links either: that is for the files of a parser in this package.
-func (f *ImageFS) read(name string, deny func(string) bool, limit int64) ([]byte, error) {
+// read reads a file, unless its name, or that of the file that it is a link to, is one of a kind to refuse.
+// Without any it does not look for another file's links either.
+func (f *ImageFS) read(name string, refuse secret, limit int64) ([]byte, error) {
 	if err := checkPath("read", name); err != nil {
 		return nil, err
 	}
-	if deny != nil && deny(name) {
+	if secretKind(name)&refuse != 0 {
 		return nil, &fs.PathError{Op: "read", Path: name, Err: ErrDenied}
 	}
 	resolved, n, err := f.resolve(name, true)
@@ -586,7 +586,7 @@ func (f *ImageFS) read(name string, deny func(string) bool, limit int64) ([]byte
 	case err != nil:
 	case !n.mode.IsRegular():
 		err = ErrNotRegular
-	case deny != nil && (n.denied || deny(resolved)):
+	case (n.denied|secretKind(resolved))&refuse != 0:
 		err = ErrDenied
 	case n.size > limit:
 		err = ErrTooLarge

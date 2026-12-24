@@ -269,21 +269,45 @@ func TestSNMPHomeFiles(t *testing.T) {
 	}
 }
 
-// A user can put a link to any file where the agent looks for its own: what is on the denylist
-// stays there, except the files of net-snmp.
-func TestSNMPHomeFileThatIsALink(t *testing.T) {
+// A user can put a link to any file where the agent looks for its own, and so can the agent's in the
+// directory of its state: what is on the denylist stays there, except the files of net-snmp.
+func TestSNMPFileThatIsALink(t *testing.T) {
 	for target, want := range map[string]bool{
 		"/etc/shadow": false, "/etc/wpa_supplicant.conf": false, "/root/.ssh/config": false,
-		"/etc/snmp/snmpd.conf": true, "/srv/dotfiles/snmpd.conf": true, "/home/bob/.snmp/snmpd.conf": true,
+		"/etc/snmp/agent.conf": true, "/srv/dotfiles/snmpd.conf": true, "/home/bob/.snmp/snmpd.conf": true,
 	} {
-		m := NewMemFS().AddFile(target, "rocommunity public\n", 0o600, 0, 0).
-			AddSymlink("/home/alice/.snmp/snmpd.conf", target)
-		cfg, err := ReadSNMPConfig(m, SNMPAgent{Home: "/home/alice", ConfDirs: []string{"/home/alice/.snmp"}})
-		if err != nil {
-			t.Fatal(err)
+		b := NewImageBuilder()
+		b.BeginLayer()
+		dirs := map[string]bool{"/": true}
+		add := func(e ImageEntry) {
+			for i, c := range e.Path {
+				if parent := e.Path[:i]; c == '/' && i > 0 && !dirs[parent] {
+					dirs[parent] = true
+					if err := b.Add(dir(parent)); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			if err := b.Add(e); err != nil {
+				t.Fatal(err)
+			}
 		}
-		if read := len(cfg.Communities) == 1; read != want || read == (len(cfg.Skipped) > 0) {
-			t.Errorf("a link to %s: read %v, want %v; skipped %v", target, read, want, cfg.Skipped)
+		add(file(target, "rocommunity public\n", 0o600))
+		add(ImageEntry{Path: "/srv/hard/.snmp/snmpd.conf", Type: ImageHardlink, Target: target})
+		image := b.Finish(nil)
+		mem := NewMemFS().AddFile(target, "rocommunity public\n", 0o600, 0, 0).
+			AddSymlink("/home/alice/.snmp/snmpd.conf", target).AddSymlink("/var/lib/snmp/snmpd.conf", target)
+		for dir, fsys := range map[string]FS{"/home/alice/.snmp": mem, "/var/lib/snmp": mem, "/srv/hard/.snmp": image} {
+			cfg, err := ReadSNMPConfig(fsys, SNMPAgent{ConfDirs: []string{dir}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if read := len(cfg.Communities) == 1; read != want || read == (len(cfg.Skipped) > 0) {
+				t.Errorf("%s has a link to %s: read %v, want %v; skipped %v", dir, target, read, want, cfg.Skipped)
+			}
+			if _, err := fsys.ReadFile(dir + "/snmpd.conf"); !errors.Is(err, ErrDenied) {
+				t.Errorf("ReadFile of a link in %s to %s: %v", dir, target, err)
+			}
 		}
 	}
 }

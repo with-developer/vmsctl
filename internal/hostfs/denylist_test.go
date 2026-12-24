@@ -62,6 +62,9 @@ func TestDenied(t *testing.T) {
 		{"/home/u/.snmp/mibs/ACME-MIB.txt", false},
 		{"/home/u/snmp/notes.conf", false},
 		{"/etc/snmp/snmpd.conf.rpmsave", true},
+		{"/usr/share/snmp/snmpd.conf.rpmsave", true},
+		{"/usr/share/snmp/mibs/IF-MIB.txt", false},
+		{"/usr/local/share/snmp/snmpd.conf", true},
 		{"/etc/default/snmpd", false},
 		{"/etc/systemd/system/snmpd.service.d/snmpd.conf", false},
 		{"/etc/rsyslog.d/snmpd.conf", false},
@@ -75,6 +78,11 @@ func TestDenied(t *testing.T) {
 		{"/etc/ntp.conf", false},
 		{"/etc/ceph/ceph.client.admin.keyring", true},
 		{"/etc/ceph/ceph.conf", false},
+		{"/etc/apt/auth.conf.d/90proxy", true},
+		{"/etc/apt/apt.conf.d/90proxy", false},
+		{"/var/lib/iscsi/nodes/iqn.2026-12.example:disk/192.0.2.1,3260,1/default", true},
+		{"/etc/rancher/k3s/config.yaml.d/token.yaml", true},
+		{"/root/.config/gcloud/legacy_credentials/me@example.com/adc.json", true},
 		{"/etc/rancher/k3s/k3s.yaml", true},
 		{"/home/u/.smbcredentials", true},
 		{"/var/www/html/.htpasswd", true},
@@ -91,8 +99,8 @@ func TestDenied(t *testing.T) {
 		{"/etc/hosts", false},
 	}
 	for _, tt := range tests {
-		if got := denied(tt.path); got != tt.want {
-			t.Errorf("denied(%q) = %v, want %v", tt.path, got, tt.want)
+		if got := secretKind(tt.path) != 0; got != tt.want {
+			t.Errorf("secretKind(%q) != 0 is %v, want %v", tt.path, got, tt.want)
 		}
 	}
 }

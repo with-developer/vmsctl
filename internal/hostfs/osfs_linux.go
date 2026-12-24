@@ -271,28 +271,28 @@ func (o *osFS) ReadLink(name string) (string, error) {
 	return target, nil
 }
 
-func (o *osFS) ReadFile(name string) ([]byte, error) { return o.read(name, denied, MaxReadSize) }
+func (o *osFS) ReadFile(name string) ([]byte, error) { return o.read(name, anySecret, MaxReadSize) }
 
 // readSensitive reads a denylisted file for a parser in this package.
-func (o *osFS) readSensitive(name string) ([]byte, error) { return o.read(name, nil, MaxReadSize) }
+func (o *osFS) readSensitive(name string) ([]byte, error) { return o.read(name, 0, MaxReadSize) }
 
-// readSNMPHome implements sensitiveReader.
-func (o *osFS) readSNMPHome(name string) ([]byte, error) {
-	return o.read(name, deniedButSNMP, MaxReadSize)
+// readSNMP implements sensitiveReader.
+func (o *osFS) readSNMP(name string) ([]byte, error) {
+	return o.read(name, otherSecret, MaxReadSize)
 }
 
 // readLarge reads a file that may be larger than MaxReadSize, up to limit.
 func (o *osFS) readLarge(name string, limit int64) ([]byte, error) {
-	return o.read(name, denied, limit)
+	return o.read(name, anySecret, limit)
 }
 
-// read reads a file, unless deny holds for its name, or for that of the file that it is a link to. Without deny
-// it does not look for another file's links either: that is for the files of a parser in this package.
-func (o *osFS) read(name string, deny func(string) bool, limit int64) ([]byte, error) {
+// read reads a file, unless its name, or that of the file that it is a link to, is one of a kind to refuse.
+// Without any it does not look for another file's links either.
+func (o *osFS) read(name string, refuse secret, limit int64) ([]byte, error) {
 	if err := checkPath("read", name); err != nil {
 		return nil, err
 	}
-	if deny != nil && deny(name) {
+	if secretKind(name)&refuse != 0 {
 		return nil, &fs.PathError{Op: "read", Path: name, Err: ErrDenied}
 	}
 	r, err := o.resolve(name, true)
@@ -307,8 +307,8 @@ func (o *osFS) read(name string, deny func(string) bool, limit int64) ([]byte, e
 	if st.Mode&unix.S_IFMT != unix.S_IFREG {
 		return nil, &fs.PathError{Op: "read", Path: name, Err: ErrNotRegular}
 	}
-	if deny != nil {
-		if _, bad := o.identity[fileID{st.Dev, st.Ino}]; bad || deny(r.path) {
+	if refuse != 0 {
+		if _, bad := o.identity[fileID{st.Dev, st.Ino}]; bad || secretKind(r.path)&refuse != 0 {
 			return nil, &fs.PathError{Op: "read", Path: name, Err: ErrDenied}
 		}
 		// A hard link that another user's file has in this directory: with

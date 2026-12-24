@@ -99,7 +99,7 @@ func TestOSFSDeniesHardLinkToShadow(t *testing.T) {
 
 // The files of net-snmp in a home directory are for their parser only, and it does not follow a link of the
 // user to another file of the denylist.
-func TestOSFSSNMPHomeFiles(t *testing.T) {
+func TestOSFSSNMPFiles(t *testing.T) {
 	f := newOSFixture(t)
 	f.file("/etc/shadow", "root:$6$secret:::", 0o640)
 	f.file("/srv/u/.snmp/snmpd.conf", "rocommunity public", 0o600)
@@ -113,7 +113,7 @@ func TestOSFSSNMPHomeFiles(t *testing.T) {
 	if err := os.Link(f.p("/etc/shadow"), f.p("/srv/u/.snmp/snmp.conf")); err != nil {
 		t.Fatal(err)
 	}
-	_, err = fsys.(sensitiveReader).readSNMPHome("/srv/u/.snmp/snmp.conf")
+	_, err = fsys.(sensitiveReader).readSNMP("/srv/u/.snmp/snmp.conf")
 	checkErr(t, err, ErrDenied)
 }
 
