@@ -227,6 +227,40 @@ func (u unknownCollector) Collect(context.Context, *hostfs.Host) (Facts, error) 
 	return Facts{Value: &svcFacts{}, Complete: true, Unknown: []string{u.field}}, nil
 }
 
+// Facts.Absent explains a value that the facts lack, and only that of its own
+// collector. It never changes a verdict.
+func TestAbsentReason(t *testing.T) {
+	svc, other := demoSvc(), demoSvc()
+	svc.absent, other.name = "not started", "other"
+	for expect, want := range map[string]string{
+		`svc.config.none.value == "x"`:                  "expect: no such key: none (not started)",
+		`svc.config["no.ne"].value == "x"`:              "expect: no such key: no.ne (not started)",
+		`other.config.none.value == "x"`:                "expect: no such key: none",
+		`svc.present && other.config.none.value == "x"`: "expect: no such key: none",
+	} {
+		content := &Content{
+			Checks: map[string]*Check{"x.a": {ID: "x.a", Version: 1, Title: "T", Severity: SeverityLow, Expect: expect}},
+			Profiles: map[string]*Profile{"p": {ID: "p", Revision: 1, Title: "P", Controls: []Control{
+				{ID: "C", Title: "C", Severity: SeverityLow, Checks: []string{"x.a"}}}}},
+		}
+		e, err := New(content, svc, other)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := e.Scan(t.Context(), hostfs.NewTestHost(demoHost(), nil, true), Options{Profiles: []string{"p"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := res.Checks[0]; got.Status != StatusError || got.Reason != want {
+			t.Errorf("%s: %s (%q), want ERROR (%q)", expect, got.Status, got.Reason, want)
+		}
+	}
+	got := scanOne(t, &Check{ID: "x.set", Setting: &SettingSpec{Fact: "svc.config.none", In: []string{"x"}, Absent: "default"}}, svc, demoHost())
+	if want := "svc.config.none is not set and its default is not known (not started)"; got.Status != StatusError || got.Reason != want {
+		t.Errorf("setting: %s (%q), want ERROR (%q)", got.Status, got.Reason, want)
+	}
+}
+
 // target.live lets a check require live facts only on a live target, so it
 // is decided under --root instead of ERROR.
 func TestTargetLive(t *testing.T) {

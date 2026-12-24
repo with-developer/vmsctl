@@ -3,6 +3,7 @@ package collect
 import (
 	"context"
 	"io/fs"
+	"strings"
 	"testing"
 
 	"github.com/with-developer/vmsctl/internal/engine"
@@ -118,26 +119,49 @@ func TestSSHDNotInstalled(t *testing.T) {
 	}
 }
 
-// A server that has not started yet has no host keys, or no privilege
-// separation directory, and sshd -T refuses to print: the explicit values of the
-// files still count, and the defaults stay unknown.
-func TestSSHDNeverStarted(t *testing.T) {
-	for _, stderr := range []string{
-		"sshd: no hostkeys available -- exiting.",
-		"Missing privilege separation directory: /run/sshd",
+// A server that is not started, as one with a socket before the first login
+// (Ubuntu 24.04), has no privilege separation directory, or no host keys, and
+// sshd -T refuses to print. sshd -G prints the same without them (reproduced
+// with OpenSSH 9.6, 9.9, 10.0 and 10.2). Before 9.3 there is none: the explicit
+// values of the files still count, and the defaults stay unknown.
+func TestSSHDNotStarted(t *testing.T) {
+	const usage = "unknown option -- G\nOpenSSH_9.2p1 Debian-2+deb12u10, OpenSSL 3.0.22 25 Aug 2026\nusage: sshd [-46DdeiqTtV] [-C connection_spec]\n"
+	const defaults = "passwordauthentication yes\nkbdinteractiveauthentication no\npermitemptypasswords no\nciphers aes256-ctr\nmacs hmac-sha2-512\nkexalgorithms curve25519-sha256\n"
+	const pass, fail, unsure = engine.StatusPass, engine.StatusFail, engine.StatusError
+	const missing, noKeys = "Missing privilege separation directory: /run/sshd\r\n", "sshd: no hostkeys available -- exiting.\r\n"
+	e := builtinEngine(t)
+	for name, tc := range map[string]struct {
+		refusal string // of sshd -T
+		print   hostfs.Recorded
+		config  string
+		// of the checks for root logins, empty passwords and algorithms
+		root, empty, weak engine.Status
+		reason            string // of the check for algorithms
+	}{
+		"sshd -G, root allowed":       {missing, hostfs.Recorded{Stdout: "permitrootlogin prohibit-password\n" + defaults}, "", fail, pass, pass, ""},
+		"sshd -G, root not allowed":   {missing, hostfs.Recorded{Stdout: "permitrootlogin no\n" + defaults}, "PermitRootLogin no\n", pass, pass, pass, ""},
+		"sshd -G, no host keys":       {noKeys, hostfs.Recorded{Stdout: "permitrootlogin yes\n" + defaults}, "", fail, pass, pass, ""},
+		"sshd -G, a bad file":         {missing, hostfs.Recorded{ExitCode: 255, Stderr: "/etc/ssh/sshd_config line 1: invalid quotes"}, "Banner \"x\n", unsure, unsure, unsure, "sshd -G exited with 255: /etc/ssh/sshd_config line 1: invalid quotes"},
+		"no sshd -G, nothing set":     {missing, hostfs.Recorded{ExitCode: 1, Stderr: usage}, "", unsure, unsure, unsure, "is not started and its directory /run/sshd is not there: start the server and scan again"},
+		"no sshd -G, root allowed":    {missing, hostfs.Recorded{ExitCode: 1, Stderr: usage}, "PermitRootLogin yes\n", fail, unsure, unsure, "/run/sshd"},
+		"no sshd -G, all is set":      {noKeys, hostfs.Recorded{ExitCode: 1, Stderr: usage}, "PermitRootLogin no\nPermitEmptyPasswords no\nCiphers aes256-ctr\nMACs hmac-sha2-512\nKexAlgorithms curve25519-sha256\n", pass, pass, pass, ""},
+		"no sshd -G and no host keys": {noKeys, hostfs.Recorded{ExitCode: 1, Stderr: usage}, "PermitRootLogin no\n", pass, unsure, unsure, "has no host keys, which its first start makes"},
 	} {
-		h := hostfs.NewTestHost(sshdFixture(), hostfs.RecordedRunner{"sshd -T": {ExitCode: 255, Stderr: stderr}}, true)
-		f, err := sshdCollector{}.Collect(context.Background(), h)
-		if err != nil {
-			t.Fatalf("%q: %v", stderr, err)
-		}
-		s := f.Value.(*SSHD)
-		if s.Config["permitrootlogin"].Value != "no" || !s.Config["permitrootlogin"].Explicit || !f.Complete {
-			t.Errorf("%q: permitrootlogin = %+v, complete %v", stderr, s.Config["permitrootlogin"], f.Complete)
-		}
-		if _, ok := s.Config["pubkeyauthentication"]; ok {
-			t.Errorf("%q: a default must stay unknown without sshd -T", stderr)
-		}
+		t.Run(name, func(t *testing.T) {
+			m := hostfs.NewMemFS().AddFile("/usr/sbin/sshd", "", 0o755, 0, 0).AddFile("/etc/ssh/sshd_config", tc.config, 0o644, 0, 0)
+			got := scanChecks(t, e, hostfs.NewTestHost(m, hostfs.RecordedRunner{"sshd -T": {ExitCode: 255, Stderr: tc.refusal}, "sshd -G": tc.print}, true))
+			for ref, want := range map[string]engine.Status{"ssh.permit-root-login": tc.root, "ssh.permit-empty-passwords": tc.empty, "ssh.weak-algorithms": tc.weak} {
+				if c := got[ref]; c.Status != want {
+					t.Errorf("%s = %s, want %s (%s)", ref, c.Status, want, c.Reason)
+				}
+			}
+			if c := got["ssh.weak-algorithms"]; !strings.Contains(c.Reason, tc.reason) {
+				t.Errorf("reason %q, want %q", c.Reason, tc.reason)
+			}
+			if c := got["ssh.permit-empty-passwords"]; c.Status == pass && tc.print.ExitCode == 0 && c.Evidence[0].Source != "sshd -G (default)" {
+				t.Errorf("evidence %+v", c.Evidence)
+			}
+		})
 	}
 }
 
@@ -270,6 +294,40 @@ func TestSSHDIncludeForms(t *testing.T) {
 				if c := scanChecks(t, e, h)["ssh.match-permit-root-login"]; c.Status != want {
 					t.Errorf("version %q: %s, want %s (%s)", version, c.Status, want, c.Reason)
 				}
+			}
+		})
+	}
+}
+
+// The reason names what applies: to the user, to the server, and to the fact.
+func TestSSHDNotStartedReasons(t *testing.T) {
+	const note = "sshd -T does not tell the defaults"
+	e := builtinEngine(t)
+	for name, tc := range map[string]struct {
+		change func(*hostfs.MemFS)
+		want   string // in the reason of the check for empty passwords
+		note   bool
+	}{
+		"no keys": {func(*hostfs.MemFS) {}, "start the server and scan again", true},
+		"keys that cannot be read": {func(m *hostfs.MemFS) {
+			m.AddFile("/etc/ssh/ssh_host_rsa_key", "", 0o600, 0, 0)
+		}, "run vmsctl as root", true},
+		"another program is the server": {func(m *hostfs.MemFS) {
+			m.AddFile("/opt/sbin/sshd", "", 0o755, 0, 0)
+			m.AddFile(unitDir+"ssh.service", "", 0o644, 0, 0) // masked
+			enable(m, "own.service", "[Service]\nExecStart=/opt/sbin/sshd -D -f /etc/ssh/sshd_config\n")
+		}, "its default is not known", false},
+		"two servers": {func(m *hostfs.MemFS) {
+			m.AddFile("/etc/default/ssh", "SSHD_OPTS=-oPermitEmptyPasswords=no\n", 0o644, 0, 0)
+			enable(m, "ssh2.service", secondUnit+"\n")
+		}, "and a default that is not known)", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := sshdHost(t, "ubuntu-22.04", tc.change)
+			h = hostfs.NewTestHost(h.FS, hostfs.RecordedRunner{"sshd -T": {ExitCode: 1, Stderr: "sshd: no hostkeys available -- exiting."}}, true)
+			c := scanChecks(t, e, h)["ssh.permit-empty-passwords"]
+			if c.Status != engine.StatusError || !strings.Contains(c.Reason, tc.want) || strings.Contains(c.Reason, note) != tc.note {
+				t.Errorf("%s: %s", c.Status, c.Reason)
 			}
 		})
 	}

@@ -31,8 +31,9 @@ type SSHD struct {
 	Present bool `json:"present"`
 	// Config holds the effective global settings, keyed by lowercase keyword.
 	// On a live host the values come from `sshd -T`, so defaults of the
-	// installed version are included (explicit=false); otherwise only values
-	// set in the files are known. An option of the server's command line
+	// installed version are included (explicit=false); for a server that has
+	// not started, as one with a socket before the first login, from `sshd -G`
+	// (OpenSSH 9.3 and later). Otherwise only values set in the files are known. An option of the server's command line
 	// (-o, -q, ...) wins over the files, and its source is the file and line
 	// that has the option. With -f, the values are those of that file. When
 	// several servers are started, a keyword that they do not agree on is not
@@ -87,10 +88,11 @@ func (sshdCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts,
 	}
 
 	r := &sshdReader{h: h, files: map[string]*sshdParser{}}
-	r.effective, r.effectiveErr = sshdEffective(ctx, h)
-	if err := r.effectiveErr; errors.Is(err, hostfs.ErrUnavailable) || errors.Is(err, hostfs.ErrNotInstalled) || errors.Is(err, errSSHDNeverStarted) {
-		// A mounted root, no server program, or a server that has not run
-		// yet: only explicit values are known.
+	r.effective, r.printed, r.effectiveErr = sshdEffective(ctx, h)
+	r.notReady, _ = errors.AsType[sshdNotReadyError](r.effectiveErr)
+	if err := r.effectiveErr; r.notReady != "" || errors.Is(err, hostfs.ErrUnavailable) || errors.Is(err, hostfs.ErrNotInstalled) {
+		// A server that has not started, a mounted root, or no server
+		// program: only explicit values are known.
 		r.effectiveErr = nil
 	}
 	if r.effective != nil && !slices.ContainsFunc(servers, func(s sshdServer) bool { return !s.testedProgram(h.FS) }) {
@@ -121,9 +123,9 @@ func (sshdCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts,
 		return engine.Facts{}, r.err
 	}
 
-	f := engine.Facts{Value: s, Complete: len(r.skipped) == 0, Skipped: r.skipped}
+	f := engine.Facts{Value: s, Complete: len(r.skipped) == 0, Skipped: r.skipped, Absent: r.absent}
 	var reason string
-	if s.Config, reason, f.Unknown = mergeSSHDConfigs(configs); reason != "" {
+	if s.Config, reason, f.Unknown = mergeSSHDConfigs(configs, r.absent); reason != "" {
 		f.Skipped = append(f.Skipped, reason)
 	}
 	for _, file := range r.order {
@@ -149,9 +151,13 @@ type sshdReader struct {
 	h     *hostfs.Host
 	files map[string]*sshdParser // by configuration file
 	order []string               // of the files, as they were read
-	// effective is what sshd -T prints, nil when only the files are known.
+	// effective is what sshd -T prints, nil when only the files are known;
+	// printed is the command that did.
 	effective    map[string]string
+	printed      hostfs.Command
 	effectiveErr error // why sshd -T, which was to print it, did not
+	notReady     sshdNotReadyError
+	absent       string // why the defaults of a server are not known, if notReady is the cause
 	splits       sshdSplits
 	skipped      []string
 	err          error // the facts cannot be collected
@@ -188,6 +194,9 @@ func (r *sshdReader) config(server sshdServer) (c sshdServerConfig, problem stri
 		return c, fmt.Sprintf("the configuration file of %s cannot be read: %v", server.name, err)
 	}
 	tested := server.testedProgram(r.h.FS)
+	if tested && r.notReady != "" {
+		r.absent = r.notReady.Error()
+	}
 	if r.effectiveErr != nil && tested && name == sshdConfig {
 		r.err = r.effectiveErr
 		return c, ""
@@ -203,7 +212,7 @@ func (r *sshdReader) config(server sshdServer) (c sshdServerConfig, problem stri
 	case name == sshdConfig:
 		config = map[string]facts.Setting{}
 		for key, value := range r.effective {
-			set := facts.Setting{Value: value, Source: "sshd -T (default)"}
+			set := facts.Setting{Value: value, Source: r.printed.String() + " (default)"}
 			if file, ok := p.global[key]; ok {
 				set.Explicit, set.Source = true, file.Source
 			}
@@ -218,7 +227,7 @@ func (r *sshdReader) config(server sshdServer) (c sshdServerConfig, problem stri
 		for key, value := range r.effective {
 			_, set := read.global[key]
 			if _, own := p.global[key]; !set && !own {
-				config[key] = facts.Setting{Value: value, Source: "sshd -T (default)"}
+				config[key] = facts.Setting{Value: value, Source: r.printed.String() + " (default)"}
 			}
 		}
 	}
@@ -271,8 +280,9 @@ var sshdPlain = map[string]bool{
 // check reads one value for a keyword, so one that the servers do not agree
 // on is not known: it is left out and named in unknown (as a field of the
 // facts), and reason says where it is set, and to
-// what if that cannot be a secret (sshdPlain).
-func mergeSSHDConfigs(servers []sshdServerConfig) (config map[string]facts.Setting, reason string, unknown []string) {
+// what if that cannot be a secret (sshdPlain). absent says why defaults are not
+// known.
+func mergeSSHDConfigs(servers []sshdServerConfig, absent string) (config map[string]facts.Setting, reason string, unknown []string) {
 	config = map[string]facts.Setting{}
 	keys := map[string]bool{}
 	var names []string
@@ -286,6 +296,7 @@ func mergeSSHDConfigs(servers []sshdServerConfig) (config map[string]facts.Setti
 		}
 	}
 	var differ, unsure []string
+	note := ""
 	for _, key := range slices.Sorted(maps.Keys(keys)) {
 		var values, says []string
 		var first facts.Setting
@@ -331,13 +342,16 @@ func mergeSSHDConfigs(servers []sshdServerConfig) (config map[string]facts.Setti
 			differ = append(differ, key+" ("+strings.Join(says, ", ")+")")
 		default:
 			unsure = append(unsure, key+" ("+says[0]+", and a default that is not known)")
+			if absent != "" {
+				note = "; " + absent
+			}
 		}
 		unknown = append(unknown, "config."+key)
 	}
 	if len(unknown) == 0 {
 		return config, "", nil
 	}
-	return config, fmt.Sprintf("the SSH server of %s has %s", strings.Join(names, " and of "), strings.Join(append(differ, unsure...), ", ")), unknown
+	return config, fmt.Sprintf("the SSH server of %s has %s", strings.Join(names, " and of "), strings.Join(append(differ, unsure...), ", ")) + note, unknown
 }
 
 const (
@@ -358,32 +372,76 @@ var sshdAliases = map[string]string{
 	"hostdsakey":                "hostkey",
 }
 
-// errSSHDNeverStarted marks an installed server that has not run yet, so the
-// things it creates at its first start are missing and sshd -T refuses to
-// print: no host keys (RHEL family) or no privilege separation directory
-// (Debian and Ubuntu). It says nothing about the configuration files, so
-// their explicit values still count; defaults stay unknown.
-var errSSHDNeverStarted = errors.New("sshd has not started yet")
+// sshdNotReadyError says why sshd -T refuses to print the configuration when
+// something else than the configuration files is missing: what the start of the
+// server makes, or the right to read the host keys. The explicit values of the
+// files still count; defaults stay unknown.
+type sshdNotReadyError string
 
-var sshdNeverStartedMessages = []string{"no hostkeys available", "missing privilege separation directory"}
+func (why sshdNotReadyError) Error() string {
+	return "sshd -T does not tell the defaults, because " + string(why)
+}
 
-// sshdEffective runs `sshd -T` and parses its "keyword value" lines.
-func sshdEffective(ctx context.Context, h *hostfs.Host) (map[string]string, error) {
-	out, err := h.Runner.Run(ctx, hostfs.SSHDConfigTest)
+const (
+	// Of a service that systemd makes the directory for (Debian and Ubuntu):
+	// one with a socket has none until somebody connects.
+	sshdNoDirectory sshdNotReadyError = "the SSH server is not started and its directory /run/sshd is not there: start the server and scan again, or set the value in its configuration"
+	// Of the RHEL family, which makes the keys at the first start.
+	sshdNoKeys      sshdNotReadyError = "the SSH server has no host keys, which its first start makes: start the server and scan again, or set the value in its configuration"
+	sshdKeysNotRead sshdNotReadyError = "it cannot read the host keys: run vmsctl as root, or set the value in the configuration of the server"
+)
+
+// sshdNotReady returns the reason that the message of a refusal stands for, or
+// "" when it is about something else.
+func sshdNotReady(fsys hostfs.FS, message string) sshdNotReadyError {
+	message = strings.ToLower(message)
+	switch {
+	case strings.Contains(message, "missing privilege separation directory"):
+		return sshdNoDirectory
+	case !strings.Contains(message, "no hostkeys available"):
+		return ""
+	}
+	if keys, _, _ := hostfs.Glob(fsys, "/etc/ssh/ssh_host_*_key"); len(keys) > 0 {
+		return sshdKeysNotRead
+	}
+	return sshdNoKeys
+}
+
+// sshdEffective returns the effective configuration, and the command that
+// printed it: sshd -T, or sshd -G for a server that is not started.
+func sshdEffective(ctx context.Context, h *hostfs.Host) (map[string]string, hostfs.Command, error) {
+	cfg, err := sshdPrint(ctx, h, hostfs.SSHDConfigTest)
+	if notReady, ok := errors.AsType[sshdNotReadyError](err); ok {
+		cfg, err = sshdPrint(ctx, h, hostfs.SSHDConfigPrint)
+		if errors.Is(err, errSSHDUsage) || errors.Is(err, hostfs.ErrUnavailable) {
+			err = notReady
+		}
+		return cfg, hostfs.SSHDConfigPrint, err
+	}
+	return cfg, hostfs.SSHDConfigTest, err
+}
+
+// errSSHDUsage means that the server has no such option.
+var errSSHDUsage = errors.New("sshd does not know the option")
+
+// sshdPrint runs a command that prints "keyword value" lines, and parses them.
+func sshdPrint(ctx context.Context, h *hostfs.Host, c hostfs.Command) (map[string]string, error) {
+	out, err := h.Runner.Run(ctx, c)
 	if err != nil {
 		return nil, err
 	}
 	if out.ExitCode != 0 {
 		msg := strings.TrimSpace(string(out.Stderr))
+		if why := sshdNotReady(h.FS, msg); why != "" {
+			return nil, why
+		}
+		if strings.Contains(msg, "usage: sshd") {
+			return nil, errSSHDUsage
+		}
 		if len(msg) > 200 {
 			msg = msg[:200]
 		}
-		for _, notReady := range sshdNeverStartedMessages {
-			if strings.Contains(strings.ToLower(msg), notReady) {
-				return nil, fmt.Errorf("%w: sshd -T exited with %d: %s", errSSHDNeverStarted, out.ExitCode, msg)
-			}
-		}
-		return nil, fmt.Errorf("sshd -T exited with %d: %s", out.ExitCode, msg)
+		return nil, fmt.Errorf("%s exited with %d: %s", c, out.ExitCode, msg)
 	}
 	cfg := map[string]string{}
 	sc := bufio.NewScanner(bytes.NewReader(out.Stdout))

@@ -336,7 +336,15 @@ func (e *evalEnv) evaluateCheck(cc *compiledCheck, params map[string]any) outcom
 		v, _, err := e.eval(cc.expect, b.strict)
 		switch {
 		case err != nil:
-			return errorOutcome("expect: %v", err)
+			note := ""
+			if _, key, ok := strings.Cut(err.Error(), "no such key: "); ok {
+				for _, p := range cc.evidencePaths {
+					if name, rest, _ := strings.Cut(p.path, "."); slices.Contains(strings.Split(rest, "."), key) || strings.Contains(rest, "["+strconv.Quote(key)+"]") {
+						note = e.absentNote(name)
+					}
+				}
+			}
+			return errorOutcome("expect: %v%s", err, note)
 		case types.IsUnknown(v):
 			return errorOutcome("%s", e.unknownReason(b, v))
 		}
@@ -401,7 +409,8 @@ func (e *evalEnv) evalSetting(cc *compiledCheck, params map[string]any, b *bindi
 		case "fail":
 			return outcome{status: StatusFail, evidence: []Evidence{{Key: key, Text: "not set; expected " + want}}}
 		default:
-			return errorOutcome("%s is not set and its default is not known", key)
+			name, _, _ := strings.Cut(key, ".")
+			return errorOutcome("%s is not set and its default is not known%s", key, e.absentNote(name))
 		}
 	}
 	s, ok := asSetting(opt.GetValue())
@@ -429,6 +438,14 @@ func (e *evalEnv) evalSetting(cc *compiledCheck, params map[string]any, b *bindi
 		o.status = StatusPass
 	}
 	return o
+}
+
+// absentNote says why the facts of a collector lack a value.
+func (e *evalEnv) absentNote(name string) string {
+	if c := e.collected[name]; c != nil && c.ok() && c.facts.Absent != "" {
+		return " (" + c.facts.Absent + ")"
+	}
+	return ""
 }
 
 func compareSetting(spec *SettingSpec, lo, hi int64, value string) (bool, error) {
