@@ -210,12 +210,12 @@ func parseSNMPDOptions(args []commandArg) (o snmpdOptions, server bool, problem 
 					return o, false, ""
 				}
 				name, value, ok := strings.Cut(v.text, "=")
-				if !ok || strings.ContainsAny(name, " \t") {
+				if !ok || name == "" || strings.ContainsAny(name, " \t") {
 					return o, true, at("a setting without its value", v)
 				}
 				o.Lines = append(o.Lines, hostfs.SNMPLine{Text: name + " " + value, Where: v.source})
 			case 'Y':
-				line := v.text
+				line := strings.TrimLeft(v.text, " \t=")
 				if end := strings.IndexAny(line, " \t="); end >= 0 {
 					line = line[:end] + " " + line[end+1:]
 				}

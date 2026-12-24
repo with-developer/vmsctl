@@ -129,6 +129,11 @@ func TestSNMPSectionsAndNames(t *testing.T) {
 		"a section in another case":       {conf: "[SNMP]\n" + public, want: 1},
 		"the section of another program":  {conf: "[agentx]\n" + public},
 		"back in another case":            {conf: "[snmp]\n[SNMPD]\n" + public},
+		"an unknown section for one line": {conf: "[snmptrapd] agentAddress 127.0.0.1\n[myagent] " + public},
+		"a section for one line":          {conf: "[snmp]\n[snmpd] " + public + public, want: 1},
+		"an include for one line":         {conf: "[snmpd] includeFile /srv/a\n", files: map[string]string{"/srv/a": public}},
+		"bytes that are not text":         {conf: "[\xe9\xe9\xe9]\nincludeFile /srv/\xe9\n", files: map[string]string{"/srv/\xe9": public}, want: 1},
+		"an escaped include":              {conf: "include\\File /srv/a\n", skipped: "an include that is not understood"},
 		"back":                            {conf: "[snmp]\n[snmpd]\n" + public, want: 1},
 		"snmpd is not known to another":   {agent: SNMPAgent{Name: "foo"}, files: map[string]string{"/etc/snmp/foo.conf": "[snmpd]\n" + public}, want: 1},
 		"a name with a space":             {conf: "includeFile /srv/my agent.conf\n", files: map[string]string{"/srv/my agent.conf": public}, want: 1},
@@ -139,8 +144,20 @@ func TestSNMPSectionsAndNames(t *testing.T) {
 		"a relative directory":            {conf: "includeDir z\n", files: map[string]string{"/etc/snmp/z/a.conf": public}, skipped: "/etc/snmp/snmpd.conf:1: includeDir without a full path"},
 		"a relative file elsewhere":       {conf: "includeFile /srv/a\n", files: map[string]string{"/srv/a": "includeFile b.conf\n", "/etc/snmp/b.conf": public}, skipped: "/srv/b.conf"},
 		"another state directory":         {files: map[string]string{"/etc/snmp/snmp.conf": "persistentDir /srv\n", "/srv/snmpd.conf": public}, want: 1},
-		"a relative state directory":      {files: map[string]string{"/etc/snmp/snmp.conf": "persistentDir x\n"}, skipped: "persistentDir without a full path"},
-		"too many directories":            {agent: SNMPAgent{ConfDirs: slices.Repeat([]string{"/srv"}, 51)}, skipped: "too many configuration directories"},
+		"the last state directory": {
+			files: map[string]string{
+				"/etc/snmp/snmp.conf": "persistentDir /a\npersistentDir /srv\n", "/a/snmpd.conf": public, "/srv/snmpd.conf": public + public,
+				"/var/lib/snmp/snmpd.conf": "agentaddress 127.0.0.1\n" + public,
+			}, want: 2,
+		},
+		"two state directories":          {agent: SNMPAgent{PersistentDir: "/a:/srv"}, files: map[string]string{"/a/snmpd.conf": public, "/srv/snmpd.0.conf": public}, want: 2},
+		"a state with another one":       {files: map[string]string{"/var/lib/snmp/snmp.conf": "persistentDir /srv\n"}, skipped: "names another directory"},
+		"a state of the command line":    {agent: SNMPAgent{Lines: []SNMPLine{{Text: "persistentDir /srv"}}}, files: map[string]string{"/srv/snmpd.conf": public, "/etc/snmp/snmp.conf": "persistentDir /a\n"}, want: 1},
+		"a searched name in the state":   {conf: "includeSearch extra.conf\n", files: map[string]string{"/var/lib/snmp/extra.local.conf": public}, want: 1},
+		"an include of the command line": {agent: SNMPAgent{Lines: []SNMPLine{{Text: "includeFile /srv/a"}}}, files: map[string]string{"/srv/a": "agentaddress 127.0.0.1\n"}},
+		"a section of the command line":  {agent: SNMPAgent{Lines: []SNMPLine{{Text: "[snmpd] " + public}}}, skipped: "a setting with a section"},
+		"a relative state directory":     {files: map[string]string{"/etc/snmp/snmp.conf": "persistentDir x\n"}, skipped: "keeps its state are not known"},
+		"too many directories":           {agent: SNMPAgent{ConfDirs: slices.Repeat([]string{"/srv"}, 51)}, skipped: "too many configuration directories"},
 		"an address of an unread state": {
 			agent: SNMPAgent{ConfDirs: []string{"/etc/snmp"}},
 			files: map[string]string{"/var/lib/snmp/snmpd.conf": "agentaddress 127.0.0.1\n" + public},
@@ -195,6 +212,7 @@ func TestSNMPFields(t *testing.T) {
 		"\trocommunity\tpublic\t":      "rocommunity|public",
 		`sysLocation Bob's room`:       "sysLocation|Bob's|room",
 		`rocommunity pub\lic "a\"b"`:   "rocommunity|public|a\"b",
+		`"rocommunity"public`:          "rocommunity|public",
 	} {
 		got, ok := snmpFields(in)
 		if !ok || strings.Join(got, "|") != want {
@@ -232,8 +250,9 @@ func TestSNMPUnreadable(t *testing.T) {
 func FuzzSNMPConfig(f *testing.F) {
 	f.Add("rocommunity public default\ncom2sec n 10.0.0.0/8 secret\nagentaddress 127.0.0.1,[::1]\nincludeDir /etc/snmp/snmpd.conf.d\n")
 	f.Add("rocommunity \"unterminated\n")
+	f.Add("[\xe9\xe9] includeFile a\n[snmp] persistentDir \"/a:/b\" # x\nincludeSearch \xe9.conf\n[agentx]\n")
 	f.Fuzz(func(_ *testing.T, text string) {
-		_, _ = ReadSNMPConfig(snmpMem(text), SNMPAgent{})
+		_, _ = ReadSNMPConfig(snmpMem(text), SNMPAgent{Lines: []SNMPLine{{Text: text}}})
 	})
 }
 

@@ -110,7 +110,17 @@ func TestSNMPAgentConfiguration(t *testing.T) {
 		"a second agent": {func(m *hostfs.MemFS) {
 			enable(m, "agent2.service", "[Service]\nExecStart=/usr/sbin/snmpd -C -c "+otherSNMP+" udp:1161\n")
 		}, otherSNMP + ":1", ""},
-		"inetd": {add(inetdConf, "snmp dgram udp wait root /usr/sbin/snmpd snmpd -c "+otherSNMP+"\n"), otherSNMP + ":1", ""},
+		"another program of the same size": {func(m *hostfs.MemFS) {
+			m.AddFile("/usr/sbin/snmpd", "a", 0o755, 0, 0).AddFile("/usr/sbin/snmptrapd", "b", 0o755, 0, 0)
+			enable(m, "trap.service", "[Service]\nExecStart=/usr/sbin/snmptrapd -F x\n")
+		}, "", ""},
+		"a copy": {func(m *hostfs.MemFS) {
+			m.AddFile("/usr/sbin/snmpd", "a", 0o755, 0, 0).AddFile("/opt/agent", "a", 0o755, 0, 0)
+			enable(m, "agent2.service", "[Service]\nExecStart=/opt/agent -c "+otherSNMP+"\n")
+		}, otherSNMP + ":1", ""},
+		"equal signs first":              {snmpd("-Y =rocommunity=public"), dropin + ":3", ""},
+		"a state directory as an option": {both(snmpd("--persistentDir=/srv/a"), add("/srv/a/snmpd.conf", public)), "/srv/a/snmpd.conf:1", ""},
+		"inetd":                          {add(inetdConf, "snmp dgram udp wait root /usr/sbin/snmpd snmpd -c "+otherSNMP+"\n"), otherSNMP + ":1", ""},
 
 		"-Y in words":        {snmpd(`-Y "rocommunity public=x"`), dropin + ":3", ""},
 		"a searched include": {both(add("/etc/snmp/snmpd.conf", "includeSearch extra\n"), add("/usr/share/snmp/extra.conf", public)), "/usr/share/snmp/extra.conf:1", ""},
@@ -302,6 +312,12 @@ func TestVsftpdConfiguration(t *testing.T) {
 		"a long file": {func(m *hostfs.MemFS) {
 			m.AddFile(conf, "anonymous_enable=NO\n"+strings.Repeat("#\n", 50_000), 0o600, 0, 0)
 		}, "unknown", conf + " is longer than what vsftpd reads of it"},
+		"the target and an instance": {func(m *hostfs.MemFS) {
+			m.AddFile(conf, "anonymous_enable=YES\n", 0o600, 0, 0).AddFile("/etc/vsftpd/pub.conf", "anonymous_enable=NO\n", 0o600, 0, 0).
+				AddSymlink(unitDir+"multi-user.target.wants/vsftpd.target", "/usr/lib/systemd/system/vsftpd.target").
+				AddFile("/usr/lib/systemd/system/vsftpd.target", "[Unit]\n", 0o644, 0, 0)
+			vsftpd("/etc/vsftpd/pub.conf")(m)
+		}, "unknown", conf + ": another vsftpd configuration exists"},
 		"a missing file":        {vsftpd("/etc/none.conf"), "unknown", "read /etc/none.conf"},
 		"a relative file":       {vsftpd("vsftpd.conf"), "unknown", "a configuration file without a full path"},
 		"a secret file":         {vsftpd("/etc/shadow"), "unknown", "sensitive file"},

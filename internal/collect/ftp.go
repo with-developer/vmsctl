@@ -303,8 +303,11 @@ func vsftpdOthers(fsys hostfs.FS, started *daemonStarts[vsftpdOptions]) string {
 	if err != nil && !hostfs.IsMissing(err) {
 		return err.Error()
 	}
+	usual := !started.found || slices.ContainsFunc(started.servers, func(s daemonStart[vsftpdOptions]) bool {
+		return !slices.ContainsFunc(s.options, func(a vsftpdArg) bool { return a.file != "" })
+	})
 	for _, e := range entries {
-		read := path.Base(e.Path) == "vsftpd.conf" || slices.ContainsFunc(started.servers, func(s daemonStart[vsftpdOptions]) bool {
+		read := usual && path.Base(e.Path) == "vsftpd.conf" || slices.ContainsFunc(started.servers, func(s daemonStart[vsftpdOptions]) bool {
 			return slices.ContainsFunc(s.options, func(a vsftpdArg) bool { return a.file == e.Path })
 		})
 		if !read && strings.HasSuffix(e.Path, ".conf") && hostfs.RegularFile(fsys, e) {

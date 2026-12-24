@@ -123,27 +123,19 @@ func ReadSNMPConfig(fsys FS, agent SNMPAgent) (*SNMPConfig, error) {
 	if len(p.dirs) > snmpMaxDirs {
 		p.dirs, p.skipped = p.dirs[:snmpMaxDirs], append(p.skipped, "too many configuration directories")
 	}
-	persistent := []string(nil) // with directories of its own, the agent does not read its state
-	if len(p.dirs) == 0 {
+	own := len(p.dirs) > 0 // with directories of its own, the agent does not read its state
+	if !own {
 		multiarch, problems, _ := Glob(fsys, snmpMultiarchDirs)
 		p.dirs, p.skipped = slices.Concat(snmpConfDirs, multiarch), append(p.skipped, problems...)
 		if agent.Home != "" {
 			p.dirs = append(p.dirs, path.Join(agent.Home, ".snmp"))
 		}
-		if persistent = snmpPersistentDirs; agent.PersistentDir != "" {
-			persistent = []string{agent.PersistentDir}
-		}
-	}
-	for _, l := range agent.Lines {
-		p.cfg.Present = true
-		p.line(l.Text, p.name, l.Where, "/", 0)
-	}
-	for _, a := range agent.Listen {
-		p.listen(a)
 	}
 	if !agent.NoDefaults {
-		if err := p.usualFiles(persistent); err != nil {
-			return nil, err
+		for _, dir := range p.dirs {
+			if err := p.usualFiles(dir, own); err != nil && dir == snmpConfDirs[0] {
+				return nil, err
+			}
 		}
 	}
 	for _, name := range agent.Files {
@@ -158,42 +150,68 @@ func ReadSNMPConfig(fsys FS, agent SNMPAgent) (*SNMPConfig, error) {
 		}
 		p.cfg.Present = true
 	}
+	for _, l := range agent.Lines {
+		p.cfg.Present = true
+		p.option(l.Text, l.Where)
+	}
+	for _, a := range agent.Listen {
+		p.listen(a)
+	}
+	if !agent.NoDefaults && !own {
+		p.readState(cmp.Or(p.state, agent.PersistentDir))
+	}
 	p.cfg.Skipped = p.skipped
 	p.cfg.LoopbackOnly = len(p.cfg.Listen) > 0 && !slices.ContainsFunc(p.cfg.Listen, func(a string) bool { return !snmpLoopback(a) })
 	return p.cfg, nil
 }
 
-// usualFiles reads what an agent reads without being told: its own files, and
-// those for all programs of net-snmp and for AgentX, in the configuration
-// directories and in the ones where it keeps its state.
-func (p *snmpParser) usualFiles(persistent []string) error {
-	kinds := []string{p.name, "snmp", "agentx"}
-	for _, dir := range p.dirs {
-		for _, kind := range kinds {
-			for _, name := range []string{kind + ".conf", kind + ".local.conf"} {
-				if err := p.usualFile(path.Join(dir, name), kind); err != nil && kind == p.name && dir == snmpConfDirs[0] {
-					return err
-				}
+// usualFiles reads what an agent reads of a directory without being told: its
+// own files, and those for all programs of net-snmp and for AgentX. With state,
+// the files that were being saved there too. The error is that of its own file.
+func (p *snmpParser) usualFiles(dir string, state bool) (own error) {
+	for _, kind := range []string{p.name, "snmp", "agentx"} {
+		for _, name := range snmpFilesOf(p.fsys, dir, kind, state) {
+			if err := p.usualFile(name, kind); err != nil && kind == p.name && own == nil {
+				own = err
 			}
 		}
 	}
-	if len(persistent) > 0 {
-		persistent = append(slices.Clone(persistent), p.persistent...)
+	return own
+}
+
+// snmpFilesOf are the files with a name that net-snmp looks for in a directory.
+func snmpFilesOf(fsys FS, dir, name string, state bool) (files []string) {
+	for n := 0; state && n <= snmpMaxBackups; n++ {
+		file := path.Join(dir, name+"."+strconv.Itoa(n)+".conf")
+		if _, err := fsys.Stat(file); err != nil {
+			break
+		}
+		files = append(files, file)
 	}
-	for _, dir := range persistent {
-		for _, kind := range kinds {
-			for n := range snmpMaxBackups { // a state that was being saved
-				name := path.Join(dir, kind+"."+strconv.Itoa(n)+".conf")
-				if _, err := p.fsys.Stat(name); err != nil {
-					break
-				}
-				_ = p.usualFile(name, kind)
-			}
-			_ = p.usualFile(path.Join(dir, kind+".conf"), kind)
-			_ = p.usualFile(path.Join(dir, kind+".local.conf"), kind)
+	return append(files, path.Join(dir, name+".conf"), path.Join(dir, name+".local.conf"))
+}
+
+// readState reads the directories where the agent keeps its state: those that
+// the last persistentDir names, or the environment, or the usual ones.
+func (p *snmpParser) readState(named string) {
+	dirs := snmpPersistentDirs
+	if named != "" {
+		dirs = slices.DeleteFunc(strings.Split(named, ":"), func(d string) bool { return d == "" })
+	}
+	if len(dirs) > snmpMaxDirs || slices.ContainsFunc(dirs, func(d string) bool { return !path.IsAbs(d) }) {
+		p.skipped = append(p.skipped, "the directories where the agent keeps its state are not known")
+		return
+	}
+	before := p.state
+	for _, dir := range dirs {
+		_ = p.usualFiles(dir, true)
+		for _, s := range p.searches {
+			p.search(dir, s, true)
 		}
 	}
-	return nil
+	if p.state != before {
+		p.skipped = append(p.skipped, "the state of the agent names another directory for its state")
+	}
 }
 
 // usualFile reads a file that need not be there. An error is also in skipped.
@@ -209,17 +227,24 @@ func (p *snmpParser) usualFile(name, kind string) error {
 	return nil
 }
 
+// snmpSearch is a name of includeSearch.
+type snmpSearch struct {
+	name, section string
+	depth         int
+}
+
 type snmpParser struct {
 	fsys FS
 	read func(string) ([]byte, error)
 	name string   // of the agent: only the settings for it count
 	dirs []string // the configuration directories
-	// persistent are the directories that persistentDir names.
-	persistent []string
-	files      int // read
-	cfg        *SNMPConfig
-	seen       map[string]bool
-	skipped    []string
+	// state is what the last persistentDir names, directories.
+	state    string
+	searches []snmpSearch
+	files    int // read
+	cfg      *SNMPConfig
+	seen     map[string]bool
+	skipped  []string
 }
 
 // file reads a file. section says which program its settings are for, until a
@@ -264,9 +289,9 @@ func (p *snmpParser) file(name, section string, depth int) error {
 	return nil
 }
 
-// line reads one line and returns the section of the next one. A section alone
-// on a line is for the rest of the file, one before a setting only for it. One
-// that the agent does not know changes nothing.
+// line reads one line of a file and returns the section of the next one. A
+// section alone on a line is for the rest of the file, one before a setting only
+// for it. net-snmp ignores a line with a section that it does not know.
 func (p *snmpParser) line(text, section, where, dir string, depth int) string {
 	fields, ok := snmpFields(text)
 	if !ok {
@@ -277,35 +302,71 @@ func (p *snmpParser) line(text, section, where, dir string, depth int) string {
 	if len(fields) == 0 {
 		return section
 	}
-	of := section
-	if f := fields[0]; len(f) > 2 && f[0] == '[' && f[len(f)-1] == ']' {
-		if slices.Contains([]string{p.name, "snmp", "agentx"}, f[1:len(f)-1]) {
-			of = f[1 : len(f)-1]
-		}
-		if fields = fields[1:]; len(fields) == 0 {
+	first := fields[0]
+	switch key := strings.ToLower(first); {
+	case len(first) > 2 && first[0] == '[' && first[len(first)-1] == ']':
+		of := first[1 : len(first)-1]
+		switch known := of == p.name || of == "snmp" || of == "agentx"; {
+		case known && len(fields) == 1:
 			return of
+		case known: // an include is not a setting of a section
+			p.setting(strings.ToLower(fields[1]), fields[2:], text, of, where)
 		}
-	}
-	switch key := strings.ToLower(fields[0]); {
 	case key == "includefile" || key == "includedir" || key == "includesearch":
 		// The name is all that follows, quotes and comments too.
-		at := strings.Index(strings.ToLower(text), key) + len(key)
-		if name := strings.TrimSpace(text[at:]); name != "" {
-			p.include(key, name, of, where, dir, depth)
+		if name, ok := snmpRest(text, key); !ok {
+			p.skipped = append(p.skipped, where+": an include that is not understood")
+		} else if name != "" {
+			p.include(key, name, section, where, dir, depth)
 		}
-	case key == "persistentdir" && of == "snmp" && len(fields) > 1:
-		if !path.IsAbs(fields[1]) {
-			p.skipped = append(p.skipped, where+": persistentDir without a full path")
-			break
-		}
-		p.persistent = append(p.persistent, fields[1])
-		if len(p.persistent) > snmpMaxDirs {
-			p.persistent, p.skipped = p.persistent[:1], append(p.skipped, "too many persistentDir settings")
-		}
-	case of == p.name:
-		p.directive(key, fields[1:], where)
+	default:
+		p.setting(key, fields[1:], text, section, where)
 	}
 	return section
+}
+
+// option reads a setting of the command line: it is for every section, and
+// includes and sections are not for it.
+func (p *snmpParser) option(text, where string) {
+	fields, ok := snmpFields(text)
+	switch {
+	case !ok:
+		p.skipped = append(p.skipped, where+": unbalanced quote")
+	case len(fields) == 0:
+	case strings.HasPrefix(fields[0], "["):
+		p.skipped = append(p.skipped, where+": a setting with a section")
+	default:
+		key := strings.ToLower(fields[0])
+		p.setting(key, fields[1:], text, p.name, where)
+		p.setting(key, fields[1:], text, "snmp", where)
+	}
+}
+
+// setting applies a setting of a section.
+func (p *snmpParser) setting(key string, args []string, text, section, where string) {
+	switch {
+	case section == "snmp" && key == "persistentdir" && len(args) > 0:
+		// The name is all that follows, or a word in double quotes.
+		name, ok := snmpRest(text, key)
+		if strings.HasPrefix(name, `"`) {
+			name = args[0]
+		}
+		if p.state = name; !ok || name == "" {
+			p.skipped = append(p.skipped, where+": a persistentDir that is not understood")
+		}
+	case section == p.name:
+		p.directive(key, args, where)
+	}
+}
+
+// snmpRest returns what follows a key, in lower case, in a line.
+func snmpRest(text, key string) (rest string, ok bool) {
+	for i := 0; i+len(key) <= len(text); i++ {
+		if strings.EqualFold(text[i:i+len(key)], key) {
+			return strings.TrimLeft(text[i+len(key):], " \t\r\v\f"), true
+		}
+	}
+	return "", false
 }
 
 // listen adds the addresses of an agentAddress setting or of the command line.
@@ -364,10 +425,13 @@ func argOr(args []string, i int) string {
 func (p *snmpParser) include(key, name, section, where, dir string, depth int) {
 	switch {
 	case key == "includesearch":
-		for _, d := range p.dirs {
-			if file := path.Join(d, name+".conf"); p.exists(file) {
-				p.includeOne(file, section, depth)
-			}
+		if len(name) > len(".conf") {
+			name = strings.TrimSuffix(name, ".conf")
+		}
+		s := snmpSearch{name, section, depth}
+		p.searches = append(p.searches, s)
+		for _, dir := range p.dirs {
+			p.search(dir, s, false)
 		}
 	case key == "includefile":
 		if !path.IsAbs(name) {
@@ -393,9 +457,13 @@ func (p *snmpParser) include(key, name, section, where, dir string, depth int) {
 	}
 }
 
-func (p *snmpParser) exists(name string) bool {
-	_, err := p.fsys.Stat(name)
-	return !IsMissing(err)
+// search reads what includeSearch names of a directory.
+func (p *snmpParser) search(dir string, s snmpSearch, state bool) {
+	for _, file := range snmpFilesOf(p.fsys, dir, s.name, state) {
+		if _, err := p.fsys.Stat(file); !IsMissing(err) {
+			p.includeOne(file, s.section, s.depth)
+		}
+	}
 }
 
 func (p *snmpParser) includeOne(name, section string, depth int) {
@@ -428,6 +496,7 @@ func snmpFields(line string) (fields []string, ok bool) {
 		case quote != 0:
 			if c == quote {
 				quote = 0
+				flush() // the word ends, also without a space
 			} else {
 				cur.WriteByte(c)
 			}
@@ -435,7 +504,7 @@ func snmpFields(line string) (fields []string, ok bool) {
 			quote, inWord = c, true
 		case c == '#' && !inWord:
 			return fields, true
-		case c == ' ' || c == '\t' || c == '\r':
+		case strings.IndexByte(" \t\r\v\f", c) >= 0:
 			flush()
 		default:
 			cur.WriteByte(c)

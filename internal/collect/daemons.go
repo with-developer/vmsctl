@@ -1,6 +1,7 @@
 package collect
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
@@ -140,11 +141,22 @@ func (d *daemon[O]) program(fsys hostfs.FS, program string) string {
 		return ""
 	}
 	for _, p := range d.programs {
-		if known, err := fsys.Stat(p); err == nil && known.Size == fi.Size {
+		if known, err := fsys.Stat(p); err == nil && known.Size == fi.Size && sameFile(fsys, p, program) {
 			return p
 		}
 	}
 	return ""
+}
+
+// sameFile reports whether two files have the same content; files that cannot
+// be read may have.
+func sameFile(fsys hostfs.FS, a, b string) bool {
+	one, err := fsys.ReadFile(a)
+	if err != nil {
+		return true
+	}
+	other, err := fsys.ReadFile(b)
+	return err != nil || bytes.Equal(one, other)
 }
 
 // ofUnit returns the servers that a service unit starts. runs is true when it
