@@ -814,11 +814,11 @@ TCP SYN 쿠키가 켜져 있음 — 심각도 중간, 설정 하나를 비교합
 
 보안 업데이트가 자동으로 설치됨 — 심각도 중간, 식을 평가합니다.
 
-Debian과 Ubuntu: unattended-upgrades가 설치되어 있고, APT::Periodic::Unattended-Upgrade와 APT::Periodic::Update-Package-Lists가 0이 아니며(컨테이너 이미지처럼 apt의 주기 실행 전체를 끄는 APT::Periodic::Enable도 0이 아니어야 합니다), apt-daily와 apt-daily-upgrade 타이머가 켜져 있는지 확인합니다. RHEL 계열: dnf-automatic과 그 install 타이머가 켜져 있거나, 타이머가 켜져 있고 apply_updates = yes이거나(기본값은 no이며 알리기만 합니다), yum-cron이 켜져 있고 apply_updates = yes인 경우입니다. 어떤 업데이트를 설치할지(unattended-upgrades의 origins, dnf-automatic의 upgrade_type)는 읽지 않습니다. 기본값은 보안 업데이트이며, 파이프라인으로 패치하는 호스트라면 그 이유를 적어 예외(waiver)로 기록하세요.
+Debian과 Ubuntu: unattended-upgrades가 설치되어 있고, APT::Periodic::Unattended-Upgrade와 APT::Periodic::Update-Package-Lists가 0이 아니며(컨테이너 이미지처럼 apt의 주기 실행 전체를 끄는 APT::Periodic::Enable도 0이 아니어야 합니다), apt-daily와 apt-daily-upgrade 타이머가 켜져 있는지 확인합니다. RHEL 계열: dnf-automatic과 그 install 타이머가 켜져 있거나, 타이머가 켜져 있고 apply_updates = yes이거나(기본값은 no이며 알리기만 합니다), yum-cron이 켜져 있고 apply_updates = yes와 download_updates = yes인 경우입니다. 모두 켜져 있어도 실제로는 아무것도 설치되지 않는 경우 역시 취약으로 판정합니다. 타이머가 시작하는 서비스가 마스크되어 있거나 없거나 조건 때문에 실행되지 않는 경우, unattended-upgrades의 origin 중에 Debian이나 Ubuntu의 보안 업데이트를 제공하는 것이 없는 경우, 설치된 모든 패키지가 제외(Package-Blacklist, excludepkgs)되었거나 고정(hold)된 경우, 설정 오류로 실행이 중단되는 경우, Amazon Linux 2023의 저장소가 한 릴리스에 고정된 경우, 보안 업데이트를 구분하지 않는 CentOS 저장소에서 upgrade_type이 security인 경우입니다. origin이 미러(site=)나 stable-security 같은 suite를 지정하거나 다른 배포판이면 보안 업데이트가 포함되는지 알 수 없어 오류로 표시하므로, `unattended-upgrade --dry-run --debug`로 설치될 패키지를 확인하세요. 일부 패키지만 제외한 설정, apt 고정(pinning), 비활성화된 저장소는 판정하지 않습니다. 파이프라인으로 패치하는 호스트라면 그 이유를 적어 예외(waiver)로 기록하세요.
 
 **이유.** 침해 대부분은 몇 주 전에 이미 고쳐진 취약점을 씁니다. 누군가 기억해 주기를 기다리는 호스트는 뒤처집니다.
 
-**조치 방법.** Debian이나 Ubuntu: `apt install unattended-upgrades` 후 `dpkg-reconfigure -plow unattended-upgrades`를 실행하면 /etc/apt/apt.conf.d/20auto-upgrades에 `APT::Periodic::Update-Package-Lists "1";`와 `APT::Periodic::Unattended-Upgrade "1";`가 적힙니다. RHEL 계열: `dnf install dnf-automatic` 후 `systemctl enable --now dnf-automatic-install.timer`(또는 /etc/dnf/automatic.conf에 `apply_updates = yes`를 설정하고 dnf-automatic.timer를 켜세요).
+**조치 방법.** Debian이나 Ubuntu: `apt install unattended-upgrades` 후 `dpkg-reconfigure -plow unattended-upgrades`를 실행하면 /etc/apt/apt.conf.d/20auto-upgrades에 `APT::Periodic::Update-Package-Lists "1";`와 `APT::Periodic::Unattended-Upgrade "1";`가 적힙니다. RHEL 계열: `dnf install dnf-automatic` 후 `systemctl enable --now dnf-automatic-install.timer`(또는 /etc/dnf/automatic.conf에 `apply_updates = yes`를 설정하고 dnf-automatic.timer를 켜세요). `problem`이 표시되면 거기에 적힌 원인을 해결하세요. 서비스가 마스크되어 있다면 `systemctl unmask apt-daily.service apt-daily-upgrade.service`, origin 문제라면 /etc/apt/apt.conf.d/50unattended-upgrades를 수정하고(`apt-config dump Unattended-Upgrade`로 적용된 값을 확인), Amazon Linux 2023이라면 `echo latest > /etc/dnf/vars/releasever`를 실행하세요.
 
 ## kisa-2026 (리비전 15)
 
@@ -1522,11 +1522,11 @@ ftp 계정이 있다면 셸이 /sbin/nologin이나 /bin/false 같은 것인지 �
 
 NFS 공유가 필요한 호스트로 제한됨 — 심각도 높음, 위반하는 것을 나열합니다.
 
-/etc/exports와 /etc/exports.d/*.exports의 항목 중에서 모든 호스트에 열려 있는 것(클라이언트가 "*"이거나, `/srv (rw)`처럼 옵션만 있는 경우. 괄호 앞에 공백을 넣는 흔한 실수입니다)과, 원격 root가 root로 동작하게 하는 것(no_root_squash)을 나열합니다. 실행 중에 exportfs로 추가한 공유는 이 파일들에 없습니다. NFS 서버가 시작되어 있고 /etc/exports나 /etc/exports.d가 있을 때 적용되며, 그렇지 않으면 services.review-nfs-other가 검토를 요청합니다.
+/etc/exports와 /etc/exports.d/*.exports의 항목 중에서 호스트를 제한하지 않는 것과, 원격 root가 root로 동작하게 하는 것(no_root_squash)을 나열합니다. 항목은 exportfs가 읽는 방식 그대로 읽습니다. 호스트를 제한하지 않는 것은 클라이언트가 "*"인 항목, 클라이언트가 없거나 `/srv (rw)`처럼 옵션만 있는 항목(괄호 앞에 공백을 넣는 흔한 실수입니다), 특정 호스트나 도메인을 가리키지 않는 이름 패턴(`?*`, `*.*`), 어떤 사설 네트워크보다도 넓은 네트워크(`0.0.0.0/0`, 또는 프리픽스가 8보다 짧은 IPv4나 7보다 짧은 IPv6), 그리고 Kerberos 티켓만 있으면 어느 호스트든 접근할 수 있는 `gss/krb5`입니다. no_root_squash는 그 줄의 기본 옵션(`/srv -no_root_squash host1(rw)`)에 있어도 해당하고, 반대되는 옵션이 함께 있으면 마지막 것을 따릅니다. netgroup(`@name`)에 어떤 호스트가 있는지는 확인하지 않으며, 도메인 전체를 가리키는 패턴은 아무리 넓어도(`*.com`) 통과합니다. 문제가 되는 항목이 없더라도, 알 수 없는 옵션이 있거나 exportfs가 파일을 읽다가 멈추는 내용이 있으면 오류로 처리합니다. 실행 중에 exportfs로 추가한 공유는 이 파일들에 없습니다. NFS 서버가 시작되어 있고 /etc/exports나 /etc/exports.d가 있을 때 적용되며, 그렇지 않으면 services.review-nfs-other가 검토를 요청합니다.
 
 **이유.** 모두에게 열려 있거나 root_squash가 없는 공유는 네트워크의 어떤 호스트에든 공유 파일을 넘겨줍니다.
 
-**조치 방법.** 공유마다 필요한 호스트나 네트워크를 나열하고(`/srv/data 192.0.2.0/24(rw)`), 괄호 앞에는 공백을 넣지 말고, root_squash를 유지하세요.
+**조치 방법.** 공유마다 필요한 호스트나 네트워크를 나열하고(`/srv/data 192.0.2.0/24(rw)`), 괄호 앞에는 공백을 넣지 마세요. 클라이언트의 옵션과 그 줄의 기본 옵션(`-no_root_squash`)에서 no_root_squash를 지운 다음, `exportfs -ra`로 적용하세요. 적용된 옵션은 `exportfs -v`로 확인할 수 있습니다.
 
 #### `services.no-automount`
 

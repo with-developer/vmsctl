@@ -31,8 +31,8 @@ ID_LIKE=debian
 		},
 		{
 			name:  "Debian 13",
-			files: map[string]string{"/etc/os-release": "PRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\nID=debian\nVERSION_ID=\"13\"\n"},
-			want:  OS{ID: "debian", VersionID: "13", VersionMajor: 13, Name: "Debian GNU/Linux 13 (trixie)", Family: FamilyDebian, Supported: true},
+			files: map[string]string{"/etc/os-release": "PRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\nID=debian\nVERSION_ID=\"13\"\nVERSION_CODENAME=trixie\n"},
+			want:  OS{ID: "debian", VersionID: "13", VersionMajor: 13, Codename: "trixie", Name: "Debian GNU/Linux 13 (trixie)", Family: FamilyDebian, Supported: true},
 		},
 		{
 			name:  "Rocky Linux 9.4",
@@ -129,6 +129,6 @@ func TestDetectOSErrors(t *testing.T) {
 }
 
 func sameOS(a, b OS) bool {
-	return a.ID == b.ID && equal(a.IDLike, b.IDLike) && a.VersionID == b.VersionID &&
+	return a.ID == b.ID && equal(a.IDLike, b.IDLike) && a.VersionID == b.VersionID && a.Codename == b.Codename &&
 		a.VersionMajor == b.VersionMajor && a.Name == b.Name && a.Family == b.Family && a.Supported == b.Supported
 }

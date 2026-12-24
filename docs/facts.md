@@ -245,9 +245,9 @@ in them.
 | `nfs.exports` | list of object | Exports has one entry per client of each exported directory. |
 | `nfs.exports[].path` | string |  |
 | `nfs.exports[].client` | string | Client is the host, network, netgroup or wildcard the entry is for; "*" when the line names none (an export with only options is open to everyone). |
-| `nfs.exports[].everyone` | bool | Everyone is true when the entry applies to every host: "*", or a client list that is only options. |
-| `nfs.exports[].no_root_squash` | bool | NoRootSquash is true when the entry lets a remote root act as root. |
-| `nfs.exports[].writable` | bool | Writable is true for rw (read-write is also allowed to be the default of no option: exports are read-only unless rw is given, as in exports(5)). |
+| `nfs.exports[].everyone` | bool | Everyone is true when the client does not limit the hosts: "*", a name pattern without a letter or digit outside its wildcards (?*, *.*), a network with an IPv4 prefix under 8 or an IPv6 prefix under 7, or gss/krb5 (any host with a Kerberos ticket). Who is in a netgroup is not looked up. |
+| `nfs.exports[].no_root_squash` | bool | NoRootSquash is true when the entry lets a remote root act as root, with one of its security flavors (sec=) at least. The options of the line that start with a dash (-no_root_squash) count, and the last of two opposite options does. |
+| `nfs.exports[].writable` | bool | Writable is true for rw, with one of the security flavors at least; the default is read-only. |
 | `nfs.exports[].where` | string |  |
 
 ## `os`
@@ -552,26 +552,34 @@ Target describes what is being scanned: the `target` variable.
 
 ## `updates`
 
-Updates are the `updates` facts: the configuration of the tools that install updates by themselves. Whether their units
+Updates are the `updates` facts: whether the tools that install updates by themselves can do so. Whether their units
 (timers, services) are enabled is in the `services` facts, and whether a package is installed in `packages`.
 
 | Path | Type | |
 |---|---|---|
-| `updates.apt` | object | Apt is what apt's configuration says about periodic runs (unattended-upgrades). |
+| `updates.apt` | object | Apt is what apt's configuration says about periodic runs and unattended-upgrades. |
 | `updates.apt.present` | bool | Present is true when a file of the apt configuration directory or /etc/apt/apt.conf exists. |
-| `updates.apt.settings` | map of setting | Settings has "enable", "update_package_lists" and "unattended_upgrade" (APT::Periodic::Enable and so on). |
+| `updates.apt.settings` | map of setting | Settings has "enable", "update_package_lists" and "unattended_upgrade" (APT::Periodic::Enable and so on). A setting no file makes is absent: Enable is 1 and the others are 0 then. A value is the number of days, as text ("1", "7"); "0" is off. |
 | `updates.apt.settings{}.value` | string | Value is the effective value as text. |
 | `updates.apt.settings{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `updates.apt.settings{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+| `updates.apt.problem` | string | Problem says why unattended-upgrades installs no security updates with this configuration: no origin has them, every installed package is excluded or on hold, it stops with an error, or Update-Days has no day. It is "" when nothing prevents it, and unknown when that cannot be told. |
+| `updates.apt.on_shutdown` | bool | OnShutdown is true when unattended-upgrades installs only while the system shuts down (InstallOnShutdown), which unattended-upgrades.service does. |
 | `updates.dnf_automatic` | object | Dnf is /etc/dnf/automatic.conf (dnf-automatic) and Yum is /etc/yum/yum-cron.conf (yum-cron). |
 | `updates.dnf_automatic.present` | bool |  |
-| `updates.dnf_automatic.settings` | map of setting | Settings has "apply_updates", "yes" or "no" (yes, true, on and 1 are yes; the other spellings of no are no), and "upgrade_type", what is installed: "security" or "default" (everything); for yum-cron it is update_cmd, which has the same usual values. |
+| `updates.dnf_automatic.settings` | map of setting | Settings has "apply_updates" and "download_updates", "yes" or "no" as the program reads them ("not a boolean" for what it refuses), and "upgrade_type", what is installed: "security" or "default" (everything); for yum-cron it is update_cmd, which has the same usual values. |
 | `updates.dnf_automatic.settings{}.value` | string | Value is the effective value as text. |
 | `updates.dnf_automatic.settings{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `updates.dnf_automatic.settings{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+| `updates.dnf_automatic.problem` | string | Problem says why nothing is installed whatever the settings are: the file cannot be parsed, every installed package is excluded, the repositories of the distribution have nothing to offer it, or the cron job of yum-cron is gone. It is "" when nothing prevents it, and unknown when that cannot be told. |
 | `updates.yum_cron` | object |  |
 | `updates.yum_cron.present` | bool |  |
-| `updates.yum_cron.settings` | map of setting | Settings has "apply_updates", "yes" or "no" (yes, true, on and 1 are yes; the other spellings of no are no), and "upgrade_type", what is installed: "security" or "default" (everything); for yum-cron it is update_cmd, which has the same usual values. |
+| `updates.yum_cron.settings` | map of setting | Settings has "apply_updates" and "download_updates", "yes" or "no" as the program reads them ("not a boolean" for what it refuses), and "upgrade_type", what is installed: "security" or "default" (everything); for yum-cron it is update_cmd, which has the same usual values. |
 | `updates.yum_cron.settings{}.value` | string | Value is the effective value as text. |
 | `updates.yum_cron.settings{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `updates.yum_cron.settings{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+| `updates.yum_cron.problem` | string | Problem says why nothing is installed whatever the settings are: the file cannot be parsed, every installed package is excluded, the repositories of the distribution have nothing to offer it, or the cron job of yum-cron is gone. It is "" when nothing prevents it, and unknown when that cannot be told. |
+| `updates.units` | map of object | Units has what apt-daily.timer, apt-daily-upgrade.timer, dnf-automatic.timer, dnf-automatic-install.timer, yum-cron.service and crond.service run, for those of them that exist. |
+| `updates.units{}.service` | string | Service is the service that runs: the one a timer starts (its Unit=, else the one of the same name), or the unit itself. |
+| `updates.units{}.problem` | string | Problem says why nothing runs although the unit may be enabled: it or its service is masked or missing, a timer has no schedule, a condition is not met. It is "" when nothing prevents it. The whole entry is unknown when the service runs a command that is not known to install updates. |
+| `updates.units{}.installs` | bool | Installs is true when the command line of dnf-automatic says so (--installupdates), whatever apply_updates is. |

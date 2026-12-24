@@ -98,6 +98,7 @@ linters:
       require-specific: true
     misspell:
       locale: US
+      ignore-rules: [exportfs] # the program of nfs-utils
   exclusions:
     presets:
       - comments
