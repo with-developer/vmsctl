@@ -445,13 +445,13 @@ rules decide what to accept.
 
 | Path | Type | |
 |---|---|---|
-| `shell_env.tmout` | list of object | TMOUT assignments and unsets |
+| `shell_env.tmout` | list of object | TMOUT assignments and unsets; partial when a command changes it another way (eval, printf -v) |
 | `shell_env.tmout[].value` | string |  |
 | `shell_env.tmout[].readonly` | bool | readonly or declare -r on the same command |
 | `shell_env.tmout[].conditional` | bool | may not run; see ShellEnv |
 | `shell_env.tmout[].unset` | bool | an unset command (TMOUT only); Value is "" |
 | `shell_env.tmout[].source` | string |  |
-| `shell_env.umask` | list of object | umask commands |
+| `shell_env.umask` | list of object | umask commands; partial when one is run another way (eval) |
 | `shell_env.umask[].value` | string |  |
 | `shell_env.umask[].readonly` | bool | readonly or declare -r on the same command |
 | `shell_env.umask[].conditional` | bool | may not run; see ShellEnv |
@@ -463,7 +463,7 @@ rules decide what to accept.
 | `shell_env.path[].conditional` | bool | may not run; see ShellEnv |
 | `shell_env.path[].unset` | bool | an unset command (TMOUT only); Value is "" |
 | `shell_env.path[].source` | string |  |
-| `shell_env.effective` | map of setting | Effective maps a variable to what its unconditional assignments and unsets leave, in reading order (once it is read-only, later changes fail). A variable is absent when no value survives. The map is unknown when a conditional change could alter the result. Only TMOUT is tracked. |
+| `shell_env.effective` | map of setting | Effective maps a variable to what its unconditional assignments and unsets leave, in reading order (once it is read-only, later changes fail). A variable is absent when no value survives. The map is unknown when that depends on code vmsctl does not evaluate: a conditional readonly, a command that sets the variable in a way it does not read (printf -v, read, +=, eval), a value after a return that some sessions may take, or an exec of another program. Only TMOUT is tracked. |
 | `shell_env.effective{}.value` | string | Value is the effective value as text. |
 | `shell_env.effective{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `shell_env.effective{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |

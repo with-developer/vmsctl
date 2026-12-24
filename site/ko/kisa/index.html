@@ -277,13 +277,13 @@ sudo vmsctl scan --profile kisa-2026 --lang ko</code></pre>
 <p class="meta">중요도 <b class="sev-low">낮음</b></p>
 <div class="check">
 <h3><code>accounts.session-timeout-set</code> 유휴 셸이 자동으로 끝남</h3>
-<p>시스템 전체 시작 파일(/etc/environment, /etc/profile과 그 파일이 읽는 /etc/profile.d 등)이 TMOUT을 양수 초로 설정해 두어서 모든 사용자의 로그인 셸에 적용되는지 확인합니다. root 자신의 파일에만 설정한 값은 인정하지 않고, if나 case 블록 안의 대입도 인정하지 않으며, 나중에 unset하면 설정이 사라집니다.</p>
+<p>시스템 전체 시작 파일(/etc/environment, /etc/profile과 그 파일이 읽는 /etc/profile.d 등)이 TMOUT을 양수 초로 설정해 두어서 모든 사용자의 로그인 셸에 적용되는지 확인합니다. root 자신의 파일에만 설정한 값은 인정하지 않고, if나 case 블록 안의 대입도 인정하지 않으며, 나중에 unset하면 설정이 사라집니다. 값이 vmsctl이 계산하지 않는 코드에 따라 달라지면 ERROR입니다. 대입하기 전에 일부 사용자만 <code>return</code>으로 파일을 빠져나가는 경우, <code>exec</code>로 다른 프로그램을 실행하는 경우, 다른 방법(<code>printf -v</code>, <code>read</code>, <code>eval</code>)으로 TMOUT을 바꾸는 경우가 그렇습니다. 대화형이 아닌 셸만 빠져나가는 <code>return</code>(<code>[ -z &#34;$PS1&#34; ] &amp;&amp; return</code>)은 해당하지 않습니다.</p>
 <p><b>왜 중요한가.</b> 로그인한 채 방치된 터미널은 그 앞에 접근한 누구나 쓸 수 있습니다.</p>
 <p><b>조치 방법.</b> /etc/profile.d의 파일에 <code>TMOUT=600</code>, <code>readonly TMOUT</code>, <code>export TMOUT</code>을 추가하세요.</p>
 </div>
 <div class="check">
 <h3><code>accounts.session-timeout-value</code> 유휴 시간 제한이 충분히 짧음</h3>
-<p>비어 있거나 0이거나 <code>max_seconds</code>보다 긴 TMOUT 대입과, TMOUT을 unset하는 명령을 나열합니다. 일부 세션에만 적용될 수 있는 if나 case 블록 안의 것도 포함합니다.</p>
+<p>비어 있거나 0이거나 <code>max_seconds</code>보다 긴 TMOUT 대입과, TMOUT을 unset하는 명령을 나열합니다. 일부 세션에만 적용될 수 있는 if나 case 블록 안의 것도 포함합니다. 그런 줄은 없지만 vmsctl이 읽지 못하는 방법(<code>printf -v</code>, <code>read</code>, <code>+=</code>, <code>eval</code>)으로 TMOUT을 바꾸는 명령이 있으면 ERROR입니다.</p>
 <p><b>왜 중요한가.</b> 제한 시간이 길거나 꺼져 있으면 유휴 세션이 열린 채 남습니다.</p>
 <p><b>조치 방법.</b> <code>TMOUT</code>을 요구하는 초 단위 값으로 설정하고(기본값은 600초 이하이며, 더 엄격한 프로파일이나 설정은 더 짧게 요구합니다), 더 큰 값의 대입과 unset 명령은 지우세요.</p>
 </div>
@@ -495,7 +495,7 @@ sudo vmsctl scan --profile kisa-2026 --lang ko</code></pre>
 </div>
 <div class="check">
 <h3><code>env.umask-startup-files</code> 시작 파일이 느슨한 umask를 설정하지 않음</h3>
-<p>시스템 전체 시작 파일과 root의 시작 파일에서 그룹이나 다른 사용자에게 쓰기 권한을 남기는 umask 명령을 나열합니다. if나 case 블록 안의 것과, 검토가 필요한 기호식 umask도 포함합니다.</p>
+<p>시스템 전체 시작 파일과 root의 시작 파일에서 그룹이나 다른 사용자에게 쓰기 권한을 남기는 umask 명령을 나열합니다. if나 case 블록 안의 것과, 검토가 필요한 기호식 umask도 포함합니다. 그런 명령은 없지만 vmsctl이 읽지 못하는 방법(<code>eval &#34;umask 000&#34;</code>)으로 umask를 바꾸는 코드가 있으면 ERROR입니다.</p>
 <p><b>왜 중요한가.</b> 시작 파일에 느슨한 umask가 있으면 모든 세션에서 시스템 기본값을 덮어씁니다.</p>
 <p><b>조치 방법.</b> <code>umask 022</code>(또는 더 엄격한 값)을 쓰고, 느슨한 umask와 기호식 umask는 지우세요.</p>
 </div>

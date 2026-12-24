@@ -1067,7 +1067,7 @@ Lists every account with a login shell, for a reviewer to confirm each is still 
 
 Idle shells time out (유휴 셸이 자동으로 끝남) — severity low, compares one setting.
 
-Checks that the system-wide startup files (/etc/environment, /etc/profile and the files it reads, such as /etc/profile.d) leave TMOUT set to a positive number of seconds, so that it applies to every user's login shell: a value set only in root's own files does not count, assignments inside if or case blocks do not count, and a later unset removes it.
+Checks that the system-wide startup files (/etc/environment, /etc/profile and the files it reads, such as /etc/profile.d) leave TMOUT set to a positive number of seconds, so that it applies to every user's login shell: a value set only in root's own files does not count, assignments inside if or case blocks do not count, and a later unset removes it. When the value depends on code that vmsctl does not evaluate, the check is an ERROR: a `return` before the assignment that only some users take, an `exec` of another program, or a command that changes TMOUT another way (`printf -v`, `read`, `eval`). A `return` for shells that are not interactive (`[ -z "$PS1" ] && return`) is not such a case.
 
 **Why.** An unattended logged-in terminal can be used by anyone who reaches it.
 
@@ -1077,7 +1077,7 @@ Checks that the system-wide startup files (/etc/environment, /etc/profile and th
 
 The idle timeout is short enough (유휴 시간 제한이 충분히 짧음) — severity low, lists what violates it.
 
-Lists TMOUT assignments that are empty, zero or longer than `max_seconds`, and unset TMOUT commands, including those inside if or case blocks, which can apply to some sessions.
+Lists TMOUT assignments that are empty, zero or longer than `max_seconds`, and unset TMOUT commands, including those inside if or case blocks, which can apply to some sessions. When none is found but a command changes TMOUT in a way that vmsctl does not read (`printf -v`, `read`, `+=`, `eval`), the check is an ERROR.
 
 **Why.** A long or disabled timeout leaves idle sessions open.
 
@@ -1165,7 +1165,7 @@ Checks that the umask a login starts with removes write permission for group and
 
 Startup files do not set a permissive umask (시작 파일이 느슨한 umask를 설정하지 않음) — severity medium, lists what violates it.
 
-Lists umask commands in the system-wide and root's startup files that leave write permission for group or others, including those inside if or case blocks, and symbolic ones to review.
+Lists umask commands in the system-wide and root's startup files that leave write permission for group or others, including those inside if or case blocks, and symbolic ones to review. When none is found but a umask is set in a way that vmsctl does not read (`eval "umask 000"`), the check is an ERROR.
 
 **Why.** A permissive umask in a startup file overrides the system default for every session.
 
@@ -2089,7 +2089,7 @@ Checks in /etc/shadow that the root account is locked (its password field starts
 
 Idle shells time out (유휴 셸이 자동으로 끝남) — severity low, compares one setting.
 
-Checks that the system-wide startup files (/etc/environment, /etc/profile and the files it reads, such as /etc/profile.d) leave TMOUT set to a positive number of seconds, so that it applies to every user's login shell: a value set only in root's own files does not count, assignments inside if or case blocks do not count, and a later unset removes it.
+Checks that the system-wide startup files (/etc/environment, /etc/profile and the files it reads, such as /etc/profile.d) leave TMOUT set to a positive number of seconds, so that it applies to every user's login shell: a value set only in root's own files does not count, assignments inside if or case blocks do not count, and a later unset removes it. When the value depends on code that vmsctl does not evaluate, the check is an ERROR: a `return` before the assignment that only some users take, an `exec` of another program, or a command that changes TMOUT another way (`printf -v`, `read`, `eval`). A `return` for shells that are not interactive (`[ -z "$PS1" ] && return`) is not such a case.
 
 **Why.** An unattended logged-in terminal can be used by anyone who reaches it.
 
@@ -2099,7 +2099,7 @@ Checks that the system-wide startup files (/etc/environment, /etc/profile and th
 
 The idle timeout is short enough (유휴 시간 제한이 충분히 짧음) — severity low, lists what violates it.
 
-Lists TMOUT assignments that are empty, zero or longer than `max_seconds`, and unset TMOUT commands, including those inside if or case blocks, which can apply to some sessions.
+Lists TMOUT assignments that are empty, zero or longer than `max_seconds`, and unset TMOUT commands, including those inside if or case blocks, which can apply to some sessions. When none is found but a command changes TMOUT in a way that vmsctl does not read (`printf -v`, `read`, `+=`, `eval`), the check is an ERROR.
 
 **Why.** A long or disabled timeout leaves idle sessions open.
 
