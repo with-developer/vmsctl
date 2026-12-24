@@ -183,12 +183,12 @@ func TestPackagesApkReplacedWhileRead(t *testing.T) {
 	}
 }
 
-// The image loader keeps every database, whatever its size: one it dropped
-// would read as too large.
-func TestImageKeepsApkDatabases(t *testing.T) {
+// The databases are among the files that the image loader keeps while there is
+// room, also when they are large.
+func TestApkDatabasesAreReadOften(t *testing.T) {
 	for _, name := range apkDatabases {
-		if !hostfs.ImageKeeps(name, 20<<20) {
-			t.Errorf("%s is not kept", name)
+		if !hostfs.ImageReadOften(name, 20<<20) {
+			t.Errorf("%s is not among them", name)
 		}
 	}
 }

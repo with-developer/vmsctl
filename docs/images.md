@@ -84,11 +84,15 @@ checks for absent files pass.
 - Layers are applied in order: whiteouts (`.wh.NAME`) and opaque directories (`.wh..wh..opq`) remove what
   the layers before had, wherever they are in the layer; what the same layer added stays.
 - Limits: 1,000,000 files, 3,000,000 archive entries, 16 GiB unpacked, paths of 4096 bytes and names of
-  255 bytes, and 512 MiB of file contents in memory.
-- File contents are kept in memory for files up to 1 MiB, and for the package databases
-  (`/var/lib/dpkg/status`, the rpm database, `/lib/apk/db/installed`) up to what the collectors read of them. A larger file is
-  kept as metadata; reading it fails as "too large", never as "absent", so a check that needs it reports
-  `ERROR` or `MANUAL` instead of passing.
+  255 bytes, and 512 MiB of file contents that the checks read.
+- Only the contents that the checks read are kept in memory, so a scan takes about as much memory for a large image as for a
+  small one (60 to 100 MB for the usual ones). A file in an unusual place is read from the archive when a check asks for it (up to 64 GiB
+  are unpacked again for that), so leave the archive in place until the scan ends. What is read again is checked against what the digests
+  vouched for; if the archive changed or cannot be read any more, the scan ends with an error and gives no result.
+- A file is read up to 16 MiB, as on a host, and the package databases (`/var/lib/dpkg/status`, the rpm database,
+  `/lib/apk/db/installed`) further. A larger file fails as "too large", never as "absent", so a check that needs it reports
+  `ERROR` or `MANUAL` instead of passing. The same goes for any other file over 1 MiB that the
+  layer holds as a sparse file.
 
 ## Sending the result to a fleet server
 
