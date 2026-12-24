@@ -70,11 +70,24 @@ func fuzzCollector(f *testing.F, c engine.Collector, hostPath string, trees ...s
 	})
 }
 
+// addShellSeeds adds blocks past the limit of what is inside each other, files
+// that read themselves and names that only variables tell.
+func addShellSeeds(f *testing.F) {
+	for _, file := range []string{"/etc/profile", "/etc/profile.d/vmsctl-fuzz.sh"} {
+		f.Add([]byte(strings.Repeat("{\n", 1100) + ". " + file + "\n" + strings.Repeat("}\n", 1100)))
+		f.Add([]byte("D=" + strings.TrimSuffix(file, "e") + "\nfor x in e h; do . $D$x; done\nfor f in /etc/pro*; do . \"$f\"; done\n"))
+	}
+	f.Add([]byte(strings.Repeat("a\n", 5000) + "x=" + strings.Repeat("${a:-", 1100) + "\nPATH=/bin:\\\n.:\\\n/bin\n"))
+	f.Add([]byte("p() { local IFS=:; local V=${2:-PATH} N d; for d in ${!V}; do N=${N:+$N:}$d; done; export $V=\"$N\"; }\np /a\np /b\n"))
+}
+
 func FuzzShellEnvProfile(f *testing.F) {
+	addShellSeeds(f)
 	fuzzCollector(f, shellEnvCollector{}, "/etc/profile", "debian-12", "rocky-9")
 }
 
 func FuzzShellEnvProfileD(f *testing.F) {
+	addShellSeeds(f)
 	fuzzCollector(f, shellEnvCollector{}, "/etc/profile.d/vmsctl-fuzz.sh", "rocky-9")
 }
 

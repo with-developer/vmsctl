@@ -1,8 +1,6 @@
 package collect
 
 import (
-	"bufio"
-	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -29,16 +27,17 @@ import (
 // run (inside if, case, loops, functions or subshells, or after && or ||);
 // rules decide what to accept.
 type ShellEnv struct {
-	TMOUT []ShellValue `json:"tmout"` // TMOUT assignments and unsets; partial when a command changes it another way (eval, printf -v)
-	Umask []ShellValue `json:"umask"` // umask commands; partial when one is run another way (eval)
+	TMOUT []ShellValue `json:"tmout"` // TMOUT assignments and unsets; partial when a command changes it another way (eval, printf -v, a file sourced under a name in a variable)
+	Umask []ShellValue `json:"umask"` // umask commands; partial when one is run another way (eval, a file sourced under a name in a variable)
 	Path  []ShellValue `json:"path"`  // PATH assignments, as written
 	// PathCurrentDir are the entries of PATH that search the current directory,
 	// in the value that the files leave: what the assignments amount to in a
 	// login shell of any user after the system-wide files, in one of root after
 	// its own, and in a shell that root starts from it, and what /etc/environment and the ENV_PATH and ENV_SUPATH
 	// of login.defs (which su and login start with) hold by themselves.
-	// Partial when an entry cannot be told: the output of a command, or a
-	// variable that code vmsctl does not run may set.
+	// Partial when an entry cannot be told: the output of a command, a
+	// variable that code vmsctl does not run may set, or what a file does whose
+	// name is not known.
 	PathCurrentDir []ShellPathEntry `json:"path_current_dir"`
 	// Effective maps a variable to what its unconditional assignments and
 	// unsets leave, in reading order (once it is read-only, later changes
@@ -102,6 +101,9 @@ var standardSources = []string{"/etc/bash.bashrc", "/etc/bashrc", "/root/.bashrc
 const (
 	maxShellFiles = 100
 	maxShellDepth = 8
+	maxShellLines = 200_000 // of all files together
+	maxShellNodes = 300_000 // commands, blocks and words of all files, kept to follow PATH
+	maxExpansions = 1000    // of one line: they may be inside each other
 )
 
 type shellEnvCollector struct{}
@@ -115,10 +117,10 @@ func (shellEnvCollector) Access() engine.Access { return engine.AccessFilesystem
 func (shellEnvCollector) Type() reflect.Type    { return reflect.TypeFor[ShellEnv]() }
 
 func (shellEnvCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, error) {
-	s := &shellScanner{ctx: ctx, fsys: h.FS, env: &ShellEnv{TMOUT: []ShellValue{}, Umask: []ShellValue{}, Path: []ShellValue{}, PathCurrentDir: []ShellPathEntry{}}, trees: map[string]*shellNode{}, loops: map[string][]string{}, read: map[string]bool{}, functions: map[string]bool{}, execs: map[string]bool{}}
+	s := &shellScanner{ctx: ctx, fsys: h.FS, env: &ShellEnv{TMOUT: []ShellValue{}, Umask: []ShellValue{}, Path: []ShellValue{}, PathCurrentDir: []ShellPathEntry{}}, trees: map[string]*shellNode{}, loops: map[string][]string{}, read: map[string]bool{}, functions: map[string]bool{}, execs: map[string]bool{}, labels: map[string]string{}, shown: map[string]bool{}, globs: map[string][]string{}, nodes: maxShellNodes}
 	s.file(envFile, false, "", 0)
 	s.file("/etc/profile", false, "", 0)
-	system := len(s.events)
+	s.system = len(s.events)
 	login := ""
 	// bash reads the first of these that exists; one that cannot be looked
 	// at leaves unknown which it reads.
@@ -147,7 +149,7 @@ func (shellEnvCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fa
 		into   map[string]facts.Setting
 	}{
 		{"effective", s.events, s.env.Effective},
-		{"system_effective", s.events[:system], s.env.SystemEffective},
+		{"system_effective", s.events[:s.system], s.env.SystemEffective},
 	} {
 		effective, unknown := effectiveTMOUT(part.events)
 		switch {
@@ -190,6 +192,74 @@ type shellScanner struct {
 	functions map[string]bool
 	execs     map[string]bool // those of them that exec another program
 	broken    string          // where a break out of the profile.d loop may skip every file after it
+	system    int             // how many of the events are of the system-wide files
+	lines     int             // read so far
+	nodes     int             // that may still be kept
+	// What followPath finds: files that are sourced under a name in a variable.
+	loading bool                // such a file is being read: what it sources is found the same way
+	labels  map[string]string   // what they are called in facts, as their name may hold the value of a variable
+	shown   map[string]bool     // names that are written in a file as they are, or that a pattern matched
+	globs   map[string][]string // the files that patterns match
+}
+
+// label is what a file is called in facts and notes.
+func (s *shellScanner) label(name string) string { return cmp.Or(s.labels[name], name) }
+
+// load reads a file that a startup file sources under a name that only
+// following its variables tells, and returns its commands. It goes through the
+// same reads as any other. What the file does to TMOUT and the umask is not put
+// in order with the rest: it is noted as a change that is not read.
+func (s *shellScanner) load(name, label string, system bool) *shellNode {
+	if tree := s.trees[name]; tree != nil {
+		return tree
+	}
+	if !s.shown[name] {
+		s.labels[name] = label
+	}
+	label = s.label(name)
+	before := *s
+	s.env, s.events, s.skipped, s.partial, s.notes, s.loading = &ShellEnv{}, nil, nil, nil, nil, true
+	s.file(name, false, "", 0)
+	found := *s
+	*s = before
+	s.files, s.lines, s.nodes = found.files, found.lines, found.nodes
+	if len(found.skipped) > 0 || slices.Contains(found.partial, "path_current_dir") {
+		s.unread("PATH", label)
+	}
+	if len(found.env.Umask) > 0 || slices.Contains(found.partial, "umask") {
+		s.unread("umask", label)
+	}
+	if len(found.events) > 0 || slices.Contains(found.partial, "tmout") {
+		s.unread("TMOUT", label)
+		if system {
+			last := len(s.events) - 1
+			s.events = slices.Insert(s.events[:last], s.system, s.events[last])
+			s.system++
+		}
+	}
+	if s.trees[name] == nil { // it cannot be read
+		s.trees[name] = &shellNode{parts: []shellPart{{}}}
+	}
+	return s.trees[name]
+}
+
+// glob returns the files that a pattern matches, or the pattern when there are
+// none, as the shell does. It reports false when they cannot be told.
+func (s *shellScanner) glob(pattern string) ([]string, bool) {
+	if !path.IsAbs(pattern) {
+		return nil, false
+	}
+	names, done := s.globs[pattern]
+	if !done && len(s.globs) < maxShellFiles {
+		matches, problems, err := hostfs.Glob(s.fsys, pattern)
+		if err == nil && len(problems) == 0 && len(matches) <= maxLoopRuns {
+			if names = matches; len(names) == 0 {
+				names = []string{pattern}
+			}
+		}
+		s.globs[pattern] = names
+	}
+	return names, len(names) > 0
 }
 
 // file scans one file; cond is true when the line that sourced it may not
@@ -216,26 +286,30 @@ func (s *shellScanner) file(name string, cond bool, end string, depth int) {
 	s.files++
 	s.read[name] = true
 	first := len(s.events)
+	label := s.label(name)
 
 	depthBlocks := 0
 	var openers []opener // the blocks still open
-	lines, understood := s.logicalLines(name, data)
+	lines, understood := s.logicalLines(name, label, data)
 	c := &shellFile{scanner: s, end: end, sourced: depth > 0}
 	c.reader = newShellReader(c.command, func(fn string) {
 		s.functions[fn] = true
 		if fn == "umask" {
 			s.unread("umask", c.src)
 		}
-	})
+	}, &s.nodes)
 	tree := c.reader.blocks[0].node
 	if name == envFile {
 		tree = &shellNode{kind: "file"}
 	}
 	s.trees[name] = tree
 	for idx, l := range lines {
+		if s.ctx.Err() != nil {
+			return
+		}
 		code := l.code
 		opens, closes := blockWords(code)
-		c.src = fmt.Sprintf("%s:%d", name, l.start)
+		c.src = fmt.Sprintf("%s:%d", label, l.start)
 		// A command may not run inside a block, on a line that opens one,
 		// after && or ||, or in a subshell.
 		c.cond = cond || depthBlocks > 0 || opens > 0 || hasControlOperator(code) || c.reader.open()
@@ -248,15 +322,23 @@ func (s *shellScanner) file(name string, cond bool, end string, depth int) {
 		c.reader.line(l.raw)
 		if name == envFile { // no shell reads it: each line stands alone
 			tree.parts = append(tree.parts, c.reader.blocks[0].node.parts...)
-			c.reader = newShellReader(c.command, func(string) {})
+			c.reader = newShellReader(c.command, func(string) {}, &s.nodes)
 		}
-		s.follow(code, c.src, c.cond, loopCond, c.sourceEnd, depth, func() string { return loopBody(lines, idx) })
+		if !s.loading {
+			s.follow(code, c.src, c.cond, loopCond, c.sourceEnd, depth, func() string { return loopBody(lines, idx) })
+		}
 		depthBlocks = max(depthBlocks+opens-closes, 0)
 		openers = updateOpeners(openers, code, opens)
 	}
 	if name != envFile && (!understood || c.reader.confused || len(c.reader.blocks) > 1) {
 		tree.kind = "unclear"
-		s.notUnderstood(name, lines, first)
+		s.notUnderstood(label, lines, first)
+	}
+	if c.reader.deep || s.nodes < 0 {
+		s.unread("PATH", label)
+	}
+	if s.nodes < 0 { // there is no following what is not all there
+		clear(s.trees)
 	}
 }
 
@@ -290,20 +372,30 @@ type shellLine struct {
 
 // logicalLines reads the command lines of a startup file. It reports false
 // when a quote or a $( ) is not closed: what follows it is read line by line.
-func (s *shellScanner) logicalLines(name string, data []byte) (out []shellLine, understood bool) {
+func (s *shellScanner) logicalLines(name, label string, data []byte) (out []shellLine, understood bool) {
 	understood = true
 	var text []string
-	sc := bufio.NewScanner(bytes.NewReader(data))
-	sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
-	for sc.Scan() {
-		text = append(text, sc.Text())
-	}
-	if err := sc.Err(); err != nil {
-		s.skip(fmt.Sprintf("%s: %v", name, err))
+	for rest := string(data); rest != ""; {
+		line, after, _ := strings.Cut(rest, "\n")
+		rest = after
+		s.lines++
+		if s.lines > maxShellLines {
+			s.skip(label + ": the startup files have more lines than vmsctl reads")
+			break
+		}
+		if len(line) >= maxShellLine {
+			s.skip(label + ": a line is longer than vmsctl reads")
+			break
+		}
+		if tooManyExpansions(line) {
+			s.skip(label + ": a line has more expansions than vmsctl reads")
+			line = ""
+		}
+		text = append(text, strings.TrimSuffix(line, "\r"))
 	}
 	for next := 0; next < len(text); {
 		start := next + 1
-		src := fmt.Sprintf("%s:%d", name, start)
+		src := fmt.Sprintf("%s:%d", label, start)
 		code, end, ok := joinLines(text, next, understood && name != envFile)
 		if !ok {
 			understood = false
@@ -313,6 +405,10 @@ func (s *shellScanner) logicalLines(name string, data []byte) (out []shellLine, 
 			s.skip(src + ": a continued line is longer than vmsctl reads")
 		}
 		next = end
+		if tooManyExpansions(code) {
+			s.skip(src + ": a line has more expansions than vmsctl reads")
+			continue
+		}
 		if continues(code) && mentionsProfileD(code) {
 			s.unknownLoop(src) // the file ends inside the list
 		}
@@ -325,6 +421,15 @@ func (s *shellScanner) logicalLines(name string, data []byte) (out []shellLine, 
 	return out, understood
 }
 
+// maxShellLine bounds one line of a file.
+const maxShellLine = 1 << 20
+
+// tooManyExpansions reports whether a line may have more expansions inside each
+// other than it is safe to read: what skips one calls itself for those in it.
+func tooManyExpansions(code string) bool {
+	return len(code) > 2*maxExpansions && strings.Count(code, "$(")+strings.Count(code, "${")+strings.Count(code, "<(")+strings.Count(code, ">(") > maxExpansions
+}
+
 // joinLines returns the command line that starts at text[next] and the index
 // of the line after it. A line ending in an odd number of backslashes
 // continues on the next one (a backslash in a comment does not: the comment is
@@ -334,12 +439,12 @@ func (s *shellScanner) logicalLines(name string, data []byte) (out []shellLine, 
 // bodies of here-documents are left out: they are text, unless a shell reads
 // them. It reports false when what is open never closes.
 func joinLines(text []string, next int, nested bool) (code string, end int, ok bool) {
-	code, end = trimASCII(stripShellComment(text[next])), next+1
+	code, end = trimLine(stripShellComment(text[next])), next+1
 	bodies := 0
 	for {
 		before, sep, open := code, "\n", false
 		if continues(code) {
-			before, sep = strings.TrimSuffix(code, `\`), " "
+			before, sep = strings.TrimSuffix(code, `\`), ""
 		} else {
 			var heredocs []string
 			var at int
@@ -359,12 +464,23 @@ func joinLines(text []string, next int, nested bool) (code string, end int, ok b
 				return code, end, true
 			}
 		}
-		if end == len(text) || len(code) > maxJoinedLine || open && end-next > maxNestedLines {
+		if end == len(text) || len(code) > maxJoinedLine || tooManyExpansions(code) || open && end-next > maxNestedLines {
 			return code, end, !open
 		}
-		code = trimASCII(stripShellComment(before + sep + text[end]))
+		if code = before + sep + text[end]; !tooManyExpansions(code) {
+			code = trimLine(stripShellComment(code))
+		}
 		end++
 	}
+}
+
+// trimLine trims the blanks around a line, but not one that a backslash escapes.
+func trimLine(code string) string {
+	trimmed := trimASCII(code)
+	if left := strings.TrimLeft(code, asciiSpace); continues(trimmed) && len(left) > len(trimmed) {
+		return left[:len(trimmed)+1]
+	}
+	return trimmed
 }
 
 var (
@@ -438,11 +554,14 @@ func continues(code string) bool {
 // not read as assignments or as sourced files. A command ends at an unquoted
 // ; & | ( ) { } and the offsets of the line are kept.
 func maskPrinted(code string) string {
-	out := []byte(code)
+	var out []byte
 	quote := byte(0)
 	start := 0
 	flush := func(end int) {
 		if isPrinting(code[start:end]) {
+			if out == nil {
+				out = []byte(code)
+			}
 			for k := start; k < end; k++ {
 				out[k] = ' '
 			}
@@ -467,6 +586,9 @@ func maskPrinted(code string) string {
 		}
 	}
 	flush(len(code))
+	if out == nil {
+		return code
+	}
 	return string(out)
 }
 
@@ -637,6 +759,7 @@ func (s *shellScanner) runParts(expr string, hasRegex, doubleQuoted bool, src st
 			return
 		}
 	}
+	s.loops[src] = append([]string{}, s.loops[src]...) // it may list none
 	entries, err := s.fsys.ReadDir("/etc/profile.d")
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -938,6 +1061,9 @@ var stockGuardRe = regexp.MustCompile(`^if \[ (-d /etc/profile\.d|-n "\$PS1"|"\$
 // stockGuards reports whether every block around a line was opened by a stock
 // guard and is still on its guarded branch.
 func stockGuards(openers []opener) bool {
+	if len(openers) > maxShellBlocks {
+		return false
+	}
 	for _, o := range openers {
 		if o.branched || !stockGuardRe.MatchString(o.text) {
 			return false

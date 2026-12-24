@@ -113,14 +113,23 @@ type shellReader struct {
 	header   string // the function whose header was read: its body follows
 	confused bool   // the blocks do not match up: the file is not understood
 	src      string // the line being read
+	left     *int   // how many nodes and words may still be kept, for all files
+	deep     bool   // the blocks are inside too many others: they are not kept
 }
 
-func newShellReader(run func(shellCommand), function func(string)) *shellReader {
-	return &shellReader{run: run, function: function, status: holds, blocks: []shellBlock{{kind: "file", base: alwaysRuns, node: &shellNode{kind: "file", parts: []shellPart{{}}}}}}
+// maxShellBlocks bounds the blocks inside each other: what reads them calls
+// itself for each, and Go cannot recover from a stack that overflows.
+const maxShellBlocks = 1000
+
+func newShellReader(run func(shellCommand), function func(string), left *int) *shellReader {
+	return &shellReader{run: run, function: function, left: left, status: holds, blocks: []shellBlock{{kind: "file", base: alwaysRuns, node: &shellNode{kind: "file", parts: []shellPart{{}}}}}}
 }
 
 // add puts a node into the block that is open.
 func (p *shellReader) add(n *shellNode) {
+	if *p.left -= 1 + len(n.cmd.words); *p.left < 0 || p.deep {
+		return
+	}
 	in := p.top().node
 	if len(in.parts) == 0 { // a case, before its first pattern
 		in.parts = []shellPart{{}}
@@ -134,6 +143,9 @@ func (p *shellReader) add(n *shellNode) {
 
 // part starts the next list of the open block.
 func (p *shellReader) part(word string, patterns []shellWord) {
+	if *p.left -= 1 + len(patterns); *p.left < 0 || p.deep {
+		return
+	}
 	n := p.top().node
 	n.parts = append(n.parts, shellPart{word: word, patterns: patterns})
 }
@@ -191,6 +203,10 @@ func (p *shellReader) finish(t truth) {
 func (p *shellReader) push(b shellBlock) {
 	if b.kind == "{" || b.kind == "(" {
 		b.function, p.header = p.header, ""
+	}
+	if len(p.blocks) > maxShellBlocks {
+		p.confused, p.deep = true, true
+		return
 	}
 	b.base, b.op, b.status, b.negate = p.here(), p.op, p.status, p.negate
 	b.rest = b.base
@@ -517,7 +533,11 @@ scan:
 		}
 	}
 	i = min(max(i, 1), len(code))
-	return shellWord{raw: code[:i], text: text.String(), own: own.String()}, i
+	w = shellWord{raw: code[:i], text: text.String(), own: own.String()}
+	if w.own == w.text {
+		w.own = w.text // one copy is enough to keep
+	}
+	return w, i
 }
 
 // isSubstitution reports whether code starts with commands that run in a subshell (or with a process that does).

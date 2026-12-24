@@ -422,7 +422,7 @@ func TestShellEnvContinuationEdges(t *testing.T) {
 	if len(env.TMOUT) != 1 || env.TMOUT[0].Source != "/etc/profile:2" {
 		t.Errorf("tmout %+v, want one at /etc/profile:2 (an even number of backslashes ends the line)", env.TMOUT)
 	}
-	if len(env.Path) != 1 || env.Path[0].Value != "/usr/bin: /opt/x#y" {
+	if len(env.Path) != 1 || env.Path[0].Value != "/usr/bin:/opt/x#y" {
 		t.Errorf("path %+v, want the quoted value across the join", env.Path)
 	}
 
