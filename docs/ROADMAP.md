@@ -138,6 +138,21 @@ reports a scan without a host, and goes on past a broken row; the GitHub Action 
 `false`, and nothing an input or a program prints can be a workflow command in its log; and a line break in a path no
 longer starts a line of an error message.
 
+## v1.3.1
+
+Fixes, most of them checks that passed on hosts that were not secure. A scan with v1.3.1 can fail, or report an error for, a control that
+passed with v1.3.0 on the same host.
+
+- **SSH**: the server is judged with the options it is started with (units, drop-ins, init scripts, inetd), and not only with `sshd_config`.
+  Several servers whose settings differ are an error.
+- **ICMP redirects**: each interface counts, and not only `all` and `default`.
+- **Automatic security updates**: turned on but installing nothing (a masked service, everything excluded, no security archive) fails.
+  Another distribution with apt than Debian and Ubuntu is an error, since its security archive is not known.
+- **NFS exports** are read as `exportfs` reads them: default options, comments, quotes and escapes; a client that limits no host fails.
+- **Policy packs**: a macro goes over a map in the order of its keys, so a rule gives the same verdict every time.
+- **When something goes wrong**: a panic makes one check an error instead of ending the scan, and its text, which could quote a file, is not
+  shown; a stored document over the limit is refused instead of cut off; an interrupted server command ends with 130.
+
 ## Next
 
 Candidates for a later 1.x:
