@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/with-developer/vmsctl/internal/hostfs"
+	"github.com/with-developer/vmsctl/internal/panics"
 )
 
 // Access says what a collector observes (ADR 0006 §2).
@@ -91,12 +92,12 @@ const (
 	collectorGrace = time.Second
 )
 
-// panickedError is the error of the collector of this name when it panicked. It does not have what the panic said, which can hold a
-// value of the host (ADR 0026).
-type panickedError string
+// panickedError is the error of a collector that panicked. It says where (panics.Site), not what the panic said, which can hold a value
+// of the host (ADR 0026).
+type panickedError struct{ collector, at string }
 
-func (name panickedError) Error() string {
-	return fmt.Sprintf("the %s collector panicked: this is a bug of vmsctl, please report it", string(name))
+func (e panickedError) Error() string {
+	return fmt.Sprintf("the %s collector panicked: %s", e.collector, panics.Bug(e.at))
 }
 
 // isPanic reports whether err is of a collector that panicked.
@@ -130,7 +131,7 @@ func runCollector(ctx context.Context, c Collector, h *hostfs.Host, timeout time
 	go func() {
 		defer func() {
 			if recover() != nil {
-				done <- result{err: panickedError(c.Name())}
+				done <- result{err: panickedError{c.Name(), panics.Site()}}
 			}
 		}()
 		f, err := c.Collect(ctx, h)

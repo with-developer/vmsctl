@@ -52,6 +52,7 @@ each (`.github/workflows/fuzz.yml`); CI's test job runs only their seed corpus.
 | `internal/facts/` | Shared fact types (`Setting`, `OS`) and the fact type restrictions |
 | `internal/hostfs/` | Rooted filesystem and fixed-argv command runner (testability, `--root`), and the immutable tree of a container image (`ImageFS`) |
 | `internal/image/` | Loader of `docker save` and OCI image archives, and of OCI layout directories (read through an `os.Root`), for `scan --image-tar` (untrusted input: strict limits; ADR 0011, 0020, 0027) |
+| `internal/panics/` | Where a panic was (functions and lines of vmsctl), for the errors and logs that must not have what it said (ADR 0026) |
 | `internal/signing/` | Ed25519 signing of results (ADR 0010) |
 | `internal/push/` | The client of the fleet server: `scan --push`, `vmsctl agent`, `report --server`; the only package besides `internal/server` that uses `net/http` |
 | `internal/server/` | The fleet server: SQLite store and migrations, ingest, read API, sessions, webhook, the agent's jobs, the waivers it keeps (ADR 0010, 0014, 0023) |

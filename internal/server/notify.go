@@ -154,7 +154,11 @@ type Notifier struct {
 	// end of its Text, which chat services make a link.
 	PublicURL string
 	Logger    *slog.Logger
+	// Lost is that of Background.
+	Lost func(error)
 }
+
+func (n *Notifier) background() Background { return Background{Logger: n.Logger, Lost: n.Lost} }
 
 // setText sets an event's Text and, with a PublicURL, its link to a page of the dashboard, such as hostPage.
 func (n *Notifier) setText(ev *Event, page, text string) {
@@ -179,9 +183,11 @@ func hostPage(kind, name string) string {
 // Run checks every interval until ctx ends.
 func (n *Notifier) Run(ctx context.Context, interval time.Duration) {
 	for {
-		if err := n.Tick(ctx); err != nil && ctx.Err() == nil && n.Logger != nil {
-			n.Logger.Error("webhook", "error", err)
-		}
+		n.background().Run("webhook", func() {
+			if err := n.Tick(ctx); err != nil && ctx.Err() == nil && n.Logger != nil {
+				n.Logger.Error("webhook", "error", err)
+			}
+		})
 		select {
 		case <-ctx.Done():
 			return
@@ -270,8 +276,9 @@ func (n *Notifier) Tick(ctx context.Context) error {
 			return err
 		}
 	}
-	// A webhook that does not take one kind of event still gets the other: a host that went silent is reported.
-	return errors.Join(n.tickWaivers(ctx, waiverCursors), n.tickStale(ctx))
+	// A webhook that does not take one kind of event still gets the other: a host that went silent is reported. So it is after a panic.
+	n.background().Run("webhook", func() { err = n.tickWaivers(ctx, waiverCursors) })
+	return errors.Join(err, n.tickStale(ctx))
 }
 
 // scanPass reports the regressions of the next batch of scans after the cursor, and says whether the batch was full.
@@ -295,6 +302,7 @@ func (n *Notifier) scanPass(ctx context.Context, cur string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	defer rs.Close() // also after a panic, which Run goes on from: the database has only this connection
 	var scans []newScan
 	for rs.Next() {
 		var x newScan
@@ -308,7 +316,7 @@ func (n *Notifier) scanPass(ctx context.Context, cur string) (bool, error) {
 		return false, err
 	}
 	_ = rs.Close()
-	var done *newScan // the last scan that is dealt with; the cursor is written once, also when a send fails
+	var done *newScan // the last scan that is dealt with; the cursor is written after each event, and at the end, also when a send fails
 	save := func() error {
 		if done == nil {
 			return nil
@@ -316,6 +324,7 @@ func (n *Notifier) scanPass(ctx context.Context, cur string) (bool, error) {
 		return st.setState(ctx, "scan-cursor", cursor(done.recv, done.id))
 	}
 	for i, x := range scans {
+		sent := false
 		if x.hasPredecess {
 			reg, err := st.regressedIn(ctx, x.id, x.host)
 			if err != nil {
@@ -338,9 +347,15 @@ func (n *Notifier) scanPass(ctx context.Context, cur string) (bool, error) {
 						n.Logger.Error("webhook dropped an event", "event", ev.ID, "error", err)
 					}
 				}
+				sent = true
 			}
 		}
 		done = &scans[i]
+		if sent { // at once: a panic at a later scan does not send this one again
+			if err := save(); err != nil {
+				return false, err
+			}
+		}
 	}
 	if err := save(); err != nil {
 		return false, err

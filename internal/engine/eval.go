@@ -18,6 +18,7 @@ import (
 
 	"github.com/with-developer/vmsctl/internal/facts"
 	"github.com/with-developer/vmsctl/internal/hostfs"
+	"github.com/with-developer/vmsctl/internal/panics"
 )
 
 // Evidence and reason bounds (ADR 0006 §8).
@@ -301,7 +302,8 @@ func (e *evalEnv) eval(p *program, act cel.Activation) (ref.Val, uint64, error) 
 	v, det, err := p.prg.ContextEval(e.ctx, act)
 	if isCELPanic(err) {
 		// evaluate makes it the ERROR of the check, whatever the expression is for: an error of a show or a text would leave the
-		// check MANUAL or FAIL, with what the panic said (ADR 0026).
+		// check MANUAL or FAIL, with what the panic said (ADR 0026). cel-go does not say where it was: the place is this one and its
+		// callers, which tell the expression.
 		panic("panic inside CEL")
 	}
 	var cost uint64
@@ -322,11 +324,11 @@ func isCELPanic(err error) bool {
 }
 
 // evaluate runs one check instance. A panic makes the check an ERROR, and the scan goes on with the others (ADR 0026). The reason
-// does not have what the panic said, which can hold a value of the host.
+// says where it was, not what the panic said, which can hold a value of the host.
 func (e *evalEnv) evaluate(cc *compiledCheck, params map[string]any) (o outcome) {
 	defer func() {
-		if r := recover(); r != nil {
-			o = errorOutcome("the evaluation of %s panicked: this is a bug of vmsctl, please report it", cc.check.ID)
+		if recover() != nil {
+			o = errorOutcome("the evaluation of %s panicked: %s", cc.check.ID, panics.Bug(panics.Site()))
 			o.panicked = true
 		}
 	}()

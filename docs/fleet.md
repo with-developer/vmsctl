@@ -615,6 +615,11 @@ hold back the rest. Every event has an `id`, also sent as `X-Hostlint-Delivery`,
 delivery of it: use it to drop repeats. A control that the host's previous scan did not have (a new rule or
 profile) is not reported as a regression.
 
+A line `background work panicked` in the server's log is a bug of vmsctl: please report it with its `at`, which names places
+in vmsctl's code and nothing of your hosts. The server goes on without that work until it is due again. For `work=webhook` that is
+30 seconds later, and while the line comes back, events can be held back. Only when the connection to the database was lost with it
+does the server end, with an error that says so: with the unit above, systemd starts it again.
+
 ### The `waiver` event
 
 ```json
