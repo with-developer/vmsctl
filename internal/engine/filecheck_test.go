@@ -411,6 +411,7 @@ func TestExpectEvidenceParamKey(t *testing.T) {
 		{"permitrootlogin", StatusFail, `svc.config["permitrootlogin"] = "no" (explicit)`},
 		{"foo", StatusFail, `svc.config["foo"]: not set`},
 		{"PASS_MAX_DAYS", StatusPass, `svc.config["PASS_MAX_DAYS"] = "75" (explicit)`},
+		{"", StatusFail, ""}, // a parameter that is not set names no key
 	} {
 		c := &Check{
 			ID:     "x.param-key",
@@ -422,7 +423,7 @@ func TestExpectEvidenceParamKey(t *testing.T) {
 		for _, ev := range got.Evidence {
 			texts = append(texts, ev.Text)
 		}
-		if got.Status != tt.want || !slices.Equal(texts, []string{tt.evidence}) {
+		if got.Status != tt.want || strings.Join(texts, "|") != tt.evidence {
 			t.Errorf("key %s: status %s, evidence %q; want %s, %q", tt.key, got.Status, texts, tt.want, tt.evidence)
 		}
 	}
