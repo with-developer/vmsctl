@@ -1,0 +1,59 @@
+id: ssh.review-other-server
+version: 1
+title: Review the SSH server that is not OpenSSH
+title_ko: OpenSSH가 아닌 SSH 서버의 설정 검토
+severity: high
+description: >-
+  Applies when the host starts an SSH server other than OpenSSH (dropbear, tinysshd, lshd, wolfsshd or Tectia) from a systemd unit, an
+  init script, inetd or xinetd; then shows which one, and what starts it, for a review of its configuration. On a live host without
+  OpenSSH and without one of these, it also applies when something listens on TCP port 22 that is not loopback. The other SSH checks
+  read only the configuration of OpenSSH, so they say nothing about logins through such a server. Not applicable otherwise, also when
+  the server is installed and nothing starts it.
+description_ko: >-
+  OpenSSH가 아닌 SSH 서버(dropbear, tinysshd, lshd, wolfsshd, Tectia)를 systemd 유닛, init 스크립트, inetd, xinetd가 시작할 때
+  적용됩니다. 설정을 검토할 수 있도록 어떤 서버를 무엇이 시작하는지 보여 줍니다. OpenSSH도 이런 서버도 없는 실행 중인 호스트에서는 루프백이 아닌 TCP
+  22번 포트가 열려 있을 때도 적용됩니다. 다른 SSH 점검은 OpenSSH 설정만 읽으므로 이런 서버를 통한 로그인은 판정하지 못합니다. 그 밖에는 해당하지
+  않으며, 서버가 설치만 되어 있고 시작되지 않을 때도 해당하지 않습니다.
+rationale: >-
+  Whoever hardens sshd_config and leaves a second SSH server running has hardened only one of two doors.
+rationale_ko: >-
+  sshd_config를 안전하게 설정해도 다른 SSH 서버가 함께 실행되고 있으면 그쪽으로는 여전히 로그인할 수 있습니다.
+remediation: >-
+  Turn the server off if nobody needs it, or give it the settings that the control asks for. dropbear takes them as options, in
+  /etc/default/dropbear on Debian and Ubuntu: `-w` refuses root logins, `-s` refuses passwords, `-T` limits the attempts and `-I` closes
+  idle connections. tinysshd has no password logins, but lets root log in with a key.
+remediation_ko: >-
+  필요 없는 서버라면 끄고, 필요하다면 점검 항목이 요구하는 대로 설정하세요. dropbear는 설정을 옵션으로 받습니다(Debian과 Ubuntu에서는
+  /etc/default/dropbear). `-w`는 root 로그인을, `-s`는 비밀번호 로그인을 거부하고, `-T`는 인증 시도 횟수를 제한하고, `-I`는 유휴 연결을
+  끊습니다. tinysshd는 비밀번호 로그인이 없지만 root가 키로 로그인할 수 있습니다.
+applies: >-
+  other_ssh.servers.size() > 0
+manual:
+  guidance: >-
+    Logins through this SSH server are not checked: vmsctl reads only the configuration of OpenSSH. Check in its options and
+    configuration what this control asks for, or turn it off.
+  guidance_ko: >-
+    vmsctl은 OpenSSH 설정만 읽으므로 이 SSH 서버를 통한 로그인은 점검하지 못했습니다. 서버의 옵션과 설정이 이 점검 항목의 요구를 충족하는지
+    확인하거나, 필요 없으면 서버를 끄세요.
+  show: >-
+    other_ssh.servers.map(o, o.server + ": " + o.name + " at " + o.source)
+tests:
+  - name: no other server
+    input: absent
+    facts:
+      other_ssh: {servers: []}
+    want: NOT_APPLICABLE
+  - name: dropbear
+    facts:
+      other_ssh: {servers: [{server: dropbear, name: dropbear.service, source: "/etc/systemd/system/multi-user.target.wants/dropbear.service"}]}
+    want: MANUAL
+  - name: something on port 22
+    facts:
+      other_ssh: {servers: [{server: an unknown server, name: port 22, source: /proc/net/tcp}]}
+    want: MANUAL
+  - name: services that could not be read
+    input: incomplete
+    incomplete: [other_ssh]
+    facts:
+      other_ssh: {servers: []}
+    want: ERROR

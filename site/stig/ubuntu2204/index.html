@@ -300,6 +300,13 @@ sudo vmsctl scan --profile stig-ubuntu2204</code></pre>
 <p><b>Why it matters.</b> Environment settings from a user&#39;s own files can change how the login shell and PAM modules behave, which defeats restrictions set for the account.</p>
 <p><b>How to fix it.</b> Set <code>PermitUserEnvironment no</code> in /etc/ssh/sshd_config (or a file it includes) and reload sshd.</p>
 </div>
+<div class="check">
+<h3><code>ssh.review-other-server</code> Review the SSH server that is not OpenSSH</h3>
+<p>Applies when the host starts an SSH server other than OpenSSH (dropbear, tinysshd, lshd, wolfsshd or Tectia) from a systemd unit, an init script, inetd or xinetd; then shows which one, and what starts it, for a review of its configuration. On a live host without OpenSSH and without one of these, it also applies when something listens on TCP port 22 that is not loopback. The other SSH checks read only the configuration of OpenSSH, so they say nothing about logins through such a server. Not applicable otherwise, also when the server is installed and nothing starts it.</p>
+<p><b>Why it matters.</b> Whoever hardens sshd_config and leaves a second SSH server running has hardened only one of two doors.</p>
+<p><b>How to fix it.</b> Turn the server off if nobody needs it, or give it the settings that the control asks for. dropbear takes them as options, in /etc/default/dropbear on Debian and Ubuntu: <code>-w</code> refuses root logins, <code>-s</code> refuses passwords, <code>-T</code> limits the attempts and <code>-I</code> closes idle connections. tinysshd has no password logins, but lets root log in with a key.</p>
+<p><b>A person decides.</b> Logins through this SSH server are not checked: vmsctl reads only the configuration of OpenSSH. Check in its options and configuration what this control asks for, or turn it off.</p>
+</div>
 </section>
 <section class="control" id="ubtu-22-255030">
 <h2><span class="cid">UBTU-22-255030</span> SSH closes a connection after one unanswered check of its client</h2>
@@ -310,6 +317,13 @@ sudo vmsctl scan --profile stig-ubuntu2204</code></pre>
 <p><b>Why it matters.</b> A connection whose client went away (a dropped network, a crashed or suspended machine) otherwise stays open on the server with its session, resources and locks. This does not end a session at a terminal that is still running and left unattended: its client keeps answering. That is the shell&#39;s idle timeout (TMOUT, accounts.session-timeout-set).</p>
 <p><b>How to fix it.</b> Set <code>ClientAliveInterval 300</code> and <code>ClientAliveCountMax 3</code> (or other values within the limits; their product is how long a dead connection lasts, here 15 minutes) in /etc/ssh/sshd_config (or a file it includes), and reload sshd.</p>
 <p class="muted">Values used for this control: <code>max_count</code> = <code>1</code>, <code>max_seconds</code> = <code>600</code></p>
+</div>
+<div class="check">
+<h3><code>ssh.review-other-server</code> Review the SSH server that is not OpenSSH</h3>
+<p>Applies when the host starts an SSH server other than OpenSSH (dropbear, tinysshd, lshd, wolfsshd or Tectia) from a systemd unit, an init script, inetd or xinetd; then shows which one, and what starts it, for a review of its configuration. On a live host without OpenSSH and without one of these, it also applies when something listens on TCP port 22 that is not loopback. The other SSH checks read only the configuration of OpenSSH, so they say nothing about logins through such a server. Not applicable otherwise, also when the server is installed and nothing starts it.</p>
+<p><b>Why it matters.</b> Whoever hardens sshd_config and leaves a second SSH server running has hardened only one of two doors.</p>
+<p><b>How to fix it.</b> Turn the server off if nobody needs it, or give it the settings that the control asks for. dropbear takes them as options, in /etc/default/dropbear on Debian and Ubuntu: <code>-w</code> refuses root logins, <code>-s</code> refuses passwords, <code>-T</code> limits the attempts and <code>-I</code> closes idle connections. tinysshd has no password logins, but lets root log in with a key.</p>
+<p><b>A person decides.</b> Logins through this SSH server are not checked: vmsctl reads only the configuration of OpenSSH. Check in its options and configuration what this control asks for, or turn it off.</p>
 </div>
 </section>
 <section class="control" id="ubtu-22-255035">
@@ -322,6 +336,13 @@ sudo vmsctl scan --profile stig-ubuntu2204</code></pre>
 <p><b>How to fix it.</b> Set <code>ClientAliveInterval 300</code> and <code>ClientAliveCountMax 3</code> (or other values within the limits; their product is how long a dead connection lasts, here 15 minutes) in /etc/ssh/sshd_config (or a file it includes), and reload sshd.</p>
 <p class="muted">Values used for this control: <code>max_count</code> = <code>1</code>, <code>max_seconds</code> = <code>600</code></p>
 </div>
+<div class="check">
+<h3><code>ssh.review-other-server</code> Review the SSH server that is not OpenSSH</h3>
+<p>Applies when the host starts an SSH server other than OpenSSH (dropbear, tinysshd, lshd, wolfsshd or Tectia) from a systemd unit, an init script, inetd or xinetd; then shows which one, and what starts it, for a review of its configuration. On a live host without OpenSSH and without one of these, it also applies when something listens on TCP port 22 that is not loopback. The other SSH checks read only the configuration of OpenSSH, so they say nothing about logins through such a server. Not applicable otherwise, also when the server is installed and nothing starts it.</p>
+<p><b>Why it matters.</b> Whoever hardens sshd_config and leaves a second SSH server running has hardened only one of two doors.</p>
+<p><b>How to fix it.</b> Turn the server off if nobody needs it, or give it the settings that the control asks for. dropbear takes them as options, in /etc/default/dropbear on Debian and Ubuntu: <code>-w</code> refuses root logins, <code>-s</code> refuses passwords, <code>-T</code> limits the attempts and <code>-I</code> closes idle connections. tinysshd has no password logins, but lets root log in with a key.</p>
+<p><b>A person decides.</b> Logins through this SSH server are not checked: vmsctl reads only the configuration of OpenSSH. Check in its options and configuration what this control asks for, or turn it off.</p>
+</div>
 </section>
 <section class="control" id="ubtu-22-255040">
 <h2><span class="cid">UBTU-22-255040</span> SSH does not forward X11</h2>
@@ -331,6 +352,13 @@ sudo vmsctl scan --profile stig-ubuntu2204</code></pre>
 <p>Checks the global X11Forwarding setting of the OpenSSH server. On a live host the effective value comes from <code>sshd -T</code>, so the default of the installed version counts.</p>
 <p><b>Why it matters.</b> X11 forwarding exposes the client&#39;s display to the server, and anything that controls the server can then watch or drive it.</p>
 <p><b>How to fix it.</b> Set <code>X11Forwarding no</code> in /etc/ssh/sshd_config (or a file it includes) and reload sshd.</p>
+</div>
+<div class="check">
+<h3><code>ssh.review-other-server</code> Review the SSH server that is not OpenSSH</h3>
+<p>Applies when the host starts an SSH server other than OpenSSH (dropbear, tinysshd, lshd, wolfsshd or Tectia) from a systemd unit, an init script, inetd or xinetd; then shows which one, and what starts it, for a review of its configuration. On a live host without OpenSSH and without one of these, it also applies when something listens on TCP port 22 that is not loopback. The other SSH checks read only the configuration of OpenSSH, so they say nothing about logins through such a server. Not applicable otherwise, also when the server is installed and nothing starts it.</p>
+<p><b>Why it matters.</b> Whoever hardens sshd_config and leaves a second SSH server running has hardened only one of two doors.</p>
+<p><b>How to fix it.</b> Turn the server off if nobody needs it, or give it the settings that the control asks for. dropbear takes them as options, in /etc/default/dropbear on Debian and Ubuntu: <code>-w</code> refuses root logins, <code>-s</code> refuses passwords, <code>-T</code> limits the attempts and <code>-I</code> closes idle connections. tinysshd has no password logins, but lets root log in with a key.</p>
+<p><b>A person decides.</b> Logins through this SSH server are not checked: vmsctl reads only the configuration of OpenSSH. Check in its options and configuration what this control asks for, or turn it off.</p>
 </div>
 </section>
 <section class="control" id="ubtu-22-411010">

@@ -120,6 +120,13 @@ sudo vmsctl scan --profile kisa-2026 --lang ko</code></pre>
 <p><b>조치 방법.</b> Match 블록에서 PermitRootLogin을 지우거나, 그 블록에서도 &#34;no&#34;로 설정하세요.</p>
 </div>
 <div class="check">
+<h3><code>ssh.review-other-server</code> OpenSSH가 아닌 SSH 서버의 설정 검토</h3>
+<p>OpenSSH가 아닌 SSH 서버(dropbear, tinysshd, lshd, wolfsshd, Tectia)를 systemd 유닛, init 스크립트, inetd, xinetd가 시작할 때 적용됩니다. 설정을 검토할 수 있도록 어떤 서버를 무엇이 시작하는지 보여 줍니다. OpenSSH도 이런 서버도 없는 실행 중인 호스트에서는 루프백이 아닌 TCP 22번 포트가 열려 있을 때도 적용됩니다. 다른 SSH 점검은 OpenSSH 설정만 읽으므로 이런 서버를 통한 로그인은 판정하지 못합니다. 그 밖에는 해당하지 않으며, 서버가 설치만 되어 있고 시작되지 않을 때도 해당하지 않습니다.</p>
+<p><b>왜 중요한가.</b> sshd_config를 안전하게 설정해도 다른 SSH 서버가 함께 실행되고 있으면 그쪽으로는 여전히 로그인할 수 있습니다.</p>
+<p><b>조치 방법.</b> 필요 없는 서버라면 끄고, 필요하다면 점검 항목이 요구하는 대로 설정하세요. dropbear는 설정을 옵션으로 받습니다(Debian과 Ubuntu에서는 /etc/default/dropbear). <code>-w</code>는 root 로그인을, <code>-s</code>는 비밀번호 로그인을 거부하고, <code>-T</code>는 인증 시도 횟수를 제한하고, <code>-I</code>는 유휴 연결을 끊습니다. tinysshd는 비밀번호 로그인이 없지만 root가 키로 로그인할 수 있습니다.</p>
+<p><b>사람이 판단합니다.</b> vmsctl은 OpenSSH 설정만 읽으므로 이 SSH 서버를 통한 로그인은 점검하지 못했습니다. 서버의 옵션과 설정이 이 점검 항목의 요구를 충족하는지 확인하거나, 필요 없으면 서버를 끄세요.</p>
+</div>
+<div class="check">
 <h3><code>services.review-remote-root-login</code> telnet 등 원격 터미널 서비스의 root 로그인 검토</h3>
 <p>telnet이나 rlogin이 시작되어 있을 때 적용됩니다. 그 서비스로 root가 로그인할 수 있는지 검토할 수 있도록 서비스가 시작된 경로를 보여 줍니다. 그 밖에는 해당하지 않습니다. OpenSSH 점검은 이 서비스들을 다루지 않습니다.</p>
 <p><b>왜 중요한가.</b> telnet이나 rlogin 서버는 로그인 스택이 거부하지 않으면 root가 원격으로 로그인하게 두고, 비밀번호도 평문으로 보냅니다.</p>

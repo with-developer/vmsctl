@@ -1,7 +1,7 @@
 # vmsctl essentials: a short baseline of the settings most Linux server hardening guides agree
 # on, over the same checks as the other profiles. The control IDs and titles are vmsctl's own.
 id: essentials
-revision: 8
+revision: 9
 title: vmsctl essentials — a short hardening baseline for Linux servers
 title_ko: vmsctl 에센셜 — 리눅스 서버를 위한 간추린 보안 강화 기준
 controls:
@@ -10,25 +10,25 @@ controls:
     title_ko: SSH로 root가 직접 로그인할 수 없음
     severity: high
     area: services
-    checks: [ssh.permit-root-login, ssh.match-permit-root-login]
+    checks: [ssh.permit-root-login, ssh.match-permit-root-login, ssh.review-other-server]
   - id: ES-02
     title: SSH logins use keys, not passwords
     title_ko: SSH 로그인에 비밀번호 대신 키를 사용
     severity: medium
     area: services
-    checks: [ssh.password-authentication]
+    checks: [ssh.password-authentication, ssh.review-other-server]
   - id: ES-03
     title: SSH accepts no empty passwords and no host-based trust
     title_ko: SSH가 빈 비밀번호와 호스트 기반 신뢰를 허용하지 않음
     severity: high
     area: services
-    checks: [ssh.permit-empty-passwords, ssh.ignore-rhosts, ssh.hostbased-authentication, ssh.permit-user-environment]
+    checks: [ssh.permit-empty-passwords, ssh.ignore-rhosts, ssh.hostbased-authentication, ssh.permit-user-environment, ssh.review-other-server]
   - id: ES-04
     title: SSH limits attempts, time and features
     title_ko: SSH가 시도 횟수, 시간과 기능을 제한함
     severity: medium
     area: services
-    checks: [ssh.max-auth-tries, ssh.login-grace-time, ssh.x11-forwarding]
+    checks: [ssh.max-auth-tries, ssh.login-grace-time, ssh.x11-forwarding, ssh.review-other-server]
   - id: ES-05
     title: No Match block weakens the SSH settings
     title_ko: SSH Match 블록이 설정을 약화시키지 않음
@@ -172,19 +172,19 @@ controls:
     title_ko: SSH가 깨진 암호, MAC, 키 교환 알고리즘을 제공하지 않음
     severity: medium
     area: services
-    checks: [ssh.weak-algorithms]
+    checks: [ssh.weak-algorithms, ssh.review-other-server]
   - id: ES-29
     title: SSH logs who logs in
     title_ko: SSH가 누가 로그인하는지 기록함
     severity: medium
     area: logs
-    checks: [ssh.log-level]
+    checks: [ssh.log-level, ssh.review-other-server]
   - id: ES-30
     title: SSH closes a connection whose client has gone away
     title_ko: SSH가 사라진 클라이언트의 연결을 끊음
     severity: medium
     area: services
-    checks: [ssh.client-alive]
+    checks: [ssh.client-alive, ssh.review-other-server]
   - id: ES-31
     title: Packets with impossible source addresses are logged
     title_ko: 있을 수 없는 출발지 주소의 패킷을 기록함

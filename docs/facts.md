@@ -270,6 +270,19 @@ OS describes the target's operating system: the `os` variable.
 | `os.family` | string | debian, rhel or unknown |
 | `os.supported` | bool |  |
 
+## `other_ssh`
+
+OtherSSH are the `other_ssh` facts: the SSH servers besides OpenSSH, whose
+configuration vmsctl does not read. They are apart from the `sshd` facts, so
+that a configuration of OpenSSH that cannot be read does not hide them.
+
+| Path | Type | |
+|---|---|---|
+| `other_ssh.servers` | list of object | Servers are those that the target starts, such as dropbear and tinysshd: by a systemd unit, an init script, inetd or xinetd. One that is only installed is not here. On a live target without OpenSSH and without one of these, it has whatever listens on TCP port 22; a server that is started in another way and listens on another port is not seen. |
+| `other_ssh.servers[].server` | string | Server is the program, such as dropbear, or "an unknown server" for a port that somebody listens on. |
+| `other_ssh.servers[].name` | string | Name is the unit, script, inetd or xinetd service, or port. |
+| `other_ssh.servers[].source` | string |  |
+
 ## `packages`
 
 Packages are the `packages` facts: what the package manager has installed.
