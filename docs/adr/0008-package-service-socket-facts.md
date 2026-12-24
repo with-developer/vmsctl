@@ -328,3 +328,31 @@ transfers and updates of a client without a key, on Debian 12 and 13, Ubuntu 22.
 
 Not seen: zones that are not in the configuration (`rndc addzone`, a catalog zone, DLZ and `dyndb`), and lists of smaller
 networks that add up to all addresses. An include with a wildcard (BIND 9.18) and the templates of BIND 9.21 make the facts partial.
+
+## Amendment: which shares of Samba are open to guests (2026-12-25, issue #635)
+
+The check of guest shares read `/etc/samba/smb.conf` for `guest ok`. Shares that users made (`net usershare`), shares in the registry, `guest only`, and a
+smbd that `SMBDOPTIONS="-s ..."` starts with another file passed. We compared the verdicts with what `smbclient -N` could read, on Debian 12 and 13,
+Ubuntu 24.04 and Rocky Linux 9 (Samba 4.17 to 4.24), and read the source of Samba 4.22.
+
+- smbd is found as sshd, snmpd and named are, with its options: `-s`, `--configfile`, and `SMB_CONF_PATH` of the environment, which counts when no option names a
+  file or the option names the usual one. The `samba` of a domain controller starts smbd with its own file. A path or an option that is not known (`--option` sets a
+  parameter) makes `samba.shares` partial, so that the check `ERROR`s unless a guest share is found.
+- smb.conf is read as Samba reads it: what comes before the first section is of `[global]`, a comment is not continued by a backslash, a
+  share takes what `[global]` said before it, and `copy` gives a share what it does not set itself. `guest only` opens a share without `guest ok`.
+  A line that Samba does not take ends the reading: smbd does not start with it, but one that runs keeps what came before when it reads the file again.
+  When `config file` names another file that exists, that file counts instead; one with a macro makes the facts partial. Beside
+  `config backend = registry` it has no say, whatever comes first.
+- On a running host the TCP ports that a smbd listens on are compared with `smb ports` (or `-p`) of the configurations that were read. A port that none of
+  them has belongs to a smbd that something else starts (`/etc/rc.local`), with a file that is not known, and makes the facts partial. So does a smbd that listens when
+  nothing is seen that starts one. The ports are not compared when `smb ports` is not a list of numbers, or when `rpc_server:` or `rpc_daemon:` parameters make
+  smbd listen for RPC (up to Samba 4.15).
+- The file of a user share counts when smbd takes it: its directory is root's, sticky and not writable by all, the file is no link, at most 10 KiB and not writable by all, and
+  the shared directory is of the same user (`usershare owner only`). When `usershare allow guests` is off the file has no say, and `guest ok` of `[global]` or of the
+  template counts. At most 5000 files are read, because users can write there.
+- The registry of Samba is a TDB file, which is not read: `registry shares`, `config backend = registry` and `include = registry` make the facts partial.
+
+Counted on purpose, although no guest could read files: a user share whose directory is missing or is an empty directory of root (what is mounted there may come back), whose ACL lets no guest in, which
+`usershare prefix deny list` refuses, or whose name a share of smb.conf has; a share without a path; and a share of a printer. Not seen: a value that Samba does not take
+in a parameter that has nothing to do with guests. A smbd that runs then keeps a guest share that a later line closes. Nor a second smbd that `/etc/rc.local` or a user
+starts, when it has the same ports on another address, and when the target is an image or a root directory, or vmsctl does not run as root.

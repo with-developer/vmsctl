@@ -1,0 +1,6 @@
+#VERSION 2
+path=/srv/pub
+comment=
+usershare_acl=S-1-1-0:R
+guest_ok=y
+sharename=pub

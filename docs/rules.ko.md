@@ -1794,11 +1794,11 @@ SNMP 에이전트가 시작되어 있는데 그 설정이 발견되지 않았을
 
 게스트에게 열린 Samba 공유 없음 — 심각도 높음, 위반하는 것을 나열합니다.
 
-/etc/samba/smb.conf에서 "guest ok = yes"나 "public = yes"인 공유를 나열합니다. 그 공유에 적었거나 [global]의 기본값으로 정한 경우를 모두 봅니다. 프린터 섹션은 공유가 아닙니다. include나 config file 줄은 따라가지 않고 결과를 ERROR로 만들며, smb.conf 옆의 다른 .conf도 마찬가지입니다(smbd가 그것으로 시작되었을 수 있습니다). Samba가 시작되어 있고 smb.conf가 있을 때 적용되며, 그렇지 않으면 services.review-anonymous-sharing이 검토를 요청합니다.
+누구나 암호 없이 쓸 수 있는 공유를 나열합니다. "guest ok = yes"(또는 "public = yes")나 "guest only = yes"가 공유 자체나 그 공유가 copy로 복사하는 공유에 있거나 [global]의 기본값으로 정해진 경우입니다. 사용자가 `net usershare`로 만든 공유도 게스트 접근이 켜져 있고 smbd가 그 파일을 받아들이는 조건이면 포함합니다. "available = no"인 공유와 [printers], [IPC$] 섹션은 제외합니다. 설정은 smbd가 시작할 때 읽는 파일과 그 파일이 포함하는 파일에서 읽습니다. 보통 /etc/samba/smb.conf이며, 유닛과 환경 파일(/etc/default/samba, /etc/sysconfig/samba 등), init 스크립트에 -s나 --configfile 옵션 또는 SMB_CONF_PATH가 있으면 그 파일입니다. smbd가 여러 개 시작되면 모두 점검합니다. 게스트 공유가 발견되지 않은 상태에서 Samba 레지스트리에 공유가 있거나(registry shares, config backend = registry), 매크로나 상대 경로를 쓴 include나 config file, Samba가 받아들이지 않는 줄이 있거나, smbd를 시작하는 방법을 알 수 없으면 결과는 ERROR입니다. 실행 중인 호스트에서 smbd가 "smb ports"에 없는 포트에서 수신하거나, 수신 중인 smbd를 무엇이 시작하는지 찾을 수 없는 경우도 ERROR입니다. Samba가 시작되어 있고 smb.conf가 있을 때 적용되며, 그렇지 않으면 services.review-anonymous-sharing이 검토를 요청합니다.
 
 **이유.** 게스트에게 열린 공유는 서버에 닿을 수 있는 누구나 그 파일을 읽을 수 있게 하고, 때로는 쓸 수도 있게 합니다.
 
-**조치 방법.** 공유에 `guest ok = no`를 설정하고(`public = yes`는 지우고), 필요한 사용자에게는 Samba 계정을 만들어 주세요.
+**조치 방법.** 공유에 `guest ok = no`를 설정하고(`public = yes`와 `guest only = yes`는 지우고), 필요한 사용자에게는 Samba 계정을 만들어 주세요. 사용자가 만든 공유는 `net usershare delete 이름`으로 삭제합니다. 사용자가 만든 모든 공유에서 게스트 접근을 끄려면 [global]에 `usershare allow guests = no`를 설정하고, [global]과 usershare template share로 지정한 공유에서 `guest ok`와 `guest only`를 켜지 않아야 합니다.
 
 #### `services.snmp-access-restricted`
 
