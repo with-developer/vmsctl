@@ -164,5 +164,5 @@ Candidates for a later 1.x:
 ## Later
 
 - CIS mapping overlays (control IDs only); packs in the agents, packs as a signed bundle or from a registry.
-- More distros (SUSE); scanning an image straight from a registry, zstd layers, an Alpine package reader (#165).
+- More distros (SUSE); scanning an image straight from a registry, zstd layers.
 - Notifications beyond the webhook.

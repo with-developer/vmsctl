@@ -20,7 +20,8 @@ import (
 
 // Packages are the `packages` facts: what the package manager has installed.
 type Packages struct {
-	// Manager is the package database the list comes from: "dpkg" or "rpm".
+	// Manager is the package database the list comes from: "dpkg", "rpm" or
+	// "apk" (Alpine).
 	Manager string `json:"manager"`
 	// Installed maps a package name to its installed instances, in
 	// architecture order; a name has several on multi-arch systems. A
@@ -32,11 +33,13 @@ type Packages struct {
 // Package is one installed package.
 type Package struct {
 	// Version is the full version: [epoch:]upstream[-revision] for dpkg,
-	// [epoch:]version-release for rpm.
+	// [epoch:]version-release for rpm, version-rN for apk.
 	Version string `json:"version"`
 	Arch    string `json:"arch"`
 	// State is the dpkg status: "installed", or a partly installed state
-	// such as "unpacked" or "half-configured"; "installed" for rpm.
+	// such as "unpacked" or "half-configured"; "installed" for rpm; for apk
+	// "installed", or "broken" when apk could not unpack all of the package
+	// or its script failed.
 	State  string `json:"state"`
 	Source string `json:"source"`
 }
@@ -71,40 +74,77 @@ const maxRPMDB = 512 << 20
 type packagesCollector struct{}
 
 func (packagesCollector) Name() string          { return "packages" }
-func (packagesCollector) Version() int          { return 1 }
+func (packagesCollector) Version() int          { return 2 }
 func (packagesCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (packagesCollector) Type() reflect.Type    { return reflect.TypeFor[Packages]() }
+
+// packageDatabases are the readers of each kind of database, in the order in
+// which a list is taken when a system has several. Each returns the path of the
+// database it read, "" when there is none. apk is first: other systems have no
+// apk database, and Alpine has packages for dpkg and rpm.
+var packageDatabases = []func(context.Context, hostfs.FS) (string, engine.Facts, error){readApk, readDpkg, readRPM}
 
 // Collect reads the package database files directly: running rpm would write
 // to its database (SQLite and Berkeley DB readers update their shared files).
 // A database format that is not read (ndb on SUSE) leaves the targets without
 // package facts, and checks that read them are ERROR, never shown an empty
 // list.
+//
+// A database that lists nothing is not the one the system was installed with
+// (the dpkg package of Alpine and of EPEL makes an empty status file), so the
+// next one is read. When a second one lists packages too, or may (it cannot be
+// read, or has changes that are not in the file yet), a package missing from the
+// first can be in it, and the facts are incomplete.
 func (packagesCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, error) {
-	data, err := readBig(h.FS, dpkgStatus)
-	switch {
-	case err == nil:
-		return readDpkg(h.FS, data)
-	case !errors.Is(err, fs.ErrNotExist):
-		return engine.Facts{}, err
-	}
-	for _, db := range rpmDatabases {
-		switch _, err := h.FS.Stat(db.path); {
-		case err == nil && db.parse == nil:
-			return engine.Facts{}, fmt.Errorf("%s: reading this rpm database format (ndb on SUSE) is not supported yet", db.path)
-		case err == nil:
-			return readRPM(ctx, h.FS, db)
-		case !errors.Is(err, fs.ErrNotExist):
+	var found engine.Facts
+	var foundAt, empty string
+	for _, read := range packageDatabases {
+		db, f, err := read(ctx, h.FS)
+		switch {
+		case err != nil && foundAt == "":
 			return engine.Facts{}, err
+		case err != nil:
+			found.Complete = false
+			found.Skipped = append(found.Skipped, fmt.Sprintf("a second package database, next to %s, could not be read: %v", foundAt, err))
+		case db == "":
+		case len(f.Value.(*Packages).Installed) == 0 && f.Complete:
+			empty = db
+		case foundAt == "":
+			found, foundAt = f, db
+		default:
+			found.Complete = false
+			found.Skipped = append(found.Skipped, fmt.Sprintf("%s is a second package database, next to %s: which of them the system uses is not known", db, foundAt))
 		}
 	}
-	return engine.Facts{}, errors.New("no dpkg or rpm package database found")
+	switch {
+	case foundAt != "":
+		return found, nil
+	case empty != "":
+		return engine.Facts{}, fmt.Errorf("%s lists no packages", empty)
+	}
+	return engine.Facts{}, errors.New("no dpkg, rpm or apk package database found")
 }
 
-// readRPM reads an rpm database with parse. Changes still in the write-ahead
+// readRPM reads the first rpm database there is.
+func readRPM(ctx context.Context, fsys hostfs.FS) (string, engine.Facts, error) {
+	for _, db := range rpmDatabases {
+		switch _, err := fsys.Stat(db.path); {
+		case err == nil && db.parse == nil:
+			return "", engine.Facts{}, fmt.Errorf("%s: reading this rpm database format (ndb on SUSE) is not supported yet", db.path)
+		case err == nil:
+			f, err := readRPMDatabase(ctx, fsys, db)
+			return db.path, f, err
+		case !errors.Is(err, fs.ErrNotExist):
+			return "", engine.Facts{}, err
+		}
+	}
+	return "", engine.Facts{}, nil
+}
+
+// readRPMDatabase reads an rpm database with parse. Changes still in the write-ahead
 // log or a rollback journal of a SQLite database are not in the file yet: the
 // list may be outdated.
-func readRPM(ctx context.Context, fsys hostfs.FS, rdb rpmDatabase) (engine.Facts, error) {
+func readRPMDatabase(ctx context.Context, fsys hostfs.FS, rdb rpmDatabase) (engine.Facts, error) {
 	db := rdb.path
 	// rpm may be writing the live database: read it again when its size or
 	// time changed while it was read, so the pages are not from two states.
@@ -164,7 +204,19 @@ type dpkgEntry struct {
 
 // readDpkg reads the status file, then the journal of changes dpkg has not
 // merged into it yet (/var/lib/dpkg/updates, applied in order), as dpkg does.
-func readDpkg(fsys hostfs.FS, status []byte) (engine.Facts, error) {
+func readDpkg(_ context.Context, fsys hostfs.FS) (string, engine.Facts, error) {
+	status, err := readBig(fsys, dpkgStatus)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", engine.Facts{}, nil
+	}
+	if err != nil {
+		return "", engine.Facts{}, err
+	}
+	f, err := readDpkgStatus(fsys, status)
+	return dpkgStatus, f, err
+}
+
+func readDpkgStatus(fsys hostfs.FS, status []byte) (engine.Facts, error) {
 	entries, err := parseDpkg(dpkgStatus, status)
 	if err != nil {
 		return engine.Facts{}, err

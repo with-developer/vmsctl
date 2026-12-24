@@ -62,7 +62,7 @@ each (`.github/workflows/fuzz.yml`); CI's test job runs only their seed corpus.
 | `profiles/` | Versioned control mappings per standard edition (e.g. `kisa-2026`; `stig-ubuntu2204` names its OS with `os:`), embedded |
 | `schema/` | JSON Schema of the result document (ADR 0006), with a valid example |
 | `internal/collect/testdata/` | Files captured from real distributions, the fixtures of the collector tests (ADR 0006 §9) |
-| `e2e/` | Docker-based scans of every supported distribution (stock and hardened), image scans, and the golden results |
+| `e2e/` | Docker-based scans of every supported distribution (stock and hardened), image scans (Alpine too), and the golden results |
 | `examples/policy-pack/` | An example policy pack (ADR 0012, `docs/packs.md`) |
 | `action.yml` | The GitHub Action (composite): installs a verified release and scans an image, an archive or a root |
 | `packaging/container/` | The Dockerfile of the release image on ghcr.io (`.github/workflows/container.yml`) |
