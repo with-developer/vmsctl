@@ -20,7 +20,7 @@ result is still the document that was signed. Keep the key file on the host, rea
 	cmd.AddCommand(&cobra.Command{
 		Use:     "generate FILE",
 		Short:   "Make a signing key (Ed25519) and write its private half to FILE",
-		Example: "  sudo vmsctl key generate /etc/vmsctl/sign.key",
+		Example: "  sudo install -d /etc/vmsctl\n  sudo vmsctl key generate /etc/vmsctl/sign.key",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			pub, err := signing.Generate(args[0])

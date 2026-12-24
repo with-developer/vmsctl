@@ -131,7 +131,7 @@ func openStore(path string, mayMake bool, last int, opts ...OpenOption) (*Store,
 	have, _, err := s.checkSchema(ctx, mayMake)
 	if err != nil {
 		_ = db.Close()
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, openError(path, err)
 	}
 	s.made = have <= 0
 	if path != ":memory:" {
@@ -192,10 +192,24 @@ func OpenStoreReadOnly(path string) (*Store, error) {
 	have, known, err := s.checkSchema(context.Background(), false)
 	if err != nil {
 		_ = db.Close()
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, openError(path, err)
 	}
 	s.schema, s.known = have, known
 	return s, nil
+}
+
+// openError is the error of a database at path that could not be read. SQLite says no more than "unable to open database
+// file" when this user may not open it, as after a backup was restored as root: the error then names the reason and
+// what to do.
+func openError(path string, err error) error {
+	f, openErr := os.Open(path) //nolint:forbidigo,gosec // the server's own database (G304: --db)
+	if openErr == nil {
+		_ = f.Close()
+	}
+	if errors.Is(openErr, fs.ErrPermission) {
+		return fmt.Errorf("%w: run this as the user the server runs as, or as root (a database that was restored from a backup has to be given to that user first: chown it)", openErr)
+	}
+	return fmt.Errorf("%s: %w", path, err)
 }
 
 // checkSchema returns the schema version of the database and the latest one this vmsctl knows, and refuses a database
