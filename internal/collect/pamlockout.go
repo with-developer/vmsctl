@@ -287,8 +287,8 @@ func lockingOptions(check, count lockoutLine, service string) (map[string]facts.
 		if deny > 0 && shorter(unlock, countUnlock) {
 			return s, "an account unlocks before the authfail line, with another unlock_time, counts failures again (unlock_time at " + countUnlock.Source + ")"
 		}
-		if deny > 0 {
-			unlock = countUnlock // the same or shorter
+		if deny > 0 && shorter(countUnlock, unlock) {
+			unlock = countUnlock
 		}
 		if i == 0 || shorter(unlock, s["unlock_time"]) {
 			s["unlock_time"] = unlock

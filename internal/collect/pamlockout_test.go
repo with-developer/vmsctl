@@ -311,3 +311,13 @@ func TestPAMReasonSecrets(t *testing.T) {
 		}
 	}
 }
+
+// Of two lines with the same time, the evidence names the one that checks for
+// the lock, like the other settings; otherwise the one with the shorter time.
+func TestPAMLockoutUnlockTimeSource(t *testing.T) {
+	for authfail, want := range map[string]string{"unlock_time=900": "/etc/pam.d/login:2", "unlock_time=300": "/etc/pam.d/login:4"} {
+		if state, p := lockoutState(t, lockHost(faillockStack("unlock_time=900", authfail), ""), "login"); state != "locks" || p.Settings["unlock_time"].Source != want {
+			t.Errorf("%s: %s, unlock_time is from %q, want %q", authfail, state, p.Settings["unlock_time"].Source, want)
+		}
+	}
+}
