@@ -527,7 +527,14 @@ var openrcScripts = map[string]openrcScript{
 		},
 		// The script tests the file of NAMED_CONF, and does not pass it to named.
 		vars: []string{"OPTS", "CPU", "NICELEVEL", "NAMED_CONF", "PIDFILE"},
-		args: func(s rcSettings, _ string) ([]commandArg, string) { return evalArgs(s.first("OPTS")) },
+		args: func(s rcSettings, _ string) ([]commandArg, string) {
+			for _, name := range []string{"CPU", "NICELEVEL", "PIDFILE"} { // each is a word of the command, or more
+				if e := s.vars[name]; strings.ContainsFunc(e.value, func(c rune) bool { return c == ' ' || c == '\t' }) || name == "CPU" && strings.Trim(e.value, "0123456789") != "" {
+					return nil, e.source
+				}
+			}
+			return evalArgs(s.first("OPTS"))
+		},
 	},
 	"sshd": {
 		sums: []string{

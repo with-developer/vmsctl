@@ -192,6 +192,12 @@ func TestBindStartVerdicts(t *testing.T) {
 		{"OpenRC", "alpine-3.22", closedBind, func(m *hostfs.MemFS) {
 			m.AddFile("/etc/conf.d/named", "OPTS=\"-c /etc/bind/site.conf\"\nCPU=\"1\"\n", 0o644, 0, 0).AddFile("/etc/bind/site.conf", openBind, 0o644, 0, 0)
 		}, "FAIL", "FAIL", false},
+		{"OpenRC, and options in the number of processors", "alpine-3.22", closedBind, func(m *hostfs.MemFS) {
+			m.AddFile("/etc/conf.d/named", "CPU=\"-c/etc/bind/site.conf\"\n", 0o644, 0, 0).AddFile("/etc/bind/site.conf", openBind, 0o644, 0, 0)
+		}, "ERROR", "ERROR", false},
+		{"OpenRC, and options in the priority", "alpine-3.22", closedBind, func(m *hostfs.MemFS) {
+			m.AddFile("/etc/conf.d/named", "NICELEVEL=\"0 --chroot /srv/dns\"\n", 0o644, 0, 0)
+		}, "ERROR", "ERROR", false},
 		{"OpenRC, and a setting that is not known", "alpine-3.22", closedBind, func(m *hostfs.MemFS) {
 			m.AddFile("/etc/conf.d/named", "chroot=/srv/dns\n", 0o644, 0, 0)
 		}, "ERROR", "ERROR", false},

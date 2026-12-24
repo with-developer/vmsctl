@@ -383,6 +383,14 @@ func TestBindInheritanceAndLists(t *testing.T) {
 		{"a short network", list("!10/8; 192.168/16; 172.16.1;"), "restricted"},
 		{"every address, short", list("0/0;"), "any"},
 		{"every address, in two halves", list("0.0.0.0/1; 128.0.0.0/1;"), "any"},
+		{"half of the addresses", list("128.0.0.0/1;"), "any"},
+		{"not every IPv4 address, and then any", list("!0.0.0.0/0; any;"), "any"},
+		{"the same by an acl", `acl v4 { 0.0.0.0/0; }; ` + list("!v4; any;"), "any"},
+		{"the same by a list", list("!{ 0.0.0.0/0; }; any;"), "any"},
+		{"not half of the addresses", `acl half { 0.0.0.0/1; }; ` + list("!half; any;"), "any"},
+		{"not the rest of the addresses", list("!{ !0.0.0.0/0; any; }; any;"), "any"},
+		{"no address by family", list("!0/0; !::/0; any;"), "none"},
+		{"no address by halves", list("!{ 0.0.0.0/1; 128.0.0.0/1; }; !::/1; !8000::/1; any;"), "none"},
 		{"only not every IPv6 address", list("!::/0; any;"), "any"},
 	}
 	for _, tt := range tests {

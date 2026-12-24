@@ -10,6 +10,7 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -426,17 +427,27 @@ type bindACLs struct {
 	problems []string
 }
 
-// bindMatch is what an address match list says about a client that nothing is known of: no key, and any address.
+// bindMatch is what an address match list says about the clients that nothing is known of: no key, and any address of a range.
 type bindMatch struct {
-	// all is true when the list lets every client in, and none when it turns away every one that was not let in before.
-	all, none bool
-	// some is true when it lets some addresses or keys in.
-	some bool
+	in   bindRange // whom the list lets in without a doubt
+	some bool      // it lets some addresses or keys in
 }
+
+// bindRange are ranges of addresses, each at least half of what there is of its kind: one that is let in is as good as everybody.
+type bindRange uint8
+
+const (
+	bindLower4 bindRange = 1 << iota // 0.0.0.0/1
+	bindUpper4                       // 128.0.0.0/1
+	bindLower6                       // ::/1
+	bindUpper6                       // 8000::/1
+
+	bindEverybody = bindLower4 | bindUpper4 | bindLower6 | bindUpper6
+)
 
 func (m bindMatch) String() string {
 	switch {
-	case m.all:
+	case m.in != 0:
 		return "any"
 	case m.some:
 		return "restricted"
@@ -444,13 +455,14 @@ func (m bindMatch) String() string {
 	return "none"
 }
 
-// match reads a list as BIND does: the first element that matches counts. A list in the list, and an acl, that turns a client away
-// does not match it, so the next element counts; one with a "!" turns away those that it matches.
+// match reads a list as BIND does: the first element that matches a client counts. A list in the list, and an acl, that turns a client
+// away does not match it, so the next element counts; one with a "!" turns away those that it matches.
 func (a *bindACLs) match(list []bindStmt, depth int) (m bindMatch) {
 	if depth > bindMaxDepth {
 		a.problems = append(a.problems, "address match lists nested too deeply")
 		return bindMatch{some: true}
 	}
+	var out bindRange // whom it turned away
 	for _, e := range list {
 		words, negated := e.words, false
 		if len(words) > 0 && strings.HasPrefix(words[0], "!") {
@@ -468,24 +480,20 @@ func (a *bindACLs) match(list []bindStmt, depth int) (m bindMatch) {
 		case len(words) == 0:
 			continue
 		case strings.EqualFold(words[0], "any"):
-			sub.all = true
+			sub.in = bindEverybody
 		case strings.EqualFold(words[0], "none"): // the same as !any, and !none as any
-			sub.all, negated = true, !negated
+			sub.in, negated = bindEverybody, !negated
 		default:
 			sub = a.element(words[0], e.where, depth)
-			if negated && bindEveryAddress(words[0]) {
-				continue // of one address family; the other one is not turned away
-			}
 		}
-		switch {
-		case sub.all && negated:
-			m.none = true
-			return m
-		case sub.all:
-			m.all = true
-			return m
-		case !negated:
+		if negated {
+			out |= sub.in &^ m.in
+		} else {
+			m.in |= sub.in &^ out
 			m.some = m.some || sub.some
+		}
+		if m.in|out == bindEverybody {
+			break // nobody is left for the next element
 		}
 	}
 	return m
@@ -497,10 +505,8 @@ func (a *bindACLs) element(word, where string, depth int) bindMatch {
 	switch {
 	case slices.Contains([]string{"key", "localhost", "localnets", "geoip"}, name):
 		return bindMatch{some: true}
-	case bindEveryAddress(name):
-		return bindMatch{all: true}
 	case bindAddress(name):
-		return bindMatch{some: true}
+		return bindMatch{in: bindRangeOf(name), some: true}
 	}
 	m, seen := a.matches[name]
 	list, ok := a.lists[name]
@@ -625,10 +631,31 @@ func bindAddress(w string) bool {
 	return err == nil
 }
 
-// bindEveryAddress reports whether w is the network of all addresses, such as 0/0 or ::/0. Half of them count as all: 0.0.0.0/1 and
-// 128.0.0.0/1 together are.
-func bindEveryAddress(w string) bool {
-	return (strings.HasSuffix(w, "/0") || strings.HasSuffix(w, "/1")) && bindAddress(w)
+// bindRangeOf returns the ranges that a network has all of: those of 0/0, ::/0, 0.0.0.0/1 and the like.
+func bindRangeOf(network string) bindRange {
+	address, size, _ := strings.Cut(network, "/")
+	lower, upper := bindLower4, bindUpper4
+	if strings.Contains(address, ":") {
+		lower, upper = bindLower6, bindUpper6
+	}
+	switch strings.TrimLeft(size, "0") {
+	case "":
+		if size != "" {
+			return lower | upper
+		}
+	case "1":
+		first := 0 // of the bytes of the address
+		if ip := net.ParseIP(address); lower == bindLower6 && ip != nil {
+			first = int(ip.To16()[0])
+		} else if octet, _, _ := strings.Cut(address, "."); lower == bindLower4 {
+			first, _ = strconv.Atoi(octet)
+		}
+		if first < 128 {
+			return lower
+		}
+		return upper
+	}
+	return 0
 }
 
 // bindFile reports whether name is one of BIND's own configuration files, which can hold keys: those in the etc directory of the host, of a
