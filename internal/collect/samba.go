@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -57,11 +58,12 @@ func (sambaCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts
 	type server struct {
 		file     string
 		packaged bool // its built-in paths are those of a package
+		ports    string
 	}
 	started := sambaDaemon.starts(ctx, h)
 	s := &Samba{Started: started.found, Shares: []SambaShare{}}
 	var problems []string
-	servers := []server{{sambaConfig, true}} // nothing starts smbd: the file says how it would be configured
+	servers := []server{{file: sambaConfig, packaged: true}} // nothing starts smbd: the file says how it would be configured
 	named := slices.ContainsFunc(started.services.Started, func(st StartedService) bool { return slices.Contains(sambaDaemon.services, st.Service) })
 	if started.found || named || installed(h.FS, sambaDaemon.programs) { // a unit with its name may start it in a way that is not seen
 		problems = started.problems
@@ -71,7 +73,7 @@ func (sambaCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts
 		s.Present = len(problems) > 0 // a configuration that is not known is one
 	}
 	for _, d := range started.servers {
-		one := server{file: d.options.file}
+		one := server{file: d.options.file, ports: d.options.ports}
 		if one.file == "" || one.file == sambaConfig { // smbd cannot tell the usual file from none
 			if d.unit != "" {
 				switch v, state := started.units.variable(started.units.load(d.unit), d.unit, sambaConfigVariable); {
@@ -98,8 +100,9 @@ func (sambaCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts
 		}
 	}
 	seen := map[SambaShare]bool{}
+	var ports []string // "smb ports" of all
 	for _, one := range servers {
-		shares, trouble, err := readSamba(ctx, h.FS, one.file, one.packaged)
+		p, err := readSamba(h.FS, one.file)
 		switch {
 		case hostfs.IsMissing(err) && one.file == sambaConfig:
 			continue
@@ -111,11 +114,20 @@ func (sambaCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts
 			s.Present, problems = true, append(problems, "a configuration file that smbd is started with cannot be read: "+err.Error())
 			continue
 		}
-		s.Present, problems = true, append(problems, trouble...)
-		for _, sh := range shares {
+		for _, sh := range p.shares(ctx, one.packaged) {
 			if !seen[sh] {
 				seen[sh], s.Shares = true, append(s.Shares, sh)
 			}
+		}
+		s.Present, problems, ports = true, append(problems, p.problems...), append(ports, cmp.Or(one.ports, p.ports()))
+	}
+	if h.Live && s.Present && len(problems) == 0 {
+		why := "which is not in the configuration that was read, so another one may be in use"
+		if !started.found {
+			ports, why = nil, "but nothing is seen that starts it, so its configuration is not known"
+		}
+		if port, listens := otherSmbd(ctx, h, ports); listens {
+			s.Started, problems = true, append(problems, fmt.Sprintf("an smbd listens on tcp port %d, %s", port, why))
 		}
 	}
 	f := engine.Facts{Value: s, Complete: true, Skipped: problems}
@@ -126,41 +138,81 @@ func (sambaCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts
 }
 
 // readSamba reads the configuration of a smbd that is started with a file: that file, or the one that its "config file" names.
-func readSamba(ctx context.Context, fsys hostfs.FS, file string, packaged bool) (shares []SambaShare, problems []string, err error) {
+func readSamba(fsys hostfs.FS, file string) (*sambaParser, error) {
+	var problems []string
 	for read := map[string]bool{}; ; {
 		data, err := fsys.ReadFile(file)
 		if err != nil && len(read) > 0 {
-			return nil, append(problems, "the config file of smb.conf cannot be read"+errorReason(err)), nil
+			return &sambaParser{problems: append(problems, "the config file of smb.conf cannot be read"+errorReason(err))}, nil
 		}
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		read[file] = true
-		p := &sambaParser{fsys: fsys, current: -1, index: map[string]int{}, globals: map[string]envEntry{}, reading: map[string]bool{file: true}}
+		p := &sambaParser{fsys: fsys, current: -1, index: map[string]int{}, globals: map[string]envEntry{}, reading: map[string]bool{file: true}, problems: problems}
 		p.defaults[sambaAvailable].on, p.defaults[sambaValid].on = true, true
 		p.feed(file, data, 0)
 		other := p.globals["configfile"]
 		next := path.Clean(other.value)
 		switch {
-		case other.value == "" || next == file:
-			other.value = ""
+		case other.value == "" || next == file || p.inRegistry(): // a config file beside the registry has no say
+			return p, nil
 		case !sambaPath(other.value):
-			p.problems = append(p.problems, other.source+": a config file with a macro, or without a full path, is not followed")
-			other.value = ""
+			p.problem(other.source + ": a config file with a macro, or without a full path, is not followed")
+			return p, nil
 		case !isFile(fsys, next): // Samba stays with this file, unless it cannot be told
 			if _, err := fsys.Stat(next); err != nil && !hostfs.IsMissing(err) {
-				p.problems = append(p.problems, other.source+": the config file cannot be read"+errorReason(err))
+				p.problem(other.source + ": the config file cannot be read" + errorReason(err))
 			}
-			other.value = ""
+			return p, nil
 		case read[next]:
-			return nil, append(append(problems, p.problems...), other.source+": the config files name each other"), nil
+			return &sambaParser{problems: append(p.problems, other.source+": the config files name each other")}, nil
 		}
-		if other.value == "" {
-			shares = p.shares(ctx, packaged)
-			return shares, append(problems, p.problems...), nil
-		}
-		file, problems = next, append(problems, p.problems...)
+		file, problems = next, p.problems
 	}
+}
+
+// otherSmbd looks for a smbd that listens on a port that no configuration has that was read ("smb ports"): one that rc.local or
+// a user starts. Only root sees the program of a port. When one of the values is not known, neither is what belongs to them.
+func otherSmbd(ctx context.Context, h *hostfs.Host, configured []string) (port int64, found bool) {
+	known := map[int64]bool{}
+	for _, v := range configured {
+		list := strings.FieldsFunc(v, func(r rune) bool { return strings.ContainsRune(" \t,;", r) })
+		if len(list) == 0 {
+			return 0, false
+		}
+		for _, f := range list {
+			n, err := strconv.ParseUint(f, 10, 16)
+			if err != nil {
+				return 0, false
+			}
+			known[int64(n)] = true
+		}
+	}
+	f, err := socketsCollector{}.Collect(ctx, h)
+	if err != nil {
+		return 0, false // readServices said it
+	}
+	var sockets []Socket
+	owners := map[string][]string{}
+	for _, s := range f.Value.(*Sockets).Listening {
+		if s.Protocol == "tcp" && !known[s.Port] {
+			sockets, owners[s.inode] = append(sockets, s), nil
+		}
+	}
+	if len(sockets) == 0 {
+		return 0, false
+	}
+	socketOwners(ctx, h.FS, owners)
+	for _, s := range sockets {
+		if (!found || s.Port < port) && slices.ContainsFunc(owners[s.inode], func(program string) bool {
+			program = sambaDaemon.program(h.FS, program)
+			return program != "" && path.Base(program) != "samba" // which has the ports of a domain controller
+		}) {
+			port, found = s.Port, true
+		}
+	}
+	return port, found
 }
 
 // sambaDaemon is the file server of Samba. The samba of a domain controller starts smbd with its own configuration file.
@@ -168,11 +220,110 @@ var sambaDaemon = daemon[sambaOptions]{
 	name: "smbd", what: "smbd", services: []string{"smbd", "smb", "samba", "samba-ad-dc"}, builds: []string{"samba"},
 	programs: []string{"/usr/sbin/smbd", "/usr/sbin/samba", "/usr/local/sbin/smbd", "/usr/local/samba/sbin/smbd"},
 	parse:    parseSambaOptions, script: sambaScriptArgs,
+	// Without a path, "samba" can also be the name of a user.
+	seems: func(c startCommand) bool {
+		words := []string{c.program}
+		for _, a := range c.args {
+			words = append(words, a.text)
+		}
+		return runsSamba(words, 0)
+	},
+}
+
+// sambaUserOption is an option of a program that runs another one whose value is a user or a group.
+var sambaUserOption = regexp.MustCompile(`^--(user|group|groups|supp-group|other-user|(r|e|re)?[ug]id|userspec)$`)
+
+// runsSamba reports whether a command runs "samba", found by its name, through a shell or another program of wrappers.
+func runsSamba(words []string, depth int) bool {
+	for len(words) > 0 && (strings.Contains(words[0], "=") || slices.Contains([]string{"if", "then", "else", "elif", "do", "while", "until", "!", "{"}, words[0])) {
+		words = words[1:]
+	}
+	if len(words) == 0 || depth > 8 {
+		return depth > 8
+	}
+	program, args := path.Base(words[0]), words[1:]
+	script := func(text string) bool {
+		return slices.ContainsFunc(shellCommands(text), func(c []string) bool { return runsSamba(c, depth+1) })
+	}
+	shell := func(program string) bool {
+		return slices.Contains([]string{"sh", "bash", "dash", "ash", "ksh", "zsh", "busybox"}, program)
+	}
+	userOf := func(a string) bool { // the next word is a user or a group
+		short := len(a) > 1 && a[0] == '-' && a[1] != '-' && strings.IndexByte("ugUG", a[len(a)-1]) >= 0
+		return sambaUserOption.MatchString(a) || short && slices.Contains([]string{"sudo", "runuser", "env", "strace", "systemd-run", "ionice"}, program)
+	}
+	switch {
+	case words[0] == "samba":
+		return true
+	case shell(program) || program == "su" || program == "runuser" && !slices.ContainsFunc(args, func(a string) bool { return a == "-u" || a == "--user" || strings.HasPrefix(a, "--user=") }):
+		// What they run is the value of -c. The other words are options, a user, and the arguments of the script.
+		for i, a := range args {
+			if text, ok := strings.CutPrefix(a, "--command="); ok && script(text) {
+				return true
+			}
+			isC := a == "--command" || a == "--session-command" || len(a) > 1 && a[0] == '-' && a[1] != '-' && a[len(a)-1] == 'c'
+			if isC && i+1 < len(args) && script(args[i+1]) {
+				return true
+			}
+		}
+		return program == "busybox" && runsSamba(args, depth+1)
+	case !slices.Contains(wrappers, program):
+		return false
+	}
+	for i := 0; i < len(args); i++ {
+		switch a := args[i]; {
+		case a == "--":
+			return runsSamba(args[i+1:], depth+1)
+		case userOf(a):
+			i++
+		case a == "samba", slices.Contains(wrappers, path.Base(a)), shell(path.Base(a)):
+			return runsSamba(args[i:], depth+1)
+		}
+	}
+	return false
+}
+
+// shellCommands splits the text of a script into its commands and their words, without quotes.
+func shellCommands(text string) (commands [][]string) {
+	var words []string
+	var word []byte
+	open, quote := false, byte(0)
+	endWord := func() {
+		if open {
+			words, word, open = append(words, string(word)), nil, false
+		}
+	}
+	for i := 0; i < len(text); i++ {
+		switch c := text[i]; {
+		case quote != 0 && c == quote:
+			quote = 0
+		case c == '\\' && quote != '\'' && i+1 < len(text):
+			i++
+			if text[i] != '\n' {
+				word, open = append(word, text[i]), true
+			}
+		case quote != 0:
+			word = append(word, c)
+		case c == '\'' || c == '"':
+			quote, open = c, true
+		case c == ' ' || c == '\t':
+			endWord()
+		case strings.IndexByte("\n;&|()`", c) >= 0:
+			endWord()
+			commands, words = append(commands, words), nil
+		default:
+			word, open = append(word, c), true
+		}
+	}
+	endWord()
+	return append(commands, words)
 }
 
 // sambaOptions are the options of smbd that decide its configuration.
 type sambaOptions struct {
 	file string // "" when no option names it
+	// ports replaces "smb ports", "" when no option does. It is not a list of numbers when it is not known.
+	ports string
 }
 
 // parseSambaOptions reads the arguments of smbd and samba as popt does (smbd(8), samba(8)): those of Samba 4.10 to 4.24.
@@ -221,8 +372,11 @@ func parseSambaOptions(args []commandArg) (o sambaOptions, server bool, problem 
 				return o, false, ""
 			case slices.Contains([]string{"configfile", "debuglevel", "log-basename", "port", "profiling-level", "model", "maximum-runtime"}, name):
 				v, problem := next(len(name)+3, has)
-				if problem == "" && name == "configfile" {
+				switch {
+				case problem == "" && name == "configfile":
 					problem = file(v)
+				case name == "port":
+					o.ports = portList(v)
 				}
 				if problem != "" {
 					return o, true, problem
@@ -243,8 +397,11 @@ func parseSambaOptions(args []commandArg) (o sambaOptions, server bool, problem 
 				return o, false, ""
 			case strings.IndexByte("sdlpPM", flag) >= 0:
 				v, problem := next(j+1, j+1 < len(a.text))
-				if problem == "" && flag == 's' {
+				switch {
+				case problem == "" && flag == 's':
 					problem = file(v)
+				case flag == 'p':
+					o.ports = portList(v)
 				}
 				if problem != "" {
 					return o, true, problem
@@ -256,6 +413,14 @@ func parseSambaOptions(args []commandArg) (o sambaOptions, server bool, problem 
 		}
 	}
 	return o, true, ""
+}
+
+// portList is the value of the option -p.
+func portList(v commandArg) string {
+	if v.open >= 0 || v.text == "" {
+		return "unknown"
+	}
+	return v.text
 }
 
 // sambaPath reports whether vmsctl can follow a path of Samba's configuration as Samba does: a relative one depends on the
@@ -338,7 +503,8 @@ type sambaParser struct {
 }
 
 const (
-	sambaMaxFiles = 50
+	sambaMaxFiles    = 50
+	sambaMaxProblems = 20 // of one configuration
 	// sambaMaxUsershares is how many files of the directory of user shares are read.
 	sambaMaxUsershares = 5000
 	// sambaUsershareSize is the largest file of a user share that smbd takes.
@@ -424,9 +590,36 @@ func (p *sambaParser) feed(name string, data []byte, depth int) {
 	}
 }
 
+// problem records why the shares are not all known.
+func (p *sambaParser) problem(why string) {
+	switch n := len(p.problems); {
+	case n < sambaMaxProblems:
+		p.problems = append(p.problems, why)
+	case n == sambaMaxProblems: // a file can have any number of them
+		p.problems = append(p.problems, "there is more that is not read")
+	}
+}
+
+// inRegistry reports whether Samba takes its configuration from the registry instead of this file.
+func (p *sambaParser) inRegistry() bool {
+	return sambaName(p.globals["configbackend"].value) == "registry"
+}
+
+// ports is the value of "smb ports". It is not a list of numbers when it is not known which ports smbd has.
+func (p *sambaParser) ports() string {
+	if p.globals["otherports"].value != "" {
+		return "unknown"
+	}
+	if v, ok := p.globals["smbports"]; ok {
+		return cmp.Or(v.value, "unknown")
+	}
+	return "445 139"
+}
+
 // stop records a line that Samba does not take.
 func (p *sambaParser) stop(where, why string) {
-	p.stopped, p.problems = true, append(p.problems, where+": "+why+", and Samba stops reading there")
+	p.stopped = true
+	p.problem(where + ": " + why + ", and Samba stops reading there")
 }
 
 func (p *sambaParser) handle(text, where string, depth int) {
@@ -478,12 +671,15 @@ func (p *sambaParser) handle(text, where string, depth int) {
 		}
 		return
 	}
+	if p.current < 0 && (strings.HasPrefix(key, "rpc_server:") || strings.HasPrefix(key, "rpc_daemon:") || key == "serversmbtransports") {
+		key = "otherports" // smbd of Samba 4.15 and older can listen for RPC itself
+	}
 	switch key {
 	case "include":
 		p.include(value, where, depth)
 	case "copy":
 		p.copy(value, where)
-	case "configfile", "configbackend", "registryshares", "usersharepath", "usersharemaxshares", "usershareallowguests", "usershareowneronly", "usersharetemplateshare":
+	case "configfile", "configbackend", "registryshares", "usersharepath", "usersharemaxshares", "usershareallowguests", "usershareowneronly", "usersharetemplateshare", "smbports", "otherports":
 		if p.current >= 0 {
 			return // Samba ignores a parameter of [global] in a share
 		}
@@ -533,10 +729,10 @@ func (p *sambaParser) include(file, where string, depth int) {
 	case file == "":
 		return
 	case sambaName(file) == "registry":
-		p.problems = append(p.problems, where+": include = registry is not followed")
+		p.problem(where + ": include = registry is not followed")
 		return
 	case !sambaPath(file):
-		p.problems = append(p.problems, where+": an include with a macro, or without a full path, is not followed")
+		p.problem(where + ": an include with a macro, or without a full path, is not followed")
 		return
 	}
 	file = path.Clean(file)
@@ -545,7 +741,7 @@ func (p *sambaParser) include(file, where string, depth int) {
 		p.stop(where, "the file includes itself")
 		return
 	case depth >= 8 || p.files >= sambaMaxFiles:
-		p.problems = append(p.problems, where+": too many included files")
+		p.problem(where + ": too many included files")
 		return
 	}
 	data, err := p.fsys.ReadFile(file)
@@ -553,7 +749,7 @@ func (p *sambaParser) include(file, where string, depth int) {
 	case hostfs.IsMissing(err):
 		return
 	case err != nil:
-		p.problems = append(p.problems, where+": the included file cannot be read"+errorReason(err))
+		p.problem(where + ": the included file cannot be read" + errorReason(err))
 		return
 	}
 	p.files++
@@ -573,13 +769,13 @@ func errorReason(err error) string {
 
 // shares returns the shares of the configuration that was read, and those of users.
 func (p *sambaParser) shares(ctx context.Context, packaged bool) []SambaShare {
-	if backend := p.globals["configbackend"]; sambaName(backend.value) == "registry" {
-		p.problems = append(p.problems, backend.source+": Samba takes its configuration from the registry, which is not read, and none from this file")
+	if p.inRegistry() {
+		p.problem(p.globals["configbackend"].source + ": Samba takes its configuration from the registry, which is not read, and none from this file")
 		return nil
 	}
 	if registry := p.globals["registryshares"]; registry.value != "" {
 		if on, _ := sambaBool(registry.value); on {
-			p.problems = append(p.problems, registry.source+": the shares of the registry are not read")
+			p.problem(registry.source + ": the shares of the registry are not read")
 		}
 	}
 	shares := make([]SambaShare, 0, len(p.services))
@@ -606,7 +802,7 @@ func (p *sambaParser) userShares(ctx context.Context, packaged bool) (shares []S
 		i, ok := p.index[sambaName(t)]
 		if !ok {
 			if strings.ContainsFunc(t, func(r rune) bool { return r >= 0x80 }) { // Samba may know it in another case
-				p.problems = append(p.problems, p.globals["usersharetemplateshare"].source+": a usershare template share that was not found")
+				p.problem(p.globals["usersharetemplateshare"].source + ": a usershare template share that was not found")
 			}
 			return nil // smbd loads none then
 		}
@@ -625,12 +821,12 @@ func (p *sambaParser) userShares(ctx context.Context, packaged bool) (shares []S
 	case !sambaNumber.MatchString(p.globals["usersharemaxshares"].value) || set && dir.value == "":
 		return nil
 	case !set && !packaged:
-		p.problems = append(p.problems, "where smbd looks for the shares of users was decided when it was built")
+		p.problem("where smbd looks for the shares of users was decided when it was built")
 		return nil
 	case !set:
 		dir.value = sambaUsershares
 	case !sambaPath(dir.value):
-		p.problems = append(p.problems, dir.source+": a usershare path that vmsctl does not follow")
+		p.problem(dir.source + ": a usershare path that vmsctl does not follow")
 		return nil
 	}
 	root := path.Clean(dir.value)
@@ -639,7 +835,7 @@ func (p *sambaParser) userShares(ctx context.Context, packaged bool) (shares []S
 	case hostfs.IsMissing(err):
 		return nil
 	case err != nil:
-		p.problems = append(p.problems, "the directory of the shares of users cannot be read: "+err.Error())
+		p.problem("the directory of the shares of users cannot be read: " + err.Error())
 		return nil
 	case !fi.IsDir() || fi.UID != 0 || fi.Mode&fs.ModeSticky == 0 || fi.Perm()&0o002 != 0:
 		return nil // smbd does not trust it
@@ -676,10 +872,10 @@ func (p *sambaParser) userShares(ctx context.Context, packaged bool) (shares []S
 		return nil
 	})
 	if err != nil || !seen.Complete || len(seen.NotEntered) > 0 {
-		p.problems = append(p.problems, root+": not all of the shares of users were read")
+		p.problem(root + ": not all of the shares of users were read")
 	}
 	if unread != "" {
-		p.problems = append(p.problems, root+": a user share cannot be read"+unread)
+		p.problem(root + ": a user share cannot be read" + unread)
 	}
 	return shares
 }

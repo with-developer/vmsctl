@@ -278,9 +278,8 @@ var wrappers = []string{
 // mentionedIn reports whether a command of another program starts the daemon,
 // as "sh -c 'exec /usr/sbin/sshd -D'" and "env X=1 sshd -D" do.
 func (d *daemon[O]) mentionedIn(fsys hostfs.FS, c startCommand) bool {
-	named := func(word string) bool { return word == d.name || slices.Contains(d.builds, word) }
 	if slices.Contains(wrappers, path.Base(c.program)) {
-		return slices.ContainsFunc(c.args, func(a commandArg) bool { return named(a.text) || d.startedAs(fsys, a.text) })
+		return slices.ContainsFunc(c.args, func(a commandArg) bool { return a.text == d.name || d.startedAs(fsys, a.text) })
 	}
 	shell := slices.Contains([]string{"sh", "bash", "dash", "ash", "ksh", "zsh", "busybox"}, path.Base(c.program))
 	for _, a := range c.args {
@@ -288,7 +287,7 @@ func (d *daemon[O]) mentionedIn(fsys hostfs.FS, c startCommand) bool {
 		for command := range strings.FieldsFuncSeq(text, func(r rune) bool { return strings.ContainsRune(";&|", r) }) {
 			first := true // no program was named yet
 			for _, w := range strings.Fields(command) {
-				if d.startedAs(fsys, w) || shell && first && named(w) {
+				if d.startedAs(fsys, w) || shell && first && w == d.name {
 					return true
 				}
 				// What may come before the program: assignments, options, the

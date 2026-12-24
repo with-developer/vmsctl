@@ -341,7 +341,12 @@ Ubuntu 24.04 and Rocky Linux 9 (Samba 4.17 to 4.24), and read the source of Samb
 - smb.conf is read as Samba reads it: what comes before the first section is of `[global]`, a comment is not continued by a backslash, a
   share takes what `[global]` said before it, and `copy` gives a share what it does not set itself. `guest only` opens a share without `guest ok`.
   A line that Samba does not take ends the reading: smbd does not start with it, but one that runs keeps what came before when it reads the file again.
-  When `config file` names another file that exists, that file counts instead; one with a macro makes the facts partial.
+  When `config file` names another file that exists, that file counts instead; one with a macro makes the facts partial. Beside
+  `config backend = registry` it has no say, whatever comes first.
+- On a running host the TCP ports that a smbd listens on are compared with `smb ports` (or `-p`) of the configurations that were read. A port that none of
+  them has belongs to a smbd that something else starts (`/etc/rc.local`), with a file that is not known, and makes the facts partial. So does a smbd that listens when
+  nothing is seen that starts one. The ports are not compared when `smb ports` is not a list of numbers, or when `rpc_server:` or `rpc_daemon:` parameters make
+  smbd listen for RPC (up to Samba 4.15).
 - The file of a user share counts when smbd takes it: its directory is root's, sticky and not writable by all, the file is no link, at most 10 KiB and not writable by all, and
   the shared directory is of the same user (`usershare owner only`). When `usershare allow guests` is off the file has no say, and `guest ok` of `[global]` or of the
   template counts. At most 5000 files are read, because users can write there.
@@ -349,4 +354,5 @@ Ubuntu 24.04 and Rocky Linux 9 (Samba 4.17 to 4.24), and read the source of Samb
 
 Counted on purpose, although no guest could read files: a user share whose directory is missing or is an empty directory of root (what is mounted there may come back), whose ACL lets no guest in, which
 `usershare prefix deny list` refuses, or whose name a share of smb.conf has; a share without a path; and a share of a printer. Not seen: a value that Samba does not take
-in a parameter that has nothing to do with guests. A smbd that runs then keeps a guest share that a later line closes.
+in a parameter that has nothing to do with guests. A smbd that runs then keeps a guest share that a later line closes. Nor a second smbd that `/etc/rc.local` or a user
+starts, when it has the same ports on another address, and when the target is an image or a root directory, or vmsctl does not run as root.

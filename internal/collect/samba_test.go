@@ -161,11 +161,14 @@ func TestSambaIncludeEdges(t *testing.T) {
 func TestSambaConfigFile(t *testing.T) {
 	const first = "[global]\n  config file = /etc/samba/2.conf\n[old]\n  guest ok = yes\n"
 	for name, tt := range map[string]struct{ second, third, want string }{
-		"not there":       {"", "", "[{old true /etc/samba/smb.conf:4}] true"},
-		"another file":    {"[new]\n  guest ok = yes\n", "", "[{new true /etc/samba/2.conf:2}] true"},
-		"names itself":    {"[global]\n  config file = /etc/samba/2.conf\n[new]\n", "", "[{new false /etc/samba/2.conf:3}] true"},
-		"names a third":   {"[global]\n  config file = /etc/samba/3.conf\n[new]\n", "[last]\n", "[{last false /etc/samba/3.conf:1}] true"},
-		"names the first": {"[global]\n  config file = /etc/samba/smb.conf\n[new]\n", "", "[] false"},
+		"not there":                          {"", "", "[{old true /etc/samba/smb.conf:4}] true"},
+		"another file":                       {"[new]\n  guest ok = yes\n", "", "[{new true /etc/samba/2.conf:2}] true"},
+		"names itself":                       {"[global]\n  config file = /etc/samba/2.conf\n[new]\n", "", "[{new false /etc/samba/2.conf:3}] true"},
+		"names a third":                      {"[global]\n  config file = /etc/samba/3.conf\n[new]\n", "[last]\n", "[{last false /etc/samba/3.conf:1}] true"},
+		"names the first":                    {"[global]\n  config file = /etc/samba/smb.conf\n[new]\n", "", "[] false"},
+		"has the registry":                   {"[global]\n  config backend = registry\n[new]\n", "", "[] false"},
+		"has the registry and names a third": {"[global]\n  config backend = registry\n  config file = /etc/samba/3.conf\n", "[last]\n", "[] false"},
+		"includes the registry":              {"[global]\n  include = registry\n[new]\n", "", "[{new false /etc/samba/2.conf:3}] false"},
 	} {
 		m := smbConf(first)
 		if tt.second != "" {
@@ -178,8 +181,92 @@ func TestSambaConfigFile(t *testing.T) {
 			t.Errorf("%s: %v %v, want %s", name, s.Shares, complete, tt.want)
 		}
 	}
+	// Beside config backend = registry it has no say, whatever comes first (smbd of 4.17 and 4.24).
+	for name, tt := range map[string]struct{ globals, want string }{
+		"the registry first": {"config backend = registry\nconfig file = /etc/samba/2.conf\n", "[] false"},
+		"the registry last":  {"config file = /etc/samba/2.conf\nconfig backend = Registry\n", "[] false"},
+		"in another file":    {"include = /etc/samba/3.conf\n", "[] false"},
+		"no registry then":   {"config backend = registry\nconfig file = /etc/samba/2.conf\nconfig backend = file\n", "[{new false /etc/samba/2.conf:1}] true"},
+		"include = registry": {"include = registry\nconfig file = /etc/samba/2.conf\n", "[{new false /etc/samba/2.conf:1}] false"},
+		"include it last":    {"config file = /etc/samba/2.conf\ninclude = registry\n", "[{new false /etc/samba/2.conf:1}] false"},
+	} {
+		m := smbConf("[global]\n"+tt.globals+"[old]\nguest ok = yes\n").AddFile("/etc/samba/2.conf", "[new]\n", 0o644, 0, 0).
+			AddFile("/etc/samba/3.conf", "config file = /etc/samba/2.conf\nconfig backend = registry\n", 0o644, 0, 0)
+		if s, complete := collectSamba(t, m); fmt.Sprint(s.Shares, complete) != tt.want {
+			t.Errorf("%s: %v %v, want %s", name, s.Shares, complete, tt.want)
+		}
+	}
 	if s, complete := collectSamba(t, smbConf(first).AddFile("/etc/samba/2.conf", "x", 0o644, 0, 0).SetError("/etc/samba/2.conf", hostfs.ErrDenied)); complete {
 		t.Errorf("a file that cannot be read: %+v", s)
+	}
+}
+
+// A file can have any number of lines that are not followed.
+func TestSambaManyProblems(t *testing.T) {
+	m := smbConf("[global]\n" + strings.Repeat("include = registry\n", 1000))
+	f, err := sambaCollector{}.Collect(context.Background(), hostfs.NewTestHost(m, nil, false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.Partial) != 1 || len(f.Skipped) != sambaMaxProblems+1 {
+		t.Errorf("partial %v, %d problems", f.Partial, len(f.Skipped))
+	}
+}
+
+// A smbd that listens on a port of no configuration that was read has another one, which is not known.
+func TestSambaOtherSmbdListens(t *testing.T) {
+	const smbd, samba = "/usr/sbin/smbd", "/usr/sbin/samba"
+	e := builtinEngine(t)
+	type listening struct {
+		port    int
+		program string
+	}
+	usual := []listening{{445, smbd}, {139, smbd}, {22, "/usr/sbin/sshd"}}
+	second := append(slices.Clone(usual), listening{1445, smbd})
+	for _, tt := range []struct {
+		name, globals, options string
+		unit                   bool // of the package
+		listens                []listening
+		live                   bool
+		want                   engine.Status
+	}{
+		{"the usual ports", "", "", true, usual, true, "PASS"},
+		{"another port", "", "", true, second, true, "ERROR"},
+		{"not a live target", "", "", true, second, false, "PASS"},
+		{"a port that is configured", "smb ports = 445, 139 1445", "", true, second, true, "PASS"},
+		{"only a port that is configured", "smb ports = 1445", "", true, []listening{{1445, smbd}}, true, "PASS"},
+		{"not the port that is configured", "smb ports = 445", "", true, usual, true, "ERROR"},
+		{"ports that are not known", "smb ports = 445 %p", "", true, second, true, "PASS"},
+		{"an empty value", "smb ports =", "", true, second, true, "PASS"},
+		{"ports in an included file", "include = /srv/ports.conf", "", true, second, true, "PASS"},
+		{"the option -p", "", "-p 1445", true, []listening{{1445, smbd}}, true, "PASS"},
+		{"the option --port", "smb ports = 445", "--port=1445", true, []listening{{1445, smbd}}, true, "PASS"},
+		{"the option -p, and another port", "", "-p 1445", true, usual, true, "ERROR"},
+		{"smbd listens for RPC", "rpc_server:epmapper = external\nrpc_daemon:epmd = fork", "", true, append(slices.Clone(usual), listening{135, smbd}), true, "PASS"},
+		{"a domain controller", "", "", true, append(slices.Clone(usual), listening{88, samba}, listening{389, samba}), true, "PASS"},
+		{"another program", "", "", true, append(slices.Clone(usual), listening{1445, "/usr/bin/nc"}), true, "PASS"},
+		{"nothing starts it", "", "", false, usual, true, "ERROR"},
+		{"nothing starts it, not a live target", "", "", false, usual, false, "NOT_APPLICABLE"},
+		{"nothing starts Samba", "", "", false, usual[2:], true, "NOT_APPLICABLE"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m := sambaHost(t, "rocky-9", "[global]\n"+tt.globals+"\n[data]\npath = /srv/data\n")
+			m.AddFile("/srv/ports.conf", "smb ports = 445 139 1445\n", 0o644, 0, 0).AddFile("/etc/sysconfig/samba", "SMBDOPTIONS=\""+tt.options+"\"\n", 0o644, 0, 0)
+			if !tt.unit {
+				m.AddSymlink("/etc/systemd/system/smb.service", "/dev/null")
+			}
+			table := procNetHeader
+			for i, l := range tt.listens {
+				pid := fmt.Sprintf("/proc/%d", 100+i)
+				table += fmt.Sprintf("   %d: 00000000:%04X 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 %d 1 0 100 0 0 10 0\n", i, l.port, 9000+i)
+				m.AddDir(pid, 0o555, 0, 0).AddDir(pid+"/fd", 0o500, 0, 0).AddSymlink(pid+"/fd/3", fmt.Sprintf("socket:[%d]", 9000+i)).AddSymlink(pid+"/exe", l.program)
+			}
+			m.AddFile("/proc/net/tcp", table, 0o444, 0, 0).AddFile("/proc/net/udp", procNetHeader, 0o444, 0, 0).
+				AddSymlink("/proc/self/ns/net", "net:[1]").AddSymlink("/proc/1/ns/net", "net:[1]")
+			if got := scanChecks(t, e, hostfs.NewTestHost(m, nil, tt.live))["services.samba-no-guest"]; got.Status != tt.want {
+				t.Errorf("%s, want %s: %s", got.Status, tt.want, got.Reason)
+			}
+		})
 	}
 }
 
@@ -342,6 +429,9 @@ func TestSambaStartVerdicts(t *testing.T) {
 		{"the samba of a domain controller by a shell", "rocky-9", closedSamba, func(m *hostfs.MemFS) {
 			enable(m, "dc.service", "[Service]\nExecStart=/bin/sh -c 'exec samba -F -s /srv/site.conf'\n")
 		}, "ERROR"},
+		{"a user named samba", "rocky-9", closedSamba, func(m *hostfs.MemFS) {
+			enable(m, "job.service", "[Service]\nExecStart=/usr/sbin/runuser -u samba -- /usr/bin/true\n")
+		}, "PASS"},
 
 		{"the init script, with sysvinit", "debian-12", closedSamba, sysvSamba("smbd", "SMBDOPTIONS=\"-s /srv/site.conf\"\n"), "FAIL"},
 		{"the init script without options", "debian-12", closedSamba, sysvSamba("smbd", "NMBDOPTIONS=\"-s /srv/site.conf\"\n"), "PASS"},
@@ -413,6 +503,53 @@ func TestSambaStartedByAScript(t *testing.T) {
 		enable(m, "samba.service", "[Service]\nExecStart="+command+"\n")
 		if got := sambaVerdict(t, builtinEngine(t), m); got.Status != engine.StatusError {
 			t.Errorf("%s: %s", command, got.Status)
+		}
+	}
+}
+
+// "samba" is the server where a program is named, and a user or a group elsewhere.
+func TestRunsSamba(t *testing.T) {
+	for line, want := range map[string]bool{
+		`/usr/bin/env samba -D`:                                       true,
+		`/usr/bin/env -i A=1 samba -D`:                                true,
+		`/usr/bin/nice -n 5 samba -D`:                                 true,
+		`/usr/bin/sudo -u root samba -D`:                              true,
+		`/usr/bin/sudo -u samba samba -D`:                             true,
+		`/usr/sbin/runuser -u samba -- samba -D`:                      true,
+		`/usr/bin/setpriv --reuid=samba nice samba -D`:                true,
+		`/usr/bin/unshare -U samba -D`:                                true,
+		`/usr/bin/tini -g -- samba -F`:                                true,
+		`/usr/sbin/chroot /srv/dc samba -D`:                           true,
+		`/bin/su samba -c "samba -D"`:                                 true,
+		`/bin/su - samba --command="exec samba -D"`:                   true,
+		`/bin/sh -c "exec samba -F"`:                                  true,
+		`/bin/sh -ec "cd / && X=1 samba -F"`:                          true,
+		`/bin/bash -lc "if true; then samba -F; fi"`:                  true,
+		`/bin/sh -c "su samba -c 'nohup samba -D' >/dev/null"`:        true,
+		`/usr/bin/env sh -c "samba -D"`:                               true,
+		`/bin/busybox sh -c "samba -D"`:                               true,
+		`/usr/sbin/runuser -u samba -- /usr/bin/true`:                 false,
+		`/usr/sbin/runuser --user samba -g samba -- /usr/bin/true`:    false,
+		`/usr/sbin/runuser samba -c /usr/bin/true`:                    false,
+		`/usr/bin/sudo -u samba /usr/bin/true`:                        false,
+		`/usr/bin/sudo -nu samba -g samba /usr/bin/true`:              false,
+		`/bin/su samba`:                                               false,
+		`/bin/su - samba -c /usr/bin/true`:                            false,
+		`/bin/su -s /bin/sh -c "/usr/bin/true x" samba`:               false,
+		`/usr/bin/setpriv --reuid samba --regid samba /usr/bin/true`:  false,
+		`/usr/sbin/chroot --userspec samba /srv /usr/bin/true`:        false,
+		`/usr/bin/systemd-run --uid samba --gid samba /bin/true`:      false,
+		`/sbin/start-stop-daemon --start --chuid samba --exec /bin/x`: false,
+		`/sbin/start-stop-daemon --start --user samba --group samba`:  false,
+		`/bin/sh -c "chown samba /srv; sudo -u samba /usr/bin/true"`:  false,
+		`/bin/sh -c "su samba -c '/usr/bin/true'"`:                    false,
+		`/bin/sh -c "echo samba; echo 'a; samba'"`:                    false,
+		`/bin/sh /opt/start.sh samba`:                                 false,
+		`/usr/bin/true samba`:                                         false,
+	} {
+		c := shellCommands(line)[0]
+		if got := runsSamba(c, 0); got != want {
+			t.Errorf("%s: %v (%q)", line, got, c)
 		}
 	}
 }
