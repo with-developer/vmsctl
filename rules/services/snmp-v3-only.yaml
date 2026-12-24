@@ -1,15 +1,25 @@
 id: services.snmp-v3-only
-version: 1
+version: 2
 title: The SNMP agent has no SNMPv1 or v2c access
 title_ko: SNMP 에이전트에 SNMPv1·v2c 접근이 없음
 severity: high
 description: >-
-  Lists the SNMPv1 and v2c access entries (rocommunity, rwcommunity, authcommunity, com2sec) of /etc/snmp/snmpd.conf and the files it includes. v1 and v2c send their community string in clear text and cannot authenticate a user. The security level of SNMPv3 users (rouser, rwuser) is not judged. Applies when the agent is started and its configuration is at the usual place; otherwise services.review-snmp-agent asks for a review.
+  Lists the SNMPv1 and v2c access entries (rocommunity, rwcommunity, authcommunity, com2sec) of the agent: in
+  the files it reads (snmpd.conf and the like in /etc/snmp and the other directories of net-snmp, its state in
+  /var/lib/snmp or /var/lib/net-snmp, and what they include) and the options it is started with (-c, -C,
+  --rocommunity=... in a unit, an environment file or an init script). v1 and v2c send their community string
+  in clear text and cannot authenticate a user. The security level of SNMPv3 users (rouser, rwuser) is not
+  judged. When it is not known how the agent is started, the result is ERROR unless an entry was found.
+  Applies when the agent is started and a configuration was found; otherwise services.review-snmp-agent asks
+  for a review.
 description_ko: >-
-  /etc/snmp/snmpd.conf와 그 파일이 포함하는 파일에서 SNMPv1과 v2c 접근 항목(rocommunity, rwcommunity, authcommunity,
-  com2sec)을 나열합니다. v1과 v2c는 community 문자열을 평문으로 보내고 사용자를 인증할 수 없습니다. SNMPv3 사용자(rouser, rwuser)의
-  보안 수준은 판단하지 않습니다. 에이전트가 시작되어 있고 설정이 일반적인 위치에 있을 때 적용되며, 그렇지 않으면 services.review-snmp-agent가 검토를
-  요청합니다.
+  에이전트 설정에 있는 SNMPv1과 v2c 접근 항목(rocommunity, rwcommunity, authcommunity, com2sec)을 나열합니다. 설정은
+  에이전트가 읽는 파일(/etc/snmp 등 net-snmp 디렉터리의 snmpd.conf, 상태를 저장하는 /var/lib/snmp나
+  /var/lib/net-snmp의 파일, 그 파일들이 포함하는 파일)과 시작할 때 받는 옵션(유닛, 환경 파일, init 스크립트에 있는 -c,
+  -C, --rocommunity=... 등)에서 읽습니다. v1과 v2c는 community 문자열을 평문으로 보내고 사용자를 인증할 수 없습니다.
+  SNMPv3 사용자(rouser, rwuser)의 보안 수준은 판단하지 않습니다. 에이전트가 어떻게 시작되는지 알 수 없으면, 발견된
+  항목이 없는 한 결과는 ERROR입니다. 에이전트가 시작되어 있고 설정이 발견됐을 때 적용되며, 그렇지 않으면
+  services.review-snmp-agent가 검토를 요청합니다.
 rationale: >-
   Whoever sniffs a community string can read, and with rwcommunity change, what the agent exposes.
 rationale_ko: >-

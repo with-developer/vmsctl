@@ -20,7 +20,8 @@ import (
 // Services are the `services` facts: which services are set up to start,
 // read from the files that decide it (unit files and their links, SysV init
 // links, inetd and xinetd configuration), so they are the same under --root;
-// and, on a live target, which systemd units are active.
+// and, on a live target, which systemd units are active and which services
+// listen without any of these.
 //
 // Known gaps: units started only through Wants= or Requires= in other unit
 // files or drop-ins, and units that presets enable on a golden image's first
@@ -50,8 +51,13 @@ type Services struct {
 	// Started lists everything above that starts a service: enabled units
 	// that are not masked, active units (live), enabled SysV scripts without
 	// a unit of the same name, inetd lines and enabled xinetd services.
-	// Checks for a service match it by name or program. It is partial when
-	// the active units are unknown.
+	// Checks for a service match it by name or program. On a live target it
+	// also lists the services that nothing above starts but that listen on their
+	// port (kind "listening": FTP, telnet, TFTP, finger, SNMP, the r-services,
+	// talk, echo, discard, daytime and chargen), whatever program has the port;
+	// only rsyslogd, syslog-ng and sshd are known to be another service. On the
+	// loopback interface a program that is seen has to be the service's own. It is partial
+	// when the active units or the sockets are unknown.
 	Started []StartedService `json:"started"`
 }
 
@@ -61,9 +67,11 @@ type StartedService struct {
 	// "telnet" for telnet.socket, telnet@.service or an inetd telnet line.
 	Service string `json:"service"`
 	// Name is the unit, script or inetd/xinetd service name.
+	// A listening one has its port and address, "tcp port 23 of 0.0.0.0".
 	Name string `json:"name"`
-	Kind string `json:"kind"` // unit, active, sysv, inetd or xinetd
-	// Program is the path of the program it runs, when known.
+	Kind string `json:"kind"` // unit, active, sysv, inetd, xinetd or listening
+	// Program is the path of the program it runs, when known. Which program
+	// has a port is known to root only.
 	Program string `json:"program"`
 	Source  string `json:"source"`
 }
@@ -82,8 +90,8 @@ type Unit struct {
 	File string `json:"file"`
 	// AliasOf names the unit this name is an alias of, if it is one.
 	AliasOf string `json:"alias_of"`
-	// Exec is the program of a service's first ExecStart= line in its unit
-	// file (drop-ins are not read), so a renamed unit is still recognized.
+	// Exec is the program of a service's first ExecStart= line, from its unit
+	// file and its drop-ins, so a renamed or changed unit is still recognized.
 	Exec string `json:"exec"`
 	// Source is the link that enables the unit, else its file.
 	Source string `json:"source"`
@@ -120,8 +128,15 @@ type XinetdService struct {
 	Source   string            `json:"source"`
 }
 
-// unitDirs are the unit search path, highest precedence first.
-var unitDirs = []string{"/etc/systemd/system", "/run/systemd/system", "/usr/local/lib/systemd/system", "/usr/lib/systemd/system", "/lib/systemd/system"}
+// unitDirs are the unit search path, highest precedence first
+// (systemd.unit(5)). The transient, control and generator directories exist
+// on a running system: units of systemd-run, "systemctl set-property" and the
+// generators.
+var unitDirs = []string{
+	"/etc/systemd/system.control", "/run/systemd/system.control", "/run/systemd/transient", "/run/systemd/generator.early",
+	"/etc/systemd/system", "/etc/systemd/system.attached", "/run/systemd/system", "/run/systemd/system.attached", "/run/systemd/generator",
+	"/usr/local/lib/systemd/system", "/usr/lib/systemd/system", "/lib/systemd/system", "/run/systemd/generator.late",
+}
 
 var unitSuffixes = []string{".service", ".socket", ".target", ".timer", ".path", ".mount", ".automount", ".swap", ".slice", ".scope", ".device"}
 
@@ -140,21 +155,37 @@ const (
 type servicesCollector struct{}
 
 func (servicesCollector) Name() string          { return "services" }
-func (servicesCollector) Version() int          { return 1 }
+func (servicesCollector) Version() int          { return 3 }
 func (servicesCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (servicesCollector) Type() reflect.Type    { return reflect.TypeFor[Services]() }
 
 func (servicesCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, error) {
-	r := &serviceReader{fsys: h.FS}
-	s := &Services{Units: r.units(), SysV: r.sysv(), Inetd: r.inetd(), Xinetd: r.xinetd(), Active: map[string]string{}}
-	s.Systemd = r.systemd
-	f := engine.Facts{Value: s, Complete: len(r.skipped) == 0, Skipped: r.skipped}
-	if err := s.readActive(ctx, h); err != nil {
+	s, r, err := readServices(ctx, h)
+	skipped := slices.Concat(r.skipped, r.unitProblems)
+	f := engine.Facts{Value: s, Complete: len(skipped) == 0, Skipped: skipped}
+	if err != nil {
 		// Without the active units, a running service can hide.
 		f.Unknown, f.Partial, f.Skipped = []string{"active"}, []string{"started"}, append(f.Skipped, err.Error())
 	}
-	s.Started = s.started()
+	if r.sockets != nil {
+		f.Partial, f.Skipped = []string{"started"}, append(f.Skipped, r.sockets.Error())
+	}
 	return f, nil
+}
+
+// readServices reads the services of the target. The error says why the
+// active units are not known; the reader's skipped, unitProblems and sockets say what else
+// is missing.
+func readServices(ctx context.Context, h *hostfs.Host) (*Services, *serviceReader, error) {
+	r := &serviceReader{fsys: h.FS, unitFiles: newUnitFiles(h.FS, h.Live)}
+	s := &Services{Units: r.units(), SysV: r.sysv(), Inetd: r.inetd(), Xinetd: r.xinetd(), Active: map[string]string{}}
+	s.Systemd = r.systemd
+	err := s.readActive(ctx, h)
+	s.Started = r.started(s)
+	if h.Live {
+		s.Started, r.sockets = listeners(ctx, h, s.Started)
+	}
+	return s, r, err
 }
 
 // readActive fills Active on a live target running systemd (sd_booted(3):
@@ -178,15 +209,15 @@ func (s *Services) readActive(ctx context.Context, h *hostfs.Host) error {
 }
 
 // started lists how services are started; see Services.Started.
-func (s *Services) started() []StartedService {
+func (r *serviceReader) started(s *Services) []StartedService {
 	out := []StartedService{}
 	for _, name := range slices.Sorted(maps.Keys(s.Units)) {
 		if u := s.Units[name]; u.Enabled && !u.Masked {
-			out = append(out, StartedService{Service: serviceName(name), Name: name, Kind: "unit", Program: s.program(name), Source: u.Source})
+			out = append(out, StartedService{Service: serviceName(name), Name: name, Kind: "unit", Program: r.program(name), Source: u.Source})
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(s.Active)) {
-		out = append(out, StartedService{Service: serviceName(name), Name: name, Kind: "active", Program: s.program(name), Source: "systemctl list-units"})
+		out = append(out, StartedService{Service: serviceName(name), Name: name, Kind: "active", Program: r.program(name), Source: "systemctl list-units"})
 	}
 	for _, name := range slices.Sorted(maps.Keys(s.SysV)) {
 		// systemd ignores a script when a unit of the same name exists.
@@ -205,34 +236,17 @@ func (s *Services) started() []StartedService {
 	return out
 }
 
-// program returns the program a unit runs: its own ExecStart, its alias
-// target's, its template's, or for a socket, path or timer unit the service
-// it activates.
-func (s *Services) program(name string) string {
-	if a := s.Units[name].AliasOf; a != "" {
-		name = a
-	}
-	if p := s.Units[name].Exec; p != "" {
-		return p
-	}
-	dot := strings.LastIndex(name, ".")
-	if dot < 0 {
+// program returns the program a unit runs: of its own ExecStart, or for a
+// socket, path or timer unit of the service it activates.
+func (r *serviceReader) program(name string) string {
+	service := r.unitFiles.service(name)
+	exec := r.unitFiles.load(service).exec
+	i := slices.IndexFunc(exec, func(c unitCommand) bool { return !c.invalid })
+	if i < 0 {
 		return ""
 	}
-	base, suffix := name[:dot], name[dot:]
-	if at := strings.Index(base, "@"); at >= 0 {
-		base = base[:at] // an instance or a template
-	}
-	candidates := []string{base + "@.service"}
-	if suffix != ".service" {
-		candidates = append([]string{base + ".service"}, candidates...)
-	}
-	for _, c := range candidates {
-		if p := s.Units[c].Exec; p != "" {
-			return p
-		}
-	}
-	return ""
+	program, _ := expandSpecifiers(exec[i].program, service)
+	return r.unitFiles.findProgram(program)
 }
 
 // serviceName strips the unit type and instance: telnet@.service → telnet.
@@ -289,9 +303,13 @@ func firstLine(b []byte) string {
 }
 
 type serviceReader struct {
-	fsys    hostfs.FS
-	systemd bool
-	skipped []string
+	fsys      hostfs.FS
+	unitFiles *unitFiles
+	systemd   bool
+	skipped   []string
+	// unitProblems are what could not be read of single units, started or not.
+	unitProblems []string
+	sockets      error // why the listening sockets are not known
 }
 
 // readDir lists dir; a missing directory is empty, an unreadable one is
@@ -324,8 +342,8 @@ func isUnitName(name string) bool {
 	return slices.ContainsFunc(unitSuffixes, func(s string) bool { return strings.HasSuffix(name, s) && len(name) > len(s) })
 }
 
-// units reads the unit files and the .wants/.requires links of every unit
-// directory.
+// units reads the unit files, their drop-ins and the .wants/.requires links
+// of every unit directory.
 func (r *serviceReader) units() map[string]Unit {
 	units := map[string]Unit{}
 	var wantDirs []string
@@ -344,6 +362,8 @@ func (r *serviceReader) units() map[string]Unit {
 			switch {
 			case e.IsDir() && (strings.HasSuffix(name, ".wants") || strings.HasSuffix(name, ".requires") || strings.HasSuffix(name, ".upholds")):
 				wantDirs = append(wantDirs, e.Path)
+			case strings.HasSuffix(name, ".d") && (e.IsDir() || e.IsSymlink()):
+				r.unitFiles.dropins[name] = append(r.unitFiles.dropins[name], e.Path)
 			case !isUnitName(name):
 			case units[name].Source != "":
 				// Shadowed by a directory of higher precedence.
@@ -373,6 +393,24 @@ func (r *serviceReader) units() map[string]Unit {
 			units[name] = u
 		}
 	}
+	for _, name := range slices.Sorted(maps.Keys(units)) {
+		u := units[name]
+		if u.Masked || u.AliasOf != "" {
+			continue
+		}
+		if f := templateFile(units, name); f != "" && isInstanceOf(name, path.Base(u.File)) {
+			u.File = f
+			units[name] = u
+		}
+		switch path.Ext(name) {
+		case ".service":
+			u.Exec = r.program(name)
+			units[name] = u
+			fallthrough
+		case ".socket", ".timer", ".path":
+			r.unitProblems = append(r.unitProblems, r.unitFiles.load(name).problems...)
+		}
+	}
 	return units
 }
 
@@ -392,49 +430,29 @@ func (r *serviceReader) unitFile(e hostfs.FileInfo) Unit {
 			r.skipped = append(r.skipped, err.Error())
 		case target == "/dev/null":
 			u.Masked, u.File = true, ""
-		case path.Base(target) != path.Base(e.Path):
+		case path.Base(target) != path.Base(e.Path) && !isInstanceOf(path.Base(e.Path), path.Base(target)):
 			u.AliasOf, u.File = path.Base(target), ""
+			r.unitFiles.aliasOf[path.Base(e.Path)] = u.AliasOf
 		default:
-			u.File = target // a linked unit file
+			u.File = target // a linked unit file, or an instance's template
 		}
 	case e.Size == 0 && !e.IsDir():
 		u.Masked, u.File = true, ""
 	}
-	if u.File != "" && strings.HasSuffix(u.File, ".service") {
-		// Read through the link itself, so it resolves as the kernel would.
-		if data, ok := r.readFile(e.Path); ok {
-			u.Exec = execStart(data)
-		}
+	if name := path.Base(e.Path); u.File != "" && !isInstanceOf(name, path.Base(u.File)) {
+		// Read through the link itself, so it resolves as the kernel would. Of
+		// a link to a template systemd uses only the name: the template is the
+		// one that its search path finds.
+		r.unitFiles.files[name] = e.Path
 	}
 	return u
 }
 
-// execStart returns the program of the first ExecStart= line of a service
-// unit, without systemd's prefixes (-, @, +, !, :).
-func execStart(data []byte) string {
-	section, prog := "", ""
-	// A line ending in a backslash continues on the next one.
-	for line := range strings.Lines(strings.ReplaceAll(string(data), "\\\n", " ")) {
-		line = strings.TrimSpace(line)
-		switch {
-		case strings.HasPrefix(line, "["):
-			section = line
-		case section != "[Service]":
-		default:
-			key, value, ok := strings.Cut(line, "=")
-			if !ok || strings.TrimSpace(key) != "ExecStart" {
-				continue
-			}
-			value = strings.TrimLeft(strings.TrimSpace(value), "-@+!:")
-			switch f := strings.Fields(value); {
-			case len(f) == 0:
-				prog = "" // an empty assignment resets the earlier ones
-			case prog == "":
-				prog = f[0]
-			}
-		}
-	}
-	return prog
+// isInstanceOf reports whether a unit is an instance of a template
+// (getty@tty1.service of getty@.service).
+func isInstanceOf(name, template string) bool {
+	prefix, instance, suffix, _ := unitNameParts(name)
+	return instance != "" && template == prefix+"@"+suffix
 }
 
 // templateFile returns the file of an instance's template unit

@@ -34,3 +34,13 @@ func splitKeyValue(line string) (key, value string) {
 	rest = strings.TrimPrefix(rest, "=")
 	return key, strings.TrimLeft(rest, asciiSpace)
 }
+
+// stripInlineComment removes a comment that follows white space: "yes # all" and "yes\t; all" are yes.
+func stripInlineComment(v string) string {
+	for i := 1; i < len(v); i++ {
+		if (v[i] == '#' || v[i] == ';') && (v[i-1] == ' ' || v[i-1] == '\t') {
+			return v[:i]
+		}
+	}
+	return v
+}

@@ -90,6 +90,7 @@ func runAgent(cmd *cobra.Command, f scanFlags, allow []string) error {
 	if _, err := readToken(f.tokenFile); err != nil {
 		return err
 	}
+	warnTokenFile(cmd.ErrOrStderr(), f.tokenFile)
 	// The token is read for every call, as a scan does, so a rotated token file is the one used by both.
 	options := func() (push.Options, error) {
 		token, err := readToken(f.tokenFile)

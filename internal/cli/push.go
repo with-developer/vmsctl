@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -39,6 +40,7 @@ result is refused here.`,
 			if serverURL == "" {
 				return errors.New("--server is required")
 			}
+			warnTokenFile(cmd.ErrOrStderr(), tokenFile)
 			var signer ed25519.PrivateKey
 			if signKey != "" {
 				if signer, err = signing.Load(signKey); err != nil {
@@ -105,6 +107,18 @@ func readToken(tokenFile string) (string, error) {
 		return "", errors.New("no token: set VMSCTL_TOKEN or use --token-file")
 	}
 	return token, nil
+}
+
+// warnTokenFile says that every user of the machine can read the token file. It only warns: such a file has always been
+// accepted, and one that a container is given as a secret often has that mode. A file its group may read can be meant so.
+func warnTokenFile(stderr io.Writer, path string) {
+	if path == "" {
+		return
+	}
+	fi, err := os.Stat(path) //nolint:forbidigo // a file the user named, not the scanned host
+	if err == nil && fi.Mode().IsRegular() && fi.Mode().Perm()&0o004 != 0 {
+		fmt.Fprintf(stderr, "vmsctl: warning: the token file %s can be read by every user (mode %04o): run chmod 600 on it\n", printable(path), fi.Mode().Perm())
+	}
 }
 
 // pushScan sends the result of the scan that just ran, as JSON, whatever --format was.

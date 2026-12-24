@@ -40,6 +40,9 @@ func plantedHost() *hostfs.MemFS {
 		AddFile("/etc/crontab", "0 * * * * root curl -fsS -H 'Authorization: Bearer PLANTEDCRON' https://hooks.example/ping\n", 0o600, 0, 0).
 		AddFile("/var/spool/cron/crontabs/alice", "*/5 * * * * /usr/bin/backup --password PLANTEDUSERCRON\n", 0o600, 1000, 1000).
 		AddFile("/etc/snmp/snmpd.conf", "rocommunity PLANTEDCOMMUNITY default\nrwcommunity PLANTEDRWCOMMUNITY 10.0.0.0/8\n", 0o600, 0, 0).
+		AddFile("/etc/default/snmpd", "SNMP_TOKEN=PLANTEDSNMPENVIRONMENT\nEXTRA='-Y \"rwcommunity PLANTEDCOMMUNITYVARIABLE\"'\n", 0o600, 0, 0).
+		AddFile("/root/agent.conf", "rocommunity PLANTEDCOMMUNITYFILE\n", 0o600, 0, 0).
+		AddFile("/var/lib/snmp/snmpd.conf", "createUser alice SHA PLANTEDPASSPHRASE\nrocommunity PLANTEDCOMMUNITYSTATE\n", 0o600, 0, 0).
 		AddFile("/etc/postfix/main.cf", "smtpd_banner = $myhostname ESMTP\nsmtp_sasl_password_maps = hash:/etc/postfix/sasl_passwd\nmynetworks = 127.0.0.0/8\n", 0o644, 0, 0).
 		AddFile("/etc/postfix/sasl_passwd", "[smtp.example]:587 alice:PLANTEDSASL\n", 0o600, 0, 0).
 		AddFile("/etc/bind/named.conf", "key \"rndc-key\" { algorithm hmac-sha256; secret \"PLANTEDBINDKEY\"; };\noptions { allow-transfer { none; }; version \"none\"; };\n", 0o640, 0, 0).
@@ -52,10 +55,13 @@ func plantedHost() *hostfs.MemFS {
 		AddFile("/etc/docker/daemon.json", "{\"registry-mirrors\": [\"https://alice:PLANTEDDOCKER@mirror.example\"]}\n", 0o644, 0, 0).
 		AddFile("/root/.docker/config.json", "{\"auths\": {\"ghcr.io\": {\"auth\": \"PLANTEDDOCKERAUTH\"}}}\n", 0o600, 0, 0).
 		// the services those secrets belong to start at boot, so that their checks read them
-		AddFile("/lib/systemd/system/snmpd.service", "[Service]\nExecStart=/usr/sbin/snmpd -f\n[Install]\nWantedBy=multi-user.target\n", 0o644, 0, 0).
+		AddFile("/lib/systemd/system/snmpd.service", "[Service]\nEnvironmentFile=/etc/default/snmpd\nExecStart=/usr/sbin/snmpd -f --rocommunity=PLANTEDCOMMUNITYOPTION $EXTRA -c /root/agent.conf\n[Install]\nWantedBy=multi-user.target\n", 0o644, 0, 0).
 		AddSymlink("/etc/systemd/system/multi-user.target.wants/snmpd.service", "/lib/systemd/system/snmpd.service").
 		AddFile("/lib/systemd/system/postfix.service", "[Service]\nExecStart=/usr/sbin/postfix start\n[Install]\nWantedBy=multi-user.target\n", 0o644, 0, 0).
 		AddSymlink("/etc/systemd/system/multi-user.target.wants/postfix.service", "/lib/systemd/system/postfix.service").
+		AddFile("/lib/systemd/system/ssh.service", "[Service]\nEnvironment=API_KEY=PLANTEDUNITENVIRONMENT\nEnvironmentFile=-/etc/default/ssh\nExecStart=/usr/sbin/sshd -D $SSHD_OPTS\n[Install]\nWantedBy=multi-user.target\n", 0o644, 0, 0).
+		AddFile("/etc/default/ssh", "SSHD_TOKEN=PLANTEDENVIRONMENTFILE\nSSHD_OPTS=\"-o PermitRootLogin=yes\"\n", 0o644, 0, 0).
+		AddSymlink("/etc/systemd/system/multi-user.target.wants/ssh.service", "/lib/systemd/system/ssh.service").
 		AddFile("/lib/systemd/system/named.service", "[Service]\nExecStart=/usr/sbin/named -f\n[Install]\nWantedBy=multi-user.target\n", 0o644, 0, 0).
 		AddSymlink("/etc/systemd/system/multi-user.target.wants/named.service", "/lib/systemd/system/named.service")
 }
@@ -92,7 +98,7 @@ func TestNoPlantedSecretInAScan(t *testing.T) {
 	for _, c := range res.Checks {
 		decided[c.Ref] = c.Status
 	}
-	for _, ref := range []string{"accounts.password-hash-method", "accounts.session-timeout-set", "env.path-current-dir", "files.cron-commands",
+	for _, ref := range []string{"accounts.password-hash-method", "accounts.session-timeout-set", "env.path-current-dir", "files.cron-commands", "ssh.permit-root-login",
 		"services.snmp-community-strong", "services.postfix-no-vrfy", "services.bind-restrict-transfer"} {
 		if st := decided[ref]; st != engine.StatusPass && st != engine.StatusFail {
 			t.Errorf("%s is %q: the scan did not read what it was to be tested on", ref, st)

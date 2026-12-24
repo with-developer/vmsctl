@@ -1,13 +1,15 @@
 id: services.review-ftp-server
-version: 1
+version: 2
 title: Review the FTP server
 title_ko: FTP 서버 설정 검토
 severity: medium
 description: >-
-  Applies when an FTP server is started; then shows how, for a review of its configuration. Not
-  applicable otherwise.
+  Applies when an FTP server is started; then shows how, for a review of its configuration. Not applicable
+  otherwise. On a running system, a listener on the port (tcp 21) that nothing else starts counts as an FTP
+  server, whatever program it is.
 description_ko: >-
-  FTP 서버가 시작되어 있을 때 적용됩니다. 설정을 검토할 수 있도록 그 서버가 시작된 경로를 보여 줍니다. 그 밖에는 해당하지 않습니다.
+  FTP 서버가 시작되어 있을 때 적용됩니다. 설정을 검토할 수 있도록 그 서버가 시작된 경로를 보여 줍니다. 그 밖에는 해당하지 않습니다. 실행 중인 시스템에서는 다른 시작 경로 없이
+  포트(tcp 21)에서 수신 대기하는 프로그램도 종류와 상관없이 FTP 서버로 봅니다.
 rationale: >-
   Plain FTP sends passwords in clear text, and a version banner tells attackers which exploits to try.
 rationale_ko: >-
@@ -26,7 +28,7 @@ manual:
     FTP 서버가 TLS를 요구하는지(또는 SFTP로 대체했는지), 배너에 버전을 감추는지, 필요한 주소의 접속만 받는지, root를 거부하는지(ftpusers,
     user_list) 확인하세요.
   show: >-
-    services.started.filter(s, s.service in ["vsftpd", "proftpd", "pure-ftpd", "ftp", "ftpd", "wu-ftpd", "in.ftpd"] || s.program.matches("/(vsftpd|proftpd|pure-ftpd|(in\\.)?ftpd)$")).map(s, s.name + " (" + s.kind + ") at " + s.source)
+    services.started.filter(s, s.service in ["vsftpd", "proftpd", "pure-ftpd", "ftp", "ftpd", "wu-ftpd", "in.ftpd"] || s.program.matches("/(vsftpd|proftpd|pure-ftpd|(in\\.)?ftpd)$")).map(s, s.name + " (" + s.kind + (s.program != "" ? ", " + s.program : "") + ") at " + s.source)
 tests:
   - name: not started
     facts:
@@ -35,4 +37,8 @@ tests:
   - name: started
     facts:
       services: {started: [{service: vsftpd, name: vsftpd.service, kind: unit, source: "/etc/systemd/system/multi-user.target.wants/vsftpd.service"}]}
+    want: MANUAL
+  - name: only listening
+    facts:
+      services: {started: [{service: ftp, name: tcp port 21 of 0.0.0.0, kind: listening, source: /proc/net/tcp}]}
     want: MANUAL

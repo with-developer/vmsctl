@@ -52,15 +52,16 @@ vmsctl essentials — a short hardening baseline for Linux servers
 
 Accounts lock after repeated login failures (로그인에 여러 번 실패하면 계정이 잠김) — severity high, evaluates an expression.
 
-Checks that the login and (when an SSH server is present) sshd PAM stacks lock an account after at most `max_failures` failed attempts, with pam_faillock or pam_tally2. pam_faillock only locks with an authfail line plus a preauth or authsucc line, and sshd only uses PAM with UsePAM yes.
+Checks that the login and (when an SSH server is present) sshd PAM stacks lock an account after at most `max_failures` failed attempts, with pam_faillock or pam_tally2. pam_faillock only locks with an authfail line plus a preauth or authsucc line, and sshd only uses PAM with UsePAM yes, in sshd_config or as an option the server is started with; the stack is that of the PAM service it uses (PAMServiceName). The lock must hold for every account of the host but root that has a password: a pam_succeed_if or similar line that skips it for some users, admin_group without even_deny_root, and options that differ between the lines so that they never lock take it away, as magic_root of pam_tally2 does. Failures must count together for at least `min_seconds` (fail_interval), and a lock must last as long (unlock_time, 0 for one that an administrator ends): with less, guessing goes on almost without a pause. Accounts that are not in /etc/passwd are left to their directory (local_users_only).
 
 **Why.** Without a lockout, an attacker can try passwords against an account indefinitely.
 
-**Fix.** Enable pam_faillock (authselect enable-feature with-faillock, or preauth, authfail and account lines on Debian), set `deny = 10` or less in /etc/security/faillock.conf, and keep `UsePAM yes` in sshd_config.
+**Fix.** Enable pam_faillock (authselect enable-feature with-faillock, or preauth, authfail and account lines on Debian), set `deny = 10` or less in /etc/security/faillock.conf, and keep `UsePAM yes` in sshd_config. Keep fail_interval and unlock_time at their defaults (900 and 600 seconds) or longer, use the same options on every pam_faillock line, and add even_deny_root when admin_group is set.
 
 **Parameters.**
 
 - `max_failures` (int, default `10`, lower is stricter): Failed attempts before an account locks
+- `min_seconds` (int, default `120`, higher is stricter): Seconds that failures count together and that a lock lasts
 
 #### `accounts.no-empty-passwords`
 
@@ -178,11 +179,11 @@ Checks that /etc/shadow exists, so hashes are kept out of the world-readable /et
 
 Only members of the wheel group can use su (wheel 그룹 구성원만 su를 쓸 수 있음) — severity high, compares one setting.
 
-Checks that the su PAM stack has a pam_wheel line that denies users outside the wheel group (or the group given with group=), or that su itself is restricted by its permissions (owned by root, group wheel, sudo, admin or adm, setuid, not executable by others). A line with trust or deny, a control that does not deny (optional, sufficient), or a sufficient rule earlier in the stack does not restrict su.
+Checks that the su PAM stack, and that of the service su-l which `su -` uses, have a pam_wheel line that denies users outside the wheel group (or the group given with group=), or that su itself is restricted by its permissions (owned by root, group wheel, sudo, admin or adm, setuid, not executable by others). A line with trust or deny, a control that does not deny (optional, sufficient), a sufficient rule earlier in the stack, or a pam_succeed_if or similar rule that skips the line for some users does not restrict su. runuser is not checked: only root can use it.
 
 **Why.** Without the restriction, any user who learns the root password can become root with su.
 
-**Fix.** Add `auth required pam_wheel.so use_uid` to /etc/pam.d/su, before the common-auth or system-auth include, and add administrators to the wheel group. Or restrict the program to an administrators' group (`chgrp wheel /usr/bin/su && chmod 4750 /usr/bin/su`; on Debian and Ubuntu use the group sudo and `dpkg-statoverride`, so that package updates keep it).
+**Fix.** Add `auth required pam_wheel.so use_uid` to /etc/pam.d/su, before the common-auth or system-auth include and any rule that skips others, and add administrators to the wheel group. Do the same in /etc/pam.d/su-l unless it includes su. Or restrict the program to an administrators' group (`chgrp wheel /usr/bin/su && chmod 4750 /usr/bin/su`; on Debian and Ubuntu use the group sudo and `dpkg-statoverride`, so that package updates keep it).
 
 #### `accounts.uid0-only-root`
 
@@ -216,13 +217,13 @@ Lists PATH assignments in the system-wide and root's startup files that put the 
 
 #### `env.umask-login-defs`
 
-The default umask keeps new files unwritable by group and others (기본 umask가 그룹·기타 사용자의 쓰기를 막음 (login.defs)) — severity medium, compares one setting.
+The default umask keeps new files unwritable by group and others (기본 umask가 그룹·기타 사용자의 쓰기를 막음 (login.defs, PAM)) — severity medium, compares one setting.
 
-Checks that UMASK in /etc/login.defs removes write permission for group and others (022 or stricter). shadow-utils and pam_umask use it for new sessions and home directories. The check reads UMASK only: with `USERGROUPS_ENAB yes` (the default of Debian and Red Hat family systems) users whose primary group is their own private group get group write added to it.
+Checks that the umask a login starts with removes write permission for group and others (022 or stricter). That is UMASK in /etc/login.defs, which shadow-utils and pam_umask use, and what pam_umask sets in the PAM sessions of login, sshd, su and su -l instead of it: its umask= option, or umask= in the GECOS field of an account in /etc/passwd. The most permissive one is shown. A startup file of the shell can still change it, but not for sftp or a command that does not read one (env.umask-startup-files reads those files). With `USERGROUPS_ENAB yes` (the default of Debian and Red Hat family systems) or the usergroups option of pam_umask, users whose primary group is their own private group get group write added to it, which is not counted.
 
 **Why.** A permissive umask makes new files writable by other users.
 
-**Fix.** Set `UMASK 022` (or `027`) in /etc/login.defs.
+**Fix.** Set `UMASK 022` (or `027`) in /etc/login.defs. When the source is a file in /etc/pam.d, remove the umask= option of pam_umask there, or set it to 022 or stricter; when it is /etc/passwd, remove umask= from the GECOS field of the account (`usermod -c`).
 
 #### `files.at-spool`
 
@@ -468,11 +469,11 @@ SELinux: /etc/selinux/config sets SELINUX=enforcing (permissive only logs what t
 
 The finger service is not started (finger 서비스 미사용) — severity high, lists what violates it.
 
-Lists the ways the finger service (fingerd, cfingerd) is started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program.
+Lists the ways the finger service (fingerd, cfingerd) is started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (tcp 79) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. An image or a mounted root cannot show listeners.
 
 **Why.** finger tells anyone on the network who your users are and when they log in.
 
-**Fix.** Disable the service: remove its inetd/xinetd entry, or `systemctl disable --now` its unit.
+**Fix.** Disable the service: remove its inetd/xinetd entry, or `systemctl disable --now` its unit. Stop a program that is only listening, and remove what starts it (rc.local, a cron job); if it is another service, waive this check.
 
 #### `services.no-nis`
 
@@ -498,31 +499,31 @@ Lists the ways CUPS (cupsd, cups-browsed) and Avahi (avahi-daemon) are started: 
 
 The r-services are not started (r 계열 서비스 미사용) — severity high, lists what violates it.
 
-Lists the ways rsh, rlogin and rexec (inetd's shell, login and exec services, or their units) are started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program.
+Lists the ways rsh, rlogin and rexec (inetd's shell, login and exec services, or their units) are started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (tcp 512, 513, 514) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. rsyslogd and syslog-ng, which receive logs on tcp 514, do not count when they are seen, so run the scan as root on a log server. An image or a mounted root cannot show listeners.
 
 **Why.** The r-services send passwords in clear text and trust hosts by address.
 
-**Fix.** Disable rsh, rlogin and rexec and use SSH instead.
+**Fix.** Disable rsh, rlogin and rexec and use SSH instead. Stop a program that is only listening, and remove what starts it (rc.local, a cron job); if it is another service, waive this check.
 
 #### `services.no-telnet`
 
 Telnet is not started (텔넷 서비스 미사용) — severity medium, lists what violates it.
 
-Lists the ways the telnet service is started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program.
+Lists the ways the telnet service is started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (tcp 23) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. An image or a mounted root cannot show listeners.
 
 **Why.** Telnet sends passwords and sessions in clear text.
 
-**Fix.** Disable telnet and use SSH.
+**Fix.** Disable telnet and use SSH. Stop a program that is only listening, and remove what starts it (rc.local, a cron job); if it is another service, waive this check.
 
 #### `services.no-tftp-talk`
 
 tftp and talk are not started (tftp, talk 서비스 미사용) — severity high, lists what violates it.
 
-Lists the ways the tftp, talk and ntalk services are started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program.
+Lists the ways the tftp, talk and ntalk services are started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (udp 69, 517, 518) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. An image or a mounted root cannot show listeners.
 
 **Why.** tftp serves files without authentication; talk is an old, unneeded chat service.
 
-**Fix.** Disable them.
+**Fix.** Disable them. Stop a program that is only listening, and remove what starts it (rc.local, a cron job); if it is another service, waive this check.
 
 #### `services.time-sync`
 
@@ -635,11 +636,11 @@ Checks the global MaxAuthTries setting of the OpenSSH server, the number of auth
 
 SSH logins do not accept passwords (SSH 로그인이 비밀번호를 받지 않음) — severity medium, evaluates an expression.
 
-Checks that the OpenSSH server accepts neither PasswordAuthentication nor keyboard-interactive authentication, which is how a password is typed through PAM (named ChallengeResponseAuthentication before OpenSSH 8.7). On a live host the effective values come from `sshd -T`, so the defaults of the installed version count. The check is conservative: it also fails when keyboard-interactive is on but cannot produce a password prompt (UsePAM no).
+Checks that the OpenSSH server accepts neither PasswordAuthentication nor keyboard-interactive authentication, which is how a password is typed through PAM (named ChallengeResponseAuthentication before OpenSSH 8.7). On a live host the effective values come from `sshd -T`, so the defaults of the installed version count, and the options that a unit or an init script starts the server with (`-o`, `-f`) count over the files. The check is conservative: it also fails when keyboard-interactive is on but cannot produce a password prompt (UsePAM no).
 
 **Why.** A password can be guessed, reused and phished over the network; a key pair cannot be guessed and never leaves the client.
 
-**Fix.** Make sure every administrator can log in with a key, then set `PasswordAuthentication no` and `KbdInteractiveAuthentication no` in /etc/ssh/sshd_config (or a file it includes) and reload sshd.
+**Fix.** Make sure every administrator can log in with a key, then set `PasswordAuthentication no` and `KbdInteractiveAuthentication no` in /etc/ssh/sshd_config (or a file it includes) and reload sshd. When the evidence names another file, such as /etc/default/ssh or a unit file, take the option out there and restart the service.
 
 #### `ssh.permit-empty-passwords`
 
@@ -655,11 +656,11 @@ Checks the global PermitEmptyPasswords setting of the OpenSSH server. On a live 
 
 SSH does not allow direct root login (SSH root 직접 로그인 차단) — severity high, compares one setting.
 
-Checks the global PermitRootLogin setting of the OpenSSH server. On a live host the effective value comes from `sshd -T`, so the default of the installed version counts.
+Checks the global PermitRootLogin setting of the OpenSSH server. On a live host the effective value comes from `sshd -T`, so the default of the installed version counts. An option that the server is started with (`-o PermitRootLogin=...`, or another file with `-f`) counts too when a systemd unit, an init script, inetd or xinetd starts it; a server started in another way, such as by hand or as a container's command, is not seen.
 
 **Why.** Direct root logins remove accountability and expose the most privileged account to password guessing and stolen keys.
 
-**Fix.** Set `PermitRootLogin no` in /etc/ssh/sshd_config (or a file it includes) and reload sshd. Administrators log in with their own accounts and use sudo or su.
+**Fix.** Set `PermitRootLogin no` in /etc/ssh/sshd_config (or a file it includes) and reload sshd. When the evidence names another file, such as /etc/default/ssh, /etc/sysconfig/sshd or a unit file, the server is started with an option that wins over sshd_config: take it out there and restart the service. Administrators log in with their own accounts and use sudo or su.
 
 #### `ssh.permit-user-environment`
 
@@ -725,11 +726,11 @@ Checks the kernel parameter net.ipv4.icmp_echo_ignore_broadcasts (1: do not answ
 
 ICMP redirects are neither accepted nor sent (ICMP 리다이렉트를 받지도 보내지도 않음) — severity medium, evaluates an expression.
 
-Checks net.ipv4.conf.all.accept_redirects, net.ipv4.conf.default.accept_redirects, net.ipv4.conf.all.send_redirects and net.ipv4.conf.default.send_redirects, which must all be 0. On a running host the values are what the kernel reports; for a mounted root they are what the files of sysctl.d(5) set at boot, and one they do not set cannot be judged. The interfaces that exist are not looked at one by one: "default" covers the ones that appear later, and "all" the setting of every interface for accepting redirects.
+Checks net.ipv4.conf.all.accept_redirects, net.ipv4.conf.default.accept_redirects, net.ipv4.conf.all.send_redirects and net.ipv4.conf.default.send_redirects, which must all be 0, and that no network interface accepts or sends redirects on its own. "all" does not cover the interfaces: the kernel sends redirects where "all" or the interface has it on, and accepts them where either has (on an interface that forwards, where both have). "default" covers only interfaces that have no address yet. On a running host the values are what the kernel reports, for every interface but the loopback one, where no redirect arrives from a network. For a mounted root they are what the files of sysctl.d(5) set at boot: one of the four that they do not set cannot be judged, a line that turns redirects on for an interface by name fails, and one that does so with a wildcard (net.ipv4.conf.*.send_redirects = 1) cannot be judged, because not every version of the tools applies it.
 
 **Why.** A forged redirect changes the routes of a host, and a host that sends redirects tells others about its network.
 
-**Fix.** Set the four parameters to 0 in a file of /etc/sysctl.d and apply them with `sysctl --system`.
+**Fix.** Set the four parameters to 0 in a file of /etc/sysctl.d and apply them with `sysctl --system`. Interfaces that already have an address keep their own value, so turn it off there too, as root: `for i in /proc/sys/net/ipv4/conf/*; do echo 0 > "$i/accept_redirects"; echo 0 > "$i/send_redirects"; done`. After a restart the interfaces take the value of "default". Remove any line that turns redirects on for an interface (net.ipv4.conf.eth0.send_redirects = 1) from the files of sysctl.d.
 
 #### `sysctl.kptr-restrict`
 
@@ -815,11 +816,11 @@ Checks the kernel parameter net.ipv4.tcp_syncookies (1: answer a flood of connec
 
 Security updates are installed automatically (보안 업데이트가 자동으로 설치됨) — severity medium, evaluates an expression.
 
-Debian and Ubuntu: unattended-upgrades is installed, APT::Periodic::Unattended-Upgrade and APT::Periodic::Update-Package-Lists are not 0 (and APT::Periodic::Enable is not 0, which turns the periodic runs of apt off as a whole, as in container images), and the apt-daily and apt-daily-upgrade timers are enabled. RHEL and its relatives: dnf-automatic with its install timer enabled, or its timer enabled with apply_updates = yes (the default is no: it only reports), or yum-cron enabled with apply_updates = yes. It does not read what may be installed (the origins of unattended-upgrades, the upgrade_type of dnf-automatic): the defaults are the security updates, and a host patched by a pipeline instead is a choice to record as a waiver with its reason.
+Debian and Ubuntu: unattended-upgrades is installed, APT::Periodic::Unattended-Upgrade and APT::Periodic::Update-Package-Lists are not 0 (and APT::Periodic::Enable is not 0, which turns the periodic runs of apt off as a whole, as in container images), and the apt-daily and apt-daily-upgrade timers are enabled. RHEL and its relatives: dnf-automatic with its install timer enabled, or its timer enabled with apply_updates = yes (the default is no: it only reports), or yum-cron enabled with apply_updates = yes and download_updates = yes. It also fails when all of that is on and nothing would be installed: the service a timer starts is masked, missing or kept from running by a condition; unattended-upgrades has no origin with the security updates of Debian or Ubuntu, every installed package is excluded (Package-Blacklist, excludepkgs) or on hold, or its configuration stops it with an error; Amazon Linux 2023 stays at one release of its repositories; upgrade_type is security on CentOS, whose repositories do not mark security updates. Whether an origin that names a mirror (site=) or a suite such as stable-security has them cannot be told, nor for other distributions, and the result is an error then: see what `unattended-upgrade --dry-run --debug` would install. Single packages that are excluded, apt pinning and repositories that are disabled are not judged. A host patched by a pipeline instead is a choice to record as a waiver with its reason.
 
 **Why.** Most compromises use a flaw that has been fixed for weeks; a host that waits for someone to remember is behind.
 
-**Fix.** On Debian or Ubuntu: `apt install unattended-upgrades` and `dpkg-reconfigure -plow unattended-upgrades`, which writes /etc/apt/apt.conf.d/20auto-upgrades with `APT::Periodic::Update-Package-Lists "1";` and `APT::Periodic::Unattended-Upgrade "1";`. On RHEL and its relatives: `dnf install dnf-automatic` and `systemctl enable --now dnf-automatic-install.timer` (or set `apply_updates = yes` in /etc/dnf/automatic.conf and enable dnf-automatic.timer).
+**Fix.** On Debian or Ubuntu: `apt install unattended-upgrades` and `dpkg-reconfigure -plow unattended-upgrades`, which writes /etc/apt/apt.conf.d/20auto-upgrades with `APT::Periodic::Update-Package-Lists "1";` and `APT::Periodic::Unattended-Upgrade "1";`. On RHEL and its relatives: `dnf install dnf-automatic` and `systemctl enable --now dnf-automatic-install.timer` (or set `apply_updates = yes` in /etc/dnf/automatic.conf and enable dnf-automatic.timer). When a `problem` is shown, fix what it names: `systemctl unmask apt-daily.service apt-daily-upgrade.service` for services that are masked, the origins in /etc/apt/apt.conf.d/50unattended-upgrades (`apt-config dump Unattended-Upgrade` shows what is in effect), or `echo latest > /etc/dnf/vars/releasever` on Amazon Linux 2023.
 
 ## kisa-2026 (revision 15)
 
@@ -901,15 +902,16 @@ KISA CII technical vulnerability assessment guide, 2026 edition — Unix servers
 
 Accounts lock after repeated login failures (로그인에 여러 번 실패하면 계정이 잠김) — severity high, evaluates an expression.
 
-Checks that the login and (when an SSH server is present) sshd PAM stacks lock an account after at most `max_failures` failed attempts, with pam_faillock or pam_tally2. pam_faillock only locks with an authfail line plus a preauth or authsucc line, and sshd only uses PAM with UsePAM yes.
+Checks that the login and (when an SSH server is present) sshd PAM stacks lock an account after at most `max_failures` failed attempts, with pam_faillock or pam_tally2. pam_faillock only locks with an authfail line plus a preauth or authsucc line, and sshd only uses PAM with UsePAM yes, in sshd_config or as an option the server is started with; the stack is that of the PAM service it uses (PAMServiceName). The lock must hold for every account of the host but root that has a password: a pam_succeed_if or similar line that skips it for some users, admin_group without even_deny_root, and options that differ between the lines so that they never lock take it away, as magic_root of pam_tally2 does. Failures must count together for at least `min_seconds` (fail_interval), and a lock must last as long (unlock_time, 0 for one that an administrator ends): with less, guessing goes on almost without a pause. Accounts that are not in /etc/passwd are left to their directory (local_users_only).
 
 **Why.** Without a lockout, an attacker can try passwords against an account indefinitely.
 
-**Fix.** Enable pam_faillock (authselect enable-feature with-faillock, or preauth, authfail and account lines on Debian), set `deny = 10` or less in /etc/security/faillock.conf, and keep `UsePAM yes` in sshd_config.
+**Fix.** Enable pam_faillock (authselect enable-feature with-faillock, or preauth, authfail and account lines on Debian), set `deny = 10` or less in /etc/security/faillock.conf, and keep `UsePAM yes` in sshd_config. Keep fail_interval and unlock_time at their defaults (900 and 600 seconds) or longer, use the same options on every pam_faillock line, and add even_deny_root when admin_group is set.
 
 **Parameters.**
 
 - `max_failures` (int, default `10`, lower is stricter): Failed attempts before an account locks
+- `min_seconds` (int, default `120`, higher is stricter): Seconds that failures count together and that a lock lasts
 
 #### `accounts.passwd-no-hashes`
 
@@ -1099,11 +1101,11 @@ Checks that /etc/shadow exists, so hashes are kept out of the world-readable /et
 
 Only members of the wheel group can use su (wheel 그룹 구성원만 su를 쓸 수 있음) — severity high, compares one setting.
 
-Checks that the su PAM stack has a pam_wheel line that denies users outside the wheel group (or the group given with group=), or that su itself is restricted by its permissions (owned by root, group wheel, sudo, admin or adm, setuid, not executable by others). A line with trust or deny, a control that does not deny (optional, sufficient), or a sufficient rule earlier in the stack does not restrict su.
+Checks that the su PAM stack, and that of the service su-l which `su -` uses, have a pam_wheel line that denies users outside the wheel group (or the group given with group=), or that su itself is restricted by its permissions (owned by root, group wheel, sudo, admin or adm, setuid, not executable by others). A line with trust or deny, a control that does not deny (optional, sufficient), a sufficient rule earlier in the stack, or a pam_succeed_if or similar rule that skips the line for some users does not restrict su. runuser is not checked: only root can use it.
 
 **Why.** Without the restriction, any user who learns the root password can become root with su.
 
-**Fix.** Add `auth required pam_wheel.so use_uid` to /etc/pam.d/su, before the common-auth or system-auth include, and add administrators to the wheel group. Or restrict the program to an administrators' group (`chgrp wheel /usr/bin/su && chmod 4750 /usr/bin/su`; on Debian and Ubuntu use the group sudo and `dpkg-statoverride`, so that package updates keep it).
+**Fix.** Add `auth required pam_wheel.so use_uid` to /etc/pam.d/su, before the common-auth or system-auth include and any rule that skips others, and add administrators to the wheel group. Do the same in /etc/pam.d/su-l unless it includes su. Or restrict the program to an administrators' group (`chgrp wheel /usr/bin/su && chmod 4750 /usr/bin/su`; on Debian and Ubuntu use the group sudo and `dpkg-statoverride`, so that package updates keep it).
 
 #### `accounts.system-account-shells`
 
@@ -1151,13 +1153,13 @@ Lists PATH assignments in the system-wide and root's startup files that put the 
 
 #### `env.umask-login-defs`
 
-The default umask keeps new files unwritable by group and others (기본 umask가 그룹·기타 사용자의 쓰기를 막음 (login.defs)) — severity medium, compares one setting.
+The default umask keeps new files unwritable by group and others (기본 umask가 그룹·기타 사용자의 쓰기를 막음 (login.defs, PAM)) — severity medium, compares one setting.
 
-Checks that UMASK in /etc/login.defs removes write permission for group and others (022 or stricter). shadow-utils and pam_umask use it for new sessions and home directories. The check reads UMASK only: with `USERGROUPS_ENAB yes` (the default of Debian and Red Hat family systems) users whose primary group is their own private group get group write added to it.
+Checks that the umask a login starts with removes write permission for group and others (022 or stricter). That is UMASK in /etc/login.defs, which shadow-utils and pam_umask use, and what pam_umask sets in the PAM sessions of login, sshd, su and su -l instead of it: its umask= option, or umask= in the GECOS field of an account in /etc/passwd. The most permissive one is shown. A startup file of the shell can still change it, but not for sftp or a command that does not read one (env.umask-startup-files reads those files). With `USERGROUPS_ENAB yes` (the default of Debian and Red Hat family systems) or the usergroups option of pam_umask, users whose primary group is their own private group get group write added to it, which is not counted.
 
 **Why.** A permissive umask makes new files writable by other users.
 
-**Fix.** Set `UMASK 022` (or `027`) in /etc/login.defs.
+**Fix.** Set `UMASK 022` (or `027`) in /etc/login.defs. When the source is a file in /etc/pam.d, remove the umask= option of pam_umask there, or set it to 022 or stricter; when it is /etc/passwd, remove umask= from the GECOS field of the account (`usermod -c`).
 
 #### `env.umask-startup-files`
 
@@ -1523,11 +1525,11 @@ Checks that the ftp account, if it exists, has a shell such as /sbin/nologin or 
 
 NFS exports are limited to the hosts that need them (NFS 공유가 필요한 호스트로 제한됨) — severity high, lists what violates it.
 
-Lists the entries of /etc/exports and /etc/exports.d/*.exports that are open to every host (a client of "*", or only options, as in `/srv (rw)`, which is the usual slip of a space before the parenthesis) and the ones that let a remote root act as root (no_root_squash). An export added at run time with exportfs is not in these files. Applies when an NFS server is started and /etc/exports or /etc/exports.d is there; otherwise services.review-nfs-other asks for a review.
+Lists the entries of /etc/exports and /etc/exports.d/*.exports that do not limit the hosts, and the ones that let a remote root act as root (no_root_squash). The entries are read as exportfs reads them. The first are a client of "*"; no client, or only options, as in `/srv (rw)`, which is the usual slip of a space before the parenthesis; a name pattern that names no host or domain (`?*`, `*.*`); a network wider than any private one (`0.0.0.0/0`, or an IPv4 prefix under 8 or an IPv6 prefix under 7); and `gss/krb5`, which is any host with a Kerberos ticket. For the second, the default options of a line (`/srv -no_root_squash host1(rw)`) count too, and the last of opposite options does. Which hosts are in a netgroup (`@name`) is not looked up, and a pattern for a whole domain passes, however wide (`*.com`). When no entry fails but the files have an option that is not known, or something else that exportfs stops reading a file at, the check is an error. An export added at run time with exportfs is not in these files. Applies when an NFS server is started and /etc/exports or /etc/exports.d is there; otherwise services.review-nfs-other asks for a review.
 
 **Why.** An export open to everyone, or without root_squash, hands the shared files to any host on the network.
 
-**Fix.** List the hosts or networks that need each export (`/srv/data 192.0.2.0/24(rw)`), put no space before the parenthesis, and keep root_squash.
+**Fix.** List the hosts or networks that need each export (`/srv/data 192.0.2.0/24(rw)`), put no space before the parenthesis, remove no_root_squash from the options of the client and from the default options of the line (`-no_root_squash`), and apply the change with `exportfs -ra`. `exportfs -v` then shows the options in effect.
 
 #### `services.no-automount`
 
@@ -1543,21 +1545,21 @@ Lists the ways the automounter (autofs) is started: enabled units, units running
 
 Services that amplify traffic are not started (트래픽을 증폭하는 서비스 미사용) — severity high, lists what violates it.
 
-Lists the ways the echo, discard, daytime and chargen services are started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name.
+Lists the ways the echo, discard, daytime and chargen services are started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name. On a running system, a listener on the port (7, 9, 13, 19) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. An image or a mounted root cannot show listeners.
 
 **Why.** These test services answer anyone, so attackers can bounce and amplify traffic through them.
 
-**Fix.** Disable them in inetd/xinetd (`disable = yes`).
+**Fix.** Disable them in inetd/xinetd (`disable = yes`). Stop a program that is only listening, and remove what starts it (rc.local, a cron job); if it is another service, waive this check.
 
 #### `services.no-finger`
 
 The finger service is not started (finger 서비스 미사용) — severity high, lists what violates it.
 
-Lists the ways the finger service (fingerd, cfingerd) is started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program.
+Lists the ways the finger service (fingerd, cfingerd) is started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (tcp 79) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. An image or a mounted root cannot show listeners.
 
 **Why.** finger tells anyone on the network who your users are and when they log in.
 
-**Fix.** Disable the service: remove its inetd/xinetd entry, or `systemctl disable --now` its unit.
+**Fix.** Disable the service: remove its inetd/xinetd entry, or `systemctl disable --now` its unit. Stop a program that is only listening, and remove what starts it (rc.local, a cron job); if it is another service, waive this check.
 
 #### `services.no-nfs-server`
 
@@ -1583,11 +1585,11 @@ Lists the ways the NIS server and client daemons (ypserv, ypbind, yppasswdd, ypx
 
 The r-services are not started (r 계열 서비스 미사용) — severity high, lists what violates it.
 
-Lists the ways rsh, rlogin and rexec (inetd's shell, login and exec services, or their units) are started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program.
+Lists the ways rsh, rlogin and rexec (inetd's shell, login and exec services, or their units) are started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (tcp 512, 513, 514) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. rsyslogd and syslog-ng, which receive logs on tcp 514, do not count when they are seen, so run the scan as root on a log server. An image or a mounted root cannot show listeners.
 
 **Why.** The r-services send passwords in clear text and trust hosts by address.
 
-**Fix.** Disable rsh, rlogin and rexec and use SSH instead.
+**Fix.** Disable rsh, rlogin and rexec and use SSH instead. Stop a program that is only listening, and remove what starts it (rc.local, a cron job); if it is another service, waive this check.
 
 #### `services.no-rpc`
 
@@ -1603,31 +1605,31 @@ Lists the ways legacy RPC services (rusersd, rwalld, sprayd, rstatd, rexd, the C
 
 SNMP is not started unless needed (필요하지 않으면 SNMP 서비스를 시작하지 않음) — severity medium, lists what violates it.
 
-Lists the ways the SNMP agent (snmpd) is started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program.
+Lists the ways the SNMP agent (snmpd) is started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (161) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. An image or a mounted root cannot show listeners.
 
 **Why.** An SNMP agent exposes system details and, misconfigured, lets others change settings.
 
-**Fix.** Disable snmpd if nothing monitors this host through SNMP; otherwise waive this check and secure snmpd.
+**Fix.** Disable snmpd if nothing monitors this host through SNMP; otherwise waive this check and secure snmpd. Stop an agent that is only listening, and remove what starts it (rc.local, a cron job).
 
 #### `services.no-telnet`
 
 Telnet is not started (텔넷 서비스 미사용) — severity medium, lists what violates it.
 
-Lists the ways the telnet service is started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program.
+Lists the ways the telnet service is started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (tcp 23) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. An image or a mounted root cannot show listeners.
 
 **Why.** Telnet sends passwords and sessions in clear text.
 
-**Fix.** Disable telnet and use SSH.
+**Fix.** Disable telnet and use SSH. Stop a program that is only listening, and remove what starts it (rc.local, a cron job); if it is another service, waive this check.
 
 #### `services.no-tftp-talk`
 
 tftp and talk are not started (tftp, talk 서비스 미사용) — severity high, lists what violates it.
 
-Lists the ways the tftp, talk and ntalk services are started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program.
+Lists the ways the tftp, talk and ntalk services are started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (udp 69, 517, 518) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. An image or a mounted root cannot show listeners.
 
 **Why.** tftp serves files without authentication; talk is an old, unneeded chat service.
 
-**Fix.** Disable them.
+**Fix.** Disable them. Stop a program that is only listening, and remove what starts it (rc.local, a cron job); if it is another service, waive this check.
 
 #### `services.postfix-no-open-relay`
 
@@ -1653,7 +1655,7 @@ Checks disable_vrfy_command in /etc/postfix/main.cf. Postfix answers VRFY, which
 
 Review anonymous access to file-sharing services (파일 공유 서비스 익명 접근 검토) — severity high, a review (`MANUAL`).
 
-Applies when a file-sharing service the other checks do not read is started: NFS, an FTP server other than vsftpd, vsftpd or Samba without their configuration file (vsftpd with a vsftpd.conf is services.vsftpd-no-anonymous, Samba with an smb.conf is services.samba-no-guest); then shows how, for a review of its configuration. Not applicable otherwise.
+Applies when a file-sharing service the other checks do not read is started: NFS, an FTP server other than vsftpd, vsftpd or Samba without their configuration file (vsftpd with a vsftpd.conf is services.vsftpd-no-anonymous, Samba with an smb.conf is services.samba-no-guest); then shows how, for a review of its configuration. Not applicable otherwise. On a running system, a listener on the port (tcp 21) that nothing else starts counts as an FTP server, whatever program it is.
 
 **Why.** Anonymous access to shared files lets anyone read, and sometimes write, them.
 
@@ -1683,7 +1685,7 @@ Applies when a DNS server is started; then shows how, and the installed versions
 
 Review the FTP server's banner, encryption and root login (FTP 서버의 배너·암호화·root 로그인 설정 검토) — severity high, a review (`MANUAL`).
 
-Applies when an FTP server other than vsftpd is started, or vsftpd is started and has no vsftpd.conf (vsftpd with a configuration is checked by services.vsftpd-banner, services.vsftpd-tls and services.vsftpd-no-root); then shows how it was started, for a review of its configuration. Not applicable otherwise.
+Applies when an FTP server other than vsftpd is started, or vsftpd is started and has no vsftpd.conf (vsftpd with a configuration is checked by services.vsftpd-banner, services.vsftpd-tls and services.vsftpd-no-root); then shows how it was started, for a review of its configuration. Not applicable otherwise. On a running system, a listener on the port (tcp 21) that nothing else starts counts as an FTP server, whatever program it is.
 
 **Why.** Plain FTP sends passwords in clear text, a version banner tells attackers which exploits to try, and a root login over FTP exposes the host.
 
@@ -1693,7 +1695,7 @@ Applies when an FTP server other than vsftpd is started, or vsftpd is started an
 
 Review the FTP server (FTP 서버 설정 검토) — severity medium, a review (`MANUAL`).
 
-Applies when an FTP server is started; then shows how, for a review of its configuration. Not applicable otherwise.
+Applies when an FTP server is started; then shows how, for a review of its configuration. Not applicable otherwise. On a running system, a listener on the port (tcp 21) that nothing else starts counts as an FTP server, whatever program it is.
 
 **Why.** Plain FTP sends passwords in clear text, and a version banner tells attackers which exploits to try.
 
@@ -1743,7 +1745,7 @@ Applies when an NFS server is started but /etc/exports and /etc/exports.d are no
 
 Review root login through telnet and other remote terminal services (telnet 등 원격 터미널 서비스의 root 로그인 검토) — severity high, a review (`MANUAL`).
 
-Applies when telnet or rlogin is started; then shows how, for a review of whether root can log in through it. Not applicable otherwise. The OpenSSH checks do not cover these services.
+Applies when telnet or rlogin is started; then shows how, for a review of whether root can log in through it. Not applicable otherwise. The OpenSSH checks do not cover these services. On a running system, a listener on the port (tcp 23, 513) that nothing else starts counts as telnet or rlogin, whatever program it is.
 
 **Why.** A telnet or rlogin server lets root log in remotely unless its login stack refuses it, and it sends the password in clear text.
 
@@ -1763,7 +1765,7 @@ Shows what the host has for applying updates: the release and whether it is in t
 
 Review the SNMP agent (SNMP 에이전트 설정 검토) — severity high, a review (`MANUAL`).
 
-Applies when an SNMP agent is started but /etc/snmp/snmpd.conf is not there (it may take its configuration from elsewhere); then shows how it was started, for a review of its configuration. When the file is there, services.snmp-v3-only, services.snmp-community-strong and services.snmp-access-restricted decide. Not applicable otherwise.
+Applies when an SNMP agent is started but no configuration of it was found (it may take it from elsewhere); then shows how it was started, for a review of its configuration. When there is one, services.snmp-v3-only, services.snmp-community-strong and services.snmp-access-restricted decide. Not applicable otherwise. On a running system, a listener on port 161 that nothing else starts counts as an SNMP agent, whatever program it is.
 
 **Why.** SNMP v1/v2c communities travel in clear text and default ones are the first thing scanners try.
 
@@ -1793,7 +1795,7 @@ Lists the shares of /etc/samba/smb.conf with "guest ok = yes" or "public = yes",
 
 SNMP answers only the hosts that need it (SNMP는 필요한 호스트에만 응답) — severity high, lists what violates it.
 
-Lists the community entries of /etc/snmp/snmpd.conf and the files it includes that answer every source address while the agent is not limited to the host itself with agentAddress. On a live host, a UDP socket on port 161 that is open to other hosts also counts as not limited, since a listen address on the command line (for example in /etc/default/snmpd) overrides agentAddress. Applies when the agent is started and the configuration is at its usual place.
+Lists the community entries of the agent that answer every source address while the agent is not limited to the host itself, by agentAddress or by the addresses of its command line. The entries are read from the files it reads (snmpd.conf and the like in /etc/snmp and the other directories of net-snmp, its state in /var/lib/snmp or /var/lib/net-snmp, and what they include) and the options it is started with (-c, -C, --rocommunity=... in a unit, an environment file or an init script). On a live host, a UDP socket on port 161 that is open to other hosts also counts as not limited. When it is not known how the agent is started, the result is ERROR. Applies when the agent is started and a configuration was found.
 
 **Why.** An agent that answers any address with a community string can be asked by anyone who can reach it.
 
@@ -1803,7 +1805,7 @@ Lists the community entries of /etc/snmp/snmpd.conf and the files it includes th
 
 SNMP community strings are not guessable (SNMP community 문자열은 추측하기 어려움) — severity high, lists what violates it.
 
-Lists the community strings of /etc/snmp/snmpd.conf and the files it includes that are a well-known name (public, private, ...) or shorter than 8 characters. The strings themselves are never read into the result. Applies when the agent is started and the configuration is at its usual place.
+Lists the community strings of the agent that are a well-known name (public, private, ...) or shorter than 8 characters: in the files it reads (snmpd.conf and the like in /etc/snmp and the other directories of net-snmp, its state in /var/lib/snmp or /var/lib/net-snmp, and what they include) and the options it is started with (-c, -C, --rocommunity=... in a unit, an environment file or an init script). The strings themselves are never read into the result. When it is not known how the agent is started, the result is ERROR unless a weak string was found. Applies when the agent is started and a configuration was found.
 
 **Why.** Default community names are the first thing scanners try; a short one falls to guessing.
 
@@ -1813,7 +1815,7 @@ Lists the community strings of /etc/snmp/snmpd.conf and the files it includes th
 
 The SNMP agent has no SNMPv1 or v2c access (SNMP 에이전트에 SNMPv1·v2c 접근이 없음) — severity high, lists what violates it.
 
-Lists the SNMPv1 and v2c access entries (rocommunity, rwcommunity, authcommunity, com2sec) of /etc/snmp/snmpd.conf and the files it includes. v1 and v2c send their community string in clear text and cannot authenticate a user. The security level of SNMPv3 users (rouser, rwuser) is not judged. Applies when the agent is started and its configuration is at the usual place; otherwise services.review-snmp-agent asks for a review.
+Lists the SNMPv1 and v2c access entries (rocommunity, rwcommunity, authcommunity, com2sec) of the agent: in the files it reads (snmpd.conf and the like in /etc/snmp and the other directories of net-snmp, its state in /var/lib/snmp or /var/lib/net-snmp, and what they include) and the options it is started with (-c, -C, --rocommunity=... in a unit, an environment file or an init script). v1 and v2c send their community string in clear text and cannot authenticate a user. The security level of SNMPv3 users (rouser, rwuser) is not judged. When it is not known how the agent is started, the result is ERROR unless an entry was found. Applies when the agent is started and a configuration was found; otherwise services.review-snmp-agent asks for a review.
 
 **Why.** Whoever sniffs a community string can read, and with rwcommunity change, what the agent exposes.
 
@@ -1833,7 +1835,7 @@ Checks that chrony, ntpd, ntpsec or systemd-timesyncd is enabled (as a unit or a
 
 The vsftpd banner does not show the version (vsftpd 접속 배너에 버전이 없음) — severity low, evaluates an expression.
 
-Checks what vsftpd tells a client that connects. Without ftpd_banner or banner_file it says "(vsFTPd x.y.z)"; a custom text or file that still contains a version number or the name vsftpd fails too. Only the default vsftpd.conf is read (a second default file or another .conf next to it makes the result ERROR). Applies when vsftpd is started and has a vsftpd.conf; another FTP server is services.review-ftp-other.
+Checks what vsftpd tells a client that connects. Without ftpd_banner or banner_file it says "(vsFTPd x.y.z)"; a custom text or file that still contains a version number or the name vsftpd fails too. The configuration is that of the files and options (-o) that vsftpd is started with in a unit, inetd or an init script, or else the default vsftpd.conf. When several vsftpd are started, every one must pass; when it is not known how one is started, the result is ERROR. Applies when vsftpd is started and has a configuration; another FTP server is services.review-ftp-other.
 
 **Why.** A version banner tells attackers which exploits to try.
 
@@ -1843,7 +1845,7 @@ Checks what vsftpd tells a client that connects. Without ftpd_banner or banner_f
 
 vsftpd allows no anonymous login (vsftpd가 익명 로그인을 허용하지 않음) — severity high, compares one setting.
 
-Checks anonymous_enable in vsftpd.conf. vsftpd allows anonymous logins unless it is set to NO (the packaged configurations set it). Only the default vsftpd.conf is read (a second default file or another .conf next to it makes the result ERROR). Applies when vsftpd is started and has a vsftpd.conf; otherwise services.review-anonymous-sharing asks for a review.
+Checks anonymous_enable of vsftpd, which allows anonymous logins unless it is set to NO (the packaged configurations set it). The configuration is that of the files and options (-o) that vsftpd is started with in a unit, inetd or an init script, or else the default vsftpd.conf. When several vsftpd are started, every one must pass; when it is not known how one is started, the result is ERROR. Applies when vsftpd is started and has a configuration; otherwise services.review-anonymous-sharing asks for a review.
 
 **Why.** Anonymous FTP lets anyone read, and sometimes write, the files it shares.
 
@@ -1853,7 +1855,7 @@ Checks anonymous_enable in vsftpd.conf. vsftpd allows anonymous logins unless it
 
 root cannot log in to vsftpd (root가 vsftpd에 로그인할 수 없음) — severity medium, evaluates an expression.
 
-Checks that root is refused: the FTP service's PAM stack has a pam_listfile line (item=user, sense=deny) whose file lists root (/etc/ftpusers, /etc/vsftpd/ftpusers), or userlist_enable makes vsftpd refuse root (a user list that holds it with userlist_deny=YES, or one that does not with userlist_deny=NO). Nested PAM includes are not followed, and a PAM rule before pam_listfile that may let root skip it (sufficient, an include) makes the result ERROR. Only the default vsftpd.conf is read (a second default file or another .conf next to it makes the result ERROR). Applies when vsftpd is started and has a vsftpd.conf; another FTP server is services.review-ftp-other.
+Checks that root is refused: the FTP service's PAM stack has a pam_listfile line (item=user, sense=deny) whose file lists root (/etc/ftpusers, /etc/vsftpd/ftpusers), or userlist_enable makes vsftpd refuse root (a user list that holds it with userlist_deny=YES, or one that does not with userlist_deny=NO). Nested PAM includes are not followed, and a PAM rule before pam_listfile that may let root skip it (sufficient, an include) makes the result ERROR. The configuration is that of the files and options (-o) that vsftpd is started with in a unit, inetd or an init script, or else the default vsftpd.conf. When several vsftpd are started, every one must pass; when it is not known how one is started, the result is ERROR. Applies when vsftpd is started and has a configuration; another FTP server is services.review-ftp-other.
 
 **Why.** A root password sent over FTP, even over TLS, puts the whole host at the mercy of one login.
 
@@ -1863,7 +1865,7 @@ Checks that root is refused: the FTP service's PAM stack has a pam_listfile line
 
 vsftpd requires TLS (vsftpd가 TLS를 요구함) — severity medium, evaluates an expression.
 
-Checks ssl_enable in vsftpd.conf and that local logins are still required to use it (force_local_logins_ssl, YES by default). Plain FTP sends passwords and files in clear text. Only the default vsftpd.conf is read (a second default file or another .conf next to it makes the result ERROR). Applies when vsftpd is started and has a vsftpd.conf; another FTP server is services.review-ftp-other.
+Checks ssl_enable of vsftpd and that local logins are still required to use it (force_local_logins_ssl, YES by default). Plain FTP sends passwords and files in clear text. The configuration is that of the files and options (-o) that vsftpd is started with in a unit, inetd or an init script, or else the default vsftpd.conf. When several vsftpd are started, every one must pass; when it is not known how one is started, the result is ERROR. Applies when vsftpd is started and has a configuration; another FTP server is services.review-ftp-other.
 
 **Why.** Plain FTP sends passwords in clear text.
 
@@ -1883,11 +1885,11 @@ Lists Match blocks of the OpenSSH server configuration that set PermitRootLogin 
 
 SSH does not allow direct root login (SSH root 직접 로그인 차단) — severity high, compares one setting.
 
-Checks the global PermitRootLogin setting of the OpenSSH server. On a live host the effective value comes from `sshd -T`, so the default of the installed version counts.
+Checks the global PermitRootLogin setting of the OpenSSH server. On a live host the effective value comes from `sshd -T`, so the default of the installed version counts. An option that the server is started with (`-o PermitRootLogin=...`, or another file with `-f`) counts too when a systemd unit, an init script, inetd or xinetd starts it; a server started in another way, such as by hand or as a container's command, is not seen.
 
 **Why.** Direct root logins remove accountability and expose the most privileged account to password guessing and stolen keys.
 
-**Fix.** Set `PermitRootLogin no` in /etc/ssh/sshd_config (or a file it includes) and reload sshd. Administrators log in with their own accounts and use sudo or su.
+**Fix.** Set `PermitRootLogin no` in /etc/ssh/sshd_config (or a file it includes) and reload sshd. When the evidence names another file, such as /etc/default/ssh, /etc/sysconfig/sshd or a unit file, the server is started with an option that wins over sshd_config: take it out there and restart the service. Administrators log in with their own accounts and use sudo or su.
 
 ## stig-ubuntu2204 (revision 4)
 

@@ -51,15 +51,16 @@ vmsctl 에센셜 — 리눅스 서버를 위한 간추린 보안 강화 기준
 
 로그인에 여러 번 실패하면 계정이 잠김 — 심각도 높음, 식을 평가합니다.
 
-login과 (SSH 서버가 있으면) sshd의 PAM 스택이 pam_faillock이나 pam_tally2로 로그인 실패 `max_failures`번 이내에 계정을 잠그는지 확인합니다. pam_faillock은 authfail 줄과 함께 preauth나 authsucc 줄이 있어야 잠그고, sshd는 UsePAM yes일 때만 PAM을 사용합니다.
+login과 (SSH 서버가 있으면) sshd의 PAM 스택이 pam_faillock이나 pam_tally2로 로그인 실패 `max_failures`번 이내에 계정을 잠그는지 확인합니다. pam_faillock은 authfail 줄과 함께 preauth나 authsucc 줄이 있어야 잠그고, sshd는 UsePAM이 yes일 때만(sshd_config나 서버를 시작할 때 넘기는 옵션으로 정합니다) PAM을 사용합니다. sshd는 서버가 실제로 쓰는 PAM 서비스(PAMServiceName)의 스택을 봅니다. root를 뺀, 비밀번호가 있는 모든 계정이 잠겨야 합니다. 일부 사용자에게 잠금을 건너뛰게 하는 pam_succeed_if 같은 줄, even_deny_root 없는 admin_group, 줄마다 옵션이 달라 결코 잠기지 않는 설정, pam_tally2의 magic_root는 잠금을 없앱니다. 실패 횟수는 `min_seconds`초 이상 함께 세어야 하고(fail_interval), 잠금도 그만큼 유지되어야 합니다(unlock_time, 0이면 관리자가 풀 때까지). 이보다 짧으면 거의 쉬지 않고 계속 추측할 수 있습니다. /etc/passwd에 없는 계정의 잠금은 해당 디렉터리 서비스에 맡깁니다(local_users_only).
 
 **이유.** 잠금이 없으면 공격자가 한 계정에 대해 비밀번호를 끝없이 시도할 수 있습니다.
 
-**조치 방법.** pam_faillock을 켜고(`authselect enable-feature with-faillock`, Debian에서는 preauth, authfail, account 줄 추가), /etc/security/faillock.conf에 `deny = 10` 이하를 설정하고, sshd_config에는 `UsePAM yes`를 유지하세요.
+**조치 방법.** pam_faillock을 켜고(`authselect enable-feature with-faillock`, Debian에서는 preauth, authfail, account 줄 추가), /etc/security/faillock.conf에 `deny = 10` 이하를 설정하고, sshd_config에는 `UsePAM yes`를 유지하세요. fail_interval과 unlock_time은 기본값(900초, 600초) 이상으로 두고, 모든 pam_faillock 줄에 같은 옵션을 쓰며, admin_group을 설정했으면 even_deny_root도 추가하세요.
 
 **매개변수** (설명은 영어).
 
 - `max_failures` (int, 기본값 `10`, 더 낮을수록 엄격): Failed attempts before an account locks
+- `min_seconds` (int, 기본값 `120`, 더 높을수록 엄격): Seconds that failures count together and that a lock lasts
 
 #### `accounts.no-empty-passwords`
 
@@ -177,11 +178,11 @@ root(GID 0), wheel, sudo, admin 그룹의 구성원을 나열합니다. 해당 �
 
 wheel 그룹 구성원만 su를 쓸 수 있음 — 심각도 높음, 설정 하나를 비교합니다.
 
-su의 PAM 스택에 wheel 그룹(또는 group=으로 지정한 그룹) 밖의 사용자를 거부하는 pam_wheel 줄이 있는지, 또는 su 자체가 권한으로 제한되어 있는지(root 소유, 그룹은 wheel, sudo, admin, adm 중 하나, setuid, 다른 사용자는 실행 불가) 확인합니다. trust나 deny가 붙은 줄, 거부하지 않는 제어값(optional, sufficient), 스택에서 더 앞에 있는 sufficient 규칙은 su를 제한하지 못합니다.
+su의 PAM 스택과 `su -`가 쓰는 서비스인 su-l의 스택에 wheel 그룹(또는 group=으로 지정한 그룹) 밖의 사용자를 거부하는 pam_wheel 줄이 있는지, 또는 su 자체가 권한으로 제한되어 있는지(root 소유, 그룹은 wheel, sudo, admin, adm 중 하나, setuid, 다른 사용자는 실행 불가) 확인합니다. trust나 deny가 붙은 줄, 거부하지 않는 제어값(optional, sufficient), 스택에서 더 앞에 있는 sufficient 규칙, 일부 사용자에게 이 줄을 건너뛰게 하는 pam_succeed_if 같은 규칙은 su를 제한하지 못합니다. runuser는 root만 쓸 수 있어 확인하지 않습니다.
 
 **이유.** 제한이 없으면 root 비밀번호를 알게 된 사용자는 누구나 su로 root가 될 수 있습니다.
 
-**조치 방법.** /etc/pam.d/su에서 common-auth나 system-auth 포함 줄보다 앞에 `auth required pam_wheel.so use_uid`를 추가하고, 관리자를 wheel 그룹에 넣으세요. 또는 프로그램 자체를 관리자 그룹으로 제한하세요(`chgrp wheel /usr/bin/su && chmod 4750 /usr/bin/su`. Debian과 Ubuntu에서는 그룹을 sudo로 하고 `dpkg-statoverride`를 써야 패키지 업데이트 뒤에도 유지됩니다).
+**조치 방법.** /etc/pam.d/su에서 common-auth나 system-auth 포함 줄과 다른 줄을 건너뛰게 하는 규칙보다 앞에 `auth required pam_wheel.so use_uid`를 추가하고, 관리자를 wheel 그룹에 넣으세요. /etc/pam.d/su-l이 su를 포함하지 않으면 그 파일에도 똑같이 추가하세요. 또는 프로그램 자체를 관리자 그룹으로 제한하세요(`chgrp wheel /usr/bin/su && chmod 4750 /usr/bin/su`. Debian과 Ubuntu에서는 그룹을 sudo로 하고 `dpkg-statoverride`를 써야 패키지 업데이트 뒤에도 유지됩니다).
 
 #### `accounts.uid0-only-root`
 
@@ -215,13 +216,13 @@ PATH에서 현재 디렉터리를 먼저 찾지 않음 — 심각도 높음, 위
 
 #### `env.umask-login-defs`
 
-기본 umask가 그룹·기타 사용자의 쓰기를 막음 (login.defs) — 심각도 중간, 설정 하나를 비교합니다.
+기본 umask가 그룹·기타 사용자의 쓰기를 막음 (login.defs, PAM) — 심각도 중간, 설정 하나를 비교합니다.
 
-/etc/login.defs의 UMASK가 그룹과 다른 사용자의 쓰기 권한을 없애는지(022 또는 더 엄격한 값) 확인합니다. shadow-utils와 pam_umask가 새 세션과 홈 디렉터리에 이 값을 씁니다. 이 점검은 UMASK만 읽습니다. `USERGROUPS_ENAB yes`(Debian과 Red Hat 계열의 기본값)이면 기본 그룹이 자기 이름의 전용 그룹인 사용자는 그룹 쓰기 권한이 더해집니다.
+로그인할 때 처음 적용되는 umask가 그룹과 다른 사용자의 쓰기 권한을 없애는지(022 또는 더 엄격한 값) 확인합니다. shadow-utils와 pam_umask가 쓰는 /etc/login.defs의 UMASK와, pam_umask가 login, sshd, su, su -l의 PAM 세션에서 그 대신 적용하는 값(umask= 옵션, /etc/passwd에 있는 계정의 GECOS 필드에 적힌 umask=)을 함께 보고 가장 느슨한 값을 표시합니다. 셸 시작 파일이 나중에 값을 바꿀 수 있지만, sftp나 시작 파일을 읽지 않는 명령에는 적용되지 않습니다(시작 파일은 env.umask-startup-files가 확인합니다). `USERGROUPS_ENAB yes`(Debian과 Red Hat 계열의 기본값)이거나 pam_umask에 usergroups 옵션이 있으면 기본 그룹이 자기 이름의 전용 그룹인 사용자는 그룹 쓰기 권한이 더해지며, 이것은 위반으로 보지 않습니다.
 
 **이유.** umask가 느슨하면 새로 만든 파일을 다른 사용자가 수정할 수 있습니다.
 
-**조치 방법.** /etc/login.defs에 `UMASK 022`(또는 `027`)을 설정하세요.
+**조치 방법.** /etc/login.defs에 `UMASK 022`(또는 `027`)을 설정하세요. 출처가 /etc/pam.d의 파일이면 그 줄에서 pam_umask의 umask= 옵션을 지우거나 022 이상으로 엄격하게 바꾸고, /etc/passwd이면 그 계정의 GECOS 필드에서 umask=를 지우세요(`usermod -c`).
 
 #### `files.at-spool`
 
@@ -467,11 +468,11 @@ SELinux는 /etc/selinux/config가 SELINUX=enforcing으로 설정되어 있는지
 
 finger 서비스 미사용 — 심각도 높음, 위반하는 것을 나열합니다.
 
-finger 서비스(fingerd, cfingerd)가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다.
+finger 서비스(fingerd, cfingerd)가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다. 실행 중인 시스템에서는 이런 경로 없이 해당 포트(tcp 79)에서 수신 대기하는 프로그램도 종류와 상관없이 나열합니다(루프백 인터페이스에서는 그 서비스의 프로그램이 아닌 것은 제외). 어떤 프로그램인지는 root로 스캔할 때만 확인됩니다. 이미지나 마운트한 루트에서는 수신 대기를 확인할 수 없습니다.
 
 **이유.** finger는 네트워크의 누구에게나 이 호스트의 사용자가 누구이고 언제 로그인하는지 알려 줍니다.
 
-**조치 방법.** 서비스를 끄세요. inetd/xinetd 항목을 지우거나 그 유닛을 `systemctl disable --now`로 끕니다.
+**조치 방법.** 서비스를 끄세요. inetd/xinetd 항목을 지우거나 그 유닛을 `systemctl disable --now`로 끕니다. 수신 대기만 하고 있는 프로그램은 종료하고, 그 프로그램을 시작하는 설정(rc.local, cron 작업)도 지우세요. 다른 서비스라면 이 점검을 예외(waiver)로 두세요.
 
 #### `services.no-nis`
 
@@ -497,31 +498,31 @@ CUPS(cupsd, cups-browsed)와 Avahi(avahi-daemon)가 시작되는 경로를 활�
 
 r 계열 서비스 미사용 — 심각도 높음, 위반하는 것을 나열합니다.
 
-rsh, rlogin, rexec(inetd의 shell, login, exec 서비스나 그 유닛)가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다.
+rsh, rlogin, rexec(inetd의 shell, login, exec 서비스나 그 유닛)가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다. 실행 중인 시스템에서는 이런 경로 없이 해당 포트(tcp 512, 513, 514)에서 수신 대기하는 프로그램도 종류와 상관없이 나열합니다(루프백 인터페이스에서는 그 서비스의 프로그램이 아닌 것은 제외). tcp 514로 로그를 받는 rsyslogd와 syslog-ng는 프로그램이 확인되면 rsh로 세지 않으므로, 로그 서버는 root로 스캔하세요. 어떤 프로그램인지는 root로 스캔할 때만 확인됩니다. 이미지나 마운트한 루트에서는 수신 대기를 확인할 수 없습니다.
 
 **이유.** r 계열 서비스는 비밀번호를 평문으로 보내고 주소만으로 호스트를 신뢰합니다.
 
-**조치 방법.** rsh, rlogin, rexec를 끄고 SSH를 쓰세요.
+**조치 방법.** rsh, rlogin, rexec를 끄고 SSH를 쓰세요. 수신 대기만 하고 있는 프로그램은 종료하고, 그 프로그램을 시작하는 설정(rc.local, cron 작업)도 지우세요. 다른 서비스라면 이 점검을 예외(waiver)로 두세요.
 
 #### `services.no-telnet`
 
 텔넷 서비스 미사용 — 심각도 중간, 위반하는 것을 나열합니다.
 
-telnet 서비스가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다.
+telnet 서비스가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다. 실행 중인 시스템에서는 이런 경로 없이 해당 포트(tcp 23)에서 수신 대기하는 프로그램도 종류와 상관없이 나열합니다(루프백 인터페이스에서는 그 서비스의 프로그램이 아닌 것은 제외). 어떤 프로그램인지는 root로 스캔할 때만 확인됩니다. 이미지나 마운트한 루트에서는 수신 대기를 확인할 수 없습니다.
 
 **이유.** 텔넷은 비밀번호와 세션을 평문으로 보냅니다.
 
-**조치 방법.** 텔넷을 끄고 SSH를 쓰세요.
+**조치 방법.** 텔넷을 끄고 SSH를 쓰세요. 수신 대기만 하고 있는 프로그램은 종료하고, 그 프로그램을 시작하는 설정(rc.local, cron 작업)도 지우세요. 다른 서비스라면 이 점검을 예외(waiver)로 두세요.
 
 #### `services.no-tftp-talk`
 
 tftp, talk 서비스 미사용 — 심각도 높음, 위반하는 것을 나열합니다.
 
-tftp, talk, ntalk 서비스가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다.
+tftp, talk, ntalk 서비스가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다. 실행 중인 시스템에서는 이런 경로 없이 해당 포트(udp 69, 517, 518)에서 수신 대기하는 프로그램도 종류와 상관없이 나열합니다(루프백 인터페이스에서는 그 서비스의 프로그램이 아닌 것은 제외). 어떤 프로그램인지는 root로 스캔할 때만 확인됩니다. 이미지나 마운트한 루트에서는 수신 대기를 확인할 수 없습니다.
 
 **이유.** tftp는 인증 없이 파일을 내어 주고, talk는 오래되어 필요 없는 채팅 서비스입니다.
 
-**조치 방법.** 이 서비스들을 끄세요.
+**조치 방법.** 이 서비스들을 끄세요. 수신 대기만 하고 있는 프로그램은 종료하고, 그 프로그램을 시작하는 설정(rc.local, cron 작업)도 지우세요. 다른 서비스라면 이 점검을 예외(waiver)로 두세요.
 
 #### `services.time-sync`
 
@@ -634,11 +635,11 @@ OpenSSH 서버의 전역 MaxAuthTries 설정, 즉 연결 하나에서 허용하�
 
 SSH 로그인이 비밀번호를 받지 않음 — 심각도 중간, 식을 평가합니다.
 
-OpenSSH 서버가 PasswordAuthentication도, keyboard-interactive 인증(PAM을 거쳐 비밀번호를 입력하는 방식이며 OpenSSH 8.7 전에는 ChallengeResponseAuthentication이라는 이름이었습니다)도 받지 않는지 확인합니다. 실행 중인 호스트에서는 `sshd -T`가 알려 주는 실제 적용값을 쓰므로 설치된 버전의 기본값도 반영됩니다. 이 점검은 보수적이라, keyboard-interactive가 켜져 있어도 비밀번호 입력창을 띄울 수 없는 경우(UsePAM no)까지 실패로 처리합니다.
+OpenSSH 서버가 PasswordAuthentication도, keyboard-interactive 인증(PAM을 거쳐 비밀번호를 입력하는 방식이며 OpenSSH 8.7 전에는 ChallengeResponseAuthentication이라는 이름이었습니다)도 받지 않는지 확인합니다. 실행 중인 호스트에서는 `sshd -T`가 알려 주는 실제 적용값을 쓰므로 설치된 버전의 기본값도 반영되고, 유닛이나 init 스크립트가 서버를 시작할 때 넘기는 옵션(`-o`, `-f`)은 설정 파일보다 우선해서 반영됩니다. 이 점검은 보수적이라, keyboard-interactive가 켜져 있어도 비밀번호 입력창을 띄울 수 없는 경우(UsePAM no)까지 실패로 처리합니다.
 
 **이유.** 비밀번호는 네트워크를 통해 추측당하고, 재사용되고, 피싱당할 수 있습니다. 키 쌍은 추측할 수 없고 클라이언트 밖으로 나가지도 않습니다.
 
-**조치 방법.** 모든 관리자가 키로 로그인할 수 있는지 먼저 확인한 뒤, /etc/ssh/sshd_config(또는 그 파일이 포함하는 파일)에 `PasswordAuthentication no`와 `KbdInteractiveAuthentication no`를 설정하고 sshd를 다시 불러오세요.
+**조치 방법.** 모든 관리자가 키로 로그인할 수 있는지 먼저 확인한 뒤, /etc/ssh/sshd_config(또는 그 파일이 포함하는 파일)에 `PasswordAuthentication no`와 `KbdInteractiveAuthentication no`를 설정하고 sshd를 다시 불러오세요. 증거에 /etc/default/ssh나 유닛 파일 같은 다른 파일이 나오면 그 파일에서 옵션을 지우고 서비스를 다시 시작하세요.
 
 #### `ssh.permit-empty-passwords`
 
@@ -654,11 +655,11 @@ OpenSSH 서버의 전역 PermitEmptyPasswords 설정을 확인합니다. 실행 
 
 SSH root 직접 로그인 차단 — 심각도 높음, 설정 하나를 비교합니다.
 
-OpenSSH 서버의 전역 PermitRootLogin 설정을 확인합니다. 실행 중인 호스트에서는 `sshd -T`가 알려 주는 실제 적용값을 쓰므로, 설치된 버전의 기본값도 함께 반영됩니다.
+OpenSSH 서버의 전역 PermitRootLogin 설정을 확인합니다. 실행 중인 호스트에서는 `sshd -T`가 알려 주는 실제 적용값을 쓰므로, 설치된 버전의 기본값도 함께 반영됩니다. systemd 유닛, init 스크립트, inetd, xinetd가 서버를 시작할 때 넘기는 옵션(`-o PermitRootLogin=...`, 다른 설정 파일을 지정하는 `-f`)도 반영합니다. 직접 실행했거나 컨테이너의 명령으로 실행한 서버의 옵션은 확인하지 못합니다.
 
 **이유.** root로 직접 로그인하면 누가 접속했는지 추적할 수 없고, 가장 강한 권한을 가진 계정이 비밀번호 추측과 키 유출에 그대로 노출됩니다.
 
-**조치 방법.** /etc/ssh/sshd_config(또는 그 파일이 포함하는 파일)에 `PermitRootLogin no`를 설정하고 sshd를 다시 불러오세요. 관리자는 각자의 계정으로 로그인한 뒤 sudo나 su를 사용합니다.
+**조치 방법.** /etc/ssh/sshd_config(또는 그 파일이 포함하는 파일)에 `PermitRootLogin no`를 설정하고 sshd를 다시 불러오세요. 증거에 /etc/default/ssh, /etc/sysconfig/sshd나 유닛 파일 같은 다른 파일이 나오면 서버를 시작할 때 넘기는 옵션이 sshd_config보다 우선하는 것이니, 그 파일에서 옵션을 지우고 서비스를 다시 시작하세요. 관리자는 각자의 계정으로 로그인한 뒤 sudo나 su를 사용합니다.
 
 #### `ssh.permit-user-environment`
 
@@ -724,11 +725,11 @@ OpenSSH 서버의 전역 X11Forwarding 설정을 확인합니다. 실행 중인 
 
 ICMP 리다이렉트를 받지도 보내지도 않음 — 심각도 중간, 식을 평가합니다.
 
-net.ipv4.conf.all.accept_redirects, net.ipv4.conf.default.accept_redirects, net.ipv4.conf.all.send_redirects, net.ipv4.conf.default.send_redirects를 확인하며, 넷 다 0이어야 합니다. 실행 중인 호스트에서는 커널이 알려 주는 값을 쓰고, 마운트한 루트에서는 부팅할 때 sysctl.d(5)의 파일이 정하는 값을 씁니다. 그 파일이 정하지 않은 값은 판단할 수 없습니다. 존재하는 인터페이스를 하나씩 보지는 않습니다. "default"는 나중에 생기는 인터페이스에 적용되고, "all"은 모든 인터페이스의 리다이렉트 수신 설정에 적용됩니다.
+net.ipv4.conf.all.accept_redirects, net.ipv4.conf.default.accept_redirects, net.ipv4.conf.all.send_redirects, net.ipv4.conf.default.send_redirects가 모두 0인지, 그리고 자체 설정으로 리다이렉트를 받거나 보내는 네트워크 인터페이스가 없는지 확인합니다. "all"만으로는 인터페이스까지 꺼지지 않습니다. 커널은 "all"이나 인터페이스 중 하나라도 켜져 있으면 리다이렉트를 보내고, 받는 것도 둘 중 하나라도 켜져 있으면 받습니다(패킷을 전달하는 인터페이스에서는 둘 다 켜져 있을 때만 받습니다). "default"는 아직 주소가 없는 인터페이스에만 적용됩니다. 실행 중인 호스트에서는 커널이 알려 주는 값을 쓰며, 네트워크에서 리다이렉트가 들어올 일이 없는 루프백을 뺀 모든 인터페이스를 봅니다. 마운트한 루트에서는 부팅할 때 sysctl.d(5)의 파일이 정하는 값을 씁니다. 네 매개변수 중 파일이 정하지 않은 것이 있으면 판단할 수 없습니다. 이름을 적은 인터페이스에 리다이렉트를 켜는 줄이 있으면 실패하고, 와일드카드로 켜는 줄(net.ipv4.conf.*.send_redirects = 1)이 있으면 도구 버전에 따라 적용되지 않기도 하므로 판단할 수 없습니다.
 
 **이유.** 위조된 리다이렉트는 호스트의 경로를 바꾸고, 리다이렉트를 보내는 호스트는 자기 네트워크 구조를 다른 곳에 알려 줍니다.
 
-**조치 방법.** /etc/sysctl.d의 파일에서 네 매개변수를 모두 0으로 설정하고 `sysctl --system`으로 적용하세요.
+**조치 방법.** /etc/sysctl.d의 파일에서 네 매개변수를 모두 0으로 설정하고 `sysctl --system`으로 적용하세요. 이미 주소가 있는 인터페이스는 자기 값을 그대로 유지하므로, root로 다음 명령을 실행해 함께 끄세요. `for i in /proc/sys/net/ipv4/conf/*; do echo 0 > "$i/accept_redirects"; echo 0 > "$i/send_redirects"; done` 재부팅한 뒤에는 인터페이스가 "default" 값을 따릅니다. sysctl.d의 파일에 인터페이스별로 리다이렉트를 켜는 줄(net.ipv4.conf.eth0.send_redirects = 1)이 있으면 지우세요.
 
 #### `sysctl.kptr-restrict`
 
@@ -814,11 +815,11 @@ TCP SYN 쿠키가 켜져 있음 — 심각도 중간, 설정 하나를 비교합
 
 보안 업데이트가 자동으로 설치됨 — 심각도 중간, 식을 평가합니다.
 
-Debian과 Ubuntu: unattended-upgrades가 설치되어 있고, APT::Periodic::Unattended-Upgrade와 APT::Periodic::Update-Package-Lists가 0이 아니며(컨테이너 이미지처럼 apt의 주기 실행 전체를 끄는 APT::Periodic::Enable도 0이 아니어야 합니다), apt-daily와 apt-daily-upgrade 타이머가 켜져 있는지 확인합니다. RHEL 계열: dnf-automatic과 그 install 타이머가 켜져 있거나, 타이머가 켜져 있고 apply_updates = yes이거나(기본값은 no이며 알리기만 합니다), yum-cron이 켜져 있고 apply_updates = yes인 경우입니다. 어떤 업데이트를 설치할지(unattended-upgrades의 origins, dnf-automatic의 upgrade_type)는 읽지 않습니다. 기본값은 보안 업데이트이며, 파이프라인으로 패치하는 호스트라면 그 이유를 적어 예외(waiver)로 기록하세요.
+Debian과 Ubuntu: unattended-upgrades가 설치되어 있고, APT::Periodic::Unattended-Upgrade와 APT::Periodic::Update-Package-Lists가 0이 아니며(컨테이너 이미지처럼 apt의 주기 실행 전체를 끄는 APT::Periodic::Enable도 0이 아니어야 합니다), apt-daily와 apt-daily-upgrade 타이머가 켜져 있는지 확인합니다. RHEL 계열: dnf-automatic과 그 install 타이머가 켜져 있거나, 타이머가 켜져 있고 apply_updates = yes이거나(기본값은 no이며 알리기만 합니다), yum-cron이 켜져 있고 apply_updates = yes와 download_updates = yes인 경우입니다. 모두 켜져 있어도 실제로는 아무것도 설치되지 않는 경우 역시 취약으로 판정합니다. 타이머가 시작하는 서비스가 마스크되어 있거나 없거나 조건 때문에 실행되지 않는 경우, unattended-upgrades의 origin 중에 Debian이나 Ubuntu의 보안 업데이트를 제공하는 것이 없는 경우, 설치된 모든 패키지가 제외(Package-Blacklist, excludepkgs)되었거나 고정(hold)된 경우, 설정 오류로 실행이 중단되는 경우, Amazon Linux 2023의 저장소가 한 릴리스에 고정된 경우, 보안 업데이트를 구분하지 않는 CentOS 저장소에서 upgrade_type이 security인 경우입니다. origin이 미러(site=)나 stable-security 같은 suite를 지정하거나 다른 배포판이면 보안 업데이트가 포함되는지 알 수 없어 오류로 표시하므로, `unattended-upgrade --dry-run --debug`로 설치될 패키지를 확인하세요. 일부 패키지만 제외한 설정, apt 고정(pinning), 비활성화된 저장소는 판정하지 않습니다. 파이프라인으로 패치하는 호스트라면 그 이유를 적어 예외(waiver)로 기록하세요.
 
 **이유.** 침해 대부분은 몇 주 전에 이미 고쳐진 취약점을 씁니다. 누군가 기억해 주기를 기다리는 호스트는 뒤처집니다.
 
-**조치 방법.** Debian이나 Ubuntu: `apt install unattended-upgrades` 후 `dpkg-reconfigure -plow unattended-upgrades`를 실행하면 /etc/apt/apt.conf.d/20auto-upgrades에 `APT::Periodic::Update-Package-Lists "1";`와 `APT::Periodic::Unattended-Upgrade "1";`가 적힙니다. RHEL 계열: `dnf install dnf-automatic` 후 `systemctl enable --now dnf-automatic-install.timer`(또는 /etc/dnf/automatic.conf에 `apply_updates = yes`를 설정하고 dnf-automatic.timer를 켜세요).
+**조치 방법.** Debian이나 Ubuntu: `apt install unattended-upgrades` 후 `dpkg-reconfigure -plow unattended-upgrades`를 실행하면 /etc/apt/apt.conf.d/20auto-upgrades에 `APT::Periodic::Update-Package-Lists "1";`와 `APT::Periodic::Unattended-Upgrade "1";`가 적힙니다. RHEL 계열: `dnf install dnf-automatic` 후 `systemctl enable --now dnf-automatic-install.timer`(또는 /etc/dnf/automatic.conf에 `apply_updates = yes`를 설정하고 dnf-automatic.timer를 켜세요). `problem`이 표시되면 거기에 적힌 원인을 해결하세요. 서비스가 마스크되어 있다면 `systemctl unmask apt-daily.service apt-daily-upgrade.service`, origin 문제라면 /etc/apt/apt.conf.d/50unattended-upgrades를 수정하고(`apt-config dump Unattended-Upgrade`로 적용된 값을 확인), Amazon Linux 2023이라면 `echo latest > /etc/dnf/vars/releasever`를 실행하세요.
 
 ## kisa-2026 (리비전 15)
 
@@ -900,15 +901,16 @@ Debian과 Ubuntu: unattended-upgrades가 설치되어 있고, APT::Periodic::Una
 
 로그인에 여러 번 실패하면 계정이 잠김 — 심각도 높음, 식을 평가합니다.
 
-login과 (SSH 서버가 있으면) sshd의 PAM 스택이 pam_faillock이나 pam_tally2로 로그인 실패 `max_failures`번 이내에 계정을 잠그는지 확인합니다. pam_faillock은 authfail 줄과 함께 preauth나 authsucc 줄이 있어야 잠그고, sshd는 UsePAM yes일 때만 PAM을 사용합니다.
+login과 (SSH 서버가 있으면) sshd의 PAM 스택이 pam_faillock이나 pam_tally2로 로그인 실패 `max_failures`번 이내에 계정을 잠그는지 확인합니다. pam_faillock은 authfail 줄과 함께 preauth나 authsucc 줄이 있어야 잠그고, sshd는 UsePAM이 yes일 때만(sshd_config나 서버를 시작할 때 넘기는 옵션으로 정합니다) PAM을 사용합니다. sshd는 서버가 실제로 쓰는 PAM 서비스(PAMServiceName)의 스택을 봅니다. root를 뺀, 비밀번호가 있는 모든 계정이 잠겨야 합니다. 일부 사용자에게 잠금을 건너뛰게 하는 pam_succeed_if 같은 줄, even_deny_root 없는 admin_group, 줄마다 옵션이 달라 결코 잠기지 않는 설정, pam_tally2의 magic_root는 잠금을 없앱니다. 실패 횟수는 `min_seconds`초 이상 함께 세어야 하고(fail_interval), 잠금도 그만큼 유지되어야 합니다(unlock_time, 0이면 관리자가 풀 때까지). 이보다 짧으면 거의 쉬지 않고 계속 추측할 수 있습니다. /etc/passwd에 없는 계정의 잠금은 해당 디렉터리 서비스에 맡깁니다(local_users_only).
 
 **이유.** 잠금이 없으면 공격자가 한 계정에 대해 비밀번호를 끝없이 시도할 수 있습니다.
 
-**조치 방법.** pam_faillock을 켜고(`authselect enable-feature with-faillock`, Debian에서는 preauth, authfail, account 줄 추가), /etc/security/faillock.conf에 `deny = 10` 이하를 설정하고, sshd_config에는 `UsePAM yes`를 유지하세요.
+**조치 방법.** pam_faillock을 켜고(`authselect enable-feature with-faillock`, Debian에서는 preauth, authfail, account 줄 추가), /etc/security/faillock.conf에 `deny = 10` 이하를 설정하고, sshd_config에는 `UsePAM yes`를 유지하세요. fail_interval과 unlock_time은 기본값(900초, 600초) 이상으로 두고, 모든 pam_faillock 줄에 같은 옵션을 쓰며, admin_group을 설정했으면 even_deny_root도 추가하세요.
 
 **매개변수** (설명은 영어).
 
 - `max_failures` (int, 기본값 `10`, 더 낮을수록 엄격): Failed attempts before an account locks
+- `min_seconds` (int, 기본값 `120`, 더 높을수록 엄격): Seconds that failures count together and that a lock lasts
 
 #### `accounts.passwd-no-hashes`
 
@@ -1098,11 +1100,11 @@ root(GID 0), wheel, sudo, admin 그룹의 구성원을 나열합니다. 해당 �
 
 wheel 그룹 구성원만 su를 쓸 수 있음 — 심각도 높음, 설정 하나를 비교합니다.
 
-su의 PAM 스택에 wheel 그룹(또는 group=으로 지정한 그룹) 밖의 사용자를 거부하는 pam_wheel 줄이 있는지, 또는 su 자체가 권한으로 제한되어 있는지(root 소유, 그룹은 wheel, sudo, admin, adm 중 하나, setuid, 다른 사용자는 실행 불가) 확인합니다. trust나 deny가 붙은 줄, 거부하지 않는 제어값(optional, sufficient), 스택에서 더 앞에 있는 sufficient 규칙은 su를 제한하지 못합니다.
+su의 PAM 스택과 `su -`가 쓰는 서비스인 su-l의 스택에 wheel 그룹(또는 group=으로 지정한 그룹) 밖의 사용자를 거부하는 pam_wheel 줄이 있는지, 또는 su 자체가 권한으로 제한되어 있는지(root 소유, 그룹은 wheel, sudo, admin, adm 중 하나, setuid, 다른 사용자는 실행 불가) 확인합니다. trust나 deny가 붙은 줄, 거부하지 않는 제어값(optional, sufficient), 스택에서 더 앞에 있는 sufficient 규칙, 일부 사용자에게 이 줄을 건너뛰게 하는 pam_succeed_if 같은 규칙은 su를 제한하지 못합니다. runuser는 root만 쓸 수 있어 확인하지 않습니다.
 
 **이유.** 제한이 없으면 root 비밀번호를 알게 된 사용자는 누구나 su로 root가 될 수 있습니다.
 
-**조치 방법.** /etc/pam.d/su에서 common-auth나 system-auth 포함 줄보다 앞에 `auth required pam_wheel.so use_uid`를 추가하고, 관리자를 wheel 그룹에 넣으세요. 또는 프로그램 자체를 관리자 그룹으로 제한하세요(`chgrp wheel /usr/bin/su && chmod 4750 /usr/bin/su`. Debian과 Ubuntu에서는 그룹을 sudo로 하고 `dpkg-statoverride`를 써야 패키지 업데이트 뒤에도 유지됩니다).
+**조치 방법.** /etc/pam.d/su에서 common-auth나 system-auth 포함 줄과 다른 줄을 건너뛰게 하는 규칙보다 앞에 `auth required pam_wheel.so use_uid`를 추가하고, 관리자를 wheel 그룹에 넣으세요. /etc/pam.d/su-l이 su를 포함하지 않으면 그 파일에도 똑같이 추가하세요. 또는 프로그램 자체를 관리자 그룹으로 제한하세요(`chgrp wheel /usr/bin/su && chmod 4750 /usr/bin/su`. Debian과 Ubuntu에서는 그룹을 sudo로 하고 `dpkg-statoverride`를 써야 패키지 업데이트 뒤에도 유지됩니다).
 
 #### `accounts.system-account-shells`
 
@@ -1150,13 +1152,13 @@ PATH에서 현재 디렉터리를 먼저 찾지 않음 — 심각도 높음, 위
 
 #### `env.umask-login-defs`
 
-기본 umask가 그룹·기타 사용자의 쓰기를 막음 (login.defs) — 심각도 중간, 설정 하나를 비교합니다.
+기본 umask가 그룹·기타 사용자의 쓰기를 막음 (login.defs, PAM) — 심각도 중간, 설정 하나를 비교합니다.
 
-/etc/login.defs의 UMASK가 그룹과 다른 사용자의 쓰기 권한을 없애는지(022 또는 더 엄격한 값) 확인합니다. shadow-utils와 pam_umask가 새 세션과 홈 디렉터리에 이 값을 씁니다. 이 점검은 UMASK만 읽습니다. `USERGROUPS_ENAB yes`(Debian과 Red Hat 계열의 기본값)이면 기본 그룹이 자기 이름의 전용 그룹인 사용자는 그룹 쓰기 권한이 더해집니다.
+로그인할 때 처음 적용되는 umask가 그룹과 다른 사용자의 쓰기 권한을 없애는지(022 또는 더 엄격한 값) 확인합니다. shadow-utils와 pam_umask가 쓰는 /etc/login.defs의 UMASK와, pam_umask가 login, sshd, su, su -l의 PAM 세션에서 그 대신 적용하는 값(umask= 옵션, /etc/passwd에 있는 계정의 GECOS 필드에 적힌 umask=)을 함께 보고 가장 느슨한 값을 표시합니다. 셸 시작 파일이 나중에 값을 바꿀 수 있지만, sftp나 시작 파일을 읽지 않는 명령에는 적용되지 않습니다(시작 파일은 env.umask-startup-files가 확인합니다). `USERGROUPS_ENAB yes`(Debian과 Red Hat 계열의 기본값)이거나 pam_umask에 usergroups 옵션이 있으면 기본 그룹이 자기 이름의 전용 그룹인 사용자는 그룹 쓰기 권한이 더해지며, 이것은 위반으로 보지 않습니다.
 
 **이유.** umask가 느슨하면 새로 만든 파일을 다른 사용자가 수정할 수 있습니다.
 
-**조치 방법.** /etc/login.defs에 `UMASK 022`(또는 `027`)을 설정하세요.
+**조치 방법.** /etc/login.defs에 `UMASK 022`(또는 `027`)을 설정하세요. 출처가 /etc/pam.d의 파일이면 그 줄에서 pam_umask의 umask= 옵션을 지우거나 022 이상으로 엄격하게 바꾸고, /etc/passwd이면 그 계정의 GECOS 필드에서 umask=를 지우세요(`usermod -c`).
 
 #### `env.umask-startup-files`
 
@@ -1522,11 +1524,11 @@ ftp 계정이 있다면 셸이 /sbin/nologin이나 /bin/false 같은 것인지 �
 
 NFS 공유가 필요한 호스트로 제한됨 — 심각도 높음, 위반하는 것을 나열합니다.
 
-/etc/exports와 /etc/exports.d/*.exports의 항목 중에서 모든 호스트에 열려 있는 것(클라이언트가 "*"이거나, `/srv (rw)`처럼 옵션만 있는 경우. 괄호 앞에 공백을 넣는 흔한 실수입니다)과, 원격 root가 root로 동작하게 하는 것(no_root_squash)을 나열합니다. 실행 중에 exportfs로 추가한 공유는 이 파일들에 없습니다. NFS 서버가 시작되어 있고 /etc/exports나 /etc/exports.d가 있을 때 적용되며, 그렇지 않으면 services.review-nfs-other가 검토를 요청합니다.
+/etc/exports와 /etc/exports.d/*.exports의 항목 중에서 호스트를 제한하지 않는 것과, 원격 root가 root로 동작하게 하는 것(no_root_squash)을 나열합니다. 항목은 exportfs가 읽는 방식 그대로 읽습니다. 호스트를 제한하지 않는 것은 클라이언트가 "*"인 항목, 클라이언트가 없거나 `/srv (rw)`처럼 옵션만 있는 항목(괄호 앞에 공백을 넣는 흔한 실수입니다), 특정 호스트나 도메인을 가리키지 않는 이름 패턴(`?*`, `*.*`), 어떤 사설 네트워크보다도 넓은 네트워크(`0.0.0.0/0`, 또는 프리픽스가 8보다 짧은 IPv4나 7보다 짧은 IPv6), 그리고 Kerberos 티켓만 있으면 어느 호스트든 접근할 수 있는 `gss/krb5`입니다. no_root_squash는 그 줄의 기본 옵션(`/srv -no_root_squash host1(rw)`)에 있어도 해당하고, 반대되는 옵션이 함께 있으면 마지막 것을 따릅니다. netgroup(`@name`)에 어떤 호스트가 있는지는 확인하지 않으며, 도메인 전체를 가리키는 패턴은 아무리 넓어도(`*.com`) 통과합니다. 문제가 되는 항목이 없더라도, 알 수 없는 옵션이 있거나 exportfs가 파일을 읽다가 멈추는 내용이 있으면 오류로 처리합니다. 실행 중에 exportfs로 추가한 공유는 이 파일들에 없습니다. NFS 서버가 시작되어 있고 /etc/exports나 /etc/exports.d가 있을 때 적용되며, 그렇지 않으면 services.review-nfs-other가 검토를 요청합니다.
 
 **이유.** 모두에게 열려 있거나 root_squash가 없는 공유는 네트워크의 어떤 호스트에든 공유 파일을 넘겨줍니다.
 
-**조치 방법.** 공유마다 필요한 호스트나 네트워크를 나열하고(`/srv/data 192.0.2.0/24(rw)`), 괄호 앞에는 공백을 넣지 말고, root_squash를 유지하세요.
+**조치 방법.** 공유마다 필요한 호스트나 네트워크를 나열하고(`/srv/data 192.0.2.0/24(rw)`), 괄호 앞에는 공백을 넣지 마세요. 클라이언트의 옵션과 그 줄의 기본 옵션(`-no_root_squash`)에서 no_root_squash를 지운 다음, `exportfs -ra`로 적용하세요. 적용된 옵션은 `exportfs -v`로 확인할 수 있습니다.
 
 #### `services.no-automount`
 
@@ -1542,21 +1544,21 @@ NFS 공유가 필요한 호스트로 제한됨 — 심각도 높음, 위반하�
 
 트래픽을 증폭하는 서비스 미사용 — 심각도 높음, 위반하는 것을 나열합니다.
 
-echo, discard, daytime, chargen 서비스가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름으로 찾아 나열합니다.
+echo, discard, daytime, chargen 서비스가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름으로 찾아 나열합니다. 실행 중인 시스템에서는 이런 경로 없이 해당 포트(7, 9, 13, 19)에서 수신 대기하는 프로그램도 종류와 상관없이 나열합니다(루프백 인터페이스에서는 그 서비스의 프로그램이 아닌 것은 제외). 어떤 프로그램인지는 root로 스캔할 때만 확인됩니다. 이미지나 마운트한 루트에서는 수신 대기를 확인할 수 없습니다.
 
 **이유.** 이 테스트용 서비스들은 누구에게나 응답하므로, 공격자가 이를 거쳐 트래픽을 되돌리거나 증폭할 수 있습니다.
 
-**조치 방법.** inetd/xinetd에서 끄세요(`disable = yes`).
+**조치 방법.** inetd/xinetd에서 끄세요(`disable = yes`). 수신 대기만 하고 있는 프로그램은 종료하고, 그 프로그램을 시작하는 설정(rc.local, cron 작업)도 지우세요. 다른 서비스라면 이 점검을 예외(waiver)로 두세요.
 
 #### `services.no-finger`
 
 finger 서비스 미사용 — 심각도 높음, 위반하는 것을 나열합니다.
 
-finger 서비스(fingerd, cfingerd)가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다.
+finger 서비스(fingerd, cfingerd)가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다. 실행 중인 시스템에서는 이런 경로 없이 해당 포트(tcp 79)에서 수신 대기하는 프로그램도 종류와 상관없이 나열합니다(루프백 인터페이스에서는 그 서비스의 프로그램이 아닌 것은 제외). 어떤 프로그램인지는 root로 스캔할 때만 확인됩니다. 이미지나 마운트한 루트에서는 수신 대기를 확인할 수 없습니다.
 
 **이유.** finger는 네트워크의 누구에게나 이 호스트의 사용자가 누구이고 언제 로그인하는지 알려 줍니다.
 
-**조치 방법.** 서비스를 끄세요. inetd/xinetd 항목을 지우거나 그 유닛을 `systemctl disable --now`로 끕니다.
+**조치 방법.** 서비스를 끄세요. inetd/xinetd 항목을 지우거나 그 유닛을 `systemctl disable --now`로 끕니다. 수신 대기만 하고 있는 프로그램은 종료하고, 그 프로그램을 시작하는 설정(rc.local, cron 작업)도 지우세요. 다른 서비스라면 이 점검을 예외(waiver)로 두세요.
 
 #### `services.no-nfs-server`
 
@@ -1582,11 +1584,11 @@ NIS 서버와 클라이언트 데몬(ypserv, ypbind, yppasswdd, ypxfrd)이 시�
 
 r 계열 서비스 미사용 — 심각도 높음, 위반하는 것을 나열합니다.
 
-rsh, rlogin, rexec(inetd의 shell, login, exec 서비스나 그 유닛)가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다.
+rsh, rlogin, rexec(inetd의 shell, login, exec 서비스나 그 유닛)가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다. 실행 중인 시스템에서는 이런 경로 없이 해당 포트(tcp 512, 513, 514)에서 수신 대기하는 프로그램도 종류와 상관없이 나열합니다(루프백 인터페이스에서는 그 서비스의 프로그램이 아닌 것은 제외). tcp 514로 로그를 받는 rsyslogd와 syslog-ng는 프로그램이 확인되면 rsh로 세지 않으므로, 로그 서버는 root로 스캔하세요. 어떤 프로그램인지는 root로 스캔할 때만 확인됩니다. 이미지나 마운트한 루트에서는 수신 대기를 확인할 수 없습니다.
 
 **이유.** r 계열 서비스는 비밀번호를 평문으로 보내고 주소만으로 호스트를 신뢰합니다.
 
-**조치 방법.** rsh, rlogin, rexec를 끄고 SSH를 쓰세요.
+**조치 방법.** rsh, rlogin, rexec를 끄고 SSH를 쓰세요. 수신 대기만 하고 있는 프로그램은 종료하고, 그 프로그램을 시작하는 설정(rc.local, cron 작업)도 지우세요. 다른 서비스라면 이 점검을 예외(waiver)로 두세요.
 
 #### `services.no-rpc`
 
@@ -1602,31 +1604,31 @@ rsh, rlogin, rexec(inetd의 shell, login, exec 서비스나 그 유닛)가 시�
 
 필요하지 않으면 SNMP 서비스를 시작하지 않음 — 심각도 중간, 위반하는 것을 나열합니다.
 
-SNMP 에이전트(snmpd)가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다.
+SNMP 에이전트(snmpd)가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다. 실행 중인 시스템에서는 이런 경로 없이 해당 포트(161)에서 수신 대기하는 프로그램도 종류와 상관없이 나열합니다(루프백 인터페이스에서는 그 서비스의 프로그램이 아닌 것은 제외). 어떤 프로그램인지는 root로 스캔할 때만 확인됩니다. 이미지나 마운트한 루트에서는 수신 대기를 확인할 수 없습니다.
 
 **이유.** SNMP 에이전트는 시스템 정보를 드러내고, 설정이 잘못되면 다른 사람이 설정을 바꿀 수 있게 합니다.
 
-**조치 방법.** SNMP로 이 호스트를 감시하는 것이 없다면 snmpd를 끄세요. 필요하다면 이 점검을 예외(waiver)로 두고 snmpd를 안전하게 설정하세요.
+**조치 방법.** SNMP로 이 호스트를 감시하는 것이 없다면 snmpd를 끄세요. 필요하다면 이 점검을 예외(waiver)로 두고 snmpd를 안전하게 설정하세요. 수신 대기만 하고 있는 에이전트는 종료하고, 그 에이전트를 시작하는 설정(rc.local, cron 작업)도 지우세요.
 
 #### `services.no-telnet`
 
 텔넷 서비스 미사용 — 심각도 중간, 위반하는 것을 나열합니다.
 
-telnet 서비스가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다.
+telnet 서비스가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다. 실행 중인 시스템에서는 이런 경로 없이 해당 포트(tcp 23)에서 수신 대기하는 프로그램도 종류와 상관없이 나열합니다(루프백 인터페이스에서는 그 서비스의 프로그램이 아닌 것은 제외). 어떤 프로그램인지는 root로 스캔할 때만 확인됩니다. 이미지나 마운트한 루트에서는 수신 대기를 확인할 수 없습니다.
 
 **이유.** 텔넷은 비밀번호와 세션을 평문으로 보냅니다.
 
-**조치 방법.** 텔넷을 끄고 SSH를 쓰세요.
+**조치 방법.** 텔넷을 끄고 SSH를 쓰세요. 수신 대기만 하고 있는 프로그램은 종료하고, 그 프로그램을 시작하는 설정(rc.local, cron 작업)도 지우세요. 다른 서비스라면 이 점검을 예외(waiver)로 두세요.
 
 #### `services.no-tftp-talk`
 
 tftp, talk 서비스 미사용 — 심각도 높음, 위반하는 것을 나열합니다.
 
-tftp, talk, ntalk 서비스가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다.
+tftp, talk, ntalk 서비스가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다. 실행 중인 시스템에서는 이런 경로 없이 해당 포트(udp 69, 517, 518)에서 수신 대기하는 프로그램도 종류와 상관없이 나열합니다(루프백 인터페이스에서는 그 서비스의 프로그램이 아닌 것은 제외). 어떤 프로그램인지는 root로 스캔할 때만 확인됩니다. 이미지나 마운트한 루트에서는 수신 대기를 확인할 수 없습니다.
 
 **이유.** tftp는 인증 없이 파일을 내어 주고, talk는 오래되어 필요 없는 채팅 서비스입니다.
 
-**조치 방법.** 이 서비스들을 끄세요.
+**조치 방법.** 이 서비스들을 끄세요. 수신 대기만 하고 있는 프로그램은 종료하고, 그 프로그램을 시작하는 설정(rc.local, cron 작업)도 지우세요. 다른 서비스라면 이 점검을 예외(waiver)로 두세요.
 
 #### `services.postfix-no-open-relay`
 
@@ -1652,7 +1654,7 @@ Postfix가 VRFY 명령에 응답하지 않음 — 심각도 중간, 설정 하�
 
 파일 공유 서비스 익명 접근 검토 — 심각도 높음, 사람이 검토합니다(`MANUAL`).
 
-다른 점검이 읽지 않는 파일 공유 서비스가 시작되어 있을 때 적용됩니다. NFS, vsftpd가 아닌 FTP 서버, 설정 파일이 없는 vsftpd나 Samba가 해당합니다(vsftpd.conf가 있는 vsftpd는 services.vsftpd-no-anonymous, smb.conf가 있는 Samba는 services.samba-no-guest가 봅니다). 설정을 검토할 수 있도록 그 서비스가 시작되는 경로를 보여 줍니다. 그 밖에는 해당하지 않습니다.
+다른 점검이 읽지 않는 파일 공유 서비스가 시작되어 있을 때 적용됩니다. NFS, vsftpd가 아닌 FTP 서버, 설정 파일이 없는 vsftpd나 Samba가 해당합니다(vsftpd.conf가 있는 vsftpd는 services.vsftpd-no-anonymous, smb.conf가 있는 Samba는 services.samba-no-guest가 봅니다). 설정을 검토할 수 있도록 그 서비스가 시작되는 경로를 보여 줍니다. 그 밖에는 해당하지 않습니다. 실행 중인 시스템에서는 다른 시작 경로 없이 FTP 포트(tcp 21)에서 수신 대기하는 프로그램도 종류와 상관없이 FTP 서버로 봅니다.
 
 **이유.** 공유 파일에 익명으로 접근할 수 있으면 누구나 그 파일을 읽을 수 있고, 때로는 쓸 수도 있습니다.
 
@@ -1682,7 +1684,7 @@ DNS 서버가 시작되어 있을 때 적용됩니다. 설정을 검토할 수 �
 
 FTP 서버의 배너·암호화·root 로그인 설정 검토 — 심각도 높음, 사람이 검토합니다(`MANUAL`).
 
-vsftpd가 아닌 FTP 서버가 시작되어 있거나, vsftpd가 시작되어 있는데 vsftpd.conf가 없을 때 적용됩니다(설정이 있는 vsftpd는 services.vsftpd-banner, services.vsftpd-tls, services.vsftpd-no-root가 봅니다). 설정을 검토할 수 있도록 그 서버가 시작된 경로를 보여 줍니다. 그 밖에는 해당하지 않습니다.
+vsftpd가 아닌 FTP 서버가 시작되어 있거나, vsftpd가 시작되어 있는데 vsftpd.conf가 없을 때 적용됩니다(설정이 있는 vsftpd는 services.vsftpd-banner, services.vsftpd-tls, services.vsftpd-no-root가 봅니다). 설정을 검토할 수 있도록 그 서버가 시작된 경로를 보여 줍니다. 그 밖에는 해당하지 않습니다. 실행 중인 시스템에서는 다른 시작 경로 없이 포트(tcp 21)에서 수신 대기하는 프로그램도 종류와 상관없이 FTP 서버로 봅니다.
 
 **이유.** 일반 FTP는 비밀번호를 평문으로 보내고, 버전이 적힌 배너는 공격자에게 어떤 공격을 시도할지 알려 주며, FTP로 root가 로그인하면 호스트가 위험해집니다.
 
@@ -1692,7 +1694,7 @@ vsftpd가 아닌 FTP 서버가 시작되어 있거나, vsftpd가 시작되어 �
 
 FTP 서버 설정 검토 — 심각도 중간, 사람이 검토합니다(`MANUAL`).
 
-FTP 서버가 시작되어 있을 때 적용됩니다. 설정을 검토할 수 있도록 그 서버가 시작된 경로를 보여 줍니다. 그 밖에는 해당하지 않습니다.
+FTP 서버가 시작되어 있을 때 적용됩니다. 설정을 검토할 수 있도록 그 서버가 시작된 경로를 보여 줍니다. 그 밖에는 해당하지 않습니다. 실행 중인 시스템에서는 다른 시작 경로 없이 포트(tcp 21)에서 수신 대기하는 프로그램도 종류와 상관없이 FTP 서버로 봅니다.
 
 **이유.** 일반 FTP는 비밀번호를 평문으로 보내고, 버전이 적힌 배너는 공격자에게 어떤 공격을 시도할지 알려 줍니다.
 
@@ -1742,7 +1744,7 @@ NFS 서버가 시작되어 있는데 /etc/exports와 /etc/exports.d가 없을 �
 
 telnet 등 원격 터미널 서비스의 root 로그인 검토 — 심각도 높음, 사람이 검토합니다(`MANUAL`).
 
-telnet이나 rlogin이 시작되어 있을 때 적용됩니다. 그 서비스로 root가 로그인할 수 있는지 검토할 수 있도록 서비스가 시작된 경로를 보여 줍니다. 그 밖에는 해당하지 않습니다. OpenSSH 점검은 이 서비스들을 다루지 않습니다.
+telnet이나 rlogin이 시작되어 있을 때 적용됩니다. 그 서비스로 root가 로그인할 수 있는지 검토할 수 있도록 서비스가 시작된 경로를 보여 줍니다. 그 밖에는 해당하지 않습니다. OpenSSH 점검은 이 서비스들을 다루지 않습니다. 실행 중인 시스템에서는 다른 시작 경로 없이 포트(tcp 23, 513)에서 수신 대기하는 프로그램도 종류와 상관없이 telnet이나 rlogin으로 봅니다.
 
 **이유.** telnet이나 rlogin 서버는 로그인 스택이 거부하지 않으면 root가 원격으로 로그인하게 두고, 비밀번호도 평문으로 보냅니다.
 
@@ -1762,7 +1764,7 @@ telnet이나 rlogin이 시작되어 있을 때 적용됩니다. 그 서비스로
 
 SNMP 에이전트 설정 검토 — 심각도 높음, 사람이 검토합니다(`MANUAL`).
 
-SNMP 에이전트가 시작되어 있는데 /etc/snmp/snmpd.conf가 없을 때 적용됩니다(설정을 다른 곳에서 가져올 수 있습니다). 설정을 검토할 수 있도록 에이전트가 시작된 경로를 보여 줍니다. 파일이 있으면 services.snmp-v3-only, services.snmp-community-strong, services.snmp-access-restricted가 판단합니다. 그 밖에는 해당하지 않습니다.
+SNMP 에이전트가 시작되어 있는데 그 설정이 발견되지 않았을 때 적용됩니다(설정을 다른 곳에서 가져올 수 있습니다). 설정을 검토할 수 있도록 에이전트가 시작된 경로를 보여 줍니다. 설정이 있으면 services.snmp-v3-only, services.snmp-community-strong, services.snmp-access-restricted가 판단합니다. 그 밖에는 해당하지 않습니다. 실행 중인 시스템에서는 다른 시작 경로 없이 포트 161에서 수신 대기하는 프로그램도 종류와 상관없이 SNMP 에이전트로 봅니다.
 
 **이유.** SNMP v1/v2c의 community는 평문으로 오가고, 기본 community는 스캐너가 가장 먼저 시도하는 것입니다.
 
@@ -1792,7 +1794,7 @@ SNMP 에이전트가 시작되어 있는데 /etc/snmp/snmpd.conf가 없을 때 �
 
 SNMP는 필요한 호스트에만 응답 — 심각도 높음, 위반하는 것을 나열합니다.
 
-/etc/snmp/snmpd.conf와 그 파일이 포함하는 파일에서, 에이전트가 agentAddress로 호스트 자신에게만 한정되어 있지 않은데 모든 출발지 주소에 응답하는 community 항목을 나열합니다. 실행 중인 호스트에서는 다른 호스트에게 열린 UDP 161번 포트 소켓도 한정되지 않은 것으로 봅니다. 명령줄의 대기 주소(예: /etc/default/snmpd)가 agentAddress를 덮어쓰기 때문입니다. 에이전트가 시작되어 있고 설정이 일반적인 위치에 있을 때 적용됩니다.
+에이전트가 agentAddress나 명령줄의 주소로 호스트 자신에게만 한정되어 있지 않은데, 모든 출발지 주소에 응답하는 community 항목을 나열합니다. 설정은 에이전트가 읽는 파일(/etc/snmp 등 net-snmp 디렉터리의 snmpd.conf, 상태를 저장하는 /var/lib/snmp나 /var/lib/net-snmp의 파일, 그 파일들이 포함하는 파일)과 시작할 때 받는 옵션(유닛, 환경 파일, init 스크립트에 있는 -c, -C, --rocommunity=... 등)에서 읽습니다. 실행 중인 호스트에서는 다른 호스트에게 열린 UDP 161번 포트 소켓이 있어도 한정되지 않은 것으로 봅니다. 에이전트가 어떻게 시작되는지 알 수 없으면 결과는 ERROR입니다. 에이전트가 시작되어 있고 설정이 발견됐을 때 적용됩니다.
 
 **이유.** community 문자열만 맞으면 어떤 주소에든 응답하는 에이전트는 닿을 수 있는 누구나 질의할 수 있습니다.
 
@@ -1802,7 +1804,7 @@ SNMP는 필요한 호스트에만 응답 — 심각도 높음, 위반하는 것�
 
 SNMP community 문자열은 추측하기 어려움 — 심각도 높음, 위반하는 것을 나열합니다.
 
-/etc/snmp/snmpd.conf와 그 파일이 포함하는 파일에서, 잘 알려진 이름(public, private 등)이거나 8자보다 짧은 community 문자열을 나열합니다. 문자열 자체는 결과에 담지 않습니다. 에이전트가 시작되어 있고 설정이 일반적인 위치에 있을 때 적용됩니다.
+에이전트 설정에서, 잘 알려진 이름(public, private 등)이거나 8자보다 짧은 community 문자열을 나열합니다. 설정은 에이전트가 읽는 파일(/etc/snmp 등 net-snmp 디렉터리의 snmpd.conf, 상태를 저장하는 /var/lib/snmp나 /var/lib/net-snmp의 파일, 그 파일들이 포함하는 파일)과 시작할 때 받는 옵션(유닛, 환경 파일, init 스크립트에 있는 -c, -C, --rocommunity=... 등)에서 읽습니다. 문자열 자체는 결과에 담지 않습니다. 에이전트가 어떻게 시작되는지 알 수 없으면, 발견된 약한 문자열이 없는 한 결과는 ERROR입니다. 에이전트가 시작되어 있고 설정이 발견됐을 때 적용됩니다.
 
 **이유.** 기본 community 이름은 스캐너가 가장 먼저 시도하는 것이고, 짧은 문자열은 추측으로 뚫립니다.
 
@@ -1812,7 +1814,7 @@ SNMP community 문자열은 추측하기 어려움 — 심각도 높음, 위반�
 
 SNMP 에이전트에 SNMPv1·v2c 접근이 없음 — 심각도 높음, 위반하는 것을 나열합니다.
 
-/etc/snmp/snmpd.conf와 그 파일이 포함하는 파일에서 SNMPv1과 v2c 접근 항목(rocommunity, rwcommunity, authcommunity, com2sec)을 나열합니다. v1과 v2c는 community 문자열을 평문으로 보내고 사용자를 인증할 수 없습니다. SNMPv3 사용자(rouser, rwuser)의 보안 수준은 판단하지 않습니다. 에이전트가 시작되어 있고 설정이 일반적인 위치에 있을 때 적용되며, 그렇지 않으면 services.review-snmp-agent가 검토를 요청합니다.
+에이전트 설정에 있는 SNMPv1과 v2c 접근 항목(rocommunity, rwcommunity, authcommunity, com2sec)을 나열합니다. 설정은 에이전트가 읽는 파일(/etc/snmp 등 net-snmp 디렉터리의 snmpd.conf, 상태를 저장하는 /var/lib/snmp나 /var/lib/net-snmp의 파일, 그 파일들이 포함하는 파일)과 시작할 때 받는 옵션(유닛, 환경 파일, init 스크립트에 있는 -c, -C, --rocommunity=... 등)에서 읽습니다. v1과 v2c는 community 문자열을 평문으로 보내고 사용자를 인증할 수 없습니다. SNMPv3 사용자(rouser, rwuser)의 보안 수준은 판단하지 않습니다. 에이전트가 어떻게 시작되는지 알 수 없으면, 발견된 항목이 없는 한 결과는 ERROR입니다. 에이전트가 시작되어 있고 설정이 발견됐을 때 적용되며, 그렇지 않으면 services.review-snmp-agent가 검토를 요청합니다.
 
 **이유.** community 문자열을 엿본 사람은 에이전트가 드러내는 정보를 읽을 수 있고, rwcommunity라면 바꿀 수도 있습니다.
 
@@ -1832,7 +1834,7 @@ chrony, ntpd, ntpsec, systemd-timesyncd 중 하나가 (유닛이나 init 스크�
 
 vsftpd 접속 배너에 버전이 없음 — 심각도 낮음, 식을 평가합니다.
 
-vsftpd가 접속한 클라이언트에게 무엇을 알려 주는지 확인합니다. ftpd_banner나 banner_file이 없으면 "(vsFTPd x.y.z)"라고 알립니다. 버전 번호나 vsftpd라는 이름이 아직 들어 있는 직접 쓴 문구나 파일도 실패합니다. 기본 vsftpd.conf만 읽습니다(두 번째 기본 파일이나 그 옆의 다른 .conf가 있으면 결과는 ERROR입니다). vsftpd가 시작되어 있고 vsftpd.conf가 있을 때 적용되며, 다른 FTP 서버는 services.review-ftp-other가 봅니다.
+vsftpd가 접속한 클라이언트에게 무엇을 알려 주는지 확인합니다. ftpd_banner나 banner_file이 없으면 "(vsFTPd x.y.z)"라고 알립니다. 버전 번호나 vsftpd라는 이름이 아직 들어 있는 직접 쓴 문구나 파일도 실패합니다. 설정은 vsftpd가 유닛, inetd, init 스크립트에서 시작할 때 받는 파일과 옵션(-o)에서 읽고, 없으면 기본 vsftpd.conf에서 읽습니다. vsftpd가 여러 개 시작되면 모두 통과해야 하고, 어떻게 시작되는지 알 수 없는 것이 있으면 결과는 ERROR입니다. vsftpd가 시작되어 있고 설정이 있을 때 적용되며, 다른 FTP 서버는 services.review-ftp-other가 봅니다.
 
 **이유.** 버전이 적힌 배너는 공격자에게 어떤 공격을 시도할지 알려 줍니다.
 
@@ -1842,7 +1844,7 @@ vsftpd가 접속한 클라이언트에게 무엇을 알려 주는지 확인합�
 
 vsftpd가 익명 로그인을 허용하지 않음 — 심각도 높음, 설정 하나를 비교합니다.
 
-vsftpd.conf의 anonymous_enable을 확인합니다. vsftpd는 이 값이 NO가 아니면 익명 로그인을 허용합니다(배포판 패키지의 설정은 NO로 둡니다). 기본 vsftpd.conf만 읽습니다(두 번째 기본 파일이나 그 옆의 다른 .conf가 있으면 결과는 ERROR입니다). vsftpd가 시작되어 있고 vsftpd.conf가 있을 때 적용되며, 그렇지 않으면 services.review-anonymous-sharing이 검토를 요청합니다.
+vsftpd의 anonymous_enable을 확인합니다. vsftpd는 이 값이 NO가 아니면 익명 로그인을 허용합니다(배포판 패키지의 설정은 NO로 둡니다). 설정은 vsftpd가 유닛, inetd, init 스크립트에서 시작할 때 받는 파일과 옵션(-o)에서 읽고, 없으면 기본 vsftpd.conf에서 읽습니다. vsftpd가 여러 개 시작되면 모두 통과해야 하고, 어떻게 시작되는지 알 수 없는 것이 있으면 결과는 ERROR입니다. vsftpd가 시작되어 있고 설정이 있을 때 적용되며, 그렇지 않으면 services.review-anonymous-sharing이 검토를 요청합니다.
 
 **이유.** 익명 FTP는 누구나 공유 파일을 읽을 수 있게 하고, 때로는 쓸 수도 있게 합니다.
 
@@ -1852,7 +1854,7 @@ vsftpd.conf의 anonymous_enable을 확인합니다. vsftpd는 이 값이 NO가 �
 
 root가 vsftpd에 로그인할 수 없음 — 심각도 중간, 식을 평가합니다.
 
-root가 거부되는지 확인합니다. FTP 서비스의 PAM 스택에 root를 담은 파일(/etc/ftpusers, /etc/vsftpd/ftpusers)을 가리키는 pam_listfile 줄(item=user, sense=deny)이 있거나, userlist_enable 때문에 vsftpd가 root를 거부하는 경우입니다(root가 들어 있는 사용자 목록에 userlist_deny=YES이거나, 들어 있지 않은 목록에 userlist_deny=NO). 중첩된 PAM include는 따라가지 않으며, root가 pam_listfile을 건너뛰게 할 수 있는 규칙(sufficient, include)이 그 앞에 있으면 결과는 ERROR입니다. 기본 vsftpd.conf만 읽습니다(두 번째 기본 파일이나 그 옆의 다른 .conf가 있으면 결과는 ERROR입니다). vsftpd가 시작되어 있고 vsftpd.conf가 있을 때 적용되며, 다른 FTP 서버는 services.review-ftp-other가 봅니다.
+root가 거부되는지 확인합니다. FTP 서비스의 PAM 스택에 root를 담은 파일(/etc/ftpusers, /etc/vsftpd/ftpusers)을 가리키는 pam_listfile 줄(item=user, sense=deny)이 있거나, userlist_enable 때문에 vsftpd가 root를 거부하는 경우입니다(root가 들어 있는 사용자 목록에 userlist_deny=YES이거나, 들어 있지 않은 목록에 userlist_deny=NO). 중첩된 PAM include는 따라가지 않으며, root가 pam_listfile을 건너뛰게 할 수 있는 규칙(sufficient, include)이 그 앞에 있으면 결과는 ERROR입니다. 설정은 vsftpd가 유닛, inetd, init 스크립트에서 시작할 때 받는 파일과 옵션(-o)에서 읽고, 없으면 기본 vsftpd.conf에서 읽습니다. vsftpd가 여러 개 시작되면 모두 통과해야 하고, 어떻게 시작되는지 알 수 없는 것이 있으면 결과는 ERROR입니다. vsftpd가 시작되어 있고 설정이 있을 때 적용되며, 다른 FTP 서버는 services.review-ftp-other가 봅니다.
 
 **이유.** FTP로 보내는 root 비밀번호는 TLS를 쓰더라도, 로그인 한 번에 호스트 전체의 운명이 달리게 만듭니다.
 
@@ -1862,7 +1864,7 @@ root가 거부되는지 확인합니다. FTP 서비스의 PAM 스택에 root를 
 
 vsftpd가 TLS를 요구함 — 심각도 중간, 식을 평가합니다.
 
-vsftpd.conf의 ssl_enable과, 로컬 로그인이 여전히 TLS를 쓰도록 강제되는지(force_local_logins_ssl, 기본값은 YES)를 확인합니다. 일반 FTP는 비밀번호와 파일을 평문으로 보냅니다. 기본 vsftpd.conf만 읽습니다(두 번째 기본 파일이나 그 옆의 다른 .conf가 있으면 결과는 ERROR입니다). vsftpd가 시작되어 있고 vsftpd.conf가 있을 때 적용되며, 다른 FTP 서버는 services.review-ftp-other가 봅니다.
+vsftpd의 ssl_enable과, 로컬 로그인이 여전히 TLS를 쓰도록 강제되는지(force_local_logins_ssl, 기본값은 YES)를 확인합니다. 일반 FTP는 비밀번호와 파일을 평문으로 보냅니다. 설정은 vsftpd가 유닛, inetd, init 스크립트에서 시작할 때 받는 파일과 옵션(-o)에서 읽고, 없으면 기본 vsftpd.conf에서 읽습니다. vsftpd가 여러 개 시작되면 모두 통과해야 하고, 어떻게 시작되는지 알 수 없는 것이 있으면 결과는 ERROR입니다. vsftpd가 시작되어 있고 설정이 있을 때 적용되며, 다른 FTP 서버는 services.review-ftp-other가 봅니다.
 
 **이유.** 일반 FTP는 비밀번호를 평문으로 보냅니다.
 
@@ -1882,11 +1884,11 @@ OpenSSH 서버 설정의 Match 블록 중에서 PermitRootLogin을 "no"가 아�
 
 SSH root 직접 로그인 차단 — 심각도 높음, 설정 하나를 비교합니다.
 
-OpenSSH 서버의 전역 PermitRootLogin 설정을 확인합니다. 실행 중인 호스트에서는 `sshd -T`가 알려 주는 실제 적용값을 쓰므로, 설치된 버전의 기본값도 함께 반영됩니다.
+OpenSSH 서버의 전역 PermitRootLogin 설정을 확인합니다. 실행 중인 호스트에서는 `sshd -T`가 알려 주는 실제 적용값을 쓰므로, 설치된 버전의 기본값도 함께 반영됩니다. systemd 유닛, init 스크립트, inetd, xinetd가 서버를 시작할 때 넘기는 옵션(`-o PermitRootLogin=...`, 다른 설정 파일을 지정하는 `-f`)도 반영합니다. 직접 실행했거나 컨테이너의 명령으로 실행한 서버의 옵션은 확인하지 못합니다.
 
 **이유.** root로 직접 로그인하면 누가 접속했는지 추적할 수 없고, 가장 강한 권한을 가진 계정이 비밀번호 추측과 키 유출에 그대로 노출됩니다.
 
-**조치 방법.** /etc/ssh/sshd_config(또는 그 파일이 포함하는 파일)에 `PermitRootLogin no`를 설정하고 sshd를 다시 불러오세요. 관리자는 각자의 계정으로 로그인한 뒤 sudo나 su를 사용합니다.
+**조치 방법.** /etc/ssh/sshd_config(또는 그 파일이 포함하는 파일)에 `PermitRootLogin no`를 설정하고 sshd를 다시 불러오세요. 증거에 /etc/default/ssh, /etc/sysconfig/sshd나 유닛 파일 같은 다른 파일이 나오면 서버를 시작할 때 넘기는 옵션이 sshd_config보다 우선하는 것이니, 그 파일에서 옵션을 지우고 서비스를 다시 시작하세요. 관리자는 각자의 계정으로 로그인한 뒤 sudo나 su를 사용합니다.
 
 ## stig-ubuntu2204 (리비전 4)
 

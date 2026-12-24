@@ -1,6 +1,6 @@
 # 0008. Package, service and socket facts
 
-- Status: Accepted
+- Status: Accepted; amended below (apk, and systems with several package databases)
 - Date: 2026-11-03
 
 ## Context
@@ -72,3 +72,88 @@ behind them. Three constraints shape how:
   it is unavailable under `--root`. The live active state covers what the files miss.
 - **Socket owners from `/proc/<pid>/fd`** — catches daemons on unusual ports, but without root
   only some processes can be inspected; it can follow once facts can be partly incomplete.
+
+## Amendment: apk, and several databases (2026-12-24, issue #165)
+
+- **apk** (Alpine): `/lib/apk/db/installed`, or `/usr/lib/apk/db/installed`, the same file where `/usr` is merged. The
+  text format is the same in apk-tools 2 and 3. The reader is as strict as apk's own: a line that is not a field, a
+  package without a name or a version, two packages run together, or a last package without the empty line that apk
+  writes after it (a truncated file) is an error, never a shorter list. A file cut exactly between two packages cannot be
+  told from a shorter list, as with dpkg.
+- **A database that lists nothing is not the system's.** The dpkg packages of Alpine and of EPEL install an empty
+  `/var/lib/dpkg/status`, and reading it first gave a complete, empty list: every "is not installed" check passed. An
+  empty database is passed over for the next kind (apk, dpkg, rpm, in that order), and when there is no other the
+  collector fails.
+- **Two databases that both list packages** make the facts incomplete, so that a check reading them is `ERROR` rather
+  than decided from one list while the other has the package. So does a second database that cannot be read or that has
+  changes not yet written to its file: what it lists is not known. (Debian's rpm keeps its database in the home directory
+  of the user, not in `/var/lib/rpm`, so having the rpm tool does not make a second one.)
+- `packages.absent` and `packages.installed` stay `NOT_APPLICABLE` on Alpine. Only a built-in profile sets their package,
+  and the one that does names packages of Ubuntu: "telnetd is not installed" would pass on Alpine, where telnetd comes
+  in `busybox-extras`.
+
+## Amendment: what a unit starts, and the options of the SSH server (2026-12-24, decided by the maintainer)
+
+A unit's program was read from its own file only, and the start options of a server were not read
+at all. So a drop-in could make any unit start telnet unseen, and sshd with
+`-o PermitRootLogin=yes` in `/etc/default/ssh` passed the check of `sshd_config`.
+
+- The command line of a unit is read as systemd reads it: the unit file on the whole search path
+  with its drop-ins, specifiers, and the variables of `Environment=`, `EnvironmentFile=` and
+  `DefaultEnvironment=`. We compared this reader with systemd 249 and 257 on about 340 units. What
+  the files do not tell (a variable that systemd sets for each start, an environment file that
+  cannot be read) is kept as not known. `services.started` uses it for the program. The same reader is meant
+  for other services with options that matter, such as `snmpd -c`.
+- Only the variables that a command line uses are looked up. Environment files and command lines
+  can hold secrets, so facts, evidence and reasons carry a setting that is known (`-o` with a
+  keyword and its value) and the file and line of anything else, never its text.
+- `sshd.config` is the configuration of the servers that the target starts: enabled or active
+  units, init scripts, inetd and xinetd, also when they start sshd by a link or a copy with another
+  name. Options win over the file, the file is that of `-f`, and
+  Match blocks win over options, as in sshd. The options are not given to `sshd -T`, whose
+  arguments stay fixed (ADR 0004); it tells the defaults.
+- Several servers have one `sshd.config`. A keyword that they do not agree on is not determined, so
+  its checks are ERROR and say where it is set (and to what, only for keywords that cannot hold a
+  secret). An option that vmsctl does not know, a file that cannot
+  be read and a wrapper around sshd make the facts partial: a check on them cannot pass.
+- A unit that is neither enabled nor active does not count, unless nothing starts a server; then
+  the distribution's own unit does.
+- `/proc/<pid>/cmdline` stays on the denylist, because command lines hold secrets. So a server that
+  is started by hand, by a user's script or as a container's command is not seen. Nor are the
+  variables that `systemctl set-environment` gives to systemd itself. These are known gaps,
+  documented on the fact.
+- An init script counts with the options file of Debian's or Red Hat's script. When the script gives
+  sshd options of its own, or the file is more than a plain assignment, they are not known.
+
+Alternative considered: `systemctl show -p ExecStart` gives the command line that systemd loaded, but
+with the variables not filled in, only on a live host, and with arguments that can hold secrets.
+
+## Amendment: services that only their port tells (2026-12-24, issue #583)
+
+telnetd started by hand, from `rc.local` or by cron has no unit, script or inetd entry, so "telnet is not started" passed
+while port 23 answered. The first decision was to combine signals in the checks and to leave the owner of a socket out.
+Now `services.started` itself has these services, with the kind `listening`, so every check that reads it sees them.
+
+- A listener counts on a fixed list of ports: FTP 21, telnet 23, TFTP 69, finger 79, SNMP 161, rexec, rlogin and rsh 512 to
+  514, talk 517 and 518, echo 7, discard 9, daytime 13 and chargen 19. rpcbind (111) is not there: no check wants it off, and
+  the legacy RPC services get their ports from it.
+- **Any program on the port counts**, because busybox, socat or a container's proxy can serve telnet as well as telnetd. The
+  entry names the program, so that a reader can tell, and waive the check if it is another service. Three programs
+  are known to be one, when their file is root's: rsyslogd and syslog-ng, which receive logs on tcp 514, and sshd.
+- **On the loopback interface another program than the service's own does not count.** Such a listener is not reachable
+  from the network, and any user's program may be behind a tunnel or a test there. The service's own program does count,
+  as a unit that starts it does, whatever address it listens on.
+- A listener is left out when a unit, script or inetd entry already starts the service, unless its owner is seen and is
+  neither the service's own program nor systemd or inetd.
+- The owner comes from `/proc/<pid>/fd` and `/proc/<pid>/exe`, which are read only when one of these ports has a listener.
+  Without root the owner is not seen, and the entry has no program and counts on every address, so a log server on tcp 514 has to be scanned as root.
+- When the sockets of a running host cannot be read (another network namespace, no `/proc/net`), `services.started` is
+  partial, so that these checks cannot pass. Without root vmsctl cannot compare its namespace with that of process 1; it
+  then uses the sockets that it sees, because it is almost always the same one and every service check would be `ERROR` otherwise.
+- An image or a mounted root has no sockets. The checks then say what is set up to start, as before.
+- snmpd and vsftpd that listen without a unit have options that are not known (`/proc/<pid>/cmdline` stays on the denylist),
+  so the checks of their configuration cannot pass.
+
+Still not seen: a server that is started by hand on another port; one that is reached only through address translation, with
+no socket on the host (a Kubernetes `hostPort`); and that an enabled server which was stopped now runs by hand with other
+options.

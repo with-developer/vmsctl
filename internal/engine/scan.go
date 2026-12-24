@@ -106,6 +106,34 @@ func (c *Content) CheckProfiles(ids []string) error {
 
 // Scan evaluates the profile's checks on the host.
 func (e *Engine) Scan(ctx context.Context, h *hostfs.Host, opts Options) (*Result, error) {
+	if opts.Now == nil {
+		opts.Now = time.Now
+	}
+	started, begun := opts.Now(), time.Now()
+	for round := 0; round < maxRounds && time.Since(begun) < maxRoundsTime; round++ {
+		res, err := e.scan(ctx, h, opts, started)
+		if err != nil {
+			return nil, err
+		}
+		again, err := h.ReadWanted(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if !again {
+			return res, nil
+		}
+	}
+	return nil, fmt.Errorf("%s: the checks still asked for more files of the image after %d rounds or %v: %w", h.Root, maxRounds, maxRoundsTime, hostfs.ErrImageLimit)
+}
+
+// Scan starts again when files of an image had to be read from its layers first, within these bounds. One round is usual:
+// another one follows when a file that was read names a file that a scan seldom reads.
+const (
+	maxRounds     = 100
+	maxRoundsTime = 10 * time.Minute
+)
+
+func (e *Engine) scan(ctx context.Context, h *hostfs.Host, opts Options, started time.Time) (*Result, error) {
 	var profiles []*Profile
 	var ids []string
 	if opts.Profile != "" {
@@ -126,14 +154,10 @@ func (e *Engine) Scan(ctx context.Context, h *hostfs.Host, opts Options) (*Resul
 		return nil, errors.New("no profile to scan with")
 	}
 	now := opts.Now
-	if now == nil {
-		now = time.Now
-	}
 	timeout := opts.CollectorTimeout
 	if timeout <= 0 {
 		timeout = defaultCollectorTimeout
 	}
-	started := now()
 
 	// Plan: one instance per distinct (check, parameters).
 	instances := map[string]*instance{}
@@ -294,7 +318,7 @@ func (e *Engine) checkResult(in *instance, o outcome) *CheckResult {
 		Title: c.Title, TitleKo: c.TitleKo, Severity: c.Severity,
 		Status: o.status, StatusSource: "observed", Reason: truncate(o.reason, maxReasonLen),
 		Evidence: ev, EvidenceOmitted: omitted, Coverage: o.coverage, EvidenceDigest: o.evidenceDigest,
-		shows: c.Manual != nil && c.Manual.Show != "",
+		shows: c.Manual != nil && c.Manual.Show != "", panicked: o.panicked,
 	}
 	if len(in.params) > 0 {
 		cr.Params = in.params

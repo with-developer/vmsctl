@@ -6,7 +6,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,6 +17,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/with-developer/vmsctl/internal/output"
 )
 
 // ingestAt stores a result of web-01 with a scan ID, received at the given time.
@@ -183,6 +187,51 @@ func TestPruneThatFailsIsAudited(t *testing.T) {
 			}
 			checkPruned(t, f.store, all, tc.pruned)
 		})
+	}
+}
+
+// A stored document that expands to more than the limit is an error of that scan, never a document that is cut off.
+func TestStoredDocumentOverTheLimit(t *testing.T) {
+	f := newAPIFixture(t)
+	var logged bytes.Buffer
+	f.srv.cfg.Logger = slog.New(slog.NewTextHandler(&logged, nil))
+	if f.store.maxDoc != output.MaxResultSize {
+		t.Errorf("the limit is %d bytes, but a result of %d is accepted", f.store.maxDoc, output.MaxResultSize)
+	}
+	// Every fixture fits; that of web-01 does with the spaces after it up to the limit, and not with one more. Cut off
+	// there, it would read as a whole result.
+	f.store.maxDoc = 1 << 20
+	doc := fixture(t, "web-01.json")
+	atLimit := string(doc) + strings.Repeat(" ", int(f.store.maxDoc)-len(doc))
+	paths := []string{"/api/v1/scans/2", "/api/v1/scans/2?format=csv", "/api/v1/diff?old=1&new=2"}
+	store := func(doc string) {
+		t.Helper()
+		if _, err := f.store.db.Exec(`UPDATE scans SET doc = ? WHERE id = 2`, gzipped(t, doc)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store(atLimit)
+	for _, path := range paths {
+		if code, _ := f.get(t, f.api, path); code != http.StatusOK {
+			t.Errorf("%s at the limit: %d", path, code)
+		}
+	}
+	if code, body := f.get(t, f.api, paths[0]); code != http.StatusOK || string(body) != atLimit {
+		t.Errorf("at the limit: %d with %d bytes, want the %d stored", code, len(body), len(atLimit))
+	}
+	store(atLimit + " ")
+	for _, path := range paths {
+		logged.Reset()
+		code, body := f.get(t, f.api, path)
+		if code != http.StatusInternalServerError || len(body) > 1000 {
+			t.Errorf("%s: %d with %d bytes, want 500", path, code, len(body))
+		}
+		if !strings.Contains(logged.String(), "scan 2: the stored document is larger than 1048576 bytes") {
+			t.Errorf("%s: logged %q", path, logged.String())
+		}
+	}
+	if rep, err := f.store.VerifySignatures(t.Context()); err != nil || rep.OK() || !slices.Equal(rep.Mismatched, []int64{2}) {
+		t.Errorf("verify: %+v %v, want scan 2 in Mismatched", rep, err)
 	}
 }
 

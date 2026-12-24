@@ -1,30 +1,33 @@
 id: accounts.su-wheel-only
-version: 1
+version: 2
 title: Only members of the wheel group can use su
 title_ko: wheel 그룹 구성원만 su를 쓸 수 있음
 severity: high
 description: >-
-  Checks that the su PAM stack has a pam_wheel line that denies users outside the wheel group
-  (or the group given with group=), or that su itself is restricted by its permissions (owned
+  Checks that the su PAM stack, and that of the service su-l which `su -` uses, have a pam_wheel line
+  that denies users outside the wheel group (or the group given with group=), or that su itself is restricted by its permissions (owned
   by root, group wheel, sudo, admin or adm, setuid, not executable by others). A line with trust or
-  deny, a control that does not deny (optional, sufficient), or a sufficient rule earlier in
-  the stack does not restrict su.
+  deny, a control that does not deny (optional, sufficient), a sufficient rule earlier in
+  the stack, or a pam_succeed_if or similar rule that skips the line for some users does not restrict su.
+  runuser is not checked: only root can use it.
 description_ko: >-
-  su의 PAM 스택에 wheel 그룹(또는 group=으로 지정한 그룹) 밖의 사용자를 거부하는 pam_wheel 줄이 있는지, 또는 su 자체가 권한으로 제한되어
+  su의 PAM 스택과 `su -`가 쓰는 서비스인 su-l의 스택에 wheel 그룹(또는 group=으로 지정한 그룹) 밖의 사용자를 거부하는 pam_wheel 줄이 있는지, 또는 su 자체가 권한으로 제한되어
   있는지(root 소유, 그룹은 wheel, sudo, admin, adm 중 하나, setuid, 다른 사용자는 실행 불가) 확인합니다. trust나 deny가 붙은 줄,
-  거부하지 않는 제어값(optional, sufficient), 스택에서 더 앞에 있는 sufficient 규칙은 su를 제한하지 못합니다.
+  거부하지 않는 제어값(optional, sufficient), 스택에서 더 앞에 있는 sufficient 규칙, 일부 사용자에게 이 줄을 건너뛰게 하는 pam_succeed_if 같은
+  규칙은 su를 제한하지 못합니다. runuser는 root만 쓸 수 있어 확인하지 않습니다.
 rationale: >-
   Without the restriction, any user who learns the root password can become root with su.
 rationale_ko: >-
   제한이 없으면 root 비밀번호를 알게 된 사용자는 누구나 su로 root가 될 수 있습니다.
 remediation: >-
   Add `auth required pam_wheel.so use_uid` to /etc/pam.d/su, before the common-auth or
-  system-auth include, and add administrators to the wheel group. Or restrict the program to an
+  system-auth include and any rule that skips others, and add administrators to the wheel group. Do the same in
+  /etc/pam.d/su-l unless it includes su. Or restrict the program to an
   administrators' group (`chgrp wheel /usr/bin/su && chmod 4750 /usr/bin/su`; on Debian and Ubuntu use the
   group sudo and `dpkg-statoverride`, so that package updates keep it).
 remediation_ko: >-
-  /etc/pam.d/su에서 common-auth나 system-auth 포함 줄보다 앞에 `auth required pam_wheel.so use_uid`를 추가하고,
-  관리자를 wheel 그룹에 넣으세요. 또는 프로그램 자체를 관리자 그룹으로 제한하세요(`chgrp wheel /usr/bin/su && chmod 4750
+  /etc/pam.d/su에서 common-auth나 system-auth 포함 줄과 다른 줄을 건너뛰게 하는 규칙보다 앞에 `auth required pam_wheel.so use_uid`를 추가하고,
+  관리자를 wheel 그룹에 넣으세요. /etc/pam.d/su-l이 su를 포함하지 않으면 그 파일에도 똑같이 추가하세요. 또는 프로그램 자체를 관리자 그룹으로 제한하세요(`chgrp wheel /usr/bin/su && chmod 4750
   /usr/bin/su`. Debian과 Ubuntu에서는 그룹을 sudo로 하고 `dpkg-statoverride`를 써야 패키지 업데이트 뒤에도 유지됩니다).
 setting:
   fact: pam.effective.su_wheel
@@ -39,6 +42,16 @@ tests:
     facts:
       pam: {effective: {su_wheel: {value: "not restricted: trust (users outside the group are not denied)", explicit: true, source: "/etc/pam.d/su:19"}}}
     want: FAIL
+  - name: su - has a stack of its own
+    facts:
+      pam: {effective: {su_wheel: {value: "not restricted: su - (the PAM service su-l): there is no pam_wheel.so", explicit: true, source: "/etc/pam.d/su-l"}}}
+    want: FAIL
+  - name: a module that may skip pam_wheel
+    input: incomplete
+    incomplete: [pam]
+    facts:
+      pam: {effective: {}}
+    want: ERROR
   - name: no pam_wheel line
     input: absent
     facts:

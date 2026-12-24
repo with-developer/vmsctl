@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -127,8 +128,8 @@ func showDigest(v ref.Val) (string, bool) {
 		return "", false
 	}
 	data, err := json.Marshal(c)
-	if err != nil {
-		panic(fmt.Sprintf("digest: %v", err))
+	if err != nil { // canonical gives nothing JSON cannot hold; were it to, this check cannot be attested and the scan goes on
+		return "", false
 	}
 	sum := sha256.Sum256(data)
 	return "sha256:" + hex.EncodeToString(sum[:]), true
@@ -158,19 +159,36 @@ func canonical(v ref.Val) (any, bool) {
 	}
 	if m, ok := v.(traits.Mapper); ok {
 		out := map[string]any{}
-		for it := m.Iterator(); it.HasNext() == types.True; {
-			k := it.Next()
-			item, ok := canonical(m.Get(k))
+		var entries []any
+		for _, e := range mapEntries(m, false) {
+			item, ok := canonical(m.Get(e.key))
 			if !ok {
 				return nil, false
 			}
-			out[fmt.Sprint(k.Value())] = item
+			text := fmt.Sprint(e.key.Value())
+			out[text] = item
+			entries = append(entries, []any{e.key.Type().TypeName(), text, item})
+		}
+		if len(out) < len(entries) { // keys of one text, such as 1 and "1": each value counts
+			return entries, true
 		}
 		return out, true
 	}
 	switch x := v.Value().(type) {
-	case string, bool, int64, uint64, float64:
+	case string, bool, int64, uint64:
+		return x, true
+	case float64:
+		// JSON has no NaN and no infinities. Each is a number that encoding/json writes for no other value, a string
+		// included: the exponent of a float64 ends at 308.
+		switch {
+		case math.IsNaN(x):
+			return json.RawMessage("0e999"), true
+		case math.IsInf(x, 1):
+			return json.RawMessage("1e999"), true
+		case math.IsInf(x, -1):
+			return json.RawMessage("-1e999"), true
+		}
 		return x, true
 	}
-	return fmt.Sprintf("%T:%v", v.Value(), v.Value()), true
+	return fmt.Sprintf("%T:%s", v.Value(), goText(v)), true
 }

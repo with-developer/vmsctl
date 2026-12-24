@@ -1,14 +1,21 @@
 id: services.vsftpd-tls
-version: 1
+version: 2
 title: vsftpd requires TLS
 title_ko: vsftpd가 TLS를 요구함
 severity: medium
 description: >-
-  Checks ssl_enable in vsftpd.conf and that local logins are still required to use it (force_local_logins_ssl, YES by default). Plain FTP sends passwords and files in clear text. Only the default vsftpd.conf is read (a second default file or another .conf next to it makes the result ERROR). Applies when vsftpd is started and has a vsftpd.conf; another FTP server is services.review-ftp-other.
+  Checks ssl_enable of vsftpd and that local logins are still required to use it (force_local_logins_ssl, YES
+  by default). Plain FTP sends passwords and files in clear text. The configuration is that of the files and
+  options (-o) that vsftpd is started with in a unit, inetd or an init script, or else the default
+  vsftpd.conf. When several vsftpd are started, every one must pass; when it is not known how one is started,
+  the result is ERROR. Applies when vsftpd is started and has a configuration; another FTP server is
+  services.review-ftp-other.
 description_ko: >-
-  vsftpd.conf의 ssl_enable과, 로컬 로그인이 여전히 TLS를 쓰도록 강제되는지(force_local_logins_ssl, 기본값은 YES)를 확인합니다.
-  일반 FTP는 비밀번호와 파일을 평문으로 보냅니다. 기본 vsftpd.conf만 읽습니다(두 번째 기본 파일이나 그 옆의 다른 .conf가 있으면 결과는 ERROR입니다).
-  vsftpd가 시작되어 있고 vsftpd.conf가 있을 때 적용되며, 다른 FTP 서버는 services.review-ftp-other가 봅니다.
+  vsftpd의 ssl_enable과, 로컬 로그인이 여전히 TLS를 쓰도록 강제되는지(force_local_logins_ssl, 기본값은 YES)를
+  확인합니다. 일반 FTP는 비밀번호와 파일을 평문으로 보냅니다. 설정은 vsftpd가 유닛, inetd, init 스크립트에서 시작할 때
+  받는 파일과 옵션(-o)에서 읽고, 없으면 기본 vsftpd.conf에서 읽습니다. vsftpd가 여러 개 시작되면 모두 통과해야 하고,
+  어떻게 시작되는지 알 수 없는 것이 있으면 결과는 ERROR입니다. vsftpd가 시작되어 있고 설정이 있을 때 적용되며, 다른
+  FTP 서버는 services.review-ftp-other가 봅니다.
 rationale: >-
   Plain FTP sends passwords in clear text.
 rationale_ko: >-

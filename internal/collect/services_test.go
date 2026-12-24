@@ -172,7 +172,7 @@ func TestServicesActive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	running := fixtureFS(t, "rocky-9").AddDir("/run/systemd/system", 0o755, 0, 0)
+	running := listen(fixtureFS(t, "rocky-9")).AddDir("/run/systemd/system", 0o755, 0, 0)
 	f := servicesCollect(t, hostfs.NewTestHost(running, hostfs.RecordedRunner{"systemctl list-units": {Stdout: string(out)}}, true))
 	s := f.Value.(*Services)
 	if s.Active["telnet.socket"] != "listening" || s.Active["dbus-broker.service"] != "running" || s.Active["ldconfig.service"] != "exited" {
@@ -247,7 +247,7 @@ func TestServicesStarted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	running := fixtureFS(t, "rocky-9").AddDir("/run/systemd/system", 0o755, 0, 0)
+	running := listen(fixtureFS(t, "rocky-9")).AddDir("/run/systemd/system", 0o755, 0, 0)
 	f := servicesCollect(t, hostfs.NewTestHost(running, hostfs.RecordedRunner{"systemctl list-units": {Stdout: string(out)}}, true))
 	got = startedNames(f.Value.(*Services))
 	for _, want := range []string{"unit:telnet:/usr/sbin/in.telnetd", "active:telnet:/usr/sbin/in.telnetd", "unit:tftp:/usr/sbin/in.tftpd"} {
@@ -275,9 +275,44 @@ func TestExecStartForms(t *testing.T) {
 		"reset":        "[Service]\nExecStart=/bin/false\nExecStart=\nExecStart=/usr/sbin/in.telnetd -h\n",
 		"prefix":       "[Service]\nExecStart=-@/usr/sbin/in.telnetd telnetd\n",
 	} {
-		if got := execStart([]byte(unit)); got != "/usr/sbin/in.telnetd" {
-			t.Errorf("%s: execStart = %q", name, got)
+		m := hostfs.NewMemFS().AddFile("/usr/lib/systemd/system/x.service", unit, 0o644, 0, 0)
+		if s, _, _ := servicesFacts(t, m); s.Units["x.service"].Exec != "/usr/sbin/in.telnetd" {
+			t.Errorf("%s: %+v", name, s.Units["x.service"])
 		}
+	}
+}
+
+// A drop-in can make any unit start telnet, and an enabled instance of a
+// template is a unit of its own.
+func TestServicesDropin(t *testing.T) {
+	const dir = "/etc/systemd/system/"
+	m := hostfs.NewMemFS().
+		AddFile("/usr/lib/systemd/system/metrics.service", "[Service]\nExecStart=/usr/bin/metrics\n", 0o644, 0, 0).
+		AddSymlink(dir+"multi-user.target.wants/metrics.service", "/usr/lib/systemd/system/metrics.service").
+		AddFile(dir+"metrics.service.d/x.conf", "[Service]\nExecStart=\nExecStart=/usr/sbin/in.telnetd -debug 23\n", 0o644, 0, 0).
+		AddFile("/usr/lib/systemd/system/r@.service", "[Service]\nExecStart=/usr/bin/metrics\n", 0o644, 0, 0).
+		AddFile(dir+"r@one.service.d/x.conf", "[Service]\nExecStart=\nExecStart=/usr/sbin/in.rshd\n", 0o644, 0, 0).
+		AddSymlink(dir+"r@one.service", "/usr/lib/systemd/system/r@.service").
+		AddSymlink(dir+"multi-user.target.wants/r@one.service", dir+"r@one.service")
+	s, complete, skipped := servicesFacts(t, m)
+	if got := startedNames(s); !complete || got != "unit:metrics:/usr/sbin/in.telnetd unit:r:/usr/sbin/in.rshd" {
+		t.Errorf("started = %s (%v)", got, skipped)
+	}
+	if u := s.Units["r@one.service"]; u.AliasOf != "" || !u.Enabled {
+		t.Errorf("r@one.service = %+v, want no alias", u)
+	}
+}
+
+// The link that enables an instance names it; the template is the one that the
+// search path finds first, wherever the link goes.
+func TestServicesInstanceTemplate(t *testing.T) {
+	m := hostfs.NewMemFS().
+		AddFile("/usr/lib/systemd/system/t@.service", "[Service]\nExecStart=/usr/bin/ok\n", 0o644, 0, 0).
+		AddFile("/etc/systemd/system/t@.service", "[Service]\nExecStart=/usr/sbin/in.telnetd\n", 0o644, 0, 0).
+		AddSymlink("/etc/systemd/system/multi-user.target.wants/t@1.service", "/usr/lib/systemd/system/t@.service")
+	s, _, _ := servicesFacts(t, m)
+	if u := s.Units["t@1.service"]; startedNames(s) != "unit:t:/usr/sbin/in.telnetd" || u.File != "/etc/systemd/system/t@.service" || u.AliasOf != "" {
+		t.Errorf("started = %s, unit %+v", startedNames(s), u)
 	}
 }
 

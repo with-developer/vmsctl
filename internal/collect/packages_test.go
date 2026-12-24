@@ -121,8 +121,9 @@ func TestPackagesUnavailable(t *testing.T) {
 		{"damaged rpm database", hostfs.NewMemFS().AddFile("/var/lib/rpm/rpmdb.sqlite", "", 0o644, 0, 0), "not a SQLite file"},
 		{"damaged Berkeley DB rpm database", hostfs.NewMemFS().AddFile("/var/lib/rpm/Packages", "", 0o644, 0, 0), "too short for a Berkeley DB file"},
 		{"ndb rpm database", hostfs.NewMemFS().AddFile("/usr/lib/sysimage/rpm/Packages.db", "", 0o644, 0, 0), "is not supported yet"},
-		{"no database", hostfs.NewMemFS(), "no dpkg or rpm package database"},
+		{"no database", hostfs.NewMemFS(), "no dpkg, rpm or apk package database"},
 		{"unreadable dpkg status", hostfs.NewMemFS().AddFile(dpkgStatus, "", 0o600, 0, 0).SetError(dpkgStatus, os.ErrPermission), "permission"},
+		{"empty dpkg status", hostfs.NewMemFS().AddFile(dpkgStatus, "", 0o644, 0, 0), "/var/lib/dpkg/status lists no packages"},
 		{"unreadable journal", fixtureFS(t, "debian-12").AddDir(dpkgUpdates, 0o755, 0, 0).SetError(dpkgUpdates, os.ErrPermission), "permission"},
 	}
 	for _, tt := range tests {

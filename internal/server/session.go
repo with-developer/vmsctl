@@ -46,7 +46,7 @@ func (s *Store) CreateSession(ctx context.Context, credentialID int64) (string, 
 		credentialID, credentialID, maxSessions); err != nil {
 		return "", err
 	}
-	return value, tx.Commit()
+	return value, commit(ctx, tx)
 }
 
 // AuthenticateSession returns the credential a session cookie belongs to. The session ends with

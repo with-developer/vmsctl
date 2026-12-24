@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 	"regexp"
@@ -43,6 +44,8 @@ type evalEnv struct {
 	// files holds the file collector's observations; nil when no planned
 	// check is a file check.
 	files *collected
+	// orders are the orders of the maps in the facts that were needed so far.
+	orders mapOrders
 }
 
 // outcome is a check's result before waivers and attestations.
@@ -59,6 +62,9 @@ type outcome struct {
 	// showErr is a runtime error in a manual check's show expression; the
 	// reason mentions it, and rule tests treat it as a failure.
 	showErr string
+	// panicked is true when the evaluation panicked: a bug of vmsctl, which a waiver does not cover and a rule test reports as a
+	// failure.
+	panicked bool
 }
 
 // note adds a remark to the reason, and to the Korean one when there is one.
@@ -87,6 +93,7 @@ type bindings struct {
 func (e *evalEnv) bind(cc *compiledCheck, params map[string]any) (*bindings, error) {
 	b := &bindings{}
 	strictVars, partialVars := map[string]any{}, map[string]any{}
+	var strictPats, partialPats []unknownPattern
 	for name, v := range params {
 		strictVars["params."+name] = v
 		partialVars["params."+name] = v
@@ -95,8 +102,9 @@ func (e *evalEnv) bind(cc *compiledCheck, params map[string]any) (*bindings, err
 		c := e.collected[name]
 		if c == nil || !c.ok() {
 			b.failed = append(b.failed, name)
-			b.strictUnknown = append(b.strictUnknown, cel.AttributePattern(name))
-			b.partialUnknown = append(b.partialUnknown, cel.AttributePattern(name))
+			whole := wholePattern(name)
+			strictPats = append(strictPats, whole)
+			partialPats = append(partialPats, whole)
 			continue
 		}
 		partialVars[name] = c.facts.Value
@@ -104,21 +112,23 @@ func (e *evalEnv) bind(cc *compiledCheck, params map[string]any) (*bindings, err
 			strictVars[name] = c.facts.Value
 		} else {
 			b.incomplete = append(b.incomplete, name)
-			b.strictUnknown = append(b.strictUnknown, cel.AttributePattern(name))
+			strictPats = append(strictPats, wholePattern(name))
 		}
 		for _, field := range c.facts.Unknown {
 			pat := fieldPattern(c.facts.Value, name, field)
-			b.strictUnknown = append(b.strictUnknown, pat)
-			b.partialUnknown = append(b.partialUnknown, pat)
+			strictPats = append(strictPats, pat)
+			partialPats = append(partialPats, pat)
 			b.unknownFields = append(b.unknownFields, name+"."+field)
 		}
 		for _, field := range c.facts.Partial {
 			// Unknown to the strict activation only: the partial pass of a
 			// violations check sees what the field holds.
-			b.strictUnknown = append(b.strictUnknown, fieldPattern(c.facts.Value, name, field))
+			strictPats = append(strictPats, fieldPattern(c.facts.Value, name, field))
 			b.partialFields = append(b.partialFields, name+"."+field)
 		}
 	}
+	b.strictUnknown = pruneUnknown(strictPats)
+	b.partialUnknown = pruneUnknown(partialPats)
 	var err error
 	if b.strict, err = cel.PartialVars(strictVars, b.strictUnknown...); err != nil {
 		return nil, err
@@ -129,18 +139,47 @@ func (e *evalEnv) bind(cc *compiledCheck, params map[string]any) (*bindings, err
 	return b, nil
 }
 
+// unknownPattern is an unknown pattern of a binding and the path it matches:
+// the variable, then its qualifiers.
+type unknownPattern struct {
+	path []string
+	pat  *cel.AttributePatternType
+}
+
+func wholePattern(name string) unknownPattern {
+	return unknownPattern{path: []string{name}, pat: cel.AttributePattern(name)}
+}
+
+// pruneUnknown drops every pattern that has a proper prefix also in the set.
+// cel-go returns the first pattern that matches an attribute, and it goes over
+// its candidates in map order: two overlapping patterns (a whole collector and
+// one of its unknown fields) would make the unknown trail, and so the reason of
+// an ERROR, differ from run to run. The prefix covers the attributes it matches.
+func pruneUnknown(ps []unknownPattern) []*cel.AttributePatternType {
+	var out []*cel.AttributePatternType
+	for _, p := range ps {
+		covered := slices.ContainsFunc(ps, func(q unknownPattern) bool {
+			return len(q.path) < len(p.path) && slices.Equal(q.path, p.path[:len(q.path)])
+		})
+		if !covered {
+			out = append(out, p.pat)
+		}
+	}
+	return out
+}
+
 // fieldPattern matches the dot-separated field of a collector variable whose
 // facts are value (fieldQualifiers: a map key is the rest of the path).
-func fieldPattern(value any, name, field string) *cel.AttributePatternType {
-	pat := cel.AttributePattern(name)
+func fieldPattern(value any, name, field string) unknownPattern {
 	quals, ok := fieldQualifiers(reflect.TypeOf(value).Elem(), field)
 	if !ok {
 		quals = strings.Split(field, ".") // runCollector rejects such a field; never reached
 	}
+	pat := cel.AttributePattern(name)
 	for _, q := range quals {
 		pat = pat.QualString(q)
 	}
-	return pat
+	return unknownPattern{path: append([]string{name}, quals...), pat: pat}
 }
 
 // unknownReason explains an undetermined result v. It names the collectors,
@@ -253,7 +292,18 @@ func unknownTrails(v ref.Val) map[string][][]string {
 
 // eval evaluates p and reports its cost.
 func (e *evalEnv) eval(p *program, act cel.Activation) (ref.Val, uint64, error) {
+	if p.ordersMaps {
+		var err error
+		if act, err = e.withMapOrders(act); err != nil {
+			return nil, 0, err
+		}
+	}
 	v, det, err := p.prg.ContextEval(e.ctx, act)
+	if isCELPanic(err) {
+		// evaluate makes it the ERROR of the check, whatever the expression is for: an error of a show or a text would leave the
+		// check MANUAL or FAIL, with what the panic said (ADR 0026).
+		panic("panic inside CEL")
+	}
 	var cost uint64
 	if c := det.ActualCost(); c != nil {
 		cost = *c
@@ -261,8 +311,30 @@ func (e *evalEnv) eval(p *program, act cel.Activation) (ref.Val, uint64, error) 
 	return v, cost, err
 }
 
-// evaluate runs one check instance (ADR 0006 §5).
-func (e *evalEnv) evaluate(cc *compiledCheck, params map[string]any) outcome {
+// isCELPanic reports whether err is a panic that cel-go recovered from during an evaluation. It gives an error of no type of its own
+// with what the panic said; an error of the expression is a *types.Err, and a limit or an interrupt an EvalCancelledError.
+func isCELPanic(err error) bool {
+	if err == nil || !strings.HasPrefix(err.Error(), "internal error: ") {
+		return false
+	}
+	var exprErr *types.Err
+	return !errors.As(err, &exprErr)
+}
+
+// evaluate runs one check instance. A panic makes the check an ERROR, and the scan goes on with the others (ADR 0026). The reason
+// does not have what the panic said, which can hold a value of the host.
+func (e *evalEnv) evaluate(cc *compiledCheck, params map[string]any) (o outcome) {
+	defer func() {
+		if r := recover(); r != nil {
+			o = errorOutcome("the evaluation of %s panicked: this is a bug of vmsctl, please report it", cc.check.ID)
+			o.panicked = true
+		}
+	}()
+	return e.evaluateCheck(cc, params)
+}
+
+// evaluateCheck is evaluate without the guard against panics (ADR 0006 §5).
+func (e *evalEnv) evaluateCheck(cc *compiledCheck, params map[string]any) outcome {
 	c := cc.check
 	if len(c.Platforms) > 0 {
 		if e.os.Family == hostfs.FamilyUnknown || e.os.Family == "" {
@@ -677,7 +749,7 @@ func render(v ref.Val) string {
 		}
 		return "[" + strings.Join(parts, ", ") + "]"
 	}
-	return fmt.Sprint(v.Value())
+	return goText(v)
 }
 
 // listEvidence turns a show value into evidence items, one per list element

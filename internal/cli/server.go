@@ -66,6 +66,9 @@ HTTP is only allowed on a loopback address, or behind a TLS proxy with --behind-
   vmsctl server run --listen :8443`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := lc.Validate(); err != nil { // before a database is made
+				return err
+			}
 			if webhookURL == "" {
 				v, err := env("WEBHOOK_URL")
 				if err != nil {
@@ -156,8 +159,8 @@ HTTP is only allowed on a loopback address, or behind a TLS proxy with --behind-
 	fl.StringVar(&webhookSecretFile, "webhook-secret-file", "", "a file with the secret the webhook body is signed with (HMAC-SHA256 in "+server.HeaderWebhookSignature+")")
 	fl.StringVar(&publicURL, "public-url", "", "the dashboard's address as people open it, such as https://vmsctl.example.org:8443: webhook events link to the host's page")
 	fl.StringVar(&webhookLang, "webhook-lang", "", "the language of the one-line text of a webhook event: en or ko (default: VMSCTL_LANG, else en)")
-	fl.DurationVar(&staleAfter, "stale-after", 7*24*time.Hour, "report a host that has not reported for this long (with --webhook-url)")
-	fl.DurationVar(&retention, "retention", 400*24*time.Hour, "delete scans older than this once a day, except the latest scan of each host (0 keeps everything)")
+	fl.Var(newLongDuration(&staleAfter, 7*24*time.Hour), "stale-after", "report a host that has not reported for this long (with --webhook-url)")
+	fl.Var(newLongDuration(&retention, 400*24*time.Hour), "retention", "delete scans older than this once a day, except the latest scan of each host (0 keeps everything)")
 	return cmd
 }
 
@@ -207,7 +210,7 @@ host by --host: it can only send results of that host, and its host ID is pinned
 	fl.StringVar(&host, "host", "", "the host name the token may speak for; an ingest token may be bound to a prefix of names, such as 'ghcr.io/acme/*' for the CI of an organization")
 	fl.BoolVar(&anyHost, "any-host", false, "a token for every host")
 	fl.StringVar(&scope, "scope", server.ScopeIngest, "ingest (send results), api (read), operator (read, and ask agents for scans) or admin (what an operator may, and make and revoke the waivers kept by the server)")
-	fl.DurationVar(&expires, "expires-in", 0, "make the token expire after this long, such as 2160h (default: never)")
+	fl.Var(newLongDuration(&expires, 0), "expires-in", "make the token expire after this long, such as 90d or 2160h (default: never)")
 	fl.StringVar(&key, "key", "", "bind the token to this public key (base64): it only accepts results signed with it")
 	_ = create.MarkFlagRequired("name")
 
@@ -411,7 +414,8 @@ other built-in profiles), so the dashboard has something to show. The data lives
 			if err != nil {
 				return err
 			}
-			srv := server.New(server.Config{Store: store, Rate: 600, Content: content})
+			srv := server.New(server.Config{Store: store, Rate: 600, Content: content,
+				Logger: slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), &slog.HandlerOptions{Level: slog.LevelError}))})
 			out := cmd.OutOrStdout()
 			return srv.Serve(cmd.Context(), server.ListenConfig{Addr: listen, PlainHTTP: true}, func(addr, _ string) {
 				fmt.Fprintf(out, "demo fleet: 12 made-up hosts, %d results\nopen http://%s and sign in with this read token:\n\n  %s\n\n(Ctrl-C ends the demo; the data is gone with it)\n", n, addr, token)
@@ -455,13 +459,16 @@ func newServerPruneCommand(dbPath *string) *cobra.Command {
 			defer store.Close()
 			n, err := store.Prune(cmd.Context(), olderThan)
 			if err != nil {
+				if olderThan > 0 { // interrupted or failed, not refused: what it deleted until then is gone
+					fmt.Fprintf(cmd.OutOrStdout(), "%d scans deleted before it stopped\n", n)
+				}
 				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "%d scans deleted\n", n)
 			return nil
 		},
 	}
-	cmd.Flags().DurationVar(&olderThan, "older-than", 400*24*time.Hour, "delete scans received longer ago than this, such as 9600h")
+	cmd.Flags().Var(newLongDuration(&olderThan, 400*24*time.Hour), "older-than", "delete scans received longer ago than this, such as 400d or 9600h")
 	return cmd
 }
 
@@ -470,8 +477,9 @@ func newServerBackupCommand(dbPath *string) *cobra.Command {
 		Use:   "backup FILE",
 		Short: "Write a consistent copy of the database (safe while the server runs)",
 		Long: `Backup writes a copy of the database to FILE, which must not exist yet, readable by you only.
-It uses SQLite's online copy, so the server can keep running. To restore, stop the server and put the
-copy where --db points. The database is copied as it is, never migrated: a backup taken with a newer
+It uses SQLite's online copy, so the server can keep running. To restore, stop the server, put the
+copy where --db points (without the -wal and -shm files of the old one) and give it to the server's
+user (docs/fleet.md has the commands). The database is copied as it is, never migrated: a backup taken with a newer
 vmsctl before an upgrade keeps the schema of the version it replaces, which can still open it.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {

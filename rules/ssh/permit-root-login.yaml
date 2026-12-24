@@ -5,10 +5,14 @@ title_ko: SSH root 직접 로그인 차단
 severity: high
 description: >-
   Checks the global PermitRootLogin setting of the OpenSSH server. On a live host the
-  effective value comes from `sshd -T`, so the default of the installed version counts.
+  effective value comes from `sshd -T`, so the default of the installed version counts. An
+  option that the server is started with (`-o PermitRootLogin=...`, or another file with `-f`)
+  counts too when a systemd unit, an init script, inetd or xinetd starts it; a server started
+  in another way, such as by hand or as a container's command, is not seen.
 description_ko: >-
   OpenSSH 서버의 전역 PermitRootLogin 설정을 확인합니다. 실행 중인 호스트에서는 `sshd -T`가 알려 주는 실제 적용값을 쓰므로, 설치된 버전의
-  기본값도 함께 반영됩니다.
+  기본값도 함께 반영됩니다. systemd 유닛, init 스크립트, inetd, xinetd가 서버를 시작할 때 넘기는 옵션(`-o PermitRootLogin=...`,
+  다른 설정 파일을 지정하는 `-f`)도 반영합니다. 직접 실행했거나 컨테이너의 명령으로 실행한 서버의 옵션은 확인하지 못합니다.
 rationale: >-
   Direct root logins remove accountability and expose the most privileged account to
   password guessing and stolen keys.
@@ -16,9 +20,13 @@ rationale_ko: >-
   root로 직접 로그인하면 누가 접속했는지 추적할 수 없고, 가장 강한 권한을 가진 계정이 비밀번호 추측과 키 유출에 그대로 노출됩니다.
 remediation: >-
   Set `PermitRootLogin no` in /etc/ssh/sshd_config (or a file it includes) and reload sshd.
-  Administrators log in with their own accounts and use sudo or su.
+  When the evidence names another file, such as /etc/default/ssh, /etc/sysconfig/sshd or a unit
+  file, the server is started with an option that wins over sshd_config: take it out there and
+  restart the service. Administrators log in with their own accounts and use sudo or su.
 remediation_ko: >-
-  /etc/ssh/sshd_config(또는 그 파일이 포함하는 파일)에 `PermitRootLogin no`를 설정하고 sshd를 다시 불러오세요. 관리자는 각자의 계정으로
+  /etc/ssh/sshd_config(또는 그 파일이 포함하는 파일)에 `PermitRootLogin no`를 설정하고 sshd를 다시 불러오세요. 증거에
+  /etc/default/ssh, /etc/sysconfig/sshd나 유닛 파일 같은 다른 파일이 나오면 서버를 시작할 때 넘기는 옵션이 sshd_config보다 우선하는
+  것이니, 그 파일에서 옵션을 지우고 서비스를 다시 시작하세요. 관리자는 각자의 계정으로
   로그인한 뒤 sudo나 su를 사용합니다.
 applies: >-
   sshd.present

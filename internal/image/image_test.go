@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -191,11 +192,25 @@ func mustLoad(t *testing.T, archive []byte) *Image {
 
 func read(t *testing.T, img *Image, name string) string {
 	t.Helper()
-	b, err := img.FS.ReadFile(name)
+	b, err := readTwice(t, img, func() ([]byte, error) { return img.FS.ReadFile(name) })
 	if err != nil {
 		t.Fatalf("%s: %v", name, err)
 	}
 	return string(b)
+}
+
+// readTwice reads as a scan does: again, when the contents had to be brought from the layers first.
+func readTwice(t testing.TB, img *Image, read func() ([]byte, error)) ([]byte, error) {
+	t.Helper()
+	b, err := read()
+	again, werr := img.FS.ReadWanted(context.Background())
+	if werr != nil {
+		t.Fatal(werr)
+	}
+	if again {
+		return read()
+	}
+	return b, err
 }
 
 func missing(t *testing.T, img *Image, name string) {
@@ -330,17 +345,24 @@ func TestHardLinks(t *testing.T) {
 
 func TestBigFilesAreNotAbsent(t *testing.T) {
 	big := strings.Repeat("x", hostfs.ImageKeepSize+1)
-	l := layerTar(t, ent{name: "etc/"}, ent{name: "etc/big.conf", body: big}, ent{name: "var/lib/dpkg/"}, ent{name: "var/lib/dpkg/status", body: big}, ent{name: "etc/empty"})
+	l := layerTar(t, ent{name: "etc/"}, ent{name: "etc/big.conf", body: big}, ent{name: "var/lib/dpkg/"}, ent{name: "var/lib/dpkg/status", body: big}, ent{name: "etc/empty"},
+		ent{name: "usr/lib/apk/db/installed", body: big}, ent{name: "lib", typ: tar.TypeSymlink, link: "usr/lib"})
 	img := mustLoad(t, dockerArchive(t, nil, l))
 	fi, err := img.FS.Stat("/etc/big.conf")
 	if err != nil || fi.Size != int64(len(big)) {
 		t.Fatalf("size: %+v %v", fi, err)
 	}
-	if _, err := img.FS.ReadFile("/etc/big.conf"); !errors.Is(err, hostfs.ErrTooLarge) {
-		t.Errorf("a file whose contents were not kept: %v", err)
+	if got := read(t, img, "/etc/big.conf"); got != big { // as on a host
+		t.Errorf("a file of more than what is kept: %d", len(got))
+	}
+	if _, err := hostfs.ReadLargeFile(img.FS, "/etc/big.conf", hostfs.ImageKeepSize); !errors.Is(err, hostfs.ErrTooLarge) {
+		t.Errorf("a file of more than what was asked for: %v", err)
 	}
 	if got, err := hostfs.ReadLargeFile(img.FS, "/var/lib/dpkg/status", 1<<30); err != nil || len(got) != len(big) {
 		t.Errorf("the package database: %d %v", len(got), err)
+	}
+	if got, err := hostfs.ReadLargeFile(img.FS, "/lib/apk/db/installed", 1<<30); err != nil || len(got) != len(big) {
+		t.Errorf("the package database of Alpine: %d %v", len(got), err)
 	}
 	if got, err := img.FS.ReadFile("/etc/empty"); err != nil || got == nil || len(got) != 0 {
 		t.Errorf("an empty file: %v %v", got, err)
@@ -445,6 +467,43 @@ func TestInterrupted(t *testing.T) {
 	}
 }
 
+// panicContext is a context that panics when the loader asks whether it ended, in the middle of reading a layer.
+type panicContext struct {
+	context.Context
+	said any
+}
+
+func (c panicContext) Err() error { panic(c.said) }
+
+// What a panic says can hold a value of the image: the error of the loader does not have it.
+func TestPanicSaysNothingOfTheImage(t *testing.T) {
+	const secret = "s3cret-of-the-image"
+	raw := dockerArchive(t, nil, layerTar(t, ent{name: "etc/"}, ent{name: "etc/a", body: "x"}))
+	p := filepath.Join(t.TempDir(), "i.tar")
+	if err := os.WriteFile(p, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dir := layoutDir(t, ociFiles(t, layerTar(t, ent{name: "etc/"}, ent{name: "etc/a", body: "x"}))...)
+	for name, file := range map[string]string{"archive": p, "directory": dir} {
+		for kind, said := range map[string]any{"string": secret, "error": errors.New(secret), "value": struct{ Hash string }{secret}} {
+			t.Run(name+", "+kind, func(t *testing.T) {
+				img, err := Load(panicContext{context.Background(), said}, file)
+				if img != nil || err == nil {
+					t.Fatalf("Load = %v, %v; want only an error", img, err)
+				}
+				if err.Error() != panicked {
+					t.Errorf("err = %q, want %q", err, panicked)
+				}
+				if all := fmt.Sprintf("%v %+v %#v", err, err, err); strings.Contains(all, secret) || errors.Unwrap(err) != nil {
+					t.Errorf("the error has what the panic said: %s", all)
+				}
+			})
+		}
+	}
+}
+
+const panicked = "reading the image archive panicked: this is a bug of vmsctl, please report it"
+
 func FuzzLoad(f *testing.F) {
 	f.Add([]byte("not a tar"))
 	l1 := layerTar(f, ent{name: "etc/"}, ent{name: "etc/os-release", body: "ID=x\n"}, ent{name: "bin", typ: tar.TypeSymlink, link: "usr/bin"}, ent{name: "usr/bin/"},
@@ -454,6 +513,12 @@ func FuzzLoad(f *testing.F) {
 	f.Add(dockerArchive(f, nil, gz(f, l1)))
 	f.Add(ociArchive(f, gz(f, l1), l2))
 	f.Add(ociArchive(f, l1))
+	// Files that are read from the layer when the scan asks: replaced, linked, with a long name, sparse, in a compressed layer.
+	l3 := layerTar(f, ent{name: "opt/a", body: "first"}, ent{name: "opt/" + strings.Repeat("n", 120), body: strings.Repeat("y", 600)}, ent{name: "opt/a", body: "again"},
+		ent{name: "opt/h", typ: tar.TypeLink, link: "opt/a"}, ent{name: "opt/s", typ: tar.TypeSymlink, link: "h"}, ent{name: "opt/e"})
+	f.Add(dockerArchive(f, nil, l1, l3))
+	f.Add(ociArchive(f, gz(f, l3), gz(f, sparseTar(f, "opt/sparse", "head", 2000)), l1))
+	f.Add(dockerArchive(f, nil, sparseTar(f, "opt/sparse", "head", 5<<30)))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		p := filepath.Join(t.TempDir(), "f.tar")
 		if err := os.WriteFile(p, data, 0o600); err != nil {
@@ -464,13 +529,61 @@ func FuzzLoad(f *testing.F) {
 		defer cancel()
 		start := time.Now()
 		img, err := Load(ctx, p)
+		if err != nil && err.Error() == panicked {
+			t.Fatal("the loader panicked") // Load recovers from it, so the fuzzer would not see it
+		}
 		if err == nil && img.FS == nil {
 			t.Fatal("no filesystem and no error")
+		}
+		if err == nil {
+			defer img.FS.Close()
+			readAll(ctx, t, img.FS)
 		}
 		if d := time.Since(start); d > 6*time.Second {
 			t.Fatalf("Load took %v on %d bytes (the context allowed 5s)", d, len(data))
 		}
 	})
+}
+
+// readAll reads the first files of an image that loaded, in the two rounds of a scan. The archive did not change since, so each
+// has its contents, or is one that a filesystem refuses.
+func readAll(ctx context.Context, t *testing.T, fsys *hostfs.ImageFS) {
+	var files []hostfs.FileInfo
+	left := 200
+	var walk func(dir string)
+	walk = func(dir string) {
+		entries, err := fsys.ReadDir(dir)
+		if err != nil {
+			t.Fatalf("%q: %v", dir, err)
+		}
+		for _, fi := range entries {
+			if left--; left < 0 {
+				return
+			}
+			if fi.IsDir() {
+				walk(fi.Path)
+			} else if fi.IsRegular() {
+				files = append(files, fi)
+				_, _ = fsys.ReadFile(fi.Path)
+			}
+		}
+	}
+	walk("/")
+	if _, err := fsys.ReadWanted(ctx); ctx.Err() != nil {
+		return
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	for _, fi := range files {
+		got, err := fsys.ReadFile(fi.Path)
+		switch {
+		case errors.Is(err, hostfs.ErrDenied), errors.Is(err, hostfs.ErrTooLarge):
+		case err != nil:
+			t.Fatalf("%q: %v", fi.Path, err)
+		case int64(len(got)) != fi.Size:
+			t.Fatalf("%q: %d bytes of %d", fi.Path, len(got), fi.Size)
+		}
+	}
 }
 
 // A tar whose first name begins with the letters of the bzip2 magic is a tar.

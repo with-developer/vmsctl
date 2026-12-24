@@ -30,3 +30,5 @@ Consequences. Don't edit an accepted ADR to change a decision — add a new ADR 
 | [0023](0023-waivers-on-the-server.md) | Waivers kept by the fleet server: one asset each, applied as of a time over untouched rows, made by a new `admin` scope (accepted) |
 | [0024](0024-scan-ids-kept-by-a-mark.md) | Scan IDs are never given again: a mark and a trigger instead of rebuilding `scans`; `hosts` keeps its rebuild (accepted) |
 | [0025](0025-reported-statuses-in-memory.md) | What the hosts reported is kept in memory for the trend, and nothing that can change is (accepted) |
+| [0026](0026-a-check-that-panics.md) | A check whose evaluation panics is an ERROR that nothing hides; amends 0006 (accepted) |
+| [0027](0027-image-contents-read-on-demand.md) | The contents of an image's files are read from its layers when a collector asks; amends 0011 (accepted) |

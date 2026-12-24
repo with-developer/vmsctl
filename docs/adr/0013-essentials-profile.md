@@ -68,7 +68,8 @@ target without systemd, and they never read a command.
 - **ES-24** `updates.security-automatic`: Debian and Ubuntu need unattended-upgrades installed, `Unattended-Upgrade` and
   `Update-Package-Lists` not 0, `APT::Periodic::Enable` not 0 (container images set it to 0) and the apt-daily and apt-daily-upgrade
   timers enabled; RHEL and its relatives need dnf-automatic's install timer enabled, or its timer with `apply_updates = yes`, or
-  yum-cron enabled with `apply_updates = yes`. What may be installed (the origins, `upgrade_type`) is not read.
+  yum-cron enabled with `apply_updates = yes`. What may be installed (the origins, `upgrade_type`) is not read (since #579 it
+  is: a host where the configuration makes it certain that nothing is installed fails).
 - Not added: auditd and persistent-journal checks (a legitimate "no" is too common for a default `FAIL`).
 - The e2e goldens leave the results of these controls out for containers, like the kernel's.
 
@@ -130,3 +131,19 @@ the files out as systemd-sysctl and as procps's `sysctl --system` apply them, an
 (`ERROR`, never a guessed PASS). They differ on hidden files, on some `-key` lines and wildcards, and on `/etc/sysctl.conf`: procps
 reads it last, systemd-sysctl only as a link in sysctl.d, in the place of the link's name. Only in Enterprise Linux 7 does systemd-sysctl
 read it itself, last. The supported distributions all run systemd-sysctl at boot, but which tool applied the files last is not in the files.
+
+## Amendment: ICMP redirects of each interface (2026-12-24, decided by the maintainer)
+
+`sysctl.icmp-redirects` looked at `all` and `default` only, and passed hosts whose interfaces still accepted and sent redirects: `default`
+does not reach an interface that has an address, and the kernel sends redirects when `all` **or** the interface is on, and accepts them so
+too on an interface that does not forward (on one that does, when both are). So the fixed list of parameters is not all that the collector
+reads any more: on a running host it lists `/proc/sys/net/ipv4/conf` (the names come from the kernel, never from a rule or a file; at most
+4,096) and works out for each interface what the kernel does. On a mounted root a line that turns redirects on for an interface by name
+fails, and one that does so with a wildcard is not determined.
+
+- The loopback interface is left out: no redirect of a network arrives there, and it keeps the kernel's 1 on every host, because it has its
+  address before any file is applied. No other interface is: a bridge or a container's interface routes packets like any other, and those
+  made after `default` is 0 start from 0, so a hardened container host has none to list.
+- The checks of `rp_filter` (the higher of the two counts), `accept_source_route` (both must be on) and `log_martians` (either) need no such
+  list: with the value they ask of `all`, no interface can be weaker.
+- The check's version changes, not the profile's revision: the mapping is the same, and so the waivers of `essentials` controls stay.

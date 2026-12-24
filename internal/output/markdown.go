@@ -123,6 +123,10 @@ func writeMarkdown(w io.Writer, res *engine.Result, lang string) error {
 		b.WriteString("Not running as root: checks that need protected files report ERROR.\n\n")
 	}
 
+	for _, line := range NotApplicableProfiles(res) {
+		fmt.Fprintf(&b, "%s.\n\n", mdText(line))
+	}
+
 	// Summary: one row per profile.
 	statuses := engine.Statuses()
 	b.WriteString("| Profile | Controls |")
