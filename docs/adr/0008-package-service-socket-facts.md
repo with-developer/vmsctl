@@ -139,11 +139,12 @@ Now `services.started` itself has these services, with the kind `listening`, so 
   the legacy RPC services get their ports from it.
 - **Any program on the port counts**, because busybox, socat or a container's proxy can serve telnet as well as telnetd. The
   entry names the program, so that a reader can tell, and waive the check if it is another service. Three programs
-  are known to be one: rsyslogd and syslog-ng, which receive logs on tcp 514, and sshd.
+  are known to be one, when their file is root's: rsyslogd and syslog-ng, which receive logs on tcp 514, and sshd.
 - **On the loopback interface only the service's own programs count.** Such a listener is not reachable from the network, and
   any user's program may be behind a tunnel or a test there. The service's own program does count, as a unit that
   starts it does, whatever address it listens on.
-- A listener is left out when a unit, script or inetd entry already starts the service: it is that one.
+- A listener is left out when a unit, script or inetd entry already starts the service, unless its owner is seen and is
+  neither the service's own program nor systemd or inetd.
 - The owner comes from `/proc/<pid>/fd` and `/proc/<pid>/exe`, which are read only when one of these ports has a listener.
   Without root the owner is not seen, and the entry has no program: it still counts, except on the loopback interface.
 - When the sockets of a running host cannot be read (another network namespace, no `/proc/net`), `services.started` is
@@ -153,4 +154,6 @@ Now `services.started` itself has these services, with the kind `listening`, so 
 - snmpd and vsftpd that listen without a unit have options that are not known (`/proc/<pid>/cmdline` stays on the denylist),
   so the checks of their configuration cannot pass.
 
-A server that is started by hand on another port is still not seen.
+Still not seen: a server that is started by hand on another port; one that is reached only through address translation, with
+no socket on the host (a Kubernetes `hostPort`); and that an enabled server which was stopped now runs by hand with other
+options.

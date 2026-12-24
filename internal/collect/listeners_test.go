@@ -34,6 +34,7 @@ func listen(m *hostfs.MemFS, sockets ...string) *hostfs.MemFS {
 	for name, text := range tables {
 		m.AddFile("/proc/net/"+name, text, 0o444, 0, 0)
 	}
+	m.AddFile("/usr/sbin/sshd", "", 0o755, 0, 0).AddFile("/usr/sbin/rsyslogd", "", 0o755, 0, 0).AddFile("/home/u/sshd", "", 0o755, 1000, 1000)
 	return m.AddSymlink("/proc/self/ns/net", "net:[1]").AddSymlink("/proc/1/ns/net", "net:[1]")
 }
 
@@ -64,6 +65,16 @@ func TestListeningServices(t *testing.T) {
 		"inetd has the service":         {"tcp 0.0.0.0:23 /usr/sbin/inetd", inetd("telnet stream tcp nowait root /usr/sbin/tcpd /usr/sbin/in.telnetd"), ""},
 		"inetd has another service":     {"tcp 0.0.0.0:23 /usr/sbin/inetd", inetd("ftp stream tcp nowait root /usr/sbin/in.ftpd"), "telnet /usr/sbin/inetd tcp port 23 of 0.0.0.0"},
 		"another FTP server is started": {"tcp 0.0.0.0:21 /usr/sbin/proftpd", inetd("ftp stream tcp nowait root /usr/sbin/vsftpd"), "proftpd /usr/sbin/proftpd tcp port 21 of 0.0.0.0"},
+		"another program than the unit's": {"tcp 0.0.0.0:21 /usr/bin/python3,tcp 192.0.2.1:21 /usr/bin/python3", func(m *hostfs.MemFS) {
+			enable(m, "vsftpd.service", "[Service]\nExecStart=/usr/sbin/vsftpd\n")
+		}, "ftp /usr/bin/python3 tcp port 21 of 0.0.0.0"},
+		"a unit that is a client": {"tcp 0.0.0.0:23", func(m *hostfs.MemFS) {
+			enable(m, "poll.service", "[Service]\nExecStart=/usr/bin/telnet a 25\n")
+		}, "telnet  tcp port 23 of 0.0.0.0"},
+		"a unit that runs echo": {"udp 0.0.0.0:7 /usr/bin/socat", func(m *hostfs.MemFS) {
+			enable(m, "hello.service", "[Service]\nExecStart=/bin/echo hello\n")
+		}, "echo /usr/bin/socat udp port 7 of 0.0.0.0"},
+		"a user's program called sshd": {"tcp 0.0.0.0:23 /home/u/sshd", nil, "telnet /home/u/sshd tcp port 23 of 0.0.0.0"},
 		"a unit that is called login": {"tcp 0.0.0.0:513 /usr/sbin/in.rlogind", func(m *hostfs.MemFS) {
 			enable(m, "login.service", "[Service]\nExecStart=/opt/banner\n")
 		}, "rlogind /usr/sbin/in.rlogind tcp port 513 of 0.0.0.0"},
@@ -136,6 +147,10 @@ func TestListeningServicesFailTheirChecks(t *testing.T) {
 			t.Errorf("%s: %q, want %q", tc.socket, got, tc.want)
 		}
 	}
+	noIPv6 := listen(hostfs.NewMemFS(), "tcp 0.0.0.0:22").AddFile("/proc/net/if_inet6", "", 0o444, 0, 0)
+	if c := scanProfile(t, hostfs.NewTestHost(noIPv6, nil, true), kisa)["services.no-telnet"]; c.Status != engine.StatusError || !strings.Contains(c.Reason, "tcp6: missing") {
+		t.Errorf("no IPv6 sockets: %s %s", c.Status, c.Reason)
+	}
 	// Without the sockets, nothing says that telnet is off.
 	other := listen(hostfs.NewMemFS(), "tcp 0.0.0.0:22").AddSymlink("/proc/self/ns/net", "net:[2]")
 	if c := scanProfile(t, hostfs.NewTestHost(other, nil, true), kisa)["services.no-telnet"]; c.Status != engine.StatusError || !strings.Contains(c.Reason, "network namespace") {
@@ -156,8 +171,13 @@ func TestListeningServersAreNotKnown(t *testing.T) {
 		t.Errorf("snmpd that does not run: partial %v, %v", f.Partial, f.Skipped)
 	}
 	s, f := snmpFacts(t, host("udp 0.0.0.0:161 /usr/sbin/snmpd"))
-	if !s.Present || !slices.Contains(f.Partial, "communities") || !strings.Contains(strings.Join(f.Skipped, "\n"), "snmpd listens (udp port 161 of 0.0.0.0) but no unit") {
+	if !s.Present || !slices.Contains(f.Partial, "communities") || !strings.Contains(strings.Join(f.Skipped, "\n"), "an SNMP agent listens (udp port 161 of 0.0.0.0) but no unit") {
 		t.Errorf("snmpd: partial %v, %v", f.Partial, f.Skipped)
+	}
+	for _, socket := range []string{"udp 0.0.0.0:161", "udp 0.0.0.0:161 /usr/bin/docker-proxy"} {
+		if _, f := snmpFacts(t, host(socket)); !slices.Contains(f.Partial, "communities") {
+			t.Errorf("%s: partial %v, %v", socket, f.Partial, f.Skipped)
+		}
 	}
 	if _, f := ftpFacts(t, host("tcp 0.0.0.0:21 /usr/sbin/vsftpd")); !slices.Contains(f.Unknown, "settings.anonymous_enable") {
 		t.Errorf("vsftpd: unknown %v, %v", f.Unknown, f.Skipped)

@@ -52,6 +52,9 @@ const (
 	stateClose  = "07" // TCP_CLOSE: an unconnected UDP socket
 )
 
+// noIPv6Sockets is why the list lacks the IPv6 sockets.
+const noIPv6Sockets = ": missing although IPv6 is enabled"
+
 type socketsCollector struct{}
 
 func (socketsCollector) Name() string          { return "sockets" }
@@ -83,7 +86,7 @@ func (socketsCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Facts
 				// table then means the IPv6 sockets could not be seen.
 				if _, statErr := h.FS.Stat("/proc/net/if_inet6"); statErr == nil {
 					f.Complete = false
-					f.Skipped = append(f.Skipped, t.file+": missing although IPv6 is enabled")
+					f.Skipped = append(f.Skipped, t.file+noIPv6Sockets)
 				}
 				continue
 			}
