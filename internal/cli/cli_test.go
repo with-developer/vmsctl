@@ -45,6 +45,9 @@ func TestExecute(t *testing.T) {
 		{name: "subcommand after --", args: []string{"server", "--", "backup"}, wantCode: ExitError, wantStderr: "unknown command \"--\" for \"vmsctl server\"\n"},
 		{name: "help of a group", args: []string{"server", "--help"}, wantCode: ExitOK, wantStdout: "vmsctl server [command]"},
 		{name: "help of a group, as a word", args: []string{"server", "token", "help"}, wantCode: ExitOK, wantStdout: "vmsctl server token [command]"},
+		{name: "--help before the command", args: []string{"-h", "server", "backup"}, wantCode: ExitOK, wantStdout: "vmsctl server backup FILE"},
+		{name: "--help before an unknown command", args: []string{"--help", "bakcup"}, wantCode: ExitError, wantStderr: `unknown command "bakcup"`},
+		{name: "--help before an unknown subcommand", args: []string{"server", "-h", "bakcup"}, wantCode: ExitError, wantStderr: "unknown command \"bakcup\" for \"vmsctl server\"\n\nDid you mean this?\n\tbackup\n"},
 		{name: "unknown flag of a group", args: []string{"server", "--nope"}, wantCode: ExitError, wantStderr: "unknown flag: --nope (see: vmsctl server --help)"},
 		{name: "completion script", args: []string{"completion", "bash"}, wantCode: ExitOK, wantStdout: "bash completion"},
 		{name: "unknown flag", args: []string{"--nope"}, wantCode: ExitError, wantStderr: "unknown flag"},
@@ -106,6 +109,37 @@ func TestUnknownSubcommand(t *testing.T) {
 	walk(root)
 	if groups < 7 { // the root, completion, key, pack, server, server host, server token, ...
 		t.Errorf("%d groups found, want the ones vmsctl has", groups)
+	}
+}
+
+// --help is the same wherever it is among the words of a command, for every command there is.
+func TestHelpFlagAnywhere(t *testing.T) {
+	commands := 0
+	var walk func(*cobra.Command)
+	walk = func(c *cobra.Command) {
+		for _, sub := range c.Commands() {
+			walk(sub)
+		}
+		commands++
+		words := strings.Fields(c.CommandPath())[1:]
+		_, want, _ := run(context.Background(), t, append(slices.Clone(words), "--help")...)
+		if !strings.Contains(want, c.CommandPath()) {
+			t.Errorf("%s --help: %q", c.CommandPath(), want)
+		}
+		for i := range len(words) + 1 {
+			for _, flag := range []string{"-h", "--help"} {
+				args := slices.Insert(slices.Clone(words), i, flag)
+				if code, stdout, stderr := run(context.Background(), t, args...); code != ExitOK || stdout != want || stderr != "" {
+					t.Errorf("vmsctl %q: exit code %d, stdout %q, stderr %q, want the help of %s", args, code, stdout, stderr, c.CommandPath())
+				}
+			}
+		}
+	}
+	root := newRootCommand()
+	root.InitDefaultCompletionCmd()
+	walk(root)
+	if commands < 30 {
+		t.Errorf("%d commands found, want the ones vmsctl has", commands)
 	}
 }
 

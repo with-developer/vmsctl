@@ -36,7 +36,9 @@ func Execute(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	cmd.SetArgs(args)
 	cmd.SetOut(stdout)
 	cmd.SetErr(stderr)
-	cmd.InitDefaultCompletionCmd(args...) // cobra adds it when it runs the command; unknownSubcommand has to see it before
+	// Cobra adds these when it runs the command; unknownSubcommand has to see them before.
+	cmd.InitDefaultCompletionCmd(args...)
+	initHelpFlags(cmd)
 	if err := unknownSubcommand(cmd, args); err != nil {
 		_, _ = fmt.Fprintf(stderr, "vmsctl: %s\n", err) // as cobra's below: the command is quoted
 		return ExitError
@@ -85,6 +87,15 @@ changes the host it scans.`,
 	root.SetHelpCommand(newHelpCommand())
 	root.AddCommand(newScanCommand(), newReportCommand(), newDiffCommand(), newPushCommand(), newAgentCommand(), newKeyCommand(), newServerCommand(), newPackCommand(), newExplainCommand(), newVersionCommand())
 	return root
+}
+
+// initHelpFlags gives a command and those under it their --help. Cobra adds it to the command it found, so while it looks for one it takes
+// the word after -h for the value of a flag: "vmsctl -h server backup" would be the unknown command "backup".
+func initHelpFlags(c *cobra.Command) {
+	c.InitDefaultHelpFlag()
+	for _, sub := range c.Commands() {
+		initHelpFlags(sub)
+	}
 }
 
 // unknownSubcommand is the error of a command that only groups others ("vmsctl server") and is given one it does not have.

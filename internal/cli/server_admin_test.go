@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"net/http/httptest"
 	"os"
@@ -338,5 +339,22 @@ func TestServerPruneThatStopsSaysWhatItDeleted(t *testing.T) {
 				t.Errorf("said %q, want %q", out, want)
 			}
 		})
+	}
+}
+
+// What "server verify" says of scans whose check panicked: which, and where in the code, beside what else was found. It is not a success.
+func TestVerifyErrorOfAPanic(t *testing.T) {
+	rep := server.SignatureReport{Signed: 3, Panicked: []int64{4, 7}, PanickedAt: "server.factsOf facts.go:42"}
+	const panicked = "the check of 2 stored scans panicked (scan IDs 4, 7), so they are not verified: this is a bug of vmsctl, please report it (at server.factsOf facts.go:42)"
+	if err := verifyError(rep, server.WaiverReport{}, nil); err == nil || err.Error() != panicked {
+		t.Errorf("%v, want %q", err, panicked)
+	}
+	rep.NoHost, rep.Undecided = []int64{5}, []int64{2}
+	if err := verifyError(rep, server.WaiverReport{}, errors.New("locked")); err == nil ||
+		err.Error() != "1 scans are of a host that does not exist (scan IDs 5); "+panicked+"; 1 scans without a host ID could not be checked against such a scan of their host (scan IDs 2); and the check did not finish: locked" {
+		t.Error(err)
+	}
+	if err := verifyError(server.SignatureReport{Signed: 3}, server.WaiverReport{}, nil); err != nil {
+		t.Error(err)
 	}
 }

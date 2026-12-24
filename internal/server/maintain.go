@@ -17,6 +17,7 @@ import (
 
 	"github.com/with-developer/vmsctl/internal/engine"
 	"github.com/with-developer/vmsctl/internal/output"
+	"github.com/with-developer/vmsctl/internal/panics"
 	"github.com/with-developer/vmsctl/internal/signing"
 )
 
@@ -208,11 +209,18 @@ type SignatureReport struct {
 	// result received of them, or whose last result is gone though a prune would have kept it (a prune leaves every host the
 	// latest). 0 is one without a number. A host whose scans are all in the lists above is not compared.
 	Hosts []int64
+	// Panicked are the scans whose check panicked, a bug of vmsctl: nothing is known of them but what the other lists say.
+	// PanickedAt is where the first of the panics was (panics.Site).
+	Panicked   []int64
+	PanickedAt string
+	// Undecided are the scans without a host ID that another document would have to vouch for (see VerifySignatures), when the only ones
+	// that could are in Panicked.
+	Undecided []int64
 }
 
 // OK reports whether every check passed.
 func (r SignatureReport) OK() bool {
-	return len(r.Mismatched)+len(r.Derived)+len(r.Unrecorded)+len(r.NoHost)+len(r.Mistyped)+len(r.Hosts) == 0
+	return len(r.Mismatched)+len(r.Derived)+len(r.Unrecorded)+len(r.NoHost)+len(r.Mistyped)+len(r.Hosts)+len(r.Panicked) == 0
 }
 
 // rowTypes is, by the migration that added the columns, that the values of a scan s, and of its host h with the reference to it,
@@ -237,19 +245,25 @@ var rowTypes = []struct {
 // shows of a document has to rewrite the audit chain too,
 // which the hash kept elsewhere ("vmsctl server verify" prints it) exposes. A database error is an
 // error, not a finding. What was put in the rows is not an error: a document that cannot be read back (corrupt, cut off or
-// emptied), a host that does not exist or a NULL is a finding of that scan, and the others are still checked. With an error comes
-// what was found until then.
+// emptied), a host that does not exist or a NULL is a finding of that scan, and the others are still checked. So is a
+// panic over one; another panic is an error, which never says what the panic said. With an error comes what was found until then.
 //
 // It reads one snapshot of the database: scans that the running server receives, prunes or deletes with their host
 // meanwhile are neither an error nor a finding. In WAL mode, which the server sets, that does not hold up its writes; a
 // copy that no server has opened yet (a restored backup) is not in it, and cannot be opened to change it meanwhile.
-func (s *Store) VerifySignatures(ctx context.Context) (SignatureReport, error) {
-	var rep SignatureReport
+func (s *Store) VerifySignatures(ctx context.Context) (rep SignatureReport, err error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return rep, err
 	}
-	defer func() { _ = tx.Rollback() }()
+	defer func() {
+		if recover() != nil {
+			err = s.verifyPanicked()
+		}
+		if !errors.Is(err, errConnectionLost) {
+			_ = tx.Rollback()
+		}
+	}()
 	// A document can be received more than once (after a host was deleted, say): every ingest of a
 	// digest is kept, and a stored scan has to match one of them.
 	type ingested struct {
@@ -343,8 +357,21 @@ func (s *Store) VerifySignatures(ctx context.Context) (SignatureReport, error) {
 	}
 	var before []withoutID
 	gotID := map[int64]int64{} // host → the audit row of the first of its stored documents that says its ID
+	unread := map[int64]bool{} // the hosts with a scan whose check panicked
 	last := map[int64]*lastResult{}
-	for _, r := range rows {
+	check := func(r *row) (err error) {
+		defer func() {
+			if recover() == nil {
+				return
+			}
+			if len(rep.Panicked) == 0 {
+				rep.PanickedAt = panics.Site()
+			}
+			rep.Panicked, unread[r.host.Int64] = append(rep.Panicked, r.id), true
+			if err = s.verifyPanicked(); !errors.Is(err, errConnectionLost) {
+				err = nil // the other scans can be checked
+			}
+		}()
 		if r.sig == "" {
 			rep.Unsigned++
 		} else {
@@ -363,16 +390,16 @@ func (s *Store) VerifySignatures(ctx context.Context) (SignatureReport, error) {
 		ingests, ok := recorded[r.digest]
 		if !ok {
 			rep.Unrecorded = append(rep.Unrecorded, r.id)
-			continue
+			return nil
 		}
 		gz, err := storedDoc(ctx, tx, r.id)
 		if err != nil {
-			return rep, fmt.Errorf("scan %d: %w", r.id, err)
+			return fmt.Errorf("scan %d: %w", r.id, err)
 		}
 		doc, err := expandDoc(gz, s.maxDoc)
 		if err != nil { // the database gave what it holds: an error here is about that
 			rep.Mismatched = append(rep.Mismatched, r.id)
-			continue
+			return nil
 		}
 		sum := sha256.Sum256(doc)
 		// The fingerprint is "" for an unsigned scan, as the ingest recorded it.
@@ -383,12 +410,12 @@ func (s *Store) VerifySignatures(ctx context.Context) (SignatureReport, error) {
 			ingest < 0,
 			r.sig != "" && signing.Verify(r.key, r.sig, doc) != nil:
 			rep.Mismatched = append(rep.Mismatched, r.id)
-			continue
+			return nil
 		}
 		res, err := output.ReadResult(bytes.NewReader(doc))
 		if err != nil || (r.host.Valid && (res.Host.Hostname != r.name || (res.Host.HostID != r.hid && res.Host.HostID != ""))) {
 			rep.Derived = append(rep.Derived, r.id) // a document that is not a result does not match either
-			continue
+			return nil
 		}
 		if r.hid != "" { // and so has a host
 			seq := ingests[ingest].seq
@@ -400,31 +427,55 @@ func (s *Store) VerifySignatures(ctx context.Context) (SignatureReport, error) {
 		}
 		of := columnsOf(res)
 		if seq := ingests[ingest].seq; r.host.Valid && seq > last[r.host.Int64].seq {
-			l := last[r.host.Int64]
-			l.seq, l.at, l.kind = seq, r.received, of.kind
-			l.os, l.labels = hostInfo(res)
+			osName, labels := hostInfo(res)
+			*last[r.host.Int64] = lastResult{newest: last[r.host.Int64].newest, seq: seq, at: r.received, os: osName, labels: labels, kind: of.kind}
 		}
 		if !r.columns.match(of, r.received < migrated[imagesVersion]) {
 			rep.Derived = append(rep.Derived, r.id)
-			continue
+			return nil
 		}
 		matches, err := derivedMatches(ctx, tx, r.id, res, facts)
 		if err != nil {
-			return rep, fmt.Errorf("scan %d: %w", r.id, err)
+			return fmt.Errorf("scan %d: %w", r.id, err)
 		}
 		if !matches {
 			rep.Derived = append(rep.Derived, r.id)
 		}
+		return nil
+	}
+	for i := range rows {
+		if err := check(&rows[i]); err != nil {
+			return rep, err
+		}
 	}
 	for _, r := range before {
-		if first, ok := gotID[r.host]; !ok || r.seq > first || r.seq < deleted[r.name] {
+		switch first, ok := gotID[r.host]; {
+		case r.seq < deleted[r.name], ok && r.seq > first, !ok && !unread[r.host]:
 			rep.Derived = append(rep.Derived, r.id)
+		case !ok:
+			rep.Undecided = append(rep.Undecided, r.id)
 		}
 	}
 	slices.Sort(rep.Derived)
 	rep.Derived = slices.Compact(rep.Derived) // the controls of such a scan can differ as well
 	rep.Hosts, err = changedHosts(ctx, tx, migrated, last)
 	return rep, err
+}
+
+// errConnectionLost means that a check of the database panicked where database/sql does not give the connection back.
+var errConnectionLost = errors.New("the check panicked and lost the connection to the database")
+
+// verifyPanicked is the error of a check of the database that panicked, for the deferred function that recovered from that: it says where
+// the panic was, never what it said, which can hold a value of a host (ADR 0026). When it is errConnectionLost, the panic came while the
+// driver started a query. Whatever needs the connection then, a rollback too, would wait for good: the database is closed, so that what comes
+// next fails instead.
+func (s *Store) verifyPanicked() error {
+	bug := panics.Bug(panics.Site())
+	if panics.Through("database/sql") && !panics.Through("database/sql.(*Rows)") {
+		_ = s.db.Close()
+		return fmt.Errorf("%w: %s", errConnectionLost, bug)
+	}
+	return fmt.Errorf("the check panicked: %s", bug)
 }
 
 // The migrations that added columns read from the document to rows that were there: a row from before keeps them empty. When a
