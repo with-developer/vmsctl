@@ -1,17 +1,18 @@
 id: services.review-ftp-other
-version: 1
+version: 2
 title: Review the FTP server's banner, encryption and root login
 title_ko: FTP 서버의 배너·암호화·root 로그인 설정 검토
 severity: high
 description: >-
-  Applies when an FTP server other than vsftpd is started, or vsftpd is started and has no vsftpd.conf
-  (vsftpd with a configuration is checked by services.vsftpd-banner, services.vsftpd-tls and
-  services.vsftpd-no-root); then shows how it was started, for a review of its configuration. Not applicable
-  otherwise.
+  Applies when an FTP server other than vsftpd is started, or vsftpd is started and has no vsftpd.conf (vsftpd
+  with a configuration is checked by services.vsftpd-banner, services.vsftpd-tls and services.vsftpd-no-root);
+  then shows how it was started, for a review of its configuration. Not applicable otherwise. On a running
+  system, a listener on the port (tcp 21) that nothing else starts counts as an FTP server, whatever program
+  it is.
 description_ko: >-
-  vsftpd가 아닌 FTP 서버가 시작되어 있거나, vsftpd가 시작되어 있는데 vsftpd.conf가 없을 때 적용됩니다(설정이 있는 vsftpd는
-  services.vsftpd-banner, services.vsftpd-tls, services.vsftpd-no-root가 봅니다). 설정을 검토할 수 있도록 그 서버가
-  시작된 경로를 보여 줍니다. 그 밖에는 해당하지 않습니다.
+  vsftpd가 아닌 FTP 서버가 시작되어 있거나, vsftpd가 시작되어 있는데 vsftpd.conf가 없을 때 적용됩니다(설정이 있는 vsftpd는 services.vsftpd-banner,
+  services.vsftpd-tls, services.vsftpd-no-root가 봅니다). 설정을 검토할 수 있도록 그 서버가 시작된 경로를 보여 줍니다. 그 밖에는 해당하지 않습니다. 실행
+  중인 시스템에서는 다른 시작 경로 없이 포트(tcp 21)에서 수신 대기하는 프로그램도 종류와 상관없이 FTP 서버로 봅니다.
 rationale: >-
   Plain FTP sends passwords in clear text, a version banner tells attackers which exploits to try, and a root login over FTP exposes the host.
 rationale_ko: >-
@@ -28,7 +29,7 @@ manual:
   guidance_ko: >-
     FTP 서버가 TLS를 요구하는지(또는 SFTP로 대체했는지), 배너에 버전을 감추는지, root를 거부하는지(ftpusers) 확인하세요.
   show: >-
-    services.started.filter(s, s.service in ["vsftpd", "proftpd", "pure-ftpd", "ftp", "ftpd", "wu-ftpd", "in.ftpd"] || s.program.matches("/(vsftpd|proftpd|pure-ftpd|(in\\.)?ftpd)$")).map(s, s.name + " (" + s.kind + ") at " + s.source)
+    services.started.filter(s, s.service in ["vsftpd", "proftpd", "pure-ftpd", "ftp", "ftpd", "wu-ftpd", "in.ftpd"] || s.program.matches("/(vsftpd|proftpd|pure-ftpd|(in\\.)?ftpd)$")).map(s, s.name + " (" + s.kind + (s.program != "" ? ", " + s.program : "") + ") at " + s.source)
 tests:
   - name: not started
     facts:
@@ -48,5 +49,10 @@ tests:
   - name: vsftpd without a configuration
     facts:
       services: {started: [{service: vsftpd, name: vsftpd.service, kind: unit, source: "/etc/systemd/system/multi-user.target.wants/vsftpd.service"}]}
+      ftp: {present: false}
+    want: MANUAL
+  - name: only listening
+    facts:
+      services: {started: [{service: ftp, name: tcp port 21 of 0.0.0.0, kind: listening, source: /proc/net/tcp}]}
       ftp: {present: false}
     want: MANUAL
