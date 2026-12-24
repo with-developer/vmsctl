@@ -1,4 +1,4 @@
-<!-- translated from docs/images.md @ 9ca8676 -->
+<!-- translated from docs/images.md @ d3b0a59 -->
 # 컨테이너 이미지 점검
 
 `vmsctl scan --image-tar FILE`은 `docker save`(또는 `skopeo copy ... oci-archive:FILE`)로 만든 아카이브에서
@@ -58,9 +58,8 @@ vmsctl은 Alpine의 패키지 데이터베이스(`apk`)를 읽습니다. 그래�
   `busybox-extras`에 들어 있으니
   `!("telnetd" in packages.installed) && !("busybox-extras" in packages.installed)`처럼 이 이름도 함께 확인하세요.
   `busybox` 자체에 든 프로그램(`crond`, `ntpd`, `syslogd`)은 패키지로 나열되지 않습니다.
-- OpenRC의 서비스는 부팅할 때 거치는 런레벨(`/etc/runlevels`, 그중 `/etc/inittab`이 지정한 런레벨)에 등록된 것을 읽습니다.
-  다른 서비스가 필요로 해서(`need`, `want`) 함께 시작되기만 하는 서비스와 `/etc/inittab`이 직접 실행하는 프로그램은
-  이미지에서 확인되지 않습니다.
+- OpenRC의 서비스는 부팅할 때 거치는 런레벨(`/etc/runlevels`, 그중 `/etc/inittab`이 지정한 런레벨)에 등록된 것과,
+  그 서비스가 필요로 해서(`need`, `want`) 함께 시작되는 것을 읽습니다. `/etc/inittab`이 직접 실행하는 프로그램도 포함됩니다.
 - 배포판에 따라 달라지는 일부 점검은 배포판을 알 수 없어 `ERROR`로 나옵니다.
 
 ## 읽을 수 있는 아카이브

@@ -2,6 +2,7 @@ package collect
 
 import (
 	"cmp"
+	"crypto/sha256"
 	"fmt"
 	"maps"
 	"path"
@@ -121,6 +122,9 @@ type commandReader struct {
 	// and seen the scripts that were read, with what they were run with.
 	reading []string
 	seen    map[string]bool
+	// depends gets each command instead when it is set, to read what a script
+	// of OpenRC says of other services. See openrcReader.
+	depends func(words []string, branch bool)
 
 	// servers are the servers it runs, with their paths. unknown is true when
 	// it runs a program that is not known.
@@ -232,6 +236,10 @@ func looksRunnable(fsys hostfs.FS, name string) bool {
 // program gets them, except that they can have notKnown.
 func (r *commandReader) run(words []string, depth int) {
 	if len(words) == 0 || !r.spend(len(words), depth) {
+		return
+	}
+	if r.depends != nil {
+		r.depends(words, r.branch)
 		return
 	}
 	name, args := path.Base(words[0]), words[1:]
@@ -512,6 +520,11 @@ func (r *commandReader) setInBranch(name, value string) {
 	server := func(v string) bool { return unwantedServer.MatchString(path.Base(firstWord(v))) }
 	open := func(v string) bool { return strings.Contains(firstWord(v), notKnown) }
 	switch {
+	case r.depends != nil: // it is a list of services
+		value = old + " " + value
+		if len(value) > maxValue {
+			value = notKnown
+		}
 	case server(old) && !server(value):
 		r.unknown = r.unknown || open(value)
 		value = old
@@ -649,6 +662,12 @@ func (r *commandReader) shell(text string, params []string, depth int) {
 		if m := whichProgram.FindStringSubmatch(inner); m != nil {
 			put(m[1], true)
 			return i + end
+		}
+		if r.depends != nil {
+			if words, ok := openrcOutputs[fmt.Sprintf("%x", sha256.Sum256([]byte(inner)))]; ok {
+				put(words, true)
+				return i + end
+			}
 		}
 		r.shell(inner, r.params, depth+1)
 		put(notKnown, true)
@@ -921,6 +940,9 @@ func (r *commandReader) source(args []string, depth int) {
 	defer func() { r.reading = r.reading[:len(r.reading)-1] }()
 	text, ok := r.scriptText(args[0], true)
 	if !ok {
+		if r.depends != nil && !r.unknown {
+			r.sourced = before // OpenRC reads no such file either
+		}
 		return
 	}
 	only := true
@@ -941,4 +963,7 @@ func (r *commandReader) source(args []string, depth int) {
 	unknown := r.unknown
 	r.read(text, r.params, depth+1)
 	r.unknown = unknown || r.work < 0
+	if r.depends != nil {
+		r.sourced = before // what it sets has been read
+	}
 }

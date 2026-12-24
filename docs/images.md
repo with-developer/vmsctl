@@ -56,8 +56,7 @@ distributions, and its results need more care:
   `!("telnetd" in packages.installed) && !("busybox-extras" in packages.installed)`. What `busybox` itself has
   (`crond`, `ntpd`, `syslogd`) is not listed as packages.
 - The services of OpenRC are those of the runlevels that a boot goes through (`/etc/runlevels`, with the runlevels that
-  `/etc/inittab` names). A service that starts only because another one needs or wants it is not seen in an image, nor is
-  a program that `/etc/inittab` starts itself.
+  `/etc/inittab` names), and those that these need or want. The programs that `/etc/inittab` starts itself count too.
 - A few checks report `ERROR` because they depend on the distribution, and it is not one they know.
 
 ## Archives it reads

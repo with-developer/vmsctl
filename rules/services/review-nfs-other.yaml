@@ -1,16 +1,17 @@
 id: services.review-nfs-other
-version: 2
+version: 3
 title: Review the NFS exports
 title_ko: NFS 공유 설정 검토
 severity: high
 description: >-
-  Applies when an NFS server is started but /etc/exports and /etc/exports.d are not there (the exports may
-  be made some other way, for example with exportfs at boot); then shows how it was started, for a review.
-  With export files, services.nfs-exports-restricted decides. Not applicable otherwise.
+  Applies when the NFS server of the kernel is started but /etc/exports and /etc/exports.d are not there (the exports
+  may be made some other way, for example with exportfs at boot), and when NFS-Ganesha or unfs3 is started, whose
+  exports vmsctl does not read; then shows how it was started, for a review. For the server of the kernel with export
+  files, services.nfs-exports-restricted decides. Not applicable otherwise.
 description_ko: >-
-  NFS 서버가 시작되어 있는데 /etc/exports와 /etc/exports.d가 없을 때 적용됩니다(공유를 부팅 때 exportfs로 만드는 등 다른 방식으로 만들었을
-  수 있습니다). 검토할 수 있도록 서버가 시작된 경로를 보여 줍니다. export 파일이 있으면 services.nfs-exports-restricted가 판단합니다. 그
-  밖에는 해당하지 않습니다.
+  커널의 NFS 서버가 시작되어 있는데 /etc/exports와 /etc/exports.d가 없을 때(공유를 부팅 때 exportfs로 만드는 등 다른 방식으로 만들었을 수
+  있습니다), 그리고 NFS-Ganesha나 unfs3가 시작되어 있을 때(vmsctl은 이 서버들의 공유 설정을 읽지 않습니다) 적용됩니다. 검토할 수 있도록 서버가 시작된
+  경로를 보여 줍니다. export 파일이 있는 커널 NFS 서버는 services.nfs-exports-restricted가 판단합니다. 그 밖에는 해당하지 않습니다.
 rationale: >-
   An export open to everyone hands the shared files to any host on the network, and one without root_squash, or
   with anonuid=0, lets root on a client read and change them as root.
@@ -18,22 +19,27 @@ rationale_ko: >-
   모두에게 열린 공유는 네트워크의 어떤 호스트에든 공유 파일을 넘겨주고, root_squash가 없거나 anonuid=0인 공유에서는 클라이언트의 root가 서버의
   root 권한으로 파일을 읽고 바꿀 수 있습니다.
 remediation: >-
-  Check the exports (`exportfs -v`): each is limited to the hosts that need it, never "*", uses
+  Check the exports (`exportfs -v`; the EXPORT blocks of /etc/ganesha/ganesha.conf for NFS-Ganesha; for unfs3
+  /etc/exports, or the file of its option -e): each is limited to the hosts that need it, never "*", uses
   root_squash, and has no anonuid=0, which makes a squashed root root again.
 remediation_ko: >-
-  공유를 확인하세요(`exportfs -v`). 각 공유가 필요한 호스트로만 제한되어 있고, "*"는 쓰지 않으며, root_squash를 쓰고
+  공유를 확인하세요(`exportfs -v`. NFS-Ganesha는 /etc/ganesha/ganesha.conf의 EXPORT 블록, unfs3는 /etc/exports나 -e 옵션으로
+  지정한 파일). 각 공유가 필요한 호스트로만 제한되어 있고, "*"는 쓰지 않으며, root_squash를 쓰고
   anonuid=0은 쓰지 않는지 봅니다(anonuid=0이면 원격 root가 다시 root가 됩니다).
 applies: >-
-  !nfs.present && services.started.exists(s, s.service in ["nfs-server", "nfs-kernel-server", "nfs", "nfsd"] || s.program.matches("/rpc\\.nfsd$"))
+  (!nfs.present && services.started.exists(s, s.service in ["nfs-server", "nfs-kernel-server", "nfs", "nfsd"] || s.program.matches("/rpc\\.nfsd$"))) ||
+  services.started.exists(s, s.service in ["unfs3", "unfsd", "nfs-ganesha", "ganesha"] || s.program.matches("/(unfsd|ganesha\\.nfsd)$"))
 manual:
   guidance: >-
-    Check the exports (`exportfs -v`): each is limited to the hosts that need it, never "*", uses
+    Check the exports (`exportfs -v`; the EXPORT blocks of /etc/ganesha/ganesha.conf for NFS-Ganesha; for unfs3
+    /etc/exports, or the file of its option -e): each is limited to the hosts that need it, never "*", uses
     root_squash, and has no anonuid=0, which makes a squashed root root again.
   guidance_ko: >-
-    공유를 확인하세요(`exportfs -v`). 각 공유가 필요한 호스트로만 제한되어 있고, "*"는 쓰지 않으며, root_squash를 쓰고
+    공유를 확인하세요(`exportfs -v`. NFS-Ganesha는 /etc/ganesha/ganesha.conf의 EXPORT 블록, unfs3는 /etc/exports나 -e 옵션으로
+    지정한 파일). 각 공유가 필요한 호스트로만 제한되어 있고, "*"는 쓰지 않으며, root_squash를 쓰고
     anonuid=0은 쓰지 않는지 봅니다(anonuid=0이면 원격 root가 다시 root가 됩니다).
   show: >-
-    services.started.filter(s, s.service in ["nfs-server", "nfs-kernel-server", "nfs", "nfsd"] || s.program.matches("/rpc\\.nfsd$")).map(s, s.name + " (" + s.kind + ") at " + s.source)
+    services.started.filter(s, s.service in ["nfs-server", "nfs-kernel-server", "nfs", "nfsd", "unfs3", "unfsd", "nfs-ganesha", "ganesha"] || s.program.matches("/(rpc\\.nfsd|unfsd|ganesha\\.nfsd)$")).map(s, s.name + " (" + s.kind + ") at " + s.source)
 tests:
   - name: not started
     facts:
@@ -50,3 +56,13 @@ tests:
       services: {started: [{service: nfs-server, name: nfs-server.service, kind: unit, source: "/etc/systemd/system/multi-user.target.wants/nfs-server.service"}]}
       nfs: {present: true, exports: []}
     want: NOT_APPLICABLE
+  - name: NFS-Ganesha, whose exports are in another file
+    facts:
+      services: {started: [{service: nfs-ganesha, name: nfs-ganesha.service, kind: unit, program: /usr/bin/ganesha.nfsd, source: "/etc/systemd/system/multi-user.target.wants/nfs-ganesha.service"}]}
+      nfs: {present: true, exports: []}
+    want: MANUAL
+  - name: unfs3
+    facts:
+      services: {started: [{service: unfs3, name: unfs3, kind: openrc, program: /usr/sbin/unfsd, source: "/etc/runlevels/default/unfs3"}]}
+      nfs: {present: true, exports: []}
+    want: MANUAL

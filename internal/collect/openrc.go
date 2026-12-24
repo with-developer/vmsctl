@@ -27,14 +27,17 @@ var openrcScriptDirs = []string{"/usr/local/etc/init.d", "/etc/init.d", "/etc/rc
 // openrcService is a service that OpenRC starts.
 type openrcService struct {
 	script string
-	// source is the entry of a runlevel, or of the services that are started now.
+	// source is the entry of a runlevel, or of the services that are started now,
+	// or the file that says that another service needs or wants it.
 	source string
-	// enabled is true for a service of a runlevel.
+	// enabled is true for a service of a runlevel, and rank says of which: the
+	// first of a boot is 0.
 	enabled bool
+	rank    int
 }
 
-// openrcServices finds the services that OpenRC starts at boot, and on a live
-// target those that it has started, also by hand or because another needs them.
+// openrcServices finds the services that OpenRC starts at boot, in a runlevel or
+// because one of these needs or wants them, and on a live target those that it has started, also by hand or because another needs them.
 // There are none when systemd starts the target.
 func (r *serviceReader) openrcServices(live bool) map[string]openrcService {
 	services := map[string]openrcService{}
@@ -42,6 +45,8 @@ func (r *serviceReader) openrcServices(live bool) map[string]openrcService {
 	if path.Base(init) == "systemd" {
 		return services
 	}
+	r.initLines = r.inittab(init)
+	rank := 0 // of the runlevel that the boot is in
 	visit := func(string) {}
 	visit = func(level string) {
 		if slices.Contains(r.runlevels, level) {
@@ -59,15 +64,17 @@ func (r *serviceReader) openrcServices(live bool) map[string]openrcService {
 				visit(name) // a runlevel stacked on this one
 			case strings.HasSuffix(name, ".sh"):
 			default:
-				if script := r.openrcScript(e); script != "" && services[name].script == "" {
-					services[name] = openrcService{script: script, source: e.Path, enabled: true}
+				if script := r.openrcEntryScript(e); script != "" && services[name].script == "" {
+					services[name] = openrcService{script: script, source: e.Path, enabled: true, rank: rank}
 				}
 			}
 		}
 	}
-	for _, level := range r.bootRunlevels(init) {
+	for i, level := range r.bootRunlevels(init) {
+		rank = i
 		visit(level)
 	}
+	r.openrcPulled(services)
 	if live {
 		for _, state := range []string{"started", "starting", "inactive"} {
 			for _, e := range r.readDir(path.Join(openrcState, state)) {
@@ -131,11 +138,10 @@ func (r *serviceReader) bootRunlevels(init string) []string {
 		}
 		return append(levels, level)
 	}
-	data, _ := r.readFile("/etc/inittab")
-	for _, level := range inittabRunlevels(string(data)) {
+	for _, level := range inittabRunlevels(r.initLines) {
 		switch {
 		case !plainName(level):
-			r.skipped = append(r.skipped, "/etc/inittab: which runlevel OpenRC enters is not known")
+			r.skipped = append(r.skipped, inittabFile+": which runlevel OpenRC enters is not known")
 		case !slices.Contains(levels, level):
 			levels = append(levels, level)
 		}
@@ -151,64 +157,24 @@ func plainName(name string) bool {
 	return name != "" && name != "." && name != ".." && !strings.ContainsAny(name, "/$`<>|(){}")
 }
 
-// inittabRunlevels returns the runlevels of OpenRC that the lines of an inittab
-// (that of BusyBox or of sysvinit) enter at boot.
-func inittabRunlevels(inittab string) []string {
-	type entry struct{ runlevels, action, process string }
-	var entries []entry
-	initdefault := "" // of sysvinit; BusyBox ignores the runlevels of a line
-	for line := range strings.Lines(inittab) {
-		f := strings.SplitN(strings.TrimSpace(line), ":", 4)
-		if len(f) < 4 || strings.HasPrefix(f[0], "#") {
-			continue
-		}
-		if f[2] == "initdefault" {
-			initdefault = f[1]
-		}
-		entries = append(entries, entry{f[1], f[2], f[3]})
-	}
-	var levels []string
-	for _, e := range entries {
-		switch e.action {
-		case "sysinit", "boot", "bootwait":
-		case "wait", "once", "respawn", "askfirst":
-			if initdefault != "" && e.runlevels != "" && !strings.Contains(e.runlevels, initdefault) {
-				continue
-			}
-		default:
-			continue
-		}
-		words := strings.Fields(strings.NewReplacer(`"`, " ", "'", " ", ";", " ", "&", " ").Replace(e.process))
-		for i, w := range words {
-			// /sbin/rc is the old name. /etc/init.d/rc of Debian takes the runlevels of sysvinit.
-			if w = strings.TrimLeft(w, "-+"); path.Base(w) != "openrc" && w != "/sbin/rc" {
-				continue
-			}
-			// The first word that is no option is the runlevel.
-			next := slices.IndexFunc(words[i+1:], func(w string) bool { return !strings.HasPrefix(w, "-") })
-			if next < 0 {
-				continue
-			}
-			if level := words[i+1+next]; !strings.ContainsAny(level, "<>|") && !slices.Contains([]string{"shutdown", "reboot", "single", "off"}, level) {
-				levels = append(levels, level)
-			}
-		}
-	}
-	return levels
-}
-
-// openrcScript returns the script of an entry of a runlevel, "" when there is
-// none that OpenRC would run.
-func (r *serviceReader) openrcScript(entry hostfs.FileInfo) string {
-	scripts := make([]string, 0, len(openrcScriptDirs)+1)
-	for _, dir := range openrcScriptDirs {
-		scripts = append(scripts, path.Join(dir, entry.Name()))
-	}
+// openrcEntryScript returns the script of an entry of a runlevel, "" when there
+// is none that OpenRC would run.
+func (r *serviceReader) openrcEntryScript(entry hostfs.FileInfo) string {
 	// OpenRC can be built with other directories.
 	if target, err := r.fsys.ReadLink(entry.Path); err == nil && path.IsAbs(target) && path.Base(target) == entry.Name() {
-		scripts = append(scripts, path.Clean(target))
+		return r.openrcScript(entry.Name(), path.Clean(target))
 	}
-	for _, script := range scripts {
+	return r.openrcScript(entry.Name())
+}
+
+// openrcScript returns the script of a service, "" when there is none that
+// OpenRC would run. others are where it can be besides openrcScriptDirs.
+func (r *serviceReader) openrcScript(name string, others ...string) string {
+	scripts := make([]string, 0, len(openrcScriptDirs)+1)
+	for _, dir := range openrcScriptDirs {
+		scripts = append(scripts, path.Join(dir, name))
+	}
+	for _, script := range append(scripts, others...) {
 		fi, err := r.fsys.Stat(script)
 		if hostfs.IsMissing(err) {
 			continue
@@ -234,6 +200,16 @@ func (r *serviceReader) rcConfFiles() []string {
 	return r.rcFiles
 }
 
+// rcServiceFiles are the files with the settings of a service.
+func rcServiceFiles(name, script string) []string {
+	dir := path.Join(path.Dir(path.Dir(script)), "conf.d")
+	files := []string{path.Join(dir, name)}
+	if base, _, ok := strings.Cut(name, "."); ok && base != "" {
+		return append([]string{path.Join(dir, base)}, files...) // net.eth0 has the settings of net too
+	}
+	return files
+}
+
 // rcSettings are the variables that openrc-run has set when it runs a script.
 type rcSettings struct {
 	vars map[string]envEntry
@@ -249,21 +225,16 @@ var rcAssignment = regexp.MustCompile("^\\s*(?:export\\s+)?([A-Za-z_]\\w*)=(?:\"
 // service.
 func (r *serviceReader) rcSettings(name, script string) rcSettings {
 	s := rcSettings{vars: map[string]envEntry{}}
-	files := r.rcConfFiles()
-	dir := path.Join(path.Dir(path.Dir(script)), "conf.d")
-	names := []string{name}
-	if base, _, ok := strings.Cut(name, "."); ok && base != "" {
-		names = []string{base, name} // net.eth0 has the settings of net too
-	}
-	for _, n := range names {
-		files = append(files, path.Join(dir, n))
+	own := rcServiceFiles(name, script)
+	for _, file := range own {
 		// A file for the runlevel (sshd.default) is read instead.
 		for _, level := range r.runlevels {
-			if file := path.Join(dir, n+"."+level); s.unsure == "" && isFile(r.fsys, file) {
-				s.unsure = file
+			if of := file + "." + level; s.unsure == "" && isFile(r.fsys, of) {
+				s.unsure = of
 			}
 		}
 	}
+	files := slices.Concat(r.rcConfFiles(), own)
 	for _, file := range files {
 		data, err := r.fsys.ReadFile(file)
 		if err != nil {
@@ -301,7 +272,7 @@ func (s rcSettings) first(names ...string) envEntry {
 
 // unwantedServer matches the programs that a check wants off, wherever they are
 // (rules/services/no-*.yaml).
-var unwantedServer = regexp.MustCompile(`^(in\.|rpc\.)?(telnetd|c?fingerd|r(sh|login|exec)d|a?tftpd|n?talkd|snmpd|nfsd|automountd?|ypserv|ypbind|yppasswdd|ypxfrd|` +
+var unwantedServer = regexp.MustCompile(`^(in\.|rpc\.)?(telnetd|c?fingerd|r(sh|login|exec)d|a?tftpd|n?talkd|snmpd|nfsd|unfsd|ganesha\.nfsd|automountd?|ypserv|ypbind|yppasswdd|ypxfrd|` +
 	`rusersd|rwalld|sprayd|rstatd|rexd|cmsd|ttdbserverd|sadmind|pcnfsd|ypupdated|rquotad|nisd)$`)
 
 // notPrograms matches the paths of what has the name of a server and is none, such

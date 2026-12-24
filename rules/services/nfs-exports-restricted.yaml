@@ -14,8 +14,9 @@ description: >-
   everyone is root then. Which hosts are in a netgroup (`@name`) is not looked up, and a pattern for a whole domain
   passes, however wide (`*.com`). When no entry fails but the files have an option that is not known, or something
   else that exportfs stops reading a file at, or when one of the files cannot be read, the check is an error. An
-  export added at run time with exportfs is not in these files. Applies when an NFS server is started and /etc/exports
-  or /etc/exports.d is there; otherwise services.review-nfs-other asks for a review.
+  export added at run time with exportfs is not in these files. Applies when the NFS server of the kernel is started
+  and /etc/exports or /etc/exports.d is there; otherwise, and for NFS-Ganesha and unfs3, services.review-nfs-other asks
+  for a review.
 description_ko: >-
   /etc/exports와 /etc/exports.d/*.exports의 항목 중에서 호스트를 제한하지 않는 것과, 원격 root가 root로 동작하게 하는 것(no_root_squash, 또는 다른
   사용자로 바꾼 원격 root를 다시 root로 돌려놓는 anonuid=0)을 나열합니다. 항목은 exportfs가 읽는 방식 그대로 읽습니다. 호스트를 제한하지 않는 것은
@@ -25,8 +26,8 @@ description_ko: >-
   해당하고, 반대되는 옵션이 함께 있으면 마지막 것을 따릅니다. anonuid=0은 all_squash와 함께 쓰면 더 위험합니다. 모든 사용자가 root가 되기 때문입니다.
   netgroup(`@name`)에 어떤 호스트가 있는지는 확인하지 않으며, 도메인 전체를 가리키는 패턴은 아무리 넓어도(`*.com`) 통과합니다. 문제가 되는 항목이
   없더라도, 알 수 없는 옵션이 있거나 exportfs가 파일을 읽다가 멈추는 내용이 있거나 읽을 수 없는 파일이 있으면 오류로 처리합니다. 실행 중에 exportfs로
-  추가한 공유는 이 파일들에 없습니다. NFS 서버가 시작되어 있고 /etc/exports나 /etc/exports.d가 있을 때 적용되며, 그렇지 않으면
-  services.review-nfs-other가 검토를 요청합니다.
+  추가한 공유는 이 파일들에 없습니다. 커널의 NFS 서버가 시작되어 있고 /etc/exports나 /etc/exports.d가 있을 때 적용되며, 그렇지 않은
+  경우와 NFS-Ganesha, unfs3는 services.review-nfs-other가 검토를 요청합니다.
 rationale: >-
   An export open to everyone hands the shared files to any host on the network, and one without root_squash, or
   with anonuid=0, lets root on a client read and change them as root.

@@ -281,7 +281,7 @@ func TestUnwantedServersAreThoseOfTheRules(t *testing.T) {
 		t.Fatalf("only %d rules match a program", len(patterns))
 	}
 	names := strings.Fields("telnetd in.telnetd fingerd in.fingerd cfingerd rshd in.rshd rlogind rexecd in.rexecd tftpd in.tftpd atftpd talkd in.talkd ntalkd in.ntalkd " +
-		"snmpd rpc.nfsd automount automountd ypserv ypbind yppasswdd rpc.yppasswdd ypxfrd rpc.ypxfrd rusersd rpc.rusersd rwalld sprayd rstatd rexd cmsd rpc.cmsd ttdbserverd " +
+		"snmpd rpc.nfsd unfsd ganesha.nfsd automount automountd ypserv ypbind yppasswdd rpc.yppasswdd ypxfrd rpc.ypxfrd rusersd rpc.rusersd rwalld sprayd rstatd rexd cmsd rpc.cmsd ttdbserverd " +
 		"sadmind pcnfsd ypupdated rquotad rpc.rquotad nisd rpc.nisd")
 	for _, name := range names {
 		if !unwantedServer.MatchString(name) {

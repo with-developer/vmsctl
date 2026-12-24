@@ -19,16 +19,14 @@ import (
 
 // Services are the `services` facts: which services are set up to start,
 // read from the files that decide it (unit files and their links, SysV init
-// links, the runlevels of OpenRC, inetd and xinetd configuration), so they are
-// the same under --root; and, on a live target, which systemd units are active,
+// links, the runlevels of OpenRC, /etc/inittab, inetd and xinetd configuration),
+// so they are the same under --root; and, on a live target, which systemd units are active,
 // which services OpenRC has started, and which services listen without any of
 // these.
 //
 // Known gaps: units started only through Wants= or Requires= in other unit
-// files or drop-ins, units that presets enable on a golden image's first
-// boot, and services of OpenRC that are started only because another needs or
-// wants them, do not show as enabled. On a live target, Active and Started show
-// them if they run.
+// files or drop-ins, and units that presets enable on a golden image's first
+// boot, do not show as enabled. On a live target, Active shows them if they run.
 type Services struct {
 	// Systemd is true when the target has systemd unit directories.
 	Systemd bool `json:"systemd"`
@@ -52,17 +50,20 @@ type Services struct {
 	Xinetd []XinetdService `json:"xinetd"`
 	// Started lists everything above that starts a service: enabled units
 	// that are not masked, active units (live), enabled SysV scripts (with
-	// systemd, those without a unit of the same name), the services of the boot runlevels of OpenRC and
-	// those that it has started (live), inetd lines and enabled xinetd services.
+	// systemd, those without a unit of the same name), the services of the boot runlevels of OpenRC, those that
+	// these need or want, and those that it has started (live), the programs that the lines of /etc/inittab start at
+	// boot (not those of OpenRC, and no getty), inetd lines and enabled xinetd services.
 	// Checks for a service match it by name or program. On a live target it
 	// also lists the services that nothing above starts but that listen on their
 	// port (kind "listening": FTP, telnet, TFTP, finger, SNMP, the r-services,
 	// talk, echo, discard, daytime and chargen), whatever program has the port;
 	// only rsyslogd, syslog-ng and sshd are known to be another service. On the
 	// loopback interface a program that is seen has to be the service's own. It is partial
-	// when the active units or the sockets are unknown, and when a command of a
-	// unit runs a program that cannot be told, as "sh -c" with a variable that
-	// only the running service has.
+	// when the active units or the sockets are unknown, when a command of a
+	// unit or of /etc/inittab runs a program that cannot be told, as "sh -c" with a
+	// variable that only the running service has, and when it cannot be told which
+	// services another one of OpenRC needs while one that is not started has a
+	// server that a check wants off.
 	Started []StartedService `json:"started"`
 }
 
@@ -71,16 +72,20 @@ type StartedService struct {
 	// Service is the service's name without unit type or instance:
 	// "telnet" for telnet.socket, telnet@.service or an inetd telnet line.
 	Service string `json:"service"`
-	// Name is the unit, script or inetd/xinetd service name.
+	// Name is the unit, script or inetd/xinetd service name, or for a line of
+	// /etc/inittab the name of the program.
 	// A listening one has its port and address, "tcp port 23 of 0.0.0.0".
 	Name string `json:"name"`
-	Kind string `json:"kind"` // unit, active, sysv, openrc, inetd, xinetd or listening
+	Kind string `json:"kind"` // unit, active, sysv, openrc, inittab, inetd, xinetd or listening
 	// Program is the path of the program it runs, when known. A unit or an
 	// init script that also runs a server that a check wants off, itself or
 	// through a shell, a script or another program, is there with that one
 	// too. Which program has a port is known to root only.
 	Program string `json:"program"`
-	Source  string `json:"source"`
+	// Source is the file that says so: for a service that another one of OpenRC
+	// needs or wants, the script or the settings of that one.
+	Source string `json:"source"`
+	script string // of a service of OpenRC
 }
 
 // Unit is how one systemd unit is set up.
@@ -108,6 +113,8 @@ type Unit struct {
 type SysVScript struct {
 	// Enabled is true when an S link in /etc/rc[2-5S].d (or /etc/rc.d/rc[2-5].d)
 	// starts it, or with OpenRC (Alpine, Gentoo) a runlevel in /etc/runlevels.
+	// A service that OpenRC starts only because another one needs or wants it is
+	// in Started.
 	Enabled bool   `json:"enabled"`
 	Source  string `json:"source"`
 }
@@ -162,7 +169,7 @@ const (
 type servicesCollector struct{}
 
 func (servicesCollector) Name() string          { return "services" }
-func (servicesCollector) Version() int          { return 5 }
+func (servicesCollector) Version() int          { return 6 }
 func (servicesCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (servicesCollector) Type() reflect.Type    { return reflect.TypeFor[Services]() }
 
@@ -246,7 +253,7 @@ func (r *serviceReader) started(ctx context.Context, s *Services) []StartedServi
 			r.unitProblems = append(r.unitProblems, problem)
 		}
 		for _, program := range programs {
-			out = append(out, StartedService{Service: name, Name: name, Kind: "openrc", Program: program, Source: r.openrc[name].source})
+			out = append(out, StartedService{Service: name, Name: name, Kind: "openrc", Program: program, Source: r.openrc[name].source, script: r.openrc[name].script})
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(s.SysV)) {
@@ -260,6 +267,7 @@ func (r *serviceReader) started(ctx context.Context, s *Services) []StartedServi
 			}
 		}
 	}
+	out = append(out, r.ofInittab()...)
 	for _, svc := range s.Inetd {
 		out = append(out, StartedService{Service: svc.Name, Name: svc.Name, Kind: "inetd", Program: inetdProgram(svc.Server, svc.Args), Source: svc.Source})
 	}
@@ -409,6 +417,7 @@ type serviceReader struct {
 	unitFiles *unitFiles
 	systemd   bool
 	openrc    map[string]openrcService // that OpenRC starts, by name
+	initLines []inittabLine            // of /etc/inittab, that a boot runs
 	runlevels []string                 // those of OpenRC that a boot goes through
 	rcFiles   []string                 // see rcConfFiles
 	skipped   []string

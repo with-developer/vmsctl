@@ -58,6 +58,18 @@ type daemonStarts[O any] struct {
 	unread   []string
 	services *Services
 	units    *unitFiles
+	// initLines are those of /etc/inittab.
+	initLines []inittabLine
+}
+
+// initCommand returns the command of the line of /etc/inittab that starts a
+// service.
+func (s *daemonStarts[O]) initCommand(st StartedService) startCommand {
+	i := slices.IndexFunc(s.initLines, func(l inittabLine) bool { return l.source == st.Source })
+	if i < 0 {
+		return startCommand{}
+	}
+	return s.initLines[i].command(s.units)
 }
 
 func (s *daemonStarts[O]) masked(unit string) bool {
@@ -66,15 +78,15 @@ func (s *daemonStarts[O]) masked(unit string) bool {
 }
 
 // starts finds the servers that the target starts, and with which options: the
-// units that are enabled or active (or that a socket starts), init scripts, and
-// inetd and xinetd entries.
+// units that are enabled or active (or that a socket starts), init scripts, the
+// lines of /etc/inittab, and inetd and xinetd entries.
 //
 // With which options a server was started in another way is not seen:
 // /proc/<pid>/cmdline is on the denylist, because command lines hold secrets.
 // One that listens on its port is found, with a problem that says so.
 func (d *daemon[O]) starts(ctx context.Context, h *hostfs.Host) *daemonStarts[O] {
 	services, r, err := readServices(ctx, h)
-	out := &daemonStarts[O]{services: services, units: r.unitFiles, unread: slices.Clone(r.skipped)}
+	out := &daemonStarts[O]{services: services, units: r.unitFiles, initLines: r.initLines, unread: slices.Clone(r.skipped)}
 	if err != nil {
 		out.unread = append(out.unread, err.Error())
 	}
@@ -113,6 +125,16 @@ func (d *daemon[O]) starts(ctx context.Context, h *hostfs.Host) *daemonStarts[O]
 			}
 			seen[st.Name] = true
 			started, runs, problem := d.ofOpenRC(r, st)
+			out.servers, out.found = append(out.servers, started...), out.found || runs
+			if problem != "" {
+				out.problems = append(out.problems, problem)
+			}
+		case "inittab":
+			if seen[st.Source] {
+				continue // it starts several programs
+			}
+			seen[st.Source] = true
+			started, runs, problem := d.ofInittab(h.FS, out.initCommand(st))
 			out.servers, out.found = append(out.servers, started...), out.found || runs
 			if problem != "" {
 				out.problems = append(out.problems, problem)
