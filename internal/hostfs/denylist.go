@@ -23,6 +23,10 @@ var (
 		"/etc/docker/key.json", "/etc/openvpn/*pass*", "/etc/openvpn/auth*",
 		"/etc/ssl/private/*/*", "/etc/letsencrypt/archive/*/*", "/etc/letsencrypt/live/*/*",
 		"/etc/wireguard/*", "/etc/ipsec.secrets", "/etc/ipsec.d/private/*", "/etc/ppp/*-secrets",
+		"/etc/ssmtp/ssmtp.conf", "/etc/msmtprc", "/etc/exim4/passwd.client", "/etc/mail/authinfo*", "/etc/fetchmailrc",
+		"/etc/nslcd.conf", "/etc/pam_ldap.conf", "/etc/libnss-ldap.conf", "/etc/pam_radius_auth.conf", "/etc/rsyncd.secrets",
+		"/etc/chrony.keys", "/etc/chrony/chrony.keys", "/etc/ntp.keys", "/etc/ntp/keys", "/etc/iscsi/iscsid.conf",
+		"/etc/pgbouncer/userlist.txt", "/etc/ceph/*.keyring", "/etc/rancher/*/*.yaml",
 		"/etc/mysql/debian.cnf", "/etc/kubernetes/*.conf", "/etc/kubernetes/pki/*", "/etc/kubernetes/pki/*/*",
 		// BIND: TSIG keys (hostfs.ReadBindConfig).
 		"/etc/bind/named.conf*", "/etc/bind/*.key", "/etc/bind/rndc.*", "/etc/rndc.*", "/var/named/chroot/etc/*", "/var/named/chroot/etc/*/*", "/var/named/*.key", "/etc/named.conf", "/etc/named.conf.*", "/etc/named/*.conf", "/etc/named/*.key", "/etc/named.*.key",
@@ -43,12 +47,17 @@ var (
 	deniedNames = []string{
 		"shadow", "shadow-", "gshadow", "gshadow-", "opasswd",
 		".*_history", ".my.cnf", ".pgpass", ".netrc", ".git-credentials", ".vault-token",
-		"*.keytab", "*.key", "*.p12", "*.pfx", "*privkey*.pem",
+		".mylogin.cnf", ".smbcredentials", ".htpasswd", ".msmtprc", ".fetchmailrc", ".npmrc", ".pypirc", ".s3cfg", ".boto",
+		"*.keytab", "*.key", "*.p12", "*.pfx", "*.jks", "*.ppk", "*.kdbx", "*privkey*.pem",
 	}
 	// Directory names whose files are denied, wherever the directory is.
 	deniedDirs = []string{".ssh", ".gnupg"}
-	// "<dir>/<file>" pairs denied wherever they appear.
-	deniedPairs = []string{".docker/config.json", ".aws/credentials", ".kube/config", "gh/hosts.yml"}
+	// "<dir>/<file>" pairs (path.Match syntax) denied wherever they appear.
+	deniedPairs = []string{
+		".docker/config.json", "containers/auth.json", ".aws/credentials", ".kube/config", "gh/hosts.yml",
+		".azure/*.json", "gcloud/*.db", "gcloud/*credentials.json", ".cargo/credentials*", "rclone/rclone.conf",
+		"msmtp/config", ".terraform.d/credentials*.json",
+	}
 )
 
 // identityPaths are stat'ed when a host is opened; ReadFile refuses any file
@@ -60,9 +69,11 @@ var identityPaths = []string{
 
 // denied reports whether the contents of the file at name must not be read.
 func denied(name string) bool {
-	if snmpOwnFile(name) {
-		return true
-	}
+	return snmpOwnFile(name) || snmpHomeFile(name) || deniedButSNMP(name)
+}
+
+// deniedButSNMP is denied without the files of net-snmp.
+func deniedButSNMP(name string) bool {
 	for _, p := range deniedPaths {
 		if ok, _ := path.Match(p, name); ok {
 			return true
@@ -89,7 +100,7 @@ func denied(name string) bool {
 	}
 	pair := path.Base(path.Dir(name)) + "/" + base
 	for _, p := range deniedPairs {
-		if pair == p {
+		if ok, _ := path.Match(p, pair); ok {
 			return true
 		}
 	}

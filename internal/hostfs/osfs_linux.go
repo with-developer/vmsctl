@@ -271,19 +271,28 @@ func (o *osFS) ReadLink(name string) (string, error) {
 	return target, nil
 }
 
-func (o *osFS) ReadFile(name string) ([]byte, error) { return o.read(name, true, MaxReadSize) }
+func (o *osFS) ReadFile(name string) ([]byte, error) { return o.read(name, denied, MaxReadSize) }
 
 // readSensitive reads a denylisted file for a parser in this package.
-func (o *osFS) readSensitive(name string) ([]byte, error) { return o.read(name, false, MaxReadSize) }
+func (o *osFS) readSensitive(name string) ([]byte, error) { return o.read(name, nil, MaxReadSize) }
+
+// readSNMPHome implements sensitiveReader.
+func (o *osFS) readSNMPHome(name string) ([]byte, error) {
+	return o.read(name, deniedButSNMP, MaxReadSize)
+}
 
 // readLarge reads a file that may be larger than MaxReadSize, up to limit.
-func (o *osFS) readLarge(name string, limit int64) ([]byte, error) { return o.read(name, true, limit) }
+func (o *osFS) readLarge(name string, limit int64) ([]byte, error) {
+	return o.read(name, denied, limit)
+}
 
-func (o *osFS) read(name string, enforceDenylist bool, limit int64) ([]byte, error) {
+// read reads a file, unless deny holds for its name, or for that of the file that it is a link to. Without deny
+// it does not look for another file's links either: that is for the files of a parser in this package.
+func (o *osFS) read(name string, deny func(string) bool, limit int64) ([]byte, error) {
 	if err := checkPath("read", name); err != nil {
 		return nil, err
 	}
-	if enforceDenylist && denied(name) {
+	if deny != nil && deny(name) {
 		return nil, &fs.PathError{Op: "read", Path: name, Err: ErrDenied}
 	}
 	r, err := o.resolve(name, true)
@@ -298,8 +307,8 @@ func (o *osFS) read(name string, enforceDenylist bool, limit int64) ([]byte, err
 	if st.Mode&unix.S_IFMT != unix.S_IFREG {
 		return nil, &fs.PathError{Op: "read", Path: name, Err: ErrNotRegular}
 	}
-	if enforceDenylist {
-		if _, bad := o.identity[fileID{st.Dev, st.Ino}]; bad || denied(r.path) {
+	if deny != nil {
+		if _, bad := o.identity[fileID{st.Dev, st.Ino}]; bad || deny(r.path) {
 			return nil, &fs.PathError{Op: "read", Path: name, Err: ErrDenied}
 		}
 		// A hard link that another user's file has in this directory: with

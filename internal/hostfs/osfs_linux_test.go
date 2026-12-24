@@ -97,6 +97,26 @@ func TestOSFSDeniesHardLinkToShadow(t *testing.T) {
 	checkErr(t, err, ErrDenied)
 }
 
+// The files of net-snmp in a home directory are for their parser only, and it does not follow a link of the
+// user to another file of the denylist.
+func TestOSFSSNMPHomeFiles(t *testing.T) {
+	f := newOSFixture(t)
+	f.file("/etc/shadow", "root:$6$secret:::", 0o640)
+	f.file("/srv/u/.snmp/snmpd.conf", "rocommunity public", 0o600)
+	fsys := f.fs()
+	_, err := fsys.ReadFile("/srv/u/.snmp/snmpd.conf")
+	checkErr(t, err, ErrDenied)
+	cfg, err := ReadSNMPConfig(fsys, SNMPAgent{Home: "/srv/u"})
+	if err != nil || len(cfg.Communities) != 1 {
+		t.Errorf("the parser reads %+v, %v", cfg, err)
+	}
+	if err := os.Link(f.p("/etc/shadow"), f.p("/srv/u/.snmp/snmp.conf")); err != nil {
+		t.Fatal(err)
+	}
+	_, err = fsys.(sensitiveReader).readSNMPHome("/srv/u/.snmp/snmp.conf")
+	checkErr(t, err, ErrDenied)
+}
+
 // With fs.protected_hardlinks off, a user can hard-link a file they cannot
 // read into their own directory; vmsctl refuses such links.
 func TestOSFSDeniesForeignHardLink(t *testing.T) {

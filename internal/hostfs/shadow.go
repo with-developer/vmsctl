@@ -30,6 +30,10 @@ type ShadowEntry struct {
 // denylisted file for one of the parsers in this package.
 type sensitiveReader interface {
 	readSensitive(name string) ([]byte, error)
+	// readSNMPHome reads a file as ReadFile does, but for one thing: the files of
+	// net-snmp are not denied. It is for those in a home directory, where a user can
+	// put a link to any other file of the denylist.
+	readSNMPHome(name string) ([]byte, error)
 }
 
 // ReadShadow parses /etc/shadow and returns only non-secret fields. The file

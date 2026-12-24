@@ -557,21 +557,28 @@ func (f *ImageFS) ReadLink(name string) (string, error) {
 }
 
 // ReadFile implements FS.
-func (f *ImageFS) ReadFile(name string) ([]byte, error) { return f.read(name, true, MaxReadSize) }
+func (f *ImageFS) ReadFile(name string) ([]byte, error) { return f.read(name, denied, MaxReadSize) }
 
 // readSensitive reads a denylisted file for a parser in this package.
-func (f *ImageFS) readSensitive(name string) ([]byte, error) { return f.read(name, false, MaxReadSize) }
+func (f *ImageFS) readSensitive(name string) ([]byte, error) { return f.read(name, nil, MaxReadSize) }
+
+// readSNMPHome implements sensitiveReader.
+func (f *ImageFS) readSNMPHome(name string) ([]byte, error) {
+	return f.read(name, deniedButSNMP, MaxReadSize)
+}
 
 // readLarge reads a file that may be larger than MaxReadSize, up to limit.
 func (f *ImageFS) readLarge(name string, limit int64) ([]byte, error) {
-	return f.read(name, true, limit)
+	return f.read(name, denied, limit)
 }
 
-func (f *ImageFS) read(name string, enforceDenylist bool, limit int64) ([]byte, error) {
+// read reads a file, unless deny holds for its name, or for that of the file that it is a link to. Without deny
+// it does not look for another file's links either: that is for the files of a parser in this package.
+func (f *ImageFS) read(name string, deny func(string) bool, limit int64) ([]byte, error) {
 	if err := checkPath("read", name); err != nil {
 		return nil, err
 	}
-	if enforceDenylist && denied(name) {
+	if deny != nil && deny(name) {
 		return nil, &fs.PathError{Op: "read", Path: name, Err: ErrDenied}
 	}
 	resolved, n, err := f.resolve(name, true)
@@ -579,7 +586,7 @@ func (f *ImageFS) read(name string, enforceDenylist bool, limit int64) ([]byte, 
 	case err != nil:
 	case !n.mode.IsRegular():
 		err = ErrNotRegular
-	case enforceDenylist && (n.denied || denied(resolved)):
+	case deny != nil && (n.denied || deny(resolved)):
 		err = ErrDenied
 	case n.size > limit:
 		err = ErrTooLarge
