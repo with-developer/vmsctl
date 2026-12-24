@@ -3,11 +3,11 @@ package collect
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io/fs"
-	"net"
 	"path"
 	"reflect"
 	"regexp"
@@ -40,8 +40,9 @@ var postfixParams = []string{"disable_vrfy_command", "mynetworks", "smtpd_relay_
 
 // postfixOverridden are the parameters that a "-o" of master.cf may not change
 // without the checks saying so: relay_domains can hold the address of a
-// database, so it is read and not kept.
-var postfixOverridden = append(slices.Clone(postfixParams), "relay_domains")
+// database, so it is read and not kept, and the names of smtpd_restriction_classes
+// decide what the restriction lists do.
+var postfixOverridden = append(slices.Clone(postfixParams), "relay_domains", "smtpd_restriction_classes")
 
 // postfixDefaults are the defaults of the parameters the checks read
 // (postconf(5)): VRFY is allowed unless disabled.
@@ -82,7 +83,7 @@ func (postfixCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Facts
 	// A "-o name=value" in master.cf overrides main.cf for one service: the
 	// checks only read main.cf, so say what they cannot see.
 	if master, err := h.FS.ReadFile(postfixMasterCF); err == nil {
-		skipped = postfixOverrides(master)
+		skipped = postfixOverrides(master, conf)
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		skipped = append(skipped, fmt.Sprintf("%s: %v", postfixMasterCF, err))
 	}
@@ -94,11 +95,36 @@ func (postfixCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Facts
 // as the next argument.
 var postfixOption = regexp.MustCompile(`^-[cdDlSuvVz]*o(.*)$`)
 
+// postfixReference is a parameter that a value names: $name, ${name}, $(name),
+// and ${name?value} and the like.
+var postfixReference = regexp.MustCompile(`\$[{(]?\s*([A-Za-z_0-9]+)`)
+
+// with returns the parameters and those that their values name, directly or
+// through others.
+func (c postfixMain) with(params ...string) map[string]bool {
+	all := map[string]bool{}
+	queue := slices.Clone(params)
+	for i := 0; i < len(queue); i++ {
+		if all[queue[i]] {
+			continue
+		}
+		all[queue[i]] = true
+		for _, m := range postfixReference.FindAllStringSubmatch(c.raw[queue[i]], -1) {
+			queue = append(queue, m[1])
+		}
+	}
+	return all
+}
+
 // postfixOverrides lists the "-o name=value" options of master.cf that change a
-// parameter the checks read, also written as "-o { name = value }" (Postfix 3.0).
-func postfixOverrides(data []byte) []string {
+// parameter the checks read, or one that its value in main.cf names, also written
+// as "-o { name = value }" (Postfix 3.0).
+func postfixOverrides(data []byte, conf postfixMain) []string {
+	watched := conf.with(postfixOverridden...)
+	// smtpd asks trivial-rewrite for the relay domains, which has its own options.
+	watchedOfSMTPD := conf.with(slices.DeleteFunc(slices.Clone(postfixOverridden), func(p string) bool { return p == "relay_domains" })...)
 	var out []string
-	var lines []string
+	var lines [][]string // with the lines that continue them
 	var first []int
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
@@ -109,14 +135,18 @@ func postfixOverrides(data []byte) []string {
 		case trimmed == "" || strings.HasPrefix(trimmed, "#"):
 			continue
 		case (text[0] == ' ' || text[0] == '\t') && len(lines) > 0:
-			lines[len(lines)-1] += " " + trimmed
+			lines[len(lines)-1] = append(lines[len(lines)-1], trimmed)
 		default:
-			lines = append(lines, trimmed)
+			lines = append(lines, []string{trimmed})
 			first = append(first, n)
 		}
 	}
 	for i, l := range lines {
-		f := postfixFields(l)
+		f := postfixFields(strings.Join(l, " "))
+		changes := watched
+		if len(f) > 7 && f[7] == "smtpd" {
+			changes = watchedOfSMTPD
+		}
 		for j := 0; j < len(f); j++ {
 			m := postfixOption.FindStringSubmatch(f[j])
 			if m == nil {
@@ -128,11 +158,10 @@ func postfixOverrides(data []byte) []string {
 				assignment = f[j]
 			}
 			name, _, _ := strings.Cut(strings.TrimPrefix(assignment, "{"), "=")
-			name = strings.TrimSpace(name)
-			if name == "relay_domains" && len(f) > 7 && f[7] == "smtpd" {
-				continue // smtpd asks trivial-rewrite, which has its own
-			}
-			if slices.Contains(postfixOverridden, name) {
+			if name = strings.TrimSpace(name); changes[name] {
+				if len(out) == postfixMaxProblems {
+					return append(out, postfixMasterCF+": more options override parameters")
+				}
 				out = append(out, fmt.Sprintf("%s:%d: the %s service overrides %s", postfixMasterCF, first[i], f[0], name))
 			}
 		}
@@ -159,8 +188,9 @@ func (c postfixMain) get(name string) (value, source string, set bool) {
 func parsePostfix(data []byte, settings map[string]facts.Setting) postfixMain {
 	conf := postfixMain{raw: map[string]string{}, line: map[string]int{}}
 	type entry struct {
-		name, value string
-		line        int
+		name  string
+		value []string // with the lines that continue it
+		line  int
 	}
 	var entries []entry
 	continues := false // the line before was an assignment
@@ -174,7 +204,7 @@ func parsePostfix(data []byte, settings map[string]facts.Setting) postfixMain {
 			continue // blank, or a comment line
 		case (text[0] == ' ' || text[0] == '\t') && continues:
 			e := &entries[len(entries)-1]
-			e.value = strings.TrimSpace(e.value + " " + trimmed)
+			e.value = append(e.value, trimmed)
 			continue
 		}
 		name, value, ok := strings.Cut(text, "=")
@@ -183,13 +213,14 @@ func parsePostfix(data []byte, settings map[string]facts.Setting) postfixMain {
 			continues = false // a line that is no assignment ends the one before
 			continue
 		}
-		entries = append(entries, entry{name, strings.TrimSpace(value), line})
+		entries = append(entries, entry{name, []string{strings.TrimSpace(value)}, line})
 		continues = true
 	}
 	for _, e := range entries {
-		conf.raw[e.name], conf.line[e.name] = e.value, e.line
+		value := strings.TrimSpace(strings.Join(e.value, " "))
+		conf.raw[e.name], conf.line[e.name] = value, e.line
 		if slices.Contains(postfixParams, e.name) {
-			settings[e.name] = facts.Setting{Value: e.value, Explicit: true, Source: fmt.Sprintf("%s:%d", postfixMainCF, e.line)}
+			settings[e.name] = facts.Setting{Value: value, Explicit: true, Source: fmt.Sprintf("%s:%d", postfixMainCF, e.line)}
 		}
 	}
 	if v, ok := settings["disable_vrfy_command"]; ok {
@@ -271,16 +302,17 @@ func postfixFields(v string) []string {
 	return out
 }
 
-// postfixEveryAddress reports whether a pattern of mynetworks, or of a cidr
-// table, has a prefix length of 0, which matches every address.
-func postfixEveryAddress(pattern string) bool {
-	addr, ok := strings.CutSuffix(strings.NewReplacer("[", "", "]", "").Replace(pattern), "/0")
-	return ok && (addr == "0" || net.ParseIP(addr) != nil)
+// postfixWideNetwork reports whether a pattern of mynetworks, or of a cidr
+// table, matches every address or so many that the server is as open
+// (0.0.0.0/1, 2000::/3).
+func postfixWideNetwork(pattern string) bool {
+	return hostfs.WideNetwork(strings.NewReplacer("[", "", "]", "").Replace(pattern))
 }
 
 const (
-	postfixMaxFiles   = 50 // files that one match list may name
-	postfixMaxNesting = 5  // of files that name other files
+	postfixMaxFiles    = 50 // files that one match list may name
+	postfixMaxNesting  = 5  // of files that name other files
+	postfixMaxProblems = 20 // what is said about one parameter, or about master.cf
 )
 
 // postfixMatchList looks for what makes a list of patterns match everything:
@@ -292,15 +324,37 @@ type postfixMatchList struct {
 	addresses bool // the list is of addresses, not of domains
 	raw       map[string]string
 	files     int
-	// everything are the lines that match everything, unknown says what could
-	// not be judged. Neither quotes a file: main.cf may name one that is no list
+	// everything is the first line that matches everything, or with part a large
+	// part of all addresses; unknown says what could not be judged. Neither quotes a file: main.cf may name one that is no list
 	// of patterns, with a secret in it.
-	everything, unknown []string
+	everything string
+	part       bool
+	unknown    []string
+}
+
+// matchesEverything notes a line that matches everything.
+func (l *postfixMatchList) matchesEverything(source string) {
+	l.everything = cmp.Or(l.everything, source)
+}
+
+// matchesNetwork notes a line with a wide network.
+func (l *postfixMatchList) matchesNetwork(network, source string) {
+	if l.everything == "" {
+		l.part = !strings.HasSuffix(strings.TrimRight(network, "]0"), "/")
+	}
+	l.matchesEverything(source)
 }
 
 // cannotJudge says why; what it says must not hold a part of a pattern.
 func (l *postfixMatchList) cannotJudge(format string, args ...any) {
-	if msg := l.param + " " + fmt.Sprintf(format, args...); !slices.Contains(l.unknown, msg) {
+	if len(l.unknown) > postfixMaxProblems {
+		return // a file can have any number of them
+	}
+	msg := l.param + " " + fmt.Sprintf(format, args...)
+	if len(l.unknown) == postfixMaxProblems {
+		msg = l.param + " has more that cannot be followed"
+	}
+	if !slices.Contains(l.unknown, msg) {
 		l.unknown = append(l.unknown, msg)
 	}
 }
@@ -324,8 +378,8 @@ func (l *postfixMatchList) read(list, source string, excluded bool, nesting int)
 		case not: // what is excluded makes the list match less
 		case !strings.HasPrefix(tok, "[") && strings.Contains(tok, ":"):
 			l.table(tok, source)
-		case l.addresses && postfixEveryAddress(tok):
-			l.everything = append(l.everything, source)
+		case l.addresses && postfixWideNetwork(tok):
+			l.matchesNetwork(tok, source)
 		}
 	}
 }
@@ -382,7 +436,7 @@ func (l *postfixMatchList) table(tok, source string) {
 	kind, name, _ := strings.Cut(tok, ":")
 	switch {
 	case kind == "static":
-		l.everything = append(l.everything, source)
+		l.matchesEverything(source)
 	case slices.Contains([]string{"hash", "btree", "lmdb", "cdb", "dbm", "sdbm", "texthash", "inline"}, kind):
 		// Exact keys: a list of addresses or domains, however long.
 	case kind == "cidr" && l.addresses && strings.HasPrefix(name, "/"):
@@ -401,7 +455,7 @@ var postfixTableTypes = []string{
 	"pipemap", "randmap", "regexp", "socketmap", "sqlite", "tcp", "unionmap", "unix",
 }
 
-// cidrTable looks for a pattern with a prefix length of 0 in a cidr_table(5).
+// cidrTable looks for a pattern that matches everything in a cidr_table(5).
 func (l *postfixMatchList) cidrTable(name, source string) {
 	data, err := l.fsys.ReadFile(name)
 	if err != nil {
@@ -422,11 +476,11 @@ func (l *postfixMatchList) cidrTable(name, source string) {
 			conditions = max(0, conditions-1)
 		case strings.HasPrefix(f[0], "!"):
 			l.cannotJudge("has a cidr table with a pattern that is not followed (%s)", at)
-		case !postfixEveryAddress(f[0]):
+		case !postfixWideNetwork(f[0]):
 		case conditions > 0:
 			l.cannotJudge("has a cidr table with a condition that is not followed (%s)", at)
 		default:
-			l.everything = append(l.everything, at)
+			l.matchesNetwork(f[0], at)
 		}
 	}
 }
@@ -445,8 +499,9 @@ const (
 // unauthorized destinations (reject_unauth_destination, defer_unauth_destination)
 // or a bare reject or defer first makes it safe, and a bare permit first opens it.
 // With anyDestination, every destination is authorized: those refusals refuse
-// nothing, and permit_auth_destination permits.
+// nothing, and permit_auth_destination permits. A restriction class is not followed.
 func postfixDecides(list string, raw map[string]string, anyDestination bool) postfixDecision {
+	classes := postfixFields(expandPostfix(raw["smtpd_restriction_classes"], raw))
 	for _, tok := range postfixFields(list) {
 		if strings.Contains(tok, "$") {
 			// What is left may stand for a restriction, unless it is the name
@@ -471,6 +526,10 @@ func postfixDecides(list string, raw map[string]string, anyDestination bool) pos
 			return postfixRefuses
 		case "permit":
 			return postfixPermits
+		default:
+			if slices.Contains(classes, tok) {
+				return postfixUndecided
+			}
 		}
 	}
 	return postfixPermits
@@ -483,18 +542,20 @@ func postfixDecides(list string, raw map[string]string, anyDestination bool) pos
 // make the server an open relay.
 func postfixRelayProblems(fsys hostfs.FS, conf postfixMain) (problems, unknown []string) {
 	problems = []string{}
-	matches := func(param string, addresses bool) (everything []string) {
-		list, source, set := conf.get(param)
-		if !set {
-			return nil
-		}
+	matches := func(param string, addresses bool) *postfixMatchList {
 		l := &postfixMatchList{fsys: fsys, param: param, addresses: addresses, raw: conf.raw}
-		l.read(list, source, false, 0)
+		if list, source, set := conf.get(param); set {
+			l.read(list, source, false, 0)
+		}
 		unknown = append(unknown, l.unknown...)
-		return l.everything
+		return l
 	}
-	if at := matches("mynetworks", true); len(at) > 0 {
-		problems = append(problems, fmt.Sprintf("mynetworks trusts every address (%s)", at[0]))
+	switch l := matches("mynetworks", true); {
+	case l.everything == "":
+	case l.part:
+		problems = append(problems, fmt.Sprintf("mynetworks trusts a large part of all addresses (%s)", l.everything))
+	default:
+		problems = append(problems, fmt.Sprintf("mynetworks trusts every address (%s)", l.everything))
 	}
 	// Both lists apply to a recipient, the relay list first: a recipient is
 	// relayed for anyone when neither refuses it. Without its own relay list
@@ -517,10 +578,10 @@ func postfixRelayProblems(fsys hostfs.FS, conf postfixMain) (problems, unknown [
 	// Mail for relay_domains is relayed for anyone, unless a list refuses
 	// everything that it did not permit (a bare reject or defer).
 	if d := decision(true); d != postfixRefuses {
-		switch at := matches("relay_domains", false); {
-		case len(at) == 0:
+		switch at := matches("relay_domains", false).everything; {
+		case at == "":
 		case d == postfixPermits:
-			problems = append(problems, fmt.Sprintf("relay_domains has every domain, so mail for any destination is relayed (%s)", at[0]))
+			problems = append(problems, fmt.Sprintf("relay_domains has every domain, so mail for any destination is relayed (%s)", at))
 		case !slices.Contains(unknown, undecided):
 			unknown = append(unknown, undecided)
 		}

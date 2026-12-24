@@ -3,6 +3,7 @@ package collect
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -190,6 +191,7 @@ func TestPostfixMatchLists(t *testing.T) {
 		"/etc/postfix/if.cidr":   "if 10.0.0.0/8\n0.0.0.0/0 OK\nendif\n192.0.2.1 OK\n",
 		"/etc/postfix/past.cidr": "if 10.0.0.0/8\n10.1.0.0/16 OK\nendif\n0.0.0.0/0 OK\n",
 		"/etc/postfix/not.cidr":  "!10.0.0.0/8 OK\n",
+		"/etc/postfix/half.cidr": "128.0.0.0/1 OK\n",
 	}
 	for _, tt := range []struct{ conf, problem, unknown string }{
 		{"mynetworks = /etc/postfix/all", "mynetworks trusts every address (/etc/postfix/all:3)", ""},
@@ -202,6 +204,11 @@ func TestPostfixMatchLists(t *testing.T) {
 		{"mynetworks = !/etc/postfix/all 127.0.0.0/8", "", ""},
 		{"mynetworks = !/etc/postfix/not-all", "/etc/postfix/not-all:1", ""},
 		{"mynetworks = !!0.0.0.0/0", "main.cf:1", ""},
+		{"mynetworks = 0.0.0.0/1 128.0.0.0/1", "mynetworks trusts a large part of all addresses (/etc/postfix/main.cf:1)", ""},
+		{"mynetworks = [2000::]/3", "mynetworks trusts a large part of all addresses", ""},
+		{"mynetworks = 0.0.0.0/00", "mynetworks trusts every address (/etc/postfix/main.cf:1)", ""},
+		{"mynetworks = 16.0.0.0/4 [fd00::]/8", "", ""},
+		{"mynetworks = cidr:/etc/postfix/half.cidr", "a large part of all addresses (/etc/postfix/half.cidr:1)", ""},
 		{"mynetworks = /etc/postfix/missing", "", "names a file that cannot be read (/etc/postfix/main.cf:1)"},
 		{"mynetworks = /etc/postfix/missing 0.0.0.0/0", "main.cf:1", "names a file that cannot be read"},
 		{"mynetworks = /etc/postfix/sasl_passwd", "", "vmsctl does not read its contents"},
@@ -244,6 +251,12 @@ func TestPostfixMatchLists(t *testing.T) {
 		{"smtpd_relay_restrictions = permit_mynetworks, check_policy_service unix:$queue_directory/private/p, reject_unauth_destination", "", ""},
 		{"smtpd_relay_restrictions = check_client_access ${default_database_type}:$data_directory/x check_sender_access hash:${x?y:z} permit", "smtpd_relay_restrictions lets mail", ""},
 		{"smtpd_relay_restrictions = $(x)${x?permit}, reject_unauth_destination", "", "the restriction lists have a value"},
+		// a restriction class is not followed
+		{"smtpd_restriction_classes = own\nown = permit\nsmtpd_relay_restrictions = own, reject_unauth_destination", "", "the restriction lists have a value"},
+		{"classes = a own\nsmtpd_restriction_classes = $classes\nown = reject\nsmtpd_relay_restrictions = permit_mynetworks own", "", "the restriction lists have a value"},
+		{"smtpd_restriction_classes = own\nown = permit\nsmtpd_relay_restrictions = permit_mynetworks, reject_unauth_destination, own", "", ""},
+		{"smtpd_restriction_classes = own\nown = permit\nsmtpd_recipient_restrictions = own", "", ""}, // the default relay list refuses
+		{"smtpd_restriction_classes = own\nown = permit\nsmtpd_relay_restrictions = permit, own", "smtpd_relay_restrictions lets mail", ""},
 		// permit_auth_destination permits what relay_domains has
 		{"relay_domains = static:all\nsmtpd_relay_restrictions = permit_mynetworks, permit_auth_destination, reject", "relay_domains has every domain", ""},
 		{"relay_domains = regexp:/x\nsmtpd_relay_restrictions = permit_mynetworks, permit_auth_destination, reject", "", "has a regexp table"},
@@ -358,4 +371,52 @@ func FuzzPostfixConfig(f *testing.F) {
 		m := postfixConf(string(data)).AddFile(postfixMasterCF, string(data), 0o644, 0, 0)
 		_, _ = postfixCollector{}.Collect(context.Background(), hostfs.NewTestHost(m, nil, false))
 	})
+}
+
+// An option that changes a parameter that main.cf refers to changes what the checks read there.
+func TestPostfixOverriddenReferences(t *testing.T) {
+	const conf = "mynetworks = 127.0.0.0/8 $more\nmore = ${a?$deep}\ndeep = 10.0.0.0/8\nsmtpd_relay_restrictions = $(rl), reject\nrelay_domains = $mydestination\nmyorigin = $mydomain\n"
+	for args, want := range map[string]string{
+		"smtpd -o rl=permit":                        "rl",
+		"smtpd -o more=0.0.0.0/0":                   "more",
+		"smtpd -o deep=0.0.0.0/0":                   "deep",
+		"smtpd -o a=1":                              "a",
+		"smtpd -o smtpd_restriction_classes=x":      "smtpd_restriction_classes",
+		"smtpd -o mydestination=static:all":         "", // trivial-rewrite decides
+		"trivial-rewrite -o mydestination=x":        "mydestination",
+		"smtpd -o mydomain=x -o myorigin=$mydomain": "",
+	} {
+		m := postfixConf(conf).AddFile(postfixMasterCF, "smtp inet n - y - - "+args+"\n", 0o644, 0, 0)
+		f, err := postfixCollector{}.Collect(context.Background(), hostfs.NewTestHost(m, nil, false))
+		if err != nil {
+			t.Fatal(err)
+		}
+		skipped := slices.DeleteFunc(f.Skipped, func(s string) bool { return !strings.HasPrefix(s, postfixMasterCF) }) // the conditional
+		if got := strings.Join(skipped, "; "); (got == "") != (want == "") || !strings.HasSuffix(got, " "+want) && want != "" {
+			t.Errorf("%q: skipped %q, want %q", args, got, want)
+		}
+	}
+	// Parameters that refer to each other end.
+	loop := postfixMain{raw: map[string]string{"a": "$b $a", "b": "${a}"}}
+	if got := loop.with("a"); len(got) != 2 {
+		t.Errorf("references of a loop: %v", got)
+	}
+}
+
+// Files that main.cf names can have any number of lines, and so can main.cf and master.cf: what is said ends, and so does the work.
+func TestPostfixProblemsAreBounded(t *testing.T) {
+	const lines = 200_000
+	m := postfixConf("mynetworks = /etc/postfix/nets\nrelay_domains = /etc/postfix/nets\ndisable_vrfy_command = yes\n"+strings.Repeat(" x\n", lines)).
+		AddFile("/etc/postfix/nets", strings.Repeat("x:y 0.0.0.0/0 static:x\n", lines), 0o644, 0, 0).
+		AddFile(postfixMasterCF, "smtp inet n - y - - smtpd\n"+strings.Repeat(" -o mynetworks=x\n", lines), 0o644, 0, 0)
+	f, err := postfixCollector{}.Collect(context.Background(), hostfs.NewTestHost(m, nil, false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := 3 * (postfixMaxProblems + 1); f.Complete || len(f.Skipped) != want {
+		t.Errorf("complete %v, %d problems, want %d", f.Complete, len(f.Skipped), want)
+	}
+	if got := f.Value.(*Postfix).RelayProblems; len(got) != 2 || !strings.HasSuffix(got[0], "(/etc/postfix/nets:1)") {
+		t.Errorf("relay problems %q", got)
+	}
 }

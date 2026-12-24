@@ -1,13 +1,13 @@
 package collect
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io/fs"
 	"path"
 	"reflect"
-	"slices"
 	"strconv"
 
 	"github.com/with-developer/vmsctl/internal/engine"
@@ -59,24 +59,33 @@ var startupFiles = []string{
 }
 
 // startupDir is the directory whose files the .bashrc of RHEL 9 and later reads
-// (~/.bashrc.d/*); maxStartupDir is how many of them are looked at.
+// (~/.bashrc.d/*).
+const startupDir = ".bashrc.d"
+
+// Any user can fill a directory, and /etc/passwd of an image can have a line for
+// each of many names of one home, so what is looked at is bounded. More makes the
+// facts incomplete.
 const (
-	startupDir    = ".bashrc.d"
-	maxStartupDir = 1000
+	maxStartupDir   = 1000    // entries of one .bashrc.d
+	maxStartupFiles = 200_000 // startup files of all homes
+	maxHomeProblems = 100     // what is said about homes that cannot be looked at
 )
 
-type homesCollector struct{}
+// homesCollector looks at maxFiles startup files at most, maxStartupFiles when 0.
+type homesCollector struct{ maxFiles int }
 
 func (homesCollector) Name() string          { return "homes" }
 func (homesCollector) Version() int          { return 2 }
 func (homesCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (homesCollector) Type() reflect.Type    { return reflect.TypeFor[Homes]() }
 
-func (homesCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, error) {
+func (c homesCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, error) {
 	var skipped []string
 	homes := &Homes{Accounts: []Home{}}
-	seen := map[string]Home{} // accounts often share a home (/, /var/empty)
-	var stopped error         // the context ended: stop looking at homes
+	seen := map[string]Home{} // accounts often share a home (/, /var/empty), by its clean path
+	limit := cmp.Or(c.maxFiles, maxStartupFiles)
+	l := &homeLooker{fsys: h.FS, max: limit, left: limit, noted: map[string]bool{}}
+	var stopped error // the context ended: stop looking at homes
 	err := eachRecord(h.FS, "/etc/passwd", 7, func(f []string, _ string) error {
 		uid, err := strconv.ParseInt(f[2], 10, 64)
 		if err != nil {
@@ -87,21 +96,15 @@ func (homesCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts
 			return nil
 		}
 		home := Home{User: f[0], UID: uid, LoginShell: !noLoginShells[f[6]], Path: f[5], StartupFiles: []HomeFile{}}
-		if prev, ok := seen[home.Path]; ok {
+		key := home.Path
+		if path.IsAbs(key) {
+			key = path.Clean(key)
+		}
+		if prev, ok := seen[key]; ok {
 			home.Exists, home.OwnerUID, home.Mode, home.StartupFiles = prev.Exists, prev.OwnerUID, prev.Mode, prev.StartupFiles
 		} else {
-			if err := observeHome(h.FS, &home); err != nil {
-				errs := []error{err}
-				if joined, ok := err.(interface{ Unwrap() []error }); ok {
-					errs = joined.Unwrap()
-				}
-				for _, e := range errs {
-					if !slices.Contains(skipped, e.Error()) {
-						skipped = append(skipped, e.Error())
-					}
-				}
-			}
-			seen[home.Path] = home
+			l.observe(&home)
+			seen[key] = home
 		}
 		homes.Accounts = append(homes.Accounts, home)
 		return nil
@@ -112,77 +115,114 @@ func (homesCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts
 	if err != nil {
 		return engine.Facts{}, err
 	}
+	skipped = append(skipped, l.problems...)
 	return engine.Facts{Value: homes, Complete: len(skipped) == 0, Skipped: skipped}, nil
 }
 
-// observeHome fills in what is at the account's home directory. An error
-// means part of it could not be observed.
-func observeHome(fsys hostfs.FS, home *Home) error {
+// homeLooker looks at the homes of a host.
+type homeLooker struct {
+	fsys     hostfs.FS
+	max      int // how many startup files are looked at
+	left     int // how many of them are left
+	problems []string
+	noted    map[string]bool
+}
+
+// problem notes what could not be observed, once.
+func (l *homeLooker) problem(format string, args ...any) {
+	msg := fmt.Sprintf(format, args...)
+	switch {
+	case l.noted[msg] || len(l.problems) > maxHomeProblems:
+		return
+	case len(l.problems) == maxHomeProblems:
+		msg = "more of the homes could not be looked at"
+	}
+	l.noted[msg] = true
+	l.problems = append(l.problems, msg)
+}
+
+// observe fills in what is at the account's home directory.
+func (l *homeLooker) observe(home *Home) {
+	fsys := l.fsys
 	p := path.Clean(home.Path)
 	if home.Path == "" || !path.IsAbs(p) {
-		return nil // no home directory to look at
+		return // no home directory to look at
 	}
 	fi, err := fsys.Stat(p)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		if target, ok := hostfs.DanglingLink(fsys, p); ok {
-			return fmt.Errorf("%s: symbolic link to %s, which does not exist", p, target)
+			l.problem("%s: symbolic link to %s, which does not exist", p, target)
 		}
-		return nil
+		return
 	case err != nil:
-		return err
+		l.problem("%v", err)
+		return
 	}
 	home.Exists, home.OwnerUID, home.Mode = true, fi.UID, fmt.Sprintf("%04o", fi.Perm())
-	if !fi.IsDir() {
-		return nil
-	}
-	var problems []error // a file that cannot be looked at does not hide the others
-	look := func(file string, counts func(hostfs.FileInfo) bool) bool {
-		if pointsToNull(fsys, file) {
-			return false // a blanked file: nothing runs
-		}
-		f, err := fsys.Stat(file)
-		switch {
-		case errors.Is(err, fs.ErrNotExist):
-			if _, ok := hostfs.DanglingLink(fsys, file); ok {
-				home.StartupFiles = append(home.StartupFiles, HomeFile{Path: file, Dangling: true})
-			}
-			return false
-		case err != nil:
-			problems = append(problems, err)
-			return false
-		case !counts(f):
-			return false
-		}
-		home.StartupFiles = append(home.StartupFiles, HomeFile{Path: file, UID: f.UID, Mode: fmt.Sprintf("%04o", f.Perm())})
-		return true
+	if !fi.IsDir() || l.full() {
+		return
 	}
 	for _, name := range startupFiles {
-		look(path.Join(p, name), func(hostfs.FileInfo) bool { return true })
+		l.look(home, path.Join(p, name), func(hostfs.FileInfo) bool { return true })
 	}
 	// Whoever can write the directory can add a file to it, so it counts too.
 	// .bashrc reads the regular files that "*" gives: none that starts with a dot.
 	dir := path.Join(p, startupDir)
-	if !look(dir, hostfs.FileInfo.IsDir) {
-		return errors.Join(problems...)
+	if !l.look(home, dir, hostfs.FileInfo.IsDir) {
+		return
 	}
-	entries, err := fsys.ReadDir(dir)
+	entries, truncated, err := hostfs.ReadDirN(fsys, dir, maxStartupDir)
 	if err != nil {
-		return errors.Join(append(problems, err)...)
+		l.problem("%v", err)
+		return
 	}
-	n := 0
+	if truncated {
+		l.problem("%s: more than %d files", dir, maxStartupDir)
+	}
 	for _, e := range entries {
-		name := path.Base(e.Path)
-		if name[0] == '.' {
-			continue
+		if name := e.Name(); name[0] != '.' {
+			l.look(home, path.Join(dir, name), hostfs.FileInfo.IsRegular)
 		}
-		if n++; n > maxStartupDir {
-			problems = append(problems, fmt.Errorf("%s: more than %d files", dir, maxStartupDir))
-			break
-		}
-		look(path.Join(dir, name), hostfs.FileInfo.IsRegular)
 	}
-	return errors.Join(problems...)
+}
+
+// full reports whether as many startup files as allowed were looked at, and notes it.
+func (l *homeLooker) full() bool {
+	if l.left <= 0 {
+		l.problem("the homes have more than %d startup files; the rest were not looked at", l.max)
+	}
+	return l.left <= 0
+}
+
+// look adds the startup file to those of the home, if there is one that counts,
+// and reports whether it is there. One that cannot be looked at does not hide the others.
+func (l *homeLooker) look(home *Home, file string, counts func(hostfs.FileInfo) bool) bool {
+	found := HomeFile{Path: file}
+	f, err := l.fsys.Stat(file)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		if _, found.Dangling = hostfs.DanglingLink(l.fsys, file); !found.Dangling {
+			return false
+		}
+	case err == nil && !counts(f):
+		return false
+	case err == nil:
+		found.UID, found.Mode = f.UID, fmt.Sprintf("%04o", f.Perm())
+	}
+	if pointsToNull(l.fsys, file) {
+		return false // a blanked file: nothing runs
+	}
+	if l.full() {
+		return false
+	}
+	l.left--
+	if err != nil && !found.Dangling {
+		l.problem("%v", err)
+		return false
+	}
+	home.StartupFiles = append(home.StartupFiles, found)
+	return !found.Dangling
 }
 
 // pointsToNull reports whether file is a symbolic link to /dev/null, the way

@@ -234,6 +234,10 @@ type ShadowEntry struct {
 	// /etc/passwd is empty: the account then has no password, whatever State
 	// is. An account that is only in /etc/passwd is listed for it too.
 	EmptyInPasswd bool `json:"empty_in_passwd"`
+	// SetInPasswd is true when the password field of the account in /etc/passwd
+	// has a hash that no lock marker precedes: that password logs in, whatever
+	// State is.
+	SetInPasswd bool `json:"set_in_passwd"`
 	// Aging fields in days; -1 when empty.
 	LastChange int64 `json:"last_change"`
 	// LastChangeInFuture is true when LastChange is after today (UTC, on the
@@ -266,7 +270,7 @@ func (c shadowCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Fact
 		}
 		return engine.Facts{}, err
 	}
-	empty, err := emptyInPasswd(h.FS)
+	unshadowed, err := unshadowedAccounts(h.FS)
 	if err != nil {
 		return engine.Facts{}, err
 	}
@@ -279,32 +283,37 @@ func (c shadowCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Fact
 	for _, e := range entries {
 		inShadow[e.Name] = true
 		s.Entries = append(s.Entries, ShadowEntry{
-			Name: e.Name, State: e.State, Algorithm: e.Algorithm, EmptyInPasswd: empty[e.Name] != "",
+			Name: e.Name, State: e.State, Algorithm: e.Algorithm,
+			EmptyInPasswd: unshadowed[e.Name].field == "empty", SetInPasswd: unshadowed[e.Name].field == "hash",
 			LastChange: e.LastChange, LastChangeInFuture: e.LastChange > today,
 			MinDays: e.MinDays, MaxDays: e.MaxDays, WarnDays: e.WarnDays,
 			InactiveDays: e.InactiveDays, Expire: e.Expire,
 			Source: fmt.Sprintf("/etc/shadow:%d", e.Line),
 		})
 	}
-	for _, name := range slices.Sorted(maps.Keys(empty)) {
-		if !inShadow[name] {
+	for _, name := range slices.Sorted(maps.Keys(unshadowed)) {
+		if !inShadow[name] && unshadowed[name].field == "empty" {
 			s.Entries = append(s.Entries, ShadowEntry{
 				Name: name, State: "empty", EmptyInPasswd: true,
 				LastChange: -1, MinDays: -1, MaxDays: -1, WarnDays: -1, InactiveDays: -1, Expire: -1,
-				Source: empty[name],
+				Source: unshadowed[name].source,
 			})
 		}
 	}
 	return engine.Facts{Value: s, Complete: true}, nil
 }
 
-// emptyInPasswd returns the accounts whose password field in /etc/passwd is
-// empty, with their lines. pam_unix and su look at /etc/shadow only when the
-// field is "x", so these accounts have no password whatever is there. The first
-// line of a name counts, as in glibc. Lines that glibc does not read as an
-// account (fewer than three fields) do not, nor do the "+" and "-" lines of NIS.
-func emptyInPasswd(fsys hostfs.FS) (map[string]string, error) {
-	empty := map[string]string{}
+// unshadowed is what the password field of an account in /etc/passwd says when it
+// decides whether a password logs in: "empty", or "hash" for one without a lock marker.
+type unshadowed struct{ field, source string }
+
+// unshadowedAccounts returns the accounts whose password is not in /etc/shadow.
+// pam_unix and su look there only when the field in /etc/passwd is "x", so
+// what these accounts have there does not count. The first line of a name
+// counts, as in glibc. Lines that glibc does not read as an account (fewer than
+// three fields) do not, nor do the "+" and "-" lines of NIS.
+func unshadowedAccounts(fsys hostfs.FS) (map[string]unshadowed, error) {
+	found := map[string]unshadowed{}
 	seen := map[string]bool{}
 	var ignored []string
 	err := eachRecord(fsys, "/etc/passwd", 7, func(f []string, src string) error {
@@ -312,8 +321,9 @@ func emptyInPasswd(fsys hostfs.FS) (map[string]string, error) {
 		if seen[name] || strings.HasPrefix(name, "+") || strings.HasPrefix(name, "-") {
 			return nil
 		}
-		if f[1] == "" && empty[name] == "" {
-			empty[name] = src
+		field := passwdField(f[1])
+		if _, ok := found[name]; !ok && (field == "empty" || field == "hash" && !strings.ContainsAny(f[1][:1], "!*")) {
+			found[name] = unshadowed{field, src}
 		}
 		// glibc passes over a line without a UID and a GID: a later one can count.
 		_, err1 := strconv.ParseUint(f[2], 10, 32)
@@ -324,5 +334,5 @@ func emptyInPasswd(fsys hostfs.FS) (map[string]string, error) {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
-	return empty, nil
+	return found, nil
 }

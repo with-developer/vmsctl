@@ -2,6 +2,7 @@ package collect
 
 import (
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"regexp"
 	"slices"
@@ -96,6 +97,29 @@ func TestShadowEmptyInPasswd(t *testing.T) {
 	}
 	if _, err := collect(t, shadowCollector{}, m.SetError("/etc/passwd", fs.ErrPermission)); err == nil {
 		t.Error("an unreadable /etc/passwd gave facts")
+	}
+}
+
+// A hash in /etc/passwd logs in, whatever /etc/shadow says, unless it is locked there.
+func TestShadowSetInPasswd(t *testing.T) {
+	const hash = "$6$salt$abcdefghijklmnopqrstuvwxyz"
+	for passwd, want := range map[string]bool{
+		"root:" + hash + ":0:0::/:/bin/sh\n":                                   true,
+		"root:!" + hash + ":0:0::/:/bin/sh\n":                                  false,
+		"root:*" + hash + ":0:0::/:/bin/sh\n":                                  false,
+		"root:*:0:0::/:/bin/sh\n":                                              false,
+		"root:x:0:0::/:/bin/sh\nroot:" + hash + ":0:0::/:/bin/sh\n":            false, // the first line counts
+		"root:x:zero:0::/:/bin/sh\nroot:" + hash + ":0:0::/:/bin/sh\n":         true,
+		"root:x:0:0::/:/bin/sh\nonly-here:" + hash + ":1000:1000::/:/bin/sh\n": false,
+	} {
+		m := hostfs.NewMemFS().AddFile("/etc/passwd", passwd, 0o644, 0, 0).AddFile("/etc/shadow", "root:*:19000:0:99999:7:::\n", 0o640, 0, 0)
+		entries := shadowOf(t, m, time.Now())
+		if e := entries["root"]; len(entries) != 1 || e.SetInPasswd != want || e.EmptyInPasswd {
+			t.Errorf("%q: %+v, want set in passwd = %v", passwd, entries, want)
+		}
+		if strings.Contains(fmt.Sprintf("%+v", entries), "abcdef") {
+			t.Error("the facts hold the hash")
+		}
 	}
 }
 

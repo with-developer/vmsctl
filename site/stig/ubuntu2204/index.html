@@ -366,9 +366,9 @@ sudo vmsctl scan --profile stig-ubuntu2204</code></pre>
 <p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
 <div class="check">
 <h3><code>accounts.root-locked</code> The root account has no password that can log in</h3>
-<p>Checks in /etc/shadow that the root account is locked (its password field starts with &#34;!&#34; or is &#34;*&#34;), so no password logs in as root, and that its password field in /etc/passwd is not empty, which would let anyone in without one. Administrators use their own accounts and sudo. Without /etc/shadow there is nothing to check, so the check cannot pass.</p>
+<p>Checks in /etc/shadow that the root account is locked (its password field starts with &#34;!&#34; or is &#34;*&#34;), so no password logs in as root, and that its password field in /etc/passwd is not empty, which would let anyone in without one, and has no hash of its own, which would log in whatever /etc/shadow says. Administrators use their own accounts and sudo. Without /etc/shadow there is nothing to check, so the check cannot pass.</p>
 <p><b>Why it matters.</b> A root password is a shared secret for the most powerful account, which anyone can guess or leak and which says nothing about who used it.</p>
-<p><b>How to fix it.</b> Lock the root password (<code>passwd -l root</code>) after an administrator has an account in the sudo group.</p>
+<p><b>How to fix it.</b> Lock the root password (<code>passwd -l root</code>) after an administrator has an account in the sudo group. When /etc/passwd has a hash or an empty field, run <code>pwconv</code> first.</p>
 </div>
 </section>
 <section class="control" id="ubtu-22-411015">

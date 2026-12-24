@@ -121,7 +121,7 @@ Checks PASS_MAX_DAYS in /etc/login.defs, the maximum password age given to new a
 
 Existing accounts have expiring passwords (기존 계정의 비밀번호가 만료됨) — severity medium, lists what violates it.
 
-Lists accounts with a password whose own maximum age in /etc/shadow is empty, 0 or more than `max_days`. The login.defs value only applies to accounts created after it was set, so an existing account (root keeps 99999 on many systems) can still never expire. The age counts from the date of the last change, so accounts where that date is empty (aging is then off, see shadow(5)) or in the future (the password does not age until then) are listed too. A date of 0 means that the password has to be changed at the next login, which is fine.
+Lists accounts with a password whose own maximum age in /etc/shadow is empty, 0 or more than `max_days`. The login.defs value only applies to accounts created after it was set, so an existing account (root keeps 99999 on many systems) can still never expire. The age counts from the date of the last change, so accounts where that date is in the future (the password does not age until then) or empty are listed too. An empty date turns aging off (shadow(5)), but what a login does depends on the version of PAM: on RHEL 9 and later, Debian 13 and Ubuntu 26.04 the password never expires, and on older ones, such as RHEL 8, Debian 12 and Ubuntu 24.04, the next login asks for a new password. A date of 0 means that the password has to be changed at the next login, which is fine.
 
 **Why.** A password that never changes stays useful to whoever obtained it.
 
@@ -995,7 +995,7 @@ Checks PASS_MAX_DAYS in /etc/login.defs, the maximum password age given to new a
 
 Existing accounts have expiring passwords (기존 계정의 비밀번호가 만료됨) — severity medium, lists what violates it.
 
-Lists accounts with a password whose own maximum age in /etc/shadow is empty, 0 or more than `max_days`. The login.defs value only applies to accounts created after it was set, so an existing account (root keeps 99999 on many systems) can still never expire. The age counts from the date of the last change, so accounts where that date is empty (aging is then off, see shadow(5)) or in the future (the password does not age until then) are listed too. A date of 0 means that the password has to be changed at the next login, which is fine.
+Lists accounts with a password whose own maximum age in /etc/shadow is empty, 0 or more than `max_days`. The login.defs value only applies to accounts created after it was set, so an existing account (root keeps 99999 on many systems) can still never expire. The age counts from the date of the last change, so accounts where that date is in the future (the password does not age until then) or empty are listed too. An empty date turns aging off (shadow(5)), but what a login does depends on the version of PAM: on RHEL 9 and later, Debian 13 and Ubuntu 26.04 the password never expires, and on older ones, such as RHEL 8, Debian 12 and Ubuntu 24.04, the next login asks for a new password. A date of 0 means that the password has to be changed at the next login, which is fine.
 
 **Why.** A password that never changes stays useful to whoever obtained it.
 
@@ -1645,7 +1645,7 @@ Lists the ways the tftp, talk and ntalk services are started: enabled units, uni
 
 Postfix does not relay for everyone (Postfix가 아무에게나 메일을 중계하지 않음) — severity high, lists what violates it.
 
-Reads /etc/postfix/main.cf for the ways to make Postfix an open relay: mynetworks with an entry that matches every address (a prefix length of 0, or a static: table); relay_domains with a static: table, which has every domain; and a relay list (smtpd_relay_restrictions) that reaches a bare permit, or its end (which permits), without a reject_unauth_destination, defer_unauth_destination or bare reject or defer first, unless the recipient list refuses. The files that mynetworks and relay_domains name, and the cidr: tables of mynetworks, are read; tables with exact keys (hash:, lmdb:, ...) cannot match everything. A file that cannot be read, or another kind of table there (regexp:, mysql:, ...), makes the result ERROR, and so does a conditional macro (${name?value}). The defaults of Postfix 2.10 and later are safe, so only what main.cf sets can fail this check. Not followed: the tables and policy services of the restriction lists (check_client_access, ...), and mynetworks_style. A master.cf option that overrides one of these parameters makes the result ERROR, since it cannot be judged from main.cf. Applies when Postfix is started and has a main.cf; another mail server is services.review-mail-relay-other.
+Reads /etc/postfix/main.cf for the ways to make Postfix an open relay: mynetworks with an entry that matches every address or a large part of them (a prefix length of 0 to 3, or a static: table); relay_domains with a static: table, which has every domain; and a relay list (smtpd_relay_restrictions) that reaches a bare permit, or its end (which permits), without a reject_unauth_destination, defer_unauth_destination or bare reject or defer first, unless the recipient list refuses. The files that mynetworks and relay_domains name, and the cidr: tables of mynetworks, are read; tables with exact keys (hash:, lmdb:, ...) cannot match everything. A file that cannot be read, or another kind of table there (regexp:, mysql:, ...), makes the result ERROR, and so does a conditional macro (${name?value}) or a restriction class (smtpd_restriction_classes) in the lists. The defaults of Postfix 2.10 and later are safe, so only what main.cf sets can fail this check. Not followed: the tables and policy services of the restriction lists (check_client_access, ...), and mynetworks_style. A master.cf option that overrides one of these parameters, or one that their values refer to, makes the result ERROR, since it cannot be judged from main.cf. Applies when Postfix is started and has a main.cf; another mail server is services.review-mail-relay-other.
 
 **Why.** An open relay sends spam for anyone and gets the server blocked.
 
@@ -2099,11 +2099,11 @@ Checks that pam_pwquality checks new passwords in the passwd service's PAM stack
 
 The root account has no password that can log in (root 계정에 로그인할 수 있는 비밀번호가 없음) — severity medium, lists what violates it.
 
-Checks in /etc/shadow that the root account is locked (its password field starts with "!" or is "*"), so no password logs in as root, and that its password field in /etc/passwd is not empty, which would let anyone in without one. Administrators use their own accounts and sudo. Without /etc/shadow there is nothing to check, so the check cannot pass.
+Checks in /etc/shadow that the root account is locked (its password field starts with "!" or is "*"), so no password logs in as root, and that its password field in /etc/passwd is not empty, which would let anyone in without one, and has no hash of its own, which would log in whatever /etc/shadow says. Administrators use their own accounts and sudo. Without /etc/shadow there is nothing to check, so the check cannot pass.
 
 **Why.** A root password is a shared secret for the most powerful account, which anyone can guess or leak and which says nothing about who used it.
 
-**Fix.** Lock the root password (`passwd -l root`) after an administrator has an account in the sudo group.
+**Fix.** Lock the root password (`passwd -l root`) after an administrator has an account in the sudo group. When /etc/passwd has a hash or an empty field, run `pwconv` first.
 
 #### `accounts.session-timeout-set`
 

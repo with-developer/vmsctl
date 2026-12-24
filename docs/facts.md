@@ -476,6 +476,7 @@ Shadow are the `shadow` facts: the non-secret part of /etc/shadow.
 | `shadow.entries[].state` | string | State is "set", "locked" or "empty" (no password). |
 | `shadow.entries[].algorithm` | string | Algorithm is the hash algorithm (yescrypt, sha512, sha256, bcrypt, md5, des, ...), or "" without a hash. |
 | `shadow.entries[].empty_in_passwd` | bool | EmptyInPasswd is true when the password field of the account in /etc/passwd is empty: the account then has no password, whatever State is. An account that is only in /etc/passwd is listed for it too. |
+| `shadow.entries[].set_in_passwd` | bool | SetInPasswd is true when the password field of the account in /etc/passwd has a hash that no lock marker precedes: that password logs in, whatever State is. |
 | `shadow.entries[].last_change` | int | Aging fields in days; -1 when empty. |
 | `shadow.entries[].last_change_in_future` | bool | LastChangeInFuture is true when LastChange is after today (UTC, on the clock of the machine that scans): the password does not age until then. |
 | `shadow.entries[].min_days` | int |  |

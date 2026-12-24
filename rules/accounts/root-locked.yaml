@@ -4,28 +4,29 @@ title: The root account has no password that can log in
 title_ko: root 계정에 로그인할 수 있는 비밀번호가 없음
 severity: medium
 description: >-
-  Checks in /etc/shadow that the root account is locked (its password field starts with "!" or is "*"), so no password logs in as root, and that its password field in /etc/passwd is not empty, which would let anyone in without one.
+  Checks in /etc/shadow that the root account is locked (its password field starts with "!" or is "*"), so no password logs in as root, and that its password field in /etc/passwd is not empty, which would let anyone in without one, and has no hash of its own, which would log in whatever /etc/shadow says.
   Administrators use their own accounts and sudo. Without /etc/shadow there is nothing to check, so the check cannot pass.
 description_ko: >-
   /etc/shadow에서 root 계정이 잠겨 있는지(비밀번호 필드가 "!"로 시작하거나 "*") 확인합니다. /etc/passwd의 비밀번호 필드가 비어 있으면 누구나 비밀번호
-  없이 root가 될 수 있으므로 그것도 확인합니다. 잠겨 있으면 비밀번호로 root에 로그인할 수 없고, 관리자는 자기 계정과 sudo를 씁니다. /etc/shadow가 없으면 확인할 것이 없으므로 이 점검은 통과할 수 없습니다.
+  없이 root가 될 수 있고, 그 필드에 해시가 있으면 /etc/shadow와 관계없이 그 비밀번호로 로그인할 수 있으므로 그것도 확인합니다. 잠겨 있으면 비밀번호로 root에 로그인할 수 없고, 관리자는 자기 계정과 sudo를 씁니다. /etc/shadow가 없으면 확인할 것이 없으므로 이 점검은 통과할 수 없습니다.
 rationale: >-
   A root password is a shared secret for the most powerful account, which anyone can guess or leak and which says nothing about who used it.
 rationale_ko: >-
   root 비밀번호는 가장 강한 권한의 계정을 하나의 공유 비밀로 지키는 것이라 누구나 추측하거나 유출할 수 있고, 누가 썼는지도 남지 않습니다.
 remediation: >-
-  Lock the root password (`passwd -l root`) after an administrator has an account in the sudo group.
+  Lock the root password (`passwd -l root`) after an administrator has an account in the sudo group. When /etc/passwd has a hash or an empty field, run `pwconv` first.
 remediation_ko: >-
-  관리자가 sudo 그룹의 자기 계정을 갖춘 뒤에 root 비밀번호를 잠그세요(`passwd -l root`).
+  관리자가 sudo 그룹의 자기 계정을 갖춘 뒤에 root 비밀번호를 잠그세요(`passwd -l root`). /etc/passwd의 필드가 비어 있거나 해시가 있으면 먼저 `pwconv`를 실행하세요.
 violations:
   over: shadow.entries
   as: e
   # root with a password that can log in; and, once, when /etc/shadow has no root entry at all (what is not there is not locked)
   where: >-
-    e.name == "root" ? e.state != "locked" || e.empty_in_passwd : (!shadow.entries.exists(x, x.name == "root") && e.name == shadow.entries[0].name)
+    e.name == "root" ? e.state != "locked" || e.empty_in_passwd || e.set_in_passwd : (!shadow.entries.exists(x, x.name == "root") && e.name == shadow.entries[0].name)
   key: e.name
   text: >-
-    e.name == "root" ? (e.empty_in_passwd ? "root has an empty password field in /etc/passwd" : "root has a password that can log in (" + e.state + ")") : "/etc/shadow has no entry for root"
+    e.name == "root" ? (e.empty_in_passwd ? "root has an empty password field in /etc/passwd" :
+    e.set_in_passwd ? "root has a password hash in /etc/passwd, which can log in" : "root has a password that can log in (" + e.state + ")") : "/etc/shadow has no entry for root"
 tests:
   - name: root is locked
     facts:
@@ -42,6 +43,10 @@ tests:
   - name: root is locked in /etc/shadow and has an empty field in /etc/passwd
     facts:
       shadow: {present: true, entries: [{name: root, state: locked, algorithm: "", empty_in_passwd: true}]}
+    want: FAIL
+  - name: root is locked in /etc/shadow and has a hash in /etc/passwd
+    facts:
+      shadow: {present: true, entries: [{name: root, state: locked, algorithm: "", set_in_passwd: true}]}
     want: FAIL
   - name: /etc/shadow has no root entry
     facts:

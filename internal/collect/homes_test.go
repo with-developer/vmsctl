@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/with-developer/vmsctl/internal/engine"
 	"github.com/with-developer/vmsctl/internal/hostfs"
 )
 
@@ -196,5 +197,77 @@ func TestHomesBashrcD(t *testing.T) {
 		if why := strings.Join(skipped, "; "); (why == "") != (tt.why == "") || !strings.Contains(why, tt.why) {
 			t.Errorf("%s: skipped %q, want %q", tt.name, why, tt.why)
 		}
+	}
+}
+
+// countingFS counts what is asked of a host.
+type countingFS struct {
+	hostfs.FS
+	stats int
+}
+
+func (c *countingFS) Stat(name string) (hostfs.FileInfo, error) {
+	c.stats++
+	return c.FS.Stat(name)
+}
+
+// Accounts of an image can name one home in any number of ways. It is looked at once, or a bounded number of times through links.
+func TestHomesAreBounded(t *testing.T) {
+	const accounts, perDir, limit = 2000, 50, 500
+	collect := func(home func(i int) string, setup func(*hostfs.MemFS)) (engine.Facts, int, int) {
+		m := hostfs.NewMemFS().AddDir("/h", 0o755, 0, 0).AddDir("/h/.bashrc.d", 0o755, 0, 0)
+		for i := range perDir {
+			m.AddFile(fmt.Sprintf("/h/.bashrc.d/%d", i), "", 0o644, 0, 0)
+		}
+		if setup != nil {
+			setup(m)
+		}
+		var passwd strings.Builder
+		for i := range accounts {
+			fmt.Fprintf(&passwd, "u%d:x:%d:%d::%s:/bin/sh\n", i, i, i, home(i))
+		}
+		m.AddFile("/etc/passwd", passwd.String(), 0o644, 0, 0)
+		fsys := &countingFS{FS: m}
+		f, err := homesCollector{maxFiles: limit}.Collect(context.Background(), hostfs.NewTestHost(fsys, nil, false))
+		if err != nil || len(f.Value.(*Homes).Accounts) != accounts {
+			t.Fatalf("err %v", err)
+		}
+		distinct := map[*HomeFile]bool{}
+		files := 0
+		for _, a := range f.Value.(*Homes).Accounts {
+			if !a.Exists {
+				t.Fatalf("%s is not there", a.Path)
+			}
+			if len(a.StartupFiles) > 0 && !distinct[&a.StartupFiles[0]] {
+				distinct[&a.StartupFiles[0]] = true
+				files += len(a.StartupFiles)
+			}
+		}
+		return f, files, fsys.stats
+	}
+
+	f, files, stats := collect(func(i int) string { return fmt.Sprintf("/h/%d/..", i) }, nil)
+	if !f.Complete || files != perDir+1 || stats > 200 {
+		t.Errorf("one home of many names: complete %v (%v), %d files, %d stats", f.Complete, f.Skipped, files, stats)
+	}
+
+	f, files, stats = collect(func(i int) string { return fmt.Sprintf("/l/%d", i) }, func(m *hostfs.MemFS) {
+		for i := range accounts {
+			m.AddSymlink(fmt.Sprintf("/l/%d", i), "/h")
+		}
+	})
+	if f.Complete || len(f.Skipped) != 1 || !strings.Contains(f.Skipped[0], "more than 500 startup files") || files != limit || stats > 10*accounts {
+		t.Errorf("links to one home: complete %v (%v), %d files, %d stats", f.Complete, f.Skipped, files, stats)
+	}
+
+	// Startup files that cannot be looked at count too, and what is said about them ends.
+	f, _, _ = collect(func(i int) string { return fmt.Sprintf("/b/%d", i) }, func(m *hostfs.MemFS) {
+		for i := range accounts {
+			dir := fmt.Sprintf("/b/%d", i)
+			m.AddDir(dir, 0o755, 0, 0).AddSymlink(dir+"/.bashrc", dir+"/.bashrc")
+		}
+	})
+	if f.Complete || len(f.Skipped) != maxHomeProblems+1 || !strings.HasPrefix(f.Skipped[maxHomeProblems], "more of the homes") {
+		t.Errorf("links to themselves: complete %v, %d problems", f.Complete, len(f.Skipped))
 	}
 }

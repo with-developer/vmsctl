@@ -629,6 +629,12 @@ func bindAddress(w string) bool {
 	return err == nil
 }
 
+// WideNetwork reports whether a network has every IPv4 or IPv6 address, or an eighth or more of them: 0.0.0.0/0, 0.0.0.0/1, 2000::/3.
+func WideNetwork(network string) bool {
+	address, _, _ := strings.Cut(network, "/")
+	return (address == "0" || net.ParseIP(address) != nil) && bindRangeOf(network) != 0
+}
+
 // bindRangeOf returns the ranges that a network has all of: those of 0/0, ::/0, 0.0.0.0/1 and the like. It has none when it is smaller.
 func bindRangeOf(network string) (r bindRange) {
 	address, size, _ := strings.Cut(network, "/")
