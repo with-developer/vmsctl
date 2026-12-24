@@ -63,14 +63,7 @@ func enable(m *hostfs.MemFS, unit, text string) {
 // The verdicts of two checks for the ways to start a server whose files are
 // fine. Each was reproduced on the distribution with systemd running.
 func TestSSHDStartVerdicts(t *testing.T) {
-	content, err := engine.Load(builtin.FS, profiles.FS)
-	if err != nil {
-		t.Fatal(err)
-	}
-	e, err := engine.New(content, All()...)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := builtinEngine(t)
 	const pass, fail, unsure = engine.StatusPass, engine.StatusFail, engine.StatusError
 	options := func(file, text string) func(*hostfs.MemFS) {
 		return func(m *hostfs.MemFS) { m.AddFile(file, text, 0o644, 0, 0) }
@@ -140,33 +133,47 @@ func TestSSHDStartVerdicts(t *testing.T) {
 				AddSymlink(unitDir+"sockets.target.wants/ssh.socket", "/lib/systemd/system/ssh.socket")
 		}, fail, pass, "/etc/default/ssh:1"},
 	}
-	var ids []string
-	for id := range content.Profiles {
-		ids = append(ids, id)
-	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
-			res, err := e.Scan(t.Context(), sshdHost(t, tc.distro, tc.change), engine.Options{Profiles: ids})
-			if err != nil {
-				t.Fatal(err)
-			}
-			want := map[string]engine.Status{"ssh.permit-root-login": tc.root, "ssh.password-authentication": tc.pw}
-			for _, c := range res.Checks {
-				if st, ok := want[c.Ref]; ok {
-					delete(want, c.Ref)
-					if c.Status != st {
-						t.Errorf("%s = %s, want %s (%s)", c.Ref, c.Status, st, c.Reason)
-					}
-					if c.Ref == "ssh.permit-root-login" && tc.source != "" && (len(c.Evidence) == 0 || c.Evidence[0].Source != tc.source) {
-						t.Errorf("evidence %+v, want the source %s", c.Evidence, tc.source)
-					}
+			got := scanChecks(t, e, sshdHost(t, tc.distro, tc.change))
+			for ref, want := range map[string]engine.Status{"ssh.permit-root-login": tc.root, "ssh.password-authentication": tc.pw} {
+				if c := got[ref]; c.Status != want {
+					t.Errorf("%s = %s, want %s (%s)", ref, c.Status, want, c.Reason)
 				}
 			}
-			if len(want) > 0 {
-				t.Errorf("not checked: %v", want)
+			if c := got["ssh.permit-root-login"]; tc.source != "" && (len(c.Evidence) == 0 || c.Evidence[0].Source != tc.source) {
+				t.Errorf("evidence %+v, want the source %s", c.Evidence, tc.source)
 			}
 		})
 	}
+}
+
+// builtinEngine scans with the built-in checks and all collectors.
+func builtinEngine(t *testing.T) *engine.Engine {
+	t.Helper()
+	content, err := engine.Load(builtin.FS, profiles.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := engine.New(content, All()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e
+}
+
+// scanChecks scans a host and returns the results of the checks by their id.
+func scanChecks(t *testing.T, e *engine.Engine, h *hostfs.Host) map[string]engine.CheckResult {
+	t.Helper()
+	res, err := e.Scan(t.Context(), h, engine.Options{Profiles: []string{"kisa-2026", "essentials"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	checks := map[string]engine.CheckResult{}
+	for _, c := range res.Checks {
+		checks[c.Ref] = c
+	}
+	return checks
 }
 
 // parseSSHD reads options as sshd gets them from a unit; "?" stands for a
