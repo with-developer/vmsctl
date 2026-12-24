@@ -44,7 +44,13 @@ type unitSettings struct {
 	accept    bool              // a socket's Accept=
 	activates string            // the unit a socket, timer or path unit names
 	ownTree   map[string]string // the lines that may give the service another /etc, by setting
-	problems  []string          // what could not be read
+	wants     []string          // the units that Wants= and Upholds= name
+	requires  []string          // the units that Requires= and BindsTo= name
+	after     []string          // the units that After= names
+	before    []string          // the units that Before= names
+	// conditions are the Condition*=, Assert*= and ExecCondition= lines, the empty ones that take back others too.
+	conditions []updateUnitLine
+	problems   []string // what could not be read
 	// vars are the variables looked up so far (unitFiles.variable).
 	vars map[string]unitVariable
 }
@@ -62,6 +68,7 @@ type unitCommand struct {
 	argv0   bool     // the first word is argv[0], not an argument (prefix @)
 	noEnv   bool     // variables are not filled in (prefix :)
 	shell   bool     // a shell runs it (prefix |)
+	mayFail bool     // the unit goes on when it fails (prefix -)
 	invalid bool     // systemd refuses the line
 	source  string
 }
@@ -91,6 +98,7 @@ type startCommand struct {
 	argv0   string // the name that the program is given
 	args    []commandArg
 	source  string
+	mayFail bool // see unitCommand
 	// problem says why the arguments are not known; "" when they are.
 	problem string
 }
@@ -283,7 +291,21 @@ func (u *unitFiles) parse(s *unitSettings, file string) {
 	}
 	for _, l := range unitLines(data) {
 		src := file + ":" + strconv.Itoa(l.line)
+		if l.section == "Unit" && (strings.HasPrefix(l.key, "Condition") || strings.HasPrefix(l.key, "Assert")) {
+			s.conditions = append(s.conditions, updateUnitLine{l.section + "." + l.key, l.value, src})
+		}
 		switch l.section + "." + l.key {
+		// An empty one of these does nothing: a dependency cannot be taken back.
+		case "Unit.Wants", "Unit.Upholds":
+			s.wants = append(s.wants, strings.Fields(l.value)...)
+		case "Unit.Requires", "Unit.BindsTo":
+			s.requires = append(s.requires, strings.Fields(l.value)...)
+		case "Unit.After":
+			s.after = append(s.after, strings.Fields(l.value)...)
+		case "Unit.Before":
+			s.before = append(s.before, strings.Fields(l.value)...)
+		case "Service.ExecCondition":
+			s.conditions = append(s.conditions, updateUnitLine{l.section + "." + l.key, l.value, src})
 		case "Service.ExecStart":
 			s.exec = addUnitCommands(s.exec, l.value, src)
 		case "Service.ExecStartPre":
@@ -419,7 +441,9 @@ func addUnitCommands(cmds []unitCommand, value, source string) []unitCommand {
 	prefixes:
 		for ; first != ""; first = first[1:] {
 			switch first[0] {
-			case '-', '+', '!':
+			case '-':
+				c.mayFail = true
+			case '+', '!':
 			case '@':
 				c.argv0 = true
 			case ':':
@@ -724,7 +748,7 @@ func (u *unitFiles) commands(name string) []startCommand {
 }
 
 func (u *unitFiles) startCommand(s *unitSettings, unit string, c unitCommand) startCommand {
-	out := startCommand{source: c.source}
+	out := startCommand{source: c.source, mayFail: c.mayFail}
 	if c.invalid {
 		out.program, out.problem = c.program, "systemd cannot read the command line"
 		return out

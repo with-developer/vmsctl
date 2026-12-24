@@ -2142,11 +2142,11 @@ root 계정에 로그인할 수 있는 비밀번호가 없음 — 심각도 중�
 
 감사 규칙이 점검 항목이 지정한 명령의 모든 사용을 기록함 — 심각도 중간, 식을 평가합니다.
 
-호스트가 부팅할 때 불러오는 감사 규칙(/etc/audit/rules.d/*.rules, 없으면 /etc/audit/audit.rules)에 매개변수 `path`의 프로그램에 대한 규칙이 STIG가 명령에 대해 정한 형태로 있는지 확인합니다. 형태는 `-a always,exit -F path=/usr/bin/chage -F perm=x -F auid>=1000 -F auid!=unset`(`-1`로 써도 됩니다)이고, 로그인한 사용자가 실행한 것이 기록되게 하려는 것입니다. 감시 규칙(`-w`)이나 `auid` 필터 두 개가 없는 규칙은 인정하지 않습니다. 실행 중인 커널이 아니라 파일을 읽습니다. 매개변수는 프로파일만 정합니다. 컨테이너 이미지에는 해당하지 않습니다.
+호스트가 부팅할 때 불러오는 감사 규칙에 매개변수 `path`의 프로그램에 대한 규칙이 STIG가 명령에 대해 정한 형태로 있는지 확인합니다. 형태는 `-a always,exit -F path=/usr/bin/chage -F perm=x -F auid>=1000 -F auid!=unset`(`-1`로 써도 됩니다)이고, 로그인한 사용자가 실행한 것이 기록되게 하려는 것입니다. 감시 규칙(`-w`)이나 `auid` 필터 두 개가 없는 규칙은 인정하지 않습니다. 규칙은 /etc/audit/rules.d/*.rules에서 읽습니다. auditd.service(또는 audit-rules.service)가 `augenrules --load`로 이 파일들을 합쳐 불러옵니다. /etc/audit/audit.rules에만 있는 규칙은 다음 부팅 때 없어지며, rules.d가 없거나 유닛이 `auditctl -R`을 실행할 때만 인정합니다. 규칙과 상관없이 아무것도 기록되지 않으면 실패입니다. auditd.service가 활성화되어 있지 않거나 마스크되었거나 없는 경우, 커널이 audit=0으로 실행 중인 경우, 규칙 파일에 `-e 0`이나 `-a task,never`가 있는 경우입니다. 유닛이 다른 방식으로 규칙을 불러오거나 바꾸면 결과는 ERROR입니다. `arch=b64` 규칙은 같은 내용의 `arch=b32` 규칙이 함께 있어야 인정합니다. 하나만 있으면 32비트나 64비트 프로그램 중 한쪽이 기록되지 않습니다. `arch`가 없는 규칙은 둘 다에 적용됩니다. 실행 중인 커널이 아니라 파일을 읽으므로, 부팅한 뒤 auditctl로 추가한 규칙은 보이지 않습니다. 매개변수는 프로파일만 정합니다. 컨테이너 이미지에는 해당하지 않습니다.
 
 **이유.** 감사하지 않는 권한 있는 프로그램은 누가 실행했는지 기록 없이 실행할 수 있습니다.
 
-**조치 방법.** /etc/audit/rules.d의 파일에 그 프로그램의 규칙을 추가하고(예: `-a always,exit -F path=/usr/bin/chage -F perm=x -F auid>=1000 -F auid!=unset -k privileged-chage`) `augenrules --load`로 불러오세요.
+**조치 방법.** /etc/audit/rules.d의 파일에 그 프로그램의 규칙을 추가하고(예: `-a always,exit -F path=/usr/bin/chage -F perm=x -F auid>=1000 -F auid!=unset -k privileged-chage`) `augenrules --load`로 불러오세요. auditd가 시작하지 않는다면 `systemctl unmask auditd`와 `systemctl enable --now auditd`를 실행하세요. `-e 0`과 `-a task,never`는 지우세요.
 
 **매개변수** (설명은 영어).
 
@@ -2156,11 +2156,11 @@ root 계정에 로그인할 수 있는 비밀번호가 없음 — 심각도 중�
 
 감사 규칙이 점검 항목이 지정한 경로를 감시함 — 심각도 중간, 식을 평가합니다.
 
-호스트가 부팅할 때 불러오는 감사 규칙(/etc/audit/rules.d/*.rules, 없으면 /etc/audit/audit.rules)이 매개변수 `path`의 경로를 `perms`의 권한(r, w, a, x 순서, 예: `wa`나 `x`)으로 감사하는지 확인합니다. 감시 규칙(`-w /etc/passwd -p wa`)이나 `path=`와 `perm=`이 있는 always,exit 규칙이면 되고, 사용자는 가리지 않습니다. 어느 경로와 권한인지는 이 점검을 쓰는 프로파일이 정합니다. 실행 중인 커널이 아니라 파일을 읽으므로, 부팅한 뒤 auditctl로 추가한 규칙은 보이지 않습니다. 사용자나 종료 코드 같은 다른 필터로 범위가 좁아진 규칙과 `never` 규칙이 있는 경로는 인정하지 않고, `dir=` 규칙은 그 디렉터리에만 해당하므로 규칙에 적은 경로 그대로 지정해야 합니다. 매개변수는 프로파일만 정합니다. 컨테이너 이미지에는 해당하지 않습니다.
+호스트가 부팅할 때 불러오는 감사 규칙이 매개변수 `path`의 경로를 `perms`의 권한(r, w, a, x 순서, 예: `wa`나 `x`)으로 감사하는지 확인합니다. 감시 규칙(`-w /etc/passwd -p wa`)이나 `path=`와 `perm=`이 있는 always,exit 규칙이면 되고, 사용자는 가리지 않습니다. 어느 경로와 권한인지는 이 점검을 쓰는 프로파일이 정합니다. 규칙은 /etc/audit/rules.d/*.rules에서 읽습니다. auditd.service(또는 audit-rules.service)가 `augenrules --load`로 이 파일들을 합쳐 불러옵니다. /etc/audit/audit.rules에만 있는 규칙은 다음 부팅 때 없어지며, rules.d가 없거나 유닛이 `auditctl -R`을 실행할 때만 인정합니다. 규칙과 상관없이 아무것도 기록되지 않으면 실패입니다. auditd.service가 활성화되어 있지 않거나 마스크되었거나 없는 경우, 커널이 audit=0으로 실행 중인 경우, 규칙 파일에 `-e 0`이나 `-a task,never`가 있는 경우입니다. 유닛이 다른 방식으로 규칙을 불러오거나 바꾸면 결과는 ERROR입니다. `arch=b64` 규칙은 같은 내용의 `arch=b32` 규칙이 함께 있어야 인정합니다. 하나만 있으면 32비트나 64비트 프로그램 중 한쪽이 기록되지 않습니다. `arch`가 없는 규칙은 둘 다에 적용됩니다. 실행 중인 커널이 아니라 파일을 읽으므로, 부팅한 뒤 auditctl로 추가한 규칙은 보이지 않습니다. 사용자나 종료 코드 같은 다른 필터로 범위가 좁아진 규칙과 `never` 규칙이 있는 경로는 인정하지 않고, `dir=` 규칙은 그 디렉터리에만 해당하므로 규칙에 적은 경로 그대로 지정해야 합니다. 매개변수는 프로파일만 정합니다. 컨테이너 이미지에는 해당하지 않습니다.
 
 **이유.** 보안 파일을 누가 바꿨는지, 권한 있는 프로그램을 누가 실행했는지 기록이 없으면 사고를 조사하거나 책임을 가릴 수 없습니다.
 
-**조치 방법.** /etc/audit/rules.d의 파일에 그 경로의 규칙을 추가하고(예: `-w /etc/passwd -p wa -k usergroup_modification`) `augenrules --load`로 불러오세요.
+**조치 방법.** /etc/audit/rules.d의 파일에 그 경로의 규칙을 추가하고(예: `-w /etc/passwd -p wa -k usergroup_modification`) `augenrules --load`로 불러오세요. auditd가 시작하지 않는다면 `systemctl unmask auditd`와 `systemctl enable --now auditd`를 실행하세요. `-e 0`과 `-a task,never`는 지우세요.
 
 **매개변수** (설명은 영어).
 
