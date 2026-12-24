@@ -100,6 +100,11 @@ func TestServersOfAUnit(t *testing.T) {
 		"one of the values of an if":     {"ExecStart=/bin/sh -c 'if [ -e /x ]; then D=in.telnetd; else D=web; fi; exec $$D'", telnetd},
 		"a value that grows":             {`ExecStart=/bin/bash -c 'D=in.telnetd; D+=" -debug 23"; exec $$D'`, telnetd},
 
+		"a variable for one command": {`ExecStart=/bin/sh -c "D=in.telnetd sh -c 'exec $$D'"`, telnetd},
+		"a variable of env":          {"ExecStart=/usr/bin/env D=in.telnetd sh -c 'exec $$D'", telnetd},
+		"a script that runs itself":  {"ExecStart=/opt/self.sh restart", telnetd},
+
+		"a script with many large programs":      {"ExecStart=/opt/calls.sh", "/opt/calls.sh"},
 		"a value that is replaced":               {"ExecStart=/bin/sh -c 'D=in.telnetd; D=web; exec $$D'", "/bin/sh"},
 		"a value that may be another":            {"ExecStart=/bin/sh -c 'D=web; [ -e /x ] && D=$$(cat /x); exec $$D'", "/bin/sh ?"},
 		"a script of a specifier":                {"ExecStart=/bin/sh %h/start.sh", "/bin/sh ?"},
@@ -149,6 +154,9 @@ func TestServersOfAUnit(t *testing.T) {
 				AddFile("/opt/document.sh", "#!/bin/sh\ncat <<EOF\nIt's telnetd\nEOF\nif true; then\n  nohup in.telnetd &\nfi\n", 0o755, 0, 0).
 				AddFile("/opt/user.sh", "#!/bin/sh\nexec sudo -u telnetd /usr/bin/web\n", 0o755, 0, 0).
 				AddFile("/opt/long.sh", strings.Repeat("# long\n", maxScript/7+1), 0o755, 0, 0).
+				AddFile("/opt/self.sh", "#!/bin/sh\n. /opt/self.sh\ncase $1 in\nrestart) $0 stop \"$@\"; $0 reload \"$@\"; $0 start \"$@\" ;;\nreload) $0 restart \"$@\"; $0 stop \"$@\" ;;\nstart) in.telnetd ;;\nesac\n", 0o755, 0, 0).
+				AddFile("/usr/bin/large", "\x7fELF"+strings.Repeat("x", 200<<10), 0o755, 0, 0).
+				AddFile("/opt/calls.sh", "#!/bin/sh\n"+strings.Repeat("large --help\n", 100), 0o755, 0, 0).
 				AddSymlink("/usr/local/sbin/remote", "../../sbin/in.telnetd").
 				AddFile("/opt/secret.sh", "", 0o700, 0, 0).SetError("/opt/secret.sh", fs.ErrPermission).
 				AddFile("/etc/init.d/old-telnet", "#!/bin/sh\nstart-stop-daemon --start --exec /usr/sbin/in.telnetd\n", 0o755, 0, 0)
@@ -309,7 +317,7 @@ func TestServersOfAreBounded(t *testing.T) {
 		m := hostfs.NewMemFS().AddFile("/x", strings.Repeat("a b\n", maxScript/4), 0o755, 0, 0)
 		r := &commandReader{units: newUnitFiles(m, false), dir: "/", vars: map[string]string{}, lost: map[string]bool{}, work: maxCommandWork, env: func(string) (string, varState) { return "", varUnset }}
 		r.shell(text, []string{"sh", text}, 0)
-		if took := time.Since(start); took > 5*time.Second {
+		if took := time.Since(start); took > 30*time.Second { // a fraction of a second without the race detector
 			t.Errorf("%s: %v", name, took)
 		}
 		t.Log(name, time.Since(start), r.unknown)

@@ -109,12 +109,14 @@ type unitFiles struct {
 	dropins map[string][]string
 	loaded  map[string]*unitSettings
 	manager *unitSettings // see managerSettings
+	// noScripts are the programs that were read and are no scripts of a shell.
+	noScripts map[string]bool
 }
 
 func newUnitFiles(fsys hostfs.FS, live bool) *unitFiles {
 	return &unitFiles{
 		fsys: fsys, live: live, files: map[string]string{}, aliasOf: map[string]string{},
-		dropins: map[string][]string{}, loaded: map[string]*unitSettings{},
+		dropins: map[string][]string{}, loaded: map[string]*unitSettings{}, noScripts: map[string]bool{},
 	}
 }
 

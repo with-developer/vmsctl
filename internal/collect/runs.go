@@ -2,6 +2,8 @@ package collect
 
 import (
 	"cmp"
+	"fmt"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -21,7 +23,7 @@ import (
 
 const (
 	// maxCommandWork bounds the work on one command line, in bytes read.
-	maxCommandWork = 8 << 20
+	maxCommandWork = 2 << 20
 	// maxCommandDepth is how many programs may run each other.
 	maxCommandDepth = 32
 )
@@ -115,6 +117,10 @@ type commandReader struct {
 	// dir is the working directory, "" when it is not known.
 	dir  string
 	work int
+	// reading are the files that are being read, which can run themselves again,
+	// and seen the scripts that were read, with what they were run with.
+	reading []string
+	seen    map[string]bool
 
 	// servers are the servers it runs, with their paths. unknown is true when
 	// it runs a program that is not known.
@@ -298,6 +304,7 @@ func (r *commandReader) linked(program string) string {
 
 // runNamed follows the program that the arguments of a runner name.
 func (r *commandReader) runNamed(name string, of runner, args []string, depth int) {
+	var sets []string
 	i := 0
 	for ; i < len(args); i++ {
 		a := args[i]
@@ -322,6 +329,7 @@ func (r *commandReader) runNamed(name string, of runner, args []string, depth in
 			}
 			continue
 		case name == "env" && shellSets.MatchString(a):
+			sets = append(sets, a)
 			continue
 		}
 		break
@@ -331,7 +339,7 @@ func (r *commandReader) runNamed(name string, of runner, args []string, depth in
 			r.shell(args[i+1], nil, depth+1)
 			return
 		}
-		r.run(args[i:], depth+1)
+		r.with(sets, func() { r.run(args[i:], depth+1) })
 	}
 	r.mentions(args) // also behind an option that is not known here
 }
@@ -384,11 +392,25 @@ func (r *commandReader) file(name string) (string, bool) {
 // something that is not known is not told: only what it names. shell is true for
 // the file that a shell is told to run.
 func (r *commandReader) script(file string, args []string, shell bool, depth int) {
+	key := ""
+	if slices.Contains(r.reading, file) {
+		// "$0 stop" in a script: what matters is the first argument, and the others can grow.
+		key = fmt.Sprint(file, args[:min(1, len(args))])
+	} else {
+		key = fmt.Sprint(file, args, r.dir, r.vars, r.lost)
+	}
+	if !r.spend(len(key), depth) || r.seen[key] {
+		return
+	}
 	text, ok := r.scriptText(file, shell)
 	if !ok {
 		return
 	}
-	of := &commandReader{units: r.units, vars: map[string]string{}, lost: map[string]bool{}, dir: r.dir, work: r.work, servers: r.servers}
+	if r.seen == nil {
+		r.seen = map[string]bool{}
+	}
+	r.seen[key] = true
+	of := &commandReader{units: r.units, vars: map[string]string{}, lost: map[string]bool{}, dir: r.dir, work: r.work, servers: r.servers, seen: r.seen, reading: append(slices.Clip(r.reading), file)}
 	of.env = func(name string) (string, varState) {
 		if v, ok := r.vars[name]; ok {
 			return v, varSet
@@ -412,12 +434,13 @@ func (r *commandReader) scriptText(file string, shell bool) (string, bool) {
 	}
 	fi, err := r.units.fsys.Stat(file)
 	switch {
-	case err != nil || !fi.IsRegular():
+	case err != nil:
+		r.unknown = r.unknown || shell && !hostfs.IsMissing(err)
+		return "", false
+	case !fi.IsRegular() || !shell && r.units.noScripts[file]:
 		return "", false
 	case fi.Size > maxScript:
 		r.unknown = r.unknown || shell // or else it is no script
-		return "", false
-	case !r.spend(int(fi.Size), 0):
 		return "", false
 	}
 	data, err := r.units.fsys.ReadFile(file)
@@ -425,11 +448,21 @@ func (r *commandReader) scriptText(file string, shell bool) (string, bool) {
 		r.unknown = r.unknown || shell
 		return "", false
 	}
-	first, _, _ := strings.Cut(string(data), "\n")
-	if !shell && (!strings.HasPrefix(first, "#!") || !slices.ContainsFunc(strings.FieldsFunc(first, func(c rune) bool { return strings.ContainsRune("#!/ \t\r", c) }), func(w string) bool { return slices.Contains(shells, w) })) {
+	if !shell && !isShellScript(string(data)) {
+		r.units.noScripts[file] = true // to read each program once only
+		return "", false
+	}
+	if !r.spend(len(data), 0) {
 		return "", false
 	}
 	return string(data), true
+}
+
+// isShellScript reports whether the first line of a file names a shell.
+func isShellScript(text string) bool {
+	first, _, _ := strings.Cut(text, "\n")
+	words := strings.FieldsFunc(first, func(c rune) bool { return strings.ContainsRune("#!/ \t\r", c) })
+	return strings.HasPrefix(first, "#!") && slices.ContainsFunc(words, func(w string) bool { return slices.Contains(shells, w) })
 }
 
 // read looks for servers in the text of a script: as a shell reads it, and line
@@ -838,8 +871,21 @@ func (r *commandReader) simple(words []string, depth int) {
 	case "eval":
 		r.shell(strings.Join(words[1:], " "), r.params, depth+1)
 	default:
-		r.run(words, depth+1)
+		r.with(set, func() { r.run(words, depth+1) })
 	}
+}
+
+// with calls f with the variables that are set for one command only.
+func (r *commandReader) with(sets []string, f func()) {
+	if len(sets) > 0 {
+		defer func(vars map[string]string, lost map[string]bool) { r.vars, r.lost = vars, lost }(maps.Clone(r.vars), maps.Clone(r.lost))
+	}
+	for _, w := range sets {
+		if m := shellSets.FindStringSubmatch(w); m != nil && r.spend(len(r.vars), 0) {
+			r.set(m[1], m[2])
+		}
+	}
+	f()
 }
 
 // setParams follows "set": what comes after the options is $1 and so on.
@@ -868,6 +914,11 @@ func (r *commandReader) source(args []string, depth int) {
 	}
 	before := r.sourced
 	r.sourced = true
+	if slices.Contains(r.reading, args[0]) {
+		return
+	}
+	r.reading = append(r.reading, args[0])
+	defer func() { r.reading = r.reading[:len(r.reading)-1] }()
 	text, ok := r.scriptText(args[0], true)
 	if !ok {
 		return
