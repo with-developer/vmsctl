@@ -2,6 +2,7 @@ package collect
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -76,6 +77,10 @@ func TestNFSExports(t *testing.T) {
 			{Path: "/a", Client: "h1", Writable: true, NoRootSquash: true}, {Path: "/a", Client: "h2"}}},
 		{"octal codes in a client", "/a \\052(rw\\054no_root_squash)\n", []NFSExport{
 			{Path: "/a", Client: "*", Everyone: true, Writable: true, NoRootSquash: true}}},
+		{"root squashed to root", "/a h1(rw,anonuid=0) h2(rw,anonuid=1000) h3(all_squash,anonuid=00)\n", []NFSExport{
+			{Path: "/a", Client: "h1", Writable: true, AnonRoot: true}, {Path: "/a", Client: "h2", Writable: true}, {Path: "/a", Client: "h3", AnonRoot: true}}},
+		{"the last anonuid", "/a -anonuid=0 h1 h2(anonuid=65534)\n/b h1(anonuid=65534,anonuid=4294967296) h2(anongid=0)\n", []NFSExport{
+			{Path: "/a", Client: "h1", AnonRoot: true}, {Path: "/a", Client: "h2"}, {Path: "/b", Client: "h1", AnonRoot: true}, {Path: "/b", Client: "h2"}}},
 		{"a file of Windows lines", "/a h(rw)\r\n/b h(ro)\r\n", []NFSExport{{Path: "/a", Client: "h", Writable: true}, {Path: "/b", Client: "h"}}},
 	}
 	for _, tt := range tests {
@@ -98,10 +103,11 @@ func TestNFSExports(t *testing.T) {
 // has what it wrote to /var/lib/nfs/etab on real distributions (capture.sh).
 func TestNFSExportsAsExportfs(t *testing.T) {
 	unescape := strings.NewReplacer(`\n`, "\n", `\r`, "\r", `\t`, "\t", `\\`, `\`)
-	stops := regexp.MustCompile(`syntax error|unknown keyword|unknown flavor`)
+	stops := regexp.MustCompile(`syntax error|unknown keyword|unknown flavor|bad anonuid`)
 	// An etab entry lists the flags of each security flavor after its sec=.
 	root := regexp.MustCompile(`,sec=[^=]*,no_root_squash,no_all_squash`)
 	writable := regexp.MustCompile(`,sec=[^=]*,rw,`)
+	anonRoot := regexp.MustCompile(`,anonuid=0,`)
 	captured, err := os.ReadFile(filepath.Join("testdata", "nfs-exports", "exportfs.txt"))
 	if err != nil {
 		t.Fatal(err)
@@ -141,7 +147,7 @@ func TestNFSExportsAsExportfs(t *testing.T) {
 					key = strings.TrimPrefix(key, "/") // exportfs has made a relative path absolute
 					e, ok = got[key]
 				}
-				if !ok || e.NoRootSquash != root.MatchString(opts) || e.Writable != writable.MatchString(opts) {
+				if !ok || e.NoRootSquash != root.MatchString(opts) || e.Writable != writable.MatchString(opts) || e.AnonRoot != anonRoot.MatchString(opts) {
 					t.Errorf("%+v, want %s", e, entry)
 				}
 				delete(got, key)
@@ -191,6 +197,12 @@ func TestNFSExportsProblems(t *testing.T) {
 		{"an empty option", "/a h(rw,,sync)\n", ":1: an option", 1},
 		{"a value where none is taken", "/a h(sync=1)\n", ":1: an option", 1},
 		{"no value where one is taken", "/a h(fsid)\n", ":1: an option", 1},
+		{"an anonuid that is a name", "/a h(anonuid=root)\n/b *(rw)\n", ":1: an anonuid", 0},
+		{"an anonuid that is a hexadecimal number", "/a h1(ro) h2(anonuid=0x0)\n", ":1: an anonuid", 1},
+		{"an anonuid without a value", "/a h(anonuid=)\n", ":1: an anonuid", 0},
+		{"an anonuid among the options of a line", "/a -anonuid=x h\n", ":1: an anonuid", 0},
+		{"a very long anonuid that is not a number", "/a h(anonuid=99999999999999999999x)\n", ":1: an anonuid", 0},
+		{"a very long negative anonuid that is not a number", "/a h(anonuid=-99999999999999999999x)\n", ":1: an anonuid", 0},
 		{"a flavor that is not known", "/a h(sec=krb4)\n", ":1: an option", 1},
 		{"options that are not known, once for a line", "/a -x h(y) *(rw,sec=z:sys,no_root_squash)\n", ":1: an option", 2},
 		{"a space in the options", "/a h(rw, no_root_squash)\n", ":1: a client", 0},
@@ -249,9 +261,44 @@ func TestNFSExportsDirectoryAndProblems(t *testing.T) {
 	if f, err := (nfsCollector{}).Collect(context.Background(), hostfs.NewTestHost(noDir, nil, false)); err != nil || f.Complete {
 		t.Errorf("complete %v, err %v", f.Complete, err)
 	}
-	bad := exportsConf("/a h(ro)\n").SetError(nfsExports, fsErrPermission)
-	if _, err := (nfsCollector{}).Collect(context.Background(), hostfs.NewTestHost(bad, nil, false)); err == nil || !strings.Contains(err.Error(), "run vmsctl as root") {
-		t.Errorf("err = %v", err)
+}
+
+// A file that cannot be read leaves the list partial: what the other files export still counts, and can fail the check.
+func TestNFSUnreadableFile(t *testing.T) {
+	extra := nfsExportsDir + "/extra.exports"
+	for _, tt := range []struct {
+		name    string
+		m       *hostfs.MemFS
+		problem string
+		exports []string
+	}{
+		{"/etc/exports", exportsConf("/a h(ro)\n").SetError(nfsExports, fsErrPermission), nfsExports + " cannot be read (run vmsctl as root)", nil},
+		{"/etc/exports, with another file", exportsConf("/a h(ro)\n").AddFile(extra, "/b *(rw)\n", 0o644, 0, 0).SetError(nfsExports, fsErrPermission), nfsExports + " cannot be read", []string{"/b"}},
+		{"a file of exports.d", exportsConf("/a *(ro)\n").AddFile(extra, "/b h(rw)\n", 0o644, 0, 0).AddFile(nfsExportsDir+"/x.exports", "/c h\n", 0o644, 0, 0).SetError(extra, fsErrPermission), extra + " cannot be read", []string{"/a", "/c"}},
+		{"an error of another kind", exportsConf("/a *(ro)\n").AddFile(extra, "", 0o644, 0, 0).SetError(extra, errors.New("input/output error")), extra, []string{"/a"}},
+		{"a link to a file that cannot be looked at", exportsConf("/a *(ro)\n").AddSymlink(extra, "/srv/private/x").AddFile("/srv/private/x", "/b *(rw)\n", 0o644, 0, 0).SetError("/srv/private/x", fsErrPermission), extra + " cannot be read (run vmsctl as root)", []string{"/a"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f, err := nfsCollector{}.Collect(context.Background(), hostfs.NewTestHost(tt.m, nil, false))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !f.Complete || !slices.Equal(f.Partial, []string{"exports"}) || len(f.Skipped) != 1 || !strings.Contains(f.Skipped[0], tt.problem) {
+				t.Errorf("complete %v, partial %v, skipped %q", f.Complete, f.Partial, f.Skipped)
+			}
+			n := f.Value.(*NFS)
+			var paths []string
+			for _, e := range n.Exports {
+				paths = append(paths, e.Path)
+			}
+			if !n.Present || !slices.Equal(paths, tt.exports) {
+				t.Errorf("present %v, exports %v, want %v", n.Present, paths, tt.exports)
+			}
+		})
+	}
+	// A link that leads nowhere is no file.
+	if n, complete := collectNFS(t, exportsConf("/a h\n").AddSymlink(extra, "/nowhere")); !complete || len(n.Exports) != 1 {
+		t.Errorf("%+v complete %v", n, complete)
 	}
 }
 

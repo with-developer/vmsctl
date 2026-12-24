@@ -253,6 +253,7 @@ in them.
 | `nfs.exports[].client` | string | Client is the host, network, netgroup or wildcard the entry is for; "*" when the line names none (an export with only options is open to everyone). |
 | `nfs.exports[].everyone` | bool | Everyone is true when the client does not limit the hosts: "*", a name pattern without a letter or digit outside its wildcards (?*, *.*), a network with an IPv4 prefix under 8 or an IPv6 prefix under 7, or gss/krb5 (any host with a Kerberos ticket). Who is in a netgroup is not looked up. |
 | `nfs.exports[].no_root_squash` | bool | NoRootSquash is true when the entry lets a remote root act as root, with one of its security flavors (sec=) at least. The options of the line that start with a dash (-no_root_squash) count, and the last of two opposite options does. |
+| `nfs.exports[].anon_root` | bool | AnonRoot is true when anonuid is 0: the user that a squashed root (or, with all_squash, everyone) is mapped to is root, so the squash takes nothing away. The value counts as exportfs keeps it: 00 and 4294967296 are 0 too. |
 | `nfs.exports[].writable` | bool | Writable is true for rw, with one of the security flavors at least; the default is read-only. |
 | `nfs.exports[].where` | string |  |
 

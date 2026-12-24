@@ -48,3 +48,20 @@
 /srv 10.0.0.1(ro) 10.0.0.1(rw,no_root_squash)\n/srv 10.0.0.1(rw)\n
 srv 10.0.0.1(rw)\n
 /srv 10.0.0.1(rw,async,fsid=0,crossmnt,no_subtree_check,insecure,no_wdelay,anonuid=1000,anongid=1000,mp,refer=/a@10.0.0.9,no_acl)\n
+/srv 10.0.0.1(rw,anonuid=0)\n
+/srv 10.0.0.1(rw,anonuid=00) 10.0.0.2(rw,anonuid=+0) 10.0.0.3(rw,anonuid=-0)\n
+/srv 10.0.0.1(rw,anonuid=4294967296) 10.0.0.2(rw,anonuid=-4294967296) 10.0.0.3(rw,anonuid=8589934592)\n
+/srv 10.0.0.1(rw,anonuid=4294967295) 10.0.0.2(rw,anonuid=-1) 10.0.0.3(rw,anonuid=99999999999999999999)\n
+/srv 10.0.0.1(rw,anonuid=-99999999999999999999) 10.0.0.2(rw)\n
+/srv 10.0.0.1(rw,anonuid=0x0) 10.0.0.2(rw)\n
+/srv 10.0.0.1(rw,anonuid=) 10.0.0.2(rw)\n
+/srv 10.0.0.1(rw,anonuid=root) 10.0.0.2(rw)\n
+/srv 10.0.0.1(rw,anonuid= 0) 10.0.0.2(rw)\n
+/srv "10.0.0.1(rw,anonuid= 0)" 10.0.0.2(rw)\n
+/srv "10.0.0.1(rw,anonuid=0 )" 10.0.0.2(rw)\n
+/srv 10.0.0.1(rw,anonuid=0,anonuid=65534) 10.0.0.2(anonuid=65534,anonuid=0)\n
+/srv -anonuid=0 10.0.0.1(rw) 10.0.0.2(rw,anonuid=1000)\n
+/srv 10.0.0.1(rw,all_squash,anonuid=0)\n
+/srv 10.0.0.1(rw,no_root_squash,anonuid=0)\n
+/srv 10.0.0.1(rw,sec=sys,anonuid=0,sec=krb5,ro)\n
+/srv 10.0.0.1(rw,anongid=0)\n
