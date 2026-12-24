@@ -876,13 +876,13 @@ type contents struct {
 
 // addContents says where the contents of a regular file are, or keeps them (ADR 0027).
 func addContents(tr *tar.Reader, hdr *tar.Header, b *hostfs.ImageBuilder, st *state, at contents, e *hostfs.ImageEntry) error {
-	sparse := isSparse(hdr)
+	sparse, often := isSparse(hdr), hostfs.ImageReadOften(e.Path, hdr.Size)
 	switch {
-	case sparse && hdr.Size > hostfs.ImageKeepSize, hdr.Size > maxContents:
+	case sparse && hdr.Size > hostfs.ImageKeepSize && !often, hdr.Size > maxContents: // often, at that size: a package database
 		return nil // reads as too large
 	case sparse && !b.Fits(hdr.Size):
 		return fmt.Errorf("more than %d MiB of contents of sparse files: %w", hostfs.MaxImageContent>>20, hostfs.ErrImageLimit)
-	case sparse, hdr.Size == 0, at.packed && hostfs.ImageReadOften(e.Path, hdr.Size) && b.Fits(hdr.Size):
+	case sparse, hdr.Size == 0, at.packed && often && b.Fits(hdr.Size):
 		e.Keep, e.Data = true, make([]byte, hdr.Size)
 		_, err := io.ReadFull(tr, e.Data)
 		return err

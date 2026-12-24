@@ -91,7 +91,8 @@ checks for absent files pass.
   changed or cannot be read any more, the scan ends with an error and gives no result.
 - A file is read up to 16 MiB, as on a host, and the package databases (`/var/lib/dpkg/status`, the rpm database,
   `/lib/apk/db/installed`) further. A larger file fails as "too large", never as "absent", so a check that needs it reports
-  `ERROR` or `MANUAL` instead of passing. The same goes for a sparse file over 1 MiB.
+  `ERROR` or `MANUAL` instead of passing. The same goes for any other file over 1 MiB that the
+  layer holds as a sparse file.
 
 ## Sending the result to a fleet server
 

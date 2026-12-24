@@ -260,7 +260,8 @@ func sparseTar(t testing.TB, name, data string, size int64) []byte {
 func TestSparseFiles(t *testing.T) {
 	small := sparseTar(t, "opt/sparse", "head", 2000)
 	big := sparseTar(t, "opt/big", "head", 5<<30)
-	for name, p := range forms(t, small, big) {
+	db := sparseTar(t, "var/lib/rpm/rpmdb.sqlite", "head", 3<<20)
+	for name, p := range forms(t, small, big, db) {
 		t.Run(name, func(t *testing.T) {
 			img, err := Load(context.Background(), p)
 			if err != nil {
@@ -269,6 +270,9 @@ func TestSparseFiles(t *testing.T) {
 			defer img.FS.Close()
 			if got := read(t, img, "/opt/sparse"); got != "head"+strings.Repeat("\x00", 1996) {
 				t.Errorf("the small file is %d bytes: %.10q", len(got), got)
+			}
+			if got, err := hostfs.ReadLargeFile(img.FS, "/var/lib/rpm/rpmdb.sqlite", 4<<20); err != nil || len(got) != 3<<20 || string(got[:5]) != "head\x00" {
+				t.Errorf("a package database: %d bytes, %v", len(got), err)
 			}
 			if got := read(t, img, "/opt/after"); got != "after" {
 				t.Errorf("the file after it: %q", got)

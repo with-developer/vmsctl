@@ -45,7 +45,7 @@ Option 4, with the list of option 1 only as a cache.
   a result: some collectors take an unreadable file for one that says nothing.
 - A file can be read up to what the reader accepts (16 MiB; more for a package database), as on a host, and not up to 1 MiB.
 - Sparse files (PAX `GNU.sparse.*`) have contents that are not in the layer as such. They stay as they were: kept in memory up
-  to 1 MiB, larger ones read as "too large", and more of them than fit refuses the image.
+  to 1 MiB (a package database: whatever its size), larger ones read as "too large", and more of them than fit refuses the image.
 
 Limits for hostile images: those of ADR 0011 on files, entries, names and 16 GiB unpacked stay. The 512 MiB of contents
 in memory become 64 MiB, and passing them no longer refuses the image. New: at most 64 GiB are unpacked again over a
