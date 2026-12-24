@@ -38,10 +38,22 @@ type Sysctl struct {
 	// InterfacesSendingRedirects are the same for sending: send_redirects of "all" or of the interface is on. The kernel
 	// sends redirects only while it forwards, which this does not look at.
 	InterfacesSendingRedirects []string `json:"interfaces_sending_redirects"`
+	// InterfacesWithoutRPFilter are the network interfaces that do not filter by the reverse path, each as "eth0 (where the
+	// value is from)": rp_filter of "all" and of the interface are both 0, since the kernel takes the higher one. "default"
+	// is in the list for the interfaces that are added later, which start with its value. The loopback interface is left out.
+	// From the files they are the interfaces that a line names, and "default" (the kernel's default when no line sets it).
+	// Where only "default" or a wildcard turns it on, an empty list is not determined: an interface that had an
+	// address before the files were applied keeps its value, and not every tool applies wildcards.
+	InterfacesWithoutRPFilter []string `json:"interfaces_without_rp_filter"`
+	// InterfacesNotLoggingMartians are the same for log_martians: it is 0 for both "all" and the interface.
+	InterfacesNotLoggingMartians []string `json:"interfaces_not_logging_martians"`
+	// InterfacesAcceptingSourceRoutes are the same for accept_source_route: it is on for both "all" and the interface, as the
+	// kernel needs both.
+	InterfacesAcceptingSourceRoutes []string `json:"interfaces_accepting_source_routes"`
 }
 
 // sysctlKeys are the only parameters the collector reads, with those of the interfaces the kernel lists
-// (liveRedirects): no path of /proc/sys is chosen by a rule or by what a configuration says.
+// (liveInterfaces): no path of /proc/sys is chosen by a rule or by what a configuration says.
 var sysctlKeys = []string{
 	"fs.protected_hardlinks",
 	"fs.protected_symlinks",
@@ -56,7 +68,9 @@ var sysctlKeys = []string{
 	"net.ipv4.conf.all.rp_filter",
 	"net.ipv4.conf.all.send_redirects",
 	"net.ipv4.conf.default.accept_redirects",
+	"net.ipv4.conf.default.accept_source_route",
 	"net.ipv4.conf.default.log_martians",
+	"net.ipv4.conf.default.rp_filter",
 	"net.ipv4.conf.default.send_redirects",
 	"net.ipv4.icmp_echo_ignore_broadcasts",
 	"net.ipv4.tcp_syncookies",
@@ -84,8 +98,9 @@ type sysctlCollector struct{}
 func (sysctlCollector) Name() string { return "sysctl" }
 
 // Version 2 leaves unknown what hidden files change (#492), 3 what only a wildcard sets (#501), and 4 what /etc/sysctl.conf
-// changes where systemd-sysctl does not read it last (#511). Version 5 adds the interfaces that accept or send redirects.
-func (sysctlCollector) Version() int          { return 5 }
+// changes where systemd-sysctl does not read it last (#511). Version 5 adds the interfaces that accept or send redirects,
+// 6 the ones that rp_filter, log_martians and accept_source_route leave open (#594).
+func (sysctlCollector) Version() int          { return 6 }
 func (sysctlCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (sysctlCollector) Type() reflect.Type    { return reflect.TypeFor[Sysctl]() }
 
@@ -109,7 +124,7 @@ func (sysctlCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fact
 				skipped = append(skipped, fmt.Sprintf("%s: %v", file, err))
 			}
 		}
-		partial, why := s.liveRedirects(ctx, h.FS)
+		partial, why := s.liveInterfaces(ctx, h.FS)
 		return engine.Facts{Value: s, Complete: len(skipped) == 0, Partial: partial, Skipped: append(skipped, why...)}, nil
 	}
 
@@ -166,20 +181,23 @@ func (sysctlCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fact
 	notKnown := func(key string) {
 		field := "params." + key
 		if _, param, ok := interfaceOfKey(key); ok {
-			field = sysctlRedirectFields[param]
+			field = interfaceFields[param]
 		}
 		if !slices.Contains(f.Unknown, field) {
 			f.Unknown = append(f.Unknown, field)
 		}
 	}
-	doubt := func(key string, d sysctlDoubt) {
+	note := func(key string, d sysctlDoubt) {
 		if inDoubt[d] == nil {
 			doubts = append(doubts, d)
 		}
 		inDoubt[d] = append(inDoubt[d], key)
+	}
+	doubt := func(key string, d sysctlDoubt) {
+		note(key, d)
 		notKnown(key)
 	}
-	for _, key := range append(slices.Clone(sysctlKeys), interfaceKeys(procps, systemd, withConf)...) {
+	for _, key := range append(slices.Clone(sysctlKeys), redirectKeys(procps, systemd, withConf)...) {
 		a, b, c := procps[key], systemd[key], withConf[key]
 		iface, param, ofInterface := interfaceOfKey(key)
 		switch {
@@ -206,13 +224,32 @@ func (sysctlCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fact
 			case !number:
 				doubt(key, sysctlDoubt{b.setting.Source, doubtNumber})
 			case on:
-				s.addRedirects(iface, param, b.setting.Source)
+				s.addInterface(iface, param, b.setting.Source)
 			}
 		case b.set:
 			s.Params[key] = b.setting // the same either way; from a file that is read either way
 		}
 	}
-	f.Unknown = slices.DeleteFunc(f.Unknown, s.hasRedirects)
+	for _, param := range eitherParams {
+		allKey := interfaceKey("all", param)
+		if set, ok := s.Params[allKey]; ok {
+			if _, number := sysctlNumber(set.Value); !number { // the kernel keeps what it had
+				delete(s.Params, allKey)
+				doubt(allKey, sysctlDoubt{set.Source, doubtNumber})
+			}
+		}
+		if slices.Contains(f.Unknown, "params."+allKey) {
+			f.Unknown = append(f.Unknown, interfaceFields[param])
+			continue
+		}
+		if key, d := s.interfacesFromFiles(param, systemd, withConf, procps); len(*s.interfaces(param)) == 0 && key != "" {
+			f.Unknown = append(f.Unknown, interfaceFields[param])
+			if d != (sysctlDoubt{}) {
+				note(key, d)
+			}
+		}
+	}
+	f.Unknown = slices.DeleteFunc(f.Unknown, s.hasInterfaces)
 	f.Skipped = skipped
 	if len(doubts) > 0 {
 		// One note for all: the reason of a check shows only so many notes, and its own must not be left out.
@@ -309,6 +346,7 @@ const (
 	doubtConf     = "procps's sysctl --system reads this file after all others, systemd-sysctl does not read it (no link in sysctl.d leads to it), and which one runs is not known"
 	doubtConfLink = "procps's sysctl --system reads this file after all others, systemd-sysctl in the place of its link in sysctl.d, before %s, and which one runs is not known"
 	doubtNumber   = "not a number, which the kernel refuses"
+	doubtAddress  = "an interface that has an address before the files are applied keeps its own value, which the files do not say"
 	doubtSpelling = "the key is spelled in a way that systemd-sysctl and procps's sysctl --system do not read alike"
 )
 
@@ -351,6 +389,7 @@ type sysctlState struct {
 	excluded bool   // a "-key" line keeps wildcards from setting it
 	wildcard string // the last wildcard line that covers it ("file:line")
 	on       string // the last line that sets it to something other than 0
+	zero     string // the last line that sets it to 0
 	allOff   bool   // of anyInterface: a line has turned it off for all
 }
 
@@ -385,8 +424,12 @@ func sysctlFromFiles(files []string, read func(string) ([]byte, bool), dash sysc
 		}
 		for _, l := range parseSysctl(file, data) {
 			st := states[l.key]
-			on, allOff := st.on, st.allOff
-			switch off := redirectOff(l.value); {
+			on, zero, allOff := st.on, st.zero, st.allOff
+			off := redirectOff(l.value)
+			if off {
+				zero = l.at
+			}
+			switch {
 			case l.hasValue && !off:
 				on = l.at
 			case off && l.key == interfaceKey(anyInterface, acceptRedirects) || off && l.key == interfaceKey(anyInterface, sendRedirects):
@@ -415,7 +458,7 @@ func sysctlFromFiles(files []string, read func(string) ([]byte, bool), dash sysc
 			case !l.odd:
 				st.excluded = true
 			}
-			st.on, st.allOff = on, allOff
+			st.on, st.zero, st.allOff = on, zero, allOff
 			states[l.key] = st
 		}
 	}
@@ -445,8 +488,9 @@ type sysctlLine struct {
 // parseSysctl reads one file of sysctl.d(5): "key = value" lines, "#" and ";" comments, a leading "-" on the
 // key (an error to ignore; without a value, a parameter that wildcards leave alone), wildcard keys. It returns the
 // lines about the parameters of sysctlKeys in their order, a wildcard key as one line for each it covers, and those about
-// the redirects of the interfaces. For the interfaces that no line names, a wildcard is a line of its own key
-// (anyInterface) when it turns the parameter on for any, or off for all.
+// the parameters of the interfaces. For the interfaces that no line names, a wildcard is a line of its own key
+// (anyInterface): of the redirects when it turns the parameter on for any, or off for all, and of the others (eitherParams)
+// whatever it sets.
 func parseSysctl(file string, data []byte) []sysctlLine {
 	var lines []sysctlLine
 	for i, line := range strings.Split(string(data), "\n") {
@@ -489,6 +533,12 @@ func parseSysctl(file string, data []byte) []sysctlLine {
 		}
 		for _, param := range []string{acceptRedirects, sendRedirects} {
 			if name == sysctlConfDir+"*/"+param || !redirectOff(l.value) && reachesInterfaces(name, param) {
+				l.key = interfaceKey(anyInterface, param)
+				lines = append(lines, l)
+			}
+		}
+		for _, param := range eitherParams {
+			if reachesInterfaces(name, param) {
 				l.key = interfaceKey(anyInterface, param)
 				lines = append(lines, l)
 			}

@@ -374,8 +374,12 @@ func (e *evalEnv) evaluateCheck(cc *compiledCheck, params map[string]any) outcom
 			note := ""
 			if _, key, ok := strings.Cut(err.Error(), "no such key: "); ok {
 				for _, p := range cc.evidencePaths {
-					if name, rest, _ := strings.Cut(p.path, "."); slices.Contains(strings.Split(rest, "."), key) || strings.Contains(rest, "["+strconv.Quote(key)+"]") {
+					name, rest, _ := strings.Cut(p.path, ".")
+					if index := "[" + strconv.Quote(key) + "]"; slices.Contains(strings.Split(rest, "."), key) || strings.Contains(rest, index) {
 						note = e.absentNote(name)
+						if p.setting && (strings.HasSuffix(rest, index) || strings.HasSuffix(rest, "."+key)) { // as a setting check says it
+							return errorOutcome("%s is not set and its default is not known%s", p.path, note)
+						}
 					}
 				}
 			}
