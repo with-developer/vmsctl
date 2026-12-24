@@ -156,7 +156,7 @@ func (s *Store) ClaimJob(ctx context.Context, hostRow int64) (*Job, error) {
 	var j Job
 	err = tx.QueryRowContext(ctx, `SELECT id, profile, created_at FROM agent_jobs WHERE host_row = ? AND state = 'queued' ORDER BY id LIMIT 1`, hostRow).Scan(&j.ID, &j.Profile, &j.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, tx.Commit()
+		return nil, commit(ctx, tx)
 	}
 	if err != nil {
 		return nil, err
@@ -165,7 +165,7 @@ func (s *Store) ClaimJob(ctx context.Context, hostRow int64) (*Job, error) {
 	if _, err := tx.ExecContext(ctx, `UPDATE agent_jobs SET state = 'claimed', claimed_at = ? WHERE id = ?`, s.stamp(), j.ID); err != nil {
 		return nil, err
 	}
-	return &j, tx.Commit()
+	return &j, commit(ctx, tx)
 }
 
 // CreateJob asks the agent of a host for a scan with a profile. The host's agent has to be online and to allow the
@@ -214,7 +214,7 @@ func (s *Store) CreateJob(ctx context.Context, cred *Credential, remote string, 
 	if err := appendAudit(ctx, tx, at, cred.ID, remote, "scan-requested", fmt.Sprintf("host %s, profile %s, job %d", name, profile, id)); err != nil {
 		return nil, err
 	}
-	if err := tx.Commit(); err != nil {
+	if err := commit(ctx, tx); err != nil {
 		return nil, err
 	}
 	return &Job{ID: id, Profile: profile, State: "queued", CreatedAt: at}, nil

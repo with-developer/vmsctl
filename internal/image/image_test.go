@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -445,6 +446,43 @@ func TestInterrupted(t *testing.T) {
 	}
 }
 
+// panicContext is a context that panics when the loader asks whether it ended, in the middle of reading a layer.
+type panicContext struct {
+	context.Context
+	said any
+}
+
+func (c panicContext) Err() error { panic(c.said) }
+
+// What a panic says can hold a value of the image: the error of the loader does not have it.
+func TestPanicSaysNothingOfTheImage(t *testing.T) {
+	const secret = "s3cret-of-the-image"
+	raw := dockerArchive(t, nil, layerTar(t, ent{name: "etc/"}, ent{name: "etc/a", body: "x"}))
+	p := filepath.Join(t.TempDir(), "i.tar")
+	if err := os.WriteFile(p, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dir := layoutDir(t, ociFiles(t, layerTar(t, ent{name: "etc/"}, ent{name: "etc/a", body: "x"}))...)
+	for name, file := range map[string]string{"archive": p, "directory": dir} {
+		for kind, said := range map[string]any{"string": secret, "error": errors.New(secret), "value": struct{ Hash string }{secret}} {
+			t.Run(name+", "+kind, func(t *testing.T) {
+				img, err := Load(panicContext{context.Background(), said}, file)
+				if img != nil || err == nil {
+					t.Fatalf("Load = %v, %v; want only an error", img, err)
+				}
+				if err.Error() != panicked {
+					t.Errorf("err = %q, want %q", err, panicked)
+				}
+				if all := fmt.Sprintf("%v %+v %#v", err, err, err); strings.Contains(all, secret) || errors.Unwrap(err) != nil {
+					t.Errorf("the error has what the panic said: %s", all)
+				}
+			})
+		}
+	}
+}
+
+const panicked = "reading the image archive panicked: this is a bug of vmsctl, please report it"
+
 func FuzzLoad(f *testing.F) {
 	f.Add([]byte("not a tar"))
 	l1 := layerTar(f, ent{name: "etc/"}, ent{name: "etc/os-release", body: "ID=x\n"}, ent{name: "bin", typ: tar.TypeSymlink, link: "usr/bin"}, ent{name: "usr/bin/"},
@@ -464,6 +502,9 @@ func FuzzLoad(f *testing.F) {
 		defer cancel()
 		start := time.Now()
 		img, err := Load(ctx, p)
+		if err != nil && err.Error() == panicked {
+			t.Fatal("the loader panicked") // Load recovers from it, so the fuzzer would not see it
+		}
 		if err == nil && img.FS == nil {
 			t.Fatal("no filesystem and no error")
 		}

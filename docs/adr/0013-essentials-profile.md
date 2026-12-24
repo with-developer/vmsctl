@@ -131,3 +131,19 @@ the files out as systemd-sysctl and as procps's `sysctl --system` apply them, an
 (`ERROR`, never a guessed PASS). They differ on hidden files, on some `-key` lines and wildcards, and on `/etc/sysctl.conf`: procps
 reads it last, systemd-sysctl only as a link in sysctl.d, in the place of the link's name. Only in Enterprise Linux 7 does systemd-sysctl
 read it itself, last. The supported distributions all run systemd-sysctl at boot, but which tool applied the files last is not in the files.
+
+## Amendment: ICMP redirects of each interface (2026-12-24, decided by the maintainer)
+
+`sysctl.icmp-redirects` looked at `all` and `default` only, and passed hosts whose interfaces still accepted and sent redirects: `default`
+does not reach an interface that has an address, and the kernel sends redirects when `all` **or** the interface is on, and accepts them so
+too on an interface that does not forward (on one that does, when both are). So the fixed list of parameters is not all that the collector
+reads any more: on a running host it lists `/proc/sys/net/ipv4/conf` (the names come from the kernel, never from a rule or a file; at most
+4,096) and works out for each interface what the kernel does. On a mounted root a line that turns redirects on for an interface by name
+fails, and one that does so with a wildcard is not determined.
+
+- The loopback interface is left out: no redirect of a network arrives there, and it keeps the kernel's 1 on every host, because it has its
+  address before any file is applied. No other interface is: a bridge or a container's interface routes packets like any other, and those
+  made after `default` is 0 start from 0, so a hardened container host has none to list.
+- The checks of `rp_filter` (the higher of the two counts), `accept_source_route` (both must be on) and `log_martians` (either) need no such
+  list: with the value they ask of `all`, no interface can be weaker.
+- The check's version changes, not the profile's revision: the mapping is the same, and so the waivers of `essentials` controls stay.

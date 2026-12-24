@@ -11,7 +11,9 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"path"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -99,7 +101,42 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
-	return secure(mux)
+	return secure(s.guardPanics(mux))
+}
+
+// guardPanics logs that a handler of next panicked, and where, without what the panic said: net/http would log that, and it can hold
+// a token or a value of a host. It cuts the connection, as net/http does.
+func (s *Server) guardPanics(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			switch p := recover(); p {
+			case nil:
+			case http.ErrAbortHandler:
+				panic(p)
+			default:
+				s.cfg.Logger.Error("a request panicked: this is a bug of vmsctl, please report it", "route", r.Pattern, "at", panicSite())
+				panic(http.ErrAbortHandler) // net/http logs nothing for this one
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
+}
+
+// panicSite says where the panic that a deferred function recovers from was, as the functions and lines of vmsctl on the stack, the
+// innermost first. Unlike debug.Stack it has no arguments, so nothing in it comes from the data.
+func panicSite() string {
+	pcs := make([]uintptr, 64)
+	frames := runtime.CallersFrames(pcs[:runtime.Callers(3, pcs)]) // 3: without Callers, panicSite and the deferred function
+	var at []string
+	for {
+		f, more := frames.Next()
+		if name, ok := strings.CutPrefix(f.Function, "github.com/with-developer/vmsctl/internal/"); ok {
+			at = append(at, fmt.Sprintf("%s %s:%d", name, path.Base(f.File), f.Line))
+		}
+		if !more {
+			return strings.Join(at, ", ")
+		}
+	}
 }
 
 // secure sets the headers every response carries. The API returns JSON only.

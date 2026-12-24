@@ -78,6 +78,8 @@ The image is not running, so what only a running system has is not there:
   reads it only where a link such as `/etc/sysctl.d/99-sysctl.conf` leads to it (Debian 13 and Ubuntu 26.04 no longer have
   that link), and in the place of the link's name, so a later file can set another value. A parameter that comes out
   differently is ERROR; set it in a file of `/etc/sysctl.d` instead. (On Enterprise Linux 7 both tools read the file last.)
+  For ICMP redirects the lines about single interfaces count too: one that turns them on
+  (`net.ipv4.conf.eth0.send_redirects = 1`) fails `sysctl.icmp-redirects`, and a wildcard that does is ERROR.
 - **The SSH server** is read from its configuration files, not from `sshd -T`: a setting the files do not make is the
   default only where every OpenSSH version has the same one; otherwise the check reports ERROR.
 - **Running services, listening sockets and the live firewall rules** are not seen: checks of services look at what

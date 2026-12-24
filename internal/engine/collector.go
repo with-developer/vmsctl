@@ -87,6 +87,20 @@ const (
 	collectorGrace = time.Second
 )
 
+// panickedError is the error of the collector of this name when it panicked. It does not have what the panic said, which can hold a
+// value of the host (ADR 0026).
+type panickedError string
+
+func (name panickedError) Error() string {
+	return fmt.Sprintf("the %s collector panicked: this is a bug of vmsctl, please report it", string(name))
+}
+
+// isPanic reports whether err is of a collector that panicked.
+func isPanic(err error) bool {
+	_, ok := errors.AsType[panickedError](err)
+	return ok
+}
+
 // runCollector runs c once, converting panics, timeouts and wrong result
 // types into errors.
 func runCollector(ctx context.Context, c Collector, h *hostfs.Host, timeout time.Duration) *collected {
@@ -111,8 +125,8 @@ func runCollector(ctx context.Context, c Collector, h *hostfs.Host, timeout time
 	done := make(chan result, 1)
 	go func() {
 		defer func() {
-			if r := recover(); r != nil {
-				done <- result{err: fmt.Errorf("collector panicked: %v", r)}
+			if recover() != nil {
+				done <- result{err: panickedError(c.Name())}
 			}
 		}()
 		f, err := c.Collect(ctx, h)
@@ -137,7 +151,7 @@ func runCollector(ctx context.Context, c Collector, h *hostfs.Host, timeout time
 		r.facts.Skipped = append(r.facts.Skipped, "the collector's time ran out")
 	}
 	switch {
-	case r.err != nil && ctx.Err() != nil:
+	case r.err != nil && ctx.Err() != nil && !isPanic(r.err):
 		r.err = fmt.Errorf("collector did not finish: %w", r.err)
 	case r.err != nil:
 	case !isFacts(r.facts.Value, c.Type()):
