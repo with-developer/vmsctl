@@ -246,12 +246,12 @@ func (s *shellScanner) load(name, label string, system bool) *shellNode {
 // glob returns the files that a pattern matches, or the pattern when there are
 // none, as the shell does. It reports false when they cannot be told.
 func (s *shellScanner) glob(pattern string) ([]string, bool) {
-	if !path.IsAbs(pattern) {
-		return nil, false
+	if !path.IsAbs(pattern) || strings.ContainsAny(pattern, `\`) || strings.Contains(pattern, "[[:") || strings.Contains(pattern, "[[.") || strings.Contains(pattern, "[[=") {
+		return nil, false // not what hostfs.Glob reads as the shell does
 	}
 	names, done := s.globs[pattern]
 	if !done && len(s.globs) < maxShellFiles {
-		matches, problems, err := hostfs.Glob(s.fsys, pattern)
+		matches, problems, err := hostfs.Glob(s.fsys, strings.ReplaceAll(pattern, "[!", "[^"))
 		if err == nil && len(problems) == 0 && len(matches) <= maxLoopRuns {
 			if names = matches; len(names) == 0 {
 				names = []string{pattern}

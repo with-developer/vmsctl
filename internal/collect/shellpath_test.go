@@ -194,6 +194,15 @@ func TestShellEnvPathCurrentDir(t *testing.T) {
 		{"another name for PATH", []string{"declare -n p=PATH\np=.:$p"}, "ERROR"},
 		{"an alias that sets it", []string{"alias dot='export PATH=.:$PATH'\ndot"}, "ERROR"},
 		{"an alias for one command", []string{"alias x='PATH=/opt/x:$PATH x'; alias path='echo $PATH'"}, "PASS"},
+		{"an alias with more after it", []string{"alias x='export PATH=.:$PATH FOO=1'", "alias y='PATH=\"$PATH:/a b:.:/c\"'"}, "ERROR"},
+		{"a trap of two lines", []string{"trap 'PATH=.:$PATH\nexport PATH' DEBUG"}, "ERROR"},
+		{"a name in a variable, added to", []string{"V=PATH\nexport $V+=:.:/x"}, "FAIL"},
+		{"assignments in a variable", []string{"V='A=1 PATH=.:/bin'\nexport $V"}, "FAIL"},
+		{"names that start alike", []string{`unset "${!my_@}" ${!PATHS*} arr[$(x)] my_$(x)`}, "PASS"},
+		{"names that may be PATH", []string{`unset ${!PA@}`}, "ERROR"},
+		{"words of PATH", []string{"IFS=:\nset -- $PATH\nunset IFS\nPATH=$1:/x:$2:$PATH"}, "ERROR"},
+		{"arguments that are not known", []string{"f() { [ $# -gt 1 ] && PATH=.:$PATH; }\nf $(app dirs)"}, "FAIL (conditional)"},
+		{"a home directory in a pattern", []string{"case $HOME/abc in ~/[a-z]*) PATH=.:$PATH;; esac"}, "FAIL (conditional)"},
 		{"a trap that sets it", []string{"trap 'PATH=.:$PATH' DEBUG"}, "ERROR"},
 		{"read-only variables", []string{"readonly D=.\nunset D\nPATH=${D:-/opt/a}:$PATH"}, "FAIL"},
 		{"a read-only local variable", []string{"f() { local -r D=.; }\nf\nD=/opt/a\nPATH=$D:$PATH"}, "PASS"},
@@ -403,6 +412,13 @@ func TestShellEnvPathOfSourcedFiles(t *testing.T) {
 		{"names of a list", "for m in a b; do . /opt/my/$m.sh; done", "FAIL"},
 		{"names of a pattern", `for f in /opt/my/*.sh; do . "$f"; done`, "FAIL"},
 		{"a pattern", ". /opt/my/b*", "FAIL"},
+		{"a pattern after quotes", "DIR=/opt/my\n. \"$DIR\"/b*.sh", "FAIL"},
+		{"a pattern with a negated set", "DIR=/opt/my\nfor f in $DIR/[!a]*.sh; do . \"$f\"; done", "FAIL"},
+		{"a pattern with a class", "for f in /opt/my/[[:alpha:]]*.sh; do . \"$f\"; done", "ERROR"},
+		{"a pattern after braces", "DIR=/opt/my\nfor f in ${DIR}/a*.sh; do . \"$f\"; done", "PASS"},
+		{"a file with arguments", "DIR=/opt/my\n. $DIR/d.sh /opt/x", "PASS"},
+		{"a file with it as an argument", "DIR=/opt/my\nset /opt/x\n. $DIR/d.sh .\nPATH=$PATH:$1", "FAIL"},
+		{"a file of another user", ". ~bob/env.sh", "ERROR"},
 		{"a pattern without files", `for f in /opt/none/*.sh; do . "$f"; done`, "PASS"},
 		{"a file that is not there", "DIR=/opt/my\n. $DIR/none.sh", "PASS"},
 		{"a file that sets nothing", "DIR=/opt/my\n. $DIR/a.sh", "PASS"},
@@ -418,7 +434,7 @@ func TestShellEnvPathOfSourcedFiles(t *testing.T) {
 	} {
 		m := hostfs.NewMemFS().AddFile("/etc/profile", tt.profile+"\n", 0o644, 0, 0).AddDir("/opt/my", 0o755, 0, 0).
 			AddFile("/opt/my/a.sh", "X=1\n", 0o644, 0, 0).AddFile("/opt/my/b.sh", dot, 0o644, 0, 0).
-			AddFile("/opt/my/c.sh", ". $DIR/b.sh\n", 0o644, 0, 0).AddFile("/etc/shadow", "root:$6$hunter2:1::::::\n", 0o600, 0, 0)
+			AddFile("/opt/my/d.sh", "PATH=$1:$PATH\n", 0o644, 0, 0).AddFile("/opt/my/c.sh", ". $DIR/b.sh\n", 0o644, 0, 0).AddFile("/etc/shadow", "root:$6$hunter2:1::::::\n", 0o600, 0, 0)
 		f, err := collect(t, shellEnvCollector{}, m)
 		if err != nil || pathVerdict(f) != tt.want {
 			t.Errorf("%s: %s, want %s: %+v %v %v", tt.name, pathVerdict(f), tt.want, f.Value.(*ShellEnv).PathCurrentDir, f.Skipped, err)
