@@ -201,7 +201,7 @@ func (r *serviceReader) ofInittab() []StartedService {
 func (d *daemon[O]) ofInittab(fsys hostfs.FS, c startCommand) (servers []daemonStart[O], runs bool, problem string) {
 	program := d.program(fsys, c.program)
 	if program == "" {
-		if d.seems != nil && d.seems(c) || d.mentionedIn(fsys, c) {
+		if d.seems != nil && d.seems(fsys, c) || d.mentionedIn(fsys, c) {
 			return nil, true, "init starts " + d.name + " through another program (" + c.source + "), so its options are not known"
 		}
 		return nil, false, ""

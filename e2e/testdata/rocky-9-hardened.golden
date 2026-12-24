@@ -209,12 +209,14 @@ U-35 NOT_APPLICABLE
   services.vsftpd-no-anonymous NOT_APPLICABLE: applies is false: ftp.present && services.started.exists(s, s.service in ["vsftpd"] || s.program.matches("/vsftpd$"))
     - ftp.present = false
     - services.started = [{chronyd chronyd.service unit /usr/sbin/chronyd /etc/systemd/system/multi-user.target.wants/chronyd.service}, {dbus dbus.socket unit /usr/bin/dbus-broker-launch /etc/systemd/system/sockets.target.wants/dbus.socket}, {dev-hugepages dev-hugepages.mount unit /usr/lib/systemd/system…
-  services.samba-no-guest NOT_APPLICABLE: applies is false: samba.present && services.started.exists(s, s.service in ["smb", "smbd", "samba", "samba-ad-dc"] || s.program.matches("/(smbd|samba)$"))
+  services.samba-no-guest NOT_APPLICABLE: applies is false: samba.present && (samba.started || services.started.exists(s, s.service in ["smb", "smbd", "samba", "samba-ad-dc"] || s.program.matches("/(smbd|samba)$")))
     - samba.present = false
+    - samba.started = false
     - services.started = [{chronyd chronyd.service unit /usr/sbin/chronyd /etc/systemd/system/multi-user.target.wants/chronyd.service}, {dbus dbus.socket unit /usr/bin/dbus-broker-launch /etc/systemd/system/sockets.target.wants/dbus.socket}, {dev-hugepages dev-hugepages.mount unit /usr/lib/systemd/system…
-  services.review-anonymous-sharing NOT_APPLICABLE: applies is false: services.started.exists(s, s.service in ["proftpd", "pure-ftpd", "ftp", "ftpd", "nfs-server", "nfs-kernel-server", "nfs", "nfsd", "unfs3", "unfsd", "nfs-ganesha", "ganesha"] || s.program.matches("/(proftpd|pure-ftpd|(in\\.)?ftpd|rpc\\.nfsd|unfsd|ganesha\\.nfsd)$")) || (!ftp.present && services.started.exists(s, s.service in ["vsftpd"] || s.program.matches("/vsftpd$"))) || (!samba.present && services.started.exists(s, s.service in ["smb", "smbd", "samba", "samba-ad-dc"] || s.program.matches("/(smbd|samba)$")))
+  services.review-anonymous-sharing NOT_APPLICABLE: applies is false: services.started.exists(s, s.service in ["proftpd", "pure-ftpd", "ftp", "ftpd", "nfs-server", "nfs-kernel-server", "nfs", "nfsd", "unfs3", "unfsd", "nfs-ganesha", "ganesha"] || s.program.matches("/(proftpd|pure-ftpd|(in\\.)?ftpd|rpc\\.nfsd|unfsd|ganesha\\.nfsd)$")) || (!ftp.present && services.started.exists(s, s.service in ["vsftpd"] || s.program.matches("/vsftpd$"))) || (!samba.present && (samba.started || services.started.exists(s, s.service in ["smb", "smbd", "samba", "samba-ad-dc"] || s.program.matches("/(smbd|samba)$"))))
     - ftp.present = false
     - samba.present = false
+    - samba.started = false
     - services.started = [{chronyd chronyd.service unit /usr/sbin/chronyd /etc/systemd/system/multi-user.target.wants/chronyd.service}, {dbus dbus.socket unit /usr/bin/dbus-broker-launch /etc/systemd/system/sockets.target.wants/dbus.socket}, {dev-hugepages dev-hugepages.mount unit /usr/lib/systemd/system…
 
 U-36 PASS

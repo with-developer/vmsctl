@@ -32,7 +32,7 @@ type daemon[O any] struct {
 	// argument, which may be a secret.
 	parse func(args []commandArg) (o O, server bool, problem string)
 	// seems reports whether another program looks like a build of this one.
-	seems func(c startCommand) bool
+	seems func(fsys hostfs.FS, c startCommand) bool
 	// script reads the arguments that an init script passes to the program.
 	// unknown says where it does something else.
 	script func(fsys hostfs.FS, script string, text []byte) (args []commandArg, unknown string)
@@ -44,7 +44,9 @@ type daemonStart[O any] struct {
 	program string // where the program is
 	argv0   string // the name it is started by
 	unit    string // the unit, "" when no unit starts it
-	options O
+	// scriptUnit is the unit that runs the init script, which the server has the environment of.
+	scriptUnit string
+	options    O
 }
 
 // daemonStarts are all the ways that are seen.
@@ -119,6 +121,9 @@ func (d *daemon[O]) starts(ctx context.Context, h *hostfs.Host) *daemonStarts[O]
 				if problem != "" {
 					out.problems = append(out.problems, problem)
 					continue
+				}
+				if services.BySystemd {
+					s.scriptUnit = st.Service + ".service"
 				}
 				out.servers = append(out.servers, s)
 			}
@@ -229,13 +234,14 @@ func (d *daemon[O]) ofUnit(units *unitFiles, unit string) (servers []daemonStart
 				problems = append(problems, problem)
 				continue
 			}
+			s.scriptUnit = unit
 			servers = append(servers, s)
 			continue
 		}
 		program := d.program(units.fsys, c.program)
 		if program == "" {
 			switch {
-			case d.seems != nil && d.seems(c):
+			case d.seems != nil && d.seems(units.fsys, c):
 				named, runs = true, true
 				problems = append(problems, fmt.Sprintf("%s starts %s, which may be an %s (%s)", unit, c.program, d.what, c.source))
 			case d.mentionedIn(units.fsys, c):
