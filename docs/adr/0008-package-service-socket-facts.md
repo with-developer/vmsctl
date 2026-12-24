@@ -1,6 +1,6 @@
 # 0008. Package, service and socket facts
 
-- Status: Accepted; amended below (apk, and systems with several package databases)
+- Status: Accepted; amended below (apk and several package databases, start options, listening services, OpenRC)
 - Date: 2026-11-03
 
 ## Context
@@ -136,3 +136,57 @@ at all. So a drop-in could make any unit start telnet unseen, and sshd with
 
 Alternative considered: `systemctl show -p ExecStart` gives the command line that systemd loaded, but
 with the variables not filled in, only on a live host, and with arguments that can hold secrets.
+
+## Amendment: services that only their port tells (2026-12-24, issue #583)
+
+telnetd started by hand, from `rc.local` or by cron has no unit, script or inetd entry, so "telnet is not started" passed
+while port 23 answered. The first decision was to combine signals in the checks and to leave the owner of a socket out.
+Now `services.started` itself has these services, with the kind `listening`, so every check that reads it sees them.
+
+- A listener counts on a fixed list of ports: FTP 21, telnet 23, TFTP 69, finger 79, SNMP 161, rexec, rlogin and rsh 512 to
+  514, talk 517 and 518, echo 7, discard 9, daytime 13 and chargen 19. rpcbind (111) is not there: no check wants it off, and
+  the legacy RPC services get their ports from it.
+- **Any program on the port counts**, because busybox, socat or a container's proxy can serve telnet as well as telnetd. The
+  entry names the program, so that a reader can tell, and waive the check if it is another service. Three programs
+  are known to be one, when their file is root's: rsyslogd and syslog-ng, which receive logs on tcp 514, and sshd.
+- **On the loopback interface another program than the service's own does not count.** Such a listener is not reachable
+  from the network, and any user's program may be behind a tunnel or a test there. The service's own program does count,
+  as a unit that starts it does, whatever address it listens on.
+- A listener is left out when a unit, script or inetd entry already starts the service, unless its owner is seen and is
+  neither the service's own program nor systemd or inetd.
+- The owner comes from `/proc/<pid>/fd` and `/proc/<pid>/exe`, which are read only when one of these ports has a listener.
+  Without root the owner is not seen, and the entry has no program and counts on every address, so a log server on tcp 514 has to be scanned as root.
+- When the sockets of a running host cannot be read (another network namespace, no `/proc/net`), `services.started` is
+  partial, so that these checks cannot pass. Without root vmsctl cannot compare its namespace with that of process 1; it
+  then uses the sockets that it sees, because it is almost always the same one and every service check would be `ERROR` otherwise.
+- An image or a mounted root has no sockets. The checks then say what is set up to start, as before.
+- snmpd and vsftpd that listen without a unit have options that are not known (`/proc/<pid>/cmdline` stays on the denylist),
+  so the checks of their configuration cannot pass.
+
+Still not seen: a server that is started by hand on another port; one that is reached only through address translation, with
+no socket on the host (a Kubernetes `hostPort`); and that an enabled server which was stopped now runs by hand with other
+options.
+
+## Amendment: OpenRC (2026-12-24, issue #592)
+
+`/etc/runlevels` was not read, so snmpd or nfs that starts on every boot of an Alpine system passed as not started. Now
+`services.started` has these services with the kind `openrc`, and `services.sysv` says that their scripts are enabled. The
+rules below are those of OpenRC 0.62; we compared the list with `/run/openrc/started` after a boot with the init of BusyBox.
+
+- The runlevels of a boot are sysinit, boot, and those that `/etc/inittab` enters (with sysvinit, for its default runlevel), or for
+  openrc-init the one of `/etc/rc.conf`; when these name none, `default`. A directory in a runlevel stacks the runlevel of that name.
+- **The name of an entry counts**, not what it links to. There has to be an executable script of that name in
+  `/usr/local/etc/init.d` or `/etc/init.d` (or where the entry links to); OpenRC skips links to nothing and names that end in `.sh`.
+- The program of a service comes from the text of its script: one that a check wants off, wherever the script names it, or else
+  `command=` or what `start-stop-daemon` starts. When `command=` is computed, the services are incomplete and the checks that a
+  service is off `ERROR`. Of the 779 scripts that packages of Alpine 3.22 have, that is one (`ly`).
+- On a running system the services in `/run/openrc/started`, `starting` and `inactive` count too.
+- When systemd starts the target, `/etc/runlevels` does not count: Debian can have both installed. The link `/sbin/init`
+  tells, and on a running system `/run/systemd/system`. When neither tells, the runlevels count.
+- **The options of snmpd, vsftpd and sshd** are known for the unchanged scripts of Alpine (by their checksum), with `/etc/rc.conf`,
+  `/etc/rc.conf.d` and `/etc/conf.d` when these only set variables to plain values that the script takes. These files are shell code: anything else (another script, a
+  function, a variable that openrc-run itself uses, a file for one runlevel) makes the options not known, and the
+  checks of the configuration `ERROR`.
+
+Not seen without a running system, as with `Wants=` of systemd: a service that starts only because another one needs or wants
+it. Nor are a runlevel that the boot loader names, a program that `/etc/inittab` starts itself, and the services that OpenRC starts for a user.

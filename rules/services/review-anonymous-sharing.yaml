@@ -1,17 +1,19 @@
 id: services.review-anonymous-sharing
-version: 1
+version: 2
 title: Review anonymous access to file-sharing services
 title_ko: 파일 공유 서비스 익명 접근 검토
 severity: high
 description: >-
   Applies when a file-sharing service the other checks do not read is started: NFS, an FTP server other than
   vsftpd, vsftpd or Samba without their configuration file (vsftpd with a vsftpd.conf is
-  services.vsftpd-no-anonymous, Samba with an smb.conf is services.samba-no-guest); then shows how, for a review
-  of its configuration. Not applicable otherwise.
+  services.vsftpd-no-anonymous, Samba with an smb.conf is services.samba-no-guest); then shows how, for a
+  review of its configuration. Not applicable otherwise. On a running system, a listener on the port (tcp 21)
+  that nothing else starts counts as an FTP server, whatever program it is.
 description_ko: >-
-  다른 점검이 읽지 않는 파일 공유 서비스가 시작되어 있을 때 적용됩니다. NFS, vsftpd가 아닌 FTP 서버, 설정 파일이 없는 vsftpd나 Samba가
-  해당합니다(vsftpd.conf가 있는 vsftpd는 services.vsftpd-no-anonymous, smb.conf가 있는 Samba는
-  services.samba-no-guest가 봅니다). 설정을 검토할 수 있도록 그 서비스가 시작되는 경로를 보여 줍니다. 그 밖에는 해당하지 않습니다.
+  다른 점검이 읽지 않는 파일 공유 서비스가 시작되어 있을 때 적용됩니다. NFS, vsftpd가 아닌 FTP 서버, 설정 파일이 없는 vsftpd나 Samba가 해당합니다(vsftpd.conf가
+  있는 vsftpd는 services.vsftpd-no-anonymous, smb.conf가 있는 Samba는 services.samba-no-guest가 봅니다). 설정을 검토할 수 있도록 그
+  서비스가 시작되는 경로를 보여 줍니다. 그 밖에는 해당하지 않습니다. 실행 중인 시스템에서는 다른 시작 경로 없이 FTP 포트(tcp 21)에서 수신 대기하는 프로그램도 종류와 상관없이 FTP
+  서버로 봅니다.
 rationale: >-
   Anonymous access to shared files lets anyone read, and sometimes write, them.
 rationale_ko: >-
@@ -32,7 +34,7 @@ manual:
     나열된 서비스가 익명 접근을 허용하지 않는지 확인하세요. vsftpd는 `anonymous_enable=NO`, NFS는 아는 호스트만 허용하고 root_squash를
     쓰기, Samba는 게스트 접근 금지입니다.
   show: >-
-    services.started.filter(s, s.service in ["vsftpd", "proftpd", "pure-ftpd", "ftp", "ftpd", "nfs-server", "nfs-kernel-server", "nfs", "smb", "smbd", "samba"] || s.program.matches("/(vsftpd|proftpd|pure-ftpd|(in\\.)?ftpd|rpc\\.nfsd|smbd)$")).map(s, s.name + " (" + s.kind + ") at " + s.source)
+    services.started.filter(s, s.service in ["vsftpd", "proftpd", "pure-ftpd", "ftp", "ftpd", "nfs-server", "nfs-kernel-server", "nfs", "smb", "smbd", "samba"] || s.program.matches("/(vsftpd|proftpd|pure-ftpd|(in\\.)?ftpd|rpc\\.nfsd|smbd)$")).map(s, s.name + " (" + s.kind + (s.program != "" ? ", " + s.program : "") + ") at " + s.source)
 tests:
   - name: not started
     facts:
@@ -70,3 +72,9 @@ tests:
       ftp: {present: false}
       samba: {present: true}
     want: NOT_APPLICABLE
+  - name: only listening
+    facts:
+      services: {started: [{service: ftp, name: tcp port 21 of 0.0.0.0, kind: listening, source: /proc/net/tcp}]}
+      ftp: {present: false}
+      samba: {present: false}
+    want: MANUAL

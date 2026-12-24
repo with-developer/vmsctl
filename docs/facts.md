@@ -383,13 +383,16 @@ Samba is the `samba` facts: /etc/samba/smb.conf.
 
 Services are the `services` facts: which services are set up to start,
 read from the files that decide it (unit files and their links, SysV init
-links, inetd and xinetd configuration), so they are the same under --root;
-and, on a live target, which systemd units are active.
+links, the runlevels of OpenRC, inetd and xinetd configuration), so they are
+the same under --root; and, on a live target, which systemd units are active,
+which services OpenRC has started, and which services listen without any of
+these.
 
 Known gaps: units started only through Wants= or Requires= in other unit
-files or drop-ins, and units that presets enable on a golden image's first
-boot, do not show as enabled. On a live target, Active shows them if they
-run.
+files or drop-ins, units that presets enable on a golden image's first
+boot, and services of OpenRC that are started only because another needs or
+wants them, do not show as enabled. On a live target, Active and Started show
+them if they run.
 
 | Path | Type | |
 |---|---|---|
@@ -403,7 +406,7 @@ run.
 | `services.units{}.exec` | string | Exec is the program of a service's first ExecStart= line, from its unit file and its drop-ins, so a renamed or changed unit is still recognized. |
 | `services.units{}.source` | string | Source is the link that enables the unit, else its file. |
 | `services.sysv` | map of object | SysV maps an /etc/init.d script to whether a boot runlevel starts it. systemd runs such scripts too, unless a unit of the same name exists. |
-| `services.sysv{}.enabled` | bool | Enabled is true when an S link in /etc/rc[2-5S].d (or /etc/rc.d/rc[2-5].d) starts it. |
+| `services.sysv{}.enabled` | bool | Enabled is true when an S link in /etc/rc[2-5S].d (or /etc/rc.d/rc[2-5].d) starts it, or with OpenRC (Alpine, Gentoo) a runlevel in /etc/runlevels. |
 | `services.sysv{}.source` | string |  |
 | `services.inetd` | list of object | Inetd lists the services /etc/inetd.conf starts (commented-out lines are not services). |
 | `services.inetd[].name` | string |  |
@@ -418,11 +421,11 @@ run.
 | `services.xinetd[].disabled` | bool | Disabled is true when the service says disable = yes, or the defaults section disables it (its disabled list, or an enabled list without it). |
 | `services.xinetd[].settings` | map of string | Settings are the section's other attributes (socket_type, protocol, user, server, only_from, ...), with += values appended. |
 | `services.xinetd[].source` | string |  |
-| `services.started` | list of object | Started lists everything above that starts a service: enabled units that are not masked, active units (live), enabled SysV scripts without a unit of the same name, inetd lines and enabled xinetd services. Checks for a service match it by name or program. It is partial when the active units are unknown. |
+| `services.started` | list of object | Started lists everything above that starts a service: enabled units that are not masked, active units (live), enabled SysV scripts without a unit of the same name, the services of the boot runlevels of OpenRC and those that it has started (live), inetd lines and enabled xinetd services. Checks for a service match it by name or program. On a live target it also lists the services that nothing above starts but that listen on their port (kind "listening": FTP, telnet, TFTP, finger, SNMP, the r-services, talk, echo, discard, daytime and chargen), whatever program has the port; only rsyslogd, syslog-ng and sshd are known to be another service. On the loopback interface a program that is seen has to be the service's own. It is partial when the active units or the sockets are unknown. |
 | `services.started[].service` | string | Service is the service's name without unit type or instance: "telnet" for telnet.socket, telnet@.service or an inetd telnet line. |
-| `services.started[].name` | string | Name is the unit, script or inetd/xinetd service name. |
-| `services.started[].kind` | string | unit, active, sysv, inetd or xinetd |
-| `services.started[].program` | string | Program is the path of the program it runs, when known. |
+| `services.started[].name` | string | Name is the unit, script or inetd/xinetd service name. A listening one has its port and address, "tcp port 23 of 0.0.0.0". |
+| `services.started[].kind` | string | unit, active, sysv, openrc, inetd, xinetd or listening |
+| `services.started[].program` | string | Program is the path of the program it runs, when known. Which program has a port is known to root only. |
 | `services.started[].source` | string |  |
 
 ## `shadow`
@@ -457,13 +460,13 @@ rules decide what to accept.
 
 | Path | Type | |
 |---|---|---|
-| `shell_env.tmout` | list of object | TMOUT assignments and unsets |
+| `shell_env.tmout` | list of object | TMOUT assignments and unsets; partial when a command changes it another way (eval, printf -v) |
 | `shell_env.tmout[].value` | string |  |
 | `shell_env.tmout[].readonly` | bool | readonly or declare -r on the same command |
 | `shell_env.tmout[].conditional` | bool | may not run; see ShellEnv |
 | `shell_env.tmout[].unset` | bool | an unset command (TMOUT only); Value is "" |
 | `shell_env.tmout[].source` | string |  |
-| `shell_env.umask` | list of object | umask commands |
+| `shell_env.umask` | list of object | umask commands; partial when one is run another way (eval) |
 | `shell_env.umask[].value` | string |  |
 | `shell_env.umask[].readonly` | bool | readonly or declare -r on the same command |
 | `shell_env.umask[].conditional` | bool | may not run; see ShellEnv |
@@ -475,7 +478,7 @@ rules decide what to accept.
 | `shell_env.path[].conditional` | bool | may not run; see ShellEnv |
 | `shell_env.path[].unset` | bool | an unset command (TMOUT only); Value is "" |
 | `shell_env.path[].source` | string |  |
-| `shell_env.effective` | map of setting | Effective maps a variable to what its unconditional assignments and unsets leave, in reading order (once it is read-only, later changes fail). A variable is absent when no value survives. The map is unknown when a conditional change could alter the result. Only TMOUT is tracked. |
+| `shell_env.effective` | map of setting | Effective maps a variable to what its unconditional assignments and unsets leave, in reading order (once it is read-only, later changes fail). A variable is absent when no value survives. The map is unknown when that depends on code vmsctl does not evaluate: a conditional readonly, a command that sets the variable in a way it does not read (printf -v, read, +=, eval), a value after a return that some sessions may take, or an exec of another program. Only TMOUT is tracked. |
 | `shell_env.effective{}.value` | string | Value is the effective value as text. |
 | `shell_env.effective{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `shell_env.effective{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
@@ -511,7 +514,8 @@ and hostfs.ReadSNMPConfig keeps only what can be said without the string
 Sockets are the `sockets` facts: the TCP and UDP sockets of the running
 system that accept traffic, from /proc/net. Which program owns a socket is
 not recorded, and a port alone does not identify a service (RPC services
-get theirs from rpcbind): checks combine sockets with other signals.
+get theirs from rpcbind): checks combine sockets with other signals, and
+services.started has the services that only their port tells.
 
 | Path | Type | |
 |---|---|---|

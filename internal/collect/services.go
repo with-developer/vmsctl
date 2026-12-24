@@ -19,13 +19,16 @@ import (
 
 // Services are the `services` facts: which services are set up to start,
 // read from the files that decide it (unit files and their links, SysV init
-// links, inetd and xinetd configuration), so they are the same under --root;
-// and, on a live target, which systemd units are active.
+// links, the runlevels of OpenRC, inetd and xinetd configuration), so they are
+// the same under --root; and, on a live target, which systemd units are active,
+// which services OpenRC has started, and which services listen without any of
+// these.
 //
 // Known gaps: units started only through Wants= or Requires= in other unit
-// files or drop-ins, and units that presets enable on a golden image's first
-// boot, do not show as enabled. On a live target, Active shows them if they
-// run.
+// files or drop-ins, units that presets enable on a golden image's first
+// boot, and services of OpenRC that are started only because another needs or
+// wants them, do not show as enabled. On a live target, Active and Started show
+// them if they run.
 type Services struct {
 	// Systemd is true when the target has systemd unit directories.
 	Systemd bool `json:"systemd"`
@@ -49,9 +52,15 @@ type Services struct {
 	Xinetd []XinetdService `json:"xinetd"`
 	// Started lists everything above that starts a service: enabled units
 	// that are not masked, active units (live), enabled SysV scripts without
-	// a unit of the same name, inetd lines and enabled xinetd services.
-	// Checks for a service match it by name or program. It is partial when
-	// the active units are unknown.
+	// a unit of the same name, the services of the boot runlevels of OpenRC and
+	// those that it has started (live), inetd lines and enabled xinetd services.
+	// Checks for a service match it by name or program. On a live target it
+	// also lists the services that nothing above starts but that listen on their
+	// port (kind "listening": FTP, telnet, TFTP, finger, SNMP, the r-services,
+	// talk, echo, discard, daytime and chargen), whatever program has the port;
+	// only rsyslogd, syslog-ng and sshd are known to be another service. On the
+	// loopback interface a program that is seen has to be the service's own. It is partial
+	// when the active units or the sockets are unknown.
 	Started []StartedService `json:"started"`
 }
 
@@ -61,9 +70,11 @@ type StartedService struct {
 	// "telnet" for telnet.socket, telnet@.service or an inetd telnet line.
 	Service string `json:"service"`
 	// Name is the unit, script or inetd/xinetd service name.
+	// A listening one has its port and address, "tcp port 23 of 0.0.0.0".
 	Name string `json:"name"`
-	Kind string `json:"kind"` // unit, active, sysv, inetd or xinetd
-	// Program is the path of the program it runs, when known.
+	Kind string `json:"kind"` // unit, active, sysv, openrc, inetd, xinetd or listening
+	// Program is the path of the program it runs, when known. Which program
+	// has a port is known to root only.
 	Program string `json:"program"`
 	Source  string `json:"source"`
 }
@@ -92,7 +103,7 @@ type Unit struct {
 // SysVScript is one /etc/init.d script.
 type SysVScript struct {
 	// Enabled is true when an S link in /etc/rc[2-5S].d (or /etc/rc.d/rc[2-5].d)
-	// starts it.
+	// starts it, or with OpenRC (Alpine, Gentoo) a runlevel in /etc/runlevels.
 	Enabled bool   `json:"enabled"`
 	Source  string `json:"source"`
 }
@@ -147,7 +158,7 @@ const (
 type servicesCollector struct{}
 
 func (servicesCollector) Name() string          { return "services" }
-func (servicesCollector) Version() int          { return 2 }
+func (servicesCollector) Version() int          { return 4 }
 func (servicesCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (servicesCollector) Type() reflect.Type    { return reflect.TypeFor[Services]() }
 
@@ -159,18 +170,25 @@ func (servicesCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fa
 		// Without the active units, a running service can hide.
 		f.Unknown, f.Partial, f.Skipped = []string{"active"}, []string{"started"}, append(f.Skipped, err.Error())
 	}
+	if r.sockets != nil {
+		f.Partial, f.Skipped = []string{"started"}, append(f.Skipped, r.sockets.Error())
+	}
 	return f, nil
 }
 
 // readServices reads the services of the target. The error says why the
-// active units are not known; the reader's skipped and unitProblems say what else
+// active units are not known; the reader's skipped, unitProblems and sockets say what else
 // is missing.
 func readServices(ctx context.Context, h *hostfs.Host) (*Services, *serviceReader, error) {
 	r := &serviceReader{fsys: h.FS, unitFiles: newUnitFiles(h.FS, h.Live)}
+	r.openrc = r.openrcServices(h.Live)
 	s := &Services{Units: r.units(), SysV: r.sysv(), Inetd: r.inetd(), Xinetd: r.xinetd(), Active: map[string]string{}}
 	s.Systemd = r.systemd
 	err := s.readActive(ctx, h)
-	s.Started = r.started(s)
+	s.Started = r.started(ctx, s)
+	if h.Live {
+		s.Started, r.sockets = listeners(ctx, h, s.Started)
+	}
 	return s, r, err
 }
 
@@ -195,7 +213,7 @@ func (s *Services) readActive(ctx context.Context, h *hostfs.Host) error {
 }
 
 // started lists how services are started; see Services.Started.
-func (r *serviceReader) started(s *Services) []StartedService {
+func (r *serviceReader) started(ctx context.Context, s *Services) []StartedService {
 	out := []StartedService{}
 	for _, name := range slices.Sorted(maps.Keys(s.Units)) {
 		if u := s.Units[name]; u.Enabled && !u.Masked {
@@ -205,7 +223,20 @@ func (r *serviceReader) started(s *Services) []StartedService {
 	for _, name := range slices.Sorted(maps.Keys(s.Active)) {
 		out = append(out, StartedService{Service: serviceName(name), Name: name, Kind: "active", Program: r.program(name), Source: "systemctl list-units"})
 	}
+	for _, name := range slices.Sorted(maps.Keys(r.openrc)) {
+		if ctx.Err() != nil {
+			break
+		}
+		program, problem := r.openrcProgram(name, r.openrc[name])
+		if problem != "" {
+			r.unitProblems = append(r.unitProblems, problem)
+		}
+		out = append(out, StartedService{Service: name, Name: name, Kind: "openrc", Program: program, Source: r.openrc[name].source})
+	}
 	for _, name := range slices.Sorted(maps.Keys(s.SysV)) {
+		if _, ok := r.openrc[name]; ok {
+			continue
+		}
 		// systemd ignores a script when a unit of the same name exists.
 		if sv := s.SysV[name]; sv.Enabled && s.Units[name+".service"].Source == "" {
 			out = append(out, StartedService{Service: name, Name: name, Kind: "sysv", Source: sv.Source})
@@ -292,9 +323,13 @@ type serviceReader struct {
 	fsys      hostfs.FS
 	unitFiles *unitFiles
 	systemd   bool
+	openrc    map[string]openrcService // that OpenRC starts, by name
+	runlevels []string                 // those of OpenRC that a boot goes through
+	rcFiles   []string                 // see rcConfFiles
 	skipped   []string
 	// unitProblems are what could not be read of single units, started or not.
 	unitProblems []string
+	sockets      error // why the listening sockets are not known
 }
 
 // readDir lists dir; a missing directory is empty, an unreadable one is
@@ -450,7 +485,8 @@ func templateFile(units map[string]Unit, name string) string {
 	return units[name[:at+1]+name[strings.LastIndex(name, "."):]].File
 }
 
-// sysv reads /etc/init.d and the start links of the boot runlevels.
+// sysv reads /etc/init.d and what starts its scripts at boot: the start links
+// of the boot runlevels, or OpenRC.
 func (r *serviceReader) sysv() map[string]SysVScript {
 	scripts := map[string]SysVScript{}
 	for _, dir := range []string{"/etc/init.d", "/etc/rc.d/init.d"} {
@@ -476,6 +512,11 @@ func (r *serviceReader) sysv() map[string]SysVScript {
 			if s, ok := scripts[name]; ok && !s.Enabled {
 				scripts[name] = SysVScript{Enabled: true, Source: e.Path}
 			}
+		}
+	}
+	for name, o := range r.openrc {
+		if s := scripts[name]; o.enabled && !s.Enabled {
+			scripts[name] = SysVScript{Enabled: true, Source: o.source}
 		}
 	}
 	return scripts

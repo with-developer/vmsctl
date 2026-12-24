@@ -172,7 +172,7 @@ func TestServicesActive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	running := fixtureFS(t, "rocky-9").AddDir("/run/systemd/system", 0o755, 0, 0)
+	running := listen(fixtureFS(t, "rocky-9")).AddDir("/run/systemd/system", 0o755, 0, 0)
 	f := servicesCollect(t, hostfs.NewTestHost(running, hostfs.RecordedRunner{"systemctl list-units": {Stdout: string(out)}}, true))
 	s := f.Value.(*Services)
 	if s.Active["telnet.socket"] != "listening" || s.Active["dbus-broker.service"] != "running" || s.Active["ldconfig.service"] != "exited" {
@@ -247,7 +247,7 @@ func TestServicesStarted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	running := fixtureFS(t, "rocky-9").AddDir("/run/systemd/system", 0o755, 0, 0)
+	running := listen(fixtureFS(t, "rocky-9")).AddDir("/run/systemd/system", 0o755, 0, 0)
 	f := servicesCollect(t, hostfs.NewTestHost(running, hostfs.RecordedRunner{"systemctl list-units": {Stdout: string(out)}}, true))
 	got = startedNames(f.Value.(*Services))
 	for _, want := range []string{"unit:telnet:/usr/sbin/in.telnetd", "active:telnet:/usr/sbin/in.telnetd", "unit:tftp:/usr/sbin/in.tftpd"} {
