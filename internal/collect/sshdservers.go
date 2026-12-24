@@ -1,6 +1,8 @@
 package collect
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -18,6 +20,7 @@ import (
 type sshdServer struct {
 	name    string // the unit, script or inetd entry; "" when nothing starts it
 	program string // "" when nothing starts it
+	argv0   string // the name it is started by, "" when nothing starts it
 	options sshdOptions
 }
 
@@ -44,7 +47,8 @@ type sshdOptions struct {
 // of all are listed.
 var sshdPerServer = map[string]bool{
 	"acceptenv": true, "addressfamily": true, "authorizedkeysfile": true, "hostcertificate": true, "hostkey": true,
-	"listenaddress": true, "pidfile": true, "port": true, "setenv": true, "subsystem": true,
+	"listenaddress": true, "pamservicename": true, "pidfile": true, "port": true, "setenv": true,
+	"subsystem": true,
 }
 
 // sshdKeyword is what a keyword of sshd_config looks like.
@@ -173,7 +177,7 @@ func (o *sshdOptions) setting(v commandArg) (problem string) {
 	case "logingracetime", "clientaliveinterval":
 		value = sshdSeconds(value)
 	}
-	if v.open >= 0 && !sshdPerServer[key] {
+	if v.open >= 0 && (!sshdPerServer[key] || key == sshdPAMService) {
 		if _, set := o.set[key]; !set || sshdCumulative[key] {
 			delete(o.set, key)
 			o.unknown[key] = v.source
@@ -270,12 +274,13 @@ func sshdServers(ctx context.Context, h *hostfs.Host) (servers []sshdServer, fou
 				continue
 			}
 			found = true
-			o, server, problem := parseSSHDOptions(inetdArgs(services, st))
+			argv0, args := inetdArgs(services, st)
+			o, server, problem := parseSSHDOptions(args)
 			switch {
 			case problem != "":
 				problems = append(problems, fmt.Sprintf("%s starts sshd with %s", st.Name, problem))
 			case server:
-				servers = append(servers, sshdServer{name: st.Name + " (" + st.Kind + ")", program: program, options: o})
+				servers = append(servers, sshdServer{name: st.Name + " (" + st.Kind + ")", program: program, argv0: cmp.Or(argv0, st.Program), options: o})
 			}
 		}
 	}
@@ -334,7 +339,7 @@ func seemsSSHD(c startCommand) bool {
 func sshdOfUnit(units *unitFiles, unit string) (servers []sshdServer, runs bool, problems []string) {
 	settings := units.load(unit)
 	problems = slices.Clone(settings.problems)
-	named := false // some command is about sshd
+	named := false // some command starts a server, or may
 	for _, c := range units.commands(unit) {
 		if dir, base := path.Split(c.program); path.Base(dir) == "init.d" && isSSHName(base) {
 			// The unit that systemd-sysv-generator writes for an init script.
@@ -359,12 +364,11 @@ func sshdOfUnit(units *unitFiles, unit string) (servers []sshdServer, runs bool,
 			}
 			continue
 		}
-		named = true
 		o, server, problem := parseSSHDOptions(c.args)
 		if !server && c.problem == "" {
-			continue // it only tests the configuration
+			continue // it only tests the configuration, as ExecStartPre= of Debian does
 		}
-		runs = true
+		named, runs = true, true
 		switch {
 		case c.problem != "":
 			problem = c.problem + " (" + c.source + ")"
@@ -377,7 +381,7 @@ func sshdOfUnit(units *unitFiles, unit string) (servers []sshdServer, runs bool,
 			problems = append(problems, fmt.Sprintf("how the SSH server of %s is configured is not known: %s", unit, problem))
 			continue
 		}
-		servers = append(servers, sshdServer{name: unit, program: program, options: o})
+		servers = append(servers, sshdServer{name: unit, program: program, argv0: c.argv0, options: o})
 	}
 	if !named && isSSHName(serviceName(unit)) {
 		problems = append(problems, unit+" does not start sshd itself, so the options of the SSH server are not known")
@@ -446,7 +450,7 @@ func isFile(fsys hostfs.FS, name string) bool {
 // the variable that the script of Debian, or of Red Hat, takes from a file.
 func sshdOfScript(fsys hostfs.FS, script string) (sshdServer, string) {
 	name := path.Base(script)
-	s := sshdServer{name: name + " (init script)", program: sshdPrograms[0]}
+	s := sshdServer{name: name + " (init script)", program: sshdPrograms[0], argv0: sshdPrograms[0]}
 	unknown := func(source string) (sshdServer, string) {
 		return s, "the options that the init script " + script + " starts sshd with are not known (" + source + ")"
 	}
@@ -570,8 +574,9 @@ func splitArgs(value, source string) []commandArg {
 	return args
 }
 
-// inetdArgs are the arguments, without argv[0], of an inetd or xinetd entry.
-func inetdArgs(s *Services, st StartedService) []commandArg {
+// inetdArgs are the arguments of an inetd or xinetd entry; name is argv[0]
+// when the entry has it.
+func inetdArgs(s *Services, st StartedService) (name string, args []commandArg) {
 	line, argv0 := "", false
 	for _, e := range s.Inetd {
 		if st.Kind == "inetd" && e.Source == st.Source {
@@ -584,14 +589,36 @@ func inetdArgs(s *Services, st StartedService) []commandArg {
 			argv0 = path.Base(e.Settings["server"]) == "tcpd" || strings.Contains(strings.ToUpper(e.Settings["flags"]), "NAMEINARGS")
 		}
 	}
-	var args []commandArg
 	for _, w := range strings.Fields(line) {
 		args = append(args, commandArg{text: w, open: -1, source: st.Source})
 	}
 	if argv0 && len(args) > 0 {
-		args = args[1:]
+		name, args = args[0].text, args[1:]
 	}
-	return args
+	return name, args
+}
+
+// pamService is the PAM service of a server that does not set PAMServiceName:
+// sshd, or in OpenSSH before 9.8, which has no such keyword, the name that the
+// server is started by. old is true when sshd -T says that it has none.
+func (s sshdServer) pamService(fsys hostfs.FS, old bool) (facts.Setting, error) {
+	const usual = "sshd"
+	name := path.Base(cmp.Or(s.argv0, usual))
+	set := facts.Setting{Value: usual, Source: "default (sshd_config(5))"}
+	if name == usual {
+		return set, nil
+	}
+	if !old {
+		data, err := fsys.ReadFile(s.program)
+		if err != nil {
+			return set, err
+		}
+		old = !bytes.Contains(data, []byte(sshdPAMService))
+	}
+	if old {
+		set = facts.Setting{Value: name, Source: "the name that " + s.name + " starts the server by"}
+	}
+	return set, nil
 }
 
 // systemProgram reports whether a path is in the directories of the

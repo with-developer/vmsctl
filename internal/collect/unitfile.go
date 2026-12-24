@@ -86,6 +86,7 @@ type commandArg struct {
 // startCommand is a command that a unit runs, with its arguments.
 type startCommand struct {
 	program string
+	argv0   string // the name that the program is given
 	args    []commandArg
 	source  string
 	// problem says why the arguments are not known; "" when they are.
@@ -722,6 +723,7 @@ func (u *unitFiles) startCommand(s *unitSettings, unit string, c unitCommand) st
 	}
 	program, known := expandSpecifiers(c.program, unit)
 	out.program = u.findProgram(program)
+	out.argv0 = program
 	switch {
 	case !known:
 		out.problem = "the path of the program is not known"
@@ -741,7 +743,10 @@ func (u *unitFiles) startCommand(s *unitSettings, unit string, c unitCommand) st
 		out.args = append(out.args, args...)
 	}
 	if c.argv0 && len(out.args) > 0 {
-		out.args = out.args[1:]
+		if out.args[0].open >= 0 && out.problem == "" {
+			out.problem = "the name that the program is given is not known"
+		}
+		out.argv0, out.args = out.args[0].text, out.args[1:]
 	}
 	return out
 }

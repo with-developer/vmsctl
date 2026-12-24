@@ -25,6 +25,16 @@ type LoginDefs struct {
 	Present bool `json:"present"`
 	// Settings are keyed by the exact (upper-case) key, e.g. PASS_MAX_DAYS.
 	Settings map[string]facts.Setting `json:"settings"`
+	// Effective holds what the settings amount to together with others:
+	//   - umask: the most permissive umask that a login (login, SSH, su) gets
+	//     before the startup files of the shell. That is UMASK of login.defs,
+	//     or what pam_umask sets in the PAM session: its umask= option, or
+	//     else the first UMASK of login.defs or /etc/default/login; and the
+	//     umask= in the GECOS field of an account in /etc/passwd, which
+	//     pam_umask applies too. That USERGROUPS_ENAB, or usergroups of
+	//     pam_umask, adds write permission for a user's own private group is
+	//     not counted.
+	Effective map[string]facts.Setting `json:"effective"`
 }
 
 // loginDefsDefaults are the values shadow-utils uses when a key is absent
@@ -82,12 +92,12 @@ func parseCLong(s string) (int64, bool) {
 type loginDefsCollector struct{}
 
 func (loginDefsCollector) Name() string          { return "login_defs" }
-func (loginDefsCollector) Version() int          { return 1 }
+func (loginDefsCollector) Version() int          { return 2 }
 func (loginDefsCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (loginDefsCollector) Type() reflect.Type    { return reflect.TypeFor[LoginDefs]() }
 
-func (loginDefsCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Facts, error) {
-	ld := &LoginDefs{Settings: map[string]facts.Setting{}}
+func (loginDefsCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, error) {
+	ld := &LoginDefs{Settings: map[string]facts.Setting{}, Effective: map[string]facts.Setting{}}
 	econf := usesLibeconf(h.FS)
 	main := "/etc/login.defs"
 	if econf && !exists(h.FS, main) {
@@ -127,7 +137,15 @@ func (loginDefsCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Fac
 			ld.Settings[key] = facts.Setting{Value: value, Source: "default (login.defs(5))"}
 		}
 	}
-	return engine.Facts{Value: ld, Complete: true}, nil
+	f := engine.Facts{Value: ld, Complete: true}
+	umask, unknown, err := sessionUmask(ctx, h, ld.Settings["UMASK"])
+	if err != nil {
+		return engine.Facts{}, err
+	}
+	if ld.Effective["umask"] = umask; unknown != "" {
+		f.Partial, f.Skipped = []string{"effective.umask"}, []string{"the umask of sessions: " + unknown}
+	}
+	return f, nil
 }
 
 type loginDef struct {
