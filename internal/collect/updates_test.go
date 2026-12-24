@@ -3,11 +3,12 @@ package collect
 import (
 	"context"
 	"encoding/json"
+	"io/fs"
+	"maps"
 	"strings"
 	"testing"
 
 	"github.com/with-developer/vmsctl/internal/engine"
-	"github.com/with-developer/vmsctl/internal/facts"
 	"github.com/with-developer/vmsctl/internal/hostfs"
 )
 
@@ -37,11 +38,23 @@ func TestUbuntuUpdatesAndUfw(t *testing.T) {
 	if !complete || !fw.Ufw.Present || fw.Ufw.Settings["enabled"].Value != "no" || !fw.Ufw.Settings["enabled"].Explicit || fw.Ufw.Settings["enabled"].Source != "/etc/ufw/ufw.conf:6" {
 		t.Errorf("ufw: %+v (complete %v)", fw.Ufw, complete)
 	}
+	m.AddFile("/etc/os-release", "ID=ubuntu\nVERSION_ID=\"24.04\"\nVERSION_CODENAME=noble\n", 0o644, 0, 0)
 	u, complete, skipped := updatesOf(t, m)
-	if !complete {
+	if !complete || len(skipped) != 0 {
 		t.Fatalf("incomplete: %v", skipped)
 	}
 	a := u.Apt
+	if a.Problem != "" || a.OnShutdown {
+		t.Errorf("the configuration of the package: %+v", a)
+	}
+	for _, name := range []string{"apt-daily", "apt-daily-upgrade"} {
+		if got, want := u.Units[name+".timer"], (UpdateUnit{Service: name + ".service"}); got != want {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+	if len(u.Units) != 2 {
+		t.Errorf("units: %+v", u.Units)
+	}
 	if !a.Present || a.Settings["update_package_lists"].Value != "1" || a.Settings["unattended_upgrade"].Value != "1" {
 		t.Errorf("apt: %+v", a)
 	}
@@ -69,9 +82,33 @@ func TestRockyDnfAutomatic(t *testing.T) {
 	}
 }
 
+// The units of a real AlmaLinux 9: both timers run, and only one of them installs whatever apply_updates is.
+func TestAlmaDnfAutomaticUnits(t *testing.T) {
+	u, complete, skipped := updatesOf(t, rpmHost(t, "ID=almalinux\nVERSION_ID=9\n"))
+	if !complete || len(skipped) != 0 || u.Dnf.Problem != "" {
+		t.Fatalf("complete %v, %v: %+v", complete, skipped, u.Dnf)
+	}
+	want := map[string]UpdateUnit{
+		"dnf-automatic.timer":         {Service: "dnf-automatic.service"},
+		"dnf-automatic-install.timer": {Service: "dnf-automatic-install.service", Installs: true},
+	}
+	if !maps.Equal(u.Units, want) {
+		t.Errorf("units: %+v", u.Units)
+	}
+}
+
+// The configuration of a real Debian 12 names its security archive in Origins-Pattern.
+func TestDebianUnattended(t *testing.T) {
+	m := fixtureFS(t, "updates/debian-12").AddFile("/etc/os-release", "ID=debian\nVERSION_ID=\"12\"\nVERSION_CODENAME=bookworm\n", 0o644, 0, 0)
+	u, complete, skipped := updatesOf(t, m)
+	if !complete || len(skipped) != 0 || u.Apt.Problem != "" || u.Apt.Settings["unattended_upgrade"].Value != "1" {
+		t.Errorf("complete %v, %v: %+v", complete, skipped, u.Apt)
+	}
+}
+
 func TestNothingConfigured(t *testing.T) {
 	u, complete, _ := updatesOf(t, hostfs.NewMemFS())
-	if !complete || u.Apt.Present || u.Dnf.Present || u.Yum.Present || u.Apt.Settings["unattended_upgrade"].Explicit {
+	if !complete || len(u.Units) != 0 || u.Apt.Problem != "" || u.Apt.Present || u.Dnf.Present || u.Yum.Present || u.Apt.Settings["unattended_upgrade"].Explicit {
 		t.Errorf("an empty host: %+v (complete %v)", u, complete)
 	}
 	fw, complete := firewallOf(t, hostfs.NewMemFS())
@@ -80,14 +117,20 @@ func TestNothingConfigured(t *testing.T) {
 	}
 }
 
-func TestParseAptPeriodic(t *testing.T) {
+func TestAptPeriodic(t *testing.T) {
 	read := func(files map[string]string) (AptPeriodic, []string) {
 		m := hostfs.NewMemFS().AddDir("/etc/apt/apt.conf.d", 0o755, 0, 0)
 		for name, body := range files {
 			m.AddFile(name, body, 0o644, 0, 0)
 		}
-		u, _, skipped := updatesOf(t, m)
-		return u.Apt, skipped
+		got, err := updatesCollector{}.Collect(context.Background(), hostfs.NewTestHost(m, nil, false))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Complete {
+			return got.Value.(*Updates).Apt, nil
+		}
+		return got.Value.(*Updates).Apt, got.Skipped
 	}
 	// the last statement wins, across files in the order of their names, and apt.conf after them
 	a, _ := read(map[string]string{
@@ -111,45 +154,34 @@ func TestParseAptPeriodic(t *testing.T) {
 	if len(skipped) != 1 || !strings.Contains(skipped[0], "not an interval") {
 		t.Errorf("a value that is not an interval: %v", skipped)
 	}
-	// every other way to write Periodic is not read, and says so: a check cannot decide on a value that may be old or wrong
-	for name, body := range map[string]string{
-		"block form":            "APT::Periodic {\n  Unattended-Upgrade \"1\";\n};\n",
-		"nested on a line":      "APT { Periodic { Unattended-Upgrade \"1\"; }; };\n",
-		"two statements":        "APT::Periodic::Enable \"0\"; APT::Periodic::Unattended-Upgrade \"1\";\n",
-		"a block comment":       "/* APT::Periodic::Unattended-Upgrade \"0\";\n*/\nAPT::Periodic::Unattended-Upgrade \"1\";\n",
-		"a #clear":              "#clear APT::Periodic;\nAPT::Periodic::Unattended-Upgrade \"1\";\n",
-		"a statement continued": "APT::Periodic::Unattended-Upgrade\n  \"1\";\n",
+	// every way to write it is read, with the line of the value that is in effect
+	for _, tt := range []struct{ name, body, value, source string }{
+		{"block form", "APT::Periodic {\n  Unattended-Upgrade \"1\";\n};\n", "1", "/etc/apt/apt.conf.d/20z:2"},
+		{"nested on a line", "APT { Periodic { Unattended-Upgrade \"1\"; }; };\n", "1", "/etc/apt/apt.conf.d/20z:1"},
+		{"two statements", "APT::Periodic::Enable \"0\"; APT::Periodic::Unattended-Upgrade \"1\";\n", "1", "/etc/apt/apt.conf.d/20z:1"},
+		{"a block comment", "/* APT::Periodic::Unattended-Upgrade \"0\";\n*/\nAPT::Periodic::Unattended-Upgrade \"1\";\n", "1", "/etc/apt/apt.conf.d/20z:3"},
+		{"a #clear before it", "#clear APT::Periodic;\nAPT::Periodic::Unattended-Upgrade \"1\";\n", "1", "/etc/apt/apt.conf.d/20z:2"},
+		{"a #clear after it", "APT::Periodic::Unattended-Upgrade \"1\";\n#clear APT::Periodic;\n", "", ""},
+		{"a statement continued", "APT::Periodic::Unattended-Upgrade\n  \"1\";\n", "1", "/etc/apt/apt.conf.d/20z:2"},
 	} {
-		_, skipped := read(map[string]string{"/etc/apt/apt.conf.d/20z": body})
-		if len(skipped) == 0 {
-			t.Errorf("%s: read as if it were plain", name)
+		a, skipped := read(map[string]string{"/etc/apt/apt.conf.d/20z": tt.body})
+		if got := a.Settings["unattended_upgrade"]; got.Value != tt.value || got.Source != tt.source || len(skipped) != 0 {
+			t.Errorf("%s: %+v %v", tt.name, got, skipped)
 		}
 	}
-	// a file with nothing about Periodic is nothing to be unsure about, whatever else it has
-	_, skipped = read(map[string]string{"/etc/apt/apt.conf.d/50u": "Unattended-Upgrade::Allowed-Origins {\n  \"${distro_id}:${distro_codename}-security\";\n};\n/* a comment */\n"})
-	if len(skipped) != 0 {
-		t.Errorf("a file that does not mention Periodic: %v", skipped)
-	}
-}
-
-func TestParseAutomatic(t *testing.T) {
-	a := Automatic{Settings: map[string]facts.Setting{}}
-	parseAutomatic("/etc/dnf/automatic.conf", []byte("[base]\napply_updates = yes\n[commands]\nupgrade_type = security\t; only these\napply_updates = True # all of them\n[email]\napply_updates = no\n"), [2]string{"apply_updates", "upgrade_type"}, &a)
-	if a.Settings["apply_updates"].Value != "yes" || a.Settings["upgrade_type"].Value != "security" || a.Settings["apply_updates"].Source != "/etc/dnf/automatic.conf:5" {
-		t.Errorf("sections and spellings: %+v", a)
-	}
-	typo := Automatic{Settings: map[string]facts.Setting{}}
-	parseAutomatic("f", []byte("[commands]\napply_updates = ys\n"), [2]string{"apply_updates", "update_cmd"}, &typo)
-	if typo.Settings["apply_updates"].Value != "ys" { // neither yes nor no
-		t.Errorf("a typo is kept as it is: %+v", typo)
+	// apt refuses the whole configuration at an error in any of its files, so nothing is certain
+	_, skipped = read(map[string]string{"/etc/apt/apt.conf.d/20z": "APT::Periodic::Unattended-Upgrade \"1\";\n", "/etc/apt/apt.conf.d/50z": "Foo::Bar \"hunter2\"\n"})
+	if len(skipped) == 0 || !strings.HasPrefix(skipped[0], "/etc/apt/apt.conf.d/50z:1: ") || strings.Contains(skipped[0], "hunter2") {
+		t.Errorf("a file that apt refuses: %v", skipped)
 	}
 }
 
 // The file of a real CentOS 7 with yum-cron: it only downloads, and applies nothing, unless configured.
 func TestCentosYumCron(t *testing.T) {
-	u, complete, skipped := updatesOf(t, fixtureFS(t, "updates/centos-7"))
-	if !complete {
-		t.Fatalf("incomplete: %v", skipped)
+	m := fixtureFS(t, "updates/centos-7").AddFile(yumCronJob, "#!/bin/bash\n", 0o755, 0, 0).AddFile("/etc/os-release", "ID=centos\nVERSION_ID=7\n", 0o644, 0, 0)
+	u, complete, skipped := updatesOf(t, m)
+	if !complete || len(skipped) != 0 || u.Yum.Problem != "" || u.Units["yum-cron.service"].Problem != "" || u.Units["crond.service"].Problem != "" || len(u.Units) != 2 {
+		t.Fatalf("complete %v, %v: %+v", complete, skipped, u)
 	}
 	y := u.Yum
 	if !y.Present || y.Settings["apply_updates"].Value != "no" || y.Settings["upgrade_type"].Value != "default" || y.Settings["apply_updates"].Source != "/etc/yum/yum-cron.conf:20" {
@@ -179,11 +211,17 @@ func TestUfwEnabled(t *testing.T) {
 
 // No input makes the parsers fail; the files come from the host that is scanned.
 func FuzzUpdates(f *testing.F) {
+	f.Add([]byte("Unattended-Upgrade::Origins-Pattern {\"origin=Debian,label=${x}\";};\nUnattended-Upgrade::Package-Blacklist {\"*\"; \"lib.*\";};\n#clear a::b;\n"), []byte("[base]\nexclude = a*\n b\n[commands]\napply_updates : on ; x\n"), []byte("[Timer]\nUnit=\nOnCalendar=daily\n[Service]\nExecStart=-/usr/bin/dnf-automatic \\\n --timer\n"))
 	f.Add([]byte("APT::Periodic::Unattended-Upgrade \"1\";\nAPT::Periodic { Enable \"0\"; };\n"), []byte("[commands]\napply_updates = yes\n"), []byte("ENABLED=yes\n"))
 	f.Fuzz(func(t *testing.T, apt, auto, ufw []byte) {
 		m := hostfs.NewMemFS().
 			AddFile("/etc/apt/apt.conf.d/20x", string(apt), 0o644, 0, 0).
+			AddFile("/etc/os-release", "ID=debian\nVERSION_CODENAME=bookworm\n", 0o644, 0, 0).
+			AddFile(dpkgStatus, "Package: libc6\nStatus: install ok installed\nVersion: 1\nArchitecture: arm64\n\n", 0o644, 0, 0).
 			AddFile("/etc/dnf/automatic.conf", string(auto), 0o644, 0, 0).
+			AddFile("/etc/yum/yum-cron.conf", string(auto), 0o644, 0, 0).
+			AddFile("/etc/systemd/system/dnf-automatic.timer", string(ufw), 0o644, 0, 0).
+			AddFile("/etc/systemd/system/dnf-automatic.service", string(ufw), 0o644, 0, 0).
 			AddFile("/etc/ufw/ufw.conf", string(ufw), 0o644, 0, 0)
 		h := hostfs.NewTestHost(m, nil, false)
 		if _, err := (updatesCollector{}).Collect(context.Background(), h); err != nil {
@@ -200,8 +238,17 @@ func FuzzUpdates(f *testing.F) {
 func TestNoSecretReachesTheFacts(t *testing.T) {
 	m := hostfs.NewMemFS().
 		AddFile("/etc/apt/apt.conf.d/20auto-upgrades", "Acquire::http::Proxy \"http://alice:hunter2@proxy.example:3128\";\nAPT::Periodic::Unattended-Upgrade \"1\";\nUnattended-Upgrade::Mail \"root\"; // token=hunter2\n", 0o644, 0, 0).
+		AddFile("/etc/apt/apt.conf.d/50x", "Unattended-Upgrade::Allowed-Origins {\"hunter2:hunter2:hunter2\";};\nUnattended-Upgrade::Package-Blacklist {\"(hunter2\";};\nUnattended-Upgrade::Update-Days {\"hunter2\"; \"Mon\";};\n", 0o644, 0, 0).
+		AddFile("/etc/os-release", "ID=debian\nVERSION_ID=12\nVERSION_CODENAME=bookworm\n", 0o644, 0, 0).
+		AddFile("/etc/dnf/dnf.conf", "[main]\nproxy_password = hunter2\nexclude = hunter2*\n", 0o644, 0, 0).
+		AddFile("/etc/yum.conf", "[main]\nproxy_password = hunter2\n  hunter2\n", 0o644, 0, 0).
+		AddFile("/etc/systemd/system/apt-daily.timer", "[Timer]\nOnCalendar=daily\nUnit=apt-daily.service \\\nEnvironment=TOKEN=hunter2\n", 0o644, 0, 0).
+		AddFile("/etc/systemd/system/apt-daily.service", "[Service]\nEnvironment=TOKEN=hunter2\nExecStart=/usr/local/bin/update --password hunter2\n", 0o644, 0, 0).
+		AddFile("/etc/systemd/system/dnf-automatic.timer", "[Unit]\nConditionHost=hunter2\n[Timer]\nOnCalendar=daily\n", 0o644, 0, 0).
+		AddFile("/etc/systemd/system/apt-daily-upgrade.timer", "[Timer]\nOnCalendar=hunter2\nOnBootSec=1\nUnit=hunter2\n[Unit]\nConditionPathExists=/hunter2/hunter2\n", 0o644, 0, 0).
+		SetError("/hunter2", fs.ErrPermission).
 		AddFile("/etc/dnf/automatic.conf", "[email]\nemail_host = smtp.example\nemail_password = hunter2\n[commands]\napply_updates = yes\n[command_email]\nemail_to = hunter2@example\n", 0o644, 0, 0).
-		AddFile("/etc/yum/yum-cron.conf", "[commands]\napply_updates = yes # password hunter2\n[email]\nsmtp_password = hunter2\n", 0o644, 0, 0).
+		AddFile("/etc/yum/yum-cron.conf", "[commands]\napply_updates = yes\ndownload_updates = yes # password hunter2\nupdate_cmd = hunter2/x\n[email]\nsmtp_password = hunter2\n", 0o644, 0, 0).
 		AddFile("/etc/ufw/ufw.conf", "# the password is hunter2\nENABLED=yes\nLOGLEVEL=low\n", 0o644, 0, 0)
 	h := hostfs.NewTestHost(m, nil, false)
 	for _, c := range []interface {
