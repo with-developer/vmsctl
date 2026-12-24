@@ -198,7 +198,9 @@ func (e *evalEnv) unknownParts(b *bindings, trails map[string][][]string) []stri
 	relevant := func(name string) bool { _, ok := trails[name]; return trails == nil || ok }
 	// A field is relevant when v read it, or a part of it, or all of it (a
 	// collector marks sysctl.params.kernel.kptr_restrict unknown; a check of
-	// another parameter does not depend on it).
+	// another parameter does not depend on it). Of a collector, or a map, that
+	// is itself unknown, v does not say which part it read (pruneUnknown):
+	// every field in it is named.
 	relevantField := func(field string) bool {
 		name, rest, _ := strings.Cut(field, ".")
 		if trails == nil {
