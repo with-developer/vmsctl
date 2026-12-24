@@ -338,20 +338,15 @@ func TestServicesXinetdOneLine(t *testing.T) {
 	}
 }
 
-// A .wants link to a unit file of another name, or to nothing, is read as
-// the link says.
+// A .wants link to a unit file of another name is read as the link says.
 func TestServicesWantsLinks(t *testing.T) {
 	m := hostfs.NewMemFS().
 		AddFile("/usr/lib/systemd/system/telnet-real.service", "[Service]\nExecStart=/usr/sbin/in.telnetd\n", 0o644, 0, 0).
 		AddDir("/etc/systemd/system/multi-user.target.wants", 0o755, 0, 0).
-		AddSymlink("/etc/systemd/system/multi-user.target.wants/telnet.service", "/usr/lib/systemd/system/telnet-real.service").
-		AddSymlink("/etc/systemd/system/multi-user.target.wants/ghost.service", "/usr/lib/systemd/system/ghost.service")
+		AddSymlink("/etc/systemd/system/multi-user.target.wants/telnet.service", "/usr/lib/systemd/system/telnet-real.service")
 	s, _, _ := servicesFacts(t, m)
 	if u := s.Units["telnet.service"]; !u.Enabled || u.AliasOf != "telnet-real.service" {
 		t.Errorf("telnet.service = %+v, want an enabled alias of telnet-real.service", u)
-	}
-	if u := s.Units["ghost.service"]; !u.Enabled {
-		t.Errorf("ghost.service = %+v", u)
 	}
 }
 

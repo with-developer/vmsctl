@@ -430,16 +430,16 @@ boot, do not show as enabled. On a live target, Active shows them if they run.
 |---|---|---|
 | `services.systemd` | bool | Systemd is true when the target has systemd unit directories. |
 | `services.by_systemd` | bool | BySystemd is true when systemd is what starts the target: its init is systemd, or it has none. Packages leave unit files on a system with another init too. |
-| `services.active` | map of string | Active maps each unit systemd reports as active (or activating, reloading, ...) to its sub-state, such as "running", "listening" or "exited", on a live target. It is empty under --root and when systemd is not running; when systemd runs but cannot be asked, it is unknown. |
-| `services.units` | map of object | Units maps a systemd unit name (ssh.service, telnet.socket, getty@tty1.service) to how it is set up. Every unit with a file or an enabling link is listed. |
-| `services.units{}.enabled` | bool | Enabled is true when a .wants or .requires directory links to the unit, so it starts with the unit that wants it (at boot, for the usual targets). |
+| `services.active` | map of string | Active maps each unit systemd reports as active (or activating, reloading, ...) to its sub-state, such as "running", "listening" or "exited", on a live target. It is empty under --root and when systemd is not running; when systemd runs but cannot be asked, it is unknown. A unit that has exited because the program of its init script is gone, as after "apt remove", is not in it. |
+| `services.units` | map of object | Units maps a systemd unit name (ssh.service, telnet.socket, getty@tty1.service) to how it is set up. Every unit with a file is listed. So is one with only an enabling link when it is not known that no unit directory has its file. |
+| `services.units{}.enabled` | bool | Enabled is true when a .wants or .requires directory links to the unit, so it starts with the unit that wants it (at boot, for the usual targets). It is false when there is nothing to start: the unit file is gone, as after "apt remove", which leaves the link, or the unit runs only an init script that ends because its program is gone. |
 | `services.units{}.masked` | bool | Masked is true when the unit is linked to /dev/null or empty: it cannot start, enabled or not. |
 | `services.units{}.file` | string | File is the unit file systemd loads (a template's for an instance), "" when there is none. |
 | `services.units{}.alias_of` | string | AliasOf names the unit this name is an alias of, if it is one. |
 | `services.units{}.exec` | string | Exec is the program of a service's first ExecStart= line, from its unit file and its drop-ins, so a renamed or changed unit is still recognized. |
 | `services.units{}.source` | string | Source is the link that enables the unit, else its file. |
 | `services.sysv` | map of object | SysV maps an /etc/init.d script to whether a boot runlevel starts it. systemd runs such scripts too, unless a unit of the same name exists. |
-| `services.sysv{}.enabled` | bool | Enabled is true when an S link in /etc/rc[2-5S].d (or /etc/rc.d/rc[2-5].d) starts it, or with OpenRC (Alpine, Gentoo) a runlevel in /etc/runlevels. A service that OpenRC starts only because another one needs or wants it is in Started. |
+| `services.sysv{}.enabled` | bool | Enabled is true when an S link in /etc/rc[2-5S].d (or /etc/rc.d/rc[2-5].d) starts it, or with OpenRC (Alpine, Gentoo) a runlevel in /etc/runlevels. It is false for what a removed package leaves: a script that nobody may run, or that ends because its program is gone. A service that OpenRC starts only because another one needs or wants it is in Started. |
 | `services.sysv{}.source` | string |  |
 | `services.inetd` | list of object | Inetd lists the services /etc/inetd.conf starts (commented-out lines are not services). |
 | `services.inetd[].name` | string |  |

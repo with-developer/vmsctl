@@ -1,6 +1,6 @@
 # 0008. Package, service and socket facts
 
-- Status: Accepted; amended below (apk and several package databases, start options, listening services, OpenRC, what init starts itself)
+- Status: Accepted; amended below (apk and several package databases, start options, listening services, OpenRC, what init starts itself, removed packages)
 - Date: 2026-11-03
 
 ## Context
@@ -255,3 +255,37 @@ for a review.
 
 Not seen: what a script of `/etc/local.d` or `rc.local` starts, a server that a runlevel for the boot loader starts, and what the init of BusyBox
 does when there is no `/etc/inittab` (it runs `/etc/init.d/rcS`).
+
+## Amendment: what a removed package leaves behind (2026-12-25, issue #631)
+
+`apt remove` deletes the unit file and the program, and keeps the link that enables the unit, the init script and its start links until `apt
+purge`. These counted: "time synchronization is enabled" passed after chrony was removed, and "SNMP is not started" went on failing after
+snmpd was. On CentOS 7 `yum remove` leaves the links of nfs-server and rpcbind.socket. OpenRC was right already: `apk del` leaves an entry in the
+runlevel that leads to nothing, which does not count.
+
+We installed and removed about 60 packages on Debian 12 and 13, Ubuntu 22.04 to 26.04, CentOS 7, Rocky Linux 9 and Alpine 3.22, and booted systemd 249, 252, 257
+and 259 with a unit for each case below.
+
+- **An enabling link without a unit file does not count**, and `services.units` does not list the unit. The name of the link is what matters:
+  the unit file can be in any unit directory, be an alias, or be the template of an instance. Only drop-ins are no unit file.
+  A link to a file in another place counts when no unit directory has the name: systemd 219 of CentOS 7 loads that file, the later ones do not.
+- systemd makes a unit of an init script that has no unit file, so **a link with the name of an init script does count**, as the script, also
+  when no start link starts it. The name can be that of the script, without `.sh`, or one of its `Provides:` line.
+- An alias of a masked unit does not start, so a link with its name does not count.
+- Mounts, swaps, slices, scopes and devices need no file, so their links count as before.
+- **An init script that is not executable does not count.** dpkg takes that right from the script of a removed package, and neither systemd
+  nor sysvinit runs it then.
+- Ubuntu 22.04 leaves the script executable. It masks the unit, but `tftpd-hpa` and `xinetd` have none: systemd makes one, whose script ends
+  at once, and the unit stays active (exited). **A script does not count when it ends because its program is not there**, which is
+  known only when the script has nothing but plain assignments before a line such as `test -x $DAEMON || exit 0`. Any other line before it
+  (a file that is sourced, a function, a command) can change what happens, and the script counts. So does its unit. `services.active`
+  does not have the unit of a script that does not count and that has exited.
+- **What cannot be told counts, as before.** When a unit directory cannot be read, no unit is taken to be gone. On an image or with `--root` a
+  file is known to be gone only from a directory that has other files, at each step of the links that lead to it: anything else may be on a file
+  system that is not mounted. On a running host nothing is there. A file of `/run` or `/proc` that a script tests for says nothing.
+
+`other_ssh` had two of these rules of its own (issue #615) and now uses these.
+
+Not changed: the entries of inetd and xinetd count although inetd or xinetd itself was removed. Removing a server with apt leaves no active line
+in `/etc/inetd.conf`, and the entries that the package of xinetd leaves are disabled, so only an entry that somebody turned on
+is left. Not seen for an image: a unit that a generator makes (Quadlet of Podman) and that a link in `/etc` with no unit file enables.
