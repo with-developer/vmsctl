@@ -564,7 +564,12 @@ func (f *ImageFS) readSensitive(name string) ([]byte, error) { return f.read(nam
 
 // readSNMP implements sensitiveReader.
 func (f *ImageFS) readSNMP(name string) ([]byte, error) {
-	return f.read(name, otherSecret, MaxReadSize)
+	return f.read(name, anySecret&^snmpSecret, MaxReadSize)
+}
+
+// readBind implements sensitiveReader.
+func (f *ImageFS) readBind(name string) ([]byte, error) {
+	return f.read(name, anySecret&^bindSecret, MaxReadSize)
 }
 
 // readLarge reads a file that may be larger than MaxReadSize, up to limit.

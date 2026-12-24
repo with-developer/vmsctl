@@ -278,7 +278,12 @@ func (o *osFS) readSensitive(name string) ([]byte, error) { return o.read(name, 
 
 // readSNMP implements sensitiveReader.
 func (o *osFS) readSNMP(name string) ([]byte, error) {
-	return o.read(name, otherSecret, MaxReadSize)
+	return o.read(name, anySecret&^snmpSecret, MaxReadSize)
+}
+
+// readBind implements sensitiveReader.
+func (o *osFS) readBind(name string) ([]byte, error) {
+	return o.read(name, anySecret&^bindSecret, MaxReadSize)
 }
 
 // readLarge reads a file that may be larger than MaxReadSize, up to limit.

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"path"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,11 +17,12 @@ import (
 )
 
 // This file finds how the target starts a server whose configuration depends
-// on its command line: sshd, snmpd and vsftpd.
+// on its command line: sshd, snmpd, vsftpd and named.
 
 // daemon is a server program. O is what its command line says.
 type daemon[O any] struct {
 	name     string   // of the program
+	builds   []string // other names of the program, as packages have it
 	what     string   // what it is, after "an" or "the"
 	services []string // the names of the services that start it
 	programs []string // where the program usually is
@@ -177,7 +179,7 @@ func (d *daemon[O]) named(unit string) bool {
 func (d *daemon[O]) program(fsys hostfs.FS, program string) string {
 	p := program
 	for range 8 { // links to links
-		if path.Base(p) == d.name {
+		if base := path.Base(p); base == d.name || slices.Contains(d.builds, base) {
 			return p
 		}
 		target, err := fsys.ReadLink(p)
@@ -350,6 +352,21 @@ func isFile(fsys hostfs.FS, name string) bool {
 // its text: a shell can put it together in any way.
 func packagedScript(text []byte, sums ...string) bool {
 	return slices.Contains(sums, fmt.Sprintf("%x", sha256.Sum256(text)))
+}
+
+// defaultsArgs is sourcedArgs for a file whose other settings can change what the
+// server does: only the harmless ones may be there.
+func defaultsArgs(fsys hostfs.FS, file, variable string, harmless *regexp.Regexp) (args []commandArg, unknown string) {
+	if data, err := fsys.ReadFile(file); err == nil {
+		n := 0
+		for line := range strings.Lines(string(data)) {
+			n++
+			if line = strings.TrimSpace(line); line != "" && line[0] != '#' && !strings.HasPrefix(line, variable+"=") && !harmless.MatchString(line) {
+				return nil, file + ":" + strconv.Itoa(n)
+			}
+		}
+	}
+	return sourcedArgs(fsys, file, variable)
 }
 
 // sourcedArgs reads the arguments in a variable of a file that an init script

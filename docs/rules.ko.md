@@ -1504,7 +1504,7 @@ syslog 설정은 시스템 계정 소유, 다른 사용자 읽기 금지 — 심
 
 BIND 존 전송이 제한됨 — 심각도 높음, 위반하는 것을 나열합니다.
 
-/etc/named.conf(또는 /etc/bind/named.conf)와 그 파일이 포함하는 파일에서, 아무 호스트나 존 전송을 받을 수 있는 primary와 secondary 존을 나열합니다. 존에 allow-transfer가 적용되지 않거나(BIND는 이때 모두에게 허용합니다) any를 포함하는 경우입니다. allow-transfer는 존, 그 view, options에서 읽고 acl 이름도 따라갑니다. 모든 설치가 호스트 자신을 위해 정의하는 존(localhost와 루프백 역방향 존)은 뺍니다. BIND가 시작되어 있고 설정이 있을 때 적용되며, 다른 DNS 서버는 services.review-dns-other가 봅니다.
+BIND가 제공하는 존 가운데 아무 호스트나 전송받을 수 있는 존을 나열합니다. allow-transfer에 any가 들어 있거나, 존에 적용되는 allow-transfer가 없어 BIND가 모두에게 허용하는 경우입니다. 이 기본값은 BIND 9.20에서 허용 안 함으로 바뀌었으므로, 설치된 패키지가 9.20 이상인 것이 확인되면 문제로 보지 않습니다. allow-transfer는 존, 그 view, options에서 읽고 acl 이름도 따라갑니다. 설정은 BIND가 시작할 때 읽는 파일과 그 파일이 포함하는 파일에서 읽습니다. 보통 /etc/named.conf나 /etc/bind/named.conf이며, 유닛과 환경 파일(/etc/sysconfig/named의 NAMEDCONF, /etc/default/named의 OPTIONS 등), init 스크립트에 -c나 -t 옵션이 있으면 그 파일입니다. BIND가 여러 개 시작되면 모두 점검합니다. 모든 설치가 호스트 자신을 위해 정의하는 존(localhost와 루프백 역방향 존)은 제외합니다. 설정이나 BIND를 시작하는 방법을 알 수 없으면, 열려 있는 존이 발견되지 않는 한 결과는 ERROR입니다. BIND가 시작되어 있고 설정이 있을 때 적용되며, 다른 DNS 서버는 services.review-dns-other가 봅니다.
 
 **이유.** 존 전송은 존의 모든 이름을 넘겨주므로, 공격자에게 네트워크 지도를 건네는 셈입니다.
 
@@ -1514,11 +1514,11 @@ BIND 존 전송이 제한됨 — 심각도 높음, 위반하는 것을 나열합
 
 BIND 동적 업데이트가 제한됨 — 심각도 높음, 위반하는 것을 나열합니다.
 
-/etc/named.conf(또는 /etc/bind/named.conf)와 그 파일이 포함하는 파일에서, allow-update에 any가 들어 있는 primary 존을 나열합니다. allow-update나 update-policy를 설정하지 않으면 동적 업데이트는 꺼져 있습니다. 주소, 키, update-policy는 제한한 것으로 봅니다. BIND가 시작되어 있고 설정이 있을 때 적용되며, 다른 DNS 서버는 services.review-dns-other가 봅니다.
+아무 호스트의 동적 업데이트나 받는 primary 존과, 받은 업데이트를 primary로 그대로 전달하는 secondary 존을 나열합니다. 존, 그 view, options의 allow-update나 allow-update-forwarding에 any가 들어 있는 경우입니다. primary가 secondary의 주소를 믿고 업데이트를 허용하면, secondary를 거쳐 누구나 존을 바꿀 수 있습니다. 두 옵션 모두 설정하지 않으면 꺼져 있습니다. 주소, 키, update-policy는 제한한 것으로 봅니다. 설정은 BIND가 시작할 때 읽는 파일과 그 파일이 포함하는 파일에서 읽습니다. 보통 /etc/named.conf나 /etc/bind/named.conf이며, 유닛과 환경 파일(/etc/sysconfig/named의 NAMEDCONF, /etc/default/named의 OPTIONS 등), init 스크립트에 -c나 -t 옵션이 있으면 그 파일입니다. BIND가 여러 개 시작되면 모두 점검합니다. 설정이나 BIND를 시작하는 방법을 알 수 없으면, 열려 있는 존이 발견되지 않는 한 결과는 ERROR입니다. BIND가 시작되어 있고 설정이 있을 때 적용되며, 다른 DNS 서버는 services.review-dns-other가 봅니다.
 
 **이유.** 존을 업데이트할 수 있는 사람은 그 존의 이름을 자기 호스트로 돌릴 수 있습니다.
 
-**조치 방법.** 키(`allow-update { key dhcp-updates; };`)나 update-policy가 있을 때만 업데이트를 허용하거나, allow-update를 지우세요.
+**조치 방법.** 키(`allow-update { key dhcp-updates; };`)나 update-policy가 있을 때만 업데이트를 허용하거나, allow-update를 지우세요. secondary에서는 allow-update-forwarding에 허용할 클라이언트만 지정하거나 지우세요.
 
 #### `services.ftp-account-shell`
 
@@ -1674,7 +1674,7 @@ Postfix가 VRFY 명령에 응답하지 않음 — 심각도 중간, 설정 하�
 
 DNS 서버의 존 전송·업데이트 설정 검토 — 심각도 높음, 사람이 검토합니다(`MANUAL`).
 
-BIND가 아닌 DNS 서버가 시작되어 있거나, BIND가 시작되어 있는데 일반적인 위치에 named.conf가 없을 때 적용됩니다(설정이 있는 BIND는 services.bind-restrict-transfer와 services.bind-restrict-update가 봅니다). 설정을 검토할 수 있도록 서버가 시작된 경로를 보여 줍니다. 그 밖에는 해당하지 않습니다.
+BIND가 아닌 DNS 서버가 시작되어 있거나, BIND가 시작되어 있는데 BIND가 읽는 위치에 named.conf가 없을 때 적용됩니다(설정이 있는 BIND는 services.bind-restrict-transfer와 services.bind-restrict-update가 봅니다). 설정을 검토할 수 있도록 서버가 시작된 경로를 보여 줍니다. 그 밖에는 해당하지 않습니다.
 
 **이유.** 존 전송은 공격자에게 네트워크 지도를 건네고, 열린 동적 업데이트는 그것을 바꾸게 합니다.
 

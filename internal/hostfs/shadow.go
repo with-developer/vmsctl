@@ -33,6 +33,8 @@ type sensitiveReader interface {
 	// readSNMP reads a file as ReadFile does, but the files of net-snmp are not
 	// refused. Where they are, users other than root can put links to any other file.
 	readSNMP(name string) ([]byte, error)
+	// readBind is the same for the files of BIND.
+	readBind(name string) ([]byte, error)
 }
 
 // ReadShadow parses /etc/shadow and returns only non-secret fields. The file

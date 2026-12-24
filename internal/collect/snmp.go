@@ -8,7 +8,6 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/with-developer/vmsctl/internal/engine"
@@ -77,7 +76,7 @@ func (snmpCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts,
 				continue
 			}
 			known := false
-			if agent.Prefixes, known = snmpPrefixes(h.FS, s.program); !known && len(agent.ConfDirs) == 0 && !agent.NoDefaults {
+			if agent.Prefixes, known = installPrefixes(h.FS, s.program); !known && len(agent.ConfDirs) == 0 && !agent.NoDefaults {
 				problems = append(problems, "the directories that the SNMP agent "+s.program+" reads are not known")
 			}
 			agents = append(agents, agent)
@@ -138,7 +137,7 @@ func (snmpCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts,
 func installedAgents(fsys hostfs.FS) (agents []hostfs.SNMPAgent) {
 	for _, program := range snmpdDaemon.programs {
 		if installed(fsys, []string{program}) {
-			prefixes, _ := snmpPrefixes(fsys, program)
+			prefixes, _ := installPrefixes(fsys, program)
 			agents = append(agents, hostfs.SNMPAgent{Prefixes: prefixes})
 		}
 	}
@@ -148,10 +147,10 @@ func installedAgents(fsys hostfs.FS) (agents []hostfs.SNMPAgent) {
 	return agents
 }
 
-// snmpPrefixes returns the directories that an agent built from source may be installed in: /usr/local of /usr/local/sbin/snmpd, and
-// also /usr/local/stow/net-snmp when that is a link to a program there. There is none for the agent of a package. known is false when
+// installPrefixes returns the directories that a server built from source may be installed in: /usr/local of /usr/local/sbin/snmpd, and
+// also /usr/local/stow/net-snmp when that is a link to a program there. There is none for the server of a package. known is false when
 // the path of the program does not say so.
-func snmpPrefixes(fsys hostfs.FS, program string) (prefixes []string, known bool) {
+func installPrefixes(fsys hostfs.FS, program string) (prefixes []string, known bool) {
 	for range 8 { // links to links
 		dir := path.Dir(program)
 		packaged := slices.Contains([]string{"/usr/sbin", "/usr/bin", "/sbin", "/bin"}, dir)
@@ -396,14 +395,5 @@ func snmpdScriptArgs(fsys hostfs.FS, script string, text []byte) (args []command
 	if !packagedScript(text, "f9d11f5e05e1160b8a7f742e2a07c95566458c69b27a9d297be12454589ff7dd") {
 		return nil, script + " is not the packaged one"
 	}
-	if data, err := fsys.ReadFile(file); err == nil {
-		n := 0
-		for line := range strings.Lines(string(data)) {
-			n++
-			if line = strings.TrimSpace(line); line != "" && line[0] != '#' && !strings.HasPrefix(line, variable+"=") && !snmpdDefaults.MatchString(line) {
-				return nil, file + ":" + strconv.Itoa(n)
-			}
-		}
-	}
-	return sourcedArgs(fsys, file, variable)
+	return defaultsArgs(fsys, file, variable, snmpdDefaults)
 }

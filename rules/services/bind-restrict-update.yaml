@@ -1,24 +1,36 @@
 id: services.bind-restrict-update
-version: 2
+version: 3
 title: BIND dynamic updates are restricted
 title_ko: BIND 동적 업데이트가 제한됨
 severity: high
 description: >-
-  Lists the primary zones of /etc/named.conf (or /etc/bind/named.conf) and the files it includes whose allow-update contains any. Dynamic updates are off unless allow-update or update-policy is set; addresses, keys and an update-policy count as restricted. Applies when BIND is started and has a configuration; another DNS server is services.review-dns-other.
+  Lists the primary zones that take dynamic updates from any host, and the secondary zones that pass them on to their primary: any in
+  the allow-update, or the allow-update-forwarding, of the zone, its view or options. A primary that trusts the address of its
+  secondary then takes updates from everyone. Both are off unless they are set; addresses, keys and an update-policy count as
+  restricted. The configuration is the file that BIND is started with, and what it includes: the usual /etc/named.conf or
+  /etc/bind/named.conf, or that of the options -c and -t in a unit, its environment file (such as NAMEDCONF in
+  /etc/sysconfig/named or OPTIONS in /etc/default/named) or an init script. When several are started, each one counts. When the
+  configuration is not known, or how BIND is started, the result is ERROR unless an open zone was found. Applies when BIND is started
+  and has a configuration; another DNS server is services.review-dns-other.
 description_ko: >-
-  /etc/named.conf(또는 /etc/bind/named.conf)와 그 파일이 포함하는 파일에서, allow-update에 any가 들어 있는 primary 존을
-  나열합니다. allow-update나 update-policy를 설정하지 않으면 동적 업데이트는 꺼져 있습니다. 주소, 키, update-policy는 제한한 것으로
-  봅니다. BIND가 시작되어 있고 설정이 있을 때 적용되며, 다른 DNS 서버는 services.review-dns-other가 봅니다.
+  아무 호스트의 동적 업데이트나 받는 primary 존과, 받은 업데이트를 primary로 그대로 전달하는 secondary 존을 나열합니다. 존, 그 view,
+  options의 allow-update나 allow-update-forwarding에 any가 들어 있는 경우입니다. primary가 secondary의 주소를 믿고 업데이트를 허용하면,
+  secondary를 거쳐 누구나 존을 바꿀 수 있습니다. 두 옵션 모두 설정하지 않으면 꺼져 있습니다. 주소, 키, update-policy는 제한한 것으로 봅니다.
+  설정은 BIND가 시작할 때 읽는 파일과 그 파일이 포함하는 파일에서 읽습니다. 보통 /etc/named.conf나 /etc/bind/named.conf이며, 유닛과 환경
+  파일(/etc/sysconfig/named의 NAMEDCONF, /etc/default/named의 OPTIONS 등), init 스크립트에 -c나 -t 옵션이 있으면 그 파일입니다. BIND가
+  여러 개 시작되면 모두 점검합니다. 설정이나 BIND를 시작하는 방법을 알 수 없으면, 열려 있는 존이 발견되지 않는 한 결과는 ERROR입니다. BIND가
+  시작되어 있고 설정이 있을 때 적용되며, 다른 DNS 서버는 services.review-dns-other가 봅니다.
 rationale: >-
   Whoever can update a zone can point its names at their own hosts.
 rationale_ko: >-
   존을 업데이트할 수 있는 사람은 그 존의 이름을 자기 호스트로 돌릴 수 있습니다.
 remediation: >-
-  Allow updates only with a key (`allow-update { key dhcp-updates; };`) or an update-policy, or remove allow-update.
+  Allow updates only with a key (`allow-update { key dhcp-updates; };`) or an update-policy, or remove allow-update. For a secondary, list the clients in allow-update-forwarding, or remove it.
 remediation_ko: >-
-  키(`allow-update { key dhcp-updates; };`)나 update-policy가 있을 때만 업데이트를 허용하거나, allow-update를 지우세요.
+  키(`allow-update { key dhcp-updates; };`)나 update-policy가 있을 때만 업데이트를 허용하거나, allow-update를 지우세요. secondary에서는
+  allow-update-forwarding에 허용할 클라이언트만 지정하거나 지우세요.
 applies: >-
-  bind.present && services.started.exists(s, s.service in ["named", "bind", "bind9", "named-chroot"] || s.program.matches("/named$"))
+  bind.present && (bind.started || services.started.exists(s, s.service in ["named", "bind", "bind9", "named-chroot"] || s.program.matches("/named$")))
 violations:
   over: bind.zones
   as: z
@@ -26,38 +38,43 @@ violations:
     z.update == "any"
   key: z.name + "/" + z.view
   text: >-
-    "zone " + z.name + (z.view != "" ? " (view " + z.view + ")" : "") + " accepts dynamic updates from any host (" + z.where + ")"
+    "zone " + z.name + (z.view != "" ? " (view " + z.view + ")" : "") + (z.type in ["primary", "master"] ? " accepts dynamic updates from any host (" : " passes dynamic updates from any host on to its primary (") + z.where + ")"
   allow_empty: true
 tests:
   - name: no updates
     facts:
       services: {started: [{service: named, name: named.service, kind: unit, source: "/etc/systemd/system/multi-user.target.wants/named.service"}]}
-      bind: {present: true, zones: [{name: a.example, type: primary, view: "", transfer: restricted, update: none, local: false, where: "/etc/named.conf:9"}]}
+      bind: {present: true, started: true, zones: [{name: a.example, type: primary, view: "", transfer: restricted, update: none, local: false, where: "/etc/named.conf:9"}]}
     want: PASS
   - name: updates only with a key
     facts:
       services: {started: [{service: named, name: named.service, kind: unit, source: "/etc/systemd/system/multi-user.target.wants/named.service"}]}
-      bind: {present: true, zones: [{name: a.example, type: primary, view: "", transfer: restricted, update: restricted, local: false, where: "/etc/named.conf:9"}]}
+      bind: {present: true, started: true, zones: [{name: a.example, type: primary, view: "", transfer: restricted, update: restricted, local: false, where: "/etc/named.conf:9"}]}
     want: PASS
   - name: updates from anyone
     facts:
       services: {started: [{service: named, name: named.service, kind: unit, source: "/etc/systemd/system/multi-user.target.wants/named.service"}]}
-      bind: {present: true, zones: [{name: a.example, type: primary, view: "", transfer: restricted, update: any, local: false, where: "/etc/named.conf:9"}]}
+      bind: {present: true, started: true, zones: [{name: a.example, type: primary, view: "", transfer: restricted, update: any, local: false, where: "/etc/named.conf:9"}]}
+    want: FAIL
+  - name: a secondary passes on the updates of anyone
+    facts:
+      services: {started: [{service: named, name: named.service, kind: unit, source: "/etc/systemd/system/multi-user.target.wants/named.service"}]}
+      bind: {present: true, started: true, zones: [{name: a.example, type: secondary, view: "", transfer: restricted, update: any, local: false, where: "/etc/named.conf:9"}]}
     want: FAIL
   - name: BIND is not started
     facts:
       services: {started: []}
-      bind: {present: true, zones: [{name: a.example, type: primary, view: "", transfer: any, update: any, local: false, where: "/etc/named.conf:9"}]}
+      bind: {present: true, started: false, zones: [{name: a.example, type: primary, view: "", transfer: any, update: any, local: false, where: "/etc/named.conf:9"}]}
     want: NOT_APPLICABLE
   - name: no named.conf
     facts:
       services: {started: [{service: named, name: named.service, kind: unit, source: "/etc/systemd/system/multi-user.target.wants/named.service"}]}
-      bind: {present: false, zones: []}
+      bind: {present: false, started: true, zones: []}
     want: NOT_APPLICABLE
   - name: an included file could not be read
     input: incomplete
     incomplete: [bind]
     facts:
       services: {started: [{service: named, name: named.service, kind: unit, source: "/etc/systemd/system/multi-user.target.wants/named.service"}]}
-      bind: {present: true, zones: []}
+      bind: {present: true, started: true, zones: []}
     want: ERROR
