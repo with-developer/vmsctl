@@ -302,3 +302,29 @@ pass as well.
 Not changed: the entries of inetd and xinetd count although inetd or xinetd itself was removed. Removing a server with apt leaves no active line
 in `/etc/inetd.conf`, and the entries that the package of xinetd leaves are disabled, so only an entry that somebody turned on
 is left. Not seen for an image: a unit that a generator makes (Quadlet of Podman) and that a link in `/etc` with no unit file enables.
+
+## Amendment: which configuration BIND reads, and what its zones take from it (2026-12-25, issue #634)
+
+The checks of zone transfers and dynamic updates read the usual `named.conf`, and an `allow-update` only in the zone. So `allow-update { any; }`
+in `options` passed, and so did a server that `NAMEDCONF=` or `OPTIONS="-c ..."` starts with another file. We compared the verdicts with
+transfers and updates of a client without a key, on Debian 12 and 13, Ubuntu 22.04 and 24.04, Rocky Linux 8 and 9 and CentOS 7 (BIND 9.11 to 9.20).
+
+- named is found as sshd and snmpd are, with its options: `-c`, and `-t`, below which the file, its includes and the links there are looked up. Each
+  server that is started counts. A path or an option that is not known makes `bind.zones` partial, so that the checks `ERROR` unless a zone is open.
+- `named-chroot.service` of Red Hat bind mounts the files of `/etc/named-chroot.files` when it starts. Those that are missing or empty below
+  the new root are read where they come from, so an image and a stopped server have the same verdict as a running one.
+- `allow-transfer`, `allow-update` and `allow-update-forwarding` come from the zone, else from the view, else from the options. An `update-policy` in the
+  zone counts before an inherited `allow-update`. A mirror zone takes no `allow-transfer` from outside.
+- An address match list is read as BIND does: the first element that matches a client counts, `none` is `!any`, and a list in the list that turns a client
+  away does not match it. Keywords and names of an acl have no case. A list that lets in an eighth of the IPv4 or IPv6 addresses (`/3`) is open to anyone.
+- **A secondary with `allow-update-forwarding { any; }` fails** the check of updates. It passes updates of anyone on, and a primary that trusts its address
+  takes them (tried). When the primary asks for a key nothing can be changed, but the secondary does not see that; waive the check then.
+- **Without `allow-transfer` nobody may transfer a zone since BIND 9.20.0** (before, everybody). The default counts as closed only when the
+  package that has `/usr/sbin/named` is 9.20 or later, and that is no link. For another build (`named-pkcs11` and `named-sdb` of Red Hat, one built
+  from source), or a version that is not known, it counts as open.
+- A path without a leading slash is in the `directory` of the options, or before that line in the working directory, not next to the file that names it.
+- The files of BIND are on the denylist wherever its `etc` directory is (a chroot, `/usr/local`), and only its parser reads them. It refuses links to other
+  secrets, and no problem has a word of a file (an include is named by the line that has it), because what is in the wrong place may be a key.
+
+Not seen: zones that are not in the configuration (`rndc addzone`, a catalog zone, DLZ and `dyndb`), and lists of smaller
+networks that add up to all addresses. An include with a wildcard (BIND 9.18) and the templates of BIND 9.21 make the facts partial.

@@ -80,19 +80,22 @@ Banner is the `banner` facts: the texts shown before and after a login.
 
 ## `bind`
 
-Bind is the `bind` facts: who may transfer and update the zones BIND serves.
+Bind is the `bind` facts: who may transfer and update the zones BIND serves,
+by the configuration that it is started with (a unit with its drop-ins and
+environment files, an init script). When several named are started, the zones of all are listed.
 named.conf can hold TSIG keys, so its files are on the denylist and
 hostfs.ReadBindConfig keeps no string from them.
 
 | Path | Type | |
 |---|---|---|
-| `bind.present` | bool | Present is false when there is no named.conf. |
-| `bind.zones` | list of object | Zones are the primary and secondary zones, with what applies to each. |
+| `bind.present` | bool | Present is false when there is no named.conf where BIND looks for it. |
+| `bind.started` | bool | Started is true when something is seen that starts BIND, by any name. |
+| `bind.zones` | list of object | Zones are the primary, secondary and mirror zones, with what applies to each. |
 | `bind.zones[].name` | string |  |
-| `bind.zones[].type` | string | primary, master, secondary or slave |
+| `bind.zones[].type` | string | primary, master, secondary, slave or mirror |
 | `bind.zones[].view` | string | "" outside a view |
-| `bind.zones[].transfer` | string | Transfer is any (everyone may transfer the zone; BIND's default), restricted or none. |
-| `bind.zones[].update` | string | Update is any, restricted (addresses, keys or an update-policy) or none (the default). |
+| `bind.zones[].transfer` | string | Transfer is any (everyone may transfer the zone), restricted or none. Without an allow-transfer that applies to the zone it is BIND's default: any, or none when the package is known to be BIND 9.20 or later. |
+| `bind.zones[].update` | string | Update is any, restricted (addresses, keys or an update-policy) or none (the default). Of a secondary or mirror zone it is whose updates it passes on to its primary (allow-update-forwarding). |
 | `bind.zones[].local` | bool | Local is true for the zones every installation defines for the host itself (localhost, 127.in-addr.arpa, ...). |
 | `bind.zones[].where` | string |  |
 

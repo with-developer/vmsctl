@@ -30,8 +30,6 @@ var (
 		"/etc/apt/auth.conf", "/etc/apt/auth.conf.d/*", "/etc/pgbouncer/userlist.txt", "/etc/ceph/*.keyring",
 		"/etc/rancher/*/*.yaml", "/etc/rancher/*/config.yaml.d/*", "/etc/rancher/node/password",
 		"/etc/mysql/debian.cnf", "/etc/kubernetes/*.conf", "/etc/kubernetes/pki/*", "/etc/kubernetes/pki/*/*",
-		// BIND: TSIG keys (hostfs.ReadBindConfig).
-		"/etc/bind/named.conf*", "/etc/bind/*.key", "/etc/bind/rndc.*", "/etc/rndc.*", "/var/named/chroot/etc/*", "/var/named/chroot/etc/*/*", "/var/named/*.key", "/etc/named.conf", "/etc/named.conf.*", "/etc/named/*.conf", "/etc/named/*.key", "/etc/named.*.key",
 		"/boot/grub/user.cfg", "/boot/grub2/user.cfg",
 		"/var/lib/sss/secrets/*", "/var/lib/sss/db/*", "/var/lib/cloud/instance/user-data*",
 		"/run/credentials/*", "/run/credentials/*/*",
@@ -75,10 +73,12 @@ type secret uint8
 const (
 	// snmpSecret is a configuration file of net-snmp, which only its parser reads (ReadSNMPConfig).
 	snmpSecret secret = 1 << iota
+	// bindSecret is a configuration file of BIND, which only its parser reads (ReadBindConfig).
+	bindSecret
 	// otherSecret is any other file of the denylist.
 	otherSecret
 
-	anySecret = snmpSecret | otherSecret
+	anySecret = snmpSecret | bindSecret | otherSecret
 )
 
 // secretKind returns why the contents of the file at name must not be read, 0 when they may.
@@ -86,7 +86,13 @@ func secretKind(name string) (kind secret) {
 	if snmpFile(name) {
 		kind |= snmpSecret
 	}
-	if denied(name) {
+	switch {
+	case bindFile(name):
+		kind |= bindSecret
+		if !strings.HasSuffix(name, ".key") && denied(name) { // a key of BIND is one for its name alone
+			kind |= otherSecret
+		}
+	case denied(name):
 		kind |= otherSecret
 	}
 	return kind

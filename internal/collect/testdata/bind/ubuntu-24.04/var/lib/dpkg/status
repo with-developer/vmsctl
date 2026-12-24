@@ -1,0 +1,43 @@
+Package: bind9
+Status: install ok installed
+Priority: optional
+Section: net
+Installed-Size: 1415
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: arm64
+Version: 1:9.18.39-0ubuntu0.24.04.9
+Replaces: bind (<< 1:9.13.6~)
+Depends: adduser, bind9-libs (= 1:9.18.39-0ubuntu0.24.04.9), bind9-utils (= 1:9.18.39-0ubuntu0.24.04.9), debconf | debconf-2.0, dns-root-data, iproute2, netbase, libc6 (>= 2.38), libcap2 (>= 1:2.10), libjson-c5 (>= 0.15), liblmdb0 (>= 0.9.7), libmaxminddb0 (>= 1.3.0), libnghttp2-14 (>= 1.3.0), libssl3t64 (>= 3.0.0), libsystemd0, libuv1t64 (>= 1.40.0), libxml2 (>= 2.7.4), zlib1g (>= 1:1.1.4)
+Pre-Depends: init-system-helpers (>= 1.54~)
+Suggests: bind-doc, dnsutils, resolvconf, ufw
+Breaks: bind (<< 1:9.13.6~)
+Conffiles:
+ /etc/apparmor.d/usr.sbin.named 4f63a3becd1eac38cb4e7fa1c6f40a04
+ /etc/bind/bind.keys f272b3aa035c95c6ef9dd360c3118a5b
+ /etc/bind/db.0 43e4adb661f18a102a9c2ad1e192e825
+ /etc/bind/db.127 64f5cf50e8d8192109dad43b779e5e36
+ /etc/bind/db.255 8aba258068c8c60a7ade3952a285f57d
+ /etc/bind/db.empty 4e7a0ebff9a8936e5a72ec18c0c49214
+ /etc/bind/db.local e5d27ead2d238928a08d33c7a7333477
+ /etc/bind/named.conf 791fd546d7418bf64ae776d6d915c81a
+ /etc/bind/named.conf.default-zones 9fbdc4657090b3b2a45f7e7b8468cf96
+ /etc/bind/named.conf.local fb15a27656eafd86ff870effabc72f1e
+ /etc/bind/named.conf.options 642e258554b7bd95f4fc71062ca82101
+ /etc/bind/zones.rfc1918 d04252b4368b66e28376f92613842888
+ /etc/default/named 0fcf4e70d1d3811d13a1f7b52fd5e384
+ /etc/init.d/named 2f033c8e309de34d6ae67fca64292598
+ /etc/insserv.conf.d/bind9 2f36010c32cff9acc445bb9b577aecf7
+ /etc/network/if-down.d/bind9 dd11845d860cd2e30dce8556aa478eb2
+ /etc/network/if-up.d/bind9 dd11845d860cd2e30dce8556aa478eb2
+ /etc/ppp/ip-down.d/bind9 dd11845d860cd2e30dce8556aa478eb2
+ /etc/ppp/ip-up.d/bind9 dd11845d860cd2e30dce8556aa478eb2
+ /etc/ufw/applications.d/bind9 ac2316819866611a68b976db9125c9a7
+Description: Internet Domain Name Server
+ The Berkeley Internet Name Domain (BIND 9) implements an Internet domain
+ name server.  BIND 9 is the most widely-used name server software on the
+ Internet, and is supported by the Internet Software Consortium, www.isc.org.
+ .
+ This package provides the server and related configuration files.
+Homepage: https://www.isc.org/downloads/bind/
+Original-Maintainer: Debian DNS Team <team+dns@tracker.debian.org>
+
