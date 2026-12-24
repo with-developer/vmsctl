@@ -149,6 +149,9 @@ func runScan(cmd *cobra.Command, f scanFlags) error {
 		if token, err = readToken(f.tokenFile); err != nil {
 			return err
 		}
+		if !f.builtinOnly { // the agent says it once, when it starts
+			warnTokenFile(cmd.ErrOrStderr(), f.tokenFile)
+		}
 	} else if f.pin != "" || f.tokenFile != "" || f.signKey != "" {
 		return errors.New("--pin, --token-file and --sign-key are for --push")
 	}
@@ -274,6 +277,15 @@ func runScan(cmd *cobra.Command, f scanFlags) error {
 		return fmt.Errorf("--root %s: no operating system found there (no os-release); is it the root of a mounted system?", f.root)
 	}
 
+	if h.Live && inContainer(h.FS, res.Host.OS) {
+		fmt.Fprintln(cmd.ErrOrStderr(), "vmsctl: warning: this scans the container vmsctl runs in, not the machine under it. To scan that machine, mount its root: docker run --rm -v /:/host:ro ghcr.io/with-developer/vmsctl scan --root /host")
+	}
+	if f.output != "" || (f.format != "table" && f.format != "markdown") { // those two say it themselves
+		for _, line := range output.NotApplicableProfiles(res) {
+			fmt.Fprintf(cmd.ErrOrStderr(), "vmsctl: warning: %s\n", line)
+		}
+	}
+
 	outOpts := output.Options{Verbose: f.verbose, Color: useColor(f.color, f.output, cmd.OutOrStdout()), Lang: f.lang}
 	if f.output != "" {
 		err = output.WriteFile(f.output, res, f.format, outOpts)
@@ -313,6 +325,18 @@ func hasOSRelease(fsys hostfs.FS) bool {
 		}
 	}
 	return false
+}
+
+// inContainer reports whether the running system is a container of Docker or Podman, or of the image vmsctl is published as
+// (on any runtime: its base names itself Distroless). A container that is run as a whole system (LXC, systemd-nspawn) is
+// not meant: scanning that one is what its owner wants.
+func inContainer(fsys hostfs.FS, os engine.OSInfo) bool {
+	for _, p := range []string{"/.dockerenv", "/run/.containerenv"} {
+		if _, err := fsys.Stat(p); err == nil {
+			return true
+		}
+	}
+	return os.Name == "Distroless"
 }
 
 func parseLabels(raw []string) (map[string]string, error) {

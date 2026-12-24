@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"fmt"
 	"maps"
 	"path"
 	"regexp"
@@ -16,13 +15,9 @@ import (
 	"github.com/with-developer/vmsctl/internal/hostfs"
 )
 
-// sshdServer is one way the target starts the OpenSSH server.
-type sshdServer struct {
-	name    string // the unit, script or inetd entry; "" when nothing starts it
-	program string // "" when nothing starts it
-	argv0   string // the name it is started by, "" when nothing starts it
-	options sshdOptions
-}
+// sshdServer is one way the target starts the OpenSSH server; the zero value
+// when nothing starts it.
+type sshdServer daemonStart[sshdOptions]
 
 // sshdOptions are the options sshd is started with, as far as they decide its
 // configuration (sshd(8)). They come before the configuration file, so they
@@ -223,265 +218,52 @@ func sshdSeconds(value string) string {
 	return strconv.Itoa(total)
 }
 
-// isSSHName reports whether a service goes by the server's name.
-func isSSHName(service string) bool { return service == "ssh" || service == "sshd" }
+// sshdDaemon is the OpenSSH server.
+var sshdDaemon = daemon[sshdOptions]{
+	name: "sshd", what: "SSH server", services: []string{"ssh", "sshd"}, programs: sshdPrograms,
+	parse: parseSSHDOptions,
+	// Another build by its name and options, as /usr/sbin/sshd-old -D is and
+	// sshd-keygen is not.
+	seems: func(c startCommand) bool {
+		return strings.HasPrefix(path.Base(c.program), "sshd") && slices.ContainsFunc(c.args, func(a commandArg) bool {
+			return a.text == "-D" || strings.HasPrefix(a.text, "-o")
+		})
+	},
+	script: sshdScriptArgs,
+}
 
 // sshdServers finds the servers that the target starts, and with which
-// options: the units that are enabled or active (or that a socket starts),
-// init scripts, and inetd and xinetd entries. found is true when something
-// starts a server, even one whose configuration is not known. A problem says that a server's
-// configuration is not known, or that there may be a server that was not
-// seen. When nothing starts a server, it is taken to be the distribution's
-// unit, if there is one.
-//
-// How a server was started in another way is not seen: /proc/<pid>/cmdline
-// is on the denylist, because command lines hold secrets.
+// options (daemon.starts). When nothing starts a server, it is taken to be the
+// distribution's unit, if there is one.
 func sshdServers(ctx context.Context, h *hostfs.Host) (servers []sshdServer, found bool, problems []string) {
-	services, r, err := readServices(ctx, h)
-	problems = slices.Clone(r.skipped)
-	if err != nil {
-		problems = append(problems, err.Error())
-	}
-	masked := func(unit string) bool {
-		prefix, _, suffix, template := unitNameParts(unit)
-		return services.Units[unit].Masked || template && services.Units[prefix+"@"+suffix].Masked
-	}
-	seen := map[string]bool{}
-	for _, st := range services.Started {
-		switch st.Kind {
-		case "unit", "active":
-			unit := r.unitFiles.service(st.Name)
-			problems = append(problems, r.unitFiles.load(st.Name).problems...)
-			if seen[unit] || !strings.HasSuffix(unit, ".service") || masked(unit) {
-				continue
-			}
-			seen[unit] = true
-			started, runs, trouble := sshdOfUnit(r.unitFiles, unit)
-			servers, found, problems = append(servers, started...), found || runs, append(problems, trouble...)
-		case "sysv":
-			if isSSHName(st.Service) {
-				found = true
-				s, problem := sshdOfScript(h.FS, initScript(h.FS, st.Service))
-				if problem != "" {
-					problems = append(problems, problem)
-					continue
-				}
-				servers = append(servers, s)
-			}
-		case "inetd", "xinetd":
-			program := sshdProgram(h.FS, st.Program)
-			if program == "" {
-				continue
-			}
-			found = true
-			argv0, args := inetdArgs(services, st)
-			o, server, problem := parseSSHDOptions(args)
-			switch {
-			case problem != "":
-				problems = append(problems, fmt.Sprintf("%s starts sshd with %s", st.Name, problem))
-			case server:
-				servers = append(servers, sshdServer{name: st.Name + " (" + st.Kind + ")", program: program, argv0: cmp.Or(argv0, st.Program), options: o})
-			}
-		}
-	}
-	if len(servers) == 0 && len(problems) == 0 {
+	d := &sshdDaemon
+	s := d.starts(ctx, h)
+	if len(s.servers) == 0 && len(s.problems) == 0 {
 		for _, unit := range []string{"ssh.service", "sshd.service"} {
-			unit = r.unitFiles.canonical(unit)
-			if stock, _, trouble := sshdOfUnit(r.unitFiles, unit); !masked(unit) && len(stock) > 0 && len(trouble) == 0 {
-				return stock, true, nil
+			unit = s.units.canonical(unit)
+			if stock, _, trouble := d.ofUnit(s.units, unit); !s.masked(unit) && len(stock) > 0 && len(trouble) == 0 {
+				s.servers, s.found = stock, true
+				break
 			}
 		}
 	}
-	slices.Sort(problems)
-	return servers, found, slices.Compact(problems)
+	for _, server := range s.servers {
+		servers = append(servers, sshdServer(server))
+	}
+	return servers, s.found, s.problems
 }
 
-// sshdProgram returns the path of the server when a program is sshd, also
-// under another name: a second server often has a link or a copy, because sshd
-// takes the name of its PAM service from it. It is "" for another program.
-func sshdProgram(fsys hostfs.FS, program string) string {
-	p := program
-	for range 8 { // links to links
-		if path.Base(p) == "sshd" {
-			return p
-		}
-		target, err := fsys.ReadLink(p)
-		if err != nil {
-			break
-		}
-		if !path.IsAbs(target) {
-			target = path.Join(path.Dir(p), target)
-		}
-		p = target
-	}
-	fi, err := fsys.Stat(program)
-	if err != nil || !fi.IsRegular() || fi.Size == 0 {
-		return ""
-	}
-	for _, p := range sshdPrograms {
-		if sshd, err := fsys.Stat(p); err == nil && sshd.Size == fi.Size {
-			return p
-		}
-	}
-	return ""
-}
-
-// seemsSSHD reports whether another program looks like a build of sshd by its
-// name and options, as /usr/sbin/sshd-old -D does and sshd-keygen does not.
-func seemsSSHD(c startCommand) bool {
-	return strings.HasPrefix(path.Base(c.program), "sshd") && slices.ContainsFunc(c.args, func(a commandArg) bool {
-		return a.text == "-D" || strings.HasPrefix(a.text, "-o")
-	})
-}
-
-// sshdOfUnit returns the servers that a service unit starts. runs is true
-// when it starts any, also one whose configuration is not known.
-func sshdOfUnit(units *unitFiles, unit string) (servers []sshdServer, runs bool, problems []string) {
-	settings := units.load(unit)
-	problems = slices.Clone(settings.problems)
-	named := false // some command starts a server, or may
-	for _, c := range units.commands(unit) {
-		if dir, base := path.Split(c.program); path.Base(dir) == "init.d" && isSSHName(base) {
-			// The unit that systemd-sysv-generator writes for an init script.
-			named, runs = true, true
-			s, problem := sshdOfScript(units.fsys, c.program)
-			if problem != "" {
-				problems = append(problems, problem)
-				continue
-			}
-			servers = append(servers, s)
-			continue
-		}
-		program := sshdProgram(units.fsys, c.program)
-		if program == "" {
-			switch {
-			case seemsSSHD(c):
-				named, runs = true, true
-				problems = append(problems, fmt.Sprintf("%s starts %s, which may be an SSH server (%s)", unit, c.program, c.source))
-			case mentionsSSHD(units.fsys, c):
-				named, runs = true, true
-				problems = append(problems, fmt.Sprintf("%s starts sshd through another program (%s), so its options are not known", unit, c.source))
-			}
-			continue
-		}
-		o, server, problem := parseSSHDOptions(c.args)
-		if !server && c.problem == "" {
-			continue // it only tests the configuration, as ExecStartPre= of Debian does
-		}
-		named, runs = true, true
-		switch {
-		case c.problem != "":
-			problem = c.problem + " (" + c.source + ")"
-		case problem != "":
-			problem = "it has " + problem
-		case len(settings.ownTree) > 0:
-			problem = "it has a file tree of its own (" + settings.ownTree[slices.Min(slices.Collect(maps.Keys(settings.ownTree)))] + ")"
-		}
-		if problem != "" {
-			problems = append(problems, fmt.Sprintf("how the SSH server of %s is configured is not known: %s", unit, problem))
-			continue
-		}
-		servers = append(servers, sshdServer{name: unit, program: program, argv0: c.argv0, options: o})
-	}
-	if !named && isSSHName(serviceName(unit)) {
-		problems = append(problems, unit+" does not start sshd itself, so the options of the SSH server are not known")
-	}
-	return servers, runs, problems
-}
-
-// wrappers are programs that run the program their arguments name.
-var wrappers = []string{
-	"env", "nohup", "setsid", "nice", "ionice", "chroot", "unshare", "nsenter", "timeout", "stdbuf", "ip", "exec", "command",
-	"time", "sudo", "su", "runuser", "setpriv", "taskset", "chrt", "systemd-run", "strace", "tini", "dumb-init",
-}
-
-// mentionsSSHD reports whether a command of another program starts sshd, as
-// "sh -c 'exec /usr/sbin/sshd -D'" and "env X=1 sshd -D" do.
-func mentionsSSHD(fsys hostfs.FS, c startCommand) bool {
-	if slices.Contains(wrappers, path.Base(c.program)) {
-		return slices.ContainsFunc(c.args, func(a commandArg) bool { return a.text == "sshd" || startsSSHD(fsys, a.text) })
-	}
-	shell := slices.Contains([]string{"sh", "bash", "dash", "ash", "ksh", "zsh", "busybox"}, path.Base(c.program))
-	for _, a := range c.args {
-		text := strings.NewReplacer(`"`, "", "'", "", "\n", ";", "`", ";", "(", ";", ")", ";", "{", ";", "}", ";").Replace(a.text)
-		for command := range strings.FieldsFuncSeq(text, func(r rune) bool { return strings.ContainsRune(";&|", r) }) {
-			first := true // no program was named yet
-			for _, w := range strings.Fields(command) {
-				if startsSSHD(fsys, w) || shell && first && w == "sshd" {
-					return true
-				}
-				// What may come before the program: assignments, options, the
-				// words of the shell, and programs that run another.
-				first = first && (strings.ContainsAny(w, "=-!") || slices.Contains(wrappers, path.Base(w)) ||
-					slices.Contains([]string{"if", "then", "else", "elif", "do", "while", "until"}, w))
-			}
-		}
-	}
-	return false
-}
-
-// startsSSHD reports whether a full path is that of the server, and not of
-// something else with its name, such as the directory /run/sshd or the PAM
-// file /etc/pam.d/sshd.
-func startsSSHD(fsys hostfs.FS, name string) bool {
-	if !path.IsAbs(name) || sshdProgram(fsys, name) == "" {
-		return false
-	}
-	if fi, err := fsys.Stat(name); err == nil {
-		return fi.IsRegular() && fi.Mode&0o111 != 0
-	}
-	return slices.Contains([]string{"sbin", "bin", "libexec"}, path.Base(path.Dir(name)))
-}
-
-// initScript is the path of an init script.
-func initScript(fsys hostfs.FS, name string) string {
-	if p := "/etc/rc.d/init.d/" + name; !isFile(fsys, "/etc/init.d/"+name) && isFile(fsys, p) {
-		return p
-	}
-	return "/etc/init.d/" + name
-}
-
-func isFile(fsys hostfs.FS, name string) bool {
-	fi, err := fsys.Stat(name)
-	return err == nil && fi.IsRegular()
-}
-
-// sshdOfScript reads the options that an init script passes to sshd: those of
+// sshdScriptArgs reads the options that an init script passes to sshd: those of
 // the variable that the script of Debian, or of Red Hat, takes from a file.
-func sshdOfScript(fsys hostfs.FS, script string) (sshdServer, string) {
-	name := path.Base(script)
-	s := sshdServer{name: name + " (init script)", program: sshdPrograms[0], argv0: sshdPrograms[0]}
-	unknown := func(source string) (sshdServer, string) {
-		return s, "the options that the init script " + script + " starts sshd with are not known (" + source + ")"
-	}
+func sshdScriptArgs(fsys hostfs.FS, script string, text []byte) (args []commandArg, unknown string) {
 	file, variable := "/etc/default/ssh", "SSHD_OPTS"
-	if name == "sshd" {
+	if path.Base(script) == "sshd" {
 		file, variable = "/etc/sysconfig/sshd", "OPTIONS"
 	}
-	text, err := fsys.ReadFile(script)
-	if err != nil {
-		return unknown(err.Error())
-	}
 	if line := ownOptions(text, variable); line > 0 {
-		return unknown(script + ":" + strconv.Itoa(line))
+		return nil, script + ":" + strconv.Itoa(line)
 	}
-	data, err := fsys.ReadFile(file)
-	switch {
-	case hostfs.IsMissing(err):
-		return s, ""
-	case err != nil:
-		return unknown(err.Error())
-	}
-	e, problem := sourcedVariable(data, file, variable)
-	if problem {
-		return unknown(e.source)
-	}
-	o, _, trouble := parseSSHDOptions(splitArgs(e.value, e.source))
-	if trouble != "" {
-		return s, "the init script " + script + " starts sshd with " + trouble
-	}
-	s.options = o
-	return s, ""
+	return sourcedArgs(fsys, file, variable)
 }
 
 // ownOptions returns the first line of an init script that gives sshd another
@@ -530,72 +312,6 @@ func ownOptions(script []byte, variable string) int {
 		return 1
 	}
 	return 0
-}
-
-// sourcedVariable reads the value of a variable from a file that a shell
-// sources. problem is true unless it is a plain assignment, the only place that
-// names the variable.
-func sourcedVariable(data []byte, file, name string) (e envEntry, problem bool) {
-	n, named := 0, 0
-	for text := range strings.Lines(string(data)) {
-		n++
-		words := strings.Fields(text)
-		if len(words) == 0 || strings.HasPrefix(words[0], "#") {
-			continue
-		}
-		runs := slices.ContainsFunc(words, func(w string) bool { return w == "." || w == "source" || w == "eval" })
-		if !runs && !strings.Contains(text, name) {
-			continue
-		}
-		e.source = file + ":" + strconv.Itoa(n)
-		if named += strings.Count(text, name); runs || named > 1 || !strings.HasPrefix(text, name+"=") {
-			return e, true
-		}
-	}
-	entries := envFileEntries(data, file, name)
-	switch {
-	case len(entries) != named:
-		return e, true
-	case named == 0:
-		return envEntry{}, false
-	}
-	e = entries[0]
-	return e, e.unsure || strings.ContainsAny(e.value, "$`;&|<>()\\\n")
-}
-
-// splitArgs splits a variable's value into arguments.
-func splitArgs(value, source string) []commandArg {
-	var args []commandArg
-	for rest := strings.TrimLeft(value, systemdSpace); rest != ""; {
-		var w string
-		w, rest, _ = unitWord(rest, wordValue)
-		args = append(args, commandArg{text: w, open: -1, source: source})
-	}
-	return args
-}
-
-// inetdArgs are the arguments of an inetd or xinetd entry; name is argv[0]
-// when the entry has it.
-func inetdArgs(s *Services, st StartedService) (name string, args []commandArg) {
-	line, argv0 := "", false
-	for _, e := range s.Inetd {
-		if st.Kind == "inetd" && e.Source == st.Source {
-			line, argv0 = e.Args, true
-		}
-	}
-	for _, e := range s.Xinetd {
-		if st.Kind == "xinetd" && e.Source == st.Source {
-			line = e.Settings["server_args"]
-			argv0 = path.Base(e.Settings["server"]) == "tcpd" || strings.Contains(strings.ToUpper(e.Settings["flags"]), "NAMEINARGS")
-		}
-	}
-	for _, w := range strings.Fields(line) {
-		args = append(args, commandArg{text: w, open: -1, source: st.Source})
-	}
-	if argv0 && len(args) > 0 {
-		name, args = args[0].text, args[1:]
-	}
-	return name, args
 }
 
 // pamService is the PAM service of a server that does not set PAMServiceName:

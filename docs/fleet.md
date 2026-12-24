@@ -117,6 +117,7 @@ After=network-online.target
 
 [Service]
 Type=oneshot
+# /usr/bin/vmsctl if you installed the .deb or .rpm package
 ExecStart=/usr/local/bin/vmsctl scan --fail-on none --format json --output /dev/null \
   --push https://vmsctl.example.org:8443 --pin sha256/JSofaoL4gyTKBhYAk1QjTRDCC93WqgtDa3AKhMzYk2U= \
   --token-file /etc/vmsctl/token --sign-key /etc/vmsctl/signing-key
@@ -139,6 +140,7 @@ WantedBy=timers.target
 ```
 
 ```sh
+sudo install -d -m 755 /etc/vmsctl
 sudo install -m 600 /dev/null /etc/vmsctl/token      # then put the token in it
 sudo vmsctl key generate /etc/vmsctl/signing-key   # prints the public key: bind the token to it with `server token create --key`
 sudo systemctl enable --now vmsctl-scan.timer
@@ -170,6 +172,7 @@ Wants=network-online.target
 After=network-online.target
 
 [Service]
+# /usr/bin/vmsctl if you installed the .deb or .rpm package
 ExecStart=/usr/local/bin/vmsctl agent --server https://vmsctl.example.org:8443 --pin sha256/... \
   --token-file /etc/vmsctl/token --sign-key /etc/vmsctl/signing-key --allow-profile kisa-2026
 Restart=always
@@ -454,6 +457,7 @@ After=network-online.target
 [Service]
 DynamicUser=yes
 StateDirectory=vmsctl
+# /usr/bin/vmsctl if you installed the .deb or .rpm package
 ExecStart=/usr/local/bin/vmsctl server run --db /var/lib/vmsctl/server.db --listen :8443
 Restart=on-failure
 NoNewPrivileges=yes
@@ -472,8 +476,9 @@ up to 5 seconds more to end, and the server then exits with an error. In a conta
 seconds (`docker stop -t 20`, or `stop_grace_period: 20s` in Compose): Docker kills the process after 10 by default.
 
 Create tokens with `sudo systemd-run --pipe --property=DynamicUser=yes --property=StateDirectory=vmsctl
-vmsctl server token create --db /var/lib/vmsctl/server.db ...`, or run the command as root and
-`chown` the database afterwards: the server refuses a database that other users can read.
+vmsctl server token create --db /var/lib/vmsctl/server.db ...`, or run the command as root. If
+that made the database, give it to the server's user afterwards (`sudo chown --reference=/var/lib/vmsctl
+/var/lib/vmsctl/server.db`): the server refuses a database that other users can read.
 
 In a container (a binary that includes the dashboard, an empty `scratch` image, a volume for the data
 owned by uid 65532):
@@ -488,8 +493,7 @@ ENTRYPOINT ["/vmsctl", "server", "run", "--db", "/data/vmsctl.db", "--listen", "
 ```
 
 **Backup and retention.** `vmsctl server backup FILE` writes a consistent copy while the server runs
-(the file must not exist and is readable by you only); to restore, stop the server and put the copy at
-`--db`. The server deletes scans older than `--retention` (400 days by default, `0` keeps everything)
+(the file must not exist and is readable by you only); restoring one is [below](#restoring-a-backup). The server deletes scans older than `--retention` (400 days by default, `0` keeps everything)
 once a day, and always keeps the latest scan of every host; `vmsctl server prune --older-than 9600h`
 does it once, and `vmsctl server stats` shows what the database holds. Upgrading is replacing the
 binary: the schema migrates when the server starts. The upgrade from 1.1 to 1.2 reads every stored result once before
@@ -505,6 +509,24 @@ server before running a newer binary's commands that change the database: a serv
 still running on the database they migrated may refuse results.
 
 **Size.** One SQLite file holds the fleet. With 2,000 hosts scanned daily for a week (14,000 results, about 850 MiB of JSON), each page of the dashboard answers in half a second or less on a laptop, with 5,000 waivers kept by the server too (v1.3; measure your own with `VMSCTL_LOAD_HOSTS=2000 VMSCTL_LOAD_WAIVERS=5000 go test ./internal/server -run TestLoadReadAPI -v` in a checkout). The sheet of the fix order takes longer, under one second. The time grows with the number of hosts; a longer history adds little (four weeks instead of one: the same for most pages, a control's page up to half again as long, the 30-day trend 0.1 to 0.3 seconds), except to the sheet of the fix order, which reads it (four weeks: under two seconds). For the trend, the server keeps in memory what the hosts reported in the scans of the days it shows, about 10 MiB for 2,000 hosts and four weeks and 128 MiB at most, and reads it in the background when it starts, in one to two seconds (more when the system has not read the file since it booted); a trend asked for before that takes as long ([ADR 0025](adr/0025-reported-statuses-in-memory.md)).
+
+### Restoring a backup
+
+Stop the server, put the copy at `--db` and give it to the server's user: a file that root copied
+belongs to root, and the service above cannot open it (`permission denied`).
+
+```sh
+sudo systemctl stop vmsctl-server
+sudo rm -f /var/lib/vmsctl/server.db-wal /var/lib/vmsctl/server.db-shm   # of the database you replace, if any are left
+sudo install -m 600 backup.db /var/lib/vmsctl/server.db
+sudo chown --reference=/var/lib/vmsctl /var/lib/vmsctl/server.db
+sudo systemctl start vmsctl-server
+```
+
+On a new machine, make `/var/lib/vmsctl` first (`sudo install -d -m 700 /var/lib/vmsctl`), and bring `tls.crt` and `tls.key`
+along, with the same owner: without them the server makes a new certificate, and the `--pin` of your hosts no longer fits.
+
+The tokens are as they were when the backup was made: look at `vmsctl server token list`, and revoke again those you revoked since.
 
 ## What the server checks
 
@@ -525,6 +547,7 @@ A host can sign what it sends, so that a result is evidence of what that host's 
 server that stores it is compromised later:
 
 ```sh
+sudo install -d -m 755 /etc/vmsctl
 sudo vmsctl key generate /etc/vmsctl/sign.key      # once per host; prints the fingerprint
 sudo VMSCTL_TOKEN=hlt_ing_... vmsctl scan --push https://vmsctl.example.org:8443 \
   --sign-key /etc/vmsctl/sign.key

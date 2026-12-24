@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/with-developer/vmsctl/internal/engine"
+	"github.com/with-developer/vmsctl/internal/hostfs"
 )
 
 func TestScanRejectsBadFlags(t *testing.T) {
@@ -52,5 +53,23 @@ func TestLanguageOfEnv(t *testing.T) {
 	}
 	if got := languageOfEnv("  ko\n"); got != "ko" { // surrounding white space is not part of the language
 		t.Errorf("a value with white space: %q", got)
+	}
+}
+
+func TestInContainer(t *testing.T) {
+	tests := []struct {
+		name, file, os string
+		want           bool
+	}{
+		{"a host", "/etc/passwd", "Debian GNU/Linux 12 (bookworm)", false},
+		{"docker", "/.dockerenv", "Debian GNU/Linux 12 (bookworm)", true},
+		{"podman", "/run/.containerenv", "Rocky Linux 9.4", true},
+		{"the image of vmsctl, on another runtime", "/etc/passwd", "Distroless", true},
+	}
+	for _, tt := range tests {
+		fsys := hostfs.NewMemFS().AddFile(tt.file, "", 0o644, 0, 0)
+		if got := inContainer(fsys, engine.OSInfo{Name: tt.os}); got != tt.want {
+			t.Errorf("%s: %v, want %v", tt.name, got, tt.want)
+		}
 	}
 }
