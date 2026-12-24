@@ -2,6 +2,7 @@ package collect
 
 import (
 	"cmp"
+	"crypto/sha256"
 	"fmt"
 	"maps"
 	"path"
@@ -121,6 +122,14 @@ type commandReader struct {
 	// and seen the scripts that were read, with what they were run with.
 	reading []string
 	seen    map[string]bool
+	// depends gets each command instead when it is set, to read what a script
+	// of OpenRC says of other services. See openrcReader. With every, a variable
+	// keeps all values that it gets, because the functions of a script can run
+	// in any order, or not at all.
+	depends func(words []string, branch bool)
+	every   bool
+	// unread is true after a file that the script reads was not read then.
+	unread bool
 
 	// servers are the servers it runs, with their paths. unknown is true when
 	// it runs a program that is not known.
@@ -232,6 +241,10 @@ func looksRunnable(fsys hostfs.FS, name string) bool {
 // program gets them, except that they can have notKnown.
 func (r *commandReader) run(words []string, depth int) {
 	if len(words) == 0 || !r.spend(len(words), depth) {
+		return
+	}
+	if r.depends != nil {
+		r.depends(words, r.branch)
 		return
 	}
 	name, args := path.Base(words[0]), words[1:]
@@ -505,6 +518,15 @@ func (r *commandReader) lose(name string) {
 	r.lost[name] = true
 }
 
+// assign follows an assignment of the shell.
+func (r *commandReader) assign(name, value string) {
+	if r.branch || r.every {
+		r.setInBranch(name, value)
+	} else {
+		r.set(name, value)
+	}
+}
+
 // setInBranch sets a variable that may also keep the value it has: of the two,
 // it gets the one that says more about a server.
 func (r *commandReader) setInBranch(name, value string) {
@@ -512,6 +534,19 @@ func (r *commandReader) setInBranch(name, value string) {
 	server := func(v string) bool { return unwantedServer.MatchString(path.Base(firstWord(v))) }
 	open := func(v string) bool { return strings.Contains(firstWord(v), notKnown) }
 	switch {
+	case r.depends != nil: // it can be a list of services
+		if old == "" || value == old || !r.spend(len(old)+len(value), 0) {
+			break
+		}
+		has := strings.Fields(old)
+		for _, w := range strings.Fields(value) {
+			if !slices.Contains(has, w) {
+				has = append(has, w)
+			}
+		}
+		if value = strings.Join(has, " "); len(value) > maxValue {
+			value = notKnown
+		}
 	case server(old) && !server(value):
 		r.unknown = r.unknown || open(value)
 		value = old
@@ -649,6 +684,12 @@ func (r *commandReader) shell(text string, params []string, depth int) {
 		if m := whichProgram.FindStringSubmatch(inner); m != nil {
 			put(m[1], true)
 			return i + end
+		}
+		if r.depends != nil {
+			if words, ok := openrcOutputs[fmt.Sprintf("%x", sha256.Sum256([]byte(inner)))]; ok {
+				put(words, true)
+				return i + end
+			}
 		}
 		r.shell(inner, r.params, depth+1)
 		put(notKnown, true)
@@ -823,11 +864,7 @@ func (r *commandReader) simple(words []string, depth int) {
 			if strings.HasPrefix(w[len(m[1]):], "+") {
 				value = r.value("${"+m[1]+"}") + value
 			}
-			if r.branch {
-				r.setInBranch(m[1], value)
-			} else {
-				r.set(m[1], value)
-			}
+			r.assign(m[1], value)
 		}
 		return
 	}
@@ -843,7 +880,9 @@ func (r *commandReader) simple(words []string, depth int) {
 		}
 	case "unset":
 		for _, w := range words[1:] {
-			r.set(w, "")
+			if !r.every {
+				r.set(w, "")
+			}
 		}
 	case "cd":
 		dir := ""
@@ -910,6 +949,10 @@ func (r *commandReader) setParams(args []string) {
 // not there, may set any other.
 func (r *commandReader) source(args []string, depth int) {
 	if len(args) == 0 {
+		return
+	}
+	if r.depends != nil {
+		r.sourceDepends(args[0], depth)
 		return
 	}
 	before := r.sourced

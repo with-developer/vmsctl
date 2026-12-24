@@ -1,26 +1,29 @@
 id: services.no-nfs-server
-version: 1
+version: 2
 title: The NFS server is not started
 title_ko: NFS 서버 미사용
 severity: high
 description: >-
-  Lists the ways the NFS server is started: enabled units, units running now, init scripts and
-  inetd/xinetd entries, found by service name or program.
+  Lists the ways an NFS server is started: enabled units, units running now, init scripts, lines of /etc/inittab and
+  inetd/xinetd entries, found by service name or program. It is the server of the kernel (rpc.nfsd), or one that runs
+  as a program of its own: NFS-Ganesha (ganesha.nfsd) or unfs3 (unfsd).
 description_ko: >-
-  NFS 서버가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다.
+  NFS 서버가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, /etc/inittab의 줄, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아
+  나열합니다. 커널의 NFS 서버(rpc.nfsd)와, 별도 프로그램으로 실행되는 NFS-Ganesha(ganesha.nfsd), unfs3(unfsd)가 해당합니다.
 rationale: >-
   An NFS server shares files over the network; when nobody needs it, it is only exposure.
 rationale_ko: >-
   NFS 서버는 파일을 네트워크로 공유하므로, 필요한 곳이 없다면 노출만 늘립니다.
 remediation: >-
-  Disable it (`systemctl disable --now nfs-server`) if no client needs these shares.
+  Disable it (`systemctl disable --now nfs-server`, or the service that is listed, such as nfs-ganesha) if no client
+  needs these shares.
 remediation_ko: >-
-  이 공유를 쓰는 클라이언트가 없다면 끄세요(`systemctl disable --now nfs-server`).
+  이 공유를 쓰는 클라이언트가 없다면 끄세요(`systemctl disable --now nfs-server`, 또는 nfs-ganesha처럼 나열된 서비스).
 violations:
   over: services.started
   as: s
   where: >-
-    s.service in ["nfs-server", "nfs-kernel-server", "nfs", "nfsd"] || s.program.matches("/rpc\\.nfsd$")
+    s.service in ["nfs-server", "nfs-kernel-server", "nfs", "nfsd", "unfs3", "unfsd", "nfs-ganesha", "ganesha"] || s.program.matches("/(rpc\\.nfsd|unfsd|ganesha\\.nfsd)$")
   key: s.kind + ":" + s.name
   text: >-
     s.name + " (" + s.kind + (s.program != "" ? ", " + s.program : "") + ") at " + s.source
@@ -34,6 +37,22 @@ tests:
     facts:
       services: {started: [{service: nfs-server, name: nfs-server.service, kind: unit, program: /usr/sbin/rpc.nfsd, source: "/etc/systemd/system/multi-user.target.wants/nfs-server.service"}]}
     want: FAIL
+  - name: NFS-Ganesha
+    facts:
+      services: {started: [{service: nfs-ganesha, name: nfs-ganesha.service, kind: unit, program: /usr/bin/ganesha.nfsd, source: "/etc/systemd/system/multi-user.target.wants/nfs-ganesha.service"}]}
+    want: FAIL
+  - name: unfs3 under another name
+    facts:
+      services: {started: [{service: share, name: share, kind: openrc, program: /usr/sbin/unfsd, source: "/etc/runlevels/default/share"}]}
+    want: FAIL
+  - name: started by init itself
+    facts:
+      services: {started: [{service: unfsd, name: unfsd, kind: inittab, program: /usr/sbin/unfsd, source: "/etc/inittab:9"}]}
+    want: FAIL
+  - name: only the lock service of NFS-Ganesha
+    facts:
+      services: {started: [{service: nfs-ganesha-lock, name: nfs-ganesha-lock.service, kind: unit, program: /usr/sbin/rpc.statd, source: "/etc/systemd/system/nfs-ganesha.service.wants/nfs-ganesha-lock.service"}]}
+    want: PASS
   - name: running units unknown
     input: incomplete
     incomplete: [services]

@@ -16,7 +16,7 @@ import (
 // that a configuration of OpenSSH that cannot be read does not hide them.
 type OtherSSH struct {
 	// Servers are those that the target starts, such as dropbear and tinysshd:
-	// by a systemd unit, an init script, inetd or xinetd. One that is only
+	// by a systemd unit, an init script, /etc/inittab, inetd or xinetd. One that is only
 	// installed is not here. On a live target without OpenSSH and without one
 	// of these, it has whatever listens on TCP port 22; a server that is
 	// started in another way and listens on another port is not seen.
@@ -58,7 +58,18 @@ func (otherSSHCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fa
 	problems := slices.Clone(s.unread)
 	seen := map[string]bool{}
 	activated := map[string]bool{} // the names of the services that sockets start
+	for _, l := range s.initLines {
+		c := l.command(s.units)
+		for _, d := range otherSSHDaemons {
+			if d.program(h.FS, c.program) != "" || d.mentionedIn(h.FS, c) {
+				o.Servers = append(o.Servers, SSHServer{Server: d.name, Name: d.name, Source: l.source})
+			}
+		}
+	}
 	for _, st := range s.services.Started {
+		if st.Kind == "inittab" {
+			continue
+		}
 		service := s.units.service(st.Name)
 		if st.Kind == "unit" || st.Kind == "active" {
 			problems = slices.Concat(problems, s.units.load(st.Name).problems, s.units.load(service).problems)
@@ -69,7 +80,7 @@ func (otherSSHCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fa
 			}
 		}
 		if st.Kind == "openrc" {
-			if _, err := h.FS.ReadFile(st.Source); err != nil && !hostfs.IsMissing(err) {
+			if _, err := h.FS.ReadFile(s.openrc[st.Name].script); err != nil && !hostfs.IsMissing(err) {
 				problems = append(problems, "which program the service "+st.Name+" starts is not known: "+err.Error())
 			}
 		}
@@ -128,7 +139,7 @@ func (d *daemon[O]) startedBy(s *daemonStarts[sshdOptions], st StartedService) b
 		fi, err := fsys.Stat(initScript(fsys, st.Service))
 		return named && (err != nil || fi.Mode&0o111 != 0)
 	case "openrc":
-		text, _ := fsys.ReadFile(st.Source)
+		text, _ := fsys.ReadFile(s.openrc[st.Name].script)
 		return named || d.program(fsys, st.Program) != "" || d.namedIn(fsys, text)
 	}
 	return named || d.program(fsys, st.Program) != ""

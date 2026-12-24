@@ -1,6 +1,6 @@
 # 0008. Package, service and socket facts
 
-- Status: Accepted; amended below (apk and several package databases, start options, listening services, OpenRC)
+- Status: Accepted; amended below (apk and several package databases, start options, listening services, OpenRC, what init starts itself)
 - Date: 2026-11-03
 
 ## Context
@@ -188,8 +188,8 @@ rules below are those of OpenRC 0.62; we compared the list with `/run/openrc/sta
   function, a variable that openrc-run itself uses, a file for one runlevel) makes the options not known, and the
   checks of the configuration `ERROR`.
 
-Not seen without a running system, as with `Wants=` of systemd: a service that starts only because another one needs or wants
-it. Nor are a runlevel that the boot loader names, a program that `/etc/inittab` starts itself, and the services that OpenRC starts for a user.
+Not seen without a running system: a runlevel that the boot loader names, and the services that OpenRC starts for a user. (A
+service that another one needs or wants, and what `/etc/inittab` starts itself, are seen since issue #623, below.)
 
 ## Amendment: servers behind a shell, and init scripts beside units (2026-12-24, issue #608)
 
@@ -222,3 +222,36 @@ unit with another name passed "telnet is not started" for an image and with `--r
 
 Not seen: a server under another name that is no link to it, one that a compiled program starts by itself, and the init that the
 boot loader names.
+
+## Amendment: what OpenRC and init start besides the runlevels (2026-12-25, issue #623)
+
+A server that is in no runlevel can start at every boot in two more ways, and passed for an image and with `--root`.
+
+**A service of OpenRC that another one needs or wants.** We booted Alpine 3.22 (OpenRC 0.62) with services for each case:
+
+- `need` and `want` in `depend()` start the service, and so do `rc_need` and `rc_want` in `/etc/conf.d/<service>`, and `rc_<service>_need` in
+  `/etc/rc.conf`. `use`, `after` and `before` start nothing. `rc_need="!net"` takes a need of the script back.
+- A name that a service provides (`provide portmap`) is that service. With several providers it is the one in a runlevel, or else the first by name.
+- A script counts when it is one of OpenRC (`openrc-run`), or has an LSB header, which the OpenRC of Debian reads (`Required-Start:`).
+- `depend()` is shell code, read by the reader of issue #608. A need behind a condition counts, and so does every value that the script gives to a
+  variable, because its functions can run in any order. Of the 775 scripts of OpenRC in the packages of Alpine 3.22, 762 have the same needs and
+  provided names as OpenRC's own `gendepends.sh` prints; the others have more, for a condition that is false on that system.
+- **A need that cannot be told** (the output of a command, a command of `depend()` that is not known, a file that cannot be read) makes
+  `services.started` partial only when the system has a service that is not started and that runs a server which a check asks for. Without one, there is nothing that the need could start. The
+  scripts `nfs` and `nfsmount` have such commands; what these can print is known by the checksum of their text.
+- `services.sysv` does not say that such a script is enabled: it is in no runlevel, and may start only behind a condition.
+
+**A line of `/etc/inittab`.** `services.started` has its program with the kind `inittab`, and the servers that it runs through a shell or a
+script, as for a unit. The options of sshd, snmpd and vsftpd in such a line count too.
+
+- The actions `sysinit`, `boot`, `bootwait`, `wait`, `once`, `respawn` and `askfirst` count, those for a key, the power, the shutdown or `off` do
+  not. With sysvinit a line has to be for the runlevel of `initdefault`, and `/etc/inittab.d/*.tab` is read; the init of BusyBox ignores runlevels.
+- systemd and openrc-init do not read the file. When the init is not known it counts.
+- The lines that enter the runlevels of OpenRC and the gettys are no services.
+
+**NFS servers that are programs of their own**: `services.no-nfs-server` knows NFS-Ganesha (`ganesha.nfsd`) and unfs3 (`unfsd`). Their exports are
+not read, also not when `/etc/exports` is there: NFS-Ganesha has its own file, and unfsd can be given another. `services.review-nfs-other` asks
+for a review.
+
+Not seen: what a script of `/etc/local.d` or `rc.local` starts, a server that a runlevel for the boot loader starts, and what the init of BusyBox
+does when there is no `/etc/inittab` (it runs `/etc/init.d/rcS`).

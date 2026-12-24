@@ -1,0 +1,71 @@
+fsck
+fsck iafter clock
+fsck iuse dev clock modules
+fsck keyword -docker -podman -jail -lxc -openvz -prefix -systemd-nspawn -timeout -vserver -uml 
+hostname
+hostname keyword -prefix -lxc -docker 
+localmount
+localmount ineed fsck root
+localmount iuse lvm modules
+localmount iafter clock lvm modules
+localmount keyword -docker -podman -jail -lxc -prefix -systemd-nspawn -vserver 
+netmount
+netmount iafter root
+netmount config /etc/fstab
+netmount iuse afc-client amd openvpn
+netmount iuse dns
+netmount iuse root
+netmount keyword -docker -podman -jail -lxc -prefix -systemd-nspawn -vserver 
+netmount ineed net
+networking
+networking ineed localmount hostname
+networking iwant dev-settle
+networking iafter bootmisc hwdrivers modules
+networking iprovide net
+networking keyword -jail -prefix -vserver -docker 
+nfs
+nfs config /etc/exports /etc/exports.d/*.exports
+nfs ineed portmap rpc.statd
+nfs iuse ypbind net dns rpc.rquotad rpc.idmapd rpc.svcgssd
+nfs iafter quota
+nfsclient
+nfsclient config /etc/fstab
+nfsclient ineed portmap rpc.statd rpc.idmapd
+nfsclient iuse ypbind dns
+nfsclient iafter net
+nfsmount
+nfsmount config /etc/fstab
+nfsmount ineed portmap rpc.statd
+nfsmount iuse ypbind dns rpc.idmapd rpc.gssd
+nfsmount iafter net
+root
+root iafter clock
+root ineed fsck
+root keyword -docker -podman -jail -lxc -openvz -prefix -systemd-nspawn -vserver 
+rpc.gssd
+rpc.gssd iuse ypbind net
+rpc.gssd ineed portmap rpc.pipefs
+rpc.gssd iafter quota
+rpc.idmapd
+rpc.idmapd iuse ypbind net
+rpc.idmapd ineed portmap rpc.pipefs
+rpc.idmapd iafter quota
+rpc.pipefs
+rpc.statd
+rpc.statd iuse ypbind net
+rpc.statd ineed portmap
+rpc.statd iafter quota
+rpc.svcgssd
+rpc.svcgssd iuse ypbind net
+rpc.svcgssd ineed portmap rpc.pipefs
+rpc.svcgssd iafter quota
+rpcbind
+rpcbind iuse net
+rpcbind ibefore inetd xinetd
+rpcbind iafter firewall
+rpcbind iprovide portmap
+unfs3
+unfs3 config /etc/exports
+unfs3 iuse net
+unfs3 iafter firewall
+unfs3 ineed portmap

@@ -1535,7 +1535,7 @@ Checks that the ftp account, if it exists, has a shell such as /sbin/nologin or 
 
 NFS exports are limited to the hosts that need them (NFS 공유가 필요한 호스트로 제한됨) — severity high, lists what violates it.
 
-Lists the entries of /etc/exports and /etc/exports.d/*.exports that do not limit the hosts, and the ones that let a remote root act as root (no_root_squash, or anonuid=0, which maps a squashed root to root again). The entries are read as exportfs reads them. The first are a client of "*"; no client, or only options, as in `/srv (rw)`, which is the usual slip of a space before the parenthesis; a name pattern that names no host or domain (`?*`, `*.*`); a network wider than any private one (`0.0.0.0/0`, or an IPv4 prefix under 8 or an IPv6 prefix under 7); and `gss/krb5`, which is any host with a Kerberos ticket. For the second, the default options of a line (`/srv -no_root_squash host1(rw)`) count too, and the last of opposite options does. anonuid=0 is worse with all_squash: everyone is root then. Which hosts are in a netgroup (`@name`) is not looked up, and a pattern for a whole domain passes, however wide (`*.com`). When no entry fails but the files have an option that is not known, or something else that exportfs stops reading a file at, or when one of the files cannot be read, the check is an error. An export added at run time with exportfs is not in these files. Applies when an NFS server is started and /etc/exports or /etc/exports.d is there; otherwise services.review-nfs-other asks for a review.
+Lists the entries of /etc/exports and /etc/exports.d/*.exports that do not limit the hosts, and the ones that let a remote root act as root (no_root_squash, or anonuid=0, which maps a squashed root to root again). The entries are read as exportfs reads them. The first are a client of "*"; no client, or only options, as in `/srv (rw)`, which is the usual slip of a space before the parenthesis; a name pattern that names no host or domain (`?*`, `*.*`); a network wider than any private one (`0.0.0.0/0`, or an IPv4 prefix under 8 or an IPv6 prefix under 7); and `gss/krb5`, which is any host with a Kerberos ticket. For the second, the default options of a line (`/srv -no_root_squash host1(rw)`) count too, and the last of opposite options does. anonuid=0 is worse with all_squash: everyone is root then. Which hosts are in a netgroup (`@name`) is not looked up, and a pattern for a whole domain passes, however wide (`*.com`). When no entry fails but the files have an option that is not known, or something else that exportfs stops reading a file at, or when one of the files cannot be read, the check is an error. An export added at run time with exportfs is not in these files. Applies when the NFS server of the kernel is started and /etc/exports or /etc/exports.d is there; otherwise, and for NFS-Ganesha and unfs3, services.review-nfs-other asks for a review.
 
 **Why.** An export open to everyone hands the shared files to any host on the network, and one without root_squash, or with anonuid=0, lets root on a client read and change them as root.
 
@@ -1575,11 +1575,11 @@ Lists the ways the finger service (fingerd, cfingerd) is started: enabled units,
 
 The NFS server is not started (NFS 서버 미사용) — severity high, lists what violates it.
 
-Lists the ways the NFS server is started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program.
+Lists the ways an NFS server is started: enabled units, units running now, init scripts, lines of /etc/inittab and inetd/xinetd entries, found by service name or program. It is the server of the kernel (rpc.nfsd), or one that runs as a program of its own: NFS-Ganesha (ganesha.nfsd) or unfs3 (unfsd).
 
 **Why.** An NFS server shares files over the network; when nobody needs it, it is only exposure.
 
-**Fix.** Disable it (`systemctl disable --now nfs-server`) if no client needs these shares.
+**Fix.** Disable it (`systemctl disable --now nfs-server`, or the service that is listed, such as nfs-ganesha) if no client needs these shares.
 
 #### `services.no-nis`
 
@@ -1665,7 +1665,7 @@ Checks disable_vrfy_command in /etc/postfix/main.cf. Postfix answers VRFY, which
 
 Review anonymous access to file-sharing services (파일 공유 서비스 익명 접근 검토) — severity high, a review (`MANUAL`).
 
-Applies when a file-sharing service the other checks do not read is started: NFS, an FTP server other than vsftpd, vsftpd or Samba without their configuration file (vsftpd with a vsftpd.conf is services.vsftpd-no-anonymous, Samba with an smb.conf is services.samba-no-guest); then shows how, for a review of its configuration. Not applicable otherwise. On a running system, a listener on the port (tcp 21) that nothing else starts counts as an FTP server, whatever program it is.
+Applies when a file-sharing service the other checks do not read is started: NFS (also NFS-Ganesha and unfs3), an FTP server other than vsftpd, vsftpd or Samba without their configuration file (vsftpd with a vsftpd.conf is services.vsftpd-no-anonymous, Samba with an smb.conf is services.samba-no-guest); then shows how, for a review of its configuration. Not applicable otherwise. On a running system, a listener on the port (tcp 21) that nothing else starts counts as an FTP server, whatever program it is.
 
 **Why.** Anonymous access to shared files lets anyone read, and sometimes write, them.
 
@@ -1745,11 +1745,11 @@ Lists what decides who can reach the host from the network: the host firewall se
 
 Review the NFS exports (NFS 공유 설정 검토) — severity high, a review (`MANUAL`).
 
-Applies when an NFS server is started but /etc/exports and /etc/exports.d are not there (the exports may be made some other way, for example with exportfs at boot); then shows how it was started, for a review. With export files, services.nfs-exports-restricted decides. Not applicable otherwise.
+Applies when the NFS server of the kernel is started but /etc/exports and /etc/exports.d are not there (the exports may be made some other way, for example with exportfs at boot), and when NFS-Ganesha or unfs3 is started, whose exports vmsctl does not read; then shows how it was started, for a review. For the server of the kernel with export files, services.nfs-exports-restricted decides. Not applicable otherwise.
 
 **Why.** An export open to everyone hands the shared files to any host on the network, and one without root_squash, or with anonuid=0, lets root on a client read and change them as root.
 
-**Fix.** Check the exports (`exportfs -v`): each is limited to the hosts that need it, never "*", uses root_squash, and has no anonuid=0, which makes a squashed root root again.
+**Fix.** Check the exports (`exportfs -v`; the EXPORT blocks of /etc/ganesha/ganesha.conf for NFS-Ganesha; for unfs3 /etc/exports, or the file of its option -e): each is limited to the hosts that need it, never "*", uses root_squash, and has no anonuid=0, which makes a squashed root root again.
 
 #### `services.review-remote-root-login`
 
