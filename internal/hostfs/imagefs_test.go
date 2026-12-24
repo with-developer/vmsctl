@@ -190,7 +190,7 @@ func TestContentsAreReadFromTheLayers(t *testing.T) {
 	b := NewImageBuilder()
 	b.BeginLayer()
 	for _, e := range []ImageEntry{
-		dir("/etc"), storedFile("/etc/passwd", r.layer, "root:x:0"), storedFile("/etc/shadow", r.layer, "hash"), storedFile("/etc/never", r.layer, "...."),
+		dir("/etc"), dir("/usr"), storedFile("/etc/passwd", r.layer, "root:x:0"), storedFile("/etc/shadow", r.layer, "hash"), storedFile("/usr/never", r.layer, "...."),
 		{Path: "/etc/link", Type: ImageSymlink, Target: "passwd"}, {Path: "/etc/hard", Type: ImageHardlink, Target: "/etc/passwd"},
 		{Path: "/etc/leak", Type: ImageHardlink, Target: "/etc/shadow"},
 	} {
@@ -243,6 +243,32 @@ func TestContentsAreReadFromTheLayers(t *testing.T) {
 	}
 	if err := h.Close(); err != nil || !r.closed {
 		t.Errorf("the host did not close the image: %v", err)
+	}
+}
+
+// The small files of the directory come along with a wanted one, so that a collector which stops at the first file it cannot
+// read does not ask for them one by one.
+func TestSmallFilesNextToAWantedOne(t *testing.T) {
+	r := &layerReader{layer: "a" + strings.Repeat("b", imageNextSize+1)}
+	b := NewImageBuilder()
+	b.BeginLayer()
+	for _, e := range []ImageEntry{
+		dir("/d"), dir("/other"), storedFile("/d/1", r.layer, "ab"), storedFile("/d/2", r.layer, "abb"), storedFile("/d/large", r.layer, r.layer[1:]),
+		storedFile("/other/3", r.layer, "abbb"), {Path: "/d/link", Type: ImageSymlink, Target: "/other/3"},
+	} {
+		if err := b.Add(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f := b.Finish(r)
+	_, _ = f.ReadFile("/d/1")
+	if again, err := f.ReadWanted(t.Context()); !again || err != nil {
+		t.Fatalf("ReadWanted = %v, %v", again, err)
+	}
+	for name, want := range map[string]bool{"/d/1": true, "/d/2": true, "/d/large": false, "/other/3": false} {
+		if _, err := f.ReadFile(name); (err == nil) != want {
+			t.Errorf("%s: %v, want in memory: %v", name, err, want)
+		}
 	}
 }
 

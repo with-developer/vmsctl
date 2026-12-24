@@ -29,7 +29,7 @@ type ImageFS struct {
 
 	mu     sync.Mutex // guards imgContent.data of the tree, and what follows
 	kept   int64
-	wanted map[*imgContent]bool
+	wanted map[*imgContent]string // with the directory it was asked for in
 }
 
 // ImageReader reads the contents of files again from the layers of the image.
@@ -86,6 +86,8 @@ const (
 	ImageAhead = 64 << 20
 	// ImageKeepSize is the largest file whose contents are kept, except for the package databases.
 	ImageKeepSize = 1 << 20
+	// imageNextSize is the largest file that is read along with a wanted one of its directory.
+	imageNextSize = 64 << 10
 	maxImagePath  = 4096
 	maxImageName  = 255
 	maxImageLinks = 40
@@ -101,7 +103,7 @@ var imageOften = []string{
 	"/etc/", "/usr/etc/", "/root/", "/usr/lib/systemd/", "/lib/systemd/", "/usr/local/lib/systemd/", "/usr/lib/pam.d/",
 	"/usr/share/crypto-policies/", "/usr/lib/os-release", "/usr/lib/issue", "/usr/lib/issue.net", "/usr/bin/su", "/bin/su", "/bin/busybox", "/usr/sbin/useradd", "/usr/sbin/sshd",
 	"/usr/lib*/security/pam_*.so", "/usr/lib/*/security/pam_*.so", "/lib*/security/pam_*.so", "/lib/*/security/pam_*.so",
-	"/usr/lib*/libpwquality.so*", "/usr/lib/*/libpwquality.so*",
+	"/usr/lib*/libpwquality.so*", "/var/lib/dpkg/updates/", "/usr/lib/*/libpwquality.so*",
 }
 
 // imagePackageDBs are the package databases, which may be larger than ImageKeepSize.
@@ -184,7 +186,7 @@ func (b *ImageBuilder) BeginLayer() { b.layer++ }
 // through r (nil when there are none), and closes it.
 func (b *ImageBuilder) Finish(r ImageReader) *ImageFS {
 	b.done = true
-	return &ImageFS{root: b.root, reader: r, kept: b.kept, wanted: map[*imgContent]bool{}}
+	return &ImageFS{root: b.root, reader: r, kept: b.kept, wanted: map[*imgContent]string{}}
 }
 
 // Fits reports whether the contents of a file of size bytes still fit in the budget: ask before reading
@@ -590,7 +592,7 @@ func (f *ImageFS) read(name string, enforceDenylist bool, limit int64) ([]byte, 
 	f.mu.Lock()
 	data := n.content.data
 	if data == nil {
-		f.wanted[n.content] = true
+		f.wanted[n.content] = path.Dir(resolved)
 	}
 	f.mu.Unlock()
 	if data == nil {
@@ -603,13 +605,35 @@ func (f *ImageFS) read(name string, enforceDenylist bool, limit int64) ([]byte, 
 // what was read of the image before says nothing (a collector may take a file it cannot read for an empty one), and has to
 // be read again. The contents must be what they were when the digests of the layers were checked. An error, also of an image that
 // changed or is gone, is final: the image cannot be scanned.
+//
+// The small files next to a wanted one come along while there is room: a collector may stop at the first file of a
+// directory that it cannot read, and would ask for the others one by one.
 func (f *ImageFS) ReadWanted(ctx context.Context) (bool, error) {
 	f.mu.Lock()
 	contents := make([]*imgContent, 0, len(f.wanted))
 	size := f.kept
-	for c := range f.wanted {
-		contents = append(contents, c)
+	var dirs []string
+	for c, dir := range f.wanted {
+		contents, dirs = append(contents, c), append(dirs, dir)
 		size += c.stored.Size
+	}
+	slices.Sort(dirs)
+	for _, dir := range slices.Compact(dirs) {
+		_, d, err := f.resolve(dir, true)
+		if err != nil {
+			continue
+		}
+		for _, n := range d.children {
+			c := n.content
+			if c == nil || c.data != nil || n.size > imageNextSize || size+n.size > ImageAhead {
+				continue
+			}
+			if _, ok := f.wanted[c]; !ok {
+				f.wanted[c] = dir
+				contents = append(contents, c)
+				size += n.size
+			}
+		}
 	}
 	clear(f.wanted)
 	f.mu.Unlock()

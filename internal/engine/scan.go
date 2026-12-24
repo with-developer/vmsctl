@@ -106,8 +106,12 @@ func (c *Content) CheckProfiles(ids []string) error {
 
 // Scan evaluates the profile's checks on the host.
 func (e *Engine) Scan(ctx context.Context, h *hostfs.Host, opts Options) (*Result, error) {
-	for range maxRounds {
-		res, err := e.scan(ctx, h, opts)
+	if opts.Now == nil {
+		opts.Now = time.Now
+	}
+	started, begun := opts.Now(), time.Now()
+	for round := 0; round < maxRounds && time.Since(begun) < maxRoundsTime; round++ {
+		res, err := e.scan(ctx, h, opts, started)
 		if err != nil {
 			return nil, err
 		}
@@ -119,14 +123,17 @@ func (e *Engine) Scan(ctx context.Context, h *hostfs.Host, opts Options) (*Resul
 			return res, nil
 		}
 	}
-	return nil, fmt.Errorf("the checks still asked for more files of the image after %d rounds: %w", maxRounds, hostfs.ErrImageLimit)
+	return nil, fmt.Errorf("%s: the checks still asked for more files of the image after %d rounds or %v: %w", h.Root, maxRounds, maxRoundsTime, hostfs.ErrImageLimit)
 }
 
-// maxRounds is how often Scan starts again because files of an image had to be read from its layers first. One round is
-// usual: a second one follows when a file that was read names another that a scan seldom reads.
-const maxRounds = 200
+// Scan starts again when files of an image had to be read from its layers first, within these bounds. One round is usual:
+// another one follows when a file that was read names a file that a scan seldom reads.
+const (
+	maxRounds     = 100
+	maxRoundsTime = 10 * time.Minute
+)
 
-func (e *Engine) scan(ctx context.Context, h *hostfs.Host, opts Options) (*Result, error) {
+func (e *Engine) scan(ctx context.Context, h *hostfs.Host, opts Options, started time.Time) (*Result, error) {
 	var profiles []*Profile
 	var ids []string
 	if opts.Profile != "" {
@@ -147,14 +154,10 @@ func (e *Engine) scan(ctx context.Context, h *hostfs.Host, opts Options) (*Resul
 		return nil, errors.New("no profile to scan with")
 	}
 	now := opts.Now
-	if now == nil {
-		now = time.Now
-	}
 	timeout := opts.CollectorTimeout
 	if timeout <= 0 {
 		timeout = defaultCollectorTimeout
 	}
-	started := now()
 
 	// Plan: one instance per distinct (check, parameters).
 	instances := map[string]*instance{}

@@ -38,7 +38,8 @@ Option 4, with the list of option 1 only as a cache. A scan of the files in memo
   databases...), up to 64 MiB. **The list decides only how many rounds there are.** Usual images take one; with an empty list,
   ten stock and hardened images took three to six rounds and gave the same result document.
 - `ImageFS` refuses what it refused before (the denylist, files too large for the reader). Contents that are not in memory read as an
-  error that is not that of an absent file, and are noted.
+  error that is not that of an absent file, and are noted. The small files next to a noted one are read along with it, because some
+  collectors stop at the first file of a directory that they cannot read and would ask for one per round.
 - After a round, `engine.Scan` calls `Host.ReadWanted`. When anything was noted, it is read from the layers, outside the collectors'
   timeouts, and must have the recorded SHA-256: what a check sees is what the digests vouched for, although the archive is
   read again. **The round is thrown away whole**, because some collectors take an unreadable file for one that says nothing. Only a
@@ -50,7 +51,7 @@ Option 4, with the list of option 1 only as a cache. A scan of the files in memo
 
 Limits for hostile images: those of ADR 0011 stay (files, entries, names, 16 GiB unpacked, 512 MiB of contents in memory), but
 the last one now counts only what the scan reads, not everything the image has. New: at most 64 GiB are unpacked again over a scan, and
-at most 200 rounds; past that the scan is refused.
+at most 100 rounds or 10 minutes; past that the scan is refused.
 
 Images made for it, each one gzip layer:
 

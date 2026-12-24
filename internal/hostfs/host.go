@@ -2,6 +2,7 @@ package hostfs
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"strings"
 )
@@ -72,7 +73,11 @@ func (h *Host) Close() error {
 // it returns true, what was collected before it says nothing about the host, and the scan has to be done again (ADR 0027).
 func (h *Host) ReadWanted(ctx context.Context) (bool, error) {
 	if f, ok := h.FS.(*ImageFS); ok {
-		return f.ReadWanted(ctx)
+		again, err := f.ReadWanted(ctx)
+		if err != nil {
+			return false, fmt.Errorf("%s: %w", h.Root, err)
+		}
+		return again, nil
 	}
 	return false, nil
 }

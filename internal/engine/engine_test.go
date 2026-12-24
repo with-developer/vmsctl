@@ -144,7 +144,7 @@ func chainHost(t *testing.T, r oneLayer, files int) (*hostfs.Host, []string) {
 	entries := []hostfs.ImageEntry{{Path: "/etc/os-release", Type: hostfs.ImageFile, Perm: 0o644, Size: 10, Keep: true, Data: []byte("ID=debian\n")}}
 	var names []string
 	for i := range files {
-		names = append(names, fmt.Sprintf("/f%d", i))
+		names = append(names, fmt.Sprintf("/d%d/f", i)) // each in its own directory: one round each
 		entries = append(entries, hostfs.ImageEntry{Path: names[i], Type: hostfs.ImageFile, Perm: 0o644, Size: 1,
 			Stored: &hostfs.ImageStored{Offset: int64(i), Size: 1, Sum: sha256.Sum256([]byte("x"))}})
 	}
@@ -170,16 +170,20 @@ func TestScanStartsAgainForFilesOfAnImage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := e.Scan(t.Context(), h, Options{Profile: "p"})
+	clock := time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC)
+	res, err := e.Scan(t.Context(), h, Options{Profile: "p", Now: func() time.Time { clock = clock.Add(time.Minute); return clock }})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if res.Scan.StartedAt != "2026-12-24T00:01:00Z" {
+		t.Errorf("started at %s, want the start of the first round", res.Scan.StartedAt)
 	}
 	if got := checkOf(t, res, "x.present").Status; got != StatusPass || c.runs != 4 {
 		t.Errorf("%s after %d rounds, want PASS after 4", got, c.runs)
 	}
 	// When they cannot be brought, there is no result: nothing passes because of it.
 	h, _ = chainHost(t, oneLayer{err: errors.New("the archive is gone")}, 3)
-	if res, err := e.Scan(t.Context(), h, Options{Profile: "p"}); res != nil || err == nil || !strings.Contains(err.Error(), "the archive is gone") {
+	if res, err := e.Scan(t.Context(), h, Options{Profile: "p"}); res != nil || err == nil || !strings.Contains(err.Error(), "image:app:1: ") || !strings.Contains(err.Error(), "the archive is gone") {
 		t.Errorf("result %v, err = %v", res != nil, err)
 	}
 	h, c.files = chainHost(t, oneLayer{data: "x"}, maxRounds)
