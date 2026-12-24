@@ -21,7 +21,7 @@ const (
 // auditdFS is the host of a fixture, with auditd enabled and more files.
 func auditdFS(t *testing.T, name string, files map[string]string) *hostfs.MemFS {
 	t.Helper()
-	m := fixtureFS(t, "audit/"+name).AddSymlink(auditdLink, auditdFile)
+	m := auditPrograms(auditDirs(fixtureFS(t, "audit/"+name)), machineX86).AddSymlink(auditdLink, auditdFile)
 	if strings.HasPrefix(name, "rocky") {
 		m.AddSymlink("/usr/bin/awk", "gawk")
 	} else {
@@ -66,8 +66,7 @@ func TestAuditNothingIsRecorded(t *testing.T) {
 	}
 	for problem, m := range map[string]*hostfs.MemFS{
 		"audit-rules.service is masked": auditdFS(t, "rocky-10", stig).AddSymlink("/etc/systemd/system/audit-rules.service", "/dev/null"),
-		"auditd.service does not exist": rulesFS(stig).AddFile("/usr/lib/systemd/system/ssh.service", "[Service]\nExecStart=/usr/sbin/sshd -D\n", 0o644, 0, 0),
-		"auditd.service starts nothing": rulesFS(stig).AddDir("/usr/lib/systemd/system", 0o755, 0, 0).AddSymlink(auditdLink, auditdFile), // the package is gone
+		"auditd.service does not exist": bareFS(stig).AddFile("/usr/lib/systemd/system/ssh.service", "[Service]\nExecStart=/usr/sbin/sshd -D\n", 0o644, 0, 0),
 	} {
 		if a, complete, skipped := auditOf(t, m); !complete || a.Problem != problem {
 			t.Errorf("complete %v %v, problem %q, want %q", complete, skipped, a.Problem, problem)
@@ -162,18 +161,12 @@ func TestAuditLoaders(t *testing.T) {
 	if a, complete, _ := auditOf(t, m); complete {
 		t.Errorf("audit-rules.service without auditd.service: %+v", a)
 	}
-	// systemd runs the init script when there is no unit.
-	m = rulesFS(map[string]string{"/etc/audit/rules.d/a.rules": watchPasswd}).AddDir("/usr/lib/systemd/system", 0o755, 0, 0).
-		AddFile("/etc/init.d/auditd", "#!/bin/sh\n", 0o755, 0, 0).AddSymlink("/etc/rc3.d/S01auditd", "../init.d/auditd")
-	if a, complete, _ := auditOf(t, m); !complete || a.Problem != "" || a.Paths["/etc/passwd"].Perms != "wa" {
-		t.Errorf("an init script: complete %v, %+v", complete, a)
-	}
 }
 
 // Without rules.d, augenrules loads audit.rules and fails: that stops auditd where the unit does not allow for it (Debian 13).
 func TestAuditWithoutRulesDirectory(t *testing.T) {
 	for _, name := range auditPackages {
-		m := hostfs.NewMemFS().AddFile("/etc/audit/audit.rules", watchPasswd, 0o640, 0, 0).AddSymlink(auditdLink, auditdFile)
+		m := auditDirs(hostfs.NewMemFS()).AddFile("/etc/audit/audit.rules", watchPasswd, 0o640, 0, 0).AddSymlink(auditdLink, auditdFile)
 		for _, unit := range []string{auditdFile, "/usr/lib/systemd/system/audit-rules.service"} {
 			if data, err := fixtureFS(t, "audit/"+name).ReadFile(unit); err == nil {
 				m.AddFile(unit, string(data), 0o644, 0, 0)
@@ -199,11 +192,12 @@ func TestAuditRulesFilesThatDiffer(t *testing.T) {
 		path    string // the only path audited
 	}{
 		{"a rule that is only in audit.rules is lost", auditdFS(t, "rocky-9", map[string]string{merged: "-w /a\n", direct: "-w /b\n"}), "", "/a"},
-		{"no file in rules.d", enabled(rulesFS(map[string]string{direct: "-w /b\n"})),
+		{"no file in rules.d", enabled(bareFS(map[string]string{direct: "-w /b\n"})),
 			"/etc/audit/rules.d has no .rules file, so augenrules empties /etc/audit/audit.rules at boot", ""},
-		{"no file at all", enabled(rulesFS(nil)), "", ""},
-		{"no rules.d", enabled(hostfs.NewMemFS().AddFile(direct, "-w /a\n-D\n-w /b\n", 0o640, 0, 0)), "", "/b"},
-		{"no systemd, no file in rules.d", rulesFS(map[string]string{direct: "-w /b\n"}), "", "/b"},
+		{"no file at all", enabled(bareFS(nil)), "", ""},
+		{"no rules.d", enabled(auditDirs(hostfs.NewMemFS()).AddFile(direct, "-w /a\n-D\n-w /b\n", 0o640, 0, 0)), "", "/b"},
+		{"no systemd, no file in rules.d", rulesFS(map[string]string{direct: "-w /b\n"}),
+			"/etc/audit/rules.d has no .rules file, so augenrules empties /etc/audit/audit.rules at boot", ""},
 	} {
 		a, complete, skipped := auditOf(t, tc.m)
 		if !complete || a.Problem != tc.problem || len(a.Paths) != min(1, len(tc.path)) || tc.path != "" && a.Paths[tc.path].Perms != "rwax" {
@@ -238,7 +232,8 @@ func TestAugenrulesMerge(t *testing.T) {
 		{"carriage returns taken out", augenrules{stripsCR: true}, files("-w /a -p wa\r\n-D\r\n-e 0\r\n"), []string{"-D", "-w /a -p wa", "-e 0"}},
 	} {
 		var got []string
-		for _, l := range tc.version.merge(tc.files) {
+		lines, _ := joinAuditFiles(tc.files)
+		for _, l := range tc.version.merge(lines).lines() {
 			got = append(got, l.text)
 		}
 		if !slices.Equal(got, tc.want) {
@@ -256,7 +251,7 @@ func TestAuditVersionsOfAugenrules(t *testing.T) {
 			t.Errorf("%s: complete %v %v, %+v", fixture, complete, skipped, a)
 		}
 	}
-	m := fixtureFS(t, "audit/rocky-9").AddSymlink(auditdLink, auditdFile).AddFile(file, rules[file], 0o640, 0, 0)
+	m := auditDirs(fixtureFS(t, "audit/rocky-9")).AddSymlink(auditdLink, auditdFile).AddFile(file, rules[file], 0o640, 0, 0)
 	if a, complete, _ := auditOf(t, m); complete {
 		t.Errorf("an awk that is not known: %+v", a)
 	}

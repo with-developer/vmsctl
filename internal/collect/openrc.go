@@ -235,9 +235,14 @@ func (r *serviceReader) rcSettings(name, script string) rcSettings {
 			}
 		}
 	}
-	files := slices.Concat(r.rcConfFiles(), own)
+	s.read(r.fsys, slices.Concat(r.rcConfFiles(), own)...)
+	return s
+}
+
+// read reads files that a shell sources one after another.
+func (s *rcSettings) read(fsys hostfs.FS, files ...string) {
 	for _, file := range files {
-		data, err := r.fsys.ReadFile(file)
+		data, err := fsys.ReadFile(file)
 		if err != nil {
 			if !hostfs.IsMissing(err) && s.unsure == "" {
 				s.unsure = err.Error()
@@ -258,7 +263,6 @@ func (r *serviceReader) rcSettings(name, script string) rcSettings {
 			}
 		}
 	}
-	return s
 }
 
 // first returns the first of some variables that is not empty.
