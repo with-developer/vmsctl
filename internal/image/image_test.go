@@ -192,11 +192,25 @@ func mustLoad(t *testing.T, archive []byte) *Image {
 
 func read(t *testing.T, img *Image, name string) string {
 	t.Helper()
-	b, err := img.FS.ReadFile(name)
+	b, err := readTwice(t, img, func() ([]byte, error) { return img.FS.ReadFile(name) })
 	if err != nil {
 		t.Fatalf("%s: %v", name, err)
 	}
 	return string(b)
+}
+
+// readTwice reads as a scan does: again, when the contents had to be brought from the layers first.
+func readTwice(t testing.TB, img *Image, read func() ([]byte, error)) ([]byte, error) {
+	t.Helper()
+	b, err := read()
+	again, werr := img.FS.ReadWanted(context.Background())
+	if werr != nil {
+		t.Fatal(werr)
+	}
+	if again {
+		return read()
+	}
+	return b, err
 }
 
 func missing(t *testing.T, img *Image, name string) {
@@ -338,8 +352,8 @@ func TestBigFilesAreNotAbsent(t *testing.T) {
 	if err != nil || fi.Size != int64(len(big)) {
 		t.Fatalf("size: %+v %v", fi, err)
 	}
-	if got, err := img.FS.ReadFile("/etc/big.conf"); err != nil || string(got) != big { // as on a host
-		t.Errorf("a file of more than what is kept: %d %v", len(got), err)
+	if got := read(t, img, "/etc/big.conf"); got != big { // as on a host
+		t.Errorf("a file of more than what is kept: %d", len(got))
 	}
 	if _, err := hostfs.ReadLargeFile(img.FS, "/etc/big.conf", hostfs.ImageKeepSize); !errors.Is(err, hostfs.ErrTooLarge) {
 		t.Errorf("a file of more than what was asked for: %v", err)
@@ -531,9 +545,10 @@ func FuzzLoad(f *testing.F) {
 	})
 }
 
-// readAll reads the first files of an image that loaded. The archive did not change since, so each has its contents, or is one
-// that a filesystem refuses.
+// readAll reads the first files of an image that loaded, in the two rounds of a scan. The archive did not change since, so each
+// has its contents, or is one that a filesystem refuses.
 func readAll(ctx context.Context, t *testing.T, fsys *hostfs.ImageFS) {
+	var files []hostfs.FileInfo
 	left := 200
 	var walk func(dir string)
 	walk = func(dir string) {
@@ -542,27 +557,32 @@ func readAll(ctx context.Context, t *testing.T, fsys *hostfs.ImageFS) {
 			t.Fatalf("%q: %v", dir, err)
 		}
 		for _, fi := range entries {
-			if left--; left < 0 || ctx.Err() != nil {
+			if left--; left < 0 {
 				return
 			}
-			switch {
-			case fi.IsDir():
+			if fi.IsDir() {
 				walk(fi.Path)
-			case fi.IsRegular():
-				got, err := fsys.ReadFile(fi.Path)
-				switch {
-				case errors.Is(err, hostfs.ErrDenied), errors.Is(err, hostfs.ErrTooLarge), ctx.Err() != nil:
-				case err != nil:
-					t.Fatalf("%q: %v", fi.Path, err)
-				case int64(len(got)) != fi.Size:
-					t.Fatalf("%q: %d bytes of %d", fi.Path, len(got), fi.Size)
-				}
+			} else if fi.IsRegular() {
+				files = append(files, fi)
+				_, _ = fsys.ReadFile(fi.Path)
 			}
 		}
 	}
 	walk("/")
-	if err := fsys.Err(); err != nil && ctx.Err() == nil {
+	if _, err := fsys.ReadWanted(ctx); ctx.Err() != nil {
+		return
+	} else if err != nil {
 		t.Fatal(err)
+	}
+	for _, fi := range files {
+		got, err := fsys.ReadFile(fi.Path)
+		switch {
+		case errors.Is(err, hostfs.ErrDenied), errors.Is(err, hostfs.ErrTooLarge):
+		case err != nil:
+			t.Fatalf("%q: %v", fi.Path, err)
+		case int64(len(got)) != fi.Size:
+			t.Fatalf("%q: %d bytes of %d", fi.Path, len(got), fi.Size)
+		}
 	}
 }
 

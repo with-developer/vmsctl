@@ -106,6 +106,27 @@ func (c *Content) CheckProfiles(ids []string) error {
 
 // Scan evaluates the profile's checks on the host.
 func (e *Engine) Scan(ctx context.Context, h *hostfs.Host, opts Options) (*Result, error) {
+	for range maxRounds {
+		res, err := e.scan(ctx, h, opts)
+		if err != nil {
+			return nil, err
+		}
+		again, err := h.ReadWanted(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if !again {
+			return res, nil
+		}
+	}
+	return nil, fmt.Errorf("the checks still asked for more files of the image after %d rounds: %w", maxRounds, hostfs.ErrImageLimit)
+}
+
+// maxRounds is how often Scan starts again because files of an image had to be read from its layers first. One round is
+// usual: a second one follows when a file that was read names another that a scan seldom reads.
+const maxRounds = 200
+
+func (e *Engine) scan(ctx context.Context, h *hostfs.Host, opts Options) (*Result, error) {
 	var profiles []*Profile
 	var ids []string
 	if opts.Profile != "" {
@@ -195,12 +216,6 @@ func (e *Engine) Scan(ctx context.Context, h *hostfs.Host, opts Options) (*Resul
 		env.files = runCollector(ctx, &fileCollector{patterns: sortedKeys(patterns)}, h, timeout)
 	}
 	hostc := runCollector(ctx, hostCollector{}, h, timeout)
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if err := h.Err(); err != nil {
-		return nil, err
-	}
 
 	// Evaluate.
 	checks := map[string]*CheckResult{}

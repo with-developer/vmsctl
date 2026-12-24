@@ -1,6 +1,7 @@
 // Package image reads a container image archive (what `docker save` or `skopeo copy oci-archive:`
 // writes), or an OCI layout directory (what `skopeo copy oci:` or `crane pull --format oci` writes), into a
-// merged in-memory filesystem that the scan reads like a mounted root (ADR 0011).
+// merged filesystem that the scan reads like a mounted root (ADR 0011). Its tree is in memory; contents that a scan
+// seldom reads stay in the archive until they are asked for (ADR 0027).
 //
 // The archive is untrusted input. Anything ambiguous, over a limit or different from what a container
 // runtime would see refuses the whole scan: a partial filesystem would make checks for absent files pass.
@@ -23,8 +24,8 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/with-developer/vmsctl/internal/hostfs"
@@ -56,8 +57,7 @@ type Image struct {
 	Digest string
 }
 
-// Load reads the archive at file, or the OCI layout in the directory file. It honors ctx while it reads, and so does the
-// filesystem of the image when it reads contents later.
+// Load reads the archive at file, or the OCI layout in the directory file. It honors ctx while it reads.
 func Load(ctx context.Context, file string) (img *Image, err error) {
 	defer func() {
 		if recover() != nil { // what the panic says can hold a value of the image: the error does not have it (ADR 0026)
@@ -119,7 +119,7 @@ func loadDir(ctx context.Context, dir string) (img *Image, err error) {
 }
 
 // build reads the plan of the image from src and applies its layers.
-func build(ctx context.Context, src source, fallbackLabel string) (img *Image, err error) {
+func build(ctx context.Context, src source, fallbackLabel string) (*Image, error) {
 	p, err := readPlan(src, fallbackLabel)
 	if err != nil {
 		return nil, err
@@ -127,12 +127,6 @@ func build(ctx context.Context, src source, fallbackLabel string) (img *Image, e
 	b := hostfs.NewImageBuilder()
 	st := &state{ctx: ctx, buf: make([]byte, 64<<10)}
 	ls := &layers{src: src}
-	ls.ctx, ls.stop = context.WithCancel(ctx) // the scan reads through it: ctx has to last as long
-	defer func() {
-		if img == nil {
-			ls.stop()
-		}
-	}()
 	for i, l := range p.layers {
 		b.BeginLayer()
 		r, err := src.open(l.name)
@@ -150,7 +144,7 @@ func build(ctx context.Context, src source, fallbackLabel string) (img *Image, e
 		}
 		ls.list = append(ls.list, layer{name: l.name, packed: packed})
 	}
-	img = &Image{FS: b.Finish(ls), Label: p.label, Layers: len(p.layers), Digest: p.configDigest}
+	img := &Image{FS: b.Finish(ls), Label: p.label, Layers: len(p.layers), Digest: p.configDigest}
 	if p.fromRef {
 		img.Ref = p.label
 	}
@@ -177,107 +171,89 @@ type blob interface {
 // layers reads the contents of files again from the layers of a loaded image (ADR 0027). The layers were checked against
 // their digests when they were loaded; the caller checks that what it gets is still the same.
 type layers struct {
-	ctx  context.Context
-	stop context.CancelFunc
-	src  source
-	list []layer
-
-	// One compressed layer is open at a time, at a position: files asked for in the order of the layer cost one pass.
-	mu    sync.Mutex
-	cur   int
-	blob  blob
-	zr    *gzip.Reader
-	pos   int64
-	again int64
+	src   source
+	list  []layer
+	again int64 // bytes unpacked again so far
 }
 
 type layer struct {
 	name   string
-	packed bool // compressed with gzip: a file is reached by unpacking what is before it
+	packed bool // compressed with gzip: a place is reached by unpacking what is before it
 }
 
-// ReadLayer implements hostfs.ImageReader.
-func (ls *layers) ReadLayer(n int, off, size int64) ([]byte, error) {
-	if err := ls.ctx.Err(); err != nil {
-		return nil, err
+// ReadStored implements hostfs.ImageReader. It goes over each layer once.
+func (ls *layers) ReadStored(ctx context.Context, places []hostfs.ImageStored) ([][]byte, error) {
+	out := make([][]byte, 0, len(places))
+	for len(places) > 0 {
+		n := places[0].Layer
+		end := slices.IndexFunc(places, func(p hostfs.ImageStored) bool { return p.Layer != n })
+		if end < 0 {
+			end = len(places)
+		}
+		data, err := ls.readLayer(ctx, ls.list[n], places[:end])
+		if err != nil {
+			return nil, fmt.Errorf("%q: %w", ls.list[n].name, err)
+		}
+		out, places = append(out, data...), places[end:]
 	}
-	l := ls.list[n]
-	if l.packed {
-		return ls.unpack(n, off, size)
-	}
+	return out, nil
+}
+
+func (ls *layers) readLayer(ctx context.Context, l layer, places []hostfs.ImageStored) ([][]byte, error) {
 	b, err := ls.src.open(l.name)
 	if err != nil {
 		return nil, err
 	}
 	defer b.Close()
-	data := make([]byte, size)
-	if _, err := io.ReadFull(io.NewSectionReader(b, off, size), data); err != nil {
-		return nil, fmt.Errorf("%q: %w", l.name, err)
-	}
-	return data, nil
-}
-
-func (ls *layers) unpack(n int, off, size int64) (data []byte, err error) {
-	ls.mu.Lock()
-	defer ls.mu.Unlock()
-	defer func() {
+	var unpacked io.Reader
+	if l.packed {
+		zr, err := gzip.NewReader(bufio.NewReaderSize(b, 64<<10))
 		if err != nil {
-			ls.drop() // its position is not known any more
-			err = fmt.Errorf("%q: %w", ls.list[n].name, err)
-		}
-	}()
-	if ls.blob == nil || ls.cur != n || ls.pos > off {
-		ls.drop()
-		if ls.blob, err = ls.src.open(ls.list[n].name); err != nil {
 			return nil, err
 		}
-		if ls.zr, err = gzip.NewReader(bufio.NewReaderSize(ls.blob, 64<<10)); err != nil {
+		defer zr.Close()
+		unpacked = &againReader{ctx: ctx, r: zr, ls: ls}
+	}
+	out := make([][]byte, 0, len(places))
+	pos := int64(0)
+	for _, p := range places {
+		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		ls.cur, ls.pos = n, 0
+		r := unpacked
+		if r == nil {
+			r = io.NewSectionReader(b, p.Offset, p.Size)
+		} else if _, err := io.CopyN(io.Discard, r, p.Offset-pos); err != nil {
+			return nil, err
+		}
+		data := make([]byte, p.Size)
+		if _, err := io.ReadFull(r, data); err != nil {
+			return nil, err
+		}
+		out, pos = append(out, data), p.Offset+p.Size
 	}
-	r := &againReader{ls: ls}
-	if _, err := io.CopyN(io.Discard, r, off-ls.pos); err != nil {
-		return nil, err
-	}
-	data = make([]byte, size)
-	if _, err := io.ReadFull(r, data); err != nil {
-		return nil, err
-	}
-	return data, nil
-}
-
-// drop closes the compressed layer that is open.
-func (ls *layers) drop() {
-	if ls.blob != nil {
-		_ = ls.blob.Close()
-	}
-	ls.blob, ls.zr = nil, nil
+	return out, nil
 }
 
 // Close implements hostfs.ImageReader.
-func (ls *layers) Close() error {
-	ls.stop() // a collector that ran out of time may still be reading
-	ls.mu.Lock()
-	defer ls.mu.Unlock()
-	ls.drop()
-	return ls.src.Close()
+func (ls *layers) Close() error { return ls.src.Close() }
+
+// againReader unpacks a layer again, within the bound of the scan.
+type againReader struct {
+	ctx context.Context
+	r   io.Reader
+	ls  *layers
 }
 
-// againReader unpacks from the open layer, within the bounds of the scan.
-type againReader struct{ ls *layers }
-
-func (r *againReader) Read(p []byte) (int, error) {
-	ls := r.ls
-	if err := ls.ctx.Err(); err != nil {
+func (a *againReader) Read(p []byte) (int, error) {
+	if err := a.ctx.Err(); err != nil {
 		return 0, err
 	}
-	if ls.again >= maxAgain {
+	if a.ls.again >= maxAgain {
 		return 0, fmt.Errorf("more than %d GiB unpacked to read files again: %w", maxAgain>>30, hostfs.ErrImageLimit)
 	}
-	n, err := ls.zr.Read(p)
-	ls.pos += int64(n)
-	ls.again += int64(n)
+	n, err := a.r.Read(p)
+	a.ls.again += int64(n)
 	return n, err
 }
 
@@ -792,7 +768,7 @@ func applyLayer(r io.Reader, b *hostfs.ImageBuilder, st *state, n int, wantStore
 		if st.entries++; st.entries > maxEntries {
 			return false, fmt.Errorf("more than %d entries: %w", maxEntries, hostfs.ErrImageLimit)
 		}
-		if err := applyEntry(tr, hdr, b, st, contents{layer: n, off: u.pos, packed: packed}); err != nil {
+		if err := applyEntry(tr, hdr, b, st, contents{layer: n, off: u.pos}); err != nil {
 			return false, err
 		}
 	}
@@ -869,9 +845,8 @@ func applyEntry(tr *tar.Reader, hdr *tar.Header, b *hostfs.ImageBuilder, st *sta
 
 // contents is where the contents of an entry begin: at offset off of the unpacked layer.
 type contents struct {
-	layer  int
-	off    int64
-	packed bool
+	layer int
+	off   int64
 }
 
 // addContents says where the contents of a regular file are, or keeps them (ADR 0027).
@@ -882,7 +857,7 @@ func addContents(tr *tar.Reader, hdr *tar.Header, b *hostfs.ImageBuilder, st *st
 		return nil // reads as too large
 	case sparse && !b.Fits(hdr.Size):
 		return fmt.Errorf("more than %d MiB of contents of sparse files: %w", hostfs.MaxImageContent>>20, hostfs.ErrImageLimit)
-	case sparse, hdr.Size == 0, at.packed && often && b.Fits(hdr.Size):
+	case sparse, hdr.Size == 0, often && b.FitsAhead(hdr.Size):
 		e.Keep, e.Data = true, make([]byte, hdr.Size)
 		_, err := io.ReadFull(tr, e.Data)
 		return err
@@ -891,7 +866,7 @@ func addContents(tr *tar.Reader, hdr *tar.Header, b *hostfs.ImageBuilder, st *st
 	if _, err := io.CopyBuffer(h, tr, st.buf); err != nil {
 		return err
 	}
-	e.Stored = &hostfs.ImageStored{Layer: at.layer, Offset: at.off}
+	e.Stored = &hostfs.ImageStored{Layer: at.layer, Offset: at.off, Size: hdr.Size}
 	h.Sum(e.Stored.Sum[:0])
 	return nil
 }

@@ -4,8 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
-	"fmt"
-	"io/fs"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -111,8 +110,11 @@ func TestImageBuilderLimitsAndErrors(t *testing.T) {
 	if err := b.Add(ImageEntry{Path: "/f", Type: ImageFile, Keep: true, Size: 3, Data: []byte("ab")}); err == nil {
 		t.Error("a file shorter than its size")
 	}
-	// What is kept is bounded, and a replaced file gives its share back.
-	big := make([]byte, MaxImageContent/5)
+	if err := b.Add(ImageEntry{Path: "/f", Type: ImageFile, Size: 3, Stored: &ImageStored{Size: 4}}); err == nil {
+		t.Error("a file stored with another size")
+	}
+	// Contents past the budget refuse the image, and a replaced file gives its share back.
+	big := make([]byte, 100<<20)
 	for i := range 5 {
 		if err := b.Add(ImageEntry{Path: "/big", Type: ImageFile, Keep: true, Size: int64(len(big)), Data: big}); err != nil {
 			t.Fatalf("round %d: %v", i, err)
@@ -155,35 +157,40 @@ func TestImageReadOften(t *testing.T) {
 	}
 }
 
-// layerReader is an ImageReader over one string; what it was asked for, and an error to answer with.
+// layerReader is an ImageReader over one string: the places it was asked for, and an error to answer with.
 type layerReader struct {
 	layer  string
 	err    error
-	reads  int
+	places []ImageStored
 	closed bool
 }
 
-func (r *layerReader) ReadLayer(_ int, off, size int64) ([]byte, error) {
-	r.reads++
-	if r.err != nil {
-		return nil, r.err
+func (r *layerReader) ReadStored(_ context.Context, places []ImageStored) ([][]byte, error) {
+	r.places = append(r.places, places...)
+	var out [][]byte
+	for _, p := range places {
+		if r.err != nil {
+			return nil, r.err
+		}
+		out = append(out, []byte(r.layer[p.Offset:p.Offset+p.Size]))
 	}
-	return []byte(r.layer[off : off+size]), nil
+	return out, nil
 }
 
 func (r *layerReader) Close() error { r.closed = true; return nil }
 
 func storedFile(p, layer, data string) ImageEntry {
 	return ImageEntry{Path: p, Type: ImageFile, Perm: 0o644, Size: int64(len(data)),
-		Stored: &ImageStored{Offset: int64(strings.Index(layer, data)), Sum: sha256.Sum256([]byte(data))}}
+		Stored: &ImageStored{Offset: int64(strings.Index(layer, data)), Size: int64(len(data)), Sum: sha256.Sum256([]byte(data))}}
 }
 
-func TestContentsAreReadFromTheLayer(t *testing.T) {
-	r := &layerReader{layer: "....root:x:0....hash...."}
+// Contents that are not in memory are an error, which is not that of an absent file, until they are brought from the layers.
+func TestContentsAreReadFromTheLayers(t *testing.T) {
+	r := &layerReader{layer: "....hash....root:x:0...."}
 	b := NewImageBuilder()
 	b.BeginLayer()
 	for _, e := range []ImageEntry{
-		dir("/etc"), storedFile("/etc/passwd", r.layer, "root:x:0"), storedFile("/etc/shadow", r.layer, "hash"),
+		dir("/etc"), storedFile("/etc/passwd", r.layer, "root:x:0"), storedFile("/etc/shadow", r.layer, "hash"), storedFile("/etc/never", r.layer, "...."),
 		{Path: "/etc/link", Type: ImageSymlink, Target: "passwd"}, {Path: "/etc/hard", Type: ImageHardlink, Target: "/etc/passwd"},
 		{Path: "/etc/leak", Type: ImageHardlink, Target: "/etc/shadow"},
 	} {
@@ -192,98 +199,104 @@ func TestContentsAreReadFromTheLayer(t *testing.T) {
 		}
 	}
 	f := b.Finish(r)
-	for _, name := range []string{"/etc/passwd", "/etc/link", "/etc/hard", "/etc/passwd"} {
-		got, err := f.ReadFile(name)
-		if err != nil || string(got) != "root:x:0" {
-			t.Errorf("%s = %q, %v", name, got, err)
-		}
-		if len(got) > 0 {
-			got[0] = '!' // a caller's change does not reach the next reader
-		}
+	h := NewImageHost(f, "x")
+	if again, err := h.ReadWanted(t.Context()); again || err != nil {
+		t.Errorf("before anything was read: %v, %v", again, err)
 	}
-	if r.reads != 1 {
-		t.Errorf("%d reads of the layer for one small file, want 1", r.reads)
-	}
-	for _, name := range []string{"/etc/shadow", "/etc/leak"} {
+	for _, name := range []string{"/etc/shadow", "/etc/leak"} { // refused as ever, and not brought either
 		if _, err := f.ReadFile(name); !errors.Is(err, ErrDenied) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if r.reads != 1 {
-		t.Error("the contents of a denied file were read")
+	if _, err := ReadLargeFile(f, "/etc/passwd", 7); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("a file larger than what was asked for: %v", err)
+	}
+	if again, err := h.ReadWanted(t.Context()); again || err != nil {
+		t.Errorf("after refusals: %v, %v", again, err)
+	}
+	for _, name := range []string{"/etc/passwd", "/etc/link", "/etc/hard"} {
+		if got, err := f.ReadFile(name); err == nil || got != nil || IsMissing(err) || errors.Is(err, ErrTooLarge) {
+			t.Errorf("%s in the first round = %q, %v", name, got, err)
+		}
+	}
+	if _, err := f.readSensitive("/etc/shadow"); err == nil {
+		t.Error("the shadow file is in memory")
+	}
+	if again, err := h.ReadWanted(t.Context()); !again || err != nil {
+		t.Fatalf("ReadWanted = %v, %v", again, err)
+	}
+	if len(r.places) != 2 || r.places[0].Offset != 4 || r.places[1].Offset != 12 {
+		t.Errorf("asked for %+v, want the two files, once each, in the order of the layer", r.places)
+	}
+	for _, name := range []string{"/etc/passwd", "/etc/link", "/etc/hard", "/etc/passwd"} {
+		got, err := f.ReadFile(name)
+		if err != nil || string(got) != "root:x:0" {
+			t.Fatalf("%s = %q, %v", name, got, err)
+		}
+		got[0] = '!' // a caller's change does not reach the next reader
 	}
 	if got, err := f.readSensitive("/etc/shadow"); err != nil || string(got) != "hash" {
 		t.Errorf("the parser of shadow: %q %v", got, err)
 	}
-	if err := f.Err(); err != nil {
-		t.Errorf("Err after refusals of the denylist: %v", err)
+	if again, err := h.ReadWanted(t.Context()); again || err != nil {
+		t.Errorf("when all was there: %v, %v", again, err)
 	}
-	h := NewImageHost(f, "x")
 	if err := h.Close(); err != nil || !r.closed {
 		t.Errorf("the host did not close the image: %v", err)
 	}
 }
 
-// Contents that cannot be read again are never those of an absent or an empty file, and the image says so.
-func TestContentsThatCannotBeReadAgain(t *testing.T) {
-	const layer = "..data.."
-	for name, r := range map[string]*layerReader{
-		"a layer that is gone": {err: &fs.PathError{Op: "open", Path: "blobs/x", Err: fs.ErrNotExist}},
-		"other bytes":          {layer: "..DATA.."},
-		"no reader":            nil,
-	} {
-		t.Run(name, func(t *testing.T) {
-			b := NewImageBuilder()
-			b.BeginLayer()
-			for _, e := range []ImageEntry{storedFile("/f", layer, "data"), file("/kept", "k", 0o644)} {
-				if err := b.Add(e); err != nil {
-					t.Fatal(err)
-				}
-			}
-			f := b.Finish(nil)
-			if r != nil {
-				f = b.Finish(r)
-			}
-			h := NewImageHost(f, "x")
-			if err := h.Err(); err != nil {
-				t.Fatal(err)
-			}
-			got, err := f.ReadFile("/f")
-			if err == nil || got != nil || IsMissing(err) || errors.Is(err, ErrTooLarge) {
-				t.Errorf("read = %q, %v", got, err)
-			}
-			if _, err := f.ReadFile("/kept"); err != nil {
-				t.Error(err)
-			}
-			if h.Err() == nil {
-				t.Error("the host does not say that a file could not be read")
-			}
-		})
-	}
-}
-
-// What is read from the layers is kept only while it fits.
-func TestKeptContentsAreBounded(t *testing.T) {
+// An image may have more contents than fit in memory (#587): only what is read of them counts.
+func TestMoreContentsThanFit(t *testing.T) {
 	r := &layerReader{layer: strings.Repeat("x", ImageKeepSize)}
 	b := NewImageBuilder()
 	b.BeginLayer()
-	const files = MaxImageContent/ImageKeepSize + 5
-	name := func(i int) string { return fmt.Sprintf("/f%d", i) }
-	for i := range files {
-		if err := b.Add(storedFile(name(i), r.layer, r.layer)); err != nil {
+	for i := range 3 * MaxImageContent / ImageKeepSize {
+		if err := b.Add(storedFile("/f"+strconv.Itoa(i), r.layer, r.layer)); err != nil {
 			t.Fatal(err)
 		}
 	}
 	f := b.Finish(r)
-	for range 2 {
-		for i := range files {
-			if got, err := f.ReadFile(name(i)); err != nil || len(got) != ImageKeepSize {
-				t.Fatalf("%d %v", len(got), err)
-			}
-		}
+	_, _ = f.ReadFile("/f700")
+	if again, err := f.ReadWanted(t.Context()); !again || err != nil {
+		t.Fatalf("ReadWanted = %v, %v", again, err)
 	}
-	if f.kept != MaxImageContent || r.reads != files+5 {
-		t.Errorf("%d bytes kept, %d reads", f.kept, r.reads)
+	if got, err := f.ReadFile("/f700"); err != nil || len(got) != ImageKeepSize || f.kept != ImageKeepSize {
+		t.Errorf("%d bytes, %v, %d in memory", len(got), err, f.kept)
+	}
+}
+
+func TestContentsThatCannotBeReadAgain(t *testing.T) {
+	const layer = "..data.."
+	build := func(r ImageReader, size int64) *ImageFS {
+		b := NewImageBuilder()
+		b.BeginLayer()
+		e := storedFile("/f", layer, "data")
+		if size > 0 {
+			e.Size, e.Stored.Size = size, size
+		}
+		if err := b.Add(e); err != nil {
+			t.Fatal(err)
+		}
+		return b.Finish(r)
+	}
+	for name, tc := range map[string]struct {
+		f    *ImageFS
+		want string
+	}{
+		"a layer that is gone": {build(&layerReader{err: errors.New("gone")}, 0), "gone"},
+		"other bytes":          {build(&layerReader{layer: "..DATA.."}, 0), "changed"},
+		"no reader":            {build(nil, 0), "no layers"},
+		"too much":             {build(&layerReader{layer: layer}, MaxImageContent+1), "past a limit"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := ReadLargeFile(tc.f, "/f", 1<<40); err == nil {
+				t.Fatal("it was in memory")
+			}
+			if again, err := tc.f.ReadWanted(t.Context()); again || err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("ReadWanted = %v, %v; want %q", again, err, tc.want)
+			}
+		})
 	}
 }
 
@@ -302,6 +315,9 @@ func TestHardLinksOfFilesWithoutContents(t *testing.T) {
 	}
 	if !NewImageBuilder().Fits(MaxImageContent) || NewImageBuilder().Fits(MaxImageContent+1) {
 		t.Error("Fits")
+	}
+	if !NewImageBuilder().FitsAhead(ImageAhead) || NewImageBuilder().FitsAhead(ImageAhead+1) {
+		t.Error("FitsAhead")
 	}
 }
 

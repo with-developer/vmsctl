@@ -1,6 +1,7 @@
 package hostfs
 
 import (
+	"context"
 	"os"
 	"strings"
 )
@@ -67,13 +68,13 @@ func (h *Host) Close() error {
 	return h.close()
 }
 
-// Err returns why what was read of the host cannot be trusted to be what is on it: a file of an image could not be read
-// from its archive any more. A scan is refused then.
-func (h *Host) Err() error {
+// ReadWanted brings what a scan asked for and could not have yet: contents of an image that are still in its layers. When
+// it returns true, what was collected before it says nothing about the host, and the scan has to be done again (ADR 0027).
+func (h *Host) ReadWanted(ctx context.Context) (bool, error) {
 	if f, ok := h.FS.(*ImageFS); ok {
-		return f.Err()
+		return f.ReadWanted(ctx)
 	}
-	return nil
+	return false, nil
 }
 
 // NewTestHost returns a Host backed by fsys and runner, for tests. With live

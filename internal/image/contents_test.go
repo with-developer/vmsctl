@@ -10,10 +10,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 
+	"github.com/with-developer/vmsctl/internal/collect"
+	"github.com/with-developer/vmsctl/internal/engine"
 	"github.com/with-developer/vmsctl/internal/hostfs"
+	"github.com/with-developer/vmsctl/profiles"
+	"github.com/with-developer/vmsctl/rules"
 )
 
 // body is n bytes that are not the same for two seeds, and that do not compress away.
@@ -81,39 +84,87 @@ func TestContentsOfEveryForm(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer img.FS.Close()
-			var wg sync.WaitGroup
-			for range 3 { // in the random order of a map, from several goroutines, more than once
-				for f, w := range want {
-					wg.Go(func() {
-						if got, err := img.FS.ReadFile(f); err != nil || got == nil || string(got) != w {
-							t.Errorf("%s: %d bytes, %v; want %d", f, len(got), err, len(w))
-						}
-					})
+			for f := range want { // the first round, in the random order of a map
+				_, _ = img.FS.ReadFile(f)
+			}
+			if again, err := img.FS.ReadWanted(t.Context()); !again || err != nil {
+				t.Fatalf("ReadWanted = %v, %v", again, err)
+			}
+			for f, w := range want {
+				if got, err := img.FS.ReadFile(f); err != nil || got == nil || string(got) != w {
+					t.Errorf("%s: %d bytes, %v; want %d", f, len(got), err, len(w))
 				}
 			}
-			wg.Wait()
 			missing(t, img, "/opt/a")
-			if err := img.FS.Err(); err != nil {
-				t.Error(err)
-			}
 		})
 	}
 }
 
-// An image whose files are more than what is kept in memory is read (#587); before, it was refused.
-func TestMoreContentsThanAreKept(t *testing.T) {
-	const files = hostfs.MaxImageContent/hostfs.ImageKeepSize + 8
-	var es []ent
-	for i := range files {
-		// Under /etc they are among those that are kept, so that the last ones find no room.
-		es = append(es, ent{name: fmt.Sprintf("etc/f%03d", i), body: strings.Repeat(string(rune('a'+i%26)), hostfs.ImageKeepSize)})
+// scanOf scans the image at p with everything built in, and returns the result as a document, without its times and IDs.
+func scanOf(t *testing.T, p string) string {
+	t.Helper()
+	content, err := engine.Load(rules.FS, profiles.FS)
+	if err != nil {
+		t.Fatal(err)
 	}
-	img := mustLoad(t, dockerArchive(t, nil, gz(t, layerTar(t, es...))))
-	for _, i := range []int{files - 1, 0, files - 5, files - 2} {
-		got, err := img.FS.ReadFile(fmt.Sprintf("/etc/f%03d", i))
-		if err != nil || len(got) != hostfs.ImageKeepSize || got[0] != byte('a'+i%26) || got[len(got)-1] != got[0] {
-			t.Errorf("file %d: %d bytes, %v", i, len(got), err)
-		}
+	e, err := engine.New(content, collect.All()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := Load(t.Context(), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := hostfs.NewImageHost(img.FS, "app:1")
+	defer h.Close()
+	res, err := e.Scan(t.Context(), h, engine.Options{Profiles: []string{"kisa-2026", "essentials"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Scan = engine.ScanInfo{}
+	for i := range res.Checks {
+		res.Checks[i].DurationMs = 0
+	}
+	for i := range res.Collectors {
+		res.Collectors[i].DurationMs = 0
+	}
+	return string(jsonOf(t, res))
+}
+
+// What the loader keeps because a scan is likely to read it decides nothing: a scan gives the same result when there was no
+// room for any of it.
+func TestWhatIsKeptDoesNotDecide(t *testing.T) {
+	entries := []ent{
+		{name: "etc/os-release", body: "ID=debian\nVERSION_ID=\"12\"\n"}, {name: "etc/passwd", body: "root:x:0:0::/root:/bin/bash\napp:x:1000:1000::/home/app:/bin/bash\n"},
+		{name: "etc/group", body: "root:x:0:\n"}, {name: "etc/shadow", body: "root:*:20000:0:99999:7:::\n", mode: 0o640},
+		{name: "etc/profile", body: "TMOUT=300\n. /opt/site/profile\n"}, {name: "opt/site/profile", body: ". /opt/site/more\n"}, {name: "opt/site/more", body: "export TMOUT\numask 022\n"},
+		{name: "etc/login.defs", body: "PASS_MAX_DAYS 99999\nPASS_MIN_LEN 8\n"}, {name: "etc/pam.d/su", body: "auth required pam_wheel.so\n"}, {name: "etc/pam.d/common-password", body: "password requisite pam_pwquality.so minlen=9\n"},
+		{name: "etc/ssh/sshd_config", body: "Include /opt/site/sshd.conf\n"}, {name: "opt/site/sshd.conf", body: "PermitRootLogin yes\n"},
+		{name: "usr/local/lib/systemd/system/telnet.socket", body: "[Socket]\nListenStream=23\n[Install]\nWantedBy=sockets.target\n"},
+		{name: "etc/systemd/system/sockets.target.wants/telnet.socket", typ: tar.TypeSymlink, link: "/usr/local/lib/systemd/system/telnet.socket"},
+		{name: "var/lib/dpkg/status", body: "Package: sudo\nStatus: install ok installed\nArchitecture: amd64\nVersion: 1.9\n\n"},
+		{name: "usr/sbin/useradd", body: "libeconf.so"}, {name: "usr/bin/su", body: "su-l"},
+	}
+	var filler []ent
+	for i := range hostfs.ImageAhead / hostfs.ImageKeepSize {
+		filler = append(filler, ent{name: fmt.Sprintf("etc/filler/%d", i), body: strings.Repeat("\x00", hostfs.ImageKeepSize)})
+	}
+	drop := layerTar(t, ent{name: "etc/.wh.filler"})
+	kept := scanOf(t, tempFile(t, dockerArchive(t, nil, layerTar(t, entries...))))
+	if !strings.Contains(kept, "/opt/site/sshd.conf") || !strings.Contains(kept, "telnet.socket") {
+		t.Error("the scan did not read the files that others name")
+	}
+	full := tempFile(t, dockerArchive(t, nil, gz(t, layerTar(t, append(filler, entries...)...)), drop))
+	img, err := Load(t.Context(), full)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer img.FS.Close()
+	if _, err := img.FS.ReadFile("/etc/passwd"); err == nil {
+		t.Fatal("there was room for /etc/passwd: the test shows nothing")
+	}
+	if got := scanOf(t, full); got != kept {
+		t.Errorf("another result without what is kept:\n%s\n%s", kept, got)
 	}
 }
 
@@ -165,68 +216,53 @@ func TestImageChangedAfterItWasLoaded(t *testing.T) {
 					target = filepath.Join(p, "blobs", "sha256", hexsum(layer))
 				}
 				change(t, target)
-				got, err := img.FS.ReadFile("/opt/f")
+				if got, err := img.FS.ReadFile("/opt/f"); err == nil || hostfs.IsMissing(err) {
+					t.Errorf("read = %q, %v", got, err)
+				}
+				again, err := img.FS.ReadWanted(t.Context())
 				if name == "gone" && target == p { // the open archive outlives its name
-					if err != nil || string(got) != secret {
-						t.Errorf("read = %q, %v", got, err)
+					if !again || err != nil || read(t, img, "/opt/f") != secret {
+						t.Errorf("ReadWanted = %v, %v", again, err)
 					}
 					return
 				}
-				if err == nil || got != nil || hostfs.IsMissing(err) {
-					t.Errorf("read = %q, %v", got, err)
+				if again || err == nil {
+					t.Errorf("ReadWanted = %v, %v", again, err)
 				}
-				if img.FS.Err() == nil {
-					t.Error("the image does not say that it could not be read")
+				if got, err := img.FS.ReadFile("/opt/f"); err == nil {
+					t.Errorf("read = %q", got)
 				}
 			})
 		}
 	}
 }
 
-// Reading files again out of a compressed layer is bounded, in all, and it ends with the scan.
+// Reading files again out of compressed layers is bounded, in all, and it ends with the scan. A layer is gone over once,
+// whatever is read of it.
 func TestReadingAgainIsBounded(t *testing.T) {
 	p := tempFile(t, dockerArchive(t, nil, gz(t, layerTar(t, ent{name: "opt/a", body: body(1, 100_000)}, ent{name: "opt/b", body: "b"}))))
-	open := func(ctx context.Context) *layers {
-		f, err := os.Open(p)
-		if err != nil {
-			t.Fatal(err)
-		}
-		idx, err := indexOuter(f)
-		if err != nil {
-			t.Fatal(err)
-		}
-		ls := &layers{src: archive{f: f, idx: idx}, list: []layer{{name: "a/layer.tar", packed: true}}}
-		ls.ctx, ls.stop = context.WithCancel(ctx)
-		t.Cleanup(func() { _ = ls.Close() })
-		return ls
-	}
-	ls := open(context.Background())
-	if _, err := ls.ReadLayer(0, 512, 100); err != nil {
+	f, err := os.Open(p)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ls.ReadLayer(0, 1000, 100); err != nil { // further on: the same pass
+	idx, err := indexOuter(f)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if ls.again != 1100 {
-		t.Errorf("%d bytes unpacked for two files in order, want 1100", ls.again)
+	ls := &layers{src: archive{f: f, idx: idx}, list: []layer{{name: "a/layer.tar", packed: true}}}
+	defer ls.Close()
+	places := []hostfs.ImageStored{{Offset: 512, Size: 100}, {Offset: 1000, Size: 100}}
+	if got, err := ls.ReadStored(t.Context(), places); err != nil || len(got) != 2 || string(got[1]) != body(1, 100_000)[488:588] || ls.again != 1100 {
+		t.Errorf("%d bytes unpacked for two files, %v; want 1100", ls.again, err)
 	}
-	if _, err := ls.ReadLayer(0, 512, 100); err != nil || ls.again != 1712 { // before: from the start
-		t.Errorf("%d bytes unpacked, %v", ls.again, err)
-	}
-	ls.again = maxAgain - 200
-	if _, err := ls.ReadLayer(0, 512, 100); !errors.Is(err, hostfs.ErrImageLimit) {
-		t.Errorf("past the bound: %v", err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	ls = open(ctx)
+	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := ls.ReadLayer(0, 512, 100); !errors.Is(err, context.Canceled) {
+	if _, err := ls.ReadStored(ctx, places); !errors.Is(err, context.Canceled) {
 		t.Errorf("interrupted: %v", err)
 	}
-	ls = open(context.Background())
-	_ = ls.Close()
-	if _, err := ls.ReadLayer(0, 512, 100); err == nil {
-		t.Error("a closed image was read")
+	ls.again = maxAgain - 200
+	if _, err := ls.ReadStored(t.Context(), places); !errors.Is(err, hostfs.ErrImageLimit) {
+		t.Errorf("past the bound: %v", err)
 	}
 }
 
@@ -282,9 +318,6 @@ func TestSparseFiles(t *testing.T) {
 			}
 			if _, err := hostfs.ReadLargeFile(img.FS, "/opt/big", 6<<30); !errors.Is(err, hostfs.ErrTooLarge) {
 				t.Errorf("the large file: %v", err)
-			}
-			if err := img.FS.Err(); err != nil {
-				t.Error(err)
 			}
 		})
 	}

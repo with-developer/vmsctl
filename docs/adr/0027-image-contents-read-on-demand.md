@@ -20,57 +20,66 @@ and the reader of a file may take "cannot read it" for "it says nothing".
    noticed.
 2. **Keep by size**, with a lower size than 1 MiB. The collectors look into programs (`useradd` is over 200 KB) and package
    databases (megabytes), and the files up to 256 KiB of `node:22` alone are 377 MB.
-3. **Load twice**: scan with metadata only, note what was missing, load again with those files. What a collector reads
-   depends on what it read before, so it takes an unknown number of rounds.
-4. **Remember where the contents are** and read them when they are asked for. Nothing has to be guessed. In a
-   compressed layer, though, a place is only reached by unpacking everything before it.
+3. **Remember where the contents are and read them there** when a collector asks. Nothing has to be guessed. In a compressed
+   layer, though, a place is only reached by unpacking everything before it. Tried first: with one layer of 6 GiB and a few files
+   behind it, five collectors ran out of their 30 seconds and results that were decided before became `ERROR`.
+4. **Remember where the contents are, and scan again**: a read of contents that are not in memory fails and is noted; after the
+   scan, everything noted is read in one pass over each layer, and the scan is done again. What a collector reads depends on what it read
+   before, so it may take several rounds.
 
 ## Decision
 
-Option 4, with the list of option 1 only as a cache.
+Option 4, with the list of option 1 only as a cache. A scan of the files in memory takes some 30 ms, so a round is cheap.
 
-- For every regular file the loader records the layer, the offset in the unpacked layer and the SHA-256 of the contents,
+- For every regular file the loader records the layer, the offset in the unpacked layer, the size and the SHA-256 of the contents,
   taken in the pass that checks the digests of the layer. The merged filesystem (whiteouts, replaced files, hard links,
   links in parents) carries that record as it carried the contents.
-- `hostfs.ImageFS` reads the contents from there. The denylist comes first, as before. What is read must have the recorded
-  SHA-256, so what a check sees is what the digests vouched for, although the archive is read again.
-- In a layer that is not compressed (what `docker save` writes with the classic image store), that is one read at an offset. In a
-  gzip layer it is a pass over the layer up to the file; files asked for in the order of the layer share a pass.
-- To spare those passes, the loader keeps the files of a gzip layer that scans usually read (`hostfs.ImageReadOften`:
-  `/etc`, the units, the PAM modules, the package databases...), and `ImageFS` keeps small files that were read once, together up
-  to 64 MiB. **The list decides only how fast a file is read.** A file that is not in it, or for which there is no
-  room, is read from the layer.
-- **A read that fails refuses the scan.** When the archive changed, cannot be read any more or a limit is hit, the
-  read is an error that never looks like an absent file, `ImageFS.Err` remembers it, and `engine.Scan` returns it instead of
-  a result: some collectors take an unreadable file for one that says nothing.
+- The loader keeps the files that scans usually read (`hostfs.ImageReadOften`: `/etc`, the units, the PAM modules, the package
+  databases...), up to 64 MiB. **The list decides only how many rounds there are.** Usual images take one; with an empty list,
+  ten stock and hardened images took three to six rounds and gave the same result document.
+- `ImageFS` refuses what it refused before (the denylist, files too large for the reader). Contents that are not in memory read as an
+  error that is not that of an absent file, and are noted.
+- After a round, `engine.Scan` calls `Host.ReadWanted`. When anything was noted, it is read from the layers, outside the collectors'
+  timeouts, and must have the recorded SHA-256: what a check sees is what the digests vouched for, although the archive is
+  read again. **The round is thrown away whole**, because some collectors take an unreadable file for one that says nothing. Only a
+  round in which every file that was asked for was there gives a result.
+- When the archive changed or cannot be read any more, or a limit is hit, there is no result: the scan is refused.
 - A file can be read up to what the reader accepts (16 MiB; more for a package database), as on a host, and not up to 1 MiB.
 - Sparse files (PAX `GNU.sparse.*`) have contents that are not in the layer as such. They stay as they were: kept in memory up
   to 1 MiB (a package database: whatever its size), larger ones read as "too large", and more of them than fit refuses the image.
 
-Limits for hostile images: those of ADR 0011 on files, entries, names and 16 GiB unpacked stay. The 512 MiB of contents
-in memory become 64 MiB, and passing them no longer refuses the image. New: at most 64 GiB are unpacked again over a
-scan; past that the scan is refused. The collector timeouts bound the time as they do on a host. An image made for it (64 MiB of
-filler, then 14 GiB of zeros before `/etc/passwd`, in one gzip layer of 65 MB) is refused after 22 s with 116 MB of memory.
-The tree of a million files is what can take the most: about 570 MB for 900,000 files, and up to 512 MiB more before.
+Limits for hostile images: those of ADR 0011 stay (files, entries, names, 16 GiB unpacked, 512 MiB of contents in memory), but
+the last one now counts only what the scan reads, not everything the image has. New: at most 64 GiB are unpacked again over a scan, and
+at most 200 rounds; past that the scan is refused.
+
+Images made for it, each one gzip layer:
+
+| Image | Before | After |
+|---|---|---|
+| 64 MiB of filler that takes the room, 14 GiB of zeros, then `/etc/passwd` and the like | 113 MB, 8 s | 118 MB, 16 s, same result |
+| 15 GiB of zeros, then 40 scripts that each source the next | 49 MB, 9 s | refused after 21 s, 54 MB |
+| 12,000 files of 1 MiB | refused | 57 MB, 11 s |
+| 900,000 files | 515 MB, 3 s | 493 MB, 4 s |
+| 6 GiB of zeros, then units and scripts in unusual places | 48 MB, 4 s | 53 MB, 6 s, same result |
 
 ## Consequences
 
-- Peak memory and time of a scan (macOS, arm64; `docker save`, and the same image with gzip layers), with the same results
-  before and after:
+- Peak memory and time of a scan with `kisa-2026` and `essentials` (macOS, arm64; the archive of `docker save` with plain layers, and
+  the same image as an OCI archive with gzip layers). The result documents before and after are the same but for durations:
 
   | Image | Before | After |
   |---|---|---|
-  | `node:22` | refused | 73 MB, 1.1 s |
-  | `golang:1.27` | 550 MB, 1.0 s | 74 MB, 0.9 s |
-  | `rust:1-bookworm` | 565 MB, 1.5 s | 69 MB, 1.4 s |
-  | `postgres:17` | 282 MB, 0.6 s | 63 MB, 0.5 s |
-  | `debian:12` | 178 MB, 0.2 s | 57 MB, 0.2 s |
-  | `node:22`, gzip | refused | 81 MB, 5.5 s |
-  | `golang:1.27`, gzip | 578 MB, 4.1 s | 82 MB, 4.5 s |
-  | `debian:12`, gzip | 179 MB, 0.7 s | 60 MB, 0.7 s |
+  | `node:22` | refused | 82 MB, 1.1 s |
+  | `golang:1.27` | 556 MB, 0.9 s | 82 MB, 0.9 s |
+  | `rust:1-bookworm` | 562 MB, 1.3 s | 77 MB, 1.3 s |
+  | `postgres:17` | 280 MB, 0.5 s | 74 MB, 0.5 s |
+  | `debian:12` | 181 MB, 0.2 s | 59 MB, 0.2 s |
+  | `node:22`, gzip | refused | 82 MB, 5.3 s |
+  | `golang:1.27`, gzip | 540 MB, 4.0 s | 84 MB, 4.4 s |
+  | `debian:12`, gzip | 181 MB, 0.7 s | 61 MB, 0.7 s |
 
 - The archive has to stay in place until the scan ends, not only until it is loaded.
-- A new collector that reads files elsewhere works on images as it is; adding its place to `ImageReadOften` only makes it
-  faster on gzip layers.
-- To undo this, keep the contents in `addContents` again: nothing outside `internal/image` and `ImageFS` depends on it but
-  `Host.Err`.
+- A new collector that reads files elsewhere works on images as it is; adding its place to `ImageReadOften` only saves it a round.
+- `engine.Scan` may run the collectors more than once for an image, never for a host.
+- To undo this, keep the contents in `addContents` again: nothing outside `internal/image`, `ImageFS` and the loop in `engine.Scan`
+  depends on it.
