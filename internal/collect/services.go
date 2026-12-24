@@ -407,7 +407,7 @@ func (r *serviceReader) scriptServers(name string) []string {
 // names, and the variables it sets. vars are those it starts with.
 func (r *serviceReader) namedServers(script, text string, vars map[string]string, args ...string) ([]string, map[string]string) {
 	c := &commandReader{units: r.unitFiles, vars: map[string]string{}, lost: map[string]bool{}, dir: "/", work: maxCommandWork, daemons: r.daemonsOf(script), text: text, functions: functionsOf(text)}
-	c.daemons.work = maxCommandWork
+	c.daemons.work, c.daemons.seen = maxCommandWork, map[string]bool{}
 	c.daemons.calls(path.Base(script))
 	c.env = func(name string) (string, varState) {
 		if v, ok := vars[name]; ok {

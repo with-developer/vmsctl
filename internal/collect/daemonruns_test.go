@@ -264,8 +264,56 @@ func TestSuCommands(t *testing.T) {
 		"user -c":                          "",
 		"--supp-group=c --shell command u": "",
 	} {
-		if got := strings.Join(suCommands(strings.Fields(line)), ","); got != want {
+		commands, _ := suCommands(strings.Fields(line))
+		if got := strings.Join(commands, ","); got != want {
 			t.Errorf("su %s: %q, want %q", line, got, want)
+		}
+	}
+}
+
+// What is followed for the daemons hides no other server that a check wants off.
+func TestServersBesideDaemons(t *testing.T) {
+	const telnetd = "/usr/sbin/in.telnetd"
+	for name, script := range map[string]string{
+		"read before by a function":   "run() { \"$@\"; }\nrun /opt/t.sh named\ncase $1 in start) /opt/t.sh named ;; esac\n",
+		"a program called diff":       "/opt/diff\n",
+		"a program called startproc":  "/opt/startproc\n",
+		"a function called status":    "status() { /opt/t.sh $1; }\nstatus named\n",
+		"words after the user of su":  "/bin/su root '-cexec \"$0\" \"$@\"' " + telnetd + " -debug\n",
+		"su with --command and words": "su --shell /bin/sh - root --command 'exec \"$0\"' " + telnetd + "\n",
+		"a script of su":              "su - root /opt/t.sh\n",
+		"options after -- of su":      "su root -- -c /opt/t.sh\n",
+	} {
+		for _, unit := range []bool{false, true} {
+			m := scriptHost(ranDaemons[0], script).AddFile(telnetd, "\x7fELF", 0o755, 0, 0)
+			for _, file := range []string{"/opt/t.sh", "/opt/diff", "/opt/startproc"} {
+				m.AddFile(file, "#!/bin/sh\nP="+telnetd+"\nexec $P -debug 23\n", 0o755, 0, 0)
+			}
+			if unit {
+				m.AddSymlink("/sbin/init", "/lib/systemd/systemd")
+				enable(m, "files.service", "[Service]\nExecStart=/bin/sh /etc/init.d/files\n")
+			}
+			services, _, err := readServices(t.Context(), hostfs.NewTestHost(m, nil, false))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.ContainsFunc(services.Started, func(s StartedService) bool { return s.Program == telnetd }) {
+				t.Errorf("%s, unit %v: %+v", name, unit, services.Started)
+			}
+		}
+	}
+}
+
+// A URL is no path of a program, and can have a token.
+func TestURLsAreNoPrograms(t *testing.T) {
+	for _, name := range []string{"sshd", "in.telnetd"} {
+		m := scriptHost(ranDaemons[0], "wget -q https://PLANTED@host.example/x/bin/"+name+" -O /srv/x\nget --from=https://PLANTED@host.example/bin/"+name+"\n")
+		services, _, err := readServices(t.Context(), hostfs.NewTestHost(m, nil, false))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := fmt.Sprintf("%+v", services); strings.Contains(got, "PLANTED") || strings.Contains(got, name) {
+			t.Error(got)
 		}
 	}
 }

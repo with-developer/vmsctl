@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"crypto/sha256"
 	"fmt"
+	"iter"
 	"maps"
 	"path"
 	"regexp"
@@ -244,9 +245,25 @@ func (r *commandReader) mentions(args []string) {
 		if !r.spend(len(a), 0) {
 			return
 		}
-		for p := range strings.FieldsFuncSeq(a, func(c rune) bool { return strings.ContainsRune(" \t\r\n\"'`=:;,&|<>()", c) }) {
+		for p := range pathsIn(a) {
 			if path.IsAbs(p) && unwantedServer.MatchString(path.Base(p)) && !notPrograms.MatchString(p) && looksRunnable(r.units.fsys, p) {
 				r.add(p)
+			}
+		}
+	}
+}
+
+// pathsIn returns the parts of an argument that can be a path. A URL has none: it can have a password or a token.
+func pathsIn(arg string) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		for word := range strings.FieldsFuncSeq(arg, func(c rune) bool { return strings.ContainsRune(" \t\r\n\"'`;|<>()", c) }) {
+			if strings.Contains(word, "://") {
+				continue
+			}
+			for p := range strings.FieldsFuncSeq(word, func(c rune) bool { return strings.ContainsRune("=:,&", c) }) {
+				if !yield(p) {
+					return
+				}
 			}
 		}
 	}
@@ -277,15 +294,13 @@ func (r *commandReader) run(words []string, depth int) {
 	stands := slices.Contains(bystanders, name) || name == "start-stop-daemon" && slices.ContainsFunc(args, func(a string) bool {
 		return slices.Contains([]string{"--stop", "-K", "--status", "-T"}, a)
 	})
-	if !stands {
-		if at, ok := r.functions[words[0]]; ok {
-			r.call(r.text[at:], words, depth)
-		} else if startsService(words[0]) {
-			defer func(d *daemonRuns) { r.daemons = d }(r.daemons)
-			r.daemons = nil // /sbin/service is a script
-		} else {
-			r.daemons.run(words)
-		}
+	if at, ok := r.functions[words[0]]; ok {
+		r.call(r.text[at:], words, depth)
+	} else if startsService(words[0]) {
+		defer func(d *daemonRuns) { r.daemons = d }(r.daemons)
+		r.daemons = nil // /sbin/service is a script
+	} else if !stands {
+		r.daemons.run(words)
 	}
 	if of := launched(words); of != nil && !stands {
 		r.run(of, depth+1)
@@ -293,6 +308,9 @@ func (r *commandReader) run(words []string, depth int) {
 	if server := r.linked(words[0]); server != "" {
 		r.add(server)
 		return
+	}
+	if (stands || runs) && strings.Contains(words[0], "/") && !systemProgram(words[0]) {
+		r.script(words[0], args, false, depth+1) // of another program with that name
 	}
 	switch {
 	case strings.Contains(name, notKnown):
@@ -308,12 +326,13 @@ func (r *commandReader) run(words []string, depth int) {
 	case name == "command" && len(args) > 0 && strings.HasPrefix(args[0], "-") && strings.ContainsAny(args[0], "vV"):
 	case stands:
 	case name == "su", name == "runuser" && !slices.ContainsFunc(args, func(a string) bool { return a == "-u" || strings.HasPrefix(a, "--user") }):
-		commands := suCommands(args)
+		commands, params := suCommands(args)
 		for _, c := range commands {
-			r.shell(c, nil, depth+1)
+			r.shell(c, params, depth+1)
 		}
 		if len(commands) == 0 {
 			r.mentions(args)
+			r.runShell(params, depth)
 		}
 	case name == "ip":
 		if i := slices.Index(args, "exec"); i >= 0 && i+2 < len(args) {
@@ -332,17 +351,28 @@ func (r *commandReader) run(words []string, depth int) {
 }
 
 // suCommands returns the commands that su and runuser give to a shell, as getopt reads their options: "-c X", "-cX", "-lc X",
-// "--command X" and "--command=X", also with a shorter name.
-func suCommands(args []string) (commands []string) {
+// "--command X" and "--command=X", also with a shorter name. params are the words after the user, which the shell gets too.
+func suCommands(args []string) (commands, params []string) {
+	begins := func(long string, names ...string) bool {
+		return slices.ContainsFunc(names, func(name string) bool { return len(long) > 1 && strings.HasPrefix(name, long) })
+	}
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		value, has, is := "", false, false
+		if a == "--" {
+			params = append(params, args[i+1:]...)
+			break
+		}
 		if long, ok := strings.CutPrefix(a, "--"); ok {
 			long, value, has = strings.Cut(long, "=")
-			is = slices.ContainsFunc([]string{"command", "session-command"}, func(name string) bool {
-				return long != "" && long != "s" && strings.HasPrefix(name, long)
-			})
-		} else if at := strings.IndexAny(a, "cgGsuw"); at > 0 && a[0] == '-' { // the first option with a value
+			if is = long == "c" || begins(long, "command", "session-command"); !is && !has && begins(long, "group", "supp-group", "shell", "whitelist-environment") {
+				i++
+			}
+		} else if a == "-" || !strings.HasPrefix(a, "-") {
+			if a != "-" || len(params) > 0 {
+				params = append(params, a)
+			}
+		} else if at := strings.IndexAny(a, "cgGsuw"); at > 0 { // the first option with a value
 			is, value = a[at] == 'c', a[at+1:]
 			if has = value != ""; !is && !has {
 				i++
@@ -356,7 +386,7 @@ func suCommands(args []string) (commands []string) {
 			commands = append(commands, value)
 		}
 	}
-	return commands
+	return commands, params[min(1, len(params)):]
 }
 
 // linked returns the server that a program is a link to under another name, ""
@@ -580,25 +610,23 @@ func (r *commandReader) call(text string, words []string, depth int) {
 		return
 	}
 	key := "()" + strings.Join(words, " ")
-	if r.seen[key] || !r.daemons.spend(len(key)) {
+	if r.daemons.seen[key] || !r.daemons.spend(len(key)) {
 		return
 	}
-	if r.seen == nil {
-		r.seen = map[string]bool{}
-	}
-	r.seen[key] = true
+	r.daemons.seen[key] = true
 	if end := closing(text, '{', '}'); end >= 0 {
 		text = text[:end]
 	}
 	r.aside(text, words, depth+1)
 }
 
-// aside follows a text for the daemons that it runs only: nothing else changes, and the work is that of the daemons.
+// aside follows a text for the daemons that it runs only: nothing else changes, and the work is that of the daemons. What is
+// read here is not seen: it is read again where the script runs it, for the other servers.
 func (r *commandReader) aside(text string, params []string, depth int) {
 	if r.daemons == nil || !r.daemons.spend(len(r.vars)+len(r.lost)) {
 		return
 	}
-	of := &commandReader{units: r.units, env: r.env, vars: maps.Clone(r.vars), lost: maps.Clone(r.lost), sourced: r.sourced, dir: r.dir, work: r.daemons.work, seen: r.seen,
+	of := &commandReader{units: r.units, env: r.env, vars: maps.Clone(r.vars), lost: maps.Clone(r.lost), sourced: r.sourced, dir: r.dir, work: r.daemons.work, seen: r.daemons.seen,
 		reading: r.reading, daemons: r.daemons, text: r.text, functions: r.functions}
 	of.shell(text, params, depth)
 	r.daemons.work = min(of.work, r.daemons.work)

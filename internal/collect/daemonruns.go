@@ -68,6 +68,8 @@ const (
 type daemonRuns struct {
 	units *unitFiles
 	work  int
+	// seen are the scripts and functions that are followed for the daemons only, see commandReader.aside.
+	seen map[string]bool
 	// started are the programs, by server: no more than two, because one that is not alone is not known.
 	started map[string][]string
 	// open are the servers that a program whose name is not known can be, and named those whose name is where that of
@@ -81,7 +83,7 @@ type daemonRuns struct {
 }
 
 func newDaemonRuns(units *unitFiles) *daemonRuns {
-	return &daemonRuns{units: units, work: maxCommandWork, started: map[string][]string{}, named: map[string]bool{}, open: map[string]bool{}, mentioned: map[string]bool{}}
+	return &daemonRuns{units: units, work: maxCommandWork, seen: map[string]bool{}, started: map[string][]string{}, named: map[string]bool{}, open: map[string]bool{}, mentioned: map[string]bool{}}
 }
 
 // runs reports whether a server is run.
@@ -189,7 +191,7 @@ func (s *daemonRuns) run(words []string) {
 		if !s.spend(len(a) + 1) {
 			return
 		}
-		for p := range strings.FieldsFuncSeq(a, func(c rune) bool { return strings.ContainsRune(" \t\r\n\"'`=:;,&|<>()", c) }) {
+		for p := range pathsIn(a) {
 			d := s.path(p)
 			if d == nil {
 				continue
