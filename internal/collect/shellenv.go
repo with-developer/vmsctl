@@ -3,6 +3,7 @@ package collect
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -28,14 +29,16 @@ import (
 // run (inside if, case, loops, functions or subshells, or after && or ||);
 // rules decide what to accept.
 type ShellEnv struct {
-	TMOUT []ShellValue `json:"tmout"` // TMOUT assignments and unsets
-	Umask []ShellValue `json:"umask"` // umask commands
+	TMOUT []ShellValue `json:"tmout"` // TMOUT assignments and unsets; partial when a command changes it another way (eval, printf -v)
+	Umask []ShellValue `json:"umask"` // umask commands; partial when one is run another way (eval)
 	Path  []ShellValue `json:"path"`  // PATH assignments
 	// Effective maps a variable to what its unconditional assignments and
 	// unsets leave, in reading order (once it is read-only, later changes
 	// fail). A variable is absent when no value survives. The map is unknown
-	// when a conditional change could alter the result. Only TMOUT is
-	// tracked.
+	// when that depends on code vmsctl does not evaluate: a conditional
+	// readonly, a command that sets the variable in a way it does not read
+	// (printf -v, read, +=, eval), a value after a return that some sessions
+	// may take, or an exec of another program. Only TMOUT is tracked.
 	Effective map[string]facts.Setting `json:"effective"`
 	// SystemEffective is the same for the system-wide files only
 	// (/etc/environment, /etc/profile and what it sources): what every
@@ -53,13 +56,6 @@ type ShellValue struct {
 }
 
 var (
-	tmoutRe      = regexp.MustCompile(`(?:^|[;&|\s(])(readonly\s+|export\s+|declare\s+-[a-zA-Z]+\s+|typeset\s+-[a-zA-Z]+\s+)?TMOUT=["']?([^\s;&|)"']*)`)
-	unsetTMOUTRe = regexp.MustCompile(`(?:^|[;&|\s(])unset\s+(?:-v\s+)?(?:\w+\s+)*TMOUT\b`)
-	// A read-only declaration without an assignment.
-	readonlyTMOUTRe = regexp.MustCompile(`(?:^|[;&|\s(])(?:readonly|declare\s+-[a-zA-Z]*r[a-zA-Z]*|typeset\s+-[a-zA-Z]*r[a-zA-Z]*)\s+(?:\w+\s+)*TMOUT\b(?:[^=]|$)`)
-	// The first word after umask that is not -p or -S (those only print): an octal
-	// number, a symbolic mode, or an expansion, which the rule lists to be reviewed.
-	umaskRe  = regexp.MustCompile(`(?:^|[;&|\s(])umask\s+(?:-[pS]\s+)?["']?([^\s;&|)"'-][^\s;&|)"']*)`)
 	pathRe   = regexp.MustCompile(`(?:^|[;&|\s(])(?:export\s+)?PATH=("[^"]*"|'[^']*'|[^\s;&|)]*)`)
 	sourceRe = regexp.MustCompile(`(?:^|[;&|{(]\s*|\b(?:then|do|else)\s+)(?:\.|source)\s+("[^"]+"|'[^']+'|[^\s;&|)]+)`)
 	forRe    = regexp.MustCompile(`^\s*for\s`)
@@ -92,15 +88,17 @@ const (
 
 type shellEnvCollector struct{}
 
-func (shellEnvCollector) Name() string          { return "shell_env" }
-func (shellEnvCollector) Version() int          { return 1 }
+func (shellEnvCollector) Name() string { return "shell_env" }
+
+// Version 2 reads the files command by command, and leaves unknown what depends on code it does not evaluate (#584).
+func (shellEnvCollector) Version() int          { return 2 }
 func (shellEnvCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (shellEnvCollector) Type() reflect.Type    { return reflect.TypeFor[ShellEnv]() }
 
 func (shellEnvCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, error) {
-	s := &shellScanner{ctx: ctx, fsys: h.FS, env: &ShellEnv{TMOUT: []ShellValue{}, Umask: []ShellValue{}, Path: []ShellValue{}}, read: map[string]bool{}}
-	s.file(envFile, false, 0)
-	s.file("/etc/profile", false, 0)
+	s := &shellScanner{ctx: ctx, fsys: h.FS, env: &ShellEnv{TMOUT: []ShellValue{}, Umask: []ShellValue{}, Path: []ShellValue{}}, read: map[string]bool{}, functions: map[string]bool{}, execs: map[string]bool{}}
+	s.file(envFile, false, "", 0)
+	s.file("/etc/profile", false, "", 0)
 	system := len(s.events)
 	// bash reads the first of these that exists; one that cannot be looked
 	// at leaves unknown which it reads.
@@ -112,16 +110,15 @@ func (shellEnvCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fa
 		if err != nil {
 			s.skip(err.Error())
 		} else {
-			s.file(f, false, 0)
+			s.file(f, false, "", 0)
 		}
 		break
 	}
 	if err := ctx.Err(); err != nil {
 		return engine.Facts{}, err
 	}
-	f := engine.Facts{Value: s.env, Complete: len(s.skipped) == 0, Skipped: s.skipped}
+	f := engine.Facts{Value: s.env, Complete: len(s.skipped) == 0, Skipped: slices.Concat(s.skipped, s.notes), Partial: s.partial}
 	s.env.Effective, s.env.SystemEffective = map[string]facts.Setting{}, map[string]facts.Setting{}
-	uncertain := false
 	for _, part := range []struct {
 		field  string
 		events []shellEvent
@@ -130,27 +127,27 @@ func (shellEnvCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fa
 		{"effective", s.events, s.env.Effective},
 		{"system_effective", s.events[:system], s.env.SystemEffective},
 	} {
-		effective, certain := effectiveTMOUT(part.events)
+		effective, unknown := effectiveTMOUT(part.events)
 		switch {
-		case !certain:
+		case unknown != "":
 			f.Unknown = append(f.Unknown, part.field)
-			uncertain = true
+			if !slices.Contains(f.Skipped, unknown) {
+				f.Skipped = append(f.Skipped, unknown)
+			}
 		case effective.Explicit:
 			part.into["TMOUT"] = effective
 		}
-	}
-	if uncertain {
-		f.Skipped = append(f.Skipped, "a conditional readonly TMOUT may block a later change, so the effective value is unknown")
 	}
 	return f, nil
 }
 
 // shellEvent is one change to TMOUT, in reading order.
 type shellEvent struct {
-	kind     string // set, unset or readonly
+	kind     string // set, unset, readonly, unread (a change vmsctl does not read) or exec (of another program)
 	value    string
 	readonly bool // a set that also makes TMOUT read-only
 	cond     bool
+	end      string // a return before it that some sessions may take: they do not get here
 	source   string
 }
 
@@ -162,11 +159,18 @@ type shellScanner struct {
 	read    map[string]bool
 	files   int
 	skipped []string
+	partial []string // the lists that miss a change vmsctl does not read
+	notes   []string // where those changes are
+	// functions are the names of the functions the files define: what they are
+	// called with may be run.
+	functions map[string]bool
+	execs     map[string]bool // those of them that exec another program
+	broken    string          // where a break out of the profile.d loop may skip every file after it
 }
 
 // file scans one file; cond is true when the line that sourced it may not
-// run.
-func (s *shellScanner) file(name string, cond bool, depth int) {
+// run, and end is the return before that line that some sessions may take ("" for none).
+func (s *shellScanner) file(name string, cond bool, end string, depth int) {
 	switch {
 	case s.ctx.Err() != nil:
 		return
@@ -186,25 +190,60 @@ func (s *shellScanner) file(name string, cond bool, depth int) {
 	}
 	s.files++
 	s.read[name] = true
+	first := len(s.events)
 
 	depthBlocks := 0
 	var openers []opener // the blocks still open
-	lines := s.logicalLines(name, data)
+	lines, understood := s.logicalLines(name, data)
+	c := &shellFile{scanner: s, end: end, sourced: depth > 0}
+	c.reader = newShellReader(c.command, func(fn string) {
+		s.functions[fn] = true
+		if fn == "umask" {
+			s.unread("umask", c.src)
+		}
+	})
 	for idx, l := range lines {
 		code := l.code
 		opens, closes := blockWords(code)
-		src := fmt.Sprintf("%s:%d", name, l.start)
+		c.src = fmt.Sprintf("%s:%d", name, l.start)
 		// A command may not run inside a block, on a line that opens one,
 		// after && or ||, or in a subshell.
-		lineCond := cond || depthBlocks > 0 || opens > 0 || hasControlOperator(code)
+		c.cond = cond || depthBlocks > 0 || opens > 0 || hasControlOperator(code) || c.reader.open()
 		// The files a loop over /etc/profile.d sources run under the guards around the
 		// loop: the stock ones hold in an interactive login shell, any other (or the
 		// else branch of one) makes them conditional.
 		loopCond := cond || hasControlOperator(code) || !stockGuards(openers)
-		s.scanLine(code, src, lineCond)
-		s.follow(code, src, lineCond, loopCond, depth, func() string { return loopBody(lines, idx) })
+		c.sourceEnd = c.mayEnd()
+		c.reader.line(l.raw)
+		if name == envFile { // no shell reads it: each line stands alone
+			c.reader = newShellReader(c.command, func(string) {})
+		}
+		for _, m := range pathRe.FindAllStringSubmatch(code, -1) {
+			s.env.Path = append(s.env.Path, ShellValue{Value: strings.Trim(m[1], `"'`), Conditional: c.cond, Source: c.src})
+		}
+		s.follow(code, c.src, c.cond, loopCond, c.sourceEnd, depth, func() string { return loopBody(lines, idx) })
 		depthBlocks = max(depthBlocks+opens-closes, 0)
 		openers = updateOpeners(openers, code, opens)
+	}
+	if name != envFile && (!understood || c.reader.confused || len(c.reader.blocks) > 1) {
+		s.notUnderstood(name, lines, first)
+	}
+}
+
+// notUnderstood notes a file whose blocks or quotes do not match up, when it
+// has anything to do with TMOUT or the umask. The shell may have read none of
+// it, so the note comes before the changes from the first on, which are of this file.
+func (s *shellScanner) notUnderstood(name string, lines []shellLine, first int) {
+	mentions := func(what string) bool {
+		return slices.ContainsFunc(lines, func(l shellLine) bool { return strings.Contains(l.raw, what) })
+	}
+	if mentions("umask") {
+		s.unread("umask", name)
+	}
+	if mentions("TMOUT") || len(s.events) > first {
+		s.unread("TMOUT", name)
+		last := len(s.events) - 1
+		s.events = slices.Insert(s.events[:last], first, s.events[last])
 	}
 }
 
@@ -212,55 +251,90 @@ func (s *shellScanner) file(name string, cond bool, depth int) {
 // cut, printed text blanked; start is the line number it starts on.
 type shellLine struct {
 	code  string
+	raw   string // code with the printed text
 	start int
 }
 
-// logicalLines reads the command lines of a startup file.
-func (s *shellScanner) logicalLines(name string, data []byte) []shellLine {
-	var out []shellLine
+// logicalLines reads the command lines of a startup file. It reports false
+// when a quote or a $( ) is not closed: what follows it is read line by line.
+func (s *shellScanner) logicalLines(name string, data []byte) (out []shellLine, understood bool) {
+	understood = true
+	var text []string
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
-	for line := 1; sc.Scan(); line++ {
-		start := line
-		code := trimASCII(stripShellComment(sc.Text()))
-		// A line ending in an odd number of backslashes continues on the next
-		// one (a backslash in a comment does not: the comment is cut off
-		// first). The text is joined before comments are cut again, so a quote
-		// that spans the join is tracked; a runaway join is cut off.
-		for continues(code) && sc.Scan() {
-			line++
-			if len(code) > maxJoinedLine {
-				s.skip(fmt.Sprintf("%s:%d: a continued line is longer than vmsctl reads", name, start))
-				break
-			}
-			code = trimASCII(stripShellComment(strings.TrimSuffix(code, `\`) + " " + sc.Text()))
-		}
-		if continues(code) && mentionsProfileD(code) {
-			s.unknownLoop(fmt.Sprintf("%s:%d", name, start)) // the file ends inside the list
-		}
-		if word := heredocWord(code); word != "" {
-			// The body is text, not commands: skip it up to its terminator.
-			for sc.Scan() {
-				line++
-				if strings.TrimSpace(sc.Text()) == word {
-					break
-				}
-			}
-		}
-		code = maskPrinted(code)
-		if strings.TrimSpace(code) == "" {
-			continue
-		}
-		out = append(out, shellLine{code, start})
+	for sc.Scan() {
+		text = append(text, sc.Text())
 	}
 	if err := sc.Err(); err != nil {
 		s.skip(fmt.Sprintf("%s: %v", name, err))
 	}
-	return out
+	for next := 0; next < len(text); {
+		start := next + 1
+		src := fmt.Sprintf("%s:%d", name, start)
+		code, end, ok := joinLines(text, next, understood && name != envFile)
+		if !ok {
+			understood = false
+			code, end, _ = joinLines(text, next, false)
+		}
+		if len(code) > maxJoinedLine && end < len(text) && continues(code) {
+			s.skip(src + ": a continued line is longer than vmsctl reads")
+		}
+		next = end
+		if continues(code) && mentionsProfileD(code) {
+			s.unknownLoop(src) // the file ends inside the list
+		}
+		raw := code
+		if code = maskPrinted(code); strings.TrimSpace(raw) == "" {
+			continue
+		}
+		out = append(out, shellLine{code, raw, start})
+	}
+	return out, understood
+}
+
+// joinLines returns the command line that starts at text[next] and the index
+// of the line after it. A line ending in an odd number of backslashes
+// continues on the next one (a backslash in a comment does not: the comment is
+// cut off first), and with nested so does one that ends inside a quote, a
+// $( ), an array or a [[ ]]. The text is joined before comments are cut again,
+// so a quote that spans the join is tracked; a runaway join is cut off. The
+// bodies of here-documents are left out: they are text, unless a shell reads
+// them. It reports false when what is open never closes.
+func joinLines(text []string, next int, nested bool) (code string, end int, ok bool) {
+	code, end = trimASCII(stripShellComment(text[next])), next+1
+	bodies := 0
+	for {
+		before, sep, open := code, "\n", false
+		if continues(code) {
+			before, sep = strings.TrimSuffix(code, `\`), " "
+		} else {
+			var heredocs []string
+			var at int
+			_, open, heredocs, at = shellText(code)
+			if len(heredocs) > bodies && !shellReaderRe.MatchString(code[:at]) {
+				for _, word := range heredocs[bodies:] {
+					for end < len(text) {
+						end++
+						if strings.TrimSpace(text[end-1]) == word {
+							break
+						}
+					}
+				}
+				bodies = len(heredocs)
+			}
+			if !nested || !open {
+				return code, end, true
+			}
+		}
+		if end == len(text) || len(code) > maxJoinedLine || open && end-next > maxNestedLines {
+			return code, end, !open
+		}
+		code = trimASCII(stripShellComment(before + sep + text[end]))
+		end++
+	}
 }
 
 var (
-	heredocRe = regexp.MustCompile(`<<-?\s*(?:"([A-Za-z_]\w*)"|'([A-Za-z_]\w*)'|([A-Za-z_]\w*))`)
 	// A shell reading the body runs it: its lines are commands.
 	shellReaderRe = regexp.MustCompile(`(?:^|[;&|\s(])(?:sh|bash|dash|zsh|ksh|eval|source|\.)\s`)
 	loopVarRe     = regexp.MustCompile(`^\s*for\s+(\w+)\s+in\b`)
@@ -316,6 +390,9 @@ func loopSourcesItems(code string, body func() string) bool {
 // maxJoinedLine bounds what continued lines are joined into.
 const maxJoinedLine = 64 << 10
 
+// maxNestedLines bounds how many lines a quote or a $( ) may span.
+const maxNestedLines = 1000
+
 // continues reports whether a line ends in an odd number of backslashes: an
 // even number is escaped backslashes, and the line ends.
 func continues(code string) bool {
@@ -365,59 +442,20 @@ var printingRe = regexp.MustCompile(`^\s*(?:(?:then|do|else|!)\s+)*(?:echo|print
 
 func isPrinting(cmd string) bool { return printingRe.MatchString(cmd) }
 
-// scanLine records every TMOUT, umask and PATH occurrence on a line, in
-// order.
-func (s *shellScanner) scanLine(code, src string, cond bool) {
-	type hit struct {
-		pos int
-		ev  shellEvent
-	}
-	var hits []hit
-	for _, m := range tmoutRe.FindAllStringSubmatchIndex(code, -1) {
-		prefix := ""
-		if m[2] >= 0 {
-			prefix = code[m[2]:m[3]]
-		}
-		hits = append(hits, hit{m[0], shellEvent{kind: "set", value: decimal(code[m[4]:m[5]]), readonly: readonlyPrefix(prefix), cond: cond, source: src}})
-	}
-	for _, m := range unsetTMOUTRe.FindAllStringIndex(code, -1) {
-		hits = append(hits, hit{m[0], shellEvent{kind: "unset", cond: cond, source: src}})
-	}
-	for _, m := range readonlyTMOUTRe.FindAllStringIndex(code, -1) {
-		hits = append(hits, hit{m[0], shellEvent{kind: "readonly", cond: cond, source: src}})
-	}
-	slices.SortStableFunc(hits, func(a, b hit) int { return a.pos - b.pos })
-	for _, h := range hits {
-		s.events = append(s.events, h.ev)
-		switch h.ev.kind {
-		case "set":
-			s.env.TMOUT = append(s.env.TMOUT, ShellValue{Value: h.ev.value, Readonly: h.ev.readonly, Conditional: cond, Source: src})
-		case "unset":
-			s.env.TMOUT = append(s.env.TMOUT, ShellValue{Unset: true, Conditional: cond, Source: src})
-		}
-	}
-	for _, m := range umaskRe.FindAllStringSubmatch(code, -1) {
-		s.env.Umask = append(s.env.Umask, ShellValue{Value: m[1], Conditional: cond, Source: src})
-	}
-	for _, m := range pathRe.FindAllStringSubmatch(code, -1) {
-		s.env.Path = append(s.env.Path, ShellValue{Value: strings.Trim(m[1], `"'`), Conditional: cond, Source: src})
-	}
-}
-
 // follow scans the files a line sources: ". file" and "source file", and
 // the /etc/profile.d loop of /etc/profile.
-func (s *shellScanner) follow(code, src string, cond, loopCond bool, depth int, body func() string) {
+func (s *shellScanner) follow(code, src string, cond, loopCond bool, end string, depth int, body func() string) {
 	rest := code
 	switch m := runPartsLoopRe.FindStringSubmatch(code); {
 	case m != nil:
 		after := code[len(m[0]):]
 		hasRegex := strings.Contains(m[0], "--regex")
 		if loopSourcesItems(code, body) {
-			s.runParts(m[1]+m[2], hasRegex, m[2] != "", src, depth, loopCond || loopBodyGuarded(code, body))
+			s.runParts(m[1]+m[2], hasRegex, m[2] != "", src, depth, loopCond || loopBodyGuarded(code, body), end)
 		}
 		rest = s.afterLoop(src, after)
 	case forRe.MatchString(code) && mentionsProfileD(code):
-		rest = s.profileLoop(code, src, depth, loopCond || loopBodyGuarded(code, body), loopSourcesItems(code, body))
+		rest = s.profileLoop(code, src, depth, loopCond || loopBodyGuarded(code, body), loopSourcesItems(code, body), end)
 	case forAnywhereRe.MatchString(code) && mentionsProfileD(code):
 		// A loop behind a condition or another command.
 		s.unknownLoop(src)
@@ -432,7 +470,7 @@ func (s *shellScanner) follow(code, src string, cond, loopCond bool, depth int, 
 			continue // a variable, such as the profile.d loop's $i
 		}
 		target = path.Clean(target)
-		s.file(target, cond && !slices.Contains(standardSources, target), depth+1)
+		s.file(target, cond && !slices.Contains(standardSources, target), end, depth+1)
 	}
 }
 
@@ -472,7 +510,7 @@ func (s *shellScanner) afterLoop(src, after string) string {
 // source every readable file they list. A loop whose list is not literal
 // paths and globs leaves the facts incomplete: what it sources is unknown,
 // not absent.
-func (s *shellScanner) profileLoop(code, src string, depth int, cond, sources bool) string {
+func (s *shellScanner) profileLoop(code, src string, depth int, cond, sources bool, end string) string {
 	list, rest, ok := loopList(code)
 	var files []string
 	listed := ok // the loop lists literal paths or globs
@@ -504,7 +542,7 @@ func (s *shellScanner) profileLoop(code, src string, depth int, cond, sources bo
 		return rest // the loop never uses what it lists
 	}
 	for _, f := range files {
-		s.file(f, cond, depth+1)
+		s.file(f, cond, end, depth+1)
 	}
 	return rest
 }
@@ -547,7 +585,7 @@ func loopRest(s string) string {
 // them, whose names match, in C-locale order. Root's `[ -r $i ]` always
 // holds, so each is sourced. hasRegex is true for an option given even when
 // its value is empty (that matches every name).
-func (s *shellScanner) runParts(expr string, hasRegex, doubleQuoted bool, src string, depth int, cond bool) {
+func (s *shellScanner) runParts(expr string, hasRegex, doubleQuoted bool, src string, depth int, cond bool, end string) {
 	re := runPartsNameRe
 	if hasRegex {
 		if why := notERE(expr, doubleQuoted); why != "" {
@@ -599,7 +637,7 @@ func (s *shellScanner) runParts(expr string, hasRegex, doubleQuoted bool, src st
 			mode = fi.Mode
 		}
 		if mode.IsRegular() {
-			s.file(p, cond, depth+1)
+			s.file(p, cond, end, depth+1)
 		}
 	}
 }
@@ -675,14 +713,25 @@ func (s *shellScanner) skip(msg string) {
 // effectiveTMOUT replays the TMOUT events and returns the value every login
 // shell is left with: unconditional events decide it, and a conditional
 // unset or non-positive value after them means some shells have none, so
-// there is no such value. It is uncertain (false) when a conditional
-// read-only declaration may block a later change.
-func effectiveTMOUT(events []shellEvent) (facts.Setting, bool) {
+// there is no such value. It returns why when that cannot be told: a
+// conditional read-only declaration may block a later change, a change is not
+// understood, a return may end the files before one, or an exec may leave the
+// session to another program.
+func effectiveTMOUT(events []shellEvent) (effective facts.Setting, unknown string) {
 	var cur facts.Setting
-	frozen, maybeFrozen, broken, uncertain := false, false, false, false
+	frozen, maybeFrozen, broken := false, false, false
+	pending := "" // what leaves the value unknown until a later change sets it for certain
+	replaced := ""
 	for _, e := range events {
+		if e.kind == "exec" {
+			replaced = cmp.Or(replaced, e.source+": some sessions may go on in another program here, which may not have the TMOUT of the shell")
+			continue
+		}
 		if frozen {
 			continue // read-only: later changes fail
+		}
+		if e.kind == "unread" {
+			return facts.Setting{}, e.source + unreadNote("TMOUT")
 		}
 		if e.cond {
 			if e.kind == "readonly" || e.readonly {
@@ -693,8 +742,20 @@ func effectiveTMOUT(events []shellEvent) (facts.Setting, bool) {
 			}
 			continue
 		}
-		if maybeFrozen {
-			uncertain = true // whether this change applies is unknown
+		if e.end != "" {
+			maybeFrozen = maybeFrozen || e.kind == "readonly" || e.readonly
+			has := !broken && positiveTMOUT.MatchString(cur.Value)
+			gets := e.kind == "set" && positiveTMOUT.MatchString(e.value)
+			if e.kind != "readonly" && pending == "" && (has != gets || gets && longerThan(e.value, cur)) {
+				pending = e.end + ": some sessions may end the startup files here, before " + e.source + " changes TMOUT"
+			}
+			continue
+		}
+		if maybeFrozen && unknown == "" { // whether this change applies is unknown
+			unknown = "a conditional readonly TMOUT may block a later change, so the effective value is unknown"
+		}
+		if e.kind != "readonly" {
+			pending = ""
 		}
 		switch e.kind {
 		case "readonly":
@@ -707,12 +768,14 @@ func effectiveTMOUT(events []shellEvent) (facts.Setting, bool) {
 		}
 	}
 	switch {
-	case uncertain:
-		return facts.Setting{}, false
+	case unknown != "" || pending != "":
+		return facts.Setting{}, cmp.Or(unknown, pending)
 	case broken:
-		return facts.Setting{}, true
+		return facts.Setting{}, ""
+	case replaced != "" && positiveTMOUT.MatchString(cur.Value):
+		return facts.Setting{}, replaced
 	}
-	return cur, true
+	return cur, ""
 }
 
 // decimal is the number bash reads from digits with an optional sign and
@@ -758,7 +821,7 @@ func blockWords(code string) (opens, closes int) {
 // blockSeq lists, in order, whether each block word of a line opens (true) or closes (false) a block.
 func blockSeq(code string) []bool {
 	var seq []bool
-	for _, w := range strings.FieldsFunc(code, func(r rune) bool { return strings.ContainsRune(" \t;&|()", r) }) {
+	for _, w := range strings.FieldsFunc(code, func(r rune) bool { return strings.ContainsRune(" \t\n;&|()", r) }) {
 		switch w {
 		case "if", "case", "for", "while", "until", "select", "{":
 			seq = append(seq, true)
@@ -791,43 +854,6 @@ func hasControlOperator(code string) bool {
 		case c == '(' && (i == 0 || code[i-1] != '$'):
 			return true
 		}
-	}
-	return false
-}
-
-// stripShellComment removes a comment: "#" at the start of a word, outside
-// quotes.
-func stripShellComment(text string) string {
-	quote := byte(0)
-	for i := 0; i < len(text); i++ {
-		c := text[i]
-		switch {
-		case quote == '"' && c == '\\':
-			i++ // an escaped character inside double quotes
-		case quote != 0:
-			if c == quote {
-				quote = 0
-			}
-		case c == '"' || c == '\'':
-			quote = c
-		case c == '\\':
-			i++
-		case c == '#' && (i == 0 || text[i-1] == ' ' || text[i-1] == '\t'):
-			return text[:i]
-		}
-	}
-	return text
-}
-
-// readonlyPrefix reports whether an assignment's prefix makes TMOUT
-// read-only: readonly, or declare/typeset with -r.
-func readonlyPrefix(prefix string) bool {
-	prefix = trimASCII(prefix)
-	if prefix == "readonly" {
-		return true
-	}
-	if word, flags, ok := strings.Cut(prefix, " -"); ok && (word == "declare" || word == "typeset") {
-		return strings.Contains(flags, "r")
 	}
 	return false
 }
@@ -893,20 +919,4 @@ var (
 func bodyGuarded(body string) bool {
 	rest := bodyWordRe.ReplaceAllString(stockBodyGuardRe.ReplaceAllString(body, " "), " ")
 	return bodyControlRe.MatchString(rest)
-}
-
-// heredocWord is the terminator of a here-document that a line opens, or "" when it
-// opens none or a shell reads it (its body is then commands).
-func heredocWord(code string) string {
-	m := heredocRe.FindStringSubmatch(code)
-	before, _, found := strings.Cut(code, "<<")
-	if m == nil || !found || shellReaderRe.MatchString(before) {
-		return ""
-	}
-	for _, w := range m[1:] {
-		if w != "" {
-			return w
-		}
-	}
-	return ""
 }

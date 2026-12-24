@@ -67,8 +67,9 @@ func (s *daemonStarts[O]) masked(unit string) bool {
 // units that are enabled or active (or that a socket starts), init scripts, and
 // inetd and xinetd entries.
 //
-// How a server was started in another way is not seen: /proc/<pid>/cmdline
-// is on the denylist, because command lines hold secrets.
+// With which options a server was started in another way is not seen:
+// /proc/<pid>/cmdline is on the denylist, because command lines hold secrets.
+// One that listens on its port is found, with a problem that says so.
 func (d *daemon[O]) starts(ctx context.Context, h *hostfs.Host) *daemonStarts[O] {
 	services, r, err := readServices(ctx, h)
 	out := &daemonStarts[O]{services: services, units: r.unitFiles, problems: slices.Clone(r.skipped)}
@@ -97,6 +98,12 @@ func (d *daemon[O]) starts(ctx context.Context, h *hostfs.Host) *daemonStarts[O]
 				}
 				out.servers = append(out.servers, s)
 			}
+		case "openrc":
+			started, runs, problem := d.ofOpenRC(r, st)
+			out.servers, out.found = append(out.servers, started...), out.found || runs
+			if problem != "" {
+				out.problems = append(out.problems, problem)
+			}
 		case "inetd", "xinetd":
 			program := d.program(h.FS, st.Program)
 			if program == "" {
@@ -112,6 +119,12 @@ func (d *daemon[O]) starts(ctx context.Context, h *hostfs.Host) *daemonStarts[O]
 				out.servers = append(out.servers, daemonStart[O]{name: st.Name + " (" + st.Kind + ")", program: program, argv0: cmp.Or(argv0, st.Program), options: o})
 			}
 		}
+	}
+	if by := slices.IndexFunc(services.Started, func(st StartedService) bool {
+		return st.Kind == "listening" && (slices.Contains(d.services, st.Service) || d.program(h.FS, st.Program) != "")
+	}); by >= 0 && !out.found {
+		out.found = true
+		out.problems = append(out.problems, fmt.Sprintf("an %s listens (%s) but no unit, init script or inetd starts it, so its options are not known", d.what, services.Started[by].Name))
 	}
 	slices.Sort(out.problems)
 	out.problems = slices.Compact(out.problems)
