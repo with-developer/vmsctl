@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -118,7 +120,7 @@ func classifyHash(field string) (state, algorithm string) {
 		algorithm = "bcrypt"
 	case strings.HasPrefix(field, "$1$"):
 		algorithm = "md5"
-	case len(field) == 13 && !strings.HasPrefix(field, "$"):
+	case len(field) == 13 && hashRun.MatchString(field):
 		algorithm = "des"
 	default:
 		algorithm = "unknown"
@@ -132,27 +134,20 @@ func classifyHash(field string) (state, algorithm string) {
 	return state, algorithm
 }
 
+var (
+	hashRun = regexp.MustCompile(`[./0-9A-Za-z]{13,}`)
+	// plainWords are words and numbers, as a note has them: letters of one case
+	// (the first may be a capital), then digits. The characters of a hash are
+	// mixed at random.
+	plainWords = regexp.MustCompile(`^(?:[A-Z]?[a-z]+|[A-Z]+)?[0-9]*(?:[./](?:[A-Z]?[a-z]+|[A-Z]+)?[0-9]*)*$`)
+)
+
 // MayHoldHash reports whether a password hash may be in s, the text behind the
 // lock marker of a password field: a "$" (crypt(5) writes all but the oldest
-// hashes with it), or a run of the characters of a hash as long as one of DES
-// (13) or longer than a word of a note (19 or more: BSDi, bigcrypt, a bare digest).
+// hashes with it), or a run of the characters of a hash that is as long as one
+// of DES (13), or longer and not plain words.
 func MayHoldHash(s string) bool {
-	run := 0
-	for i := range len(s) + 1 {
-		if i < len(s) {
-			c := s[i]
-			if c == '$' {
-				return true
-			}
-			if c == '.' || c == '/' || '0' <= c && c <= '9' || 'A' <= c && c <= 'Z' || 'a' <= c && c <= 'z' {
-				run++
-				continue
-			}
-		}
-		if run == 13 || run >= 19 {
-			return true
-		}
-		run = 0
-	}
-	return false
+	return strings.Contains(s, "$") || slices.ContainsFunc(hashRun.FindAllString(s, -1), func(run string) bool {
+		return len(run) == 13 || !plainWords.MatchString(run)
+	})
 }

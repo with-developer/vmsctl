@@ -75,6 +75,12 @@ func TestReadShadowLockNotes(t *testing.T) {
 		"*LOCKED-leaver-2026*":               "locked ",
 		"!left the company, 2026/12/25":      "locked ",
 		"!!disabled_by_administration_2026":  "locked ",
+		"!disabled.by.admin/2026.12.25":      "locked ",
+		"!LEFT-20261225":                     "locked ", // 13 characters, but not those of DES
+		"!DISABLED20261225":                  "locked ",
+		"!OLDabCDefGHijKLm":                  "locked unknown",
+		"!old.abCDefGHijKLm":                 "locked unknown",
+		"LEFT-20261225":                      "set unknown",
 		"!$6$salt$0123456789abcdefghijklmn":  "locked sha512",
 		"!*$1$salt$0123456789abcdefghijklmn": "locked md5",
 		"!abCDefGHijKLm":                     "locked des",

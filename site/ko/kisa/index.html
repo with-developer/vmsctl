@@ -195,7 +195,7 @@ sudo vmsctl scan --profile kisa-2026 --lang ko</code></pre>
 <p class="meta">중요도 <b class="sev-high">높음</b></p>
 <div class="check">
 <h3><code>accounts.passwd-no-hashes</code> /etc/passwd에 비밀번호 해시나 빈 비밀번호 없음</h3>
-<p>/etc/passwd의 비밀번호 필드가 /etc/shadow를 가리키는 &#34;x&#34;가 아니라 해시이거나 비어 있는 계정을 나열합니다.</p>
+<p>/etc/passwd의 비밀번호 필드가 /etc/shadow를 가리키는 &#34;x&#34;가 아니라 해시이거나 비어 있는 계정을 나열합니다. 잠금 표시 뒤에 적은 메모(&#34;!DISABLED-20261225&#34;)는 해시로 보지 않습니다.</p>
 <p><b>왜 중요한가.</b> /etc/passwd는 모든 사용자가 읽을 수 있어서 그 안의 해시는 오프라인으로 크래킹할 수 있고, 필드가 비어 있으면 비밀번호가 아예 없다는 뜻입니다.</p>
 <p><b>조치 방법.</b> <code>pwconv</code>로 비밀번호를 /etc/shadow로 옮기고, 필드가 비어 있던 계정은 잠그거나 비밀번호를 설정하세요.</p>
 </div>
@@ -312,7 +312,7 @@ sudo vmsctl scan --profile kisa-2026 --lang ko</code></pre>
 </div>
 <div class="check">
 <h3><code>accounts.passwd-no-hashes</code> /etc/passwd에 비밀번호 해시나 빈 비밀번호 없음</h3>
-<p>/etc/passwd의 비밀번호 필드가 /etc/shadow를 가리키는 &#34;x&#34;가 아니라 해시이거나 비어 있는 계정을 나열합니다.</p>
+<p>/etc/passwd의 비밀번호 필드가 /etc/shadow를 가리키는 &#34;x&#34;가 아니라 해시이거나 비어 있는 계정을 나열합니다. 잠금 표시 뒤에 적은 메모(&#34;!DISABLED-20261225&#34;)는 해시로 보지 않습니다.</p>
 <p><b>왜 중요한가.</b> /etc/passwd는 모든 사용자가 읽을 수 있어서 그 안의 해시는 오프라인으로 크래킹할 수 있고, 필드가 비어 있으면 비밀번호가 아예 없다는 뜻입니다.</p>
 <p><b>조치 방법.</b> <code>pwconv</code>로 비밀번호를 /etc/shadow로 옮기고, 필드가 비어 있던 계정은 잠그거나 비밀번호를 설정하세요.</p>
 </div>

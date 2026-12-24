@@ -80,7 +80,7 @@ var noLoginShells = map[string]bool{
 type accountsCollector struct{}
 
 func (accountsCollector) Name() string          { return "accounts" }
-func (accountsCollector) Version() int          { return 1 }
+func (accountsCollector) Version() int          { return 2 }
 func (accountsCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (accountsCollector) Type() reflect.Type    { return reflect.TypeFor[Accounts]() }
 
@@ -300,16 +300,25 @@ func (c shadowCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Fact
 
 // emptyInPasswd returns the accounts whose password field in /etc/passwd is
 // empty, with their lines. pam_unix and su look at /etc/shadow only when the
-// field is "x", so these accounts have no password whatever is there. Lines
-// that glibc does not read as an account (fewer than three fields) do not
-// count, nor do the "+" and "-" lines of NIS.
+// field is "x", so these accounts have no password whatever is there. The first
+// line of a name counts, as in glibc. Lines that glibc does not read as an
+// account (fewer than three fields) do not, nor do the "+" and "-" lines of NIS.
 func emptyInPasswd(fsys hostfs.FS) (map[string]string, error) {
 	empty := map[string]string{}
+	seen := map[string]bool{}
 	var ignored []string
 	err := eachRecord(fsys, "/etc/passwd", 7, func(f []string, src string) error {
-		if name := f[0]; f[1] == "" && empty[name] == "" && !strings.HasPrefix(name, "+") && !strings.HasPrefix(name, "-") {
+		name := f[0]
+		if seen[name] || strings.HasPrefix(name, "+") || strings.HasPrefix(name, "-") {
+			return nil
+		}
+		if f[1] == "" && empty[name] == "" {
 			empty[name] = src
 		}
+		// glibc passes over a line without a UID and a GID: a later one can count.
+		_, err1 := strconv.ParseUint(f[2], 10, 32)
+		_, err2 := strconv.ParseUint(f[3], 10, 32)
+		seen[name] = err1 == nil && err2 == nil
 		return nil
 	}, &ignored)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {

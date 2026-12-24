@@ -77,7 +77,7 @@ Lists the accounts whose password field in /etc/shadow is empty, which means no 
 
 No password hashes or empty passwords in /etc/passwd (/etc/passwd에 비밀번호 해시나 빈 비밀번호 없음) — severity high, lists what violates it.
 
-Lists accounts whose /etc/passwd password field holds a hash or is empty instead of pointing to /etc/shadow ("x").
+Lists accounts whose /etc/passwd password field holds a hash or is empty instead of pointing to /etc/shadow ("x"). A note behind a lock marker ("!DISABLED-20261225") is no hash.
 
 **Why.** /etc/passwd is readable by every user, so a hash there can be cracked offline, and an empty field means no password at all.
 
@@ -927,7 +927,7 @@ Checks that the login and (when an SSH server is present) sshd PAM stacks lock a
 
 No password hashes or empty passwords in /etc/passwd (/etc/passwd에 비밀번호 해시나 빈 비밀번호 없음) — severity high, lists what violates it.
 
-Lists accounts whose /etc/passwd password field holds a hash or is empty instead of pointing to /etc/shadow ("x").
+Lists accounts whose /etc/passwd password field holds a hash or is empty instead of pointing to /etc/shadow ("x"). A note behind a lock marker ("!DISABLED-20261225") is no hash.
 
 **Why.** /etc/passwd is readable by every user, so a hash there can be cracked offline, and an empty field means no password at all.
 

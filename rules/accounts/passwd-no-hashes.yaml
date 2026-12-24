@@ -1,13 +1,14 @@
 id: accounts.passwd-no-hashes
-version: 1
+version: 2
 title: No password hashes or empty passwords in /etc/passwd
 title_ko: /etc/passwd에 비밀번호 해시나 빈 비밀번호 없음
 severity: high
 description: >-
   Lists accounts whose /etc/passwd password field holds a hash or is empty instead of
-  pointing to /etc/shadow ("x").
+  pointing to /etc/shadow ("x"). A note behind a lock marker ("!DISABLED-20261225") is no hash.
 description_ko: >-
-  /etc/passwd의 비밀번호 필드가 /etc/shadow를 가리키는 "x"가 아니라 해시이거나 비어 있는 계정을 나열합니다.
+  /etc/passwd의 비밀번호 필드가 /etc/shadow를 가리키는 "x"가 아니라 해시이거나 비어 있는 계정을 나열합니다. 잠금 표시 뒤에 적은
+  메모("!DISABLED-20261225")는 해시로 보지 않습니다.
 rationale: >-
   /etc/passwd is readable by every user, so a hash there can be cracked offline, and an empty
   field means no password at all.

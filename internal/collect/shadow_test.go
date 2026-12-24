@@ -79,6 +79,17 @@ func TestShadowEmptyInPasswd(t *testing.T) {
 	if e := entries["old"]; e.State != "empty" || !e.EmptyInPasswd || e.Source != "/etc/passwd:2" || e.LastChange != -1 {
 		t.Errorf("old = %+v", e)
 	}
+	// The first line of a name that glibc reads as an account counts.
+	for passwd, want := range map[string]bool{
+		"root:x:0:0::/:/bin/sh\nroot::0:0::/:/bin/sh\n":    false,
+		"root::0:0::/:/bin/sh\nroot:x:0:0::/:/bin/sh\n":    true,
+		"root:x:zero:0::/:/bin/sh\nroot::0:0::/:/bin/sh\n": true,
+	} {
+		m := hostfs.NewMemFS().AddFile("/etc/passwd", passwd, 0o644, 0, 0).AddFile("/etc/shadow", "root:*:19000:0:99999:7:::\n", 0o640, 0, 0)
+		if e := shadowOf(t, m, time.Now())["root"]; e.EmptyInPasswd != want {
+			t.Errorf("%q: empty in passwd = %v, want %v", passwd, e.EmptyInPasswd, want)
+		}
+	}
 	// Without /etc/passwd there is no account to look at; one that cannot be read is no answer.
 	if entries := shadowOf(t, hostfs.NewMemFS().AddFile("/etc/shadow", "root:*:19000:0:99999:7:::\n", 0o640, 0, 0), time.Now()); len(entries) != 1 {
 		t.Errorf("entries = %+v", entries)
@@ -95,6 +106,7 @@ func TestPasswdFieldNotes(t *testing.T) {
 		"!DISABLED-20261225": "locked", "*LOCKED-leaver-2026*": "locked",
 		"!$6$salt$abcdefghijklmnopqrstuvwxyz": "hash", "!left-$6$salt$abcdefghijklmnop": "hash",
 		"abCDefGHijKLm": "hash", "!abCDefGHijKLm": "hash", "!left-abCDefGHijKLm": "hash",
+		"!OLDabCDefGHijKLm": "hash", "!LEFT-20261225": "locked",
 		"DISABLED-20261225": "hash", // no lock marker: what it is cannot be told
 	} {
 		if got := passwdField(in); got != want {

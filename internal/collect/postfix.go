@@ -309,6 +309,9 @@ func (l *postfixMatchList) cannotJudge(format string, args ...any) {
 // matches, before a file what all of it matches.
 func (l *postfixMatchList) read(list, source string, excluded bool, nesting int) {
 	for _, tok := range postfixFields(list) {
+		if tok[0] == '#' {
+			return // Postfix warns, and ignores the rest of the line
+		}
 		not := excluded
 		for strings.HasPrefix(tok, "!") {
 			tok, not = tok[1:], !not
@@ -445,8 +448,15 @@ const (
 // nothing, and permit_auth_destination permits.
 func postfixDecides(list string, raw map[string]string, anyDestination bool) postfixDecision {
 	for _, tok := range postfixFields(list) {
-		if unknownPostfixMacro(tok, raw) {
-			return postfixUndecided
+		if strings.Contains(tok, "$") {
+			// What is left may stand for a restriction, unless it is the name
+			// of a table or of a service ("hash:$data_directory/clients").
+			rest := postfixMacro.ReplaceAllString(tok, "")
+			before, _, _ := strings.Cut(rest, "$")
+			if unknownPostfixMacro(tok, raw) && !strings.ContainsAny(before, ":/") {
+				return postfixUndecided
+			}
+			tok = rest // a parameter that is not set, mostly
 		}
 		switch strings.ToLower(tok) {
 		case "reject_unauth_destination", "defer_unauth_destination":
