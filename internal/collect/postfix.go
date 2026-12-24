@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net"
+	"path"
 	"reflect"
 	"regexp"
 	"slices"
@@ -37,6 +38,11 @@ const postfixMainCF = "/etc/postfix/main.cf"
 // parser.
 var postfixParams = []string{"disable_vrfy_command", "mynetworks", "smtpd_relay_restrictions", "smtpd_recipient_restrictions"}
 
+// postfixOverridden are the parameters that a "-o" of master.cf may not change
+// without the checks saying so: relay_domains can hold the address of a
+// database, so it is read and not kept.
+var postfixOverridden = append(slices.Clone(postfixParams), "relay_domains")
+
 // postfixDefaults are the defaults of the parameters the checks read
 // (postconf(5)): VRFY is allowed unless disabled.
 var postfixDefaults = map[string]string{"disable_vrfy_command": "no"}
@@ -49,7 +55,7 @@ const (
 type postfixCollector struct{}
 
 func (postfixCollector) Name() string          { return "postfix" }
-func (postfixCollector) Version() int          { return 1 }
+func (postfixCollector) Version() int          { return 2 }
 func (postfixCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (postfixCollector) Type() reflect.Type    { return reflect.TypeFor[Postfix]() }
 
@@ -63,26 +69,33 @@ func (postfixCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Facts
 		return engine.Facts{}, err
 	}
 	p.Present = true
-	values := parsePostfix(data, p.Settings)
+	conf := parsePostfix(data, p.Settings)
 	for name, def := range postfixDefaults {
 		if _, ok := p.Settings[name]; !ok {
 			p.Settings[name] = facts.Setting{Value: def, Source: "default (postconf(5))"}
 		}
 	}
-	p.RelayProblems = postfixRelayProblems(values, p.Settings)
+	var skipped, unknown, partial []string
+	if p.RelayProblems, unknown = postfixRelayProblems(h.FS, conf); len(unknown) > 0 {
+		partial = []string{"relay_problems"} // the other facts do not depend on it
+	}
 	// A "-o name=value" in master.cf overrides main.cf for one service: the
 	// checks only read main.cf, so say what they cannot see.
-	var skipped []string
 	if master, err := h.FS.ReadFile(postfixMasterCF); err == nil {
 		skipped = postfixOverrides(master)
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		skipped = append(skipped, fmt.Sprintf("%s: %v", postfixMasterCF, err))
 	}
-	return engine.Facts{Value: p, Complete: len(skipped) == 0, Skipped: skipped}, nil
+	return engine.Facts{Value: p, Complete: len(skipped) == 0, Partial: partial, Skipped: append(skipped, unknown...)}, nil
 }
 
+// postfixOption is the option of a service in master.cf that sets a parameter:
+// "-o", with flags that take no value before it, and the assignment after it or
+// as the next argument.
+var postfixOption = regexp.MustCompile(`^-[cdDlSuvVz]*o(.*)$`)
+
 // postfixOverrides lists the "-o name=value" options of master.cf that change a
-// parameter the checks read.
+// parameter the checks read, also written as "-o { name = value }" (Postfix 3.0).
 func postfixOverrides(data []byte) []string {
 	var out []string
 	var lines []string
@@ -103,13 +116,23 @@ func postfixOverrides(data []byte) []string {
 		}
 	}
 	for i, l := range lines {
-		f := strings.Fields(l)
-		for j := 0; j+1 < len(f); j++ {
-			if f[j] != "-o" {
+		f := postfixFields(l)
+		for j := 0; j < len(f); j++ {
+			m := postfixOption.FindStringSubmatch(f[j])
+			if m == nil {
 				continue
 			}
-			name, _, _ := strings.Cut(f[j+1], "=")
-			if slices.Contains(postfixParams, name) {
+			assignment := m[1]
+			if assignment == "" && j+1 < len(f) {
+				j++
+				assignment = f[j]
+			}
+			name, _, _ := strings.Cut(strings.TrimPrefix(assignment, "{"), "=")
+			name = strings.TrimSpace(name)
+			if name == "relay_domains" && len(f) > 7 && f[7] == "smtpd" {
+				continue // smtpd asks trivial-rewrite, which has its own
+			}
+			if slices.Contains(postfixOverridden, name) {
 				out = append(out, fmt.Sprintf("%s:%d: the %s service overrides %s", postfixMasterCF, first[i], f[0], name))
 			}
 		}
@@ -117,13 +140,24 @@ func postfixOverrides(data []byte) []string {
 	return out
 }
 
+// postfixMain is what main.cf sets: the values as written, and their lines.
+type postfixMain struct {
+	raw  map[string]string
+	line map[string]int
+}
+
+// get returns the value of a parameter with its macros expanded, and its source.
+func (c postfixMain) get(name string) (value, source string, set bool) {
+	v, set := c.raw[name]
+	return expandPostfix(v, c.raw), fmt.Sprintf("%s:%d", postfixMainCF, c.line[name]), set
+}
+
 // parsePostfix reads main.cf: "name = value" lines, a line starting with
 // white space continues the one before, a line whose first non-blank character
 // is "#" is a comment. It records the parameters the checks read (the last
-// assignment wins) and returns the macro-expanded values of the ones that
-// decide who may relay.
-func parsePostfix(data []byte, settings map[string]facts.Setting) map[string]string {
-	raw := map[string]string{}
+// assignment wins).
+func parsePostfix(data []byte, settings map[string]facts.Setting) postfixMain {
+	conf := postfixMain{raw: map[string]string{}, line: map[string]int{}}
 	type entry struct {
 		name, value string
 		line        int
@@ -153,22 +187,16 @@ func parsePostfix(data []byte, settings map[string]facts.Setting) map[string]str
 		continues = true
 	}
 	for _, e := range entries {
-		raw[e.name] = e.value
+		conf.raw[e.name], conf.line[e.name] = e.value, e.line
 		if slices.Contains(postfixParams, e.name) {
 			settings[e.name] = facts.Setting{Value: e.value, Explicit: true, Source: fmt.Sprintf("%s:%d", postfixMainCF, e.line)}
 		}
 	}
 	if v, ok := settings["disable_vrfy_command"]; ok {
-		v.Value = postfixBool(expandPostfix(v.Value, raw))
+		v.Value = postfixBool(expandPostfix(v.Value, conf.raw))
 		settings["disable_vrfy_command"] = v
 	}
-	out := map[string]string{}
-	for _, name := range []string{"mynetworks", "smtpd_relay_restrictions", "smtpd_recipient_restrictions"} {
-		if v, ok := raw[name]; ok {
-			out[name] = expandPostfix(v, raw)
-		}
-	}
-	return out
+	return conf
 }
 
 // postfixBool normalizes a Postfix boolean (yes, no, on, off, true, false, 1, 0,
@@ -183,10 +211,14 @@ func postfixBool(v string) string {
 	return v
 }
 
-var postfixMacro = regexp.MustCompile(`\$(?:\{([a-z_0-9]+)\}|([a-z_0-9]+))`)
+var postfixMacro = regexp.MustCompile(`\$(?:\{([A-Za-z_0-9]+)\}|\(([A-Za-z_0-9]+)\)|([A-Za-z_0-9]+))`)
 
-// expandPostfix replaces $name and ${name} by the value of a parameter set in
-// main.cf; a reference to one that is not set stays as written. The result is
+// postfixMacroDefaults are the defaults of the parameters that name a file or a
+// table in the values the checks read ("$config_directory/networks").
+var postfixMacroDefaults = map[string]string{"config_directory": "/etc/postfix", "default_database_type": "hash"}
+
+// expandPostfix replaces $name, ${name} and $(name) by the value of a parameter
+// set in main.cf; a reference to one that is not set stays as written. The result is
 // bounded: a value that refers to itself stops growing at postfixMaxExpand.
 func expandPostfix(v string, raw map[string]string) string {
 	budget := postfixMaxExpand
@@ -196,8 +228,11 @@ func expandPostfix(v string, raw map[string]string) string {
 			return v
 		}
 		return postfixMacro.ReplaceAllStringFunc(v, func(m string) string {
-			name := strings.Trim(m, "${}")
+			name := strings.Trim(m, "${}()")
 			val, ok := raw[name]
+			if !ok {
+				val, ok = postfixMacroDefaults[name]
+			}
 			if !ok || budget <= 0 {
 				return m
 			}
@@ -208,23 +243,173 @@ func expandPostfix(v string, raw map[string]string) string {
 	return expand(v, 5)
 }
 
-// postfixList splits a restriction or network list at white space and commas.
-func postfixList(v string) []string {
-	return strings.FieldsFunc(v, func(r rune) bool { return r == ' ' || r == '\t' || r == ',' })
-}
-
-// postfixTrustsEverything reports whether mynetworks has an entry with a
-// prefix length of 0, which matches every address ("!" entries exclude).
-func postfixTrustsEverything(v string) bool {
-	for _, tok := range postfixList(v) {
-		if strings.HasPrefix(tok, "!") {
+// postfixFields splits a list of main.cf, or a line of master.cf, at white space
+// and commas; "{ ... }" is one field, with what is in it.
+func postfixFields(v string) []string {
+	var out []string
+	start, depth := -1, 0
+	for i := range len(v) {
+		if depth == 0 && strings.IndexByte(" ,\t\r\n", v[i]) >= 0 {
+			if start >= 0 {
+				out, start = append(out, v[start:i]), -1
+			}
 			continue
 		}
-		if addr, ok := strings.CutSuffix(strings.NewReplacer("[", "", "]", "").Replace(tok), "/0"); ok && (addr == "0" || net.ParseIP(addr) != nil) {
-			return true
+		if start < 0 {
+			start = i
+		}
+		switch {
+		case v[i] == '{':
+			depth++
+		case v[i] == '}' && depth > 0:
+			depth--
 		}
 	}
-	return false
+	if start >= 0 {
+		out = append(out, v[start:])
+	}
+	return out
+}
+
+// postfixEveryAddress reports whether a pattern of mynetworks, or of a cidr
+// table, has a prefix length of 0, which matches every address.
+func postfixEveryAddress(pattern string) bool {
+	addr, ok := strings.CutSuffix(strings.NewReplacer("[", "", "]", "").Replace(pattern), "/0")
+	return ok && (addr == "0" || net.ParseIP(addr) != nil)
+}
+
+const (
+	postfixMaxFiles   = 50 // files that one match list may name
+	postfixMaxNesting = 5  // of files that name other files
+)
+
+// postfixMatchList looks for what makes a list of patterns match everything:
+// mynetworks (addresses) or relay_domains (domains). A pattern is a network or a
+// domain, "/file" with more patterns, or a "type:name" table (postconf(5)).
+type postfixMatchList struct {
+	fsys      hostfs.FS
+	param     string
+	addresses bool // the list is of addresses, not of domains
+	raw       map[string]string
+	files     int
+	// everything are the lines that match everything, unknown says what could
+	// not be judged. Neither has what is in a file or in a table.
+	everything, unknown []string
+}
+
+func (l *postfixMatchList) cannotJudge(format string, args ...any) {
+	if msg := l.param + " " + fmt.Sprintf(format, args...); !slices.Contains(l.unknown, msg) {
+		l.unknown = append(l.unknown, msg)
+	}
+}
+
+// read looks at one line of patterns. "!" before a pattern excludes what it
+// matches, before a file what all of it matches.
+func (l *postfixMatchList) read(list, source string, excluded bool, nesting int) {
+	for _, tok := range postfixFields(list) {
+		not := excluded
+		for strings.HasPrefix(tok, "!") {
+			tok, not = tok[1:], !not
+		}
+		switch {
+		case l.hasUnknownMacro(tok):
+			l.cannotJudge("has a macro that cannot be followed (%s)", source)
+		case strings.HasPrefix(tok, "/"):
+			l.readFile(tok, source, not, nesting)
+		case not: // what is excluded makes the list match less
+		case !strings.HasPrefix(tok, "[") && strings.Contains(tok, ":"):
+			l.table(tok, source)
+		case l.addresses && postfixEveryAddress(tok):
+			l.everything = append(l.everything, source)
+		}
+	}
+}
+
+// hasUnknownMacro reports whether a macro is left in a pattern that decides what
+// it matches. One that stands for a parameter main.cf does not set, or a part of
+// a domain ("localhost.$mydomain"), does not: no default matches everything.
+func (l *postfixMatchList) hasUnknownMacro(tok string) bool {
+	if !strings.Contains(tok, "$") {
+		return false
+	}
+	for _, m := range postfixMacro.FindAllString(tok, -1) {
+		if _, set := l.raw[strings.Trim(m, "${}()")]; set {
+			return true // the expansion ended before it
+		}
+	}
+	return strings.ContainsAny(postfixMacro.ReplaceAllString(tok, ""), "$/:{(")
+}
+
+func (l *postfixMatchList) readFile(name, source string, excluded bool, nesting int) {
+	if l.files++; nesting >= postfixMaxNesting || l.files > postfixMaxFiles {
+		l.cannotJudge("names too many files (%s)", source)
+		return
+	}
+	name = path.Clean(name)
+	data, err := l.fsys.ReadFile(name)
+	if err != nil {
+		l.cannotJudge("names a file that cannot be read (%s): %v", source, err)
+		return
+	}
+	n := 0
+	for line := range strings.Lines(string(data)) {
+		if n++; !strings.HasPrefix(line, "#") {
+			l.read(line, fmt.Sprintf("%s:%d", name, n), excluded, nesting+1)
+		}
+	}
+}
+
+// table judges a "type:name" table: an address or a domain that the table has
+// matches, whatever value it has there.
+func (l *postfixMatchList) table(tok, source string) {
+	for strings.HasPrefix(tok, "proxy:") { // the same table, read by another process
+		tok = strings.TrimPrefix(tok, "proxy:")
+	}
+	kind, name, _ := strings.Cut(tok, ":")
+	switch {
+	case kind == "static":
+		l.everything = append(l.everything, source)
+	case slices.Contains([]string{"hash", "btree", "lmdb", "cdb", "dbm", "sdbm", "texthash", "inline"}, kind):
+		// Exact keys: a list of addresses or domains, however long.
+	case kind == "cidr" && l.addresses && strings.HasPrefix(name, "/"):
+		l.cidrTable(path.Clean(name), source)
+	case postfixTableType.MatchString(kind):
+		l.cannotJudge("has a %s table, which is not followed (%s)", kind, source)
+	default:
+		l.cannotJudge("has a table that is not followed (%s)", source)
+	}
+}
+
+var postfixTableType = regexp.MustCompile(`^[a-z][a-z0-9_]{0,15}$`)
+
+// cidrTable looks for a pattern with a prefix length of 0 in a cidr_table(5).
+func (l *postfixMatchList) cidrTable(name, source string) {
+	data, err := l.fsys.ReadFile(name)
+	if err != nil {
+		l.cannotJudge("has a cidr table that cannot be read (%s): %v", source, err)
+		return
+	}
+	n, conditions := 0, 0
+	for line := range strings.Lines(string(data)) {
+		n++
+		f := strings.Fields(line)
+		if len(f) == 0 || f[0][0] == '#' || line[0] == ' ' || line[0] == '\t' {
+			continue // blank, a comment, or the rest of the value before it
+		}
+		switch at := fmt.Sprintf("%s:%d", name, n); {
+		case strings.EqualFold(f[0], "if"):
+			conditions++
+		case strings.EqualFold(f[0], "endif"):
+			conditions = max(0, conditions-1)
+		case strings.HasPrefix(f[0], "!"):
+			l.cannotJudge("has a cidr table with a pattern that is not followed (%s)", at)
+		case !postfixEveryAddress(f[0]):
+		case conditions > 0:
+			l.cannotJudge("has a cidr table with a condition that is not followed (%s)", at)
+		default:
+			l.everything = append(l.everything, at)
+		}
+	}
 }
 
 // postfixListOpen reports whether a restriction list lets mail for any
@@ -232,10 +417,15 @@ func postfixTrustsEverything(v string) bool {
 // end without a decision permits (the implicit default), so only a refusal of
 // unauthorized destinations (reject_unauth_destination, defer_unauth_destination)
 // or a bare reject or defer first makes it safe, and a bare permit first opens it.
-func postfixListOpen(list string) bool {
-	for _, tok := range postfixList(list) {
+// With anyDestination, every destination is authorized: those refusals refuse nothing.
+func postfixListOpen(list string, anyDestination bool) bool {
+	for _, tok := range postfixFields(list) {
 		switch strings.ToLower(tok) {
-		case "reject_unauth_destination", "defer_unauth_destination", "reject", "defer", "reject_all", "defer_all":
+		case "reject_unauth_destination", "defer_unauth_destination":
+			if !anyDestination {
+				return false
+			}
+		case "reject", "defer", "reject_all", "defer_all":
 			return false
 		case "permit":
 			return true
@@ -244,22 +434,40 @@ func postfixListOpen(list string) bool {
 	return true
 }
 
-// postfixRelayProblems says why mail can be relayed by anyone. The defaults
-// are safe (Postfix 2.10 and later: smtpd_relay_restrictions ends with
-// defer_unauth_destination, and mynetworks is the host or its subnet), so only
-// what main.cf sets can make the server an open relay.
-func postfixRelayProblems(values map[string]string, settings map[string]facts.Setting) []string {
-	problems := []string{}
-	if v, ok := values["mynetworks"]; ok && postfixTrustsEverything(v) {
-		problems = append(problems, fmt.Sprintf("mynetworks trusts every address (%s)", settings["mynetworks"].Source))
+// postfixRelayProblems says why mail can be relayed by anyone, and what could
+// not be judged. The defaults are safe (Postfix 2.10 and later:
+// smtpd_relay_restrictions ends with defer_unauth_destination, mynetworks is the
+// host or its subnet, and relay_domains is empty), so only what main.cf sets can
+// make the server an open relay.
+func postfixRelayProblems(fsys hostfs.FS, conf postfixMain) (problems, unknown []string) {
+	problems = []string{}
+	matches := func(param string, addresses bool) (everything []string) {
+		list, source, set := conf.get(param)
+		if !set {
+			return nil
+		}
+		l := &postfixMatchList{fsys: fsys, param: param, addresses: addresses, raw: conf.raw}
+		l.read(list, source, false, 0)
+		unknown = append(unknown, l.unknown...)
+		return l.everything
+	}
+	if at := matches("mynetworks", true); len(at) > 0 {
+		problems = append(problems, fmt.Sprintf("mynetworks trusts every address (%s)", at[0]))
 	}
 	// Both lists apply to a recipient, the relay list first: a recipient is
 	// relayed for anyone when neither refuses it. Without its own relay list
 	// Postfix uses the safe default, which no recipient list can open.
-	relay, hasRelay := values["smtpd_relay_restrictions"]
-	rcpt, hasRcpt := values["smtpd_recipient_restrictions"]
-	if hasRelay && postfixListOpen(relay) && (!hasRcpt || postfixListOpen(rcpt)) {
-		problems = append(problems, fmt.Sprintf("smtpd_relay_restrictions lets mail for any destination through (no reject_unauth_destination or defer_unauth_destination before a permit or the end of the list) (%s)", settings["smtpd_relay_restrictions"].Source))
+	relay, relaySource, hasRelay := conf.get("smtpd_relay_restrictions")
+	rcpt, _, _ := conf.get("smtpd_recipient_restrictions")
+	if hasRelay && postfixListOpen(relay, false) && postfixListOpen(rcpt, false) {
+		problems = append(problems, fmt.Sprintf("smtpd_relay_restrictions lets mail for any destination through (no reject_unauth_destination or defer_unauth_destination before a permit or the end of the list) (%s)", relaySource))
 	}
-	return problems
+	// Mail for relay_domains is relayed for anyone, unless a list refuses
+	// everything that it did not permit (a bare reject or defer).
+	if postfixListOpen(relay, true) && postfixListOpen(rcpt, true) {
+		if at := matches("relay_domains", false); len(at) > 0 {
+			problems = append(problems, fmt.Sprintf("relay_domains has every domain, so mail for any destination is relayed (%s)", at[0]))
+		}
+	}
+	return problems, unknown
 }

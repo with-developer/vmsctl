@@ -163,9 +163,9 @@ sudo vmsctl scan --profile kisa-2026 --lang ko</code></pre>
 </div>
 <div class="check">
 <h3><code>accounts.password-max-age-existing</code> 기존 계정의 비밀번호가 만료됨</h3>
-<p>/etc/shadow에서 해당 계정 자신의 최대 사용 기간이 비어 있거나 0이거나 <code>max_days</code>보다 큰 비밀번호 계정을 나열합니다. login.defs의 값은 그 값을 정한 뒤에 만든 계정에만 적용되므로, 이미 있던 계정(많은 시스템에서 root는 99999를 유지합니다)은 여전히 만료되지 않을 수 있습니다.</p>
+<p>/etc/shadow에서 해당 계정 자신의 최대 사용 기간이 비어 있거나 0이거나 <code>max_days</code>보다 큰 비밀번호 계정을 나열합니다. login.defs의 값은 그 값을 정한 뒤에 만든 계정에만 적용되므로, 이미 있던 계정(많은 시스템에서 root는 99999를 유지합니다)은 여전히 만료되지 않을 수 있습니다. 사용 기간은 마지막 변경일부터 세므로, 변경일이 비어 있거나(shadow(5)에 따르면 사용 기간 제한이 꺼집니다) 미래인(그날까지 기간이 흐르지 않습니다) 계정도 나열합니다. 변경일이 0이면 다음 로그인 때 비밀번호를 바꿔야 한다는 뜻이므로 문제가 없습니다.</p>
 <p><b>왜 중요한가.</b> 바뀌지 않는 비밀번호는 그것을 알아낸 사람에게 계속 쓸모가 있습니다.</p>
-<p><b>조치 방법.</b> 나열된 계정마다 <code>chage -M 90 계정</code>을 실행하고, 새 계정을 위해 /etc/login.defs에 <code>PASS_MAX_DAYS 90</code>을 설정하세요.</p>
+<p><b>조치 방법.</b> 나열된 계정마다 <code>chage -M 90 계정</code>을 실행하고, 새 계정을 위해 /etc/login.defs에 <code>PASS_MAX_DAYS 90</code>을 설정하세요. 마지막 변경일이 비어 있거나 미래인 계정은 비밀번호를 바꾸게 하세요(<code>chage -d 0 계정</code>은 다음 로그인 때 변경을 강제합니다).</p>
 </div>
 <div class="check">
 <h3><code>accounts.password-min-age</code> 비밀번호를 바로 되돌려 바꿀 수 없음</h3>
@@ -306,7 +306,7 @@ sudo vmsctl scan --profile kisa-2026 --lang ko</code></pre>
 </div>
 <div class="check">
 <h3><code>accounts.password-hash-strength</code> 저장된 비밀번호가 강한 해시를 씀</h3>
-<p>/etc/shadow의 해시가 DES, MD5이거나 알 수 없는 방식인 계정을 나열합니다. /etc/shadow가 없으면 확인할 것이 없으므로 이 점검은 통과할 수 없습니다.</p>
+<p>/etc/shadow의 해시가 DES, MD5이거나 알 수 없는 방식인 계정을 나열합니다. 잠긴 계정의 해시(앞에 &#34;!&#34;가 붙은 것)도 포함하지만, 해시 대신 메모를 적어 둔 경우(&#34;!DISABLED-20261225&#34;)는 해시로 보지 않습니다. /etc/shadow가 없으면 확인할 것이 없으므로 이 점검은 통과할 수 없습니다.</p>
 <p><b>왜 중요한가.</b> ENCRYPT_METHOD를 바꿔도 새 비밀번호에만 적용되므로, 예전의 약한 해시는 계속 크래킹할 수 있는 채로 남습니다.</p>
 <p><b>조치 방법.</b> 나열된 사용자가 비밀번호를 바꾸게 하세요(<code>passwd -e 사용자</code>는 다음 로그인 때 변경을 강제합니다).</p>
 </div>
@@ -737,9 +737,9 @@ sudo vmsctl scan --profile kisa-2026 --lang ko</code></pre>
 <p class="meta">중요도 <b class="sev-high">높음</b></p>
 <div class="check">
 <h3><code>services.postfix-no-open-relay</code> Postfix가 아무에게나 메일을 중계하지 않음</h3>
-<p>/etc/postfix/main.cf에서 Postfix를 오픈 릴레이로 만드는 두 가지 방식을 읽습니다. 모든 주소와 맞는 항목(프리픽스 길이 0)이 있는 mynetworks와, reject_unauth_destination, defer_unauth_destination, 단독 reject나 defer가 먼저 나오지 않은 채 단독 permit이나 목록의 끝(허용으로 끝납니다)에 이르는 릴레이 목록(smtpd_relay_restrictions)입니다. 수신자 목록이 거부하는 경우는 예외입니다. Postfix 2.10 이후의 기본값은 안전하므로, main.cf가 설정한 것만 이 점검을 실패시킬 수 있습니다. 따라가지 않는 것은 조회 테이블(hash:와 cidr: 항목), 정책 서비스, mynetworks_style입니다. 이 매개변수 중 하나를 덮어쓰는 master.cf 옵션이 있으면 main.cf만으로는 판단할 수 없으므로 결과는 ERROR입니다. Postfix가 시작되어 있고 main.cf가 있을 때 적용되며, 다른 메일 서버는 services.review-mail-relay-other가 봅니다.</p>
+<p>/etc/postfix/main.cf에서 Postfix를 오픈 릴레이로 만드는 설정을 찾습니다. 모든 주소와 맞는 항목(프리픽스 길이 0이나 static: 테이블)이 있는 mynetworks, 모든 도메인과 맞는 static: 테이블이 있는 relay_domains, 그리고 reject_unauth_destination, defer_unauth_destination, 단독 reject나 defer가 먼저 나오지 않은 채 단독 permit이나 목록의 끝(허용으로 끝납니다)에 이르는 릴레이 목록(smtpd_relay_restrictions)입니다. 수신자 목록이 거부하는 경우는 예외입니다. mynetworks와 relay_domains에 적힌 파일과 mynetworks의 cidr: 테이블은 읽어서 확인하고, 키가 정확히 같아야 하는 테이블(hash:, lmdb: 등)은 모든 주소나 도메인과 맞을 수 없으므로 문제로 보지 않습니다. 읽을 수 없는 파일이나 그 밖의 테이블(regexp:, mysql: 등)이 있으면 결과는 ERROR입니다. Postfix 2.10 이후의 기본값은 안전하므로, main.cf가 설정한 것만 이 점검을 실패시킬 수 있습니다. 제한 목록에서 쓰는 테이블과 정책 서비스(check_client_access 등), mynetworks_style은 확인하지 않습니다. 이 매개변수 중 하나를 덮어쓰는 master.cf 옵션이 있으면 main.cf만으로는 판단할 수 없으므로 결과는 ERROR입니다. Postfix가 시작되어 있고 main.cf가 있을 때 적용되며, 다른 메일 서버는 services.review-mail-relay-other가 봅니다.</p>
 <p><b>왜 중요한가.</b> 오픈 릴레이는 누구의 스팸이든 대신 보내 주므로 서버가 차단당합니다.</p>
-<p><b>조치 방법.</b> <code>mynetworks</code>를 자기 네트워크로 정하고, 릴레이 제한을 <code>defer_unauth_destination</code>(또는 <code>reject_unauth_destination</code>)으로 끝내세요. 그보다 앞에 단독 <code>permit</code>을 두지 말고, 이것 없이 목록이 끝나지 않게 하세요.</p>
+<p><b>조치 방법.</b> <code>mynetworks</code>를 자기 네트워크로, <code>relay_domains</code>를 메일을 중계할 도메인으로 정하고, 릴레이 제한을 <code>defer_unauth_destination</code>(또는 <code>reject_unauth_destination</code>)으로 끝내세요. 그보다 앞에 단독 <code>permit</code>을 두지 말고, 이것 없이 목록이 끝나지 않게 하세요.</p>
 </div>
 <div class="check">
 <h3><code>services.review-mail-relay-other</code> 메일 서버의 중계·VRFY 설정 검토</h3>

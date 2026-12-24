@@ -171,7 +171,7 @@ sudo vmsctl scan --profile stig-ubuntu2204</code></pre>
 <p class="meta">Importance <b class="sev-low">low (CAT III)</b></p>
 <div class="check">
 <h3><code>packages.absent</code> A package that the control forbids is not installed</h3>
-<p>Checks that the package named by the parameter <code>package</code> is not installed (dpkg or rpm). The profile that uses this check says which package. Only a profile sets the parameter.</p>
+<p>Checks that the package named by the parameter <code>package</code> is not installed (dpkg or rpm), nor those of <code>package_2</code> and <code>package_3</code>, for a service that a distribution has in several packages. The profile that uses this check says which packages. Only a profile sets the parameters.</p>
 <p><b>Why it matters.</b> A package that is not needed adds code, and often a listening service, that has to be kept patched and can be attacked.</p>
 <p><b>How to fix it.</b> Remove the package with the package manager (for example <code>apt remove &lt;package&gt;</code>).</p>
 <p class="muted">Values used for this control: <code>package</code> = <code>systemd-timesyncd</code></p>
@@ -182,7 +182,7 @@ sudo vmsctl scan --profile stig-ubuntu2204</code></pre>
 <p class="meta">Importance <b class="sev-low">low (CAT III)</b></p>
 <div class="check">
 <h3><code>packages.absent</code> A package that the control forbids is not installed</h3>
-<p>Checks that the package named by the parameter <code>package</code> is not installed (dpkg or rpm). The profile that uses this check says which package. Only a profile sets the parameter.</p>
+<p>Checks that the package named by the parameter <code>package</code> is not installed (dpkg or rpm), nor those of <code>package_2</code> and <code>package_3</code>, for a service that a distribution has in several packages. The profile that uses this check says which packages. Only a profile sets the parameters.</p>
 <p><b>Why it matters.</b> A package that is not needed adds code, and often a listening service, that has to be kept patched and can be attacked.</p>
 <p><b>How to fix it.</b> Remove the package with the package manager (for example <code>apt remove &lt;package&gt;</code>).</p>
 <p class="muted">Values used for this control: <code>package</code> = <code>ntp</code></p>
@@ -193,7 +193,7 @@ sudo vmsctl scan --profile stig-ubuntu2204</code></pre>
 <p class="meta">Importance <b class="sev-high">high (CAT I)</b></p>
 <div class="check">
 <h3><code>packages.absent</code> A package that the control forbids is not installed</h3>
-<p>Checks that the package named by the parameter <code>package</code> is not installed (dpkg or rpm). The profile that uses this check says which package. Only a profile sets the parameter.</p>
+<p>Checks that the package named by the parameter <code>package</code> is not installed (dpkg or rpm), nor those of <code>package_2</code> and <code>package_3</code>, for a service that a distribution has in several packages. The profile that uses this check says which packages. Only a profile sets the parameters.</p>
 <p><b>Why it matters.</b> A package that is not needed adds code, and often a listening service, that has to be kept patched and can be attacked.</p>
 <p><b>How to fix it.</b> Remove the package with the package manager (for example <code>apt remove &lt;package&gt;</code>).</p>
 <p class="muted">Values used for this control: <code>package</code> = <code>rsh-server</code></p>
@@ -204,10 +204,10 @@ sudo vmsctl scan --profile stig-ubuntu2204</code></pre>
 <p class="meta">Importance <b class="sev-high">high (CAT I)</b></p>
 <div class="check">
 <h3><code>packages.absent</code> A package that the control forbids is not installed</h3>
-<p>Checks that the package named by the parameter <code>package</code> is not installed (dpkg or rpm). The profile that uses this check says which package. Only a profile sets the parameter.</p>
+<p>Checks that the package named by the parameter <code>package</code> is not installed (dpkg or rpm), nor those of <code>package_2</code> and <code>package_3</code>, for a service that a distribution has in several packages. The profile that uses this check says which packages. Only a profile sets the parameters.</p>
 <p><b>Why it matters.</b> A package that is not needed adds code, and often a listening service, that has to be kept patched and can be attacked.</p>
 <p><b>How to fix it.</b> Remove the package with the package manager (for example <code>apt remove &lt;package&gt;</code>).</p>
-<p class="muted">Values used for this control: <code>package</code> = <code>telnetd</code></p>
+<p class="muted">Values used for this control: <code>package</code> = <code>telnetd</code>, <code>package_2</code> = <code>telnetd-ssl</code>, <code>package_3</code> = <code>inetutils-telnetd</code></p>
 </div>
 </section>
 <section class="control" id="ubtu-22-215040">
@@ -215,7 +215,7 @@ sudo vmsctl scan --profile stig-ubuntu2204</code></pre>
 <p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
 <div class="check">
 <h3><code>packages.absent</code> A package that the control forbids is not installed</h3>
-<p>Checks that the package named by the parameter <code>package</code> is not installed (dpkg or rpm). The profile that uses this check says which package. Only a profile sets the parameter.</p>
+<p>Checks that the package named by the parameter <code>package</code> is not installed (dpkg or rpm), nor those of <code>package_2</code> and <code>package_3</code>, for a service that a distribution has in several packages. The profile that uses this check says which packages. Only a profile sets the parameters.</p>
 <p><b>Why it matters.</b> A package that is not needed adds code, and often a listening service, that has to be kept patched and can be attacked.</p>
 <p><b>How to fix it.</b> Remove the package with the package manager (for example <code>apt remove &lt;package&gt;</code>).</p>
 <p class="muted">Values used for this control: <code>package</code> = <code>nfs-kernel-server</code></p>
@@ -366,7 +366,7 @@ sudo vmsctl scan --profile stig-ubuntu2204</code></pre>
 <p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
 <div class="check">
 <h3><code>accounts.root-locked</code> The root account has no password that can log in</h3>
-<p>Checks in /etc/shadow that the root account is locked (its password field starts with &#34;!&#34; or is &#34;*&#34;), so no password logs in as root. Administrators use their own accounts and sudo. Without /etc/shadow there is nothing to check, so the check cannot pass.</p>
+<p>Checks in /etc/shadow that the root account is locked (its password field starts with &#34;!&#34; or is &#34;*&#34;), so no password logs in as root, and that its password field in /etc/passwd is not empty, which would let anyone in without one. Administrators use their own accounts and sudo. Without /etc/shadow there is nothing to check, so the check cannot pass.</p>
 <p><b>Why it matters.</b> A root password is a shared secret for the most powerful account, which anyone can guess or leak and which says nothing about who used it.</p>
 <p><b>How to fix it.</b> Lock the root password (<code>passwd -l root</code>) after an administrator has an account in the sudo group.</p>
 </div>
@@ -535,9 +535,9 @@ sudo vmsctl scan --profile stig-ubuntu2204</code></pre>
 <p class="meta">Importance <b class="sev-high">high (CAT I)</b></p>
 <div class="check">
 <h3><code>accounts.no-empty-passwords</code> No account has an empty password</h3>
-<p>Lists the accounts whose password field in /etc/shadow is empty, which means no password is needed to use them wherever PAM accepts it (the nullok option of pam_unix, which some default configurations still carry). Locked accounts (&#34;!&#34; or &#34;*&#34;) are not listed. Without /etc/shadow there is nothing to check, so the check cannot pass.</p>
+<p>Lists the accounts whose password field in /etc/shadow is empty, which means no password is needed to use them wherever PAM accepts it (the nullok option of pam_unix, which some default configurations still carry). Locked accounts (&#34;!&#34; or &#34;*&#34;) are not listed. An account whose field in /etc/passwd is empty, in place of &#34;x&#34;, is listed whatever /etc/shadow says, because /etc/shadow is then not looked at. Without /etc/shadow there is nothing to check, so the check cannot pass.</p>
 <p><b>Why it matters.</b> An account without a password lets anyone who can reach a login prompt, a console or su use it.</p>
-<p><b>How to fix it.</b> Set a password for each listed account (<code>passwd user</code>), or lock it (<code>passwd -l user</code>). Remove <code>nullok</code> from the pam_unix lines in the PAM configuration so an empty password is refused.</p>
+<p><b>How to fix it.</b> Set a password for each listed account (<code>passwd user</code>), or lock it (<code>passwd -l user</code>). When the empty field is in /etc/passwd, run <code>pwconv</code> first, so that the password is kept in /etc/shadow. Remove <code>nullok</code> from the pam_unix lines in the PAM configuration so an empty password is refused.</p>
 </div>
 </section>
 <section class="control" id="ubtu-22-611070">

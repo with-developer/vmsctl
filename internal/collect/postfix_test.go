@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/with-developer/vmsctl/internal/engine"
 	"github.com/with-developer/vmsctl/internal/hostfs"
 )
 
@@ -172,6 +173,143 @@ func TestPostfixRelayProblems(t *testing.T) {
 	}
 }
 
+// What the lists of main.cf name is read, or said to be unknown. The kinds of patterns were tried on Postfix 3.7 (Debian 12) with a
+// client outside mynetworks and a recipient in another domain: what relayed the mail there is a problem or unknown here.
+func TestPostfixMatchLists(t *testing.T) {
+	files := map[string]string{
+		"/etc/postfix/all":       "# comment\n10.0.0.0/8\n0.0.0.0/0\n",
+		"/etc/postfix/nested":    "192.0.2.0/24 /etc/postfix/all\n",
+		"/etc/postfix/narrow":    "#0.0.0.0/0\n10.0.0.0/8 [2001:db8::]/32\n",
+		"/etc/postfix/not-all":   "!0.0.0.0/0\n",
+		"/etc/postfix/loop":      "/etc/postfix/loop /etc/postfix/loop\n",
+		"/etc/postfix/domains":   "example.org\nstatic:x\n",
+		"/etc/postfix/all.cidr":  "# comment\n10.0.0.0/8 OK\n  and more\n::/0 REJECT\n",
+		"/etc/postfix/own.cidr":  "10.0.0.0/8 OK\n 0.0.0.0/0 is the rest of the line before\n",
+		"/etc/postfix/if.cidr":   "if 10.0.0.0/8\n0.0.0.0/0 OK\nendif\n192.0.2.1 OK\n",
+		"/etc/postfix/past.cidr": "if 10.0.0.0/8\n10.1.0.0/16 OK\nendif\n0.0.0.0/0 OK\n",
+		"/etc/postfix/not.cidr":  "!10.0.0.0/8 OK\n",
+	}
+	for _, tt := range []struct{ conf, problem, unknown string }{
+		{"mynetworks = /etc/postfix/all", "mynetworks trusts every address (/etc/postfix/all:3)", ""},
+		{"mynetworks = 127.0.0.0/8, $config_directory/all", "/etc/postfix/all:3", ""},
+		{"mynetworks = 127.0.0.0/8, ${config_directory}/nested", "/etc/postfix/all:3", ""},
+		{"config_directory = /etc/postfix/\nmynetworks = $(config_directory)/all", "/etc/postfix/all:3", ""},
+		{"mynetworks = /etc/postfix/narrow", "", ""},
+		{"mynetworks = !/etc/postfix/all 127.0.0.0/8", "", ""},
+		{"mynetworks = !/etc/postfix/not-all", "/etc/postfix/not-all:1", ""},
+		{"mynetworks = !!0.0.0.0/0", "main.cf:1", ""},
+		{"mynetworks = /etc/postfix/missing", "", "names a file that cannot be read (/etc/postfix/main.cf:1)"},
+		{"mynetworks = /etc/postfix/missing 0.0.0.0/0", "main.cf:1", "names a file that cannot be read"},
+		{"mynetworks = /etc/postfix/sasl_passwd", "", "vmsctl does not read its contents"},
+		{"mynetworks = /etc/postfix/loop", "", "names too many files"},
+		{"mynetworks = cidr:/etc/postfix/all.cidr", "/etc/postfix/all.cidr:4", ""},
+		{"mynetworks = proxy:cidr:/etc/postfix/all.cidr", "/etc/postfix/all.cidr:4", ""},
+		{"mynetworks = !cidr:/etc/postfix/all.cidr", "", ""},
+		{"mynetworks = cidr:/etc/postfix/own.cidr", "", ""},
+		{"mynetworks = cidr:/etc/postfix/if.cidr", "", "condition that is not followed (/etc/postfix/if.cidr:2)"},
+		{"mynetworks = cidr:/etc/postfix/past.cidr", "/etc/postfix/past.cidr:4", ""},
+		{"mynetworks = cidr:/etc/postfix/not.cidr", "", "pattern that is not followed (/etc/postfix/not.cidr:1)"},
+		{"mynetworks = cidr:/etc/postfix/missing", "", "cidr table that cannot be read"},
+		{"mynetworks = cidr:{ {0.0.0.0/0 OK} }", "", "has a cidr table, which is not followed"},
+		{"mynetworks = static:all", "mynetworks trusts every address (/etc/postfix/main.cf:1)", ""},
+		{"mynetworks = hash:/etc/postfix/networks, [::1]/128", "", ""},
+		{"mynetworks = ${default_database_type}:$config_directory/networks", "", ""},
+		{"mynetworks = regexp:/etc/postfix/networks", "", "has a regexp table, which is not followed"},
+		{"mynetworks = proxy:mysql:/etc/postfix/networks.cf", "", "has a mysql table, which is not followed"},
+		{"mynetworks = 127.0.0.0/8 $mynetworks_more", "", ""},
+		{"mynetworks = ${x?0.0.0.0/0}", "", "has a macro that cannot be followed"},
+		{"mynetworks = 0.0.0.0/$bits", "", "has a macro that cannot be followed"},
+		{"a = $b\nb = $c\nc = $d\nd = $e\ne = $f\nf = $g\ng = 0/0\nmynetworks = $a", "", "has a macro that cannot be followed"},
+		{"relay_domains = static:all", "relay_domains has every domain, so mail for any destination is relayed (/etc/postfix/main.cf:1)", ""},
+		{"relay_domains = /etc/postfix/domains", "/etc/postfix/domains:2", ""},
+		{"relay_domains = $mydestination, localhost.$mydomain, hash:/etc/postfix/relay", "", ""},
+		{"relay_domains = inline:{ example.org=x, example.net=static:x }", "", ""},
+		{"relay_domains = !static:all, example.org", "", ""},
+		{"relay_domains = 0.0.0.0/0", "", ""}, // a domain of that name, which no recipient has
+		{"relay_domains = regexp:/etc/postfix/relay", "", "relay_domains has a regexp table"},
+		{"relay_domains = cidr:/etc/postfix/all.cidr", "", "relay_domains has a cidr table"},
+		{"relay_domains = Secret,x:y", "", "relay_domains has a x table"},
+		{"relay_domains = Sup3r.Secret:y", "", "relay_domains has a table that is not followed"},
+		// a bare reject refuses what the list did not permit, also for relay_domains
+		{"relay_domains = static:all\nsmtpd_relay_restrictions = permit_mynetworks, reject", "", ""},
+		{"relay_domains = regexp:/x\nsmtpd_recipient_restrictions = permit_mynetworks, reject", "", ""},
+		{"relay_domains = static:all\nsmtpd_relay_restrictions = permit_mynetworks, reject_unauth_destination\nsmtpd_recipient_restrictions = reject_unauth_destination", "main.cf:1", ""},
+	} {
+		m := postfixConf(tt.conf + "\n")
+		for name, data := range files {
+			m.AddFile(name, data, 0o644, 0, 0)
+		}
+		m.AddFile("/etc/postfix/sasl_passwd", "0.0.0.0/0\n", 0o600, 0, 0)
+		f, err := postfixCollector{}.Collect(context.Background(), hostfs.NewTestHost(m, nil, false))
+		if err != nil {
+			t.Fatal(err)
+		}
+		problems, unknown := strings.Join(f.Value.(*Postfix).RelayProblems, "\n"), strings.Join(f.Skipped, "\n")
+		if !strings.Contains(problems, tt.problem) || (problems == "") != (tt.problem == "") {
+			t.Errorf("%q: problems %q, want %q", tt.conf, problems, tt.problem)
+		}
+		if !strings.Contains(unknown, tt.unknown) || (unknown == "") != (tt.unknown == "") || (len(f.Partial) == 0) != (tt.unknown == "") || !f.Complete {
+			t.Errorf("%q: unknown %q (partial %v, complete %v), want %q", tt.conf, unknown, f.Partial, f.Complete, tt.unknown)
+		}
+		if strings.Contains(unknown+problems, "Sup3r") {
+			t.Errorf("%q: the value of the list is in %q", tt.conf, unknown+problems)
+		}
+	}
+}
+
+// What a list cannot be judged by leaves its check undecided, and only its own.
+func TestPostfixUnknownTableVerdicts(t *testing.T) {
+	scan := func(conf string) (relay, vrfy engine.CheckResult) {
+		m := fixtureFS(t, "ubuntu-24.04").AddFile(postfixMainCF, conf, 0o644, 0, 0).
+			AddFile("/lib/systemd/system/postfix.service", "[Service]\nExecStart=/usr/sbin/postfix start\n[Install]\nWantedBy=multi-user.target\n", 0o644, 0, 0).
+			AddSymlink("/etc/systemd/system/multi-user.target.wants/postfix.service", "/lib/systemd/system/postfix.service")
+		res := scanProfile(t, hostfs.NewTestHost(m, nil, false), "kisa-2026")
+		return res["services.postfix-no-open-relay"], res["services.postfix-no-vrfy"]
+	}
+	for conf, want := range map[string]engine.Status{
+		"relay_domains = hash:/etc/postfix/relay\n":            engine.StatusPass,
+		"relay_domains = static:all\n":                         engine.StatusFail,
+		"relay_domains = mysql:/etc/postfix/relay.cf\n":        engine.StatusError,
+		"relay_domains = pcre:/x\nmynetworks = 0.0.0.0/0\n":    engine.StatusFail,
+		"mynetworks = 127.0.0.0/8 /etc/postfix/no-such-file\n": engine.StatusError,
+	} {
+		relay, vrfy := scan(conf + "disable_vrfy_command = yes\n")
+		if relay.Status != want {
+			t.Errorf("%q: %s (%s), want %s", conf, relay.Status, relay.Reason, want)
+		}
+		if vrfy.Status != engine.StatusPass {
+			t.Errorf("%q: VRFY is %s (%s)", conf, vrfy.Status, vrfy.Reason)
+		}
+	}
+}
+
+// All the ways of writing an option that smtpd takes, and those that change nothing.
+func TestPostfixMasterOverrideForms(t *testing.T) {
+	for args, want := range map[string]string{
+		"smtpd -o mynetworks=0.0.0.0/0":                               "mynetworks",
+		"smtpd -o { mynetworks = 0.0.0.0/0 }":                         "mynetworks",
+		"smtpd -o {mynetworks=0.0.0.0/0 10.0.0.0/8}":                  "mynetworks",
+		"smtpd\n  -v -o { smtpd_relay_restrictions =\n    permit }":   "smtpd_relay_restrictions",
+		"smtpd -omynetworks=0.0.0.0/0":                                "mynetworks",
+		"smtpd -vo mynetworks=0.0.0.0/0":                              "mynetworks",
+		"trivial-rewrite -o relay_domains=static:all":                 "relay_domains",
+		"smtpd -o relay_domains=static:all":                           "", // trivial-rewrite decides
+		"smtpd -o { smtpd_banner = $myhostname }":                     "",
+		"smtpd -o { smtpd_banner = -o mynetworks=0.0.0.0/0 }":         "",
+		"smtpd -o syslog_name=mynetworks=x -o smtp_bind_address=::1 ": "",
+		"smtpd -o": "",
+	} {
+		m := postfixConf("mynetworks = 127.0.0.0/8\n").AddFile(postfixMasterCF, "smtp inet n - y - - "+args+"\n", 0o644, 0, 0)
+		f, err := postfixCollector{}.Collect(context.Background(), hostfs.NewTestHost(m, nil, false))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(f.Skipped, "; "); (got == "") != (want == "") || !strings.HasSuffix(got, want) || f.Complete != (want == "") {
+			t.Errorf("%q: skipped %q, want %q", args, got, want)
+		}
+	}
+}
+
 func TestPostfixAbsent(t *testing.T) {
 	if p := collectPostfix(t, hostfs.NewMemFS()); p.Present || len(p.RelayProblems) != 0 {
 		t.Errorf("%+v", p)
@@ -181,7 +319,9 @@ func TestPostfixAbsent(t *testing.T) {
 func FuzzPostfixConfig(f *testing.F) {
 	f.Add([]byte(loadTree(f, "ubuntu-24.04")["/etc/postfix/main.cf"]))
 	f.Add([]byte("a = $a\nb = ${b}\n  x\n"))
+	f.Add([]byte("mynetworks = !/etc/postfix/main.cf cidr:/etc/postfix/main.cf ${x?{y}} { z\nrelay_domains = proxy:x:/y\n"))
 	f.Fuzz(func(_ *testing.T, data []byte) {
-		_, _ = postfixCollector{}.Collect(context.Background(), hostfs.NewTestHost(postfixConf(string(data)), nil, false))
+		m := postfixConf(string(data)).AddFile(postfixMasterCF, string(data), 0o644, 0, 0)
+		_, _ = postfixCollector{}.Collect(context.Background(), hostfs.NewTestHost(m, nil, false))
 	})
 }

@@ -49,8 +49,9 @@ func plantedHost() *hostfs.MemFS {
 		AddFile("/usr/local/sbin/snmpd", "\x7fELF", 0o755, 0, 0).
 		AddFile("/root/agent.conf", "rocommunity PLANTEDCOMMUNITYFILE\n", 0o600, 0, 0).
 		AddFile("/var/lib/snmp/snmpd.conf", "createUser alice SHA PLANTEDPASSPHRASE\nrocommunity PLANTEDCOMMUNITYSTATE\n", 0o600, 0, 0).
-		AddFile("/etc/postfix/main.cf", "smtpd_banner = $myhostname ESMTP\nsmtp_sasl_password_maps = hash:/etc/postfix/sasl_passwd\nmynetworks = 127.0.0.0/8\n", 0o644, 0, 0).
+		AddFile("/etc/postfix/main.cf", "smtpd_banner = $myhostname ESMTP\nsmtp_sasl_password_maps = hash:/etc/postfix/sasl_passwd\nmynetworks = 127.0.0.0/8 /etc/postfix/networks cidr:/etc/postfix/networks\nrelay_domains = pgsql:PLANTEDTABLE inline:{x=PLANTEDINLINE} /etc/postfix/sasl_passwd\n", 0o644, 0, 0).
 		AddFile("/etc/postfix/sasl_passwd", "[smtp.example]:587 alice:PLANTEDSASL\n", 0o600, 0, 0).
+		AddFile("/etc/postfix/networks", "!PLANTEDNETWORK ${PLANTEDMACRO?x}\nPLANTEDTABLE:PLANTEDNAME\n0.0.0.0/0\n", 0o644, 0, 0).
 		AddFile("/etc/bind/named.conf", "key \"rndc-key\" { algorithm hmac-sha256; secret \"PLANTEDBINDKEY\"; };\noptions { allow-transfer { none; }; version \"none\"; };\n", 0o640, 0, 0).
 		AddFile("/etc/rsyslog.conf", "*.* @@logs.example:6514\n$ActionSendStreamDriverAuthMode x509/name\n", 0o644, 0, 0).
 		AddFile("/etc/vsftpd.conf", "anonymous_enable=NO\nrsa_private_key_file=/etc/ssl/private/PLANTEDKEYPATH-is-not-a-secret.key\n", 0o600, 0, 0).
