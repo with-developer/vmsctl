@@ -362,8 +362,8 @@ func TestShellEnvRunPartsManyFiles(t *testing.T) {
 	if err != nil || f.Complete {
 		t.Fatalf("complete %v, %v; want incomplete", f.Complete, err)
 	}
-	if len(f.Skipped) > 2 {
-		t.Errorf("%d skip notes reported, want at most 2: %v", len(f.Skipped), f.Skipped)
+	if len(f.Skipped) > 3 { // one for the directory, and the bashrc files that a shell of root reads
+		t.Errorf("%d skip notes reported, want at most 3: %v", len(f.Skipped), f.Skipped)
 	}
 }
 

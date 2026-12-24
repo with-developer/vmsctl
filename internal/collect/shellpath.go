@@ -1,7 +1,6 @@
 package collect
 
 import (
-	"cmp"
 	"context"
 	"path"
 	"regexp"
@@ -22,11 +21,12 @@ import (
 
 // What stands for text that is not known. Startup files cannot hold these bytes: plainText replaces them.
 const (
-	unknownText = "\x00" // anything: the output of a command, or a variable that is not followed
-	systemDirs  = "\x01" // entries that are absolute directories
-	markText    = "\x02" // around the assignment that adds the entry it starts, and the one that adds what follows it
-	unsetText   = "\x03" // the whole text of a variable that is not set
-	sessionText = "\x04" // in "/\x04", a directory that only the session tells: the home of the user, or what a variable has that no file sets
+	unknownText = "\x00"                                              // anything: the output of a command, or a variable that is not followed
+	systemDirs  = "\x01"                                              // entries that are absolute directories
+	markText    = "\x02"                                              // around the assignment that adds the entry it starts, and the one that adds what follows it
+	unsetText   = "\x03"                                              // the whole text of a variable that is not set
+	lostText    = unknownText + ":" + unknownText + ":" + unknownText // several entries, of which one may be anything, whatever is before or after
+	sessionText = "\x04"                                              // in "/\x04", a directory that only the session tells: the home of the user, or what a variable has that no file sets
 )
 
 const (
@@ -81,10 +81,10 @@ var (
 	shellNameRe   = regexp.MustCompile(`^(?:[A-Za-z_]\w*|[0-9]|[-@*#?$!])`)
 	shellParamRe  = regexp.MustCompile(`(?s)^([A-Za-z_]\w*|[0-9]+|[-@*#?$!])(.*)$`)
 	positionalRe  = regexp.MustCompile(`^(?:[0-9]+|[#@])$`)
-	// The value of an assignment as written, up to what ends its word, and an expansion with a word of its own.
+	// The value of an assignment as written, up to what ends its word, and an expansion with a word of its own (or a message).
 	writtenValueRe   = regexp.MustCompile(`(?s)^(?:"(?:[^"\\]|\\.)*(?:"|\\?$)|'[^']*(?:'|$)|\\.|\\$|[^\s;&|)"'\\])*`)
-	writtenDefaultRe = regexp.MustCompile(`(?s)^\$\{\w+:?([-=+])(.*)\}$`)
-	shellAllArgsRe   = regexp.MustCompile(`^"?\$(?:[@*]|\{[@*]\})"?$`)
+	writtenDefaultRe = regexp.MustCompile(`(?s)^\$\{\w+:?([-=+?])(.*)\}$`)
+	shellAllArgsRe   = regexp.MustCompile(`^(?:"\$(?:@|\{@\})"|\$(?:[@*]|\{[@*]\}))$`)
 	variableNameRe   = regexp.MustCompile(`\$\{?([A-Za-z_]\w*|[0-9])`)
 	userIDRe         = regexp.MustCompile("^(?:\\$\\(|`)\\s*(?:(?:/usr)?/bin/)?id (?:-u|-ru|-u -r|-r -u|--user)\\s*(?:2>\\s*/dev/null)?\\s*[)`]$")
 	pathWordRe       = regexp.MustCompile(`\$(?:PATH\b|\{PATH\})`)
@@ -97,6 +97,7 @@ var (
 	stockShellRe = regexp.MustCompile(`^(/[\w./-]+/init/)\$(?:my_)?shell$`)
 	// What bash-completion keeps in an array: the files of this directory, and one of the user.
 	stockCompletion  = `"$_comp_init_startup_config"`
+	stockListing     = `$(LC_ALL=C command ls "$BASH_COMPLETION_COMPAT_DIR")`                                 // version 2.1, of CentOS 7: the names in the directory
 	stockUnset       = []string{"XDG_CONFIG_HOME", "BASH_COMPLETION_COMPAT_DIR", "BASH_COMPLETION_USER_FILE"} // read by bash-completion: no tool is known to print them
 	completionConfig = []string{"/etc/bash_completion.d/*", "/root/.bash_completion"}
 )
@@ -130,7 +131,10 @@ func dotWritten(before, text string, left *int) bool {
 		}
 		before += text[:i]
 		m, rest := writtenDefaultRe.FindStringSubmatch(text[i:i+n]), text[i+n:]
-		if m != nil && dotWritten(before, m[2]+rest, left) {
+		if m == nil && strings.Contains(text[i:i+n], ":") { // entries of its own: ${PATH/#/.:}
+			return true
+		}
+		if m != nil && m[1] != "?" && dotWritten(before, m[2]+rest, left) {
 			return true
 		}
 		if m == nil || m[1] != "+" {
@@ -171,16 +175,14 @@ func (s *shellScanner) followPath(login string) {
 			w.check(st)
 		}
 		w.check(w.file("/etc/profile", st))
-		if login != "" {
-			w.root = true
-			for _, name := range []string{"UID", "EUID"} {
-				st = w.store(st, name, shellTexts{"0"})
-			}
-			w.ended = nil
-			st = w.file(login, w.file("/etc/profile", st))
-			w.check(st)
-			w.inner(st)
+		w.root = true
+		for _, name := range []string{"UID", "EUID"} {
+			st = w.store(st, name, shellTexts{"0"})
 		}
+		w.ended = nil
+		st = w.file(login, w.file("/etc/profile", st))
+		w.check(st)
+		w.inner(w.join(st, w.ended))
 		if w.gaveUp {
 			s.unread("PATH", w.at)
 		}
@@ -247,9 +249,12 @@ func (w *pathWalk) check(st *shellState) {
 		in, before map[int]bool // the texts that have it, and those that have it before another entry
 	}
 	var entries []found
+	lost, unread := false, false
 	texts := w.lookup(st, "PATH")
 	for t, text := range texts {
+		w.spend(len(text))
 		list := strings.Split(text, ":")
+		repeats := nothingNew(list)
 		for k, e := range list {
 			added, after, rest := splitMark(e)
 			kind := entryKind(rest)
@@ -261,10 +266,13 @@ func (w *pathWalk) check(st *shellState) {
 				by = w.writes[added]
 			}
 			if kind == unknownText {
-				w.scanner.unread("PATH", cmp.Or(by.Source, w.at))
+				if lost = lost || by.Source == ""; by.Source != "" {
+					w.scanner.unread("PATH", by.Source)
+					unread = true
+				}
 				continue
 			}
-			entry := ShellPathEntry{Entry: strings.TrimPrefix(kind, "empty"), Value: by.Value, Source: by.Source, Last: k == len(list)-1 || w.noLogin && nothingNew(list, k)}
+			entry := ShellPathEntry{Entry: strings.TrimPrefix(kind, "empty"), Value: by.Value, Source: by.Source, Last: k == len(list)-1 || w.noLogin && repeats[k]}
 			if after >= 0 && after != added {
 				entry.FollowedBy = w.writes[after].Source
 			}
@@ -283,6 +291,9 @@ func (w *pathWalk) check(st *shellState) {
 			}
 		}
 	}
+	if lost && !unread {
+		w.scanner.unread("PATH", w.at)
+	}
 	list := &w.scanner.env.PathCurrentDir
 	for _, f := range entries {
 		f.Conditional = len(f.in) < len(texts) || !f.Last && len(f.before) < len(texts)
@@ -296,18 +307,31 @@ func (w *pathWalk) check(st *shellState) {
 	}
 }
 
-// nothingNew reports whether the entries after list[k] are the current directory
+// nothingNew reports for each entry whether those after it are the current directory
 // too, or are before it as well: a shell in a shell adds what is there already.
-func nothingNew(list []string, k int) bool {
-	before := map[string]bool{}
-	for _, e := range list[:k] {
-		before[stripMarks(e)] = true
-	}
-	return !slices.ContainsFunc(list[k+1:], func(e string) bool {
+func nothingNew(list []string) []bool {
+	first := map[string]int{}
+	added := make([]int, len(list)) // each is new after the entries up to this one, -1 for never
+	for k, e := range list {
 		e = stripMarks(e)
-		kind := entryKind(e)
-		return kind != "empty" && kind != "." && (!before[e] || e == systemDirs)
-	})
+		if _, ok := first[e]; !ok {
+			first[e] = k
+		}
+		switch kind := entryKind(e); {
+		case kind == "empty" || kind == ".":
+			added[k] = -1
+		case e == systemDirs:
+			added[k] = len(list)
+		default:
+			added[k] = first[e]
+		}
+	}
+	out, latest := make([]bool, len(list)), -1
+	for k := len(list) - 1; k >= 0; k-- {
+		out[k] = latest < k
+		latest = max(latest, added[k])
+	}
+	return out
 }
 
 // entryKind tells what an entry of PATH is, without its mark: "" for an
@@ -395,7 +419,25 @@ func known(text string) (string, bool) {
 	return text, !strings.ContainsAny(text, unknownText+systemDirs+sessionText)
 }
 
-// coarser keeps of each text only what matters in a PATH: which entries are not absolute, and where.
+// isUnknown reports whether nothing is known of a text.
+func isUnknown(text string) bool {
+	text = stripMarks(text)
+	return text == unknownText || text == lostText
+}
+
+// changed is what is left of texts that something is done to that is not followed: they
+// may be the current directory then, unless nothing was known of them to begin with.
+func changed(texts shellTexts) shellTexts {
+	if slices.ContainsFunc(texts, func(text string) bool {
+		return !slices.Contains([]string{"", unsetText, unknownText, "/" + sessionText}, text)
+	}) {
+		return shellTexts{lostText}
+	}
+	return shellTexts{unknownText}
+}
+
+// coarser keeps of each text only what matters in a PATH: which entries are not absolute, and
+// where. An entry that a loop adds again and again is there up to three times.
 func coarser(texts shellTexts) shellTexts {
 	var out shellTexts
 	for _, text := range texts {
@@ -407,7 +449,9 @@ func coarser(texts shellTexts) shellTexts {
 						continue
 					}
 				}
-				list = append(list, e)
+				if n := len(list); n < 3 || list[n-1] != e || list[n-2] != e || list[n-3] != e {
+					list = append(list, e)
+				}
 			}
 			text = strings.Join(list, ":")
 		}
@@ -418,7 +462,7 @@ func coarser(texts shellTexts) shellTexts {
 	return out
 }
 
-// union returns the texts of both, as unknown when they are too many.
+// union returns the texts of both. When they are too many, the last ones are lost.
 func union(a, b shellTexts) shellTexts {
 	out := slices.Clip(a)
 	for _, text := range b {
@@ -427,33 +471,36 @@ func union(a, b shellTexts) shellTexts {
 		}
 	}
 	if len(out) > maxShellTexts {
-		if out = coarser(out); len(out) > maxShellTexts {
-			return shellTexts{unknownText}
-		}
+		out = cutTexts(coarser(out))
 	}
 	return out
 }
 
-// concat returns every text of a followed by every one of b.
+func cutTexts(texts shellTexts) shellTexts {
+	if len(texts) > maxShellTexts {
+		texts = append(slices.Clip(texts[:maxShellTexts-1]), lostText)
+	}
+	return texts
+}
+
+// concat returns every text of a followed by every one of b. When they are too many, the last ones are lost.
 func (w *pathWalk) concat(a, b shellTexts) shellTexts {
 	if len(a)*len(b) > maxShellTexts {
-		if a, b = coarser(a), coarser(b); len(a)*len(b) > maxShellTexts {
-			return shellTexts{unknownText}
-		}
+		a, b = coarser(a), coarser(b)
 	}
 	var out shellTexts
 	for _, x := range a {
 		for _, y := range b {
 			text := strings.TrimSuffix(x, unsetText) + strings.TrimSuffix(y, unsetText)
 			if w.spend(len(text)); len(text) > maxTextLen {
-				return shellTexts{unknownText}
+				text = lostText
 			}
 			if !slices.Contains(out, text) {
 				out = append(out, text)
 			}
 		}
 	}
-	return out
+	return cutTexts(out)
 }
 
 func (w *pathWalk) spend(n int) {
@@ -484,13 +531,13 @@ func (w *pathWalk) lookup(st *shellState, name string) shellTexts {
 	case name == "OSTYPE":
 		return shellTexts{"linux-gnu"}
 	case name == "BASH":
-		return shellTexts{"/bin/bash"}
+		return shellTexts{"/bin/bash", "/usr/bin/bash"} // how it was started
 	case name == "BASH_VERSION":
 		return shellTexts{"5" + unknownText}
 	case name == "#":
 		return shellTexts{"0"}
 	case name != "0" && positionalRe.MatchString(name) && slices.Contains(st.vars["#"], unknownText):
-		return shellTexts{unknownText}
+		return shellTexts{lostText}
 	case name != "0" && positionalRe.MatchString(name) || strings.IndexByte("(+!", (name + " ")[0]) >= 0:
 		return shellTexts{unsetText}
 	case slices.Contains(stockUnset, name):
@@ -819,9 +866,7 @@ func (w *pathWalk) loop(n *shellNode, st *shellState) *shellState {
 			break
 		}
 		if run == maxLoopRuns {
-			if slices.ContainsFunc(body, setsPathIn) {
-				next = w.setPath(next, shellTexts{unknownText}, "")
-			}
+			w.scanner.unread("PATH", w.at)
 			out = w.join(out, next)
 			break
 		}
@@ -864,14 +909,30 @@ func (w *pathWalk) fields(st **shellState, words []shellWord) (out []shellTexts,
 		if shellAllArgsRe.MatchString(word.raw) {
 			n, ok := known(w.lookup(*st, "#")[0])
 			count, err := strconv.Atoi(n)
-			if !ok || err != nil || len(w.lookup(*st, "#")) != 1 {
-				out, exact = append(out, shellTexts{unknownText}), false
+			ok = ok && err == nil && len(w.lookup(*st, "#")) == 1
+			var list []shellTexts
+			for k := 1; ok && k <= count; k++ {
+				texts := w.lookup(*st, strconv.Itoa(k))
+				if list = append(list, texts); word.raw[0] == '$' { // it is split again
+					ok = slices.Equal(w.lookup(*st, "IFS"), shellTexts{" \t\n"}) && !slices.ContainsFunc(texts, func(text string) bool {
+						return hasText(text) != holds || strings.ContainsAny(text, " \t\n*?[")
+					})
+				}
+			}
+			if !ok {
+				list, exact = []shellTexts{{lostText}}, false
+			}
+			out = append(out, list...)
+			continue
+		}
+		if word.raw == stockListing {
+			dir := w.lookup(*st, "BASH_COMPLETION_COMPAT_DIR")
+			if names, ok := w.glob(dir[0] + "/*"); ok && len(dir) == 1 {
+				for _, name := range names {
+					out = append(out, shellTexts{path.Base(name)})
+				}
 				continue
 			}
-			for k := 1; k <= count; k++ {
-				out = append(out, w.lookup(*st, strconv.Itoa(k)))
-			}
-			continue
 		}
 		texts := w.expand(st, word.raw, false)
 		written := !strings.ContainsAny(word.raw, "$`") // no name in it holds the value of a variable
@@ -894,11 +955,13 @@ func (w *pathWalk) fields(st **shellState, words []shellWord) (out []shellTexts,
 		for k, text := range texts { // the names of files that a pattern matches
 			if at := strings.IndexAny(text, "*?["); at >= 0 {
 				texts = slices.Clone(texts)
-				texts[k], exact = text[:at]+unknownText, false
+				if texts[k], exact = text[:at]+unknownText, false; strings.ContainsAny(text, ": \t\n") {
+					texts[k] = lostText
+				}
 			}
 		}
 		if hasBrace(word.raw) && strings.Contains(word.raw, ",") { // {a,b}
-			out, exact = append(out, shellTexts{unknownText}), false
+			out, exact = append(out, shellTexts{lostText}), false
 			continue
 		}
 		if !strings.Contains(word.raw, "$") {
@@ -919,14 +982,14 @@ func (w *pathWalk) fields(st **shellState, words []shellWord) (out []shellTexts,
 				out = append(out, shellTexts{entry})
 			}
 		case !slices.Equal(ifs, shellTexts{" \t\n"}) && strings.ContainsRune(strings.Join(texts, ""), ':'), len(texts) > 1 && strings.ContainsAny(strings.Join(texts, ""), " \t\n"):
-			out, exact = append(out, shellTexts{unknownText}), false
+			out, exact = append(out, shellTexts{lostText}), false
 		case len(texts) == 1 && ok:
 			for _, f := range strings.Fields(one) {
 				out = append(out, shellTexts{f})
 			}
 		default:
 			some := slices.DeleteFunc(slices.Clone(texts), func(text string) bool { return hasText(text) == fails }) // no text is no word
-			exact = exact && len(some) == len(texts) && !slices.Contains(some, unknownText)
+			exact = exact && len(some) == len(texts) && !slices.ContainsFunc(some, isUnknown)
 			out = append(out, some)
 		}
 	}
@@ -1017,7 +1080,7 @@ func (w *pathWalk) expand(st **shellState, raw string, quoted bool) shellTexts {
 		case strings.HasPrefix(rest, "$'") && !quoted:
 			n := skipANSIQuote(rest)
 			if text := strings.TrimSuffix(rest[2:n], "'"); strings.Contains(text, `\`) {
-				add(shellTexts{unknownText}, false)
+				add(shellTexts{lostText}, false)
 			} else {
 				literal.WriteString(text)
 			}
@@ -1065,12 +1128,12 @@ func (w *pathWalk) param(st **shellState, body string, quoted bool) shellTexts {
 	}
 	name, op := m[1], m[2]
 	if (name == "#" || name == "!") && op != "" { // a length, or another name
-		return shellTexts{unknownText}
+		return shellTexts{lostText}
 	}
 	var texts shellTexts
 	switch {
 	case name == "*" && !slices.Equal(w.lookup(*st, "IFS"), shellTexts{" \t\n"}): // what joins them
-		texts = shellTexts{unknownText}
+		texts = shellTexts{lostText}
 	case name == "@" || name == "*":
 		texts = shellTexts{""}
 		list, _ := w.fields(st, []shellWord{{raw: `"$@"`}})
@@ -1083,13 +1146,17 @@ func (w *pathWalk) param(st **shellState, body string, quoted bool) shellTexts {
 	default:
 		texts = w.lookup(*st, name)
 	}
+	if op != "" && op[0] == '[' { // one of an array
+		_, op, _ = strings.Cut(op, "]")
+		texts = changed(texts)
+	}
 	if op == "" {
 		return texts
 	}
 	colon := strings.HasPrefix(op, ":")
 	op = strings.TrimPrefix(op, ":")
 	if op == "" {
-		return shellTexts{unknownText}
+		return shellTexts{lostText}
 	}
 	kind, word := op[0], op[1:]
 	if len(texts) > 1 && (kind == '+' || kind == '-') && strings.Contains(word, name) {
@@ -1107,7 +1174,7 @@ func (w *pathWalk) param(st **shellState, body string, quoted bool) shellTexts {
 		switch {
 		case text == unsetText:
 			return holds
-		case stripMarks(text) == unknownText:
+		case isUnknown(text):
 			return unsure
 		case colon && stripMarks(text) == "":
 			return holds
@@ -1143,8 +1210,16 @@ func (w *pathWalk) param(st **shellState, body string, quoted bool) shellTexts {
 			*st = w.set(*st, name, out, "${"+name+"="+"}")
 		}
 		return out
+	case '%': // the start of an absolute directory is one too, or no text
+		if !colon && !slices.ContainsFunc(texts, func(text string) bool {
+			return text != unsetText && (strings.IndexByte("/"+unknownText, (text + "/")[0]) < 0 || strings.ContainsAny(text, ":"+systemDirs))
+		}) {
+			return shellTexts{unknownText}
+		}
+	case '/':
+		return shellTexts{lostText}
 	}
-	return shellTexts{unknownText}
+	return changed(texts)
 }
 
 // hasGlob reports whether a pattern as written has more than plain text.
@@ -1189,6 +1264,7 @@ var patternRe = regexp.MustCompile(`^(?:[\w/.:*?+=@%,-]|\[[!^]?[\w/.:~+=@%,-]+\]
 
 // matchPattern is match for those.
 func (w *pathWalk) matchPattern(raw string, subject shellTexts) truth {
+	w.spend(100 * len(raw))
 	parts := strings.NewReplacer("[!", "[^", "[^", "[^", "*", "(?s:.*)", "?", "(?s:.)", ".", `\.`, "+", `\+`).Replace(raw)
 	re, err := regexp.Compile("^(?:" + parts + ")$")
 	if err != nil || len(raw) > maxTestWords {
@@ -1293,7 +1369,7 @@ func (s *shellScope) set(name string) truth {
 	switch missing := slices.Contains(texts, unsetText); {
 	case missing && len(texts) == 1:
 		return fails
-	case missing || slices.Contains(texts, unknownText):
+	case missing || slices.ContainsFunc(texts, isUnknown):
 		return unsure
 	}
 	return holds
@@ -1303,7 +1379,7 @@ func hasText(text string) truth {
 	switch text = stripMarks(text); {
 	case text == "" || text == unsetText:
 		return fails
-	case strings.Trim(text, unknownText) == "":
+	case strings.Trim(text, unknownText) == "", text == lostText:
 		return unsure
 	}
 	return holds
@@ -1603,7 +1679,7 @@ func (w *pathWalk) assign(st *shellState, word shellWord) *shellState {
 	}
 	switch {
 	case m[2] != "" || strings.HasPrefix(m[4], "("): // an array
-		texts = shellTexts{unknownText}
+		texts = shellTexts{lostText}
 	case m[3] != "":
 		texts = w.concat(w.lookup(st, m[1]), texts)
 	}
@@ -1674,7 +1750,7 @@ func (w *pathWalk) declare(name string, args []shellWord, st *shellState) *shell
 		}
 		switch {
 		case m != nil && array:
-			st = w.set(st, variable, shellTexts{unknownText}, "")
+			st = w.set(st, variable, shellTexts{lostText}, "")
 		case m != nil:
 			st = w.assign(st, word)
 		}
@@ -1768,7 +1844,7 @@ func (w *pathWalk) positional(st *shellState, args []shellTexts, exact bool) *sh
 		every = union(every, texts)
 	}
 	if slices.ContainsFunc(every, func(text string) bool { return strings.ContainsAny(text, unknownText+systemDirs) }) {
-		every = shellTexts{unknownText}
+		every = changed(every)
 	}
 	for k, texts := range args {
 		if !exact {
@@ -2005,6 +2081,10 @@ var readArgsRe = regexp.MustCompile(`^-\w*[dinNptuOCc]$`)
 // fill runs a command that sets the variables it names to what is not known here.
 func (w *pathWalk) fill(command string, args []shellWord, st *shellState) *shellState {
 	var names []string
+	value := lostText
+	if command == "let" || command == "((" {
+		value = unknownText // a number
+	}
 	add := func(word shellWord) {
 		var more []string
 		more, st = w.names(word, st)
@@ -2034,7 +2114,7 @@ func (w *pathWalk) fill(command string, args []shellWord, st *shellState) *shell
 	for _, name := range names {
 		name, _, _ = strings.Cut(name, "[")
 		if name != "" && identifierRe.FindString(name) == name {
-			st = w.set(st, name, shellTexts{unknownText}, "")
+			st = w.set(st, name, shellTexts{value}, "")
 		}
 	}
 	return st

@@ -149,10 +149,82 @@ func TestShellEnvPathAsWritten(t *testing.T) {
 		{"with a quote before it", `PATH="/opt/a":.:$PATH ls`, "ERROR"},
 		{"a word for a variable that is not set", "f() { PATH=${X:-.}:$PATH; }", "ERROR"},
 		{"added in a function", "f() { PATH+=:.:/x; }", "ERROR"},
+		{"many variables", "PATH=$PATH:$M2:$ANT:$GRADLE:$SCALA:${JAVA_HOME:+$JAVA_HOME/bin:}/opt/x/bin", "FAIL (conditional)"},
+		{"many variables before it", "PATH=$M2:$ANT:$GRADLE:$SCALA:$JAVA_HOME/bin:$PATH", "FAIL (conditional)"},
+		{"many variables after a dot", "D=.; PATH=$D:$PATH:$M2:$ANT:$GRADLE:$SCALA:$JAVA_HOME/bin", "FAIL (conditional)"},
+		{"many variables that may be missing", "PATH=${A:+$A:}${B:+$B:}${C:+$C:}${D:+$D:}${E:+$E:}${F:+$F:}$PATH", "PASS"},
+		{"a value that is too long", "D=.:/" + strings.Repeat("a", maxTextLen) + "\nPATH=$D/bin:$PATH", "ERROR"},
+		{"one of an array", "A=(/a .)\nPATH=${A[1]}/bin:$PATH", "ERROR"},
+		{"a word for one of an array", "PATH=${arr[0]:-.:/opt}/bin:$PATH", "FAIL (conditional)"},
+		{"a word for one of an array, in a function", "f() { PATH=${arr[0]:-.:/opt}/bin:$PATH; }", "ERROR"},
+		{"put before PATH", `PATH="${PATH/#/.:}/x:/opt/x/bin"`, "ERROR"},
+		{"put into a variable", `X=/opt/a; PATH=${X/\/opt/.:}/bin:$PATH`, "ERROR"},
+		{"cut from a variable", "X=.; PATH=${X%:}/bin:$PATH", "ERROR"},
+		{"cut from a variable, without a colon", "X=./a; PATH=${X%/*}/bin:$PATH", "ERROR"},
+		{"cut from the start of a variable", "X=/opt/./b; PATH=${X#/opt/}/bin:$PATH", "ERROR"},
+		{"the directory of a directory", "X=/opt/a; PATH=${X%/*}/bin:$PATH", "PASS"},
+		{"the output of a command with a colon", `PATH="$(echo /a:.)/bin:$PATH"`, "ERROR"},
+		{"what printf sets", "printf -v D '%s' .:/a\nPATH=$D/bin:$PATH", "ERROR"},
+		{"braces", "for d in {.,/opt}; do PATH=$d/bin:$PATH; done", "ERROR"},
+		{"arguments that are split again", "set -- '/a .'\nfor d in $*; do PATH=$d:$PATH; done", "ERROR"},
+		{"arguments joined into one", "set -- /a .\nfor d in \"$*\"; do PATH=$d:$PATH; done", "PASS"},
+		{"how bash was started", `D=.; [ "$BASH" = /bin/bash ] || PATH=$D:$PATH`, "FAIL (conditional)"},
+		{"a shell that is not sh", `D=.; [ "$BASH" != /bin/sh ] || PATH=$D:$PATH`, "PASS"},
 		{"more words than are followed", "f() { PATH=" + strings.Repeat("${X:-/a}", 70) + "; }", "ERROR"},
 	} {
 		if f, env := profileFacts(t, tt.file); pathVerdict(f) != tt.want {
 			t.Errorf("%s: %s, want %s: %+v %v", tt.name, pathVerdict(f), tt.want, env.PathCurrentDir, f.Skipped)
+		}
+	}
+}
+
+// The note for what is not known names the assignment that made it so.
+func TestShellEnvPathNoteOfUnknown(t *testing.T) {
+	for _, file := range []string{"X=1\nwhile read -r p; do PATH=\"$PATH:$p\"; done < /etc/paths\nunset X", "X=1\nfor p in $(list); do PATH=$p:$PATH; done\nunset X"} {
+		f, _ := profileFacts(t, file)
+		if want := []string{"/etc/profile.d/a.sh:2" + unreadNote("PATH")}; !slices.Equal(f.Skipped, want) {
+			t.Errorf("%q: %q, want %q", file, f.Skipped, want)
+		}
+	}
+}
+
+// root's .bashrc is read by the shells in a login shell, whether or not there is a file for that one.
+func TestShellEnvPathOfBashrcAlone(t *testing.T) {
+	m := hostfs.NewMemFS().AddFile("/etc/profile", "umask 022\n", 0o644, 0, 0).AddFile("/root/.bashrc", "D=.\nPATH=$D:$PATH\n", 0o644, 0, 0)
+	if f, err := collect(t, shellEnvCollector{}, m); err != nil || pathVerdict(f) != "FAIL" {
+		t.Errorf("%s, %v, %v", pathVerdict(f), f.Skipped, err)
+	}
+}
+
+// What /usr/share/bash-completion/bash_completion of CentOS 7 (bash-completion-2.1-8.el7) does with other files.
+func TestShellEnvPathOfOldCompletion(t *testing.T) {
+	const completion = `: ${BASH_COMPLETION_COMPAT_DIR:=/etc/bash_completion.d}
+readonly BASH_COMPLETION_COMPAT_DIR
+_blacklist_glob='@()'
+_backup_glob='@(#*#|*@(~|.@(bak|orig|rej|swp|dpkg*|rpm@(orig|new|save))))'
+# source compat completion directory definitions
+if [[ -d $BASH_COMPLETION_COMPAT_DIR && -r $BASH_COMPLETION_COMPAT_DIR && \
+    -x $BASH_COMPLETION_COMPAT_DIR ]]; then
+    for i in $(LC_ALL=C command ls "$BASH_COMPLETION_COMPAT_DIR"); do
+        i=$BASH_COMPLETION_COMPAT_DIR/$i
+        [[ ${i##*/} != @($_backup_glob|Makefile*|$_blacklist_glob) \
+            && -f $i && -r $i ]] && . "$i"
+    done
+fi
+unset i _blacklist_glob
+`
+	m := hostfs.NewMemFS().AddFile("/etc/profile", "DIR=/usr/share/bash-completion\n. $DIR/bash_completion\n", 0o644, 0, 0).
+		AddFile("/usr/share/bash-completion/bash_completion", completion, 0o644, 0, 0)
+	for _, tt := range []struct{ file, want string }{
+		{"", "PASS"}, // no directory
+		{"# bash completion for yum-utils\n_yu_repo() { :; }\n", "PASS"},
+		{"D=.\nPATH=$D:$PATH\n", "FAIL (conditional)"},
+	} {
+		if tt.file != "" {
+			m.AddFile("/etc/bash_completion.d/yum-utils.bash", tt.file, 0o644, 0, 0)
+		}
+		if f, err := collect(t, shellEnvCollector{}, m); err != nil || pathVerdict(f) != tt.want {
+			t.Errorf("%q: %s, want %s; %v, %v", tt.file, pathVerdict(f), tt.want, f.Skipped, err)
 		}
 	}
 }
@@ -230,7 +302,7 @@ func TestShellEnvPathCurrentDir(t *testing.T) {
 		{"a list that is not known, and it", []string{"for d in $(app dirs); do NEW=.; done\nPATH=$NEW:$PATH"}, "FAIL (conditional)"},
 		{"what is cut at a text", []string{"X=/opt/a.:/b\nPATH=${X%%:*}:$PATH"}, "ERROR"},
 		{"a pattern with a set", []string{"D=.; X=/opt/a\ncase $X in *[!/]/) PATH=$D:$PATH;; /[a-z]*) ;; *) PATH=$D:$PATH;; esac"}, "PASS"},
-		{"for another system", []string{"X=no\n" + `if [ -n "${BASH_VERSION:-}" ] || [ -n "${ZSH_VERSION:-}" ]; then case $OSTYPE in darwin*) X=yes;; esac; else X=$(uname); fi; [ "$X" = yes ] && PATH=${PATH//a:/}`}, "PASS"},
+		{"for another system", []string{"X=no\n" + `if [ -n "${BASH_VERSION:-}" ] || [ -n "${ZSH_VERSION:-}" ]; then case $OSTYPE in darwin*) X=yes;; esac; else X=$(uname); fi; [ "$X" = yes ] && PATH=${PATH//a:/}`}, "ERROR"}, // it does not run, but has a ":" as it is written
 		{"a version of bash", []string{`[ "$BASH_VERSION" = 5 ] && PATH=.:$PATH`}, "FAIL (conditional)"},
 		{"a loop over what set makes the arguments", []string{"set /opt/a . /opt/b\nfor d; do PATH=$PATH:$d; done"}, "FAIL"},
 		{"options of set", []string{"set -o noglob -f\nfor d; do PATH=$PATH:$d; done\nset -f -- .\nPATH=$PATH:$1"}, "PASS"},
@@ -251,7 +323,7 @@ func TestShellEnvPathCurrentDir(t *testing.T) {
 		{"not in an interactive shell", []string{"case $- in *i*) ;; *) PATH=.:$PATH;; esac\n[ \"$PS1\" ] || PATH=.:$PATH"}, "ERROR"},
 		{"unless it is there", []string{`[[ ":$PATH:" == *:.:* ]] || PATH=.:$PATH`}, "FAIL"},
 		{"after a return", []string{"return\nPATH=.:$PATH"}, "ERROR"},
-		{"a return of some sessions", []string{"[ $UID = 0 ] || return\nPATH=.:$PATH"}, "FAIL (conditional)"},
+		{"a return of some sessions", []string{"[ $UID = 0 ] || return\nPATH=.:$PATH"}, "FAIL"}, // of all sessions of root
 		{"a case that goes on", []string{"X=a\ncase $X in a) D=. ;;& a*) PATH=$D:$PATH ;; esac"}, "FAIL"},
 		{"for the program that replaces the shell", []string{"PATH=.:$PATH exec bash"}, "FAIL"},
 		{"for a program that has only redirections", []string{"PATH=.:$PATH exec 3>&1"}, "ERROR"},
@@ -454,6 +526,9 @@ func TestShellEnvPathIsBounded(t *testing.T) {
 	const n = 16_000
 	for name, profile := range map[string]string{
 		"defaults in defaults": "PATH=" + strings.Repeat("${a:-", n) + strings.Repeat("}", n) + ":$PATH\n",
+		"empty entries":        "PATH=" + strings.Repeat(":", 2*n) + "\n",
+		"entries":              "PATH=" + strings.Repeat(".:a:", n/2-100) + "\nPATH=$PATH:/x\n",
+		"patterns":             "x=a; case $x in\n" + strings.Repeat("[b]"+strings.Repeat("?", 200)+") ;;\n", n) + "esac\nPATH=$(x)\n",
 		"values in values":     strings.Repeat("PATH=/", 10*n) + "\n",
 		"negations":            "[ " + strings.Repeat("! ", 5*n) + "-n $x ] && PATH=$x:$PATH; PATH=$(x)\n",
 		"parentheses":          "[[ " + strings.Repeat("( ", 3*n) + "-n $x" + strings.Repeat(" )", 3*n) + " ]] || PATH=$(x)\n",
@@ -499,7 +574,7 @@ func TestShellEnvPathOfSourcedFiles(t *testing.T) {
 		{"escaped", `\. /opt/my/b.sh`, "FAIL"},
 		{"builtin", `builtin . /opt/my/b.sh`, "FAIL"},
 		{"a directory in a variable", "DIR=/opt/my\n. $DIR/b.sh", "FAIL"},
-		{"an argument", `load() { [ -r "$1" ] && . "$1"; }` + "\nload /opt/my/b.sh", "FAIL (conditional)"},
+		{"an argument", `load() { [ -r "$1" ] && . "$1"; }` + "\nload /opt/my/b.sh", "FAIL"},
 		{"names of a list", "for m in a b; do . /opt/my/$m.sh; done", "FAIL"},
 		{"names of a pattern", `for f in /opt/my/*.sh; do . "$f"; done`, "FAIL"},
 		{"a pattern", ". /opt/my/b*", "FAIL"},
