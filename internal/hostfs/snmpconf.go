@@ -85,12 +85,14 @@ var (
 	snmpPersistentDirs = []string{"/var/lib/snmp", "/var/lib/net-snmp", "/var/net-snmp"}
 )
 
-// snmpOwnFiles are the agent's own configuration files. They hold community
-// strings and SNMPv3 passphrases, so they are on the denylist, and only this
-// parser reads them.
-var snmpOwnFiles = []string{
-	"/etc/snmp/*.conf", "/etc/snmp/*/*.conf", "/usr/share/snmp/*.conf",
-	"/usr/lib/snmp/*.conf", "/usr/lib64/snmp/*.conf", "/usr/lib/*/snmp/*.conf",
+// snmpFiles are the configuration files of net-snmp, and the copies that a
+// package or an editor leaves next to them (snmpd.conf.rpmsave). They hold
+// community strings and SNMPv3 passphrases, so they are on the denylist, and only
+// this parser reads them. Those in home directories are too (snmpFile).
+var snmpFiles = []string{
+	"/etc/snmp/*.conf*", "/etc/snmp/*/*.conf*", "/usr/share/snmp/*.conf*",
+	"/usr/lib/snmp/*.conf*", "/usr/lib64/snmp/*.conf*", "/usr/lib/*/snmp/*.conf*",
+	"/usr/local/etc/snmp/*.conf*", "/usr/local/share/snmp/*.conf*", "/usr/local/lib/snmp/*.conf*",
 	"/var/lib/net-snmp/*", "/var/lib/snmp/*", "/var/net-snmp/*",
 }
 
@@ -116,7 +118,7 @@ func ReadSNMPConfig(fsys FS, agent SNMPAgent) (*SNMPConfig, error) {
 		return nil, &fs.PathError{Op: "read", Path: "/etc/snmp/snmpd.conf", Err: errors.ErrUnsupported}
 	}
 	p := &snmpParser{
-		fsys: fsys, read: sr.readSensitive, name: cmp.Or(agent.Name, "snmpd"), seen: map[string]bool{},
+		fsys: fsys, read: sr.readSNMP, name: cmp.Or(agent.Name, "snmpd"), seen: map[string]bool{},
 		cfg: &SNMPConfig{Communities: []SNMPCommunity{}, Listen: []string{}},
 	}
 	p.dirs = agent.ConfDirs
@@ -264,13 +266,9 @@ func (p *snmpParser) file(name, section string, depth int) error {
 		return nil
 	}
 	p.seen[key] = true
-	// Only the agent's own files are read past the denylist: a path a configuration names
-	// is read as any other file is, so it cannot be used to reach a secret elsewhere.
-	read := p.read
-	if !snmpOwnFile(name) {
-		read = p.fsys.ReadFile
-	}
-	data, err := read(name)
+	// Only the files of net-snmp are read past the denylist: neither a path that a
+	// configuration names nor a link can be used to reach a secret elsewhere.
+	data, err := p.read(name)
 	if err != nil {
 		return err
 	}
@@ -583,9 +581,15 @@ func snmpLoopback(addr string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// snmpOwnFile reports whether name, a clean path, is one of snmpOwnFiles.
-func snmpOwnFile(name string) bool {
-	return slices.ContainsFunc(snmpOwnFiles, func(pattern string) bool {
+// snmpFile reports whether name, a clean path, is one of snmpFiles, or such a file
+// in a home directory, wherever that is: programs of net-snmp keep the communities
+// and passphrases of their user in ~/.snmp (snmp_config(5)).
+func snmpFile(name string) bool {
+	dir, base := path.Split(name)
+	if ok, _ := path.Match("*.conf*", base); ok && strings.Contains(dir, "/.snmp/") {
+		return true
+	}
+	return slices.ContainsFunc(snmpFiles, func(pattern string) bool {
 		ok, _ := path.Match(pattern, name)
 		return ok
 	})
