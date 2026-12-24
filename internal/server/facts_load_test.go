@@ -60,7 +60,7 @@ func TestLoadScanFacts(t *testing.T) {
 	}
 	tables := time.Since(begin)
 	begin = time.Now()
-	if err := store.fillFacts(ctx, func(int) {}); err != nil {
+	if err := store.fillFacts(ctx, func(int) {}, noPanic(t)); err != nil {
 		t.Fatal(err)
 	}
 	filled := time.Since(begin)

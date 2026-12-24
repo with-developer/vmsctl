@@ -1689,6 +1689,21 @@ func TestWaiverEventsHoldNothingElseBack(t *testing.T) {
 	if want := []string{"waiver-created-" + first.CreatedAt + "-1", "waiver-created-" + batch[0].CreatedAt + "-2", "waiver-revoked-" + batch[0].CreatedAt + "-2", "waiver-expired-" + first.Expires + "-1"}; !slices.Equal(got, want) {
 		t.Errorf("sent %v, want %v", got, want)
 	}
+	// Nor does a panic about a waiver.
+	got = nil
+	n.StaleAfter = time.Hour
+	n.Hook.Client = &http.Client{Transport: panicTransport{func(body string) bool { return strings.Contains(body, `"event":"waiver"`) }}}
+	f.waive(t, "db-01", "U-07", f.until(30))
+	if code, out := post(t, f.srv, token(t, f.store, ScopeIngest, ""), hostDoc(t, "web-09", "first-web-09", 0)); code != http.StatusCreated {
+		t.Fatalf("%d %v", code, out)
+	}
+	f.clock = f.clock.Add(2 * time.Hour)
+	if err := n.Tick(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || !strings.HasPrefix(got[0], "stale-") {
+		t.Errorf("sent %v, want only the host that went silent", got)
+	}
 }
 
 // The end of a waiver that covered nothing any more opens nothing: the control read FAIL since the revision changed.

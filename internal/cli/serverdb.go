@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/with-developer/vmsctl/internal/panics"
 	"github.com/with-developer/vmsctl/internal/server"
 )
 
@@ -108,6 +109,8 @@ func openStore(ctx context.Context, stderr io.Writer, path string, mode dbOpen) 
 	}
 	store, err := open(path, server.WithContext(ctx), server.OnReadingResults(func(n int) {
 		fmt.Fprintf(stderr, "vmsctl: upgrading %s: reading its %d stored results, which can take minutes when there are many (if it is stopped, the next start goes on from there)\n", printable(absPath(path)), n)
+	}), server.OnPanickedResults(func(n int, at string) {
+		fmt.Fprintf(stderr, "vmsctl: reading %d of them panicked: %s. They are kept as they were: waivers kept by the server do not apply to them until a start that can read them\n", n, panics.Bug(at))
 	}))
 	if err != nil {
 		return nil, err

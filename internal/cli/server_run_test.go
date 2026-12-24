@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"database/sql/driver"
+	"io"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -150,6 +152,138 @@ func TestServerRunEndsItsBackgroundWorkWhenServeFails(t *testing.T) {
 		}
 	case <-time.After(30 * time.Second):
 		t.Fatal("server run hung after the server failed to start")
+	}
+	checkNoBackgroundWork(t)
+}
+
+// panicWriter panics, with what it was to write, on the first write that holds mark: a panic in the middle of the background work that logs it.
+// With a database, the panic is that of its driver.
+type panicWriter struct {
+	mark string
+	db   *sql.DB
+	done bool // the panic happened: its log line comes after it
+	mu   sync.Mutex
+	buf  bytes.Buffer
+	seen chan struct{} // closed when the line after the panic is there
+}
+
+func (w *panicWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	switch {
+	case !w.done && strings.Contains(string(p), w.mark):
+		w.done = true
+		if w.db != nil {
+			_ = w.db.QueryRow("SELECT 1")
+		}
+		panic("s3cret " + string(p))
+	case w.done && strings.Contains(string(p), "panicked"):
+		defer close(w.seen)
+	}
+	return w.buf.Write(p)
+}
+
+// panicDriver is a database whose driver panics in every query.
+type panicDriver struct{}
+
+func (panicDriver) Connect(context.Context) (driver.Conn, error) { return panicDriver{}, nil }
+func (panicDriver) Driver() driver.Driver                        { return nil }
+func (panicDriver) Prepare(string) (driver.Stmt, error)          { panic("s3cret") }
+func (panicDriver) Begin() (driver.Tx, error)                    { panic("s3cret") }
+func (panicDriver) Close() error                                 { return nil }
+
+func (w *panicWriter) String() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.buf.String()
+}
+
+// A panic in any of the background work of "server run" is logged with its place, and the server goes on until it is stopped.
+func TestServerRunGoesOnAfterAPanicInItsBackgroundWork(t *testing.T) {
+	for _, tc := range []struct {
+		work, mark string
+		args       []string
+		sql        string
+	}{
+		{"prune", "pruned old scans", []string{"--retention", "1h"},
+			`INSERT INTO scans (id, host_row, received_at, scan_id, started_at, schema_version, tool_version, digest, doc) VALUES (2, 1, '2026-10-01T00:00:00Z', 'scan-2', '2026-10-01T00:00:00Z', 1, '0.50.0', 'sha256:01', x'00')`},
+		{"webhook", "msg=webhook", []string{"--retention", "0", "--webhook-url", "http://127.0.0.1:9/hook"},
+			`INSERT INTO notify_state (name, value) VALUES ('scan-cursor', 'not a cursor')`},
+		{"trend", "reading the scans of the trend", []string{"--retention", "0"}, `ALTER TABLE scans RENAME COLUMN received_at TO gone`},
+	} {
+		t.Run(tc.work, func(t *testing.T) {
+			db := filepath.Join(t.TempDir(), "server.db")
+			schemaDB(t, db, latestSchema(t))
+			raw, err := sql.Open("sqlite", "file:"+db)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := raw.Exec(tc.sql); err != nil {
+				t.Fatal(err)
+			}
+			if err := raw.Close(); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
+			stderr := &panicWriter{mark: tc.mark, seen: make(chan struct{})}
+			done := make(chan int, 1)
+			go func() {
+				done <- Execute(ctx, append([]string{"server", "--db", db, "run", "--listen", "127.0.0.1:0", "--plain-http"}, tc.args...), io.Discard, stderr)
+			}()
+			select {
+			case <-stderr.seen:
+			case code := <-done:
+				t.Fatalf("server run ended (%d): %s", code, stderr.String())
+			}
+			select {
+			case code := <-done:
+				t.Errorf("server run ended after the panic (%d): %s", code, stderr.String())
+			case <-time.After(100 * time.Millisecond):
+			}
+			cancel()
+			select {
+			case code := <-done:
+				if code != ExitOK && code != ExitInterrupted {
+					t.Errorf("exit code %d: %s", code, stderr.String())
+				}
+			case <-time.After(30 * time.Second):
+				t.Fatal("server run did not stop")
+			}
+			log := stderr.String()
+			if !strings.Contains(log, `level=ERROR msg="background work panicked: this is a bug of vmsctl, please report it" work=`+tc.work+` at="cli.(*panicWriter).Write server_run_test.go:`) ||
+				!strings.Contains(log, "server.Background.Run background.go:") {
+				t.Errorf("the log does not say where the panic was: %s", log)
+			}
+			if strings.Contains(log, "s3cret") {
+				t.Errorf("the log has what the panic said: %s", log)
+			}
+			checkNoBackgroundWork(t)
+		})
+	}
+}
+
+// A panic inside the database driver can take the only connection with it: the server says so and ends with an error, for a service manager to
+// start it again, rather than stay up without its database.
+func TestServerRunEndsWhenAPanicLosesTheDatabase(t *testing.T) {
+	db := filepath.Join(t.TempDir(), "server.db")
+	schemaDB(t, db, latestSchema(t))
+	raw, err := sql.Open("sqlite", "file:"+db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(`INSERT INTO notify_state (name, value) VALUES ('scan-cursor', 'not a cursor')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := raw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	stderr := &panicWriter{mark: "msg=webhook", db: sql.OpenDB(panicDriver{}), seen: make(chan struct{})}
+	code := Execute(ctx, []string{"server", "--db", db, "run", "--listen", "127.0.0.1:0", "--plain-http", "--retention", "0", "--webhook-url", "http://127.0.0.1:9/hook"}, io.Discard, stderr)
+	if log := stderr.String(); code != ExitError || !strings.Contains(log, "work=webhook") || !strings.Contains(log, "vmsctl: the connection to the database was lost in a panic") || strings.Contains(log, "s3cret") {
+		t.Errorf("%d %s", code, log)
 	}
 	checkNoBackgroundWork(t)
 }

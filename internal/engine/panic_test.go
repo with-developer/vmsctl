@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -20,6 +21,19 @@ import (
 const panicText = "s3cret-of-the-host"
 
 const panicReason = "the evaluation of x.boom panicked: this is a bug of vmsctl, please report it"
+
+// checkPanicText checks that text is want and, after it, where the panic was: functions of vmsctl with a file and a line, the innermost
+// first, which is one of this file or of the engine.
+func checkPanicText(t *testing.T, text, want, innermost string) {
+	t.Helper()
+	at, ok := strings.CutPrefix(text, want+" (at ")
+	if !ok || !regexp.MustCompile(`^((engine|hostfs)\.[\w.()*]+ \w+\.go:\d+(, |\)$))+$`).MatchString(at) || !strings.HasPrefix(at, innermost+" ") {
+		t.Errorf("%q, want %q and where the panic was, first %s", text, want, innermost)
+	}
+	if strings.Contains(text, panicText) {
+		t.Errorf("it has what the panic said: %q", text)
+	}
+}
 
 // panicVal is a value that code after CEL panics on.
 type panicVal struct{ ref.Val }
@@ -110,28 +124,30 @@ func TestPanicOfACheckIsItsError(t *testing.T) {
 		name    string
 		check   *Check
 		breakIt func(*compiledCheck)
+		at      string
 	}{
-		{"expect", &Check{Expect: "svc.present"}, func(cc *compiledCheck) { around(cc.expect) }},
-		{"expect, inside CEL", &Check{Expect: "svc.present"}, func(cc *compiledCheck) { inside(cc.expect) }},
-		{"applies", &Check{Applies: "svc.present", Expect: "svc.present"}, func(cc *compiledCheck) { around(cc.applies) }},
-		{"applies, inside CEL", &Check{Applies: "svc.present", Expect: "svc.present"}, func(cc *compiledCheck) { inside(cc.applies) }},
-		{"evidence of a pass", &Check{Expect: "svc.present"}, func(cc *compiledCheck) { after(cc.evidencePaths[0].prog) }},
-		{"evidence of a pass, inside CEL", &Check{Expect: "svc.present"}, func(cc *compiledCheck) { inside(cc.evidencePaths[0].prog) }},
-		{"setting", &Check{Setting: &SettingSpec{Fact: "svc.config.PASS_MAX_DAYS", In: []string{"75"}, Absent: "fail"}}, func(cc *compiledCheck) { around(cc.setting) }},
-		{"violations.over", violationsCheck(), func(cc *compiledCheck) { inside(cc.over) }},
-		{"violations.where", violationsCheck(), func(cc *compiledCheck) { inside(cc.where) }},
-		{"violations.key", violationsCheck(), func(cc *compiledCheck) { after(cc.key) }},
+		{"expect", &Check{Expect: "svc.present"}, func(cc *compiledCheck) { around(cc.expect) }, "engine.aroundCEL.ContextEval"},
+		{"expect, inside CEL", &Check{Expect: "svc.present"}, func(cc *compiledCheck) { inside(cc.expect) }, "engine.(*evalEnv).eval"},
+		{"applies", &Check{Applies: "svc.present", Expect: "svc.present"}, func(cc *compiledCheck) { around(cc.applies) }, "engine.aroundCEL.ContextEval"},
+		{"applies, inside CEL", &Check{Applies: "svc.present", Expect: "svc.present"}, func(cc *compiledCheck) { inside(cc.applies) }, "engine.(*evalEnv).eval"},
+		{"evidence of a pass", &Check{Expect: "svc.present"}, func(cc *compiledCheck) { after(cc.evidencePaths[0].prog) }, "engine.panicVal.Value"},
+		{"evidence of a pass, inside CEL", &Check{Expect: "svc.present"}, func(cc *compiledCheck) { inside(cc.evidencePaths[0].prog) }, "engine.(*evalEnv).eval"},
+		{"setting", &Check{Setting: &SettingSpec{Fact: "svc.config.PASS_MAX_DAYS", In: []string{"75"}, Absent: "fail"}}, func(cc *compiledCheck) { around(cc.setting) }, "engine.aroundCEL.ContextEval"},
+		{"violations.over", violationsCheck(), func(cc *compiledCheck) { inside(cc.over) }, "engine.(*evalEnv).eval"},
+		{"violations.where", violationsCheck(), func(cc *compiledCheck) { inside(cc.where) }, "engine.(*evalEnv).eval"},
+		{"violations.key", violationsCheck(), func(cc *compiledCheck) { after(cc.key) }, "engine.panicVal.Value"},
 		// The elements match, but the check is an ERROR all the same (ADR 0026).
-		{"violations.text, inside CEL", violationsCheck(), func(cc *compiledCheck) { inside(cc.text) }},
-		{"manual.show", manualShowing(), func(cc *compiledCheck) { after(cc.show) }},
-		{"manual.show, inside CEL", manualShowing(), func(cc *compiledCheck) { inside(cc.show) }},
+		{"violations.text, inside CEL", violationsCheck(), func(cc *compiledCheck) { inside(cc.text) }, "engine.(*evalEnv).eval"},
+		{"manual.show", manualShowing(), func(cc *compiledCheck) { after(cc.show) }, "engine.panicVal.Value"},
+		{"manual.show, inside CEL", manualShowing(), func(cc *compiledCheck) { inside(cc.show) }, "engine.(*evalEnv).eval"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			res := panicScan(t, panicEngine(t, tt.check, tt.breakIt), Options{})
 			got := checkOf(t, res, "x.boom")
-			if got.Status != StatusError || got.Reason != panicReason || got.ReasonKo != "" || len(got.Evidence) != 0 || got.EvidenceDigest != "" {
-				t.Errorf("x.boom: %+v, want ERROR with only the reason %q", got, panicReason)
+			checkPanicText(t, got.Reason, panicReason, tt.at)
+			if got.Status != StatusError || got.ReasonKo != "" || len(got.Evidence) != 0 || got.EvidenceDigest != "" {
+				t.Errorf("x.boom: %+v, want ERROR with only a reason", got)
 			}
 			want := map[string]Status{"x.a": StatusPass, "x.boom": StatusError, "x.z": StatusFail,
 				"C-01": StatusPass, "C-02": StatusError, "C-03": StatusFail, "C-04": StatusError}
@@ -227,9 +243,7 @@ func TestPanicFailsARuleTest(t *testing.T) {
 		t.Fatalf("failures %+v, want both tests", failures)
 	}
 	for _, f := range failures {
-		if f.Detail != panicReason {
-			t.Errorf("%s: detail %q, want %q", f.Case, f.Detail, panicReason)
-		}
+		checkPanicText(t, f.Detail, panicReason, "engine.aroundCEL.ContextEval")
 	}
 }
 
@@ -277,9 +291,10 @@ func TestPanicInAWorkerOfTheFileCollector(t *testing.T) {
 // A rule test whose files make the file collector panic fails, even one that wants ERROR.
 func TestPanicOfTheFileCollectorFailsARuleTest(t *testing.T) {
 	c, err := observeTestFiles(context.Background(), []string{"/etc/demo.conf"}, panicEveryFS{demoHost()})
-	if c != nil || err == nil || err.Error() != panickedError(fileCollectorName).Error() {
-		t.Errorf("observeTestFiles = %v, %v, want only the error %q", c, err, panickedError(fileCollectorName))
+	if c != nil || err == nil {
+		t.Fatalf("observeTestFiles = %v, %v, want only an error", c, err)
 	}
+	checkPanicText(t, err.Error(), panickedError{collector: fileCollectorName}.Error(), "engine.panicEveryFS.Lstat")
 }
 
 // A panic is not a collector that ran out of time, also when the time is over.
@@ -287,9 +302,10 @@ func TestPanicAfterTheTimeIsAPanic(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	got := runCollector(ctx, &fakeCollector{name: "svc", access: AccessFilesystem, panics: true}, hostfs.NewTestHost(demoHost(), nil, false), time.Minute)
-	if got.err == nil || got.err.Error() != panickedError("svc").Error() {
-		t.Errorf("err = %v, want %v", got.err, panickedError("svc"))
+	if got.err == nil {
+		t.Fatal("no error")
 	}
+	checkPanicText(t, got.err.Error(), panickedError{collector: "svc"}.Error(), "engine.(*fakeCollector).Collect")
 }
 
 // More panics than the file collector has workers do not hold it until its time runs out.
@@ -300,9 +316,10 @@ func TestPanicInEveryWorkerOfTheFileCollector(t *testing.T) {
 	}
 	start := time.Now()
 	got := runCollector(context.Background(), &fileCollector{patterns: patterns}, hostfs.NewTestHost(panicEveryFS{demoHost()}, nil, false), time.Minute)
-	if got.err == nil || got.err.Error() != panickedError(fileCollectorName).Error() {
-		t.Errorf("err = %v, want %v", got.err, panickedError(fileCollectorName))
+	if got.err == nil {
+		t.Fatal("no error")
 	}
+	checkPanicText(t, got.err.Error(), panickedError{collector: fileCollectorName}.Error(), "engine.panicEveryFS.Lstat")
 	if d := time.Since(start); d > 10*time.Second {
 		t.Errorf("the collector took %s", d)
 	}

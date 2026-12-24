@@ -2,15 +2,18 @@ package server
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"database/sql"
 	"fmt"
 	"maps"
 	"runtime"
+	"slices"
 	"sync"
 
 	"github.com/with-developer/vmsctl/internal/engine"
 	"github.com/with-developer/vmsctl/internal/output"
+	"github.com/with-developer/vmsctl/internal/panics"
 )
 
 // scanFactsVersion is the migration that adds the facts of a scan. Whether a database has them is decided by it, not by its
@@ -187,8 +190,9 @@ const (
 	maxFillWorkers = 8
 )
 
-// fillFacts runs fillScanFacts, after telling reading how many results it is about to read, if there are any.
-func (s *Store) fillFacts(ctx context.Context, reading func(results int)) error {
+// fillFacts runs fillScanFacts, after telling reading how many results it is about to read, if there are any. It tells panicked of the results
+// whose reading panicked, if any, and is done all the same: they stay as they were.
+func (s *Store) fillFacts(ctx context.Context, reading func(results int), panicked func(results int, at string)) error {
 	always := context.WithoutCancel(ctx) // with nothing to read, opening the database does not depend on ctx
 	conn, err := s.db.Conn(always)
 	if err != nil {
@@ -200,23 +204,42 @@ func (s *Store) fillFacts(ctx context.Context, reading func(results int)) error 
 		return err
 	}
 	reading(n)
-	if err := fillScanFacts(ctx, conn, fillBatch); err != nil {
+	fill := &factsFill{conn: conn, batch: fillBatch}
+	if err := fillScanFacts(ctx, fill); err != nil {
 		if ctx.Err() != nil { // whatever the driver makes of it
 			err = ctx.Err()
 		}
 		return fmt.Errorf("reading the stored results for the upgrade: %w", err)
 	}
+	if fill.panicked > 0 {
+		panicked(fill.panicked, fill.at)
+	}
 	emptyWAL(ctx, conn)
 	return nil
+}
+
+// factsFill is one run of fillScanFacts.
+type factsFill struct {
+	conn  *sql.Conn
+	batch int
+	// factsOf, when not nil, replaces in tests the function of this name.
+	factsOf func(*engine.Result) *scanFacts
+
+	after    int64  // the last scan that was read
+	panicked int    // the scans whose reading panicked
+	at       string // where that of the first of them was (panics.Site)
 }
 
 // fillScanFacts reads the facts of the scans in scan_facts_todo from their documents: after the upgrade that added them,
 // those of every stored scan. Nearly all of its time is expanding and reading the documents, so that is spread over the
 // processors, and done outside the transactions: the write lock is held only for a moment, and another process that uses
 // the database gets it in between. Only a few documents are in memory at a time.
-func fillScanFacts(ctx context.Context, conn *sql.Conn, batch int) error {
+//
+// A scan whose reading panicked stays in scan_facts_todo, for the next start: nothing is guessed about it, and it does not keep the
+// server from starting. Taking its facts for unreadable instead would be for good, also with the release that fixes the bug.
+func fillScanFacts(ctx context.Context, f *factsFill) error {
 	for {
-		n, err := fillSomeFacts(ctx, conn, batch)
+		n, err := fillSomeFacts(ctx, f)
 		if err != nil || n == 0 {
 			return err
 		}
@@ -225,18 +248,20 @@ func fillScanFacts(ctx context.Context, conn *sql.Conn, batch int) error {
 
 // readScan is what fillSomeFacts read from the document of a scan.
 type readScan struct {
-	id    int64
-	facts *scanFacts // nil when the document cannot be read
-	packs string
+	id       int64
+	facts    *scanFacts // nil when the document cannot be read
+	packs    string
+	panicked bool
+	at       string
 }
 
-// fillSomeFacts stores the facts of at most batch scans of scan_facts_todo and returns how many it did.
-func fillSomeFacts(ctx context.Context, conn *sql.Conn, batch int) (int, error) {
-	scans, err := readSomeFacts(ctx, conn, batch)
+// fillSomeFacts stores the facts of the next scans of scan_facts_todo, at most a batch, and returns how many it read.
+func fillSomeFacts(ctx context.Context, f *factsFill) (int, error) {
+	scans, err := readSomeFacts(ctx, f)
 	if err != nil || len(scans) == 0 {
 		return 0, err
 	}
-	tx, err := conn.BeginTx(ctx, nil)
+	tx, err := f.conn.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
@@ -247,6 +272,9 @@ func fillSomeFacts(ctx context.Context, conn *sql.Conn, batch int) (int, error) 
 	}
 	defer w.close()
 	for _, sc := range scans {
+		if sc.panicked {
+			continue
+		}
 		if err := w.write(ctx, sc.id, sc.facts); err != nil {
 			return 0, err
 		}
@@ -258,12 +286,45 @@ func fillSomeFacts(ctx context.Context, conn *sql.Conn, batch int) (int, error) 
 			}
 		}
 	}
-	return len(scans), commit(ctx, tx)
+	if err := commit(ctx, tx); err != nil {
+		return 0, err
+	}
+	for _, sc := range scans {
+		if sc.panicked {
+			if f.panicked == 0 {
+				f.at = sc.at
+			}
+			f.panicked++
+		}
+	}
+	f.after = scans[len(scans)-1].id
+	return len(scans), nil
 }
 
-// readSomeFacts reads the documents of at most batch scans of scan_facts_todo.
-func readSomeFacts(ctx context.Context, conn *sql.Conn, batch int) ([]readScan, error) {
-	rs, err := conn.QueryContext(ctx, `SELECT s.id, s.doc FROM scan_facts_todo t JOIN scans s ON s.id = t.scan_row ORDER BY t.scan_row LIMIT ?`, batch)
+// readDoc reads the document of a scan. It runs in a goroutine, where a panic that nothing recovers from ends the process with what it
+// said on standard error, which can hold a value of a host.
+func (f *factsFill) readDoc(id int64, gz []byte) (sc readScan) {
+	defer func() {
+		if recover() != nil {
+			sc = readScan{id: id, panicked: true, at: panics.Site()}
+		}
+	}()
+	sc.id = id
+	of := factsOf
+	if f.factsOf != nil {
+		of = f.factsOf
+	}
+	if doc, err := expandDoc(gz, maxStoredDoc); err == nil {
+		if res, err := output.ReadResult(bytes.NewReader(doc)); err == nil {
+			sc.facts, sc.packs = of(res), packsJSON(res.Scan.Packs)
+		}
+	}
+	return sc
+}
+
+// readSomeFacts reads the documents of the next scans of scan_facts_todo, at most a batch, and gives them in the order of their IDs.
+func readSomeFacts(ctx context.Context, f *factsFill) ([]readScan, error) {
+	rs, err := f.conn.QueryContext(ctx, `SELECT s.id, s.doc FROM scan_facts_todo t JOIN scans s ON s.id = t.scan_row WHERE t.scan_row > ? ORDER BY t.scan_row LIMIT ?`, f.after, f.batch)
 	if err != nil {
 		return nil, err
 	}
@@ -279,12 +340,7 @@ func readSomeFacts(ctx context.Context, conn *sql.Conn, batch int) ([]readScan, 
 	for range min(runtime.GOMAXPROCS(0), maxFillWorkers) {
 		workers.Go(func() {
 			for d := range docs {
-				sc := readScan{id: d.id}
-				if doc, err := expandDoc(d.gz, maxStoredDoc); err == nil {
-					if res, err := output.ReadResult(bytes.NewReader(doc)); err == nil {
-						sc.facts, sc.packs = factsOf(res), packsJSON(res.Scan.Packs)
-					}
-				}
+				sc := f.readDoc(d.id, d.gz)
 				mu.Lock()
 				scans = append(scans, sc)
 				mu.Unlock()
@@ -303,5 +359,6 @@ func readSomeFacts(ctx context.Context, conn *sql.Conn, batch int) ([]readScan, 
 	if err == nil {
 		err = rs.Err()
 	}
+	slices.SortFunc(scans, func(a, b readScan) int { return cmp.Compare(a.id, b.id) })
 	return scans, err
 }

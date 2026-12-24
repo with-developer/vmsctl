@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/with-developer/vmsctl/internal/engine"
 )
 
 const (
@@ -294,7 +296,7 @@ func TestScanFactsOfUnreadableDocumentsAreUnknown(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			err = fillScanFacts(ctx, conn, batch)
+			err = fillScanFacts(ctx, &factsFill{conn: conn, batch: batch})
 			_ = conn.Close()
 			if err != nil {
 				t.Fatal(err)
@@ -340,14 +342,14 @@ func TestScanFactsUpgradeGoesOnAfterAStop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n, err := fillSomeFacts(ctx, conn, 3); err != nil || n != 3 {
+	if n, err := fillSomeFacts(ctx, &factsFill{conn: conn, batch: 3}); err != nil || n != 3 {
 		t.Fatalf("the first batch: %d %v", n, err)
 	}
 	// Stopped within the second batch: none of it is kept.
 	if _, err := conn.ExecContext(ctx, `CREATE TEMP TRIGGER stop BEFORE DELETE ON scan_facts_todo WHEN (SELECT count(*) FROM scan_facts_todo) = `+itoa(int64(total-4))+` BEGIN SELECT RAISE(ABORT, 'stopped'); END`); err != nil {
 		t.Fatal(err)
 	}
-	if err := fillScanFacts(ctx, conn, 3); err == nil || !strings.Contains(err.Error(), "stopped") {
+	if err := fillScanFacts(ctx, &factsFill{conn: conn, batch: 3}); err == nil || !strings.Contains(err.Error(), "stopped") {
 		t.Fatalf("the second batch: %v", err)
 	}
 	if _, err := conn.ExecContext(ctx, `DROP TRIGGER stop`); err != nil {
@@ -399,7 +401,7 @@ func TestScanFactsUpgradeLetsOthersWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	scans, err := readSomeFacts(ctx, conn, fillBatch)
+	scans, err := readSomeFacts(ctx, &factsFill{conn: conn, batch: fillBatch})
 	if err != nil || len(scans) != len(factsCases) {
 		t.Fatalf("%d scans read: %v", len(scans), err)
 	}
@@ -559,7 +561,7 @@ func TestScanFactsDecideWhatAWaiverCovers(t *testing.T) {
 	_, old := oldStore(t)
 	setDoc(t, old, "an-empty-list-of-checks", []byte("damaged"))
 	upgradeTables(t, old)
-	if err := old.fillFacts(t.Context(), func(int) {}); err != nil {
+	if err := old.fillFacts(t.Context(), func(int) {}, noPanic(t)); err != nil {
 		t.Fatal(err)
 	}
 	covered := func(profile string, revision int, digest any) string {
@@ -663,7 +665,7 @@ func TestVerifyDuringTheScanFactsUpgrade(t *testing.T) {
 	defer conn.Close()
 	for range 5 {
 		done := make(chan error, 1)
-		go func() { done <- fillScanFacts(ctx, conn, 1) }()
+		go func() { done <- fillScanFacts(ctx, &factsFill{conn: conn, batch: 1}) }()
 		for reading := true; reading; {
 			select {
 			case err := <-done:
@@ -706,5 +708,62 @@ func TestScanFactsOfADeletedScanAreNotAnnounced(t *testing.T) {
 		if fmt.Sprint(reading) != want {
 			t.Errorf("start %d was to read %v results, want %s", i+1, reading, want)
 		}
+	}
+}
+
+// noPanic is what an upgrade tells of the results whose reading panicked: none here.
+func noPanic(t *testing.T) func(int, string) {
+	return func(n int, at string) { t.Errorf("reading %d results panicked at %s", n, at) }
+}
+
+// A stored result whose reading panics does not end the process (it is read in a goroutine), nor keep the database from opening: it
+// stays on the list with nothing guessed about it, more of them than there are workers too, and the next opening reads it.
+func TestScanFactsUpgradeGoesOnAfterAPanic(t *testing.T) {
+	ctx := t.Context()
+	path, old := oldStore(t)
+	upgradeTables(t, old)
+	total := count(t, old, `SELECT count(*) FROM scans`)
+	for _, tc := range []struct { // one after the other, on the same database
+		name string
+		boom func(host string) bool
+		left int
+	}{
+		{"every result", func(string) bool { return true }, total},
+		{"one of them", func(host string) bool { return host == "plain" }, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			conn, err := old.db.Conn(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()
+			fill := &factsFill{conn: conn, batch: 3, factsOf: func(res *engine.Result) *scanFacts {
+				if tc.boom(res.Host.Hostname) {
+					panic("s3cret of " + res.Host.Hostname)
+				}
+				return factsOf(res)
+			}}
+			if err := fillScanFacts(ctx, fill); err != nil {
+				t.Fatal(err)
+			}
+			_ = conn.Close()
+			if n := count(t, old, `SELECT count(*) FROM scan_facts_todo`); n != tc.left || fill.panicked != tc.left {
+				t.Errorf("%d results are left and %d panicked, want %d", n, fill.panicked, tc.left)
+			}
+			if !strings.HasPrefix(fill.at, "server.TestScanFactsUpgradeGoesOnAfterAPanic.") || !strings.Contains(fill.at, ", server.(*factsFill).readDoc facts.go:") || strings.Contains(fill.at, "s3cret") {
+				t.Errorf("at %q", fill.at)
+			}
+			checkFacts(t, old, "plain", "", "")
+			verifyOK(t, old, "with results that are left")
+		})
+	}
+	_ = old.Close()
+	store, err := OpenStore(path, OnPanickedResults(noPanic(t)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	for _, tc := range factsCases {
+		checkFacts(t, store, tc.name, tc.profiles, tc.marked)
 	}
 }

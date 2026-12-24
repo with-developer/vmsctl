@@ -58,7 +58,7 @@ func TestNoOutputHasWhatACollectorsPanicSaid(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if bytes.Contains(doc, []byte(secret)) || !bytes.Contains(doc, []byte(`"error":"`+want+`"`)) {
+			if bytes.Contains(doc, []byte(secret)) || !bytes.Contains(doc, []byte(`"error":"`+want+` (at output.boomCollector.Collect panic_test.go:`)) {
 				t.Errorf("the result document: %s\nwant %q in it and nothing the panic said", doc, want)
 			}
 			for _, c := range res.Checks {
