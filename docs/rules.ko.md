@@ -1804,7 +1804,7 @@ SNMP 에이전트가 시작되어 있는데 그 설정이 발견되지 않았을
 
 SNMP는 필요한 호스트에만 응답 — 심각도 높음, 위반하는 것을 나열합니다.
 
-에이전트가 agentAddress나 명령줄의 주소로 호스트 자신에게만 한정되어 있지 않은데, 모든 출발지 주소에 응답하는 community 항목을 나열합니다. 설정은 에이전트가 읽는 파일(/etc/snmp 등 net-snmp 디렉터리의 snmpd.conf, 상태를 저장하는 /var/lib/snmp나 /var/lib/net-snmp의 파일, 그 파일들이 포함하는 파일)과 시작할 때 받는 옵션(유닛, 환경 파일, init 스크립트에 있는 -c, -C, --rocommunity=... 등)에서 읽습니다. 실행 중인 호스트에서는 다른 호스트에게 열린 UDP 161번 포트 소켓이 있어도 한정되지 않은 것으로 봅니다. 에이전트가 어떻게 시작되는지 알 수 없으면 결과는 ERROR입니다. 에이전트가 시작되어 있고 설정이 발견됐을 때 적용됩니다.
+에이전트가 agentAddress나 명령줄의 주소로 호스트 자신에게만 한정되어 있지 않은데, 모든 출발지 주소에 응답하는 community 항목을 나열합니다. 설정은 에이전트가 읽는 파일(/etc/snmp 등 net-snmp 디렉터리의 snmpd.conf, 상태를 저장하는 /var/lib/snmp나 /var/lib/net-snmp의 파일, 그 파일들이 포함하는 파일)과 시작할 때 받는 옵션(유닛, 환경 파일, init 스크립트에 있는 -c, -C, --rocommunity=... 등)에서 읽습니다. 소스에서 빌드한 에이전트의 파일은 설치한 위치(/usr/local/etc/snmp 등)에서 읽으며, /etc/snmp에도 설정이 있으면 어느 쪽을 읽는지 알 수 없습니다. 실행 중인 호스트에서는 다른 호스트에게 열린 UDP 161번 포트 소켓이 있어도 한정되지 않은 것으로 봅니다. 설정이나 에이전트를 시작하는 방법을 알 수 없으면 결과는 ERROR입니다. 에이전트가 시작되어 있고 설정이 발견됐을 때 적용됩니다.
 
 **이유.** community 문자열만 맞으면 어떤 주소에든 응답하는 에이전트는 닿을 수 있는 누구나 질의할 수 있습니다.
 
@@ -1814,7 +1814,7 @@ SNMP는 필요한 호스트에만 응답 — 심각도 높음, 위반하는 것�
 
 SNMP community 문자열은 추측하기 어려움 — 심각도 높음, 위반하는 것을 나열합니다.
 
-에이전트 설정에서, 잘 알려진 이름(public, private 등)이거나 8자보다 짧은 community 문자열을 나열합니다. 설정은 에이전트가 읽는 파일(/etc/snmp 등 net-snmp 디렉터리의 snmpd.conf, 상태를 저장하는 /var/lib/snmp나 /var/lib/net-snmp의 파일, 그 파일들이 포함하는 파일)과 시작할 때 받는 옵션(유닛, 환경 파일, init 스크립트에 있는 -c, -C, --rocommunity=... 등)에서 읽습니다. 문자열 자체는 결과에 담지 않습니다. 에이전트가 어떻게 시작되는지 알 수 없으면, 발견된 약한 문자열이 없는 한 결과는 ERROR입니다. 에이전트가 시작되어 있고 설정이 발견됐을 때 적용됩니다.
+에이전트 설정에서, 잘 알려진 이름(public, private 등)이거나 8자보다 짧은 community 문자열을 나열합니다. 설정은 에이전트가 읽는 파일(/etc/snmp 등 net-snmp 디렉터리의 snmpd.conf, 상태를 저장하는 /var/lib/snmp나 /var/lib/net-snmp의 파일, 그 파일들이 포함하는 파일)과 시작할 때 받는 옵션(유닛, 환경 파일, init 스크립트에 있는 -c, -C, --rocommunity=... 등)에서 읽습니다. 소스에서 빌드한 에이전트의 파일은 설치한 위치(/usr/local/etc/snmp 등)에서 읽으며, /etc/snmp에도 설정이 있으면 어느 쪽을 읽는지 알 수 없습니다. 문자열 자체는 결과에 담지 않습니다. 설정이나 에이전트를 시작하는 방법을 알 수 없으면, 발견된 약한 문자열이 없는 한 결과는 ERROR입니다. 에이전트가 시작되어 있고 설정이 발견됐을 때 적용됩니다.
 
 **이유.** 기본 community 이름은 스캐너가 가장 먼저 시도하는 것이고, 짧은 문자열은 추측으로 뚫립니다.
 
@@ -1824,7 +1824,7 @@ SNMP community 문자열은 추측하기 어려움 — 심각도 높음, 위반�
 
 SNMP 에이전트에 SNMPv1·v2c 접근이 없음 — 심각도 높음, 위반하는 것을 나열합니다.
 
-에이전트 설정에 있는 SNMPv1과 v2c 접근 항목(rocommunity, rwcommunity, authcommunity, com2sec)을 나열합니다. 설정은 에이전트가 읽는 파일(/etc/snmp 등 net-snmp 디렉터리의 snmpd.conf, 상태를 저장하는 /var/lib/snmp나 /var/lib/net-snmp의 파일, 그 파일들이 포함하는 파일)과 시작할 때 받는 옵션(유닛, 환경 파일, init 스크립트에 있는 -c, -C, --rocommunity=... 등)에서 읽습니다. v1과 v2c는 community 문자열을 평문으로 보내고 사용자를 인증할 수 없습니다. SNMPv3 사용자(rouser, rwuser)의 보안 수준은 판단하지 않습니다. 에이전트가 어떻게 시작되는지 알 수 없으면, 발견된 항목이 없는 한 결과는 ERROR입니다. 에이전트가 시작되어 있고 설정이 발견됐을 때 적용되며, 그렇지 않으면 services.review-snmp-agent가 검토를 요청합니다.
+에이전트 설정에 있는 SNMPv1과 v2c 접근 항목(rocommunity, rwcommunity, authcommunity, com2sec)을 나열합니다. 설정은 에이전트가 읽는 파일(/etc/snmp 등 net-snmp 디렉터리의 snmpd.conf, 상태를 저장하는 /var/lib/snmp나 /var/lib/net-snmp의 파일, 그 파일들이 포함하는 파일)과 시작할 때 받는 옵션(유닛, 환경 파일, init 스크립트에 있는 -c, -C, --rocommunity=... 등)에서 읽습니다. 소스에서 빌드한 에이전트의 파일은 설치한 위치(/usr/local/etc/snmp 등)에서 읽으며, /etc/snmp에도 설정이 있으면 어느 쪽을 읽는지 알 수 없습니다. v1과 v2c는 community 문자열을 평문으로 보내고 사용자를 인증할 수 없습니다. SNMPv3 사용자(rouser, rwuser)의 보안 수준은 판단하지 않습니다. 설정이나 에이전트를 시작하는 방법을 알 수 없으면, 발견된 항목이 없는 한 결과는 ERROR입니다. 에이전트가 시작되어 있고 설정이 발견됐을 때 적용되며, 그렇지 않으면 services.review-snmp-agent가 검토를 요청합니다.
 
 **이유.** community 문자열을 엿본 사람은 에이전트가 드러내는 정보를 읽을 수 있고, rwcommunity라면 바꿀 수도 있습니다.
 

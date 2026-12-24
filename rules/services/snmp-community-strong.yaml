@@ -1,21 +1,25 @@
 id: services.snmp-community-strong
-version: 2
+version: 3
 title: SNMP community strings are not guessable
 title_ko: SNMP community 문자열은 추측하기 어려움
 severity: high
 description: >-
   Lists the community strings of the agent that are a well-known name (public, private, ...) or shorter than 8
-  characters: in the files it reads (snmpd.conf and the like in /etc/snmp and the other directories of
-  net-snmp, its state in /var/lib/snmp or /var/lib/net-snmp, and what they include) and the options it is
-  started with (-c, -C, --rocommunity=... in a unit, an environment file or an init script). The strings
-  themselves are never read into the result. When it is not known how the agent is started, the result is
-  ERROR unless a weak string was found. Applies when the agent is started and a configuration was found.
+  characters: in the files it reads (snmpd.conf and the like in /etc/snmp and the other directories of net-snmp,
+  its state in /var/lib/snmp or /var/lib/net-snmp, and what they include) and the options it is started with
+  (-c, -C, --rocommunity=... in a unit, an environment file or an init script). An agent built from source has
+  its files where it is installed, such as /usr/local/etc/snmp; when /etc/snmp has a configuration too, which
+  one it reads is not known. The strings themselves are never read into the result. When the configuration is
+  not known, or how the agent is started, the result is ERROR unless a weak string was found. Applies when the
+  agent is started and a configuration was found.
 description_ko: >-
   에이전트 설정에서, 잘 알려진 이름(public, private 등)이거나 8자보다 짧은 community 문자열을 나열합니다. 설정은
   에이전트가 읽는 파일(/etc/snmp 등 net-snmp 디렉터리의 snmpd.conf, 상태를 저장하는 /var/lib/snmp나
-  /var/lib/net-snmp의 파일, 그 파일들이 포함하는 파일)과 시작할 때 받는 옵션(유닛, 환경 파일, init 스크립트에 있는 -c,
-  -C, --rocommunity=... 등)에서 읽습니다. 문자열 자체는 결과에 담지 않습니다. 에이전트가 어떻게 시작되는지 알 수
-  없으면, 발견된 약한 문자열이 없는 한 결과는 ERROR입니다. 에이전트가 시작되어 있고 설정이 발견됐을 때 적용됩니다.
+  /var/lib/net-snmp의 파일, 그 파일들이 포함하는 파일)과 시작할 때 받는 옵션(유닛, 환경 파일, init 스크립트에 있는
+  -c, -C, --rocommunity=... 등)에서 읽습니다. 소스에서 빌드한 에이전트의 파일은 설치한
+  위치(/usr/local/etc/snmp 등)에서 읽으며, /etc/snmp에도 설정이 있으면 어느 쪽을 읽는지 알 수 없습니다. 문자열
+  자체는 결과에 담지 않습니다. 설정이나 에이전트를 시작하는 방법을 알 수 없으면, 발견된 약한 문자열이 없는 한 결과는 ERROR입니다.
+  에이전트가 시작되어 있고 설정이 발견됐을 때 적용됩니다.
 rationale: >-
   Default community names are the first thing scanners try; a short one falls to guessing.
 rationale_ko: >-
