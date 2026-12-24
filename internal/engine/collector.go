@@ -58,6 +58,10 @@ type Facts struct {
 	// collector, but only for these fields. What they hold can fail a
 	// check; it can never make one pass. Skipped says why.
 	Partial []string
+	// Absent says why a value that the facts do not have is not known, and
+	// what to do about it, for the reason of a check that needs one. It decides
+	// nothing.
+	Absent string
 }
 
 // timeoutCollector is a collector that needs longer than the scan's

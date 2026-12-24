@@ -112,6 +112,10 @@ at all. So a drop-in could make any unit start telnet unseen, and sshd with
   name. Options win over the file, the file is that of `-f`, and
   Match blocks win over options, as in sshd. The options are not given to `sshd -T`, whose
   arguments stay fixed (ADR 0004); it tells the defaults.
+- `sshd -T` refuses to print for a server that is not started: one with a socket has no `/run/sshd`
+  until somebody connects (Ubuntu 22.10 and later), one that never ran has no host keys. vmsctl does not make
+  them; it asks `sshd -G` (OpenSSH 9.3 and later), which prints the same without them. An older sshd
+  leaves the defaults unknown, and the reason of the check says so (`Facts.Absent`).
 - Several servers have one `sshd.config`. A keyword that they do not agree on is not determined, so
   its checks are ERROR and say where it is set (and to what, only for keywords that cannot hold a
   secret). An option that vmsctl does not know, a file that cannot
