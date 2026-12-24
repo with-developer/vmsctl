@@ -1,5 +1,5 @@
 id: services.nfs-exports-restricted
-version: 3
+version: 4
 title: NFS exports are limited to the hosts that need them
 title_ko: NFS 공유가 필요한 호스트로 제한됨
 severity: high
@@ -11,8 +11,10 @@ description: >-
   network wider than any private one (`0.0.0.0/0`, or an IPv4 prefix under 8 or an IPv6 prefix under 7); and
   `gss/krb5`, which is any host with a Kerberos ticket. For the second, the default options of a line (`/srv
   -no_root_squash host1(rw)`) count too, and the last of opposite options does. anonuid=0 is worse with all_squash:
-  everyone is root then. Which hosts are in a netgroup (`@name`) is not looked up, and a pattern for a whole domain
-  passes, however wide (`*.com`). When no entry fails but the files have an option that is not known, or something
+  everyone is root then. When a file has two entries for the same directory and client, exportfs keeps the first and
+  ignores the other, and so does this check; one that is repeated in another file, or written in another way (`/srv/`
+  for `/srv`), is still listed. Which hosts are in a netgroup (`@name`) is not looked up, and a pattern for a whole
+  domain passes, however wide (`*.com`). When no entry fails but the files have an option that is not known, or something
   else that exportfs stops reading a file at, or when one of the files cannot be read, the check is an error. An
   export added at run time with exportfs is not in these files. Applies when the NFS server of the kernel is started
   and /etc/exports or /etc/exports.d is there; otherwise, and for NFS-Ganesha and unfs3, services.review-nfs-other asks
@@ -24,6 +26,8 @@ description_ko: >-
   가리키지 않는 이름 패턴(`?*`, `*.*`), 어떤 사설 네트워크보다도 넓은 네트워크(`0.0.0.0/0`, 또는 프리픽스가 8보다 짧은 IPv4나 7보다 짧은 IPv6), 그리고
   Kerberos 티켓만 있으면 어느 호스트든 접근할 수 있는 `gss/krb5`입니다. no_root_squash는 그 줄의 기본 옵션(`/srv -no_root_squash host1(rw)`)에 있어도
   해당하고, 반대되는 옵션이 함께 있으면 마지막 것을 따릅니다. anonuid=0은 all_squash와 함께 쓰면 더 위험합니다. 모든 사용자가 root가 되기 때문입니다.
+  한 파일에 디렉터리와 클라이언트가 같은 항목이 둘 있으면 exportfs는 첫 번째만 쓰고 나머지는 무시하므로, 이 점검도 첫 번째만 봅니다.
+  다른 파일에서 반복되거나 다르게 적은(`/srv`를 `/srv/`로) 항목은 그대로 나열합니다.
   netgroup(`@name`)에 어떤 호스트가 있는지는 확인하지 않으며, 도메인 전체를 가리키는 패턴은 아무리 넓어도(`*.com`) 통과합니다. 문제가 되는 항목이
   없더라도, 알 수 없는 옵션이 있거나 exportfs가 파일을 읽다가 멈추는 내용이 있거나 읽을 수 없는 파일이 있으면 오류로 처리합니다. 실행 중에 exportfs로
   추가한 공유는 이 파일들에 없습니다. 커널의 NFS 서버가 시작되어 있고 /etc/exports나 /etc/exports.d가 있을 때 적용되며, 그렇지 않은

@@ -1,15 +1,17 @@
 id: services.no-rpc
-version: 1
+version: 2
 title: Legacy RPC services are not started
 title_ko: 불필요한 RPC 서비스 미사용
 severity: high
 description: >-
   Lists the ways legacy RPC services (rusersd, rwalld, sprayd, rstatd, rexd, the CDE calendar and tooltalk daemons, sadmind, pcnfsd, ypupdated, rquotad, nisd) are started: enabled units, units running now, init scripts and
-  inetd/xinetd entries, found by service name or program.
+  inetd/xinetd entries, found by service name or program. The cmsd of XRootD, a program called cmsd that inetd does not
+  start, is not the calendar daemon, rpc.cmsd, and does not count. A service cmsd whose program is not known does.
 description_ko: >-
   오래된 RPC 서비스(rusersd, rwalld, sprayd, rstatd, rexd, CDE 달력과 tooltalk 데몬, sadmind, pcnfsd,
   ypupdated, rquotad, nisd)가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스
-  이름이나 프로그램으로 찾아 나열합니다.
+  이름이나 프로그램으로 찾아 나열합니다. XRootD의 cmsd(inetd가 시작하지 않는, 이름이 cmsd인 프로그램)는 CDE 달력
+  데몬인 rpc.cmsd가 아니므로 제외합니다. 프로그램을 알 수 없는 cmsd 서비스는 나열합니다.
 rationale: >-
   These RPC services have a long record of remote exploits and are rarely needed. rpc.statd is
   not listed: NFS clients use it for file locking (services.no-nfs-server covers NFS servers).
@@ -24,7 +26,8 @@ violations:
   over: services.started
   as: s
   where: >-
-    s.service in ["rusersd", "rwalld", "sprayd", "rstatd", "rexd", "cmsd", "ttdbserverd", "sadmind", "pcnfsd", "ypupdated", "rquotad", "rpc-rquotad", "nisd"] || s.program.matches("/(rpc\\.)?(rusersd|rwalld|sprayd|rstatd|rexd|cmsd|ttdbserverd|sadmind|pcnfsd|ypupdated|rquotad|nisd)$")
+    s.service in ["rusersd", "rwalld", "sprayd", "rstatd", "rexd", "ttdbserverd", "sadmind", "pcnfsd", "ypupdated", "rquotad", "rpc-rquotad", "nisd"] || s.program.matches("/(rpc\\.)?(rusersd|rwalld|sprayd|rstatd|rexd|ttdbserverd|sadmind|pcnfsd|ypupdated|rquotad|nisd)$") ||
+    ((s.service == "cmsd" || s.program.matches("/(rpc\\.)?cmsd$")) && !(s.program.endsWith("/cmsd") && !s.program.startsWith("/usr/dt/") && !(s.kind in ["inetd", "xinetd"])))
   key: s.kind + ":" + s.name
   text: >-
     s.name + " (" + s.kind + (s.program != "" ? ", " + s.program : "") + ") at " + s.source
@@ -42,6 +45,34 @@ tests:
     facts:
       services: {started: [{service: rstatd, name: rstatd/1-5, kind: inetd, program: /usr/sbin/rpc.rstatd, source: "/etc/inetd.conf:40"}]}
     want: FAIL
+  - name: the calendar daemon of CDE
+    facts:
+      services: {started: [{service: cmsd, name: cmsd/2-5, kind: inetd, program: /usr/dt/bin/rpc.cmsd, source: "/etc/inetd.conf:41"}]}
+    want: FAIL
+  - name: the calendar daemon in a unit with another name
+    facts:
+      services: {started: [{service: calendar, name: calendar.service, kind: unit, program: /usr/dt/bin/rpc.cmsd, source: "/etc/systemd/system/multi-user.target.wants/calendar.service"}]}
+    want: FAIL
+  - name: a cmsd whose program is not known
+    facts:
+      services: {started: [{service: cmsd, name: cmsd, kind: sysv, program: "", source: "/etc/rc3.d/S99cmsd"}]}
+    want: FAIL
+  - name: a calendar daemon that is called cmsd, in the directory of CDE
+    facts:
+      services: {started: [{service: cmsd, name: cmsd.service, kind: unit, program: /usr/dt/bin/cmsd, source: "/etc/systemd/system/multi-user.target.wants/cmsd.service"}]}
+    want: FAIL
+  - name: inetd does not start the cmsd of XRootD
+    facts:
+      services: {started: [{service: cmsd/2-5, name: cmsd/2-5, kind: inetd, program: /usr/bin/cmsd, source: "/etc/inetd.conf:41"}]}
+    want: FAIL
+  - name: the cmsd of XRootD in a unit with another name
+    facts:
+      services: {started: [{service: xrootd-manager, name: xrootd-manager.service, kind: unit, program: /opt/xrootd/bin/cmsd, source: "/etc/systemd/system/multi-user.target.wants/xrootd-manager.service"}]}
+    want: PASS
+  - name: the cmsd of XRootD
+    facts:
+      services: {started: [{service: cmsd, name: cmsd@clustered.service, kind: unit, program: /usr/bin/cmsd, source: "/etc/systemd/system/multi-user.target.wants/cmsd@clustered.service"}]}
+    want: PASS
   - name: running units unknown
     input: incomplete
     incomplete: [services]

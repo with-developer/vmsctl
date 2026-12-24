@@ -1534,7 +1534,7 @@ ftp 계정이 있다면 셸이 /sbin/nologin이나 /bin/false 같은 것인지 �
 
 NFS 공유가 필요한 호스트로 제한됨 — 심각도 높음, 위반하는 것을 나열합니다.
 
-/etc/exports와 /etc/exports.d/*.exports의 항목 중에서 호스트를 제한하지 않는 것과, 원격 root가 root로 동작하게 하는 것(no_root_squash, 또는 다른 사용자로 바꾼 원격 root를 다시 root로 돌려놓는 anonuid=0)을 나열합니다. 항목은 exportfs가 읽는 방식 그대로 읽습니다. 호스트를 제한하지 않는 것은 클라이언트가 "*"인 항목, 클라이언트가 없거나 `/srv (rw)`처럼 옵션만 있는 항목(괄호 앞에 공백을 넣는 흔한 실수입니다), 특정 호스트나 도메인을 가리키지 않는 이름 패턴(`?*`, `*.*`), 어떤 사설 네트워크보다도 넓은 네트워크(`0.0.0.0/0`, 또는 프리픽스가 8보다 짧은 IPv4나 7보다 짧은 IPv6), 그리고 Kerberos 티켓만 있으면 어느 호스트든 접근할 수 있는 `gss/krb5`입니다. no_root_squash는 그 줄의 기본 옵션(`/srv -no_root_squash host1(rw)`)에 있어도 해당하고, 반대되는 옵션이 함께 있으면 마지막 것을 따릅니다. anonuid=0은 all_squash와 함께 쓰면 더 위험합니다. 모든 사용자가 root가 되기 때문입니다. netgroup(`@name`)에 어떤 호스트가 있는지는 확인하지 않으며, 도메인 전체를 가리키는 패턴은 아무리 넓어도(`*.com`) 통과합니다. 문제가 되는 항목이 없더라도, 알 수 없는 옵션이 있거나 exportfs가 파일을 읽다가 멈추는 내용이 있거나 읽을 수 없는 파일이 있으면 오류로 처리합니다. 실행 중에 exportfs로 추가한 공유는 이 파일들에 없습니다. 커널의 NFS 서버가 시작되어 있고 /etc/exports나 /etc/exports.d가 있을 때 적용되며, 그렇지 않은 경우와 NFS-Ganesha, unfs3는 services.review-nfs-other가 검토를 요청합니다.
+/etc/exports와 /etc/exports.d/*.exports의 항목 중에서 호스트를 제한하지 않는 것과, 원격 root가 root로 동작하게 하는 것(no_root_squash, 또는 다른 사용자로 바꾼 원격 root를 다시 root로 돌려놓는 anonuid=0)을 나열합니다. 항목은 exportfs가 읽는 방식 그대로 읽습니다. 호스트를 제한하지 않는 것은 클라이언트가 "*"인 항목, 클라이언트가 없거나 `/srv (rw)`처럼 옵션만 있는 항목(괄호 앞에 공백을 넣는 흔한 실수입니다), 특정 호스트나 도메인을 가리키지 않는 이름 패턴(`?*`, `*.*`), 어떤 사설 네트워크보다도 넓은 네트워크(`0.0.0.0/0`, 또는 프리픽스가 8보다 짧은 IPv4나 7보다 짧은 IPv6), 그리고 Kerberos 티켓만 있으면 어느 호스트든 접근할 수 있는 `gss/krb5`입니다. no_root_squash는 그 줄의 기본 옵션(`/srv -no_root_squash host1(rw)`)에 있어도 해당하고, 반대되는 옵션이 함께 있으면 마지막 것을 따릅니다. anonuid=0은 all_squash와 함께 쓰면 더 위험합니다. 모든 사용자가 root가 되기 때문입니다. 한 파일에 디렉터리와 클라이언트가 같은 항목이 둘 있으면 exportfs는 첫 번째만 쓰고 나머지는 무시하므로, 이 점검도 첫 번째만 봅니다. 다른 파일에서 반복되거나 다르게 적은(`/srv`를 `/srv/`로) 항목은 그대로 나열합니다. netgroup(`@name`)에 어떤 호스트가 있는지는 확인하지 않으며, 도메인 전체를 가리키는 패턴은 아무리 넓어도(`*.com`) 통과합니다. 문제가 되는 항목이 없더라도, 알 수 없는 옵션이 있거나 exportfs가 파일을 읽다가 멈추는 내용이 있거나 읽을 수 없는 파일이 있으면 오류로 처리합니다. 실행 중에 exportfs로 추가한 공유는 이 파일들에 없습니다. 커널의 NFS 서버가 시작되어 있고 /etc/exports나 /etc/exports.d가 있을 때 적용되며, 그렇지 않은 경우와 NFS-Ganesha, unfs3는 services.review-nfs-other가 검토를 요청합니다.
 
 **이유.** 모두에게 열린 공유는 네트워크의 어떤 호스트에든 공유 파일을 넘겨주고, root_squash가 없거나 anonuid=0인 공유에서는 클라이언트의 root가 서버의 root 권한으로 파일을 읽고 바꿀 수 있습니다.
 
@@ -1604,7 +1604,7 @@ rsh, rlogin, rexec(inetd의 shell, login, exec 서비스나 그 유닛)가 시�
 
 불필요한 RPC 서비스 미사용 — 심각도 높음, 위반하는 것을 나열합니다.
 
-오래된 RPC 서비스(rusersd, rwalld, sprayd, rstatd, rexd, CDE 달력과 tooltalk 데몬, sadmind, pcnfsd, ypupdated, rquotad, nisd)가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다.
+오래된 RPC 서비스(rusersd, rwalld, sprayd, rstatd, rexd, CDE 달력과 tooltalk 데몬, sadmind, pcnfsd, ypupdated, rquotad, nisd)가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다. XRootD의 cmsd(inetd가 시작하지 않는, 이름이 cmsd인 프로그램)는 CDE 달력 데몬인 rpc.cmsd가 아니므로 제외합니다. 프로그램을 알 수 없는 cmsd 서비스는 나열합니다.
 
 **이유.** 이 RPC 서비스들은 원격 공격 사례가 오래 쌓였고 필요한 경우가 드뭅니다. rpc.statd는 NFS 클라이언트가 파일 잠금에 쓰므로 나열하지 않습니다(NFS 서버는 services.no-nfs-server가 봅니다).
 

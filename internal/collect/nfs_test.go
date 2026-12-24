@@ -161,6 +161,54 @@ func TestNFSExportsAsExportfs(t *testing.T) {
 	}
 }
 
+// Of entries for the same directory and client, the first counts. Each was compared with the etab that exportfs of nfs-utils 2.6.2
+// (Debian 12) and 2.5.4 (AlmaLinux 9) wrote.
+func TestNFSRepeatedEntries(t *testing.T) {
+	const strong, weak = "/a 10.0.0.1(ro)\n", "/a 10.0.0.1(rw,no_root_squash)\n"
+	for name, tc := range map[string]struct {
+		conf, more string // /etc/exports, and a file in /etc/exports.d
+		want       string // the lines of the entries that count, + for one with no_root_squash
+		complete   bool
+	}{
+		"the first is strong":              {strong + weak, "", "/etc/exports:1", true},
+		"the first is weak":                {weak + strong, "", "/etc/exports:1+", true},
+		"on one line":                      {"/a 10.0.0.1(ro) 10.0.0.1(rw,no_root_squash)\n", "", "/etc/exports:1", true},
+		"three times":                      {strong + weak + weak, "", "/etc/exports:1", true},
+		"another client":                   {strong + "/a 10.0.0.2(rw,no_root_squash)\n", "", "/etc/exports:1 /etc/exports:2+", true},
+		"another directory":                {strong + "/b 10.0.0.1(rw,no_root_squash)\n", "", "/etc/exports:1 /etc/exports:2+", true},
+		"everyone, in two ways":            {"/a *(ro)\n/a (rw,no_root_squash)\n", "", "/etc/exports:1", true},
+		"no client is not everyone":        {"/a\n/a *(rw,no_root_squash)\n", "", "/etc/exports:1 /etc/exports:2+", true},
+		"no client twice":                  {"/a\n/a -no_root_squash\n", "", "/etc/exports:1", true},
+		"a quoted path":                    {strong + "\"/a\" 10.0.0.1(rw,no_root_squash)\n", "", "/etc/exports:1", true},
+		"another way to write the network": {"/a 10.0.0.0/24(ro)\n/a 10.0.0.0/255.255.255.0(rw,no_root_squash)\n", "", "/etc/exports:1 /etc/exports:2+", true},
+		// exportfs takes these for the same when /a exists, and when a name is not that of a netgroup.
+		"another way to write the path": {strong + "/a/ 10.0.0.1(rw,no_root_squash)\n", "", "/etc/exports:1 /etc/exports:2+", true},
+		"another case":                  {"/a h1(ro)\n/a H1(rw,no_root_squash)\n", "", "/etc/exports:1 /etc/exports:2+", true},
+		// exportfs ignores the entry of the second file, unless it stopped in the first.
+		"in another file":                          {strong, weak, "/etc/exports:1 /etc/exports.d/x.exports:1+", true},
+		"twice in the other file":                  {"", strong + weak, "/etc/exports.d/x.exports:1", true},
+		"an option that is unknown":                {"/a 10.0.0.1(ro,zzz)\n" + weak, "", "/etc/exports:1", false},
+		"the second has an option that is unknown": {strong + "/a 10.0.0.1(rw,no_root_squash,zzz)\n", "", "/etc/exports:1", false},
+	} {
+		m := exportsConf(tc.conf)
+		if tc.more != "" {
+			m.AddFile("/etc/exports.d/x.exports", tc.more, 0o644, 0, 0)
+		}
+		n, complete := collectNFS(t, m)
+		var got []string
+		for _, e := range n.Exports {
+			where := e.Where
+			if e.NoRootSquash {
+				where += "+"
+			}
+			got = append(got, where)
+		}
+		if strings.Join(got, " ") != tc.want || complete != tc.complete {
+			t.Errorf("%s: %q complete %v, want %q complete %v", name, got, complete, tc.want, tc.complete)
+		}
+	}
+}
+
 func TestNFSEveryone(t *testing.T) {
 	for client, want := range map[string]bool{
 		"*": true, "**": true, "?*": true, "*?": true, "*.*": true, "*.*.*": true, "?.*": true, "???*": true,

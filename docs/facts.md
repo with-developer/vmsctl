@@ -259,7 +259,7 @@ in them.
 | Path | Type | |
 |---|---|---|
 | `nfs.present` | bool | Present is true when /etc/exports or a file in /etc/exports.d exists. |
-| `nfs.exports` | list of object | Exports has one entry per client of each exported directory. |
+| `nfs.exports` | list of object | Exports has one entry per client of each exported directory. An entry for the same directory and client as an earlier one of its file is left out: exportfs ignores it. |
 | `nfs.exports[].path` | string |  |
 | `nfs.exports[].client` | string | Client is the host, network, netgroup or wildcard the entry is for; "*" when the line names none (an export with only options is open to everyone). |
 | `nfs.exports[].everyone` | bool | Everyone is true when the client does not limit the hosts: "*", a name pattern without a letter or digit outside its wildcards (?*, *.*), a network with an IPv4 prefix under 8 or an IPv6 prefix under 7, or gss/krb5 (any host with a Kerberos ticket). Who is in a netgroup is not looked up. |

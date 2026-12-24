@@ -271,7 +271,8 @@ func (s rcSettings) first(names ...string) envEntry {
 }
 
 // unwantedServer matches the programs that a check wants off, wherever they are
-// (rules/services/no-*.yaml).
+// (rules/services/no-*.yaml). That a cmsd can be the one of XRootD is for
+// services.no-rpc to tell: here it is one of them, to be found behind a shell.
 var unwantedServer = regexp.MustCompile(`^(in\.|rpc\.)?(telnetd|c?fingerd|r(sh|login|exec)d|a?tftpd|n?talkd|snmpd|nfsd|unfsd|ganesha\.nfsd|automountd?|ypserv|ypbind|yppasswdd|ypxfrd|` +
 	`rusersd|rwalld|sprayd|rstatd|rexd|cmsd|ttdbserverd|sadmind|pcnfsd|ypupdated|rquotad|nisd)$`)
 
