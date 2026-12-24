@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"math/bits"
 	"net/netip"
 	"path"
@@ -43,6 +44,10 @@ type NFSExport struct {
 	// of its security flavors (sec=) at least. The options of the line that start
 	// with a dash (-no_root_squash) count, and the last of two opposite options does.
 	NoRootSquash bool `json:"no_root_squash"`
+	// AnonRoot is true when anonuid is 0: the user that a squashed root (or, with
+	// all_squash, everyone) is mapped to is root, so the squash takes nothing away.
+	// The value counts as exportfs keeps it: 00 and 4294967296 are 0 too.
+	AnonRoot bool `json:"anon_root"`
 	// Writable is true for rw, with one of the security flavors at least; the
 	// default is read-only.
 	Writable bool   `json:"writable"`
@@ -52,7 +57,7 @@ type NFSExport struct {
 type nfsCollector struct{}
 
 func (nfsCollector) Name() string          { return "nfs" }
-func (nfsCollector) Version() int          { return 2 }
+func (nfsCollector) Version() int          { return 3 }
 func (nfsCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (nfsCollector) Type() reflect.Type    { return reflect.TypeFor[NFS]() }
 
@@ -73,8 +78,13 @@ func (nfsCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Facts, er
 	default:
 		for _, e := range entries {
 			// exportfs leaves out the hidden files.
-			if base := path.Base(e.Path); strings.HasSuffix(base, ".exports") && !strings.HasPrefix(base, ".") && hostfs.RegularFile(h.FS, e) {
+			if base := path.Base(e.Path); !strings.HasSuffix(base, ".exports") || strings.HasPrefix(base, ".") {
+				continue
+			}
+			if hostfs.RegularFile(h.FS, e) {
 				files = append(files, e.Path)
+			} else if _, err := h.FS.Stat(e.Path); err != nil && !hostfs.IsMissing(err) { // a link that may lead to a file
+				skipped = append(skipped, nfsUnreadable(e.Path, err))
 			}
 		}
 	}
@@ -84,10 +94,10 @@ func (nfsCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Facts, er
 		case errors.Is(err, fs.ErrNotExist):
 			continue
 		case err != nil:
-			if errors.Is(err, fs.ErrPermission) {
-				return engine.Facts{}, fmt.Errorf("%s cannot be read (run vmsctl as root)", name)
-			}
-			return engine.Facts{}, err
+			// It is there, and what the other files export is still known.
+			n.Present = true
+			skipped = append(skipped, nfsUnreadable(name, err))
+			continue
 		}
 		n.Present = true
 		skipped = append(skipped, parseExports(name, data, n)...)
@@ -98,6 +108,14 @@ func (nfsCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Facts, er
 		f.Complete, f.Partial = true, []string{"exports"}
 	}
 	return f, nil
+}
+
+// nfsUnreadable is the problem of a file that is there but cannot be read.
+func nfsUnreadable(name string, err error) string {
+	if errors.Is(err, fs.ErrPermission) {
+		return name + " cannot be read (run vmsctl as root)"
+	}
+	return fmt.Sprintf("%s: %v", name, err)
 }
 
 // parseExports adds the exports of one file as exportfs reads them (getexportent in
@@ -130,6 +148,7 @@ func parseExports(name string, data []byte, n *NFS) (problems []string) {
 			// exportfs takes it from its own working directory.
 			problems = append(problems, where+": the path of an export does not start with a slash")
 		}
+		const badAnonUID = "an anonuid that is not a number"
 		unknown := func() {
 			if p := where + ": an option that is not known"; !slices.Contains(problems, p) {
 				problems = append(problems, p)
@@ -142,7 +161,11 @@ func parseExports(name string, data []byte, n *NFS) (problems []string) {
 				break
 			}
 			if res == wordFound && strings.HasPrefix(client, "-") {
-				if !defaults.parse(client[1:]) {
+				known, valid := defaults.parse(client[1:])
+				if !valid {
+					return stop(badAnonUID)
+				}
+				if !known {
 					unknown()
 				}
 				// Only one such word in a row: exportfs takes a second one for a host.
@@ -159,7 +182,11 @@ func parseExports(name string, data []byte, n *NFS) (problems []string) {
 					return stop("a client whose options do not end with a parenthesis")
 				}
 				opts.flavors = slices.Clone(defaults.flavors)
-				if !opts.parse(list) {
+				known, valid := opts.parse(list)
+				if !valid {
+					return stop(badAnonUID)
+				}
+				if !known {
 					unknown()
 				}
 			}
@@ -167,7 +194,7 @@ func parseExports(name string, data []byte, n *NFS) (problems []string) {
 				host = "*"
 			}
 			n.Exports = append(n.Exports, NFSExport{
-				Path: dir, Client: host, Everyone: nfsEveryone(host), NoRootSquash: opts.any(nfsFlags.rootIsRoot),
+				Path: dir, Client: host, Everyone: nfsEveryone(host), NoRootSquash: opts.any(nfsFlags.rootIsRoot), AnonRoot: opts.anonRoot,
 				Writable: opts.any(func(f nfsFlags) bool { return !f.readOnly }), Where: where,
 			})
 		}
@@ -299,6 +326,7 @@ func (f nfsFlags) rootIsRoot() bool { return !f.rootSquash && !f.allSquash }
 // nfsOptions are the options of a client, or the ones the clients of a line start from.
 type nfsOptions struct {
 	nfsFlags
+	anonRoot bool // anonuid is 0, for every flavor
 	// flavors has the flags of each security flavor that sec= names, which are the ones
 	// that count when there are any: the options after a sec= are for its flavors only.
 	flavors []nfsFlavor
@@ -318,10 +346,11 @@ func (o *nfsOptions) any(f func(nfsFlags) bool) bool {
 }
 
 // parse applies a list of options in its order, so that the last one of a pair such as
-// root_squash and no_root_squash wins (parseopts in support/nfs/exports.c). It returns
-// false when it left out an option it does not know; the values of the others are not checked.
-func (o *nfsOptions) parse(list string) bool {
-	known := true
+// root_squash and no_root_squash wins (parseopts in support/nfs/exports.c). known is
+// false when it left out an option it does not know, and valid when an anonuid is not a number,
+// where exportfs stops; the values of the others are not checked.
+func (o *nfsOptions) parse(list string) (known, valid bool) {
+	known = true
 	var active []string // the flavors of the last sec= of this list
 	set := func(f func(*nfsFlags)) {
 		f(&o.nfsFlags)
@@ -367,11 +396,31 @@ func (o *nfsOptions) parse(list string) bool {
 			}
 			continue
 		}
+		if hasValue && key == "anonuid" {
+			root, ok := nfsRootID(value)
+			if !ok {
+				return known, false
+			}
+			o.anonRoot = root
+			continue
+		}
 		if takesValue, ok := nfsOtherOptions[key]; !ok || takesValue != hasValue && key != "mountpoint" && key != "mp" {
 			known = false
 		}
 	}
-	return known
+	return known, true
+}
+
+// nfsRootID reports whether a user ID is 0 to exportfs, which reads it with strtol and keeps the
+// low 32 bits: 4294967296 is 0, and so is everything below the smallest number. ok is false when it
+// is not a number.
+func nfsRootID(value string) (root, ok bool) {
+	value = strings.TrimLeft(value, " \t\n\v\f\r")
+	n, err := strconv.ParseInt(value, 10, 64)
+	if errors.Is(err, strconv.ErrRange) && strings.Trim(value[1:], "0123456789") == "" {
+		err = nil // n is the nearest number, as with strtol
+	}
+	return err == nil && n&math.MaxUint32 == 0, err == nil
 }
 
 // nfsOtherOptions are the options of exportfs that the facts are not about (nfs-utils 1.3.0
