@@ -44,6 +44,9 @@ func plantedHost() *hostfs.MemFS {
 		AddFile("/etc/default/snmpd", "SNMP_TOKEN=PLANTEDSNMPENVIRONMENT\nEXTRA='-Y \"rwcommunity PLANTEDCOMMUNITYVARIABLE\"'\n", 0o600, 0, 0).
 		AddFile("/srv/homes/agent/.snmp/snmpd.conf", "rwcommunity PLANTEDCOMMUNITYHOME\ncreateUser bob SHA PLANTEDPASSPHRASEHOME\n", 0o600, 0, 0).
 		AddFile("/srv/homes/agent/.snmp/snmp.conf", "defAuthPassphrase PLANTEDPASSPHRASEUSER\n", 0o600, 0, 0).
+		AddFile("/usr/local/etc/snmp/snmpd.conf", "rwcommunity PLANTEDCOMMUNITYBUILT\ncreateUser carol SHA PLANTEDPASSPHRASEBUILT\nrocommunity public\n", 0o600, 0, 0).
+		AddFile("/usr/local/etc/snmp/snmp.conf", "defCommunity PLANTEDCOMMUNITYCLIENT\ndefPrivPassphrase PLANTEDPASSPHRASECLIENT\n", 0o600, 0, 0).
+		AddFile("/usr/local/sbin/snmpd", "\x7fELF", 0o755, 0, 0).
 		AddFile("/root/agent.conf", "rocommunity PLANTEDCOMMUNITYFILE\n", 0o600, 0, 0).
 		AddFile("/var/lib/snmp/snmpd.conf", "createUser alice SHA PLANTEDPASSPHRASE\nrocommunity PLANTEDCOMMUNITYSTATE\n", 0o600, 0, 0).
 		AddFile("/etc/postfix/main.cf", "smtpd_banner = $myhostname ESMTP\nsmtp_sasl_password_maps = hash:/etc/postfix/sasl_passwd\nmynetworks = 127.0.0.0/8\n", 0o644, 0, 0).
@@ -68,6 +71,8 @@ func plantedHost() *hostfs.MemFS {
 		// the services those secrets belong to start at boot, so that their checks read them
 		AddFile("/lib/systemd/system/snmpd.service", "[Service]\nEnvironmentFile=/etc/default/snmpd\nExecStart=/usr/sbin/snmpd -f --rocommunity=PLANTEDCOMMUNITYOPTION $EXTRA -c /root/agent.conf\nEnvironment=HOME=/srv/homes/agent\n[Install]\nWantedBy=multi-user.target\n", 0o644, 0, 0).
 		AddSymlink("/etc/systemd/system/multi-user.target.wants/snmpd.service", "/lib/systemd/system/snmpd.service").
+		AddFile("/lib/systemd/system/agent2.service", "[Service]\nExecStart=/usr/local/sbin/snmpd -f\n[Install]\nWantedBy=multi-user.target\n", 0o644, 0, 0).
+		AddSymlink("/etc/systemd/system/multi-user.target.wants/agent2.service", "/lib/systemd/system/agent2.service").
 		AddFile("/lib/systemd/system/postfix.service", "[Service]\nExecStart=/usr/sbin/postfix start\n[Install]\nWantedBy=multi-user.target\n", 0o644, 0, 0).
 		AddSymlink("/etc/systemd/system/multi-user.target.wants/postfix.service", "/lib/systemd/system/postfix.service").
 		AddFile("/lib/systemd/system/ssh.service", "[Service]\nEnvironment=API_KEY=PLANTEDUNITENVIRONMENT\nEnvironmentFile=-/etc/default/ssh\nExecStart=/usr/sbin/sshd -D $SSHD_OPTS\n[Install]\nWantedBy=multi-user.target\n", 0o644, 0, 0).
@@ -115,8 +120,10 @@ func TestNoPlantedSecretInAScan(t *testing.T) {
 			t.Errorf("%s is %q: the scan did not read what it was to be tested on", ref, st)
 		}
 	}
-	if !strings.Contains(string(doc), "/srv/homes/agent/.snmp/snmpd.conf:1") {
-		t.Error("the agent's file in its home directory was not read")
+	for _, file := range []string{"/srv/homes/agent/.snmp/snmpd.conf", "/usr/local/etc/snmp/snmpd.conf"} {
+		if !strings.Contains(string(doc), file+":1") {
+			t.Errorf("%s was not read", file)
+		}
 	}
 	// the key file's path names it; the path is not a secret, its content is
 	for _, m := range regexp.MustCompile(`.{0,60}PLANTED[A-Z]*(?:-is-not-a-secret)?.{0,30}`).FindAllString(string(doc), -1) {

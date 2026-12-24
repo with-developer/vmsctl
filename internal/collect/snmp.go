@@ -61,20 +61,24 @@ func (snmpCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (snmpCollector) Type() reflect.Type    { return reflect.TypeFor[SNMP]() }
 
 func (snmpCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, error) {
-	agents := []hostfs.SNMPAgent{{}} // nothing starts an agent: the files say how it would be configured
+	usual := installedAgents(h.FS)
+	agents := usual[:1] // nothing starts an agent: the files say how it would be configured
 	var problems []string
 	hidden := false // there is an agent whose configuration is not known
-	if installed(h.FS, append([]string{"/etc/snmp", "/usr/share/snmp"}, snmpdDaemon.programs...)) {
-		started := snmpdDaemon.starts(ctx, h)
+	if started := snmpdDaemon.starts(ctx, h); started.found || installed(h.FS, append([]string{"/etc/snmp", "/usr/share/snmp"}, snmpdDaemon.programs...)) {
 		problems = started.problems
 		if hidden = len(problems) > 0; started.found {
-			agents = agents[:0]
+			agents = nil
 		}
 		for _, s := range started.servers {
 			agent, problem := s.options.agent(started.units, s.unit)
 			if problem != "" {
 				problems, hidden = append(problems, problem), true
 				continue
+			}
+			known := false
+			if agent.Prefixes, known = snmpPrefixes(h.FS, s.program); !known && len(agent.ConfDirs) == 0 && !agent.NoDefaults {
+				problems = append(problems, "the directories that the SNMP agent "+s.program+" reads are not known")
 			}
 			agents = append(agents, agent)
 		}
@@ -107,10 +111,12 @@ func (snmpCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts,
 		problems = append(problems, cfg.Skipped...)
 	}
 	s.LoopbackOnly = len(agents) > 0 && loopback == len(agents)
-	if hidden && !s.Present {
-		// Whether an agent has a configuration is then said by the usual files.
-		cfg, err := hostfs.ReadSNMPConfig(h.FS, hostfs.SNMPAgent{})
-		s.Present = err != nil || cfg.Present
+	for _, agent := range usual {
+		if hidden && !s.Present {
+			// Whether an agent has a configuration is then said by the usual files.
+			cfg, err := hostfs.ReadSNMPConfig(h.FS, agent)
+			s.Present = err != nil || cfg.Present
+		}
 	}
 	f := engine.Facts{Value: s, Complete: true}
 	if len(problems) > 0 {
@@ -126,6 +132,43 @@ func (snmpCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts,
 	}
 	f.Skipped = problems
 	return f, nil
+}
+
+// installedAgents are the agents that are on the target, as they are without options; one of a package when there is none.
+func installedAgents(fsys hostfs.FS) (agents []hostfs.SNMPAgent) {
+	for _, program := range snmpdDaemon.programs {
+		if installed(fsys, []string{program}) {
+			prefixes, _ := snmpPrefixes(fsys, program)
+			agents = append(agents, hostfs.SNMPAgent{Prefixes: prefixes})
+		}
+	}
+	if len(agents) == 0 {
+		return []hostfs.SNMPAgent{{}}
+	}
+	return agents
+}
+
+// snmpPrefixes returns the directories that an agent built from source may be installed in: /usr/local of /usr/local/sbin/snmpd, and
+// also /usr/local/stow/net-snmp when that is a link to a program there. There is none for the agent of a package. known is false when
+// the path of the program does not say so.
+func snmpPrefixes(fsys hostfs.FS, program string) (prefixes []string, known bool) {
+	for range 8 { // links to links
+		dir := path.Dir(program)
+		packaged := slices.Contains([]string{"/usr/sbin", "/usr/bin", "/sbin", "/bin"}, dir)
+		known = packaged || path.Base(dir) == "sbin" || path.Base(dir) == "bin"
+		if known && !packaged {
+			prefixes = append(prefixes, path.Dir(dir))
+		}
+		target, err := fsys.ReadLink(program)
+		if err != nil {
+			break
+		}
+		if !path.IsAbs(target) {
+			target = path.Join(dir, target)
+		}
+		program = path.Clean(target)
+	}
+	return prefixes, known
 }
 
 // installed reports whether one of the paths is on the target, or may be.

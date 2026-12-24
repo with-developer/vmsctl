@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"net"
 	"path"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -51,6 +52,9 @@ type SNMPCommunity struct {
 type SNMPAgent struct {
 	// Name is -n: the agent reads <Name>.conf. "" is snmpd.
 	Name string
+	// Prefixes are the directories that an agent built from source may be
+	// installed in, such as /usr/local; none for the agent of a package.
+	Prefixes []string
 	// Files are the files of -c, read after the usual ones.
 	Files []string
 	// NoDefaults is -C: the usual files are not read.
@@ -85,14 +89,34 @@ var (
 	snmpPersistentDirs = []string{"/var/lib/snmp", "/var/lib/net-snmp", "/var/net-snmp"}
 )
 
+// directories returns the sets of directories that the agent may look in, the likeliest first. Which one it is was decided when it was
+// built, and cannot be told from outside: "./configure" gives <prefix>/etc/snmp, <prefix>/share/snmp and <prefix>/lib/snmp,
+// "--sysconfdir=/etc" gives /etc/snmp instead of the first, and an agent that runs with the library of a package has the directories
+// of the package. We compared this with net-snmp 5.9.1 and 5.9.4.
+func (a SNMPAgent) directories(fsys FS) (sets [][]string, problems []string) {
+	multiarch, problems, _ := Glob(fsys, snmpMultiarchDirs)
+	packaged := slices.Concat(snmpConfDirs, multiarch)
+	for _, etc := range []string{"", packaged[0]} {
+		for _, prefix := range a.Prefixes {
+			sets = append(sets, []string{cmp.Or(etc, path.Join(prefix, "etc/snmp")), path.Join(prefix, "share/snmp"), path.Join(prefix, "lib/snmp"), path.Join(prefix, "lib64/snmp")})
+		}
+	}
+	sets = append(sets, packaged)
+	if usrEtc := "/usr/etc/snmp"; len(a.Prefixes) == 0 {
+		if _, err := fsys.Stat(usrEtc); !IsMissing(err) { // with --prefix=/usr
+			sets = append(sets, slices.Concat([]string{usrEtc}, packaged[1:]))
+		}
+	}
+	return sets, problems
+}
+
 // snmpFiles are the configuration files of net-snmp, and the copies that a
 // package or an editor leaves next to them (snmpd.conf.rpmsave). They hold
 // community strings and SNMPv3 passphrases, so they are on the denylist, and only
-// this parser reads them. Those in home directories are too (snmpFile).
+// this parser reads them. Those in home directories and in the directories that
+// an agent is built with, under any prefix, are too (snmpFile).
 var snmpFiles = []string{
-	"/etc/snmp/*.conf*", "/etc/snmp/*/*.conf*", "/usr/share/snmp/*.conf*",
-	"/usr/lib/snmp/*.conf*", "/usr/lib64/snmp/*.conf*", "/usr/lib/*/snmp/*.conf*",
-	"/usr/local/etc/snmp/*.conf*", "/usr/local/share/snmp/*.conf*", "/usr/local/lib/snmp/*.conf*",
+	"/usr/lib/*/snmp/*.conf*",
 	"/var/lib/net-snmp/*", "/var/lib/snmp/*", "/var/net-snmp/*",
 }
 
@@ -110,32 +134,66 @@ const (
 	snmpMaxDirs      = 50
 )
 
-// ReadSNMPConfig parses the configuration of an agent. A file of /etc/snmp that
-// cannot be read, other than for not existing, is an error.
+// ReadSNMPConfig parses the configuration of an agent. A file of /etc/snmp, or of
+// the first directory of an agent built from source, that cannot be read, other than
+// for not existing, is an error.
+//
+// When the agent may look in several sets of directories, the first with a file of net-snmp counts, and Skipped says so if with another
+// one somebody could reach the agent in another way.
 func ReadSNMPConfig(fsys FS, agent SNMPAgent) (*SNMPConfig, error) {
 	sr, ok := fsys.(sensitiveReader)
 	if !ok {
 		return nil, &fs.PathError{Op: "read", Path: "/etc/snmp/snmpd.conf", Err: errors.ErrUnsupported}
 	}
-	p := &snmpParser{
-		fsys: fsys, read: sr.readSNMP, name: cmp.Or(agent.Name, "snmpd"), seen: map[string]bool{},
-		cfg: &SNMPConfig{Communities: []SNMPCommunity{}, Listen: []string{}},
+	parser := func(dirs []string) *snmpParser {
+		return &snmpParser{
+			fsys: fsys, read: sr.readSNMP, name: cmp.Or(agent.Name, "snmpd"), seen: map[string]bool{}, dirs: dirs,
+			cfg: &SNMPConfig{Communities: []SNMPCommunity{}, Listen: []string{}},
+		}
 	}
-	p.dirs = agent.ConfDirs
-	if len(p.dirs) > snmpMaxDirs {
-		p.dirs, p.skipped = p.dirs[:snmpMaxDirs], append(p.skipped, "too many configuration directories")
+	if len(agent.ConfDirs) > 0 {
+		p := parser(agent.ConfDirs)
+		if len(p.dirs) > snmpMaxDirs {
+			p.dirs, p.skipped = p.dirs[:snmpMaxDirs], append(p.skipped, "too many configuration directories")
+		}
+		return p.agent(agent, snmpConfDirs[0])
 	}
-	own := len(p.dirs) > 0 // with directories of its own, the agent does not read its state
-	if !own {
-		multiarch, problems, _ := Glob(fsys, snmpMultiarchDirs)
-		p.dirs, p.skipped = slices.Concat(snmpConfDirs, multiarch), append(p.skipped, problems...)
+	sets, problems := agent.directories(fsys)
+	used := max(0, slices.IndexFunc(sets, func(dirs []string) bool { return parser(dirs).haveFiles() }))
+	configs := make([]*SNMPConfig, len(sets))
+	for i, dirs := range sets {
+		p := parser(slices.Clone(dirs))
+		p.skipped = slices.Clone(problems)
 		if agent.Home != "" {
 			p.dirs = append(p.dirs, path.Join(agent.Home, ".snmp"))
 		}
+		var err error
+		if configs[i], err = p.agent(agent, dirs[0]); err != nil && i == used {
+			return nil, err
+		}
 	}
+	cfg := configs[used]
+	for i, other := range configs {
+		if other == nil || !slices.Equal(other.Skipped, cfg.Skipped) || len(other.Communities) > 0 &&
+			(other.LoopbackOnly != cfg.LoopbackOnly || !slices.Equal(other.Communities, cfg.Communities)) {
+			k := 0
+			for k < min(len(sets[used]), len(sets[i]))-1 && sets[used][k] == sets[i][k] {
+				k++
+			}
+			cfg.Skipped = append(cfg.Skipped, fmt.Sprintf(
+				"whether the SNMP agent reads %s or %s was decided when it was built, and who can reach it depends on that (snmpd -Dread_config names the files it reads)", sets[used][k], sets[i][k]))
+			break
+		}
+	}
+	return cfg, nil
+}
+
+// agent reads the configuration of an agent that looks in p.dirs. A file for the agent in the directory first has to be readable.
+func (p *snmpParser) agent(agent SNMPAgent, first string) (*SNMPConfig, error) {
+	own := len(agent.ConfDirs) > 0 // with directories of its own, the agent does not read its state
 	if !agent.NoDefaults {
 		for _, dir := range p.dirs {
-			if err := p.usualFiles(dir, own); err != nil && dir == snmpConfDirs[0] {
+			if err := p.usualFiles(dir, own); err != nil && dir == first {
 				return nil, err
 			}
 		}
@@ -165,6 +223,21 @@ func ReadSNMPConfig(fsys FS, agent SNMPAgent) (*SNMPConfig, error) {
 	p.cfg.Skipped = p.skipped
 	p.cfg.LoopbackOnly = len(p.cfg.Listen) > 0 && !slices.ContainsFunc(p.cfg.Listen, func(a string) bool { return !snmpLoopback(a) })
 	return p.cfg, nil
+}
+
+// haveFiles reports whether one of the directories has a file that the agent would read, or may have.
+func (p *snmpParser) haveFiles() bool {
+	for _, dir := range p.dirs {
+		for _, kind := range []string{p.name, "snmp", "agentx"} {
+			if slices.ContainsFunc(snmpFilesOf(p.fsys, dir, kind, false), func(name string) bool {
+				_, err := p.fsys.Stat(name)
+				return !IsMissing(err)
+			}) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // usualFiles reads what an agent reads of a directory without being told: its
@@ -581,12 +654,15 @@ func snmpLoopback(addr string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+var snmpDirectory = regexp.MustCompile(`/etc/snmp/([^/]+/)?$|/(share|lib|lib64)/snmp/$`)
+
 // snmpFile reports whether name, a clean path, is one of snmpFiles, or such a file
 // in a home directory, wherever that is: programs of net-snmp keep the communities
-// and passphrases of their user in ~/.snmp (snmp_config(5)).
+// and passphrases of their user in ~/.snmp (snmp_config(5)). A net-snmp can be built
+// for any directory, and has its files in etc/snmp, share/snmp and lib/snmp there.
 func snmpFile(name string) bool {
 	dir, base := path.Split(name)
-	if ok, _ := path.Match("*.conf*", base); ok && strings.Contains(dir, "/.snmp/") {
+	if ok, _ := path.Match("*.conf*", base); ok && (strings.Contains(dir, "/.snmp/") || snmpDirectory.MatchString(dir)) {
 		return true
 	}
 	return slices.ContainsFunc(snmpFiles, func(pattern string) bool {

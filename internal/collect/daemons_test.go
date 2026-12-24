@@ -173,6 +173,102 @@ func TestSNMPAgentConfiguration(t *testing.T) {
 	}
 }
 
+// An agent built from source reads the directories it was built with. Compared with net-snmp 5.9.4 (./configure) and 5.9.1
+// (--sysconfdir=/etc), which name them with -Dread_config:path, and what they answered. The one with the library of a package of the
+// same version read the directories of the package.
+func TestSNMPAgentBuiltFromSource(t *testing.T) {
+	const (
+		public  = "rocommunity public\n"
+		strong  = "rouser alice\n"
+		local   = "/usr/local/etc/snmp/snmpd.conf"
+		etc     = "/etc/snmp/snmpd.conf"
+		share   = "/usr/local/share/snmp/snmpd.conf"
+		eitherR = "whether the SNMP agent reads /usr/local/etc/snmp or /etc/snmp was decided"
+		eitherE = "whether the SNMP agent reads /etc/snmp or /usr/local/etc/snmp was decided"
+	)
+	for name, tc := range map[string]struct {
+		program  string // "" for /usr/local/sbin/snmpd
+		files    map[string]string
+		want     string // where the community entries are
+		reason   string
+		loopback string
+	}{
+		"its own file":                 {"", map[string]string{local: public}, local + ":1", "", "false"},
+		"its own file, for the host":   {"", map[string]string{local: "agentaddress 127.0.0.1\n" + public}, local + ":2", "", "true"},
+		"the shared directory":         {"", map[string]string{share: public}, share + ":1", "", "false"},
+		"the library directory":        {"", map[string]string{"/usr/local/lib/snmp/snmpd.local.conf": public}, "/usr/local/lib/snmp/snmpd.local.conf:1", "", "false"},
+		"the other library directory":  {"", map[string]string{"/usr/local/lib64/snmp/snmpd.conf": public}, "/usr/local/lib64/snmp/snmpd.conf:1", "", "false"},
+		"settings for all programs":    {"", map[string]string{"/usr/local/etc/snmp/snmp.conf": "[snmpd] " + public}, "/usr/local/etc/snmp/snmp.conf:1", "", "false"},
+		"its state":                    {"", map[string]string{local: strong, "/var/net-snmp/snmpd.conf": public}, "/var/net-snmp/snmpd.conf:1", "", "false"},
+		"built for /etc":               {"", map[string]string{etc: public}, etc + ":1", "", "false"},
+		"both, its own is weak":        {"", map[string]string{local: public, etc: "rwcommunity private\n"}, local + ":1", eitherR, "unknown"},
+		"both, the other one is weak":  {"", map[string]string{local: strong, etc: public}, "", eitherR, "unknown"},
+		"both, the other one listens":  {"", map[string]string{local: "agentaddress 127.0.0.1\n" + public, etc: "agentaddress udp:161\n"}, local + ":2", "", "true"},
+		"both, the other one is empty": {"", map[string]string{local: public, etc: "# nothing\n"}, local + ":1", "", "false"},
+		"client settings of a package": {"", map[string]string{local: public, "/etc/snmp/snmp.conf": "mibs :\n"}, local + ":1", "", "false"},
+		"another prefix":               {"/opt/net-snmp/sbin/snmpd", map[string]string{"/opt/net-snmp/etc/snmp/snmpd.conf": public}, "/opt/net-snmp/etc/snmp/snmpd.conf:1", "", "false"},
+		"a prefix below /usr": {"/usr/pkg/sbin/snmpd", map[string]string{"/usr/pkg/etc/snmp/snmpd.conf": public, etc: "agentaddress 127.0.0.1\n" + strong}, "/usr/pkg/etc/snmp/snmpd.conf:1",
+			"", "false"},
+		"the prefix /usr": {"/usr/sbin/snmpd", map[string]string{"/usr/etc/snmp/snmpd.conf": public}, "/usr/etc/snmp/snmpd.conf:1", "", "false"},
+		"a limit to the host that it may not read": {"/usr/local/sbin/snmpd -c /srv/x", map[string]string{"/srv/x": public, etc: "agentaddress 127.0.0.1\n"}, "/srv/x:1",
+			eitherE, "unknown"},
+		"a limit in a file that it may not read": {"/usr/local/sbin/snmpd -c /srv/x", map[string]string{"/srv/x": public, local: "agentaddress 127.0.0.1\n", etc: strong}, "/srv/x:1",
+			eitherR, "unknown"},
+		"a limit in the command line too": {"/usr/local/sbin/snmpd -c /srv/x 127.0.0.1", map[string]string{"/srv/x": public, etc: "agentaddress 127.0.0.1\n"}, "/srv/x:1", "", "true"},
+		"a searched include": {"/usr/local/sbin/snmpd -c /usr/local/etc/snmp/main.conf", map[string]string{"/usr/local/etc/snmp/main.conf": "includeSearch foo\n", "/usr/local/etc/snmp/foo.conf": public},
+			"/usr/local/etc/snmp/foo.conf:1", "", "false"},
+		"a searched include, and /etc": {"/usr/local/sbin/snmpd -c /usr/local/etc/snmp/main.conf",
+			map[string]string{"/usr/local/etc/snmp/main.conf": "includeSearch foo\n", "/usr/local/etc/snmp/foo.conf": public, etc: strong}, "", eitherE, "unknown"},
+		"the prefix /usr, and a package": {"/usr/sbin/snmpd", map[string]string{"/usr/etc/snmp/snmpd.conf": public, etc: "agentaddress 127.0.0.1\n"}, "",
+			"whether the SNMP agent reads /etc/snmp or /usr/etc/snmp was decided", "unknown"},
+		"stow":                           {"/srv/farm/sbin/snmpd", map[string]string{"/srv/farm/etc/snmp/snmpd.conf": public, etc: strong}, "/srv/farm/etc/snmp/snmpd.conf:1", "", "false"},
+		"stow, its own":                  {"/srv/farm/sbin/snmpd", map[string]string{"/usr/local/stow/a/etc/snmp/snmpd.conf": public, etc: strong}, "/usr/local/stow/a/etc/snmp/snmpd.conf:1", "", "false"},
+		"a limit to the host of its own": {"/usr/local/sbin/snmpd -C -c /srv/x udp:127.0.0.1:161", map[string]string{"/srv/x": public, etc: "agentaddress 127.0.0.1\n"}, "/srv/x:1", "", "true"},
+		"both, the other one names a state directory": {"", map[string]string{share: strong, "/etc/snmp/snmp.conf": "persistentDir /srv/st\n", "/srv/st/snmpd.conf": public}, "", eitherR, "unknown"},
+		"both, the other one has a searched include":  {"", map[string]string{share: strong, etc: "includeSearch x\n"}, "", "", "false"},
+		"no prefix":                    {"/srv/agent/snmpd", map[string]string{etc: public}, etc + ":1", "the directories that the SNMP agent /srv/agent/snmpd reads are not known", "unknown"},
+		"no prefix, its own file only": {"/srv/agent/snmpd -C -c /srv/agent/x", map[string]string{"/srv/agent/x": public, etc: public}, "/srv/agent/x:1", "", "false"},
+		"a file with -c":               {"/usr/local/sbin/snmpd -c /srv/x", map[string]string{"/srv/x": public, local: strong}, "/srv/x:1", "", "false"},
+		"only a file with -c":          {"/usr/local/sbin/snmpd -C -c /srv/x", map[string]string{"/srv/x": strong, local: public, etc: public}, "", "", "false"},
+		"the agent of a package":       {"/usr/sbin/snmpd", map[string]string{local: public, etc: strong}, "", "", "false"},
+		"a link to one from source":    {"/usr/bin/snmpd", map[string]string{local: public}, local + ":1", "", "false"},
+	} {
+		if tc.program == "" {
+			tc.program = "/usr/local/sbin/snmpd"
+		}
+		m := hostfs.NewMemFS().AddFile("/usr/local/stow/a/sbin/snmpd", "\x7fELFa", 0o755, 0, 0).AddSymlink("/srv/farm/sbin/snmpd", "/usr/local/stow/a/sbin/snmpd")
+		if !strings.HasPrefix(tc.program, "/opt/") {
+			m.AddFile("/usr/local/sbin/snmpd", "\x7fELF", 0o755, 0, 0).AddSymlink("/usr/bin/snmpd", "../local/sbin/snmpd")
+		}
+		enable(m, "agent.service", "[Service]\nExecStart="+tc.program+"\n")
+		for file, text := range tc.files {
+			m.AddFile(file, text, 0o600, 0, 0)
+		}
+		s, f := snmpFacts(t, hostfs.NewTestHost(m, nil, false))
+		var where []string
+		for _, c := range s.Communities {
+			where = append(where, c.Where)
+		}
+		loopback := fmt.Sprint(s.LoopbackOnly)
+		if slices.Contains(f.Unknown, "loopback_only") {
+			loopback = "unknown"
+		}
+		reason := strings.Join(f.Skipped, "\n")
+		if got := strings.Join(where, " "); got != tc.want || loopback != tc.loopback || !strings.Contains(reason, tc.reason) || tc.reason == "" && reason != "" {
+			t.Errorf("%s: communities at %q, want %q; loopback %s, want %s; reason %q, want %q", name, got, tc.want, loopback, tc.loopback, reason, tc.reason)
+		}
+		if (tc.reason != "") != slices.Contains(f.Partial, "communities") {
+			t.Errorf("%s: partial %v", name, f.Partial)
+		}
+	}
+	// A shell starts it, so its options are not known; that it has a configuration is.
+	m := hostfs.NewMemFS().AddFile("/usr/local/sbin/snmpd", "\x7fELF", 0o755, 0, 0).AddFile(local, strong, 0o600, 0, 0)
+	enable(m, "agent.service", "[Service]\nExecStart=/bin/sh -c 'exec /usr/local/sbin/snmpd'\n")
+	if s, f := snmpFacts(t, hostfs.NewTestHost(m, nil, false)); !s.Present || len(f.Partial) == 0 {
+		t.Errorf("behind a shell: present %v, partial %v", s.Present, f.Partial)
+	}
+}
+
 // The addresses of the command line and of the files add up.
 func TestSNMPAgentAddresses(t *testing.T) {
 	for _, tc := range []struct {
@@ -222,6 +318,10 @@ func TestSNMPAgentSecrets(t *testing.T) {
 			m.AddFile("/etc/a", "rocommunity PLANTED\ncom2sec n default PLANTED\nrocommunity \"PLANTED\n", 0o600, 0, 0).
 				AddFile("/etc/tok.env", "TOKEN=PLANTED\n", 0o600, 0, 0).
 				AddFile("/var/lib/snmp/snmpd.conf", "createUser x SHA PLANTED\nrocommunity PLANTED\n", 0o600, 0, 0).
+				AddFile("/usr/local/etc/snmp/snmpd.conf", "createUser x SHA PLANTED\nrocommunity PLANTED\nrwcommunity \"PLANTED\nincludeDir PLANTED\n", 0o600, 0, 0).
+				AddFile("/usr/local/sbin/snmpd", "", 0o755, 0, 0).
+				AddFile(unitDir+"local.service", "[Service]\nEnvironmentFile=/etc/tok.env\nExecStart=/usr/local/sbin/snmpd "+options+"\n", 0o644, 0, 0).
+				AddSymlink(unitDir+"multi-user.target.wants/local.service", "../local.service").
 				AddFile(unitDir+"snmpd.service.d/o.conf", "[Service]\nEnvironmentFile=/etc/tok.env\nExecStart=\nExecStart=/usr/sbin/snmpd "+options+"\n", 0o644, 0, 0)
 		}))
 		data, err := json.Marshal([]any{s, f.Skipped, f.Unknown, f.Partial})
