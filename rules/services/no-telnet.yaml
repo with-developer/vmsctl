@@ -1,22 +1,27 @@
 id: services.no-telnet
-version: 1
+version: 2
 title: Telnet is not started
 title_ko: 텔넷 서비스 미사용
 severity: medium
 description: >-
   Lists the ways the telnet service is started: enabled units, units running now, init scripts and
-  inetd/xinetd entries, found by service name or program.
+  inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (tcp 23)
+  that none of these starts is listed too, whatever program it is (on the loopback interface only the
+  service's own programs). An image or a mounted root cannot show that.
 description_ko: >-
-  telnet 서비스가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아
-  나열합니다.
+  telnet 서비스가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다. 실행 중인
+  시스템에서는 이런 경로 없이 해당 포트(tcp 23)에서 수신 대기하는 프로그램도 종류와 상관없이 나열합니다(루프백 인터페이스에서는 그 서비스의 프로그램만). 이미지나 마운트한 루트에서는 이를
+  확인할 수 없습니다.
 rationale: >-
   Telnet sends passwords and sessions in clear text.
 rationale_ko: >-
   텔넷은 비밀번호와 세션을 평문으로 보냅니다.
 remediation: >-
-  Disable telnet and use SSH.
+  Disable telnet and use SSH. Stop a program that is only listening, and remove what starts it (rc.local, a
+  cron job); if it is another service, waive this check.
 remediation_ko: >-
-  텔넷을 끄고 SSH를 쓰세요.
+  텔넷을 끄고 SSH를 쓰세요. 수신 대기만 하고 있는 프로그램은 종료하고, 그 프로그램을 시작하는 설정(rc.local, cron 작업)도 지우세요. 다른 서비스라면 이 점검을
+  예외(waiver)로 두세요.
 violations:
   over: services.started
   as: s
@@ -41,3 +46,7 @@ tests:
     facts:
       services: {started: []}
     want: ERROR
+  - name: only listening
+    facts:
+      services: {started: [{service: telnet, name: tcp port 23 of 0.0.0.0, kind: listening, program: "/usr/bin/busybox", source: /proc/net/tcp}]}
+    want: FAIL

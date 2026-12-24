@@ -127,3 +127,30 @@ at all. So a drop-in could make any unit start telnet unseen, and sshd with
 
 Alternative considered: `systemctl show -p ExecStart` gives the command line that systemd loaded, but
 with the variables not filled in, only on a live host, and with arguments that can hold secrets.
+
+## Amendment: services that only their port tells (2026-12-24, issue #583)
+
+telnetd started by hand, from `rc.local` or by cron has no unit, script or inetd entry, so "telnet is not started" passed
+while port 23 answered. The first decision was to combine signals in the checks and to leave the owner of a socket out.
+Now `services.started` itself has these services, with the kind `listening`, so every check that reads it sees them.
+
+- A listener counts on a fixed list of ports: FTP 21, telnet 23, TFTP 69, finger 79, SNMP 161, rexec, rlogin and rsh 512 to
+  514, talk 517 and 518, echo 7, discard 9, daytime 13 and chargen 19. rpcbind (111) is not there: no check wants it off, and
+  the legacy RPC services get their ports from it.
+- **Any program on the port counts**, because busybox, socat or a container's proxy can serve telnet as well as telnetd. The
+  entry names the program, so that a reader can tell, and waive the check if it is another service. Three programs
+  are known to be one: rsyslogd and syslog-ng, which receive logs on tcp 514, and sshd.
+- **On the loopback interface only the service's own programs count.** Such a listener is not reachable from the network, and
+  any user's program may be behind a tunnel or a test there. The service's own program does count, as a unit that
+  starts it does, whatever address it listens on.
+- A listener is left out when a unit, script or inetd entry already starts the service: it is that one.
+- The owner comes from `/proc/<pid>/fd` and `/proc/<pid>/exe`, which are read only when one of these ports has a listener.
+  Without root the owner is not seen, and the entry has no program: it still counts, except on the loopback interface.
+- When the sockets of a running host cannot be read (another network namespace, no `/proc/net`), `services.started` is
+  partial, so that these checks cannot pass. Without root vmsctl cannot compare its namespace with that of process 1; it
+  then uses the sockets that it sees, because it is almost always the same one and every service check would be `ERROR` otherwise.
+- An image or a mounted root has no sockets. The checks then say what is set up to start, as before.
+- snmpd and vsftpd that listen without a unit have options that are not known (`/proc/<pid>/cmdline` stays on the denylist),
+  so the checks of their configuration cannot pass.
+
+A server that is started by hand on another port is still not seen.

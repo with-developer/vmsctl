@@ -1,14 +1,17 @@
 id: services.review-remote-root-login
-version: 1
+version: 2
 title: Review root login through telnet and other remote terminal services
 title_ko: telnet 등 원격 터미널 서비스의 root 로그인 검토
 severity: high
 description: >-
-  Applies when telnet or rlogin is started; then shows how, for a review of whether root can log
-  in through it. Not applicable otherwise. The OpenSSH checks do not cover these services.
+  Applies when telnet or rlogin is started; then shows how, for a review of whether root can log in through
+  it. Not applicable otherwise. The OpenSSH checks do not cover these services. On a running system, a
+  listener on the port (tcp 23, 513) that nothing else starts counts as telnet or rlogin, whatever program it
+  is.
 description_ko: >-
-  telnet이나 rlogin이 시작되어 있을 때 적용됩니다. 그 서비스로 root가 로그인할 수 있는지 검토할 수 있도록 서비스가 시작된 경로를 보여 줍니다. 그 밖에는
-  해당하지 않습니다. OpenSSH 점검은 이 서비스들을 다루지 않습니다.
+  telnet이나 rlogin이 시작되어 있을 때 적용됩니다. 그 서비스로 root가 로그인할 수 있는지 검토할 수 있도록 서비스가 시작된 경로를 보여 줍니다. 그 밖에는 해당하지 않습니다.
+  OpenSSH 점검은 이 서비스들을 다루지 않습니다. 실행 중인 시스템에서는 다른 시작 경로 없이 포트(tcp 23, 513)에서 수신 대기하는 프로그램도 종류와 상관없이 telnet이나
+  rlogin으로 봅니다.
 rationale: >-
   A telnet or rlogin server lets root log in remotely unless its login stack refuses it, and it
   sends the password in clear text.
@@ -67,4 +70,8 @@ tests:
   - name: telnet socket
     facts:
       services: {started: [{service: telnet, name: telnet.socket, kind: unit, source: "/etc/systemd/system/sockets.target.wants/telnet.socket"}]}
+    want: MANUAL
+  - name: only listening
+    facts:
+      services: {started: [{service: telnet, name: tcp port 23 of 0.0.0.0, kind: listening, source: /proc/net/tcp}]}
     want: MANUAL

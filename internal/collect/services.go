@@ -20,7 +20,8 @@ import (
 // Services are the `services` facts: which services are set up to start,
 // read from the files that decide it (unit files and their links, SysV init
 // links, inetd and xinetd configuration), so they are the same under --root;
-// and, on a live target, which systemd units are active.
+// and, on a live target, which systemd units are active and which services
+// listen without any of these.
 //
 // Known gaps: units started only through Wants= or Requires= in other unit
 // files or drop-ins, and units that presets enable on a golden image's first
@@ -50,8 +51,13 @@ type Services struct {
 	// Started lists everything above that starts a service: enabled units
 	// that are not masked, active units (live), enabled SysV scripts without
 	// a unit of the same name, inetd lines and enabled xinetd services.
-	// Checks for a service match it by name or program. It is partial when
-	// the active units are unknown.
+	// Checks for a service match it by name or program. On a live target it
+	// also lists the services that nothing above starts but that listen on their
+	// port (kind "listening": FTP, telnet, TFTP, finger, SNMP, the r-services,
+	// talk, echo, discard, daytime and chargen), whatever program has the port;
+	// only rsyslogd, syslog-ng and sshd are known to be another service. On the
+	// loopback interface only the service's own programs count. It is partial
+	// when the active units or the sockets are unknown.
 	Started []StartedService `json:"started"`
 }
 
@@ -61,9 +67,11 @@ type StartedService struct {
 	// "telnet" for telnet.socket, telnet@.service or an inetd telnet line.
 	Service string `json:"service"`
 	// Name is the unit, script or inetd/xinetd service name.
+	// A listening one has its port and address, "tcp port 23 of 0.0.0.0".
 	Name string `json:"name"`
-	Kind string `json:"kind"` // unit, active, sysv, inetd or xinetd
-	// Program is the path of the program it runs, when known.
+	Kind string `json:"kind"` // unit, active, sysv, inetd, xinetd or listening
+	// Program is the path of the program it runs, when known. Which program
+	// has a port is known to root only.
 	Program string `json:"program"`
 	Source  string `json:"source"`
 }
@@ -147,7 +155,7 @@ const (
 type servicesCollector struct{}
 
 func (servicesCollector) Name() string          { return "services" }
-func (servicesCollector) Version() int          { return 2 }
+func (servicesCollector) Version() int          { return 3 }
 func (servicesCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (servicesCollector) Type() reflect.Type    { return reflect.TypeFor[Services]() }
 
@@ -159,11 +167,14 @@ func (servicesCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fa
 		// Without the active units, a running service can hide.
 		f.Unknown, f.Partial, f.Skipped = []string{"active"}, []string{"started"}, append(f.Skipped, err.Error())
 	}
+	if r.sockets != nil {
+		f.Partial, f.Skipped = []string{"started"}, append(f.Skipped, r.sockets.Error())
+	}
 	return f, nil
 }
 
 // readServices reads the services of the target. The error says why the
-// active units are not known; the reader's skipped and unitProblems say what else
+// active units are not known; the reader's skipped, unitProblems and sockets say what else
 // is missing.
 func readServices(ctx context.Context, h *hostfs.Host) (*Services, *serviceReader, error) {
 	r := &serviceReader{fsys: h.FS, unitFiles: newUnitFiles(h.FS, h.Live)}
@@ -171,6 +182,9 @@ func readServices(ctx context.Context, h *hostfs.Host) (*Services, *serviceReade
 	s.Systemd = r.systemd
 	err := s.readActive(ctx, h)
 	s.Started = r.started(s)
+	if h.Live {
+		s.Started, r.sockets = listeners(ctx, h, s.Started)
+	}
 	return s, r, err
 }
 
@@ -295,6 +309,7 @@ type serviceReader struct {
 	skipped   []string
 	// unitProblems are what could not be read of single units, started or not.
 	unitProblems []string
+	sockets      error // why the listening sockets are not known
 }
 
 // readDir lists dir; a missing directory is empty, an unreadable one is

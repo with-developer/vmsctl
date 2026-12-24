@@ -21,7 +21,8 @@ import (
 // Sockets are the `sockets` facts: the TCP and UDP sockets of the running
 // system that accept traffic, from /proc/net. Which program owns a socket is
 // not recorded, and a port alone does not identify a service (RPC services
-// get theirs from rpcbind): checks combine sockets with other signals.
+// get theirs from rpcbind): checks combine sockets with other signals, and
+// services.started has the services that only their port tells.
 type Sockets struct {
 	Listening []Socket `json:"listening"`
 }
@@ -35,6 +36,8 @@ type Socket struct {
 	Loopback bool   `json:"loopback"`
 	UID      int64  `json:"uid"`
 	Source   string `json:"source"`
+
+	inode string // tells the process that has the socket
 }
 
 // procNetTables are read in this order.
@@ -104,7 +107,7 @@ func parseProcNet(file, protocol string, data []byte) ([]Socket, error) {
 	sc.Buffer(make([]byte, 0, 4096), 64<<10)
 	for line := 1; sc.Scan(); line++ {
 		f := strings.Fields(sc.Text())
-		if line == 1 || len(f) < 8 {
+		if line == 1 || len(f) < 10 {
 			continue // header
 		}
 		local, remote, state := f[1], f[2], f[3]
@@ -123,7 +126,7 @@ func parseProcNet(file, protocol string, data []byte) ([]Socket, error) {
 		}
 		out = append(out, Socket{
 			Protocol: protocol, Address: addr.String(), Port: int64(port),
-			Loopback: addr.Unmap().IsLoopback(), UID: uid, Source: fmt.Sprintf("%s:%d", file, line),
+			Loopback: addr.Unmap().IsLoopback(), UID: uid, Source: fmt.Sprintf("%s:%d", file, line), inode: f[9],
 		})
 	}
 	return out, sc.Err()

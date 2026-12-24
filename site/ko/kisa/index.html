@@ -121,7 +121,7 @@ sudo vmsctl scan --profile kisa-2026 --lang ko</code></pre>
 </div>
 <div class="check">
 <h3><code>services.review-remote-root-login</code> telnet 등 원격 터미널 서비스의 root 로그인 검토</h3>
-<p>telnet이나 rlogin이 시작되어 있을 때 적용됩니다. 그 서비스로 root가 로그인할 수 있는지 검토할 수 있도록 서비스가 시작된 경로를 보여 줍니다. 그 밖에는 해당하지 않습니다. OpenSSH 점검은 이 서비스들을 다루지 않습니다.</p>
+<p>telnet이나 rlogin이 시작되어 있을 때 적용됩니다. 그 서비스로 root가 로그인할 수 있는지 검토할 수 있도록 서비스가 시작된 경로를 보여 줍니다. 그 밖에는 해당하지 않습니다. OpenSSH 점검은 이 서비스들을 다루지 않습니다. 실행 중인 시스템에서는 다른 시작 경로 없이 포트(tcp 23, 513)에서 수신 대기하는 프로그램도 종류와 상관없이 telnet이나 rlogin으로 봅니다.</p>
 <p><b>왜 중요한가.</b> telnet이나 rlogin 서버는 로그인 스택이 거부하지 않으면 root가 원격으로 로그인하게 두고, 비밀번호도 평문으로 보냅니다.</p>
 <p><b>조치 방법.</b> 서비스를 끄고(services.no-telnet, services.no-r-services) SSH를 쓰세요. 꼭 실행해야 한다면 root를 막으세요. pam_securetty가 아직 있는 시스템(오래된 배포판)에서는 그 서비스의 PAM 로그인 스택에 <code>auth required pam_securetty.so</code>를 넣고 /etc/securetty에서 pts/N 줄을 모두 지우세요. 그렇지 않은 곳에서는 다른 방법으로 서비스가 root를 거부하게 해야 합니다.</p>
 <p><b>사람이 판단합니다.</b> 그 서비스로 root가 로그인할 수 없는지 확인하세요(그 모듈이 있는 곳에서는 auth 스택의 pam_securetty와 /etc/securetty에 pts/N 줄이 없는 것). 더 좋은 방법은 서비스를 끄는 것입니다.</p>
@@ -542,9 +542,9 @@ sudo vmsctl scan --profile kisa-2026 --lang ko</code></pre>
 <p class="meta">중요도 <b class="sev-high">높음</b></p>
 <div class="check">
 <h3><code>services.no-finger</code> finger 서비스 미사용</h3>
-<p>finger 서비스(fingerd, cfingerd)가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다.</p>
+<p>finger 서비스(fingerd, cfingerd)가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다. 실행 중인 시스템에서는 이런 경로 없이 해당 포트(tcp 79)에서 수신 대기하는 프로그램도 종류와 상관없이 나열합니다(루프백 인터페이스에서는 그 서비스의 프로그램만). 이미지나 마운트한 루트에서는 이를 확인할 수 없습니다.</p>
 <p><b>왜 중요한가.</b> finger는 네트워크의 누구에게나 이 호스트의 사용자가 누구이고 언제 로그인하는지 알려 줍니다.</p>
-<p><b>조치 방법.</b> 서비스를 끄세요. inetd/xinetd 항목을 지우거나 그 유닛을 <code>systemctl disable --now</code>로 끕니다.</p>
+<p><b>조치 방법.</b> 서비스를 끄세요. inetd/xinetd 항목을 지우거나 그 유닛을 <code>systemctl disable --now</code>로 끕니다. 수신 대기만 하고 있는 프로그램은 종료하고, 그 프로그램을 시작하는 설정(rc.local, cron 작업)도 지우세요. 다른 서비스라면 이 점검을 예외(waiver)로 두세요.</p>
 </div>
 </section>
 <section class="control" id="u-35">
@@ -564,7 +564,7 @@ sudo vmsctl scan --profile kisa-2026 --lang ko</code></pre>
 </div>
 <div class="check">
 <h3><code>services.review-anonymous-sharing</code> 파일 공유 서비스 익명 접근 검토</h3>
-<p>다른 점검이 읽지 않는 파일 공유 서비스가 시작되어 있을 때 적용됩니다. NFS, vsftpd가 아닌 FTP 서버, 설정 파일이 없는 vsftpd나 Samba가 해당합니다(vsftpd.conf가 있는 vsftpd는 services.vsftpd-no-anonymous, smb.conf가 있는 Samba는 services.samba-no-guest가 봅니다). 설정을 검토할 수 있도록 그 서비스가 시작되는 경로를 보여 줍니다. 그 밖에는 해당하지 않습니다.</p>
+<p>다른 점검이 읽지 않는 파일 공유 서비스가 시작되어 있을 때 적용됩니다. NFS, vsftpd가 아닌 FTP 서버, 설정 파일이 없는 vsftpd나 Samba가 해당합니다(vsftpd.conf가 있는 vsftpd는 services.vsftpd-no-anonymous, smb.conf가 있는 Samba는 services.samba-no-guest가 봅니다). 설정을 검토할 수 있도록 그 서비스가 시작되는 경로를 보여 줍니다. 그 밖에는 해당하지 않습니다. 실행 중인 시스템에서는 다른 시작 경로 없이 FTP 포트(tcp 21)에서 수신 대기하는 프로그램도 종류와 상관없이 FTP 서버로 봅니다.</p>
 <p><b>왜 중요한가.</b> 공유 파일에 익명으로 접근할 수 있으면 누구나 그 파일을 읽을 수 있고, 때로는 쓸 수도 있습니다.</p>
 <p><b>조치 방법.</b> 나열된 서비스가 익명 접근을 허용하지 않는지 확인하세요. vsftpd는 <code>anonymous_enable=NO</code>, NFS는 아는 호스트만 허용하고 root_squash를 쓰기, Samba는 게스트 접근 금지입니다.</p>
 <p><b>사람이 판단합니다.</b> 나열된 서비스가 익명 접근을 허용하지 않는지 확인하세요. vsftpd는 <code>anonymous_enable=NO</code>, NFS는 아는 호스트만 허용하고 root_squash를 쓰기, Samba는 게스트 접근 금지입니다.</p>
@@ -575,9 +575,9 @@ sudo vmsctl scan --profile kisa-2026 --lang ko</code></pre>
 <p class="meta">중요도 <b class="sev-high">높음</b></p>
 <div class="check">
 <h3><code>services.no-r-services</code> r 계열 서비스 미사용</h3>
-<p>rsh, rlogin, rexec(inetd의 shell, login, exec 서비스나 그 유닛)가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다.</p>
+<p>rsh, rlogin, rexec(inetd의 shell, login, exec 서비스나 그 유닛)가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다. 실행 중인 시스템에서는 이런 경로 없이 해당 포트(tcp 512, 513, 514)에서 수신 대기하는 프로그램도 종류와 상관없이 나열합니다(루프백 인터페이스에서는 그 서비스의 프로그램만). tcp 514로 로그를 받는 rsyslogd와 syslog-ng는 rsh로 세지 않습니다. 이미지나 마운트한 루트에서는 이를 확인할 수 없습니다.</p>
 <p><b>왜 중요한가.</b> r 계열 서비스는 비밀번호를 평문으로 보내고 주소만으로 호스트를 신뢰합니다.</p>
-<p><b>조치 방법.</b> rsh, rlogin, rexec를 끄고 SSH를 쓰세요.</p>
+<p><b>조치 방법.</b> rsh, rlogin, rexec를 끄고 SSH를 쓰세요. 수신 대기만 하고 있는 프로그램은 종료하고, 그 프로그램을 시작하는 설정(rc.local, cron 작업)도 지우세요. 다른 서비스라면 이 점검을 예외(waiver)로 두세요.</p>
 </div>
 </section>
 <section class="control" id="u-37">
@@ -631,9 +631,9 @@ sudo vmsctl scan --profile kisa-2026 --lang ko</code></pre>
 <p class="meta">중요도 <b class="sev-high">높음</b></p>
 <div class="check">
 <h3><code>services.no-dos-prone</code> 트래픽을 증폭하는 서비스 미사용</h3>
-<p>echo, discard, daytime, chargen 서비스가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름으로 찾아 나열합니다.</p>
+<p>echo, discard, daytime, chargen 서비스가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름으로 찾아 나열합니다. 실행 중인 시스템에서는 이런 경로 없이 해당 포트(7, 9, 13, 19)에서 수신 대기하는 프로그램도 종류와 상관없이 나열합니다(루프백 인터페이스에서는 그 서비스의 프로그램만). 이미지나 마운트한 루트에서는 이를 확인할 수 없습니다.</p>
 <p><b>왜 중요한가.</b> 이 테스트용 서비스들은 누구에게나 응답하므로, 공격자가 이를 거쳐 트래픽을 되돌리거나 증폭할 수 있습니다.</p>
-<p><b>조치 방법.</b> inetd/xinetd에서 끄세요(<code>disable = yes</code>).</p>
+<p><b>조치 방법.</b> inetd/xinetd에서 끄세요(<code>disable = yes</code>). 수신 대기만 하고 있는 프로그램은 종료하고, 그 프로그램을 시작하는 설정(rc.local, cron 작업)도 지우세요. 다른 서비스라면 이 점검을 예외(waiver)로 두세요.</p>
 </div>
 </section>
 <section class="control" id="u-39">
@@ -698,9 +698,9 @@ sudo vmsctl scan --profile kisa-2026 --lang ko</code></pre>
 <p class="meta">중요도 <b class="sev-high">높음</b></p>
 <div class="check">
 <h3><code>services.no-tftp-talk</code> tftp, talk 서비스 미사용</h3>
-<p>tftp, talk, ntalk 서비스가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다.</p>
+<p>tftp, talk, ntalk 서비스가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다. 실행 중인 시스템에서는 이런 경로 없이 해당 포트(udp 69, 517, 518)에서 수신 대기하는 프로그램도 종류와 상관없이 나열합니다(루프백 인터페이스에서는 그 서비스의 프로그램만). 이미지나 마운트한 루트에서는 이를 확인할 수 없습니다.</p>
 <p><b>왜 중요한가.</b> tftp는 인증 없이 파일을 내어 주고, talk는 오래되어 필요 없는 채팅 서비스입니다.</p>
-<p><b>조치 방법.</b> 이 서비스들을 끄세요.</p>
+<p><b>조치 방법.</b> 이 서비스들을 끄세요. 수신 대기만 하고 있는 프로그램은 종료하고, 그 프로그램을 시작하는 설정(rc.local, cron 작업)도 지우세요. 다른 서비스라면 이 점검을 예외(waiver)로 두세요.</p>
 </div>
 </section>
 <section class="control" id="u-45">
@@ -809,9 +809,9 @@ sudo vmsctl scan --profile kisa-2026 --lang ko</code></pre>
 <p class="meta">중요도 <b class="sev-medium">중간</b></p>
 <div class="check">
 <h3><code>services.no-telnet</code> 텔넷 서비스 미사용</h3>
-<p>telnet 서비스가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다.</p>
+<p>telnet 서비스가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다. 실행 중인 시스템에서는 이런 경로 없이 해당 포트(tcp 23)에서 수신 대기하는 프로그램도 종류와 상관없이 나열합니다(루프백 인터페이스에서는 그 서비스의 프로그램만). 이미지나 마운트한 루트에서는 이를 확인할 수 없습니다.</p>
 <p><b>왜 중요한가.</b> 텔넷은 비밀번호와 세션을 평문으로 보냅니다.</p>
-<p><b>조치 방법.</b> 텔넷을 끄고 SSH를 쓰세요.</p>
+<p><b>조치 방법.</b> 텔넷을 끄고 SSH를 쓰세요. 수신 대기만 하고 있는 프로그램은 종료하고, 그 프로그램을 시작하는 설정(rc.local, cron 작업)도 지우세요. 다른 서비스라면 이 점검을 예외(waiver)로 두세요.</p>
 </div>
 </section>
 <section class="control" id="u-53">
@@ -825,7 +825,7 @@ sudo vmsctl scan --profile kisa-2026 --lang ko</code></pre>
 </div>
 <div class="check">
 <h3><code>services.review-ftp-other</code> FTP 서버의 배너·암호화·root 로그인 설정 검토</h3>
-<p>vsftpd가 아닌 FTP 서버가 시작되어 있거나, vsftpd가 시작되어 있는데 vsftpd.conf가 없을 때 적용됩니다(설정이 있는 vsftpd는 services.vsftpd-banner, services.vsftpd-tls, services.vsftpd-no-root가 봅니다). 설정을 검토할 수 있도록 그 서버가 시작된 경로를 보여 줍니다. 그 밖에는 해당하지 않습니다.</p>
+<p>vsftpd가 아닌 FTP 서버가 시작되어 있거나, vsftpd가 시작되어 있는데 vsftpd.conf가 없을 때 적용됩니다(설정이 있는 vsftpd는 services.vsftpd-banner, services.vsftpd-tls, services.vsftpd-no-root가 봅니다). 설정을 검토할 수 있도록 그 서버가 시작된 경로를 보여 줍니다. 그 밖에는 해당하지 않습니다. 실행 중인 시스템에서는 다른 시작 경로 없이 포트(tcp 21)에서 수신 대기하는 프로그램도 종류와 상관없이 FTP 서버로 봅니다.</p>
 <p><b>왜 중요한가.</b> 일반 FTP는 비밀번호를 평문으로 보내고, 버전이 적힌 배너는 공격자에게 어떤 공격을 시도할지 알려 주며, FTP로 root가 로그인하면 호스트가 위험해집니다.</p>
 <p><b>조치 방법.</b> FTP 서버가 TLS를 요구하는지(또는 SFTP로 대체했는지), 배너에 버전을 감추는지, root를 거부하는지(ftpusers) 확인하세요.</p>
 <p><b>사람이 판단합니다.</b> FTP 서버가 TLS를 요구하는지(또는 SFTP로 대체했는지), 배너에 버전을 감추는지, root를 거부하는지(ftpusers) 확인하세요.</p>
@@ -842,7 +842,7 @@ sudo vmsctl scan --profile kisa-2026 --lang ko</code></pre>
 </div>
 <div class="check">
 <h3><code>services.review-ftp-other</code> FTP 서버의 배너·암호화·root 로그인 설정 검토</h3>
-<p>vsftpd가 아닌 FTP 서버가 시작되어 있거나, vsftpd가 시작되어 있는데 vsftpd.conf가 없을 때 적용됩니다(설정이 있는 vsftpd는 services.vsftpd-banner, services.vsftpd-tls, services.vsftpd-no-root가 봅니다). 설정을 검토할 수 있도록 그 서버가 시작된 경로를 보여 줍니다. 그 밖에는 해당하지 않습니다.</p>
+<p>vsftpd가 아닌 FTP 서버가 시작되어 있거나, vsftpd가 시작되어 있는데 vsftpd.conf가 없을 때 적용됩니다(설정이 있는 vsftpd는 services.vsftpd-banner, services.vsftpd-tls, services.vsftpd-no-root가 봅니다). 설정을 검토할 수 있도록 그 서버가 시작된 경로를 보여 줍니다. 그 밖에는 해당하지 않습니다. 실행 중인 시스템에서는 다른 시작 경로 없이 포트(tcp 21)에서 수신 대기하는 프로그램도 종류와 상관없이 FTP 서버로 봅니다.</p>
 <p><b>왜 중요한가.</b> 일반 FTP는 비밀번호를 평문으로 보내고, 버전이 적힌 배너는 공격자에게 어떤 공격을 시도할지 알려 주며, FTP로 root가 로그인하면 호스트가 위험해집니다.</p>
 <p><b>조치 방법.</b> FTP 서버가 TLS를 요구하는지(또는 SFTP로 대체했는지), 배너에 버전을 감추는지, root를 거부하는지(ftpusers) 확인하세요.</p>
 <p><b>사람이 판단합니다.</b> FTP 서버가 TLS를 요구하는지(또는 SFTP로 대체했는지), 배너에 버전을 감추는지, root를 거부하는지(ftpusers) 확인하세요.</p>
@@ -863,7 +863,7 @@ sudo vmsctl scan --profile kisa-2026 --lang ko</code></pre>
 <p class="meta">중요도 <b class="sev-low">낮음</b></p>
 <div class="check">
 <h3><code>services.review-ftp-server</code> FTP 서버 설정 검토</h3>
-<p>FTP 서버가 시작되어 있을 때 적용됩니다. 설정을 검토할 수 있도록 그 서버가 시작된 경로를 보여 줍니다. 그 밖에는 해당하지 않습니다.</p>
+<p>FTP 서버가 시작되어 있을 때 적용됩니다. 설정을 검토할 수 있도록 그 서버가 시작된 경로를 보여 줍니다. 그 밖에는 해당하지 않습니다. 실행 중인 시스템에서는 다른 시작 경로 없이 포트(tcp 21)에서 수신 대기하는 프로그램도 종류와 상관없이 FTP 서버로 봅니다.</p>
 <p><b>왜 중요한가.</b> 일반 FTP는 비밀번호를 평문으로 보내고, 버전이 적힌 배너는 공격자에게 어떤 공격을 시도할지 알려 줍니다.</p>
 <p><b>조치 방법.</b> FTP 서버가 TLS를 요구하는지(또는 SFTP로 대체했는지), 배너에 버전을 감추는지, 필요한 주소의 접속만 받는지, root를 거부하는지(ftpusers, user_list) 확인하세요.</p>
 <p><b>사람이 판단합니다.</b> FTP 서버가 TLS를 요구하는지(또는 SFTP로 대체했는지), 배너에 버전을 감추는지, 필요한 주소의 접속만 받는지, root를 거부하는지(ftpusers, user_list) 확인하세요.</p>
@@ -880,7 +880,7 @@ sudo vmsctl scan --profile kisa-2026 --lang ko</code></pre>
 </div>
 <div class="check">
 <h3><code>services.review-ftp-other</code> FTP 서버의 배너·암호화·root 로그인 설정 검토</h3>
-<p>vsftpd가 아닌 FTP 서버가 시작되어 있거나, vsftpd가 시작되어 있는데 vsftpd.conf가 없을 때 적용됩니다(설정이 있는 vsftpd는 services.vsftpd-banner, services.vsftpd-tls, services.vsftpd-no-root가 봅니다). 설정을 검토할 수 있도록 그 서버가 시작된 경로를 보여 줍니다. 그 밖에는 해당하지 않습니다.</p>
+<p>vsftpd가 아닌 FTP 서버가 시작되어 있거나, vsftpd가 시작되어 있는데 vsftpd.conf가 없을 때 적용됩니다(설정이 있는 vsftpd는 services.vsftpd-banner, services.vsftpd-tls, services.vsftpd-no-root가 봅니다). 설정을 검토할 수 있도록 그 서버가 시작된 경로를 보여 줍니다. 그 밖에는 해당하지 않습니다. 실행 중인 시스템에서는 다른 시작 경로 없이 포트(tcp 21)에서 수신 대기하는 프로그램도 종류와 상관없이 FTP 서버로 봅니다.</p>
 <p><b>왜 중요한가.</b> 일반 FTP는 비밀번호를 평문으로 보내고, 버전이 적힌 배너는 공격자에게 어떤 공격을 시도할지 알려 주며, FTP로 root가 로그인하면 호스트가 위험해집니다.</p>
 <p><b>조치 방법.</b> FTP 서버가 TLS를 요구하는지(또는 SFTP로 대체했는지), 배너에 버전을 감추는지, root를 거부하는지(ftpusers) 확인하세요.</p>
 <p><b>사람이 판단합니다.</b> FTP 서버가 TLS를 요구하는지(또는 SFTP로 대체했는지), 배너에 버전을 감추는지, root를 거부하는지(ftpusers) 확인하세요.</p>
@@ -891,9 +891,9 @@ sudo vmsctl scan --profile kisa-2026 --lang ko</code></pre>
 <p class="meta">중요도 <b class="sev-medium">중간</b></p>
 <div class="check">
 <h3><code>services.no-snmp</code> 필요하지 않으면 SNMP 서비스를 시작하지 않음</h3>
-<p>SNMP 에이전트(snmpd)가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다.</p>
+<p>SNMP 에이전트(snmpd)가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다. 실행 중인 시스템에서는 이런 경로 없이 해당 포트(161)에서 수신 대기하는 프로그램도 종류와 상관없이 나열합니다(루프백 인터페이스에서는 그 서비스의 프로그램만). 이미지나 마운트한 루트에서는 이를 확인할 수 없습니다.</p>
 <p><b>왜 중요한가.</b> SNMP 에이전트는 시스템 정보를 드러내고, 설정이 잘못되면 다른 사람이 설정을 바꿀 수 있게 합니다.</p>
-<p><b>조치 방법.</b> SNMP로 이 호스트를 감시하는 것이 없다면 snmpd를 끄세요. 필요하다면 이 점검을 예외(waiver)로 두고 snmpd를 안전하게 설정하세요.</p>
+<p><b>조치 방법.</b> SNMP로 이 호스트를 감시하는 것이 없다면 snmpd를 끄세요. 필요하다면 이 점검을 예외(waiver)로 두고 snmpd를 안전하게 설정하세요. 수신 대기만 하고 있는 에이전트는 종료하고, 그 에이전트를 시작하는 설정(rc.local, cron 작업)도 지우세요.</p>
 </div>
 </section>
 <section class="control" id="u-59">

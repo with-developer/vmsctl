@@ -371,7 +371,8 @@ Samba is the `samba` facts: /etc/samba/smb.conf.
 Services are the `services` facts: which services are set up to start,
 read from the files that decide it (unit files and their links, SysV init
 links, inetd and xinetd configuration), so they are the same under --root;
-and, on a live target, which systemd units are active.
+and, on a live target, which systemd units are active and which services
+listen without any of these.
 
 Known gaps: units started only through Wants= or Requires= in other unit
 files or drop-ins, and units that presets enable on a golden image's first
@@ -405,11 +406,11 @@ run.
 | `services.xinetd[].disabled` | bool | Disabled is true when the service says disable = yes, or the defaults section disables it (its disabled list, or an enabled list without it). |
 | `services.xinetd[].settings` | map of string | Settings are the section's other attributes (socket_type, protocol, user, server, only_from, ...), with += values appended. |
 | `services.xinetd[].source` | string |  |
-| `services.started` | list of object | Started lists everything above that starts a service: enabled units that are not masked, active units (live), enabled SysV scripts without a unit of the same name, inetd lines and enabled xinetd services. Checks for a service match it by name or program. It is partial when the active units are unknown. |
+| `services.started` | list of object | Started lists everything above that starts a service: enabled units that are not masked, active units (live), enabled SysV scripts without a unit of the same name, inetd lines and enabled xinetd services. Checks for a service match it by name or program. On a live target it also lists the services that nothing above starts but that listen on their port (kind "listening": FTP, telnet, TFTP, finger, SNMP, the r-services, talk, echo, discard, daytime and chargen), whatever program has the port; only rsyslogd, syslog-ng and sshd are known to be another service. On the loopback interface only the service's own programs count. It is partial when the active units or the sockets are unknown. |
 | `services.started[].service` | string | Service is the service's name without unit type or instance: "telnet" for telnet.socket, telnet@.service or an inetd telnet line. |
-| `services.started[].name` | string | Name is the unit, script or inetd/xinetd service name. |
-| `services.started[].kind` | string | unit, active, sysv, inetd or xinetd |
-| `services.started[].program` | string | Program is the path of the program it runs, when known. |
+| `services.started[].name` | string | Name is the unit, script or inetd/xinetd service name. A listening one has its port and address, "tcp port 23 of 0.0.0.0". |
+| `services.started[].kind` | string | unit, active, sysv, inetd, xinetd or listening |
+| `services.started[].program` | string | Program is the path of the program it runs, when known. Which program has a port is known to root only. |
 | `services.started[].source` | string |  |
 
 ## `shadow`
@@ -498,7 +499,8 @@ and hostfs.ReadSNMPConfig keeps only what can be said without the string
 Sockets are the `sockets` facts: the TCP and UDP sockets of the running
 system that accept traffic, from /proc/net. Which program owns a socket is
 not recorded, and a port alone does not identify a service (RPC services
-get theirs from rpcbind): checks combine sockets with other signals.
+get theirs from rpcbind): checks combine sockets with other signals, and
+services.started has the services that only their port tells.
 
 | Path | Type | |
 |---|---|---|

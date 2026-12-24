@@ -439,6 +439,12 @@ func scanSysctl(t *testing.T, m *hostfs.MemFS) map[string]engine.CheckResult {
 
 func scanSysctlHost(t *testing.T, h *hostfs.Host) map[string]engine.CheckResult {
 	t.Helper()
+	return scanProfile(t, h, "essentials")
+}
+
+// scanProfile is the result of each check of a profile.
+func scanProfile(t *testing.T, h *hostfs.Host, profile string) map[string]engine.CheckResult {
+	t.Helper()
 	content, err := engine.Load(builtinrules.FS, profiles.FS)
 	if err != nil {
 		t.Fatal(err)
@@ -447,7 +453,7 @@ func scanSysctlHost(t *testing.T, h *hostfs.Host) map[string]engine.CheckResult 
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := e.Scan(context.Background(), h, engine.Options{Profile: "essentials"})
+	res, err := e.Scan(t.Context(), h, engine.Options{Profile: profile})
 	if err != nil {
 		t.Fatal(err)
 	}
