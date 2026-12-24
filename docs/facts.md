@@ -168,6 +168,7 @@ the `services` facts.)
 | `firewall.ufw.settings{}.value` | string | Value is the effective value as text. |
 | `firewall.ufw.settings{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `firewall.ufw.settings{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+| `firewall.ufw.missing` | string | Missing is a file without which ufw does not start, whatever ENABLED says: /etc/default/ufw or /etc/ufw/ufw.conf when it is not there or is empty, or /usr/lib/ufw/ufw-init, the program that starts ufw and that is gone when the package was removed and its configuration was not. "" when they are there, and without ufw.conf (present is false). |
 | `firewall.effective` | map of setting | Effective says what a firewall does, once it is on, with the incoming traffic that its configuration does not name: "filtered", "open: <why>" when it accepts everything, or "review: <why>" when it accepts only some of it, so that a person has to look. A key is absent when the firewall is not installed: - ufw: its DEFAULT_INPUT_POLICY. "open" when that is ACCEPT, or nothing that ufw can use; "review" when it is ACCEPT and an administrator added rules that deny some traffic. - firewalld: the target of its zones. "open" when the default zone, or a zone for every address, accepts everything (the target ACCEPT, which the zone trusted has); "review" when only some interfaces or large networks are in such a zone, or when some interfaces are in one that filters. Bridges on the host for its own containers and virtual machines do not count. The zone that NetworkManager gives a connection is not read. |
 | `firewall.effective{}.value` | string | Value is the effective value as text. |
 | `firewall.effective{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
@@ -424,6 +425,7 @@ boot, do not show as enabled. On a live target, Active shows them if they run.
 | Path | Type | |
 |---|---|---|
 | `services.systemd` | bool | Systemd is true when the target has systemd unit directories. |
+| `services.by_systemd` | bool | BySystemd is true when systemd is what starts the target: its init is systemd, or it has none. Packages leave unit files on a system with another init too. |
 | `services.active` | map of string | Active maps each unit systemd reports as active (or activating, reloading, ...) to its sub-state, such as "running", "listening" or "exited", on a live target. It is empty under --root and when systemd is not running; when systemd runs but cannot be asked, it is unknown. |
 | `services.units` | map of object | Units maps a systemd unit name (ssh.service, telnet.socket, getty@tty1.service) to how it is set up. Every unit with a file or an enabling link is listed. |
 | `services.units{}.enabled` | bool | Enabled is true when a .wants or .requires directory links to the unit, so it starts with the unit that wants it (at boot, for the usual targets). |

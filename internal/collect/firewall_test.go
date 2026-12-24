@@ -114,6 +114,37 @@ func TestUfwEnabled(t *testing.T) {
 	}
 }
 
+// ufw-init and ufw-init-functions end with an error when one of the first two is not there or is empty ([ -s ]). `apt-get remove ufw`
+// leaves both, and the link that enables the unit.
+func TestUfwMissingFile(t *testing.T) {
+	const conf, defaults, init = "/etc/ufw/ufw.conf", "/etc/default/ufw", "/usr/lib/ufw/ufw-init"
+	for name, tc := range map[string]struct {
+		files map[string]string
+		want  string
+	}{
+		"all":               {map[string]string{conf: "ENABLED=yes\n", defaults: "IPV6=yes\n", init: "#!/bin/sh\n"}, ""},
+		"without /usr/lib":  {map[string]string{conf: "ENABLED=yes\n", defaults: "IPV6=yes\n", "/lib/ufw/ufw-init": "#!/bin/sh\n"}, ""},
+		"package removed":   {map[string]string{conf: "ENABLED=yes\n", defaults: "IPV6=yes\n"}, init},
+		"no defaults":       {map[string]string{conf: "ENABLED=yes\n"}, defaults},
+		"empty defaults":    {map[string]string{conf: "ENABLED=yes\n", defaults: ""}, defaults},
+		"a blank line":      {map[string]string{conf: "ENABLED=yes\n", defaults: "\n", init: "#!/bin/sh\n"}, ""},
+		"empty conf":        {map[string]string{conf: "", defaults: "ENABLED=yes\n"}, conf},
+		"ufw not installed": {map[string]string{defaults: "IPV6=yes\n"}, ""},
+	} {
+		m := hostfs.NewMemFS()
+		for file, text := range tc.files {
+			m.AddFile(file, text, 0o644, 0, 0)
+		}
+		if fw, complete := firewallOf(t, m); !complete || fw.Ufw.Missing != tc.want {
+			t.Errorf("%s: missing %q (complete: %t), want %q", name, fw.Ufw.Missing, complete, tc.want)
+		}
+	}
+	m := hostfs.NewMemFS().AddFile(conf, "ENABLED=yes\n", 0o644, 0, 0).AddFile(defaults, "", 0o644, 0, 0).SetError(defaults, fs.ErrPermission)
+	if got, err := (firewallCollector{}).Collect(t.Context(), &hostfs.Host{FS: m}); err != nil || !slices.Contains(got.Unknown, "ufw") {
+		t.Errorf("a file that cannot be read: %+v, %v", got, err)
+	}
+}
+
 const (
 	zonePublic  = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<zone>\n  <short>Public</short>\n  <service name=\"ssh\"/>\n  <forward/>\n</zone>\n"
 	zoneTrusted = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<zone target=\"ACCEPT\">\n  <short>Trusted</short>\n  <forward/>\n</zone>\n"

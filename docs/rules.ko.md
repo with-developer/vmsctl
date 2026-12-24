@@ -2171,11 +2171,11 @@ root 계정에 로그인할 수 있는 비밀번호가 없음 — 심각도 중�
 
 ufw가 켜져 있음 — 심각도 중간, 식을 평가합니다.
 
-/etc/ufw/ufw.conf에 ENABLED=yes가 있는지 확인합니다. 이 값이 있어야 ufw가 부팅할 때 필터링을 시작합니다(패키지를 설치하면 유닛이 켜지므로 유닛만으로는 알 수 없습니다). ufw가 없으면 켤 것이 없으므로 실패합니다. Ubuntu STIG처럼 ufw 자체를 요구하는 프로파일을 위한 점검이며, firewall.enabled는 어떤 호스트 방화벽이든 받아들입니다.
+ufw가 부팅할 때 필터링을 시작하는지 확인합니다. /etc/ufw/ufw.conf에 ENABLED=yes가 있어야 하고, 이 파일과 /etc/default/ufw가 모두 있고 비어 있지 않아야 하며(그렇지 않으면 ufw가 시작하지 않습니다), ufw를 시작하는 systemd 유닛이 활성화되어 있고 마스크되어 있지 않아야 합니다. init이 systemd가 아닌 시스템에서는 init 스크립트를 봅니다. 이미지도 그 안의 파일로 똑같이 판정합니다. ufw의 규칙과 기본 정책이 무엇을 허용하는지는 보지 않으며, 호스트의 기본 정책은 firewall.enabled가 점검합니다. ufw가 없으면 켤 것이 없으므로 실패합니다. Ubuntu STIG처럼 ufw 자체를 요구하는 프로파일을 위한 점검이며, firewall.enabled는 어떤 호스트 방화벽이든 받아들입니다.
 
 **이유.** 방화벽이 없으면 주소에서 대기 중인 모든 서비스가 접근할 수 있는 모든 사람에게 열립니다.
 
-**조치 방법.** 호스트가 제공하는 서비스를 허용한 뒤 ufw를 켜세요. `ufw allow 22/tcp` 후 `ufw enable`입니다. 지금 쓰고 있는 SSH 접속을 먼저 허용하세요.
+**조치 방법.** 호스트가 제공하는 서비스를 허용한 뒤 ufw를 켜세요. `ufw allow 22/tcp` 후 `ufw enable`입니다. 지금 쓰고 있는 SSH 접속을 먼저 허용하세요. 유닛이 꺼져 있다면 `systemctl unmask ufw`와 `systemctl enable ufw`를 실행하세요. /etc/default/ufw나 /etc/ufw/ufw.conf가 없거나 비어 있다면, 빈 파일을 지우고 패키지에서 되살린 뒤(`apt-get install --reinstall -o Dpkg::Options::=--force-confmiss ufw`) `ufw enable`을 실행하세요.
 
 #### `packages.absent`
 

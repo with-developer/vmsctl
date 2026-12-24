@@ -30,6 +30,10 @@ import (
 type Services struct {
 	// Systemd is true when the target has systemd unit directories.
 	Systemd bool `json:"systemd"`
+	// BySystemd is true when systemd is what starts the target: its init is
+	// systemd, or it has none. Packages leave unit files on a system with
+	// another init too.
+	BySystemd bool `json:"by_systemd"`
 	// Active maps each unit systemd reports as active (or activating,
 	// reloading, ...) to its sub-state, such as "running", "listening" or
 	// "exited", on a live target. It is empty under --root and when systemd
@@ -196,7 +200,7 @@ func readServices(ctx context.Context, h *hostfs.Host) (*Services, *serviceReade
 	r := &serviceReader{fsys: h.FS, unitFiles: newUnitFiles(h.FS, h.Live)}
 	r.openrc, r.bySystemd = r.openrcServices(h.Live), r.startedBySystemd(h.Live)
 	s := &Services{Units: r.units(), SysV: r.sysv(), Inetd: r.inetd(), Xinetd: r.xinetd(), Active: map[string]string{}}
-	s.Systemd = r.systemd
+	s.Systemd, s.BySystemd = r.systemd, r.bySystemd
 	err := s.readActive(ctx, h)
 	s.Started = r.started(ctx, s)
 	if h.Live {
