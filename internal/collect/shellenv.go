@@ -507,8 +507,8 @@ func trimLine(code string) string {
 }
 
 var (
-	// The shell runs the body of these (. /dev/stdin <<END): its lines are commands.
-	shellReaderRe = regexp.MustCompile(`(?:^|[;&|\s(])(?:source|\.)\s`)
+	// The shell runs the body of these (. /dev/stdin <<END, eval "$(cat <<END)"): its lines are commands.
+	shellReaderRe = regexp.MustCompile(`(?:^|[;&|\s(])(?:source|\.|eval)\s`)
 	loopVarRe     = regexp.MustCompile(`^\s*for\s+(\w+)\s+in\b`)
 	loopOpenRe    = regexp.MustCompile(`(?:^|[;&|{(]\s*|\b(?:then|do|else)\s+)(?:for|while|until|select)\s`)
 	loopCloseRe   = regexp.MustCompile(`(?:^|[;&|(){}]\s*|\b(?:then|do|else)\s+)done\b`)

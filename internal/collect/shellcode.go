@@ -18,6 +18,7 @@ type shellWord struct{ raw, text, own string }
 
 // shellCommand is one simple command: here holds its here-strings, and mayFail
 // says that it has a redirection to or from a file: without the file, it does not run.
+// A block has no words of its own, but may have the redirection.
 type shellCommand struct {
 	words   []shellWord
 	here    []shellWord
@@ -111,11 +112,12 @@ type shellReader struct {
 	op       string // what joins the next command to the one before: "", && or || or |
 	status   truth  // of the last command
 	negate   bool
-	header   string // the function whose header was read: its body follows
-	confused bool   // the blocks do not match up: the file is not understood
-	src      string // the line being read
-	left     *int   // how many nodes and words may still be kept, for all files
-	deep     bool   // the blocks are inside too many others: they are not kept
+	header   string     // the function whose header was read: its body follows
+	confused bool       // the blocks do not match up: the file is not understood
+	src      string     // the line being read
+	left     *int       // how many nodes and words may still be kept, for all files
+	deep     bool       // the blocks are inside too many others: they are not kept
+	closed   *shellNode // what just ended, a block or a [[ ]]: a redirection here is its own
 }
 
 // maxShellBlocks bounds the blocks inside each other: what reads them calls
@@ -240,7 +242,7 @@ func (p *shellReader) pop(kind string, t truth) {
 			p.confused = true // a block that is not closed
 			continue
 		}
-		p.op, p.status, p.negate = p.blocks[k].op, p.blocks[k].status, p.blocks[k].negate
+		p.op, p.status, p.negate, p.closed = p.blocks[k].op, p.blocks[k].status, p.blocks[k].negate, p.blocks[k].node
 		p.blocks = p.blocks[:k]
 		p.finish(t)
 		return
@@ -318,13 +320,21 @@ func (p *shellReader) arm(patterns []shellWord) {
 // line reads one logical line.
 func (p *shellReader) line(code string) {
 	var cmd shellCommand
-	flush := func() {
-		if len(cmd.words) > 0 {
-			p.add(&shellNode{cmd: cmd, src: p.src, op: p.op, negate: p.negate})
+	flush := func() *shellNode {
+		n := &shellNode{cmd: cmd, src: p.src, op: p.op, negate: p.negate}
+		switch {
+		case len(cmd.words) > 0:
+			p.add(n)
 			p.run(cmd)
 			p.finish(conditionOf(cmd.words, nil))
+		case cmd.mayFail && p.closed != nil:
+			p.closed.cmd.mayFail, p.status = true, unsure
+		case cmd.mayFail:
+			p.add(n)
+			p.finish(unsure)
 		}
-		cmd = shellCommand{}
+		cmd, p.closed = shellCommand{}, nil
+		return n
 	}
 	after := func(k int) byte { // the next character that is not blank
 		for ; k < len(code); k++ {
@@ -360,7 +370,7 @@ func (p *shellReader) line(code string) {
 		case len(cmd.words) > 0 && cmd.words[0].raw == "[[" && c == '\n':
 			i++
 		case len(cmd.words) > 0 && cmd.words[0].raw == "[[": // a condition has its own operators
-			w, n := readShellWord(rest, conditionStop)
+			w, n := readShellWord(rest, commandStop)
 			switch {
 			case cmd.words[len(cmd.words)-1].raw == "=~": // in a regular expression, parentheses are text
 				w, n = readShellWord(rest, "")
@@ -368,9 +378,8 @@ func (p *shellReader) line(code string) {
 				w, n = shellWord{rest[:2], rest[:2], rest[:2]}, 2
 			}
 			i += n
-			cmd.words = append(cmd.words, w)
-			if w.raw == "]]" {
-				flush()
+			if cmd.words = append(cmd.words, w); w.raw == "]]" {
+				p.closed = flush()
 			}
 		case c == '\n':
 			i++
@@ -443,12 +452,12 @@ func (p *shellReader) line(code string) {
 			for i < len(code) && (code[i] == ' ' || code[i] == '\t') {
 				i++
 			}
-			if i < len(code) && (strings.IndexByte("\n;&|()<>", code[i]) < 0 || strings.HasPrefix(code[i:], "<(") || strings.HasPrefix(code[i:], ">(")) {
+			if i < len(code) && !strings.HasSuffix(op, "&-") && (strings.IndexByte("\n;&|()<>", code[i]) < 0 || strings.HasPrefix(code[i:], "<(") || strings.HasPrefix(code[i:], ">(")) {
 				w, n := readShellWord(code[i:], commandStop)
 				i += n
 				if op == "<<<" {
 					cmd.here = append(cmd.here, w)
-				} else if op != "<<" && op != "<<-" && !strings.HasSuffix(op, "&") && w.text != "/dev/null" {
+				} else if op != "<<" && op != "<<-" && !fileDescriptorRe.MatchString(op+w.text) && w.text != "/dev/null" && !strings.HasPrefix(w.raw, "<(") && !strings.HasPrefix(w.raw, ">(") {
 					cmd.mayFail = true
 				}
 			}
@@ -482,11 +491,11 @@ func (p *shellReader) line(code string) {
 	}
 }
 
-// What ends a word besides a blank: in a command, and inside [[ ]].
-const (
-	commandStop   = ";&|()<>"
-	conditionStop = ";&|()"
-)
+// commandStop is what ends a word besides a blank.
+const commandStop = ";&|()<>"
+
+// fileDescriptorRe is a redirection to another one, 2>&1.
+var fileDescriptorRe = regexp.MustCompile(`&[0-9]+-?$`)
 
 // readShellWord reads the word code starts with and returns how long it is (at least 1).
 func readShellWord(code, stop string) (w shellWord, n int) {
@@ -694,7 +703,7 @@ func shellText(code string) (comment int, open bool, heredocs []string, first in
 		}
 		start := i == 0 || strings.IndexByte(" \t\n;&|(!", code[i-1]) >= 0 // a word starts here
 		switch {
-		case rest[0] == '#' && (i == 0 || strings.IndexByte(" \t\n;&|()", code[i-1]) >= 0):
+		case rest[0] == '#' && (i == 0 || strings.IndexByte(" \t\n", code[i-1]) >= 0 || !condition && strings.IndexByte(";&|()", code[i-1]) >= 0):
 			return i, len(in) > 0 || condition, heredocs, first
 		case strings.HasPrefix(rest, "$(("), strings.HasPrefix(rest, "((") && start && len(in) == 0 && !condition:
 			arithmetic := strings.TrimPrefix(rest, "$")
