@@ -1,6 +1,6 @@
 # 0008. Package, service and socket facts
 
-- Status: Accepted
+- Status: Accepted; amended below (apk, and systems with several package databases)
 - Date: 2026-11-03
 
 ## Context
@@ -72,3 +72,22 @@ behind them. Three constraints shape how:
   it is unavailable under `--root`. The live active state covers what the files miss.
 - **Socket owners from `/proc/<pid>/fd`** — catches daemons on unusual ports, but without root
   only some processes can be inspected; it can follow once facts can be partly incomplete.
+
+## Amendment: apk, and several databases (2026-12-24, issue #165)
+
+- **apk** (Alpine): `/lib/apk/db/installed`, or `/usr/lib/apk/db/installed`, the same file where `/usr` is merged. The
+  text format is the same in apk-tools 2 and 3. The reader is as strict as apk's own: a line that is not a field, a
+  package without a name or a version, two packages run together, or a last package without the empty line that apk
+  writes after it (a truncated file) is an error, never a shorter list. A file cut exactly between two packages cannot be
+  told from a shorter list, as with dpkg.
+- **A database that lists nothing is not the system's.** The dpkg packages of Alpine and of EPEL install an empty
+  `/var/lib/dpkg/status`, and reading it first gave a complete, empty list: every "is not installed" check passed. An
+  empty database is passed over for the next kind (apk, dpkg, rpm, in that order), and when there is no other the
+  collector fails.
+- **Two databases that both list packages** make the facts incomplete, so that a check reading them is `ERROR` rather
+  than decided from one list while the other has the package. So does a second database that cannot be read or that has
+  changes not yet written to its file: what it lists is not known. (Debian's rpm keeps its database in the home directory
+  of the user, not in `/var/lib/rpm`, so having the rpm tool does not make a second one.)
+- `packages.absent` and `packages.installed` stay `NOT_APPLICABLE` on Alpine. Only a built-in profile sets their package,
+  and the one that does names packages of Ubuntu: "telnetd is not installed" would pass on Alpine, where telnetd comes
+  in `busybox-extras`.

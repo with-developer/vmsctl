@@ -40,8 +40,24 @@ Some images cannot be judged and are refused or report `ERROR`:
 
 - An image without an operating system (`scratch`, most distroless images: no `os-release`) is refused,
   because an absent file would read as a pass.
-- Alpine (no `apk` reader) and images without a package database (distroless, `ubi-micro`) report `ERROR`
-  for the package checks.
+- Images without a package database (distroless, `ubi-micro`) report `ERROR` for the checks that read the
+  installed packages.
+
+### Alpine
+
+vmsctl reads the package database of Alpine (`apk`), so a check of a [policy pack](packs.md) that reads the
+installed packages (`packages.installed`) decides on an Alpine image as it does on the others. No check of
+`kisa-2026` or `essentials` that applies to an image is decided by them. Alpine is not one of the supported
+distributions, and its results need more care:
+
+- Package names are those of Alpine: `bind`, not `bind9`. A name that Alpine does not use is never installed there, so
+  a check that only looks for `telnetd` passes on every Alpine image. The telnet, FTP, TFTP and HTTP servers of
+  BusyBox are in `busybox-extras`: check for that name too, as in
+  `!("telnetd" in packages.installed) && !("busybox-extras" in packages.installed)`. What `busybox` itself has
+  (`crond`, `ntpd`, `syslogd`) is not listed as packages.
+- The services of OpenRC are not read. A check that a service is not started passes even when `/etc/runlevels` starts
+  it. A container seldom runs OpenRC, but do not rely on these checks for an image that does.
+- A few checks report `ERROR` because they depend on the distribution, and it is not one they know.
 
 ## Archives it reads
 
@@ -70,7 +86,7 @@ checks for absent files pass.
 - Limits: 1,000,000 files, 3,000,000 archive entries, 16 GiB unpacked, paths of 4096 bytes and names of
   255 bytes, and 512 MiB of file contents in memory.
 - File contents are kept in memory for files up to 1 MiB, and for the package databases
-  (`/var/lib/dpkg/status`, the rpm database) up to what the collectors read of them. A larger file is
+  (`/var/lib/dpkg/status`, the rpm database, `/lib/apk/db/installed`) up to what the collectors read of them. A larger file is
   kept as metadata; reading it fails as "too large", never as "absent", so a check that needs it reports
   `ERROR` or `MANUAL` instead of passing.
 

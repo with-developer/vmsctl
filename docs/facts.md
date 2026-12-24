@@ -270,11 +270,11 @@ Packages are the `packages` facts: what the package manager has installed.
 
 | Path | Type | |
 |---|---|---|
-| `packages.manager` | string | Manager is the package database the list comes from: "dpkg" or "rpm". |
+| `packages.manager` | string | Manager is the package database the list comes from: "dpkg", "rpm" or "apk" (Alpine). |
 | `packages.installed` | map of list of object | Installed maps a package name to its installed instances, in architecture order; a name has several on multi-arch systems. A package that is removed but has its configuration files left is not installed. |
-| `packages.installed{}[].version` | string | Version is the full version: [epoch:]upstream[-revision] for dpkg, [epoch:]version-release for rpm. |
+| `packages.installed{}[].version` | string | Version is the full version: [epoch:]upstream[-revision] for dpkg, [epoch:]version-release for rpm, version-rN for apk. |
 | `packages.installed{}[].arch` | string |  |
-| `packages.installed{}[].state` | string | State is the dpkg status: "installed", or a partly installed state such as "unpacked" or "half-configured"; "installed" for rpm. |
+| `packages.installed{}[].state` | string | State is the dpkg status: "installed", or a partly installed state such as "unpacked" or "half-configured"; "installed" for rpm; for apk "installed", or "broken" when apk could not unpack all of the package or its script failed. |
 | `packages.installed{}[].source` | string |  |
 
 ## `pam`

@@ -131,6 +131,12 @@ func FuzzDpkgStatus(f *testing.F) {
 	})
 }
 
+func FuzzApkInstalled(f *testing.F) {
+	f.Add([]byte("C:Q1abc=\nP:a\nV:1-r0\nA:x86_64\nF:bin\nR:a\na:0:0:755\nf:s\n\nP:b\nV:2-r1\n\n"))
+	f.Add([]byte("P:\nV:\n\n\n\nP:a\nP:b"))
+	fuzzCollector(f, packagesCollector{}, apkDatabases[0], "alpine-3.22", "alpine-3.23")
+}
+
 func FuzzProcNet(f *testing.F) {
 	f.Add([]byte("  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n   0: 00000000:0016 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 12345 1 0000000000000000 100 0 0 10 0\n"))
 	f.Add([]byte("header\n0: 0100007F:1F90 00000000:0000 07 x x x x 0 0 1\n"))

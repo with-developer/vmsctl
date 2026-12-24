@@ -1,4 +1,4 @@
-<!-- translated from docs/images.md @ e3c5775 -->
+<!-- translated from docs/images.md @ 5bfa74a -->
 # 컨테이너 이미지 점검
 
 `vmsctl scan --image-tar FILE`은 `docker save`(또는 `skopeo copy ... oci-archive:FILE`)로 만든 아카이브에서
@@ -45,8 +45,22 @@ vmsctl scan --image-tar app.tar --fail-on high --format sarif --output vmsctl.sa
 
 - 운영체제가 없는 이미지(`scratch`나 대부분의 distroless처럼 `os-release`가 없는 이미지)는 거부합니다. 파일이
   없는 것이 통과로 읽힐 수 있기 때문입니다.
-- Alpine(`apk` 데이터베이스를 읽는 기능이 아직 없음)과 패키지 데이터베이스가 없는 이미지(distroless, `ubi-micro`)는
-  패키지 점검이 `ERROR`로 나옵니다.
+- 패키지 데이터베이스가 없는 이미지(distroless, `ubi-micro`)는 설치된 패키지를 읽는 점검이 `ERROR`로 나옵니다.
+
+### Alpine
+
+vmsctl은 Alpine의 패키지 데이터베이스(`apk`)를 읽습니다. 그래서 설치된 패키지(`packages.installed`)를 읽는
+[정책 팩](packs.ko.md)의 점검은 Alpine 이미지도 다른 이미지처럼 판정합니다. `kisa-2026`과 `essentials`에서
+이미지에 적용되는 점검의 판정은 패키지에 의존하지 않습니다. Alpine은 지원하는 배포판이 아니므로 결과를 볼 때 다음을 주의하세요.
+
+- 패키지 이름은 Alpine의 이름입니다. 예를 들어 `bind9`가 아니라 `bind`입니다. Alpine에서 쓰지 않는 이름은 언제나 설치되지 않은
+  것으로 나오므로, `telnetd`만 찾는 점검은 모든 Alpine 이미지에서 통과합니다. BusyBox의 telnet, FTP, TFTP, HTTP 서버는
+  `busybox-extras`에 들어 있으니
+  `!("telnetd" in packages.installed) && !("busybox-extras" in packages.installed)`처럼 이 이름도 함께 확인하세요.
+  `busybox` 자체에 든 프로그램(`crond`, `ntpd`, `syslogd`)은 패키지로 나열되지 않습니다.
+- OpenRC의 서비스는 읽지 않습니다. 서비스가 시작되지 않는지 보는 점검은 `/etc/runlevels`에서 그 서비스를 시작하더라도
+  통과합니다. 컨테이너에서 OpenRC를 실행하는 일은 드물지만, 실행하는 이미지라면 이 점검 결과에 의존하지 마세요.
+- 배포판에 따라 달라지는 일부 점검은 배포판을 알 수 없어 `ERROR`로 나옵니다.
 
 ## 읽을 수 있는 아카이브
 
@@ -74,8 +88,8 @@ vmsctl scan --image-tar app.tar --fail-on high --format sarif --output vmsctl.sa
   관계없이 앞선 레이어의 내용만 지우고, 같은 레이어가 추가한 내용은 남깁니다.
 - 한도는 파일 1,000,000개, 아카이브 항목 3,000,000개, 풀었을 때 16 GiB, 경로 4096바이트, 이름 255바이트, 메모리에
   올리는 파일 내용 512 MiB입니다.
-- 파일 내용은 1 MiB 이하인 파일과 패키지 데이터베이스(`/var/lib/dpkg/status`, rpm 데이터베이스)의 점검에 필요한
-  만큼만 메모리에 올립니다. 그보다 큰 파일은 메타데이터만 보관합니다. 이런 파일을 읽으려 하면 "없음"이 아니라
+- 파일 내용은 1 MiB 이하인 파일과 패키지 데이터베이스(`/var/lib/dpkg/status`, rpm 데이터베이스,
+  `/lib/apk/db/installed`)의 점검에 필요한 만큼만 메모리에 올립니다. 그보다 큰 파일은 메타데이터만 보관합니다. 이런 파일을 읽으려 하면 "없음"이 아니라
   "너무 큼"으로 실패하므로, 그 파일이 필요한 점검은 통과하지 않고 `ERROR`나 `MANUAL`이 됩니다.
 
 ## 결과를 서버로 보내기

@@ -71,7 +71,12 @@ func ImageKeeps(name string, size int64) bool {
 	if size > MaxImageContent {
 		return false
 	}
-	return name == "/var/lib/dpkg/status" || strings.HasPrefix(name, "/var/lib/rpm/") || strings.HasPrefix(name, "/usr/lib/sysimage/rpm/")
+	switch name {
+	case "/var/lib/dpkg/status", "/lib/apk/db/installed", "/usr/lib/apk/db/installed",
+		"/lib/apk/db-uvol/installed", "/usr/lib/apk/db-uvol/installed":
+		return true
+	}
+	return strings.HasPrefix(name, "/var/lib/rpm/") || strings.HasPrefix(name, "/usr/lib/sysimage/rpm/")
 }
 
 // ImageEntryType is what an entry of a layer is.

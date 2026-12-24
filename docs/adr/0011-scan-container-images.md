@@ -60,7 +60,7 @@ save` or `skopeo copy ... oci-archive:` wrote.
 - Memory use is bounded but real (up to 512 MiB of file contents and the tree); the limits are in
   docs/images.md.
 - An image PASS means the image filesystem is configured so, not that the container is hardened: what the
-  runtime adds (`/etc/hosts`, volumes, user, capabilities, seccomp) is not in the layers. Alpine and
+  runtime adds (`/etc/hosts`, volumes, user, capabilities, seccomp) is not in the layers. Alpine (until its database was read, [ADR 0008](0008-package-service-socket-facts.md)) and
   images without a package database report `ERROR` for the package checks; `scratch` and distroless
   images (no `os-release`) are refused.
 - File capabilities (`security.capability`) are not modeled, so a `cap_setuid` binary is invisible to the

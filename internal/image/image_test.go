@@ -330,7 +330,8 @@ func TestHardLinks(t *testing.T) {
 
 func TestBigFilesAreNotAbsent(t *testing.T) {
 	big := strings.Repeat("x", hostfs.ImageKeepSize+1)
-	l := layerTar(t, ent{name: "etc/"}, ent{name: "etc/big.conf", body: big}, ent{name: "var/lib/dpkg/"}, ent{name: "var/lib/dpkg/status", body: big}, ent{name: "etc/empty"})
+	l := layerTar(t, ent{name: "etc/"}, ent{name: "etc/big.conf", body: big}, ent{name: "var/lib/dpkg/"}, ent{name: "var/lib/dpkg/status", body: big}, ent{name: "etc/empty"},
+		ent{name: "usr/lib/apk/db/installed", body: big}, ent{name: "lib", typ: tar.TypeSymlink, link: "usr/lib"})
 	img := mustLoad(t, dockerArchive(t, nil, l))
 	fi, err := img.FS.Stat("/etc/big.conf")
 	if err != nil || fi.Size != int64(len(big)) {
@@ -341,6 +342,9 @@ func TestBigFilesAreNotAbsent(t *testing.T) {
 	}
 	if got, err := hostfs.ReadLargeFile(img.FS, "/var/lib/dpkg/status", 1<<30); err != nil || len(got) != len(big) {
 		t.Errorf("the package database: %d %v", len(got), err)
+	}
+	if got, err := hostfs.ReadLargeFile(img.FS, "/lib/apk/db/installed", 1<<30); err != nil || len(got) != len(big) {
+		t.Errorf("the package database of Alpine: %d %v", len(got), err)
 	}
 	if got, err := img.FS.ReadFile("/etc/empty"); err != nil || got == nil || len(got) != 0 {
 		t.Errorf("an empty file: %v %v", got, err)
