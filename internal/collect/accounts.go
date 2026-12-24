@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/with-developer/vmsctl/internal/engine"
 	"github.com/with-developer/vmsctl/internal/hostfs"
@@ -163,7 +164,8 @@ func sharedUIDs(users []User) []SharedUID {
 
 // passwdField classifies the password field of /etc/passwd. A hash behind
 // a lock marker ("!$6$...") is still a hash anyone can read; short markers
-// such as "*", "!!", "NP" or "LK" are not hashes.
+// such as "*", "!!", "NP" or "LK" are not hashes, nor is a note behind a lock
+// marker ("!DISABLED-20261225").
 func passwdField(s string) string {
 	switch s {
 	case "x":
@@ -172,7 +174,7 @@ func passwdField(s string) string {
 		return "empty"
 	}
 	rest := strings.TrimLeft(s, "!*")
-	if strings.HasPrefix(rest, "$") && len(rest) > 3 || len(rest) >= 13 {
+	if marked := rest != s; (strings.HasPrefix(rest, "$") && len(rest) > 3 || len(rest) >= 13) && (!marked || hostfs.MayHoldHash(rest)) {
 		return "hash"
 	}
 	return "locked"
@@ -228,24 +230,32 @@ type ShadowEntry struct {
 	// Algorithm is the hash algorithm (yescrypt, sha512, sha256, bcrypt,
 	// md5, des, ...), or "" without a hash.
 	Algorithm string `json:"algorithm"`
+	// EmptyInPasswd is true when the password field of the account in
+	// /etc/passwd is empty: the account then has no password, whatever State
+	// is. An account that is only in /etc/passwd is listed for it too.
+	EmptyInPasswd bool `json:"empty_in_passwd"`
 	// Aging fields in days; -1 when empty.
-	LastChange   int64  `json:"last_change"`
-	MinDays      int64  `json:"min_days"`
-	MaxDays      int64  `json:"max_days"`
-	WarnDays     int64  `json:"warn_days"`
-	InactiveDays int64  `json:"inactive_days"`
-	Expire       int64  `json:"expire"`
-	Source       string `json:"source"`
+	LastChange int64 `json:"last_change"`
+	// LastChangeInFuture is true when LastChange is after today (UTC, on the
+	// clock of the machine that scans): the password does not age until then.
+	LastChangeInFuture bool   `json:"last_change_in_future"`
+	MinDays            int64  `json:"min_days"`
+	MaxDays            int64  `json:"max_days"`
+	WarnDays           int64  `json:"warn_days"`
+	InactiveDays       int64  `json:"inactive_days"`
+	Expire             int64  `json:"expire"`
+	Source             string `json:"source"`
 }
 
-type shadowCollector struct{}
+// shadowCollector reads /etc/shadow; now is the clock, time.Now when nil.
+type shadowCollector struct{ now func() time.Time }
 
 func (shadowCollector) Name() string          { return "shadow" }
-func (shadowCollector) Version() int          { return 1 }
+func (shadowCollector) Version() int          { return 2 }
 func (shadowCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (shadowCollector) Type() reflect.Type    { return reflect.TypeFor[Shadow]() }
 
-func (shadowCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Facts, error) {
+func (c shadowCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Facts, error) {
 	entries, err := hostfs.ReadShadow(h.FS)
 	if errors.Is(err, fs.ErrNotExist) {
 		return engine.Facts{Value: &Shadow{Entries: []ShadowEntry{}}, Complete: true}, nil
@@ -256,14 +266,54 @@ func (shadowCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Facts,
 		}
 		return engine.Facts{}, err
 	}
+	empty, err := emptyInPasswd(h.FS)
+	if err != nil {
+		return engine.Facts{}, err
+	}
+	if c.now == nil {
+		c.now = time.Now
+	}
+	today := c.now().Unix() / (24 * 60 * 60)
 	s := &Shadow{Present: true, Entries: make([]ShadowEntry, 0, len(entries))}
+	inShadow := map[string]bool{}
 	for _, e := range entries {
+		inShadow[e.Name] = true
 		s.Entries = append(s.Entries, ShadowEntry{
-			Name: e.Name, State: e.State, Algorithm: e.Algorithm,
-			LastChange: e.LastChange, MinDays: e.MinDays, MaxDays: e.MaxDays, WarnDays: e.WarnDays,
+			Name: e.Name, State: e.State, Algorithm: e.Algorithm, EmptyInPasswd: empty[e.Name] != "",
+			LastChange: e.LastChange, LastChangeInFuture: e.LastChange > today,
+			MinDays: e.MinDays, MaxDays: e.MaxDays, WarnDays: e.WarnDays,
 			InactiveDays: e.InactiveDays, Expire: e.Expire,
 			Source: fmt.Sprintf("/etc/shadow:%d", e.Line),
 		})
 	}
+	for _, name := range slices.Sorted(maps.Keys(empty)) {
+		if !inShadow[name] {
+			s.Entries = append(s.Entries, ShadowEntry{
+				Name: name, State: "empty", EmptyInPasswd: true,
+				LastChange: -1, MinDays: -1, MaxDays: -1, WarnDays: -1, InactiveDays: -1, Expire: -1,
+				Source: empty[name],
+			})
+		}
+	}
 	return engine.Facts{Value: s, Complete: true}, nil
+}
+
+// emptyInPasswd returns the accounts whose password field in /etc/passwd is
+// empty, with their lines. pam_unix and su look at /etc/shadow only when the
+// field is "x", so these accounts have no password whatever is there. Lines
+// that glibc does not read as an account (fewer than three fields) do not
+// count, nor do the "+" and "-" lines of NIS.
+func emptyInPasswd(fsys hostfs.FS) (map[string]string, error) {
+	empty := map[string]string{}
+	var ignored []string
+	err := eachRecord(fsys, "/etc/passwd", 7, func(f []string, src string) error {
+		if name := f[0]; f[1] == "" && empty[name] == "" && !strings.HasPrefix(name, "+") && !strings.HasPrefix(name, "-") {
+			empty[name] = src
+		}
+		return nil
+	}, &ignored)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	return empty, nil
 }

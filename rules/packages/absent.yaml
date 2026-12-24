@@ -1,14 +1,14 @@
 id: packages.absent
-version: 1
+version: 2
 title: A package that the control forbids is not installed
 title_ko: 점검 항목이 금지하는 패키지가 설치되어 있지 않음
 severity: medium
 description: >-
-  Checks that the package named by the parameter `package` is not installed (dpkg or rpm). The profile that uses this check says which
-  package. Only a profile sets the parameter.
+  Checks that the package named by the parameter `package` is not installed (dpkg or rpm), nor those of `package_2` and `package_3`, for a
+  service that a distribution has in several packages. The profile that uses this check says which packages. Only a profile sets the parameters.
 description_ko: >-
-  매개변수 `package`가 가리키는 패키지가 설치되어 있지 않은지 확인합니다(dpkg나 rpm). 어느 패키지인지는 이 점검을 쓰는 프로파일이
-  정합니다. 매개변수는 프로파일만 정합니다.
+  매개변수 `package`가 가리키는 패키지가 설치되어 있지 않은지 확인합니다(dpkg나 rpm). 같은 서비스를 제공하는 패키지가 배포판에 여러 개면
+  `package_2`와 `package_3`의 패키지도 함께 확인합니다. 어느 패키지인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
 rationale: >-
   A package that is not needed adds code, and often a listening service, that has to be kept patched and can be attacked.
 rationale_ko: >-
@@ -21,10 +21,14 @@ applies: >-
   params.package != "" && (packages.manager == "dpkg" || packages.manager == "rpm")
 params:
   package: {type: string, default: "", description: The name of the package that must not be installed}
+  package_2: {type: string, default: "", description: Another package of the same service that must not be installed}
+  package_3: {type: string, default: "", description: A third package of the same service that must not be installed}
 failure: >-
-  The package that the profile forbids is installed.
+  A package that the profile forbids is installed.
 expect: >-
-  !(params.package in packages.installed)
+  !(params.package in packages.installed && packages.installed[params.package].size() > 0) &&
+  !(params.package_2 in packages.installed && packages.installed[params.package_2].size() > 0) &&
+  !(params.package_3 in packages.installed && packages.installed[params.package_3].size() > 0)
 tests:
   - name: not installed
     params: {package: telnetd}
@@ -36,6 +40,16 @@ tests:
     facts:
       packages: {manager: dpkg, installed: {telnetd: [{version: "0.17-44", arch: amd64, state: installed}]}}
     want: FAIL
+  - name: one of several is installed
+    params: {package: telnetd, package_2: telnetd-ssl, package_3: inetutils-telnetd}
+    facts:
+      packages: {manager: dpkg, installed: {inetutils-telnetd: [{version: "2:2.2-2ubuntu0.2", arch: amd64, state: installed}]}}
+    want: FAIL
+  - name: none of several is installed
+    params: {package: telnetd, package_2: telnetd-ssl, package_3: inetutils-telnetd}
+    facts:
+      packages: {manager: dpkg, installed: {telnet: [{version: "0.17-44build1", arch: amd64, state: installed}]}}
+    want: PASS
   - name: the package list cannot be read
     params: {package: telnetd}
     input: unavailable

@@ -22,7 +22,7 @@ func plantedHost() *hostfs.MemFS {
 		AddFile("/etc/os-release", "ID=ubuntu\nID_LIKE=debian\nVERSION_ID=\"24.04\"\nNAME=\"Ubuntu\"\nPRETTY_NAME=\"Ubuntu 24.04 LTS\"\n", 0o644, 0, 0).
 		AddFile("/etc/hostname", "web-01\n", 0o644, 0, 0).
 		AddFile("/etc/passwd", "root:x:0:0:root:/root:/bin/bash\nalice:x:1000:1000:Alice:/home/alice:/bin/bash\nsvc:x:998:998::/var/lib/svc:/bin/sh\n", 0o644, 0, 0).
-		AddFile("/etc/shadow", "root:$6$PLANTEDSALT$PLANTEDHASHroot0123456789:19000:0:99999:7:::\nalice:$y$j9T$PLANTEDSALT2$PLANTEDHASHalice:19000:1:90:7:::\nsvc:PLANTEDPLAINTEXT:19000:0:99999:7:::\n", 0o640, 0, 42).
+		AddFile("/etc/shadow", "root:$6$PLANTEDSALT$PLANTEDHASHroot0123456789:19000:0:99999:7:::\nalice:$y$j9T$PLANTEDSALT2$PLANTEDHASHalice:19000:1:90:7:::\nsvc:PLANTEDPLAINTEXT:19000:0:99999:7:::\nleft:!PLANTEDNOTE-20261225:19000:0:99999:7:::\n", 0o640, 0, 42).
 		AddFile("/etc/gshadow", "root:PLANTEDGROUPHASH::\nshadow:*::\n", 0o640, 0, 42).
 		AddFile("/etc/group", "root:x:0:\nshadow:x:42:\nsudo:x:27:alice\nalice:x:1000:\n", 0o644, 0, 0).
 		AddFile("/etc/login.defs", "PASS_MAX_DAYS 90\nPASS_MIN_DAYS 1\nENCRYPT_METHOD SHA512\nUMASK 022\n", 0o644, 0, 0).

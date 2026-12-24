@@ -89,11 +89,12 @@ func parseDays(s string) (int64, error) {
 
 // classifyHash derives the password state and hash algorithm (crypt(5)).
 func classifyHash(field string) (state, algorithm string) {
+	marked := false // a lock marker is in front of what the field holds
 	switch {
 	case field == "":
 		return "empty", ""
 	case strings.HasPrefix(field, "!") || strings.HasPrefix(field, "*"):
-		state = "locked"
+		state, marked = "locked", true
 		field = strings.TrimLeft(field, "!*")
 	default:
 		state = "set"
@@ -120,10 +121,36 @@ func classifyHash(field string) (state, algorithm string) {
 	default:
 		algorithm = "unknown"
 	}
-	if algorithm == "unknown" && len(field) < 13 {
-		// Not a hash any crypt(3) produces, e.g. "x", "NP", or the "locked"
-		// of "!locked" in container images: no usable password, no hash.
+	if algorithm == "unknown" && (len(field) < 13 || marked && !MayHoldHash(field)) {
+		// Not a hash any crypt(3) produces, e.g. "x", "NP", the "locked" of
+		// "!locked" in container images, or a note behind the lock marker
+		// ("!DISABLED-20261225"): no usable password, no hash.
 		state, algorithm = "locked", ""
 	}
 	return state, algorithm
+}
+
+// MayHoldHash reports whether a password hash may be in s, the text behind the
+// lock marker of a password field: a "$" (crypt(5) writes all but the oldest
+// hashes with it), or a run of the characters of a hash as long as one of DES
+// (13) or longer than a word of a note (19 or more: BSDi, bigcrypt, a bare digest).
+func MayHoldHash(s string) bool {
+	run := 0
+	for i := range len(s) + 1 {
+		if i < len(s) {
+			c := s[i]
+			if c == '$' {
+				return true
+			}
+			if c == '.' || c == '/' || '0' <= c && c <= '9' || 'A' <= c && c <= 'Z' || 'a' <= c && c <= 'z' {
+				run++
+				continue
+			}
+		}
+		if run == 13 || run >= 19 {
+			return true
+		}
+		run = 0
+	}
+	return false
 }

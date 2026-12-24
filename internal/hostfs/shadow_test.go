@@ -67,3 +67,31 @@ func TestReadShadowErrors(t *testing.T) {
 }
 
 func isDenied(err error) bool { return err != nil && strings.Contains(err.Error(), ErrDenied.Error()) }
+
+// A lock marker with a note is no hash. What a hash may be in stays "unknown", or the algorithm it has (nothing passes that a cracker can use).
+func TestReadShadowLockNotes(t *testing.T) {
+	for field, want := range map[string]string{
+		"!DISABLED-20261225":                 "locked ",
+		"*LOCKED-leaver-2026*":               "locked ",
+		"!left the company, 2026/12/25":      "locked ",
+		"!!disabled_by_administration_2026":  "locked ",
+		"!$6$salt$0123456789abcdefghijklmn":  "locked sha512",
+		"!*$1$salt$0123456789abcdefghijklmn": "locked md5",
+		"!abCDefGHijKLm":                     "locked des",
+		"!left-$6$salt$0123456789abcdefghij": "locked unknown",
+		"!$sha1$40000$salt$0123456789abcdef": "locked unknown",
+		"!_J9..SDSD5YGyRCr4W6c":              "locked unknown", // BSDi
+		"!abCDefGHijKLmnopQRstuVwx":          "locked unknown", // bigcrypt
+		"!left-abCDefGHijKLm":                "locked unknown", // DES behind a note
+		"!0123456789abcdef0123456789abcdef":  "locked unknown", // a bare digest
+		"DISABLED-20261225":                  "set unknown",    // no lock marker
+	} {
+		entries, err := ReadShadow(NewMemFS().AddFile("/etc/shadow", "a:"+field+":19700:0:90:7:::\n", 0o640, 0, 0))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := entries[0].State + " " + entries[0].Algorithm; got != want {
+			t.Errorf("%q is %q, want %q", field, got, want)
+		}
+	}
+}
