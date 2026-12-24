@@ -420,7 +420,7 @@ func FuzzOpenRC(f *testing.F) {
 			AddFile("/etc/init.d/snmpd", script, 0o755, 0, 0).AddSymlink("/etc/runlevels/default/snmpd", "/etc/init.d/snmpd")
 		r := &serviceReader{fsys: m, unitFiles: newUnitFiles(m, false)}
 		for name, service := range r.openrcServices(false) {
-			_, _ = r.openrcProgram(name, service)
+			_, _ = r.openrcPrograms(name, service)
 			_, _ = openrcScripts["sshd"].args(r.rcSettings(name, service.script), service.script)
 		}
 	})

@@ -105,6 +105,10 @@ func (d *daemon[O]) starts(ctx context.Context, h *hostfs.Host) *daemonStarts[O]
 				out.servers = append(out.servers, s)
 			}
 		case "openrc":
+			if seen[st.Name] {
+				continue // it starts several servers
+			}
+			seen[st.Name] = true
 			started, runs, problem := d.ofOpenRC(r, st)
 			out.servers, out.found = append(out.servers, started...), out.found || runs
 			if problem != "" {

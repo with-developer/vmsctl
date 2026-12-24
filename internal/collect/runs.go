@@ -107,6 +107,11 @@ type commandReader struct {
 	lost map[string]bool
 	// sourced is true after the shell read a file that may set any variable.
 	sourced bool
+	// params are $0, $1 and so on.
+	params []string
+	// branch is true for a command that may not run: a part of an if, a loop
+	// or a case, or one behind && or ||.
+	branch bool
 	// dir is the working directory, "" when it is not known.
 	dir  string
 	work int
@@ -143,6 +148,9 @@ func (u *unitFiles) serversOf(unit string) (servers []string, of []int, unknown 
 		for _, a := range start.args {
 			if a.open >= 0 {
 				a.text = systemdVariable.ReplaceAllLiteralString(a.text, notKnown)
+				if strings.HasPrefix(a.text[min(a.open, len(a.text)):], "%") {
+					a.text = systemdSpecifier.ReplaceAllLiteralString(a.text, notKnown)
+				}
 			}
 			words = append(words, a.text)
 		}
@@ -159,7 +167,7 @@ func (u *unitFiles) serversOf(unit string) (servers []string, of []int, unknown 
 				servers, of = append(servers, p), append(of, i-len(s.pre))
 			}
 		}
-		if r.unknown && len(r.servers) == 0 {
+		if r.unknown {
 			unknown = append(unknown, c.source)
 		}
 	}
@@ -222,6 +230,10 @@ func (r *commandReader) run(words []string, depth int) {
 	}
 	name, args := path.Base(words[0]), words[1:]
 	known, runs := runners[name]
+	if server := r.linked(words[0]); server != "" {
+		r.add(server)
+		return
+	}
 	switch {
 	case strings.Contains(name, notKnown):
 		r.unknown = true
@@ -232,8 +244,11 @@ func (r *commandReader) run(words []string, depth int) {
 		r.runShell(args, depth)
 	case strings.HasPrefix(name, "busybox"), name == "toybox":
 		r.run(args, depth+1)
+		r.script(words[0], args, false, depth+1) // busybox.sh is none
 	case name == "command" && len(args) > 0 && strings.HasPrefix(args[0], "-") && strings.ContainsAny(args[0], "vV"):
-	case slices.Contains(bystanders, name):
+	case slices.Contains(bystanders, name), name == "start-stop-daemon" && slices.ContainsFunc(args, func(a string) bool {
+		return slices.Contains([]string{"--stop", "-K", "--status", "-T"}, a)
+	}):
 	case name == "su", name == "runuser" && !slices.ContainsFunc(args, func(a string) bool { return a == "-u" || strings.HasPrefix(a, "--user") }):
 		if i := slices.IndexFunc(args, func(a string) bool { return a == "-c" || a == "--command" || a == "--session-command" }); i >= 0 && i+1 < len(args) {
 			r.shell(args[i+1], nil, depth+1)
@@ -248,8 +263,37 @@ func (r *commandReader) run(words []string, depth int) {
 		r.runNamed(name, known, args, depth)
 	default:
 		r.mentions(args)
-		r.script(words[0], false)
+		program := words[0]
+		if !strings.Contains(program, "/") {
+			program = r.units.findProgram(program)
+		}
+		r.script(program, args, false, depth+1)
 	}
+}
+
+// linked returns the server that a program is a link to under another name, ""
+// for any other program.
+func (r *commandReader) linked(program string) string {
+	if unwantedServer.MatchString(path.Base(program)) || strings.Contains(program, notKnown) {
+		return ""
+	}
+	p, ok := r.file(r.units.findProgram(program))
+	for range 8 { // links to links
+		if !ok {
+			break
+		}
+		target, err := r.units.fsys.ReadLink(p)
+		if err != nil {
+			break
+		}
+		if !path.IsAbs(target) {
+			target = path.Join(path.Dir(p), target)
+		}
+		if p = path.Clean(target); unwantedServer.MatchString(path.Base(p)) {
+			return p
+		}
+	}
+	return ""
 }
 
 // runNamed follows the program that the arguments of a runner name.
@@ -316,7 +360,12 @@ func (r *commandReader) runShell(args []string, depth int) {
 	case command:
 		r.shell(args[i], args[i+1:], depth+1)
 	default:
-		r.script(args[i], true)
+		r.mentions(args[i+1:])
+		file := args[i]
+		if p, ok := r.file(file); ok && !strings.Contains(file, "/") && !isFile(r.units.fsys, p) {
+			file = r.units.findProgram(file) // as bash does
+		}
+		r.script(file, args[i+1:], true, depth+1)
 	}
 }
 
@@ -331,36 +380,71 @@ func (r *commandReader) file(name string) (string, bool) {
 	return path.Clean(name), !strings.Contains(name, notKnown)
 }
 
-// script looks for servers in a script. Whether it runs something that is not
-// known is not told: only what it names.
-func (r *commandReader) script(file string, shell bool) {
+// script looks for servers in a script, with these arguments. Whether it runs
+// something that is not known is not told: only what it names. shell is true for
+// the file that a shell is told to run.
+func (r *commandReader) script(file string, args []string, shell bool, depth int) {
+	text, ok := r.scriptText(file, shell)
+	if !ok {
+		return
+	}
+	of := &commandReader{units: r.units, vars: map[string]string{}, lost: map[string]bool{}, dir: r.dir, work: r.work, servers: r.servers}
+	of.env = func(name string) (string, varState) {
+		if v, ok := r.vars[name]; ok {
+			return v, varSet
+		}
+		if r.lost[name] {
+			return "", varUnknown
+		}
+		return r.env(name)
+	}
+	of.read(text, append([]string{file}, args...), depth)
+	r.work, r.servers = of.work, of.servers
+	r.unknown = r.unknown || r.work < 0
+}
+
+// scriptText reads a script.
+func (r *commandReader) scriptText(file string, shell bool) (string, bool) {
 	file, ok := r.file(file)
 	if !ok {
 		r.unknown = r.unknown || shell
-		return
+		return "", false
 	}
 	fi, err := r.units.fsys.Stat(file)
-	if err != nil || !fi.IsRegular() || fi.Size > maxScript {
-		return
+	switch {
+	case err != nil || !fi.IsRegular():
+		return "", false
+	case fi.Size > maxScript:
+		r.unknown = r.unknown || shell // or else it is no script
+		return "", false
+	case !r.spend(int(fi.Size), 0):
+		return "", false
 	}
-	text, err := r.units.fsys.ReadFile(file)
+	data, err := r.units.fsys.ReadFile(file)
 	if err != nil {
 		r.unknown = r.unknown || shell
-		return
+		return "", false
 	}
-	first, _, _ := strings.Cut(string(text), "\n")
+	first, _, _ := strings.Cut(string(data), "\n")
 	if !shell && (!strings.HasPrefix(first, "#!") || !slices.ContainsFunc(strings.FieldsFunc(first, func(c rune) bool { return strings.ContainsRune("#!/ \t\r", c) }), func(w string) bool { return slices.Contains(shells, w) })) {
-		return
+		return "", false
 	}
+	return string(data), true
+}
+
+// read looks for servers in the text of a script: as a shell reads it, and line
+// by line, because a construct that is not known here can hide what follows it.
+func (r *commandReader) read(text string, params []string, depth int) {
 	vars := map[string]string{}
-	for _, m := range shellName.FindAllString(string(text), 1000) {
+	for _, m := range shellName.FindAllString(text, 1000) {
 		if value, state := r.env(m); state == varSet {
 			vars[m] = value
 		}
 	}
-	for _, p := range scanScript(string(text), vars).servers {
+	for _, p := range scanScript(text, vars).servers {
 		r.add(p)
 	}
+	r.shell(text, params, depth)
 }
 
 // value fills in the variables of $NAME or ${...}.
@@ -388,12 +472,37 @@ func (r *commandReader) lose(name string) {
 	r.lost[name] = true
 }
 
+// setInBranch sets a variable that may also keep the value it has: of the two,
+// it gets the one that says more about a server.
+func (r *commandReader) setInBranch(name, value string) {
+	old := r.value("${" + name + "}")
+	server := func(v string) bool { return unwantedServer.MatchString(path.Base(firstWord(v))) }
+	open := func(v string) bool { return strings.Contains(firstWord(v), notKnown) }
+	switch {
+	case server(old) && !server(value):
+		r.unknown = r.unknown || open(value)
+		value = old
+	case server(value):
+		r.unknown = r.unknown || open(old) || server(old) && path.Base(firstWord(old)) != path.Base(firstWord(value))
+	case open(old):
+		value = old
+	}
+	r.set(name, value)
+}
+
 // shell follows the commands of a shell's text. params are $0, $1 and so on.
 func (r *commandReader) shell(text string, params []string, depth int) {
 	if !r.spend(len(text), depth) {
 		return
 	}
+	defer func(params []string, branch bool) { r.params, r.branch = params, branch }(r.params, r.branch)
+	r.params = params
 	var words []string
+	lead := true           // only words of the shell came before in the command
+	behind := false        // the command is behind && or ||
+	levels := 0            // of if and loops
+	var documents []string // the ends of the here-documents that follow the line
+	document := false      // the next word is one
 	var word strings.Builder
 	in := false     // a word
 	target := false // the next word is the file of a redirection
@@ -401,26 +510,37 @@ func (r *commandReader) shell(text string, params []string, depth int) {
 	endWord := func() {
 		if in && !target {
 			w := word.String()
-			if !slices.ContainsFunc(words, func(w string) bool { return !slices.Contains(commandWords, w) }) {
+			if lead {
 				switch w {
 				case "case":
 					cases++
 				case "esac":
 					cases = max(cases-1, 0)
+				case "if", "while", "until", "for", "select":
+					levels++
+				case "fi", "done":
+					levels = max(levels-1, 0)
 				}
+				lead = slices.Contains(commandWords, w)
 			}
 			words = append(words, w)
 		}
 		if in {
-			target = false
+			if document {
+				documents = append(documents, word.String())
+			}
+			target, document = false, false
 		}
 		in = false
 		word.Reset()
 	}
 	endCommand := func() {
 		endWord()
-		r.simple(words, depth)
-		words, target = nil, false
+		if len(words) > 0 {
+			r.branch = behind || levels > 0 || cases > 0
+			r.simple(words, depth)
+		}
+		words, target, document, lead, behind = nil, false, false, true, false
 	}
 	put := func(value string, quoted bool) {
 		if !r.spend(len(value), depth) {
@@ -463,7 +583,7 @@ func (r *commandReader) shell(text string, params []string, depth int) {
 			}
 		case strings.HasPrefix(rest, "${"):
 			if end = closing(rest[1:], '{', '}'); end >= 0 {
-				if v, ok := parameter(rest[2:1+end], params); ok {
+				if v, ok := parameter(rest[2:1+end], r.params); ok {
 					put(v, quoted && v != "")
 				} else {
 					put(r.value(rest[:end+2]), quoted)
@@ -474,7 +594,7 @@ func (r *commandReader) shell(text string, params []string, depth int) {
 			put("$", true)
 			return i
 		default:
-			if v, ok := parameter(rest[1:2], params); ok {
+			if v, ok := parameter(rest[1:2], r.params); ok {
 				put(v, quoted && rest[1] != '@')
 				return i + 1
 			}
@@ -497,7 +617,7 @@ func (r *commandReader) shell(text string, params []string, depth int) {
 			put(m[1], true)
 			return i + end
 		}
-		r.shell(inner, params, depth+1)
+		r.shell(inner, r.params, depth+1)
 		put(notKnown, true)
 		return i + end
 	}
@@ -505,15 +625,30 @@ func (r *commandReader) shell(text string, params []string, depth int) {
 		switch c := text[i]; c {
 		case ' ', '\t', '\r':
 			endWord()
-		case '\n', ';', '&', '|':
+		case '\n':
 			endCommand()
+			for _, end := range documents {
+				for i+1 < len(text) {
+					line, _, _ := strings.Cut(text[i+1:], "\n")
+					if i = min(i+1+len(line), len(text)); strings.TrimSpace(line) == end {
+						break
+					}
+				}
+			}
+			documents = nil
+		case ';', '&', '|':
+			endCommand()
+			if c != ';' && i+1 < len(text) && text[i+1] == c {
+				i++
+				behind = true
+			}
 		case '(':
 			parens++
 			endCommand()
 		case ')':
 			if parens == 0 && cases > 0 { // the pattern of a case
 				endWord()
-				words = nil
+				words, lead = nil, true
 				continue
 			}
 			parens = max(parens-1, 0)
@@ -524,10 +659,14 @@ func (r *commandReader) shell(text string, params []string, depth int) {
 				word.Reset()
 			}
 			endWord()
+			start := i
 			for i+1 < len(text) && strings.IndexByte("<>|", text[i+1]) >= 0 {
 				i++
 			}
-			target = true
+			target, document = true, text[start:i+1] == "<<"
+			if document && i+1 < len(text) && text[i+1] == '-' {
+				i++
+			}
 			if i+1 < len(text) && text[i+1] == '&' { // of another descriptor
 				i++
 			}
@@ -643,8 +782,18 @@ func (r *commandReader) simple(words []string, depth int) {
 	}
 	if len(words) == 0 {
 		for _, w := range set {
-			if m := shellSets.FindStringSubmatch(w); m != nil {
-				r.set(m[1], m[2])
+			m := shellSets.FindStringSubmatch(w)
+			if m == nil {
+				continue
+			}
+			value := m[2]
+			if strings.HasPrefix(w[len(m[1]):], "+") {
+				value = r.value("${"+m[1]+"}") + value
+			}
+			if r.branch {
+				r.setInBranch(m[1], value)
+			} else {
+				r.set(m[1], value)
 			}
 		}
 		return
@@ -669,36 +818,62 @@ func (r *commandReader) simple(words []string, depth int) {
 			dir, _ = r.file(words[1])
 		}
 		r.dir = dir
-	case "case", "function", "set", "shift", "exit", "return", "wait", "umask", "ulimit":
+	case "set":
+		r.setParams(words[1:])
+	case "shift":
+		n := 1
+		if len(words) > 1 {
+			var err error
+			if n, err = strconv.Atoi(words[1]); err != nil {
+				r.params = []string{"", notKnown}
+				return
+			}
+		}
+		if n > 0 && len(r.params) > 1 {
+			r.params = slices.Concat(r.params[:1], r.params[min(1+n, len(r.params)):])
+		}
+	case "case", "function", "exit", "return", "wait", "umask", "ulimit":
 	case ".", "source":
-		r.source(words[1:])
+		r.source(words[1:], depth)
 	case "eval":
-		r.shell(strings.Join(words[1:], " "), nil, depth+1)
+		r.shell(strings.Join(words[1:], " "), r.params, depth+1)
 	default:
 		r.run(words, depth+1)
 	}
 }
 
-// source reads the variables that a file sets for the shell. A file that does
-// more, or that is not there, may set any other.
-func (r *commandReader) source(args []string) {
+// setParams follows "set": what comes after the options is $1 and so on.
+func (r *commandReader) setParams(args []string) {
+	i := 0
+	for ; i < len(args) && len(args[i]) > 1 && (args[i][0] == '-' || args[i][0] == '+'); i++ {
+		if args[i] == "--" {
+			r.params = append([]string{""}, args[i+1:]...)
+			return
+		}
+		if strings.HasSuffix(args[i], "o") {
+			i++ // -o pipefail
+		}
+	}
+	if i < len(args) {
+		r.params = append([]string{""}, args[i:]...)
+	}
+}
+
+// source follows a file that the shell reads: the servers that it names, and the
+// variables that it sets. A file that does more than set variables, or that is
+// not there, may set any other.
+func (r *commandReader) source(args []string, depth int) {
 	if len(args) == 0 {
 		return
 	}
+	before := r.sourced
 	r.sourced = true
-	file, ok := r.file(args[0])
+	text, ok := r.scriptText(args[0], true)
 	if !ok {
 		return
 	}
-	if fi, err := r.units.fsys.Stat(file); err != nil || !fi.IsRegular() || fi.Size > maxScript {
-		return
-	}
-	data, err := r.units.fsys.ReadFile(file)
-	if err != nil {
-		return
-	}
 	only := true
-	for line := range strings.Lines(string(data)) {
+	for line := range strings.Lines(text) {
 		if line = strings.TrimSpace(line); line == "" || line[0] == '#' {
 			continue
 		}
@@ -708,5 +883,11 @@ func (r *commandReader) source(args []string) {
 			only = false
 		}
 	}
-	r.sourced = !only
+	if only {
+		r.sourced = before
+		return
+	}
+	unknown := r.unknown
+	r.read(text, r.params, depth+1)
+	r.unknown = unknown || r.work < 0
 }

@@ -241,11 +241,13 @@ func (r *serviceReader) started(ctx context.Context, s *Services) []StartedServi
 		if ctx.Err() != nil {
 			break
 		}
-		program, problem := r.openrcProgram(name, r.openrc[name])
+		programs, problem := r.openrcPrograms(name, r.openrc[name])
 		if problem != "" {
 			r.unitProblems = append(r.unitProblems, problem)
 		}
-		out = append(out, StartedService{Service: name, Name: name, Kind: "openrc", Program: program, Source: r.openrc[name].source})
+		for _, program := range programs {
+			out = append(out, StartedService{Service: name, Name: name, Kind: "openrc", Program: program, Source: r.openrc[name].source})
+		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(s.SysV)) {
 		if _, ok := r.openrc[name]; ok {
@@ -312,20 +314,31 @@ func (r *serviceReader) scriptServers(name string) []string {
 		r.unknownPrograms = append(r.unknownPrograms, "which program the init script "+script+" starts is not known")
 		return []string{""}
 	}
-	vars := map[string]string{}
-	servers := scanScript(string(text), vars).servers
+	servers, vars := r.namedServers(script, string(text), map[string]string{}, "start")
 	// The scripts of Debian that init-d-script runs only set DAEMON.
-	if p := firstWord(vars["DAEMON"]); unwantedServer.MatchString(path.Base(p)) && !slices.Contains(servers, p) {
-		servers = append(servers, p)
-	}
-	c := &commandReader{units: r.unitFiles}
-	for _, p := range servers {
+	if p := firstWord(vars["DAEMON"]); unwantedServer.MatchString(path.Base(p)) {
+		c := &commandReader{units: r.unitFiles, servers: servers}
 		c.add(p)
+		servers = c.servers
 	}
-	if len(c.servers) == 0 {
+	if len(servers) == 0 {
 		return []string{""}
 	}
-	return c.servers
+	return servers
+}
+
+// namedServers returns the servers that a check wants off and that a script
+// names, and the variables it sets. vars are those it starts with.
+func (r *serviceReader) namedServers(script, text string, vars map[string]string, args ...string) ([]string, map[string]string) {
+	c := &commandReader{units: r.unitFiles, vars: map[string]string{}, lost: map[string]bool{}, dir: "/", work: maxCommandWork}
+	c.env = func(name string) (string, varState) {
+		if v, ok := vars[name]; ok {
+			return v, varSet
+		}
+		return "", varUnset
+	}
+	c.read(text, append([]string{script}, args...), 0)
+	return c.servers, c.vars
 }
 
 // startedBySystemd reports whether systemd starts the target. It is taken to

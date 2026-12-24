@@ -83,7 +83,30 @@ func TestServersOfAUnit(t *testing.T) {
 		"before the program":               {"ExecStartPre=/bin/sh -c 'in.telnetd &'\nExecStart=/usr/bin/web", "/usr/bin/web " + telnetd},
 		"after the program":                {"ExecStart=/usr/bin/web\nExecStartPost=-/usr/sbin/in.telnetd", "/usr/bin/web " + telnetd},
 		"two servers":                      {"ExecStart=/bin/sh -c 'in.telnetd & exec /usr/sbin/snmpd -f'", telnetd + " /usr/sbin/snmpd"},
-		"one known, another is not":        {"ExecStart=/bin/sh -c '$$(cat /etc/cmd) & exec in.telnetd'", telnetd},
+		"one known, another is not":        {"ExecStart=/bin/sh -c '$$(cat /etc/cmd) & exec in.telnetd'", telnetd + " ?"},
+
+		"an argument of a script":        {"ExecStart=/bin/sh /opt/wrapper.sh /usr/sbin/in.telnetd -debug 23", telnetd},
+		"by its name to a script":        {"ExecStart=/opt/wrapper.sh in.telnetd", telnetd},
+		"in a file that the shell reads": {"ExecStart=/bin/sh -c '. /opt/start-telnet.txt'", telnetd},
+		"a script by its name":           {"ExecStart=/bin/sh -c 'exec start-remote'", telnetd},
+		"env with the name of a script":  {"ExecStart=/usr/bin/env start-remote", telnetd},
+		"busybox in a script":            {"ExecStart=/opt/busybox.sh", "/usr/bin/telnetd"},
+		"a shell in a script":            {"ExecStart=/opt/nested.sh", telnetd},
+		"after a here-document":          {"ExecStart=/opt/document.sh", telnetd},
+		"a link with another name":       {"ExecStart=/usr/local/sbin/remote -debug 23", telnetd},
+		"set and the arguments":          {`ExecStart=/bin/sh -c 'set -- in.telnetd -debug 23; exec "$$@"'`, telnetd},
+		"shift":                          {`ExecStart=/bin/sh -c 'shift; exec "$$@"' sh web in.telnetd`, telnetd},
+		"one of two values":              {"ExecStart=/bin/sh -c 'D=in.telnetd; [ -x /usr/bin/web ] && D=/usr/bin/web; exec $$D'", telnetd},
+		"one of the values of an if":     {"ExecStart=/bin/sh -c 'if [ -e /x ]; then D=in.telnetd; else D=web; fi; exec $$D'", telnetd},
+		"a value that grows":             {`ExecStart=/bin/bash -c 'D=in.telnetd; D+=" -debug 23"; exec $$D'`, telnetd},
+
+		"a value that is replaced":               {"ExecStart=/bin/sh -c 'D=in.telnetd; D=web; exec $$D'", "/bin/sh"},
+		"a value that may be another":            {"ExecStart=/bin/sh -c 'D=web; [ -e /x ] && D=$$(cat /x); exec $$D'", "/bin/sh ?"},
+		"a script of a specifier":                {"ExecStart=/bin/sh %h/start.sh", "/bin/sh ?"},
+		"two files, one of which sets variables": {"ExecStart=/bin/sh -c '. /opt/web.sh; . /etc/default/demo; exec $$OTHER'", "/bin/sh ?"},
+		"a script that is too long":              {"ExecStart=/bin/sh /opt/long.sh", "/bin/sh ?"},
+		"start-stop-daemon that stops":           {"ExecStartPre=/sbin/start-stop-daemon --stop --exec /usr/sbin/snmpd\nExecStart=/usr/bin/web", "/usr/bin/web"},
+		"a user with the name, in a script":      {"ExecStart=/opt/user.sh", "/opt/user.sh"},
 
 		"a command that is not known": {"ExecStart=/bin/sh -c '$$(cat /etc/cmd) -F'", "/bin/sh ?"},
 		"a variable that systemd sets": {
@@ -119,6 +142,14 @@ func TestServersOfAUnit(t *testing.T) {
 				AddFile("/opt/start-telnet", "#!/bin/sh\nDAEMON=/usr/sbin/in.telnetd\nexec $DAEMON -debug 23\n", 0o755, 0, 0).
 				AddFile("/opt/start-telnet.txt", "exec in.telnetd -debug 23\n", 0o644, 0, 0).
 				AddFile("/opt/web.sh", "#!/bin/sh\n# not in.telnetd\nexec web $(cat /etc/args)\n", 0o755, 0, 0).
+				AddFile("/opt/wrapper.sh", "#!/bin/sh\nexec \"$@\"\n", 0o755, 0, 0).
+				AddFile("/usr/local/bin/start-remote", "#!/bin/sh\nexec in.telnetd -debug 23\n", 0o755, 0, 0).
+				AddFile("/opt/busybox.sh", "#!/bin/sh\nexec busybox telnetd -F\n", 0o755, 0, 0).
+				AddFile("/opt/nested.sh", "#!/bin/sh\nnice -n 5 sh -c 'exec in.telnetd'\n", 0o755, 0, 0).
+				AddFile("/opt/document.sh", "#!/bin/sh\ncat <<EOF\nIt's telnetd\nEOF\nif true; then\n  nohup in.telnetd &\nfi\n", 0o755, 0, 0).
+				AddFile("/opt/user.sh", "#!/bin/sh\nexec sudo -u telnetd /usr/bin/web\n", 0o755, 0, 0).
+				AddFile("/opt/long.sh", strings.Repeat("# long\n", maxScript/7+1), 0o755, 0, 0).
+				AddSymlink("/usr/local/sbin/remote", "../../sbin/in.telnetd").
 				AddFile("/opt/secret.sh", "", 0o700, 0, 0).SetError("/opt/secret.sh", fs.ErrPermission).
 				AddFile("/etc/init.d/old-telnet", "#!/bin/sh\nstart-stop-daemon --start --exec /usr/sbin/in.telnetd\n", 0o755, 0, 0)
 			f := servicesCollect(t, hostfs.NewTestHost(m, nil, false))
@@ -270,9 +301,13 @@ func TestServersOfAreBounded(t *testing.T) {
 		"nested shells":             strings.Repeat("sh -c ", 100000),
 		"programs that run another": strings.Repeat("env ", 200000),
 		"many commands":             strings.Repeat("a;", 400000),
+		"many words of the shell":   strings.Repeat("if ", 300000),
+		"many scripts":              strings.Repeat("sh /x;", 100000),
+		"many files":                strings.Repeat(". /x;", 100000),
 	} {
 		start := time.Now()
-		r := &commandReader{units: newUnitFiles(hostfs.NewMemFS(), false), vars: map[string]string{}, lost: map[string]bool{}, work: maxCommandWork, env: func(string) (string, varState) { return "", varUnset }}
+		m := hostfs.NewMemFS().AddFile("/x", strings.Repeat("a b\n", maxScript/4), 0o755, 0, 0)
+		r := &commandReader{units: newUnitFiles(m, false), dir: "/", vars: map[string]string{}, lost: map[string]bool{}, work: maxCommandWork, env: func(string) (string, varState) { return "", varUnset }}
 		r.shell(text, []string{"sh", text}, 0)
 		if took := time.Since(start); took > 5*time.Second {
 			t.Errorf("%s: %v", name, took)
