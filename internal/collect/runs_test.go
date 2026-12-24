@@ -249,6 +249,9 @@ func TestInitScriptBesideAUnit(t *testing.T) {
 		if got := startedNames(f.Value.(*Services)); got != tt.want {
 			t.Errorf("%s: started %s, want %s (skipped %v)", name, got, tt.want, f.Skipped)
 		}
+		if got := f.Value.(*Services).BySystemd; got != (tt.want == others) {
+			t.Errorf("%s: by systemd %t", name, got)
+		}
 	}
 }
 

@@ -2172,11 +2172,11 @@ Checks that the audit rules the host loads at boot (/etc/audit/rules.d/*.rules, 
 
 ufw is turned on (ufw가 켜져 있음) — severity medium, evaluates an expression.
 
-Checks that /etc/ufw/ufw.conf sets ENABLED=yes, which is what makes ufw filter at boot (installing the package enables its unit, so the unit alone says nothing). Without ufw there is nothing to turn on, and the check fails: it is for profiles that require ufw itself, such as the Ubuntu STIG; firewall.enabled accepts any host firewall.
+Checks that ufw filters at boot: /etc/ufw/ufw.conf sets ENABLED=yes, neither it nor /etc/default/ufw is missing or empty (ufw does not start then), and something starts ufw: its systemd unit, enabled and not masked, or its init script when the init is not systemd. An image is judged by its files in the same way. What the rules of ufw and its default policy let through is not looked at; on a host, firewall.enabled looks at the policy. Without ufw there is nothing to turn on, and the check fails: it is for profiles that require ufw itself, such as the Ubuntu STIG; firewall.enabled accepts any host firewall.
 
 **Why.** Without a firewall, every service that listens on an address is open to everyone who can reach it.
 
-**Fix.** Allow what the host serves and turn ufw on: `ufw allow 22/tcp`, then `ufw enable`. Allow your own SSH connection first.
+**Fix.** Allow what the host serves and turn ufw on: `ufw allow 22/tcp`, then `ufw enable`. Allow your own SSH connection first. If its unit is off, `systemctl unmask ufw` and `systemctl enable ufw`. If /etc/default/ufw or /etc/ufw/ufw.conf is missing or empty, delete the empty file, bring it back from the package (`apt-get install --reinstall -o Dpkg::Options::=--force-confmiss ufw`), then run `ufw enable`.
 
 #### `packages.absent`
 

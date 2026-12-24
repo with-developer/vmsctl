@@ -47,6 +47,10 @@ type Ufw struct {
 	Present bool `json:"present"`
 	// Settings has "enabled", the ENABLED of the files: "yes" or "no" (quotes do not matter); absent when they do not set it.
 	Settings map[string]facts.Setting `json:"settings"`
+	// Missing is a file without which ufw does not start, whatever ENABLED says: /etc/default/ufw or /etc/ufw/ufw.conf when it is not
+	// there or is empty, or /usr/lib/ufw/ufw-init, the program that starts ufw and that is gone when the package was removed and its
+	// configuration was not. "" when they are there, and without ufw.conf (present is false).
+	Missing string `json:"missing"`
 }
 
 type firewallCollector struct{}
@@ -97,15 +101,20 @@ const (
 	ufwDefaults = "/etc/default/ufw"
 )
 
+// ufwInit is where the packages of Debian and Ubuntu, Arch and Fedora have the program that their units run.
+var ufwInit = []string{"/usr/lib/ufw/ufw-init", "/lib/ufw/ufw-init", "/usr/libexec/ufw/ufw-init"}
+
 func (u *Ufw) read(fsys hostfs.FS) error {
 	if _, err := fsys.Stat(ufwConf); hostfs.IsMissing(err) {
 		return nil
 	}
-	enabled, _, err := ufwSetting(fsys, "ENABLED")
+	enabled, missing, err := ufwSetting(fsys, "ENABLED")
 	if err != nil {
 		return err
 	}
-	u.Present = true
+	if u.Present, u.Missing = true, missing; missing == "" && !installed(fsys, ufwInit) {
+		u.Missing = ufwInit[0]
+	}
 	if enabled.Explicit {
 		if enabled.Value == "YES" {
 			enabled.Value = "yes" // ufw knows these two spellings
