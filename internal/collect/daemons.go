@@ -98,6 +98,12 @@ func (d *daemon[O]) starts(ctx context.Context, h *hostfs.Host) *daemonStarts[O]
 				}
 				out.servers = append(out.servers, s)
 			}
+		case "openrc":
+			started, runs, problem := d.ofOpenRC(r, st)
+			out.servers, out.found = append(out.servers, started...), out.found || runs
+			if problem != "" {
+				out.problems = append(out.problems, problem)
+			}
 		case "inetd", "xinetd":
 			program := d.program(h.FS, st.Program)
 			if program == "" {

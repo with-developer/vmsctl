@@ -55,8 +55,9 @@ distributions, and its results need more care:
   BusyBox are in `busybox-extras`: check for that name too, as in
   `!("telnetd" in packages.installed) && !("busybox-extras" in packages.installed)`. What `busybox` itself has
   (`crond`, `ntpd`, `syslogd`) is not listed as packages.
-- The services of OpenRC are not read. A check that a service is not started passes even when `/etc/runlevels` starts
-  it. A container seldom runs OpenRC, but do not rely on these checks for an image that does.
+- The services of OpenRC are those of the runlevels that a boot goes through (`/etc/runlevels`, with the runlevels that
+  `/etc/inittab` names). A service that starts only because another one needs or wants it is not seen in an image, nor is
+  a program that `/etc/inittab` starts itself.
 - A few checks report `ERROR` because they depend on the distribution, and it is not one they know.
 
 ## Archives it reads
