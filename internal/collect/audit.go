@@ -64,6 +64,7 @@ const (
 	auditMaxFiles     = 100
 	auditMaxRules     = 5000
 	auditMaxLine      = 4096
+	auditMaxRead      = 6143
 	auditMaxWait      = 60000 // of --backlog_wait_time
 	auditMaxLines     = 50000
 	auditMaxSkipped   = 50 // lines that are not understood
@@ -91,6 +92,8 @@ type auditState struct {
 	neverIn     map[string]bool // the directories above those places
 	// off is where the last -e is, when that is -e 0, and noTasks where -a task,never is.
 	off, noTasks string
+	// rate is where the last -r is, when it sets a limit.
+	rate string
 	// goesOn is true after -i or -c: auditctl goes on after a rule that it cannot load. After -c it still says that it failed.
 	goesOn, tells bool
 	// failed is the first rule that makes auditctl say that it failed, and why, and stopped the rule that it stops at.
@@ -181,6 +184,9 @@ func (auditCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts
 	if st.off != "" && load.auditdLater && st.stopped == "" && (!load.mustLoad || st.failed == "") {
 		a.Problem = ""
 		skipped = append(skipped, st.off+": -e 0 turns auditing off, and auditd, which may start after the rules are loaded, turns it on again: what is recorded is not known")
+	}
+	if a.Problem == "" && st.rate != "" {
+		skipped = append(skipped, st.rate+": -r drops the events above a number in a second: what is recorded is not known")
 	}
 	if skipped = append(skipped, st.skipped...); len(skipped) > 0 {
 		return incomplete(skipped...)
@@ -290,7 +296,7 @@ func (t *auditTree) readRules(ctx context.Context, lines []auditLine) *auditStat
 		if ctx.Err() != nil {
 			return st // the caller reports it
 		}
-		if len(l.text) > auditMaxLine { // auditctl reads the end of one with 6143 characters or more as another line, of a comment too
+		if len(l.text) >= auditMaxRead { // auditctl reads the rest as another line, of a comment too
 			skip(l, "line too long")
 			continue
 		}
@@ -303,6 +309,9 @@ func (t *auditTree) readRules(ctx context.Context, lines []auditLine) *auditStat
 			return st
 		}
 		switch {
+		case len(line) > auditMaxLine:
+			skip(l, "line too long")
+			continue
 		case strings.Contains(line, "\\"):
 			skip(l, "a line with a backslash, which can stand for a blank, is not read")
 			continue
@@ -325,9 +334,12 @@ func (t *auditTree) readRules(ctx context.Context, lines []auditLine) *auditStat
 			}
 			continue
 		case words[0] == "-r" && len(words) == 2 && auditRate(words[1]):
-			skip(l, "-r drops the events above a number in a second: what is recorded is not known")
+			st.rate = l.source
 			continue
 		case auditOption(words):
+			if words[0] == "-r" {
+				st.rate = ""
+			}
 			st.goesOn = st.goesOn || words[0] == "-i" || words[0] == "-c"
 			st.tells = st.tells || words[0] == "-c"
 			continue

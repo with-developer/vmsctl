@@ -46,7 +46,7 @@ var auditNames = sync.OnceValue(func() map[string]map[string]bool {
 const (
 	auditMaxFields = 63
 	auditMaxCall   = 2048 // the numbers of system calls that a rule has room for
-	auditMaxFamily = 46   // the families of addresses of the C library, one more in later versions
+	auditMaxFamily = 45   // the families of addresses that every C library and kernel has; Ubuntu 22.04 has one more
 	auditUnset     = "4294967295"
 )
 

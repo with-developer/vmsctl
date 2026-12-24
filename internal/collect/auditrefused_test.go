@@ -3,6 +3,7 @@ package collect
 import (
 	"context"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -247,7 +248,7 @@ func TestAuditValuesThatAuditctlRefuses(t *testing.T) {
 		"-a never,filesystem -F fstype>1", "-e 3", "-e 2x", "-f 11",
 		exit + "-S all,nosuch", exit + "-S nosuch,all", exit + "-S all -S nosuch", "--backlog_wait_time 60001", "--backlog_wait_time=700000", "--backlog_wait_time 60x",
 		exit + "-S openat -F subj_role=x", "-a always,exclude -F subj_role=x", exit + "-S connect -F saddr_fam=2", exit + "-S openat2", "-a always,exclude -F msgtype=BPF", // without libaudit
-		"-r 100", `-w /etc/a\ b -p wa`, `-w /etc/a\\b -p wa`, `-w /etc/ab\`, "#" + strings.Repeat("x", 6142) + "-D", strings.Repeat(" ", 6143) + "-D",
+		`-w /etc/a\ b -p wa`, `-w /etc/a\\b -p wa`, `-w /etc/ab\`, "#" + strings.Repeat("x", 6142) + "-D", strings.Repeat(" ", 6143) + "-D",
 		exit + "-S openat" + strings.Repeat(" -F a0=1", 64),
 	} {
 		m := auditPrograms(directFS(t, rule+"\n"+afterRule), machineARM)
@@ -298,6 +299,10 @@ func TestAuditNamesOfTheLibrary(t *testing.T) {
 		later  = "the rule is not read: it has a system call that auditctl may not know on this machine"
 		source = "/etc/audit/audit.rules:1: "
 	)
+	captured, err := os.ReadFile("testdata/audit/ubuntu-22.04/libaudit.so.1") // the start of the library, and its tables around three names
+	if err != nil {
+		t.Fatal(err)
+	}
 	current := auditLibrary(machineX86, "openat2", "BPF", "saddr_fam")
 	old := auditLibrary(machineX86, "openat")
 	for _, tc := range []struct {
@@ -315,7 +320,8 @@ func TestAuditNamesOfTheLibrary(t *testing.T) {
 		{"too large", opens, map[string]string{lib: current + strings.Repeat("x", auditMaxLibrary)}, source + later},
 		{"a name that is not a system call", "-a always,exit -S BPF\n", map[string]string{lib: current}, source + later},
 		{"a system call that is not a kind of message", "-a always,exclude -F msgtype=openat2\n", map[string]string{lib: current}, source + "the rule is not read: it has a kind of message that auditctl may not know, or not on this list"},
-		{"a family that is not there", "-a always,exit -S connect -F saddr_fam=46\n", map[string]string{lib: current}, source + "the rule is not read: auditctl or the kernel may not take its saddr_fam= with this list, operator or value"},
+		{"known, as Ubuntu 22.04 has it", opens + rules, map[string]string{lib: string(captured)}, ""},
+		{"a family that not every C library has", "-a always,exit -S connect -F saddr_fam=45\n", map[string]string{lib: current}, source + "the rule is not read: auditctl or the kernel may not take its saddr_fam= with this list, operator or value"},
 	} {
 		m := directFS(t, tc.rules+afterRule)
 		for name, data := range tc.libraries {
@@ -329,6 +335,22 @@ func TestAuditNamesOfTheLibrary(t *testing.T) {
 	m := directFS(t, opens).AddFile(lib, current, 0o644, 0, 0).AddFile(other, current, 0o644, 0, 0).SetError(other, hostfs.ErrUnsafeSymlink)
 	if a, complete, _ := auditOf(t, m); complete {
 		t.Errorf("a library that cannot be read: %+v", a)
+	}
+}
+
+// Above the limit of -r events are lost. The last one counts, and what records nothing at all is told in any case.
+func TestAuditRateLimit(t *testing.T) {
+	for rules, want := range map[string]string{
+		"-r 100\n": "unknown", "-r 0\n": "", "-r 100\n-r 0\n": "", "-r 0\n-r 100\n-D\n": "unknown", "-r 100\n-a task,never\n": "/etc/audit/audit.rules:2: -a task,never keeps every system call out of the audit log",
+	} {
+		a, complete, skipped := auditOf(t, directFS(t, rules+afterRule))
+		if complete != (want != "unknown") || complete && a.Problem != want {
+			t.Errorf("%q: complete %v %v, %+v", rules, complete, skipped, a)
+		}
+	}
+	// A long comment is read as a whole, up to the length at which auditctl splits it.
+	if a, complete, skipped := auditOf(t, directFS(t, "#"+strings.Repeat("x", 6141)+"\n"+afterRule)); !complete {
+		t.Errorf("a long comment: %v, %+v", skipped, a)
 	}
 }
 
