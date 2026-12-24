@@ -238,11 +238,12 @@ func TestUnitActivation(t *testing.T) {
 		AddFile("/etc/systemd/system/c.socket.d/a.conf", "[Socket]\nService=other-%p.service\n", 0o644, 0, 0).
 		AddFile(dir+"d@.timer", "[Timer]\nOnBootSec=1\n", 0o644, 0, 0).
 		AddFile(dir+"e.path", "[Path]\nUnit=real.service\n", 0o644, 0, 0).
+		AddFile(dir+"f.timer", "[Timer]\nUnit=typo\nUnit=real.service\nUnit=a.service\n", 0o644, 0, 0).
 		AddFile(dir+"real.service", "[Service]\nExecStart=/bin/x\n", 0o644, 0, 0)
 	_, r, _ := readServices(t.Context(), hostfs.NewTestHost(m, nil, false))
 	for unit, want := range map[string]string{
 		"a.socket": "a.service", "b.socket": "b@.service", "c.socket": "other-c.service", "d@x.timer": "d@x.service",
-		"e.path": "real.service", "real.service": "real.service", "x.target": "x.target",
+		"e.path": "real.service", "f.timer": "real.service", "real.service": "real.service", "x.target": "x.target",
 	} {
 		if got := r.unitFiles.service(unit); got != want {
 			t.Errorf("%s starts %s, want %s", unit, got, want)

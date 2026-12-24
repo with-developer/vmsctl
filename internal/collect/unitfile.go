@@ -312,8 +312,13 @@ func (u *unitFiles) parse(s *unitSettings, file string) {
 			}
 		case "Socket.Accept":
 			s.accept = slices.Contains([]string{"1", "yes", "y", "true", "t", "on"}, strings.ToLower(l.value))
-		case "Socket.Service", "Timer.Unit", "Path.Unit":
+		case "Socket.Service":
 			s.activates = l.value
+		case "Timer.Unit", "Path.Unit":
+			// The first one counts, unlike other settings: systemd ignores the ones after it, and one that is no name of a unit.
+			if s.activates == "" && isUnitName(l.value) {
+				s.activates = l.value
+			}
 		}
 	}
 }
