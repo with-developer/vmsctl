@@ -11,8 +11,6 @@ import (
 
 	"github.com/with-developer/vmsctl/internal/engine"
 	"github.com/with-developer/vmsctl/internal/hostfs"
-	"github.com/with-developer/vmsctl/profiles"
-	builtinrules "github.com/with-developer/vmsctl/rules"
 )
 
 func sysctlOf(t *testing.T, m *hostfs.MemFS, live bool) (*Sysctl, bool, []string) {
@@ -446,15 +444,7 @@ func scanSysctlHost(t *testing.T, h *hostfs.Host) map[string]engine.CheckResult 
 // scanProfile is the result of each check of a profile.
 func scanProfile(t *testing.T, h *hostfs.Host, profile string) map[string]engine.CheckResult {
 	t.Helper()
-	content, err := engine.Load(builtinrules.FS, profiles.FS)
-	if err != nil {
-		t.Fatal(err)
-	}
-	e, err := engine.New(content, All()...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	res, err := e.Scan(t.Context(), h, engine.Options{Profile: profile})
+	res, err := builtinEngine(t).Scan(t.Context(), h, engine.Options{Profile: profile})
 	if err != nil {
 		t.Fatal(err)
 	}

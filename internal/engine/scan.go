@@ -247,7 +247,8 @@ func (e *Engine) scan(ctx context.Context, h *hostfs.Host, opts Options, started
 	res.Attestations = attestChecks(opts.Attestations, checks, res.Host.Hostname, today)
 	notes := waiveChecks(opts.Waivers, checks, res.Host.Hostname, today)
 	for pi, profile := range profiles {
-		res.Profiles = append(res.Profiles, ProfileInfo{ID: profile.ID, Revision: profile.Revision, Digest: e.content.ProfileDigest(profile), Title: profile.Title})
+		digest := e.content.ProfileDigest(profile)
+		res.Profiles = append(res.Profiles, ProfileInfo{ID: profile.ID, Revision: profile.Revision, Digest: digest, Title: profile.Title})
 		summary := ProfileSummary{Controls: map[Status]int{}, Checks: map[Status]int{}}
 		profileChecks := map[string]bool{}
 		for i, ctl := range profile.Controls {
@@ -257,7 +258,7 @@ func (e *Engine) scan(ctx context.Context, h *hostfs.Host, opts Options, started
 				cr.Status = StatusNotApplicable
 				cr.Reason = "this profile is for " + strings.Join(profile.OS, " or ") + "; the host is " + hostOSName(res.Host.OS)
 			}
-			notes = append(notes, waiveControl(opts.Waivers, profile, e.content.ProfileDigest(profile), &cr, checks, res.Host.Hostname, today)...)
+			notes = append(notes, waiveControl(opts.Waivers, profile, digest, &cr, checks, res.Host.Hostname, today)...)
 			cr.Customized = slices.ContainsFunc(cr.Checks, func(ref string) bool { return checks[ref].Customized })
 			summary.Controls[cr.Status]++
 			res.Controls = append(res.Controls, cr)

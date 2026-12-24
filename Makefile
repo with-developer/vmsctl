@@ -43,8 +43,11 @@ build-web: web ## Build ./vmsctl with the dashboard embedded in `vmsctl server`
 demo-site: build ## Build the static live demo into site/demo (the dashboard with recorded answers of `vmsctl server demo`)
 	./scripts/build-demo.sh
 
+# The limit of one package. Go's own is 10 minutes, which a slow CI runner can come near with the race detector.
+TEST_TIMEOUT := 20m
+
 test: ## Run unit tests with the race detector
-	go test -race ./...
+	go test -race -timeout $(TEST_TIMEOUT) ./...
 
 # Lint as linux/amd64 everywhere, so a laptop and CI see the same code.
 LINT_ENV := GOOS=linux GOARCH=amd64
