@@ -1,0 +1,144 @@
+= /srv 10.0.0.1(rw)\n
+< /srv	10.0.0.1(rw,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,root_squash,no_all_squash)
+= /srv 10.0.0.1 10.0.0.2(ro)\n
+< /srv	10.0.0.1(ro,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,ro,root_squash,no_all_squash)
+< /srv	10.0.0.2(ro,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,ro,root_squash,no_all_squash)
+= /srv -no_root_squash 10.0.0.1(rw)\n
+< /srv	10.0.0.1(rw,sync,wdelay,hide,nocrossmnt,secure,no_root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,no_root_squash,no_all_squash)
+= /srv -no_root_squash 10.0.0.1(rw,root_squash)\n
+< /srv	10.0.0.1(rw,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,root_squash,no_all_squash)
+= /srv -rw,no_root_squash 10.0.0.1 10.0.0.2(ro) 10.0.0.3(all_squash)\n
+< /srv	10.0.0.1(rw,sync,wdelay,hide,nocrossmnt,secure,no_root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,no_root_squash,no_all_squash)
+< /srv	10.0.0.2(ro,sync,wdelay,hide,nocrossmnt,secure,no_root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,ro,no_root_squash,no_all_squash)
+< /srv	10.0.0.3(rw,sync,wdelay,hide,nocrossmnt,secure,no_root_squash,all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,no_root_squash,all_squash)
+= /srv 10.0.0.1(rw) -no_root_squash 10.0.0.2(rw)\n
+< /srv	10.0.0.1(rw,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,root_squash,no_all_squash)
+< /srv	10.0.0.2(rw,sync,wdelay,hide,nocrossmnt,secure,no_root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,no_root_squash,no_all_squash)
+= /srv -rw 10.0.0.1 -no_root_squash 10.0.0.2\n
+< /srv	10.0.0.1(rw,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,root_squash,no_all_squash)
+< /srv	10.0.0.2(rw,sync,wdelay,hide,nocrossmnt,secure,no_root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,no_root_squash,no_all_squash)
+= /srv -ro -no_root_squash 10.0.0.1(rw)\n
+< /srv	10.0.0.1(rw,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,root_squash,no_all_squash)
+! exportfs: Failed to resolve -no_root_squash
+! exportfs: Failed to resolve -no_root_squash
+= /srv -rw,no_root_squash\n
+< /srv	(rw,sync,wdelay,hide,nocrossmnt,secure,no_root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,no_root_squash,no_all_squash)
+= /srv 10.0.0.1(rw) -no_root_squash\n
+< /srv	10.0.0.1(rw,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,root_squash,no_all_squash)
+< /srv	(ro,sync,wdelay,hide,nocrossmnt,secure,no_root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,ro,no_root_squash,no_all_squash)
+= /srv -no_root_squash 10.0.0.1(rw)\n/opt 10.0.0.1(rw)\n
+< /opt	10.0.0.1(rw,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,root_squash,no_all_squash)
+< /srv	10.0.0.1(rw,sync,wdelay,hide,nocrossmnt,secure,no_root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,no_root_squash,no_all_squash)
+= /srv 10.0.0.1(no_root_squash,root_squash)\n
+< /srv	10.0.0.1(ro,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,ro,root_squash,no_all_squash)
+= /srv 10.0.0.1(root_squash,no_root_squash)\n
+< /srv	10.0.0.1(ro,sync,wdelay,hide,nocrossmnt,secure,no_root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,ro,no_root_squash,no_all_squash)
+= /srv 10.0.0.1(rw,no_root_squash,all_squash)\n
+< /srv	10.0.0.1(rw,sync,wdelay,hide,nocrossmnt,secure,no_root_squash,all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,no_root_squash,all_squash)
+= /srv 10.0.0.1(all_squash,no_root_squash,no_all_squash)\n
+< /srv	10.0.0.1(ro,sync,wdelay,hide,nocrossmnt,secure,no_root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,ro,no_root_squash,no_all_squash)
+= /srv -all_squash,no_root_squash 10.0.0.1(no_all_squash) 10.0.0.2\n
+< /srv	10.0.0.1(ro,sync,wdelay,hide,nocrossmnt,secure,no_root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,ro,no_root_squash,no_all_squash)
+< /srv	10.0.0.2(ro,sync,wdelay,hide,nocrossmnt,secure,no_root_squash,all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,ro,no_root_squash,all_squash)
+= /srv 10.0.0.1(sec=sys,root_squash,sec=krb5,rw,no_root_squash)\n
+< /srv	10.0.0.1(rw,sync,wdelay,hide,nocrossmnt,secure,no_root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,ro,root_squash,no_all_squash,sec=krb5,rw,no_root_squash,no_all_squash)
+= /srv 10.0.0.1(no_root_squash,sec=sys,root_squash)\n
+< /srv	10.0.0.1(ro,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,ro,root_squash,no_all_squash)
+= /srv 10.0.0.1(no_root_squash,sec=krb5:sys,root_squash,sec=krb5,no_root_squash,sec=sys)\n
+< /srv	10.0.0.1(ro,sync,wdelay,hide,nocrossmnt,secure,no_root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=krb5,ro,no_root_squash,no_all_squash,sec=sys,ro,root_squash,no_all_squash)
+= /srv -sec=sys,rw,no_root_squash 10.0.0.1(root_squash) 10.0.0.2(sec=sys,root_squash)\n
+< /srv	10.0.0.1(rw,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,no_root_squash,no_all_squash)
+< /srv	10.0.0.2(rw,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,root_squash,no_all_squash)
+= /srv 10.0.0.1(root_squash,no_root_squash,sec=sys:krb5)\n
+< /srv	10.0.0.1(ro,sync,wdelay,hide,nocrossmnt,secure,no_root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys:krb5,ro,no_root_squash,no_all_squash)
+= /srv *(ro) ?*(rw) *.*(rw) [a-z]*(rw) *.example.com(rw) @*(rw) @hosts(rw) gss/krb5(rw)\n
+< /srv	?*(rw,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,root_squash,no_all_squash)
+< /srv	*.*(rw,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,root_squash,no_all_squash)
+< /srv	[a-z]*(rw,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,root_squash,no_all_squash)
+< /srv	*.example.com(rw,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,root_squash,no_all_squash)
+< /srv	@*(rw,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,root_squash,no_all_squash)
+< /srv	@hosts(rw,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,root_squash,no_all_squash)
+< /srv	*(ro,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,ro,root_squash,no_all_squash)
+< /srv	gss/krb5(rw,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,root_squash,no_all_squash)
+= /srv 0.0.0.0/0(rw) ::/0(rw) 0.0.0.0/0.0.0.0(rw) 10.0.0.1/(rw) 0.0.0.0/1(rw) 10.0.0.0/0.0.0.255(rw)\n
+< /srv	0.0.0.0/0(rw,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,root_squash,no_all_squash)
+< /srv	::/0(rw,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,root_squash,no_all_squash)
+< /srv	0.0.0.0/0.0.0.0(rw,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,root_squash,no_all_squash)
+< /srv	10.0.0.1/(rw,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,root_squash,no_all_squash)
+< /srv	0.0.0.0/1(rw,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,root_squash,no_all_squash)
+< /srv	10.0.0.0/0.0.0.255(rw,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,root_squash,no_all_squash)
+= /srv 0/0(rw) 10.0.0.0/33(rw) 10.0.0.0/255.0(rw) 10.0.0.0/8(rw)\n
+< /srv	10.0.0.0/8(rw,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,root_squash,no_all_squash)
+! exportfs: Invalid IP address 0/0
+! exportfs: Invalid IP address 0/0
+! exportfs: Invalid prefix `33' for 10.0.0.0/33
+! exportfs: Invalid prefix `33' for 10.0.0.0/33
+! exportfs: Invalid netmask `255.0' for 10.0.0.0/255.0
+! exportfs: Invalid netmask `255.0' for 10.0.0.0/255.0
+= /srv 10.0.0.1 (rw)\n
+< /srv	10.0.0.1(ro,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,ro,root_squash,no_all_squash)
+< /srv	*(rw,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,root_squash,no_all_squash)
+= /srv\n
+< /srv	(ro,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,ro,root_squash,no_all_squash)
+= /srv # the home directories\n
+< /srv	(ro,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,ro,root_squash,no_all_squash)
+= /srv "" 10.0.0.1(rw)\n
+< /srv	10.0.0.1(rw,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,root_squash,no_all_squash)
+< /srv	(ro,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,ro,root_squash,no_all_squash)
+= "/srv/a b" 10.0.0.1(rw)\n/srv/a\\040c 10.0.0.1(rw)\n/s"rv/a d" 10.0.0.1(rw)\n
+< /srv/a\040d	10.0.0.1(rw,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,root_squash,no_all_squash)
+< /srv/a\040c	10.0.0.1(rw,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,root_squash,no_all_squash)
+< /srv/a\040b	10.0.0.1(rw,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,root_squash,no_all_squash)
+= /srv \\052(rw) 10.0.0.1(rw\\054no_root_squash)\n
+< /srv	10.0.0.1(rw,sync,wdelay,hide,nocrossmnt,secure,no_root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,no_root_squash,no_all_squash)
+< /srv	*(rw,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,root_squash,no_all_squash)
+= /srv 10.0.0.1(rw) # not for *(rw,no_root_squash) \\\n/opt 10.0.0.2(rw)\n
+< /opt	10.0.0.2(rw,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,root_squash,no_all_squash)
+< /srv	10.0.0.1(rw,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,root_squash,no_all_squash)
+= /srv 10.0.0.1(rw)#c\n/opt *(rw)\n
+! exportfs: /etc/exports:1: syntax error: bad option list
+= /srv 10.0.0.1(rw) \\\n    10.0.0.2(rw,no_root_squash)\n
+< /srv	10.0.0.1(rw,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,root_squash,no_all_squash)
+< /srv	10.0.0.2(rw,sync,wdelay,hide,nocrossmnt,secure,no_root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,no_root_squash,no_all_squash)
+= /srv 10.0.0.1(rw,\\\n    no_root_squash)\n
+! exportfs: /etc/exports:2: syntax error: bad option list
+= /srv\\\n10.0.0.1(rw)\n
+< /srv	10.0.0.1(rw,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,root_squash,no_all_squash)
+= # c\n\n  # indented\n\t/srv\t10.0.0.1(rw)\n
+< /srv	10.0.0.1(rw,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,root_squash,no_all_squash)
+= /srv 10.0.0.1(rw)\r\n/opt 10.0.0.2(rw)\r\n
+< /opt	10.0.0.2(rw,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,root_squash,no_all_squash)
+< /srv	10.0.0.1(rw,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,root_squash,no_all_squash)
+= /srv 10.0.0.1(rw)\r\n\r\n/opt *(rw)\r\n
+< /srv	10.0.0.1(rw,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,root_squash,no_all_squash)
+= /srv 10.0.0.1(rw)\n/opt 10.0.0.1(rw,no_rootsquash) *(rw)\n/opt *(rw)\n
+< /srv	10.0.0.1(rw,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,root_squash,no_all_squash)
+! exportfs: /etc/exports:2: unknown keyword "no_rootsquash"
+= /srv 10.0.0.1(RW)\n
+! exportfs: /etc/exports:1: unknown keyword "RW"
+= /srv 10.0.0.1(rw,,sync) *(rw)\n
+! exportfs: /etc/exports:1: unknown keyword ""
+= /srv 10.0.0.1(rw,)\n
+< /srv	10.0.0.1(rw,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,root_squash,no_all_squash)
+= /srv 10.0.0.1(rw, no_root_squash)\n
+! exportfs: /etc/exports:1: syntax error: bad option list
+= /srv "10.0.0.1(rw, no_root_squash)"\n
+< /srv	10.0.0.1(rw,sync,wdelay,hide,nocrossmnt,secure,no_root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,no_root_squash,no_all_squash)
+= /srv 10.0.0.1(rw)(no_root_squash)\n
+! exportfs: /etc/exports:1: syntax error: bad option list
+= /srv 10.0.0.1(rw\n
+! exportfs: /etc/exports:1: syntax error: bad option list
+= /srv 10.0.0.1(sec=krb4,rw)\n
+! exportfs: unknown flavor krb4
+= /srv 10.0.0.1(ro) 10.0.0.1(rw,no_root_squash)\n/srv 10.0.0.1(rw)\n
+< /srv	10.0.0.1(ro,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,ro,root_squash,no_all_squash)
+! exportfs: incompatible duplicated export entries:
+! exportfs: 	10.0.0.1:/srv (0x420) [IGNORED]
+! exportfs: 	10.0.0.1:/srv (0x425)
+! exportfs: incompatible duplicated export entries:
+! exportfs: 	10.0.0.1:/srv (0x424) [IGNORED]
+! exportfs: 	10.0.0.1:/srv (0x425)
+= srv 10.0.0.1(rw)\n
+< /srv	10.0.0.1(rw,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash,no_subtree_check,secure_locks,acl,no_pnfs,anonuid=65534,anongid=65534,sec=sys,rw,root_squash,no_all_squash)
+= /srv 10.0.0.1(rw,async,fsid=0,crossmnt,no_subtree_check,insecure,no_wdelay,anonuid=1000,anongid=1000,mp,refer=/a@10.0.0.9,no_acl)\n
+< /srv	10.0.0.1(rw,async,no_wdelay,hide,crossmnt,insecure,root_squash,no_all_squash,no_subtree_check,secure_locks,no_acl,no_pnfs,fsid=0,mountpoint,refer=/a@10.0.0.9,anonuid=1000,anongid=1000,sec=sys,rw,root_squash,no_all_squash)

@@ -4,11 +4,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/spf13/cobra"
 
 	"github.com/with-developer/vmsctl/internal/version"
 )
@@ -36,9 +40,16 @@ func TestExecute(t *testing.T) {
 		{name: "help topic with extra args", args: []string{"help", "version", "x"}, wantCode: ExitError, wantStderr: "unknown help topic"},
 		{name: "version rejects args", args: []string{"version", "extra"}, wantCode: ExitError, wantStderr: "vmsctl: "},
 		{name: "unknown command", args: []string{"nope"}, wantCode: ExitError, wantStderr: `unknown command "nope"`},
+		{name: "unknown subcommand after a flag", args: []string{"server", "--db", "x.db", "bakcup", "y.db"}, wantCode: ExitError, wantStderr: "unknown command \"bakcup\" for \"vmsctl server\"\n\nDid you mean this?\n\tbackup\n"},
+		{name: "empty subcommand", args: []string{"server", ""}, wantCode: ExitError, wantStderr: "unknown command \"\" for \"vmsctl server\"\n"},
+		{name: "subcommand after --", args: []string{"server", "--", "backup"}, wantCode: ExitError, wantStderr: "unknown command \"--\" for \"vmsctl server\"\n"},
+		{name: "help of a group", args: []string{"server", "--help"}, wantCode: ExitOK, wantStdout: "vmsctl server [command]"},
+		{name: "help of a group, as a word", args: []string{"server", "token", "help"}, wantCode: ExitOK, wantStdout: "vmsctl server token [command]"},
+		{name: "unknown flag of a group", args: []string{"server", "--nope"}, wantCode: ExitError, wantStderr: "unknown flag: --nope (see: vmsctl server --help)"},
+		{name: "completion script", args: []string{"completion", "bash"}, wantCode: ExitOK, wantStdout: "bash completion"},
 		{name: "unknown flag", args: []string{"--nope"}, wantCode: ExitError, wantStderr: "unknown flag"},
 		{name: "unknown flag of a command", args: []string{"scan", "--profil", "kisa-2026"}, wantCode: ExitError, wantStderr: "unknown flag: --profil (see: vmsctl scan --help)"},
-		{name: "bad flag value", args: []string{"server", "token", "create", "--expires-in", "90d"}, wantCode: ExitError, wantStderr: "(see: vmsctl server token create --help)"},
+		{name: "bad flag value", args: []string{"server", "token", "create", "--expires-in", "90 days"}, wantCode: ExitError, wantStderr: "use a number of days or hours, such as 90d or 2160h (see: vmsctl server token create --help)"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -49,6 +60,52 @@ func TestExecute(t *testing.T) {
 			checkStream(t, "stdout", stdout, tt.wantStdout)
 			checkStream(t, "stderr", stderr, tt.wantStderr)
 		})
+	}
+}
+
+// Every command that only groups others, cobra's own "completion" too, refuses a subcommand it does not have: a typo in a
+// script must not end with 0. Without a subcommand it prints its help.
+func TestUnknownSubcommand(t *testing.T) {
+	groups := 0
+	var walk func(*cobra.Command)
+	walk = func(c *cobra.Command) {
+		for _, sub := range c.Commands() {
+			walk(sub)
+		}
+		if !c.HasSubCommands() {
+			return
+		}
+		groups++
+		path := strings.Fields(c.CommandPath())[1:]
+		name := c.CommandPath()
+		if c.Runnable() {
+			t.Errorf("%s runs and has subcommands: a mistyped one would be its argument", name)
+		}
+
+		code, stdout, stderr := run(context.Background(), t, path...)
+		if code != ExitOK || stderr != "" || !strings.Contains(stdout, "Usage:\n  "+name+" [command]") {
+			t.Errorf("%s: exit code %d, stdout %q, stderr %q, want its help", name, code, stdout, stderr)
+		}
+
+		// With a flag that only the command that was meant has.
+		typo := c.Commands()[0].Name() + "x"
+		for _, args := range [][]string{{typo}, {typo, "x.db"}, {typo, "--no-such-flag", "x"}, {typo, "--help"}} {
+			code, stdout, stderr = run(context.Background(), t, append(slices.Clone(path), args...)...)
+			want := fmt.Sprintf("vmsctl: unknown command %q for %q\n\nDid you mean this?\n\t%s\n", typo, name, c.Commands()[0].Name())
+			if code != ExitError || stdout != "" || !strings.HasPrefix(stderr, want) {
+				t.Errorf("%s %q: exit code %d, stdout %q, stderr %q, want %d and %q", name, args, code, stdout, stderr, ExitError, want)
+			}
+		}
+		code, stdout, stderr = run(context.Background(), t, append(slices.Clone(path), "no-such-command")...)
+		if want := fmt.Sprintf("vmsctl: unknown command \"no-such-command\" for %q\n", name); code != ExitError || stdout != "" || stderr != want {
+			t.Errorf("%s no-such-command: exit code %d, stdout %q, stderr %q, want %d and %q", name, code, stdout, stderr, ExitError, want)
+		}
+	}
+	root := newRootCommand()
+	root.InitDefaultCompletionCmd()
+	walk(root)
+	if groups < 7 { // the root, completion, key, pack, server, server host, server token, ...
+		t.Errorf("%d groups found, want the ones vmsctl has", groups)
 	}
 }
 

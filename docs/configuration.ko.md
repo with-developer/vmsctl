@@ -1,4 +1,4 @@
-<!-- translated from docs/configuration.md @ 82a07ae -->
+<!-- translated from docs/configuration.md @ 8bf0488 -->
 # 설정
 
 vmsctl은 설정 없이도 동작합니다. `vmsctl.yaml`을 두면 프로파일을 고르고, 점검 기준을 더 엄격하게 만들고,
@@ -90,7 +90,8 @@ attestations:
 | `errors` | 점검 예외에서만 씁니다. `true`이면 `ERROR`도 받아들입니다. 그 호스트에서는 점검을 실행할 수 없다는 것을 알고 내리는 결정입니다 |
 
 - 예외는 `FAIL`과 `MANUAL` 결과를 바꿉니다. `ERROR`는 `errors: true`일 때만 바꿉니다. `PASS`와
-  `NOT_APPLICABLE`은 그대로 둡니다.
+  `NOT_APPLICABLE`은 그대로 둡니다. 단, 이유에 `the evaluation of … panicked`라고 나오는 `ERROR`는 점검을 평가하던
+  vmsctl의 버그이므로 어떤 예외도 적용되지 않습니다. 이슈로 알려 주세요.
 - 점검 항목 예외는 그 점검 항목의 종합 결과에 적용됩니다. 점검 항목에 속한 점검 중 하나라도 `ERROR`이면 적용되지 않고,
   프로파일 리비전이 바뀌면 적용이 멈춥니다. 나중에 점검 항목에 점검이 추가되었을 때 확인 없이 받아들여지는 일이 없도록
   하기 위해서입니다. `revision`을 빠뜨렸을 때 나오는 검증 오류에 현재 리비전이 적혀 있습니다.

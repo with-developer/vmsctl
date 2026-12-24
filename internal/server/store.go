@@ -40,6 +40,8 @@ var migrationFS embed.FS
 type Store struct {
 	db  *sql.DB
 	now func() time.Time
+	// maxDoc is maxStoredDoc; a test lowers it.
+	maxDoc int64
 	// schema and known are the database's schema version and the latest this vmsctl knows, set by OpenStoreReadOnly.
 	schema, known int
 	// made is true when OpenStore made the database: the file held none yet.
@@ -118,7 +120,7 @@ func openStore(path string, mayMake bool, last int, opts ...OpenOption) (*Store,
 	// One writer at a time is what SQLite gives; one connection keeps it simple and
 	// makes an in-memory database one database.
 	db.SetMaxOpenConns(1)
-	s := &Store{db: db, now: time.Now}
+	s := &Store{db: db, now: time.Now, maxDoc: maxStoredDoc}
 	ctx := context.Background()
 	// A database a newer vmsctl migrated is refused before anything is written (#479): this vmsctl does not know its
 	// tables, constraints or triggers, so it must not serve or change it, as happens after going back to an earlier
@@ -129,7 +131,7 @@ func openStore(path string, mayMake bool, last int, opts ...OpenOption) (*Store,
 	have, _, err := s.checkSchema(ctx, mayMake)
 	if err != nil {
 		_ = db.Close()
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, openError(path, err)
 	}
 	s.made = have <= 0
 	if path != ":memory:" {
@@ -186,14 +188,28 @@ func OpenStoreReadOnly(path string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	s := &Store{db: db, now: time.Now}
+	s := &Store{db: db, now: time.Now, maxDoc: maxStoredDoc}
 	have, known, err := s.checkSchema(context.Background(), false)
 	if err != nil {
 		_ = db.Close()
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, openError(path, err)
 	}
 	s.schema, s.known = have, known
 	return s, nil
+}
+
+// openError is the error of a database at path that could not be read. SQLite says no more than "unable to open database
+// file" when this user may not open it, as after a backup was restored as root: the error then names the reason and
+// what to do.
+func openError(path string, err error) error {
+	f, openErr := os.Open(path) //nolint:forbidigo,gosec // the server's own database (G304: --db)
+	if openErr == nil {
+		_ = f.Close()
+	}
+	if errors.Is(openErr, fs.ErrPermission) {
+		return fmt.Errorf("%w: run this as the user the server runs as, or as root (a database that was restored from a backup has to be given to that user first: chown it)", openErr)
+	}
+	return fmt.Errorf("%s: %w", path, err)
 }
 
 // checkSchema returns the schema version of the database and the latest one this vmsctl knows, and refuses a database
@@ -542,7 +558,7 @@ func (s *Store) applyMigration(ctx context.Context, conn *sql.Conn, version int,
 	if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)`, version, s.stamp()); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return commit(ctx, tx)
 }
 
 // foreignKey is one foreign key of a table.
@@ -773,7 +789,7 @@ func (s *Store) IngestScan(ctx context.Context, cred *Credential, res *engine.Re
 	}
 	defer insControl.Close()
 	for _, c := range res.Controls {
-		if _, err := insControl.ExecContext(ctx, scanRow, c.Profile, c.ID, string(c.Severity), string(c.Status), indexedTitle(&c)); err != nil {
+		if err := execPrepared(ctx, insControl, scanRow, c.Profile, c.ID, string(c.Severity), string(c.Status), indexedTitle(&c)); err != nil {
 			return nil, err
 		}
 	}
@@ -796,7 +812,7 @@ func (s *Store) IngestScan(ctx context.Context, cred *Credential, res *engine.Re
 		if !indexedCheck(&c) {
 			continue
 		}
-		if _, err := insCheck.ExecContext(ctx, scanRow, c.Ref, string(c.Severity), string(c.Status)); err != nil {
+		if err := execPrepared(ctx, insCheck, scanRow, c.Ref, string(c.Severity), string(c.Status)); err != nil {
 			return nil, err
 		}
 	}
@@ -845,7 +861,7 @@ func (s *Store) IngestScan(ctx context.Context, cred *Credential, res *engine.Re
 	if err := appendAuditKey(ctx, tx, received, cred.ID, remote, "ingest", ingestDetail(name, res.Scan.ID), digest, signing.Fingerprint(in.key)); err != nil {
 		return nil, err
 	}
-	if err := tx.Commit(); err != nil {
+	if err := commit(ctx, tx); err != nil {
 		return nil, err
 	}
 	return &IngestResult{ScanRow: scanRow, HostRow: hostRow, ReceivedAt: received, Digest: digest}, nil
@@ -879,6 +895,27 @@ func indexedCheck(c *engine.CheckResult) bool {
 	return c.Status != engine.StatusPass && c.Status != engine.StatusNotApplicable
 }
 
+// commit commits a transaction that was begun with ctx: every one that changes the database ends here. When ctx ends just before,
+// database/sql has rolled the transaction back by itself, and Commit says ErrTxDone, not why: the error is then ctx's too, by
+// which a command knows that it was interrupted.
+func commit(ctx context.Context, tx *sql.Tx) error {
+	err := tx.Commit()
+	if errors.Is(err, sql.ErrTxDone) && ctx.Err() != nil {
+		return fmt.Errorf("%w: %w", ctx.Err(), err)
+	}
+	return err
+}
+
+// execPrepared runs a statement that was prepared in a transaction begun with ctx. When ctx ends, database/sql closes the statement,
+// and running it says that, not why: the error is then ctx's too.
+func execPrepared(ctx context.Context, st *sql.Stmt, args ...any) error {
+	_, err := st.ExecContext(ctx, args...)
+	if err != nil && ctx.Err() != nil && !errors.Is(err, ctx.Err()) {
+		return fmt.Errorf("%w: %w", ctx.Err(), err)
+	}
+	return err
+}
+
 // Audit records an event that is not an ingest (a rejected request, a token created).
 func (s *Store) Audit(ctx context.Context, credentialID int64, remote, action, detail string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -889,7 +926,7 @@ func (s *Store) Audit(ctx context.Context, credentialID int64, remote, action, d
 	if err := appendAudit(ctx, tx, s.stamp(), credentialID, remote, action, detail); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return commit(ctx, tx)
 }
 
 const genesisHash = "0000000000000000000000000000000000000000000000000000000000000000"

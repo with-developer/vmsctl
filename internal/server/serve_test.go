@@ -12,6 +12,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"log"
 	"log/slog"
 	"net"
 	"net/http"
@@ -119,7 +121,7 @@ func TestCertificateIsReusedAndFilesComeInAPair(t *testing.T) {
 		t.Error("the certificate changed between two starts: the pin of the first would stop working")
 	}
 	for _, lc := range []ListenConfig{{CertFile: "a.crt"}, {KeyFile: "a.key"}} {
-		if _, err := loadOrCreateCertificate(lc); err == nil || !strings.Contains(err.Error(), "go together") {
+		if err := lc.Validate(); err == nil || !strings.Contains(err.Error(), "go together") {
 			t.Errorf("%+v: %v", lc, err)
 		}
 	}
@@ -496,5 +498,45 @@ func TestServeEndsTheAgentsPollAtOnce(t *testing.T) {
 		}
 	case <-time.After(30 * time.Second):
 		t.Fatal("Serve did not return")
+	}
+}
+
+// panicAssets is a dashboard whose files make the handler panic.
+type panicAssets struct{ said any }
+
+func (a panicAssets) Open(string) (fs.File, error) { panic(a.said) }
+
+// What a handler's panic says can hold a token or a value of a host: neither the log of the server nor that of net/http has it, and
+// the log says where it was. The connection is cut, as net/http does, and the server goes on.
+func TestPanicOfAHandlerIsLoggedWithoutWhatItSaid(t *testing.T) {
+	const secret = "s3cret-in-a-panic"
+	for kind, said := range map[string]any{"string": secret, "error": errors.New(secret), "value": struct{ Token string }{secret}} {
+		t.Run(kind, func(t *testing.T) {
+			_, store := newTestServer(t)
+			var logs, netLogs bytes.Buffer
+			srv := New(Config{Store: store, Web: panicAssets{said}, Logger: slog.New(slog.NewTextHandler(&logs, nil))})
+			ts := httptest.NewUnstartedServer(srv.Handler())
+			ts.Config.ErrorLog = log.New(&netLogs, "", 0)
+			ts.Start()
+			defer ts.Close()
+			if resp, err := ts.Client().Get(ts.URL + "/hosts/" + secret); err == nil {
+				_ = resp.Body.Close()
+				t.Errorf("status %d, want the connection cut", resp.StatusCode)
+			}
+			resp, err := ts.Client().Get(ts.URL + "/healthz")
+			if err != nil || resp.StatusCode != http.StatusOK {
+				t.Fatalf("the server does not go on: %v %v", resp, err)
+			}
+			_ = resp.Body.Close()
+			ts.Close() // waits for the handlers, so that the logs are complete
+			if all := logs.String() + netLogs.String(); strings.Contains(all, secret) {
+				t.Errorf("the log has what the panic said: %s", all)
+			}
+			for _, want := range []string{"level=ERROR", "this is a bug of vmsctl, please report it", `route="GET /{path...}"`, "server.panicAssets.Open serve_test.go:"} {
+				if !strings.Contains(logs.String(), want) {
+					t.Errorf("the log does not have %q: %s", want, logs.String())
+				}
+			}
+		})
 	}
 }

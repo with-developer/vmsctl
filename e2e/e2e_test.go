@@ -2,8 +2,9 @@
 
 // Package e2e runs vmsctl in containers of every supported distribution,
 // as shipped (stock) and after harden.sh (hardened), and compares each result
-// with a golden summary in testdata/. It needs Docker, and network access to
-// pull the images and to install the hardening packages.
+// with a golden summary in testdata/. The stock images are scanned from their
+// archives too, and so is that of Alpine. It needs Docker, and network access
+// to pull the images and to install the hardening packages.
 //
 //	make e2e                                      # every case
 //	make e2e E2E_RUN=debian-12 E2E_UPDATE=1       # one distribution, rewrite its goldens
@@ -305,24 +306,13 @@ func diff(want, got string) string {
 // (vmsctl scan --image-tar, ADR 0011) and compares the control and check statuses with those of the
 // scan inside a running container: an image and the container made from it must agree.
 func TestE2EImage(t *testing.T) {
-	bin := filepath.Join(t.TempDir(), "vmsctl")
-	cmd := exec.Command("go", "build", "-trimpath", "-o", bin, "../cmd/vmsctl")
-	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("go build: %v\n%s", err, out)
-	}
+	bin := buildLocal(t)
 	for _, d := range distros {
 		t.Run(d.name, func(t *testing.T) {
 			t.Parallel()
-			run(t, "docker", "pull", "--quiet", d.image)
-			archive := filepath.Join(t.TempDir(), "image.tar")
-			run(t, "docker", "save", "--output", archive, d.image)
+			archive := save(t, d.image)
 			for _, profile := range []struct{ id, suffix string }{{"kisa-2026", ""}, {"essentials", "-essentials"}} {
-				out := run(t, bin, "scan", "--image-tar", archive, "--profile", profile.id, "--format", "json", "--fail-on", "none")
-				var res engine.Result
-				if err := json.Unmarshal([]byte(out), &res); err != nil {
-					t.Fatalf("result: %v\n%.500s", err, out)
-				}
+				res := scanArchive(t, bin, archive, profile.id)
 				if res.Scan.Target.Kind != "root" || !strings.HasPrefix(res.Scan.Target.Root, "image:") {
 					t.Errorf("target = %+v", res.Scan.Target)
 				}
@@ -330,12 +320,71 @@ func TestE2EImage(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if got, w := statuses(summary(&res)), statuses(string(want)); got != w {
+				if got, w := statuses(summary(res)), statuses(string(want)); got != w {
 					t.Errorf("%s: the image and its container disagree:\n%s", profile.id, diff(w, got))
 				}
 			}
 		})
 	}
+}
+
+// alpine is scanned as an image only: it is not a supported distribution, but the most used base image,
+// whose package database (apk) is read.
+const alpine = "alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f"
+
+// TestE2EAlpineImage scans the stock Alpine image from its archive against a golden of its own.
+func TestE2EAlpineImage(t *testing.T) {
+	t.Run("alpine-3.22-image", func(t *testing.T) {
+		bin, archive := buildLocal(t), save(t, alpine)
+		for _, profile := range []struct{ id, suffix string }{{"kisa-2026", ""}, {"essentials", "-essentials"}} {
+			got := summary(scanArchive(t, bin, archive, profile.id))
+			golden := filepath.Join("testdata", "alpine-3.22-image"+profile.suffix+".golden")
+			if *update {
+				if err := os.WriteFile(golden, []byte(got), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				continue
+			}
+			want, err := os.ReadFile(golden)
+			if err != nil {
+				t.Fatalf("%v (run make e2e E2E_RUN=alpine-3.22 E2E_UPDATE=1)", err)
+			}
+			if got != string(want) {
+				t.Errorf("the image differs from %s; review the change and run make e2e E2E_RUN=alpine-3.22 E2E_UPDATE=1\n%s", golden, diff(string(want), got))
+			}
+		}
+	})
+}
+
+// buildLocal builds vmsctl for this machine, which scans archives.
+func buildLocal(t *testing.T) string {
+	t.Helper()
+	bin := filepath.Join(t.TempDir(), "vmsctl")
+	cmd := exec.Command("go", "build", "-trimpath", "-o", bin, "../cmd/vmsctl")
+	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+	return bin
+}
+
+// save pulls image and returns its `docker save` archive.
+func save(t *testing.T, image string) string {
+	t.Helper()
+	run(t, "docker", "pull", "--quiet", image)
+	archive := filepath.Join(t.TempDir(), "image.tar")
+	run(t, "docker", "save", "--output", archive, image)
+	return archive
+}
+
+func scanArchive(t *testing.T, bin, archive, profile string) *engine.Result {
+	t.Helper()
+	out := run(t, bin, "scan", "--image-tar", archive, "--profile", profile, "--format", "json", "--fail-on", "none")
+	var res engine.Result
+	if err := json.Unmarshal([]byte(out), &res); err != nil {
+		t.Fatalf("result: %v\n%.500s", err, out)
+	}
+	return &res
 }
 
 // statuses keeps the lines of a summary that hold a status of a control or a check.

@@ -560,7 +560,7 @@ func (s *Store) Host(ctx context.Context, id int64, staleAfter time.Duration, pr
 	return d, nil
 }
 
-// maxStoredDoc bounds what a stored document is expanded to.
+// maxStoredDoc bounds what a stored document is expanded to. No result that was accepted is larger (output.MaxResultSize).
 const maxStoredDoc = 64 << 20
 
 // ScanDoc returns the document of a scan exactly as it was received.
@@ -569,7 +569,7 @@ func (s *Store) ScanDoc(ctx context.Context, id int64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	doc, err := expandDoc(gz)
+	doc, err := expandDoc(gz, s.maxDoc)
 	if err != nil {
 		return nil, fmt.Errorf("scan %d: %w", id, err)
 	}
@@ -586,14 +586,22 @@ func storedDoc(ctx context.Context, q queryer, id int64) ([]byte, error) {
 	return gz, err
 }
 
-// expandDoc is the document of a scan as it was received, from the scans table's doc column. An error is about what the column holds.
-func expandDoc(gz []byte) ([]byte, error) {
+// expandDoc is the document of a scan as it was received, from the scans table's doc column. An error is about what the column
+// holds, a document of more than limit bytes included: it is never cut off.
+func expandDoc(gz []byte, limit int64) ([]byte, error) {
 	zr, err := gzip.NewReader(bytes.NewReader(gz))
 	if err != nil {
 		return nil, err
 	}
 	defer zr.Close()
-	return io.ReadAll(io.LimitReader(zr, maxStoredDoc))
+	doc, err := io.ReadAll(io.LimitReader(zr, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(doc)) > limit {
+		return nil, fmt.Errorf("the stored document is larger than %d bytes", limit)
+	}
+	return doc, nil
 }
 
 // RegressedControl is a control that got worse in a host's latest scan.

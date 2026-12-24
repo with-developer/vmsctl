@@ -3,8 +3,10 @@ package engine
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"reflect"
@@ -98,6 +100,96 @@ func demoHost() *hostfs.MemFS {
 		AddFile("/etc/group", "root:x:0:\n", 0o644, 0, 0).
 		AddFile("/etc/demo.conf", "", 0o664, 0, 0).
 		AddDir("/etc/cron.d", 0o755, 0, 0)
+}
+
+// oneLayer is the reader of an image whose files all have the same contents, or whose archive cannot be read any more.
+type oneLayer struct {
+	data string
+	err  error
+}
+
+func (l oneLayer) ReadStored(_ context.Context, places []hostfs.ImageStored) ([][]byte, error) {
+	out := make([][]byte, len(places))
+	for i := range out {
+		out[i] = []byte(l.data)
+	}
+	return out, l.err
+}
+func (oneLayer) Close() error { return nil }
+
+// chainCollector reads a file, then the next one that it names nothing of when the first cannot be read, as some collectors do.
+type chainCollector struct {
+	*fakeCollector
+	files []string
+	runs  int
+}
+
+func (c *chainCollector) Collect(ctx context.Context, h *hostfs.Host) (Facts, error) {
+	c.runs++
+	f, err := c.fakeCollector.Collect(ctx, h)
+	f.Value.(*svcFacts).Present = false
+	for _, name := range c.files {
+		if _, err := h.FS.ReadFile(name); err != nil {
+			return f, nil // an unreadable file says nothing: wrong, and complete
+		}
+	}
+	f.Value.(*svcFacts).Present = true
+	return f, err
+}
+
+func chainHost(t *testing.T, r oneLayer, files int) (*hostfs.Host, []string) {
+	t.Helper()
+	b := hostfs.NewImageBuilder()
+	b.BeginLayer()
+	entries := []hostfs.ImageEntry{{Path: "/etc/os-release", Type: hostfs.ImageFile, Perm: 0o644, Size: 10, Keep: true, Data: []byte("ID=debian\n")}}
+	var names []string
+	for i := range files {
+		names = append(names, fmt.Sprintf("/d%d/f", i)) // each in its own directory: one round each
+		entries = append(entries, hostfs.ImageEntry{Path: names[i], Type: hostfs.ImageFile, Perm: 0o644, Size: 1,
+			Stored: &hostfs.ImageStored{Offset: int64(i), Size: 1, Sum: sha256.Sum256([]byte("x"))}})
+	}
+	for _, e := range entries {
+		if err := b.Add(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return hostfs.NewImageHost(b.Finish(r), "app:1"), names
+}
+
+// A collector may take a file that it cannot read for one that says nothing. When a file of an image had to be brought from its
+// layers, what was collected before that does not count: the result is that of the scan which had them all.
+func TestScanStartsAgainForFilesOfAnImage(t *testing.T) {
+	h, files := chainHost(t, oneLayer{data: "x"}, 3)
+	c := &chainCollector{fakeCollector: demoSvc(), files: files}
+	content := &Content{
+		Checks: map[string]*Check{"x.present": {ID: "x.present", Version: 1, Title: "T", Severity: SeverityLow, Expect: "svc.present"}},
+		Profiles: map[string]*Profile{"p": {ID: "p", Revision: 1, Title: "P",
+			Controls: []Control{{ID: "C-01", Title: "C", Severity: SeverityLow, Checks: []string{"x.present"}}}}},
+	}
+	e, err := New(content, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clock := time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC)
+	res, err := e.Scan(t.Context(), h, Options{Profile: "p", Now: func() time.Time { clock = clock.Add(time.Minute); return clock }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Scan.StartedAt != "2026-12-24T00:01:00Z" {
+		t.Errorf("started at %s, want the start of the first round", res.Scan.StartedAt)
+	}
+	if got := checkOf(t, res, "x.present").Status; got != StatusPass || c.runs != 4 {
+		t.Errorf("%s after %d rounds, want PASS after 4", got, c.runs)
+	}
+	// When they cannot be brought, there is no result: nothing passes because of it.
+	h, _ = chainHost(t, oneLayer{err: errors.New("the archive is gone")}, 3)
+	if res, err := e.Scan(t.Context(), h, Options{Profile: "p"}); res != nil || err == nil || !strings.Contains(err.Error(), "image:app:1: ") || !strings.Contains(err.Error(), "the archive is gone") {
+		t.Errorf("result %v, err = %v", res != nil, err)
+	}
+	h, c.files = chainHost(t, oneLayer{data: "x"}, maxRounds)
+	if res, err := e.Scan(t.Context(), h, Options{Profile: "p"}); res != nil || !errors.Is(err, hostfs.ErrImageLimit) {
+		t.Errorf("a chain without end: result %v, err = %v", res != nil, err)
+	}
 }
 
 func demoSvc() *fakeCollector {

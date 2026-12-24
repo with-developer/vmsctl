@@ -1,6 +1,6 @@
 # 0006. Rule format, evaluation and result schema
 
-- Status: Accepted
+- Status: Accepted; amended by [ADR 0026](0026-a-check-that-panics.md) (a check whose evaluation panics)
 - Date: 2026-11-02
 
 ## Context

@@ -15,7 +15,7 @@ func collectSNMP(t *testing.T, m *hostfs.MemFS) (*SNMP, bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return f.Value.(*SNMP), f.Complete
+	return f.Value.(*SNMP), f.Complete && len(f.Unknown)+len(f.Partial) == 0
 }
 
 func snmpConf(text string) *hostfs.MemFS {

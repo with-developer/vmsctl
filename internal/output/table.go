@@ -78,10 +78,18 @@ func writeTable(w io.Writer, res *engine.Result, opts Options) error {
 	if !res.Host.OS.Supported {
 		fmt.Fprintf(&b, "%s\n", p.paint(yellow, "this OS version is not in the tested matrix; results are best-effort"))
 	}
-	if res.Scan.Privileges.EUID != 0 {
+	// An image is read from its archive, which holds every file whoever reads it.
+	if res.Scan.Privileges.EUID != 0 && res.Scan.Target.Image == nil {
 		fmt.Fprintf(&b, "%s\n", p.paint(yellow, "not running as root: checks that need protected files will report ERROR"))
 	}
-	b.WriteString("\n")
+	notApplicable := NotApplicableProfiles(res)
+	for _, line := range notApplicable {
+		fmt.Fprintf(&b, "%s\n", p.paint(yellow, line))
+	}
+	nothing := len(notApplicable) == len(res.Profiles) && !opts.Verbose // there is no control to list, nor one that passed
+	if !nothing {
+		b.WriteString("\n")
+	}
 
 	shown := 0
 	for _, ctl := range res.Controls {
@@ -107,7 +115,7 @@ func writeTable(w io.Writer, res *engine.Result, opts Options) error {
 			writeCheck(&b, p, c, opts.Lang)
 		}
 	}
-	if shown == 0 {
+	if shown == 0 && !nothing {
 		b.WriteString(p.paint(green, "Every control passed or does not apply.") + "\n")
 	}
 
@@ -163,6 +171,39 @@ func writeCheck(b *strings.Builder, p painter, c engine.CheckResult, lang string
 	if more := len(c.Evidence) - shown + c.EvidenceOmitted; more > 0 {
 		fmt.Fprintf(b, "        %s\n", p.paint(dim, fmt.Sprintf("… and %d more", more)))
 	}
+}
+
+// NotApplicableProfiles has a line for each profile of the result none of whose controls applies to the target, with the
+// reason, such as a profile written for another operating system: nothing failed, but nothing was checked either. The reason names the system as it names itself, so
+// the lines are made safe to print.
+func NotApplicableProfiles(res *engine.Result) []string {
+	var lines []string
+	for _, pr := range res.Profiles {
+		controls, reason, same := 0, "", true
+		applies := false
+		for _, ctl := range res.Controls {
+			if ctl.Profile != pr.ID {
+				continue
+			}
+			if ctl.Status != engine.StatusNotApplicable {
+				applies = true
+				break
+			}
+			if controls++; controls == 1 {
+				reason = ctl.Reason
+			}
+			same = same && ctl.Reason == reason
+		}
+		if applies || controls == 0 {
+			continue
+		}
+		line := pr.ID + ": nothing was checked, no control applies here"
+		if same && reason != "" {
+			line += ": " + reason
+		}
+		lines = append(lines, oneLine(line))
+	}
+	return lines
 }
 
 // oneLine makes text from the host safe for one terminal line: runs of

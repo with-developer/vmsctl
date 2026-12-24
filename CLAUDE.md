@@ -50,7 +50,7 @@ each (`.github/workflows/fuzz.yml`); CI's test job runs only their seed corpus.
 | `internal/collect/` | Fact collectors; they read the host only through `internal/hostfs` |
 | `internal/facts/` | Shared fact types (`Setting`, `OS`) and the fact type restrictions |
 | `internal/hostfs/` | Rooted filesystem and fixed-argv command runner (testability, `--root`), and the immutable tree of a container image (`ImageFS`) |
-| `internal/image/` | Loader of `docker save` and OCI image archives, and of OCI layout directories (read through an `os.Root`), for `scan --image-tar` (untrusted input: strict limits; ADR 0011, 0020) |
+| `internal/image/` | Loader of `docker save` and OCI image archives, and of OCI layout directories (read through an `os.Root`), for `scan --image-tar` (untrusted input: strict limits; ADR 0011, 0020, 0027) |
 | `internal/signing/` | Ed25519 signing of results (ADR 0010) |
 | `internal/push/` | The client of the fleet server: `scan --push`, `vmsctl agent`, `report --server`; the only package besides `internal/server` that uses `net/http` |
 | `internal/server/` | The fleet server: SQLite store and migrations, ingest, read API, sessions, webhook, the agent's jobs, the waivers it keeps (ADR 0010, 0014, 0023) |
@@ -62,7 +62,7 @@ each (`.github/workflows/fuzz.yml`); CI's test job runs only their seed corpus.
 | `profiles/` | Versioned control mappings per standard edition (e.g. `kisa-2026`; `stig-ubuntu2204` names its OS with `os:`), embedded |
 | `schema/` | JSON Schema of the result document (ADR 0006), with a valid example |
 | `internal/collect/testdata/` | Files captured from real distributions, the fixtures of the collector tests (ADR 0006 §9) |
-| `e2e/` | Docker-based scans of every supported distribution (stock and hardened), image scans, and the golden results |
+| `e2e/` | Docker-based scans of every supported distribution (stock and hardened), image scans (Alpine too), and the golden results |
 | `examples/policy-pack/` | An example policy pack (ADR 0012, `docs/packs.md`) |
 | `action.yml` | The GitHub Action (composite): installs a verified release and scans an image, an archive or a root |
 | `packaging/container/` | The Dockerfile of the release image on ghcr.io (`.github/workflows/container.yml`) |

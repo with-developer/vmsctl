@@ -103,23 +103,22 @@ func (w *factsWriter) close() {
 // write stores the facts of a scan; nil facts are those of a document that cannot be read.
 func (w *factsWriter) write(ctx context.Context, scanRow int64, f *scanFacts) error {
 	if f == nil {
-		if _, err := w.unknown.ExecContext(ctx, scanRow); err != nil {
+		if err := execPrepared(ctx, w.unknown, scanRow); err != nil {
 			return err
 		}
 		f = &scanFacts{}
 	}
 	for id, p := range f.profiles {
-		if _, err := w.profile.ExecContext(ctx, id, p.revision, p.digest, scanRow); err != nil {
+		if err := execPrepared(ctx, w.profile, id, p.revision, p.digest, scanRow); err != nil {
 			return err
 		}
 	}
 	for c, v := range f.errorChecks {
-		if _, err := w.errorCheck.ExecContext(ctx, v, scanRow, c.profile, c.id); err != nil {
+		if err := execPrepared(ctx, w.errorCheck, v, scanRow, c.profile, c.id); err != nil {
 			return err
 		}
 	}
-	_, err := w.done.ExecContext(ctx, scanRow)
-	return err
+	return execPrepared(ctx, w.done, scanRow)
 }
 
 // factsMatch reports whether the facts and the packs stored for a scan are what its document says. A scan whose document
@@ -259,7 +258,7 @@ func fillSomeFacts(ctx context.Context, conn *sql.Conn, batch int) (int, error) 
 			}
 		}
 	}
-	return len(scans), tx.Commit()
+	return len(scans), commit(ctx, tx)
 }
 
 // readSomeFacts reads the documents of at most batch scans of scan_facts_todo.
@@ -281,7 +280,7 @@ func readSomeFacts(ctx context.Context, conn *sql.Conn, batch int) ([]readScan, 
 		workers.Go(func() {
 			for d := range docs {
 				sc := readScan{id: d.id}
-				if doc, err := expandDoc(d.gz); err == nil {
+				if doc, err := expandDoc(d.gz, maxStoredDoc); err == nil {
 					if res, err := output.ReadResult(bytes.NewReader(doc)); err == nil {
 						sc.facts, sc.packs = factsOf(res), packsJSON(res.Scan.Packs)
 					}

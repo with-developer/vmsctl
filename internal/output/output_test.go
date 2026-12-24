@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"encoding/xml"
+	"errors"
 	"flag"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall" //nolint:depguard // the test makes a FIFO
@@ -163,6 +166,18 @@ func TestWriteFile(t *testing.T) {
 	data, err := os.ReadFile(path)
 	if err != nil || !json.Valid(data) {
 		t.Errorf("report file: %v, valid JSON %v", err, json.Valid(data))
+	}
+}
+
+// The error of a report that cannot be written names the file the user asked for, not the temporary one beside it.
+func TestWriteFileErrorNamesTheFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "missing", "report.json")
+	err := WriteFile(path, sampleResult(), "json", Options{})
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("got %v, want it to wrap %v", err, fs.ErrNotExist)
+	}
+	if want := path + ": cannot make a file in " + filepath.Dir(path) + ": no such file or directory"; err.Error() != want {
+		t.Errorf("got %q, want %q", err, want)
 	}
 }
 
@@ -476,6 +491,71 @@ func TestTableHeaderNamesTheTarget(t *testing.T) {
 			lines := strings.SplitN(b.String(), "\n", 3)
 			if got := lines[1]; got != tt.want {
 				t.Errorf("second line %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// An image is read from its archive: who runs vmsctl does not matter there, as it does for a host and a mounted root.
+func TestTableSaysNotRootWhereItMatters(t *testing.T) {
+	for name, tt := range map[string]struct {
+		target engine.TargetInfo
+		want   bool
+	}{
+		"host":         {engine.TargetInfo{Kind: "host", Root: "/"}, true},
+		"mounted root": {engine.TargetInfo{Kind: "root", Root: "/mnt"}, true},
+		"image":        {engine.TargetInfo{Kind: "root", Root: "image:app:1", Image: &engine.ImageInfo{Ref: "app:1"}}, false},
+	} {
+		res := sampleResult()
+		res.Scan.Target, res.Scan.Privileges.EUID = tt.target, 1000
+		var b bytes.Buffer
+		if err := Write(&b, res, "table", Options{}); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(b.String(), "not running as root"); got != tt.want {
+			t.Errorf("%s: says not running as root: %v, want %v", name, got, tt.want)
+		}
+	}
+}
+
+// A profile none of whose controls applies checked nothing, and says why; the table does not say that every control passed.
+func TestProfileThatDoesNotApply(t *testing.T) {
+	reason := "this profile is for ubuntu-22.04; the host is debian-12"
+	stig := engine.ProfileInfo{ID: "stig-ubuntu2204"}
+	controls := []engine.ControlResult{
+		{Profile: stig.ID, ID: "A", Status: engine.StatusNotApplicable, Reason: reason},
+		{Profile: stig.ID, ID: "B", Status: engine.StatusNotApplicable, Reason: reason},
+	}
+	line := "stig-ubuntu2204: nothing was checked, no control applies here"
+	other := engine.ControlResult{Profile: "kisa-2026", ID: "U-01", Status: engine.StatusPass}
+	tests := []struct {
+		name       string
+		profiles   []engine.ProfileInfo
+		controls   []engine.ControlResult
+		want       string // "" when nothing is said
+		wantPassed bool   // the table says that every control passed or does not apply
+	}{
+		{"another system", []engine.ProfileInfo{stig}, controls, line + ": " + reason, false},
+		{"reasons that differ", []engine.ProfileInfo{stig}, []engine.ControlResult{controls[0], {Profile: stig.ID, ID: "B", Status: engine.StatusNotApplicable, Reason: "no sshd"}}, line, false},
+		{"beside one that applies", []engine.ProfileInfo{stig, {ID: "kisa-2026"}}, append(slices.Clone(controls), other), line + ": " + reason, true},
+		{"one control applies", []engine.ProfileInfo{stig}, append(slices.Clone(controls), engine.ControlResult{Profile: stig.ID, ID: "C", Status: engine.StatusPass}), "", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			res := sampleResult()
+			res.Profiles, res.Controls = tt.profiles, tt.controls
+			for _, format := range []string{"table", "markdown"} {
+				var b bytes.Buffer
+				if err := Write(&b, res, format, Options{}); err != nil {
+					t.Fatal(err)
+				}
+				switch got := strings.ReplaceAll(b.String(), "&#58;", ":"); { // as Markdown escapes it
+				case tt.want == "" && strings.Contains(got, "nothing was checked"),
+					tt.want != "" && !strings.Contains(got, tt.want):
+					t.Errorf("%s: want %q in\n%s", format, tt.want, got)
+				case format == "table" && strings.Contains(got, "Every control passed or does not apply.") != tt.wantPassed:
+					t.Errorf("says that every control passed: want %v in\n%s", tt.wantPassed, got)
+				}
 			}
 		})
 	}

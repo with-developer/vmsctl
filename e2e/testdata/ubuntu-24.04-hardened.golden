@@ -40,11 +40,14 @@ U-02 PASS
 U-03 PASS
   accounts.lockout-threshold PASS
     - pam.lockout.login.enforced = true
+    - pam.lockout.login.module = "pam_faillock.so"
     - pam.lockout.login.settings.deny = "5" (explicit)  [/etc/security/faillock.conf:1]
+    - pam.lockout.login.settings.fail_interval = "900" (default)  [default (faillock.conf(5))]
+    - pam.lockout.login.settings.unlock_time = "900" (explicit)  [/etc/security/faillock.conf:2]
     - pam.lockout.sshd.enforced = true
+    - pam.lockout.sshd.module = "pam_faillock.so"
     - pam.lockout.sshd.settings.deny = "5" (explicit)  [/etc/security/faillock.conf:1]
-    - sshd.config.usepam = "yes" (explicit)  [/etc/ssh/sshd_config:106]
-    - sshd.present = true
+    - …
 
 U-04 PASS
   accounts.passwd-no-hashes PASS

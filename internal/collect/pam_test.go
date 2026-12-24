@@ -101,7 +101,7 @@ func TestPAMRocky9(t *testing.T) {
 
 func TestPAMTally2AndOther(t *testing.T) {
 	m := hostfs.NewMemFS().
-		AddFile("/etc/pam.d/system-auth", "auth required pam_tally2.so deny=5 onerr=fail unlock_time=900\nauth sufficient pam_unix.so\n", 0o644, 0, 0).
+		AddFile("/etc/pam.d/system-auth", "auth required pam_tally2.so deny=5 onerr=fail unlock_time=900\nauth sufficient pam_unix.so\nauth required pam_deny.so\n", 0o644, 0, 0).
 		AddFile("/etc/pam.d/login", "auth include system-auth\n", 0o644, 0, 0).
 		AddFile("/etc/pam.d/other", "auth required pam_deny.so\n", 0o644, 0, 0)
 	p := pamFacts(t, m)

@@ -64,7 +64,9 @@ requires_vmsctl: v0.27.0                # optional: the oldest release the pack 
 
 Checks and profiles are written as described in [CONTRIBUTING](../CONTRIBUTING.md#how-a-check-is-built)
 and in the [rule reference](rules.md); [`examples/policy-pack`](../examples/policy-pack) is a small working
-pack. `vmsctl pack facts` lists the facts a check can read, and the [fact reference](facts.md) describes them. A profile can map built-in checks and your own:
+pack. `vmsctl pack facts` lists the facts a check can read, and the [fact reference](facts.md) describes them. A macro
+(`map`, `filter`, `exists` and so on) goes over a map in the order of its keys, so the same facts always give the same verdict.
+A profile can map built-in checks and your own:
 
 ```yaml
 id: x-acme-baseline

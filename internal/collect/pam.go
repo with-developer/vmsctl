@@ -26,9 +26,11 @@ import (
 // that matters, with each module's version-specific configuration, so rules
 // do not have to re-implement PAM.
 type PAM struct {
-	// Stacks maps a service (login, sshd, su, passwd) to its rules, with
+	// Stacks maps a service (login, sshd, su, su-l, passwd) to its rules, with
 	// @include, include and substack expanded in place. A service without
-	// its own file gets the "other" stack, as PAM does.
+	// its own file gets the "other" stack, as PAM does. sshd is the service of
+	// the SSH server, whatever its name (PAMServiceName, or in OpenSSH before
+	// 9.8 the name that it is started by).
 	Stacks map[string][]PAMRule `json:"stacks"`
 	// PasswordQuality is the policy that rejects weak new passwords in the
 	// passwd service: pam_pwquality or pam_cracklib. Module is "" when no
@@ -41,13 +43,14 @@ type PAM struct {
 	Lockout map[string]LockoutPolicy `json:"lockout"`
 	// Effective holds what the stacks amount to. A key is absent when the
 	// stacks do not decide it:
-	//   - su_wheel: "restricted" when the su stack denies a user outside the
-	//     pam_wheel group who knows root's password; otherwise "not
-	//     restricted: <why>". "restricted" also when every su found is
+	//   - su_wheel: "restricted" when the su stack, and the su-l stack of "su -",
+	//     deny a user outside the pam_wheel group who knows root's password,
+	//     whatever other modules say of that user; otherwise "not
+	//     restricted: <why>". Unknown when a module that vmsctl does not know
+	//     may skip pam_wheel. "restricted" also when every su found is
 	//     restricted by its permissions: setuid root, a group of
 	//     administrators (wheel, sudo, admin, adm), not executable by others.
-	//     Absent when neither the su stack has a pam_wheel.so nor su is so
-	//     restricted.
+	//     Absent when neither stack has a pam_wheel.so nor su is so restricted.
 	//   - password_hash: the hash pam_unix in the passwd stack uses (md5,
 	//     sha256, sha512, yescrypt, ...): its last hash option, or else the
 	//     first ENCRYPT_METHOD of /etc/login.defs, which pam_unix reads.
@@ -91,21 +94,26 @@ type PasswordPolicy struct {
 
 // LockoutPolicy is the effective configuration of pam_faillock or pam_tally2.
 type LockoutPolicy struct {
-	Module   string                   `json:"module"` // "" when neither is in the stack
+	Module string `json:"module"` // "" when neither is in the stack
+	// Settings are those of the line that checks for a lock. unlock_time (0:
+	// until an administrator unlocks) and fail_interval of pam_faillock are
+	// the shorter ones of that line and of the one that counts.
 	Settings map[string]facts.Setting `json:"settings"`
 	// Actions are the pam_faillock modes present: preauth, authfail and
 	// authsucc on auth lines, and account for an account line.
 	Actions []string `json:"actions"`
 	// Enforced is true when the auth stack, evaluated as libpam does, counts
 	// a wrong password, denies a locked account even with the right
-	// password, and still lets an unlocked account in.
+	// password, and still lets an unlocked account in, for every account
+	// of the host but root, and no option (admin_group, magic_root, options
+	// that differ between the lines) takes the lock away.
 	Enforced bool `json:"enforced"`
 	// Why says what is missing when Enforced is false.
 	Why string `json:"why"`
 }
 
-// pamServices are the stacks collected.
-var pamServices = []string{"login", "sshd", "su", "passwd"}
+// pamServices are the stacks collected, besides that of the SSH server.
+var pamServices = []string{"login", "su", "su-l", "passwd"}
 
 // passwordModules verify the password in an auth stack.
 var passwordModules = []string{"pam_unix.so", "pam_unix2.so", "pam_sss.so", "pam_ldap.so", "pam_krb5.so", "pam_winbind.so"}
@@ -116,7 +124,7 @@ var passwordModules = []string{"pam_unix.so", "pam_unix2.so", "pam_sss.so", "pam
 var (
 	faillockDefaults  = map[string]string{"deny": "3", "unlock_time": "600", "fail_interval": "900"}
 	pwhistoryDefaults = map[string]string{"remember": "10"}
-	tally2Defaults    = map[string]string{"deny": "0"}
+	tally2Defaults    = map[string]string{"deny": "0", "unlock_time": "0"}
 )
 
 // libDirs are where distributions install shared libraries and PAM modules
@@ -137,7 +145,7 @@ var secretArg = regexp.MustCompile(`(?i)^(.*[_-])?(secret|pass|passwd|password|p
 type pamCollector struct{}
 
 func (pamCollector) Name() string          { return "pam" }
-func (pamCollector) Version() int          { return 1 }
+func (pamCollector) Version() int          { return 2 }
 func (pamCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (pamCollector) Type() reflect.Type    { return reflect.TypeFor[PAM]() }
 
@@ -145,25 +153,32 @@ func (pamCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, 
 	r := &pamReader{ctx: ctx, fsys: h.FS, unknown: map[string]bool{}}
 	p := &PAM{Stacks: map[string][]PAMRule{}, Lockout: map[string]LockoutPolicy{}, Effective: map[string]facts.Setting{}}
 	for _, svc := range pamServices {
-		rules, err := r.stack(svc)
+		rules, err := r.stack(svc, "")
 		if err != nil {
 			return engine.Facts{}, err
 		}
 		p.Stacks[svc] = rules
-		p.Lockout[svc] = r.lockout(rules)
+		p.Lockout[svc] = r.lockout(svc, svc, rules)
+	}
+	if err := r.sshd(ctx, h, p); err != nil {
+		return engine.Facts{}, err
 	}
 	if err := ctx.Err(); err != nil {
 		return engine.Facts{}, err
 	}
 	p.PasswordQuality = r.quality(p.Stacks["passwd"])
 	p.PasswordHistory = r.history(p.Stacks["passwd"])
-	if s, ok := suWheel(p.Stacks["su"]); ok {
-		p.Effective["su_wheel"] = s
-	}
-	if p.Effective["su_wheel"].Value != "restricted" {
+	wheel, wheelUnknown := r.suWheel(p.Stacks["su"], p.Stacks["su-l"])
+	if wheel.Value != "restricted" {
 		if s, ok := r.suPermissions(); ok {
-			p.Effective["su_wheel"] = s
+			wheel, wheelUnknown = s, ""
 		}
+	}
+	switch {
+	case wheelUnknown != "":
+		r.unknownField("effective.su_wheel", wheelUnknown)
+	case wheel.Value != "":
+		p.Effective["su_wheel"] = wheel
 	}
 	s, unix, state := r.passwordHash(p.Stacks["passwd"])
 	switch state {
@@ -256,11 +271,13 @@ func (r *pamReader) groupNames() map[int64]string {
 }
 
 type pamReader struct {
-	ctx     context.Context
-	fsys    hostfs.FS
-	reads   int
-	scopes  int
-	skipped []string // what could not be read: the facts are incomplete
+	ctx      context.Context
+	fsys     hostfs.FS
+	reads    int
+	scopes   int
+	skipped  []string     // what could not be read: the facts are incomplete
+	absent   bool         // a file of an include or substack line does not exist
+	accounts []pamAccount // see passwordAccounts
 	// unknown are policy fields that could not be decided, while the stacks
 	// are complete; notes say why.
 	unknown map[string]bool
@@ -282,16 +299,29 @@ func (r *pamReader) unknownField(field, why string) {
 	}
 }
 
-// stack reads a service's stack; a missing service file means "other".
-func (r *pamReader) stack(service string) ([]PAMRule, error) {
-	rules, err := r.read("/etc/pam.d/"+service, "", "", 0)
+// stack reads a service's stack, only the rules of one type if onlyType is
+// not empty; a missing service file means "other".
+func (r *pamReader) stack(service, onlyType string) ([]PAMRule, error) {
+	rules, err := r.read(r.serviceFile(service), onlyType, "", 0)
 	if errors.Is(err, fs.ErrNotExist) {
-		rules, err = r.read("/etc/pam.d/other", "", "", 0)
+		rules, err = r.read(r.serviceFile("other"), onlyType, "", 0)
 		if errors.Is(err, fs.ErrNotExist) {
 			return []PAMRule{}, nil
 		}
 	}
 	return rules, err
+}
+
+// serviceFile is the file of a service: the first that exists in pamDirs, or
+// the path in /etc/pam.d.
+func (r *pamReader) serviceFile(service string) string {
+	for _, dir := range pamDirs {
+		p := path.Join(dir, service)
+		if _, err := r.fsys.Stat(p); !errors.Is(err, fs.ErrNotExist) {
+			return p
+		}
+	}
+	return path.Join(pamDirs[0], service)
 }
 
 // read parses one PAM file as libpam does. With onlyType set (include,
@@ -330,7 +360,11 @@ func (r *pamReader) read(file, onlyType, scope string, depth int) ([]PAMRule, er
 		}
 		src := fmt.Sprintf("%s:%d", file, start)
 		if inc, ok := strings.CutPrefix(text, "@include"); ok {
+			// Without the file, Debian's libpam refuses every stack of the
+			// service; that of others does not know @include.
+			absent := r.absent
 			rules = append(rules, r.include(trimASCII(inc), onlyType, scope, depth)...)
+			r.absent = absent
 			continue
 		}
 		f := pamFields(text)
@@ -381,10 +415,11 @@ func stripComment(line string) string {
 
 func (r *pamReader) include(name, onlyType, scope string, depth int) []PAMRule {
 	if !path.IsAbs(name) {
-		name = "/etc/pam.d/" + name
+		name = r.serviceFile(name)
 	}
 	rules, err := r.read(path.Clean(name), onlyType, scope, depth+1)
 	if err != nil {
+		r.absent = r.absent || errors.Is(err, fs.ErrNotExist)
 		r.skip(err.Error())
 	}
 	return rules
@@ -430,160 +465,6 @@ func redactArgs(module string, args []string) []string {
 		}
 	}
 	return out
-}
-
-// --- Evaluating a stack ------------------------------------------------------
-
-// evaluate runs the rules of one type as libpam does, giving each module the
-// result result returns ("success", or a failure such as "auth_err",
-// "perm_denied", "authtok_err", or "ignore"). It reports whether the stack
-// succeeds and which rules ran.
-func evaluate(rules []PAMRule, typ string, result func(PAMRule) string) (ok bool, ran map[int]bool) {
-	var idx []int
-	for i, rule := range rules {
-		if rule.Type == typ {
-			idx = append(idx, i)
-		}
-	}
-	ran = map[int]bool{}
-	return evalScope(rules, idx, 0, len(idx), "", result, ran), ran
-}
-
-// evalScope evaluates idx[from:to], the rules of one scope; a nested
-// substack counts as one module that acts like a required one.
-func evalScope(rules []PAMRule, idx []int, from, to int, scope string, result func(PAMRule) string, ran map[int]bool) bool {
-	failed, succeeded := false, false
-	for k := from; k < to; {
-		rule := rules[idx[k]]
-		control, res, next := rule.Control, "", k+1
-		if rule.Scope != scope {
-			child := childScope(scope, rule.Scope)
-			next = k
-			for next < to && inScope(rules[idx[next]].Scope, child) {
-				next++
-			}
-			control, res = "required", "auth_err"
-			if evalScope(rules, idx, k, next, child, result, ran) {
-				res = "success"
-			}
-		} else {
-			ran[idx[k]] = true
-			res = result(rule)
-		}
-		switch act := pamAction(control, res); act {
-		case "ok", "done":
-			if res == "success" {
-				succeeded = true
-			} else {
-				failed = true
-			}
-			if act == "done" {
-				return !failed && succeeded
-			}
-		case "bad":
-			failed = true
-		case "die":
-			return false
-		case "ignore":
-		case "reset":
-			failed, succeeded = false, false
-		default: // a jump: like ok, then skip that many modules of this scope
-			if res == "success" {
-				succeeded = true
-			} else {
-				failed = true
-			}
-			n, _ := strconv.Atoi(act)
-			for ; n > 0 && next < to; n-- {
-				next = skipUnit(rules, idx, next, to, scope)
-			}
-		}
-		k = next
-	}
-	return !failed && succeeded
-}
-
-// skipUnit returns the index after the module at k: a rule of this scope,
-// or a whole nested substack.
-func skipUnit(rules []PAMRule, idx []int, k, to int, scope string) int {
-	s := rules[idx[k]].Scope
-	if s == scope {
-		return k + 1
-	}
-	child := childScope(scope, s)
-	for k < to && inScope(rules[idx[k]].Scope, child) {
-		k++
-	}
-	return k
-}
-
-// inScope reports whether a rule of scope s belongs to scope (or below it).
-func inScope(s, scope string) bool {
-	return scope == "" || s == scope || strings.HasPrefix(s, scope+"/")
-}
-
-// childScope is the scope directly below parent that contains s.
-func childScope(parent, s string) string {
-	rest := s
-	if parent != "" {
-		rest = strings.TrimPrefix(s, parent+"/")
-	}
-	first, _, _ := strings.Cut(rest, "/")
-	if parent == "" {
-		return first
-	}
-	return parent + "/" + first
-}
-
-// pamAction is what a control does with a result: ok, done, bad, die,
-// ignore, reset, or a number of modules to jump over.
-func pamAction(control, res string) string {
-	success := res == "success"
-	if res == "ignore" && !strings.HasPrefix(control, "[") {
-		return "ignore" // PAM_IGNORE never counts for a keyword control
-	}
-	switch control {
-	case "required":
-		if success {
-			return "ok"
-		}
-		return "bad"
-	case "requisite":
-		if success {
-			return "ok"
-		}
-		return "die"
-	case "sufficient":
-		if success {
-			return "done"
-		}
-		return "ignore"
-	case "optional":
-		if success {
-			return "ok"
-		}
-		return "ignore"
-	}
-	actions := bracketActions(control)
-	if a, ok := actions[res]; ok {
-		return a
-	}
-	if a, ok := actions["default"]; ok {
-		return a
-	}
-	return "bad"
-}
-
-// bracketActions parses "[value=action ...]".
-func bracketActions(control string) map[string]string {
-	actions := map[string]string{}
-	inner := strings.TrimSuffix(strings.TrimPrefix(control, "["), "]")
-	for _, kv := range fieldsASCII(inner) {
-		if k, v, ok := strings.Cut(kv, "="); ok {
-			actions[strings.ToLower(k)] = strings.ToLower(v)
-		}
-	}
-	return actions
 }
 
 // --- Policies ------------------------------------------------------------------
@@ -650,8 +531,8 @@ func rejecting(rules []PAMRule, is func(PAMRule) bool, p *PasswordPolicy) (PAMRu
 		if !is(rule) {
 			continue
 		}
-		ok, ran := evaluate(rules, "password", func(other PAMRule) string {
-			switch {
+		ok, ran := evaluate(rules, "password", func(i int) string {
+			switch other := rules[i]; {
 			case other.Source == rule.Source && other.Module == rule.Module:
 				return "authtok_err"
 			case other.Module == "pam_deny.so":
@@ -691,150 +572,6 @@ func writesAnyway(rules []PAMRule, ran map[int]bool, i int) (PAMRule, bool) {
 	return PAMRule{}, false
 }
 
-// lockout returns the lockout policy of an auth stack: it is enforced when
-// a wrong password is counted, a locked account is denied even with the
-// right password, and an unlocked one still gets in.
-func (r *pamReader) lockout(rules []PAMRule) LockoutPolicy {
-	p := LockoutPolicy{Settings: map[string]facts.Setting{}, Actions: []string{}}
-	modes := map[string]bool{}
-	for _, rule := range rules {
-		switch {
-		case rule.Module == "pam_faillock.so" && rule.Type == "account":
-			modes["account"] = true
-		case rule.Module == "pam_faillock.so" && rule.Type == "auth" && (p.Module == "" || p.Module == rule.Module):
-			p.Module = rule.Module
-			modes[faillockMode(rule)] = true
-		case rule.Module == "pam_tally2.so" && rule.Type == "auth" && p.Module == "":
-			p.Module = rule.Module
-		}
-	}
-	for _, m := range []string{"preauth", "authfail", "authsucc", "account"} {
-		if modes[m] {
-			p.Actions = append(p.Actions, m)
-		}
-	}
-	if p.Module == "" {
-		return p
-	}
-	isLock := func(rule PAMRule) bool { return rule.Type == "auth" && rule.Module == p.Module }
-	// The situations: a wrong password, and the right password for a locked
-	// and an unlocked account.
-	sim := func(rightPassword, locked bool) (bool, map[int]bool) {
-		return evaluate(rules, "auth", func(rule PAMRule) string {
-			switch {
-			case slices.Contains(passwordModules, rule.Module):
-				if rightPassword {
-					return "success"
-				}
-				return "auth_err"
-			case rule.Module == "pam_deny.so":
-				return "auth_err"
-			case isLock(rule) && rule.Module == "pam_faillock.so" && faillockMode(rule) == "authfail":
-				return "auth_err" // it records the failure and fails
-			case isLock(rule) && locked:
-				return "auth_err"
-			}
-			return "success"
-		})
-	}
-	_, wrongRan := sim(false, false)
-	lockedOK, lockedRan := sim(true, true)
-	unlockedOK, _ := sim(true, false)
-
-	counted := false
-	var checks []PAMRule
-	for i, rule := range rules {
-		if !isLock(rule) {
-			continue
-		}
-		mode := faillockMode(rule)
-		if wrongRan[i] && (p.Module == "pam_tally2.so" || mode == "authfail") {
-			counted = true
-		}
-		if lockedRan[i] && (p.Module == "pam_tally2.so" || mode == "preauth" || mode == "authsucc") {
-			checks = append(checks, rule)
-		}
-	}
-	switch {
-	case !counted:
-		p.Why = "no " + p.Module + " line counts a failed login (pam_faillock needs authfail, reached when the password check fails)"
-	case len(checks) == 0 || lockedOK:
-		p.Why = "a locked account still logs in with the right password (pam_faillock needs preauth or authsucc, reached and able to fail the stack)"
-	case !unlockedOK:
-		p.Why = "the stack denies every login"
-	default:
-		p.Enforced = true
-	}
-	// The settings that decide the lock are those of the line that checks it.
-	switch p.Module {
-	case "pam_faillock.so":
-		conf := "/etc/security/faillock.conf"
-		if len(checks) > 0 {
-			conf = argValue(checks[0], "conf", conf)
-		}
-		switch reads, found := r.moduleReads(p.Module, "/etc/security/faillock.conf"); {
-		case !found:
-			r.unknownField("lockout", fmt.Sprintf("%s: module not found, so whether it reads %s is unknown", p.Module, conf))
-		case reads:
-			p.Settings = r.faillockConf(conf)
-		}
-		addDefaults(p.Settings, faillockDefaults, "default (faillock.conf(5))")
-	case "pam_tally2.so":
-		addDefaults(p.Settings, tally2Defaults, "default (pam_tally2(8): no lockout)")
-	}
-	if len(checks) > 0 {
-		addArgs(p.Settings, checks[0], false)
-	}
-	return p
-}
-
-// faillockMode is a pam_faillock line's mode; preauth when none is given,
-// as pam_faillock does.
-func faillockMode(rule PAMRule) string {
-	for _, a := range rule.Args {
-		if a == "preauth" || a == "authfail" || a == "authsucc" {
-			return a
-		}
-	}
-	return "preauth"
-}
-
-// suWheel decides whether su is restricted to the pam_wheel group: the su
-// stack is evaluated for a user outside the group who knows root's password.
-func suWheel(rules []PAMRule) (facts.Setting, bool) {
-	var wheel []PAMRule
-	for _, rule := range rules {
-		if rule.Type == "auth" && rule.Module == "pam_wheel.so" {
-			wheel = append(wheel, rule)
-		}
-	}
-	if len(wheel) == 0 {
-		return facts.Setting{}, false
-	}
-	ok, ran := evaluate(rules, "auth", func(rule PAMRule) string {
-		switch rule.Module {
-		case "pam_rootok.so", "pam_deny.so":
-			return "auth_err" // not root; pam_deny always fails
-		case "pam_wheel.so":
-			if slices.Contains(rule.Args, "deny") {
-				return "ignore" // reversed: it only denies members
-			}
-			return "perm_denied" // trust only changes what members get
-		}
-		return "success"
-	})
-	if !ok {
-		return facts.Setting{Value: "restricted", Explicit: true, Source: wheel[0].Source}, true
-	}
-	why := "pam_wheel.so does not deny users outside the group"
-	for i, rule := range rules {
-		if rule.Type == "auth" && rule.Module == "pam_wheel.so" && !ran[i] {
-			why = "pam_wheel.so is not reached: a rule before it ends the stack"
-		}
-	}
-	return facts.Setting{Value: "not restricted: " + why, Explicit: true, Source: wheel[0].Source}, true
-}
-
 // hashState says what is known of the hash of new passwords.
 type hashState int
 
@@ -854,8 +591,8 @@ const (
 // options leave it undecided (hashConflict). It also returns the pam_unix
 // rule, or nil when none runs.
 func (r *pamReader) passwordHash(rules []PAMRule) (facts.Setting, *PAMRule, hashState) {
-	_, ran := evaluate(rules, "password", func(rule PAMRule) string {
-		if rule.Module == "pam_deny.so" {
+	_, ran := evaluate(rules, "password", func(i int) string {
+		if rules[i].Module == "pam_deny.so" {
 			return "auth_err"
 		}
 		return "success"
@@ -1086,24 +823,6 @@ func (r *pamReader) pwqualityDropIns() []string {
 	}
 	slices.Sort(files)
 	return files
-}
-
-// faillockConf reads faillock.conf as pam_faillock does: later values
-// replace earlier ones and names are case-sensitive.
-func (r *pamReader) faillockConf(file string) map[string]facts.Setting {
-	s := map[string]facts.Setting{}
-	data, ok := r.readConf(file)
-	if !ok {
-		return s
-	}
-	r.eachConfLine(file, data, func(line int, key, value string) bool {
-		if value == "" {
-			value = "1"
-		}
-		s[key] = facts.Setting{Value: value, Explicit: true, Source: fmt.Sprintf("%s:%d", file, line)}
-		return true
-	})
-	return s
 }
 
 // searchKeyConf reads keys as pam_modutil_search_key does (pwhistory.conf,

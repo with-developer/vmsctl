@@ -1,6 +1,8 @@
 package hostfs
 
 import (
+	"context"
+	"fmt"
 	"os"
 	"strings"
 )
@@ -67,6 +69,19 @@ func (h *Host) Close() error {
 	return h.close()
 }
 
+// ReadWanted brings what a scan asked for and could not have yet: contents of an image that are still in its layers. When
+// it returns true, what was collected before it says nothing about the host, and the scan has to be done again (ADR 0027).
+func (h *Host) ReadWanted(ctx context.Context) (bool, error) {
+	if f, ok := h.FS.(*ImageFS); ok {
+		again, err := f.ReadWanted(ctx)
+		if err != nil {
+			return false, fmt.Errorf("%s: %w", h.Root, err)
+		}
+		return again, nil
+	}
+	return false, nil
+}
+
 // NewTestHost returns a Host backed by fsys and runner, for tests. With live
 // false, the runner is replaced by one that refuses every command, as for a
 // mounted root.
@@ -82,6 +97,6 @@ func NewTestHost(fsys FS, runner Runner, live bool) *Host {
 func NewImageHost(fsys *ImageFS, label string) *Host {
 	return &Host{
 		FS: fsys, Runner: unavailableRunner{reason: "a container image is not a running system"},
-		Root: "image:" + label, Mounts: []Mount{}, Image: true, label: label,
+		Root: "image:" + label, Mounts: []Mount{}, Image: true, label: label, close: fsys.Close,
 	}
 }

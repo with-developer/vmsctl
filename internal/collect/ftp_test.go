@@ -14,7 +14,7 @@ func collectFTP(t *testing.T, m *hostfs.MemFS) (*FTP, bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return f.Value.(*FTP), f.Complete
+	return f.Value.(*FTP), f.Complete && len(f.Unknown) == 0
 }
 
 func vsftpd(conf string, extra map[string]string) *hostfs.MemFS {

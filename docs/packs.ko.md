@@ -1,4 +1,4 @@
-<!-- translated from docs/packs.md @ 80dd082 -->
+<!-- translated from docs/packs.md @ fa76fca -->
 # 정책 팩: 직접 만드는 점검과 프로파일
 
 정책 팩은 직접 만든 점검과 프로파일을 담은 디렉터리로, vmsctl에 내장된 콘텐츠와 같은 형식을 씁니다. vmsctl을
@@ -65,8 +65,9 @@ requires_vmsctl: v0.27.0                # 선택: 팩이 동작하는 가장 오
 
 점검과 프로파일은 [CONTRIBUTING](../CONTRIBUTING.md#how-a-check-is-built)과 [규칙 참조](rules.ko.md)에 설명한 대로
 작성합니다. [`examples/policy-pack`](../examples/policy-pack)은 실제로 동작하는 작은 팩입니다. 점검이 읽을 수 있는
-사실은 `vmsctl pack facts`로 나열할 수 있고 [사실 참조](facts.md)에 설명이 있습니다. 프로파일은 내장 점검과 직접
-만든 점검을 함께 매핑할 수 있습니다.
+사실은 `vmsctl pack facts`로 나열할 수 있고 [사실 참조](facts.md)에 설명이 있습니다. 매크로(`map`, `filter`, `exists`
+등)는 맵을 키 순서대로 처리하므로, 사실이 같으면 판정도 항상 같습니다. 프로파일은 내장 점검과 직접 만든 점검을 함께
+매핑할 수 있습니다.
 
 ```yaml
 id: x-acme-baseline

@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 	"regexp"
@@ -43,6 +44,8 @@ type evalEnv struct {
 	// files holds the file collector's observations; nil when no planned
 	// check is a file check.
 	files *collected
+	// orders are the orders of the maps in the facts that were needed so far.
+	orders mapOrders
 }
 
 // outcome is a check's result before waivers and attestations.
@@ -59,6 +62,9 @@ type outcome struct {
 	// showErr is a runtime error in a manual check's show expression; the
 	// reason mentions it, and rule tests treat it as a failure.
 	showErr string
+	// panicked is true when the evaluation panicked: a bug of vmsctl, which a waiver does not cover and a rule test reports as a
+	// failure.
+	panicked bool
 }
 
 // note adds a remark to the reason, and to the Korean one when there is one.
@@ -284,7 +290,18 @@ func unknownTrails(v ref.Val) map[string][][]string {
 
 // eval evaluates p and reports its cost.
 func (e *evalEnv) eval(p *program, act cel.Activation) (ref.Val, uint64, error) {
+	if p.ordersMaps {
+		var err error
+		if act, err = e.withMapOrders(act); err != nil {
+			return nil, 0, err
+		}
+	}
 	v, det, err := p.prg.ContextEval(e.ctx, act)
+	if isCELPanic(err) {
+		// evaluate makes it the ERROR of the check, whatever the expression is for: an error of a show or a text would leave the
+		// check MANUAL or FAIL, with what the panic said (ADR 0026).
+		panic("panic inside CEL")
+	}
 	var cost uint64
 	if c := det.ActualCost(); c != nil {
 		cost = *c
@@ -292,8 +309,30 @@ func (e *evalEnv) eval(p *program, act cel.Activation) (ref.Val, uint64, error) 
 	return v, cost, err
 }
 
-// evaluate runs one check instance (ADR 0006 §5).
-func (e *evalEnv) evaluate(cc *compiledCheck, params map[string]any) outcome {
+// isCELPanic reports whether err is a panic that cel-go recovered from during an evaluation. It gives an error of no type of its own
+// with what the panic said; an error of the expression is a *types.Err, and a limit or an interrupt an EvalCancelledError.
+func isCELPanic(err error) bool {
+	if err == nil || !strings.HasPrefix(err.Error(), "internal error: ") {
+		return false
+	}
+	var exprErr *types.Err
+	return !errors.As(err, &exprErr)
+}
+
+// evaluate runs one check instance. A panic makes the check an ERROR, and the scan goes on with the others (ADR 0026). The reason
+// does not have what the panic said, which can hold a value of the host.
+func (e *evalEnv) evaluate(cc *compiledCheck, params map[string]any) (o outcome) {
+	defer func() {
+		if r := recover(); r != nil {
+			o = errorOutcome("the evaluation of %s panicked: this is a bug of vmsctl, please report it", cc.check.ID)
+			o.panicked = true
+		}
+	}()
+	return e.evaluateCheck(cc, params)
+}
+
+// evaluateCheck is evaluate without the guard against panics (ADR 0006 §5).
+func (e *evalEnv) evaluateCheck(cc *compiledCheck, params map[string]any) outcome {
 	c := cc.check
 	if len(c.Platforms) > 0 {
 		if e.os.Family == hostfs.FamilyUnknown || e.os.Family == "" {
@@ -708,7 +747,7 @@ func render(v ref.Val) string {
 		}
 		return "[" + strings.Join(parts, ", ") + "]"
 	}
-	return fmt.Sprint(v.Value())
+	return goText(v)
 }
 
 // listEvidence turns a show value into evidence items, one per list element

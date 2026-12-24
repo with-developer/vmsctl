@@ -170,13 +170,15 @@ enough. ufw is the case: its unit is enabled by installing the package, while th
 
 ## `ftp`
 
-FTP is the `ftp` facts: how vsftpd is configured. Other FTP servers are not
-read.
+FTP is the `ftp` facts: how vsftpd is configured, by the files and options
+that it is started with (a unit with its drop-ins and environment files, an
+init script, inetd), or by the default vsftpd.conf. Other FTP servers are not
+read. When several vsftpd are started, a fact is that of the least secure one.
 
 | Path | Type | |
 |---|---|---|
-| `ftp.present` | bool | Present is false when there is no vsftpd.conf. |
-| `ftp.settings` | map of setting | Settings are the options the checks read: set in vsftpd.conf, or their built-in defaults (vsftpd.conf(5)). Booleans are YES or NO. |
+| `ftp.present` | bool | Present is false when vsftpd has no configuration: there is no vsftpd.conf, and no option sets anything. |
+| `ftp.settings` | map of setting | Settings are the options the checks read: set in a configuration file or on the command line (-o), or their built-in defaults (vsftpd.conf(5)). Booleans are YES or NO. |
 | `ftp.settings{}.value` | string | Value is the effective value as text. |
 | `ftp.settings{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `ftp.settings{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
@@ -216,6 +218,10 @@ LoginDefs are the `login_defs` facts: /etc/login.defs (shadow-utils).
 | `login_defs.settings{}.value` | string | Value is the effective value as text. |
 | `login_defs.settings{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `login_defs.settings{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+| `login_defs.effective` | map of setting | Effective holds what the settings amount to together with others: - umask: the most permissive umask that a login (login, SSH, su) gets before the startup files of the shell. That is UMASK of login.defs, or what pam_umask sets in the PAM session: its umask= option, or else the first UMASK of login.defs or /etc/default/login; and the umask= in the GECOS field of an account in /etc/passwd, which pam_umask applies too. That USERGROUPS_ENAB, or usergroups of pam_umask, adds write permission for a user's own private group is not counted. |
+| `login_defs.effective{}.value` | string | Value is the effective value as text. |
+| `login_defs.effective{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `login_defs.effective{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
 
 ## `mac`
 
@@ -245,9 +251,9 @@ in them.
 | `nfs.exports` | list of object | Exports has one entry per client of each exported directory. |
 | `nfs.exports[].path` | string |  |
 | `nfs.exports[].client` | string | Client is the host, network, netgroup or wildcard the entry is for; "*" when the line names none (an export with only options is open to everyone). |
-| `nfs.exports[].everyone` | bool | Everyone is true when the entry applies to every host: "*", or a client list that is only options. |
-| `nfs.exports[].no_root_squash` | bool | NoRootSquash is true when the entry lets a remote root act as root. |
-| `nfs.exports[].writable` | bool | Writable is true for rw (read-write is also allowed to be the default of no option: exports are read-only unless rw is given, as in exports(5)). |
+| `nfs.exports[].everyone` | bool | Everyone is true when the client does not limit the hosts: "*", a name pattern without a letter or digit outside its wildcards (?*, *.*), a network with an IPv4 prefix under 8 or an IPv6 prefix under 7, or gss/krb5 (any host with a Kerberos ticket). Who is in a netgroup is not looked up. |
+| `nfs.exports[].no_root_squash` | bool | NoRootSquash is true when the entry lets a remote root act as root, with one of its security flavors (sec=) at least. The options of the line that start with a dash (-no_root_squash) count, and the last of two opposite options does. |
+| `nfs.exports[].writable` | bool | Writable is true for rw, with one of the security flavors at least; the default is read-only. |
 | `nfs.exports[].where` | string |  |
 
 ## `os`
@@ -270,11 +276,11 @@ Packages are the `packages` facts: what the package manager has installed.
 
 | Path | Type | |
 |---|---|---|
-| `packages.manager` | string | Manager is the package database the list comes from: "dpkg" or "rpm". |
+| `packages.manager` | string | Manager is the package database the list comes from: "dpkg", "rpm" or "apk" (Alpine). |
 | `packages.installed` | map of list of object | Installed maps a package name to its installed instances, in architecture order; a name has several on multi-arch systems. A package that is removed but has its configuration files left is not installed. |
-| `packages.installed{}[].version` | string | Version is the full version: [epoch:]upstream[-revision] for dpkg, [epoch:]version-release for rpm. |
+| `packages.installed{}[].version` | string | Version is the full version: [epoch:]upstream[-revision] for dpkg, [epoch:]version-release for rpm, version-rN for apk. |
 | `packages.installed{}[].arch` | string |  |
-| `packages.installed{}[].state` | string | State is the dpkg status: "installed", or a partly installed state such as "unpacked" or "half-configured"; "installed" for rpm. |
+| `packages.installed{}[].state` | string | State is the dpkg status: "installed", or a partly installed state such as "unpacked" or "half-configured"; "installed" for rpm; for apk "installed", or "broken" when apk could not unpack all of the package or its script failed. |
 | `packages.installed{}[].source` | string |  |
 
 ## `pam`
@@ -287,7 +293,7 @@ do not have to re-implement PAM.
 
 | Path | Type | |
 |---|---|---|
-| `pam.stacks` | map of list of object | Stacks maps a service (login, sshd, su, passwd) to its rules, with @include, include and substack expanded in place. A service without its own file gets the "other" stack, as PAM does. |
+| `pam.stacks` | map of list of object | Stacks maps a service (login, sshd, su, su-l, passwd) to its rules, with @include, include and substack expanded in place. A service without its own file gets the "other" stack, as PAM does. sshd is the service of the SSH server, whatever its name (PAMServiceName, or in OpenSSH before 9.8 the name that it is started by). |
 | `pam.stacks{}[].type` | string | auth, account, password or session |
 | `pam.stacks{}[].control` | string | required, requisite, sufficient, optional or [...] |
 | `pam.stacks{}[].module` | string | base name, e.g. pam_pwquality.so |
@@ -310,14 +316,14 @@ do not have to re-implement PAM.
 | `pam.password_history.ignored` | list of string | Ignored lists modules of this kind that are in the stack but cannot reject a password, with why (e.g. a sufficient rule ends the stack first). |
 | `pam.lockout` | map of object | Lockout maps a service to the lockout policy of its auth stack. |
 | `pam.lockout{}.module` | string | "" when neither is in the stack |
-| `pam.lockout{}.settings` | map of setting |  |
+| `pam.lockout{}.settings` | map of setting | Settings are those of the line that checks for a lock. unlock_time (0: until an administrator unlocks) and fail_interval of pam_faillock are the shorter ones of that line and of the one that counts. |
 | `pam.lockout{}.settings{}.value` | string | Value is the effective value as text. |
 | `pam.lockout{}.settings{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `pam.lockout{}.settings{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
 | `pam.lockout{}.actions` | list of string | Actions are the pam_faillock modes present: preauth, authfail and authsucc on auth lines, and account for an account line. |
-| `pam.lockout{}.enforced` | bool | Enforced is true when the auth stack, evaluated as libpam does, counts a wrong password, denies a locked account even with the right password, and still lets an unlocked account in. |
+| `pam.lockout{}.enforced` | bool | Enforced is true when the auth stack, evaluated as libpam does, counts a wrong password, denies a locked account even with the right password, and still lets an unlocked account in, for every account of the host but root, and no option (admin_group, magic_root, options that differ between the lines) takes the lock away. |
 | `pam.lockout{}.why` | string | Why says what is missing when Enforced is false. |
-| `pam.effective` | map of setting | Effective holds what the stacks amount to. A key is absent when the stacks do not decide it: - su_wheel: "restricted" when the su stack denies a user outside the pam_wheel group who knows root's password; otherwise "not restricted: <why>". "restricted" also when every su found is restricted by its permissions: setuid root, a group of administrators (wheel, sudo, admin, adm), not executable by others. Absent when neither the su stack has a pam_wheel.so nor su is so restricted. - password_hash: the hash pam_unix in the passwd stack uses (md5, sha256, sha512, yescrypt, ...): its last hash option, or else the first ENCRYPT_METHOD of /etc/login.defs, which pam_unix reads. - password_rounds: the last rounds= option of that pam_unix rule, as written. Absent when the rule has none (pam_unix may then take SHA_CRYPT_MAX_ROUNDS from /etc/login.defs, which is not reported). Both are unknown when the passwd stack does not certainly reach pam_unix, or when several pam_unix rules that run disagree on them. |
+| `pam.effective` | map of setting | Effective holds what the stacks amount to. A key is absent when the stacks do not decide it: - su_wheel: "restricted" when the su stack, and the su-l stack of "su -", deny a user outside the pam_wheel group who knows root's password, whatever other modules say of that user; otherwise "not restricted: <why>". Unknown when a module that vmsctl does not know may skip pam_wheel. "restricted" also when every su found is restricted by its permissions: setuid root, a group of administrators (wheel, sudo, admin, adm), not executable by others. Absent when neither stack has a pam_wheel.so nor su is so restricted. - password_hash: the hash pam_unix in the passwd stack uses (md5, sha256, sha512, yescrypt, ...): its last hash option, or else the first ENCRYPT_METHOD of /etc/login.defs, which pam_unix reads. - password_rounds: the last rounds= option of that pam_unix rule, as written. Absent when the rule has none (pam_unix may then take SHA_CRYPT_MAX_ROUNDS from /etc/login.defs, which is not reported). Both are unknown when the passwd stack does not certainly reach pam_unix, or when several pam_unix rules that run disagree on them. |
 | `pam.effective{}.value` | string | Value is the effective value as text. |
 | `pam.effective{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `pam.effective{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
@@ -365,7 +371,8 @@ Samba is the `samba` facts: /etc/samba/smb.conf.
 Services are the `services` facts: which services are set up to start,
 read from the files that decide it (unit files and their links, SysV init
 links, inetd and xinetd configuration), so they are the same under --root;
-and, on a live target, which systemd units are active.
+and, on a live target, which systemd units are active and which services
+listen without any of these.
 
 Known gaps: units started only through Wants= or Requires= in other unit
 files or drop-ins, and units that presets enable on a golden image's first
@@ -381,7 +388,7 @@ run.
 | `services.units{}.masked` | bool | Masked is true when the unit is linked to /dev/null or empty: it cannot start, enabled or not. |
 | `services.units{}.file` | string | File is the unit file systemd loads (a template's for an instance), "" when there is none. |
 | `services.units{}.alias_of` | string | AliasOf names the unit this name is an alias of, if it is one. |
-| `services.units{}.exec` | string | Exec is the program of a service's first ExecStart= line in its unit file (drop-ins are not read), so a renamed unit is still recognized. |
+| `services.units{}.exec` | string | Exec is the program of a service's first ExecStart= line, from its unit file and its drop-ins, so a renamed or changed unit is still recognized. |
 | `services.units{}.source` | string | Source is the link that enables the unit, else its file. |
 | `services.sysv` | map of object | SysV maps an /etc/init.d script to whether a boot runlevel starts it. systemd runs such scripts too, unless a unit of the same name exists. |
 | `services.sysv{}.enabled` | bool | Enabled is true when an S link in /etc/rc[2-5S].d (or /etc/rc.d/rc[2-5].d) starts it. |
@@ -399,11 +406,11 @@ run.
 | `services.xinetd[].disabled` | bool | Disabled is true when the service says disable = yes, or the defaults section disables it (its disabled list, or an enabled list without it). |
 | `services.xinetd[].settings` | map of string | Settings are the section's other attributes (socket_type, protocol, user, server, only_from, ...), with += values appended. |
 | `services.xinetd[].source` | string |  |
-| `services.started` | list of object | Started lists everything above that starts a service: enabled units that are not masked, active units (live), enabled SysV scripts without a unit of the same name, inetd lines and enabled xinetd services. Checks for a service match it by name or program. It is partial when the active units are unknown. |
+| `services.started` | list of object | Started lists everything above that starts a service: enabled units that are not masked, active units (live), enabled SysV scripts without a unit of the same name, inetd lines and enabled xinetd services. Checks for a service match it by name or program. On a live target it also lists the services that nothing above starts but that listen on their port (kind "listening": FTP, telnet, TFTP, finger, SNMP, the r-services, talk, echo, discard, daytime and chargen), whatever program has the port; only rsyslogd, syslog-ng and sshd are known to be another service. On the loopback interface a program that is seen has to be the service's own. It is partial when the active units or the sockets are unknown. |
 | `services.started[].service` | string | Service is the service's name without unit type or instance: "telnet" for telnet.socket, telnet@.service or an inetd telnet line. |
-| `services.started[].name` | string | Name is the unit, script or inetd/xinetd service name. |
-| `services.started[].kind` | string | unit, active, sysv, inetd or xinetd |
-| `services.started[].program` | string | Program is the path of the program it runs, when known. |
+| `services.started[].name` | string | Name is the unit, script or inetd/xinetd service name. A listening one has its port and address, "tcp port 23 of 0.0.0.0". |
+| `services.started[].kind` | string | unit, active, sysv, inetd, xinetd or listening |
+| `services.started[].program` | string | Program is the path of the program it runs, when known. Which program has a port is known to root only. |
 | `services.started[].source` | string |  |
 
 ## `shadow`
@@ -467,29 +474,33 @@ rules decide what to accept.
 
 ## `snmp`
 
-SNMP is the `snmp` facts: how the net-snmp agent is configured to be reached.
+SNMP is the `snmp` facts: how the net-snmp agent is configured to be reached,
+by the files it reads and by the options it is started with (a unit with its
+drop-ins and environment files, an init script, inetd). When several agents
+are started, the entries of all are listed.
 A community string is a password: the configuration files are on the denylist
 and hostfs.ReadSNMPConfig keeps only what can be said without the string
 (whether it is a well-known name or short, which source it answers).
 
 | Path | Type | |
 |---|---|---|
-| `snmp.present` | bool | Present is false when none of the agent's configuration files exists. |
+| `snmp.present` | bool | Present is false when the agent has no configuration: none of its files exists, and no option sets one. |
 | `snmp.communities` | list of object | Communities are the SNMPv1 and v2c access entries: rocommunity, rwcommunity, authcommunity and com2sec lines. |
 | `snmp.communities[].directive` | string | Directive is the configuration keyword (rocommunity, com2sec, ...). |
 | `snmp.communities[].weak` | string | Weak says why the string is easy to guess: "a well-known name" or "shorter than 8 characters"; "" when it is neither. |
 | `snmp.communities[].unrestricted` | bool | Unrestricted is true when the entry answers every source address. |
 | `snmp.communities[].source` | string | Source is the address the entry is limited to, "" for none. |
-| `snmp.communities[].where` | string | Where is file:line. |
-| `snmp.listen` | list of string | Listen are the agentAddress addresses, as written; empty when the files do not set them (the agent then listens on every interface). A listen address given on the command line overrides them and is not seen here. |
-| `snmp.loopback_only` | bool | LoopbackOnly is true when agentAddress is set and every address is a loopback address. |
+| `snmp.communities[].where` | string | Where is file:line, of the command line for an option. |
+| `snmp.listen` | list of string | Listen are the addresses the agent listens on, as written: those of its command line and of agentAddress. Without any, the agent listens on every interface. |
+| `snmp.loopback_only` | bool | LoopbackOnly is true when an address is set and every one is a loopback address. |
 
 ## `sockets`
 
 Sockets are the `sockets` facts: the TCP and UDP sockets of the running
 system that accept traffic, from /proc/net. Which program owns a socket is
 not recorded, and a port alone does not identify a service (RPC services
-get theirs from rpcbind): checks combine sockets with other signals.
+get theirs from rpcbind): checks combine sockets with other signals, and
+services.started has the services that only their port tells.
 
 | Path | Type | |
 |---|---|---|
@@ -503,16 +514,23 @@ get theirs from rpcbind): checks combine sockets with other signals.
 
 ## `sshd`
 
-SSHD are the `sshd` facts: the OpenSSH server configuration.
+SSHD are the `sshd` facts: the OpenSSH server configuration, with the
+options that the server is started with. These come from the systemd units
+(with their drop-ins and environment files, such as /etc/default/ssh and
+/etc/sysconfig/sshd), init scripts, and inetd and xinetd entries that start
+it. A server that is started in another way, such as the command of a
+container or a user's own script, is not seen, and its options are not
+(command lines of processes are not read, because they can hold secrets).
+Nor are variables that "systemctl set-environment" gives to systemd itself.
 
 | Path | Type | |
 |---|---|---|
 | `sshd.present` | bool | Present is true when an sshd program or its configuration exists. |
-| `sshd.config` | map of setting | Config holds the effective global settings, keyed by lowercase keyword. On a live host the values come from `sshd -T`, so defaults of the installed version are included (explicit=false); otherwise only values set in the files are known. |
+| `sshd.config` | map of setting | Config holds the effective global settings, keyed by lowercase keyword. On a live host the values come from `sshd -T`, so defaults of the installed version are included (explicit=false); otherwise only values set in the files are known. An option of the server's command line (-o, -q, ...) wins over the files, and its source is the file and line that has the option. With -f, the values are those of that file. When several servers are started, a keyword that they do not agree on is not determined (for the ports, addresses, keys and other keywords that tell one server from another, the values of all are listed). pamservicename is always there, unless it is not known: OpenSSH before 9.8 takes the name that it is started by. |
 | `sshd.config{}.value` | string | Value is the effective value as text. |
 | `sshd.config{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `sshd.config{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
-| `sshd.match` | list of object | Match lists the Match blocks, whose settings override the global ones for matching connections. |
+| `sshd.match` | list of object | Match lists the Match blocks, whose settings override the global ones, and the options of the command line, for matching connections. |
 | `sshd.match[].criteria` | string |  |
 | `sshd.match[].settings` | map of setting |  |
 | `sshd.match[].settings{}.value` | string | Value is the effective value as text. |
@@ -531,6 +549,8 @@ Sysctl are the `sysctl` facts: the kernel parameters that checks read (sysctlKey
 | `sysctl.params{}.value` | string | Value is the effective value as text. |
 | `sysctl.params{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `sysctl.params{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+| `sysctl.interfaces_accepting_redirects` | list of string | InterfacesAcceptingRedirects are the network interfaces that accept ICMP redirects, each as "eth0 (where the value is from)". On a running host the kernel's own rule decides, for every interface but the loopback one: accept_redirects of "all" or of the interface is on, or both where the interface forwards. From the files they are the interfaces that a line turns it on for by name. Where others may too (a wildcard, net.ipv4.conf.*.accept_redirects = 1, or one that could not be read) an empty list is not determined, and one with an interface in it may not have all of them. |
+| `sysctl.interfaces_sending_redirects` | list of string | InterfacesSendingRedirects are the same for sending: send_redirects of "all" or of the interface is on. The kernel sends redirects only while it forwards, which this does not look at. |
 
 ## `target`
 
@@ -543,26 +563,34 @@ Target describes what is being scanned: the `target` variable.
 
 ## `updates`
 
-Updates are the `updates` facts: the configuration of the tools that install updates by themselves. Whether their units
+Updates are the `updates` facts: whether the tools that install updates by themselves can do so. Whether their units
 (timers, services) are enabled is in the `services` facts, and whether a package is installed in `packages`.
 
 | Path | Type | |
 |---|---|---|
-| `updates.apt` | object | Apt is what apt's configuration says about periodic runs (unattended-upgrades). |
+| `updates.apt` | object | Apt is what apt's configuration says about periodic runs and unattended-upgrades. |
 | `updates.apt.present` | bool | Present is true when a file of the apt configuration directory or /etc/apt/apt.conf exists. |
-| `updates.apt.settings` | map of setting | Settings has "enable", "update_package_lists" and "unattended_upgrade" (APT::Periodic::Enable and so on). |
+| `updates.apt.settings` | map of setting | Settings has "enable", "update_package_lists" and "unattended_upgrade" (APT::Periodic::Enable and so on). A setting no file makes is absent: Enable is 1 and the others are 0 then. A value is the number of days, as text ("1", "7"); "0" is off. |
 | `updates.apt.settings{}.value` | string | Value is the effective value as text. |
 | `updates.apt.settings{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `updates.apt.settings{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+| `updates.apt.problem` | string | Problem says why unattended-upgrades installs no security updates with this configuration: no origin has them, every installed package is excluded or on hold, it stops with an error, or Update-Days has no day. It is "" when nothing prevents it, and unknown when that cannot be told. |
+| `updates.apt.on_shutdown` | bool | OnShutdown is true when unattended-upgrades installs only while the system shuts down (InstallOnShutdown), which unattended-upgrades.service does. |
 | `updates.dnf_automatic` | object | Dnf is /etc/dnf/automatic.conf (dnf-automatic) and Yum is /etc/yum/yum-cron.conf (yum-cron). |
 | `updates.dnf_automatic.present` | bool |  |
-| `updates.dnf_automatic.settings` | map of setting | Settings has "apply_updates", "yes" or "no" (yes, true, on and 1 are yes; the other spellings of no are no), and "upgrade_type", what is installed: "security" or "default" (everything); for yum-cron it is update_cmd, which has the same usual values. |
+| `updates.dnf_automatic.settings` | map of setting | Settings has "apply_updates" and "download_updates", "yes" or "no" as the program reads them ("not a boolean" for what it refuses), and "upgrade_type", what is installed: "security" or "default" (everything); for yum-cron it is update_cmd, which has the same usual values. |
 | `updates.dnf_automatic.settings{}.value` | string | Value is the effective value as text. |
 | `updates.dnf_automatic.settings{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `updates.dnf_automatic.settings{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+| `updates.dnf_automatic.problem` | string | Problem says why nothing is installed whatever the settings are: the file cannot be parsed, every installed package is excluded, the repositories of the distribution have nothing to offer it, or the cron job of yum-cron is gone. It is "" when nothing prevents it, and unknown when that cannot be told. |
 | `updates.yum_cron` | object |  |
 | `updates.yum_cron.present` | bool |  |
-| `updates.yum_cron.settings` | map of setting | Settings has "apply_updates", "yes" or "no" (yes, true, on and 1 are yes; the other spellings of no are no), and "upgrade_type", what is installed: "security" or "default" (everything); for yum-cron it is update_cmd, which has the same usual values. |
+| `updates.yum_cron.settings` | map of setting | Settings has "apply_updates" and "download_updates", "yes" or "no" as the program reads them ("not a boolean" for what it refuses), and "upgrade_type", what is installed: "security" or "default" (everything); for yum-cron it is update_cmd, which has the same usual values. |
 | `updates.yum_cron.settings{}.value` | string | Value is the effective value as text. |
 | `updates.yum_cron.settings{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `updates.yum_cron.settings{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+| `updates.yum_cron.problem` | string | Problem says why nothing is installed whatever the settings are: the file cannot be parsed, every installed package is excluded, the repositories of the distribution have nothing to offer it, or the cron job of yum-cron is gone. It is "" when nothing prevents it, and unknown when that cannot be told. |
+| `updates.units` | map of object | Units has what apt-daily.timer, apt-daily-upgrade.timer, dnf-automatic.timer, dnf-automatic-install.timer, yum-cron.service and crond.service run, for those of them that exist. |
+| `updates.units{}.service` | string | Service is the service that runs: the one a timer starts (its Unit=, else the one of the same name), or the unit itself. |
+| `updates.units{}.problem` | string | Problem says why nothing runs although the unit may be enabled: it or its service is masked or missing, a timer has no schedule, a condition is not met. It is "" when nothing prevents it. The whole entry is unknown when the service runs a command that is not known to install updates. |
+| `updates.units{}.installs` | bool | Installs is true when the command line of dnf-automatic says so (--installupdates), whatever apply_updates is. |

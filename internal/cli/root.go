@@ -36,6 +36,11 @@ func Execute(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	cmd.SetArgs(args)
 	cmd.SetOut(stdout)
 	cmd.SetErr(stderr)
+	cmd.InitDefaultCompletionCmd(args...) // cobra adds it when it runs the command; unknownSubcommand has to see it before
+	if err := unknownSubcommand(cmd, args); err != nil {
+		_, _ = fmt.Fprintf(stderr, "vmsctl: %s\n", err) // as cobra's below: the command is quoted
+		return ExitError
+	}
 	err := cmd.ExecuteContext(ctx)
 	var findings *findingsError
 	var regressed *regressionError
@@ -80,6 +85,36 @@ changes the host it scans.`,
 	root.SetHelpCommand(newHelpCommand())
 	root.AddCommand(newScanCommand(), newReportCommand(), newDiffCommand(), newPushCommand(), newAgentCommand(), newKeyCommand(), newServerCommand(), newPackCommand(), newExplainCommand(), newVersionCommand())
 	return root
+}
+
+// unknownSubcommand is the error of a command that only groups others ("vmsctl server") and is given one it does not have.
+// Cobra reports that for the root command only: for the others it prints the help of the group and succeeds.
+func unknownSubcommand(root *cobra.Command, args []string) error {
+	group, rest, err := root.Find(args)
+	if err != nil || group.Runnable() {
+		return nil
+	}
+	// Up to the first argument that is not a flag: what follows are the flags of the command that was meant.
+	group.Flags().SetInterspersed(false)
+	if err := group.ParseFlags(rest); err != nil || group.Flags().NArg() == 0 {
+		return nil // a wrong flag of the group, --help, or no subcommand: cobra's
+	}
+	name := group.Flags().Arg(0)
+	switch {
+	case group.Flags().ArgsLenAtDash() == 0: // nothing after it is a subcommand, not even the name of one
+		name = "--"
+	case name == "help": // "vmsctl server help": cobra prints the help of the group
+		return nil
+	}
+	group.SuggestionsMinimumDistance = 2 // cobra's default, which it sets only for its own error
+	var suggestions strings.Builder
+	if names := group.SuggestionsFor(name); len(names) > 0 && name != "" { // every name starts with ""
+		suggestions.WriteString("\n\nDid you mean this?\n")
+		for _, n := range names {
+			fmt.Fprintf(&suggestions, "\t%s\n", n)
+		}
+	}
+	return fmt.Errorf("unknown command %q for %q%s", name, group.CommandPath(), &suggestions)
 }
 
 // newHelpCommand replaces cobra's default help command, which exits 0 for an

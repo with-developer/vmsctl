@@ -48,3 +48,8 @@ tests:
     facts:
       packages: {manager: "", installed: {}}
     want: NOT_APPLICABLE
+  - name: Alpine, where the package names of a profile for another distribution say nothing
+    params: {package: telnetd}
+    facts:
+      packages: {manager: apk, installed: {busybox-extras: [{version: 1.37.0-r24, arch: x86_64, state: installed}]}}
+    want: NOT_APPLICABLE

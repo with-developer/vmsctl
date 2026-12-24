@@ -66,11 +66,14 @@ ES-08 PASS
 ES-09 FAIL
   accounts.lockout-threshold FAIL
     - pam.lockout.login.enforced = false
+    - pam.lockout.login.module = ""
     - pam.lockout.login.settings.deny: not set
+    - pam.lockout.login.settings.fail_interval: not set
+    - pam.lockout.login.settings.unlock_time: not set
     - pam.lockout.sshd.enforced = false
+    - pam.lockout.sshd.module = ""
     - pam.lockout.sshd.settings.deny: not set
-    - sshd.config.usepam: not set
-    - sshd.present = false
+    - …
 
 ES-10 FAIL
   accounts.password-max-age FAIL

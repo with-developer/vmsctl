@@ -65,7 +65,7 @@ func (s *Store) pruneSome(ctx context.Context, cutoff string) (int, error) {
 	if err := appendAudit(ctx, tx, s.stamp(), 0, "maintenance", "prune", fmt.Sprintf("%d scans received before %s", n, cutoff)); err != nil {
 		return 0, err
 	}
-	if err := tx.Commit(); err != nil {
+	if err := commit(ctx, tx); err != nil {
 		return 0, err
 	}
 	return int(n), nil
@@ -175,7 +175,7 @@ func (s *Store) DeleteHost(ctx context.Context, id int64) (bool, error) {
 	if err := appendAudit(ctx, tx, at, 0, "cli", "host-deleted", fmt.Sprintf("host %d %s with %d scans", id, name, scans)); err != nil {
 		return false, err
 	}
-	return true, tx.Commit()
+	return true, commit(ctx, tx)
 }
 
 // HostList is the hosts and images of the database as `vmsctl server host list` shows them, without the counts of their results: the
@@ -369,7 +369,7 @@ func (s *Store) VerifySignatures(ctx context.Context) (SignatureReport, error) {
 		if err != nil {
 			return rep, fmt.Errorf("scan %d: %w", r.id, err)
 		}
-		doc, err := expandDoc(gz)
+		doc, err := expandDoc(gz, s.maxDoc)
 		if err != nil { // the database gave what it holds: an error here is about that
 			rep.Mismatched = append(rep.Mismatched, r.id)
 			continue
@@ -709,5 +709,5 @@ func (s *Store) ResetHostKey(ctx context.Context, id int64, newKey string) (bool
 	if err := appendAudit(ctx, tx, s.stamp(), 0, "cli", "host-key-reset", detail); err != nil {
 		return false, err
 	}
-	return true, tx.Commit()
+	return true, commit(ctx, tx)
 }
