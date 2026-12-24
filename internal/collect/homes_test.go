@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/with-developer/vmsctl/internal/engine"
 	"github.com/with-developer/vmsctl/internal/hostfs"
 )
 
@@ -111,5 +112,175 @@ func TestHomesCancelled(t *testing.T) {
 	m := hostfs.NewMemFS().AddFile("/etc/passwd", "a:x:1:1::/home/a:/bin/sh\nb:x:2:2::/home/b:/bin/sh\n", 0o644, 0, 0)
 	if _, err := (homesCollector{}).Collect(ctx, hostfs.NewTestHost(m, nil, false)); err == nil {
 		t.Error("a canceled context gave facts")
+	}
+}
+
+// startupOf is what the collector finds for alice, whose home is /home/alice, as "path uid mode", and what it could not see.
+func startupOf(t *testing.T, m *hostfs.MemFS) (files, skipped []string) {
+	t.Helper()
+	m.AddFile("/etc/passwd", "alice:x:1000:1000::/home/alice:/bin/bash\n", 0o644, 0, 0).AddDir("/home/alice", 0o700, 1000, 1000)
+	f, err := homesCollector{}.Collect(context.Background(), hostfs.NewTestHost(m, nil, false))
+	if err != nil || f.Complete != (len(f.Skipped) == 0) {
+		t.Fatalf("err %v, complete %v, skipped %v", err, f.Complete, f.Skipped)
+	}
+	for _, sf := range f.Value.(*Homes).Accounts[0].StartupFiles {
+		s := fmt.Sprintf("%s %d %s", strings.TrimPrefix(sf.Path, "/home/alice/"), sf.UID, sf.Mode)
+		if sf.Dangling {
+			s = strings.TrimPrefix(sf.Path, "/home/alice/") + " dangling"
+		}
+		files = append(files, s)
+	}
+	return files, f.Skipped
+}
+
+// The stock .bashrc of Ubuntu reads .bash_aliases.
+func TestHomesBashAliases(t *testing.T) {
+	bashrc := loadTree(t, "ubuntu-26.04")["/root/.bashrc"]
+	if !strings.Contains(bashrc, ". ~/.bash_aliases") {
+		t.Fatal("the .bashrc of Ubuntu no longer reads .bash_aliases")
+	}
+	files, _ := startupOf(t, hostfs.NewMemFS().
+		AddFile("/home/alice/.bashrc", bashrc, 0o644, 1000, 1000).
+		AddFile("/home/alice/.bash_aliases", "id\n", 0o644, 1001, 1001))
+	if got, want := strings.Join(files, "; "), ".bash_aliases 1001 0644; .bashrc 1000 0644"; got != want {
+		t.Errorf("startup files = %s, want %s", got, want)
+	}
+}
+
+// The stock .bashrc of EL 9 reads the regular files that ~/.bashrc.d/* gives, and whoever can write the directory can add one.
+func TestHomesBashrcD(t *testing.T) {
+	const dir = "/home/alice/.bashrc.d"
+	for _, tt := range []struct {
+		name  string
+		setup func(m *hostfs.MemFS)
+		want  string
+		why   string // what could not be seen
+	}{
+		{"none", func(*hostfs.MemFS) {}, "", ""},
+		{"the files, without those that the shell does not read", func(m *hostfs.MemFS) {
+			m.AddDir(dir, 0o755, 1000, 1000).AddFile(dir+"/a", "", 0o644, 1000, 1000).AddFile(dir+"/b~", "", 0o664, 1001, 1001).
+				AddFile(dir+"/.hidden", "", 0o666, 1001, 1001).AddDir(dir+"/sub", 0o777, 1001, 1001).AddFile(dir+"/sub/x", "", 0o666, 1001, 1001)
+		}, ".bashrc.d 1000 0755; .bashrc.d/a 1000 0644; .bashrc.d/b~ 1001 0664", ""},
+		{"an empty directory that anyone can write", func(m *hostfs.MemFS) { m.AddDir(dir, 0o777, 1000, 1000) }, ".bashrc.d 1000 0777", ""},
+		{"a link to a directory elsewhere", func(m *hostfs.MemFS) {
+			m.AddSymlink(dir, "/srv/dots").AddDir("/srv/dots", 0o755, 1001, 1001).AddFile("/srv/dots/x", "", 0o644, 1001, 1001)
+		}, ".bashrc.d 1001 0755; .bashrc.d/x 1001 0644", ""},
+		{"links in it", func(m *hostfs.MemFS) {
+			m.AddDir(dir, 0o755, 1000, 1000).AddSymlink(dir+"/gone", "/tmp/gone").AddSymlink(dir+"/off", "/dev/null").
+				AddFile("/dev/null", "", 0o666, 0, 0).AddSymlink(dir+"/x", "/srv/x").AddFile("/srv/x", "", 0o666, 1001, 1001)
+		}, ".bashrc.d 1000 0755; .bashrc.d/gone dangling; .bashrc.d/x 1001 0666", ""},
+		{"a link to a missing directory", func(m *hostfs.MemFS) { m.AddSymlink(dir, "/tmp/gone") }, ".bashrc.d dangling", ""},
+		{"a file, which .bashrc does not read", func(m *hostfs.MemFS) { m.AddFile(dir, "", 0o666, 1001, 1001) }, "", ""},
+		{"a directory that cannot be read", func(m *hostfs.MemFS) {
+			m.AddDir(dir, 0o700, 1000, 1000).SetError(dir, fs.ErrPermission)
+		}, ".bashrc.d 1000 0700", "permission denied"},
+		{"too many files", func(m *hostfs.MemFS) {
+			m.AddDir(dir, 0o755, 1000, 1000)
+			for i := range maxStartupDir + 1 {
+				m.AddFile(fmt.Sprintf("%s/%05d", dir, i), "", 0o644, 1000, 1000)
+			}
+		}, ".bashrc.d 1000 0755; ", "more than 1000 files"},
+	} {
+		m := hostfs.NewMemFS()
+		tt.setup(m)
+		files, skipped := startupOf(t, m)
+		got := strings.Join(files, "; ")
+		if tt.name == "too many files" {
+			if len(files) != maxStartupDir+1 {
+				t.Errorf("%s: %d files", tt.name, len(files))
+			}
+			got = got[:len(tt.want)]
+		}
+		if got != tt.want {
+			t.Errorf("%s: %s, want %s", tt.name, got, tt.want)
+		}
+		if why := strings.Join(skipped, "; "); (why == "") != (tt.why == "") || !strings.Contains(why, tt.why) {
+			t.Errorf("%s: skipped %q, want %q", tt.name, why, tt.why)
+		}
+	}
+}
+
+// countingFS counts what is asked of a host.
+type countingFS struct {
+	hostfs.FS
+	stats int
+}
+
+func (c *countingFS) Stat(name string) (hostfs.FileInfo, error) {
+	c.stats++
+	return c.FS.Stat(name)
+}
+
+// Accounts of an image can name one home in any number of ways. It is looked at once, or a bounded number of times through links.
+func TestHomesAreBounded(t *testing.T) {
+	const accounts, perDir, limit = 2000, 50, 500
+	collect := func(home func(i int) string, setup func(*hostfs.MemFS)) (engine.Facts, int, int) {
+		m := hostfs.NewMemFS().AddDir("/h", 0o755, 0, 0).AddDir("/h/.bashrc.d", 0o755, 0, 0)
+		for i := range perDir {
+			m.AddFile(fmt.Sprintf("/h/.bashrc.d/%d", i), "", 0o644, 0, 0)
+		}
+		if setup != nil {
+			setup(m)
+		}
+		var passwd strings.Builder
+		for i := range accounts {
+			fmt.Fprintf(&passwd, "u%d:x:%d:%d::%s:/bin/sh\n", i, i, i, home(i))
+		}
+		m.AddFile("/etc/passwd", passwd.String(), 0o644, 0, 0)
+		fsys := &countingFS{FS: m}
+		f, err := homesCollector{maxFiles: limit}.Collect(context.Background(), hostfs.NewTestHost(fsys, nil, false))
+		if err != nil || len(f.Value.(*Homes).Accounts) != accounts {
+			t.Fatalf("err %v", err)
+		}
+		distinct := map[*HomeFile]bool{}
+		files := 0
+		for _, a := range f.Value.(*Homes).Accounts {
+			if !a.Exists {
+				t.Fatalf("%s is not there", a.Path)
+			}
+			if len(a.StartupFiles) > 0 && !distinct[&a.StartupFiles[0]] {
+				distinct[&a.StartupFiles[0]] = true
+				files += len(a.StartupFiles)
+			}
+		}
+		return f, files, fsys.stats
+	}
+
+	f, files, stats := collect(func(i int) string { return fmt.Sprintf("/h/%d/..", i) }, nil)
+	if !f.Complete || files != perDir+1 || stats > 200 {
+		t.Errorf("one home of many names: complete %v (%v), %d files, %d stats", f.Complete, f.Skipped, files, stats)
+	}
+
+	f, files, stats = collect(func(i int) string { return fmt.Sprintf("/l/%d", i) }, func(m *hostfs.MemFS) {
+		for i := range accounts {
+			m.AddSymlink(fmt.Sprintf("/l/%d", i), "/h")
+		}
+	})
+	if f.Complete || len(f.Skipped) != 1 || !strings.Contains(f.Skipped[0], "more than 500 startup files") || files != limit || stats > 10*accounts {
+		t.Errorf("links to one home: complete %v (%v), %d files, %d stats", f.Complete, f.Skipped, files, stats)
+	}
+
+	// As many as allowed are not too many.
+	f, files, _ = collect(func(i int) string { return fmt.Sprintf("/e/%d", i) }, func(m *hostfs.MemFS) {
+		for i := range accounts {
+			m.AddDir(fmt.Sprintf("/e/%d", i), 0o755, 0, 0)
+		}
+		for i := range limit {
+			m.AddFile(fmt.Sprintf("/e/%d/.profile", i), "", 0o644, 0, 0)
+		}
+	})
+	if !f.Complete || files != limit {
+		t.Errorf("as many startup files as allowed: complete %v (%v), %d files", f.Complete, f.Skipped, files)
+	}
+
+	// Startup files that cannot be looked at count too, and what is said about them ends.
+	f, _, _ = collect(func(i int) string { return fmt.Sprintf("/b/%d", i) }, func(m *hostfs.MemFS) {
+		for i := range accounts {
+			dir := fmt.Sprintf("/b/%d", i)
+			m.AddDir(dir, 0o755, 0, 0).AddSymlink(dir+"/.bashrc", dir+"/.bashrc")
+		}
+	})
+	if f.Complete || len(f.Skipped) != maxHomeProblems+1 || !strings.HasPrefix(f.Skipped[maxHomeProblems], "more of the homes") {
+		t.Errorf("links to themselves: complete %v, %d problems", f.Complete, len(f.Skipped))
 	}
 }

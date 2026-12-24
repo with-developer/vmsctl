@@ -391,3 +391,24 @@ func TestWalkBindMountOnce(t *testing.T) {
 		t.Errorf("visited %s", got)
 	}
 }
+
+// A directory is listed up to the limit, on every kind of host.
+func TestReadDirN(t *testing.T) {
+	mem := NewMemFS()
+	var entries []ImageEntry
+	for _, name := range []string{"/d/a", "/d/b", "/d/c"} {
+		mem.AddFile(name, "", 0o644, 0, 0)
+		entries = append(entries, file(name, "", 0o644))
+	}
+	for kind, fsys := range map[string]FS{"memory": mem, "image": build(t, entries...)} {
+		for n, want := range map[int]int{0: 0, 2: 2, 3: 3, 4: 3} {
+			es, truncated, err := ReadDirN(fsys, "/d", n)
+			if err != nil || len(es) != want || truncated != (n < 3) {
+				t.Errorf("%s, at most %d: %d entries, truncated %v, %v", kind, n, len(es), truncated, err)
+			}
+		}
+		if _, _, err := ReadDirN(fsys, "/gone", 1); err == nil {
+			t.Errorf("%s: a missing directory was listed", kind)
+		}
+	}
+}

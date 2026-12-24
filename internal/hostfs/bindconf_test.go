@@ -517,3 +517,15 @@ func TestBindProblemsHoldNoText(t *testing.T) {
 		}
 	}
 }
+
+func TestWideNetwork(t *testing.T) {
+	for network, want := range map[string]bool{
+		"0/0": true, "0.0.0.0/0": true, "0.0.0.0/00": true, "10.0.0.0/0": true, "::/0": true, "0.0.0.0/1": true, "128.0.0.0/1": true,
+		"2000::/3": true, "10.0.0.0/8": false, "0.0.0.0/4": false, "fc00::/7": false, "0.0.0.0": false, "::": false, "10/0": false,
+		"example.org/0": false, "": false, "/0": false, "0.0.0.0/x": false,
+	} {
+		if got := WideNetwork(network); got != want {
+			t.Errorf("WideNetwork(%q) = %v, want %v", network, got, want)
+		}
+	}
+}

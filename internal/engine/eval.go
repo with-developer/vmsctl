@@ -546,8 +546,8 @@ func (e *evalEnv) pathEvidence(paths []evidencePath, act cel.Activation) []Evide
 		path := p.path
 		if p.param != "" {
 			key, ok := paramString(act, p.param)
-			if !ok {
-				continue
+			if !ok || key == "" {
+				continue // a parameter that the profile does not set names nothing
 			}
 			path = strings.Replace(path, "["+p.param+"]", "["+strconv.Quote(key)+"]", 1)
 		}

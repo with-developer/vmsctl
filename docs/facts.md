@@ -214,7 +214,7 @@ Homes are the `homes` facts: the home directory of every account in
 | `homes.accounts[].exists` | bool | Exists is false when nothing is at Path (or Path is empty). |
 | `homes.accounts[].owner_uid` | int | Owner and Mode describe Path (following a symbolic link) when it exists. |
 | `homes.accounts[].mode` | string | octal, e.g. "0750" |
-| `homes.accounts[].startup_files` | list of object | StartupFiles are the shell startup files present in the directory. |
+| `homes.accounts[].startup_files` | list of object | StartupFiles are the shell startup files present in the directory, those that the stock ones read in turn (.bash_aliases on Debian and Ubuntu, .bashrc.d/* on RHEL 9 and later), and the directory .bashrc.d itself. |
 | `homes.accounts[].startup_files[].path` | string |  |
 | `homes.accounts[].startup_files[].uid` | int |  |
 | `homes.accounts[].startup_files[].mode` | string |  |
@@ -475,7 +475,10 @@ Shadow are the `shadow` facts: the non-secret part of /etc/shadow.
 | `shadow.entries[].name` | string |  |
 | `shadow.entries[].state` | string | State is "set", "locked" or "empty" (no password). |
 | `shadow.entries[].algorithm` | string | Algorithm is the hash algorithm (yescrypt, sha512, sha256, bcrypt, md5, des, ...), or "" without a hash. |
+| `shadow.entries[].empty_in_passwd` | bool | EmptyInPasswd is true when the password field of the account in /etc/passwd is empty: the account then has no password, whatever State is. An account that is only in /etc/passwd is listed for it too. |
+| `shadow.entries[].set_in_passwd` | bool | SetInPasswd is true when the password field of the account in /etc/passwd has a hash that no lock marker precedes: that password logs in, whatever State is. |
 | `shadow.entries[].last_change` | int | Aging fields in days; -1 when empty. |
+| `shadow.entries[].last_change_in_future` | bool | LastChangeInFuture is true when LastChange is after today (UTC, on the clock of the machine that scans): the password does not age until then. |
 | `shadow.entries[].min_days` | int |  |
 | `shadow.entries[].max_days` | int |  |
 | `shadow.entries[].warn_days` | int |  |

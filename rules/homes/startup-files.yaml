@@ -1,15 +1,17 @@
 id: homes.startup-files
-version: 1
+version: 2
 title: Users' startup files belong to them and others cannot change them
 title_ko: 사용자 시작 파일은 본인·root 소유, 다른 사용자 쓰기 금지
 severity: high
 description: >-
   Lists accounts whose shell startup files (.profile, .bashrc, .bash_profile, ...) are owned by
   someone other than the account or root, are writable by group or others, or are symbolic
-  links to missing files.
+  links to missing files. The files that the .bashrc of a distribution reads count too: .bash_aliases
+  (Debian, Ubuntu), and .bashrc.d with the files in it (RHEL 9 and later).
 description_ko: >-
   셸 시작 파일(.profile, .bashrc, .bash_profile 등)을 그 계정이나 root가 아닌 다른 사람이 소유하고 있거나, 그룹이나 다른 사용자가 쓸 수
-  있거나, 없는 파일을 가리키는 심볼릭 링크인 계정을 나열합니다.
+  있거나, 없는 파일을 가리키는 심볼릭 링크인 계정을 나열합니다. 배포판의 기본 .bashrc가 읽는 .bash_aliases(Debian, Ubuntu)와
+  .bashrc.d 디렉터리와 그 안의 파일(RHEL 9 이후)도 함께 확인합니다.
 rationale: A startup file runs whenever its user logs in; whoever can change it runs commands as that user.
 rationale_ko: >-
   시작 파일은 그 사용자가 로그인할 때마다 실행되므로, 이 파일을 바꿀 수 있는 사람은 그 사용자의 권한으로 명령을 실행할 수 있습니다.
@@ -39,6 +41,14 @@ tests:
   - name: owned by another user
     facts:
       homes: {accounts: [{user: alice, uid: 1000, startup_files: [{path: /home/alice/.profile, uid: 1001, mode: "0644"}]}]}
+    want: FAIL
+  - name: another user owns the directory whose files .bashrc reads
+    facts:
+      homes: {accounts: [{user: alice, uid: 1000, startup_files: [{path: /home/alice/.bashrc, uid: 1000, mode: "0644"}, {path: /home/alice/.bashrc.d, uid: 1001, mode: "0755"}]}]}
+    want: FAIL
+  - name: anyone can add a file to that directory
+    facts:
+      homes: {accounts: [{user: alice, uid: 1000, startup_files: [{path: /home/alice/.bashrc.d, uid: 1000, mode: "1777"}]}]}
     want: FAIL
   - name: link to a missing file
     facts:
