@@ -20,11 +20,11 @@ assessment, and this profile for what it checks, with the evidence behind each r
 | Area | Controls |
 |---|---|
 | Boot and kernel | `UBTU-22-211015` (Ctrl-Alt-Delete masked), `UBTU-22-213010` (kernel log), `UBTU-22-213020` (ASLR), `UBTU-22-253010` (SYN cookies) |
-| Packages | installed: `215010` (libpam-pwquality), `215015` (chrony), `251010` (ufw), `255010` (openssh-server), `431010` (apparmor), `653010` (auditd); not installed: `215020` (systemd-timesyncd), `215025` (ntp), `215030` (rsh-server), `215035` (telnetd), `215040` (nfs-kernel-server) |
+| Packages | installed: `215010` (libpam-pwquality), `215015` (chrony), `251010` (ufw), `255010` (openssh-server), `431010` (apparmor), `653010` (auditd); not installed: `215020` (systemd-timesyncd), `215025` (ntp), `215030` (rsh-server), `215035` (telnetd, telnetd-ssl, inetutils-telnetd), `215040` (nfs-kernel-server) |
 | Firewall | `251015` (ufw turned on), `251020` (the ufw service starts at boot) |
 | SSH | `255015` (the service starts at boot), `255025` (no empty passwords, no user environment), `255030`, `255035` (a dead connection is closed: after one unanswered check, within 10 minutes), `255040` (no X11 forwarding) |
 | Audit rules | the commands: `654010`, `654015`, `654020`, `654025`, `654030`, `654035`, `654040` (apparmor_parser, chacl, chage, chcon, chfn, chsh, crontab), `654050`, `654065`, `654070`, `654075`, `654080`, `654085`, `654090`, `654095`, `654100`, `654105`, `654110`, `654115`, `654120`, `654125` (gpasswd, mount, newgrp, pam_timestamp_check, passwd, setfacl, ssh-agent, ssh-keysign, su, sudo, sudoedit, umount, unix_update, usermod); the programs watched with `-w`: `654045` (fdisk), `654055` (kmod), `654060` (modprobe); the files: `654130`, `654135`, `654140`, `654145`, `654150` (group, gshadow, opasswd, passwd, shadow), `654190`, `654195`, `654200`, `654205`, `654210`, `654215` (the journal, btmp, wtmp, utmp, faillog, lastlog), `654220`, `654225` (sudoers, sudoers.d), `654235` (sudo.log) |
-| Accounts and passwords | `411010` (root locked), `411015` (unique UIDs), `411025` (minimum age 1 day), `411030` (maximum age 60 days), `412030` (idle shell timeout 15 minutes), `412035` (`UMASK 077`), `611010`, `611015`, `611020`, `611025` (an upper-case letter, a lower-case letter, a digit, a special character), `611030` (dictionary check), `611035` (15 characters), `611040` (8 characters changed), `611055` (pam_unix: SHA-512, 100,000 rounds), `611065` (no empty passwords), `611070` (login.defs: SHA-512) |
+| Accounts and passwords | `411010` (root locked), `411015` (unique UIDs), `411025` (minimum age 1 day), `411030` (maximum age 60 days), `412030` (idle shell timeout 15 minutes), `412035` (`UMASK 077`), `611010`, `611015`, `611020`, `611025` (an upper-case letter, a lower-case letter, a digit, a special character), `611030` (dictionary check), `611035` (15 characters), `611040` (8 characters changed), `611055` (pam_unix: SHA-512, 100,000 rounds), `611065` (no empty passwords, in /etc/shadow or /etc/passwd), `611070` (login.defs: SHA-512) |
 
 (Control IDs are `UBTU-22-` followed by the number.)
 
@@ -55,7 +55,8 @@ connection: a host that sets only one of them fails both controls. The password 
 libpwquality uses (an argument on the PAM line counts, as the STIG's `grep` of pwquality.conf does not), and also fail when pam_pwquality is
 not in the password stack or only warns. `UBTU-22-611035` uses `accounts.password-min-length`, which subtracts positive
 `dcredit` and `ucredit` credits from `minlen`, so a host that sets `minlen = 15` together with a positive credit can fail where the STIG would
-pass it; and `accounts.password-max-age` also fails a value of 0 or less. `UBTU-22-611055` reads the pam_unix line that the passwd stack
+pass it; and `accounts.password-max-age` also fails a value of 0 or less. `UBTU-22-611065` also fails for an empty password field in
+/etc/passwd, with which `su` asks for no password whatever /etc/shadow has (the STIG looks at /etc/shadow only). `UBTU-22-611055` reads the pam_unix line that the passwd stack
 actually runs, in /etc/pam.d/common-password: `sha512` must be its last hashing option (a later `yescrypt` on the same line wins in pam_unix,
 though the STIG's `grep` would still see `sha512`), and `rounds=` must be on it, 100000 or more: like the STIG's check, it reads the line, so
 rounds that pam_unix would take from `SHA_CRYPT_MAX_ROUNDS` in login.defs do not count. Two pam_unix lines in the stack that both run with

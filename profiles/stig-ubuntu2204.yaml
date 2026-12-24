@@ -7,7 +7,7 @@
 # calls, file ownership of system commands, smart cards, FIPS, a boot loader password, ...) is not checked yet, so this profile says nothing about it:
 # it is not a complete STIG assessment. See docs/stig.md.
 id: stig-ubuntu2204
-revision: 5
+revision: 6
 os: [ubuntu-22.04]
 standard_controls: 188
 title: Canonical Ubuntu 22.04 LTS STIG (V2R8), the controls vmsctl checks
@@ -80,7 +80,8 @@ controls:
     area: services
     checks: [packages.absent]
     params:
-      packages.absent: {package: telnetd}
+      # The packages of Ubuntu 22.04 that provide telnet-server, which the STIG's own "dpkg -l | grep telnetd" finds too.
+      packages.absent: {package: telnetd, package_2: telnetd-ssl, package_3: inetutils-telnetd}
   - id: UBTU-22-215040
     title: The NFS server is not installed
     title_ko: NFS 서버가 설치되어 있지 않음

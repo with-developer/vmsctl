@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/with-developer/vmsctl/internal/engine"
 	"github.com/with-developer/vmsctl/internal/hostfs"
@@ -79,7 +80,7 @@ var noLoginShells = map[string]bool{
 type accountsCollector struct{}
 
 func (accountsCollector) Name() string          { return "accounts" }
-func (accountsCollector) Version() int          { return 1 }
+func (accountsCollector) Version() int          { return 2 }
 func (accountsCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (accountsCollector) Type() reflect.Type    { return reflect.TypeFor[Accounts]() }
 
@@ -163,7 +164,8 @@ func sharedUIDs(users []User) []SharedUID {
 
 // passwdField classifies the password field of /etc/passwd. A hash behind
 // a lock marker ("!$6$...") is still a hash anyone can read; short markers
-// such as "*", "!!", "NP" or "LK" are not hashes.
+// such as "*", "!!", "NP" or "LK" are not hashes, nor is a note behind a lock
+// marker ("!DISABLED-20261225").
 func passwdField(s string) string {
 	switch s {
 	case "x":
@@ -172,7 +174,7 @@ func passwdField(s string) string {
 		return "empty"
 	}
 	rest := strings.TrimLeft(s, "!*")
-	if strings.HasPrefix(rest, "$") && len(rest) > 3 || len(rest) >= 13 {
+	if marked := rest != s; (strings.HasPrefix(rest, "$") && len(rest) > 3 || len(rest) >= 13) && (!marked || hostfs.MayHoldHash(rest)) {
 		return "hash"
 	}
 	return "locked"
@@ -228,24 +230,36 @@ type ShadowEntry struct {
 	// Algorithm is the hash algorithm (yescrypt, sha512, sha256, bcrypt,
 	// md5, des, ...), or "" without a hash.
 	Algorithm string `json:"algorithm"`
+	// EmptyInPasswd is true when the password field of the account in
+	// /etc/passwd is empty: the account then has no password, whatever State
+	// is. An account that is only in /etc/passwd is listed for it too.
+	EmptyInPasswd bool `json:"empty_in_passwd"`
+	// SetInPasswd is true when the password field of the account in /etc/passwd
+	// has a hash that no lock marker precedes: that password logs in, whatever
+	// State is.
+	SetInPasswd bool `json:"set_in_passwd"`
 	// Aging fields in days; -1 when empty.
-	LastChange   int64  `json:"last_change"`
-	MinDays      int64  `json:"min_days"`
-	MaxDays      int64  `json:"max_days"`
-	WarnDays     int64  `json:"warn_days"`
-	InactiveDays int64  `json:"inactive_days"`
-	Expire       int64  `json:"expire"`
-	Source       string `json:"source"`
+	LastChange int64 `json:"last_change"`
+	// LastChangeInFuture is true when LastChange is after today (UTC, on the
+	// clock of the machine that scans): the password does not age until then.
+	LastChangeInFuture bool   `json:"last_change_in_future"`
+	MinDays            int64  `json:"min_days"`
+	MaxDays            int64  `json:"max_days"`
+	WarnDays           int64  `json:"warn_days"`
+	InactiveDays       int64  `json:"inactive_days"`
+	Expire             int64  `json:"expire"`
+	Source             string `json:"source"`
 }
 
-type shadowCollector struct{}
+// shadowCollector reads /etc/shadow; now is the clock, time.Now when nil.
+type shadowCollector struct{ now func() time.Time }
 
 func (shadowCollector) Name() string          { return "shadow" }
-func (shadowCollector) Version() int          { return 1 }
+func (shadowCollector) Version() int          { return 2 }
 func (shadowCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (shadowCollector) Type() reflect.Type    { return reflect.TypeFor[Shadow]() }
 
-func (shadowCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Facts, error) {
+func (c shadowCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Facts, error) {
 	entries, err := hostfs.ReadShadow(h.FS)
 	if errors.Is(err, fs.ErrNotExist) {
 		return engine.Facts{Value: &Shadow{Entries: []ShadowEntry{}}, Complete: true}, nil
@@ -256,14 +270,69 @@ func (shadowCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Facts,
 		}
 		return engine.Facts{}, err
 	}
+	unshadowed, err := unshadowedAccounts(h.FS)
+	if err != nil {
+		return engine.Facts{}, err
+	}
+	if c.now == nil {
+		c.now = time.Now
+	}
+	today := c.now().Unix() / (24 * 60 * 60)
 	s := &Shadow{Present: true, Entries: make([]ShadowEntry, 0, len(entries))}
+	inShadow := map[string]bool{}
 	for _, e := range entries {
+		inShadow[e.Name] = true
 		s.Entries = append(s.Entries, ShadowEntry{
 			Name: e.Name, State: e.State, Algorithm: e.Algorithm,
-			LastChange: e.LastChange, MinDays: e.MinDays, MaxDays: e.MaxDays, WarnDays: e.WarnDays,
+			EmptyInPasswd: unshadowed[e.Name].field == "empty", SetInPasswd: unshadowed[e.Name].field == "hash",
+			LastChange: e.LastChange, LastChangeInFuture: e.LastChange > today,
+			MinDays: e.MinDays, MaxDays: e.MaxDays, WarnDays: e.WarnDays,
 			InactiveDays: e.InactiveDays, Expire: e.Expire,
 			Source: fmt.Sprintf("/etc/shadow:%d", e.Line),
 		})
 	}
+	for _, name := range slices.Sorted(maps.Keys(unshadowed)) {
+		if !inShadow[name] && unshadowed[name].field == "empty" {
+			s.Entries = append(s.Entries, ShadowEntry{
+				Name: name, State: "empty", EmptyInPasswd: true,
+				LastChange: -1, MinDays: -1, MaxDays: -1, WarnDays: -1, InactiveDays: -1, Expire: -1,
+				Source: unshadowed[name].source,
+			})
+		}
+	}
 	return engine.Facts{Value: s, Complete: true}, nil
+}
+
+// unshadowed is what the password field of an account in /etc/passwd says when it
+// decides whether a password logs in: "empty", or "hash" for one without a lock marker.
+type unshadowed struct{ field, source string }
+
+// unshadowedAccounts returns the accounts whose password is not in /etc/shadow.
+// pam_unix and su look there only when the field in /etc/passwd is "x", so
+// what these accounts have there does not count. The first line of a name
+// counts, as in glibc. Lines that glibc does not read as an account (fewer than
+// three fields) do not, nor do the "+" and "-" lines of NIS.
+func unshadowedAccounts(fsys hostfs.FS) (map[string]unshadowed, error) {
+	found := map[string]unshadowed{}
+	seen := map[string]bool{}
+	var ignored []string
+	err := eachRecord(fsys, "/etc/passwd", 7, func(f []string, src string) error {
+		name := f[0]
+		if seen[name] || strings.HasPrefix(name, "+") || strings.HasPrefix(name, "-") {
+			return nil
+		}
+		field := passwdField(f[1])
+		if _, ok := found[name]; !ok && (field == "empty" || field == "hash" && !strings.ContainsAny(f[1][:1], "!*")) {
+			found[name] = unshadowed{field, src}
+		}
+		// glibc passes over a line without a UID and a GID: a later one can count.
+		_, err1 := strconv.ParseUint(f[2], 10, 32)
+		_, err2 := strconv.ParseUint(f[3], 10, 32)
+		seen[name] = err1 == nil && err2 == nil
+		return nil
+	}, &ignored)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	return found, nil
 }

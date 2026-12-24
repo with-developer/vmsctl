@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -91,11 +93,12 @@ func parseDays(s string) (int64, error) {
 
 // classifyHash derives the password state and hash algorithm (crypt(5)).
 func classifyHash(field string) (state, algorithm string) {
+	marked := false // a lock marker is in front of what the field holds
 	switch {
 	case field == "":
 		return "empty", ""
 	case strings.HasPrefix(field, "!") || strings.HasPrefix(field, "*"):
-		state = "locked"
+		state, marked = "locked", true
 		field = strings.TrimLeft(field, "!*")
 	default:
 		state = "set"
@@ -117,15 +120,34 @@ func classifyHash(field string) (state, algorithm string) {
 		algorithm = "bcrypt"
 	case strings.HasPrefix(field, "$1$"):
 		algorithm = "md5"
-	case len(field) == 13 && !strings.HasPrefix(field, "$"):
+	case len(field) == 13 && hashRun.MatchString(field):
 		algorithm = "des"
 	default:
 		algorithm = "unknown"
 	}
-	if algorithm == "unknown" && len(field) < 13 {
-		// Not a hash any crypt(3) produces, e.g. "x", "NP", or the "locked"
-		// of "!locked" in container images: no usable password, no hash.
+	if algorithm == "unknown" && (len(field) < 13 || marked && !MayHoldHash(field)) {
+		// Not a hash any crypt(3) produces, e.g. "x", "NP", the "locked" of
+		// "!locked" in container images, or a note behind the lock marker
+		// ("!DISABLED-20261225"): no usable password, no hash.
 		state, algorithm = "locked", ""
 	}
 	return state, algorithm
+}
+
+var (
+	hashRun = regexp.MustCompile(`[./0-9A-Za-z]{13,}`)
+	// plainWords are words and numbers, as a note has them: letters of one case
+	// (the first may be a capital), then digits. The characters of a hash are
+	// mixed at random.
+	plainWords = regexp.MustCompile(`^(?:[A-Z]?[a-z]+|[A-Z]+)?[0-9]*(?:[./](?:[A-Z]?[a-z]+|[A-Z]+)?[0-9]*)*$`)
+)
+
+// MayHoldHash reports whether a password hash may be in s, the text behind the
+// lock marker of a password field: a "$" (crypt(5) writes all but the oldest
+// hashes with it), or a run of the characters of a hash that is as long as one
+// of DES (13), or longer and not plain words.
+func MayHoldHash(s string) bool {
+	return strings.Contains(s, "$") || slices.ContainsFunc(hashRun.FindAllString(s, -1), func(run string) bool {
+		return len(run) == 13 || !plainWords.MatchString(run)
+	})
 }

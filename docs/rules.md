@@ -67,17 +67,17 @@ Checks that the login and (when an SSH server is present) sshd PAM stacks lock a
 
 No account has an empty password (비밀번호가 비어 있는 계정이 없음) — severity high, lists what violates it.
 
-Lists the accounts whose password field in /etc/shadow is empty, which means no password is needed to use them wherever PAM accepts it (the nullok option of pam_unix, which some default configurations still carry). Locked accounts ("!" or "*") are not listed. Without /etc/shadow there is nothing to check, so the check cannot pass.
+Lists the accounts whose password field in /etc/shadow is empty, which means no password is needed to use them wherever PAM accepts it (the nullok option of pam_unix, which some default configurations still carry). Locked accounts ("!" or "*") are not listed. An account whose field in /etc/passwd is empty, in place of "x", is listed whatever /etc/shadow says, because /etc/shadow is then not looked at. Without /etc/shadow there is nothing to check, so the check cannot pass.
 
 **Why.** An account without a password lets anyone who can reach a login prompt, a console or su use it.
 
-**Fix.** Set a password for each listed account (`passwd user`), or lock it (`passwd -l user`). Remove `nullok` from the pam_unix lines in the PAM configuration so an empty password is refused.
+**Fix.** Set a password for each listed account (`passwd user`), or lock it (`passwd -l user`). When the empty field is in /etc/passwd, run `pwconv` first, so that the password is kept in /etc/shadow. Remove `nullok` from the pam_unix lines in the PAM configuration so an empty password is refused.
 
 #### `accounts.passwd-no-hashes`
 
 No password hashes or empty passwords in /etc/passwd (/etc/passwd에 비밀번호 해시나 빈 비밀번호 없음) — severity high, lists what violates it.
 
-Lists accounts whose /etc/passwd password field holds a hash or is empty instead of pointing to /etc/shadow ("x").
+Lists accounts whose /etc/passwd password field holds a hash or is empty instead of pointing to /etc/shadow ("x"). A note behind a lock marker ("!DISABLED-20261225") is no hash.
 
 **Why.** /etc/passwd is readable by every user, so a hash there can be cracked offline, and an empty field means no password at all.
 
@@ -97,7 +97,7 @@ Checks that new passwords get a SHA-2, yescrypt or bcrypt hash: the hashing opti
 
 Stored passwords use a strong hash (저장된 비밀번호가 강한 해시를 씀) — severity medium, lists what violates it.
 
-Lists accounts whose /etc/shadow hash uses DES, MD5 or an unrecognized scheme. Without /etc/shadow there is nothing to check, so the check cannot pass.
+Lists accounts whose /etc/shadow hash uses DES, MD5 or an unrecognized scheme. The hash of a locked account ("!" in front of it) counts; a note in its place ("!DISABLED-20261225") is no hash. Without /etc/shadow there is nothing to check, so the check cannot pass.
 
 **Why.** Changing ENCRYPT_METHOD only affects new passwords; old weak hashes stay crackable.
 
@@ -121,11 +121,11 @@ Checks PASS_MAX_DAYS in /etc/login.defs, the maximum password age given to new a
 
 Existing accounts have expiring passwords (기존 계정의 비밀번호가 만료됨) — severity medium, lists what violates it.
 
-Lists accounts with a password whose own maximum age in /etc/shadow is empty, 0 or more than `max_days`. The login.defs value only applies to accounts created after it was set, so an existing account (root keeps 99999 on many systems) can still never expire.
+Lists accounts with a password whose own maximum age in /etc/shadow is empty, 0 or more than `max_days`. The login.defs value only applies to accounts created after it was set, so an existing account (root keeps 99999 on many systems) can still never expire. The age counts from the date of the last change, so accounts where that date is in the future (the password does not age until then) or empty are listed too. An empty date turns aging off (shadow(5)), but what a login does depends on the version of PAM: on RHEL 9 and later, Debian 13 and Ubuntu 26.04 the password never expires, and on older ones, such as RHEL 8, Debian 12 and Ubuntu 24.04, the next login asks for a new password. A date of 0 means that the password has to be changed at the next login, which is fine.
 
 **Why.** A password that never changes stays useful to whoever obtained it.
 
-**Fix.** Run `chage -M 90 account` for each listed account, and set `PASS_MAX_DAYS 90` in /etc/login.defs for new ones.
+**Fix.** Run `chage -M 90 account` for each listed account, and set `PASS_MAX_DAYS 90` in /etc/login.defs for new ones. Where the date of the last change is empty or in the future, have the user change the password (`chage -d 0 account` forces it at the next login).
 
 **Parameters.**
 
@@ -449,7 +449,7 @@ Lists accounts with a login shell whose home directory is owned by another accou
 
 Users' startup files belong to them and others cannot change them (사용자 시작 파일은 본인·root 소유, 다른 사용자 쓰기 금지) — severity high, lists what violates it.
 
-Lists accounts whose shell startup files (.profile, .bashrc, .bash_profile, ...) are owned by someone other than the account or root, are writable by group or others, or are symbolic links to missing files.
+Lists accounts whose shell startup files (.profile, .bashrc, .bash_profile, ...) are owned by someone other than the account or root, are writable by group or others, or are symbolic links to missing files. The files that the .bashrc of a distribution reads count too: .bash_aliases (Debian, Ubuntu), and .bashrc.d with the files in it (RHEL 9 and later).
 
 **Why.** A startup file runs whenever its user logs in; whoever can change it runs commands as that user.
 
@@ -927,7 +927,7 @@ Checks that the login and (when an SSH server is present) sshd PAM stacks lock a
 
 No password hashes or empty passwords in /etc/passwd (/etc/passwd에 비밀번호 해시나 빈 비밀번호 없음) — severity high, lists what violates it.
 
-Lists accounts whose /etc/passwd password field holds a hash or is empty instead of pointing to /etc/shadow ("x").
+Lists accounts whose /etc/passwd password field holds a hash or is empty instead of pointing to /etc/shadow ("x"). A note behind a lock marker ("!DISABLED-20261225") is no hash.
 
 **Why.** /etc/passwd is readable by every user, so a hash there can be cracked offline, and an empty field means no password at all.
 
@@ -957,7 +957,7 @@ Checks that new passwords get a SHA-2, yescrypt or bcrypt hash: the hashing opti
 
 Stored passwords use a strong hash (저장된 비밀번호가 강한 해시를 씀) — severity medium, lists what violates it.
 
-Lists accounts whose /etc/shadow hash uses DES, MD5 or an unrecognized scheme. Without /etc/shadow there is nothing to check, so the check cannot pass.
+Lists accounts whose /etc/shadow hash uses DES, MD5 or an unrecognized scheme. The hash of a locked account ("!" in front of it) counts; a note in its place ("!DISABLED-20261225") is no hash. Without /etc/shadow there is nothing to check, so the check cannot pass.
 
 **Why.** Changing ENCRYPT_METHOD only affects new passwords; old weak hashes stay crackable.
 
@@ -995,11 +995,11 @@ Checks PASS_MAX_DAYS in /etc/login.defs, the maximum password age given to new a
 
 Existing accounts have expiring passwords (기존 계정의 비밀번호가 만료됨) — severity medium, lists what violates it.
 
-Lists accounts with a password whose own maximum age in /etc/shadow is empty, 0 or more than `max_days`. The login.defs value only applies to accounts created after it was set, so an existing account (root keeps 99999 on many systems) can still never expire.
+Lists accounts with a password whose own maximum age in /etc/shadow is empty, 0 or more than `max_days`. The login.defs value only applies to accounts created after it was set, so an existing account (root keeps 99999 on many systems) can still never expire. The age counts from the date of the last change, so accounts where that date is in the future (the password does not age until then) or empty are listed too. An empty date turns aging off (shadow(5)), but what a login does depends on the version of PAM: on RHEL 9 and later, Debian 13 and Ubuntu 26.04 the password never expires, and on older ones, such as RHEL 8, Debian 12 and Ubuntu 24.04, the next login asks for a new password. A date of 0 means that the password has to be changed at the next login, which is fine.
 
 **Why.** A password that never changes stays useful to whoever obtained it.
 
-**Fix.** Run `chage -M 90 account` for each listed account, and set `PASS_MAX_DAYS 90` in /etc/login.defs for new ones.
+**Fix.** Run `chage -M 90 account` for each listed account, and set `PASS_MAX_DAYS 90` in /etc/login.defs for new ones. Where the date of the last change is empty or in the future, have the user change the password (`chage -d 0 account` forces it at the next login).
 
 **Parameters.**
 
@@ -1495,7 +1495,7 @@ Lists accounts with a login shell whose home directory is owned by another accou
 
 Users' startup files belong to them and others cannot change them (사용자 시작 파일은 본인·root 소유, 다른 사용자 쓰기 금지) — severity high, lists what violates it.
 
-Lists accounts whose shell startup files (.profile, .bashrc, .bash_profile, ...) are owned by someone other than the account or root, are writable by group or others, or are symbolic links to missing files.
+Lists accounts whose shell startup files (.profile, .bashrc, .bash_profile, ...) are owned by someone other than the account or root, are writable by group or others, or are symbolic links to missing files. The files that the .bashrc of a distribution reads count too: .bash_aliases (Debian, Ubuntu), and .bashrc.d with the files in it (RHEL 9 and later).
 
 **Why.** A startup file runs whenever its user logs in; whoever can change it runs commands as that user.
 
@@ -1645,11 +1645,11 @@ Lists the ways the tftp, talk and ntalk services are started: enabled units, uni
 
 Postfix does not relay for everyone (Postfix가 아무에게나 메일을 중계하지 않음) — severity high, lists what violates it.
 
-Reads /etc/postfix/main.cf for the two ways to make Postfix an open relay: mynetworks with an entry that matches every address (a prefix length of 0), and a relay list (smtpd_relay_restrictions) that reaches a bare permit, or its end (which permits), without a reject_unauth_destination, defer_unauth_destination or bare reject or defer first, unless the recipient list refuses. The defaults of Postfix 2.10 and later are safe, so only what main.cf sets can fail this check. Not followed: lookup tables (hash: and cidr: entries), policy services and mynetworks_style. A master.cf option that overrides one of these parameters makes the result ERROR, since it cannot be judged from main.cf. Applies when Postfix is started and has a main.cf; another mail server is services.review-mail-relay-other.
+Reads /etc/postfix/main.cf for the ways to make Postfix an open relay: mynetworks with an entry that matches every address or a large part of them (a prefix length of 0 to 3, or a static: table); relay_domains with a static: table, which has every domain; and a relay list (smtpd_relay_restrictions) that reaches a bare permit, or its end (which permits), without a reject_unauth_destination, defer_unauth_destination or bare reject or defer first, unless the recipient list refuses. The files that mynetworks and relay_domains name, and the cidr: tables of mynetworks, are read; tables with exact keys (hash:, lmdb:, ...) cannot match everything. A file that cannot be read, or another kind of table there (regexp:, mysql:, ...), makes the result ERROR, and so does a conditional macro (${name?value}) or a restriction class (smtpd_restriction_classes) in the lists. The defaults of Postfix 2.10 and later are safe, so only what main.cf sets can fail this check. Not followed: the tables and policy services of the restriction lists (check_client_access, ...), and mynetworks_style. A master.cf option that overrides one of these parameters, or one that their values refer to, makes the result ERROR, since it cannot be judged from main.cf. Applies when Postfix is started and has a main.cf; another mail server is services.review-mail-relay-other.
 
 **Why.** An open relay sends spam for anyone and gets the server blocked.
 
-**Fix.** Set `mynetworks` to your own networks and end the relay restrictions with `defer_unauth_destination` (or `reject_unauth_destination`), with no bare `permit` before it, and do not let a list end without it.
+**Fix.** Set `mynetworks` to your own networks and `relay_domains` to the domains you relay mail for, and end the relay restrictions with `defer_unauth_destination` (or `reject_unauth_destination`), with no bare `permit` before it, and do not let a list end without it.
 
 #### `services.postfix-no-vrfy`
 
@@ -1911,7 +1911,7 @@ Applies when the host starts an SSH server other than OpenSSH (dropbear, tinyssh
 
 **Fix.** Turn the server off if nobody needs it, or give it the settings that the control asks for. dropbear takes them as options, in /etc/default/dropbear on Debian and Ubuntu: `-w` refuses root logins, `-s` refuses passwords, `-T` limits the attempts and `-I` closes idle connections. tinysshd has no password logins, but lets root log in with a key.
 
-## stig-ubuntu2204 (revision 5)
+## stig-ubuntu2204 (revision 6)
 
 Canonical Ubuntu 22.04 LTS STIG (V2R8), the controls vmsctl checks
 
@@ -2015,11 +2015,11 @@ Checks that the setting of /etc/login.defs named by the parameter `setting` (suc
 
 No account has an empty password (비밀번호가 비어 있는 계정이 없음) — severity high, lists what violates it.
 
-Lists the accounts whose password field in /etc/shadow is empty, which means no password is needed to use them wherever PAM accepts it (the nullok option of pam_unix, which some default configurations still carry). Locked accounts ("!" or "*") are not listed. Without /etc/shadow there is nothing to check, so the check cannot pass.
+Lists the accounts whose password field in /etc/shadow is empty, which means no password is needed to use them wherever PAM accepts it (the nullok option of pam_unix, which some default configurations still carry). Locked accounts ("!" or "*") are not listed. An account whose field in /etc/passwd is empty, in place of "x", is listed whatever /etc/shadow says, because /etc/shadow is then not looked at. Without /etc/shadow there is nothing to check, so the check cannot pass.
 
 **Why.** An account without a password lets anyone who can reach a login prompt, a console or su use it.
 
-**Fix.** Set a password for each listed account (`passwd user`), or lock it (`passwd -l user`). Remove `nullok` from the pam_unix lines in the PAM configuration so an empty password is refused.
+**Fix.** Set a password for each listed account (`passwd user`), or lock it (`passwd -l user`). When the empty field is in /etc/passwd, run `pwconv` first, so that the password is kept in /etc/shadow. Remove `nullok` from the pam_unix lines in the PAM configuration so an empty password is refused.
 
 #### `accounts.pam-unix-hash`
 
@@ -2099,11 +2099,11 @@ Checks that pam_pwquality checks new passwords in the passwd service's PAM stack
 
 The root account has no password that can log in (root 계정에 로그인할 수 있는 비밀번호가 없음) — severity medium, lists what violates it.
 
-Checks in /etc/shadow that the root account is locked (its password field starts with "!" or is "*"), so no password logs in as root. Administrators use their own accounts and sudo. Without /etc/shadow there is nothing to check, so the check cannot pass.
+Checks in /etc/shadow that the root account is locked (its password field starts with "!" or is "*"), so no password logs in as root, and that its password field in /etc/passwd is not empty, which would let anyone in without one, and has no hash of its own, which would log in whatever /etc/shadow says. Administrators use their own accounts and sudo. Without /etc/shadow there is nothing to check, so the check cannot pass.
 
 **Why.** A root password is a shared secret for the most powerful account, which anyone can guess or leak and which says nothing about who used it.
 
-**Fix.** Lock the root password (`passwd -l root`) after an administrator has an account in the sudo group.
+**Fix.** Lock the root password (`passwd -l root`) after an administrator has an account in the sudo group. When /etc/passwd has a hash or an empty field, run `pwconv` first.
 
 #### `accounts.session-timeout-set`
 
@@ -2182,7 +2182,7 @@ Checks that ufw filters at boot: /etc/ufw/ufw.conf sets ENABLED=yes, neither it 
 
 A package that the control forbids is not installed (점검 항목이 금지하는 패키지가 설치되어 있지 않음) — severity medium, evaluates an expression.
 
-Checks that the package named by the parameter `package` is not installed (dpkg or rpm). The profile that uses this check says which package. Only a profile sets the parameter.
+Checks that the package named by the parameter `package` is not installed (dpkg or rpm), nor those of `package_2` and `package_3`, for a service that a distribution has in several packages. The profile that uses this check says which packages. Only a profile sets the parameters.
 
 **Why.** A package that is not needed adds code, and often a listening service, that has to be kept patched and can be attacked.
 
@@ -2191,6 +2191,8 @@ Checks that the package named by the parameter `package` is not installed (dpkg 
 **Parameters.**
 
 - `package` (string, default ``): The name of the package that must not be installed
+- `package_2` (string, default ``): Another package of the same service that must not be installed
+- `package_3` (string, default ``): A third package of the same service that must not be installed
 
 #### `packages.installed`
 

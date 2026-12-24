@@ -715,16 +715,16 @@ func (f *ImageFS) readDirN(name string, limit int, skip func(string) bool) ([]Fi
 		names = append(names, c)
 	}
 	sort.Strings(names)
-	out := make([]FileInfo, 0, len(names))
+	var out []FileInfo
 	for _, c := range names {
 		p := path.Join(name, c)
 		if skip != nil && skip(p) {
 			continue
 		}
+		if limit >= 0 && len(out) == limit {
+			return out, true, nil
+		}
 		out = append(out, f.info(p, n.children[c]))
 	}
-	if limit < 0 || len(out) <= limit {
-		return out, false, nil
-	}
-	return out[:limit], true, nil
+	return out, false, nil
 }

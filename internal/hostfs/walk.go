@@ -119,6 +119,27 @@ type dirLister interface {
 	readDirN(name string, n int, skip func(string) bool) (entries []FileInfo, truncated bool, err error)
 }
 
+func readDirN(fsys FS, name string, n int, skip func(string) bool) (entries []FileInfo, truncated bool, err error) {
+	if dl, ok := fsys.(dirLister); ok {
+		return dl.readDirN(name, n, skip)
+	}
+	entries, err = fsys.ReadDir(name)
+	if skip != nil {
+		entries = slices.DeleteFunc(entries, func(e FileInfo) bool { return skip(e.Path) })
+	}
+	if len(entries) > n {
+		entries, truncated = entries[:n], true
+	}
+	return entries, truncated, err
+}
+
+// ReadDirN is ReadDir for a directory that anyone may have filled: it lists at
+// most n entries, whichever they are, and reads no more than that into memory.
+// truncated reports whether the directory has others.
+func ReadDirN(fsys FS, name string, n int) (entries []FileInfo, truncated bool, err error) {
+	return readDirN(fsys, name, n, nil)
+}
+
 // WalkResult says how much a Walk saw.
 type WalkResult struct {
 	Entries int
@@ -209,19 +230,7 @@ func Walk(ctx context.Context, fsys FS, root string, opts WalkOptions, fn func(F
 			continue
 		}
 		limit := min(max(opts.MaxEntries-res.Entries-len(stack), 0), opts.MaxDirEntries)
-		var entries []FileInfo
-		var truncated bool
-		if dl, ok := fsys.(dirLister); ok {
-			entries, truncated, err = dl.readDirN(it.fi.Path, limit, opts.Skip)
-		} else {
-			entries, err = fsys.ReadDir(it.fi.Path)
-			if opts.Skip != nil {
-				entries = slices.DeleteFunc(entries, func(e FileInfo) bool { return opts.Skip(e.Path) })
-			}
-			if len(entries) > limit {
-				entries, truncated = entries[:limit], true
-			}
-		}
+		entries, truncated, err := readDirN(fsys, it.fi.Path, limit, opts.Skip)
 		switch {
 		case errors.Is(err, ErrAutomount):
 			res.NotEntered = append(res.NotEntered, it.fi.Path)
