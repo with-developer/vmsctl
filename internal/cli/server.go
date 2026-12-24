@@ -66,6 +66,9 @@ HTTP is only allowed on a loopback address, or behind a TLS proxy with --behind-
   vmsctl server run --listen :8443`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := lc.Validate(); err != nil { // before a database is made
+				return err
+			}
 			if webhookURL == "" {
 				v, err := env("WEBHOOK_URL")
 				if err != nil {
@@ -156,8 +159,8 @@ HTTP is only allowed on a loopback address, or behind a TLS proxy with --behind-
 	fl.StringVar(&webhookSecretFile, "webhook-secret-file", "", "a file with the secret the webhook body is signed with (HMAC-SHA256 in "+server.HeaderWebhookSignature+")")
 	fl.StringVar(&publicURL, "public-url", "", "the dashboard's address as people open it, such as https://vmsctl.example.org:8443: webhook events link to the host's page")
 	fl.StringVar(&webhookLang, "webhook-lang", "", "the language of the one-line text of a webhook event: en or ko (default: VMSCTL_LANG, else en)")
-	fl.DurationVar(&staleAfter, "stale-after", 7*24*time.Hour, "report a host that has not reported for this long (with --webhook-url)")
-	fl.DurationVar(&retention, "retention", 400*24*time.Hour, "delete scans older than this once a day, except the latest scan of each host (0 keeps everything)")
+	fl.Var(newLongDuration(&staleAfter, 7*24*time.Hour), "stale-after", "report a host that has not reported for this long (with --webhook-url)")
+	fl.Var(newLongDuration(&retention, 400*24*time.Hour), "retention", "delete scans older than this once a day, except the latest scan of each host (0 keeps everything)")
 	return cmd
 }
 
@@ -207,7 +210,7 @@ host by --host: it can only send results of that host, and its host ID is pinned
 	fl.StringVar(&host, "host", "", "the host name the token may speak for; an ingest token may be bound to a prefix of names, such as 'ghcr.io/acme/*' for the CI of an organization")
 	fl.BoolVar(&anyHost, "any-host", false, "a token for every host")
 	fl.StringVar(&scope, "scope", server.ScopeIngest, "ingest (send results), api (read), operator (read, and ask agents for scans) or admin (what an operator may, and make and revoke the waivers kept by the server)")
-	fl.DurationVar(&expires, "expires-in", 0, "make the token expire after this long, such as 2160h (default: never)")
+	fl.Var(newLongDuration(&expires, 0), "expires-in", "make the token expire after this long, such as 90d or 2160h (default: never)")
 	fl.StringVar(&key, "key", "", "bind the token to this public key (base64): it only accepts results signed with it")
 	_ = create.MarkFlagRequired("name")
 
@@ -465,7 +468,7 @@ func newServerPruneCommand(dbPath *string) *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().DurationVar(&olderThan, "older-than", 400*24*time.Hour, "delete scans received longer ago than this, such as 9600h")
+	cmd.Flags().Var(newLongDuration(&olderThan, 400*24*time.Hour), "older-than", "delete scans received longer ago than this, such as 400d or 9600h")
 	return cmd
 }
 

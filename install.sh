@@ -43,6 +43,12 @@ while getopts v:b:h opt; do
 		;;
 	esac
 done
+shift $((OPTIND - 1))
+if [ $# -gt 0 ]; then
+	say "unexpected argument: $1 (a version is given with -v)"
+	usage >&2
+	exit 2
+fi
 
 [ "$(uname -s)" = Linux ] || fail "vmsctl runs on Linux, not $(uname -s)"
 case $(uname -m) in

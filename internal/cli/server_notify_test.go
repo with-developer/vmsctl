@@ -3,6 +3,7 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -26,6 +27,31 @@ func TestReadSecretFile(t *testing.T) {
 	}
 	if _, err := readSecretFile(filepath.Join(dir, "missing")); err == nil {
 		t.Error("a missing file was accepted")
+	}
+}
+
+// Options that cannot work together are refused before a database is made.
+func TestServerRunRefusesBeforeItMakesADatabase(t *testing.T) {
+	for _, tt := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--listen", ":8443", "--plain-http"}, "plain HTTP is only allowed on a loopback address"},
+		{[]string{"--tls-cert", "x.crt"}, "--tls-cert and --tls-key go together"},
+		{[]string{"--tls-key", "x.key"}, "--tls-cert and --tls-key go together"},
+		{[]string{"--tls-cert", "no.crt", "--tls-key", "no.key"}, "open no.crt: no such file"},
+		{[]string{"--listen", "127.0.0.1:99999"}, "invalid port"},
+		{[]string{"--listen", "8443"}, "missing port in address (such as 127.0.0.1:8443"},
+		{[]string{"--webhook-secret-file", "x"}, "--webhook-secret-file needs --webhook-url"},
+	} {
+		dir := t.TempDir()
+		code, _, stderr := run(t.Context(), t, append([]string{"server", "run", "--db", filepath.Join(dir, "s.db")}, tt.args...)...)
+		if code != ExitError || !strings.Contains(stderr, tt.want) {
+			t.Errorf("%q: exit code %d, stderr %q, want %d and %q", tt.args, code, stderr, ExitError, tt.want)
+		}
+		if entries, err := os.ReadDir(dir); err != nil || len(entries) > 0 {
+			t.Errorf("%q: left %v behind (%v)", tt.args, entries, err)
+		}
 	}
 }
 

@@ -50,6 +50,31 @@ func SPKIPin(cert *x509.Certificate) string {
 	return "sha256/" + base64.StdEncoding.EncodeToString(sum[:])
 }
 
+// Validate refuses the options that Serve cannot serve with: some that do not go together, an address that is none, a
+// certificate that cannot be loaded. A command calls it before it makes the database.
+func (lc ListenConfig) Validate() error {
+	if lc.Addr != "" { // an empty one is any free port, as net.Listen reads it
+		_, port, err := net.SplitHostPort(lc.Addr)
+		if err == nil {
+			_, err = net.LookupPort("tcp", port)
+		}
+		if err != nil {
+			return fmt.Errorf("the address to listen on: %w (such as 127.0.0.1:8443, or :8443 for every address)", err)
+		}
+	}
+	if lc.PlainHTTP && !isLoopback(lc.Addr) && !lc.BehindProxy {
+		return errors.New("plain HTTP is only allowed on a loopback address, or behind a TLS proxy with --behind-proxy")
+	}
+	if lc.PlainHTTP || (lc.CertFile == "" && lc.KeyFile == "") {
+		return nil
+	}
+	if lc.CertFile == "" || lc.KeyFile == "" {
+		return errors.New("--tls-cert and --tls-key go together")
+	}
+	_, err := tls.LoadX509KeyPair(lc.CertFile, lc.KeyFile)
+	return err
+}
+
 func isLoopback(addr string) bool {
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
@@ -65,8 +90,8 @@ func isLoopback(addr string) bool {
 // Serve listens and serves until ctx ends. onReady is called with the address and, when
 // TLS is on, the pin of the certificate.
 func (s *Server) Serve(ctx context.Context, lc ListenConfig, onReady func(addr, pin string)) error {
-	if lc.PlainHTTP && !isLoopback(lc.Addr) && !lc.BehindProxy {
-		return errors.New("plain HTTP is only allowed on a loopback address, or behind a TLS proxy with --behind-proxy")
+	if err := lc.Validate(); err != nil {
+		return err
 	}
 	srv := &http.Server{
 		ReadHeaderTimeout: 10 * time.Second,
@@ -242,10 +267,7 @@ func (f *inflight) end(d time.Duration) int {
 }
 
 func loadOrCreateCertificate(lc ListenConfig) (tls.Certificate, error) {
-	if lc.CertFile != "" || lc.KeyFile != "" {
-		if lc.CertFile == "" || lc.KeyFile == "" {
-			return tls.Certificate{}, errors.New("--tls-cert and --tls-key go together")
-		}
+	if lc.CertFile != "" || lc.KeyFile != "" { // both: see Validate
 		return tls.LoadX509KeyPair(lc.CertFile, lc.KeyFile)
 	}
 	crt, key := lc.GeneratedDir+"/tls.crt", lc.GeneratedDir+"/tls.key"

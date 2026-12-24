@@ -127,6 +127,7 @@ func serverInputs(cmd *cobra.Command, srv reportServer, builtin *engine.Content)
 	if err != nil {
 		return nil, nil, err
 	}
+	warnTokenFile(cmd.ErrOrStderr(), srv.tokenFile)
 	reader, err := push.NewReader(push.Options{URL: srv.url, Token: token, Pin: srv.pin})
 	if err != nil {
 		return nil, nil, err

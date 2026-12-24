@@ -38,7 +38,7 @@ func TestExecute(t *testing.T) {
 		{name: "unknown command", args: []string{"nope"}, wantCode: ExitError, wantStderr: `unknown command "nope"`},
 		{name: "unknown flag", args: []string{"--nope"}, wantCode: ExitError, wantStderr: "unknown flag"},
 		{name: "unknown flag of a command", args: []string{"scan", "--profil", "kisa-2026"}, wantCode: ExitError, wantStderr: "unknown flag: --profil (see: vmsctl scan --help)"},
-		{name: "bad flag value", args: []string{"server", "token", "create", "--expires-in", "90d"}, wantCode: ExitError, wantStderr: "(see: vmsctl server token create --help)"},
+		{name: "bad flag value", args: []string{"server", "token", "create", "--expires-in", "90 days"}, wantCode: ExitError, wantStderr: "use a number of days or hours, such as 90d or 2160h (see: vmsctl server token create --help)"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

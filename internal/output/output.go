@@ -9,8 +9,10 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -118,27 +120,38 @@ func writeFile(path string, write func(io.Writer) error) error {
 	tmpPath := filepath.Join(filepath.Dir(path), ".vmsctl-report-"+hex.EncodeToString(suffix[:]))
 	tmp, err := os.OpenFile(tmpPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode) //nolint:gosec // G302/G304: beside the output path the user gave
 	if err != nil {
-		return err
+		return fmt.Errorf("%s: cannot make a file in %s: %w", path, filepath.Dir(path), cause(err))
 	}
 	if _, err := tmp.Write(buf.Bytes()); err != nil {
 		_ = tmp.Close()
 		_ = os.Remove(tmpPath)
-		return err
+		return fmt.Errorf("%s: %w", path, cause(err))
 	}
 	if err := tmp.Sync(); err != nil {
 		_ = tmp.Close()
 		_ = os.Remove(tmpPath)
-		return err
+		return fmt.Errorf("%s: %w", path, cause(err))
 	}
 	if err := tmp.Close(); err != nil {
 		_ = os.Remove(tmpPath)
-		return err
+		return fmt.Errorf("%s: %w", path, cause(err))
 	}
 	if err := os.Rename(tmpPath, path); err != nil {
 		_ = os.Remove(tmpPath)
-		return err
+		return fmt.Errorf("%s: %w", path, cause(err))
 	}
 	return nil
+}
+
+// cause is the reason in an error about a file, without the name: that of the temporary file means nothing to the user.
+func cause(err error) error {
+	if pe := (*fs.PathError)(nil); errors.As(err, &pe) {
+		return pe.Err
+	}
+	if le := (*os.LinkError)(nil); errors.As(err, &le) {
+		return le.Err
+	}
+	return err
 }
 
 // writeInPlace writes to a stream the process was given, without creating or truncating it.
