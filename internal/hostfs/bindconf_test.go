@@ -2,6 +2,7 @@ package hostfs
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -16,7 +17,7 @@ func bindMem(files map[string]string) *MemFS {
 
 func readBind(t *testing.T, files map[string]string) *BindConfig {
 	t.Helper()
-	cfg, err := ReadBindConfig(bindMem(files))
+	cfg, err := ReadBindConfig(bindMem(files), BindServer{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +39,7 @@ func TestBindTransfer(t *testing.T) {
 	tests := []struct {
 		name, conf, want string
 	}{
-		{"the default is everyone", `zone "a" { type master; file "a"; };`, "any"},
+		{"nothing sets it", `zone "a" { type master; file "a"; };`, ""},
 		{"none", `zone "a" { type master; allow-transfer { none; }; };`, "none"},
 		{"an empty list", `zone "a" { type master; allow-transfer { }; };`, "none"},
 		{"addresses", `zone "a" { type master; allow-transfer { 192.0.2.1; 10.0.0.0/8; }; };`, "restricted"},
@@ -51,7 +52,11 @@ func TestBindTransfer(t *testing.T) {
 		{"an acl of an acl that is any", `acl "x" { any; }; acl "y" { x; }; zone "a" { type master; allow-transfer { y; }; };`, "any"},
 		{"the global option", `options { allow-transfer { 192.0.2.1; }; }; zone "a" { type master; };`, "restricted"},
 		{"the zone overrides the option", `options { allow-transfer { none; }; }; zone "a" { type master; allow-transfer { any; }; };`, "any"},
-		{"a secondary zone", `zone "a" { type secondary; masters { 192.0.2.1; }; };`, "any"},
+		{"a secondary zone", `zone "a" { type secondary; allow-transfer { any; }; masters { 192.0.2.1; }; };`, "any"},
+		{"a mirror zone has its own only", `options { allow-transfer { any; }; }; zone "a" { type mirror; };`, "none"},
+		{"a mirror zone", `zone "a" { type mirror; allow-transfer { any; }; };`, "any"},
+		{"keywords in another case", `Options { Allow-Transfer { None; }; }; ZONE "a" { TYPE master; };`, "none"},
+		{"an acl in another case", `ACL World { ANY; }; zone "a" { type master; allow-transfer { world; }; };`, "any"},
 		{"comments of three kinds", "// c\n# c\n/* c\n c */ zone \"a\" { type master; /* x */ allow-transfer { none; }; // y\n };", "none"},
 		{"the last option wins", `zone "a" { type master; allow-transfer { any; }; allow-transfer { none; }; };`, "none"},
 	}
@@ -169,7 +174,7 @@ func TestBindMoreForms(t *testing.T) {
 		name, conf, transfer, update string
 	}{
 		{"transfer over TLS", `zone "a" { type master; allow-transfer port 853 transport tls { 192.0.2.1; }; };`, "restricted", "none"},
-		{"update-policy local", `zone "a" { type master; update-policy local; };`, "any", "restricted"},
+		{"update-policy local", `zone "a" { type master; update-policy local; };`, "", "restricted"},
 		{"an acl defined in a view", `view "v" { acl world { any; }; zone "a" { type master; allow-transfer { world; }; }; };`, "any", "none"},
 		{"a negated nested list grants nothing", `zone "a" { type master; allow-transfer { !{ any; }; }; };`, "none", "none"},
 		{"a negated key", `zone "a" { type master; allow-transfer { ! key k; 192.0.2.1; }; };`, "restricted", "none"},
@@ -200,13 +205,26 @@ func TestBindRepeatedIncludes(t *testing.T) {
 	}
 }
 
+// A path without a leading slash is in the working directory, and after the options name another directory, in that one: not next to
+// the file that has the line (seen with BIND 9.18).
 func TestBindRelativeInclude(t *testing.T) {
-	cfg := readBind(t, map[string]string{
-		"/etc/bind/named.conf":       `include "named.conf.local";`,
-		"/etc/bind/named.conf.local": `zone "a" { type master; };`,
-	})
-	if len(cfg.Zones) != 1 || len(cfg.Skipped) != 0 {
-		t.Errorf("zones %+v, skipped %v", cfg.Zones, cfg.Skipped)
+	files := map[string]string{
+		"/etc/bind/named.conf": `include "rel"; options { directory "/var/cache/bind"; }; include "rel"; include "sub/rel";`,
+		"/etc/bind/rel":        `zone "wrong" { type master; };`,
+		"/srv/rel":             `zone "first" { type master; };`,
+		"/var/cache/bind/rel":  `zone "second" { type master; };`,
+	}
+	files["/var/cache/bind/sub/rel"] = `zone "third" { type master; };`
+	cfg, err := ReadBindConfig(bindMem(files), BindServer{Dir: "/srv"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, z := range cfg.Zones {
+		names = append(names, z.Name)
+	}
+	if strings.Join(names, " ") != "first second third" || len(cfg.Skipped) != 0 {
+		t.Errorf("zones %v, skipped %v", names, cfg.Skipped)
 	}
 }
 
@@ -216,7 +234,7 @@ func TestBindTwoConfigurations(t *testing.T) {
 		"/etc/bind/named.conf": `zone "real.example" { type master; };`,
 		"/etc/named.conf":      `options { allow-transfer { none; }; }; zone "stale.example" { type master; };`,
 	})
-	if len(cfg.Zones) != 1 || cfg.Zones[0].Name != "real.example" || cfg.Zones[0].Transfer != "any" {
+	if len(cfg.Zones) != 1 || cfg.Zones[0].Name != "real.example" || cfg.Zones[0].Transfer != "" {
 		t.Errorf("zones %+v", cfg.Zones)
 	}
 	if len(cfg.Skipped) != 1 || !strings.Contains(cfg.Skipped[0], "both") {
@@ -227,7 +245,7 @@ func TestBindTwoConfigurations(t *testing.T) {
 // An acl that is not defined cannot be judged: the config is reported incomplete.
 func TestBindUnknownACL(t *testing.T) {
 	cfg := readBind(t, map[string]string{"/etc/named.conf": `zone "a" { type master; allow-transfer { nowhere; }; };`})
-	if len(cfg.Skipped) != 1 || !strings.Contains(cfg.Skipped[0], `"nowhere" is not a known acl`) {
+	if len(cfg.Skipped) != 1 || cfg.Skipped[0] != "/etc/named.conf:1: an acl that is not defined" {
 		t.Errorf("skipped %v", cfg.Skipped)
 	}
 }
@@ -276,7 +294,8 @@ zone "a" { type master; allow-transfer { key xfer; }; };`})
 
 func TestBindFilesAreDenied(t *testing.T) {
 	files := []string{"/etc/bind/named.conf", "/etc/bind/rndc.key", "/etc/bind/rndc.conf", "/etc/rndc.key", "/etc/rndc.conf",
-		"/etc/named.conf", "/etc/bind/named.conf.local", "/var/named/chroot/etc/named.conf", "/var/named/chroot/etc/rndc.key"}
+		"/etc/named.conf", "/etc/bind/named.conf.local", "/var/named/chroot/etc/named.conf", "/var/named/chroot/etc/rndc.key",
+		"/etc/named/site.conf", "/usr/local/etc/named.conf", "/usr/local/etc/rndc.key", "/var/lib/named/etc/bind/named.conf.options", "/var/named/dhcp.key"}
 	m := NewMemFS()
 	for _, name := range files {
 		m.AddFile(name, "x", 0o644, 0, 0)
@@ -298,7 +317,7 @@ func FuzzBindConfig(f *testing.F) {
 	f.Add(`options { allow-transfer { none; }; }; zone "a" { type master; allow-update { key k; }; }; acl x { any; }; include "/etc/named.conf";`)
 	f.Add("zone \"a\" { { { { ; } } } ")
 	f.Fuzz(func(_ *testing.T, text string) {
-		_, _ = ReadBindConfig(bindMem(map[string]string{"/etc/named.conf": text}))
+		_, _ = ReadBindConfig(bindMem(map[string]string{"/etc/named.conf": text}), BindServer{})
 	})
 }
 
@@ -320,5 +339,166 @@ func TestBindSecondConfigurationIsNotRead(t *testing.T) {
 	})
 	if len(cfg.Zones) != 1 || len(cfg.Skipped) != 1 || !strings.Contains(cfg.Skipped[0], "both") {
 		t.Errorf("zones %+v, skipped %v", cfg.Zones, cfg.Skipped)
+	}
+}
+
+// Which zone, view or options sets a list, and whom a list lets in: every case was tried with BIND 9.18 (a transfer or an update of a client
+// without a key), those of allow-update also with 9.11, 9.16 and 9.20.
+func TestBindInheritanceAndLists(t *testing.T) {
+	const zone = `zone "a" { type master; };`
+	list := func(elements string) string {
+		return `acl world { any; }; acl nobody { none; }; zone "a" { type master; allow-update { ` + elements + ` }; };`
+	}
+	tests := []struct {
+		name, conf, want string
+	}{
+		{"options", `options { allow-update { any; }; }; ` + zone, "any"},
+		{"a view", `view v { allow-update { any; }; ` + zone + ` };`, "any"},
+		{"options, and none in the view", `options { allow-update { any; }; }; view v { allow-update { none; }; ` + zone + ` };`, "none"},
+		{"none in options, and a view", `options { allow-update { none; }; }; view v { allow-update { any; }; ` + zone + ` };`, "any"},
+		{"options, and a view without it", `options { allow-update { any; }; }; view v { ` + zone + ` };`, "any"},
+		{"options, and none in the zone", `options { allow-update { any; }; }; zone "a" { type master; allow-update { none; }; };`, "none"},
+		{"options, and a policy in the zone", `options { allow-update { any; }; }; zone "a" { type master; update-policy local; };`, "restricted"},
+		{"the options come later", zone + ` options { allow-update { any; }; };`, "any"},
+		{"options, for a secondary", `options { allow-update { any; }; }; zone "a" { type slave; };`, "none"},
+		{"a secondary that passes updates on", `zone "a" { type slave; allow-update-forwarding { any; }; };`, "any"},
+		{"passed on by the options", `options { allow-update-forwarding { any; }; }; zone "a" { type secondary; };`, "any"},
+		{"passed on for some", `zone "a" { type slave; allow-update-forwarding { 192.0.2.1; }; };`, "restricted"},
+		{"options, for a primary that passes nothing on", `options { allow-update-forwarding { any; }; }; ` + zone, "none"},
+		{"an unknown case", `zone "a" { type PRIMARY; ALLOW-UPDATE { Any; }; };`, "any"},
+		{"!none is any", list("!none;"), "any"},
+		{"!any before any", list("!any; any;"), "none"},
+		{"none before any", list("none; any;"), "none"},
+		{"some before none", list("192.0.2.1; none; any;"), "restricted"},
+		{"a key before none", list("key k; none; any;"), "restricted"},
+		{"any before none", list("world; none;"), "any"},
+		{"not any, by an acl", list("!world; any;"), "none"},
+		{"not any, by a list", list("!{ any; }; any;"), "none"},
+		{"not everybody else", list("!{ !10.0.0.0/8; any; }; any;"), "none"},
+		{"an acl of nobody", list("nobody; any;"), "any"},
+		{"not an acl of nobody", list("!nobody; any;"), "any"},
+		{"only not an acl of nobody", list("!nobody;"), "none"},
+		{"a list of nobody", list("{ none; }; any;"), "any"},
+		{"not a key", list("!key k; any;"), "any"},
+		{"a short network", list("!10/8; 192.168/16; 172.16.1;"), "restricted"},
+		{"every address, short", list("0/0;"), "any"},
+		{"every address, in two halves", list("0.0.0.0/1; 128.0.0.0/1;"), "any"},
+		{"only not every IPv6 address", list("!::/0; any;"), "any"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := readBind(t, map[string]string{"/etc/named.conf": tt.conf})
+			if got := zoneOf(t, cfg, "a").Update; got != tt.want || len(cfg.Skipped) != 0 {
+				t.Errorf("update = %s, want %s; skipped %v", got, tt.want, cfg.Skipped)
+			}
+		})
+	}
+}
+
+// The work on lists of lists is bounded: an image that nobody trusts can have any.
+func TestBindManyNestedLists(t *testing.T) {
+	var b strings.Builder
+	for i := range 15 {
+		next := fmt.Sprintf("a%d; ", i+1)
+		fmt.Fprintf(&b, "acl a%d { %s };\n", i, strings.Repeat(next, 200))
+	}
+	b.WriteString(`acl a15 { 192.0.2.1; }; acl loop { loop; any; }; zone "a" { type master; allow-update { a0; }; allow-transfer { loop; }; };`)
+	cfg := readBind(t, map[string]string{"/etc/named.conf": b.String()})
+	if z := zoneOf(t, cfg, "a"); z.Update != "restricted" || z.Transfer != "any" {
+		t.Errorf("%+v", z)
+	}
+}
+
+// A zone of BIND 9.21 can take its options from a template, which is not read.
+func TestBindZoneTemplate(t *testing.T) {
+	cfg := readBind(t, map[string]string{"/etc/named.conf": `template t { allow-update { any; }; }; zone "a" { type primary; template t; };`})
+	if len(cfg.Skipped) != 1 {
+		t.Errorf("skipped %v", cfg.Skipped)
+	}
+}
+
+func TestBindServerFiles(t *testing.T) {
+	zone := func(name string) string { return `zone "` + name + `" { type master; };` }
+	tests := []struct {
+		name   string
+		files  map[string]string
+		links  map[string]string
+		server BindServer
+		want   string // the zones, "-" without a configuration
+		skip   string
+	}{
+		{"another file", map[string]string{"/etc/named.conf": zone("usual"), "/srv/dns.conf": zone("other")}, nil, BindServer{File: "/srv/dns.conf"}, "other", ""},
+		{"another file that is missing", map[string]string{"/etc/named.conf": zone("usual")}, nil, BindServer{File: "/srv/dns.conf"}, "-", ""},
+		{"built from source", map[string]string{"/usr/local/etc/named.conf": zone("own")}, nil, BindServer{Prefixes: []string{"/usr/local"}}, "own", ""},
+		{"built from source, and the usual one", map[string]string{"/usr/local/etc/named.conf": zone("own"), "/etc/named.conf": zone("usual")}, nil, BindServer{Prefixes: []string{"/usr/local"}}, "usual", "both /etc/named.conf and /usr/local/etc/named.conf exist"},
+		{"a new root", map[string]string{"/etc/named.conf": zone("host"), "/jail/etc/named.conf": `include "/etc/more";`, "/jail/etc/more": zone("jail"), "/etc/more": zone("wrong")}, nil, BindServer{Root: "/jail"}, "jail", ""},
+		{"a link in the new root", map[string]string{"/srv/conf": zone("wrong"), "/jail/srv/conf": zone("jail")}, map[string]string{"/jail/etc/named.conf": "/srv/conf"}, BindServer{Root: "/jail"}, "jail", ""},
+		{"links in the new root", map[string]string{"/srv/dns/named.conf": zone("wrong"), "/jail/srv/dns/named.conf": zone("jail")},
+			map[string]string{"/jail/etc/bind": "../../../etc/dns", "/jail/etc/dns": "/srv/dns"}, BindServer{Root: "/jail"}, "jail", ""},
+		{"a loop of links in the new root", nil, map[string]string{"/jail/etc/named.conf": "/etc/named.conf"}, BindServer{Root: "/jail", File: "/etc/named.conf"}, "", "too many links"},
+		{"a file of the new root, and a mount of it", map[string]string{"/etc/named.conf": zone("host"), "/jail/etc/named.conf": zone("jail")}, nil, BindServer{Root: "/jail", Mounted: []string{"/etc/named.conf"}}, "jail", ""},
+		{"an empty file of the new root, and a mount of it", map[string]string{"/etc/named.conf": zone("host"), "/jail/etc/named.conf": ""}, nil, BindServer{Root: "/jail", Mounted: []string{"/etc/named.conf"}}, "host", ""},
+		{"mounts that are not there yet", map[string]string{"/etc/named.conf": `include "/etc/named/a.conf"; include "/etc/other";`, "/etc/named/a.conf": zone("a"), "/etc/other": zone("wrong")}, nil,
+			BindServer{Root: "/jail", Mounted: []string{"/etc/named.conf", "/etc/named"}}, "a", "/etc/other: no such file"},
+		{"a directory of the new root that is not empty", map[string]string{"/etc/named/a.conf": zone("wrong"), "/jail/etc/named/b.conf": zone("b")}, nil,
+			BindServer{Root: "/jail", Mounted: []string{"/etc/named"}, File: "/etc/named/a.conf"}, "-", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := bindMem(tt.files)
+			for name, target := range tt.links {
+				m.AddSymlink(name, target)
+			}
+			cfg, err := ReadBindConfig(m, tt.server)
+			if err != nil {
+				if tt.skip == "" || !strings.Contains(err.Error(), tt.skip) {
+					t.Errorf("err %v", err)
+				}
+				return
+			}
+			got := "-"
+			if cfg.Present {
+				var names []string
+				for _, z := range cfg.Zones {
+					names = append(names, z.Name)
+				}
+				got = strings.Join(names, " ")
+			}
+			if skipped := strings.Join(cfg.Skipped, "; "); got != tt.want || !strings.Contains(skipped, tt.skip) || tt.skip == "" && skipped != "" {
+				t.Errorf("zones %q, skipped %q; want %q, %q", got, skipped, tt.want, tt.skip)
+			}
+		})
+	}
+}
+
+// BIND's own files, and no other secret, can be read by the parser: not through a link either.
+func TestBindReadsNoOtherSecret(t *testing.T) {
+	m := bindMem(map[string]string{
+		"/etc/shadow":                 "zone \"leak\" { type master; };",
+		"/etc/ssl/private/server.key": "zone \"leak\" { type master; };",
+		"/jail/etc/bind/ok.key":       "key k { secret \"PLANTED\"; };",
+		"/jail/etc/named.conf":        `include "/etc/bind/ok.key"; include "/etc/bind/a.key"; include "/etc/bind/named.conf.b"; include "/etc/shadow"; zone "a" { type master; };`,
+		"/jail/etc/shadow":            "zone \"leak\" { type master; };",
+	}).AddSymlink("/jail/etc/bind/a.key", "../../../etc/ssl/private/server.key").AddSymlink("/jail/etc/bind/named.conf.b", "/etc/shadow")
+	cfg, err := ReadBindConfig(m, BindServer{Root: "/jail"})
+	if err != nil || len(cfg.Zones) != 1 || len(cfg.Skipped) != 3 {
+		t.Errorf("%+v, %v", cfg, err)
+	}
+	m = bindMem(map[string]string{"/etc/shadow": "zone \"leak\" { type master; };"}).AddSymlink("/etc/named.conf", "/etc/shadow")
+	if _, err := ReadBindConfig(m, BindServer{}); !errors.Is(err, ErrDenied) {
+		t.Errorf("err %v", err)
+	}
+}
+
+// What is in the wrong place can be a secret: no problem says any text of a file.
+func TestBindProblemsHoldNoText(t *testing.T) {
+	for _, conf := range []string{
+		`zone "a" { type master; allow-update { PLANTED; "PLANTED"; !PLANTED; }; };`,
+		`key k { secret PLANTED`, `key k { secret "PLANTED`, "key k { secret \"PLANTED\n\n", `secret "PLANTED"; } }`, `zone "a" { type master; template PLANTED; };`,
+	} {
+		cfg := readBind(t, map[string]string{"/etc/named.conf": conf})
+		if text := fmt.Sprintf("%+v", cfg); strings.Contains(text, "PLANTED") || len(cfg.Skipped) == 0 {
+			t.Errorf("%s: %s", conf, text)
+		}
 	}
 }

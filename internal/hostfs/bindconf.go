@@ -2,11 +2,13 @@ package hostfs
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
 	"net"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -16,11 +18,10 @@ import (
 // (key "k" { secret "..."; };), so its files are on the denylist (ADR 0004)
 // and only this parser reads them; it never keeps a string.
 type BindConfig struct {
-	// Present is true when a named.conf exists.
+	// Present is true when the configuration file exists.
 	Present bool
-	// Zones are the zones the server is primary or secondary for, with the
-	// settings that apply to them (zone, then view, then options, then the
-	// default).
+	// Zones are the zones the server is primary, secondary or a mirror for, with
+	// the settings that apply to them (zone, then view, then options).
 	Zones []BindZone
 	// Skipped lists what could not be read or understood.
 	Skipped []string
@@ -29,12 +30,14 @@ type BindConfig struct {
 // BindZone is one zone and who may transfer or update it.
 type BindZone struct {
 	Name string
-	Type string // primary, master, secondary or slave
+	Type string // primary, master, secondary, slave or mirror
 	View string // "" outside a view
 	// Transfer is "any" (everyone may transfer the zone), "restricted" (some
-	// addresses or keys) or "none".
+	// addresses or keys) or "none"; "" when nothing sets it, and the default of
+	// the version of BIND counts.
 	Transfer string
 	// Update is "any", "restricted" or "none" (the default); update-policy counts as restricted.
+	// Of a secondary it is who may send updates that it passes on to its primary (allow-update-forwarding).
 	Update string
 	// Local is true for a zone every installation defines for the host itself
 	// (localhost, 127.in-addr.arpa, ...) with the file the packages ship for it:
@@ -43,6 +46,21 @@ type BindZone struct {
 	Where string // file:line
 }
 
+// BindServer is how a named is started, as far as it decides which files it reads (named(8)). The zero value is one without options.
+type BindServer struct {
+	// File is -c, with its full path; "" for the file that is built in.
+	File string
+	// Prefixes are the directories that a named built from source may be installed in, such as /usr/local; none for that of a package.
+	Prefixes []string
+	// Root is -t: all paths are below it. "" is /.
+	Root string
+	// Mounted are the files and directories that are bind mounted at the same path below Root when they are missing or empty there.
+	Mounted []string
+	// Dir is the working directory, "" for /.
+	Dir string
+}
+
+// bindConfigFiles are the files that the packages are built with: that of Debian and Alpine, and that of the others.
 var bindConfigFiles = []string{"/etc/bind/named.conf", "/etc/named.conf"}
 
 const (
@@ -75,57 +93,137 @@ type bindStmt struct {
 	where string
 }
 
-// ReadBindConfig parses named.conf and the files it includes.
-func ReadBindConfig(fsys FS) (*BindConfig, error) {
+// is reports whether the statement is of a kind; BIND takes its name in any case.
+func (s bindStmt) is(kind string) bool {
+	return len(s.words) > 0 && strings.EqualFold(s.words[0], kind)
+}
+
+// ReadBindConfig parses the configuration file of a server and the files it includes. That the file does not exist is no error.
+func ReadBindConfig(fsys FS, server BindServer) (*BindConfig, error) {
 	sr, ok := fsys.(sensitiveReader)
 	if !ok {
 		return nil, &fs.PathError{Op: "read", Path: bindConfigFiles[0], Err: errors.ErrUnsupported}
 	}
-	p := &bindParser{fsys: fsys, read: sr.readSensitive, stack: map[string]bool{}}
-	cfg := &BindConfig{}
-	found := 0
-	for _, name := range bindConfigFiles {
-		if found > 0 {
+	p := &bindParser{fsys: fsys, read: sr.readBind, server: server, dir: cmp.Or(server.Dir, "/"), stack: map[string]bool{}}
+	files := []string{server.File}
+	if server.File == "" {
+		files = slices.Clone(bindConfigFiles)
+		for _, prefix := range server.Prefixes { // "configure" gives /etc, or with --prefix the directory there
+			files = append(files, path.Join(prefix, "etc/named.conf"))
+		}
+	}
+	var found []string
+	var stmts []bindStmt
+	for _, name := range files {
+		if len(found) > 0 {
 			// Only whether a second file exists matters: it is not read.
-			if _, err := fsys.Stat(name); err == nil {
-				found++
+			if at, err := p.locate(name); err == nil {
+				if _, err := fsys.Stat(at); err == nil {
+					found = append(found, name)
+				}
 			}
 			continue
 		}
-		stmts, err := p.file(name, 0)
-		switch {
+		var err error
+		switch stmts, err = p.file(name, 0); {
 		case errors.Is(err, fs.ErrNotExist):
 			continue
 		case err != nil:
 			return nil, err
 		}
-		found++
-		cfg.Present = true
-		p.top = stmts
+		found = append(found, name)
 	}
-	if found > 1 {
-		// named loads one of them, and which depends on how it was started.
-		p.skipped = append(p.skipped, fmt.Sprintf("both %s and %s exist; the first is read", bindConfigFiles[0], bindConfigFiles[1]))
+	if len(found) > 1 {
+		// named loads one of them, and which was decided when it was built.
+		p.skipped = append(p.skipped, fmt.Sprintf("both %s and %s exist; the first is read", found[0], found[1]))
 	}
-	var problems []string
-	cfg.Zones, problems = interpretBind(p.top)
-	cfg.Skipped = slices.Concat(p.skipped, problems)
-	return cfg, nil
+	zones, problems := interpretBind(stmts)
+	return &BindConfig{Present: len(found) > 0, Zones: zones, Skipped: slices.Concat(p.skipped, problems)}, nil
 }
 
 type bindParser struct {
-	fsys    FS
-	read    func(string) ([]byte, error)
+	fsys   FS
+	read   func(string) ([]byte, error)
+	server BindServer
+	// dir is the directory that a path without a leading slash is in: the one the server is started in, until the options name another.
+	dir     string
 	stack   map[string]bool // the files being read: an include of one of them is a cycle
 	reads   int
-	top     []bindStmt
 	tokens  int
 	skipped []string
 }
 
+// locate returns where a file that the server names is on the host.
+func (p *bindParser) locate(name string) (string, error) {
+	if !path.IsAbs(name) {
+		name = path.Join(p.dir, name)
+	}
+	name = path.Clean(name)
+	if p.server.Root == "" || p.server.Root == "/" {
+		return name, nil
+	}
+	at, err := inRoot(p.fsys, p.server.Root, name)
+	if err != nil {
+		return "", err
+	}
+	for _, m := range p.server.Mounted {
+		if m != name && !strings.HasPrefix(name, strings.TrimSuffix(m, "/")+"/") {
+			continue
+		}
+		over, err := inRoot(p.fsys, p.server.Root, m)
+		if err != nil {
+			return "", err
+		}
+		if fi, err := p.fsys.Stat(m); err == nil && fi.Mode.IsDir() == (m != name) && emptyOrMissing(p.fsys, over) {
+			return name, nil
+		}
+	}
+	return at, nil
+}
+
+// emptyOrMissing reports whether there is nothing at name, or an empty file or directory.
+func emptyOrMissing(fsys FS, name string) bool {
+	fi, err := fsys.Stat(name)
+	switch {
+	case err != nil:
+		return IsMissing(err)
+	case fi.Mode.IsDir():
+		entries, err := fsys.ReadDir(name)
+		return err == nil && len(entries) == 0
+	}
+	return fi.Size == 0
+}
+
+// inRoot returns where name is for a program whose root directory is root: a link there does not lead out of it.
+func inRoot(fsys FS, root, name string) (string, error) {
+	at, rest := "/", strings.Split(strings.Trim(name, "/"), "/")
+	for links := 0; len(rest) > 0; {
+		next := path.Join(at, rest[0]) // ".." of / is /
+		if rest = rest[1:]; next == at {
+			continue
+		}
+		target, err := fsys.ReadLink(path.Join(root, next))
+		if err != nil {
+			at = next // no link, or nothing there
+			continue
+		}
+		if links++; links > bindMaxDepth {
+			return "", &fs.PathError{Op: "read", Path: path.Join(root, name), Err: errors.New("too many links")}
+		}
+		if path.IsAbs(target) {
+			at = "/"
+		}
+		rest = append(strings.Split(strings.Trim(target, "/"), "/"), rest...)
+	}
+	return path.Join(root, at), nil
+}
+
 // file parses one file, with its includes spliced in where they appear.
 func (p *bindParser) file(name string, depth int) ([]bindStmt, error) {
+	name, err := p.locate(name)
 	switch {
+	case err != nil:
+		return nil, err
 	case depth > bindMaxDepth:
 		p.skipped = append(p.skipped, name+": included too deeply")
 		return nil, nil
@@ -142,11 +240,7 @@ func (p *bindParser) file(name string, depth int) ([]bindStmt, error) {
 	defer delete(p.stack, name)
 	// Only BIND's own files are read past the denylist: a path an include names is
 	// read as any other file is, so it cannot be used to reach a secret elsewhere.
-	read := p.read
-	if !bindOwnFile(name) {
-		read = p.fsys.ReadFile
-	}
-	data, err := read(name)
+	data, err := p.read(name)
 	if err != nil {
 		return nil, err
 	}
@@ -163,20 +257,17 @@ func (p *bindParser) file(name string, depth int) ([]bindStmt, error) {
 		}
 		p.skipped = append(p.skipped, err.Error())
 	}
-	return p.splice(name, stmts, depth), nil
+	return p.splice(stmts, depth), nil
 }
 
 // splice replaces include statements by the statements of the file, at any
-// depth of blocks.
-func (p *bindParser) splice(from string, stmts []bindStmt, depth int) []bindStmt {
+// depth of blocks. The server changes to the directory of the options as soon as it
+// reads that line, so the ones after it are relative to that directory.
+func (p *bindParser) splice(stmts []bindStmt, depth int) []bindStmt {
 	var out []bindStmt
 	for _, s := range stmts {
-		if len(s.words) == 2 && s.words[0] == "include" && !s.hasB {
-			target := s.words[1]
-			if !path.IsAbs(target) {
-				target = path.Join(path.Dir(from), target)
-			}
-			inc, err := p.file(target, depth+1)
+		if s.is("include") && len(s.words) == 2 && !s.hasB {
+			inc, err := p.file(s.words[1], depth+1)
 			switch {
 			case errors.Is(err, fs.ErrNotExist):
 				p.skipped = append(p.skipped, s.words[1]+": no such file")
@@ -187,7 +278,13 @@ func (p *bindParser) splice(from string, stmts []bindStmt, depth int) []bindStmt
 			continue
 		}
 		if s.hasB {
-			s.block = p.splice(from, s.block, depth)
+			s.block = p.splice(s.block, depth)
+		}
+		if s.is("directory") && len(s.words) == 2 {
+			p.dir = path.Join(p.dir, s.words[1])
+			if path.IsAbs(s.words[1]) {
+				p.dir = path.Clean(s.words[1])
+			}
 		}
 		out = append(out, s)
 	}
@@ -322,14 +419,134 @@ func bindParse(toks []bindTok, depth int) ([]bindStmt, []bindTok, error) {
 	return out, nil, nil
 }
 
+// bindACLs says whom the address match lists of a configuration match.
+type bindACLs struct {
+	lists    map[string][]bindStmt // by name, in lower case: BIND does not tell the case apart
+	matches  map[string]bindMatch  // of those that were looked at
+	problems []string
+}
+
+// bindMatch is what an address match list says about a client that nothing is known of: no key, and any address.
+type bindMatch struct {
+	// all is true when the list lets every client in, and none when it turns away every one that was not let in before.
+	all, none bool
+	// some is true when it lets some addresses or keys in.
+	some bool
+}
+
+func (m bindMatch) String() string {
+	switch {
+	case m.all:
+		return "any"
+	case m.some:
+		return "restricted"
+	}
+	return "none"
+}
+
+// match reads a list as BIND does: the first element that matches counts. A list in the list, and an acl, that turns a client away
+// does not match it, so the next element counts; one with a "!" turns away those that it matches.
+func (a *bindACLs) match(list []bindStmt, depth int) (m bindMatch) {
+	if depth > bindMaxDepth {
+		a.problems = append(a.problems, "address match lists nested too deeply")
+		return bindMatch{some: true}
+	}
+	for _, e := range list {
+		words, negated := e.words, false
+		if len(words) > 0 && strings.HasPrefix(words[0], "!") {
+			negated = true
+			if words = slices.Clone(words); words[0] == "!" {
+				words = words[1:]
+			} else {
+				words[0] = words[0][1:]
+			}
+		}
+		var sub bindMatch
+		switch {
+		case e.hasB:
+			sub = a.match(e.block, depth+1)
+		case len(words) == 0:
+			continue
+		case strings.EqualFold(words[0], "any"):
+			sub.all = true
+		case strings.EqualFold(words[0], "none"): // the same as !any, and !none as any
+			sub.all, negated = true, !negated
+		default:
+			sub = a.element(words[0], e.where, depth)
+			if negated && bindEveryAddress(words[0]) {
+				continue // of one address family; the other one is not turned away
+			}
+		}
+		switch {
+		case sub.all && negated:
+			m.none = true
+			return m
+		case sub.all:
+			m.all = true
+			return m
+		case !negated:
+			m.some = m.some || sub.some
+		}
+	}
+	return m
+}
+
+// element is what an element that is one word matches: an acl, an address, a key or another keyword.
+func (a *bindACLs) element(word, where string, depth int) bindMatch {
+	name := strings.ToLower(word)
+	switch {
+	case slices.Contains([]string{"key", "localhost", "localnets", "geoip"}, name):
+		return bindMatch{some: true}
+	case bindEveryAddress(name):
+		return bindMatch{all: true}
+	case bindAddress(name):
+		return bindMatch{some: true}
+	}
+	m, seen := a.matches[name]
+	list, ok := a.lists[name]
+	switch {
+	case seen:
+	case !ok:
+		// BIND does not start with this. The name is not said: what is in the wrong place may be a secret.
+		m = bindMatch{some: true}
+		a.problems = append(a.problems, where+": an acl that is not defined")
+	default:
+		a.matches[name] = bindMatch{some: true} // of an acl in itself
+		m = a.match(list, depth+1)
+	}
+	a.matches[name] = m
+	return m
+}
+
+// bindDefaults are the lists that zones take from their view, or else from the options; "" for one that is not set.
+type bindDefaults struct{ transfer, update, forwarding string }
+
+// in returns the defaults of a block in the scope of others.
+func (d bindDefaults) in(a *bindACLs, block []bindStmt) bindDefaults {
+	d.transfer = a.option(block, "allow-transfer", d.transfer)
+	d.update = a.option(block, "allow-update", d.update)
+	d.forwarding = a.option(block, "allow-update-forwarding", d.forwarding)
+	return d
+}
+
+// option returns whom the list with a name in a block lets in, or inherited when there is none.
+func (a *bindACLs) option(block []bindStmt, name, inherited string) string {
+	for i := len(block) - 1; i >= 0; i-- {
+		if s := block[i]; s.is(name) && s.hasB { // allow-transfer port 853 transport tls { ... };
+			return a.match(s.block, 0).String()
+		}
+	}
+	return inherited
+}
+
 // interpretBind finds the zones and what applies to each.
-func interpretBind(stmts []bindStmt) ([]BindZone, []string) {
-	acls := map[string][]bindStmt{}
+func interpretBind(stmts []bindStmt) (zones []BindZone, problems []string) {
+	acls := &bindACLs{lists: map[string][]bindStmt{}, matches: map[string]bindMatch{}}
 	var findACLs func([]bindStmt)
 	findACLs = func(ss []bindStmt) {
 		for _, s := range ss {
-			if len(s.words) == 2 && s.words[0] == "acl" && s.hasB {
-				acls[s.words[1]] = s.block
+			if s.is("acl") && len(s.words) == 2 && s.hasB {
+				acls.lists[strings.ToLower(s.words[1])] = s.block
 			}
 			if s.hasB {
 				findACLs(s.block)
@@ -337,142 +554,91 @@ func interpretBind(stmts []bindStmt) ([]BindZone, []string) {
 		}
 	}
 	findACLs(stmts)
-	var problems []string
-
-	// any, restricted or none for an address match list.
-	var classify func(list []bindStmt, depth int) string
-	classify = func(list []bindStmt, depth int) string {
-		result := "none"
-		for _, e := range list {
-			words := e.words
-			if len(words) > 0 && strings.HasPrefix(words[0], "!") {
-				continue // a negated element, or list, grants nothing
-			}
-			if e.hasB { // a nested list
-				if classify(e.block, depth+1) == "any" {
-					return "any"
-				}
-				result = "restricted"
-				continue
-			}
-			if len(words) == 0 {
-				continue
-			}
-			w := words[0]
-			switch w {
-			case "any", "0.0.0.0/0", "::/0", "0/0":
-				return "any"
-			case "none":
-			case "key", "localhost", "localnets", "geoip":
-				result = "restricted"
-			default:
-				if sub, ok := acls[w]; ok && depth < bindMaxDepth {
-					switch classify(sub, depth+1) {
-					case "any":
-						return "any"
-					case "restricted":
-						result = "restricted"
-					}
-					continue
-				}
-				if !bindAddress(w) {
-					// A name that is no address and no acl cannot be judged.
-					problems = append(problems, fmt.Sprintf("%s: %q is not a known acl", e.where, w))
-				}
-				result = "restricted"
-			}
-		}
-		return result
-	}
-
-	option := func(block []bindStmt, name string) (string, bool) {
-		for i := len(block) - 1; i >= 0; i-- {
-			s := block[i]
-			if len(s.words) >= 1 && s.words[0] == name && s.hasB { // allow-transfer port 853 transport tls { ... };
-				return classify(s.block, 0), true
-			}
-		}
-		return "", false
-	}
-	updateOf := func(block []bindStmt) (string, bool) {
-		if v, ok := option(block, "allow-update"); ok {
-			return v, true
-		}
-		for _, s := range block {
-			if len(s.words) >= 1 && s.words[0] == "update-policy" { // with a block, or "local;"
-				return "restricted", true
-			}
-		}
-		return "", false
-	}
-
-	var globalTransfer = "any" // BIND's default
+	var global bindDefaults
 	for _, s := range stmts {
-		if len(s.words) == 1 && s.words[0] == "options" && s.hasB {
-			if v, ok := option(s.block, "allow-transfer"); ok {
-				globalTransfer = v
-			}
+		if s.is("options") && len(s.words) == 1 && s.hasB {
+			global = global.in(acls, s.block)
 		}
 	}
-	var zones []BindZone
-	var collect func(ss []bindStmt, view, viewTransfer string)
-	collect = func(ss []bindStmt, view, viewTransfer string) {
+	var collect func(ss []bindStmt, view string, defaults bindDefaults)
+	collect = func(ss []bindStmt, view string, defaults bindDefaults) {
 		for _, s := range ss {
 			switch {
-			case len(s.words) >= 2 && s.words[0] == "view" && s.hasB:
-				vt := globalTransfer
-				if v, ok := option(s.block, "allow-transfer"); ok {
-					vt = v
+			case s.is("view") && len(s.words) >= 2 && s.hasB:
+				collect(s.block, s.words[1], global.in(acls, s.block))
+			case s.is("zone") && len(s.words) >= 2 && s.hasB:
+				if z, ok := acls.zone(s, defaults); ok {
+					z.View = view
+					zones = append(zones, z)
 				}
-				collect(s.block, s.words[1], vt)
-			case len(s.words) >= 2 && s.words[0] == "zone" && s.hasB:
-				z := BindZone{Name: strings.ToLower(strings.TrimSuffix(s.words[1], ".")), View: view, Where: s.where, Update: "none"}
-				file := ""
-				for _, f := range s.block {
-					switch {
-					case len(f.words) == 2 && f.words[0] == "type":
-						z.Type = strings.ToLower(f.words[1])
-					case len(f.words) == 2 && f.words[0] == "file":
-						file = f.words[1]
-					}
-				}
-				switch z.Type {
-				case "master", "primary", "slave", "secondary":
-				default:
-					continue // hint, forward, stub, static-stub, redirect: nothing to transfer
-				}
-				z.Transfer = viewTransfer
-				if v, ok := option(s.block, "allow-transfer"); ok {
-					z.Transfer = v
-				}
-				if v, ok := updateOf(s.block); ok && (z.Type == "master" || z.Type == "primary") {
-					z.Update = v
-				}
-				z.Local = slices.Contains(bindLocalZones, z.Name) && slices.Contains(bindLocalFiles, path.Base(file))
-				zones = append(zones, z)
 			}
 		}
 	}
-	collect(stmts, "", globalTransfer)
-	return zones, problems
+	collect(stmts, "", global)
+	return zones, acls.problems
 }
 
-// bindAddress reports whether w is an IP address or a network in CIDR notation.
+// zone reads a zone statement. ok is false for a kind of zone with nothing to transfer or update.
+func (a *bindACLs) zone(s bindStmt, defaults bindDefaults) (z BindZone, ok bool) {
+	z = BindZone{Name: strings.ToLower(strings.TrimSuffix(s.words[1], ".")), Where: s.where}
+	file, policy := "", false
+	for _, f := range s.block {
+		switch {
+		case f.is("type") && len(f.words) == 2:
+			z.Type = strings.ToLower(f.words[1])
+		case f.is("file") && len(f.words) == 2:
+			file = f.words[1]
+		case f.is("update-policy"): // with a block, or "local;"
+			policy = true
+		case f.is("template"): // BIND 9.21
+			a.problems = append(a.problems, f.where+": the template of a zone is not read")
+		}
+	}
+	own := defaults.in(a, s.block)
+	z.Transfer = own.transfer
+	switch z.Type {
+	case "master", "primary":
+		// Every rule of a policy needs a key, or gives a client the names of its own address. It counts before an allow-update.
+		if z.Update = cmp.Or(own.update, "none"); policy {
+			z.Update = "restricted"
+		}
+	case "slave", "secondary":
+		z.Update = cmp.Or(own.forwarding, "none")
+	case "mirror":
+		z.Transfer = a.option(s.block, "allow-transfer", "none") // not that of the view or the options
+		z.Update = cmp.Or(own.forwarding, "none")
+	default:
+		return z, false // hint, forward, stub, static-stub, redirect; or in-view, a zone of another view
+	}
+	z.Local = slices.Contains(bindLocalZones, z.Name) && slices.Contains(bindLocalFiles, path.Base(file))
+	return z, true
+}
+
+var bindShortAddress = regexp.MustCompile(`^[0-9]{1,3}(\.[0-9]{1,3}){0,3}(/[0-9]{1,2})?$`)
+
+// bindAddress reports whether w is an IP address or a network; BIND takes 10/8 for 10.0.0.0/8.
 func bindAddress(w string) bool {
-	if net.ParseIP(w) != nil {
+	if net.ParseIP(w) != nil || bindShortAddress.MatchString(w) {
 		return true
 	}
 	_, _, err := net.ParseCIDR(w)
 	return err == nil
 }
 
-// bindOwnFile reports whether name is one of BIND's own configuration files (the ones
-// on the denylist because they can hold keys).
-func bindOwnFile(name string) bool {
-	for _, pattern := range []string{"/etc/bind/named.conf*", "/etc/bind/*.key", "/etc/bind/rndc.*", "/etc/rndc.*", "/etc/named.conf", "/etc/named.conf.*", "/etc/named/*.conf", "/etc/named/*.key", "/etc/named.*.key", "/var/named/chroot/etc/*", "/var/named/chroot/etc/*/*", "/var/named/*.key"} {
-		if ok, _ := path.Match(pattern, name); ok {
-			return true
-		}
-	}
-	return false
+// bindEveryAddress reports whether w is the network of all addresses, such as 0/0 or ::/0. Half of them count as all: 0.0.0.0/1 and
+// 128.0.0.0/1 together are.
+func bindEveryAddress(w string) bool {
+	return (strings.HasSuffix(w, "/0") || strings.HasSuffix(w, "/1")) && bindAddress(w)
 }
+
+// bindFile reports whether name is one of BIND's own configuration files, which can hold keys: those in the etc directory of the host, of a
+// chroot or of where a named was built for. They are on the denylist, and only this parser reads them.
+func bindFile(name string) bool {
+	return bindFiles.MatchString(name) || bindChrootFiles.MatchString(name)
+}
+
+var (
+	bindFiles = regexp.MustCompile(`/etc/(bind/(named\.conf[^/]*|[^/]*\.key|rndc\.[^/]*)|rndc\.[^/]*|named\.conf(\.[^/]*)?|named\.[^/]*\.key|named/[^/]*\.(conf|key))$`)
+	// The chroot of Red Hat, whose etc directory has nothing but the files of BIND.
+	bindChrootFiles = regexp.MustCompile(`^/var/named/(chroot/etc/([^/]+/)?[^/]+|[^/]*\.key)$`)
+)

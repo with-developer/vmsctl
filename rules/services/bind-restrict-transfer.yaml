@@ -1,15 +1,26 @@
 id: services.bind-restrict-transfer
-version: 2
+version: 3
 title: BIND zone transfers are restricted
 title_ko: BIND 존 전송이 제한됨
 severity: high
 description: >-
-  Lists the primary and secondary zones of /etc/named.conf (or /etc/bind/named.conf) and the files it includes that any host may transfer: no allow-transfer applies to the zone (BIND then allows everyone), or it contains any. allow-transfer is read from the zone, its view and options, and acl names are followed. The zones every installation defines for the host itself (localhost and the loopback reverse zones) are left out. Applies when BIND is started and has a configuration; another DNS server is services.review-dns-other.
+  Lists the zones that BIND serves and any host may transfer: allow-transfer contains any, or none applies to the zone and BIND
+  then allows everyone. That was the default before BIND 9.20; it counts unless the installed package is known to be 9.20 or later.
+  allow-transfer is read from the zone, its view and options, and acl names are followed. The configuration is the file that BIND
+  is started with, and what it includes: the usual /etc/named.conf or /etc/bind/named.conf, or that of the options -c and -t in a
+  unit, its environment file (such as NAMEDCONF in /etc/sysconfig/named or OPTIONS in /etc/default/named) or an init script. When
+  several are started, each one counts. The zones every installation defines for the host itself (localhost and the loopback
+  reverse zones) are left out. When the configuration is not known, or how BIND is started, the result is ERROR unless an open zone
+  was found. Applies when BIND is started and has a configuration; another DNS server is services.review-dns-other.
 description_ko: >-
-  /etc/named.conf(또는 /etc/bind/named.conf)와 그 파일이 포함하는 파일에서, 아무 호스트나 존 전송을 받을 수 있는 primary와
-  secondary 존을 나열합니다. 존에 allow-transfer가 적용되지 않거나(BIND는 이때 모두에게 허용합니다) any를 포함하는 경우입니다.
-  allow-transfer는 존, 그 view, options에서 읽고 acl 이름도 따라갑니다. 모든 설치가 호스트 자신을 위해 정의하는 존(localhost와 루프백
-  역방향 존)은 뺍니다. BIND가 시작되어 있고 설정이 있을 때 적용되며, 다른 DNS 서버는 services.review-dns-other가 봅니다.
+  BIND가 제공하는 존 가운데 아무 호스트나 전송받을 수 있는 존을 나열합니다. allow-transfer에 any가 들어 있거나, 존에 적용되는
+  allow-transfer가 없어 BIND가 모두에게 허용하는 경우입니다. 이 기본값은 BIND 9.20에서 허용 안 함으로 바뀌었으므로, 설치된 패키지가 9.20
+  이상인 것이 확인되면 문제로 보지 않습니다. allow-transfer는 존, 그 view, options에서 읽고 acl 이름도 따라갑니다. 설정은 BIND가 시작할 때 읽는
+  파일과 그 파일이 포함하는 파일에서 읽습니다. 보통 /etc/named.conf나 /etc/bind/named.conf이며, 유닛과 환경 파일(/etc/sysconfig/named의
+  NAMEDCONF, /etc/default/named의 OPTIONS 등), init 스크립트에 -c나 -t 옵션이 있으면 그 파일입니다. BIND가 여러 개 시작되면 모두
+  점검합니다. 모든 설치가 호스트 자신을 위해 정의하는 존(localhost와 루프백 역방향 존)은 제외합니다. 설정이나 BIND를 시작하는 방법을 알 수
+  없으면, 열려 있는 존이 발견되지 않는 한 결과는 ERROR입니다. BIND가 시작되어 있고 설정이 있을 때 적용되며, 다른 DNS 서버는
+  services.review-dns-other가 봅니다.
 rationale: >-
   A zone transfer hands over every name in the zone, which maps the network for an attacker.
 rationale_ko: >-
@@ -19,7 +30,7 @@ remediation: >-
 remediation_ko: >-
   options에 `allow-transfer { none; };`을 설정하고, 전송이 필요한 존에는 secondary(또는 TSIG 키)를 지정하세요.
 applies: >-
-  bind.present && services.started.exists(s, s.service in ["named", "bind", "bind9", "named-chroot"] || s.program.matches("/named$"))
+  bind.present && (bind.started || services.started.exists(s, s.service in ["named", "bind", "bind9", "named-chroot"] || s.program.matches("/named$")))
 violations:
   over: bind.zones
   as: z
@@ -33,32 +44,37 @@ tests:
   - name: every transfer is restricted
     facts:
       services: {started: [{service: named, name: named.service, kind: unit, source: "/etc/systemd/system/multi-user.target.wants/named.service"}]}
-      bind: {present: true, zones: [{name: a.example, type: primary, view: "", transfer: restricted, update: none, local: false, where: "/etc/named.conf:9"}]}
+      bind: {present: true, started: true, zones: [{name: a.example, type: primary, view: "", transfer: restricted, update: none, local: false, where: "/etc/named.conf:9"}]}
     want: PASS
   - name: a zone anyone can transfer
     facts:
       services: {started: [{service: named, name: named.service, kind: unit, source: "/etc/systemd/system/multi-user.target.wants/named.service"}]}
-      bind: {present: true, zones: [{name: a.example, type: primary, view: "", transfer: any, update: none, local: false, where: "/etc/named.conf:9"}]}
+      bind: {present: true, started: true, zones: [{name: a.example, type: primary, view: "", transfer: any, update: none, local: false, where: "/etc/named.conf:9"}]}
+    want: FAIL
+  - name: BIND is started by a program or service of another name
+    facts:
+      services: {started: [{service: dns, name: dns.service, kind: unit, program: /bin/sh, source: "/etc/systemd/system/multi-user.target.wants/dns.service"}]}
+      bind: {present: true, started: true, zones: [{name: a.example, type: primary, view: "", transfer: any, update: none, local: false, where: "/srv/dns/named.conf:9"}]}
     want: FAIL
   - name: the zones of the host itself are left out
     facts:
       services: {started: [{service: named, name: named.service, kind: unit, source: "/etc/systemd/system/multi-user.target.wants/named.service"}]}
-      bind: {present: true, zones: [{name: localhost, type: primary, view: "", transfer: any, update: none, local: true, where: "/etc/named.conf:9"}]}
+      bind: {present: true, started: true, zones: [{name: localhost, type: primary, view: "", transfer: any, update: none, local: true, where: "/etc/named.conf:9"}]}
     want: PASS
   - name: BIND is not started
     facts:
       services: {started: []}
-      bind: {present: true, zones: [{name: a.example, type: primary, view: "", transfer: any, update: any, local: false, where: "/etc/named.conf:9"}]}
+      bind: {present: true, started: false, zones: [{name: a.example, type: primary, view: "", transfer: any, update: any, local: false, where: "/etc/named.conf:9"}]}
     want: NOT_APPLICABLE
   - name: no named.conf
     facts:
       services: {started: [{service: named, name: named.service, kind: unit, source: "/etc/systemd/system/multi-user.target.wants/named.service"}]}
-      bind: {present: false, zones: []}
+      bind: {present: false, started: true, zones: []}
     want: NOT_APPLICABLE
   - name: an included file could not be read
     input: incomplete
     incomplete: [bind]
     facts:
       services: {started: [{service: named, name: named.service, kind: unit, source: "/etc/systemd/system/multi-user.target.wants/named.service"}]}
-      bind: {present: true, zones: []}
+      bind: {present: true, started: true, zones: []}
     want: ERROR

@@ -1505,7 +1505,7 @@ Lists accounts whose shell startup files (.profile, .bashrc, .bash_profile, ...)
 
 BIND zone transfers are restricted (BIND 존 전송이 제한됨) — severity high, lists what violates it.
 
-Lists the primary and secondary zones of /etc/named.conf (or /etc/bind/named.conf) and the files it includes that any host may transfer: no allow-transfer applies to the zone (BIND then allows everyone), or it contains any. allow-transfer is read from the zone, its view and options, and acl names are followed. The zones every installation defines for the host itself (localhost and the loopback reverse zones) are left out. Applies when BIND is started and has a configuration; another DNS server is services.review-dns-other.
+Lists the zones that BIND serves and any host may transfer: allow-transfer contains any, or none applies to the zone and BIND then allows everyone. That was the default before BIND 9.20; it counts unless the installed package is known to be 9.20 or later. allow-transfer is read from the zone, its view and options, and acl names are followed. The configuration is the file that BIND is started with, and what it includes: the usual /etc/named.conf or /etc/bind/named.conf, or that of the options -c and -t in a unit, its environment file (such as NAMEDCONF in /etc/sysconfig/named or OPTIONS in /etc/default/named) or an init script. When several are started, each one counts. The zones every installation defines for the host itself (localhost and the loopback reverse zones) are left out. When the configuration is not known, or how BIND is started, the result is ERROR unless an open zone was found. Applies when BIND is started and has a configuration; another DNS server is services.review-dns-other.
 
 **Why.** A zone transfer hands over every name in the zone, which maps the network for an attacker.
 
@@ -1515,11 +1515,11 @@ Lists the primary and secondary zones of /etc/named.conf (or /etc/bind/named.con
 
 BIND dynamic updates are restricted (BIND 동적 업데이트가 제한됨) — severity high, lists what violates it.
 
-Lists the primary zones of /etc/named.conf (or /etc/bind/named.conf) and the files it includes whose allow-update contains any. Dynamic updates are off unless allow-update or update-policy is set; addresses, keys and an update-policy count as restricted. Applies when BIND is started and has a configuration; another DNS server is services.review-dns-other.
+Lists the primary zones that take dynamic updates from any host, and the secondary zones that pass them on to their primary: any in the allow-update, or the allow-update-forwarding, of the zone, its view or options. A primary that trusts the address of its secondary then takes updates from everyone. Both are off unless they are set; addresses, keys and an update-policy count as restricted. The configuration is the file that BIND is started with, and what it includes: the usual /etc/named.conf or /etc/bind/named.conf, or that of the options -c and -t in a unit, its environment file (such as NAMEDCONF in /etc/sysconfig/named or OPTIONS in /etc/default/named) or an init script. When several are started, each one counts. When the configuration is not known, or how BIND is started, the result is ERROR unless an open zone was found. Applies when BIND is started and has a configuration; another DNS server is services.review-dns-other.
 
 **Why.** Whoever can update a zone can point its names at their own hosts.
 
-**Fix.** Allow updates only with a key (`allow-update { key dhcp-updates; };`) or an update-policy, or remove allow-update.
+**Fix.** Allow updates only with a key (`allow-update { key dhcp-updates; };`) or an update-policy, or remove allow-update. For a secondary, list the clients in allow-update-forwarding, or remove it.
 
 #### `services.ftp-account-shell`
 
@@ -1675,7 +1675,7 @@ Applies when a file-sharing service the other checks do not read is started: NFS
 
 Review zone transfers and updates of the DNS server (DNS 서버의 존 전송·업데이트 설정 검토) — severity high, a review (`MANUAL`).
 
-Applies when a DNS server other than BIND is started, or BIND is started and has no named.conf at the usual places (BIND with a configuration is checked by services.bind-restrict-transfer and services.bind-restrict-update); then shows how it was started, for a review of its configuration. Not applicable otherwise.
+Applies when a DNS server other than BIND is started, or BIND is started and has no named.conf where it looks for it (BIND with a configuration is checked by services.bind-restrict-transfer and services.bind-restrict-update); then shows how it was started, for a review of its configuration. Not applicable otherwise.
 
 **Why.** Zone transfers map your network for attackers, and open dynamic updates let them change it.
 

@@ -520,6 +520,15 @@ var openrcScripts = map[string]openrcScript{
 			return evalArgs(opts)
 		},
 	},
+	"named": {
+		sums: []string{
+			"87cd7fac086b02ea230bf7d536701b4e4f6dcea144816eaa20e40052f5918f99",
+			"0b5809754dbcd7dc1c509bfd7f09c34da87908dc3a3213606234426c618ad12f", // edge
+		},
+		// The script tests the file of NAMED_CONF, and does not pass it to named.
+		vars: []string{"OPTS", "CPU", "NICELEVEL", "NAMED_CONF", "PIDFILE"},
+		args: func(s rcSettings, _ string) ([]commandArg, string) { return evalArgs(s.first("OPTS")) },
+	},
 	"sshd": {
 		sums: []string{
 			"9636f6af28e0b1ea569aa2328f7fdd9d346e7e0971d72b76500ef8d55a6f94f5", // 3.19 to 3.21
