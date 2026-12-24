@@ -406,15 +406,17 @@ the files it includes.
 
 ## `samba`
 
-Samba is the `samba` facts: /etc/samba/smb.conf.
+Samba is the `samba` facts: the shares of the smb.conf that smbd is started with (a unit with its drop-ins and environment
+files, an init script), and those that users made (net usershare). When several are started, the shares of all are listed.
 
 | Path | Type | |
 |---|---|---|
-| `samba.present` | bool | Present is false when there is no smb.conf. |
-| `samba.shares` | list of object | Shares are the shares ([global] and the special sections are not shares) and whether they allow guests. |
+| `samba.present` | bool | Present is false when there is no smb.conf where smbd looks for it. |
+| `samba.started` | bool | Started is true when something is seen that starts smbd, by any name. |
+| `samba.shares` | list of object | Shares are the shares ([global], [printers] and [IPC$] are not shares) and whether they allow guests. |
 | `samba.shares[].name` | string |  |
-| `samba.shares[].guest` | bool | Guest is true when the share is open to guests ("guest ok = yes" or "public = yes", on the share or as the default [global] had when the share began). |
-| `samba.shares[].where` | string | Where is the line that opens the share to guests, or the share's own line. |
+| `samba.shares[].guest` | bool | Guest is true when the share is open to guests: "guest ok" (or "public") or "guest only" is yes, on the share, in what it copies, or as the default of [global], and the share is available. Of a user share its file says it. |
+| `samba.shares[].where` | string | Where is the line that opens the share to guests, the share's own line, or the file of a user share. |
 
 ## `services`
 
