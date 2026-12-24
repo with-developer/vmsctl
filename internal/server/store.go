@@ -544,7 +544,7 @@ func (s *Store) applyMigration(ctx context.Context, conn *sql.Conn, version int,
 	if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)`, version, s.stamp()); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return commit(ctx, tx)
 }
 
 // foreignKey is one foreign key of a table.
@@ -775,7 +775,7 @@ func (s *Store) IngestScan(ctx context.Context, cred *Credential, res *engine.Re
 	}
 	defer insControl.Close()
 	for _, c := range res.Controls {
-		if _, err := insControl.ExecContext(ctx, scanRow, c.Profile, c.ID, string(c.Severity), string(c.Status), indexedTitle(&c)); err != nil {
+		if err := execPrepared(ctx, insControl, scanRow, c.Profile, c.ID, string(c.Severity), string(c.Status), indexedTitle(&c)); err != nil {
 			return nil, err
 		}
 	}
@@ -798,7 +798,7 @@ func (s *Store) IngestScan(ctx context.Context, cred *Credential, res *engine.Re
 		if !indexedCheck(&c) {
 			continue
 		}
-		if _, err := insCheck.ExecContext(ctx, scanRow, c.Ref, string(c.Severity), string(c.Status)); err != nil {
+		if err := execPrepared(ctx, insCheck, scanRow, c.Ref, string(c.Severity), string(c.Status)); err != nil {
 			return nil, err
 		}
 	}
@@ -847,7 +847,7 @@ func (s *Store) IngestScan(ctx context.Context, cred *Credential, res *engine.Re
 	if err := appendAuditKey(ctx, tx, received, cred.ID, remote, "ingest", ingestDetail(name, res.Scan.ID), digest, signing.Fingerprint(in.key)); err != nil {
 		return nil, err
 	}
-	if err := tx.Commit(); err != nil {
+	if err := commit(ctx, tx); err != nil {
 		return nil, err
 	}
 	return &IngestResult{ScanRow: scanRow, HostRow: hostRow, ReceivedAt: received, Digest: digest}, nil
@@ -881,6 +881,27 @@ func indexedCheck(c *engine.CheckResult) bool {
 	return c.Status != engine.StatusPass && c.Status != engine.StatusNotApplicable
 }
 
+// commit commits a transaction that was begun with ctx: every one that changes the database ends here. When ctx ends just before,
+// database/sql has rolled the transaction back by itself, and Commit says ErrTxDone, not why: the error is then ctx's too, by
+// which a command knows that it was interrupted.
+func commit(ctx context.Context, tx *sql.Tx) error {
+	err := tx.Commit()
+	if errors.Is(err, sql.ErrTxDone) && ctx.Err() != nil {
+		return fmt.Errorf("%w: %w", ctx.Err(), err)
+	}
+	return err
+}
+
+// execPrepared runs a statement that was prepared in a transaction begun with ctx. When ctx ends, database/sql closes the statement,
+// and running it says that, not why: the error is then ctx's too.
+func execPrepared(ctx context.Context, st *sql.Stmt, args ...any) error {
+	_, err := st.ExecContext(ctx, args...)
+	if err != nil && ctx.Err() != nil && !errors.Is(err, ctx.Err()) {
+		return fmt.Errorf("%w: %w", ctx.Err(), err)
+	}
+	return err
+}
+
 // Audit records an event that is not an ingest (a rejected request, a token created).
 func (s *Store) Audit(ctx context.Context, credentialID int64, remote, action, detail string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -891,7 +912,7 @@ func (s *Store) Audit(ctx context.Context, credentialID int64, remote, action, d
 	if err := appendAudit(ctx, tx, s.stamp(), credentialID, remote, action, detail); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return commit(ctx, tx)
 }
 
 const genesisHash = "0000000000000000000000000000000000000000000000000000000000000000"

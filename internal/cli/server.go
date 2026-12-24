@@ -411,7 +411,8 @@ other built-in profiles), so the dashboard has something to show. The data lives
 			if err != nil {
 				return err
 			}
-			srv := server.New(server.Config{Store: store, Rate: 600, Content: content})
+			srv := server.New(server.Config{Store: store, Rate: 600, Content: content,
+				Logger: slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), &slog.HandlerOptions{Level: slog.LevelError}))})
 			out := cmd.OutOrStdout()
 			return srv.Serve(cmd.Context(), server.ListenConfig{Addr: listen, PlainHTTP: true}, func(addr, _ string) {
 				fmt.Fprintf(out, "demo fleet: 12 made-up hosts, %d results\nopen http://%s and sign in with this read token:\n\n  %s\n\n(Ctrl-C ends the demo; the data is gone with it)\n", n, addr, token)

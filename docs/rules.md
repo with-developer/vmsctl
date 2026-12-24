@@ -52,7 +52,7 @@ vmsctl essentials — a short hardening baseline for Linux servers
 
 Accounts lock after repeated login failures (로그인에 여러 번 실패하면 계정이 잠김) — severity high, evaluates an expression.
 
-Checks that the login and (when an SSH server is present) sshd PAM stacks lock an account after at most `max_failures` failed attempts, with pam_faillock or pam_tally2. pam_faillock only locks with an authfail line plus a preauth or authsucc line, and sshd only uses PAM with UsePAM yes.
+Checks that the login and (when an SSH server is present) sshd PAM stacks lock an account after at most `max_failures` failed attempts, with pam_faillock or pam_tally2. pam_faillock only locks with an authfail line plus a preauth or authsucc line, and sshd only uses PAM with UsePAM yes, in sshd_config or as an option the server is started with.
 
 **Why.** Without a lockout, an attacker can try passwords against an account indefinitely.
 
@@ -635,11 +635,11 @@ Checks the global MaxAuthTries setting of the OpenSSH server, the number of auth
 
 SSH logins do not accept passwords (SSH 로그인이 비밀번호를 받지 않음) — severity medium, evaluates an expression.
 
-Checks that the OpenSSH server accepts neither PasswordAuthentication nor keyboard-interactive authentication, which is how a password is typed through PAM (named ChallengeResponseAuthentication before OpenSSH 8.7). On a live host the effective values come from `sshd -T`, so the defaults of the installed version count. The check is conservative: it also fails when keyboard-interactive is on but cannot produce a password prompt (UsePAM no).
+Checks that the OpenSSH server accepts neither PasswordAuthentication nor keyboard-interactive authentication, which is how a password is typed through PAM (named ChallengeResponseAuthentication before OpenSSH 8.7). On a live host the effective values come from `sshd -T`, so the defaults of the installed version count, and the options that a unit or an init script starts the server with (`-o`, `-f`) count over the files. The check is conservative: it also fails when keyboard-interactive is on but cannot produce a password prompt (UsePAM no).
 
 **Why.** A password can be guessed, reused and phished over the network; a key pair cannot be guessed and never leaves the client.
 
-**Fix.** Make sure every administrator can log in with a key, then set `PasswordAuthentication no` and `KbdInteractiveAuthentication no` in /etc/ssh/sshd_config (or a file it includes) and reload sshd.
+**Fix.** Make sure every administrator can log in with a key, then set `PasswordAuthentication no` and `KbdInteractiveAuthentication no` in /etc/ssh/sshd_config (or a file it includes) and reload sshd. When the evidence names another file, such as /etc/default/ssh or a unit file, take the option out there and restart the service.
 
 #### `ssh.permit-empty-passwords`
 
@@ -655,11 +655,11 @@ Checks the global PermitEmptyPasswords setting of the OpenSSH server. On a live 
 
 SSH does not allow direct root login (SSH root 직접 로그인 차단) — severity high, compares one setting.
 
-Checks the global PermitRootLogin setting of the OpenSSH server. On a live host the effective value comes from `sshd -T`, so the default of the installed version counts.
+Checks the global PermitRootLogin setting of the OpenSSH server. On a live host the effective value comes from `sshd -T`, so the default of the installed version counts. An option that the server is started with (`-o PermitRootLogin=...`, or another file with `-f`) counts too when a systemd unit, an init script, inetd or xinetd starts it; a server started in another way, such as by hand or as a container's command, is not seen.
 
 **Why.** Direct root logins remove accountability and expose the most privileged account to password guessing and stolen keys.
 
-**Fix.** Set `PermitRootLogin no` in /etc/ssh/sshd_config (or a file it includes) and reload sshd. Administrators log in with their own accounts and use sudo or su.
+**Fix.** Set `PermitRootLogin no` in /etc/ssh/sshd_config (or a file it includes) and reload sshd. When the evidence names another file, such as /etc/default/ssh, /etc/sysconfig/sshd or a unit file, the server is started with an option that wins over sshd_config: take it out there and restart the service. Administrators log in with their own accounts and use sudo or su.
 
 #### `ssh.permit-user-environment`
 
@@ -725,11 +725,11 @@ Checks the kernel parameter net.ipv4.icmp_echo_ignore_broadcasts (1: do not answ
 
 ICMP redirects are neither accepted nor sent (ICMP 리다이렉트를 받지도 보내지도 않음) — severity medium, evaluates an expression.
 
-Checks net.ipv4.conf.all.accept_redirects, net.ipv4.conf.default.accept_redirects, net.ipv4.conf.all.send_redirects and net.ipv4.conf.default.send_redirects, which must all be 0. On a running host the values are what the kernel reports; for a mounted root they are what the files of sysctl.d(5) set at boot, and one they do not set cannot be judged. The interfaces that exist are not looked at one by one: "default" covers the ones that appear later, and "all" the setting of every interface for accepting redirects.
+Checks net.ipv4.conf.all.accept_redirects, net.ipv4.conf.default.accept_redirects, net.ipv4.conf.all.send_redirects and net.ipv4.conf.default.send_redirects, which must all be 0, and that no network interface accepts or sends redirects on its own. "all" does not cover the interfaces: the kernel sends redirects where "all" or the interface has it on, and accepts them where either has (on an interface that forwards, where both have). "default" covers only interfaces that have no address yet. On a running host the values are what the kernel reports, for every interface but the loopback one, where no redirect arrives from a network. For a mounted root they are what the files of sysctl.d(5) set at boot: one of the four that they do not set cannot be judged, a line that turns redirects on for an interface by name fails, and one that does so with a wildcard (net.ipv4.conf.*.send_redirects = 1) cannot be judged, because not every version of the tools applies it.
 
 **Why.** A forged redirect changes the routes of a host, and a host that sends redirects tells others about its network.
 
-**Fix.** Set the four parameters to 0 in a file of /etc/sysctl.d and apply them with `sysctl --system`.
+**Fix.** Set the four parameters to 0 in a file of /etc/sysctl.d and apply them with `sysctl --system`. Interfaces that already have an address keep their own value, so turn it off there too, as root: `for i in /proc/sys/net/ipv4/conf/*; do echo 0 > "$i/accept_redirects"; echo 0 > "$i/send_redirects"; done`. After a restart the interfaces take the value of "default". Remove any line that turns redirects on for an interface (net.ipv4.conf.eth0.send_redirects = 1) from the files of sysctl.d.
 
 #### `sysctl.kptr-restrict`
 
@@ -901,7 +901,7 @@ KISA CII technical vulnerability assessment guide, 2026 edition — Unix servers
 
 Accounts lock after repeated login failures (로그인에 여러 번 실패하면 계정이 잠김) — severity high, evaluates an expression.
 
-Checks that the login and (when an SSH server is present) sshd PAM stacks lock an account after at most `max_failures` failed attempts, with pam_faillock or pam_tally2. pam_faillock only locks with an authfail line plus a preauth or authsucc line, and sshd only uses PAM with UsePAM yes.
+Checks that the login and (when an SSH server is present) sshd PAM stacks lock an account after at most `max_failures` failed attempts, with pam_faillock or pam_tally2. pam_faillock only locks with an authfail line plus a preauth or authsucc line, and sshd only uses PAM with UsePAM yes, in sshd_config or as an option the server is started with.
 
 **Why.** Without a lockout, an attacker can try passwords against an account indefinitely.
 
@@ -1883,11 +1883,11 @@ Lists Match blocks of the OpenSSH server configuration that set PermitRootLogin 
 
 SSH does not allow direct root login (SSH root 직접 로그인 차단) — severity high, compares one setting.
 
-Checks the global PermitRootLogin setting of the OpenSSH server. On a live host the effective value comes from `sshd -T`, so the default of the installed version counts.
+Checks the global PermitRootLogin setting of the OpenSSH server. On a live host the effective value comes from `sshd -T`, so the default of the installed version counts. An option that the server is started with (`-o PermitRootLogin=...`, or another file with `-f`) counts too when a systemd unit, an init script, inetd or xinetd starts it; a server started in another way, such as by hand or as a container's command, is not seen.
 
 **Why.** Direct root logins remove accountability and expose the most privileged account to password guessing and stolen keys.
 
-**Fix.** Set `PermitRootLogin no` in /etc/ssh/sshd_config (or a file it includes) and reload sshd. Administrators log in with their own accounts and use sudo or su.
+**Fix.** Set `PermitRootLogin no` in /etc/ssh/sshd_config (or a file it includes) and reload sshd. When the evidence names another file, such as /etc/default/ssh, /etc/sysconfig/sshd or a unit file, the server is started with an option that wins over sshd_config: take it out there and restart the service. Administrators log in with their own accounts and use sudo or su.
 
 ## stig-ubuntu2204 (revision 4)
 

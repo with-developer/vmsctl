@@ -56,6 +56,9 @@ func plantedHost() *hostfs.MemFS {
 		AddSymlink("/etc/systemd/system/multi-user.target.wants/snmpd.service", "/lib/systemd/system/snmpd.service").
 		AddFile("/lib/systemd/system/postfix.service", "[Service]\nExecStart=/usr/sbin/postfix start\n[Install]\nWantedBy=multi-user.target\n", 0o644, 0, 0).
 		AddSymlink("/etc/systemd/system/multi-user.target.wants/postfix.service", "/lib/systemd/system/postfix.service").
+		AddFile("/lib/systemd/system/ssh.service", "[Service]\nEnvironment=API_KEY=PLANTEDUNITENVIRONMENT\nEnvironmentFile=-/etc/default/ssh\nExecStart=/usr/sbin/sshd -D $SSHD_OPTS\n[Install]\nWantedBy=multi-user.target\n", 0o644, 0, 0).
+		AddFile("/etc/default/ssh", "SSHD_TOKEN=PLANTEDENVIRONMENTFILE\nSSHD_OPTS=\"-o PermitRootLogin=yes\"\n", 0o644, 0, 0).
+		AddSymlink("/etc/systemd/system/multi-user.target.wants/ssh.service", "/lib/systemd/system/ssh.service").
 		AddFile("/lib/systemd/system/named.service", "[Service]\nExecStart=/usr/sbin/named -f\n[Install]\nWantedBy=multi-user.target\n", 0o644, 0, 0).
 		AddSymlink("/etc/systemd/system/multi-user.target.wants/named.service", "/lib/systemd/system/named.service")
 }
@@ -92,7 +95,7 @@ func TestNoPlantedSecretInAScan(t *testing.T) {
 	for _, c := range res.Checks {
 		decided[c.Ref] = c.Status
 	}
-	for _, ref := range []string{"accounts.password-hash-method", "accounts.session-timeout-set", "env.path-current-dir", "files.cron-commands",
+	for _, ref := range []string{"accounts.password-hash-method", "accounts.session-timeout-set", "env.path-current-dir", "files.cron-commands", "ssh.permit-root-login",
 		"services.snmp-community-strong", "services.postfix-no-vrfy", "services.bind-restrict-transfer"} {
 		if st := decided[ref]; st != engine.StatusPass && st != engine.StatusFail {
 			t.Errorf("%s is %q: the scan did not read what it was to be tested on", ref, st)

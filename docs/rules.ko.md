@@ -51,7 +51,7 @@ vmsctl 에센셜 — 리눅스 서버를 위한 간추린 보안 강화 기준
 
 로그인에 여러 번 실패하면 계정이 잠김 — 심각도 높음, 식을 평가합니다.
 
-login과 (SSH 서버가 있으면) sshd의 PAM 스택이 pam_faillock이나 pam_tally2로 로그인 실패 `max_failures`번 이내에 계정을 잠그는지 확인합니다. pam_faillock은 authfail 줄과 함께 preauth나 authsucc 줄이 있어야 잠그고, sshd는 UsePAM yes일 때만 PAM을 사용합니다.
+login과 (SSH 서버가 있으면) sshd의 PAM 스택이 pam_faillock이나 pam_tally2로 로그인 실패 `max_failures`번 이내에 계정을 잠그는지 확인합니다. pam_faillock은 authfail 줄과 함께 preauth나 authsucc 줄이 있어야 잠그고, sshd는 UsePAM이 yes일 때만(sshd_config나 서버를 시작할 때 넘기는 옵션으로 정합니다) PAM을 사용합니다.
 
 **이유.** 잠금이 없으면 공격자가 한 계정에 대해 비밀번호를 끝없이 시도할 수 있습니다.
 
@@ -634,11 +634,11 @@ OpenSSH 서버의 전역 MaxAuthTries 설정, 즉 연결 하나에서 허용하�
 
 SSH 로그인이 비밀번호를 받지 않음 — 심각도 중간, 식을 평가합니다.
 
-OpenSSH 서버가 PasswordAuthentication도, keyboard-interactive 인증(PAM을 거쳐 비밀번호를 입력하는 방식이며 OpenSSH 8.7 전에는 ChallengeResponseAuthentication이라는 이름이었습니다)도 받지 않는지 확인합니다. 실행 중인 호스트에서는 `sshd -T`가 알려 주는 실제 적용값을 쓰므로 설치된 버전의 기본값도 반영됩니다. 이 점검은 보수적이라, keyboard-interactive가 켜져 있어도 비밀번호 입력창을 띄울 수 없는 경우(UsePAM no)까지 실패로 처리합니다.
+OpenSSH 서버가 PasswordAuthentication도, keyboard-interactive 인증(PAM을 거쳐 비밀번호를 입력하는 방식이며 OpenSSH 8.7 전에는 ChallengeResponseAuthentication이라는 이름이었습니다)도 받지 않는지 확인합니다. 실행 중인 호스트에서는 `sshd -T`가 알려 주는 실제 적용값을 쓰므로 설치된 버전의 기본값도 반영되고, 유닛이나 init 스크립트가 서버를 시작할 때 넘기는 옵션(`-o`, `-f`)은 설정 파일보다 우선해서 반영됩니다. 이 점검은 보수적이라, keyboard-interactive가 켜져 있어도 비밀번호 입력창을 띄울 수 없는 경우(UsePAM no)까지 실패로 처리합니다.
 
 **이유.** 비밀번호는 네트워크를 통해 추측당하고, 재사용되고, 피싱당할 수 있습니다. 키 쌍은 추측할 수 없고 클라이언트 밖으로 나가지도 않습니다.
 
-**조치 방법.** 모든 관리자가 키로 로그인할 수 있는지 먼저 확인한 뒤, /etc/ssh/sshd_config(또는 그 파일이 포함하는 파일)에 `PasswordAuthentication no`와 `KbdInteractiveAuthentication no`를 설정하고 sshd를 다시 불러오세요.
+**조치 방법.** 모든 관리자가 키로 로그인할 수 있는지 먼저 확인한 뒤, /etc/ssh/sshd_config(또는 그 파일이 포함하는 파일)에 `PasswordAuthentication no`와 `KbdInteractiveAuthentication no`를 설정하고 sshd를 다시 불러오세요. 증거에 /etc/default/ssh나 유닛 파일 같은 다른 파일이 나오면 그 파일에서 옵션을 지우고 서비스를 다시 시작하세요.
 
 #### `ssh.permit-empty-passwords`
 
@@ -654,11 +654,11 @@ OpenSSH 서버의 전역 PermitEmptyPasswords 설정을 확인합니다. 실행 
 
 SSH root 직접 로그인 차단 — 심각도 높음, 설정 하나를 비교합니다.
 
-OpenSSH 서버의 전역 PermitRootLogin 설정을 확인합니다. 실행 중인 호스트에서는 `sshd -T`가 알려 주는 실제 적용값을 쓰므로, 설치된 버전의 기본값도 함께 반영됩니다.
+OpenSSH 서버의 전역 PermitRootLogin 설정을 확인합니다. 실행 중인 호스트에서는 `sshd -T`가 알려 주는 실제 적용값을 쓰므로, 설치된 버전의 기본값도 함께 반영됩니다. systemd 유닛, init 스크립트, inetd, xinetd가 서버를 시작할 때 넘기는 옵션(`-o PermitRootLogin=...`, 다른 설정 파일을 지정하는 `-f`)도 반영합니다. 직접 실행했거나 컨테이너의 명령으로 실행한 서버의 옵션은 확인하지 못합니다.
 
 **이유.** root로 직접 로그인하면 누가 접속했는지 추적할 수 없고, 가장 강한 권한을 가진 계정이 비밀번호 추측과 키 유출에 그대로 노출됩니다.
 
-**조치 방법.** /etc/ssh/sshd_config(또는 그 파일이 포함하는 파일)에 `PermitRootLogin no`를 설정하고 sshd를 다시 불러오세요. 관리자는 각자의 계정으로 로그인한 뒤 sudo나 su를 사용합니다.
+**조치 방법.** /etc/ssh/sshd_config(또는 그 파일이 포함하는 파일)에 `PermitRootLogin no`를 설정하고 sshd를 다시 불러오세요. 증거에 /etc/default/ssh, /etc/sysconfig/sshd나 유닛 파일 같은 다른 파일이 나오면 서버를 시작할 때 넘기는 옵션이 sshd_config보다 우선하는 것이니, 그 파일에서 옵션을 지우고 서비스를 다시 시작하세요. 관리자는 각자의 계정으로 로그인한 뒤 sudo나 su를 사용합니다.
 
 #### `ssh.permit-user-environment`
 
@@ -724,11 +724,11 @@ OpenSSH 서버의 전역 X11Forwarding 설정을 확인합니다. 실행 중인 
 
 ICMP 리다이렉트를 받지도 보내지도 않음 — 심각도 중간, 식을 평가합니다.
 
-net.ipv4.conf.all.accept_redirects, net.ipv4.conf.default.accept_redirects, net.ipv4.conf.all.send_redirects, net.ipv4.conf.default.send_redirects를 확인하며, 넷 다 0이어야 합니다. 실행 중인 호스트에서는 커널이 알려 주는 값을 쓰고, 마운트한 루트에서는 부팅할 때 sysctl.d(5)의 파일이 정하는 값을 씁니다. 그 파일이 정하지 않은 값은 판단할 수 없습니다. 존재하는 인터페이스를 하나씩 보지는 않습니다. "default"는 나중에 생기는 인터페이스에 적용되고, "all"은 모든 인터페이스의 리다이렉트 수신 설정에 적용됩니다.
+net.ipv4.conf.all.accept_redirects, net.ipv4.conf.default.accept_redirects, net.ipv4.conf.all.send_redirects, net.ipv4.conf.default.send_redirects가 모두 0인지, 그리고 자체 설정으로 리다이렉트를 받거나 보내는 네트워크 인터페이스가 없는지 확인합니다. "all"만으로는 인터페이스까지 꺼지지 않습니다. 커널은 "all"이나 인터페이스 중 하나라도 켜져 있으면 리다이렉트를 보내고, 받는 것도 둘 중 하나라도 켜져 있으면 받습니다(패킷을 전달하는 인터페이스에서는 둘 다 켜져 있을 때만 받습니다). "default"는 아직 주소가 없는 인터페이스에만 적용됩니다. 실행 중인 호스트에서는 커널이 알려 주는 값을 쓰며, 네트워크에서 리다이렉트가 들어올 일이 없는 루프백을 뺀 모든 인터페이스를 봅니다. 마운트한 루트에서는 부팅할 때 sysctl.d(5)의 파일이 정하는 값을 씁니다. 네 매개변수 중 파일이 정하지 않은 것이 있으면 판단할 수 없습니다. 이름을 적은 인터페이스에 리다이렉트를 켜는 줄이 있으면 실패하고, 와일드카드로 켜는 줄(net.ipv4.conf.*.send_redirects = 1)이 있으면 도구 버전에 따라 적용되지 않기도 하므로 판단할 수 없습니다.
 
 **이유.** 위조된 리다이렉트는 호스트의 경로를 바꾸고, 리다이렉트를 보내는 호스트는 자기 네트워크 구조를 다른 곳에 알려 줍니다.
 
-**조치 방법.** /etc/sysctl.d의 파일에서 네 매개변수를 모두 0으로 설정하고 `sysctl --system`으로 적용하세요.
+**조치 방법.** /etc/sysctl.d의 파일에서 네 매개변수를 모두 0으로 설정하고 `sysctl --system`으로 적용하세요. 이미 주소가 있는 인터페이스는 자기 값을 그대로 유지하므로, root로 다음 명령을 실행해 함께 끄세요. `for i in /proc/sys/net/ipv4/conf/*; do echo 0 > "$i/accept_redirects"; echo 0 > "$i/send_redirects"; done` 재부팅한 뒤에는 인터페이스가 "default" 값을 따릅니다. sysctl.d의 파일에 인터페이스별로 리다이렉트를 켜는 줄(net.ipv4.conf.eth0.send_redirects = 1)이 있으면 지우세요.
 
 #### `sysctl.kptr-restrict`
 
@@ -900,7 +900,7 @@ Debian과 Ubuntu: unattended-upgrades가 설치되어 있고, APT::Periodic::Una
 
 로그인에 여러 번 실패하면 계정이 잠김 — 심각도 높음, 식을 평가합니다.
 
-login과 (SSH 서버가 있으면) sshd의 PAM 스택이 pam_faillock이나 pam_tally2로 로그인 실패 `max_failures`번 이내에 계정을 잠그는지 확인합니다. pam_faillock은 authfail 줄과 함께 preauth나 authsucc 줄이 있어야 잠그고, sshd는 UsePAM yes일 때만 PAM을 사용합니다.
+login과 (SSH 서버가 있으면) sshd의 PAM 스택이 pam_faillock이나 pam_tally2로 로그인 실패 `max_failures`번 이내에 계정을 잠그는지 확인합니다. pam_faillock은 authfail 줄과 함께 preauth나 authsucc 줄이 있어야 잠그고, sshd는 UsePAM이 yes일 때만(sshd_config나 서버를 시작할 때 넘기는 옵션으로 정합니다) PAM을 사용합니다.
 
 **이유.** 잠금이 없으면 공격자가 한 계정에 대해 비밀번호를 끝없이 시도할 수 있습니다.
 
@@ -1882,11 +1882,11 @@ OpenSSH 서버 설정의 Match 블록 중에서 PermitRootLogin을 "no"가 아�
 
 SSH root 직접 로그인 차단 — 심각도 높음, 설정 하나를 비교합니다.
 
-OpenSSH 서버의 전역 PermitRootLogin 설정을 확인합니다. 실행 중인 호스트에서는 `sshd -T`가 알려 주는 실제 적용값을 쓰므로, 설치된 버전의 기본값도 함께 반영됩니다.
+OpenSSH 서버의 전역 PermitRootLogin 설정을 확인합니다. 실행 중인 호스트에서는 `sshd -T`가 알려 주는 실제 적용값을 쓰므로, 설치된 버전의 기본값도 함께 반영됩니다. systemd 유닛, init 스크립트, inetd, xinetd가 서버를 시작할 때 넘기는 옵션(`-o PermitRootLogin=...`, 다른 설정 파일을 지정하는 `-f`)도 반영합니다. 직접 실행했거나 컨테이너의 명령으로 실행한 서버의 옵션은 확인하지 못합니다.
 
 **이유.** root로 직접 로그인하면 누가 접속했는지 추적할 수 없고, 가장 강한 권한을 가진 계정이 비밀번호 추측과 키 유출에 그대로 노출됩니다.
 
-**조치 방법.** /etc/ssh/sshd_config(또는 그 파일이 포함하는 파일)에 `PermitRootLogin no`를 설정하고 sshd를 다시 불러오세요. 관리자는 각자의 계정으로 로그인한 뒤 sudo나 su를 사용합니다.
+**조치 방법.** /etc/ssh/sshd_config(또는 그 파일이 포함하는 파일)에 `PermitRootLogin no`를 설정하고 sshd를 다시 불러오세요. 증거에 /etc/default/ssh, /etc/sysconfig/sshd나 유닛 파일 같은 다른 파일이 나오면 서버를 시작할 때 넘기는 옵션이 sshd_config보다 우선하는 것이니, 그 파일에서 옵션을 지우고 서비스를 다시 시작하세요. 관리자는 각자의 계정으로 로그인한 뒤 sudo나 su를 사용합니다.
 
 ## stig-ubuntu2204 (리비전 4)
 

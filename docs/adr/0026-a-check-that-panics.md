@@ -24,3 +24,5 @@ what the panic said, which can hold a value of the host; in the `show` of a manu
 - One bad rule of a policy pack costs its own check and no other.
 - Until the bug is fixed, the way around such an `ERROR` is a profile without the check.
 - A collector that panics is as before: the checks that read it are `ERROR`, and `errors: true` covers them.
+  Its error names the collector and, like the reason above, never has what the panic said. Nor does the error of the image
+  loader, or the server's log of a request whose handler panicked (#569).
