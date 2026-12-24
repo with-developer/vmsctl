@@ -45,7 +45,8 @@ type Services struct {
 	// Units maps a systemd unit name (ssh.service, telnet.socket,
 	// getty@tty1.service) to how it is set up. Every unit with a file is
 	// listed. So is one with only an enabling link when it is not known that
-	// no unit directory has its file.
+	// no unit directory has its file, or when systemd makes the unit from an
+	// init script. It is partial when such a script cannot be read.
 	Units map[string]Unit `json:"units"`
 	// SysV maps an /etc/init.d script to whether a boot runlevel starts it.
 	// systemd runs such scripts too, unless a unit of the same name exists.
@@ -67,7 +68,8 @@ type Services struct {
 	// talk, echo, discard, daytime and chargen), whatever program has the port;
 	// only rsyslogd, syslog-ng and sshd are known to be another service. On the
 	// loopback interface a program that is seen has to be the service's own. It is partial
-	// when the active units or the sockets are unknown, when a command of a
+	// when the active units or the sockets are unknown, when an init script that may be the
+	// one of an enabled unit without a file cannot be read, when a command of a
 	// unit or of /etc/inittab runs a program that cannot be told, as "sh -c" with a
 	// variable that only the running service has, and when it cannot be told which
 	// services another one of OpenRC needs while one that is not started has a
@@ -188,15 +190,22 @@ func (servicesCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fa
 	s, r, err := readServices(ctx, h)
 	skipped := slices.Concat(r.skipped, r.unitProblems)
 	f := engine.Facts{Value: s, Complete: len(skipped) == 0, Skipped: skipped}
+	partial := func(problems ...string) { // what is started, for these reasons
+		if len(problems) > 0 {
+			f.Partial, f.Skipped = []string{"started"}, append(f.Skipped, problems...)
+		}
+	}
 	if err != nil {
 		// Without the active units, a running service can hide.
-		f.Unknown, f.Partial, f.Skipped = []string{"active"}, []string{"started"}, append(f.Skipped, err.Error())
+		f.Unknown = []string{"active"}
+		partial(err.Error())
 	}
-	if len(r.unknownPrograms) > 0 {
-		f.Partial, f.Skipped = []string{"started"}, append(f.Skipped, r.unknownPrograms...)
-	}
+	partial(r.unknownPrograms...)
 	if r.sockets != nil {
-		f.Partial, f.Skipped = []string{"started"}, append(f.Skipped, r.sockets.Error())
+		partial(r.sockets.Error())
+	}
+	if partial(slices.Sorted(maps.Values(r.unsureUnits))...); len(r.unsureUnits) > 0 {
+		f.Partial = []string{"started", "units"}
 	}
 	return f, nil
 }
@@ -205,7 +214,7 @@ func (servicesCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fa
 // active units are not known; the reader's skipped, unitProblems and sockets say what else
 // is missing.
 func readServices(ctx context.Context, h *hostfs.Host) (*Services, *serviceReader, error) {
-	r := &serviceReader{fsys: h.FS, unitFiles: newUnitFiles(h.FS, h.Live), wantedScripts: map[string]string{}}
+	r := &serviceReader{fsys: h.FS, unitFiles: newUnitFiles(h.FS, h.Live), wantedScripts: map[string]string{}, madeUnits: map[string]bool{}, unsureUnits: map[string]string{}}
 	r.openrc, r.bySystemd = r.openrcServices(h.Live), r.startedBySystemd(h.Live)
 	s := &Services{Units: r.units(), SysV: r.sysv(), Inetd: r.inetd(), Xinetd: r.xinetd(), Active: map[string]string{}}
 	s.Systemd, s.BySystemd = r.systemd, r.bySystemd
@@ -250,6 +259,9 @@ func (r *serviceReader) started(ctx context.Context, s *Services) []StartedServi
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(s.Units)) {
+		if r.wantedScripts[strings.TrimSuffix(name, ".service")] != "" {
+			continue // the script is below
+		}
 		if u := s.Units[name]; u.Enabled && !u.Masked && ctx.Err() == nil {
 			unit(name, "unit", u.Source)
 		}
@@ -276,9 +288,17 @@ func (r *serviceReader) started(ctx context.Context, s *Services) []StartedServi
 			continue
 		}
 		// systemd ignores a script when a unit of the same name exists. Another init does not.
-		if sv := s.SysV[name]; sv.Enabled && (!r.bySystemd || s.Units[name+".service"].Source == "") {
+		sv, link := s.SysV[name], r.wantedScripts[name]
+		if link != "" || sv.Enabled && (!r.bySystemd || s.Units[name+".service"].Source == "") {
 			for _, program := range r.scriptServers(name) {
-				out = append(out, StartedService{Service: name, Name: name, Kind: "sysv", Program: program, Source: sv.Source})
+				out = append(out, StartedService{Service: name, Name: name, Kind: "sysv", Program: program, Source: cmp.Or(link, sv.Source)})
+			}
+			if unit := r.madeUnit(name); len(unit.exec)+len(unit.pre)+len(unit.post) > 0 { // of its drop-ins
+				for _, program := range r.programs(strings.TrimSuffix(name, ".sh") + ".service") {
+					if program != "" {
+						out = append(out, StartedService{Service: name, Name: name, Kind: "sysv", Program: program, Source: cmp.Or(link, sv.Source)})
+					}
+				}
 			}
 		}
 	}
@@ -443,10 +463,14 @@ type serviceReader struct {
 	bySystemd       bool // systemd starts the target
 	unitDirUnread   bool // a unit directory could not be read
 	// wantedScripts are the init scripts that a unit directory enables under
-	// the name of a unit that has no file, by name: systemd makes the unit
-	// from the script.
+	// the name of a unit that has no file, by name, with the link that does:
+	// systemd makes the unit from the script.
 	wantedScripts map[string]string
-	sockets       error // why the listening sockets are not known
+	madeUnits     map[string]bool // the units that systemd makes of them
+	// unsureUnits are the enabled units without a file that a script which
+	// cannot be read may provide, by name, and why. They are not in Units.
+	unsureUnits map[string]string
+	sockets     error // why the listening sockets are not known
 }
 
 // readDir lists dir; a missing directory is empty, an unreadable one is
@@ -522,14 +546,10 @@ func (r *serviceReader) units() map[string]Unit {
 				u = r.unitFile(e)
 			}
 			if e.IsSymlink() && r.unitGone(units, name, e.Path) {
-				if service, ok := strings.CutSuffix(name, ".service"); ok && r.bySystemd && !known {
-					for _, script := range r.scriptsOf(service) {
-						if r.wantedScripts[script] == "" && r.scriptRuns(script) {
-							r.wantedScripts[script] = e.Path
-						}
-					}
+				if !r.madeOfScript(units, name, e.Path) {
+					continue
 				}
-				continue
+				u.File = ""
 			}
 			if !u.Enabled {
 				u.Enabled, u.Source = true, e.Path
@@ -641,14 +661,9 @@ func (r *serviceReader) sysv() map[string]SysVScript {
 				continue
 			}
 			name := path.Base(target)
-			if s, ok := scripts[name]; ok && !s.Enabled && r.scriptRuns(name) {
+			if s, ok := scripts[name]; ok && !s.Enabled && r.madeUnitRuns(name) {
 				scripts[name] = SysVScript{Enabled: true, Source: e.Path}
 			}
-		}
-	}
-	for name, link := range r.wantedScripts {
-		if !scripts[name].Enabled {
-			scripts[name] = SysVScript{Enabled: true, Source: link}
 		}
 	}
 	for name, o := range r.openrc {

@@ -1,6 +1,7 @@
 package collect
 
 import (
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -11,11 +12,14 @@ import (
 
 // This file tells what a removed package leaves behind from what still starts.
 // "apt remove" keeps the links that enable a unit, the init script and its
-// start links; only "apt purge" deletes them. We compared it with systemd 249,
-// 252, 257 and 259, and with sysvinit.
+// start links; only "apt purge" deletes them. We compared it with systemd 219,
+// 239, 249, 252, 257 and 259, and with sysvinit.
 //
-// Something that cannot be told counts as started, as before: a directory that
-// cannot be read, or a file system that is not mounted under --root.
+// This only takes away from what is enabled, and only what is known not to
+// start. A unit that may start, because a directory cannot be read, a file
+// system is not mounted under --root or versions of systemd differ, stays
+// enabled as the link says. Nothing else is enabled for want of knowing: that
+// would let a check pass that wants a service on.
 
 // unitGone reports whether systemd has nothing to start for an enabled unit,
 // because no unit directory has its file. link is what enables it, and units
@@ -28,32 +32,58 @@ func (r *serviceReader) unitGone(units map[string]Unit, name, link string) bool 
 	}
 	unit := r.unitFiles.canonical(name)
 	alias, known := units[name]
-	if r.unitDirUnread || alias.Masked {
+	if r.unitDirUnread || alias.Masked || r.hasUnitFile(name) || r.hasUnitFile(unit) {
 		return false
-	}
-	if units[unit].Masked {
-		return known // an alias of a unit that cannot start
-	}
-	if file := r.unitFiles.file(unit); file != "" {
-		if _, err := r.fsys.Stat(file); !hostfs.IsMissing(err) {
-			return false
-		}
 	}
 	// Where the link goes does not matter when a unit directory has the name.
 	// CentOS 7 takes the file that it goes to when none has.
-	places := []string{link}
-	if known {
-		places[0] = alias.Source
-	}
-	if u, ok := units[unit]; ok {
-		places = append(places, u.Source)
-	}
+	return known || r.leadsNowhere(link)
+}
+
+// hasUnitFile reports whether any unit directory has a file for a unit, its
+// own or its template's, or may have one. It need not be the directory that
+// counts: when that one has a link to nothing, or for an alias of a masked
+// unit, systemd 219 and 239 take the file of another one. systemd 249 and later
+// do not, but which version starts the target is not known here.
+func (r *serviceReader) hasUnitFile(unit string) bool {
+	names := []string{unit}
 	if prefix, instance, suffix, _ := unitNameParts(unit); instance != "" {
-		if u, ok := units[prefix+"@"+suffix]; ok {
-			places = append(places, u.Source)
-		}
+		template := prefix + "@" + suffix
+		names = append(names, template, r.unitFiles.canonical(template))
 	}
-	return !slices.ContainsFunc(places, func(p string) bool { return !r.leadsNowhere(p) })
+	return slices.ContainsFunc(unitDirs, func(dir string) bool {
+		return slices.ContainsFunc(names, func(name string) bool { return r.mayBeUnitFile(path.Join(dir, name)) })
+	})
+}
+
+// mayBeUnitFile reports whether there is a file at a path of a unit directory
+// that does not mask the unit, or it is not known where its link leads.
+func (r *serviceReader) mayBeUnitFile(file string) bool {
+	if _, err := r.fsys.Lstat(file); hostfs.IsMissing(err) {
+		return false
+	}
+	name := file
+	for range 8 { // links to links
+		fi, err := r.fsys.Lstat(name)
+		if err != nil {
+			return !r.leadsNowhere(file)
+		}
+		if !fi.IsSymlink() {
+			return fi.Size > 0 && !fi.IsDir()
+		}
+		target, err := r.fsys.ReadLink(name)
+		if err != nil {
+			return true
+		}
+		if target == "/dev/null" {
+			return false
+		}
+		if !path.IsAbs(target) {
+			target = path.Join(path.Dir(name), target)
+		}
+		name = path.Clean(target)
+	}
+	return true
 }
 
 // leadsNowhere reports whether a link of a unit directory is known to lead to
@@ -100,36 +130,72 @@ func (r *serviceReader) hasEntries(dir string) bool {
 // scriptUnit returns the init script that is all a unit runs, as in a unit that
 // systemd-sysv-generator writes, "" for any other unit.
 func (r *serviceReader) scriptUnit(name string) string {
-	s := r.unitFiles.load(r.unitFiles.service(name))
-	if len(s.pre)+len(s.post)+len(s.ownTree) > 0 || len(s.exec) != 1 || s.exec[0].invalid {
+	service := r.unitFiles.service(name)
+	s := r.unitFiles.load(service)
+	if len(s.exec) != 1 || s.exec[0].invalid || s.runsMore() {
 		return ""
 	}
-	dir, script := path.Split(s.exec[0].program)
-	if dir != "/etc/init.d/" && dir != "/etc/rc.d/init.d/" {
+	program, known := expandSpecifiers(s.exec[0].program, service)
+	dir, script := path.Split(program)
+	if !known || dir != "/etc/init.d/" && dir != "/etc/rc.d/init.d/" {
 		return ""
 	}
 	return script
 }
 
-// scriptsOf returns the init scripts from which systemd makes a unit of this
-// name: by their name, with or without .sh, or by what their header says that
-// they provide. One that cannot be read may provide anything.
-func (r *serviceReader) scriptsOf(service string) []string {
-	var scripts []string
+// runsMore reports whether a unit can do something when its main command does
+// nothing on the target: it has other commands, or files of its own, among
+// which the program of an init script can be.
+func (s *unitSettings) runsMore() bool {
+	return len(s.pre)+len(s.post) > 0 || slices.Contains(slices.Collect(maps.Values(s.ownFiles)), true)
+}
+
+// madeOfScript reports whether systemd makes the unit that a link enables from
+// an init script, because no unit directory has its file. The scripts are kept
+// in wantedScripts. One that cannot be read may provide any unit; that is kept
+// in unsureUnits.
+func (r *serviceReader) madeOfScript(units map[string]Unit, name, link string) bool {
+	service, ok := strings.CutSuffix(name, ".service")
+	if !ok || !r.bySystemd {
+		return false
+	}
+	delete(r.unitFiles.files, name) // the link leads to none
+	// systemd 252 starts the unit of a script by an alias, 239 does not.
+	names := []string{service, strings.TrimSuffix(r.unitFiles.canonical(name), ".service")}
+	var scripts, unread []string
+	seen := map[string]bool{} // one directory is most often a link to the other
 	for _, dir := range []string{"/etc/init.d", "/etc/rc.d/init.d"} {
 		entries, _ := r.fsys.ReadDir(dir) // sysv reports one that cannot be read
 		for _, e := range entries {
-			name := path.Base(e.Path)
-			if e.IsDir() || slices.Contains(scripts, name) {
+			script := path.Base(e.Path)
+			own := strings.TrimSuffix(script, ".sh")
+			if e.IsDir() || strings.HasPrefix(script, ".") || seen[script] {
 				continue
 			}
+			seen[script] = true
 			text, err := r.fsys.ReadFile(e.Path)
-			if strings.TrimSuffix(name, ".sh") == service || err != nil && !hostfs.IsMissing(err) || provides(string(text), service) {
-				scripts = append(scripts, name)
+			named := slices.Contains(names, own) || slices.ContainsFunc(names, func(n string) bool { return provides(string(text), n) })
+			switch {
+			case !named && (err == nil || hostfs.IsMissing(err)) || !r.madeUnitRuns(script):
+			case units[own+".service"].Masked || r.hasUnitFile(own+".service"):
+				// systemd passes over the script of a unit that is there.
+			case named:
+				scripts = append(scripts, script)
+			default:
+				unread = append(unread, e.Path)
 			}
 		}
 	}
-	return scripts
+	r.madeUnits[name] = len(scripts) > 0
+	for _, script := range scripts {
+		if r.wantedScripts[script] == "" {
+			r.wantedScripts[script] = link
+		}
+	}
+	if len(scripts) == 0 && len(unread) > 0 {
+		r.unsureUnits[name] = link + ": whether " + name + " is the unit of an init script is not known, because " + strings.Join(unread, ", ") + " cannot be read"
+	}
+	return len(scripts) > 0
 }
 
 // provides reports whether the header of an init script has a name in its
@@ -154,15 +220,48 @@ func isProgramPath(name string) bool {
 // and systemd then pass over. The packages of Ubuntu 22.04 do not; their
 // scripts end when their program is not there.
 func (r *serviceReader) scriptRuns(name string) bool {
+	return r.mayRunScript(name) && !r.scriptEnds(name)
+}
+
+// madeUnitRuns is scriptRuns for a script that systemd-sysv-generator makes a
+// unit of, when that unit is not among the files: its drop-ins can make it run
+// something else.
+func (r *serviceReader) madeUnitRuns(name string) bool {
+	if !r.mayRunScript(name) {
+		return false
+	}
+	if !r.scriptEnds(name) {
+		return true
+	}
+	s := r.madeUnit(name)
+	// Not all aliases, whose drop-ins count too, are known yet.
+	defer clear(r.unitFiles.loaded)
+	return len(s.exec) > 0 || len(s.problems) > 0 || s.runsMore()
+}
+
+// madeUnit returns the drop-ins of the unit that systemd makes of an init
+// script and that has no file; none with another init.
+func (r *serviceReader) madeUnit(script string) *unitSettings {
+	name := strings.TrimSuffix(script, ".sh") + ".service"
+	if !r.bySystemd || r.unitFiles.file(name) != "" {
+		return &unitSettings{}
+	}
+	return r.unitFiles.load(name)
+}
+
+// mayRunScript reports whether an init script is there and executable.
+func (r *serviceReader) mayRunScript(name string) bool {
 	script := initScript(r.fsys, name)
 	if r.nothingAt(script, func(p string) bool { return strings.HasPrefix(p, "/etc/") || isProgramPath(p) }) {
 		return false
 	}
-	if fi, err := r.fsys.Stat(script); err == nil && fi.Mode&0o111 == 0 {
-		return false
-	}
-	text, err := r.fsys.ReadFile(script)
-	return err != nil || !r.endsWithoutProgram(string(text))
+	fi, err := r.fsys.Stat(script)
+	return err != nil || fi.Mode&0o111 != 0
+}
+
+func (r *serviceReader) scriptEnds(name string) bool {
+	text, err := r.fsys.ReadFile(initScript(r.fsys, name))
+	return err == nil && r.endsWithoutProgram(string(text))
 }
 
 var (

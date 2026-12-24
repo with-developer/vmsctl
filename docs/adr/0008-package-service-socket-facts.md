@@ -263,24 +263,37 @@ purge`. These counted: "time synchronization is enabled" passed after chrony was
 snmpd was. On CentOS 7 `yum remove` leaves the links of nfs-server and rpcbind.socket. OpenRC was right already: `apk del` leaves an entry in the
 runlevel that leads to nothing, which does not count.
 
-We installed and removed about 60 packages on Debian 12 and 13, Ubuntu 22.04 to 26.04, CentOS 7, Rocky Linux 9 and Alpine 3.22, and booted systemd 249, 252, 257
-and 259 with a unit for each case below.
+We installed and removed about 60 packages on Debian 12 and 13, Ubuntu 22.04 to 26.04, CentOS 7, Rocky Linux 9 and Alpine 3.22, and booted systemd 239, 249, 252,
+257 and 259 with a unit for each case below. For systemd 219 (CentOS 7) we asked `systemd --test` which units it loads, and its generator which
+units it makes.
+
+The rules only take away from what the links and scripts enable, and only what no version of systemd that we support starts. They turn nothing
+else on: some checks want a service off and others want one on (time synchronization, a firewall, updates), so counting too much is a false
+pass as well.
 
 - **An enabling link without a unit file does not count**, and `services.units` does not list the unit. The name of the link is what matters:
   the unit file can be in any unit directory, be an alias, or be the template of an instance. Only drop-ins are no unit file.
   A link to a file in another place counts when no unit directory has the name: systemd 219 of CentOS 7 loads that file, the later ones do not.
-- systemd makes a unit of an init script that has no unit file, so **a link with the name of an init script does count**, as the script, also
-  when no start link starts it. The name can be that of the script, without `.sh`, or one of its `Provides:` line.
-- An alias of a masked unit does not start, so a link with its name does not count.
+- **A unit file with the name in any unit directory is enough for the link to count**, also when it is not the one that takes precedence. When
+  `/etc/systemd/system` has a link to nothing, or for an alias of a masked unit, systemd 219 and 239 start the file of the next
+  directory; 249 and later start nothing.
+- systemd makes a unit of an init script that has no unit file, so **a link with the name of an init script does count**, also
+  when no start link starts it. The name can be that of the script, without `.sh`, or one of its `Provides:` line, or that of an alias of such
+  a unit (252 starts that one, 239 does not). It does not count when the script's own unit is masked or has a file: systemd passes over the script.
+  `services.units` lists the unit as enabled, and `services.started` has the script.
+- **A script that cannot be read may provide any name.** When a link without a unit file is left and no other script explains it, `services.units` and
+  `services.started` are partial: checks that want a service on or off are `ERROR`, neither is decided. Root reads every script.
 - Mounts, swaps, slices, scopes and devices need no file, so their links count as before.
 - **An init script that is not executable does not count.** dpkg takes that right from the script of a removed package, and neither systemd
   nor sysvinit runs it then.
 - Ubuntu 22.04 leaves the script executable. It masks the unit, but `tftpd-hpa` and `xinetd` have none: systemd makes one, whose script ends
   at once, and the unit stays active (exited). **A script does not count when it ends because its program is not there**, which is
   known only when the script has nothing but plain assignments before a line such as `test -x $DAEMON || exit 0`. Any other line before it
-  (a file that is sourced, a function, a command) can change what happens, and the script counts. So does its unit. `services.active`
-  does not have the unit of a script that does not count and that has exited.
-- **What cannot be told counts, as before.** When a unit directory cannot be read, no unit is taken to be gone. On an image or with `--root` a
+  (a file that is sourced, a function, a command) can change what happens, and the script counts. So does its unit,
+  and one that has other commands or files of its own (`BindPaths=`, `ExtensionImages=`, `RootImage=`, ...), where the program can be, or whose script
+  is not known because of a specifier. Drop-ins of a unit that systemd makes of a script are read for this too, and
+  for the programs that they add. `services.active` does not have the unit of a script that does not count and that has exited.
+- **Otherwise what cannot be told counts as it did, by its link.** When a unit directory cannot be read, no unit is taken to be gone. On an image or with `--root` a
   file is known to be gone only from a directory that has other files, at each step of the links that lead to it: anything else may be on a file
   system that is not mounted. On a running host nothing is there. A file of `/run` or `/proc` that a script tests for says nothing.
 

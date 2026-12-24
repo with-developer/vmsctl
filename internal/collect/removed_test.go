@@ -108,13 +108,6 @@ func TestUnitsWithoutAFile(t *testing.T) {
 		"an alias of nothing": {func(m *hostfs.MemFS) {
 			m.AddSymlink(wants+"y.service", unitDir+"y.service").AddSymlink(unitDir+"y.service", vendor+"x.service")
 		}, false, ""},
-		"a link of the unit to nothing, beside an init script": {func(m *hostfs.MemFS) {
-			m.AddSymlink(wants+"x.service", vendor+"x.service").AddSymlink(unitDir+"x.service", vendor+"x.service").
-				AddFile("/etc/init.d/x", script, 0o755, 0, 0).AddSymlink("/etc/rc2.d/S01x", "../init.d/x")
-		}, false, ""},
-		"a link of the unit to nothing, above a unit": {func(m *hostfs.MemFS) {
-			m.AddSymlink(wants+"x.service", vendor+"x.service").AddFile(vendor+"x.service", unit, 0o644, 0, 0).AddSymlink(unitDir+"x.service", unitDir+"gone.service")
-		}, false, ""},
 		"an init script without start links": {func(m *hostfs.MemFS) {
 			m.AddSymlink(wants+"x.service", vendor+"x.service").AddFile("/etc/init.d/x", script, 0o755, 0, 0)
 		}, false, "sysv:x"},
@@ -123,14 +116,24 @@ func TestUnitsWithoutAFile(t *testing.T) {
 		}, false, ""},
 		"an init script with .sh": {func(m *hostfs.MemFS) {
 			m.AddSymlink(wants+"x.service", vendor+"x.service").AddFile("/etc/init.d/x.sh", script, 0o755, 0, 0)
-		}, false, "sysv:x.sh"},
+		}, false, "unit:x.service sysv:x.sh"},
 		"an init script that provides it": {func(m *hostfs.MemFS) {
 			m.AddSymlink(wants+"x.service", vendor+"x.service").AddFile("/etc/init.d/y", "#!/bin/sh\n### BEGIN INIT INFO\n# Provides:          y x\n### END INIT INFO\n", 0o755, 0, 0).
 				AddFile("/etc/init.d/z", "#!/bin/sh\n# Provides: xx\necho Provides: x\n", 0o755, 0, 0)
-		}, false, "sysv:y"},
-		"an alias of a masked unit": {func(m *hostfs.MemFS) {
-			m.AddSymlink(wants+"y.service", vendor+"x.service").AddSymlink(unitDir+"y.service", vendor+"x.service").
-				AddFile(vendor+"x.service", unit, 0o644, 0, 0).AddSymlink(unitDir+"x.service", "/dev/null")
+		}, false, "unit:x.service sysv:y"},
+		"an init script for an alias": {func(m *hostfs.MemFS) {
+			m.AddSymlink(wants+"y.service", vendor+"x.service").AddSymlink(unitDir+"y.service", vendor+"x.service").AddFile("/etc/init.d/x", script, 0o755, 0, 0)
+		}, false, "unit:y.service sysv:x"},
+		"an init script that has a masked unit": {func(m *hostfs.MemFS) {
+			m.AddSymlink(wants+"y.service", vendor+"x.service").AddSymlink(unitDir+"y.service", vendor+"x.service").AddSymlink(unitDir+"x.service", "/dev/null").
+				AddFile("/etc/init.d/x", script, 0o755, 0, 0)
+		}, false, ""},
+		"an init script that has a unit": {func(m *hostfs.MemFS) {
+			m.AddSymlink(wants+"x.service", vendor+"x.service").AddFile(vendor+"y.service", unit, 0o644, 0, 0).
+				AddFile("/etc/init.d/y", "#!/bin/sh\n# Provides: y x\n", 0o755, 0, 0)
+		}, false, ""},
+		"an alias of a masked unit without a file": {func(m *hostfs.MemFS) {
+			m.AddSymlink(wants+"y.service", vendor+"x.service").AddSymlink(unitDir+"y.service", "x.service").AddSymlink(unitDir+"x.service", "/dev/null")
 		}, false, ""},
 		"another init, which has no use for the link": {func(m *hostfs.MemFS) {
 			m.AddFile("/sbin/init", "\x7fELF", 0o755, 0, 0).AddSymlink(wants+"x.service", vendor+"x.service").AddFile("/etc/init.d/x", script, 0o755, 0, 0)
@@ -138,6 +141,23 @@ func TestUnitsWithoutAFile(t *testing.T) {
 		"a mount": {func(m *hostfs.MemFS) {
 			m.AddSymlink(unitDir+"local-fs.target.wants/srv.mount", "/run/systemd/generator/srv.mount")
 		}, false, "unit:srv.mount"},
+
+		// systemd 219 and 239 start these, 249 and later do not.
+		"an alias of a masked unit": {func(m *hostfs.MemFS) {
+			m.AddSymlink(wants+"y.service", vendor+"x.service").AddSymlink(unitDir+"y.service", vendor+"x.service").
+				AddFile(vendor+"x.service", unit, 0o644, 0, 0).AddSymlink(unitDir+"x.service", "/dev/null")
+		}, false, "unit:y.service"},
+		"a link of the unit to nothing, above a unit": {func(m *hostfs.MemFS) {
+			m.AddSymlink(wants+"x.service", vendor+"x.service").AddFile(vendor+"x.service", unit, 0o644, 0, 0).AddSymlink(unitDir+"x.service", unitDir+"gone.service")
+		}, false, "unit:x.service"},
+		"a link of the template to nothing, above a template": {func(m *hostfs.MemFS) {
+			m.AddSymlink(wants+"x@1.service", unitDir+"x@.service").AddFile(vendor+"x@.service", unit, 0o644, 0, 0).AddSymlink(unitDir+"x@.service", unitDir+"gone@.service")
+		}, false, "unit:x@1.service"},
+		// systemd 219 makes a unit of this script, later ones do not.
+		"a link of the unit to nothing, beside an init script": {func(m *hostfs.MemFS) {
+			m.AddSymlink(wants+"x.service", vendor+"x.service").AddSymlink(unitDir+"x.service", vendor+"x.service").
+				AddFile("/etc/init.d/x", script, 0o755, 0, 0).AddSymlink("/etc/rc2.d/S01x", "../init.d/x")
+		}, false, "sysv:x"},
 
 		// These may start.
 		"another place, not mounted": {func(m *hostfs.MemFS) { m.AddSymlink(wants+"x.service", "/opt/x/x.service") }, false, "unit:x.service"},
@@ -149,9 +169,6 @@ func TestUnitsWithoutAFile(t *testing.T) {
 		"an empty directory": {func(m *hostfs.MemFS) {
 			m.AddSymlink(wants+"x.service", "/usr/local/lib/systemd/system/x.service").AddDir("/usr/local/lib/systemd/system", 0o755, 0, 0)
 		}, false, "unit:x.service"},
-		"an unreadable init script": {func(m *hostfs.MemFS) {
-			m.AddSymlink(wants+"x.service", vendor+"x.service").AddFile("/etc/init.d/y", script, 0o700, 0, 0).SetError("/etc/init.d/y", fs.ErrPermission)
-		}, true, "sysv:y"},
 		"an unreadable directory": {func(m *hostfs.MemFS) {
 			m.AddSymlink(wants+"x.service", vendor+"x.service").AddDir("/usr/local/lib/systemd/system", 0o700, 0, 0).SetError("/usr/local/lib/systemd/system", fs.ErrPermission)
 		}, true, "unit:x.service"},
@@ -251,10 +268,14 @@ func TestUnitOfAnInitScript(t *testing.T) {
 		"a link, not mounted": {func(m *hostfs.MemFS) {
 			m.AddFile("/etc/init.d/y", "", 0o755, 0, 0).AddSymlink("/etc/init.d/x", "/opt/x/init")
 		}, false, "unit:x.service"},
-		"a link, live":        {func(m *hostfs.MemFS) { m.AddSymlink("/etc/init.d/x", "/opt/x/init") }, true, ""},
-		"another command too": {dropin("ExecStartPre=/bin/y\n"), false, "unit:x.service"},
-		"a tree of its own":   {dropin("RootDirectory=/srv/x\n"), false, "unit:x.service"},
-		"another program":     {dropin("ExecStart=\nExecStart=/bin/y\n"), false, "unit:x.service"},
+		"a link, live":         {func(m *hostfs.MemFS) { m.AddSymlink("/etc/init.d/x", "/opt/x/init") }, true, ""},
+		"another command too":  {dropin("ExecStartPre=/bin/y\n"), false, "unit:x.service"},
+		"a tree of its own":    {dropin("RootDirectory=/srv/x\n"), false, "unit:x.service"},
+		"a program of its own": {dropin("BindReadOnlyPaths=/opt/x/gone:/usr/sbin/gone\n"), false, "unit:x.service"},
+		"an image over /usr":   {dropin("ExtensionImages=/opt/x.raw\n"), false, "unit:x.service"},
+		"an empty directory":   {dropin("TemporaryFileSystem=/var/tmp\n"), false, ""},
+		"the tree of the host": {dropin("BindReadOnlyPaths=/srv\nBindPaths=\nRootDirectory=/\n"), false, ""},
+		"another program":      {dropin("ExecStart=\nExecStart=/bin/y\n"), false, "unit:x.service"},
 		"a drop-in for its alias": {func(m *hostfs.MemFS) {
 			m.AddSymlink(unitDir+"y.service", "x.service").AddFile(unitDir+"y.service.d/o.conf", "[Service]\nExecStart=\nExecStart=/bin/y\n", 0o644, 0, 0)
 		}, false, "unit:x.service"},
@@ -282,5 +303,135 @@ func TestUnitOfAnInitScript(t *testing.T) {
 		if got := strings.Join(out, " "); got != want {
 			t.Errorf("%s: started %q, want %q", state, got, want)
 		}
+	}
+}
+
+// Which script a template runs is known for an instance.
+func TestInstanceOfAnInitScript(t *testing.T) {
+	for name, tc := range map[string]struct{ exec, started string }{
+		"%i":            {"/etc/init.d/%i start", "unit:sysv@td.service"},
+		"%p":            {"/etc/init.d/%p start", ""},
+		"not known":     {"/etc/init.d/%H start", "unit:sysv@td.service"},
+		"without a use": {"/etc/init.d/gone start", ""},
+	} {
+		m := hostfs.NewMemFS().AddFile(unitDir+"sysv@.service", "[Service]\nType=forking\nExecStart="+tc.exec+"\n", 0o644, 0, 0).
+			AddSymlink(unitDir+"multi-user.target.wants/sysv@td.service", "../sysv@.service").
+			AddFile("/etc/init.d/td", "#!/bin/sh\n/usr/sbin/in.telnetd\n", 0o755, 0, 0)
+		if got := removedStarted(t, m, false); got != tc.started {
+			t.Errorf("%s: started %q, want %q", name, got, tc.started)
+		}
+	}
+}
+
+// A drop-in changes what the unit of an init script runs also where
+// systemd-sysv-generator has not made that unit.
+func TestDropinOfAnInitScript(t *testing.T) {
+	for text, want := range map[string]string{
+		"[Unit]\nAfter=y.service\n":                           "",
+		"[Service]\nExecStart=\nExecStart=/bin/y\n":           "sysv:x sysv:x",
+		"[Service]\nBindPaths=/opt/x/gone:/usr/sbin/gone\n":   "sysv:x",
+		"[Service]\nExecStartPre=/usr/sbin/in.telnetd\nx=y\n": "sysv:x sysv:x",
+	} {
+		m := hostfs.NewMemFS().AddFile("/usr/sbin/there", "x", 0o755, 0, 0).AddFile("/etc/init.d/x", "#!/bin/sh\ntest -x /usr/sbin/gone || exit 0\nx\n", 0o755, 0, 0).
+			AddSymlink("/etc/rc2.d/S01x", "../init.d/x").AddFile(unitDir+"x.service.d/o.conf", text, 0o644, 0, 0)
+		if got := removedStarted(t, m, false); got != want {
+			t.Errorf("%q: started %q, want %q", text, got, want)
+		}
+	}
+}
+
+// The programs that a drop-in adds to the unit of an init script are there.
+func TestServerInDropinOfAnInitScript(t *testing.T) {
+	for _, link := range []string{"/etc/rc2.d/S01x", unitDir + "multi-user.target.wants/x.service"} {
+		for _, text := range []string{"ExecStart=\nExecStart=/usr/sbin/in.telnetd\n", "ExecStartPre=/usr/sbin/in.telnetd\n"} {
+			m := hostfs.NewMemFS().AddFile("/usr/lib/systemd/system/apt-daily.timer", "[Timer]\n", 0o644, 0, 0).AddFile("/etc/init.d/x", "#!/bin/sh\nx\n", 0o755, 0, 0).
+				AddFile(unitDir+"x.service.d/o.conf", "[Service]\n"+text, 0o644, 0, 0)
+			if strings.HasSuffix(link, ".service") {
+				m.AddSymlink(link, "/usr/lib/systemd/system/x.service")
+			} else {
+				m.AddSymlink(link, "../init.d/x")
+			}
+			if c := scanChecks(t, builtinEngine(t), hostfs.NewTestHost(m, nil, false))["services.no-telnet"]; c.Status != engine.StatusFail {
+				t.Errorf("%s, %q: %s (%s), want FAIL", link, text, c.Status, c.Reason)
+			}
+		}
+	}
+}
+
+// The init script of the SSH server is known also when its unit is enabled by
+// another name that it provides, or by an alias.
+func TestSSHServerScriptByAnotherName(t *testing.T) {
+	script, err := fixtureFS(t, "sshd/debian-12").ReadFile("/etc/init.d/ssh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, alias := range []bool{false, true} {
+		m := hostfs.NewMemFS().AddFile("/usr/lib/systemd/system/apt-daily.timer", "[Timer]\n", 0o644, 0, 0).
+			AddSymlink(unitDir+"multi-user.target.wants/sshd.service", "/usr/lib/systemd/system/sshd.service").
+			AddFile("/etc/init.d/ssh", string(script), 0o755, 0, 0).AddFile("/usr/sbin/sshd", "x", 0o755, 0, 0).
+			AddFile("/etc/ssh/sshd_config", "PermitRootLogin no\n", 0o600, 0, 0)
+		if alias {
+			m.AddSymlink(unitDir+"sshd.service", "/usr/lib/systemd/system/ssh.service")
+		}
+		if c := scanChecks(t, builtinEngine(t), hostfs.NewTestHost(m, nil, false))["ssh.permit-root-login"]; c.Status != engine.StatusPass {
+			t.Errorf("alias %v: %s (%s), want PASS", alias, c.Status, c.Reason)
+		}
+	}
+}
+
+// An init script that cannot be read may be the one of a unit without a file.
+// That neither makes a check pass that wants a service on, nor one that wants
+// it off.
+func TestUnreadableInitScript(t *testing.T) {
+	const (
+		vendor = "/usr/lib/systemd/system/"
+		wants  = unitDir + "multi-user.target.wants/"
+	)
+	e := builtinEngine(t)
+	scan := func(gone, script string, mode uint32) (*Services, map[string]engine.CheckResult) {
+		m := hostfs.NewMemFS().AddFile(vendor+"apt-daily.timer", "[Timer]\n", 0o644, 0, 0).AddSymlink(wants+gone, vendor+gone).
+			AddFile("/etc/init.d/"+script, "", mode, 0, 0).SetError("/etc/init.d/"+script, fs.ErrPermission).
+			AddFile("/usr/sbin/sshd", "x", 0o755, 0, 0).AddFile("/etc/ssh/sshd_config", "PermitRootLogin no\n", 0o600, 0, 0)
+		h := removedLive(m, "apt-daily.timer loaded active waiting x\n")
+		return servicesCollect(t, h).Value.(*Services), scanChecks(t, e, h)
+	}
+	for _, gone := range []string{"snmpd.service", "chrony.service"} {
+		s, got := scan(gone, "ntp", 0o700)
+		if s.SysV["ntp"].Enabled || s.Units[gone].Enabled {
+			t.Errorf("%s: %+v %+v", gone, s.SysV, s.Units)
+		}
+		for _, check := range []string{"time-sync", "no-snmp", "no-telnet"} {
+			if c := got["services."+check]; c.Status != engine.StatusError || !strings.Contains(c.Reason, "services.") {
+				t.Errorf("%s: %s %s (%s), want ERROR", gone, check, c.Status, c.Reason)
+			}
+		}
+	}
+	for gone, check := range map[string]string{"dropbear.service": "ssh.review-other-server", "ssh.service": "ssh.permit-root-login"} {
+		_, got := scan(gone, "y", 0o700)
+		_, other := scan("snmpd.service", "y", 0o700)
+		if c, o := got[check], other[check]; c.Status != engine.StatusError || o.Status == engine.StatusError {
+			t.Errorf("%s: %s %s (%s), for another service %s (%s)", gone, check, c.Status, c.Reason, o.Status, o.Reason)
+		}
+	}
+	// Nobody may run it: systemd makes no unit of it.
+	_, got := scan("snmpd.service", "ntp", 0o600)
+	if a, b := got["services.time-sync"], got["services.no-snmp"]; a.Status != engine.StatusFail || b.Status != engine.StatusPass {
+		t.Errorf("not executable: time-sync %s (%s), no-snmp %s (%s)", a.Status, a.Reason, b.Status, b.Reason)
+	}
+}
+
+// What the units of init scripts, and what is not known, count as is what they
+// were before this file was here: enabled, by the name of the unit.
+func TestWantedUnitOfAnInitScript(t *testing.T) {
+	m := hostfs.NewMemFS().AddFile("/usr/lib/systemd/system/apt-daily.timer", "[Timer]\n", 0o644, 0, 0).
+		AddSymlink(unitDir+"multi-user.target.wants/chrony.service", "/usr/lib/systemd/system/chrony.service").
+		AddFile("/etc/init.d/chrony", "#!/bin/sh\nx\n", 0o755, 0, 0)
+	h := hostfs.NewTestHost(m, nil, false)
+	s := servicesCollect(t, h).Value.(*Services)
+	if u := s.Units["chrony.service"]; !u.Enabled || u.File != "" || s.SysV["chrony"].Enabled {
+		t.Errorf("%+v, %+v", u, s.SysV)
+	}
+	if c := scanChecks(t, builtinEngine(t), h)["services.time-sync"]; c.Status != engine.StatusPass {
+		t.Errorf("time-sync %s (%s)", c.Status, c.Reason)
 	}
 }

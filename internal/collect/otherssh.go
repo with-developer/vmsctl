@@ -56,6 +56,11 @@ func (otherSSHCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fa
 	o := &OtherSSH{Servers: []SSHServer{}}
 	s := sshdDaemon.starts(ctx, h)
 	problems := slices.Clone(s.unread)
+	for name, why := range s.unsure {
+		if slices.ContainsFunc(otherSSHDaemons, func(d daemon[struct{}]) bool { return d.named(name) }) {
+			problems = append(problems, why)
+		}
+	}
 	seen := map[string]bool{}
 	activated := map[string]bool{} // the names of the services that sockets start
 	for _, l := range s.initLines {
