@@ -55,8 +55,8 @@ type Image struct {
 // Load reads the archive at file, or the OCI layout in the directory file. It honors ctx while it reads.
 func Load(ctx context.Context, file string) (img *Image, err error) {
 	defer func() {
-		if r := recover(); r != nil {
-			img, err = nil, fmt.Errorf("the image archive could not be read (internal error: %v)", r)
+		if recover() != nil { // what the panic says can hold a value of the image: the error does not have it (ADR 0026)
+			img, err = nil, errors.New("reading the image archive panicked: this is a bug of vmsctl, please report it")
 		}
 	}()
 	if fi, err := os.Stat(file); err == nil && fi.IsDir() { //nolint:forbidigo // the path the user named, not the scanned host

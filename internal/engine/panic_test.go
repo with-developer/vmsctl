@@ -232,3 +232,83 @@ func TestPanicFailsARuleTest(t *testing.T) {
 		}
 	}
 }
+
+// panicFS is a host whose file at name makes the code that observes it panic.
+type panicFS struct {
+	hostfs.FS
+	name string
+}
+
+func (f panicFS) check(name string) {
+	if name == f.name {
+		panic(panicText)
+	}
+}
+
+func (f panicFS) Stat(name string) (hostfs.FileInfo, error)  { f.check(name); return f.FS.Stat(name) }
+func (f panicFS) Lstat(name string) (hostfs.FileInfo, error) { f.check(name); return f.FS.Lstat(name) }
+func (f panicFS) ReadFile(name string) ([]byte, error)       { f.check(name); return f.FS.ReadFile(name) }
+
+// The file collector works in goroutines of its own: a panic in one is the error of the collector, not the end of vmsctl with what
+// the panic said on standard error.
+func TestPanicInAWorkerOfTheFileCollector(t *testing.T) {
+	const want = "the files collector panicked: this is a bug of vmsctl, please report it"
+	for _, name := range []string{"/etc/demo.conf", "/etc/passwd"} {
+		t.Run(name, func(t *testing.T) {
+			e := newDemoEngine(t, demoSvc())
+			res, err := e.Scan(context.Background(), hostfs.NewTestHost(panicFS{demoHost(), name}, nil, false), Options{Profile: "demo-1"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			validateSchema(t, res)
+			if got := checkOf(t, res, "demo.conf-perms"); got.Status != StatusError || !strings.Contains(got.Reason, want) {
+				t.Errorf("demo.conf-perms: %s %q, want ERROR with %q", got.Status, got.Reason, want)
+			}
+			if got := checkOf(t, res, "demo.root-login"); got.Status != StatusPass {
+				t.Errorf("demo.root-login, which reads no file: %s %q, want PASS", got.Status, got.Reason)
+			}
+			if doc := mustJSON(t, res); strings.Contains(doc, panicText) {
+				t.Errorf("the result has what the panic said: %s", doc)
+			}
+		})
+	}
+}
+
+// A rule test whose files make the file collector panic fails, even one that wants ERROR.
+func TestPanicOfTheFileCollectorFailsARuleTest(t *testing.T) {
+	c, err := observeTestFiles(context.Background(), []string{"/etc/demo.conf"}, panicEveryFS{demoHost()})
+	if c != nil || err == nil || err.Error() != panickedError(fileCollectorName).Error() {
+		t.Errorf("observeTestFiles = %v, %v, want only the error %q", c, err, panickedError(fileCollectorName))
+	}
+}
+
+// A panic is not a collector that ran out of time, also when the time is over.
+func TestPanicAfterTheTimeIsAPanic(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	got := runCollector(ctx, &fakeCollector{name: "svc", access: AccessFilesystem, panics: true}, hostfs.NewTestHost(demoHost(), nil, false), time.Minute)
+	if got.err == nil || got.err.Error() != panickedError("svc").Error() {
+		t.Errorf("err = %v, want %v", got.err, panickedError("svc"))
+	}
+}
+
+// More panics than the file collector has workers do not hold it until its time runs out.
+func TestPanicInEveryWorkerOfTheFileCollector(t *testing.T) {
+	var patterns []string
+	for i := range 3 * fileWorkers {
+		patterns = append(patterns, "/etc/"+strings.Repeat("x", i+1))
+	}
+	start := time.Now()
+	got := runCollector(context.Background(), &fileCollector{patterns: patterns}, hostfs.NewTestHost(panicEveryFS{demoHost()}, nil, false), time.Minute)
+	if got.err == nil || got.err.Error() != panickedError(fileCollectorName).Error() {
+		t.Errorf("err = %v, want %v", got.err, panickedError(fileCollectorName))
+	}
+	if d := time.Since(start); d > 10*time.Second {
+		t.Errorf("the collector took %s", d)
+	}
+}
+
+type panicEveryFS struct{ hostfs.FS }
+
+func (panicEveryFS) Stat(string) (hostfs.FileInfo, error)  { panic(panicText) }
+func (panicEveryFS) Lstat(string) (hostfs.FileInfo, error) { panic(panicText) }

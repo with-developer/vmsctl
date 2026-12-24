@@ -109,9 +109,9 @@ sudo vmsctl scan --profile kisa-2026 --lang ko</code></pre>
 <p class="meta">중요도 <b class="sev-high">높음</b></p>
 <div class="check">
 <h3><code>ssh.permit-root-login</code> SSH root 직접 로그인 차단</h3>
-<p>OpenSSH 서버의 전역 PermitRootLogin 설정을 확인합니다. 실행 중인 호스트에서는 <code>sshd -T</code>가 알려 주는 실제 적용값을 쓰므로, 설치된 버전의 기본값도 함께 반영됩니다.</p>
+<p>OpenSSH 서버의 전역 PermitRootLogin 설정을 확인합니다. 실행 중인 호스트에서는 <code>sshd -T</code>가 알려 주는 실제 적용값을 쓰므로, 설치된 버전의 기본값도 함께 반영됩니다. systemd 유닛, init 스크립트, inetd, xinetd가 서버를 시작할 때 넘기는 옵션(<code>-o PermitRootLogin=...</code>, 다른 설정 파일을 지정하는 <code>-f</code>)도 반영합니다. 직접 실행했거나 컨테이너의 명령으로 실행한 서버의 옵션은 확인하지 못합니다.</p>
 <p><b>왜 중요한가.</b> root로 직접 로그인하면 누가 접속했는지 추적할 수 없고, 가장 강한 권한을 가진 계정이 비밀번호 추측과 키 유출에 그대로 노출됩니다.</p>
-<p><b>조치 방법.</b> /etc/ssh/sshd_config(또는 그 파일이 포함하는 파일)에 <code>PermitRootLogin no</code>를 설정하고 sshd를 다시 불러오세요. 관리자는 각자의 계정으로 로그인한 뒤 sudo나 su를 사용합니다.</p>
+<p><b>조치 방법.</b> /etc/ssh/sshd_config(또는 그 파일이 포함하는 파일)에 <code>PermitRootLogin no</code>를 설정하고 sshd를 다시 불러오세요. 증거에 /etc/default/ssh, /etc/sysconfig/sshd나 유닛 파일 같은 다른 파일이 나오면 서버를 시작할 때 넘기는 옵션이 sshd_config보다 우선하는 것이니, 그 파일에서 옵션을 지우고 서비스를 다시 시작하세요. 관리자는 각자의 계정으로 로그인한 뒤 sudo나 su를 사용합니다.</p>
 </div>
 <div class="check">
 <h3><code>ssh.match-permit-root-login</code> SSH Match 블록의 root 로그인 허용 금지</h3>
@@ -178,7 +178,7 @@ sudo vmsctl scan --profile kisa-2026 --lang ko</code></pre>
 <p class="meta">중요도 <b class="sev-high">높음</b></p>
 <div class="check">
 <h3><code>accounts.lockout-threshold</code> 로그인에 여러 번 실패하면 계정이 잠김</h3>
-<p>login과 (SSH 서버가 있으면) sshd의 PAM 스택이 pam_faillock이나 pam_tally2로 로그인 실패 <code>max_failures</code>번 이내에 계정을 잠그는지 확인합니다. pam_faillock은 authfail 줄과 함께 preauth나 authsucc 줄이 있어야 잠그고, sshd는 UsePAM yes일 때만 PAM을 사용합니다.</p>
+<p>login과 (SSH 서버가 있으면) sshd의 PAM 스택이 pam_faillock이나 pam_tally2로 로그인 실패 <code>max_failures</code>번 이내에 계정을 잠그는지 확인합니다. pam_faillock은 authfail 줄과 함께 preauth나 authsucc 줄이 있어야 잠그고, sshd는 UsePAM이 yes일 때만(sshd_config나 서버를 시작할 때 넘기는 옵션으로 정합니다) PAM을 사용합니다.</p>
 <p><b>왜 중요한가.</b> 잠금이 없으면 공격자가 한 계정에 대해 비밀번호를 끝없이 시도할 수 있습니다.</p>
 <p><b>조치 방법.</b> pam_faillock을 켜고(<code>authselect enable-feature with-faillock</code>, Debian에서는 preauth, authfail, account 줄 추가), /etc/security/faillock.conf에 <code>deny = 10</code> 이하를 설정하고, sshd_config에는 <code>UsePAM yes</code>를 유지하세요.</p>
 </div>

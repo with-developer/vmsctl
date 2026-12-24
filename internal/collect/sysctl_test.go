@@ -434,6 +434,11 @@ func TestSysctlHiddenFiles(t *testing.T) {
 // scanSysctl scans a mounted root with the built-in rules and returns the results by check.
 func scanSysctl(t *testing.T, m *hostfs.MemFS) map[string]engine.CheckResult {
 	t.Helper()
+	return scanSysctlHost(t, hostfs.NewTestHost(m, nil, false))
+}
+
+func scanSysctlHost(t *testing.T, h *hostfs.Host) map[string]engine.CheckResult {
+	t.Helper()
 	content, err := engine.Load(builtinrules.FS, profiles.FS)
 	if err != nil {
 		t.Fatal(err)
@@ -442,7 +447,7 @@ func scanSysctl(t *testing.T, m *hostfs.MemFS) map[string]engine.CheckResult {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := e.Scan(context.Background(), hostfs.NewTestHost(m, nil, false), engine.Options{Profile: "essentials"})
+	res, err := e.Scan(context.Background(), h, engine.Options{Profile: "essentials"})
 	if err != nil {
 		t.Fatal(err)
 	}
