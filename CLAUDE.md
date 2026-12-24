@@ -32,8 +32,9 @@ Released (see [docs/ROADMAP.md](docs/ROADMAP.md) for what each version added). K
 - `make snapshot` — build every release artifact into `dist/` without publishing (GoReleaser;
   `SNAPSHOT_SKIP=sign,sbom` without syft); `scripts/check-release.sh dist` checks them.
   Releases: [docs/RELEASING.md](docs/RELEASING.md)
-- `make e2e` — scan every supported distribution in Docker, stock and hardened (`e2e/harden.sh`),
-  and compare with the goldens in `e2e/testdata`; `E2E_RUN=debian-12 E2E_UPDATE=1` rewrites the goldens of one distribution.
+- `make e2e` — scan every supported distribution in Docker, stock and hardened (`e2e/harden.sh`), and the archive
+  of its image, and compare with the goldens in `e2e/testdata`;
+  `E2E_RUN=debian-12 E2E_UPDATE=1` rewrites the goldens of one distribution.
 
 CI runs test, lint, build (linux amd64/arm64), vuln and a release snapshot. `ci-ok` is the
 required check on `main`. A weekly workflow fuzzes the parsers of untrusted input and of the collectors for a few minutes

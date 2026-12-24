@@ -59,15 +59,41 @@ func cases(distro string) []string {
 	return []string{"stock", "hardened", "image"}
 }
 
-// ran has the cases that ran, as "debian-12 stock".
+// ran has the cases that ran, as "debian-12 stock". It is shared because only TestMain sees the end of
+// all the tests, those that never started included.
 var ran sync.Map
 
-func TestMain(m *testing.M) {
-	flag.Parse()
+// record notes, at the end of a test, that a case ran. One that was skipped did not.
+func record(t *testing.T, distro, name string) {
+	t.Cleanup(func() {
+		if !t.Skipped() {
+			ran.Store(distro+" "+name, true)
+		}
+	})
+}
+
+// all are the names of the distributions, Alpine included.
+func all() []string {
 	names := []string{alpineName}
 	for _, d := range distros {
 		names = append(names, d.name)
 	}
+	return names
+}
+
+// partial reports whether the command line leaves out tests on purpose.
+func partial() bool {
+	for _, name := range []string{"test.run", "test.skip", "test.list"} {
+		if f := flag.Lookup(name); f != nil && f.Value.String() != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func TestMain(m *testing.M) {
+	flag.Parse()
+	names := all()
 	if *only != "" {
 		if !slices.Contains(names, *only) {
 			fmt.Fprintf(os.Stderr, "no distribution %q; there are %s\n", *only, strings.Join(names, ", "))
@@ -76,7 +102,7 @@ func TestMain(m *testing.M) {
 		names = []string{*only}
 	}
 	code := m.Run()
-	if f := flag.Lookup("test.run"); code == 0 && (f == nil || f.Value.String() == "") {
+	if code == 0 && !partial() {
 		for _, name := range names {
 			for _, c := range cases(name) {
 				if _, ok := ran.Load(name + " " + c); !ok {
@@ -92,6 +118,25 @@ func TestMain(m *testing.M) {
 // selected reports whether the cases of a distribution run.
 func selected(name string) bool { return *only == "" || *only == name }
 
+// TestEveryDistributionHasAJob keeps the matrix of the workflow in step with the distributions: each job
+// runs one, so none of them would notice one that has no job.
+func TestEveryDistributionHasAJob(t *testing.T) {
+	workflow, err := os.ReadFile("../.github/workflows/e2e.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?m)^\s*distro: \[(.*)\]$`).FindSubmatch(workflow)
+	if m == nil {
+		t.Fatal("the workflow has no list of distributions")
+	}
+	jobs, want := strings.Split(string(m[1]), ", "), all()
+	slices.Sort(jobs)
+	slices.Sort(want)
+	if !slices.Equal(jobs, want) {
+		t.Errorf("the workflow has the jobs %v, want %v", jobs, want)
+	}
+}
+
 func TestE2E(t *testing.T) {
 	bin := buildVmsctl(t)
 	for _, d := range distros {
@@ -102,7 +147,7 @@ func TestE2E(t *testing.T) {
 			name := d.name + "-" + variant
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
-				defer ran.Store(d.name+" "+variant, true)
+				record(t, d.name, variant)
 				image := d.image
 				if variant == "hardened" {
 					image = buildHardened(t, d.name, d.image)
@@ -364,7 +409,7 @@ func TestE2EImage(t *testing.T) {
 		}
 		t.Run(d.name, func(t *testing.T) {
 			t.Parallel()
-			defer ran.Store(d.name+" image", true)
+			record(t, d.name, "image")
 			archive := save(t, d.image)
 			for _, profile := range []struct{ id, suffix string }{{"kisa-2026", ""}, {"essentials", "-essentials"}} {
 				res := scanArchive(t, bin, archive, profile.id)
@@ -393,7 +438,7 @@ func TestE2EAlpineImage(t *testing.T) {
 		t.Skip("not selected")
 	}
 	t.Run(alpineName+"-image", func(t *testing.T) {
-		defer ran.Store(alpineName+" image", true)
+		record(t, alpineName, "image")
 		bin, archive := buildLocal(t), save(t, alpine)
 		for _, profile := range []struct{ id, suffix string }{{"kisa-2026", ""}, {"essentials", "-essentials"}} {
 			got := summary(scanArchive(t, bin, archive, profile.id))
@@ -450,7 +495,7 @@ func scanArchive(t *testing.T, bin, archive, profile string) *engine.Result {
 func statuses(summary string) string {
 	var keep []string
 	for _, l := range strings.Split(summary, "\n") {
-		if strings.HasPrefix(l, "U-") || (strings.HasPrefix(l, "  ") && !strings.HasPrefix(l, "    ")) {
+		if strings.HasPrefix(l, "U-") || strings.HasPrefix(l, "ES-") || (strings.HasPrefix(l, "  ") && !strings.HasPrefix(l, "    ")) {
 			if i := strings.Index(l, ":"); i >= 0 {
 				l = l[:i] // the reason can name the live system
 			}

@@ -75,7 +75,7 @@ docs: ## Regenerate docs/rules.md and docs/facts.md from rules/, profiles/ and t
 E2E_RUN ?=
 E2E_UPDATE ?=
 
-e2e: ## Scan every supported distribution in Docker, stock and hardened, against e2e/testdata
+e2e: ## Scan every supported distribution in Docker, stock, hardened and as an image archive, against e2e/testdata
 	cd e2e && go test -tags e2e -count=1 -timeout 60m . $(if $(E2E_RUN),-distro '$(E2E_RUN)') $(if $(E2E_UPDATE),-update)
 
 clean: ## Remove build output and downloaded tools
