@@ -1,6 +1,6 @@
 # 0008. Package, service and socket facts
 
-- Status: Accepted; amended below (apk, and systems with several package databases)
+- Status: Accepted; amended below (apk and several package databases, start options, listening services, OpenRC)
 - Date: 2026-11-03
 
 ## Context
@@ -157,3 +157,27 @@ Now `services.started` itself has these services, with the kind `listening`, so 
 Still not seen: a server that is started by hand on another port; one that is reached only through address translation, with
 no socket on the host (a Kubernetes `hostPort`); and that an enabled server which was stopped now runs by hand with other
 options.
+
+## Amendment: OpenRC (2026-12-24, issue #592)
+
+`/etc/runlevels` was not read, so snmpd or nfs that starts on every boot of an Alpine system passed as not started. Now
+`services.started` has these services with the kind `openrc`, and `services.sysv` says that their scripts are enabled. The
+rules below are those of OpenRC 0.62; we compared the list with `/run/openrc/started` after a boot with the init of BusyBox.
+
+- The runlevels of a boot are sysinit, boot, and those that `/etc/inittab` enters (with sysvinit, for its default runlevel), or for
+  openrc-init the one of `/etc/rc.conf`; when these name none, `default`. A directory in a runlevel stacks the runlevel of that name.
+- **The name of an entry counts**, not what it links to. There has to be an executable script of that name in
+  `/usr/local/etc/init.d` or `/etc/init.d` (or where the entry links to); OpenRC skips links to nothing and names that end in `.sh`.
+- The program of a service comes from the text of its script: one that a check wants off, wherever the script names it, or else
+  `command=` or what `start-stop-daemon` starts. When `command=` is computed, the services are incomplete and the checks that a
+  service is off `ERROR`. Of the 779 scripts that packages of Alpine 3.22 have, that is one (`ly`).
+- On a running system the services in `/run/openrc/started`, `starting` and `inactive` count too.
+- When systemd starts the target, `/etc/runlevels` does not count: Debian can have both installed. The link `/sbin/init`
+  tells, and on a running system `/run/systemd/system`. When neither tells, the runlevels count.
+- **The options of snmpd, vsftpd and sshd** are known for the unchanged scripts of Alpine (by their checksum), with `/etc/rc.conf`,
+  `/etc/rc.conf.d` and `/etc/conf.d` when these only set variables to plain values that the script takes. These files are shell code: anything else (another script, a
+  function, a variable that openrc-run itself uses, a file for one runlevel) makes the options not known, and the
+  checks of the configuration `ERROR`.
+
+Not seen without a running system, as with `Wants=` of systemd: a service that starts only because another one needs or wants
+it. Nor are a runlevel that the boot loader names, a program that `/etc/inittab` starts itself, and the services that OpenRC starts for a user.

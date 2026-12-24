@@ -370,14 +370,16 @@ Samba is the `samba` facts: /etc/samba/smb.conf.
 
 Services are the `services` facts: which services are set up to start,
 read from the files that decide it (unit files and their links, SysV init
-links, inetd and xinetd configuration), so they are the same under --root;
-and, on a live target, which systemd units are active and which services
-listen without any of these.
+links, the runlevels of OpenRC, inetd and xinetd configuration), so they are
+the same under --root; and, on a live target, which systemd units are active,
+which services OpenRC has started, and which services listen without any of
+these.
 
 Known gaps: units started only through Wants= or Requires= in other unit
-files or drop-ins, and units that presets enable on a golden image's first
-boot, do not show as enabled. On a live target, Active shows them if they
-run.
+files or drop-ins, units that presets enable on a golden image's first
+boot, and services of OpenRC that are started only because another needs or
+wants them, do not show as enabled. On a live target, Active and Started show
+them if they run.
 
 | Path | Type | |
 |---|---|---|
@@ -391,7 +393,7 @@ run.
 | `services.units{}.exec` | string | Exec is the program of a service's first ExecStart= line, from its unit file and its drop-ins, so a renamed or changed unit is still recognized. |
 | `services.units{}.source` | string | Source is the link that enables the unit, else its file. |
 | `services.sysv` | map of object | SysV maps an /etc/init.d script to whether a boot runlevel starts it. systemd runs such scripts too, unless a unit of the same name exists. |
-| `services.sysv{}.enabled` | bool | Enabled is true when an S link in /etc/rc[2-5S].d (or /etc/rc.d/rc[2-5].d) starts it. |
+| `services.sysv{}.enabled` | bool | Enabled is true when an S link in /etc/rc[2-5S].d (or /etc/rc.d/rc[2-5].d) starts it, or with OpenRC (Alpine, Gentoo) a runlevel in /etc/runlevels. |
 | `services.sysv{}.source` | string |  |
 | `services.inetd` | list of object | Inetd lists the services /etc/inetd.conf starts (commented-out lines are not services). |
 | `services.inetd[].name` | string |  |
@@ -406,10 +408,10 @@ run.
 | `services.xinetd[].disabled` | bool | Disabled is true when the service says disable = yes, or the defaults section disables it (its disabled list, or an enabled list without it). |
 | `services.xinetd[].settings` | map of string | Settings are the section's other attributes (socket_type, protocol, user, server, only_from, ...), with += values appended. |
 | `services.xinetd[].source` | string |  |
-| `services.started` | list of object | Started lists everything above that starts a service: enabled units that are not masked, active units (live), enabled SysV scripts without a unit of the same name, inetd lines and enabled xinetd services. Checks for a service match it by name or program. On a live target it also lists the services that nothing above starts but that listen on their port (kind "listening": FTP, telnet, TFTP, finger, SNMP, the r-services, talk, echo, discard, daytime and chargen), whatever program has the port; only rsyslogd, syslog-ng and sshd are known to be another service. On the loopback interface a program that is seen has to be the service's own. It is partial when the active units or the sockets are unknown. |
+| `services.started` | list of object | Started lists everything above that starts a service: enabled units that are not masked, active units (live), enabled SysV scripts without a unit of the same name, the services of the boot runlevels of OpenRC and those that it has started (live), inetd lines and enabled xinetd services. Checks for a service match it by name or program. On a live target it also lists the services that nothing above starts but that listen on their port (kind "listening": FTP, telnet, TFTP, finger, SNMP, the r-services, talk, echo, discard, daytime and chargen), whatever program has the port; only rsyslogd, syslog-ng and sshd are known to be another service. On the loopback interface a program that is seen has to be the service's own. It is partial when the active units or the sockets are unknown. |
 | `services.started[].service` | string | Service is the service's name without unit type or instance: "telnet" for telnet.socket, telnet@.service or an inetd telnet line. |
 | `services.started[].name` | string | Name is the unit, script or inetd/xinetd service name. A listening one has its port and address, "tcp port 23 of 0.0.0.0". |
-| `services.started[].kind` | string | unit, active, sysv, inetd, xinetd or listening |
+| `services.started[].kind` | string | unit, active, sysv, openrc, inetd, xinetd or listening |
 | `services.started[].program` | string | Program is the path of the program it runs, when known. Which program has a port is known to root only. |
 | `services.started[].source` | string |  |
 
