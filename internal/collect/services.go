@@ -51,8 +51,8 @@ type Services struct {
 	// enabled or not.
 	Xinetd []XinetdService `json:"xinetd"`
 	// Started lists everything above that starts a service: enabled units
-	// that are not masked, active units (live), enabled SysV scripts without
-	// a unit of the same name, the services of the boot runlevels of OpenRC and
+	// that are not masked, active units (live), enabled SysV scripts (with
+	// systemd, those without a unit of the same name), the services of the boot runlevels of OpenRC and
 	// those that it has started (live), inetd lines and enabled xinetd services.
 	// Checks for a service match it by name or program. On a live target it
 	// also lists the services that nothing above starts but that listen on their
@@ -60,7 +60,9 @@ type Services struct {
 	// talk, echo, discard, daytime and chargen), whatever program has the port;
 	// only rsyslogd, syslog-ng and sshd are known to be another service. On the
 	// loopback interface a program that is seen has to be the service's own. It is partial
-	// when the active units or the sockets are unknown.
+	// when the active units or the sockets are unknown, and when a command of a
+	// unit runs a program that cannot be told, as "sh -c" with a variable that
+	// only the running service has.
 	Started []StartedService `json:"started"`
 }
 
@@ -73,8 +75,10 @@ type StartedService struct {
 	// A listening one has its port and address, "tcp port 23 of 0.0.0.0".
 	Name string `json:"name"`
 	Kind string `json:"kind"` // unit, active, sysv, openrc, inetd, xinetd or listening
-	// Program is the path of the program it runs, when known. Which program
-	// has a port is known to root only.
+	// Program is the path of the program it runs, when known. A unit or an
+	// init script that also runs a server that a check wants off, itself or
+	// through a shell, a script or another program, is there with that one
+	// too. Which program has a port is known to root only.
 	Program string `json:"program"`
 	Source  string `json:"source"`
 }
@@ -158,7 +162,7 @@ const (
 type servicesCollector struct{}
 
 func (servicesCollector) Name() string          { return "services" }
-func (servicesCollector) Version() int          { return 4 }
+func (servicesCollector) Version() int          { return 5 }
 func (servicesCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (servicesCollector) Type() reflect.Type    { return reflect.TypeFor[Services]() }
 
@@ -169,6 +173,9 @@ func (servicesCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fa
 	if err != nil {
 		// Without the active units, a running service can hide.
 		f.Unknown, f.Partial, f.Skipped = []string{"active"}, []string{"started"}, append(f.Skipped, err.Error())
+	}
+	if len(r.unknownPrograms) > 0 {
+		f.Partial, f.Skipped = []string{"started"}, append(f.Skipped, r.unknownPrograms...)
 	}
 	if r.sockets != nil {
 		f.Partial, f.Skipped = []string{"started"}, append(f.Skipped, r.sockets.Error())
@@ -181,7 +188,7 @@ func (servicesCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fa
 // is missing.
 func readServices(ctx context.Context, h *hostfs.Host) (*Services, *serviceReader, error) {
 	r := &serviceReader{fsys: h.FS, unitFiles: newUnitFiles(h.FS, h.Live)}
-	r.openrc = r.openrcServices(h.Live)
+	r.openrc, r.bySystemd = r.openrcServices(h.Live), r.startedBySystemd(h.Live)
 	s := &Services{Units: r.units(), SysV: r.sysv(), Inetd: r.inetd(), Xinetd: r.xinetd(), Active: map[string]string{}}
 	s.Systemd = r.systemd
 	err := s.readActive(ctx, h)
@@ -215,13 +222,20 @@ func (s *Services) readActive(ctx context.Context, h *hostfs.Host) error {
 // started lists how services are started; see Services.Started.
 func (r *serviceReader) started(ctx context.Context, s *Services) []StartedService {
 	out := []StartedService{}
+	unit := func(name, kind, source string) {
+		for _, program := range r.programs(name) {
+			out = append(out, StartedService{Service: serviceName(name), Name: name, Kind: kind, Program: program, Source: source})
+		}
+	}
 	for _, name := range slices.Sorted(maps.Keys(s.Units)) {
-		if u := s.Units[name]; u.Enabled && !u.Masked {
-			out = append(out, StartedService{Service: serviceName(name), Name: name, Kind: "unit", Program: r.program(name), Source: u.Source})
+		if u := s.Units[name]; u.Enabled && !u.Masked && ctx.Err() == nil {
+			unit(name, "unit", u.Source)
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(s.Active)) {
-		out = append(out, StartedService{Service: serviceName(name), Name: name, Kind: "active", Program: r.program(name), Source: "systemctl list-units"})
+		if ctx.Err() == nil {
+			unit(name, "active", "systemctl list-units")
+		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(r.openrc)) {
 		if ctx.Err() != nil {
@@ -237,9 +251,11 @@ func (r *serviceReader) started(ctx context.Context, s *Services) []StartedServi
 		if _, ok := r.openrc[name]; ok {
 			continue
 		}
-		// systemd ignores a script when a unit of the same name exists.
-		if sv := s.SysV[name]; sv.Enabled && s.Units[name+".service"].Source == "" {
-			out = append(out, StartedService{Service: name, Name: name, Kind: "sysv", Source: sv.Source})
+		// systemd ignores a script when a unit of the same name exists. Another init does not.
+		if sv := s.SysV[name]; sv.Enabled && (!r.bySystemd || s.Units[name+".service"].Source == "") {
+			for _, program := range r.scriptServers(name) {
+				out = append(out, StartedService{Service: name, Name: name, Kind: "sysv", Program: program, Source: sv.Source})
+			}
 		}
 	}
 	for _, svc := range s.Inetd {
@@ -264,6 +280,62 @@ func (r *serviceReader) program(name string) string {
 	}
 	program, _ := expandSpecifiers(exec[i].program, service)
 	return r.unitFiles.findProgram(program)
+}
+
+// programs returns the program that a unit runs, "" when it is not known, and
+// every other one that its commands run and that a check wants off. One that the
+// program itself runs is there instead of it, such as that of "sh -c".
+func (r *serviceReader) programs(name string) []string {
+	first := r.program(name)
+	service := r.unitFiles.service(name)
+	servers, of, unknown := r.unitFiles.serversOf(service)
+	for _, source := range unknown {
+		if p := service + ": which program it starts is not known (" + source + ")"; !slices.Contains(r.unknownPrograms, p) {
+			r.unknownPrograms = append(r.unknownPrograms, p)
+		}
+	}
+	if slices.Contains(servers, first) || slices.Contains(of, 0) {
+		return servers
+	}
+	return append([]string{first}, servers...)
+}
+
+// scriptServers returns the programs that an init script starts and that a
+// check wants off; only "" when it names none.
+func (r *serviceReader) scriptServers(name string) []string {
+	script := initScript(r.fsys, name)
+	text, err := r.fsys.ReadFile(script)
+	if hostfs.IsMissing(err) {
+		return []string{""}
+	}
+	if err != nil || len(text) > maxScript {
+		r.unknownPrograms = append(r.unknownPrograms, "which program the init script "+script+" starts is not known")
+		return []string{""}
+	}
+	vars := map[string]string{}
+	servers := scanScript(string(text), vars).servers
+	// The scripts of Debian that init-d-script runs only set DAEMON.
+	if p := firstWord(vars["DAEMON"]); unwantedServer.MatchString(path.Base(p)) && !slices.Contains(servers, p) {
+		servers = append(servers, p)
+	}
+	c := &commandReader{units: r.unitFiles}
+	for _, p := range servers {
+		c.add(p)
+	}
+	if len(c.servers) == 0 {
+		return []string{""}
+	}
+	return c.servers
+}
+
+// startedBySystemd reports whether systemd starts the target. It is taken to
+// when there is no init: nothing starts a container's services.
+func (r *serviceReader) startedBySystemd(live bool) bool {
+	if path.Base(r.initProgram(live)) == "systemd" {
+		return true
+	}
+	_, err := r.fsys.Lstat("/sbin/init")
+	return hostfs.IsMissing(err)
 }
 
 // serviceName strips the unit type and instance: telnet@.service → telnet.
@@ -329,7 +401,10 @@ type serviceReader struct {
 	skipped   []string
 	// unitProblems are what could not be read of single units, started or not.
 	unitProblems []string
-	sockets      error // why the listening sockets are not known
+	// unknownPrograms are the started services that may run any program.
+	unknownPrograms []string
+	bySystemd       bool  // systemd starts the target
+	sockets         error // why the listening sockets are not known
 }
 
 // readDir lists dir; a missing directory is empty, an unreadable one is

@@ -40,6 +40,7 @@ type unitSettings struct {
 	passEnv   []string
 	unsetEnv  []string
 	user      string            // User=
+	dir       string            // WorkingDirectory=, "" for /
 	accept    bool              // a socket's Accept=
 	activates string            // the unit a socket, timer or path unit names
 	ownTree   map[string]string // the lines that may give the service another /etc, by setting
@@ -297,6 +298,8 @@ func (u *unitFiles) parse(s *unitSettings, file string) {
 			}
 		case "Service.User":
 			s.user = l.value
+		case "Service.WorkingDirectory":
+			s.dir = strings.TrimPrefix(l.value, "-")
 		case "Service.PassEnvironment":
 			s.passEnv = addNames(s.passEnv, l.value)
 		case "Service.UnsetEnvironment":

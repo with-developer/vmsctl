@@ -185,3 +185,30 @@ rules below are those of OpenRC 0.62; we compared the list with `/run/openrc/sta
 
 Not seen without a running system, as with `Wants=` of systemd: a service that starts only because another one needs or wants
 it. Nor are a runlevel that the boot loader names, a program that `/etc/inittab` starts itself, and the services that OpenRC starts for a user.
+
+## Amendment: servers behind a shell, and init scripts beside units (2026-12-24, issue #608)
+
+The program of a unit was the first word of its first `ExecStart=`. So `ExecStart=/bin/sh -c 'exec /usr/sbin/in.telnetd'` in a
+unit with another name passed "telnet is not started" for an image and with `--root`, and so did a second command, or one of
+`ExecStartPre=`. An enabled init script did not count beside a unit file with its name, also where nothing reads units.
+
+- For each started unit the commands of `ExecStart=`, `ExecStartPre=` and `ExecStartPost=` are followed through shells (`sh -c`, with
+  the variables of the unit and those that the text sets), programs that run another one (`env`, `nohup`, `su`, `timeout`, `ip netns
+  exec`, BusyBox and others), and scripts. **Only servers that a check wants off are looked for** (telnetd, snmpd, rpc.nfsd and the
+  others of `rules/services/no-*.yaml`), so the entries of ordinary units stay as they were. One more entry of `services.started` has
+  each server; for `sh -c` it has the program instead of the shell.
+- A server counts where a command runs it, or where another program has its full path as an argument (`socat ... EXEC:/usr/sbin/in.telnetd`).
+  A command that only tests, prints or stops it (`[ -x`, `echo`, `pkill`) does not count, nor does its name as an argument.
+- **When the program that a command runs cannot be told, `services.started` is partial**, so the checks that a service is off
+  `ERROR`: `sh -c "exec $CMD"` with a variable that only the running service has, or the output of a command. A variable that nothing
+  sets is empty, as for the shell. Arguments that are not known do not matter.
+  We read the 1602 units and 1122 init scripts of 1396 packages of Debian 12, and the units of the distributions that we support: no unit has
+  a server that it does not run, and only templates without an instance (`vpnc@.service`) have a program that is not known.
+- What a script runs through a variable that is not known is not reported: only what its text names is. A script can put a
+  name together in any way, and most scripts have a command like that. The same holds for init scripts.
+- An init script counts beside a unit with its name unless systemd starts the target. `/sbin/init` tells, and on a running system
+  `/run/systemd/system`. Without an init (a container's image) systemd is assumed, as before: nothing starts services there.
+  Units count in any case.
+
+Not seen: a server under another name that is no link to it, one that a compiled program starts by itself, and the init that the
+boot loader names.

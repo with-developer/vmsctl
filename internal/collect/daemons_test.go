@@ -446,6 +446,17 @@ func TestInitScriptOptions(t *testing.T) {
 	}
 }
 
+// An init script with another name that starts a server, and one that several servers have.
+func TestInitScriptOfAnotherName(t *testing.T) {
+	m := hostfs.NewMemFS().AddFile("/usr/sbin/snmpd", "", 0o755, 0, 0).AddFile("/etc/snmp/snmpd.conf", "rouser x\n", 0o600, 0, 0).
+		AddFile("/etc/init.d/agents", "#!/bin/sh\n/usr/sbin/in.telnetd &\n/usr/sbin/snmpd -c /srv/x.conf\n", 0o755, 0, 0).
+		AddSymlink("/etc/rc2.d/S01agents", "../init.d/agents")
+	_, f := snmpFacts(t, hostfs.NewTestHost(m, nil, false))
+	if len(f.Skipped) != 1 || !strings.Contains(f.Skipped[0], "the options that the init script /etc/init.d/agents starts snmpd with are not known") {
+		t.Errorf("skipped %v", f.Skipped)
+	}
+}
+
 // Arguments of any kind: no panic.
 func FuzzDaemonArguments(f *testing.F) {
 	f.Add("-LSwd -Lf /dev/null -c a,b --x=y -Y z udp:127.0.0.1:161", 3)
