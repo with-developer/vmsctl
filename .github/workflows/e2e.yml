@@ -1,7 +1,7 @@
 name: e2e
 
-# vmsctl in containers of every supported distribution, stock and hardened,
-# compared with e2e/testdata. Runs when what decides a result changes.
+# vmsctl in containers of every supported distribution, stock and hardened, and
+# on the archive of its image, compared with e2e/testdata. Runs when what decides a result changes.
 on:
   pull_request:
     paths:
@@ -12,6 +12,7 @@ on:
       - "rules/**"
       - "profiles/**"
       - "e2e/**"
+      - "Makefile"
       - ".github/workflows/e2e.yml"
   push:
     branches: [main]

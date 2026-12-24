@@ -20,14 +20,19 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/with-developer/vmsctl/internal/engine"
 )
 
-var update = flag.Bool("update", false, "rewrite the golden files")
+var (
+	update = flag.Bool("update", false, "rewrite the golden files")
+	only   = flag.String("distro", "", "run the cases of one distribution only")
+)
 
 // distros are the supported distributions (docs/ROADMAP.md, v0.1 scope),
 // pinned by digest so that a golden changes only when we change something.
@@ -45,13 +50,59 @@ var distros = []struct{ name, image string }{
 	{"centos-7", "centos:7@sha256:be65f488b7764ad3638f236b7b515b3678369a5124c47b8d32916d6487418ea4"},
 }
 
+// cases are what each distribution has to run: one that is left out by mistake
+// would pass unseen, as the image scans did in CI (#593).
+func cases(distro string) []string {
+	if distro == alpineName {
+		return []string{"image"}
+	}
+	return []string{"stock", "hardened", "image"}
+}
+
+// ran has the cases that ran, as "debian-12 stock".
+var ran sync.Map
+
+func TestMain(m *testing.M) {
+	flag.Parse()
+	names := []string{alpineName}
+	for _, d := range distros {
+		names = append(names, d.name)
+	}
+	if *only != "" {
+		if !slices.Contains(names, *only) {
+			fmt.Fprintf(os.Stderr, "no distribution %q; there are %s\n", *only, strings.Join(names, ", "))
+			os.Exit(1)
+		}
+		names = []string{*only}
+	}
+	code := m.Run()
+	if f := flag.Lookup("test.run"); code == 0 && (f == nil || f.Value.String() == "") {
+		for _, name := range names {
+			for _, c := range cases(name) {
+				if _, ok := ran.Load(name + " " + c); !ok {
+					fmt.Fprintf(os.Stderr, "%s: the case %q did not run\n", name, c)
+					code = 1
+				}
+			}
+		}
+	}
+	os.Exit(code)
+}
+
+// selected reports whether the cases of a distribution run.
+func selected(name string) bool { return *only == "" || *only == name }
+
 func TestE2E(t *testing.T) {
 	bin := buildVmsctl(t)
 	for _, d := range distros {
+		if !selected(d.name) {
+			continue
+		}
 		for _, variant := range []string{"stock", "hardened"} {
 			name := d.name + "-" + variant
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
+				defer ran.Store(d.name+" "+variant, true)
 				image := d.image
 				if variant == "hardened" {
 					image = buildHardened(t, d.name, d.image)
@@ -308,8 +359,12 @@ func diff(want, got string) string {
 func TestE2EImage(t *testing.T) {
 	bin := buildLocal(t)
 	for _, d := range distros {
+		if !selected(d.name) {
+			continue
+		}
 		t.Run(d.name, func(t *testing.T) {
 			t.Parallel()
+			defer ran.Store(d.name+" image", true)
 			archive := save(t, d.image)
 			for _, profile := range []struct{ id, suffix string }{{"kisa-2026", ""}, {"essentials", "-essentials"}} {
 				res := scanArchive(t, bin, archive, profile.id)
@@ -330,15 +385,19 @@ func TestE2EImage(t *testing.T) {
 
 // alpine is scanned as an image only: it is not a supported distribution, but the most used base image,
 // whose package database (apk) is read.
-const alpine = "alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f"
+const alpineName, alpine = "alpine-3.22", "alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f"
 
 // TestE2EAlpineImage scans the stock Alpine image from its archive against a golden of its own.
 func TestE2EAlpineImage(t *testing.T) {
-	t.Run("alpine-3.22-image", func(t *testing.T) {
+	if !selected(alpineName) {
+		t.Skip("not selected")
+	}
+	t.Run(alpineName+"-image", func(t *testing.T) {
+		defer ran.Store(alpineName+" image", true)
 		bin, archive := buildLocal(t), save(t, alpine)
 		for _, profile := range []struct{ id, suffix string }{{"kisa-2026", ""}, {"essentials", "-essentials"}} {
 			got := summary(scanArchive(t, bin, archive, profile.id))
-			golden := filepath.Join("testdata", "alpine-3.22-image"+profile.suffix+".golden")
+			golden := filepath.Join("testdata", alpineName+"-image"+profile.suffix+".golden")
 			if *update {
 				if err := os.WriteFile(golden, []byte(got), 0o644); err != nil {
 					t.Fatal(err)
