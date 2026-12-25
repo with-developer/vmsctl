@@ -668,3 +668,60 @@ func TestPostfixOtherInstances(t *testing.T) {
 		t.Error(text)
 	}
 }
+
+// Mail for mydestination is sent on by local_transport as that for the virtual mailbox domains is by virtual_transport, and smtpd refuses the
+// recipients that are not in the maps of the valid ones. Tried on Postfix 3.10 (Debian 13), with a client outside mynetworks: a recipient of
+// another domain was refused, but for the accounts of the host, where there is no problem.
+func TestPostfixRecipientLists(t *testing.T) {
+	const (
+		own, relay = "mydestination = static:all\n", "relay_domains = static:all\n"
+		on, listed = "local_transport = smtp:[192.0.2.1]\n", "relay_recipient_maps = hash:/etc/postfix/valid\n"
+		sent       = "mydestination has every domain and local_transport sends the mail on"
+		open       = "relay_domains has every domain, so mail for any destination is relayed"
+		some       = "relay_domains has every domain: which recipients relay_recipient_maps has is not followed"
+		smtpd      = "smtp inet n - y - - smtpd\n"
+	)
+	for _, tt := range []struct{ name, main, master, problem, review, unknown string }{
+		{name: "everyone, sent on", main: own + on + "local_recipient_maps =\n", problem: sent + ", so mail"},
+		{name: "a table with everyone", main: own + on + "local_recipient_maps = static:x\n", problem: sent + ", so mail"},
+		{name: "the accounts of the host", main: own + on, review: sent + ": which recipients local_recipient_maps has"},
+		{name: "everyone, kept", main: own + "local_recipient_maps =\n", review: "mydestination has every domain, so mail for any destination is accepted: where local_transport and"},
+		{name: "the accounts, kept", main: own},
+		{name: "a pattern, sent on", main: "mydestination = pcre:/etc/postfix/d\nlocal_recipient_maps =\n" + on, review: "mydestination has a pcre table"},
+		{name: "a pattern, kept", main: "mydestination = pcre:/etc/postfix/d\nlocal_recipient_maps =\n"},
+		{name: "the default, sent on", main: "local_recipient_maps =\n" + on},
+		{name: "the default as it is written", main: "mydestination = $myhostname, localhost.$mydomain, localhost\nlocal_recipient_maps =\n" + on},
+		{name: "a file that is not there", main: "mydestination = /etc/mailname, localhost\n" + on, unknown: "mydestination names a file that cannot be read"},
+		{name: "such a file, kept", main: "mydestination = /etc/mailname, localhost\n"},
+		{name: "no local mail", main: "mydestination =\nlocal_transport = error:no local mail\n"},
+		{name: "trivial-rewrite has the transport", main: own + "local_recipient_maps =\n", master: "rewrite unix - - y - - trivial-rewrite -o local_transport=smtp:\n", review: "mydestination has every domain, so mail"},
+		{name: "trivial-rewrite has the domains", master: "rewrite unix - - y - - trivial-rewrite -o mydestination=static:all\n", unknown: "/etc/postfix/master.cf:1: the rewrite service overrides mydestination"},
+
+		{name: "relayed for the recipients of a table", main: relay + listed, review: some},
+		{name: "for everyone, an empty list", main: relay + "relay_recipient_maps =\n", problem: open},
+		{name: "for everyone, a table with everyone", main: relay + "relay_recipient_maps = static:x\n", problem: open},
+		{name: "a list that is not asked", main: relay + listed + "smtpd_reject_unlisted_recipient = no\n", problem: open},
+		{name: "a list that a restriction asks", main: relay + listed + "smtpd_reject_unlisted_recipient = no\nsmtpd_recipient_restrictions = reject_unlisted_recipient\n", review: some},
+		{name: "named domains and recipients", main: "relay_domains = example.net\n" + listed},
+		{name: "virtual recipients that are not asked", main: "virtual_mailbox_domains = static:all\nvirtual_transport = smtp:\nvirtual_mailbox_maps = hash:/etc/postfix/v\nsmtpd_reject_unlisted_recipient = no\n",
+			problem: "virtual_mailbox_domains has every domain and virtual_transport sends the mail on, so mail"},
+		{name: "a service without the list", main: relay + listed, master: "smtp inet n - y - - smtpd -o relay_recipient_maps=\n", problem: "the smtp service: " + open},
+		{name: "a service that does not ask it", main: relay + listed, master: smtpd + "a inet n - y - - smtpd -o smtpd_reject_unlisted_recipient=no\n", problem: "the a service: " + open},
+		{name: "a filter that hands the mail back", main: relay + listed, master: smtpd + "127.0.0.1:10025 inet n - y - - smtpd -o relay_recipient_maps= -o local_recipient_maps= -o smtpd_relay_restrictions=permit_mynetworks,reject\n", review: some},
+		{name: "the same with named domains", main: "relay_domains = example.net\n" + listed, master: smtpd + "127.0.0.1:10025 inet n - y - - smtpd -o relay_recipient_maps= -o local_recipient_maps=\n"},
+	} {
+		f := postfixFacts(t, postfixConf("mynetworks = 127.0.0.0/8\n"+tt.main).AddFile(postfixMasterCF, tt.master, 0o644, 0, 0))
+		p := f.Value.(*Postfix)
+		for _, c := range []struct{ what, got, want string }{
+			{"problems", strings.Join(p.RelayProblems, "\n"), tt.problem}, {"review", strings.Join(p.RelayReview, "\n"), tt.review}, {"unknown", strings.Join(f.Skipped, "\n"), tt.unknown},
+		} {
+			// What main.cf has asks for a review too, which is with what is skipped when a service is open.
+			if c.what == "unknown" && strings.HasPrefix(tt.problem, "the ") && c.got != "" {
+				c.want = some
+			}
+			if !strings.HasPrefix(c.got, c.want) || (c.got == "") != (c.want == "") || strings.Contains(c.got, "\n") {
+				t.Errorf("%s: %s %q, want %q", tt.name, c.what, c.got, c.want)
+			}
+		}
+	}
+}

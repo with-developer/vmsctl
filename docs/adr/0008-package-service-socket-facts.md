@@ -550,3 +550,14 @@ Two open relays passed. Tried on Postfix 3.10 (Debian 13), with a client outside
   is then `MANUAL`. A transport that cannot be followed (a conditional macro, or an option of trivial-rewrite) never makes a `FAIL`.
 - **With another transport** the mail stays here, unless `transport_maps` says otherwise, which is not followed: only every domain is `MANUAL`, so
   the tables of PostfixAdmin and Dovecot keep their `PASS`.
+
+## Amendment: mydestination that is sent on, and lists of recipients (2026-12-26, issue #732)
+
+Tried on Postfix 3.10 (Debian 13) in the same way.
+
+- **`mydestination`** with every domain is an open relay when `local_transport` is the SMTP client and smtpd takes any recipient. It is judged like `virtual_mailbox_domains` with `virtual_transport`.
+  With the default transport and `local_recipient_maps` set, or not set, only the accounts of the server get mail, whatever the domain: that keeps its `PASS`.
+- **Lists of recipients**: smtpd refuses who is not in `relay_recipient_maps`, `virtual_mailbox_maps` or `local_recipient_maps` (by default the accounts of the host). So every domain with such a list
+  is `MANUAL`, also for `relay_domains`, which was a `FAIL`. It stays a `FAIL` when the list is empty or has everyone (`static:`), and with `smtpd_reject_unlisted_recipient = no` when no
+  restriction asks for `reject_unlisted_recipient`; also when only an option of a service of `master.cf` says so.
+- The configuration of other instances is still not read: that would have to follow which of them start, and with which services.
