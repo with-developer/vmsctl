@@ -1,4 +1,4 @@
-<!-- translated from docs/stig.md @ dada3766 -->
+<!-- translated from docs/stig.md @ a9b44a95 -->
 # DISA STIG 프로파일 (Ubuntu 22.04, RHEL 9)
 
 vmsctl에서 미국 기준을 다루는 프로파일은 미 국방부가 DISA를 통해 공개하는
@@ -101,7 +101,8 @@ vmsctl이 읽을 수 없는 줄이 있으면 결과는 `ERROR`이며 통과로 �
 `/etc/audit/audit.rules`에만 있는 규칙은 rules.d가 없거나 유닛이 augenrules 대신 `auditctl -R`을 실행할 때만 인정합니다. `auditctl`은
 불러올 수 없는 규칙을 만나면 거기서 멈추므로 그 뒤의 규칙은 인정하지 않습니다. 이미 있는 규칙과 같은 규칙, 없는 디렉터리 안의 경로에 대한 규칙이
 그런 경우이며, 앞에 `-i`나 `-c`가 있으면 멈추지 않습니다. 멈춘 규칙은 증거의 `audit.stopped`에 나옵니다. 규칙과 상관없이
-실패로 보는 경우는 auditd가 설치되어 있지 않거나 부팅할 때 시작되지 않을 때(`auditd.service`가 활성화되어 있지 않거나 마스크됨), `audit.rules`의
+실패로 보는 경우는 auditd가 설치되어 있지 않거나 부팅할 때 시작되지 않을 때(`auditd.service`가 활성화되어 있지 않거나 마스크됨), 부팅할 때 시작하도록
+설정되어 있어도 지금 `auditd.service`가 실행되고 있지 않을 때(중지했거나 시작에 실패함. 이때도 `auditctl -l`에는 규칙이 나올 수 있지만 기록이 감사 로그에 남지 않습니다), `audit.rules`의
 소유자가 root가 아니거나 누구나 쓸 수 있어 `auditctl`이 거부할 때(Ubuntu 22.04처럼 audit 3.0 이하), 커널이 `audit=0`으로 실행 중일 때, 파일에 `-e 0`이나
 `-a task,never`가 있을 때입니다. 유닛이나 init 스크립트가 다른 방식으로 규칙을 불러오거나 바꾸면 결과는 `ERROR`입니다. `auditd.conf`에
 `local_events = no`나 `write_logs = no`가 있거나 auditd가 시작하지 못할 수 있는 설정이 있을 때도 `ERROR`입니다. `arch=b32`나 `arch=b64`가 있는 규칙은 둘 다

@@ -1,5 +1,5 @@
 id: services.review-security-updates
-version: 1
+version: 2
 title: Review how security updates are applied
 title_ko: 보안 업데이트 적용 방식 검토
 severity: high
@@ -24,20 +24,26 @@ manual:
   guidance: >-
     Check that security updates are applied regularly (for example `apt list --upgradable` or
     `dnf updateinfo list --security`) and that the release is still supported. The list shows the release and
-    the automatic update services that are enabled.
+    the automatic update services that are enabled, and says which of them do not run now.
   guidance_ko: >-
     보안 업데이트가 정기적으로 적용되는지(예: `apt list --upgradable` 또는 `dnf updateinfo list --security`)와 릴리스가 아직
-    지원되는지 확인하세요. 목록에는 릴리스와 활성화된 자동 업데이트 서비스가 나옵니다.
+    지원되는지 확인하세요. 목록에는 릴리스와 활성화된 자동 업데이트 서비스가 나오고, 지금 실행되고 있지
+    않은 서비스는 따로 표시됩니다.
   show: >-
     ["release " + os.name + " (" + os.id + " " + os.version_id + ")" + (os.supported ? "" : ", not in the tested matrix")] +
     ["unattended-upgrades.service", "apt-daily-upgrade.timer", "dnf-automatic.timer", "dnf-automatic-install.timer", "dnf-automatic-notifyonly.timer", "yum-cron.service"]
       .filter(n, n in services.units && services.units[n].enabled && !services.units[n].masked)
-      .map(n, "automatic updates: " + n + " is enabled")
+      .map(n, "automatic updates: " + n + " is enabled" + (services.inactive[?n].orValue("") == "" ? "" : ", but does not run now (" + services.inactive[n] + ")"))
 tests:
   - name: automatic updates on
     facts:
       os: {id: ubuntu, version_id: "24.04", version_major: 24, name: "Ubuntu 24.04 LTS", family: debian, supported: true}
       services: {units: {"unattended-upgrades.service": {enabled: true, masked: false, file: /usr/lib/systemd/system/unattended-upgrades.service}}}
+    want: MANUAL
+  - name: a timer that was stopped is named as such
+    facts:
+      os: {id: ubuntu, version_id: "24.04", version_major: 24, name: "Ubuntu 24.04 LTS", family: debian, supported: true}
+      services: {units: {"apt-daily-upgrade.timer": {enabled: true, masked: false, file: /usr/lib/systemd/system/apt-daily-upgrade.timer}}, inactive: {"apt-daily-upgrade.timer": dead}}
     want: MANUAL
   - name: none
     facts:

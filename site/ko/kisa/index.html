@@ -1038,7 +1038,7 @@ sudo vmsctl scan --profile kisa-2026 --lang ko</code></pre>
 <p>호스트가 업데이트를 적용하는 수단을 보여 줍니다. 릴리스와 그 릴리스가 vmsctl이 검증한 배포판 목록에 있는지, 그리고 활성화된 자동 업데이트 서비스(unattended-upgrades, apt-daily-upgrade, dnf-automatic, yum-cron)입니다. 업데이트가 제때 실제로 적용되는지는 사람이 확인해야 합니다.</p>
 <p><b>왜 중요한가.</b> 패치하지 않은 호스트는 이미 고쳐진 취약점으로 공격당합니다.</p>
 <p><b>조치 방법.</b> 보안 업데이트를 정해진 주기로(Debian과 Ubuntu는 <code>unattended-upgrades</code>, RHEL 계열은 <code>dnf-automatic</code>) 또는 조직의 패치 절차로 적용하고, 더 이상 업데이트를 받지 못하는 릴리스에서는 옮겨 가세요.</p>
-<p><b>사람이 판단합니다.</b> 보안 업데이트가 정기적으로 적용되는지(예: <code>apt list --upgradable</code> 또는 <code>dnf updateinfo list --security</code>)와 릴리스가 아직 지원되는지 확인하세요. 목록에는 릴리스와 활성화된 자동 업데이트 서비스가 나옵니다.</p>
+<p><b>사람이 판단합니다.</b> 보안 업데이트가 정기적으로 적용되는지(예: <code>apt list --upgradable</code> 또는 <code>dnf updateinfo list --security</code>)와 릴리스가 아직 지원되는지 확인하세요. 목록에는 릴리스와 활성화된 자동 업데이트 서비스가 나오고, 지금 실행되고 있지 않은 서비스는 따로 표시됩니다.</p>
 </div>
 </section>
 <section class="control" id="u-65">
@@ -1046,7 +1046,7 @@ sudo vmsctl scan --profile kisa-2026 --lang ko</code></pre>
 <p class="meta">중요도 <b class="sev-medium">중간</b></p>
 <div class="check">
 <h3><code>services.time-sync</code> 시각 동기화 서비스 사용</h3>
-<p>chrony(chronyd나 chronyd-restricted), ntpd, ntpsec, ntpd-rs, OpenNTPD, systemd-timesyncd 중 하나가 (유닛이나 init 스크립트로) 활성화되어 있거나, 실행 중인 호스트에서는 실행되고 있는지 확인합니다. 어떤 서버를 쓰는지는 services.review-time-sync가 봅니다.</p>
+<p>chrony(chronyd나 chronyd-restricted), ntpd, ntpsec, ntpd-rs, OpenNTPD, systemd-timesyncd 중 하나가 (유닛이나 init 스크립트로) 활성화되어 있는지 확인합니다. systemd가 실행 중인 호스트에서는 서비스가 실제로 실행 중이거나 곧 시작할 상태여야 합니다. 중지했거나 시작에 실패한 서비스는 인정하지 않고, 활성화하지 않았어도 실행 중이면 인정합니다. LXC나 WSL 같은 컨테이너에서는 시계가 호스트의 것이라 이런 서비스가 시작하지 않거나 실패하므로, 활성화되어 있으면 중지한 경우만 빼고 인정합니다. 어떤 서버를 쓰는지는 services.review-time-sync가 봅니다.</p>
 <p><b>왜 중요한가.</b> 시계가 어긋난 호스트들의 로그는 서로 맞춰 볼 수 없고, 시간에 의존하는 프로토콜이 실패합니다.</p>
 <p><b>조치 방법.</b> 시각 동기화 서비스를 켜세요(<code>systemctl enable --now chronyd</code>).</p>
 </div>

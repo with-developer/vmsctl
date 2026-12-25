@@ -12,6 +12,7 @@ import (
 	"path"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/with-developer/vmsctl/internal/engine"
@@ -42,6 +43,16 @@ type Services struct {
 	// A unit that has exited because the program of its init script is gone,
 	// as after "apt remove", is not in it.
 	Active map[string]string `json:"active"`
+	// Inactive maps each unit of Units that is enabled and not masked, and that systemd does not have active on a live target, to
+	// its sub-state: "dead" when it was stopped or never started, "failed", or "auto-restart" (a service that starts and ends again
+	// and again, which is in Active too). "condition" is one that systemd does not start in a container, as it has a condition for
+	// that (ConditionVirtualization or ConditionCapability=CAP_SYS_TIME). A oneshot unit that is done is "dead" too, so
+	// this says nothing by itself. A unit that waits for its turn to start, as while the target boots, is not in it. It is empty
+	// when Active is, and unknown with it.
+	Inactive map[string]string `json:"inactive"`
+	// InContainer is true on a live target where systemd runs in a container (LXC, systemd-nspawn, Podman, Docker, WSL): the clock and
+	// the kernel are those of its host.
+	InContainer bool `json:"in_container"`
 	// Units maps a systemd unit name (ssh.service, telnet.socket,
 	// getty@tty1.service) to how it is set up. Every unit with a file is
 	// listed. So is one with only an enabling link when it is not known that
@@ -197,7 +208,7 @@ const (
 type servicesCollector struct{}
 
 func (servicesCollector) Name() string          { return "services" }
-func (servicesCollector) Version() int          { return 10 }
+func (servicesCollector) Version() int          { return 11 }
 func (servicesCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (servicesCollector) Type() reflect.Type    { return reflect.TypeFor[Services]() }
 
@@ -212,7 +223,7 @@ func (servicesCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fa
 	}
 	if err != nil {
 		// Without the active units, a running service can hide.
-		f.Unknown = []string{"active"}
+		f.Unknown = []string{"active", "inactive"}
 		partial(err.Error())
 	}
 	partial(r.unknownPrograms...)
@@ -230,9 +241,23 @@ func (servicesCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fa
 // is missing.
 func readServices(ctx context.Context, h *hostfs.Host) (*Services, *serviceReader, error) {
 	r := newServiceReader(ctx, h)
-	s := &Services{Units: r.units(), SysV: r.sysv(), Inetd: r.inetd(), Xinetd: r.xinetd(ctx), Active: map[string]string{}, Published: []string{}}
-	s.Systemd, s.BySystemd = r.systemd, r.bySystemd
-	err := s.readActive(ctx, h)
+	s := &Services{Units: r.units(), SysV: r.sysv(), Inetd: r.inetd(), Xinetd: r.xinetd(ctx), Active: map[string]string{}, Inactive: map[string]string{}, Published: []string{}}
+	s.Systemd, s.BySystemd, s.InContainer = r.systemd, r.bySystemd, h.Live && inContainer(h.FS)
+	states, err := systemdUnitStates(ctx, h)
+	if states != nil {
+		s.Active = states.active
+		for name, u := range s.Units {
+			unit := r.unitFiles.canonical(name)
+			state := states.stopped(unit)
+			if state == "" || !u.Enabled || u.Masked {
+				continue
+			}
+			if state == "dead" && s.InContainer && r.skippedInContainer(unit) {
+				state = "condition"
+			}
+			s.Inactive[name] = state
+		}
+	}
 	maps.DeleteFunc(s.Active, func(name, state string) bool {
 		script := r.scriptUnit(name)
 		return state == "exited" && script != "" && !r.scriptRuns(script)
@@ -252,24 +277,103 @@ func readServices(ctx context.Context, h *hostfs.Host) (*Services, *serviceReade
 	return s, r, err
 }
 
-// readActive fills Active on a live target running systemd (sd_booted(3):
-// /run/systemd/system exists).
-func (s *Services) readActive(ctx context.Context, h *hostfs.Host) error {
+// unitStates are the states that a running systemd has its units in.
+type unitStates struct {
+	active map[string]string // see Services.Active
+	idle   map[string]string // the sub-state of the others that systemd knows: "dead" or "failed"
+	queued map[string]bool   // those of them that wait for their turn to start
+}
+
+// stopped returns why a unit is not running, as Services.Inactive says it; "" when it is active or about to start.
+func (s *unitStates) stopped(name string) string {
+	switch state, ok := s.active[name]; {
+	case strings.Contains(state, "auto-restart"):
+		return "auto-restart"
+	case ok || s.queued[name]:
+		return ""
+	}
+	return cmp.Or(s.idle[name], "dead") // systemd forgets a unit that nothing uses
+}
+
+// systemdUnitStates asks systemd for the state of its units on a live target that runs it (sd_booted(3): /run/systemd/system
+// exists). It is nil without an error when there is no such systemd.
+func systemdUnitStates(ctx context.Context, h *hostfs.Host) (*unitStates, error) {
 	if !h.Live {
-		return nil
+		return nil, nil
 	}
 	switch _, err := h.FS.Stat("/run/systemd/system"); {
 	case errors.Is(err, fs.ErrNotExist):
-		return nil // nothing is active as a systemd unit
+		return nil, nil // nothing is active as a systemd unit
 	case err != nil:
-		return err
+		return nil, err
 	}
-	active, err := systemdActive(ctx, h)
-	if err != nil {
-		return err
+	return listUnits(ctx, h)
+}
+
+// inContainer reports whether a running systemd runs in a container: WSL, one of LXC, systemd-nspawn or Podman, whose manager tells it so
+// (it writes that to /run/systemd/container), or one of Podman or Docker. Another one that leaves none of these files is not seen.
+func inContainer(fsys hostfs.FS) bool {
+	there := func(name string) bool {
+		_, err := fsys.Lstat(name)
+		return err == nil
 	}
-	s.Active = active
-	return nil
+	return there("/run/systemd/system") && (inWSL(fsys) || slices.ContainsFunc([]string{"/run/systemd/container", "/run/.containerenv", "/.dockerenv"}, there))
+}
+
+// inWSL reports whether systemd takes the target for WSL, which is a container for it, by the name of the kernel.
+func inWSL(fsys hostfs.FS) bool {
+	release, _ := fsys.ReadFile("/proc/sys/kernel/osrelease")
+	return bytes.Contains(release, []byte("Microsoft")) || bytes.Contains(release, []byte("WSL"))
+}
+
+// capSysTime is the capability to set the clock, as a bit of the sets in /proc/PID/status.
+const capSysTime = 1 << 25
+
+// skippedInContainer reports whether systemd did not start a unit because the container does not meet its conditions on the virtualization
+// and on the capability to set the clock. All conditions have to be met, and of the triggering ones ("|") one (systemd.unit(5)): with one of
+// those that is not known here, the unit is not taken for skipped.
+func (r *serviceReader) skippedInContainer(name string) bool {
+	unmet, triggers, mayTrigger := false, false, false
+	for _, c := range r.unitFiles.load(name).conditions {
+		if !strings.HasPrefix(c.key, "Unit.Condition") {
+			continue
+		}
+		if c.value == "" { // takes back all conditions before it
+			unmet, triggers, mayTrigger = false, false, false
+			continue
+		}
+		value, trigger := strings.CutPrefix(c.value, "|")
+		value, not := strings.CutPrefix(strings.TrimSpace(value), "!")
+		met, known := false, true
+		switch c.key + "=" + strings.TrimSpace(value) {
+		case "Unit.ConditionVirtualization=container":
+			met = true
+		case "Unit.ConditionVirtualization=wsl":
+			met = inWSL(r.fsys)
+		case "Unit.ConditionCapability=CAP_SYS_TIME":
+			met = r.maySetClock()
+		default:
+			known = false
+		}
+		if met = met != not; trigger {
+			triggers, mayTrigger = true, mayTrigger || met || !known
+		} else {
+			unmet = unmet || known && !met
+		}
+	}
+	return unmet || triggers && !mayTrigger
+}
+
+// maySetClock reports whether systemd has the capability to set the clock; true when that is not known.
+func (r *serviceReader) maySetClock() bool {
+	data, _ := r.fsys.ReadFile("/proc/1/status")
+	for line := range strings.Lines(string(data)) {
+		if set, ok := strings.CutPrefix(line, "CapBnd:"); ok {
+			caps, err := strconv.ParseUint(strings.TrimSpace(set), 16, 64)
+			return err != nil || caps&capSysTime != 0
+		}
+	}
+	return true
 }
 
 // started lists how services are started; see Services.Started.
@@ -481,9 +585,9 @@ func serviceName(unit string) string {
 	return unit
 }
 
-// systemdActive asks systemd which units are active:
-// "UNIT LOAD ACTIVE SUB DESCRIPTION" lines.
-func systemdActive(ctx context.Context, h *hostfs.Host) (map[string]string, error) {
+// listUnits asks systemd for its units: "UNIT LOAD ACTIVE SUB DESCRIPTION" lines, with a JOB before the description for the units
+// that have one, as "start" while the system boots.
+func listUnits(ctx context.Context, h *hostfs.Host) (*unitStates, error) {
 	out, err := h.Runner.Run(ctx, hostfs.SystemctlListUnits)
 	if err != nil {
 		return nil, err
@@ -491,7 +595,8 @@ func systemdActive(ctx context.Context, h *hostfs.Host) (map[string]string, erro
 	if out.ExitCode != 0 {
 		return nil, fmt.Errorf("systemctl list-units exited with status %d: %s", out.ExitCode, firstLine(out.Stderr))
 	}
-	active := map[string]string{}
+	var lines []listedUnit
+	column := len(out.Stdout) // where the jobs are, or the descriptions when no unit has a job: counted from the sub-state
 	for line := range strings.Lines(string(out.Stdout)) {
 		f := strings.Fields(line)
 		if len(f) > 0 && (f[0] == "●" || f[0] == "*") {
@@ -500,11 +605,37 @@ func systemdActive(ctx context.Context, h *hostfs.Host) (map[string]string, erro
 		if len(f) < 4 || !isUnitName(f[0]) {
 			return nil, fmt.Errorf("systemctl list-units: unexpected line %q", strings.TrimSpace(line))
 		}
-		if f[2] != "inactive" && f[2] != "failed" {
-			active[f[0]] = f[3]
-		}
+		next := len(f[3]) + blanksAfter(line, f[:4])
+		lines, column = append(lines, listedUnit{f, next}), min(column, next)
 	}
-	return active, nil
+	// Units without a job have blanks in the column of the jobs, and there is no such column when no unit has one. So a description that
+	// begins with "start" is not taken for a job.
+	hasJobs := slices.ContainsFunc(lines, func(l listedUnit) bool { return l.next > column })
+	states := &unitStates{active: map[string]string{}, idle: map[string]string{}, queued: map[string]bool{}}
+	for _, l := range lines {
+		name, active, sub := l.fields[0], l.fields[2], l.fields[3]
+		if active != "inactive" && active != "failed" {
+			states.active[name] = sub
+			continue
+		}
+		states.idle[name] = sub
+		states.queued[name] = hasJobs && l.next == column && len(l.fields) > 4 && (l.fields[4] == "start" || l.fields[4] == "restart")
+	}
+	return states, nil
+}
+
+// listedUnit is a line of systemctl list-units: its words, and where the one after the sub-state is, counted from the sub-state.
+type listedUnit struct {
+	fields []string
+	next   int
+}
+
+// blanksAfter counts the blanks after words, which line begins with.
+func blanksAfter(line string, words []string) int {
+	for _, w := range words {
+		_, line, _ = strings.Cut(line, w)
+	}
+	return len(line) - len(strings.TrimLeft(line, " "))
 }
 
 func firstLine(b []byte) string {

@@ -66,7 +66,9 @@ func readAuditLoad(ctx context.Context, h *hostfs.Host) (auditLoad, error) {
 	var load auditLoad
 	var err error
 	if r.bySystemd && r.systemd {
-		load, err = r.auditdOfSystemd(units, scripts, cmdline)
+		if load, err = r.auditdOfSystemd(units, scripts, cmdline); err == nil && load.problem == "" {
+			load.problem, err = r.auditdStopped(ctx, h)
+		}
 	} else {
 		load, err = r.auditdOfInit(scripts)
 	}
@@ -74,6 +76,22 @@ func readAuditLoad(ctx context.Context, h *hostfs.Host) (auditLoad, error) {
 		err = auditdRecords(h.FS, load.links)
 	}
 	return load, err
+}
+
+// auditdStopped says that auditd does not run although it starts at boot: it was stopped, or it failed. The rules may still be in the
+// kernel then, but what they record does not get to its log.
+func (r *serviceReader) auditdStopped(ctx context.Context, h *hostfs.Host) (problem string, err error) {
+	states, err := systemdUnitStates(ctx, h)
+	if err != nil {
+		return "", undecided("whether auditd runs is not known: " + err.Error())
+	}
+	if states == nil {
+		return "", nil // a mounted root
+	}
+	if state := states.stopped(r.unitFiles.canonical(auditdUnit)); state != "" {
+		return auditdUnit + " starts at boot, but does not run now (" + state + ")", nil
+	}
+	return "", nil
 }
 
 // auditdOfSystemd reads the units of auditd.
