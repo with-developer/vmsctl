@@ -535,3 +535,18 @@ has the socket.
 Not seen: a port that is handed over in the firewall only, with no socket on the host (Podman 6 as root, a `hostPort` of Kubernetes), and a program that runs in a
 container with the network of the host: it counts as the service when the host does not have the same file. When the facts of the services are incomplete for another
 reason and a container has the port, the check is `ERROR` also when the service runs, since it cannot be decided whether it applies.
+
+## Amendment: other instances of Postfix, and every domain as a mailbox domain (2026-12-26, issue #717)
+
+Two open relays passed. Tried on Postfix 3.10 (Debian 13), with a client outside `mynetworks` and a recipient of another domain.
+
+- **Several instances** (`postmulti`): each has a `main.cf` and a `master.cf` of its own, and only those in `/etc/postfix` are read. When
+  `multi_instance_directories` or `alternate_config_directories` has a value, `services.review-postfix-relay` is `MANUAL` in place of the `PASS`, and
+  `services.postfix-no-vrfy` is `ERROR` in place of its `PASS`. A problem of the first instance stays a `FAIL`. An instance that is not enabled is not told
+  apart, and one that `main.cf` does not name is not seen. Both parameters are empty by default, so a host with one instance keeps its results.
+- **`virtual_mailbox_domains`** (by default the keys of `virtual_mailbox_maps`) is accepted from anyone, like `relay_domains`. When `virtual_transport` is the
+  SMTP client (`smtp:`, `relay:`, or a service of `master.cf` that runs `smtp`) it is judged like `relay_domains`: a `static:` table is a `FAIL`, a table that is not
+  followed `MANUAL`, and a file that cannot be read `ERROR`. With recipients listed in `virtual_mailbox_maps` smtpd refuses the others, so every domain
+  is then `MANUAL`. A transport that cannot be followed (a conditional macro, or an option of trivial-rewrite) never makes a `FAIL`.
+- **With another transport** the mail stays here, unless `transport_maps` says otherwise, which is not followed: only every domain is `MANUAL`, so
+  the tables of PostfixAdmin and Dovecot keep their `PASS`.
