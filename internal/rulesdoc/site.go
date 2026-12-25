@@ -47,34 +47,58 @@ func RenderKISASiteKo(content *engine.Content, profileID string) (string, error)
 	})
 }
 
-// The numbers the English STIG page states: update them with the profile (a test checks the profile and the guide against them).
-const (
-	stigVersion  = "V2R8"
-	stigControls = 188
-)
+// stigSite is what differs between the English pages of the STIG profiles. Update the numbers with the profile (a test checks the
+// profile and the guide against them).
+type stigSite struct {
+	profile, dir string // the profile and its directory under site/stig/
+	name, guide  string // the system, short and as the STIG names it
+	version      string
+	controls     int    // of the whole STIG
+	missing      string // the groups of controls that are not checked yet
+	mapped       string // what a mapped check decides
+	elsewhere    string // where the profile applies
+	example      string // a control to explain
+}
+
+var stigSites = []stigSite{
+	{
+		profile: "stig-ubuntu2204", dir: "ubuntu2204", name: "Ubuntu 22.04", guide: "Canonical Ubuntu 22.04 LTS", version: "V2R8", controls: 188,
+		missing:   "the audit rules for system calls, file ownership of system commands, smart cards, FIPS, the boot loader password, ...",
+		mapped:    "A check is mapped only when it decides exactly what the STIG requires.",
+		elsewhere: "On a host that is not Ubuntu 22.04 every control is not applicable.",
+		example:   "UBTU-22-255040",
+	},
+	{
+		profile: "stig-rhel9", dir: "rhel9", name: "RHEL 9", guide: "Red Hat Enterprise Linux 9", version: "V2R10", controls: 445,
+		missing:   "mount options, the modes of system files, FIPS and the crypto policies, the audit rules for system calls, auditd.conf, sudo, the boot loader, the graphical session, ...",
+		mapped:    "A check is mapped only when it decides what the STIG requires, or more, never less.",
+		elsewhere: "It applies to RHEL 9 and its rebuilds Rocky Linux 9 and AlmaLinux 9; on any other host every control is not applicable.",
+		example:   "RHEL-09-255045",
+	},
+}
 
 var severityEn = map[engine.Severity]string{"high": "high (CAT I)", "medium": "medium (CAT II)", "low": "low (CAT III)"}
 
-// RenderStigSiteEn returns the English page of the DISA STIG profile for Ubuntu 22.04 (site/stig/ubuntu2204/index.html).
-func RenderStigSiteEn(content *engine.Content, profileID string) (string, error) {
-	p := content.Profiles[profileID]
+// renderStigSiteEn returns the English page of a DISA STIG profile (site/stig/<dir>/index.html).
+func renderStigSiteEn(content *engine.Content, s stigSite) (string, error) {
+	p := content.Profiles[s.profile]
 	if p == nil {
-		return "", fmt.Errorf("no profile %q", profileID)
+		return "", fmt.Errorf("no profile %q", s.profile)
 	}
 	return renderProfilePage(content, p, pageText{
-		lang: "en", locale: "en_US", url: "https://with-developer.github.io/vmsctl/stig/ubuntu2204/", home: "../../", homeLabel: "Home", cssPath: "../../style.css",
-		title:    fmt.Sprintf("Ubuntu 22.04 STIG: the %d controls vmsctl checks, and how to fix them — vmsctl", len(p.Controls)),
-		desc:     fmt.Sprintf("The %d controls of the DISA STIG for Canonical Ubuntu 22.04 LTS (%s) that vmsctl checks on a server: what each one looks at, why it matters and how to fix it. Not a complete STIG assessment.", len(p.Controls), stigVersion),
-		h1:       fmt.Sprintf("Ubuntu 22.04 STIG: the %d controls vmsctl checks", len(p.Controls)),
-		lead:     fmt.Sprintf("These are %d of the %d controls of the DISA Security Technical Implementation Guide for Canonical Ubuntu 22.04 LTS (%s) that <code>vmsctl</code> can decide by reading the host, each with what it looks at, why it matters and how to fix it. <strong>This is not a complete STIG assessment:</strong> the other controls (the audit rules for system calls, file ownership of system commands, smart cards, FIPS, the boot loader password, ...) are not checked yet. The control IDs and importance are the STIG's, a US government work; the titles and texts are vmsctl's own. A check is mapped only when it decides exactly what the STIG requires. On a host that is not Ubuntu 22.04 every control is not applicable.", len(p.Controls), stigControls, stigVersion),
-		cmd:      "curl -fsSL https://raw.githubusercontent.com/with-developer/vmsctl/main/install.sh | sh\nsudo vmsctl scan --profile stig-ubuntu2204",
-		hint:     "Every result carries its evidence (the value, the file and the line); <code>vmsctl explain UBTU-22-255040</code> prints a control in the terminal. What the profile covers: <a href=\"https://github.com/with-developer/vmsctl/blob/main/docs/stig.md\">docs/stig.md</a>. About the tool: <a href=\"../../\">vmsctl</a>.",
+		lang: "en", locale: "en_US", url: "https://with-developer.github.io/vmsctl/stig/" + s.dir + "/", home: "../../", homeLabel: "Home", cssPath: "../../style.css",
+		title:    fmt.Sprintf("%s STIG: the %d controls vmsctl checks, and how to fix them — vmsctl", s.name, len(p.Controls)),
+		desc:     fmt.Sprintf("The %d controls of the DISA STIG for %s (%s) that vmsctl checks on a server: what each one looks at, why it matters and how to fix it. Not a complete STIG assessment.", len(p.Controls), s.guide, s.version),
+		h1:       fmt.Sprintf("%s STIG: the %d controls vmsctl checks", s.name, len(p.Controls)),
+		lead:     fmt.Sprintf("These are %d of the %d controls of the DISA Security Technical Implementation Guide for %s (%s) that <code>vmsctl</code> can decide by reading the host, each with what it looks at, why it matters and how to fix it. <strong>This is not a complete STIG assessment:</strong> the other controls (%s) are not checked yet. The control IDs and importance are the STIG's, a US government work; the titles and texts are vmsctl's own. %s %s", len(p.Controls), s.controls, s.guide, s.version, s.missing, s.mapped, s.elsewhere),
+		cmd:      "curl -fsSL https://raw.githubusercontent.com/with-developer/vmsctl/main/install.sh | sh\nsudo vmsctl scan --profile " + s.profile,
+		hint:     "Every result carries its evidence (the value, the file and the line); <code>vmsctl explain " + s.example + "</code> prints a control in the terminal. What the profile covers: <a href=\"https://github.com/with-developer/vmsctl/blob/main/docs/stig.md\">docs/stig.md</a>. About the tool: <a href=\"../../\">vmsctl</a>.",
 		tocLabel: "Controls", why: "Why it matters.", fix: "How to fix it.", human: "A person decides.", importance: "Importance", handOnly: "This control has no automatic check: a person reviews it.", params: "Values used for this control",
-		severity: func(s engine.Severity) string {
-			if v, ok := severityEn[s]; ok {
+		severity: func(sev engine.Severity) string {
+			if v, ok := severityEn[sev]; ok {
 				return v
 			}
-			return string(s)
+			return string(sev)
 		},
 		pick:   func(_, en string) string { return oneLine(en) },
 		footer: "<span>Apache-2.0 license · <a href=\"https://github.com/with-developer/vmsctl\">github.com/with-developer/vmsctl</a></span>\n    <span><a href=\"https://github.com/with-developer/vmsctl/blob/main/docs/rules.md\">Rule reference</a> · <a href=\"../../\">About vmsctl</a></span>",

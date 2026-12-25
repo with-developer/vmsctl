@@ -419,21 +419,21 @@ Lists regular files that every user can write, and directories every user can wr
 
 A host firewall is enabled (호스트 방화벽이 켜져 있음) — severity medium, evaluates an expression.
 
-Looks for a host firewall that starts at boot and filters incoming traffic: ufw with ENABLED=yes in /etc/ufw/ufw.conf (installing the package enables its unit, so the unit alone says nothing), firewalld, or an nftables, netfilter-persistent or iptables service. ufw does not count when it accepts what no rule denies (DEFAULT_INPUT_POLICY="ACCEPT" and no deny rule), nor does firewalld when its default zone, or a zone for every address, accepts everything (trusted, or another zone with the target ACCEPT). The rules themselves (open ports, services, policies, the zone that NetworkManager gives a connection) are not read; the check that follows asks for a review where the configuration does not settle it. A network that filters before the host, such as a cloud security group, is a choice to record as a waiver with its reason.
+Looks for a host firewall that starts at boot and filters incoming traffic: ufw with ENABLED=yes in /etc/ufw/ufw.conf (installing the package enables its unit, so the unit alone says nothing), firewalld, or an nftables, netfilter-persistent or iptables service. ufw does not count when it accepts what no rule denies (DEFAULT_INPUT_POLICY="ACCEPT" and no deny rule), nor does firewalld when its default zone, or a zone for every address, accepts everything (trusted, or another zone with the target ACCEPT). On a running system firewalld has to run too: it takes its rules away when it stops, unless firewalld.conf says CleanupOnExit=no. The others only load rules and end, and the rules can be loaded without their unit (`ufw enable`, `nft -f`), so for a unit that is not active the check that follows asks for a review. The rules themselves (open ports, services, policies, the zone that NetworkManager gives a connection) are not read; the check that follows asks for a review where the configuration does not settle it. A network that filters before the host, such as a cloud security group, is a choice to record as a waiver with its reason.
 
 **Why.** Without a firewall, every service that listens on an address is open to everyone who can reach it, including the one that was started by mistake.
 
-**Fix.** Turn one on and allow what the host serves: `ufw allow 22/tcp` and `ufw enable` on Ubuntu or Debian, `systemctl enable --now firewalld` on RHEL and its relatives. Allow your own SSH connection first. If one is on and accepts everything, change its default: `ufw default deny incoming`, or `firewall-cmd --set-default-zone=public`.
+**Fix.** Turn one on and allow what the host serves: `ufw allow 22/tcp` and `ufw enable` on Ubuntu or Debian, `systemctl enable --now firewalld` on RHEL and its relatives. Allow your own SSH connection first. If one is on and accepts everything, change its default: `ufw default deny incoming`, or `firewall-cmd --set-default-zone=public`. If firewalld is stopped, `systemctl start firewalld`.
 
 #### `firewall.review-rules`
 
 Review the rules of the firewall (방화벽 규칙 검토) — severity medium, a review (`MANUAL`).
 
-Asks for the rules to be read when a firewall starts and its configuration does not tell whether it protects the host: an nftables, netfilter-persistent or iptables service (a service that starts at boot says nothing about what its rules allow, and vmsctl does not read them), ufw that accepts by default and has rules that deny some traffic, or firewalld with some interfaces, or very large networks, in a zone that accepts everything. It does not apply when ufw or firewalld filters what it does not know, nor when no such firewall is enabled (the check before it fails then).
+Asks for the rules to be read when a firewall starts and its configuration does not tell whether it protects the host: an nftables, netfilter-persistent or iptables service (a service that starts at boot says nothing about what its rules allow, and vmsctl does not read them), ufw that accepts by default and has rules that deny some traffic, or firewalld with some interfaces, or very large networks, in a zone that accepts everything. On a running system it also asks when ufw is on and its unit is not active: `systemctl stop ufw` takes the rules away, but the unit is not active after installing ufw and `ufw enable` either, until the next boot or `systemctl start ufw`. It asks when firewalld is stopped and CleanupOnExit=no lets it leave its rules, too. It does not apply when ufw or firewalld filters what it does not know, nor when no such firewall is enabled (the check before it fails then).
 
 **Why.** A firewall whose rules accept everything protects nothing, and a default of "accept" is what a fresh nftables or iptables setup has.
 
-**Fix.** List the rules (`nft list ruleset`, `iptables-save`, `ufw status verbose` or `firewall-cmd --list-all-zones`) and check that the input chain drops what the host does not serve; set the policy of the chain to drop and allow SSH first.
+**Fix.** List the rules (`nft list ruleset`, `iptables-save`, `ufw status verbose` or `firewall-cmd --list-all-zones`) and check that the input chain drops what the host does not serve; set the policy of the chain to drop and allow SSH first. When a unit is not active and its rules are the ones you want, start it (`systemctl start ufw`, `systemctl start firewalld`), so that the host is as it will be after the next boot.
 
 #### `homes.owner-perms`
 
@@ -529,7 +529,7 @@ Lists the ways the tftp, talk and ntalk services are started: enabled units, uni
 
 A time synchronization service is started (시각 동기화 서비스 사용) — severity medium, evaluates an expression.
 
-Checks that chrony, ntpd, ntpsec or systemd-timesyncd is enabled (as a unit or an init script), or running on a live host. Which servers it uses is for services.review-time-sync.
+Checks that chrony (chronyd or chronyd-restricted), ntpd, ntpsec, ntpd-rs, OpenNTPD or systemd-timesyncd is enabled (as a unit or an init script), or running on a live host. Which servers it uses is for services.review-time-sync.
 
 **Why.** Logs from hosts with drifting clocks cannot be correlated, and time-based protocols fail.
 
@@ -686,11 +686,11 @@ Applies when the host starts an SSH server other than OpenSSH (dropbear, tinyssh
 
 SSH offers no broken ciphers, MACs or key exchanges (SSH가 깨진 암호, MAC, 키 교환 알고리즘을 제공하지 않음) — severity medium, evaluates an expression.
 
-Checks that the global Ciphers, MACs and KexAlgorithms settings of the OpenSSH server include no algorithm that is broken or obsolete: the ciphers 3des-cbc, blowfish-cbc, cast128-cbc and the arcfour family; the MACs hmac-md5, hmac-md5-96 and hmac-sha1-96 (also in their -etm form); the key exchanges diffie-hellman-group1-sha1 and gss-group1-sha1. On a live host the effective list comes from `sshd -T`, so the defaults of the installed version count (those of OpenSSH 7.4 on RHEL 7 still include some of them). umac-64 does not count: its tag is short, but it is not broken, and OpenSSH offers it by default. A list that removes algorithms (it starts with "-") cannot be judged from the file, and without `sshd -T` an unset list is unknown.
+Checks that the global Ciphers, MACs and KexAlgorithms settings of the OpenSSH server include no algorithm that is broken or obsolete: the ciphers 3des-cbc, blowfish-cbc, cast128-cbc and the arcfour family; the MACs hmac-md5, hmac-md5-96 and hmac-sha1-96 (also in their -etm form); the key exchange diffie-hellman-group1-sha1. When GSSAPIKeyExchange is on, GSSAPIKexAlgorithms must not include gss-group1-sha1, the same key exchange with Kerberos. On a live host the effective list comes from `sshd -T`, so the defaults of the installed version count (those of OpenSSH 7.4 on RHEL 7 still include some of them). umac-64 does not count: its tag is short, but it is not broken, and OpenSSH offers it by default. Without `sshd -T`, as on a mounted root or an image, the defaults are unknown, and so is an unset list, or one that only changes the defaults (it starts with "+", "-" or "^"), unless it adds one of these algorithms.
 
 **Why.** A client that offers a broken algorithm lets an attacker who can sit on the network force the connection down to it, and recover what was sent.
 
-**Fix.** Set the lists in /etc/ssh/sshd_config (or a file it includes) to modern algorithms only, for example `Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.com,aes256-ctr,aes192-ctr,aes128-ctr`, or remove the lines that add the listed ones, and reload sshd. Check that your clients support them first.
+**Fix.** Set the lists in /etc/ssh/sshd_config (or a file it includes) to modern algorithms only, for example `Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.com,aes256-ctr,aes192-ctr,aes128-ctr`, or remove the lines that add the listed ones, and reload sshd. Check that your clients support them first. For gss-group1-sha1, set `GSSAPIKeyExchange no`, or a `GSSAPIKexAlgorithms` without it.
 
 #### `ssh.x11-forwarding`
 
@@ -1789,7 +1789,7 @@ Shows the time synchronization services that are started, to check their servers
 
 **Why.** A synchronized clock is only as good as the servers it follows.
 
-**Fix.** Point the service at the time servers your organization approves (`server` or `pool` lines).
+**Fix.** Point the service at the time servers your organization approves (`server` or `pool` lines, `servers` for OpenNTPD, `[[source]]` for ntpd-rs).
 
 #### `services.samba-no-guest`
 
@@ -1835,7 +1835,7 @@ Lists the SNMPv1 and v2c access entries (rocommunity, rwcommunity, authcommunity
 
 A time synchronization service is started (시각 동기화 서비스 사용) — severity medium, evaluates an expression.
 
-Checks that chrony, ntpd, ntpsec or systemd-timesyncd is enabled (as a unit or an init script), or running on a live host. Which servers it uses is for services.review-time-sync.
+Checks that chrony (chronyd or chronyd-restricted), ntpd, ntpsec, ntpd-rs, OpenNTPD or systemd-timesyncd is enabled (as a unit or an init script), or running on a live host. Which servers it uses is for services.review-time-sync.
 
 **Why.** Logs from hosts with drifting clocks cannot be correlated, and time-based protocols fail.
 
@@ -1910,6 +1910,519 @@ Applies when the host starts an SSH server other than OpenSSH (dropbear, tinyssh
 **Why.** Whoever hardens sshd_config and leaves a second SSH server running has hardened only one of two doors.
 
 **Fix.** Turn the server off if nobody needs it, or give it the settings that the control asks for. dropbear takes them as options, in /etc/default/dropbear on Debian and Ubuntu: `-w` refuses root logins, `-s` refuses passwords, `-T` limits the attempts and `-I` closes idle connections. tinysshd has no password logins, but lets root log in with a key.
+
+## stig-rhel9 (revision 1)
+
+Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
+
+| Control | Severity | Title | Checks |
+|---|---|---|---|
+| RHEL-09-211040 | medium | The systemd journal is running (systemd 저널이 실행 중임) | [`services.unit-active`](#servicesunit-active) |
+| RHEL-09-211050 | high | Ctrl-Alt-Delete does not reboot the host (Ctrl-Alt-Delete로 호스트가 재부팅되지 않음) | [`services.unit-masked`](#servicesunit-masked) |
+| RHEL-09-211055 | medium | The debug shell cannot be started (디버그 셸을 시작할 수 없음) | [`services.unit-masked`](#servicesunit-masked) |
+| RHEL-09-213010 | medium | Kernel messages are restricted to privileged users (커널 메시지를 권한 있는 사용자만 볼 수 있음) | [`sysctl.dmesg-restrict`](#sysctldmesg-restrict) |
+| RHEL-09-213015 | medium | Unprivileged users cannot profile the kernel (일반 사용자가 커널을 프로파일링할 수 없음) | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-213020 | medium | No other kernel can be loaded for a later start (다른 커널을 메모리에 올려 두었다가 실행할 수 없음) | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-213025 | medium | Kernel addresses are hidden from unprivileged users (커널 주소가 일반 사용자에게 보이지 않음) | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-213030 | medium | Hard links to files of others are restricted (다른 사용자 파일로 연결되는 하드 링크가 제한됨) | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-213035 | medium | Symbolic links in shared directories are restricted (공유 디렉터리의 심볼릭 링크가 제한됨) | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-213040 | medium | The kernel stores no core dumps (커널이 코어 덤프를 저장하지 않음) | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-213075 | medium | Unprivileged users cannot load BPF programs (일반 사용자가 BPF 프로그램을 올릴 수 없음) | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-213080 | medium | A process can trace only its descendants (프로세스가 자신의 하위 프로세스만 추적할 수 있음) | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-213100 | medium | systemd takes no core dumps (systemd가 코어 덤프를 받지 않음) | [`services.unit-masked`](#servicesunit-masked) |
+| RHEL-09-213105 | medium | User namespaces are off (사용자 네임스페이스가 꺼져 있음) | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-213115 | medium | kdump cannot be started (kdump를 시작할 수 없음) | [`services.unit-masked`](#servicesunit-masked) |
+| RHEL-09-215010 | medium | subscription-manager is installed (subscription-manager 패키지가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-215015 | high | No FTP server (vsftpd) is installed (FTP 서버(vsftpd)가 설치되어 있지 않음) | [`packages.absent`](#packagesabsent) |
+| RHEL-09-215020 | medium | sendmail is not installed (sendmail이 설치되어 있지 않음) | [`packages.absent`](#packagesabsent) |
+| RHEL-09-215025 | medium | The NFS tools are not installed (NFS 도구(nfs-utils)가 설치되어 있지 않음) | [`packages.absent`](#packagesabsent) |
+| RHEL-09-215040 | medium | The telnet server is not installed (telnet 서버가 설치되어 있지 않음) | [`packages.absent`](#packagesabsent) |
+| RHEL-09-215045 | medium | gssproxy is not installed (gssproxy가 설치되어 있지 않음) | [`packages.absent`](#packagesabsent) |
+| RHEL-09-215050 | medium | iprutils is not installed (iprutils가 설치되어 있지 않음) | [`packages.absent`](#packagesabsent) |
+| RHEL-09-215055 | medium | tuned is not installed (tuned가 설치되어 있지 않음) | [`packages.absent`](#packagesabsent) |
+| RHEL-09-215060 | high | The TFTP server is not installed (TFTP 서버가 설치되어 있지 않음) | [`packages.absent`](#packagesabsent) |
+| RHEL-09-215070 | medium | No graphical display server is installed (그래픽 디스플레이 서버(X.Org)가 설치되어 있지 않음) | [`packages.absent`](#packagesabsent) |
+| RHEL-09-215075 | medium | openssl-pkcs11, which smart card logins need, is installed (스마트카드 로그인에 필요한 openssl-pkcs11이 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-215080 | medium | The GnuTLS tools are installed (GnuTLS 도구가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-215085 | medium | The NSS tools are installed (NSS 도구가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-215090 | medium | rng-tools is installed (rng-tools가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-215095 | medium | A mail command (s-nail) is installed (메일 명령(s-nail)이 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-215100 | high | The system-wide crypto policies are installed (시스템 전체 암호화 정책(crypto-policies)이 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-215101 | medium | Postfix is installed, to send mail about audit failures (감사 실패를 메일로 알릴 Postfix가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-231040 | medium | The automounter does not start (자동 마운트 서비스(autofs)가 시작하지 않음) | [`services.no-automount`](#servicesno-automount) |
+| RHEL-09-232075 | medium | /etc/passwd is not writable by others (0644 or stricter) (/etc/passwd를 다른 사용자가 쓸 수 없음(0644 이하)) | [`files.passwd-perms`](#filespasswd-perms) |
+| RHEL-09-232130 | medium | root owns /etc/passwd (/etc/passwd의 소유자가 root임) | [`files.passwd-perms`](#filespasswd-perms) |
+| RHEL-09-232150 | medium | root owns /etc/shadow (/etc/shadow의 소유자가 root임) | [`files.shadow-perms`](#filesshadow-perms) |
+| RHEL-09-251010 | medium | firewalld is installed (firewalld가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-251015 | medium | firewalld is running (firewalld가 실행 중임) | [`services.unit-active`](#servicesunit-active) |
+| RHEL-09-251045 | medium | The BPF compiler of the kernel is hardened for all users (커널의 BPF 컴파일러가 모든 사용자에 대해 보호됨) | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-252010 | medium | chrony is installed (chrony가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-252015 | medium | chronyd is running (chronyd가 실행 중임) | [`services.unit-active`](#servicesunit-active) |
+| RHEL-09-253010 | medium | TCP SYN cookies are on (TCP SYN 쿠키가 켜져 있음) | [`sysctl.syncookies`](#sysctlsyncookies) |
+| RHEL-09-253015 | medium | IPv4: ICMP redirects are ignored (IPv4: ICMP 리다이렉트를 받지 않음) | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-253020 | medium | IPv4: source-routed packets are refused (IPv4: 소스 라우팅 패킷을 받지 않음) | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-253025 | medium | IPv4: packets with impossible addresses are logged (IPv4: 있을 수 없는 주소의 패킷을 로그에 남김) | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-253030 | medium | IPv4: a new interface logs packets with impossible addresses (IPv4: 새 인터페이스도 있을 수 없는 주소의 패킷을 로그에 남김) | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-253035 | medium | IPv4: strict reverse path filtering is on (IPv4: 엄격한 역경로 필터링이 켜져 있음) | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-253040 | medium | IPv4: a new interface ignores ICMP redirects (IPv4: 새 인터페이스도 ICMP 리다이렉트를 받지 않음) | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-253045 | medium | IPv4: a new interface refuses source-routed packets (IPv4: 새 인터페이스도 소스 라우팅 패킷을 받지 않음) | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-253050 | medium | IPv4: a new interface has strict reverse path filtering (IPv4: 새 인터페이스도 엄격한 역경로 필터링을 씀) | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-253055 | medium | Broadcast pings get no answer (브로드캐스트 핑에 응답하지 않음) | [`sysctl.icmp-broadcast`](#sysctlicmp-broadcast) |
+| RHEL-09-253060 | medium | Bogus ICMP error responses are not logged (잘못된 ICMP 오류 응답을 로그에 남기지 않음) | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-253065 | medium | IPv4: no ICMP redirects are sent (IPv4: ICMP 리다이렉트를 보내지 않음) | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-253070 | medium | IPv4: a new interface sends no ICMP redirects (IPv4: 새 인터페이스도 ICMP 리다이렉트를 보내지 않음) | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-253075 | medium | IPv4 packets are not forwarded (IPv4 패킷을 전달하지 않음) | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-254010 | medium | IPv6: router advertisements are ignored (IPv6: 라우터 광고를 받지 않음) | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-254015 | medium | IPv6: ICMP redirects are ignored (IPv6: ICMP 리다이렉트를 받지 않음) | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-254020 | medium | IPv6: source-routed packets are refused (IPv6: 소스 라우팅 패킷을 받지 않음) | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-254025 | medium | IPv6 packets are not forwarded (IPv6 패킷을 전달하지 않음) | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-254030 | medium | IPv6: a new interface ignores router advertisements (IPv6: 새 인터페이스도 라우터 광고를 받지 않음) | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-254035 | medium | IPv6: a new interface ignores ICMP redirects (IPv6: 새 인터페이스도 ICMP 리다이렉트를 받지 않음) | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-254040 | medium | IPv6: a new interface refuses source-routed packets (IPv6: 새 인터페이스도 소스 라우팅 패킷을 받지 않음) | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-255010 | medium | The SSH server is installed (SSH 서버가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-255015 | medium | The SSH server is running (SSH 서버가 실행 중임) | [`services.unit-active`](#servicesunit-active) |
+| RHEL-09-255020 | medium | The SSH client is installed (SSH 클라이언트가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-255030 | medium | SSH logs connection attempts in detail (SSH가 접속 시도를 자세히 기록함) | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| RHEL-09-255035 | medium | SSH accepts public keys (SSH가 공개 키 인증을 받음) | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| RHEL-09-255040 | high | SSH allows no empty passwords (SSH가 빈 비밀번호를 허용하지 않음) | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| RHEL-09-255045 | medium | SSH does not let root log in (SSH로 root가 로그인할 수 없음) | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| RHEL-09-255050 | high | SSH uses PAM (SSH가 PAM을 사용함) | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| RHEL-09-255080 | medium | SSH trusts no host in place of its users (SSH가 호스트를 믿고 사용자를 통과시키지 않음) | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| RHEL-09-255085 | medium | SSH users cannot set environment variables of the server (SSH 사용자가 서버의 환경 변수를 정할 수 없음) | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| RHEL-09-255090 | medium | SSH renews session keys after an amount of data and a time (SSH가 일정한 데이터양과 시간이 지나면 세션 키를 새로 만듦) | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| RHEL-09-255095 | medium | SSH closes a connection after one unanswered check of its client (SSH가 클라이언트 확인에 한 번 응답이 없으면 연결을 끊음) | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| RHEL-09-255100 | medium | SSH checks a silent client within 10 minutes (SSH가 응답 없는 클라이언트를 10분 안에 확인함) | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| RHEL-09-255135 | medium | SSH does not accept GSSAPI authentication (SSH가 GSSAPI 인증을 받지 않음) | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| RHEL-09-255140 | medium | SSH does not check passwords with Kerberos (SSH가 Kerberos로 비밀번호를 확인하지 않음) | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| RHEL-09-255145 | medium | SSH ignores .rhosts files (SSH가 .rhosts 파일을 무시함) | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| RHEL-09-255150 | medium | SSH ignores the known hosts of its users (SSH가 사용자의 known_hosts 파일을 무시함) | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| RHEL-09-255155 | medium | SSH does not forward X11 (SSH가 X11을 전달하지 않음) | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| RHEL-09-255160 | medium | SSH checks the permissions of the files it reads in home directories (SSH가 홈 디렉터리에서 읽는 파일의 권한을 확인함) | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| RHEL-09-255165 | medium | SSH shows a user the last login (SSH가 로그인할 때 마지막 로그인 시각을 보여 줌) | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| RHEL-09-255175 | medium | SSH binds forwarded X11 displays to the loopback address (SSH가 전달하는 X11 디스플레이를 루프백 주소에만 엶) | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| RHEL-09-411010 | medium | A new password expires after 180 days (새 비밀번호가 180일 뒤에 만료됨) | [`accounts.password-max-age`](#accountspassword-max-age) |
+| RHEL-09-411020 | medium | A new account gets a home directory (새 계정에 홈 디렉터리가 만들어짐) | [`accounts.login-defs-setting`](#accountslogin-defs-setting) |
+| RHEL-09-411030 | medium | Every account has its own UID (계정마다 고유한 UID를 가짐) | [`accounts.unique-uids`](#accountsunique-uids) |
+| RHEL-09-411035 | medium | System accounts have no login shell (시스템 계정에 로그인 셸이 없음) | [`accounts.system-account-shells`](#accountssystem-account-shells) |
+| RHEL-09-411065 | medium | The home directory of every account that can log in exists (로그인할 수 있는 모든 계정의 홈 디렉터리가 있음) | [`homes.exists`](#homesexists) |
+| RHEL-09-411075 | medium | An account is locked after three failed logins (로그인에 세 번 실패하면 계정이 잠김) | [`accounts.lockout-setting`](#accountslockout-setting) |
+| RHEL-09-411080 | medium | faillock.conf applies the lock after failed logins to root too (faillock.conf가 로그인 실패로 인한 잠금을 root에도 적용함) | [`accounts.lockout-setting`](#accountslockout-setting) |
+| RHEL-09-411085 | medium | Failed logins are counted over at most 15 minutes (로그인 실패를 최대 15분 동안 합쳐서 셈) | [`accounts.lockout-setting`](#accountslockout-setting) |
+| RHEL-09-411090 | medium | A locked account stays locked until an administrator unlocks it (잠긴 계정이 관리자가 풀 때까지 잠겨 있음) | [`accounts.lockout-setting`](#accountslockout-setting) |
+| RHEL-09-411100 | high | Only root has UID 0 (UID 0인 계정이 root뿐임) | [`accounts.uid0-only-root`](#accountsuid0-only-root) |
+| RHEL-09-412045 | medium | The name used in a failed login is logged (실패한 로그인에 쓰인 사용자 이름을 기록함) | [`accounts.lockout-setting`](#accountslockout-setting) |
+| RHEL-09-412050 | medium | login.defs makes a failed console login wait at least four seconds (login.defs가 콘솔 로그인 실패 뒤 4초 이상 기다리게 함) | [`accounts.login-defs-setting`](#accountslogin-defs-setting) |
+| RHEL-09-412065 | medium | login.defs sets the default umask to 077 (login.defs의 기본 umask가 077임) | [`accounts.login-defs-setting`](#accountslogin-defs-setting) |
+| RHEL-09-431010 | high | SELinux is enforcing (SELinux가 강제(enforcing) 모드임) | [`mac.enabled`](#macenabled) |
+| RHEL-09-431025 | medium | The SELinux tools (policycoreutils) are installed (SELinux 도구(policycoreutils)가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-431030 | medium | The SELinux policy tools (policycoreutils-python-utils) are installed (SELinux 정책 도구(policycoreutils-python-utils)가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-432010 | medium | sudo is installed (sudo가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-433010 | medium | fapolicyd is installed (fapolicyd가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-433015 | medium | fapolicyd is running (fapolicyd가 실행 중임) | [`services.unit-active`](#servicesunit-active) |
+| RHEL-09-611060 | medium | The password rules hold for root too (비밀번호 규칙이 root에도 적용됨) | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
+| RHEL-09-611065 | medium | A password has a lower-case letter (비밀번호에 소문자가 있음) | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
+| RHEL-09-611070 | medium | A password has a digit (비밀번호에 숫자가 있음) | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
+| RHEL-09-611075 | medium | A password cannot be changed again within a day (비밀번호를 하루 안에 다시 바꿀 수 없음) | [`accounts.password-min-age`](#accountspassword-min-age) |
+| RHEL-09-611090 | medium | A password has at least 15 characters (비밀번호가 15자 이상임) | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
+| RHEL-09-611100 | medium | A password has a special character (비밀번호에 특수문자가 있음) | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
+| RHEL-09-611105 | medium | Passwords are checked against a dictionary (비밀번호를 사전 단어와 대조함) | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
+| RHEL-09-611110 | medium | A password has an upper-case letter (비밀번호에 대문자가 있음) | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
+| RHEL-09-611115 | medium | A new password changes at least eight characters of the old one (새 비밀번호가 이전 비밀번호에서 8자 이상 바뀜) | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
+| RHEL-09-611120 | medium | A password has at most four characters of one class in a row (비밀번호에 같은 종류의 문자가 네 개까지만 이어짐) | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
+| RHEL-09-611125 | medium | A password has the same character at most three times in a row (비밀번호에 같은 문자가 세 개까지만 이어짐) | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
+| RHEL-09-611130 | medium | A password has characters of all four classes (비밀번호에 네 종류의 문자가 모두 있음) | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
+| RHEL-09-611140 | medium | login.defs hashes new passwords with SHA-512 (login.defs가 새 비밀번호를 SHA-512로 해시하게 함) | [`accounts.login-defs-setting`](#accountslogin-defs-setting) |
+| RHEL-09-611155 | medium | No account has an empty password (비밀번호가 비어 있는 계정이 없음) | [`accounts.no-empty-passwords`](#accountsno-empty-passwords) |
+| RHEL-09-611175 | medium | The smart card service (pcsc-lite) is installed (스마트카드 서비스(pcsc-lite)가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-611180 | medium | The smart card service waits for clients (스마트카드 서비스(pcscd)가 연결을 기다리고 있음) | [`services.unit-active`](#servicesunit-active) |
+| RHEL-09-611185 | medium | The smart card tools (opensc) are installed (스마트카드 도구(opensc)가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-651010 | medium | AIDE is installed (AIDE가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-652010 | medium | rsyslog is installed (rsyslog가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-652015 | medium | rsyslog can encrypt what it sends (rsyslog-gnutls is installed) (rsyslog가 전송하는 로그를 암호화할 수 있음(rsyslog-gnutls 설치)) | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-652020 | medium | rsyslog is running (rsyslog가 실행 중임) | [`services.unit-active`](#servicesunit-active) |
+| RHEL-09-653010 | medium | The audit daemon is installed (감사 데몬(auditd)이 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-653015 | medium | The audit daemon is running (감사 데몬(auditd)이 실행 중임) | [`services.unit-active`](#servicesunit-active) |
+| RHEL-09-653130 | medium | The audit daemon plugins are installed (감사 데몬 플러그인(audispd-plugins)이 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-654030 | medium | Every use of umount is audited (umount 명령을 쓸 때마다 감사 기록을 남김) | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654035 | medium | Every use of chacl is audited (chacl 명령을 쓸 때마다 감사 기록을 남김) | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654040 | medium | Every use of setfacl is audited (setfacl 명령을 쓸 때마다 감사 기록을 남김) | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654045 | medium | Every use of chcon is audited (chcon 명령을 쓸 때마다 감사 기록을 남김) | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654050 | medium | Every use of semanage is audited (semanage 명령을 쓸 때마다 감사 기록을 남김) | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654055 | medium | Every use of setfiles is audited (setfiles 명령을 쓸 때마다 감사 기록을 남김) | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654060 | medium | Every use of setsebool is audited (setsebool 명령을 쓸 때마다 감사 기록을 남김) | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654085 | medium | Every use of chage is audited (chage 명령을 쓸 때마다 감사 기록을 남김) | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654090 | medium | Every use of chsh is audited (chsh 명령을 쓸 때마다 감사 기록을 남김) | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654095 | medium | Every use of crontab is audited (crontab 명령을 쓸 때마다 감사 기록을 남김) | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654105 | medium | Every use of kmod is audited (kmod 명령을 쓸 때마다 감사 기록을 남김) | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654110 | medium | Every use of newgrp is audited (newgrp 명령을 쓸 때마다 감사 기록을 남김) | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654115 | medium | Every use of pam_timestamp_check is audited (pam_timestamp_check 명령을 쓸 때마다 감사 기록을 남김) | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654120 | medium | Every use of passwd is audited (passwd 명령을 쓸 때마다 감사 기록을 남김) | [`audit.path-audited`](#auditpath-audited) |
+| RHEL-09-654125 | medium | Every use of postdrop is audited (postdrop 명령을 쓸 때마다 감사 기록을 남김) | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654130 | medium | Every use of postqueue is audited (postqueue 명령을 쓸 때마다 감사 기록을 남김) | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654135 | medium | Every use of ssh-agent is audited (ssh-agent 명령을 쓸 때마다 감사 기록을 남김) | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654140 | medium | Every use of ssh-keysign is audited (ssh-keysign 명령을 쓸 때마다 감사 기록을 남김) | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654145 | medium | Every use of su is audited (su 명령을 쓸 때마다 감사 기록을 남김) | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654150 | medium | Every use of sudo is audited (sudo 명령을 쓸 때마다 감사 기록을 남김) | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654155 | medium | Every use of sudoedit is audited (sudoedit 명령을 쓸 때마다 감사 기록을 남김) | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654160 | medium | Every use of unix_chkpwd is audited (unix_chkpwd 명령을 쓸 때마다 감사 기록을 남김) | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654165 | medium | Every use of unix_update is audited (unix_update 명령을 쓸 때마다 감사 기록을 남김) | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654170 | medium | Every use of userhelper is audited (userhelper 명령을 쓸 때마다 감사 기록을 남김) | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654175 | medium | Every use of usermod is audited (usermod 명령을 쓸 때마다 감사 기록을 남김) | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654176 | medium | Every use of useradd is audited (useradd 명령을 쓸 때마다 감사 기록을 남김) | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654180 | medium | Every use of mount is audited (mount 명령을 쓸 때마다 감사 기록을 남김) | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654185 | medium | Every use of init is audited (init 명령을 쓸 때마다 감사 기록을 남김) | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654190 | medium | Every use of poweroff is audited (poweroff 명령을 쓸 때마다 감사 기록을 남김) | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654195 | medium | Every use of reboot is audited (reboot 명령을 쓸 때마다 감사 기록을 남김) | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654200 | medium | Every use of shutdown is audited (shutdown 명령을 쓸 때마다 감사 기록을 남김) | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654215 | medium | Changes to /etc/sudoers are audited (/etc/sudoers의 변경을 감사 기록에 남김) | [`audit.path-audited`](#auditpath-audited) |
+| RHEL-09-654220 | medium | Changes to /etc/sudoers.d are audited (/etc/sudoers.d의 변경을 감사 기록에 남김) | [`audit.path-audited`](#auditpath-audited) |
+| RHEL-09-654225 | medium | Changes to /etc/group are audited (/etc/group의 변경을 감사 기록에 남김) | [`audit.path-audited`](#auditpath-audited) |
+| RHEL-09-654230 | medium | Changes to /etc/gshadow are audited (/etc/gshadow의 변경을 감사 기록에 남김) | [`audit.path-audited`](#auditpath-audited) |
+| RHEL-09-654235 | medium | Changes to /etc/security/opasswd are audited (/etc/security/opasswd의 변경을 감사 기록에 남김) | [`audit.path-audited`](#auditpath-audited) |
+| RHEL-09-654240 | medium | Changes to /etc/passwd are audited (/etc/passwd의 변경을 감사 기록에 남김) | [`audit.path-audited`](#auditpath-audited) |
+| RHEL-09-654245 | medium | Changes to /etc/shadow are audited (/etc/shadow의 변경을 감사 기록에 남김) | [`audit.path-audited`](#auditpath-audited) |
+
+### Checks
+
+#### `accounts.lockout-setting`
+
+A pam_faillock setting that the control names has the required value (점검 항목이 정한 pam_faillock 설정이 요구하는 값임) — severity medium, evaluates an expression.
+
+Checks that pam_faillock locks accounts in the login stack, and in that of the SSH server where there is one, and that the setting named by the parameter `setting` (such as deny) is in /etc/security/faillock.conf with a value that matches the regular expression `pattern` as a whole. A default does not count, whatever it is. An option on the PAM line replaces the one in the file, so a stack with one fails. A setting without a value (audit) reads as 1, and `unlock_time = never` as 0. A line of the stack that skips pam_faillock for root alone is not seen. The profile that uses this check says which setting and value. Only a profile sets the parameters.
+
+**Why.** Without a lock a password can be guessed for as long as it takes. The settings of pam_faillock decide after how many guesses, in what time and for how long an account is locked, and what is written about it.
+
+**Fix.** Turn pam_faillock on (`authselect enable-feature with-faillock` on Enterprise Linux 8 and later), set the setting in /etc/security/faillock.conf (for example `deny = 3`), and remove the option of the same name from the pam_faillock lines in /etc/pam.d.
+
+**Parameters.**
+
+- `pattern` (string, default ``): A regular expression the whole value must match, for example [1-3]
+- `setting` (string, default ``): The faillock.conf setting, for example deny
+
+#### `accounts.login-defs-setting`
+
+A login.defs setting that the control names has the required value (점검 항목이 정한 login.defs 설정값이 요구하는 값임) — severity medium, evaluates an expression.
+
+Checks that the setting of /etc/login.defs named by the parameter `setting` (such as UMASK or ENCRYPT_METHOD) matches the regular expression `pattern` as a whole. The value is the one shadow-utils uses: the setting in the file, or its documented default where the file does not set it; a setting that is not set and has no known default fails. The profile that uses this check says which setting and value. Only a profile sets the parameters.
+
+**Why.** shadow-utils takes the defaults for new accounts, new files and new passwords from login.defs: a control that fixes one of them is met only when the file says so.
+
+**Fix.** Set the setting to the required value in /etc/login.defs (for example `UMASK 077` or `ENCRYPT_METHOD SHA512`).
+
+**Parameters.**
+
+- `pattern` (string, default ``): A regular expression the whole value must match, for example 0+77
+- `setting` (string, default ``): The login.defs setting, for example UMASK
+
+#### `accounts.no-empty-passwords`
+
+No account has an empty password (비밀번호가 비어 있는 계정이 없음) — severity high, lists what violates it.
+
+Lists the accounts whose password field in /etc/shadow is empty, which means no password is needed to use them wherever PAM accepts it (the nullok option of pam_unix, which some default configurations still carry). Locked accounts ("!" or "*") are not listed. An account whose field in /etc/passwd is empty, in place of "x", is listed whatever /etc/shadow says, because /etc/shadow is then not looked at. Without /etc/shadow there is nothing to check, so the check cannot pass.
+
+**Why.** An account without a password lets anyone who can reach a login prompt, a console or su use it.
+
+**Fix.** Set a password for each listed account (`passwd user`), or lock it (`passwd -l user`). When the empty field is in /etc/passwd, run `pwconv` first, so that the password is kept in /etc/shadow. Remove `nullok` from the pam_unix lines in the PAM configuration so an empty password is refused.
+
+#### `accounts.password-max-age`
+
+Passwords expire (비밀번호가 만료됨) — severity medium, compares one setting.
+
+Checks PASS_MAX_DAYS in /etc/login.defs, the maximum password age given to new accounts. Without it, shadow-utils uses -1, which means passwords never expire.
+
+**Why.** A password that never changes stays useful to whoever obtained it.
+
+**Fix.** Set `PASS_MAX_DAYS` in /etc/login.defs to the required number of days (90 or less by default; a stricter profile or configuration asks for fewer, such as 60); apply it to existing accounts with chage.
+
+**Parameters.**
+
+- `max_days` (int, default `90`, lower is stricter): Maximum password age in days
+
+#### `accounts.password-min-age`
+
+Passwords cannot be changed back at once (비밀번호를 바로 되돌려 바꿀 수 없음) — severity low, compares one setting.
+
+Checks PASS_MIN_DAYS in /etc/login.defs, the minimum days between password changes.
+
+**Why.** Without a minimum age, a user can cycle through passwords in minutes to get back to the old one and defeat the password history.
+
+**Fix.** Set `PASS_MIN_DAYS 1` (or more) in /etc/login.defs.
+
+**Parameters.**
+
+- `min_days` (int, default `1`, higher is stricter): Minimum password age in days
+
+#### `accounts.pwquality-file-setting`
+
+A password quality setting in pwquality.conf that the control names is in range (점검 항목이 정한 pwquality.conf의 비밀번호 품질 설정값이 범위 안에 있음) — severity medium, evaluates an expression.
+
+Checks that pam_pwquality checks new passwords in the passwd service's PAM stack, not in warning-only mode, and that its setting named by the parameter `setting` (such as minlen or difok) is set in /etc/security/pwquality.conf or a file of /etc/security/pwquality.conf.d, to a whole number from `min` to `max` (either may be left empty for no bound). A default does not count, whatever it is, and an option on the PAM line, which replaces the setting of the files, fails. A setting without a value (enforce_for_root) reads as 1. The profile that uses this check says which setting and range. Only a profile sets the parameters.
+
+**Why.** A password rule holds only when libpwquality enforces it, and a standard that names the file wants the rule written there, where an audit finds it and an update of the PAM files does not remove it.
+
+**Fix.** Set the setting to a value within the range in /etc/security/pwquality.conf (for example `minlen = 15` or `enforce_for_root`), remove the option of the same name from the pam_pwquality line in /etc/pam.d, keep pam_pwquality in the password stack (authselect), and do not set `enforcing = 0`.
+
+**Parameters.**
+
+- `max` (string, default ``): The largest value allowed, a whole number; empty for no upper bound
+- `min` (string, default ``): The smallest value allowed, a whole number; empty for no lower bound
+- `setting` (string, default ``): The pwquality setting, for example minlen
+
+#### `accounts.system-account-shells`
+
+System accounts cannot log in (시스템 계정은 로그인할 수 없음) — severity low, lists what violates it.
+
+Lists system accounts (UID 1 to `system_uid_max`, and the overflow accounts such as nobody, UID 65534 or 4294967294) that have a login shell instead of nologin or false.
+
+**Why.** A service account with a shell gives an attacker who reaches it an interactive foothold.
+
+**Fix.** Set the shell to /usr/sbin/nologin (usermod -s /usr/sbin/nologin account).
+
+**Parameters.**
+
+- `system_uid_max` (int, default `999`, higher is stricter): Highest UID of system accounts
+
+#### `accounts.uid0-only-root`
+
+Only root has UID 0 (UID 0은 root만 가짐) — severity high, lists what violates it.
+
+Lists accounts other than root whose UID is 0.
+
+**Why.** Every UID 0 account has full root privileges, under a name that may escape notice.
+
+**Fix.** Give the account another UID (usermod -u) or remove it.
+
+#### `accounts.unique-uids`
+
+Every account has its own UID (계정마다 UID가 다름) — severity medium, lists what violates it.
+
+Lists accounts that share a UID with another account.
+
+**Why.** Accounts sharing a UID are the same user to the kernel, so access and audit trails cannot tell them apart.
+
+**Fix.** Give each account a unique UID (usermod -u) and fix the ownership of its files.
+
+#### `audit.command-audited`
+
+The audit rules record every use of a command that the control names (감사 규칙이 점검 항목이 지정한 명령의 모든 사용을 기록함) — severity medium, evaluates an expression.
+
+Checks that the audit rules the host loads at boot have a rule for the program named by the parameter `path`, in the form that the STIG gives for commands: `-a always,exit -F path=/usr/bin/chage -F perm=x -F auid>=1000 -F auid!=unset` (also written `-1`), so that what a logged-in user runs is recorded. A watch (`-w`), a rule without the two `auid` filters, and a program with a `never` rule for its file, by whatever name, do not count. The rules are those of /etc/audit/rules.d/*.rules, which auditd.service (or audit-rules.service) merges and loads with `augenrules --load`: a rule that is only in /etc/audit/audit.rules is lost at the next boot, unless there is no rules.d or the unit runs `auditctl -R`. Where an init script starts auditd, it is read as that script loads the rules (the one of Alpine reads audit.rules only). auditctl stops at a rule that it cannot load, so the rules after it do not count: one that is there already, or one for a path in a directory that does not exist, unless `-i` or `-c` is before it. It fails when nothing is recorded whatever the rules are: auditd is not installed or nothing starts it (auditd.service is not enabled or masked), auditctl refuses audit.rules (up to audit 3.0, when it is not root's or everyone can write to it), the kernel runs with audit=0, or a rules file has `-e 0` or `-a task,never`. When a unit or an init script loads or changes the rules in another way, or auditd.conf has `local_events = no` or `write_logs = no` or a setting that auditd may not start with, the result is ERROR; so it is with a rule that names something auditctl may not know, such as a system call that the machine does not have, and with `-r` above 0, as the events above that number in a second are lost. A rule with `arch=b64` counts only beside the same rule with `arch=b32`: without it, what 32-bit programs do is not recorded, and the other way round; a rule without `arch` is for both. It reads the files, not the running kernel: a rule added with auditctl since boot is not seen. Only a profile sets the parameter. Not applicable to a container image.
+
+**Why.** A privileged program that is not audited can be run without a record of who ran it.
+
+**Fix.** Add the rule for the program to a file in /etc/audit/rules.d (for example `-a always,exit -F path=/usr/bin/chage -F perm=x -F auid>=1000 -F auid!=unset -k privileged-chage`) and load it with `augenrules --load`. If auditd does not start, run `systemctl unmask auditd` and `systemctl enable --now auditd`. Take out rules that are there twice and rules for paths in directories that do not exist, or put `-i` before them, and take out `-e 0` and `-a task,never`.
+
+**Parameters.**
+
+- `path` (string, default ``): The program to audit, as the STIG gives its path
+
+#### `audit.path-audited`
+
+The audit rules watch a path that the control names (감사 규칙이 점검 항목이 지정한 경로를 감시함) — severity medium, evaluates an expression.
+
+Checks that the audit rules the host loads at boot audit the path named by the parameter `path` for the permissions named by `perms` (r, w, a, x, in that order, such as `wa` or `x`): a watch (`-w /etc/passwd -p wa`) or an always,exit rule with `path=` and `perm=`, for any user. The profile that uses this check says which path and permissions. The rules are those of /etc/audit/rules.d/*.rules, which auditd.service (or audit-rules.service) merges and loads with `augenrules --load`: a rule that is only in /etc/audit/audit.rules is lost at the next boot, unless there is no rules.d or the unit runs `auditctl -R`. Where an init script starts auditd, it is read as that script loads the rules (the one of Alpine reads audit.rules only). auditctl stops at a rule that it cannot load, so the rules after it do not count: one that is there already, or one for a path in a directory that does not exist, unless `-i` or `-c` is before it. It fails when nothing is recorded whatever the rules are: auditd is not installed or nothing starts it (auditd.service is not enabled or masked), auditctl refuses audit.rules (up to audit 3.0, when it is not root's or everyone can write to it), the kernel runs with audit=0, or a rules file has `-e 0` or `-a task,never`. When a unit or an init script loads or changes the rules in another way, or auditd.conf has `local_events = no` or `write_logs = no` or a setting that auditd may not start with, the result is ERROR; so it is with a rule that names something auditctl may not know, such as a system call that the machine does not have, and with `-r` above 0, as the events above that number in a second are lost. A rule with `arch=b64` counts only beside the same rule with `arch=b32`: without it, what 32-bit programs do is not recorded, and the other way round; a rule without `arch` is for both. It reads the files, not the running kernel: a rule added with auditctl since boot is not seen. A rule that is narrowed by another filter (a user, an exit code), and a path with a `never` rule for its file, by whatever name, do not count; a rule on a directory (`dir=`) counts for the directory only, so name the path the rule names. Only a profile sets the parameters. Not applicable to a container image.
+
+**Why.** Without a record of who changed a security file or ran a privileged program, an incident cannot be investigated or attributed.
+
+**Fix.** Add a rule for the path to a file in /etc/audit/rules.d (for example `-w /etc/passwd -p wa -k usergroup_modification`) and load it with `augenrules --load`. If auditd does not start, run `systemctl unmask auditd` and `systemctl enable --now auditd`. Take out rules that are there twice and rules for paths in directories that do not exist, or put `-i` before them, and take out `-e 0` and `-a task,never`.
+
+**Parameters.**
+
+- `path` (string, default ``): The path to audit, without a trailing slash
+- `perms` (string, default `x`): The permissions to audit: any of r, w, a, x, in that order
+
+#### `files.passwd-perms`
+
+/etc/passwd is owned by root and not writable by others (/etc/passwd는 root 소유, 다른 사용자 쓰기 금지) — severity high, reads file metadata.
+
+Checks that /etc/passwd is owned by root with mode 0644 or stricter.
+
+**Why.** Anyone who can write /etc/passwd can add an account with UID 0.
+
+**Fix.** Run `chown root /etc/passwd` and `chmod 644 /etc/passwd`.
+
+#### `files.shadow-perms`
+
+/etc/shadow is owned by root and readable by root only (/etc/shadow는 root 소유, root만 읽기) — severity high, reads file metadata.
+
+Checks that /etc/shadow is owned by root with mode 0400 or stricter. Debian-family systems ship it as 0640 with group shadow, which this check reports.
+
+**Why.** Password hashes in /etc/shadow can be cracked offline by anyone who can read them.
+
+**Fix.** Run `chown root /etc/shadow` and `chmod 400 /etc/shadow`.
+
+#### `homes.exists`
+
+Accounts that can log in have a home directory (로그인 가능 계정의 홈 디렉터리 존재) — severity medium, lists what violates it.
+
+Lists accounts with a login shell whose home directory does not exist.
+
+**Why.** Without a home directory a user logs in to "/", and startup files and keys end up in unexpected places.
+
+**Fix.** Create the home directory (`mkhomedir_helper <user>`), or remove or lock the account.
+
+#### `mac.enabled`
+
+Mandatory access control is on (강제 접근 제어가 켜져 있음) — severity medium, evaluates an expression.
+
+SELinux: /etc/selinux/config sets SELINUX=enforcing (permissive only logs what the policy would have denied, and disabled loads no policy). AppArmor: the apparmor package is installed and its unit is enabled, which is what Ubuntu and Debian do by default. On a running system the kernel must have the one that is configured: a kernel started without it (a boot parameter, or a kernel that was built without it, which is common around a container) or `setenforce 0` since boot fails. In a mounted root only the configuration, which is what the next boot does, is read. Only these two are looked for: SELinux on any host with its configuration file, AppArmor on a Debian-style host (the supported RHEL relatives use SELinux). Without systemd the units of AppArmor cannot be read, so the check applies only where SELinux has a configuration file. A host that confines its services another way, such as a hardened container runtime around it, is a choice to record as a waiver with its reason.
+
+**Why.** Mandatory access control limits what a compromised service can reach, whatever its own permissions are: a flaw in a web server then does not hand over the rest of the host.
+
+**Fix.** RHEL and its relatives: set `SELINUX=enforcing` in /etc/selinux/config and run `setenforce 1` (after a time with SELinux disabled, label the files first with `touch /.autorelabel` and reboot). Debian and Ubuntu: `apt install apparmor apparmor-utils` and `systemctl enable --now apparmor`. When the kernel does not have it, remove `apparmor=0`, `selinux=0` or an `lsm=` without it from the boot parameters and reboot; a container has the kernel of its host, so it is turned on there.
+
+#### `packages.absent`
+
+A package that the control forbids is not installed (점검 항목이 금지하는 패키지가 설치되어 있지 않음) — severity medium, evaluates an expression.
+
+Checks that the package named by the parameter `package` is not installed (dpkg or rpm), nor those of `package_2` and `package_3`, for a service that a distribution has in several packages. The profile that uses this check says which packages. Only a profile sets the parameters.
+
+**Why.** A package that is not needed adds code, and often a listening service, that has to be kept patched and can be attacked.
+
+**Fix.** Remove the package with the package manager (for example `dnf remove <package>` or `apt remove <package>`).
+
+**Parameters.**
+
+- `package` (string, default ``): The name of the package that must not be installed
+- `package_2` (string, default ``): Another package of the same service that must not be installed
+- `package_3` (string, default ``): A third package of the same service that must not be installed
+
+#### `packages.installed`
+
+A package that the control requires is installed (점검 항목이 요구하는 패키지가 설치되어 있음) — severity medium, evaluates an expression.
+
+Checks that the package named by the parameter `package` is installed (dpkg or rpm). The profile that uses this check says which package; a package that was removed but left its configuration files, or that is only unpacked or half configured, is not installed. Only a profile sets the parameter.
+
+**Why.** A control that needs a security tool or a service on the host cannot be met without its package.
+
+**Fix.** Install the package with the package manager (for example `dnf install <package>` or `apt install <package>`).
+
+**Parameters.**
+
+- `package` (string, default ``): The name of the package that must be installed
+
+#### `services.no-automount`
+
+The automounter is not started (자동 마운터(autofs) 미사용) — severity high, lists what violates it.
+
+Lists the ways the automounter (autofs) is started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program.
+
+**Why.** The automounter mounts file systems on access, which can expose local or remote file systems unexpectedly.
+
+**Fix.** Disable autofs (`systemctl disable --now autofs`) if nothing needs it.
+
+#### `services.unit-active`
+
+A systemd unit that the control requires is running (점검 항목이 요구하는 systemd 유닛이 실행 중임) — severity medium, evaluates an expression.
+
+Checks that the systemd unit named by the parameter `unit` (such as firewalld.service) is active on a running host, and that it is enabled, so it starts at the next boot too, and not masked. In a mounted root nothing runs, so there only what starts at boot is checked. The profile that uses this check says which unit. Only a profile sets the parameter.
+
+**Why.** A service that is set up to start but has stopped, or failed, protects nothing; one that somebody started by hand is gone after the next boot.
+
+**Fix.** Enable and start the unit (`systemctl enable --now <unit>`), and unmask it first if it is masked (`systemctl unmask <unit>`). When it does not stay up, `systemctl status <unit>` says why.
+
+**Parameters.**
+
+- `unit` (string, default ``): The systemd unit that must be running, for example firewalld.service
+
+#### `services.unit-masked`
+
+A systemd unit that the control forbids is masked (점검 항목이 금지하는 systemd 유닛이 마스크되어 있음) — severity medium, evaluates an expression.
+
+Checks that the systemd unit named by the parameter `unit` (such as ctrl-alt-del.target) is masked: linked to /dev/null, so nothing can start it. The profile that uses this check says which unit. Only a profile sets the parameter.
+
+**Why.** Some units must never run on a server (a key press that reboots it, a service that has no place there); only masking keeps another unit or a person from starting them.
+
+**Fix.** Mask the unit (`systemctl mask <unit>`), also when it is not installed. When that says that the file exists already, run `systemctl disable <unit>` first.
+
+**Parameters.**
+
+- `unit` (string, default ``): The systemd unit that must be masked, for example ctrl-alt-del.target
+
+#### `ssh.match-setting`
+
+No SSH Match block changes the setting that the control names (점검 항목이 정한 sshd 설정을 바꾸는 Match 블록이 없음) — severity medium, lists what violates it.
+
+Lists the `Match` blocks of the OpenSSH server configuration that set the keyword named by the parameter `setting` to a value that the regular expression `pattern` does not match as a whole. The profile that uses this check says which setting and value. Only a profile sets the parameters.
+
+**Why.** A Match block overrides the global setting for the connections it matches, so a good global value can be undone for a whole network or user group.
+
+**Fix.** Remove the keyword from the Match block, or set it to the required value there as well.
+
+**Parameters.**
+
+- `pattern` (string, default ``): A regular expression the whole value must match, for example no
+- `setting` (string, default ``): The sshd_config keyword in lower case, for example permitemptypasswords
+
+#### `ssh.review-other-server`
+
+Review the SSH server that is not OpenSSH (OpenSSH가 아닌 SSH 서버의 설정 검토) — severity high, a review (`MANUAL`).
+
+Applies when the host starts an SSH server other than OpenSSH (dropbear, tinysshd, lshd, wolfsshd or Tectia) from a systemd unit, an init script, inetd or xinetd; then shows which one, and what starts it, for a review of its configuration. On a live host without OpenSSH and without one of these, it also applies when something listens on TCP port 22 that is not loopback. The other SSH checks read only the configuration of OpenSSH, so they say nothing about logins through such a server. Not applicable otherwise, also when the server is installed and nothing starts it.
+
+**Why.** Whoever hardens sshd_config and leaves a second SSH server running has hardened only one of two doors.
+
+**Fix.** Turn the server off if nobody needs it, or give it the settings that the control asks for. dropbear takes them as options, in /etc/default/dropbear on Debian and Ubuntu: `-w` refuses root logins, `-s` refuses passwords, `-T` limits the attempts and `-I` closes idle connections. tinysshd has no password logins, but lets root log in with a key.
+
+#### `ssh.setting`
+
+An sshd setting that the control names is set to the required value (점검 항목이 정한 sshd 설정이 요구하는 값으로 설정되어 있음) — severity medium, evaluates an expression.
+
+Checks that a configuration file of the OpenSSH server under /etc/ssh sets the keyword named by the parameter `setting` (in lower case, such as permitemptypasswords), and that the value the server uses matches the regular expression `pattern` as a whole, in upper or lower case. A default does not count, whatever it is, nor does an option on the command line of the server (`-o`, as in /etc/sysconfig/sshd), which replaces the line of the file: the standards that use this check ask for the line in the file. `Match` blocks are a check of their own (ssh.match-setting). The profile that uses this check says which setting and value. Only a profile sets the parameters.
+
+**Why.** A line in the configuration keeps the setting when an update or another release of OpenSSH changes the default, and shows that somebody decided it.
+
+**Fix.** Set the keyword to the required value in /etc/ssh/sshd_config, or in a file of /etc/ssh/sshd_config.d that is read before any other that sets it (the first value counts), remove a `-o` option for it from the command line of the server, and reload the service (`systemctl reload sshd`).
+
+**Parameters.**
+
+- `pattern` (string, default ``): A regular expression the whole value must match, for example no
+- `setting` (string, default ``): The sshd_config keyword in lower case, for example permitemptypasswords
+
+#### `sysctl.dmesg-restrict`
+
+Only privileged users can read the kernel log (커널 로그는 권한 있는 사용자만 읽을 수 있음) — severity low, compares one setting.
+
+Checks the kernel parameter kernel.dmesg_restrict (1 limits dmesg to privileged users). On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot, and a parameter they do not set cannot be judged.
+
+**Why.** The kernel log can show addresses, device details and the traces of failed exploits.
+
+**Fix.** Set `kernel.dmesg_restrict = 1` in a file of /etc/sysctl.d and apply it with `sysctl --system`.
+
+#### `sysctl.icmp-broadcast`
+
+Pings to a broadcast address are ignored (브로드캐스트 주소로 온 ping을 무시함) — severity low, compares one setting.
+
+Checks the kernel parameter net.ipv4.icmp_echo_ignore_broadcasts (1: do not answer them). On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot, and a parameter they do not set cannot be judged.
+
+**Why.** Answering broadcast pings lets an attacker use the host to amplify traffic towards a victim.
+
+**Fix.** Set `net.ipv4.icmp_echo_ignore_broadcasts = 1` in a file of /etc/sysctl.d and apply it with `sysctl --system`.
+
+#### `sysctl.parameter`
+
+A kernel parameter that the control names has the required value (점검 항목이 정한 커널 매개변수가 요구하는 값임) — severity medium, evaluates an expression.
+
+Checks that the kernel parameter named by the parameter `name` (such as kernel.kexec_load_disabled) has exactly the value of the parameter `value`. On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot, and a parameter they do not set cannot be judged, nor can one that the kernel does not have (those of IPv6 where IPv6 is off). The profile that uses this check says which parameter and value. Only a profile sets the parameters.
+
+**Why.** Many protections of the kernel and of its network stack are off, or weaker than a standard asks for, until a parameter turns them on.
+
+**Fix.** Set the parameter to the value in a file of /etc/sysctl.d (for example `kernel.kexec_load_disabled = 1`) and apply it with `sysctl --system`.
+
+**Parameters.**
+
+- `name` (string, default ``): The kernel parameter with dots, for example kernel.kexec_load_disabled
+- `value` (string, default ``): The value it must have, for example 1
+
+#### `sysctl.syncookies`
+
+TCP SYN cookies are on (TCP SYN 쿠키가 켜져 있음) — severity medium, compares one setting.
+
+Checks the kernel parameter net.ipv4.tcp_syncookies (1: answer a flood of connection attempts with cookies once the queue is full). On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot, and a parameter they do not set cannot be judged.
+
+**Why.** SYN cookies keep a flood of half-open connections from using up the memory of the connection queue.
+
+**Fix.** Set `net.ipv4.tcp_syncookies = 1` in a file of /etc/sysctl.d and apply it with `sysctl --system`.
 
 ## stig-ubuntu2204 (revision 6)
 
@@ -2186,7 +2699,7 @@ Checks that the package named by the parameter `package` is not installed (dpkg 
 
 **Why.** A package that is not needed adds code, and often a listening service, that has to be kept patched and can be attacked.
 
-**Fix.** Remove the package with the package manager (for example `apt remove <package>`).
+**Fix.** Remove the package with the package manager (for example `dnf remove <package>` or `apt remove <package>`).
 
 **Parameters.**
 
@@ -2202,7 +2715,7 @@ Checks that the package named by the parameter `package` is installed (dpkg or r
 
 **Why.** A control that needs a security tool or a service on the host cannot be met without its package.
 
-**Fix.** Install the package with the package manager (for example `apt install <package>`).
+**Fix.** Install the package with the package manager (for example `dnf install <package>` or `apt install <package>`).
 
 **Parameters.**
 
@@ -2230,7 +2743,7 @@ Checks that the systemd unit named by the parameter `unit` (such as ctrl-alt-del
 
 **Why.** Some units must never run on a server (a key press that reboots it, a service that has no place there); only masking keeps another unit or a person from starting them.
 
-**Fix.** Mask the unit (`systemctl mask <unit>`).
+**Fix.** Mask the unit (`systemctl mask <unit>`), also when it is not installed. When that says that the file exists already, run `systemctl disable <unit>` first.
 
 **Parameters.**
 

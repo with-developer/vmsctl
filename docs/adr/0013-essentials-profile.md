@@ -117,7 +117,7 @@ Like every revision that adds controls, it changes the revision, so waivers of `
   list includes 3des-cbc, blowfish-cbc, cast128-cbc, the arcfour family, hmac-md5, hmac-md5-96, hmac-sha1-96, umac-64 (and their `-etm` forms; umac-64 is not listed any more, see the amendment of 2026-12-25 on it),
   diffie-hellman-group1-sha1 or gss-group1-sha1. Only clearly broken names are listed (hmac-sha1 and the CBC modes of AES are left to the reader's
   policy). On a live host the lists come from `sshd -T`, so a stock CentOS/RHEL 7 (OpenSSH 7.4, whose defaults include 3des-cbc) fails; modern
-  distributions pass. Without `sshd -T` an unset list is unknown (`ERROR`), and a list that starts with `-` is not judged.
+  distributions pass. Without `sshd -T` an unset list is unknown (`ERROR`), and a list that starts with `-` is not judged (see the amendment of 2026-12-25 on lists that change the defaults).
 - `ES-29` (SSH logs who logs in): `ssh.log-level` requires `LogLevel` INFO or VERBOSE (any case); QUIET, FATAL, ERROR and the DEBUG levels fail.
 
 The revision changes, so waivers of `essentials` controls have to be written again for revision 7 (the scan says which). The end-to-end hardening
@@ -186,3 +186,25 @@ and 13 failed. Its tag is short (64 bits), but no practical attack on it in SSH 
   diffie-hellman-group1-sha1 are in the defaults of its OpenSSH 7.4). The policy of the RHEL family from 8 on leaves out all of them, and umac-64 too.
 - The end-to-end tests scan the default sshd of every distribution now. No image had one: the stock ones have no sshd, and the hardened ones set their own lists.
 - The version of the check changes, not the profile's revision: the mapping is the same.
+
+## Amendment: SSH lists that change the defaults, and Kerberos key exchanges (2026-12-25, issue #695, decided by the maintainer)
+
+- A list that starts with `+`, `-` or `^` changes the defaults of the installed OpenSSH. Without `sshd -T` they are not known, so the server's list is not either:
+  `ssh.weak-algorithms` is `ERROR`, as for an unset list, unless the list itself adds a broken name, which fails. Before, the check judged the names in the list only (and left out
+  `-`), and passed `Ciphers +aes128-cbc` on a mounted CentOS 7, whose defaults have 3des-cbc. The defaults of a version are not guessed from its package: distributions change them.
+- `sshd.config` does not have such a list, so that no check, also of a policy pack, takes it for what the server offers: the keyword is not determined there, and the list as it is set is in `sshd.algorithm_changes`.
+- gss-group1-sha1 is never in `KexAlgorithms`. Its list is `GSSAPIKexAlgorithms`, and only counts when `GSSAPIKeyExchange` is `yes` (it is off by default everywhere). With both, the
+  servers of Debian 12 and Rocky Linux 9 offer it to a client, and the check fails now.
+
+## Amendment: a firewall that is stopped (2026-12-25, issue #689, decided by the maintainer)
+
+`firewall.enabled` said what starts at boot only, and passed after `systemctl stop firewalld`. On a running systemd `ES-23` reads whether the unit is active too. What that
+says depends on the firewall (observed with systemd running on Debian 12 and 13, Ubuntu 22.04 to 26.04, Rocky Linux 9 and 10 and Amazon Linux 2023; the units of CentOS 7 have the same types):
+
+- **firewalld** is a daemon and takes its rules away when it stops. Not active is off: `firewall.enabled` fails. Only with `CleanupOnExit=no` in firewalld.conf do its rules stay
+  (`no` and `false`, in any case; it takes everything else as yes). Whether they are there is for a person then, as below.
+- **ufw, nftables, netfilter-persistent and iptables** are units that load rules and stay active (exited). Not active is not the same as off: installing ufw and `ufw enable` load the rules
+  and leave `ufw.service` inactive until the next boot, `nft -f` loads them without the unit, and stopping netfilter-persistent leaves them. `systemctl stop` of the others does take the rules
+  away. Files do not tell the two apart, and asking the kernel for its rules can load a module, which changes the host (ADR 0004). So this is for a person: `firewall.review-rules`
+  applies to ufw as well when its unit is not active, and says so for the others, for which it asked already. `systemctl start ufw` settles it.
+- When systemd does not run (a container, a mounted root), only what starts at boot counts, as before. When it runs and does not answer, firewalld and ufw are an `ERROR`, not a guess.

@@ -1,0 +1,69 @@
+id: sysctl.parameter
+version: 1
+title: A kernel parameter that the control names has the required value
+title_ko: 점검 항목이 정한 커널 매개변수가 요구하는 값임
+severity: medium
+description: >-
+  Checks that the kernel parameter named by the parameter `name` (such as kernel.kexec_load_disabled) has exactly the value of the parameter
+  `value`. On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot, and a
+  parameter they do not set cannot be judged, nor can one that the kernel does not have (those of IPv6 where IPv6 is off). The profile that
+  uses this check says which parameter and value. Only a profile sets the parameters.
+description_ko: >-
+  매개변수 `name`이 가리키는 커널 매개변수(예: kernel.kexec_load_disabled)의 값이 매개변수 `value`와 정확히 같은지 확인합니다. 실행 중인
+  호스트에서는 커널이 알려 주는 값을 쓰고, 마운트한 루트에서는 부팅할 때 sysctl.d(5)의 파일이 정하는 값을 씁니다. 파일이 정하지 않은 매개변수와
+  커널에 없는 매개변수(IPv6를 끈 호스트의 IPv6 매개변수 등)는 판단할 수 없습니다. 어느 매개변수를 어떤 값으로 볼지는 이 점검을 쓰는 프로파일이
+  정합니다. 매개변수는 프로파일만 정합니다.
+rationale: >-
+  Many protections of the kernel and of its network stack are off, or weaker than a standard asks for, until a parameter turns them on.
+rationale_ko: >-
+  커널과 네트워크 스택의 보호 기능 중에는 매개변수로 켜기 전까지 꺼져 있거나 기준보다 약한 것이 많습니다.
+remediation: >-
+  Set the parameter to the value in a file of /etc/sysctl.d (for example `kernel.kexec_load_disabled = 1`) and apply it with `sysctl --system`.
+remediation_ko: >-
+  /etc/sysctl.d의 파일에서 그 매개변수를 요구하는 값으로 정하고(예: `kernel.kexec_load_disabled = 1`) `sysctl --system`으로 적용하세요.
+applies: >-
+  params.name != "" && !target.image
+params:
+  name: {type: string, default: "", description: "The kernel parameter with dots, for example kernel.kexec_load_disabled"}
+  value: {type: string, default: "", description: "The value it must have, for example 1"}
+failure: >-
+  The kernel parameter that the profile names does not have the required value.
+expect: >-
+  sysctl.params[params.name].value == params.value
+tests:
+  - name: as required
+    params: {name: kernel.kexec_load_disabled, value: "1"}
+    facts:
+      sysctl: {live: true, params: {"kernel.kexec_load_disabled": {value: "1", explicit: true, source: "/proc/sys/kernel/kexec_load_disabled"}}}
+    want: PASS
+  - name: a value of text
+    params: {name: kernel.core_pattern, value: "|/bin/false"}
+    facts:
+      sysctl: {live: true, params: {"kernel.core_pattern": {value: "|/bin/false", explicit: true, source: "/proc/sys/kernel/core_pattern"}}}
+    want: PASS
+  - name: another value
+    params: {name: kernel.kexec_load_disabled, value: "1"}
+    facts:
+      sysctl: {live: true, params: {"kernel.kexec_load_disabled": {value: "0", explicit: true, source: "/proc/sys/kernel/kexec_load_disabled"}}}
+    want: FAIL
+  - name: a value that only starts with it
+    params: {name: kernel.kexec_load_disabled, value: "1"}
+    facts:
+      sysctl: {live: false, params: {"kernel.kexec_load_disabled": {value: "10", explicit: true, source: "/etc/sysctl.d/99-x.conf:1"}}}
+    want: FAIL
+  - name: a container image has no kernel of its own
+    params: {name: kernel.kexec_load_disabled, value: "1"}
+    facts:
+      target: {live: false, image: true}
+      sysctl: {live: false, params: {}}
+    want: NOT_APPLICABLE
+  - name: no parameter named
+    facts:
+      sysctl: {live: true, params: {}}
+    want: NOT_APPLICABLE
+  - name: the kernel does not have it, or the files do not set it
+    params: {name: net.ipv6.conf.all.accept_ra, value: "0"}
+    input: absent
+    facts:
+      sysctl: {live: true, params: {"kernel.kexec_load_disabled": {value: "1", explicit: true, source: "/proc/sys/kernel/kexec_load_disabled"}}}
+    want: ERROR

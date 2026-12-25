@@ -54,7 +54,7 @@ vmsctl server demo
 ```
 
 starts a server on `127.0.0.1:8443` with a made-up fleet (twelve hosts, two weeks of scans, built from
-the real controls: KISA on every host, the essentials baseline on some and the Ubuntu 22.04 STIG on the Ubuntu 22.04 hosts) and prints a read token to sign in with. The data lives in memory and is gone when
+the real controls: KISA on every host, the essentials baseline on some and the STIG on the Ubuntu 22.04, Rocky Linux 9 and AlmaLinux 9 hosts) and prints a read token to sign in with. The data lives in memory and is gone when
 the command ends. It needs a binary with the dashboard (a release binary or `make build-web`).
 
 ## Quick start

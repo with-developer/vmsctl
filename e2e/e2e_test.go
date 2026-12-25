@@ -155,8 +155,12 @@ func TestE2E(t *testing.T) {
 					image = buildVariant(t, d.name, d.image, variant)
 				}
 				scanImage := installed(t, bin, image, name)
-				// Every profile is compared: kisa-2026 (the default) and essentials.
-				for _, profile := range []struct{ id, suffix string }{{"kisa-2026", ""}, {"essentials", "-essentials"}} {
+				// Every profile for all systems is compared, kisa-2026 (the default) and essentials, and the STIG of RHEL 9 on a rebuild of it.
+				profiles := []struct{ id, suffix string }{{"kisa-2026", ""}, {"essentials", "-essentials"}}
+				if d.name == "rocky-9" {
+					profiles = append(profiles, struct{ id, suffix string }{"stig-rhel9", "-stig-rhel9"})
+				}
+				for _, profile := range profiles {
 					got := summary(scan(t, scanImage, profile.id))
 					compare(t, d.name, name+profile.suffix, got)
 				}
@@ -290,6 +294,10 @@ var archNames = strings.NewReplacer("aarch64-linux-gnu", "x86_64-linux-gnu", ".a
 
 var spaces = regexp.MustCompile(`[ \t]+\n`)
 
+// packageVersions are the version and architecture in the evidence of an installed package: the hardened images install what the
+// repositories have on the day.
+var packageVersions = regexp.MustCompile(`(packages\.installed\[[^]]*\] = \[\{)\S+ \S+ `)
+
 // summary is the part of a result that the goldens compare: the OS, every
 // control and check with its status, reason and evidence, and the
 // collectors that did not see everything. Times, IDs and versions are left
@@ -405,7 +413,7 @@ func summary(r *engine.Result) string {
 			}
 		}
 	}
-	return spaces.ReplaceAllString(archNames.Replace(b.String()), "\n")
+	return spaces.ReplaceAllString(packageVersions.ReplaceAllString(archNames.Replace(b.String()), "$1"), "\n")
 }
 
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }

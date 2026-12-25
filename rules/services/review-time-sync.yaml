@@ -1,5 +1,5 @@
 id: services.review-time-sync
-version: 1
+version: 2
 title: Review the time servers
 title_ko: 시각 동기화 서버 검토
 severity: low
@@ -9,17 +9,17 @@ description_ko: >-
 rationale: A synchronized clock is only as good as the servers it follows.
 rationale_ko: >-
   동기화된 시계는 그것이 따르는 서버만큼만 믿을 수 있습니다.
-remediation: Point the service at the time servers your organization approves (`server` or `pool` lines).
+remediation: Point the service at the time servers your organization approves (`server` or `pool` lines, `servers` for OpenNTPD, `[[source]]` for ntpd-rs).
 remediation_ko: >-
-  서비스가 조직이 승인한 시각 동기화 서버를 가리키게 하세요(`server`나 `pool` 줄).
+  서비스가 조직이 승인한 시각 동기화 서버를 가리키게 하세요(`server`나 `pool` 줄, OpenNTPD는 `servers`도, ntpd-rs는 `[[source]]`).
 applies: >-
-  services.started.exists(s, s.service in ["chronyd", "chrony", "ntpd", "ntp", "ntpsec", "systemd-timesyncd"])
+  services.started.exists(s, s.service in ["chronyd", "chronyd-restricted", "chrony", "ntpd", "ntp", "ntpsec", "ntpd-rs", "openntpd", "systemd-timesyncd"])
 manual:
-  guidance: Check that the time service uses your approved servers (chrony.conf, ntp.conf or timesyncd.conf).
+  guidance: Check that the time service uses your approved servers (chrony.conf, ntp.conf, timesyncd.conf, ntpd-rs/ntp.toml for ntpd-rs, or openntpd/ntpd.conf for OpenNTPD).
   guidance_ko: >-
-    시간 서비스가 조직이 승인한 서버를 쓰는지 확인하세요(chrony.conf, ntp.conf, timesyncd.conf).
+    시간 서비스가 조직이 승인한 서버를 쓰는지 확인하세요(chrony.conf, ntp.conf, timesyncd.conf, ntpd-rs는 ntpd-rs/ntp.toml, OpenNTPD는 openntpd/ntpd.conf).
   show: >-
-    services.started.filter(s, s.service in ["chronyd", "chrony", "ntpd", "ntp", "ntpsec", "systemd-timesyncd"]).map(s, s.name + " (" + s.kind + ")")
+    services.started.filter(s, s.service in ["chronyd", "chronyd-restricted", "chrony", "ntpd", "ntp", "ntpsec", "ntpd-rs", "openntpd", "systemd-timesyncd"]).map(s, s.name + " (" + s.kind + ")")
 tests:
   - name: not started
     facts:
@@ -28,4 +28,16 @@ tests:
   - name: started
     facts:
       services: {started: [{service: chronyd, name: chronyd.service, kind: unit, source: "/etc/systemd/system/multi-user.target.wants/chronyd.service"}]}
+    want: MANUAL
+  - name: OpenNTPD
+    facts:
+      services: {started: [{service: openntpd, name: openntpd.service, kind: unit, program: /usr/sbin/ntpd, source: "/etc/systemd/system/multi-user.target.wants/openntpd.service"}]}
+    want: MANUAL
+  - name: chronyd-restricted
+    facts:
+      services: {started: [{service: chronyd-restricted, name: chronyd-restricted.service, kind: unit, program: /usr/sbin/chronyd, source: "/etc/systemd/system/multi-user.target.wants/chronyd-restricted.service"}]}
+    want: MANUAL
+  - name: ntpd-rs
+    facts:
+      services: {started: [{service: ntpd-rs, name: ntpd-rs.service, kind: unit, program: /usr/bin/ntp-daemon, source: "/etc/systemd/system/multi-user.target.wants/ntpd-rs.service"}]}
     want: MANUAL

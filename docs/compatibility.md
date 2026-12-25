@@ -120,7 +120,7 @@ to go back. The tables themselves are not an interface: read the API.
 
 ### Check, control and profile IDs
 
-The IDs of the built-in checks (`ssh.permit-root-login`), profiles (`kisa-2026`, `essentials`, `stig-ubuntu2204`) and
+The IDs of the built-in checks (`ssh.permit-root-login`), profiles (`kisa-2026`, `essentials`, `stig-ubuntu2204`, `stig-rhel9`) and
 their controls (`U-01`, `UBTU-22-255040`), and the names of the checks' parameters (`max_days`), are kept for all of
 1.x: they are what waivers, parameters, attestations, pipelines and the server's history refer to.
 

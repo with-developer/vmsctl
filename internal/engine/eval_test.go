@@ -344,6 +344,16 @@ func TestUnknownMapKeyWithDots(t *testing.T) {
 	if got.Status != StatusPass {
 		t.Errorf("an optional index of another key: %s (%q), want PASS", got.Status, got.Reason)
 	}
+	// So does has(), also of a key that is not there; that of the unknown key cannot.
+	svc.unknown = []string{"config.a"}
+	for expect, want := range map[string]Status{
+		`has(svc.config.permitrootlogin)`: StatusPass, `!has(svc.config.none)`: StatusPass, `!has(svc.config.a)`: StatusError,
+	} {
+		if got = scanOne(t, &Check{ID: "x.has", Expect: expect}, svc, demoHost()); got.Status != want {
+			t.Errorf("%s: %s (%q), want %s", expect, got.Status, got.Reason, want)
+		}
+	}
+	svc.unknown = []string{"config.kernel.kptr_restrict"}
 	// The reason names the unknown keys the check reads, not the others.
 	svc.facts.Config["kernel.dmesg_restrict"] = facts.Setting{Value: "1", Explicit: true, Source: "/etc/svc.conf:2"}
 	svc.unknown = []string{"config.kernel.dmesg_restrict", "config.kernel.kptr_restrict"}

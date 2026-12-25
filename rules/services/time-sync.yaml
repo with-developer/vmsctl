@@ -1,14 +1,14 @@
 id: services.time-sync
-version: 1
+version: 2
 title: A time synchronization service is started
 title_ko: 시각 동기화 서비스 사용
 severity: medium
 description: >-
-  Checks that chrony, ntpd, ntpsec or systemd-timesyncd is enabled (as a unit or an init script),
+  Checks that chrony (chronyd or chronyd-restricted), ntpd, ntpsec, ntpd-rs, OpenNTPD or systemd-timesyncd is enabled (as a unit or an init script),
   or running on a live host.
   Which servers it uses is for services.review-time-sync.
 description_ko: >-
-  chrony, ntpd, ntpsec, systemd-timesyncd 중 하나가 (유닛이나 init 스크립트로) 활성화되어 있거나, 실행 중인 호스트에서는 실행되고 있는지
+  chrony(chronyd나 chronyd-restricted), ntpd, ntpsec, ntpd-rs, OpenNTPD, systemd-timesyncd 중 하나가 (유닛이나 init 스크립트로) 활성화되어 있거나, 실행 중인 호스트에서는 실행되고 있는지
   확인합니다. 어떤 서버를 쓰는지는 services.review-time-sync가 봅니다.
 rationale: Logs from hosts with drifting clocks cannot be correlated, and time-based protocols fail.
 rationale_ko: >-
@@ -16,20 +16,24 @@ rationale_ko: >-
 remediation: Enable a time synchronization service (`systemctl enable --now chronyd`).
 remediation_ko: >-
   시각 동기화 서비스를 켜세요(`systemctl enable --now chronyd`).
-failure: No time synchronization service (chrony, ntpd, ntpsec or systemd-timesyncd) is enabled or running.
+failure: No time synchronization service (chrony, ntpd, ntpsec, ntpd-rs, OpenNTPD or systemd-timesyncd) is enabled or running.
 expect: >-
   ("chronyd.service" in services.units && services.units["chronyd.service"].enabled && !services.units["chronyd.service"].masked) ||
+  ("chronyd-restricted.service" in services.units && services.units["chronyd-restricted.service"].enabled && !services.units["chronyd-restricted.service"].masked) ||
   ("chrony.service" in services.units && services.units["chrony.service"].enabled && !services.units["chrony.service"].masked) ||
   ("ntpd.service" in services.units && services.units["ntpd.service"].enabled && !services.units["ntpd.service"].masked) ||
   ("ntp.service" in services.units && services.units["ntp.service"].enabled && !services.units["ntp.service"].masked) ||
   ("ntpsec.service" in services.units && services.units["ntpsec.service"].enabled && !services.units["ntpsec.service"].masked) ||
+  ("ntpd-rs.service" in services.units && services.units["ntpd-rs.service"].enabled && !services.units["ntpd-rs.service"].masked) ||
+  ("openntpd.service" in services.units && services.units["openntpd.service"].enabled && !services.units["openntpd.service"].masked) ||
   ("systemd-timesyncd.service" in services.units && services.units["systemd-timesyncd.service"].enabled && !services.units["systemd-timesyncd.service"].masked) ||
-  "chronyd.service" in services.active || "chrony.service" in services.active || "ntpd.service" in services.active ||
-  "ntp.service" in services.active || "ntpsec.service" in services.active || "systemd-timesyncd.service" in services.active ||
+  "chronyd.service" in services.active || "chronyd-restricted.service" in services.active || "chrony.service" in services.active || "ntpd.service" in services.active ||
+  "ntp.service" in services.active || "ntpsec.service" in services.active || "ntpd-rs.service" in services.active || "openntpd.service" in services.active || "systemd-timesyncd.service" in services.active ||
   ("chronyd" in services.sysv && services.sysv["chronyd"].enabled && !("chronyd.service" in services.units)) ||
   ("chrony" in services.sysv && services.sysv["chrony"].enabled && !("chrony.service" in services.units)) ||
   ("ntpd" in services.sysv && services.sysv["ntpd"].enabled && !("ntpd.service" in services.units)) ||
-  ("ntp" in services.sysv && services.sysv["ntp"].enabled && !("ntp.service" in services.units))
+  ("ntp" in services.sysv && services.sysv["ntp"].enabled && !("ntp.service" in services.units)) ||
+  ("openntpd" in services.sysv && services.sysv["openntpd"].enabled && !("openntpd.service" in services.units))
 tests:
   - name: chronyd enabled
     facts:
@@ -39,6 +43,46 @@ tests:
     facts:
       services: {units: {}, active: {systemd-timesyncd.service: running}}
     want: PASS
+  - name: OpenNTPD enabled (Debian and Ubuntu; its program is ntpd too)
+    facts:
+      services: {units: {openntpd.service: {enabled: true, file: /usr/lib/systemd/system/openntpd.service, exec: /usr/sbin/ntpd}}, active: {}}
+    want: PASS
+  - name: OpenNTPD running
+    facts:
+      services: {units: {openntpd.service: {enabled: false, file: /usr/lib/systemd/system/openntpd.service}}, active: {openntpd.service: running}}
+    want: PASS
+  - name: OpenNTPD as a service of OpenRC (Alpine)
+    facts:
+      services: {units: {}, active: {}, sysv: {openntpd: {enabled: true, source: "/etc/runlevels/default/openntpd"}}}
+    want: PASS
+  - name: chronyd-restricted enabled in the place of chronyd (RHEL 10)
+    facts:
+      services: {units: {chronyd.service: {enabled: false, file: /usr/lib/systemd/system/chronyd.service}, chronyd-restricted.service: {enabled: true, file: /usr/lib/systemd/system/chronyd-restricted.service}}, active: {}}
+    want: PASS
+  - name: chronyd-restricted running
+    facts:
+      services: {units: {chronyd-restricted.service: {enabled: false, file: /usr/lib/systemd/system/chronyd-restricted.service}}, active: {chronyd-restricted.service: running}}
+    want: PASS
+  - name: chronyd-restricted only installed (what the chrony package leaves)
+    facts:
+      services: {units: {chronyd.service: {enabled: false}, chronyd-restricted.service: {enabled: false, file: /usr/lib/systemd/system/chronyd-restricted.service}}, active: {}}
+    want: FAIL
+  - name: ntpd-rs enabled (Debian 13, Ubuntu 24.04)
+    facts:
+      services: {units: {ntpd-rs.service: {enabled: true, file: /usr/lib/systemd/system/ntpd-rs.service, exec: /usr/bin/ntp-daemon}}, active: {}}
+    want: PASS
+  - name: ntpd-rs running
+    facts:
+      services: {units: {ntpd-rs.service: {enabled: false, file: /usr/lib/systemd/system/ntpd-rs.service}}, active: {ntpd-rs.service: running}}
+    want: PASS
+  - name: ntpd-rs masked
+    facts:
+      services: {units: {ntpd-rs.service: {enabled: true, masked: true}}, active: {}}
+    want: FAIL
+  - name: OpenNTPD masked, with its init script
+    facts:
+      services: {units: {openntpd.service: {enabled: true, masked: true}}, active: {}, sysv: {openntpd: {enabled: true, source: "/etc/rc2.d/S01openntpd"}}}
+    want: FAIL
   - name: none
     facts:
       services: {units: {chronyd.service: {enabled: false, file: /usr/lib/systemd/system/chronyd.service}}, active: {}}

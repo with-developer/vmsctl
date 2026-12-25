@@ -376,6 +376,9 @@ func (e *evalEnv) evaluateCheck(cc *compiledCheck, params map[string]any) outcom
 			note := ""
 			if _, key, ok := strings.Cut(err.Error(), "no such key: "); ok {
 				for _, p := range cc.evidencePaths {
+					if p.optional {
+						continue // it does not fail for a key that is missing
+					}
 					name, rest, _ := strings.Cut(p.path, ".")
 					if index := "[" + strconv.Quote(key) + "]"; slices.Contains(strings.Split(rest, "."), key) || strings.Contains(rest, index) {
 						note = e.absentNote(name)
@@ -555,6 +558,9 @@ func (e *evalEnv) pathEvidence(paths []evidencePath, act cel.Activation) []Evide
 		switch {
 		case err != nil && p.mapKey && strings.Contains(err.Error(), "no such key"):
 			// Selecting a fact path fails on a map key the host does not have.
+			if p.optional {
+				continue
+			}
 			item.Text = path + ": not set"
 		case err != nil:
 			item.Text = path + ": " + err.Error()

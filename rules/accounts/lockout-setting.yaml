@@ -1,0 +1,114 @@
+id: accounts.lockout-setting
+version: 1
+title: A pam_faillock setting that the control names has the required value
+title_ko: 점검 항목이 정한 pam_faillock 설정이 요구하는 값임
+severity: medium
+description: >-
+  Checks that pam_faillock locks accounts in the login stack, and in that of the SSH server where there is one, and that the setting named by the
+  parameter `setting` (such as deny) is in /etc/security/faillock.conf with a value that matches the regular expression `pattern` as a whole.
+  A default does not count, whatever it is. An option on the PAM line replaces the one in the file, so a stack with one fails. A setting without
+  a value (audit) reads as 1, and `unlock_time = never` as 0. A line of the stack that skips pam_faillock for root alone is not seen. The profile that uses this check says which setting and value. Only a profile sets
+  the parameters.
+description_ko: >-
+  pam_faillock이 로그인 스택에서, 그리고 SSH 서버가 있으면 그 스택에서도 계정을 잠그는지, 매개변수 `setting`이 가리키는 설정(예: deny)이
+  /etc/security/faillock.conf에 있고 값이 정규 표현식 `pattern`과 전체가 일치하는지 확인합니다. 기본값은 무엇이든 인정하지 않습니다. PAM 줄의
+  옵션은 파일의 설정을 대신하므로 그런 옵션이 있는 스택은 실패합니다. 값이 없는 설정(audit)은 1로, `unlock_time = never`는 0으로 읽습니다. 스택에서 root만 pam_faillock을 건너뛰게 하는 줄은 찾지 못합니다. 어느
+  설정을 어떤 값으로 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+rationale: >-
+  Without a lock a password can be guessed for as long as it takes. The settings of pam_faillock decide after how many guesses, in what time and for
+  how long an account is locked, and what is written about it.
+rationale_ko: >-
+  계정 잠금이 없으면 비밀번호를 맞을 때까지 계속 추측할 수 있습니다. pam_faillock의 설정이 몇 번 틀리면, 얼마 동안, 언제까지 계정을 잠그고 무엇을
+  기록할지 정합니다.
+remediation: >-
+  Turn pam_faillock on (`authselect enable-feature with-faillock` on Enterprise Linux 8 and later), set the setting in /etc/security/faillock.conf (for
+  example `deny = 3`), and remove the option of the same name from the pam_faillock lines in /etc/pam.d.
+remediation_ko: >-
+  pam_faillock을 켜고(Enterprise Linux 8 이상에서는 `authselect enable-feature with-faillock`), /etc/security/faillock.conf에서 그 설정을 정한 뒤(예:
+  `deny = 3`), /etc/pam.d의 pam_faillock 줄에 같은 이름의 옵션이 있으면 지우세요.
+applies: >-
+  params.setting != "" && params.pattern != ""
+params:
+  setting: {type: string, default: "", description: "The faillock.conf setting, for example deny"}
+  pattern: {type: string, default: "", description: "A regular expression the whole value must match, for example [1-3]"}
+failure: >-
+  pam_faillock does not lock accounts, or /etc/security/faillock.conf does not set the setting that the profile names to the required value.
+expect: >-
+  pam.lockout.login.module == "pam_faillock.so" && pam.lockout.login.enforced && pam.lockout.login.why == "" &&
+  params.setting in pam.lockout.login.settings &&
+  pam.lockout.login.settings[params.setting].source.startsWith("/etc/security/faillock.conf:") &&
+  pam.lockout.login.settings[params.setting].value.matches("^(?:" + params.pattern + ")$") &&
+  (!sshd.present ||
+   (sshd.config.usepam.value == "yes" &&
+    pam.lockout.sshd.module == "pam_faillock.so" && pam.lockout.sshd.enforced && pam.lockout.sshd.why == "" &&
+    params.setting in pam.lockout.sshd.settings &&
+    pam.lockout.sshd.settings[params.setting].source.startsWith("/etc/security/faillock.conf:") &&
+    pam.lockout.sshd.settings[params.setting].value.matches("^(?:" + params.pattern + ")$")))
+tests:
+  - name: set in the file, for both stacks
+    params: {setting: deny, pattern: "[1-3]"}
+    facts:
+      sshd: {present: true, config: {usepam: {value: "yes"}}}
+      pam: {lockout: {login: {module: pam_faillock.so, enforced: true, settings: {deny: {value: "3", explicit: true, source: "/etc/security/faillock.conf:32"}}}, sshd: {module: pam_faillock.so, enforced: true, settings: {deny: {value: "3", explicit: true, source: "/etc/security/faillock.conf:32"}}}}}
+    want: PASS
+  - name: no SSH server
+    params: {setting: deny, pattern: "[1-3]"}
+    facts:
+      sshd: {present: false}
+      pam: {lockout: {login: {module: pam_faillock.so, enforced: true, settings: {deny: {value: "3", explicit: true, source: "/etc/security/faillock.conf:32"}}}}}
+    want: PASS
+  - name: only the default
+    params: {setting: deny, pattern: "[1-3]"}
+    facts:
+      sshd: {present: false}
+      pam: {lockout: {login: {module: pam_faillock.so, enforced: true, settings: {deny: {value: "3", source: "default (faillock.conf(5))"}}}}}
+    want: FAIL
+  - name: not set, and without a default
+    params: {setting: audit, pattern: "1"}
+    facts:
+      sshd: {present: false}
+      pam: {lockout: {login: {module: pam_faillock.so, enforced: true, settings: {deny: {value: "3", source: "default (faillock.conf(5))"}}}}}
+    want: FAIL
+  - name: another value
+    params: {setting: deny, pattern: "[1-3]"}
+    facts:
+      sshd: {present: false}
+      pam: {lockout: {login: {module: pam_faillock.so, enforced: true, settings: {deny: {value: "30", explicit: true, source: "/etc/security/faillock.conf:32"}}}}}
+    want: FAIL
+  - name: an option on the PAM line of one stack
+    params: {setting: deny, pattern: "[1-3]"}
+    facts:
+      sshd: {present: true, config: {usepam: {value: "yes"}}}
+      pam: {lockout: {login: {module: pam_faillock.so, enforced: true, settings: {deny: {value: "3", explicit: true, source: "/etc/security/faillock.conf:32"}}}, sshd: {module: pam_faillock.so, enforced: true, settings: {deny: {value: "3", explicit: true, source: "/etc/pam.d/password-auth:5"}}}}}
+    want: FAIL
+  - name: the file is right, and the module is not in the stack
+    params: {setting: deny, pattern: "[1-3]"}
+    facts:
+      sshd: {present: false}
+      pam: {lockout: {login: {module: "", enforced: false, settings: {}}}}
+    want: FAIL
+  - name: the module is there and does not lock
+    params: {setting: deny, pattern: "[1-3]"}
+    facts:
+      sshd: {present: false}
+      pam: {lockout: {login: {module: pam_faillock.so, enforced: false, why: "no authfail line", settings: {deny: {value: "3", explicit: true, source: "/etc/security/faillock.conf:32"}}}}}
+    want: FAIL
+  - name: the SSH server does not use PAM
+    params: {setting: deny, pattern: "[1-3]"}
+    facts:
+      sshd: {present: true, config: {usepam: {value: "no"}}}
+      pam: {lockout: {login: {module: pam_faillock.so, enforced: true, settings: {deny: {value: "3", explicit: true, source: "/etc/security/faillock.conf:32"}}}, sshd: {module: pam_faillock.so, enforced: true, settings: {deny: {value: "3", explicit: true, source: "/etc/security/faillock.conf:32"}}}}}
+    want: FAIL
+  - name: no setting named
+    facts:
+      sshd: {present: false}
+      pam: {lockout: {}}
+    want: NOT_APPLICABLE
+  - name: the PAM files cannot be read
+    params: {setting: deny, pattern: "[1-3]"}
+    input: unavailable
+    unavailable: [pam]
+    facts:
+      sshd: {present: false}
+      pam: {lockout: {}}
+    want: ERROR

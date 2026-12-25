@@ -13,7 +13,7 @@
 | [The fleet server and dashboard](fleet.md) | pushing results, the agent for on-demand scans, tokens, signed results, the API, running the server |
 | [Configuration](configuration.md) | `vmsctl.yaml`: parameters, waivers, attestations |
 | [The KISA profile](kisa.md) | `kisa-2026`: Korea's CII Unix items, what vmsctl decides and what a person reviews, preparing an assessment |
-| [The DISA STIG profile](stig.md) | `stig-ubuntu2204`: the US baseline for Ubuntu 22.04, what it covers and what it does not |
+| [The DISA STIG profiles](stig.md) | `stig-ubuntu2204` and `stig-rhel9`: the US baseline for Ubuntu 22.04 and for RHEL 9 and its rebuilds, what they cover and what they do not |
 | [Policy packs](packs.md) | your own checks and profiles |
 | [Moving from hostlint](migrating-from-hostlint.md) | the rename in v0.27 |
 | [How vmsctl compares](comparison.md) | with Lynis, OpenSCAP and Wazuh, and when to pick them |

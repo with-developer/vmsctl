@@ -407,16 +407,16 @@ U-64 MANUAL
 
 U-65 FAIL
   services.time-sync FAIL
-    - No time synchronization service (chrony, ntpd, ntpsec or systemd-timesyncd) is enabled or running.
+    - No time synchronization service (chrony, ntpd, ntpsec, ntpd-rs, OpenNTPD or systemd-timesyncd) is enabled or running.
     - services.active is empty
     - services.sysv["chrony"].enabled: not set
     - services.sysv["chronyd"].enabled: not set
     - services.sysv["ntp"].enabled: not set
     - services.sysv["ntpd"].enabled: not set
+    - services.sysv["openntpd"].enabled: not set
     - services.units["chrony.service"].enabled: not set
-    - services.units["chrony.service"].masked: not set
     - …
-  services.review-time-sync NOT_APPLICABLE: applies is false: services.started.exists(s, s.service in ["chronyd", "chrony", "ntpd", "ntp", "ntpsec", "systemd-timesyncd"])
+  services.review-time-sync NOT_APPLICABLE: applies is false: services.started.exists(s, s.service in ["chronyd", "chronyd-restricted", "chrony", "ntpd", "ntp", "ntpsec", "ntpd-rs", "openntpd", "systemd-timesyncd"])
     - services.started = []
 
 U-66 MANUAL
