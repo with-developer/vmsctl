@@ -118,6 +118,7 @@ func TestMounts(t *testing.T) {
 		mask   = "\x00/dev/null"
 	)
 	const data = "2 1 253:1 / /data rw,nodev - xfs /dev/sdb1 rw\n"
+	long := strings.Repeat("한글", 12) // four bytes for each byte in the name of the unit
 	home := func(options string) string { return "2 1 253:1 / /home " + options + " - xfs /dev/mapper/rl-home rw\n" }
 	homeLine := func(options string) string { return "/dev/mapper/rl-home /home xfs " + options + " 0 0\n" }
 	for _, tt := range []struct {
@@ -192,6 +193,11 @@ func TestMounts(t *testing.T) {
 		{"tmp.mount for a target that no boot is known to start", map[string]string{table: root, fstab: rootfs, etc + "foo.target.wants/tmp.mount": "\x00" + lib + "tmp.mount"}, "/tmp", "-", "? " + etc + "foo.target.wants/tmp.mount: whether a boot starts foo.target is not known"},
 		{"tmp.mount of a package that /etc takes out of the target", map[string]string{table: root, fstab: rootfs, lib + "local-fs.target.wants/tmp.mount": "\x00../tmp.mount", wants + "tmp.mount": mask}, "/tmp", "-", "no nothing sets up"},
 
+		{"a path whose unit has a name that no file can have", map[string]string{table: root + "2 1 253:1 / /audit/" + long + " rw,nodev - xfs /dev/sdb1 rw\n", fstab: rootfs + "/dev/sdb1 /audit/" + long + " xfs nodev 0 0\n",
+			"/etc/audit/auditd.conf": "log_file = /audit/" + long + "/a.log\n"}, auditdLog, "yes xfs is mounted", "yes /etc/fstab:2 mounts a file system"},
+		{"a drop-in for all units of a directory, and a long path", map[string]string{table: root, fstab: rootfs + "/dev/sdb1 /audit/" + long + " xfs nodev 0 0\n", etc + "audit-.mount.d/x.conf": "[Mount]\nOptions=ro\n",
+			"/etc/audit/auditd.conf": "log_file = /audit/" + long + "/a.log\n"}, auditdLog + " nodev", "-", "no " + etc + "audit-.mount.d/x.conf:2 mounts it without nodev"},
+
 		{"/dev/shm in a line", map[string]string{table: root, fstab: rootfs + "tmpfs /dev/shm tmpfs defaults 0 0\n"}, "/dev/shm nodev", "-", "no /etc/fstab:2"},
 		{"/dev/shm with noexec in a line", map[string]string{table: root, fstab: rootfs + "tmpfs /dev/shm tmpfs defaults,noexec 0 0\n"}, "/dev/shm noexec", "-", "yes /etc/fstab:2"},
 
@@ -244,7 +250,7 @@ func TestMountsUnreadable(t *testing.T) {
 		}
 	}
 	// A line with its fields in the wrong order has the address of a share where the name of its unit comes from.
-	bad := "/mnt/x //bob:PLANTED@files/" + strings.Repeat("a", 300) + " cifs defaults 0 0\n"
+	bad := "/mnt/x //bob:PLANTED@files/" + strings.Repeat("a", 200) + " cifs defaults 0 0\n"
 	unit := mountUnitName(strings.Fields(bad)[1])
 	for _, name := range []string{"/etc/systemd/system/" + unit, "/etc/systemd/system/" + unit + ".d"} {
 		_, f := mountFacts(t, mountsHost(t, map[string]string{"/etc/fstab": bad}).SetError(name, fs.ErrPermission), false)
@@ -287,6 +293,31 @@ func TestMountsOfTheHost(t *testing.T) {
 	}
 }
 
+// stuckFS is a host with a share whose server does not answer: looking at its mount point fails, after a long wait on a real one.
+type stuckFS struct {
+	*hostfs.MemFS
+	at string
+}
+
+func (s stuckFS) Lstat(name string) (hostfs.FileInfo, error) {
+	if name == s.at || strings.HasPrefix(name, s.at+"/") {
+		return hostfs.FileInfo{}, fmt.Errorf("lstat %s: %w", name, context.DeadlineExceeded)
+	}
+	return s.MemFS.Lstat(name)
+}
+
+func TestMountsWithoutAnAnswer(t *testing.T) {
+	const table = "1 0 253:0 / / rw - xfs /dev/sda1 rw\n2 1 0:50 / /home rw,nodev - nfs4 nas:/home rw\n"
+	m := stuckFS{mountsHost(t, map[string]string{"/proc/1/mountinfo": table, "/etc/fstab": ""}), "/home"}
+	f, err := mountsCollector{}.Collect(context.Background(), hostfs.NewTestHost(m, nil, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := answer(f.Value.(*Mounts), f, "/home nodev"); !strings.HasPrefix(got, "yes nfs4 is mounted at /home now") || len(f.Unknown) != 0 {
+		t.Errorf("%s, unknown %v", got, f.Unknown)
+	}
+}
+
 func TestMountEntries(t *testing.T) {
 	const fstab = `/dev/mapper/rl-root / xfs defaults 0 0
 UUID=aaaa /boot xfs nodev 0 0
@@ -305,6 +336,9 @@ LABEL=/data /data ext4 defaults 0 0
 tmpfs /scratch tmpfs defaults 0 0
 /dev/sr0 /opt/cdrom iso9660 ro,noauto 0 0
 UUID=cccc /home vfat defaults 0 0
+UUID=cccc /srv vfat defaults 0 0
+/dev/pts /srv/chroot/dev/pts none bind 0 0
+/dev/shm /srv/chroot/dev/shm none rw,bind 0 0
 `
 	disks := map[string]string{
 		"/etc/fstab":        fstab,
@@ -336,10 +370,10 @@ UUID=cccc /home vfat defaults 0 0
 			"14 /data ext4 [partition maybe-removable] []", "16 /opt/cdrom iso9660 [partition removable] []", "17 /home vfat [partition] []",
 		}
 		if live {
-			want = append(want, "8 /mnt/usb vfat [partition removable] []", "9 /srv/data ext4 [partition] []", "11 /mnt/crypt ext4 [partition removable] []", "12 /mnt/data ext4 [partition] []",
+			want = append(want, "8 /mnt/usb vfat [partition removable] []", "9 /srv/data ext4 [partition] []", "11 /mnt/crypt ext4 [partition removable] []", "12 /mnt/data ext4 [partition] []", "18 /srv vfat [partition removable] []",
 				"mounted / xfs [partition] []", "mounted /nfs nfs4 [nfs] [nosuid]", "mounted /old ext4 [partition] []", "mounted /old ext4 [partition] [nodev]", "13 /mnt/card vfat [partition removable] []")
 		} else {
-			want = append(want, "8 /mnt/usb vfat [partition maybe-removable] []", "9 /srv/data ext4 [partition maybe-removable] []", "11 /mnt/crypt ext4 [partition maybe-removable] []", "12 /mnt/data ext4 [partition] []", "13 /mnt/card vfat [partition maybe-removable] []")
+			want = append(want, "8 /mnt/usb vfat [partition maybe-removable] []", "9 /srv/data ext4 [partition maybe-removable] []", "11 /mnt/crypt ext4 [partition maybe-removable] []", "12 /mnt/data ext4 [partition] []", "13 /mnt/card vfat [partition maybe-removable] []", "18 /srv vfat [partition maybe-removable] []")
 		}
 		slices.Sort(want)
 		if g, w := strings.Join(got, "\n"), strings.Join(want, "\n"); g != w || len(f.Partial) != 0 {

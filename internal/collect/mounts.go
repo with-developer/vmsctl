@@ -85,9 +85,12 @@ func (mountsCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Facts,
 			return engine.Facts{}, err
 		}
 		r.table = hostfs.NewMountTable(mounts)
+		seen := map[string]bool{}
 		for _, m := range mounts {
 			// Also one that another mount hides: a user can mount a FUSE file system on a directory of their own.
-			if e := liveEntry(m); len(e.Kinds) > 0 && !slices.ContainsFunc(out.Entries, func(o MountEntry) bool { return reflect.DeepEqual(e, o) }) {
+			e := liveEntry(m)
+			if key := fmt.Sprintf("%q", e); len(e.Kinds) > 0 && !seen[key] {
+				seen[key] = true
 				out.Entries = append(out.Entries, e)
 			}
 		}
@@ -456,8 +459,13 @@ func (r *mountReader) follow(p string) (string, error) {
 		next := path.Join(at, parts[0])
 		parts = parts[1:]
 		if r.live {
+			m, _ := r.table.Of(next)
+			if m.Path == next { // a mount point is no link, and looking at one waits for a server that does not answer
+				at = next
+				continue
+			}
 			// Looking for a name below an automount point would mount it, on a host that vmsctl only watches.
-			if m, _ := r.table.Of(next); m.Type == "autofs" && m.Path != next {
+			if m.Type == "autofs" {
 				return "", fmt.Errorf("%s is an automount point", m.Path)
 			}
 		}
@@ -735,7 +743,7 @@ func (r *mountReader) bootEntry(b bootMount) MountEntry {
 	if b.NFS {
 		e.Kinds = append(e.Kinds, "nfs")
 	}
-	if b.Device != "" {
+	if b.Device != "" && !b.Options.Bind { // what a bind mount of /dev/pts or /dev/shm shows is no disk
 		e.Kinds = append(e.Kinds, "partition")
 		if kind := r.removable(b); kind != "" {
 			e.Kinds = append(e.Kinds, kind)
@@ -754,7 +762,7 @@ func (r *mountReader) removable(b bootMount) string {
 	switch {
 	case mediaDirs.MatchString(b.Path), mediaDevices.MatchString(b.Device), b.Type == "iso9660", b.Type == "udf":
 		return "removable"
-	case fixedDirs.MatchString(b.Path):
+	case fixedDirs.MatchString(b.Path) && b.Path != "/srv" && b.Path != "/opt": // a USB disk can be there
 		return ""
 	}
 	if r.live { // the running kernel knows, when the device is there

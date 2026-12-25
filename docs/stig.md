@@ -231,6 +231,10 @@ other parameters (`files.path-perms`, `packages.absent`, `ssh.setting`), and a w
 - `231080` to `231090` ask about removable media, which a line of /etc/fstab does not name. Lines for /media, a CD, DVD or floppy drive and ISO 9660 count, and on a running host those for a disk
   that the kernel calls removable, that is on USB or that is a memory card. A line for a disk that cannot be asked (it is not there, or a root is scanned) and that does not have the option is `MANUAL`, unless it is for a directory of the
   system. The STIG's own example has `owner`, which implies nodev and nosuid: vmsctl passes `231085` and `231090` for it also without the two words.
+- In a mounted root, a line for `/dev/mapper/<name>` or another kind of disk that is seldom on USB counts as a fixed disk, also when an encrypted USB disk has that name, unless the name has `luks`
+  in it. On a running host the kernel is asked.
+- A mount point whose path is so long that the name of its mount unit has more than 255 bytes (about 20 Korean characters are enough) is judged by its line in /etc/fstab. systemd shortens the name of such a
+  unit, and vmsctl does not look for a mask or a drop-in under the shortened name.
 - In a container, Docker mounts /etc/hosts, /etc/hostname and /etc/resolv.conf from a disk of its host without nodev, so `231200` fails there, as the STIG's command lists them.
 - A scan without root cannot look into /boot/grub2, so `212025` and `212030` are `ERROR` there.
 - A kernel parameter that does not exist, such as the `net.ipv6` ones when IPv6 is off at boot (`ipv6.disable=1`), makes the result `ERROR`, not a

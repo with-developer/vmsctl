@@ -244,10 +244,16 @@ func (r updateUnitReader) find(name string) (updateUnitFile, error) {
 	return f, undecided(name + ": too many aliases")
 }
 
+// maxFileName is the length of the longest file name in bytes: nothing has a longer one, and Linux answers a lookup with an error.
+const maxFileName = 255
+
 // lookup finds the file (or link) of a unit in the directory of the highest precedence that has one; nil when none has.
 func (r updateUnitReader) lookup(name string) (*hostfs.FileInfo, error) {
 	if strings.ContainsAny(name, "/%@") {
 		return nil, undecided("a unit with a template or a specifier in its name is not read")
+	}
+	if len(name) > maxFileName {
+		return nil, nil
 	}
 	for _, dir := range unitDirs {
 		fi, err := r.fsys.Lstat(path.Join(dir, name))
@@ -274,6 +280,9 @@ func (r updateUnitReader) settings(f updateUnitFile) ([]updateUnitLine, error) {
 	dropins := map[string]string{} // by name: the first directory with a name has the one that counts
 	var order []string
 	for _, d := range dirs {
+		if len(d) > maxFileName {
+			continue
+		}
 		for _, dir := range unitDirs {
 			entries, err := r.fsys.ReadDir(path.Join(dir, d))
 			if err != nil && !hostfs.IsMissing(err) {
