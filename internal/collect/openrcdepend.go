@@ -367,7 +367,7 @@ func (r *commandReader) sourceDepends(file string, depth int) {
 		r.reading, r.unknown = r.reading[:len(r.reading)-1], r.unknown || unknown
 	}(r.unknown)
 	r.unknown = false
-	if text, ok := r.scriptText(file, true); ok {
+	if text, ok, _ := r.scriptText(file, true); ok {
 		r.shell(text, r.params, depth+1)
 	} else if r.work >= 0 && (r.unknown || strings.ContainsFunc(file, isBlank)) { // a name with a blank can be several
 		r.unknown, r.unread, r.sourced = false, true, true

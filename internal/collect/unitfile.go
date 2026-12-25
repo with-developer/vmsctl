@@ -2,6 +2,7 @@ package collect
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"io/fs"
 	"path"
@@ -121,12 +122,20 @@ type unitFiles struct {
 	manager *unitSettings // see managerSettings
 	// noScripts are the programs that were read and are no scripts of a shell.
 	noScripts map[string]bool
+	// daemonRuns are what runsOf returns, by unit, and daemonPrograms the index of the watched daemon that a program is, -1 for none.
+	daemonRuns     map[string][]*daemonRuns
+	daemonPrograms map[string]int
+	// places are the paths of the programs that findProgram looked for by their name, "" for those that are not there, and
+	// links what linked returned, by path. Both have maxDaemonPrograms at most.
+	places, links map[string]string
 }
 
 func newUnitFiles(fsys hostfs.FS, live bool) *unitFiles {
 	return &unitFiles{
 		fsys: fsys, live: live, files: map[string]string{}, aliasOf: map[string]string{},
 		dropins: map[string][]string{}, loaded: map[string]*unitSettings{}, noScripts: map[string]bool{},
+		daemonRuns: map[string][]*daemonRuns{}, daemonPrograms: map[string]int{},
+		places: map[string]string{}, links: map[string]string{},
 	}
 }
 
@@ -792,12 +801,25 @@ func (u *unitFiles) findProgram(program string) string {
 	if program == "" || strings.Contains(program, "/") {
 		return program
 	}
+	return cmp.Or(u.placeOf(program), path.Join("/usr/bin", program))
+}
+
+// placeOf returns the path of the program with a name, "" when there is none.
+func (u *unitFiles) placeOf(name string) string {
+	place, known := u.places[name]
+	if known {
+		return place
+	}
 	for _, dir := range []string{"/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin"} {
-		if fi, err := u.fsys.Stat(path.Join(dir, program)); err == nil && fi.IsRegular() {
-			return path.Join(dir, program)
+		if p := path.Join(dir, name); isFile(u.fsys, p) {
+			place = p
+			break
 		}
 	}
-	return path.Join("/usr/bin", program)
+	if len(name) <= maxValue && len(u.places) < maxDaemonPrograms {
+		u.places[name] = place
+	}
+	return place
 }
 
 // expandWord fills in the specifiers and variables of one word. A word that
