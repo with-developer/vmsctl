@@ -118,6 +118,8 @@ func TestBindStartVerdicts(t *testing.T) {
 		{"no allow-transfer, BIND 9.20", "debian-13", plainBind, nil, "PASS", "PASS", false},
 		{"no allow-transfer, BIND 9.20 of Alpine", "alpine-3.22", plainBind, nil, "PASS", "PASS", false},
 		{"any, BIND 9.20", "debian-13", openBind, nil, "FAIL", "FAIL", false},
+		{"every address, with blanks around the slash", "debian-12", "zone corp.test { type primary; allow-transfer { 0.0.0.0 / 0; }; allow-update { :: / 0; }; };", nil, "FAIL", "FAIL", false},
+		{"a list that named does not take", "debian-12", "zone corp.test { type primary; allow-transfer { 10.0.0.1 any; }; allow-update { !!any; }; };", nil, "ERROR", "ERROR", false},
 		{"no allow-transfer, a version that is not known", "debian-13", plainBind, func(m *hostfs.MemFS) {
 			m.AddFile("/var/lib/dpkg/status", "", 0o644, 0, 0)
 		}, "FAIL", "PASS", false},

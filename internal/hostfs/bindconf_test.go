@@ -410,6 +410,76 @@ func TestBindInheritanceAndLists(t *testing.T) {
 	}
 }
 
+// How BIND splits an address match list into elements. Every case was tried on named 9.16, 9.18 and 9.20, with a transfer and an update of a
+// client without a key. An empty want is a list that named does not start with, so nothing is known of the zone.
+func TestBindElements(t *testing.T) {
+	tests := []struct{ acls, list, want string }{
+		// A slash is a word of its own, so there may be anything between words around it.
+		{"", "0.0.0.0 / 0;", "any"},
+		{"", "0.0.0.0/ 0;", "any"},
+		{"", "0.0.0.0 /0;", "any"},
+		{"", "0 / 0;", "any"},
+		{"", ":: / 0;", "any"},
+		{"", "::\n/\n\t0;", "any"},
+		{"", "0.0.0.0# c\n/ /* c */ 0 // c\n;", "any"},
+		{"", "0.0.0.0/# c\n0;", "any"},
+		{"", "{ 0.0.0.0 / 0; };", "any"},
+		{"", "! 0.0.0.0 / 0; any;", "any"}, // over IPv6
+		{"", "! 0.0.0.0 / 0; ! :: / 0; any;", "none"},
+		{"", "!{ 0.0.0.0 / 0; :: / 0; }; any;", "none"},
+		{"", "10.0.0.0 / 8;", "restricted"},
+		{"acl n { 0.0.0.0 / 0; };", "n;", "any"},
+		{"acl n { 0.0.0.0 / 0; }; acl m { 10.0.0.1; n; };", "m;", "any"},
+		// A string is the name of an acl, also when it looks like something else, except for those that are built in.
+		{`acl "10.0.0.1" { any; };`, `"10.0.0.1";`, "any"},
+		{`acl "10.0.0.1" { any; };`, `10.0.0.1;`, "restricted"},
+		{`acl "0/0" { 10.0.0.1; };`, `"0/0";`, "restricted"},
+		{`acl key { any; };`, `"key";`, "any"},
+		{`acl "KEY" { any; };`, `"key";`, "any"},
+		{`acl key { any; };`, `key k;`, "restricted"},
+		{`acl "geoip" { any; };`, `"geoip";`, "any"},
+		{`acl "!x" { any; }; acl x { none; };`, `"!x";`, "any"},
+		{`acl "!" { any; };`, `"!";`, "any"},
+		{`acl x { none; };`, `! "x"; any;`, "any"},
+		{"", `"Any";`, "any"},
+		{"", `"none"; any;`, "none"},
+		{"", `"localhost";`, "restricted"},
+		// What is no address is the name of an acl.
+		{`acl 999 { any; };`, `999;`, "any"},
+		{`acl 010 { any; };`, `010;`, "any"},
+		{`acl 10.0.0.256 { any; };`, `10.0.0.256;`, "any"},
+		{"", `"0.0.0.0/0";`, ""},
+		{`acl x { any; };`, "x/0;", ""},
+		{`acl x { any; };`, "10.0.0.1 x;", ""},
+		{"", "10.0.0.1 any;", ""},
+		{"", "10.0.0.1; any none;", ""},
+		{"", `"any" / 0;`, ""},
+		{"", "0.0.0.0/0 0;", ""},
+		{"", "0.0.0.0/ / 0;", ""},
+		{"", "10.0.0.1; !;", ""},
+		{"", "!!any;", ""},
+		{"", "!!10.0.0.1; any;", ""},
+		{"", "key;", ""},
+		{"", "10.0.0.1 { any; };", ""},
+	}
+	for _, tt := range tests {
+		zone := "type primary; allow-transfer { " + tt.list + " }; allow-update { " + tt.list + " }; };"
+		for _, conf := range []string{
+			tt.acls + ` zone "a" { ` + zone,
+			tt.acls + ` view v { allow-transfer port 853 transport tls { ` + tt.list + " }; allow-update { " + tt.list + ` }; zone "a" { type primary; }; };`,
+			tt.acls + " options { allow-transfer { " + tt.list + " }; allow-update { " + tt.list + ` }; }; zone "a" { type primary; };`,
+		} {
+			cfg := readBind(t, map[string]string{"/etc/named.conf": conf})
+			switch z := zoneOf(t, cfg, "a"); {
+			case tt.want == "" && len(cfg.Skipped) == 0:
+				t.Errorf("%q: %s and %s, want a problem", conf, z.Transfer, z.Update)
+			case tt.want != "" && (z.Transfer != tt.want || z.Update != tt.want || len(cfg.Skipped) != 0):
+				t.Errorf("%q: %s and %s, want %s; skipped %v", conf, z.Transfer, z.Update, tt.want, cfg.Skipped)
+			}
+		}
+	}
+}
+
 // BIND begins a comment in a word too: every case was tried with named-checkconf of BIND 9.16, 9.18 and 9.20. A comment of C after a word
 // ends it, and the slash that closes the comment is read again, so BIND only starts when that begins another comment.
 func TestBindCommentsInWords(t *testing.T) {
@@ -559,6 +629,9 @@ func TestBindReadsNoOtherSecret(t *testing.T) {
 func TestBindProblemsHoldNoText(t *testing.T) {
 	for _, conf := range []string{
 		`zone "a" { type master; allow-update { PLANTED; "PLANTED"; !PLANTED; }; };`,
+		`zone "a" { type master; allow-update { 10.0.0.1 PLANTED; }; };`, `zone "a" { type master; allow-update { PLANTED / 8; }; };`,
+		`zone "a" { type master; allow-update { 10.0.0.0 / PLANTED; }; };`, `zone "a" { type master; allow-update { !!PLANTED; }; };`,
+		`zone "a" { type master; allow-update { key k "PLANTED"; }; };`, `zone "a" { type master; allow-update { "x" "PLANTED"; }; };`,
 		`key k { secret PLANTED`, `key k { secret "PLANTED`, "key k { secret \"PLANTED\n\n", `secret "PLANTED"; } }`, `zone "a" { type master; template PLANTED; };`,
 		`include PLANTED;`, `include "/etc/bind/PLANTED.key";`, `include "/etc/ssl/private/PLANTED";`,
 	} {
