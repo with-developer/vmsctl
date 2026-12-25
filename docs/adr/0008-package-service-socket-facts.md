@@ -344,6 +344,8 @@ Alpine 3.22 and Rocky Linux 9.
 - named does not start when no file matches, when a directory or a link to nothing does, and when a file includes itself; each is an `ERROR` here. Other mistakes that it
   refuses, such as a zone that is there twice, are not looked for. Also an `ERROR` is a pattern that vmsctl does not know (`[[:alpha:]]`), a link to nothing in place of a directory, and
   a path that goes up (`..`) from a link, except below a new root, where all links are followed as the server sees them.
+- named reads a file that is a link to `/dev/null` as an empty one, but here it is an `ERROR`, because it is not a regular file.
+- Of what could not be read, the first 50 problems are kept: an `ERROR` needs one, and a file can have one in every line.
 - BIND goes on with a statement in the next file. vmsctl does not, so an included file whose last statement does not end there is an `ERROR`.
 - Every file that matches is read as any that is included, through the denylist and in the scan root. So keys in a directory of their own (`/etc/bind/keys/*.key`)
   are still refused, and the reason names the line and the file. At most 4096 files and 64 MiB are read, and the names looked at are limited too.

@@ -812,7 +812,7 @@ func TestBindIncludeLimits(t *testing.T) {
 	}
 	limited("files that include each other", read(circle))
 
-	names := bindMem(map[string]string{"/etc/named.conf": strings.Repeat(`include "/d/*x";`, 1001)})
+	names := bindMem(map[string]string{"/etc/named.conf": strings.Repeat(`include "/d/*x";`, 1001), "/d/x": ""})
 	for i := range 1000 {
 		names.AddFile(fmt.Sprintf("/d/%d", i), "", 0o644, 0, 0)
 	}

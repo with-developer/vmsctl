@@ -96,8 +96,11 @@ type bindStmt struct {
 	words []string
 	block []bindStmt
 	hasB  bool
-	where string
+	file  string
+	line  int
 }
+
+func (s bindStmt) where() string { return fmt.Sprintf("%s:%d", s.file, s.line) }
 
 // is reports whether the statement is of a kind; BIND takes its name in any case.
 func (s bindStmt) is(kind string) bool {
@@ -143,7 +146,7 @@ func ReadBindConfig(fsys FS, server BindServer) (*BindConfig, error) {
 	}
 	if len(found) > 1 {
 		// named loads one of them, and which was decided when it was built.
-		p.skipped = append(p.skipped, fmt.Sprintf("both %s and %s exist; the first is read", found[0], found[1]))
+		p.problem(fmt.Sprintf("both %s and %s exist; the first is read", found[0], found[1]))
 	}
 	zones, problems := interpretBind(stmts)
 	return &BindConfig{Present: len(found) > 0, Zones: zones, Skipped: slices.Concat(p.skipped, problems)}, nil
@@ -165,10 +168,14 @@ type bindParser struct {
 	skipped []string
 }
 
+// problem adds one of what could not be read. Only the first are kept, so that a file with a problem in every line does not fill the memory.
+func (p *bindParser) problem(text string) { p.skipped = addProblem(p.skipped, errors.New(text)) }
+
 // limit reports whether there is more to read than a limit allows.
 func (p *bindParser) limit(over bool) bool {
 	if over && !p.full {
-		p.full, p.skipped = true, append(p.skipped, "too many included files")
+		p.full = true
+		p.problem("too many included files")
 	}
 	return p.full
 }
@@ -283,11 +290,11 @@ func (p *bindParser) file(name string, depth int) ([]bindStmt, error) {
 	case err != nil:
 		return nil, err
 	case depth > bindMaxDepth:
-		p.skipped = append(p.skipped, name+": included too deeply")
+		p.problem(name + ": included too deeply")
 		return nil, nil
 	case p.stack[name]: // BIND goes on until it has too many open files, and does not start
 		if problem := name + ": the file includes itself"; !slices.Contains(p.skipped, problem) {
-			p.skipped = append(p.skipped, problem)
+			p.problem(problem)
 		}
 		return nil, nil
 	case p.limit(p.reads >= bindMaxFiles || p.bytes > bindMaxBytes || p.looked > bindMaxLooked):
@@ -306,19 +313,19 @@ func (p *bindParser) file(name string, depth int) ([]bindStmt, error) {
 	p.bytes += len(data)
 	toks, err := bindTokens(name, data, &p.tokens)
 	if err != nil {
-		p.skipped = append(p.skipped, err.Error())
+		p.problem(err.Error())
 		return nil, nil
 	}
 	if n := len(toks); depth > 0 && n > 0 && (toks[n-1].str || toks[n-1].text != ";") {
 		// BIND goes on with the statement in the file that it reads next.
-		p.skipped = append(p.skipped, name+": the last statement does not end in the file")
+		p.problem(name + ": the last statement does not end in the file")
 	}
 	stmts, rest, err := bindParse(toks, 0)
 	if err != nil || len(rest) > 0 {
 		if err == nil {
 			err = fmt.Errorf("%s: unbalanced braces", name)
 		}
-		p.skipped = append(p.skipped, err.Error())
+		p.problem(err.Error())
 	}
 	return p.splice(stmts, depth), nil
 }
@@ -330,7 +337,7 @@ func (p *bindParser) splice(stmts []bindStmt, depth int) []bindStmt {
 	var out []bindStmt
 	for _, s := range stmts {
 		if s.is("include") && len(s.words) == 2 && !s.hasB {
-			out = append(out, p.include(s.words[1], s.where, depth+1)...)
+			out = append(out, p.include(s.words[1], s.where(), depth+1)...)
 			continue
 		}
 		if s.hasB {
@@ -340,7 +347,7 @@ func (p *bindParser) splice(stmts []bindStmt, depth int) []bindStmt {
 			if dir, err := p.resolve(s.words[1]); err == nil {
 				p.dir = dir
 			} else if !p.full {
-				p.skipped = append(p.skipped, fmt.Sprintf("%s: the directory is not known: %v", s.where, bindReason(err)))
+				p.problem(fmt.Sprintf("%s: the directory is not known: %v", s.where(), bindReason(err)))
 			}
 		}
 		out = append(out, s)
@@ -360,7 +367,7 @@ func (p *bindParser) include(name, where string, depth int) (out []bindStmt) {
 			matched, known = p.server.Patterns()
 		}
 		if !known {
-			p.skipped = append(p.skipped, where+": the include has a pattern, which only BIND 9.18 and later take, and the version of BIND is not known")
+			p.problem(where + ": the include has a pattern, which only BIND 9.18 and later take, and the version of BIND is not known")
 			return nil
 		}
 	}
@@ -370,10 +377,10 @@ func (p *bindParser) include(name, where string, depth int) (out []bindStmt) {
 		case p.full:
 			return nil
 		case err != nil:
-			p.skipped = append(p.skipped, fmt.Sprintf("%s: the files that match the include cannot be listed: %v", where, bindReason(err)))
+			p.problem(fmt.Sprintf("%s: the files that match the include cannot be listed: %v", where, bindReason(err)))
 			return nil
 		case len(files) == 0:
-			p.skipped = append(p.skipped, where+": no file matches the include") // BIND does not start
+			p.problem(where + ": no file matches the include") // BIND does not start
 		}
 	}
 	for _, f := range files {
@@ -381,13 +388,13 @@ func (p *bindParser) include(name, where string, depth int) (out []bindStmt) {
 		switch {
 		case p.full:
 		case err != nil && matched: // the name is one of the host
-			p.skipped = append(p.skipped, fmt.Sprintf("%s: %s, which matches the include, cannot be read: %v", where, f, bindReason(err)))
+			p.problem(fmt.Sprintf("%s: %s, which matches the include, cannot be read: %v", where, f, bindReason(err)))
 		case errors.Is(err, fs.ErrNotExist) && HasMeta(name):
-			p.skipped = append(p.skipped, where+": the file that is included does not exist (BIND before 9.18 takes no pattern)")
+			p.problem(where + ": the file that is included does not exist (BIND before 9.18 takes no pattern)")
 		case errors.Is(err, fs.ErrNotExist):
-			p.skipped = append(p.skipped, where+": the file that is included does not exist")
+			p.problem(where + ": the file that is included does not exist")
 		case err != nil:
-			p.skipped = append(p.skipped, fmt.Sprintf("%s: the file that is included cannot be read: %v", where, bindReason(err)))
+			p.problem(fmt.Sprintf("%s: the file that is included cannot be read: %v", where, bindReason(err)))
 		}
 		out = append(out, stmts...)
 	}
@@ -589,12 +596,22 @@ func bindTokens(name string, data []byte, count *int) ([]bindTok, error) {
 			toks = append(toks, bindTok{text: string(data[i+1 : j]), file: name, line: startLine, str: true})
 			i = j + 1
 		default:
-			j := i
-			for j < len(data) && !strings.ContainsRune(" \t\r\n{};\"", rune(data[j])) {
+			// A comment ends a word, and a "!" is one of its own.
+			j := i + 1
+			for c != '!' && j < len(data) && !strings.ContainsRune(" \t\r\n{};\"!#", rune(data[j])) &&
+				!bytes.HasPrefix(data[j:], []byte("//")) && !bytes.HasPrefix(data[j:], []byte("/*")) {
 				j++
 			}
 			toks = append(toks, bindTok{text: string(data[i:j]), file: name, line: line})
-			i = j
+			if i = j; c != '!' && bytes.HasPrefix(data[j:], []byte("/*")) {
+				// BIND reads the slash that closes this comment again: it does not start, unless that begins another comment.
+				end := bytes.Index(data[j+2:], []byte("*/"))
+				if end < 0 {
+					return nil, fmt.Errorf("%s:%d: unterminated comment", name, line)
+				}
+				line += bytes.Count(data[j:j+2+end], []byte("\n"))
+				i += end + 3
+			}
 		}
 	}
 	if *count += len(toks); *count > bindMaxTokens {
@@ -615,7 +632,7 @@ func bindParse(toks []bindTok, depth int) ([]bindStmt, []bindTok, error) {
 			return out, toks, nil
 		}
 		var s bindStmt
-		s.where = toks[0].where()
+		s.file, s.line = toks[0].file, toks[0].line
 		for len(toks) > 0 {
 			t := toks[0]
 			if !t.str && t.text == ";" {
@@ -682,7 +699,7 @@ func (m bindMatch) String() string {
 // away does not match it, so the next element counts; one with a "!" turns away those that it matches.
 func (a *bindACLs) match(list []bindStmt, depth int) (m bindMatch) {
 	if depth > bindMaxDepth {
-		a.problems = append(a.problems, "address match lists nested too deeply")
+		a.problems = addProblem(a.problems, errors.New("address match lists nested too deeply"))
 		return bindMatch{some: true}
 	}
 	var out bindRange // whom it turned away
@@ -707,7 +724,7 @@ func (a *bindACLs) match(list []bindStmt, depth int) (m bindMatch) {
 		case strings.EqualFold(words[0], "none"): // the same as !any, and !none as any
 			sub.in, negated = bindEverybody, !negated
 		default:
-			sub = a.element(words[0], e.where, depth)
+			sub = a.element(words[0], e, depth)
 		}
 		if negated {
 			out |= sub.in &^ m.in
@@ -723,7 +740,7 @@ func (a *bindACLs) match(list []bindStmt, depth int) (m bindMatch) {
 }
 
 // element is what an element that is one word matches: an acl, an address, a key or another keyword.
-func (a *bindACLs) element(word, where string, depth int) bindMatch {
+func (a *bindACLs) element(word string, e bindStmt, depth int) bindMatch {
 	name := strings.ToLower(word)
 	switch {
 	case slices.Contains([]string{"key", "localhost", "localnets", "geoip"}, name):
@@ -738,7 +755,7 @@ func (a *bindACLs) element(word, where string, depth int) bindMatch {
 	case !ok:
 		// BIND does not start with this. The name is not said: what is in the wrong place may be a secret.
 		m = bindMatch{some: true}
-		a.problems = append(a.problems, where+": an acl that is not defined")
+		a.problems = addProblem(a.problems, errors.New(e.where()+": an acl that is not defined"))
 	default:
 		a.matches[name] = bindMatch{some: true} // of an acl in itself
 		m = a.match(list, depth+1)
@@ -809,7 +826,7 @@ func interpretBind(stmts []bindStmt) (zones []BindZone, problems []string) {
 
 // zone reads a zone statement. ok is false for a kind of zone with nothing to transfer or update.
 func (a *bindACLs) zone(s bindStmt, defaults bindDefaults) (z BindZone, ok bool) {
-	z = BindZone{Name: strings.ToLower(strings.TrimSuffix(s.words[1], ".")), Where: s.where}
+	z = BindZone{Name: strings.ToLower(strings.TrimSuffix(s.words[1], ".")), Where: s.where()}
 	file, policy := "", false
 	for _, f := range s.block {
 		switch {
@@ -820,7 +837,7 @@ func (a *bindACLs) zone(s bindStmt, defaults bindDefaults) (z BindZone, ok bool)
 		case f.is("update-policy"): // with a block, or "local;"
 			policy = true
 		case f.is("template"): // BIND 9.21
-			a.problems = append(a.problems, f.where+": the template of a zone is not read")
+			a.problems = addProblem(a.problems, errors.New(f.where()+": the template of a zone is not read"))
 		}
 	}
 	own := defaults.in(a, s.block)
