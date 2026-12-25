@@ -51,7 +51,7 @@ type BindZone struct {
 type bindCollector struct{}
 
 func (bindCollector) Name() string          { return "bind" }
-func (bindCollector) Version() int          { return 3 }
+func (bindCollector) Version() int          { return 4 }
 func (bindCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (bindCollector) Type() reflect.Type    { return reflect.TypeFor[Bind]() }
 

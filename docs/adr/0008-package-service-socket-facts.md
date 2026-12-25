@@ -350,6 +350,17 @@ Alpine 3.22 and Rocky Linux 9.
 - Every file that matches is read as any that is included, through the denylist and in the scan root. So keys in a directory of their own (`/etc/bind/keys/*.key`)
   are still refused, and the reason names the line and the file. At most 4096 files and 64 MiB are read, and the names looked at are limited too.
 
+### The words of an address match list (2026-12-25, issue #659)
+
+`allow-transfer { 0.0.0.0 / 0; };` passed: vmsctl read the address and left out the rest. We compared random lists, as written and as
+`named-checkconf -p` prints them, on Debian 12 and 13 and Rocky Linux 9, and tried the main cases with a transfer and an update.
+
+- A slash is a word of its own to BIND, so blanks, new lines and comments may be around it.
+- A string is the name of an acl, also when it has the text of an address, a keyword or a `!`: `"10.0.0.1"` and `"key"`. Only `any`, `none`, `localhost` and
+  `localnets` are the same with quotes. What only looks like an address (`999`, `010`) is a name too.
+- An element with words that are left over, a second `!` or nothing after the `!` is an `ERROR`. named does not start with those.
+- An IPv6 address with a zone (`fe80::1%1`) is an `ERROR` too, although named takes it.
+
 ## Amendment: which shares of Samba are open to guests (2026-12-25, issue #635)
 
 The check of guest shares read `/etc/samba/smb.conf` for `guest ok`. Shares that users made (`net usershare`), shares in the registry, `guest only`, and a
