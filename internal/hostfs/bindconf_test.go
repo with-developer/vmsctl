@@ -125,7 +125,7 @@ zone "fwd.example" { type forward; forwarders { 192.0.2.1; }; };
 func TestBindIncludesAndLocalZones(t *testing.T) {
 	cfg := readBind(t, map[string]string{
 		"/etc/bind/named.conf": "include \"/etc/bind/zones.conf\";\nzone \"localhost\" { type master; file \"/etc/bind/db.local\"; };\n",
-		"/etc/bind/zones.conf": "zone \"Example.COM.\" { type master; allow-transfer { none; }; };\ninclude \"/etc/bind/named.conf\";\n",
+		"/etc/bind/zones.conf": "zone \"Example.COM.\" { type master; allow-transfer { none; }; };\n",
 	})
 	if len(cfg.Skipped) != 0 || len(cfg.Zones) != 2 {
 		t.Fatalf("zones %+v, skipped %v", cfg.Zones, cfg.Skipped)
@@ -563,7 +563,11 @@ func TestBindIncludePatterns(t *testing.T) {
 		{"not a class", `include "/d/[!a-c].conf";`, "a.conf d.conf", nil, nil, "d.conf", ""},
 		{"not a class, the other way", `include "/d/[^a-c].conf";`, "a.conf d.conf", nil, nil, "d.conf", ""},
 		{"a class by name", `include "/d/[[:alpha:]].conf";`, "a.conf", nil, nil, "", "a pattern that vmsctl does not know"},
-		{"a bracket that is not closed", `include "/d/[*";`, "[a", nil, nil, "", "a pattern that vmsctl does not know"},
+		{"a bracket that is not closed", `include "/d/[a"; include "/d/x[*";`, "[a x[b xb", nil, nil, "[a x[b", ""},
+		{"two brackets that are not closed", `include "/d/[[*";`, "[[a", nil, nil, "", "a pattern that vmsctl does not know"},
+		{"the file itself", `include "/etc/*.conf";` + zone("z"), "", nil, nil, "z", "/etc/named.conf: the file includes itself"},
+		{"files that include each other", `include "/d/a";`, "", map[string]string{"/d/a": `include "/d/[b]";`, "/d/b": `include "/d/a";` + zone("z")}, nil, "z", "/d/a: the file includes itself"},
+		{"options that go up from a link", `options { directory "/d/l/.."; }; include "*.conf";`, "", map[string]string{"/srv/s/z": "", "/srv/a.conf": zone("a")}, map[string]string{"/d/l": "/srv/s"}, "", "/etc/named.conf:1: the directory is not known: the path goes up from a symbolic link"},
 		{"a backslash", `include "/d/\*.conf";`, "a.conf *.conf", nil, nil, "*.conf", ""},
 		{"a character of two bytes", `include "/d/?"; include "/d/??x";`, "a é éx", nil, nil, "a éx", ""},
 		{"a slash at the end", `include "/d/*/";`, "a/z", nil, nil, "", "not a regular file"},
@@ -669,13 +673,18 @@ func TestBindIncludePatternsBelowARoot(t *testing.T) {
 	}
 }
 
-// A link of the new root to a directory that is bind mounted there leads to what is mounted.
-func TestBindLinkToAMount(t *testing.T) {
-	for _, include := range []string{`include "/etc/zones-*/*.conf";`, `include "/etc/zones-b/b.conf";`} {
+// Links to a directory that is bind mounted below the new root, and in it, are followed as the server does, which sees only the new root.
+func TestBindLinksAndMounts(t *testing.T) {
+	for _, include := range []string{
+		`include "/etc/zones-*/*.conf";`, `include "/etc/zones-b/b.conf";`, `include "/etc/named/l/*.conf";`, `include "/etc/named/l/b.conf";`,
+		`include "/etc/named/l/../dns/*.conf";`, `options { directory "/etc/named/l/.."; }; include "d[n]s/*";`, `include "/etc/named/in/b.conf";`,
+	} {
 		m := bindMem(map[string]string{
-			"/jail/etc/named.conf": include, "/etc/named/b.conf": `zone "b" { type master; allow-transfer { any; }; };`,
-			"/jail/etc/zones-a/a.conf": "",
-		}).AddDir("/jail/etc/named", 0o755, 0, 0).AddSymlink("/jail/etc/zones-b", "named")
+			"/jail/etc/named.conf": include, "/srv/named/b.conf": `zone "b" { type master; allow-transfer { any; }; };`,
+			"/jail/etc/zones-a/a.conf": "", "/jail/srv/dns/b.conf": `zone "b" { type master; allow-transfer { any; }; };`,
+			"/srv/dns/b.conf": `zone "b" { type master; allow-transfer { none; }; };`,
+		}).AddDir("/jail/etc/named", 0o755, 0, 0).AddSymlink("/jail/etc/zones-b", "named").
+			AddSymlink("/etc/named", "/srv/named").AddSymlink("/srv/named/l", "/srv/dns").AddSymlink("/srv/named/in", ".")
 		cfg, err := ReadBindConfig(m, BindServer{Root: "/jail", Mounted: []string{"/etc/named"}, Patterns: takesPatterns})
 		if err != nil || len(cfg.Skipped) != 0 || zoneOf(t, cfg, "b").Transfer != "any" {
 			t.Errorf("%s: %+v, %v", include, cfg, err)

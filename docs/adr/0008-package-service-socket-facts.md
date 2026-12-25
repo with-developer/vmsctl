@@ -341,8 +341,9 @@ Alpine 3.22 and Rocky Linux 9.
 - The files are those of glob(3) in the C locale, which named sets itself: a `?` is one byte, and names with a dot in front need one in the pattern. There is no `{a,b}` and no `~`.
   **They are read from the last name to the first**, because BIND opens them all, each on top of the last. A relative pattern is in
   the directory at that line for all of its files. The order decides where the relative paths in the files are, when one of them has the `directory` of the options.
-- What makes named fail to start is an `ERROR` here: no file that matches, and a directory or a link to nothing that does. Also an `ERROR` is a pattern that vmsctl does not know
-  (`[[:alpha:]]`), a link to nothing in place of a directory, and a path that goes up (`..`) from a link.
+- named does not start when no file matches, when a directory or a link to nothing does, and when a file includes itself; each is an `ERROR` here. Other mistakes that it
+  refuses, such as a zone that is there twice, are not looked for. Also an `ERROR` is a pattern that vmsctl does not know (`[[:alpha:]]`), a link to nothing in place of a directory, and
+  a path that goes up (`..`) from a link, except below a new root, where all links are followed as the server sees them.
 - BIND goes on with a statement in the next file. vmsctl does not, so an included file whose last statement does not end there is an `ERROR`.
 - Every file that matches is read as any that is included, through the denylist and in the scan root. So keys in a directory of their own (`/etc/bind/keys/*.key`)
   are still refused, and the reason names the line and the file. At most 4096 files and 64 MiB are read, and the names looked at are limited too.

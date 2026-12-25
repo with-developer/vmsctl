@@ -111,6 +111,7 @@ func ReadBindConfig(fsys FS, server BindServer) (*BindConfig, error) {
 		return nil, &fs.PathError{Op: "read", Path: bindConfigFiles[0], Err: errors.ErrUnsupported}
 	}
 	p := &bindParser{fsys: fsys, read: sr.readBind, server: server, dir: cmp.Or(server.Dir, "/"), stack: map[string]bool{}}
+	p.mounted = p.mounts()
 	files := []string{server.File}
 	if server.File == "" {
 		files = slices.Clone(bindConfigFiles)
@@ -123,7 +124,7 @@ func ReadBindConfig(fsys FS, server BindServer) (*BindConfig, error) {
 	var used string // the file that is read, without the links to it
 	for _, name := range files {
 		at, _ := p.locate(name)
-		file, _ := inRoot(fsys, "/", cmp.Or(at, "/"))
+		file, _ := followLinks(cmp.Or(at, "/"), fsys.ReadLink)
 		if len(found) > 0 {
 			// Only whether a second file exists matters: it is not read.
 			if _, err := fsys.Stat(file); err == nil && at != "" && file != used {
@@ -174,55 +175,68 @@ func (p *bindParser) limit(over bool) bool {
 
 // locate returns where a file that the server names is on the host.
 func (p *bindParser) locate(name string) (string, error) {
-	if !path.IsAbs(name) {
-		name = p.dir + "/" + name
-	}
-	p.looked += strings.Count(name, "/")
-	if as := name; strings.Contains(as+"/", "/../") {
-		// After a link, ".." is the directory above that which the link leads to.
-		name = path.Clean(as)
-		there, err := inRoot(p.fsys, cmp.Or(p.server.Root, "/"), as)
-		if err != nil {
-			return "", err
-		}
-		if at, err := inRoot(p.fsys, cmp.Or(p.server.Root, "/"), name); err != nil || at != there {
-			return "", &fs.PathError{Op: "read", Path: name, Err: errors.New("the path goes up from a symbolic link")}
-		}
-	}
-	name = path.Clean(name)
-	if p.server.Root == "" || p.server.Root == "/" {
-		return name, nil
-	}
-	at, err := inRoot(p.fsys, p.server.Root, name)
+	at, err := p.resolve(name)
 	if err != nil {
 		return "", err
 	}
-	for _, m := range p.mounts() {
-		if rest, below := strings.CutPrefix(at, m.over); below && (rest == "" || rest[0] == '/') {
-			return m.from + rest, nil
-		}
-	}
-	return at, nil
+	return p.host(at), nil
 }
 
-// bindMount is one of BindServer.Mounted, and where that is mounted below the new root.
+// resolve returns the full path of a file that the server names, as the server sees it. Below a new root it has no links.
+func (p *bindParser) resolve(name string) (string, error) {
+	if !path.IsAbs(name) {
+		name = p.dir + "/" + name
+	}
+	if p.looked += strings.Count(name, "/"); p.limit(p.looked > bindMaxLooked) || len(name) > bindMaxString {
+		return "", &fs.PathError{Op: "read", Path: name, Err: errors.New("the path is too long")}
+	}
+	if p.server.Root != "" && p.server.Root != "/" {
+		return followLinks(name, func(at string) (string, error) {
+			if slices.ContainsFunc(p.mounted, func(m bindMount) bool { return m.over == at }) {
+				return "", fs.ErrInvalid // a mount is no link, also when what is mounted is named by one
+			}
+			return p.fsys.ReadLink(p.host(at))
+		})
+	}
+	clean := path.Clean(name)
+	if strings.Contains(name+"/", "/../") {
+		// After a link, ".." is the directory above that which the link leads to.
+		there, err := followLinks(name, p.fsys.ReadLink)
+		if err != nil {
+			return "", err
+		}
+		if at, err := followLinks(clean, p.fsys.ReadLink); err != nil || at != there {
+			return "", &fs.PathError{Op: "read", Path: name, Err: errors.New("the path goes up from a symbolic link")}
+		}
+	}
+	return clean, nil
+}
+
+// host returns where a path without links that the server sees is on the host.
+func (p *bindParser) host(at string) string {
+	for _, m := range p.mounted {
+		if rest, below := strings.CutPrefix(at, m.over); below && (rest == "" || rest[0] == '/') {
+			return m.from + rest
+		}
+	}
+	return path.Join(cmp.Or(p.server.Root, "/"), at)
+}
+
+// bindMount is one of BindServer.Mounted, and where the server sees it.
 type bindMount struct{ from, over string }
 
 // mounts returns the mounts that are still to be made: what is mounted is there and nothing is below the new root yet.
-func (p *bindParser) mounts() []bindMount {
-	if p.mounted == nil {
-		p.mounted = []bindMount{}
-		for _, m := range p.server.Mounted {
-			over, err := inRoot(p.fsys, p.server.Root, m)
-			if err != nil {
-				continue // a path to it is an error too
-			}
-			if _, err := p.fsys.Stat(m); err == nil && emptyOrMissing(p.fsys, over) {
-				p.mounted = append(p.mounted, bindMount{m, over})
-			}
+func (p *bindParser) mounts() (mounted []bindMount) {
+	for _, m := range p.server.Mounted {
+		over, err := followLinks(m, func(at string) (string, error) { return p.fsys.ReadLink(path.Join(p.server.Root, at)) })
+		if err != nil {
+			continue // a path to it is an error too
+		}
+		if _, err := p.fsys.Stat(m); err == nil && emptyOrMissing(p.fsys, path.Join(p.server.Root, over)) {
+			mounted = append(mounted, bindMount{m, over})
 		}
 	}
-	return p.mounted
+	return mounted
 }
 
 // emptyOrMissing reports whether there is nothing at name, or an empty file or directory.
@@ -238,28 +252,28 @@ func emptyOrMissing(fsys FS, name string) bool {
 	return fi.Size == 0
 }
 
-// inRoot returns where name is for a program whose root directory is root: a link there does not lead out of it.
-func inRoot(fsys FS, root, name string) (string, error) {
+// followLinks returns name without links, which readLink reads: one leads to a path from the same root directory, and not out of it.
+func followLinks(name string, readLink func(string) (string, error)) (string, error) {
 	at, rest := "/", strings.Split(strings.Trim(name, "/"), "/")
 	for links := 0; len(rest) > 0; {
 		next := path.Join(at, rest[0]) // ".." of / is /
 		if rest = rest[1:]; next == at {
 			continue
 		}
-		target, err := fsys.ReadLink(path.Join(root, next))
+		target, err := readLink(next)
 		if err != nil {
 			at = next // no link, or nothing there
 			continue
 		}
 		if links++; links > bindMaxDepth {
-			return "", &fs.PathError{Op: "read", Path: path.Join(root, name), Err: errors.New("too many links")}
+			return "", &fs.PathError{Op: "read", Path: name, Err: errors.New("too many links")}
 		}
 		if path.IsAbs(target) {
 			at = "/"
 		}
 		rest = append(strings.Split(strings.Trim(target, "/"), "/"), rest...)
 	}
-	return path.Join(root, at), nil
+	return at, nil
 }
 
 // file parses one file, with its includes spliced in where they appear.
@@ -271,8 +285,11 @@ func (p *bindParser) file(name string, depth int) ([]bindStmt, error) {
 	case depth > bindMaxDepth:
 		p.skipped = append(p.skipped, name+": included too deeply")
 		return nil, nil
-	case p.stack[name]:
-		return nil, nil // an include cycle
+	case p.stack[name]: // BIND goes on until it has too many open files, and does not start
+		if problem := name + ": the file includes itself"; !slices.Contains(p.skipped, problem) {
+			p.skipped = append(p.skipped, problem)
+		}
+		return nil, nil
 	case p.limit(p.reads >= bindMaxFiles || p.bytes > bindMaxBytes || p.looked > bindMaxLooked):
 		return nil, nil
 	}
@@ -320,9 +337,10 @@ func (p *bindParser) splice(stmts []bindStmt, depth int) []bindStmt {
 			s.block = p.splice(s.block, depth)
 		}
 		if s.is("directory") && len(s.words) == 2 {
-			p.dir = path.Join(p.dir, s.words[1])
-			if path.IsAbs(s.words[1]) {
-				p.dir = path.Clean(s.words[1])
+			if dir, err := p.resolve(s.words[1]); err == nil {
+				p.dir = dir
+			} else if !p.full {
+				p.skipped = append(p.skipped, fmt.Sprintf("%s: the directory is not known: %v", s.where, bindReason(err)))
 			}
 		}
 		out = append(out, s)
@@ -361,6 +379,7 @@ func (p *bindParser) include(name, where string, depth int) (out []bindStmt) {
 	for _, f := range files {
 		stmts, err := p.file(f, depth)
 		switch {
+		case p.full:
 		case err != nil && matched: // the name is one of the host
 			p.skipped = append(p.skipped, fmt.Sprintf("%s: %s, which matches the include, cannot be read: %v", where, f, bindReason(err)))
 		case errors.Is(err, fs.ErrNotExist) && HasMeta(name):
@@ -383,8 +402,9 @@ func bindReason(err error) error {
 	return err
 }
 
-// bindClasses are what a pattern can have a "[" in: a character after a backslash, and a class of plain characters and ranges.
-var bindClasses = regexp.MustCompile(`\\.|\[[!^]?([A-Za-z0-9_.](-[A-Za-z0-9])?)+\]`)
+// bindClasses are what a pattern can have a "[" in: a character after a backslash, a class of plain characters and ranges, and one without
+// a "]", which is a character.
+var bindClasses = regexp.MustCompile(`\\.|\[[!^]?([A-Za-z0-9_.](-[A-Za-z0-9])?)+\]|\[[^][\\]*$`)
 
 // glob returns the files that the pattern of an include matches, in the order in which BIND reads them. It is that of glob(3) from the
 // end: BIND opens them all, each on top of the last. It does so in the C locale, where a character is a byte. They have their full path,
@@ -405,8 +425,11 @@ func (p *bindParser) glob(pattern string) ([]string, error) {
 				return nil, errors.New("a pattern that vmsctl does not know")
 			}
 			match = bindBytes(bindClasses.ReplaceAllStringFunc(elem, func(c string) string {
-				if after, ok := strings.CutPrefix(c, "[!"); ok {
-					return "[^" + after
+				switch {
+				case c[0] == '[' && c[len(c)-1] != ']':
+					return `\` + c
+				case strings.HasPrefix(c, "[!"):
+					return "[^" + c[2:]
 				}
 				return c
 			}))
@@ -456,11 +479,11 @@ func bindBytes(s string) string {
 
 // list returns the names in a directory of the server, as readdir(3) does.
 func (p *bindParser) list(dir string) ([]string, error) {
-	at, err := p.locate(dir)
+	at, err := p.resolve(dir)
 	if err != nil {
 		return nil, err
 	}
-	entries, truncated, err := ReadDirN(p.fsys, at, maxGlobMatches)
+	entries, truncated, err := ReadDirN(p.fsys, p.host(at), maxGlobMatches)
 	if err != nil {
 		return nil, err
 	}
@@ -469,12 +492,10 @@ func (p *bindParser) list(dir string) ([]string, error) {
 	for _, e := range entries {
 		names = append(names, e.Name())
 	}
-	if p.server.Root != "" {
-		for _, m := range p.mounts() {
-			if rest, below := strings.CutPrefix(m.over, strings.TrimSuffix(at, "/")+"/"); below {
-				if name, _, _ := strings.Cut(rest, "/"); !slices.Contains(names, name) {
-					names = append(names, name)
-				}
+	for _, m := range p.mounted {
+		if rest, below := strings.CutPrefix(m.over, strings.TrimSuffix(at, "/")+"/"); below {
+			if name, _, _ := strings.Cut(rest, "/"); !slices.Contains(names, name) {
+				names = append(names, name)
 			}
 		}
 	}
