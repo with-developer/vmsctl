@@ -1,43 +1,58 @@
 id: homes.startup-files
-version: 2
+version: 3
 title: Users' startup files belong to them and others cannot change them
 title_ko: 사용자 시작 파일은 본인·root 소유, 다른 사용자 쓰기 금지
 severity: high
 description: >-
   Lists accounts whose shell startup files (.profile, .bashrc, .bash_profile, ...) are owned by
-  someone other than the account or root, are writable by group or others, or are symbolic
-  links to missing files. The files that the .bashrc of a distribution reads count too: .bash_aliases
-  (Debian, Ubuntu), and .bashrc.d with the files in it (RHEL 9 and later).
+  someone other than the account or root, are writable by others, or are symbolic links to missing files. Writable by others
+  means through the bits of others, a group that has another account in it, or an access ACL. A group with no one but the
+  account is fine: with the umask 0002 of many distributions, the files that a user creates are writable by it. Who is in a
+  group comes from /etc/passwd and /etc/group. When a directory service (SSSD, LDAP, NIS) can have added to a shared group, the
+  result is ERROR; a private group, with the name of its account, is taken to have no such members. NFSv4 ACLs (NFS, ZFS)
+  are not looked at. The files that the .bashrc of a distribution reads count too: .bash_aliases (Debian, Ubuntu), and .bashrc.d with the files in it (RHEL 9 and later).
 description_ko: >-
-  셸 시작 파일(.profile, .bashrc, .bash_profile 등)을 그 계정이나 root가 아닌 다른 사람이 소유하고 있거나, 그룹이나 다른 사용자가 쓸 수
-  있거나, 없는 파일을 가리키는 심볼릭 링크인 계정을 나열합니다. 배포판의 기본 .bashrc가 읽는 .bash_aliases(Debian, Ubuntu)와
+  셸 시작 파일(.profile, .bashrc, .bash_profile 등)을 그 계정이나 root가 아닌 다른 사람이 소유하고 있거나, 다른 사용자가 쓸 수 있거나, 없는 파일을 가리키는
+  심볼릭 링크인 계정을 나열합니다. 기타 사용자 권한뿐 아니라 다른 계정이 들어 있는 그룹의 쓰기 권한과 접근 ACL도 확인합니다. 본인만 있는 그룹은 문제로 보지 않습니다.
+  여러 배포판의 기본 umask인 0002에서는 사용자가 만든 파일에 그룹 쓰기 권한이 있기 때문입니다. 그룹 구성원은 /etc/passwd와 /etc/group에서 확인하고, 디렉터리
+  서비스(SSSD, LDAP, NIS)가 공용 그룹에 계정을 추가했을 수 있으면 ERROR입니다. 계정과 이름이 같은 개인 그룹에는 그런 구성원이 없는 것으로 봅니다.
+  NFSv4 ACL(NFS, ZFS)은 확인하지 않습니다. 배포판의 기본 .bashrc가 읽는 .bash_aliases(Debian, Ubuntu)와
   .bashrc.d 디렉터리와 그 안의 파일(RHEL 9 이후)도 함께 확인합니다.
 rationale: A startup file runs whenever its user logs in; whoever can change it runs commands as that user.
 rationale_ko: >-
   시작 파일은 그 사용자가 로그인할 때마다 실행되므로, 이 파일을 바꿀 수 있는 사람은 그 사용자의 권한으로 명령을 실행할 수 있습니다.
-remediation: Run `chown <user>` and `chmod go-w` on each listed file, and remove links to missing files.
+remediation: >-
+  Run `chown <user>` and `chmod go-w` on each listed file, and remove links to missing files. With an ACL (`getfacl <file>`),
+  remove the entries of other users and groups that can write (`setfacl -x u:<other> <file>`).
 remediation_ko: >-
-  나열된 파일마다 `chown 사용자`와 `chmod go-w`를 실행하고, 없는 파일을 가리키는 링크는 지우세요.
+  나열된 파일마다 `chown 사용자`와 `chmod go-w`를 실행하고, 없는 파일을 가리키는 링크는 지우세요. ACL이 있으면(`getfacl 파일`) 쓸 수 있는
+  다른 사용자와 그룹의 항목을 지우세요(`setfacl -x u:다른사용자 파일`).
 violations:
   over: homes.accounts
   as: h
   where: >-
-    h.startup_files.exists(f, f.dangling || (f.uid != 0 && f.uid != h.uid) || f.mode.matches("^..[2367]|^...[2367]"))
+    h.startup_files.exists(f, f.dangling || (f.uid != 0 && f.uid != h.uid) || f.mode.matches("^...[2367]") ||
+    f.writers.exists(w, w.uid != h.uid) || (f.writers_unsure && !homes.groups_known))
   key: h.user
   text: >-
     h.user + ": " + h.startup_files.filter(f, f.dangling || (f.uid != 0 && f.uid != h.uid) ||
-    f.mode.matches("^..[2367]|^...[2367]")).map(f, f.path + " (" +
-    (f.dangling ? "link to a missing file" : f.mode + ", uid " + string(f.uid)) + ")").join(", ")
+    f.mode.matches("^...[2367]") || f.writers.exists(w, w.uid != h.uid)).map(f, f.path + " (" +
+    (f.dangling ? "link to a missing file" : f.mode + ", uid " + string(f.uid) + (f.writers.exists(w, w.uid != h.uid) ?
+    ", writable by " + f.writers.filter(w, w.uid != h.uid).map(w, w.user).join(", ") : "")) + ")").join(", ")
   allow_empty: true
 tests:
   - name: private files
     facts:
       homes: {accounts: [{user: alice, uid: 1000, startup_files: [{path: /home/alice/.bashrc, uid: 1000, mode: "0644"}, {path: /home/alice/.profile, uid: 0, mode: "0644"}]}]}
     want: PASS
-  - name: group writable
+  - name: writable by a group that has another account
     facts:
-      homes: {accounts: [{user: alice, uid: 1000, startup_files: [{path: /home/alice/.bashrc, uid: 1000, mode: "0664"}]}]}
+      homes: {groups_known: true, accounts: [{user: alice, uid: 1000, startup_files: [{path: /home/alice/.bashrc, uid: 1000, mode: "0664", writers: [{user: alice, uid: 1000}, {user: bob, uid: 1001}]}]}]}
     want: FAIL
+  - name: writable by a group that has only the account
+    facts:
+      homes: {groups_known: true, accounts: [{user: alice, uid: 1000, startup_files: [{path: /home/alice/.bash_aliases, uid: 1000, mode: "0664", writers: [{user: alice, uid: 1000}]}]}]}
+    want: PASS
   - name: owned by another user
     facts:
       homes: {accounts: [{user: alice, uid: 1000, startup_files: [{path: /home/alice/.profile, uid: 1001, mode: "0644"}]}]}
