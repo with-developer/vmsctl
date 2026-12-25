@@ -61,6 +61,10 @@ type fileObservation struct {
 	// directory on the way, is a symbolic link whose target (DanglingTarget)
 	// does not exist. Creating the target would create the file.
 	DanglingLink, DanglingTarget string
+	// DanglingDir is the directory, without links in its path, in which the
+	// target of a DanglingLink at Path itself is missing. It is empty unless
+	// root alone can write it and every directory on the way there.
+	DanglingDir string
 	// Err is set when the path could not be observed.
 	Err string
 }
@@ -227,10 +231,67 @@ func observeFile(fsys hostfs.FS, p string) fileObservation {
 			continue
 		}
 		if target, ok := hostfs.DanglingLink(fsys, q); ok {
-			return fileObservation{Path: p, DanglingLink: q, DanglingTarget: target}
+			o := fileObservation{Path: p, DanglingLink: q, DanglingTarget: target}
+			if q == p {
+				o.DanglingDir = rootOnlyDir(fsys, p)
+			}
+			return o
 		}
 	}
 	return fileObservation{Path: p, Err: p + ": changed while being observed"}
+}
+
+// maxLinks is how many links the kernel follows in one path (path_resolution(7)).
+const maxLinks = 40
+
+// rootOnlyDir follows the symbolic link at p to its missing target and returns
+// the directory the target would be in, when nobody but root can create it
+// there or change the way to it: every directory and link on the way belongs
+// to root, and no group or other user can write the directories. It returns ""
+// otherwise, also when that directory does not exist.
+func rootOnlyDir(fsys hostfs.FS, p string) string {
+	if fi, err := fsys.Lstat("/"); err != nil || !rootOnly(fi) {
+		return ""
+	}
+	dir, links := "/", 0
+	for elems := strings.Split(p, "/"); len(elems) > 0; {
+		elem := elems[0]
+		elems = elems[1:]
+		switch elem {
+		case "", ".":
+			continue
+		case "..":
+			dir = path.Dir(dir)
+			continue
+		}
+		next := path.Join(dir, elem)
+		fi, err := fsys.Lstat(next)
+		switch {
+		case hostfs.IsMissing(err) && len(elems) == 0:
+			return dir
+		case err != nil || fi.UID != 0:
+			return ""
+		case rootOnly(fi):
+			dir = next
+			continue
+		case !fi.IsSymlink():
+			return ""
+		}
+		target, err := fsys.ReadLink(next)
+		if links++; err != nil || links > maxLinks {
+			return ""
+		}
+		if path.IsAbs(target) {
+			dir = "/"
+		}
+		elems = append(strings.Split(target, "/"), elems...)
+	}
+	return ""
+}
+
+// rootOnly reports whether fi is a directory that only root can write.
+func rootOnly(fi hostfs.FileInfo) bool {
+	return fi.IsDir() && fi.UID == 0 && fi.Perm()&0o022 == 0
 }
 
 const nullDevice = "/dev/null"
