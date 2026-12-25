@@ -32,6 +32,8 @@ type auditTree struct {
 	files  map[string]auditEntry // by their paths without links
 	// hasPolicy reports whether SELinux may have a policy.
 	hasPolicy func() bool
+	// takesLabels reports whether the kernel is known to take a filter by a label of SELinux.
+	takesLabels func() bool
 }
 
 // auditPlace is where a path leads to.

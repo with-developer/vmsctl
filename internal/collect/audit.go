@@ -176,7 +176,7 @@ func (auditCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts
 	if !all {
 		skipped = append(skipped, fmt.Sprintf("more than %d lines of audit rules", auditMaxLines))
 	}
-	tree := &auditTree{fsys: h.FS, live: h.Live, host: newAuditHost(h.FS), dirs: map[string]auditDir{}, filled: map[string]bool{}, files: map[string]auditEntry{}, hasPolicy: sync.OnceValue(func() bool { return hasSelinuxPolicy(h.FS) })}
+	tree := &auditTree{fsys: h.FS, live: h.Live, host: newAuditHost(h.FS), dirs: map[string]auditDir{}, filled: map[string]bool{}, files: map[string]auditEntry{}, hasPolicy: sync.OnceValue(func() bool { return hasSelinuxPolicy(h.FS) }), takesLabels: sync.OnceValue(func() bool { return takesLabels(ctx, h) })}
 	var st *auditState
 	var made []string // what augenrules may write to audit.rules
 	if load.direct {
@@ -394,6 +394,10 @@ func (t *auditTree) readRules(ctx context.Context, lines []auditLine) *auditStat
 		}
 		if why != "" {
 			skip(l, "the rule is not read: "+why)
+			continue
+		}
+		if !passes && r.byLabel() && !t.takesLabels() {
+			skip(l, "whether auditctl stops here is not known: a kernel with SELinux and no policy refuses a filter by its labels")
 			continue
 		}
 		st.rules++

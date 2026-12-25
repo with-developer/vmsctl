@@ -33,13 +33,20 @@ func TestAuditRuleThatMaySpare(t *testing.T) {
 		{"the clock, set by chrony", "-a never,exit -F arch=b64 -S adjtimex -F auid=unset -F uid=root\n" + both, true, true},
 		{"the clock, 32-bit", "-a never,exit -F arch=b32 -S clock_settime,settimeofday\n" + both, true, true},
 		{"the network", "-a never,exit -F arch=b64 -S connect -S sendto\n" + both, true, true},
-		{"a call that writes files", "-a never,exit -F arch=b64 -S adjtimex -S openat\n" + both, false, false},
-		{"bind, which can make a file", "-a never,exit -F arch=b64 -S bind\n" + both, false, false},
+		{"a call that writes files", "-a never,exit -F arch=b64 -S adjtimex -S openat\n" + both, false, true},
+		{"bind, which can make a file", "-a never,exit -F arch=b64 -S bind\n" + both, false, true},
 		{"a call by its number", "-a never,exit -F arch=b64 -S 159\n" + both, false, false},
 		{"no arch: the number is another call for the other programs", "-a never,exit -S adjtimex\n" + both, false, false},
 		{"arch is another one", "-a never,exit -F arch!=b64 -S adjtimex\n" + both, false, false},
-		{"audit adds the calls of the permissions", "-a never,exit -F arch=b64 -S adjtimex -F perm=wa\n" + both, false, false},
+		{"audit adds the calls of the permissions", "-a never,exit -F arch=b64 -S adjtimex -F perm=wa\n" + both, false, true},
 		{"all calls", "-a never,exit -S all\n" + both, false, false},
+		{"running programs", "-a never,exit -F arch=b64 -S execve\n" + both, false, false},
+		{"running programs, by perm=", "-a never,exit -F dir=/etc/y -F perm=x\n" + both, true, false},
+		{"files of a directory, by perm=", "-a never,exit -F dir=/etc/y -F perm=wa\n" + both, false, true},
+		{"files and programs of a directory", "-a never,exit -F dir=/etc/y -F perm=wax\n" + both, false, false},
+		{"files of a directory, by the call", "-a never,exit -F arch=b64 -S openat -F dir=/etc/y\n" + both, false, true},
+		{"audit adds execve for perm=x", "-a never,exit -F arch=b64 -S openat -F dir=/etc/y -F perm=x\n" + both, true, false},
+		{"munmap, which is execve for 32-bit programs", "-a never,exit -S munmap -F dir=/etc/y\n" + both, false, false},
 
 		{"nobody logged in", "-a never,exit -F auid=unset\n" + both, false, true},
 		{"nobody logged in, as a number", "-a never,exit -F auid=-1\n" + both, false, true},
@@ -71,7 +78,6 @@ func TestAuditRuleThatMaySpare(t *testing.T) {
 		{"a program that can come with the boot", "-i\n-a never,exit -F exe=/run/agent/bin\n" + both, false, false},
 
 		{"a type of SELinux, without it", "-i\n-a never,exit -F subj_type=crond_t\n" + both, true, true},
-		{"a type, and auditctl may stop there", "-a never,exit -F subj_type=crond_t\n" + both, false, false},
 		{"a user of SELinux, which Smack has too", "-i\n-a never,exit -F subj_user=x\n" + both, false, false},
 
 		{"excluded: messages of sudo", "-i\n" + both + "-a always,exclude -F msgtype=USER_CMD -F exe=/usr/bin/bash\n", true, true},
@@ -84,7 +90,7 @@ func TestAuditRuleThatMaySpare(t *testing.T) {
 		{"excluded: a type, which the kernel passes over there", both + "-i\n-a always,exclude -F msgtype=SYSCALL -F subj_type=crond_t\n", false, false},
 
 		{"-i, and a user that is not there", "-i\n-a never,exit -F arch=b64 -S adjtimex -F uid=chrony\n" + both, true, true},
-		{"-i, and a system call that is not there", "-i\n-a never,exit -F arch=b64 -S nosuch\n" + both, false, false},
+		{"-i, and a system call that is not there", "-i\n-a never,exit -F arch=b64 -S nosuch\n" + both, false, true},
 		{"-i, and rules that count for no path", "-i\n-a always,exit -S nosuch\n-a always,exit -S nosuch -F dir=/run/x -F perm=wa\n" + both, true, true},
 
 		// An event can be about a file in the directory and about the one of the rule: a script in /dev/shm with #!/usr/bin/z.
@@ -199,6 +205,53 @@ func TestAuditNeverRuleVerdicts(t *testing.T) {
 		}
 		if counts[engine.StatusError] != 1 || got["/etc/shadow"].Reason != "audit.paths./etc/shadow: not determined (/etc/audit/rules.d/a.rules:2: a never rule before the rule for a path may keep events of it out of the log)" {
 			t.Errorf("%s: %v, %q", profile, counts, got["/etc/shadow"].Reason)
+		}
+	}
+}
+
+// Without -i auditctl stops at a filter by a label when the kernel has SELinux and no policy, so nothing after it is known to be loaded.
+func TestAuditRuleByLabelWithoutPolicy(t *testing.T) {
+	const (
+		chrony  = "-a never,exit -F arch=b64 -S adjtimex -F auid=unset -F uid=root -F subj_type=chronyd_t\n"
+		on, off = "nodev\tselinuxfs\n", "nodev\tsysfs\n"
+	)
+	for _, tc := range []struct {
+		name, rules string
+		config      string // SELINUX of /etc/selinux/config
+		policy      bool
+		filesystems string // of the running kernel, "" under --root
+		known       bool
+	}{
+		{"enforcing", chrony, "enforcing", true, on, true},
+		{"permissive, under --root", chrony, "permissive", true, "", true},
+		{"disabled", chrony, "disabled", true, on, false},
+		{"disabled, under --root", chrony, "disabled", true, "", false},
+		{"disabled, and the kernel has it off", chrony, "disabled", true, off, true},
+		{"disabled, after -i", "-i\n" + chrony, "disabled", true, on, true},
+		{"disabled, after -c", "-c\n" + chrony, "disabled", true, on, false},
+		{"an always rule", "-a always,exit -S all -F obj_type=shadow_t\n", "disabled", true, on, false},
+		{"a rule for messages", "-a never,user -F subj_type=crond_t\n", "disabled", true, on, false},
+		{"a level", "-a always,exit -S all -F obj_lev_low=s0\n", "disabled", true, on, false},
+		{"no label", "-a always,exit -S all -F obj_uid=0\n", "disabled", true, on, true},
+		{"no policy", chrony, "enforcing", false, on, false},
+		{"Ubuntu", chrony, "", false, off, true},
+		{"Ubuntu with SELinux in the kernel", chrony, "", false, on, false},
+		{"Ubuntu under --root", chrony, "", false, "", false},
+		{"no mode", chrony, "", true, on, false},
+	} {
+		m := neverFS(t, tc.rules+neverWatch).AddDir("/sys/module", 0o755, 0, 0)
+		if tc.config != "" {
+			m.AddFile("/etc/selinux/config", "SELINUX="+tc.config+"\nSELINUXTYPE=targeted\n", 0o644, 0, 0)
+		}
+		if tc.policy {
+			m.AddDir("/etc/selinux/targeted/policy", 0o755, 0, 0)
+		}
+		if tc.filesystems != "" {
+			m.AddFile("/proc/filesystems", tc.filesystems, 0o444, 0, 0)
+		}
+		got := auditFacts(t, m, tc.filesystems != "")
+		if got.Complete != tc.known || got.Complete && got.Value.(*Audit).Paths["/etc/x"].Perms != "wa" {
+			t.Errorf("%s: %+v, %+v", tc.name, got, got.Value)
 		}
 	}
 }

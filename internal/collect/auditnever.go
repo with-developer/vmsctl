@@ -1,9 +1,12 @@
 package collect
 
 import (
+	"cmp"
+	"context"
 	"path"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/with-developer/vmsctl/internal/hostfs"
 )
@@ -17,11 +20,11 @@ import (
 // every record of an event, so it is before all of them.
 
 // auditEvents is a set of kinds of events: what programs of an architecture do, for a user who logged in (as the auid filters of the STIG
-// say it) or for others.
+// say it) or for others. The low four bits are for what is done with files, and the high four for running a program.
 type auditEvents uint8
 
 const (
-	auditUsers64 auditEvents = 1 << iota
+	auditUsers64 auditEvents = 0x11 << iota
 	auditOthers64
 	auditUsers32
 	auditOthers32
@@ -30,12 +33,14 @@ const (
 	auditOthers = auditOthers64 | auditOthers32
 	auditB64    = auditUsers64 | auditOthers64
 	auditB32    = auditUsers32 | auditOthers32
+	auditOnFile = auditEvents(0x0f)
+	auditOnRun  = auditEvents(0xf0)
 )
 
 // auditMinUser is the first user ID of the STIG's filter for users who logged in.
 const auditMinUser = 1000
 
-// events are the kinds of events that the arch= and auid filters of a rule leave.
+// events are the kinds of events that the arch=, auid and perm= filters of a rule leave.
 func (r auditRule) events() auditEvents {
 	events, person, set := auditB64|auditB32, false, false
 	for _, f := range r.sent {
@@ -69,6 +74,12 @@ func (r auditRule) events() auditEvents {
 	}
 	if person && set {
 		events &= auditUsers
+	}
+	switch {
+	case r.perms == "x":
+		events &= auditOnRun
+	case r.perms != "" && !strings.Contains(r.perms, "x"):
+		events &= auditOnFile
 	}
 	return events
 }
@@ -105,10 +116,18 @@ func (t *auditTree) hides(r auditRule, passes bool) auditEvents {
 		return auditB64 | auditB32 // Linux 3.10 looks at no other filter of such a rule
 	}
 	// Without arch=, the number of the system call can be another one's for 32-bit programs.
-	if arch && !perm && len(r.calls) > 0 && !slices.ContainsFunc(r.calls, func(call string) bool { return !auditNoFile[call] }) {
-		return 0
+	events := r.events()
+	if arch && !perm && len(r.calls) > 0 {
+		if !slices.ContainsFunc(r.calls, func(call string) bool { return !auditNoFile[call] }) {
+			return 0
+		}
+		if !slices.ContainsFunc(r.calls, func(call string) bool {
+			return call == "all" || call == "execve" || call == "execveat" || isDigit(call[0])
+		}) {
+			events &= auditOnFile
+		}
 	}
-	return r.events()
+	return events
 }
 
 // noProgram reports whether a program is known not to be there, as one of a rule set that was written for other hosts: no process runs it.
@@ -141,6 +160,33 @@ func hasSelinuxPolicy(fsys hostfs.FS) bool {
 		_, err := fsys.Stat(dir + "/" + e.Name() + "/policy")
 		return err == nil || !hostfs.IsMissing(err)
 	})
+}
+
+// byLabel reports whether a rule has a filter by a label of SELinux.
+func (r auditRule) byLabel() bool {
+	return slices.ContainsFunc(r.sent, func(f auditField) bool {
+		return strings.HasPrefix(f.name, "subj_") || strings.HasPrefix(f.name, "obj_") && f.name != "obj_uid" && f.name != "obj_gid"
+	})
+}
+
+// takesLabels reports whether the kernel is known to take the rules with a filter by a label of SELinux when they are loaded. A kernel
+// without SELinux, or with it off, does, and one that has the policy does, but one with SELinux and no policy refuses them: that is how
+// Enterprise Linux 9 runs with SELINUX=disabled (selinux_audit_rule_init says EOPNOTSUPP, any other failure is EINVAL, which is passed over).
+func takesLabels(ctx context.Context, h *hostfs.Host) bool {
+	got, err := macCollector{}.Collect(ctx, h)
+	if err != nil {
+		return false
+	}
+	mac := got.Value.(*MAC)
+	if mac.Kernel.Known && !mac.Kernel.Selinux {
+		return true
+	}
+	mode := mac.Selinux.Settings["mode"].Value
+	if mode != "enforcing" && mode != "permissive" || slices.ContainsFunc(got.Unknown, func(f string) bool { return strings.HasPrefix(f, "selinux") }) {
+		return false
+	}
+	_, err = h.FS.Stat(path.Join("/etc/selinux", cmp.Or(mac.Selinux.Settings["type"].Value, "targeted"), "policy"))
+	return err == nil
 }
 
 // auditSparing are rules that may keep events out, each with the kinds of events that none before it keeps out, and what to say about it.
