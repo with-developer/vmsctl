@@ -39,6 +39,10 @@ type sensitiveReader interface {
 	readBind(name string) ([]byte, error)
 }
 
+// nisName is what a line for NIS starts with: "+", "+user" or "+@netgroup", and the same with "-". A name that has something else, such
+// as the "$" of a hash, does not make a short line one.
+var nisName = regexp.MustCompile(`^[+-]@?[A-Za-z0-9._-]{0,32}$`)
+
 // ReadShadow parses /etc/shadow and returns only non-secret fields. The file
 // is otherwise on the denylist, so no other code can read it.
 func ReadShadow(fsys FS) ([]ShadowEntry, error) {
@@ -60,7 +64,7 @@ func ReadShadow(fsys FS) ([]ShadowEntry, error) {
 			continue
 		}
 		f := strings.Split(line, ":")
-		for len(f) < 8 && strings.ContainsAny(line[:1], "+-") {
+		for len(f) < 8 && nisName.MatchString(f[0]) {
 			f = append(f, "") // a line for NIS can be a "+" only
 		}
 		if len(f) < 8 || f[0] == "" {
