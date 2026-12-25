@@ -2,7 +2,7 @@
 # (ADR 0007). Control titles are vmsctl's own short wording; only the control
 # IDs and importance levels come from the guide.
 id: kisa-2026
-revision: 17
+revision: 18
 standard_controls: 67
 title: KISA CII technical vulnerability assessment guide, 2026 edition — Unix servers
 title_ko: 주요정보통신기반시설 기술적 취약점 분석·평가 상세가이드 (2026) — Unix 서버
@@ -219,7 +219,9 @@ controls:
     title_ko: finger 서비스 미사용
     severity: high
     area: services
-    checks: [services.no-finger]
+    checks: [services.no-finger, services.review-published-ports]
+    params:
+      services.review-published-ports: {services: finger}
   - id: U-35
     title: No anonymous access to shared files
     title_ko: 공유 서비스 익명 접근 제한
@@ -231,7 +233,9 @@ controls:
     title_ko: r 계열 서비스 미사용
     severity: high
     area: services
-    checks: [services.no-r-services]
+    checks: [services.no-r-services, services.review-published-ports]
+    params:
+      services.review-published-ports: {services: rsh rlogin rexec}
   - id: U-37
     title: cron and at are restricted
     title_ko: cron·at 사용 제한
@@ -243,7 +247,9 @@ controls:
     title_ko: DoS 공격에 취약한 서비스 미사용
     severity: high
     area: services
-    checks: [services.no-dos-prone]
+    checks: [services.no-dos-prone, services.review-published-ports]
+    params:
+      services.review-published-ports: {services: echo discard daytime chargen}
   - id: U-39
     title: The NFS server is off unless needed
     title_ko: NFS 서버 미사용
@@ -279,7 +285,9 @@ controls:
     title_ko: tftp·talk 서비스 미사용
     severity: high
     area: services
-    checks: [services.no-tftp-talk]
+    checks: [services.no-tftp-talk, services.review-published-ports]
+    params:
+      services.review-published-ports: {services: tftp talk ntalk}
   - id: U-45
     title: The mail server is up to date
     title_ko: 메일 서버 버전 관리
@@ -327,7 +335,9 @@ controls:
     title_ko: 텔넷 미사용
     severity: medium
     area: services
-    checks: [services.no-telnet]
+    checks: [services.no-telnet, services.review-published-ports]
+    params:
+      services.review-published-ports: {services: telnet}
   - id: U-53
     title: The FTP banner hides the version
     title_ko: FTP 배너 정보 노출 제한
@@ -363,7 +373,9 @@ controls:
     title_ko: SNMP 미사용
     severity: medium
     area: services
-    checks: [services.no-snmp]
+    checks: [services.no-snmp, services.review-published-ports]
+    params:
+      services.review-published-ports: {services: snmpd}
   - id: U-59
     title: SNMP uses version 3
     title_ko: SNMP v3 사용

@@ -1,0 +1,60 @@
+id: services.review-published-ports
+version: 1
+title: Review what a container serves on the port of a legacy service
+title_ko: 오래된 서비스의 포트에 연결된 컨테이너 검토
+severity: medium
+description: >-
+  Applies when Docker or Podman has the port of a service that should be off (telnet 23, rsh 514, SNMP 161, ...) for a container, on an address
+  other than loopback; then shows the port. vmsctl does not look into the container, so it cannot tell telnet or rsh from something else, such as
+  a log server on tcp 514. Not applicable otherwise. Only a scan as root on the running system sees which program has a port. Rootful Podman 6, and a
+  Kubernetes hostPort, hand ports over in the firewall only, which is not seen. The profile sets the parameter `services` to those that its control is about.
+description_ko: >-
+  쓰지 말아야 할 서비스의 포트(telnet 23, rsh 514, SNMP 161 등)를 Docker나 Podman이 루프백이 아닌 주소에서 컨테이너에 연결해 두었을 때 적용되며, 그 포트를 보여 줍니다.
+  vmsctl은 컨테이너 안을 확인하지 않으므로 telnet이나 rsh인지, tcp 514로 로그를 받는 서버처럼 다른 서비스인지 알 수 없습니다. 그 밖에는 해당하지 않습니다.
+  어떤 프로그램이 포트를 사용하는지는 실행 중인 시스템을 root로 스캔할 때만 확인됩니다. root로 실행하는 Podman 6과 Kubernetes의 hostPort는 방화벽 규칙만으로 포트를 연결하므로
+  확인되지 않습니다. 매개변수 `services`는 프로파일이 점검 항목에 맞는 서비스로 정합니다.
+rationale: >-
+  A legacy service is as dangerous in a container as on the host, since clients reach it at the address of the host.
+rationale_ko: >-
+  클라이언트는 호스트의 주소로 접속하므로, 오래된 서비스는 컨테이너 안에 있어도 호스트에서 직접 실행할 때와 똑같이 위험합니다.
+remediation: >-
+  Find the container (`docker ps` or `podman ps` lists the published ports) and what it serves there. If it is the legacy service, stop
+  publishing the port and use SSH, SNMPv3 or another replacement. If it is something else, such as a log server, attest this check or publish another port.
+remediation_ko: >-
+  `docker ps`나 `podman ps`에 나오는 공개 포트로 컨테이너를 찾고, 그 포트로 무엇을 제공하는지 확인하세요. 오래된 서비스라면 포트 공개를 중단하고 SSH나 SNMPv3
+  같은 대안을 쓰세요. 로그 서버처럼 다른 서비스라면 이 점검을 증명(attestation)하거나 다른 포트로 공개하세요.
+params:
+  services: {type: string, default: "telnet rsh rlogin rexec tftp talk ntalk finger snmpd echo discard daytime chargen", description: "The services whose ports are looked at, with spaces or commas between them"}
+applies: >-
+  services.published.exists(p, params.services.matches("(^|[ ,])" + p + "($|[ ,])"))
+manual:
+  guidance: >-
+    Check what the container serves on this port. If it is the legacy service that the port is for (telnet, rsh, ...), stop publishing it.
+  guidance_ko: >-
+    컨테이너가 이 포트로 무엇을 제공하는지 확인하세요. 포트 번호에 해당하는 오래된 서비스(telnet, rsh 등)라면 포트 공개를 중단하세요.
+  show: >-
+    services.started.filter(s, s.kind == "published" && params.services.matches("(^|[ ,])" + s.service + "($|[ ,])")).map(s, s.name + " (" + s.service + "?, " + s.program + ") at " + s.source)
+tests:
+  - name: tcp 514 of a container
+    params: {services: rsh rlogin rexec}
+    facts:
+      services: {started: [{service: rsh, name: tcp port 514 of 0.0.0.0, kind: published, program: /usr/bin/docker-proxy, source: /proc/net/tcp}], published: [rsh]}
+    want: MANUAL
+  - name: a list with commas
+    params: {services: "rsh,rlogin"}
+    facts:
+      services: {started: [{service: rsh, name: tcp port 514 of 0.0.0.0, kind: published, program: /usr/bin/docker-proxy, source: /proc/net/tcp}], published: [rsh]}
+    want: MANUAL
+  - name: the port of another control
+    params: {services: telnet rlogin}
+    facts:
+      services: {started: [{service: rsh, name: tcp port 514 of 0.0.0.0, kind: published, program: /usr/bin/docker-proxy, source: /proc/net/tcp}], published: [rsh]}
+    want: NOT_APPLICABLE
+  - name: no container
+    facts:
+      services: {started: [{service: telnet, name: tcp port 23 of 0.0.0.0, kind: listening, source: /proc/net/tcp}], published: []}
+    want: NOT_APPLICABLE
+  - name: the services could not be read
+    input: unavailable
+    unavailable: [services]
+    want: ERROR

@@ -589,7 +589,10 @@ func scanProfile(t *testing.T, h *hostfs.Host, profile string) map[string]engine
 	}
 	checks := map[string]engine.CheckResult{}
 	for _, c := range res.Checks {
-		checks[c.ID] = c
+		// A check that has other parameters in another control is there twice.
+		if old, ok := checks[c.ID]; !ok || old.Status == engine.StatusNotApplicable {
+			checks[c.ID] = c
+		}
 	}
 	return checks
 }

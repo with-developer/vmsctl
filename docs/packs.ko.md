@@ -1,4 +1,4 @@
-<!-- translated from docs/packs.md @ fa76fca -->
+<!-- translated from docs/packs.md @ 418719af -->
 # 정책 팩: 직접 만드는 점검과 프로파일
 
 정책 팩은 직접 만든 점검과 프로파일을 담은 디렉터리로, vmsctl에 내장된 콘텐츠와 같은 형식을 씁니다. vmsctl을
@@ -91,6 +91,10 @@ controls:
 ```
 
 프로파일을 고칠 때는 `revision`을 올리세요.
+
+기본 제공 점검 중에는 일부 경우를 다른 점검에 맡기고 자신은 해당하지 않게 되는 것이 있습니다. 어느 점검에 맡기는지는 설명에 나오며, 점검 항목에 둘 다
+넣으세요. 예를 들어 `services.no-telnet`, `services.no-r-services` 등 오래된 서비스의 점검은 컨테이너에 연결된 포트를
+`services.review-published-ports`에 맡깁니다.
 
 ## 팩 사용하기
 

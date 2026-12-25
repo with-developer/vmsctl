@@ -7,7 +7,7 @@ check applicable to it passes; checks that cannot decide report `MANUAL` or `ERR
 standard; titles and descriptions are vmsctl's own. Parameters can be made stricter in
 [vmsctl.yaml](configuration.md).
 
-## essentials (revision 9)
+## essentials (revision 10)
 
 vmsctl essentials — a short hardening baseline for Linux servers
 
@@ -26,7 +26,7 @@ vmsctl essentials — a short hardening baseline for Linux servers
 | ES-11 | medium | su and sudo are restricted (su와 sudo가 제한됨) | [`accounts.su-wheel-only`](#accountssu-wheel-only), [`files.sudoers-perms`](#filessudoers-perms) |
 | ES-12 | high | Shells start with safe defaults (셸이 안전한 기본값으로 시작함) | [`env.path-current-dir`](#envpath-current-dir), [`env.umask-login-defs`](#envumask-login-defs) |
 | ES-13 | high | Scheduled jobs are private to root (예약 작업이 root에게만 열려 있음) | [`files.cron-commands`](#filescron-commands), [`files.cron-files`](#filescron-files), [`files.cron-scripts`](#filescron-scripts), [`files.cron-spool`](#filescron-spool), [`files.cron-spool-rhel`](#filescron-spool-rhel), [`files.cron-root-spool`](#filescron-root-spool), [`files.at-spool`](#filesat-spool) |
-| ES-14 | high | No legacy remote services (오래된 원격 서비스를 쓰지 않음) | [`services.no-telnet`](#servicesno-telnet), [`services.no-r-services`](#servicesno-r-services), [`files.rhosts`](#filesrhosts), [`files.rhosts-homes`](#filesrhosts-homes), [`services.no-tftp-talk`](#servicesno-tftp-talk), [`services.no-finger`](#servicesno-finger), [`services.no-nis`](#servicesno-nis) |
+| ES-14 | high | No legacy remote services (오래된 원격 서비스를 쓰지 않음) | [`services.no-telnet`](#servicesno-telnet), [`services.no-r-services`](#servicesno-r-services), [`files.rhosts`](#filesrhosts), [`files.rhosts-homes`](#filesrhosts-homes), [`services.no-tftp-talk`](#servicesno-tftp-talk), [`services.no-finger`](#servicesno-finger), [`services.no-nis`](#servicesno-nis), [`services.review-published-ports`](#servicesreview-published-ports) |
 | ES-15 | high | No stray files with dangerous permissions (위험한 권한의 파일이 방치되어 있지 않음) | [`files.world-writable`](#filesworld-writable), [`files.unowned`](#filesunowned), [`files.setid-outside-system-dirs`](#filessetid-outside-system-dirs), [`files.dev-regular-files`](#filesdev-regular-files) |
 | ES-16 | high | Start-up scripts and units cannot be changed by others (시작 스크립트와 유닛을 다른 사용자가 바꿀 수 없음) | [`files.startup-scripts`](#filesstartup-scripts) |
 | ES-17 | high | Home directories are private (홈 디렉터리가 비공개임) | [`homes.owner-perms`](#homesowner-perms), [`homes.startup-files`](#homesstartup-files) |
@@ -469,7 +469,7 @@ SELinux: /etc/selinux/config sets SELINUX=enforcing (permissive only logs what t
 
 The finger service is not started (finger 서비스 미사용) — severity high, lists what violates it.
 
-Lists the ways the finger service (fingerd, cfingerd) is started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (tcp 79) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. An image or a mounted root cannot show listeners.
+Lists the ways the finger service (fingerd, cfingerd) is started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (tcp 79) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. A port that Docker or Podman has for a container is not counted; when nothing else is found, the check then does not apply, and services.review-published-ports asks for a review. An image or a mounted root cannot show listeners.
 
 **Why.** finger tells anyone on the network who your users are and when they log in.
 
@@ -499,7 +499,7 @@ Lists the ways CUPS (cupsd, cups-browsed) and Avahi (avahi-daemon) are started: 
 
 The r-services are not started (r 계열 서비스 미사용) — severity high, lists what violates it.
 
-Lists the ways rsh, rlogin and rexec (inetd's shell, login and exec services, or their units) are started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (tcp 512, 513, 514) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. rsyslogd and syslog-ng, which receive logs on tcp 514, do not count when they are seen, so run the scan as root on a log server. An image or a mounted root cannot show listeners.
+Lists the ways rsh, rlogin and rexec (inetd's shell, login and exec services, or their units) are started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (tcp 512, 513, 514) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. Log servers that receive syslog on tcp 514 (rsyslogd, syslog-ng, Vector, Fluent Bit, wazuh-remoted, and the packages of Fluentd and Logstash) do not count when they are seen, so run the scan as root on a log server. A port that Docker or Podman has for a container is not counted; when nothing else is found, the check then does not apply, and services.review-published-ports asks for a review. An image or a mounted root cannot show listeners.
 
 **Why.** The r-services send passwords in clear text and trust hosts by address.
 
@@ -509,7 +509,7 @@ Lists the ways rsh, rlogin and rexec (inetd's shell, login and exec services, or
 
 Telnet is not started (텔넷 서비스 미사용) — severity medium, lists what violates it.
 
-Lists the ways the telnet service is started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (tcp 23) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. An image or a mounted root cannot show listeners.
+Lists the ways the telnet service is started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (tcp 23) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. A port that Docker or Podman has for a container is not counted; when nothing else is found, the check then does not apply, and services.review-published-ports asks for a review. An image or a mounted root cannot show listeners.
 
 **Why.** Telnet sends passwords and sessions in clear text.
 
@@ -519,11 +519,25 @@ Lists the ways the telnet service is started: enabled units, units running now, 
 
 tftp and talk are not started (tftp, talk 서비스 미사용) — severity high, lists what violates it.
 
-Lists the ways the tftp, talk and ntalk services are started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (udp 69, 517, 518) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. An image or a mounted root cannot show listeners.
+Lists the ways the tftp, talk and ntalk services are started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (udp 69, 517, 518) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. A port that Docker or Podman has for a container is not counted; when nothing else is found, the check then does not apply, and services.review-published-ports asks for a review. An image or a mounted root cannot show listeners.
 
 **Why.** tftp serves files without authentication; talk is an old, unneeded chat service.
 
 **Fix.** Disable them. Stop a program that is only listening, and remove what starts it (rc.local, a cron job); if it is another service, waive this check.
+
+#### `services.review-published-ports`
+
+Review what a container serves on the port of a legacy service (오래된 서비스의 포트에 연결된 컨테이너 검토) — severity medium, a review (`MANUAL`).
+
+Applies when Docker or Podman has the port of a service that should be off (telnet 23, rsh 514, SNMP 161, ...) for a container, on an address other than loopback; then shows the port. vmsctl does not look into the container, so it cannot tell telnet or rsh from something else, such as a log server on tcp 514. Not applicable otherwise. Only a scan as root on the running system sees which program has a port. Rootful Podman 6, and a Kubernetes hostPort, hand ports over in the firewall only, which is not seen. The profile sets the parameter `services` to those that its control is about.
+
+**Why.** A legacy service is as dangerous in a container as on the host, since clients reach it at the address of the host.
+
+**Fix.** Find the container (`docker ps` or `podman ps` lists the published ports) and what it serves there. If it is the legacy service, stop publishing the port and use SSH, SNMPv3 or another replacement. If it is something else, such as a log server, attest this check or publish another port.
+
+**Parameters.**
+
+- `services` (string, default `telnet rsh rlogin rexec tftp talk ntalk finger snmpd echo discard daytime chargen`): The services whose ports are looked at, with spaces or commas between them
 
 #### `services.time-sync`
 
@@ -832,7 +846,7 @@ Debian and Ubuntu: unattended-upgrades is installed, APT::Periodic::Unattended-U
 
 **Fix.** On Debian or Ubuntu: `apt install unattended-upgrades` and `dpkg-reconfigure -plow unattended-upgrades`, which writes /etc/apt/apt.conf.d/20auto-upgrades with `APT::Periodic::Update-Package-Lists "1";` and `APT::Periodic::Unattended-Upgrade "1";`. On RHEL and its relatives: `dnf install dnf-automatic` and `systemctl enable --now dnf-automatic-install.timer` (or set `apply_updates = yes` in /etc/dnf/automatic.conf and enable dnf-automatic.timer). When a `problem` is shown, fix what it names: `systemctl unmask apt-daily.service apt-daily-upgrade.service` for services that are masked, the origins in /etc/apt/apt.conf.d/50unattended-upgrades (`apt-config dump Unattended-Upgrade` shows what is in effect), or `echo latest > /etc/dnf/vars/releasever` on Amazon Linux 2023.
 
-## kisa-2026 (revision 17)
+## kisa-2026 (revision 18)
 
 KISA CII technical vulnerability assessment guide, 2026 edition — Unix servers
 
@@ -871,17 +885,17 @@ KISA CII technical vulnerability assessment guide, 2026 edition — Unix servers
 | U-31 | medium | Home directories are owned by their accounts (홈 디렉터리 소유자·권한) | [`homes.owner-perms`](#homesowner-perms) |
 | U-32 | medium | Home directories exist (홈 디렉터리 존재) | [`homes.exists`](#homesexists) |
 | U-33 | low | Hidden files are reviewed (숨겨진 파일·디렉터리 점검) | [`files.suspicious-hidden-names`](#filessuspicious-hidden-names), [`files.review-hidden-files`](#filesreview-hidden-files) |
-| U-34 | high | The finger service is off (finger 서비스 미사용) | [`services.no-finger`](#servicesno-finger) |
+| U-34 | high | The finger service is off (finger 서비스 미사용) | [`services.no-finger`](#servicesno-finger), [`services.review-published-ports`](#servicesreview-published-ports) |
 | U-35 | high | No anonymous access to shared files (공유 서비스 익명 접근 제한) | [`services.vsftpd-no-anonymous`](#servicesvsftpd-no-anonymous), [`services.samba-no-guest`](#servicessamba-no-guest), [`services.review-anonymous-sharing`](#servicesreview-anonymous-sharing) |
-| U-36 | high | The r-services are off (r 계열 서비스 미사용) | [`services.no-r-services`](#servicesno-r-services) |
+| U-36 | high | The r-services are off (r 계열 서비스 미사용) | [`services.no-r-services`](#servicesno-r-services), [`services.review-published-ports`](#servicesreview-published-ports) |
 | U-37 | high | cron and at are restricted (cron·at 사용 제한) | [`files.cron-commands`](#filescron-commands), [`files.cron-files`](#filescron-files), [`files.cron-scripts`](#filescron-scripts), [`files.cron-spool`](#filescron-spool), [`files.cron-spool-rhel`](#filescron-spool-rhel), [`files.cron-root-spool`](#filescron-root-spool), [`files.at-spool`](#filesat-spool) |
-| U-38 | high | Traffic-amplifying services are off (DoS 공격에 취약한 서비스 미사용) | [`services.no-dos-prone`](#servicesno-dos-prone) |
+| U-38 | high | Traffic-amplifying services are off (DoS 공격에 취약한 서비스 미사용) | [`services.no-dos-prone`](#servicesno-dos-prone), [`services.review-published-ports`](#servicesreview-published-ports) |
 | U-39 | high | The NFS server is off unless needed (NFS 서버 미사용) | [`services.no-nfs-server`](#servicesno-nfs-server) |
 | U-40 | high | NFS exports are restricted (NFS 접근 통제) | [`services.nfs-exports-restricted`](#servicesnfs-exports-restricted), [`services.review-nfs-other`](#servicesreview-nfs-other) |
 | U-41 | high | The automounter is off (automount 미사용) | [`services.no-automount`](#servicesno-automount) |
 | U-42 | high | Legacy RPC services are off (불필요한 RPC 서비스 미사용) | [`services.no-rpc`](#servicesno-rpc) |
 | U-43 | high | NIS is not used (NIS 미사용) | [`services.no-nis`](#servicesno-nis) |
-| U-44 | high | tftp and talk are off (tftp·talk 서비스 미사용) | [`services.no-tftp-talk`](#servicesno-tftp-talk) |
+| U-44 | high | tftp and talk are off (tftp·talk 서비스 미사용) | [`services.no-tftp-talk`](#servicesno-tftp-talk), [`services.review-published-ports`](#servicesreview-published-ports) |
 | U-45 | high | The mail server is up to date (메일 서버 버전 관리) | [`services.review-mail-server`](#servicesreview-mail-server) |
 | U-46 | high | Only the mail system can run the mail queue (일반 사용자의 메일 서비스 실행 제한) | [`services.review-mail-server`](#servicesreview-mail-server) |
 | U-47 | high | The mail server is not an open relay (메일 릴레이 제한) | [`services.postfix-no-open-relay`](#servicespostfix-no-open-relay), [`services.review-postfix-relay`](#servicesreview-postfix-relay), [`services.review-mail-relay-other`](#servicesreview-mail-relay-other) |
@@ -889,13 +903,13 @@ KISA CII technical vulnerability assessment guide, 2026 edition — Unix servers
 | U-49 | high | The DNS server is up to date (DNS 서버 버전 관리) | [`services.review-dns-server`](#servicesreview-dns-server) |
 | U-50 | high | DNS zone transfers are restricted (DNS 영역 전송 제한) | [`services.bind-restrict-transfer`](#servicesbind-restrict-transfer), [`services.review-dns-other`](#servicesreview-dns-other) |
 | U-51 | medium | DNS dynamic updates are restricted (DNS 동적 업데이트 제한) | [`services.bind-restrict-update`](#servicesbind-restrict-update), [`services.review-dns-other`](#servicesreview-dns-other) |
-| U-52 | medium | Telnet is off (텔넷 미사용) | [`services.no-telnet`](#servicesno-telnet) |
+| U-52 | medium | Telnet is off (텔넷 미사용) | [`services.no-telnet`](#servicesno-telnet), [`services.review-published-ports`](#servicesreview-published-ports) |
 | U-53 | low | The FTP banner hides the version (FTP 배너 정보 노출 제한) | [`services.vsftpd-banner`](#servicesvsftpd-banner), [`services.review-ftp-other`](#servicesreview-ftp-other) |
 | U-54 | medium | FTP is encrypted or off (암호화되지 않은 FTP 미사용) | [`services.vsftpd-tls`](#servicesvsftpd-tls), [`services.review-ftp-other`](#servicesreview-ftp-other) |
 | U-55 | medium | The ftp account cannot log in (ftp 계정 셸 제한) | [`services.ftp-account-shell`](#servicesftp-account-shell) |
 | U-56 | low | FTP access is restricted by address (FTP 접근 제어) | [`services.review-ftp-server`](#servicesreview-ftp-server) |
 | U-57 | medium | root cannot log in to FTP (FTP root 접속 제한) | [`services.vsftpd-no-root`](#servicesvsftpd-no-root), [`services.review-ftp-other`](#servicesreview-ftp-other) |
-| U-58 | medium | SNMP is off unless needed (SNMP 미사용) | [`services.no-snmp`](#servicesno-snmp) |
+| U-58 | medium | SNMP is off unless needed (SNMP 미사용) | [`services.no-snmp`](#servicesno-snmp), [`services.review-published-ports`](#servicesreview-published-ports) |
 | U-59 | high | SNMP uses version 3 (SNMP v3 사용) | [`services.snmp-v3-only`](#servicessnmp-v3-only), [`services.review-snmp-agent`](#servicesreview-snmp-agent) |
 | U-60 | medium | SNMP communities are not guessable (SNMP 커뮤니티 문자열 복잡성) | [`services.snmp-community-strong`](#servicessnmp-community-strong), [`services.review-snmp-agent`](#servicesreview-snmp-agent) |
 | U-61 | high | SNMP access is restricted (SNMP 접근 제어) | [`services.snmp-access-restricted`](#servicessnmp-access-restricted), [`services.review-snmp-agent`](#servicesreview-snmp-agent) |
@@ -1555,7 +1569,7 @@ Lists the ways the automounter (autofs) is started: enabled units, units running
 
 Services that amplify traffic are not started (트래픽을 증폭하는 서비스 미사용) — severity high, lists what violates it.
 
-Lists the ways the echo, discard, daytime and chargen services are started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name. On a running system, a listener on the port (7, 9, 13, 19) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. An image or a mounted root cannot show listeners.
+Lists the ways the echo, discard, daytime and chargen services are started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name. On a running system, a listener on the port (7, 9, 13, 19) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. A port that Docker or Podman has for a container is not counted; when nothing else is found, the check then does not apply, and services.review-published-ports asks for a review. An image or a mounted root cannot show listeners.
 
 **Why.** These test services answer anyone, so attackers can bounce and amplify traffic through them.
 
@@ -1565,7 +1579,7 @@ Lists the ways the echo, discard, daytime and chargen services are started: enab
 
 The finger service is not started (finger 서비스 미사용) — severity high, lists what violates it.
 
-Lists the ways the finger service (fingerd, cfingerd) is started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (tcp 79) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. An image or a mounted root cannot show listeners.
+Lists the ways the finger service (fingerd, cfingerd) is started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (tcp 79) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. A port that Docker or Podman has for a container is not counted; when nothing else is found, the check then does not apply, and services.review-published-ports asks for a review. An image or a mounted root cannot show listeners.
 
 **Why.** finger tells anyone on the network who your users are and when they log in.
 
@@ -1595,7 +1609,7 @@ Lists the ways the NIS server and client daemons (ypserv, ypbind, yppasswdd, ypx
 
 The r-services are not started (r 계열 서비스 미사용) — severity high, lists what violates it.
 
-Lists the ways rsh, rlogin and rexec (inetd's shell, login and exec services, or their units) are started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (tcp 512, 513, 514) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. rsyslogd and syslog-ng, which receive logs on tcp 514, do not count when they are seen, so run the scan as root on a log server. An image or a mounted root cannot show listeners.
+Lists the ways rsh, rlogin and rexec (inetd's shell, login and exec services, or their units) are started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (tcp 512, 513, 514) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. Log servers that receive syslog on tcp 514 (rsyslogd, syslog-ng, Vector, Fluent Bit, wazuh-remoted, and the packages of Fluentd and Logstash) do not count when they are seen, so run the scan as root on a log server. A port that Docker or Podman has for a container is not counted; when nothing else is found, the check then does not apply, and services.review-published-ports asks for a review. An image or a mounted root cannot show listeners.
 
 **Why.** The r-services send passwords in clear text and trust hosts by address.
 
@@ -1615,7 +1629,7 @@ Lists the ways legacy RPC services (rusersd, rwalld, sprayd, rstatd, rexd, the C
 
 SNMP is not started unless needed (필요하지 않으면 SNMP 서비스를 시작하지 않음) — severity medium, lists what violates it.
 
-Lists the ways the SNMP agent (snmpd) is started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (161) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. An image or a mounted root cannot show listeners.
+Lists the ways the SNMP agent (snmpd) is started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (161) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. A port that Docker or Podman has for a container is not counted; when nothing else is found, the check then does not apply, and services.review-published-ports asks for a review. An image or a mounted root cannot show listeners.
 
 **Why.** An SNMP agent exposes system details and, misconfigured, lets others change settings.
 
@@ -1625,7 +1639,7 @@ Lists the ways the SNMP agent (snmpd) is started: enabled units, units running n
 
 Telnet is not started (텔넷 서비스 미사용) — severity medium, lists what violates it.
 
-Lists the ways the telnet service is started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (tcp 23) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. An image or a mounted root cannot show listeners.
+Lists the ways the telnet service is started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (tcp 23) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. A port that Docker or Podman has for a container is not counted; when nothing else is found, the check then does not apply, and services.review-published-ports asks for a review. An image or a mounted root cannot show listeners.
 
 **Why.** Telnet sends passwords and sessions in clear text.
 
@@ -1635,7 +1649,7 @@ Lists the ways the telnet service is started: enabled units, units running now, 
 
 tftp and talk are not started (tftp, talk 서비스 미사용) — severity high, lists what violates it.
 
-Lists the ways the tftp, talk and ntalk services are started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (udp 69, 517, 518) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. An image or a mounted root cannot show listeners.
+Lists the ways the tftp, talk and ntalk services are started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (udp 69, 517, 518) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. A port that Docker or Podman has for a container is not counted; when nothing else is found, the check then does not apply, and services.review-published-ports asks for a review. An image or a mounted root cannot show listeners.
 
 **Why.** tftp serves files without authentication; talk is an old, unneeded chat service.
 
@@ -1760,6 +1774,20 @@ Applies when Postfix is started and mynetworks or relay_domains has a table that
 **Why.** A table that matches every address or every domain, or lets every client in, makes the server an open relay, which sends spam for anyone.
 
 **Fix.** Check that the tables have only your own networks (`mynetworks`) and the domains you relay mail for (`relay_domains`). `postmap -q example.net mysql:/etc/postfix/relay_domains.cf` shows what a table answers for a domain that is not yours: it must answer nothing. A table in the restriction lists must not answer `OK`, or another result that permits, for clients or senders that are not yours; put `reject_unauth_destination` before it.
+
+#### `services.review-published-ports`
+
+Review what a container serves on the port of a legacy service (오래된 서비스의 포트에 연결된 컨테이너 검토) — severity medium, a review (`MANUAL`).
+
+Applies when Docker or Podman has the port of a service that should be off (telnet 23, rsh 514, SNMP 161, ...) for a container, on an address other than loopback; then shows the port. vmsctl does not look into the container, so it cannot tell telnet or rsh from something else, such as a log server on tcp 514. Not applicable otherwise. Only a scan as root on the running system sees which program has a port. Rootful Podman 6, and a Kubernetes hostPort, hand ports over in the firewall only, which is not seen. The profile sets the parameter `services` to those that its control is about.
+
+**Why.** A legacy service is as dangerous in a container as on the host, since clients reach it at the address of the host.
+
+**Fix.** Find the container (`docker ps` or `podman ps` lists the published ports) and what it serves there. If it is the legacy service, stop publishing the port and use SSH, SNMPv3 or another replacement. If it is something else, such as a log server, attest this check or publish another port.
+
+**Parameters.**
+
+- `services` (string, default `telnet rsh rlogin rexec tftp talk ntalk finger snmpd echo discard daytime chargen`): The services whose ports are looked at, with spaces or commas between them
 
 #### `services.review-remote-root-login`
 
