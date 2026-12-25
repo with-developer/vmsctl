@@ -346,6 +346,18 @@ func TestPAMContinuedBeforeBlank(t *testing.T) {
 	}
 }
 
+// A comment ends a rule, also after a backslash.
+func TestPAMBackslashBeforeComment(t *testing.T) {
+	const login = "auth required pam_x.so a \\ # note\nauth required pam_y.so \\\n b \\ # note\nauth required pam_z.so # note \\\nauth required pam_deny.so\n"
+	var got []string
+	for _, rule := range pamFacts(t, hostfs.NewMemFS().AddFile("/etc/pam.d/login", login, 0o644, 0, 0)).Stacks["login"] {
+		got = append(got, strings.Join(append([]string{rule.Module}, rule.Args...), " ")+" "+rule.Source)
+	}
+	if want := []string{`pam_x.so a \ /etc/pam.d/login:1`, `pam_y.so b \ /etc/pam.d/login:2`, "pam_z.so /etc/pam.d/login:4", "pam_deny.so /etc/pam.d/login:5"}; !slices.Equal(got, want) {
+		t.Errorf("%q, want %q", got, want)
+	}
+}
+
 // The umask of the sessions is not known when it may be such a line that sets it, and only then.
 func TestPAMContinuedUmask(t *testing.T) {
 	for login, known := range map[string]bool{

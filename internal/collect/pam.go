@@ -417,13 +417,12 @@ func (r *pamReader) read(file, onlyType, scope string, depth int) ([]PAMRule, er
 	sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
 	sc.Split(scanLF)
 	for line := 1; sc.Scan(); line++ {
-		// libpam drops a comment before joining continued lines, so a
-		// comment ending in a backslash does not swallow the next line.
-		text := strings.Trim(stripComment(sc.Text()), pamSpace)
+		text, continues := pamLineText(sc.Text())
 		start, odd := line, false
-		for strings.HasSuffix(text, `\`) && sc.Scan() {
+		for continues && sc.Scan() {
 			line++
-			next := strings.Trim(stripComment(sc.Text()), pamSpace)
+			var next string
+			next, continues = pamLineText(sc.Text())
 			odd = next == ""
 			text = strings.TrimSuffix(text, `\`) + " " + next
 		}
@@ -503,6 +502,15 @@ func stripComment(line string) string {
 		return line[:i]
 	}
 	return line
+}
+
+// pamLineText returns what a line has besides a comment, and whether it goes on
+// in the next one. A comment ends the rule, whether the backslash is in it or
+// before it.
+func pamLineText(line string) (text string, continues bool) {
+	text, _, comment := strings.Cut(line, "#")
+	text = strings.Trim(text, pamSpace)
+	return text, !comment && strings.HasSuffix(text, `\`)
 }
 
 func (r *pamReader) include(name, onlyType, scope string, depth int) []PAMRule {
@@ -697,30 +705,29 @@ func (r *pamReader) history(rules []PAMRule) PasswordPolicy {
 }
 
 // rejecting finds the first rule matching is whose rejection fails the
-// passwd stack when every other module succeeds; the others are listed in
-// p.Ignored.
+// passwd stack when every other module succeeds, and keeps the password that it
+// rejected from being stored; the others are listed in p.Ignored.
 func rejecting(rules []PAMRule, is func(PAMRule) bool, p *PasswordPolicy) (PAMRule, bool) {
+	steps := passwordSteps(rules)
 	for i, rule := range rules {
 		if !is(rule) {
 			continue
 		}
-		ok, ran := evaluate(rules, "password", func(i int) string {
-			switch other := rules[i]; {
-			case other.Source == rule.Source && other.Module == rule.Module:
-				return "authtok_err"
-			case other.Module == "pam_deny.so":
-				return "auth_err"
-			}
-			return "success"
-		})
-		writer, writes := writesAnyway(rules, ran, i)
+		// A module that wants the password of the one before it may fail when
+		// there is none left, or be happy with that: what follows depends on it.
+		change := changePassword(rules, steps, i, "success")
+		if other := changePassword(rules, steps, i, "authtok_err"); change.stored == "" {
+			change.stored = other.stored
+			change.ok = change.ok || other.ok
+		}
+		ignored := func(why string) { p.Ignored = append(p.Ignored, rule.Module+" at "+rule.Source+": "+why) }
 		switch {
-		case !ran[i]:
-			p.Ignored = append(p.Ignored, rule.Module+" at "+rule.Source+": not reached when the modules before it succeed")
-		case ok:
-			p.Ignored = append(p.Ignored, rule.Module+" at "+rule.Source+": its rejection does not fail the stack (control "+rule.Control+")")
-		case writes:
-			p.Ignored = append(p.Ignored, rule.Module+" at "+rule.Source+": its rejection does not stop "+writer.Module+" at "+writer.Source+" from storing the password")
+		case !change.reached:
+			ignored("not reached when the modules before it succeed")
+		case change.ok:
+			ignored("its rejection does not fail the stack (control " + rule.Control + ")")
+		case change.stored != "":
+			ignored("its rejection does not stop " + change.stored)
 		default:
 			return rule, true
 		}
@@ -728,22 +735,92 @@ func rejecting(rules []PAMRule, is func(PAMRule) bool, p *PasswordPolicy) (PAMRu
 	return PAMRule{}, false
 }
 
-// writesAnyway returns a module that stores the new password although the
-// rule at i rejected it, which only fails the call afterwards: one that ran
-// before it, or one after it that asks for the password again. A rejecting
-// pam_pwquality, pam_cracklib or pam_pwhistory clears the password it was
-// given, so a module with use_authtok after it has nothing to store.
-func writesAnyway(rules []PAMRule, ran map[int]bool, i int) (PAMRule, bool) {
-	for j, w := range rules {
-		if j == i || !ran[j] || w.Type != "password" || !slices.Contains(passwordModules, w.Module) {
-			continue
+// passwordStep is what a rule does when a password is changed.
+type passwordStep struct {
+	check         int  // the same for rules that reject the same passwords
+	stores, takes bool // the new password: stores it; takes only one that is there (takesPassword)
+	asks          bool // for a new password, when there is none
+}
+
+func passwordSteps(rules []PAMRule) []passwordStep {
+	checks := map[string]int{}
+	steps := make([]passwordStep, len(rules))
+	for i, rule := range rules {
+		check := rule.Type + "\x00" + rule.Module
+		for _, a := range rule.Args {
+			if name, _, _ := strings.Cut(a, "="); !slices.Contains(promptOptions, strings.ToLower(name)) {
+				check += "\x00" + a
+			}
 		}
-		if j < i || !hasUseAuthtok(w) {
-			return w, true
+		if _, ok := checks[check]; !ok {
+			checks[check] = len(checks)
+		}
+		s := passwordStep{check: checks[check], stores: slices.Contains(passwordModules, rule.Module), takes: takesPassword(rule)}
+		s.asks = !s.takes && (s.stores || slices.Contains(askingModules, rule.Module))
+		steps[i] = s
+	}
+	return steps
+}
+
+// promptOptions are the options of askingModules that do not matter for which
+// passwords they reject.
+var promptOptions = []string{"use_authtok", "use_first_pass", "try_first_pass", "retry", "type", "authtok_type", "debug"}
+
+// passwordChange is what the passwd stack makes of a password that one of its
+// rules rejects.
+type passwordChange struct {
+	reached bool   // the rule ran
+	ok      bool   // the stack succeeds all the same
+	stored  string // the module that stores the password, and why; "" for none
+}
+
+// changePassword evaluates the passwd stack for a user who gives, whenever a
+// module asks, the password that the rule at i rejects and the others accept,
+// but for one that checks the same. That rule is pam_pwquality, pam_cracklib,
+// pam_pwhistory or pam_unix, which clears a password that it rejects. A later
+// module then asks for one again, unless it has use_authtok; without is what the
+// module gives that has. What is stored stays so, although the rejection fails
+// the call afterwards.
+func changePassword(rules []PAMRule, steps []passwordStep, i int, without string) (c passwordChange) {
+	rejected := false // and no module asked for a password since
+	asked := -1
+	c.ok, _ = evaluate(rules, "password", func(j int) string {
+		c.reached = c.reached || j == i
+		step := steps[j]
+		switch {
+		case step.check == steps[i].check:
+			rejected = true
+			return "authtok_err"
+		case rules[j].Module == "pam_deny.so":
+			return "auth_err"
+		case rejected && step.takes:
+			return without
+		case rejected && step.asks:
+			rejected, asked = false, j
+		}
+		if step.stores && c.stored == "" {
+			c.stored = rules[j].Module + " at " + rules[j].Source + " from storing the password"
+			if asked >= 0 && asked != j {
+				c.stored += " that " + rules[asked].Module + " at " + rules[asked].Source + " asks for again (" + asksWhy(rules[asked]) + ")"
+			}
+		}
+		return "success"
+	})
+	return c
+}
+
+// asksWhy says why a module asks for a password again.
+func asksWhy(rule PAMRule) string {
+	for _, a := range rule.Args {
+		if strings.HasPrefix(strings.ToLower(a), "use_authtok") {
+			return "it does not know its option as use_authtok, which has to be in lower case, without a carriage return or other letters after it"
 		}
 	}
-	return PAMRule{}, false
+	return "it has no use_authtok"
 }
+
+// askingModules are those that ask for a new password and do not store it.
+var askingModules = []string{"pam_pwquality.so", "pam_cracklib.so", "pam_pwhistory.so", "pam_passwdqc.so"}
 
 // hashState says what is known of the hash of new passwords.
 type hashState int
@@ -1144,13 +1221,25 @@ func (r *pamReader) glob(pattern string) []string {
 	return matches
 }
 
-// hasUseAuthtok reports whether a module takes the password that the one before
-// it asked for. In pam_unix, pam_get_authtok of libpam looks for the word, with
-// a value or not. The versions that do not ask it (Linux-PAM 1.1) take an
-// argument that only starts with the word, which does not count here.
-func hasUseAuthtok(rule PAMRule) bool {
+// takesPassword reports whether a module that stores or checks the new password
+// fails when no module before it has asked for one, instead of asking for it.
+// pam_unix and askingModules (but pam_passwdqc, which knows both words itself)
+// leave that to pam_get_authtok of libpam, which looks for the word, with a
+// value or not. The pam_unix that does not (Linux-PAM 1.1) takes an argument
+// that only starts with the word, which does not count here, and neither does
+// its use_first_pass.
+func takesPassword(rule PAMRule) bool {
+	words := []string{"use_authtok"}
+	asks := slices.Contains(askingModules, rule.Module)
+	switch {
+	case asks:
+		words = append(words, "use_first_pass")
+	case !slices.Contains(passwordModules, rule.Module):
+		return false
+	}
 	return slices.ContainsFunc(rule.Args, func(a string) bool {
-		return a == "use_authtok" || rule.Module == "pam_unix.so" && strings.HasPrefix(a, "use_authtok=")
+		name, _, hasValue := strings.Cut(a, "=")
+		return slices.Contains(words, name) && (!hasValue || asks || rule.Module == "pam_unix.so")
 	})
 }
 

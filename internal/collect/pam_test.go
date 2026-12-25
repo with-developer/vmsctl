@@ -520,6 +520,61 @@ func TestPAMRejectionBeforeStore(t *testing.T) {
 	}
 }
 
+// What a module refused is stored when a later one asks for a password again: the refusal only fails the call.
+func TestPAMAsksAgain(t *testing.T) {
+	const (
+		debian  = "password [success=1 default=ignore] pam_unix.so obscure use_authtok try_first_pass yescrypt\npassword requisite pam_deny.so\npassword required pam_permit.so\n"
+		winbind = "password [success=2 default=ignore] pam_unix.so obscure use_authtok try_first_pass yescrypt\npassword [success=1 default=ignore] pam_winbind.so %\npassword requisite pam_deny.so\npassword required pam_permit.so\n"
+		redhat  = "password sufficient pam_unix.so sha512 shadow use_authtok\npassword [success=1 default=ignore] pam_localuser.so\npassword sufficient pam_sss.so use_authtok\npassword required pam_deny.so\n"
+	)
+	const q, h = "pam_pwquality.so", "pam_pwhistory.so"
+	for name, tc := range map[string]struct{ stack, quality, history string }{
+		"history asks after required quality":       {"password required pam_pwquality.so\npassword required pam_pwhistory.so remember=5 enforce_for_root\npassword required pam_unix.so use_authtok\n", "", h},
+		"the same with the stack of Debian":         {"password required pam_pwquality.so\npassword requisite pam_pwhistory.so remember=5\n" + debian, "", h},
+		"quality asks after required history":       {"password required pam_pwhistory.so remember=5 enforce_for_root\npassword requisite pam_pwquality.so retry=3\n" + debian, q, ""},
+		"cracklib asks after required history":      {"password required pam_pwhistory.so remember=5\npassword requisite pam_cracklib.so retry=3\n" + debian, "pam_cracklib.so", ""},
+		"a CR behind use_authtok":                   {"password required pam_pwquality.so\npassword required pam_pwhistory.so remember=5 use_authtok\r\npassword required pam_unix.so use_authtok\n", "", h},
+		"USE_AUTHTOK, which only pam_pwhistory has": {"password required pam_pwquality.so\npassword required pam_pwhistory.so remember=5 USE_AUTHTOK\npassword required pam_unix.so use_authtok\n", "", h},
+		"two quality modules, the last one decides": {"password required pam_cracklib.so\npassword required pam_pwquality.so\npassword required pam_unix.so use_authtok\n", q, ""},
+		"the same check again":                      {"password required pam_pwquality.so minlen=12\npassword optional pam_pwquality.so retry=2 minlen=12 try_first_pass\npassword required pam_unix.so use_authtok\n", q, ""},
+		"a weaker one again":                        {"password required pam_pwquality.so minlen=12\npassword optional pam_pwquality.so minlen=6\npassword required pam_unix.so use_authtok\n", "", ""},
+		"the same check with another prompt":        {"password required pam_pwquality.so\npassword optional pam_pwquality.so authtok_type=X use_authtok=1 debug\npassword required pam_unix.so\n", "", ""},
+		"the same check, and use_authtok":           {"password required pam_pwquality.so\npassword optional pam_pwquality.so authtok_type=X debug\npassword required pam_unix.so use_authtok\n", q, ""},
+		"pam_passwdqc asks":                         {"password required pam_pwquality.so\npassword required pam_passwdqc.so\npassword required pam_unix.so use_authtok\n", "", ""},
+		"pam_passwdqc with use_authtok":             {"password required pam_pwquality.so\npassword required pam_passwdqc.so use_authtok\npassword required pam_unix.so use_authtok\n", q, ""},
+		"nothing stores what was asked for":         {"password required pam_pwquality.so\npassword required pam_unix.so use_authtok\npassword required pam_pwhistory.so remember=5\n", q, ""},
+		"another store after pam_unix failed":       {"password required pam_pwquality.so\n" + strings.Replace(winbind, "%", "try_authtok try_first_pass", 1), "", ""},
+
+		"use_authtok":    {"password required pam_pwquality.so\npassword required pam_pwhistory.so remember=5 use_authtok\npassword required pam_unix.so use_authtok\n", q, h},
+		"use_first_pass": {"password required pam_pwquality.so\npassword required pam_pwhistory.so remember=5 use_first_pass\npassword required pam_unix.so use_authtok\n", q, h},
+		"use_authtok=1":  {"password required pam_pwquality.so\npassword required pam_pwhistory.so remember=5 use_authtok=1\npassword required pam_unix.so use_authtok\n", q, h},
+		"requisite":      {"password requisite pam_pwquality.so\npassword required pam_pwhistory.so remember=5\n" + debian, q, h},
+		"quality after history, with use_authtok": {"password required pam_pwhistory.so remember=5\npassword requisite pam_pwquality.so use_authtok\n" + debian, q, h},
+		"pam-auth-update with winbind":            {"password requisite pam_pwquality.so retry=3\n" + strings.Replace(winbind, "%", "try_authtok try_first_pass", 1), q, ""},
+		"required, and winbind with use_authtok":  {"password required pam_pwquality.so\n" + strings.Replace(winbind, "%", "use_authtok", 1), q, ""},
+		"authselect with-pwhistory":               {"password requisite pam_pwquality.so local_users_only\npassword requisite pam_pwhistory.so use_authtok\n" + redhat, q, h},
+		"the STIG of RHEL 7":                      {"password required pam_pwquality.so retry=3\npassword requisite pam_pwhistory.so use_authtok remember=5 retry=3\n" + redhat, q, h},
+		"the STIG of RHEL 8":                      {"password requisite pam_pwquality.so\npassword required pam_pwhistory.so use_authtok remember=5 retry=3\n" + redhat, q, h},
+		"SLES":                                    {"password requisite pam_cracklib.so\npassword required pam_pwhistory.so remember=5 use_authtok\npassword optional pam_gnome_keyring.so use_authtok\npassword required pam_unix.so use_authtok nullok shadow try_first_pass\n", "pam_cracklib.so", h},
+	} {
+		m := pwqualityHost(t, modernPwquality).AddFile("/etc/pam.d/passwd", tc.stack, 0o644, 0, 0).AddFile("/usr/lib64/security/pam_pwhistory.so", "", 0o755, 0, 0)
+		p := pamFacts(t, m)
+		if p.PasswordQuality.Module != tc.quality || p.PasswordHistory.Module != tc.history {
+			t.Errorf("%s: quality %q (%q), history %q (%q); want %q, %q", name, p.PasswordQuality.Module, p.PasswordQuality.Ignored,
+				p.PasswordHistory.Module, p.PasswordHistory.Ignored, tc.quality, tc.history)
+		}
+	}
+	for option, why := range map[string]string{
+		"": "it has no use_authtok", " use_authtok\r": "it does not know its option as use_authtok, which has to be in lower case, without a carriage return or other letters after it",
+	} {
+		m := pwqualityHost(t, modernPwquality).AddFile("/etc/pam.d/passwd", "password required pam_pwquality.so\npassword required pam_pwhistory.so"+option+"\npassword required pam_unix.so use_authtok\n", 0o644, 0, 0)
+		want := "pam_pwquality.so at /etc/pam.d/passwd:1: its rejection does not stop pam_unix.so at /etc/pam.d/passwd:3 from storing the password that pam_pwhistory.so at /etc/pam.d/passwd:2 asks for again (" + why + ")"
+		if got := pamFacts(t, m).PasswordQuality.Ignored; !slices.Equal(got, []string{want}) {
+			t.Errorf("%q: %q, want %q", option, got, want)
+		}
+	}
+}
+
 func TestPAMPasswordHash(t *testing.T) {
 	deb := pamFacts(t, fixtureFS(t, "debian-12")).Effective["password_hash"]
 	if deb.Value != "yescrypt" || !strings.HasPrefix(deb.Source, "/etc/pam.d/common-password:") {

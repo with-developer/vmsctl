@@ -139,7 +139,7 @@ Checks that the passwd service's PAM stack enforces password quality (pam_pwqual
 
 **Why.** Short passwords fall quickly to guessing and offline cracking.
 
-**Fix.** Enable pam_pwquality in the password stack (authselect, pam-auth-update), set `minlen` in /etc/security/pwquality.conf to the required length (8 or more by default; a stricter profile or configuration asks for more, such as 15), and do not set enforcing = 0 or positive credits.
+**Fix.** Enable pam_pwquality in the password stack (authselect, pam-auth-update), set `minlen` in /etc/security/pwquality.conf to the required length (8 or more by default; a stricter profile or configuration asks for more, such as 15), and do not set enforcing = 0 or positive credits. Give `use_authtok` to every password line after the first that asks for the password: one without it asks again, and what the first refused is stored.
 
 **Parameters.**
 
@@ -941,7 +941,7 @@ Checks that password quality, not in warning-only mode, requires at least one di
 
 **Why.** Passwords drawn from one character class are far easier to guess.
 
-**Fix.** Set `dcredit = -1`, `ocredit = -1`, `ucredit = -1` and `lcredit = -1` (or `minclass = 4`, or `minclass = 3` with `dcredit = -1` and `ocredit = -1`) in /etc/security/pwquality.conf.
+**Fix.** Set `dcredit = -1`, `ocredit = -1`, `ucredit = -1` and `lcredit = -1` (or `minclass = 4`, or `minclass = 3` with `dcredit = -1` and `ocredit = -1`) in /etc/security/pwquality.conf. Give `use_authtok` to every password line after the first that asks for the password: one without it asks again, and what the first refused is stored.
 
 #### `accounts.password-hash-method`
 
@@ -971,7 +971,7 @@ Checks that the passwd service rejects any of the last `remember` passwords, als
 
 **Why.** Reusing old passwords brings back credentials that may already be known.
 
-**Fix.** Enable pam_pwhistory before pam_unix in the password stack and set `remember = 4` (or more) and `enforce_for_root` in /etc/security/pwhistory.conf or on the module line.
+**Fix.** Enable pam_pwhistory before pam_unix in the password stack and set `remember = 4` (or more) and `enforce_for_root` in /etc/security/pwhistory.conf or on the module line. Give `use_authtok` to every password line after the first that asks for the password: one without it asks again, and what the first refused is stored.
 
 **Parameters.**
 
@@ -1027,7 +1027,7 @@ Checks that the passwd service's PAM stack enforces password quality (pam_pwqual
 
 **Why.** Short passwords fall quickly to guessing and offline cracking.
 
-**Fix.** Enable pam_pwquality in the password stack (authselect, pam-auth-update), set `minlen` in /etc/security/pwquality.conf to the required length (8 or more by default; a stricter profile or configuration asks for more, such as 15), and do not set enforcing = 0 or positive credits.
+**Fix.** Enable pam_pwquality in the password stack (authselect, pam-auth-update), set `minlen` in /etc/security/pwquality.conf to the required length (8 or more by default; a stricter profile or configuration asks for more, such as 15), and do not set enforcing = 0 or positive credits. Give `use_authtok` to every password line after the first that asks for the password: one without it asks again, and what the first refused is stored.
 
 **Parameters.**
 
@@ -1041,7 +1041,7 @@ Checks that the password-quality module, not in warning-only mode, has enforce_f
 
 **Why.** Without enforce_for_root, quality rules only warn when root changes a password.
 
-**Fix.** Add `enforce_for_root` to /etc/security/pwquality.conf. On CentOS/RHEL 7 (libpwquality 1.2) that file has no such setting: add it as an argument of the pam_pwquality line in /etc/pam.d/system-auth and password-auth instead.
+**Fix.** Add `enforce_for_root` to /etc/security/pwquality.conf. On CentOS/RHEL 7 (libpwquality 1.2) that file has no such setting: add it as an argument of the pam_pwquality line in /etc/pam.d/system-auth and password-auth instead. Give `use_authtok` to every password line after the first that asks for the password: one without it asks again, and what the first refused is stored.
 
 #### `accounts.review-admin-groups`
 
@@ -2073,7 +2073,7 @@ Checks that the passwd service's PAM stack enforces password quality (pam_pwqual
 
 **Why.** Short passwords fall quickly to guessing and offline cracking.
 
-**Fix.** Enable pam_pwquality in the password stack (authselect, pam-auth-update), set `minlen` in /etc/security/pwquality.conf to the required length (8 or more by default; a stricter profile or configuration asks for more, such as 15), and do not set enforcing = 0 or positive credits.
+**Fix.** Enable pam_pwquality in the password stack (authselect, pam-auth-update), set `minlen` in /etc/security/pwquality.conf to the required length (8 or more by default; a stricter profile or configuration asks for more, such as 15), and do not set enforcing = 0 or positive credits. Give `use_authtok` to every password line after the first that asks for the password: one without it asks again, and what the first refused is stored.
 
 **Parameters.**
 
@@ -2087,7 +2087,7 @@ Checks that pam_pwquality checks new passwords in the passwd service's PAM stack
 
 **Why.** A control that asks for a particular password rule, such as a character class or a number of changed characters, is met only when libpwquality enforces that rule.
 
-**Fix.** Set the setting to a value within the range in /etc/security/pwquality.conf (for example `ucredit = -1` or `difok = 8`), keep pam_pwquality in the password stack (pam-auth-update, authselect), and do not set `enforcing = 0`.
+**Fix.** Set the setting to a value within the range in /etc/security/pwquality.conf (for example `ucredit = -1` or `difok = 8`), keep pam_pwquality in the password stack (pam-auth-update, authselect), and do not set `enforcing = 0`. Give `use_authtok` to every password line after the first that asks for the password: one without it asks again, and what the first refused is stored.
 
 **Parameters.**
 
