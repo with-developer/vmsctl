@@ -40,7 +40,8 @@ type Home struct {
 	// each UID; more than 10 end with "others". The account itself can be one of them. Everyone that the bits of others
 	// let is in Mode.
 	Writers []Writer `json:"writers"`
-	// WritersUnsure is true when a directory (SSSD, LDAP, NIS) can have put others in that group, or it cannot be read.
+	// WritersUnsure is true when a directory (SSSD, LDAP, NIS) can have put others in that group, when the group has a password, or
+	// when /etc/passwd, /etc/group or /etc/gshadow cannot be read.
 	WritersUnsure bool `json:"writers_unsure"`
 	// StartupFiles are the shell startup files present in the directory, those
 	// that the stock ones read in turn (.bash_aliases on Debian and Ubuntu,

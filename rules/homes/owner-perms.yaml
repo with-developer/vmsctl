@@ -6,12 +6,12 @@ severity: medium
 description: >-
   Lists accounts with a login shell whose home directory is owned by another account or is writable by others, through the
   bits of others, a group that has another account in it, or an access ACL. A group with no one but the account is fine. Who
-  is in a group comes from /etc/passwd and /etc/group. When a directory service (SSSD, LDAP, NIS) can have added to a shared
-  group, the result is ERROR; a private group, with the name of its account, is taken to have no such members. NFSv4 ACLs (NFS, ZFS) are not looked at.
+  is in a group comes from /etc/passwd, /etc/group and /etc/gshadow (members and administrators). When a group has a password, or a
+  directory service (SSSD, LDAP, NIS) can have added to a shared group, the result is ERROR; a private group, with the name of its account, is taken to have no such members. NFSv4 ACLs (NFS, ZFS) are not looked at.
 description_ko: >-
   로그인 셸이 있는 계정 중에서 홈 디렉터리를 다른 계정이 소유하고 있거나 다른 사용자가 쓸 수 있는 것을 나열합니다. 기타 사용자 권한뿐 아니라 다른 계정이 들어 있는
-  그룹의 쓰기 권한과 접근 ACL도 확인하며, 본인만 있는 그룹은 문제로 보지 않습니다. 그룹 구성원은 /etc/passwd와 /etc/group에서 확인하고, 디렉터리 서비스(SSSD, LDAP,
-  NIS)가 공용 그룹에 계정을 추가했을 수 있으면 ERROR입니다. 계정과 이름이 같은 개인 그룹에는 그런 구성원이 없는 것으로 봅니다. NFSv4 ACL(NFS, ZFS)은 확인하지 않습니다.
+  그룹의 쓰기 권한과 접근 ACL도 확인하며, 본인만 있는 그룹은 문제로 보지 않습니다. 그룹 구성원은 /etc/passwd, /etc/group, /etc/gshadow(구성원과 관리자)에서 확인하고, 그룹에
+  비밀번호가 있거나 디렉터리 서비스(SSSD, LDAP, NIS)가 공용 그룹에 계정을 추가했을 수 있으면 ERROR입니다. 계정과 이름이 같은 개인 그룹에는 그런 구성원이 없는 것으로 봅니다. NFSv4 ACL(NFS, ZFS)은 확인하지 않습니다.
 rationale: Whoever can write a home directory can replace its startup files and keys.
 rationale_ko: >-
   홈 디렉터리에 쓸 수 있는 사람은 그 안의 시작 파일과 키를 바꿔치기할 수 있습니다.

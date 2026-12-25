@@ -23,6 +23,14 @@ func TestHomesWriters(t *testing.T) {
 	group := func(lines string) func(*hostfs.MemFS) {
 		return func(m *hostfs.MemFS) { m.AddFile("/etc/group", lines, 0o644, 0, 0) }
 	}
+	gshadow := func(lines string) func(*hostfs.MemFS) {
+		return func(m *hostfs.MemFS) { m.AddFile("/etc/gshadow", lines, 0o640, 0, 42) }
+	}
+	const (
+		hash     = "$6$saltsalt$PLANTEDabcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOP"
+		others   = "a name of /etc/gshadow that /etc/passwd does not have"
+		password = "GID 50 is not known: it has a password"
+	)
 	for _, tt := range []struct {
 		name        string
 		dir, file   uint32 // modes of the home and of .bash_aliases
@@ -70,6 +78,43 @@ func TestHomesWriters(t *testing.T) {
 				AddFile("/etc/group", "users:x:100:games,guest\n", 0o644, 0, 0).SetOwner(home, 1000, 100).SetOwner(rc, 1000, 100)
 		}, home: "PASS", files: "PASS"},
 
+		// lines that glibc takes for a login: compared with what su lets bob write
+		{name: "the line #ops:x:50:bob", dir: 0o770, file: 0o664, gid: 50, nsswitch: stock, setup: group("#ops:x:50:bob\n"), home: "FAIL", files: "FAIL", says: "writable by bob)"},
+		{name: "the line # ops:x:50:bob", dir: 0o770, file: 0o664, gid: 50, nsswitch: stock, setup: group("# ops:x:50:bob\n"), home: "FAIL", files: "FAIL", says: "writable by bob)"},
+		{name: "the line  ops:x:50:bob", dir: 0o770, file: 0o664, gid: 50, nsswitch: stock, setup: group(" ops:x:50:bob\n"), home: "FAIL", files: "FAIL", says: "writable by bob)"},
+		{name: "the line ops:x: 50:bob", dir: 0o770, file: 0o664, gid: 50, nsswitch: stock, setup: group("ops:x: 50:bob\n"), home: "FAIL", files: "FAIL", says: "writable by bob)"},
+		{name: "the line ops:x:<tab>+50:bob", dir: 0o770, file: 0o664, gid: 50, nsswitch: stock, setup: group("ops:x:\t+50:bob\n"), home: "FAIL", files: "FAIL", says: "writable by bob)"},
+		{name: "the line ops:x:-18446744073709551566:bob", dir: 0o770, file: 0o664, gid: 50, nsswitch: stock, setup: group("ops:x:-18446744073709551566:bob\n"), home: "FAIL", files: "FAIL", says: "writable by bob)"},
+		{name: "the line +ops:x:50:bob", dir: 0o770, file: 0o664, gid: 50, nsswitch: stock, setup: group("+ops:x:50:bob\n"), home: "FAIL", files: "FAIL", says: "writable by bob)"},
+		{name: "the line -ops:x:50:bob", dir: 0o770, file: 0o664, gid: 50, nsswitch: stock, setup: group("-ops:x:50:bob\n"), home: "FAIL", files: "FAIL", says: "writable by bob)"},
+		{name: "the line :x:50:bob", dir: 0o770, file: 0o664, gid: 50, nsswitch: stock, setup: group(":x:50:bob\n"), home: "FAIL", files: "FAIL", says: "writable by bob)"},
+		{name: "the line ops:x:50: bob", dir: 0o770, file: 0o664, gid: 50, nsswitch: stock, setup: group("ops:x:50: bob\n"), home: "FAIL", files: "FAIL", says: "writable by bob)"},
+		{name: "the line ops:x:50:bob<NUL>,x", dir: 0o770, file: 0o664, gid: 50, nsswitch: stock, setup: group("ops:x:50:bob\x00,x\n"), home: "FAIL", files: "FAIL", says: "writable by bob)"},
+		{name: "the line garbage and ops:x:50:bob", dir: 0o770, file: 0o664, gid: 50, nsswitch: stock, setup: group("garbage\nops:x:50:bob\n"), home: "FAIL", files: "FAIL", says: "writable by bob)"},
+		{name: "the line +ops without a GID, which is that of root", dir: 0o770, file: 0o664, gid: 0, nsswitch: stock, setup: group("+ops:x::bob\n"), home: "FAIL", files: "FAIL", says: "writable by bob)"},
+		{name: "a primary GID after a blank", dir: 0o770, file: 0o664, gid: 50, nsswitch: stock, setup: func(m *hostfs.MemFS) {
+			m.AddFile("/etc/passwd", "alice:x:1000:1000::/home/alice:/bin/bash\neve:x:1500: 50::/nohome:/bin/sh\n", 0o644, 0, 0)
+		}, home: "FAIL", files: "FAIL", says: "writable by eve)"},
+		{name: "comments", dir: 0o770, file: 0o664, gid: 50, nsswitch: stock, setup: group("# groups: of this host\n#\n\nops:x:50:alice\n#old:x:30:bob\n"), home: "PASS", files: "PASS"},
+		{name: "a line that no one understands", dir: 0o770, file: 0o644, gid: 50, nsswitch: stock, setup: group("ops:x:50x:bob\n"), home: "ERROR", files: "PASS", says: "/etc/group:1: malformed entry"},
+
+		{name: "a gshadow with nothing else", dir: 0o770, file: 0o664, gid: 50, nsswitch: stock, setup: gshadow("root:*::\nempty:!::\nops:!::alice,bob\n"), home: "PASS", files: "PASS"},
+		{name: "a member that is only in gshadow", dir: 0o770, file: 0o664, gid: 50, nsswitch: stock, setup: gshadow("empty:!::bob\n"), home: "FAIL", files: "FAIL", says: "writable by bob)"},
+		{name: "an administrator of the group", dir: 0o770, file: 0o664, gid: 50, nsswitch: stock, setup: gshadow("empty:!:bob:\n"), home: "FAIL", files: "FAIL", says: "writable by bob)"},
+		{name: "an administrator of the private group", dir: 0o770, file: 0o664, gid: 1000, nsswitch: stock, setup: gshadow("alice:!:bob:\n"), home: "FAIL", files: "FAIL", says: "writable by bob)"},
+		{name: "a member of gshadow without an account", dir: 0o770, file: 0o664, gid: 50, nsswitch: stock, setup: gshadow("empty:!::" + hash + "\n"), home: "FAIL", files: "FAIL", says: others},
+		{name: "a group password", dir: 0o770, file: 0o664, gid: 50, nsswitch: stock, setup: gshadow("empty:" + hash + "::\n"), home: "ERROR", files: "ERROR", says: password},
+		{name: "a group password that is locked", dir: 0o770, file: 0o664, gid: 50, nsswitch: stock, setup: gshadow("empty:!" + hash + "::\n"), home: "PASS", files: "PASS"},
+		{name: "a group password in /etc/group", dir: 0o770, file: 0o644, gid: 50, nsswitch: stock, setup: group("empty:" + hash + ":50:\n"), home: "ERROR", files: "PASS", says: password},
+		{name: "the password of a private group", dir: 0o770, file: 0o644, gid: 1000, nsswitch: stock, setup: gshadow("alice:" + hash + "::\n"), home: "ERROR", files: "PASS", says: "it has a password"},
+		{name: "a gshadow that cannot be read", dir: 0o770, file: 0o644, gid: 1000, nsswitch: stock, setup: func(m *hostfs.MemFS) {
+			m.AddFile("/etc/gshadow", "", 0o640, 0, 42).SetError("/etc/gshadow", fs.ErrPermission)
+		}, home: "ERROR", files: "PASS", says: "/etc/gshadow: permission denied"},
+		{name: "a gshadow that cannot be read, and nothing that a group can write", dir: 0o750, file: 0o644, gid: 1000, nsswitch: stock, setup: func(m *hostfs.MemFS) {
+			m.AddFile("/etc/gshadow", "", 0o640, 0, 42).SetError("/etc/gshadow", fs.ErrPermission)
+		}, home: "PASS", files: "PASS"},
+		{name: "a malformed gshadow", dir: 0o770, file: 0o644, gid: 1000, nsswitch: stock, setup: gshadow(hash + "\n"), home: "ERROR", files: "PASS", says: "/etc/gshadow:1: malformed entry"},
+
 		{name: "an ACL for a user", dir: 0o770, file: 0o664, gid: 1000, nsswitch: stock, setup: func(m *hostfs.MemFS) {
 			m.SetACL(home, hostfs.ACL{Users: map[int64]bool{1001: true}}).SetACL(rc, hostfs.ACL{Users: map[int64]bool{77: true}})
 		}, home: "FAIL", files: "FAIL", says: "writable by "},
@@ -105,6 +150,9 @@ func TestHomesWriters(t *testing.T) {
 					t.Errorf("%s = %s (%s %v), want %s", id, c.Status, c.Reason, c.Evidence, want)
 				}
 				said = said || strings.Contains(fmt.Sprint(c.Reason, c.Evidence), tt.says)
+			}
+			if all := fmt.Sprintf("%+v", checks); strings.Contains(all, "PLANTED") {
+				t.Errorf("a hash is in the result: %s", all)
 			}
 			if !said {
 				t.Errorf("neither check says %q: %+v, %+v", tt.says, checks["homes.owner-perms"], checks["homes.startup-files"])
