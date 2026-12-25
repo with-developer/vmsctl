@@ -1,23 +1,26 @@
 id: ssh.weak-algorithms
-version: 2
+version: 3
 title: SSH offers no broken ciphers, MACs or key exchanges
 title_ko: SSH가 깨진 암호, MAC, 키 교환 알고리즘을 제공하지 않음
 severity: medium
 description: >-
   Checks that the global Ciphers, MACs and KexAlgorithms settings of the OpenSSH server include no
   algorithm that is broken or obsolete: the ciphers 3des-cbc, blowfish-cbc, cast128-cbc and the arcfour
-  family; the MACs hmac-md5, hmac-md5-96 and hmac-sha1-96 (also in their -etm form); the key exchanges
-  diffie-hellman-group1-sha1 and gss-group1-sha1. On a live host the effective list comes from `sshd -T`,
+  family; the MACs hmac-md5, hmac-md5-96 and hmac-sha1-96 (also in their -etm form); the key exchange
+  diffie-hellman-group1-sha1. When GSSAPIKeyExchange is on, GSSAPIKexAlgorithms must not include
+  gss-group1-sha1, the same key exchange with Kerberos. On a live host the effective list comes from `sshd -T`,
   so the defaults of the installed version count (those of OpenSSH 7.4 on RHEL 7 still include some of
-  them). umac-64 does not count: its tag is short, but it is not broken, and OpenSSH offers it by default. A list that removes algorithms (it starts with "-") cannot be judged from the file, and
-  without `sshd -T` an unset list is unknown.
+  them). umac-64 does not count: its tag is short, but it is not broken, and OpenSSH offers it by default.
+  Without `sshd -T`, as on a mounted root or an image, the defaults are unknown, and so is an unset list, or one that
+  only changes the defaults (it starts with "+", "-" or "^"), unless it adds one of these algorithms.
 description_ko: >-
   OpenSSH 서버의 전역 Ciphers, MACs, KexAlgorithms 설정에 깨졌거나 낡은 알고리즘이 들어 있지 않은지 확인합니다. 암호는 3des-cbc,
   blowfish-cbc, cast128-cbc와 arcfour 계열, MAC은 hmac-md5, hmac-md5-96, hmac-sha1-96(-etm 형태 포함), 키 교환은
-  diffie-hellman-group1-sha1과 gss-group1-sha1입니다. 실행 중인 호스트에서는 `sshd -T`가 알려 주는 실제 목록을 쓰므로 설치된 버전의
+  diffie-hellman-group1-sha1입니다. GSSAPIKeyExchange가 켜져 있으면 GSSAPIKexAlgorithms에 같은 키 교환의 Kerberos용인
+  gss-group1-sha1도 없어야 합니다. 실행 중인 호스트에서는 `sshd -T`가 알려 주는 실제 목록을 쓰므로 설치된 버전의
   기본값도 반영됩니다(RHEL 7의 OpenSSH 7.4 기본값에는 이 중 일부가 아직 들어 있습니다). umac-64는 태그가 짧을 뿐 깨진 알고리즘이 아니고
-  OpenSSH가 기본으로 제공하므로 문제로 보지 않습니다. "-"로 시작해 알고리즘을 빼는 목록은 파일만으로 판단할
-  수 없고, `sshd -T`가 없으면 설정하지 않은 목록은 알 수 없습니다.
+  OpenSSH가 기본으로 제공하므로 문제로 보지 않습니다. 마운트한 루트나 이미지처럼 `sshd -T`를 쓸 수 없으면 기본값을 알 수 없으므로,
+  설정하지 않은 목록과 기본값을 바꾸기만 하는 목록("+", "-", "^"로 시작)은 위의 알고리즘을 추가하는 경우가 아니면 판단하지 못합니다.
 rationale: >-
   A client that offers a broken algorithm lets an attacker who can sit on the network force the connection
   down to it, and recover what was sent.
@@ -34,15 +37,17 @@ remediation_ko: >-
 applies: >-
   sshd.present
 failure: >-
-  The Ciphers, MACs or KexAlgorithms list of the OpenSSH server includes a broken algorithm (see the values below).
+  The Ciphers, MACs, KexAlgorithms or GSSAPIKexAlgorithms list of the OpenSSH server includes a broken algorithm (see the values below).
 expect: >-
   !(
-    (!sshd.config.ciphers.value.startsWith("-") &&
-      sshd.config.ciphers.value.matches("(^|[,+^])(3des-cbc|blowfish-cbc|cast128-cbc|arcfour(128|256)?)(,|$)")) ||
-    (!sshd.config.macs.value.startsWith("-") &&
-      sshd.config.macs.value.matches("(^|[,+^])(hmac-md5(-96)?|hmac-sha1-96)(-etm)?(@openssh[.]com)?(,|$)")) ||
-    (!sshd.config.kexalgorithms.value.startsWith("-") &&
-      sshd.config.kexalgorithms.value.matches("(^|[,+^])(diffie-hellman-group1-sha1|gss-group1-sha1)(,|$)"))
+    sshd.config.ciphers.value.matches("(^|,)(3des-cbc|blowfish-cbc|cast128-cbc|arcfour(128|256)?)(,|$)") ||
+    sshd.config.macs.value.matches("(^|,)(hmac-md5(-96)?|hmac-sha1-96)(-etm)?(@openssh[.]com)?(,|$)") ||
+    sshd.config.kexalgorithms.value.matches("(^|,)diffie-hellman-group1-sha1(,|$)") ||
+    (sshd.config[?"gssapikeyexchange"].?value.orValue("no") == "yes" &&
+      sshd.config.gssapikexalgorithms.value.matches("(^|,)gss-group1-sha1-")) ||
+    sshd.algorithm_changes[?"ciphers"].?value.orValue("").matches("(^| )[+^]([^ ]*,)?(3des-cbc|blowfish-cbc|cast128-cbc|arcfour(128|256)?)(,| |$)") ||
+    sshd.algorithm_changes[?"macs"].?value.orValue("").matches("(^| )[+^]([^ ]*,)?(hmac-md5(-96)?|hmac-sha1-96)(-etm)?(@openssh[.]com)?(,| |$)") ||
+    sshd.algorithm_changes[?"kexalgorithms"].?value.orValue("").matches("(^| )[+^]([^ ]*,)?diffie-hellman-group1-sha1(,| |$)")
   )
 tests:
   - name: modern lists
@@ -65,14 +70,53 @@ tests:
     facts:
       sshd: {present: true, config: {ciphers: {value: "chacha20-poly1305@openssh.com,aes128-ctr,aes192-ctr,aes256-ctr,aes128-gcm@openssh.com,aes256-gcm@openssh.com", source: "sshd -T (default)"}, macs: {value: "umac-64-etm@openssh.com,umac-128-etm@openssh.com,hmac-sha2-256-etm@openssh.com,hmac-sha2-512-etm@openssh.com,hmac-sha1-etm@openssh.com,umac-64@openssh.com,umac-128@openssh.com,hmac-sha2-256,hmac-sha2-512,hmac-sha1", source: "sshd -T (default)"}, kexalgorithms: {value: "sntrup761x25519-sha512@openssh.com,curve25519-sha256,curve25519-sha256@libssh.org,ecdh-sha2-nistp256,ecdh-sha2-nistp384,ecdh-sha2-nistp521,diffie-hellman-group-exchange-sha256,diffie-hellman-group16-sha512,diffie-hellman-group18-sha512,diffie-hellman-group14-sha256", source: "sshd -T (default)"}}}
     want: PASS
-  - name: a weak algorithm added with a plus
+  - name: a weak key exchange added to defaults that are not known
+    input: absent
     facts:
-      sshd: {present: true, config: {kexalgorithms: {value: "+diffie-hellman-group1-sha1", explicit: true, source: "/etc/ssh/sshd_config:32"}}}
+      sshd: {present: true, config: {}, algorithm_changes: {kexalgorithms: {value: "+curve25519-sha256,diffie-hellman-group1-sha1", explicit: true, source: "/etc/ssh/sshd_config:32"}}}
     want: FAIL
-  - name: a list that only removes algorithms cannot be judged and is left out
+  - name: a weak cipher put before the defaults
+    input: absent
     facts:
-      sshd: {present: true, config: {ciphers: {value: "-3des-cbc", explicit: true, source: "/etc/ssh/sshd_config:33"}, macs: {value: "hmac-sha2-256", explicit: true, source: "/etc/ssh/sshd_config:34"}, kexalgorithms: {value: "curve25519-sha256", explicit: true, source: "/etc/ssh/sshd_config:35"}}}
+      sshd: {present: true, config: {macs: {value: "hmac-sha2-256", explicit: true, source: "/etc/ssh/sshd_config:34"}, kexalgorithms: {value: "curve25519-sha256", explicit: true, source: "/etc/ssh/sshd_config:35"}}, algorithm_changes: {ciphers: {value: "^3des-cbc", explicit: true, source: "/etc/ssh/sshd_config:32"}}}
+    want: FAIL
+  - name: a weak MAC added by the second of two servers
+    input: absent
+    facts:
+      sshd: {present: true, config: {kexalgorithms: {value: "curve25519-sha256", explicit: true, source: "/etc/ssh/sshd_config:35"}}, algorithm_changes: {macs: {value: "+hmac-sha1 +hmac-md5-96", explicit: true, source: "/etc/ssh/sshd_config:32"}}}
+    want: FAIL
+  - name: a list that adds other algorithms, to defaults that can have weak ones (OpenSSH 7.4)
+    input: absent
+    facts:
+      sshd: {present: true, config: {macs: {value: "hmac-sha2-256", explicit: true, source: "/etc/ssh/sshd_config:34"}, kexalgorithms: {value: "curve25519-sha256", explicit: true, source: "/etc/ssh/sshd_config:35"}}, algorithm_changes: {ciphers: {value: "+aes128-cbc", explicit: true, source: "/etc/ssh/sshd_config:32"}}}
+    want: ERROR
+  - name: a list that puts others before the defaults
+    input: absent
+    facts:
+      sshd: {present: true, config: {macs: {value: "hmac-sha2-256", explicit: true, source: "/etc/ssh/sshd_config:34"}, kexalgorithms: {value: "curve25519-sha256", explicit: true, source: "/etc/ssh/sshd_config:35"}}, algorithm_changes: {ciphers: {value: "^aes256-ctr", explicit: true, source: "/etc/ssh/sshd_config:32"}}}
+    want: ERROR
+  - name: a list that takes one weak algorithm from the defaults
+    input: absent
+    facts:
+      sshd: {present: true, config: {macs: {value: "hmac-sha2-256", explicit: true, source: "/etc/ssh/sshd_config:34"}, kexalgorithms: {value: "curve25519-sha256", explicit: true, source: "/etc/ssh/sshd_config:35"}}, algorithm_changes: {ciphers: {value: "-3des-cbc", explicit: true, source: "/etc/ssh/sshd_config:32"}}}
+    want: ERROR
+  - name: the key exchange of Kerberos is off, whatever its list (RHEL 7)
+    facts:
+      sshd: {present: true, config: {ciphers: {value: "aes256-ctr", source: "sshd -T (default)"}, macs: {value: "hmac-sha2-256", source: "sshd -T (default)"}, kexalgorithms: {value: "curve25519-sha256", source: "sshd -T (default)"}, gssapikeyexchange: {value: "no", source: "sshd -T (default)"}, gssapikexalgorithms: {value: "gss-gex-sha1-,gss-group1-sha1-,gss-group14-sha1-", source: "sshd -T (default)"}}}
     want: PASS
+  - name: it is on with the weak one
+    facts:
+      sshd: {present: true, config: {ciphers: {value: "aes256-ctr", source: "sshd -T (default)"}, macs: {value: "hmac-sha2-256", source: "sshd -T (default)"}, kexalgorithms: {value: "curve25519-sha256", source: "sshd -T (default)"}, gssapikeyexchange: {value: "yes", explicit: true, source: "/etc/ssh/sshd_config:36"}, gssapikexalgorithms: {value: "gss-gex-sha1-,gss-group1-sha1-,gss-group14-sha1-", source: "sshd -T (default)"}}}
+    want: FAIL
+  - name: it is on without the weak one
+    facts:
+      sshd: {present: true, config: {ciphers: {value: "aes256-ctr", source: "sshd -T (default)"}, macs: {value: "hmac-sha2-256", source: "sshd -T (default)"}, kexalgorithms: {value: "curve25519-sha256", source: "sshd -T (default)"}, gssapikeyexchange: {value: "yes", explicit: true, source: "/etc/ssh/sshd_config:36"}, gssapikexalgorithms: {value: "gss-group14-sha256-,gss-group14-sha1-", source: "sshd -T (default)"}}}
+    want: PASS
+  - name: it is on, and its list is not known
+    input: absent
+    facts:
+      sshd: {present: true, config: {ciphers: {value: "aes256-ctr", source: "sshd -T (default)"}, macs: {value: "hmac-sha2-256", source: "sshd -T (default)"}, kexalgorithms: {value: "curve25519-sha256", source: "sshd -T (default)"}, gssapikeyexchange: {value: "yes", explicit: true, source: "/etc/ssh/sshd_config:36"}}}
+    want: ERROR
   - name: a weak algorithm is a failure even when the other lists are unknown
     input: absent
     facts:

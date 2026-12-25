@@ -35,17 +35,18 @@ type svcUser struct {
 }
 
 type fakeCollector struct {
-	name     string
-	access   Access
-	facts    *svcFacts
-	complete bool
-	partial  []string
-	unknown  []string
-	absent   string
-	err      error
-	panics   bool
-	hangs    bool
-	delay    time.Duration // sleeps, ignoring the context, then returns complete facts
+	name       string
+	access     Access
+	facts      *svcFacts
+	complete   bool
+	partial    []string
+	unknown    []string
+	absent     string
+	absentKeys map[string]string
+	err        error
+	panics     bool
+	hangs      bool
+	delay      time.Duration // sleeps, ignoring the context, then returns complete facts
 }
 
 func (f *fakeCollector) Name() string       { return f.name }
@@ -64,7 +65,7 @@ func (f *fakeCollector) Collect(ctx context.Context, _ *hostfs.Host) (Facts, err
 	case f.err != nil:
 		return Facts{}, f.err
 	}
-	return Facts{Value: f.facts, Complete: f.complete, Partial: f.partial, Unknown: f.unknown, Absent: f.absent, Skipped: []string{"/etc/svc.d: permission denied"}}, nil
+	return Facts{Value: f.facts, Complete: f.complete, Partial: f.partial, Unknown: f.unknown, Absent: f.absent, AbsentKeys: f.absentKeys, Skipped: []string{"/etc/svc.d: permission denied"}}, nil
 }
 
 func loadDemo(t *testing.T) *Content {

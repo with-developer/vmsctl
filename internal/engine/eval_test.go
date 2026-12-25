@@ -228,14 +228,16 @@ func (u unknownCollector) Collect(context.Context, *hostfs.Host) (Facts, error) 
 }
 
 // Facts.Absent explains a value that the facts lack, and only that of its own
-// collector. It never changes a verdict.
+// collector; Facts.AbsentKeys only the value of one key. It never changes a verdict.
 func TestAbsentReason(t *testing.T) {
 	svc, other := demoSvc(), demoSvc()
 	svc.absent, other.name = "not started", "other"
+	other.absentKeys = map[string]string{"config.list": "/etc/x:1 only changes the default"}
 	for expect, want := range map[string]string{
 		`svc.config.none.value == "x"`:                  "svc.config.none is not set and its default is not known (not started)",
 		`svc.config["no.ne"].value == "x"`:              `svc.config["no.ne"] is not set and its default is not known (not started)`,
 		`other.config.none.value == "x"`:                "other.config.none is not set and its default is not known",
+		`other.config.list.value == "x"`:                "other.config.list is not set and its default is not known (/etc/x:1 only changes the default)",
 		`svc.present && other.config.none.value == "x"`: "other.config.none is not set and its default is not known",
 	} {
 		content := &Content{

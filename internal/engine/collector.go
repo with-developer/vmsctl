@@ -63,6 +63,9 @@ type Facts struct {
 	// what to do about it, for the reason of a check that needs one. It decides
 	// nothing.
 	Absent string
+	// AbsentKeys says it for one value: the keys are the fields, written as
+	// in Unknown.
+	AbsentKeys map[string]string
 }
 
 // timeoutCollector is a collector that needs longer than the scan's

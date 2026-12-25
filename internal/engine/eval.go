@@ -376,9 +376,12 @@ func (e *evalEnv) evaluateCheck(cc *compiledCheck, params map[string]any) outcom
 			note := ""
 			if _, key, ok := strings.Cut(err.Error(), "no such key: "); ok {
 				for _, p := range cc.evidencePaths {
-					name, rest, _ := strings.Cut(p.path, ".")
+					if p.optional {
+						continue // never fails for a missing key
+					}
+					_, rest, _ := strings.Cut(p.path, ".")
 					if index := "[" + strconv.Quote(key) + "]"; slices.Contains(strings.Split(rest, "."), key) || strings.Contains(rest, index) {
-						note = e.absentNote(name)
+						note = e.absentNote(p.path)
 						if p.setting && (strings.HasSuffix(rest, index) || strings.HasSuffix(rest, "."+key)) { // as a setting check says it
 							return errorOutcome("%s is not set and its default is not known%s", p.path, note)
 						}
@@ -450,8 +453,7 @@ func (e *evalEnv) evalSetting(cc *compiledCheck, params map[string]any, b *bindi
 		case "fail":
 			return outcome{status: StatusFail, evidence: []Evidence{{Key: key, Text: "not set; expected " + want}}}
 		default:
-			name, _, _ := strings.Cut(key, ".")
-			return errorOutcome("%s is not set and its default is not known%s", key, e.absentNote(name))
+			return errorOutcome("%s is not set and its default is not known%s", key, e.absentNote(key))
 		}
 	}
 	s, ok := asSetting(opt.GetValue())
@@ -481,12 +483,18 @@ func (e *evalEnv) evalSetting(cc *compiledCheck, params map[string]any, b *bindi
 	return o
 }
 
-// absentNote says why the facts of a collector lack a value.
-func (e *evalEnv) absentNote(name string) string {
-	if c := e.collected[name]; c != nil && c.ok() && c.facts.Absent != "" {
-		return " (" + c.facts.Absent + ")"
+// absentNote says why the facts lack the value of a path.
+func (e *evalEnv) absentNote(path string) string {
+	name, field, _ := strings.Cut(path, ".")
+	c := e.collected[name]
+	if c == nil || !c.ok() {
+		return ""
 	}
-	return ""
+	why := slices.DeleteFunc([]string{c.facts.AbsentKeys[field], c.facts.Absent}, func(s string) bool { return s == "" })
+	if len(why) == 0 {
+		return ""
+	}
+	return " (" + strings.Join(why, "; ") + ")"
 }
 
 func compareSetting(spec *SettingSpec, lo, hi int64, value string) (bool, error) {
@@ -555,6 +563,9 @@ func (e *evalEnv) pathEvidence(paths []evidencePath, act cel.Activation) []Evide
 		switch {
 		case err != nil && p.mapKey && strings.Contains(err.Error(), "no such key"):
 			// Selecting a fact path fails on a map key the host does not have.
+			if p.optional {
+				continue
+			}
 			item.Text = path + ": not set"
 		case err != nil:
 			item.Text = path + ": " + err.Error()

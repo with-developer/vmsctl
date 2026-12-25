@@ -261,6 +261,9 @@ type factPath struct {
 	param string
 	// setting is true when the path leads to a facts.Setting.
 	setting bool
+	// optional is true for a key that the expression reads as optional
+	// (map[?"key"]): without it there is nothing to show.
+	optional bool
 }
 
 // factPaths returns the distinct fact paths an expression reads, sorted,
@@ -271,6 +274,9 @@ func factPaths(p *program, known map[string]Collector) []factPath {
 	settingName := celTypeName(reflect.TypeFor[facts.Setting]())
 	isSetting := func(e celast.Expr) bool {
 		t := ast.GetType(e.ID())
+		if t.TypeName() == "optional_type" {
+			t = t.Parameters()[0]
+		}
 		return t.Kind() == types.StructKind && t.TypeName() == settingName
 	}
 	var walk func(e celast.Expr) (factPath, bool)
@@ -292,13 +298,26 @@ func factPaths(p *program, known map[string]Collector) []factPath {
 				// expression reads.
 				return base, ok
 			}
-			return factPath{path: base.path + "." + sel.FieldName(), mapKey: base.mapKey || isMap(sel.Operand()), param: base.param, setting: isSetting(e)}, ok
+			return factPath{path: base.path + "." + sel.FieldName(), mapKey: base.mapKey || isMap(sel.Operand()), param: base.param, setting: isSetting(e), optional: base.optional}, ok
 		case celast.CallKind:
 			call := e.AsCall()
+			if f := call.FunctionName(); (f == "_[?_]" || f == "_?._") && len(call.Args()) == 2 {
+				operand := call.Args()[0]
+				if isSetting(operand) { // the whole setting, as above
+					return walk(operand)
+				}
+				if key := call.Args()[1]; key.Kind() == celast.LiteralKind && isMap(operand) {
+					if s, isStr := key.AsLiteral().Value().(string); isStr {
+						base, ok := walk(operand)
+						return factPath{path: base.path + "[" + strconv.Quote(s) + "]", mapKey: true, param: base.param, setting: isSetting(e), optional: true}, ok
+					}
+				}
+				return factPath{}, false
+			}
 			if call.FunctionName() == "_[_]" && len(call.Args()) == 2 && call.Args()[1].Kind() == celast.LiteralKind {
 				if s, isStr := call.Args()[1].AsLiteral().Value().(string); isStr {
 					base, ok := walk(call.Args()[0])
-					return factPath{path: base.path + "[" + strconv.Quote(s) + "]", mapKey: base.mapKey || isMap(call.Args()[0]), param: base.param, setting: isSetting(e)}, ok
+					return factPath{path: base.path + "[" + strconv.Quote(s) + "]", mapKey: base.mapKey || isMap(call.Args()[0]), param: base.param, setting: isSetting(e), optional: base.optional}, ok
 				}
 			}
 			if call.FunctionName() == "_[_]" && len(call.Args()) == 2 && isMap(call.Args()[0]) {

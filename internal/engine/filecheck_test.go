@@ -473,6 +473,9 @@ func TestExpectEvidence(t *testing.T) {
 			[]string{`svc.config.permitrootlogin = "no" (explicit)`}},
 		{"map membership", `"PASS_MAX_DAYS" in svc.config && svc.present`, StatusPass,
 			[]string{"svc.config has PASS_MAX_DAYS, permitrootlogin", "svc.present = true"}},
+		{"optional keys, shown when they are there", `svc.config[?"foo"].?value.orValue("no") == "no" && svc.config.?permitrootlogin.?value.orValue("") == "yes"`, StatusFail,
+			[]string{`svc.config["permitrootlogin"] = "no" (explicit)`}},
+		{"an optional key next to one that has to be there", `svc.config[?"foo"].?value.orValue("no") == "no" && svc.config.foo.value == "yes"`, StatusError, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
