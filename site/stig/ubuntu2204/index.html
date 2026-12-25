@@ -313,7 +313,7 @@ sudo vmsctl scan --profile stig-ubuntu2204</code></pre>
 <p class="meta">Importance <b class="sev-high">high (CAT I)</b></p>
 <div class="check">
 <h3><code>services.unit-active</code> A systemd unit that the control requires is running</h3>
-<p>Checks that the systemd unit named by the parameter <code>unit</code> (such as firewalld.service) is active on a running host, and that it is enabled, so it starts at the next boot too, and not masked. In a mounted root nothing runs, so there only what starts at boot is checked. The profile that uses this check says which unit. Only a profile sets the parameter.</p>
+<p>Checks that the systemd unit named by the parameter <code>unit</code> (such as firewalld.service) is active on a running host, and that it is enabled, so it starts at the next boot too, and not masked. For an alias (sshd.service on Debian) the unit behind it counts. In a mounted root nothing runs, so there only what starts at boot is checked. The profile that uses this check says which unit. Only a profile sets the parameter.</p>
 <p><b>Why it matters.</b> A service that is set up to start but has stopped, or failed, protects nothing; one that somebody started by hand is gone after the next boot.</p>
 <p><b>How to fix it.</b> Enable and start the unit (<code>systemctl enable --now &lt;unit&gt;</code>), and unmask it first if it is masked (<code>systemctl unmask &lt;unit&gt;</code>). When it does not stay up, <code>systemctl status &lt;unit&gt;</code> says why.</p>
 <p class="muted">Values used for this control: <code>unit</code> = <code>ssh.service</code></p>

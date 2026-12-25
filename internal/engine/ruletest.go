@@ -149,7 +149,7 @@ func (e *Engine) evalCase(ctx context.Context, cc *compiledCheck, tc TestCase) (
 	}
 	params := effectiveParams(cc.check, nil)
 	for name, v := range tc.Params {
-		if err := checkParamValue(cc.check, name, v); err != nil {
+		if err := checkParamValue(cc.check, name, v, map[string]error{}); err != nil {
 			return outcome{}, err
 		}
 		if n, ok := v.(int); ok {

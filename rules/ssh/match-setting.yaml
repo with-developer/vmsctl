@@ -20,10 +20,49 @@ remediation_ko: >-
 applies: >-
   params.setting != "" && params.pattern != "" && sshd.present
 params:
-  setting: {type: string, default: "", description: "The sshd_config keyword in lower case, for example permitemptypasswords"}
-  pattern: {type: string, default: "", description: "A regular expression the whole value must match, for example no"}
-  setting_2: {type: string, default: "", description: "Another keyword of the same control, checked in the same way; empty for none"}
-  pattern_2: {type: string, default: "", description: "A regular expression the whole value of setting_2 must match"}
+  setting:
+    type: string
+    default: ""
+    description: "The sshd_config keyword in lower case, for example permitemptypasswords"
+    from_profile: required
+    # sshd's keywords, but for those that hold a command or an environment, which can have a password in them (authorizedkeyscommand,
+    # authorizedprincipalscommand, forcecommand, setenv, subsystem), for the old names of a keyword, which no fact has, for persourcepenalties,
+    # whose lines add up while a fact may have only the first, and for a few that no baseline asks for.
+    one_of: &names [
+      acceptenv, addressfamily, allowagentforwarding, allowgroups, allowstreamlocalforwarding, allowtcpforwarding, allowusers,
+      authenticationmethods, authorizedkeyscommanduser, authorizedkeysfile, authorizedprincipalscommanduser,
+      authorizedprincipalsfile, banner, casignaturealgorithms, channeltimeout, chrootdirectory, ciphers, clientalivecountmax,
+      clientaliveinterval, compression, debianbanner, denygroups, denyusers, disableforwarding, exposeauthinfo, fingerprinthash,
+      gatewayports, gssapiauthentication, gssapicleanupcredentials, gssapienablek5users, gssapikexalgorithms, gssapikeyexchange,
+      gssapistorecredentialsonrekey, gssapistrictacceptorcheck, hostbasedacceptedalgorithms, hostbasedauthentication,
+      hostbasedusesnamefrompacketonly, hostkey, hostkeyagent, hostkeyalgorithms, ignorerhosts, ignoreuserknownhosts, ipqos,
+      kbdinteractiveauthentication, kerberosauthentication, kerberosorlocalpasswd, kerberosticketcleanup, kerberosuniqueccache,
+      kerberosusekuserok, kexalgorithms, listenaddress, logingracetime, loglevel, macs, maxauthtries, maxsessions, maxstartups,
+      modulifile, pamservicename, passwordauthentication, permitemptypasswords, permitlisten, permitopen, permitrootlogin,
+      permittty, permittunnel, permituserenvironment, permituserrc, persourcemaxstartups, persourcenetblocksize,
+      persourcepenaltyexemptlist, pidfile, port, printlastlog, printmotd, pubkeyacceptedalgorithms, pubkeyauthentication,
+      pubkeyauthoptions, refuseconnection, rekeylimit, requiredrsasize, revokedkeys, streamlocalbindmask, streamlocalbindunlink,
+      strictmodes, syslogfacility, tcpkeepalive, trustedusercakeys, unusedconnectiontimeout, usedns, usepam, x11displayoffset,
+      x11forwarding, x11maxdisplays, x11uselocalhost, xauthlocation,
+    ]
+  pattern:
+    type: string
+    default: ""
+    description: "A regular expression the whole value must match, for example no"
+    from_profile: required
+    pattern: true
+  setting_2:
+    type: string
+    default: ""
+    description: "Another keyword of the same control, checked in the same way; empty for none"
+    from_profile: with pattern_2
+    one_of: *names
+  pattern_2:
+    type: string
+    default: ""
+    description: "A regular expression the whole value of setting_2 must match"
+    from_profile: with setting_2
+    pattern: true
 violations:
   over: sshd.match
   as: m
@@ -33,8 +72,9 @@ violations:
   key: m.source
   text: >-
     "Match " + m.criteria + " sets " +
-    [params.setting, params.setting_2].filter(k, k != "" && k in m.settings &&
-      !m.settings[k].value.matches("^(?i:" + (k == params.setting ? params.pattern : params.pattern_2) + ")$")).join(" and ") +
+    ((params.setting in m.settings && !m.settings[params.setting].value.matches("^(?i:" + params.pattern + ")$") ? [params.setting] : []) +
+     (params.setting_2 != "" && params.setting_2 in m.settings &&
+      !m.settings[params.setting_2].value.matches("^(?i:" + params.pattern_2 + ")$") ? [params.setting_2] : [])).join(" and ") +
     " to another value"
   allow_empty: true
 tests:

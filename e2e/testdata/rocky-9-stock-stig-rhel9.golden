@@ -5,6 +5,7 @@ RHEL-09-211040 FAIL
   services.unit-active FAIL
     - The unit that the profile requires is not running, or is not enabled, is masked or does not exist.
     - services.active["systemd-journald.service"]: not set
+    - services.units["systemd-journald.service"].alias_of: not set
     - services.units["systemd-journald.service"].enabled: not set
     - services.units["systemd-journald.service"].masked: not set
     - target.live = true
@@ -312,6 +313,7 @@ RHEL-09-251015 FAIL
   services.unit-active FAIL
     - The unit that the profile requires is not running, or is not enabled, is masked or does not exist.
     - services.active["firewalld.service"]: not set
+    - services.units["firewalld.service"].alias_of: not set
     - services.units["firewalld.service"].enabled: not set
     - services.units["firewalld.service"].masked: not set
     - target.live = true
@@ -328,6 +330,7 @@ RHEL-09-252015 FAIL
   services.unit-active FAIL
     - The unit that the profile requires is not running, or is not enabled, is masked or does not exist.
     - services.active["chronyd.service"]: not set
+    - services.units["chronyd.service"].alias_of: not set
     - services.units["chronyd.service"].enabled: not set
     - services.units["chronyd.service"].masked: not set
     - target.live = true
@@ -404,6 +407,7 @@ RHEL-09-255015 FAIL
   services.unit-active FAIL
     - The unit that the profile requires is not running, or is not enabled, is masked or does not exist.
     - services.active["sshd.service"]: not set
+    - services.units["sshd.service"].alias_of: not set
     - services.units["sshd.service"].enabled: not set
     - services.units["sshd.service"].masked: not set
     - target.live = true
@@ -674,6 +678,7 @@ RHEL-09-433015 FAIL
   services.unit-active FAIL
     - The unit that the profile requires is not running, or is not enabled, is masked or does not exist.
     - services.active["fapolicyd.service"]: not set
+    - services.units["fapolicyd.service"].alias_of: not set
     - services.units["fapolicyd.service"].enabled: not set
     - services.units["fapolicyd.service"].masked: not set
     - target.live = true
@@ -775,6 +780,7 @@ RHEL-09-611180 FAIL
   services.unit-active FAIL
     - The unit that the profile requires is not running, or is not enabled, is masked or does not exist.
     - services.active["pcscd.socket"]: not set
+    - services.units["pcscd.socket"].alias_of: not set
     - services.units["pcscd.socket"].enabled: not set
     - services.units["pcscd.socket"].masked: not set
     - target.live = true
@@ -803,6 +809,7 @@ RHEL-09-652020 FAIL
   services.unit-active FAIL
     - The unit that the profile requires is not running, or is not enabled, is masked or does not exist.
     - services.active["rsyslog.service"]: not set
+    - services.units["rsyslog.service"].alias_of: not set
     - services.units["rsyslog.service"].enabled: not set
     - services.units["rsyslog.service"].masked: not set
     - target.live = true
@@ -816,6 +823,7 @@ RHEL-09-653015 FAIL
   services.unit-active FAIL
     - The unit that the profile requires is not running, or is not enabled, is masked or does not exist.
     - services.active["auditd.service"]: not set
+    - services.units["auditd.service"].alias_of: not set
     - services.units["auditd.service"].enabled: not set
     - services.units["auditd.service"].masked: not set
     - target.live = true

@@ -107,6 +107,13 @@ types, so a misspelled field is an error.
   and not under /proc, /sys or /dev, and a profile with values that such a check cannot have does not load. A pack's check says itself what it lists.
 - In a `file` check about files that often have a file system of their own (/boot, /var/log), `empty_is_unmounted: true` makes an empty
   directory, and a file that is missing from one, an `ERROR` in a mounted root (`--root`): what is there on the host was not seen.
+- A string parameter that a built-in check cannot do without (`params.name` of `sysctl.parameter`) has the default `""`, `applies` false without it,
+  and says so with `from_profile`: `required`, `optional`, `unless <parameter>` (required without that one) or `with <parameter>` (required
+  beside it). A profile that leaves out a required one does not load. The profile of a policy pack may set such a parameter too, so mark
+  one only when no value of it can pick a file to read or make the check show a secret, and limit it: `one_of` (the names that the
+  facts have), `matches` (a regular expression for the whole value) or `pattern: true` (the value is a regular expression itself, with a
+  limit on its size). Leave it unmarked and only built-in profiles can set it.
+  The checks of a pack cannot use these keys.
 - In a `file` check, the wildcards of a glob also match names that start with a dot. When the program that reads the
   directory skips some names, the check says which with `skip_names`, file name patterns that leave out a glob's matches
   (never a literal path): `[".*"]` for sshd's `Include` and other glob(3) users, `["*.*", "*~"]` for sudo's

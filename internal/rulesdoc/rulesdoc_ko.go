@@ -106,6 +106,10 @@ func renderProfileKo(b *strings.Builder, content *engine.Content, p *engine.Prof
 				default:
 					dir = fmt.Sprintf(", %s이(가) 더 엄격", ps.Stricter)
 				}
+				if how := ps.ProfileText(true); how != "" {
+					fmt.Fprintf(b, "- `%s` (%s, %s): %s%s\n", n, ps.Type, how, oneLine(ps.Description), allowed(ps, ". 형식: ", ". 쓸 수 있는 값: "))
+					continue
+				}
 				fmt.Fprintf(b, "- `%s` (%s, 기본값 `%v`%s): %s\n", n, ps.Type, ps.Default, dir, oneLine(ps.Description))
 			}
 		}

@@ -53,9 +53,10 @@ func TestPackTestAndShow(t *testing.T) {
 	if code != ExitOK {
 		t.Fatalf("pack show: exit %d\n%s", code, stderr)
 	}
-	for _, want := range []string{"pack acme 1.0.0", "digest sha256:", "x-acme.motd-owned-by-root  low  file",
+	for _, want := range []string{"pack acme 1.1.0", "digest sha256:", "x-acme.motd-owned-by-root  low  file",
 		"lists the files /etc/motd: owner one of root, mode 0644 or stricter; a missing file: pass", "ACME-02  high",
-		"parameters of accounts.password-max-age: max_days 60\n"} {
+		"parameters of accounts.password-max-age: max_days 60\n",
+		"parameters of sysctl.parameter: name \"kernel.kexec_load_disabled\", value \"1\"\n"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("pack show lacks %q:\n%s", want, out)
 		}

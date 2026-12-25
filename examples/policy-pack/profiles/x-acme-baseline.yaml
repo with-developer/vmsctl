@@ -1,5 +1,5 @@
 id: x-acme-baseline
-revision: 1
+revision: 2
 title: Acme baseline
 controls:
   - id: ACME-01
@@ -16,3 +16,9 @@ controls:
     title: The login banner belongs to root
     severity: low
     checks: [x-acme.motd-owned-by-root]
+  - id: ACME-04
+    title: Nobody can load another kernel into the running system
+    severity: medium
+    checks: [sysctl.parameter]
+    params:
+      sysctl.parameter: {name: kernel.kexec_load_disabled, value: "1"}

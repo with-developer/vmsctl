@@ -482,6 +482,43 @@ func TestServicesWantsLinks(t *testing.T) {
 	}
 }
 
+// A link in a unit directory to a file outside of them is a unit with the name of the link, whatever the file is called and whatever else
+// has that name (systemd 249 and 252, by systemd --test). systemd 219 takes the names of the link and of the file for one unit.
+func TestServicesLinkedUnits(t *testing.T) {
+	unit := func(program string) string { return "[Service]\nExecStart=" + program + "\n" }
+	fsys := func(osRelease string) *hostfs.MemFS {
+		return hostfs.NewMemFS().
+			AddFile("/etc/os-release", osRelease, 0o644, 0, 0).
+			AddFile("/opt/appb/real.service", unit("/opt/appb/bin"), 0o644, 0, 0).
+			AddFile("/opt/app/prod-1.2.service", unit("/opt/app/bin"), 0o644, 0, 0).
+			AddFile("/etc/systemd/system/real.service", unit("/usr/bin/other"), 0o644, 0, 0).
+			AddFile("/usr/lib/systemd/system/inner.service", unit("/usr/bin/inner"), 0o644, 0, 0).
+			AddSymlink("/etc/systemd/system/appb.service", "/opt/appb/real.service").
+			AddSymlink("/etc/systemd/system/linked.service", "../../../opt/app/prod-1.2.service").
+			AddSymlink("/etc/systemd/system/alias.service", "/usr/lib/systemd/system/inner.service").
+			AddDir("/etc/systemd/system/multi-user.target.wants", 0o755, 0, 0).
+			AddSymlink("/etc/systemd/system/multi-user.target.wants/appb.service", "/etc/systemd/system/appb.service").
+			AddSymlink("/etc/systemd/system/multi-user.target.wants/linked.service", "/etc/systemd/system/linked.service")
+	}
+	s, _, skipped := servicesFacts(t, fsys("ID=debian\nVERSION_ID=\"12\"\n"))
+	for name, want := range map[string]Unit{
+		"appb.service":   {Enabled: true, File: "/opt/appb/real.service", Exec: "/opt/appb/bin", Source: "/etc/systemd/system/multi-user.target.wants/appb.service"},
+		"linked.service": {Enabled: true, File: "/opt/app/prod-1.2.service", Exec: "/opt/app/bin", Source: "/etc/systemd/system/multi-user.target.wants/linked.service"},
+		"real.service":   {File: "/etc/systemd/system/real.service", Exec: "/usr/bin/other", Source: "/etc/systemd/system/real.service"},
+		"alias.service":  {AliasOf: "inner.service", Source: "/etc/systemd/system/alias.service"},
+	} {
+		if s.Units[name] != want {
+			t.Errorf("%s = %+v, want %+v (skipped %v)", name, s.Units[name], want, skipped)
+		}
+	}
+	s, _, _ = servicesFacts(t, fsys("ID=\"centos\"\nID_LIKE=\"rhel fedora\"\nVERSION_ID=\"7\"\n"))
+	for name, want := range map[string]string{"appb.service": "real.service", "linked.service": "prod-1.2.service", "alias.service": "inner.service"} {
+		if got := s.Units[name].AliasOf; got != want {
+			t.Errorf("CentOS 7: %s is an alias of %q, want %q", name, got, want)
+		}
+	}
+}
+
 // A line longer than the scanner's default limit is read, and one too long to read is reported.
 func TestServicesLongLines(t *testing.T) {
 	long := strings.Repeat("x", 100<<10)

@@ -480,7 +480,7 @@ boot, do not show as enabled. On a live target, Active shows them if they run.
 | `services.units{}.enabled` | bool | Enabled is true when a .wants or .requires directory links to the unit, so it starts with the unit that wants it (at boot, for the usual targets). It is false when there is nothing to start: the unit file is gone, as after "apt remove", which leaves the link, or the unit runs only an init script that ends because its program is gone. |
 | `services.units{}.masked` | bool | Masked is true when the unit is linked to /dev/null or empty: it cannot start, enabled or not. |
 | `services.units{}.file` | string | File is the unit file systemd loads (a template's for an instance), "" when there is none. |
-| `services.units{}.alias_of` | string | AliasOf names the unit this name is an alias of, if it is one. |
+| `services.units{}.alias_of` | string | AliasOf names the unit this name is an alias of, if it is one: a link to a file of another name in a unit directory. A link to a file elsewhere (systemctl link) is a unit of its own, except in Enterprise Linux 7. |
 | `services.units{}.exec` | string | Exec is the program of a service's first ExecStart= line, from its unit file and its drop-ins, so a renamed or changed unit is still recognized. |
 | `services.units{}.source` | string | Source is the link that enables the unit, else its file. |
 | `services.sysv` | map of object | SysV maps an /etc/init.d script to whether a boot runlevel starts it. systemd runs such scripts too, unless a unit of the same name exists. |

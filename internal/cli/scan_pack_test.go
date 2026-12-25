@@ -35,7 +35,7 @@ func TestScanWithAPack(t *testing.T) {
 	pack := copyExamplePack(t)
 	img := packImage(t, 0o666)
 	res, stderr := scanJSON(t, "--image-tar", img, "--pack", pack, "-p", "x-acme-baseline")
-	if len(res.Scan.Packs) != 1 || res.Scan.Packs[0].Name != "acme" || res.Scan.Packs[0].Version != "1.0.0" || !strings.HasPrefix(res.Scan.Packs[0].Digest, "sha256:") {
+	if len(res.Scan.Packs) != 1 || res.Scan.Packs[0].Name != "acme" || res.Scan.Packs[0].Version != "1.1.0" || !strings.HasPrefix(res.Scan.Packs[0].Digest, "sha256:") {
 		t.Errorf("packs = %+v", res.Scan.Packs)
 	}
 	if len(res.Profiles) != 1 || res.Profiles[0].ID != "x-acme-baseline" {
@@ -45,7 +45,7 @@ func TestScanWithAPack(t *testing.T) {
 	for _, c := range res.Controls {
 		statuses[c.ID] = c.Status
 	}
-	if statuses["ACME-03"] != engine.StatusFail || len(statuses) != 3 {
+	if statuses["ACME-03"] != engine.StatusFail || len(statuses) != 4 {
 		t.Errorf("controls = %v", statuses)
 	}
 	// ACME-02 sets max_days 60: stricter than the check's 90, and recorded.
@@ -58,7 +58,7 @@ func TestScanWithAPack(t *testing.T) {
 	if !sawStricter {
 		t.Error("the parameter of the pack's profile did not reach the check")
 	}
-	if !strings.Contains(stderr, "using pack acme 1.0.0 (sha256:") {
+	if !strings.Contains(stderr, "using pack acme 1.1.0 (sha256:") {
 		t.Errorf("stderr = %q", stderr)
 	}
 	// The same through the environment, and the pack's compliant file passes.
@@ -141,7 +141,7 @@ func TestPackControlWaiversNameTheDigest(t *testing.T) {
 	dir := t.TempDir()
 	cfg := func(extra string) string {
 		p := filepath.Join(dir, "vmsctl.yaml")
-		body := "waivers:\n  - control: ACME-03\n    revision: 1\n    reason: the banner is managed elsewhere\n    expires: 2099-01-01\n" + extra
+		body := "waivers:\n  - control: ACME-03\n    revision: 2\n    reason: the banner is managed elsewhere\n    expires: 2099-01-01\n" + extra
 		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
 			t.Fatal(err)
 		}

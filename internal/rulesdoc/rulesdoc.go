@@ -85,10 +85,25 @@ func renderProfile(b *strings.Builder, content *engine.Content, p *engine.Profil
 				if ps.Stricter != "" {
 					dir = fmt.Sprintf(", %s is stricter", ps.Stricter)
 				}
+				if how := ps.ProfileText(false); how != "" {
+					fmt.Fprintf(b, "- `%s` (%s, %s): %s%s\n", n, ps.Type, how, oneLine(ps.Description), allowed(ps, ". Matches ", ". One of "))
+					continue
+				}
 				fmt.Fprintf(b, "- `%s` (%s, default `%v`%s): %s\n", n, ps.Type, ps.Default, dir, oneLine(ps.Description))
 			}
 		}
 	}
+}
+
+// allowed says what the values of a parameter can be, after the words for a pattern or for a list; "" when any text will do.
+func allowed(ps engine.ParamSpec, matches, oneOf string) string {
+	switch {
+	case ps.Matches != "":
+		return matches + "`" + ps.Matches + "`"
+	case len(ps.OneOf) > 0:
+		return oneOf + "`" + strings.Join(ps.OneOf, "`, `") + "`"
+	}
+	return ""
 }
 
 // kind says how a check decides.

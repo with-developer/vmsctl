@@ -90,7 +90,9 @@ a check and of a profile, the expressions a check is written with, and the facts
   format would be `format: 2`, and 1.x keeps reading `format: 1`.
 
 The limits on what a pack may contain ([How a pack is read](packs.md#how-a-pack-is-read)) can become stricter when
-that protects the machine that reads the pack; the release notes say so.
+that protects the machine that reads the pack; the release notes say so. The one other thing that a later release refuses: a
+control that maps `sysctl.parameter` or another check [that takes its setting from the profile](packs.md#checks-that-take-their-setting-from-the-profile)
+without giving it one. v1.5.0 loaded the pack, and the check never applied; now the whole pack does not load.
 
 ### The server API
 

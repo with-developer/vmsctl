@@ -229,10 +229,25 @@ func explainCheckWith(w io.Writer, c *engine.Check, indent string, set map[strin
 			}
 		}
 		value := fmt.Sprintf(label(lang, "default %v%s", "기본값 %v%s"), oneLineText(fmt.Sprint(p.Default)), dir)
-		if v, ok := set[name]; ok {
+		if how := p.ProfileText(lang == "ko"); how != "" {
+			if v, ok := set[name]; ok {
+				value = fmt.Sprintf(label(lang, "this control requires %q", "이 점검 항목의 값은 %q"), oneLineText(fmt.Sprint(v)))
+			} else {
+				value = oneLineText(how)
+			}
+		} else if v, ok := set[name]; ok {
 			value = fmt.Sprintf(label(lang, "this control requires %v; the check's default is %v%s", "이 점검 항목은 %v을(를) 요구합니다. 점검의 기본값은 %v%s"), oneLineText(fmt.Sprint(v)), oneLineText(fmt.Sprint(p.Default)), dir)
 		}
 		fmt.Fprintf(w, "%s%s %s (%s): %s\n", indent, label(lang, "Parameter", "매개변수"), oneLineText(name), value, oneLineText(p.Description))
+		if len(set) > 0 {
+			continue // what this control can no longer choose
+		}
+		switch {
+		case p.Matches != "":
+			fmt.Fprintf(w, "%s  %s %s\n", indent, label(lang, "Must match:", "형식:"), oneLineText(p.Matches))
+		case len(p.OneOf) > 0:
+			fmt.Fprintf(w, "%s  %s\n%s\n", indent, label(lang, "One of:", "쓸 수 있는 값:"), wrap(strings.Join(p.OneOf, ", "), indent+"    "))
+		}
 	}
 }
 

@@ -82,12 +82,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The example pack as it was in the release below: today's may use what a later one brought.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: v0.15.0
+          path: release
+          persist-credentials: false
       - run: docker pull --quiet debian:12
       - name: The example pack and its profile, with KISA
         uses: ./
         with:
           image: debian:12
-          pack: examples/policy-pack
+          pack: release/examples/policy-pack
           profile: kisa-2026 x-acme-baseline
           fail-on: none
           sarif-file: vmsctl.sarif
@@ -100,7 +106,7 @@ jobs:
         uses: ./
         with:
           image: debian:12
-          pack: examples/policy-pack
+          pack: release/examples/policy-pack
           fail-on: none
           version: v0.15.0
       - run: test "${{ steps.noprofile.outcome }}" = failure

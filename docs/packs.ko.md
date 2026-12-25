@@ -1,4 +1,4 @@
-<!-- translated from docs/packs.md @ b69dbbc0 -->
+<!-- translated from docs/packs.md @ e88302f7 -->
 # 정책 팩: 직접 만드는 점검과 프로파일
 
 정책 팩은 직접 만든 점검과 프로파일을 담은 디렉터리로, vmsctl에 내장된 콘텐츠와 같은 형식을 씁니다. vmsctl을
@@ -33,7 +33,8 @@ vmsctl은 팩이 결과를 실제보다 좋아 보이게 만들 수 없도록 �
   내장 콘텐츠나 다른 팩과 이름이 겹치지 않습니다.
 - 프로파일은 다른 프로파일의 제목을 쓸 수 없습니다.
 - 프로파일이 점검에 지정하는 매개변수는 점검의 기본값과 같거나 더 엄격해야 합니다. 더 느슨한 설정을 허용하고
-  싶다면 직접 점검을 작성하세요. 그 밖의 매개변수는 기본값을 그대로 두어야 합니다.
+  싶다면 직접 점검을 작성하세요. 그 밖의 매개변수는 기본값을 그대로 두어야 하며,
+  [프로파일이 값을 정하는 매개변수](#프로파일이-값을-정하는-점검)만 예외입니다.
 - 점검 항목의 심각도는 매핑한 점검 중 가장 높은 심각도로 올라갑니다. `--fail-on`이 점검 항목의 심각도를 기준으로
   판정하기 때문이며, 점검할 때 그렇게 올렸다고 알려 줍니다.
 - 파일 점검에는 경로를 최대 10개까지 쓸 수 있고, 경로 하나당 와일드카드는 최대 2개입니다. `/proc`, `/sys`, `/dev`
@@ -88,6 +89,12 @@ controls:
     title: The login banner belongs to root
     severity: low
     checks: [x-acme.motd-owned-by-root]
+  - id: ACME-04
+    title: Nobody can load another kernel into the running system
+    severity: medium
+    checks: [sysctl.parameter]
+    params:
+      sysctl.parameter: {name: kernel.kexec_load_disabled, value: "1"}
 ```
 
 프로파일을 고칠 때는 `revision`을 올리세요.
@@ -95,6 +102,33 @@ controls:
 기본 제공 점검 중에는 일부 경우를 다른 점검에 맡기고 자신은 해당하지 않게 되는 것이 있습니다. 어느 점검에 맡기는지는 설명에 나오며, 점검 항목에 둘 다
 넣으세요. 예를 들어 `services.no-telnet`, `services.no-r-services` 등 오래된 서비스의 점검은 컨테이너에 연결된 포트를
 `services.review-published-ports`에 맡깁니다.
+
+### 프로파일이 값을 정하는 점검
+
+기본 제공 점검 여섯 개는 무엇을 볼지 프로파일이 정해 주어야 동작합니다. 커널 매개변수나 sshd 키워드, 서비스를 하나 더
+점검하려고 점검을 새로 작성할 필요가 없습니다.
+
+| 점검 | 프로파일이 정하는 값 |
+|---|---|
+| `sysctl.parameter` | 커널 매개변수의 `name`과 `value` |
+| `ssh.setting`, `ssh.match-setting` | sshd 키워드 `setting`과 `pattern`. 두 번째 키워드는 `setting_2`와 `pattern_2` |
+| `services.unit-active` | 실행 중이어야 하는 systemd 유닛 `unit` |
+| `accounts.lockout-setting` | faillock.conf의 `setting`과 `pattern` |
+| `accounts.pwquality-file-setting` | pwquality.conf의 `setting`, `min`이나 `max`(또는 둘 다), 파일 하나만 인정할 때는 `file` |
+
+어떤 매개변수가 필수이고 어떤 이름을 쓸 수 있는지는 `vmsctl explain sysctl.parameter`와 [규칙 참조](rules.ko.md)에 나옵니다.
+필수 매개변수가 빠졌거나 목록에 없는 이름을 쓴 팩은 불러오지 않습니다. 철자가 틀린 키워드는 어디에서도 발견되지 않아 통과로
+나올 수 있기 때문입니다. 근거에 값이 표시되므로 명령이나 환경 변수를 담는 sshd 키워드(`ForceCommand`, `SetEnv` 등)는 목록에 없습니다.
+
+`pattern`은 200자 이내의 정규 표현식([RE2](https://github.com/google/re2/wiki/Syntax))이며, 값 전체와 일치해야 합니다. sshd 점검은
+대소문자를 구분하지 않습니다. sshd 패턴에는 같은 값의 표기를 모두 적으세요. `LoginGraceTime 1m`은 실행 중인 서버에서 `60`으로 읽히지만
+`Match` 블록, 마운트한 루트, 이미지에서는 파일에 적힌 그대로이므로 `60|1m`으로 써야 합니다. `PermitRootLogin without-password`는
+항상 `prohibit-password`로 읽힙니다. `Match` 블록이 설정을 바꿀 수 있으므로
+`ssh.setting`과 `ssh.match-setting`은 함께 매핑하세요.
+
+무엇을 요구할지는 점검 항목의 매개변수가 정하며, 팩이 너무 느슨하게 요구하는 것(`pattern: ".*"`)까지 막지는 않습니다. `vmsctl pack show`가
+점검 항목마다 매개변수를 보여 주니 팩을 검토할 때 확인하세요. 이 기능이 없는 이전 버전의 vmsctl은 이런 팩을 거부하므로, 필요한 버전을
+`requires_vmsctl`에 적으세요.
 
 ## 팩 사용하기
 

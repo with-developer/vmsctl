@@ -192,3 +192,25 @@ func TestExplainList(t *testing.T) {
 		t.Error("explain without an ID or --list succeeded")
 	}
 }
+
+// The parameters that only a profile sets are shown with what they can be, in the check, and with their value in a control.
+func TestExplainParametersOfTheProfile(t *testing.T) {
+	ctx := context.Background()
+	pack := copyExamplePack(t)
+	for _, tc := range []struct {
+		args       []string
+		want, none string
+	}{
+		{[]string{"sysctl.parameter"}, "Parameter name (set by the profile, required): The kernel parameter", "default )"},
+		{[]string{"sysctl.parameter"}, "  One of:\n    fs.protected_hardlinks, ", "default )"},
+		{[]string{"accounts.pwquality-file-setting"}, "Parameter max (set by the profile, required without min)", "default )"},
+		{[]string{"accounts.pwquality-file-setting"}, "  Must match: -?[0-9]{1,9}\n", "default )"},
+		{[]string{"ssh.setting", "--lang", "ko"}, "매개변수 pattern_2 (프로파일이 지정, setting_2와(과) 함께 쓰며 그때는 필수)", "기본값 )"},
+		{[]string{"ACME-04", "--pack", pack}, `Parameter name (this control requires "kernel.kexec_load_disabled")`, "One of:"},
+	} {
+		code, out, stderr := run(ctx, t, append([]string{"explain"}, tc.args...)...)
+		if code != ExitOK || !strings.Contains(out, tc.want) || strings.Contains(out, tc.none) {
+			t.Errorf("%v: exit %d %s, want %q and no %q:\n%s", tc.args, code, stderr, tc.want, tc.none, out)
+		}
+	}
+}

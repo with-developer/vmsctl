@@ -34,7 +34,8 @@ it is:
   nothing collides with built-in content or with another pack;
 - a profile may not take the title of another profile;
 - a parameter a profile sets for a check is as strict as the check's default or stricter (to accept a weaker
-  setting, write a check of your own); other kinds of parameters have to keep their default;
+  setting, write a check of your own); other kinds of parameters have to keep their default, except those that
+  [only a profile sets](#checks-that-take-their-setting-from-the-profile);
 - a control is raised to the severity of the checks it maps, because `--fail-on` gates on the severity of
   the control (the scan says so);
 - a file check lists at most 10 paths, with at most 2 wildcard elements each, none under `/proc`, `/sys` or `/dev`, and names them itself, not through
@@ -88,6 +89,12 @@ controls:
     title: The login banner belongs to root
     severity: low
     checks: [x-acme.motd-owned-by-root]
+  - id: ACME-04
+    title: Nobody can load another kernel into the running system
+    severity: medium
+    checks: [sysctl.parameter]
+    params:
+      sysctl.parameter: {name: kernel.kexec_load_disabled, value: "1"}
 ```
 
 Bump `revision` when you change a profile.
@@ -95,6 +102,33 @@ Bump `revision` when you change a profile.
 Some built-in checks leave a case to another one, and then do not apply: their description names it. Map both in the control.
 `services.no-telnet`, `services.no-r-services` and the other checks of legacy services, for example, leave a port of a container to
 `services.review-published-ports`.
+
+### Checks that take their setting from the profile
+
+Six built-in checks ask for nothing until a profile says what: they save you from writing a check of your own for one more
+kernel parameter, sshd keyword or service.
+
+| Check | What the profile gives it |
+|---|---|
+| `sysctl.parameter` | `name` and `value` of a kernel parameter |
+| `ssh.setting`, `ssh.match-setting` | `setting`, an sshd keyword, and `pattern`; a second one in `setting_2` and `pattern_2` |
+| `services.unit-active` | `unit`, the systemd unit that must be running |
+| `accounts.lockout-setting` | `setting` of faillock.conf, and `pattern` |
+| `accounts.pwquality-file-setting` | `setting` of pwquality.conf, `min` or `max` or both, and `file` when only one file counts |
+
+`vmsctl explain sysctl.parameter` and the [rule reference](rules.md) say which of the parameters are required and which names a
+check knows. A pack does not load when a required one is missing or when a name is not in the list: a misspelled keyword would
+otherwise be found nowhere, and pass. The list of sshd keywords leaves out those that hold a command or an environment
+(`ForceCommand`, `SetEnv` and others), because the evidence shows values.
+
+A `pattern` is a regular expression ([RE2](https://github.com/google/re2/wiki/Syntax)) of at most 200 characters that the whole value has to match; the
+sshd checks take no notice of case. Write an sshd pattern for every spelling of the value: a running server says `60` for `LoginGraceTime 1m`, but a
+`Match` block, a mounted root and an image have what is in the file, so ask for `60|1m`. `PermitRootLogin without-password` is
+always `prohibit-password`. Map `ssh.setting` and `ssh.match-setting` together, as a `Match` block can change what the first one looks at.
+
+A control says what its parameters ask for, and nothing stops a pack from asking for too little (`pattern: ".*"`): `vmsctl pack show`
+lists the parameters of every control, for whoever reviews the pack. A vmsctl that does not have this yet refuses such a pack; say which
+release it needs in `requires_vmsctl`.
 
 ## Using a pack
 

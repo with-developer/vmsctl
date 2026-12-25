@@ -29,8 +29,21 @@ remediation_ko: >-
 applies: >-
   params.setting != "" && params.pattern != ""
 params:
-  setting: {type: string, default: "", description: "The faillock.conf setting, for example deny"}
-  pattern: {type: string, default: "", description: "A regular expression the whole value must match, for example [1-3]"}
+  setting:
+    type: string
+    default: ""
+    description: "The faillock.conf setting, for example deny"
+    from_profile: required
+    one_of: [
+      admin_group, audit, deny, dir, even_deny_root, fail_interval, local_users_only, no_log_info, nodelay, root_unlock_time,
+      silent, unlock_time,
+    ]
+  pattern:
+    type: string
+    default: ""
+    description: "A regular expression the whole value must match, for example [1-3]"
+    from_profile: required
+    pattern: true
 failure: >-
   pam_faillock does not lock accounts, or /etc/security/faillock.conf does not set the setting that the profile names to the required value.
 expect: >-
