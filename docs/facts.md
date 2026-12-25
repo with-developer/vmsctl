@@ -647,8 +647,8 @@ Sysctl are the `sysctl` facts: the kernel parameters that checks read (sysctlKey
 
 | Path | Type | |
 |---|---|---|
-| `sysctl.live` | bool | Live is true when the values are what the running kernel reports (/proc/sys). Otherwise they are what the configuration files set at boot, and a parameter they do not set is absent: the kernel's own default is not known. A container image shares the kernel of its host, so it has no values at all (the checks do not apply to it). |
-| `sysctl.params` | map of setting | Params are keyed by the parameter's name with dots, e.g. kernel.kptr_restrict. From the files, a parameter whose value at boot depends on the tool that applies them is absent and not determined (unknown to the checks): such as one that only a wildcard key (net.ipv4.conf.*.log_martians) sets, that a line sets and a later "-key" line takes out, that hidden files of sysctl.d change, or that /etc/sysctl.conf changes where no link in sysctl.d has systemd-sysctl read it or a later file sets another value. |
+| `sysctl.live` | bool | Live is true when the values are what the running kernel reports (/proc/sys). Otherwise they are what the configuration files set at boot, those of sysctl.d(5) and the one of ufw where it starts at boot. A parameter they do not set has the kernel's default, with explicit false, where the source of every supported kernel fixes it (sysctlDefaults), and is absent otherwise. A container image shares the kernel of its host, so it has no values at all (the checks do not apply to it). |
+| `sysctl.params` | map of setting | Params are keyed by the parameter's name with dots, e.g. kernel.kptr_restrict. From the files, a parameter whose value at boot depends on the tool that applies them is absent and not determined (unknown to the checks): such as one that only a wildcard key (net.ipv4.conf.*.log_martians) sets, that a line sets and a later "-key" line takes out, that hidden files of sysctl.d change, or that /etc/sysctl.conf changes where no link in sysctl.d has systemd-sysctl read it or a later file sets another value. So is one that ufw sets to another value than those files. |
 | `sysctl.params{}.value` | string | Value is the effective value as text. |
 | `sysctl.params{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `sysctl.params{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
@@ -661,7 +661,7 @@ Sysctl are the `sysctl` facts: the kernel parameters that checks read (sysctlKey
 | `sysctl.saved{}.value` | string | Value is the effective value as text. |
 | `sysctl.saved{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `sysctl.saved{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
-| `sysctl.saved_not_applied` | list of string | SavedNotApplied are the parameters of Saved that no line surely sets at boot: the only lines are in a file that another one hides, in one that not every tool reads (a hidden file, an /etc/sysctl.conf that no link in sysctl.d leads to), or are wildcards, or a line takes the value out again. |
+| `sysctl.saved_not_applied` | list of string | SavedNotApplied are the parameters of Saved that no line surely sets at boot: the only lines are in a file that another one hides, in one that not every tool reads (a hidden file, an /etc/sysctl.conf that no link in sysctl.d leads to), or are wildcards, or a line takes the value out again, or ufw sets another value when it starts. |
 
 ## `target`
 

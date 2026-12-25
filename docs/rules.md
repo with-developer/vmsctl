@@ -740,7 +740,7 @@ Checks the kernel parameter kernel.dmesg_restrict (1 limits dmesg to privileged 
 
 Pings to a broadcast address are ignored (브로드캐스트 주소로 온 ping을 무시함) — severity low, compares one setting.
 
-Checks the kernel parameter net.ipv4.icmp_echo_ignore_broadcasts (1: do not answer them). On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot, and a parameter they do not set cannot be judged.
+Checks the kernel parameter net.ipv4.icmp_echo_ignore_broadcasts (1: do not answer them). On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot (and, where ufw starts at boot, the file of its own that it applies then, /etc/ufw/sysctl.conf; where the two disagree, which value is left is not known: ERROR), or the default of 1, which every kernel has.
 
 **Why.** Answering broadcast pings lets an attacker use the host to amplify traffic towards a victim.
 
@@ -750,7 +750,7 @@ Checks the kernel parameter net.ipv4.icmp_echo_ignore_broadcasts (1: do not answ
 
 ICMP redirects are neither accepted nor sent (ICMP 리다이렉트를 받지도 보내지도 않음) — severity medium, evaluates an expression.
 
-Checks net.ipv4.conf.all.accept_redirects, net.ipv4.conf.default.accept_redirects, net.ipv4.conf.all.send_redirects and net.ipv4.conf.default.send_redirects, which must all be 0, and that no network interface accepts or sends redirects on its own. "all" does not cover the interfaces: the kernel sends redirects where "all" or the interface has it on, and accepts them where either has (on an interface that forwards, where both have). "default" covers only interfaces that have no address yet. On a running host the values are what the kernel reports, for every interface but the loopback one, where no redirect arrives from a network. For a mounted root they are what the files of sysctl.d(5) set at boot: one of the four that they do not set cannot be judged, a line that turns redirects on for an interface by name fails, and one that does so with a wildcard (net.ipv4.conf.*.send_redirects = 1) cannot be judged, because not every version of the tools applies it.
+Checks net.ipv4.conf.all.accept_redirects, net.ipv4.conf.default.accept_redirects, net.ipv4.conf.all.send_redirects and net.ipv4.conf.default.send_redirects, which must all be 0, and that no network interface accepts or sends redirects on its own. "all" does not cover the interfaces: the kernel sends redirects where "all" or the interface has it on, and accepts them where either has (on an interface that forwards, where both have). "default" covers only interfaces that have no address yet. On a running host the values are what the kernel reports, for every interface but the loopback one, where no redirect arrives from a network. For a mounted root they are what the files of sysctl.d(5) set at boot (and, where ufw starts at boot, the file of its own that it applies then, /etc/ufw/sysctl.conf; where the two disagree, which value is left is not known: ERROR). One of the four that they do not set has the kernel's default, which is 1 and fails; only that of net.ipv4.conf.all.accept_redirects depends on forwarding, so when it alone is missing the result is ERROR. A line that turns redirects on for an interface by name fails, and one that does so with a wildcard (net.ipv4.conf.*.send_redirects = 1) cannot be judged, because not every version of the tools applies it.
 
 **Why.** A forged redirect changes the routes of a host, and a host that sends redirects tells others about its network.
 
@@ -770,11 +770,11 @@ Checks the kernel parameter kernel.kptr_restrict (1 or 2 hides kernel pointers f
 
 Packets with impossible source addresses are logged (있을 수 없는 출발지 주소의 패킷을 기록함) — severity low, evaluates an expression.
 
-Checks that log_martians is on (not 0) for every network interface: the kernel then logs "martian" packets, whose source address cannot be right on the interface they came in on (a loopback or reserved address arriving from the network; with reverse-path filtering on, see sysctl.rp-filter, also an address that routing says lives elsewhere). The kernel logs on an interface when "all" or that interface's own setting is on, so net.ipv4.conf.all.log_martians covers every interface, the existing ones and those that appear later. When it is 0, each interface must have its own on, and net.ipv4.conf.default.log_martians too, which is what an interface added later starts with; "default" alone does not reach an interface that has an address already. On a running host the values are what the kernel reports, for every interface but the loopback one. For a mounted root they are what the files of sysctl.d(5) set at boot, and a value they do not set is the kernel's default, 0, which every kernel has. When only "default" or a wildcard line (net.ipv4.conf.*.log_martians) in the files turns it on, or /etc/sysctl.conf changes it where systemd-sysctl does not read that file last, what the interfaces end up with is not known: ERROR.
+Checks that log_martians is on (not 0) for every network interface: the kernel then logs "martian" packets, whose source address cannot be right on the interface they came in on (a loopback or reserved address arriving from the network; with reverse-path filtering on, see sysctl.rp-filter, also an address that routing says lives elsewhere). The kernel logs on an interface when "all" or that interface's own setting is on, so net.ipv4.conf.all.log_martians covers every interface, the existing ones and those that appear later. When it is 0, each interface must have its own on, and net.ipv4.conf.default.log_martians too, which is what an interface added later starts with; "default" alone does not reach an interface that has an address already. On a running host the values are what the kernel reports, for every interface but the loopback one. For a mounted root they are what the files of sysctl.d(5) set at boot, and a value they do not set is the kernel's default, 0, which every kernel has. Where ufw starts at boot, the file that it applies then (/etc/ufw/sysctl.conf, which sets 0 as shipped) counts too; systemd does not say which of the two comes last, so where they disagree the result is ERROR. When only "default" or a wildcard line (net.ipv4.conf.*.log_martians) in the files turns it on, or /etc/sysctl.conf changes it where systemd-sysctl does not read that file last, what the interfaces end up with is not known: ERROR.
 
 **Why.** Martian packets are a sign of spoofing or of a broken network; without a log they are dropped and nobody learns that they arrived.
 
-**Fix.** Set net.ipv4.conf.all.log_martians = 1 (and net.ipv4.conf.default.log_martians = 1, which many guides also ask for) in a file of /etc/sysctl.d and apply it with `sysctl --system`. The messages go to the kernel log, so watch its volume on a host that sits on a noisy network.
+**Fix.** Set net.ipv4.conf.all.log_martians = 1 (and net.ipv4.conf.default.log_martians = 1, which many guides also ask for) in a file of /etc/sysctl.d and apply it with `sysctl --system`. If ufw is on, set both to 1 in /etc/ufw/sysctl.conf as well (net/ipv4/conf/all/log_martians=1): ufw applies that file at each start, and as shipped it turns the log off again at the next boot. The messages go to the kernel log, so watch its volume on a host that sits on a noisy network.
 
 #### `sysctl.protected-links`
 
@@ -800,7 +800,7 @@ Checks the kernel parameter kernel.yama.ptrace_scope (1 or more limits ptrace to
 
 Packets with a source that cannot come from their interface are dropped (출발지가 인터페이스와 맞지 않는 패킷을 버림) — severity medium, evaluates an expression.
 
-Checks that reverse path filtering (rp_filter: 1 strict, 2 loose) is on for every network interface. The kernel uses the higher value of net.ipv4.conf.all.rp_filter and of the interface's own, so "all" covers every interface when it is on. When it is 0, as many distributions leave it, each interface must have its own on, and net.ipv4.conf.default.rp_filter too, which is what an interface added later starts with. On a running host the values are what the kernel reports, for every interface but the loopback one. For a mounted root they are what the files of sysctl.d(5) set at boot. When they do not set "all", or leave it at 0 and turn the filter on with "default" or a wildcard (net.ipv4.conf.*.rp_filter), what each interface ends up with is not known: ERROR.
+Checks that reverse path filtering (rp_filter: 1 strict, 2 loose) is on for every network interface. The kernel uses the higher value of net.ipv4.conf.all.rp_filter and of the interface's own, so "all" covers every interface when it is on. When it is 0, as many distributions leave it, each interface must have its own on, and net.ipv4.conf.default.rp_filter too, which is what an interface added later starts with. On a running host the values are what the kernel reports, for every interface but the loopback one. For a mounted root they are what the files of sysctl.d(5) set at boot (and, where ufw starts at boot, the file of its own that it applies then, /etc/ufw/sysctl.conf; where the two disagree, which value is left is not known: ERROR), and a value they do not set is 0, the default of every kernel. When they leave "all" at 0 and turn the filter on with "default" or a wildcard (net.ipv4.conf.*.rp_filter), what each interface ends up with is not known: ERROR.
 
 **Why.** Reverse path filtering drops packets with forged source addresses.
 
@@ -810,7 +810,7 @@ Checks that reverse path filtering (rp_filter: 1 strict, 2 loose) is on for ever
 
 Source-routed packets are refused (소스 라우팅 패킷을 거부함) — severity medium, evaluates an expression.
 
-Checks that no network interface accepts packets that name their own route. The kernel accepts them only where accept_source_route is on for both "all" and the interface, so net.ipv4.conf.all.accept_source_route = 0 refuses them everywhere. When it is on, each interface must have its own off, and net.ipv4.conf.default.accept_source_route too, which is what an interface added later starts with. On a running host the values are what the kernel reports, for every interface but the loopback one. For a mounted root they are what the files of sysctl.d(5) set at boot. When they do not set "all", or turn it on and set 0 only with "default" or a wildcard (net.ipv4.conf.*.accept_source_route), what each interface ends up with is not known: ERROR.
+Checks that no network interface accepts packets that name their own route. The kernel accepts them only where accept_source_route is on for both "all" and the interface, so net.ipv4.conf.all.accept_source_route = 0 refuses them everywhere. When it is on, each interface must have its own off, and net.ipv4.conf.default.accept_source_route too, which is what an interface added later starts with. On a running host the values are what the kernel reports, for every interface but the loopback one. For a mounted root they are what the files of sysctl.d(5) set at boot (and, where ufw starts at boot, the file of its own that it applies then, /etc/ufw/sysctl.conf; where the two disagree, which value is left is not known: ERROR). When they do not set "all", it is 0, the default of every kernel. When they turn it on and set 0 only with "default" or a wildcard (net.ipv4.conf.*.accept_source_route), what each interface ends up with is not known: ERROR.
 
 **Why.** A sender that picks the route of its packets can steer them around the filters of the network.
 
@@ -830,7 +830,7 @@ Checks the kernel parameter fs.suid_dumpable (0: a program that changed its priv
 
 TCP SYN cookies are on (TCP SYN 쿠키가 켜져 있음) — severity medium, compares one setting.
 
-Checks the kernel parameter net.ipv4.tcp_syncookies (1: answer a flood of connection attempts with cookies once the queue is full). On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot, and a parameter they do not set cannot be judged.
+Checks the kernel parameter net.ipv4.tcp_syncookies (1: answer a flood of connection attempts with cookies once the queue is full). On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot, and a parameter they do not set cannot be judged. Where ufw starts at boot, the file that it applies then (/etc/ufw/sysctl.conf) counts too; where it and the other files disagree the result is ERROR.
 
 **Why.** SYN cookies keep a flood of half-open connections from using up the memory of the connection queue.
 
@@ -2436,7 +2436,7 @@ Checks the kernel parameter kernel.dmesg_restrict (1 limits dmesg to privileged 
 
 Pings to a broadcast address are ignored (브로드캐스트 주소로 온 ping을 무시함) — severity low, compares one setting.
 
-Checks the kernel parameter net.ipv4.icmp_echo_ignore_broadcasts (1: do not answer them). On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot, and a parameter they do not set cannot be judged.
+Checks the kernel parameter net.ipv4.icmp_echo_ignore_broadcasts (1: do not answer them). On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot (and, where ufw starts at boot, the file of its own that it applies then, /etc/ufw/sysctl.conf; where the two disagree, which value is left is not known: ERROR), or the default of 1, which every kernel has.
 
 **Why.** Answering broadcast pings lets an attacker use the host to amplify traffic towards a victim.
 
@@ -2446,7 +2446,7 @@ Checks the kernel parameter net.ipv4.icmp_echo_ignore_broadcasts (1: do not answ
 
 A kernel parameter that the control names has the required value (점검 항목이 정한 커널 매개변수가 요구하는 값임) — severity medium, evaluates an expression.
 
-Checks that the kernel parameter named by the parameter `name` (such as kernel.kexec_load_disabled) has exactly the value of the parameter `value`. On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot, and a parameter they do not set cannot be judged, nor can one that the kernel does not have (those of IPv6 where IPv6 is off). The profile that uses this check says which parameter and value. Only a profile sets the parameters.
+Checks that the kernel parameter named by the parameter `name` (such as kernel.kexec_load_disabled) has exactly the value of the parameter `value`. On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot (and, where ufw starts at boot, the file of its own that it applies then, /etc/ufw/sysctl.conf; where the two disagree, which value is left is not known: ERROR). A parameter they do not set has the kernel's default where every supported kernel has the same one (some of net.ipv4), and cannot be judged otherwise, nor can one that the kernel does not have (those of IPv6 where IPv6 is off). The profile that uses this check says which parameter and value. Only a profile sets the parameters.
 
 **Why.** Many protections of the kernel and of its network stack are off, or weaker than a standard asks for, until a parameter turns them on.
 
@@ -2461,7 +2461,7 @@ Checks that the kernel parameter named by the parameter `name` (such as kernel.k
 
 TCP SYN cookies are on (TCP SYN 쿠키가 켜져 있음) — severity medium, compares one setting.
 
-Checks the kernel parameter net.ipv4.tcp_syncookies (1: answer a flood of connection attempts with cookies once the queue is full). On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot, and a parameter they do not set cannot be judged.
+Checks the kernel parameter net.ipv4.tcp_syncookies (1: answer a flood of connection attempts with cookies once the queue is full). On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot, and a parameter they do not set cannot be judged. Where ufw starts at boot, the file that it applies then (/etc/ufw/sysctl.conf) counts too; where it and the other files disagree the result is ERROR.
 
 **Why.** SYN cookies keep a flood of half-open connections from using up the memory of the connection queue.
 
@@ -2914,11 +2914,11 @@ Checks the kernel parameter kernel.dmesg_restrict (1 limits dmesg to privileged 
 
 A kernel parameter that the control names is saved in a configuration file (점검 항목이 지정한 커널 매개변수가 설정 파일에 저장되어 있음) — severity medium, evaluates an expression.
 
-Checks that the files of sysctl.d(5) or /etc/sysctl.conf set the kernel parameter named by the parameter `name` (such as net.ipv4.tcp_syncookies) to the value of the parameter `value`, and that no line of them sets another value, also in a file that another one of the same name hides. The files are read on a running host too, whose kernel is a check of its own (sysctl.parameter). One of the lines has to be applied at boot: a line of a hidden file, of an /etc/sysctl.conf that systemd-sysctl does not read, or with a wildcard is not enough. With `may_be_missing: "yes"` a parameter that no line sets passes. The profile that uses this check says which parameter and value. Only a profile sets the parameters.
+Checks that the files of sysctl.d(5) or /etc/sysctl.conf set the kernel parameter named by the parameter `name` (such as net.ipv4.tcp_syncookies) to the value of the parameter `value`, and that no line of them sets another value, also in a file that another one of the same name hides. The files are read on a running host too, whose kernel is a check of its own (sysctl.parameter). One of the lines has to be applied at boot: a line of a hidden file, of an /etc/sysctl.conf that systemd-sysctl does not read, or with a wildcard is not enough, nor is any line where ufw starts at boot and sets another value (in /etc/ufw/sysctl.conf). With `may_be_missing: "yes"` a parameter that no line sets passes. The profile that uses this check says which parameter and value. Only a profile sets the parameters.
 
 **Why.** A value that only the running kernel has is gone after the next boot, and of two lines that disagree it takes a close look at the order of the files to tell which one counts.
 
-**Fix.** Set the parameter to the value in one file of /etc/sysctl.d (for example `net.ipv4.tcp_syncookies = 1`), remove the lines that set another value from the other files of sysctl.d and from /etc/sysctl.conf, and apply the files with `sysctl --system`.
+**Fix.** Set the parameter to the value in one file of /etc/sysctl.d (for example `net.ipv4.tcp_syncookies = 1`), remove the lines that set another value from the other files of sysctl.d and from /etc/sysctl.conf, and apply the files with `sysctl --system`. Where ufw is on, set it to the same value in /etc/ufw/sysctl.conf if that file has the parameter.
 
 **Parameters.**
 
@@ -2930,7 +2930,7 @@ Checks that the files of sysctl.d(5) or /etc/sysctl.conf set the kernel paramete
 
 TCP SYN cookies are on (TCP SYN 쿠키가 켜져 있음) — severity medium, compares one setting.
 
-Checks the kernel parameter net.ipv4.tcp_syncookies (1: answer a flood of connection attempts with cookies once the queue is full). On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot, and a parameter they do not set cannot be judged.
+Checks the kernel parameter net.ipv4.tcp_syncookies (1: answer a flood of connection attempts with cookies once the queue is full). On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot, and a parameter they do not set cannot be judged. Where ufw starts at boot, the file that it applies then (/etc/ufw/sysctl.conf) counts too; where it and the other files disagree the result is ERROR.
 
 **Why.** SYN cookies keep a flood of half-open connections from using up the memory of the connection queue.
 

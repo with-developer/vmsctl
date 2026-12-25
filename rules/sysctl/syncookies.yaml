@@ -1,13 +1,14 @@
 id: sysctl.syncookies
-version: 1
+version: 2
 title: TCP SYN cookies are on
 title_ko: TCP SYN 쿠키가 켜져 있음
 severity: medium
 description: >-
-  Checks the kernel parameter net.ipv4.tcp_syncookies (1: answer a flood of connection attempts with cookies once the queue is full). On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot, and a parameter they do not set cannot be judged.
+  Checks the kernel parameter net.ipv4.tcp_syncookies (1: answer a flood of connection attempts with cookies once the queue is full). On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot, and a parameter they do not set cannot be judged. Where ufw starts at boot, the file that it applies then (/etc/ufw/sysctl.conf) counts too; where it and the other files disagree the result is ERROR.
 description_ko: >-
   커널 매개변수 net.ipv4.tcp_syncookies를 확인합니다(1이면 연결 대기열이 가득 찼을 때 쏟아지는 연결 시도에 쿠키로 응답합니다). 실행 중인 호스트에서는
   커널이 알려 주는 값을 쓰고, 마운트한 루트에서는 부팅할 때 sysctl.d(5)의 파일이 정하는 값을 씁니다. 그 파일이 정하지 않은 매개변수는 판단할 수 없습니다.
+  부팅할 때 ufw가 시작되면 ufw가 적용하는 /etc/ufw/sysctl.conf도 봅니다. 이 파일과 다른 파일의 값이 다르면 ERROR입니다.
 rationale: >-
   SYN cookies keep a flood of half-open connections from using up the memory of the connection queue.
 rationale_ko: >-
