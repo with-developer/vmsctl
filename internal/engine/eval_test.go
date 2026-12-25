@@ -459,3 +459,54 @@ func TestCompareKeysIsATotalOrder(t *testing.T) {
 		t.Error("show[2] must come before show[10]")
 	}
 }
+
+// A key of a map that a check only asks for is evidence, there or not, unless a line has the key or the keys of the map already.
+func TestKeysThatAreAskedForAreEvidence(t *testing.T) {
+	known := map[string]Collector{"svc": demoSvc()}
+	base, err := newBaseEnv(known)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for expect, want := range map[string]string{
+		`has(svc.config.nosuch)`:                                                        "svc.config",
+		`"nosuch" in svc.config`:                                                        "svc.config",
+		`svc.config.a.value == "1" && has(svc.config.b)`:                                `svc.config.a svc.config.b`,
+		`svc.config.a.value == "1" && "b" in svc.config`:                                `svc.config.a svc.config["b"]`,
+		`svc.config.a.value == "1" && "b" in svc.config && has(svc.config.b)`:           `svc.config.a svc.config["b"]`,
+		`"a" in svc.config && svc.config.a.value == "1"`:                                `svc.config.a`,
+		`has(svc.config.a) && svc.config["a"].value == "1"`:                             `svc.config["a"]`,
+		`svc.config.a.value == "1" && svc.config[?"b"].hasValue() && "b" in svc.config`: `svc.config.a svc.config["b"]`,
+		`svc.config.a.value == "1" && svc.why in svc.config`:                            `svc.config.a svc.why`,
+		`svc.present && "x" in ["x"]`:                                                   `svc.present`,
+	} {
+		p, err := compileExpr(base, known, "expect", expect, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, fp := range factPaths(p, known) {
+			got = append(got, fp.path)
+		}
+		if s := strings.Join(got, " "); s != want {
+			t.Errorf("%s reads %s, want %s", expect, s, want)
+		}
+	}
+}
+
+// A note is one line of a check that passes or that a person decides and reads its field; one about a field that is not there is a bug
+// of the collector, which is not passed over in silence.
+func TestNotes(t *testing.T) {
+	svc := demoSvc()
+	svc.notes = []Note{{Fields: []string{"users"}, Key: "/etc/dir", Text: "a directory was not asked"}, {Fields: []string{"users", "why"}, Key: "/etc/dir", Text: "said already"}}
+	res := attestScanOf(t, Options{}, svc)
+	if ev := checkOf(t, res, "x.show").Evidence; len(ev) != 3 || ev[0].Text != "a directory was not asked" {
+		t.Errorf("x.show: %+v", ev)
+	}
+	if ev := checkOf(t, res, "x.fail").Evidence; len(ev) != 1 {
+		t.Errorf("x.fail: %+v", ev)
+	}
+	svc.notes[1].Fields[1] = "nosuch"
+	if c := checkOf(t, attestScanOf(t, Options{}, svc), "x.fail"); c.Status != StatusError || !strings.Contains(c.Reason, `"nosuch"`) {
+		t.Errorf("a note about no field: %s (%s)", c.Status, c.Reason)
+	}
+}

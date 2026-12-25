@@ -178,6 +178,9 @@ type ManualSpec struct {
 	Guidance   string `yaml:"guidance"`
 	GuidanceKo string `yaml:"guidance_ko"`
 	Show       string `yaml:"show"`
+	// ShowPartial shows what was seen, too, when a collector saw only a part of it. It is for a show that lists what there is: one
+	// that says that something is missing (a group without accounts) would then say so of what was not seen.
+	ShowPartial bool `yaml:"show_partial"`
 }
 
 // TestCase is one rule test (ADR 0006 §9).

@@ -31,6 +31,7 @@ U-02 FAIL
   accounts.password-quality-root FAIL
     - pam.password_quality.module = ""
     - pam.password_quality.settings.enforcing: not set
+    - pam.password_quality.settings["enforce_for_root"]: not set
   accounts.password-max-age FAIL
     - "99999" (explicit); expected 1–90  [/etc/login.defs:97]
   accounts.password-max-age-existing PASS
@@ -38,6 +39,7 @@ U-02 FAIL
     - "0" (explicit); expected 1–99999  [/etc/login.defs:98]
   accounts.password-history FAIL
     - pam.password_history.module = ""
+    - pam.password_history.settings.enforce_for_root: not set
     - pam.password_history.settings.remember: not set
 
 U-03 FAIL

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"iter"
 	"maps"
 	"math"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/with-developer/vmsctl/internal/engine"
 	"github.com/with-developer/vmsctl/internal/hostfs"
 )
 
@@ -362,6 +364,70 @@ func isMusl(fsys hostfs.FS) bool {
 	return !bytes.Contains(shell, []byte("/ld-linux")) && !bytes.Contains(shell, []byte("/ld64.so."))
 }
 
+// nsswitchLines goes over the lines of nsswitch.conf: a database (passwd) and its services, without the actions ([NOTFOUND=return]).
+func nsswitchLines(data []byte) iter.Seq2[string, []string] {
+	brackets := strings.NewReplacer("[", " [", "]", "] ")
+	return func(yield func(string, []string) bool) {
+		for line := range strings.Lines(string(data)) {
+			line, _, _ = strings.Cut(line, "#")
+			database, rest, _ := strings.Cut(line, ":")
+			var services []string
+			action := false // inside an action
+			for _, s := range fieldsASCII(brackets.Replace(rest)) {
+				if action = action || s[0] == '['; action {
+					action = !strings.HasSuffix(s, "]")
+					continue
+				}
+				services = append(services, s)
+			}
+			if !yield(trimASCII(database), services) {
+				return
+			}
+		}
+	}
+}
+
+// directoryServices are the services of nsswitch.conf that ask a directory.
+var directoryServices = []string{"sss", "ldap", "winbind", "nis", "nisplus", "hesiod"}
+
+// otherDirectories are those of a cloud (Google's OS Login) and of single products: One Identity, Centrify, PowerBroker, Ubuntu's authd,
+// Himmelblau, Kanidm, and the local copy of a directory that nsscache makes.
+var otherDirectories = []string{"oslogin", "vas4", "centrifydc", "lsass", "authd", "himmelblau", "kanidm", "cache"}
+
+// directoryNote is the note for fields that have what the local files say of a database (passwd, group, shadow), when nsswitch.conf also
+// names a directory for it, which is not asked. Red Hat names sss in the stock file, so SSSD counts only where its configuration is seen.
+func directoryNote(fsys hostfs.FS, database string, fields ...string) []engine.Note {
+	name, data, err := readNsswitch(fsys)
+	if err != nil || isMusl(fsys) {
+		return nil
+	}
+	what := map[string]string{"passwd": "accounts", "group": "groups", "shadow": "passwords"}[database]
+	var named []string
+	for db, services := range nsswitchLines(data) {
+		if db != database && (database != "group" || db != "initgroups") { // initgroups has the groups of a login
+			continue
+		}
+		for _, s := range services {
+			if (slices.Contains(directoryServices, s) || slices.Contains(otherDirectories, s)) && !slices.Contains(named, s) && (s != "sss" || sssdSeen(fsys)) {
+				named = append(named, s)
+			}
+		}
+	}
+	if len(named) == 0 {
+		return nil
+	}
+	return []engine.Note{{Fields: fields, Key: name, Text: fmt.Sprintf("%s names %s for %s too: only the %s of the local files were looked at", name, strings.Join(named, " and "), what, what)}}
+}
+
+// sssdSeen reports whether there is a configuration of SSSD; false also when that is not known (its directory is for root only).
+func sssdSeen(fsys hostfs.FS) bool {
+	if _, err := fsys.Lstat("/etc/sssd/sssd.conf"); err == nil {
+		return true
+	}
+	entries, _, err := hostfs.ReadDirN(fsys, "/etc/sssd/conf.d", 1000)
+	return err == nil && slices.ContainsFunc(entries, func(e hostfs.FileInfo) bool { return strings.HasSuffix(e.Name(), ".conf") })
+}
+
 // otherAccountSource names where /etc/nsswitch.conf has what is in these databases (passwd, group, ...) from besides the files, "" for
 // nowhere. nis is whether they have a "+" line, which compat reads as "and those of NIS", as do old versions of glibc without a line for the database.
 // onlySSSD is true when SSSD is all there is.
@@ -371,20 +437,13 @@ func otherAccountSource(fsys hostfs.FS, nis bool, databases ...string) (other st
 		return err.Error(), false
 	}
 	named := map[string]bool{}
-	for line := range strings.Lines(string(data)) {
-		line, _, _ = strings.Cut(line, "#")
-		database, services, _ := strings.Cut(line, ":")
-		if !slices.Contains(databases, trimASCII(database)) {
+	for database, services := range nsswitchLines(data) {
+		if !slices.Contains(databases, database) {
 			continue
 		}
-		named[trimASCII(database)] = true
-		services = strings.NewReplacer("[", " [", "]", "] ").Replace(services)
-		action := false // inside [NOTFOUND=return]
-		for _, s := range fieldsASCII(services) {
-			action = action || s[0] == '['
+		named[database] = true
+		for _, s := range services {
 			switch {
-			case action:
-				action = !strings.HasSuffix(s, "]")
 			case s == "compat" && nis:
 				return name + " names compat, which adds the accounts of NIS at a \"+\" line", false
 			case localSource(fsys, s):
