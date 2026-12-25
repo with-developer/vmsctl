@@ -387,16 +387,18 @@ do not have to re-implement PAM.
 
 ## `postfix`
 
-Postfix is the `postfix` facts: /etc/postfix/main.cf.
+Postfix is the `postfix` facts: /etc/postfix/main.cf, and the options of the
+smtpd services in /etc/postfix/master.cf.
 
 | Path | Type | |
 |---|---|---|
 | `postfix.present` | bool | Present is false when /etc/postfix/main.cf does not exist. |
-| `postfix.settings` | map of setting | Settings are the parameters set in main.cf (the last assignment wins, as in Postfix) and the defaults of the ones the checks read. |
+| `postfix.settings` | map of setting | Settings are the parameters set in main.cf (the last assignment wins, as in Postfix) and the defaults of the ones the checks read. disable_vrfy_command is that of a service of master.cf that answers VRFY, when an option there decides it. |
 | `postfix.settings{}.value` | string | Value is the effective value as text. |
 | `postfix.settings{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `postfix.settings{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
 | `postfix.relay_problems` | list of string | RelayProblems say why the configuration lets anyone relay mail through the server, one sentence each; empty when it does not. |
+| `postfix.relay_review` | list of string | RelayReview says what a person has to look at to know whether anyone can relay mail through the server, when nothing else decides it: tables that are not followed, one sentence each. |
 
 ## `rhosts`
 
