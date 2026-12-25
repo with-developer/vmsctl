@@ -31,12 +31,14 @@ var ignoringLines = map[string]struct {
 	"cap":                           {"auth [success=ok default=1] pam_cap.so", "maybe"},
 	"cap, both go on":               {"auth [success=ok ignore=ignore default=bad] pam_cap.so", "no"},
 	"cap, required":                 {"auth required pam_cap.so", "no"},
-	"a type that it does not have":  {"auth [success=ok default=1] pam_umask.so", "maybe"},
+	"a type that it does not have":  {"auth [success=ok default=1] pam_umask.so", "yes"},
+	"such a type, sufficient":       {"auth sufficient pam_umask.so", "no"},
+	"such a type, named":            {"auth [module_unknown=ignore default=1] pam_limits.so", "no"},
 	"debug":                         {"auth [success=ok default=1] pam_debug.so", "no"},
 	"debug with a result":           {"auth [success=ok default=1] pam_debug.so auth=perm_denied", "maybe"},
 	"echo":                          {"auth [success=ok default=1] pam_echo.so hello", "no"},
 	"echo of a file":                {"auth [success=ok default=1] pam_echo.so file=/etc/motd", "maybe"},
-	"selinux":                       {"auth [success=ok default=1] pam_selinux.so", "maybe"},
+	"selinux":                       {"auth [success=ok default=1] pam_selinux.so", "yes"},
 }
 
 func TestPAMIgnoringBeforeWheel(t *testing.T) {
@@ -107,13 +109,18 @@ func TestPAMPlainForRoot(t *testing.T) {
 	}
 }
 
-// pam_warn gives "ignore" for a password too.
-func TestPAMWarnBeforeQuality(t *testing.T) {
+// What the modules give for a password: many have nothing for it.
+func TestPAMPlainBeforeQuality(t *testing.T) {
 	const quality = "password requisite pam_pwquality.so\npassword required pam_unix.so use_authtok sha512\n"
 	for line, want := range map[string]string{
 		"": "pam_pwquality.so",
 		"password [success=ok default=1] pam_warn.so\n":     "",
 		"password [success=1 default=ignore] pam_warn.so\n": "pam_pwquality.so",
+		"password [success=ok default=1] pam_env.so\n":      "",
+		"password [success=ok default=1] pam_limits.so\n":   "",
+		"password [success=1 default=ignore] pam_env.so\n":  "pam_pwquality.so",
+		"password [success=1 default=ignore] pam_cap.so\n":  "pam_pwquality.so",
+		"password optional pam_mail.so\n":                   "pam_pwquality.so",
 		"password required pam_warn.so\n":                   "pam_pwquality.so",
 		"password [success=ok default=1] pam_permit.so\n":   "pam_pwquality.so",
 	} {
@@ -124,8 +131,9 @@ func TestPAMWarnBeforeQuality(t *testing.T) {
 	}
 }
 
-// The directories that libpam reads are those whose names it has: that of CentOS 7 has only /etc/pam.d, that of the other
-// distributions /usr/lib/pam.d too, and only that of openSUSE Tumbleweed has /usr/etc/pam.d. A file was put in each, on all of them.
+// The directories that libpam reads are those whose names it has: that of CentOS 7 and Amazon Linux 2 has only /etc/pam.d, that of the
+// other distributions /usr/lib/pam.d too, that of Enterprise Linux 9 and Amazon Linux 2023 also /usr/share/pam.d, and that of openSUSE
+// Tumbleweed /usr/etc/pam.d. A file was put in each, on all of them.
 func TestPAMDirectories(t *testing.T) {
 	const vendor = "/usr/lib/pam.d/"
 	for name, tc := range map[string]struct {
@@ -138,8 +146,11 @@ func TestPAMDirectories(t *testing.T) {
 		"not read, an include":    {"/etc/pam.d/%s\x00", map[string]string{"/etc/pam.d/su": "auth include x\n", vendor + "x": suWheelStack}, "incomplete"},
 		"another one":             {"/etc/pam.d/%s\x00/usr/lib/pam.d/%s\x00", map[string]string{"/usr/etc/pam.d/su": suWheelStack, "/etc/pam.d/other": suOpenStack}, ""},
 		"both":                    {"/etc/pam.d/%s\x00/usr/lib/pam.d/%s\x00/usr/etc/pam.d/%s\x00", map[string]string{"/usr/etc/pam.d/su": suWheelStack, "/etc/pam.d/other": suOpenStack}, "restricted"},
+		"of EL 9":                 {"/etc/pam.d/%s\x00/usr/lib/pam.d/%s\x00/usr/share/pam.d/%s\x00", map[string]string{"/usr/share/pam.d/su": suWheelStack, "/etc/pam.d/other": suOpenStack}, "restricted"},
+		"of EL 9, the order":      {"/etc/pam.d/%s\x00/usr/lib/pam.d/%s\x00/usr/share/pam.d/%s\x00", map[string]string{"/usr/share/pam.d/su": suWheelStack, vendor + "su": suOpenStack}, ""},
 		"/etc/pam.d comes first":  {"/etc/pam.d/%s\x00/usr/lib/pam.d/%s\x00", map[string]string{vendor + "su": suOpenStack, "/etc/pam.d/su": suWheelStack}, "restricted"},
-		"the library is not here": {"", map[string]string{vendor + "su": suWheelStack}, "restricted"},
+		"the library is not here": {"", map[string]string{vendor + "su": suWheelStack}, "incomplete"},
+		"nor needed":              {"", map[string]string{"/etc/pam.d/su": suWheelStack}, "restricted"},
 	} {
 		m := hostfs.NewMemFS()
 		for file, text := range tc.files {

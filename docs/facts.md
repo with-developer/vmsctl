@@ -333,7 +333,7 @@ do not have to re-implement PAM.
 
 | Path | Type | |
 |---|---|---|
-| `pam.stacks` | map of list of object | Stacks maps a service (login, sshd, su, su-l, passwd) to its rules, with @include, include and substack expanded in place. The files are those of /etc/pam.d, and of /usr/lib/pam.d and /usr/etc/pam.d where the installed libpam reads them. A service without its own file gets the "other" stack, as PAM does. sshd is the service of the SSH server, whatever its name (PAMServiceName, or in OpenSSH before 9.8 the name that it is started by). |
+| `pam.stacks` | map of list of object | Stacks maps a service (login, sshd, su, su-l, passwd) to its rules, with @include, include and substack expanded in place. The files are those of /etc/pam.d, and of /usr/lib/pam.d, /usr/etc/pam.d and /usr/share/pam.d where the installed libpam reads them. A service without its own file gets the "other" stack, as PAM does. sshd is the service of the SSH server, whatever its name (PAMServiceName, or in OpenSSH before 9.8 the name that it is started by). |
 | `pam.stacks{}[].type` | string | auth, account, password or session |
 | `pam.stacks{}[].control` | string | required, requisite, sufficient, optional or [...] |
 | `pam.stacks{}[].module` | string | base name, e.g. pam_pwquality.so |

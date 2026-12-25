@@ -511,21 +511,35 @@ var pamPlain = []string{
 // plainResults are what the modules of pamPlain give for a type of rules when
 // it is always the same, on a system that is set up: the distributions were
 // tried, from Linux-PAM 1.1.8 to 1.7. Many give "ignore", which a control can
-// tell from a success.
+// tell from a success, and "module_unknown" is for a type that they do not
+// have.
 var plainResults = map[string]map[string][]string{
 	"auth": {
-		"ignore":  {"pam_env.so", "pam_faildelay.so", "pam_group.so", "pam_issue.so", "pam_mail.so", "pam_nologin.so", "pam_warn.so"},
-		"success": {"pam_localuser.so", "pam_permit.so"},
+		"ignore":   {"pam_env.so", "pam_faildelay.so", "pam_group.so", "pam_issue.so", "pam_mail.so", "pam_nologin.so", "pam_warn.so"},
+		"success":  {"pam_localuser.so", "pam_permit.so"},
+		"auth_err": {"pam_selinux.so"},
+		"module_unknown": {
+			"pam_limits.so", "pam_loginuid.so", "pam_mkhomedir.so", "pam_motd.so", "pam_namespace.so", "pam_systemd.so", "pam_umask.so", "pam_xauth.so",
+		},
 	},
 	"password": {
-		"ignore":  {"pam_warn.so"},
-		"success": {"pam_localuser.so", "pam_permit.so"},
+		"ignore":      {"pam_warn.so"},
+		"success":     {"pam_localuser.so", "pam_permit.so"},
+		"service_err": {"pam_env.so"},
+		"module_unknown": {
+			"pam_cap.so", "pam_faildelay.so", "pam_group.so", "pam_issue.so", "pam_keyinit.so", "pam_lastlog.so", "pam_limits.so", "pam_loginuid.so",
+			"pam_mail.so", "pam_mkhomedir.so", "pam_motd.so", "pam_namespace.so", "pam_nologin.so", "pam_securetty.so", "pam_selinux.so",
+			"pam_sepermit.so", "pam_systemd.so", "pam_umask.so", "pam_xauth.so",
+		},
 	},
 	"session": {
 		"ignore": {"pam_motd.so", "pam_warn.so"},
 		"success": {
-			"pam_env.so", "pam_keyinit.so", "pam_lastlog.so", "pam_lastlog2.so", "pam_limits.so", "pam_localuser.so", "pam_loginuid.so",
-			"pam_mail.so", "pam_mkhomedir.so", "pam_namespace.so", "pam_permit.so", "pam_selinux.so", "pam_systemd.so", "pam_umask.so", "pam_xauth.so",
+			"pam_env.so", "pam_lastlog.so", "pam_limits.so", "pam_localuser.so", "pam_loginuid.so", "pam_mail.so", "pam_mkhomedir.so",
+			"pam_namespace.so", "pam_permit.so", "pam_selinux.so", "pam_umask.so",
+		},
+		"module_unknown": {
+			"pam_cap.so", "pam_faildelay.so", "pam_group.so", "pam_issue.so", "pam_nologin.so", "pam_securetty.so", "pam_sepermit.so",
 		},
 	},
 }
@@ -535,20 +549,22 @@ var plainResults = map[string]map[string][]string{
 // login passes with a control that lets it pass, and any result is tried for a
 // control that may tell the results apart.
 func (l pamLogin) plain(rule PAMRule) (options []string, ok bool) {
-	switch {
-	case !slices.Contains(pamPlain, rule.Module):
+	if !slices.Contains(pamPlain, rule.Module) {
 		return nil, false
-	case slices.Contains([]string{"pam_debug.so", "pam_echo.so"}, rule.Module) && !strings.Contains(strings.Join(rule.Args, " "), "="), // no result, and no file
-		rule.Module == "pam_nologin.so" && slices.Contains(rule.Args, "successok"),
-		rule.Module == "pam_securetty.so" && rule.Type == "auth" && l.user.name != "root": // it tests the terminal of root only
-		return passed, true
 	}
 	for result, modules := range plainResults[rule.Type] {
-		if slices.Contains(modules, rule.Module) {
-			return []string{result}, true
+		if !slices.Contains(modules, rule.Module) {
+			continue
 		}
+		if rule.Module == "pam_nologin.so" && rule.Type == "auth" && slices.Contains(rule.Args, "successok") {
+			result = "success"
+		}
+		return []string{result}, true
 	}
-	if slices.Contains([]string{"required", "requisite", "optional"}, rule.Control) {
+	switch {
+	case slices.Contains([]string{"pam_debug.so", "pam_echo.so"}, rule.Module) && !strings.Contains(strings.Join(rule.Args, " "), "="), // no result, and no file
+		rule.Module == "pam_securetty.so" && l.user.name != "root", // it tests the terminal of root only
+		slices.Contains([]string{"required", "requisite", "optional"}, rule.Control):
 		return passed, true
 	}
 	return opaqueOptions(rule), true
@@ -607,7 +623,7 @@ func (c *pamCase) decidedBy(rules []PAMRule, login pamLogin) (names string, opaq
 
 // pamDirs are where libpam looks for the file of a service, in order; see
 // readsDir.
-var pamDirs = []string{"/etc/pam.d", "/usr/lib/pam.d", "/usr/etc/pam.d"}
+var pamDirs = []string{"/etc/pam.d", "/usr/lib/pam.d", "/usr/etc/pam.d", "/usr/share/pam.d"}
 
 // pamServiceName is the service libpam looks up for a name that a program
 // gives it (pam_start.c).

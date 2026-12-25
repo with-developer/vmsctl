@@ -29,12 +29,12 @@ import (
 // do not have to re-implement PAM.
 type PAM struct {
 	// Stacks maps a service (login, sshd, su, su-l, passwd) to its rules, with
-	// @include, include and substack expanded in place. The files are those
-	// of /etc/pam.d, and of /usr/lib/pam.d and /usr/etc/pam.d where the
-	// installed libpam reads them. A service without its own file gets the
-	// "other" stack, as PAM does. sshd is the service of
-	// the SSH server, whatever its name (PAMServiceName, or in OpenSSH before
-	// 9.8 the name that it is started by).
+	// @include, include and substack expanded in place. The files are those of
+	// /etc/pam.d, and of /usr/lib/pam.d, /usr/etc/pam.d and /usr/share/pam.d
+	// where the installed libpam reads them. A service without its own file
+	// gets the "other" stack, as PAM does. sshd is the service of the SSH
+	// server, whatever its name (PAMServiceName, or in OpenSSH before 9.8 the
+	// name that it is started by).
 	Stacks map[string][]PAMRule `json:"stacks"`
 	// PasswordQuality is the policy that rejects weak new passwords in the
 	// passwd service: pam_pwquality or pam_cracklib. Module is "" when no
@@ -395,20 +395,26 @@ func (r *pamReader) serviceFile(service string) string {
 	return path.Join(pamDirs[0], service)
 }
 
-// readsDir reports whether the installed libpam looks in one of pamDirs: not
-// every version and build has the others than /etc/pam.d (that of CentOS 7 has
-// none), so the name of the directory has to be in the library. Without a
-// library, all are taken.
+// readsDir reports whether the installed libpam looks in one of pamDirs, for a
+// file that is there: its name has to be in the library, since versions and
+// builds differ. That of CentOS 7 has only /etc/pam.d, most have /usr/lib/pam.d
+// too, that of Enterprise Linux 9 also /usr/share/pam.d. Without a library, it
+// is not known, and the facts are incomplete.
 func (r *pamReader) readsDir(dir string) bool {
 	if dir == pamDirs[0] {
 		return true
 	}
 	if r.libpam == nil {
 		r.libpam = map[string]bool{}
-		data, ok := r.findLibrary("libpam.so.0")
-		for _, d := range pamDirs {
-			r.libpam[d] = !ok || bytes.Contains(data, []byte(d+"/"))
+		if data, ok := r.findLibrary("libpam.so.0"); ok {
+			for _, d := range pamDirs {
+				r.libpam[d] = bytes.Contains(data, []byte(d+"/"))
+			}
 		}
+	}
+	if len(r.libpam) == 0 {
+		r.skip("libpam.so.0 not found, so whether it reads " + dir + " is unknown")
+		return true
 	}
 	return r.libpam[dir]
 }
