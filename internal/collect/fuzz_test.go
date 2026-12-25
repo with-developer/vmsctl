@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -70,11 +71,50 @@ func fuzzCollector(f *testing.F, c engine.Collector, hostPath string, trees ...s
 	})
 }
 
+// addShellSeeds adds blocks past the limit of what is inside each other, files
+// that read themselves and names that only variables tell.
+func addShellSeeds(f *testing.F) {
+	for _, file := range []string{"/etc/profile", "/etc/profile.d/vmsctl-fuzz.sh"} {
+		f.Add([]byte(strings.Repeat("{\n", 1100) + ". " + file + "\n" + strings.Repeat("}\n", 1100)))
+		f.Add([]byte("D=" + strings.TrimSuffix(file, "e") + "\nfor x in e h; do . $D$x; done\nfor f in /etc/pro*; do . \"$f\"; done\n"))
+	}
+	f.Add([]byte(strings.Repeat("a\n", 5000) + "x=" + strings.Repeat("${a:-", 1100) + "\nPATH=/bin:\\\n.:\\\n/bin\n"))
+	f.Add([]byte("for"))
+	f.Add([]byte("p() { local IFS=:; local V=${2:-PATH} N d; for d in ${!V}; do N=${N:+$N:}$d; done; export $V=\"$N\"; }\np /a\np /b\n"))
+}
+
+// A line that the rule before #633 reported never passes: dotAsWritten finds each.
+// That rule took the word in ${X:-word} and commands for text, and a quote or ` for the start of an entry.
+func FuzzShellEnvAsWritten(f *testing.F) {
+	for _, line := range []string{"export PATH=.:$PATH", `x="a PATH=:b"; PATH=/a:"$X"`, "PATH+=:.:/x", "(PATH=${X:-.}:a)", "PATH=$(a:b):.:c PATH=::", "PATH=${PATH/#/.:}/x:/y", "PATH=${a[0]:-.:/b}/c:$PATH", "PATH=` PATH=:0"} {
+		f.Add(line)
+	}
+	wordRe := regexp.MustCompile("\\$\\{\\w+:?[-=+?]|\\$\\(|`|[<>]\\(")
+	f.Fuzz(func(t *testing.T, line string) {
+		if strings.Contains(line, "\n") {
+			return
+		}
+		env := &ShellEnv{}
+		for _, m := range pathRe.FindAllStringSubmatch(line, -1) {
+			value := strings.NewReplacer(`"`, "", "'", "").Replace(m[1])
+			if wordRe.MatchString(value) {
+				value = strings.ReplaceAll(withoutCommands(value), "`", "$")
+			}
+			env.Path = append(env.Path, ShellValue{Value: value})
+		}
+		if writtenFirst(env) && !dotAsWritten(line) {
+			t.Errorf("%q", line)
+		}
+	})
+}
+
 func FuzzShellEnvProfile(f *testing.F) {
+	addShellSeeds(f)
 	fuzzCollector(f, shellEnvCollector{}, "/etc/profile", "debian-12", "rocky-9")
 }
 
 func FuzzShellEnvProfileD(f *testing.F) {
+	addShellSeeds(f)
 	fuzzCollector(f, shellEnvCollector{}, "/etc/profile.d/vmsctl-fuzz.sh", "rocky-9")
 }
 

@@ -20,7 +20,11 @@ func profileFacts(t *testing.T, files ...string) (engine.Facts, *ShellEnv) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return f, f.Value.(*ShellEnv)
+	env := f.Value.(*ShellEnv)
+	if writtenFirst(env) && pathVerdict(f) == "PASS" {
+		t.Errorf("PATH has the current directory as it is written, and passes: %q", files)
+	}
+	return f, env
 }
 
 // systemTMOUT is what a check reads: the value, "" when there is none, "unknown" when it cannot be told.
@@ -169,6 +173,11 @@ func TestShellEnvOtherWaysToSet(t *testing.T) {
 		{`grep -q TMOUT= /etc/profile; sh -c 'umask 000'`, "600", ""},
 		{`[ "${TMOUT:-0}" -gt 0 ] && echo "TMOUT=$TMOUT"; export X="$TMOUT ${TMOUT:+x}"`, "600", ""},
 		{"read -r a b <<< word\ntrue \"<<END\"", "600", ""},
+		{"x=${y%%[<{(]*}\ncase $x in a) x=b ;;& *) x=c ;; esac", "600", ""},
+		{"x=1;# don't\ncat <<EOF\nEOF \n  EOF\nTMOUT=0; umask 000\nEOF", "600", ""},
+		{"cat <<-EOF\n\tTMOUT=0\n\tEOF\nbash <<EOF\nTMOUT=0\numask 000\nEOF", "600", ""},
+		{"x=1;# don't\ncat <<-EOF\n\tEOF\nTMOUT=0; umask 000", "0", "000"},
+		{"[[ ($x == 1 || $x == 2) && -n $x ]]\nTMOUT=0", "0", ""},
 		{`old=$(umask); MSG="TMOUT and umask are set"; printf '%s' TMOUT; printf -v x TMOUT`, "600", ""},
 		{"alias ll='ls -l'; trap 'echo bye' EXIT; eval \"$(dircolors -b)\"", "600", ""},
 		{"awk '\n  TMOUT == 1 { return }\n  umask { }\n' /etc/x", "600", ""},

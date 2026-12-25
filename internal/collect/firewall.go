@@ -145,7 +145,7 @@ func ufwSetting(fsys hostfs.FS, key string) (s facts.Setting, missing string, er
 				continue
 			}
 			source := fmt.Sprintf("%s:%d", file, i+1)
-			word, n := readShellWord(m[1], false)
+			word, n := readShellWord(m[1], commandStop)
 			if strings.HasPrefix(m[1][min(n, len(m[1])):], "\r") || m[1] == "\r" {
 				word.text += "\r" // of a file with the line ends of Windows: part of the value to the shell
 			}
