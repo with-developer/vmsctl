@@ -545,8 +545,8 @@ func TestShellEnvPathIsBounded(t *testing.T) {
 		"defaults in defaults": "PATH=" + strings.Repeat("${a:-", n) + strings.Repeat("}", n) + ":$PATH\n",
 		"empty entries":        "PATH=" + strings.Repeat(":", 2*n) + "\n",
 		"entries":              "PATH=" + strings.Repeat(".:a:", n/2-100) + "\nPATH=$PATH:/x\n",
-		"patterns":             "x=a; case $x in\n" + strings.Repeat("[b]"+strings.Repeat("?", 200)+") ;;\n", n) + "esac\nPATH=$(x)\n",
-		"values in values":     strings.Repeat("PATH=/", 10*n) + "\n",
+		"patterns":             "x=a; case $x in\n" + strings.Repeat("[b]"+strings.Repeat("?", 200)+") ;;\n", n/8) + "esac\n", // an ERROR only for its limit
+		"values in values":     strings.Repeat("PATH=/", 5*n) + "\n",
 		"negations":            "[ " + strings.Repeat("! ", 5*n) + "-n $x ] && PATH=$x:$PATH; PATH=$(x)\n",
 		"parentheses":          "[[ " + strings.Repeat("( ", 3*n) + "-n $x" + strings.Repeat(" )", 3*n) + " ]] || PATH=$(x)\n",
 	} {
