@@ -322,6 +322,9 @@ UUID=cccc /home vfat defaults 0 0
 	}
 	for _, live := range []bool{true, false} {
 		m, f := mountFacts(t, mountsHost(t, disks), live)
+		if !slices.IsSortedFunc(m.Entries, func(a, b MountEntry) int { return strings.Compare(a.Path, b.Path) }) {
+			t.Errorf("not in the order of the paths: %v", m.Entries)
+		}
 		var got []string
 		for _, e := range m.Entries {
 			got = append(got, fmt.Sprintf("%s %s %s %v %v", strings.TrimPrefix(e.Source, "/etc/fstab:"), e.Path, e.Type, e.Kinds, e.Options))

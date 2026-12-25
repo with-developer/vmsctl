@@ -98,6 +98,9 @@ func (mountsCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Facts,
 			out.Entries = append(out.Entries, e)
 		}
 	}
+	slices.SortStableFunc(out.Entries, func(a, b MountEntry) int { // the table is in the order of mounting, which changes from boot to boot
+		return cmp.Or(cmp.Compare(a.Path, b.Path), cmp.Compare(a.Source, b.Source))
+	})
 	if err := cmp.Or(r.unread, r.unreadUnit); err != nil {
 		f.Partial, f.Skipped = append(f.Partial, "entries"), append(f.Skipped, bootUnknown+err.Error())
 	}
