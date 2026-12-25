@@ -401,15 +401,18 @@ func TestEitherParamsFromFiles(t *testing.T) {
 			m := hostfs.NewMemFS().AddFile("/etc/os-release", "ID=debian\nVERSION_ID=13\n", 0o644, 0, 0).AddFile(file, text, 0o644, 0, 0)
 			got := scanSysctl(t, m)[id]
 			says := strings.ReplaceAll(tt.says, "P", param)
+			if param == acceptSourceRoute && strings.HasPrefix(tt.name, "only default, as") {
+				tt.want = engine.StatusPass // the kernel's default of "all" is right
+			}
 			if got.Status != tt.want || !strings.Contains(got.Reason+fmt.Sprint(got.Evidence), says) {
 				t.Errorf("%s: %s: %s (%q, %v), want %s with %q", param, tt.name, got.Status, got.Reason, got.Evidence, tt.want, says)
 			}
 		}
 	}
 
-	// The reason of an ERROR says it when it is "all" that the files do not set.
+	// Where the files leave "all" at the kernel's default, the interfaces decide.
 	got := scanSysctl(t, fixtureFS(t, "sysctl-debian-13"))["sysctl.rp-filter"]
-	if want := `sysctl.params["net.ipv4.conf.all.rp_filter"] is not set and its default is not known`; got.Status != engine.StatusError || got.Reason != want {
+	if want := "/usr/lib/sysctl.d/50-default.conf:26: net.ipv4.conf.*.rp_filter: set by a wildcard key"; got.Status != engine.StatusError || !strings.Contains(got.Reason, want) {
 		t.Errorf("%s (%q), want ERROR (%q)", got.Status, got.Reason, want)
 	}
 

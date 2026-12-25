@@ -29,8 +29,8 @@ func param(t *testing.T, s *Sysctl, key, want string) {
 	t.Helper()
 	got, ok := s.Params[key]
 	if want == "" {
-		if ok {
-			t.Errorf("%s = %q, want it absent", key, got.Value)
+		if ok && (got.Explicit || got.Value != sysctlDefaults[key]) {
+			t.Errorf("%s = %+v, want it absent, or the kernel's default", key, got)
 		}
 		return
 	}
@@ -724,7 +724,7 @@ func TestSysctlConfThatBootDoesNotReadCannotPassACheck(t *testing.T) {
 		}
 	}
 	for other, b := range before {
-		if a := after[other]; other != id && (a.Status != b.Status || a.Reason != b.Reason) {
+		if a := after[other]; other != id && (a.Status != b.Status || a.Reason != b.Reason && other != "sysctl.rp-filter") { // that has the notes on all parameters
 			t.Errorf("%s: %s (%q), want %s (%q) as without the file", other, a.Status, a.Reason, b.Status, b.Reason)
 		}
 	}
@@ -842,6 +842,124 @@ func TestSysctlConfOfRealDistributions(t *testing.T) {
 		}
 		if got := sysctlFacts(t, fixtureFS(t, name)); !got.Complete || !slices.Equal(got.Unknown, unknown) || strings.Contains(strings.Join(got.Skipped, " "), sysctlConf) {
 			t.Errorf("%s: complete %v, unknown %v, skipped %q", name, got.Complete, got.Unknown, got.Skipped)
+		}
+	}
+}
+
+// What ufw applies when it starts, on the files of Ubuntu 24.04 with ufw 0.36.2. The wanted values are what the kernel had after a boot
+// of these in a container, with systemd-sysctl and ufw.service. Where both set another value ("?"), it was that of ufw in every boot, and
+// that of sysctl.d once loading the modules, which systemd-sysctl waits for, took longer than the firewall.
+func TestSysctlOfUfw(t *testing.T) {
+	const (
+		all, broadcasts = "net.ipv4.conf.all.log_martians", "net.ipv4.icmp_echo_ignore_broadcasts"
+		cis             = "net.ipv4.conf.all.log_martians = 1\nnet.ipv4.conf.default.log_martians = 1\n"
+		ufwFile         = "/etc/ufw/sysctl.conf"
+		link            = "/etc/systemd/system/multi-user.target.wants/ufw.service"
+	)
+	file := func(name, text string) func(*hostfs.MemFS) {
+		return func(m *hostfs.MemFS) { m.AddFile(name, text, 0o644, 0, 0) }
+	}
+	replace := func(name, from, to string) func(*hostfs.MemFS) {
+		return func(m *hostfs.MemFS) {
+			data, err := m.ReadFile(name)
+			if err != nil || !strings.Contains(string(data), from) {
+				t.Fatalf("%s has no %q (%v)", name, from, err)
+			}
+			m.AddFile(name, strings.ReplaceAll(string(data), from, to), 0o644, 0, 0)
+		}
+	}
+	martians := replace(ufwFile, "log_martians=0", "log_martians=1")
+	for name, tt := range map[string]struct {
+		sysctlD string // /etc/sysctl.d/99-cis.conf
+		change  []func(*hostfs.MemFS)
+		key     string
+		want    string // "" for the kernel's default, "?" for not known, "!" for nothing known
+		source  string
+		status  engine.Status // of sysctl.log-martians
+	}{
+		"only ufw sets it":                    {"", nil, all, "0", ufwFile + ":29", engine.StatusFail},
+		"and the kernel has the same":         {"", nil, broadcasts, "1", ufwFile + ":23", engine.StatusFail},
+		"both, not the same":                  {cis, nil, all, "?", ufwFile + ":29", engine.StatusError},
+		"both, the same":                      {cis, []func(*hostfs.MemFS){martians}, all, "1", "/etc/sysctl.d/99-cis.conf:1", engine.StatusPass},
+		"ufw has it right, sysctl.d does not": {strings.ReplaceAll(cis, "1", "0"), []func(*hostfs.MemFS){martians}, all, "?", ufwFile + ":29", engine.StatusError},
+		"ufw has it right, sysctl.d nothing":  {"", []func(*hostfs.MemFS){martians}, all, "1", ufwFile + ":29", engine.StatusPass},
+		"a wildcard of ufw":                   {cis, []func(*hostfs.MemFS){file(ufwFile, "net/ipv4/conf/*/log_martians=0\n")}, all, "?", ufwFile + ":1", engine.StatusError},
+		"only a wildcard of ufw":              {"", []func(*hostfs.MemFS){file(ufwFile, "net/ipv4/conf/*/log_martians=1\n")}, all, "?", ufwFile + ":1", engine.StatusError},
+		"an empty file":                       {cis, []func(*hostfs.MemFS){file(ufwFile, "")}, all, "1", "/etc/sysctl.d/99-cis.conf:1", engine.StatusPass},
+		"no file":                             {cis, []func(*hostfs.MemFS){replace("/etc/default/ufw", "ufw/sysctl.conf", "ufw/gone.conf")}, all, "1", "/etc/sysctl.d/99-cis.conf:1", engine.StatusPass},
+		"no IPT_SYSCTL":                       {cis, []func(*hostfs.MemFS){replace("/etc/default/ufw", "IPT_SYSCTL=/etc/ufw/sysctl.conf", "IPT_SYSCTL=")}, all, "1", "/etc/sysctl.d/99-cis.conf:1", engine.StatusPass},
+		"ufw.conf has the last word":          {cis, []func(*hostfs.MemFS){replace("/etc/ufw/ufw.conf", "LOGLEVEL=low", "IPT_SYSCTL='/etc/sysctl.conf'")}, all, "1", "/etc/sysctl.d/99-cis.conf:1", engine.StatusPass},
+		"IPT_SYSCTL is /etc/sysctl.conf":      {"", []func(*hostfs.MemFS){replace("/etc/default/ufw", "/etc/ufw/sysctl.conf", "/etc/sysctl.conf"), file("/etc/sysctl.conf", cis)}, all, "1", "/etc/sysctl.conf:1", engine.StatusPass},
+		"a name that the shell works out":     {cis, []func(*hostfs.MemFS){replace("/etc/default/ufw", "/etc/ufw/sysctl.conf", "$DIR/sysctl.conf")}, all, "!", "/etc/default/ufw:35", engine.StatusError},
+		"a file that cannot be read":          {cis, []func(*hostfs.MemFS){func(m *hostfs.MemFS) { m.SetError(ufwFile, fs.ErrPermission) }}, all, "!", ufwFile, engine.StatusError},
+		"a file with secrets":                 {cis, []func(*hostfs.MemFS){replace("/etc/default/ufw", "/etc/ufw/sysctl.conf", "/etc/shadow"), file("/etc/shadow", "root:$6$planted::")}, all, "!", "/etc/shadow", engine.StatusError},
+		"ufw is off":                          {cis, []func(*hostfs.MemFS){replace("/etc/ufw/ufw.conf", "ENABLED=yes", "ENABLED=no")}, all, "1", "/etc/sysctl.d/99-cis.conf:1", engine.StatusPass},
+		"ufw does not start at boot":          {cis, []func(*hostfs.MemFS){func(m *hostfs.MemFS) { m.AddSymlink("/etc/systemd/system/ufw.service", "/dev/null") }}, all, "1", "/etc/sysctl.d/99-cis.conf:1", engine.StatusPass},
+	} {
+		m := fixtureFS(t, "sysctl-ubuntu-24.04").AddFile("/etc/os-release", "ID=ubuntu\nVERSION_ID=24.04\n", 0o644, 0, 0).
+			AddFile("/usr/lib/systemd/systemd", "", 0o755, 0, 0).AddSymlink("/usr/sbin/init", "../lib/systemd/systemd").
+			AddSymlink(link, "/usr/lib/systemd/system/ufw.service")
+		replace("/etc/ufw/ufw.conf", "ENABLED=no", "ENABLED=yes")(m)
+		if tt.sysctlD != "" {
+			m.AddFile("/etc/sysctl.d/99-cis.conf", tt.sysctlD, 0o644, 0, 0)
+		}
+		for _, change := range tt.change {
+			change(m)
+		}
+		f := sysctlFacts(t, m)
+		s := f.Value.(*Sysctl)
+		notes := strings.Join(f.Skipped, "\n")
+		got, set := s.Params[tt.key]
+		switch unknown := slices.Contains(f.Unknown, "params."+tt.key); tt.want {
+		case "?":
+			if set || !unknown || !strings.Contains(notes, tt.source+": ") {
+				t.Errorf("%s: %+v, unknown %v, %q", name, got, f.Unknown, notes)
+			}
+		case "!":
+			if f.Complete || !strings.Contains(notes, tt.source) || strings.Contains(notes, "planted") {
+				t.Errorf("%s: complete %v, %q", name, f.Complete, notes)
+			}
+		default:
+			if got.Value != tt.want || got.Source != tt.source || unknown || !f.Complete {
+				t.Errorf("%s: %+v, unknown %v, %q, want %s from %s", name, got, f.Unknown, notes, tt.want, tt.source)
+			}
+		}
+		if got := scanSysctl(t, m)["sysctl.log-martians"]; got.Status != tt.status {
+			t.Errorf("%s: %s (%s), want %s", name, got.Status, got.Reason, tt.status)
+		}
+		// On a running host the line of sysctl.d is not one that surely counts at the next boot.
+		live, _, _ := sysctlOf(t, m, true)
+		if notApplied := slices.Contains(live.SavedNotApplied, all); tt.sysctlD != "" && tt.want != "!" && notApplied != (tt.want == "?") {
+			t.Errorf("%s: not applied %v", name, live.SavedNotApplied)
+		}
+	}
+}
+
+// The defaults that the source of every supported kernel fixes, and no others: what a build option, a distribution or another
+// parameter decides is not known, so its check is an ERROR.
+func TestSysctlDefaults(t *testing.T) {
+	want := map[string]engine.Status{
+		"sysctl.icmp-broadcast": engine.StatusPass, "sysctl.source-routing": engine.StatusPass,
+		"sysctl.icmp-redirects": engine.StatusFail, "sysctl.rp-filter": engine.StatusFail, "sysctl.log-martians": engine.StatusFail,
+		"sysctl.aslr": engine.StatusError, "sysctl.dmesg-restrict": engine.StatusError, "sysctl.kptr-restrict": engine.StatusError,
+		"sysctl.protected-links": engine.StatusError, "sysctl.ptrace-scope": engine.StatusError, "sysctl.suid-dumpable": engine.StatusError, "sysctl.syncookies": engine.StatusError,
+	}
+	debian := func() *hostfs.MemFS {
+		return hostfs.NewMemFS().AddFile("/etc/os-release", "ID=debian\nVERSION_ID=12\n", 0o644, 0, 0)
+	}
+	for id, status := range want {
+		if got := scanSysctl(t, debian())[id]; got.Status != status {
+			t.Errorf("%s: %s (%s), want %s", id, got.Status, got.Reason, status)
+		}
+	}
+	for name, m := range map[string]*hostfs.MemFS{
+		"a system that is not supported": hostfs.NewMemFS().AddFile("/etc/os-release", "ID=arch\n", 0o644, 0, 0),
+		"a wildcard":                     debian().AddFile("/etc/sysctl.d/a.conf", "net.ipv4.icmp_* = 0\n", 0o644, 0, 0),
+		"a hidden file":                  debian().AddFile("/etc/sysctl.d/.a.conf", "net.ipv4.icmp_echo_ignore_broadcasts = 0\n", 0o644, 0, 0),
+		"a file that cannot be read":     debian().AddFile("/etc/sysctl.d/a.conf", "", 0o644, 0, 0).SetError("/etc/sysctl.d/a.conf", fs.ErrPermission),
+	} {
+		if got := scanSysctl(t, m)["sysctl.icmp-broadcast"]; got.Status != engine.StatusError {
+			t.Errorf("%s: %s (%s), want ERROR", name, got.Status, got.Reason)
 		}
 	}
 }
