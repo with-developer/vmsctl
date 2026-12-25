@@ -277,6 +277,11 @@ sources or patches of Enterprise Linux 7 to 10, Ubuntu, Debian and Amazon Linux.
 - Not seen, for these as for what the files set: `sysctl.*=` on the kernel's command line, a kernel that the administrator built, and programs that write to `/proc/sys` on their own
   (tuned, a script of NetworkManager, rc.local). A scan of the running host sees the result of them all.
 
+**Forwarding turned off** (2026-12-26, issue #733). The kernel sets `accept_redirects` of `all`, and no other parameter that the checks read, when forwarding changes: to 0 when it is turned on, to 1 when it is
+turned off. So where the files turn forwarding on, set `accept_redirects` to 0 and turn forwarding off, by either of its names, `accept_redirects` of `all` is not determined (collector version 10). The
+tools differ: systemd-sysctl writes the last value of each key only, and turns nothing off when both lines have the same name; procps's writes every line. A router that turns forwarding on, and a host that only
+sets it to 0, keep their verdicts.
+
 ## Amendment: AppArmor without an enforced profile (2026-12-26, issue #710, decided by the maintainer)
 
 `mac.enabled` (`ES-25` and the SELinux control of the RHEL 9 STIG) passed with AppArmor on and every profile disabled or in complain mode. It now asks for one profile or more that is enforced
@@ -290,8 +295,4 @@ sources or patches of Enterprise Linux 7 to 10, Ubuntu, Debian and Amazon Linux.
   each profile, `Complain` in parser.conf). So without root, profiles that were unloaded by hand since boot (`aa-teardown`) are not seen.
 - **When the files have none enforced** it is a `FAIL` on a mounted root and in a container, but an `ERROR` where snapd, a container engine, libvirt or LXC is installed, which load profiles from
   elsewhere. On a running host without root it is an `ERROR`: the kernel may have others.
-
-**Forwarding turned off** (2026-12-26, issue #733). The kernel sets `accept_redirects` of `all`, and no other parameter that the checks read, when forwarding changes: to 0 when it is turned on, to 1 when it is
-turned off. So where the files turn forwarding on, set `accept_redirects` to 0 and turn forwarding off, by either of its names, `accept_redirects` of `all` is not determined (collector version 10). The
-tools differ: systemd-sysctl writes the last value of each key only, and turns nothing off when both lines have the same name; procps's writes every line. A router that turns forwarding on, and a host that only
-sets it to 0, keep their verdicts.
+- **In a container** the check says what it said before when a profile of its files is enforced. `apparmor.service` loads none in Docker or Podman, whose engine confines the container as a whole.

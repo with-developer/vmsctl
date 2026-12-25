@@ -65,7 +65,7 @@ func (macCollector) Type() reflect.Type    { return reflect.TypeFor[MAC]() }
 
 const selinuxConfig = "/etc/selinux/config"
 
-func (macCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Facts, error) {
+func (macCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, error) {
 	f := &MAC{Selinux: Selinux{Settings: map[string]facts.Setting{}}}
 	out := engine.Facts{Value: f, Complete: true}
 	if h.Live {
@@ -76,7 +76,7 @@ func (macCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Facts, er
 		}
 	}
 	var err error
-	if f.Apparmor.Enforcing, err = apparmorEnforcing(h, f.Kernel); err != nil {
+	if f.Apparmor.Enforcing, err = apparmorEnforcing(ctx, h, f.Kernel); err != nil {
 		out.Unknown = append(out.Unknown, "apparmor.enforcing")
 		out.Skipped = append(out.Skipped, "whether AppArmor enforces a profile is not known: "+err.Error())
 	}

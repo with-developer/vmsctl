@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/with-developer/vmsctl/internal/hostfs"
 )
@@ -61,6 +62,16 @@ func TestApparmorOfRealDistributions(t *testing.T) {
 		}
 		if enforcing, unknown := apparmorOf(t, host(weak).AddFile("/.dockerenv", "", 0o644, 0, 0), true); !enforcing || unknown {
 			t.Errorf("%s, a container: enforcing %v, unknown %v", name, enforcing, unknown)
+		}
+	}
+}
+
+// A file of many braces takes no longer than its size.
+func TestApparmorLongFile(t *testing.T) {
+	for _, text := range []string{"@{x} = " + strings.Repeat("{ ", 1<<20), strings.Repeat("@{x} = {a}\n", 1<<18), strings.Repeat("a flags=(complain) { }\n", 1<<17), strings.Repeat("(", 1<<21)} {
+		start := time.Now()
+		if enforces, _ := textEnforces(text); enforces || time.Since(start) > 10*time.Second {
+			t.Errorf("%.20q: %v after %v", text, enforces, time.Since(start))
 		}
 	}
 }
@@ -147,6 +158,12 @@ func TestApparmorFiles(t *testing.T) {
 		"Docker, and one is enforced":  {func(m *hostfs.MemFS) { m.AddFile("/usr/bin/dockerd", "", 0o755, 0, 0) }, true, false},
 		"a file that cannot be read":   {func(m *hostfs.MemFS) { m.SetError(a, fs.ErrPermission) }, false, true},
 		"such a file, and another one": {func(m *hostfs.MemFS) { m.SetError(a, fs.ErrPermission).AddFile(apparmorDir+"/b", profile, 0o644, 0, 0) }, true, false},
+		"links that cannot be read": {func(m *hostfs.MemFS) {
+			m.SetError(apparmorDir+"/disable", fs.ErrPermission)
+		}, false, true},
+		"containerd outside a package": {func(m *hostfs.MemFS) {
+			m.AddSymlink(apparmorDir+"/disable/a", a).AddFile("/usr/local/bin/containerd", "", 0o755, 0, 0)
+		}, false, true},
 		"left by dpkg": {func(m *hostfs.MemFS) {
 			m.AddSymlink(apparmorDir+"/disable/a", a).AddFile(a+".dpkg-old", profile, 0o644, 0, 0).AddFile(a+"~", profile, 0o644, 0, 0).AddFile(apparmorDir+"/.b", profile, 0o644, 0, 0)
 		}, false, false},
@@ -166,6 +183,7 @@ func TestApparmorFiles(t *testing.T) {
 	}
 }
 
+// The first file that is read, so that no other decides before it.
 func FuzzApparmorProfile(f *testing.F) {
-	fuzzCollector(f, macCollector{}, apparmorDir+"/transmission", "apparmor/ubuntu-24.04")
+	fuzzCollector(f, macCollector{}, apparmorDir+"/1password", "apparmor/ubuntu-24.04")
 }
