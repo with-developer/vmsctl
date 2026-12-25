@@ -112,7 +112,7 @@ func FuzzShellEnvAsWritten(f *testing.F) {
 	}
 	wordRe := regexp.MustCompile("\\$\\{\\w+:?[-=+?]|\\$\\(|`|[<>]\\(")
 	f.Fuzz(func(t *testing.T, line string) {
-		if strings.Contains(line, "\n") {
+		if strings.Contains(line, "\n") || strings.Contains(line, "$[") { // arithmetic, in which a : is no separator
 			return
 		}
 		env := &ShellEnv{}

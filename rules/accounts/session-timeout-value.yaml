@@ -1,5 +1,5 @@
 id: accounts.session-timeout-value
-version: 4
+version: 5
 title: The idle timeout is short enough
 title_ko: 유휴 시간 제한이 충분히 짧음
 severity: low
@@ -8,11 +8,13 @@ description: >-
   commands, including those inside if or case blocks, which can apply to some sessions, but not those that a child
   of the shell runs (`(TMOUT=0)`). A number above 2147483647, with which bash never ends a session, is listed as not a
   number. When none is found but a
-  command changes TMOUT in a way that vmsctl does not read (`printf -v`, `read`, `+=`, `eval`), the check is an ERROR.
+  command changes TMOUT in a way that vmsctl does not read (`printf -v`, `read`, `+=`, `eval`), the check is an ERROR. What the
+  output of a command sets or runs is not seen: `export $(cat file)`, `eval "$(cat file)"`, `. <(cat file)`.
 description_ko: >-
   비어 있거나 0이거나 `max_seconds`보다 긴 TMOUT 대입과, TMOUT을 unset하는 명령을 나열합니다. 일부 세션에만 적용될 수 있는 if나 case 블록
   안의 것도 포함하지만, 자식 셸에서 실행되는 것(`(TMOUT=0)`)은 포함하지 않습니다. bash가 세션을 끝내지 않게 되는 2147483647보다 큰 수는 숫자가 아닌 값으로
   나열합니다. 그런 줄은 없지만 vmsctl이 읽지 못하는 방법(`printf -v`, `read`, `+=`, `eval`)으로 TMOUT을 바꾸는 명령이 있으면 ERROR입니다.
+  `export $(cat file)`, `eval "$(cat file)"`, `. <(cat file)`처럼 명령의 출력으로 설정하거나 실행하는 내용은 확인하지 못합니다.
 rationale: A long or disabled timeout leaves idle sessions open.
 rationale_ko: >-
   제한 시간이 길거나 꺼져 있으면 유휴 세션이 열린 채 남습니다.
