@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"math"
 	"path"
 	"reflect"
 	"regexp"
@@ -47,7 +48,7 @@ type FTP struct {
 
 var vsftpdConfigs = []string{"/etc/vsftpd.conf", "/etc/vsftpd/vsftpd.conf"}
 
-// vsftpdMaxFile is how much of a configuration file vsftpd reads.
+// vsftpdMaxFile is how much of a configuration file, and of a user list, vsftpd reads.
 const vsftpdMaxFile = 100_000
 
 // vsftpdDefaults are the built-in defaults of the options the checks read.
@@ -440,9 +441,10 @@ func ftpBanner(fsys hostfs.FS, raw map[string]string, skipped *[]string) string 
 // pam_listfile line in the FTP service's PAM stack, or by vsftpd's own user
 // list (a deny list that holds root, or an allow list that does not).
 func ftpRootDenied(fsys hostfs.FS, conf string, settings map[string]facts.Setting, raw map[string]string, skipped *[]string) (bool, string) {
-	// lists reports whether the file has a line "root"; ok is false when it
-	// cannot be read completely.
-	lists := func(file string) (listed, ok bool) {
+	// lists reports whether the first size bytes of the file have a line "root".
+	// A blank next to the name makes it another one, but for an end that the
+	// reader of the file drops. ok is false when it cannot be read.
+	lists := func(file string, size int, end string) (listed, ok bool) {
 		data, err := fsys.ReadFile(file)
 		if err != nil {
 			if !errors.Is(err, fs.ErrNotExist) {
@@ -450,26 +452,18 @@ func ftpRootDenied(fsys hostfs.FS, conf string, settings map[string]facts.Settin
 			}
 			return false, false
 		}
-		sc := bufio.NewScanner(bytes.NewReader(data))
-		sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
-		for sc.Scan() {
-			if strings.TrimSpace(sc.Text()) == "root" {
+		for text := range strings.SplitSeq(string(data[:min(len(data), size)]), "\n") {
+			if strings.TrimSuffix(text, end) == "root" {
 				return true, true
 			}
-		}
-		if err := sc.Err(); err != nil {
-			*skipped = append(*skipped, fmt.Sprintf("%s: the rest of the file was not read (%v)", file, err))
-			return false, false
 		}
 		return false, true
 	}
 	pamName := settings["pam_service_name"].Value
 	if pam, err := fsys.ReadFile(path.Join("/etc/pam.d", path.Base(pamName))); err == nil {
-		sc := bufio.NewScanner(bytes.NewReader(pam))
-		sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
 		maySkip := "" // an earlier rule that may let root past a later one
-		for sc.Scan() {
-			text := strings.TrimSpace(sc.Text())
+		for text := range strings.SplitSeq(string(pam), "\n") {
+			text = strings.Trim(text, " \t") // libpam takes a CR as a part of the last word
 			if text == "" || strings.HasPrefix(text, "#") {
 				continue
 			}
@@ -496,7 +490,7 @@ func ftpRootDenied(fsys hostfs.FS, conf string, settings map[string]facts.Settin
 			if !refuses || args["item"] != "user" || args["sense"] != "deny" || args["file"] == "" || args["apply"] != "" {
 				continue
 			}
-			if listed, ok := lists(args["file"]); ok && listed {
+			if listed, ok := lists(args["file"], math.MaxInt, "\r"); ok && listed {
 				if maySkip != "" {
 					// What comes first may let root through without this rule.
 					*skipped = append(*skipped, fmt.Sprintf("/etc/pam.d/%s: %s before pam_listfile may let root skip it", path.Base(pamName), maySkip))
@@ -519,7 +513,7 @@ func ftpRootDenied(fsys hostfs.FS, conf string, settings map[string]facts.Settin
 		}
 		deny := settings["userlist_deny"].Value
 		for _, f := range files {
-			listed, ok := lists(f)
+			listed, ok := lists(f, vsftpdMaxFile, "")
 			switch {
 			case !ok:
 			case deny == "YES" && listed, deny == "NO" && !listed:
@@ -534,7 +528,7 @@ func ftpRootDenied(fsys hostfs.FS, conf string, settings map[string]facts.Settin
 // the module's key=value arguments. Fields are separated by spaces or tabs.
 func pamLine(text string) (typ, control, module string, args map[string]string) {
 	args = map[string]string{}
-	f := strings.Fields(text)
+	f := strings.FieldsFunc(text, func(r rune) bool { return r == ' ' || r == '\t' })
 	if len(f) < 2 {
 		return text, "", "", args
 	}
