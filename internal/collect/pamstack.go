@@ -523,7 +523,7 @@ var plainResults = map[string]map[string][]string{
 		},
 	},
 	"password": {
-		"ignore":      {"pam_warn.so"},
+		"ignore":      {"pam_echo.so", "pam_warn.so"}, // of the call that changes it, not of the one before
 		"success":     {"pam_localuser.so", "pam_permit.so"},
 		"service_err": {"pam_env.so"},
 		"module_unknown": {

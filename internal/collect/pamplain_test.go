@@ -120,6 +120,7 @@ func TestPAMPlainBeforeQuality(t *testing.T) {
 		"password [success=ok default=1] pam_limits.so\n":   "",
 		"password [success=1 default=ignore] pam_env.so\n":  "pam_pwquality.so",
 		"password [success=1 default=ignore] pam_cap.so\n":  "pam_pwquality.so",
+		"password [success=ok default=1] pam_echo.so hi\n":  "",
 		"password optional pam_mail.so\n":                   "pam_pwquality.so",
 		"password required pam_warn.so\n":                   "pam_pwquality.so",
 		"password [success=ok default=1] pam_permit.so\n":   "pam_pwquality.so",
