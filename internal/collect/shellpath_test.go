@@ -140,6 +140,8 @@ func TestShellEnvPathAsWritten(t *testing.T) {
 		{"eval that defines a function", "g() { :; }\neval 'f() { g; }'", "PASS"},
 		{"eval of a function that it defined", "D=.\ng() { PATH=$D:$PATH; }\neval 'f() { g; }'\nf", "ERROR"},
 		{"eval of a function after another command", "D=.\nf() { PATH=$D:$PATH; }\neval 'true; f'", "ERROR"},
+		{"names in braces", "D=.\nexport {PATH,X}=$D:/usr/bin", "ERROR"},
+		{"other names in braces", "D=.\nexport {A,B}=$D:/usr/bin", "PASS"},
 		{"eval of a name in a variable", "k=PATH; v=.:/usr/bin\neval 'export \"$k=$v\"'", "ERROR"},
 		{"eval of a name that a file tells", "while read -r k v; do eval \"export $k=$v\"; done < /etc/x", "ERROR"},
 		{"eval of another name in a variable", "k=EDITOR; v=.:/usr/bin\neval 'export \"$k=$v\"'; eval \"export $k=$v\"", "PASS"},

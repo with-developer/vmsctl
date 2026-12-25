@@ -1,7 +1,9 @@
 package collect
 
 import (
+	"cmp"
 	"context"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -576,12 +578,14 @@ func (w *pathWalk) spend(n int) {
 
 // lookup returns the texts a variable may have. "()f" is the function f, and
 // "+X" is set when X is exported ("+*": when set -a exports all), "!X" when it
-// is read-only.
+// is read-only. "=a" is the alias a, "=*" any that is not known.
 func (w *pathWalk) lookup(st *shellState, name string) shellTexts {
 	if texts, ok := st.vars[name]; ok {
 		return texts
 	}
 	switch {
+	case strings.HasPrefix(name, "=") && name != "=*":
+		return w.lookup(st, "=*")
 	case (name == "HOME" || name == "PWD") && w.root:
 		return shellTexts{"/root"}
 	case name == "HOME" || name == "PWD":
@@ -603,7 +607,7 @@ func (w *pathWalk) lookup(st *shellState, name string) shellTexts {
 		return shellTexts{"0"}
 	case name != "0" && positionalRe.MatchString(name) && slices.Contains(st.vars["#"], unknownText):
 		return shellTexts{lostText}
-	case name != "0" && positionalRe.MatchString(name) || strings.IndexByte("(+!", (name + " ")[0]) >= 0:
+	case name != "0" && positionalRe.MatchString(name) || strings.IndexByte("(+!=", (name + " ")[0]) >= 0:
 		return shellTexts{unsetText}
 	case slices.Contains(stockUnset, name):
 		return shellTexts{unsetText}
@@ -760,6 +764,9 @@ func (w *pathWalk) list(nodes []*shellNode, st *shellState) shellFlow {
 			w.gaveUp = true
 			return either(w.join(cur.yes, cur.no))
 		}
+		if len(n.defines) > 0 {
+			w.define(n, w.join(cur.yes, cur.no))
+		}
 		switch n.op {
 		case "&&":
 			f := w.node(n, cur.yes)
@@ -772,6 +779,71 @@ func (w *pathWalk) list(nodes []*shellNode, st *shellState) shellFlow {
 		}
 	}
 	return cur
+}
+
+// define notes that an interactive shell may end the file before a command: a function in what it reads with it
+// has the name of an alias, and g() is then grep --color(). A shell that is not interactive goes on.
+func (w *pathWalk) define(n *shellNode, st *shellState) {
+	if st == nil || !slices.ContainsFunc(n.defines, func(name string) bool { return w.aliasBreaks(st, name) }) {
+		return
+	}
+	w.returns.yes, w.returns.no = w.join(w.returns.yes, st), w.join(w.returns.no, st)
+	w.scanner.aliased = cmp.Or(w.scanner.aliased, n.src+": a function here may have the name of an alias, and an interactive shell then does not read the rest of the file")
+}
+
+// aliasBreaks reports whether name() may not be the start of a function, since name is an alias.
+func (w *pathWalk) aliasBreaks(st *shellState, names ...string) bool {
+	for k := 0; k < len(names); k++ {
+		for _, text := range w.lookup(st, "="+names[k]) {
+			if text == unsetText {
+				continue
+			}
+			value, ok := known(text)
+			if !ok || stripShellComment(value) != value {
+				return true
+			}
+			left := maxTestWords
+			r := newShellReader(func(shellCommand) {}, func(name string) { ok = ok && !shellAssignRe.MatchString(name) }, &left)
+			r.line(value + "() { :; }")
+			if !ok || r.invalid || r.confused || !r.between() || left < 0 {
+				return true
+			}
+			for _, name := range r.defines { // which may be another alias
+				if !slices.Contains(names, name) {
+					names = append(names, name)
+				}
+			}
+		}
+	}
+	return false
+}
+
+// alias returns st after a command that sets, or takes away, the alias that each of the texts is.
+func (w *pathWalk) alias(st *shellState, texts shellTexts, sets bool) *shellState {
+	for _, text := range texts {
+		name, value, assigned := strings.Cut(text, "=")
+		plain, ok := known(name)
+		switch {
+		case !ok && sets: // it may be any
+			st = w.store(st, "=*", shellTexts{lostText})
+			for key := range st.vars {
+				if strings.HasPrefix(key, "=") {
+					st.vars[key] = shellTexts{lostText}
+				}
+			}
+			continue
+		case !ok || assigned != sets:
+			continue
+		case !sets:
+			value = unsetText
+		}
+		after := shellTexts{value}
+		if len(texts) > 1 {
+			after = union(w.lookup(st, "="+plain), after)
+		}
+		st = w.store(st, "="+plain, after)
+	}
+	return st
 }
 
 func (w *pathWalk) node(n *shellNode, st *shellState) shellFlow {
@@ -1740,6 +1812,7 @@ func (w *pathWalk) builtin(name string, assigned, args []shellWord, st *shellSta
 		for _, word := range args {
 			text := word.text
 			if name == "alias" {
+				st = w.alias(st, w.expand(&st, word.raw, false), true)
 				var alias string
 				alias, text, _ = strings.Cut(text, "=")
 				if first := strings.Fields(text + " x")[0]; slices.Contains(changesShell, first) || w.isFunction(first, st) {
@@ -1749,6 +1822,16 @@ func (w *pathWalk) builtin(name string, assigned, args []shellWord, st *shellSta
 			if storedSetsPath(text) {
 				w.scanner.unread("PATH", w.at)
 			}
+		}
+		return either(st)
+	case "unalias":
+		if slices.ContainsFunc(args, func(word shellWord) bool { return word.text == "-a" }) {
+			st = w.store(st, "=*", shellTexts{unsetText})
+			maps.DeleteFunc(st.vars, func(key string, _ shellTexts) bool { return strings.HasPrefix(key, "=") })
+		}
+		names, _ := w.fields(&st, args)
+		for _, texts := range names {
+			st = w.alias(st, texts, false)
 		}
 		return either(st)
 	case "shopt":
@@ -1880,6 +1963,9 @@ func (w *pathWalk) declare(name string, args []shellWord, st *shellState) *shell
 			continue
 		}
 		m := shellAssignRe.FindStringSubmatch(word.text)
+		if m == nil {
+			st = w.braces(word, st)
+		}
 		if m == nil && strings.ContainsAny(word.text, "$`") { // the name is in a variable
 			st = w.eval([]shellWord{word}, st)
 			continue
@@ -1932,6 +2018,23 @@ func (w *pathWalk) names(word shellWord, st *shellState) ([]string, *shellState)
 	return nil, opaque(w.lose(st))
 }
 
+// braces returns st after a command that sets, or unsets, what a word names when it has names in braces: {TMOUT,X}.
+func (w *pathWalk) braces(word shellWord, st *shellState) *shellState {
+	if !hasBrace(word.raw) || !strings.Contains(word.raw, ",") {
+		return st
+	}
+	may := func(name string) bool { // TMOU{T,X} too
+		return !strings.ContainsFunc(name, func(r rune) bool { return !strings.ContainsRune(word.text, r) })
+	}
+	if may("TMOUT") {
+		st = w.set(st, "TMOUT", shellTexts{lostText}, "")
+	}
+	if may("PATH") {
+		st = w.setPath(st, shellTexts{lostText}, "")
+	}
+	return st
+}
+
 func (w *pathWalk) unset(args []shellWord, st *shellState) *shellState {
 	functions := false
 	for _, word := range args {
@@ -1942,7 +2045,7 @@ func (w *pathWalk) unset(args []shellWord, st *shellState) *shellState {
 			st = w.store(st, "()"+name, shellTexts{unsetText})
 		default:
 			var names []string
-			names, st = w.names(word, st)
+			names, st = w.names(word, w.braces(word, st))
 			for _, name := range names {
 				st = w.set(st, name, shellTexts{unsetText}, "")
 			}
@@ -2143,8 +2246,15 @@ func (w *pathWalk) evalSets(text string, st *shellState) (setsPath, setsTMOUT bo
 		own[m[1]+m[2]+m[3]] = true
 	}
 	setsAny, functions := anyCommand(text, func(_, words []shellWord) bool {
-		if len(words) > 0 && slices.Contains([]string{"export", "readonly", "declare", "typeset", "unset", "read"}, words[0].text) {
-			for _, word := range words[1:] {
+		if len(words) > 0 && slices.Contains([]string{"export", "readonly", "declare", "typeset", "unset", "read", "printf"}, words[0].text) {
+			args := words[1:]
+			if words[0].text == "printf" { // only -v names a variable
+				if len(args) < 2 || args[0].text != "-v" {
+					return false
+				}
+				args = args[1:2]
+			}
+			for _, word := range args {
 				names := shellTexts{word.text}
 				switch m := expandedNameRe.FindStringSubmatch(word.text); {
 				case m != nil && (own[m[1]] || own["read"]): // the text sets it first
@@ -2158,7 +2268,7 @@ func (w *pathWalk) evalSets(text string, st *shellState) (setsPath, setsTMOUT bo
 				for _, text := range names {
 					name, _, assigned := strings.Cut(text, "=")
 					unknown := strings.ContainsAny(name, unknownBytes)
-					sets := unknown || assigned || words[0].text == "unset" || words[0].text == "read"
+					sets := unknown || assigned || slices.Contains([]string{"unset", "read", "printf"}, words[0].text)
 					setsPath, setsTMOUT = setsPath || sets && (unknown || name == "PATH"), setsTMOUT || sets && (unknown || name == "TMOUT")
 				}
 			}

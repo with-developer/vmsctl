@@ -80,6 +80,7 @@ type shellNode struct {
 	subject  shellWord // of a case, or the word a while or until loop starts with
 	parts    []shellPart
 	parent   *shellNode // the block it is in
+	defines  []string   // the functions that it, and what the shell reads with it, define as name(): an alias takes the place of the name
 }
 
 // inSubshell reports whether a command runs in a child of the shell, where it
@@ -135,6 +136,8 @@ type shellReader struct {
 	node     *shellNode // the command that run is called for
 	alone    bool       // a time or ! was read, and no command yet: before a ; or newline, it is one
 	extglob  bool       // *(a) may be a pattern
+	first    *shellNode // of the commands that the shell reads together, before it runs any of them
+	defines  []string   // see shellNode
 	invalid  bool       // a syntax error (a &; b), so the shell runs nothing of what follows; or the body of a function is a (( ))
 }
 
@@ -152,6 +155,9 @@ func newShellReader(run func(shellCommand), function func(string), left *int) *s
 // add puts a node into the block that is open.
 func (p *shellReader) add(n *shellNode) {
 	n.parent = p.top().node
+	if p.first == nil {
+		p.first = n
+	}
 	if *p.left -= 1 + len(n.cmd.words); *p.left < 0 || p.deep {
 		return
 	}
@@ -195,6 +201,9 @@ func (p *shellReader) top() *shellBlock { return &p.blocks[len(p.blocks)-1] }
 func (p *shellReader) open() bool {
 	return len(p.blocks) > 1 || p.op == "&&" || p.op == "||"
 }
+
+// between reports whether the shell runs what it has read before it reads on. An alias, or an extglob, counts from there.
+func (p *shellReader) between() bool { return len(p.blocks) == 1 && p.op == "" && p.header == "" }
 
 // within reports whether any open block satisfies f.
 func (p *shellReader) within(f func(shellBlock) bool) bool { return slices.ContainsFunc(p.blocks, f) }
@@ -357,9 +366,17 @@ func (p *shellReader) arm(patterns []shellWord) {
 
 // line reads one logical line.
 func (p *shellReader) line(code string) {
+	if p.between() {
+		p.first, p.defines = nil, nil
+	}
+	defer func() {
+		if p.first != nil {
+			p.first.defines = p.defines
+		}
+	}()
 	var cmd shellCommand
 	flush := func() *shellNode {
-		p.invalid = p.invalid || len(cmd.words) == 1 && cmd.words[0].raw == "function"
+		p.invalid = p.invalid || len(cmd.words) == 1 && slices.Contains([]string{"function", "case", "for", "select"}, cmd.words[0].raw)
 		n := &shellNode{cmd: cmd, src: p.src, op: p.op, negate: p.negate}
 		switch {
 		case len(cmd.words) > 0:
@@ -433,7 +450,7 @@ func (p *shellReader) line(code string) {
 			w, n := readShellWord(rest, commandStop)
 			switch {
 			case cmd.words[len(cmd.words)-1].raw == "=~": // in a regular expression, parentheses are text
-				w, n = readShellWord(rest, "")
+				w, n = readShellWord(rest, regexStop)
 			case strings.HasPrefix(rest, "&&") || strings.HasPrefix(rest, "||"):
 				w, n = shellWord{rest[:2], rest[:2], rest[:2]}, 2
 			}
@@ -503,6 +520,10 @@ func (p *shellReader) line(code string) {
 				if len(cmd.words) == 1 { // name()
 					p.header = cmd.words[0].text
 					p.function(p.header)
+					p.invalid = p.invalid || cmd.redirected || slices.Contains([]string{"case", "function", "coproc"}, cmd.words[0].raw)
+					if cmd.words[0].raw == p.header { // in quotes, it is no alias
+						p.defines = append(p.defines, p.header)
+					}
 				}
 				cmd = shellCommand{}
 				i += strings.IndexByte(rest, ')') + 1
@@ -510,7 +531,7 @@ func (p *shellReader) line(code string) {
 				n := skipParens(rest)
 				cmd.words = append(cmd.words, shellWord{raw: "((", text: "((", own: "(("}, shellWord{raw: rest[:n], text: rest[:n], own: rest[:n]})
 				i += n
-				p.invalid = p.invalid || !strings.HasSuffix(rest[:n], ")") || cmd.words[0].raw == "for" && strings.Count(rest[:n], ";") < 2
+				p.invalid = p.invalid || !strings.HasSuffix(rest[:n], ")") || skipParens(rest+"x") > n || cmd.words[0].raw == "for" && strings.Count(rest[:n], ";") < 2
 				if cmd.words[0].raw == "((" {
 					p.closed = flush()
 				}
@@ -617,12 +638,10 @@ func isCondition(words []shellWord) bool {
 		}
 		switch {
 		case is(k+1, "=", "==", "!=", "=~"):
-			if k += 2; k == len(words) || is(k, "&&", "||") {
+			if !operand(k + 2) {
 				return false
 			}
-			for k < len(words) && !is(k, "&&", "||") && (depth == 0 || !is(k, ")")) {
-				k++
-			}
+			k += 3
 		case k+1 < len(words) && comparisonRe.MatchString(words[k+1].raw):
 			if !operand(k + 2) {
 				return false
@@ -647,6 +666,9 @@ func isCondition(words []shellWord) bool {
 
 // commandStop is what ends a word besides a blank.
 const commandStop = ";&|()<>"
+
+// regexStop is what ends a regular expression in a [[ ]] besides a blank, outside of its parentheses.
+const regexStop = ";&<>"
 
 // fileDescriptorRe is a redirection to another one, 2>&1.
 var fileDescriptorRe = regexp.MustCompile(`&[0-9]+-?$`)
@@ -710,7 +732,7 @@ scan:
 				own.WriteString(rest[:n])
 			}
 			i += n
-		case c == '(' && (stop == "" || i > 0 && strings.IndexByte("=@+?*!", code[i-1]) >= 0): // a regular expression, an array, or an extended glob
+		case c == '(' && (stop == regexStop || i > 0 && strings.IndexByte("=@+?*!", code[i-1]) >= 0): // a regular expression, an array, or an extended glob
 			n := skipParens(rest)
 			both(rest[:n])
 			i += n
@@ -863,7 +885,11 @@ func shellText(code string) (comment int, open bool, heredocs []string, first in
 			return i, len(in) > 0 || condition, heredocs, first
 		case strings.HasPrefix(rest, "$(("), strings.HasPrefix(rest, "((") && start && len(in) == 0 && !condition:
 			arithmetic := strings.TrimPrefix(rest, "$")
-			i += skipParens(arithmetic) + len(rest) - len(arithmetic)
+			n := skipParens(arithmetic)
+			if skipParens(arithmetic+"x") > n {
+				return len(code), true, heredocs, first
+			}
+			i += n + len(rest) - len(arithmetic)
 		case strings.HasPrefix(rest, "[[") && start && !condition && len(rest) > 2 && strings.IndexByte(" \t\n", rest[2]) >= 0:
 			condition = true
 			i += 2
