@@ -89,6 +89,17 @@ func TestCheckLogicOfSkipNames(t *testing.T) {
 	}
 }
 
+// pack show says where a check takes a link to a missing file for a missing file.
+func TestCheckLogicOfDeadLinks(t *testing.T) {
+	c := &engine.Check{File: &engine.FileSpec{Paths: []string{"/etc/x"}, Owner: []string{"root"}, Missing: "pass", DeadLinksTo: []string{"/usr/lib/x", "/lib/x"}}}
+	got := strings.Join(checkLogic(c), "|")
+	want := `lists the files /etc/x: owner one of root; a missing file: pass|` +
+		`a link to a missing file counts as a missing file in /usr/lib/x, /lib/x, while only root can write there`
+	if got != want {
+		t.Errorf("checkLogic = %s", got)
+	}
+}
+
 // The errors of a pack that does not load are read by its author: one per line, an expression's error with the caret under
 // its column, and a mistyped key named as a key, not as a field of a Go type.
 func TestPackErrorsAreReadable(t *testing.T) {

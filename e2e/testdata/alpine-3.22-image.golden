@@ -125,8 +125,8 @@ U-17 PASS
     - /etc/rc.d/init.d/*: no matching files  [/etc/rc.d/init.d/*]
     - /etc/rc.d/rc.local: does not exist  [/etc/rc.d/rc.local]
     - /etc/rc.local: does not exist  [/etc/rc.local]
+    - /etc/systemd: does not exist  [/etc/systemd]
     - /etc/systemd/system: does not exist  [/etc/systemd/system]
-    - /etc/systemd/system/*.d/*.conf: no matching files  [/etc/systemd/system/*.d/*.conf]
     - …
 
 U-18 FAIL
@@ -216,7 +216,7 @@ U-36 PASS
 
 U-37 FAIL
   files.cron-commands FAIL
-    - /usr/bin/crontab: root:root 0755 — mode 0755 exceeds 6750  [/usr/bin/crontab]
+    - /usr/bin/crontab: root:root 0755 — mode 0755 exceeds 0750  [/usr/bin/crontab]
   files.cron-files PASS
     - /etc/at.allow: does not exist  [/etc/at.allow]
     - /etc/at.deny: does not exist  [/etc/at.deny]
@@ -225,14 +225,15 @@ U-37 FAIL
     - /etc/cron.deny: does not exist  [/etc/cron.deny]
     - /etc/crontab: does not exist  [/etc/crontab]
   files.cron-scripts PASS
+    - /etc/anacrontab: does not exist  [/etc/anacrontab]
+    - /etc/cron.d: does not exist  [/etc/cron.d]
     - /etc/cron.daily: does not exist  [/etc/cron.daily]
     - /etc/cron.daily/*: no matching files  [/etc/cron.daily/*]
     - /etc/cron.hourly: does not exist  [/etc/cron.hourly]
     - /etc/cron.hourly/*: no matching files  [/etc/cron.hourly/*]
     - /etc/cron.monthly: does not exist  [/etc/cron.monthly]
     - /etc/cron.monthly/*: no matching files  [/etc/cron.monthly/*]
-    - /etc/cron.weekly: does not exist  [/etc/cron.weekly]
-    - /etc/cron.weekly/*: no matching files  [/etc/cron.weekly/*]
+    - …
   files.cron-spool PASS
     - /var/spool/cron/crontabs/root: root:root 0600  [/var/spool/cron/crontabs/root]
   files.cron-spool-rhel ERROR: operating system not recognized; this check applies to rhel

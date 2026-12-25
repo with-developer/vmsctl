@@ -103,6 +103,12 @@ types, so a misspelled field is an error.
   (never a literal path): `[".*"]` for sshd's `Include` and other glob(3) users, `["*.*", "*~"]` for sudo's
   `@includedir`. Leave it out when the program reads hidden files or you are not sure it skips them: a file it reads
   must never be skipped.
+- In a `file` check, a symbolic link to a missing target is an `ERROR`, not a missing file: whoever creates the target decides what
+  the file is. Where such links are ordinary leftovers, as those of systemd to the units of a removed package,
+  `dead_links_to` names the directories in which a missing target counts as a missing file. It does so only while root alone can
+  write the directory and those on the way to it. Name directories as they are after links are followed (on a merged-/usr host
+  /usr/lib/systemd/system, not /lib/systemd/system, so name both). A directory on the way that is itself a dead link stays an
+  error.
 - A built-in profile that maps only some of a standard's controls says how many the standard has (`standard_controls`), so that the
   dashboard shows "65 of 188" and marks it partial. Like `area`, it is for reading only and is set only in built-in profiles.
 - A check may carry Korean text next to the English: `description_ko`, `rationale_ko`, `remediation_ko` (and `guidance_ko` in `manual`),
