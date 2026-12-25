@@ -80,8 +80,17 @@ refuses `audit.rules` because it is not root's or everyone can write to it (audi
 `auditd.conf` that has `local_events = no` or `write_logs = no`, or a setting that auditd may not start with. A rule with `arch=b32` or `arch=b64` counts
 only when both are there; the STIG's own rules for commands and files have no `arch`, which covers both. A command rule counts only in the form the STIG gives (`-a always,exit -F path=... -F perm=x -F auid>=1000 -F auid!=unset`); the
 path must be the STIG's own (`/bin/su`, not `/usr/bin/su`). A rule narrowed by another filter (a user, an exit code, success) does not count, a
-`never` rule for a path removes it, also when it has another name of the same file (`/usr/bin/su` for `/bin/su`), and a `never` rule that names no path makes the result `ERROR`; a rule on a directory counts for the directory
-only. More controls come as the checks they need exist (the audit rules for system
+`never` rule for a path removes it, also when it has another name of the same file (`/usr/bin/su` for `/bin/su`), and a rule on a directory counts for the directory
+only. A `never` rule that names no path, as many rule sets have for chrony or VMware Tools, makes the result `ERROR` only for the paths whose
+events it can keep out: the kernel takes the first rule that matches, so it does nothing to the rules before it, nor to rules for another
+architecture or for other users (`auid=unset` beside the STIG's command rules), and one that is about files only (`perm=wa`, or `arch=` with other system
+calls than `execve`) does nothing to the rules for commands. One for system calls that set the clock or use the network
+(with `arch=`), or for a program that the host does not have and that only root can put there, makes no difference either. A `never` rule for a
+directory is judged the same way for the paths that are not in it, as an event can be about two files (a script in the directory that names the
+program of a rule in its first line), so put it after the rules that a control asks for. An `exclude` rule for a user or a program is judged
+the same way, wherever it is, when `-i` is before it; without `-i` the result is `ERROR`, as `auditctl` stops at such a rule with an older kernel.
+Without `-i` it also stops at any rule with an SELinux filter (`subj_type=` and the like) when the kernel has SELinux and no policy, as Enterprise Linux 9 with
+`SELINUX=disabled`: the result is `ERROR` unless the policy is there or the running kernel has no SELinux. More controls come as the checks they need exist (the audit rules for system
 calls are the largest group left).
 
 ## RHEL 9
