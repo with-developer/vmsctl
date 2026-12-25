@@ -211,6 +211,20 @@ A profile of the STIG for RHEL 9, and more verdicts that were wrong. The release
 - **Services**: a firewalld that is stopped fails; each service of Postfix is judged with its own options; more time services are known.
 - **SSH** lists that change the defaults, `/etc/selinux/config` as libselinux reads it, and audit rules that keep events out of the log.
 
+## v1.6.0
+
+More of the STIG for RHEL 9, policy packs that can use the parameterized checks, and more verdicts that were wrong.
+
+- **`stig-rhel9`** has 233 of the 445 controls: mount options, separate file systems, and the owner, group and mode of single files are new.
+- **Policy packs**: a profile of a pack can give the values to the checks that take their setting from the profile, for example a kernel
+  parameter or an SSH setting.
+- **Services**: what is stopped now does not count (time, automatic updates, auditd), a log server on TCP 514 is not rsh, and the ports of containers
+  are left to a person. Postfix with other instances or with an open relay by a transport does not pass.
+- **Accounts**: hosts with NIS lines are judged, and the evidence says when a directory such as SSSD was not looked at.
+- **Mounted roots** (`--root`): the kernel parameters that ufw sets, and those that the kernel sets back.
+- **AppArmor** needs a profile that is enforced. **Audit rules** count in their order.
+- The values that decided a check come first in the terminal, CSV and Markdown.
+
 ## Next
 
 Candidates for a later 1.x:

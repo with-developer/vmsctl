@@ -1,4 +1,4 @@
-<!-- translated from docs/container.md @ 671695c6 -->
+<!-- translated from docs/container.md @ ffe18ffe -->
 # vmsctl을 컨테이너로 실행하기
 
 릴리스마다 `ghcr.io/with-developer/vmsctl` 이미지(linux/amd64, linux/arm64)도 함께 게시합니다. 정적 바이너리를
@@ -7,8 +7,8 @@ vmsctl은 읽기만 하므로 호스트의 루트를 읽기 전용으로 마운�
 같은 방식으로 점검합니다.
 
 ```sh
-docker run --rm -v /:/host:ro ghcr.io/with-developer/vmsctl:1.5.0 scan --root /host
-docker run --rm -v /:/host:ro ghcr.io/with-developer/vmsctl:1.5.0 scan --root /host --fail-on high --format json > web-01.json
+docker run --rm -v /:/host:ro ghcr.io/with-developer/vmsctl:1.6.0 scan --root /host
+docker run --rm -v /:/host:ro ghcr.io/with-developer/vmsctl:1.6.0 scan --root /host --fail-on high --format json > web-01.json
 ```
 
 `--root /host`를 빼면 호스트가 아니라 vmsctl이 들어 있는 컨테이너 자신을 점검하며, 이때는 표준 오류에 경고가 나옵니다.
@@ -26,7 +26,7 @@ CI 설정처럼 오래 두고 쓰는 곳에는 버전 태그(`:0.27.0`)를 쓰�
 이 이미지는 CI에서 쓰거나, 마운트한 디스크나 스냅샷을 점검하거나, 결과를 서버로 보낼 때 알맞습니다.
 
 ```sh
-docker run --rm -v /:/host:ro -v /etc/vmsctl:/etc/vmsctl:ro ghcr.io/with-developer/vmsctl:1.5.0 \
+docker run --rm -v /:/host:ro -v /etc/vmsctl:/etc/vmsctl:ro ghcr.io/with-developer/vmsctl:1.6.0 \
   scan --root /host --fail-on none --push https://vmsctl.example.org:8443 --token-file /etc/vmsctl/token
 ```
 
@@ -44,10 +44,10 @@ docker run --rm -v /:/host:ro -v /etc/vmsctl:/etc/vmsctl:ro ghcr.io/with-develop
 v2.4.2 이상이면 됩니다.)
 
 ```sh
-cosign verify ghcr.io/with-developer/vmsctl:1.5.0 \
+cosign verify ghcr.io/with-developer/vmsctl:1.6.0 \
   --certificate-identity-regexp '^https://github\.com/with-developer/vmsctl/\.github/workflows/container\.yml@refs/heads/main$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
-gh attestation verify oci://ghcr.io/with-developer/vmsctl:1.5.0 --repo with-developer/vmsctl
+gh attestation verify oci://ghcr.io/with-developer/vmsctl:1.6.0 --repo with-developer/vmsctl
 ```
 
 이미지 안의 바이너리는 릴리스 아카이브에 든 바로 그 바이너리입니다. 이미지를 만들기 전에 `checksums.txt`를 먼저
