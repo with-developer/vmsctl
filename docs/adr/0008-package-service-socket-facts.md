@@ -496,3 +496,21 @@ write down the variables that each program is run with, to see whether a script 
   known. To read what a script of OpenRC says of other services keeps the limit of 2 MiB.
 - The worst texts that we tried take 1.3 seconds for a command line on a laptop, and 0.3 seconds before. The collector has 30 seconds. When
   they are over it follows no more commands, and the checks are `ERROR`, never `PASS`.
+
+## Amendment: the services of Postfix are judged with their options (2026-12-25, issue #702)
+
+An option of `master.cf` that overrode a parameter made all facts of Postfix incomplete, so the submission service that Postfix ships as an example
+made three checks `ERROR` and hid an open relay on port 25. Tried on Postfix 3.5 (Rocky Linux 9) and 3.8 (Ubuntu 24.04), with a client outside
+`mynetworks`.
+
+- **Each `smtpd` service is judged** with its `-o` options laid over `main.cf`; a problem names the service. `main.cf` is judged as it is, too,
+  so what is open there fails whatever the options say. `disable_vrfy_command` is that of a service that answers VRFY, if there is one.
+  Of the entries with the same name and type Postfix uses the last, and so do we.
+- **`relay_domains` is that of `main.cf`**: smtpd asks trivial-rewrite, whose options are not followed. Services with other programs do not count.
+- **A table that is not followed** (`mysql:`, `regexp:`, ...) in `mynetworks` or `relay_domains` cannot be decided, and a person can look at it:
+  `services.review-postfix-relay` is `MANUAL` when there is nothing else wrong or unknown, and `services.postfix-no-open-relay` then does not apply,
+  so that it does not pass. The same goes for a `cidr:`, `regexp:` or `pcre:` table in the restriction lists before they refuse: one line of it can
+  let everyone in. Tables with exact keys, and those of a database there, are not looked at, as before. Files that cannot be read, conditional macros and restriction classes stay `ERROR`.
+- **New `ERROR`s**, where an open relay passed: a `static:` table (also behind `proxy:`) in the restriction lists before their guard, and a class or such a table in the
+  recipient list when there is no relay list and `compatibility_level` is below 1, where Postfix 3 has an empty one.
+- **A refusal after `warn_if_reject`** is only logged, so it does not close a list.

@@ -2,7 +2,7 @@
 # (ADR 0007). Control titles are vmsctl's own short wording; only the control
 # IDs and importance levels come from the guide.
 id: kisa-2026
-revision: 16
+revision: 17
 standard_controls: 67
 title: KISA CII technical vulnerability assessment guide, 2026 edition — Unix servers
 title_ko: 주요정보통신기반시설 기술적 취약점 분석·평가 상세가이드 (2026) — Unix 서버
@@ -297,7 +297,7 @@ controls:
     title_ko: 메일 릴레이 제한
     severity: high
     area: services
-    checks: [services.postfix-no-open-relay, services.review-mail-relay-other]
+    checks: [services.postfix-no-open-relay, services.review-postfix-relay, services.review-mail-relay-other]
   - id: U-48
     title: SMTP does not reveal accounts
     title_ko: SMTP 계정 확인 명령 제한
