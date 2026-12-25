@@ -1,5 +1,5 @@
 id: accounts.root-locked
-version: 2
+version: 3
 title: The root account has no password that can log in
 title_ko: root 계정에 로그인할 수 있는 비밀번호가 없음
 severity: medium
@@ -18,44 +18,43 @@ remediation: >-
 remediation_ko: >-
   관리자가 sudo 그룹의 자기 계정을 갖춘 뒤에 root 비밀번호를 잠그세요(`passwd -l root`). /etc/passwd의 필드가 비어 있거나 해시가 있으면 먼저 `pwconv`를 실행하세요.
 violations:
-  over: shadow.entries
+  over: shadow.root
   as: e
-  # root with a password that can log in; and, once, when /etc/shadow has no root entry at all (what is not there is not locked)
-  where: >-
-    e.name == "root" ? e.state != "locked" || e.empty_in_passwd || e.set_in_passwd : (!shadow.entries.exists(x, x.name == "root") && e.name == shadow.entries[0].name)
+  # root with a password that can log in, or without an entry in /etc/shadow (what is not there is not locked)
+  where: e.state != "locked" || e.empty_in_passwd || e.set_in_passwd
   key: e.name
   text: >-
-    e.name == "root" ? (e.empty_in_passwd ? "root has an empty password field in /etc/passwd" :
-    e.set_in_passwd ? "root has a password hash in /etc/passwd, which can log in" : "root has a password that can log in (" + e.state + ")") : "/etc/shadow has no entry for root"
+    e.state == "absent" ? "/etc/shadow has no entry for root" : e.empty_in_passwd ? "root has an empty password field in /etc/passwd" :
+    e.set_in_passwd ? "root has a password hash in /etc/passwd, which can log in" : "root has a password that can log in (" + e.state + ")"
 tests:
   - name: root is locked
     facts:
-      shadow: {present: true, entries: [{name: root, state: locked, algorithm: ""}, {name: alice, state: set, algorithm: sha512}]}
+      shadow: {present: true, root: [{name: root, state: locked, algorithm: ""}]}
     want: PASS
   - name: root has a password
     facts:
-      shadow: {present: true, entries: [{name: root, state: set, algorithm: sha512}]}
+      shadow: {present: true, root: [{name: root, state: set, algorithm: sha512}]}
     want: FAIL
   - name: root has an empty password
     facts:
-      shadow: {present: true, entries: [{name: root, state: empty, algorithm: ""}]}
+      shadow: {present: true, root: [{name: root, state: empty, algorithm: ""}]}
     want: FAIL
   - name: root is locked in /etc/shadow and has an empty field in /etc/passwd
     facts:
-      shadow: {present: true, entries: [{name: root, state: locked, algorithm: "", empty_in_passwd: true}]}
+      shadow: {present: true, root: [{name: root, state: locked, algorithm: "", empty_in_passwd: true}]}
     want: FAIL
   - name: root is locked in /etc/shadow and has a hash in /etc/passwd
     facts:
-      shadow: {present: true, entries: [{name: root, state: locked, algorithm: "", set_in_passwd: true}]}
+      shadow: {present: true, root: [{name: root, state: locked, algorithm: "", set_in_passwd: true}]}
     want: FAIL
   - name: /etc/shadow has no root entry
     facts:
-      shadow: {present: true, entries: [{name: alice, state: set, algorithm: sha512}, {name: bob, state: locked, algorithm: ""}]}
+      shadow: {present: true, root: [{name: root, state: absent}]}
     want: FAIL
   - name: no shadow file
     input: absent
     facts:
-      shadow: {present: false, entries: []}
+      shadow: {present: false, root: []}
     want: ERROR
   - name: shadow unreadable without root
     input: unavailable

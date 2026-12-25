@@ -1,5 +1,5 @@
 id: accounts.unique-uids
-version: 2
+version: 3
 title: Every account has its own UID
 title_ko: 계정마다 UID가 다름
 severity: medium
@@ -15,30 +15,29 @@ remediation_ko: >-
 violations:
   over: accounts.users
   as: u
-  where: accounts.duplicate_uids.exists(d, d.uid == u.uid)
+  where: size(u.sharing_uid) > 0
   key: u.name
   text: >-
     u.name + " shares UID " + string(u.uid) + " with " +
-    (accounts.duplicate_uids.filter(d, d.uid == u.uid)[0].users.filter(n, n != u.name).size() == 0 ? "another entry of the same name" :
-     accounts.duplicate_uids.filter(d, d.uid == u.uid)[0].users.filter(n, n != u.name).join(", "))
+    (u.sharing_uid.all(n, n == u.name) ? "another entry of the same name" : u.sharing_uid.filter(n, n != u.name).join(", "))
 tests:
   - name: unique
     facts:
-      accounts: {users: [{name: root, uid: 0}, {name: alice, uid: 1000}], duplicate_uids: []}
+      accounts: {users: [{name: root, uid: 0}, {name: alice, uid: 1000}]}
     want: PASS
   - name: shared
     facts:
-      accounts: {users: [{name: alice, uid: 1000}, {name: alice2, uid: 1000}], duplicate_uids: [{uid: 1000, users: [alice, alice2], sources: ["/etc/passwd:1", "/etc/passwd:2"]}]}
+      accounts: {users: [{name: alice, uid: 1000, sharing_uid: [alice, alice2]}, {name: alice2, uid: 1000, sharing_uid: [alice, alice2]}]}
     want: FAIL
   - name: no accounts at all
     facts:
-      accounts: {users: [], duplicate_uids: []}
+      accounts: {users: []}
     want: ERROR
   - name: passwd partly unreadable, nothing found
     input: incomplete
     incomplete: [accounts]
     facts:
-      accounts: {users: [{name: alice, uid: 1000}], duplicate_uids: []}
+      accounts: {users: [{name: alice, uid: 1000}]}
     want: ERROR
   - name: accounts unreadable
     input: unavailable
