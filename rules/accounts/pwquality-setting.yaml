@@ -23,9 +23,11 @@ rationale_ko: >-
 remediation: >-
   Set the setting to a value within the range in /etc/security/pwquality.conf (for example `ucredit = -1` or `difok = 8`),
   keep pam_pwquality in the password stack (pam-auth-update, authselect), and do not set `enforcing = 0`.
+  Give `use_authtok` to every password line after the first that asks for the password: one without it asks again, and what the first refused is stored.
 remediation_ko: >-
   /etc/security/pwquality.conf에서 그 설정을 범위 안의 값으로 정하고(예: `ucredit = -1`, `difok = 8`), password 스택에
   pam_pwquality를 그대로 두세요(pam-auth-update, authselect). `enforcing = 0`은 설정하지 마세요.
+  비밀번호를 묻는 첫 줄 뒤의 password 줄에는 모두 `use_authtok`을 넣으세요. 이 옵션이 없는 모듈은 비밀번호를 다시 묻기 때문에, 앞 모듈이 거부한 비밀번호가 저장될 수 있습니다.
 applies: >-
   params.setting != "" && (params.min != "" || params.max != "")
 params:

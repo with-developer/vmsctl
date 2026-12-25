@@ -138,7 +138,7 @@ passwd 서비스의 PAM 스택이 경고만 하는 모드가 아닌 상태로 �
 
 **이유.** 짧은 비밀번호는 추측과 오프라인 크래킹에 금방 무너집니다.
 
-**조치 방법.** password 스택에서 pam_pwquality를 켜고(authselect, pam-auth-update), /etc/security/pwquality.conf의 `minlen`을 요구하는 길이로 설정하세요(기본값은 8 이상이며, 더 엄격한 프로파일이나 설정은 15처럼 더 길게 요구합니다). enforcing = 0이나 양수 크레딧은 설정하지 마세요.
+**조치 방법.** password 스택에서 pam_pwquality를 켜고(authselect, pam-auth-update), /etc/security/pwquality.conf의 `minlen`을 요구하는 길이로 설정하세요(기본값은 8 이상이며, 더 엄격한 프로파일이나 설정은 15처럼 더 길게 요구합니다). enforcing = 0이나 양수 크레딧은 설정하지 마세요. 비밀번호를 묻는 첫 줄 뒤의 password 줄에는 모두 `use_authtok`을 넣으세요. 이 옵션이 없는 모듈은 비밀번호를 다시 묻기 때문에, 앞 모듈이 거부한 비밀번호가 저장될 수 있습니다.
 
 **매개변수** (설명은 영어).
 
@@ -940,7 +940,7 @@ login과 (SSH 서버가 있으면) sshd의 PAM 스택이 pam_faillock이나 pam_
 
 **이유.** 한 가지 문자 종류만으로 만든 비밀번호는 추측하기가 훨씬 쉽습니다.
 
-**조치 방법.** /etc/security/pwquality.conf에 `dcredit = -1`, `ocredit = -1`, `ucredit = -1`, `lcredit = -1`을 설정하세요(또는 `minclass = 4`, 또는 `minclass = 3`에 `dcredit = -1`과 `ocredit = -1`).
+**조치 방법.** /etc/security/pwquality.conf에 `dcredit = -1`, `ocredit = -1`, `ucredit = -1`, `lcredit = -1`을 설정하세요(또는 `minclass = 4`, 또는 `minclass = 3`에 `dcredit = -1`과 `ocredit = -1`). 비밀번호를 묻는 첫 줄 뒤의 password 줄에는 모두 `use_authtok`을 넣으세요. 이 옵션이 없는 모듈은 비밀번호를 다시 묻기 때문에, 앞 모듈이 거부한 비밀번호가 저장될 수 있습니다.
 
 #### `accounts.password-hash-method`
 
@@ -970,7 +970,7 @@ passwd 서비스가 최근 `remember`개의 비밀번호를 거부하는지, roo
 
 **이유.** 예전 비밀번호를 다시 쓰면 이미 알려졌을 수 있는 자격 증명이 되살아납니다.
 
-**조치 방법.** password 스택에서 pam_unix보다 앞에 pam_pwhistory를 켜고, /etc/security/pwhistory.conf나 모듈 줄에 `remember = 4`(또는 그 이상)와 `enforce_for_root`를 설정하세요.
+**조치 방법.** password 스택에서 pam_unix보다 앞에 pam_pwhistory를 켜고, /etc/security/pwhistory.conf나 모듈 줄에 `remember = 4`(또는 그 이상)와 `enforce_for_root`를 설정하세요. 비밀번호를 묻는 첫 줄 뒤의 password 줄에는 모두 `use_authtok`을 넣으세요. 이 옵션이 없는 모듈은 비밀번호를 다시 묻기 때문에, 앞 모듈이 거부한 비밀번호가 저장될 수 있습니다.
 
 **매개변수** (설명은 영어).
 
@@ -1026,7 +1026,7 @@ passwd 서비스의 PAM 스택이 경고만 하는 모드가 아닌 상태로 �
 
 **이유.** 짧은 비밀번호는 추측과 오프라인 크래킹에 금방 무너집니다.
 
-**조치 방법.** password 스택에서 pam_pwquality를 켜고(authselect, pam-auth-update), /etc/security/pwquality.conf의 `minlen`을 요구하는 길이로 설정하세요(기본값은 8 이상이며, 더 엄격한 프로파일이나 설정은 15처럼 더 길게 요구합니다). enforcing = 0이나 양수 크레딧은 설정하지 마세요.
+**조치 방법.** password 스택에서 pam_pwquality를 켜고(authselect, pam-auth-update), /etc/security/pwquality.conf의 `minlen`을 요구하는 길이로 설정하세요(기본값은 8 이상이며, 더 엄격한 프로파일이나 설정은 15처럼 더 길게 요구합니다). enforcing = 0이나 양수 크레딧은 설정하지 마세요. 비밀번호를 묻는 첫 줄 뒤의 password 줄에는 모두 `use_authtok`을 넣으세요. 이 옵션이 없는 모듈은 비밀번호를 다시 묻기 때문에, 앞 모듈이 거부한 비밀번호가 저장될 수 있습니다.
 
 **매개변수** (설명은 영어).
 
@@ -1040,7 +1040,7 @@ passwd 서비스의 PAM 스택이 경고만 하는 모드가 아닌 상태로 �
 
 **이유.** enforce_for_root가 없으면 root가 비밀번호를 바꿀 때 품질 규칙은 경고만 합니다.
 
-**조치 방법.** /etc/security/pwquality.conf에 `enforce_for_root`를 추가하세요. CentOS/RHEL 7(libpwquality 1.2)의 그 파일에는 이 설정이 없으므로, 대신 /etc/pam.d/system-auth와 password-auth의 pam_pwquality 줄에 인자로 추가하세요.
+**조치 방법.** /etc/security/pwquality.conf에 `enforce_for_root`를 추가하세요. CentOS/RHEL 7(libpwquality 1.2)의 그 파일에는 이 설정이 없으므로, 대신 /etc/pam.d/system-auth와 password-auth의 pam_pwquality 줄에 인자로 추가하세요. 비밀번호를 묻는 첫 줄 뒤의 password 줄에는 모두 `use_authtok`을 넣으세요. 이 옵션이 없는 모듈은 비밀번호를 다시 묻기 때문에, 앞 모듈이 거부한 비밀번호가 저장될 수 있습니다.
 
 #### `accounts.review-admin-groups`
 
@@ -2072,7 +2072,7 @@ passwd 서비스의 PAM 스택이 경고만 하는 모드가 아닌 상태로 �
 
 **이유.** 짧은 비밀번호는 추측과 오프라인 크래킹에 금방 무너집니다.
 
-**조치 방법.** password 스택에서 pam_pwquality를 켜고(authselect, pam-auth-update), /etc/security/pwquality.conf의 `minlen`을 요구하는 길이로 설정하세요(기본값은 8 이상이며, 더 엄격한 프로파일이나 설정은 15처럼 더 길게 요구합니다). enforcing = 0이나 양수 크레딧은 설정하지 마세요.
+**조치 방법.** password 스택에서 pam_pwquality를 켜고(authselect, pam-auth-update), /etc/security/pwquality.conf의 `minlen`을 요구하는 길이로 설정하세요(기본값은 8 이상이며, 더 엄격한 프로파일이나 설정은 15처럼 더 길게 요구합니다). enforcing = 0이나 양수 크레딧은 설정하지 마세요. 비밀번호를 묻는 첫 줄 뒤의 password 줄에는 모두 `use_authtok`을 넣으세요. 이 옵션이 없는 모듈은 비밀번호를 다시 묻기 때문에, 앞 모듈이 거부한 비밀번호가 저장될 수 있습니다.
 
 **매개변수** (설명은 영어).
 
@@ -2086,7 +2086,7 @@ passwd 서비스의 PAM 스택에서 pam_pwquality가 경고만 하는 모드가
 
 **이유.** 특정 비밀번호 규칙(문자 종류, 바꿔야 하는 문자 수 등)을 요구하는 점검 항목은 libpwquality가 그 규칙을 실제로 적용할 때만 충족됩니다.
 
-**조치 방법.** /etc/security/pwquality.conf에서 그 설정을 범위 안의 값으로 정하고(예: `ucredit = -1`, `difok = 8`), password 스택에 pam_pwquality를 그대로 두세요(pam-auth-update, authselect). `enforcing = 0`은 설정하지 마세요.
+**조치 방법.** /etc/security/pwquality.conf에서 그 설정을 범위 안의 값으로 정하고(예: `ucredit = -1`, `difok = 8`), password 스택에 pam_pwquality를 그대로 두세요(pam-auth-update, authselect). `enforcing = 0`은 설정하지 마세요. 비밀번호를 묻는 첫 줄 뒤의 password 줄에는 모두 `use_authtok`을 넣으세요. 이 옵션이 없는 모듈은 비밀번호를 다시 묻기 때문에, 앞 모듈이 거부한 비밀번호가 저장될 수 있습니다.
 
 **매개변수** (설명은 영어).
 
