@@ -49,14 +49,15 @@ type ShellEnv struct {
 	// fail). A variable is absent when no value survives. The map is unknown
 	// when that depends on code vmsctl does not evaluate: a conditional
 	// readonly, a command that sets the variable in a way it does not read
-	// (printf -v, read, +=, eval), a value after a return that some sessions
-	// may take, a function or file that may change it later, or an exec of
+	// (printf -v, read, +=, eval), a file with a syntax error, a value after a
+	// return that some sessions may take, a function or file that may change it later, or an exec of
 	// another program. Only TMOUT is tracked.
 	Effective map[string]facts.Setting `json:"effective"`
 	// SystemEffective is the same for the system-wide files only
 	// (/etc/environment, /etc/profile and what it sources): what every
 	// user's login shell gets, before their own startup files (also those that
-	// a system-wide file sources).
+	// a system-wide file sources). A file that not every user can read sets
+	// nothing here; the map is unknown when that depends on the groups of one.
 	SystemEffective map[string]facts.Setting `json:"system_effective"`
 }
 
@@ -84,8 +85,16 @@ var (
 	pathRe   = regexp.MustCompile(`(?:^|[;&|\s(])(?:export\s+)?PATH=("[^"]*"|'[^']*'|[^\s;&|)]*)`)
 	sourceRe = regexp.MustCompile(`(?:^|[;&|{(]\s*|\b(?:then|do|else)\s+)(?:\.|source)\s+((?:"[^"]*"|'[^']*'|[^\s;&|)"'])+)`)
 	// A line of /etc/environment that sets TMOUT, as pam_env reads it.
-	environmentTMOUTRe = regexp.MustCompile(`^(?:export )?TMOUT=([^#]*)`)
-	forRe              = regexp.MustCompile(`^\s*for\s`)
+	environmentTMOUTRe = regexp.MustCompile(`^(?:export )?TMOUT(?:=([^#]*)|(?:#|$))`)
+	// A name with a blank after it, which pam_env ignores.
+	environmentBlankRe = regexp.MustCompile(`^\s*(?:export )?\w+\s+(?:#.*)?$`)
+	// What a carriage return at the end of a line changes: the shell waits in vain for a reserved word, or finds
+	// another word after a block; a name is another, and an operator, a return or a backslash has a command, or an argument.
+	returnWordRe     = regexp.MustCompile(`(?:^|[;&|)]|\b(?:then|do|else)\s)\s*(?:then|do|elif|else|fi|done|esac|\{|\})$|^\s*(?:for|select|case)\s.*\sin$|(?:^|[;&|]|\(\))\s*\((?:[^()]|\([^()]*\))*\)$|^\s*\)$|\w\s*\(\)$|\]\]$|;;$`)
+	returnNameRe     = regexp.MustCompile(`((?:^|[;&|]|\b(?:then|do|else)\s)\s*(?:(?:export|readonly|unset|declare|typeset|read)\s(?:[^;&|]*\s)?|(?:\.|source)\s+))["']?[^\s=;&|]+$`)
+	returnOperatorRe = regexp.MustCompile(`(&&|\|)\s*$`)
+	returnReturnRe   = regexp.MustCompile(`((?:^|[;&|{]|\b(?:then|do|else)\s)\s*)(?:return|exit)$`)
+	forRe            = regexp.MustCompile(`^\s*for\s`)
 	// A for keyword anywhere a command can start: loops that do not begin
 	// the line are not followed.
 	forAnywhereRe = regexp.MustCompile(`(?:^|[;&|{(]\s*|\b(?:then|do|else)\s+)for\s`)
@@ -123,12 +132,13 @@ func (shellEnvCollector) Name() string { return "shell_env" }
 // Version 2 reads the files command by command, and leaves unknown what depends on code it does not evaluate (#584).
 // Version 3 follows the value of PATH through them (#633).
 // Version 4 leaves out what a child of the shell runs, and follows TMOUT as well (#657).
-func (shellEnvCollector) Version() int          { return 4 }
+// Version 5 leaves out what a user cannot read, and leaves unknown what a file with a syntax error sets (#661, #664).
+func (shellEnvCollector) Version() int          { return 5 }
 func (shellEnvCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (shellEnvCollector) Type() reflect.Type    { return reflect.TypeFor[ShellEnv]() }
 
 func (shellEnvCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, error) {
-	s := &shellScanner{ctx: ctx, fsys: h.FS, env: &ShellEnv{TMOUT: []ShellValue{}, Umask: []ShellValue{}, Path: []ShellValue{}, PathCurrentDir: []ShellPathEntry{}}, trees: map[string]*shellNode{}, loops: map[string][]string{}, read: map[string]bool{}, functions: map[string]bool{}, execs: map[string]bool{}, labels: map[string]string{}, shown: map[string]bool{}, globs: map[string][]string{}, noted: map[string]bool{}, timeouts: map[string]shellTexts{}, nodes: maxShellNodes}
+	s := &shellScanner{ctx: ctx, fsys: h.FS, env: &ShellEnv{TMOUT: []ShellValue{}, Umask: []ShellValue{}, Path: []ShellValue{}, PathCurrentDir: []ShellPathEntry{}}, trees: map[string]*shellNode{}, loops: map[string][]string{}, read: map[string]bool{}, functions: map[string]bool{}, execs: map[string]bool{}, labels: map[string]string{}, shown: map[string]bool{}, globs: map[string][]string{}, noted: map[string]bool{}, timeouts: map[string]shellTexts{}, readers: map[string]truth{}, finders: map[string]truth{}, nodes: maxShellNodes}
 	s.file(envFile, false, "", 0)
 	s.file("/etc/profile", false, "", 0)
 	s.system = len(s.events)
@@ -261,7 +271,10 @@ type shellScanner struct {
 	// The TMOUT that a login shell may have after the system-wide files (system_effective) and after those of
 	// root too (effective); an unknown one when that was not followed.
 	timeouts map[string]shellTexts
-	dots     []string // the lines that put the current directory first in PATH, or in the middle, as they are written
+	readers  map[string]truth // whether every user can read a file
+	finders  map[string]truth // whether every user can enter the directories it is in
+	extglob  bool             // a file turns it on, or off
+	dots     []string         // the lines that put the current directory first in PATH, or in the middle, as they are written
 }
 
 // label is what a file is called in facts and notes.
@@ -287,6 +300,70 @@ func (s *shellScanner) load(name string) *shellScanner {
 		s.trees[name] = &shellNode{parts: []shellPart{{}}}
 	}
 	return &found
+}
+
+// readByAll reports whether every user can read a file: its mode and those of the directories above
+// it, also of what symbolic links on the way lead to. It is unsure when only a group other than that of root
+// can, or only that group cannot, or when /etc/profile.d can be entered but not listed.
+func (s *shellScanner) readByAll(name string) truth {
+	out, done := s.readers[name]
+	if !done {
+		out = s.modesAllow(name, true, 0)
+		s.readers[name] = out
+	}
+	return out
+}
+
+// foundByAll is the same for a test that the file is there.
+func (s *shellScanner) foundByAll(name string) truth {
+	out, done := s.finders[name]
+	if !done {
+		out = s.modesAllow(name, false, 0)
+		s.finders[name] = out
+	}
+	return out
+}
+
+// modesAllow does not look at the root itself: with --root, it may be a private directory of whoever extracted it.
+func (s *shellScanner) modesAllow(name string, read bool, links int) truth {
+	out := holds
+	parts := strings.Split(name, "/")
+	for k := 1; k < len(parts); k++ {
+		at := "/" + strings.Join(parts[1:k+1], "/")
+		fi, err := s.fsys.Lstat(at)
+		if err != nil || links > maxShellDepth {
+			return unsure
+		}
+		if fi.Mode&fs.ModeSymlink != 0 {
+			target, err := s.fsys.ReadLink(at)
+			if err != nil {
+				return unsure
+			}
+			if !path.IsAbs(target) {
+				target = path.Join(path.Dir(at), target)
+			}
+			rest := s.modesAllow(path.Join("/", target, strings.Join(parts[k+1:], "/")), read, links+1)
+			if rest == holds {
+				return out
+			}
+			return rest
+		}
+		need := fs.FileMode(0o4)
+		if fi.IsDir() {
+			need = 0o1
+		} else if !read {
+			continue
+		}
+		perm := fi.Mode.Perm()
+		group := perm&(need<<3) != 0
+		switch others := perm&need != 0; {
+		case !others && (fi.GID == 0 || !group):
+			return fails
+		case others != group && fi.GID != 0, at == "/etc/profile.d" && links == 0 && perm&0o4 == 0:
+			out = unsure
+		}
+	}
+	return out
 }
 
 // loadSourced loads a file that a startup file sources under a name that only
@@ -377,6 +454,8 @@ func (s *shellScanner) file(name string, cond bool, end string, depth int) {
 			s.unread("umask", c.src)
 		}
 	}, &s.nodes)
+	s.extglob = s.extglob || slices.ContainsFunc(lines, func(l shellLine) bool { return strings.Contains(l.raw, "extglob") })
+	c.reader.extglob = s.extglob
 	tree := c.reader.blocks[0].node
 	if name == envFile {
 		tree = &shellNode{kind: "file"}
@@ -402,8 +481,10 @@ func (s *shellScanner) file(name string, cond bool, end string, depth int) {
 		if name == envFile { // no shell reads it: each line stands alone
 			tree.parts = append(tree.parts, c.reader.blocks[0].node.parts...)
 			c.reader = newShellReader(run, func(string) {}, &s.nodes)
-			if m := environmentTMOUTRe.FindStringSubmatch(l.raw); m != nil {
+			if m := environmentTMOUTRe.FindStringSubmatch(l.raw); m != nil && strings.Contains(m[0], "=") {
 				c.event(shellEvent{kind: "set", value: decimal(strings.Trim(m[1], `"' `+"\t"))})
+			} else if m != nil { // a name alone takes the variable away
+				c.event(shellEvent{kind: "unset"})
 			}
 		}
 		for _, m := range pathRe.FindAllStringSubmatch(code, -1) {
@@ -418,7 +499,7 @@ func (s *shellScanner) file(name string, cond bool, end string, depth int) {
 		depthBlocks = max(depthBlocks+opens-closes, 0)
 		openers = updateOpeners(openers, code, opens)
 	}
-	if name != envFile && (!understood || c.reader.confused || len(c.reader.blocks) > 1) {
+	if name != envFile && (!understood || c.reader.confused || c.reader.op != "" || len(c.reader.blocks) > 1) {
 		tree.kind = "unclear"
 		s.notUnderstood(label, lines, first)
 	} else {
@@ -428,6 +509,12 @@ func (s *shellScanner) file(name string, cond bool, end string, depth int) {
 		}
 		if c.reader.invalid && changes {
 			s.unreadFrom(label, first)
+		}
+		if c.reader.invalid {
+			tree.kind = "unclear"
+			if setsPathIn(tree) {
+				s.unread("PATH", label)
+			}
 		}
 	}
 	if c.reader.deep || s.nodes < 0 {
@@ -472,9 +559,11 @@ type shellLine struct {
 }
 
 // logicalLines reads the command lines of a startup file. It reports false
-// when a quote or a $( ) is not closed: what follows it is read line by line.
+// when a quote or a $( ) is not closed: what follows it is read line by line. Nor does it
+// understand a file with \r\n at the ends of lines where that breaks an if, a loop or the like.
 func (s *shellScanner) logicalLines(name, label string, data []byte) (out []shellLine, understood bool) {
 	understood = true
+	broken := false
 	var text []string
 	for rest := string(data); rest != ""; {
 		line, after, _ := strings.Cut(rest, "\n")
@@ -491,6 +580,13 @@ func (s *shellScanner) logicalLines(name, label string, data []byte) (out []shel
 		if tooManyExpansions(line) {
 			s.skip(label + ": a line has more expansions than vmsctl reads")
 			line = ""
+		}
+		if name == envFile && environmentBlankRe.MatchString(line) {
+			line = ""
+		}
+		if before, ok := strings.CutSuffix(line, "\r"); ok && name != envFile {
+			line = withoutReturn(before)
+			broken = broken || returnWordRe.MatchString(before) && stripShellComment(before) == before
 		}
 		text = append(text, strings.TrimSuffix(line, "\r"))
 	}
@@ -519,7 +615,17 @@ func (s *shellScanner) logicalLines(name, label string, data []byte) (out []shel
 		}
 		out = append(out, shellLine{code, raw, start})
 	}
-	return out, understood
+	return out, understood && !broken
+}
+
+// withoutReturn returns a line that had a carriage return at its end as one that does the same without it.
+func withoutReturn(line string) string {
+	if continues(line) { // it does not go on: the return is a word
+		return line[:len(line)-1] + "__cr"
+	}
+	line = returnReturnRe.ReplaceAllString(line, "${1}false")
+	line = returnOperatorRe.ReplaceAllString(line, "${1} false")
+	return returnNameRe.ReplaceAllString(line, "${1}/__cr")
 }
 
 // maxShellLine bounds one line of a file.

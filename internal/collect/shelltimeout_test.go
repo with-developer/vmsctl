@@ -1,6 +1,7 @@
 package collect
 
 import (
+	"io/fs"
 	"slices"
 	"strings"
 	"testing"
@@ -112,6 +113,11 @@ func TestShellEnvTMOUTLeft(t *testing.T) {
 		"a name in two parts":           {map[string]string{a: "TMOUT=600\nn=OUT\nunset TM$n"}, ""},
 		"a part that is not known":      {map[string]string{a: "TMOUT=600\nunset TM$(cat /etc/y)"}, "unknown"},
 		"a part of another name":        {map[string]string{a: "TMOUT=600\nunset TERM$(cat /etc/y)"}, "600"},
+		"exec in a function of another": {map[string]string{a: "f() { g; }\ng() { exec /bin/zsh; }\n[ -x /bin/zsh ] && f\nTMOUT=600"}, "unknown"},
+		"a name that eval expands":      {map[string]string{a: "TMOUT=600\nk=TMOUT\neval 'unset \"$k\"'"}, "unknown"},
+		"a name that eval sets":         {map[string]string{a: "TMOUT=600\neval 'k=TMOUT; export \"$k=0\"'"}, "unknown"},
+		"two names that eval expands":   {map[string]string{a: "TMOUT=600\nx='FOO TMOUT'\neval 'unset $x'"}, "unknown"},
+		"another that eval expands":     {map[string]string{a: "TMOUT=600\nk=FOO\neval 'unset \"$k\"'"}, "600"},
 		"a value in two parts":          {map[string]string{a: "TMOUT=600\nn=OUT\nexport \"TM$n=0\""}, "unknown"},
 		"a function in a last pipe":     {map[string]string{a: "f() { unset TMOUT; }\nTMOUT=600\nshopt -s lastpipe\ntrue | f"}, "unknown"},
 		"a command that may be empty":   {map[string]string{a: "TMOUT=600\nTMOUT=0 $SUDO"}, "unknown"},
@@ -134,6 +140,9 @@ func TestShellEnvTMOUTLeft(t *testing.T) {
 		"exported there":                 {map[string]string{envFile: "export TMOUT=\"600\" # ten minutes"}, "600"},
 		"read-only there":                {map[string]string{envFile: "readonly TMOUT=600"}, ""},
 		"of the environment, then unset": {map[string]string{envFile: "TMOUT=600", a: "unset TMOUT"}, ""},
+		"a line without a value":         {map[string]string{envFile: "TMOUT=600\nTMOUT"}, ""},
+		"with a comment after it":        {map[string]string{envFile: "TMOUT=600\nTMOUT#x"}, ""},
+		"a blank after the name":         {map[string]string{envFile: "TMOUT=600\nTMOUT # x\nTMOUT \nTMOUT\r"}, "600"},
 		"a file sourced there":           {map[string]string{envFile: ". /etc/x", "/etc/x": "TMOUT=600"}, ""},
 		// bash keeps an int: these never end a session.
 		"the longest":  {map[string]string{a: "TMOUT=2147483647"}, "2147483647"},
@@ -190,6 +199,158 @@ func TestShellEnvEvaluatedFile(t *testing.T) {
 		if f, _ := profileFacts(t, "TMOUT=600\n"+file+"\n"); slices.Contains(f.Partial, "umask") != want || slices.Contains(f.Partial, "tmout") != want {
 			t.Errorf("%s: partial %v, want umask and tmout in it: %v", file, f.Partial, want)
 		}
+	}
+}
+
+// A file that users cannot read sets TMOUT for root only, and one that ends in an error does not get to it.
+// Each was run in login shells of root and of a user.
+func TestShellEnvNotReadByAll(t *testing.T) {
+	const a, b, d = "/etc/profile.d/a.sh", "/etc/profile.d/b.sh", "/etc/profile.d"
+	for name, tt := range map[string]struct {
+		files map[string]string
+		modes map[string]uint32
+		gid   int64
+		want  string
+		path  string
+	}{
+		"for root only":         {map[string]string{a: "TMOUT=600"}, map[string]uint32{a: 0o600}, 0, "", "PASS"},
+		"for the group of root": {map[string]string{a: "TMOUT=600"}, map[string]uint32{a: 0o640}, 0, "", "PASS"},
+		"not for a group":       {map[string]string{a: "TMOUT=600"}, map[string]uint32{a: 0o604}, 10, "unknown", "PASS"},
+		"nor its directory":     {map[string]string{a: "TMOUT=600"}, map[string]uint32{d: 0o705}, 10, "unknown", "PASS"},
+		"cannot be found":       {map[string]string{a: "f() { unset TMOUT; }\nTMOUT=600\n[ -f /opt/x/t.sh ] || f\n[ -r /opt/x/t.sh ] && . /opt/x/t.sh", "/opt/x/t.sh": "X=1"}, map[string]uint32{"/opt/x": 0o700}, 0, "", "PASS"},
+		"can be found":          {map[string]string{a: "f() { unset TMOUT; }\nTMOUT=600\n[ -f /opt/x/t.sh ] || f\n[ -r /opt/x/t.sh ] && . /opt/x/t.sh", "/opt/x/t.sh": "X=1"}, map[string]uint32{"/opt/x/t.sh": 0o600}, 0, "600", "PASS"},
+		"for another group":     {map[string]string{a: "TMOUT=600"}, map[string]uint32{a: 0o640}, 10, "unknown", "PASS"},
+		"in a directory":        {map[string]string{a: "TMOUT=600"}, map[string]uint32{d: 0o750}, 0, "", "PASS"},
+		"cannot be listed":      {map[string]string{a: "TMOUT=600"}, map[string]uint32{d: 0o711}, 0, "unknown", "PASS"},
+		"the profile itself":    {map[string]string{"/etc/profile": "TMOUT=600"}, map[string]uint32{"/etc/profile": 0o600}, 0, "", "PASS"},
+		"unset for root only":   {map[string]string{a: "TMOUT=600", b: "unset TMOUT"}, map[string]uint32{b: 0o600}, 0, "", "PASS"},
+		"longer for others":     {map[string]string{a: "TMOUT=900", b: "TMOUT=300"}, map[string]uint32{b: 0o600}, 0, "900", "PASS"},
+		"something else":        {map[string]string{a: "TMOUT=600", b: "X=1"}, map[string]uint32{b: 0o600}, 0, "600", "PASS"},
+		"a link to one":         {map[string]string{a: "-> /opt/x/t.sh", "/opt/x/t.sh": "TMOUT=600"}, map[string]uint32{"/opt/x": 0o700}, 0, "", "PASS"},
+		"PATH for root only":    {map[string]string{a: "D=.\nPATH=$D:$PATH", b: "PATH=/usr/bin:/bin\nTMOUT=600"}, map[string]uint32{b: 0o600}, 0, "", "FAIL"},
+		"tested first":          {map[string]string{a: "TMOUT=600", b: "[ -r /etc/z ] && . /etc/z || TMOUT=0", "/etc/z": "TMOUT=300"}, map[string]uint32{"/etc/z": 0o600}, 0, "", "PASS"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := hostfs.NewMemFS().AddFile("/etc/profile", profileLoop, 0o644, 0, 0)
+			for file, content := range tt.files {
+				mode, ok := tt.modes[file]
+				if !ok {
+					mode = 0o644
+				}
+				if target, link := strings.CutPrefix(content, "-> "); link {
+					m.AddSymlink(file, target)
+				} else {
+					m.AddFile(file, content+"\n", mode, 0, tt.gid)
+				}
+			}
+			for dir, mode := range tt.modes {
+				if _, file := tt.files[dir]; !file {
+					m.AddDir(dir, mode, 0, tt.gid)
+				}
+			}
+			f, err := collect(t, shellEnvCollector{}, m)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, path := systemTMOUT(f, f.Value.(*ShellEnv)), pathVerdict(f); got != tt.want || path != tt.path {
+				t.Errorf("TMOUT %q, want %q; PATH %s, want %s; %v", got, tt.want, path, tt.path, f.Skipped)
+			}
+		})
+	}
+}
+
+// privateRoot is a tree that was extracted into a directory that only its owner can enter.
+type privateRoot struct{ hostfs.FS }
+
+func (r privateRoot) Lstat(name string) (hostfs.FileInfo, error) {
+	fi, err := r.FS.Lstat(name)
+	if name == "/" {
+		fi.Mode = fs.ModeDir | 0o700
+	}
+	return fi, err
+}
+
+// The mode of what --root names says nothing of the host.
+func TestShellEnvPrivateRoot(t *testing.T) {
+	m := hostfs.NewMemFS().AddFile("/etc/profile", "TMOUT=600\n", 0o644, 0, 0)
+	f, err := shellEnvCollector{}.Collect(t.Context(), hostfs.NewTestHost(privateRoot{m}, nil, false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := systemTMOUT(f, f.Value.(*ShellEnv)); got != "600" {
+		t.Errorf("TMOUT %q; %v", got, f.Skipped)
+	}
+}
+
+// With \r\n at the ends of its lines, a file has other words than it seems: "fi\r" ends no if.
+func TestShellEnvCarriageReturns(t *testing.T) {
+	const a, b = "/etc/profile.d/a.sh", "/etc/profile.d/b.sh"
+	for name, tt := range map[string]struct{ a, b, tmout, path string }{
+		"an if":                 {"if [ -n \"$PS1\" ]; then\n  X=1\nfi\nTMOUT=600", "", "unknown", "PASS"},
+		"a loop":                {"TMOUT=600\nfor i in 1 2\ndo\n  :\ndone", "", "unknown", "PASS"},
+		"a function":            {"f() {\n  :\n}\nTMOUT=600", "", "unknown", "PASS"},
+		"a case":                {"case $- in\n*i*) TMOUT=600 ;;\nesac\nTMOUT=600", "", "unknown", "PASS"},
+		"a subshell":            {"( : )\nTMOUT=600", "", "unknown", "PASS"},
+		"a condition":           {"[[ a ]]\nTMOUT=600", "", "unknown", "PASS"},
+		"arithmetic":            {"((1))\nTMOUT=600", "", "unknown", "PASS"},
+		"no block at the end":   {"(:); [[ a ]] && x=$(:)\nx=$((1))\nx=(1 2)\nTMOUT=600", "", "600", "PASS"},
+		"return with a word":    {"TMOUT=600\n[ a ] && return\nTMOUT=0", "", "0", "PASS"},
+		"a list that ends":      {"TMOUT=600\nfalse &&\nTMOUT=0", "", "0", "PASS"},
+		"a line that ends":      {"TMOUT=0\nTMOUT=600 \\\nx=1", "", "0", "PASS"},
+		"no block":              {"# then\n\nTMOUT=600\nreadonly TMOUT\nexport TMOUT\necho done", "", "600", "PASS"},
+		"a comment after it":    {"if true; then # x\n  X=1 # then\nfi # y\nTMOUT=600", "", "600", "PASS"},
+		"readonly has no name":  {"TMOUT=600\nreadonly TMOUT", "unset TMOUT", "", "PASS"},
+		"nor has typeset -r":    {"TMOUT=600\ntypeset -r TMOUT", "unset TMOUT", "", "PASS"},
+		"nor a second name":     {"TMOUT=600\nreadonly X TMOUT", "unset TMOUT", "", "PASS"},
+		"unset has no name":     {"TMOUT=600\nunset TMOUT", "", "600", "PASS"},
+		"no file has the name":  {". /etc/profile.d/b.sh", "N=x$N\n[ $N = xx ] && TMOUT=600", "", "PASS"},
+		"nor after a test":      {"TMOUT=600\n[ -r /etc/x ] && . /etc/x", "", "600", "PASS"},
+		"PATH is not set again": {"if true; then\n  X=1\nfi\nPATH=/usr/bin:/bin", "", "", "ERROR"},
+		"PATH":                  {"PATH=$PATH:/opt/x\nexport PATH", "", "", "PASS"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, env := startupFacts(t, map[string]string{a: strings.ReplaceAll(tt.a, "\n", "\r\n") + "\r", b: tt.b})
+			if got, path := systemTMOUT(f, env), pathVerdict(f); got != tt.tmout || path != tt.path {
+				t.Errorf("TMOUT %q, want %q; PATH %s, want %s; %v", got, tt.tmout, path, tt.path, f.Skipped)
+			}
+		})
+	}
+}
+
+// bash runs nothing of a file from a syntax error on. Each line was run in login shells of bash 5.1 and
+// 5.2: they take the coproc { }, and 5.2 the then after a ]].
+func TestShellEnvSyntaxErrors(t *testing.T) {
+	for want, lines := range map[string][]string{
+		"unknown": {
+			"if true; then :", "if true\n:\nfi", "if true; then :; else :; else :; fi", "if true; then fi", "fi", "if true; then :; fi x", "if true; do :; done",
+			"for i in a; :; done", "for i in a; do :", "while true; :; done", "while read l do :; done", "{ :; }; }", "{ :", "( :", "( : ) x", ":; )", "f() { }", "f() :", "f()",
+			"case a in a) :", "case a in a :;; esac", "case a in a b) :;; esac", "case a in\n:\na) :;; esac", "case a in ;; a) :;; esac", ":;; :",
+			": &; :", ": | | :", ": && && :", "&& :", "function", ": ; ; :", ": >", ": > ; :", ": < <", ": (a)", "echo \"a", "echo 'a", "x=$(:", "x=(1", "<<<<<<< HEAD", ">>>>>>> x",
+			"[[ a -a b ]]", "[[ a = ]]", "[[ a && ]]", "[[ a b ]]", "[[ -n ]] || [[ ]]", "for f in /x/*(N); do :; done", "case a in @(a|b)) :;; esac", "{ :; } { :; }",
+			"for ((i = 0; i < 2)); do :; done", "(( 1", "case a in a|) :;; esac", "case a in ) :;; esac", "if [[ a ]] then :; fi", "if (( 1 )) then :; fi", "coproc { :; }",
+		},
+		"600": {
+			"if (:) then :; fi", "if true; then { :; } fi", "for i do :; done", "for i\ndo :; done", "for i in; do :; done",
+			"for ((i = 0; i < 2; i++)) do :; done", "for ((i = 0; i < 2; i++)); do :; done", "until true; do :; done &", "f()\n\n{ :; }", "f() # x\n{ :; }", "function f { :; }", "f() ( : )", "f() { :; } >/dev/null",
+			"case a in esac", "case a in (a|b) ;; esac", "case a in\na | \\\nb) :;;\n*) :\nesac", "case a in a) : ;& b) ;; esac", ": | \\\n:", ": |\n:", ": &&\n\n:", "! :", "time", "{ { :; } }", "( (:) )",
+			"x=(1\n2)", ": >/dev/null 2>&1", "exec 3>&1 3>&-", "cat <<E\nfi ( ;;\nE", ": <<<x", ": < <(:)", "[[ a &&\nb ]] || :", ": {a,b} } fi", ":; # fi",
+			"[[ -n $a && ! ( $a == b* || $a =~ ^(a|b c)$ ) ]]", "[[ $a -gt 1 || -z $b && a < b ]] || :", "[[ -f /x &&\n! -e /y ]] || :", "shopt -s extglob\ncase a in @(a|b)) :;; esac", ": 'a*(b)' $((2*(3)))",
+			"f() for i in a; do :; done", "f() if :; then TMOUT=0; fi", "f() case a in a) :;; esac", "{ :; } {fd}>/dev/null", ": <-", ": >>>(:)", "((a) )", "coproc ( : )",
+		},
+	} {
+		for _, line := range lines {
+			f, env := startupFacts(t, map[string]string{"/etc/profile.d/a.sh": line + "\nTMOUT=600"})
+			if got := systemTMOUT(f, env); got != want {
+				t.Errorf("%q: TMOUT %q, want %q; %v", line, got, want, f.Skipped)
+			}
+		}
+	}
+}
+
+// A file that ends after a && has no command there either.
+func TestShellEnvEndsInAList(t *testing.T) {
+	if f, env := startupFacts(t, map[string]string{"/etc/profile.d/a.sh": "TMOUT=600 &&\n# x"}); systemTMOUT(f, env) != "unknown" {
+		t.Errorf("TMOUT %q; %v", systemTMOUT(f, env), f.Skipped)
 	}
 }
 

@@ -114,6 +114,7 @@ type shellBlock struct {
 	op       string // the list the block is part of
 	status   truth
 	negate   bool
+	word     string // the last reserved word of it: if, then, elif, else or do
 }
 
 // shellReader follows the blocks and lists of a file, line by line. It calls
@@ -133,7 +134,8 @@ type shellReader struct {
 	closed   *shellNode // what just ended, a block or a [[ ]]: a redirection here is its own
 	node     *shellNode // the command that run is called for
 	alone    bool       // a time or ! was read, and no command yet: before a ; or newline, it is one
-	invalid  bool       // a command is missing (a &; b), so the shell runs nothing of what follows; or the body of a function is a (( ))
+	extglob  bool       // *(a) may be a pattern
+	invalid  bool       // a syntax error (a &; b), so the shell runs nothing of what follows; or the body of a function is a (( )) or [[ ]]
 }
 
 // maxShellNotes bounds what is said of the changes that are not read.
@@ -238,9 +240,7 @@ func (p *shellReader) finish(t truth) {
 
 func (p *shellReader) push(b shellBlock) {
 	p.alone = false
-	if b.kind == "{" || b.kind == "(" {
-		b.function, p.header = p.header, ""
-	}
+	b.function, p.header = p.header, ""
 	if len(p.blocks) > maxShellBlocks {
 		p.confused, p.deep = true, true
 		return
@@ -281,11 +281,13 @@ func (p *shellReader) close() {
 // keyword applies a reserved word at the start of a command. It reports false for any other word.
 func (p *shellReader) keyword(w string) bool {
 	top := p.top()
-	branch := func(kind string) bool {
+	branch := func(kind string, after ...string) bool {
 		if top.kind != kind {
 			p.confused = true
 			return false
 		}
+		p.invalid = p.invalid || !slices.Contains(after, top.word)
+		top.word = w
 		return true
 	}
 	switch w {
@@ -296,28 +298,30 @@ func (p *shellReader) keyword(w string) bool {
 	case "if":
 		p.push(shellBlock{kind: "if"})
 	case "then":
-		if branch("if") {
+		if branch("if", "", "elif") {
 			top.base, top.rest = top.rest.when(p.status), top.rest.when(p.status.not())
 			p.part(w, nil)
 		}
 		p.op, p.status = "", holds
 	case "elif", "else":
-		if branch("if") {
+		if branch("if", "then") {
 			top.base = top.rest
 			p.part(w, nil)
 		}
 		p.op, p.status = "", holds
 	case "fi":
+		branch("if", "then", "else")
 		p.pop("if", unsure)
 	case "while", "until":
 		p.push(shellBlock{kind: "loop", subject: shellWord{raw: w}})
 	case "do":
-		if branch("loop") {
+		if branch("loop", "") {
 			top.base = min(top.base, mayRun)
 			p.part(w, nil)
 		}
 		p.op, p.status = "", holds
 	case "done":
+		branch("loop", "do")
 		p.pop("loop", unsure)
 	case "esac":
 		p.pop("case", unsure)
@@ -355,6 +359,7 @@ func (p *shellReader) arm(patterns []shellWord) {
 func (p *shellReader) line(code string) {
 	var cmd shellCommand
 	flush := func() *shellNode {
+		p.invalid = p.invalid || len(cmd.words) == 1 && cmd.words[0].raw == "function"
 		n := &shellNode{cmd: cmd, src: p.src, op: p.op, negate: p.negate}
 		switch {
 		case len(cmd.words) > 0:
@@ -404,10 +409,12 @@ func (p *shellReader) line(code string) {
 		case top.patterns: // the patterns of a case, up to ")"
 			switch {
 			case c == ')':
+				p.invalid = p.invalid || len(cmd.words) == 0 || strings.HasSuffix(strings.TrimRight(code[:i], " \t"), "|")
 				p.arm(cmd.words)
 				cmd = shellCommand{}
 				i++
 			case strings.IndexByte("(|\n;&<>", c) >= 0:
+				p.invalid = p.invalid || strings.IndexByte(";&<>", c) >= 0
 				i++
 			default:
 				w, n := readShellWord(rest, commandStop)
@@ -416,6 +423,8 @@ func (p *shellReader) line(code string) {
 					p.keyword("esac")
 					continue
 				}
+				p.glob(w)
+				p.invalid = p.invalid || len(cmd.words) > 0 && !strings.HasSuffix(strings.TrimRight(code[:i-n], " \t"), "|")
 				cmd.words = append(cmd.words, w)
 			}
 		case len(cmd.words) > 0 && cmd.words[0].raw == "[[" && c == '\n':
@@ -430,6 +439,7 @@ func (p *shellReader) line(code string) {
 			}
 			i += n
 			if cmd.words = append(cmd.words, w); w.raw == "]]" {
+				p.invalid = p.invalid || !isCondition(cmd.words[1:len(cmd.words)-1])
 				p.closed = flush()
 			}
 		case c == '\n':
@@ -490,7 +500,12 @@ func (p *shellReader) line(code string) {
 				n := skipParens(rest)
 				cmd.words = append(cmd.words, shellWord{raw: "((", text: "((", own: "(("}, shellWord{raw: rest[:n], text: rest[:n], own: rest[:n]})
 				i += n
+				p.invalid = p.invalid || !strings.HasSuffix(rest[:n], ")") || cmd.words[0].raw == "for" && strings.Count(rest[:n], ";") < 2
+				if cmd.words[0].raw == "((" {
+					p.closed = flush()
+				}
 			default:
+				p.invalid = p.invalid || len(cmd.words) > 0 && cmd.words[0].raw != "coproc" || p.closed != nil // after a word, there is no subshell
 				flush()
 				p.invalid = p.invalid || p.header != "" && strings.HasPrefix(rest, "((") // no subshell, but not read
 				p.push(shellBlock{kind: "("})
@@ -502,12 +517,8 @@ func (p *shellReader) line(code string) {
 			p.pop("(", p.status)
 			i++
 		case (c == '<' || c == '>') && !strings.HasPrefix(rest, "<(") && !strings.HasPrefix(rest, ">("):
-			n := 1
-			for n < len(rest) && strings.IndexByte("<>&|-", rest[n]) >= 0 {
-				n++
-			}
-			op := rest[:n]
-			i += n
+			op := redirectionRe.FindString(rest)
+			i += len(op)
 			cmd.redirected = true
 			for i < len(code) && (code[i] == ' ' || code[i] == '\t') {
 				i++
@@ -520,20 +531,33 @@ func (p *shellReader) line(code string) {
 				} else if op != "<<" && op != "<<-" && !fileDescriptorRe.MatchString(op+w.text) && w.text != "/dev/null" && !strings.HasPrefix(w.raw, "<(") && !strings.HasPrefix(w.raw, ">(") {
 					cmd.mayFail = true
 				}
+			} else if !strings.HasSuffix(op, "&-") && op != "<<" && op != "<<-" { // to nothing
+				p.invalid = true
 			}
 		default:
 			w, n := readShellWord(rest, commandStop)
 			i += n
-			if i < len(code) && (code[i] == '<' || code[i] == '>') && strings.Trim(w.raw, "0123456789") == "" {
+			if i < len(code) && (code[i] == '<' || code[i] == '>') && descriptorRe.MatchString(w.raw) {
 				continue // the file descriptor of a redirection
 			}
+			p.glob(w)
 			if len(cmd.words) == 0 {
+				// A word after a fi. After a ]], only bash 5.2 takes a then without a ; before it.
+				p.invalid = p.invalid || p.closed != nil && (p.closed.kind == "" || !slices.Contains([]string{"then", "elif", "else", "fi", "do", "done", "esac", "}"}, w.raw))
+				p.closed = nil
 				if p.keyword(w.raw) || w.raw == "-p" { // an option of time
 					continue
 				}
 				if w.raw == "for" || w.raw == "select" {
 					p.push(shellBlock{kind: "loop"})
+				} else if p.header != "" && w.raw != "case" {
+					p.invalid = true // a function without a body
 				}
+			}
+			if w.raw == "do" && (len(cmd.words) == 2 && (cmd.words[0].raw == "for" || cmd.words[0].raw == "select") || len(cmd.words) == 3 && cmd.words[1].raw == "((") { // for i do
+				newline()
+				p.keyword("do")
+				continue
 			}
 			cmd.words = append(cmd.words, w)
 			switch {
@@ -548,6 +572,66 @@ func (p *shellReader) line(code string) {
 	}
 	if !p.top().patterns {
 		newline()
+	} else if len(cmd.words) > 0 { // the ")" is on the same line
+		p.invalid = true
+	}
+}
+
+// glob notes a pattern that is a syntax error, since no file turns it on: *(a), also the *(N) of zsh.
+func (p *shellReader) glob(w shellWord) {
+	p.invalid = p.invalid || !p.extglob && extglobRe.MatchString(w.raw) && !strings.ContainsAny(w.raw, "\\'\"$`")
+}
+
+var (
+	extglobRe = regexp.MustCompile(`[@?*+!]\(`)
+	// The operator of a redirection, and what may be written before it.
+	redirectionRe = regexp.MustCompile(`^(?:<<<|<<-|<<|<&-|<&|<>|<|>>|>&-|>&|>\||>)`)
+	descriptorRe  = regexp.MustCompile(`^(?:[0-9]+|\{\w+\})$`)
+	comparisonRe  = regexp.MustCompile(`^(?:<|>|-(?:eq|ne|lt|le|gt|ge|nt|ot|ef))$`)
+	unaryRe       = regexp.MustCompile(`^-[a-hknoprstuvwxzGLNORS]$`)
+)
+
+// isCondition reports whether the shell can read the words of a [[ ]]. It does not look into patterns.
+func isCondition(words []shellWord) bool {
+	is := func(k int, texts ...string) bool { return k < len(words) && slices.Contains(texts, words[k].raw) }
+	operand := func(k int) bool { return k < len(words) && !is(k, "&&", "||", "(", ")", "<", ">", "&", "|", ";") }
+	depth := 0
+	for k := 0; ; k++ {
+		for ; is(k, "!", "("); k++ {
+			if words[k].raw == "(" {
+				depth++
+			}
+		}
+		if !operand(k) {
+			return false
+		}
+		switch {
+		case is(k+1, "=", "==", "!=", "=~"):
+			if k += 2; k == len(words) || is(k, "&&", "||") {
+				return false
+			}
+			for k < len(words) && !is(k, "&&", "||") && (depth == 0 || !is(k, ")")) {
+				k++
+			}
+		case k+1 < len(words) && comparisonRe.MatchString(words[k+1].raw):
+			if !operand(k + 2) {
+				return false
+			}
+			k += 3
+		case unaryRe.MatchString(words[k].raw) && operand(k+1):
+			k += 2
+		default:
+			k++
+		}
+		for ; is(k, ")"); k++ {
+			depth--
+		}
+		if k == len(words) {
+			return depth >= 0
+		}
+		if depth < 0 || !is(k, "&&", "||") {
+			return false
+		}
 	}
 }
 
@@ -616,7 +700,7 @@ scan:
 				own.WriteString(rest[:n])
 			}
 			i += n
-		case c == '(' && i > 0 && strings.IndexByte("=@+?*!", code[i-1]) >= 0: // an array, or an extended glob
+		case c == '(' && (stop == "" || i > 0 && strings.IndexByte("=@+?*!", code[i-1]) >= 0): // a regular expression, an array, or an extended glob
 			n := skipParens(rest)
 			both(rest[:n])
 			i += n
