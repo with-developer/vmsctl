@@ -1,5 +1,5 @@
 id: accounts.session-timeout-set
-version: 2
+version: 3
 title: Idle shells time out
 title_ko: 유휴 셸이 자동으로 끝남
 severity: low
@@ -7,15 +7,17 @@ description: >-
   Checks that the system-wide startup files (/etc/environment, /etc/profile and the files it
   reads, such as /etc/profile.d) leave TMOUT set to a positive number of seconds, so that it
   applies to every user's login shell: a value set only in root's own files does not count,
-  assignments inside if or case blocks do not count, and a later unset removes it. When the value depends on
+  assignments inside if or case blocks do not count, one that a child of the shell runs (`TMOUT=600 &`,
+  `(TMOUT=600)`, `TMOUT=600 | cat`) sets nothing, and a later unset removes it, also in a function that is called or a
+  file that is read again. When the value depends on
   code that vmsctl does not evaluate, the check is an ERROR: a `return` before the assignment that only some
-  users take, an `exec` of another program, or a command that changes TMOUT another way (`printf -v`, `read`,
-  `eval`). A `return` for shells that are not interactive (`[ -z "$PS1" ] && return`) is not such a case.
+  users take, an `exec` of another program, a command that changes TMOUT another way (`printf -v`, `read`,
+  `eval`), or a file whose name vmsctl cannot tell. A `return` for shells that are not interactive (`[ -z "$PS1" ] && return`) is not such a case.
 description_ko: >-
   시스템 전체 시작 파일(/etc/environment, /etc/profile과 그 파일이 읽는 /etc/profile.d 등)이 TMOUT을 양수 초로 설정해 두어서 모든
-  사용자의 로그인 셸에 적용되는지 확인합니다. root 자신의 파일에만 설정한 값은 인정하지 않고, if나 case 블록 안의 대입도 인정하지 않으며, 나중에 unset하면
-  설정이 사라집니다. 값이 vmsctl이 계산하지 않는 코드에 따라 달라지면 ERROR입니다. 대입하기 전에 일부 사용자만 `return`으로 파일을 빠져나가는 경우, `exec`로 다른
-  프로그램을 실행하는 경우, 다른 방법(`printf -v`, `read`, `eval`)으로 TMOUT을 바꾸는 경우가 그렇습니다. 대화형이 아닌 셸만 빠져나가는
+  사용자의 로그인 셸에 적용되는지 확인합니다. root 자신의 파일에만 설정한 값은 인정하지 않고, if나 case 블록 안의 대입도 인정하지 않습니다. 자식 셸에서 실행되는
+  대입(`TMOUT=600 &`, `(TMOUT=600)`, `TMOUT=600 | cat`)은 아무것도 설정하지 않으며, 나중에 unset하면 설정이 사라집니다. 뒤에서 호출하는 함수나 다시 읽는 파일이 unset할 때도 마찬가지입니다. 값이 vmsctl이 계산하지 않는 코드에 따라 달라지면 ERROR입니다. 대입하기 전에 일부 사용자만 `return`으로 파일을 빠져나가는 경우, `exec`로 다른
+  프로그램을 실행하는 경우, 다른 방법(`printf -v`, `read`, `eval`)으로 TMOUT을 바꾸는 경우, vmsctl이 이름을 알 수 없는 파일을 읽는 경우가 그렇습니다. 대화형이 아닌 셸만 빠져나가는
   `return`(`[ -z "$PS1" ] && return`)은 해당하지 않습니다.
 rationale: An unattended logged-in terminal can be used by anyone who reaches it.
 rationale_ko: >-

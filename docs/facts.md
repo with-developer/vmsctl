@@ -504,8 +504,10 @@ following the files it reads in order: /etc/environment (pam_env), then
 ~/.profile, and the files they source (/etc/profile.d/*.sh, sh.local,
 bashrc files). Shell scripts cannot be evaluated statically, so every
 occurrence is listed in reading order, marked conditional when it may not
-run (inside if, case, loops, functions or subshells, or after && or ||);
-rules decide what to accept.
+run (inside if, case, loops or functions, or after && or ||); rules decide
+what to accept. TMOUT and umask commands that run in a child of the shell
+(a subshell, a pipeline, or the background) change nothing and are left out,
+but not those of a file that is sourced in one.
 
 | Path | Type | |
 |---|---|---|
@@ -515,7 +517,7 @@ rules decide what to accept.
 | `shell_env.tmout[].conditional` | bool | may not run; see ShellEnv |
 | `shell_env.tmout[].unset` | bool | an unset command (TMOUT only); Value is "" |
 | `shell_env.tmout[].source` | string |  |
-| `shell_env.umask` | list of object | umask commands; partial when one is run another way (eval) |
+| `shell_env.umask` | list of object | umask commands; partial when one may be run another way (eval) |
 | `shell_env.umask[].value` | string |  |
 | `shell_env.umask[].readonly` | bool | readonly or declare -r on the same command |
 | `shell_env.umask[].conditional` | bool | may not run; see ShellEnv |
@@ -534,11 +536,11 @@ rules decide what to accept.
 | `shell_env.path_current_dir[].value` | string | the assignment that adds it, as written |
 | `shell_env.path_current_dir[].source` | string | where that assignment is, or the function call that runs it |
 | `shell_env.path_current_dir[].followed_by` | string | where a later assignment adds the entries after it, "" when none does |
-| `shell_env.effective` | map of setting | Effective maps a variable to what its unconditional assignments and unsets leave, in reading order (once it is read-only, later changes fail). A variable is absent when no value survives. The map is unknown when that depends on code vmsctl does not evaluate: a conditional readonly, a command that sets the variable in a way it does not read (printf -v, read, +=, eval), a value after a return that some sessions may take, or an exec of another program. Only TMOUT is tracked. |
+| `shell_env.effective` | map of setting | Effective maps a variable to what its unconditional assignments and unsets leave, in reading order (once it is read-only, later changes fail). A variable is absent when no value survives. The map is unknown when that depends on code vmsctl does not evaluate: a conditional readonly, a command that sets the variable in a way it does not read (printf -v, read, +=, eval), a value after a return that some sessions may take, a function or file that may change it later, or an exec of another program. Only TMOUT is tracked. |
 | `shell_env.effective{}.value` | string | Value is the effective value as text. |
 | `shell_env.effective{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `shell_env.effective{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
-| `shell_env.system_effective` | map of setting | SystemEffective is the same for the system-wide files only (/etc/environment, /etc/profile and what it sources): what every user's login shell gets, before their own startup files. |
+| `shell_env.system_effective` | map of setting | SystemEffective is the same for the system-wide files only (/etc/environment, /etc/profile and what it sources): what every user's login shell gets, before their own startup files (also those that a system-wide file sources). |
 | `shell_env.system_effective{}.value` | string | Value is the effective value as text. |
 | `shell_env.system_effective{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `shell_env.system_effective{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
