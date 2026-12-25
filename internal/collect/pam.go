@@ -682,7 +682,7 @@ func (r *pamReader) quality(rules []PAMRule) PasswordPolicy {
 	isQuality := func(rule PAMRule) bool {
 		return rule.Type == "password" && (rule.Module == "pam_pwquality.so" || rule.Module == "pam_cracklib.so")
 	}
-	rule, ok := rejecting(rules, isQuality, &p)
+	rule, ok := r.rejecting(rules, isQuality, "password_quality", &p)
 	if !ok {
 		return p
 	}
@@ -709,7 +709,7 @@ func (r *pamReader) history(rules []PAMRule) PasswordPolicy {
 	isHistory := func(rule PAMRule) bool {
 		return rule.Type == "password" && (rule.Module == "pam_pwhistory.so" || rule.Module == "pam_unix.so" && argValue(rule, "remember", "") != "")
 	}
-	rule, ok := rejecting(rules, isHistory, &p)
+	rule, ok := r.rejecting(rules, isHistory, "password_history", &p)
 	if !ok {
 		return p
 	}
@@ -733,33 +733,73 @@ func (r *pamReader) history(rules []PAMRule) PasswordPolicy {
 
 // rejecting finds the first rule matching is whose rejection fails the
 // passwd stack when every other module succeeds, and keeps the password that it
-// rejected from being stored; the others are listed in p.Ignored.
-func rejecting(rules []PAMRule, is func(PAMRule) bool, p *PasswordPolicy) (PAMRule, bool) {
+// rejected from being stored; the others are listed in p.Ignored. A module of
+// pamPlain gives what it gives; where that depends on the host, the rule has to
+// reject in each case, and field is unknown when it does in some.
+func (r *pamReader) rejecting(rules []PAMRule, is func(PAMRule) bool, field string, p *PasswordPolicy) (PAMRule, bool) {
 	steps := passwordSteps(rules)
+	unsure := ""
 	for i, rule := range rules {
 		if !is(rule) {
 			continue
 		}
-		// A module that wants the password of the one before it may fail when
-		// there is none left, or be happy with that: what follows depends on it.
-		change := changePassword(rules, steps, i, "success")
-		if other := changePassword(rules, steps, i, "authtok_err"); change.stored == "" {
-			change.stored = other.stored
-			change.ok = change.ok || other.ok
-		}
-		ignored := func(why string) { p.Ignored = append(p.Ignored, rule.Module+" at "+rule.Source+": "+why) }
+		rejects, why := false, ""
+		complete := r.eachCase(rules, passwordOptions(rules), func(c *pamCase) {
+			w, changed := notRejected(rules, steps, i, c)
+			if len(c.choices) > 0 && !changed {
+				return // nobody can change a password in this case
+			}
+			rejects, why = rejects || w == "", cmp.Or(why, w)
+		})
+		where := rule.Module + " at " + rule.Source + ": "
 		switch {
-		case !change.reached:
-			ignored("not reached when the modules before it succeed")
-		case change.ok:
-			ignored("its rejection does not fail the stack (control " + rule.Control + ")")
-		case change.stored != "":
-			ignored("its rejection does not stop " + change.stored)
-		default:
+		case !complete:
+			unsure = cmp.Or(unsure, where+"too many modules that may or may not keep it from rejecting a password")
+		case rejects && why == "":
 			return rule, true
+		case rejects:
+			unsure = cmp.Or(unsure, where+"whether it rejects a password depends on a module whose result is not known: "+why)
+		default:
+			p.Ignored = append(p.Ignored, where+cmp.Or(why, "not reached when the modules before it succeed"))
 		}
 	}
+	if unsure != "" {
+		r.unknownField(field, unsure)
+	}
 	return PAMRule{}, false
+}
+
+// notRejected says why the rejection of the rule at i does not keep a password
+// from being stored in a case, "" when it does. changed is false when the stack
+// fails before it reaches the rule, with no password stored.
+func notRejected(rules []PAMRule, steps []passwordStep, i int, c *pamCase) (why string, changed bool) {
+	// A module that wants the password of the one before it may fail when
+	// there is none left, or be happy with that: what follows depends on it.
+	change := changePassword(rules, steps, i, "success", c)
+	if other := changePassword(rules, steps, i, "authtok_err", c); change.stored == "" {
+		change.stored = other.stored
+		change.ok = change.ok || other.ok
+	}
+	switch {
+	case !change.reached:
+		return "not reached when the modules before it succeed", change.ok || change.stored != ""
+	case change.ok:
+		return "its rejection does not fail the stack (control " + rules[i].Control + ")", true
+	case change.stored != "":
+		return "its rejection does not stop " + change.stored, true
+	}
+	return "", true
+}
+
+// passwordOptions are what the modules of a passwd stack can give that let a
+// login pass; any other is taken for a success.
+func passwordOptions(rules []PAMRule) func(i int) []string {
+	return func(i int) []string {
+		if o, ok := (pamLogin{}).plain(rules[i]); ok {
+			return o
+		}
+		return passed
+	}
 }
 
 // passwordStep is what a rule does when a password is changed.
@@ -806,9 +846,9 @@ type passwordChange struct {
 // but for one that checks the same. That rule is pam_pwquality, pam_cracklib,
 // pam_pwhistory or pam_unix, which clears a password that it rejects. A later
 // module then asks for one again, unless it has use_authtok; without is what the
-// module gives that has. What is stored stays so, although the rejection fails
-// the call afterwards.
-func changePassword(rules []PAMRule, steps []passwordStep, i int, without string) (c passwordChange) {
+// module gives that has, and results are those of the other modules. What is
+// stored stays so, although the rejection fails the call afterwards.
+func changePassword(rules []PAMRule, steps []passwordStep, i int, without string, results *pamCase) (c passwordChange) {
 	rejected := false // and no module asked for a password since
 	asked := -1
 	c.ok, _ = evaluate(rules, "password", func(j int) string {
@@ -825,16 +865,13 @@ func changePassword(rules []PAMRule, steps []passwordStep, i int, without string
 		case rejected && step.asks:
 			rejected, asked = false, j
 		}
-		if o, ok := (pamLogin{}).plain(rules[j]); ok {
-			return o[0]
-		}
 		if step.stores && c.stored == "" {
 			c.stored = rules[j].Module + " at " + rules[j].Source + " from storing the password"
 			if asked >= 0 && asked != j {
 				c.stored += " that " + rules[asked].Module + " at " + rules[asked].Source + " asks for again (" + asksWhy(rules[asked]) + ")"
 			}
 		}
-		return "success"
+		return results.result(j)
 	})
 	return c
 }
@@ -871,19 +908,25 @@ const (
 // options leave it undecided (hashConflict). It also returns the pam_unix
 // rule, or nil when none runs.
 func (r *pamReader) passwordHash(rules []PAMRule) (facts.Setting, *PAMRule, hashState) {
-	_, ran := evaluate(rules, "password", func(i int) string {
-		if rules[i].Module == "pam_deny.so" {
-			return "auth_err"
+	runs := map[int]bool{} // the rules that run in some case
+	without := false       // a password is changed without pam_unix in some case
+	complete := r.eachCase(rules, passwordOptions(rules), func(c *pamCase) {
+		ok, ran := evaluate(rules, "password", func(i int) string {
+			if rules[i].Module == "pam_deny.so" {
+				return "auth_err"
+			}
+			return c.result(i)
+		})
+		if len(c.choices) > 0 && !ok {
+			return // nobody can change a password in this case
 		}
-		if o, ok := (pamLogin{}).plain(rules[i]); ok {
-			return o[0]
-		}
-		return "success"
+		maps.Copy(runs, ran)
+		without = without || !slices.ContainsFunc(slices.Collect(maps.Keys(ran)), func(i int) bool { return rules[i].Module == "pam_unix.so" })
 	})
-	setters := false // a password rule that runs, other than pam_deny and pam_permit
+	setters := !complete // a password rule that runs, other than pam_deny and pam_permit
 	var unix []PAMRule
 	for i, rule := range rules {
-		if rule.Type != "password" || !ran[i] {
+		if rule.Type != "password" || !runs[i] {
 			continue
 		}
 		if rule.Module != "pam_deny.so" && rule.Module != "pam_permit.so" {
@@ -893,7 +936,7 @@ func (r *pamReader) passwordHash(rules []PAMRule) (facts.Setting, *PAMRule, hash
 			unix = append(unix, rule)
 		}
 	}
-	if len(unix) == 0 {
+	if len(unix) == 0 || without || !complete {
 		if setters {
 			return facts.Setting{}, nil, hashElsewhere
 		}

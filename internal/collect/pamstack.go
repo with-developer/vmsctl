@@ -515,10 +515,10 @@ var pamPlain = []string{
 }
 
 // plainResults are what the modules of pamPlain give for a type of rules when
-// it is always the same, on a system that is set up: the distributions were
-// tried, from Linux-PAM 1.1.8 to 1.7. Many give "ignore", which a control can
-// tell from a success, and "module_unknown" is for a type that they do not
-// have.
+// it is always the same, on a system that is set up; plain knows the
+// exceptions. The distributions were tried, from Linux-PAM 1.1.8 to 1.7. Many
+// give "ignore", which a control can tell from a success, and "module_unknown"
+// is for a type that they do not have.
 var plainResults = map[string]map[string][]string{
 	"auth": {
 		"ignore":   {"pam_env.so", "pam_faildelay.so", "pam_group.so", "pam_issue.so", "pam_mail.so", "pam_nologin.so", "pam_warn.so"},
@@ -559,13 +559,27 @@ func (l pamLogin) plain(rule PAMRule) (options []string, ok bool) {
 		return nil, false
 	}
 	for result, modules := range plainResults[rule.Type] {
-		if !slices.Contains(modules, rule.Module) {
-			continue
+		if !slices.Contains(modules, rule.Module) || rule.Module == "pam_localuser.so" && strings.Contains(strings.Join(rule.Args, " "), "file=") {
+			continue // also a list of accounts of its own
 		}
 		if rule.Module == "pam_nologin.so" && rule.Type == "auth" && slices.Contains(rule.Args, "successok") {
 			result = "success"
 		}
-		return []string{result}, true
+		options = []string{result}
+		// These two may give another result, which matters only when the
+		// control does something else for it.
+		other := ""
+		switch {
+		case rule.Type != "auth" || slices.Contains(pamKeywords, rule.Control):
+		case rule.Module == "pam_issue.so":
+			other = "service_err" // it cannot read its file
+		case rule.Module == "pam_nologin.so" && l.user.name != "root":
+			other = "auth_err" // its file is there
+		}
+		if other != "" && (result == "success" || pamAction(rule.Control, other) != pamAction(rule.Control, result)) {
+			options = append(options, other)
+		}
+		return options, true
 	}
 	switch {
 	case slices.Contains([]string{"pam_debug.so", "pam_echo.so"}, rule.Module) && !strings.Contains(strings.Join(rule.Args, " "), "="), // no result, and no file

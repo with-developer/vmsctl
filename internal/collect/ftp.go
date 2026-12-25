@@ -535,13 +535,16 @@ func ftpPAMDenies(ctx context.Context, fsys hostfs.FS, service string) (by strin
 		if o, ok := login.condition(rule); ok {
 			return o
 		}
-		switch {
-		case rule.Module == "pam_deny.so":
+		if o, ok := login.plain(rule); ok {
+			return o
+		}
+		switch rule.Module {
+		case "pam_deny.so":
 			return refused
-		case slices.Contains([]string{"pam_unix.so", "pam_unix2.so", "pam_permit.so", "pam_localuser.so"}, rule.Module):
+		case "pam_unix.so", "pam_unix2.so":
 			return passed
-		case slices.Contains([]string{"pam_faillock.so", "pam_tally2.so"}, rule.Module), slices.Contains(pamPlain, rule.Module):
-			// Many of these give "ignore". For these controls a success lets in
+		case "pam_faillock.so", "pam_tally2.so":
+			// These may give "ignore". For these controls a success lets in
 			// whoever any other result does.
 			if slices.Contains([]string{"required", "requisite", "optional"}, rule.Control) {
 				return passed
@@ -551,7 +554,8 @@ func ftpPAMDenies(ctx context.Context, fsys hostfs.FS, service string) (by strin
 	}
 	var refusing []int // the rules that are there to refuse root
 	for i, rule := range rules {
-		if rule.Module != "pam_deny.so" && !slices.Contains(options(i), "success") {
+		letsPass := func(result string) bool { return result == "success" || result == "ignore" }
+		if rule.Module != "pam_deny.so" && !slices.ContainsFunc(options(i), letsPass) {
 			refusing = append(refusing, i)
 		}
 	}
