@@ -201,6 +201,7 @@ func (s *shellScanner) followPath(login string) {
 		w.check(st)
 		s.leaves("effective", w.timeout(st))
 		w.inner(w.join(st, w.ended))
+		s.work += w.work
 		if w.gaveUp || s.nodes < 0 { // a file that was found on the way may be the one too many
 			s.unread("PATH", w.at)
 			s.leaves("system_effective", shellTexts{lostText})
