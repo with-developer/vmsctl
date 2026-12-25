@@ -70,7 +70,7 @@ var stigSites = []stigSite{
 	},
 	{
 		profile: "stig-rhel9", dir: "rhel9", name: "RHEL 9", guide: "Red Hat Enterprise Linux 9", version: "V2R10", controls: 445,
-		missing:   "mount options, the modes of system files, FIPS and the crypto policies, the audit rules for system calls, auditd.conf, sudo, the boot loader, the graphical session, ...",
+		missing:   "mount options, the owners and modes of commands and libraries, FIPS and the crypto policies, the audit rules for system calls, auditd.conf, sudo, the boot loader, the graphical session, ...",
 		mapped:    "A check is mapped only when it decides what the STIG requires, or more; the documentation lists the few differences.",
 		elsewhere: "It applies to RHEL 9 and its rebuilds Rocky Linux 9 and AlmaLinux 9; on any other host every control is not applicable.",
 		example:   "RHEL-09-255045",

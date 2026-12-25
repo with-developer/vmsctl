@@ -203,7 +203,7 @@ Again verdicts that were wrong, in both directions. The release notes list the o
 A profile of the STIG for RHEL 9, and more verdicts that were wrong. The release notes list the ones that can change.
 
 - **`stig-rhel9`**: 164 of the 445 controls of the DISA STIG for RHEL 9 (V2R10), for Rocky Linux 9 and AlmaLinux 9 too. Six general checks take
-  their setting from a profile, also from one of a policy pack.
+  their setting from the profile.
 - **`stig-ubuntu2204`** follows V2R10, and asks for the line in the file where the STIG does.
 - **Home directories**: who can write them is judged by the members of the group and the ACL. **Container storage** is left out wherever the
   engine keeps it.
@@ -215,8 +215,8 @@ A profile of the STIG for RHEL 9, and more verdicts that were wrong. The release
 
 Candidates for a later 1.x:
 
-- More of the STIG for RHEL 9 (`stig-rhel9`, [docs/stig.md](stig.md#rhel-9), starts with 164 of its 445 controls): mount options, the modes of system
-  files, the audit rules for system calls and auditd.conf are the largest groups.
+- More of the STIG for RHEL 9 (`stig-rhel9`, [docs/stig.md](stig.md#rhel-9), has 198 of its 445 controls): mount options, the audit rules for
+  system calls and auditd.conf are the largest groups left.
 - PostgreSQL as an option.
 - Roles beyond viewer, operator and admin, and OIDC inside vmsctl: not now ([ADR 0015](adr/0015-dashboard-sign-in.md); an
   authenticating proxy works today).
