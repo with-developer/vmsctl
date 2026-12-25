@@ -73,7 +73,7 @@ func (r *umaskReader) services() ([]string, error) {
 
 // session evaluates the session stack of a service.
 func (r *umaskReader) session(service string) {
-	r.absent, r.skipped = false, nil
+	r.absent, r.skipped, r.odd = false, nil, nil
 	rules, err := r.stack(service, "session")
 	switch {
 	case err != nil:
@@ -83,6 +83,9 @@ func (r *umaskReader) session(service string) {
 		return // libpam fails for a file that is not there, so there are no sessions
 	case len(r.skipped) > 0:
 		r.why = r.skipped[0]
+		return
+	case r.odd["session"] != "":
+		r.why = r.odd["session"]
 		return
 	}
 	sets := map[int]*facts.Setting{}

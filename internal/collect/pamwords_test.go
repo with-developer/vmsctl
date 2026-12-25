@@ -157,11 +157,17 @@ func TestPAMPasswordWords(t *testing.T) {
 	if p := pamFacts(t, conf).PasswordQuality; p.Settings["enforce_for_root"].Value != "1" || p.Settings["minlen"].Value != "12" {
 		t.Errorf("libpwquality takes CRLF in pwquality.conf: %+v", p)
 	}
-	// pam_unix takes "use_authtok" and a CR for use_authtok, and "sha512" and a CR for sha512.
-	cr := host("password requisite pam_pwquality.so\n" + strings.Replace(unix, "use_authtok sha512", "sha512 use_authtok\r", 1))
-	if p := pamFacts(t, cr); p.PasswordQuality.Module != "pam_pwquality.so" {
-		t.Errorf("use_authtok and a CR: %+v", p.PasswordQuality)
+	// Unless it has use_authtok, pam_unix asks for the password again after a module that refused the first one, and stores it.
+	for word, want := range map[string]string{
+		"use_authtok": "pam_pwquality.so", "use_authtok=1": "pam_pwquality.so", "[use_authtok]": "pam_pwquality.so",
+		"use_authtok\r": "", "use_authtok\v": "", "use_authtoken": "", "use_authtoken=1": "", "USE_AUTHTOK": "", "": "",
+	} {
+		m := host("password required pam_pwquality.so\npassword required pam_unix.so sha512 " + word + "\n")
+		if p := pamFacts(t, m).PasswordQuality; p.Module != want {
+			t.Errorf("pam_unix %q after a required pam_pwquality: %+v, want module %q", word, p, want)
+		}
 	}
+	// "sha512" and a CR is sha512.
 	if p := pamFacts(t, host(strings.Replace(unix, "sha512", "sha512\r", 1))); p.Effective["password_hash"].Value != "sha512" {
 		t.Errorf("sha512 and a CR: %+v", p.Effective)
 	}
@@ -290,5 +296,82 @@ func TestPAMRoundsCR(t *testing.T) {
 	f, err := collect(t, pamCollector{}, hostfs.NewMemFS().AddFile("/etc/pam.d/passwd", "password required pam_unix.so sha512 rounds=100000\r\n", 0o644, 0, 0))
 	if err != nil || !slices.Contains(f.Unknown, "effective.password_rounds") || slices.Contains(f.Unknown, "effective.password_hash") {
 		t.Errorf("%v: unknown %v", err, f.Unknown)
+	}
+}
+
+// After a line that is continued, a blank or comment line is passed over by some versions of libpam, which take the rule after
+// it for arguments, and ends the rule for others.
+func TestPAMContinuedBeforeBlank(t *testing.T) {
+	stacks := map[string]string{
+		"login":           "auth required pam_faillock.so preauth\nauth sufficient pam_unix.so\nauth [default=die] pam_faillock.so authfail\nauth required pam_deny.so\naccount required pam_faillock.so\n",
+		"su":              "auth sufficient pam_rootok.so\nauth required pam_wheel.so use_uid\nauth required pam_unix.so\n",
+		"passwd":          "password requisite pam_pwquality.so\npassword required pam_unix.so use_authtok sha512\n",
+		"common-password": "password required pam_unix.so sha512\n",
+	}
+	for name, tc := range map[string]struct {
+		file, old, now string
+		unknown        []string
+	}{
+		"as they are":     {"login", "", "", nil},
+		"a comment":       {"login", "pam_unix.so\n", "pam_unix.so \\\n# try_first_pass\n", []string{"lockout.login", "stacks.login"}},
+		"a blank line":    {"login", "pam_unix.so\n", "pam_unix.so \\\n \t\n", []string{"lockout.login", "stacks.login"}},
+		"the second line": {"login", "pam_unix.so\n", "pam_unix.so \\\nnodelay \\  \n\n", []string{"lockout.login", "stacks.login"}},
+		"the last line":   {"login", "account required pam_faillock.so\n", "account required pam_faillock.so \\\n\n", []string{"lockout.login", "stacks.login"}},
+		"another type":    {"login", "pam_deny.so\n", "pam_deny.so\nsession optional pam_x.so \\\n#\nsession optional pam_y.so\n", []string{"stacks.login"}},
+		"the next type":   {"login", "pam_deny.so\n", "pam_deny.so\nsession optional pam_x.so \\\n#\n", []string{"lockout.login", "stacks.login"}},
+		"an include":      {"login", "pam_deny.so\n", "pam_deny.so\nsession optional pam_x.so \\\n#\n@include common-password\n", []string{"lockout.login", "stacks.login"}},
+		"su":              {"su", "pam_rootok.so\n", "pam_rootok.so \\\n# only wheel may su\n", []string{"effective.su_wheel", "lockout.su", "stacks.su"}},
+		"passwd":          {"passwd", "pam_pwquality.so\n", "pam_pwquality.so \\\n\n", []string{"effective.password_hash", "effective.password_rounds", "password_history", "password_quality", "stacks.passwd"}},
+		"nothing before":  {"su", "auth sufficient pam_rootok.so\n", "\\\n\nauth sufficient pam_rootok.so\n", nil},
+		"a continuation":  {"login", "pam_unix.so\n", "pam_unix.so \\\n  nodelay # not blank\n", nil},
+	} {
+		m := pwqualityHost(t, modernPwquality).AddFile("/usr/lib64/security/pam_faillock.so", "/etc/security/faillock.conf\n", 0o755, 0, 0).AddFile("/bin/su", "su", 0o755, 0, 0)
+		for file, text := range stacks {
+			if file == tc.file {
+				if !strings.Contains(text, tc.old) {
+					t.Fatalf("%s: no %q", name, tc.old)
+				}
+				text = strings.Replace(text, tc.old, tc.now, 1)
+			}
+			m.AddFile("/etc/pam.d/"+file, text, 0o644, 0, 0)
+		}
+		m.AddFile("/etc/pam.d/sshd", stacks["login"], 0o644, 0, 0)
+		f, err := collect(t, pamCollector{}, m)
+		if err != nil || !f.Complete || !slices.Equal(f.Unknown, tc.unknown) {
+			t.Errorf("%s: unknown %q, want %q (%v, complete %v, %q)", name, f.Unknown, tc.unknown, err, f.Complete, f.Skipped)
+		}
+		if tc.unknown != nil && !strings.Contains(strings.Join(f.Skipped, "; "), "/etc/pam.d/"+tc.file+":") {
+			t.Errorf("%s: no reason with the line: %q", name, f.Skipped)
+		}
+	}
+}
+
+// The umask of the sessions is not known when it may be such a line that sets it, and only then.
+func TestPAMContinuedUmask(t *testing.T) {
+	for login, known := range map[string]bool{
+		"session optional pam_x.so \\\n\nsession optional pam_umask.so umask=000\n":           false,
+		"auth required pam_x.so \\\n\nauth required pam_unix.so\nsession optional pam_x.so\n": true,
+		"auth required pam_x.so \\\n\nsession optional pam_umask.so umask=000\n":              false,
+	} {
+		m := hostfs.NewMemFS().AddFile("/etc/pam.d/login", login, 0o644, 0, 0).AddFile("/etc/login.defs", "UMASK 027\n", 0o644, 0, 0)
+		_, why, err := sessionUmask(t.Context(), &hostfs.Host{FS: m}, facts.Setting{Value: "027"})
+		if err != nil || strings.Contains(why, "/etc/pam.d/login:1: a line that ends in a backslash") == known {
+			t.Errorf("%q: %q (%v), want known %v", login, why, err, known)
+		}
+	}
+}
+
+// A file whose first line is only a backslash has a rule without words.
+func TestPAMBackslashOnly(t *testing.T) {
+	const rest = "auth required pam_permit.so\nsession optional pam_umask.so umask=077\n"
+	for _, before := range []string{"\\\n\n", "\\\n# old\n", "  \\\n\\\n   \n", "\\\n"} {
+		m := hostfs.NewMemFS().AddFile("/etc/pam.d/login", before+rest, 0o644, 0, 0)
+		if p := pamFacts(t, m); len(p.Stacks["login"]) != 2 {
+			t.Errorf("%q: %+v", before, p.Stacks["login"])
+		}
+		m.AddFile("/etc/login.defs", "UMASK 022\n", 0o644, 0, 0)
+		if _, err := collect(t, loginDefsCollector{}, m); err != nil {
+			t.Errorf("%q: login.defs: %v", before, err)
+		}
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"math"
 	"path"
 	"reflect"
@@ -155,11 +156,23 @@ func (pamCollector) Type() reflect.Type    { return reflect.TypeFor[PAM]() }
 func (pamCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, error) {
 	r := &pamReader{ctx: ctx, fsys: h.FS, unknown: map[string]bool{}}
 	p := &PAM{Stacks: map[string][]PAMRule{}, Lockout: map[string]LockoutPolicy{}, Effective: map[string]facts.Setting{}}
+	oddSu := ""
 	for _, svc := range pamServices {
+		r.odd = nil
 		rules, err := r.stack(svc, "")
 		if err != nil {
 			return engine.Facts{}, err
 		}
+		odd := map[string][]string{"lockout." + svc: {"auth", "account"}}
+		switch {
+		case svc == "passwd":
+			for _, field := range []string{"password_quality", "password_history", "effective.password_hash", "effective.password_rounds"} {
+				odd[field] = []string{"password"}
+			}
+		case svc == "su", svc == "su-l" && r.suHasLogin():
+			oddSu = cmp.Or(oddSu, r.odd.any("auth"))
+		}
+		r.oddStack(svc, odd)
 		p.Stacks[svc] = rules
 		p.Lockout[svc] = r.lockout(svc, svc, rules)
 	}
@@ -172,6 +185,9 @@ func (pamCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, 
 	p.PasswordQuality = r.quality(p.Stacks["passwd"])
 	p.PasswordHistory = r.history(p.Stacks["passwd"])
 	wheel, wheelUnknown := r.suWheel(p.Stacks["su"], p.Stacks["su-l"])
+	if oddSu != "" {
+		wheel, wheelUnknown = facts.Setting{}, oddSu
+	}
 	if wheel.Value != "restricted" {
 		if s, ok := r.suPermissions(); ok {
 			wheel, wheelUnknown = s, ""
@@ -283,11 +299,57 @@ type pamReader struct {
 	scopes   int
 	skipped  []string     // what could not be read: the facts are incomplete
 	absent   bool         // a file of an include or substack line does not exist
+	odd      oddLines     // of the stacks read since it was reset
 	accounts []pamAccount // see passwordAccounts
 	// unknown are policy fields that could not be decided, while the stacks
 	// are complete; notes say why.
 	unknown map[string]bool
 	notes   []string
+}
+
+// oddLines says for a type of rules why it is not known which ones there are:
+// where a continued line comes before a blank or comment line. Some versions of
+// libpam pass over that line, so the next rule is lost in the arguments of the
+// continued one. For others it ends the rule, which is how read takes it.
+type oddLines map[string]string
+
+// add notes a continued line at src for the type of a rule, given its first
+// word: the continued one or the next one.
+func (o *oddLines) add(src, word, onlyType string) {
+	for _, typ := range pamTypes {
+		if onlyType != "" && typ != onlyType || !strings.EqualFold(word, "@include") && !strings.EqualFold(strings.TrimPrefix(word, "-"), typ) {
+			continue
+		}
+		if *o == nil {
+			*o = oddLines{}
+		}
+		if (*o)[typ] == "" {
+			(*o)[typ] = src + ": a line that ends in a backslash comes before a blank or comment line, and versions of libpam differ in whether the next rule is a part of it"
+		}
+	}
+}
+
+// any returns the reason for the first of the types that has one, "" for none.
+func (o oddLines) any(types ...string) string {
+	for _, typ := range types {
+		if o[typ] != "" {
+			return o[typ]
+		}
+	}
+	return ""
+}
+
+// oddStack marks as undecided the stack of a service, and what is made of its
+// rules of some types.
+func (r *pamReader) oddStack(service string, fields map[string][]string) {
+	if why := r.odd.any(pamTypes...); why != "" {
+		r.unknownField("stacks."+service, why)
+	}
+	for _, field := range slices.Sorted(maps.Keys(fields)) {
+		if why := r.odd.any(fields[field]...); why != "" {
+			r.unknownField(field, why)
+		}
+	}
 }
 
 // skip records something that could not be read, once.
@@ -350,7 +412,7 @@ func (r *pamReader) read(file, onlyType, scope string, depth int) ([]PAMRule, er
 		return nil, err
 	}
 	rules := []PAMRule{}
-	crlf := false
+	crlf, continued := false, ""
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
 	sc.Split(scanLF)
@@ -358,16 +420,26 @@ func (r *pamReader) read(file, onlyType, scope string, depth int) ([]PAMRule, er
 		// libpam drops a comment before joining continued lines, so a
 		// comment ending in a backslash does not swallow the next line.
 		text := strings.Trim(stripComment(sc.Text()), pamSpace)
-		start := line
+		start, odd := line, false
 		for strings.HasSuffix(text, `\`) && sc.Scan() {
 			line++
-			text = strings.TrimSuffix(text, `\`) + " " + strings.Trim(stripComment(sc.Text()), pamSpace)
+			next := strings.Trim(stripComment(sc.Text()), pamSpace)
+			odd = next == ""
+			text = strings.TrimSuffix(text, `\`) + " " + next
 		}
-		if text == "" {
-			continue
+		f := pamFields(text)
+		if len(f) == 0 {
+			continue // also after a backslash: what follows is a rule of its own, or the same one
 		}
 		src := fmt.Sprintf("%s:%d", file, start)
-		f := pamFields(text)
+		if continued != "" {
+			r.odd.add(continued, f[0], onlyType)
+		}
+		continued = ""
+		if odd {
+			r.odd.add(src, f[0], onlyType)
+			continued = src
+		}
 		if len(f) > 1 && strings.EqualFold(f[0], "@include") {
 			// Without the file, Debian's libpam refuses every stack of the
 			// service; that of others does not know @include.
@@ -666,7 +738,7 @@ func writesAnyway(rules []PAMRule, ran map[int]bool, i int) (PAMRule, bool) {
 		if j == i || !ran[j] || w.Type != "password" || !slices.Contains(passwordModules, w.Module) {
 			continue
 		}
-		if j < i || !hasWord(w, "use_authtok") {
+		if j < i || !hasUseAuthtok(w) {
 			return w, true
 		}
 	}
@@ -1072,11 +1144,13 @@ func (r *pamReader) glob(pattern string) []string {
 	return matches
 }
 
-// hasWord reports whether a rule has an argument that is a word. pam_unix
-// takes an argument that only starts with it.
-func hasWord(rule PAMRule, word string) bool {
+// hasUseAuthtok reports whether a module takes the password that the one before
+// it asked for. In pam_unix, pam_get_authtok of libpam looks for the word, with
+// a value or not. The versions that do not ask it (Linux-PAM 1.1) take an
+// argument that only starts with the word, which does not count here.
+func hasUseAuthtok(rule PAMRule) bool {
 	return slices.ContainsFunc(rule.Args, func(a string) bool {
-		return a == word || rule.Module == "pam_unix.so" && strings.HasPrefix(a, word)
+		return a == "use_authtok" || rule.Module == "pam_unix.so" && strings.HasPrefix(a, "use_authtok=")
 	})
 }
 
