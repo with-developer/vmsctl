@@ -43,7 +43,14 @@ func (e *Engine) StatusWithUnreadableDirs(ctx context.Context, id string) (statu
 		return "", "", false, nil
 	}
 	tc := TestCase{Name: "every directory unreadable", Input: "unavailable", Files: map[string]TestFile{}}
-	for _, p := range cc.check.File.Paths {
+	if len(cc.check.File.refs()) > 0 { // the paths of a test that passes
+		tc.Params = cc.check.Tests[slices.IndexFunc(cc.check.Tests, func(t TestCase) bool { return t.Want == StatusPass })].Params
+	}
+	spec, err := cc.check.File.withParams(effectiveParams(cc.check, tc.Params))
+	if err != nil {
+		return "", "", true, err
+	}
+	for _, p := range spec.Paths {
 		dir := path.Dir(p)
 		for strings.ContainsAny(dir, "*?[") {
 			dir = path.Dir(dir)

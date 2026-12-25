@@ -1,5 +1,5 @@
 os: Rocky Linux 9.8 (Blue Onyx) (id rocky, version 9.8, family rhel, supported true)
-profile stig-rhel9 revision 1: FAIL 92 PASS 21 NOT_APPLICABLE 18 (and 32 controls of the kernel of the host) (and 1 controls of the firewall, updates and access control of a host)
+profile stig-rhel9 revision 2: FAIL 92 PASS 45 NOT_APPLICABLE 28 (and 32 controls of the kernel of the host) (and 1 controls of the firewall, updates and access control of a host)
 
 RHEL-09-211040 FAIL
   services.unit-active FAIL
@@ -18,6 +18,14 @@ RHEL-09-211055 FAIL
   services.unit-masked FAIL
     - The unit that the profile forbids is not masked.
     - services.units["debug-shell.service"].masked: not set
+
+RHEL-09-212025 NOT_APPLICABLE
+  files.path-perms NOT_APPLICABLE: no matching files exist
+    - /boot/grub2/grub.cfg: does not exist  [/boot/grub2/grub.cfg]
+
+RHEL-09-212030 NOT_APPLICABLE
+  files.path-perms NOT_APPLICABLE: no matching files exist
+    - /boot/grub2/grub.cfg: does not exist  [/boot/grub2/grub.cfg]
 
 RHEL-09-213010 (the kernel of the host)
   sysctl.dmesg-restrict
@@ -137,16 +145,162 @@ RHEL-09-215101 FAIL
 RHEL-09-231040 PASS
   services.no-automount PASS
 
+RHEL-09-232025 PASS
+  files.path-perms PASS
+    - /var/log: root:root 0755  [/var/log]
+
+RHEL-09-232030 NOT_APPLICABLE
+  files.path-perms NOT_APPLICABLE: no matching files exist
+    - /var/log/messages: does not exist  [/var/log/messages]
+
+RHEL-09-232035 NOT_APPLICABLE
+  files.path-perms NOT_APPLICABLE: no matching files exist
+    - /sbin/auditctl: does not exist  [/sbin/auditctl]
+    - /sbin/auditd: does not exist  [/sbin/auditd]
+    - /sbin/augenrules: does not exist  [/sbin/augenrules]
+    - /sbin/aureport: does not exist  [/sbin/aureport]
+    - /sbin/ausearch: does not exist  [/sbin/ausearch]
+    - /sbin/autrace: does not exist  [/sbin/autrace]
+    - /sbin/rsyslogd: does not exist  [/sbin/rsyslogd]
+
+RHEL-09-232055 PASS
+  files.path-perms PASS
+    - /etc/group: root:root 0644  [/etc/group]
+
+RHEL-09-232060 PASS
+  files.path-perms PASS
+    - /etc/group-: root:root 0644  [/etc/group-]
+
+RHEL-09-232065 PASS
+  files.path-perms PASS
+    - /etc/gshadow: root:root 0000  [/etc/gshadow]
+
+RHEL-09-232070 PASS
+  files.path-perms PASS
+    - /etc/gshadow-: root:root 0000  [/etc/gshadow-]
+
 RHEL-09-232075 PASS
   files.passwd-perms PASS
     - /etc/passwd: root:root 0644  [/etc/passwd]
+
+RHEL-09-232080 PASS
+  files.path-perms PASS
+    - /etc/passwd-: root:root 0644  [/etc/passwd-]
+
+RHEL-09-232085 PASS
+  files.path-perms PASS
+    - /etc/shadow-: root:root 0000  [/etc/shadow-]
+
+RHEL-09-232090 PASS
+  files.path-perms PASS
+    - /etc/group: root:root 0644  [/etc/group]
+
+RHEL-09-232095 PASS
+  files.path-perms PASS
+    - /etc/group: root:root 0644  [/etc/group]
+
+RHEL-09-232100 PASS
+  files.path-perms PASS
+    - /etc/group-: root:root 0644  [/etc/group-]
+
+RHEL-09-232103 NOT_APPLICABLE
+  files.path-perms NOT_APPLICABLE: no matching files exist
+    - /etc/audit: does not exist  [/etc/audit]
+
+RHEL-09-232104 NOT_APPLICABLE
+  files.path-perms NOT_APPLICABLE: no matching files exist
+    - /etc/audit: does not exist  [/etc/audit]
+
+RHEL-09-232105 PASS
+  files.path-perms PASS
+    - /etc/group-: root:root 0644  [/etc/group-]
+
+RHEL-09-232110 PASS
+  files.path-perms PASS
+    - /etc/gshadow: root:root 0000  [/etc/gshadow]
+
+RHEL-09-232115 PASS
+  files.path-perms PASS
+    - /etc/gshadow: root:root 0000  [/etc/gshadow]
+
+RHEL-09-232120 PASS
+  files.path-perms PASS
+    - /etc/gshadow-: root:root 0000  [/etc/gshadow-]
+
+RHEL-09-232125 PASS
+  files.path-perms PASS
+    - /etc/gshadow-: root:root 0000  [/etc/gshadow-]
 
 RHEL-09-232130 PASS
   files.passwd-perms PASS
     - /etc/passwd: root:root 0644  [/etc/passwd]
 
+RHEL-09-232135 PASS
+  files.path-perms PASS
+    - /etc/passwd: root:root 0644  [/etc/passwd]
+
+RHEL-09-232140 PASS
+  files.path-perms PASS
+    - /etc/passwd-: root:root 0644  [/etc/passwd-]
+
+RHEL-09-232145 PASS
+  files.path-perms PASS
+    - /etc/passwd-: root:root 0644  [/etc/passwd-]
+
 RHEL-09-232150 PASS
   files.shadow-perms PASS
+    - /etc/shadow: root:root 0000  [/etc/shadow]
+
+RHEL-09-232155 PASS
+  files.path-perms PASS
+    - /etc/shadow: root:root 0000  [/etc/shadow]
+
+RHEL-09-232160 PASS
+  files.path-perms PASS
+    - /etc/shadow-: root:root 0000  [/etc/shadow-]
+
+RHEL-09-232165 PASS
+  files.path-perms PASS
+    - /etc/shadow-: root:root 0000  [/etc/shadow-]
+
+RHEL-09-232170 PASS
+  files.path-perms PASS
+    - /var/log: root:root 0755  [/var/log]
+
+RHEL-09-232175 PASS
+  files.path-perms PASS
+    - /var/log: root:root 0755  [/var/log]
+
+RHEL-09-232180 NOT_APPLICABLE
+  files.path-perms NOT_APPLICABLE: no matching files exist
+    - /var/log/messages: does not exist  [/var/log/messages]
+
+RHEL-09-232185 NOT_APPLICABLE
+  files.path-perms NOT_APPLICABLE: no matching files exist
+    - /var/log/messages: does not exist  [/var/log/messages]
+
+RHEL-09-232220 NOT_APPLICABLE
+  files.path-perms NOT_APPLICABLE: no matching files exist
+    - /sbin/auditctl: does not exist  [/sbin/auditctl]
+    - /sbin/auditd: does not exist  [/sbin/auditd]
+    - /sbin/augenrules: does not exist  [/sbin/augenrules]
+    - /sbin/aureport: does not exist  [/sbin/aureport]
+    - /sbin/ausearch: does not exist  [/sbin/ausearch]
+    - /sbin/autrace: does not exist  [/sbin/autrace]
+    - /sbin/rsyslogd: does not exist  [/sbin/rsyslogd]
+
+RHEL-09-232225 NOT_APPLICABLE
+  files.path-perms NOT_APPLICABLE: no matching files exist
+    - /sbin/auditctl: does not exist  [/sbin/auditctl]
+    - /sbin/auditd: does not exist  [/sbin/auditd]
+    - /sbin/augenrules: does not exist  [/sbin/augenrules]
+    - /sbin/aureport: does not exist  [/sbin/aureport]
+    - /sbin/ausearch: does not exist  [/sbin/ausearch]
+    - /sbin/autrace: does not exist  [/sbin/autrace]
+    - /sbin/rsyslogd: does not exist  [/sbin/rsyslogd]
+
+RHEL-09-232270 PASS
+  files.path-perms PASS
     - /etc/shadow: root:root 0000  [/etc/shadow]
 
 RHEL-09-251010 FAIL

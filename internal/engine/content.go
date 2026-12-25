@@ -125,6 +125,9 @@ func (b *Bound) UnmarshalYAML(n *yaml.Node) error {
 }
 
 // FileSpec checks ownership and permissions of files.
+//
+// In a built-in check, mode and missing, and each element of paths, owner, group and group_read, can be "params.<name>": the value of that
+// string parameter, for the lists one or more values separated by commas. See withParams.
 type FileSpec struct {
 	Paths []string `yaml:"paths"`
 	Owner []string `yaml:"owner"`
@@ -152,6 +155,95 @@ type FileSpec struct {
 	// following links: /lib/systemd/system on a host with a merged /usr is /usr/lib/systemd/system.
 	// omitempty keeps the digest of the checks that do not use it.
 	DeadLinksTo []string `yaml:"dead_links_to" json:",omitempty"`
+	// EmptyIsUnmounted makes the check an error on a mounted root (--root) when a directory it looks at is empty, or a file is missing
+	// from an empty one: that is what the mount point of a file system that nobody mounted looks like, and the real /var/log or
+	// /boot is then not what was seen. It says nothing of a running host or a container image. omitempty as above.
+	EmptyIsUnmounted bool `yaml:"empty_is_unmounted" json:",omitempty"`
+}
+
+const (
+	paramRef      = "params."
+	maxParamPaths = 10
+)
+
+// refs are the names of the parameters that f refers to.
+func (f *FileSpec) refs() []string {
+	var names []string
+	for _, v := range slices.Concat(f.Paths, f.Owner, f.Group, f.GroupRead, []string{f.Mode, f.Missing}) {
+		if name, ok := strings.CutPrefix(v, paramRef); ok {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// withParams is f with the values of the parameters in place of the references to them; f itself when it has none. What comes out is
+// validated as a check that has the values itself, and its paths are held to the limits of a pack's check without wildcards: at most
+// maxParamPaths names of files, none in the kernel's interfaces. Like any path of a file check they are only looked at, never read.
+func (f *FileSpec) withParams(params map[string]any) (*FileSpec, error) {
+	if len(f.refs()) == 0 {
+		return f, nil
+	}
+	p := &problems{file: "parameters"}
+	one := func(v string) string {
+		if name, ok := strings.CutPrefix(v, paramRef); ok {
+			s, _ := params[name].(string)
+			return s
+		}
+		return v
+	}
+	list := func(vs []string) []string {
+		var out []string
+		for _, v := range vs {
+			if !strings.HasPrefix(v, paramRef) {
+				out = append(out, v)
+				continue
+			}
+			value := one(v)
+			if value == "" {
+				continue // not checked
+			}
+			for _, s := range strings.Split(value, ",") {
+				if s = strings.TrimSpace(s); s == "" {
+					p.add("%q has an empty element", value)
+				}
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+	r := *f
+	r.Paths, r.Owner, r.Group, r.GroupRead = list(f.Paths), list(f.Owner), list(f.Group), list(f.GroupRead)
+	r.Mode, r.Missing = one(f.Mode), one(f.Missing)
+	validateFile(p, &r)
+	if len(r.refs()) > 0 {
+		p.add("a value cannot refer to a parameter")
+	}
+	if len(r.Paths) > maxParamPaths {
+		p.add("at most %d paths", maxParamPaths)
+	}
+	for _, fp := range r.Paths {
+		if isGlob(fp) {
+			p.add("path %q has a wildcard", fp)
+		}
+		if dir := kernelDir(fp); dir != "" {
+			p.add("path %q is under %s", fp, dir)
+		}
+	}
+	if err := p.err(); err != nil {
+		return nil, err
+	}
+	return &r, nil
+}
+
+// kernelDir is the directory of the kernel's interfaces that p is in, "" when it is in none.
+func kernelDir(p string) string {
+	for _, dir := range []string{"/proc", "/sys", "/dev"} {
+		if p == dir || strings.HasPrefix(p, dir+"/") {
+			return dir
+		}
+	}
+	return ""
 }
 
 // skipped reports whether a glob's match is one of the names the check leaves out.
@@ -435,6 +527,11 @@ func validateCheck(file string, c *Check) error {
 	case c.Setting != nil:
 		validateSetting(p, c)
 	case c.File != nil:
+		for _, name := range c.File.refs() {
+			if ps, ok := c.Params[name]; !ok || ps.Type != "string" {
+				p.add("file refers to params.%s, which is not a string parameter", name)
+			}
+		}
 		validateFile(p, c.File)
 	case c.Violations != nil:
 		v := c.Violations
@@ -517,18 +614,22 @@ func validateSetting(p *problems, c *Check) {
 }
 
 func validateFile(p *problems, f *FileSpec) {
+	isRef := func(v string) bool { return strings.HasPrefix(v, paramRef) }
 	if len(f.Paths) == 0 {
 		p.add("file.paths is required")
 	}
 	glob := false
 	for _, fp := range f.Paths {
+		if isRef(fp) {
+			continue
+		}
 		// The same validation as hostfs.Glob, which reads the pattern.
 		if err := hostfs.CheckPattern(fp); err != nil {
 			p.add("file path %q must be absolute, clean and a valid pattern: %v", fp, err)
 		}
 		glob = glob || isGlob(fp)
 	}
-	if f.Mode != "" && !modeRe.MatchString(f.Mode) {
+	if f.Mode != "" && !isRef(f.Mode) && !modeRe.MatchString(f.Mode) {
 		p.add("file.mode %q must be an octal string such as \"0644\"", f.Mode)
 	}
 	if f.Mode == "" && len(f.Owner) == 0 && len(f.Group) == 0 && len(f.GroupRead) == 0 {
@@ -537,7 +638,7 @@ func validateFile(p *problems, f *FileSpec) {
 	if m, err := strconv.ParseUint(f.Mode, 8, 32); f.RootGroupWrite && (err != nil || m&0o020 != 0) {
 		p.add("file.root_group_write needs a file.mode without write for the group")
 	}
-	if !outcomes[f.Missing] {
+	if !isRef(f.Missing) && !outcomes[f.Missing] {
 		p.add("file.missing must be pass, fail, not_applicable or error")
 	}
 	if glob && !outcomes[f.NoMatch] {
@@ -661,6 +762,13 @@ func validateProfile(file string, pr *Profile, checks map[string]*Check) error {
 			for name, v := range params {
 				if err := checkParamValue(ch, name, v); err != nil {
 					p.add("%s: %v", ctl.ID, err)
+				}
+			}
+		}
+		for _, id := range ctl.Checks {
+			if ch := checks[id]; ch != nil && ch.File != nil {
+				if _, err := ch.File.withParams(effectiveParams(ch, ctl.Params[id])); err != nil {
+					p.add("%s: %s: %v", ctl.ID, id, err)
 				}
 			}
 		}

@@ -29,6 +29,7 @@ type fileCollector struct {
 	patterns  []string        // absolute paths and globs
 	ofWriters map[string]bool // the patterns whose files a check judges by who is in their group
 	writers   WriterFinder    // needed for those
+	mounted   map[string]bool // the patterns of the checks with empty_is_unmounted
 }
 
 // WriterFinder is a collector that also tells who can write a file, for file checks with root_group_write.
@@ -67,6 +68,8 @@ type fileObservation struct {
 	// for the patterns that need it.
 	Writers       []string
 	WritersUnsure string
+	// Unmounted is why a mounted root may lack the file system that has the file; only for the patterns that need it.
+	Unmounted string
 	// Missing is true when nothing exists at the path.
 	Missing bool
 	// Masked is true when the path is a symbolic link to /dev/null: how
@@ -135,6 +138,9 @@ func (c *fileCollector) Collect(ctx context.Context, h *hostfs.Host) (Facts, err
 							}
 							if dirs[dir] != "" {
 								f.Real = path.Join(dirs[dir], path.Base(f.Path))
+							}
+							if c.mounted[pattern] && !h.Live && !h.Image {
+								f.Unmounted = unmounted(h.FS, f)
 							}
 							if c.ofWriters[pattern] && f.Info.Perm()&0o020 != 0 {
 								f.Writers, f.WritersUnsure = writers(f.Path, f.Info)
@@ -273,6 +279,31 @@ func observeFile(fsys hostfs.FS, p string) fileObservation {
 		}
 	}
 	return fileObservation{Path: p, Err: p + ": changed while being observed"}
+}
+
+// unmounted says why what was seen at f may not be what the host has there: f is an empty directory, or it is missing and the nearest
+// directory above it is empty, as a mount point is without its file system. "" when neither is so.
+func unmounted(fsys hostfs.FS, f *fileObservation) string {
+	dir := f.Path
+	switch {
+	case f.Missing:
+		for dir != "/" {
+			dir = path.Dir(dir)
+			if _, err := fsys.Stat(dir); !hostfs.IsMissing(err) {
+				break
+			}
+		}
+	case !f.Info.IsDir():
+		return ""
+	}
+	entries, err := fsys.ReadDir(dir)
+	switch {
+	case err != nil:
+		return "whether a file system that is not mounted belongs at " + dir + " is not known: " + err.Error()
+	case len(entries) == 0:
+		return dir + " is empty in this mounted root: the file system that belongs there may not be mounted"
+	}
+	return ""
 }
 
 // maxLinks is how many links the kernel follows in one path (path_resolution(7)).
