@@ -514,3 +514,18 @@ made three checks `ERROR` and hid an open relay on port 25. Tried on Postfix 3.5
 - **New `ERROR`s**, where an open relay passed: a `static:` table (also behind `proxy:`) in the restriction lists before their guard, and a class or such a table in the
   recipient list when there is no relay list and `compatibility_level` is below 1, where Postfix 3 has an empty one.
 - **A refusal after `warn_if_reject`** is only logged, so it does not close a list.
+
+## Amendment: other instances of Postfix, and every domain as a mailbox domain (2026-12-26, issue #717)
+
+Two open relays passed. Tried on Postfix 3.10 (Debian 13), with a client outside `mynetworks` and a recipient of another domain.
+
+- **Several instances** (`postmulti`): each has a `main.cf` and a `master.cf` of its own, and only those in `/etc/postfix` are read. When
+  `multi_instance_directories` or `alternate_config_directories` has a value, `services.review-postfix-relay` is `MANUAL` in place of the `PASS`, and
+  `services.postfix-no-vrfy` is `ERROR` in place of its `PASS`. A problem of the first instance stays a `FAIL`. An instance that is not enabled is not told
+  apart, and one that `main.cf` does not name is not seen. Both parameters are empty by default, so a host with one instance keeps its results.
+- **`virtual_mailbox_domains`** (by default the keys of `virtual_mailbox_maps`) is accepted from anyone, like `relay_domains`. When `virtual_transport` is the
+  SMTP client (`smtp:`, `relay:`, or a service of `master.cf` that runs `smtp`) it is judged like `relay_domains`: a `static:` table is a `FAIL`, a table that is not
+  followed `MANUAL`, and a file that cannot be read `ERROR`. With recipients listed in `virtual_mailbox_maps` smtpd refuses the others, so every domain
+  is then `MANUAL`. A transport that cannot be followed (a conditional macro, or an option of trivial-rewrite) never makes a `FAIL`.
+- **With another transport** the mail stays here, unless `transport_maps` says otherwise, which is not followed: only every domain is `MANUAL`, so
+  the tables of PostfixAdmin and Dovecot keep their `PASS`.
