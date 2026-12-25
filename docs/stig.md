@@ -102,7 +102,8 @@ as `augenrules --load` does it when `auditd.service` starts (a `-D` in any of th
 in `/etc/audit/audit.rules` counts when there is no rules.d, or when the unit runs `auditctl -R` in place of augenrules. Rules after one that
 `auditctl` cannot load do not count, as it stops there: a rule that is there already, or one for a path in a directory that does not exist,
 unless `-i` or `-c` is before it. The evidence names that rule (`audit.stopped`). The controls fail,
-whatever the rules are, when auditd is not installed or nothing starts it at boot (`auditd.service` is not enabled or masked), when `auditctl`
+whatever the rules are, when auditd is not installed or nothing starts it at boot (`auditd.service` is not enabled or masked), when `auditd.service` does not run now although it starts at boot (it was stopped or it failed; `auditctl -l`
+can still list the rules then, but what they record does not get to the audit log), when `auditctl`
 refuses `audit.rules` because it is not root's or everyone can write to it (audit 3.0 and older, as on Ubuntu 22.04), when the kernel runs with `audit=0`, and when a file has
 `-e 0` or `-a task,never`. A unit or an init script that loads or changes the rules in another way makes the result `ERROR`, and so does an
 `auditd.conf` that has `local_events = no` or `write_logs = no`, or a setting that auditd may not start with. A rule with `arch=b32` or `arch=b64` counts

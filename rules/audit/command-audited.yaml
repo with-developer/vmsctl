@@ -1,5 +1,5 @@
 id: audit.command-audited
-version: 4
+version: 5
 title: The audit rules record every use of a command that the control names
 title_ko: 감사 규칙이 점검 항목이 지정한 명령의 모든 사용을 기록함
 severity: medium
@@ -12,8 +12,8 @@ description: >-
   boot, unless there is no rules.d or the unit runs `auditctl -R`. Where an init script starts auditd, it is read as that script
   loads the rules (the one of Alpine reads audit.rules only). auditctl stops at a rule that it cannot load, so the rules after it do
   not count: one that is there already, or one for a path in a directory that does not exist, unless `-i` or `-c` is before it. It
-  fails when nothing is recorded whatever the rules are: auditd is not installed or nothing starts it (auditd.service is not enabled
-  or masked), auditctl refuses audit.rules (up to audit 3.0, when it is not root's or everyone can write to it), the kernel runs
+  fails when nothing is recorded whatever the rules are: auditd is not installed or nothing starts it (auditd.service is not enabled or
+  masked), auditd.service does not run now on a host where systemd runs (it was stopped, or it failed), auditctl refuses audit.rules (up to audit 3.0, when it is not root's or everyone can write to it), the kernel runs
   with audit=0, or a rules file has `-e 0` or `-a task,never`. When a unit or an init script loads or changes the rules in another
   way, or auditd.conf has `local_events = no` or `write_logs = no` or a setting that auditd may not start with, the result is ERROR;
   so it is with a rule that names something auditctl may not know, such as a system call that the machine does not have, and with
@@ -35,7 +35,7 @@ description_ko: >-
   init 스크립트가 auditd를 시작하는 호스트에서는 그 스크립트가 규칙을 불러오는 방식대로 읽습니다(Alpine의 스크립트는 audit.rules만 읽습니다).
   auditctl은 불러올 수 없는 규칙을 만나면 거기서 멈추므로 그 뒤의 규칙은 인정하지 않습니다. 이미 있는 규칙과 같은 규칙, 없는 디렉터리 안의 경로에 대한 규칙이
   그런 경우이며, 앞에 `-i`나 `-c`가 있으면 멈추지 않습니다. 규칙과 상관없이 아무것도 기록되지 않으면 실패입니다. auditd가 설치되어 있지 않거나 부팅할 때
-  시작되지 않는 경우(auditd.service가 활성화되어 있지 않거나 마스크됨), auditctl이 audit.rules를 거부하는 경우(audit 3.0까지, 소유자가
+  시작되지 않는 경우(auditd.service가 활성화되어 있지 않거나 마스크됨), systemd가 실행 중인 호스트에서 auditd.service가 지금 실행되고 있지 않은 경우(중지했거나 시작에 실패함), auditctl이 audit.rules를 거부하는 경우(audit 3.0까지, 소유자가
   root가 아니거나 누구나 쓸 수 있을 때), 커널이 audit=0으로 실행 중인 경우, 규칙 파일에 `-e 0`이나 `-a task,never`가 있는 경우입니다.
   유닛이나 init 스크립트가 다른 방식으로 규칙을 불러오거나 바꾸는 경우, auditd.conf에 `local_events = no`나 `write_logs = no`,
   또는 auditd가 시작하지 못할 수 있는 설정이 있는 경우 결과는 ERROR입니다. 그 기계에 없는 시스템 호출처럼 auditctl이 모를 수 있는 이름을 쓴 규칙이
@@ -52,12 +52,12 @@ rationale_ko: >-
   감사하지 않는 권한 있는 프로그램은 누가 실행했는지 기록 없이 실행할 수 있습니다.
 remediation: >-
   Add the rule for the program to a file in /etc/audit/rules.d (for example `-a always,exit -F path=/usr/bin/chage -F perm=x -F
-  auid>=1000 -F auid!=unset -k privileged-chage`) and load it with `augenrules --load`. If auditd does not start, run `systemctl
+  auid>=1000 -F auid!=unset -k privileged-chage`) and load it with `augenrules --load`. If auditd does not start or run, run `systemctl
   unmask auditd` and `systemctl enable --now auditd`. Take out rules that are there twice and rules for paths in directories that do
   not exist, or put `-i` before them, and take out `-e 0` and `-a task,never`.
 remediation_ko: >-
   /etc/audit/rules.d의 파일에 그 프로그램의 규칙을 추가하고(예: `-a always,exit -F path=/usr/bin/chage -F perm=x -F
-  auid>=1000 -F auid!=unset -k privileged-chage`) `augenrules --load`로 불러오세요. auditd가 시작하지 않는다면
+  auid>=1000 -F auid!=unset -k privileged-chage`) `augenrules --load`로 불러오세요. auditd가 시작하지 않거나 실행 중이 아니라면
   `systemctl unmask auditd`와 `systemctl enable --now auditd`를 실행하세요. 두 번 들어 있는 규칙과 없는 디렉터리 안의 경로에
   대한 규칙은 지우거나 그 앞에 `-i`를 넣고, `-e 0`과 `-a task,never`도 지우세요.
 applies: >-
@@ -95,6 +95,11 @@ tests:
     params: {path: /usr/bin/chage}
     facts:
       audit: {present: true, problem: "auditd.service is masked", paths: {}, user_paths: {}}
+    want: FAIL
+  - name: auditd was stopped on a running host
+    params: {path: /usr/bin/chage}
+    facts:
+      audit: {present: true, problem: "auditd.service starts at boot, but does not run now (dead)", paths: {}, user_paths: {}}
     want: FAIL
   - name: the rule is there, and another one turns auditing off
     params: {path: /usr/bin/chage}

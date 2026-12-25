@@ -167,14 +167,14 @@ ES-17 PASS
 
 ES-18 PASS
   services.time-sync PASS
-    - services.active is empty
+    - services.in_container = false
     - services.sysv["chrony"].enabled: not set
     - services.sysv["chronyd"].enabled: not set
     - services.sysv["ntp"].enabled: not set
     - services.sysv["ntpd"].enabled: not set
+    - services.sysv["ntpsec"].enabled: not set
     - services.sysv["openntpd"].enabled: not set
     - services.units["chrony.service"].enabled: not set
-    - services.units["chrony.service"].masked: not set
     - …
 
 ES-19 MANUAL

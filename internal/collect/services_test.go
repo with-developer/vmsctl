@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -200,8 +202,151 @@ func TestServicesActive(t *testing.T) {
 		"garbled": {Stdout: "something else\n"},
 	} {
 		f = servicesCollect(t, hostfs.NewTestHost(running, hostfs.RecordedRunner{"systemctl list-units": rec}, true))
-		if len(f.Unknown) != 1 || f.Unknown[0] != "active" || !f.Complete {
+		if !slices.Equal(f.Unknown, []string{"active", "inactive"}) || !f.Complete {
 			t.Errorf("%s: unknown %v, complete %v", name, f.Unknown, f.Complete)
+		}
+	}
+}
+
+// The units that start at boot and that systemd does not have active: stopped, failed or in a loop. The file is what systemctl printed
+// on Ubuntu 24.04 while a slow oneshot unit kept the units after it waiting: those have a job "start" and are not stopped.
+func TestServicesInactive(t *testing.T) {
+	booting, err := os.ReadFile("testdata/ubuntu-24.04-systemctl-list-units-booting.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := hostfs.NewMemFS().AddDir("/run/systemd/system", 0o755, 0, 0)
+	const wants = "/etc/systemd/system/multi-user.target.wants/"
+	for _, name := range []string{"chrony.service", "apt-daily.timer", "auditd.service", "ufw.service", "ntpsec.service", "openntpd.service", "off.service"} {
+		m.AddFile("/usr/lib/systemd/system/"+name, "[Unit]\nDescription=x\n", 0o644, 0, 0)
+		if name != "off.service" {
+			m.AddSymlink(wants+name, "/usr/lib/systemd/system/"+name)
+		}
+	}
+	m.AddFile("/usr/lib/systemd/system/masked.service", "[Unit]\n", 0o644, 0, 0).AddSymlink("/etc/systemd/system/masked.service", "/dev/null").
+		AddSymlink(wants+"masked.service", "/usr/lib/systemd/system/masked.service")
+	inactive := func(units string, live bool) map[string]string {
+		t.Helper()
+		f := servicesCollect(t, hostfs.NewTestHost(listen(m), hostfs.RecordedRunner{"systemctl list-units": {Stdout: units}}, live))
+		if len(f.Unknown) != 0 {
+			t.Errorf("unknown %v", f.Unknown)
+		}
+		return f.Value.(*Services).Inactive
+	}
+	// systemd does not list ntpsec: it knows only the units that something uses.
+	got := inactive(string(booting)+"openntpd.service loaded activating auto-restart OpenNTPd Network Time Protocol\n", true)
+	if want := map[string]string{"auditd.service": "failed", "ntpsec.service": "dead", "openntpd.service": "auto-restart"}; !maps.Equal(got, want) {
+		t.Errorf("inactive %v, want %v", got, want)
+	}
+	// The same without jobs: they were stopped. A description that begins like a job is none for a unit that is active.
+	got = inactive("chrony.service loaded inactive dead chrony, an NTP client/server\napt-daily.timer loaded inactive dead stop Daily apt download activities\n"+
+		"auditd.service loaded active running start x\nufw.service loaded active exited x\nntpsec.service loaded active running x\nopenntpd.service loaded activating start x\n", true)
+	if want := map[string]string{"chrony.service": "dead", "apt-daily.timer": "dead"}; !maps.Equal(got, want) {
+		t.Errorf("inactive %v, want %v", got, want)
+	}
+	if got := inactive("", false); len(got) != 0 {
+		t.Errorf("a mounted root: %v", got)
+	}
+}
+
+// What the checks say of a service or timer that starts at boot and does not run now, with the facts of the collectors.
+func TestStoppedServices(t *testing.T) {
+	const pass, fail, unsure = engine.StatusPass, engine.StatusFail, engine.StatusError
+	unit := func(m *hostfs.MemFS, name string) {
+		condition := map[string]string{"systemd-timesyncd.service": "ConditionVirtualization=!container\n", "chronyd.service": "ConditionCapability=CAP_SYS_TIME\n"}[name]
+		m.AddFile("/usr/lib/systemd/system/"+name, "[Unit]\n"+condition+"[Service]\nExecStart=/usr/sbin/x\n", 0o644, 0, 0).
+			AddSymlink("/etc/systemd/system/multi-user.target.wants/"+name, "/usr/lib/systemd/system/"+name)
+	}
+	e := builtinEngine(t)
+	for name, tc := range map[string]struct {
+		units     []string
+		systemctl string // "" when systemd does not run, "?" when it does not answer
+		container string // the file that says so
+		want      engine.Status
+	}{
+		"runs":                               {[]string{"chrony.service"}, "chrony.service loaded active running x\n", "", pass},
+		"stopped":                            {[]string{"chrony.service"}, "chrony.service loaded inactive dead x\n", "", fail},
+		"failed":                             {[]string{"openntpd.service"}, "● openntpd.service loaded failed failed x\n", "", fail},
+		"in a loop":                          {[]string{"ntpd-rs.service"}, "ntpd-rs.service loaded activating auto-restart x\n", "", fail},
+		"waits for the network":              {[]string{"ntpd-rs.service"}, "init.scope loaded active running       x\nntpd-rs.service loaded inactive dead    start x\n", "", pass},
+		"stopped, its description is no job": {[]string{"chrony.service"}, "init.scope loaded active running x\nchrony.service loaded inactive dead    start x\n", "", fail},
+		"the same while another one waits":   {[]string{"chrony.service"}, "slow.service loaded inactive dead    start x\nchrony.service loaded inactive dead          start x\ninit.scope loaded active running       x\n", "", fail},
+		"one of two runs":                    {[]string{"ntpsec.service", "chrony.service"}, "ntpsec.service loaded inactive dead x\nchrony.service loaded active running x\n", "", pass},
+		"runs, not enabled":                  {nil, "chronyd.service loaded active running x\n", "", pass},
+		"a loop, not enabled":                {nil, "chronyd.service loaded activating auto-restart x\n", "", fail},
+		"a condition is not met in LXC":      {[]string{"systemd-timesyncd.service"}, "systemd-timesyncd.service loaded inactive dead x\n", "/run/systemd/container", pass},
+		"a condition is not met in Docker":   {[]string{"systemd-timesyncd.service"}, "systemd-timesyncd.service loaded inactive dead x\n", "/.dockerenv", pass},
+		"the condition is met":               {[]string{"systemd-timesyncd.service"}, "systemd-timesyncd.service loaded inactive dead x\n", "", fail},
+		"without the capability in LXC":      {[]string{"chronyd.service"}, "chronyd.service loaded inactive dead x\n", "/run/systemd/container", pass},
+		"stopped in LXC":                     {[]string{"openntpd.service"}, "openntpd.service loaded inactive dead x\n", "/run/systemd/container", fail},
+		"may not set the clock in LXC":       {[]string{"openntpd.service"}, "openntpd.service loaded failed failed x\n", "/run/systemd/container", pass},
+		"nothing in LXC":                     {nil, "init.scope loaded active running x\n", "/run/systemd/container", fail},
+		"systemd does not run":               {[]string{"chrony.service"}, "", "", pass},
+		"systemctl does not answer":          {[]string{"chrony.service"}, "?", "", unsure},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := listen(hostfs.NewMemFS()).AddFile("/etc/os-release", "ID=debian\nVERSION_ID=12\n", 0o644, 0, 0).AddDir("/usr/lib/systemd/system", 0o755, 0, 0)
+			for _, u := range tc.units {
+				unit(m, u)
+			}
+			if tc.systemctl != "" {
+				m.AddDir("/run/systemd/system", 0o755, 0, 0)
+			}
+			if tc.container != "" {
+				m.AddFile(tc.container, "", 0o644, 0, 0).AddFile("/proc/1/status", "Name:\tsystemd\nCapBnd:\t00000000a80425fb\n", 0o444, 0, 0)
+			}
+			runner := hostfs.RecordedRunner{"systemctl list-units": {Stdout: tc.systemctl}}
+			if tc.systemctl == "?" {
+				runner["systemctl list-units"] = hostfs.Recorded{ExitCode: 1}
+			}
+			if got := scanChecks(t, e, hostfs.NewTestHost(m, runner, true))["services.time-sync"]; got.Status != tc.want {
+				t.Errorf("%s (%s) %v, want %s", got.Status, got.Reason, got.Evidence, tc.want)
+			}
+			atBoot := fail
+			if len(tc.units) > 0 {
+				atBoot = pass
+			}
+			if got := scanChecks(t, e, hostfs.NewTestHost(m, nil, false))["services.time-sync"]; got.Status != atBoot {
+				t.Errorf("--root: %s (%s), want %s", got.Status, got.Reason, atBoot)
+			}
+		})
+	}
+}
+
+// Conditions that systemd did not meet, or did, in a container and in WSL. systemd.unit(5): all have to be met, and one of the triggering ones.
+func TestSkippedInContainer(t *testing.T) {
+	chrony := loadTree(t, "ubuntu-26.04")["/usr/lib/systemd/system/chrony.service"] // ConditionVirtualization=|!container and |wsl
+	const docker, wsl2, host = "6.10.14-linuxkit\n", "5.15.167.4-microsoft-standard-WSL2\n", "6.14.0-1012-azure\n"
+	for name, tc := range map[string]struct {
+		unit, kernel string
+		marker       string
+		container    bool
+		state        string
+	}{
+		"chrony of Ubuntu 26.04 in Docker": {chrony, docker, "/.dockerenv", true, "condition"},
+		"chrony of Ubuntu 26.04 in LXC":    {chrony, host, "/run/systemd/container", true, "condition"},
+		"stopped in WSL, where it runs":    {chrony, wsl2, "", true, "dead"},
+		"in WSL 1":                         {"[Unit]\nConditionVirtualization=!container\n", "4.4.0-19041-Microsoft\n", "", true, "condition"},
+		"in WSL 2":                         {"[Unit]\nConditionVirtualization=!container\n", wsl2, "", true, "condition"},
+		"stopped on a host":                {chrony, host, "", false, "dead"},
+		"one trigger is met":               {"[Unit]\nConditionVirtualization=|!container\nConditionVirtualization=| container\n", docker, "/.dockerenv", true, "dead"},
+		"one trigger is not known":         {"[Unit]\nConditionVirtualization=|!container\nConditionPathExists=|/x\n", docker, "/.dockerenv", true, "dead"},
+		"a trigger and an unmet condition": {"[Unit]\nConditionVirtualization=|container\nConditionVirtualization=!container\n", docker, "/.dockerenv", true, "condition"},
+		"conditions that are taken back":   {"[Unit]\nConditionVirtualization=|!container\nConditionVirtualization=\n", docker, "/.dockerenv", true, "dead"},
+		"a condition that is not known":    {"[Unit]\nConditionPathExists=/x\n", docker, "/.dockerenv", true, "dead"},
+	} {
+		m := hostfs.NewMemFS().AddDir("/run/systemd/system", 0o755, 0, 0).AddFile("/proc/sys/kernel/osrelease", tc.kernel, 0o444, 0, 0).
+			AddFile("/usr/lib/systemd/system/chrony.service", tc.unit, 0o644, 0, 0).
+			AddSymlink("/etc/systemd/system/multi-user.target.wants/chrony.service", "/usr/lib/systemd/system/chrony.service")
+		if tc.marker != "" {
+			m.AddFile(tc.marker, "", 0o644, 0, 0)
+		}
+		f, err := servicesCollector{}.Collect(context.Background(), hostfs.NewTestHost(m, hostfs.RecordedRunner{"systemctl list-units": {Stdout: "chrony.service loaded inactive dead x\n"}}, true))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s := f.Value.(*Services); s.InContainer != tc.container || s.Inactive["chrony.service"] != tc.state {
+			t.Errorf("%s: container %v, %q; want %v, %q", name, s.InContainer, s.Inactive["chrony.service"], tc.container, tc.state)
 		}
 	}
 }
