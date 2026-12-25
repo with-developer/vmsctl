@@ -52,7 +52,7 @@ vmsctl essentials — a short hardening baseline for Linux servers
 
 Accounts lock after repeated login failures (로그인에 여러 번 실패하면 계정이 잠김) — severity high, evaluates an expression.
 
-Checks that the login and (when an SSH server is present) sshd PAM stacks lock an account after at most `max_failures` failed attempts, with pam_faillock or pam_tally2. pam_faillock only locks with an authfail line plus a preauth or authsucc line, and sshd only uses PAM with UsePAM yes, in sshd_config or as an option the server is started with; the stack is that of the PAM service it uses (PAMServiceName). The lock must hold for every account of the host but root that has a password: a pam_succeed_if or similar line that skips it for some users, admin_group without even_deny_root, and options that differ between the lines so that they never lock take it away, as magic_root of pam_tally2 does. Failures must count together for at least `min_seconds` (fail_interval), and a lock must last as long (unlock_time, 0 for one that an administrator ends): with less, guessing goes on almost without a pause. Accounts that are not in /etc/passwd are left to their directory (local_users_only).
+Checks that the login and (when an SSH server is present) sshd PAM stacks lock an account after at most `max_failures` failed attempts, with pam_faillock or pam_tally2. pam_faillock only locks with an authfail line plus a preauth or authsucc line, and sshd only uses PAM with UsePAM yes, in sshd_config or as an option the server is started with; the stack is that of the PAM service it uses (PAMServiceName). The lock must hold for every account of the host but root that has a password: a pam_succeed_if or similar line that skips it for some users, admin_group without even_deny_root, and options that differ between the lines so that they never lock take it away, as magic_root of pam_tally2 does. Failures must count together for at least `min_seconds` (fail_interval), and a lock must last as long (unlock_time, 0 for one that an administrator ends): with less, guessing goes on almost without a pause. Accounts that are not in /etc/passwd are left to their directory (local_users_only). An option counts only when the module takes it as it is written: `deny = 5` on a line of pam_tally2 is none, nor is the last word of a line with a CRLF line end. The authfail line must end the stack ([default=die]) before an authsucc line, which clears the count.
 
 **Why.** Without a lockout, an attacker can try passwords against an account indefinitely.
 
@@ -912,7 +912,7 @@ KISA CII technical vulnerability assessment guide, 2026 edition — Unix servers
 
 Accounts lock after repeated login failures (로그인에 여러 번 실패하면 계정이 잠김) — severity high, evaluates an expression.
 
-Checks that the login and (when an SSH server is present) sshd PAM stacks lock an account after at most `max_failures` failed attempts, with pam_faillock or pam_tally2. pam_faillock only locks with an authfail line plus a preauth or authsucc line, and sshd only uses PAM with UsePAM yes, in sshd_config or as an option the server is started with; the stack is that of the PAM service it uses (PAMServiceName). The lock must hold for every account of the host but root that has a password: a pam_succeed_if or similar line that skips it for some users, admin_group without even_deny_root, and options that differ between the lines so that they never lock take it away, as magic_root of pam_tally2 does. Failures must count together for at least `min_seconds` (fail_interval), and a lock must last as long (unlock_time, 0 for one that an administrator ends): with less, guessing goes on almost without a pause. Accounts that are not in /etc/passwd are left to their directory (local_users_only).
+Checks that the login and (when an SSH server is present) sshd PAM stacks lock an account after at most `max_failures` failed attempts, with pam_faillock or pam_tally2. pam_faillock only locks with an authfail line plus a preauth or authsucc line, and sshd only uses PAM with UsePAM yes, in sshd_config or as an option the server is started with; the stack is that of the PAM service it uses (PAMServiceName). The lock must hold for every account of the host but root that has a password: a pam_succeed_if or similar line that skips it for some users, admin_group without even_deny_root, and options that differ between the lines so that they never lock take it away, as magic_root of pam_tally2 does. Failures must count together for at least `min_seconds` (fail_interval), and a lock must last as long (unlock_time, 0 for one that an administrator ends): with less, guessing goes on almost without a pause. Accounts that are not in /etc/passwd are left to their directory (local_users_only). An option counts only when the module takes it as it is written: `deny = 5` on a line of pam_tally2 is none, nor is the last word of a line with a CRLF line end. The authfail line must end the stack ([default=die]) before an authsucc line, which clears the count.
 
 **Why.** Without a lockout, an attacker can try passwords against an account indefinitely.
 
@@ -967,7 +967,7 @@ Lists accounts whose /etc/shadow hash uses DES, MD5 or an unrecognized scheme. T
 
 Recent passwords cannot be reused (최근 비밀번호를 다시 쓸 수 없음) — severity medium, evaluates an expression.
 
-Checks that the passwd service rejects any of the last `remember` passwords, also when root sets the password: pam_pwhistory with enforce_for_root, whose rejection keeps pam_unix from storing the password. pam_unix's remember option does not count, since pam_unix skips the check when root changes a password.
+Checks that the passwd service rejects any of the last `remember` passwords, also when root sets the password: pam_pwhistory with enforce_for_root, whose rejection keeps pam_unix from storing the password. pam_unix's remember option does not count, since pam_unix skips the check when root changes a password. On the line of the module the option is the word enforce_for_root alone, not `enforce_for_root=1`; at the end of a line with a CRLF line end, there or in pwhistory.conf, it is not known to the module.
 
 **Why.** Reusing old passwords brings back credentials that may already be known.
 
@@ -1037,7 +1037,7 @@ Checks that the passwd service's PAM stack enforces password quality (pam_pwqual
 
 Password quality also applies to root (비밀번호 품질 검사가 root에도 적용됨) — severity medium, evaluates an expression.
 
-Checks that the password-quality module, not in warning-only mode, has enforce_for_root, so root cannot set a weak password after the warning.
+Checks that the password-quality module, not in warning-only mode, has enforce_for_root, so root cannot set a weak password after the warning. At the end of a PAM line with a CRLF line end most versions of the module do not know the option; pwquality.conf can have such line ends.
 
 **Why.** Without enforce_for_root, quality rules only warn when root changes a password.
 
