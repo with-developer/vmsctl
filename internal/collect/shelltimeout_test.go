@@ -1,0 +1,192 @@
+package collect
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/with-developer/vmsctl/internal/engine"
+	"github.com/with-developer/vmsctl/internal/hostfs"
+)
+
+// startupFacts collects a host with these startup files. /etc/profile is the stock loop when it is not one of them.
+func startupFacts(t *testing.T, files map[string]string) (engine.Facts, *ShellEnv) {
+	t.Helper()
+	m := hostfs.NewMemFS()
+	if _, ok := files["/etc/profile"]; !ok {
+		m.AddFile("/etc/profile", profileLoop, 0o644, 0, 0)
+	}
+	for name, content := range files {
+		m.AddFile(name, content+"\n", 0o644, 0, 0)
+	}
+	f, err := collect(t, shellEnvCollector{}, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f, f.Value.(*ShellEnv)
+}
+
+// What a child of the shell sets is gone with it. Every case was run in login shells of root and of a user, on
+// Rocky Linux 9 and Debian 12: want is the TMOUT they have.
+func TestShellEnvSubshells(t *testing.T) {
+	for _, tt := range []struct{ file, want, umask string }{
+		{"TMOUT=600 &", "", ""},
+		{"(TMOUT=600)", "", ""},
+		{"TMOUT=600 | cat", "", ""},
+		{"TMOUT=600 |\ncat", "", ""},
+		{"true | TMOUT=600", "", ""},
+		{"export TMOUT=600 |& cat", "", ""},
+		{"readonly TMOUT=600 &\nTMOUT=300", "300", ""},
+		{"{\n  TMOUT=600\n} &", "", ""},
+		{"{\n  TMOUT=600\n  umask 000\n} | cat", "", ""},
+		{"if true; then\n  TMOUT=0\nfi &\nTMOUT=600", "600", ""},
+		{"[ -r /x ] || TMOUT=0 &\nTMOUT=600", "600", ""},
+		{"TMOUT=600\nunset TMOUT &", "600", ""},
+		{"TMOUT=600\n(TMOUT=0; unset TMOUT)", "600", ""},
+		{"TMOUT=600\n(\n  TMOUT=0\n  umask 000\n)", "600", ""},
+		{"TMOUT=600 & TMOUT=300", "300", ""},
+		{"TMOUT=600; true & umask 027", "600", "027"},
+		{"umask 077 &", "", ""},
+		{"umask 000 | cat; umask 022", "", "022"},
+		{"f() ( TMOUT=0; umask 000 )\nTMOUT=600", "600", ""},
+		// The line before is not part of what a | or & ends.
+		{"TMOUT=0\numask 000\n>/dev/null | cat", "0", "000"},
+		{"umask 000\n2>&1 &", "", "000"},
+		// With this option, the last command of a pipeline runs in the shell itself.
+		{"TMOUT=600\nshopt -s lastpipe\ntrue | unset TMOUT\ntrue | umask 000", "", "000"},
+	} {
+		t.Run(tt.file, func(t *testing.T) {
+			f, env := profileFacts(t, tt.file+"\n")
+			if got := systemTMOUT(f, env); got != tt.want {
+				t.Errorf("TMOUT %q, want %q; %v", got, tt.want, f.Skipped)
+			}
+			var masks []string
+			for _, u := range env.Umask {
+				masks = append(masks, u.Value)
+			}
+			if got := strings.Join(masks, " "); got != tt.umask {
+				t.Errorf("umask %q, want %q", got, tt.umask)
+			}
+			if tt.want == "" && len(env.TMOUT) > 0 && env.TMOUT[0].Value == "600" && !env.TMOUT[len(env.TMOUT)-1].Unset {
+				t.Errorf("tmout lists %+v", env.TMOUT)
+			}
+		})
+	}
+}
+
+// The TMOUT that the files leave, not the one that is written last: each was run as those above.
+func TestShellEnvTMOUTLeft(t *testing.T) {
+	const a, b = "/etc/profile.d/a.sh", "/etc/profile.d/b.sh"
+	for name, tt := range map[string]struct {
+		files map[string]string
+		want  string
+	}{
+		"a function that runs after it": {map[string]string{a: "f() { unset TMOUT; }\nTMOUT=600\nf"}, ""},
+		"a function that keeps it":      {map[string]string{a: "f() { TMOUT=300; }\nTMOUT=600\nf"}, "300"},
+		"a function that may run":       {map[string]string{a: "f() { unset TMOUT; }\nTMOUT=600\n[ -r /x ] && f"}, "unknown"},
+		"a function that does not":      {map[string]string{a: "f() { TMOUT=0; }\nTMOUT=600"}, "600"},
+		"in the function of another":    {map[string]string{a: "f() { TMOUT=0; }\ng() { f; }", b: "TMOUT=600\ng"}, ""},
+		"a local variable":              {map[string]string{a: "f() { local TMOUT=0; }\nTMOUT=600\nf"}, "600"},
+		"a file a second time":          {map[string]string{a: ". /etc/x\nTMOUT=600\n. /etc/x", "/etc/x": "TMOUT=0"}, ""},
+		"a file, then a command":        {map[string]string{a: ". /etc/x; unset TMOUT", "/etc/x": "TMOUT=600"}, ""},
+		"a loop, then a command":        {map[string]string{"/etc/profile": "for i in /etc/profile.d/*.sh; do . $i; done; TMOUT=0", a: "TMOUT=600"}, ""},
+		"a file in the background":      {map[string]string{a: ". /etc/x &", "/etc/x": "TMOUT=600"}, ""},
+		"a file in a pipeline":          {map[string]string{a: ". /etc/x | cat", "/etc/x": "TMOUT=600"}, ""},
+		"a loop in the background":      {map[string]string{"/etc/profile": "for i in /etc/profile.d/*.sh; do\n  . $i\ndone &", a: "TMOUT=600"}, ""},
+		"bashrc for some users":         {map[string]string{a: "[ $UID -ge 1000 ] && . /etc/bashrc", "/etc/bashrc": "TMOUT=600"}, "unknown"},
+		"read-only, then a function":    {map[string]string{a: "f() { TMOUT=0; }\nreadonly TMOUT=600\nf"}, "600"},
+		"a file without a known name":   {map[string]string{a: "TMOUT=600\n. \"$(cat /etc/y)\"/x"}, "unknown"},
+		"read-only before such a file":  {map[string]string{a: "readonly TMOUT=600\n. \"$(cat /etc/y)\"/x"}, "600"},
+		"a function run by eval":        {map[string]string{a: "f() { TMOUT=0; }\nTMOUT=600\neval f"}, "unknown"},
+		"code that a tool prints":       {map[string]string{a: "TMOUT=600\neval \"$(tool init)\""}, "600"},
+		"a command that may be empty":   {map[string]string{a: "TMOUT=600\nTMOUT=0 $SUDO"}, "unknown"},
+		"a redirection that may fail":   {map[string]string{a: "export TMOUT=600 > /var/log/x"}, "unknown"},
+		// A file of the home directory is that of each user.
+		"a file of root":             {map[string]string{a: ". ~/.x", "/root/.x": "TMOUT=600"}, ""},
+		"a file of root, in quotes":  {map[string]string{a: ". \"$HOME/.x\"", "/root/.x": "TMOUT=600"}, ""},
+		"a file of root, that unset": {map[string]string{a: "TMOUT=600\n. $HOME/.x", "/root/.x": "unset TMOUT"}, "600"},
+		// The shell runs nothing from the first command that it cannot read.
+		"no command between & and ;": {map[string]string{a: "true &; true\nTMOUT=600"}, "unknown"},
+		"no command before &&":       {map[string]string{a: "&& true\nTMOUT=600"}, "unknown"},
+		"no command in an if":        {map[string]string{a: "if true; then\nfi\nTMOUT=600"}, "unknown"},
+		"no command in a group":      {map[string]string{a: "TMOUT=600\nx() {\n}\nunset TMOUT"}, "unknown"},
+		"a redirection is a command": {map[string]string{a: ">/dev/null; 2>&1 && true\nTMOUT=600"}, "600"},
+		// pam_env reads /etc/environment, not a shell.
+		"of the environment":             {map[string]string{envFile: "TMOUT=600"}, "600"},
+		"exported there":                 {map[string]string{envFile: "export TMOUT=\"600\" # ten minutes"}, "600"},
+		"read-only there":                {map[string]string{envFile: "readonly TMOUT=600"}, ""},
+		"of the environment, then unset": {map[string]string{envFile: "TMOUT=600", a: "unset TMOUT"}, ""},
+		"a file sourced there":           {map[string]string{envFile: ". /etc/x", "/etc/x": "TMOUT=600"}, ""},
+		// bash keeps an int: these never end a session.
+		"the longest":  {map[string]string{a: "TMOUT=2147483647"}, "2147483647"},
+		"one too long": {map[string]string{a: "TMOUT=2147483648"}, ""},
+		"2 to the 32":  {map[string]string{a: "TMOUT=4294967296"}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, env := startupFacts(t, tt.files)
+			if got := systemTMOUT(f, env); got != tt.want {
+				t.Errorf("TMOUT %q, want %q; %v", got, tt.want, f.Skipped)
+			}
+		})
+	}
+}
+
+// Quotes around a part of a name are not part of it: the file is read, and nothing is taken for a directory.
+func TestShellEnvSourcedNameInQuotes(t *testing.T) {
+	for _, name := range []string{`"$HOME"/.cargo/env`, `"$HOME/.cargo/env"`, `$HOME/".cargo"/env`, `~/'.cargo/env'`} {
+		for _, file := range []string{"/root/.profile", "/etc/profile.d/a.sh"} {
+			f, env := startupFacts(t, map[string]string{file: ". " + name, "/root/.cargo/env": "umask 002\nTMOUT=600"})
+			if !f.Complete || len(env.Umask) != 1 || env.Umask[0].Source != "/root/.cargo/env:1" || env.Effective["TMOUT"].Value != "600" {
+				t.Errorf("%s in %s: complete %v, umask %+v, effective %+v; %v", name, file, f.Complete, env.Umask, env.Effective, f.Skipped)
+			}
+			if got := env.SystemEffective["TMOUT"].Value; got != "" {
+				t.Errorf("%s in %s: every user has the TMOUT of root's file: %q", name, file, got)
+			}
+		}
+	}
+}
+
+// The guard of /etc/profile around /etc/bashrc in RHEL 10 holds in every login shell.
+func TestShellEnvBashrcOfRHEL10(t *testing.T) {
+	profile := profileLoop + `if test "$BASH" &&\
+   test -z "$POSIXLY_CORRECT" &&\
+   test "${0#-}" != sh &&\
+   test -r /etc/bashrc
+then
+   . /etc/bashrc
+fi`
+	for file, want := range map[string]string{"TMOUT=600": "600", "readonly TMOUT=600": "600", "[ $UID = 0 ] || return\nTMOUT=600": "unknown", "TMOUT=0": "0"} {
+		if f, env := startupFacts(t, map[string]string{"/etc/profile": profile, "/etc/bashrc": file}); systemTMOUT(f, env) != want {
+			t.Errorf("%q: TMOUT %q, want %q; %v", file, systemTMOUT(f, env), want, f.Skipped)
+		}
+	}
+}
+
+// eval may run a file that sets the umask.
+func TestShellEnvUmaskOfEvaluatedFile(t *testing.T) {
+	for file, want := range map[string]bool{`eval ". /etc/x"`: true, `eval "true; source $F"`: true, `eval "$(tool init)"`: false, `eval "$(. /etc/x)"`: false, `eval "find . -name x"`: false} {
+		if f, _ := profileFacts(t, file+"\n"); slices.Contains(f.Partial, "umask") != want {
+			t.Errorf("%s: partial %v, want umask in it: %v", file, f.Partial, want)
+		}
+	}
+}
+
+// The time to read a file does not grow with the square of its length.
+func TestShellEnvManySubshells(t *testing.T) {
+	const size = 256 << 10
+	for name, content := range map[string]string{
+		"in the background": strings.Repeat("TMOUT=1&", size/8),
+		"umasks":            strings.Repeat("umask 0|cat\n", size/12),
+		"deep":              strings.Repeat("{\n", 900) + strings.Repeat("TMOUT=1\n", size/32) + strings.Repeat("}\n", 900) + "&",
+		"no commands":       strings.Repeat(";&", size/2) + "TMOUT=1",
+	} {
+		t.Run(name, func(t *testing.T) {
+			start := time.Now()
+			startupFacts(t, map[string]string{"/etc/profile.d/a.sh": content})
+			if d := time.Since(start); d > 5*time.Second {
+				t.Errorf("took %v", d)
+			}
+		})
+	}
+}

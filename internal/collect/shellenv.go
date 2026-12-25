@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"path"
 	"reflect"
 	"regexp"
@@ -24,11 +25,12 @@ import (
 // ~/.profile, and the files they source (/etc/profile.d/*.sh, sh.local,
 // bashrc files). Shell scripts cannot be evaluated statically, so every
 // occurrence is listed in reading order, marked conditional when it may not
-// run (inside if, case, loops, functions or subshells, or after && or ||);
-// rules decide what to accept.
+// run (inside if, case, loops or functions, or after && or ||); rules decide
+// what to accept. TMOUT and umask commands that run in a child of the shell
+// (a subshell, a pipeline, or the background) change nothing and are left out.
 type ShellEnv struct {
 	TMOUT []ShellValue `json:"tmout"` // TMOUT assignments and unsets; partial when a command changes it another way (eval, printf -v, a file sourced under a name in a variable)
-	Umask []ShellValue `json:"umask"` // umask commands; partial when one is run another way (eval)
+	Umask []ShellValue `json:"umask"` // umask commands; partial when one may be run another way (eval)
 	Path  []ShellValue `json:"path"`  // PATH assignments, as written
 	// PathCurrentDir are the entries of PATH that search the current directory,
 	// in the value that the files leave: what the assignments amount to in a
@@ -47,11 +49,13 @@ type ShellEnv struct {
 	// when that depends on code vmsctl does not evaluate: a conditional
 	// readonly, a command that sets the variable in a way it does not read
 	// (printf -v, read, +=, eval), a value after a return that some sessions
-	// may take, or an exec of another program. Only TMOUT is tracked.
+	// may take, a function or file that may change it later, or an exec of
+	// another program. Only TMOUT is tracked.
 	Effective map[string]facts.Setting `json:"effective"`
 	// SystemEffective is the same for the system-wide files only
 	// (/etc/environment, /etc/profile and what it sources): what every
-	// user's login shell gets, before their own startup files.
+	// user's login shell gets, before their own startup files (also those that
+	// a system-wide file sources).
 	SystemEffective map[string]facts.Setting `json:"system_effective"`
 }
 
@@ -77,8 +81,10 @@ type ShellPathEntry struct {
 
 var (
 	pathRe   = regexp.MustCompile(`(?:^|[;&|\s(])(?:export\s+)?PATH=("[^"]*"|'[^']*'|[^\s;&|)]*)`)
-	sourceRe = regexp.MustCompile(`(?:^|[;&|{(]\s*|\b(?:then|do|else)\s+)(?:\.|source)\s+("[^"]+"|'[^']+'|[^\s;&|)]+)`)
-	forRe    = regexp.MustCompile(`^\s*for\s`)
+	sourceRe = regexp.MustCompile(`(?:^|[;&|{(]\s*|\b(?:then|do|else)\s+)(?:\.|source)\s+((?:"[^"]*"|'[^']*'|[^\s;&|)"'])+)`)
+	// A line of /etc/environment that sets TMOUT, as pam_env reads it.
+	environmentTMOUTRe = regexp.MustCompile(`^(?:export )?TMOUT=([^#]*)`)
+	forRe              = regexp.MustCompile(`^\s*for\s`)
 	// A for keyword anywhere a command can start: loops that do not begin
 	// the line are not followed.
 	forAnywhereRe = regexp.MustCompile(`(?:^|[;&|{(]\s*|\b(?:then|do|else)\s+)for\s`)
@@ -115,12 +121,13 @@ func (shellEnvCollector) Name() string { return "shell_env" }
 
 // Version 2 reads the files command by command, and leaves unknown what depends on code it does not evaluate (#584).
 // Version 3 follows the value of PATH through them (#633).
-func (shellEnvCollector) Version() int          { return 3 }
+// Version 4 leaves out what a child of the shell runs, and follows TMOUT as well (#657).
+func (shellEnvCollector) Version() int          { return 4 }
 func (shellEnvCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (shellEnvCollector) Type() reflect.Type    { return reflect.TypeFor[ShellEnv]() }
 
 func (shellEnvCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, error) {
-	s := &shellScanner{ctx: ctx, fsys: h.FS, env: &ShellEnv{TMOUT: []ShellValue{}, Umask: []ShellValue{}, Path: []ShellValue{}, PathCurrentDir: []ShellPathEntry{}}, trees: map[string]*shellNode{}, loops: map[string][]string{}, read: map[string]bool{}, functions: map[string]bool{}, execs: map[string]bool{}, labels: map[string]string{}, shown: map[string]bool{}, globs: map[string][]string{}, nodes: maxShellNodes}
+	s := &shellScanner{ctx: ctx, fsys: h.FS, env: &ShellEnv{TMOUT: []ShellValue{}, Umask: []ShellValue{}, Path: []ShellValue{}, PathCurrentDir: []ShellPathEntry{}}, trees: map[string]*shellNode{}, loops: map[string][]string{}, read: map[string]bool{}, functions: map[string]bool{}, execs: map[string]bool{}, labels: map[string]string{}, shown: map[string]bool{}, globs: map[string][]string{}, timeouts: map[string]shellTexts{}, nodes: maxShellNodes}
 	s.file(envFile, false, "", 0)
 	s.file("/etc/profile", false, "", 0)
 	s.system = len(s.events)
@@ -152,9 +159,12 @@ func (shellEnvCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fa
 		into   map[string]facts.Setting
 	}{
 		{"effective", s.events, s.env.Effective},
-		{"system_effective", s.events[:s.system], s.env.SystemEffective},
+		{"system_effective", ofEveryUser(s.events[:s.system]), s.env.SystemEffective},
 	} {
 		effective, unknown := effectiveTMOUT(part.events)
+		if unknown == "" && positiveTMOUT.MatchString(effective.Value) {
+			effective, unknown = s.leftWith(effective, s.timeouts[part.field])
+		}
 		switch {
 		case unknown != "":
 			f.Unknown = append(f.Unknown, part.field)
@@ -168,6 +178,47 @@ func (shellEnvCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fa
 	return f, nil
 }
 
+// ofEveryUser returns the changes that are not in a file of root: a system-wide file that
+// sources ~/.x reads the one of the user, which others may not have.
+func ofEveryUser(events []shellEvent) []shellEvent {
+	return slices.DeleteFunc(slices.Clone(events), func(e shellEvent) bool { return strings.HasPrefix(e.source, "/root/") })
+}
+
+// leftWith compares a timeout that the commands seem to leave, one by one, with those that a
+// login shell has at the end of the files, as followPath finds them: a function may run after it, or a
+// file a second time. It returns the longest, none when no session has one, or why it cannot be told.
+func (s *shellScanner) leftWith(effective facts.Setting, texts shellTexts) (facts.Setting, string) {
+	unknown := effective.Source + ": vmsctl cannot tell that every login shell keeps the TMOUT that is set here"
+	longest, none := "", 0
+	for _, text := range texts {
+		one, ok := known(text)
+		switch value := decimal(trimASCII(one)); {
+		case text == "/"+sessionText: // no file sets it
+			none++
+		case !ok:
+			return facts.Setting{}, unknown
+		case !positiveTMOUT.MatchString(value):
+			none++
+		case longest == "" || longerThan(value, facts.Setting{Value: longest, Explicit: true}):
+			longest = value
+		}
+	}
+	switch {
+	case none > 0 && longest == "":
+		return facts.Setting{}, ""
+	case none > 0 || longest == "":
+		return facts.Setting{}, unknown
+	case longest == effective.Value:
+		return effective, ""
+	}
+	for _, v := range slices.Backward(s.env.TMOUT) {
+		if v.Value == longest {
+			return facts.Setting{Value: v.Value, Explicit: true, Source: v.Source}, ""
+		}
+	}
+	return facts.Setting{}, unknown
+}
+
 // shellEvent is one change to TMOUT, in reading order.
 type shellEvent struct {
 	kind     string // set, unset, readonly, unread (a change vmsctl does not read) or exec (of another program)
@@ -176,6 +227,7 @@ type shellEvent struct {
 	cond     bool
 	end      string // a return before it that some sessions may take: they do not get here
 	source   string
+	node     *shellNode // the command, nil for what is noted of one
 }
 
 type shellScanner struct {
@@ -194,6 +246,7 @@ type shellScanner struct {
 	// called with may be run.
 	functions map[string]bool
 	execs     map[string]bool // those of them that exec another program
+	lastPipe  bool            // the last command of a pipeline may run in the shell itself (shopt -s lastpipe)
 	broken    string          // where a break out of the profile.d loop may skip every file after it
 	system    int             // how many of the events are of the system-wide files
 	lines     int             // read so far
@@ -203,7 +256,10 @@ type shellScanner struct {
 	labels  map[string]string   // what they are called in facts, as their name may hold the value of a variable
 	shown   map[string]bool     // names that are written in a file as they are, or that a pattern matched
 	globs   map[string][]string // the files that patterns match
-	dots    []string            // the lines that put the current directory first in PATH, or in the middle, as they are written
+	// The TMOUT that a login shell may have after the system-wide files (system_effective) and after those of
+	// root too (effective); an unknown one when that was not followed.
+	timeouts map[string]shellTexts
+	dots     []string // the lines that put the current directory first in PATH, or in the middle, as they are written
 }
 
 // label is what a file is called in facts and notes.
@@ -309,7 +365,11 @@ func (s *shellScanner) file(name string, cond bool, end string, depth int) {
 	var openers []opener // the blocks still open
 	lines, understood := s.logicalLines(name, label, data)
 	c := &shellFile{scanner: s, end: end, sourced: depth > 0}
-	c.reader = newShellReader(c.command, func(fn string) {
+	run := c.command
+	if name == envFile { // pam_env runs no commands
+		run = func(shellCommand) {}
+	}
+	c.reader = newShellReader(run, func(fn string) {
 		s.functions[fn] = true
 		if fn == "umask" {
 			s.unread("umask", c.src)
@@ -339,7 +399,10 @@ func (s *shellScanner) file(name string, cond bool, end string, depth int) {
 		c.reader.line(l.raw)
 		if name == envFile { // no shell reads it: each line stands alone
 			tree.parts = append(tree.parts, c.reader.blocks[0].node.parts...)
-			c.reader = newShellReader(c.command, func(string) {}, &s.nodes)
+			c.reader = newShellReader(run, func(string) {}, &s.nodes)
+			if m := environmentTMOUTRe.FindStringSubmatch(l.raw); m != nil {
+				c.event(shellEvent{kind: "set", value: decimal(strings.Trim(m[1], `"' `+"\t"))})
+			}
 		}
 		for _, m := range pathRe.FindAllStringSubmatch(code, -1) {
 			s.env.Path = append(s.env.Path, ShellValue{Value: withoutCommands(strings.Trim(m[1], `"'`)), Conditional: c.cond, Source: c.src})
@@ -347,7 +410,7 @@ func (s *shellScanner) file(name string, cond bool, end string, depth int) {
 		if dotAsWritten(code) {
 			s.dots = append(s.dots, c.src)
 		}
-		if !s.loading {
+		if !s.loading && name != envFile {
 			s.follow(code, c.src, c.cond, loopCond, c.sourceEnd, depth, func() string { return loopBody(lines, idx) })
 		}
 		depthBlocks = max(depthBlocks+opens-closes, 0)
@@ -356,6 +419,11 @@ func (s *shellScanner) file(name string, cond bool, end string, depth int) {
 	if name != envFile && (!understood || c.reader.confused || len(c.reader.blocks) > 1) {
 		tree.kind = "unclear"
 		s.notUnderstood(label, lines, first)
+	} else {
+		c.leaveOut(first)
+		if c.reader.invalid && len(s.events) > first {
+			s.unreadFrom(label, first)
+		}
 	}
 	if c.reader.deep || s.nodes < 0 {
 		s.unread("PATH", label)
@@ -379,10 +447,15 @@ func (s *shellScanner) notUnderstood(name string, lines []shellLine, first int) 
 		s.unread("PATH", name)
 	}
 	if mentions("TMOUT") || len(s.events) > first {
-		s.unread("TMOUT", name)
-		last := len(s.events) - 1
-		s.events = slices.Insert(s.events[:last], first, s.events[last])
+		s.unreadFrom(name, first)
 	}
+}
+
+// unreadFrom notes that the changes to TMOUT from the first on, which are of a file, may not be made.
+func (s *shellScanner) unreadFrom(name string, first int) {
+	s.unread("TMOUT", name)
+	last := len(s.events) - 1
+	s.events = slices.Insert(s.events[:last], first, s.events[last])
 }
 
 // shellLine is one command line of a file: continued lines joined, comments
@@ -639,7 +712,7 @@ func (s *shellScanner) follow(code, src string, cond, loopCond bool, end string,
 		s.unknownLoop(src)
 	}
 	for _, m := range sourceRe.FindAllStringSubmatch(rest, -1) {
-		target := strings.Trim(m[1], `"'`)
+		target := strings.NewReplacer(`"`, "", "'", "").Replace(m[1])
 		target = strings.Replace(target, "$HOME", "/root", 1)
 		if rest, ok := strings.CutPrefix(target, "~/"); ok {
 			target = "/root/" + rest
@@ -966,7 +1039,8 @@ func effectiveTMOUT(events []shellEvent) (effective facts.Setting, unknown strin
 
 // decimal is the number bash reads from digits with an optional sign and
 // leading zeros: "0600" and "+600" are 600. Anything else ("600s", "0x10", an
-// expansion, a lone sign, a number too large) is no timeout: "".
+// expansion, a lone sign) is no timeout, nor is a number that does not fit in
+// the int bash keeps it in: "".
 func decimal(v string) string {
 	d := strings.TrimPrefix(v, "+")
 	if d == "" || len(d) > 18 || strings.Trim(d, "0123456789") != "" {
@@ -974,6 +1048,9 @@ func decimal(v string) string {
 	}
 	if d = strings.TrimLeft(d, "0"); d == "" {
 		return "0"
+	}
+	if n, err := strconv.ParseInt(d, 10, 64); err != nil || n > math.MaxInt32 {
+		return ""
 	}
 	return d
 }
