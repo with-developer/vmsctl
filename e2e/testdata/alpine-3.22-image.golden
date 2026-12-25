@@ -196,7 +196,7 @@ U-33 MANUAL
 
 U-34 PASS
   services.no-finger PASS
-  services.review-published-ports NOT_APPLICABLE: applies is false: services.published.exists(p, (" " + params.services + " ").contains(" " + p + " "))
+  services.review-published-ports NOT_APPLICABLE: applies is false: services.published.exists(p, params.services.matches("(^|[ ,])" + p + "($|[ ,])"))
     - services.published = []
 
 U-35 NOT_APPLICABLE
@@ -215,7 +215,7 @@ U-35 NOT_APPLICABLE
 
 U-36 PASS
   services.no-r-services PASS
-  services.review-published-ports NOT_APPLICABLE: applies is false: services.published.exists(p, (" " + params.services + " ").contains(" " + p + " "))
+  services.review-published-ports NOT_APPLICABLE: applies is false: services.published.exists(p, params.services.matches("(^|[ ,])" + p + "($|[ ,])"))
     - services.published = []
 
 U-37 FAIL
@@ -250,7 +250,7 @@ U-37 FAIL
 
 U-38 PASS
   services.no-dos-prone PASS
-  services.review-published-ports NOT_APPLICABLE: applies is false: services.published.exists(p, (" " + params.services + " ").contains(" " + p + " "))
+  services.review-published-ports NOT_APPLICABLE: applies is false: services.published.exists(p, params.services.matches("(^|[ ,])" + p + "($|[ ,])"))
     - services.published = []
 
 U-39 PASS
@@ -275,7 +275,7 @@ U-43 PASS
 
 U-44 PASS
   services.no-tftp-talk PASS
-  services.review-published-ports NOT_APPLICABLE: applies is false: services.published.exists(p, (" " + params.services + " ").contains(" " + p + " "))
+  services.review-published-ports NOT_APPLICABLE: applies is false: services.published.exists(p, params.services.matches("(^|[ ,])" + p + "($|[ ,])"))
     - services.published = []
 
 U-45 NOT_APPLICABLE
@@ -333,7 +333,7 @@ U-51 NOT_APPLICABLE
 
 U-52 PASS
   services.no-telnet PASS
-  services.review-published-ports NOT_APPLICABLE: applies is false: services.published.exists(p, (" " + params.services + " ").contains(" " + p + " "))
+  services.review-published-ports NOT_APPLICABLE: applies is false: services.published.exists(p, params.services.matches("(^|[ ,])" + p + "($|[ ,])"))
     - services.published = []
 
 U-53 NOT_APPLICABLE
@@ -369,7 +369,7 @@ U-57 NOT_APPLICABLE
 
 U-58 PASS
   services.no-snmp PASS
-  services.review-published-ports NOT_APPLICABLE: applies is false: services.published.exists(p, (" " + params.services + " ").contains(" " + p + " "))
+  services.review-published-ports NOT_APPLICABLE: applies is false: services.published.exists(p, params.services.matches("(^|[ ,])" + p + "($|[ ,])"))
     - services.published = []
 
 U-59 NOT_APPLICABLE

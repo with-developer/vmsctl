@@ -43,13 +43,12 @@ var servicePorts = []servicePort{
 	{"", 19, "chargen", []string{"chargen"}, nil},
 }
 
-// otherServers are programs that have one of these ports for something else, by
-// name, or by path where only the path tells: system logs over TCP use the port
-// of rsh, and sshd can have any. The Ruby and the Java are those that the
-// packages of Fluentd and Logstash bring for themselves.
-var otherServers = []string{
-	"rsyslogd", "syslog-ng", "sshd", "vector", "fluent-bit", "wazuh-remoted",
-	"/opt/fluent/bin/ruby", "/opt/td-agent/bin/ruby", "/usr/share/logstash/jdk/bin/java",
+// logServers receive system logs over TCP, which use the port of rsh. They are
+// known by name, or by path where only the path tells: the Ruby and the Java are
+// those that the packages of Fluentd and Logstash bring for themselves.
+var logServers = []string{
+	"rsyslogd", "syslog-ng", "vector", "fluent-bit", "wazuh-remoted",
+	"/opt/fluent/bin/ruby", "/opt/td-agent/bin/ruby", "/opt/td-agent/embedded/bin/ruby", "/usr/share/logstash/jdk/bin/java",
 }
 
 // containerPorts are the programs that have a port of the host for a container:
@@ -100,20 +99,25 @@ func listeners(ctx context.Context, h *hostfs.Host, started []StartedService) ([
 		case own >= 0:
 			program = owned[own]
 			service = daemonName(program)
-		case slices.ContainsFunc(owned, func(o string) bool { return isRoots(h.FS, o, otherServers) }), s.Loopback && len(owned) > 0:
+		case slices.ContainsFunc(owned, func(o string) bool { // sshd can have any port
+			return isRoots(h.FS, o, []string{"sshd"}) || p.service == "rsh" && isRoots(h.FS, o, logServers)
+		}), s.Loopback && len(owned) > 0:
 			continue
 		case len(owned) > 0:
 			program = owned[0]
-			if other := slices.IndexFunc(owned, func(o string) bool { return !slices.Contains(superServers, path.Base(o)) }); other >= 0 {
+			forContainer := func(o string) bool { return isRoots(h.FS, o, containerPorts) }
+			if other := slices.IndexFunc(owned, func(o string) bool { return !slices.Contains(superServers, path.Base(o)) && !forContainer(o) }); other >= 0 {
 				program = owned[other]
-			}
-			if !slices.ContainsFunc(owned, func(o string) bool { return !isRoots(h.FS, o, containerPorts) }) {
+			} else if !slices.ContainsFunc(owned, func(o string) bool { return !forContainer(o) }) {
 				kind = "published"
 			}
 		}
+		name := fmt.Sprintf("%s port %d of %s", s.Protocol, s.Port, s.Address)
 		if slices.ContainsFunc(started, func(o StartedService) bool {
 			switch of := daemonName(o.Program); {
-			case o.Kind == "listening", o.Kind == "published": // on another address
+			case kind == "published", o.Kind == "published":
+				return o.Kind == kind && o.Name == name // each address may be of another container
+			case o.Kind == "listening": // on another address
 				return o.Service == service && o.Program == program
 			case own >= 0:
 				// Of another server of the same kind this one is not a part.
@@ -126,7 +130,7 @@ func listeners(ctx context.Context, h *hostfs.Host, started []StartedService) ([
 		}
 		file, _, _ := strings.Cut(s.Source, ":") // the line is another one at each scan
 		started = append(started, StartedService{
-			Service: service, Name: fmt.Sprintf("%s port %d of %s", s.Protocol, s.Port, s.Address), Kind: kind,
+			Service: service, Name: name, Kind: kind,
 			Program: program, Source: file,
 		})
 	}

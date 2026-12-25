@@ -521,11 +521,13 @@ A log server that takes syslog on TCP 514 failed `services.no-r-services`, unles
 has the socket.
 
 - **The log servers that are known** are also Vector, Fluent Bit, `wazuh-remoted`, and Fluentd and Logstash of their packages. The last two run in Ruby and in Java, so
-  only the interpreter that the package brings counts (`/opt/fluent/bin/ruby`, `/opt/td-agent/bin/ruby`, `/usr/share/logstash/jdk/bin/java`). Another
+  only the interpreter that the package brings counts (`/opt/fluent/bin/ruby`, `/usr/share/logstash/jdk/bin/java`, and for the older td-agent `/opt/td-agent/bin/ruby` and `/opt/td-agent/embedded/bin/ruby`). Another
   Ruby or Java may run anything, and still counts as rsh. As before the file has to be root's, and without root no program is seen, so the check fails.
+  On another port than tcp 514 a log server counts as any program does.
 - **A port that Docker or Podman has for a container** has the kind `published`. What serves it is in the container, which vmsctl does not look into: a failure
   that says "rsh" is a guess, and a pass would be one too. `services.review-published-ports` is `MANUAL` then, for the ports of the services of its control, and the check that
   wants the service off does not apply, unless it finds the service elsewhere. The other checks that read `services.started` see the entry as before.
+  Each address is an entry of its own, so that an attestation of one container does not cover the next.
 - The program that has the port is `docker-proxy`, `dockerd` (with `userland-proxy: false`), `conmon` (Podman 4 as root), and without root `rootlessport`,
   `slirp4netns` or `pasta`. `rootlesskit` (Docker without root) and `passt` are in the list too, but we have not tried them.
 - When another program has the socket too, or the program is not root's, the listener counts as the service.

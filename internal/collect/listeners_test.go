@@ -77,6 +77,7 @@ func TestListeningServices(t *testing.T) {
 		// The programs that had the port when the packages ran on Ubuntu 24.04.
 		"other log servers": {"tcp 192.0.2.1:514 /usr/bin/vector,tcp 192.0.2.2:514 /opt/fluent-bit/bin/fluent-bit,tcp 192.0.2.3:514 /opt/fluent/bin/ruby /opt/fluent/bin/ruby," +
 			"tcp 192.0.2.4:514 /usr/share/logstash/jdk/bin/java,tcp 192.0.2.5:514 /var/ossec/bin/wazuh-remoted", nil, ""},
+		"a log server on another port":  {"tcp 0.0.0.0:23 /opt/fluent/bin/ruby", nil, "telnet /opt/fluent/bin/ruby tcp port 23 of 0.0.0.0"},
 		"any Ruby":                      {"tcp 0.0.0.0:514 /usr/bin/ruby3.2", nil, "rsh /usr/bin/ruby3.2 tcp port 514 of 0.0.0.0"},
 		"any Java":                      {"tcp 0.0.0.0:514 /usr/lib/jvm/java-21-openjdk-arm64/bin/java", nil, "rsh /usr/lib/jvm/java-21-openjdk-arm64/bin/java tcp port 514 of 0.0.0.0"},
 		"rsh next to a log server":      {"tcp 192.0.2.1:514 /usr/bin/vector,tcp 192.0.2.2:514 /usr/sbin/in.rshd", nil, "rshd /usr/sbin/in.rshd tcp port 514 of 192.0.2.2"},
@@ -117,16 +118,17 @@ func TestListeningServices(t *testing.T) {
 	}
 	// The port of a container is told apart, unless another program has it too.
 	for sockets, want := range map[string]string{
-		"tcp 0.0.0.0:514 /usr/bin/docker-proxy,tcp 192.0.2.1:514 /usr/bin/docker-proxy,udp 0.0.0.0:161 /usr/bin/docker-proxy": "published snmpd, published rsh; snmpd rsh",
-		"tcp 0.0.0.0:23 /usr/bin/dockerd":                                     "published telnet; telnet",
-		"tcp 0.0.0.0:23 /usr/bin/conmon":                                      "published telnet; telnet",
-		"tcp 0.0.0.0:23 /usr/bin/pasta,tcp 192.0.2.1:23 /usr/sbin/in.telnetd": "published telnet, listening telnetd; telnet",
-		"tcp 0.0.0.0:514 /usr/bin/docker-proxy /usr/sbin/in.rshd":             "listening rshd; ",
-		"tcp 0.0.0.0:514 /usr/bin/docker-proxy /bin/sh":                       "listening rsh; ",
-		"tcp 0.0.0.0:514 /home/u/docker-proxy":                                "listening rsh; ",
-		"tcp 0.0.0.0:514 /opt/gone/docker-proxy":                              "listening rsh; ",
-		"tcp 0.0.0.0:514":                                                     "listening rsh; ",
-		"tcp 127.0.0.1:514 /usr/bin/docker-proxy":                             "; ",
+		"udp 0.0.0.0:161 /usr/bin/docker-proxy,tcp 192.0.2.1:514 /usr/bin/docker-proxy,tcp 192.0.2.2:514 /usr/bin/docker-proxy": "published snmpd, published rsh, published rsh; snmpd rsh",
+		"tcp 0.0.0.0:23 /usr/bin/dockerd":                                                         "published telnet; telnet",
+		"tcp 0.0.0.0:23 /usr/bin/conmon":                                                          "published telnet; telnet",
+		"tcp 0.0.0.0:23 /usr/bin/pasta,tcp 192.0.2.1:23 /usr/sbin/in.telnetd":                     "published telnet, listening telnetd; telnet",
+		"tcp 0.0.0.0:514 /usr/bin/docker-proxy /usr/sbin/in.rshd":                                 "listening rshd; ",
+		"tcp 0.0.0.0:514 /usr/bin/docker-proxy /bin/sh":                                           "listening rsh; ",
+		"tcp 192.0.2.1:514 /usr/bin/docker-proxy,tcp 192.0.2.2:514 /usr/bin/docker-proxy /bin/sh": "published rsh, listening rsh; rsh",
+		"tcp 0.0.0.0:514 /home/u/docker-proxy":                                                    "listening rsh; ",
+		"tcp 0.0.0.0:514 /opt/gone/docker-proxy":                                                  "listening rsh; ",
+		"tcp 0.0.0.0:514":                                                                         "listening rsh; ",
+		"tcp 127.0.0.1:514 /usr/bin/docker-proxy":                                                 "; ",
 	} {
 		s := servicesCollect(t, hostfs.NewTestHost(listen(hostfs.NewMemFS(), strings.Split(sockets, ",")...), nil, true)).Value.(*Services)
 		var got []string

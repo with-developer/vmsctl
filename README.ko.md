@@ -1,4 +1,4 @@
-<!-- translated from README.md @ a0c01f0 -->
+<!-- translated from README.md @ 418719af -->
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-dark.svg">

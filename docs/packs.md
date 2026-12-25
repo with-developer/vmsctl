@@ -91,6 +91,10 @@ controls:
 
 Bump `revision` when you change a profile.
 
+Some built-in checks leave a case to another one, and then do not apply: their description names it. Map both in the control.
+`services.no-telnet`, `services.no-r-services` and the other checks of legacy services, for example, leave a port of a container to
+`services.review-published-ports`.
+
 ## Using a pack
 
 `vmsctl scan --pack DIR` (repeatable; also `VMSCTL_PACK`, a list of directories separated like `PATH`)

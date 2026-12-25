@@ -536,7 +536,7 @@ tftp, talk, ntalk 서비스가 시작되는 경로를 활성화된 유닛, 지�
 
 **매개변수** (설명은 영어).
 
-- `services` (string, 기본값 `telnet rsh rlogin rexec tftp talk ntalk finger snmpd echo discard daytime chargen`): The services whose ports are looked at, with a space between them
+- `services` (string, 기본값 `telnet rsh rlogin rexec tftp talk ntalk finger snmpd echo discard daytime chargen`): The services whose ports are looked at, with spaces or commas between them
 
 #### `services.time-sync`
 
@@ -1786,7 +1786,7 @@ Postfix가 시작되어 있고 mynetworks나 relay_domains에 vmsctl이 확인�
 
 **매개변수** (설명은 영어).
 
-- `services` (string, 기본값 `telnet rsh rlogin rexec tftp talk ntalk finger snmpd echo discard daytime chargen`): The services whose ports are looked at, with a space between them
+- `services` (string, 기본값 `telnet rsh rlogin rexec tftp talk ntalk finger snmpd echo discard daytime chargen`): The services whose ports are looked at, with spaces or commas between them
 
 #### `services.review-remote-root-login`
 

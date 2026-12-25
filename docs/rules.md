@@ -537,7 +537,7 @@ Applies when Docker or Podman has the port of a service that should be off (teln
 
 **Parameters.**
 
-- `services` (string, default `telnet rsh rlogin rexec tftp talk ntalk finger snmpd echo discard daytime chargen`): The services whose ports are looked at, with a space between them
+- `services` (string, default `telnet rsh rlogin rexec tftp talk ntalk finger snmpd echo discard daytime chargen`): The services whose ports are looked at, with spaces or commas between them
 
 #### `services.time-sync`
 
@@ -1787,7 +1787,7 @@ Applies when Docker or Podman has the port of a service that should be off (teln
 
 **Parameters.**
 
-- `services` (string, default `telnet rsh rlogin rexec tftp talk ntalk finger snmpd echo discard daytime chargen`): The services whose ports are looked at, with a space between them
+- `services` (string, default `telnet rsh rlogin rexec tftp talk ntalk finger snmpd echo discard daytime chargen`): The services whose ports are looked at, with spaces or commas between them
 
 #### `services.review-remote-root-login`
 
