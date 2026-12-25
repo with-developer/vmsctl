@@ -456,6 +456,41 @@ func TestShellEnvFunctionOfAlias(t *testing.T) {
 			}
 		})
 	}
+	for _, tt := range []struct{ name, a, b, want, note string }{ // only a function that the alias may be is in doubt
+		{"~", "alias ~=\"cd ~\"", function, "600", ""},
+		{"~ after --", "alias -- ~='cd ~'", function, "600", ""},
+		{"a name in a variable that is not set", "alias ${_Z_CMD:-z}='_z 2>&1'", function, "600", ""},
+		{"a name in a variable that is not set, the same", "alias ${_G_CMD:-g}='_z 2>&1'", function, "unknown", ""},
+		{"a name in a variable that is not known", "K=$(cat /x)\nalias ${K:-z}='_z 2>&1'", function, "unknown", ""},
+		{"names with a known start", "for al in $(git --list-cmds=alias); do alias h$al=\"git $al\"; done", function, "600", ""},
+		{"names with a known start, the same", "for al in $(git --list-cmds=alias); do alias g$al=\"git $al\"; done", "gst() { :; }\nTMOUT=600", "unknown", ""},
+		{"names with a known start, taken away", "for al in $(git --list-cmds=alias); do alias g$al=\"git $al\"; done", "unalias gst\ngst() { :; }\nTMOUT=600", "600", ""},
+		{"a name with a known start, in quotes", "alias \"h$(cat /x)\"='a b'", function, "600", ""},
+		{"a name that may be several words", "alias h$(cat /x)='a b'", function, "unknown", ""},
+		{"a name of a loop that is set again", "for al in $(cat /x); do al=$(cat /y); alias h$al='a b'; done", function, "unknown", ""},
+		{"several names in a variable", "for a in 'x g' h; do alias $a='a b'; done", function, "unknown", ""},
+		{"names of a loop over quotes", "for al in \"$(cat /x)\"; do alias h$al='a b'; done", function, "unknown", ""},
+		{"names in braces", "alias {a,b}='ls -l' h{i,{j,k}}='x y'", function, "600", ""},
+		{"names in braces, the same", "alias {a,{b,g}}='ls -l'", function, "unknown", ""},
+		{"a range of names", "alias {a..z}='ls -l'", function, "unknown", ""},
+		{"an entry of BASH_ALIASES", "BASH_ALIASES[x]='a b'", function, "600", ""},
+		{"an entry of BASH_ALIASES that is not known", "BASH_ALIASES[h$(cat /x)]='a b'", function, "600", ""},
+		{"BASH_ALIASES", "BASH_ALIASES=([g]='a b')", function, "unknown", ""},
+		// The note is of a function that TMOUT depends on.
+		{"a function before that of TMOUT", alias + "alias h='x y'\nh() { :; }", function, "unknown", "/etc/profile.d/b.sh:1: a function"},
+		{"a function that TMOUT does not depend on", alias + "h() { :; }\ng() { :; }", "[ -n \"$SSH_TTY\" ] && return\nTMOUT=600", "unknown", "/etc/profile.d/b.sh:1: "},
+		{"a function before the file that sets it is read", alias + "g() { :; }\n. /etc/x", "", "unknown", "/etc/profile.d/a.sh:2: a function"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f, env := startupFacts(t, map[string]string{"/etc/profile.d/a.sh": tt.a, "/etc/profile.d/b.sh": tt.b, "/etc/x": "TMOUT=600"})
+			if got := systemTMOUT(f, env); got != tt.want {
+				t.Errorf("TMOUT %q, want %q; %v", got, tt.want, f.Skipped)
+			}
+			if tt.note != "" && !slices.ContainsFunc(f.Skipped, func(note string) bool { return strings.HasPrefix(note, tt.note) }) {
+				t.Errorf("no note %q: %v", tt.note, f.Skipped)
+			}
+		})
+	}
 	// What the file does before it counts, and PATH is not set again after it.
 	f, _ := startupFacts(t, map[string]string{"/etc/profile.d/a.sh": alias + "D=.\nPATH=$D:$PATH\ng() { :; }\nPATH=/usr/bin:/bin"})
 	if got := pathVerdict(f); got != "FAIL (conditional)" {
