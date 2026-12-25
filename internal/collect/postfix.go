@@ -197,16 +197,16 @@ func (r *postfixRelay) recipients(conf postfixMain, param string) int {
 	if !set && param == "local_recipient_maps" { // the default
 		value = expandPostfix("proxy:unix:passwd.byname $alias_maps", conf.raw)
 	}
-	any, tables := false, []string{}
+	some, tables := false, []string{}
 	for _, tok := range postfixFields(value) {
 		if m := postfixMacro.FindString(tok); m == tok {
 			name := strings.Trim(m, "${}()")
 			if _, set := conf.raw[name]; !set {
-				any = any || name == "alias_maps" // the other ones are empty when they are not set
+				some = some || name == "alias_maps" // the other ones are empty when they are not set
 				continue
 			}
 		}
-		any = true
+		some = true
 		if postfixTable(tok) != "unix:passwd.byname" { // the accounts of the host
 			tables = append(tables, tok)
 		}
@@ -219,7 +219,7 @@ func (r *postfixRelay) recipients(conf postfixMain, param string) int {
 		r.read[key] = l
 	}
 	switch {
-	case !any, l.everything != "", !conf.asksRecipients():
+	case !some, l.everything != "", !conf.asksRecipients():
 		return postfixAnyone
 	case len(l.review)+len(l.unknown) > 0:
 		return postfixTables
