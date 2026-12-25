@@ -272,7 +272,7 @@ says what the next boot does, not what the running kernel does.
 |---|---|---|
 | `mac.selinux` | object |  |
 | `mac.selinux.present` | bool | Present is true when the file exists. |
-| `mac.selinux.settings` | map of setting | Settings has "mode", the SELINUX of the file ("enforcing", "permissive" or "disabled": case and quotes do not matter) and "type", its SELINUXTYPE ("targeted", "minimum", "mls"); a key the file does not set is absent. |
+| `mac.selinux.settings` | map of setting | Settings has "mode", what SELinux starts in as libselinux reads the file ("enforcing", "permissive" or "disabled"), and "type", its SELINUXTYPE ("targeted", "minimum", "mls"), absent when the file does not set it. The first SELINUX= at the start of a line with one of the three modes counts, in any case and without quotes. When there is none, SELinux starts permissive, which "mode" then is with explicit false. Blanks after the "=" are read by some versions of libselinux only: "mode" is unknown when they decide whether it is enforcing, and "type" keeps them. |
 | `mac.selinux.settings{}.value` | string | Value is the effective value as text. |
 | `mac.selinux.settings{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `mac.selinux.settings{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
