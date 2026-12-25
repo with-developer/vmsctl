@@ -15,9 +15,11 @@ description_ko: >-
 rationale: These files let hosts and users log in through rlogin and rsh without a password; "+" lets everyone in.
 rationale_ko: >-
   이 파일들이 있으면 해당 호스트와 사용자가 rlogin과 rsh로 비밀번호 없이 로그인할 수 있습니다. "+"는 모두에게 열어 줍니다.
-remediation: Remove the files; if the r-services are really needed, `chmod 600` them and name each host and user instead of "+".
+remediation: >-
+  Remove the files; if the r-services are really needed, `chown root` and `chmod 600` them and name each host and user
+  instead of "+".
 remediation_ko: >-
-  파일을 지우세요. r-서비스가 정말 필요하다면 `chmod 600`을 실행하고, "+" 대신 허용할 호스트와 사용자를 하나씩 적으세요.
+  파일을 지우세요. r-서비스가 정말 필요하다면 `chown root`와 `chmod 600`을 실행하고, "+" 대신 허용할 호스트와 사용자를 하나씩 적으세요.
 violations:
   over: rhosts.system
   as: f

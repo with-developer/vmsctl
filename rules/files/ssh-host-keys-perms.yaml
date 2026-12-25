@@ -24,10 +24,10 @@ rationale_ko: >-
   개인 호스트 키를 읽은 사람은 이 서버인 척할 수 있습니다. 이 서버를 믿는 클라이언트는 경고 없이 가짜 서버에 로그인하게 됩니다.
 remediation: >-
   Run `chown root:root` and `chmod 600` on each listed key (or `chown root:ssh_keys` and `chmod 640` on Red Hat family
-  systems). If a key may have been read by someone else, make new host keys and tell the clients that the server's key
+  systems that have the group ssh_keys; RHEL 10 does not). If a key may have been read by someone else, make new host keys and tell the clients that the server's key
   changed.
 remediation_ko: >-
-  나열된 키마다 `chown root:root`와 `chmod 600`을 실행하세요(Red Hat 계열은 `chown root:ssh_keys`와 `chmod 640`). 다른 사람이 키를 읽었을
+  나열된 키마다 `chown root:root`와 `chmod 600`을 실행하세요(Red Hat 계열에서 ssh_keys 그룹이 있으면 `chown root:ssh_keys`와 `chmod 640`, RHEL 10에는 이 그룹이 없음). 다른 사람이 키를 읽었을
   수 있다면 호스트 키를 새로 만들고, 서버 키가 바뀌었다고 클라이언트에 알리세요.
 file:
   paths: [/etc/ssh/ssh_host_*_key, /etc/ssh/ssh_host_key]

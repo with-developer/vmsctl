@@ -239,11 +239,11 @@ Checks that the queued jobs and sequence file of at (/var/spool/at on the RHEL f
 
 Only root and a group can run crontab and at (crontab·at 명령은 일반 사용자 실행 금지) — severity high, reads file metadata.
 
-Checks that /usr/bin/crontab and /usr/bin/at are owned by root (or daemon, which owns at on Debian and Ubuntu) and cannot be run by other users (no execute permission for others; mode 6750 or stricter).
+Checks that /usr/bin/crontab and /usr/bin/at are owned by root (or daemon, which owns at on Debian and Ubuntu) and cannot be run by other users (no permission for others; mode 6750 or stricter).
 
 **Why.** Scheduled jobs keep running after a user is gone; letting every user schedule them widens what an intruder can persist.
 
-**Fix.** Run `chmod o-x /usr/bin/crontab /usr/bin/at`, and let users who need them in through the file's group.
+**Fix.** Run `chmod g-w,o-rwx` on each listed file, and let users who need it in through the file's group. When another account owns the file, install its package again.
 
 #### `files.cron-files`
 
@@ -267,13 +267,13 @@ Checks that root's crontab (/var/spool/cron/crontabs/root on Debian and Ubuntu, 
 
 #### `files.cron-scripts`
 
-Scheduled script directories are owned by root and not writable by others (cron 스크립트 디렉터리는 root 소유, 다른 사용자 쓰기 금지) — severity high, reads file metadata.
+Scheduled script directories and anacrontab are owned by root and not writable by others (cron 스크립트 디렉터리와 anacrontab은 root 소유, 다른 사용자 쓰기 금지) — severity high, reads file metadata.
 
-Checks that /etc/cron.hourly, /etc/cron.daily, /etc/cron.weekly and /etc/cron.monthly and the scripts in them (not hidden files nor backups ending in "~", which run-parts skips) are owned by root and writable by no one else (mode 0755 or stricter).
+Checks that /etc/anacrontab, the directory /etc/cron.d, and /etc/cron.hourly, /etc/cron.daily, /etc/cron.weekly, /etc/cron.monthly and /etc/cron.yearly with the scripts in them (not hidden files nor backups ending in "~", which run-parts skips) are owned by root and writable by no one else (mode 0755 or stricter, apart from the set-group-ID and sticky bits). Who may read /etc/crontab and the files in /etc/cron.d is for files.cron-files.
 
-**Why.** These scripts run as root on a schedule; whoever can change one gets root at the next run.
+**Why.** These scripts and the commands of anacrontab run as root on a schedule; whoever can change one gets root at the next run.
 
-**Fix.** Run `chown root` and `chmod go-w` on each listed script or directory.
+**Fix.** Run `chown root` and `chmod u-s,go-w` on each listed file or directory.
 
 #### `files.cron-spool`
 
@@ -333,7 +333,7 @@ Checks that /etc/hosts.equiv and root's .rhosts, if they exist, are owned by roo
 
 **Why.** These files let hosts and users log in through rlogin and rsh without a password; "+" lets everyone in.
 
-**Fix.** Remove the files; if the r-services are really needed, `chmod 600` them and name each host and user instead of "+".
+**Fix.** Remove the files; if the r-services are really needed, `chown root` and `chmod 600` them and name each host and user instead of "+".
 
 #### `files.rhosts-homes`
 
@@ -373,17 +373,17 @@ Checks that each private host key of the OpenSSH server (/etc/ssh/ssh_host_*_key
 
 **Why.** Whoever reads a private host key can pretend to be this server: clients that trust it would log in to an impostor without a warning.
 
-**Fix.** Run `chown root:root` and `chmod 600` on each listed key (or `chown root:ssh_keys` and `chmod 640` on Red Hat family systems). If a key may have been read by someone else, make new host keys and tell the clients that the server's key changed.
+**Fix.** Run `chown root:root` and `chmod 600` on each listed key (or `chown root:ssh_keys` and `chmod 640` on Red Hat family systems that have the group ssh_keys; RHEL 10 does not). If a key may have been read by someone else, make new host keys and tell the clients that the server's key changed.
 
 #### `files.startup-scripts`
 
 Start-up scripts and units are owned by root and not writable by others (시작 스크립트와 유닛은 root 소유, 다른 사용자 쓰기 금지) — severity high, reads file metadata.
 
-Checks that SysV init scripts, rc.local and the systemd units (services, timers, sockets, paths and their drop-in files) in /etc/systemd/system, and the services in /usr/lib/systemd/system and /lib/systemd/system, are owned by root and writable by no one else (mode 0755 or stricter).
+Checks that SysV init scripts, rc.local and the unit directories of systemd are owned by root and writable by no one else (mode 0755 or stricter, apart from the set-group-ID and sticky bits). The unit directories are those that `systemd-analyze unit-paths` lists, such as /etc/systemd/system, /run/systemd/system, /usr/local/lib/systemd/system and /usr/lib/systemd/system. Checked are the directories and the one above each, the units, their drop-in directories (app.service.d) with the files in them, and the directories of links that start other units (app.service.wants). A link to a unit that no longer exists, as the removal of a package leaves, counts as no unit when it leads into a unit directory where only root can create that unit; one that leads anywhere else is an error.
 
-**Why.** These run as root at boot; whoever can change one gets root at the next restart.
+**Why.** These run as root at boot; whoever can change one gets root at the next restart. A user who can write a drop-in directory needs no other file: a drop-in adds commands to the service.
 
-**Fix.** Run `chown root` and `chmod go-w` on each listed file.
+**Fix.** Run `chown root` and `chmod u-s,go-w` on each listed file or directory.
 
 #### `files.sudoers-perms`
 
@@ -1195,11 +1195,11 @@ Checks that the queued jobs and sequence file of at (/var/spool/at on the RHEL f
 
 Only root and a group can run crontab and at (crontab·at 명령은 일반 사용자 실행 금지) — severity high, reads file metadata.
 
-Checks that /usr/bin/crontab and /usr/bin/at are owned by root (or daemon, which owns at on Debian and Ubuntu) and cannot be run by other users (no execute permission for others; mode 6750 or stricter).
+Checks that /usr/bin/crontab and /usr/bin/at are owned by root (or daemon, which owns at on Debian and Ubuntu) and cannot be run by other users (no permission for others; mode 6750 or stricter).
 
 **Why.** Scheduled jobs keep running after a user is gone; letting every user schedule them widens what an intruder can persist.
 
-**Fix.** Run `chmod o-x /usr/bin/crontab /usr/bin/at`, and let users who need them in through the file's group.
+**Fix.** Run `chmod g-w,o-rwx` on each listed file, and let users who need it in through the file's group. When another account owns the file, install its package again.
 
 #### `files.cron-files`
 
@@ -1223,13 +1223,13 @@ Checks that root's crontab (/var/spool/cron/crontabs/root on Debian and Ubuntu, 
 
 #### `files.cron-scripts`
 
-Scheduled script directories are owned by root and not writable by others (cron 스크립트 디렉터리는 root 소유, 다른 사용자 쓰기 금지) — severity high, reads file metadata.
+Scheduled script directories and anacrontab are owned by root and not writable by others (cron 스크립트 디렉터리와 anacrontab은 root 소유, 다른 사용자 쓰기 금지) — severity high, reads file metadata.
 
-Checks that /etc/cron.hourly, /etc/cron.daily, /etc/cron.weekly and /etc/cron.monthly and the scripts in them (not hidden files nor backups ending in "~", which run-parts skips) are owned by root and writable by no one else (mode 0755 or stricter).
+Checks that /etc/anacrontab, the directory /etc/cron.d, and /etc/cron.hourly, /etc/cron.daily, /etc/cron.weekly, /etc/cron.monthly and /etc/cron.yearly with the scripts in them (not hidden files nor backups ending in "~", which run-parts skips) are owned by root and writable by no one else (mode 0755 or stricter, apart from the set-group-ID and sticky bits). Who may read /etc/crontab and the files in /etc/cron.d is for files.cron-files.
 
-**Why.** These scripts run as root on a schedule; whoever can change one gets root at the next run.
+**Why.** These scripts and the commands of anacrontab run as root on a schedule; whoever can change one gets root at the next run.
 
-**Fix.** Run `chown root` and `chmod go-w` on each listed script or directory.
+**Fix.** Run `chown root` and `chmod u-s,go-w` on each listed file or directory.
 
 #### `files.cron-spool`
 
@@ -1369,7 +1369,7 @@ Checks that /etc/hosts.equiv and root's .rhosts, if they exist, are owned by roo
 
 **Why.** These files let hosts and users log in through rlogin and rsh without a password; "+" lets everyone in.
 
-**Fix.** Remove the files; if the r-services are really needed, `chmod 600` them and name each host and user instead of "+".
+**Fix.** Remove the files; if the r-services are really needed, `chown root` and `chmod 600` them and name each host and user instead of "+".
 
 #### `files.rhosts-homes`
 
@@ -1415,11 +1415,11 @@ Checks that /etc/shadow is owned by root with mode 0400 or stricter. Debian-fami
 
 Start-up scripts and units are owned by root and not writable by others (시작 스크립트와 유닛은 root 소유, 다른 사용자 쓰기 금지) — severity high, reads file metadata.
 
-Checks that SysV init scripts, rc.local and the systemd units (services, timers, sockets, paths and their drop-in files) in /etc/systemd/system, and the services in /usr/lib/systemd/system and /lib/systemd/system, are owned by root and writable by no one else (mode 0755 or stricter).
+Checks that SysV init scripts, rc.local and the unit directories of systemd are owned by root and writable by no one else (mode 0755 or stricter, apart from the set-group-ID and sticky bits). The unit directories are those that `systemd-analyze unit-paths` lists, such as /etc/systemd/system, /run/systemd/system, /usr/local/lib/systemd/system and /usr/lib/systemd/system. Checked are the directories and the one above each, the units, their drop-in directories (app.service.d) with the files in them, and the directories of links that start other units (app.service.wants). A link to a unit that no longer exists, as the removal of a package leaves, counts as no unit when it leads into a unit directory where only root can create that unit; one that leads anywhere else is an error.
 
-**Why.** These run as root at boot; whoever can change one gets root at the next restart.
+**Why.** These run as root at boot; whoever can change one gets root at the next restart. A user who can write a drop-in directory needs no other file: a drop-in adds commands to the service.
 
-**Fix.** Run `chown root` and `chmod go-w` on each listed file.
+**Fix.** Run `chown root` and `chmod u-s,go-w` on each listed file or directory.
 
 #### `files.sudoers-perms`
 
