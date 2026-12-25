@@ -136,6 +136,7 @@ func TestOneLineCLI(t *testing.T) {
 
 // An ordinary path is printed as it is, and an error that is a list keeps its lines.
 func TestErrorsKeepOrdinaryText(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "설정 파일 (1)")
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		t.Fatal(err)

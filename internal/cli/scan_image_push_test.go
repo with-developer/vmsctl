@@ -67,6 +67,7 @@ func TestPushAnImage(t *testing.T) {
 // The name of an image is its host name for the whole scan, not patched into the result afterwards: waivers by host name
 // match what a fleet server shows, and the result says which image it was.
 func TestImageNameIsTheHostNameOfTheScan(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{"etc/os-release": "ID=debian\nVERSION_ID=\"12\"\n"}
 	res, stderr := scanJSON(t, "--image-tar", imageArchive(t, "ghcr.io/acme/app:1.4", files), "--name", "ghcr.io/acme/app")
 	if res.Host.Hostname != "ghcr.io/acme/app" {

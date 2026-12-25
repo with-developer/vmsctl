@@ -37,11 +37,7 @@ type apiFixture struct {
 func newAPIFixture(t *testing.T) *apiFixture {
 	t.Helper()
 	f := &apiFixture{clock: testNow}
-	store, err := OpenStore(":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
+	store := memoryStore(t)
 	f.store = store
 	f.srv = New(Config{Store: store, Rate: 100000, Now: func() time.Time { return f.clock }})
 	ingest := token(t, store, ScopeIngest, "")
@@ -236,6 +232,7 @@ func TestAPIResponsesAreJSONAndWritesAreRefused(t *testing.T) {
 
 // The history is limited by scans, not by rows: every scan listed has all of its counts.
 func TestHostHistoryIsLimitedByScans(t *testing.T) {
+	t.Parallel()
 	f := newAPIFixture(t)
 	ingest := token(t, f.store, ScopeIngest, "")
 	web := fixture(t, "web-01.json")
@@ -292,6 +289,7 @@ func TestLastUsedIsThrottled(t *testing.T) {
 
 // The export holds every host, however many there are.
 func TestHostsCSVIsComplete(t *testing.T) {
+	t.Parallel()
 	f := newAPIFixture(t)
 	ingest := token(t, f.store, ScopeIngest, "")
 	web := fixture(t, "web-01.json")

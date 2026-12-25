@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -24,13 +25,74 @@ func fixture(t *testing.T, name string) []byte {
 	return data
 }
 
-func newTestServer(t *testing.T) (*Server, *Store) {
-	t.Helper()
+// migratedDB is an empty database after every migration, made once for the whole package: the migrations take far longer than most of
+// what the tests do with it. The tests of the migrations and of opening a database run them with OpenStore.
+var migratedDB = sync.OnceValues(func() ([]byte, error) {
 	store, err := OpenStore(":memory:")
+	if err != nil {
+		return nil, err
+	}
+	defer store.Close()
+	return serialized(store)
+})
+
+// memoryStore is what OpenStore(":memory:") gives, a new and empty store, from a copy of migratedDB.
+func memoryStore(t *testing.T) *Store {
+	t.Helper()
+	db, err := migratedDB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return storeFrom(t, db)
+}
+
+// serialized is the content of an in-memory store.
+func serialized(store *Store) (db []byte, err error) {
+	err = onDriver(store, func(c memoryCopier) error {
+		db, err = c.Serialize()
+		return err
+	})
+	return db, err
+}
+
+// storeFrom is an in-memory store with a copy of what another one held.
+func storeFrom(t *testing.T, db []byte) *Store {
+	t.Helper()
+	store, err := openStore(":memory:", true, 1) // the first migration only: the copy takes the place of what it made
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
+	if err := onDriver(store, func(c memoryCopier) error { return c.Deserialize(db) }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db.Exec(`PRAGMA synchronous = NORMAL`); err != nil { // of the database, not the connection: the copy is without it
+		t.Fatal(err)
+	}
+	if err := store.migrateTo(t.Context(), 0); err != nil { // nothing to do but to see what the schema has
+		t.Fatal(err)
+	}
+	return store
+}
+
+// memoryCopier is the driver's connection.
+type memoryCopier interface {
+	Serialize() ([]byte, error)
+	Deserialize([]byte) error
+}
+
+func onDriver(store *Store, f func(memoryCopier) error) error {
+	conn, err := store.db.Conn(context.Background())
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	return conn.Raw(func(c any) error { return f(c.(memoryCopier)) })
+}
+
+func newTestServer(t *testing.T) (*Server, *Store) {
+	t.Helper()
+	store := memoryStore(t)
 	return New(Config{Store: store, Now: func() time.Time { return testNow }}), store
 }
 

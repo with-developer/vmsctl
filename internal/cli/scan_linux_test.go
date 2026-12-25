@@ -43,6 +43,7 @@ func fakeRoot(t *testing.T) string {
 }
 
 func TestScanMountedRoot(t *testing.T) {
+	t.Parallel()
 	root := fakeRoot(t)
 	code, stdout, stderr := run(context.Background(), t, "scan", "--root", root, "--format", "json", "--label", "env=test")
 	if code != ExitFail {
@@ -76,6 +77,7 @@ func TestScanMountedRoot(t *testing.T) {
 // A waiver in the configuration accepts a failing control; the exit code
 // follows.
 func TestScanWithConfig(t *testing.T) {
+	t.Parallel()
 	root := fakeRoot(t)
 	cfg := filepath.Join(t.TempDir(), "vmsctl.yaml")
 	text := "waivers:\n  - check: accounts.uid0-only-root\n    reason: toor is a break-glass account\n    expires: 2099-12-31\n" +
@@ -126,6 +128,7 @@ func TestScanRootMissing(t *testing.T) {
 // U-10 decides on a host with thousands of accounts instead of running out
 // of its evaluation budget.
 func TestScanManyAccounts(t *testing.T) {
+	t.Parallel()
 	root := fakeRoot(t)
 	var b strings.Builder
 	b.WriteString("root:x:0:0:root:/root:/bin/bash\n")

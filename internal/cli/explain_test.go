@@ -11,6 +11,7 @@ import (
 )
 
 func TestExplain(t *testing.T) {
+	t.Parallel()
 	code, out, stderr := run(context.Background(), t, "explain", "U-02")
 	if code != ExitOK {
 		t.Fatalf("exit %d: %s", code, stderr)

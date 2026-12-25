@@ -72,6 +72,7 @@ func TestScanWithAPack(t *testing.T) {
 }
 
 func TestScanSeveralProfiles(t *testing.T) {
+	t.Parallel()
 	res, _ := scanJSON(t, "--image-tar", packImage(t, 0o644), "-p", "kisa-2026", "-p", "essentials")
 	if len(res.Profiles) != 2 || res.Summary["kisa-2026"].Controls == nil || res.Summary["essentials"].Controls == nil {
 		t.Fatalf("profiles %+v summary %+v", res.Profiles, res.Summary)
@@ -91,6 +92,7 @@ func TestScanSeveralProfiles(t *testing.T) {
 }
 
 func TestScanPackRefusals(t *testing.T) {
+	t.Parallel()
 	pack := copyExamplePack(t)
 	img := packImage(t, 0o644)
 	for name, tc := range map[string]struct {
@@ -113,6 +115,7 @@ func TestScanPackRefusals(t *testing.T) {
 }
 
 func TestVerifyPackStopsABrokenPack(t *testing.T) {
+	t.Parallel()
 	pack := copyExamplePack(t)
 	check := filepath.Join(pack, "rules", "x-acme", "motd-owned-by-root.yaml")
 	data, _ := os.ReadFile(check)
@@ -132,6 +135,7 @@ func TestVerifyPackStopsABrokenPack(t *testing.T) {
 }
 
 func TestPackControlWaiversNameTheDigest(t *testing.T) {
+	t.Parallel()
 	pack := copyExamplePack(t)
 	img := packImage(t, 0o666) // ACME-03 fails
 	dir := t.TempDir()
@@ -195,6 +199,7 @@ func TestSamePackTwiceIsOnePack(t *testing.T) {
 }
 
 func TestProfileOfAConfigFile(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	cfg := filepath.Join(dir, "vmsctl.yaml")
 	if err := os.WriteFile(cfg, []byte("profile: essentials\n"), 0o644); err != nil {
