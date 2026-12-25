@@ -55,7 +55,9 @@ func (r *pamReader) lockout(key, service string, rules []PAMRule) LockoutPolicy 
 	// without; of a module that vmsctl does not know; and of a stack that lets
 	// nobody in.
 	var bad, badFor, unsure, denied string
+	otherWay := r.otherWayIn()
 	for _, login := range r.logins(service, r.passwordAccounts(), otherAccounts) {
+		login.otherWay = otherWay
 		options := func(i int) []string {
 			rule := rules[i]
 			if o, ok := login.condition(rule); ok {
@@ -70,7 +72,7 @@ func (r *pamReader) lockout(key, service string, rules []PAMRule) LockoutPolicy 
 			return opaqueOptions(rule)
 		}
 		complete = r.eachCase(rules, options, func(c *pamCase) {
-			why, settings, lets := r.lockoutCase(rules, p.Module, service, byRule, c)
+			why, settings, lets := r.lockoutCase(rules, p.Module, login, byRule, c)
 			if settings != nil {
 				found = append(found, settings)
 			}
@@ -161,18 +163,49 @@ func (r *pamReader) passwordAccounts() []pamAccount {
 	return r.accounts
 }
 
+// otherWayIn returns which rules of an auth stack are for something else than
+// a password: a fingerprint, a Kerberos ticket or a smart card. No password
+// makes them succeed. A pam_sss that does not know the options for smart cards
+// (CentOS 7) checks the password on such a line too.
+func (r *pamReader) otherWayIn() func(PAMRule) bool {
+	knows := map[string]bool{}
+	return func(rule PAMRule) bool {
+		if rule.Module != "pam_sss.so" {
+			return rule.Module == "pam_fprintd.so" || rule.Module == "pam_sss_gss.so"
+		}
+		return slices.ContainsFunc([]string{"try_cert_auth", "require_cert_auth"}, func(option string) bool {
+			if !slices.Contains(rule.Args, option) {
+				return false
+			}
+			if _, asked := knows[option]; !asked {
+				found := false
+				if knows[option], found = r.moduleReads(rule.Module, option); !found {
+					r.unknownField("lockout", fmt.Sprintf("%s: module not found, so whether it knows %s is unknown", rule.Module, option))
+				}
+			}
+			return knows[option]
+		})
+	}
+}
+
 // lockoutCase evaluates an auth stack in one case. why says what is missing,
 // settings are those of the line that locks (nil when no line does), and lets
-// is true when an account that is not locked gets in with its password.
-func (r *pamReader) lockoutCase(rules []PAMRule, module, service string, lines map[int]lockoutLine, c *pamCase) (why string, settings map[string]facts.Setting, lets bool) {
+// is true when an account that is not locked gets in with its password, or when
+// all is well but that the stack refuses passwords on purpose. Where the user gets in by another way,
+// whatever the password, there is none to guess: why is "", and lets is false.
+// The case where that way fails says what a password does.
+func (r *pamReader) lockoutCase(rules []PAMRule, module string, login pamLogin, lines map[int]lockoutLine, c *pamCase) (why string, settings map[string]facts.Setting, lets bool) {
 	isLock := func(rule PAMRule) bool { return rule.Type == "auth" && rule.Module == module }
+	checksPassword := func(rule PAMRule) bool {
+		return slices.Contains(passwordModules, rule.Module) && !login.otherWay(rule)
+	}
 	// The situations: a wrong password, and the right password for a locked
 	// and an unlocked account. by is the line that finds the lock, -1 for all.
 	sim := func(rightPassword, locked bool, by int) (bool, map[int]bool) {
 		return evaluate(rules, "auth", func(i int) string {
 			rule := rules[i]
 			switch {
-			case slices.Contains(passwordModules, rule.Module):
+			case checksPassword(rule):
 				if rightPassword {
 					return "success"
 				}
@@ -188,8 +221,21 @@ func (r *pamReader) lockoutCase(rules []PAMRule, module, service string, lines m
 		})
 	}
 	wrongOK, wrongRan := sim(false, false, -1)
+	if wrongOK && slices.ContainsFunc(c.choices, func(ch pamChoice) bool {
+		rule := rules[ch.rule] // one with "ok" is asked for besides the password
+		return wrongRan[ch.rule] && ch.options[ch.at] == "success" && login.otherWay(rule) && pamAction(rule.Control, "success") != "ok"
+	}) {
+		return "", nil, false
+	}
+	lets, letsRan := sim(true, false, -1)
+	unlocked := len(c.choices)
 	_, lockedRan := sim(true, true, -1)
-	lets, _ = sim(true, false, -1)
+	// A pam_deny before the password check is there to refuse passwords, as
+	// with-smartcard-required of authselect writes it.
+	first := slices.IndexFunc(rules, func(rule PAMRule) bool {
+		return rule.Type == "auth" && (checksPassword(rule) || rule.Module == "pam_deny.so" && rule.Control == "required")
+	})
+	refused := !lets && first >= 0 && letsRan[first] && rules[first].Module == "pam_deny.so"
 
 	var counts, checks []lockoutLine
 	cleared := "" // an authsucc line that a wrong password reaches
@@ -216,21 +262,24 @@ func (r *pamReader) lockoutCase(rules []PAMRule, module, service string, lines m
 	}
 	switch {
 	case len(counts) == 0:
+		// Whatever else a locked account runs does not matter, nor is it a
+		// reason.
+		c.choices = c.choices[:unlocked]
 		return "no " + module + " line counts a failed login (pam_faillock needs authfail, reached when the password check fails)", settings, lets
 	case cleared != "":
 		return "a wrong password reaches the authsucc line at " + cleared + ", which clears the count of failures (the authfail line must end the stack, as [default=die] does)", settings, lets
 	case len(checks) == 0:
 		return "a locked account still logs in with the right password (pam_faillock needs preauth or authsucc, reached and able to fail the stack)", settings, lets
-	case !lets:
+	case !lets && !refused:
 		return "the stack denies every login", settings, lets
 	case wrongOK:
 		return "a wrong password lets a user in (a pam_deny line after the password check is missing)", settings, lets
 	}
 	// One line that locks is enough.
 	for i, check := range checks {
-		s, problem := lockingOptions(check, counts[0], service)
+		s, problem := lockingOptions(check, counts[0], login.service)
 		if problem == "" {
-			return "", s, lets
+			return "", s, true
 		}
 		if i == 0 {
 			why = problem
