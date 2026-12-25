@@ -452,7 +452,10 @@ and compared which program ran with the verdict.
 - sshd, snmpd, vsftpd, named, smbd and the other SSH servers are found there too, by the reader of issue #651. Their options are not known then, and the checks `ERROR`.
 - The inetd of BusyBox looks for a server without a path in `PATH`. That of inetutils takes quotes off the words, and the others leave them. openbsd-inetd
   reads an indented line as more of the one before. Which inetd reads the file is not known, so each of these counts, and a line with quotes is read in both ways.
-- Of several lines for `server`, `server_args`, `flags` or `disable` in an xinetd entry the first counts, and `+=` and `-=` do nothing. The names of the settings have no case.
+- Of several lines for `server`, `server_args`, `flags`, `disable` or `id` in an xinetd entry the first one that xinetd takes counts, and `+=` and `-=` do nothing. It passes over
+  a line of `server`, `disable` or `id` that has not exactly one value. The names of the settings have no case.
+- **In xinetd's files only a `#` at the start of a line begins a comment.** `disable = yes # closed` has three values, so xinetd passes over it and starts the
+  service (Debian 12 and CentOS 7), and the checks fail. The same holds for the lists `enabled` and `disabled`, where the words after the `#` are names of services.
 - `services.started[].service` has the name without the address to listen on (`127.0.0.1:telnet`) and the versions of an RPC service.
   `name`, which tells the findings of a check apart, is still the word in the file.
 - The work on all entries together is bounded; the programs of those that are left are not known.

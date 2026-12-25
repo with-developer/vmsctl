@@ -1,10 +1,13 @@
 package collect
 
 import (
+	"context"
+	"fmt"
 	"path"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/with-developer/vmsctl/internal/hostfs"
 )
@@ -215,6 +218,101 @@ func TestInetdWork(t *testing.T) {
 		of := r.daemonRuns["ssh"]
 		if !of.runs("sshd") && !of.unknown() || (r.inetdWork <= 0) != (len(r.unknownPrograms) > 0) {
 			t.Errorf("with %d: work left %d, unknown %v", left, r.inetdWork, r.unknownPrograms)
+		}
+	}
+}
+
+// xinetd passes over a line of disable, server or id that has not exactly one
+// value, and a # that does not begin the line begins no comment. Each was tried
+// with xinetd 2.3.15 of Debian 12 and CentOS 7.
+func TestXinetdComments(t *testing.T) {
+	const telnetd, rsync = "server = /usr/sbin/in.telnetd\n", "server = /usr/bin/rsync"
+	for name, tt := range map[string]struct {
+		defaults, settings string
+		want               string // the program, "off" when the service is off
+	}{
+		"a comment after disable":              {"", telnetd + "disable = yes # closed 2020", "/usr/sbin/in.telnetd"},
+		"only a # after disable":               {"", telnetd + "disable = yes #", "/usr/sbin/in.telnetd"},
+		"two values of disable":                {"", telnetd + "disable = yes no", "/usr/sbin/in.telnetd"},
+		"disable without a comment":            {"", telnetd + "disable = yes", "off"},
+		"a value that is not known":            {"", telnetd + "disable = yes#closed\ndisable = no", "/usr/sbin/in.telnetd"}, // off on Debian
+		"a comment before disable":             {"", telnetd + "\t# disable = no\ndisable = yes", "off"},
+		"disable = no after a line that fails": {"", telnetd + "disable = yes # closed 2020\ndisable = no", "/usr/sbin/in.telnetd"},
+		"disable = yes after such a line":      {"", telnetd + "disable = no # x\ndisable = yes", "off"},
+		"such a line after disable = yes":      {"", telnetd + "disable = yes\ndisable = no # x", "off"},
+		"a comment after the first server":     {"", rsync + " # old\n" + telnetd, "/usr/sbin/in.telnetd"},
+		"two values of the first server":       {"", rsync + " -a\n" + telnetd, "/usr/sbin/in.telnetd"},
+		"no value of the first server":         {"", "server =\n" + telnetd, "/usr/sbin/in.telnetd"},
+		"a comment after the second server":    {"", telnetd + rsync + " # new", "/usr/sbin/in.telnetd"},
+		"no server is left":                    {"", telnetd[:len(telnetd)-1] + " # x", ""},
+		"a brace in what is no comment":        {"", "server_args = -a # with {x}\n" + telnetd, "/usr/sbin/in.telnetd"},
+		"arguments after a #":                  {"", "server = /usr/bin/env\nserver_args = A=1 in.telnetd # x", "/usr/sbin/in.telnetd"},
+		"a name after a # is enabled":          {"enabled = foo # demo", telnetd, "/usr/sbin/in.telnetd"},
+		"a name after a # is disabled":         {"disabled = foo # demo", telnetd, "off"},
+		"id":                                   {"disabled = foo", telnetd + "id = foo", "off"},
+		"a comment after id":                   {"disabled = foo", telnetd + "id = foo # x", "/usr/sbin/in.telnetd"},
+		"a second id":                          {"disabled = foo", telnetd + "id = bar\nid = foo", "/usr/sbin/in.telnetd"},
+	} {
+		conf := "defaults # of all\n{\n" + tt.defaults + "\n}\nservice demo # x\n{\n" + tt.settings + "\n}\n"
+		want := "xinetd:demo:" + tt.want
+		if tt.want == "off" {
+			want = ""
+		}
+		m := inetdHost().AddFile(xinetdConf, "includedir /etc/xinetd.d # more\n", 0o644, 0, 0).AddFile("/etc/xinetd.d/demo", conf, 0o644, 0, 0)
+		if got := startedPartial(t, m); got != want {
+			t.Errorf("%s: %q, want %q", name, got, want)
+		}
+	}
+}
+
+// The values of a setting are put together in the order of the lines.
+func TestXinetdOperators(t *testing.T) {
+	for conf, want := range map[string]string{
+		"only_from = a b\nonly_from += c":                   "a b c",
+		"only_from += a\nonly_from += b":                    "a b",
+		"only_from = a b a c\nonly_from -= a c":             "b",
+		"only_from = a b\nonly_from -= a\nonly_from += a":   "b a",
+		"only_from -= a\nonly_from += a b":                  "a b",
+		"only_from = a b\nonly_from -= b\nonly_from = b c":  "b c",
+		"only_from = a\nonly_from += b c\nonly_from -= b d": "a c",
+	} {
+		s, _, _ := servicesFacts(t, hostfs.NewMemFS().AddFile(xinetdConf, "service demo\n{\n"+conf+"\n}\n", 0o644, 0, 0))
+		if got := s.Xinetd[0].Settings["only_from"]; got != want {
+			t.Errorf("%q: %q, want %q", conf, got, want)
+		}
+	}
+}
+
+// The time to read a file grows with its length, not with its square, and ends with the context.
+func TestXinetdLongLists(t *testing.T) {
+	const n = 60000
+	var remove, add, many strings.Builder
+	for i := range n {
+		fmt.Fprintf(&remove, "only_from -= b%d\n", i)
+		fmt.Fprintf(&add, "only_from += b%d\n", i)
+		fmt.Fprintf(&many, "z%d ", i)
+	}
+	for name, conf := range map[string]string{
+		"-= in many lines": "service demo\n{\nonly_from = " + strings.ReplaceAll(many.String(), "z", "a") + "\n" + remove.String() + "}\n",
+		"-= in one line":   "service demo\n{\nonly_from = " + strings.ReplaceAll(many.String(), "z", "a") + "\nonly_from -= " + many.String() + "\n}\n",
+		"+= in many lines": "service demo\n{\n" + add.String() + "}\n",
+		"many services":    "defaults\n{\ndisabled = " + many.String() + "\nenabled = " + many.String() + "\n}\n" + strings.Repeat("service demo\n{\n}\n", n),
+	} {
+		m := hostfs.NewMemFS().AddFile(xinetdConf, conf, 0o644, 0, 0)
+		start := time.Now()
+		r := newServiceReader(hostfs.NewTestHost(m, nil, false))
+		if x := r.xinetd(t.Context()); len(x) == 0 || len(r.skipped) > 0 {
+			t.Errorf("%s: %d services, skipped %v", name, len(x), r.skipped)
+		}
+		took := time.Since(start)
+		t.Logf("%s: %v", name, took)
+		if took > 10*time.Second { // some milliseconds; the square of n takes a minute
+			t.Errorf("%s: %v", name, took)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if r.xinetd(ctx); len(r.skipped) == 0 {
+			t.Errorf("%s: read to the end after the context ended", name)
 		}
 	}
 }
