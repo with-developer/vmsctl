@@ -456,6 +456,18 @@ and compared which program ran with the verdict.
   a line of `server`, `disable` or `id` that has not exactly one value. The names of the settings have no case.
 - **In xinetd's files only a `#` at the start of a line begins a comment.** `disable = yes # closed` has three values, so xinetd passes over it and starts the
   service (Debian 12 and CentOS 7), and the checks fail. The same holds for the lists `enabled` and `disabled`, where the words after the `#` are names of services.
+- **`enabled` in the defaults of xinetd wins over `disable = yes` in the service** (issue #670). The original xinetd 2.3.15, which Red Hat, Amazon Linux and a build
+  from source have, starts a service that `enabled` names, whatever its `disable` says. The fork that Debian 12 and 13, Ubuntu 22.04 to 26.04 and openSUSE Leap 15.6 have
+  keeps it off. We count it as on everywhere: which xinetd reads the file is not certain, also not from the distribution, and a wrong "off" is a false `PASS`. The cost is a
+  `FAIL` on Debian for a service that one file enables and the other one disables. That is rare: `enabled` is not in the stock file, whoever uses it to start a
+  service there has to set `disable = no` too, and nothing changes for a service that it does not name. A name in `disabled`, or not in an `enabled` list, is off for all of them.
+- **A section of xinetd is a header, a line with only `{`, the settings, and a line with only `}`** (from the source of both, which is the same here, and tried).
+  Braces elsewhere are text. After anything else (`defaults {`, a word that is no keyword, a setting without a space before its `=`) xinetd passes over all up to
+  the next line with only `}`: a service there does not run, and a `disabled` list there disables nothing. Of several `defaults` in one file only the first counts, and those of
+  several files are added up. A word on its own in a section makes xinetd write into the lines behind it, so what it reads then is not known, and the facts are partial.
+- **Only the inetd of BusyBox joins a line that ends in a backslash with the next one.** openbsd-inetd and inetutils-inetd read the next line as an entry, also
+  after a comment. Both readings count.
+- In the command line of an entry `$IFS` is a space (`sh -c exec${IFS}/opt/run`), and a program in a folder that is not known (`sh -c $DIR/run`) is not known.
 - `services.started[].service` has the name without the address to listen on (`127.0.0.1:telnet`) and the versions of an RPC service.
   `name`, which tells the findings of a check apart, is still the word in the file.
 - The work on all entries together is bounded; the programs of those that are left are not known.

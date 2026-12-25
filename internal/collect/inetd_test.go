@@ -17,6 +17,7 @@ func inetdHost() *hostfs.MemFS {
 	m := hostfs.NewMemFS().
 		AddFile("/bin/sh", "", 0o755, 0, 0).
 		AddFile("/usr/local/bin/run.sh", "#!/bin/sh\nexec in.telnetd -x\n", 0o755, 0, 0).
+		AddFile("/usr/local/bin/dir.sh", "#!/bin/sh\nexec \"$DIR/run\"\n", 0o755, 0, 0).
 		AddFile("/usr/local/bin/other.sh", "#!/bin/sh\nexec \"$PLUGIN\"\n", 0o755, 0, 0).
 		AddSymlink("/usr/local/bin/bb", "/bin/busybox").
 		AddSymlink("/usr/local/bin/wrap", "../../sbin/tcpd").
@@ -86,6 +87,11 @@ func TestInetdPrograms(t *testing.T) {
 		"BusyBox with its own name":   {"/bin/busybox busybox telnetd -i", "/usr/bin/telnetd"},
 		"a script of something else":  {"/usr/local/bin/other.sh other.sh", "/usr/local/bin/other.sh"},
 		"a program that is not known": {"/bin/sh sh -c '$SERVER'", "/bin/sh?"},
+		"IFS for a space":             {"/bin/sh sh -c exec${IFS}/usr/local/bin/run.sh", telnetd},
+		"IFS twice":                   {"/bin/sh sh -c exec$IFS/usr/bin/env${IFS}in.telnetd", telnetd},
+		"IFS and a value":             {"/bin/sh sh -c A=/usr/local/bin/run.sh;exec$IFS$A", telnetd},
+		"a folder that is not known":  {"/bin/sh sh -c $DIR/opt/run", "/bin/sh?"},
+		"the same in a script":        {"/usr/local/bin/dir.sh dir.sh", "/usr/local/bin/dir.sh"},
 		"another program":             {"/usr/bin/rsync rsyncd --daemon", "/usr/bin/rsync"},
 		"no arguments":                {"/usr/bin/rsync", "/usr/bin/rsync"},
 		"a service of inetd itself":   {"internal", "internal"},
@@ -122,6 +128,36 @@ func TestXinetdPrograms(t *testing.T) {
 		m := inetdHost().AddFile(xinetdConf, "service demo\n{\n"+tt.settings+"\n}\n", 0o644, 0, 0)
 		if got, want := startedPartial(t, m), "xinetd:demo:"+tt.want; got != want {
 			t.Errorf("%s: %q, want %q", name, got, want)
+		}
+	}
+}
+
+// Only the inetd of BusyBox joins a line that ends in a backslash with the next one. For openbsd-inetd and inetutils-inetd
+// the next line is an entry of its own.
+func TestInetdBackslash(t *testing.T) {
+	const (
+		telnet = "telnet stream tcp nowait root /usr/sbin/tcpd in.telnetd"
+		finger = "finger stream tcp nowait root /usr/sbin/in.fingerd in.fingerd"
+		both   = "inetd:finger:/usr/sbin/in.fingerd inetd:telnet:/usr/sbin/in.telnetd"
+		only   = "inetd:telnet:/usr/sbin/in.telnetd"
+	)
+	for name, tt := range map[string]struct{ conf, want string }{
+		"behind an entry":            {finger + " \\\n" + telnet, both},
+		"without a space":            {finger + "\\\n" + telnet, both},
+		"with a carriage return":     {finger + " \\\r\n" + telnet + "\r\n", both},
+		"behind a comment":           {"# old \\\n" + telnet, only},
+		"behind a comment, indented": {"# old \\\n  " + telnet, only},
+		"behind an old entry":        {"#" + finger + " \\\n" + telnet, only},
+		"behind an entry's comment":  {finger + " # x \\\n" + telnet, both},
+		"two times":                  {"# old \\\n" + finger + " \\\n" + telnet, both},
+		"before a comment":           {finger + " \\\n#" + telnet, "inetd:finger:/usr/sbin/in.fingerd"},
+		"before more of the entry":   {"telnet stream tcp nowait root \\\n/usr/sbin/tcpd in.telnetd -a -b -c -d", only},
+		"before the name for tcpd":   {"telnet stream tcp nowait root /usr/sbin/tcpd \\\n in.telnetd", only},
+		"and the name on a third":    {"# old \\\ntelnet stream tcp nowait root /usr/sbin/tcpd\n in.telnetd", only},
+		"at the end":                 {telnet + " \\", only},
+	} {
+		if got := startedPartial(t, inetdHost().AddFile(inetdConf, tt.conf, 0o644, 0, 0)); got != tt.want {
+			t.Errorf("%s: %q, want %q", name, got, tt.want)
 		}
 	}
 }
@@ -261,6 +297,94 @@ func TestXinetdComments(t *testing.T) {
 		m := inetdHost().AddFile(xinetdConf, "includedir /etc/xinetd.d # more\n", 0o644, 0, 0).AddFile("/etc/xinetd.d/demo", conf, 0o644, 0, 0)
 		if got := startedPartial(t, m); got != want {
 			t.Errorf("%s: %q, want %q", name, got, want)
+		}
+	}
+}
+
+// What xinetd reads as a section, and what it passes over: up to the next line with only "}". Each was tried with xinetd
+// 2.3.15 of CentOS 7 and Amazon Linux 2, and with that of Debian 12 and 13, Ubuntu 22.04 and openSUSE Leap 15.6.
+func TestXinetdSections(t *testing.T) {
+	const (
+		on       = "xinetd:demo:/usr/sbin/in.telnetd"
+		demo     = "service demo\n{\n server = /usr/sbin/in.telnetd\n}\n"
+		disabled = "defaults\n{\n disabled = demo\n}\n"
+	)
+	in := func(line string) string { return strings.Replace(demo, "{\n", "{\n "+line+"\n", 1) }
+	for name, tt := range map[string]struct{ conf, want string }{
+		"braces in the arguments":              {in("server_args = -f {x}"), on},
+		"braces in a variable":                 {in("env = A={x}"), on},
+		"a brace on its own in the arguments":  {in("server_args = -a }"), on},
+		"off after braces in the arguments":    {in("server_args = {x}\n disable = yes"), ""},
+		"a comment before the brace":           {strings.Replace(demo, "\n{", "\n# x\n\n\t{ ", 1), on},
+		"more words behind the name":           {strings.Replace(demo, "demo", "demo {x}", 1), on},
+		"capitals":                             {strings.Replace(demo, "service", "SERVICE", 1), on},
+		"includedir in capitals":               {"IncludeDir /etc/xinetd.d\n", on},
+		"include in capitals":                  {"INCLUDE /etc/xinetd.d/demo\n", on},
+		"includedir with a slash":              {"includedir /etc/xinetd.d/\n", on},
+		"includedir with more slashes":         {"includedir /etc//./xinetd.d//\n", on},
+		"disabled":                             {disabled + demo, ""},
+		"disabled below":                       {demo + disabled, ""},
+		"disabled in capitals":                 {strings.ToUpper(disabled) + demo, ""},
+		"a -= that adds":                       {strings.Replace(disabled, "=", "-=", 1) + demo, ""},
+		"a second defaults":                    {"defaults\n{\n}\n" + disabled + demo, on},
+		"a second defaults in capitals":        {"DEFAULTS\n{\n}\n" + disabled + demo, on},
+		"defaults of another file":             {"defaults\n{\n}\ninclude /etc/off\n" + demo, ""},
+		"defaults without an end":              {demo + "defaults\n{\n disabled = demo\n", ""},
+		"defaults with the brace behind":       {strings.Replace(disabled, "\n{", " {", 1) + demo, on},
+		"defaults with more behind the brace":  {strings.Replace(disabled, "{", "{ # x", 1) + demo, on},
+		"defaults after a line of nothing":     {"nothing\n" + disabled + demo, on},
+		"defaults after a brace":               {"}\n" + disabled + demo, on},
+		"defaults after a service on one line": {"service foo { }\n" + disabled + demo, on},
+		"defaults after a mark of UTF-8":       {"\ufeff# x\n" + disabled + demo, on},
+		"defaults after a line that fails":     {"service foo\n{\n a b\n}\n" + disabled + demo, ""},
+		"disabled after a line that fails":     {"defaults\n{\n a b\n disabled = demo\n}\nservice foo\n{\n disable = yes\n}\n" + demo, on},
+		"disabled=demo":                        {"defaults\n{\n disabled=demo\n}\nservice foo\n{\n disable = yes\n}\n" + demo, on},
+		"a service without an end":             {strings.TrimSuffix(demo, "}\n"), ""},
+		"a service with a line that fails":     {in("a b"), ""},
+		"a service with the brace behind":      {strings.Replace(demo, "\n{", " {", 1), ""},
+		"a service in one line":                {"service demo { server = /usr/sbin/in.telnetd }\n", ""},
+		"a service in another one":             {"service foo\n{\n disable = yes\n" + demo, ""},
+		"an include in a service":              {"service foo\n{\n include /etc/xinetd.d/demo\n}\n", ""},
+	} {
+		m := inetdHost().AddFile(xinetdConf, tt.conf, 0o644, 0, 0).AddFile("/etc/xinetd.d/demo", demo, 0o644, 0, 0).AddFile("/etc/off", disabled, 0o644, 0, 0)
+		if got := startedPartial(t, m); got != tt.want {
+			t.Errorf("%s: %q, want %q", name, got, tt.want)
+		}
+	}
+
+	// xinetd writes behind the end of such a line, into the next ones.
+	m := inetdHost().AddFile(xinetdConf, "service foo\n{\n word\n}\n"+demo, 0o644, 0, 0)
+	if _, complete, skipped := servicesFacts(t, m); complete || !strings.Contains(fmt.Sprint(skipped), xinetdConf+":3: a word on its own") {
+		t.Errorf("a word on its own: complete %v, skipped %v", complete, skipped)
+	}
+}
+
+// A service that "enabled" names is on for some xinetds with "disable = yes" too, and for all of them a list that does not
+// name it turns it off. Tried as above.
+func TestXinetdEnabled(t *testing.T) {
+	const on = "xinetd:demo:/usr/sbin/in.telnetd"
+	for name, tt := range map[string]struct{ defaults, settings, want string }{
+		"enabled":                        {"enabled = demo", "", on},
+		"enabled and disable":            {"enabled = demo", "disable = yes", on}, // off on Debian, Ubuntu and SUSE
+		"one of several":                 {"enabled = foo demo", "disable = yes", on},
+		"added":                          {"enabled = foo\nenabled += demo", "disable = yes", on},
+		"taken away, which adds":         {"enabled = foo\nenabled -= demo", "disable = yes", on},
+		"in capitals":                    {"enabled = DEMO", "", on},
+		"in capitals, and disable":       {"ENABLED = DEMO", "disable = yes", on},
+		"by its id":                      {"enabled = foo", "id = Foo\ndisable = yes", on},
+		"by its name, with an id":        {"enabled = demo", "id = foo", ""},
+		"disabled too":                   {"enabled = demo\ndisabled = demo", "disable = yes", ""},
+		"another one":                    {"enabled = foo", "", ""},
+		"another one, and disable = no":  {"enabled = foo", "disable = no", ""},
+		"another one, and disable = yes": {"enabled = foo", "disable = yes", ""},
+		"none":                           {"enabled =", "", ""},
+		"no list":                        {"", "disable = yes", ""},
+	} {
+		conf := "defaults\n{\n" + tt.defaults + "\n}\nincludedir /etc/xinetd.d\n"
+		m := inetdHost().AddFile(xinetdConf, conf, 0o644, 0, 0).
+			AddFile("/etc/xinetd.d/demo", "service demo\n{\nserver = /usr/sbin/in.telnetd\n"+tt.settings+"\n}\n", 0o644, 0, 0)
+		if got := startedPartial(t, m); got != tt.want {
+			t.Errorf("%s: %q, want %q", name, got, tt.want)
 		}
 	}
 }
