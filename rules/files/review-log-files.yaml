@@ -1,11 +1,12 @@
 id: files.review-log-files
-version: 1
+version: 2
 title: Review who owns the log files
 title_ko: 로그 파일 소유자 검토
 severity: medium
-description: Lists the files and directories under /var/log that root does not own.
+description: >-
+  Lists the files and directories under /var/log, or where it leads when it is a symbolic link, that root does not own.
 description_ko: >-
-  /var/log 아래에서 root가 소유하지 않은 파일과 디렉터리를 나열합니다.
+  /var/log 아래에서 root가 소유하지 않은 파일과 디렉터리를 나열합니다. /var/log가 심볼릭 링크이면 링크가 가리키는 디렉터리를 확인합니다.
 rationale: A log owned by a login account can be rewritten by whoever uses it; one owned by the logging service is expected.
 rationale_ko: >-
   로그인 계정이 소유한 로그는 그 계정을 쓰는 사람이 고쳐 쓸 수 있습니다. 로그를 쓰는 서비스가 소유하는 것은 정상입니다.

@@ -1,13 +1,17 @@
 id: files.world-writable
-version: 1
+version: 2
 title: No world-writable files, and no world-writable directories without the sticky bit
 title_ko: 모든 사용자가 쓸 수 있는 파일과 스티키 비트 없는 디렉터리가 없음
 severity: high
 description: >-
   Lists regular files that every user can write, and directories every user can write that lack
   the sticky bit (so anyone can delete or replace others' files there), on local filesystems.
+  The storage of container engines is not walked where only root can enter it. In that of a user (rootless Podman or
+  Docker), the user's own files are left out where no one else can reach them.
 description_ko: >-
   로컬 파일 시스템에서 모든 사용자가 쓸 수 있는 일반 파일과, 스티키 비트가 없는 쓰기 가능 디렉터리(누구나 다른 사람의 파일을 지우거나 바꿀 수 있습니다)를 나열합니다.
+  컨테이너 엔진의 저장소는 root만 들어갈 수 있으면 확인하지 않습니다. 사용자의 저장소(rootless Podman, Docker)에서는 다른 사용자가 접근할 수 없는 그
+  사용자의 파일을 제외합니다.
 rationale: >-
   Anyone can change a world-writable file; if a privileged program or user reads or runs it,
   that becomes a way to gain their rights.

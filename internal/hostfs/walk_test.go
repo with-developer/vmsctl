@@ -392,6 +392,22 @@ func TestWalkBindMountOnce(t *testing.T) {
 	}
 }
 
+// A directory that fn did not see all of is visited again where it does, and only there.
+func TestWalkBindMountShows(t *testing.T) {
+	fsys := inodeFS{FS: NewMemFS().AddFile("/a/f", "", 0o644, 0, 0).AddFile("/b/f", "", 0o644, 0, 0).AddFile("/c/f", "", 0o644, 0, 0).AddFile("/d/f", "", 0o644, 0, 0).
+		AddFile("/e/f", "", 0o644, 0, 0).AddFile("/f/f", "", 0o644, 0, 0),
+		ino: map[string]uint64{"/a": 7, "/b": 7, "/c": 7, "/d": 7, "/e": 7, "/f": 7}}
+	var seen []string
+	opts := WalkOptions{Shows: func(fi FileInfo) uint8 { return map[string]uint8{"/": 1, "/c": 1, "/d": 1, "/e": 2, "/f": 3}[fi.Path] }}
+	res, err := Walk(context.Background(), fsys, "/", opts, func(fi FileInfo) error { seen = append(seen, fi.Path); return nil })
+	if err != nil || !res.Complete {
+		t.Fatalf("res %+v, err %v", res, err)
+	}
+	if got := strings.Join(seen, " "); got != "/ /a /a/f /b /c /c/f /d /e /e/f /f" {
+		t.Errorf("visited %s", got)
+	}
+}
+
 // A directory is listed up to the limit, on every kind of host.
 func TestReadDirN(t *testing.T) {
 	mem := NewMemFS()
