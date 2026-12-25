@@ -93,11 +93,13 @@ var (
 // bindStmt is a statement of named.conf: its words, and the statements of its
 // block when it has one.
 type bindStmt struct {
-	words []string
-	block []bindStmt
-	hasB  bool
-	file  string
-	line  int
+	words  []string
+	quoted []bool // which of the words are strings
+	block  []bindStmt
+	hasB   bool
+	open   bool // no ; ends it
+	file   string
+	line   int
 }
 
 func (s bindStmt) where() string { return fmt.Sprintf("%s:%d", s.file, s.line) }
@@ -640,6 +642,7 @@ func bindParse(toks []bindTok, depth int) ([]bindStmt, []bindTok, error) {
 				break
 			}
 			if !t.str && t.text == "}" {
+				s.open = true
 				break // the statement ends at the block's end without a ;
 			}
 			if !t.str && t.text == "{" {
@@ -651,12 +654,12 @@ func bindParse(toks []bindTok, depth int) ([]bindStmt, []bindTok, error) {
 					return nil, nil, fmt.Errorf("%s: block is not closed", t.where())
 				}
 				s.block, s.hasB, toks = block, true, rest[1:]
-				if len(toks) > 0 && !toks[0].str && toks[0].text == ";" {
+				if s.open = len(toks) == 0 || toks[0].str || toks[0].text != ";"; !s.open {
 					toks = toks[1:]
 				}
 				break
 			}
-			s.words = append(s.words, t.text)
+			s.words, s.quoted = append(s.words, t.text), append(s.quoted, t.str)
 			toks = toks[1:]
 		}
 		if len(s.words) > 0 || s.hasB {
@@ -704,64 +707,91 @@ func (a *bindACLs) match(list []bindStmt, depth int) (m bindMatch) {
 	}
 	var out bindRange // whom it turned away
 	for _, e := range list {
-		words, negated := e.words, false
-		if len(words) > 0 && strings.HasPrefix(words[0], "!") {
-			negated = true
-			if words = slices.Clone(words); words[0] == "!" {
-				words = words[1:]
-			} else {
-				words[0] = words[0][1:]
-			}
+		negated := len(e.words) > 0 && e.words[0] == "!" && !e.quoted[0]
+		if negated {
+			e.words, e.quoted = e.words[1:], e.quoted[1:]
 		}
 		var sub bindMatch
-		switch {
-		case e.hasB:
-			sub = a.match(e.block, depth+1)
-		case len(words) == 0:
-			continue
-		case strings.EqualFold(words[0], "any"):
+		switch single := len(e.words) == 1 && !e.hasB && !e.open; {
+		case single && strings.EqualFold(e.words[0], "any"):
 			sub.in = bindEverybody
-		case strings.EqualFold(words[0], "none"): // the same as !any, and !none as any
+		case single && strings.EqualFold(e.words[0], "none"): // the same as !any, and !none as any
 			sub.in, negated = bindEverybody, !negated
 		default:
-			sub = a.element(words[0], e, depth)
+			sub = a.element(e, depth)
 		}
-		if negated {
+		switch {
+		case m.in|out == bindEverybody: // nobody is left for this element, which named reads all the same
+		case negated:
 			out |= sub.in &^ m.in
-		} else {
+		default:
 			m.in |= sub.in &^ out
 			m.some = m.some || sub.some
-		}
-		if m.in|out == bindEverybody {
-			break // nobody is left for the next element
 		}
 	}
 	return m
 }
 
-// element is what an element that is one word matches: an acl, an address, a key or another keyword.
-func (a *bindACLs) element(word string, e bindStmt, depth int) bindMatch {
-	name := strings.ToLower(word)
+// bindLower returns s in lower case as BIND compares names: only A to Z have a case, and what is no UTF-8 stays as it is.
+func bindLower(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if 'A' <= c && c <= 'Z' {
+			b[i] = c + 'a' - 'A'
+		}
+	}
+	return string(b)
+}
+
+// bindSlash is a slash with what words that are joined by blanks have around it: to BIND it is a word of its own.
+var bindSlash = regexp.MustCompile(" ?/ ?")
+
+// element is what an element without its "!" matches: a list, an acl, an address, a key or another keyword. A string is the name of an acl,
+// also when it has the text of something else, except for the names that are built in.
+func (a *bindACLs) element(e bindStmt, depth int) bindMatch {
+	name, plain, slash := bindLower(strings.Join(e.words, " ")), true, false
+	for i, w := range e.words {
+		plain = plain && !e.quoted[i]
+		slash = slash || !e.quoted[i] && strings.Contains(w, "/")
+	}
+	if plain {
+		name = bindSlash.ReplaceAllString(name, "/")
+	}
+	const other = "an element of an address match list that is not known"
 	switch {
-	case slices.Contains([]string{"key", "localhost", "localnets", "geoip"}, name):
-		return bindMatch{some: true}
-	case bindAddress(name):
+	case e.open || e.hasB != (len(e.words) == 0):
+		return a.unknown(e, other)
+	case e.hasB:
+		return a.match(e.block, depth+1)
+	case plain && bindAddress(name):
 		return bindMatch{in: bindRangeOf(name), some: true}
+	case slash: // of a network that is none
+		return a.unknown(e, other)
+	case len(e.words) > 1 && !e.quoted[0] && (e.is("key") && len(e.words) == 2 || e.is("geoip")):
+		return bindMatch{some: true}
+	case len(e.words) > 1 || plain && name == "key":
+		return a.unknown(e, other)
+	case name == "localhost" || name == "localnets":
+		return bindMatch{some: true}
 	}
 	m, seen := a.matches[name]
 	list, ok := a.lists[name]
 	switch {
 	case seen:
 	case !ok:
-		// BIND does not start with this. The name is not said: what is in the wrong place may be a secret.
-		m = bindMatch{some: true}
-		a.problems = addProblem(a.problems, errors.New(e.where()+": an acl that is not defined"))
+		m = a.unknown(e, "an acl that is not defined")
 	default:
 		a.matches[name] = bindMatch{some: true} // of an acl in itself
 		m = a.match(list, depth+1)
 	}
 	a.matches[name] = m
 	return m
+}
+
+// unknown is for an element that vmsctl does not know, most often one that BIND does not start with. Its text is not said: what is in the wrong place may be a secret.
+func (a *bindACLs) unknown(e bindStmt, problem string) bindMatch {
+	a.problems = addProblem(a.problems, errors.New(e.where()+": "+problem))
+	return bindMatch{some: true}
 }
 
 // bindDefaults are the lists that zones take from their view, or else from the options; "" for one that is not set.
@@ -792,7 +822,7 @@ func interpretBind(stmts []bindStmt) (zones []BindZone, problems []string) {
 	findACLs = func(ss []bindStmt) {
 		for _, s := range ss {
 			if s.is("acl") && len(s.words) == 2 && s.hasB {
-				acls.lists[strings.ToLower(s.words[1])] = s.block
+				acls.lists[bindLower(s.words[1])] = s.block
 			}
 			if s.hasB {
 				findACLs(s.block)
@@ -860,14 +890,16 @@ func (a *bindACLs) zone(s bindStmt, defaults bindDefaults) (z BindZone, ok bool)
 	return z, true
 }
 
-var bindShortAddress = regexp.MustCompile(`^[0-9]{1,3}(\.[0-9]{1,3}){0,3}(/[0-9]{1,2})?$`)
-
-// bindAddress reports whether w is an IP address or a network; BIND takes 10/8 for 10.0.0.0/8.
+// bindAddress reports whether w is an IP address or a network; BIND takes 10/8 for 10.0.0.0/8. What only looks like one (256, 010) is a name.
 func bindAddress(w string) bool {
-	if net.ParseIP(w) != nil || bindShortAddress.MatchString(w) {
-		return true
+	address, size, network := strings.Cut(w, "/")
+	if !strings.Contains(address, ":") {
+		address += strings.Repeat(".0", max(0, 3-strings.Count(address, ".")))
 	}
-	_, _, err := net.ParseCIDR(w)
+	if !network {
+		return net.ParseIP(address) != nil
+	}
+	_, _, err := net.ParseCIDR(address + "/" + size) // BIND before 9.16 takes 10.0.0.1/8 too
 	return err == nil
 }
 
