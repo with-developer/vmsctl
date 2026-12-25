@@ -158,30 +158,33 @@ func TestAuditGoesOnAfterErrors(t *testing.T) {
 
 // The kernel compares files, not the names that rules have for them. Seen with /bin/su and /usr/bin/su of a merged /usr.
 func TestAuditNeverRuleForAnotherName(t *testing.T) {
+	// A never rule before the rule leaves it unknown when the never rule names a file or a directory that is followed, as one event
+	// can name two files; a never rule for a link at the end does not reach it. A never rule after the rule does not matter.
 	for _, tc := range []struct {
 		never, always string
-		spared        bool
+		before        bool // audited when the never rule comes first
 	}{
-		{"path=/bin/su", "/usr/bin/su", true},
-		{"path=/usr/bin/su", "/bin/su", true},
-		{"path=/usr/../bin/su", "/usr/bin/su", true},
-		{"dir=/usr/bin", "/bin/su", true},
-		{"dir=/usr", "/bin/su", true},
-		{"dir=/bin/", "/usr/bin/su", true}, // the link is followed
-		{"dir=/bin", "/usr/bin/su", false}, // the link itself, with nothing below it
-		{"path=/bin", "/usr/bin/su", false},
-		{"path=/usr/sbin/modprobe", "/sbin/modprobe", true},
-		{"path=/sbin/modprobe", "/bin/kmod", false}, // a link at the end is not followed
+		{"path=/bin/su", "/usr/bin/su", false},
+		{"path=/usr/bin/su", "/bin/su", false},
+		{"path=/usr/../bin/su", "/usr/bin/su", false},
+		{"dir=/usr/bin", "/bin/su", false},
+		{"dir=/usr", "/bin/su", false},
+		{"dir=/bin/", "/usr/bin/su", false}, // the link is followed
+		{"dir=/bin", "/usr/bin/su", true},   // the link itself, with nothing below it
+		{"path=/bin", "/usr/bin/su", true},
+		{"path=/usr/sbin/modprobe", "/sbin/modprobe", false},
+		{"path=/sbin/modprobe", "/bin/kmod", true}, // a link at the end is not followed
 		{"path=/bin/kmod", "/sbin/modprobe", false},
 		{"path=/bin/other", "/usr/bin/su", false},
 	} {
-		for _, rules := range []string{
+		for i, rules := range []string{
 			"-a never,exit -F " + tc.never + "\n-w " + tc.always + " -p x\n",
 			"-w " + tc.always + " -p x\n-a never,exit -F " + tc.never + "\n",
 		} {
 			m := rulesFS(map[string]string{"/etc/audit/rules.d/a.rules": rules, "/usr/bin/su": "", "/usr/bin/kmod": ""}).AddSymlink("/usr/sbin/modprobe", "../bin/kmod")
 			a, complete, skipped := auditOf(t, m)
-			if _, audited := a.Paths[tc.always]; !complete || audited == tc.spared {
+			want := i == 1 || tc.before
+			if _, audited := a.Paths[tc.always]; !complete || audited != want {
 				t.Errorf("%q: complete %v %v, %+v", rules, complete, skipped, a.Paths)
 			}
 		}
@@ -189,7 +192,7 @@ func TestAuditNeverRuleForAnotherName(t *testing.T) {
 	// A rule for a directory by a link to it audits the link only, and one with a never rule for something in it does not audit all.
 	for rule, audited := range map[string]bool{
 		"-w /srv/link -p wa": false, "-w /srv/link/ -p wa": false, "-a always,exit -F dir=/srv/link -F perm=wa": false, "-a always,exit -F dir=/srv/link/ -F perm=wa": true, "-w /srv/real -p wa": true,
-		"-w /srv/real -p wa\n-a never,exit -F path=/srv/real/x": false, "-w /srv -p wa\n-a never,exit -F dir=/srv/link/": false, "-w /srv/real -p wa\n-a never,exit -F path=/srv/x": true,
+		"-w /srv/real -p wa\n-a never,exit -F path=/srv/real/x": true, "-w /srv -p wa\n-a never,exit -F dir=/srv/link/": true, "-w /srv/real -p wa\n-a never,exit -F path=/srv/x": true,
 	} {
 		m := rulesFS(map[string]string{"/etc/audit/rules.d/a.rules": rule + "\n"}).AddDir("/srv/real", 0o755, 0, 0).AddSymlink("/srv/link", "real")
 		if a, complete, skipped := auditOf(t, m); !complete || (len(a.Paths) == 1) != audited {
@@ -201,6 +204,9 @@ func TestAuditNeverRuleForAnotherName(t *testing.T) {
 	st.reset()
 	for i, name := range []string{"/srv/other", "/usr/bin/su"} {
 		r, bad := parseAuditRule([]string{"-a", []string{"never,exit", "always,exit"}[i], "-F", "path=" + name, "-F", "perm=x"}, "f:1")
+		if i == 0 {
+			st.spare(r, r.events(), auditPlace{path: name, found: true, inode: [2]uint64{1, 7}})
+		}
 		if why := st.add(r, auditPlace{path: name, found: true, inode: [2]uint64{1, 7}}); bad != "" || why != "" {
 			t.Fatal(bad, why)
 		}

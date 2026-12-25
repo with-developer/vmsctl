@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"path"
 	"reflect"
 	"slices"
 	"strconv"
@@ -26,8 +25,10 @@ import (
 // do not count, unless there is a -i or -c before it: a rule for a path in a directory that does not exist, and one that is there
 // already. A rule counts only when it audits every event for its path: a rule narrowed by another
 // filter (a user, an exit code, success) is left out, one for 64-bit programs (arch=b64) needs one for 32-bit programs (arch=b32)
-// beside it, and a "never" rule for a path removes the path, by any name of the file, and the directories with a rule that it is in. A
-// "never" rule or an exclude rule that names no path leaves the paths unknown whose events it may keep out of the log. A
+// beside it. A "never" rule keeps out only the rules after it (the kernel takes the first rule that matches an event), so a rule before
+// it counts. A rule after a "never" rule for the same path is left out. A rule after a "never" rule for a file (path=) or for a
+// directory, or one that names no path, leaves its path unknown when the events that the never rule may keep out of the log include the
+// events of the rule: one event can name two files, so the file of any name may be spared. A
 // rule for a directory by a symbolic link audits the link only, so it does not count. A line that cannot be read makes the facts
 // incomplete, also one with a system call, a user or another value that auditctl may not know and stop at, and so do a limit on the
 // events of a second (-r), above which they are lost, a unit or an init script that loads the rules in a way that is not known, and an
@@ -77,7 +78,7 @@ const (
 type auditCollector struct{}
 
 func (auditCollector) Name() string          { return "audit" }
-func (auditCollector) Version() int          { return 5 }
+func (auditCollector) Version() int          { return 6 }
 func (auditCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (auditCollector) Type() reflect.Type    { return reflect.TypeFor[Audit]() }
 
@@ -86,11 +87,10 @@ type auditState struct {
 	paths, userPaths map[string]auditCover
 	rules            int // also those that a -D deletes
 	seen             auditSeen
-	// never are the places that a never rule names, wherever it is: after the rules for the place it would make no difference, but a
-	// host with both is not passed. A directory (true) stands for all below it.
-	never       map[string]bool
-	neverInodes map[[2]uint64]bool
-	neverIn     map[string]bool // the directories above those places
+	// gone are the kinds of events that the never rules for a file (path=) read so far keep out of the log, by the path they name, and
+	// goneInodes by the file they name: a rule for that file after them audits none of those events.
+	gone       map[string]auditEvents
+	goneInodes map[[2]uint64]auditEvents
 	// spares are the rules without a path that may keep events of the rules after them out, and sparesAll those that may do so for all rules.
 	spares, sparesAll auditSparing
 	// off is where the last -e is, when that is -e 0, and noTasks where -a task,never is.
@@ -112,8 +112,6 @@ type auditCover struct {
 	why          string
 	events       auditEvents // of all rules for the path
 	source       string
-	place        auditPlace
-	dir          bool // a rule covers all in the directory
 }
 
 // perms returns the permissions that are audited of 64-bit and of 32-bit programs alike, or why they are not known.
@@ -238,9 +236,6 @@ func (st *auditState) result(a *Audit, mustLoad bool) (unknown, why []string) {
 	}
 	covered := func(field string, from map[string]auditCover, to map[string]AuditPath) {
 		for p, c := range from {
-			if st.spared(c.place) || c.dir && st.neverIn[c.place.path] {
-				continue
-			}
 			if perms, reason := st.perms(c); reason != "" {
 				unknown, why = append(unknown, field+"."+p), append(why, reason)
 			} else if perms != "" {
@@ -253,20 +248,6 @@ func (st *auditState) result(a *Audit, mustLoad bool) (unknown, why []string) {
 	slices.Sort(unknown)
 	slices.Sort(why)
 	return unknown, slices.Compact(why)
-}
-
-// spared reports whether a never rule keeps the events of a place out, for a file of a directory see neverIn.
-func (st *auditState) spared(p auditPlace) bool {
-	if _, ok := st.never[p.path]; ok || p.inode != [2]uint64{} && st.neverInodes[p.inode] {
-		return true
-	}
-	for dir := p.path; dir != "/" && dir != "."; {
-		dir = path.Dir(dir)
-		if st.never[dir] {
-			return true
-		}
-	}
-	return false
 }
 
 // auditOption reports whether a line sets how the audit system runs and adds no rule, in a form that auditctl takes.
@@ -423,10 +404,12 @@ func (t *auditTree) readRules(ctx context.Context, lines []auditLine) *auditStat
 			skip(l, "an exclude rule for more than a kind of message is not judged: auditctl stops at it with an older kernel")
 			continue
 		}
-		if r.list == "exclude" || r.list == "exit" && r.action == "never" && (r.path == "" || r.dir && !place.link) {
-			if st.spare(r, t.hides(r, passes)); r.path == "" {
+		if r.list == "exclude" || r.list == "exit" && r.action == "never" && (r.path == "" || !place.link || r.first) {
+			if st.spare(r, t.hides(r, passes), place); r.path == "" {
 				continue
 			}
+		} else if r.list == "exit" && r.action == "never" {
+			st.goneBy(r, t.hides(r, passes), place) // a never rule for a link at the end keeps out the rules for the same file only
 		}
 		if why := st.add(r, place); why != "" {
 			skip(l, why)
@@ -437,9 +420,10 @@ func (t *auditTree) readRules(ctx context.Context, lines []auditLine) *auditStat
 
 // reset forgets the rules, as -D does.
 func (st *auditState) reset() {
-	st.paths, st.userPaths, st.never, st.noTasks = map[string]auditCover{}, map[string]auditCover{}, map[string]bool{}, ""
-	st.neverIn, st.spares, st.sparesAll = map[string]bool{}, nil, nil
-	st.neverInodes, st.seen = map[[2]uint64]bool{}, auditSeen{same: map[auditSum]string{}, like: map[auditSum]auditForms{}}
+	st.paths, st.userPaths, st.noTasks = map[string]auditCover{}, map[string]auditCover{}, ""
+	st.gone, st.goneInodes = map[string]auditEvents{}, map[[2]uint64]auditEvents{}
+	st.spares, st.sparesAll = nil, nil
+	st.seen = auditSeen{same: map[auditSum]string{}, like: map[auditSum]auditForms{}}
 }
 
 // auditRule is one rule of the files that audits (or, with never, spares) something.
@@ -667,8 +651,21 @@ func (r auditRule) counts() bool {
 		!slices.ContainsFunc(r.fields, func(f string) bool { return !harmlessAuditField(f) })
 }
 
+// goneBy notes what a never rule for a file keeps out of the log: the rules after it for the same file (by the place it names, which is
+// the file's own path, or its inode for a hard link) audit none of those events.
+func (st *auditState) goneBy(r auditRule, events auditEvents, place auditPlace) {
+	if r.list != "exit" || r.dir || r.path == "" {
+		return
+	}
+	st.gone[place.path] |= events
+	if place.inode != ([2]uint64{}) {
+		st.goneInodes[place.inode] |= events
+	}
+}
+
 // spare notes a rule that may keep out events of the kinds that hides found, also for a path that it does not name.
-func (st *auditState) spare(r auditRule, events auditEvents) {
+func (st *auditState) spare(r auditRule, events auditEvents, place auditPlace) {
+	st.goneBy(r, events, place)
 	switch {
 	case r.list == "exclude":
 		if !slices.ContainsFunc(r.fields, harmlessKind) {
@@ -694,13 +691,7 @@ func (st *auditState) add(r auditRule, place auditPlace) string {
 		st.noTasks = cmp.Or(st.noTasks, r.source)
 		return ""
 	case r.kind == "syscall" && r.action == "never" && r.list == "exit":
-		if st.never[place.path] = st.never[place.path] || r.dir; place.inode != [2]uint64{} {
-			st.neverInodes[place.inode] = true
-		}
-		for dir := path.Dir(place.path); !st.neverIn[dir]; dir = path.Dir(dir) {
-			st.neverIn[dir] = true
-		}
-		return ""
+		return "" // what it keeps out is in spare, for the rules after it only
 	case !r.counts(), r.dir && place.link: // a rule for a directory by a link to it is about the link
 		return ""
 	}
@@ -716,6 +707,9 @@ func (st *auditState) add(r auditRule, place auditPlace) string {
 		return "whether the machine that arch= names is the host's is not known (b64 and b32 are)"
 	}
 	events, why := r.events(), ""
+	if g := st.gone[place.path] | st.goneInodes[place.inode]; g != 0 && !r.dir && events&^g == 0 {
+		return "" // a never rule for the same file came before it, and it keeps all of the events of this rule out of the log
+	}
 	if !r.first {
 		why = st.spares.of(events)
 	}
@@ -726,7 +720,6 @@ func (st *auditState) add(r auditRule, place auditPlace) string {
 			c.b64, c.b32 = canonicalAuditPerms(c.b64+b64), canonicalAuditPerms(c.b32+b32)
 		}
 		c.why, c.events, c.source = cmp.Or(c.why, why), c.events|events, cmp.Or(c.source, r.source)
-		c.place, c.dir = place, c.dir || r.dir
 		m[r.path] = c
 	}
 	merge(st.paths)

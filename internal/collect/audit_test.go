@@ -129,18 +129,18 @@ func TestAuditRuleForms(t *testing.T) {
 		{"a watch covers what an arch leaves out", "-a always,exit -F arch=b32 -F path=/etc/x -F perm=wa\n-w /etc/x -p wa\n", "/etc/x", "wa", false},
 		{"-F key= is -k", "-a always,exit -F path=/usr/bin/z -F perm=x -F auid>=1000 -F auid!=unset -F key=privileged\n", "/usr/bin/z", "x", true},
 		{"a never rule for the directory above removes it", "-a never,exit -F dir=/etc/\n-w /etc/a/x -p wa\n", "/etc/a/x", "", false},
-		{"a never rule for the path of the directory above does not", "-a never,exit -F path=/etc\n-w /etc/x -p wa\n", "/etc/x", "wa", false},
+		{"a never rule for the directory above by its path leaves it unknown, one event can name both", "-a never,exit -F path=/etc\n-w /etc/x -p wa\n", "/etc/x", "", false},
 		{"an exclude rule for one harmless kind of message", "-a always,exclude -F msgtype=CWD\n-w /etc/x -p wa\n", "/etc/x", "wa", false},
 		{"never rules for pseudo-filesystems, of the package's examples", "-a never,filesystem -F fstype=tracefs\n-a never,filesystem -F fstype=debugfs\n-w /etc/x -p wa\n", "/etc/x", "wa", false},
 		{"-e 2 comes last", "-e 2\n-w /etc/x -p wa\n", "/etc/x", "wa", false},
-		{"a never rule for the path after it removes it", "-w /etc/x -p wa\n-a never,exit -F path=/etc/x\n", "/etc/x", "", false},
+		{"a never rule for the path after it does not remove it", "-w /etc/x -p wa\n-a never,exit -F path=/etc/x\n", "/etc/x", "wa", false},
 		{"a never rule for the path before it removes it too", "-a never,exit -F path=/etc/x\n-w /etc/x -p wa\n", "/etc/x", "", false},
 		{"a never rule for another path leaves it", "-w /etc/x -p wa\n-a never,exit -F path=/etc/y\n", "/etc/x", "wa", false},
 		{"a comment is not a rule", "# -w /etc/x -p wa\n", "/etc/x", "", false},
 		{"-D comes first wherever it is", "-w /etc/x -p wa\n-D\n", "/etc/x", "wa", false},
 		{"what follows -D counts", "-D\n-w /etc/x -p wa\n", "/etc/x", "wa", false},
 	} {
-		a, complete, skipped := auditOf(t, rulesFS(map[string]string{"/etc/audit/rules.d/a.rules": tc.rules}))
+		a, complete, skipped := auditOf(t, rulesFS(map[string]string{"/etc/audit/rules.d/a.rules": tc.rules}).AddSymlink("/etc/link", "x"))
 		if !complete {
 			t.Errorf("%s: incomplete: %v", tc.name, skipped)
 		}
@@ -201,6 +201,41 @@ func TestAuditUnreadableLinesMakeTheFactsIncomplete(t *testing.T) {
 		a, complete, skipped := auditOf(t, rulesFS(map[string]string{"/etc/audit/rules.d/a.rules": rules}))
 		if complete || len(skipped) == 0 {
 			t.Errorf("%s: complete %v, skipped %v, %+v", name, complete, skipped, a)
+		}
+	}
+}
+
+// A never rule keeps out only the rules after it: the kernel takes the first rule that matches an event. A rule for the same path after a
+// never rule for it is left out, and a rule after a never rule for a file (path=) leaves its path unknown whose events it may keep out,
+// as an event can name two files (a script whose first line names another program).
+func TestAuditNeverRuleOrder(t *testing.T) {
+	for _, tc := range []struct {
+		name, rules string
+		perms       map[string]string // in Paths, by path, "" when not audited or not known
+	}{
+		{"a watch before its never rule counts", "-w /etc/x -p wa\n-a never,exit -F path=/etc/x\n", map[string]string{"/etc/x": "wa"}},
+		{"a watch after its never rule does not", "-a never,exit -F path=/etc/x\n-w /etc/x -p wa\n", map[string]string{"/etc/x": ""}},
+		{"only the rule before the never counts", "-w /etc/x -p r\n-a never,exit -F path=/etc/x\n-w /etc/x -p w\n", map[string]string{"/etc/x": "r"}},
+		{"a never rule for a file leaves later watches of another path unknown", "-a never,exit -F path=/usr/bin/passwd\n-w /etc/x -p wa\n", map[string]string{"/etc/x": ""}},
+		{"a never rule for a file leaves a later always rule of another path unknown", "-a never,exit -F path=/usr/bin/passwd\n-a always,exit -F path=/usr/bin/z -F perm=x -F auid>=1000 -F auid!=unset\n", map[string]string{"/usr/bin/z": ""}},
+		{"a never rule for a file after a watch of another path leaves it", "-w /etc/x -p wa\n-a never,exit -F path=/usr/bin/passwd\n", map[string]string{"/etc/x": "wa"}},
+		{"a never rule for a directory before a later watch of another path leaves it unknown", "-a never,exit -F dir=/usr/bin/\n-w /etc/x -p wa\n", map[string]string{"/etc/x": ""}},
+		{"a never rule for a file in a directory rule before it splits the rule", "-a never,exit -F path=/etc/a/x\n-a always,exit -F dir=/etc/a -F perm=wa\n", map[string]string{"/etc/a": ""}},
+		{"a never rule for a file in a directory rule after it does not split it", "-a always,exit -F dir=/etc/a -F perm=wa\n-a never,exit -F path=/etc/a/x\n", map[string]string{"/etc/a": "wa"}},
+		{"a never rule for the directory of a directory rule before it spares it", "-a never,exit -F dir=/etc/\n-a always,exit -F dir=/etc/a -F perm=wa\n", map[string]string{"/etc/a": ""}},
+		{"a never rule that -A puts before a watch leaves it unknown", "-w /etc/x -p wa\n-A never,exit -F path=/etc/x\n", map[string]string{"/etc/x": ""}},
+		{"and so does one for a link", "-w /etc/link -p wa\n-A never,exit -F path=/etc/link\n", map[string]string{"/etc/link": ""}},
+		{"a never rule for a link after the watch does not matter", "-w /etc/link -p wa\n-a never,exit -F path=/etc/link\n", map[string]string{"/etc/link": "wa"}},
+		{"-D comes first in its file, so a never rule before it in the same file still applies", "-a never,exit -F path=/etc/x\n-D\n-w /etc/x -p wa\n", map[string]string{"/etc/x": ""}},
+	} {
+		a, complete, skipped := auditOf(t, rulesFS(map[string]string{"/etc/audit/rules.d/a.rules": tc.rules}).AddSymlink("/etc/link", "x"))
+		if !complete {
+			t.Errorf("%s: incomplete: %v", tc.name, skipped)
+		}
+		for p, want := range tc.perms {
+			if got := a.Paths[p].Perms; got != want {
+				t.Errorf("%s: %s audits %q, want %q", tc.name, p, got, want)
+			}
 		}
 	}
 }
