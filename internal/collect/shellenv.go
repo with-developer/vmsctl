@@ -486,7 +486,7 @@ func (s *shellScanner) file(name string, cond bool, end string, depth int) {
 		// else branch of one) makes them conditional.
 		loopCond := cond || hasControlOperator(code) || !stockGuards(openers)
 		c.sourceEnd = c.mayEnd()
-		c.reader.src = c.src
+		c.reader.src, c.reader.returned = c.src, l.ret
 		if c.reader.between() {
 			c.reader.extglob = s.extglob
 		}
@@ -513,7 +513,7 @@ func (s *shellScanner) file(name string, cond bool, end string, depth int) {
 		depthBlocks = max(depthBlocks+opens-closes, 0)
 		openers = updateOpeners(openers, code, opens)
 	}
-	if name != envFile && (!understood || c.reader.confused || c.reader.op != "" || len(c.reader.blocks) > 1) {
+	if name != envFile && (!understood || c.reader.confused || c.reader.op != "" || c.reader.header != "" || len(c.reader.blocks) > 1) {
 		tree.kind = "unclear"
 		s.notUnderstood(label, lines, first)
 	} else {
@@ -570,6 +570,7 @@ type shellLine struct {
 	code  string
 	raw   string // code with the printed text
 	start int
+	ret   bool // it has a carriage return at its end
 }
 
 // logicalLines reads the command lines of a startup file. It reports false
@@ -625,15 +626,17 @@ func (s *shellScanner) logicalLines(name, label string, data []byte) (out []shel
 		if continues(code) && mentionsProfileD(code) {
 			s.unknownLoop(src) // the file ends inside the list
 		}
-		for k := first; k < end && !broken && len(returns) > 0; k++ { // the line it ends on, unless that has a comment
+		ret := false
+		for k := first; k < end && !ret && len(returns) > 0; k++ { // the line it ends on, unless that has a comment
 			last := trimASCII(text[k])
-			broken = returns[k] && last != "" && strings.HasSuffix(code, last) && brokenByReturn(code, 0)
+			ret = returns[k] && last != "" && strings.HasSuffix(code, last)
 		}
+		broken = broken || ret && brokenByReturn(code, 0)
 		raw := code
 		if code = maskPrinted(code); strings.TrimSpace(raw) == "" {
 			continue
 		}
-		out = append(out, shellLine{code, raw, start})
+		out = append(out, shellLine{code, raw, start, ret})
 	}
 	return out, understood && !broken
 }

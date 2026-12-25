@@ -138,6 +138,7 @@ type shellReader struct {
 	extglob  bool       // *(a) may be a pattern
 	first    *shellNode // of the commands that the shell reads together, before it runs any of them
 	defines  []string   // see shellNode
+	returned bool       // the line has a carriage return at its end, which is a word
 	invalid  bool       // a syntax error (a &; b), so the shell runs nothing of what follows; or the body of a function is a (( ))
 }
 
@@ -280,9 +281,9 @@ func (p *shellReader) pop(kind string, t truth) {
 	p.confused = true
 }
 
-// close notes a list without any command, or with only a time at its end, that a reserved word (or a parenthesis) ends.
+// close notes a list without any command, or with only a time or an && at its end, that a reserved word (or a parenthesis) ends.
 func (p *shellReader) close() {
-	if in := p.top().node; p.alone || *p.left >= 0 && in.kind != "case" && in.kind != "file" && len(in.parts) > 0 && len(in.parts[len(in.parts)-1].nodes) == 0 {
+	if in := p.top().node; p.alone || p.op != "" || p.header != "" || *p.left >= 0 && in.kind != "case" && in.kind != "file" && len(in.parts) > 0 && len(in.parts[len(in.parts)-1].nodes) == 0 {
 		p.invalid = true
 	}
 }
@@ -602,6 +603,7 @@ func (p *shellReader) line(code string) {
 		}
 	}
 	if !p.top().patterns {
+		p.invalid = p.invalid || p.returned && p.closed != nil && len(cmd.words) == 0 && !cmd.redirected
 		newline()
 	} else if len(cmd.words) > 0 { // the ")" is on the same line
 		p.invalid = true
