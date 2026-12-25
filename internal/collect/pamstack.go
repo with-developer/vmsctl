@@ -340,6 +340,9 @@ type pamLogin struct {
 	service string
 	user    pamAccount // PAM_USER
 	caller  pamAccount // who runs the program (use_uid)
+	// otherWay reports whether a rule is for something else than a password,
+	// for a check of what a password does; nil when that does not matter.
+	otherWay func(PAMRule) bool
 }
 
 var (
@@ -392,6 +395,9 @@ func (l pamLogin) condition(rule PAMRule) (options []string, ok bool) {
 		return []string{"success", "auth_err", "ignore"}, true
 	case "pam_access.so", "pam_time.so":
 		return []string{"success", "perm_denied"}, true
+	}
+	if l.otherWay != nil && l.otherWay(rule) {
+		return opaqueOptions(rule), true // that a user has the finger, the ticket or the card is a condition too
 	}
 	return nil, false
 }

@@ -110,9 +110,11 @@ type LockoutPolicy struct {
 	// Enforced is true when the auth stack, evaluated as libpam does, counts
 	// a wrong password (and no authsucc line clears the count), denies a
 	// locked account even with the right password, and still lets an
-	// unlocked account in, for every account of the host but root, and no
-	// option (admin_group, magic_root, options that differ between the
-	// lines) takes the lock away.
+	// unlocked account in or refuses every password with a pam_deny before
+	// it checks one, for every account of the host but root, and no option
+	// (admin_group, magic_root, options that differ between the lines) takes
+	// the lock away. Ways in without a password (a fingerprint, a Kerberos
+	// ticket, a smart card) do not count against it.
 	Enforced bool `json:"enforced"`
 	// Why says what is missing when Enforced is false.
 	Why string `json:"why"`
@@ -151,7 +153,7 @@ var secretArg = regexp.MustCompile(`(?i)^(.*[_-])?(secret|pass|passwd|password|p
 type pamCollector struct{}
 
 func (pamCollector) Name() string          { return "pam" }
-func (pamCollector) Version() int          { return 3 }
+func (pamCollector) Version() int          { return 4 }
 func (pamCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (pamCollector) Type() reflect.Type    { return reflect.TypeFor[PAM]() }
 

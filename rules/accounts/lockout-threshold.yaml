@@ -1,5 +1,5 @@
 id: accounts.lockout-threshold
-version: 5
+version: 6
 title: Accounts lock after repeated login failures
 title_ko: 로그인에 여러 번 실패하면 계정이 잠김
 severity: high
@@ -16,7 +16,9 @@ description: >-
   less, guessing goes on almost without a pause. Accounts that are not in /etc/passwd are left to their
   directory (local_users_only). An option counts only when the module takes it as it is written: `deny = 5` on a line of
   pam_tally2 is none, nor is the last word of a line with a CRLF line end. The authfail line must end the
-  stack ([default=die]) before an authsucc line, which clears the count.
+  stack ([default=die]) before an authsucc line, which clears the count. Ways to log in without a password that authselect
+  adds (with-smartcard, with-gssapi, with-fingerprint) are left out: what counts is what a wrong password does. A stack
+  that refuses every password with a pam_deny line first (with-smartcard-required) and still counts the failures passes.
 description_ko: >-
   login과 (SSH 서버가 있으면) sshd의 PAM 스택이 pam_faillock이나 pam_tally2로 로그인 실패 `max_failures`번 이내에 계정을
   잠그는지 확인합니다. pam_faillock은 authfail 줄과 함께 preauth나 authsucc 줄이 있어야 잠그고, sshd는 UsePAM이 yes일 때만(sshd_config나
@@ -25,7 +27,9 @@ description_ko: >-
   magic_root는 잠금을 없앱니다. 실패 횟수는 `min_seconds`초 이상 함께 세어야 하고(fail_interval), 잠금도 그만큼 유지되어야 합니다(unlock_time, 0이면 관리자가 풀 때까지).
   이보다 짧으면 거의 쉬지 않고 계속 추측할 수 있습니다. /etc/passwd에 없는 계정의 잠금은 해당 디렉터리 서비스에 맡깁니다(local_users_only).
   옵션은 모듈이 적힌 그대로 받아들일 때만 인정합니다. pam_tally2 줄의 `deny = 5`나 Windows 줄바꿈(CRLF)으로 끝나는 줄의 마지막 단어는 옵션이 되지 않습니다.
-  authfail 줄은 실패 횟수를 지우는 authsucc 줄에 이르기 전에 스택을 끝내야 합니다([default=die]).
+  authfail 줄은 실패 횟수를 지우는 authsucc 줄에 이르기 전에 스택을 끝내야 합니다([default=die]). authselect가 추가하는 비밀번호 없는
+  로그인 방법(with-smartcard, with-gssapi, with-fingerprint)은 판정에서 제외하고, 비밀번호가 틀렸을 때의 동작만 봅니다.
+  맨 앞의 pam_deny 줄로 모든 비밀번호를 거부하면서(with-smartcard-required) 실패를 계속 세는 스택은 통과합니다.
 rationale: Without a lockout, an attacker can try passwords against an account indefinitely.
 rationale_ko: >-
   잠금이 없으면 공격자가 한 계정에 대해 비밀번호를 끝없이 시도할 수 있습니다.
