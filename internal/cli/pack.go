@@ -220,6 +220,9 @@ func checkLogic(c *engine.Check) []string {
 			}
 			out = append(out, "leaves out the matches of a pattern whose name matches "+strings.Join(quoted, ", "))
 		}
+		if len(f.DeadLinksTo) > 0 {
+			out = append(out, "a link to a missing file counts as a missing file in "+strings.Join(f.DeadLinksTo, ", ")+", while only root can write there")
+		}
 		if f.NoMatch != "" {
 			out = append(out, "a pattern that matches nothing: "+f.NoMatch)
 		}
