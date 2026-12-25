@@ -149,7 +149,7 @@ units are those of RHEL, so the same settings are read in the same way; the pack
 result says how the host is configured, not that a STIG for it is met: there is none. `215010` (subscription-manager) means little on a host
 without a subscription; record a [waiver](configuration.md#waivers) for it. On any other host every control is `NOT_APPLICABLE`.
 
-**The same principle.** A check is mapped only when it decides what the STIG's check text asks for, or more, never less. Many controls of this STIG ask
+**The same principle.** A check is mapped only when it decides what the STIG's check text asks for, or more; the few differences are below. Many controls of this STIG ask
 that a setting is written in a file, and call a missing or commented line a finding also where the default is right. So `ssh.setting`,
 `accounts.lockout-setting` and `accounts.pwquality-file-setting` count no default. Controls whose nearest check is looser are left out, for example
 `611010` (`retry` in pwquality.conf: the option on the PAM line that Enterprise Linux ships replaces it), `412035` (`TMOUT`: the existing check also accepts
