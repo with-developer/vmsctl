@@ -732,13 +732,24 @@ func (a *bindACLs) match(list []bindStmt, depth int) (m bindMatch) {
 	return m
 }
 
+// bindLower returns s in lower case as BIND compares names: only A to Z have a case, and what is no UTF-8 stays as it is.
+func bindLower(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if 'A' <= c && c <= 'Z' {
+			b[i] = c + 'a' - 'A'
+		}
+	}
+	return string(b)
+}
+
 // bindSlash is a slash with what words that are joined by blanks have around it: to BIND it is a word of its own.
 var bindSlash = regexp.MustCompile(" ?/ ?")
 
 // element is what an element without its "!" matches: a list, an acl, an address, a key or another keyword. A string is the name of an acl,
 // also when it has the text of something else, except for the names that are built in.
 func (a *bindACLs) element(e bindStmt, depth int) bindMatch {
-	name, plain, slash := strings.ToLower(strings.Join(e.words, " ")), true, false
+	name, plain, slash := bindLower(strings.Join(e.words, " ")), true, false
 	for i, w := range e.words {
 		plain = plain && !e.quoted[i]
 		slash = slash || !e.quoted[i] && strings.Contains(w, "/")
@@ -777,7 +788,7 @@ func (a *bindACLs) element(e bindStmt, depth int) bindMatch {
 	return m
 }
 
-// unknown is for an element that BIND does not start with. Its text is not said: what is in the wrong place may be a secret.
+// unknown is for an element that vmsctl does not know, most often one that BIND does not start with. Its text is not said: what is in the wrong place may be a secret.
 func (a *bindACLs) unknown(e bindStmt, problem string) bindMatch {
 	a.problems = addProblem(a.problems, errors.New(e.where()+": "+problem))
 	return bindMatch{some: true}
@@ -811,7 +822,7 @@ func interpretBind(stmts []bindStmt) (zones []BindZone, problems []string) {
 	findACLs = func(ss []bindStmt) {
 		for _, s := range ss {
 			if s.is("acl") && len(s.words) == 2 && s.hasB {
-				acls.lists[strings.ToLower(s.words[1])] = s.block
+				acls.lists[bindLower(s.words[1])] = s.block
 			}
 			if s.hasB {
 				findACLs(s.block)
@@ -888,8 +899,8 @@ func bindAddress(w string) bool {
 	if !network {
 		return net.ParseIP(address) != nil
 	}
-	ip, of, err := net.ParseCIDR(address + "/" + size)
-	return err == nil && ip.Equal(of.IP)
+	_, _, err := net.ParseCIDR(address + "/" + size) // BIND before 9.16 takes 10.0.0.1/8 too
+	return err == nil
 }
 
 // WideNetwork reports whether a network has every IPv4 or IPv6 address, or an eighth or more of them: 0.0.0.0/0, 0.0.0.0/1, 2000::/3.

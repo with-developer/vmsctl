@@ -327,7 +327,8 @@ transfers and updates of a client without a key, on Debian 12 and 13, Ubuntu 22.
   secrets, and no problem has a word of a file (an include is named by the line that has it), because what is in the wrong place may be a key.
 
 Not seen: zones that are not in the configuration (`rndc addzone`, a catalog zone, DLZ and `dyndb`), and lists of smaller
-networks that add up to all addresses. The templates of BIND 9.21 make the facts partial.
+networks that add up to all addresses. Nor that a list with a `!` turns an `any` before it around: with an acl `x` of `any`, `any; !x;` lets nobody in, and
+`!{ any; !x; }; 0/1;` lets half of the IPv4 addresses in. The templates of BIND 9.21 make the facts partial.
 
 ### An include with a pattern (2026-12-25, issue #648)
 
@@ -358,8 +359,10 @@ Alpine 3.22 and Rocky Linux 9.
 - A slash is a word of its own to BIND, so blanks, new lines and comments may be around it.
 - A string is the name of an acl, also when it has the text of an address, a keyword or a `!`: `"10.0.0.1"` and `"key"`. Only `any`, `none`, `localhost` and
   `localnets` are the same with quotes. What only looks like an address (`999`, `010`) is a name too.
-- An element with words that are left over, a second `!`, nothing after the `!`, no `;` or a network with bits below its prefix (`10.0.0.1/8`) is an `ERROR`,
+- An element with words that are left over, a second `!`, nothing after the `!` or no `;` is an `ERROR`,
   also after one that decides for everybody. named does not start with those. Not looked for: an element that is empty, and what is wrong in a `geoip`.
+- A network with bits below its prefix is read as the network that it is in: `7.7.7.7/0` is everybody. BIND 9.11 does so with a warning. Since 9.16 named does not start.
+- A name is compared by its bytes, and only the letters from A to Z have no case. A file may be in EUC-KR.
 - An IPv6 address with a zone (`fe80::1%1`) is an `ERROR` too, although named takes it.
 
 ## Amendment: which shares of Samba are open to guests (2026-12-25, issue #635)
