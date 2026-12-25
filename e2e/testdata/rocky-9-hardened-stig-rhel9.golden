@@ -1,0 +1,927 @@
+os: Rocky Linux 9.8 (Blue Onyx) (id rocky, version 9.8, family rhel, supported true)
+profile stig-rhel9 revision 1: FAIL 97 PASS 34 (and 32 controls of the kernel of the host) (and 1 controls of the firewall, updates and access control of a host)
+
+RHEL-09-211040 FAIL
+  services.unit-active FAIL
+    - The unit that the profile requires is not running, or is not enabled, is masked or does not exist.
+    - services.active["systemd-journald.service"]: not set
+    - services.units["systemd-journald.service"].enabled = true
+    - services.units["systemd-journald.service"].masked = false
+    - target.live = true
+
+RHEL-09-211050 FAIL
+  services.unit-masked FAIL
+    - The unit that the profile forbids is not masked.
+    - services.units["ctrl-alt-del.target"].masked = false
+
+RHEL-09-211055 FAIL
+  services.unit-masked FAIL
+    - The unit that the profile forbids is not masked.
+    - services.units["debug-shell.service"].masked = false
+
+RHEL-09-213010 (the kernel of the host)
+  sysctl.dmesg-restrict
+
+RHEL-09-213015 (the kernel of the host)
+  sysctl.parameter
+
+RHEL-09-213020 (the kernel of the host)
+  sysctl.parameter
+
+RHEL-09-213025 (the kernel of the host)
+  sysctl.parameter
+
+RHEL-09-213030 (the kernel of the host)
+  sysctl.parameter
+
+RHEL-09-213035 (the kernel of the host)
+  sysctl.parameter
+
+RHEL-09-213040 (the kernel of the host)
+  sysctl.parameter
+
+RHEL-09-213075 (the kernel of the host)
+  sysctl.parameter
+
+RHEL-09-213080 (the kernel of the host)
+  sysctl.parameter
+
+RHEL-09-213100 FAIL
+  services.unit-masked FAIL
+    - The unit that the profile forbids is not masked.
+    - services.units["systemd-coredump.socket"].masked = false
+
+RHEL-09-213105 (the kernel of the host)
+  sysctl.parameter
+
+RHEL-09-213115 FAIL
+  services.unit-masked FAIL
+    - The unit that the profile forbids is not masked.
+    - services.units["kdump.service"].masked = false
+
+RHEL-09-215010 FAIL
+  packages.installed FAIL
+    - The package named by the profile is not installed.
+    - packages.installed["subscription-manager"]: not set
+
+RHEL-09-215015 PASS
+  packages.absent PASS
+    - packages.installed["vsftpd"]: not set
+
+RHEL-09-215020 PASS
+  packages.absent PASS
+    - packages.installed["sendmail"]: not set
+
+RHEL-09-215025 PASS
+  packages.absent PASS
+    - packages.installed["nfs-utils"]: not set
+
+RHEL-09-215040 PASS
+  packages.absent PASS
+    - packages.installed["telnet-server"]: not set
+
+RHEL-09-215045 PASS
+  packages.absent PASS
+    - packages.installed["gssproxy"]: not set
+
+RHEL-09-215050 PASS
+  packages.absent PASS
+    - packages.installed["iprutils"]: not set
+
+RHEL-09-215055 PASS
+  packages.absent PASS
+    - packages.installed["tuned"]: not set
+
+RHEL-09-215060 PASS
+  packages.absent PASS
+    - packages.installed["tftp-server"]: not set
+
+RHEL-09-215070 PASS
+  packages.absent PASS
+    - packages.installed["xorg-x11-server-common"]: not set
+
+RHEL-09-215075 FAIL
+  packages.installed FAIL
+    - The package named by the profile is not installed.
+    - packages.installed["openssl-pkcs11"]: not set
+
+RHEL-09-215080 FAIL
+  packages.installed FAIL
+    - The package named by the profile is not installed.
+    - packages.installed["gnutls-utils"]: not set
+
+RHEL-09-215085 FAIL
+  packages.installed FAIL
+    - The package named by the profile is not installed.
+    - packages.installed["nss-tools"]: not set
+
+RHEL-09-215090 FAIL
+  packages.installed FAIL
+    - The package named by the profile is not installed.
+    - packages.installed["rng-tools"]: not set
+
+RHEL-09-215095 FAIL
+  packages.installed FAIL
+    - The package named by the profile is not installed.
+    - packages.installed["s-nail"]: not set
+
+RHEL-09-215100 PASS
+  packages.installed PASS
+    - packages.installed["crypto-policies"] = [{installed /var/lib/rpm/rpmdb.sqlite}]
+
+RHEL-09-215101 FAIL
+  packages.installed FAIL
+    - The package named by the profile is not installed.
+    - packages.installed["postfix"]: not set
+
+RHEL-09-231040 PASS
+  services.no-automount PASS
+
+RHEL-09-232075 PASS
+  files.passwd-perms PASS
+    - /etc/passwd: root:root 0644  [/etc/passwd]
+
+RHEL-09-232130 PASS
+  files.passwd-perms PASS
+    - /etc/passwd: root:root 0644  [/etc/passwd]
+
+RHEL-09-232150 PASS
+  files.shadow-perms PASS
+    - /etc/shadow: root:root 0400  [/etc/shadow]
+
+RHEL-09-251010 FAIL
+  packages.installed FAIL
+    - The package named by the profile is not installed.
+    - packages.installed["firewalld"]: not set
+
+RHEL-09-251015 FAIL
+  services.unit-active FAIL
+    - The unit that the profile requires is not running, or is not enabled, is masked or does not exist.
+    - services.active["firewalld.service"]: not set
+    - services.units["firewalld.service"].enabled: not set
+    - services.units["firewalld.service"].masked: not set
+    - target.live = true
+
+RHEL-09-251045 (the kernel of the host)
+  sysctl.parameter
+
+RHEL-09-252010 PASS
+  packages.installed PASS
+    - packages.installed["chrony"] = [{installed /var/lib/rpm/rpmdb.sqlite}]
+
+RHEL-09-252015 FAIL
+  services.unit-active FAIL
+    - The unit that the profile requires is not running, or is not enabled, is masked or does not exist.
+    - services.active["chronyd.service"]: not set
+    - services.units["chronyd.service"].enabled = true
+    - services.units["chronyd.service"].masked = false
+    - target.live = true
+
+RHEL-09-253010 (the kernel of the host)
+  sysctl.syncookies
+
+RHEL-09-253015 (the kernel of the host)
+  sysctl.parameter
+
+RHEL-09-253020 (the kernel of the host)
+  sysctl.parameter
+
+RHEL-09-253025 (the kernel of the host)
+  sysctl.parameter
+
+RHEL-09-253030 (the kernel of the host)
+  sysctl.parameter
+
+RHEL-09-253035 (the kernel of the host)
+  sysctl.parameter
+
+RHEL-09-253040 (the kernel of the host)
+  sysctl.parameter
+
+RHEL-09-253045 (the kernel of the host)
+  sysctl.parameter
+
+RHEL-09-253050 (the kernel of the host)
+  sysctl.parameter
+
+RHEL-09-253055 (the kernel of the host)
+  sysctl.icmp-broadcast
+
+RHEL-09-253060 (the kernel of the host)
+  sysctl.parameter
+
+RHEL-09-253065 (the kernel of the host)
+  sysctl.parameter
+
+RHEL-09-253070 (the kernel of the host)
+  sysctl.parameter
+
+RHEL-09-253075 (the kernel of the host)
+  sysctl.parameter
+
+RHEL-09-254010 (the kernel of the host)
+  sysctl.parameter
+
+RHEL-09-254015 (the kernel of the host)
+  sysctl.parameter
+
+RHEL-09-254020 (the kernel of the host)
+  sysctl.parameter
+
+RHEL-09-254025 (the kernel of the host)
+  sysctl.parameter
+
+RHEL-09-254030 (the kernel of the host)
+  sysctl.parameter
+
+RHEL-09-254035 (the kernel of the host)
+  sysctl.parameter
+
+RHEL-09-254040 (the kernel of the host)
+  sysctl.parameter
+
+RHEL-09-255010 PASS
+  packages.installed PASS
+    - packages.installed["openssh-server"] = [{installed /var/lib/rpm/rpmdb.sqlite}]
+
+RHEL-09-255015 FAIL
+  services.unit-active FAIL
+    - The unit that the profile requires is not running, or is not enabled, is masked or does not exist.
+    - services.active["sshd.service"]: not set
+    - services.units["sshd.service"].enabled = true
+    - services.units["sshd.service"].masked = false
+    - target.live = true
+
+RHEL-09-255020 FAIL
+  packages.installed FAIL
+    - The package named by the profile is not installed.
+    - packages.installed["openssh-clients"]: not set
+
+RHEL-09-255030 FAIL
+  ssh.setting FAIL
+    - The sshd setting that the profile names is not set in a configuration file, or does not have the required value.
+    - sshd.config["loglevel"] = "INFO" (default)  [sshd -T (default)]
+  ssh.match-setting PASS
+  ssh.review-other-server NOT_APPLICABLE: applies is false: other_ssh.servers.size() > 0
+    - other_ssh.servers = []
+
+RHEL-09-255035 FAIL
+  ssh.setting FAIL
+    - The sshd setting that the profile names is not set in a configuration file, or does not have the required value.
+    - sshd.config["pubkeyauthentication"] = "yes" (default)  [sshd -T (default)]
+  ssh.match-setting PASS
+  ssh.review-other-server NOT_APPLICABLE: applies is false: other_ssh.servers.size() > 0
+    - other_ssh.servers = []
+
+RHEL-09-255040 FAIL
+  ssh.setting FAIL
+    - The sshd setting that the profile names is not set in a configuration file, or does not have the required value.
+    - sshd.config["permitemptypasswords"] = "no" (default)  [sshd -T (default)]
+  ssh.match-setting PASS
+  ssh.review-other-server NOT_APPLICABLE: applies is false: other_ssh.servers.size() > 0
+    - other_ssh.servers = []
+
+RHEL-09-255045 PASS
+  ssh.setting PASS
+    - sshd.config["permitrootlogin"] = "no" (explicit)  [/etc/ssh/sshd_config:12]
+  ssh.match-setting PASS
+  ssh.review-other-server NOT_APPLICABLE: applies is false: other_ssh.servers.size() > 0
+    - other_ssh.servers = []
+
+RHEL-09-255050 PASS
+  ssh.setting PASS
+    - sshd.config["usepam"] = "yes" (explicit)  [/etc/ssh/sshd_config.d/50-redhat.conf:15]
+  ssh.match-setting PASS
+  ssh.review-other-server NOT_APPLICABLE: applies is false: other_ssh.servers.size() > 0
+    - other_ssh.servers = []
+
+RHEL-09-255080 FAIL
+  ssh.setting FAIL
+    - The sshd setting that the profile names is not set in a configuration file, or does not have the required value.
+    - sshd.config["hostbasedauthentication"] = "no" (default)  [sshd -T (default)]
+  ssh.match-setting PASS
+  ssh.review-other-server NOT_APPLICABLE: applies is false: other_ssh.servers.size() > 0
+    - other_ssh.servers = []
+
+RHEL-09-255085 FAIL
+  ssh.setting FAIL
+    - The sshd setting that the profile names is not set in a configuration file, or does not have the required value.
+    - sshd.config["permituserenvironment"] = "no" (default)  [sshd -T (default)]
+  ssh.match-setting PASS
+  ssh.review-other-server NOT_APPLICABLE: applies is false: other_ssh.servers.size() > 0
+    - other_ssh.servers = []
+
+RHEL-09-255090 FAIL
+  ssh.setting FAIL
+    - The sshd setting that the profile names is not set in a configuration file, or does not have the required value.
+    - sshd.config["rekeylimit"] = "0 0" (default)  [sshd -T (default)]
+  ssh.match-setting PASS
+  ssh.review-other-server NOT_APPLICABLE: applies is false: other_ssh.servers.size() > 0
+    - other_ssh.servers = []
+
+RHEL-09-255095 FAIL
+  ssh.setting FAIL
+    - The sshd setting that the profile names is not set in a configuration file, or does not have the required value.
+    - sshd.config["clientalivecountmax"] = "3" (explicit)  [/etc/ssh/sshd_config:8]
+  ssh.match-setting PASS
+  ssh.review-other-server NOT_APPLICABLE: applies is false: other_ssh.servers.size() > 0
+    - other_ssh.servers = []
+
+RHEL-09-255100 PASS
+  ssh.setting PASS
+    - sshd.config["clientaliveinterval"] = "300" (explicit)  [/etc/ssh/sshd_config:7]
+  ssh.match-setting PASS
+  ssh.review-other-server NOT_APPLICABLE: applies is false: other_ssh.servers.size() > 0
+    - other_ssh.servers = []
+
+RHEL-09-255135 FAIL
+  ssh.setting FAIL
+    - The sshd setting that the profile names is not set in a configuration file, or does not have the required value.
+    - sshd.config["gssapiauthentication"] = "yes" (explicit)  [/etc/ssh/sshd_config.d/50-redhat.conf:12]
+  ssh.match-setting PASS
+  ssh.review-other-server NOT_APPLICABLE: applies is false: other_ssh.servers.size() > 0
+    - other_ssh.servers = []
+
+RHEL-09-255140 FAIL
+  ssh.setting FAIL
+    - The sshd setting that the profile names is not set in a configuration file, or does not have the required value.
+    - sshd.config["kerberosauthentication"] = "no" (default)  [sshd -T (default)]
+  ssh.match-setting PASS
+  ssh.review-other-server NOT_APPLICABLE: applies is false: other_ssh.servers.size() > 0
+    - other_ssh.servers = []
+
+RHEL-09-255145 FAIL
+  ssh.setting FAIL
+    - The sshd setting that the profile names is not set in a configuration file, or does not have the required value.
+    - sshd.config["ignorerhosts"] = "yes" (default)  [sshd -T (default)]
+  ssh.match-setting PASS
+  ssh.review-other-server NOT_APPLICABLE: applies is false: other_ssh.servers.size() > 0
+    - other_ssh.servers = []
+
+RHEL-09-255150 FAIL
+  ssh.setting FAIL
+    - The sshd setting that the profile names is not set in a configuration file, or does not have the required value.
+    - sshd.config["ignoreuserknownhosts"] = "no" (default)  [sshd -T (default)]
+  ssh.match-setting PASS
+  ssh.review-other-server NOT_APPLICABLE: applies is false: other_ssh.servers.size() > 0
+    - other_ssh.servers = []
+
+RHEL-09-255155 PASS
+  ssh.setting PASS
+    - sshd.config["x11forwarding"] = "no" (explicit)  [/etc/ssh/sshd_config:6]
+  ssh.match-setting PASS
+  ssh.review-other-server NOT_APPLICABLE: applies is false: other_ssh.servers.size() > 0
+    - other_ssh.servers = []
+
+RHEL-09-255160 FAIL
+  ssh.setting FAIL
+    - The sshd setting that the profile names is not set in a configuration file, or does not have the required value.
+    - sshd.config["strictmodes"] = "yes" (default)  [sshd -T (default)]
+  ssh.match-setting PASS
+  ssh.review-other-server NOT_APPLICABLE: applies is false: other_ssh.servers.size() > 0
+    - other_ssh.servers = []
+
+RHEL-09-255165 FAIL
+  ssh.setting FAIL
+    - The sshd setting that the profile names is not set in a configuration file, or does not have the required value.
+    - sshd.config["printlastlog"] = "yes" (default)  [sshd -T (default)]
+  ssh.match-setting PASS
+  ssh.review-other-server NOT_APPLICABLE: applies is false: other_ssh.servers.size() > 0
+    - other_ssh.servers = []
+
+RHEL-09-255175 FAIL
+  ssh.setting FAIL
+    - The sshd setting that the profile names is not set in a configuration file, or does not have the required value.
+    - sshd.config["x11uselocalhost"] = "yes" (default)  [sshd -T (default)]
+  ssh.match-setting PASS
+  ssh.review-other-server NOT_APPLICABLE: applies is false: other_ssh.servers.size() > 0
+    - other_ssh.servers = []
+
+RHEL-09-411010 PASS
+  accounts.password-max-age PASS
+    - "90" (explicit); expected 1–180  [/etc/login.defs:131]
+
+RHEL-09-411020 PASS
+  accounts.login-defs-setting PASS
+    - login_defs.settings["CREATE_HOME"] = "yes" (explicit)  [/etc/login.defs:262]
+
+RHEL-09-411030 PASS
+  accounts.unique-uids PASS
+
+RHEL-09-411035 PASS
+  accounts.system-account-shells PASS
+
+RHEL-09-411065 PASS
+  homes.exists PASS
+
+RHEL-09-411075 FAIL
+  accounts.lockout-setting FAIL
+    - pam_faillock does not lock accounts, or /etc/security/faillock.conf does not set the setting that the profile names to the required value.
+    - pam.lockout.login.enforced = true
+    - pam.lockout.login.module = "pam_faillock.so"
+    - pam.lockout.login.settings["deny"] = "5" (explicit)  [/etc/security/faillock.conf:1]
+    - pam.lockout.sshd.enforced = true
+    - pam.lockout.sshd.module = "pam_faillock.so"
+    - pam.lockout.sshd.settings["deny"] = "5" (explicit)  [/etc/security/faillock.conf:1]
+    - sshd.config.usepam = "yes" (explicit)  [/etc/ssh/sshd_config.d/50-redhat.conf:15]
+    - …
+
+RHEL-09-411080 FAIL
+  accounts.lockout-setting FAIL
+    - pam_faillock does not lock accounts, or /etc/security/faillock.conf does not set the setting that the profile names to the required value.
+    - pam.lockout.login.enforced = true
+    - pam.lockout.login.module = "pam_faillock.so"
+    - pam.lockout.login.settings["even_deny_root"]: not set
+    - pam.lockout.sshd.enforced = true
+    - pam.lockout.sshd.module = "pam_faillock.so"
+    - pam.lockout.sshd.settings["even_deny_root"]: not set
+    - sshd.config.usepam = "yes" (explicit)  [/etc/ssh/sshd_config.d/50-redhat.conf:15]
+    - …
+
+RHEL-09-411085 FAIL
+  accounts.lockout-setting FAIL
+    - pam_faillock does not lock accounts, or /etc/security/faillock.conf does not set the setting that the profile names to the required value.
+    - pam.lockout.login.enforced = true
+    - pam.lockout.login.module = "pam_faillock.so"
+    - pam.lockout.login.settings["fail_interval"] = "900" (default)  [default (faillock.conf(5))]
+    - pam.lockout.sshd.enforced = true
+    - pam.lockout.sshd.module = "pam_faillock.so"
+    - pam.lockout.sshd.settings["fail_interval"] = "900" (default)  [default (faillock.conf(5))]
+    - sshd.config.usepam = "yes" (explicit)  [/etc/ssh/sshd_config.d/50-redhat.conf:15]
+    - …
+
+RHEL-09-411090 FAIL
+  accounts.lockout-setting FAIL
+    - pam_faillock does not lock accounts, or /etc/security/faillock.conf does not set the setting that the profile names to the required value.
+    - pam.lockout.login.enforced = true
+    - pam.lockout.login.module = "pam_faillock.so"
+    - pam.lockout.login.settings["unlock_time"] = "900" (explicit)  [/etc/security/faillock.conf:2]
+    - pam.lockout.sshd.enforced = true
+    - pam.lockout.sshd.module = "pam_faillock.so"
+    - pam.lockout.sshd.settings["unlock_time"] = "900" (explicit)  [/etc/security/faillock.conf:2]
+    - sshd.config.usepam = "yes" (explicit)  [/etc/ssh/sshd_config.d/50-redhat.conf:15]
+    - …
+
+RHEL-09-411100 PASS
+  accounts.uid0-only-root PASS
+
+RHEL-09-412045 FAIL
+  accounts.lockout-setting FAIL
+    - pam_faillock does not lock accounts, or /etc/security/faillock.conf does not set the setting that the profile names to the required value.
+    - pam.lockout.login.enforced = true
+    - pam.lockout.login.module = "pam_faillock.so"
+    - pam.lockout.login.settings["audit"]: not set
+    - pam.lockout.sshd.enforced = true
+    - pam.lockout.sshd.module = "pam_faillock.so"
+    - pam.lockout.sshd.settings["audit"]: not set
+    - sshd.config.usepam = "yes" (explicit)  [/etc/ssh/sshd_config.d/50-redhat.conf:15]
+    - …
+
+RHEL-09-412050 FAIL
+  accounts.login-defs-setting FAIL
+    - The login.defs setting that the profile names does not have the required value.
+    - login_defs.settings["FAIL_DELAY"]: not set
+
+RHEL-09-412065 FAIL
+  accounts.login-defs-setting FAIL
+    - The login.defs setting that the profile names does not have the required value.
+    - login_defs.settings["UMASK"] = "022" (explicit)  [/etc/login.defs:117]
+
+RHEL-09-431010 (the firewall, updates and access control of a host)
+  mac.enabled
+
+RHEL-09-431025 FAIL
+  packages.installed FAIL
+    - The package named by the profile is not installed.
+    - packages.installed["policycoreutils"]: not set
+
+RHEL-09-431030 FAIL
+  packages.installed FAIL
+    - The package named by the profile is not installed.
+    - packages.installed["policycoreutils-python-utils"]: not set
+
+RHEL-09-432010 FAIL
+  packages.installed FAIL
+    - The package named by the profile is not installed.
+    - packages.installed["sudo"]: not set
+
+RHEL-09-433010 FAIL
+  packages.installed FAIL
+    - The package named by the profile is not installed.
+    - packages.installed["fapolicyd"]: not set
+
+RHEL-09-433015 FAIL
+  services.unit-active FAIL
+    - The unit that the profile requires is not running, or is not enabled, is masked or does not exist.
+    - services.active["fapolicyd.service"]: not set
+    - services.units["fapolicyd.service"].enabled: not set
+    - services.units["fapolicyd.service"].masked: not set
+    - target.live = true
+
+RHEL-09-611060 PASS
+  accounts.pwquality-file-setting PASS
+    - pam.password_quality.module = "pam_pwquality.so"
+    - pam.password_quality.settings.enforcing = "1" (default)  [default (pwquality.conf(5), libpwquality 1.3 and later)]
+    - pam.password_quality.settings["enforce_for_root"] = "1" (explicit)  [/etc/security/pwquality.conf:6]
+
+RHEL-09-611065 PASS
+  accounts.pwquality-file-setting PASS
+    - pam.password_quality.module = "pam_pwquality.so"
+    - pam.password_quality.settings.enforcing = "1" (default)  [default (pwquality.conf(5), libpwquality 1.3 and later)]
+    - pam.password_quality.settings["lcredit"] = "-1" (explicit)  [/etc/security/pwquality.conf:4]
+
+RHEL-09-611070 PASS
+  accounts.pwquality-file-setting PASS
+    - pam.password_quality.module = "pam_pwquality.so"
+    - pam.password_quality.settings.enforcing = "1" (default)  [default (pwquality.conf(5), libpwquality 1.3 and later)]
+    - pam.password_quality.settings["dcredit"] = "-1" (explicit)  [/etc/security/pwquality.conf:2]
+
+RHEL-09-611075 PASS
+  accounts.password-min-age PASS
+    - "1" (explicit); expected 1–99999  [/etc/login.defs:132]
+
+RHEL-09-611090 FAIL
+  accounts.pwquality-file-setting FAIL
+    - pam_pwquality does not reject weak passwords, or no pwquality.conf file sets the setting that the profile names to a value in its range.
+    - pam.password_quality.module = "pam_pwquality.so"
+    - pam.password_quality.settings.enforcing = "1" (default)  [default (pwquality.conf(5), libpwquality 1.3 and later)]
+    - pam.password_quality.settings["minlen"] = "8" (explicit)  [/etc/security/pwquality.conf:1]
+
+RHEL-09-611100 PASS
+  accounts.pwquality-file-setting PASS
+    - pam.password_quality.module = "pam_pwquality.so"
+    - pam.password_quality.settings.enforcing = "1" (default)  [default (pwquality.conf(5), libpwquality 1.3 and later)]
+    - pam.password_quality.settings["ocredit"] = "-1" (explicit)  [/etc/security/pwquality.conf:5]
+
+RHEL-09-611105 FAIL
+  accounts.pwquality-file-setting FAIL
+    - pam_pwquality does not reject weak passwords, or no pwquality.conf file sets the setting that the profile names to a value in its range.
+    - pam.password_quality.module = "pam_pwquality.so"
+    - pam.password_quality.settings.enforcing = "1" (default)  [default (pwquality.conf(5), libpwquality 1.3 and later)]
+    - pam.password_quality.settings["dictcheck"]: not set
+
+RHEL-09-611110 PASS
+  accounts.pwquality-file-setting PASS
+    - pam.password_quality.module = "pam_pwquality.so"
+    - pam.password_quality.settings.enforcing = "1" (default)  [default (pwquality.conf(5), libpwquality 1.3 and later)]
+    - pam.password_quality.settings["ucredit"] = "-1" (explicit)  [/etc/security/pwquality.conf:3]
+
+RHEL-09-611115 FAIL
+  accounts.pwquality-file-setting FAIL
+    - pam_pwquality does not reject weak passwords, or no pwquality.conf file sets the setting that the profile names to a value in its range.
+    - pam.password_quality.module = "pam_pwquality.so"
+    - pam.password_quality.settings.enforcing = "1" (default)  [default (pwquality.conf(5), libpwquality 1.3 and later)]
+    - pam.password_quality.settings["difok"]: not set
+
+RHEL-09-611120 FAIL
+  accounts.pwquality-file-setting FAIL
+    - pam_pwquality does not reject weak passwords, or no pwquality.conf file sets the setting that the profile names to a value in its range.
+    - pam.password_quality.module = "pam_pwquality.so"
+    - pam.password_quality.settings.enforcing = "1" (default)  [default (pwquality.conf(5), libpwquality 1.3 and later)]
+    - pam.password_quality.settings["maxclassrepeat"]: not set
+
+RHEL-09-611125 FAIL
+  accounts.pwquality-file-setting FAIL
+    - pam_pwquality does not reject weak passwords, or no pwquality.conf file sets the setting that the profile names to a value in its range.
+    - pam.password_quality.module = "pam_pwquality.so"
+    - pam.password_quality.settings.enforcing = "1" (default)  [default (pwquality.conf(5), libpwquality 1.3 and later)]
+    - pam.password_quality.settings["maxrepeat"]: not set
+
+RHEL-09-611130 FAIL
+  accounts.pwquality-file-setting FAIL
+    - pam_pwquality does not reject weak passwords, or no pwquality.conf file sets the setting that the profile names to a value in its range.
+    - pam.password_quality.module = "pam_pwquality.so"
+    - pam.password_quality.settings.enforcing = "1" (default)  [default (pwquality.conf(5), libpwquality 1.3 and later)]
+    - pam.password_quality.settings["minclass"] = "0" (default)  [default (pwquality.conf(5), libpwquality 1.3 and later)]
+
+RHEL-09-611140 PASS
+  accounts.login-defs-setting PASS
+    - login_defs.settings["ENCRYPT_METHOD"] = "SHA512" (explicit)  [/etc/login.defs:204]
+
+RHEL-09-611155 PASS
+  accounts.no-empty-passwords PASS
+
+RHEL-09-611175 FAIL
+  packages.installed FAIL
+    - The package named by the profile is not installed.
+    - packages.installed["pcsc-lite"]: not set
+
+RHEL-09-611180 FAIL
+  services.unit-active FAIL
+    - The unit that the profile requires is not running, or is not enabled, is masked or does not exist.
+    - services.active["pcscd.socket"]: not set
+    - services.units["pcscd.socket"].enabled: not set
+    - services.units["pcscd.socket"].masked: not set
+    - target.live = true
+
+RHEL-09-611185 FAIL
+  packages.installed FAIL
+    - The package named by the profile is not installed.
+    - packages.installed["opensc"]: not set
+
+RHEL-09-651010 FAIL
+  packages.installed FAIL
+    - The package named by the profile is not installed.
+    - packages.installed["aide"]: not set
+
+RHEL-09-652010 FAIL
+  packages.installed FAIL
+    - The package named by the profile is not installed.
+    - packages.installed["rsyslog"]: not set
+
+RHEL-09-652015 FAIL
+  packages.installed FAIL
+    - The package named by the profile is not installed.
+    - packages.installed["rsyslog-gnutls"]: not set
+
+RHEL-09-652020 FAIL
+  services.unit-active FAIL
+    - The unit that the profile requires is not running, or is not enabled, is masked or does not exist.
+    - services.active["rsyslog.service"]: not set
+    - services.units["rsyslog.service"].enabled: not set
+    - services.units["rsyslog.service"].masked: not set
+    - target.live = true
+
+RHEL-09-653010 FAIL
+  packages.installed FAIL
+    - The package named by the profile is not installed.
+    - packages.installed["audit"]: not set
+
+RHEL-09-653015 FAIL
+  services.unit-active FAIL
+    - The unit that the profile requires is not running, or is not enabled, is masked or does not exist.
+    - services.active["auditd.service"]: not set
+    - services.units["auditd.service"].enabled: not set
+    - services.units["auditd.service"].masked: not set
+    - target.live = true
+
+RHEL-09-653130 FAIL
+  packages.installed FAIL
+    - The package named by the profile is not installed.
+    - packages.installed["audispd-plugins"]: not set
+
+RHEL-09-654030 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/usr/bin/umount"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+RHEL-09-654035 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/usr/bin/chacl"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+RHEL-09-654040 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/usr/bin/setfacl"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+RHEL-09-654045 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/usr/bin/chcon"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+RHEL-09-654050 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/usr/sbin/semanage"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+RHEL-09-654055 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/usr/sbin/setfiles"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+RHEL-09-654060 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/usr/sbin/setsebool"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+RHEL-09-654085 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/usr/bin/chage"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+RHEL-09-654090 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/usr/bin/chsh"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+RHEL-09-654095 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/usr/bin/crontab"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+RHEL-09-654105 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/usr/bin/kmod"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+RHEL-09-654110 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/usr/bin/newgrp"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+RHEL-09-654115 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/usr/sbin/pam_timestamp_check"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+RHEL-09-654120 FAIL
+  audit.path-audited FAIL
+    - audit.paths["/usr/bin/passwd"].perms: not set
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - No audit rule that the host loads watches the path that the profile names for the permissions it names, or the host records nothing at all.
+
+RHEL-09-654125 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/usr/sbin/postdrop"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+RHEL-09-654130 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/usr/sbin/postqueue"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+RHEL-09-654135 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/usr/bin/ssh-agent"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+RHEL-09-654140 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/usr/libexec/openssh/ssh-keysign"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+RHEL-09-654145 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/usr/bin/su"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+RHEL-09-654150 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/usr/bin/sudo"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+RHEL-09-654155 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/usr/bin/sudoedit"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+RHEL-09-654160 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/usr/sbin/unix_chkpwd"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+RHEL-09-654165 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/usr/sbin/unix_update"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+RHEL-09-654170 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/usr/sbin/userhelper"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+RHEL-09-654175 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/usr/sbin/usermod"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+RHEL-09-654176 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/usr/sbin/useradd"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+RHEL-09-654180 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/usr/bin/mount"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+RHEL-09-654185 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/usr/sbin/init"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+RHEL-09-654190 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/usr/sbin/poweroff"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+RHEL-09-654195 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/usr/sbin/reboot"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+RHEL-09-654200 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/usr/sbin/shutdown"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+RHEL-09-654215 FAIL
+  audit.path-audited FAIL
+    - audit.paths["/etc/sudoers"].perms: not set
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - No audit rule that the host loads watches the path that the profile names for the permissions it names, or the host records nothing at all.
+
+RHEL-09-654220 FAIL
+  audit.path-audited FAIL
+    - audit.paths["/etc/sudoers.d"].perms: not set
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - No audit rule that the host loads watches the path that the profile names for the permissions it names, or the host records nothing at all.
+
+RHEL-09-654225 FAIL
+  audit.path-audited FAIL
+    - audit.paths["/etc/group"].perms: not set
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - No audit rule that the host loads watches the path that the profile names for the permissions it names, or the host records nothing at all.
+
+RHEL-09-654230 FAIL
+  audit.path-audited FAIL
+    - audit.paths["/etc/gshadow"].perms: not set
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - No audit rule that the host loads watches the path that the profile names for the permissions it names, or the host records nothing at all.
+
+RHEL-09-654235 FAIL
+  audit.path-audited FAIL
+    - audit.paths["/etc/security/opasswd"].perms: not set
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - No audit rule that the host loads watches the path that the profile names for the permissions it names, or the host records nothing at all.
+
+RHEL-09-654240 FAIL
+  audit.path-audited FAIL
+    - audit.paths["/etc/passwd"].perms: not set
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - No audit rule that the host loads watches the path that the profile names for the permissions it names, or the host records nothing at all.
+
+RHEL-09-654245 FAIL
+  audit.path-audited FAIL
+    - audit.paths["/etc/shadow"].perms: not set
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - No audit rule that the host loads watches the path that the profile names for the permissions it names, or the host records nothing at all.

@@ -106,7 +106,7 @@
   <div class="wrap two">
     <div>
       <h2>Run it on a host, get a clear list</h2>
-      <p class="sub" style="margin-bottom:0">Run it as root. The default profile is the KISA technical vulnerability assessment guide for critical infrastructure (Unix, U-01 to U-67, 2026 edition); <code>essentials</code> and the Ubuntu 22.04 STIG are profiles over the same checks, and your own goes into a policy pack.</p>
+      <p class="sub" style="margin-bottom:0">Run it as root. The default profile is the KISA technical vulnerability assessment guide for critical infrastructure (Unix, U-01 to U-67, 2026 edition); <code>essentials</code> and the STIG of Ubuntu 22.04 and RHEL 9 are profiles over the same checks, and your own goes into a policy pack.</p>
       <ul class="checks">
         <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg><span><b>Hosts and images.</b> A running system, a filesystem mounted elsewhere, or a container image straight from a <code>docker save</code> archive.</span></li>
         <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg><span><b>Many outputs.</b> Table, JSON (with a schema), SARIF, JUnit, and one self-contained HTML report for many hosts.</span></li>
@@ -263,6 +263,7 @@ vmsctl report *.json --output report.html</pre><button class="copy" type="button
       <a href="https://github.com/with-developer/vmsctl/blob/main/docs/README.md">All documentation</a> ·
       <a href="https://github.com/with-developer/vmsctl/blob/main/docs/comparison.md">How it compares</a> ·
       <a href="stig/ubuntu2204/">Ubuntu 22.04 STIG controls</a> ·
+      <a href="stig/rhel9/">RHEL 9 STIG controls</a> ·
       <a href="https://github.com/with-developer/vmsctl/blob/main/docs/rules.md">Rule reference</a> ·
       <a href="https://github.com/with-developer/vmsctl/blob/main/SECURITY.md">Security</a>
     </span>

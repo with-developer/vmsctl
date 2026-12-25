@@ -109,10 +109,7 @@ func TestNoPlantedSecretInAScan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc, err := json.Marshal(res)
-	if err != nil {
-		t.Fatal(err)
-	}
+	doc := noPlanted(t, res)
 	if len(res.Checks) < 100 {
 		t.Fatalf("only %d checks ran", len(res.Checks))
 	}
@@ -127,13 +124,84 @@ func TestNoPlantedSecretInAScan(t *testing.T) {
 			t.Errorf("%s is %q: the scan did not read what it was to be tested on", ref, st)
 		}
 	}
-	if !strings.Contains(string(doc), "writable by svc, a name of /etc/gshadow") {
+	if !strings.Contains(doc, "writable by svc, a name of /etc/gshadow") {
 		t.Error("/etc/gshadow was not read")
 	}
 	for _, file := range []string{"/srv/homes/agent/.snmp/snmpd.conf", "/usr/local/etc/snmp/snmpd.conf", "/srv/jail/srv/dns/site.conf"} {
-		if !strings.Contains(string(doc), file+":1") {
+		if !strings.Contains(doc, file+":1") {
 			t.Errorf("%s was not read", file)
 		}
+	}
+}
+
+// The profiles for one system only have checks that the host above does not run: the same secrets on Enterprise Linux 9, and a program for core
+// dumps with a token in its arguments.
+func TestNoPlantedSecretInASTIGScan(t *testing.T) {
+	content, err := engine.Load(rules.FS, profiles.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := engine.New(content, collect.All()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, osRelease := range map[string]string{
+		"stig-rhel9":      "ID=rocky\nID_LIKE=\"rhel centos fedora\"\nVERSION_ID=\"9.6\"\nNAME=\"Rocky Linux\"\n",
+		"stig-ubuntu2204": "ID=ubuntu\nID_LIKE=debian\nVERSION_ID=\"22.04\"\nNAME=\"Ubuntu\"\n",
+	} {
+		host := plantedHost().
+			AddFile("/etc/os-release", osRelease, 0o644, 0, 0).
+			AddFile("/etc/sysctl.d/50-crash.conf", "kernel.core_pattern = |/usr/local/bin/report --token=PLANTEDCORE %p\n", 0o644, 0, 0)
+		res, err := e.Scan(context.Background(), hostfs.NewTestHost(host, nil, false), engine.Options{Profiles: []string{id}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc := noPlanted(t, res)
+		if id == "stig-rhel9" {
+			if !strings.Contains(doc, "|/usr/local/bin/report") {
+				t.Error("the program for core dumps was not looked at")
+			}
+			// The same line with the mistakes and spellings that a file can have.
+			for _, line := range []string{
+				`kernel.core_pattern = "|/usr/local/bin/report --token=PLANTEDCORE"`,
+				`kernel.core_pattern = '|/usr/local/bin/report --token=PLANTEDCORE'`,
+				`kernel.core_pattern = "| /usr/local/bin/report --token=PLANTEDCORE"`,
+				`kernel.core_pattern = | /usr/local/bin/report --token=PLANTEDCORE`,
+				`kernel.core_pattern = =|/usr/local/bin/report --token=PLANTEDCORE`,
+				`kernel.core_pattern = = |/usr/local/bin/report --token=PLANTEDCORE`,
+				`kernel.core_pattern = core --token=PLANTEDCORE`,
+				`-kernel.core_pattern = "|/usr/local/bin/report --token=PLANTEDCORE"`,
+				`kernel/core_pattern = "|/usr/local/bin/report --token=PLANTEDCORE"`,
+				`kernel.core_* = "|/usr/local/bin/report --token=PLANTEDCORE"`,
+			} {
+				host.AddFile("/etc/sysctl.d/50-crash.conf", line+"\n", 0o644, 0, 0)
+				again, err := e.Scan(context.Background(), hostfs.NewTestHost(host, nil, false), engine.Options{Profiles: []string{id}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !strings.Contains(noPlanted(t, again), "50-crash.conf:1") {
+					t.Errorf("%s: the line was not looked at", line)
+				}
+			}
+		}
+		ran := 0
+		for _, c := range res.Checks {
+			if c.Status != engine.StatusNotApplicable {
+				ran++
+			}
+		}
+		if ran < 40 {
+			t.Errorf("%s: only %d checks ran", id, ran)
+		}
+	}
+}
+
+// noPlanted reports the planted secrets in a result, and returns it as JSON.
+func noPlanted(t *testing.T, res *engine.Result) string {
+	t.Helper()
+	doc, err := json.Marshal(res)
+	if err != nil {
+		t.Fatal(err)
 	}
 	// the key file's path names it; the path is not a secret, its content is
 	for _, m := range regexp.MustCompile(`.{0,60}PLANTED[A-Z]*(?:-is-not-a-secret)?.{0,30}`).FindAllString(string(doc), -1) {
@@ -141,4 +209,5 @@ func TestNoPlantedSecretInAScan(t *testing.T) {
 			t.Errorf("a planted secret is in the result: %s", m)
 		}
 	}
+	return string(doc)
 }

@@ -1,0 +1,1322 @@
+# Red Hat Enterprise Linux 9 Security Technical Implementation Guide (STIG), V2R10 (30 September 2026), published by DISA (the US
+# Department of Defense): the controls that vmsctl checks. The control IDs and importance (CAT I = high, CAT II = medium, CAT III = low)
+# are the STIG's, and the STIG is a US government work; the titles are vmsctl's own short wording.
+#
+# A check is mapped to a control only when it decides what the STIG's check text asks for, or more, never less: a looser check would let a
+# host pass a control it fails. The rest of the STIG (mount options, the modes of system files, files without an owner, FIPS and the crypto policies, the audit rules
+# for system calls, auditd.conf, sudo, the boot loader, the graphical session, ...) is not checked yet, so this profile says nothing about it:
+# it is not a complete STIG assessment. See docs/stig.md.
+#
+# DISA wrote the STIG for RHEL. Rocky Linux and AlmaLinux are rebuilds with the same packages, paths and defaults, so the same checks say the
+# same there.
+id: stig-rhel9
+revision: 1
+os: [rhel-9, rocky-9, almalinux-9]
+standard_controls: 445
+title: Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
+title_ko: Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
+controls:
+  - id: RHEL-09-211040
+    title: The systemd journal is running
+    title_ko: systemd 저널이 실행 중임
+    severity: medium
+    area: logs
+    checks: [services.unit-active]
+    params:
+      services.unit-active: {unit: systemd-journald.service}
+  - id: RHEL-09-211050
+    title: Ctrl-Alt-Delete does not reboot the host
+    title_ko: Ctrl-Alt-Delete로 호스트가 재부팅되지 않음
+    severity: high
+    area: services
+    checks: [services.unit-masked]
+    params:
+      services.unit-masked: {unit: ctrl-alt-del.target}
+  - id: RHEL-09-211055
+    title: The debug shell cannot be started
+    title_ko: 디버그 셸을 시작할 수 없음
+    severity: medium
+    area: services
+    checks: [services.unit-masked]
+    params:
+      services.unit-masked: {unit: debug-shell.service}
+  - id: RHEL-09-213010
+    title: Kernel messages are restricted to privileged users
+    title_ko: 커널 메시지를 권한 있는 사용자만 볼 수 있음
+    severity: medium
+    area: services
+    checks: [sysctl.dmesg-restrict]
+  - id: RHEL-09-213015
+    title: Unprivileged users cannot profile the kernel
+    title_ko: 일반 사용자가 커널을 프로파일링할 수 없음
+    severity: medium
+    area: services
+    checks: [sysctl.parameter]
+    params:
+      sysctl.parameter: {name: kernel.perf_event_paranoid, value: "2"}
+  - id: RHEL-09-213020
+    title: No other kernel can be loaded for a later start
+    title_ko: 다른 커널을 메모리에 올려 두었다가 실행할 수 없음
+    severity: medium
+    area: services
+    checks: [sysctl.parameter]
+    params:
+      sysctl.parameter: {name: kernel.kexec_load_disabled, value: "1"}
+  - id: RHEL-09-213025
+    title: Kernel addresses are hidden from unprivileged users
+    title_ko: 커널 주소가 일반 사용자에게 보이지 않음
+    severity: medium
+    area: services
+    checks: [sysctl.parameter]
+    params:
+      sysctl.parameter: {name: kernel.kptr_restrict, value: "1"}
+  - id: RHEL-09-213030
+    title: Hard links to files of others are restricted
+    title_ko: 다른 사용자 파일로 연결되는 하드 링크가 제한됨
+    severity: medium
+    area: services
+    checks: [sysctl.parameter]
+    params:
+      sysctl.parameter: {name: fs.protected_hardlinks, value: "1"}
+  - id: RHEL-09-213035
+    title: Symbolic links in shared directories are restricted
+    title_ko: 공유 디렉터리의 심볼릭 링크가 제한됨
+    severity: medium
+    area: services
+    checks: [sysctl.parameter]
+    params:
+      sysctl.parameter: {name: fs.protected_symlinks, value: "1"}
+  - id: RHEL-09-213040
+    title: The kernel stores no core dumps
+    title_ko: 커널이 코어 덤프를 저장하지 않음
+    severity: medium
+    area: services
+    checks: [sysctl.parameter]
+    params:
+      sysctl.parameter: {name: kernel.core_pattern, value: "|/bin/false"}
+  - id: RHEL-09-213075
+    title: Unprivileged users cannot load BPF programs
+    title_ko: 일반 사용자가 BPF 프로그램을 올릴 수 없음
+    severity: medium
+    area: services
+    checks: [sysctl.parameter]
+    params:
+      sysctl.parameter: {name: kernel.unprivileged_bpf_disabled, value: "1"}
+  - id: RHEL-09-213080
+    title: A process can trace only its descendants
+    title_ko: 프로세스가 자신의 하위 프로세스만 추적할 수 있음
+    severity: medium
+    area: services
+    checks: [sysctl.parameter]
+    params:
+      sysctl.parameter: {name: kernel.yama.ptrace_scope, value: "1"}
+  - id: RHEL-09-213100
+    title: systemd takes no core dumps
+    title_ko: systemd가 코어 덤프를 받지 않음
+    severity: medium
+    area: services
+    checks: [services.unit-masked]
+    params:
+      services.unit-masked: {unit: systemd-coredump.socket}
+  - id: RHEL-09-213105
+    title: User namespaces are off
+    title_ko: 사용자 네임스페이스가 꺼져 있음
+    severity: medium
+    area: services
+    checks: [sysctl.parameter]
+    params:
+      sysctl.parameter: {name: user.max_user_namespaces, value: "0"}
+  - id: RHEL-09-213115
+    title: kdump cannot be started
+    title_ko: kdump를 시작할 수 없음
+    severity: medium
+    area: services
+    checks: [services.unit-masked]
+    params:
+      services.unit-masked: {unit: kdump.service}
+  - id: RHEL-09-215010
+    title: subscription-manager is installed
+    title_ko: subscription-manager 패키지가 설치되어 있음
+    severity: medium
+    area: patches
+    checks: [packages.installed]
+    params:
+      packages.installed: {package: subscription-manager}
+  - id: RHEL-09-215015
+    title: No FTP server (vsftpd) is installed
+    title_ko: FTP 서버(vsftpd)가 설치되어 있지 않음
+    severity: high
+    area: services
+    checks: [packages.absent]
+    params:
+      packages.absent: {package: vsftpd}
+  - id: RHEL-09-215020
+    title: sendmail is not installed
+    title_ko: sendmail이 설치되어 있지 않음
+    severity: medium
+    area: services
+    checks: [packages.absent]
+    params:
+      packages.absent: {package: sendmail}
+  - id: RHEL-09-215025
+    title: The NFS tools are not installed
+    title_ko: NFS 도구(nfs-utils)가 설치되어 있지 않음
+    severity: medium
+    area: services
+    checks: [packages.absent]
+    params:
+      packages.absent: {package: nfs-utils}
+  - id: RHEL-09-215040
+    title: The telnet server is not installed
+    title_ko: telnet 서버가 설치되어 있지 않음
+    severity: medium
+    area: services
+    checks: [packages.absent]
+    params:
+      packages.absent: {package: telnet-server}
+  - id: RHEL-09-215045
+    title: gssproxy is not installed
+    title_ko: gssproxy가 설치되어 있지 않음
+    severity: medium
+    area: services
+    checks: [packages.absent]
+    params:
+      packages.absent: {package: gssproxy}
+  - id: RHEL-09-215050
+    title: iprutils is not installed
+    title_ko: iprutils가 설치되어 있지 않음
+    severity: medium
+    area: services
+    checks: [packages.absent]
+    params:
+      packages.absent: {package: iprutils}
+  - id: RHEL-09-215055
+    title: tuned is not installed
+    title_ko: tuned가 설치되어 있지 않음
+    severity: medium
+    area: services
+    checks: [packages.absent]
+    params:
+      packages.absent: {package: tuned}
+  - id: RHEL-09-215060
+    title: The TFTP server is not installed
+    title_ko: TFTP 서버가 설치되어 있지 않음
+    severity: high
+    area: services
+    checks: [packages.absent]
+    params:
+      packages.absent: {package: tftp-server}
+  - id: RHEL-09-215070
+    title: No graphical display server is installed
+    title_ko: 그래픽 디스플레이 서버(X.Org)가 설치되어 있지 않음
+    severity: medium
+    area: services
+    checks: [packages.absent]
+    params:
+      packages.absent: {package: xorg-x11-server-common}
+  - id: RHEL-09-215075
+    title: openssl-pkcs11, which smart card logins need, is installed
+    title_ko: 스마트카드 로그인에 필요한 openssl-pkcs11이 설치되어 있음
+    severity: medium
+    area: accounts
+    checks: [packages.installed]
+    params:
+      packages.installed: {package: openssl-pkcs11}
+  - id: RHEL-09-215080
+    title: The GnuTLS tools are installed
+    title_ko: GnuTLS 도구가 설치되어 있음
+    severity: medium
+    area: services
+    checks: [packages.installed]
+    params:
+      packages.installed: {package: gnutls-utils}
+  - id: RHEL-09-215085
+    title: The NSS tools are installed
+    title_ko: NSS 도구가 설치되어 있음
+    severity: medium
+    area: services
+    checks: [packages.installed]
+    params:
+      packages.installed: {package: nss-tools}
+  - id: RHEL-09-215090
+    title: rng-tools is installed
+    title_ko: rng-tools가 설치되어 있음
+    severity: medium
+    area: services
+    checks: [packages.installed]
+    params:
+      packages.installed: {package: rng-tools}
+  - id: RHEL-09-215095
+    title: A mail command (s-nail) is installed
+    title_ko: 메일 명령(s-nail)이 설치되어 있음
+    severity: medium
+    area: logs
+    checks: [packages.installed]
+    params:
+      packages.installed: {package: s-nail}
+  - id: RHEL-09-215100
+    title: The system-wide crypto policies are installed
+    title_ko: 시스템 전체 암호화 정책(crypto-policies)이 설치되어 있음
+    severity: high
+    area: services
+    checks: [packages.installed]
+    params:
+      packages.installed: {package: crypto-policies}
+  - id: RHEL-09-215101
+    title: Postfix is installed, to send mail about audit failures
+    title_ko: 감사 실패를 메일로 알릴 Postfix가 설치되어 있음
+    severity: medium
+    area: logs
+    checks: [packages.installed]
+    params:
+      packages.installed: {package: postfix}
+  - id: RHEL-09-231040
+    title: The automounter does not start
+    title_ko: 자동 마운트 서비스(autofs)가 시작하지 않음
+    severity: medium
+    area: services
+    checks: [services.no-automount]
+  - id: RHEL-09-232075
+    title: /etc/passwd is not writable by others (0644 or stricter)
+    title_ko: /etc/passwd를 다른 사용자가 쓸 수 없음(0644 이하)
+    severity: medium
+    area: files
+    checks: [files.passwd-perms]
+  - id: RHEL-09-232130
+    title: root owns /etc/passwd
+    title_ko: /etc/passwd의 소유자가 root임
+    severity: medium
+    area: files
+    checks: [files.passwd-perms]
+  - id: RHEL-09-232150
+    title: root owns /etc/shadow
+    title_ko: /etc/shadow의 소유자가 root임
+    severity: medium
+    area: files
+    checks: [files.shadow-perms]
+  - id: RHEL-09-251010
+    title: firewalld is installed
+    title_ko: firewalld가 설치되어 있음
+    severity: medium
+    area: services
+    checks: [packages.installed]
+    params:
+      packages.installed: {package: firewalld}
+  - id: RHEL-09-251015
+    title: firewalld is running
+    title_ko: firewalld가 실행 중임
+    severity: medium
+    area: services
+    checks: [services.unit-active]
+    params:
+      services.unit-active: {unit: firewalld.service}
+  - id: RHEL-09-251045
+    title: The BPF compiler of the kernel is hardened for all users
+    title_ko: 커널의 BPF 컴파일러가 모든 사용자에 대해 보호됨
+    severity: medium
+    area: services
+    checks: [sysctl.parameter]
+    params:
+      sysctl.parameter: {name: net.core.bpf_jit_harden, value: "2"}
+  - id: RHEL-09-252010
+    title: chrony is installed
+    title_ko: chrony가 설치되어 있음
+    severity: medium
+    area: logs
+    checks: [packages.installed]
+    params:
+      packages.installed: {package: chrony}
+  - id: RHEL-09-252015
+    title: chronyd is running
+    title_ko: chronyd가 실행 중임
+    severity: medium
+    area: logs
+    checks: [services.unit-active]
+    params:
+      services.unit-active: {unit: chronyd.service}
+  - id: RHEL-09-253010
+    title: TCP SYN cookies are on
+    title_ko: TCP SYN 쿠키가 켜져 있음
+    severity: medium
+    area: services
+    checks: [sysctl.syncookies]
+  - id: RHEL-09-253015
+    title: "IPv4: ICMP redirects are ignored"
+    title_ko: "IPv4: ICMP 리다이렉트를 받지 않음"
+    severity: medium
+    area: services
+    checks: [sysctl.parameter]
+    params:
+      sysctl.parameter: {name: net.ipv4.conf.all.accept_redirects, value: "0"}
+  - id: RHEL-09-253020
+    title: "IPv4: source-routed packets are refused"
+    title_ko: "IPv4: 소스 라우팅 패킷을 받지 않음"
+    severity: medium
+    area: services
+    checks: [sysctl.parameter]
+    params:
+      sysctl.parameter: {name: net.ipv4.conf.all.accept_source_route, value: "0"}
+  - id: RHEL-09-253025
+    title: "IPv4: packets with impossible addresses are logged"
+    title_ko: "IPv4: 있을 수 없는 주소의 패킷을 로그에 남김"
+    severity: medium
+    area: services
+    checks: [sysctl.parameter]
+    params:
+      sysctl.parameter: {name: net.ipv4.conf.all.log_martians, value: "1"}
+  - id: RHEL-09-253030
+    title: "IPv4: a new interface logs packets with impossible addresses"
+    title_ko: "IPv4: 새 인터페이스도 있을 수 없는 주소의 패킷을 로그에 남김"
+    severity: medium
+    area: services
+    checks: [sysctl.parameter]
+    params:
+      sysctl.parameter: {name: net.ipv4.conf.default.log_martians, value: "1"}
+  - id: RHEL-09-253035
+    title: "IPv4: strict reverse path filtering is on"
+    title_ko: "IPv4: 엄격한 역경로 필터링이 켜져 있음"
+    severity: medium
+    area: services
+    checks: [sysctl.parameter]
+    params:
+      sysctl.parameter: {name: net.ipv4.conf.all.rp_filter, value: "1"}
+  - id: RHEL-09-253040
+    title: "IPv4: a new interface ignores ICMP redirects"
+    title_ko: "IPv4: 새 인터페이스도 ICMP 리다이렉트를 받지 않음"
+    severity: medium
+    area: services
+    checks: [sysctl.parameter]
+    params:
+      sysctl.parameter: {name: net.ipv4.conf.default.accept_redirects, value: "0"}
+  - id: RHEL-09-253045
+    title: "IPv4: a new interface refuses source-routed packets"
+    title_ko: "IPv4: 새 인터페이스도 소스 라우팅 패킷을 받지 않음"
+    severity: medium
+    area: services
+    checks: [sysctl.parameter]
+    params:
+      sysctl.parameter: {name: net.ipv4.conf.default.accept_source_route, value: "0"}
+  - id: RHEL-09-253050
+    title: "IPv4: a new interface has strict reverse path filtering"
+    title_ko: "IPv4: 새 인터페이스도 엄격한 역경로 필터링을 씀"
+    severity: medium
+    area: services
+    checks: [sysctl.parameter]
+    params:
+      sysctl.parameter: {name: net.ipv4.conf.default.rp_filter, value: "1"}
+  - id: RHEL-09-253055
+    title: Broadcast pings get no answer
+    title_ko: 브로드캐스트 핑에 응답하지 않음
+    severity: medium
+    area: services
+    checks: [sysctl.icmp-broadcast]
+  - id: RHEL-09-253060
+    title: Bogus ICMP error responses are not logged
+    title_ko: 잘못된 ICMP 오류 응답을 로그에 남기지 않음
+    severity: medium
+    area: services
+    checks: [sysctl.parameter]
+    params:
+      sysctl.parameter: {name: net.ipv4.icmp_ignore_bogus_error_responses, value: "1"}
+  - id: RHEL-09-253065
+    title: "IPv4: no ICMP redirects are sent"
+    title_ko: "IPv4: ICMP 리다이렉트를 보내지 않음"
+    severity: medium
+    area: services
+    checks: [sysctl.parameter]
+    params:
+      sysctl.parameter: {name: net.ipv4.conf.all.send_redirects, value: "0"}
+  - id: RHEL-09-253070
+    title: "IPv4: a new interface sends no ICMP redirects"
+    title_ko: "IPv4: 새 인터페이스도 ICMP 리다이렉트를 보내지 않음"
+    severity: medium
+    area: services
+    checks: [sysctl.parameter]
+    params:
+      sysctl.parameter: {name: net.ipv4.conf.default.send_redirects, value: "0"}
+  - id: RHEL-09-253075
+    title: IPv4 packets are not forwarded
+    title_ko: IPv4 패킷을 전달하지 않음
+    severity: medium
+    area: services
+    checks: [sysctl.parameter]
+    params:
+      sysctl.parameter: {name: net.ipv4.conf.all.forwarding, value: "0"}
+  - id: RHEL-09-254010
+    title: "IPv6: router advertisements are ignored"
+    title_ko: "IPv6: 라우터 광고를 받지 않음"
+    severity: medium
+    area: services
+    checks: [sysctl.parameter]
+    params:
+      sysctl.parameter: {name: net.ipv6.conf.all.accept_ra, value: "0"}
+  - id: RHEL-09-254015
+    title: "IPv6: ICMP redirects are ignored"
+    title_ko: "IPv6: ICMP 리다이렉트를 받지 않음"
+    severity: medium
+    area: services
+    checks: [sysctl.parameter]
+    params:
+      sysctl.parameter: {name: net.ipv6.conf.all.accept_redirects, value: "0"}
+  - id: RHEL-09-254020
+    title: "IPv6: source-routed packets are refused"
+    title_ko: "IPv6: 소스 라우팅 패킷을 받지 않음"
+    severity: medium
+    area: services
+    checks: [sysctl.parameter]
+    params:
+      sysctl.parameter: {name: net.ipv6.conf.all.accept_source_route, value: "0"}
+  - id: RHEL-09-254025
+    title: IPv6 packets are not forwarded
+    title_ko: IPv6 패킷을 전달하지 않음
+    severity: medium
+    area: services
+    checks: [sysctl.parameter]
+    params:
+      sysctl.parameter: {name: net.ipv6.conf.all.forwarding, value: "0"}
+  - id: RHEL-09-254030
+    title: "IPv6: a new interface ignores router advertisements"
+    title_ko: "IPv6: 새 인터페이스도 라우터 광고를 받지 않음"
+    severity: medium
+    area: services
+    checks: [sysctl.parameter]
+    params:
+      sysctl.parameter: {name: net.ipv6.conf.default.accept_ra, value: "0"}
+  - id: RHEL-09-254035
+    title: "IPv6: a new interface ignores ICMP redirects"
+    title_ko: "IPv6: 새 인터페이스도 ICMP 리다이렉트를 받지 않음"
+    severity: medium
+    area: services
+    checks: [sysctl.parameter]
+    params:
+      sysctl.parameter: {name: net.ipv6.conf.default.accept_redirects, value: "0"}
+  - id: RHEL-09-254040
+    title: "IPv6: a new interface refuses source-routed packets"
+    title_ko: "IPv6: 새 인터페이스도 소스 라우팅 패킷을 받지 않음"
+    severity: medium
+    area: services
+    checks: [sysctl.parameter]
+    params:
+      sysctl.parameter: {name: net.ipv6.conf.default.accept_source_route, value: "0"}
+  - id: RHEL-09-255010
+    title: The SSH server is installed
+    title_ko: SSH 서버가 설치되어 있음
+    severity: medium
+    area: services
+    checks: [packages.installed]
+    params:
+      packages.installed: {package: openssh-server}
+  - id: RHEL-09-255015
+    title: The SSH server is running
+    title_ko: SSH 서버가 실행 중임
+    severity: medium
+    area: services
+    checks: [services.unit-active]
+    params:
+      services.unit-active: {unit: sshd.service}
+  - id: RHEL-09-255020
+    title: The SSH client is installed
+    title_ko: SSH 클라이언트가 설치되어 있음
+    severity: medium
+    area: services
+    checks: [packages.installed]
+    params:
+      packages.installed: {package: openssh-clients}
+  - id: RHEL-09-255030
+    title: SSH logs connection attempts in detail
+    title_ko: SSH가 접속 시도를 자세히 기록함
+    severity: medium
+    area: logs
+    checks: [ssh.setting, ssh.match-setting, ssh.review-other-server]
+    params:
+      ssh.setting: {setting: loglevel, pattern: "verbose"}
+      ssh.match-setting: {setting: loglevel, pattern: "verbose"}
+  - id: RHEL-09-255035
+    title: SSH accepts public keys
+    title_ko: SSH가 공개 키 인증을 받음
+    severity: medium
+    area: services
+    checks: [ssh.setting, ssh.match-setting, ssh.review-other-server]
+    params:
+      ssh.setting: {setting: pubkeyauthentication, pattern: "yes"}
+      ssh.match-setting: {setting: pubkeyauthentication, pattern: "yes"}
+  - id: RHEL-09-255040
+    title: SSH allows no empty passwords
+    title_ko: SSH가 빈 비밀번호를 허용하지 않음
+    severity: high
+    area: services
+    checks: [ssh.setting, ssh.match-setting, ssh.review-other-server]
+    params:
+      ssh.setting: {setting: permitemptypasswords, pattern: "no"}
+      ssh.match-setting: {setting: permitemptypasswords, pattern: "no"}
+  - id: RHEL-09-255045
+    title: SSH does not let root log in
+    title_ko: SSH로 root가 로그인할 수 없음
+    severity: medium
+    area: services
+    checks: [ssh.setting, ssh.match-setting, ssh.review-other-server]
+    params:
+      ssh.setting: {setting: permitrootlogin, pattern: "no"}
+      ssh.match-setting: {setting: permitrootlogin, pattern: "no"}
+  - id: RHEL-09-255050
+    title: SSH uses PAM
+    title_ko: SSH가 PAM을 사용함
+    severity: high
+    area: services
+    checks: [ssh.setting, ssh.match-setting, ssh.review-other-server]
+    params:
+      ssh.setting: {setting: usepam, pattern: "yes"}
+      ssh.match-setting: {setting: usepam, pattern: "yes"}
+  - id: RHEL-09-255080
+    title: SSH trusts no host in place of its users
+    title_ko: SSH가 호스트를 믿고 사용자를 통과시키지 않음
+    severity: medium
+    area: services
+    checks: [ssh.setting, ssh.match-setting, ssh.review-other-server]
+    params:
+      ssh.setting: {setting: hostbasedauthentication, pattern: "no"}
+      ssh.match-setting: {setting: hostbasedauthentication, pattern: "no"}
+  - id: RHEL-09-255085
+    title: SSH users cannot set environment variables of the server
+    title_ko: SSH 사용자가 서버의 환경 변수를 정할 수 없음
+    severity: medium
+    area: services
+    checks: [ssh.setting, ssh.match-setting, ssh.review-other-server]
+    params:
+      ssh.setting: {setting: permituserenvironment, pattern: "no"}
+      ssh.match-setting: {setting: permituserenvironment, pattern: "no"}
+  - id: RHEL-09-255090
+    title: SSH renews session keys after an amount of data and a time
+    title_ko: SSH가 일정한 데이터양과 시간이 지나면 세션 키를 새로 만듦
+    severity: medium
+    area: services
+    checks: [ssh.setting, ssh.match-setting, ssh.review-other-server]
+    params:
+      ssh.setting: {setting: rekeylimit, pattern: "[1-9][0-9]*[kmg]? +[1-9][0-9]*[0-9smhdw]*"}
+      ssh.match-setting: {setting: rekeylimit, pattern: "[1-9][0-9]*[kmg]? +[1-9][0-9]*[0-9smhdw]*"}
+  - id: RHEL-09-255095
+    title: SSH closes a connection after one unanswered check of its client
+    title_ko: SSH가 클라이언트 확인에 한 번 응답이 없으면 연결을 끊음
+    severity: medium
+    area: services
+    checks: [ssh.setting, ssh.match-setting, ssh.review-other-server]
+    params:
+      ssh.setting: {setting: clientalivecountmax, pattern: "1"}
+      ssh.match-setting: {setting: clientalivecountmax, pattern: "1"}
+  - id: RHEL-09-255100
+    title: SSH checks a silent client within 10 minutes
+    title_ko: SSH가 응답 없는 클라이언트를 10분 안에 확인함
+    severity: medium
+    area: services
+    checks: [ssh.setting, ssh.match-setting, ssh.review-other-server]
+    params:
+      ssh.setting: {setting: clientaliveinterval, pattern: "([1-9][0-9]?|[1-5][0-9][0-9]|600)s?|([1-9]|10)m"}
+      ssh.match-setting: {setting: clientaliveinterval, pattern: "([1-9][0-9]?|[1-5][0-9][0-9]|600)s?|([1-9]|10)m"}
+  - id: RHEL-09-255135
+    title: SSH does not accept GSSAPI authentication
+    title_ko: SSH가 GSSAPI 인증을 받지 않음
+    severity: medium
+    area: services
+    checks: [ssh.setting, ssh.match-setting, ssh.review-other-server]
+    params:
+      ssh.setting: {setting: gssapiauthentication, pattern: "no"}
+      ssh.match-setting: {setting: gssapiauthentication, pattern: "no"}
+  - id: RHEL-09-255140
+    title: SSH does not check passwords with Kerberos
+    title_ko: SSH가 Kerberos로 비밀번호를 확인하지 않음
+    severity: medium
+    area: services
+    checks: [ssh.setting, ssh.match-setting, ssh.review-other-server]
+    params:
+      ssh.setting: {setting: kerberosauthentication, pattern: "no"}
+      ssh.match-setting: {setting: kerberosauthentication, pattern: "no"}
+  - id: RHEL-09-255145
+    title: SSH ignores .rhosts files
+    title_ko: SSH가 .rhosts 파일을 무시함
+    severity: medium
+    area: services
+    checks: [ssh.setting, ssh.match-setting, ssh.review-other-server]
+    params:
+      ssh.setting: {setting: ignorerhosts, pattern: "yes"}
+      ssh.match-setting: {setting: ignorerhosts, pattern: "yes"}
+  - id: RHEL-09-255150
+    title: SSH ignores the known hosts of its users
+    title_ko: SSH가 사용자의 known_hosts 파일을 무시함
+    severity: medium
+    area: services
+    checks: [ssh.setting, ssh.match-setting, ssh.review-other-server]
+    params:
+      ssh.setting: {setting: ignoreuserknownhosts, pattern: "yes"}
+      ssh.match-setting: {setting: ignoreuserknownhosts, pattern: "yes"}
+  - id: RHEL-09-255155
+    title: SSH does not forward X11
+    title_ko: SSH가 X11을 전달하지 않음
+    severity: medium
+    area: services
+    checks: [ssh.setting, ssh.match-setting, ssh.review-other-server]
+    params:
+      ssh.setting: {setting: x11forwarding, pattern: "no"}
+      ssh.match-setting: {setting: x11forwarding, pattern: "no"}
+  - id: RHEL-09-255160
+    title: SSH checks the permissions of the files it reads in home directories
+    title_ko: SSH가 홈 디렉터리에서 읽는 파일의 권한을 확인함
+    severity: medium
+    area: services
+    checks: [ssh.setting, ssh.match-setting, ssh.review-other-server]
+    params:
+      ssh.setting: {setting: strictmodes, pattern: "yes"}
+      ssh.match-setting: {setting: strictmodes, pattern: "yes"}
+  - id: RHEL-09-255165
+    title: SSH shows a user the last login
+    title_ko: SSH가 로그인할 때 마지막 로그인 시각을 보여 줌
+    severity: medium
+    area: services
+    checks: [ssh.setting, ssh.match-setting, ssh.review-other-server]
+    params:
+      ssh.setting: {setting: printlastlog, pattern: "yes"}
+      ssh.match-setting: {setting: printlastlog, pattern: "yes"}
+  - id: RHEL-09-255175
+    title: SSH binds forwarded X11 displays to the loopback address
+    title_ko: SSH가 전달하는 X11 디스플레이를 루프백 주소에만 엶
+    severity: medium
+    area: services
+    checks: [ssh.setting, ssh.match-setting, ssh.review-other-server]
+    params:
+      ssh.setting: {setting: x11uselocalhost, pattern: "yes"}
+      ssh.match-setting: {setting: x11uselocalhost, pattern: "yes"}
+  - id: RHEL-09-411010
+    title: A new password expires after 180 days
+    title_ko: 새 비밀번호가 180일 뒤에 만료됨
+    severity: medium
+    area: accounts
+    checks: [accounts.password-max-age]
+    params:
+      accounts.password-max-age: {max_days: 180}
+  - id: RHEL-09-411020
+    title: A new account gets a home directory
+    title_ko: 새 계정에 홈 디렉터리가 만들어짐
+    severity: medium
+    area: accounts
+    checks: [accounts.login-defs-setting]
+    params:
+      accounts.login-defs-setting: {setting: CREATE_HOME, pattern: "yes"}
+  - id: RHEL-09-411030
+    title: Every account has its own UID
+    title_ko: 계정마다 고유한 UID를 가짐
+    severity: medium
+    area: accounts
+    checks: [accounts.unique-uids]
+  - id: RHEL-09-411035
+    title: System accounts have no login shell
+    title_ko: 시스템 계정에 로그인 셸이 없음
+    severity: medium
+    area: accounts
+    checks: [accounts.system-account-shells]
+  - id: RHEL-09-411065
+    title: The home directory of every account that can log in exists
+    title_ko: 로그인할 수 있는 모든 계정의 홈 디렉터리가 있음
+    severity: medium
+    area: accounts
+    checks: [homes.exists]
+  - id: RHEL-09-411075
+    title: An account is locked after three failed logins
+    title_ko: 로그인에 세 번 실패하면 계정이 잠김
+    severity: medium
+    area: accounts
+    checks: [accounts.lockout-setting]
+    params:
+      accounts.lockout-setting: {setting: deny, pattern: "[1-3]"}
+  - id: RHEL-09-411080
+    title: faillock.conf applies the lock after failed logins to root too
+    title_ko: faillock.conf가 로그인 실패로 인한 잠금을 root에도 적용함
+    severity: medium
+    area: accounts
+    checks: [accounts.lockout-setting]
+    params:
+      accounts.lockout-setting: {setting: even_deny_root, pattern: "1"}
+  - id: RHEL-09-411085
+    title: Failed logins are counted over at most 15 minutes
+    title_ko: 로그인 실패를 최대 15분 동안 합쳐서 셈
+    severity: medium
+    area: accounts
+    checks: [accounts.lockout-setting]
+    params:
+      accounts.lockout-setting: {setting: fail_interval, pattern: "[1-9][0-9]?|[1-8][0-9][0-9]|900"}
+  - id: RHEL-09-411090
+    title: A locked account stays locked until an administrator unlocks it
+    title_ko: 잠긴 계정이 관리자가 풀 때까지 잠겨 있음
+    severity: medium
+    area: accounts
+    checks: [accounts.lockout-setting]
+    params:
+      accounts.lockout-setting: {setting: unlock_time, pattern: "0"}
+  - id: RHEL-09-411100
+    title: Only root has UID 0
+    title_ko: UID 0인 계정이 root뿐임
+    severity: high
+    area: accounts
+    checks: [accounts.uid0-only-root]
+  - id: RHEL-09-412045
+    title: The name used in a failed login is logged
+    title_ko: 실패한 로그인에 쓰인 사용자 이름을 기록함
+    severity: medium
+    area: accounts
+    checks: [accounts.lockout-setting]
+    params:
+      accounts.lockout-setting: {setting: audit, pattern: "1"}
+  - id: RHEL-09-412050
+    title: login.defs makes a failed console login wait at least four seconds
+    title_ko: login.defs가 콘솔 로그인 실패 뒤 4초 이상 기다리게 함
+    severity: medium
+    area: accounts
+    checks: [accounts.login-defs-setting]
+    params:
+      accounts.login-defs-setting: {setting: FAIL_DELAY, pattern: "[4-9]|[1-9][0-9]+"}
+  - id: RHEL-09-412065
+    title: login.defs sets the default umask to 077
+    title_ko: login.defs의 기본 umask가 077임
+    severity: medium
+    area: files
+    checks: [accounts.login-defs-setting]
+    params:
+      accounts.login-defs-setting: {setting: UMASK, pattern: "0+77"}
+  - id: RHEL-09-431010
+    title: SELinux is enforcing
+    title_ko: SELinux가 강제(enforcing) 모드임
+    severity: high
+    area: files
+    checks: [mac.enabled]
+  - id: RHEL-09-431025
+    title: The SELinux tools (policycoreutils) are installed
+    title_ko: SELinux 도구(policycoreutils)가 설치되어 있음
+    severity: medium
+    area: files
+    checks: [packages.installed]
+    params:
+      packages.installed: {package: policycoreutils}
+  - id: RHEL-09-431030
+    title: The SELinux policy tools (policycoreutils-python-utils) are installed
+    title_ko: SELinux 정책 도구(policycoreutils-python-utils)가 설치되어 있음
+    severity: medium
+    area: files
+    checks: [packages.installed]
+    params:
+      packages.installed: {package: policycoreutils-python-utils}
+  - id: RHEL-09-432010
+    title: sudo is installed
+    title_ko: sudo가 설치되어 있음
+    severity: medium
+    area: accounts
+    checks: [packages.installed]
+    params:
+      packages.installed: {package: sudo}
+  - id: RHEL-09-433010
+    title: fapolicyd is installed
+    title_ko: fapolicyd가 설치되어 있음
+    severity: medium
+    area: files
+    checks: [packages.installed]
+    params:
+      packages.installed: {package: fapolicyd}
+  - id: RHEL-09-433015
+    title: fapolicyd is running
+    title_ko: fapolicyd가 실행 중임
+    severity: medium
+    area: files
+    checks: [services.unit-active]
+    params:
+      services.unit-active: {unit: fapolicyd.service}
+  - id: RHEL-09-611060
+    title: The password rules hold for root too
+    title_ko: 비밀번호 규칙이 root에도 적용됨
+    severity: medium
+    area: accounts
+    checks: [accounts.pwquality-file-setting]
+    params:
+      accounts.pwquality-file-setting: {setting: enforce_for_root, min: "1"}
+  - id: RHEL-09-611065
+    title: A password has a lower-case letter
+    title_ko: 비밀번호에 소문자가 있음
+    severity: medium
+    area: accounts
+    checks: [accounts.pwquality-file-setting]
+    params:
+      accounts.pwquality-file-setting: {setting: lcredit, max: "-1"}
+  - id: RHEL-09-611070
+    title: A password has a digit
+    title_ko: 비밀번호에 숫자가 있음
+    severity: medium
+    area: accounts
+    checks: [accounts.pwquality-file-setting]
+    params:
+      accounts.pwquality-file-setting: {setting: dcredit, max: "-1"}
+  - id: RHEL-09-611075
+    title: A password cannot be changed again within a day
+    title_ko: 비밀번호를 하루 안에 다시 바꿀 수 없음
+    severity: medium
+    area: accounts
+    checks: [accounts.password-min-age]
+    params:
+      accounts.password-min-age: {min_days: 1}
+  - id: RHEL-09-611090
+    title: A password has at least 15 characters
+    title_ko: 비밀번호가 15자 이상임
+    severity: medium
+    area: accounts
+    checks: [accounts.pwquality-file-setting]
+    params:
+      accounts.pwquality-file-setting: {setting: minlen, min: "15"}
+  - id: RHEL-09-611100
+    title: A password has a special character
+    title_ko: 비밀번호에 특수문자가 있음
+    severity: medium
+    area: accounts
+    checks: [accounts.pwquality-file-setting]
+    params:
+      accounts.pwquality-file-setting: {setting: ocredit, max: "-1"}
+  - id: RHEL-09-611105
+    title: Passwords are checked against a dictionary
+    title_ko: 비밀번호를 사전 단어와 대조함
+    severity: medium
+    area: accounts
+    checks: [accounts.pwquality-file-setting]
+    params:
+      accounts.pwquality-file-setting: {setting: dictcheck, min: "1"}
+  - id: RHEL-09-611110
+    title: A password has an upper-case letter
+    title_ko: 비밀번호에 대문자가 있음
+    severity: medium
+    area: accounts
+    checks: [accounts.pwquality-file-setting]
+    params:
+      accounts.pwquality-file-setting: {setting: ucredit, max: "-1"}
+  - id: RHEL-09-611115
+    title: A new password changes at least eight characters of the old one
+    title_ko: 새 비밀번호가 이전 비밀번호에서 8자 이상 바뀜
+    severity: medium
+    area: accounts
+    checks: [accounts.pwquality-file-setting]
+    params:
+      accounts.pwquality-file-setting: {setting: difok, min: "8"}
+  - id: RHEL-09-611120
+    title: A password has at most four characters of one class in a row
+    title_ko: 비밀번호에 같은 종류의 문자가 네 개까지만 이어짐
+    severity: medium
+    area: accounts
+    checks: [accounts.pwquality-file-setting]
+    params:
+      accounts.pwquality-file-setting: {setting: maxclassrepeat, min: "1", max: "4"}
+  - id: RHEL-09-611125
+    title: A password has the same character at most three times in a row
+    title_ko: 비밀번호에 같은 문자가 세 개까지만 이어짐
+    severity: medium
+    area: accounts
+    checks: [accounts.pwquality-file-setting]
+    params:
+      accounts.pwquality-file-setting: {setting: maxrepeat, min: "1", max: "3"}
+  - id: RHEL-09-611130
+    title: A password has characters of all four classes
+    title_ko: 비밀번호에 네 종류의 문자가 모두 있음
+    severity: medium
+    area: accounts
+    checks: [accounts.pwquality-file-setting]
+    params:
+      accounts.pwquality-file-setting: {setting: minclass, min: "4"}
+  - id: RHEL-09-611140
+    title: login.defs hashes new passwords with SHA-512
+    title_ko: login.defs가 새 비밀번호를 SHA-512로 해시하게 함
+    severity: medium
+    area: accounts
+    checks: [accounts.login-defs-setting]
+    params:
+      accounts.login-defs-setting: {setting: ENCRYPT_METHOD, pattern: "SHA512"}
+  - id: RHEL-09-611155
+    title: No account has an empty password
+    title_ko: 비밀번호가 비어 있는 계정이 없음
+    severity: medium
+    area: accounts
+    checks: [accounts.no-empty-passwords]
+  - id: RHEL-09-611175
+    title: The smart card service (pcsc-lite) is installed
+    title_ko: 스마트카드 서비스(pcsc-lite)가 설치되어 있음
+    severity: medium
+    area: accounts
+    checks: [packages.installed]
+    params:
+      packages.installed: {package: pcsc-lite}
+  - id: RHEL-09-611180
+    title: The smart card service waits for clients
+    title_ko: 스마트카드 서비스(pcscd)가 연결을 기다리고 있음
+    severity: medium
+    area: accounts
+    checks: [services.unit-active]
+    params:
+      services.unit-active: {unit: pcscd.socket}
+  - id: RHEL-09-611185
+    title: The smart card tools (opensc) are installed
+    title_ko: 스마트카드 도구(opensc)가 설치되어 있음
+    severity: medium
+    area: accounts
+    checks: [packages.installed]
+    params:
+      packages.installed: {package: opensc}
+  - id: RHEL-09-651010
+    title: AIDE is installed
+    title_ko: AIDE가 설치되어 있음
+    severity: medium
+    area: files
+    checks: [packages.installed]
+    params:
+      packages.installed: {package: aide}
+  - id: RHEL-09-652010
+    title: rsyslog is installed
+    title_ko: rsyslog가 설치되어 있음
+    severity: medium
+    area: logs
+    checks: [packages.installed]
+    params:
+      packages.installed: {package: rsyslog}
+  - id: RHEL-09-652015
+    title: rsyslog can encrypt what it sends (rsyslog-gnutls is installed)
+    title_ko: rsyslog가 전송하는 로그를 암호화할 수 있음(rsyslog-gnutls 설치)
+    severity: medium
+    area: logs
+    checks: [packages.installed]
+    params:
+      packages.installed: {package: rsyslog-gnutls}
+  - id: RHEL-09-652020
+    title: rsyslog is running
+    title_ko: rsyslog가 실행 중임
+    severity: medium
+    area: logs
+    checks: [services.unit-active]
+    params:
+      services.unit-active: {unit: rsyslog.service}
+  - id: RHEL-09-653010
+    title: The audit daemon is installed
+    title_ko: 감사 데몬(auditd)이 설치되어 있음
+    severity: medium
+    area: logs
+    checks: [packages.installed]
+    params:
+      packages.installed: {package: audit}
+  - id: RHEL-09-653015
+    title: The audit daemon is running
+    title_ko: 감사 데몬(auditd)이 실행 중임
+    severity: medium
+    area: logs
+    checks: [services.unit-active]
+    params:
+      services.unit-active: {unit: auditd.service}
+  - id: RHEL-09-653130
+    title: The audit daemon plugins are installed
+    title_ko: 감사 데몬 플러그인(audispd-plugins)이 설치되어 있음
+    severity: medium
+    area: logs
+    checks: [packages.installed]
+    params:
+      packages.installed: {package: audispd-plugins}
+  - id: RHEL-09-654030
+    title: Every use of umount is audited
+    title_ko: umount 명령을 쓸 때마다 감사 기록을 남김
+    severity: medium
+    area: logs
+    checks: [audit.command-audited]
+    params:
+      audit.command-audited: {path: /usr/bin/umount}
+  - id: RHEL-09-654035
+    title: Every use of chacl is audited
+    title_ko: chacl 명령을 쓸 때마다 감사 기록을 남김
+    severity: medium
+    area: logs
+    checks: [audit.command-audited]
+    params:
+      audit.command-audited: {path: /usr/bin/chacl}
+  - id: RHEL-09-654040
+    title: Every use of setfacl is audited
+    title_ko: setfacl 명령을 쓸 때마다 감사 기록을 남김
+    severity: medium
+    area: logs
+    checks: [audit.command-audited]
+    params:
+      audit.command-audited: {path: /usr/bin/setfacl}
+  - id: RHEL-09-654045
+    title: Every use of chcon is audited
+    title_ko: chcon 명령을 쓸 때마다 감사 기록을 남김
+    severity: medium
+    area: logs
+    checks: [audit.command-audited]
+    params:
+      audit.command-audited: {path: /usr/bin/chcon}
+  - id: RHEL-09-654050
+    title: Every use of semanage is audited
+    title_ko: semanage 명령을 쓸 때마다 감사 기록을 남김
+    severity: medium
+    area: logs
+    checks: [audit.command-audited]
+    params:
+      audit.command-audited: {path: /usr/sbin/semanage}
+  - id: RHEL-09-654055
+    title: Every use of setfiles is audited
+    title_ko: setfiles 명령을 쓸 때마다 감사 기록을 남김
+    severity: medium
+    area: logs
+    checks: [audit.command-audited]
+    params:
+      audit.command-audited: {path: /usr/sbin/setfiles}
+  - id: RHEL-09-654060
+    title: Every use of setsebool is audited
+    title_ko: setsebool 명령을 쓸 때마다 감사 기록을 남김
+    severity: medium
+    area: logs
+    checks: [audit.command-audited]
+    params:
+      audit.command-audited: {path: /usr/sbin/setsebool}
+  - id: RHEL-09-654085
+    title: Every use of chage is audited
+    title_ko: chage 명령을 쓸 때마다 감사 기록을 남김
+    severity: medium
+    area: logs
+    checks: [audit.command-audited]
+    params:
+      audit.command-audited: {path: /usr/bin/chage}
+  - id: RHEL-09-654090
+    title: Every use of chsh is audited
+    title_ko: chsh 명령을 쓸 때마다 감사 기록을 남김
+    severity: medium
+    area: logs
+    checks: [audit.command-audited]
+    params:
+      audit.command-audited: {path: /usr/bin/chsh}
+  - id: RHEL-09-654095
+    title: Every use of crontab is audited
+    title_ko: crontab 명령을 쓸 때마다 감사 기록을 남김
+    severity: medium
+    area: logs
+    checks: [audit.command-audited]
+    params:
+      audit.command-audited: {path: /usr/bin/crontab}
+  - id: RHEL-09-654105
+    title: Every use of kmod is audited
+    title_ko: kmod 명령을 쓸 때마다 감사 기록을 남김
+    severity: medium
+    area: logs
+    checks: [audit.command-audited]
+    params:
+      audit.command-audited: {path: /usr/bin/kmod}
+  - id: RHEL-09-654110
+    title: Every use of newgrp is audited
+    title_ko: newgrp 명령을 쓸 때마다 감사 기록을 남김
+    severity: medium
+    area: logs
+    checks: [audit.command-audited]
+    params:
+      audit.command-audited: {path: /usr/bin/newgrp}
+  - id: RHEL-09-654115
+    title: Every use of pam_timestamp_check is audited
+    title_ko: pam_timestamp_check 명령을 쓸 때마다 감사 기록을 남김
+    severity: medium
+    area: logs
+    checks: [audit.command-audited]
+    params:
+      audit.command-audited: {path: /usr/sbin/pam_timestamp_check}
+  - id: RHEL-09-654120
+    title: Every use of passwd is audited
+    title_ko: passwd 명령을 쓸 때마다 감사 기록을 남김
+    severity: medium
+    area: logs
+    checks: [audit.path-audited]
+    params:
+      audit.path-audited: {path: /usr/bin/passwd, perms: x}
+  - id: RHEL-09-654125
+    title: Every use of postdrop is audited
+    title_ko: postdrop 명령을 쓸 때마다 감사 기록을 남김
+    severity: medium
+    area: logs
+    checks: [audit.command-audited]
+    params:
+      audit.command-audited: {path: /usr/sbin/postdrop}
+  - id: RHEL-09-654130
+    title: Every use of postqueue is audited
+    title_ko: postqueue 명령을 쓸 때마다 감사 기록을 남김
+    severity: medium
+    area: logs
+    checks: [audit.command-audited]
+    params:
+      audit.command-audited: {path: /usr/sbin/postqueue}
+  - id: RHEL-09-654135
+    title: Every use of ssh-agent is audited
+    title_ko: ssh-agent 명령을 쓸 때마다 감사 기록을 남김
+    severity: medium
+    area: logs
+    checks: [audit.command-audited]
+    params:
+      audit.command-audited: {path: /usr/bin/ssh-agent}
+  - id: RHEL-09-654140
+    title: Every use of ssh-keysign is audited
+    title_ko: ssh-keysign 명령을 쓸 때마다 감사 기록을 남김
+    severity: medium
+    area: logs
+    checks: [audit.command-audited]
+    params:
+      audit.command-audited: {path: /usr/libexec/openssh/ssh-keysign}
+  - id: RHEL-09-654145
+    title: Every use of su is audited
+    title_ko: su 명령을 쓸 때마다 감사 기록을 남김
+    severity: medium
+    area: logs
+    checks: [audit.command-audited]
+    params:
+      audit.command-audited: {path: /usr/bin/su}
+  - id: RHEL-09-654150
+    title: Every use of sudo is audited
+    title_ko: sudo 명령을 쓸 때마다 감사 기록을 남김
+    severity: medium
+    area: logs
+    checks: [audit.command-audited]
+    params:
+      audit.command-audited: {path: /usr/bin/sudo}
+  - id: RHEL-09-654155
+    title: Every use of sudoedit is audited
+    title_ko: sudoedit 명령을 쓸 때마다 감사 기록을 남김
+    severity: medium
+    area: logs
+    checks: [audit.command-audited]
+    params:
+      audit.command-audited: {path: /usr/bin/sudoedit}
+  - id: RHEL-09-654160
+    title: Every use of unix_chkpwd is audited
+    title_ko: unix_chkpwd 명령을 쓸 때마다 감사 기록을 남김
+    severity: medium
+    area: logs
+    checks: [audit.command-audited]
+    params:
+      audit.command-audited: {path: /usr/sbin/unix_chkpwd}
+  - id: RHEL-09-654165
+    title: Every use of unix_update is audited
+    title_ko: unix_update 명령을 쓸 때마다 감사 기록을 남김
+    severity: medium
+    area: logs
+    checks: [audit.command-audited]
+    params:
+      audit.command-audited: {path: /usr/sbin/unix_update}
+  - id: RHEL-09-654170
+    title: Every use of userhelper is audited
+    title_ko: userhelper 명령을 쓸 때마다 감사 기록을 남김
+    severity: medium
+    area: logs
+    checks: [audit.command-audited]
+    params:
+      audit.command-audited: {path: /usr/sbin/userhelper}
+  - id: RHEL-09-654175
+    title: Every use of usermod is audited
+    title_ko: usermod 명령을 쓸 때마다 감사 기록을 남김
+    severity: medium
+    area: logs
+    checks: [audit.command-audited]
+    params:
+      audit.command-audited: {path: /usr/sbin/usermod}
+  - id: RHEL-09-654176
+    title: Every use of useradd is audited
+    title_ko: useradd 명령을 쓸 때마다 감사 기록을 남김
+    severity: medium
+    area: logs
+    checks: [audit.command-audited]
+    params:
+      audit.command-audited: {path: /usr/sbin/useradd}
+  - id: RHEL-09-654180
+    title: Every use of mount is audited
+    title_ko: mount 명령을 쓸 때마다 감사 기록을 남김
+    severity: medium
+    area: logs
+    checks: [audit.command-audited]
+    params:
+      audit.command-audited: {path: /usr/bin/mount}
+  - id: RHEL-09-654185
+    title: Every use of init is audited
+    title_ko: init 명령을 쓸 때마다 감사 기록을 남김
+    severity: medium
+    area: logs
+    checks: [audit.command-audited]
+    params:
+      audit.command-audited: {path: /usr/sbin/init}
+  - id: RHEL-09-654190
+    title: Every use of poweroff is audited
+    title_ko: poweroff 명령을 쓸 때마다 감사 기록을 남김
+    severity: medium
+    area: logs
+    checks: [audit.command-audited]
+    params:
+      audit.command-audited: {path: /usr/sbin/poweroff}
+  - id: RHEL-09-654195
+    title: Every use of reboot is audited
+    title_ko: reboot 명령을 쓸 때마다 감사 기록을 남김
+    severity: medium
+    area: logs
+    checks: [audit.command-audited]
+    params:
+      audit.command-audited: {path: /usr/sbin/reboot}
+  - id: RHEL-09-654200
+    title: Every use of shutdown is audited
+    title_ko: shutdown 명령을 쓸 때마다 감사 기록을 남김
+    severity: medium
+    area: logs
+    checks: [audit.command-audited]
+    params:
+      audit.command-audited: {path: /usr/sbin/shutdown}
+  - id: RHEL-09-654215
+    title: Changes to /etc/sudoers are audited
+    title_ko: /etc/sudoers의 변경을 감사 기록에 남김
+    severity: medium
+    area: logs
+    checks: [audit.path-audited]
+    params:
+      audit.path-audited: {path: /etc/sudoers, perms: wa}
+  - id: RHEL-09-654220
+    title: Changes to /etc/sudoers.d are audited
+    title_ko: /etc/sudoers.d의 변경을 감사 기록에 남김
+    severity: medium
+    area: logs
+    checks: [audit.path-audited]
+    params:
+      audit.path-audited: {path: /etc/sudoers.d, perms: wa}
+  - id: RHEL-09-654225
+    title: Changes to /etc/group are audited
+    title_ko: /etc/group의 변경을 감사 기록에 남김
+    severity: medium
+    area: logs
+    checks: [audit.path-audited]
+    params:
+      audit.path-audited: {path: /etc/group, perms: wa}
+  - id: RHEL-09-654230
+    title: Changes to /etc/gshadow are audited
+    title_ko: /etc/gshadow의 변경을 감사 기록에 남김
+    severity: medium
+    area: logs
+    checks: [audit.path-audited]
+    params:
+      audit.path-audited: {path: /etc/gshadow, perms: wa}
+  - id: RHEL-09-654235
+    title: Changes to /etc/security/opasswd are audited
+    title_ko: /etc/security/opasswd의 변경을 감사 기록에 남김
+    severity: medium
+    area: logs
+    checks: [audit.path-audited]
+    params:
+      audit.path-audited: {path: /etc/security/opasswd, perms: wa}
+  - id: RHEL-09-654240
+    title: Changes to /etc/passwd are audited
+    title_ko: /etc/passwd의 변경을 감사 기록에 남김
+    severity: medium
+    area: logs
+    checks: [audit.path-audited]
+    params:
+      audit.path-audited: {path: /etc/passwd, perms: wa}
+  - id: RHEL-09-654245
+    title: Changes to /etc/shadow are audited
+    title_ko: /etc/shadow의 변경을 감사 기록에 남김
+    severity: medium
+    area: logs
+    checks: [audit.path-audited]
+    params:
+      audit.path-audited: {path: /etc/shadow, perms: wa}

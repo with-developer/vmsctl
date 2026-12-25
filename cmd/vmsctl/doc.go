@@ -3,7 +3,7 @@ Command vmsctl checks a Linux host's security configuration against hardening ba
 every control, with the evidence behind each verdict: the value, the file and the line it came from.
 
 It covers the 2026 edition of Korea's KISA CII technical vulnerability guide (Unix U-01 to U-67), the US DISA STIG
-for Ubuntu 22.04 (the controls a scan can decide), a short essentials baseline, and your own policy as a pack. A
+for Ubuntu 22.04 and RHEL 9 (the controls a scan can decide), a short essentials baseline, and your own policy as a pack. A
 whole fleet can send its results to a server with a web dashboard. Try the dashboard with made-up data in the
 [live demo].
 

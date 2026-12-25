@@ -1,4 +1,4 @@
-<!-- translated from docs/compatibility.md @ c42f5be -->
+<!-- translated from docs/compatibility.md @ 673206f -->
 # 호환성 약속
 
 v1.0.0에 맞춰 만든 CI 작업, 스크립트, `vmsctl.yaml`, 정책 팩이 이후의 모든 1.x 릴리스에서도 그대로 동작하도록
@@ -116,7 +116,7 @@ ID(`ssh.permit-root-login` 등)이며 기본값이 아닌 매개변수로 점검
 
 ### 점검·점검 항목·프로파일 ID
 
-내장 점검의 ID(`ssh.permit-root-login`), 프로파일 ID(`kisa-2026`, `essentials`, `stig-ubuntu2204`), 그 점검
+내장 점검의 ID(`ssh.permit-root-login`), 프로파일 ID(`kisa-2026`, `essentials`, `stig-ubuntu2204`, `stig-rhel9`), 그 점검
 항목의 ID(`U-01`, `UBTU-22-255040`), 점검 매개변수의 이름(`max_days`)은 1.x 내내 유지합니다. 예외, 매개변수, 증명,
 파이프라인, 서버에 쌓인 이력이 모두 이 이름으로 가리키기 때문입니다.
 
