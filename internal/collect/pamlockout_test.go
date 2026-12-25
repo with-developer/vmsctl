@@ -110,13 +110,19 @@ func TestPAMLockoutOptions(t *testing.T) {
 
 		"a mode after another": {faillockStack("authfail", ""), "", "a locked account still logs in", ""},
 
-		"tally2":                     {tally2("deny=5"), "", "locks", "5  0"},
-		"tally2, magic_root":         {tally2("deny=5 magic_root"), "", "with magic_root, pam_tally2 does not count or lock for a program that root runs, such as login and sshd (magic_root at /etc/pam.d/login:1)", ""},
-		"tally2, unlock_time":        {tally2("deny=5 unlock_time=1"), "", "locks", "5  1"},
-		"tally2, even_deny_root":     {tally2("deny=5 even_deny_root"), "", "locks", "5  0"},
-		"tally2 without a pam_deny":  {"auth required pam_tally2.so deny=5\nauth sufficient pam_unix.so\n", "", "a wrong password lets a user in", ""},
-		"faillock with no pam_deny":  {"auth required pam_faillock.so preauth\nauth sufficient pam_unix.so\nauth required pam_faillock.so authfail\n", "", "a wrong password lets a user in", ""},
-		"a stack that denies anyone": {"auth required pam_deny.so\n" + faillockStack("", ""), "", "the stack denies every login", ""},
+		"tally2":                                          {tally2("deny=5"), "", "locks", "5  0"},
+		"tally2, magic_root":                              {tally2("deny=5 magic_root"), "", "with magic_root, pam_tally2 does not count or lock for a program that root runs, such as login and sshd (magic_root at /etc/pam.d/login:1)", ""},
+		"tally2, unlock_time":                             {tally2("deny=5 unlock_time=1"), "", "locks", "5  1"},
+		"tally2, even_deny_root":                          {tally2("deny=5 even_deny_root"), "", "locks", "5  0"},
+		"tally2 without a pam_deny":                       {"auth required pam_tally2.so deny=5\nauth sufficient pam_unix.so\n", "", "a wrong password lets a user in", ""},
+		"faillock with no pam_deny":                       {"auth required pam_faillock.so preauth\nauth sufficient pam_unix.so\nauth required pam_faillock.so authfail\n", "", "a wrong password lets a user in", ""},
+		"a stack that denies anyone":                      {"auth required pam_selinux.so\n" + faillockStack("", ""), "", "the stack denies every login", ""},
+		"passwords are refused":                           {"auth required pam_deny.so\n" + faillockStack("", ""), "", "locks", ""},
+		"refused and not counted":                         {"auth requisite pam_deny.so\n" + faillockStack("", ""), "", "no pam_faillock.so line counts a failed login", ""},
+		"refused for some, who another line denies first": {"auth [success=1 default=ignore] pam_succeed_if.so user ingroup x\nauth required pam_deny.so\nauth requisite pam_access.so\n" + faillockStack("", ""), "", "locks", ""},
+		"a finger too, with no pam_deny":                  {"auth [success=ok default=die] pam_fprintd.so\nauth required pam_faillock.so preauth\nauth sufficient pam_unix.so\nauth required pam_faillock.so authfail\n", "", "a wrong password lets a user in", ""},
+		"a card, with no module":                          {"auth sufficient pam_sss.so try_cert_auth\n" + faillockStack("", ""), "", "unknown: pam_sss.so: module not found, so whether it knows try_cert_auth is unknown", ""},
+		"refused, which is reset":                         {"auth [default=ignore] pam_deny.so\nauth sufficient pam_unix.so\n" + faillockStack("", ""), "", "a locked account still logs in", ""},
 
 		// Lines that skip the lock for some users.
 		"for a group": {"auth [success=1 default=ignore] pam_succeed_if.so user ingroup users\n" + strings.TrimPrefix(faillockStack("", ""), "auth required pam_env.so\n"), "",
@@ -205,6 +211,92 @@ func TestPAMLockoutOfTools(t *testing.T) {
 				t.Errorf("%s (substack %v): %q", name, substack, got)
 			}
 		}
+	}
+}
+
+// The files that authselect writes on Rocky Linux 9 (sssd with-faillock and one more feature), as they are and with an edit. Each was
+// tried with three wrong passwords and then the right one, without a card, a ticket or a finger.
+func TestPAMLockoutOfAuthselect(t *testing.T) {
+	const (
+		smartcard, required, gssapi, fingerprint = "with-smartcard", "with-smartcard-required", "with-gssapi", "with-fingerprint"
+
+		notCounted = "no pam_faillock.so line counts a failed login"
+		notLocked  = "a locked account still logs in"
+	)
+	for name, tc := range map[string]struct {
+		feature   string
+		at, first string // before the auth line with at goes this line, or, with "", that line is left out
+		want      string // of both stacks
+	}{
+		"smart cards":          {smartcard, "", "", "locks"},
+		"smart cards required": {required, "", "", "locks"}, // passwords are refused
+		"tickets":              {gssapi, "", "", "locks"},
+		"fingerprints":         {fingerprint, "", "", "locks"},
+
+		"smart cards, failures are not counted":  {smartcard, "authfail", "", notCounted},
+		"tickets, failures are not counted":      {gssapi, "authfail", "", notCounted},
+		"fingerprints, failures are not counted": {fingerprint, "authfail", "", notCounted},
+		"required, failures are not counted":     {required, "authfail", "", notCounted},
+		"smart cards, the lock is not checked":   {smartcard, "preauth", "", notLocked},
+		"tickets, the lock is not checked":       {gssapi, "preauth", "", notLocked},
+		"fingerprints, the lock is not checked":  {fingerprint, "preauth", "", notLocked},
+		"smart cards, no pam_deny":               {smartcard, "pam_deny.so", "", "a wrong password lets a user in"},
+		"fingerprints, no pam_deny":              {fingerprint, "pam_deny.so", "", "a wrong password lets a user in"},
+
+		"the password is checked before the lock":     {gssapi, "preauth", "auth sufficient pam_unix.so", notLocked},
+		"the stack ends before the count":             {smartcard, "authfail", "auth requisite pam_deny.so", notCounted},
+		"no card skips the lock":                      {smartcard, "preauth", "auth [success=done authinfo_unavail=1 default=ignore] pam_sss.so try_cert_auth", notLocked},
+		"no ticket skips the lock":                    {gssapi, "preauth", "auth [success=done default=1] pam_sss_gss.so", notLocked},
+		"no finger skips the lock":                    {fingerprint, "preauth", "auth [success=done default=1] pam_fprintd.so", notLocked},
+		"no ticket ends the stack before the count":   {gssapi, "authfail", "auth [success=done auth_err=ignore ignore=ignore default=die] pam_sss_gss.so", notCounted},
+		"no finger skips the lock, auth_err does not": {fingerprint, "preauth", "auth [success=done auth_err=ignore ignore=ignore default=1] pam_fprintd.so", notLocked},
+		"a finger is needed too":                      {smartcard, "preauth", "auth required pam_fprintd.so", "locks"},
+	} {
+		m := fixtureFS(t, "authselect/"+tc.feature)
+		for _, file := range []string{"login", "sshd", "postlogin"} {
+			data, err := fixtureFS(t, "rocky-9").ReadFile("/etc/pam.d/" + file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			m.AddFile("/etc/pam.d/"+file, string(data), 0o644, 0, 0)
+		}
+		for _, file := range []string{"/etc/pam.d/system-auth", "/etc/pam.d/password-auth"} {
+			data, err := m.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var out strings.Builder
+			for line := range strings.Lines(string(data)) {
+				if tc.at != "" && strings.HasPrefix(line, "auth") && strings.Contains(line, tc.at) {
+					if tc.first == "" {
+						continue
+					}
+					out.WriteString(tc.first + "\n")
+				}
+				out.WriteString(line)
+			}
+			m.AddFile(file, out.String(), 0o644, 0, 0)
+		}
+		m.AddFile("/usr/lib64/security/pam_faillock.so", "/etc/security/faillock.conf\n", 0o755, 0, 0).
+			AddFile("/usr/lib64/security/pam_sss.so", "try_cert_auth\x00require_cert_auth\x00", 0o755, 0, 0)
+		for _, service := range []string{"login", "sshd"} {
+			if got, _ := lockoutState(t, m, service); !strings.HasPrefix(got, tc.want) {
+				t.Errorf("%s, %s: %q, want %q", name, service, got, tc.want)
+			}
+		}
+		// The pam_sss of CentOS 7 does not know the options, and asks for the password.
+		m.AddFile("/usr/lib64/security/pam_sss.so", "use_first_pass\x00", 0o755, 0, 0)
+		if got, _ := lockoutState(t, m, "login"); got == "locks" && (tc.feature == smartcard || tc.feature == required) {
+			t.Errorf("%s: %q with an old pam_sss", name, got)
+		}
+	}
+}
+
+// The reason names no line that only a locked account runs.
+func TestPAMLockoutReason(t *testing.T) {
+	m := lockHost(strings.Replace(faillockStack("", ""), "auth sufficient", "auth sufficient pam_u2f.so\nauth sufficient pam_sss_gss.so\nauth sufficient", 1), "")
+	if got, _ := lockoutState(t, m, "login"); !strings.HasPrefix(got, "no pam_faillock.so line counts") || strings.Contains(got, "pam_sss_gss.so") {
+		t.Errorf("%q", got)
 	}
 }
 
