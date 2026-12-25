@@ -419,21 +419,21 @@ Lists regular files that every user can write, and directories every user can wr
 
 A host firewall is enabled (호스트 방화벽이 켜져 있음) — severity medium, evaluates an expression.
 
-Looks for a host firewall that starts at boot and filters incoming traffic: ufw with ENABLED=yes in /etc/ufw/ufw.conf (installing the package enables its unit, so the unit alone says nothing), firewalld, or an nftables, netfilter-persistent or iptables service. ufw does not count when it accepts what no rule denies (DEFAULT_INPUT_POLICY="ACCEPT" and no deny rule), nor does firewalld when its default zone, or a zone for every address, accepts everything (trusted, or another zone with the target ACCEPT). The rules themselves (open ports, services, policies, the zone that NetworkManager gives a connection) are not read; the check that follows asks for a review where the configuration does not settle it. A network that filters before the host, such as a cloud security group, is a choice to record as a waiver with its reason.
+Looks for a host firewall that starts at boot and filters incoming traffic: ufw with ENABLED=yes in /etc/ufw/ufw.conf (installing the package enables its unit, so the unit alone says nothing), firewalld, or an nftables, netfilter-persistent or iptables service. ufw does not count when it accepts what no rule denies (DEFAULT_INPUT_POLICY="ACCEPT" and no deny rule), nor does firewalld when its default zone, or a zone for every address, accepts everything (trusted, or another zone with the target ACCEPT). On a running system firewalld has to run too: it takes its rules away when it stops, unless firewalld.conf says CleanupOnExit=no. The others only load rules and end, and the rules can be loaded without their unit (`ufw enable`, `nft -f`), so for a unit that is not active the check that follows asks for a review. The rules themselves (open ports, services, policies, the zone that NetworkManager gives a connection) are not read; the check that follows asks for a review where the configuration does not settle it. A network that filters before the host, such as a cloud security group, is a choice to record as a waiver with its reason.
 
 **Why.** Without a firewall, every service that listens on an address is open to everyone who can reach it, including the one that was started by mistake.
 
-**Fix.** Turn one on and allow what the host serves: `ufw allow 22/tcp` and `ufw enable` on Ubuntu or Debian, `systemctl enable --now firewalld` on RHEL and its relatives. Allow your own SSH connection first. If one is on and accepts everything, change its default: `ufw default deny incoming`, or `firewall-cmd --set-default-zone=public`.
+**Fix.** Turn one on and allow what the host serves: `ufw allow 22/tcp` and `ufw enable` on Ubuntu or Debian, `systemctl enable --now firewalld` on RHEL and its relatives. Allow your own SSH connection first. If one is on and accepts everything, change its default: `ufw default deny incoming`, or `firewall-cmd --set-default-zone=public`. If firewalld is stopped, `systemctl start firewalld`.
 
 #### `firewall.review-rules`
 
 Review the rules of the firewall (방화벽 규칙 검토) — severity medium, a review (`MANUAL`).
 
-Asks for the rules to be read when a firewall starts and its configuration does not tell whether it protects the host: an nftables, netfilter-persistent or iptables service (a service that starts at boot says nothing about what its rules allow, and vmsctl does not read them), ufw that accepts by default and has rules that deny some traffic, or firewalld with some interfaces, or very large networks, in a zone that accepts everything. It does not apply when ufw or firewalld filters what it does not know, nor when no such firewall is enabled (the check before it fails then).
+Asks for the rules to be read when a firewall starts and its configuration does not tell whether it protects the host: an nftables, netfilter-persistent or iptables service (a service that starts at boot says nothing about what its rules allow, and vmsctl does not read them), ufw that accepts by default and has rules that deny some traffic, or firewalld with some interfaces, or very large networks, in a zone that accepts everything. On a running system it also asks when ufw is on and its unit is not active: `systemctl stop ufw` takes the rules away, but the unit is not active after installing ufw and `ufw enable` either, until the next boot or `systemctl start ufw`. It asks when firewalld is stopped and CleanupOnExit=no lets it leave its rules, too. It does not apply when ufw or firewalld filters what it does not know, nor when no such firewall is enabled (the check before it fails then).
 
 **Why.** A firewall whose rules accept everything protects nothing, and a default of "accept" is what a fresh nftables or iptables setup has.
 
-**Fix.** List the rules (`nft list ruleset`, `iptables-save`, `ufw status verbose` or `firewall-cmd --list-all-zones`) and check that the input chain drops what the host does not serve; set the policy of the chain to drop and allow SSH first.
+**Fix.** List the rules (`nft list ruleset`, `iptables-save`, `ufw status verbose` or `firewall-cmd --list-all-zones`) and check that the input chain drops what the host does not serve; set the policy of the chain to drop and allow SSH first. When a unit is not active and its rules are the ones you want, start it (`systemctl start ufw`, `systemctl start firewalld`), so that the host is as it will be after the next boot.
 
 #### `homes.owner-perms`
 
@@ -529,7 +529,7 @@ Lists the ways the tftp, talk and ntalk services are started: enabled units, uni
 
 A time synchronization service is started (시각 동기화 서비스 사용) — severity medium, evaluates an expression.
 
-Checks that chrony, ntpd, ntpsec or systemd-timesyncd is enabled (as a unit or an init script), or running on a live host. Which servers it uses is for services.review-time-sync.
+Checks that chrony (chronyd or chronyd-restricted), ntpd, ntpsec, ntpd-rs, OpenNTPD or systemd-timesyncd is enabled (as a unit or an init script), or running on a live host. Which servers it uses is for services.review-time-sync.
 
 **Why.** Logs from hosts with drifting clocks cannot be correlated, and time-based protocols fail.
 
@@ -1799,7 +1799,7 @@ Shows the time synchronization services that are started, to check their servers
 
 **Why.** A synchronized clock is only as good as the servers it follows.
 
-**Fix.** Point the service at the time servers your organization approves (`server` or `pool` lines).
+**Fix.** Point the service at the time servers your organization approves (`server` or `pool` lines, `servers` for OpenNTPD, `[[source]]` for ntpd-rs).
 
 #### `services.samba-no-guest`
 
@@ -1845,7 +1845,7 @@ Lists the SNMPv1 and v2c access entries (rocommunity, rwcommunity, authcommunity
 
 A time synchronization service is started (시각 동기화 서비스 사용) — severity medium, evaluates an expression.
 
-Checks that chrony, ntpd, ntpsec or systemd-timesyncd is enabled (as a unit or an init script), or running on a live host. Which servers it uses is for services.review-time-sync.
+Checks that chrony (chronyd or chronyd-restricted), ntpd, ntpsec, ntpd-rs, OpenNTPD or systemd-timesyncd is enabled (as a unit or an init script), or running on a live host. Which servers it uses is for services.review-time-sync.
 
 **Why.** Logs from hosts with drifting clocks cannot be correlated, and time-based protocols fail.
 

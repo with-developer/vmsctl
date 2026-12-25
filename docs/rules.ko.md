@@ -418,21 +418,21 @@ sudoers 파일은 root 소유, 다른 사용자 쓰기 금지 — 심각도 중�
 
 호스트 방화벽이 켜져 있음 — 심각도 중간, 식을 평가합니다.
 
-부팅할 때 시작해서 들어오는 트래픽을 걸러 주는 호스트 방화벽이 있는지 찾습니다. /etc/ufw/ufw.conf에 ENABLED=yes가 있는 ufw(패키지를 설치하면 유닛이 켜지므로 유닛만으로는 알 수 없습니다), firewalld, 또는 nftables, netfilter-persistent, iptables 서비스를 봅니다. ufw의 기본 정책이 허용(DEFAULT_INPUT_POLICY="ACCEPT")이고 차단 규칙이 없으면 방화벽으로 보지 않습니다. firewalld도 기본 zone이나 모든 주소에 적용되는 zone이 모든 트래픽을 허용하면(trusted처럼 target이 ACCEPT인 zone) 마찬가지입니다. 열어 둔 포트와 서비스, policy 같은 개별 규칙과 NetworkManager가 연결에 지정한 zone은 읽지 않으며, 설정만으로 판단할 수 없으면 다음 점검이 검토하라고 알려 줍니다. 클라우드 보안 그룹처럼 호스트보다 앞에서 걸러 주는 네트워크가 있다면, 그 이유를 적어 예외(waiver)로 기록하세요.
+부팅할 때 시작해서 들어오는 트래픽을 걸러 주는 호스트 방화벽이 있는지 찾습니다. /etc/ufw/ufw.conf에 ENABLED=yes가 있는 ufw(패키지를 설치하면 유닛이 켜지므로 유닛만으로는 알 수 없습니다), firewalld, 또는 nftables, netfilter-persistent, iptables 서비스를 봅니다. ufw의 기본 정책이 허용(DEFAULT_INPUT_POLICY="ACCEPT")이고 차단 규칙이 없으면 방화벽으로 보지 않습니다. firewalld도 기본 zone이나 모든 주소에 적용되는 zone이 모든 트래픽을 허용하면(trusted처럼 target이 ACCEPT인 zone) 마찬가지입니다. 실행 중인 시스템에서는 firewalld가 실제로 실행 중이어야 합니다. firewalld는 중지되면 규칙도 함께 없앱니다(firewalld.conf에 CleanupOnExit=no가 있으면 남겨 둡니다). 나머지는 규칙을 불러온 뒤 종료되고 유닛 없이도 규칙을 불러올 수 있으므로(`ufw enable`, `nft -f`), 유닛이 활성 상태가 아니면 다음 점검이 검토하라고 알려 줍니다. 열어 둔 포트와 서비스, policy 같은 개별 규칙과 NetworkManager가 연결에 지정한 zone은 읽지 않으며, 설정만으로 판단할 수 없으면 다음 점검이 검토하라고 알려 줍니다. 클라우드 보안 그룹처럼 호스트보다 앞에서 걸러 주는 네트워크가 있다면, 그 이유를 적어 예외(waiver)로 기록하세요.
 
 **이유.** 방화벽이 없으면 주소를 열고 대기 중인 모든 서비스가, 실수로 띄운 것까지 포함해, 접근할 수 있는 모든 사람에게 열립니다.
 
-**조치 방법.** 하나를 켜고 호스트가 제공하는 서비스만 허용하세요. Ubuntu나 Debian에서는 `ufw allow 22/tcp` 후 `ufw enable`, RHEL 계열에서는 `systemctl enable --now firewalld`입니다. 지금 쓰고 있는 SSH 접속을 먼저 허용하세요. 이미 켜져 있는데 모든 트래픽을 허용하고 있다면 기본값을 바꾸세요(`ufw default deny incoming` 또는 `firewall-cmd --set-default-zone=public`).
+**조치 방법.** 하나를 켜고 호스트가 제공하는 서비스만 허용하세요. Ubuntu나 Debian에서는 `ufw allow 22/tcp` 후 `ufw enable`, RHEL 계열에서는 `systemctl enable --now firewalld`입니다. 지금 쓰고 있는 SSH 접속을 먼저 허용하세요. 이미 켜져 있는데 모든 트래픽을 허용하고 있다면 기본값을 바꾸세요(`ufw default deny incoming` 또는 `firewall-cmd --set-default-zone=public`). firewalld가 중지되어 있다면 `systemctl start firewalld`를 실행하세요.
 
 #### `firewall.review-rules`
 
 방화벽 규칙 검토 — 심각도 중간, 사람이 검토합니다(`MANUAL`).
 
-방화벽이 켜져 있지만 설정만으로는 호스트를 지키는지 알 수 없을 때 규칙을 직접 읽어 보라고 안내합니다. nftables, netfilter-persistent, iptables 서비스가 시작되는 경우(서비스가 시작된다는 사실만으로는 규칙이 무엇을 허용하는지 알 수 없고, vmsctl은 그 규칙을 읽지 않습니다), ufw의 기본 정책이 허용이고 일부 트래픽만 차단하는 규칙이 있는 경우, firewalld에서 일부 인터페이스나 아주 넓은 주소 대역이 모든 트래픽을 허용하는 zone에 속한 경우입니다. ufw나 firewalld가 허용하지 않은 트래픽을 차단하고 있으면 해당하지 않고, 켜져 있는 방화벽이 없을 때도 해당하지 않습니다(앞의 점검이 실패합니다).
+방화벽이 켜져 있지만 설정만으로는 호스트를 지키는지 알 수 없을 때 규칙을 직접 읽어 보라고 안내합니다. nftables, netfilter-persistent, iptables 서비스가 시작되는 경우(서비스가 시작된다는 사실만으로는 규칙이 무엇을 허용하는지 알 수 없고, vmsctl은 그 규칙을 읽지 않습니다), ufw의 기본 정책이 허용이고 일부 트래픽만 차단하는 규칙이 있는 경우, firewalld에서 일부 인터페이스나 아주 넓은 주소 대역이 모든 트래픽을 허용하는 zone에 속한 경우입니다. 실행 중인 시스템에서 ufw가 켜져 있는데 유닛이 활성 상태가 아닐 때도 안내합니다. `systemctl stop ufw`를 실행하면 규칙이 사라지지만, ufw를 설치하고 `ufw enable`만 실행했을 때도 다음 부팅이나 `systemctl start ufw` 전까지는 유닛이 활성 상태가 아니기 때문입니다. firewalld가 중지되어 있고 CleanupOnExit=no 설정으로 규칙을 남겨 두는 경우에도 안내합니다. ufw나 firewalld가 허용하지 않은 트래픽을 차단하고 있으면 해당하지 않고, 켜져 있는 방화벽이 없을 때도 해당하지 않습니다(앞의 점검이 실패합니다).
 
 **이유.** 모든 것을 받아들이는 규칙의 방화벽은 아무것도 지켜 주지 않으며, 새로 설치한 nftables나 iptables의 기본 정책이 바로 "accept"입니다.
 
-**조치 방법.** 규칙을 확인하세요(`nft list ruleset`, `iptables-save`, `ufw status verbose`, `firewall-cmd --list-all-zones`). 입력 체인이 호스트가 제공하지 않는 것을 버리는지 보고, 체인의 정책을 drop으로 정한 뒤 SSH를 먼저 허용하세요.
+**조치 방법.** 규칙을 확인하세요(`nft list ruleset`, `iptables-save`, `ufw status verbose`, `firewall-cmd --list-all-zones`). 입력 체인이 호스트가 제공하지 않는 것을 버리는지 보고, 체인의 정책을 drop으로 정한 뒤 SSH를 먼저 허용하세요. 유닛이 활성 상태가 아니고 그 규칙이 맞다면 유닛을 시작해(`systemctl start ufw`, `systemctl start firewalld`) 다음 부팅 뒤와 같은 상태로 맞추세요.
 
 #### `homes.owner-perms`
 
@@ -528,7 +528,7 @@ tftp, talk, ntalk 서비스가 시작되는 경로를 활성화된 유닛, 지�
 
 시각 동기화 서비스 사용 — 심각도 중간, 식을 평가합니다.
 
-chrony, ntpd, ntpsec, systemd-timesyncd 중 하나가 (유닛이나 init 스크립트로) 활성화되어 있거나, 실행 중인 호스트에서는 실행되고 있는지 확인합니다. 어떤 서버를 쓰는지는 services.review-time-sync가 봅니다.
+chrony(chronyd나 chronyd-restricted), ntpd, ntpsec, ntpd-rs, OpenNTPD, systemd-timesyncd 중 하나가 (유닛이나 init 스크립트로) 활성화되어 있거나, 실행 중인 호스트에서는 실행되고 있는지 확인합니다. 어떤 서버를 쓰는지는 services.review-time-sync가 봅니다.
 
 **이유.** 시계가 어긋난 호스트들의 로그는 서로 맞춰 볼 수 없고, 시간에 의존하는 프로토콜이 실패합니다.
 
@@ -1798,7 +1798,7 @@ SNMP 에이전트가 시작되어 있는데 그 설정이 발견되지 않았을
 
 **이유.** 동기화된 시계는 그것이 따르는 서버만큼만 믿을 수 있습니다.
 
-**조치 방법.** 서비스가 조직이 승인한 시각 동기화 서버를 가리키게 하세요(`server`나 `pool` 줄).
+**조치 방법.** 서비스가 조직이 승인한 시각 동기화 서버를 가리키게 하세요(`server`나 `pool` 줄, OpenNTPD는 `servers`도, ntpd-rs는 `[[source]]`).
 
 #### `services.samba-no-guest`
 
@@ -1844,7 +1844,7 @@ SNMP 에이전트에 SNMPv1·v2c 접근이 없음 — 심각도 높음, 위반�
 
 시각 동기화 서비스 사용 — 심각도 중간, 식을 평가합니다.
 
-chrony, ntpd, ntpsec, systemd-timesyncd 중 하나가 (유닛이나 init 스크립트로) 활성화되어 있거나, 실행 중인 호스트에서는 실행되고 있는지 확인합니다. 어떤 서버를 쓰는지는 services.review-time-sync가 봅니다.
+chrony(chronyd나 chronyd-restricted), ntpd, ntpsec, ntpd-rs, OpenNTPD, systemd-timesyncd 중 하나가 (유닛이나 init 스크립트로) 활성화되어 있거나, 실행 중인 호스트에서는 실행되고 있는지 확인합니다. 어떤 서버를 쓰는지는 services.review-time-sync가 봅니다.
 
 **이유.** 시계가 어긋난 호스트들의 로그는 서로 맞춰 볼 수 없고, 시간에 의존하는 프로토콜이 실패합니다.
 

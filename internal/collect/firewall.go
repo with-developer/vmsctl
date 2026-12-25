@@ -39,6 +39,13 @@ type Firewall struct {
 	//     some interfaces are in one that filters. Bridges on the host for its own containers and virtual machines do not count. The zone that
 	//     NetworkManager gives a connection is not read.
 	Effective map[string]facts.Setting `json:"effective"`
+	Firewalld Firewalld                `json:"firewalld"`
+}
+
+// Firewalld is /etc/firewalld/firewalld.conf.
+type Firewalld struct {
+	// KeepsRules is true with CleanupOnExit=no: the rules stay loaded when firewalld stops. Otherwise it takes them away.
+	KeepsRules bool `json:"keeps_rules"`
 }
 
 // Ufw is /etc/ufw/ufw.conf, with /etc/default/ufw, which ufw reads before it.
@@ -56,7 +63,7 @@ type Ufw struct {
 type firewallCollector struct{}
 
 func (firewallCollector) Name() string          { return "firewall" }
-func (firewallCollector) Version() int          { return 2 }
+func (firewallCollector) Version() int          { return 3 }
 func (firewallCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (firewallCollector) Type() reflect.Type    { return reflect.TypeFor[Firewall]() }
 
@@ -83,6 +90,11 @@ func (firewallCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Fact
 		unknown("effective.firewalld", err)
 	case present:
 		f.Effective["firewalld"] = s
+	}
+	if cleanup, _, err := firewalldSetting(h.FS, "CleanupOnExit"); err != nil {
+		unknown("firewalld", err)
+	} else {
+		f.Firewalld.KeepsRules = strings.EqualFold(cleanup, "no") || strings.EqualFold(cleanup, "false")
 	}
 	return out, nil
 }
@@ -229,10 +241,11 @@ func firewalldInput(fsys hostfs.FS) (s facts.Setting, present bool, err error) {
 	if !present {
 		return s, false, nil
 	}
-	name, source, err := firewalldDefaultZone(fsys)
+	name, source, err := firewalldSetting(fsys, "DefaultZone")
 	if err != nil {
 		return s, true, err
 	}
+	name = cmp.Or(name, "public")
 	zones := map[string]*firewalldZone{}
 	for _, dir := range zoneDirs {
 		if err := readFirewalldZones(fsys, dir, zones); err != nil {
@@ -313,9 +326,9 @@ func broadSource(src string) (every, most bool) {
 // zone trusted is where their documentation puts them.
 var hostBridge = regexp.MustCompile(`^(?:lo|(?:docker|podman|cni|nerdctl|virbr|vnet|lxcbr|lxdbr|incusbr|cbr|flannel|cali|tunl|cilium|kube-|veth|br-[0-9a-f]{12}).*)$`)
 
-// firewalldDefaultZone reads DefaultZone the way firewalld does: a line is a comment when it starts with "#" or ";", there are no comments
-// after a value, a line with another "=" is not used, and the first value counts. Without the file, or a value, it is public.
-func firewalldDefaultZone(fsys hostfs.FS) (zone, source string, err error) {
+// firewalldSetting reads a key of firewalld.conf the way firewalld does: a line is a comment when it starts with "#" or ";", there are no
+// comments after a value, a line with another "=" is not used, and the first value counts. value is "" without the file, or a value.
+func firewalldSetting(fsys hostfs.FS, name string) (value, source string, err error) {
 	data, err := fsys.ReadFile(firewalldConf)
 	if err != nil && !hostfs.IsMissing(err) {
 		return "", "", err
@@ -323,11 +336,11 @@ func firewalldDefaultZone(fsys hostfs.FS) (zone, source string, err error) {
 	for i, line := range strings.Split(string(data), "\n") {
 		key, value, ok := strings.Cut(strings.TrimSpace(line), "=")
 		value = strings.TrimSpace(value)
-		if ok && strings.TrimSpace(key) == "DefaultZone" && value != "" && !strings.Contains(value, "=") {
+		if ok && strings.TrimSpace(key) == name && value != "" && !strings.Contains(value, "=") {
 			return value, fmt.Sprintf("%s:%d", firewalldConf, i+1), nil
 		}
 	}
-	return "public", firewalldConf, nil
+	return "", firewalldConf, nil
 }
 
 // readFirewalldZones adds the zones of dir. A directory in /etc/firewalld/zones is one zone made of the files in it, with the

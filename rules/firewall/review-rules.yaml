@@ -1,17 +1,21 @@
 id: firewall.review-rules
-version: 2
+version: 3
 title: Review the rules of the firewall
 title_ko: 방화벽 규칙 검토
 severity: medium
 description: >-
   Asks for the rules to be read when a firewall starts and its configuration does not tell whether it protects the host: an nftables, netfilter-persistent or
   iptables service (a service that starts at boot says nothing about what its rules allow, and vmsctl does not read them), ufw that accepts by default and has rules
-  that deny some traffic, or firewalld with some interfaces, or very large networks, in a zone that accepts everything. It does not apply when ufw or firewalld filters what it does not
+  that deny some traffic, or firewalld with some interfaces, or very large networks, in a zone that accepts everything. On a running system it also asks when ufw is
+  on and its unit is not active: `systemctl stop ufw` takes the rules away, but the unit is not active after installing ufw and `ufw enable` either, until the next boot
+  or `systemctl start ufw`. It asks when firewalld is stopped and CleanupOnExit=no lets it leave its rules, too. It does not apply when ufw or firewalld filters what it does not
   know, nor when no such firewall is enabled (the check before it fails then).
 description_ko: >-
   방화벽이 켜져 있지만 설정만으로는 호스트를 지키는지 알 수 없을 때 규칙을 직접 읽어 보라고 안내합니다. nftables, netfilter-persistent, iptables
   서비스가 시작되는 경우(서비스가 시작된다는 사실만으로는 규칙이 무엇을 허용하는지 알 수 없고, vmsctl은 그 규칙을 읽지 않습니다), ufw의 기본 정책이 허용이고
-  일부 트래픽만 차단하는 규칙이 있는 경우, firewalld에서 일부 인터페이스나 아주 넓은 주소 대역이 모든 트래픽을 허용하는 zone에 속한 경우입니다. ufw나 firewalld가 허용하지 않은
+  일부 트래픽만 차단하는 규칙이 있는 경우, firewalld에서 일부 인터페이스나 아주 넓은 주소 대역이 모든 트래픽을 허용하는 zone에 속한 경우입니다. 실행 중인 시스템에서 ufw가 켜져 있는데 유닛이 활성 상태가 아닐
+  때도 안내합니다. `systemctl stop ufw`를 실행하면 규칙이 사라지지만, ufw를 설치하고 `ufw enable`만 실행했을 때도 다음 부팅이나 `systemctl start ufw` 전까지는
+  유닛이 활성 상태가 아니기 때문입니다. firewalld가 중지되어 있고 CleanupOnExit=no 설정으로 규칙을 남겨 두는 경우에도 안내합니다. ufw나 firewalld가 허용하지 않은
   트래픽을 차단하고 있으면 해당하지 않고, 켜져 있는 방화벽이 없을 때도 해당하지 않습니다(앞의 점검이 실패합니다).
 rationale: >-
   A firewall whose rules accept everything protects nothing, and a default of "accept" is what a fresh nftables or iptables setup has.
@@ -19,25 +23,39 @@ rationale_ko: >-
   모든 것을 받아들이는 규칙의 방화벽은 아무것도 지켜 주지 않으며, 새로 설치한 nftables나 iptables의 기본 정책이 바로 "accept"입니다.
 remediation: >-
   List the rules (`nft list ruleset`, `iptables-save`, `ufw status verbose` or `firewall-cmd --list-all-zones`) and check that the input chain drops what the host does not serve; set the policy of the chain to drop and allow SSH first.
+  When a unit is not active and its rules are the ones you want, start it (`systemctl start ufw`, `systemctl start firewalld`), so that the host is as it will be after the next boot.
 remediation_ko: >-
   규칙을 확인하세요(`nft list ruleset`, `iptables-save`, `ufw status verbose`, `firewall-cmd --list-all-zones`). 입력 체인이 호스트가 제공하지 않는 것을 버리는지 보고, 체인의 정책을 drop으로
-  정한 뒤 SSH를 먼저 허용하세요.
+  정한 뒤 SSH를 먼저 허용하세요. 유닛이 활성 상태가 아니고 그 규칙이 맞다면 유닛을 시작해(`systemctl start ufw`, `systemctl start firewalld`) 다음 부팅 뒤와 같은 상태로 맞추세요.
 applies: >-
   !target.image && services.systemd &&
-  !(firewall.ufw.present && "enabled" in firewall.ufw.settings && firewall.ufw.settings["enabled"].value == "yes" && "ufw.service" in services.units && services.units["ufw.service"].enabled && !services.units["ufw.service"].masked && firewall.effective["ufw"].value == "filtered") &&
-  !("firewalld.service" in services.units && services.units["firewalld.service"].enabled && !services.units["firewalld.service"].masked && firewall.effective["firewalld"].value == "filtered") &&
-  ((firewall.ufw.present && "enabled" in firewall.ufw.settings && firewall.ufw.settings["enabled"].value == "yes" && "ufw.service" in services.units && services.units["ufw.service"].enabled && !services.units["ufw.service"].masked && firewall.effective["ufw"].value.startsWith("review: ")) ||
-  ("firewalld.service" in services.units && services.units["firewalld.service"].enabled && !services.units["firewalld.service"].masked && firewall.effective["firewalld"].value.startsWith("review: ")) ||
+  !(firewall.ufw.present && "enabled" in firewall.ufw.settings && firewall.ufw.settings["enabled"].value == "yes" && "ufw.service" in services.units && services.units["ufw.service"].enabled && !services.units["ufw.service"].masked &&
+    firewall.effective["ufw"].value == "filtered" && (services.active.size() == 0 || "ufw.service" in services.active)) &&
+  !("firewalld.service" in services.units && services.units["firewalld.service"].enabled && !services.units["firewalld.service"].masked &&
+    firewall.effective["firewalld"].value == "filtered" && (services.active.size() == 0 || "firewalld.service" in services.active)) &&
+  ((firewall.ufw.present && "enabled" in firewall.ufw.settings && firewall.ufw.settings["enabled"].value == "yes" && "ufw.service" in services.units && services.units["ufw.service"].enabled && !services.units["ufw.service"].masked &&
+    firewall.effective["ufw"].value.matches("^(filtered$|review: )")) ||
+  ("firewalld.service" in services.units && services.units["firewalld.service"].enabled && !services.units["firewalld.service"].masked &&
+    firewall.effective["firewalld"].value.startsWith("review: ") && (services.active.size() == 0 || "firewalld.service" in services.active)) ||
+  (firewall.firewalld.keeps_rules && "firewalld.service" in services.units && services.units["firewalld.service"].enabled && !services.units["firewalld.service"].masked &&
+    firewall.effective["firewalld"].value.matches("^(filtered$|review: )") && !("firewalld.service" in services.active)) ||
   ["nftables.service", "netfilter-persistent.service", "iptables.service"].exists(n, n in services.units && services.units[n].enabled && !services.units[n].masked))
 manual:
   guidance: >-
-    A firewall service is enabled, which is not the same as rules that protect the host. Read the rules and check that the input chain drops what the host does not serve.
+    A firewall service is enabled, which is not the same as rules that are loaded and protect the host. Read the rules and check that the input chain drops what the host does not serve.
   guidance_ko: >-
-    방화벽 서비스는 켜져 있지만, 그것이 호스트를 지키는 규칙이라는 뜻은 아닙니다. 규칙을 읽고 입력 체인이 호스트가 제공하지 않는 것을 버리는지 확인하세요.
+    방화벽 서비스는 켜져 있지만, 규칙이 적용되어 있고 호스트를 지킨다는 뜻은 아닙니다. 규칙을 읽고 입력 체인이 호스트가 제공하지 않는 것을 버리는지 확인하세요.
   show: >-
-    ["nftables.service", "netfilter-persistent.service", "iptables.service"].filter(n, n in services.units && services.units[n].enabled && !services.units[n].masked).map(n, "firewall service enabled: " + n) +
-    ((firewall.ufw.present && "enabled" in firewall.ufw.settings && firewall.ufw.settings["enabled"].value == "yes" && "ufw.service" in services.units && services.units["ufw.service"].enabled && !services.units["ufw.service"].masked && firewall.effective["ufw"].value.startsWith("review: ")) ? [firewall.effective["ufw"].value.substring(8)] : []) +
-    (("firewalld.service" in services.units && services.units["firewalld.service"].enabled && !services.units["firewalld.service"].masked && firewall.effective["firewalld"].value.startsWith("review: ")) ? ["firewalld: " + firewall.effective["firewalld"].value.substring(8)] : [])
+    ["nftables.service", "netfilter-persistent.service", "iptables.service"].filter(n, n in services.units && services.units[n].enabled && !services.units[n].masked).map(n, "firewall service enabled: " + n +
+      (services.active.size() == 0 || n in services.active || services.units[n].alias_of in services.active ? "" : ", which is not active: its rules may not be loaded")) +
+    ((firewall.ufw.present && "enabled" in firewall.ufw.settings && firewall.ufw.settings["enabled"].value == "yes" && "ufw.service" in services.units && services.units["ufw.service"].enabled && !services.units["ufw.service"].masked &&
+      firewall.effective["ufw"].value.startsWith("review: ")) ? [firewall.effective["ufw"].value.substring(8)] : []) +
+    ((firewall.ufw.present && "enabled" in firewall.ufw.settings && firewall.ufw.settings["enabled"].value == "yes" && "ufw.service" in services.units && services.units["ufw.service"].enabled && !services.units["ufw.service"].masked && !(services.active.size() == 0 || "ufw.service" in services.active)) ?
+      ["ufw starts at boot, and ufw.service is not active: `systemctl stop ufw` took its rules away, or `ufw enable` loaded them without the unit (`ufw status` tells)"] : []) +
+    (("firewalld.service" in services.units && services.units["firewalld.service"].enabled && !services.units["firewalld.service"].masked && (services.active.size() == 0 || "firewalld.service" in services.active || firewall.firewalld.keeps_rules) &&
+      firewall.effective["firewalld"].value.startsWith("review: ")) ? ["firewalld: " + firewall.effective["firewalld"].value.substring(8)] : []) +
+    ((firewall.firewalld.keeps_rules && "firewalld.service" in services.units && services.units["firewalld.service"].enabled && !services.units["firewalld.service"].masked && firewall.effective["firewalld"].value.matches("^(filtered$|review: )") && !(services.active.size() == 0 || "firewalld.service" in services.active)) ?
+      ["firewalld starts at boot, and firewalld.service is not active: CleanupOnExit=no leaves the rules that it had when it stopped (`nft list ruleset` or `iptables-save` tells)"] : [])
 tests:
   - name: only an nftables service
     facts:
@@ -84,4 +102,56 @@ tests:
     facts:
       firewall: {ufw: {present: true, settings: {enabled: {value: "yes", explicit: true}}}, effective: {ufw: {value: "open: ufw accepts incoming traffic that no rule denies (DEFAULT_INPUT_POLICY is ACCEPT)", explicit: true}}}
       services: {systemd: true, units: {"ufw.service": {enabled: true, masked: false, file: /usr/lib/systemd/system/ufw.service}, "nftables.service": {enabled: true, masked: false, file: /usr/lib/systemd/system/nftables.service}}}
+    want: MANUAL
+  - name: ufw is on and its unit is active
+    facts:
+      firewall: {ufw: {present: true, settings: {enabled: {value: "yes", explicit: true}}}, effective: {ufw: {value: "filtered", explicit: true}}}
+      services: {systemd: true, units: {"ufw.service": {enabled: true, masked: false, file: /usr/lib/systemd/system/ufw.service}}, active: {init.scope: running, ufw.service: exited}}
+    want: NOT_APPLICABLE
+  - name: ufw is on and its unit is not active
+    facts:
+      firewall: {ufw: {present: true, settings: {enabled: {value: "yes", explicit: true}}}, effective: {ufw: {value: "filtered", explicit: true}}}
+      services: {systemd: true, units: {"ufw.service": {enabled: true, masked: false, file: /usr/lib/systemd/system/ufw.service}}, active: {init.scope: running}}
+    want: MANUAL
+  - name: ufw accepts everything and its unit is not active (the check before fails)
+    facts:
+      firewall: {ufw: {present: true, settings: {enabled: {value: "yes", explicit: true}}}, effective: {ufw: {value: "open: ufw accepts incoming traffic", explicit: true}}}
+      services: {systemd: true, units: {"ufw.service": {enabled: true, masked: false, file: /usr/lib/systemd/system/ufw.service}}, active: {init.scope: running}}
+    want: NOT_APPLICABLE
+  - name: firewalld is stopped (the check before fails)
+    facts:
+      firewall: {ufw: {present: false, settings: {}}, effective: {firewalld: {value: "filtered", explicit: true}}}
+      services: {systemd: true, units: {"firewalld.service": {enabled: true, masked: false, file: /usr/lib/systemd/system/firewalld.service}}, active: {init.scope: running}}
+    want: NOT_APPLICABLE
+  - name: firewalld is stopped, and an nftables service is not
+    facts:
+      firewall: {ufw: {present: false, settings: {}}, effective: {firewalld: {value: "filtered", explicit: true}}}
+      services: {systemd: true, units: {"firewalld.service": {enabled: true, masked: false, file: /usr/lib/systemd/system/firewalld.service}, "nftables.service": {enabled: true, masked: false, file: /usr/lib/systemd/system/nftables.service}}, active: {init.scope: running, nftables.service: exited}}
+    want: MANUAL
+  - name: firewalld is stopped and leaves its rules
+    facts:
+      firewall: {ufw: {present: false, settings: {}}, firewalld: {keeps_rules: true}, effective: {firewalld: {value: "filtered", explicit: true}}}
+      services: {systemd: true, units: {"firewalld.service": {enabled: true, masked: false, file: /usr/lib/systemd/system/firewalld.service}}, active: {init.scope: running}}
+    want: MANUAL
+  - name: firewalld would leave its rules, and it runs
+    facts:
+      firewall: {ufw: {present: false, settings: {}}, firewalld: {keeps_rules: true}, effective: {firewalld: {value: "filtered", explicit: true}}}
+      services: {systemd: true, units: {"firewalld.service": {enabled: true, masked: false, file: /usr/lib/systemd/system/firewalld.service}}, active: {init.scope: running, firewalld.service: running}}
+    want: NOT_APPLICABLE
+  - name: firewalld would leave its rules, and no systemd runs
+    facts:
+      firewall: {ufw: {present: false, settings: {}}, firewalld: {keeps_rules: true}, effective: {firewalld: {value: "filtered", explicit: true}}}
+      services: {systemd: true, units: {"firewalld.service": {enabled: true, masked: false, file: /usr/lib/systemd/system/firewalld.service}}}
+    want: NOT_APPLICABLE
+  - name: ufw is on, and whether its unit is active is not known
+    input: incomplete
+    incomplete: [services]
+    facts:
+      firewall: {ufw: {present: true, settings: {enabled: {value: "yes", explicit: true}}}, effective: {ufw: {value: "filtered", explicit: true}}}
+      services: {systemd: true, units: {"ufw.service": {enabled: true, masked: false, file: /usr/lib/systemd/system/ufw.service}}, active: {}}
+    want: ERROR
+  - name: an nftables service is enabled and not active
+    facts:
+      firewall: {ufw: {present: false, settings: {}}}
+      services: {systemd: true, units: {"nftables.service": {enabled: true, masked: false, file: /usr/lib/systemd/system/nftables.service}}, active: {init.scope: running}}
     want: MANUAL
