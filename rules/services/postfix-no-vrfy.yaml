@@ -1,15 +1,15 @@
 id: services.postfix-no-vrfy
-version: 2
+version: 3
 title: Postfix does not answer VRFY
 title_ko: Postfix가 VRFY 명령에 응답하지 않음
 severity: medium
 description: >-
   Checks disable_vrfy_command in /etc/postfix/main.cf, and for each smtpd service of /etc/postfix/master.cf (submission, ...) with its options (-o) laid over it. Postfix answers VRFY, which tells whether an
-  address exists, unless it is set to yes (or on, true, 1). A conditional macro (${name?value}) there makes the result ERROR. Applies when Postfix is started and has a main.cf; another
+  address exists, unless it is set to yes (or on, true, 1). A conditional macro (${name?value}) there makes the result ERROR, and so do other instances of Postfix (multi_instance_directories in main.cf), whose configuration is not read, when this one does not answer. Applies when Postfix is started and has a main.cf; another
   mail server is services.review-mail-relay-other.
 description_ko: >-
   /etc/postfix/main.cf의 disable_vrfy_command를, /etc/postfix/master.cf의 smtpd 서비스(submission 등)별 옵션(-o)까지 반영해 확인합니다. Postfix는 이 값이 yes(또는 on, true, 1)가 아니면 주소가
-  존재하는지 알려 주는 VRFY에 응답합니다. 값에 조건부 매크로(${name?value})가 있으면 결과는 ERROR입니다. Postfix가 시작되어 있고 main.cf가 있을 때
+  존재하는지 알려 주는 VRFY에 응답합니다. 값에 조건부 매크로(${name?value})가 있으면 결과는 ERROR입니다. 이 설정으로는 응답하지 않더라도, 설정을 읽지 않는 다른 Postfix 인스턴스(main.cf의 multi_instance_directories)가 있으면 역시 ERROR입니다. Postfix가 시작되어 있고 main.cf가 있을 때
   적용되며, 다른 메일 서버는 services.review-mail-relay-other가 봅니다.
 rationale: VRFY lets anyone test which accounts exist on the server.
 rationale_ko: >-

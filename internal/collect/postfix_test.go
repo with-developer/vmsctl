@@ -583,3 +583,88 @@ func TestPostfixProblemsAreBounded(t *testing.T) {
 		t.Errorf("%+v", f)
 	}
 }
+
+// Mail for virtual_mailbox_domains is taken from anyone, and virtual_transport can send it on. Tried on Postfix 3.10 (Debian 13) with a client
+// outside mynetworks and a recipient of another domain: it was relayed where a problem is expected.
+func TestPostfixVirtualMailboxDomains(t *testing.T) {
+	const every, sent, kept = "virtual_mailbox_domains = static:all\n", "virtual_mailbox_domains has every domain and virtual_transport sends the mail on", "virtual_mailbox_domains has every domain, so mail"
+	for _, tt := range []struct{ name, main, master, problem, review, unknown string }{
+		{name: "not set"},
+		{name: "the default transport", main: every, review: kept},
+		{name: "sent on", main: every + "virtual_transport = smtp:\n", problem: sent},
+		{name: "sent to a host", main: every + "virtual_transport = smtp:[192.0.2.1]:25\n", problem: sent},
+		{name: "through a parameter", main: every + "out = relay\nvirtual_transport = $out\n", problem: sent},
+		{name: "behind proxymap", main: "virtual_mailbox_domains = proxy:static:all\nvirtual_transport = smtp\n", problem: sent},
+		{name: "a client of another name", main: every + "virtual_transport = slow:\n", master: "slow unix - - n - - smtp\n", problem: sent},
+		{name: "smtp is another program", main: every + "virtual_transport = smtp:\n", master: "smtp inet n - n - - smtpd\nsmtp unix - n n - - pipe argv=/bin/x\n", review: kept},
+		{name: "a server of mailboxes", main: every + "virtual_transport = lmtp:unix:private/dovecot-lmtp\n", master: "lmtp unix - - n - - lmtp\n", review: kept},
+		{name: "a transport that is not followed", main: every + "virtual_transport = ${x:smtp:}\n", review: kept},
+		{name: "a pattern with such a transport", main: "virtual_mailbox_domains = pcre:/etc/postfix/v\nvirtual_transport = ${x:smtp:}\n", review: "virtual_mailbox_domains has a pcre table"},
+		{name: "named domains with such a transport", main: "virtual_mailbox_domains = example.net\nvirtual_transport = ${x:smtp:}\n"},
+		{name: "a transport of trivial-rewrite", main: "virtual_mailbox_domains = pcre:/etc/postfix/v\n", master: "rewrite unix - - n - - trivial-rewrite -o virtual_transport=smtp:\n", review: "virtual_mailbox_domains has a pcre table"},
+		{name: "one that keeps the mail", main: every + "virtual_transport = smtp:\n", master: "rewrite unix - - n - - trivial-rewrite -o virtual_transport=virtual:\n", review: kept},
+		{name: "the domains are those of the maps by default", main: "virtual_mailbox_maps = static:all\nvirtual_transport = smtp:\n", problem: "virtual_mailbox_maps has every domain and virtual_transport sends the mail on"},
+		{name: "maps with keys", main: "virtual_mailbox_maps = hash:/etc/postfix/v\nvirtual_transport = smtp:\n"},
+		{name: "maps of the mailboxes here", main: "virtual_mailbox_maps = proxy:mysql:/etc/postfix/v.cf\n"},
+		{name: "the recipients are listed", main: every + "virtual_transport = smtp:\nvirtual_mailbox_maps = hash:/etc/postfix/valid\n", review: sent + ": which recipients virtual_mailbox_maps has is not followed"},
+		{name: "every recipient is listed", main: every + "virtual_transport = smtp:\nvirtual_mailbox_maps = static:all\n", problem: sent + ", so mail"},
+		{name: "not every domain", main: "virtual_mailbox_domains = !static:all\nvirtual_transport = smtp:\n"},
+		{name: "named domains sent on", main: "virtual_mailbox_domains = example.net hash:/etc/postfix/v\nvirtual_transport = smtp:\n"},
+		{name: "a pattern sent on", main: "virtual_mailbox_domains = pcre:/etc/postfix/v\nvirtual_transport = smtp:\n", review: "virtual_mailbox_domains has a pcre table"},
+		{name: "a table of tables sent on", main: "virtual_mailbox_domains = unionmap:{static:all}\nvirtual_transport = smtp:\n", review: "virtual_mailbox_domains has a unionmap table"},
+		{name: "a pattern with the mailboxes here", main: "virtual_mailbox_domains = pcre:/etc/postfix/v\n"},
+		{name: "a database sent on", main: "virtual_mailbox_domains = proxy:mysql:/etc/postfix/v.cf\nvirtual_transport = smtp:\n", review: "virtual_mailbox_domains has a mysql table"},
+		{name: "a database with the mailboxes here", main: "virtual_mailbox_domains = proxy:mysql:/etc/postfix/v.cf\nvirtual_transport = lmtp:unix:private/dovecot-lmtp\n"},
+		{name: "a file that is not there", main: "virtual_mailbox_domains = /etc/postfix/missing\nvirtual_transport = smtp:\n", unknown: "virtual_mailbox_domains names a file that cannot be read"},
+		{name: "domains that are not followed", main: "virtual_mailbox_domains = ${x:static:all}\nvirtual_transport = smtp:\n", unknown: "virtual_mailbox_domains has a value that cannot be followed"},
+		{name: "such a file with the mailboxes here", main: "virtual_mailbox_domains = /etc/postfix/missing\n"},
+		{name: "nobody else gets in", main: every + "virtual_transport = smtp:\nsmtpd_relay_restrictions = permit_mynetworks, reject\n"},
+		{name: "trivial-rewrite decides the domains", master: "rewrite unix - - n - - trivial-rewrite -o virtual_mailbox_domains=static:all\n", unknown: "/etc/postfix/master.cf:1: the rewrite service overrides virtual_mailbox_domains"},
+	} {
+		f := postfixFacts(t, postfixConf("mynetworks = 127.0.0.0/8\n"+tt.main).AddFile(postfixMasterCF, tt.master, 0o644, 0, 0))
+		p := f.Value.(*Postfix)
+		for _, c := range []struct{ what, got, want string }{
+			{"problems", strings.Join(p.RelayProblems, "\n"), tt.problem}, {"review", strings.Join(p.RelayReview, "\n"), tt.review}, {"unknown", strings.Join(f.Skipped, "\n"), tt.unknown},
+		} {
+			if !strings.HasPrefix(c.got, c.want) || (c.got == "") != (c.want == "") || strings.Contains(c.got, "\n") {
+				t.Errorf("%s: %s %q, want %q", tt.name, c.what, c.got, c.want)
+			}
+		}
+	}
+}
+
+// Only the main.cf and master.cf of the first instance are read, so with others nothing passes, and a problem of the first is one still.
+func TestPostfixOtherInstances(t *testing.T) {
+	scan := func(conf string) (relay, review, vrfy engine.CheckResult) {
+		m := fixtureFS(t, "ubuntu-24.04").AddFile(postfixMainCF, conf, 0o644, 0, 0).
+			AddFile("/lib/systemd/system/postfix.service", "[Service]\nExecStart=/usr/sbin/postfix start\n[Install]\nWantedBy=multi-user.target\n", 0o644, 0, 0).
+			AddSymlink("/etc/systemd/system/multi-user.target.wants/postfix.service", "/lib/systemd/system/postfix.service")
+		res := scanProfile(t, hostfs.NewTestHost(m, nil, false), "kisa-2026")
+		return res["services.postfix-no-open-relay"], res["services.review-postfix-relay"], res["services.postfix-no-vrfy"]
+	}
+	const quiet = "disable_vrfy_command = yes\n"
+	const pass, fail, manual, na, errored = engine.StatusPass, engine.StatusFail, engine.StatusManual, engine.StatusNotApplicable, engine.StatusError
+	for _, tt := range []struct {
+		conf                string
+		relay, review, vrfy engine.Status
+	}{
+		{quiet, pass, na, pass},
+		{quiet + "multi_instance_enable = yes\nmulti_instance_directories =\nalternate_config_directories =\n", pass, na, pass},
+		{quiet + "multi_instance_directories = /etc/postfix-out\n", na, manual, errored},
+		{quiet + "dirs = /etc/postfix-out, /etc/postfix-in\nmulti_instance_directories = $dirs\n", na, manual, errored},
+		{quiet + "alternate_config_directories = /etc/postfix-out\n", na, manual, errored},
+		{"multi_instance_directories = /etc/postfix-out\n", na, manual, fail},
+		{quiet + "multi_instance_directories = /etc/postfix-out\nmynetworks = 0.0.0.0/0\n", fail, na, errored},
+		{quiet + "multi_instance_directories = /etc/postfix-out\nmynetworks = /no-such-file\n", errored, na, errored},
+	} {
+		relay, review, vrfy := scan(tt.conf)
+		if relay.Status != tt.relay || review.Status != tt.review || vrfy.Status != tt.vrfy {
+			t.Errorf("%q: relay %s (%s), review %s, VRFY %s (%s); want %s, %s, %s", tt.conf, relay.Status, relay.Reason, review.Status, vrfy.Status, vrfy.Reason, tt.relay, tt.review, tt.vrfy)
+		}
+	}
+	// The value is not said, only where it is.
+	f := postfixFacts(t, postfixConf(quiet+"multi_instance_directories = /etc/Sup3r-Secret\n"))
+	if text := fmt.Sprint(f.Value.(*Postfix).RelayReview, f.Skipped); strings.Contains(text, "Sup3r") || !strings.Contains(text, "main.cf:2") {
+		t.Error(text)
+	}
+}
