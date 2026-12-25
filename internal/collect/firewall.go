@@ -68,8 +68,8 @@ type firewallCollector struct{}
 
 func (firewallCollector) Name() string { return "firewall" }
 
-// Version 3 adds firewalld.keeps_rules (#689), and 4 ufw.started_since_change (#711).
-func (firewallCollector) Version() int          { return 4 }
+// Version 3 adds firewalld.keeps_rules (#689), 4 ufw.started_since_change (#711), and 5 reads several assignments on a line (#733).
+func (firewallCollector) Version() int          { return 5 }
 func (firewallCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (firewallCollector) Type() reflect.Type    { return reflect.TypeFor[Firewall]() }
 
@@ -164,9 +164,10 @@ func (u *Ufw) startedSinceChange(fsys hostfs.FS) bool {
 }
 
 // ufwSetting reads a variable as ufw-init-functions gets it: from /etc/default/ufw, then ufw.conf, each run by the shell, so the
-// last assignment of all counts. missing is the first file that is not there or empty: ufw does not start then.
+// last assignment of all counts. missing is the first file that is not there or empty: ufw does not start then. What follows anything but
+// an assignment is not read: it can set the variable in ways that are not followed here, which is an error unless the next file sets it.
 func ufwSetting(fsys hostfs.FS, key string) (s facts.Setting, missing string, err error) {
-	assignment := regexp.MustCompile(`^[ \t]*(?:export[ \t]+)?` + key + `=(.*)$`)
+	var problem error
 	for _, file := range []string{ufwDefaults, ufwConf} {
 		data, err := fsys.ReadFile(file)
 		switch {
@@ -178,24 +179,54 @@ func ufwSetting(fsys hostfs.FS, key string) (s facts.Setting, missing string, er
 		case err != nil:
 			return facts.Setting{}, "", err
 		}
-		for i, line := range strings.Split(string(data), "\n") {
-			m := assignment.FindStringSubmatch(line)
-			if m == nil {
+		text := string(data)
+	assignments:
+		for pos, line := 0, 1; pos < len(text); {
+			switch text[pos] {
+			case '\n':
+				line++
+				fallthrough
+			case ' ', '\t', '\r', ';':
+				pos++
+				continue
+			case '#':
+				comment, _, _ := strings.Cut(text[pos:], "\n")
+				pos += len(comment)
 				continue
 			}
-			source := fmt.Sprintf("%s:%d", file, i+1)
-			word, n := readShellWord(m[1], commandStop)
-			if strings.HasPrefix(m[1][min(n, len(m[1])):], "\r") || m[1] == "\r" {
+			source := fmt.Sprintf("%s:%d", file, line)
+			m := shellAssignment.FindStringSubmatch(text[pos:])
+			if m == nil {
+				problem = fmt.Errorf("%s: more than an assignment, so what the shell makes of the file is not known", source)
+				break assignments
+			}
+			pos += len(m[0])
+			word, n := shellWord{}, 0
+			if pos < len(text) && !strings.ContainsAny(text[pos:pos+1], " \t\r\n"+commandStop) {
+				word, n = readShellWord(text[pos:], commandStop)
+				line += strings.Count(text[pos:pos+n], "\n")
+			}
+			if pos += n; strings.HasPrefix(text[pos:], "\r") {
 				word.text += "\r" // of a file with the line ends of Windows: part of the value to the shell
 			}
+			if m[1] != key {
+				continue
+			}
+			problem = nil
 			if strings.ContainsAny(word.text, "$`") {
-				return facts.Setting{}, "", fmt.Errorf("%s: the value of %s is computed by the shell", source, key)
+				problem = fmt.Errorf("%s: the value of %s is computed by the shell", source, key)
 			}
 			s = facts.Setting{Value: word.text, Explicit: true, Source: source}
 		}
 	}
+	if problem != nil {
+		return facts.Setting{}, "", problem
+	}
 	return s, missing, nil
 }
+
+// shellAssignment is the start of an assignment.
+var shellAssignment = regexp.MustCompile(`^(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)=`)
 
 func ufwInput(fsys hostfs.FS) (facts.Setting, error) {
 	policy, missing, err := ufwSetting(fsys, "DEFAULT_INPUT_POLICY")
