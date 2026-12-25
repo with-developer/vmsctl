@@ -59,8 +59,10 @@ from audit.rules only, and what another one does is not known. auditctl stops at
 do not count, unless there is a -i or -c before it: a rule for a path in a directory that does not exist, and one that is there
 already. A rule counts only when it audits every event for its path: a rule narrowed by another
 filter (a user, an exit code, success) is left out, one for 64-bit programs (arch=b64) needs one for 32-bit programs (arch=b32)
-beside it, and a "never" rule for a path removes the path, by any name of the file, and the directories with a rule that it is in. A
-"never" rule or an exclude rule that names no path leaves the paths unknown whose events it may keep out of the log. A
+beside it. A "never" rule keeps out only the rules after it (the kernel takes the first rule that matches an event), so a rule before
+it counts. A rule after a "never" rule for the same path is left out. A rule after a "never" rule for a file (path=) or for a
+directory, or one that names no path, leaves its path unknown when the events that the never rule may keep out of the log include the
+events of the rule: one event can name two files, so the file of any name may be spared. A
 rule for a directory by a symbolic link audits the link only, so it does not count. A line that cannot be read makes the facts
 incomplete, also one with a system call, a user or another value that auditctl may not know and stop at, and so do a limit on the
 events of a second (-r), above which they are lost, a unit or an init script that loads the rules in a way that is not known, and an
