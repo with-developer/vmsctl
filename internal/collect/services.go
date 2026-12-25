@@ -81,14 +81,16 @@ type Services struct {
 // StartedService is one way a service is started.
 type StartedService struct {
 	// Service is the service's name without unit type or instance:
-	// "telnet" for telnet.socket, telnet@.service or an inetd telnet line.
+	// "telnet" for telnet.socket, telnet@.service or an inetd telnet line, also
+	// one with an address (127.0.0.1:telnet). "rstatd" for one of rstatd/2-5.
 	Service string `json:"service"`
 	// Name is the unit, script or inetd/xinetd service name, or for a line of
 	// /etc/inittab the name of the program.
 	// A listening one has its port and address, "tcp port 23 of 0.0.0.0".
 	Name string `json:"name"`
 	Kind string `json:"kind"` // unit, active, sysv, openrc, inittab, inetd, xinetd or listening
-	// Program is the path of the program it runs, when known. A unit or an
+	// Program is the path of the program it runs, when known: behind tcpd the
+	// one that tcpd runs. A unit, an inetd or xinetd entry or an
 	// init script that also runs a server that a check wants off, or one whose
 	// configuration is read (sshd, snmpd, vsftpd, named, smbd), itself or
 	// through a shell, a script or another program, is there with that one
@@ -134,7 +136,8 @@ type SysVScript struct {
 	Source  string `json:"source"`
 }
 
-// InetdService is one active line of /etc/inetd.conf or /etc/inetd.d.
+// InetdService is one active entry of /etc/inetd.conf or /etc/inetd.d: a line,
+// with those that continue it.
 type InetdService struct {
 	Name       string `json:"name"`
 	SocketType string `json:"socket_type"`
@@ -152,7 +155,10 @@ type XinetdService struct {
 	// section disables it (its disabled list, or an enabled list without it).
 	Disabled bool `json:"disabled"`
 	// Settings are the section's other attributes (socket_type, protocol,
-	// user, server, only_from, ...), with += values appended.
+	// user, server, only_from, ...), in lower case, with += values appended and
+	// -= values taken away. For id, flags, server and server_args the first line
+	// counts, and only one with "=", as for xinetd; id and server have to have
+	// one value.
 	Settings map[string]string `json:"settings"`
 	Source   string            `json:"source"`
 }
@@ -184,7 +190,7 @@ const (
 type servicesCollector struct{}
 
 func (servicesCollector) Name() string          { return "services" }
-func (servicesCollector) Version() int          { return 7 }
+func (servicesCollector) Version() int          { return 8 }
 func (servicesCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (servicesCollector) Type() reflect.Type    { return reflect.TypeFor[Services]() }
 
@@ -217,7 +223,7 @@ func (servicesCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fa
 // is missing.
 func readServices(ctx context.Context, h *hostfs.Host) (*Services, *serviceReader, error) {
 	r := newServiceReader(h)
-	s := &Services{Units: r.units(), SysV: r.sysv(), Inetd: r.inetd(), Xinetd: r.xinetd(), Active: map[string]string{}}
+	s := &Services{Units: r.units(), SysV: r.sysv(), Inetd: r.inetd(), Xinetd: r.xinetd(ctx), Active: map[string]string{}}
 	s.Systemd, s.BySystemd = r.systemd, r.bySystemd
 	err := s.readActive(ctx, h)
 	maps.DeleteFunc(s.Active, func(name, state string) bool {
@@ -311,11 +317,13 @@ func (r *serviceReader) started(ctx context.Context, s *Services) []StartedServi
 	}
 	out = append(out, r.ofInittab()...)
 	for _, svc := range s.Inetd {
-		out = append(out, StartedService{Service: svc.Name, Name: svc.Name, Kind: "inetd", Program: inetdProgram(svc.Server, svc.Args), Source: svc.Source})
+		if ctx.Err() == nil {
+			out = append(out, r.ofInetd(StartedService{Service: svc.serviceName(), Name: svc.Name, Kind: "inetd", Source: svc.Source}, svc.commands(r.unitFiles))...)
+		}
 	}
 	for _, svc := range s.Xinetd {
-		if !svc.Disabled {
-			out = append(out, StartedService{Service: svc.Name, Name: svc.Name, Kind: "xinetd", Program: inetdProgram(svc.Settings["server"], svc.Settings["server_args"]), Source: svc.Source})
+		if !svc.Disabled && ctx.Err() == nil {
+			out = append(out, r.ofInetd(StartedService{Service: svc.Name, Name: svc.Name, Kind: "xinetd", Source: svc.Source}, svc.commands(r.unitFiles))...)
 		}
 	}
 	return out
@@ -454,17 +462,6 @@ func serviceName(unit string) string {
 	return unit
 }
 
-// inetdProgram is the program an inetd or xinetd entry runs: the server,
-// or the program tcpd wraps.
-func inetdProgram(server, args string) string {
-	if path.Base(server) == "tcpd" {
-		if prog, _, _ := strings.Cut(strings.TrimSpace(args), " "); prog != "" {
-			return prog
-		}
-	}
-	return server
-}
-
 // systemdActive asks systemd which units are active:
 // "UNIT LOAD ACTIVE SUB DESCRIPTION" lines.
 func systemdActive(ctx context.Context, h *hostfs.Host) (map[string]string, error) {
@@ -519,14 +516,18 @@ type serviceReader struct {
 	// unsureUnits are the enabled units without a file that a script which
 	// cannot be read may provide, by name, and why. They are not in Units.
 	unsureUnits map[string]string
-	// daemonRuns are the daemons that an init script or a line of an inittab runs, by its path or its place.
+	// daemonRuns are the daemons that an init script, a line of an inittab or an entry of inetd runs, by its path or its place.
 	daemonRuns map[string]*daemonRuns
-	sockets    error // why the listening sockets are not known
+	// inetdCommands are what the entries of inetd and xinetd run, by place, and inetdWork is what is left of maxInetdWork.
+	inetdCommands map[string][]inetdCommand
+	inetdWork     int
+	sockets       error // why the listening sockets are not known
 }
 
 // newServiceReader returns a reader that knows what starts the target.
 func newServiceReader(h *hostfs.Host) *serviceReader {
-	r := &serviceReader{fsys: h.FS, unitFiles: newUnitFiles(h.FS, h.Live), wantedScripts: map[string]string{}, madeUnits: map[string]bool{}, unsureUnits: map[string]string{}}
+	r := &serviceReader{fsys: h.FS, unitFiles: newUnitFiles(h.FS, h.Live), wantedScripts: map[string]string{}, madeUnits: map[string]bool{}, unsureUnits: map[string]string{},
+		inetdCommands: map[string][]inetdCommand{}, inetdWork: maxInetdWork}
 	r.openrc, r.bySystemd = r.openrcServices(h.Live), r.startedBySystemd(h.Live)
 	return r
 }
@@ -751,8 +752,19 @@ func (r *serviceReader) inetd() []InetdService {
 		// reported at the line it starts on.
 		sc := bufio.NewScanner(bytes.NewReader(data))
 		sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
+		var f []string // of the entry that is read
+		start := 0
+		end := func() {
+			if len(f) >= 6 {
+				out = append(out, InetdService{
+					Name: f[0], SocketType: f[1], Protocol: f[2], User: f[4], Server: f[5],
+					Args: strings.Join(f[6:], " "), Source: fmt.Sprintf("%s:%d", file, start),
+				})
+			}
+			f = nil
+		}
 		for line := 1; sc.Scan(); line++ {
-			text, start := sc.Text(), line
+			text, first := sc.Text(), line
 			for strings.HasSuffix(text, `\`) && sc.Scan() {
 				line++
 				text = strings.TrimSuffix(text, `\`) + " " + sc.Text()
@@ -760,15 +772,20 @@ func (r *serviceReader) inetd() []InetdService {
 			if i := strings.Index(text, " #"); i >= 0 {
 				text = text[:i] // a trailing comment
 			}
-			f := strings.Fields(text)
-			if len(f) < 6 || strings.HasPrefix(f[0], "#") {
+			words := strings.Fields(text)
+			if len(words) == 0 || strings.HasPrefix(words[0], "#") {
+				end()
 				continue
 			}
-			out = append(out, InetdService{
-				Name: f[0], SocketType: f[1], Protocol: f[2], User: f[4], Server: f[5],
-				Args: strings.Join(f[6:], " "), Source: fmt.Sprintf("%s:%d", file, start),
-			})
+			// openbsd-inetd takes an indented line for more of the one before, the others for an entry of its own.
+			if len(f) > 0 && (text[0] == ' ' || text[0] == '\t') && !isInetdEntry(words) {
+				f = append(f, words...)
+				continue
+			}
+			end()
+			f, start = words, first
 		}
+		end()
 		if err := sc.Err(); err != nil {
 			r.skipped = append(r.skipped, fmt.Sprintf("%s: the rest of the file was not read (%v)", file, err))
 		}
@@ -776,14 +793,19 @@ func (r *serviceReader) inetd() []InetdService {
 	return out
 }
 
+// isInetdEntry reports whether the words of a line are an entry on their own.
+func isInetdEntry(words []string) bool {
+	return len(words) >= 6 && slices.Contains([]string{"stream", "dgram", "raw", "rdm", "seqpacket"}, words[1])
+}
+
 // xinetd reads /etc/xinetd.conf and the files of its includedir lines.
-func (r *serviceReader) xinetd() []XinetdService {
+func (r *serviceReader) xinetd(ctx context.Context) []XinetdService {
 	out := []XinetdService{}
 	data, ok := r.readFile(xinetdConf)
 	if !ok {
 		return out
 	}
-	x := &xinetdParser{r: r}
+	x := &xinetdParser{r: r, ctx: ctx, disabled: map[string]bool{}}
 	x.parse(xinetdConf, data)
 	// An includedir or include in an included file is followed too.
 	for i := 0; i < len(x.includeDirs); i++ {
@@ -804,19 +826,20 @@ func (r *serviceReader) xinetd() []XinetdService {
 	}
 	for i := range x.services {
 		s := &x.services[i]
-		id := s.Name
-		if v, ok := s.Settings["id"]; ok {
-			id = v
-		}
+		s.Settings = x.lines[i].settings()
+		id := cmp.Or(s.Settings["id"], s.Name)
 		switch {
-		case strings.EqualFold(s.Settings["disable"], "yes"):
+		case strings.EqualFold(s.Settings["disable"], "yes"): // not another value: xinetd on CentOS 7 passes over it and takes the next line
 			s.Disabled = true
-		case slices.Contains(x.disabled, id):
+		case x.disabled[id]:
 			s.Disabled = true
-		case x.enabled != nil && !slices.Contains(x.enabled, id):
+		case x.enabled != nil && !x.enabled[id]:
 			s.Disabled = true
 		}
 		delete(s.Settings, "disable")
+	}
+	if err := ctx.Err(); err != nil {
+		r.skipped = append(r.skipped, "xinetd: the configuration was not read to its end: "+err.Error())
 	}
 	return x.services
 }
@@ -825,10 +848,57 @@ const xinetdMaxIncludes = 50
 
 type xinetdParser struct {
 	r                 *serviceReader
+	ctx               context.Context
 	services          []XinetdService
+	lines             []xinetdLines // of each service
 	includeDirs       []string
-	includes          int      // include files read
-	disabled, enabled []string // from the defaults section; enabled nil when not set
+	includes          int             // include files read
+	disabled, enabled map[string]bool // from the defaults section; enabled nil when not set
+}
+
+// xinetdLines are the lines of a section by the name of the setting.
+type xinetdLines map[string][]xinetdLine
+
+type xinetdLine struct {
+	op     string // =, += or -=
+	values []string
+}
+
+// settings are the values that xinetd has after the lines. The work is bounded by their length.
+func (lines xinetdLines) settings() map[string]string {
+	out := map[string]string{}
+	for attr, all := range lines {
+		values := []string{}
+		switch attr {
+		case "disable", "id", "server", "flags", "server_args":
+			// xinetd passes over any other operator, over a line without a value, and for the
+			// first three over one with several, such as "yes # a comment". The first line that is left counts.
+			i := slices.IndexFunc(all, func(l xinetdLine) bool {
+				return l.op == "=" && (len(l.values) == 1 || len(l.values) > 1 && (attr == "flags" || attr == "server_args"))
+			})
+			if i < 0 {
+				continue
+			}
+			values = all[i].values
+		default:
+			removed := map[string]bool{} // by the lines below
+			for _, l := range slices.Backward(all) {
+				for _, v := range slices.Backward(l.values) {
+					if l.op == "-=" {
+						removed[v] = true
+					} else if !removed[v] {
+						values = append(values, v)
+					}
+				}
+				if l.op == "=" {
+					break
+				}
+			}
+			slices.Reverse(values)
+		}
+		out[attr] = strings.Join(values, " ")
+	}
+	return out
 }
 
 // parse reads "service <name> { attr = value }" and "defaults { ... }"
@@ -842,10 +912,10 @@ func (x *xinetdParser) parse(file string, data []byte) {
 			x.r.skipped = append(x.r.skipped, fmt.Sprintf("%s: the rest of the file was not read (%v)", file, err))
 		}
 	}()
-	for line := 1; sc.Scan(); line++ {
+	for line := 1; x.ctx.Err() == nil && sc.Scan(); line++ {
 		text := strings.TrimSpace(sc.Text())
-		if i := strings.Index(text, "#"); i >= 0 {
-			text = strings.TrimSpace(text[:i])
+		if strings.HasPrefix(text, "#") {
+			continue
 		}
 		// A brace is a statement of its own: "service a { disable = yes }"
 		// may share one line.
@@ -857,7 +927,7 @@ func (x *xinetdParser) parse(file string, data []byte) {
 
 // xinetdState is where the parser is in the file.
 type xinetdState struct {
-	cur                   *XinetdService
+	cur                   xinetdLines // of the service
 	inDefaults, inSection bool
 }
 
@@ -868,9 +938,9 @@ func (x *xinetdParser) statement(text, file string, line int, st *xinetdState) {
 		f := strings.Fields(text)
 		switch {
 		case len(f) == 0:
-		case f[0] == "includedir" && len(f) == 2 && !inSection:
+		case f[0] == "includedir" && len(f) >= 2 && !inSection:
 			x.includeDirs = append(x.includeDirs, f[1])
-		case f[0] == "include" && len(f) == 2 && !inSection:
+		case f[0] == "include" && len(f) >= 2 && !inSection:
 			if x.includes >= xinetdMaxIncludes {
 				x.r.skipped = append(x.r.skipped, fmt.Sprintf("%s:%d: too many include lines; the rest are not read", file, line))
 			} else if data, ok := x.r.readFile(f[1]); ok {
@@ -878,8 +948,9 @@ func (x *xinetdParser) statement(text, file string, line int, st *xinetdState) {
 				x.parse(f[1], data)
 			}
 		case f[0] == "service" && len(f) >= 2 && !inSection:
-			x.services = append(x.services, XinetdService{Name: f[1], Settings: map[string]string{}, Source: fmt.Sprintf("%s:%d", file, line)})
-			cur = &x.services[len(x.services)-1]
+			x.services = append(x.services, XinetdService{Name: f[1], Source: fmt.Sprintf("%s:%d", file, line)})
+			x.lines = append(x.lines, xinetdLines{})
+			cur = x.lines[len(x.lines)-1]
 			inSection = f[len(f)-1] == "{"
 		case f[0] == "defaults" && !inSection:
 			inDefaults, cur = true, nil
@@ -890,27 +961,30 @@ func (x *xinetdParser) statement(text, file string, line int, st *xinetdState) {
 			inSection, inDefaults, cur = false, false, nil
 		case !inSection:
 		case inDefaults:
-			attr, op, values := xinetdAttr(text)
-			switch {
-			case attr == "disabled" && op != "-=":
-				x.disabled = append(x.disabled, values...)
-			case attr == "enabled" && op != "-=":
-				x.enabled = append(x.enabled, values...)
+			switch attr, op, values := xinetdAttr(text); {
+			case op == "-=":
+			case attr == "disabled":
+				for _, v := range values {
+					x.disabled[v] = true
+				}
+			case attr == "enabled" && len(values) > 0:
+				if x.enabled == nil {
+					x.enabled = map[string]bool{}
+				}
+				for _, v := range values {
+					x.enabled[v] = true
+				}
 			}
 		case cur != nil:
-			attr, op, values := xinetdAttr(text)
-			switch {
-			case attr == "":
-			case op == "+=" && cur.Settings[attr] != "":
-				cur.Settings[attr] += " " + strings.Join(values, " ")
-			default:
-				cur.Settings[attr] = strings.Join(values, " ")
+			if attr, op, values := xinetdAttr(text); attr != "" {
+				cur[attr] = append(cur[attr], xinetdLine{op, values})
 			}
 		}
 	}
 }
 
-// xinetdAttr splits "attr = value ...", "attr += value" or "attr -= value".
+// xinetdAttr splits "attr = value ...", "attr += value" or "attr -= value". The
+// name has no case for xinetd.
 func xinetdAttr(text string) (attr, op string, values []string) {
 	i := strings.Index(text, "=")
 	if i < 1 {
@@ -920,15 +994,17 @@ func xinetdAttr(text string) (attr, op string, values []string) {
 	if c := attr[len(attr)-1]; c == '+' || c == '-' {
 		attr, op = attr[:len(attr)-1], string(c)+"="
 	}
-	return strings.TrimSpace(attr), op, strings.Fields(text[i+1:])
+	return strings.ToLower(strings.TrimSpace(attr)), op, strings.Fields(text[i+1:])
 }
 
 // splitBraces cuts a line at its braces: "service a { b = c }" becomes
-// "service a", "{", "b = c", "}".
+// "service a", "{", "b = c", "}". One behind a # is a word of what is meant to
+// be a comment. For xinetd only a # at the start of a line begins one: the
+// words of "yes # x" are three values.
 func splitBraces(text string) []string {
 	var out []string
 	start := 0
-	for i := 0; i < len(text); i++ {
+	for i := 0; i < len(text) && text[i] != '#'; i++ {
 		if text[i] == '{' || text[i] == '}' {
 			if s := strings.TrimSpace(text[start:i]); s != "" {
 				out = append(out, s)

@@ -97,7 +97,9 @@ func (otherSSHCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fa
 		if service != st.Name {
 			activated[serviceName(service)] = true
 		}
-		o.Servers = append(o.Servers, SSHServer{Server: otherSSHDaemons[i].name, Name: st.Name, Source: st.Source})
+		if server := (SSHServer{Server: otherSSHDaemons[i].name, Name: st.Name, Source: st.Source}); !slices.Contains(o.Servers, server) {
+			o.Servers = append(o.Servers, server) // an entry of inetd is there with each program that it runs
+		}
 	}
 	if len(o.Servers) == 0 && h.Live && !s.found && !slices.ContainsFunc(sshdPrograms, func(p string) bool { return isFile(h.FS, p) }) {
 		f, err := socketsCollector{}.Collect(ctx, h)

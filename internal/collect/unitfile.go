@@ -128,6 +128,7 @@ type unitFiles struct {
 	// places are the paths of the programs that findProgram looked for by their name, "" for those that are not there, and
 	// links what linked returned, by path. Both have maxDaemonPrograms at most.
 	places, links map[string]string
+	tcpds         map[string]bool // what isTcpd returned, by path, with the same limit
 }
 
 func newUnitFiles(fsys hostfs.FS, live bool) *unitFiles {
@@ -135,7 +136,7 @@ func newUnitFiles(fsys hostfs.FS, live bool) *unitFiles {
 		fsys: fsys, live: live, files: map[string]string{}, aliasOf: map[string]string{},
 		dropins: map[string][]string{}, loaded: map[string]*unitSettings{}, noScripts: map[string]bool{},
 		daemonRuns: map[string][]*daemonRuns{}, daemonPrograms: map[string]int{},
-		places: map[string]string{}, links: map[string]string{},
+		places: map[string]string{}, links: map[string]string{}, tcpds: map[string]bool{},
 	}
 }
 
