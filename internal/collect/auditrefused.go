@@ -30,6 +30,8 @@ type auditTree struct {
 	dirs   map[string]auditDir   // of directories, by the path of a rule
 	filled map[string]bool       // whether a directory has entries
 	files  map[string]auditEntry // by their paths without links
+	// hasPolicy reports whether SELinux may have a policy.
+	hasPolicy func() bool
 }
 
 // auditPlace is where a path leads to.

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode"
 
 	"github.com/with-developer/vmsctl/internal/engine"
@@ -26,6 +27,7 @@ import (
 // already. A rule counts only when it audits every event for its path: a rule narrowed by another
 // filter (a user, an exit code, success) is left out, one for 64-bit programs (arch=b64) needs one for 32-bit programs (arch=b32)
 // beside it, and a "never" rule for a path removes the path, by any name of the file, and the directories with a rule that it is in. A
+// "never" rule or an exclude rule that names no path leaves the paths unknown whose events it may keep out of the log. A
 // rule for a directory by a symbolic link audits the link only, so it does not count. A line that cannot be read makes the facts
 // incomplete, also one with a system call, a user or another value that auditctl may not know and stop at, and so do a limit on the
 // events of a second (-r), above which they are lost, a unit or an init script that loads the rules in a way that is not known, and an
@@ -75,7 +77,7 @@ const (
 type auditCollector struct{}
 
 func (auditCollector) Name() string          { return "audit" }
-func (auditCollector) Version() int          { return 3 }
+func (auditCollector) Version() int          { return 4 }
 func (auditCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (auditCollector) Type() reflect.Type    { return reflect.TypeFor[Audit]() }
 
@@ -84,12 +86,13 @@ type auditState struct {
 	paths, userPaths map[string]auditCover
 	rules            int // also those that a -D deletes
 	seen             auditSeen
-	// never are the places that a never rule names: the kernel takes the first rule that matches an event, but it has several lists of
-	// rules, so a never rule after an always rule for the path can keep the event out of the audit log too. A directory (true) stands
-	// for all below it.
+	// never are the places that a never rule names, wherever it is: after the rules for the place it would make no difference, but a
+	// host with both is not passed. A directory (true) stands for all below it.
 	never       map[string]bool
 	neverInodes map[[2]uint64]bool
 	neverIn     map[string]bool // the directories above those places
+	// spares are the rules without a path that may keep events of the rules after them out, and sparesAll those that may do so for all rules.
+	spares, sparesAll auditSparing
 	// off is where the last -e is, when that is -e 0, and noTasks where -a task,never is.
 	off, noTasks string
 	// rate is where the last -r is, when it sets a limit.
@@ -104,9 +107,33 @@ type auditState struct {
 // auditCover are the permissions that the rules for one path audit, by what kind of program does it.
 type auditCover struct {
 	b64, b32 string
-	source   string
-	place    auditPlace
-	dir      bool // a rule covers all in the directory
+	// may64 and may32 are the same with the rules that a never rule before them may spare, and why says which one.
+	may64, may32 string
+	why          string
+	events       auditEvents // of all rules for the path
+	source       string
+	place        auditPlace
+	dir          bool // a rule covers all in the directory
+}
+
+// perms returns the permissions that are audited of 64-bit and of 32-bit programs alike, or why they are not known.
+func (st *auditState) perms(c auditCover) (perms, why string) {
+	both := func(b64, b32 string) string {
+		return strings.Map(func(r rune) rune {
+			if strings.ContainsRune(b32, r) {
+				return r
+			}
+			return -1
+		}, b64)
+	}
+	perms, may := both(c.b64, c.b32), both(c.may64, c.may32)
+	if why = st.sparesAll.of(c.events); why != "" {
+		perms = ""
+	}
+	if perms == may {
+		return perms, ""
+	}
+	return "", cmp.Or(why, c.why)
 }
 
 func (auditCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, error) {
@@ -149,7 +176,7 @@ func (auditCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts
 	if !all {
 		skipped = append(skipped, fmt.Sprintf("more than %d lines of audit rules", auditMaxLines))
 	}
-	tree := &auditTree{fsys: h.FS, live: h.Live, host: newAuditHost(h.FS), dirs: map[string]auditDir{}, filled: map[string]bool{}, files: map[string]auditEntry{}}
+	tree := &auditTree{fsys: h.FS, live: h.Live, host: newAuditHost(h.FS), dirs: map[string]auditDir{}, filled: map[string]bool{}, files: map[string]auditEntry{}, hasPolicy: sync.OnceValue(func() bool { return hasSelinuxPolicy(h.FS) })}
 	var st *auditState
 	var made []string // what augenrules may write to audit.rules
 	if load.direct {
@@ -180,7 +207,7 @@ func (auditCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts
 			return engine.Facts{Value: a, Complete: true}, nil
 		}
 	}
-	st.result(a, load.mustLoad)
+	unknown, why := st.result(a, load.mustLoad)
 	if st.off != "" && load.auditdLater && st.stopped == "" && (!load.mustLoad || st.failed == "") {
 		a.Problem = ""
 		skipped = append(skipped, st.off+": -e 0 turns auditing off, and auditd, which may start after the rules are loaded, turns it on again: what is recorded is not known")
@@ -191,11 +218,15 @@ func (auditCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts
 	if skipped = append(skipped, st.skipped...); len(skipped) > 0 {
 		return incomplete(skipped...)
 	}
-	return engine.Facts{Value: a, Complete: true}, nil
+	if slices.ContainsFunc(unknown, func(f string) bool { return strings.HasSuffix(f, ".perms") || strings.HasSuffix(f, ".source") }) {
+		return incomplete(why...) // the name of such a file cannot be told from a field of AuditPath
+	}
+	return engine.Facts{Value: a, Complete: true, Unknown: unknown, Skipped: why}, nil
 }
 
-// result writes what the rules amount to into a. mustLoad is true when auditd does not start if auditctl says that it failed.
-func (st *auditState) result(a *Audit, mustLoad bool) {
+// result writes what the rules amount to into a, and returns the fields for the paths of which that is not known, and why. mustLoad is
+// true when auditd does not start if auditctl says that it failed.
+func (st *auditState) result(a *Audit, mustLoad bool) (unknown, why []string) {
 	a.Stopped = st.stopped
 	switch {
 	case mustLoad && st.failed != "":
@@ -205,23 +236,23 @@ func (st *auditState) result(a *Audit, mustLoad bool) {
 	case st.noTasks != "":
 		a.Problem = st.noTasks + ": -a task,never keeps every system call out of the audit log"
 	}
-	st.covered(st.paths, a.Paths)
-	st.covered(st.userPaths, a.UserPaths)
-}
-
-// covered writes into to what the rules audit of 64-bit and of 32-bit programs alike.
-func (st *auditState) covered(from map[string]auditCover, to map[string]AuditPath) {
-	for p, c := range from {
-		perms := strings.Map(func(r rune) rune {
-			if strings.ContainsRune(c.b32, r) {
-				return r
+	covered := func(field string, from map[string]auditCover, to map[string]AuditPath) {
+		for p, c := range from {
+			if st.spared(c.place) || c.dir && st.neverIn[c.place.path] {
+				continue
 			}
-			return -1
-		}, c.b64)
-		if perms != "" && !st.spared(c.place) && (!c.dir || !st.neverIn[c.place.path]) {
-			to[p] = AuditPath{Perms: perms, Source: c.source}
+			if perms, reason := st.perms(c); reason != "" {
+				unknown, why = append(unknown, field+"."+p), append(why, reason)
+			} else if perms != "" {
+				to[p] = AuditPath{Perms: perms, Source: c.source}
+			}
 		}
 	}
+	covered("paths", st.paths, a.Paths)
+	covered("user_paths", st.userPaths, a.UserPaths)
+	slices.Sort(unknown)
+	slices.Sort(why)
+	return unknown, slices.Compact(why)
 }
 
 // spared reports whether a never rule keeps the events of a place out, for a file of a directory see neverIn.
@@ -352,8 +383,14 @@ func (t *auditTree) readRules(ctx context.Context, lines []auditLine) *auditStat
 			return st
 		}
 		r, why := parseAuditRule(words, l.source)
+		// Where auditctl goes on after a rule that it refuses, whether it refuses one that counts for no path makes no difference. One that
+		// may keep events out is taken for a rule that is loaded.
+		passes := st.goesOn && !st.tells
+		either := passes && r.list != "exclude" && (r.path == "" || r.action == "always" && !r.counts())
 		if why == "" {
-			why = t.host.takes(&r)
+			if why = t.host.takes(&r); either {
+				why = ""
+			}
 		}
 		if why != "" {
 			skip(l, "the rule is not read: "+why)
@@ -361,7 +398,7 @@ func (t *auditTree) readRules(ctx context.Context, lines []auditLine) *auditStat
 		}
 		st.rules++
 		place, refused, unknown := t.place(&r)
-		if unknown != "" {
+		if unknown != "" && !either && (!passes || r.action != "never" || !r.dir || place.err != nil || place.path == "") {
 			skip(l, unknown)
 		}
 		if refused == "" {
@@ -378,6 +415,15 @@ func (t *auditTree) readRules(ctx context.Context, lines []auditLine) *auditStat
 			}
 			continue
 		}
+		if r.list == "exclude" && !passes && slices.ContainsFunc(r.fields, func(f string) bool { return !strings.HasPrefix(f, "msgtype") }) {
+			skip(l, "an exclude rule for more than a kind of message is not judged: auditctl stops at it with an older kernel")
+			continue
+		}
+		if r.list == "exclude" || r.list == "exit" && r.action == "never" && (r.path == "" || r.dir && !place.link) {
+			if st.spare(r, t.hides(r, passes)); r.path == "" {
+				continue
+			}
+		}
 		if why := st.add(r, place); why != "" {
 			skip(l, why)
 		}
@@ -388,7 +434,7 @@ func (t *auditTree) readRules(ctx context.Context, lines []auditLine) *auditStat
 // reset forgets the rules, as -D does.
 func (st *auditState) reset() {
 	st.paths, st.userPaths, st.never, st.noTasks = map[string]auditCover{}, map[string]auditCover{}, map[string]bool{}, ""
-	st.neverIn = map[string]bool{}
+	st.neverIn, st.spares, st.sparesAll = map[string]bool{}, nil, nil
 	st.neverInodes, st.seen = map[[2]uint64]bool{}, auditSeen{same: map[auditSum]string{}, like: map[auditSum]auditForms{}}
 }
 
@@ -611,11 +657,30 @@ func unsetAuditField(f string) bool {
 	return f == "auid!=unset" || f == "auid!=-1" || f == "auid!=4294967295"
 }
 
+// counts reports whether a rule audits every event of a path of the kinds that it names. One that is narrowed by another filter does not.
+func (r auditRule) counts() bool {
+	return r.path != "" && r.perms != "" && r.action == "always" && r.list == "exit" &&
+		!slices.ContainsFunc(r.fields, func(f string) bool { return !harmlessAuditField(f) })
+}
+
+// spare notes a rule that may keep out events of the kinds that hides found, also for a path that it does not name.
+func (st *auditState) spare(r auditRule, events auditEvents) {
+	switch {
+	case r.list == "exclude":
+		if !slices.ContainsFunc(r.fields, harmlessKind) {
+			st.sparesAll.add(events, r.source+": an exclude rule may keep records of what the rules for a path audit out of the log")
+		}
+	case r.first, slices.ContainsFunc(r.sent, func(f auditField) bool { return f.name == "inode" }):
+		// Of an event with two files, such as a rename, the kernel looks at the rules for the second only when none for the first matched.
+		st.sparesAll.add(events, r.source+": a never rule for an inode, or with -A, may keep events of the rules for a path out of the log")
+	default:
+		st.spares.add(events, r.source+": a never rule before the rule for a path may keep events of it out of the log")
+	}
+}
+
 // add records what r audits, and returns why it could not tell (for a rule that may keep events out of the log).
 func (st *auditState) add(r auditRule, place auditPlace) string {
 	switch {
-	case r.kind == "syscall" && r.list == "exclude" && !harmlessExclude(r.fields):
-		return "an exclude rule for more than one kind of message, or for one that the events of a rule need, is not judged"
 	case r.kind == "syscall" && r.action == "never" && r.list == "filesystem" && !slices.Equal(r.fields, []string{"fstype=tracefs"}) && !slices.Equal(r.fields, []string{"fstype=debugfs"}):
 		return "a never rule for a filesystem is not judged"
 	case r.kind == "syscall" && r.action == "never" && r.list == "task":
@@ -625,10 +690,6 @@ func (st *auditState) add(r auditRule, place auditPlace) string {
 		st.noTasks = cmp.Or(st.noTasks, r.source)
 		return ""
 	case r.kind == "syscall" && r.action == "never" && r.list == "exit":
-		if r.path == "" {
-			// a never rule that is about no path can keep any event out
-			return "a never rule that names no path is not judged"
-		}
 		if st.never[place.path] = st.never[place.path] || r.dir; place.inode != [2]uint64{} {
 			st.neverInodes[place.inode] = true
 		}
@@ -636,15 +697,8 @@ func (st *auditState) add(r auditRule, place auditPlace) string {
 			st.neverIn[dir] = true
 		}
 		return ""
-	case r.path == "" || r.perms == "", r.dir && place.link: // a rule for a directory by a link to it is about the link
+	case !r.counts(), r.dir && place.link: // a rule for a directory by a link to it is about the link
 		return ""
-	case r.kind == "syscall" && (r.action != "always" || r.list != "exit"):
-		return ""
-	}
-	for _, f := range r.fields {
-		if !harmlessAuditField(f) {
-			return "" // narrowed by another filter: it does not audit every event of the path
-		}
 	}
 	var b64, b32 string
 	switch r.arch {
@@ -657,9 +711,19 @@ func (st *auditState) add(r auditRule, place auditPlace) string {
 	default:
 		return "whether the machine that arch= names is the host's is not known (b64 and b32 are)"
 	}
+	events, why := r.events(), ""
+	if !r.first {
+		why = st.spares.of(events)
+	}
 	merge := func(m map[string]auditCover) {
-		cur := m[r.path]
-		m[r.path] = auditCover{canonicalAuditPerms(cur.b64 + b64), canonicalAuditPerms(cur.b32 + b32), cmp.Or(cur.source, r.source), place, cur.dir || r.dir}
+		c := m[r.path]
+		c.may64, c.may32 = canonicalAuditPerms(c.may64+b64), canonicalAuditPerms(c.may32+b32)
+		if why == "" {
+			c.b64, c.b32 = canonicalAuditPerms(c.b64+b64), canonicalAuditPerms(c.b32+b32)
+		}
+		c.why, c.events, c.source = cmp.Or(c.why, why), c.events|events, cmp.Or(c.source, r.source)
+		c.place, c.dir = place, c.dir || r.dir
+		m[r.path] = c
 	}
 	merge(st.paths)
 	if r.kind == "syscall" && slices.Contains(r.fields, "auid>=1000") && slices.ContainsFunc(r.fields, unsetAuditField) {
@@ -668,13 +732,10 @@ func (st *auditState) add(r auditRule, place auditPlace) string {
 	return ""
 }
 
-// harmlessExclude reports whether a rule of the exclude list leaves out one kind of message only, and none that says who did what to
-// which file: such rules are common to make the log smaller.
-func harmlessExclude(fields []string) bool {
-	if len(fields) != 1 {
-		return false
-	}
-	kind, ok := strings.CutPrefix(fields[0], "msgtype=")
+// harmlessKind reports whether a filter of an exclude rule is for one kind of message, and not one that says who did what to which file:
+// such rules are common to make the log smaller. Whatever else the rule asks for, it leaves out no other kind.
+func harmlessKind(filter string) bool {
+	kind, ok := strings.CutPrefix(filter, "msgtype=")
 	return ok && kind != "" && isLetter(kind[0]) && !slices.Contains([]string{"SYSCALL", "PATH", "EXECVE"}, strings.ToUpper(kind))
 }
 
