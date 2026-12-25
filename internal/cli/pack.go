@@ -238,6 +238,9 @@ func checkLogic(c *engine.Check) []string {
 		out = append(out, "a person decides: "+c.Manual.Guidance)
 		if c.Manual.Show != "" {
 			out = append(out, "shows: "+c.Manual.Show)
+			if c.Manual.ShowPartial {
+				out = append(out, "shows what was seen when a part cannot be, and says what is missing")
+			}
 		}
 	}
 	return out

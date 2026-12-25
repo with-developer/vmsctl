@@ -68,11 +68,11 @@ type outcome struct {
 	panicked bool
 }
 
-// note adds a remark to the reason, and to the Korean one when there is one.
-func (o *outcome) note(text string) {
+// note adds a remark to the reason, in Korean to the Korean one when there is one.
+func (o *outcome) note(text, textKo string) {
 	o.reason += text
 	if o.reasonKo != "" {
-		o.reasonKo += text
+		o.reasonKo += textKo
 	}
 }
 
@@ -328,7 +328,34 @@ func (e *evalEnv) evaluate(cc *compiledCheck, params map[string]any) (o outcome)
 			o.panicked = true
 		}
 	}()
-	return e.evaluateCheck(cc, params)
+	o = e.evaluateCheck(cc, params)
+	if o.status == StatusPass || o.status == StatusManual {
+		o.evidence = append(e.notes(cc), o.evidence...)
+	}
+	return o
+}
+
+// notes are the notes of the collectors about what the check looks at. Of a field that is partial, the reason says what is missing.
+func (e *evalEnv) notes(cc *compiledCheck) []Evidence {
+	var out []Evidence
+	for _, p := range []*program{cc.expect, cc.setting, cc.over, cc.where, cc.show} {
+		if p == nil {
+			continue
+		}
+		for _, r := range p.reads {
+			c := e.collected[r.name]
+			if c == nil || !c.ok() {
+				continue
+			}
+			for _, n := range c.facts.Notes {
+				if slices.ContainsFunc(n.Fields, func(f string) bool { return r.covers([]string{f}, nil) && !slices.Contains(c.facts.Partial, f) }) &&
+					!slices.ContainsFunc(out, func(ev Evidence) bool { return ev.Key == n.Key }) {
+					out = append(out, Evidence{Key: n.Key, Text: n.Text})
+				}
+			}
+		}
+	}
+	return out
 }
 
 // evaluateCheck is evaluate without the guard against panics (ADR 0006 §5).
@@ -376,7 +403,7 @@ func (e *evalEnv) evaluateCheck(cc *compiledCheck, params map[string]any) outcom
 			note := ""
 			if _, key, ok := strings.Cut(err.Error(), "no such key: "); ok {
 				for _, p := range cc.evidencePaths {
-					if p.optional {
+					if p.optional || p.tested {
 						continue // it does not fail for a key that is missing
 					}
 					name, rest, _ := strings.Cut(p.path, ".")
@@ -412,10 +439,22 @@ func (e *evalEnv) evaluateCheck(cc *compiledCheck, params map[string]any) outcom
 			v, _, err := e.eval(cc.show, b.strict)
 			switch {
 			case err != nil:
-				o.note(" (evidence unavailable: " + err.Error() + ")")
+				note := " (evidence unavailable: " + err.Error() + ")"
+				o.note(note, note)
 				o.showErr = err.Error()
 			case types.IsUnknown(v):
-				o.note(" (evidence unavailable: " + e.unknownReason(b, cc.show.reads, v) + ")")
+				reason := e.unknownReason(b, cc.show.reads, v)
+				if c.Manual.ShowPartial {
+					if seen, _, err := e.eval(cc.show, b.partial); err == nil && !types.IsUnknown(seen) {
+						// Without the digest: an attestation is for the whole of what there is.
+						o.evidence, o.omitted = listEvidence("show", seen)
+						o.note(" (only what could be seen is listed, and the rest can change it: "+reason+")",
+							" (확인된 것만 표시한 목록이며, 확인하지 못한 부분에 따라 달라질 수 있습니다: "+reason+")")
+						break
+					}
+				}
+				note := " (evidence unavailable: " + reason + ")"
+				o.note(note, note)
 			default:
 				o.evidence, o.omitted = listEvidence("show", v)
 				o.evidenceDigest, _ = showDigest(v)

@@ -20,6 +20,7 @@ manual:
   guidance: Confirm that only administrators who need it belong to each listed group.
   guidance_ko: >-
     나열된 그룹마다 꼭 필요한 관리자만 속해 있는지 확인하세요.
+  show_partial: true
   show: >-
     accounts.groups.filter(g, g.gid == 0 || g.name in ["wheel", "sudo", "admin"])
       .map(g, g.name + ": " + (

@@ -86,7 +86,8 @@ types, so a misspelled field is an error.
 
 - An `expect` check shows the values of the fact paths it reads. When that does not say what is
   wrong (a long alternative), add `failure:`, one sentence shown first when the check fails.
-- A check that needs a person is `manual`; give it `show:` so the reviewer starts from facts.
+- A check that needs a person is `manual`; give it `show:` so the reviewer starts from facts, and `show_partial: true` when it
+  only lists what there is, so that the reviewer gets the rest of the list when a part of it could not be read.
   Keep the automated checks and the review check apart: a control with a MANUAL check never
   becomes PASS, so a review check that only applies where the automated ones cannot (another
   mail server, a missing configuration file) uses `applies`.

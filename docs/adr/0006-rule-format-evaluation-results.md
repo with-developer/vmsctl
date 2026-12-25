@@ -63,6 +63,11 @@ contract for rule authors; the fact reference is generated from them.
   members that one of `/etc/group` names count, for the group of its GID, as they do in a login. Where `nsswitch.conf` has
   no line for the database, old versions of glibc read `compat`, so the accounts are not known either. musl (Alpine) reads neither
   `nsswitch.conf` nor such lines: there the line is an account like any other.
+- **A directory is not asked, and the evidence says so.** On a host that has accounts from a directory without such a line
+  (`passwd: files sss`), the checks go over the accounts of the local files, and their verdict is about those. What a collector
+  leaves out by design it says in a note, which is one line of the evidence of a check that passes, or that a person decides, and
+  reads those facts. A note decides nothing. There is none for the `sss` that Red Hat names in its stock `nsswitch.conf` while no
+  configuration of SSSD is seen (issue #734).
 - **Secrets are not facts.** Password hashes, private keys and community strings never appear
   in any fact; collectors expose derived, non-secret values instead (the hashing algorithm
   `sha512`, "community string is a well-known default").
@@ -111,7 +116,7 @@ A check has exactly one of five **kinds**:
 | `file` | `paths`, `owner`, `group`, `mode` (maximum), `missing`, `no_match` | `PASS`/`FAIL` per path |
 | `violations` | `over` (a fact path: the population), `as`, `where` (CEL bool), `key`, `text` (CEL string) | `PASS` if no element matches; `FAIL` lists the matches |
 | `expect` | CEL bool without comprehensions | `PASS` if true, else `FAIL` |
-| `manual` | `guidance`, `show` (CEL) | `MANUAL`, with the evidence to review |
+| `manual` | `guidance`, `show` (CEL), `show_partial` | `MANUAL`, with the evidence to review |
 
 **`setting`:** `absent` applies when the value is not explicit — `fail` → `FAIL`, `error` →
 `ERROR`, `default` → compare the known default, or `ERROR` if it is unknown. Allowlists and
@@ -153,6 +158,11 @@ cancellation. Rules get the standard macros, the strings, lists, sets and math e
 optional types; any custom function is pure Go written by us. Comprehensions belong in
 `violations`, where their results become evidence; `expect` is kept to comparisons and boolean
 logic so its evidence can be extracted reliably.
+
+**`manual`:** when a collector saw only part of what `show` reads, nothing is shown, since a `show` may say that something is
+missing ("no firewall service is installed", a group without accounts). A `show` that lists what there is sets
+`show_partial: true`: the review then has what was seen, the reason says that the rest can change it and what could not be
+seen, and there is no evidence digest, so an attestation does not apply (issue #734).
 
 Rules never name commands or pass arguments to them. Paths in `file` checks are read through
 `internal/hostfs`, so the sensitive-path denylist applies, and only metadata is read.
@@ -256,7 +266,8 @@ never contains secrets.
 - `file`: one item per offending path ("mode 0664 exceeds 0644").
 - `violations`: one item per match, plus `coverage` (population and count).
 - `expect`: the values of the fact paths the expression references, from CEL's evaluation
-  state, with provenance from the collector's path table. A check may add `failure:`, a sentence
+  state, with provenance from the collector's path table. A key that it only asks for (`has(settings.x)`, `"x" in settings`) is
+  one of them, "not set" when it is missing, unless the evidence lists the keys of that map (issue #735). A check may add `failure:`, a sentence
   shown first when it fails, where those values alone do not say what is wrong.
 - `manual`: the guidance and the values of `show`.
 - `NOT_APPLICABLE` and `ERROR`: the deciding facts or the error.

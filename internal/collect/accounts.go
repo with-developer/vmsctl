@@ -140,7 +140,8 @@ func (accountsCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Fact
 	a.DuplicateUIDs = sharedUIDs(a.Users)
 	a.Groups = withNISMembers(a.Groups, group.lines)
 	a.EmptyGroups = emptyGroups(a.Users, a.Groups)
-	out := engine.Facts{Value: a, Complete: len(skipped) == 0, Skipped: skipped}
+	out := engine.Facts{Value: a, Complete: len(skipped) == 0, Skipped: skipped, Notes: slices.Concat(
+		directoryNote(h.FS, "group", "groups", "empty_groups"), directoryNote(h.FS, "passwd", "users", "duplicate_uids", "empty_groups"))}
 	if passwd.unseen != "" {
 		out.Partial = append(out.Partial, "users", "duplicate_uids", "empty_groups")
 	}
@@ -465,7 +466,7 @@ func (c shadowCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Fact
 	if i := slices.IndexFunc(s.Entries, func(e ShadowEntry) bool { return e.Name == "root" }); i >= 0 {
 		s.Root = s.Entries[i : i+1 : i+1]
 	}
-	out := engine.Facts{Value: s, Complete: true}
+	out := engine.Facts{Value: s, Complete: true, Notes: slices.Concat(directoryNote(h.FS, "passwd", "entries"), directoryNote(h.FS, "shadow", "entries"))}
 	if unseen != "" {
 		out.Partial, out.Skipped = []string{"entries"}, []string{unseen}
 	}

@@ -30,8 +30,6 @@ func failingCases(t *testing.T, f func(id, name string, c engine.CheckResult)) {
 
 // Every built-in expect check that fails has a value that decided right after its failure sentence (or first, without one).
 func TestDecisiveEvidenceIsShown(t *testing.T) {
-	// The setting that these want and do not find is only tested with "in" or has(), and is no evidence.
-	noEvidence := []string{"accounts.password-history / root may reuse passwords", "accounts.password-quality-root / not enforced"}
 	ran := 0
 	failingCases(t, func(id, name string, c engine.CheckResult) {
 		ran++
@@ -43,12 +41,6 @@ func TestDecisiveEvidenceIsShown(t *testing.T) {
 			t.Errorf("%s / %s: the failure sentence is line %d", id, name, i+1)
 		}
 		first := slices.IndexFunc(ev, engine.Evidence.Decisive)
-		if slices.Contains(noEvidence, id+" / "+name) {
-			if first >= 0 {
-				t.Errorf("%s / %s: has decisive evidence now; take it off the list", id, name)
-			}
-			return
-		}
 		if first < 0 || first > 1 {
 			t.Errorf("%s / %s: the first decisive value is at %d: %+v", id, name, first, ev)
 		}
@@ -70,6 +62,9 @@ func TestDecisiveFirst(t *testing.T) {
 		"accounts.lockout-threshold / preauth only never counts failures":    {`pam.lockout.login.enforced = false`, `pam.lockout.login.why = "no pam_faillock line counts a failed login"`},
 		"accounts.lockout-threshold / failures are forgotten after a second": {`pam.lockout.login.module = "pam_faillock.so"`, `pam.lockout.login.settings.fail_interval = "1" (explicit)`},
 		"accounts.password-hash-method / pam_unix md5 overrides login.defs":  {`pam.effective.password_hash = "md5" (explicit)`},
+		// One that the rule only asks for, with has() and with in (#735).
+		"accounts.password-history / root may reuse passwords": {`pam.password_history.settings.enforce_for_root: not set`, `pam.password_history.module = "pam_pwhistory.so"`},
+		"accounts.password-quality-root / not enforced":        {`pam.password_quality.settings["enforce_for_root"]: not set`},
 		// What leads to the deepest comparison is as good to know as that one.
 		"accounts.password-hash-method / YESCRYPT falls back to DES on Ubuntu 22.04": {`os.version_major = 22`, `login_defs.settings.ENCRYPT_METHOD = "YESCRYPT" (explicit)`},
 		"audit.path-audited / auditd is masked, so nothing loads the rules":          {`audit.problem = "auditd.service is masked"`},
