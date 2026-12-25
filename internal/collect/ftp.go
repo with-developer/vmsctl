@@ -86,7 +86,7 @@ func (ftpCollector) Type() reflect.Type    { return reflect.TypeFor[FTP]() }
 
 // vsftpdDaemon is vsftpd.
 var vsftpdDaemon = daemon[vsftpdOptions]{
-	name: "vsftpd", what: "FTP server", services: []string{"vsftpd"}, programs: []string{"/usr/sbin/vsftpd", "/usr/local/sbin/vsftpd"},
+	name: vsftpdName, what: "FTP server", services: []string{"vsftpd"}, programs: []string{"/usr/sbin/vsftpd", "/usr/local/sbin/vsftpd"},
 	parse: parseVsftpdOptions, script: vsftpdScriptArgs,
 }
 
@@ -179,10 +179,10 @@ type ftpServer struct {
 
 func (ftpCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, error) {
 	f := &FTP{Settings: map[string]facts.Setting{}, Banner: "default"}
-	if !installed(h.FS, slices.Concat(vsftpdConfigs, []string{"/etc/vsftpd"}, vsftpdDaemon.programs)) {
+	started := vsftpdDaemon.starts(ctx, h)
+	if !started.found && !installed(h.FS, slices.Concat(vsftpdConfigs, []string{"/etc/vsftpd"}, vsftpdDaemon.programs)) {
 		return engine.Facts{Value: f, Complete: true}, nil
 	}
-	started := vsftpdDaemon.starts(ctx, h)
 	problems := started.problems
 	options := make([]vsftpdOptions, 0, 1)
 	for _, s := range started.servers {
@@ -215,7 +215,7 @@ func (ftpCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, 
 		servers, unsure = append(servers, s), append(unsure, skipped...)
 	}
 	if len(problems) > 0 && !f.Present {
-		f.Present = installed(h.FS, vsftpdConfigs)
+		f.Present = started.found && !started.listens || installed(h.FS, vsftpdConfigs) // a configuration that is not known is one
 	}
 	out := engine.Facts{Value: f, Complete: true, Skipped: append(problems, unsure...)}
 	if f.Present {

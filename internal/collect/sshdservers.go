@@ -228,7 +228,7 @@ var sshdDaemon = daemon[sshdOptions]{
 			return a.text == "-D" || strings.HasPrefix(a.text, "-o")
 		})
 	},
-	script: sshdScriptArgs,
+	script: sshdScriptArgs, changed: true,
 }
 
 // sshdServers finds the servers that the target starts, and with which
@@ -256,8 +256,12 @@ func sshdServers(ctx context.Context, h *hostfs.Host) (servers []sshdServer, fou
 // the variable that the script of Debian, or of Red Hat, takes from a file.
 func sshdScriptArgs(fsys hostfs.FS, script string, text []byte) (args []commandArg, unknown string) {
 	file, variable := "/etc/default/ssh", "SSHD_OPTS"
-	if path.Base(script) == "sshd" {
+	switch path.Base(script) {
+	case "ssh":
+	case "sshd":
 		file, variable = "/etc/sysconfig/sshd", "OPTIONS"
+	default:
+		return nil, script + " is not the packaged one"
 	}
 	if line := ownOptions(text, variable); line > 0 {
 		return nil, script + ":" + strconv.Itoa(line)

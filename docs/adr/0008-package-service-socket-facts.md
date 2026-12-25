@@ -1,6 +1,6 @@
 # 0008. Package, service and socket facts
 
-- Status: Accepted; amended below (apk and several package databases, start options, listening services, OpenRC, what init starts itself, removed packages)
+- Status: Accepted; amended below (apk and several package databases, start options, listening services, OpenRC, what init starts itself, removed packages, servers of scripts with another name)
 - Date: 2026-11-03
 
 ## Context
@@ -327,7 +327,28 @@ transfers and updates of a client without a key, on Debian 12 and 13, Ubuntu 22.
   secrets, and no problem has a word of a file (an include is named by the line that has it), because what is in the wrong place may be a key.
 
 Not seen: zones that are not in the configuration (`rndc addzone`, a catalog zone, DLZ and `dyndb`), and lists of smaller
-networks that add up to all addresses. An include with a wildcard (BIND 9.18) and the templates of BIND 9.21 make the facts partial.
+networks that add up to all addresses. The templates of BIND 9.21 make the facts partial.
+
+### An include with a pattern (2026-12-25, issue #648)
+
+`include "/etc/bind/zones.d/*.conf";` was looked up as a file of that name, so both checks were `ERROR`. We compared the zones that
+vmsctl reads, and their order, with those of `named-checkconf -p` for random trees of files, links and patterns, on Debian 12 and 13, Ubuntu 22.04,
+Alpine 3.22 and Rocky Linux 9.
+
+- BIND takes patterns since 9.17.0, so a release since 9.18. No distribution that we looked at has them in an older one (9.16 of Rocky Linux 8 and 9 and of
+  upstream, 9.11 of Rocky Linux 8 and Amazon Linux 2): there a pattern is a name, and named does not start without a file of that name. The version is that of the package, as for the default
+  of `allow-transfer`. When it is not known, an include with a pattern makes the facts partial, also when a file of that name exists.
+- The files are those of glob(3) in the C locale, which named sets itself: a `?` is one byte, and names with a dot in front need one in the pattern. There is no `{a,b}` and no `~`.
+  **They are read from the last name to the first**, because BIND opens them all, each on top of the last. A relative pattern is in
+  the directory at that line for all of its files. The order decides where the relative paths in the files are, when one of them has the `directory` of the options.
+- named does not start when no file matches, when a directory or a link to nothing does, and when a file includes itself; each is an `ERROR` here. Other mistakes that it
+  refuses, such as a zone that is there twice, are not looked for. Also an `ERROR` is a pattern that vmsctl does not know (`[[:alpha:]]`), a link to nothing in place of a directory, and
+  a path that goes up (`..`) from a link, except below a new root, where all links are followed as the server sees them.
+- named reads a file that is a link to `/dev/null` as an empty one, but here it is an `ERROR`, because it is not a regular file.
+- Of what could not be read, the first 50 problems are kept: an `ERROR` needs one, and a file can have one in every line.
+- BIND goes on with a statement in the next file. vmsctl does not, so an included file whose last statement does not end there is an `ERROR`.
+- Every file that matches is read as any that is included, through the denylist and in the scan root. So keys in a directory of their own (`/etc/bind/keys/*.key`)
+  are still refused, and the reason names the line and the file. At most 4096 files and 64 MiB are read, and the names looked at are limited too.
 
 ## Amendment: which shares of Samba are open to guests (2026-12-25, issue #635)
 
@@ -356,3 +377,46 @@ Counted on purpose, although no guest could read files: a user share whose direc
 `usershare prefix deny list` refuses, or whose name a share of smb.conf has; a share without a path; and a share of a printer. Not seen: a value that Samba does not take
 in a parameter that has nothing to do with guests. A smbd that runs then keeps a guest share that a later line closes. Nor a second smbd that `/etc/rc.local` or a user
 starts, when it has the same ports on another address, and when the target is an image or a root directory, or vmsctl does not run as root.
+
+## Amendment: servers that a script of another name starts (2026-12-25, issue #651)
+
+sshd, snmpd, vsftpd, named and smbd were found in an init script with another name only when the script had their full path as it is. With
+`DAEMON=$PREFIX/sbin/smbd`, `prog=smbd`, a loop over names, or a function that is given the name, the checks of that server passed or did not
+apply. What a script that a unit, OpenRC or init runs starts was not looked at. We ran each form with the smbd of Debian 12.
+
+- The reader of issue #608 follows the script, and is told now which of these servers it runs: as the program of a command, as what
+  `start-stop-daemon` and the like start, or by its full path in the arguments of another program. A function of the script, or of a file that it reads, is followed where it is called,
+  with its arguments and the variables of then. So is what a here-document gives to a shell.
+  After `--` the options of `start-stop-daemon` end: `-K` and `-T` are those of the server then. A command that only tests something (`sshd -t`, `named -v`, by the same reader of options as for a unit) starts none.
+- **Only which server it is counts, not its options**, also when they are plain to see. A shell can put them together in any way, so the
+  configuration is not known, and the checks `ERROR`. The packaged scripts, known by their checksums, are as before. For sshd the options file of
+  Debian's and Red Hat's script counts only for a script with their name that starts the usual program: `/etc/init.d/sshd` with
+  `SSHD=/opt/ssh/sbin/sshd`, also as one of two choices, passed by `/etc/ssh/sshd_config`.
+- **A program that is not known counts as a server only with a sign of it**: the rest of its name fits (`$DIR/smb$X`), and a variable,
+  a list or the name of the init script (as a whole word) has the name of the server. Most scripts run something that is not known, and no check would say anything otherwise. The name in a message
+  (`"a file named x"`), a comment, an option such as `--chuid named`, or after `service` and the like is none. Nor is a call of another init
+  script that starts nothing (`/etc/init.d/$s stop`, `status` or `reload`). With `start`, `restart` or `force-reload`, or without
+  an argument, it is one. The words of an array are signs as those of a list, and so are the keys of an associative one.
+- **What a variable says to stop or to test something is not believed**, because another branch, or a function that is not called, can have set
+  it: `A=start; [ "$1" = stop ] && A=stop; /etc/init.d/x $A`, `OP=--stop`, `OPTS=-t`. Only the word itself in the command counts. Of an array that gets
+  words twice, all of them count.
+- A text that is not read to its end (it takes too long) counts when what was read has the name of the server anywhere but in a message.
+  More would make the checks `ERROR` on hosts with ordinary long scripts, as the one of `network` in CentOS 6 and `dkms`. What follows a quote
+  without an end is read from the next line on.
+- When a script, or a file with the program that a script reads, cannot be read, nothing is known of any of these servers. A file of `/usr/bin`
+  and the like that is not started by a shell is taken for a program. Root reads every file.
+- `services.started` has the server with the script or unit, so that the checks of a server apply. For snmpd and vsftpd, whose checks have no other
+  fact that says so, it is partial when one of them may be started.
+- `su --command=X`, `-cX` and `-lc X` are followed as `su -c X`, the program of `start-stop-daemon --exec` as any other, and
+  `command` with `command_args` of an OpenRC script too. This counts for all servers that a check wants off.
+
+We read the 1842 init scripts of Debian 12 and CentOS 6 and 7 with EPEL, the 778 scripts of OpenRC of Alpine 3.22, and 1854 units of Debian 12 and CentOS 7: a server is
+seen in the scripts and units that start it, and in no other one.
+
+Not seen: a script in another language, one that comes after so many long ones (2 MiB) that it is not read any more, a program that a helper outside the script's text names,
+and a server that a script only names in a file which a compiled program reads. Also a here-document with a table that `while read` reads, a service that a script starts with `service smbd start`,
+`run-parts`, a program that a glob selects, and a whole command as one string (`daemon "sshd -f x"`, `for c in "nmbd -D" "smbd -D"`). Nor a loop with `shift` in a function,
+`for d;`, a list with other separators (`L=nmbd,smbd` with `IFS=,`, `nmbd:-D`), and `mapfile`.
+
+Counted, although nothing starts the server: a script with the name of a server in a list and a program that is not known, also when the one has nothing to do with the
+other (`for p in $PROCS; do $TOOL $p; done`). To tell them apart, each value would need to know where its parts come from.

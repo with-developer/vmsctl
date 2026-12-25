@@ -145,7 +145,7 @@ func (r *serviceReader) ofInittab() []StartedService {
 		if c.program == "" {
 			continue
 		}
-		reader := &commandReader{units: r.unitFiles, vars: map[string]string{}, lost: map[string]bool{}, dir: "/", work: work}
+		reader := &commandReader{units: r.unitFiles, vars: map[string]string{}, lost: map[string]bool{}, dir: "/", work: work, daemons: r.daemonsOf(l.source)}
 		reader.env = func(name string) (string, varState) {
 			if v, ok := initEnv[name]; ok {
 				return v, varSet
@@ -161,6 +161,7 @@ func (r *serviceReader) ofInittab() []StartedService {
 		// The other programs: what a shell runs says more than the shell.
 		var programs []string
 		commands := *reader
+		commands.daemons = nil
 		commands.vars, commands.lost = map[string]string{}, map[string]bool{}
 		commands.depends = func(command []string, _ bool) {
 			if command[0] == "exec" && len(command) > 1 {
@@ -181,7 +182,7 @@ func (r *serviceReader) ofInittab() []StartedService {
 		commands.depends(words, false)
 		work = min(work, commands.work)
 		reader.unknown = reader.unknown || commands.unknown
-		programs = append(programs, reader.servers...)
+		programs = r.withDaemons(append(programs, reader.servers...), reader.daemons, "init ("+l.source+")")
 		for _, p := range programs {
 			name := path.Base(p)
 			out = append(out, StartedService{Service: name, Name: name, Kind: "inittab", Program: p, Source: l.source})
@@ -198,11 +199,16 @@ func (r *serviceReader) ofInittab() []StartedService {
 
 // ofInittab returns the server that a line of the inittab starts. runs is true
 // also when its configuration is not known.
-func (d *daemon[O]) ofInittab(fsys hostfs.FS, c startCommand) (servers []daemonStart[O], runs bool, problem string) {
+func (d *daemon[O]) ofInittab(fsys hostfs.FS, c startCommand, of *daemonRuns) (servers []daemonStart[O], runs bool, problem string) {
 	program := d.program(fsys, c.program)
 	if program == "" {
-		if d.seems != nil && d.seems(fsys, c) || d.mentionedIn(fsys, c) {
+		switch {
+		case d.seems != nil && d.seems(fsys, c), d.mentionedIn(fsys, c), of.runs(d.name):
 			return nil, true, "init starts " + d.name + " through another program (" + c.source + "), so its options are not known"
+		case of.mayRun(d.name):
+			return nil, true, "init runs a program that is not known and may be " + d.name + " (" + c.source + ")"
+		case of.unknown():
+			return nil, false, "whether init starts " + d.name + " is not known (" + c.source + ")"
 		}
 		return nil, false, ""
 	}
