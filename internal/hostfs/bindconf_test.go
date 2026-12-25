@@ -410,7 +410,7 @@ func TestBindInheritanceAndLists(t *testing.T) {
 	}
 }
 
-// How BIND splits an address match list into elements. Every case was tried on named 9.16, 9.18 and 9.20, with a transfer and an update of a
+// How BIND splits an address match list into elements. Every case was tried on named 9.11, 9.16, 9.18 and 9.20, with a transfer and an update of a
 // client without a key. An empty want is a list that named does not start with, so nothing is known of the zone.
 func TestBindElements(t *testing.T) {
 	tests := []struct{ acls, list, want string }{
@@ -467,8 +467,19 @@ func TestBindElements(t *testing.T) {
 		{"", "none; 10.0.0.1 any;", ""}, // also after an element that decides for everybody
 		{"", "none; x;", ""},
 		{"", "none; { !!any; };", ""},
-		{"", "10.0.0.1/8;", ""},
-		{"", "128.0.0.0/0;", ""},
+		// BIND 9.11 takes the network that such an address is in, and only warns. Later versions do not start.
+		{"", "192.168.10.5/24;", "restricted"},
+		{"", "10.0.0.1/8;", "restricted"},
+		{"", "7.7.7.7/0;", "any"},
+		{"", "128.0.0.0/0;", "any"},
+		{"", "1/1;", "any"},
+		{"", "0.0.0.0/33;", ""},
+		// Only the letters from A to Z have no case, and a name is bytes: these are two names in EUC-KR, and one that is no text at all.
+		{"acl \"\xc1\xf6\xbb\xe7\" { any; }; acl \"\xba\xbb\xbb\xe7\" { 192.168/16; };", "\"\xc1\xf6\xbb\xe7\";", "any"},
+		{"acl \xc1\xf6\xbb\xe7 { any; }; acl \xba\xbb\xbb\xe7 { 192.168/16; };", "\xc1\xf6\xbb\xe7;", "any"},
+		{"acl \"\x81A\" { any; };", "\"\x81a\";", "any"},
+		{`acl "é" { any; }; acl "É" { 192.168/16; };`, `"é";`, "any"},
+		{`acl "É" { any; };`, `"é";`, ""},
 		{`acl "10.0.0.0/33" { none; };`, "10.0.0.0/33;", ""},
 		{`acl "x/0" { none; };`, "x/0;", ""},
 		{"", "key a/b;", ""},
