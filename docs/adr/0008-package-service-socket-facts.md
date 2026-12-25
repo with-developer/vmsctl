@@ -339,8 +339,8 @@ Alpine 3.22 and Rocky Linux 9.
   RHEL 8, CentOS 7 and Amazon Linux 2): there a pattern is a name, and named does not start without a file of that name. The version is that of the package, as for the default
   of `allow-transfer`. When it is not known, an include with a pattern makes the facts partial, also when a file of that name exists.
 - The files are those of glob(3) in the C locale, which named sets itself: a `?` is one byte, and names with a dot in front need one in the pattern. There is no `{a,b}` and no `~`.
-  **They are read from the last name to the first**, because BIND opens them all, each on top of the last. The order decides in which directory
-  a relative path is, when one of the files has the `directory` of the options.
+  **They are read from the last name to the first**, because BIND opens them all, each on top of the last. A relative pattern is in
+  the directory at that line for all of its files. The order decides where the relative paths in the files are, when one of them has the `directory` of the options.
 - What makes named fail to start is an `ERROR` here: no file that matches, and a directory or a link to nothing that does. Also an `ERROR` is a pattern that vmsctl does not know
   (`[[:alpha:]]`), a link to nothing in place of a directory, and a path that goes up (`..`) from a link.
 - BIND goes on with a statement in the next file. vmsctl does not, so an included file whose last statement does not end there is an `ERROR`.

@@ -573,6 +573,7 @@ func TestBindIncludePatterns(t *testing.T) {
 		{"in the directory of the options", `include "d/*"; options { directory "/e"; }; include "*";`, "a", map[string]string{"/e/b": zone("b"), "/b": zone("wrong")}, nil, "a b", ""},
 		{"the directory of a file that is read before", `include "/d/*.conf";`, "x", map[string]string{"/d/a.conf": `include "x*";`, "/d/b.conf": `options { directory "/d"; };`, "/x": zone("wrong")}, nil, "x", ""},
 		{"the directory of a file that is read later", `include "/d/*.conf";`, "x", map[string]string{"/d/b.conf": `include "x*";`, "/d/a.conf": `options { directory "/d"; };`, "/x": zone("right")}, nil, "right", ""},
+		{"a directory that changes between two files", `include "d/*.conf";`, "a.conf", map[string]string{"/d/b.conf": `options { directory "/e"; };`, "/e/d/a.conf": zone("wrong")}, nil, "a.conf", ""},
 		{"a pattern in a file that matches", `include "/d/*.conf";`, "sub/x sub/y", map[string]string{"/d/a.conf": `include "/d/sub/*";`}, nil, "sub/y sub/x", ""},
 		{"a statement over two files", `include "/d/*.conf";`, "", map[string]string{"/d/b.conf": `zone "a"`, "/d/a.conf": `{ type master; allow-transfer { any; }; };`}, nil, "", "/d/b.conf: the last statement does not end in the file"},
 		{"in a view", `view v { include "/d/*"; };`, "a b", nil, nil, "b a", ""},
@@ -665,6 +666,20 @@ func TestBindIncludePatternsBelowARoot(t *testing.T) {
 	// /srv/dns matches too, and BIND does not start with a directory.
 	if got != "mounted own dir link " || len(cfg.Skipped) != 1 || !strings.Contains(cfg.Skipped[0], "/srv/dns, which matches") {
 		t.Errorf("zones %q, skipped %q", got, cfg.Skipped)
+	}
+}
+
+// A link of the new root to a directory that is bind mounted there leads to what is mounted.
+func TestBindLinkToAMount(t *testing.T) {
+	for _, include := range []string{`include "/etc/zones-*/*.conf";`, `include "/etc/zones-b/b.conf";`} {
+		m := bindMem(map[string]string{
+			"/jail/etc/named.conf": include, "/etc/named/b.conf": `zone "b" { type master; allow-transfer { any; }; };`,
+			"/jail/etc/zones-a/a.conf": "",
+		}).AddDir("/jail/etc/named", 0o755, 0, 0).AddSymlink("/jail/etc/zones-b", "named")
+		cfg, err := ReadBindConfig(m, BindServer{Root: "/jail", Mounted: []string{"/etc/named"}, Patterns: takesPatterns})
+		if err != nil || len(cfg.Skipped) != 0 || zoneOf(t, cfg, "b").Transfer != "any" {
+			t.Errorf("%s: %+v, %v", include, cfg, err)
+		}
 	}
 }
 

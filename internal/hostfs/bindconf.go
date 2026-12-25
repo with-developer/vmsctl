@@ -155,6 +155,7 @@ type bindParser struct {
 	// dir is the directory that a path without a leading slash is in: the one the server is started in, until the options name another.
 	dir     string
 	stack   map[string]bool // the files being read: an include of one of them is a cycle
+	mounted []bindMount
 	reads   int
 	bytes   int
 	looked  int
@@ -196,19 +197,32 @@ func (p *bindParser) locate(name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	for _, m := range p.server.Mounted {
-		if m != name && !strings.HasPrefix(name, strings.TrimSuffix(m, "/")+"/") {
-			continue
-		}
-		over, err := inRoot(p.fsys, p.server.Root, m)
-		if err != nil {
-			return "", err
-		}
-		if fi, err := p.fsys.Stat(m); err == nil && (m == name || fi.IsDir()) && emptyOrMissing(p.fsys, over) {
-			return name, nil
+	for _, m := range p.mounts() {
+		if rest, below := strings.CutPrefix(at, m.over); below && (rest == "" || rest[0] == '/') {
+			return m.from + rest, nil
 		}
 	}
 	return at, nil
+}
+
+// bindMount is one of BindServer.Mounted, and where that is mounted below the new root.
+type bindMount struct{ from, over string }
+
+// mounts returns the mounts that are still to be made: what is mounted is there and nothing is below the new root yet.
+func (p *bindParser) mounts() []bindMount {
+	if p.mounted == nil {
+		p.mounted = []bindMount{}
+		for _, m := range p.server.Mounted {
+			over, err := inRoot(p.fsys, p.server.Root, m)
+			if err != nil {
+				continue // a path to it is an error too
+			}
+			if _, err := p.fsys.Stat(m); err == nil && emptyOrMissing(p.fsys, over) {
+				p.mounted = append(p.mounted, bindMount{m, over})
+			}
+		}
+	}
+	return p.mounted
 }
 
 // emptyOrMissing reports whether there is nothing at name, or an empty file or directory.
@@ -373,14 +387,15 @@ func bindReason(err error) error {
 var bindClasses = regexp.MustCompile(`\\.|\[[!^]?([A-Za-z0-9_.](-[A-Za-z0-9])?)+\]`)
 
 // glob returns the files that the pattern of an include matches, in the order in which BIND reads them. It is that of glob(3) from the
-// end: BIND opens them all, each on top of the last. It does so in the C locale, where a character is a byte.
+// end: BIND opens them all, each on top of the last. It does so in the C locale, where a character is a byte. They have their full path,
+// because one of them may change the directory.
 func (p *bindParser) glob(pattern string) ([]string, error) {
 	if strings.HasSuffix(pattern, "/") {
 		return nil, ErrNotRegular
 	}
-	found := []string{""}
-	if path.IsAbs(pattern) {
-		found[0] = "/"
+	found := []string{"/"}
+	if !path.IsAbs(pattern) {
+		found[0] = strings.TrimSuffix(p.dir, "/") + "/"
 	}
 	elems := splitPath(pattern)
 	for i, elem := range elems {
@@ -454,14 +469,12 @@ func (p *bindParser) list(dir string) ([]string, error) {
 	for _, e := range entries {
 		names = append(names, e.Name())
 	}
-	for _, m := range p.server.Mounted {
-		below := strings.TrimSuffix(path.Clean("/"+dir), "/") + "/"
-		if !path.IsAbs(dir) {
-			below = strings.TrimSuffix(path.Join(p.dir, dir), "/") + "/"
-		}
-		if rest, ok := strings.CutPrefix(m, below); ok {
-			if name, _, _ := strings.Cut(rest, "/"); name != "" && !slices.Contains(names, name) {
-				names = append(names, name)
+	if p.server.Root != "" {
+		for _, m := range p.mounts() {
+			if rest, below := strings.CutPrefix(m.over, strings.TrimSuffix(at, "/")+"/"); below {
+				if name, _, _ := strings.Cut(rest, "/"); !slices.Contains(names, name) {
+					names = append(names, name)
+				}
 			}
 		}
 	}
