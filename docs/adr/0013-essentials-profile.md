@@ -230,6 +230,25 @@ every supported distribution:
   mode is enforcing the check is `ERROR`: the version is not guessed, and one edit of the file settles it.
 - The files that the packages of the distributions install keep their verdicts.
 
+## Amendment: services and timers that are stopped (2026-12-26, issue #709, decided by the maintainer)
+
+`services.time-sync` (`ES-18`), `updates.security-automatic` (`ES-24`) and the two checks of the audit rules (STIG) looked at what starts at boot only, and passed on a running host after
+`systemctl stop`. The `services` facts have `inactive` now: the units that are enabled and that a running systemd does not have active, with their state (stopped, failed, or in a loop of
+restarts). Observed with systemd running on Debian 12 and 13, Ubuntu 22.04 and 24.04, and Rocky Linux 9 and 10:
+
+- **Time services** are daemons: stopped or failed is not in use, and the check fails when none runs. One that runs without being enabled still passes.
+- **In a container** (LXC, systemd-nspawn, Podman, Docker, and WSL, which is one for systemd) the clock is the host's. systemd-timesyncd and most packages of chrony have a condition for that and are not started, and others fail
+  without the capability to set it. That passes as before when one is enabled. One that could run and was stopped fails there too:
+  chrony of Ubuntu 26.04 is skipped in containers and runs in WSL. A container of another kind, which leaves none of the files that tell (`/run/systemd/container`, `/run/.containerenv`,
+  `/.dockerenv`), is taken for a host, so a time service that is skipped there fails: a known limit.
+- **Timers** of updates start nothing while they are stopped, also after `systemctl enable` without `--now`. With yum-cron the same goes for its service, which only makes the file that the
+  cron job looks for, and for crond.
+- **auditd**: the rules can stay in the kernel when it stops, but what they record does not get to its log. So `audit.problem` says that it does not run, and the checks fail like
+  they do when nothing starts it. The STIG's `auditctl -l` can still list the rules; that auditd runs is a control of its own there.
+- A unit that waits for its turn while the system boots has a job in the queue of systemd. It is not stopped, and passes as before.
+- `firewall.ufw-active` has `firewall.review-ufw-inactive` beside it for this (#711), and `services.unit-enabled` has `services.unit-active`: the STIG asks `systemctl` for both.
+- A mounted root, a host with another init, and a container without systemd running keep their verdicts. When systemd runs and does not answer, the result is an `ERROR`, not a guess.
+
 ## Amendment: the file of ufw, and defaults that every kernel has (2026-12-26, issue #705, decided by the maintainer)
 
 On a mounted root the `sysctl` collector (version 9) reads one more file and knows some of the kernel's defaults.

@@ -95,6 +95,49 @@ func TestAuditKernelCommandLine(t *testing.T) {
 	}
 }
 
+// An auditd that starts at boot and does not run now records nothing. Only a live host tells.
+func TestAuditdStopped(t *testing.T) {
+	rules := map[string]string{"/etc/audit/rules.d/zz-stig.rules": watchPasswd}
+	for _, name := range auditPackages {
+		for units, problem := range map[string]string{
+			"auditd.service loaded active running Security Auditing Service\n":                                                   "",
+			"init.scope loaded active running       x\nauditd.service loaded inactive dead    start Security Auditing Service\n": "", // the system boots
+			"auditd.service loaded inactive dead Security Auditing Service\n":                                                    "auditd.service starts at boot, but does not run now (dead)",
+			"● auditd.service loaded failed failed Security Auditing Service\n":                                                  "auditd.service starts at boot, but does not run now (failed)",
+			"auditd.service loaded activating auto-restart Security Auditing Service\n":                                          "auditd.service starts at boot, but does not run now (auto-restart)",
+			"init.scope loaded active running System and Service Manager\n":                                                      "auditd.service starts at boot, but does not run now (dead)",
+			"-": "",
+			"?": "?",
+		} {
+			m := auditdFS(t, name, rules)
+			if units != "-" { // systemd does not run
+				m.AddDir("/run/systemd/system", 0o755, 0, 0)
+			}
+			runner := hostfs.RecordedRunner{"systemctl list-units": {Stdout: units}}
+			if units == "?" {
+				runner["systemctl list-units"] = hostfs.Recorded{ExitCode: 1}
+			}
+			f, err := auditCollector{}.Collect(t.Context(), hostfs.NewTestHost(m, runner, true))
+			if err != nil {
+				t.Fatal(err)
+			}
+			a := f.Value.(*Audit)
+			if f.Complete == (problem == "?") || f.Complete && (a.Problem != problem || (a.Paths["/etc/passwd"].Perms == "wa") != (problem == "")) {
+				t.Errorf("%s, %q: complete %v %v, %+v", name, units, f.Complete, f.Skipped, a)
+			}
+			if a, complete, skipped := auditOf(t, m); !complete || a.Problem != "" {
+				t.Errorf("%s, a mounted root: complete %v %v, %+v", name, complete, skipped, a)
+			}
+		}
+	}
+	// One that does not start at boot is not said to have stopped.
+	m := fixtureFS(t, "audit/rocky-9").AddDir("/run/systemd/system", 0o755, 0, 0)
+	f, err := auditCollector{}.Collect(t.Context(), hostfs.NewTestHost(m, hostfs.RecordedRunner{"systemctl list-units": {}}, true))
+	if err != nil || !f.Complete || f.Value.(*Audit).Problem != "auditd.service is not enabled" {
+		t.Errorf("%v %+v", err, f)
+	}
+}
+
 // Drop-ins can change what loads the rules. What is not one of the two known ways is not a pass, and not a failure either.
 func TestAuditLoaders(t *testing.T) {
 	dropin := "/etc/systemd/system/auditd.service.d/local.conf"

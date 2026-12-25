@@ -411,19 +411,19 @@ U-63 NOT_APPLICABLE
     - /etc/sudoers.d/*: no matching files  [/etc/sudoers.d/*]
 
 U-64 MANUAL
-  services.review-security-updates MANUAL: Check that security updates are applied regularly (for example `apt list --upgradable` or `dnf updateinfo list --security`) and that the release is still supported. The list shows the release and the automatic update services that are enabled.
+  services.review-security-updates MANUAL: Check that security updates are applied regularly (for example `apt list --upgradable` or `dnf updateinfo list --security`) and that the release is still supported. The list shows the release and the automatic update services that are enabled, and says which of them do not run now.
     - release Amazon Linux 2023.12.20261102 (amzn 2023)
 
 U-65 FAIL
   services.time-sync FAIL
-    - No time synchronization service (chrony, ntpd, ntpsec, ntpd-rs, OpenNTPD or systemd-timesyncd) is enabled or running.
-    - services.active is empty
+    - No time synchronization service (chrony, ntpd, ntpsec, ntpd-rs, OpenNTPD or systemd-timesyncd) is running (or enabled, where only what starts at boot can be seen).
+    - services.in_container = false
     - services.sysv["chrony"].enabled: not set
     - services.sysv["chronyd"].enabled: not set
     - services.sysv["ntp"].enabled: not set
     - services.sysv["ntpd"].enabled: not set
+    - services.sysv["ntpsec"].enabled: not set
     - services.sysv["openntpd"].enabled: not set
-    - services.units["chrony.service"].enabled: not set
     - …
   services.review-time-sync NOT_APPLICABLE: applies is false: services.started.exists(s, s.service in ["chronyd", "chronyd-restricted", "chrony", "ntpd", "ntp", "ntpsec", "ntpd-rs", "openntpd", "systemd-timesyncd"])
     - services.started = []
