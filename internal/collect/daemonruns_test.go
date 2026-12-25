@@ -127,6 +127,18 @@ var scriptForms = map[string]string{
 	"a shift over lines":                      "P=/opt/x\n((\n  m = 1 << 3\n))\n$P/sbin/NAME OPTION\n",
 	"an old shift":                            "P=/opt/x\nm=$[1<<3]\n$P/sbin/NAME OPTION\n",
 	"a shell in two shells":                   "P=/opt/x\n((echo '(') ; ($P/sbin/NAME OPTION))\n",
+	"elements for another program":            "D=/opt/x/sbin\nA[0]=--bind\nA[1]=$D/NAME\nA[2]=-D\n/usr/bin/tool \"${A[@]}\"\n",
+	"a branch adds to the array of a program": "D=/opt/x/sbin\nA=(--bind)\n[ -f /x ] && A+=($D/NAME OPTION)\n/usr/bin/tool \"${A[@]}\"\n",
+	"an array behind an assignment":           "PATH=/opt/x/sbin\nCMD=(tool -D)\n[ \"$1\" = start ] && CMD=(NAME OPTION)\nLANG=C \"${CMD[@]}\"\n",
+	"an array for a function":                 "PATH=/opt/x/sbin\nCMD=(tool -D)\n[ \"$1\" = start ] && CMD=(NAME OPTION)\nrun() { \"$@\"; }\nrun \"${CMD[@]}\"\n",
+	"an array for ip":                         "PATH=/opt/x/sbin\nCMD=(tool -D)\n[ \"$1\" = start ] && CMD=(NAME OPTION)\nip netns exec b \"${CMD[@]}\"\n",
+	"options of set":                          "D=/opt/x/sbin\nset -- OPTION\n[ \"$1\" = test ] && set -- -t -T -v -V\n$D/NAME \"$@\"\n",
+	"an option of set":                        "D=/opt/x/sbin\nset -- --start\n[ -f /x ] && set -- --stop\nstart-stop-daemon $1 --exec $D/NAME -- OPTION\n",
+	"a test in a command":                     "D=/opt/x/sbin\nCMD=\"$D/NAME OPTION\"\n[ \"$1\" = test ] && CMD=\"$D/NAME -t -T -v -V\"\n$CMD\n",
+	"a stop in a command":                     "D=/opt/x/sbin\nC=\"start-stop-daemon --start --exec $D/NAME -- OPTION\"\nstop() { C=\"start-stop-daemon --stop --exec $D/NAME\"; }\n$C\n",
+	"a function called rotate":                "rotate() { $1/NAME OPTION; }\nA=rotate\nD=/opt/x/sbin\nif true; then $A $D; fi\n",
+	"a quoted action":                         "A=start\nt() { A=stop; }\nsu root -c \"/etc/init.d/svc '$A'\"\n",
+	"an array in a variable":                  "CMD=(/opt/x/sbin/NAME OPTION)\nL=\"${CMD[@]}\"\n$L\n",
 	"a here-document of a shell":              "P=/opt/x\nsh <<EOF\n$P/sbin/NAME OPTION\nEOF\n",
 	"a here-document of a loop":               "while read d; do\n  /opt/x/sbin/$d OPTION\ndone <<EOF\nNAME\nEOF\n",
 }
@@ -242,11 +254,11 @@ func TestScriptsThatStartNoServer(t *testing.T) {
 		}
 	}
 	// The usual ways to test a configuration or to print a version start nothing.
-	for _, line := range []string{"sshd -t", "sshd -T", "snmpd -v", "vsftpd -v", "named -v", "named -V", "smbd -V", "smbd --build-options"} {
+	for _, line := range []string{"sshd -t", "sshd -T", "snmpd -v", "vsftpd -v", "named -v", "named -V", "smbd -V", "smbd --build-options", "sshd -t $OPTS"} {
 		name, _, _ := strings.Cut(line, " ")
 		d := ranDaemons[slices.IndexFunc(ranDaemons, func(d ranDaemon) bool { return d.name == name })]
 		m := scriptHost(d, "").AddSymlink("/sbin/init", "/lib/systemd/systemd").
-			AddFile("/opt/x/check.sh", "#!/bin/sh\nP=/opt/x/sbin\n$P/"+line+" && timeout 5 $P/"+line+"\n", 0o755, 0, 0)
+			AddFile("/opt/x/check.sh", "#!/bin/sh\nP=/opt/x/sbin\nOPTS='-f /etc/x'\nt() { $P/"+line+"; }\nt $OPTS && timeout 5 $P/"+line+"\n", 0o755, 0, 0)
 		stock := scanChecks(t, e, hostfs.NewTestHost(m, nil, false))[d.check].Status
 		enable(m, "check.service", "[Service]\nExecStart=/opt/x/check.sh\n")
 		if c := scanChecks(t, e, hostfs.NewTestHost(m, nil, false))[d.check]; c.Status != stock && c.Status != engine.StatusPass {

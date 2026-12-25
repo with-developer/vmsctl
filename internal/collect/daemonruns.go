@@ -2,6 +2,7 @@ package collect
 
 import (
 	"cmp"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -104,8 +105,8 @@ type daemonRuns struct {
 	signs bool
 	// unread is true when a file with settings cannot be read, and hidden when a script cannot.
 	unread, hidden bool
-	// loose is true for a command with options from a variable, see withOptions.
-	loose bool
+	// given are the words of a command from variables that have options, see withOptions.
+	given map[string]bool
 }
 
 func newDaemonRuns(units *unitFiles) *daemonRuns {
@@ -375,12 +376,17 @@ func launched(words []string) (commands [][]string) {
 	return commands
 }
 
-// withOptions calls f for a command, which can have options from a variable or an array. They do not say that a server only
-// tests something: another branch, or a function that is not called, can have set the variable.
-func (s *daemonRuns) withOptions(loose bool, f func()) {
-	if s != nil && loose {
-		defer func(before bool) { s.loose = before }(s.loose)
-		s.loose = true
+// withOptions calls f for a command. words are those of it from variables and arrays that have options. They do not say that a
+// server only tests something: another branch, or a function that is not called, can have set the variable.
+func (s *daemonRuns) withOptions(words []string, f func()) {
+	if s != nil && len(words) > 0 && s.spend(len(s.given)+len(words)) {
+		defer func(before map[string]bool) { s.given = before }(s.given)
+		given := make(map[string]bool, len(s.given)+len(words))
+		maps.Copy(given, s.given)
+		for _, w := range words {
+			given[w] = true
+		}
+		s.given = given
 	}
 	f()
 }
@@ -392,9 +398,11 @@ func (s *daemonRuns) add(d *watchedDaemon, program string, words []string) {
 		if !s.spend(len(w) + 1) {
 			return
 		}
-		args = append(args, commandArg{text: w, open: strings.Index(w, notKnown)})
+		if !s.given[w] {
+			args = append(args, commandArg{text: w, open: strings.Index(w, notKnown)})
+		}
 	}
-	if has := s.started[d.name]; len(has) < 2 && !slices.Contains(has, program) && (s.loose || d.serves(args)) {
+	if has := s.started[d.name]; len(has) < 2 && !slices.Contains(has, program) && d.serves(args) {
 		s.started[d.name] = append(has, program)
 	}
 }
@@ -421,11 +429,25 @@ func (s *daemonRuns) path(p string) *watchedDaemon {
 	return s.serverOf(p)
 }
 
-// opens is told of the name of a program that has a part which is not known.
-func (s *daemonRuns) opens(name string) {
-	if s == nil {
+// opensAny is told of words of which any can be the program.
+func (s *daemonRuns) opensAny(words string) {
+	if s == nil || !s.spend(len(words)) {
 		return
 	}
+	for w := range strings.FieldsSeq(words) {
+		if strings.Contains(path.Base(w), notKnown) {
+			s.opens(path.Base(w))
+		}
+		for _, d := range watchedDaemons {
+			if s.hasName(d, w) {
+				s.open[d.name], s.named[d.name] = true, true
+			}
+		}
+	}
+}
+
+// opens is told of the name of a program that has a part which is not known.
+func (s *daemonRuns) opens(name string) {
 	first, _, _ := strings.Cut(name, notKnown)
 	last := name[strings.LastIndex(name, notKnown)+len(notKnown):]
 	for _, d := range watchedDaemons {

@@ -377,8 +377,8 @@ apply. What a script that a unit, OpenRC or init runs starts was not looked at. 
   script that starts nothing (`/etc/init.d/$s stop`, `status` or `reload`). With `start`, `restart` or `force-reload`, or without
   an argument, it is one. The words of an array are signs as those of a list, and so are the keys of an associative one.
 - **What a variable says to stop or to test something is not believed**, because another branch, or a function that is not called, can have set
-  it: `A=start; [ "$1" = stop ] && A=stop; /etc/init.d/x $A`, `OP=--stop`, `OPTS=-t`. Only the word itself in the command counts. An array that gets
-  words twice can have others than those that are read.
+  it: `A=start; [ "$1" = stop ] && A=stop; /etc/init.d/x $A`, `OP=--stop`, `OPTS=-t`. Only the word itself in the command counts. Of an array that gets
+  words twice, all of them count.
 - A text that is not read to its end (it takes too long) counts when what was read has the name of the server anywhere but in a message.
   More would make the checks `ERROR` on hosts with ordinary long scripts, as the one of `network` in CentOS 6 and `dkms`. What follows a quote
   without an end is read from the next line on.

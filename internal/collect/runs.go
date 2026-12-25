@@ -119,6 +119,8 @@ type commandReader struct {
 	sourced bool
 	// params are $0, $1 and so on.
 	params []string
+	// paramsSet is true when "set" gave them, which can be in another branch.
+	paramsSet bool
 	// branch is true for a command that may not run: a part of an if, a loop
 	// or a case, or one behind && or ||.
 	branch bool
@@ -375,11 +377,12 @@ var (
 // Another branch, or a function that is not called, can have set the variable: "A=start; [ $1 = stop ] && A=stop; $SCRIPT $A".
 // words are those before it in the command, and begins is false when it is in the middle of a word.
 func withoutStop(value string, words []string, begins bool) string {
-	if slices.ContainsFunc(words[:min(len(words), 16)], isStartStop) {
+	first := words[:min(len(words), 16)]
+	if strings.Contains(value, "start-stop-daemon") || slices.ContainsFunc(first, isStartStop) {
 		value = stopOption.ReplaceAllString(value, "${1}"+notKnown+"${2}")
 	}
 	program := 0 // which can be a function called stop
-	if !begins || len(words) == 0 {
+	if !begins || !slices.ContainsFunc(first, func(w string) bool { return !slices.Contains(commandWords, w) && !shellSets.MatchString(w) }) {
 		if program = strings.IndexAny(value, " \t\r\n"); program < 0 {
 			return value
 		}
@@ -821,7 +824,7 @@ func (r *commandReader) shell(text string, params []string, depth int) {
 		return
 	}
 	r.daemons.reads(text)
-	defer func(params []string, branch bool) { r.params, r.branch = params, branch }(r.params, r.branch)
+	defer func(params []string, branch, set bool) { r.params, r.branch, r.paramsSet = params, branch, set }(r.params, r.branch, r.paramsSet)
 	r.params = params
 	var words []string
 	lead := true           // only words of the shell came before in the command
@@ -831,10 +834,10 @@ func (r *commandReader) shell(text string, params []string, depth int) {
 	document := false      // the next word is one
 	fed := false           // a shell can get such a document
 	var word strings.Builder
-	in := false     // a word
-	loose := false  // the command has options from a variable
-	numbers := 0    // where ((...)) ends
-	target := false // the next word is the file of a redirection
+	in := false        // a word
+	var given []string // words of the command from variables that have options
+	numbers := 0       // where ((...)) ends
+	target := false    // the next word is the file of a redirection
 	parens, cases := 0, 0
 	endWord := func() {
 		if in && !target {
@@ -870,9 +873,9 @@ func (r *commandReader) shell(text string, params []string, depth int) {
 		})
 		if len(words) > 0 {
 			r.branch = behind || levels > 0 || cases > 0
-			r.daemons.withOptions(loose, func() { r.simple(words, depth) })
+			r.daemons.withOptions(given, func() { r.simple(words, depth) })
 		}
-		words, target, document, lead, behind, loose = nil, false, false, true, false, false
+		words, target, document, lead, behind, given = nil, false, false, true, false, nil
 	}
 	put := func(value string, quoted bool) {
 		if !r.spend(len(value), depth) {
@@ -895,15 +898,21 @@ func (r *commandReader) shell(text string, params []string, depth int) {
 		}
 	}
 	variable := func(value string, quoted bool) {
-		loose = loose || strings.HasPrefix(strings.TrimLeft(value, " \t\r\n"), "-")
+		if fields := strings.Fields(value); r.daemons != nil && slices.ContainsFunc(fields, func(w string) bool { return w[0] == '-' }) {
+			given = append(append(given, fields...), value) // which is one word in quotes
+		}
 		if r.depends == nil {
 			before := word.String()
-			value = withoutStop(value, words, before == "" || isBlank(rune(before[len(before)-1])))
+			value = withoutStop(value, words, before == "" || strings.IndexByte(" \t\r\n'\"", before[len(before)-1]) >= 0)
 		}
 		put(value, quoted)
 	}
 	// dollar expands what a $ or a ` starts, and returns where it ends.
 	dollar := func(i int, quoted bool) int {
+		of := put // of a parameter
+		if r.paramsSet {
+			of = variable
+		}
 		rest := text[i:]
 		var inner string
 		var end int
@@ -939,13 +948,14 @@ func (r *commandReader) shell(text string, params []string, depth int) {
 		case strings.HasPrefix(rest, "${"):
 			if end = closing(rest[1:], '{', '}'); end >= 0 {
 				if m := arrayWords.FindStringSubmatch(rest[:end+2]); m != nil && r.vars[m[1]+arrayKey] != "" {
-					loose = true
-					if r.lost[m[1]+arrayKey] && (len(words) == 0 || runsOther(words[0])) {
-						r.daemons.opens(notKnown)
+					value := r.vars[m[1]+arrayKey]
+					if r.lost[m[1]+arrayKey] && (len(words) == 0 || words[0] != "for" && !slices.Contains(bystanders, words[0])) {
+						r.daemons.opensAny(value)
 					}
-					variable(r.vars[m[1]+arrayKey], quoted && strings.HasSuffix(m[0], "[*]}"))
+					before := word.String()
+					variable(value, quoted && (strings.HasSuffix(m[0], "[*]}") || shellSets.MatchString(before[:min(len(before), 100)])))
 				} else if v, ok := parameter(rest[2:1+end], r.params); ok {
-					put(v, quoted && v != "")
+					of(v, quoted && v != "")
 				} else {
 					variable(r.valueOr(rest[:end+2]), quoted)
 				}
@@ -956,7 +966,7 @@ func (r *commandReader) shell(text string, params []string, depth int) {
 			return i
 		default:
 			if v, ok := parameter(rest[1:2], r.params); ok {
-				put(v, quoted && rest[1] != '@')
+				of(v, quoted && rest[1] != '@')
 				return i + 1
 			}
 			if name := variableName.FindString(rest); name != "" {
@@ -1156,7 +1166,7 @@ func (r *commandReader) array(name, text string, more bool, depth int) string {
 		}
 	}
 	r.daemons.names(strings.Fields(strings.Join(words, " ")))
-	r.addToArray(name, words, more && !r.branch)
+	r.addToArray(name, words)
 	func(d *daemonRuns) {
 		defer func() { r.daemons = d }()
 		r.daemons = nil
@@ -1171,22 +1181,12 @@ func (r *commandReader) array(name, text string, more bool, depth int) string {
 	return words[0]
 }
 
-// runsOther reports whether a program or a word of the shell runs the command in its arguments.
-func runsOther(word string) bool {
-	name := path.Base(word)
-	_, runs := runners[name]
-	return runs || isStartStop(name) || name == "su" || name == "runuser" || name == "eval" || slices.Contains(shells, name) || slices.Contains(commandWords, name)
-}
-
-// addToArray keeps the words of an array, behind those that it has when more is true. An array that gets words twice can also
-// have the other ones, of a branch or of a function: the first ones are followed, and the rest is not known.
-func (r *commandReader) addToArray(name string, words []string, more bool) {
+// addToArray keeps the words of an array, behind those that it has. One that gets words twice is lost as well: it may have only
+// some of them, because the others are of a branch or of a function.
+func (r *commandReader) addToArray(name string, words []string) {
 	value, old := strings.Join(words, " "), r.vars[name+arrayKey]
 	if old != "" && old != value {
-		if !more && r.depends == nil {
-			value, r.lost[name+arrayKey] = notKnown, true
-		}
-		value = old + " " + value
+		value, r.lost[name+arrayKey] = old+" "+value, true
 	}
 	if len(value) > maxValue || !r.spend(len(value), 0) {
 		value, r.lost[name+arrayKey] = notKnown, true
@@ -1261,7 +1261,7 @@ func (r *commandReader) simple(words []string, depth int) {
 		}
 		r.daemons.names(append(strings.Fields(m[3]), m[2]))
 		r.mentions(m[3:])
-		r.addToArray(m[1], m[3:], r.every)
+		r.addToArray(m[1], m[3:])
 		words = words[1:]
 	}
 	i := 0
@@ -1313,13 +1313,7 @@ func (r *commandReader) simple(words []string, depth int) {
 		r.dir = dir
 	case "set":
 		r.daemons.names(words[1:])
-		args := slices.Clone(words[1:])
-		for i, a := range args {
-			if r.depends == nil && slices.Contains(keepsStopped, a) {
-				args[i] = notKnown // as in withoutStop
-			}
-		}
-		r.setParams(args)
+		r.setParams(words[1:])
 	case "shift":
 		n := 1
 		if len(words) > 1 {
@@ -1360,7 +1354,7 @@ func (r *commandReader) setParams(args []string) {
 	i := 0
 	for ; i < len(args) && len(args[i]) > 1 && (args[i][0] == '-' || args[i][0] == '+'); i++ {
 		if args[i] == "--" {
-			r.params = append([]string{""}, args[i+1:]...)
+			r.params, r.paramsSet = append([]string{""}, args[i+1:]...), true
 			return
 		}
 		if strings.HasSuffix(args[i], "o") {
@@ -1368,7 +1362,7 @@ func (r *commandReader) setParams(args []string) {
 		}
 	}
 	if i < len(args) {
-		r.params = append([]string{""}, args[i:]...)
+		r.params, r.paramsSet = append([]string{""}, args[i:]...), true
 	}
 }
 
