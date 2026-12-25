@@ -3,9 +3,11 @@ package server_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -15,34 +17,64 @@ import (
 	"github.com/with-developer/vmsctl/rules"
 )
 
-func seeded(t *testing.T) (*server.Server, string) {
-	t.Helper()
+var demoNow = time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC)
+
+// demoFleet is a database with the demo's results, and a read token of it.
+type demoFleet struct {
+	db      []byte
+	tok     string
+	content *engine.Content
+}
+
+func seedDemo() (*demoFleet, error) {
 	content, err := engine.Load(rules.FS, profiles.FS)
 	if err != nil {
-		t.Fatal(err)
+		return nil, err
 	}
 	store, err := server.OpenStore(":memory:")
 	if err != nil {
-		t.Fatal(err)
+		return nil, err
 	}
-	t.Cleanup(func() { _ = store.Close() })
-	now := time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC)
-	n, err := server.SeedDemo(context.Background(), store, content, "kisa-2026", now)
+	defer store.Close()
+	n, err := server.SeedDemo(context.Background(), store, content, "kisa-2026", demoNow)
 	if err != nil {
-		t.Fatal(err)
+		return nil, err
 	}
 	if n < 100 {
-		t.Fatalf("only %d demo results", n)
+		return nil, fmt.Errorf("only %d demo results", n)
 	}
-	srv := server.New(server.Config{Store: store, Rate: 100000, Now: func() time.Time { return now }, Content: content})
 	tok, _, err := store.CreateCredential(context.Background(), server.ScopeAPI, "t", "", 0)
+	if err != nil {
+		return nil, err
+	}
+	db, err := server.SerializeStore(store)
+	if err != nil {
+		return nil, err
+	}
+	return &demoFleet{db, tok, content}, nil
+}
+
+// serve is a server with a copy of the fleet, and its read token.
+func (d *demoFleet) serve(t *testing.T) (*server.Server, string) {
+	t.Helper()
+	return server.New(server.Config{Store: server.StoreFrom(t, d.db), Rate: 100000, Now: func() time.Time { return demoNow }, Content: d.content}), d.tok
+}
+
+// seededOnce is the fleet of seeded: seeding takes seconds with the race detector.
+var seededOnce = sync.OnceValues(seedDemo)
+
+// seeded is a server with the demo's results. Each test has a copy of its own.
+func seeded(t *testing.T) (*server.Server, string) {
+	t.Helper()
+	d, err := seededOnce()
 	if err != nil {
 		t.Fatal(err)
 	}
-	return srv, tok
+	return d.serve(t)
 }
 
 func TestDemoFleetShowsWhatTheDashboardIsFor(t *testing.T) {
+	t.Parallel()
 	srv, tok := seeded(t)
 	get := func(path string) string {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
@@ -99,6 +131,7 @@ func TestDemoFleetShowsWhatTheDashboardIsFor(t *testing.T) {
 
 // The demo has a waiver of every state, and a batch, for the Waivers page to show.
 func TestDemoHasWaivers(t *testing.T) {
+	t.Parallel()
 	srv, tok := seeded(t)
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/waivers?limit=500", nil)
 	req.Header.Set("Authorization", "Bearer "+tok)
@@ -127,13 +160,21 @@ func TestDemoHasWaivers(t *testing.T) {
 
 // The same inputs give the same fleet: a demo is reproducible.
 func TestDemoIsDeterministic(t *testing.T) {
+	t.Parallel()
 	a, ta := seeded(t)
-	b, tb := seeded(t)
+	again, err := seedDemo()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, tb := again.serve(t)
 	fetch := func(srv *server.Server, tok string) string {
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/matrix", nil)
 		req.Header.Set("Authorization", "Bearer "+tok)
 		rec := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
 		return rec.Body.String()
 	}
 	if fetch(a, ta) != fetch(b, tb) {
@@ -152,6 +193,7 @@ func TestDemoUnknownProfile(t *testing.T) {
 
 // The demo fleet has images too, as assets of their own, each tag a scan, with the IDs a real result would have.
 func TestDemoHasImages(t *testing.T) {
+	t.Parallel()
 	srv, tok := seeded(t)
 	get := func(path string, into any) {
 		t.Helper()

@@ -275,6 +275,7 @@ func TestServerReadCommandsRefuseANewerSchema(t *testing.T) {
 // with exit 2 and the message the commands that only read give, before anything is written: going back to an earlier
 // release must not have it write to tables it does not know.
 func TestServerWriteCommandsRefuseANewerSchema(t *testing.T) {
+	t.Parallel()
 	latest := latestSchema(t)
 	commands := [][]string{
 		{"run", "--listen", "127.0.0.1:0", "--plain-http"},
@@ -319,6 +320,7 @@ func TestServerWriteCommandsRefuseANewerSchema(t *testing.T) {
 // create" make a database, in a file that is not there or holds nothing yet; a file another application keeps, or an
 // empty one where a command expects the server's database, is refused with exit 2 and left as it is, byte for byte.
 func TestServerCommandsRefuseAnotherDatabase(t *testing.T) {
+	t.Parallel()
 	const (
 		makes   = iota // "server run" and "server token create"
 		changes        // the commands that change the database

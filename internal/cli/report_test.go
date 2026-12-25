@@ -21,6 +21,7 @@ import (
 )
 
 func TestReportCommand(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	fixtures := filepath.Join("..", "output", "testdata", "report")
 	web, db := filepath.Join(fixtures, "web-01.json"), filepath.Join(fixtures, "db-01.json")
@@ -87,6 +88,7 @@ func TestDisplayName(t *testing.T) {
 }
 
 func TestDiffCommand(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	fixtures := filepath.Join("..", "output", "testdata", "report")
 	older, newer := filepath.Join(fixtures, "web-01-old.json"), filepath.Join(fixtures, "web-01.json")

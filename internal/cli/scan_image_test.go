@@ -83,6 +83,7 @@ func TestScanImage(t *testing.T) {
 // A profile for another system checks nothing: the exit code stays 0, and the reason is in the table, or on stderr when the
 // report is a file or a format that does not say it.
 func TestScanWithAProfileForAnotherSystem(t *testing.T) {
+	t.Parallel()
 	p := imageArchive(t, "app:1", map[string]string{"etc/os-release": "ID=debian\nVERSION_ID=\"12\"\n", "etc/passwd": "root:x:0:0:root:/root:/bin/bash\n"})
 	want := "stig-ubuntu2204: nothing was checked, no control applies here: this profile is for ubuntu-22.04; the host is debian-12"
 	for _, tt := range []struct {
@@ -117,6 +118,7 @@ func TestWarningOfAnotherSystemIsSafeToPrint(t *testing.T) {
 }
 
 func TestScanImageRefusals(t *testing.T) {
+	t.Parallel()
 	scratch := imageArchive(t, "scratch:1", map[string]string{"app": "binary"})
 	good := imageArchive(t, "app:1", map[string]string{"etc/os-release": "ID=debian\nVERSION_ID=\"12\"\n"})
 	for _, tc := range []struct {

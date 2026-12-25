@@ -286,6 +286,7 @@ func insertWaiver(t *testing.T, store *Store, w Waiver) {
 
 // A waiver covers the control, host, profile revision and days it was made for, and nothing else: no false hiding.
 func TestWaiverCoversOnlyWhatItWasMadeFor(t *testing.T) {
+	t.Parallel()
 	packed := func(doc map[string]any) {
 		doc["scan"].(map[string]any)["packs"] = []any{onePack("acme", "1.2.0", goodDigest)}
 		namePackProfile(doc, packProfile)
@@ -326,11 +327,8 @@ func TestWaiverCoversOnlyWhatItWasMadeFor(t *testing.T) {
 		{"a waiver made later", kisa, nil, func(w *Waiver) { w.CreatedAt = testNow.Add(time.Minute).Format(stampLayout) }, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			store, err := OpenStore(":memory:")
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer store.Close()
+			t.Parallel()
+			store := memoryStore(t)
 			f := storeFixture(store)
 			ingest := token(t, store, ScopeIngest, "")
 			f.api = token(t, store, ScopeAPI, "")
@@ -384,6 +382,7 @@ func TestWaiverDoesNotCoverAnUnreadResult(t *testing.T) {
 
 // From making a waiver to its end, by its last day and by revoking it: the current pages follow at once, and every one of them agrees.
 func TestWaiverLife(t *testing.T) {
+	t.Parallel()
 	f := waiverFixture(t)
 	before := f.currentVerdicts(t, kisa)
 	waived := maps.Clone(before)
@@ -652,11 +651,7 @@ func TestRegressionsFollowTheWaivers(t *testing.T) {
 		{"waived in between", func(t *testing.T, f *apiFixture) { f.waive(t, "web-01", "U-01", f.until(1)) }, false, [2]bool{true, false}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			store, err := OpenStore(":memory:")
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer store.Close()
+			store := memoryStore(t)
 			f := storeFixture(store)
 			f.clock = testNow
 			ingest := token(t, store, ScopeIngest, "")
@@ -903,6 +898,7 @@ func TestWaiverBatchAndRevocation(t *testing.T) {
 
 // Whatever is changed in the waivers by hand, verify finds.
 func TestVerifyFindsChangedWaivers(t *testing.T) {
+	t.Parallel()
 	const other = `INSERT INTO waivers SELECT %d, batch, asset, asset_name, asset_host_id, asset_kind, profile, control_id, revision, digest, reason, expires, created_at,
 		created_by_kind, created_by_id, created_by_name, replaces, revoked_at, revoked_by_kind, revoked_by_id, revoked_by_name, revoke_reason, replaced_by FROM waivers WHERE id = %d`
 	// The table as it is, but not STRICT: values of another type can be put in.
@@ -1566,6 +1562,7 @@ func TestWaiverEventsOfABatch(t *testing.T) {
 
 // An event of many waivers is bounded: those that read FAIL or MANUAL again come first, and the numbers count all of them.
 func TestWaiverEventIsBounded(t *testing.T) {
+	t.Parallel()
 	f := waiverFixture(t)
 	sink := &hookSink{}
 	n := &Notifier{Store: f.store, Hook: hookTo(t, sink)}

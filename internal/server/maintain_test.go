@@ -350,6 +350,7 @@ func (c *hookContext) stop() bool {
 // A host deleted and a result received while verify runs, at any moment of it, are no error and no finding, and the rest
 // is checked: the damaged document after them is still reported.
 func TestVerifyWhileScansComeAndGo(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "s.db")
 	store, err := OpenStore(path)
 	if err != nil {
@@ -457,6 +458,7 @@ func looseColumns(t *testing.T, store *Store, tables ...string) {
 
 // A scan of a host that is not there is reported. Neither that nor a value of another type hides what else is wrong with it.
 func TestVerifyReportsAScanWithoutAHost(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, sql                             string
 		noHost, mismatched, derived, mistyped []int64
@@ -507,6 +509,7 @@ func TestVerifyReportsAScanWithoutAHost(t *testing.T) {
 // A value that the server never writes, in any column of a scan or of its host, or in the rows derived from it, is a finding of
 // that scan and not the end of the check: the damaged scan after it is still reported.
 func TestVerifyReportsAValueOfAnotherType(t *testing.T) {
+	t.Parallel()
 	nullable := map[string]bool{"hosts.last_scan_at": true, "hosts.agent_seen_at": true, "scan_profiles.digest": true, "scan_controls.error_check": true}
 	base := filepath.Join(t.TempDir(), "s.db")
 	store, err := OpenStore(base)
@@ -660,6 +663,7 @@ func TestVerifyOfTheDatabaseOfEveryRelease(t *testing.T) {
 // those are let through: an ID that no stored document says, another one, none after the host had one, or none from an
 // earlier host of that name is reported.
 func TestVerifyOfAHostThatGotItsIDLater(t *testing.T) {
+	t.Parallel()
 	const name = "late with 2 scans" // reads as the end of the audit row of a deletion
 	doc := func(id int, hostID string) []byte {
 		out := bytes.ReplaceAll(hostDoc(t, name, "late-"+strconv.Itoa(id), id), []byte(`"hostId":"id-`+name+`"`), []byte(`"hostId":"`+hostID+`"`))
@@ -688,11 +692,7 @@ func TestVerifyOfAHostThatGotItsIDLater(t *testing.T) {
 			INSERT INTO scan_controls SELECT * FROM old_controls; INSERT INTO scan_profiles SELECT * FROM old_profiles; DELETE FROM scan_facts_todo`, []int64{8}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			store, err := OpenStore(":memory:")
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer store.Close()
+			store := memoryStore(t)
 			f := storeFixture(store)
 			ingest := token(t, store, ScopeIngest, "")
 			send := func(id int, hostID string, minute int) {
@@ -749,6 +749,7 @@ const (
 // Every column that is read from a result is compared with the stored document. A column of these tables that is not in this
 // test, as one a migration adds, has to be put in it.
 func TestVerifyComparesEveryColumnOfTheDocument(t *testing.T) {
+	t.Parallel()
 	const (
 		recorded = "compared with what the audit table recorded" // see SignatureReport.Mismatched
 		identity = "a key or a reference"
@@ -936,11 +937,7 @@ func TestVerifyOfRowsFromBeforeTheirColumns(t *testing.T) {
 		{"a host as an image", afterTheScans, left + `; UPDATE hosts SET kind = 'image' WHERE id = 1`, nil, []int64{1}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			store, err := OpenStore(":memory:")
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer store.Close()
+			store := memoryStore(t)
 			f := storeFixture(store)
 			ingest := token(t, store, ScopeIngest, "")
 			addHost(t, f, ingest, "web")
@@ -962,6 +959,7 @@ func TestVerifyOfRowsFromBeforeTheirColumns(t *testing.T) {
 // The last result received is not always the latest by the server's clock, which can be set back: the host's row is of the former,
 // and a prune keeps the latter.
 func TestVerifyOfAHostWhoseLastResultIsGone(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name  string
 		back  bool // the clock was set back between the two results
@@ -984,11 +982,7 @@ func TestVerifyOfAHostWhoseLastResultIsGone(t *testing.T) {
 		{"the last document is damaged", false, false, `UPDATE scans SET doc = x'00' WHERE id = 2`, nil}, // the scan is a finding
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			store, err := OpenStore(":memory:")
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer store.Close()
+			store := memoryStore(t)
 			migratedAt(t, store, beforeTheScans)
 			f := storeFixture(store)
 			ingest := token(t, store, ScopeIngest, "")
