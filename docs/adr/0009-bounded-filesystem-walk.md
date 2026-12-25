@@ -24,6 +24,11 @@ stops early must not make a check pass.
   `/proc/self/mountinfo` when the target is opened, for live hosts and mounted roots alike, and
   excluded mount points are skipped **by path, before their metadata is read**, so a dead
   network mount cannot hang the walk. What was excluded is part of the facts.
+  (Since 2026-12-25, the storage of a container engine is found wherever the engine keeps it, by the
+  directories and files that it makes there. What a configuration file names is not left out for that
+  alone: it can be `/home`. Root's storage is not walked where no one but root can enter it; where
+  others can, it is, and only files without an account are not listed. The storage of a user is walked,
+  and the user's own files are not listed where no one but the user can reach them.)
 - Bounds: 5,000,000 entries, depth 64, 100,000 entries per directory, 10,000 items per list,
   and a time budget that ends before the collector's own timeout (five minutes; a collector may
   now ask for more than the scan's default). A directory already walked (same device and inode)

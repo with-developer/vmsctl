@@ -110,6 +110,11 @@ type WalkOptions struct {
 	// true skips its contents without making the walk incomplete (e.g.
 	// pseudo-filesystems).
 	Prune func(FileInfo) bool
+	// Again, if set, is called for every directory whose contents are about to be
+	// visited, and reports whether fn leaves something out at this path. Such a
+	// directory is visited again when a bind mount shows it at a path where fn
+	// does not. Without it, a directory is visited once.
+	Again func(FileInfo) bool
 }
 
 // dirLister is implemented by filesystems that can list a bounded number of
@@ -190,8 +195,9 @@ func Walk(ctx context.Context, fsys FS, root string, opts WalkOptions, fn func(F
 		depth int
 	}
 	stack := []item{{fi, 0}}
-	// Directories already walked, by device and inode: a bind mount shows
-	// the same tree again, possibly inside itself.
+	// Directories already walked, by device and inode, and whether fn saw all
+	// of them (see Again): a bind mount shows the same tree again, possibly
+	// inside itself.
 	walked := map[[2]uint64]bool{}
 	for len(stack) > 0 {
 		if err := ctx.Err(); err != nil {
@@ -220,10 +226,11 @@ func Walk(ctx context.Context, fsys FS, root string, opts WalkOptions, fn func(F
 			continue
 		}
 		if id := [2]uint64{it.fi.Dev, it.fi.Ino}; it.fi.Ino != 0 {
-			if walked[id] {
+			all := opts.Again == nil || !opts.Again(it.fi)
+			if seen, before := walked[id]; before && (seen || !all) {
 				continue
 			}
-			walked[id] = true
+			walked[id] = all
 		}
 		if it.depth >= opts.MaxDepth {
 			res.stop(fmt.Sprintf("%s: deeper than %d levels", it.fi.Path, opts.MaxDepth))

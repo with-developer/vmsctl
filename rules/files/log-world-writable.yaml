@@ -1,14 +1,15 @@
 id: files.log-world-writable
-version: 2
+version: 3
 title: Log files cannot be changed by every user
 title_ko: 로그 파일을 모든 사용자가 수정할 수 없음
 severity: medium
 description: >-
   Lists files and directories under /var/log that every user can write (directories without the
-  sticky bit). Who owns them is for files.review-log-files.
+  sticky bit). When /var/log is a symbolic link, the directory that it leads to is looked at. Who owns the files is for
+  files.review-log-files.
 description_ko: >-
-  /var/log 아래에서 모든 사용자가 쓸 수 있는 파일과 디렉터리(스티키 비트가 없는 디렉터리)를 나열합니다. 소유자는 files.review-log-files가 따로
-  봅니다.
+  /var/log 아래에서 모든 사용자가 쓸 수 있는 파일과 디렉터리(스티키 비트가 없는 디렉터리)를 나열합니다. /var/log가 심볼릭 링크이면 링크가 가리키는
+  디렉터리를 확인합니다. 소유자는 files.review-log-files가 따로 봅니다.
 rationale: Whoever can change a log can remove the trace of what they did.
 rationale_ko: >-
   로그를 바꿀 수 있는 사람은 자기가 한 일의 흔적을 지울 수 있습니다.
@@ -19,7 +20,7 @@ violations:
   over: filesystem.world_writable
   as: f
   where: >-
-    (f.path == "/var/log" || f.path.startsWith("/var/log/")) && (f.type == "file" || (f.type == "dir" && !f.mode.matches("^[1357]")))
+    f.log && (f.type == "file" || (f.type == "dir" && !f.mode.matches("^[1357]")))
   key: f.path
   text: >-
     f.path + " (" + f.type + ", " + f.mode + ")"
@@ -31,23 +32,23 @@ tests:
     want: PASS
   - name: the log directory itself is open
     facts:
-      filesystem: {world_writable: [{path: /var/log, type: dir, mode: "0777"}]}
+      filesystem: {world_writable: [{path: /var/log, log: true, type: dir, mode: "0777"}]}
     want: FAIL
   - name: a world-writable log
     facts:
-      filesystem: {world_writable: [{path: /var/log/app.log, type: file, mode: "0666"}]}
+      filesystem: {world_writable: [{path: /var/log/app.log, log: true, type: file, mode: "0666"}]}
     want: FAIL
-  - name: the log directory itself is open
+  - name: a world-writable directory where /var/log leads
     facts:
-      filesystem: {world_writable: [{path: /var/log, type: dir, mode: "0777"}]}
+      filesystem: {world_writable: [{path: /data/log/app, log: true, type: dir, mode: "0777"}]}
     want: FAIL
   - name: a world-writable log directory without the sticky bit
     facts:
-      filesystem: {world_writable: [{path: /var/log/app, type: dir, mode: "0777"}]}
+      filesystem: {world_writable: [{path: /var/log/app, log: true, type: dir, mode: "0777"}]}
     want: FAIL
   - name: a sticky shared log directory
     facts:
-      filesystem: {world_writable: [{path: /var/log/shared, type: dir, mode: "1777"}]}
+      filesystem: {world_writable: [{path: /var/log/shared, log: true, type: dir, mode: "1777"}]}
     want: PASS
   - name: the walk was cut short
     input: incomplete

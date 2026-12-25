@@ -332,7 +332,7 @@ sudo vmsctl scan --profile kisa-2026 --lang ko</code></pre>
 <p class="meta">중요도 <b class="sev-high">높음</b></p>
 <div class="check">
 <h3><code>files.unowned</code> 소유자·그룹이 없는 파일 없음</h3>
-<p>소유자나 그룹이 /etc/passwd나 /etc/group에 계정으로 없는 파일과 디렉터리를 로컬 파일 시스템에서 나열합니다. 디렉터리 서비스(LDAP, SSSD, NIS)만 제공하는 계정은 조회하지 않으므로, 그 계정이 소유한 파일도 여기에 나열됩니다.</p>
+<p>소유자나 그룹이 /etc/passwd나 /etc/group에 계정으로 없는 파일과 디렉터리를 로컬 파일 시스템에서 나열합니다. 디렉터리 서비스(LDAP, SSSD, NIS)만 제공하는 계정은 조회하지 않으므로, 그 계정이 소유한 파일도 여기에 나열됩니다. /etc/subuid와 /etc/subgid에서 계정에 할당된 ID의 파일(rootless 컨테이너), DynamicUser=yes 유닛이 root만 들어갈 수 있는 디렉터리나 실행 중에 /run에 두는 파일, 컨테이너 엔진의 저장소는 나열하지 않습니다.</p>
 <p><b>왜 중요한가.</b> 지워진 계정이 남긴 파일은 그 UID나 GID를 다음에 받는 사람의 것이 됩니다.</p>
 <p><b>조치 방법.</b> 나열된 파일마다 소유자와 그룹을 주거나(<code>chown</code>) 파일을 지우세요.</p>
 </div>
@@ -412,7 +412,7 @@ sudo vmsctl scan --profile kisa-2026 --lang ko</code></pre>
 <p class="meta">중요도 <b class="sev-high">높음</b></p>
 <div class="check">
 <h3><code>files.setid-outside-system-dirs</code> 시스템 디렉터리 밖의 SUID·SGID 파일 없음</h3>
-<p>시스템 디렉터리(/usr/bin, /usr/sbin, /usr/lib, /usr/lib64, /usr/libexec, /bin, /sbin, /lib, /lib64) 밖에 있는 set-user-ID, set-group-ID 파일을 나열합니다. 홈 디렉터리, /tmp, /var, /opt, /srv 등이 해당합니다.</p>
+<p>시스템 디렉터리(/usr/bin, /usr/sbin, /usr/lib, /usr/lib64, /usr/libexec, /bin, /sbin, /lib, /lib64) 밖에 있는 set-user-ID, set-group-ID 파일을 나열합니다. 홈 디렉터리, /tmp, /var, /opt, /srv 등이 해당합니다. 컨테이너 엔진의 저장소는 root만 들어갈 수 있으면 확인하지 않습니다. 사용자의 저장소(rootless Podman, Docker)에서는 다른 사용자가 접근할 수 없는 그 사용자의 파일을 제외합니다.</p>
 <p><b>왜 중요한가.</b> 배포판은 set-ID 프로그램을 시스템 디렉터리에 설치하므로, 다른 곳에 있는 것은 대개 남겨진 파일이거나 실행하는 사람에게 소유자의 권한을 주는 백도어입니다.</p>
 <p><b>조치 방법.</b> 소프트웨어가 필요로 하지 않는다면 set-ID 비트를 떼거나(<code>chmod u-s,g-s</code>) 파일을 지우세요.</p>
 </div>
@@ -439,7 +439,7 @@ sudo vmsctl scan --profile kisa-2026 --lang ko</code></pre>
 <p class="meta">중요도 <b class="sev-high">높음</b></p>
 <div class="check">
 <h3><code>files.world-writable</code> 모든 사용자가 쓸 수 있는 파일과 스티키 비트 없는 디렉터리가 없음</h3>
-<p>로컬 파일 시스템에서 모든 사용자가 쓸 수 있는 일반 파일과, 스티키 비트가 없는 쓰기 가능 디렉터리(누구나 다른 사람의 파일을 지우거나 바꿀 수 있습니다)를 나열합니다.</p>
+<p>로컬 파일 시스템에서 모든 사용자가 쓸 수 있는 일반 파일과, 스티키 비트가 없는 쓰기 가능 디렉터리(누구나 다른 사람의 파일을 지우거나 바꿀 수 있습니다)를 나열합니다. 컨테이너 엔진의 저장소는 root만 들어갈 수 있으면 확인하지 않습니다. 사용자의 저장소(rootless Podman, Docker)에서는 다른 사용자가 접근할 수 없는 그 사용자의 파일을 제외합니다.</p>
 <p><b>왜 중요한가.</b> 모든 사용자가 쓸 수 있는 파일은 누구나 바꿀 수 있어서, 권한 있는 프로그램이나 사용자가 그것을 읽거나 실행하면 그 권한을 얻는 통로가 됩니다.</p>
 <p><b>조치 방법.</b> 다른 사용자의 쓰기 권한을 없애거나(<code>chmod o-w</code>), 여럿이 쓰는 디렉터리에는 스티키 비트를 설정하세요(<code>chmod +t</code>).</p>
 </div>
@@ -1019,13 +1019,13 @@ sudo vmsctl scan --profile kisa-2026 --lang ko</code></pre>
 <p class="meta">중요도 <b class="sev-medium">중간</b></p>
 <div class="check">
 <h3><code>files.log-world-writable</code> 로그 파일을 모든 사용자가 수정할 수 없음</h3>
-<p>/var/log 아래에서 모든 사용자가 쓸 수 있는 파일과 디렉터리(스티키 비트가 없는 디렉터리)를 나열합니다. 소유자는 files.review-log-files가 따로 봅니다.</p>
+<p>/var/log 아래에서 모든 사용자가 쓸 수 있는 파일과 디렉터리(스티키 비트가 없는 디렉터리)를 나열합니다. /var/log가 심볼릭 링크이면 링크가 가리키는 디렉터리를 확인합니다. 소유자는 files.review-log-files가 따로 봅니다.</p>
 <p><b>왜 중요한가.</b> 로그를 바꿀 수 있는 사람은 자기가 한 일의 흔적을 지울 수 있습니다.</p>
 <p><b>조치 방법.</b> 다른 사용자의 쓰기 권한을 없애거나(<code>chmod o-w</code>), 여럿이 쓰는 디렉터리에는 스티키 비트를 설정하세요(<code>chmod +t</code>).</p>
 </div>
 <div class="check">
 <h3><code>files.review-log-files</code> 로그 파일 소유자 검토</h3>
-<p>/var/log 아래에서 root가 소유하지 않은 파일과 디렉터리를 나열합니다.</p>
+<p>/var/log 아래에서 root가 소유하지 않은 파일과 디렉터리를 나열합니다. /var/log가 심볼릭 링크이면 링크가 가리키는 디렉터리를 확인합니다.</p>
 <p><b>왜 중요한가.</b> 로그인 계정이 소유한 로그는 그 계정을 쓰는 사람이 고쳐 쓸 수 있습니다. 로그를 쓰는 서비스가 소유하는 것은 정상입니다.</p>
 <p><b>조치 방법.</b> 다른 계정으로 로그를 쓰는 서비스가 없는 로그에는 <code>chown root</code>를 실행하세요.</p>
 <p><b>사람이 판단합니다.</b> 나열된 로그가 사람의 로그인 계정이 아니라 그 로그를 쓰는 서비스(syslog, 데이터베이스, 웹 서버)의 것인지 확인하세요. root가 소유한 로그는 나열하지 않습니다.</p>
