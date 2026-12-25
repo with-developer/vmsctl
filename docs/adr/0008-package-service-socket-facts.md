@@ -335,8 +335,8 @@ networks that add up to all addresses. The templates of BIND 9.21 make the facts
 vmsctl reads, and their order, with those of `named-checkconf -p` for random trees of files, links and patterns, on Debian 12 and 13, Ubuntu 22.04,
 Alpine 3.22 and Rocky Linux 9.
 
-- BIND takes patterns since 9.17.0, so a release since 9.18. No distribution that we looked at has them in an older one (9.16 of RHEL 8 and 9 and of upstream, 9.11 of
-  RHEL 8, CentOS 7 and Amazon Linux 2): there a pattern is a name, and named does not start without a file of that name. The version is that of the package, as for the default
+- BIND takes patterns since 9.17.0, so a release since 9.18. No distribution that we looked at has them in an older one (9.16 of Rocky Linux 8 and 9 and of
+  upstream, 9.11 of Rocky Linux 8 and Amazon Linux 2): there a pattern is a name, and named does not start without a file of that name. The version is that of the package, as for the default
   of `allow-transfer`. When it is not known, an include with a pattern makes the facts partial, also when a file of that name exists.
 - The files are those of glob(3) in the C locale, which named sets itself: a `?` is one byte, and names with a dot in front need one in the pattern. There is no `{a,b}` and no `~`.
   **They are read from the last name to the first**, because BIND opens them all, each on top of the last. A relative pattern is in
