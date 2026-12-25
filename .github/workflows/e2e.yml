@@ -1,6 +1,6 @@
 name: e2e
 
-# vmsctl in containers of every supported distribution, stock and hardened, and
+# vmsctl in containers of every supported distribution, stock, hardened and with its default sshd, and
 # on the archive of its image, compared with e2e/testdata. Runs when what decides a result changes.
 on:
   pull_request:
