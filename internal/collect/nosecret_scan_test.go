@@ -124,7 +124,7 @@ func TestNoPlantedSecretInAScan(t *testing.T) {
 			t.Errorf("%s is %q: the scan did not read what it was to be tested on", ref, st)
 		}
 	}
-	if !strings.Contains(string(doc), "writable by svc, a name of /etc/gshadow") {
+	if !strings.Contains(doc, "writable by svc, a name of /etc/gshadow") {
 		t.Error("/etc/gshadow was not read")
 	}
 	for _, file := range []string{"/srv/homes/agent/.snmp/snmpd.conf", "/usr/local/etc/snmp/snmpd.conf", "/srv/jail/srv/dns/site.conf"} {
