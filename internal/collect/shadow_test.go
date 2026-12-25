@@ -71,6 +71,7 @@ func TestShadowLastChangeInFuture(t *testing.T) {
 // An account that is only in /etc/passwd counts when it has no password; the lines of NIS and those that are no account do not.
 func TestShadowEmptyInPasswd(t *testing.T) {
 	m := hostfs.NewMemFS().
+		AddFile("/etc/nsswitch.conf", "passwd: files\n", 0o644, 0, 0).
 		AddFile("/etc/passwd", "root:x:0:0::/root:/bin/sh\nold::1000:1000::/home/old:/bin/sh\n+::::::\n-bad::::::\nnoise\n#off::1:1::/:/bin/sh\n", 0o644, 0, 0).
 		AddFile("/etc/shadow", "root:*:19000:0:99999:7:::\n", 0o640, 0, 0)
 	entries := shadowOf(t, m, time.Now())

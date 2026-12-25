@@ -30,6 +30,12 @@ func (o overlaid) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, er
 	return f, err
 }
 
+// overlaidFinder is an overlaid collector that also tells who can write a file.
+type overlaidFinder struct {
+	overlaid
+	engine.WriterFinder
+}
+
 // everyField names the fields of the facts, and every key of those that are maps: a map and its keys overlap.
 func everyField(facts any) []string {
 	var fields []string
@@ -77,6 +83,10 @@ func TestSameHostGivesTheSameResult(t *testing.T) {
 			t.Parallel()
 			var collectors []engine.Collector
 			for _, c := range collect.All() {
+				if w, ok := c.(engine.WriterFinder); ok {
+					collectors = append(collectors, overlaidFinder{overlaid{c, tt.overlay}, w})
+					continue
+				}
 				collectors = append(collectors, overlaid{c, tt.overlay})
 			}
 			e, err := engine.New(content, collectors...)

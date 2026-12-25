@@ -1,6 +1,7 @@
 package collect
 
 import (
+	"bytes"
 	"cmp"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/with-developer/vmsctl/internal/hostfs"
 )
@@ -58,12 +60,13 @@ func readGroupTable(fsys hostfs.FS) *groupTable {
 		}
 	}
 	nis := false // a "+" line, which can also have IDs
+	musl := sync.OnceValue(func() bool { return isMusl(fsys) })
 	t.readLines(fsys, "/etc/passwd", func(f []string) bool {
 		switch {
 		case f[0] != "" && f[0][0] == '#':
 			return true
-		case f[0] != "" && (f[0][0] == '+' || f[0][0] == '-'):
-			nis = true
+		case f[0] != "" && (f[0][0] == '+' || f[0][0] == '-') && !musl():
+			nis = nis || f[0][0] == '+'
 			return true
 		}
 		uid, ok1 := idField(f[2])
@@ -88,7 +91,7 @@ func readGroupTable(fsys hostfs.FS) *groupTable {
 	t.readLines(fsys, "/etc/group", func(f []string) bool {
 		special := f[0] != "" && strings.ContainsAny(f[0][:1], "#+-")
 		if special && f[0][0] != '#' {
-			nis = true
+			nis = nis || f[0][0] == '+' && !musl()
 			f[2] = cmp.Or(f[2], "0")
 		}
 		gid, ok := idField(f[2])
@@ -127,7 +130,7 @@ func readGroupTable(fsys hostfs.FS) *groupTable {
 			t.password[gid] = t.password[gid] || g.Password
 		}
 	}
-	t.other, t.onlySSSD = otherAccountSource(fsys, nis)
+	t.other, t.onlySSSD = otherAccountSource(fsys, nis, "passwd", "group", "initgroups")
 	return t
 }
 
@@ -189,7 +192,19 @@ func (t *groupTable) writersOf(fi hostfs.FileInfo, acl *hostfs.ACL) (writers []W
 		}
 		return w, t.unsure(fi.GID, w)
 	}
-	var gids []int64
+	gids := writingGroups(fi, acl)
+	writers = t.list(gids, acl.Users)
+	for _, gid := range gids {
+		unsure = cmp.Or(unsure, t.unsure(gid, writers))
+	}
+	return writers, unsure
+}
+
+// writingGroups are the groups that can write a file.
+func writingGroups(fi hostfs.FileInfo, acl *hostfs.ACL) (gids []int64) {
+	if acl == nil {
+		acl = &hostfs.ACL{OwningGroup: fi.Perm()&0o020 != 0}
+	}
 	if acl.OwningGroup {
 		gids = append(gids, fi.GID)
 	}
@@ -198,11 +213,45 @@ func (t *groupTable) writersOf(fi hostfs.FileInfo, acl *hostfs.ACL) (writers []W
 			gids = append(gids, gid)
 		}
 	}
-	writers = t.list(gids, acl.Users)
-	for _, gid := range gids {
-		unsure = cmp.Or(unsure, t.unsure(gid, writers))
+	return gids
+}
+
+// OtherWriters implements engine.WriterFinder. It is about files of the system: the group root is not taken for private where a
+// directory can put accounts in it, as a group is for the files of a user (see unsure). Any other group counts as a writer, also
+// without members: a service can have it (SupplementaryGroups=), and so can a program with the set-group-ID bit.
+func (homesCollector) OtherWriters(fsys hostfs.FS) func(string, hostfs.FileInfo) ([]string, string) {
+	var mu sync.Mutex
+	var t *groupTable
+	return func(file string, fi hostfs.FileInfo) ([]string, string) {
+		acl, err := hostfs.ReadACL(fsys, file)
+		if err != nil {
+			return nil, err.Error()
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if t == nil {
+			t = readGroupTable(fsys)
+		}
+		writers, unsure := t.writersOf(fi, acl)
+		var others []string
+		for _, w := range writers {
+			if w.UID != fi.UID {
+				others = append(others, w.User)
+			}
+		}
+		for _, gid := range writingGroups(fi, acl) {
+			switch {
+			case gid != 0 && len(others) == 0:
+				others = append(others, fmt.Sprintf("the group with the GID %d", gid))
+			case t.elsewhere(gid):
+				unsure = cmp.Or(unsure, t.unsureElsewhere(gid))
+			}
+		}
+		if len(others) > 0 {
+			return others, ""
+		}
+		return nil, unsure
 	}
-	return writers, unsure
 }
 
 // list has the users that can write and the accounts of the groups, once for each UID, without root and the users that an entry of
@@ -264,8 +313,15 @@ func (t *groupTable) unsure(gid int64, found []Writer) string {
 	case t.private[gid] || t.other == "":
 		return ""
 	}
+	return t.unsureElsewhere(gid)
+}
+
+func (t *groupTable) unsureElsewhere(gid int64) string {
 	return fmt.Sprintf("who is in the group with the GID %d is not known: %s", gid, t.other)
 }
+
+// elsewhere reports whether something else than the files can put accounts in a group. SSSD has none for the group root.
+func (t *groupTable) elsewhere(gid int64) bool { return t.other != "" && (gid != 0 || !t.onlySSSD) }
 
 // localSource reports whether a service of /etc/nsswitch.conf has no accounts besides those of /etc/passwd and /etc/group. Those that
 // systemd makes itself (DynamicUser) are in no group of others.
@@ -281,29 +337,47 @@ func localSource(fsys hostfs.FS, service string) bool {
 	return false
 }
 
-// otherAccountSource names where /etc/nsswitch.conf has accounts or their groups from besides the files, "" for nowhere. nis is
-// whether they may have a "+" line, which compat reads as "and those of NIS". onlySSSD is true when SSSD is all there is.
-func otherAccountSource(fsys hostfs.FS, nis bool) (other string, onlySSSD bool) {
-	name := "/etc/nsswitch.conf"
-	data, err := fsys.ReadFile(name)
+// readNsswitch reads the nsswitch.conf of the host.
+func readNsswitch(fsys hostfs.FS) (name string, data []byte, err error) {
+	name = "/etc/nsswitch.conf"
+	data, err = fsys.ReadFile(name)
 	if hostfs.IsMissing(err) {
 		name = "/usr/etc/nsswitch.conf" // openSUSE
 		data, err = fsys.ReadFile(name)
 	}
-	switch {
-	case hostfs.IsMissing(err):
-		return "", false
-	case err != nil:
+	return name, data, err
+}
+
+// isMusl reports whether the programs of the host use musl, which reads neither nsswitch.conf nor lines for NIS: "+" and "-" are part of a
+// name there. A package has the loader of musl on hosts with glibc (Debian) and that of glibc on Alpine (gcompat), so what /bin/sh
+// asks for decides where the loader of musl is there.
+func isMusl(fsys hostfs.FS) bool {
+	if loaders, _, err := hostfs.Glob(fsys, "/lib/ld-musl-*.so.1"); err != nil || len(loaders) == 0 {
+		return false
+	}
+	shell, err := fsys.ReadFile("/bin/sh")
+	if err != nil || bytes.Contains(shell, []byte("/lib/ld-musl-")) {
+		return true
+	}
+	return !bytes.Contains(shell, []byte("/ld-linux")) && !bytes.Contains(shell, []byte("/ld64.so."))
+}
+
+// otherAccountSource names where /etc/nsswitch.conf has what is in these databases (passwd, group, ...) from besides the files, "" for
+// nowhere. nis is whether they have a "+" line, which compat reads as "and those of NIS", as do old versions of glibc without a line for the database.
+// onlySSSD is true when SSSD is all there is.
+func otherAccountSource(fsys hostfs.FS, nis bool, databases ...string) (other string, onlySSSD bool) {
+	name, data, err := readNsswitch(fsys)
+	if err != nil && !hostfs.IsMissing(err) {
 		return err.Error(), false
 	}
+	named := map[string]bool{}
 	for line := range strings.Lines(string(data)) {
 		line, _, _ = strings.Cut(line, "#")
 		database, services, _ := strings.Cut(line, ":")
-		switch trimASCII(database) {
-		case "passwd", "group", "initgroups":
-		default:
+		if !slices.Contains(databases, trimASCII(database)) {
 			continue
 		}
+		named[trimASCII(database)] = true
 		services = strings.NewReplacer("[", " [", "]", "] ").Replace(services)
 		action := false // inside [NOTFOUND=return]
 		for _, s := range fieldsASCII(services) {
@@ -320,6 +394,11 @@ func otherAccountSource(fsys hostfs.FS, nis bool) (other string, onlySSSD bool) 
 					return other, false
 				}
 			}
+		}
+	}
+	for _, database := range databases {
+		if nis && !named[database] && (database == "passwd" || database == "group") {
+			return "/etc/nsswitch.conf has no line for " + database + ", and old versions of glibc then add the accounts of NIS at a \"+\" line", false
 		}
 	}
 	return other, other != ""

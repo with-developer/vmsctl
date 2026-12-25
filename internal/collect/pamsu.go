@@ -232,7 +232,7 @@ func (r *pamReader) groupAccounts(name string) (in, primary, others int, found b
 	var skipped []string
 	var gid int64
 	var members []string
-	err = eachRecord(r.fsys, "/etc/group", 4, func(f []string, _ string) error {
+	groups, err := eachEntry(r.fsys, "/etc/group", 4, func(f []string, _ string) error {
 		if f[0] != name || found { // the first entry counts
 			return nil
 		}
@@ -243,8 +243,9 @@ func (r *pamReader) groupAccounts(name string) (in, primary, others int, found b
 		gid, found, members = n, true, strings.Split(f[3], ",")
 		return nil
 	}, &skipped)
+	var accounts nisLines
 	if err == nil && found {
-		err = eachRecord(r.fsys, "/etc/passwd", 7, func(f []string, _ string) error {
+		accounts, err = eachEntry(r.fsys, "/etc/passwd", 7, func(f []string, _ string) error {
 			uid, err := strconv.ParseInt(f[2], 10, 64)
 			if err != nil {
 				return errMalformed
@@ -266,6 +267,8 @@ func (r *pamReader) groupAccounts(name string) (in, primary, others int, found b
 		err = nil
 	case err == nil && len(skipped) > 0:
 		err = errors.New(skipped[0])
+	case err == nil && groups.unseen+accounts.unseen != "":
+		err = errors.New(cmp.Or(groups.unseen, accounts.unseen))
 	}
 	return in, primary, others, found, err
 }
