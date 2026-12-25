@@ -1,6 +1,6 @@
 # 0008. Package, service and socket facts
 
-- Status: Accepted; amended below (apk and several package databases, start options, listening services, OpenRC, what init starts itself, removed packages, servers of scripts with another name)
+- Status: Accepted; amended below (apk and several package databases, start options, listening services, OpenRC, what init starts itself, removed packages, servers of scripts with another name, programs of inetd entries)
 - Date: 2026-11-03
 
 ## Context
@@ -435,3 +435,28 @@ and a server that a script only names in a file which a compiled program reads. 
 
 Counted, although nothing starts the server: a script with the name of a server in a list and a program that is not known, also when the one has nothing to do with the
 other (`for p in $PROCS; do $TOOL $p; done`). To tell them apart, each value would need to know where its parts come from.
+
+## Amendment: which program an entry of inetd or xinetd runs (2026-12-25, issue #641)
+
+`rstatd/2-5 dgram rpc/udp wait root /usr/sbin/tcpd rpc.rstatd` passed `services.no-rpc`: the program was the word `rpc.rstatd`, and the service
+`rstatd/2-5`. We ran about 45 forms of an entry, and random mixes of them, with openbsd-inetd, inetutils-inetd, the inetd of BusyBox and xinetd, and the tcpd of Debian 12,
+and compared which program ran with the verdict.
+
+- tcpd runs what `argv[0]` says: a name is looked up in `/usr/sbin`, the directory it was built with (the same one in Debian 12, CentOS 7 and openSUSE Leap), and
+  so is a relative path. This holds for a link to tcpd, or a copy, with any name. Without a name it runs nothing.
+- `argv[0]` is the first argument of an inetd line, and of an xinetd entry with the flag `NAMEINARGS`. A program called tcpd does not work from xinetd without the
+  flag; the server that the entry names counts all the same.
+- The server that a shell, a script, `env`, BusyBox or a link runs counts, by the reader of issue #608. A program that cannot be told (`sh -c '$SERVER'`), or
+  a script that cannot be read, makes `services.started` partial. When nothing is found and `argv[0]` is the name of a server that a check wants off, the program is that
+  one: a wrapper. A program that only has the path of such a server in its arguments is listed beside it.
+- sshd, snmpd, vsftpd, named, smbd and the other SSH servers are found there too, by the reader of issue #651. Their options are not known then, and the checks `ERROR`.
+- The inetd of BusyBox looks for a server without a path in `PATH`. That of inetutils takes quotes off the words, and the others leave them. openbsd-inetd
+  reads an indented line as more of the one before. Which inetd reads the file is not known, so each of these counts, and a line with quotes is read in both ways.
+- Of several lines for `server`, `server_args`, `flags` or `disable` in an xinetd entry the first counts, and `+=` and `-=` do nothing. The names of the settings have no case.
+- `services.started[].service` has the name without the address to listen on (`127.0.0.1:telnet`) and the versions of an RPC service.
+  `name`, which tells the findings of a check apart, is still the word in the file.
+- The work on all entries together is bounded; the programs of those that are left are not known.
+
+Not seen: a service that only a port number or an RPC program number tells (`23 stream tcp ...` with a program of another name), a program that `twist` or `spawn` in
+`/etc/hosts.allow` starts, and the configuration of rlinetd. The checks that ask for a review of FTP and of Kerberos servers (`in.ftpd`, `proftpd`, `ktelnetd`) do not see
+one behind a shell or a script, as for a unit.

@@ -425,6 +425,12 @@ func TestSSHDServersSeen(t *testing.T) {
 	}{
 		"inetd":              {inetd("ssh stream tcp nowait root /usr/sbin/sshd sshd -i -oUsePAM=no"), "no at /etc/inetd.conf:1", ""},
 		"inetd, tcpd":        {inetd("ssh stream tcp nowait root /usr/sbin/tcpd /usr/sbin/sshd -i -oUsePAM=no"), "no at /etc/inetd.conf:1", ""},
+		"inetd, tcpd, name":  {inetd("ssh stream tcp nowait root /usr/sbin/tcpd sshd -i -oUsePAM=no"), "no at /etc/inetd.conf:1", ""},
+		"inetd, quotes":      {inetd(`ssh stream tcp nowait root /usr/sbin/sshd sshd -i -o "UsePAM no"`), "no at /etc/inetd.conf:1", "ssh starts sshd with an -o option that sshd does not take at /etc/inetd.conf:1"},
+		"inetd, a quote":     {inetd("ssh stream tcp nowait root /usr/sbin/sshd sshd -i -h /etc/it's -oUsePAM=no"), "unknown", "the SSH server of ssh (inetd) and of ssh (inetd) has usepam (yes at /etc/ssh/sshd_config:87, no at /etc/inetd.conf:1)"},
+		"inetd, a name":      {inetd("ssh stream tcp nowait root /opt/wrapper sshd -i -oUsePAM=no"), "unknown", "inetd ssh (/etc/inetd.conf:1) starts sshd through another program, so its options are not known"},
+		"inetd, sh":          {inetd("ssh stream tcp nowait root /bin/sh sh -c 'exec /usr/sbin/sshd -i -oUsePAM=no'"), "unknown", "inetd ssh (/etc/inetd.conf:1) starts sshd through another program, so its options are not known"},
+		"inetd, a server":    {inetd("ssh stream tcp nowait root /usr/sbin/sshd in.telnetd -i -oUsePAM=no -oForceCommand=/usr/sbin/in.telnetd"), "no at /etc/inetd.conf:1", ""},
 		"xinetd":             {xinetd(" server = /usr/sbin/sshd\n server_args = -i -oUsePAM=no"), "no at /etc/xinetd.conf:1", ""},
 		"xinetd, NAMEINARGS": {xinetd(" flags = REUSE NAMEINARGS\n server = /usr/sbin/sshd\n server_args = sshd -oUsePAM=no"), "no at /etc/xinetd.conf:1", ""},
 		"xinetd, unknown":    {xinetd(" server = /usr/sbin/sshd\n server_args = -Z"), "unknown", "ssh starts sshd with an option that vmsctl does not know"},
