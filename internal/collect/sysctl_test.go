@@ -880,24 +880,33 @@ func TestSysctlOfUfw(t *testing.T) {
 		source  string
 		status  engine.Status // of sysctl.log-martians
 	}{
-		"only ufw sets it":                    {"", nil, all, "0", ufwFile + ":29", engine.StatusFail},
-		"and the kernel has the same":         {"", nil, broadcasts, "1", ufwFile + ":23", engine.StatusFail},
-		"both, not the same":                  {cis, nil, all, "?", ufwFile + ":29", engine.StatusError},
-		"both, the same":                      {cis, []func(*hostfs.MemFS){martians}, all, "1", "/etc/sysctl.d/99-cis.conf:1", engine.StatusPass},
-		"ufw has it right, sysctl.d does not": {strings.ReplaceAll(cis, "1", "0"), []func(*hostfs.MemFS){martians}, all, "?", ufwFile + ":29", engine.StatusError},
-		"ufw has it right, sysctl.d nothing":  {"", []func(*hostfs.MemFS){martians}, all, "1", ufwFile + ":29", engine.StatusPass},
-		"a wildcard of ufw":                   {cis, []func(*hostfs.MemFS){file(ufwFile, "net/ipv4/conf/*/log_martians=0\n")}, all, "?", ufwFile + ":1", engine.StatusError},
-		"only a wildcard of ufw":              {"", []func(*hostfs.MemFS){file(ufwFile, "net/ipv4/conf/*/log_martians=1\n")}, all, "?", ufwFile + ":1", engine.StatusError},
-		"an empty file":                       {cis, []func(*hostfs.MemFS){file(ufwFile, "")}, all, "1", "/etc/sysctl.d/99-cis.conf:1", engine.StatusPass},
-		"no file":                             {cis, []func(*hostfs.MemFS){replace("/etc/default/ufw", "ufw/sysctl.conf", "ufw/gone.conf")}, all, "1", "/etc/sysctl.d/99-cis.conf:1", engine.StatusPass},
-		"no IPT_SYSCTL":                       {cis, []func(*hostfs.MemFS){replace("/etc/default/ufw", "IPT_SYSCTL=/etc/ufw/sysctl.conf", "IPT_SYSCTL=")}, all, "1", "/etc/sysctl.d/99-cis.conf:1", engine.StatusPass},
-		"ufw.conf has the last word":          {cis, []func(*hostfs.MemFS){replace("/etc/ufw/ufw.conf", "LOGLEVEL=low", "IPT_SYSCTL='/etc/sysctl.conf'")}, all, "1", "/etc/sysctl.d/99-cis.conf:1", engine.StatusPass},
-		"IPT_SYSCTL is /etc/sysctl.conf":      {"", []func(*hostfs.MemFS){replace("/etc/default/ufw", "/etc/ufw/sysctl.conf", "/etc/sysctl.conf"), file("/etc/sysctl.conf", cis)}, all, "1", "/etc/sysctl.conf:1", engine.StatusPass},
-		"a name that the shell works out":     {cis, []func(*hostfs.MemFS){replace("/etc/default/ufw", "/etc/ufw/sysctl.conf", "$DIR/sysctl.conf")}, all, "!", "/etc/default/ufw:35", engine.StatusError},
-		"a file that cannot be read":          {cis, []func(*hostfs.MemFS){func(m *hostfs.MemFS) { m.SetError(ufwFile, fs.ErrPermission) }}, all, "!", ufwFile, engine.StatusError},
-		"a file with secrets":                 {cis, []func(*hostfs.MemFS){replace("/etc/default/ufw", "/etc/ufw/sysctl.conf", "/etc/shadow"), file("/etc/shadow", "root:$6$planted::")}, all, "!", "/etc/shadow", engine.StatusError},
-		"ufw is off":                          {cis, []func(*hostfs.MemFS){replace("/etc/ufw/ufw.conf", "ENABLED=yes", "ENABLED=no")}, all, "1", "/etc/sysctl.d/99-cis.conf:1", engine.StatusPass},
-		"ufw does not start at boot":          {cis, []func(*hostfs.MemFS){func(m *hostfs.MemFS) { m.AddSymlink("/etc/systemd/system/ufw.service", "/dev/null") }}, all, "1", "/etc/sysctl.d/99-cis.conf:1", engine.StatusPass},
+		"only ufw sets it":                       {"", nil, all, "0", ufwFile + ":29", engine.StatusFail},
+		"and the kernel has the same":            {"", nil, broadcasts, "1", ufwFile + ":23", engine.StatusFail},
+		"both, not the same":                     {cis, nil, all, "?", ufwFile + ":29", engine.StatusError},
+		"both, the same":                         {cis, []func(*hostfs.MemFS){martians}, all, "1", "/etc/sysctl.d/99-cis.conf:1", engine.StatusPass},
+		"ufw has it right, sysctl.d does not":    {strings.ReplaceAll(cis, "1", "0"), []func(*hostfs.MemFS){martians}, all, "?", ufwFile + ":29", engine.StatusError},
+		"ufw has it right, sysctl.d nothing":     {"", []func(*hostfs.MemFS){martians}, all, "1", ufwFile + ":29", engine.StatusPass},
+		"a wildcard of ufw":                      {cis, []func(*hostfs.MemFS){file(ufwFile, "net/ipv4/conf/*/log_martians=0\n")}, all, "?", ufwFile + ":1", engine.StatusError},
+		"only a wildcard of ufw":                 {"", []func(*hostfs.MemFS){file(ufwFile, "net/ipv4/conf/*/log_martians=1\n")}, all, "?", ufwFile + ":1", engine.StatusError},
+		"an empty file":                          {cis, []func(*hostfs.MemFS){file(ufwFile, "")}, all, "1", "/etc/sysctl.d/99-cis.conf:1", engine.StatusPass},
+		"no file":                                {cis, []func(*hostfs.MemFS){replace("/etc/default/ufw", "ufw/sysctl.conf", "ufw/gone.conf")}, all, "1", "/etc/sysctl.d/99-cis.conf:1", engine.StatusPass},
+		"no IPT_SYSCTL":                          {cis, []func(*hostfs.MemFS){replace("/etc/default/ufw", "IPT_SYSCTL=/etc/ufw/sysctl.conf", "IPT_SYSCTL=")}, all, "1", "/etc/sysctl.d/99-cis.conf:1", engine.StatusPass},
+		"ufw.conf has the last word":             {cis, []func(*hostfs.MemFS){replace("/etc/ufw/ufw.conf", "LOGLEVEL=low", "IPT_SYSCTL='/etc/sysctl.conf'")}, all, "1", "/etc/sysctl.d/99-cis.conf:1", engine.StatusPass},
+		"IPT_SYSCTL is /etc/sysctl.conf":         {"", []func(*hostfs.MemFS){replace("/etc/default/ufw", "/etc/ufw/sysctl.conf", "/etc/sysctl.conf"), file("/etc/sysctl.conf", cis)}, all, "1", "/etc/sysctl.conf:1", engine.StatusPass},
+		"a name that the shell works out":        {cis, []func(*hostfs.MemFS){replace("/etc/default/ufw", "/etc/ufw/sysctl.conf", "$DIR/sysctl.conf")}, all, "!", "/etc/default/ufw:35", engine.StatusError},
+		"a file that cannot be read":             {cis, []func(*hostfs.MemFS){func(m *hostfs.MemFS) { m.SetError(ufwFile, fs.ErrPermission) }}, all, "!", ufwFile, engine.StatusError},
+		"a file with secrets":                    {cis, []func(*hostfs.MemFS){replace("/etc/default/ufw", "/etc/ufw/sysctl.conf", "/etc/shadow"), file("/etc/shadow", "root:$6$planted::")}, all, "!", "/etc/shadow", engine.StatusError},
+		"beside another assignment, computed":    {cis, []func(*hostfs.MemFS){replace("/etc/default/ufw", "IPT_SYSCTL=/etc/ufw", "D=/etc/ufw; IPT_SYSCTL=$D")}, all, "!", "/etc/default/ufw:35", engine.StatusError},
+		"beside another assignment":              {cis, []func(*hostfs.MemFS){replace("/etc/default/ufw", "IPT_SYSCTL=/etc/ufw", "D=/etc/ufw; IPT_SYSCTL=/etc/ufw")}, all, "?", ufwFile + ":29", engine.StatusError},
+		"in an if":                               {cis, []func(*hostfs.MemFS){replace("/etc/default/ufw", "IPT_SYSCTL=/etc/ufw/sysctl.conf", "if true; then IPT_SYSCTL=/etc/ufw/sysctl.conf; fi")}, all, "!", "/etc/default/ufw:35", engine.StatusError},
+		"in another file":                        {cis, []func(*hostfs.MemFS){replace("/etc/default/ufw", "IPT_SYSCTL=/etc/ufw/sysctl.conf", ". /etc/default/ufw.local")}, all, "!", "/etc/default/ufw:35", engine.StatusError},
+		"a condition may keep ufw from starting": {"", []func(*hostfs.MemFS){martians, file("/etc/systemd/system/ufw.service.d/a.conf", "[Unit]\nConditionPathExists=/gone\n")}, all, "!", "ufw.service.d/a.conf:2", engine.StatusError},
+		"an assertion of all services":           {"", []func(*hostfs.MemFS){martians, file("/etc/systemd/system/service.d/a.conf", "[Unit]\nAssertPathExists=/gone\n")}, all, "!", "service.d/a.conf:2", engine.StatusError},
+		"an ExecCondition":                       {"", []func(*hostfs.MemFS){martians, file("/etc/systemd/system/ufw.service.d/a.conf", "[Service]\nExecCondition=/bin/false\n")}, all, "!", "ufw.service.d/a.conf:2", engine.StatusError},
+		"another program":                        {"", []func(*hostfs.MemFS){martians, file("/etc/systemd/system/ufw.service.d/a.conf", "[Service]\nExecStart=\nExecStart=/bin/true\n")}, all, "!", "ufw.service", engine.StatusError},
+		"a drop-in without a condition":          {"", []func(*hostfs.MemFS){martians, file("/etc/systemd/system/ufw.service.d/a.conf", "[Unit]\nAfter=x.service\nConditionPathExists=\n")}, all, "1", ufwFile + ":29", engine.StatusPass},
+		"ufw is off":                             {cis, []func(*hostfs.MemFS){replace("/etc/ufw/ufw.conf", "ENABLED=yes", "ENABLED=no")}, all, "1", "/etc/sysctl.d/99-cis.conf:1", engine.StatusPass},
+		"ufw does not start at boot":             {cis, []func(*hostfs.MemFS){func(m *hostfs.MemFS) { m.AddSymlink("/etc/systemd/system/ufw.service", "/dev/null") }}, all, "1", "/etc/sysctl.d/99-cis.conf:1", engine.StatusPass},
 	} {
 		m := fixtureFS(t, "sysctl-ubuntu-24.04").AddFile("/etc/os-release", "ID=ubuntu\nVERSION_ID=24.04\n", 0o644, 0, 0).
 			AddFile("/usr/lib/systemd/systemd", "", 0o755, 0, 0).AddSymlink("/usr/sbin/init", "../lib/systemd/systemd").
@@ -996,6 +1005,42 @@ func TestSysctlOfUfwStartedByAScript(t *testing.T) {
 	f, err := sysctlCollector{}.Collect(t.Context(), hostfs.NewTestHost(m, nil, true))
 	if err != nil || slices.Contains(f.Partial, "saved") || !slices.Contains(f.Partial, "saved_not_applied") {
 		t.Errorf("ufw's file cannot be read: partial %v (%v)", f.Partial, err)
+	}
+}
+
+// Turning forwarding off sets all.accept_redirects to 1. In a boot, systemd-sysctl writes the last value of each key, and so turns it off only where
+// the two names differ; procps's sysctl --system writes every line.
+func TestSysctlForwardingResetsRedirects(t *testing.T) {
+	const (
+		on, off, otherOff = "net.ipv4.ip_forward = 1\n", "net.ipv4.ip_forward = 0\n", "net.ipv4.conf.all.forwarding = 0\n"
+		redirects         = "net.ipv4.conf.all.accept_redirects = 0\nnet.ipv4.conf.default.accept_redirects = 0\n" +
+			"net.ipv4.conf.all.send_redirects = 0\nnet.ipv4.conf.default.send_redirects = 0\n"
+	)
+	for name, tt := range map[string]struct {
+		text string
+		want engine.Status // of sysctl.icmp-redirects
+	}{
+		"no forwarding":                       {redirects, engine.StatusPass},
+		"a router":                            {on + redirects, engine.StatusPass},
+		"a router, forwarding last":           {redirects + on, engine.StatusPass},
+		"turned on twice":                     {on + redirects + on, engine.StatusPass},
+		"off, as it was":                      {off + redirects + off, engine.StatusPass},
+		"turned on in the end":                {on + off + redirects + on, engine.StatusPass},
+		"turned off, and then the redirects":  {on + off + redirects, engine.StatusPass},
+		"turned off after the redirects":      {on + redirects + off, engine.StatusError},
+		"between two lines of the same value": {redirects + on + off + redirects, engine.StatusError},
+		"by the other name":                   {on + redirects + otherOff, engine.StatusError},
+		"by a wildcard":                       {on + redirects + "net.ipv4.conf.*.forwarding = 0\n", engine.StatusError},
+		"another value after it":              {on + redirects + off + strings.ReplaceAll(redirects, "0", "1"), engine.StatusFail},
+	} {
+		m := hostfs.NewMemFS().AddFile("/etc/os-release", "ID=ubuntu\nVERSION_ID=24.04\n", 0o644, 0, 0).AddFile("/etc/sysctl.d/99-a.conf", tt.text, 0o644, 0, 0)
+		if got := scanSysctl(t, m)["sysctl.icmp-redirects"]; got.Status != tt.want {
+			t.Errorf("%s: %s (%s), want %s", name, got.Status, got.Reason, tt.want)
+		}
+		live, _, _ := sysctlOf(t, m, true)
+		if got := slices.Contains(live.SavedNotApplied, allRedirects); got != (tt.want == engine.StatusError) {
+			t.Errorf("%s: saved, and not applied %v", name, live.SavedNotApplied)
+		}
 	}
 }
 

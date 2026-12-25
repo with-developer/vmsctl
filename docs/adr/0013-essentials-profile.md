@@ -245,6 +245,8 @@ Debian 12 that file sets `log_martians` to 0, so a server with ufw and a `log_ma
 - `net.ipv4.ip_forward` and `net.ipv4.conf.all.forwarding` are one parameter here too, and where ufw and sysctl.d disagree on it, `accept_redirects` of `all` is not determined either: the kernel
   sets it to 1 when forwarding is turned off.
 - ufw counts as starting at boot by its unit, or by an enabled init script where there is no unit, as for the other services.
+- What ufw sets is not known, and so the parameters are not, where `ufw.service` or a drop-in has a condition, an assertion or an `ExecCondition=`, or runs something else than `ufw-init`; and where
+  `/etc/default/ufw` or `ufw.conf` has more than assignments (a command, an `if`, another file), which are shell code. No package of the supported distributions has any of these (issue #733).
 
 **Defaults.** A parameter that no file sets was `ERROR` always. Eleven of `net.ipv4` now have the kernel's default, as a setting that is not explicit: `accept_source_route`, `log_martians`,
 `rp_filter` and `send_redirects` of `all` and `default`, `accept_redirects` of `default`, `icmp_echo_ignore_broadcasts` and `icmp_ignore_bogus_error_responses`. The condition for the list is that the
@@ -255,3 +257,8 @@ sources or patches of Enterprise Linux 7 to 10, Ubuntu, Debian and Amazon Linux.
   (apport sets it), `accept_redirects` of `all` (forwarding turns it off), forwarding itself, `kptr_restrict`, Yama's and the IPv6 ones.
 - Not seen, for these as for what the files set: `sysctl.*=` on the kernel's command line, a kernel that the administrator built, and programs that write to `/proc/sys` on their own
   (tuned, a script of NetworkManager, rc.local). A scan of the running host sees the result of them all.
+
+**Forwarding turned off** (2026-12-26, issue #733). The kernel sets `accept_redirects` of `all`, and no other parameter that the checks read, when forwarding changes: to 0 when it is turned on, to 1 when it is
+turned off. So where the files turn forwarding on, set `accept_redirects` to 0 and turn forwarding off, by either of its names, `accept_redirects` of `all` is not determined (collector version 10). The
+tools differ: systemd-sysctl writes the last value of each key only, and turns nothing off when both lines have the same name; procps's writes every line. A router that turns forwarding on, and a host that only
+sets it to 0, keep their verdicts.
