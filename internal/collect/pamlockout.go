@@ -103,6 +103,9 @@ func (r *pamReader) lockout(key, service string, rules []PAMRule) LockoutPolicy 
 	default:
 		p.Why = denied
 	}
+	if i := slices.IndexFunc(rules, func(rule PAMRule) bool { return rule.Type == "auth" && rule.endsInCR() }); i >= 0 && p.Why != "" {
+		p.Why += "; the line at " + rules[i].Source + " ends in a carriage return (CRLF line ends), which is a part of its last word to libpam"
+	}
 	if len(found) == 0 {
 		found = append(found, read(PAMRule{Module: p.Module}).settings)
 	}
@@ -186,11 +189,15 @@ func (r *pamReader) lockoutCase(rules []PAMRule, module, service string, lines m
 	lets, _ = sim(true, false, -1)
 
 	var counts, checks []lockoutLine
+	cleared := "" // an authsucc line that a wrong password reaches
 	for i, rule := range rules {
 		if !isLock(rule) {
 			continue
 		}
 		mode := faillockMode(rule)
+		if wrongRan[i] && module == "pam_faillock.so" && mode == "authsucc" {
+			cleared = cmp.Or(cleared, rule.Source)
+		}
 		if wrongRan[i] && (module == "pam_tally2.so" || mode == "authfail") {
 			counts = append(counts, lines[i])
 		}
@@ -207,6 +214,8 @@ func (r *pamReader) lockoutCase(rules []PAMRule, module, service string, lines m
 	switch {
 	case len(counts) == 0:
 		return "no " + module + " line counts a failed login (pam_faillock needs authfail, reached when the password check fails)", settings, lets
+	case cleared != "":
+		return "a wrong password reaches the authsucc line at " + cleared + ", which clears the count of failures (the authfail line must end the stack, as [default=die] does)", settings, lets
 	case len(checks) == 0:
 		return "a locked account still logs in with the right password (pam_faillock needs preauth or authsucc, reached and able to fail the stack)", settings, lets
 	case !lets:
@@ -255,6 +264,11 @@ func lockingOptions(check, count lockoutLine, service string) (map[string]facts.
 		s[key] = set
 	}
 	at := func(l lockoutLine, key string) string { return " (" + key + " at " + l.settings[key].Source + ")" }
+	for _, l := range []lockoutLine{check, count} {
+		if l.broken != "" {
+			return s, l.broken
+		}
+	}
 	if check.rule.Module == "pam_tally2.so" {
 		for _, l := range []lockoutLine{check, count} {
 			if _, set := l.settings["magic_root"]; set && service != "su" && service != "su-l" {
@@ -262,11 +276,6 @@ func lockingOptions(check, count lockoutLine, service string) (map[string]facts.
 			}
 		}
 		return s, ""
-	}
-	for _, l := range []lockoutLine{check, count} {
-		if l.broken != "" {
-			return s, l.broken
-		}
 	}
 	_, denyRoot := s["even_deny_root"]
 	switch {
@@ -353,7 +362,18 @@ func (r *pamReader) lockoutLines(module string) func(PAMRule) lockoutLine {
 	if module == "pam_tally2.so" {
 		return func(rule PAMRule) lockoutLine {
 			l := lockoutLine{rule: rule, settings: map[string]facts.Setting{}}
-			addArgs(l.settings, rule, false)
+			addArgs(l.settings, rule, tally2Args)
+			if deny, ok := l.settings["deny"]; ok {
+				deny.Value = strconv.Itoa(l.number("deny") & 0xffff) // it is stored in 16 bits
+				l.settings["deny"] = deny
+			}
+			for _, a := range rule.Args {
+				if name, value, ok := strings.Cut(a, "="); ok && slices.Contains(tally2Args.numbers, name) {
+					if _, ok := scanUnsigned(value); !ok {
+						l.broken = name + "= of " + rule.Module + " at " + rule.Source + " is not a number, so the module fails"
+					}
+				}
+			}
 			addDefaults(l.settings, tally2Defaults, "default (pam_tally2(8): no lockout)")
 			return l
 		}

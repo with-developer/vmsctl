@@ -52,7 +52,7 @@ vmsctl essentials — a short hardening baseline for Linux servers
 
 Accounts lock after repeated login failures (로그인에 여러 번 실패하면 계정이 잠김) — severity high, evaluates an expression.
 
-Checks that the login and (when an SSH server is present) sshd PAM stacks lock an account after at most `max_failures` failed attempts, with pam_faillock or pam_tally2. pam_faillock only locks with an authfail line plus a preauth or authsucc line, and sshd only uses PAM with UsePAM yes, in sshd_config or as an option the server is started with; the stack is that of the PAM service it uses (PAMServiceName). The lock must hold for every account of the host but root that has a password: a pam_succeed_if or similar line that skips it for some users, admin_group without even_deny_root, and options that differ between the lines so that they never lock take it away, as magic_root of pam_tally2 does. Failures must count together for at least `min_seconds` (fail_interval), and a lock must last as long (unlock_time, 0 for one that an administrator ends): with less, guessing goes on almost without a pause. Accounts that are not in /etc/passwd are left to their directory (local_users_only).
+Checks that the login and (when an SSH server is present) sshd PAM stacks lock an account after at most `max_failures` failed attempts, with pam_faillock or pam_tally2. pam_faillock only locks with an authfail line plus a preauth or authsucc line, and sshd only uses PAM with UsePAM yes, in sshd_config or as an option the server is started with; the stack is that of the PAM service it uses (PAMServiceName). The lock must hold for every account of the host but root that has a password: a pam_succeed_if or similar line that skips it for some users, admin_group without even_deny_root, and options that differ between the lines so that they never lock take it away, as magic_root of pam_tally2 does. Failures must count together for at least `min_seconds` (fail_interval), and a lock must last as long (unlock_time, 0 for one that an administrator ends): with less, guessing goes on almost without a pause. Accounts that are not in /etc/passwd are left to their directory (local_users_only). An option counts only when the module takes it as it is written: `deny = 5` on a line of pam_tally2 is none, nor is the last word of a line with a CRLF line end. The authfail line must end the stack ([default=die]) before an authsucc line, which clears the count.
 
 **Why.** Without a lockout, an attacker can try passwords against an account indefinitely.
 
@@ -209,7 +209,7 @@ Lists accounts that share a UID with another account.
 
 PATH does not search the current directory first (PATH에서 현재 디렉터리를 먼저 찾지 않음) — severity high, lists what violates it.
 
-Follows PATH through the system-wide and root's startup files, as a login shell and the shells started in it run them, and through ENV_PATH and ENV_SUPATH of login.defs. Lists what puts the current directory (".", an empty entry, also from a variable that is not set, or a relative one such as "./bin" or "bin") anywhere but last in the PATH that results. The result is an error when that PATH cannot be told: a line has the current directory first as it is written, but may have no effect, or code runs that is not followed, as SDKMAN, RVM, bash-it, oh-my-bash, virtualenvwrapper, oraenv and scl_source do. So do a loop over an array that adds to PATH, and a file that vmsctl does not read, such as the ~/.ssh/agent.env or ~/.keychain that ssh-agent and keychain leave. What `eval` or `export` takes from the content of a file is not seen, nor a new value that they give a variable which a file has set.
+Follows PATH through the system-wide and root's startup files, as a login shell and the shells started in it run them, and through ENV_PATH and ENV_SUPATH of login.defs. Lists what puts the current directory (".", an empty entry, also from a variable that is not set, or a relative one such as "./bin" or "bin") anywhere but last in the PATH that results. The result is an error when that PATH cannot be told: a line has the current directory first as it is written, but may have no effect, a file has a syntax error, from which on the shell runs nothing of it, or code runs that is not followed, as SDKMAN, RVM, bash-it, oh-my-bash, virtualenvwrapper, oraenv and scl_source do. So do a loop over an array that adds to PATH, and a file that vmsctl does not read, such as the ~/.ssh/agent.env or ~/.keychain that ssh-agent and keychain leave. What `eval` or `export` takes from the content of a file is not seen, nor a new value that they give a variable which a file has set.
 
 **Why.** With the current directory early in PATH, a program named like a system command in the directory you are in runs instead of it, as you. A "." added at the end is no longer last once a later file adds a directory after it.
 
@@ -912,7 +912,7 @@ KISA CII technical vulnerability assessment guide, 2026 edition — Unix servers
 
 Accounts lock after repeated login failures (로그인에 여러 번 실패하면 계정이 잠김) — severity high, evaluates an expression.
 
-Checks that the login and (when an SSH server is present) sshd PAM stacks lock an account after at most `max_failures` failed attempts, with pam_faillock or pam_tally2. pam_faillock only locks with an authfail line plus a preauth or authsucc line, and sshd only uses PAM with UsePAM yes, in sshd_config or as an option the server is started with; the stack is that of the PAM service it uses (PAMServiceName). The lock must hold for every account of the host but root that has a password: a pam_succeed_if or similar line that skips it for some users, admin_group without even_deny_root, and options that differ between the lines so that they never lock take it away, as magic_root of pam_tally2 does. Failures must count together for at least `min_seconds` (fail_interval), and a lock must last as long (unlock_time, 0 for one that an administrator ends): with less, guessing goes on almost without a pause. Accounts that are not in /etc/passwd are left to their directory (local_users_only).
+Checks that the login and (when an SSH server is present) sshd PAM stacks lock an account after at most `max_failures` failed attempts, with pam_faillock or pam_tally2. pam_faillock only locks with an authfail line plus a preauth or authsucc line, and sshd only uses PAM with UsePAM yes, in sshd_config or as an option the server is started with; the stack is that of the PAM service it uses (PAMServiceName). The lock must hold for every account of the host but root that has a password: a pam_succeed_if or similar line that skips it for some users, admin_group without even_deny_root, and options that differ between the lines so that they never lock take it away, as magic_root of pam_tally2 does. Failures must count together for at least `min_seconds` (fail_interval), and a lock must last as long (unlock_time, 0 for one that an administrator ends): with less, guessing goes on almost without a pause. Accounts that are not in /etc/passwd are left to their directory (local_users_only). An option counts only when the module takes it as it is written: `deny = 5` on a line of pam_tally2 is none, nor is the last word of a line with a CRLF line end. The authfail line must end the stack ([default=die]) before an authsucc line, which clears the count.
 
 **Why.** Without a lockout, an attacker can try passwords against an account indefinitely.
 
@@ -967,7 +967,7 @@ Lists accounts whose /etc/shadow hash uses DES, MD5 or an unrecognized scheme. T
 
 Recent passwords cannot be reused (최근 비밀번호를 다시 쓸 수 없음) — severity medium, evaluates an expression.
 
-Checks that the passwd service rejects any of the last `remember` passwords, also when root sets the password: pam_pwhistory with enforce_for_root, whose rejection keeps pam_unix from storing the password. pam_unix's remember option does not count, since pam_unix skips the check when root changes a password.
+Checks that the passwd service rejects any of the last `remember` passwords, also when root sets the password: pam_pwhistory with enforce_for_root, whose rejection keeps pam_unix from storing the password. pam_unix's remember option does not count, since pam_unix skips the check when root changes a password. On the line of the module the option is the word enforce_for_root alone, not `enforce_for_root=1`; at the end of a line with a CRLF line end, there or in pwhistory.conf, it is not known to the module.
 
 **Why.** Reusing old passwords brings back credentials that may already be known.
 
@@ -1037,7 +1037,7 @@ Checks that the passwd service's PAM stack enforces password quality (pam_pwqual
 
 Password quality also applies to root (비밀번호 품질 검사가 root에도 적용됨) — severity medium, evaluates an expression.
 
-Checks that the password-quality module, not in warning-only mode, has enforce_for_root, so root cannot set a weak password after the warning.
+Checks that the password-quality module, not in warning-only mode, has enforce_for_root, so root cannot set a weak password after the warning. At the end of a PAM line with a CRLF line end most versions of the module do not know the option; pwquality.conf can have such line ends.
 
 **Why.** Without enforce_for_root, quality rules only warn when root changes a password.
 
@@ -1077,17 +1077,17 @@ Lists every account with a login shell, for a reviewer to confirm each is still 
 
 Idle shells time out (유휴 셸이 자동으로 끝남) — severity low, compares one setting.
 
-Checks that the system-wide startup files (/etc/environment, /etc/profile and the files it reads, such as /etc/profile.d) leave TMOUT set to a positive number of seconds, so that it applies to every user's login shell: a value set only in root's own files does not count, assignments inside if or case blocks do not count, one that a child of the shell runs (`TMOUT=600 &`, `(TMOUT=600)`, `TMOUT=600 | cat`) sets nothing, and a later unset removes it, also in a function that is called or a file that is read again. When the value depends on code that vmsctl does not evaluate, the check is an ERROR: a `return` before the assignment that only some users take, an `exec` of another program, a command that changes TMOUT another way (`printf -v`, `read`, `eval`), or a file whose name vmsctl cannot tell. A `return` for shells that are not interactive (`[ -z "$PS1" ] && return`) is not such a case.
+Checks that the system-wide startup files (/etc/environment, /etc/profile and the files it reads, such as /etc/profile.d) leave TMOUT set to a positive number of seconds, so that it applies to every user's login shell: a value set only in root's own files does not count, assignments inside if or case blocks do not count, one that a child of the shell runs (`TMOUT=600 &`, `(TMOUT=600)`, `TMOUT=600 | cat`) sets nothing, and a later unset removes it, also in a function that is called or a file that is read again. A file that not every user can read, because of its mode or that of a directory above it, sets nothing for the others. When the value depends on code that vmsctl does not evaluate, the check is an ERROR: a `return` before the assignment that only some users take, an `exec` of another program, a command that changes TMOUT another way (`printf -v`, `read`, `eval`), a file whose name vmsctl cannot tell, or a syntax error in a file, from which on the shell runs nothing of it (also an `if` or a loop in a file with Windows line endings). What the output of a command sets or runs is not seen: `export $(cat file)`, `eval "$(cat file)"`, `. <(cat file)`. A `return` for shells that are not interactive (`[ -z "$PS1" ] && return`) is not such a case.
 
 **Why.** An unattended logged-in terminal can be used by anyone who reaches it.
 
-**Fix.** Add `TMOUT=600` and `readonly TMOUT` and `export TMOUT` to a file in /etc/profile.d.
+**Fix.** Add `TMOUT=600` and `readonly TMOUT` and `export TMOUT` to a file in /etc/profile.d that every user can read (mode 0644).
 
 #### `accounts.session-timeout-value`
 
 The idle timeout is short enough (유휴 시간 제한이 충분히 짧음) — severity low, lists what violates it.
 
-Lists TMOUT assignments that are empty, zero or longer than `max_seconds`, and unset TMOUT commands, including those inside if or case blocks, which can apply to some sessions, but not those that a child of the shell runs (`(TMOUT=0)`). A number above 2147483647, with which bash never ends a session, is listed as not a number. When none is found but a command changes TMOUT in a way that vmsctl does not read (`printf -v`, `read`, `+=`, `eval`), the check is an ERROR.
+Lists TMOUT assignments that are empty, zero or longer than `max_seconds`, and unset TMOUT commands, including those inside if or case blocks, which can apply to some sessions, but not those that a child of the shell runs (`(TMOUT=0)`). A number above 2147483647, with which bash never ends a session, is listed as not a number. When none is found but a command changes TMOUT in a way that vmsctl does not read (`printf -v`, `read`, `+=`, `eval`), the check is an ERROR. What the output of a command sets or runs is not seen: `export $(cat file)`, `eval "$(cat file)"`, `. <(cat file)`.
 
 **Why.** A long or disabled timeout leaves idle sessions open.
 
@@ -1155,7 +1155,7 @@ Lists accounts that share a UID with another account.
 
 PATH does not search the current directory first (PATH에서 현재 디렉터리를 먼저 찾지 않음) — severity high, lists what violates it.
 
-Follows PATH through the system-wide and root's startup files, as a login shell and the shells started in it run them, and through ENV_PATH and ENV_SUPATH of login.defs. Lists what puts the current directory (".", an empty entry, also from a variable that is not set, or a relative one such as "./bin" or "bin") anywhere but last in the PATH that results. The result is an error when that PATH cannot be told: a line has the current directory first as it is written, but may have no effect, or code runs that is not followed, as SDKMAN, RVM, bash-it, oh-my-bash, virtualenvwrapper, oraenv and scl_source do. So do a loop over an array that adds to PATH, and a file that vmsctl does not read, such as the ~/.ssh/agent.env or ~/.keychain that ssh-agent and keychain leave. What `eval` or `export` takes from the content of a file is not seen, nor a new value that they give a variable which a file has set.
+Follows PATH through the system-wide and root's startup files, as a login shell and the shells started in it run them, and through ENV_PATH and ENV_SUPATH of login.defs. Lists what puts the current directory (".", an empty entry, also from a variable that is not set, or a relative one such as "./bin" or "bin") anywhere but last in the PATH that results. The result is an error when that PATH cannot be told: a line has the current directory first as it is written, but may have no effect, a file has a syntax error, from which on the shell runs nothing of it, or code runs that is not followed, as SDKMAN, RVM, bash-it, oh-my-bash, virtualenvwrapper, oraenv and scl_source do. So do a loop over an array that adds to PATH, and a file that vmsctl does not read, such as the ~/.ssh/agent.env or ~/.keychain that ssh-agent and keychain leave. What `eval` or `export` takes from the content of a file is not seen, nor a new value that they give a variable which a file has set.
 
 **Why.** With the current directory early in PATH, a program named like a system command in the directory you are in runs instead of it, as you. A "." added at the end is no longer last once a later file adds a directory after it.
 
@@ -1175,7 +1175,7 @@ Checks that the umask a login starts with removes write permission for group and
 
 Startup files do not set a permissive umask (시작 파일이 느슨한 umask를 설정하지 않음) — severity medium, lists what violates it.
 
-Lists umask commands in the system-wide and root's startup files that leave write permission for group or others, including those inside if or case blocks, and symbolic ones to review. One that a child of the shell runs (`(umask 000)`, `umask 000 &`) changes nothing and is not listed. When none is found but a umask is set in a way that vmsctl does not read (`eval "umask 000"`, `eval ". file"`), the check is an ERROR.
+Lists umask commands in the system-wide and root's startup files that leave write permission for group or others, including those inside if or case blocks, and symbolic ones to review. One that a child of the shell runs (`(umask 000)`, `umask 000 &`) changes nothing and is not listed. When none is found but a umask is set in a way that vmsctl does not read (`eval "umask 000"`, `eval ". file"`), the check is an ERROR. A umask in the output of a command that a file runs is not seen: `eval "$(cat file)"`, `. <(cat file)`.
 
 **Why.** A permissive umask in a startup file overrides the system default for every session.
 
@@ -2109,17 +2109,17 @@ Checks in /etc/shadow that the root account is locked (its password field starts
 
 Idle shells time out (유휴 셸이 자동으로 끝남) — severity low, compares one setting.
 
-Checks that the system-wide startup files (/etc/environment, /etc/profile and the files it reads, such as /etc/profile.d) leave TMOUT set to a positive number of seconds, so that it applies to every user's login shell: a value set only in root's own files does not count, assignments inside if or case blocks do not count, one that a child of the shell runs (`TMOUT=600 &`, `(TMOUT=600)`, `TMOUT=600 | cat`) sets nothing, and a later unset removes it, also in a function that is called or a file that is read again. When the value depends on code that vmsctl does not evaluate, the check is an ERROR: a `return` before the assignment that only some users take, an `exec` of another program, a command that changes TMOUT another way (`printf -v`, `read`, `eval`), or a file whose name vmsctl cannot tell. A `return` for shells that are not interactive (`[ -z "$PS1" ] && return`) is not such a case.
+Checks that the system-wide startup files (/etc/environment, /etc/profile and the files it reads, such as /etc/profile.d) leave TMOUT set to a positive number of seconds, so that it applies to every user's login shell: a value set only in root's own files does not count, assignments inside if or case blocks do not count, one that a child of the shell runs (`TMOUT=600 &`, `(TMOUT=600)`, `TMOUT=600 | cat`) sets nothing, and a later unset removes it, also in a function that is called or a file that is read again. A file that not every user can read, because of its mode or that of a directory above it, sets nothing for the others. When the value depends on code that vmsctl does not evaluate, the check is an ERROR: a `return` before the assignment that only some users take, an `exec` of another program, a command that changes TMOUT another way (`printf -v`, `read`, `eval`), a file whose name vmsctl cannot tell, or a syntax error in a file, from which on the shell runs nothing of it (also an `if` or a loop in a file with Windows line endings). What the output of a command sets or runs is not seen: `export $(cat file)`, `eval "$(cat file)"`, `. <(cat file)`. A `return` for shells that are not interactive (`[ -z "$PS1" ] && return`) is not such a case.
 
 **Why.** An unattended logged-in terminal can be used by anyone who reaches it.
 
-**Fix.** Add `TMOUT=600` and `readonly TMOUT` and `export TMOUT` to a file in /etc/profile.d.
+**Fix.** Add `TMOUT=600` and `readonly TMOUT` and `export TMOUT` to a file in /etc/profile.d that every user can read (mode 0644).
 
 #### `accounts.session-timeout-value`
 
 The idle timeout is short enough (유휴 시간 제한이 충분히 짧음) — severity low, lists what violates it.
 
-Lists TMOUT assignments that are empty, zero or longer than `max_seconds`, and unset TMOUT commands, including those inside if or case blocks, which can apply to some sessions, but not those that a child of the shell runs (`(TMOUT=0)`). A number above 2147483647, with which bash never ends a session, is listed as not a number. When none is found but a command changes TMOUT in a way that vmsctl does not read (`printf -v`, `read`, `+=`, `eval`), the check is an ERROR.
+Lists TMOUT assignments that are empty, zero or longer than `max_seconds`, and unset TMOUT commands, including those inside if or case blocks, which can apply to some sessions, but not those that a child of the shell runs (`(TMOUT=0)`). A number above 2147483647, with which bash never ends a session, is listed as not a number. When none is found but a command changes TMOUT in a way that vmsctl does not read (`printf -v`, `read`, `+=`, `eval`), the check is an ERROR. What the output of a command sets or runs is not seen: `export $(cat file)`, `eval "$(cat file)"`, `. <(cat file)`.
 
 **Why.** A long or disabled timeout leaves idle sessions open.
 

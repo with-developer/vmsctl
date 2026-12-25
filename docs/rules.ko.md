@@ -51,7 +51,7 @@ vmsctl 에센셜 — 리눅스 서버를 위한 간추린 보안 강화 기준
 
 로그인에 여러 번 실패하면 계정이 잠김 — 심각도 높음, 식을 평가합니다.
 
-login과 (SSH 서버가 있으면) sshd의 PAM 스택이 pam_faillock이나 pam_tally2로 로그인 실패 `max_failures`번 이내에 계정을 잠그는지 확인합니다. pam_faillock은 authfail 줄과 함께 preauth나 authsucc 줄이 있어야 잠그고, sshd는 UsePAM이 yes일 때만(sshd_config나 서버를 시작할 때 넘기는 옵션으로 정합니다) PAM을 사용합니다. sshd는 서버가 실제로 쓰는 PAM 서비스(PAMServiceName)의 스택을 봅니다. root를 뺀, 비밀번호가 있는 모든 계정이 잠겨야 합니다. 일부 사용자에게 잠금을 건너뛰게 하는 pam_succeed_if 같은 줄, even_deny_root 없는 admin_group, 줄마다 옵션이 달라 결코 잠기지 않는 설정, pam_tally2의 magic_root는 잠금을 없앱니다. 실패 횟수는 `min_seconds`초 이상 함께 세어야 하고(fail_interval), 잠금도 그만큼 유지되어야 합니다(unlock_time, 0이면 관리자가 풀 때까지). 이보다 짧으면 거의 쉬지 않고 계속 추측할 수 있습니다. /etc/passwd에 없는 계정의 잠금은 해당 디렉터리 서비스에 맡깁니다(local_users_only).
+login과 (SSH 서버가 있으면) sshd의 PAM 스택이 pam_faillock이나 pam_tally2로 로그인 실패 `max_failures`번 이내에 계정을 잠그는지 확인합니다. pam_faillock은 authfail 줄과 함께 preauth나 authsucc 줄이 있어야 잠그고, sshd는 UsePAM이 yes일 때만(sshd_config나 서버를 시작할 때 넘기는 옵션으로 정합니다) PAM을 사용합니다. sshd는 서버가 실제로 쓰는 PAM 서비스(PAMServiceName)의 스택을 봅니다. root를 뺀, 비밀번호가 있는 모든 계정이 잠겨야 합니다. 일부 사용자에게 잠금을 건너뛰게 하는 pam_succeed_if 같은 줄, even_deny_root 없는 admin_group, 줄마다 옵션이 달라 결코 잠기지 않는 설정, pam_tally2의 magic_root는 잠금을 없앱니다. 실패 횟수는 `min_seconds`초 이상 함께 세어야 하고(fail_interval), 잠금도 그만큼 유지되어야 합니다(unlock_time, 0이면 관리자가 풀 때까지). 이보다 짧으면 거의 쉬지 않고 계속 추측할 수 있습니다. /etc/passwd에 없는 계정의 잠금은 해당 디렉터리 서비스에 맡깁니다(local_users_only). 옵션은 모듈이 적힌 그대로 받아들일 때만 인정합니다. pam_tally2 줄의 `deny = 5`나 Windows 줄바꿈(CRLF)으로 끝나는 줄의 마지막 단어는 옵션이 되지 않습니다. authfail 줄은 실패 횟수를 지우는 authsucc 줄에 이르기 전에 스택을 끝내야 합니다([default=die]).
 
 **이유.** 잠금이 없으면 공격자가 한 계정에 대해 비밀번호를 끝없이 시도할 수 있습니다.
 
@@ -208,7 +208,7 @@ root가 아닌데 UID가 0인 계정을 나열합니다.
 
 PATH에서 현재 디렉터리를 먼저 찾지 않음 — 심각도 높음, 위반하는 것을 나열합니다.
 
-시스템 전체 시작 파일과 root의 시작 파일을 로그인 셸과 그 안에서 시작한 셸이 실행하는 순서대로 따라가고, login.defs의 ENV_PATH와 ENV_SUPATH도 확인합니다. 그 결과로 정해지는 PATH에서 현재 디렉터리(".", 설정되지 않은 변수로 생긴 것을 포함한 빈 항목, "./bin"이나 "bin" 같은 상대 경로)를 맨 뒤가 아닌 곳에 넣는 설정을 나열합니다. PATH가 어떻게 정해지는지 알 수 없으면 오류로 표시합니다. 현재 디렉터리를 앞에 적은 줄이 있지만 실제로 적용되는지 확실하지 않거나, SDKMAN, RVM, bash-it, oh-my-bash, virtualenvwrapper, oraenv, scl_source처럼 따라갈 수 없는 코드를 실행하는 경우입니다. 배열을 도는 반복문으로 PATH에 추가하거나, ssh-agent와 keychain이 만드는 ~/.ssh/agent.env나 ~/.keychain처럼 vmsctl이 읽지 않는 파일을 불러오는 경우도 오류로 표시합니다. `eval`이나 `export`가 파일 내용에서 가져오는 값과, 이미 값이 있는 변수를 `eval`이나 `export`로 바꾸는 것은 확인하지 못합니다.
+시스템 전체 시작 파일과 root의 시작 파일을 로그인 셸과 그 안에서 시작한 셸이 실행하는 순서대로 따라가고, login.defs의 ENV_PATH와 ENV_SUPATH도 확인합니다. 그 결과로 정해지는 PATH에서 현재 디렉터리(".", 설정되지 않은 변수로 생긴 것을 포함한 빈 항목, "./bin"이나 "bin" 같은 상대 경로)를 맨 뒤가 아닌 곳에 넣는 설정을 나열합니다. PATH가 어떻게 정해지는지 알 수 없으면 오류로 표시합니다. 현재 디렉터리를 앞에 적은 줄이 있지만 실제로 적용되는지 확실하지 않거나, 파일에 문법 오류가 있어 셸이 그 뒤를 실행하지 않거나, SDKMAN, RVM, bash-it, oh-my-bash, virtualenvwrapper, oraenv, scl_source처럼 따라갈 수 없는 코드를 실행하는 경우입니다. 배열을 도는 반복문으로 PATH에 추가하거나, ssh-agent와 keychain이 만드는 ~/.ssh/agent.env나 ~/.keychain처럼 vmsctl이 읽지 않는 파일을 불러오는 경우도 오류로 표시합니다. `eval`이나 `export`가 파일 내용에서 가져오는 값과, 이미 값이 있는 변수를 `eval`이나 `export`로 바꾸는 것은 확인하지 못합니다.
 
 **이유.** PATH 앞쪽에 현재 디렉터리가 있으면, 지금 있는 디렉터리에 시스템 명령과 같은 이름으로 만들어 둔 프로그램이 그 명령 대신 실행됩니다. 실행하는 사람의 권한으로 말입니다. 맨 뒤에 넣은 "."도 나중에 읽는 파일이 그 뒤에 디렉터리를 추가하면 더는 맨 뒤가 아닙니다.
 
@@ -911,7 +911,7 @@ Debian과 Ubuntu: unattended-upgrades가 설치되어 있고, APT::Periodic::Una
 
 로그인에 여러 번 실패하면 계정이 잠김 — 심각도 높음, 식을 평가합니다.
 
-login과 (SSH 서버가 있으면) sshd의 PAM 스택이 pam_faillock이나 pam_tally2로 로그인 실패 `max_failures`번 이내에 계정을 잠그는지 확인합니다. pam_faillock은 authfail 줄과 함께 preauth나 authsucc 줄이 있어야 잠그고, sshd는 UsePAM이 yes일 때만(sshd_config나 서버를 시작할 때 넘기는 옵션으로 정합니다) PAM을 사용합니다. sshd는 서버가 실제로 쓰는 PAM 서비스(PAMServiceName)의 스택을 봅니다. root를 뺀, 비밀번호가 있는 모든 계정이 잠겨야 합니다. 일부 사용자에게 잠금을 건너뛰게 하는 pam_succeed_if 같은 줄, even_deny_root 없는 admin_group, 줄마다 옵션이 달라 결코 잠기지 않는 설정, pam_tally2의 magic_root는 잠금을 없앱니다. 실패 횟수는 `min_seconds`초 이상 함께 세어야 하고(fail_interval), 잠금도 그만큼 유지되어야 합니다(unlock_time, 0이면 관리자가 풀 때까지). 이보다 짧으면 거의 쉬지 않고 계속 추측할 수 있습니다. /etc/passwd에 없는 계정의 잠금은 해당 디렉터리 서비스에 맡깁니다(local_users_only).
+login과 (SSH 서버가 있으면) sshd의 PAM 스택이 pam_faillock이나 pam_tally2로 로그인 실패 `max_failures`번 이내에 계정을 잠그는지 확인합니다. pam_faillock은 authfail 줄과 함께 preauth나 authsucc 줄이 있어야 잠그고, sshd는 UsePAM이 yes일 때만(sshd_config나 서버를 시작할 때 넘기는 옵션으로 정합니다) PAM을 사용합니다. sshd는 서버가 실제로 쓰는 PAM 서비스(PAMServiceName)의 스택을 봅니다. root를 뺀, 비밀번호가 있는 모든 계정이 잠겨야 합니다. 일부 사용자에게 잠금을 건너뛰게 하는 pam_succeed_if 같은 줄, even_deny_root 없는 admin_group, 줄마다 옵션이 달라 결코 잠기지 않는 설정, pam_tally2의 magic_root는 잠금을 없앱니다. 실패 횟수는 `min_seconds`초 이상 함께 세어야 하고(fail_interval), 잠금도 그만큼 유지되어야 합니다(unlock_time, 0이면 관리자가 풀 때까지). 이보다 짧으면 거의 쉬지 않고 계속 추측할 수 있습니다. /etc/passwd에 없는 계정의 잠금은 해당 디렉터리 서비스에 맡깁니다(local_users_only). 옵션은 모듈이 적힌 그대로 받아들일 때만 인정합니다. pam_tally2 줄의 `deny = 5`나 Windows 줄바꿈(CRLF)으로 끝나는 줄의 마지막 단어는 옵션이 되지 않습니다. authfail 줄은 실패 횟수를 지우는 authsucc 줄에 이르기 전에 스택을 끝내야 합니다([default=die]).
 
 **이유.** 잠금이 없으면 공격자가 한 계정에 대해 비밀번호를 끝없이 시도할 수 있습니다.
 
@@ -966,7 +966,7 @@ login과 (SSH 서버가 있으면) sshd의 PAM 스택이 pam_faillock이나 pam_
 
 최근 비밀번호를 다시 쓸 수 없음 — 심각도 중간, 식을 평가합니다.
 
-passwd 서비스가 최근 `remember`개의 비밀번호를 거부하는지, root가 비밀번호를 설정할 때도 그런지 확인합니다. enforce_for_root가 있는 pam_pwhistory가 거부하면 pam_unix가 그 비밀번호를 저장하지 못합니다. pam_unix의 remember 옵션은 인정하지 않습니다. root가 비밀번호를 바꿀 때 pam_unix가 이 검사를 건너뛰기 때문입니다.
+passwd 서비스가 최근 `remember`개의 비밀번호를 거부하는지, root가 비밀번호를 설정할 때도 그런지 확인합니다. enforce_for_root가 있는 pam_pwhistory가 거부하면 pam_unix가 그 비밀번호를 저장하지 못합니다. pam_unix의 remember 옵션은 인정하지 않습니다. root가 비밀번호를 바꿀 때 pam_unix가 이 검사를 건너뛰기 때문입니다. 모듈 줄에서는 enforce_for_root라고만 적어야 하며 `enforce_for_root=1`은 인정되지 않습니다. 모듈 줄이나 pwhistory.conf에서 이 단어로 끝나는 줄이 Windows 줄바꿈(CRLF)이면 모듈이 옵션을 알아보지 못합니다.
 
 **이유.** 예전 비밀번호를 다시 쓰면 이미 알려졌을 수 있는 자격 증명이 되살아납니다.
 
@@ -1036,7 +1036,7 @@ passwd 서비스의 PAM 스택이 경고만 하는 모드가 아닌 상태로 �
 
 비밀번호 품질 검사가 root에도 적용됨 — 심각도 중간, 식을 평가합니다.
 
-경고만 하는 모드가 아닌 비밀번호 품질 모듈에 enforce_for_root가 있는지 확인합니다. 없으면 root가 경고를 보고도 약한 비밀번호를 설정할 수 있습니다.
+경고만 하는 모드가 아닌 비밀번호 품질 모듈에 enforce_for_root가 있는지 확인합니다. 없으면 root가 경고를 보고도 약한 비밀번호를 설정할 수 있습니다. Windows 줄바꿈(CRLF)으로 끝나는 PAM 줄의 마지막에 적으면 대부분의 모듈 버전이 옵션을 알아보지 못합니다. pwquality.conf는 CRLF여도 됩니다.
 
 **이유.** enforce_for_root가 없으면 root가 비밀번호를 바꿀 때 품질 규칙은 경고만 합니다.
 
@@ -1076,17 +1076,17 @@ root(GID 0), wheel, sudo, admin 그룹의 구성원을 나열합니다. 해당 �
 
 유휴 셸이 자동으로 끝남 — 심각도 낮음, 설정 하나를 비교합니다.
 
-시스템 전체 시작 파일(/etc/environment, /etc/profile과 그 파일이 읽는 /etc/profile.d 등)이 TMOUT을 양수 초로 설정해 두어서 모든 사용자의 로그인 셸에 적용되는지 확인합니다. root 자신의 파일에만 설정한 값은 인정하지 않고, if나 case 블록 안의 대입도 인정하지 않습니다. 자식 셸에서 실행되는 대입(`TMOUT=600 &`, `(TMOUT=600)`, `TMOUT=600 | cat`)은 아무것도 설정하지 않으며, 나중에 unset하면 설정이 사라집니다. 뒤에서 호출하는 함수나 다시 읽는 파일이 unset할 때도 마찬가지입니다. 값이 vmsctl이 계산하지 않는 코드에 따라 달라지면 ERROR입니다. 대입하기 전에 일부 사용자만 `return`으로 파일을 빠져나가는 경우, `exec`로 다른 프로그램을 실행하는 경우, 다른 방법(`printf -v`, `read`, `eval`)으로 TMOUT을 바꾸는 경우, vmsctl이 이름을 알 수 없는 파일을 읽는 경우가 그렇습니다. 대화형이 아닌 셸만 빠져나가는 `return`(`[ -z "$PS1" ] && return`)은 해당하지 않습니다.
+시스템 전체 시작 파일(/etc/environment, /etc/profile과 그 파일이 읽는 /etc/profile.d 등)이 TMOUT을 양수 초로 설정해 두어서 모든 사용자의 로그인 셸에 적용되는지 확인합니다. root 자신의 파일에만 설정한 값은 인정하지 않고, if나 case 블록 안의 대입도 인정하지 않습니다. 자식 셸에서 실행되는 대입(`TMOUT=600 &`, `(TMOUT=600)`, `TMOUT=600 | cat`)은 아무것도 설정하지 않으며, 나중에 unset하면 설정이 사라집니다. 뒤에서 호출하는 함수나 다시 읽는 파일이 unset할 때도 마찬가지입니다. 파일이나 상위 디렉터리의 권한 때문에 일부 사용자가 읽을 수 없는 파일은 그 사용자에게 아무것도 설정하지 않습니다. 값이 vmsctl이 계산하지 않는 코드에 따라 달라지면 ERROR입니다. 대입하기 전에 일부 사용자만 `return`으로 파일을 빠져나가는 경우, `exec`로 다른 프로그램을 실행하는 경우, 다른 방법(`printf -v`, `read`, `eval`)으로 TMOUT을 바꾸는 경우, vmsctl이 이름을 알 수 없는 파일을 읽는 경우, 파일에 문법 오류가 있어 셸이 그 뒤를 실행하지 않는 경우(줄 끝이 Windows 형식인 파일의 if나 반복문 포함)가 그렇습니다. `export $(cat file)`, `eval "$(cat file)"`, `. <(cat file)`처럼 명령의 출력으로 설정하거나 실행하는 내용은 확인하지 못합니다. 대화형이 아닌 셸만 빠져나가는 `return`(`[ -z "$PS1" ] && return`)은 해당하지 않습니다.
 
 **이유.** 로그인한 채 방치된 터미널은 그 앞에 접근한 누구나 쓸 수 있습니다.
 
-**조치 방법.** /etc/profile.d의 파일에 `TMOUT=600`, `readonly TMOUT`, `export TMOUT`을 추가하세요.
+**조치 방법.** /etc/profile.d에 있고 모든 사용자가 읽을 수 있는(권한 0644) 파일에 `TMOUT=600`, `readonly TMOUT`, `export TMOUT`을 추가하세요.
 
 #### `accounts.session-timeout-value`
 
 유휴 시간 제한이 충분히 짧음 — 심각도 낮음, 위반하는 것을 나열합니다.
 
-비어 있거나 0이거나 `max_seconds`보다 긴 TMOUT 대입과, TMOUT을 unset하는 명령을 나열합니다. 일부 세션에만 적용될 수 있는 if나 case 블록 안의 것도 포함하지만, 자식 셸에서 실행되는 것(`(TMOUT=0)`)은 포함하지 않습니다. bash가 세션을 끝내지 않게 되는 2147483647보다 큰 수는 숫자가 아닌 값으로 나열합니다. 그런 줄은 없지만 vmsctl이 읽지 못하는 방법(`printf -v`, `read`, `+=`, `eval`)으로 TMOUT을 바꾸는 명령이 있으면 ERROR입니다.
+비어 있거나 0이거나 `max_seconds`보다 긴 TMOUT 대입과, TMOUT을 unset하는 명령을 나열합니다. 일부 세션에만 적용될 수 있는 if나 case 블록 안의 것도 포함하지만, 자식 셸에서 실행되는 것(`(TMOUT=0)`)은 포함하지 않습니다. bash가 세션을 끝내지 않게 되는 2147483647보다 큰 수는 숫자가 아닌 값으로 나열합니다. 그런 줄은 없지만 vmsctl이 읽지 못하는 방법(`printf -v`, `read`, `+=`, `eval`)으로 TMOUT을 바꾸는 명령이 있으면 ERROR입니다. `export $(cat file)`, `eval "$(cat file)"`, `. <(cat file)`처럼 명령의 출력으로 설정하거나 실행하는 내용은 확인하지 못합니다.
 
 **이유.** 제한 시간이 길거나 꺼져 있으면 유휴 세션이 열린 채 남습니다.
 
@@ -1154,7 +1154,7 @@ root가 아닌데 UID가 0인 계정을 나열합니다.
 
 PATH에서 현재 디렉터리를 먼저 찾지 않음 — 심각도 높음, 위반하는 것을 나열합니다.
 
-시스템 전체 시작 파일과 root의 시작 파일을 로그인 셸과 그 안에서 시작한 셸이 실행하는 순서대로 따라가고, login.defs의 ENV_PATH와 ENV_SUPATH도 확인합니다. 그 결과로 정해지는 PATH에서 현재 디렉터리(".", 설정되지 않은 변수로 생긴 것을 포함한 빈 항목, "./bin"이나 "bin" 같은 상대 경로)를 맨 뒤가 아닌 곳에 넣는 설정을 나열합니다. PATH가 어떻게 정해지는지 알 수 없으면 오류로 표시합니다. 현재 디렉터리를 앞에 적은 줄이 있지만 실제로 적용되는지 확실하지 않거나, SDKMAN, RVM, bash-it, oh-my-bash, virtualenvwrapper, oraenv, scl_source처럼 따라갈 수 없는 코드를 실행하는 경우입니다. 배열을 도는 반복문으로 PATH에 추가하거나, ssh-agent와 keychain이 만드는 ~/.ssh/agent.env나 ~/.keychain처럼 vmsctl이 읽지 않는 파일을 불러오는 경우도 오류로 표시합니다. `eval`이나 `export`가 파일 내용에서 가져오는 값과, 이미 값이 있는 변수를 `eval`이나 `export`로 바꾸는 것은 확인하지 못합니다.
+시스템 전체 시작 파일과 root의 시작 파일을 로그인 셸과 그 안에서 시작한 셸이 실행하는 순서대로 따라가고, login.defs의 ENV_PATH와 ENV_SUPATH도 확인합니다. 그 결과로 정해지는 PATH에서 현재 디렉터리(".", 설정되지 않은 변수로 생긴 것을 포함한 빈 항목, "./bin"이나 "bin" 같은 상대 경로)를 맨 뒤가 아닌 곳에 넣는 설정을 나열합니다. PATH가 어떻게 정해지는지 알 수 없으면 오류로 표시합니다. 현재 디렉터리를 앞에 적은 줄이 있지만 실제로 적용되는지 확실하지 않거나, 파일에 문법 오류가 있어 셸이 그 뒤를 실행하지 않거나, SDKMAN, RVM, bash-it, oh-my-bash, virtualenvwrapper, oraenv, scl_source처럼 따라갈 수 없는 코드를 실행하는 경우입니다. 배열을 도는 반복문으로 PATH에 추가하거나, ssh-agent와 keychain이 만드는 ~/.ssh/agent.env나 ~/.keychain처럼 vmsctl이 읽지 않는 파일을 불러오는 경우도 오류로 표시합니다. `eval`이나 `export`가 파일 내용에서 가져오는 값과, 이미 값이 있는 변수를 `eval`이나 `export`로 바꾸는 것은 확인하지 못합니다.
 
 **이유.** PATH 앞쪽에 현재 디렉터리가 있으면, 지금 있는 디렉터리에 시스템 명령과 같은 이름으로 만들어 둔 프로그램이 그 명령 대신 실행됩니다. 실행하는 사람의 권한으로 말입니다. 맨 뒤에 넣은 "."도 나중에 읽는 파일이 그 뒤에 디렉터리를 추가하면 더는 맨 뒤가 아닙니다.
 
@@ -1174,7 +1174,7 @@ PATH에서 현재 디렉터리를 먼저 찾지 않음 — 심각도 높음, 위
 
 시작 파일이 느슨한 umask를 설정하지 않음 — 심각도 중간, 위반하는 것을 나열합니다.
 
-시스템 전체 시작 파일과 root의 시작 파일에서 그룹이나 다른 사용자에게 쓰기 권한을 남기는 umask 명령을 나열합니다. if나 case 블록 안의 것과, 검토가 필요한 기호식 umask도 포함합니다. 자식 셸에서 실행되는 것(`(umask 000)`, `umask 000 &`)은 아무것도 바꾸지 않으므로 나열하지 않습니다. 그런 명령은 없지만 vmsctl이 읽지 못하는 방법(`eval "umask 000"`, `eval ". file"`)으로 umask를 바꾸는 코드가 있으면 ERROR입니다.
+시스템 전체 시작 파일과 root의 시작 파일에서 그룹이나 다른 사용자에게 쓰기 권한을 남기는 umask 명령을 나열합니다. if나 case 블록 안의 것과, 검토가 필요한 기호식 umask도 포함합니다. 자식 셸에서 실행되는 것(`(umask 000)`, `umask 000 &`)은 아무것도 바꾸지 않으므로 나열하지 않습니다. 그런 명령은 없지만 vmsctl이 읽지 못하는 방법(`eval "umask 000"`, `eval ". file"`)으로 umask를 바꾸는 코드가 있으면 ERROR입니다. `eval "$(cat file)"`, `. <(cat file)`처럼 명령의 출력을 실행하는 코드 안의 umask는 확인하지 못합니다.
 
 **이유.** 시작 파일에 느슨한 umask가 있으면 모든 세션에서 시스템 기본값을 덮어씁니다.
 
@@ -2108,17 +2108,17 @@ root 계정에 로그인할 수 있는 비밀번호가 없음 — 심각도 중�
 
 유휴 셸이 자동으로 끝남 — 심각도 낮음, 설정 하나를 비교합니다.
 
-시스템 전체 시작 파일(/etc/environment, /etc/profile과 그 파일이 읽는 /etc/profile.d 등)이 TMOUT을 양수 초로 설정해 두어서 모든 사용자의 로그인 셸에 적용되는지 확인합니다. root 자신의 파일에만 설정한 값은 인정하지 않고, if나 case 블록 안의 대입도 인정하지 않습니다. 자식 셸에서 실행되는 대입(`TMOUT=600 &`, `(TMOUT=600)`, `TMOUT=600 | cat`)은 아무것도 설정하지 않으며, 나중에 unset하면 설정이 사라집니다. 뒤에서 호출하는 함수나 다시 읽는 파일이 unset할 때도 마찬가지입니다. 값이 vmsctl이 계산하지 않는 코드에 따라 달라지면 ERROR입니다. 대입하기 전에 일부 사용자만 `return`으로 파일을 빠져나가는 경우, `exec`로 다른 프로그램을 실행하는 경우, 다른 방법(`printf -v`, `read`, `eval`)으로 TMOUT을 바꾸는 경우, vmsctl이 이름을 알 수 없는 파일을 읽는 경우가 그렇습니다. 대화형이 아닌 셸만 빠져나가는 `return`(`[ -z "$PS1" ] && return`)은 해당하지 않습니다.
+시스템 전체 시작 파일(/etc/environment, /etc/profile과 그 파일이 읽는 /etc/profile.d 등)이 TMOUT을 양수 초로 설정해 두어서 모든 사용자의 로그인 셸에 적용되는지 확인합니다. root 자신의 파일에만 설정한 값은 인정하지 않고, if나 case 블록 안의 대입도 인정하지 않습니다. 자식 셸에서 실행되는 대입(`TMOUT=600 &`, `(TMOUT=600)`, `TMOUT=600 | cat`)은 아무것도 설정하지 않으며, 나중에 unset하면 설정이 사라집니다. 뒤에서 호출하는 함수나 다시 읽는 파일이 unset할 때도 마찬가지입니다. 파일이나 상위 디렉터리의 권한 때문에 일부 사용자가 읽을 수 없는 파일은 그 사용자에게 아무것도 설정하지 않습니다. 값이 vmsctl이 계산하지 않는 코드에 따라 달라지면 ERROR입니다. 대입하기 전에 일부 사용자만 `return`으로 파일을 빠져나가는 경우, `exec`로 다른 프로그램을 실행하는 경우, 다른 방법(`printf -v`, `read`, `eval`)으로 TMOUT을 바꾸는 경우, vmsctl이 이름을 알 수 없는 파일을 읽는 경우, 파일에 문법 오류가 있어 셸이 그 뒤를 실행하지 않는 경우(줄 끝이 Windows 형식인 파일의 if나 반복문 포함)가 그렇습니다. `export $(cat file)`, `eval "$(cat file)"`, `. <(cat file)`처럼 명령의 출력으로 설정하거나 실행하는 내용은 확인하지 못합니다. 대화형이 아닌 셸만 빠져나가는 `return`(`[ -z "$PS1" ] && return`)은 해당하지 않습니다.
 
 **이유.** 로그인한 채 방치된 터미널은 그 앞에 접근한 누구나 쓸 수 있습니다.
 
-**조치 방법.** /etc/profile.d의 파일에 `TMOUT=600`, `readonly TMOUT`, `export TMOUT`을 추가하세요.
+**조치 방법.** /etc/profile.d에 있고 모든 사용자가 읽을 수 있는(권한 0644) 파일에 `TMOUT=600`, `readonly TMOUT`, `export TMOUT`을 추가하세요.
 
 #### `accounts.session-timeout-value`
 
 유휴 시간 제한이 충분히 짧음 — 심각도 낮음, 위반하는 것을 나열합니다.
 
-비어 있거나 0이거나 `max_seconds`보다 긴 TMOUT 대입과, TMOUT을 unset하는 명령을 나열합니다. 일부 세션에만 적용될 수 있는 if나 case 블록 안의 것도 포함하지만, 자식 셸에서 실행되는 것(`(TMOUT=0)`)은 포함하지 않습니다. bash가 세션을 끝내지 않게 되는 2147483647보다 큰 수는 숫자가 아닌 값으로 나열합니다. 그런 줄은 없지만 vmsctl이 읽지 못하는 방법(`printf -v`, `read`, `+=`, `eval`)으로 TMOUT을 바꾸는 명령이 있으면 ERROR입니다.
+비어 있거나 0이거나 `max_seconds`보다 긴 TMOUT 대입과, TMOUT을 unset하는 명령을 나열합니다. 일부 세션에만 적용될 수 있는 if나 case 블록 안의 것도 포함하지만, 자식 셸에서 실행되는 것(`(TMOUT=0)`)은 포함하지 않습니다. bash가 세션을 끝내지 않게 되는 2147483647보다 큰 수는 숫자가 아닌 값으로 나열합니다. 그런 줄은 없지만 vmsctl이 읽지 못하는 방법(`printf -v`, `read`, `+=`, `eval`)으로 TMOUT을 바꾸는 명령이 있으면 ERROR입니다. `export $(cat file)`, `eval "$(cat file)"`, `. <(cat file)`처럼 명령의 출력으로 설정하거나 실행하는 내용은 확인하지 못합니다.
 
 **이유.** 제한 시간이 길거나 꺼져 있으면 유휴 세션이 열린 채 남습니다.
 

@@ -171,6 +171,19 @@ or report an error for, a control that passed with v1.3.1 on the same host; the 
   `log_martians` and source routes are judged by what each interface does.
 - **Images** of any size are scanned, with less memory, and policy packs can read the packages of Alpine.
 
+## v1.4.1
+
+More checks that passed on hosts that were not secure, from the same comparison with the real programs. The release notes list the verdicts
+that can change.
+
+- **Startup files**: PATH, the session timeout and umask are judged by what the login shell has after it has read all of them, and not line by
+  line.
+- **What is started**: servers behind tcpd, a shell or a script in inetd and xinetd, and those that an init script of another name starts
+  through a variable. xinetd ignores `disable = yes # closed`, so that service counts as started.
+- **Samba, BIND and vsftpd**: shares that `smb.conf` does not show, included files with a pattern, address lists as named splits them, and
+  lists of users with blanks or Windows line ends.
+- **Audit rules** of the Ubuntu STIG are judged by what auditctl loads: it stops at the first rule that it refuses.
+
 ## Next
 
 Candidates for a later 1.x:

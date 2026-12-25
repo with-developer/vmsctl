@@ -1,5 +1,5 @@
 id: env.path-current-dir
-version: 3
+version: 4
 title: PATH does not search the current directory first
 title_ko: PATH에서 현재 디렉터리를 먼저 찾지 않음
 severity: high
@@ -9,7 +9,7 @@ description: >-
   current directory (".", an empty entry, also from a variable that is not set, or a relative one
   such as "./bin" or "bin") anywhere but last in the PATH that results. The result is an error when
   that PATH cannot be told: a line has the current directory first as it is written, but may have no
-  effect, or code runs that is not followed, as SDKMAN, RVM, bash-it, oh-my-bash, virtualenvwrapper,
+  effect, a file has a syntax error, from which on the shell runs nothing of it, or code runs that is not followed, as SDKMAN, RVM, bash-it, oh-my-bash, virtualenvwrapper,
   oraenv and scl_source do. So do a loop over an array that adds to PATH, and a file that vmsctl does
   not read, such as the ~/.ssh/agent.env or ~/.keychain that ssh-agent and keychain leave. What
   `eval` or `export` takes from the content of a file is not seen, nor a new value that they give a
@@ -17,7 +17,7 @@ description: >-
 description_ko: >-
   시스템 전체 시작 파일과 root의 시작 파일을 로그인 셸과 그 안에서 시작한 셸이 실행하는 순서대로 따라가고, login.defs의 ENV_PATH와 ENV_SUPATH도 확인합니다.
   그 결과로 정해지는 PATH에서 현재 디렉터리(".", 설정되지 않은 변수로 생긴 것을 포함한 빈 항목, "./bin"이나 "bin" 같은 상대 경로)를 맨 뒤가 아닌 곳에 넣는 설정을 나열합니다.
-  PATH가 어떻게 정해지는지 알 수 없으면 오류로 표시합니다. 현재 디렉터리를 앞에 적은 줄이 있지만 실제로 적용되는지 확실하지 않거나, SDKMAN, RVM, bash-it, oh-my-bash, virtualenvwrapper,
+  PATH가 어떻게 정해지는지 알 수 없으면 오류로 표시합니다. 현재 디렉터리를 앞에 적은 줄이 있지만 실제로 적용되는지 확실하지 않거나, 파일에 문법 오류가 있어 셸이 그 뒤를 실행하지 않거나, SDKMAN, RVM, bash-it, oh-my-bash, virtualenvwrapper,
   oraenv, scl_source처럼 따라갈 수 없는 코드를 실행하는 경우입니다. 배열을 도는 반복문으로 PATH에 추가하거나, ssh-agent와 keychain이 만드는 ~/.ssh/agent.env나 ~/.keychain처럼
   vmsctl이 읽지 않는 파일을 불러오는 경우도 오류로 표시합니다. `eval`이나 `export`가 파일 내용에서 가져오는 값과, 이미 값이 있는 변수를 `eval`이나 `export`로 바꾸는 것은 확인하지 못합니다.
 rationale: >-

@@ -17,10 +17,12 @@ func (r *pamReader) sshd(ctx context.Context, h *hostfs.Host, p *PAM) error {
 	services, all := sshdPAMServices(ctx, h)
 	const unknown = "which PAM service the SSH server uses is not known"
 	for i, service := range services {
+		r.odd = nil
 		rules, err := r.stack(service, "")
 		if err != nil {
 			return err
 		}
+		r.oddStack("sshd", map[string][]string{"lockout.sshd": {"auth", "account"}})
 		policy := r.lockout("sshd", service, rules)
 		if !policy.Enforced && service != "sshd" {
 			if policy.Why == "" && policy.Module == "" {

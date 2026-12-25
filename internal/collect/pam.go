@@ -3,10 +3,12 @@ package collect
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"math"
 	"path"
 	"reflect"
@@ -104,10 +106,11 @@ type LockoutPolicy struct {
 	// authsucc on auth lines, and account for an account line.
 	Actions []string `json:"actions"`
 	// Enforced is true when the auth stack, evaluated as libpam does, counts
-	// a wrong password, denies a locked account even with the right
-	// password, and still lets an unlocked account in, for every account
-	// of the host but root, and no option (admin_group, magic_root, options
-	// that differ between the lines) takes the lock away.
+	// a wrong password (and no authsucc line clears the count), denies a
+	// locked account even with the right password, and still lets an
+	// unlocked account in, for every account of the host but root, and no
+	// option (admin_group, magic_root, options that differ between the
+	// lines) takes the lock away.
 	Enforced bool `json:"enforced"`
 	// Why says what is missing when Enforced is false.
 	Why string `json:"why"`
@@ -153,11 +156,23 @@ func (pamCollector) Type() reflect.Type    { return reflect.TypeFor[PAM]() }
 func (pamCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, error) {
 	r := &pamReader{ctx: ctx, fsys: h.FS, unknown: map[string]bool{}}
 	p := &PAM{Stacks: map[string][]PAMRule{}, Lockout: map[string]LockoutPolicy{}, Effective: map[string]facts.Setting{}}
+	oddSu := ""
 	for _, svc := range pamServices {
+		r.odd = nil
 		rules, err := r.stack(svc, "")
 		if err != nil {
 			return engine.Facts{}, err
 		}
+		odd := map[string][]string{"lockout." + svc: {"auth", "account"}}
+		switch {
+		case svc == "passwd":
+			for _, field := range []string{"password_quality", "password_history", "effective.password_hash", "effective.password_rounds"} {
+				odd[field] = []string{"password"}
+			}
+		case svc == "su", svc == "su-l" && r.suHasLogin():
+			oddSu = cmp.Or(oddSu, r.odd.any("auth"))
+		}
+		r.oddStack(svc, odd)
 		p.Stacks[svc] = rules
 		p.Lockout[svc] = r.lockout(svc, svc, rules)
 	}
@@ -170,6 +185,9 @@ func (pamCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, 
 	p.PasswordQuality = r.quality(p.Stacks["passwd"])
 	p.PasswordHistory = r.history(p.Stacks["passwd"])
 	wheel, wheelUnknown := r.suWheel(p.Stacks["su"], p.Stacks["su-l"])
+	if oddSu != "" {
+		wheel, wheelUnknown = facts.Setting{}, oddSu
+	}
 	if wheel.Value != "restricted" {
 		if s, ok := r.suPermissions(); ok {
 			wheel, wheelUnknown = s, ""
@@ -201,7 +219,10 @@ func (pamCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, 
 		r.unknownField("effective.password_hash", why)
 		r.unknownField("effective.password_rounds", why)
 	}
-	if rounds, ok := passwordRounds(unix); ok {
+	switch rounds, ok := passwordRounds(unix); {
+	case ok && strings.HasSuffix(rounds.Value, "\r"):
+		r.unknownField("effective.password_rounds", rounds.Source+": rounds= is followed by a carriage return (CRLF line ends), which some versions of pam_unix take and others do not")
+	case ok:
 		p.Effective["password_rounds"] = rounds
 	}
 	f := engine.Facts{Value: p, Complete: len(r.skipped) == 0, Skipped: append(r.skipped, r.notes...)}
@@ -278,11 +299,57 @@ type pamReader struct {
 	scopes   int
 	skipped  []string     // what could not be read: the facts are incomplete
 	absent   bool         // a file of an include or substack line does not exist
+	odd      oddLines     // of the stacks read since it was reset
 	accounts []pamAccount // see passwordAccounts
 	// unknown are policy fields that could not be decided, while the stacks
 	// are complete; notes say why.
 	unknown map[string]bool
 	notes   []string
+}
+
+// oddLines says for a type of rules why it is not known which ones there are:
+// where a continued line comes before a blank or comment line. Some versions of
+// libpam pass over that line, so the next rule is lost in the arguments of the
+// continued one. For others it ends the rule, which is how read takes it.
+type oddLines map[string]string
+
+// add notes a continued line at src for the type of a rule, given its first
+// word: the continued one or the next one.
+func (o *oddLines) add(src, word, onlyType string) {
+	for _, typ := range pamTypes {
+		if onlyType != "" && typ != onlyType || !strings.EqualFold(word, "@include") && !strings.EqualFold(strings.TrimPrefix(word, "-"), typ) {
+			continue
+		}
+		if *o == nil {
+			*o = oddLines{}
+		}
+		if (*o)[typ] == "" {
+			(*o)[typ] = src + ": a line that ends in a backslash comes before a blank or comment line, and versions of libpam differ in whether the next rule is a part of it"
+		}
+	}
+}
+
+// any returns the reason for the first of the types that has one, "" for none.
+func (o oddLines) any(types ...string) string {
+	for _, typ := range types {
+		if o[typ] != "" {
+			return o[typ]
+		}
+	}
+	return ""
+}
+
+// oddStack marks as undecided the stack of a service, and what is made of its
+// rules of some types.
+func (r *pamReader) oddStack(service string, fields map[string][]string) {
+	if why := r.odd.any(pamTypes...); why != "" {
+		r.unknownField("stacks."+service, why)
+	}
+	for _, field := range slices.Sorted(maps.Keys(fields)) {
+		if why := r.odd.any(fields[field]...); why != "" {
+			r.unknownField(field, why)
+		}
+	}
 }
 
 // skip records something that could not be read, once.
@@ -345,41 +412,61 @@ func (r *pamReader) read(file, onlyType, scope string, depth int) ([]PAMRule, er
 		return nil, err
 	}
 	rules := []PAMRule{}
+	crlf, continued := false, ""
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
+	sc.Split(scanLF)
 	for line := 1; sc.Scan(); line++ {
 		// libpam drops a comment before joining continued lines, so a
 		// comment ending in a backslash does not swallow the next line.
-		text := trimASCII(stripComment(sc.Text()))
-		start := line
+		text := strings.Trim(stripComment(sc.Text()), pamSpace)
+		start, odd := line, false
 		for strings.HasSuffix(text, `\`) && sc.Scan() {
 			line++
-			text = strings.TrimSuffix(text, `\`) + " " + trimASCII(stripComment(sc.Text()))
+			next := strings.Trim(stripComment(sc.Text()), pamSpace)
+			odd = next == ""
+			text = strings.TrimSuffix(text, `\`) + " " + next
 		}
-		if text == "" {
-			continue
+		f := pamFields(text)
+		if len(f) == 0 {
+			continue // also after a backslash: what follows is a rule of its own, or the same one
 		}
 		src := fmt.Sprintf("%s:%d", file, start)
-		if inc, ok := strings.CutPrefix(text, "@include"); ok {
+		if continued != "" {
+			r.odd.add(continued, f[0], onlyType)
+		}
+		continued = ""
+		if odd {
+			r.odd.add(src, f[0], onlyType)
+			continued = src
+		}
+		if len(f) > 1 && strings.EqualFold(f[0], "@include") {
 			// Without the file, Debian's libpam refuses every stack of the
 			// service; that of others does not know @include.
 			absent := r.absent
-			rules = append(rules, r.include(trimASCII(inc), onlyType, scope, depth)...)
+			rules = append(rules, r.include(f[1], onlyType, scope, depth)...)
 			r.absent = absent
 			continue
 		}
-		f := pamFields(text)
-		if len(f) < 3 {
-			r.skip(src + ": malformed rule")
+		typ := strings.ToLower(strings.TrimPrefix(f[0], "-"))
+		if len(f) < 3 || !slices.Contains(pamTypes, typ) || !pamControl(f[1]) || oddModule(f[2]) {
+			// libpam makes it a rule that always fails, or it has a module that
+			// cannot be there.
+			switch {
+			case !strings.Contains(text, "\r"):
+				r.skip(src + ": malformed rule")
+			case !crlf:
+				crlf = true // the other lines of the file are likely to have one too
+				r.skip(src + ": malformed rule: the line has a carriage return (CRLF line ends), which is a part of a word to libpam")
+			}
 			continue
 		}
-		typ := strings.ToLower(strings.TrimPrefix(f[0], "-"))
 		if onlyType != "" && typ != onlyType {
 			continue
 		}
 		control := f[1]
-		if !strings.HasPrefix(control, "[") {
-			control = strings.ToLower(control) // libpam compares keywords with strcasecmp
+		if keyword := strings.ToLower(unbracket(control)); slices.Contains(pamKeywords, keyword) {
+			control = keyword // libpam compares these with strcasecmp, and nothing else in a control
 		}
 		switch control {
 		case "include":
@@ -395,7 +482,11 @@ func (r *pamReader) read(file, onlyType, scope string, depth int) ([]PAMRule, er
 			continue
 		}
 		module := path.Base(f[2])
-		rules = append(rules, PAMRule{Type: typ, Control: control, Module: module, Args: redactArgs(module, f[3:]), Source: src, Scope: scope})
+		args, cut := redactArgs(module, f[3:])
+		if cut && slices.Contains(argModules, strings.TrimSuffix(module, "\r")) {
+			r.skip(src + ": an argument with the name of a credential hides the options of " + strings.TrimSuffix(module, "\r"))
+		}
+		rules = append(rules, PAMRule{Type: typ, Control: control, Module: module, Args: args, Source: src, Scope: scope})
 		if len(rules) > maxPAMRules {
 			r.skip(file + ": too many rules")
 			return rules, nil
@@ -426,46 +517,125 @@ func (r *pamReader) include(name, onlyType, scope string, depth int) []PAMRule {
 	return rules
 }
 
-// pamFields splits a rule on ASCII whitespace, keeping a bracketed control
-// like "[success=1 default=ignore]" in one field.
+// pamSpace is what separates the words of a line for libpam. Other white space,
+// such as the CR of a file with CRLF line ends, is a part of a word.
+const pamSpace = " \t\n"
+
+var (
+	pamTypes    = []string{"auth", "account", "password", "session"}
+	pamKeywords = []string{"required", "requisite", "sufficient", "optional", "include", "substack"}
+)
+
+// pamFields splits a rule into words as libpam does (_pam_StrTok). One that
+// starts with "[" ends at the next "]", whatever is in it, but for "\]", which
+// is a "]". The control keeps its brackets, the other words do not have them.
 func pamFields(text string) []string {
 	var out []string
-	for text = trimASCII(text); text != ""; text = trimASCII(text) {
-		if text[0] == '[' {
-			end := strings.IndexByte(text, ']')
-			if end < 0 {
+	for {
+		text = strings.TrimLeft(text, pamSpace)
+		if text == "" {
+			return out
+		}
+		if text[0] != '[' {
+			i := strings.IndexAny(text, pamSpace)
+			if i < 0 {
 				return append(out, text)
 			}
-			out = append(out, text[:end+1])
-			text = text[end+1:]
+			out, text = append(out, text[:i]), text[i:]
 			continue
 		}
-		i := strings.IndexAny(text, asciiSpace)
-		if i < 0 {
-			return append(out, text)
+		var word strings.Builder
+		i := 1
+		for ; i < len(text) && text[i] != ']'; i++ {
+			if strings.HasPrefix(text[i:], `\]`) {
+				i++
+			}
+			word.WriteByte(text[i])
 		}
-		out = append(out, text[:i])
-		text = text[i:]
+		text = text[min(i+1, len(text)):]
+		if len(out) == 1 {
+			out = append(out, "["+word.String()+"]")
+		} else {
+			out = append(out, word.String())
+		}
 	}
-	return out
 }
 
-// redactArgs replaces the values of credential arguments, and pam_exec's
-// command line, so no secret becomes a fact.
-func redactArgs(module string, args []string) []string {
-	out := make([]string, 0, len(args))
-	for _, a := range args {
-		k, _, hasValue := strings.Cut(a, "=")
-		switch {
-		case module == "pam_exec.so" && strings.HasPrefix(a, "/"):
-			return append(out, "<redacted command>")
-		case hasValue && secretArg.MatchString(k):
-			out = append(out, k+"=<redacted>")
-		default:
-			out = append(out, a)
-		}
+// unbracket is a control without the brackets that pamFields keeps.
+func unbracket(control string) string {
+	if word, ok := strings.CutPrefix(control, "["); ok {
+		return strings.TrimSuffix(word, "]")
 	}
-	return out
+	return control
+}
+
+// mistypedControl matches a control that libpam cannot read but that has nothing except names, numbers and "=" in it.
+var mistypedControl = regexp.MustCompile(`^[\w=,;:+\-\s\x0b]*=[\w=,;:+\-\s\x0b]*$`)
+
+// pamControl reports whether a word can be a control: a keyword, or actions, mistyped ones too.
+// Anything else may be a module, with what follows it, on a line without a control, or have both in it.
+func pamControl(word string) bool {
+	word = strings.ToLower(unbracket(word))
+	return slices.Contains(pamKeywords, word) || mistypedControl.MatchString(word) && !strings.Contains(word, "pam_") && !credential.MatchString(word)
+}
+
+// oddModule reports whether the name of a module has white space in it, but for a CR
+// at the end: it is several words to whoever wrote it.
+func oddModule(word string) bool {
+	name := strings.TrimSuffix(word, "\r")
+	return name == "" || strings.ContainsAny(name, asciiSpace) || credential.MatchString(word)
+}
+
+// endsInCR reports whether the last word of a rule ends in a CR, so that libpam or the module
+// may not know it.
+func (rule PAMRule) endsInCR() bool {
+	return strings.HasSuffix(slices.Concat([]string{rule.Module}, rule.Args)[len(rule.Args)], "\r")
+}
+
+// missing reports whether the module cannot be there: its name ends in the CR
+// of a line without arguments, in a file with CRLF line ends.
+func (rule PAMRule) missing() bool { return strings.HasSuffix(rule.Module, "\r") }
+
+// credential matches the name of a credential and "=", wherever they are in a
+// text: "[debug secret = value]", "secret= value".
+var credential = regexp.MustCompile(`(?i)(?:^|[\s\x0b\[\]"'=])((?:[^\s\x0b\[\]"'=]*[_-])?(?:secret|pass|passwd|password|pwd|bindpw|key|apikey|token|credentials?))[\s\x0b\]"']*=`)
+
+// pamExecOptions are the options of pam_exec; its command is what follows them.
+var pamExecOptions = regexp.MustCompile(`^(?:debug|expose_authtok|seteuid|quiet|quiet_log|stdout|(?:type|log)=[^\s\x0b]*)$`)
+
+// argModules are the modules whose arguments decide a policy, or what the module gives.
+var argModules = slices.Concat(passwordModules, []string{
+	"pam_cracklib.so", "pam_faillock.so", "pam_pwhistory.so", "pam_pwquality.so", "pam_succeed_if.so", "pam_tally2.so", "pam_umask.so", "pam_usertype.so", "pam_wheel.so",
+})
+
+// redactArgs replaces the values of credential arguments, and pam_exec's
+// command line, so no secret becomes a fact. A credential that is not one word,
+// name=value, may go on in the next ones, so nothing after it is kept, nor
+// after a pam_exec.so (of the next line, when a file has only CRs as line
+// ends). cut is true then: the module may have options that are not in out.
+func redactArgs(module string, args []string) (out []string, cut bool) {
+	out = make([]string, 0, len(args))
+	names := credential.FindAllStringSubmatchIndex(strings.Join(args, " "), -1)
+	start, end := 0, 0 // of the argument, in the joined ones
+	for _, a := range args {
+		start, end = end, end+len(a)+1
+		k, v, hasValue := strings.Cut(a, "=")
+		if strings.TrimSuffix(module, "\r") == "pam_exec.so" && !pamExecOptions.MatchString(strings.TrimSuffix(a, "\r")) {
+			return append(out, "<redacted command>"), true
+		}
+		if hasValue && secretArg.MatchString(k) && v != "" && !strings.ContainsAny(v[:1], `['"`) && !strings.ContainsAny(strings.TrimSuffix(a, "\r"), asciiSpace) {
+			out = append(out, k+"=<redacted>")
+			continue
+		}
+		for len(names) > 0 && names[0][2] < start {
+			names = names[1:]
+		}
+		if len(names) > 0 && names[0][2] < end || strings.Contains(a, "pam_exec") {
+			return append(out, "<redacted>"), true
+		}
+		out = append(out, a)
+	}
+	return out, false
 }
 
 // --- Policies ------------------------------------------------------------------
@@ -483,7 +653,7 @@ func (r *pamReader) quality(rules []PAMRule) PasswordPolicy {
 	}
 	p.Module = rule.Module
 	if rule.Module == "pam_cracklib.so" {
-		addArgs(p.Settings, rule, false)
+		addArgs(p.Settings, rule, cracklibArgs)
 		return p
 	}
 	lib, ok := r.pwqualityLibrary()
@@ -502,7 +672,7 @@ func (r *pamReader) quality(rules []PAMRule) PasswordPolicy {
 func (r *pamReader) history(rules []PAMRule) PasswordPolicy {
 	p := PasswordPolicy{Settings: map[string]facts.Setting{}, Ignored: []string{}}
 	isHistory := func(rule PAMRule) bool {
-		return rule.Type == "password" && (rule.Module == "pam_pwhistory.so" || rule.Module == "pam_unix.so" && hasArg(rule, "remember"))
+		return rule.Type == "password" && (rule.Module == "pam_pwhistory.so" || rule.Module == "pam_unix.so" && argValue(rule, "remember", "") != "")
 	}
 	rule, ok := rejecting(rules, isHistory, &p)
 	if !ok {
@@ -516,11 +686,13 @@ func (r *pamReader) history(rules []PAMRule) PasswordPolicy {
 			r.unknownField("password_history", fmt.Sprintf("%s: module not found, so whether it reads %s is unknown", rule.Module, conf))
 			return p
 		case reads:
-			p.Settings = r.searchKeyConf(conf, []string{"remember", "enforce_for_root", "retry", "file", "debug"})
+			p.Settings = r.pwhistoryConf(conf)
 		}
 		addDefaults(p.Settings, pwhistoryDefaults, "default (pam_pwhistory(8))")
+		addArgs(p.Settings, rule, pwhistoryArgs)
+		return p
 	}
-	addArgs(p.Settings, rule, false)
+	addArgs(p.Settings, rule, pamUnixArgs)
 	return p
 }
 
@@ -566,7 +738,7 @@ func writesAnyway(rules []PAMRule, ran map[int]bool, i int) (PAMRule, bool) {
 		if j == i || !ran[j] || w.Type != "password" || !slices.Contains(passwordModules, w.Module) {
 			continue
 		}
-		if j < i || !hasArg(w, "use_authtok") {
+		if j < i || !hasUseAuthtok(w) {
 			return w, true
 		}
 	}
@@ -630,6 +802,9 @@ func (r *pamReader) passwordHash(rules []PAMRule) (facts.Setting, *PAMRule, hash
 	conf := r.searchKeyConf("/etc/login.defs", []string{"ENCRYPT_METHOD"})
 	if s, ok := conf["encrypt_method"]; ok {
 		s.Value, s.Explicit = strings.ToLower(s.Value), false
+		if hash := unixHashName(s.Value); hash != "" {
+			s.Value = hash
+		}
 		s.Source += " (ENCRYPT_METHOD, read by pam_unix)"
 		return s, &rule, hashDecided
 	}
@@ -641,11 +816,18 @@ func (r *pamReader) passwordHash(rules []PAMRule) (facts.Setting, *PAMRule, hash
 func unixHash(rule PAMRule) string {
 	hash := ""
 	for _, a := range rule.Args {
-		if slices.Contains(pamUnixHashes, a) {
-			hash = a
-		}
+		hash = cmp.Or(unixHashName(a), hash)
 	}
 	return hash
+}
+
+// unixHashName is the hash that pam_unix takes a word for: it compares only as
+// many characters as the name has, so "sha512" and a CR is sha512.
+func unixHashName(word string) string {
+	if i := slices.IndexFunc(pamUnixHashes, func(name string) bool { return strings.HasPrefix(word, name) }); i >= 0 {
+		return pamUnixHashes[i]
+	}
+	return ""
 }
 
 // passwordRounds returns the last rounds= option of a pam_unix rule, as
@@ -826,26 +1008,50 @@ func (r *pamReader) pwqualityDropIns() []string {
 	return files
 }
 
+// pwhistoryConf reads pwhistory.conf (pwhistory_config.c): an option without a
+// value is on, and remember must start with a number to count.
+func (r *pamReader) pwhistoryConf(file string) map[string]facts.Setting {
+	s := r.searchKeyConf(file, []string{"remember", "enforce_for_root", "retry", "file", "debug"})
+	for _, key := range []string{"remember", "retry"} {
+		if set, ok := s[key]; ok {
+			n, ok := scanUnsigned(set.Value)
+			if !ok {
+				delete(s, key)
+				continue
+			}
+			set.Value = strconv.FormatInt(int64(int32(n)), 10) //nolint:gosec // G115: as the module stores it
+			s[key] = set
+		}
+	}
+	for key, set := range s {
+		set.Value = cmp.Or(set.Value, "1")
+		s[key] = set
+	}
+	return s
+}
+
 // searchKeyConf reads keys as pam_modutil_search_key does (pwhistory.conf,
-// and login.defs for pam_unix): the first line of each key counts and names
-// are case-insensitive. Keys are returned lowercased.
+// and login.defs for pam_unix and pam_umask): the first line of each key
+// counts and names are case-insensitive. A name ends at a space, a tab or "=",
+// so the CR of a line without a value is a part of it, and nothing is taken
+// off the end of a value. Keys are returned lowercased.
 func (r *pamReader) searchKeyConf(file string, keys []string) map[string]facts.Setting {
 	s := map[string]facts.Setting{}
-	data, ok := r.readConf(file)
-	if !ok {
-		return s
-	}
-	r.eachConfLine(file, data, func(line int, key, value string) bool {
+	data, _ := r.readConf(file)
+	line := 0
+	for text := range strings.SplitSeq(string(data), "\n") {
+		line++
+		text = strings.TrimLeft(stripComment(text), asciiSpace)
+		key, value := text, ""
+		if i := strings.IndexAny(text, " \t="); i >= 0 {
+			key, value = text[:i], strings.TrimLeft(text[i+1:], asciiSpace+"=")
+		}
 		key = strings.ToLower(key)
 		if _, seen := s[key]; seen || !slices.ContainsFunc(keys, func(k string) bool { return strings.EqualFold(k, key) }) {
-			return true
-		}
-		if value == "" {
-			value = "1"
+			continue
 		}
 		s[key] = facts.Setting{Value: value, Explicit: true, Source: fmt.Sprintf("%s:%d", file, line)}
-		return true
-	})
+	}
 	return s
 }
 
@@ -862,8 +1068,10 @@ func (r *pamReader) readConf(file string) ([]byte, bool) {
 	return data, true
 }
 
-// eachConfLine calls fn for each setting line: "#" starts a comment
-// anywhere, and the key ends at whitespace or "=". fn returns false to stop.
+// eachConfLine calls fn for each setting line of pwquality.conf or
+// faillock.conf: "#" starts a comment anywhere, the key ends at whitespace or
+// "=", and whitespace at the end, such as the CR of CRLF, does not count. fn
+// returns false to stop.
 func (r *pamReader) eachConfLine(file string, data []byte, fn func(line int, key, value string) bool) {
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
@@ -936,37 +1144,82 @@ func (r *pamReader) glob(pattern string) []string {
 	return matches
 }
 
-func hasArg(rule PAMRule, key string) bool {
-	for _, a := range rule.Args {
-		if k, _, _ := strings.Cut(a, "="); k == key {
-			return true
-		}
-	}
-	return false
+// hasUseAuthtok reports whether a module takes the password that the one before
+// it asked for. In pam_unix, pam_get_authtok of libpam looks for the word, with
+// a value or not. The versions that do not ask it (Linux-PAM 1.1) take an
+// argument that only starts with the word, which does not count here.
+func hasUseAuthtok(rule PAMRule) bool {
+	return slices.ContainsFunc(rule.Args, func(a string) bool {
+		return a == "use_authtok" || rule.Module == "pam_unix.so" && strings.HasPrefix(a, "use_authtok=")
+	})
 }
 
-// argValue returns the value of key=value in a rule's arguments.
+// argValue returns the value of the last key=value in a rule's arguments.
 func argValue(rule PAMRule, key, def string) string {
 	for _, a := range rule.Args {
 		if k, v, ok := strings.Cut(a, "="); ok && k == key {
-			return v
+			def = v
 		}
 	}
 	return def
 }
 
-// addArgs applies module arguments, which override configuration files.
-func addArgs(s map[string]facts.Setting, rule PAMRule, foldCase bool) {
+// moduleArgs are the arguments of a module that reads its options from them.
+type moduleArgs struct {
+	words   []string // options that are on when the word is there
+	numbers []string // name=number: what follows the digits does not matter
+	texts   []string // name=text
+	prefix  bool     // a word is one that starts with the option
+	anyCase bool
+}
+
+var (
+	pwhistoryArgs = moduleArgs{anyCase: true, words: []string{"debug", "enforce_for_root", "use_authtok", "use_first_pass", "try_first_pass"},
+		numbers: []string{"remember", "retry"}, texts: []string{"authtok_type", "file", "conf"}}
+	pamUnixArgs  = moduleArgs{numbers: []string{"remember"}}
+	cracklibArgs = moduleArgs{prefix: true, words: []string{"debug", "reject_username", "gecoscheck", "enforce_for_root", "use_authtok", "use_first_pass", "try_first_pass"},
+		numbers: []string{"retry", "difok", "minlen", "dcredit", "ucredit", "lcredit", "ocredit", "minclass", "maxrepeat", "maxsequence", "maxclassrepeat"},
+		texts:   []string{"type", "dictpath"}}
+	tally2Args = moduleArgs{words: []string{"debug", "serialize", "magic_root", "even_deny_root", "even_deny_root_account", "quiet", "silent", "no_log_info", "audit"},
+		numbers: []string{"deny", "lock_time", "unlock_time", "root_unlock_time"}, texts: []string{"file", "onerr"}}
+)
+
+// addArgs applies module arguments, which override configuration files, as the
+// module does: a word that it does not know changes nothing. So
+// "deny = 5" is none of its options, nor is "enforce_for_root=1" a word.
+func addArgs(s map[string]facts.Setting, rule PAMRule, known moduleArgs) {
 	for _, arg := range rule.Args {
-		key, value, hasValue := strings.Cut(arg, "=")
-		if !hasValue {
-			value = "1"
+		name, value, hasValue := strings.Cut(arg, "=")
+		if known.anyCase {
+			name = strings.ToLower(name)
 		}
-		if foldCase {
-			key = strings.ToLower(key)
+		if arg = name; hasValue {
+			arg += "=" + value
 		}
-		s[key] = facts.Setting{Value: value, Explicit: true, Source: rule.Source}
+		word := slices.IndexFunc(known.words, func(w string) bool { return arg == w || known.prefix && strings.HasPrefix(arg, w) })
+		switch {
+		case word >= 0:
+			name, value = known.words[word], "1"
+		case hasValue && slices.Contains(known.numbers, name):
+			value = strconv.FormatInt(int64(leadingInt(value)), 10)
+		case hasValue && slices.Contains(known.texts, name):
+		default:
+			continue
+		}
+		s[name] = facts.Setting{Value: value, Explicit: true, Source: rule.Source}
 	}
+}
+
+// leadingInt is the int that strtol in base 10 gives for the start of a value, 0
+// without a number.
+func leadingInt(value string) int32 {
+	value = strings.TrimLeft(value, asciiSpace)
+	end := 0
+	for end < len(value) && (value[end] >= '0' && value[end] <= '9' || end == 0 && (value[end] == '-' || value[end] == '+')) {
+		end++
+	}
+	n, _ := strconv.ParseInt(value[:end], 10, 64) // the largest or smallest number when it does not fit
+	return int32(n)                               //nolint:gosec // G115: as the modules store it
 }
 
 func addDefaults(s map[string]facts.Setting, defaults map[string]string, source string) {

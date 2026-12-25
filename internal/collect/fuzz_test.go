@@ -112,7 +112,7 @@ func FuzzShellEnvAsWritten(f *testing.F) {
 	}
 	wordRe := regexp.MustCompile("\\$\\{\\w+:?[-=+?]|\\$\\(|`|[<>]\\(")
 	f.Fuzz(func(t *testing.T, line string) {
-		if strings.Contains(line, "\n") {
+		if strings.Contains(line, "\n") || strings.Contains(line, "$[") { // arithmetic, in which a : is no separator
 			return
 		}
 		env := &ShellEnv{}
@@ -139,11 +139,23 @@ func FuzzShellEnvProfileD(f *testing.F) {
 	fuzzShellEnv(f, "/etc/profile.d/vmsctl-fuzz.sh", "rocky-9")
 }
 
+// addPAMSeeds adds the lines that libpam puts together, or splits, in a way of its own.
+func addPAMSeeds(f *testing.F) {
+	for _, text := range []string{
+		"\\\n\n", "\\\n# old\nauth required pam_deny.so\n", "  \\\n\\\n   \n", "auth sufficient pam_unix.so \\\n\nauth required pam_deny.so\n",
+		"auth sufficient pam_unix.so \\", "auth [default=die\\] pam_unix.so [a b]\r\n", "\r\n",
+	} {
+		f.Add([]byte(text))
+	}
+}
+
 func FuzzPAMCommonAuth(f *testing.F) {
+	addPAMSeeds(f)
 	fuzzCollector(f, pamCollector{}, "/etc/pam.d/common-auth", "debian-12")
 }
 
 func FuzzPAMSSHD(f *testing.F) {
+	addPAMSeeds(f)
 	fuzzCollector(f, pamCollector{}, "/etc/pam.d/sshd", "debian-12")
 }
 
