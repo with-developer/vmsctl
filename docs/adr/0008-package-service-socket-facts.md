@@ -489,10 +489,10 @@ write down the variables that each program is run with, to see whether a script 
 
 - What a program is run with is put together for a script only. The script of kdump takes 3.4 to 4.6 MiB then, from 22. The rest is
   real: it runs `dracut`, `lsinitrd` and `grubby` with 34 different lists of arguments, and what a script starts depends on them.
-- **The limit is 12 MiB for a command line**, and 24 MiB for the search of the servers whose configuration is read, of which the script of kdump takes up to 13.
+- **The limit is 12 MiB for a command line**, and 16 MiB (from 4) for the search of the servers whose configuration is read, of which the script of kdump takes up to 13.
 - To look at a program that is no script counts as a part of its length. It was free, so that an image with links to one large file
   could take twenty seconds for each command line, before the limit too.
-- The commands of a unit share four times the limit, and so do the entries of inetd and xinetd. What a command runs that has too little left is not
+- The commands of a unit share twice the limit, and so do the entries of inetd and xinetd. What a command runs that has too little left is not
   known. To read what a script of OpenRC says of other services keeps the limit of 2 MiB.
-- The worst texts that we tried take 1.6 seconds for a command line on a laptop, and 0.3 seconds before. The collector has 30 seconds. When
+- The worst texts that we tried take 1.3 seconds for a command line on a laptop, and 0.3 seconds before. The collector has 30 seconds. When
   they are over it follows no more commands, and the checks are `ERROR`, never `PASS`.

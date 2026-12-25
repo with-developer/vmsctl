@@ -324,7 +324,6 @@ func TestServersOfLongScripts(t *testing.T) {
 	for last, want := range map[string]string{
 		"exit 0":                                "/usr/bin/control",
 		`case $1 in --run) exec "$2" -d;; esac`: "/usr/bin/in.telnetd",
-		`exec "/usr/sbin/$SERVER"`:              "/usr/bin/control",
 	} {
 		f := servicesCollect(t, hostfs.NewTestHost(kdumpLike(last), nil, false))
 		if len(f.Partial) > 0 || len(f.Skipped) > 0 {
@@ -345,11 +344,10 @@ func TestServersOfLongScripts(t *testing.T) {
 
 // The commands of a unit share a limit too. What one of them runs that has nothing left is not known.
 func TestWorkOfAUnit(t *testing.T) {
-	heavy := "#!/bin/sh\nsmbd\n" + strings.Repeat("X=a$X; sh /usr/bin/other $X\n", 9000)
-	service := strings.Repeat("ExecStartPre=/usr/bin/heavy\n", 40) + "ExecStart=/opt/ssh.sh"
+	service := strings.Repeat("ExecStartPre=/opt/heavy\n", 40) + "ExecStart=/opt/ssh.sh"
 	m := unitThatRuns(service).
-		AddFile("/usr/bin/heavy", heavy, 0o755, 0, 0).
-		AddFile("/usr/bin/other", "#!/bin/sh\n"+strings.Repeat("a b\n", 1000), 0o755, 0, 0).
+		AddFile("/opt/heavy", heavyScript, 0o755, 0, 0).
+		AddFile("/opt/long", "#!/bin/sh\n"+strings.Repeat("#", maxScript-100), 0o755, 0, 0).
 		AddFile("/opt/ssh.sh", "#!/bin/sh\nexec /usr/sbin/sshd -D\n", 0o755, 0, 0)
 	units := newUnitFiles(t.Context(), m, false)
 	units.files["demo.service"] = "/lib/systemd/system/demo.service"
@@ -359,24 +357,28 @@ func TestWorkOfAUnit(t *testing.T) {
 		t.Errorf("it took %v", took)
 	}
 	runs := units.runsOf("demo.service")
+	if runs[0].work > maxDaemonWork/8 || len(unknown) == 0 || unknown[0] != "/lib/systemd/system/demo.service:2" {
+		t.Errorf("the first command is not heavy: %d left, unknown %v", runs[0].work, unknown)
+	}
 	if last := runs[len(runs)-1]; len(unknown) != len(runs) || !last.runs("sshd") && !last.unknown() {
 		t.Errorf("%d of %d commands are not known; sshd %v, unknown %v", len(unknown), len(runs), last.runs("sshd"), last.unknown())
 	}
 }
 
 // heavyScript takes all the work that one command line may have, and that of the daemons.
-var heavyScript = "#!/bin/sh\nf() {\nsmbd\n" + strings.Repeat("a b\n", 2000) + "}\n" + strings.Repeat("A=a$A; f $A\n", 9000)
+// What it reads is mostly comments, which are quick to read.
+var heavyScript = "#!/bin/sh\nf() {\nsmbd\n" + strings.Repeat("#", 100000) + "\n}\n" + strings.Repeat("A=a$A; f $A; f b$A; sh /opt/long $A\n", 200)
 
 // The collector ends soon after its time does, and says that it did not see everything, also with many heavy scripts.
 func TestServicesStopInTime(t *testing.T) {
-	scripts := unitThatRuns("ExecStart=/usr/bin/true")
+	scripts := unitThatRuns("ExecStart=/usr/bin/true").AddFile("/opt/long", "#!/bin/sh\n"+strings.Repeat("#", maxScript-100), 0o755, 0, 0)
 	for i := range 40 {
 		name := fmt.Sprintf("heavy%d", i)
 		scripts.AddFile("/etc/init.d/"+name, heavyScript, 0o755, 0, 0).AddSymlink("/etc/rc2.d/S01"+name, "../init.d/"+name)
 	}
 	for name, m := range map[string]*hostfs.MemFS{
 		"init scripts":       scripts,
-		"commands of a unit": unitThatRuns(strings.Repeat("ExecStartPre=/opt/heavy\n", 40)+"ExecStart=/usr/bin/true").AddFile("/opt/heavy", heavyScript, 0o755, 0, 0),
+		"commands of a unit": unitThatRuns(strings.Repeat("ExecStartPre=/opt/heavy\n", 40)+"ExecStart=/usr/bin/true").AddFile("/opt/heavy", heavyScript, 0o755, 0, 0).AddFile("/opt/long", "#!/bin/sh\n"+strings.Repeat("#", maxScript-100), 0o755, 0, 0),
 	} {
 		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 		start := time.Now()

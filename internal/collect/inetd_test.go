@@ -266,8 +266,8 @@ func TestInetdWork(t *testing.T) {
 
 // An entry that takes all that one may leaves enough for the next ones.
 func TestInetdWorkOfOneEntry(t *testing.T) {
-	m := inetdHost().AddFile("/opt/heavy", heavyScript, 0o755, 0, 0).
-		AddFile(inetdConf, "one stream tcp nowait root /opt/heavy x\ntwo stream tcp nowait root /opt/heavy y\nbar stream tcp nowait root /usr/local/bin/run.sh x\n", 0o644, 0, 0)
+	m := inetdHost().AddFile("/opt/heavy", heavyScript, 0o755, 0, 0).AddFile("/opt/long", "#!/bin/sh\n"+strings.Repeat("#", maxScript-100), 0o755, 0, 0).
+		AddFile(inetdConf, "one stream tcp nowait root /opt/heavy x\nbar stream tcp nowait root /usr/local/bin/run.sh x\n", 0o644, 0, 0)
 	f := servicesCollect(t, hostfs.NewTestHost(m, nil, false))
 	if got := startedNames(f.Value.(*Services)); !strings.Contains(got, "inetd:bar:/usr/sbin/in.telnetd") || !slices.Contains(f.Partial, "started") {
 		t.Errorf("started %s, partial %v", got, f.Partial)

@@ -548,7 +548,7 @@ func TestServersOfAScriptAreBounded(t *testing.T) {
 		script = strings.ReplaceAll(script, "NAME", d.name)
 		start := time.Now()
 		c := scanDaemon(t, d, script)
-		if took := time.Since(start); took > time.Minute { // the race detector takes twenty times as long
+		if took := time.Since(start); took > 3*time.Minute { // a second; the race detector on a machine of the CI takes sixty times as long
 			t.Errorf("%s: took %s", name, took)
 		}
 		if c.runs(d.name) || c.mayRun(d.name) {

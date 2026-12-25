@@ -28,7 +28,7 @@ const (
 	// scripts run dracut, lsinitrd and grubby in many ways: 4.6 MiB with the packages of a server, and 13 MiB of maxDaemonWork.
 	maxCommandWork = 12 << 20
 	// maxUnitWork bounds that on all command lines of a unit.
-	maxUnitWork = 4 * (maxCommandWork + maxDaemonWork)
+	maxUnitWork = 2 * (maxCommandWork + maxDaemonWork)
 	// maxCommandDepth is how many programs may run each other.
 	maxCommandDepth = 32
 	// scriptLookup is the work of finding out whether a program can be a script, in bytes read. One that turns out to be none is read
