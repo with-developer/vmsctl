@@ -103,7 +103,7 @@ JSON with a schema, SARIF, JUnit, Markdown and CSV, an exit code that follows th
 | `essentials`: what most hardening guides agree on | 32 (ES-01–ES-32) | most in full; a few also list what a person should review (admin groups, set-ID programs, firewall rules) |
 | Your own policy as a [pack](docs/packs.md) | yours | the same YAML checks, tested with `vmsctl pack test` |
 
-152 checks behind them, each in the [rule reference](docs/rules.md). Titles and descriptions are vmsctl's own;
+153 checks behind them, each in the [rule reference](docs/rules.md). Titles and descriptions are vmsctl's own;
 profiles reference control IDs only.
 
 ## What a scan looks like
