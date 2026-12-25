@@ -238,6 +238,23 @@ func TestFactsDocIsUpToDate(t *testing.T) {
 	}
 }
 
+// The READMEs say how many checks there are.
+func TestReadmesCountTheChecks(t *testing.T) {
+	content, err := engine.Load(rules.FS, profiles.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for file, format := range map[string]string{"README.md": "%d checks behind them", "README.ko.md": "점검 %d개로"} {
+		data, err := os.ReadFile(filepath.Join("..", "..", file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := fmt.Sprintf(format, len(content.Checks)); !strings.Contains(string(data), want) {
+			t.Errorf("%s does not say %q", file, want)
+		}
+	}
+}
+
 func TestRenderCoversEveryControlAndCheck(t *testing.T) {
 	content, err := engine.Load(rules.FS, profiles.FS)
 	if err != nil {

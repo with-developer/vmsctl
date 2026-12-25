@@ -1,4 +1,4 @@
-<!-- translated from docs/stig.md @ 04c84c8 -->
+<!-- translated from docs/stig.md @ dada3766 -->
 # DISA STIG 프로파일 (Ubuntu 22.04, RHEL 9)
 
 vmsctl에서 미국 기준을 다루는 프로파일은 미 국방부가 DISA를 통해 공개하는
@@ -147,7 +147,7 @@ auditd.conf, sudo 정책의 세부 사항, 커널 모듈, 부트로더, 그래�
 설정되어 있는지를 보여 줄 뿐이고, 그 배포판의 STIG를 충족한다는 뜻은 아닙니다. 그런 STIG는 없기 때문입니다. `215010`(subscription-manager)은 구독이
 없는 호스트에서는 의미가 거의 없으니 [예외](configuration.ko.md#예외waiver)로 기록하세요. 다른 호스트에서는 모든 점검 항목이 `NOT_APPLICABLE`입니다.
 
-**같은 원칙.** 점검은 STIG의 점검 내용이 요구하는 것과 같거나 그보다 엄격하게 판정할 때만 연결하고, 더 느슨하면 연결하지 않습니다. 이 STIG에는 설정이
+**같은 원칙.** 점검은 STIG의 점검 내용이 요구하는 것과 같거나 그보다 엄격하게 판정할 때만 연결합니다. 몇 가지 다른 점은 아래에 적었습니다. 이 STIG에는 설정이
 파일에 적혀 있기를 요구하는 항목이 많습니다. 기본값이 맞더라도 줄이 없거나 주석으로 되어 있으면 지적 사항입니다. 그래서 `ssh.setting`,
 `accounts.lockout-setting`, `accounts.pwquality-file-setting`은 기본값을 인정하지 않습니다. 가장 가까운 점검이 STIG보다 느슨한 항목은 뺐습니다. 예를 들면
 `611010`(pwquality.conf의 `retry`: Enterprise Linux가 기본으로 넣는 PAM 줄의 옵션이 파일의 값을 대신합니다), `412035`(`TMOUT`: 지금 있는 점검은
