@@ -23,6 +23,7 @@ manual:
   guidance_ko: >-
     나열된 계정이 모두 아직 필요한지, 특히 퇴사한 사람의 계정이 없는지 확인하세요. lp, uucp, games 같은 기본 계정은 로그인 셸이 주어졌을 때만 여기에
     나타나는데, 원래는 셸이 없어야 합니다.
+  show_partial: true
   show: >-
     accounts.users.filter(u, u.login_shell).map(u, u.name + " (uid " + string(u.uid) + ", " + (u.shell == "" ? "/bin/sh, empty field" : u.shell) + ")")
 tests:

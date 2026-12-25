@@ -30,6 +30,7 @@ U-02 PASS
   accounts.password-quality-root PASS
     - pam.password_quality.module = "pam_pwquality.so"
     - pam.password_quality.settings.enforcing = "1" (default)  [default (libpwquality 1.2)]
+    - pam.password_quality.settings["enforce_for_root"] = "1" (explicit)  [/etc/pam.d/system-auth:13]
   accounts.password-max-age PASS
     - "90" (explicit); expected 1–90  [/etc/login.defs:25]
   accounts.password-max-age-existing PASS
@@ -37,6 +38,7 @@ U-02 PASS
     - "1" (explicit); expected 1–99999  [/etc/login.defs:26]
   accounts.password-history PASS
     - pam.password_history.module = "pam_pwhistory.so"
+    - pam.password_history.settings.enforce_for_root = "1" (explicit)  [/etc/pam.d/system-auth:14]
     - pam.password_history.settings.remember = "4" (explicit)  [/etc/pam.d/system-auth:14]
 
 U-03 PASS

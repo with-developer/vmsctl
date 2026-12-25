@@ -40,7 +40,7 @@ func (rhostsCollector) Type() reflect.Type    { return reflect.TypeFor[Rhosts]()
 
 func (rhostsCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, error) {
 	r := &Rhosts{System: []RhostsFile{}, Homes: []RhostsFile{}}
-	out := engine.Facts{Value: r, Complete: true}
+	out := engine.Facts{Value: r, Complete: true, Notes: directoryNote(h.FS, "passwd", "homes")}
 	partial := map[string]bool{}
 	missed := func(field, problem string) {
 		if !partial[field] {

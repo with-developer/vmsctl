@@ -63,6 +63,15 @@ type Facts struct {
 	// what to do about it, for the reason of a check that needs one. It decides
 	// nothing.
 	Absent string
+	// Notes say what the facts leave out by design: they decide nothing, and are a line of the evidence of a check that passes, or that a
+	// person decides, when it reads one of the fields.
+	Notes []Note
+}
+
+// Note is a remark about fields (json names) of the facts. Of several notes with one key, a check has the first.
+type Note struct {
+	Fields    []string
+	Key, Text string // of the evidence
 }
 
 // timeoutCollector is a collector that needs longer than the scan's
@@ -162,9 +171,13 @@ func runCollector(ctx context.Context, c Collector, h *hostfs.Host, timeout time
 	case !isFacts(r.facts.Value, c.Type()):
 		r.err = fmt.Errorf("collector returned %T, want *%s", r.facts.Value, c.Type())
 	default:
-		for _, f := range slices.Concat(r.facts.Unknown, r.facts.Partial) {
+		named := slices.Concat(r.facts.Unknown, r.facts.Partial)
+		for _, n := range r.facts.Notes {
+			named = append(named, n.Fields...)
+		}
+		for _, f := range named {
 			if !hasField(c.Type(), f) {
-				r.err = fmt.Errorf("collector marked %q unknown or partial, which is not a field of %s", f, c.Type())
+				r.err = fmt.Errorf("collector marked %q unknown or partial, or has a note about it, which is not a field of %s", f, c.Type())
 			}
 		}
 	}

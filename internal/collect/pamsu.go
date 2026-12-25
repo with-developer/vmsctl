@@ -288,7 +288,7 @@ func (r *pamReader) otherGroupSource() string {
 		if trimASCII(database) != "group" {
 			continue
 		}
-		for _, service := range []string{"sss", "ldap", "winbind", "nis", "nisplus", "hesiod"} {
+		for _, service := range directoryServices {
 			if slices.Contains(fieldsASCII(services), service) {
 				return "/etc/nsswitch.conf names " + service + " for groups too"
 			}
