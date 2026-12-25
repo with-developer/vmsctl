@@ -14,9 +14,9 @@ rationale: >-
 rationale_ko: >-
   보안 도구나 서비스가 있어야 하는 점검 항목은 그 패키지가 없으면 충족할 수 없습니다.
 remediation: >-
-  Install the package with the package manager (for example `apt install <package>`).
+  Install the package with the package manager (for example `dnf install <package>` or `apt install <package>`).
 remediation_ko: >-
-  패키지 관리자로 설치하세요(예: `apt install 패키지`).
+  패키지 관리자로 설치하세요(예: `dnf install 패키지`, `apt install 패키지`).
 applies: >-
   params.package != "" && (packages.manager == "dpkg" || packages.manager == "rpm")
 params:

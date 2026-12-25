@@ -14,9 +14,9 @@ rationale: >-
 rationale_ko: >-
   필요하지 않은 패키지는 계속 패치해야 하고 공격받을 수 있는 코드와, 대개는 대기 중인 서비스를 더합니다.
 remediation: >-
-  Remove the package with the package manager (for example `apt remove <package>`).
+  Remove the package with the package manager (for example `dnf remove <package>` or `apt remove <package>`).
 remediation_ko: >-
-  패키지 관리자로 제거하세요(예: `apt remove 패키지`).
+  패키지 관리자로 제거하세요(예: `dnf remove 패키지`, `apt remove 패키지`).
 applies: >-
   params.package != "" && (packages.manager == "dpkg" || packages.manager == "rpm")
 params:

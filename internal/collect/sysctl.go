@@ -58,12 +58,18 @@ var sysctlKeys = []string{
 	"fs.protected_hardlinks",
 	"fs.protected_symlinks",
 	"fs.suid_dumpable",
+	corePattern,
 	"kernel.dmesg_restrict",
+	"kernel.kexec_load_disabled",
 	"kernel.kptr_restrict",
+	"kernel.perf_event_paranoid",
 	"kernel.randomize_va_space",
+	"kernel.unprivileged_bpf_disabled",
 	"kernel.yama.ptrace_scope",
+	"net.core.bpf_jit_harden", // only root can read it
 	"net.ipv4.conf.all.accept_redirects",
 	"net.ipv4.conf.all.accept_source_route",
+	allForwarding,
 	"net.ipv4.conf.all.log_martians",
 	"net.ipv4.conf.all.rp_filter",
 	"net.ipv4.conf.all.send_redirects",
@@ -73,8 +79,27 @@ var sysctlKeys = []string{
 	"net.ipv4.conf.default.rp_filter",
 	"net.ipv4.conf.default.send_redirects",
 	"net.ipv4.icmp_echo_ignore_broadcasts",
+	"net.ipv4.icmp_ignore_bogus_error_responses",
+	ipForward,
 	"net.ipv4.tcp_syncookies",
+	"net.ipv6.conf.all.accept_ra",
+	"net.ipv6.conf.all.accept_redirects",
+	"net.ipv6.conf.all.accept_source_route",
+	"net.ipv6.conf.all.forwarding",
+	"net.ipv6.conf.default.accept_ra",
+	"net.ipv6.conf.default.accept_redirects",
+	"net.ipv6.conf.default.accept_source_route",
+	"user.max_user_namespaces",
 }
+
+// corePattern is the name of the core dump files, or "|" and the program that gets the dumps.
+const corePattern = "kernel.core_pattern"
+
+// ipForward and allForwarding are two names of one parameter of the kernel: what is written to either is read from both.
+const (
+	ipForward     = "net.ipv4.ip_forward"
+	allForwarding = "net.ipv4.conf.all.forwarding"
+)
 
 // sysctlDirs are the directories of sysctl.d(5) in the order of precedence: a file of a name in a directory
 // before another hides the file of that name in the later one.
@@ -99,8 +124,9 @@ func (sysctlCollector) Name() string { return "sysctl" }
 
 // Version 2 leaves unknown what hidden files change (#492), 3 what only a wildcard sets (#501), and 4 what /etc/sysctl.conf
 // changes where systemd-sysctl does not read it last (#511). Version 5 adds the interfaces that accept or send redirects,
-// 6 the ones that rp_filter, log_martians and accept_source_route leave open (#594).
-func (sysctlCollector) Version() int          { return 6 }
+// 6 the ones that rp_filter, log_martians and accept_source_route leave open (#594), and 7 the parameters that the STIG for RHEL 9
+// asks for; one that cannot be read leaves the others known (#701).
+func (sysctlCollector) Version() int          { return 7 }
 func (sysctlCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (sysctlCollector) Type() reflect.Type    { return reflect.TypeFor[Sysctl]() }
 
@@ -110,22 +136,24 @@ func (sysctlCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fact
 		return engine.Facts{Value: s, Complete: true}, nil
 	}
 	if h.Live {
-		var skipped []string
+		var skipped, unknown []string
 		for _, key := range sysctlKeys {
 			file := "/proc/sys/" + strings.ReplaceAll(key, ".", "/")
 			data, err := h.FS.ReadFile(file)
 			switch {
 			case err == nil:
-				s.Params[key] = facts.Setting{Value: sysctlValue(string(data)), Explicit: true, Source: file} // what the kernel holds, from /proc/sys
+				s.Params[key] = facts.Setting{Value: sysctlValue(key, string(data)), Explicit: true, Source: file} // what the kernel holds, from /proc/sys
 			case hostfs.IsMissing(err):
 				// The kernel has no such parameter (a module that is not loaded, no Yama): absent, so a check
 				// that needs it cannot decide.
 			default:
+				// One that cannot be read leaves the others known: only root can read net.core.bpf_jit_harden.
 				skipped = append(skipped, fmt.Sprintf("%s: %v", file, err))
+				unknown = append(unknown, "params."+key)
 			}
 		}
 		partial, why := s.liveInterfaces(ctx, h.FS)
-		return engine.Facts{Value: s, Complete: len(skipped) == 0, Partial: partial, Skipped: append(skipped, why...)}, nil
+		return engine.Facts{Value: s, Complete: true, Unknown: unknown, Partial: partial, Skipped: append(skipped, why...)}, nil
 	}
 
 	// A mounted root: what the configuration files set at boot. The files of every directory, by name, a file
@@ -230,6 +258,8 @@ func (sysctlCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fact
 			s.Params[key] = b.setting // the same either way; from a file that is read either way
 		}
 	}
+	s.oneForwarding(slices.Contains(f.Unknown, "params."+ipForward) || slices.Contains(f.Unknown, "params."+allForwarding), notKnown,
+		func(key string, other facts.Setting) { doubt(key, sysctlDoubt{other.Source, doubtForwarding}) })
 	for _, param := range eitherParams {
 		allKey := interfaceKey("all", param)
 		if set, ok := s.Params[allKey]; ok {
@@ -275,6 +305,31 @@ func (sysctlCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fact
 			"sysctl --system applies them, and which one runs is not known", strings.Join(hidden, ", "), strings.Join(differ, ", ")))
 	}
 	return f, nil
+}
+
+// oneForwarding makes the two names of the forwarding of all interfaces say the same. One that the files do not set is what the
+// other one is, and where one is not known neither is. Where they set both to different values, the one that is applied last counts; which one that is differs between
+// the tools (a line that says the same as an earlier one of its key keeps the place of that one for systemd-sysctl), so neither is
+// known, and differ is called for each with the setting of the other.
+func (s *Sysctl) oneForwarding(unsure bool, notKnown func(key string), differ func(key string, other facts.Setting)) {
+	ip, hasIP := s.Params[ipForward]
+	all, hasAll := s.Params[allForwarding]
+	switch {
+	case unsure:
+		delete(s.Params, ipForward)
+		delete(s.Params, allForwarding)
+		notKnown(ipForward)
+		notKnown(allForwarding)
+	case hasIP && hasAll && ip.Value != all.Value:
+		delete(s.Params, ipForward)
+		delete(s.Params, allForwarding)
+		differ(ipForward, all)
+		differ(allForwarding, ip)
+	case hasIP && !hasAll:
+		s.Params[allForwarding] = ip
+	case hasAll && !hasIP:
+		s.Params[ipForward] = all
+	}
 }
 
 // sysctlFiles orders the configuration files that matches (the *.conf files of sysctlDirs, in their order) hold:
@@ -340,14 +395,15 @@ func leadsToSysctlConf(fsys hostfs.FS, link string, read func(string) ([]byte, b
 type sysctlDoubt struct{ at, why string }
 
 const (
-	doubtWildcard = "set by a wildcard key, which not every version of systemd-sysctl and procps's sysctl --system applies"
-	doubtExcluded = `taken out by a "-key" line after a line that sets it: systemd-sysctl does not set it, procps's sysctl --system does`
-	doubtDash     = `set by a "-key = value" line, which not every version of systemd-sysctl and procps's sysctl --system applies`
-	doubtConf     = "procps's sysctl --system reads this file after all others, systemd-sysctl does not read it (no link in sysctl.d leads to it), and which one runs is not known"
-	doubtConfLink = "procps's sysctl --system reads this file after all others, systemd-sysctl in the place of its link in sysctl.d, before %s, and which one runs is not known"
-	doubtNumber   = "not a number, which the kernel refuses"
-	doubtAddress  = "an interface that has an address before the files are applied keeps its own value, which the files do not say"
-	doubtSpelling = "the key is spelled in a way that systemd-sysctl and procps's sysctl --system do not read alike"
+	doubtWildcard   = "set by a wildcard key, which not every version of systemd-sysctl and procps's sysctl --system applies"
+	doubtExcluded   = `taken out by a "-key" line after a line that sets it: systemd-sysctl does not set it, procps's sysctl --system does`
+	doubtDash       = `set by a "-key = value" line, which not every version of systemd-sysctl and procps's sysctl --system applies`
+	doubtConf       = "procps's sysctl --system reads this file after all others, systemd-sysctl does not read it (no link in sysctl.d leads to it), and which one runs is not known"
+	doubtConfLink   = "procps's sysctl --system reads this file after all others, systemd-sysctl in the place of its link in sysctl.d, before %s, and which one runs is not known"
+	doubtNumber     = "not a number, which the kernel refuses"
+	doubtAddress    = "an interface that has an address before the files are applied keeps its own value, which the files do not say"
+	doubtForwarding = "net.ipv4.ip_forward and net.ipv4.conf.all.forwarding are the same parameter, and the files set them to different values"
+	doubtSpelling   = "the key is spelled in a way that systemd-sysctl and procps's sysctl --system do not read alike"
 )
 
 // sysctlDash is what the tools of a system do with the "-" of a "-key" line.
@@ -452,7 +508,7 @@ func sysctlFromFiles(files []string, read func(string) ([]byte, bool), dash sysc
 			case l.hasValue && l.dash && dash != dashKnown:
 				st = sysctlState{doubt: sysctlDoubt{l.at, doubtDash}}
 			case l.hasValue:
-				st = sysctlState{set: true, setting: facts.Setting{Value: l.value, Explicit: true, Source: l.at}}
+				st = sysctlState{set: true, setting: facts.Setting{Value: sysctlValue(l.key, l.value), Explicit: true, Source: l.at}}
 			case st.set:
 				st = sysctlState{doubt: sysctlDoubt{l.at, doubtExcluded}}
 			case !l.odd:
@@ -471,8 +527,18 @@ func sysctlFromFiles(files []string, read func(string) ([]byte, bool), dash sysc
 	return states
 }
 
-// sysctlValue is what a parameter holds as one line of text: runs of white space are one space.
-func sysctlValue(s string) string { return strings.Join(strings.Fields(s), " ") }
+// sysctlValue is what a parameter holds as one line of text: runs of white space are one space. Of a program that the kernel is to run for
+// a core dump only the path is kept: its arguments can hold a token.
+func sysctlValue(key, s string) string {
+	words := strings.Fields(s)
+	if key == corePattern && len(words) > 1 && strings.HasPrefix(words[0], "|") {
+		if words[0] == "|" { // the kernel wants no space there, and this is what the file has
+			return "| (a program that is not shown)"
+		}
+		return words[0] + " (with arguments that are not shown)"
+	}
+	return strings.Join(words, " ")
+}
 
 // sysctlLine is what one line of a file says of one parameter of sysctlKeys, or of an interface (interfaceKey).
 type sysctlLine struct {
@@ -504,7 +570,7 @@ func parseSysctl(file string, data []byte) []sysctlLine {
 			continue
 		}
 		name, odd := sysctlPath(key)
-		l := sysctlLine{at: fmt.Sprintf("%s:%d", file, i+1), value: sysctlValue(value), hasValue: hasValue, dash: dash, odd: odd}
+		l := sysctlLine{at: fmt.Sprintf("%s:%d", file, i+1), value: strings.Join(strings.Fields(value), " "), hasValue: hasValue, dash: dash, odd: odd}
 		switch {
 		case !hasValue && strings.ContainsAny(name, "*?[{"):
 			continue // only a key without wildcards excludes

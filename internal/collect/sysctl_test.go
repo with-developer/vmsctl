@@ -159,16 +159,67 @@ func TestSysctlLive(t *testing.T) {
 	if got := s.Params["kernel.kptr_restrict"]; !got.Explicit || got.Source != "/proc/sys/kernel/kptr_restrict" {
 		t.Errorf("a value the running kernel holds is what it is, not a default: %+v", got)
 	}
-	// A parameter that cannot be read leaves the facts incomplete, never silently absent.
-	m.SetError("/proc/sys/kernel/dmesg_restrict", fs.ErrPermission)
-	_, complete, skipped := sysctlOf(t, m, true)
-	if complete || len(skipped) == 0 {
-		t.Errorf("complete %v skipped %v", complete, skipped)
+	// A parameter that cannot be read is unknown, never silently absent, and the others stay known: without root,
+	// net.core.bpf_jit_harden is one that cannot.
+	m.AddFile("/proc/sys/net/core/bpf_jit_harden", "2\n", 0o600, 0, 0)
+	m.SetError("/proc/sys/net/core/bpf_jit_harden", fs.ErrPermission)
+	got, err := sysctlCollector{}.Collect(context.Background(), hostfs.NewTestHost(m, nil, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Complete || !slices.Equal(got.Unknown, []string{"params.net.core.bpf_jit_harden"}) || !strings.Contains(strings.Join(got.Skipped, " "), "bpf_jit_harden") {
+		t.Errorf("complete %v unknown %v skipped %v", got.Complete, got.Unknown, got.Skipped)
 	}
 	// /etc is not read on a live host: the kernel is the truth.
 	m.AddFile("/etc/sysctl.d/10-x.conf", "kernel.kptr_restrict = 0\n", 0o644, 0, 0)
 	if s, _, _ = sysctlOf(t, m, true); s.Params["kernel.kptr_restrict"].Value != "1" {
 		t.Errorf("a live host follows its files: %+v", s.Params["kernel.kptr_restrict"])
+	}
+}
+
+// net.ipv4.ip_forward and net.ipv4.conf.all.forwarding are one parameter of the kernel: a check of either must not pass on the line
+// of one while a line of the other turns forwarding on.
+func TestSysctlForwardingHasTwoNames(t *testing.T) {
+	const ip, all = "net.ipv4.ip_forward", "net.ipv4.conf.all.forwarding"
+	for _, tt := range []struct{ name, conf, want string }{
+		{"neither", "kernel.kptr_restrict = 1\n", ""},
+		{"the short name", ip + " = 1\n", "1"},
+		{"the long name", all + " = 0\n", "0"},
+		{"both alike", ip + " = 0\n" + all + " = 0\n", "0"},
+		{"both, not alike", all + " = 0\n" + ip + " = 1\n", "?"},
+		{"the last line says what the first does", all + " = 0\n" + ip + " = 1\n" + all + " = 0\n", "?"},
+		{"a wildcard for the long name", ip + " = 0\nnet.ipv4.conf.*.forwarding = 1\n", "?"},
+	} {
+		m := hostfs.NewMemFS().AddFile("/etc/os-release", "ID=rocky\nVERSION_ID=9.4\n", 0o644, 0, 0).AddFile("/etc/sysctl.d/10.conf", tt.conf, 0o644, 0, 0)
+		got := sysctlFacts(t, m)
+		s := got.Value.(*Sysctl)
+		for _, key := range []string{ip, all} {
+			unknown := slices.Contains(got.Unknown, "params."+key)
+			if unknown != (tt.want == "?") || !got.Complete {
+				t.Errorf("%s: %s: unknown %v, complete %v, skipped %q", tt.name, key, unknown, got.Complete, got.Skipped)
+			}
+			param(t, s, key, strings.TrimPrefix(tt.want, "?"))
+		}
+		if tt.want == "?" && len(got.Skipped) == 0 {
+			t.Errorf("%s: nothing says why", tt.name)
+		}
+	}
+}
+
+// The arguments of a program that gets the core dumps can hold a token, so only its path is kept, and it never reads as |/bin/false.
+func TestSysctlCorePatternWithoutArguments(t *testing.T) {
+	for _, tt := range []struct{ pattern, want string }{
+		{"|/bin/false", "|/bin/false"},
+		{"core", "core"},
+		{"/var/crash/%e core.%p", "/var/crash/%e core.%p"},
+		{"|/usr/lib/systemd/systemd-coredump %P %u", "|/usr/lib/systemd/systemd-coredump (with arguments that are not shown)"},
+		{"|/bin/false --token=PLANTED", "|/bin/false (with arguments that are not shown)"},
+		{"| /bin/false --token=PLANTED", "| (a program that is not shown)"},
+	} {
+		live, _, _ := sysctlOf(t, hostfs.NewMemFS().AddFile("/proc/sys/kernel/core_pattern", tt.pattern+"\n", 0o644, 0, 0), true)
+		param(t, live, "kernel.core_pattern", tt.want)
+		root, _, _ := sysctlOf(t, hostfs.NewMemFS().AddFile("/etc/sysctl.d/10.conf", "kernel.core_pattern = "+tt.pattern+"\n", 0o644, 0, 0), false)
+		param(t, root, "kernel.core_pattern", tt.want)
 	}
 }
 

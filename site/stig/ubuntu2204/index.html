@@ -120,7 +120,7 @@ sudo vmsctl scan --profile stig-ubuntu2204</code></pre>
 <h3><code>services.unit-masked</code> A systemd unit that the control forbids is masked</h3>
 <p>Checks that the systemd unit named by the parameter <code>unit</code> (such as ctrl-alt-del.target) is masked: linked to /dev/null, so nothing can start it. The profile that uses this check says which unit. Only a profile sets the parameter.</p>
 <p><b>Why it matters.</b> Some units must never run on a server (a key press that reboots it, a service that has no place there); only masking keeps another unit or a person from starting them.</p>
-<p><b>How to fix it.</b> Mask the unit (<code>systemctl mask &lt;unit&gt;</code>).</p>
+<p><b>How to fix it.</b> Mask the unit (<code>systemctl mask &lt;unit&gt;</code>), also when it is not installed. When that says that the file exists already, run <code>systemctl disable &lt;unit&gt;</code> first.</p>
 <p class="muted">Values used for this control: <code>unit</code> = <code>ctrl-alt-del.target</code></p>
 </div>
 </section>
@@ -151,7 +151,7 @@ sudo vmsctl scan --profile stig-ubuntu2204</code></pre>
 <h3><code>packages.installed</code> A package that the control requires is installed</h3>
 <p>Checks that the package named by the parameter <code>package</code> is installed (dpkg or rpm). The profile that uses this check says which package; a package that was removed but left its configuration files, or that is only unpacked or half configured, is not installed. Only a profile sets the parameter.</p>
 <p><b>Why it matters.</b> A control that needs a security tool or a service on the host cannot be met without its package.</p>
-<p><b>How to fix it.</b> Install the package with the package manager (for example <code>apt install &lt;package&gt;</code>).</p>
+<p><b>How to fix it.</b> Install the package with the package manager (for example <code>dnf install &lt;package&gt;</code> or <code>apt install &lt;package&gt;</code>).</p>
 <p class="muted">Values used for this control: <code>package</code> = <code>libpam-pwquality</code></p>
 </div>
 </section>
@@ -162,7 +162,7 @@ sudo vmsctl scan --profile stig-ubuntu2204</code></pre>
 <h3><code>packages.installed</code> A package that the control requires is installed</h3>
 <p>Checks that the package named by the parameter <code>package</code> is installed (dpkg or rpm). The profile that uses this check says which package; a package that was removed but left its configuration files, or that is only unpacked or half configured, is not installed. Only a profile sets the parameter.</p>
 <p><b>Why it matters.</b> A control that needs a security tool or a service on the host cannot be met without its package.</p>
-<p><b>How to fix it.</b> Install the package with the package manager (for example <code>apt install &lt;package&gt;</code>).</p>
+<p><b>How to fix it.</b> Install the package with the package manager (for example <code>dnf install &lt;package&gt;</code> or <code>apt install &lt;package&gt;</code>).</p>
 <p class="muted">Values used for this control: <code>package</code> = <code>chrony</code></p>
 </div>
 </section>
@@ -173,7 +173,7 @@ sudo vmsctl scan --profile stig-ubuntu2204</code></pre>
 <h3><code>packages.absent</code> A package that the control forbids is not installed</h3>
 <p>Checks that the package named by the parameter <code>package</code> is not installed (dpkg or rpm), nor those of <code>package_2</code> and <code>package_3</code>, for a service that a distribution has in several packages. The profile that uses this check says which packages. Only a profile sets the parameters.</p>
 <p><b>Why it matters.</b> A package that is not needed adds code, and often a listening service, that has to be kept patched and can be attacked.</p>
-<p><b>How to fix it.</b> Remove the package with the package manager (for example <code>apt remove &lt;package&gt;</code>).</p>
+<p><b>How to fix it.</b> Remove the package with the package manager (for example <code>dnf remove &lt;package&gt;</code> or <code>apt remove &lt;package&gt;</code>).</p>
 <p class="muted">Values used for this control: <code>package</code> = <code>systemd-timesyncd</code></p>
 </div>
 </section>
@@ -184,7 +184,7 @@ sudo vmsctl scan --profile stig-ubuntu2204</code></pre>
 <h3><code>packages.absent</code> A package that the control forbids is not installed</h3>
 <p>Checks that the package named by the parameter <code>package</code> is not installed (dpkg or rpm), nor those of <code>package_2</code> and <code>package_3</code>, for a service that a distribution has in several packages. The profile that uses this check says which packages. Only a profile sets the parameters.</p>
 <p><b>Why it matters.</b> A package that is not needed adds code, and often a listening service, that has to be kept patched and can be attacked.</p>
-<p><b>How to fix it.</b> Remove the package with the package manager (for example <code>apt remove &lt;package&gt;</code>).</p>
+<p><b>How to fix it.</b> Remove the package with the package manager (for example <code>dnf remove &lt;package&gt;</code> or <code>apt remove &lt;package&gt;</code>).</p>
 <p class="muted">Values used for this control: <code>package</code> = <code>ntp</code></p>
 </div>
 </section>
@@ -195,7 +195,7 @@ sudo vmsctl scan --profile stig-ubuntu2204</code></pre>
 <h3><code>packages.absent</code> A package that the control forbids is not installed</h3>
 <p>Checks that the package named by the parameter <code>package</code> is not installed (dpkg or rpm), nor those of <code>package_2</code> and <code>package_3</code>, for a service that a distribution has in several packages. The profile that uses this check says which packages. Only a profile sets the parameters.</p>
 <p><b>Why it matters.</b> A package that is not needed adds code, and often a listening service, that has to be kept patched and can be attacked.</p>
-<p><b>How to fix it.</b> Remove the package with the package manager (for example <code>apt remove &lt;package&gt;</code>).</p>
+<p><b>How to fix it.</b> Remove the package with the package manager (for example <code>dnf remove &lt;package&gt;</code> or <code>apt remove &lt;package&gt;</code>).</p>
 <p class="muted">Values used for this control: <code>package</code> = <code>rsh-server</code></p>
 </div>
 </section>
@@ -206,7 +206,7 @@ sudo vmsctl scan --profile stig-ubuntu2204</code></pre>
 <h3><code>packages.absent</code> A package that the control forbids is not installed</h3>
 <p>Checks that the package named by the parameter <code>package</code> is not installed (dpkg or rpm), nor those of <code>package_2</code> and <code>package_3</code>, for a service that a distribution has in several packages. The profile that uses this check says which packages. Only a profile sets the parameters.</p>
 <p><b>Why it matters.</b> A package that is not needed adds code, and often a listening service, that has to be kept patched and can be attacked.</p>
-<p><b>How to fix it.</b> Remove the package with the package manager (for example <code>apt remove &lt;package&gt;</code>).</p>
+<p><b>How to fix it.</b> Remove the package with the package manager (for example <code>dnf remove &lt;package&gt;</code> or <code>apt remove &lt;package&gt;</code>).</p>
 <p class="muted">Values used for this control: <code>package</code> = <code>telnetd</code>, <code>package_2</code> = <code>telnetd-ssl</code>, <code>package_3</code> = <code>inetutils-telnetd</code></p>
 </div>
 </section>
@@ -217,7 +217,7 @@ sudo vmsctl scan --profile stig-ubuntu2204</code></pre>
 <h3><code>packages.absent</code> A package that the control forbids is not installed</h3>
 <p>Checks that the package named by the parameter <code>package</code> is not installed (dpkg or rpm), nor those of <code>package_2</code> and <code>package_3</code>, for a service that a distribution has in several packages. The profile that uses this check says which packages. Only a profile sets the parameters.</p>
 <p><b>Why it matters.</b> A package that is not needed adds code, and often a listening service, that has to be kept patched and can be attacked.</p>
-<p><b>How to fix it.</b> Remove the package with the package manager (for example <code>apt remove &lt;package&gt;</code>).</p>
+<p><b>How to fix it.</b> Remove the package with the package manager (for example <code>dnf remove &lt;package&gt;</code> or <code>apt remove &lt;package&gt;</code>).</p>
 <p class="muted">Values used for this control: <code>package</code> = <code>nfs-kernel-server</code></p>
 </div>
 </section>
@@ -228,7 +228,7 @@ sudo vmsctl scan --profile stig-ubuntu2204</code></pre>
 <h3><code>packages.installed</code> A package that the control requires is installed</h3>
 <p>Checks that the package named by the parameter <code>package</code> is installed (dpkg or rpm). The profile that uses this check says which package; a package that was removed but left its configuration files, or that is only unpacked or half configured, is not installed. Only a profile sets the parameter.</p>
 <p><b>Why it matters.</b> A control that needs a security tool or a service on the host cannot be met without its package.</p>
-<p><b>How to fix it.</b> Install the package with the package manager (for example <code>apt install &lt;package&gt;</code>).</p>
+<p><b>How to fix it.</b> Install the package with the package manager (for example <code>dnf install &lt;package&gt;</code> or <code>apt install &lt;package&gt;</code>).</p>
 <p class="muted">Values used for this control: <code>package</code> = <code>ufw</code></p>
 </div>
 </section>
@@ -270,7 +270,7 @@ sudo vmsctl scan --profile stig-ubuntu2204</code></pre>
 <h3><code>packages.installed</code> A package that the control requires is installed</h3>
 <p>Checks that the package named by the parameter <code>package</code> is installed (dpkg or rpm). The profile that uses this check says which package; a package that was removed but left its configuration files, or that is only unpacked or half configured, is not installed. Only a profile sets the parameter.</p>
 <p><b>Why it matters.</b> A control that needs a security tool or a service on the host cannot be met without its package.</p>
-<p><b>How to fix it.</b> Install the package with the package manager (for example <code>apt install &lt;package&gt;</code>).</p>
+<p><b>How to fix it.</b> Install the package with the package manager (for example <code>dnf install &lt;package&gt;</code> or <code>apt install &lt;package&gt;</code>).</p>
 <p class="muted">Values used for this control: <code>package</code> = <code>openssh-server</code></p>
 </div>
 </section>
@@ -438,7 +438,7 @@ sudo vmsctl scan --profile stig-ubuntu2204</code></pre>
 <h3><code>packages.installed</code> A package that the control requires is installed</h3>
 <p>Checks that the package named by the parameter <code>package</code> is installed (dpkg or rpm). The profile that uses this check says which package; a package that was removed but left its configuration files, or that is only unpacked or half configured, is not installed. Only a profile sets the parameter.</p>
 <p><b>Why it matters.</b> A control that needs a security tool or a service on the host cannot be met without its package.</p>
-<p><b>How to fix it.</b> Install the package with the package manager (for example <code>apt install &lt;package&gt;</code>).</p>
+<p><b>How to fix it.</b> Install the package with the package manager (for example <code>dnf install &lt;package&gt;</code> or <code>apt install &lt;package&gt;</code>).</p>
 <p class="muted">Values used for this control: <code>package</code> = <code>apparmor</code></p>
 </div>
 </section>
@@ -558,7 +558,7 @@ sudo vmsctl scan --profile stig-ubuntu2204</code></pre>
 <h3><code>packages.installed</code> A package that the control requires is installed</h3>
 <p>Checks that the package named by the parameter <code>package</code> is installed (dpkg or rpm). The profile that uses this check says which package; a package that was removed but left its configuration files, or that is only unpacked or half configured, is not installed. Only a profile sets the parameter.</p>
 <p><b>Why it matters.</b> A control that needs a security tool or a service on the host cannot be met without its package.</p>
-<p><b>How to fix it.</b> Install the package with the package manager (for example <code>apt install &lt;package&gt;</code>).</p>
+<p><b>How to fix it.</b> Install the package with the package manager (for example <code>dnf install &lt;package&gt;</code> or <code>apt install &lt;package&gt;</code>).</p>
 <p class="muted">Values used for this control: <code>package</code> = <code>auditd</code></p>
 </div>
 </section>

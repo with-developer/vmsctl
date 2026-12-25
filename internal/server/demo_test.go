@@ -100,8 +100,8 @@ func TestDemoFleetShowsWhatTheDashboardIsFor(t *testing.T) {
 			t.Errorf("hosts lack %s", want)
 		}
 	}
-	// Several standards: KISA on every host and image (the default), essentials on the web and API servers, the Ubuntu 22.04 STIG
-	// on the Ubuntu 22.04 hosts; each with the profile's counts on the hosts and what the standard has.
+	// Several standards: KISA on every host and image (the default), essentials on the web and API servers, the STIGs on the hosts of
+	// their systems (Ubuntu 22.04; Rocky Linux 9 and AlmaLinux 9); each with the profile's counts on the hosts and what the standard has.
 	var pl struct {
 		Default  string              `json:"default"`
 		Profiles []server.ProfileUse `json:"profiles"`
@@ -116,11 +116,11 @@ func TestDemoFleetShowsWhatTheDashboardIsFor(t *testing.T) {
 			continue
 		}
 		fleet[p.ID] = p.Fleet.Hosts
-		if p.ID == "stig-ubuntu2204" && p.StandardControls != 188 {
+		if want := map[string]int{"stig-ubuntu2204": 188, "stig-rhel9": 445}[p.ID]; want != 0 && p.StandardControls != want {
 			t.Errorf("stig: %d of %d", p.Controls, p.StandardControls)
 		}
 	}
-	if pl.Default != "kisa-2026" || fleet["kisa-2026"] != 12 || fleet["essentials"] != 7 || fleet["stig-ubuntu2204"] != 2 {
+	if pl.Default != "kisa-2026" || fleet["kisa-2026"] != 12 || fleet["essentials"] != 7 || fleet["stig-ubuntu2204"] != 2 || fleet["stig-rhel9"] != 3 {
 		t.Errorf("default %s, hosts per profile %v", pl.Default, fleet)
 	}
 	// A host with a history has scans to compare.

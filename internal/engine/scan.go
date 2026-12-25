@@ -478,12 +478,14 @@ func (c *Content) ProfileDigest(p *Profile) string {
 	return "sha256:" + digestHex(doc)
 }
 
-// profileFitsOS reports whether the host is one of the systems the profile is for (any, when it names none).
+// profileFitsOS reports whether the host is one of the systems the profile is for (any, when it names none). A name also stands
+// for the releases below it: rhel-9 for 9.6, as /etc/os-release of Enterprise Linux has the minor release in VERSION_ID.
 func profileFitsOS(p *Profile, os OSInfo) bool {
 	if len(p.OS) == 0 {
 		return true
 	}
-	return slices.Contains(p.OS, os.ID+"-"+os.VersionID)
+	host := os.ID + "-" + os.VersionID
+	return slices.ContainsFunc(p.OS, func(name string) bool { return host == name || strings.HasPrefix(host, name+".") })
 }
 
 func hostOSName(os OSInfo) string {

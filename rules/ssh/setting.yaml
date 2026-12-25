@@ -1,0 +1,85 @@
+id: ssh.setting
+version: 1
+title: An sshd setting that the control names is set to the required value
+title_ko: 점검 항목이 정한 sshd 설정이 요구하는 값으로 설정되어 있음
+severity: medium
+description: >-
+  Checks that a configuration file of the OpenSSH server under /etc/ssh sets the keyword named by the parameter `setting` (in lower case, such as
+  permitemptypasswords), and that the value the server uses matches the regular expression `pattern` as a whole, in upper or lower case.
+  A default does not count, whatever it is, nor does an option on the command line of the server (`-o`, as in /etc/sysconfig/sshd), which replaces
+  the line of the file: the standards that use this check ask for the line in the file. `Match` blocks are a check of their
+  own (ssh.match-setting). The profile that uses this check says which setting and value. Only a profile sets the parameters.
+description_ko: >-
+  /etc/ssh 아래의 OpenSSH 서버 설정 파일이 매개변수 `setting`이 가리키는 키워드(소문자, 예: permitemptypasswords)를 직접 정하고, 서버가 실제로 쓰는 값이 정규
+  표현식 `pattern`과 전체가 일치하는지 확인합니다(대소문자는 가리지 않습니다). 기본값은 무엇이든 인정하지 않고, 파일의 줄을 대신하는
+  서버 명령줄의 옵션(`-o`, 예: /etc/sysconfig/sshd)도 인정하지 않습니다. 이 점검을 쓰는 기준이 파일에 그 줄이 있을 것을 요구하기 때문입니다. `Match` 블록은 따로 점검합니다(ssh.match-setting). 어느 설정을 어떤 값으로 볼지는 이 점검을 쓰는
+  프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+rationale: >-
+  A line in the configuration keeps the setting when an update or another release of OpenSSH changes the default, and shows that somebody decided it.
+rationale_ko: >-
+  설정 파일에 줄이 있으면 업데이트나 다른 버전의 OpenSSH가 기본값을 바꿔도 설정이 유지되고, 누군가 정한 값이라는 것도 알 수 있습니다.
+remediation: >-
+  Set the keyword to the required value in /etc/ssh/sshd_config, or in a file of /etc/ssh/sshd_config.d that is read before any other that sets it
+  (the first value counts), remove a `-o` option for it from the command line of the server, and reload the service (`systemctl reload sshd`).
+remediation_ko: >-
+  /etc/ssh/sshd_config에서, 또는 /etc/ssh/sshd_config.d의 파일 중 같은 키워드를 정하는 다른 파일보다 먼저 읽히는 파일에서 그 키워드를 요구하는 값으로
+  정하고(처음 나온 값이 쓰입니다), 서버 명령줄에 그 키워드의 `-o` 옵션이 있으면 지운 뒤 서비스를 다시 불러오세요(`systemctl reload sshd`).
+applies: >-
+  params.setting != "" && params.pattern != "" && sshd.present
+params:
+  setting: {type: string, default: "", description: "The sshd_config keyword in lower case, for example permitemptypasswords"}
+  pattern: {type: string, default: "", description: "A regular expression the whole value must match, for example no"}
+failure: >-
+  The sshd setting that the profile names is not set in a configuration file, or does not have the required value.
+expect: >-
+  params.setting in sshd.config && sshd.config[params.setting].explicit &&
+  sshd.config[params.setting].source.startsWith("/etc/ssh/") &&
+  sshd.config[params.setting].value.matches("^(?i:" + params.pattern + ")$")
+tests:
+  - name: set as required
+    params: {setting: permitemptypasswords, pattern: "no"}
+    facts:
+      sshd: {present: true, config: {permitemptypasswords: {value: "no", explicit: true, source: "/etc/ssh/sshd_config:60"}}}
+    want: PASS
+  - name: in capitals, as sshd -T prints LogLevel
+    params: {setting: loglevel, pattern: verbose}
+    facts:
+      sshd: {present: true, config: {loglevel: {value: VERBOSE, explicit: true, source: "/etc/ssh/sshd_config:30"}}}
+    want: PASS
+  - name: the default is the required value, and nothing sets it
+    params: {setting: permitemptypasswords, pattern: "no"}
+    facts:
+      sshd: {present: true, config: {permitemptypasswords: {value: "no", explicit: false, source: "sshd -T (default)"}}}
+    want: FAIL
+  - name: set by an option of the command line only
+    params: {setting: permitemptypasswords, pattern: "no"}
+    facts:
+      sshd: {present: true, config: {permitemptypasswords: {value: "no", explicit: true, source: "/etc/sysconfig/sshd:1"}}}
+    want: FAIL
+  - name: another value
+    params: {setting: permitemptypasswords, pattern: "no"}
+    facts:
+      sshd: {present: true, config: {permitemptypasswords: {value: "yes", explicit: true, source: "/etc/ssh/sshd_config:60"}}}
+    want: FAIL
+  - name: a value of which the pattern is a part
+    params: {setting: clientalivecountmax, pattern: "1"}
+    facts:
+      sshd: {present: true, config: {clientalivecountmax: {value: "10", explicit: true, source: "/etc/ssh/sshd_config:60"}}}
+    want: FAIL
+  - name: not set in the files of a mounted root
+    params: {setting: permitemptypasswords, pattern: "no"}
+    facts:
+      sshd: {present: true, config: {}}
+    want: FAIL
+  - name: no OpenSSH server
+    params: {setting: permitemptypasswords, pattern: "no"}
+    facts:
+      sshd: {present: false}
+    want: NOT_APPLICABLE
+  - name: the configuration cannot be read
+    params: {setting: permitemptypasswords, pattern: "no"}
+    input: unavailable
+    unavailable: [sshd]
+    facts:
+      sshd: {present: true, config: {}}
+    want: ERROR

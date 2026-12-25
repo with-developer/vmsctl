@@ -23,7 +23,7 @@
 </p>
 
 vmsctl reads a Linux host's security configuration and reports a result for every control of a hardening
-standard: Korea's **KISA** CII Unix guide, the US **DISA STIG** for Ubuntu 22.04, a short **essentials** baseline,
+standard: Korea's **KISA** CII Unix guide, the US **DISA STIG** for Ubuntu 22.04 and RHEL 9, a short **essentials** baseline,
 or your own policy. One static binary, read-only, and it never guesses a PASS. A server collects the results of
 the whole fleet into a dashboard.
 
@@ -99,6 +99,7 @@ JSON with a schema, SARIF, JUnit, Markdown and CSV, an exit code that follows th
 |---|---|---|
 | [KISA CII technical vulnerability guide](docs/kisa.md), 2026 edition (Unix) | 67 (U-01–U-67) | 39 in full, 17 in part; 11 are a person's call, with the facts to review |
 | [DISA STIG for Ubuntu 22.04](docs/stig.md) (V2R8) | 76 of 188 | the controls a scan can decide; the rest need a person or another tool |
+| [DISA STIG for RHEL 9](docs/stig.md#rhel-9) (V2R10), also for Rocky Linux 9 and AlmaLinux 9 | 164 of 445 | the controls vmsctl can decide so far; the rest is not checked yet |
 | `essentials`: what most hardening guides agree on | 32 (ES-01–ES-32) | most in full; a few also list what a person should review (admin groups, set-ID programs, firewall rules) |
 | Your own policy as a [pack](docs/packs.md) | yours | the same YAML checks, tested with `vmsctl pack test` |
 
