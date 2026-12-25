@@ -119,7 +119,7 @@ func TestServicesXinetd(t *testing.T) {
 			t.Error("echo-stream is enabled although defaults disables it")
 		}
 	}
-	conf = "defaults {\n\tenabled = time-stream\n}\nservice telnet {\n\tserver = /usr/sbin/in.telnetd\n\tonly_from = 10.0.0.0/8\n\tonly_from += 192.168.0.0/16\n}\n"
+	conf = "defaults\n{\n\tenabled = time-stream\n}\nservice telnet\n{\n\tserver = /usr/sbin/in.telnetd\n\tonly_from = 10.0.0.0/8\n\tonly_from += 192.168.0.0/16\n}\n"
 	s, _, _ = servicesFacts(t, hostfs.NewMemFS().AddFile("/etc/xinetd.conf", conf, 0o644, 0, 0))
 	if len(s.Xinetd) != 1 || !s.Xinetd[0].Disabled || s.Xinetd[0].Settings["only_from"] != "10.0.0.0/8 192.168.0.0/16" {
 		t.Errorf("xinetd = %+v", s.Xinetd)
@@ -325,19 +325,6 @@ func TestServicesInetdContinuation(t *testing.T) {
 	}
 }
 
-// A section written on one line is read as a section.
-func TestServicesXinetdOneLine(t *testing.T) {
-	conf := "service telnet { disable = yes }\nservice shell { server = /usr/sbin/in.rshd\n disable = no }\nservice login\n{\n server = /usr/sbin/in.rlogind }\n"
-	s, _, _ := servicesFacts(t, hostfs.NewMemFS().AddFile("/etc/xinetd.conf", conf, 0o644, 0, 0))
-	got := map[string]XinetdService{}
-	for _, x := range s.Xinetd {
-		got[x.Name] = x
-	}
-	if len(got) != 3 || !got["telnet"].Disabled || got["shell"].Disabled || got["shell"].Settings["server"] != "/usr/sbin/in.rshd" || got["login"].Settings["server"] != "/usr/sbin/in.rlogind" {
-		t.Errorf("xinetd = %+v", s.Xinetd)
-	}
-}
-
 // A .wants link to a unit file of another name is read as the link says.
 func TestServicesWantsLinks(t *testing.T) {
 	m := hostfs.NewMemFS().
@@ -373,9 +360,9 @@ func TestServicesXinetdNestedIncludes(t *testing.T) {
 		AddFile("/etc/xinetd.conf", "includedir /etc/xinetd.d\ninclude /etc/xinetd.extra\n", 0o644, 0, 0).
 		AddDir("/etc/xinetd.d", 0o755, 0, 0).
 		AddFile("/etc/xinetd.d/more", "includedir /etc/xinetd.more\n", 0o644, 0, 0).
-		AddFile("/etc/xinetd.extra", "service shell { server = /usr/sbin/in.rshd\n disable = no }\n", 0o644, 0, 0).
+		AddFile("/etc/xinetd.extra", "service shell\n{\n server = /usr/sbin/in.rshd\n disable = no\n}\n", 0o644, 0, 0).
 		AddDir("/etc/xinetd.more", 0o755, 0, 0).
-		AddFile("/etc/xinetd.more/telnet", "service telnet { disable = no }\n", 0o644, 0, 0)
+		AddFile("/etc/xinetd.more/telnet", "service telnet\n{\n disable = no\n}\n", 0o644, 0, 0)
 	s, complete, skipped := servicesFacts(t, m)
 	got := map[string]bool{}
 	for _, x := range s.Xinetd {

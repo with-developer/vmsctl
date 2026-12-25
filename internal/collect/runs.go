@@ -141,6 +141,9 @@ type commandReader struct {
 	daemons   *daemonRuns
 	functions map[string]shellFunction
 	words     []string // see array
+	// strict is true when a program of the command line in a folder that is not known is not known either. In a script this
+	// is common, and says little.
+	strict bool
 	// unread is true after a file that the script reads was not read then.
 	unread bool
 
@@ -352,6 +355,10 @@ func (r *commandReader) run(words []string, depth int) {
 	default:
 		r.mentions(args)
 		program := words[0]
+		if r.strict && len(r.reading) == 0 && strings.Contains(program, "/") {
+			_, known := r.file(program)
+			r.unknown = r.unknown || !known
+		}
 		if !strings.Contains(program, "/") {
 			program = r.units.findProgram(program)
 		}
@@ -736,8 +743,14 @@ func (r *commandReader) read(text string, params []string, depth int) {
 	r.shell(text, params, depth)
 }
 
+// ifsWord is the value of IFS, when it has one.
+var ifsWord = regexp.MustCompile(`^\$(?:IFS|\{IFS(?::?-(?s:.*))?\})$`)
+
 // value fills in the variables of $NAME or ${...}.
 func (r *commandReader) value(word string) string {
+	if ifs := r.vars["IFS"]; ifs != "" && ifsWord.MatchString(word) {
+		return ifs // "exec${IFS}/x" is two words; expandShell takes spaces off the ends
+	}
 	vars := map[string]string{}
 	for _, name := range shellName.FindAllString(word, -1) {
 		if v, ok := r.vars[name]; ok {

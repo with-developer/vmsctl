@@ -195,7 +195,7 @@ func (r *serviceReader) inetdPrograms(place string, c inetdCommand, again bool) 
 		}
 	}
 	runs, told := r.daemonsOf(place), false
-	reader := &commandReader{units: r.unitFiles, vars: map[string]string{}, lost: map[string]bool{}, dir: "/", work: min(maxCommandWork, r.inetdWork), daemons: runs}
+	reader := &commandReader{units: r.unitFiles, strict: true, vars: map[string]string{"IFS": " \t\n"}, lost: map[string]bool{}, dir: "/", work: min(maxCommandWork, r.inetdWork), daemons: runs}
 	reader.env = func(name string) (string, varState) {
 		if v, ok := initEnv[name]; ok {
 			return v, varSet

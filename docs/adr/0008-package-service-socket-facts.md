@@ -456,10 +456,27 @@ and compared which program ran with the verdict.
   a line of `server`, `disable` or `id` that has not exactly one value. The names of the settings have no case.
 - **In xinetd's files only a `#` at the start of a line begins a comment.** `disable = yes # closed` has three values, so xinetd passes over it and starts the
   service (Debian 12 and CentOS 7), and the checks fail. The same holds for the lists `enabled` and `disabled`, where the words after the `#` are names of services.
+- **`enabled` in the defaults of xinetd wins over `disable = yes` in the service** (issue #670). The original xinetd 2.3.15, which Red Hat, Amazon Linux and a build
+  from source have, starts a service that `enabled` names, whatever its `disable` says. The fork that Debian 12 and 13, Ubuntu 22.04 to 26.04 and openSUSE Leap 15.6 have
+  keeps it off. We count it as on everywhere: which xinetd reads the file is not certain, also not from the distribution, and a wrong "off" is a false `PASS`. The cost is a
+  `FAIL` on Debian for a service that one file enables and the other one disables. That is rare: `enabled` is not in the stock file, whoever uses it to start a
+  service there has to set `disable = no` too, and nothing changes for a service that it does not name. A name in `disabled`, or not in an `enabled` list, is off for all of them.
+- **A section of xinetd is a header, a line with only `{`, the settings, and a line with only `}`** (from the source of both, which is the same here, and tried).
+  Braces elsewhere are text. After anything else (`defaults {`, a word that is no keyword, a setting without a space before its `=`) xinetd passes over all up to
+  the next line with only `}`: a service there does not run, and a `disabled` list there disables nothing. Of several `defaults` in one file only the first counts, and those of
+  several files are added up. Words end at a space or a tab only: in a file with Windows line ends `defaults` is no keyword, and its lists disable nothing.
+- **Where what xinetd reads is not known, the facts are partial**, with one report for a file: a NUL byte, a line of 8192 bytes or more (xinetd cuts it, and reads the rest as a
+  new line), and a word on its own in a section, such as the second line of `only_from = 10.0.0.1 \`. The original xinetd writes behind the end of that line and loses a
+  part of the next ones, up to the next `}`. A service with such a word is off for all of them, and the loss of a service behind it can only make it off too, so these
+  two are no report. It is one when a `defaults` section, an include line or anything else follows in the file: to miss that can start a service.
+- A value of `disable` that is neither `yes` nor `no` (`yes` with a carriage return) turns the service off, unless a line with `no` follows: Red Hat's takes that one.
+- **Only the inetd of BusyBox joins a line that ends in a backslash with the next one.** It puts nothing between them: `in.tel\` and
+  `netd` are one word. openbsd-inetd and inetutils-inetd read the next line as an entry, also after a comment. All readings count.
+- In the command line of an entry `$IFS` is a space (`sh -c exec${IFS}/opt/run`), and a program in a folder that is not known (`sh -c $DIR/run`) is not known.
 - `services.started[].service` has the name without the address to listen on (`127.0.0.1:telnet`) and the versions of an RPC service.
   `name`, which tells the findings of a check apart, is still the word in the file.
 - The work on all entries together is bounded; the programs of those that are left are not known.
 
-Not seen: a service that only a port number or an RPC program number tells (`23 stream tcp ...` with a program of another name), a program that `twist` or `spawn` in
+Not seen: what the shell of an entry expands besides variables (`sh -c ~/run`, `sh -c /opt/r?n`), or splits at an `IFS` that the entry sets itself; a service that only a port number or an RPC program number tells (`23 stream tcp ...` with a program of another name), a program that `twist` or `spawn` in
 `/etc/hosts.allow` starts, and the configuration of rlinetd. The checks that ask for a review of FTP and of Kerberos servers (`in.ftpd`, `proftpd`, `ktelnetd`) do not see
 one behind a shell or a script, as for a unit.

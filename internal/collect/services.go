@@ -153,6 +153,8 @@ type XinetdService struct {
 	Name string `json:"name"`
 	// Disabled is true when the service says disable = yes, or the defaults
 	// section disables it (its disabled list, or an enabled list without it).
+	// One that the enabled list names is on: disable = yes counts for some
+	// xinetds only.
 	Disabled bool `json:"disabled"`
 	// Settings are the section's other attributes (socket_type, protocol,
 	// user, server, only_from, ...), in lower case, with += values appended and
@@ -190,7 +192,7 @@ const (
 type servicesCollector struct{}
 
 func (servicesCollector) Name() string          { return "services" }
-func (servicesCollector) Version() int          { return 8 }
+func (servicesCollector) Version() int          { return 9 }
 func (servicesCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (servicesCollector) Type() reflect.Type    { return reflect.TypeFor[Services]() }
 
@@ -316,10 +318,14 @@ func (r *serviceReader) started(ctx context.Context, s *Services) []StartedServi
 		}
 	}
 	out = append(out, r.ofInittab()...)
-	for _, svc := range s.Inetd {
-		if ctx.Err() == nil {
-			out = append(out, r.ofInetd(StartedService{Service: svc.serviceName(), Name: svc.Name, Kind: "inetd", Source: svc.Source}, svc.commands(r.unitFiles))...)
+	for i := 0; i < len(s.Inetd) && ctx.Err() == nil; i++ {
+		svc := s.Inetd[i]
+		commands := svc.commands(r.unitFiles)
+		if i+1 < len(s.Inetd) && s.Inetd[i+1].Source == svc.Source && s.Inetd[i+1].Name == svc.Name { // another reading of it
+			i++
+			commands = append(commands, s.Inetd[i].commands(r.unitFiles)...)
 		}
+		out = append(out, r.ofInetd(StartedService{Service: svc.serviceName(), Name: svc.Name, Kind: "inetd", Source: svc.Source}, commands)...)
 	}
 	for _, svc := range s.Xinetd {
 		if !svc.Disabled && ctx.Err() == nil {
@@ -748,55 +754,96 @@ func (r *serviceReader) inetd() []InetdService {
 		if !ok {
 			continue
 		}
-		// A line ending in a backslash continues on the next one; the entry is
-		// reported at the line it starts on.
-		sc := bufio.NewScanner(bytes.NewReader(data))
-		sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
-		var f []string // of the entry that is read
-		start := 0
-		end := func() {
-			if len(f) >= 6 {
-				out = append(out, InetdService{
-					Name: f[0], SocketType: f[1], Protocol: f[2], User: f[4], Server: f[5],
-					Args: strings.Join(f[6:], " "), Source: fmt.Sprintf("%s:%d", file, start),
-				})
-			}
-			f = nil
-		}
-		for line := 1; sc.Scan(); line++ {
-			text, first := sc.Text(), line
-			for strings.HasSuffix(text, `\`) && sc.Scan() {
-				line++
-				text = strings.TrimSuffix(text, `\`) + " " + sc.Text()
-			}
-			if i := strings.Index(text, " #"); i >= 0 {
-				text = text[:i] // a trailing comment
-			}
-			words := strings.Fields(text)
-			if len(words) == 0 || strings.HasPrefix(words[0], "#") {
-				end()
-				continue
-			}
-			// openbsd-inetd takes an indented line for more of the one before, the others for an entry of its own.
-			if len(f) > 0 && (text[0] == ' ' || text[0] == '\t') && !isInetdEntry(words) {
-				f = append(f, words...)
-				continue
-			}
-			end()
-			f, start = words, first
-		}
-		end()
-		if err := sc.Err(); err != nil {
+		entries, err := inetdEntries(file, data, " ")
+		if err != nil {
 			r.skipped = append(r.skipped, fmt.Sprintf("%s: the rest of the file was not read (%v)", file, err))
+		}
+		if !bytes.Contains(data, []byte("\\\n")) && !bytes.Contains(data, []byte("\\\r\n")) {
+			out = append(out, entries...)
+			continue
+		}
+		// Only the inetd of BusyBox joins lines, with nothing between them: "in.tel\" and "netd" are one word. For the others the
+		// first line has its words, and the next line is an entry of its own.
+		joined, _ := inetdEntries(file, data, "")
+		single, _ := inetdEntries(file, data, "\n")
+		bySource := map[string]InetdService{}
+		for _, e := range joined {
+			bySource[e.Source] = e
+		}
+		known := map[string]bool{}
+		for _, e := range entries {
+			out = append(out, e)
+			if j, ok := bySource[e.Source]; ok && j != e {
+				out = append(out, j) // right behind it: see started
+			}
+			known[e.Source] = true
+		}
+		for _, e := range append(joined, single...) {
+			if !known[e.Source] && slices.Contains(inetdSockets, e.SocketType) {
+				out = append(out, e)
+				known[e.Source] = true
+			}
 		}
 	}
 	return out
 }
 
+// inetdEntries reads the entries of a file. A line ending in a backslash continues on the next one, with glue between them; with
+// "\n" it does not. An entry is reported at the line it starts on.
+func inetdEntries(file string, data []byte, glue string) ([]InetdService, error) {
+	var out []InetdService
+	sc := bufio.NewScanner(bytes.NewReader(data))
+	sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
+	var f []string // of the entry that is read
+	start := 0
+	end := func() {
+		if len(f) >= 6 {
+			out = append(out, InetdService{
+				Name: f[0], SocketType: f[1], Protocol: f[2], User: f[4], Server: f[5],
+				Args: strings.Join(f[6:], " "), Source: fmt.Sprintf("%s:%d", file, start),
+			})
+		}
+		f = nil
+	}
+	for line := 1; sc.Scan(); line++ {
+		text, first := sc.Text(), line
+		if glue != "\n" && strings.HasSuffix(text, `\`) {
+			var all strings.Builder
+			for strings.HasSuffix(text, `\`) {
+				all.WriteString(strings.TrimSuffix(text, `\`) + glue)
+				if text = ""; sc.Scan() {
+					line++
+					text = sc.Text()
+				}
+			}
+			text = all.String() + text
+		}
+		if i := strings.Index(text, " #"); i >= 0 {
+			text = text[:i] // a trailing comment
+		}
+		words := strings.Fields(text)
+		if len(words) == 0 || strings.HasPrefix(words[0], "#") {
+			end()
+			continue
+		}
+		// openbsd-inetd takes an indented line for more of the one before, the others for an entry of its own.
+		if len(f) > 0 && (text[0] == ' ' || text[0] == '\t') && !isInetdEntry(words) {
+			f = append(f, words...)
+			continue
+		}
+		end()
+		f, start = words, first
+	}
+	end()
+	return out, sc.Err()
+}
+
 // isInetdEntry reports whether the words of a line are an entry on their own.
 func isInetdEntry(words []string) bool {
-	return len(words) >= 6 && slices.Contains([]string{"stream", "dgram", "raw", "rdm", "seqpacket"}, words[1])
+	return len(words) >= 6 && slices.Contains(inetdSockets, words[1])
 }
+
+var inetdSockets = []string{"stream", "dgram", "raw", "rdm", "seqpacket"}
 
 // xinetd reads /etc/xinetd.conf and the files of its includedir lines.
 func (r *serviceReader) xinetd(ctx context.Context) []XinetdService {
@@ -813,7 +860,7 @@ func (r *serviceReader) xinetd(ctx context.Context) []XinetdService {
 			r.skipped = append(r.skipped, "xinetd: too many includedir lines; the rest are not read")
 			break
 		}
-		for _, e := range r.readDir(x.includeDirs[i]) {
+		for _, e := range r.readDir(xinetdPath(strings.TrimRight(x.includeDirs[i], "/") + "/.")) {
 			// xinetd skips names with a dot or ending in a tilde.
 			name := path.Base(e.Path)
 			if e.IsDir() || strings.Contains(name, ".") || strings.HasSuffix(name, "~") {
@@ -826,15 +873,16 @@ func (r *serviceReader) xinetd(ctx context.Context) []XinetdService {
 	}
 	for i := range x.services {
 		s := &x.services[i]
-		s.Settings = x.lines[i].settings()
-		id := cmp.Or(s.Settings["id"], s.Name)
+		id := strings.ToLower(cmp.Or(s.Settings["id"], s.Name))
 		switch {
-		case strings.EqualFold(s.Settings["disable"], "yes"): // not another value: xinetd on CentOS 7 passes over it and takes the next line
-			s.Disabled = true
 		case x.disabled[id]:
 			s.Disabled = true
-		case x.enabled != nil && !x.enabled[id]:
-			s.Disabled = true
+		case x.enabled != nil:
+			// A name in it wins over "disable = yes" for xinetd 2.3.15 of Red Hat and Amazon, and from source. That of
+			// Debian, Ubuntu and SUSE keeps the service off. Which one reads the file is not known.
+			s.Disabled = !x.enabled[id]
+		default:
+			s.Disabled = strings.EqualFold(s.Settings["disable"], "yes")
 		}
 		delete(s.Settings, "disable")
 	}
@@ -850,10 +898,9 @@ type xinetdParser struct {
 	r                 *serviceReader
 	ctx               context.Context
 	services          []XinetdService
-	lines             []xinetdLines // of each service
 	includeDirs       []string
 	includes          int             // include files read
-	disabled, enabled map[string]bool // from the defaults section; enabled nil when not set
+	disabled, enabled map[string]bool // ids in lower case, from the defaults sections; enabled nil when not set
 }
 
 // xinetdLines are the lines of a section by the name of the setting.
@@ -870,9 +917,25 @@ func (lines xinetdLines) settings() map[string]string {
 	for attr, all := range lines {
 		values := []string{}
 		switch attr {
-		case "disable", "id", "server", "flags", "server_args":
+		case "disable":
+			// Another value than yes and no turns a service off too, but some take a yes or no behind it then.
+			for _, l := range all {
+				if l.op != "=" || len(l.values) != 1 {
+					continue
+				}
+				if values = []string{"yes"}; strings.EqualFold(l.values[0], "yes") {
+					break
+				} else if strings.EqualFold(l.values[0], "no") {
+					values = l.values
+					break
+				}
+			}
+			if len(values) == 0 {
+				continue
+			}
+		case "id", "server", "flags", "server_args":
 			// xinetd passes over any other operator, over a line without a value, and for the
-			// first three over one with several, such as "yes # a comment". The first line that is left counts.
+			// first two over one with several, such as "yes # a comment". The first line that is left counts.
 			i := slices.IndexFunc(all, func(l xinetdLine) bool {
 				return l.op == "=" && (len(l.values) == 1 || len(l.values) > 1 && (attr == "flags" || attr == "server_args"))
 			})
@@ -901,120 +964,168 @@ func (lines xinetdLines) settings() map[string]string {
 	return out
 }
 
-// parse reads "service <name> { attr = value }" and "defaults { ... }"
-// sections and includedir lines.
+const (
+	xinetdSpace   = " \t\v\f\r" // what C calls a space
+	xinetdMaxLine = 8192        // of the buffer of xinetd, with the end of the line
+	xinetdWord    = "a word on its own"
+)
+
+// parse reads a file as xinetd does: "service <name>" or "defaults", a line with only "{", the settings, and a line with only
+// "}". Whatever else stands there makes xinetd pass over all up to the next line with only "}".
 func (x *xinetdParser) parse(file string, data []byte) {
-	var state xinetdState
-	sc := bufio.NewScanner(bytes.NewReader(data))
-	sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
-	defer func() {
-		if err := sc.Err(); err != nil {
-			x.r.skipped = append(x.r.skipped, fmt.Sprintf("%s: the rest of the file was not read (%v)", file, err))
+	line := 0
+	reported := false
+	// misread reports once that xinetd can read something else than what is read here.
+	misread := func(at int, why string) {
+		if !reported {
+			x.r.skipped = append(x.r.skipped, fmt.Sprintf("%s:%d: %s, and what xinetd reads then is not known", file, at, why))
 		}
-	}()
-	for line := 1; x.ctx.Err() == nil && sc.Scan(); line++ {
-		text := strings.TrimSpace(sc.Text())
-		if strings.HasPrefix(text, "#") {
-			continue
+		reported = true
+	}
+	if i := bytes.IndexByte(data, 0); i >= 0 {
+		misread(bytes.Count(data[:i], []byte("\n"))+1, "a NUL byte")
+	}
+	next := func() (string, bool) {
+		for x.ctx.Err() == nil && len(data) > 0 {
+			var row []byte
+			row, data, _ = bytes.Cut(data, []byte("\n"))
+			line++
+			if len(row) >= xinetdMaxLine {
+				misread(line, "a line that is too long for xinetd")
+			}
+			if text := bytes.TrimLeft(row, xinetdSpace); len(text) > 0 && text[0] != '#' {
+				return string(row), true
+			}
 		}
-		// A brace is a statement of its own: "service a { disable = yes }"
-		// may share one line.
-		for _, stmt := range splitBraces(text) {
-			x.statement(stmt, file, line, &state)
+		return "", false
+	}
+	only := func(text, brace string) bool { return strings.Trim(text, xinetdSpace) == brace }
+	skip := func() {
+		for text, ok := next(); ok && !only(text, "}"); {
+			text, ok = next()
 		}
 	}
-}
-
-// xinetdState is where the parser is in the file.
-type xinetdState struct {
-	cur                   xinetdLines // of the service
-	inDefaults, inSection bool
-}
-
-func (x *xinetdParser) statement(text, file string, line int, st *xinetdState) {
-	cur, inDefaults, inSection := st.cur, st.inDefaults, st.inSection
-	defer func() { st.cur, st.inDefaults, st.inSection = cur, inDefaults, inSection }()
-	{
-		f := strings.Fields(text)
+	// word is the line of a word on its own in a service. For some xinetds it takes a part of the next lines with it, up to the
+	// next "}" at most: the service is off for all of them, and a service behind it can only be missed. But a line that turns a
+	// service off can be missed too, or one that makes xinetd pass over a service.
+	word := 0
+	// section reads the settings of a section, and reports whether it ends well.
+	section := func(set func(attr, op string, values []string)) bool {
+		for {
+			text, ok := next()
+			if !ok || only(text, "}") {
+				return ok
+			}
+			attr, op, values := xinetdAttr(text)
+			if attr == "" {
+				if !strings.ContainsAny(strings.TrimLeft(text, xinetdSpace), xinetdSpace+"=") {
+					word = line
+					if rest := bytes.TrimLeft(data, xinetdSpace+"\n"); len(rest) > 0 && strings.IndexByte("=+-", rest[0]) >= 0 {
+						misread(word, xinetdWord) // the word can be a name for it
+					}
+				}
+				return false
+			}
+			set(attr, op, values)
+		}
+	}
+	defaults := false // the file had them
+	for {
+		text, ok := next()
+		if !ok {
+			break
+		}
+		words := append(xinetdWords(text), "") // a line can have other spaces only
+		keyword, name, start := strings.ToLower(words[0]), "", line
+		if len(words) > 1 {
+			name = words[1]
+		}
+		opened := false // a section
+		if keyword == "service" && name != "" || keyword == "defaults" {
+			text, _ := next()
+			opened = only(text, "{")
+		}
+		if word > 0 && (keyword != "service" || !opened) {
+			misread(word, xinetdWord)
+		}
 		switch {
-		case len(f) == 0:
-		case f[0] == "includedir" && len(f) >= 2 && !inSection:
-			x.includeDirs = append(x.includeDirs, f[1])
-		case f[0] == "include" && len(f) >= 2 && !inSection:
+		case keyword == "includedir" && name != "":
+			x.includeDirs = append(x.includeDirs, name)
+		case keyword == "include" && name != "":
 			if x.includes >= xinetdMaxIncludes {
-				x.r.skipped = append(x.r.skipped, fmt.Sprintf("%s:%d: too many include lines; the rest are not read", file, line))
-			} else if data, ok := x.r.readFile(f[1]); ok {
+				if x.includes++; x.includes == xinetdMaxIncludes+1 {
+					x.r.skipped = append(x.r.skipped, fmt.Sprintf("%s:%d: too many include lines; the rest are not read", file, line))
+				}
+			} else if data, ok := x.r.readFile(xinetdPath(name)); ok {
 				x.includes++
-				x.parse(f[1], data)
+				x.parse(name, data)
 			}
-		case f[0] == "service" && len(f) >= 2 && !inSection:
-			x.services = append(x.services, XinetdService{Name: f[1], Source: fmt.Sprintf("%s:%d", file, line)})
-			x.lines = append(x.lines, xinetdLines{})
-			cur = x.lines[len(x.lines)-1]
-			inSection = f[len(f)-1] == "{"
-		case f[0] == "defaults" && !inSection:
-			inDefaults, cur = true, nil
-			inSection = f[len(f)-1] == "{"
-		case f[0] == "{":
-			inSection = true
-		case f[0] == "}":
-			inSection, inDefaults, cur = false, false, nil
-		case !inSection:
-		case inDefaults:
-			switch attr, op, values := xinetdAttr(text); {
-			case op == "-=":
-			case attr == "disabled":
-				for _, v := range values {
-					x.disabled[v] = true
-				}
-			case attr == "enabled" && len(values) > 0:
-				if x.enabled == nil {
-					x.enabled = map[string]bool{}
-				}
-				for _, v := range values {
-					x.enabled[v] = true
-				}
+		case !opened, keyword == "defaults" && defaults:
+			skip()
+		case keyword == "defaults":
+			if defaults = section(x.setDefault); word > 0 {
+				misread(word, xinetdWord)
 			}
-		case cur != nil:
-			if attr, op, values := xinetdAttr(text); attr != "" {
-				cur[attr] = append(cur[attr], xinetdLine{op, values})
+		default:
+			if lines := (xinetdLines{}); section(lines.add) {
+				x.services = append(x.services, XinetdService{Name: name, Settings: lines.settings(), Source: fmt.Sprintf("%s:%d", file, start)})
+			} else {
+				skip()
 			}
 		}
 	}
 }
 
-// xinetdAttr splits "attr = value ...", "attr += value" or "attr -= value". The
-// name has no case for xinetd.
+// xinetdPath cleans the path of an include line. It leaves one with "..", which a link before it leads elsewhere, and a file with a
+// slash at its end, which xinetd cannot open: those are errors here.
+func xinetdPath(name string) string {
+	if strings.Contains(name+"/", "/../") || strings.HasSuffix(name, "/") {
+		return name
+	}
+	return path.Clean(name)
+}
+
+// setDefault takes a line of a defaults section. All operators add to the lists, "-=" too.
+func (x *xinetdParser) setDefault(attr, _ string, values []string) {
+	list := x.disabled
+	switch attr {
+	case "disabled":
+	case "enabled":
+		if x.enabled == nil {
+			x.enabled = map[string]bool{}
+		}
+		list = x.enabled
+	default:
+		return
+	}
+	for _, v := range values {
+		list[strings.ToLower(v)] = true
+	}
+}
+
+func (lines xinetdLines) add(attr, op string, values []string) {
+	lines[attr] = append(lines[attr], xinetdLine{op, values})
+}
+
+// xinetdWords splits a line as xinetd does. Only a # at the start of a line begins a comment: the words of "yes # x" are
+// three values.
+func xinetdWords(text string) []string {
+	return strings.FieldsFunc(text, func(c rune) bool { return c == ' ' || c == '\t' })
+}
+
+// xinetdAttr splits "attr = value ...", "attr += value" or "attr -= value". The name has no case for xinetd, and needs a space
+// behind it. attr is "" for a line that xinetd does not take.
 func xinetdAttr(text string) (attr, op string, values []string) {
-	i := strings.Index(text, "=")
-	if i < 1 {
+	text = strings.TrimLeft(text, xinetdSpace)
+	i := strings.IndexAny(text, xinetdSpace+"=")
+	if i < 0 || text[i] == '=' {
 		return "", "", nil
 	}
-	attr, op = text[:i], "="
-	if c := attr[len(attr)-1]; c == '+' || c == '-' {
-		attr, op = attr[:len(attr)-1], string(c)+"="
-	}
-	return strings.ToLower(strings.TrimSpace(attr)), op, strings.Fields(text[i+1:])
-}
-
-// splitBraces cuts a line at its braces: "service a { b = c }" becomes
-// "service a", "{", "b = c", "}". One behind a # is a word of what is meant to
-// be a comment. For xinetd only a # at the start of a line begins one: the
-// words of "yes # x" are three values.
-func splitBraces(text string) []string {
-	var out []string
-	start := 0
-	for i := 0; i < len(text) && text[i] != '#'; i++ {
-		if text[i] == '{' || text[i] == '}' {
-			if s := strings.TrimSpace(text[start:i]); s != "" {
-				out = append(out, s)
-			}
-			out = append(out, text[i:i+1])
-			start = i + 1
+	rest := strings.TrimLeft(text[i:], xinetdSpace)
+	for _, op := range []string{"=", "+=", "-="} {
+		if v, ok := strings.CutPrefix(rest, op); ok {
+			return strings.ToLower(text[:i]), op, xinetdWords(v)
 		}
 	}
-	if s := strings.TrimSpace(text[start:]); s != "" {
-		out = append(out, s)
-	}
-	return out
+	return "", "", nil
 }
