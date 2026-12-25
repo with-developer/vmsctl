@@ -1,10 +1,12 @@
 package collect
 
 import (
+	"context"
 	"io/fs"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/with-developer/vmsctl/internal/engine"
 	"github.com/with-developer/vmsctl/internal/hostfs"
@@ -110,6 +112,39 @@ func TestUfwEnabled(t *testing.T) {
 		fw, complete := firewallOf(t, m)
 		if s, set := fw.Ufw.Settings["enabled"]; !complete || s.Value != want || set != (want != "") {
 			t.Errorf("%q = %+v, want %q", in, s, want)
+		}
+	}
+}
+
+// The unit of a ufw that is off starts, loads nothing and is active: only a start after the change of ufw.conf says that the rules are loaded.
+func TestUfwStartedSinceChange(t *testing.T) {
+	const started = "/run/systemd/units/invocation:ufw.service"
+	host := func() *hostfs.MemFS {
+		return hostfs.NewMemFS().AddFile("/etc/ufw/ufw.conf", "ENABLED=yes\n", 0o644, 0, 0).AddFile("/etc/default/ufw", "IPV6=yes\n", 0o644, 0, 0)
+	}
+	up := func(d time.Duration) *hostfs.MemFS {
+		return host().AddSymlink(started, "3825e99a").SetChanged(started, d)
+	}
+	for name, tt := range map[string]struct {
+		m    *hostfs.MemFS
+		live bool
+		want bool
+	}{
+		"started after":    {up(time.Hour), true, true},
+		"at the same time": {up(0), true, false},
+		"started before":   {up(-time.Hour), true, false},
+		"not started":      {host(), true, false},
+		"a mounted root":   {up(time.Hour), false, false},
+		"defaults changed": {up(time.Hour).SetChanged("/etc/default/ufw", 2*time.Hour), true, true}, // `ufw default deny`
+		"defaults turn it on": {up(time.Hour).AddFile("/etc/ufw/ufw.conf", "LOGLEVEL=low\n", 0o644, 0, 0).
+			AddFile("/etc/default/ufw", "ENABLED=yes\n", 0o644, 0, 0).SetChanged("/etc/default/ufw", 2*time.Hour), true, false},
+	} {
+		f, err := firewallCollector{}.Collect(context.Background(), hostfs.NewTestHost(tt.m, nil, tt.live))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := f.Value.(*Firewall).Ufw.StartedSinceChange; got != tt.want {
+			t.Errorf("%s: %v, want %v", name, got, tt.want)
 		}
 	}
 }

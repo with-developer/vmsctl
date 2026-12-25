@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/with-developer/vmsctl/internal/engine"
+	"github.com/with-developer/vmsctl/internal/facts"
 	"github.com/with-developer/vmsctl/internal/hostfs"
 )
 
@@ -170,10 +172,89 @@ func TestSysctlLive(t *testing.T) {
 	if !got.Complete || !slices.Equal(got.Unknown, []string{"params.net.core.bpf_jit_harden"}) || !strings.Contains(strings.Join(got.Skipped, " "), "bpf_jit_harden") {
 		t.Errorf("complete %v unknown %v skipped %v", got.Complete, got.Unknown, got.Skipped)
 	}
-	// /etc is not read on a live host: the kernel is the truth.
+	// What /etc says is not what a live host has: the kernel is the truth.
 	m.AddFile("/etc/sysctl.d/10-x.conf", "kernel.kptr_restrict = 0\n", 0o644, 0, 0)
-	if s, _, _ = sysctlOf(t, m, true); s.Params["kernel.kptr_restrict"].Value != "1" {
-		t.Errorf("a live host follows its files: %+v", s.Params["kernel.kptr_restrict"])
+	if s, _, _ = sysctlOf(t, m, true); s.Params["kernel.kptr_restrict"].Value != "1" || s.Saved["kernel.kptr_restrict"].Value != "0" {
+		t.Errorf("a live host follows its files, or they are not looked at: %+v, saved %+v", s.Params["kernel.kptr_restrict"], s.Saved["kernel.kptr_restrict"])
+	}
+}
+
+// The lines of the files, on a live host as in a mounted root.
+func TestSysctlSaved(t *testing.T) {
+	m := hostfs.NewMemFS().
+		AddFile("/etc/sysctl.conf", "#net.ipv4.tcp_syncookies = 1\nkernel.dmesg_restrict = 1\n", 0o644, 0, 0).
+		AddSymlink("/etc/sysctl.d/99-sysctl.conf", "../sysctl.conf"). // the same lines, not two of them
+		AddFile("/etc/sysctl.d/10-a.conf", "kernel.kptr_restrict = 1\nkernel.randomize_va_space=2\n", 0o644, 0, 0).
+		AddFile("/usr/lib/sysctl.d/10-a.conf", "kernel.kptr_restrict = 0\n", 0o644, 0, 0). // hidden by the one above, and still a line that disagrees
+		AddFile("/usr/lib/sysctl.d/20-b.conf", "-kernel.randomize_va_space = 2\nkernel.yama.* = 1\n-fs.suid_dumpable\n", 0o644, 0, 0).
+		AddFile("/usr/lib/sysctl.d/30-c.conf", "kernel.yama.ptrace_scope = 0\n", 0o644, 0, 0).
+		AddSymlink("/etc/sysctl.d/30-c.conf", "/dev/null").
+		AddFile("/etc/sysctl.d/40-d.conf.bak", "kernel.dmesg_restrict = 0\n", 0o644, 0, 0).
+		AddFile("/etc/sysctl.d/50-e.conf", "kernel.core_pattern = |/usr/bin/report --token=x\nnet.ipv4.conf.eth0.accept_redirects = 1\n", 0o644, 0, 0)
+	want := map[string]facts.Setting{
+		"kernel.dmesg_restrict":     {Value: "1", Explicit: true, Source: "/etc/sysctl.conf:2"},
+		"kernel.kptr_restrict":      {Value: "1 and 0", Explicit: true, Source: "/etc/sysctl.d/10-a.conf:1, /usr/lib/sysctl.d/10-a.conf:1"},
+		"kernel.randomize_va_space": {Value: "2", Explicit: true, Source: "/etc/sysctl.d/10-a.conf:2, /usr/lib/sysctl.d/20-b.conf:1"},
+		"kernel.yama.ptrace_scope":  {Value: "0", Explicit: true, Source: "/usr/lib/sysctl.d/30-c.conf:1"},
+		"kernel.core_pattern":       {Value: "|/usr/bin/report (the rest is not shown)", Explicit: true, Source: "/etc/sysctl.d/50-e.conf:1"},
+	}
+	for _, live := range []bool{true, false} {
+		if s, _, _ := sysctlOf(t, m, live); !maps.Equal(s.Saved, want) {
+			t.Errorf("live %v: saved = %+v", live, s.Saved)
+		}
+	}
+
+	// A file that cannot be read may have a line that disagrees: no check of the saved lines can pass.
+	m.SetError("/etc/sysctl.d/50-e.conf", fs.ErrPermission)
+	got, err := sysctlCollector{}.Collect(context.Background(), hostfs.NewTestHost(m, nil, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Complete || !slices.Contains(got.Partial, "saved") || !strings.Contains(strings.Join(got.Skipped, " "), "50-e.conf") {
+		t.Errorf("complete %v partial %v skipped %v", got.Complete, got.Partial, got.Skipped)
+	}
+	if got, err = (sysctlCollector{}).Collect(context.Background(), hostfs.NewTestHost(m, nil, false)); err != nil || got.Complete {
+		t.Errorf("a mounted root: complete %v, %v", got.Complete, err)
+	}
+}
+
+// A line that the boot does not apply is not one that keeps the value, and a wildcard is seen where no line has the name.
+func TestSysctlSavedNotApplied(t *testing.T) {
+	const key = "kernel.randomize_va_space"
+	conf := func(dir, name, text string) func(*hostfs.MemFS) {
+		return func(m *hostfs.MemFS) { m.AddFile(dir+"/"+name, text, 0o644, 0, 0) }
+	}
+	link := func(m *hostfs.MemFS) { m.AddSymlink("/etc/sysctl.d/99-sysctl.conf", "../sysctl.conf") }
+	const etc, lib, line = "/etc/sysctl.d", "/usr/lib/sysctl.d", key + " = 2\n"
+	for name, tt := range map[string]struct {
+		files      []func(*hostfs.MemFS)
+		value      string
+		notApplied bool
+	}{
+		"nothing":                       {nil, "", false},
+		"a line":                        {[]func(*hostfs.MemFS){conf(etc, "10.conf", line)}, "2", false},
+		"in a file that is hidden":      {[]func(*hostfs.MemFS){conf(lib, "99.conf", line), conf(etc, "99.conf", "# nothing\n")}, "2", true},
+		"there, and in one that is not": {[]func(*hostfs.MemFS){conf(lib, "99.conf", line), conf(etc, "99.conf", "# nothing\n"), conf(etc, "10.conf", line)}, "2", false},
+		"masked":                        {[]func(*hostfs.MemFS){conf(lib, "99.conf", line), func(m *hostfs.MemFS) { m.AddSymlink(etc+"/99.conf", "/dev/null") }}, "2", true},
+		"in a dot file":                 {[]func(*hostfs.MemFS){conf(etc, ".99.conf", line)}, "2", true},
+		"in sysctl.conf, linked":        {[]func(*hostfs.MemFS){conf("/etc", "sysctl.conf", line), link}, "2", false},
+		"in sysctl.conf, not linked":    {[]func(*hostfs.MemFS){conf("/etc", "sysctl.conf", line)}, "2", true},
+		"taken out later":               {[]func(*hostfs.MemFS){conf(etc, "10.conf", line), conf(etc, "20.conf", "-"+key+"\n")}, "2", true},
+		"an odd spelling":               {[]func(*hostfs.MemFS){conf(etc, "10.conf", "--"+line)}, "2", true},
+		"a wildcard":                    {[]func(*hostfs.MemFS){conf(etc, "10.conf", "kernel.randomize_* = 0\n")}, "0", true},
+		"a wildcard that leaves it":     {[]func(*hostfs.MemFS){conf(etc, "10.conf", "kernel.randomize_* = 0\n-"+key+"\n")}, "", false},
+		"a wildcard, and a line":        {[]func(*hostfs.MemFS){conf(etc, "10.conf", "kernel.randomize_* = 0\n"+line)}, "2", false},
+	} {
+		m := hostfs.NewMemFS().AddFile("/etc/os-release", "ID=ubuntu\nVERSION_ID=22.04\n", 0o644, 0, 0)
+		for _, add := range tt.files {
+			add(m)
+		}
+		for _, live := range []bool{true, false} {
+			s, _, _ := sysctlOf(t, m, live)
+			if got := s.Saved[key].Value; got != tt.value || slices.Contains(s.SavedNotApplied, key) != tt.notApplied {
+				t.Errorf("%s, live %v: saved %q, not applied %v", name, live, got, s.SavedNotApplied)
+			}
+		}
 	}
 }
 

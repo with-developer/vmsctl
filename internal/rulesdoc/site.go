@@ -62,16 +62,16 @@ type stigSite struct {
 
 var stigSites = []stigSite{
 	{
-		profile: "stig-ubuntu2204", dir: "ubuntu2204", name: "Ubuntu 22.04", guide: "Canonical Ubuntu 22.04 LTS", version: "V2R8", controls: 188,
+		profile: "stig-ubuntu2204", dir: "ubuntu2204", name: "Ubuntu 22.04", guide: "Canonical Ubuntu 22.04 LTS", version: "V2R10", controls: 191,
 		missing:   "the audit rules for system calls, file ownership of system commands, smart cards, FIPS, the boot loader password, ...",
-		mapped:    "A check is mapped only when it decides exactly what the STIG requires.",
+		mapped:    "A check is mapped only when it decides what the STIG requires, or more; the documentation lists the few differences.",
 		elsewhere: "On a host that is not Ubuntu 22.04 every control is not applicable.",
 		example:   "UBTU-22-255040",
 	},
 	{
 		profile: "stig-rhel9", dir: "rhel9", name: "RHEL 9", guide: "Red Hat Enterprise Linux 9", version: "V2R10", controls: 445,
 		missing:   "mount options, the modes of system files, FIPS and the crypto policies, the audit rules for system calls, auditd.conf, sudo, the boot loader, the graphical session, ...",
-		mapped:    "A check is mapped only when it decides what the STIG requires, or more, never less.",
+		mapped:    "A check is mapped only when it decides what the STIG requires, or more; the documentation lists the few differences.",
 		elsewhere: "It applies to RHEL 9 and its rebuilds Rocky Linux 9 and AlmaLinux 9; on any other host every control is not applicable.",
 		example:   "RHEL-09-255045",
 	},

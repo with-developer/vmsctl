@@ -1,0 +1,71 @@
+id: ssh.conflicting-setting
+version: 1
+title: No other line sets the sshd setting that the control names to another value
+title_ko: 점검 항목이 지정한 sshd 설정을 다른 값으로 정하는 줄이 더 없음
+severity: medium
+description: >-
+  Lists the lines of the OpenSSH server configuration, outside `Match` blocks, that set the keyword named by the parameter `setting` to another value than
+  the first line that sets it, such as `X11Forwarding yes` in sshd_config after a `no` in a file of sshd_config.d. The server uses the first line, so
+  these change nothing; the standards that use this check ask that there are none. A control that names two keywords has the second in `setting_2`. The value
+  itself is a check of its own (ssh.setting). The profile that uses this check says which setting. Only a profile sets the parameters.
+description_ko: >-
+  OpenSSH 서버 설정에서 `Match` 블록 밖의 줄 중, 매개변수 `setting`이 가리키는 키워드를 처음 정한 줄과 다른 값으로 정하는 것을 나열합니다. sshd_config.d의
+  파일이 `no`로 정한 뒤 sshd_config에 `X11Forwarding yes`가 남아 있는 경우가 그렇습니다. 서버는 첫 번째 줄을 쓰므로 이런 줄은 효과가 없지만, 이 점검을 쓰는
+  기준은 그런 줄도 없어야 한다고 요구합니다. 키워드가 두 개인 점검 항목은 두 번째를 `setting_2`로 받습니다. 값이 맞는지는 따로 점검합니다(ssh.setting). 어느
+  설정인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+rationale: >-
+  Of two lines that disagree only the order of the files tells which one counts, and removing or renaming a file can bring the other one into force.
+rationale_ko: >-
+  서로 다른 값을 정한 줄이 있으면 파일이 읽히는 순서를 따져 봐야 어느 쪽이 적용되는지 알 수 있고, 파일을 지우거나 이름을 바꾸면 다른 줄이 적용될 수 있습니다.
+remediation: >-
+  Keep one line that sets the keyword to the required value, remove the others or put a # before them, and reload the service (`systemctl reload ssh`, or `sshd` on RHEL and its
+  relatives).
+remediation_ko: >-
+  키워드를 요구하는 값으로 정하는 줄 하나만 남기고, 다른 줄은 지우거나 앞에 #을 붙인 뒤 서비스를 다시 불러오세요(`systemctl reload ssh`, RHEL 계열에서는 `sshd`).
+applies: >-
+  params.setting != "" && sshd.present
+params:
+  setting: {type: string, default: "", description: "The sshd_config keyword in lower case, for example x11forwarding"}
+  setting_2: {type: string, default: "", description: "Another keyword of the same control, checked in the same way; empty for none"}
+violations:
+  over: sshd.overridden
+  as: o
+  where: >-
+    o.keyword == params.setting || (params.setting_2 != "" && o.keyword == params.setting_2)
+  key: o.source
+  text: >-
+    o.source + " sets " + o.keyword + " to another value than the line that the server uses"
+  allow_empty: true
+tests:
+  - name: one line for each keyword
+    params: {setting: x11forwarding}
+    facts:
+      sshd: {present: true, overridden: []}
+    want: PASS
+  - name: a later line with another value
+    params: {setting: x11forwarding}
+    facts:
+      sshd: {present: true, overridden: [{keyword: x11forwarding, value: "yes", source: "/etc/ssh/sshd_config:90"}]}
+    want: FAIL
+  - name: a later line of another keyword
+    params: {setting: x11forwarding}
+    facts:
+      sshd: {present: true, overridden: [{keyword: permitrootlogin, value: "yes", source: "/etc/ssh/sshd_config:33"}]}
+    want: PASS
+  - name: a later line of the second keyword
+    params: {setting: permitemptypasswords, setting_2: permituserenvironment}
+    facts:
+      sshd: {present: true, overridden: [{keyword: permituserenvironment, value: "yes", source: "/etc/ssh/sshd_config:33"}]}
+    want: FAIL
+  - name: no OpenSSH server
+    params: {setting: x11forwarding}
+    facts:
+      sshd: {present: false, overridden: []}
+    want: NOT_APPLICABLE
+  - name: an unreadable include could hold such a line
+    params: {setting: x11forwarding}
+    input: incomplete
+    incomplete: [sshd]
+    facts:
+      sshd: {present: true, overridden: []}
+    want: ERROR

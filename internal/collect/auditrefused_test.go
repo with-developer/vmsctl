@@ -266,7 +266,7 @@ func TestAuditValuesThatAuditctlRefuses(t *testing.T) {
 		exit + "-S all,openat", "--backlog_wait_time 60000", "-r 0",
 		"-a never,filesystem -F fstype=tracefs", exit + "-F uid=0", exit + "-S all",
 	} {
-		m := auditPrograms(directFS(t, rule+"\n"+afterRule), machineARM)
+		m := auditPrograms(directFS(t, rule+"\n"+afterRule), machineARM).AddFile("/etc/selinux/config", "SELINUX=enforcing\n", 0o644, 0, 0).AddDir("/etc/selinux/targeted/policy", 0o755, 0, 0)
 		if a, complete, skipped := auditOf(t, m); !complete || a.Paths["/etc/after"].Perms != "wa" {
 			t.Errorf("%q: complete %v %v, %+v", rule, complete, skipped, a)
 		}

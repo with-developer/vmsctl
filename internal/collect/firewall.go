@@ -58,12 +58,18 @@ type Ufw struct {
 	// there or is empty, or /usr/lib/ufw/ufw-init, the program that starts ufw and that is gone when the package was removed and its
 	// configuration was not. "" when they are there, and without ufw.conf (present is false).
 	Missing string `json:"missing"`
+	// StartedSinceChange is true on a running host when systemd has started ufw.service, and did so after the last change of the file
+	// that turns ufw on. The start of the unit loads no rules while ENABLED is "no" and leaves the unit active all the same, so an active unit alone
+	// says nothing of them. `ufw enable` and `ufw reload` write the file, and do not start the unit.
+	StartedSinceChange bool `json:"started_since_change"`
 }
 
 type firewallCollector struct{}
 
-func (firewallCollector) Name() string          { return "firewall" }
-func (firewallCollector) Version() int          { return 3 }
+func (firewallCollector) Name() string { return "firewall" }
+
+// Version 3 adds firewalld.keeps_rules (#689), and 4 ufw.started_since_change (#711).
+func (firewallCollector) Version() int          { return 4 }
 func (firewallCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (firewallCollector) Type() reflect.Type    { return reflect.TypeFor[Firewall]() }
 
@@ -79,6 +85,9 @@ func (firewallCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Fact
 		out.Unknown = append(out.Unknown, "effective.ufw")
 	}
 	if f.Ufw.Present {
+		if h.Live {
+			f.Ufw.StartedSinceChange = f.Ufw.startedSinceChange(h.FS)
+		}
 		if s, err := ufwInput(h.FS); err != nil {
 			unknown("effective.ufw", err)
 		} else {
@@ -134,6 +143,24 @@ func (u *Ufw) read(fsys hostfs.FS) error {
 		u.Settings["enabled"] = enabled
 	}
 	return nil
+}
+
+// ufwStarted is a link that systemd makes when it starts the unit and removes when the unit stops.
+const ufwStarted = "/run/systemd/units/invocation:ufw.service"
+
+// startedSinceChange compares the times of ufwStarted and of ufw.conf, and of the file that sets ENABLED. False when they cannot be told.
+func (u *Ufw) startedSinceChange(fsys hostfs.FS) bool {
+	start, err := fsys.Lstat(ufwStarted)
+	if err != nil {
+		return false
+	}
+	source, _, _ := strings.Cut(u.Settings["enabled"].Source, ":")
+	for _, file := range []string{ufwConf, cmp.Or(source, ufwConf)} {
+		if fi, err := fsys.Stat(file); err != nil || !fi.ChangeTime.Before(start.ChangeTime) {
+			return false
+		}
+	}
+	return true
 }
 
 // ufwSetting reads a variable as ufw-init-functions gets it: from /etc/default/ufw, then ufw.conf, each run by the shell, so the

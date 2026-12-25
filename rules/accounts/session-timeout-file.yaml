@@ -1,0 +1,68 @@
+id: accounts.session-timeout-file
+version: 1
+title: The idle timeout is set in a file that the control names
+title_ko: 점검 항목이 지정한 파일에서 유휴 시간 제한을 정함
+severity: medium
+description: >-
+  Checks that the line which gives every user's login shell its TMOUT is in a file whose path matches the regular expression `file` as a whole (such as
+  /etc/bash.bashrc or a file of /etc/profile.d), not in another startup file. Which line that is, accounts.session-timeout-set describes; whether the
+  value is short enough is a check of its own (accounts.session-timeout-value). The profile that uses this check says which files. Only a profile sets the parameter.
+description_ko: >-
+  모든 사용자의 로그인 셸에 적용되는 TMOUT을 정하는 줄이 다른 시작 파일이 아니라, 경로 전체가 정규 표현식 `file`과 일치하는 파일(예: /etc/bash.bashrc나
+  /etc/profile.d의 파일)에 있는지 확인합니다. 어느 줄이 적용되는지 판단하는 방법은 accounts.session-timeout-set과 같고, 값이 충분히 짧은지는 따로
+  점검합니다(accounts.session-timeout-value). 어느 파일인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+rationale: >-
+  A standard that names the files wants the timeout where an audit looks for it.
+rationale_ko: >-
+  파일을 지정한 기준은 감사할 때 찾아보는 자리에 제한 시간이 있기를 요구합니다.
+remediation: >-
+  Set TMOUT in a file that the standard names, for example `TMOUT=900` and `readonly TMOUT` and `export TMOUT` in a file of /etc/profile.d that every user can read (mode
+  0644), and remove it from the other startup files.
+remediation_ko: >-
+  기준이 지정한 파일에서 TMOUT을 정하세요. 예를 들면 모든 사용자가 읽을 수 있는(권한 0644) /etc/profile.d의 파일에 `TMOUT=900`, `readonly TMOUT`, `export TMOUT`을
+  넣고, 다른 시작 파일에서는 지우세요.
+applies: >-
+  params.file != ""
+params:
+  file: {type: string, default: "", description: "A regular expression the whole path of the file must match, for example /etc/profile[.]d/[^/]+"}
+failure: >-
+  No file that the profile names gives the login shells of every user their TMOUT.
+expect: >-
+  "TMOUT" in shell_env.system_effective && shell_env.system_effective.TMOUT.source.matches("^(?:" + params.file + "):[0-9]+$")
+tests:
+  - name: in a file of profile.d
+    params: {file: "/etc/bash[.]bashrc|/etc/profile[.]d/[^/]+"}
+    facts:
+      shell_env: {system_effective: {TMOUT: {value: "900", explicit: true, source: "/etc/profile.d/99-terminal_tmout.sh:1"}}}
+    want: PASS
+  - name: in bash.bashrc
+    params: {file: "/etc/bash[.]bashrc|/etc/profile[.]d/[^/]+"}
+    facts:
+      shell_env: {system_effective: {TMOUT: {value: "900", explicit: true, source: "/etc/bash.bashrc:70"}}}
+    want: PASS
+  - name: in a file that the control does not name
+    params: {file: "/etc/bash[.]bashrc|/etc/profile[.]d/[^/]+"}
+    facts:
+      shell_env: {system_effective: {TMOUT: {value: "900", explicit: true, source: "/etc/profile:30"}}}
+    want: FAIL
+  - name: in a directory below
+    params: {file: "/etc/bash[.]bashrc|/etc/profile[.]d/[^/]+"}
+    facts:
+      shell_env: {system_effective: {TMOUT: {value: "900", explicit: true, source: "/etc/profile.d/old/a.sh:1"}}}
+    want: FAIL
+  - name: no TMOUT
+    params: {file: "/etc/bash[.]bashrc|/etc/profile[.]d/[^/]+"}
+    facts:
+      shell_env: {system_effective: {}}
+    want: FAIL
+  - name: no file named
+    facts:
+      shell_env: {system_effective: {TMOUT: {value: "900", explicit: true, source: "/etc/profile.d/a.sh:1"}}}
+    want: NOT_APPLICABLE
+  - name: startup files incomplete
+    params: {file: "/etc/bash[.]bashrc|/etc/profile[.]d/[^/]+"}
+    input: incomplete
+    incomplete: [shell_env]
+    facts:
+      shell_env: {system_effective: {}}
+    want: ERROR

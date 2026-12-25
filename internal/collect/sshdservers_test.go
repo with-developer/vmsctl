@@ -633,7 +633,7 @@ func TestSSHDActiveServers(t *testing.T) {
 		t.Errorf("usepam = %q, skipped %v", got, f.Skipped)
 	}
 	runner["systemctl list-units"] = hostfs.Recorded{ExitCode: 1}
-	if _, f = sshdFacts(t, h); !slices.Equal(f.Partial, []string{"config", "match", "algorithm_changes"}) {
+	if _, f = sshdFacts(t, h); !slices.Equal(f.Partial, []string{"config", "match", "overridden", "algorithm_changes"}) {
 		t.Errorf("without the active units: partial %v", f.Partial)
 	}
 }

@@ -45,6 +45,12 @@ type SSHD struct {
 	// Match lists the Match blocks, whose settings override the global ones,
 	// and the options of the command line, for matching connections.
 	Match []SSHDMatch `json:"match"`
+	// Overridden lists the global lines of the files that set a keyword to
+	// another value than an earlier line, which is the one that the server uses.
+	// They change nothing, and the standards that ask for no conflicting lines
+	// count them. A line that says the same as the first is not in it, nor are
+	// keywords whose values add up (Port, HostKey, ...).
+	Overridden []SSHDOverridden `json:"overridden"`
 	// AlgorithmChanges are the algorithm lists that add to the defaults of the
 	// installed version (+), put names before them (^) or take names from
 	// them (-), as set ("+aes128-cbc"), keyed by lowercase keyword, when these
@@ -59,6 +65,13 @@ type SSHDMatch struct {
 	Criteria string                   `json:"criteria"`
 	Settings map[string]facts.Setting `json:"settings"`
 	Source   string                   `json:"source"`
+}
+
+// SSHDOverridden is a line that the server does not use.
+type SSHDOverridden struct {
+	Keyword string `json:"keyword"` // in lower case
+	Value   string `json:"value"`
+	Source  string `json:"source"`
 }
 
 const sshdConfig = "/etc/ssh/sshd_config"
@@ -83,12 +96,12 @@ var sshdLists = []string{
 type sshdCollector struct{}
 
 func (sshdCollector) Name() string          { return "sshd" }
-func (sshdCollector) Version() int          { return 3 }
+func (sshdCollector) Version() int          { return 4 }
 func (sshdCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (sshdCollector) Type() reflect.Type    { return reflect.TypeFor[SSHD]() }
 
 func (sshdCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, error) {
-	s := &SSHD{Config: map[string]facts.Setting{}, Match: []SSHDMatch{}, AlgorithmChanges: map[string]facts.Setting{}}
+	s := &SSHD{Config: map[string]facts.Setting{}, Match: []SSHDMatch{}, Overridden: []SSHDOverridden{}, AlgorithmChanges: map[string]facts.Setting{}}
 	servers, found, problems := sshdServers(ctx, h)
 	s.Present = found
 	for _, p := range append([]string{sshdConfig}, sshdPrograms...) {
@@ -126,7 +139,7 @@ func (sshdCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts,
 	}
 	if len(configs) == 0 && found {
 		// The usual file may not be the one that the server reads.
-		return engine.Facts{Value: s, Skipped: append(r.skipped, problems...), Unknown: []string{"config", "match", "algorithm_changes"}}, nil
+		return engine.Facts{Value: s, Skipped: append(r.skipped, problems...), Unknown: []string{"config", "match", "overridden", "algorithm_changes"}}, nil
 	}
 	if len(configs) == 0 {
 		// Nothing starts a server: the files say how it would be configured.
@@ -163,11 +176,12 @@ func (sshdCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts,
 	}
 	for _, file := range r.order {
 		s.Match = append(s.Match, r.files[file].matches...)
+		s.Overridden = append(s.Overridden, r.files[file].overridden...)
 	}
 	if len(problems) > 0 {
 		// Another server, or other options, can hide: what is known can fail
 		// a check but not make one pass.
-		f.Partial, f.Skipped = []string{"config", "match", "algorithm_changes"}, append(f.Skipped, problems...)
+		f.Partial, f.Skipped = []string{"config", "match", "overridden", "algorithm_changes"}, append(f.Skipped, problems...)
 	}
 	return f, nil
 }
@@ -556,8 +570,10 @@ type sshdParser struct {
 	global  map[string]facts.Setting
 	matches []SSHDMatch
 	current *SSHDMatch // nil outside a Match block
-	reads   int
-	skipped []string
+	// overridden are the global lines with another value than the first of their keyword.
+	overridden []SSHDOverridden
+	reads      int
+	skipped    []string
 	// kbd and challenge are the global values of the two keywords that
 	// OpenSSH 8.7 made one (sshdAliases), as set.
 	kbd, challenge *facts.Setting
@@ -631,9 +647,12 @@ func (p *sshdParser) parseFile(name string, depth int) error {
 				}
 			}
 			if prev, ok := target[key]; ok {
-				if sshdCumulative[key] {
+				switch {
+				case sshdCumulative[key]:
 					prev.Value += " " + value
 					target[key] = prev
+				case p.current == nil && sshdSame(key, value) != sshdSame(key, prev.Value):
+					p.overridden = append(p.overridden, SSHDOverridden{Keyword: key, Value: value, Source: src})
 				}
 				continue // the first value wins
 			}
@@ -641,6 +660,14 @@ func (p *sshdParser) parseFile(name string, depth int) error {
 		}
 	}
 	return sc.Err()
+}
+
+// sshdSame is the value in a form that is equal for two that mean the same: 10m and 600 are the same time.
+func sshdSame(key, value string) string {
+	if key == "clientaliveinterval" || key == "logingracetime" {
+		return sshdSeconds(value)
+	}
+	return value
 }
 
 // include reads the files that an Include line at src names. rest is the line

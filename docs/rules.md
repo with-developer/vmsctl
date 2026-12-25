@@ -2194,7 +2194,7 @@ Checks PASS_MIN_DAYS in /etc/login.defs, the minimum days between password chang
 
 A password quality setting in pwquality.conf that the control names is in range (점검 항목이 정한 pwquality.conf의 비밀번호 품질 설정값이 범위 안에 있음) — severity medium, evaluates an expression.
 
-Checks that pam_pwquality checks new passwords in the passwd service's PAM stack, not in warning-only mode, and that its setting named by the parameter `setting` (such as minlen or difok) is set in /etc/security/pwquality.conf or a file of /etc/security/pwquality.conf.d, to a whole number from `min` to `max` (either may be left empty for no bound). A default does not count, whatever it is, and an option on the PAM line, which replaces the setting of the files, fails. A setting without a value (enforce_for_root) reads as 1. The profile that uses this check says which setting and range. Only a profile sets the parameters.
+Checks that pam_pwquality checks new passwords in the passwd service's PAM stack, not in warning-only mode, and that its setting named by the parameter `setting` (such as minlen or difok) is set in /etc/security/pwquality.conf or a file of /etc/security/pwquality.conf.d, to a whole number from `min` to `max` (either may be left empty for no bound). A default does not count, whatever it is, and an option on the PAM line, which replaces the setting of the files, fails. With the parameter `file` only the setting of that file counts, for a standard that looks at /etc/security/pwquality.conf alone. A setting without a value (enforce_for_root) reads as 1. The profile that uses this check says which setting and range. Only a profile sets the parameters.
 
 **Why.** A password rule holds only when libpwquality enforces it, and a standard that names the file wants the rule written there, where an audit finds it and an update of the PAM files does not remove it.
 
@@ -2202,6 +2202,7 @@ Checks that pam_pwquality checks new passwords in the passwd service's PAM stack
 
 **Parameters.**
 
+- `file` (string, default ``): The only file that counts, for example /etc/security/pwquality.conf; empty for that file and those of pwquality.conf.d
 - `max` (string, default ``): The largest value allowed, a whole number; empty for no upper bound
 - `min` (string, default ``): The smallest value allowed, a whole number; empty for no lower bound
 - `setting` (string, default ``): The pwquality setting, for example minlen
@@ -2244,7 +2245,7 @@ Lists accounts that share a UID with another account.
 
 The audit rules record every use of a command that the control names (감사 규칙이 점검 항목이 지정한 명령의 모든 사용을 기록함) — severity medium, evaluates an expression.
 
-Checks that the audit rules the host loads at boot have a rule for the program named by the parameter `path`, in the form that the STIG gives for commands: `-a always,exit -F path=/usr/bin/chage -F perm=x -F auid>=1000 -F auid!=unset` (also written `-1`), so that what a logged-in user runs is recorded. A watch (`-w`), a rule without the two `auid` filters, and a program with a `never` rule for its file, by whatever name, do not count. The rules are those of /etc/audit/rules.d/*.rules, which auditd.service (or audit-rules.service) merges and loads with `augenrules --load`: a rule that is only in /etc/audit/audit.rules is lost at the next boot, unless there is no rules.d or the unit runs `auditctl -R`. Where an init script starts auditd, it is read as that script loads the rules (the one of Alpine reads audit.rules only). auditctl stops at a rule that it cannot load, so the rules after it do not count: one that is there already, or one for a path in a directory that does not exist, unless `-i` or `-c` is before it. It fails when nothing is recorded whatever the rules are: auditd is not installed or nothing starts it (auditd.service is not enabled or masked), auditctl refuses audit.rules (up to audit 3.0, when it is not root's or everyone can write to it), the kernel runs with audit=0, or a rules file has `-e 0` or `-a task,never`. When a unit or an init script loads or changes the rules in another way, or auditd.conf has `local_events = no` or `write_logs = no` or a setting that auditd may not start with, the result is ERROR; so it is with a rule that names something auditctl may not know, such as a system call that the machine does not have, and with `-r` above 0, as the events above that number in a second are lost. A rule with `arch=b64` counts only beside the same rule with `arch=b32`: without it, what 32-bit programs do is not recorded, and the other way round; a rule without `arch` is for both. It reads the files, not the running kernel: a rule added with auditctl since boot is not seen. Only a profile sets the parameter. Not applicable to a container image.
+Checks that the audit rules the host loads at boot have a rule for the program named by the parameter `path`, in the form that the STIG gives for commands: `-a always,exit -F path=/usr/bin/chage -F perm=x -F auid>=1000 -F auid!=unset` (also written `-1`), so that what a logged-in user runs is recorded. A watch (`-w`), a rule without the two `auid` filters, and a program with a `never` rule for its file, by whatever name, do not count. The rules are those of /etc/audit/rules.d/*.rules, which auditd.service (or audit-rules.service) merges and loads with `augenrules --load`: a rule that is only in /etc/audit/audit.rules is lost at the next boot, unless there is no rules.d or the unit runs `auditctl -R`. Where an init script starts auditd, it is read as that script loads the rules (the one of Alpine reads audit.rules only). auditctl stops at a rule that it cannot load, so the rules after it do not count: one that is there already, or one for a path in a directory that does not exist, unless `-i` or `-c` is before it. It fails when nothing is recorded whatever the rules are: auditd is not installed or nothing starts it (auditd.service is not enabled or masked), auditctl refuses audit.rules (up to audit 3.0, when it is not root's or everyone can write to it), the kernel runs with audit=0, or a rules file has `-e 0` or `-a task,never`. When a unit or an init script loads or changes the rules in another way, or auditd.conf has `local_events = no` or `write_logs = no` or a setting that auditd may not start with, the result is ERROR; so it is with a rule that names something auditctl may not know, such as a system call that the machine does not have, and with `-r` above 0, as the events above that number in a second are lost. A `never` rule for a directory or without a path, such as one for chrony or VMware Tools, and an `exclude` rule count only for the paths whose events it can keep out of the log: a rule after it (or any rule, with `-A` or `exclude`) for the same architecture and users, unless it is for system calls that set the clock or use the network, or for a program that the host does not have. For those paths the result is ERROR. A rule with `arch=b64` counts only beside the same rule with `arch=b32`: without it, what 32-bit programs do is not recorded, and the other way round; a rule without `arch` is for both. It reads the files, not the running kernel: a rule added with auditctl since boot is not seen. Only a profile sets the parameter. Not applicable to a container image.
 
 **Why.** A privileged program that is not audited can be run without a record of who ran it.
 
@@ -2258,7 +2259,7 @@ Checks that the audit rules the host loads at boot have a rule for the program n
 
 The audit rules watch a path that the control names (감사 규칙이 점검 항목이 지정한 경로를 감시함) — severity medium, evaluates an expression.
 
-Checks that the audit rules the host loads at boot audit the path named by the parameter `path` for the permissions named by `perms` (r, w, a, x, in that order, such as `wa` or `x`): a watch (`-w /etc/passwd -p wa`) or an always,exit rule with `path=` and `perm=`, for any user. The profile that uses this check says which path and permissions. The rules are those of /etc/audit/rules.d/*.rules, which auditd.service (or audit-rules.service) merges and loads with `augenrules --load`: a rule that is only in /etc/audit/audit.rules is lost at the next boot, unless there is no rules.d or the unit runs `auditctl -R`. Where an init script starts auditd, it is read as that script loads the rules (the one of Alpine reads audit.rules only). auditctl stops at a rule that it cannot load, so the rules after it do not count: one that is there already, or one for a path in a directory that does not exist, unless `-i` or `-c` is before it. It fails when nothing is recorded whatever the rules are: auditd is not installed or nothing starts it (auditd.service is not enabled or masked), auditctl refuses audit.rules (up to audit 3.0, when it is not root's or everyone can write to it), the kernel runs with audit=0, or a rules file has `-e 0` or `-a task,never`. When a unit or an init script loads or changes the rules in another way, or auditd.conf has `local_events = no` or `write_logs = no` or a setting that auditd may not start with, the result is ERROR; so it is with a rule that names something auditctl may not know, such as a system call that the machine does not have, and with `-r` above 0, as the events above that number in a second are lost. A rule with `arch=b64` counts only beside the same rule with `arch=b32`: without it, what 32-bit programs do is not recorded, and the other way round; a rule without `arch` is for both. It reads the files, not the running kernel: a rule added with auditctl since boot is not seen. A rule that is narrowed by another filter (a user, an exit code), and a path with a `never` rule for its file, by whatever name, do not count; a rule on a directory (`dir=`) counts for the directory only, so name the path the rule names. Only a profile sets the parameters. Not applicable to a container image.
+Checks that the audit rules the host loads at boot audit the path named by the parameter `path` for the permissions named by `perms` (r, w, a, x, in that order, such as `wa` or `x`): a watch (`-w /etc/passwd -p wa`) or an always,exit rule with `path=` and `perm=`, for any user. The profile that uses this check says which path and permissions. The rules are those of /etc/audit/rules.d/*.rules, which auditd.service (or audit-rules.service) merges and loads with `augenrules --load`: a rule that is only in /etc/audit/audit.rules is lost at the next boot, unless there is no rules.d or the unit runs `auditctl -R`. Where an init script starts auditd, it is read as that script loads the rules (the one of Alpine reads audit.rules only). auditctl stops at a rule that it cannot load, so the rules after it do not count: one that is there already, or one for a path in a directory that does not exist, unless `-i` or `-c` is before it. It fails when nothing is recorded whatever the rules are: auditd is not installed or nothing starts it (auditd.service is not enabled or masked), auditctl refuses audit.rules (up to audit 3.0, when it is not root's or everyone can write to it), the kernel runs with audit=0, or a rules file has `-e 0` or `-a task,never`. When a unit or an init script loads or changes the rules in another way, or auditd.conf has `local_events = no` or `write_logs = no` or a setting that auditd may not start with, the result is ERROR; so it is with a rule that names something auditctl may not know, such as a system call that the machine does not have, and with `-r` above 0, as the events above that number in a second are lost. A `never` rule for a directory or without a path, such as one for chrony or VMware Tools, and an `exclude` rule count only for the paths whose events it can keep out of the log: a rule after it (or any rule, with `-A` or `exclude`) for the same architecture and users, unless it is for system calls that set the clock or use the network, or for a program that the host does not have. For those paths the result is ERROR. A rule with `arch=b64` counts only beside the same rule with `arch=b32`: without it, what 32-bit programs do is not recorded, and the other way round; a rule without `arch` is for both. It reads the files, not the running kernel: a rule added with auditctl since boot is not seen. A rule that is narrowed by another filter (a user, an exit code), and a path with a `never` rule for its file, by whatever name, do not count; a rule on a directory (`dir=`) counts for the directory only, so name the path the rule names. Only a profile sets the parameters. Not applicable to a container image.
 
 **Why.** Without a record of who changed a security file or ran a privileged program, an incident cannot be investigated or attributed.
 
@@ -2381,7 +2382,7 @@ Checks that the systemd unit named by the parameter `unit` (such as ctrl-alt-del
 
 No SSH Match block changes the setting that the control names (점검 항목이 정한 sshd 설정을 바꾸는 Match 블록이 없음) — severity medium, lists what violates it.
 
-Lists the `Match` blocks of the OpenSSH server configuration that set the keyword named by the parameter `setting` to a value that the regular expression `pattern` does not match as a whole. The profile that uses this check says which setting and value. Only a profile sets the parameters.
+Lists the `Match` blocks of the OpenSSH server configuration that set the keyword named by the parameter `setting` to a value that the regular expression `pattern` does not match as a whole, and those that do so with `setting_2` and `pattern_2`, for a control that names two keywords. The profile that uses this check says which setting and value. Only a profile sets the parameters.
 
 **Why.** A Match block overrides the global setting for the connections it matches, so a good global value can be undone for a whole network or user group.
 
@@ -2390,7 +2391,9 @@ Lists the `Match` blocks of the OpenSSH server configuration that set the keywor
 **Parameters.**
 
 - `pattern` (string, default ``): A regular expression the whole value must match, for example no
+- `pattern_2` (string, default ``): A regular expression the whole value of setting_2 must match
 - `setting` (string, default ``): The sshd_config keyword in lower case, for example permitemptypasswords
+- `setting_2` (string, default ``): Another keyword of the same control, checked in the same way; empty for none
 
 #### `ssh.review-other-server`
 
@@ -2406,7 +2409,7 @@ Applies when the host starts an SSH server other than OpenSSH (dropbear, tinyssh
 
 An sshd setting that the control names is set to the required value (점검 항목이 정한 sshd 설정이 요구하는 값으로 설정되어 있음) — severity medium, evaluates an expression.
 
-Checks that a configuration file of the OpenSSH server under /etc/ssh sets the keyword named by the parameter `setting` (in lower case, such as permitemptypasswords), and that the value the server uses matches the regular expression `pattern` as a whole, in upper or lower case. A default does not count, whatever it is, nor does an option on the command line of the server (`-o`, as in /etc/sysconfig/sshd), which replaces the line of the file: the standards that use this check ask for the line in the file. `Match` blocks are a check of their own (ssh.match-setting). The profile that uses this check says which setting and value. Only a profile sets the parameters.
+Checks that a configuration file of the OpenSSH server under /etc/ssh sets the keyword named by the parameter `setting` (in lower case, such as permitemptypasswords), and that the value the server uses matches the regular expression `pattern` as a whole, in upper or lower case. A default does not count, whatever it is, nor does an option on the command line of the server (`-o`, as in /etc/sysconfig/sshd), which replaces the line of the file: the standards that use this check ask for the line in the file. `Match` blocks are a check of their own (ssh.match-setting). A control that names two keywords has the second in `setting_2` and `pattern_2`. The profile that uses this check says which setting and value. Only a profile sets the parameters.
 
 **Why.** A line in the configuration keeps the setting when an update or another release of OpenSSH changes the default, and shows that somebody decided it.
 
@@ -2415,7 +2418,9 @@ Checks that a configuration file of the OpenSSH server under /etc/ssh sets the k
 **Parameters.**
 
 - `pattern` (string, default ``): A regular expression the whole value must match, for example no
+- `pattern_2` (string, default ``): A regular expression the whole value of setting_2 must match
 - `setting` (string, default ``): The sshd_config keyword in lower case, for example permitemptypasswords
+- `setting_2` (string, default ``): Another keyword of the same control, checked in the same way; empty for none
 
 #### `sysctl.dmesg-restrict`
 
@@ -2462,15 +2467,15 @@ Checks the kernel parameter net.ipv4.tcp_syncookies (1: answer a flood of connec
 
 **Fix.** Set `net.ipv4.tcp_syncookies = 1` in a file of /etc/sysctl.d and apply it with `sysctl --system`.
 
-## stig-ubuntu2204 (revision 6)
+## stig-ubuntu2204 (revision 7)
 
-Canonical Ubuntu 22.04 LTS STIG (V2R8), the controls vmsctl checks
+Canonical Ubuntu 22.04 LTS STIG (V2R10), the controls vmsctl checks
 
 | Control | Severity | Title | Checks |
 |---|---|---|---|
 | UBTU-22-211015 | high | Ctrl-Alt-Delete does not reboot the host (Ctrl-Alt-Delete로 호스트가 재부팅되지 않음) | [`services.unit-masked`](#servicesunit-masked) |
-| UBTU-22-213010 | low | Kernel messages are restricted to privileged users (커널 메시지를 권한 있는 사용자만 볼 수 있음) | [`sysctl.dmesg-restrict`](#sysctldmesg-restrict) |
-| UBTU-22-213020 | medium | Address space layout randomization is on (주소 공간 배치 무작위화가 켜져 있음) | [`sysctl.aslr`](#sysctlaslr) |
+| UBTU-22-213010 | low | Kernel messages are restricted to privileged users (커널 메시지를 권한 있는 사용자만 볼 수 있음) | [`sysctl.dmesg-restrict`](#sysctldmesg-restrict), [`sysctl.saved-parameter`](#sysctlsaved-parameter) |
+| UBTU-22-213020 | medium | Address space layout randomization is on (주소 공간 배치 무작위화가 켜져 있음) | [`sysctl.aslr`](#sysctlaslr), [`sysctl.saved-parameter`](#sysctlsaved-parameter) |
 | UBTU-22-215010 | medium | The password quality library is installed (비밀번호 품질 라이브러리가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
 | UBTU-22-215015 | low | chrony is installed (chrony가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
 | UBTU-22-215020 | low | systemd-timesyncd is not installed (systemd-timesyncd가 설치되어 있지 않음) | [`packages.absent`](#packagesabsent) |
@@ -2479,29 +2484,29 @@ Canonical Ubuntu 22.04 LTS STIG (V2R8), the controls vmsctl checks
 | UBTU-22-215035 | high | The telnet server is not installed (telnet 서버가 설치되어 있지 않음) | [`packages.absent`](#packagesabsent) |
 | UBTU-22-215040 | medium | The NFS server is not installed (NFS 서버가 설치되어 있지 않음) | [`packages.absent`](#packagesabsent) |
 | UBTU-22-251010 | medium | ufw is installed (ufw가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
-| UBTU-22-251015 | medium | ufw is turned on (ufw가 켜져 있음) | [`firewall.ufw-active`](#firewallufw-active) |
-| UBTU-22-251020 | medium | The ufw service starts at boot (ufw 서비스가 부팅할 때 시작함) | [`services.unit-enabled`](#servicesunit-enabled) |
-| UBTU-22-253010 | medium | TCP SYN cookies are on (TCP SYN 쿠키가 켜져 있음) | [`sysctl.syncookies`](#sysctlsyncookies) |
+| UBTU-22-251015 | medium | ufw is turned on (ufw가 켜져 있음) | [`firewall.ufw-active`](#firewallufw-active), [`firewall.review-ufw-inactive`](#firewallreview-ufw-inactive) |
+| UBTU-22-251020 | medium | ufw filters the traffic, now and after the next boot (ufw가 지금도, 다음에 부팅한 뒤에도 트래픽을 걸러 냄) | [`firewall.ufw-active`](#firewallufw-active), [`firewall.review-ufw-inactive`](#firewallreview-ufw-inactive) |
+| UBTU-22-253010 | medium | TCP SYN cookies are on (TCP SYN 쿠키가 켜져 있음) | [`sysctl.syncookies`](#sysctlsyncookies), [`sysctl.saved-parameter`](#sysctlsaved-parameter) |
 | UBTU-22-255010 | high | The SSH server is installed (SSH 서버가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
-| UBTU-22-255015 | high | The SSH service starts at boot (SSH 서비스가 부팅할 때 시작함) | [`services.unit-enabled`](#servicesunit-enabled) |
-| UBTU-22-255025 | high | SSH allows no empty passwords and no user environment (SSH가 빈 비밀번호와 사용자 환경 변수를 허용하지 않음) | [`ssh.permit-empty-passwords`](#sshpermit-empty-passwords), [`ssh.permit-user-environment`](#sshpermit-user-environment), [`ssh.review-other-server`](#sshreview-other-server) |
-| UBTU-22-255030 | medium | SSH closes a connection after one unanswered check of its client (SSH가 클라이언트 확인에 한 번 응답이 없으면 연결을 끊음) | [`ssh.client-alive`](#sshclient-alive), [`ssh.review-other-server`](#sshreview-other-server) |
-| UBTU-22-255035 | medium | SSH closes a connection whose client went silent within 10 minutes (SSH가 응답 없는 클라이언트의 연결을 10분 안에 끊음) | [`ssh.client-alive`](#sshclient-alive), [`ssh.review-other-server`](#sshreview-other-server) |
-| UBTU-22-255040 | high | SSH does not forward X11 (SSH가 X11을 전달하지 않음) | [`ssh.x11-forwarding`](#sshx11-forwarding), [`ssh.review-other-server`](#sshreview-other-server) |
+| UBTU-22-255015 | high | The SSH service is running and starts at boot (SSH 서비스가 실행 중이고 부팅할 때 시작함) | [`services.unit-active`](#servicesunit-active), [`services.unit-enabled`](#servicesunit-enabled) |
+| UBTU-22-255025 | high | sshd_config turns off empty passwords and user environments (sshd_config가 빈 비밀번호와 사용자 환경 변수를 허용하지 않게 정함) | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.conflicting-setting`](#sshconflicting-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| UBTU-22-255030 | medium | SSH closes a connection after one unanswered check of its client (SSH가 클라이언트 확인에 한 번 응답이 없으면 연결을 끊음) | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.conflicting-setting`](#sshconflicting-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| UBTU-22-255035 | medium | SSH checks a silent client within 10 minutes (SSH가 10분 안에 응답 없는 클라이언트를 확인함) | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.conflicting-setting`](#sshconflicting-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| UBTU-22-255040 | high | SSH does not forward X11 (SSH가 X11을 전달하지 않음) | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.conflicting-setting`](#sshconflicting-setting), [`ssh.review-other-server`](#sshreview-other-server) |
 | UBTU-22-411010 | medium | The root account is locked (root 계정이 잠겨 있음) | [`accounts.root-locked`](#accountsroot-locked) |
 | UBTU-22-411015 | medium | Every account has its own UID (계정마다 고유한 UID를 가짐) | [`accounts.unique-uids`](#accountsunique-uids) |
 | UBTU-22-411025 | medium | A password cannot be changed again within a day (비밀번호를 하루 안에 다시 바꿀 수 없음) | [`accounts.password-min-age`](#accountspassword-min-age) |
-| UBTU-22-411030 | medium | A password expires after 60 days (비밀번호가 60일 뒤에 만료됨) | [`accounts.password-max-age`](#accountspassword-max-age) |
-| UBTU-22-412030 | medium | An idle shell session ends after 15 minutes (유휴 셸 세션이 15분 뒤에 끝남) | [`accounts.session-timeout-set`](#accountssession-timeout-set), [`accounts.session-timeout-value`](#accountssession-timeout-value) |
+| UBTU-22-411030 | medium | A password expires after 180 days at the latest (비밀번호가 늦어도 180일 뒤에 만료됨) | [`accounts.password-max-age`](#accountspassword-max-age) |
+| UBTU-22-412030 | medium | An idle shell session ends after 15 minutes (유휴 셸 세션이 15분 뒤에 끝남) | [`accounts.session-timeout-set`](#accountssession-timeout-set), [`accounts.session-timeout-value`](#accountssession-timeout-value), [`accounts.session-timeout-file`](#accountssession-timeout-file) |
 | UBTU-22-412035 | medium | login.defs sets the default umask to 077 (login.defs의 기본 umask가 077임) | [`accounts.login-defs-setting`](#accountslogin-defs-setting) |
 | UBTU-22-431010 | medium | AppArmor is installed (AppArmor가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
-| UBTU-22-611010 | medium | A password has an upper-case letter (비밀번호에 대문자가 있음) | [`accounts.pwquality-setting`](#accountspwquality-setting) |
-| UBTU-22-611015 | medium | A password has a lower-case letter (비밀번호에 소문자가 있음) | [`accounts.pwquality-setting`](#accountspwquality-setting) |
-| UBTU-22-611020 | medium | A password has a digit (비밀번호에 숫자가 있음) | [`accounts.pwquality-setting`](#accountspwquality-setting) |
-| UBTU-22-611025 | medium | A password has a special character (비밀번호에 특수문자가 있음) | [`accounts.pwquality-setting`](#accountspwquality-setting) |
-| UBTU-22-611030 | medium | Passwords are checked against a dictionary (비밀번호를 사전 단어와 대조함) | [`accounts.pwquality-setting`](#accountspwquality-setting) |
-| UBTU-22-611035 | medium | A password has at least 15 characters (비밀번호가 15자 이상임) | [`accounts.password-min-length`](#accountspassword-min-length) |
-| UBTU-22-611040 | medium | A new password changes at least eight characters of the old one (새 비밀번호가 이전 비밀번호에서 8자 이상 바뀜) | [`accounts.pwquality-setting`](#accountspwquality-setting) |
+| UBTU-22-611010 | medium | A password has an upper-case letter (비밀번호에 대문자가 있음) | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
+| UBTU-22-611015 | medium | A password has a lower-case letter (비밀번호에 소문자가 있음) | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
+| UBTU-22-611020 | medium | A password has a digit (비밀번호에 숫자가 있음) | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
+| UBTU-22-611025 | medium | A password has a special character (비밀번호에 특수문자가 있음) | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
+| UBTU-22-611030 | medium | Passwords are checked against a dictionary (비밀번호를 사전 단어와 대조함) | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
+| UBTU-22-611035 | medium | A password has at least 15 characters (비밀번호가 15자 이상임) | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting), [`accounts.password-min-length`](#accountspassword-min-length) |
+| UBTU-22-611040 | medium | A new password changes at least eight characters of the old one (새 비밀번호가 이전 비밀번호에서 8자 이상 바뀜) | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
 | UBTU-22-611055 | medium | pam_unix hashes new passwords with SHA-512 and at least 100,000 rounds (pam_unix가 새 비밀번호를 SHA-512로, 10만 번 이상 반복해 해시함) | [`accounts.pam-unix-hash`](#accountspam-unix-hash) |
 | UBTU-22-611065 | high | No account has an empty password (비밀번호가 비어 있는 계정이 없음) | [`accounts.no-empty-passwords`](#accountsno-empty-passwords) |
 | UBTU-22-611070 | medium | login.defs hashes new passwords with SHA-512 (login.defs가 새 비밀번호를 SHA-512로 해시하게 함) | [`accounts.login-defs-setting`](#accountslogin-defs-setting) |
@@ -2630,21 +2635,22 @@ Checks that the passwd service's PAM stack enforces password quality (pam_pwqual
 
 - `min_length` (int, default `8`, higher is stricter): Minimum password length
 
-#### `accounts.pwquality-setting`
+#### `accounts.pwquality-file-setting`
 
-A password quality setting that the control names is in range (점검 항목이 정한 비밀번호 품질 설정값이 범위 안에 있음) — severity medium, evaluates an expression.
+A password quality setting in pwquality.conf that the control names is in range (점검 항목이 정한 pwquality.conf의 비밀번호 품질 설정값이 범위 안에 있음) — severity medium, evaluates an expression.
 
-Checks that pam_pwquality checks new passwords in the passwd service's PAM stack, not in warning-only mode, and that its setting named by the parameter `setting` (such as ucredit or difok) is a whole number from `min` to `max` (either may be left empty for no bound). The value is the one libpwquality uses: from pwquality.conf, a file in pwquality.conf.d, an argument on the PAM line, or its documented default; a setting that is not set and has no known default fails. The profile that uses this check says which setting and range. Only a profile sets the parameters.
+Checks that pam_pwquality checks new passwords in the passwd service's PAM stack, not in warning-only mode, and that its setting named by the parameter `setting` (such as minlen or difok) is set in /etc/security/pwquality.conf or a file of /etc/security/pwquality.conf.d, to a whole number from `min` to `max` (either may be left empty for no bound). A default does not count, whatever it is, and an option on the PAM line, which replaces the setting of the files, fails. With the parameter `file` only the setting of that file counts, for a standard that looks at /etc/security/pwquality.conf alone. A setting without a value (enforce_for_root) reads as 1. The profile that uses this check says which setting and range. Only a profile sets the parameters.
 
-**Why.** A control that asks for a particular password rule, such as a character class or a number of changed characters, is met only when libpwquality enforces that rule.
+**Why.** A password rule holds only when libpwquality enforces it, and a standard that names the file wants the rule written there, where an audit finds it and an update of the PAM files does not remove it.
 
-**Fix.** Set the setting to a value within the range in /etc/security/pwquality.conf (for example `ucredit = -1` or `difok = 8`), keep pam_pwquality in the password stack (pam-auth-update, authselect), and do not set `enforcing = 0`. Give `use_authtok` to every password line after the first that asks for the password: one without it asks again, and what the first refused is stored.
+**Fix.** Set the setting to a value within the range in /etc/security/pwquality.conf (for example `minlen = 15` or `enforce_for_root`), remove the option of the same name from the pam_pwquality line in /etc/pam.d, keep pam_pwquality in the password stack (authselect), and do not set `enforcing = 0`.
 
 **Parameters.**
 
+- `file` (string, default ``): The only file that counts, for example /etc/security/pwquality.conf; empty for that file and those of pwquality.conf.d
 - `max` (string, default ``): The largest value allowed, a whole number; empty for no upper bound
 - `min` (string, default ``): The smallest value allowed, a whole number; empty for no lower bound
-- `setting` (string, default ``): The pwquality setting, for example ucredit
+- `setting` (string, default ``): The pwquality setting, for example minlen
 
 #### `accounts.root-locked`
 
@@ -2655,6 +2661,20 @@ Checks in /etc/shadow that the root account is locked (its password field starts
 **Why.** A root password is a shared secret for the most powerful account, which anyone can guess or leak and which says nothing about who used it.
 
 **Fix.** Lock the root password (`passwd -l root`) after an administrator has an account in the sudo group. When /etc/passwd has a hash or an empty field, run `pwconv` first.
+
+#### `accounts.session-timeout-file`
+
+The idle timeout is set in a file that the control names (점검 항목이 지정한 파일에서 유휴 시간 제한을 정함) — severity medium, evaluates an expression.
+
+Checks that the line which gives every user's login shell its TMOUT is in a file whose path matches the regular expression `file` as a whole (such as /etc/bash.bashrc or a file of /etc/profile.d), not in another startup file. Which line that is, accounts.session-timeout-set describes; whether the value is short enough is a check of its own (accounts.session-timeout-value). The profile that uses this check says which files. Only a profile sets the parameter.
+
+**Why.** A standard that names the files wants the timeout where an audit looks for it.
+
+**Fix.** Set TMOUT in a file that the standard names, for example `TMOUT=900` and `readonly TMOUT` and `export TMOUT` in a file of /etc/profile.d that every user can read (mode 0644), and remove it from the other startup files.
+
+**Parameters.**
+
+- `file` (string, default ``): A regular expression the whole path of the file must match, for example /etc/profile[.]d/[^/]+
 
 #### `accounts.session-timeout-set`
 
@@ -2694,7 +2714,7 @@ Lists accounts that share a UID with another account.
 
 The audit rules record every use of a command that the control names (감사 규칙이 점검 항목이 지정한 명령의 모든 사용을 기록함) — severity medium, evaluates an expression.
 
-Checks that the audit rules the host loads at boot have a rule for the program named by the parameter `path`, in the form that the STIG gives for commands: `-a always,exit -F path=/usr/bin/chage -F perm=x -F auid>=1000 -F auid!=unset` (also written `-1`), so that what a logged-in user runs is recorded. A watch (`-w`), a rule without the two `auid` filters, and a program with a `never` rule for its file, by whatever name, do not count. The rules are those of /etc/audit/rules.d/*.rules, which auditd.service (or audit-rules.service) merges and loads with `augenrules --load`: a rule that is only in /etc/audit/audit.rules is lost at the next boot, unless there is no rules.d or the unit runs `auditctl -R`. Where an init script starts auditd, it is read as that script loads the rules (the one of Alpine reads audit.rules only). auditctl stops at a rule that it cannot load, so the rules after it do not count: one that is there already, or one for a path in a directory that does not exist, unless `-i` or `-c` is before it. It fails when nothing is recorded whatever the rules are: auditd is not installed or nothing starts it (auditd.service is not enabled or masked), auditctl refuses audit.rules (up to audit 3.0, when it is not root's or everyone can write to it), the kernel runs with audit=0, or a rules file has `-e 0` or `-a task,never`. When a unit or an init script loads or changes the rules in another way, or auditd.conf has `local_events = no` or `write_logs = no` or a setting that auditd may not start with, the result is ERROR; so it is with a rule that names something auditctl may not know, such as a system call that the machine does not have, and with `-r` above 0, as the events above that number in a second are lost. A rule with `arch=b64` counts only beside the same rule with `arch=b32`: without it, what 32-bit programs do is not recorded, and the other way round; a rule without `arch` is for both. It reads the files, not the running kernel: a rule added with auditctl since boot is not seen. Only a profile sets the parameter. Not applicable to a container image.
+Checks that the audit rules the host loads at boot have a rule for the program named by the parameter `path`, in the form that the STIG gives for commands: `-a always,exit -F path=/usr/bin/chage -F perm=x -F auid>=1000 -F auid!=unset` (also written `-1`), so that what a logged-in user runs is recorded. A watch (`-w`), a rule without the two `auid` filters, and a program with a `never` rule for its file, by whatever name, do not count. The rules are those of /etc/audit/rules.d/*.rules, which auditd.service (or audit-rules.service) merges and loads with `augenrules --load`: a rule that is only in /etc/audit/audit.rules is lost at the next boot, unless there is no rules.d or the unit runs `auditctl -R`. Where an init script starts auditd, it is read as that script loads the rules (the one of Alpine reads audit.rules only). auditctl stops at a rule that it cannot load, so the rules after it do not count: one that is there already, or one for a path in a directory that does not exist, unless `-i` or `-c` is before it. It fails when nothing is recorded whatever the rules are: auditd is not installed or nothing starts it (auditd.service is not enabled or masked), auditctl refuses audit.rules (up to audit 3.0, when it is not root's or everyone can write to it), the kernel runs with audit=0, or a rules file has `-e 0` or `-a task,never`. When a unit or an init script loads or changes the rules in another way, or auditd.conf has `local_events = no` or `write_logs = no` or a setting that auditd may not start with, the result is ERROR; so it is with a rule that names something auditctl may not know, such as a system call that the machine does not have, and with `-r` above 0, as the events above that number in a second are lost. A `never` rule for a directory or without a path, such as one for chrony or VMware Tools, and an `exclude` rule count only for the paths whose events it can keep out of the log: a rule after it (or any rule, with `-A` or `exclude`) for the same architecture and users, unless it is for system calls that set the clock or use the network, or for a program that the host does not have. For those paths the result is ERROR. A rule with `arch=b64` counts only beside the same rule with `arch=b32`: without it, what 32-bit programs do is not recorded, and the other way round; a rule without `arch` is for both. It reads the files, not the running kernel: a rule added with auditctl since boot is not seen. Only a profile sets the parameter. Not applicable to a container image.
 
 **Why.** A privileged program that is not audited can be run without a record of who ran it.
 
@@ -2708,7 +2728,7 @@ Checks that the audit rules the host loads at boot have a rule for the program n
 
 The audit rules watch a path that the control names (감사 규칙이 점검 항목이 지정한 경로를 감시함) — severity medium, evaluates an expression.
 
-Checks that the audit rules the host loads at boot audit the path named by the parameter `path` for the permissions named by `perms` (r, w, a, x, in that order, such as `wa` or `x`): a watch (`-w /etc/passwd -p wa`) or an always,exit rule with `path=` and `perm=`, for any user. The profile that uses this check says which path and permissions. The rules are those of /etc/audit/rules.d/*.rules, which auditd.service (or audit-rules.service) merges and loads with `augenrules --load`: a rule that is only in /etc/audit/audit.rules is lost at the next boot, unless there is no rules.d or the unit runs `auditctl -R`. Where an init script starts auditd, it is read as that script loads the rules (the one of Alpine reads audit.rules only). auditctl stops at a rule that it cannot load, so the rules after it do not count: one that is there already, or one for a path in a directory that does not exist, unless `-i` or `-c` is before it. It fails when nothing is recorded whatever the rules are: auditd is not installed or nothing starts it (auditd.service is not enabled or masked), auditctl refuses audit.rules (up to audit 3.0, when it is not root's or everyone can write to it), the kernel runs with audit=0, or a rules file has `-e 0` or `-a task,never`. When a unit or an init script loads or changes the rules in another way, or auditd.conf has `local_events = no` or `write_logs = no` or a setting that auditd may not start with, the result is ERROR; so it is with a rule that names something auditctl may not know, such as a system call that the machine does not have, and with `-r` above 0, as the events above that number in a second are lost. A rule with `arch=b64` counts only beside the same rule with `arch=b32`: without it, what 32-bit programs do is not recorded, and the other way round; a rule without `arch` is for both. It reads the files, not the running kernel: a rule added with auditctl since boot is not seen. A rule that is narrowed by another filter (a user, an exit code), and a path with a `never` rule for its file, by whatever name, do not count; a rule on a directory (`dir=`) counts for the directory only, so name the path the rule names. Only a profile sets the parameters. Not applicable to a container image.
+Checks that the audit rules the host loads at boot audit the path named by the parameter `path` for the permissions named by `perms` (r, w, a, x, in that order, such as `wa` or `x`): a watch (`-w /etc/passwd -p wa`) or an always,exit rule with `path=` and `perm=`, for any user. The profile that uses this check says which path and permissions. The rules are those of /etc/audit/rules.d/*.rules, which auditd.service (or audit-rules.service) merges and loads with `augenrules --load`: a rule that is only in /etc/audit/audit.rules is lost at the next boot, unless there is no rules.d or the unit runs `auditctl -R`. Where an init script starts auditd, it is read as that script loads the rules (the one of Alpine reads audit.rules only). auditctl stops at a rule that it cannot load, so the rules after it do not count: one that is there already, or one for a path in a directory that does not exist, unless `-i` or `-c` is before it. It fails when nothing is recorded whatever the rules are: auditd is not installed or nothing starts it (auditd.service is not enabled or masked), auditctl refuses audit.rules (up to audit 3.0, when it is not root's or everyone can write to it), the kernel runs with audit=0, or a rules file has `-e 0` or `-a task,never`. When a unit or an init script loads or changes the rules in another way, or auditd.conf has `local_events = no` or `write_logs = no` or a setting that auditd may not start with, the result is ERROR; so it is with a rule that names something auditctl may not know, such as a system call that the machine does not have, and with `-r` above 0, as the events above that number in a second are lost. A `never` rule for a directory or without a path, such as one for chrony or VMware Tools, and an `exclude` rule count only for the paths whose events it can keep out of the log: a rule after it (or any rule, with `-A` or `exclude`) for the same architecture and users, unless it is for system calls that set the clock or use the network, or for a program that the host does not have. For those paths the result is ERROR. A rule with `arch=b64` counts only beside the same rule with `arch=b32`: without it, what 32-bit programs do is not recorded, and the other way round; a rule without `arch` is for both. It reads the files, not the running kernel: a rule added with auditctl since boot is not seen. A rule that is narrowed by another filter (a user, an exit code), and a path with a `never` rule for its file, by whatever name, do not count; a rule on a directory (`dir=`) counts for the directory only, so name the path the rule names. Only a profile sets the parameters. Not applicable to a container image.
 
 **Why.** Without a record of who changed a security file or ran a privileged program, an incident cannot be investigated or attributed.
 
@@ -2718,6 +2738,16 @@ Checks that the audit rules the host loads at boot audit the path named by the p
 
 - `path` (string, default ``): The path to audit, without a trailing slash
 - `perms` (string, default `x`): The permissions to audit: any of r, w, a, x, in that order
+
+#### `firewall.review-ufw-inactive`
+
+Check whether the rules of ufw are loaded, which its unit does not show (유닛의 상태만으로는 알 수 없는 ufw 규칙의 적용 여부 확인) — severity medium, a review (`MANUAL`).
+
+Applies on a running host where ufw is turned on (ENABLED=yes) and nothing says that its rules are loaded: its unit, ufw.service, is not active, or was started before /etc/ufw/ufw.conf was last changed. `systemctl stop ufw` takes the rules away until the next boot, and a unit that started while ufw was off loaded none and is active all the same. But `ufw enable` and `ufw reload` load the rules, write the file and do not start the unit. vmsctl does not read the rules of the kernel, so a person has to look. It does not apply when the unit was started since the change, when ufw is off or not installed (firewall.ufw-active fails then), nor to a mounted root or an image.
+
+**Why.** A firewall that is set up to start at boot and was stopped since, or never started, lets everything in until somebody notices.
+
+**Fix.** Restart the unit (`systemctl restart ufw`). It loads the rules, and the host is then as it will be after the next boot. Allow your own SSH connection first (`ufw allow 22/tcp`).
 
 #### `firewall.ufw-active`
 
@@ -2759,6 +2789,20 @@ Checks that the package named by the parameter `package` is installed (dpkg or r
 
 - `package` (string, default ``): The name of the package that must be installed
 
+#### `services.unit-active`
+
+A systemd unit that the control requires is running (점검 항목이 요구하는 systemd 유닛이 실행 중임) — severity medium, evaluates an expression.
+
+Checks that the systemd unit named by the parameter `unit` (such as firewalld.service) is active on a running host, and that it is enabled, so it starts at the next boot too, and not masked. In a mounted root nothing runs, so there only what starts at boot is checked. The profile that uses this check says which unit. Only a profile sets the parameter.
+
+**Why.** A service that is set up to start but has stopped, or failed, protects nothing; one that somebody started by hand is gone after the next boot.
+
+**Fix.** Enable and start the unit (`systemctl enable --now <unit>`), and unmask it first if it is masked (`systemctl unmask <unit>`). When it does not stay up, `systemctl status <unit>` says why.
+
+**Parameters.**
+
+- `unit` (string, default ``): The systemd unit that must be running, for example firewalld.service
+
 #### `services.unit-enabled`
 
 A systemd unit that the control requires is enabled (점검 항목이 요구하는 systemd 유닛이 활성화되어 있음) — severity medium, evaluates an expression.
@@ -2787,40 +2831,37 @@ Checks that the systemd unit named by the parameter `unit` (such as ctrl-alt-del
 
 - `unit` (string, default ``): The systemd unit that must be masked, for example ctrl-alt-del.target
 
-#### `ssh.client-alive`
+#### `ssh.conflicting-setting`
 
-SSH closes a connection whose client has gone away (SSH가 사라진 클라이언트의 연결을 끊음) — severity medium, evaluates an expression.
+No other line sets the sshd setting that the control names to another value (점검 항목이 지정한 sshd 설정을 다른 값으로 정하는 줄이 더 없음) — severity medium, lists what violates it.
 
-Checks two settings of the OpenSSH server together: ClientAliveInterval, how many seconds of silence from the client pass before the server asks whether it is still there, must be from 1 to `max_seconds`; and ClientAliveCountMax, how many of those questions may go unanswered before the server closes the connection, must be from 1 to `max_count`. Only both together make the server close a dead connection: the OpenSSH defaults (an interval of 0, which never asks, and a count of 3) do not, and a count of 0 never closes it (OpenSSH 8.2 and later; older versions closed at the first unanswered question, and a count of 0 fails here too: 1 means the same on every version). The defaults are the same in every OpenSSH version, so a setting the files do not make is taken as its default. On a live host the effective values come from `sshd -T`; in the files a value with a unit (`5m`) cannot be read and the check reports ERROR. A Match block that changes either setting for some users is not looked at.
+Lists the lines of the OpenSSH server configuration, outside `Match` blocks, that set the keyword named by the parameter `setting` to another value than the first line that sets it, such as `X11Forwarding yes` in sshd_config after a `no` in a file of sshd_config.d. The server uses the first line, so these change nothing; the standards that use this check ask that there are none. A control that names two keywords has the second in `setting_2`. The value itself is a check of its own (ssh.setting). The profile that uses this check says which setting. Only a profile sets the parameters.
 
-**Why.** A connection whose client went away (a dropped network, a crashed or suspended machine) otherwise stays open on the server with its session, resources and locks. This does not end a session at a terminal that is still running and left unattended: its client keeps answering. That is the shell's idle timeout (TMOUT, accounts.session-timeout-set).
+**Why.** Of two lines that disagree only the order of the files tells which one counts, and removing or renaming a file can bring the other one into force.
 
-**Fix.** Set `ClientAliveInterval 300` and `ClientAliveCountMax 3` (or other values within the limits; their product is how long a dead connection lasts, here 15 minutes) in /etc/ssh/sshd_config (or a file it includes), and reload sshd.
+**Fix.** Keep one line that sets the keyword to the required value, remove the others or put a # before them, and reload the service (`systemctl reload ssh`, or `sshd` on RHEL and its relatives).
 
 **Parameters.**
 
-- `max_count` (int, default `3`, lower is stricter): Unanswered checks before the server closes the connection
-- `max_seconds` (int, default `900`, lower is stricter): Longest silence in seconds before the server checks the client
+- `setting` (string, default ``): The sshd_config keyword in lower case, for example x11forwarding
+- `setting_2` (string, default ``): Another keyword of the same control, checked in the same way; empty for none
 
-#### `ssh.permit-empty-passwords`
+#### `ssh.match-setting`
 
-SSH does not accept empty passwords (SSH가 빈 비밀번호를 받지 않음) — severity high, compares one setting.
+No SSH Match block changes the setting that the control names (점검 항목이 정한 sshd 설정을 바꾸는 Match 블록이 없음) — severity medium, lists what violates it.
 
-Checks the global PermitEmptyPasswords setting of the OpenSSH server. On a live host the effective value comes from `sshd -T`, so the default of the installed version counts.
+Lists the `Match` blocks of the OpenSSH server configuration that set the keyword named by the parameter `setting` to a value that the regular expression `pattern` does not match as a whole, and those that do so with `setting_2` and `pattern_2`, for a control that names two keywords. The profile that uses this check says which setting and value. Only a profile sets the parameters.
 
-**Why.** An account without a password would let anyone log in over the network.
+**Why.** A Match block overrides the global setting for the connections it matches, so a good global value can be undone for a whole network or user group.
 
-**Fix.** Set `PermitEmptyPasswords no` in /etc/ssh/sshd_config (or a file it includes) and reload sshd.
+**Fix.** Remove the keyword from the Match block, or set it to the required value there as well.
 
-#### `ssh.permit-user-environment`
+**Parameters.**
 
-SSH does not let users set the environment (SSH가 사용자의 환경 변수 설정을 허용하지 않음) — severity medium, compares one setting.
-
-Checks the global PermitUserEnvironment setting of the OpenSSH server. On a live host the effective value comes from `sshd -T`, so the default of the installed version counts.
-
-**Why.** Environment settings from a user's own files can change how the login shell and PAM modules behave, which defeats restrictions set for the account.
-
-**Fix.** Set `PermitUserEnvironment no` in /etc/ssh/sshd_config (or a file it includes) and reload sshd.
+- `pattern` (string, default ``): A regular expression the whole value must match, for example no
+- `pattern_2` (string, default ``): A regular expression the whole value of setting_2 must match
+- `setting` (string, default ``): The sshd_config keyword in lower case, for example permitemptypasswords
+- `setting_2` (string, default ``): Another keyword of the same control, checked in the same way; empty for none
 
 #### `ssh.review-other-server`
 
@@ -2832,15 +2873,22 @@ Applies when the host starts an SSH server other than OpenSSH (dropbear, tinyssh
 
 **Fix.** Turn the server off if nobody needs it, or give it the settings that the control asks for. dropbear takes them as options, in /etc/default/dropbear on Debian and Ubuntu: `-w` refuses root logins, `-s` refuses passwords, `-T` limits the attempts and `-I` closes idle connections. tinysshd has no password logins, but lets root log in with a key.
 
-#### `ssh.x11-forwarding`
+#### `ssh.setting`
 
-SSH does not forward X11 (SSH가 X11을 전달하지 않음) — severity low, compares one setting.
+An sshd setting that the control names is set to the required value (점검 항목이 정한 sshd 설정이 요구하는 값으로 설정되어 있음) — severity medium, evaluates an expression.
 
-Checks the global X11Forwarding setting of the OpenSSH server. On a live host the effective value comes from `sshd -T`, so the default of the installed version counts.
+Checks that a configuration file of the OpenSSH server under /etc/ssh sets the keyword named by the parameter `setting` (in lower case, such as permitemptypasswords), and that the value the server uses matches the regular expression `pattern` as a whole, in upper or lower case. A default does not count, whatever it is, nor does an option on the command line of the server (`-o`, as in /etc/sysconfig/sshd), which replaces the line of the file: the standards that use this check ask for the line in the file. `Match` blocks are a check of their own (ssh.match-setting). A control that names two keywords has the second in `setting_2` and `pattern_2`. The profile that uses this check says which setting and value. Only a profile sets the parameters.
 
-**Why.** X11 forwarding exposes the client's display to the server, and anything that controls the server can then watch or drive it.
+**Why.** A line in the configuration keeps the setting when an update or another release of OpenSSH changes the default, and shows that somebody decided it.
 
-**Fix.** Set `X11Forwarding no` in /etc/ssh/sshd_config (or a file it includes) and reload sshd.
+**Fix.** Set the keyword to the required value in /etc/ssh/sshd_config, or in a file of /etc/ssh/sshd_config.d that is read before any other that sets it (the first value counts), remove a `-o` option for it from the command line of the server, and reload the service (`systemctl reload sshd`).
+
+**Parameters.**
+
+- `pattern` (string, default ``): A regular expression the whole value must match, for example no
+- `pattern_2` (string, default ``): A regular expression the whole value of setting_2 must match
+- `setting` (string, default ``): The sshd_config keyword in lower case, for example permitemptypasswords
+- `setting_2` (string, default ``): Another keyword of the same control, checked in the same way; empty for none
 
 #### `sysctl.aslr`
 
@@ -2861,6 +2909,22 @@ Checks the kernel parameter kernel.dmesg_restrict (1 limits dmesg to privileged 
 **Why.** The kernel log can show addresses, device details and the traces of failed exploits.
 
 **Fix.** Set `kernel.dmesg_restrict = 1` in a file of /etc/sysctl.d and apply it with `sysctl --system`.
+
+#### `sysctl.saved-parameter`
+
+A kernel parameter that the control names is saved in a configuration file (점검 항목이 지정한 커널 매개변수가 설정 파일에 저장되어 있음) — severity medium, evaluates an expression.
+
+Checks that the files of sysctl.d(5) or /etc/sysctl.conf set the kernel parameter named by the parameter `name` (such as net.ipv4.tcp_syncookies) to the value of the parameter `value`, and that no line of them sets another value, also in a file that another one of the same name hides. The files are read on a running host too, whose kernel is a check of its own (sysctl.parameter). One of the lines has to be applied at boot: a line of a hidden file, of an /etc/sysctl.conf that systemd-sysctl does not read, or with a wildcard is not enough. With `may_be_missing: "yes"` a parameter that no line sets passes. The profile that uses this check says which parameter and value. Only a profile sets the parameters.
+
+**Why.** A value that only the running kernel has is gone after the next boot, and of two lines that disagree it takes a close look at the order of the files to tell which one counts.
+
+**Fix.** Set the parameter to the value in one file of /etc/sysctl.d (for example `net.ipv4.tcp_syncookies = 1`), remove the lines that set another value from the other files of sysctl.d and from /etc/sysctl.conf, and apply the files with `sysctl --system`.
+
+**Parameters.**
+
+- `may_be_missing` (string, default ``): "yes" when no line has to set it; empty when one has to
+- `name` (string, default ``): The kernel parameter with dots, for example net.ipv4.tcp_syncookies
+- `value` (string, default ``): The value every line must set, for example 1
 
 #### `sysctl.syncookies`
 

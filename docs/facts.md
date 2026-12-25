@@ -55,6 +55,7 @@ do not count, unless there is a -i or -c before it: a rule for a path in a direc
 already. A rule counts only when it audits every event for its path: a rule narrowed by another
 filter (a user, an exit code, success) is left out, one for 64-bit programs (arch=b64) needs one for 32-bit programs (arch=b32)
 beside it, and a "never" rule for a path removes the path, by any name of the file, and the directories with a rule that it is in. A
+"never" rule or an exclude rule that names no path leaves the paths unknown whose events it may keep out of the log. A
 rule for a directory by a symbolic link audits the link only, so it does not count. A line that cannot be read makes the facts
 incomplete, also one with a system call, a user or another value that auditctl may not know and stop at, and so do a limit on the
 events of a second (-r), above which they are lost, a unit or an init script that loads the rules in a way that is not known, and an
@@ -190,6 +191,7 @@ the `services` facts.)
 | `firewall.ufw.settings{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `firewall.ufw.settings{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
 | `firewall.ufw.missing` | string | Missing is a file without which ufw does not start, whatever ENABLED says: /etc/default/ufw or /etc/ufw/ufw.conf when it is not there or is empty, or /usr/lib/ufw/ufw-init, the program that starts ufw and that is gone when the package was removed and its configuration was not. "" when they are there, and without ufw.conf (present is false). |
+| `firewall.ufw.started_since_change` | bool | StartedSinceChange is true on a running host when systemd has started ufw.service, and did so after the last change of the file that turns ufw on. The start of the unit loads no rules while ENABLED is "no" and leaves the unit active all the same, so an active unit alone says nothing of them. `ufw enable` and `ufw reload` write the file, and do not start the unit. |
 | `firewall.effective` | map of setting | Effective says what a firewall does, once it is on, with the incoming traffic that its configuration does not name: "filtered", "open: <why>" when it accepts everything, or "review: <why>" when it accepts only some of it, so that a person has to look. A key is absent when the firewall is not installed: - ufw: its DEFAULT_INPUT_POLICY. "open" when that is ACCEPT, or nothing that ufw can use; "review" when it is ACCEPT and an administrator added rules that deny some traffic. - firewalld: the target of its zones. "open" when the default zone, or a zone for every address, accepts everything (the target ACCEPT, which the zone trusted has); "review" when only some interfaces or large networks are in such a zone, or when some interfaces are in one that filters. Bridges on the host for its own containers and virtual machines do not count. The zone that NetworkManager gives a connection is not read. |
 | `firewall.effective{}.value` | string | Value is the effective value as text. |
 | `firewall.effective{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
@@ -630,6 +632,10 @@ Nor are variables that "systemctl set-environment" gives to systemd itself.
 | `sshd.match[].settings{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `sshd.match[].settings{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
 | `sshd.match[].source` | string |  |
+| `sshd.overridden` | list of object | Overridden lists the global lines of the files that set a keyword to another value than an earlier line, which is the one that the server uses. They change nothing, and the standards that ask for no conflicting lines count them. A line that says the same as the first is not in it, nor are keywords whose values add up (Port, HostKey, ...). |
+| `sshd.overridden[].keyword` | string | in lower case |
+| `sshd.overridden[].value` | string |  |
+| `sshd.overridden[].source` | string |  |
 | `sshd.algorithm_changes` | map of setting | AlgorithmChanges are the algorithm lists that add to the defaults of the installed version (+), put names before them (^) or take names from them (-), as set ("+aes128-cbc"), keyed by lowercase keyword, when these defaults are not known. Such a keyword is not in config: what the server offers is not known. The lists of several servers have a blank between them. |
 | `sshd.algorithm_changes{}.value` | string | Value is the effective value as text. |
 | `sshd.algorithm_changes{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
@@ -651,6 +657,11 @@ Sysctl are the `sysctl` facts: the kernel parameters that checks read (sysctlKey
 | `sysctl.interfaces_without_rp_filter` | list of string | InterfacesWithoutRPFilter are the network interfaces that do not filter by the reverse path, each as "eth0 (where the value is from)": rp_filter of "all" and of the interface are both 0, since the kernel takes the higher one. "default" is in the list for the interfaces that are added later, which start with its value. The loopback interface is left out. From the files they are the interfaces that a line names, and "default" (the kernel's default when no line sets it). Where only "default" or a wildcard turns it on, an empty list is not determined: an interface that had an address before the files were applied keeps its value, and not every tool applies wildcards. |
 | `sysctl.interfaces_not_logging_martians` | list of string | InterfacesNotLoggingMartians are the same for log_martians: it is 0 for both "all" and the interface. |
 | `sysctl.interfaces_accepting_source_routes` | list of string | InterfacesAcceptingSourceRoutes are the same for accept_source_route: it is on for both "all" and the interface, as the kernel needs both. |
+| `sysctl.saved` | map of setting | Saved is what the configuration files say of each parameter, on a running host too, for the standards that ask for the line as well as for the value in the kernel: every line of a *.conf file of sysctl.d(5) or of /etc/sysctl.conf that sets it by its name, also in a file that another one of the same name hides. The value is the one of the line, or, when the lines do not agree, all of them ("0 and 1"); the source lists the lines. A parameter that no line names has what wildcard lines set it to, and is absent when none covers it. Partial when a file cannot be read. |
+| `sysctl.saved{}.value` | string | Value is the effective value as text. |
+| `sysctl.saved{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `sysctl.saved{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+| `sysctl.saved_not_applied` | list of string | SavedNotApplied are the parameters of Saved that no line surely sets at boot: the only lines are in a file that another one hides, in one that not every tool reads (a hidden file, an /etc/sysctl.conf that no link in sysctl.d leads to), or are wildcards, or a line takes the value out again. |
 
 ## `target`
 

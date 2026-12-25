@@ -505,15 +505,16 @@ func pathErr(op, name string, err error) error {
 
 func fileInfo(name string, st *unix.Stat_t) FileInfo {
 	return FileInfo{
-		Path:    name,
-		Mode:    fileMode(st.Mode),
-		UID:     int64(st.Uid),
-		GID:     int64(st.Gid),
-		Size:    st.Size,
-		ModTime: time.Unix(st.Mtim.Sec, st.Mtim.Nsec).UTC(),
-		Nlink:   int64(st.Nlink), //nolint:gosec // G115: link counts never exceed MaxInt64
-		Dev:     st.Dev,
-		Ino:     st.Ino,
+		Path:       name,
+		Mode:       fileMode(st.Mode),
+		UID:        int64(st.Uid),
+		GID:        int64(st.Gid),
+		Size:       st.Size,
+		ModTime:    time.Unix(st.Mtim.Sec, st.Mtim.Nsec).UTC(),
+		ChangeTime: time.Unix(st.Ctim.Sec, st.Ctim.Nsec).UTC(),
+		Nlink:      int64(st.Nlink), //nolint:gosec // G115: link counts never exceed MaxInt64
+		Dev:        st.Dev,
+		Ino:        st.Ino,
 	}
 }
 

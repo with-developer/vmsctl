@@ -63,10 +63,13 @@ func TestBuiltinContent(t *testing.T) {
 // awaitingProfile lists built-in checks that are merged before a profile
 // revision maps them to a control. Mapping a check changes the profile
 // revision, which is the maintainer's decision; remove an entry when its
-// check is mapped.
+// check is mapped. The checks that a profile revision has replaced are here
+// too: the IDs of checks are kept for all of 1.x (docs/compatibility.md), for
+// the policy packs that use them.
 var awaitingProfile = map[string]bool{
-	"files.sshd-config-perms": true,
-	"ssh.agent-forwarding":    true,
+	"accounts.pwquality-setting": true, // accounts.pwquality-file-setting since revision 7 of stig-ubuntu2204
+	"files.sshd-config-perms":    true,
+	"ssh.agent-forwarding":       true,
 }
 
 // TestRuleFilesAreEmbedded fails on a file under rules/ that go:embed would
