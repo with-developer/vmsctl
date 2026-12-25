@@ -124,8 +124,8 @@ U-17 PASS
     - /etc/rc.d/init.d/*: no matching files  [/etc/rc.d/init.d/*]
     - /etc/rc.d/rc.local: does not exist  [/etc/rc.d/rc.local]
     - /etc/rc.local: does not exist  [/etc/rc.local]
+    - /etc/systemd: root:root 0755  [/etc/systemd]
     - /etc/systemd/system: root:root 0755  [/etc/systemd/system]
-    - /etc/systemd/system.attached: does not exist  [/etc/systemd/system.attached]
     - …
 
 U-18 FAIL

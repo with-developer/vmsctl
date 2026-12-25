@@ -102,7 +102,7 @@ ES-12 PASS
 
 ES-13 FAIL
   files.cron-commands FAIL
-    - /usr/bin/crontab: root:root 0755 — mode 0755 exceeds 6750  [/usr/bin/crontab]
+    - /usr/bin/crontab: root:root 0755 — mode 0755 exceeds 0750  [/usr/bin/crontab]
   files.cron-files PASS
     - /etc/at.allow: does not exist  [/etc/at.allow]
     - /etc/at.deny: does not exist  [/etc/at.deny]
@@ -153,8 +153,8 @@ ES-16 PASS
     - /etc/rc.d/init.d/*: no matching files  [/etc/rc.d/init.d/*]
     - /etc/rc.d/rc.local: does not exist  [/etc/rc.d/rc.local]
     - /etc/rc.local: does not exist  [/etc/rc.local]
+    - /etc/systemd: does not exist  [/etc/systemd]
     - /etc/systemd/system: does not exist  [/etc/systemd/system]
-    - /etc/systemd/system.attached: does not exist  [/etc/systemd/system.attached]
     - …
 
 ES-17 PASS

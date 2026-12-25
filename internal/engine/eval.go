@@ -944,7 +944,8 @@ func checkFile(spec *FileSpec, fi hostfs.FileInfo, ids *idMap) (Status, string, 
 	if spec.Mode != "" {
 		maxMode, _ := strconv.ParseUint(spec.Mode, 8, 32)
 		if perm := fi.Perm(); perm&^uint32(maxMode) != 0 {
-			bad = append(bad, fmt.Sprintf("mode %04o exceeds %04o", perm, maxMode))
+			// A special bit that the mode allows and the file does not have is left out: 0775 exceeds 0755, not 3755.
+			bad = append(bad, fmt.Sprintf("mode %04o exceeds %04o", perm, uint32(maxMode)&(perm|0o777)))
 		}
 	}
 	desc := fmt.Sprintf("%s: %s:%s %04o", fi.Path, ids.userName(fi.UID), ids.groupName(fi.GID), fi.Perm())

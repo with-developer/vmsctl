@@ -144,6 +144,8 @@ type FileSpec struct {
 	// DeadLinksTo are directories where the missing target of a symbolic link counts as a missing file: a unit that was
 	// removed and left the link that enabled it. That holds only while root alone can write the directory and those above
 	// it; any other link to a missing target is an error, because whoever creates the target decides what the file is.
+	// So is a directory on the way to a path that is a link to a missing target. The directory is compared after
+	// following links: /lib/systemd/system on a host with a merged /usr is /usr/lib/systemd/system.
 	// omitempty keeps the digest of the checks that do not use it.
 	DeadLinksTo []string `yaml:"dead_links_to" json:",omitempty"`
 }

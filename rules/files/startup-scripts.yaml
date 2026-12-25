@@ -4,22 +4,21 @@ title: Start-up scripts and units are owned by root and not writable by others
 title_ko: 시작 스크립트와 유닛은 root 소유, 다른 사용자 쓰기 금지
 severity: high
 description: >-
-  Checks that SysV init scripts, rc.local and what systemd reads of its unit directories are owned by root and
-  writable by no one else (mode 0755 or stricter, apart from the set-group-ID and sticky bits). Those are
-  /etc/systemd/system, /run/systemd/system, /usr/local/lib/systemd/system, /usr/lib/systemd/system and
-  /lib/systemd/system: the directories themselves, the units in them, their drop-in directories (app.service.d) with
-  the files in them, and the directories of links that start other units (app.service.wants). In system.control and
-  system.attached of /etc/systemd and /run/systemd, where systemctl and portablectl write, services, sockets and
-  drop-ins are checked. A link to a unit that no longer exists, as the removal of a package leaves, counts as no unit
-  when only root can create that unit; one that leads anywhere else is an error.
+  Checks that SysV init scripts, rc.local and the unit directories of systemd are owned by root and writable by no one
+  else (mode 0755 or stricter, apart from the set-group-ID and sticky bits). The unit directories are those that
+  `systemd-analyze unit-paths` lists, such as /etc/systemd/system, /run/systemd/system, /usr/local/lib/systemd/system
+  and /usr/lib/systemd/system. Checked are the directories and the one above each, the units, their drop-in directories
+  (app.service.d) with the files in them, and the directories of links that start other units (app.service.wants). A
+  link to a unit that no longer exists, as the removal of a package leaves, counts as no unit when it leads into a unit
+  directory where only root can create that unit; one that leads anywhere else is an error.
 description_ko: >-
-  SysV init 스크립트, rc.local, 그리고 systemd가 유닛 디렉터리에서 읽는 것을 root가 소유하고 다른 사람은 쓸 수
-  없는지(모드 0755 또는 더 엄격, set-group-ID·스티키 비트는 허용) 확인합니다. 유닛 디렉터리는 /etc/systemd/system,
-  /run/systemd/system, /usr/local/lib/systemd/system, /usr/lib/systemd/system, /lib/systemd/system이며, 디렉터리
-  자체와 그 안의 유닛, 드롭인 디렉터리(app.service.d)와 그 안의 파일, 다른 유닛을 함께 시작하는 링크의
-  디렉터리(app.service.wants)를 봅니다. systemctl과 portablectl이 쓰는 /etc/systemd와 /run/systemd의 system.control,
-  system.attached에서는 service, socket, 드롭인을 봅니다. 패키지를 지운 뒤 남은 링크처럼 더 이상 없는 유닛을 가리키는
-  링크는, 그 유닛을 root만 만들 수 있으면 유닛이 없는 것으로 보고, 그 밖의 곳을 가리키면 오류로 처리합니다.
+  SysV init 스크립트, rc.local, systemd의 유닛 디렉터리를 root가 소유하고 다른 사람은 쓸 수 없는지(모드 0755 또는
+  더 엄격, set-group-ID·스티키 비트는 허용) 확인합니다. 유닛 디렉터리는 /etc/systemd/system, /run/systemd/system,
+  /usr/local/lib/systemd/system, /usr/lib/systemd/system처럼 `systemd-analyze unit-paths`에 나오는 디렉터리입니다.
+  유닛 디렉터리와 바로 위 디렉터리, 유닛, 드롭인 디렉터리(app.service.d)와 그 안의 파일, 다른 유닛을 함께 시작하는
+  링크의 디렉터리(app.service.wants)를 봅니다. 패키지를 지운 뒤 남은 링크처럼 더 이상 없는 유닛을 가리키는 링크는,
+  root만 유닛을 만들 수 있는 유닛 디렉터리 안을 가리키면 유닛이 없는 것으로 보고, 그 밖의 곳을 가리키면 오류로
+  처리합니다.
 rationale: >-
   These run as root at boot; whoever can change one gets root at the next restart. A user who can write a drop-in
   directory needs no other file: a drop-in adds commands to the service.
@@ -30,15 +29,38 @@ remediation: Run `chown root` and `chmod u-s,go-w` on each listed file or direct
 remediation_ko: >-
   나열된 파일이나 디렉터리마다 `chown root`와 `chmod u-s,go-w`를 실행하세요.
 file:
+  # The unit path of systemd (systemd-analyze unit-paths), the same for each directory.
   paths:
     [
       /etc/init.d, /etc/rc.d/init.d, /etc/init.d/*, /etc/rc.d/init.d/*, /etc/rc.local, /etc/rc.d/rc.local,
+      /etc/systemd, /run/systemd, /usr/local/lib/systemd, /usr/lib/systemd, /lib/systemd,
+      /etc/systemd/system.control, /etc/systemd/system.control/*.d, /etc/systemd/system.control/*.d/*.conf, /etc/systemd/system.control/*.wants, /etc/systemd/system.control/*.requires, /etc/systemd/system.control/*.upholds,
+      /etc/systemd/system.control/*.service, /etc/systemd/system.control/*.socket, /etc/systemd/system.control/*.timer, /etc/systemd/system.control/*.path,
+      /etc/systemd/system.control/*.mount, /etc/systemd/system.control/*.automount, /etc/systemd/system.control/*.swap, /etc/systemd/system.control/*.target, /etc/systemd/system.control/*.slice,
+      /run/systemd/system.control, /run/systemd/system.control/*.d, /run/systemd/system.control/*.d/*.conf, /run/systemd/system.control/*.wants, /run/systemd/system.control/*.requires, /run/systemd/system.control/*.upholds,
+      /run/systemd/system.control/*.service, /run/systemd/system.control/*.socket, /run/systemd/system.control/*.timer, /run/systemd/system.control/*.path,
+      /run/systemd/system.control/*.mount, /run/systemd/system.control/*.automount, /run/systemd/system.control/*.swap, /run/systemd/system.control/*.target, /run/systemd/system.control/*.slice,
+      /run/systemd/transient, /run/systemd/transient/*.d, /run/systemd/transient/*.d/*.conf, /run/systemd/transient/*.wants, /run/systemd/transient/*.requires, /run/systemd/transient/*.upholds,
+      /run/systemd/transient/*.service, /run/systemd/transient/*.socket, /run/systemd/transient/*.timer, /run/systemd/transient/*.path,
+      /run/systemd/transient/*.mount, /run/systemd/transient/*.automount, /run/systemd/transient/*.swap, /run/systemd/transient/*.target, /run/systemd/transient/*.slice,
+      /run/systemd/generator.early, /run/systemd/generator.early/*.d, /run/systemd/generator.early/*.d/*.conf, /run/systemd/generator.early/*.wants, /run/systemd/generator.early/*.requires, /run/systemd/generator.early/*.upholds,
+      /run/systemd/generator.early/*.service, /run/systemd/generator.early/*.socket, /run/systemd/generator.early/*.timer, /run/systemd/generator.early/*.path,
+      /run/systemd/generator.early/*.mount, /run/systemd/generator.early/*.automount, /run/systemd/generator.early/*.swap, /run/systemd/generator.early/*.target, /run/systemd/generator.early/*.slice,
       /etc/systemd/system, /etc/systemd/system/*.d, /etc/systemd/system/*.d/*.conf, /etc/systemd/system/*.wants, /etc/systemd/system/*.requires, /etc/systemd/system/*.upholds,
       /etc/systemd/system/*.service, /etc/systemd/system/*.socket, /etc/systemd/system/*.timer, /etc/systemd/system/*.path,
       /etc/systemd/system/*.mount, /etc/systemd/system/*.automount, /etc/systemd/system/*.swap, /etc/systemd/system/*.target, /etc/systemd/system/*.slice,
+      /etc/systemd/system.attached, /etc/systemd/system.attached/*.d, /etc/systemd/system.attached/*.d/*.conf, /etc/systemd/system.attached/*.wants, /etc/systemd/system.attached/*.requires, /etc/systemd/system.attached/*.upholds,
+      /etc/systemd/system.attached/*.service, /etc/systemd/system.attached/*.socket, /etc/systemd/system.attached/*.timer, /etc/systemd/system.attached/*.path,
+      /etc/systemd/system.attached/*.mount, /etc/systemd/system.attached/*.automount, /etc/systemd/system.attached/*.swap, /etc/systemd/system.attached/*.target, /etc/systemd/system.attached/*.slice,
       /run/systemd/system, /run/systemd/system/*.d, /run/systemd/system/*.d/*.conf, /run/systemd/system/*.wants, /run/systemd/system/*.requires, /run/systemd/system/*.upholds,
       /run/systemd/system/*.service, /run/systemd/system/*.socket, /run/systemd/system/*.timer, /run/systemd/system/*.path,
       /run/systemd/system/*.mount, /run/systemd/system/*.automount, /run/systemd/system/*.swap, /run/systemd/system/*.target, /run/systemd/system/*.slice,
+      /run/systemd/system.attached, /run/systemd/system.attached/*.d, /run/systemd/system.attached/*.d/*.conf, /run/systemd/system.attached/*.wants, /run/systemd/system.attached/*.requires, /run/systemd/system.attached/*.upholds,
+      /run/systemd/system.attached/*.service, /run/systemd/system.attached/*.socket, /run/systemd/system.attached/*.timer, /run/systemd/system.attached/*.path,
+      /run/systemd/system.attached/*.mount, /run/systemd/system.attached/*.automount, /run/systemd/system.attached/*.swap, /run/systemd/system.attached/*.target, /run/systemd/system.attached/*.slice,
+      /run/systemd/generator, /run/systemd/generator/*.d, /run/systemd/generator/*.d/*.conf, /run/systemd/generator/*.wants, /run/systemd/generator/*.requires, /run/systemd/generator/*.upholds,
+      /run/systemd/generator/*.service, /run/systemd/generator/*.socket, /run/systemd/generator/*.timer, /run/systemd/generator/*.path,
+      /run/systemd/generator/*.mount, /run/systemd/generator/*.automount, /run/systemd/generator/*.swap, /run/systemd/generator/*.target, /run/systemd/generator/*.slice,
       /usr/local/lib/systemd/system, /usr/local/lib/systemd/system/*.d, /usr/local/lib/systemd/system/*.d/*.conf, /usr/local/lib/systemd/system/*.wants, /usr/local/lib/systemd/system/*.requires, /usr/local/lib/systemd/system/*.upholds,
       /usr/local/lib/systemd/system/*.service, /usr/local/lib/systemd/system/*.socket, /usr/local/lib/systemd/system/*.timer, /usr/local/lib/systemd/system/*.path,
       /usr/local/lib/systemd/system/*.mount, /usr/local/lib/systemd/system/*.automount, /usr/local/lib/systemd/system/*.swap, /usr/local/lib/systemd/system/*.target, /usr/local/lib/systemd/system/*.slice,
@@ -48,16 +70,21 @@ file:
       /lib/systemd/system, /lib/systemd/system/*.d, /lib/systemd/system/*.d/*.conf, /lib/systemd/system/*.wants, /lib/systemd/system/*.requires, /lib/systemd/system/*.upholds,
       /lib/systemd/system/*.service, /lib/systemd/system/*.socket, /lib/systemd/system/*.timer, /lib/systemd/system/*.path,
       /lib/systemd/system/*.mount, /lib/systemd/system/*.automount, /lib/systemd/system/*.swap, /lib/systemd/system/*.target, /lib/systemd/system/*.slice,
-      /etc/systemd/system.control, /etc/systemd/system.control/*.d, /etc/systemd/system.control/*.d/*.conf, /etc/systemd/system.control/*.service, /etc/systemd/system.control/*.socket,
-      /etc/systemd/system.attached, /etc/systemd/system.attached/*.d, /etc/systemd/system.attached/*.d/*.conf, /etc/systemd/system.attached/*.service, /etc/systemd/system.attached/*.socket,
-      /run/systemd/system.control, /run/systemd/system.control/*.d, /run/systemd/system.control/*.d/*.conf, /run/systemd/system.control/*.service, /run/systemd/system.control/*.socket,
-      /run/systemd/system.attached, /run/systemd/system.attached/*.d, /run/systemd/system.attached/*.d/*.conf, /run/systemd/system.attached/*.service, /run/systemd/system.attached/*.socket,
+      /run/systemd/generator.late, /run/systemd/generator.late/*.d, /run/systemd/generator.late/*.d/*.conf, /run/systemd/generator.late/*.wants, /run/systemd/generator.late/*.requires, /run/systemd/generator.late/*.upholds,
+      /run/systemd/generator.late/*.service, /run/systemd/generator.late/*.socket, /run/systemd/generator.late/*.timer, /run/systemd/generator.late/*.path,
+      /run/systemd/generator.late/*.mount, /run/systemd/generator.late/*.automount, /run/systemd/generator.late/*.swap, /run/systemd/generator.late/*.target, /run/systemd/generator.late/*.slice,
     ]
   owner: [root]
   mode: "3755" # the set-group-ID bit, which a directory below /usr/local/lib may have, and the sticky bit let nobody write
   missing: pass
   no_match: pass
-  dead_links_to: [/etc/systemd/system, /usr/local/lib/systemd/system, /usr/lib/systemd/system, /lib/systemd/system]
+  dead_links_to:
+    [
+      /etc/systemd/system.control, /run/systemd/system.control, /run/systemd/transient, /run/systemd/generator.early,
+      /etc/systemd/system, /etc/systemd/system.attached, /run/systemd/system, /run/systemd/system.attached,
+      /run/systemd/generator, /usr/local/lib/systemd/system, /usr/lib/systemd/system, /lib/systemd/system,
+      /run/systemd/generator.late,
+    ]
 tests:
   - name: stock
     files:
@@ -161,3 +188,20 @@ tests:
       /usr/local/lib/systemd/system: {type: dir, mode: "0755"}
       /usr/local/lib: {type: dir, mode: "0775"}
     want: ERROR
+  - name: a timer of an attached portable service, writable by others
+    files:
+      /etc/systemd/system.attached/app.timer: {mode: "0666"}
+    want: FAIL
+  - name: a unit of a generator writable by others
+    files:
+      /run/systemd/generator/app.service: {mode: "0666"}
+    want: FAIL
+  - name: the directory above the unit directory belongs to a user
+    files:
+      /usr/local/lib/systemd: {type: dir, mode: "0755", owner: user}
+    want: FAIL
+  - name: a runtime link to a missing runtime unit
+    files:
+      /run/systemd/system/alias.service: {type: symlink, target: /run/systemd/system/app.service}
+      /run/systemd/system: {type: dir, mode: "0755"}
+    want: PASS

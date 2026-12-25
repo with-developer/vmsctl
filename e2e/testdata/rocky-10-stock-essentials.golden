@@ -155,8 +155,8 @@ ES-16 PASS
     - /etc/rc.d/init.d/*: no matching files  [/etc/rc.d/init.d/*]
     - /etc/rc.d/rc.local: does not exist  [/etc/rc.d/rc.local]
     - /etc/rc.local: does not exist  [/etc/rc.local]
+    - /etc/systemd: does not exist  [/etc/systemd]
     - /etc/systemd/system: does not exist  [/etc/systemd/system]
-    - /etc/systemd/system.attached: does not exist  [/etc/systemd/system.attached]
     - …
 
 ES-17 PASS

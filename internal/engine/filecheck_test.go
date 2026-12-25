@@ -229,6 +229,25 @@ func TestFileCheckDeadLinkOnTheWay(t *testing.T) {
 	}
 }
 
+// The limit in the evidence has only the special bits that the file has: "0775 exceeds 3755" would read as nonsense.
+func TestFileCheckShownLimit(t *testing.T) {
+	for _, tt := range []struct {
+		perm       uint32
+		mode, want string
+	}{
+		{0o775, "3755", "mode 0775 exceeds 0755"},
+		{0o2775, "3755", "mode 2775 exceeds 2755"},
+		{0o4755, "3755", "mode 4755 exceeds 0755"},
+		{0o666, "0640", "mode 0666 exceeds 0640"},
+	} {
+		m := demoHost().AddFile("/etc/x", "", tt.perm, 0, 0)
+		got := scanOne(t, &Check{ID: "x.mode", File: &FileSpec{Paths: []string{"/etc/x"}, Mode: tt.mode, Missing: "error"}}, demoSvc(), m)
+		if got.Status != StatusFail || !strings.HasSuffix(text(got), tt.want) {
+			t.Errorf("%s (%q), want FAIL with %q", got.Status, text(got), tt.want)
+		}
+	}
+}
+
 func TestFileDeadLinksToIsValidated(t *testing.T) {
 	for dir, valid := range map[string]bool{"/usr/lib/systemd/system": true, "usr/lib": false, "/usr/lib/": false, "/usr/*/systemd": false, "": false} {
 		p := &problems{file: "x"}
