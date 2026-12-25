@@ -410,6 +410,54 @@ func TestBindInheritanceAndLists(t *testing.T) {
 	}
 }
 
+// BIND begins a comment in a word too: every case was tried with named-checkconf of BIND 9.16, 9.18 and 9.20. A comment of C after a word
+// ends it, and the slash that closes the comment is read again, so BIND only starts when that begins another comment.
+func TestBindCommentsInWords(t *testing.T) {
+	for _, conf := range []string{
+		"zone \"a\" { type primary# c\n; allow-transfer { any; }; };",
+		"zone \"a\" { type primary// c\n; allow-transfer { any; }; };",
+		"zone \"a\" { type primary; allow-transfer# { none; };\n{ any; }; };",
+		"zone \"a\" { type primary; allow-transfer// { none; };\n{ any; }; };",
+		"options# c\n{ allow-transfer { any; }; }; zone a# c\n{ type primary; };# end",
+		"include# c\n\"/etc/more\";",
+		"include \"/etc/more\"/* c */;",
+		"zone \"a\"/* c */{ type primary; allow-transfer { !/* c */none; }; };",
+		"zone \"a\" { type primary/* c\n } *//* d */ allow-transfer { none; };\n; allow-transfer { any; }; };",
+	} {
+		cfg := readBind(t, map[string]string{"/etc/named.conf": conf, "/etc/more": "zone \"a\" { type primary; allow-transfer { any; }; };"})
+		if len(cfg.Zones) != 1 || cfg.Zones[0].Name != "a" || cfg.Zones[0].Transfer != "any" || len(cfg.Skipped) != 0 {
+			t.Errorf("%q: %+v", conf, cfg)
+		}
+	}
+	// A slash alone is part of a word, and a string has no comments.
+	cfg := readBind(t, map[string]string{
+		"/etc/named.conf": "acl n { 0.0.0.0/0#c\n; }; include \"/etc//x#y\"; zone \"b\" { type primary; allow-transfer { 10.0.0.0/8; 10.0.0.1//c\n; }; };",
+		"/etc/x#y":        "zone \"a\" { type primary; allow-transfer { n; }; };",
+	})
+	if len(cfg.Zones) != 2 || cfg.Zones[0].Transfer != "any" || cfg.Zones[1].Transfer != "restricted" || len(cfg.Skipped) != 0 {
+		t.Errorf("%+v", cfg)
+	}
+}
+
+// A file with a long path and a problem in every line does not fill the memory: some problems are enough for the verdict.
+func TestBindManyProblems(t *testing.T) {
+	name := strings.Repeat("/"+strings.Repeat("d", 200), 18) + "/named.conf"
+	for _, line := range []string{`include "[[:a:]]";`, `include "/nx/*";`, `include "/nx";`, `options { directory "/l/.."; };`, `zone a { type primary; allow-update { x%d; }; };`, `zone a { template x; };`} {
+		var text strings.Builder
+		for i := range 5000 {
+			text.WriteString(strings.ReplaceAll(line, "%d", fmt.Sprint(i)) + "\n")
+		}
+		m := bindMem(map[string]string{name: text.String(), "/srv/s/x": ""}).AddSymlink("/l", "/srv/s")
+		cfg, err := ReadBindConfig(m, BindServer{File: name, Patterns: takesPatterns})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := len(cfg.Skipped); n < 2 || n > 2*(maxProblems+1) || !strings.Contains(cfg.Skipped[n-1], "more problems not shown") {
+			t.Errorf("%s: %d problems, the last is %.80q", line, n, cfg.Skipped[max(n-1, 0)])
+		}
+	}
+}
+
 // The work on lists of lists is bounded: an image that nobody trusts can have any.
 func TestBindManyNestedLists(t *testing.T) {
 	var b strings.Builder
