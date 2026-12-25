@@ -209,7 +209,7 @@ func ofEveryUser(events []shellEvent) []shellEvent {
 // login shell has at the end of the files, as followPath finds them: a function may run after it, or a
 // file a second time. It returns the longest, none when no session has one, or why it cannot be told.
 func (s *shellScanner) leftWith(effective facts.Setting, texts shellTexts) (facts.Setting, string) {
-	unknown := effective.Source + ": vmsctl cannot tell that every login shell keeps the TMOUT that is set here"
+	unknown := cmp.Or(s.aliased, effective.Source+": vmsctl cannot tell that every login shell keeps the TMOUT that is set here")
 	longest, none := "", 0
 	for _, text := range texts {
 		one, ok := known(text)
@@ -228,7 +228,7 @@ func (s *shellScanner) leftWith(effective facts.Setting, texts shellTexts) (fact
 	case none > 0 && longest == "":
 		return facts.Setting{}, ""
 	case none > 0 || longest == "":
-		return facts.Setting{}, cmp.Or(s.aliased, unknown)
+		return facts.Setting{}, unknown
 	case longest == effective.Value:
 		return effective, ""
 	}

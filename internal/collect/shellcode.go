@@ -656,7 +656,7 @@ func isCondition(words []shellWord) bool {
 			depth--
 		}
 		if k == len(words) {
-			return depth >= 0
+			return depth == 0
 		}
 		if depth < 0 || !is(k, "&&", "||") {
 			return false
@@ -668,7 +668,7 @@ func isCondition(words []shellWord) bool {
 const commandStop = ";&|()<>"
 
 // regexStop is what ends a regular expression in a [[ ]] besides a blank, outside of its parentheses.
-const regexStop = ";&<>"
+const regexStop = ";&<>)"
 
 // fileDescriptorRe is a redirection to another one, 2>&1.
 var fileDescriptorRe = regexp.MustCompile(`&[0-9]+-?$`)

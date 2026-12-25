@@ -578,7 +578,7 @@ func (w *pathWalk) spend(n int) {
 
 // lookup returns the texts a variable may have. "()f" is the function f, and
 // "+X" is set when X is exported ("+*": when set -a exports all), "!X" when it
-// is read-only. "=a" is the alias a, "=*" any that is not known.
+// is read-only. "=a" is the alias a, "=*" any that is not known, and "+=" is set when aliases are off.
 func (w *pathWalk) lookup(st *shellState, name string) shellTexts {
 	if texts, ok := st.vars[name]; ok {
 		return texts
@@ -784,7 +784,7 @@ func (w *pathWalk) list(nodes []*shellNode, st *shellState) shellFlow {
 // define notes that an interactive shell may end the file before a command: a function in what it reads with it
 // has the name of an alias, and g() is then grep --color(). A shell that is not interactive goes on.
 func (w *pathWalk) define(n *shellNode, st *shellState) {
-	if st == nil || !slices.ContainsFunc(n.defines, func(name string) bool { return w.aliasBreaks(st, name) }) {
+	if st == nil || slices.Equal(w.lookup(st, "+="), shellTexts{"off"}) || !slices.ContainsFunc(n.defines, func(name string) bool { return w.aliasBreaks(st, name) }) {
 		return
 	}
 	w.returns.yes, w.returns.no = w.join(w.returns.yes, st), w.join(w.returns.no, st)
@@ -798,6 +798,7 @@ func (w *pathWalk) aliasBreaks(st *shellState, names ...string) bool {
 			if text == unsetText {
 				continue
 			}
+			w.spend(len(text))
 			value, ok := known(text)
 			if !ok || stripShellComment(value) != value {
 				return true
@@ -818,6 +819,17 @@ func (w *pathWalk) aliasBreaks(st *shellState, names ...string) bool {
 	return false
 }
 
+// anyAlias returns st after a command that sets an alias whose name is not known.
+func (w *pathWalk) anyAlias(st *shellState) *shellState {
+	st = w.store(st, "=*", shellTexts{lostText})
+	for key := range st.vars {
+		if strings.HasPrefix(key, "=") {
+			st.vars[key] = shellTexts{lostText}
+		}
+	}
+	return st
+}
+
 // alias returns st after a command that sets, or takes away, the alias that each of the texts is.
 func (w *pathWalk) alias(st *shellState, texts shellTexts, sets bool) *shellState {
 	for _, text := range texts {
@@ -825,12 +837,7 @@ func (w *pathWalk) alias(st *shellState, texts shellTexts, sets bool) *shellStat
 		plain, ok := known(name)
 		switch {
 		case !ok && sets: // it may be any
-			st = w.store(st, "=*", shellTexts{lostText})
-			for key := range st.vars {
-				if strings.HasPrefix(key, "=") {
-					st.vars[key] = shellTexts{lostText}
-				}
-			}
+			st = w.anyAlias(st)
 			continue
 		case !ok || assigned != sets:
 			continue
@@ -1809,10 +1816,22 @@ func (w *pathWalk) builtin(name string, assigned, args []shellWord, st *shellSta
 	case "[", "[[", "test":
 		return w.test(append([]shellWord{{raw: name, text: name}}, args...), st)
 	case "alias", "trap": // text that the shell may run later
+		if name == "alias" && len(args) == 1 && !strings.Contains(args[0].raw, "=") { // alias g && unalias g
+			key := "=" + args[0].text
+			if texts := w.lookup(st, key); !slices.Equal(texts, shellTexts{unsetText}) {
+				f := shellFlow{yes: w.store(st, key, slices.DeleteFunc(slices.Clone(texts), func(text string) bool { return text == unsetText }))}
+				if slices.Contains(texts, unsetText) {
+					f.no = w.store(st, key, shellTexts{unsetText})
+				}
+				return f
+			}
+		}
 		for _, word := range args {
 			text := word.text
 			if name == "alias" {
-				st = w.alias(st, w.expand(&st, word.raw, false), true)
+				if st = w.alias(st, w.expand(&st, word.raw, false), true); hasBrace(strings.SplitN(word.raw, "=", 2)[0]) {
+					st = w.anyAlias(st)
+				}
 				var alias string
 				alias, text, _ = strings.Cut(text, "=")
 				if first := strings.Fields(text + " x")[0]; slices.Contains(changesShell, first) || w.isFunction(first, st) {
@@ -1837,6 +1856,14 @@ func (w *pathWalk) builtin(name string, assigned, args []shellWord, st *shellSta
 	case "shopt":
 		if slices.ContainsFunc(args, func(word shellWord) bool { return word.text == "nocasematch" }) {
 			w.scanner.unread("PATH", w.at)
+		}
+		if len(args) > 1 && slices.ContainsFunc(args[1:], func(word shellWord) bool { return word.text == "expand_aliases" }) {
+			switch args[0].text {
+			case "-u":
+				st = w.store(st, "+=", shellTexts{"off"})
+			case "-s":
+				st = w.store(st, "+=", shellTexts{unsetText})
+			}
 		}
 	case "read", "mapfile", "readarray", "getopts", "printf", "let", "((":
 		return either(w.fill(name, args, st))
@@ -1910,6 +1937,8 @@ func (w *pathWalk) assign(st *shellState, word shellWord) *shellState {
 		}
 	}
 	switch {
+	case m[1] == "BASH_ALIASES":
+		return w.anyAlias(st)
 	case m[2] != "" || strings.HasPrefix(m[4], "("): // an array
 		texts = shellTexts{lostText}
 	case m[3] != "":
@@ -1963,8 +1992,10 @@ func (w *pathWalk) declare(name string, args []shellWord, st *shellState) *shell
 			continue
 		}
 		m := shellAssignRe.FindStringSubmatch(word.text)
-		if m == nil {
-			st = w.braces(word, st)
+		if names, assigned := braceNames(word.raw); assigned || !global && w.locals != nil {
+			for _, name := range names {
+				st = w.set(st, name, shellTexts{lostText}, "")
+			}
 		}
 		if m == nil && strings.ContainsAny(word.text, "$`") { // the name is in a variable
 			st = w.eval([]shellWord{word}, st)
@@ -2018,21 +2049,59 @@ func (w *pathWalk) names(word shellWord, st *shellState) ([]string, *shellState)
 	return nil, opaque(w.lose(st))
 }
 
-// braces returns st after a command that sets, or unsets, what a word names when it has names in braces: {TMOUT,X}.
-func (w *pathWalk) braces(word shellWord, st *shellState) *shellState {
-	if !hasBrace(word.raw) || !strings.Contains(word.raw, ",") {
-		return st
+// braceNames tells whether the names that a word has in braces, {TMOUT,X} or TMOU{T,X}, may be TMOUT and PATH, and
+// whether they are given a value.
+func braceNames(raw string) (names []string, assigned bool) {
+	if !hasBrace(raw) || !strings.Contains(raw, ",") || shellAssignRe.MatchString(raw) {
+		return nil, false
 	}
-	may := func(name string) bool { // TMOU{T,X} too
-		return !strings.ContainsFunc(name, func(r rune) bool { return !strings.ContainsRune(word.text, r) })
+	if len(raw) > maxExpansions {
+		return []string{"TMOUT", "PATH"}, true
 	}
-	if may("TMOUT") {
-		st = w.set(st, "TMOUT", shellTexts{lostText}, "")
+	var pattern strings.Builder
+	depth := 0
+scan:
+	for i := 0; i < len(raw); {
+		switch c := raw[i]; {
+		case skipQuoted(raw[i:]) > 0:
+			w, n := readShellWord(raw[i:i+skipQuoted(raw[i:])], "")
+			if i += n; strings.ContainsAny(w.own+w.raw[:1], "$`") {
+				pattern.WriteString(".*")
+			} else {
+				pattern.WriteString(regexp.QuoteMeta(w.text))
+			}
+			continue
+		case c == '$':
+			pattern.WriteString(".*")
+			i += len(identifierRe.FindString(raw[i+1:]))
+		case c == '=' && depth == 0:
+			assigned = true
+			break scan
+		case c == '=': // {TMOUT=1,X=2}
+			assigned = true
+			for i+1 < len(raw) && raw[i+1] != ',' && raw[i+1] != '}' {
+				i++
+			}
+		case c == '{':
+			depth++
+			pattern.WriteString("(?:")
+		case c == '}' && depth > 0:
+			depth--
+			pattern.WriteString(")")
+		case c == ',' && depth > 0:
+			pattern.WriteString("|")
+		default:
+			pattern.WriteString(regexp.QuoteMeta(raw[i : i+1]))
+		}
+		i++
 	}
-	if may("PATH") {
-		st = w.setPath(st, shellTexts{lostText}, "")
+	re, err := regexp.Compile("^(?:" + pattern.String() + ")$")
+	for _, name := range []string{"TMOUT", "PATH"} {
+		if err != nil || re.MatchString(name) {
+			names = append(names, name)
+		}
 	}
-	return st
+	return names, assigned
 }
 
 func (w *pathWalk) unset(args []shellWord, st *shellState) *shellState {
@@ -2044,8 +2113,11 @@ func (w *pathWalk) unset(args []shellWord, st *shellState) *shellState {
 		case functions:
 			st = w.store(st, "()"+name, shellTexts{unsetText})
 		default:
-			var names []string
-			names, st = w.names(word, w.braces(word, st))
+			names, _ := braceNames(word.raw)
+			for _, name := range names {
+				st = w.set(st, name, shellTexts{lostText}, "")
+			}
+			names, st = w.names(word, st)
 			for _, name := range names {
 				st = w.set(st, name, shellTexts{unsetText}, "")
 			}
@@ -2246,13 +2318,22 @@ func (w *pathWalk) evalSets(text string, st *shellState) (setsPath, setsTMOUT bo
 		own[m[1]+m[2]+m[3]] = true
 	}
 	setsAny, functions := anyCommand(text, func(_, words []shellWord) bool {
+		if len(words) > 0 && (words[0].text == "alias" || words[0].text == "unalias") {
+			for _, word := range words[1:] {
+				st = w.alias(st, w.expand(&st, word.raw, false), words[0].text == "alias")
+			}
+		}
 		if len(words) > 0 && slices.Contains([]string{"export", "readonly", "declare", "typeset", "unset", "read", "printf"}, words[0].text) {
 			args := words[1:]
 			if words[0].text == "printf" { // only -v names a variable
-				if len(args) < 2 || args[0].text != "-v" {
+				switch {
+				case len(args) > 1 && args[0].text == "-v":
+					args = args[1:2]
+				case len(args) > 0 && strings.HasPrefix(args[0].text, "-v"):
+					args = []shellWord{{raw: args[0].raw, text: args[0].text[2:]}}
+				default:
 					return false
 				}
-				args = args[1:2]
 			}
 			for _, word := range args {
 				names := shellTexts{word.text}
