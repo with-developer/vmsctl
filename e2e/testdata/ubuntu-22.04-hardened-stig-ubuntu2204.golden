@@ -16,11 +16,11 @@ UBTU-22-213020 (the kernel of the host)
 
 UBTU-22-215010 PASS
   packages.installed PASS
-    - packages.installed["libpam-pwquality"] = [{installed /var/lib/dpkg/status:1734}]
+    - packages.installed["libpam-pwquality"] = [{installed /var/lib/dpkg/status}]
 
 UBTU-22-215015 PASS
   packages.installed PASS
-    - packages.installed["chrony"] = [{installed /var/lib/dpkg/status:177}]
+    - packages.installed["chrony"] = [{installed /var/lib/dpkg/status}]
 
 UBTU-22-215020 PASS
   packages.absent PASS
@@ -63,7 +63,7 @@ UBTU-22-253010 (the kernel of the host)
 
 UBTU-22-255010 PASS
   packages.installed PASS
-    - packages.installed["openssh-server"] = [{installed /var/lib/dpkg/status:2593}]
+    - packages.installed["openssh-server"] = [{installed /var/lib/dpkg/status}]
 
 UBTU-22-255015 FAIL
   services.unit-active FAIL

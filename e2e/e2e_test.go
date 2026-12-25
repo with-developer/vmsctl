@@ -299,6 +299,10 @@ var spaces = regexp.MustCompile(`[ \t]+\n`)
 // repositories have on the day.
 var packageVersions = regexp.MustCompile(`(packages\.installed\[[^]]*\] = \[\{)\S+ \S+ `)
 
+// packageLines matches the line of a package in the database of dpkg, which depends on the packages that an architecture has: the
+// goldens leave it out.
+var packageLines = regexp.MustCompile(`(/var/lib/dpkg/status):\d+`)
+
 // summary is the part of a result that the goldens compare: the OS, every
 // control and check with its status, reason and evidence, and the
 // collectors that did not see everything. Times, IDs and versions are left
@@ -414,7 +418,8 @@ func summary(r *engine.Result) string {
 			}
 		}
 	}
-	return spaces.ReplaceAllString(packageVersions.ReplaceAllString(archNames.Replace(b.String()), "$1"), "\n")
+	text := packageVersions.ReplaceAllString(archNames.Replace(b.String()), "$1")
+	return spaces.ReplaceAllString(packageLines.ReplaceAllString(text, "$1"), "\n")
 }
 
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
