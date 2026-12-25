@@ -221,7 +221,8 @@ func TestPAMRedactsSplitSecrets(t *testing.T) {
 		"service = password quiet":               "service = password quiet",
 		"[deny=3] audit":                         "deny=3 audit",
 	} {
-		if got := strings.Join(redactArgs("pam_x.so", pamFields("auth required pam_x.so " + args)[3:]), " "); got != want {
+		out, cut := redactArgs("pam_x.so", pamFields("auth required pam_x.so " + args)[3:])
+		if got := strings.Join(out, " "); got != want || cut != (strings.HasSuffix(want, "<redacted>") && !strings.HasSuffix(want, "=<redacted>")) {
 			t.Errorf("%q: %q, want %q", args, got, want)
 		}
 	}
@@ -232,6 +233,9 @@ func TestPAMRedactsSplitSecrets(t *testing.T) {
 		"auth optional pam_exec.so\v/bin/x Hunter2", "auth optional pam_exec.so\v/bin/Hunter2", "auth pam_exec.so /bin/x Hunter2", "auth optional [pam_exec.so /bin/x Hunter2]",
 		"auth\r required pam_x.so secret=Hunter2", "auth optional pam_x.so\vsecret=Hunter2", "auth optional [pam_x.so secret=Hunter2]", "auth secret=Hunter2 pam_x.so",
 		"auth [pam_x.so secret=Hunter2] pam_y.so", "auth optional secret=Hunter2", "auth pam_x.so secret=Hunter2 debug",
+		"auth default=die\fpam_exec.so /bin/x -p Hunter2", "auth default=die\rpam_exec /bin/x -p Hunter2", "auth default=die\v/lib/x /bin/x Hunter2",
+		`auth [default=ignore\] pam_exec.so /bin/x -p Hunter2 [x] pam_y.so`, `auth [default=ignore\] x -p Hunter2 [x] pam_y.so`,
+		"auth required pam_x.so debug\rauth optional pam_exec.so /bin/x Hunter2",
 	} {
 		f, err := collect(t, pamCollector{}, hostfs.NewMemFS().AddFile("/etc/pam.d/login", line+"\n", 0o644, 0, 0))
 		if err != nil {
@@ -244,6 +248,31 @@ func TestPAMRedactsSplitSecrets(t *testing.T) {
 }
 
 // A keyword in brackets is that keyword to libpam.
+// The options after a credential that is not one word are not known, so neither is what the module does.
+func TestPAMOptionsAfterCredential(t *testing.T) {
+	for file, lines := range map[string][]string{
+		"su":     {"auth required pam_wheel.so use_uid % deny"},
+		"login":  {"auth required pam_tally2.so deny=5 unlock_time=900 % deny=0", "auth required pam_tally2.so [deny=5 %]"},
+		"passwd": {"password requisite pam_pwhistory.so remember=5 enforce_for_root % remember=0", "password requisite pam_pwquality.so minlen=12 % minlen=1"},
+	} {
+		for _, line := range lines {
+			for arg, complete := range map[string]bool{"key=": false, "key = x": false, `secret="x`: false, "key=x": !strings.Contains(line, "["), "debug": true} {
+				m := pwqualityHost(t, modernPwquality).AddFile("/etc/pam.d/"+file, strings.Replace(line, "%", arg, 1)+"\n", 0o644, 0, 0).
+					AddFile("/usr/lib64/security/pam_pwhistory.so", "", 0o755, 0, 0)
+				f, err := collect(t, pamCollector{}, m)
+				if err != nil || f.Complete != complete {
+					t.Errorf("%s, %q: complete %v (%v, %q), want %v", line, arg, f.Complete, err, f.Skipped, complete)
+				}
+			}
+		}
+	}
+	// The options of a module that decides nothing do not matter.
+	f, err := collect(t, pamCollector{}, hostfs.NewMemFS().AddFile("/etc/pam.d/login", "auth optional pam_x.so secret = x\n", 0o644, 0, 0))
+	if err != nil || !f.Complete {
+		t.Errorf("a module that decides nothing: complete %v (%v, %q)", f.Complete, err, f.Skipped)
+	}
+}
+
 func TestPAMKeywordInBrackets(t *testing.T) {
 	m := hostfs.NewMemFS().AddFile("/etc/pam.d/su", "auth [Sufficient] pam_unix.so\nauth required pam_wheel.so use_uid\nauth [include] common\n", 0o644, 0, 0).
 		AddFile("/etc/pam.d/common", "auth required pam_deny.so\n", 0o644, 0, 0)

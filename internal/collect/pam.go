@@ -410,7 +410,11 @@ func (r *pamReader) read(file, onlyType, scope string, depth int) ([]PAMRule, er
 			continue
 		}
 		module := path.Base(f[2])
-		rules = append(rules, PAMRule{Type: typ, Control: control, Module: module, Args: redactArgs(module, f[3:]), Source: src, Scope: scope})
+		args, cut := redactArgs(module, f[3:])
+		if cut && slices.Contains(argModules, strings.TrimSuffix(module, "\r")) {
+			r.skip(src + ": an argument with the name of a credential hides the options of " + strings.TrimSuffix(module, "\r"))
+		}
+		rules = append(rules, PAMRule{Type: typ, Control: control, Module: module, Args: args, Source: src, Scope: scope})
 		if len(rules) > maxPAMRules {
 			r.skip(file + ": too many rules")
 			return rules, nil
@@ -493,10 +497,14 @@ func unbracket(control string) string {
 	return control
 }
 
-// pamControl reports whether a word can be a control: a keyword, or actions.
-// Anything else may be a module, with what follows it, on a line without a control.
+// mistypedControl matches a control that libpam cannot read but that has nothing except names, numbers and "=" in it.
+var mistypedControl = regexp.MustCompile(`^[\w=,;:+\-\s\x0b]*=[\w=,;:+\-\s\x0b]*$`)
+
+// pamControl reports whether a word can be a control: a keyword, or actions, mistyped ones too.
+// Anything else may be a module, with what follows it, on a line without a control, or have both in it.
 func pamControl(word string) bool {
-	return slices.Contains(pamKeywords, strings.ToLower(unbracket(word))) || strings.Contains(word, "=") && !credential.MatchString(word)
+	word = strings.ToLower(unbracket(word))
+	return slices.Contains(pamKeywords, word) || mistypedControl.MatchString(word) && !strings.Contains(word, "pam_") && !credential.MatchString(word)
 }
 
 // oddModule reports whether the name of a module has white space in it, but for a CR
@@ -523,18 +531,25 @@ var credential = regexp.MustCompile(`(?i)(?:^|[\s\x0b\[\]"'=])((?:[^\s\x0b\[\]"'
 // pamExecOptions are the options of pam_exec; its command is what follows them.
 var pamExecOptions = regexp.MustCompile(`^(?:debug|expose_authtok|seteuid|quiet|quiet_log|stdout|(?:type|log)=[^\s\x0b]*)$`)
 
+// argModules are the modules whose arguments decide a policy, or what the module gives.
+var argModules = slices.Concat(passwordModules, []string{
+	"pam_cracklib.so", "pam_faillock.so", "pam_pwhistory.so", "pam_pwquality.so", "pam_succeed_if.so", "pam_tally2.so", "pam_umask.so", "pam_usertype.so", "pam_wheel.so",
+})
+
 // redactArgs replaces the values of credential arguments, and pam_exec's
 // command line, so no secret becomes a fact. A credential that is not one word,
-// name=value, may go on in the next ones, so nothing after it is kept.
-func redactArgs(module string, args []string) []string {
-	out := make([]string, 0, len(args))
+// name=value, may go on in the next ones, so nothing after it is kept, nor
+// after a pam_exec.so (of the next line, when a file has only CRs as line
+// ends). cut is true then: the module may have options that are not in out.
+func redactArgs(module string, args []string) (out []string, cut bool) {
+	out = make([]string, 0, len(args))
 	names := credential.FindAllStringSubmatchIndex(strings.Join(args, " "), -1)
 	start, end := 0, 0 // of the argument, in the joined ones
 	for _, a := range args {
 		start, end = end, end+len(a)+1
 		k, v, hasValue := strings.Cut(a, "=")
 		if strings.TrimSuffix(module, "\r") == "pam_exec.so" && !pamExecOptions.MatchString(strings.TrimSuffix(a, "\r")) {
-			return append(out, "<redacted command>")
+			return append(out, "<redacted command>"), true
 		}
 		if hasValue && secretArg.MatchString(k) && v != "" && !strings.ContainsAny(v[:1], `['"`) && !strings.ContainsAny(strings.TrimSuffix(a, "\r"), asciiSpace) {
 			out = append(out, k+"=<redacted>")
@@ -543,12 +558,12 @@ func redactArgs(module string, args []string) []string {
 		for len(names) > 0 && names[0][2] < start {
 			names = names[1:]
 		}
-		if len(names) > 0 && names[0][2] < end {
-			return append(out, "<redacted>")
+		if len(names) > 0 && names[0][2] < end || strings.Contains(a, "pam_exec") {
+			return append(out, "<redacted>"), true
 		}
 		out = append(out, a)
 	}
-	return out
+	return out, false
 }
 
 // --- Policies ------------------------------------------------------------------
