@@ -37,6 +37,7 @@ func (w *watchedDB) panicIn(n int) (queries *int) {
 // that panicked, and Background after its work. Every query of the pages and of the other work that reads many rows panics once.
 // Nothing here ends a context, which would close the rows too, some time later.
 func TestAPanicGivesTheConnectionBack(t *testing.T) {
+	t.Parallel()
 	doc := bytes.ReplaceAll(fixture(t, "db-01.json"), []byte("019a43c2-0000-7000-8000-000000000002"), []byte("019a43c2-0000-7000-8000-000000000009"))
 	res, err := output.ReadResult(bytes.NewReader(doc))
 	if err != nil {

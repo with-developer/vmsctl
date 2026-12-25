@@ -43,6 +43,7 @@ func copyExamplePack(t *testing.T) string {
 }
 
 func TestPackTestAndShow(t *testing.T) {
+	t.Parallel()
 	dir := copyExamplePack(t)
 	code, out, stderr := run(context.Background(), t, "pack", "test", dir)
 	if code != ExitOK || !strings.Contains(out, "1 checks, 1 profiles, 4 tests") || !strings.HasSuffix(strings.TrimSpace(out), "ok") {
@@ -91,6 +92,7 @@ func TestCheckLogicOfSkipNames(t *testing.T) {
 // The errors of a pack that does not load are read by its author: one per line, an expression's error with the caret under
 // its column, and a mistyped key named as a key, not as a field of a Go type.
 func TestPackErrorsAreReadable(t *testing.T) {
+	t.Parallel()
 	dir := copyExamplePack(t)
 	check := filepath.Join(dir, "rules", "x-acme", "motd-owned-by-root.yaml")
 	data, _ := os.ReadFile(check)
@@ -137,6 +139,7 @@ tests:
 }
 
 func TestPackTestFindsProblems(t *testing.T) {
+	t.Parallel()
 	// A test that does not hold: the check says PASS for a file the test expects to FAIL.
 	dir := copyExamplePack(t)
 	check := filepath.Join(dir, "rules", "x-acme", "motd-owned-by-root.yaml")
@@ -211,6 +214,7 @@ func TestPackOutputDoesNotCarryControlCharacters(t *testing.T) {
 }
 
 func TestPackFacts(t *testing.T) {
+	t.Parallel()
 	code, out, stderr := run(context.Background(), t, "pack", "facts", "sshd")
 	if code != ExitOK || !strings.Contains(out, "sshd.config") || !strings.Contains(out, "map of setting") || strings.Contains(out, "login_defs") {
 		t.Fatalf("exit %d\n%s\n%s", code, out, stderr)

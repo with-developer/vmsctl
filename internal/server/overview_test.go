@@ -124,6 +124,7 @@ func TestOverviewLowestHosts(t *testing.T) {
 // Of the many hosts the overview has only the first, and it names the first hosts that fail a control however far down the list they
 // are.
 func TestOverviewOfManyHosts(t *testing.T) {
+	t.Parallel()
 	f := newAPIFixture(t)
 	for i := range 130 { // more than one part of nameFailingHosts
 		f.addHost(t, fmt.Sprintf("bad-%03d", i), kisa, map[string]string{"U-01": "FAIL", "U-02": "FAIL", "U-04": "ERROR", "U-06": "MANUAL", "U-07": "MANUAL"})
