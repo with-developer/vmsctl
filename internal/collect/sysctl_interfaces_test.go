@@ -389,7 +389,7 @@ func TestEitherParamsFromFiles(t *testing.T) {
 		// strconv and CEL take these, the kernel does not and keeps what it had.
 		{"all with a plus sign", "conf.all.P = bad\nconf.all.P = +good\n", engine.StatusError, file + ":2: net.ipv4.conf.all.P: not a number"},
 		{"default is a word", "conf.all.P = bad\nconf.default.P = many\n", engine.StatusError, file + ":2: net.ipv4.conf.default.P: not a number"},
-		{"only default, as systemd's file has it with a wildcard", "conf.default.P = good\nconf.*.P = good\n-conf.all.P\n", engine.StatusError, ""},
+		{"only default, as systemd's file has it with a wildcard", "conf.default.P = good\nconf.*.P = good\n-conf.all.P\n", engine.StatusError, ""}, // an interface with an address has it from the wildcard only
 		{"only a wildcard", "conf.*.P = good\n", engine.StatusError, file + ":1"},
 	} {
 		for param, id := range eitherChecks {
@@ -400,12 +400,12 @@ func TestEitherParamsFromFiles(t *testing.T) {
 			text := strings.NewReplacer("conf.", "net.ipv4.conf.", "P", param, "good", good, "bad", bad).Replace(tt.lines)
 			m := hostfs.NewMemFS().AddFile("/etc/os-release", "ID=debian\nVERSION_ID=13\n", 0o644, 0, 0).AddFile(file, text, 0o644, 0, 0)
 			got := scanSysctl(t, m)[id]
-			says := strings.ReplaceAll(tt.says, "P", param)
+			says, want := strings.ReplaceAll(tt.says, "P", param), tt.want
 			if param == acceptSourceRoute && strings.HasPrefix(tt.name, "only default, as") {
-				tt.want = engine.StatusPass // the kernel's default of "all" is right
+				want = engine.StatusPass // the kernel's default of "all" is right, and enough alone
 			}
-			if got.Status != tt.want || !strings.Contains(got.Reason+fmt.Sprint(got.Evidence), says) {
-				t.Errorf("%s: %s: %s (%q, %v), want %s with %q", param, tt.name, got.Status, got.Reason, got.Evidence, tt.want, says)
+			if got.Status != want || !strings.Contains(got.Reason+fmt.Sprint(got.Evidence), says) {
+				t.Errorf("%s: %s: %s (%q, %v), want %s with %q", param, tt.name, got.Status, got.Reason, got.Evidence, want, says)
 			}
 		}
 	}

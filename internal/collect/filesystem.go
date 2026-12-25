@@ -139,7 +139,7 @@ func (filesystemCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.
 		}
 	}
 	skip := func(p string) bool { _, ok := excluded[p]; return ok }
-	w.log = realPath(h.FS, "/var/log", skip)
+	w.log = hostfs.RealPath(h.FS, "/var/log", skip)
 	if !h.Image {
 		w.storage = newContainerStorage(h.FS, skip, w.exclude)
 	}
@@ -222,7 +222,7 @@ func (w *walker) exclude(what string) {
 func (w *walker) names(fsys hostfs.FS) (users, groups map[int64]string) {
 	read := func(file string) map[int64]string {
 		m := map[int64]string{}
-		err := eachRecord(fsys, file, 3, func(f []string, _ string) error {
+		add := func(f []string, _ string) error {
 			id, err := strconv.ParseInt(f[2], 10, 64)
 			if err != nil {
 				return errMalformed
@@ -231,7 +231,14 @@ func (w *walker) names(fsys hostfs.FS) (users, groups map[int64]string) {
 				m[id] = f[0]
 			}
 			return nil
-		}, &w.skipped)
+		}
+		nis, err := eachEntry(fsys, file, 3, add, &w.skipped)
+		for _, l := range nis.lines {
+			// The line of an account that a directory has: "+dave:x:5555:5555:::" says what its ID is, most likely.
+			if nis.unseen != "" && l.fields[0][0] == '+' {
+				_ = add(l.fields, l.source)
+			}
+		}
 		if err != nil {
 			w.skipped = append(w.skipped, err.Error())
 			return nil
@@ -381,35 +388,4 @@ func ofDynamicUser(fsys hostfs.FS, fi hostfs.FileInfo, named bool) bool {
 	}
 	fi, err := fsys.Lstat("/run/systemd/dynamic-uid/" + strconv.FormatInt(fi.UID, 10))
 	return err == nil && fi.IsRegular() && fi.UID == 0
-}
-
-// realPath is where a path leads, with the symbolic links on the way followed; "" when there is nothing,
-// or something that skip says not to touch.
-func realPath(fsys hostfs.FS, p string, skip func(string) bool) string {
-	at, parts := "/", strings.Split(strings.Trim(p, "/"), "/")
-	for links := 0; len(parts) > 0; {
-		name := parts[0]
-		parts = parts[1:]
-		next := path.Join(at, name) // ".." is taken from a path without links
-		if skip(next) {
-			return ""
-		}
-		fi, err := fsys.Lstat(next)
-		if err != nil {
-			return ""
-		}
-		if fi.Mode&fs.ModeSymlink == 0 {
-			at = next
-			continue
-		}
-		target, err := fsys.ReadLink(next)
-		if links++; err != nil || target == "" || links > 40 {
-			return ""
-		}
-		if path.IsAbs(target) {
-			at = "/"
-		}
-		parts = append(strings.Split(strings.Trim(target, "/"), "/"), parts...)
-	}
-	return at
 }

@@ -1,9 +1,7 @@
 package collect
 
 import (
-	"errors"
 	"fmt"
-	"io/fs"
 	"path"
 	"regexp"
 	"slices"
@@ -25,8 +23,12 @@ func apparmorEnforcing(h *hostfs.Host, k MACKernel) (bool, error) {
 		switch list, err := h.FS.ReadFile(apparmorProfiles); {
 		case err == nil:
 			return kernelEnforces(string(list)), nil
-		case !hostfs.IsMissing(err) && !errors.Is(err, fs.ErrPermission):
-			return false, err
+		default:
+			enforcing, filesErr := filesEnforce(h.FS)
+			if !enforcing && filesErr == nil { // the kernel may have others
+				filesErr = fmt.Errorf("%s has no profile that is enforced, and those that the kernel has cannot be read: %w", apparmorDir, err)
+			}
+			return enforcing, filesErr
 		}
 	}
 	return filesEnforce(h.FS)

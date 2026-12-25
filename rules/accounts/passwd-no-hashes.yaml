@@ -1,14 +1,15 @@
 id: accounts.passwd-no-hashes
-version: 2
+version: 3
 title: No password hashes or empty passwords in /etc/passwd
 title_ko: /etc/passwd에 비밀번호 해시나 빈 비밀번호 없음
 severity: high
 description: >-
   Lists accounts whose /etc/passwd password field holds a hash or is empty instead of
   pointing to /etc/shadow ("x"). A note behind a lock marker ("!DISABLED-20261225") is no hash.
+  A line for NIS ("+user:...") is listed when it has a hash; its empty field is no empty password.
 description_ko: >-
   /etc/passwd의 비밀번호 필드가 /etc/shadow를 가리키는 "x"가 아니라 해시이거나 비어 있는 계정을 나열합니다. 잠금 표시 뒤에 적은
-  메모("!DISABLED-20261225")는 해시로 보지 않습니다.
+  메모("!DISABLED-20261225")는 해시로 보지 않습니다. NIS용 줄("+user:...")은 해시가 있을 때만 나열합니다. 이런 줄의 빈 필드는 비밀번호가 없다는 뜻이 아닙니다.
 rationale: >-
   /etc/passwd is readable by every user, so a hash there can be cracked offline, and an empty
   field means no password at all.
@@ -18,7 +19,7 @@ remediation: Run `pwconv` to move passwords to /etc/shadow, and lock or set pass
 remediation_ko: >-
   `pwconv`로 비밀번호를 /etc/shadow로 옮기고, 필드가 비어 있던 계정은 잠그거나 비밀번호를 설정하세요.
 violations:
-  over: accounts.users
+  over: accounts.password_fields
   as: u
   where: u.password == "hash" || u.password == "empty"
   key: u.name
@@ -27,11 +28,15 @@ violations:
 tests:
   - name: all shadowed
     facts:
-      accounts: {users: [{name: root, uid: 0, password: shadowed}, {name: alice, uid: 1000, password: shadowed}]}
+      accounts: {password_fields: [{name: root, password: shadowed}, {name: alice, password: shadowed}]}
     want: PASS
   - name: hash in passwd
     facts:
-      accounts: {users: [{name: root, uid: 0, password: shadowed}, {name: legacy, uid: 1001, password: hash}]}
+      accounts: {password_fields: [{name: root, password: shadowed}, {name: legacy, password: hash}]}
+    want: FAIL
+  - name: an empty field
+    facts:
+      accounts: {password_fields: [{name: root, password: shadowed}, {name: guest, password: empty}]}
     want: FAIL
   - name: unreadable passwd
     input: unavailable

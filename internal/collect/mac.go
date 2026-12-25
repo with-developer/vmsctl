@@ -27,7 +27,8 @@ type Apparmor struct {
 	// Enforcing is true when one profile or more is enforced. On a live target with AppArmor in the kernel those are the loaded ones
 	// (/sys/kernel/security/apparmor/profiles). Without root, in a container and for a mounted root they are the ones in /etc/apparmor.d,
 	// which apparmor.service loads: not those with a link in its directories "disable" or "force-complain" or with the flags complain
-	// or unconfined. It is unknown when those files have none and snapd, a container engine or libvirt may load others.
+	// or unconfined. It is unknown when those files have none and there may be others: those of snapd, a container
+	// engine or libvirt, and any on a running host without root.
 	Enforcing bool `json:"enforcing"`
 }
 

@@ -826,6 +826,7 @@ func (e *evalEnv) evalFile(spec *FileSpec) outcome {
 	}
 	var results []pathResult
 	var problems []string
+	seen := map[string]bool{} // by where the files are
 	add := func(st Status, key, text string) {
 		results = append(results, pathResult{st, Evidence{Key: key, Text: text, Source: key}})
 	}
@@ -852,6 +853,10 @@ func (e *evalEnv) evalFile(spec *FileSpec) outcome {
 		}
 		for _, obs := range files {
 			p := obs.Path
+			if obs.Real != "" && seen[obs.Real] {
+				continue // the same file by another path
+			}
+			seen[obs.Real] = true
 			switch {
 			case obs.Err != "":
 				problems = append(problems, obs.Err)
@@ -877,7 +882,7 @@ func (e *evalEnv) evalFile(spec *FileSpec) outcome {
 			case obs.Masked:
 				add(outcomeStatus(spec.Missing), p, p+": masked (a symbolic link to /dev/null)")
 			default:
-				st, text, err := checkFile(spec, obs.Info, ff.IDs)
+				st, text, err := checkFile(spec, obs, ff.IDs)
 				if err != nil {
 					problems = append(problems, err.Error())
 					continue
@@ -923,7 +928,9 @@ func outcomeStatus(s string) Status {
 }
 
 // checkFile compares one file's owner, group and mode with the spec.
-func checkFile(spec *FileSpec, fi hostfs.FileInfo, ids *idMap) (Status, string, error) {
+func checkFile(spec *FileSpec, obs fileObservation, ids *idMap) (Status, string, error) {
+	fi := obs.Info
+	var unsure error
 	var bad []string
 	if len(spec.Owner) > 0 {
 		ok, err := ids.matches(spec.Owner, fi.UID, false)
@@ -954,14 +961,31 @@ func checkFile(spec *FileSpec, fi hostfs.FileInfo, ids *idMap) (Status, string, 
 	}
 	if spec.Mode != "" {
 		maxMode, _ := strconv.ParseUint(spec.Mode, 8, 32)
-		if perm := fi.Perm(); perm&^uint32(maxMode) != 0 {
+		perm := fi.Perm()
+		over := perm &^ uint32(maxMode)
+		who := ""
+		if spec.RootGroupWrite && over&0o020 != 0 {
+			switch {
+			case len(obs.Writers) > 0:
+				who = " (" + strings.Join(obs.Writers, ", ") + " can write it)"
+			case obs.WritersUnsure != "":
+				unsure = fmt.Errorf("%s: %s", fi.Path, obs.WritersUnsure)
+				over &^= 0o020
+			default:
+				over &^= 0o020
+			}
+		}
+		if over != 0 {
 			// A special bit that the mode allows and the file does not have is left out: 0775 exceeds 0755, not 3755.
-			bad = append(bad, fmt.Sprintf("mode %04o exceeds %04o", perm, uint32(maxMode)&(perm|0o777)))
+			bad = append(bad, fmt.Sprintf("mode %04o exceeds %04o%s", perm, uint32(maxMode)&(perm|0o777), who))
 		}
 	}
 	desc := fmt.Sprintf("%s: %s:%s %04o", fi.Path, ids.userName(fi.UID), ids.groupName(fi.GID), fi.Perm())
 	if len(bad) > 0 {
 		return StatusFail, desc + " — " + strings.Join(bad, ", "), nil
+	}
+	if unsure != nil {
+		return "", "", unsure
 	}
 	return StatusPass, desc, nil
 }

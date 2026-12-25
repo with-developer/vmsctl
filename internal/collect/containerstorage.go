@@ -92,7 +92,7 @@ func (s *containerStorage) sole(gid int64) int64 {
 		uid = -1
 		switch others := t.list([]int64{gid}, nil); { // besides root
 		case t.unsure(gid, others) != "":
-		case gid == 0 && len(others) == 0 && (t.other == "" || t.onlySSSD):
+		case gid == 0 && len(others) == 0 && !t.elsewhere(gid):
 			uid = 0
 		case gid != 0 && len(others) == 1 && t.private[gid]:
 			uid = others[0].UID

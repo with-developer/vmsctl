@@ -313,6 +313,37 @@ func DanglingLink(fsys FS, p string) (target string, ok bool) {
 	return target, true
 }
 
+// RealPath is where a path leads, with the symbolic links on the way followed; "" when there is nothing,
+// or something that skip says not to touch (nil for nothing).
+func RealPath(fsys FS, p string, skip func(string) bool) string {
+	at, parts := "/", strings.Split(strings.Trim(p, "/"), "/")
+	for links := 0; len(parts) > 0; {
+		name := parts[0]
+		parts = parts[1:]
+		next := path.Join(at, name) // ".." is taken from a path without links
+		if skip != nil && skip(next) {
+			return ""
+		}
+		fi, err := fsys.Lstat(next)
+		if err != nil {
+			return ""
+		}
+		if fi.Mode&fs.ModeSymlink == 0 {
+			at = next
+			continue
+		}
+		target, err := fsys.ReadLink(next)
+		if links++; err != nil || target == "" || links > 40 {
+			return ""
+		}
+		if path.IsAbs(target) {
+			at = "/"
+		}
+		parts = append(strings.Split(strings.Trim(target, "/"), "/"), parts...)
+	}
+	return at
+}
+
 // addDangling records dir as a problem if it is a symbolic link to a missing
 // target, which Glob would otherwise see as an empty directory.
 func addDangling(fsys FS, problems []string, dir string) []string {

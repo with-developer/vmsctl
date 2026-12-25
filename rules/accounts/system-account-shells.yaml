@@ -12,9 +12,15 @@ description_ko: >-
 rationale: A service account with a shell gives an attacker who reaches it an interactive foothold.
 rationale_ko: >-
   셸이 있는 서비스 계정은 그 계정에 접근한 공격자에게 대화형으로 발판을 줍니다.
-remediation: Set the shell to /usr/sbin/nologin (usermod -s /usr/sbin/nologin account).
+remediation: >-
+  Set the shell to /usr/sbin/nologin (`usermod -s /usr/sbin/nologin account`), once you know that nothing uses it. Some packages
+  give their account a shell because they need one: without it, `su - postgres` no longer works for PostgreSQL, nor does git over
+  SSH for the git account of GitLab. Where the account needs its shell, keep it and record why with a waiver.
 remediation_ko: >-
-  셸을 /usr/sbin/nologin으로 바꾸세요(`usermod -s /usr/sbin/nologin 계정`).
+  그 셸을 쓰는 곳이 없는지 확인한 다음 셸을 /usr/sbin/nologin으로 바꾸세요(`usermod -s /usr/sbin/nologin 계정`). 셸이 필요해서
+  패키지가 셸을 지정하는 계정도 있습니다. 셸을 바꾸면 PostgreSQL에서는 `su - postgres`가, GitLab에서는 git 계정으로 하는 SSH
+  접속(clone, push)이 동작하지 않습니다. 셸이 필요한 계정이면 셸은 그대로 두고 예외(waiver)로 등록해
+  이유를 남기세요.
 params:
   system_uid_max: {type: int, default: 999, stricter: higher, description: Highest UID of system accounts}
 violations:

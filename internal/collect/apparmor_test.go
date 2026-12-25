@@ -56,6 +56,9 @@ func TestApparmorOfRealDistributions(t *testing.T) {
 		if enforcing, unknown := apparmorOf(t, host(weak).SetError(apparmorProfiles, fs.ErrPermission), true); !enforcing || unknown {
 			t.Errorf("%s, not root: enforcing %v, unknown %v", name, enforcing, unknown)
 		}
+		if enforcing, unknown := apparmorOf(t, host(list, apparmorDir+"/lsb_release", apparmorDir+"/unix-chkpwd").SetError(apparmorProfiles, fs.ErrPermission), true); enforcing || !unknown {
+			t.Errorf("%s, not root and no profile in the files: enforcing %v, unknown %v", name, enforcing, unknown)
+		}
 		if enforcing, unknown := apparmorOf(t, host(weak).AddFile("/.dockerenv", "", 0o644, 0, 0), true); !enforcing || unknown {
 			t.Errorf("%s, a container: enforcing %v, unknown %v", name, enforcing, unknown)
 		}
