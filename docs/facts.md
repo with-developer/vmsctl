@@ -188,6 +188,8 @@ the `services` facts.)
 | `firewall.effective{}.value` | string | Value is the effective value as text. |
 | `firewall.effective{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `firewall.effective{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+| `firewall.firewalld` | object |  |
+| `firewall.firewalld.keeps_rules` | bool | KeepsRules is true with CleanupOnExit=no: the rules stay loaded when firewalld stops. Otherwise it takes them away. |
 
 ## `ftp`
 
