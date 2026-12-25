@@ -31,7 +31,7 @@ var statusStyle = map[engine.Status]struct{ mark, color string }{
 	engine.StatusNotApplicable: {"-", dim},
 }
 
-// maxEvidenceLines bounds the evidence shown under each check in the table.
+// maxEvidenceLines bounds the evidence shown under each check in the table: what decided comes first.
 const maxEvidenceLines = 3
 
 type painter struct{ on bool }
@@ -161,7 +161,7 @@ func writeCheck(b *strings.Builder, p painter, c engine.CheckResult, lang string
 		return
 	}
 	shown := min(len(c.Evidence), maxEvidenceLines)
-	for _, ev := range c.Evidence[:shown] {
+	for _, ev := range c.DecisiveFirst()[:shown] {
 		line := oneLine(ev.Text)
 		if src := oneLine(ev.Source); src != "" && !strings.Contains(line, src) {
 			line += "  " + p.paint(dim, src)

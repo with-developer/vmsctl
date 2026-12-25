@@ -1,13 +1,17 @@
 id: sysctl.icmp-broadcast
-version: 1
+version: 2
 title: Pings to a broadcast address are ignored
 title_ko: 브로드캐스트 주소로 온 ping을 무시함
 severity: low
 description: >-
-  Checks the kernel parameter net.ipv4.icmp_echo_ignore_broadcasts (1: do not answer them). On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot, and a parameter they do not set cannot be judged.
+  Checks the kernel parameter net.ipv4.icmp_echo_ignore_broadcasts (1: do not answer them). On a running host the
+  value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot (and, where ufw
+  starts at boot, the file of its own that it applies then, /etc/ufw/sysctl.conf; where the two disagree, which value
+  is left is not known: ERROR), or the default of 1, which every kernel has.
 description_ko: >-
-  커널 매개변수 net.ipv4.icmp_echo_ignore_broadcasts를 확인합니다(1이면 브로드캐스트 ping에 응답하지 않습니다). 실행 중인 호스트에서는
-  커널이 알려 주는 값을 쓰고, 마운트한 루트에서는 부팅할 때 sysctl.d(5)의 파일이 정하는 값을 씁니다. 그 파일이 정하지 않은 매개변수는 판단할 수 없습니다.
+  커널 매개변수 net.ipv4.icmp_echo_ignore_broadcasts를 확인합니다(1이면 브로드캐스트 ping에 응답하지 않습니다). 실행 중인 호스트에서는 커널이 알려 주는 값을 쓰고, 마운트한
+  루트에서는 부팅할 때 sysctl.d(5)의 파일이 정하는 값을 씁니다(부팅할 때 ufw가 시작되면 ufw가 적용하는 /etc/ufw/sysctl.conf도 봅니다. 두 쪽의 값이 다르면 어느 값이 남는지 알
+  수 없어 ERROR입니다). 파일이 정하지 않으면 모든 커널의 기본값인 1로 봅니다.
 rationale: >-
   Answering broadcast pings lets an attacker use the host to amplify traffic towards a victim.
 rationale_ko: >-
@@ -40,7 +44,11 @@ tests:
       target: {live: false, image: true}
       sysctl: {live: false, params: {}}
     want: NOT_APPLICABLE
-  - name: not set in the files of a mounted root, and the default of the kernel is not known
+  - name: not set in the files of a mounted root is the kernel's default
+    facts:
+      sysctl: {live: false, params: {"net.ipv4.icmp_echo_ignore_broadcasts": {value: "1", explicit: false, source: "the kernel's default"}}}
+    want: PASS
+  - name: not set in the files of a mounted root whose system is not a supported one
     input: absent
     facts:
       sysctl: {live: false, params: {}}
