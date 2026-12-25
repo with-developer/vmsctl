@@ -37,15 +37,18 @@ type MACKernel struct {
 type Selinux struct {
 	// Present is true when the file exists.
 	Present bool `json:"present"`
-	// Settings has "mode", the SELINUX of the file ("enforcing", "permissive" or "disabled": case and quotes do not matter) and
-	// "type", its SELINUXTYPE ("targeted", "minimum", "mls"); a key the file does not set is absent.
+	// Settings has "mode", what SELinux starts in as libselinux reads the file ("enforcing", "permissive" or "disabled"), and
+	// "type", its SELINUXTYPE ("targeted", "minimum", "mls"), absent when the file does not set it. The first SELINUX= at the start
+	// of a line with one of the three modes counts, in any case and without quotes. When there is none, SELinux starts permissive,
+	// which "mode" then is with explicit false. Blanks after the "=" are read by some versions of libselinux only: "mode" is
+	// unknown when they decide whether it is enforcing, and "type" keeps them.
 	Settings map[string]facts.Setting `json:"settings"`
 }
 
 type macCollector struct{}
 
 func (macCollector) Name() string          { return "mac" }
-func (macCollector) Version() int          { return 2 }
+func (macCollector) Version() int          { return 3 }
 func (macCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (macCollector) Type() reflect.Type    { return reflect.TypeFor[MAC]() }
 
@@ -71,13 +74,16 @@ func (macCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Facts, er
 		return out, nil
 	}
 	f.Selinux.Present = true
-	if v, ok := shellAssignment(selinuxConfig, data, "SELINUX"); ok {
-		f.Selinux.Settings["mode"] = v
+	mode := selinuxMode(data, true)
+	if older := selinuxMode(data, false); (older.Value == "enforcing") != (mode.Value == "enforcing") {
+		out.Unknown = append(out.Unknown, "selinux.settings.mode")
+		out.Skipped = append(out.Skipped, mode.Source+": blanks after SELINUX=, which only newer versions of libselinux read")
 	}
-	if v, ok := shellAssignment(selinuxConfig, data, "SELINUXTYPE"); ok {
+	f.Selinux.Settings["mode"] = mode
+	if v, ok := selinuxType(data); ok {
 		f.Selinux.Settings["type"] = v
 	}
-	if enforcing := f.Selinux.Settings["mode"].Value == "enforcing"; enforcing && f.Kernel.Selinux && !hasEnforce(h.FS) {
+	if mode.Value == "enforcing" && f.Kernel.Selinux && !hasEnforce(h.FS) {
 		out.Unknown = append(out.Unknown, "kernel.selinux_permissive")
 		out.Skipped = append(out.Skipped, selinuxEnforce+" is not there, as in a container: whether SELinux only logs at the moment is not known")
 	}
@@ -119,24 +125,37 @@ func macKernel(fsys hostfs.FS) (MACKernel, error) {
 	return k, nil
 }
 
-// shellAssignment reads KEY=value from a file a shell sources: "#" comments, the last line of the key wins, quotes and case do
-// not matter (the value is lower case). A value is kept as it is when it is not one a check expects, so a check does not take it
-// for another.
-func shellAssignment(file string, data []byte, key string) (facts.Setting, bool) {
-	var out facts.Setting
-	found := false
+// selinuxMode reads the mode as selinux_getenforcemode of libselinux does, which systemd loads the policy with: SELINUX= at the
+// start of a line, and the first line of these with a mode counts, whatever follows the mode. With none, SELinux starts
+// permissive. libselinux skips blanks before the mode since version 3.4 (2.9 of Enterprise Linux 8 does too).
+func selinuxMode(data []byte, skipBlanks bool) facts.Setting {
 	for i, line := range strings.Split(string(data), "\n") {
-		text := strings.TrimSpace(line)
-		if text == "" || text[0] == '#' {
+		value, ok := strings.CutPrefix(line, "SELINUX=")
+		if !ok {
 			continue
 		}
-		k, value, ok := strings.Cut(text, "=")
-		if !ok || strings.TrimSpace(k) != key {
-			continue
+		if skipBlanks {
+			value = strings.TrimLeft(value, asciiSpace)
 		}
-		value = strings.ToLower(strings.Trim(strings.TrimSpace(stripInlineComment(value)), `"'`))
-		out = facts.Setting{Value: value, Explicit: true, Source: fmt.Sprintf("%s:%d", file, i+1)}
-		found = true
+		for _, mode := range []string{"enforcing", "permissive", "disabled"} {
+			if len(value) >= len(mode) && strings.EqualFold(value[:len(mode)], mode) {
+				return facts.Setting{Value: mode, Explicit: true, Source: fmt.Sprintf("%s:%d", selinuxConfig, i+1)}
+			}
+		}
+	}
+	return facts.Setting{Value: "permissive", Source: "default (no SELINUX= line that libselinux reads)"}
+}
+
+// selinuxType reads the name of the policy as libselinux does: the last line counts, which may start with blanks, and quotes are a
+// part of the name. So are blanks after the "=", to the versions that selinuxMode does not skip them for.
+func selinuxType(data []byte) (out facts.Setting, found bool) {
+	const key = "SELINUXTYPE="
+	for i, line := range strings.Split(string(data), "\n") {
+		line = strings.Trim(line, asciiSpace)
+		if len(line) >= len(key) && strings.EqualFold(line[:len(key)], key) {
+			out = facts.Setting{Value: line[len(key):], Explicit: true, Source: fmt.Sprintf("%s:%d", selinuxConfig, i+1)}
+			found = true
+		}
 	}
 	return out, found
 }

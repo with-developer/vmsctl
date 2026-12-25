@@ -1,5 +1,5 @@
 os: CentOS Linux 7 (Core) (id centos, version 7, family rhel, supported true)
-profile kisa-2026 revision 16: FAIL 7 MANUAL 10 PASS 31 NOT_APPLICABLE 19
+profile kisa-2026 revision 17: FAIL 7 MANUAL 10 PASS 31 NOT_APPLICABLE 19
 
 U-01 NOT_APPLICABLE
   ssh.permit-root-login NOT_APPLICABLE: applies is false: sshd.present
@@ -288,8 +288,13 @@ U-46 NOT_APPLICABLE
     - services.started = [{cryptsetup cryptsetup.target unit /usr/lib/systemd/system/sysinit.target.wants/cryptsetup.target}, {dbus dbus.service unit /usr/bin/dbus-daemon /usr/lib/systemd/system/multi-user.target.wants/dbus.service}, {dbus dbus.socket unit /usr/bin/dbus-daemon /usr/lib/systemd/system/soc…
 
 U-47 NOT_APPLICABLE
-  services.postfix-no-open-relay NOT_APPLICABLE: applies is false: postfix.present && services.started.exists(s, s.service in ["postfix"] || s.program.matches("/postfix/(sbin/)?master$"))
+  services.postfix-no-open-relay NOT_APPLICABLE: applies is false: postfix.present && size(postfix.relay_review) == 0 && services.started.exists(s, s.service in ["postfix"] || s.program.matches("/postfix/(sbin/)?master$"))
     - postfix.present = false
+    - postfix.relay_review = []
+    - services.started = [{cryptsetup cryptsetup.target unit /usr/lib/systemd/system/sysinit.target.wants/cryptsetup.target}, {dbus dbus.service unit /usr/bin/dbus-daemon /usr/lib/systemd/system/multi-user.target.wants/dbus.service}, {dbus dbus.socket unit /usr/bin/dbus-daemon /usr/lib/systemd/system/soc…
+  services.review-postfix-relay NOT_APPLICABLE: applies is false: postfix.present && size(postfix.relay_review) > 0 && services.started.exists(s, s.service in ["postfix"] || s.program.matches("/postfix/(sbin/)?master$"))
+    - postfix.present = false
+    - postfix.relay_review = []
     - services.started = [{cryptsetup cryptsetup.target unit /usr/lib/systemd/system/sysinit.target.wants/cryptsetup.target}, {dbus dbus.service unit /usr/bin/dbus-daemon /usr/lib/systemd/system/multi-user.target.wants/dbus.service}, {dbus dbus.socket unit /usr/bin/dbus-daemon /usr/lib/systemd/system/soc…
   services.review-mail-relay-other NOT_APPLICABLE: applies is false: services.started.exists(s, s.service in ["sendmail", "exim", "exim4", "smtpd", "opensmtpd"] || (!s.program.contains("/postfix/") && s.program.matches("/(sendmail|exim4?|smtpd)$"))) || (!postfix.present && services.started.exists(s, s.service in ["postfix"] || s.program.matches("/postfix/(sbin/)?master$")))
     - postfix.present = false

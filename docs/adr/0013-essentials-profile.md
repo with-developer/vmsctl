@@ -217,3 +217,15 @@ says depends on the firewall (observed with systemd running on Debian 12 and 13,
   away. Files do not tell the two apart, and asking the kernel for its rules can load a module, which changes the host (ADR 0004). So this is for a person: `firewall.review-rules`
   applies to ufw as well when its unit is not active, and says so for the others, for which it asked already. `systemctl start ufw` settles it.
 - When systemd does not run (a container, a mounted root), only what starts at boot counts, as before. When it runs and does not answer, firewalld and ufw are an `ERROR`, not a guess.
+
+## Amendment: /etc/selinux/config is read as libselinux reads it (2026-12-25, issue #712, decided by the maintainer)
+
+`mac.enabled` read the file as a shell would, and passed in a mounted root where SELinux starts permissive. systemd loads the policy with libselinux
+(`selinux_init_load_policy`), whose reading counts; other programs that source the file as a shell script (the relabelling ones) do not set the mode. Tried with the libselinux of
+every supported distribution:
+
+- The first line that starts with `SELINUX=` and `enforcing`, `permissive` or `disabled` counts, in any case, whatever follows. A line with quotes, a blank before the `=` or blanks at
+  its start is skipped, not an error. When no line is left, SELinux starts permissive, so the check fails.
+- Blanks after the `=` are skipped by libselinux 3.4 and later and that of Enterprise Linux 8, and make CentOS 7 and Ubuntu 22.04 skip the line. When that decides whether the
+  mode is enforcing the check is `ERROR`: the version is not guessed, and one edit of the file settles it.
+- The files that the packages of the distributions install keep their verdicts.
