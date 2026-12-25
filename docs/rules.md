@@ -832,7 +832,7 @@ Debian and Ubuntu: unattended-upgrades is installed, APT::Periodic::Unattended-U
 
 **Fix.** On Debian or Ubuntu: `apt install unattended-upgrades` and `dpkg-reconfigure -plow unattended-upgrades`, which writes /etc/apt/apt.conf.d/20auto-upgrades with `APT::Periodic::Update-Package-Lists "1";` and `APT::Periodic::Unattended-Upgrade "1";`. On RHEL and its relatives: `dnf install dnf-automatic` and `systemctl enable --now dnf-automatic-install.timer` (or set `apply_updates = yes` in /etc/dnf/automatic.conf and enable dnf-automatic.timer). When a `problem` is shown, fix what it names: `systemctl unmask apt-daily.service apt-daily-upgrade.service` for services that are masked, the origins in /etc/apt/apt.conf.d/50unattended-upgrades (`apt-config dump Unattended-Upgrade` shows what is in effect), or `echo latest > /etc/dnf/vars/releasever` on Amazon Linux 2023.
 
-## kisa-2026 (revision 16)
+## kisa-2026 (revision 17)
 
 KISA CII technical vulnerability assessment guide, 2026 edition — Unix servers
 
@@ -884,7 +884,7 @@ KISA CII technical vulnerability assessment guide, 2026 edition — Unix servers
 | U-44 | high | tftp and talk are off (tftp·talk 서비스 미사용) | [`services.no-tftp-talk`](#servicesno-tftp-talk) |
 | U-45 | high | The mail server is up to date (메일 서버 버전 관리) | [`services.review-mail-server`](#servicesreview-mail-server) |
 | U-46 | high | Only the mail system can run the mail queue (일반 사용자의 메일 서비스 실행 제한) | [`services.review-mail-server`](#servicesreview-mail-server) |
-| U-47 | high | The mail server is not an open relay (메일 릴레이 제한) | [`services.postfix-no-open-relay`](#servicespostfix-no-open-relay), [`services.review-mail-relay-other`](#servicesreview-mail-relay-other) |
+| U-47 | high | The mail server is not an open relay (메일 릴레이 제한) | [`services.postfix-no-open-relay`](#servicespostfix-no-open-relay), [`services.review-postfix-relay`](#servicesreview-postfix-relay), [`services.review-mail-relay-other`](#servicesreview-mail-relay-other) |
 | U-48 | medium | SMTP does not reveal accounts (SMTP 계정 확인 명령 제한) | [`services.postfix-no-vrfy`](#servicespostfix-no-vrfy), [`services.review-mail-relay-other`](#servicesreview-mail-relay-other) |
 | U-49 | high | The DNS server is up to date (DNS 서버 버전 관리) | [`services.review-dns-server`](#servicesreview-dns-server) |
 | U-50 | high | DNS zone transfers are restricted (DNS 영역 전송 제한) | [`services.bind-restrict-transfer`](#servicesbind-restrict-transfer), [`services.review-dns-other`](#servicesreview-dns-other) |
@@ -1645,21 +1645,21 @@ Lists the ways the tftp, talk and ntalk services are started: enabled units, uni
 
 Postfix does not relay for everyone (Postfix가 아무에게나 메일을 중계하지 않음) — severity high, lists what violates it.
 
-Reads /etc/postfix/main.cf for the ways to make Postfix an open relay: mynetworks with an entry that matches every address or a large part of them (a prefix length of 0 to 3, or a static: table); relay_domains with a static: table, which has every domain; and a relay list (smtpd_relay_restrictions) that reaches a bare permit, or its end (which permits), without a reject_unauth_destination, defer_unauth_destination or bare reject or defer first, unless the recipient list refuses. The files that mynetworks and relay_domains name, and the cidr: tables of mynetworks, are read; tables with exact keys (hash:, lmdb:, ...) cannot match everything. A file that cannot be read, or another kind of table there (regexp:, mysql:, ...), makes the result ERROR, and so does a conditional macro (${name?value}) or a restriction class (smtpd_restriction_classes) in the lists. The defaults of Postfix 2.10 and later are safe, so only what main.cf sets can fail this check. Not followed: the tables and policy services of the restriction lists (check_client_access, ...), and mynetworks_style. A master.cf option that overrides one of these parameters, or one that their values refer to, makes the result ERROR, since it cannot be judged from main.cf. Applies when Postfix is started and has a main.cf; another mail server is services.review-mail-relay-other.
+Reads /etc/postfix/main.cf, and each smtpd service of /etc/postfix/master.cf (submission, ...) with its options (-o) laid over it, for the ways to make Postfix an open relay: mynetworks with an entry that matches every address or a large part of them (a prefix length of 0 to 3, or a static: table); relay_domains with a static: table, which has every domain; and a relay list (smtpd_relay_restrictions) that reaches a bare permit, or its end (which permits), without a reject_unauth_destination, defer_unauth_destination or bare reject or defer first, unless the recipient list refuses. The files that mynetworks and relay_domains name, and the cidr: tables of mynetworks, are read; tables with exact keys (hash:, lmdb:, ...) cannot match everything. With another kind of table there (regexp:, mysql:, ...), and no problem found, the check does not apply: services.review-postfix-relay asks for a review. A file that cannot be read makes the result ERROR, and so does a conditional macro (${name?value}), a restriction class (smtpd_restriction_classes) or a static: table in the lists, and an option of trivial-rewrite that changes relay_domains. The defaults of Postfix 2.10 and later are safe, so only what main.cf or master.cf sets can fail this check. Not followed: the other tables and the policy services of the restriction lists (check_client_access, ...), and mynetworks_style. Applies when Postfix is started and has a main.cf; another mail server is services.review-mail-relay-other.
 
 **Why.** An open relay sends spam for anyone and gets the server blocked.
 
-**Fix.** Set `mynetworks` to your own networks and `relay_domains` to the domains you relay mail for, and end the relay restrictions with `defer_unauth_destination` (or `reject_unauth_destination`), with no bare `permit` before it, and do not let a list end without it.
+**Fix.** Set `mynetworks` to your own networks and `relay_domains` to the domains you relay mail for, and end the relay restrictions with `defer_unauth_destination` (or `reject_unauth_destination`), with no bare `permit` before it, and do not let a list end without it. When the result names a service, change its options (`-o`) in /etc/postfix/master.cf.
 
 #### `services.postfix-no-vrfy`
 
 Postfix does not answer VRFY (Postfix가 VRFY 명령에 응답하지 않음) — severity medium, compares one setting.
 
-Checks disable_vrfy_command in /etc/postfix/main.cf. Postfix answers VRFY, which tells whether an address exists, unless it is set to yes (or on, true, 1). A master.cf option that overrides it makes the result ERROR. Applies when Postfix is started and has a main.cf; another mail server is services.review-mail-relay-other.
+Checks disable_vrfy_command in /etc/postfix/main.cf, and for each smtpd service of /etc/postfix/master.cf (submission, ...) with its options (-o) laid over it. Postfix answers VRFY, which tells whether an address exists, unless it is set to yes (or on, true, 1). A conditional macro (${name?value}) there makes the result ERROR. Applies when Postfix is started and has a main.cf; another mail server is services.review-mail-relay-other.
 
 **Why.** VRFY lets anyone test which accounts exist on the server.
 
-**Fix.** Set `disable_vrfy_command = yes` in /etc/postfix/main.cf and reload Postfix.
+**Fix.** Set `disable_vrfy_command = yes` in /etc/postfix/main.cf, remove options (`-o`) of /etc/postfix/master.cf that turn it off, and reload Postfix.
 
 #### `services.review-anonymous-sharing`
 
@@ -1750,6 +1750,16 @@ Applies when the NFS server of the kernel is started but /etc/exports and /etc/e
 **Why.** An export open to everyone hands the shared files to any host on the network, and one without root_squash, or with anonuid=0, lets root on a client read and change them as root.
 
 **Fix.** Check the exports (`exportfs -v`; the EXPORT blocks of /etc/ganesha/ganesha.conf for NFS-Ganesha; for unfs3 /etc/exports, or the file of its option -e): each is limited to the hosts that need it, never "*", uses root_squash, and has no anonuid=0, which makes a squashed root root again.
+
+#### `services.review-postfix-relay`
+
+Review the tables that decide what Postfix relays (Postfix의 중계 대상을 정하는 테이블 검토) — severity high, a review (`MANUAL`).
+
+Applies when Postfix is started and mynetworks or relay_domains has a table that vmsctl does not follow (mysql:, ldap:, regexp:, ...), as PostfixAdmin sets up, and services.postfix-no-open-relay has found no problem; then shows which one, for a review of what the table has. Not applicable otherwise.
+
+**Why.** A table that matches every address or every domain makes the server an open relay, which sends spam for anyone.
+
+**Fix.** Check that the tables have only your own networks (`mynetworks`) and the domains you relay mail for (`relay_domains`). `postmap -q example.net mysql:/etc/postfix/relay_domains.cf` shows what a table answers for a domain that is not yours: it must answer nothing.
 
 #### `services.review-remote-root-login`
 
