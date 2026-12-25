@@ -1,5 +1,5 @@
 id: accounts.su-wheel-only
-version: 4
+version: 5
 title: Only members of the wheel group can use su
 title_ko: wheel 그룹 구성원만 su를 쓸 수 있음
 severity: high

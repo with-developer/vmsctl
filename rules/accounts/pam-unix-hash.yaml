@@ -1,5 +1,5 @@
 id: accounts.pam-unix-hash
-version: 2
+version: 3
 title: The pam_unix password line names the hash and rounds that the control requires
 title_ko: pam_unix의 password 줄이 점검 항목이 요구하는 해시와 반복 횟수를 지정함
 severity: medium

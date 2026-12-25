@@ -1,5 +1,5 @@
 id: services.vsftpd-no-root
-version: 4
+version: 5
 title: root cannot log in to vsftpd
 title_ko: root가 vsftpd에 로그인할 수 없음
 severity: medium

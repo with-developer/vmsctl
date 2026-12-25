@@ -1,5 +1,5 @@
 id: accounts.lockout-threshold
-version: 4
+version: 5
 title: Accounts lock after repeated login failures
 title_ko: 로그인에 여러 번 실패하면 계정이 잠김
 severity: high
