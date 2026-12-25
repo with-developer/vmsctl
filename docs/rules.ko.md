@@ -51,7 +51,7 @@ vmsctl 에센셜 — 리눅스 서버를 위한 간추린 보안 강화 기준
 
 로그인에 여러 번 실패하면 계정이 잠김 — 심각도 높음, 식을 평가합니다.
 
-login과 (SSH 서버가 있으면) sshd의 PAM 스택이 pam_faillock이나 pam_tally2로 로그인 실패 `max_failures`번 이내에 계정을 잠그는지 확인합니다. pam_faillock은 authfail 줄과 함께 preauth나 authsucc 줄이 있어야 잠그고, sshd는 UsePAM이 yes일 때만(sshd_config나 서버를 시작할 때 넘기는 옵션으로 정합니다) PAM을 사용합니다. sshd는 서버가 실제로 쓰는 PAM 서비스(PAMServiceName)의 스택을 봅니다. root를 뺀, 비밀번호가 있는 모든 계정이 잠겨야 합니다. 일부 사용자에게 잠금을 건너뛰게 하는 pam_succeed_if 같은 줄, even_deny_root 없는 admin_group, 줄마다 옵션이 달라 결코 잠기지 않는 설정, pam_tally2의 magic_root는 잠금을 없앱니다. 실패 횟수는 `min_seconds`초 이상 함께 세어야 하고(fail_interval), 잠금도 그만큼 유지되어야 합니다(unlock_time, 0이면 관리자가 풀 때까지). 이보다 짧으면 거의 쉬지 않고 계속 추측할 수 있습니다. /etc/passwd에 없는 계정의 잠금은 해당 디렉터리 서비스에 맡깁니다(local_users_only).
+login과 (SSH 서버가 있으면) sshd의 PAM 스택이 pam_faillock이나 pam_tally2로 로그인 실패 `max_failures`번 이내에 계정을 잠그는지 확인합니다. pam_faillock은 authfail 줄과 함께 preauth나 authsucc 줄이 있어야 잠그고, sshd는 UsePAM이 yes일 때만(sshd_config나 서버를 시작할 때 넘기는 옵션으로 정합니다) PAM을 사용합니다. sshd는 서버가 실제로 쓰는 PAM 서비스(PAMServiceName)의 스택을 봅니다. root를 뺀, 비밀번호가 있는 모든 계정이 잠겨야 합니다. 일부 사용자에게 잠금을 건너뛰게 하는 pam_succeed_if 같은 줄, even_deny_root 없는 admin_group, 줄마다 옵션이 달라 결코 잠기지 않는 설정, pam_tally2의 magic_root는 잠금을 없앱니다. 실패 횟수는 `min_seconds`초 이상 함께 세어야 하고(fail_interval), 잠금도 그만큼 유지되어야 합니다(unlock_time, 0이면 관리자가 풀 때까지). 이보다 짧으면 거의 쉬지 않고 계속 추측할 수 있습니다. /etc/passwd에 없는 계정의 잠금은 해당 디렉터리 서비스에 맡깁니다(local_users_only). 옵션은 모듈이 적힌 그대로 받아들일 때만 인정합니다. pam_tally2 줄의 `deny = 5`나 Windows 줄바꿈(CRLF)으로 끝나는 줄의 마지막 단어는 옵션이 되지 않습니다. authfail 줄은 실패 횟수를 지우는 authsucc 줄에 이르기 전에 스택을 끝내야 합니다([default=die]).
 
 **이유.** 잠금이 없으면 공격자가 한 계정에 대해 비밀번호를 끝없이 시도할 수 있습니다.
 
@@ -911,7 +911,7 @@ Debian과 Ubuntu: unattended-upgrades가 설치되어 있고, APT::Periodic::Una
 
 로그인에 여러 번 실패하면 계정이 잠김 — 심각도 높음, 식을 평가합니다.
 
-login과 (SSH 서버가 있으면) sshd의 PAM 스택이 pam_faillock이나 pam_tally2로 로그인 실패 `max_failures`번 이내에 계정을 잠그는지 확인합니다. pam_faillock은 authfail 줄과 함께 preauth나 authsucc 줄이 있어야 잠그고, sshd는 UsePAM이 yes일 때만(sshd_config나 서버를 시작할 때 넘기는 옵션으로 정합니다) PAM을 사용합니다. sshd는 서버가 실제로 쓰는 PAM 서비스(PAMServiceName)의 스택을 봅니다. root를 뺀, 비밀번호가 있는 모든 계정이 잠겨야 합니다. 일부 사용자에게 잠금을 건너뛰게 하는 pam_succeed_if 같은 줄, even_deny_root 없는 admin_group, 줄마다 옵션이 달라 결코 잠기지 않는 설정, pam_tally2의 magic_root는 잠금을 없앱니다. 실패 횟수는 `min_seconds`초 이상 함께 세어야 하고(fail_interval), 잠금도 그만큼 유지되어야 합니다(unlock_time, 0이면 관리자가 풀 때까지). 이보다 짧으면 거의 쉬지 않고 계속 추측할 수 있습니다. /etc/passwd에 없는 계정의 잠금은 해당 디렉터리 서비스에 맡깁니다(local_users_only).
+login과 (SSH 서버가 있으면) sshd의 PAM 스택이 pam_faillock이나 pam_tally2로 로그인 실패 `max_failures`번 이내에 계정을 잠그는지 확인합니다. pam_faillock은 authfail 줄과 함께 preauth나 authsucc 줄이 있어야 잠그고, sshd는 UsePAM이 yes일 때만(sshd_config나 서버를 시작할 때 넘기는 옵션으로 정합니다) PAM을 사용합니다. sshd는 서버가 실제로 쓰는 PAM 서비스(PAMServiceName)의 스택을 봅니다. root를 뺀, 비밀번호가 있는 모든 계정이 잠겨야 합니다. 일부 사용자에게 잠금을 건너뛰게 하는 pam_succeed_if 같은 줄, even_deny_root 없는 admin_group, 줄마다 옵션이 달라 결코 잠기지 않는 설정, pam_tally2의 magic_root는 잠금을 없앱니다. 실패 횟수는 `min_seconds`초 이상 함께 세어야 하고(fail_interval), 잠금도 그만큼 유지되어야 합니다(unlock_time, 0이면 관리자가 풀 때까지). 이보다 짧으면 거의 쉬지 않고 계속 추측할 수 있습니다. /etc/passwd에 없는 계정의 잠금은 해당 디렉터리 서비스에 맡깁니다(local_users_only). 옵션은 모듈이 적힌 그대로 받아들일 때만 인정합니다. pam_tally2 줄의 `deny = 5`나 Windows 줄바꿈(CRLF)으로 끝나는 줄의 마지막 단어는 옵션이 되지 않습니다. authfail 줄은 실패 횟수를 지우는 authsucc 줄에 이르기 전에 스택을 끝내야 합니다([default=die]).
 
 **이유.** 잠금이 없으면 공격자가 한 계정에 대해 비밀번호를 끝없이 시도할 수 있습니다.
 
@@ -966,7 +966,7 @@ login과 (SSH 서버가 있으면) sshd의 PAM 스택이 pam_faillock이나 pam_
 
 최근 비밀번호를 다시 쓸 수 없음 — 심각도 중간, 식을 평가합니다.
 
-passwd 서비스가 최근 `remember`개의 비밀번호를 거부하는지, root가 비밀번호를 설정할 때도 그런지 확인합니다. enforce_for_root가 있는 pam_pwhistory가 거부하면 pam_unix가 그 비밀번호를 저장하지 못합니다. pam_unix의 remember 옵션은 인정하지 않습니다. root가 비밀번호를 바꿀 때 pam_unix가 이 검사를 건너뛰기 때문입니다.
+passwd 서비스가 최근 `remember`개의 비밀번호를 거부하는지, root가 비밀번호를 설정할 때도 그런지 확인합니다. enforce_for_root가 있는 pam_pwhistory가 거부하면 pam_unix가 그 비밀번호를 저장하지 못합니다. pam_unix의 remember 옵션은 인정하지 않습니다. root가 비밀번호를 바꿀 때 pam_unix가 이 검사를 건너뛰기 때문입니다. 모듈 줄에서는 enforce_for_root라고만 적어야 하며 `enforce_for_root=1`은 인정되지 않습니다. 모듈 줄이나 pwhistory.conf에서 이 단어로 끝나는 줄이 Windows 줄바꿈(CRLF)이면 모듈이 옵션을 알아보지 못합니다.
 
 **이유.** 예전 비밀번호를 다시 쓰면 이미 알려졌을 수 있는 자격 증명이 되살아납니다.
 
@@ -1036,7 +1036,7 @@ passwd 서비스의 PAM 스택이 경고만 하는 모드가 아닌 상태로 �
 
 비밀번호 품질 검사가 root에도 적용됨 — 심각도 중간, 식을 평가합니다.
 
-경고만 하는 모드가 아닌 비밀번호 품질 모듈에 enforce_for_root가 있는지 확인합니다. 없으면 root가 경고를 보고도 약한 비밀번호를 설정할 수 있습니다.
+경고만 하는 모드가 아닌 비밀번호 품질 모듈에 enforce_for_root가 있는지 확인합니다. 없으면 root가 경고를 보고도 약한 비밀번호를 설정할 수 있습니다. Windows 줄바꿈(CRLF)으로 끝나는 PAM 줄의 마지막에 적으면 대부분의 모듈 버전이 옵션을 알아보지 못합니다. pwquality.conf는 CRLF여도 됩니다.
 
 **이유.** enforce_for_root가 없으면 root가 비밀번호를 바꿀 때 품질 규칙은 경고만 합니다.
 

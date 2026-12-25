@@ -1,5 +1,5 @@
 id: accounts.pwquality-setting
-version: 1
+version: 2
 title: A password quality setting that the control names is in range
 title_ko: 점검 항목이 정한 비밀번호 품질 설정값이 범위 안에 있음
 severity: medium

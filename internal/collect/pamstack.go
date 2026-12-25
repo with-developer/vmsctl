@@ -52,7 +52,10 @@ func evaluate(rules []PAMRule, typ string, result func(i int) string) (ok bool, 
 			}
 		}
 		ran[idx[k]] = true
-		res, end := result(idx[k]), ends[k]
+		res, end := "module_unknown", ends[k]
+		if !rule.missing() {
+			res = result(idx[k])
+		}
 		k++
 		switch act := pamAction(rule.Control, res); act {
 		case "ok", "done":
@@ -73,9 +76,6 @@ func evaluate(rules []PAMRule, typ string, result func(i int) string) (ok bool, 
 			state = entry[rule.Scope]
 		default: // a jump, which leaves the state as it is
 			n, _ := strconv.Atoi(act)
-			if n <= 0 {
-				state = failed // libpam does not know the action
-			}
 			for ; n > 0 && k < end; n-- {
 				k = skipUnit(rules, idx, k, end, rule.Scope)
 			}
@@ -126,7 +126,7 @@ func childScope(parent, s string) string {
 // ignore, reset, or a number of modules to jump over.
 func pamAction(control, res string) string {
 	success := res == "success"
-	if res == "ignore" && !strings.HasPrefix(control, "[") {
+	if res == "ignore" && slices.Contains(pamKeywords, control) {
 		return "ignore" // PAM_IGNORE never counts for a keyword control
 	}
 	switch control {
@@ -161,16 +161,60 @@ func pamAction(control, res string) string {
 	return "bad"
 }
 
-// bracketActions parses "[value=action ...]".
+// pamResults are the names of the results of a module, with "default" for those
+// that a control does not name, and pamActions those of what it does with one.
+var (
+	pamResults = []string{
+		"success", "open_err", "symbol_err", "service_err", "system_err", "buf_err", "perm_denied", "auth_err", "cred_insufficient",
+		"authinfo_unavail", "user_unknown", "maxtries", "new_authtok_reqd", "acct_expired", "session_err", "cred_unavail", "cred_expired",
+		"cred_err", "no_module_data", "conv_err", "authtok_err", "authtok_recover_err", "authtok_lock_busy", "authtok_disable_aging",
+		"try_again", "ignore", "abort", "authtok_expired", "module_unknown", "bad_item", "conv_again", "incomplete", "default",
+	}
+	pamActions = []string{"ignore", "ok", "done", "bad", "die", "reset"}
+)
+
+// bracketActions parses "[value=action ...]" as libpam does
+// (_pam_parse_control). Names are case-sensitive, and there can be white space
+// around "=" and none after an action. One that libpam cannot read makes every
+// result a failure.
 func bracketActions(control string) map[string]string {
 	actions := map[string]string{}
-	inner := strings.TrimSuffix(strings.TrimPrefix(control, "["), "]")
-	for _, kv := range fieldsASCII(inner) {
-		if k, v, ok := strings.Cut(kv, "="); ok {
-			actions[strings.ToLower(k)] = strings.ToLower(v)
+	broken := map[string]string{"default": "bad"}
+	rest := unbracket(control)
+	word := func(names ...string) (string, bool) {
+		rest = strings.TrimLeft(rest, asciiSpace)
+		for _, name := range names {
+			if after, ok := strings.CutPrefix(rest, name); ok {
+				rest = after
+				return name, true
+			}
+		}
+		return "", false
+	}
+	for {
+		result, ok := word(pamResults...)
+		if !ok && rest == "" {
+			return actions
+		}
+		if !ok {
+			return broken
+		}
+		if _, ok := word("="); !ok {
+			return broken
+		}
+		action, ok := word(pamActions...)
+		if !ok {
+			digits := len(rest) - len(strings.TrimLeft(rest, "0123456789"))
+			n, err := strconv.ParseInt(rest[:digits], 10, 32)
+			if err != nil || n == 0 {
+				return broken
+			}
+			action, rest = strconv.FormatInt(n, 10), rest[digits:]
+		}
+		if _, set := actions[result]; result != "default" || !set { // the first default counts, of the others the last
+			actions[result] = action
 		}
 	}
-	return actions
 }
 
 // --- Rules whose result depends on the login -----------------------------------
@@ -332,6 +376,9 @@ func (l pamLogin) condition(rule PAMRule) (options []string, ok bool) {
 		who := l.user
 		if slices.Contains(rule.Args, "use_uid") {
 			who = l.caller
+		}
+		if !slices.Contains(rule.Args, "isregular") && !slices.Contains(rule.Args, "issystem") {
+			return []string{"service_err"}, true
 		}
 		regular := who.uidMin >= 1000
 		if regular == slices.Contains(rule.Args, "isregular") {

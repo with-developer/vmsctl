@@ -1,6 +1,10 @@
 package collect
 
-import "strings"
+import (
+	"bufio"
+	"bytes"
+	"strings"
+)
 
 // The C programs whose files the collectors read (libpam, shadow-utils,
 // libpwquality, pam_faillock) split and trim with isspace() in the C locale:
@@ -15,6 +19,18 @@ func isASCIISpaceRune(r rune) bool { return r < 0x80 && strings.ContainsRune(asc
 
 // trimASCII removes leading and trailing ASCII whitespace.
 func trimASCII(s string) string { return strings.Trim(s, asciiSpace) }
+
+// scanLF splits at line feeds only. bufio.ScanLines also drops a CR before one,
+// which is a part of the line to most programs.
+func scanLF(data []byte, atEOF bool) (advance int, token []byte, err error) {
+	if i := bytes.IndexByte(data, '\n'); i >= 0 {
+		return i + 1, data[:i], nil
+	}
+	if !atEOF || len(data) == 0 {
+		return 0, nil, nil
+	}
+	return len(data), data, bufio.ErrFinalToken
+}
 
 // fieldsASCII splits s around runs of ASCII whitespace.
 func fieldsASCII(s string) []string {
