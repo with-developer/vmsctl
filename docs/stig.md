@@ -5,7 +5,7 @@ vmsctl's profiles for a US baseline check a host against the controls of a Secur
 
 | Profile | STIG | Controls it checks | For |
 |---|---|---|---|
-| `stig-ubuntu2204` | Canonical Ubuntu 22.04 LTS, V2R8 | 76 of 188 | Ubuntu 22.04 |
+| `stig-ubuntu2204` | Canonical Ubuntu 22.04 LTS, V2R10 | 76 of 191 | Ubuntu 22.04 |
 | `stig-rhel9` | Red Hat Enterprise Linux 9, V2R10 | 164 of 445 | RHEL 9, Rocky Linux 9, AlmaLinux 9 |
 
 ```sh
@@ -19,8 +19,8 @@ STIG. The rest of this page is about Ubuntu 22.04 first, and about [RHEL 9](#rhe
 
 ## What the Ubuntu 22.04 profile covers, and what it does not
 
-The profile has the 76 controls (of the 188 of V2R8) that vmsctl can decide, and says
-nothing about the other 112: the audit rules for system calls, the ownership and mode of system commands and libraries, smart cards and PKI, FIPS, the
+The profile has the 76 controls (of the 191 of V2R10) that vmsctl can decide, and says
+nothing about the other 115: the audit rules for system calls, the ownership and mode of system commands and libraries, smart cards and PKI, FIPS, the
 boot loader password, the graphical session, `sudo` policy details and the lockout and other PAM settings are not checked yet. A scan that passes
 the profile means those 76 controls pass; it does not mean the host meets the STIG. Use the STIG's own SCAP content or checklist for an
 assessment, and this profile for what it checks, with the evidence behind each result.
@@ -29,25 +29,42 @@ assessment, and this profile for what it checks, with the evidence behind each r
 |---|---|
 | Boot and kernel | `UBTU-22-211015` (Ctrl-Alt-Delete masked), `UBTU-22-213010` (kernel log), `UBTU-22-213020` (ASLR), `UBTU-22-253010` (SYN cookies) |
 | Packages | installed: `215010` (libpam-pwquality), `215015` (chrony), `251010` (ufw), `255010` (openssh-server), `431010` (apparmor), `653010` (auditd); not installed: `215020` (systemd-timesyncd), `215025` (ntp), `215030` (rsh-server), `215035` (telnetd, telnetd-ssl, inetutils-telnetd), `215040` (nfs-kernel-server) |
-| Firewall | `251015` (ufw turned on), `251020` (the ufw service starts at boot) |
-| SSH | `255015` (the service starts at boot), `255025` (no empty passwords, no user environment), `255030`, `255035` (a dead connection is closed: after one unanswered check, within 10 minutes), `255040` (no X11 forwarding) |
+| Firewall | `251015`, `251020` (ufw is on, its unit starts at boot, and its rules are loaded) |
+| SSH | `255015` (the service runs and starts at boot), `255025` (no empty passwords, no user environment), `255030`, `255035` (a dead connection is closed after one unanswered check, which comes within 10 minutes), `255040` (no X11 forwarding) |
 | Audit rules | the commands: `654010`, `654015`, `654020`, `654025`, `654030`, `654035`, `654040` (apparmor_parser, chacl, chage, chcon, chfn, chsh, crontab), `654050`, `654065`, `654070`, `654075`, `654080`, `654085`, `654090`, `654095`, `654100`, `654105`, `654110`, `654115`, `654120`, `654125` (gpasswd, mount, newgrp, pam_timestamp_check, passwd, setfacl, ssh-agent, ssh-keysign, su, sudo, sudoedit, umount, unix_update, usermod); the programs watched with `-w`: `654045` (fdisk), `654055` (kmod), `654060` (modprobe); the files: `654130`, `654135`, `654140`, `654145`, `654150` (group, gshadow, opasswd, passwd, shadow), `654190`, `654195`, `654200`, `654205`, `654210`, `654215` (the journal, btmp, wtmp, utmp, faillog, lastlog), `654220`, `654225` (sudoers, sudoers.d), `654235` (sudo.log) |
-| Accounts and passwords | `411010` (root locked), `411015` (unique UIDs), `411025` (minimum age 1 day), `411030` (maximum age 60 days), `412030` (idle shell timeout 15 minutes), `412035` (`UMASK 077`), `611010`, `611015`, `611020`, `611025` (an upper-case letter, a lower-case letter, a digit, a special character), `611030` (dictionary check), `611035` (15 characters), `611040` (8 characters changed), `611055` (pam_unix: SHA-512, 100,000 rounds), `611065` (no empty passwords, in /etc/shadow or /etc/passwd), `611070` (login.defs: SHA-512) |
+| Accounts and passwords | `411010` (root locked), `411015` (unique UIDs), `411025` (minimum age 1 day), `411030` (maximum age 180 days), `412030` (idle shell timeout 15 minutes), `412035` (`UMASK 077`), `611010`, `611015`, `611020`, `611025` (an upper-case letter, a lower-case letter, a digit, a special character), `611030` (dictionary check), `611035` (15 characters), `611040` (8 characters changed), `611055` (pam_unix: SHA-512, 100,000 rounds), `611065` (no empty passwords, in /etc/shadow or /etc/passwd), `611070` (login.defs: SHA-512) |
 
 (Control IDs are `UBTU-22-` followed by the number.)
 
 ## How a control of Ubuntu 22.04 is mapped
 
-A check is mapped to a control only when it decides exactly what the STIG requires, with the STIG's own number as a parameter where it
-fixes one (60 days, 15 characters, 900 seconds). A looser check would let a host pass a control that it fails, which vmsctl does not do:
+A check is mapped to a control only when it decides what the STIG's check text asks for, or more, never less, with the STIG's own number as a parameter where it
+fixes one (180 days, 15 characters, 900 seconds). A looser check would let a host pass a control that it fails, which vmsctl does not do:
 for example the STIG asks for `ENCRYPT_METHOD SHA512`, and `accounts.password-hash-method` also accepts SHA-256 and yescrypt, so
 `UBTU-22-611070` does not use it. Where a control needs a package, a unit, a setting or a number, a small generic check takes it as a
-parameter (`packages.installed`, `packages.absent`, `services.unit-enabled`, `services.unit-masked`, `accounts.pwquality-setting`,
-`accounts.login-defs-setting`, `accounts.pam-unix-hash`), and the profile says which.
+parameter (`packages.installed`, `packages.absent`, `services.unit-active`, `services.unit-masked`, `sysctl.saved-parameter`, `ssh.setting`,
+`accounts.pwquality-file-setting`, `accounts.login-defs-setting`, `accounts.pam-unix-hash`), and the profile says which.
+
+**A line in the file, not only the right behavior.** For many controls a missing, commented or conflicting line is a finding of the STIG also where the
+default is right, so vmsctl fails them too, and a stock Ubuntu 22.04 fails some that it seems to meet:
+
+- `UBTU-22-255025` to `255040`: a line of sshd_config, or of a file that it includes, has to set the keyword. A `Match` block with another value fails them, and so does a line
+  with another value that the server does not use: the sshd_config of Ubuntu has `X11Forwarding yes`, so a `no` in sshd_config.d is not enough for `255040`, and
+  the `yes` has to go.
+- `UBTU-22-213010` and `UBTU-22-253010`: the kernel has the value, and a file of sysctl.d or /etc/sysctl.conf sets it. Every line that names the parameter has to
+  agree, also in a file that another one hides. For `213020` (ASLR) the line may be missing.
+- `UBTU-22-611010` to `611040`: the setting is in /etc/security/pwquality.conf. A file of pwquality.conf.d and an option on the PAM line, both of which
+  libpwquality reads, do not count.
+- `UBTU-22-412030`: the `TMOUT` that login shells get is set in /etc/bash.bashrc or a file of /etc/profile.d.
+
+**ufw.** The STIG asks for `Status: active` from `ufw status`, for `251015` and `251020` alike. vmsctl does not run it and does not read the rules of the kernel: both controls fail when
+ufw is off, not installed or not started at boot, and pass when its unit is active as well. When ufw is on and its unit is not active they are `MANUAL`: `systemctl stop ufw`
+took the rules away, or `ufw enable` loaded them without the unit, and `ufw status` tells which. `systemctl start ufw` settles it. That another program has removed
+the rules of a running ufw is not seen.
 
 The control IDs and their importance (CAT I is `high`, CAT II `medium`, CAT III `low`) are the STIG's; the STIG is a US government work.
 The titles are vmsctl's own short wording. The mapping was made against the control list that
-[ComplianceAsCode](https://github.com/ComplianceAsCode/content) publishes for this STIG and checked against each control's check text in V2R8.
+[ComplianceAsCode](https://github.com/ComplianceAsCode/content) publishes for this STIG and checked against each control's check text in V2R10 (30 September 2026).
 The profile names the system it is for (`os: [ubuntu-22.04]`): on any other host every control is `NOT_APPLICABLE`, with the reason, because a
 standard written for Ubuntu 22.04 says nothing true about another system.
 
@@ -57,11 +74,12 @@ that group the owner's bits (077 becomes 007). `UBTU-22-611070` (`ENCRYPT_METHOD
 shadow-utils tools, not `passwd`, which hashes with the option on pam_unix's line (yescrypt on a stock Ubuntu 22.04): that is
 `UBTU-22-611055`, so a stock host passes 611070 and fails 611055.
 
-Some mappings are stricter than the STIG, never looser. `UBTU-22-255030` (`ClientAliveCountMax 1`) and `UBTU-22-255035`
-(`ClientAliveInterval` 600 or less) both use `ssh.client-alive`, which asks for both settings, because only both together close a dead
-connection: a host that sets only one of them fails both controls. The password quality controls (`611010` to `611040`) read the value
-libpwquality uses (an argument on the PAM line counts, as the STIG's `grep` of pwquality.conf does not), and also fail when pam_pwquality is
-not in the password stack or only warns. `UBTU-22-611035` uses `accounts.password-min-length`, which subtracts positive
+`UBTU-22-411030` was 60 days up to V2R8 and is 180 days in V2R10. Its check text calls a value *below* 180 a finding, which contradicts its title, a maximum of 180 days, and
+DISA's own SCAP content, which accepts 1 to 180. vmsctl does as the SCAP content does.
+
+Some mappings are stricter than the STIG. `UBTU-22-255035` fails for `ClientAliveInterval 0`, with which the server never asks. (Only `255030` and `255035` together close a
+dead connection; each is judged by its own line, as in the STIG.) The SSH controls are `MANUAL` when the host starts another SSH server. The password quality controls (`611010` to `611040`) also fail when pam_pwquality is
+not in the password stack or only warns, and when an option on its PAM line replaces the setting of the file. `UBTU-22-611035` also uses `accounts.password-min-length`, which subtracts positive
 `dcredit` and `ucredit` credits from `minlen`, so a host that sets `minlen = 15` together with a positive credit can fail where the STIG would
 pass it; and `accounts.password-max-age` also fails a value of 0 or less. `UBTU-22-611065` also fails for an empty password field in
 /etc/passwd, with which `su` asks for no password whatever /etc/shadow has (the STIG looks at /etc/shadow only). `UBTU-22-611055` reads the pam_unix line that the passwd stack
@@ -83,6 +101,9 @@ path must be the STIG's own (`/bin/su`, not `/usr/bin/su`). A rule narrowed by a
 `never` rule for a path removes it, also when it has another name of the same file (`/usr/bin/su` for `/bin/su`), and a `never` rule that names no path makes the result `ERROR`; a rule on a directory counts for the directory
 only. More controls come as the checks they need exist (the audit rules for system
 calls are the largest group left).
+
+The profile was checked on Ubuntu 22.04.5 with systemd running, as installed and after the STIG's fixes, against the STIG's own check commands for all of its 76 controls (the
+audit rules against the rule files, as `auditctl -l` needs the audit system of the machine), and with one setting at a time taken back.
 
 ## RHEL 9
 

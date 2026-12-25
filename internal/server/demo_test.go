@@ -116,7 +116,7 @@ func TestDemoFleetShowsWhatTheDashboardIsFor(t *testing.T) {
 			continue
 		}
 		fleet[p.ID] = p.Fleet.Hosts
-		if want := map[string]int{"stig-ubuntu2204": 188, "stig-rhel9": 445}[p.ID]; want != 0 && p.StandardControls != want {
+		if want := map[string]int{"stig-ubuntu2204": 191, "stig-rhel9": 445}[p.ID]; want != 0 && p.StandardControls != want {
 			t.Errorf("stig: %d of %d", p.Controls, p.StandardControls)
 		}
 	}

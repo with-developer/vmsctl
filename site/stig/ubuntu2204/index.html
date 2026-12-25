@@ -5,14 +5,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ubuntu 22.04 STIG: the 76 controls vmsctl checks, and how to fix them — vmsctl</title>
-<meta name="description" content="The 76 controls of the DISA STIG for Canonical Ubuntu 22.04 LTS (V2R8) that vmsctl checks on a server: what each one looks at, why it matters and how to fix it. Not a complete STIG assessment.">
+<meta name="description" content="The 76 controls of the DISA STIG for Canonical Ubuntu 22.04 LTS (V2R10) that vmsctl checks on a server: what each one looks at, why it matters and how to fix it. Not a complete STIG assessment.">
 <meta name="color-scheme" content="light dark">
 <link rel="canonical" href="https://with-developer.github.io/vmsctl/stig/ubuntu2204/">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="vmsctl">
 <meta property="og:locale" content="en_US">
 <meta property="og:title" content="Ubuntu 22.04 STIG: the 76 controls vmsctl checks, and how to fix them — vmsctl">
-<meta property="og:description" content="The 76 controls of the DISA STIG for Canonical Ubuntu 22.04 LTS (V2R8) that vmsctl checks on a server: what each one looks at, why it matters and how to fix it. Not a complete STIG assessment.">
+<meta property="og:description" content="The 76 controls of the DISA STIG for Canonical Ubuntu 22.04 LTS (V2R10) that vmsctl checks on a server: what each one looks at, why it matters and how to fix it. Not a complete STIG assessment.">
 <meta property="og:url" content="https://with-developer.github.io/vmsctl/stig/ubuntu2204/">
 <link rel="stylesheet" href="../../style.css">
 </head>
@@ -29,7 +29,7 @@
 <main>
 <article class="wrap doc">
 <h1>Ubuntu 22.04 STIG: the 76 controls vmsctl checks</h1>
-<p class="lead">These are 76 of the 188 controls of the DISA Security Technical Implementation Guide for Canonical Ubuntu 22.04 LTS (V2R8) that <code>vmsctl</code> can decide by reading the host, each with what it looks at, why it matters and how to fix it. <strong>This is not a complete STIG assessment:</strong> the other controls (the audit rules for system calls, file ownership of system commands, smart cards, FIPS, the boot loader password, ...) are not checked yet. The control IDs and importance are the STIG's, a US government work; the titles and texts are vmsctl's own. A check is mapped only when it decides exactly what the STIG requires. On a host that is not Ubuntu 22.04 every control is not applicable.</p>
+<p class="lead">These are 76 of the 191 controls of the DISA Security Technical Implementation Guide for Canonical Ubuntu 22.04 LTS (V2R10) that <code>vmsctl</code> can decide by reading the host, each with what it looks at, why it matters and how to fix it. <strong>This is not a complete STIG assessment:</strong> the other controls (the audit rules for system calls, file ownership of system commands, smart cards, FIPS, the boot loader password, ...) are not checked yet. The control IDs and importance are the STIG's, a US government work; the titles and texts are vmsctl's own. A check is mapped only when it decides what the STIG requires, or more, never less. On a host that is not Ubuntu 22.04 every control is not applicable.</p>
 <pre class="cmd" tabindex="0"><code>curl -fsSL https://raw.githubusercontent.com/with-developer/vmsctl/main/install.sh | sh
 sudo vmsctl scan --profile stig-ubuntu2204</code></pre>
 <p class="muted">Every result carries its evidence (the value, the file and the line); <code>vmsctl explain UBTU-22-255040</code> prints a control in the terminal. What the profile covers: <a href="https://github.com/with-developer/vmsctl/blob/main/docs/stig.md">docs/stig.md</a>. About the tool: <a href="../../">vmsctl</a>.</p>
@@ -47,18 +47,18 @@ sudo vmsctl scan --profile stig-ubuntu2204</code></pre>
 <li><a href="#ubtu-22-215040"><b>UBTU-22-215040</b> The NFS server is not installed</a></li>
 <li><a href="#ubtu-22-251010"><b>UBTU-22-251010</b> ufw is installed</a></li>
 <li><a href="#ubtu-22-251015"><b>UBTU-22-251015</b> ufw is turned on</a></li>
-<li><a href="#ubtu-22-251020"><b>UBTU-22-251020</b> The ufw service starts at boot</a></li>
+<li><a href="#ubtu-22-251020"><b>UBTU-22-251020</b> ufw filters the traffic, now and after the next boot</a></li>
 <li><a href="#ubtu-22-253010"><b>UBTU-22-253010</b> TCP SYN cookies are on</a></li>
 <li><a href="#ubtu-22-255010"><b>UBTU-22-255010</b> The SSH server is installed</a></li>
-<li><a href="#ubtu-22-255015"><b>UBTU-22-255015</b> The SSH service starts at boot</a></li>
-<li><a href="#ubtu-22-255025"><b>UBTU-22-255025</b> SSH allows no empty passwords and no user environment</a></li>
+<li><a href="#ubtu-22-255015"><b>UBTU-22-255015</b> The SSH service is running and starts at boot</a></li>
+<li><a href="#ubtu-22-255025"><b>UBTU-22-255025</b> sshd_config turns off empty passwords and user environments</a></li>
 <li><a href="#ubtu-22-255030"><b>UBTU-22-255030</b> SSH closes a connection after one unanswered check of its client</a></li>
-<li><a href="#ubtu-22-255035"><b>UBTU-22-255035</b> SSH closes a connection whose client went silent within 10 minutes</a></li>
+<li><a href="#ubtu-22-255035"><b>UBTU-22-255035</b> SSH checks a silent client within 10 minutes</a></li>
 <li><a href="#ubtu-22-255040"><b>UBTU-22-255040</b> SSH does not forward X11</a></li>
 <li><a href="#ubtu-22-411010"><b>UBTU-22-411010</b> The root account is locked</a></li>
 <li><a href="#ubtu-22-411015"><b>UBTU-22-411015</b> Every account has its own UID</a></li>
 <li><a href="#ubtu-22-411025"><b>UBTU-22-411025</b> A password cannot be changed again within a day</a></li>
-<li><a href="#ubtu-22-411030"><b>UBTU-22-411030</b> A password expires after 60 days</a></li>
+<li><a href="#ubtu-22-411030"><b>UBTU-22-411030</b> A password expires after 180 days at the latest</a></li>
 <li><a href="#ubtu-22-412030"><b>UBTU-22-412030</b> An idle shell session ends after 15 minutes</a></li>
 <li><a href="#ubtu-22-412035"><b>UBTU-22-412035</b> login.defs sets the default umask to 077</a></li>
 <li><a href="#ubtu-22-431010"><b>UBTU-22-431010</b> AppArmor is installed</a></li>
@@ -133,6 +133,13 @@ sudo vmsctl scan --profile stig-ubuntu2204</code></pre>
 <p><b>Why it matters.</b> The kernel log can show addresses, device details and the traces of failed exploits.</p>
 <p><b>How to fix it.</b> Set <code>kernel.dmesg_restrict = 1</code> in a file of /etc/sysctl.d and apply it with <code>sysctl --system</code>.</p>
 </div>
+<div class="check">
+<h3><code>sysctl.saved-parameter</code> A kernel parameter that the control names is saved in a configuration file</h3>
+<p>Checks that the files of sysctl.d(5) or /etc/sysctl.conf set the kernel parameter named by the parameter <code>name</code> (such as net.ipv4.tcp_syncookies) to the value of the parameter <code>value</code>, and that no line of them sets another value, also in a file that another one of the same name hides. The files are read on a running host too, whose kernel is a check of its own (sysctl.parameter). With <code>may_be_missing: &#34;yes&#34;</code> a parameter that no line sets passes. A line with a wildcard is not one that sets it. The profile that uses this check says which parameter and value. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> A value that only the running kernel has is gone after the next boot, and of two lines that disagree it takes a close look at the order of the files to tell which one counts.</p>
+<p><b>How to fix it.</b> Set the parameter to the value in one file of /etc/sysctl.d (for example <code>net.ipv4.tcp_syncookies = 1</code>), remove the lines that set another value from the other files of sysctl.d and from /etc/sysctl.conf, and apply the files with <code>sysctl --system</code>.</p>
+<p class="muted">Values used for this control: <code>name</code> = <code>kernel.dmesg_restrict</code>, <code>value</code> = <code>1</code></p>
+</div>
 </section>
 <section class="control" id="ubtu-22-213020">
 <h2><span class="cid">UBTU-22-213020</span> Address space layout randomization is on</h2>
@@ -142,6 +149,13 @@ sudo vmsctl scan --profile stig-ubuntu2204</code></pre>
 <p>Checks the kernel parameter kernel.randomize_va_space (it must be 2: randomize the stack, libraries and the heap). On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot, and a parameter they do not set cannot be judged.</p>
 <p><b>Why it matters.</b> Randomized addresses make memory-corruption bugs much harder to turn into working exploits.</p>
 <p><b>How to fix it.</b> Set <code>kernel.randomize_va_space = 2</code> in a file of /etc/sysctl.d and apply it with <code>sysctl --system</code>.</p>
+</div>
+<div class="check">
+<h3><code>sysctl.saved-parameter</code> A kernel parameter that the control names is saved in a configuration file</h3>
+<p>Checks that the files of sysctl.d(5) or /etc/sysctl.conf set the kernel parameter named by the parameter <code>name</code> (such as net.ipv4.tcp_syncookies) to the value of the parameter <code>value</code>, and that no line of them sets another value, also in a file that another one of the same name hides. The files are read on a running host too, whose kernel is a check of its own (sysctl.parameter). With <code>may_be_missing: &#34;yes&#34;</code> a parameter that no line sets passes. A line with a wildcard is not one that sets it. The profile that uses this check says which parameter and value. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> A value that only the running kernel has is gone after the next boot, and of two lines that disagree it takes a close look at the order of the files to tell which one counts.</p>
+<p><b>How to fix it.</b> Set the parameter to the value in one file of /etc/sysctl.d (for example <code>net.ipv4.tcp_syncookies = 1</code>), remove the lines that set another value from the other files of sysctl.d and from /etc/sysctl.conf, and apply the files with <code>sysctl --system</code>.</p>
+<p class="muted">Values used for this control: <code>may_be_missing</code> = <code>yes</code>, <code>name</code> = <code>kernel.randomize_va_space</code>, <code>value</code> = <code>2</code></p>
 </div>
 </section>
 <section class="control" id="ubtu-22-215010">
@@ -241,16 +255,29 @@ sudo vmsctl scan --profile stig-ubuntu2204</code></pre>
 <p><b>Why it matters.</b> Without a firewall, every service that listens on an address is open to everyone who can reach it.</p>
 <p><b>How to fix it.</b> Allow what the host serves and turn ufw on: <code>ufw allow 22/tcp</code>, then <code>ufw enable</code>. Allow your own SSH connection first. If its unit is off, <code>systemctl unmask ufw</code> and <code>systemctl enable ufw</code>. If /etc/default/ufw or /etc/ufw/ufw.conf is missing or empty, delete the empty file, bring it back from the package (<code>apt-get install --reinstall -o Dpkg::Options::=--force-confmiss ufw</code>), then run <code>ufw enable</code>.</p>
 </div>
+<div class="check">
+<h3><code>firewall.review-ufw-inactive</code> Check whether the rules of ufw are loaded while its unit is not active</h3>
+<p>Applies on a running host where ufw is turned on (ENABLED=yes) and its unit, ufw.service, is not active. <code>systemctl stop ufw</code> takes the rules away until the next boot, but the unit is not active either after <code>ufw enable</code> alone, which loads the rules without it. vmsctl does not read the rules of the kernel, so a person has to look. It does not apply when the unit is active, when ufw is off or not installed (firewall.ufw-active fails then), nor to a mounted root or an image.</p>
+<p><b>Why it matters.</b> A firewall that is set up to start at boot and was stopped since lets everything in until somebody notices.</p>
+<p><b>How to fix it.</b> Start the unit (<code>systemctl start ufw</code>). It loads the rules if they are not there, and the host is then as it will be after the next boot.</p>
+<p><b>A person decides.</b> Run <code>ufw status</code> as root. &#34;Status: active&#34; means that the rules are loaded; &#34;inactive&#34;, or an error, that nothing is filtered.</p>
+</div>
 </section>
 <section class="control" id="ubtu-22-251020">
-<h2><span class="cid">UBTU-22-251020</span> The ufw service starts at boot</h2>
+<h2><span class="cid">UBTU-22-251020</span> ufw filters the traffic, now and after the next boot</h2>
 <p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
 <div class="check">
-<h3><code>services.unit-enabled</code> A systemd unit that the control requires is enabled</h3>
-<p>Checks that the systemd unit named by the parameter <code>unit</code> (such as ssh.service) is enabled, so it starts at boot, and not masked. The profile that uses this check says which unit. Only a profile sets the parameter.</p>
-<p><b>Why it matters.</b> A control that needs a service to run cannot be met if the service does not start by itself.</p>
-<p><b>How to fix it.</b> Enable the unit (<code>systemctl enable --now &lt;unit&gt;</code>) and unmask it if it is masked (<code>systemctl unmask &lt;unit&gt;</code>).</p>
-<p class="muted">Values used for this control: <code>unit</code> = <code>ufw.service</code></p>
+<h3><code>firewall.ufw-active</code> ufw is turned on</h3>
+<p>Checks that ufw filters at boot: /etc/ufw/ufw.conf sets ENABLED=yes, neither it nor /etc/default/ufw is missing or empty (ufw does not start then), and something starts ufw: its systemd unit, enabled and not masked, or its init script when the init is not systemd. An image is judged by its files in the same way. What the rules of ufw and its default policy let through is not looked at; on a host, firewall.enabled looks at the policy. Without ufw there is nothing to turn on, and the check fails: it is for profiles that require ufw itself, such as the Ubuntu STIG; firewall.enabled accepts any host firewall.</p>
+<p><b>Why it matters.</b> Without a firewall, every service that listens on an address is open to everyone who can reach it.</p>
+<p><b>How to fix it.</b> Allow what the host serves and turn ufw on: <code>ufw allow 22/tcp</code>, then <code>ufw enable</code>. Allow your own SSH connection first. If its unit is off, <code>systemctl unmask ufw</code> and <code>systemctl enable ufw</code>. If /etc/default/ufw or /etc/ufw/ufw.conf is missing or empty, delete the empty file, bring it back from the package (<code>apt-get install --reinstall -o Dpkg::Options::=--force-confmiss ufw</code>), then run <code>ufw enable</code>.</p>
+</div>
+<div class="check">
+<h3><code>firewall.review-ufw-inactive</code> Check whether the rules of ufw are loaded while its unit is not active</h3>
+<p>Applies on a running host where ufw is turned on (ENABLED=yes) and its unit, ufw.service, is not active. <code>systemctl stop ufw</code> takes the rules away until the next boot, but the unit is not active either after <code>ufw enable</code> alone, which loads the rules without it. vmsctl does not read the rules of the kernel, so a person has to look. It does not apply when the unit is active, when ufw is off or not installed (firewall.ufw-active fails then), nor to a mounted root or an image.</p>
+<p><b>Why it matters.</b> A firewall that is set up to start at boot and was stopped since lets everything in until somebody notices.</p>
+<p><b>How to fix it.</b> Start the unit (<code>systemctl start ufw</code>). It loads the rules if they are not there, and the host is then as it will be after the next boot.</p>
+<p><b>A person decides.</b> Run <code>ufw status</code> as root. &#34;Status: active&#34; means that the rules are loaded; &#34;inactive&#34;, or an error, that nothing is filtered.</p>
 </div>
 </section>
 <section class="control" id="ubtu-22-253010">
@@ -261,6 +288,13 @@ sudo vmsctl scan --profile stig-ubuntu2204</code></pre>
 <p>Checks the kernel parameter net.ipv4.tcp_syncookies (1: answer a flood of connection attempts with cookies once the queue is full). On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot, and a parameter they do not set cannot be judged.</p>
 <p><b>Why it matters.</b> SYN cookies keep a flood of half-open connections from using up the memory of the connection queue.</p>
 <p><b>How to fix it.</b> Set <code>net.ipv4.tcp_syncookies = 1</code> in a file of /etc/sysctl.d and apply it with <code>sysctl --system</code>.</p>
+</div>
+<div class="check">
+<h3><code>sysctl.saved-parameter</code> A kernel parameter that the control names is saved in a configuration file</h3>
+<p>Checks that the files of sysctl.d(5) or /etc/sysctl.conf set the kernel parameter named by the parameter <code>name</code> (such as net.ipv4.tcp_syncookies) to the value of the parameter <code>value</code>, and that no line of them sets another value, also in a file that another one of the same name hides. The files are read on a running host too, whose kernel is a check of its own (sysctl.parameter). With <code>may_be_missing: &#34;yes&#34;</code> a parameter that no line sets passes. A line with a wildcard is not one that sets it. The profile that uses this check says which parameter and value. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> A value that only the running kernel has is gone after the next boot, and of two lines that disagree it takes a close look at the order of the files to tell which one counts.</p>
+<p><b>How to fix it.</b> Set the parameter to the value in one file of /etc/sysctl.d (for example <code>net.ipv4.tcp_syncookies = 1</code>), remove the lines that set another value from the other files of sysctl.d and from /etc/sysctl.conf, and apply the files with <code>sysctl --system</code>.</p>
+<p class="muted">Values used for this control: <code>name</code> = <code>net.ipv4.tcp_syncookies</code>, <code>value</code> = <code>1</code></p>
 </div>
 </section>
 <section class="control" id="ubtu-22-255010">
@@ -275,30 +309,39 @@ sudo vmsctl scan --profile stig-ubuntu2204</code></pre>
 </div>
 </section>
 <section class="control" id="ubtu-22-255015">
-<h2><span class="cid">UBTU-22-255015</span> The SSH service starts at boot</h2>
+<h2><span class="cid">UBTU-22-255015</span> The SSH service is running and starts at boot</h2>
 <p class="meta">Importance <b class="sev-high">high (CAT I)</b></p>
 <div class="check">
-<h3><code>services.unit-enabled</code> A systemd unit that the control requires is enabled</h3>
-<p>Checks that the systemd unit named by the parameter <code>unit</code> (such as ssh.service) is enabled, so it starts at boot, and not masked. The profile that uses this check says which unit. Only a profile sets the parameter.</p>
-<p><b>Why it matters.</b> A control that needs a service to run cannot be met if the service does not start by itself.</p>
-<p><b>How to fix it.</b> Enable the unit (<code>systemctl enable --now &lt;unit&gt;</code>) and unmask it if it is masked (<code>systemctl unmask &lt;unit&gt;</code>).</p>
+<h3><code>services.unit-active</code> A systemd unit that the control requires is running</h3>
+<p>Checks that the systemd unit named by the parameter <code>unit</code> (such as firewalld.service) is active on a running host, and that it is enabled, so it starts at the next boot too, and not masked. In a mounted root nothing runs, so there only what starts at boot is checked. The profile that uses this check says which unit. Only a profile sets the parameter.</p>
+<p><b>Why it matters.</b> A service that is set up to start but has stopped, or failed, protects nothing; one that somebody started by hand is gone after the next boot.</p>
+<p><b>How to fix it.</b> Enable and start the unit (<code>systemctl enable --now &lt;unit&gt;</code>), and unmask it first if it is masked (<code>systemctl unmask &lt;unit&gt;</code>). When it does not stay up, <code>systemctl status &lt;unit&gt;</code> says why.</p>
 <p class="muted">Values used for this control: <code>unit</code> = <code>ssh.service</code></p>
 </div>
 </section>
 <section class="control" id="ubtu-22-255025">
-<h2><span class="cid">UBTU-22-255025</span> SSH allows no empty passwords and no user environment</h2>
+<h2><span class="cid">UBTU-22-255025</span> sshd_config turns off empty passwords and user environments</h2>
 <p class="meta">Importance <b class="sev-high">high (CAT I)</b></p>
 <div class="check">
-<h3><code>ssh.permit-empty-passwords</code> SSH does not accept empty passwords</h3>
-<p>Checks the global PermitEmptyPasswords setting of the OpenSSH server. On a live host the effective value comes from <code>sshd -T</code>, so the default of the installed version counts.</p>
-<p><b>Why it matters.</b> An account without a password would let anyone log in over the network.</p>
-<p><b>How to fix it.</b> Set <code>PermitEmptyPasswords no</code> in /etc/ssh/sshd_config (or a file it includes) and reload sshd.</p>
+<h3><code>ssh.setting</code> An sshd setting that the control names is set to the required value</h3>
+<p>Checks that a configuration file of the OpenSSH server under /etc/ssh sets the keyword named by the parameter <code>setting</code> (in lower case, such as permitemptypasswords), and that the value the server uses matches the regular expression <code>pattern</code> as a whole, in upper or lower case. A default does not count, whatever it is, nor does an option on the command line of the server (<code>-o</code>, as in /etc/sysconfig/sshd), which replaces the line of the file: the standards that use this check ask for the line in the file. <code>Match</code> blocks are a check of their own (ssh.match-setting). A control that names two keywords has the second in <code>setting_2</code> and <code>pattern_2</code>. The profile that uses this check says which setting and value. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> A line in the configuration keeps the setting when an update or another release of OpenSSH changes the default, and shows that somebody decided it.</p>
+<p><b>How to fix it.</b> Set the keyword to the required value in /etc/ssh/sshd_config, or in a file of /etc/ssh/sshd_config.d that is read before any other that sets it (the first value counts), remove a <code>-o</code> option for it from the command line of the server, and reload the service (<code>systemctl reload sshd</code>).</p>
+<p class="muted">Values used for this control: <code>pattern</code> = <code>no</code>, <code>pattern_2</code> = <code>no</code>, <code>setting</code> = <code>permitemptypasswords</code>, <code>setting_2</code> = <code>permituserenvironment</code></p>
 </div>
 <div class="check">
-<h3><code>ssh.permit-user-environment</code> SSH does not let users set the environment</h3>
-<p>Checks the global PermitUserEnvironment setting of the OpenSSH server. On a live host the effective value comes from <code>sshd -T</code>, so the default of the installed version counts.</p>
-<p><b>Why it matters.</b> Environment settings from a user&#39;s own files can change how the login shell and PAM modules behave, which defeats restrictions set for the account.</p>
-<p><b>How to fix it.</b> Set <code>PermitUserEnvironment no</code> in /etc/ssh/sshd_config (or a file it includes) and reload sshd.</p>
+<h3><code>ssh.match-setting</code> No SSH Match block changes the setting that the control names</h3>
+<p>Lists the <code>Match</code> blocks of the OpenSSH server configuration that set the keyword named by the parameter <code>setting</code> to a value that the regular expression <code>pattern</code> does not match as a whole, and those that do so with <code>setting_2</code> and <code>pattern_2</code>, for a control that names two keywords. The profile that uses this check says which setting and value. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> A Match block overrides the global setting for the connections it matches, so a good global value can be undone for a whole network or user group.</p>
+<p><b>How to fix it.</b> Remove the keyword from the Match block, or set it to the required value there as well.</p>
+<p class="muted">Values used for this control: <code>pattern</code> = <code>no</code>, <code>pattern_2</code> = <code>no</code>, <code>setting</code> = <code>permitemptypasswords</code>, <code>setting_2</code> = <code>permituserenvironment</code></p>
+</div>
+<div class="check">
+<h3><code>ssh.conflicting-setting</code> No other line sets the sshd setting that the control names to another value</h3>
+<p>Lists the lines of the OpenSSH server configuration, outside <code>Match</code> blocks, that set the keyword named by the parameter <code>setting</code> to another value than the first line that sets it, such as <code>X11Forwarding yes</code> in sshd_config after a <code>no</code> in a file of sshd_config.d. The server uses the first line, so these change nothing; the standards that use this check ask that there are none. A control that names two keywords has the second in <code>setting_2</code>. The value itself is a check of its own (ssh.setting). The profile that uses this check says which setting. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> Of two lines that disagree only the order of the files tells which one counts, and removing or renaming a file can bring the other one into force.</p>
+<p><b>How to fix it.</b> Keep one line that sets the keyword to the required value, remove the others or put a # before them, and reload the service (<code>systemctl reload ssh</code>, or <code>sshd</code> on RHEL and its relatives).</p>
+<p class="muted">Values used for this control: <code>setting</code> = <code>permitemptypasswords</code>, <code>setting_2</code> = <code>permituserenvironment</code></p>
 </div>
 <div class="check">
 <h3><code>ssh.review-other-server</code> Review the SSH server that is not OpenSSH</h3>
@@ -312,11 +355,25 @@ sudo vmsctl scan --profile stig-ubuntu2204</code></pre>
 <h2><span class="cid">UBTU-22-255030</span> SSH closes a connection after one unanswered check of its client</h2>
 <p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
 <div class="check">
-<h3><code>ssh.client-alive</code> SSH closes a connection whose client has gone away</h3>
-<p>Checks two settings of the OpenSSH server together: ClientAliveInterval, how many seconds of silence from the client pass before the server asks whether it is still there, must be from 1 to <code>max_seconds</code>; and ClientAliveCountMax, how many of those questions may go unanswered before the server closes the connection, must be from 1 to <code>max_count</code>. Only both together make the server close a dead connection: the OpenSSH defaults (an interval of 0, which never asks, and a count of 3) do not, and a count of 0 never closes it (OpenSSH 8.2 and later; older versions closed at the first unanswered question, and a count of 0 fails here too: 1 means the same on every version). The defaults are the same in every OpenSSH version, so a setting the files do not make is taken as its default. On a live host the effective values come from <code>sshd -T</code>; in the files a value with a unit (<code>5m</code>) cannot be read and the check reports ERROR. A Match block that changes either setting for some users is not looked at.</p>
-<p><b>Why it matters.</b> A connection whose client went away (a dropped network, a crashed or suspended machine) otherwise stays open on the server with its session, resources and locks. This does not end a session at a terminal that is still running and left unattended: its client keeps answering. That is the shell&#39;s idle timeout (TMOUT, accounts.session-timeout-set).</p>
-<p><b>How to fix it.</b> Set <code>ClientAliveInterval 300</code> and <code>ClientAliveCountMax 3</code> (or other values within the limits; their product is how long a dead connection lasts, here 15 minutes) in /etc/ssh/sshd_config (or a file it includes), and reload sshd.</p>
-<p class="muted">Values used for this control: <code>max_count</code> = <code>1</code>, <code>max_seconds</code> = <code>600</code></p>
+<h3><code>ssh.setting</code> An sshd setting that the control names is set to the required value</h3>
+<p>Checks that a configuration file of the OpenSSH server under /etc/ssh sets the keyword named by the parameter <code>setting</code> (in lower case, such as permitemptypasswords), and that the value the server uses matches the regular expression <code>pattern</code> as a whole, in upper or lower case. A default does not count, whatever it is, nor does an option on the command line of the server (<code>-o</code>, as in /etc/sysconfig/sshd), which replaces the line of the file: the standards that use this check ask for the line in the file. <code>Match</code> blocks are a check of their own (ssh.match-setting). A control that names two keywords has the second in <code>setting_2</code> and <code>pattern_2</code>. The profile that uses this check says which setting and value. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> A line in the configuration keeps the setting when an update or another release of OpenSSH changes the default, and shows that somebody decided it.</p>
+<p><b>How to fix it.</b> Set the keyword to the required value in /etc/ssh/sshd_config, or in a file of /etc/ssh/sshd_config.d that is read before any other that sets it (the first value counts), remove a <code>-o</code> option for it from the command line of the server, and reload the service (<code>systemctl reload sshd</code>).</p>
+<p class="muted">Values used for this control: <code>pattern</code> = <code>1</code>, <code>setting</code> = <code>clientalivecountmax</code></p>
+</div>
+<div class="check">
+<h3><code>ssh.match-setting</code> No SSH Match block changes the setting that the control names</h3>
+<p>Lists the <code>Match</code> blocks of the OpenSSH server configuration that set the keyword named by the parameter <code>setting</code> to a value that the regular expression <code>pattern</code> does not match as a whole, and those that do so with <code>setting_2</code> and <code>pattern_2</code>, for a control that names two keywords. The profile that uses this check says which setting and value. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> A Match block overrides the global setting for the connections it matches, so a good global value can be undone for a whole network or user group.</p>
+<p><b>How to fix it.</b> Remove the keyword from the Match block, or set it to the required value there as well.</p>
+<p class="muted">Values used for this control: <code>pattern</code> = <code>1</code>, <code>setting</code> = <code>clientalivecountmax</code></p>
+</div>
+<div class="check">
+<h3><code>ssh.conflicting-setting</code> No other line sets the sshd setting that the control names to another value</h3>
+<p>Lists the lines of the OpenSSH server configuration, outside <code>Match</code> blocks, that set the keyword named by the parameter <code>setting</code> to another value than the first line that sets it, such as <code>X11Forwarding yes</code> in sshd_config after a <code>no</code> in a file of sshd_config.d. The server uses the first line, so these change nothing; the standards that use this check ask that there are none. A control that names two keywords has the second in <code>setting_2</code>. The value itself is a check of its own (ssh.setting). The profile that uses this check says which setting. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> Of two lines that disagree only the order of the files tells which one counts, and removing or renaming a file can bring the other one into force.</p>
+<p><b>How to fix it.</b> Keep one line that sets the keyword to the required value, remove the others or put a # before them, and reload the service (<code>systemctl reload ssh</code>, or <code>sshd</code> on RHEL and its relatives).</p>
+<p class="muted">Values used for this control: <code>setting</code> = <code>clientalivecountmax</code></p>
 </div>
 <div class="check">
 <h3><code>ssh.review-other-server</code> Review the SSH server that is not OpenSSH</h3>
@@ -327,14 +384,28 @@ sudo vmsctl scan --profile stig-ubuntu2204</code></pre>
 </div>
 </section>
 <section class="control" id="ubtu-22-255035">
-<h2><span class="cid">UBTU-22-255035</span> SSH closes a connection whose client went silent within 10 minutes</h2>
+<h2><span class="cid">UBTU-22-255035</span> SSH checks a silent client within 10 minutes</h2>
 <p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
 <div class="check">
-<h3><code>ssh.client-alive</code> SSH closes a connection whose client has gone away</h3>
-<p>Checks two settings of the OpenSSH server together: ClientAliveInterval, how many seconds of silence from the client pass before the server asks whether it is still there, must be from 1 to <code>max_seconds</code>; and ClientAliveCountMax, how many of those questions may go unanswered before the server closes the connection, must be from 1 to <code>max_count</code>. Only both together make the server close a dead connection: the OpenSSH defaults (an interval of 0, which never asks, and a count of 3) do not, and a count of 0 never closes it (OpenSSH 8.2 and later; older versions closed at the first unanswered question, and a count of 0 fails here too: 1 means the same on every version). The defaults are the same in every OpenSSH version, so a setting the files do not make is taken as its default. On a live host the effective values come from <code>sshd -T</code>; in the files a value with a unit (<code>5m</code>) cannot be read and the check reports ERROR. A Match block that changes either setting for some users is not looked at.</p>
-<p><b>Why it matters.</b> A connection whose client went away (a dropped network, a crashed or suspended machine) otherwise stays open on the server with its session, resources and locks. This does not end a session at a terminal that is still running and left unattended: its client keeps answering. That is the shell&#39;s idle timeout (TMOUT, accounts.session-timeout-set).</p>
-<p><b>How to fix it.</b> Set <code>ClientAliveInterval 300</code> and <code>ClientAliveCountMax 3</code> (or other values within the limits; their product is how long a dead connection lasts, here 15 minutes) in /etc/ssh/sshd_config (or a file it includes), and reload sshd.</p>
-<p class="muted">Values used for this control: <code>max_count</code> = <code>1</code>, <code>max_seconds</code> = <code>600</code></p>
+<h3><code>ssh.setting</code> An sshd setting that the control names is set to the required value</h3>
+<p>Checks that a configuration file of the OpenSSH server under /etc/ssh sets the keyword named by the parameter <code>setting</code> (in lower case, such as permitemptypasswords), and that the value the server uses matches the regular expression <code>pattern</code> as a whole, in upper or lower case. A default does not count, whatever it is, nor does an option on the command line of the server (<code>-o</code>, as in /etc/sysconfig/sshd), which replaces the line of the file: the standards that use this check ask for the line in the file. <code>Match</code> blocks are a check of their own (ssh.match-setting). A control that names two keywords has the second in <code>setting_2</code> and <code>pattern_2</code>. The profile that uses this check says which setting and value. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> A line in the configuration keeps the setting when an update or another release of OpenSSH changes the default, and shows that somebody decided it.</p>
+<p><b>How to fix it.</b> Set the keyword to the required value in /etc/ssh/sshd_config, or in a file of /etc/ssh/sshd_config.d that is read before any other that sets it (the first value counts), remove a <code>-o</code> option for it from the command line of the server, and reload the service (<code>systemctl reload sshd</code>).</p>
+<p class="muted">Values used for this control: <code>pattern</code> = <code>([1-9][0-9]?|[1-5][0-9][0-9]|600)s?|([1-9]|10)m</code>, <code>setting</code> = <code>clientaliveinterval</code></p>
+</div>
+<div class="check">
+<h3><code>ssh.match-setting</code> No SSH Match block changes the setting that the control names</h3>
+<p>Lists the <code>Match</code> blocks of the OpenSSH server configuration that set the keyword named by the parameter <code>setting</code> to a value that the regular expression <code>pattern</code> does not match as a whole, and those that do so with <code>setting_2</code> and <code>pattern_2</code>, for a control that names two keywords. The profile that uses this check says which setting and value. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> A Match block overrides the global setting for the connections it matches, so a good global value can be undone for a whole network or user group.</p>
+<p><b>How to fix it.</b> Remove the keyword from the Match block, or set it to the required value there as well.</p>
+<p class="muted">Values used for this control: <code>pattern</code> = <code>([1-9][0-9]?|[1-5][0-9][0-9]|600)s?|([1-9]|10)m</code>, <code>setting</code> = <code>clientaliveinterval</code></p>
+</div>
+<div class="check">
+<h3><code>ssh.conflicting-setting</code> No other line sets the sshd setting that the control names to another value</h3>
+<p>Lists the lines of the OpenSSH server configuration, outside <code>Match</code> blocks, that set the keyword named by the parameter <code>setting</code> to another value than the first line that sets it, such as <code>X11Forwarding yes</code> in sshd_config after a <code>no</code> in a file of sshd_config.d. The server uses the first line, so these change nothing; the standards that use this check ask that there are none. A control that names two keywords has the second in <code>setting_2</code>. The value itself is a check of its own (ssh.setting). The profile that uses this check says which setting. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> Of two lines that disagree only the order of the files tells which one counts, and removing or renaming a file can bring the other one into force.</p>
+<p><b>How to fix it.</b> Keep one line that sets the keyword to the required value, remove the others or put a # before them, and reload the service (<code>systemctl reload ssh</code>, or <code>sshd</code> on RHEL and its relatives).</p>
+<p class="muted">Values used for this control: <code>setting</code> = <code>clientaliveinterval</code></p>
 </div>
 <div class="check">
 <h3><code>ssh.review-other-server</code> Review the SSH server that is not OpenSSH</h3>
@@ -348,10 +419,25 @@ sudo vmsctl scan --profile stig-ubuntu2204</code></pre>
 <h2><span class="cid">UBTU-22-255040</span> SSH does not forward X11</h2>
 <p class="meta">Importance <b class="sev-high">high (CAT I)</b></p>
 <div class="check">
-<h3><code>ssh.x11-forwarding</code> SSH does not forward X11</h3>
-<p>Checks the global X11Forwarding setting of the OpenSSH server. On a live host the effective value comes from <code>sshd -T</code>, so the default of the installed version counts.</p>
-<p><b>Why it matters.</b> X11 forwarding exposes the client&#39;s display to the server, and anything that controls the server can then watch or drive it.</p>
-<p><b>How to fix it.</b> Set <code>X11Forwarding no</code> in /etc/ssh/sshd_config (or a file it includes) and reload sshd.</p>
+<h3><code>ssh.setting</code> An sshd setting that the control names is set to the required value</h3>
+<p>Checks that a configuration file of the OpenSSH server under /etc/ssh sets the keyword named by the parameter <code>setting</code> (in lower case, such as permitemptypasswords), and that the value the server uses matches the regular expression <code>pattern</code> as a whole, in upper or lower case. A default does not count, whatever it is, nor does an option on the command line of the server (<code>-o</code>, as in /etc/sysconfig/sshd), which replaces the line of the file: the standards that use this check ask for the line in the file. <code>Match</code> blocks are a check of their own (ssh.match-setting). A control that names two keywords has the second in <code>setting_2</code> and <code>pattern_2</code>. The profile that uses this check says which setting and value. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> A line in the configuration keeps the setting when an update or another release of OpenSSH changes the default, and shows that somebody decided it.</p>
+<p><b>How to fix it.</b> Set the keyword to the required value in /etc/ssh/sshd_config, or in a file of /etc/ssh/sshd_config.d that is read before any other that sets it (the first value counts), remove a <code>-o</code> option for it from the command line of the server, and reload the service (<code>systemctl reload sshd</code>).</p>
+<p class="muted">Values used for this control: <code>pattern</code> = <code>no</code>, <code>setting</code> = <code>x11forwarding</code></p>
+</div>
+<div class="check">
+<h3><code>ssh.match-setting</code> No SSH Match block changes the setting that the control names</h3>
+<p>Lists the <code>Match</code> blocks of the OpenSSH server configuration that set the keyword named by the parameter <code>setting</code> to a value that the regular expression <code>pattern</code> does not match as a whole, and those that do so with <code>setting_2</code> and <code>pattern_2</code>, for a control that names two keywords. The profile that uses this check says which setting and value. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> A Match block overrides the global setting for the connections it matches, so a good global value can be undone for a whole network or user group.</p>
+<p><b>How to fix it.</b> Remove the keyword from the Match block, or set it to the required value there as well.</p>
+<p class="muted">Values used for this control: <code>pattern</code> = <code>no</code>, <code>setting</code> = <code>x11forwarding</code></p>
+</div>
+<div class="check">
+<h3><code>ssh.conflicting-setting</code> No other line sets the sshd setting that the control names to another value</h3>
+<p>Lists the lines of the OpenSSH server configuration, outside <code>Match</code> blocks, that set the keyword named by the parameter <code>setting</code> to another value than the first line that sets it, such as <code>X11Forwarding yes</code> in sshd_config after a <code>no</code> in a file of sshd_config.d. The server uses the first line, so these change nothing; the standards that use this check ask that there are none. A control that names two keywords has the second in <code>setting_2</code>. The value itself is a check of its own (ssh.setting). The profile that uses this check says which setting. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> Of two lines that disagree only the order of the files tells which one counts, and removing or renaming a file can bring the other one into force.</p>
+<p><b>How to fix it.</b> Keep one line that sets the keyword to the required value, remove the others or put a # before them, and reload the service (<code>systemctl reload ssh</code>, or <code>sshd</code> on RHEL and its relatives).</p>
+<p class="muted">Values used for this control: <code>setting</code> = <code>x11forwarding</code></p>
 </div>
 <div class="check">
 <h3><code>ssh.review-other-server</code> Review the SSH server that is not OpenSSH</h3>
@@ -393,14 +479,14 @@ sudo vmsctl scan --profile stig-ubuntu2204</code></pre>
 </div>
 </section>
 <section class="control" id="ubtu-22-411030">
-<h2><span class="cid">UBTU-22-411030</span> A password expires after 60 days</h2>
+<h2><span class="cid">UBTU-22-411030</span> A password expires after 180 days at the latest</h2>
 <p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
 <div class="check">
 <h3><code>accounts.password-max-age</code> Passwords expire</h3>
 <p>Checks PASS_MAX_DAYS in /etc/login.defs, the maximum password age given to new accounts. Without it, shadow-utils uses -1, which means passwords never expire.</p>
 <p><b>Why it matters.</b> A password that never changes stays useful to whoever obtained it.</p>
 <p><b>How to fix it.</b> Set <code>PASS_MAX_DAYS</code> in /etc/login.defs to the required number of days (90 or less by default; a stricter profile or configuration asks for fewer, such as 60); apply it to existing accounts with chage.</p>
-<p class="muted">Values used for this control: <code>max_days</code> = <code>60</code></p>
+<p class="muted">Values used for this control: <code>max_days</code> = <code>180</code></p>
 </div>
 </section>
 <section class="control" id="ubtu-22-412030">
@@ -418,6 +504,13 @@ sudo vmsctl scan --profile stig-ubuntu2204</code></pre>
 <p><b>Why it matters.</b> A long or disabled timeout leaves idle sessions open.</p>
 <p><b>How to fix it.</b> Set <code>TMOUT</code> to the required number of seconds (600 or less by default; a stricter profile or configuration asks for fewer) and remove larger assignments and unset commands.</p>
 <p class="muted">Values used for this control: <code>max_seconds</code> = <code>900</code></p>
+</div>
+<div class="check">
+<h3><code>accounts.session-timeout-file</code> The idle timeout is set in a file that the control names</h3>
+<p>Checks that the line which gives every user&#39;s login shell its TMOUT is in a file whose path matches the regular expression <code>file</code> as a whole (such as /etc/bash.bashrc or a file of /etc/profile.d), not in another startup file. Which line that is, accounts.session-timeout-set describes; whether the value is short enough is a check of its own (accounts.session-timeout-value). The profile that uses this check says which files. Only a profile sets the parameter.</p>
+<p><b>Why it matters.</b> A standard that names the files wants the timeout where an audit looks for it.</p>
+<p><b>How to fix it.</b> Set TMOUT in a file that the standard names, for example <code>TMOUT=900</code> and <code>readonly TMOUT</code> and <code>export TMOUT</code> in a file of /etc/profile.d that every user can read (mode 0644), and remove it from the other startup files.</p>
+<p class="muted">Values used for this control: <code>file</code> = <code>/etc/bash[.]bashrc|/etc/profile[.]d/[^/]+</code></p>
 </div>
 </section>
 <section class="control" id="ubtu-22-412035">
@@ -446,60 +539,67 @@ sudo vmsctl scan --profile stig-ubuntu2204</code></pre>
 <h2><span class="cid">UBTU-22-611010</span> A password has an upper-case letter</h2>
 <p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
 <div class="check">
-<h3><code>accounts.pwquality-setting</code> A password quality setting that the control names is in range</h3>
-<p>Checks that pam_pwquality checks new passwords in the passwd service&#39;s PAM stack, not in warning-only mode, and that its setting named by the parameter <code>setting</code> (such as ucredit or difok) is a whole number from <code>min</code> to <code>max</code> (either may be left empty for no bound). The value is the one libpwquality uses: from pwquality.conf, a file in pwquality.conf.d, an argument on the PAM line, or its documented default; a setting that is not set and has no known default fails. The profile that uses this check says which setting and range. Only a profile sets the parameters.</p>
-<p><b>Why it matters.</b> A control that asks for a particular password rule, such as a character class or a number of changed characters, is met only when libpwquality enforces that rule.</p>
-<p><b>How to fix it.</b> Set the setting to a value within the range in /etc/security/pwquality.conf (for example <code>ucredit = -1</code> or <code>difok = 8</code>), keep pam_pwquality in the password stack (pam-auth-update, authselect), and do not set <code>enforcing = 0</code>. Give <code>use_authtok</code> to every password line after the first that asks for the password: one without it asks again, and what the first refused is stored.</p>
-<p class="muted">Values used for this control: <code>max</code> = <code>-1</code>, <code>setting</code> = <code>ucredit</code></p>
+<h3><code>accounts.pwquality-file-setting</code> A password quality setting in pwquality.conf that the control names is in range</h3>
+<p>Checks that pam_pwquality checks new passwords in the passwd service&#39;s PAM stack, not in warning-only mode, and that its setting named by the parameter <code>setting</code> (such as minlen or difok) is set in /etc/security/pwquality.conf or a file of /etc/security/pwquality.conf.d, to a whole number from <code>min</code> to <code>max</code> (either may be left empty for no bound). A default does not count, whatever it is, and an option on the PAM line, which replaces the setting of the files, fails. With the parameter <code>file</code> only the setting of that file counts, for a standard that looks at /etc/security/pwquality.conf alone. A setting without a value (enforce_for_root) reads as 1. The profile that uses this check says which setting and range. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> A password rule holds only when libpwquality enforces it, and a standard that names the file wants the rule written there, where an audit finds it and an update of the PAM files does not remove it.</p>
+<p><b>How to fix it.</b> Set the setting to a value within the range in /etc/security/pwquality.conf (for example <code>minlen = 15</code> or <code>enforce_for_root</code>), remove the option of the same name from the pam_pwquality line in /etc/pam.d, keep pam_pwquality in the password stack (authselect), and do not set <code>enforcing = 0</code>.</p>
+<p class="muted">Values used for this control: <code>file</code> = <code>/etc/security/pwquality.conf</code>, <code>max</code> = <code>-1</code>, <code>setting</code> = <code>ucredit</code></p>
 </div>
 </section>
 <section class="control" id="ubtu-22-611015">
 <h2><span class="cid">UBTU-22-611015</span> A password has a lower-case letter</h2>
 <p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
 <div class="check">
-<h3><code>accounts.pwquality-setting</code> A password quality setting that the control names is in range</h3>
-<p>Checks that pam_pwquality checks new passwords in the passwd service&#39;s PAM stack, not in warning-only mode, and that its setting named by the parameter <code>setting</code> (such as ucredit or difok) is a whole number from <code>min</code> to <code>max</code> (either may be left empty for no bound). The value is the one libpwquality uses: from pwquality.conf, a file in pwquality.conf.d, an argument on the PAM line, or its documented default; a setting that is not set and has no known default fails. The profile that uses this check says which setting and range. Only a profile sets the parameters.</p>
-<p><b>Why it matters.</b> A control that asks for a particular password rule, such as a character class or a number of changed characters, is met only when libpwquality enforces that rule.</p>
-<p><b>How to fix it.</b> Set the setting to a value within the range in /etc/security/pwquality.conf (for example <code>ucredit = -1</code> or <code>difok = 8</code>), keep pam_pwquality in the password stack (pam-auth-update, authselect), and do not set <code>enforcing = 0</code>. Give <code>use_authtok</code> to every password line after the first that asks for the password: one without it asks again, and what the first refused is stored.</p>
-<p class="muted">Values used for this control: <code>max</code> = <code>-1</code>, <code>setting</code> = <code>lcredit</code></p>
+<h3><code>accounts.pwquality-file-setting</code> A password quality setting in pwquality.conf that the control names is in range</h3>
+<p>Checks that pam_pwquality checks new passwords in the passwd service&#39;s PAM stack, not in warning-only mode, and that its setting named by the parameter <code>setting</code> (such as minlen or difok) is set in /etc/security/pwquality.conf or a file of /etc/security/pwquality.conf.d, to a whole number from <code>min</code> to <code>max</code> (either may be left empty for no bound). A default does not count, whatever it is, and an option on the PAM line, which replaces the setting of the files, fails. With the parameter <code>file</code> only the setting of that file counts, for a standard that looks at /etc/security/pwquality.conf alone. A setting without a value (enforce_for_root) reads as 1. The profile that uses this check says which setting and range. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> A password rule holds only when libpwquality enforces it, and a standard that names the file wants the rule written there, where an audit finds it and an update of the PAM files does not remove it.</p>
+<p><b>How to fix it.</b> Set the setting to a value within the range in /etc/security/pwquality.conf (for example <code>minlen = 15</code> or <code>enforce_for_root</code>), remove the option of the same name from the pam_pwquality line in /etc/pam.d, keep pam_pwquality in the password stack (authselect), and do not set <code>enforcing = 0</code>.</p>
+<p class="muted">Values used for this control: <code>file</code> = <code>/etc/security/pwquality.conf</code>, <code>max</code> = <code>-1</code>, <code>setting</code> = <code>lcredit</code></p>
 </div>
 </section>
 <section class="control" id="ubtu-22-611020">
 <h2><span class="cid">UBTU-22-611020</span> A password has a digit</h2>
 <p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
 <div class="check">
-<h3><code>accounts.pwquality-setting</code> A password quality setting that the control names is in range</h3>
-<p>Checks that pam_pwquality checks new passwords in the passwd service&#39;s PAM stack, not in warning-only mode, and that its setting named by the parameter <code>setting</code> (such as ucredit or difok) is a whole number from <code>min</code> to <code>max</code> (either may be left empty for no bound). The value is the one libpwquality uses: from pwquality.conf, a file in pwquality.conf.d, an argument on the PAM line, or its documented default; a setting that is not set and has no known default fails. The profile that uses this check says which setting and range. Only a profile sets the parameters.</p>
-<p><b>Why it matters.</b> A control that asks for a particular password rule, such as a character class or a number of changed characters, is met only when libpwquality enforces that rule.</p>
-<p><b>How to fix it.</b> Set the setting to a value within the range in /etc/security/pwquality.conf (for example <code>ucredit = -1</code> or <code>difok = 8</code>), keep pam_pwquality in the password stack (pam-auth-update, authselect), and do not set <code>enforcing = 0</code>. Give <code>use_authtok</code> to every password line after the first that asks for the password: one without it asks again, and what the first refused is stored.</p>
-<p class="muted">Values used for this control: <code>max</code> = <code>-1</code>, <code>setting</code> = <code>dcredit</code></p>
+<h3><code>accounts.pwquality-file-setting</code> A password quality setting in pwquality.conf that the control names is in range</h3>
+<p>Checks that pam_pwquality checks new passwords in the passwd service&#39;s PAM stack, not in warning-only mode, and that its setting named by the parameter <code>setting</code> (such as minlen or difok) is set in /etc/security/pwquality.conf or a file of /etc/security/pwquality.conf.d, to a whole number from <code>min</code> to <code>max</code> (either may be left empty for no bound). A default does not count, whatever it is, and an option on the PAM line, which replaces the setting of the files, fails. With the parameter <code>file</code> only the setting of that file counts, for a standard that looks at /etc/security/pwquality.conf alone. A setting without a value (enforce_for_root) reads as 1. The profile that uses this check says which setting and range. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> A password rule holds only when libpwquality enforces it, and a standard that names the file wants the rule written there, where an audit finds it and an update of the PAM files does not remove it.</p>
+<p><b>How to fix it.</b> Set the setting to a value within the range in /etc/security/pwquality.conf (for example <code>minlen = 15</code> or <code>enforce_for_root</code>), remove the option of the same name from the pam_pwquality line in /etc/pam.d, keep pam_pwquality in the password stack (authselect), and do not set <code>enforcing = 0</code>.</p>
+<p class="muted">Values used for this control: <code>file</code> = <code>/etc/security/pwquality.conf</code>, <code>max</code> = <code>-1</code>, <code>setting</code> = <code>dcredit</code></p>
 </div>
 </section>
 <section class="control" id="ubtu-22-611025">
 <h2><span class="cid">UBTU-22-611025</span> A password has a special character</h2>
 <p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
 <div class="check">
-<h3><code>accounts.pwquality-setting</code> A password quality setting that the control names is in range</h3>
-<p>Checks that pam_pwquality checks new passwords in the passwd service&#39;s PAM stack, not in warning-only mode, and that its setting named by the parameter <code>setting</code> (such as ucredit or difok) is a whole number from <code>min</code> to <code>max</code> (either may be left empty for no bound). The value is the one libpwquality uses: from pwquality.conf, a file in pwquality.conf.d, an argument on the PAM line, or its documented default; a setting that is not set and has no known default fails. The profile that uses this check says which setting and range. Only a profile sets the parameters.</p>
-<p><b>Why it matters.</b> A control that asks for a particular password rule, such as a character class or a number of changed characters, is met only when libpwquality enforces that rule.</p>
-<p><b>How to fix it.</b> Set the setting to a value within the range in /etc/security/pwquality.conf (for example <code>ucredit = -1</code> or <code>difok = 8</code>), keep pam_pwquality in the password stack (pam-auth-update, authselect), and do not set <code>enforcing = 0</code>. Give <code>use_authtok</code> to every password line after the first that asks for the password: one without it asks again, and what the first refused is stored.</p>
-<p class="muted">Values used for this control: <code>max</code> = <code>-1</code>, <code>setting</code> = <code>ocredit</code></p>
+<h3><code>accounts.pwquality-file-setting</code> A password quality setting in pwquality.conf that the control names is in range</h3>
+<p>Checks that pam_pwquality checks new passwords in the passwd service&#39;s PAM stack, not in warning-only mode, and that its setting named by the parameter <code>setting</code> (such as minlen or difok) is set in /etc/security/pwquality.conf or a file of /etc/security/pwquality.conf.d, to a whole number from <code>min</code> to <code>max</code> (either may be left empty for no bound). A default does not count, whatever it is, and an option on the PAM line, which replaces the setting of the files, fails. With the parameter <code>file</code> only the setting of that file counts, for a standard that looks at /etc/security/pwquality.conf alone. A setting without a value (enforce_for_root) reads as 1. The profile that uses this check says which setting and range. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> A password rule holds only when libpwquality enforces it, and a standard that names the file wants the rule written there, where an audit finds it and an update of the PAM files does not remove it.</p>
+<p><b>How to fix it.</b> Set the setting to a value within the range in /etc/security/pwquality.conf (for example <code>minlen = 15</code> or <code>enforce_for_root</code>), remove the option of the same name from the pam_pwquality line in /etc/pam.d, keep pam_pwquality in the password stack (authselect), and do not set <code>enforcing = 0</code>.</p>
+<p class="muted">Values used for this control: <code>file</code> = <code>/etc/security/pwquality.conf</code>, <code>max</code> = <code>-1</code>, <code>setting</code> = <code>ocredit</code></p>
 </div>
 </section>
 <section class="control" id="ubtu-22-611030">
 <h2><span class="cid">UBTU-22-611030</span> Passwords are checked against a dictionary</h2>
 <p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
 <div class="check">
-<h3><code>accounts.pwquality-setting</code> A password quality setting that the control names is in range</h3>
-<p>Checks that pam_pwquality checks new passwords in the passwd service&#39;s PAM stack, not in warning-only mode, and that its setting named by the parameter <code>setting</code> (such as ucredit or difok) is a whole number from <code>min</code> to <code>max</code> (either may be left empty for no bound). The value is the one libpwquality uses: from pwquality.conf, a file in pwquality.conf.d, an argument on the PAM line, or its documented default; a setting that is not set and has no known default fails. The profile that uses this check says which setting and range. Only a profile sets the parameters.</p>
-<p><b>Why it matters.</b> A control that asks for a particular password rule, such as a character class or a number of changed characters, is met only when libpwquality enforces that rule.</p>
-<p><b>How to fix it.</b> Set the setting to a value within the range in /etc/security/pwquality.conf (for example <code>ucredit = -1</code> or <code>difok = 8</code>), keep pam_pwquality in the password stack (pam-auth-update, authselect), and do not set <code>enforcing = 0</code>. Give <code>use_authtok</code> to every password line after the first that asks for the password: one without it asks again, and what the first refused is stored.</p>
-<p class="muted">Values used for this control: <code>max</code> = <code>1</code>, <code>min</code> = <code>1</code>, <code>setting</code> = <code>dictcheck</code></p>
+<h3><code>accounts.pwquality-file-setting</code> A password quality setting in pwquality.conf that the control names is in range</h3>
+<p>Checks that pam_pwquality checks new passwords in the passwd service&#39;s PAM stack, not in warning-only mode, and that its setting named by the parameter <code>setting</code> (such as minlen or difok) is set in /etc/security/pwquality.conf or a file of /etc/security/pwquality.conf.d, to a whole number from <code>min</code> to <code>max</code> (either may be left empty for no bound). A default does not count, whatever it is, and an option on the PAM line, which replaces the setting of the files, fails. With the parameter <code>file</code> only the setting of that file counts, for a standard that looks at /etc/security/pwquality.conf alone. A setting without a value (enforce_for_root) reads as 1. The profile that uses this check says which setting and range. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> A password rule holds only when libpwquality enforces it, and a standard that names the file wants the rule written there, where an audit finds it and an update of the PAM files does not remove it.</p>
+<p><b>How to fix it.</b> Set the setting to a value within the range in /etc/security/pwquality.conf (for example <code>minlen = 15</code> or <code>enforce_for_root</code>), remove the option of the same name from the pam_pwquality line in /etc/pam.d, keep pam_pwquality in the password stack (authselect), and do not set <code>enforcing = 0</code>.</p>
+<p class="muted">Values used for this control: <code>file</code> = <code>/etc/security/pwquality.conf</code>, <code>max</code> = <code>1</code>, <code>min</code> = <code>1</code>, <code>setting</code> = <code>dictcheck</code></p>
 </div>
 </section>
 <section class="control" id="ubtu-22-611035">
 <h2><span class="cid">UBTU-22-611035</span> A password has at least 15 characters</h2>
 <p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>accounts.pwquality-file-setting</code> A password quality setting in pwquality.conf that the control names is in range</h3>
+<p>Checks that pam_pwquality checks new passwords in the passwd service&#39;s PAM stack, not in warning-only mode, and that its setting named by the parameter <code>setting</code> (such as minlen or difok) is set in /etc/security/pwquality.conf or a file of /etc/security/pwquality.conf.d, to a whole number from <code>min</code> to <code>max</code> (either may be left empty for no bound). A default does not count, whatever it is, and an option on the PAM line, which replaces the setting of the files, fails. With the parameter <code>file</code> only the setting of that file counts, for a standard that looks at /etc/security/pwquality.conf alone. A setting without a value (enforce_for_root) reads as 1. The profile that uses this check says which setting and range. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> A password rule holds only when libpwquality enforces it, and a standard that names the file wants the rule written there, where an audit finds it and an update of the PAM files does not remove it.</p>
+<p><b>How to fix it.</b> Set the setting to a value within the range in /etc/security/pwquality.conf (for example <code>minlen = 15</code> or <code>enforce_for_root</code>), remove the option of the same name from the pam_pwquality line in /etc/pam.d, keep pam_pwquality in the password stack (authselect), and do not set <code>enforcing = 0</code>.</p>
+<p class="muted">Values used for this control: <code>file</code> = <code>/etc/security/pwquality.conf</code>, <code>min</code> = <code>15</code>, <code>setting</code> = <code>minlen</code></p>
+</div>
 <div class="check">
 <h3><code>accounts.password-min-length</code> Passwords have a minimum length</h3>
 <p>Checks that the passwd service&#39;s PAM stack enforces password quality (pam_pwquality or pam_cracklib, not in warning-only mode) with a minimum length of at least <code>min_length</code> characters. Positive credits let a password be shorter by up to their sum, so they count against minlen.</p>
@@ -512,11 +612,11 @@ sudo vmsctl scan --profile stig-ubuntu2204</code></pre>
 <h2><span class="cid">UBTU-22-611040</span> A new password changes at least eight characters of the old one</h2>
 <p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
 <div class="check">
-<h3><code>accounts.pwquality-setting</code> A password quality setting that the control names is in range</h3>
-<p>Checks that pam_pwquality checks new passwords in the passwd service&#39;s PAM stack, not in warning-only mode, and that its setting named by the parameter <code>setting</code> (such as ucredit or difok) is a whole number from <code>min</code> to <code>max</code> (either may be left empty for no bound). The value is the one libpwquality uses: from pwquality.conf, a file in pwquality.conf.d, an argument on the PAM line, or its documented default; a setting that is not set and has no known default fails. The profile that uses this check says which setting and range. Only a profile sets the parameters.</p>
-<p><b>Why it matters.</b> A control that asks for a particular password rule, such as a character class or a number of changed characters, is met only when libpwquality enforces that rule.</p>
-<p><b>How to fix it.</b> Set the setting to a value within the range in /etc/security/pwquality.conf (for example <code>ucredit = -1</code> or <code>difok = 8</code>), keep pam_pwquality in the password stack (pam-auth-update, authselect), and do not set <code>enforcing = 0</code>. Give <code>use_authtok</code> to every password line after the first that asks for the password: one without it asks again, and what the first refused is stored.</p>
-<p class="muted">Values used for this control: <code>min</code> = <code>8</code>, <code>setting</code> = <code>difok</code></p>
+<h3><code>accounts.pwquality-file-setting</code> A password quality setting in pwquality.conf that the control names is in range</h3>
+<p>Checks that pam_pwquality checks new passwords in the passwd service&#39;s PAM stack, not in warning-only mode, and that its setting named by the parameter <code>setting</code> (such as minlen or difok) is set in /etc/security/pwquality.conf or a file of /etc/security/pwquality.conf.d, to a whole number from <code>min</code> to <code>max</code> (either may be left empty for no bound). A default does not count, whatever it is, and an option on the PAM line, which replaces the setting of the files, fails. With the parameter <code>file</code> only the setting of that file counts, for a standard that looks at /etc/security/pwquality.conf alone. A setting without a value (enforce_for_root) reads as 1. The profile that uses this check says which setting and range. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> A password rule holds only when libpwquality enforces it, and a standard that names the file wants the rule written there, where an audit finds it and an update of the PAM files does not remove it.</p>
+<p><b>How to fix it.</b> Set the setting to a value within the range in /etc/security/pwquality.conf (for example <code>minlen = 15</code> or <code>enforce_for_root</code>), remove the option of the same name from the pam_pwquality line in /etc/pam.d, keep pam_pwquality in the password stack (authselect), and do not set <code>enforcing = 0</code>.</p>
+<p class="muted">Values used for this control: <code>file</code> = <code>/etc/security/pwquality.conf</code>, <code>min</code> = <code>8</code>, <code>setting</code> = <code>difok</code></p>
 </div>
 </section>
 <section class="control" id="ubtu-22-611055">

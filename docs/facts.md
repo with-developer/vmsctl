@@ -627,6 +627,10 @@ Nor are variables that "systemctl set-environment" gives to systemd itself.
 | `sshd.match[].settings{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `sshd.match[].settings{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
 | `sshd.match[].source` | string |  |
+| `sshd.overridden` | list of object | Overridden lists the global lines of the files that set a keyword to another value than an earlier line, which is the one that the server uses. They change nothing, and the standards that ask for no conflicting lines count them. A line that says the same as the first is not in it, nor are keywords whose values add up (Port, HostKey, ...). |
+| `sshd.overridden[].keyword` | string | in lower case |
+| `sshd.overridden[].value` | string |  |
+| `sshd.overridden[].source` | string |  |
 | `sshd.algorithm_changes` | map of setting | AlgorithmChanges are the algorithm lists that add to the defaults of the installed version (+), put names before them (^) or take names from them (-), as set ("+aes128-cbc"), keyed by lowercase keyword, when these defaults are not known. Such a keyword is not in config: what the server offers is not known. The lists of several servers have a blank between them. |
 | `sshd.algorithm_changes{}.value` | string | Value is the effective value as text. |
 | `sshd.algorithm_changes{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
@@ -648,6 +652,10 @@ Sysctl are the `sysctl` facts: the kernel parameters that checks read (sysctlKey
 | `sysctl.interfaces_without_rp_filter` | list of string | InterfacesWithoutRPFilter are the network interfaces that do not filter by the reverse path, each as "eth0 (where the value is from)": rp_filter of "all" and of the interface are both 0, since the kernel takes the higher one. "default" is in the list for the interfaces that are added later, which start with its value. The loopback interface is left out. From the files they are the interfaces that a line names, and "default" (the kernel's default when no line sets it). Where only "default" or a wildcard turns it on, an empty list is not determined: an interface that had an address before the files were applied keeps its value, and not every tool applies wildcards. |
 | `sysctl.interfaces_not_logging_martians` | list of string | InterfacesNotLoggingMartians are the same for log_martians: it is 0 for both "all" and the interface. |
 | `sysctl.interfaces_accepting_source_routes` | list of string | InterfacesAcceptingSourceRoutes are the same for accept_source_route: it is on for both "all" and the interface, as the kernel needs both. |
+| `sysctl.saved` | map of setting | Saved is what the configuration files say of each parameter, on a running host too, for the standards that ask for the line as well as for the value in the kernel: every line of a *.conf file of sysctl.d(5) or of /etc/sysctl.conf that sets it by its name, also in a file that another one of the same name hides. The value is the one of the line, or, when the lines do not agree, all of them ("0 and 1"); the source lists the lines. A parameter that no line sets is absent; a wildcard line is not one that sets it by its name. Partial when a file cannot be read. |
+| `sysctl.saved{}.value` | string | Value is the effective value as text. |
+| `sysctl.saved{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `sysctl.saved{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
 
 ## `target`
 

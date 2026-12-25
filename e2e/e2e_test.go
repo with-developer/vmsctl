@@ -155,10 +155,11 @@ func TestE2E(t *testing.T) {
 					image = buildVariant(t, d.name, d.image, variant)
 				}
 				scanImage := installed(t, bin, image, name)
-				// Every profile for all systems is compared, kisa-2026 (the default) and essentials, and the STIG of RHEL 9 on a rebuild of it.
+				// Every profile for all systems is compared, kisa-2026 (the default) and essentials, and the STIGs: that of Ubuntu 22.04, and that of RHEL 9 on
+				// a rebuild of it.
 				profiles := []struct{ id, suffix string }{{"kisa-2026", ""}, {"essentials", "-essentials"}}
-				if d.name == "rocky-9" {
-					profiles = append(profiles, struct{ id, suffix string }{"stig-rhel9", "-stig-rhel9"})
+				if stig := map[string]string{"ubuntu-22.04": "stig-ubuntu2204", "rocky-9": "stig-rhel9"}[d.name]; stig != "" {
+					profiles = append(profiles, struct{ id, suffix string }{stig, "-" + stig})
 				}
 				for _, profile := range profiles {
 					got := summary(scan(t, scanImage, profile.id))

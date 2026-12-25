@@ -1,5 +1,5 @@
 id: ssh.setting
-version: 1
+version: 2
 title: An sshd setting that the control names is set to the required value
 title_ko: 점검 항목이 정한 sshd 설정이 요구하는 값으로 설정되어 있음
 severity: medium
@@ -8,11 +8,11 @@ description: >-
   permitemptypasswords), and that the value the server uses matches the regular expression `pattern` as a whole, in upper or lower case.
   A default does not count, whatever it is, nor does an option on the command line of the server (`-o`, as in /etc/sysconfig/sshd), which replaces
   the line of the file: the standards that use this check ask for the line in the file. `Match` blocks are a check of their
-  own (ssh.match-setting). The profile that uses this check says which setting and value. Only a profile sets the parameters.
+  own (ssh.match-setting). A control that names two keywords has the second in `setting_2` and `pattern_2`. The profile that uses this check says which setting and value. Only a profile sets the parameters.
 description_ko: >-
   /etc/ssh 아래의 OpenSSH 서버 설정 파일이 매개변수 `setting`이 가리키는 키워드(소문자, 예: permitemptypasswords)를 직접 정하고, 서버가 실제로 쓰는 값이 정규
   표현식 `pattern`과 전체가 일치하는지 확인합니다(대소문자는 가리지 않습니다). 기본값은 무엇이든 인정하지 않고, 파일의 줄을 대신하는
-  서버 명령줄의 옵션(`-o`, 예: /etc/sysconfig/sshd)도 인정하지 않습니다. 이 점검을 쓰는 기준이 파일에 그 줄이 있을 것을 요구하기 때문입니다. `Match` 블록은 따로 점검합니다(ssh.match-setting). 어느 설정을 어떤 값으로 볼지는 이 점검을 쓰는
+  서버 명령줄의 옵션(`-o`, 예: /etc/sysconfig/sshd)도 인정하지 않습니다. 이 점검을 쓰는 기준이 파일에 그 줄이 있을 것을 요구하기 때문입니다. `Match` 블록은 따로 점검합니다(ssh.match-setting). 키워드가 두 개인 점검 항목은 두 번째를 `setting_2`와 `pattern_2`로 받습니다. 어느 설정을 어떤 값으로 볼지는 이 점검을 쓰는
   프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
 rationale: >-
   A line in the configuration keeps the setting when an update or another release of OpenSSH changes the default, and shows that somebody decided it.
@@ -29,12 +29,18 @@ applies: >-
 params:
   setting: {type: string, default: "", description: "The sshd_config keyword in lower case, for example permitemptypasswords"}
   pattern: {type: string, default: "", description: "A regular expression the whole value must match, for example no"}
+  setting_2: {type: string, default: "", description: "Another keyword of the same control, checked in the same way; empty for none"}
+  pattern_2: {type: string, default: "", description: "A regular expression the whole value of setting_2 must match"}
 failure: >-
   The sshd setting that the profile names is not set in a configuration file, or does not have the required value.
 expect: >-
   params.setting in sshd.config && sshd.config[params.setting].explicit &&
   sshd.config[params.setting].source.startsWith("/etc/ssh/") &&
-  sshd.config[params.setting].value.matches("^(?i:" + params.pattern + ")$")
+  sshd.config[params.setting].value.matches("^(?i:" + params.pattern + ")$") &&
+  (params.setting_2 == "" ||
+   (params.setting_2 in sshd.config && sshd.config[params.setting_2].explicit &&
+    sshd.config[params.setting_2].source.startsWith("/etc/ssh/") &&
+    sshd.config[params.setting_2].value.matches("^(?i:" + params.pattern_2 + ")$")))
 tests:
   - name: set as required
     params: {setting: permitemptypasswords, pattern: "no"}
@@ -70,6 +76,31 @@ tests:
     params: {setting: permitemptypasswords, pattern: "no"}
     facts:
       sshd: {present: true, config: {}}
+    want: FAIL
+  - name: both keywords are set as required
+    params: {setting: permitemptypasswords, pattern: "no", setting_2: permituserenvironment, pattern_2: "no"}
+    facts:
+      sshd: {present: true, config: {permitemptypasswords: {value: "no", explicit: true, source: "/etc/ssh/sshd_config:60"}, permituserenvironment: {value: "no", explicit: true, source: "/etc/ssh/sshd_config:61"}}}
+    want: PASS
+  - name: only the default of the second keyword is the required value
+    params: {setting: permitemptypasswords, pattern: "no", setting_2: permituserenvironment, pattern_2: "no"}
+    facts:
+      sshd: {present: true, config: {permitemptypasswords: {value: "no", explicit: true, source: "/etc/ssh/sshd_config:60"}, permituserenvironment: {value: "no", source: "sshd -T (default)"}}}
+    want: FAIL
+  - name: the second keyword has another value
+    params: {setting: permitemptypasswords, pattern: "no", setting_2: permituserenvironment, pattern_2: "no"}
+    facts:
+      sshd: {present: true, config: {permitemptypasswords: {value: "no", explicit: true, source: "/etc/ssh/sshd_config:60"}, permituserenvironment: {value: "yes", explicit: true, source: "/etc/ssh/sshd_config:61"}}}
+    want: FAIL
+  - name: the second keyword is set by an option of the command line only
+    params: {setting: permitemptypasswords, pattern: "no", setting_2: permituserenvironment, pattern_2: "no"}
+    facts:
+      sshd: {present: true, config: {permitemptypasswords: {value: "no", explicit: true, source: "/etc/ssh/sshd_config:60"}, permituserenvironment: {value: "no", explicit: true, source: "/etc/default/ssh:2"}}}
+    want: FAIL
+  - name: the first keyword is not set, and the second is
+    params: {setting: permitemptypasswords, pattern: "no", setting_2: permituserenvironment, pattern_2: "no"}
+    facts:
+      sshd: {present: true, config: {permituserenvironment: {value: "no", explicit: true, source: "/etc/ssh/sshd_config:61"}}}
     want: FAIL
   - name: no OpenSSH server
     params: {setting: permitemptypasswords, pattern: "no"}

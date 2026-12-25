@@ -1,0 +1,490 @@
+os: Ubuntu 22.04.5 LTS (id ubuntu, version 22.04, family debian, supported true)
+profile stig-ubuntu2204 revision 7: FAIL 58 PASS 9 NOT_APPLICABLE 4 (and 3 controls of the kernel of the host) (and 2 controls of the firewall, updates and access control of a host)
+
+UBTU-22-211015 FAIL
+  services.unit-masked FAIL
+    - The unit that the profile forbids is not masked.
+    - services.units["ctrl-alt-del.target"].masked: not set
+
+UBTU-22-213010 (the kernel of the host)
+  sysctl.dmesg-restrict
+  sysctl.saved-parameter
+
+UBTU-22-213020 (the kernel of the host)
+  sysctl.aslr
+  sysctl.saved-parameter
+
+UBTU-22-215010 FAIL
+  packages.installed FAIL
+    - The package named by the profile is not installed.
+    - packages.installed["libpam-pwquality"]: not set
+
+UBTU-22-215015 FAIL
+  packages.installed FAIL
+    - The package named by the profile is not installed.
+    - packages.installed["chrony"]: not set
+
+UBTU-22-215020 PASS
+  packages.absent PASS
+    - packages.installed["systemd-timesyncd"]: not set
+
+UBTU-22-215025 PASS
+  packages.absent PASS
+    - packages.installed["ntp"]: not set
+
+UBTU-22-215030 PASS
+  packages.absent PASS
+    - packages.installed["rsh-server"]: not set
+
+UBTU-22-215035 PASS
+  packages.absent PASS
+    - packages.installed["inetutils-telnetd"]: not set
+    - packages.installed["telnetd"]: not set
+    - packages.installed["telnetd-ssl"]: not set
+
+UBTU-22-215040 PASS
+  packages.absent PASS
+    - packages.installed["nfs-kernel-server"]: not set
+
+UBTU-22-251010 FAIL
+  packages.installed FAIL
+    - The package named by the profile is not installed.
+    - packages.installed["ufw"]: not set
+
+UBTU-22-251015 (the firewall, updates and access control of a host)
+  firewall.ufw-active
+  firewall.review-ufw-inactive
+
+UBTU-22-251020 (the firewall, updates and access control of a host)
+  firewall.ufw-active
+  firewall.review-ufw-inactive
+
+UBTU-22-253010 (the kernel of the host)
+  sysctl.syncookies
+  sysctl.saved-parameter
+
+UBTU-22-255010 FAIL
+  packages.installed FAIL
+    - The package named by the profile is not installed.
+    - packages.installed["openssh-server"]: not set
+
+UBTU-22-255015 FAIL
+  services.unit-active FAIL
+    - The unit that the profile requires is not running, or is not enabled, is masked or does not exist.
+    - services.active["ssh.service"]: not set
+    - services.units["ssh.service"].enabled: not set
+    - services.units["ssh.service"].masked: not set
+    - target.live = true
+
+UBTU-22-255025 NOT_APPLICABLE
+  ssh.setting NOT_APPLICABLE: applies is false: params.setting != "" && params.pattern != "" && sshd.present
+    - sshd.present = false
+  ssh.match-setting NOT_APPLICABLE: applies is false: params.setting != "" && params.pattern != "" && sshd.present
+    - sshd.present = false
+  ssh.conflicting-setting NOT_APPLICABLE: applies is false: params.setting != "" && sshd.present
+    - sshd.present = false
+  ssh.review-other-server NOT_APPLICABLE: applies is false: other_ssh.servers.size() > 0
+    - other_ssh.servers = []
+
+UBTU-22-255030 NOT_APPLICABLE
+  ssh.setting NOT_APPLICABLE: applies is false: params.setting != "" && params.pattern != "" && sshd.present
+    - sshd.present = false
+  ssh.match-setting NOT_APPLICABLE: applies is false: params.setting != "" && params.pattern != "" && sshd.present
+    - sshd.present = false
+  ssh.conflicting-setting NOT_APPLICABLE: applies is false: params.setting != "" && sshd.present
+    - sshd.present = false
+  ssh.review-other-server NOT_APPLICABLE: applies is false: other_ssh.servers.size() > 0
+    - other_ssh.servers = []
+
+UBTU-22-255035 NOT_APPLICABLE
+  ssh.setting NOT_APPLICABLE: applies is false: params.setting != "" && params.pattern != "" && sshd.present
+    - sshd.present = false
+  ssh.match-setting NOT_APPLICABLE: applies is false: params.setting != "" && params.pattern != "" && sshd.present
+    - sshd.present = false
+  ssh.conflicting-setting NOT_APPLICABLE: applies is false: params.setting != "" && sshd.present
+    - sshd.present = false
+  ssh.review-other-server NOT_APPLICABLE: applies is false: other_ssh.servers.size() > 0
+    - other_ssh.servers = []
+
+UBTU-22-255040 NOT_APPLICABLE
+  ssh.setting NOT_APPLICABLE: applies is false: params.setting != "" && params.pattern != "" && sshd.present
+    - sshd.present = false
+  ssh.match-setting NOT_APPLICABLE: applies is false: params.setting != "" && params.pattern != "" && sshd.present
+    - sshd.present = false
+  ssh.conflicting-setting NOT_APPLICABLE: applies is false: params.setting != "" && sshd.present
+    - sshd.present = false
+  ssh.review-other-server NOT_APPLICABLE: applies is false: other_ssh.servers.size() > 0
+    - other_ssh.servers = []
+
+UBTU-22-411010 PASS
+  accounts.root-locked PASS
+
+UBTU-22-411015 PASS
+  accounts.unique-uids PASS
+
+UBTU-22-411025 FAIL
+  accounts.password-min-age FAIL
+    - "0" (explicit); expected 1–99999  [/etc/login.defs:166]
+
+UBTU-22-411030 FAIL
+  accounts.password-max-age FAIL
+    - "99999" (explicit); expected 1–180  [/etc/login.defs:165]
+
+UBTU-22-412030 FAIL
+  accounts.session-timeout-set FAIL
+    - not set; expected a value matching [1-9][0-9]*
+  accounts.session-timeout-value PASS
+  accounts.session-timeout-file FAIL
+    - No file that the profile names gives the login shells of every user their TMOUT.
+    - shell_env.system_effective.TMOUT: not set
+
+UBTU-22-412035 FAIL
+  accounts.login-defs-setting FAIL
+    - The login.defs setting that the profile names does not have the required value.
+    - login_defs.settings["UMASK"] = "022" (explicit)  [/etc/login.defs:151]
+
+UBTU-22-431010 FAIL
+  packages.installed FAIL
+    - The package named by the profile is not installed.
+    - packages.installed["apparmor"]: not set
+
+UBTU-22-611010 FAIL
+  accounts.pwquality-file-setting FAIL
+    - pam_pwquality does not reject weak passwords, or no pwquality.conf file sets the setting that the profile names to a value in its range.
+    - pam.password_quality.module = ""
+    - pam.password_quality.settings.enforcing: not set
+    - pam.password_quality.settings["ucredit"]: not set
+
+UBTU-22-611015 FAIL
+  accounts.pwquality-file-setting FAIL
+    - pam_pwquality does not reject weak passwords, or no pwquality.conf file sets the setting that the profile names to a value in its range.
+    - pam.password_quality.module = ""
+    - pam.password_quality.settings.enforcing: not set
+    - pam.password_quality.settings["lcredit"]: not set
+
+UBTU-22-611020 FAIL
+  accounts.pwquality-file-setting FAIL
+    - pam_pwquality does not reject weak passwords, or no pwquality.conf file sets the setting that the profile names to a value in its range.
+    - pam.password_quality.module = ""
+    - pam.password_quality.settings.enforcing: not set
+    - pam.password_quality.settings["dcredit"]: not set
+
+UBTU-22-611025 FAIL
+  accounts.pwquality-file-setting FAIL
+    - pam_pwquality does not reject weak passwords, or no pwquality.conf file sets the setting that the profile names to a value in its range.
+    - pam.password_quality.module = ""
+    - pam.password_quality.settings.enforcing: not set
+    - pam.password_quality.settings["ocredit"]: not set
+
+UBTU-22-611030 FAIL
+  accounts.pwquality-file-setting FAIL
+    - pam_pwquality does not reject weak passwords, or no pwquality.conf file sets the setting that the profile names to a value in its range.
+    - pam.password_quality.module = ""
+    - pam.password_quality.settings.enforcing: not set
+    - pam.password_quality.settings["dictcheck"]: not set
+
+UBTU-22-611035 FAIL
+  accounts.pwquality-file-setting FAIL
+    - pam_pwquality does not reject weak passwords, or no pwquality.conf file sets the setting that the profile names to a value in its range.
+    - pam.password_quality.module = ""
+    - pam.password_quality.settings.enforcing: not set
+    - pam.password_quality.settings["minlen"]: not set
+  accounts.password-min-length FAIL
+    - pam.password_quality.module = ""
+    - pam.password_quality.settings.dcredit: not set
+    - pam.password_quality.settings.enforcing: not set
+    - pam.password_quality.settings.lcredit: not set
+    - pam.password_quality.settings.minlen: not set
+    - pam.password_quality.settings.ocredit: not set
+    - pam.password_quality.settings.ucredit: not set
+
+UBTU-22-611040 FAIL
+  accounts.pwquality-file-setting FAIL
+    - pam_pwquality does not reject weak passwords, or no pwquality.conf file sets the setting that the profile names to a value in its range.
+    - pam.password_quality.module = ""
+    - pam.password_quality.settings.enforcing: not set
+    - pam.password_quality.settings["difok"]: not set
+
+UBTU-22-611055 FAIL
+  accounts.pam-unix-hash FAIL
+    - The pam_unix password line does not name the hash, or the rounds, that the profile requires.
+    - pam.effective.password_hash = "yescrypt" (explicit)  [/etc/pam.d/common-password:25]
+    - pam.effective.password_rounds: not set
+
+UBTU-22-611065 PASS
+  accounts.no-empty-passwords PASS
+
+UBTU-22-611070 PASS
+  accounts.login-defs-setting PASS
+    - login_defs.settings["ENCRYPT_METHOD"] = "SHA512" (explicit)  [/etc/login.defs:284]
+
+UBTU-22-653010 FAIL
+  packages.installed FAIL
+    - The package named by the profile is not installed.
+    - packages.installed["auditd"]: not set
+
+UBTU-22-654010 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/sbin/apparmor_parser"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+UBTU-22-654015 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/usr/bin/chacl"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+UBTU-22-654020 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/usr/bin/chage"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+UBTU-22-654025 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/usr/bin/chcon"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+UBTU-22-654030 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/usr/bin/chfn"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+UBTU-22-654035 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/usr/bin/chsh"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+UBTU-22-654040 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/usr/bin/crontab"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+UBTU-22-654045 FAIL
+  audit.path-audited FAIL
+    - audit.paths["/usr/sbin/fdisk"].perms: not set
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - No audit rule that the host loads watches the path that the profile names for the permissions it names, or the host records nothing at all.
+
+UBTU-22-654050 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/usr/bin/gpasswd"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+UBTU-22-654055 FAIL
+  audit.path-audited FAIL
+    - audit.paths["/bin/kmod"].perms: not set
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - No audit rule that the host loads watches the path that the profile names for the permissions it names, or the host records nothing at all.
+
+UBTU-22-654060 FAIL
+  audit.path-audited FAIL
+    - audit.paths["/sbin/modprobe"].perms: not set
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - No audit rule that the host loads watches the path that the profile names for the permissions it names, or the host records nothing at all.
+
+UBTU-22-654065 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/usr/bin/mount"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+UBTU-22-654070 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/usr/bin/newgrp"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+UBTU-22-654075 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/usr/sbin/pam_timestamp_check"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+UBTU-22-654080 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/usr/bin/passwd"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+UBTU-22-654085 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/usr/bin/setfacl"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+UBTU-22-654090 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/usr/bin/ssh-agent"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+UBTU-22-654095 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/usr/lib/openssh/ssh-keysign"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+UBTU-22-654100 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/bin/su"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+UBTU-22-654105 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/usr/bin/sudo"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+UBTU-22-654110 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/usr/bin/sudoedit"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+UBTU-22-654115 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/usr/bin/umount"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+UBTU-22-654120 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/sbin/unix_update"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+UBTU-22-654125 FAIL
+  audit.command-audited FAIL
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - audit.user_paths["/usr/sbin/usermod"].perms: not set
+    - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+UBTU-22-654130 FAIL
+  audit.path-audited FAIL
+    - audit.paths["/etc/group"].perms: not set
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - No audit rule that the host loads watches the path that the profile names for the permissions it names, or the host records nothing at all.
+
+UBTU-22-654135 FAIL
+  audit.path-audited FAIL
+    - audit.paths["/etc/gshadow"].perms: not set
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - No audit rule that the host loads watches the path that the profile names for the permissions it names, or the host records nothing at all.
+
+UBTU-22-654140 FAIL
+  audit.path-audited FAIL
+    - audit.paths["/etc/security/opasswd"].perms: not set
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - No audit rule that the host loads watches the path that the profile names for the permissions it names, or the host records nothing at all.
+
+UBTU-22-654145 FAIL
+  audit.path-audited FAIL
+    - audit.paths["/etc/passwd"].perms: not set
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - No audit rule that the host loads watches the path that the profile names for the permissions it names, or the host records nothing at all.
+
+UBTU-22-654150 FAIL
+  audit.path-audited FAIL
+    - audit.paths["/etc/shadow"].perms: not set
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - No audit rule that the host loads watches the path that the profile names for the permissions it names, or the host records nothing at all.
+
+UBTU-22-654190 FAIL
+  audit.path-audited FAIL
+    - audit.paths["/var/log/journal"].perms: not set
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - No audit rule that the host loads watches the path that the profile names for the permissions it names, or the host records nothing at all.
+
+UBTU-22-654195 FAIL
+  audit.path-audited FAIL
+    - audit.paths["/var/log/btmp"].perms: not set
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - No audit rule that the host loads watches the path that the profile names for the permissions it names, or the host records nothing at all.
+
+UBTU-22-654200 FAIL
+  audit.path-audited FAIL
+    - audit.paths["/var/log/wtmp"].perms: not set
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - No audit rule that the host loads watches the path that the profile names for the permissions it names, or the host records nothing at all.
+
+UBTU-22-654205 FAIL
+  audit.path-audited FAIL
+    - audit.paths["/var/run/utmp"].perms: not set
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - No audit rule that the host loads watches the path that the profile names for the permissions it names, or the host records nothing at all.
+
+UBTU-22-654210 FAIL
+  audit.path-audited FAIL
+    - audit.paths["/var/log/faillog"].perms: not set
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - No audit rule that the host loads watches the path that the profile names for the permissions it names, or the host records nothing at all.
+
+UBTU-22-654215 FAIL
+  audit.path-audited FAIL
+    - audit.paths["/var/log/lastlog"].perms: not set
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - No audit rule that the host loads watches the path that the profile names for the permissions it names, or the host records nothing at all.
+
+UBTU-22-654220 FAIL
+  audit.path-audited FAIL
+    - audit.paths["/etc/sudoers"].perms: not set
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - No audit rule that the host loads watches the path that the profile names for the permissions it names, or the host records nothing at all.
+
+UBTU-22-654225 FAIL
+  audit.path-audited FAIL
+    - audit.paths["/etc/sudoers.d"].perms: not set
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - No audit rule that the host loads watches the path that the profile names for the permissions it names, or the host records nothing at all.
+
+UBTU-22-654235 FAIL
+  audit.path-audited FAIL
+    - audit.paths["/var/log/sudo.log"].perms: not set
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - No audit rule that the host loads watches the path that the profile names for the permissions it names, or the host records nothing at all.

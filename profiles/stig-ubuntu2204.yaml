@@ -1,17 +1,17 @@
-# Canonical Ubuntu 22.04 LTS Security Technical Implementation Guide (STIG), V2R8, published by DISA (the US Department of Defense):
-# the controls that vmsctl checks. The control IDs and importance (CAT I = high, CAT II = medium, CAT III = low) are the STIG's, and the
+# Canonical Ubuntu 22.04 LTS Security Technical Implementation Guide (STIG), V2R10 (30 September 2026), published by DISA (the US Department
+# of Defense): the controls that vmsctl checks. The control IDs and importance (CAT I = high, CAT II = medium, CAT III = low) are the STIG's, and the
 # STIG is a US government work; the titles are vmsctl's own short wording.
 #
-# A check is mapped to a control only when it decides exactly what the STIG requires (or, where the STIG fixes a number, with that
-# number as the parameter): a looser check would let a host pass a control it fails. The rest of the STIG (the audit rules for system
+# A check is mapped to a control only when it decides what the STIG's check text asks for, or more, never less: a looser check would let a
+# host pass a control it fails. So a setting that the STIG wants in a file is looked for in that file, and a default does not count. The rest of the STIG (the audit rules for system
 # calls, file ownership of system commands, smart cards, FIPS, a boot loader password, ...) is not checked yet, so this profile says nothing about it:
 # it is not a complete STIG assessment. See docs/stig.md.
 id: stig-ubuntu2204
-revision: 6
+revision: 7
 os: [ubuntu-22.04]
-standard_controls: 188
-title: Canonical Ubuntu 22.04 LTS STIG (V2R8), the controls vmsctl checks
-title_ko: Canonical Ubuntu 22.04 LTS STIG(V2R8) 중 vmsctl이 점검하는 항목
+standard_controls: 191
+title: Canonical Ubuntu 22.04 LTS STIG (V2R10), the controls vmsctl checks
+title_ko: Canonical Ubuntu 22.04 LTS STIG(V2R10) 중 vmsctl이 점검하는 항목
 controls:
   - id: UBTU-22-211015
     title: Ctrl-Alt-Delete does not reboot the host
@@ -26,13 +26,17 @@ controls:
     title_ko: 커널 메시지를 권한 있는 사용자만 볼 수 있음
     severity: low
     area: services
-    checks: [sysctl.dmesg-restrict]
+    checks: [sysctl.dmesg-restrict, sysctl.saved-parameter]
+    params:
+      sysctl.saved-parameter: {name: kernel.dmesg_restrict, value: "1"}
   - id: UBTU-22-213020
     title: Address space layout randomization is on
     title_ko: 주소 공간 배치 무작위화가 켜져 있음
     severity: medium
     area: services
-    checks: [sysctl.aslr]
+    checks: [sysctl.aslr, sysctl.saved-parameter]
+    params:
+      sysctl.saved-parameter: {name: kernel.randomize_va_space, value: "2", may_be_missing: "yes"}
   - id: UBTU-22-215010
     title: The password quality library is installed
     title_ko: 비밀번호 품질 라이브러리가 설치되어 있음
@@ -103,21 +107,21 @@ controls:
     title_ko: ufw가 켜져 있음
     severity: medium
     area: services
-    checks: [firewall.ufw-active]
+    checks: [firewall.ufw-active, firewall.review-ufw-inactive]
   - id: UBTU-22-251020
-    title: The ufw service starts at boot
-    title_ko: ufw 서비스가 부팅할 때 시작함
+    title: ufw filters the traffic, now and after the next boot
+    title_ko: ufw가 지금도, 다음에 부팅한 뒤에도 트래픽을 걸러 냄
     severity: medium
     area: services
-    checks: [services.unit-enabled]
-    params:
-      services.unit-enabled: {unit: ufw.service}
+    checks: [firewall.ufw-active, firewall.review-ufw-inactive]
   - id: UBTU-22-253010
     title: TCP SYN cookies are on
     title_ko: TCP SYN 쿠키가 켜져 있음
     severity: medium
     area: services
-    checks: [sysctl.syncookies]
+    checks: [sysctl.syncookies, sysctl.saved-parameter]
+    params:
+      sysctl.saved-parameter: {name: net.ipv4.tcp_syncookies, value: "1"}
   - id: UBTU-22-255010
     title: The SSH server is installed
     title_ko: SSH 서버가 설치되어 있음
@@ -127,41 +131,53 @@ controls:
     params:
       packages.installed: {package: openssh-server}
   - id: UBTU-22-255015
-    title: The SSH service starts at boot
-    title_ko: SSH 서비스가 부팅할 때 시작함
+    title: The SSH service is running and starts at boot
+    title_ko: SSH 서비스가 실행 중이고 부팅할 때 시작함
     severity: high
     area: services
-    checks: [services.unit-enabled]
+    checks: [services.unit-active]
     params:
-      services.unit-enabled: {unit: ssh.service}
+      services.unit-active: {unit: ssh.service}
   - id: UBTU-22-255025
-    title: SSH allows no empty passwords and no user environment
-    title_ko: SSH가 빈 비밀번호와 사용자 환경 변수를 허용하지 않음
+    title: sshd_config turns off empty passwords and user environments
+    title_ko: sshd_config가 빈 비밀번호와 사용자 환경 변수를 허용하지 않게 정함
     severity: high
     area: services
-    checks: [ssh.permit-empty-passwords, ssh.permit-user-environment, ssh.review-other-server]
+    checks: [ssh.setting, ssh.match-setting, ssh.conflicting-setting, ssh.review-other-server]
+    params:
+      ssh.setting: {setting: permitemptypasswords, pattern: "no", setting_2: permituserenvironment, pattern_2: "no"}
+      ssh.match-setting: {setting: permitemptypasswords, pattern: "no", setting_2: permituserenvironment, pattern_2: "no"}
+      ssh.conflicting-setting: {setting: permitemptypasswords, setting_2: permituserenvironment}
   - id: UBTU-22-255030
     title: SSH closes a connection after one unanswered check of its client
     title_ko: SSH가 클라이언트 확인에 한 번 응답이 없으면 연결을 끊음
     severity: medium
     area: services
-    checks: [ssh.client-alive, ssh.review-other-server]
+    checks: [ssh.setting, ssh.match-setting, ssh.conflicting-setting, ssh.review-other-server]
     params:
-      ssh.client-alive: {max_seconds: 600, max_count: 1}
+      ssh.setting: {setting: clientalivecountmax, pattern: "1"}
+      ssh.match-setting: {setting: clientalivecountmax, pattern: "1"}
+      ssh.conflicting-setting: {setting: clientalivecountmax}
   - id: UBTU-22-255035
-    title: SSH closes a connection whose client went silent within 10 minutes
-    title_ko: SSH가 응답 없는 클라이언트의 연결을 10분 안에 끊음
+    title: SSH checks a silent client within 10 minutes
+    title_ko: SSH가 10분 안에 응답 없는 클라이언트를 확인함
     severity: medium
     area: services
-    checks: [ssh.client-alive, ssh.review-other-server]
+    checks: [ssh.setting, ssh.match-setting, ssh.conflicting-setting, ssh.review-other-server]
     params:
-      ssh.client-alive: {max_seconds: 600, max_count: 1}
+      ssh.setting: {setting: clientaliveinterval, pattern: "([1-9][0-9]?|[1-5][0-9][0-9]|600)s?|([1-9]|10)m"}
+      ssh.match-setting: {setting: clientaliveinterval, pattern: "([1-9][0-9]?|[1-5][0-9][0-9]|600)s?|([1-9]|10)m"}
+      ssh.conflicting-setting: {setting: clientaliveinterval}
   - id: UBTU-22-255040
     title: SSH does not forward X11
     title_ko: SSH가 X11을 전달하지 않음
     severity: high
     area: services
-    checks: [ssh.x11-forwarding, ssh.review-other-server]
+    checks: [ssh.setting, ssh.match-setting, ssh.conflicting-setting, ssh.review-other-server]
+    params:
+      ssh.setting: {setting: x11forwarding, pattern: "no"}
+      ssh.match-setting: {setting: x11forwarding, pattern: "no"}
+      ssh.conflicting-setting: {setting: x11forwarding}
   - id: UBTU-22-411010
     title: The root account is locked
     title_ko: root 계정이 잠겨 있음
@@ -183,21 +199,22 @@ controls:
     params:
       accounts.password-min-age: {min_days: 1}
   - id: UBTU-22-411030
-    title: A password expires after 60 days
-    title_ko: 비밀번호가 60일 뒤에 만료됨
+    title: A password expires after 180 days at the latest
+    title_ko: 비밀번호가 늦어도 180일 뒤에 만료됨
     severity: medium
     area: accounts
     checks: [accounts.password-max-age]
     params:
-      accounts.password-max-age: {max_days: 60}
+      accounts.password-max-age: {max_days: 180}
   - id: UBTU-22-412030
     title: An idle shell session ends after 15 minutes
     title_ko: 유휴 셸 세션이 15분 뒤에 끝남
     severity: medium
     area: accounts
-    checks: [accounts.session-timeout-set, accounts.session-timeout-value]
+    checks: [accounts.session-timeout-set, accounts.session-timeout-value, accounts.session-timeout-file]
     params:
       accounts.session-timeout-value: {max_seconds: 900}
+      accounts.session-timeout-file: {file: "/etc/bash[.]bashrc|/etc/profile[.]d/[^/]+"}
   - id: UBTU-22-412035
     title: login.defs sets the default umask to 077
     title_ko: login.defs의 기본 umask가 077임
@@ -219,57 +236,58 @@ controls:
     title_ko: 비밀번호에 대문자가 있음
     severity: medium
     area: accounts
-    checks: [accounts.pwquality-setting]
+    checks: [accounts.pwquality-file-setting]
     params:
-      accounts.pwquality-setting: {setting: ucredit, max: "-1"}
+      accounts.pwquality-file-setting: {setting: ucredit, max: "-1", file: /etc/security/pwquality.conf}
   - id: UBTU-22-611015
     title: A password has a lower-case letter
     title_ko: 비밀번호에 소문자가 있음
     severity: medium
     area: accounts
-    checks: [accounts.pwquality-setting]
+    checks: [accounts.pwquality-file-setting]
     params:
-      accounts.pwquality-setting: {setting: lcredit, max: "-1"}
+      accounts.pwquality-file-setting: {setting: lcredit, max: "-1", file: /etc/security/pwquality.conf}
   - id: UBTU-22-611020
     title: A password has a digit
     title_ko: 비밀번호에 숫자가 있음
     severity: medium
     area: accounts
-    checks: [accounts.pwquality-setting]
+    checks: [accounts.pwquality-file-setting]
     params:
-      accounts.pwquality-setting: {setting: dcredit, max: "-1"}
+      accounts.pwquality-file-setting: {setting: dcredit, max: "-1", file: /etc/security/pwquality.conf}
   - id: UBTU-22-611025
     title: A password has a special character
     title_ko: 비밀번호에 특수문자가 있음
     severity: medium
     area: accounts
-    checks: [accounts.pwquality-setting]
+    checks: [accounts.pwquality-file-setting]
     params:
-      accounts.pwquality-setting: {setting: ocredit, max: "-1"}
+      accounts.pwquality-file-setting: {setting: ocredit, max: "-1", file: /etc/security/pwquality.conf}
   - id: UBTU-22-611030
     title: Passwords are checked against a dictionary
     title_ko: 비밀번호를 사전 단어와 대조함
     severity: medium
     area: accounts
-    checks: [accounts.pwquality-setting]
+    checks: [accounts.pwquality-file-setting]
     params:
-      accounts.pwquality-setting: {setting: dictcheck, min: "1", max: "1"}
+      accounts.pwquality-file-setting: {setting: dictcheck, min: "1", max: "1", file: /etc/security/pwquality.conf}
   - id: UBTU-22-611035
     title: A password has at least 15 characters
     title_ko: 비밀번호가 15자 이상임
     severity: medium
     area: accounts
-    checks: [accounts.password-min-length]
+    checks: [accounts.pwquality-file-setting, accounts.password-min-length]
     params:
+      accounts.pwquality-file-setting: {setting: minlen, min: "15", file: /etc/security/pwquality.conf}
       accounts.password-min-length: {min_length: 15}
   - id: UBTU-22-611040
     title: A new password changes at least eight characters of the old one
     title_ko: 새 비밀번호가 이전 비밀번호에서 8자 이상 바뀜
     severity: medium
     area: accounts
-    checks: [accounts.pwquality-setting]
+    checks: [accounts.pwquality-file-setting]
     params:
-      accounts.pwquality-setting: {setting: difok, min: "8"}
+      accounts.pwquality-file-setting: {setting: difok, min: "8", file: /etc/security/pwquality.conf}
   - id: UBTU-22-611055
     title: pam_unix hashes new passwords with SHA-512 and at least 100,000 rounds
     title_ko: pam_unix가 새 비밀번호를 SHA-512로, 10만 번 이상 반복해 해시함

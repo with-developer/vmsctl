@@ -1,0 +1,77 @@
+id: firewall.review-ufw-inactive
+version: 1
+title: Check whether the rules of ufw are loaded while its unit is not active
+title_ko: ufw 유닛이 활성 상태가 아닐 때 규칙이 적용되어 있는지 확인
+severity: medium
+description: >-
+  Applies on a running host where ufw is turned on (ENABLED=yes) and its unit, ufw.service, is not active. `systemctl stop ufw` takes the rules away
+  until the next boot, but the unit is not active either after `ufw enable` alone, which loads the rules without it. vmsctl does not read the rules of the kernel, so
+  a person has to look. It does not apply when the unit is active, when ufw is off or not installed (firewall.ufw-active fails then), nor to a
+  mounted root or an image.
+description_ko: >-
+  실행 중인 호스트에서 ufw가 켜져 있는데(ENABLED=yes) 유닛(ufw.service)이 활성 상태가 아닐 때 적용됩니다. `systemctl stop ufw`를 실행하면 다음 부팅까지
+  규칙이 사라지지만, 유닛 없이 규칙을 불러오는 `ufw enable`만 실행했을 때도 유닛은 활성 상태가 아닙니다. vmsctl은 커널에 적용된 규칙을 읽지 않으므로
+  사람이 확인해야 합니다. 유닛이 활성 상태이거나, ufw가 꺼져 있거나 설치되어 있지 않을 때(firewall.ufw-active가 실패합니다), 마운트한 루트와 이미지에는
+  해당하지 않습니다.
+rationale: >-
+  A firewall that is set up to start at boot and was stopped since lets everything in until somebody notices.
+rationale_ko: >-
+  부팅할 때 시작하도록 설정되어 있어도 그 뒤에 중지된 방화벽은 누군가 알아차릴 때까지 모든 트래픽을 받아들입니다.
+remediation: >-
+  Start the unit (`systemctl start ufw`). It loads the rules if they are not there, and the host is then as it will be after the next boot.
+remediation_ko: >-
+  유닛을 시작하세요(`systemctl start ufw`). 규칙이 적용되어 있지 않으면 불러오며, 다음에 부팅한 뒤와 같은 상태가 됩니다.
+applies: >-
+  target.live && firewall.ufw.present && "enabled" in firewall.ufw.settings && firewall.ufw.settings["enabled"].value == "yes" &&
+  !("ufw.service" in services.active)
+manual:
+  guidance: >-
+    Run `ufw status` as root. "Status: active" means that the rules are loaded; "inactive", or an error, that nothing is filtered.
+  guidance_ko: >-
+    root로 `ufw status`를 실행하세요. "Status: active"이면 규칙이 적용된 것이고, "inactive"이거나 오류가 나오면 아무것도 걸러지지 않는 것입니다.
+  show: >-
+    ["ufw is turned on, and ufw.service is not active"]
+tests:
+  - name: stopped, or turned on without the unit
+    facts:
+      firewall: {ufw: {present: true, settings: {enabled: {value: "yes", explicit: true, source: "/etc/ufw/ufw.conf:6"}}}}
+      services: {systemd: true, units: {"ufw.service": {enabled: true, masked: false, file: /usr/lib/systemd/system/ufw.service}}, active: {init.scope: running}}
+    want: MANUAL
+  - name: it accepts what no rule denies, and was stopped
+    facts:
+      firewall: {ufw: {present: true, settings: {enabled: {value: "yes", explicit: true, source: "/etc/ufw/ufw.conf:6"}}}, effective: {ufw: {value: "open: ufw accepts incoming traffic", explicit: true}}}
+      services: {systemd: true, units: {"ufw.service": {enabled: true, masked: false, file: /usr/lib/systemd/system/ufw.service}}, active: {init.scope: running}}
+    want: MANUAL
+  - name: systemd does not run, so nothing says that the unit is active
+    facts:
+      firewall: {ufw: {present: true, settings: {enabled: {value: "yes", explicit: true, source: "/etc/ufw/ufw.conf:6"}}}}
+      services: {systemd: true, units: {"ufw.service": {enabled: true, masked: false, file: /usr/lib/systemd/system/ufw.service}}, active: {}}
+    want: MANUAL
+  - name: its unit is active
+    facts:
+      firewall: {ufw: {present: true, settings: {enabled: {value: "yes", explicit: true, source: "/etc/ufw/ufw.conf:6"}}}}
+      services: {systemd: true, units: {"ufw.service": {enabled: true, masked: false, file: /usr/lib/systemd/system/ufw.service}}, active: {init.scope: running, ufw.service: exited}}
+    want: NOT_APPLICABLE
+  - name: off (firewall.ufw-active fails)
+    facts:
+      firewall: {ufw: {present: true, settings: {enabled: {value: "no", explicit: true, source: "/etc/ufw/ufw.conf:6"}}}}
+      services: {systemd: true, units: {"ufw.service": {enabled: true, masked: false, file: /usr/lib/systemd/system/ufw.service}}, active: {init.scope: running, ufw.service: exited}}
+    want: NOT_APPLICABLE
+  - name: not installed (firewall.ufw-active fails)
+    facts:
+      firewall: {ufw: {present: false, settings: {}}}
+      services: {systemd: true, units: {}, active: {init.scope: running}}
+    want: NOT_APPLICABLE
+  - name: a mounted root, where nothing runs
+    facts:
+      target: {live: false, image: false}
+      firewall: {ufw: {present: true, settings: {enabled: {value: "yes", explicit: true, source: "/etc/ufw/ufw.conf:6"}}}}
+      services: {systemd: true, units: {"ufw.service": {enabled: true, masked: false, file: /usr/lib/systemd/system/ufw.service}}, active: {}}
+    want: NOT_APPLICABLE
+  - name: whether its unit is active is not known
+    input: incomplete
+    incomplete: [services]
+    facts:
+      firewall: {ufw: {present: true, settings: {enabled: {value: "yes", explicit: true, source: "/etc/ufw/ufw.conf:6"}}}}
+      services: {systemd: true, units: {"ufw.service": {enabled: true, masked: false, file: /usr/lib/systemd/system/ufw.service}}, active: {}}
+    want: ERROR
