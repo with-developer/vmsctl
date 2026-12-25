@@ -96,3 +96,28 @@ repeatable `--profile`, `--verify-pack`, the pack identity in the result (`scan.
 `report`, waivers of pack controls bound to the profile digest, and the refusal of `--push` with a pack.
 Deferred: the lint of the literal fact and setting keys of a check against the keys the collectors emit (a
 typo in a map key passes a test with the same typo), and a total cap of the evidence a pack prints.
+
+## Amendment (2026-12-26, #740): parameters that only a profile sets
+
+Decided with v1.5.0's checks that take what they look at from the profile (`sysctl.parameter`, `ssh.setting`, `ssh.match-setting`,
+`services.unit-active`, `accounts.lockout-setting`, `accounts.pwquality-file-setting`). A pack could map them and give them nothing,
+because a string parameter had to keep its default, so they never applied.
+
+- **"Never weaker than a built-in check" stays.** It is about a check that asks for something by itself. A parameter whose default is empty, and
+  without which the check does not apply, has nothing to be weaker than. The rule file marks each such parameter with `from_profile`, and a
+  pack sets those and no others. An unmarked string parameter is refused as before; the mark is a decision about each check, made in review.
+- **Nothing is left out quietly.** A profile, built-in or of a pack, that omits a required one does not load. Before, the control
+  was not applicable on every host, so a pack that relied on that asked for nothing: refusing it does not go against what 1.x keeps ([compatibility](../compatibility.md)).
+- **The value is untrusted text.** It is at most 200 bytes without control characters. A name is one of a list in the rule file (`one_of`),
+  which a test keeps equal to, or part of, what the collector reads: an unknown kernel parameter or a misspelled keyword is
+  refused, not looked for and not found. A regular expression has to be one by itself, so that it cannot close the group that the check puts around it, and its
+  compiled size is limited, as counted repetition makes a short one large. RE2 matches in linear time, and the cost limit of an expression still holds.
+- **No value picks a file to read or a command to run.** The collectors take no parameters. `file` of
+  `accounts.pwquality-file-setting` is compared with the name of the file that set the value, and has to be a pwquality.conf file.
+- **No value shows a new secret.** The lists leave out the sshd keywords that hold a command or an environment, and the pwquality
+  settings that are not numbers. The arguments of `kernel.core_pattern` were never in the facts.
+- **What a reviewer sees.** A pack can still ask for too little (`pattern: ".*"`), as it can with a check of its own. The reference of the result
+  has the digest of the parameters, and `pack show` lists them, with quotes.
+
+Considered and not done: every string parameter with an empty default (that would open checks nobody looked at for this, among them
+`files.path-perms`, which lists the paths that it is given), and running the values against the facts only (a name that is not there would then pass in a check that lists violations).

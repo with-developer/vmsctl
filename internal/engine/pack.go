@@ -34,8 +34,8 @@ type PackContent struct {
 // Extend adds the checks and profiles of a pack to the content (ADR 0012). The pack is validated as the
 // built-in content is, and held to more: a check's area and a profile's ID start with PackPrefix and
 // collide with nothing, a profile does not take the title of another one, a parameter it sets for a check
-// is as strict as the check's default or stricter, and a control is at least as severe as the checks it
-// maps, because `--fail-on` gates on the severity of the control.
+// is as strict as the check's default or stricter, or one that only a profile sets, and a control is at
+// least as severe as the checks it maps, because `--fail-on` gates on the severity of the control.
 func (c *Content) Extend(p PackSource) (*PackContent, error) {
 	pc := &PackContent{Name: p.Name}
 	var errs []error
@@ -253,10 +253,23 @@ func holdProfile(file string, pr *Profile, checks map[string]*Check) ([]string, 
 	return notes, errors.Join(errs...)
 }
 
+// maxPackParam bounds the text that a pack's profile gives a parameter: it is in the result of every host.
+const maxPackParam = 200
+
 // notWeaker reports whether a profile's value for a parameter weakens the check: only the strict direction
 // of an integer parameter may differ from the default, and a value of any other kind has to be the default
-// (to accept a weaker setting, write a check of your own).
+// (to accept a weaker setting, write a check of your own). The exception are the parameters that only a profile sets
+// (ParamSpec.FromProfile): without them the check asks for nothing, so there is nothing to weaken.
 func notWeaker(ch *Check, name string, spec ParamSpec, v any) error {
+	if s, ok := v.(string); ok && spec.FromProfile != "" {
+		switch {
+		case len(s) > maxPackParam:
+			return fmt.Errorf("%s: parameter %s has more than %d bytes", ch.ID, name, maxPackParam)
+		case strings.ContainsFunc(s, isControl):
+			return fmt.Errorf("%s: parameter %s has a control character", ch.ID, name)
+		}
+		return nil
+	}
 	if spec.Type == "int" {
 		n, ok1 := asInt64(v)
 		def, ok2 := asInt64(spec.Default)
@@ -269,7 +282,7 @@ func notWeaker(ch *Check, name string, spec ParamSpec, v any) error {
 		return nil
 	}
 	if fmt.Sprint(v) != fmt.Sprint(spec.Default) {
-		return fmt.Errorf("%s: %s can only have its default %v (only integer parameters have a stricter direction)", ch.ID, name, spec.Default)
+		return fmt.Errorf("%s: %s can only have its default %v (only integer parameters have a stricter direction, and of the others a profile sets those that mean nothing without it)", ch.ID, name, spec.Default)
 	}
 	return nil
 }

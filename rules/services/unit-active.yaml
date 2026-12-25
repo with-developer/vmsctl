@@ -1,15 +1,15 @@
 id: services.unit-active
-version: 1
+version: 2
 title: A systemd unit that the control requires is running
 title_ko: 점검 항목이 요구하는 systemd 유닛이 실행 중임
 severity: medium
 description: >-
   Checks that the systemd unit named by the parameter `unit` (such as firewalld.service) is active on a running host, and that it is enabled, so
-  it starts at the next boot too, and not masked. In a mounted root nothing runs, so there only what starts at boot is checked. The profile that
+  it starts at the next boot too, and not masked. For an alias (sshd.service on Debian) the unit behind it counts. In a mounted root nothing runs, so there only what starts at boot is checked. The profile that
   uses this check says which unit. Only a profile sets the parameter.
 description_ko: >-
   매개변수 `unit`이 가리키는 systemd 유닛(예: firewalld.service)이 실행 중인 호스트에서 활성 상태인지, 그리고 활성화되어 있어 다음 부팅에도
-  시작하고 마스크되어 있지 않은지 확인합니다. 마운트한 루트에서는 실행되는 것이 없으므로 부팅할 때 시작하는지만 봅니다. 어느 유닛인지는 이 점검을
+  시작하고 마스크되어 있지 않은지 확인합니다. 별칭(Debian의 sshd.service 등)이면 실제 유닛으로 판정합니다. 마운트한 루트에서는 실행되는 것이 없으므로 부팅할 때 시작하는지만 봅니다. 어느 유닛인지는 이 점검을
   쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
 rationale: >-
   A service that is set up to start but has stopped, or failed, protects nothing; one that somebody started by hand is gone after the next boot.
@@ -24,12 +24,24 @@ remediation_ko: >-
 applies: >-
   params.unit != "" && services.systemd && !target.image
 params:
-  unit: {type: string, default: "", description: "The systemd unit that must be running, for example firewalld.service"}
+  unit:
+    type: string
+    default: ""
+    description: "The systemd unit that must be running, for example firewalld.service"
+    from_profile: required
+    matches: "[A-Za-z0-9:_.@\\\\-]+[.](service|socket|timer|path|mount|automount|target)"
 failure: >-
   The unit that the profile requires is not running, or is not enabled, is masked or does not exist.
 expect: >-
-  params.unit in services.units && services.units[params.unit].enabled && !services.units[params.unit].masked &&
-  (!target.live || (params.unit in services.active && services.active[params.unit] in ["running", "listening", "exited", "waiting", "active"]))
+  params.unit in services.units &&
+  ((services.units[params.unit].enabled && !services.units[params.unit].masked && services.units[params.unit].alias_of == "" &&
+    (!target.live || (params.unit in services.active &&
+     services.active[params.unit] in ["running", "listening", "exited", "waiting", "active", "mounted"]))) ||
+   (services.units[params.unit].alias_of != "" &&
+    services.units[params.unit].alias_of in services.units && services.units[services.units[params.unit].alias_of].enabled &&
+    !services.units[services.units[params.unit].alias_of].masked &&
+    (!target.live || (services.units[params.unit].alias_of in services.active &&
+     services.active[services.units[params.unit].alias_of] in ["running", "listening", "exited", "waiting", "active", "mounted"]))))
 tests:
   - name: enabled and running
     params: {unit: firewalld.service}
@@ -43,6 +55,48 @@ tests:
       target: {live: true}
       services: {systemd: true, active: {pcscd.socket: listening}, units: {pcscd.socket: {enabled: true, file: /usr/lib/systemd/system/pcscd.socket}}}
     want: PASS
+  - name: a mount unit
+    params: {unit: tmp.mount}
+    facts:
+      target: {live: true}
+      services: {systemd: true, active: {tmp.mount: mounted}, units: {tmp.mount: {enabled: true, file: /usr/lib/systemd/system/tmp.mount}}}
+    want: PASS
+  - name: an alias of a running unit
+    params: {unit: sshd.service}
+    facts:
+      target: {live: true}
+      services:
+        systemd: true
+        active: {ssh.service: running}
+        units: {sshd.service: {alias_of: ssh.service}, ssh.service: {enabled: true, file: /usr/lib/systemd/system/ssh.service}}
+    want: PASS
+  - name: an alias of a unit that is not enabled
+    params: {unit: sshd.service}
+    facts:
+      target: {live: true}
+      services:
+        systemd: true
+        active: {ssh.service: running}
+        units: {sshd.service: {alias_of: ssh.service, enabled: true}, ssh.service: {enabled: false, file: /usr/lib/systemd/system/ssh.service}}
+    want: FAIL
+  - name: an alias of a unit that does not run
+    params: {unit: sshd.service}
+    facts:
+      target: {live: true}
+      services:
+        systemd: true
+        active: {}
+        units: {sshd.service: {alias_of: ssh.service, enabled: true}, ssh.service: {enabled: true, file: /usr/lib/systemd/system/ssh.service}}
+    want: FAIL
+  - name: an alias of a masked unit in a mounted root
+    params: {unit: sshd.service}
+    facts:
+      target: {live: false}
+      services:
+        systemd: true
+        active: {}
+        units: {sshd.service: {alias_of: ssh.service, enabled: true}, ssh.service: {enabled: true, masked: true}}
+    want: FAIL
   - name: enabled in a mounted root, where nothing runs
     params: {unit: firewalld.service}
     facts:

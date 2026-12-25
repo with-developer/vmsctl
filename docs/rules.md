@@ -2168,8 +2168,8 @@ Checks that pam_faillock locks accounts in the login stack, and in that of the S
 
 **Parameters.**
 
-- `pattern` (string, default ``): A regular expression the whole value must match, for example [1-3]
-- `setting` (string, default ``): The faillock.conf setting, for example deny
+- `pattern` (string, set by the profile, required): A regular expression the whole value must match, for example [1-3]
+- `setting` (string, set by the profile, required): The faillock.conf setting, for example deny. One of `admin_group`, `audit`, `deny`, `dir`, `even_deny_root`, `fail_interval`, `local_users_only`, `no_log_info`, `nodelay`, `root_unlock_time`, `silent`, `unlock_time`
 
 #### `accounts.login-defs-setting`
 
@@ -2236,10 +2236,10 @@ Checks that pam_pwquality checks new passwords in the passwd service's PAM stack
 
 **Parameters.**
 
-- `file` (string, default ``): The only file that counts, for example /etc/security/pwquality.conf; empty for that file and those of pwquality.conf.d
-- `max` (string, default ``): The largest value allowed, a whole number; empty for no upper bound
-- `min` (string, default ``): The smallest value allowed, a whole number; empty for no lower bound
-- `setting` (string, default ``): The pwquality setting, for example minlen
+- `file` (string, set by the profile, optional): The only file that counts, for example /etc/security/pwquality.conf; empty for that file and those of pwquality.conf.d. Matches `/etc/security/pwquality[.]conf([.]d/[^/]+[.]conf)?`
+- `max` (string, set by the profile, required without min): The largest value allowed, a whole number; empty for no upper bound. Matches `-?[0-9]{1,9}`
+- `min` (string, set by the profile, required without max): The smallest value allowed, a whole number; empty for no lower bound. Matches `-?[0-9]{1,9}`
+- `setting` (string, set by the profile, required): The pwquality setting, for example minlen. One of `dcredit`, `dictcheck`, `difok`, `enforce_for_root`, `enforcing`, `gecoscheck`, `lcredit`, `local_users_only`, `maxclassrepeat`, `maxrepeat`, `maxsequence`, `minclass`, `minlen`, `ocredit`, `retry`, `ucredit`, `usercheck`, `usersubstr`
 
 #### `accounts.system-account-shells`
 
@@ -2406,7 +2406,7 @@ Lists the ways the automounter (autofs) is started: enabled units, units running
 
 A systemd unit that the control requires is running (점검 항목이 요구하는 systemd 유닛이 실행 중임) — severity medium, evaluates an expression.
 
-Checks that the systemd unit named by the parameter `unit` (such as firewalld.service) is active on a running host, and that it is enabled, so it starts at the next boot too, and not masked. In a mounted root nothing runs, so there only what starts at boot is checked. The profile that uses this check says which unit. Only a profile sets the parameter.
+Checks that the systemd unit named by the parameter `unit` (such as firewalld.service) is active on a running host, and that it is enabled, so it starts at the next boot too, and not masked. For an alias (sshd.service on Debian) the unit behind it counts. In a mounted root nothing runs, so there only what starts at boot is checked. The profile that uses this check says which unit. Only a profile sets the parameter.
 
 **Why.** A service that is set up to start but has stopped, or failed, protects nothing; one that somebody started by hand is gone after the next boot.
 
@@ -2414,7 +2414,7 @@ Checks that the systemd unit named by the parameter `unit` (such as firewalld.se
 
 **Parameters.**
 
-- `unit` (string, default ``): The systemd unit that must be running, for example firewalld.service
+- `unit` (string, set by the profile, required): The systemd unit that must be running, for example firewalld.service. Matches `[A-Za-z0-9:_.@\\-]+[.](service|socket|timer|path|mount|automount|target)`
 
 #### `services.unit-masked`
 
@@ -2442,10 +2442,10 @@ Lists the `Match` blocks of the OpenSSH server configuration that set the keywor
 
 **Parameters.**
 
-- `pattern` (string, default ``): A regular expression the whole value must match, for example no
-- `pattern_2` (string, default ``): A regular expression the whole value of setting_2 must match
-- `setting` (string, default ``): The sshd_config keyword in lower case, for example permitemptypasswords
-- `setting_2` (string, default ``): Another keyword of the same control, checked in the same way; empty for none
+- `pattern` (string, set by the profile, required): A regular expression the whole value must match, for example no
+- `pattern_2` (string, set by the profile, required with setting_2): A regular expression the whole value of setting_2 must match
+- `setting` (string, set by the profile, required): The sshd_config keyword in lower case, for example permitemptypasswords. One of `acceptenv`, `addressfamily`, `allowagentforwarding`, `allowgroups`, `allowstreamlocalforwarding`, `allowtcpforwarding`, `allowusers`, `authenticationmethods`, `authorizedkeyscommanduser`, `authorizedkeysfile`, `authorizedprincipalscommanduser`, `authorizedprincipalsfile`, `banner`, `casignaturealgorithms`, `channeltimeout`, `chrootdirectory`, `ciphers`, `clientalivecountmax`, `clientaliveinterval`, `compression`, `debianbanner`, `denygroups`, `denyusers`, `disableforwarding`, `exposeauthinfo`, `fingerprinthash`, `gatewayports`, `gssapiauthentication`, `gssapicleanupcredentials`, `gssapienablek5users`, `gssapikexalgorithms`, `gssapikeyexchange`, `gssapistorecredentialsonrekey`, `gssapistrictacceptorcheck`, `hostbasedacceptedalgorithms`, `hostbasedauthentication`, `hostbasedusesnamefrompacketonly`, `hostkey`, `hostkeyagent`, `hostkeyalgorithms`, `ignorerhosts`, `ignoreuserknownhosts`, `ipqos`, `kbdinteractiveauthentication`, `kerberosauthentication`, `kerberosorlocalpasswd`, `kerberosticketcleanup`, `kerberosuniqueccache`, `kerberosusekuserok`, `kexalgorithms`, `listenaddress`, `logingracetime`, `loglevel`, `macs`, `maxauthtries`, `maxsessions`, `maxstartups`, `modulifile`, `pamservicename`, `passwordauthentication`, `permitemptypasswords`, `permitlisten`, `permitopen`, `permitrootlogin`, `permittty`, `permittunnel`, `permituserenvironment`, `permituserrc`, `persourcemaxstartups`, `persourcenetblocksize`, `persourcepenaltyexemptlist`, `pidfile`, `port`, `printlastlog`, `printmotd`, `pubkeyacceptedalgorithms`, `pubkeyauthentication`, `pubkeyauthoptions`, `refuseconnection`, `rekeylimit`, `requiredrsasize`, `revokedkeys`, `streamlocalbindmask`, `streamlocalbindunlink`, `strictmodes`, `syslogfacility`, `tcpkeepalive`, `trustedusercakeys`, `unusedconnectiontimeout`, `usedns`, `usepam`, `x11displayoffset`, `x11forwarding`, `x11maxdisplays`, `x11uselocalhost`, `xauthlocation`
+- `setting_2` (string, set by the profile, required with pattern_2): Another keyword of the same control, checked in the same way; empty for none. One of `acceptenv`, `addressfamily`, `allowagentforwarding`, `allowgroups`, `allowstreamlocalforwarding`, `allowtcpforwarding`, `allowusers`, `authenticationmethods`, `authorizedkeyscommanduser`, `authorizedkeysfile`, `authorizedprincipalscommanduser`, `authorizedprincipalsfile`, `banner`, `casignaturealgorithms`, `channeltimeout`, `chrootdirectory`, `ciphers`, `clientalivecountmax`, `clientaliveinterval`, `compression`, `debianbanner`, `denygroups`, `denyusers`, `disableforwarding`, `exposeauthinfo`, `fingerprinthash`, `gatewayports`, `gssapiauthentication`, `gssapicleanupcredentials`, `gssapienablek5users`, `gssapikexalgorithms`, `gssapikeyexchange`, `gssapistorecredentialsonrekey`, `gssapistrictacceptorcheck`, `hostbasedacceptedalgorithms`, `hostbasedauthentication`, `hostbasedusesnamefrompacketonly`, `hostkey`, `hostkeyagent`, `hostkeyalgorithms`, `ignorerhosts`, `ignoreuserknownhosts`, `ipqos`, `kbdinteractiveauthentication`, `kerberosauthentication`, `kerberosorlocalpasswd`, `kerberosticketcleanup`, `kerberosuniqueccache`, `kerberosusekuserok`, `kexalgorithms`, `listenaddress`, `logingracetime`, `loglevel`, `macs`, `maxauthtries`, `maxsessions`, `maxstartups`, `modulifile`, `pamservicename`, `passwordauthentication`, `permitemptypasswords`, `permitlisten`, `permitopen`, `permitrootlogin`, `permittty`, `permittunnel`, `permituserenvironment`, `permituserrc`, `persourcemaxstartups`, `persourcenetblocksize`, `persourcepenaltyexemptlist`, `pidfile`, `port`, `printlastlog`, `printmotd`, `pubkeyacceptedalgorithms`, `pubkeyauthentication`, `pubkeyauthoptions`, `refuseconnection`, `rekeylimit`, `requiredrsasize`, `revokedkeys`, `streamlocalbindmask`, `streamlocalbindunlink`, `strictmodes`, `syslogfacility`, `tcpkeepalive`, `trustedusercakeys`, `unusedconnectiontimeout`, `usedns`, `usepam`, `x11displayoffset`, `x11forwarding`, `x11maxdisplays`, `x11uselocalhost`, `xauthlocation`
 
 #### `ssh.review-other-server`
 
@@ -2469,10 +2469,10 @@ Checks that a configuration file of the OpenSSH server under /etc/ssh sets the k
 
 **Parameters.**
 
-- `pattern` (string, default ``): A regular expression the whole value must match, for example no
-- `pattern_2` (string, default ``): A regular expression the whole value of setting_2 must match
-- `setting` (string, default ``): The sshd_config keyword in lower case, for example permitemptypasswords
-- `setting_2` (string, default ``): Another keyword of the same control, checked in the same way; empty for none
+- `pattern` (string, set by the profile, required): A regular expression the whole value must match, for example no
+- `pattern_2` (string, set by the profile, required with setting_2): A regular expression the whole value of setting_2 must match
+- `setting` (string, set by the profile, required): The sshd_config keyword in lower case, for example permitemptypasswords. One of `acceptenv`, `addressfamily`, `allowagentforwarding`, `allowgroups`, `allowstreamlocalforwarding`, `allowtcpforwarding`, `allowusers`, `authenticationmethods`, `authorizedkeyscommanduser`, `authorizedkeysfile`, `authorizedprincipalscommanduser`, `authorizedprincipalsfile`, `banner`, `casignaturealgorithms`, `channeltimeout`, `chrootdirectory`, `ciphers`, `clientalivecountmax`, `clientaliveinterval`, `compression`, `debianbanner`, `denygroups`, `denyusers`, `disableforwarding`, `exposeauthinfo`, `fingerprinthash`, `gatewayports`, `gssapiauthentication`, `gssapicleanupcredentials`, `gssapienablek5users`, `gssapikexalgorithms`, `gssapikeyexchange`, `gssapistorecredentialsonrekey`, `gssapistrictacceptorcheck`, `hostbasedacceptedalgorithms`, `hostbasedauthentication`, `hostbasedusesnamefrompacketonly`, `hostkey`, `hostkeyagent`, `hostkeyalgorithms`, `ignorerhosts`, `ignoreuserknownhosts`, `ipqos`, `kbdinteractiveauthentication`, `kerberosauthentication`, `kerberosorlocalpasswd`, `kerberosticketcleanup`, `kerberosuniqueccache`, `kerberosusekuserok`, `kexalgorithms`, `listenaddress`, `logingracetime`, `loglevel`, `macs`, `maxauthtries`, `maxsessions`, `maxstartups`, `modulifile`, `pamservicename`, `passwordauthentication`, `permitemptypasswords`, `permitlisten`, `permitopen`, `permitrootlogin`, `permittty`, `permittunnel`, `permituserenvironment`, `permituserrc`, `persourcemaxstartups`, `persourcenetblocksize`, `persourcepenaltyexemptlist`, `pidfile`, `port`, `printlastlog`, `printmotd`, `pubkeyacceptedalgorithms`, `pubkeyauthentication`, `pubkeyauthoptions`, `refuseconnection`, `rekeylimit`, `requiredrsasize`, `revokedkeys`, `streamlocalbindmask`, `streamlocalbindunlink`, `strictmodes`, `syslogfacility`, `tcpkeepalive`, `trustedusercakeys`, `unusedconnectiontimeout`, `usedns`, `usepam`, `x11displayoffset`, `x11forwarding`, `x11maxdisplays`, `x11uselocalhost`, `xauthlocation`
+- `setting_2` (string, set by the profile, required with pattern_2): Another keyword of the same control, checked in the same way; empty for none. One of `acceptenv`, `addressfamily`, `allowagentforwarding`, `allowgroups`, `allowstreamlocalforwarding`, `allowtcpforwarding`, `allowusers`, `authenticationmethods`, `authorizedkeyscommanduser`, `authorizedkeysfile`, `authorizedprincipalscommanduser`, `authorizedprincipalsfile`, `banner`, `casignaturealgorithms`, `channeltimeout`, `chrootdirectory`, `ciphers`, `clientalivecountmax`, `clientaliveinterval`, `compression`, `debianbanner`, `denygroups`, `denyusers`, `disableforwarding`, `exposeauthinfo`, `fingerprinthash`, `gatewayports`, `gssapiauthentication`, `gssapicleanupcredentials`, `gssapienablek5users`, `gssapikexalgorithms`, `gssapikeyexchange`, `gssapistorecredentialsonrekey`, `gssapistrictacceptorcheck`, `hostbasedacceptedalgorithms`, `hostbasedauthentication`, `hostbasedusesnamefrompacketonly`, `hostkey`, `hostkeyagent`, `hostkeyalgorithms`, `ignorerhosts`, `ignoreuserknownhosts`, `ipqos`, `kbdinteractiveauthentication`, `kerberosauthentication`, `kerberosorlocalpasswd`, `kerberosticketcleanup`, `kerberosuniqueccache`, `kerberosusekuserok`, `kexalgorithms`, `listenaddress`, `logingracetime`, `loglevel`, `macs`, `maxauthtries`, `maxsessions`, `maxstartups`, `modulifile`, `pamservicename`, `passwordauthentication`, `permitemptypasswords`, `permitlisten`, `permitopen`, `permitrootlogin`, `permittty`, `permittunnel`, `permituserenvironment`, `permituserrc`, `persourcemaxstartups`, `persourcenetblocksize`, `persourcepenaltyexemptlist`, `pidfile`, `port`, `printlastlog`, `printmotd`, `pubkeyacceptedalgorithms`, `pubkeyauthentication`, `pubkeyauthoptions`, `refuseconnection`, `rekeylimit`, `requiredrsasize`, `revokedkeys`, `streamlocalbindmask`, `streamlocalbindunlink`, `strictmodes`, `syslogfacility`, `tcpkeepalive`, `trustedusercakeys`, `unusedconnectiontimeout`, `usedns`, `usepam`, `x11displayoffset`, `x11forwarding`, `x11maxdisplays`, `x11uselocalhost`, `xauthlocation`
 
 #### `sysctl.dmesg-restrict`
 
@@ -2506,8 +2506,8 @@ Checks that the kernel parameter named by the parameter `name` (such as kernel.k
 
 **Parameters.**
 
-- `name` (string, default ``): The kernel parameter with dots, for example kernel.kexec_load_disabled
-- `value` (string, default ``): The value it must have, for example 1
+- `name` (string, set by the profile, required): The kernel parameter with dots, for example kernel.kexec_load_disabled. One of `fs.protected_hardlinks`, `fs.protected_symlinks`, `fs.suid_dumpable`, `kernel.core_pattern`, `kernel.dmesg_restrict`, `kernel.kexec_load_disabled`, `kernel.kptr_restrict`, `kernel.perf_event_paranoid`, `kernel.randomize_va_space`, `kernel.unprivileged_bpf_disabled`, `kernel.yama.ptrace_scope`, `net.core.bpf_jit_harden`, `net.ipv4.conf.all.accept_redirects`, `net.ipv4.conf.all.accept_source_route`, `net.ipv4.conf.all.forwarding`, `net.ipv4.conf.all.log_martians`, `net.ipv4.conf.all.rp_filter`, `net.ipv4.conf.all.send_redirects`, `net.ipv4.conf.default.accept_redirects`, `net.ipv4.conf.default.accept_source_route`, `net.ipv4.conf.default.log_martians`, `net.ipv4.conf.default.rp_filter`, `net.ipv4.conf.default.send_redirects`, `net.ipv4.icmp_echo_ignore_broadcasts`, `net.ipv4.icmp_ignore_bogus_error_responses`, `net.ipv4.ip_forward`, `net.ipv4.tcp_syncookies`, `net.ipv6.conf.all.accept_ra`, `net.ipv6.conf.all.accept_redirects`, `net.ipv6.conf.all.accept_source_route`, `net.ipv6.conf.all.forwarding`, `net.ipv6.conf.default.accept_ra`, `net.ipv6.conf.default.accept_redirects`, `net.ipv6.conf.default.accept_source_route`, `user.max_user_namespaces`
+- `value` (string, set by the profile, required): The value it must have, one word, for example 1. Matches `[^ ]+`
 
 #### `sysctl.syncookies`
 
@@ -2699,10 +2699,10 @@ Checks that pam_pwquality checks new passwords in the passwd service's PAM stack
 
 **Parameters.**
 
-- `file` (string, default ``): The only file that counts, for example /etc/security/pwquality.conf; empty for that file and those of pwquality.conf.d
-- `max` (string, default ``): The largest value allowed, a whole number; empty for no upper bound
-- `min` (string, default ``): The smallest value allowed, a whole number; empty for no lower bound
-- `setting` (string, default ``): The pwquality setting, for example minlen
+- `file` (string, set by the profile, optional): The only file that counts, for example /etc/security/pwquality.conf; empty for that file and those of pwquality.conf.d. Matches `/etc/security/pwquality[.]conf([.]d/[^/]+[.]conf)?`
+- `max` (string, set by the profile, required without min): The largest value allowed, a whole number; empty for no upper bound. Matches `-?[0-9]{1,9}`
+- `min` (string, set by the profile, required without max): The smallest value allowed, a whole number; empty for no lower bound. Matches `-?[0-9]{1,9}`
+- `setting` (string, set by the profile, required): The pwquality setting, for example minlen. One of `dcredit`, `dictcheck`, `difok`, `enforce_for_root`, `enforcing`, `gecoscheck`, `lcredit`, `local_users_only`, `maxclassrepeat`, `maxrepeat`, `maxsequence`, `minclass`, `minlen`, `ocredit`, `retry`, `ucredit`, `usercheck`, `usersubstr`
 
 #### `accounts.root-locked`
 
@@ -2845,7 +2845,7 @@ Checks that the package named by the parameter `package` is installed (dpkg or r
 
 A systemd unit that the control requires is running (점검 항목이 요구하는 systemd 유닛이 실행 중임) — severity medium, evaluates an expression.
 
-Checks that the systemd unit named by the parameter `unit` (such as firewalld.service) is active on a running host, and that it is enabled, so it starts at the next boot too, and not masked. In a mounted root nothing runs, so there only what starts at boot is checked. The profile that uses this check says which unit. Only a profile sets the parameter.
+Checks that the systemd unit named by the parameter `unit` (such as firewalld.service) is active on a running host, and that it is enabled, so it starts at the next boot too, and not masked. For an alias (sshd.service on Debian) the unit behind it counts. In a mounted root nothing runs, so there only what starts at boot is checked. The profile that uses this check says which unit. Only a profile sets the parameter.
 
 **Why.** A service that is set up to start but has stopped, or failed, protects nothing; one that somebody started by hand is gone after the next boot.
 
@@ -2853,7 +2853,7 @@ Checks that the systemd unit named by the parameter `unit` (such as firewalld.se
 
 **Parameters.**
 
-- `unit` (string, default ``): The systemd unit that must be running, for example firewalld.service
+- `unit` (string, set by the profile, required): The systemd unit that must be running, for example firewalld.service. Matches `[A-Za-z0-9:_.@\\-]+[.](service|socket|timer|path|mount|automount|target)`
 
 #### `services.unit-enabled`
 
@@ -2910,10 +2910,10 @@ Lists the `Match` blocks of the OpenSSH server configuration that set the keywor
 
 **Parameters.**
 
-- `pattern` (string, default ``): A regular expression the whole value must match, for example no
-- `pattern_2` (string, default ``): A regular expression the whole value of setting_2 must match
-- `setting` (string, default ``): The sshd_config keyword in lower case, for example permitemptypasswords
-- `setting_2` (string, default ``): Another keyword of the same control, checked in the same way; empty for none
+- `pattern` (string, set by the profile, required): A regular expression the whole value must match, for example no
+- `pattern_2` (string, set by the profile, required with setting_2): A regular expression the whole value of setting_2 must match
+- `setting` (string, set by the profile, required): The sshd_config keyword in lower case, for example permitemptypasswords. One of `acceptenv`, `addressfamily`, `allowagentforwarding`, `allowgroups`, `allowstreamlocalforwarding`, `allowtcpforwarding`, `allowusers`, `authenticationmethods`, `authorizedkeyscommanduser`, `authorizedkeysfile`, `authorizedprincipalscommanduser`, `authorizedprincipalsfile`, `banner`, `casignaturealgorithms`, `channeltimeout`, `chrootdirectory`, `ciphers`, `clientalivecountmax`, `clientaliveinterval`, `compression`, `debianbanner`, `denygroups`, `denyusers`, `disableforwarding`, `exposeauthinfo`, `fingerprinthash`, `gatewayports`, `gssapiauthentication`, `gssapicleanupcredentials`, `gssapienablek5users`, `gssapikexalgorithms`, `gssapikeyexchange`, `gssapistorecredentialsonrekey`, `gssapistrictacceptorcheck`, `hostbasedacceptedalgorithms`, `hostbasedauthentication`, `hostbasedusesnamefrompacketonly`, `hostkey`, `hostkeyagent`, `hostkeyalgorithms`, `ignorerhosts`, `ignoreuserknownhosts`, `ipqos`, `kbdinteractiveauthentication`, `kerberosauthentication`, `kerberosorlocalpasswd`, `kerberosticketcleanup`, `kerberosuniqueccache`, `kerberosusekuserok`, `kexalgorithms`, `listenaddress`, `logingracetime`, `loglevel`, `macs`, `maxauthtries`, `maxsessions`, `maxstartups`, `modulifile`, `pamservicename`, `passwordauthentication`, `permitemptypasswords`, `permitlisten`, `permitopen`, `permitrootlogin`, `permittty`, `permittunnel`, `permituserenvironment`, `permituserrc`, `persourcemaxstartups`, `persourcenetblocksize`, `persourcepenaltyexemptlist`, `pidfile`, `port`, `printlastlog`, `printmotd`, `pubkeyacceptedalgorithms`, `pubkeyauthentication`, `pubkeyauthoptions`, `refuseconnection`, `rekeylimit`, `requiredrsasize`, `revokedkeys`, `streamlocalbindmask`, `streamlocalbindunlink`, `strictmodes`, `syslogfacility`, `tcpkeepalive`, `trustedusercakeys`, `unusedconnectiontimeout`, `usedns`, `usepam`, `x11displayoffset`, `x11forwarding`, `x11maxdisplays`, `x11uselocalhost`, `xauthlocation`
+- `setting_2` (string, set by the profile, required with pattern_2): Another keyword of the same control, checked in the same way; empty for none. One of `acceptenv`, `addressfamily`, `allowagentforwarding`, `allowgroups`, `allowstreamlocalforwarding`, `allowtcpforwarding`, `allowusers`, `authenticationmethods`, `authorizedkeyscommanduser`, `authorizedkeysfile`, `authorizedprincipalscommanduser`, `authorizedprincipalsfile`, `banner`, `casignaturealgorithms`, `channeltimeout`, `chrootdirectory`, `ciphers`, `clientalivecountmax`, `clientaliveinterval`, `compression`, `debianbanner`, `denygroups`, `denyusers`, `disableforwarding`, `exposeauthinfo`, `fingerprinthash`, `gatewayports`, `gssapiauthentication`, `gssapicleanupcredentials`, `gssapienablek5users`, `gssapikexalgorithms`, `gssapikeyexchange`, `gssapistorecredentialsonrekey`, `gssapistrictacceptorcheck`, `hostbasedacceptedalgorithms`, `hostbasedauthentication`, `hostbasedusesnamefrompacketonly`, `hostkey`, `hostkeyagent`, `hostkeyalgorithms`, `ignorerhosts`, `ignoreuserknownhosts`, `ipqos`, `kbdinteractiveauthentication`, `kerberosauthentication`, `kerberosorlocalpasswd`, `kerberosticketcleanup`, `kerberosuniqueccache`, `kerberosusekuserok`, `kexalgorithms`, `listenaddress`, `logingracetime`, `loglevel`, `macs`, `maxauthtries`, `maxsessions`, `maxstartups`, `modulifile`, `pamservicename`, `passwordauthentication`, `permitemptypasswords`, `permitlisten`, `permitopen`, `permitrootlogin`, `permittty`, `permittunnel`, `permituserenvironment`, `permituserrc`, `persourcemaxstartups`, `persourcenetblocksize`, `persourcepenaltyexemptlist`, `pidfile`, `port`, `printlastlog`, `printmotd`, `pubkeyacceptedalgorithms`, `pubkeyauthentication`, `pubkeyauthoptions`, `refuseconnection`, `rekeylimit`, `requiredrsasize`, `revokedkeys`, `streamlocalbindmask`, `streamlocalbindunlink`, `strictmodes`, `syslogfacility`, `tcpkeepalive`, `trustedusercakeys`, `unusedconnectiontimeout`, `usedns`, `usepam`, `x11displayoffset`, `x11forwarding`, `x11maxdisplays`, `x11uselocalhost`, `xauthlocation`
 
 #### `ssh.review-other-server`
 
@@ -2937,10 +2937,10 @@ Checks that a configuration file of the OpenSSH server under /etc/ssh sets the k
 
 **Parameters.**
 
-- `pattern` (string, default ``): A regular expression the whole value must match, for example no
-- `pattern_2` (string, default ``): A regular expression the whole value of setting_2 must match
-- `setting` (string, default ``): The sshd_config keyword in lower case, for example permitemptypasswords
-- `setting_2` (string, default ``): Another keyword of the same control, checked in the same way; empty for none
+- `pattern` (string, set by the profile, required): A regular expression the whole value must match, for example no
+- `pattern_2` (string, set by the profile, required with setting_2): A regular expression the whole value of setting_2 must match
+- `setting` (string, set by the profile, required): The sshd_config keyword in lower case, for example permitemptypasswords. One of `acceptenv`, `addressfamily`, `allowagentforwarding`, `allowgroups`, `allowstreamlocalforwarding`, `allowtcpforwarding`, `allowusers`, `authenticationmethods`, `authorizedkeyscommanduser`, `authorizedkeysfile`, `authorizedprincipalscommanduser`, `authorizedprincipalsfile`, `banner`, `casignaturealgorithms`, `channeltimeout`, `chrootdirectory`, `ciphers`, `clientalivecountmax`, `clientaliveinterval`, `compression`, `debianbanner`, `denygroups`, `denyusers`, `disableforwarding`, `exposeauthinfo`, `fingerprinthash`, `gatewayports`, `gssapiauthentication`, `gssapicleanupcredentials`, `gssapienablek5users`, `gssapikexalgorithms`, `gssapikeyexchange`, `gssapistorecredentialsonrekey`, `gssapistrictacceptorcheck`, `hostbasedacceptedalgorithms`, `hostbasedauthentication`, `hostbasedusesnamefrompacketonly`, `hostkey`, `hostkeyagent`, `hostkeyalgorithms`, `ignorerhosts`, `ignoreuserknownhosts`, `ipqos`, `kbdinteractiveauthentication`, `kerberosauthentication`, `kerberosorlocalpasswd`, `kerberosticketcleanup`, `kerberosuniqueccache`, `kerberosusekuserok`, `kexalgorithms`, `listenaddress`, `logingracetime`, `loglevel`, `macs`, `maxauthtries`, `maxsessions`, `maxstartups`, `modulifile`, `pamservicename`, `passwordauthentication`, `permitemptypasswords`, `permitlisten`, `permitopen`, `permitrootlogin`, `permittty`, `permittunnel`, `permituserenvironment`, `permituserrc`, `persourcemaxstartups`, `persourcenetblocksize`, `persourcepenaltyexemptlist`, `pidfile`, `port`, `printlastlog`, `printmotd`, `pubkeyacceptedalgorithms`, `pubkeyauthentication`, `pubkeyauthoptions`, `refuseconnection`, `rekeylimit`, `requiredrsasize`, `revokedkeys`, `streamlocalbindmask`, `streamlocalbindunlink`, `strictmodes`, `syslogfacility`, `tcpkeepalive`, `trustedusercakeys`, `unusedconnectiontimeout`, `usedns`, `usepam`, `x11displayoffset`, `x11forwarding`, `x11maxdisplays`, `x11uselocalhost`, `xauthlocation`
+- `setting_2` (string, set by the profile, required with pattern_2): Another keyword of the same control, checked in the same way; empty for none. One of `acceptenv`, `addressfamily`, `allowagentforwarding`, `allowgroups`, `allowstreamlocalforwarding`, `allowtcpforwarding`, `allowusers`, `authenticationmethods`, `authorizedkeyscommanduser`, `authorizedkeysfile`, `authorizedprincipalscommanduser`, `authorizedprincipalsfile`, `banner`, `casignaturealgorithms`, `channeltimeout`, `chrootdirectory`, `ciphers`, `clientalivecountmax`, `clientaliveinterval`, `compression`, `debianbanner`, `denygroups`, `denyusers`, `disableforwarding`, `exposeauthinfo`, `fingerprinthash`, `gatewayports`, `gssapiauthentication`, `gssapicleanupcredentials`, `gssapienablek5users`, `gssapikexalgorithms`, `gssapikeyexchange`, `gssapistorecredentialsonrekey`, `gssapistrictacceptorcheck`, `hostbasedacceptedalgorithms`, `hostbasedauthentication`, `hostbasedusesnamefrompacketonly`, `hostkey`, `hostkeyagent`, `hostkeyalgorithms`, `ignorerhosts`, `ignoreuserknownhosts`, `ipqos`, `kbdinteractiveauthentication`, `kerberosauthentication`, `kerberosorlocalpasswd`, `kerberosticketcleanup`, `kerberosuniqueccache`, `kerberosusekuserok`, `kexalgorithms`, `listenaddress`, `logingracetime`, `loglevel`, `macs`, `maxauthtries`, `maxsessions`, `maxstartups`, `modulifile`, `pamservicename`, `passwordauthentication`, `permitemptypasswords`, `permitlisten`, `permitopen`, `permitrootlogin`, `permittty`, `permittunnel`, `permituserenvironment`, `permituserrc`, `persourcemaxstartups`, `persourcenetblocksize`, `persourcepenaltyexemptlist`, `pidfile`, `port`, `printlastlog`, `printmotd`, `pubkeyacceptedalgorithms`, `pubkeyauthentication`, `pubkeyauthoptions`, `refuseconnection`, `rekeylimit`, `requiredrsasize`, `revokedkeys`, `streamlocalbindmask`, `streamlocalbindunlink`, `strictmodes`, `syslogfacility`, `tcpkeepalive`, `trustedusercakeys`, `unusedconnectiontimeout`, `usedns`, `usepam`, `x11displayoffset`, `x11forwarding`, `x11maxdisplays`, `x11uselocalhost`, `xauthlocation`
 
 #### `sysctl.aslr`
 

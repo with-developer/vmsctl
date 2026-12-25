@@ -2,5 +2,5 @@
 # built-in checks, to a profile of its own.
 format: 1
 name: acme
-version: 1.0.0
+version: 1.1.0
 description: Acme's baseline, an example of a policy pack

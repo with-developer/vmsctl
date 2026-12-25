@@ -2167,8 +2167,8 @@ pam_faillock이 로그인 스택에서, 그리고 SSH 서버가 있으면 그 �
 
 **매개변수** (설명은 영어).
 
-- `pattern` (string, 기본값 ``): A regular expression the whole value must match, for example [1-3]
-- `setting` (string, 기본값 ``): The faillock.conf setting, for example deny
+- `pattern` (string, 프로파일이 지정, 필수): A regular expression the whole value must match, for example [1-3]
+- `setting` (string, 프로파일이 지정, 필수): The faillock.conf setting, for example deny. 쓸 수 있는 값: `admin_group`, `audit`, `deny`, `dir`, `even_deny_root`, `fail_interval`, `local_users_only`, `no_log_info`, `nodelay`, `root_unlock_time`, `silent`, `unlock_time`
 
 #### `accounts.login-defs-setting`
 
@@ -2235,10 +2235,10 @@ passwd 서비스의 PAM 스택에서 pam_pwquality가 경고만 하는 모드가
 
 **매개변수** (설명은 영어).
 
-- `file` (string, 기본값 ``): The only file that counts, for example /etc/security/pwquality.conf; empty for that file and those of pwquality.conf.d
-- `max` (string, 기본값 ``): The largest value allowed, a whole number; empty for no upper bound
-- `min` (string, 기본값 ``): The smallest value allowed, a whole number; empty for no lower bound
-- `setting` (string, 기본값 ``): The pwquality setting, for example minlen
+- `file` (string, 프로파일이 지정, 선택): The only file that counts, for example /etc/security/pwquality.conf; empty for that file and those of pwquality.conf.d. 형식: `/etc/security/pwquality[.]conf([.]d/[^/]+[.]conf)?`
+- `max` (string, 프로파일이 지정, min 없이 쓰면 필수): The largest value allowed, a whole number; empty for no upper bound. 형식: `-?[0-9]{1,9}`
+- `min` (string, 프로파일이 지정, max 없이 쓰면 필수): The smallest value allowed, a whole number; empty for no lower bound. 형식: `-?[0-9]{1,9}`
+- `setting` (string, 프로파일이 지정, 필수): The pwquality setting, for example minlen. 쓸 수 있는 값: `dcredit`, `dictcheck`, `difok`, `enforce_for_root`, `enforcing`, `gecoscheck`, `lcredit`, `local_users_only`, `maxclassrepeat`, `maxrepeat`, `maxsequence`, `minclass`, `minlen`, `ocredit`, `retry`, `ucredit`, `usercheck`, `usersubstr`
 
 #### `accounts.system-account-shells`
 
@@ -2405,7 +2405,7 @@ SELinux는 /etc/selinux/config가 SELINUX=enforcing으로 설정되어 있는지
 
 점검 항목이 요구하는 systemd 유닛이 실행 중임 — 심각도 중간, 식을 평가합니다.
 
-매개변수 `unit`이 가리키는 systemd 유닛(예: firewalld.service)이 실행 중인 호스트에서 활성 상태인지, 그리고 활성화되어 있어 다음 부팅에도 시작하고 마스크되어 있지 않은지 확인합니다. 마운트한 루트에서는 실행되는 것이 없으므로 부팅할 때 시작하는지만 봅니다. 어느 유닛인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+매개변수 `unit`이 가리키는 systemd 유닛(예: firewalld.service)이 실행 중인 호스트에서 활성 상태인지, 그리고 활성화되어 있어 다음 부팅에도 시작하고 마스크되어 있지 않은지 확인합니다. 별칭(Debian의 sshd.service 등)이면 실제 유닛으로 판정합니다. 마운트한 루트에서는 실행되는 것이 없으므로 부팅할 때 시작하는지만 봅니다. 어느 유닛인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
 
 **이유.** 시작하도록 설정되어 있어도 멈췄거나 실패한 서비스는 아무것도 지키지 못하고, 손으로 시작한 서비스는 다음에 부팅하면 사라집니다.
 
@@ -2413,7 +2413,7 @@ SELinux는 /etc/selinux/config가 SELINUX=enforcing으로 설정되어 있는지
 
 **매개변수** (설명은 영어).
 
-- `unit` (string, 기본값 ``): The systemd unit that must be running, for example firewalld.service
+- `unit` (string, 프로파일이 지정, 필수): The systemd unit that must be running, for example firewalld.service. 형식: `[A-Za-z0-9:_.@\\-]+[.](service|socket|timer|path|mount|automount|target)`
 
 #### `services.unit-masked`
 
@@ -2441,10 +2441,10 @@ OpenSSH 서버 설정의 `Match` 블록 중에서 매개변수 `setting`이 가�
 
 **매개변수** (설명은 영어).
 
-- `pattern` (string, 기본값 ``): A regular expression the whole value must match, for example no
-- `pattern_2` (string, 기본값 ``): A regular expression the whole value of setting_2 must match
-- `setting` (string, 기본값 ``): The sshd_config keyword in lower case, for example permitemptypasswords
-- `setting_2` (string, 기본값 ``): Another keyword of the same control, checked in the same way; empty for none
+- `pattern` (string, 프로파일이 지정, 필수): A regular expression the whole value must match, for example no
+- `pattern_2` (string, 프로파일이 지정, setting_2와(과) 함께 쓰며 그때는 필수): A regular expression the whole value of setting_2 must match
+- `setting` (string, 프로파일이 지정, 필수): The sshd_config keyword in lower case, for example permitemptypasswords. 쓸 수 있는 값: `acceptenv`, `addressfamily`, `allowagentforwarding`, `allowgroups`, `allowstreamlocalforwarding`, `allowtcpforwarding`, `allowusers`, `authenticationmethods`, `authorizedkeyscommanduser`, `authorizedkeysfile`, `authorizedprincipalscommanduser`, `authorizedprincipalsfile`, `banner`, `casignaturealgorithms`, `channeltimeout`, `chrootdirectory`, `ciphers`, `clientalivecountmax`, `clientaliveinterval`, `compression`, `debianbanner`, `denygroups`, `denyusers`, `disableforwarding`, `exposeauthinfo`, `fingerprinthash`, `gatewayports`, `gssapiauthentication`, `gssapicleanupcredentials`, `gssapienablek5users`, `gssapikexalgorithms`, `gssapikeyexchange`, `gssapistorecredentialsonrekey`, `gssapistrictacceptorcheck`, `hostbasedacceptedalgorithms`, `hostbasedauthentication`, `hostbasedusesnamefrompacketonly`, `hostkey`, `hostkeyagent`, `hostkeyalgorithms`, `ignorerhosts`, `ignoreuserknownhosts`, `ipqos`, `kbdinteractiveauthentication`, `kerberosauthentication`, `kerberosorlocalpasswd`, `kerberosticketcleanup`, `kerberosuniqueccache`, `kerberosusekuserok`, `kexalgorithms`, `listenaddress`, `logingracetime`, `loglevel`, `macs`, `maxauthtries`, `maxsessions`, `maxstartups`, `modulifile`, `pamservicename`, `passwordauthentication`, `permitemptypasswords`, `permitlisten`, `permitopen`, `permitrootlogin`, `permittty`, `permittunnel`, `permituserenvironment`, `permituserrc`, `persourcemaxstartups`, `persourcenetblocksize`, `persourcepenaltyexemptlist`, `pidfile`, `port`, `printlastlog`, `printmotd`, `pubkeyacceptedalgorithms`, `pubkeyauthentication`, `pubkeyauthoptions`, `refuseconnection`, `rekeylimit`, `requiredrsasize`, `revokedkeys`, `streamlocalbindmask`, `streamlocalbindunlink`, `strictmodes`, `syslogfacility`, `tcpkeepalive`, `trustedusercakeys`, `unusedconnectiontimeout`, `usedns`, `usepam`, `x11displayoffset`, `x11forwarding`, `x11maxdisplays`, `x11uselocalhost`, `xauthlocation`
+- `setting_2` (string, 프로파일이 지정, pattern_2와(과) 함께 쓰며 그때는 필수): Another keyword of the same control, checked in the same way; empty for none. 쓸 수 있는 값: `acceptenv`, `addressfamily`, `allowagentforwarding`, `allowgroups`, `allowstreamlocalforwarding`, `allowtcpforwarding`, `allowusers`, `authenticationmethods`, `authorizedkeyscommanduser`, `authorizedkeysfile`, `authorizedprincipalscommanduser`, `authorizedprincipalsfile`, `banner`, `casignaturealgorithms`, `channeltimeout`, `chrootdirectory`, `ciphers`, `clientalivecountmax`, `clientaliveinterval`, `compression`, `debianbanner`, `denygroups`, `denyusers`, `disableforwarding`, `exposeauthinfo`, `fingerprinthash`, `gatewayports`, `gssapiauthentication`, `gssapicleanupcredentials`, `gssapienablek5users`, `gssapikexalgorithms`, `gssapikeyexchange`, `gssapistorecredentialsonrekey`, `gssapistrictacceptorcheck`, `hostbasedacceptedalgorithms`, `hostbasedauthentication`, `hostbasedusesnamefrompacketonly`, `hostkey`, `hostkeyagent`, `hostkeyalgorithms`, `ignorerhosts`, `ignoreuserknownhosts`, `ipqos`, `kbdinteractiveauthentication`, `kerberosauthentication`, `kerberosorlocalpasswd`, `kerberosticketcleanup`, `kerberosuniqueccache`, `kerberosusekuserok`, `kexalgorithms`, `listenaddress`, `logingracetime`, `loglevel`, `macs`, `maxauthtries`, `maxsessions`, `maxstartups`, `modulifile`, `pamservicename`, `passwordauthentication`, `permitemptypasswords`, `permitlisten`, `permitopen`, `permitrootlogin`, `permittty`, `permittunnel`, `permituserenvironment`, `permituserrc`, `persourcemaxstartups`, `persourcenetblocksize`, `persourcepenaltyexemptlist`, `pidfile`, `port`, `printlastlog`, `printmotd`, `pubkeyacceptedalgorithms`, `pubkeyauthentication`, `pubkeyauthoptions`, `refuseconnection`, `rekeylimit`, `requiredrsasize`, `revokedkeys`, `streamlocalbindmask`, `streamlocalbindunlink`, `strictmodes`, `syslogfacility`, `tcpkeepalive`, `trustedusercakeys`, `unusedconnectiontimeout`, `usedns`, `usepam`, `x11displayoffset`, `x11forwarding`, `x11maxdisplays`, `x11uselocalhost`, `xauthlocation`
 
 #### `ssh.review-other-server`
 
@@ -2468,10 +2468,10 @@ OpenSSH가 아닌 SSH 서버(dropbear, tinysshd, lshd, wolfsshd, Tectia)를 syst
 
 **매개변수** (설명은 영어).
 
-- `pattern` (string, 기본값 ``): A regular expression the whole value must match, for example no
-- `pattern_2` (string, 기본값 ``): A regular expression the whole value of setting_2 must match
-- `setting` (string, 기본값 ``): The sshd_config keyword in lower case, for example permitemptypasswords
-- `setting_2` (string, 기본값 ``): Another keyword of the same control, checked in the same way; empty for none
+- `pattern` (string, 프로파일이 지정, 필수): A regular expression the whole value must match, for example no
+- `pattern_2` (string, 프로파일이 지정, setting_2와(과) 함께 쓰며 그때는 필수): A regular expression the whole value of setting_2 must match
+- `setting` (string, 프로파일이 지정, 필수): The sshd_config keyword in lower case, for example permitemptypasswords. 쓸 수 있는 값: `acceptenv`, `addressfamily`, `allowagentforwarding`, `allowgroups`, `allowstreamlocalforwarding`, `allowtcpforwarding`, `allowusers`, `authenticationmethods`, `authorizedkeyscommanduser`, `authorizedkeysfile`, `authorizedprincipalscommanduser`, `authorizedprincipalsfile`, `banner`, `casignaturealgorithms`, `channeltimeout`, `chrootdirectory`, `ciphers`, `clientalivecountmax`, `clientaliveinterval`, `compression`, `debianbanner`, `denygroups`, `denyusers`, `disableforwarding`, `exposeauthinfo`, `fingerprinthash`, `gatewayports`, `gssapiauthentication`, `gssapicleanupcredentials`, `gssapienablek5users`, `gssapikexalgorithms`, `gssapikeyexchange`, `gssapistorecredentialsonrekey`, `gssapistrictacceptorcheck`, `hostbasedacceptedalgorithms`, `hostbasedauthentication`, `hostbasedusesnamefrompacketonly`, `hostkey`, `hostkeyagent`, `hostkeyalgorithms`, `ignorerhosts`, `ignoreuserknownhosts`, `ipqos`, `kbdinteractiveauthentication`, `kerberosauthentication`, `kerberosorlocalpasswd`, `kerberosticketcleanup`, `kerberosuniqueccache`, `kerberosusekuserok`, `kexalgorithms`, `listenaddress`, `logingracetime`, `loglevel`, `macs`, `maxauthtries`, `maxsessions`, `maxstartups`, `modulifile`, `pamservicename`, `passwordauthentication`, `permitemptypasswords`, `permitlisten`, `permitopen`, `permitrootlogin`, `permittty`, `permittunnel`, `permituserenvironment`, `permituserrc`, `persourcemaxstartups`, `persourcenetblocksize`, `persourcepenaltyexemptlist`, `pidfile`, `port`, `printlastlog`, `printmotd`, `pubkeyacceptedalgorithms`, `pubkeyauthentication`, `pubkeyauthoptions`, `refuseconnection`, `rekeylimit`, `requiredrsasize`, `revokedkeys`, `streamlocalbindmask`, `streamlocalbindunlink`, `strictmodes`, `syslogfacility`, `tcpkeepalive`, `trustedusercakeys`, `unusedconnectiontimeout`, `usedns`, `usepam`, `x11displayoffset`, `x11forwarding`, `x11maxdisplays`, `x11uselocalhost`, `xauthlocation`
+- `setting_2` (string, 프로파일이 지정, pattern_2와(과) 함께 쓰며 그때는 필수): Another keyword of the same control, checked in the same way; empty for none. 쓸 수 있는 값: `acceptenv`, `addressfamily`, `allowagentforwarding`, `allowgroups`, `allowstreamlocalforwarding`, `allowtcpforwarding`, `allowusers`, `authenticationmethods`, `authorizedkeyscommanduser`, `authorizedkeysfile`, `authorizedprincipalscommanduser`, `authorizedprincipalsfile`, `banner`, `casignaturealgorithms`, `channeltimeout`, `chrootdirectory`, `ciphers`, `clientalivecountmax`, `clientaliveinterval`, `compression`, `debianbanner`, `denygroups`, `denyusers`, `disableforwarding`, `exposeauthinfo`, `fingerprinthash`, `gatewayports`, `gssapiauthentication`, `gssapicleanupcredentials`, `gssapienablek5users`, `gssapikexalgorithms`, `gssapikeyexchange`, `gssapistorecredentialsonrekey`, `gssapistrictacceptorcheck`, `hostbasedacceptedalgorithms`, `hostbasedauthentication`, `hostbasedusesnamefrompacketonly`, `hostkey`, `hostkeyagent`, `hostkeyalgorithms`, `ignorerhosts`, `ignoreuserknownhosts`, `ipqos`, `kbdinteractiveauthentication`, `kerberosauthentication`, `kerberosorlocalpasswd`, `kerberosticketcleanup`, `kerberosuniqueccache`, `kerberosusekuserok`, `kexalgorithms`, `listenaddress`, `logingracetime`, `loglevel`, `macs`, `maxauthtries`, `maxsessions`, `maxstartups`, `modulifile`, `pamservicename`, `passwordauthentication`, `permitemptypasswords`, `permitlisten`, `permitopen`, `permitrootlogin`, `permittty`, `permittunnel`, `permituserenvironment`, `permituserrc`, `persourcemaxstartups`, `persourcenetblocksize`, `persourcepenaltyexemptlist`, `pidfile`, `port`, `printlastlog`, `printmotd`, `pubkeyacceptedalgorithms`, `pubkeyauthentication`, `pubkeyauthoptions`, `refuseconnection`, `rekeylimit`, `requiredrsasize`, `revokedkeys`, `streamlocalbindmask`, `streamlocalbindunlink`, `strictmodes`, `syslogfacility`, `tcpkeepalive`, `trustedusercakeys`, `unusedconnectiontimeout`, `usedns`, `usepam`, `x11displayoffset`, `x11forwarding`, `x11maxdisplays`, `x11uselocalhost`, `xauthlocation`
 
 #### `sysctl.dmesg-restrict`
 
@@ -2505,8 +2505,8 @@ OpenSSH가 아닌 SSH 서버(dropbear, tinysshd, lshd, wolfsshd, Tectia)를 syst
 
 **매개변수** (설명은 영어).
 
-- `name` (string, 기본값 ``): The kernel parameter with dots, for example kernel.kexec_load_disabled
-- `value` (string, 기본값 ``): The value it must have, for example 1
+- `name` (string, 프로파일이 지정, 필수): The kernel parameter with dots, for example kernel.kexec_load_disabled. 쓸 수 있는 값: `fs.protected_hardlinks`, `fs.protected_symlinks`, `fs.suid_dumpable`, `kernel.core_pattern`, `kernel.dmesg_restrict`, `kernel.kexec_load_disabled`, `kernel.kptr_restrict`, `kernel.perf_event_paranoid`, `kernel.randomize_va_space`, `kernel.unprivileged_bpf_disabled`, `kernel.yama.ptrace_scope`, `net.core.bpf_jit_harden`, `net.ipv4.conf.all.accept_redirects`, `net.ipv4.conf.all.accept_source_route`, `net.ipv4.conf.all.forwarding`, `net.ipv4.conf.all.log_martians`, `net.ipv4.conf.all.rp_filter`, `net.ipv4.conf.all.send_redirects`, `net.ipv4.conf.default.accept_redirects`, `net.ipv4.conf.default.accept_source_route`, `net.ipv4.conf.default.log_martians`, `net.ipv4.conf.default.rp_filter`, `net.ipv4.conf.default.send_redirects`, `net.ipv4.icmp_echo_ignore_broadcasts`, `net.ipv4.icmp_ignore_bogus_error_responses`, `net.ipv4.ip_forward`, `net.ipv4.tcp_syncookies`, `net.ipv6.conf.all.accept_ra`, `net.ipv6.conf.all.accept_redirects`, `net.ipv6.conf.all.accept_source_route`, `net.ipv6.conf.all.forwarding`, `net.ipv6.conf.default.accept_ra`, `net.ipv6.conf.default.accept_redirects`, `net.ipv6.conf.default.accept_source_route`, `user.max_user_namespaces`
+- `value` (string, 프로파일이 지정, 필수): The value it must have, one word, for example 1. 형식: `[^ ]+`
 
 #### `sysctl.syncookies`
 
@@ -2698,10 +2698,10 @@ passwd 서비스의 PAM 스택에서 pam_pwquality가 경고만 하는 모드가
 
 **매개변수** (설명은 영어).
 
-- `file` (string, 기본값 ``): The only file that counts, for example /etc/security/pwquality.conf; empty for that file and those of pwquality.conf.d
-- `max` (string, 기본값 ``): The largest value allowed, a whole number; empty for no upper bound
-- `min` (string, 기본값 ``): The smallest value allowed, a whole number; empty for no lower bound
-- `setting` (string, 기본값 ``): The pwquality setting, for example minlen
+- `file` (string, 프로파일이 지정, 선택): The only file that counts, for example /etc/security/pwquality.conf; empty for that file and those of pwquality.conf.d. 형식: `/etc/security/pwquality[.]conf([.]d/[^/]+[.]conf)?`
+- `max` (string, 프로파일이 지정, min 없이 쓰면 필수): The largest value allowed, a whole number; empty for no upper bound. 형식: `-?[0-9]{1,9}`
+- `min` (string, 프로파일이 지정, max 없이 쓰면 필수): The smallest value allowed, a whole number; empty for no lower bound. 형식: `-?[0-9]{1,9}`
+- `setting` (string, 프로파일이 지정, 필수): The pwquality setting, for example minlen. 쓸 수 있는 값: `dcredit`, `dictcheck`, `difok`, `enforce_for_root`, `enforcing`, `gecoscheck`, `lcredit`, `local_users_only`, `maxclassrepeat`, `maxrepeat`, `maxsequence`, `minclass`, `minlen`, `ocredit`, `retry`, `ucredit`, `usercheck`, `usersubstr`
 
 #### `accounts.root-locked`
 
@@ -2844,7 +2844,7 @@ ufw가 부팅할 때 필터링을 시작하는지 확인합니다. /etc/ufw/ufw.
 
 점검 항목이 요구하는 systemd 유닛이 실행 중임 — 심각도 중간, 식을 평가합니다.
 
-매개변수 `unit`이 가리키는 systemd 유닛(예: firewalld.service)이 실행 중인 호스트에서 활성 상태인지, 그리고 활성화되어 있어 다음 부팅에도 시작하고 마스크되어 있지 않은지 확인합니다. 마운트한 루트에서는 실행되는 것이 없으므로 부팅할 때 시작하는지만 봅니다. 어느 유닛인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+매개변수 `unit`이 가리키는 systemd 유닛(예: firewalld.service)이 실행 중인 호스트에서 활성 상태인지, 그리고 활성화되어 있어 다음 부팅에도 시작하고 마스크되어 있지 않은지 확인합니다. 별칭(Debian의 sshd.service 등)이면 실제 유닛으로 판정합니다. 마운트한 루트에서는 실행되는 것이 없으므로 부팅할 때 시작하는지만 봅니다. 어느 유닛인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
 
 **이유.** 시작하도록 설정되어 있어도 멈췄거나 실패한 서비스는 아무것도 지키지 못하고, 손으로 시작한 서비스는 다음에 부팅하면 사라집니다.
 
@@ -2852,7 +2852,7 @@ ufw가 부팅할 때 필터링을 시작하는지 확인합니다. /etc/ufw/ufw.
 
 **매개변수** (설명은 영어).
 
-- `unit` (string, 기본값 ``): The systemd unit that must be running, for example firewalld.service
+- `unit` (string, 프로파일이 지정, 필수): The systemd unit that must be running, for example firewalld.service. 형식: `[A-Za-z0-9:_.@\\-]+[.](service|socket|timer|path|mount|automount|target)`
 
 #### `services.unit-enabled`
 
@@ -2909,10 +2909,10 @@ OpenSSH 서버 설정의 `Match` 블록 중에서 매개변수 `setting`이 가�
 
 **매개변수** (설명은 영어).
 
-- `pattern` (string, 기본값 ``): A regular expression the whole value must match, for example no
-- `pattern_2` (string, 기본값 ``): A regular expression the whole value of setting_2 must match
-- `setting` (string, 기본값 ``): The sshd_config keyword in lower case, for example permitemptypasswords
-- `setting_2` (string, 기본값 ``): Another keyword of the same control, checked in the same way; empty for none
+- `pattern` (string, 프로파일이 지정, 필수): A regular expression the whole value must match, for example no
+- `pattern_2` (string, 프로파일이 지정, setting_2와(과) 함께 쓰며 그때는 필수): A regular expression the whole value of setting_2 must match
+- `setting` (string, 프로파일이 지정, 필수): The sshd_config keyword in lower case, for example permitemptypasswords. 쓸 수 있는 값: `acceptenv`, `addressfamily`, `allowagentforwarding`, `allowgroups`, `allowstreamlocalforwarding`, `allowtcpforwarding`, `allowusers`, `authenticationmethods`, `authorizedkeyscommanduser`, `authorizedkeysfile`, `authorizedprincipalscommanduser`, `authorizedprincipalsfile`, `banner`, `casignaturealgorithms`, `channeltimeout`, `chrootdirectory`, `ciphers`, `clientalivecountmax`, `clientaliveinterval`, `compression`, `debianbanner`, `denygroups`, `denyusers`, `disableforwarding`, `exposeauthinfo`, `fingerprinthash`, `gatewayports`, `gssapiauthentication`, `gssapicleanupcredentials`, `gssapienablek5users`, `gssapikexalgorithms`, `gssapikeyexchange`, `gssapistorecredentialsonrekey`, `gssapistrictacceptorcheck`, `hostbasedacceptedalgorithms`, `hostbasedauthentication`, `hostbasedusesnamefrompacketonly`, `hostkey`, `hostkeyagent`, `hostkeyalgorithms`, `ignorerhosts`, `ignoreuserknownhosts`, `ipqos`, `kbdinteractiveauthentication`, `kerberosauthentication`, `kerberosorlocalpasswd`, `kerberosticketcleanup`, `kerberosuniqueccache`, `kerberosusekuserok`, `kexalgorithms`, `listenaddress`, `logingracetime`, `loglevel`, `macs`, `maxauthtries`, `maxsessions`, `maxstartups`, `modulifile`, `pamservicename`, `passwordauthentication`, `permitemptypasswords`, `permitlisten`, `permitopen`, `permitrootlogin`, `permittty`, `permittunnel`, `permituserenvironment`, `permituserrc`, `persourcemaxstartups`, `persourcenetblocksize`, `persourcepenaltyexemptlist`, `pidfile`, `port`, `printlastlog`, `printmotd`, `pubkeyacceptedalgorithms`, `pubkeyauthentication`, `pubkeyauthoptions`, `refuseconnection`, `rekeylimit`, `requiredrsasize`, `revokedkeys`, `streamlocalbindmask`, `streamlocalbindunlink`, `strictmodes`, `syslogfacility`, `tcpkeepalive`, `trustedusercakeys`, `unusedconnectiontimeout`, `usedns`, `usepam`, `x11displayoffset`, `x11forwarding`, `x11maxdisplays`, `x11uselocalhost`, `xauthlocation`
+- `setting_2` (string, 프로파일이 지정, pattern_2와(과) 함께 쓰며 그때는 필수): Another keyword of the same control, checked in the same way; empty for none. 쓸 수 있는 값: `acceptenv`, `addressfamily`, `allowagentforwarding`, `allowgroups`, `allowstreamlocalforwarding`, `allowtcpforwarding`, `allowusers`, `authenticationmethods`, `authorizedkeyscommanduser`, `authorizedkeysfile`, `authorizedprincipalscommanduser`, `authorizedprincipalsfile`, `banner`, `casignaturealgorithms`, `channeltimeout`, `chrootdirectory`, `ciphers`, `clientalivecountmax`, `clientaliveinterval`, `compression`, `debianbanner`, `denygroups`, `denyusers`, `disableforwarding`, `exposeauthinfo`, `fingerprinthash`, `gatewayports`, `gssapiauthentication`, `gssapicleanupcredentials`, `gssapienablek5users`, `gssapikexalgorithms`, `gssapikeyexchange`, `gssapistorecredentialsonrekey`, `gssapistrictacceptorcheck`, `hostbasedacceptedalgorithms`, `hostbasedauthentication`, `hostbasedusesnamefrompacketonly`, `hostkey`, `hostkeyagent`, `hostkeyalgorithms`, `ignorerhosts`, `ignoreuserknownhosts`, `ipqos`, `kbdinteractiveauthentication`, `kerberosauthentication`, `kerberosorlocalpasswd`, `kerberosticketcleanup`, `kerberosuniqueccache`, `kerberosusekuserok`, `kexalgorithms`, `listenaddress`, `logingracetime`, `loglevel`, `macs`, `maxauthtries`, `maxsessions`, `maxstartups`, `modulifile`, `pamservicename`, `passwordauthentication`, `permitemptypasswords`, `permitlisten`, `permitopen`, `permitrootlogin`, `permittty`, `permittunnel`, `permituserenvironment`, `permituserrc`, `persourcemaxstartups`, `persourcenetblocksize`, `persourcepenaltyexemptlist`, `pidfile`, `port`, `printlastlog`, `printmotd`, `pubkeyacceptedalgorithms`, `pubkeyauthentication`, `pubkeyauthoptions`, `refuseconnection`, `rekeylimit`, `requiredrsasize`, `revokedkeys`, `streamlocalbindmask`, `streamlocalbindunlink`, `strictmodes`, `syslogfacility`, `tcpkeepalive`, `trustedusercakeys`, `unusedconnectiontimeout`, `usedns`, `usepam`, `x11displayoffset`, `x11forwarding`, `x11maxdisplays`, `x11uselocalhost`, `xauthlocation`
 
 #### `ssh.review-other-server`
 
@@ -2936,10 +2936,10 @@ OpenSSH가 아닌 SSH 서버(dropbear, tinysshd, lshd, wolfsshd, Tectia)를 syst
 
 **매개변수** (설명은 영어).
 
-- `pattern` (string, 기본값 ``): A regular expression the whole value must match, for example no
-- `pattern_2` (string, 기본값 ``): A regular expression the whole value of setting_2 must match
-- `setting` (string, 기본값 ``): The sshd_config keyword in lower case, for example permitemptypasswords
-- `setting_2` (string, 기본값 ``): Another keyword of the same control, checked in the same way; empty for none
+- `pattern` (string, 프로파일이 지정, 필수): A regular expression the whole value must match, for example no
+- `pattern_2` (string, 프로파일이 지정, setting_2와(과) 함께 쓰며 그때는 필수): A regular expression the whole value of setting_2 must match
+- `setting` (string, 프로파일이 지정, 필수): The sshd_config keyword in lower case, for example permitemptypasswords. 쓸 수 있는 값: `acceptenv`, `addressfamily`, `allowagentforwarding`, `allowgroups`, `allowstreamlocalforwarding`, `allowtcpforwarding`, `allowusers`, `authenticationmethods`, `authorizedkeyscommanduser`, `authorizedkeysfile`, `authorizedprincipalscommanduser`, `authorizedprincipalsfile`, `banner`, `casignaturealgorithms`, `channeltimeout`, `chrootdirectory`, `ciphers`, `clientalivecountmax`, `clientaliveinterval`, `compression`, `debianbanner`, `denygroups`, `denyusers`, `disableforwarding`, `exposeauthinfo`, `fingerprinthash`, `gatewayports`, `gssapiauthentication`, `gssapicleanupcredentials`, `gssapienablek5users`, `gssapikexalgorithms`, `gssapikeyexchange`, `gssapistorecredentialsonrekey`, `gssapistrictacceptorcheck`, `hostbasedacceptedalgorithms`, `hostbasedauthentication`, `hostbasedusesnamefrompacketonly`, `hostkey`, `hostkeyagent`, `hostkeyalgorithms`, `ignorerhosts`, `ignoreuserknownhosts`, `ipqos`, `kbdinteractiveauthentication`, `kerberosauthentication`, `kerberosorlocalpasswd`, `kerberosticketcleanup`, `kerberosuniqueccache`, `kerberosusekuserok`, `kexalgorithms`, `listenaddress`, `logingracetime`, `loglevel`, `macs`, `maxauthtries`, `maxsessions`, `maxstartups`, `modulifile`, `pamservicename`, `passwordauthentication`, `permitemptypasswords`, `permitlisten`, `permitopen`, `permitrootlogin`, `permittty`, `permittunnel`, `permituserenvironment`, `permituserrc`, `persourcemaxstartups`, `persourcenetblocksize`, `persourcepenaltyexemptlist`, `pidfile`, `port`, `printlastlog`, `printmotd`, `pubkeyacceptedalgorithms`, `pubkeyauthentication`, `pubkeyauthoptions`, `refuseconnection`, `rekeylimit`, `requiredrsasize`, `revokedkeys`, `streamlocalbindmask`, `streamlocalbindunlink`, `strictmodes`, `syslogfacility`, `tcpkeepalive`, `trustedusercakeys`, `unusedconnectiontimeout`, `usedns`, `usepam`, `x11displayoffset`, `x11forwarding`, `x11maxdisplays`, `x11uselocalhost`, `xauthlocation`
+- `setting_2` (string, 프로파일이 지정, pattern_2와(과) 함께 쓰며 그때는 필수): Another keyword of the same control, checked in the same way; empty for none. 쓸 수 있는 값: `acceptenv`, `addressfamily`, `allowagentforwarding`, `allowgroups`, `allowstreamlocalforwarding`, `allowtcpforwarding`, `allowusers`, `authenticationmethods`, `authorizedkeyscommanduser`, `authorizedkeysfile`, `authorizedprincipalscommanduser`, `authorizedprincipalsfile`, `banner`, `casignaturealgorithms`, `channeltimeout`, `chrootdirectory`, `ciphers`, `clientalivecountmax`, `clientaliveinterval`, `compression`, `debianbanner`, `denygroups`, `denyusers`, `disableforwarding`, `exposeauthinfo`, `fingerprinthash`, `gatewayports`, `gssapiauthentication`, `gssapicleanupcredentials`, `gssapienablek5users`, `gssapikexalgorithms`, `gssapikeyexchange`, `gssapistorecredentialsonrekey`, `gssapistrictacceptorcheck`, `hostbasedacceptedalgorithms`, `hostbasedauthentication`, `hostbasedusesnamefrompacketonly`, `hostkey`, `hostkeyagent`, `hostkeyalgorithms`, `ignorerhosts`, `ignoreuserknownhosts`, `ipqos`, `kbdinteractiveauthentication`, `kerberosauthentication`, `kerberosorlocalpasswd`, `kerberosticketcleanup`, `kerberosuniqueccache`, `kerberosusekuserok`, `kexalgorithms`, `listenaddress`, `logingracetime`, `loglevel`, `macs`, `maxauthtries`, `maxsessions`, `maxstartups`, `modulifile`, `pamservicename`, `passwordauthentication`, `permitemptypasswords`, `permitlisten`, `permitopen`, `permitrootlogin`, `permittty`, `permittunnel`, `permituserenvironment`, `permituserrc`, `persourcemaxstartups`, `persourcenetblocksize`, `persourcepenaltyexemptlist`, `pidfile`, `port`, `printlastlog`, `printmotd`, `pubkeyacceptedalgorithms`, `pubkeyauthentication`, `pubkeyauthoptions`, `refuseconnection`, `rekeylimit`, `requiredrsasize`, `revokedkeys`, `streamlocalbindmask`, `streamlocalbindunlink`, `strictmodes`, `syslogfacility`, `tcpkeepalive`, `trustedusercakeys`, `unusedconnectiontimeout`, `usedns`, `usepam`, `x11displayoffset`, `x11forwarding`, `x11maxdisplays`, `x11uselocalhost`, `xauthlocation`
 
 #### `sysctl.aslr`
 

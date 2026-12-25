@@ -11,6 +11,7 @@ import (
 	"maps"
 	"path"
 	"regexp"
+	"regexp/syntax"
 	"slices"
 	"strconv"
 	"strings"
@@ -87,6 +88,16 @@ type ParamSpec struct {
 	Default     any    `yaml:"default"`
 	Stricter    string `yaml:"stricter"` // for int: "lower" or "higher"
 	Description string `yaml:"description"`
+	// FromProfile marks a string parameter whose check means nothing until a profile says what it looks at or asks for: the check
+	// asks for nothing by itself, so no value makes it weaker, and the profile of a policy pack can set it too (ADR 0012). It is
+	// "required", "optional", "unless <parameter>" (required without that one) or "with <parameter>" (required beside that one); a
+	// profile that leaves out what is required does not load.
+	FromProfile string `yaml:"from_profile"`
+	// OneOf, Matches (RE2, full match) and Pattern (the value is itself a regular expression) are what a value has to be. They
+	// are for mistakes and for the values that a check must not show: a name that no host has would otherwise be found nowhere.
+	OneOf   []string `yaml:"one_of"`
+	Matches string   `yaml:"matches"`
+	Pattern bool     `yaml:"pattern"`
 }
 
 // SettingSpec compares one Setting fact.
@@ -518,7 +529,7 @@ func validateCheck(file string, c *Check) error {
 		p.add("exactly one of setting, file, violations, expect or manual is required")
 	}
 	for name, ps := range c.Params {
-		validateParam(p, name, ps)
+		validateParam(p, name, ps, c.Params)
 	}
 	if c.Failure != "" && (c.Expect == "" || strings.TrimSpace(c.Failure) == "" || len(c.Failure) > 300) {
 		p.add("failure is a sentence of at most 300 characters, and only for an expect check")
@@ -553,7 +564,7 @@ func validateCheck(file string, c *Check) error {
 	return p.err()
 }
 
-func validateParam(p *problems, name string, ps ParamSpec) {
+func validateParam(p *problems, name string, ps ParamSpec, params map[string]ParamSpec) {
 	if !paramRe.MatchString(name) {
 		p.add("parameter name %q must be lowercase snake case", name)
 	}
@@ -575,6 +586,85 @@ func validateParam(p *problems, name string, ps ParamSpec) {
 	default:
 		p.add("parameter %s: type must be int or string", name)
 	}
+	limited := len(ps.OneOf) > 0 || ps.Matches != "" || ps.Pattern
+	if (ps.FromProfile != "" || limited) && (ps.Type != "string" || ps.Default != "") {
+		p.add("parameter %s: from_profile, one_of, matches and pattern are for a string parameter with an empty default", name)
+	}
+	if limited && ps.FromProfile == "" {
+		p.add("parameter %s: one_of, matches and pattern need from_profile", name)
+	}
+	if _, err := regexp.Compile(ps.Matches); err != nil {
+		p.add("parameter %s: matches: %v", name, err)
+	}
+	if how, other := ps.fromProfile(); other != "" && (how != "unless" && how != "with" || other == name || params[other].FromProfile == "") ||
+		other == "" && !slices.Contains([]string{"", "required", "optional"}, how) {
+		p.add("parameter %s: from_profile must be required, optional, or unless or with another such parameter", name)
+	}
+}
+
+// fromProfile is FromProfile in its two words.
+func (ps ParamSpec) fromProfile() (how, other string) {
+	how, other, _ = strings.Cut(ps.FromProfile, " ")
+	return how, other
+}
+
+// ProfileText says how a profile sets a parameter marked FromProfile, in English or Korean; "" for any other parameter.
+func (ps ParamSpec) ProfileText(ko bool) string {
+	how, other := ps.fromProfile()
+	texts := map[string][2]string{
+		"required": {"set by the profile, required", "프로파일이 지정, 필수"},
+		"optional": {"set by the profile, optional", "프로파일이 지정, 선택"},
+		"unless":   {"set by the profile, required without " + other, "프로파일이 지정, " + other + " 없이 쓰면 필수"},
+		"with":     {"set by the profile, required with " + other, "프로파일이 지정, " + other + "와(과) 함께 쓰며 그때는 필수"},
+	}
+	if ko {
+		return texts[how][1]
+	}
+	return texts[how][0]
+}
+
+// missingParams are the parameters that c needs and that a profile which gives it these does not set.
+func (c *Check) missingParams(given map[string]any) []string {
+	set := func(name string) bool {
+		s, _ := given[name].(string)
+		return s != ""
+	}
+	var missing []string
+	for _, name := range sortedKeys(c.Params) {
+		how, other := c.Params[name].fromProfile()
+		if !set(name) && (how == "required" || how == "unless" && !set(other) || how == "with" && set(other)) {
+			missing = append(missing, name)
+		}
+	}
+	return missing
+}
+
+// Limits of a parameter that is a regular expression. A counted repetition ("(a{100}){10}") makes a short one big.
+const (
+	maxPatternLen   = 200
+	maxPatternInsts = 5000
+)
+
+// checkPattern verifies that a parameter is a regular expression that a check can put in one of its own: alone it must be whole, so that
+// "no)|(.*" does not close the group around it, and in the group as well (an open \Q would take the end of it).
+func checkPattern(s string) error {
+	if len(s) > maxPatternLen {
+		return fmt.Errorf("a regular expression has at most %d characters", maxPatternLen)
+	}
+	for _, expr := range []string{s, "^(?i:" + s + ")$"} {
+		re, err := syntax.Parse(expr, syntax.Perl)
+		if err != nil {
+			return fmt.Errorf("not a regular expression: %w", err)
+		}
+		prog, err := syntax.Compile(re.Simplify())
+		if err != nil {
+			return fmt.Errorf("not a regular expression: %w", err)
+		}
+		if len(prog.Inst) > maxPatternInsts {
+			return errors.New("the regular expression repeats too much")
+		}
+	}
+	return nil
 }
 
 func validateSetting(p *problems, c *Check) {
@@ -759,14 +849,21 @@ func validateProfile(file string, pr *Profile, checks map[string]*Check) error {
 				p.add("%s: params for %s, which the control does not list", ctl.ID, id)
 				continue
 			}
-			for name, v := range params {
-				if err := checkParamValue(ch, name, v); err != nil {
+			for _, name := range sortedKeys(params) {
+				if err := checkParamValue(ch, name, params[name]); err != nil {
 					p.add("%s: %v", ctl.ID, err)
 				}
 			}
 		}
 		for _, id := range ctl.Checks {
-			if ch := checks[id]; ch != nil && ch.File != nil {
+			ch := checks[id]
+			if ch == nil {
+				continue
+			}
+			for _, name := range ch.missingParams(ctl.Params[id]) {
+				p.add("%s: %s needs the parameter %s, which only a profile sets", ctl.ID, id, name)
+			}
+			if ch.File != nil {
 				if _, err := ch.File.withParams(effectiveParams(ch, ctl.Params[id])); err != nil {
 					p.add("%s: %s: %v", ctl.ID, id, err)
 				}
@@ -788,8 +885,23 @@ func checkParamValue(c *Check, name string, v any) error {
 			return fmt.Errorf("%s: parameter %s must be an integer", c.ID, name)
 		}
 	case "string":
-		if _, ok := v.(string); !ok {
+		s, ok := v.(string)
+		if !ok {
 			return fmt.Errorf("%s: parameter %s must be a string", c.ID, name)
+		}
+		if s == "" {
+			return nil // as when it is not set
+		}
+		if len(ps.OneOf) > 0 && !slices.Contains(ps.OneOf, s) {
+			return fmt.Errorf("%s: parameter %s cannot be %q: it is none of the names that the check knows (`vmsctl explain %s` lists them)", c.ID, name, s, c.ID)
+		}
+		if ps.Matches != "" && !regexp.MustCompile("^(?:"+ps.Matches+")$").MatchString(s) {
+			return fmt.Errorf("%s: parameter %s cannot be %q: it must match %s", c.ID, name, s, ps.Matches)
+		}
+		if ps.Pattern {
+			if err := checkPattern(s); err != nil {
+				return fmt.Errorf("%s: parameter %s: %w", c.ID, name, err)
+			}
 		}
 	}
 	return nil

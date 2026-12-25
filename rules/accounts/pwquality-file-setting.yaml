@@ -30,10 +30,34 @@ remediation_ko: >-
 applies: >-
   params.setting != "" && (params.min != "" || params.max != "")
 params:
-  setting: {type: string, default: "", description: "The pwquality setting, for example minlen"}
-  min: {type: string, default: "", description: "The smallest value allowed, a whole number; empty for no lower bound"}
-  max: {type: string, default: "", description: "The largest value allowed, a whole number; empty for no upper bound"}
-  file: {type: string, default: "", description: "The only file that counts, for example /etc/security/pwquality.conf; empty for that file and those of pwquality.conf.d"}
+  setting:
+    type: string
+    default: ""
+    description: "The pwquality setting, for example minlen"
+    from_profile: required
+    # The settings that are numbers: badwords is a list of words, and dictpath a path.
+    one_of: [
+      dcredit, dictcheck, difok, enforce_for_root, enforcing, gecoscheck, lcredit, local_users_only, maxclassrepeat, maxrepeat,
+      maxsequence, minclass, minlen, ocredit, retry, ucredit, usercheck, usersubstr,
+    ]
+  min:
+    type: string
+    default: ""
+    description: "The smallest value allowed, a whole number; empty for no lower bound"
+    from_profile: unless max
+    matches: "-?[0-9]{1,9}"
+  max:
+    type: string
+    default: ""
+    description: "The largest value allowed, a whole number; empty for no upper bound"
+    from_profile: unless min
+    matches: "-?[0-9]{1,9}"
+  file:
+    type: string
+    default: ""
+    description: "The only file that counts, for example /etc/security/pwquality.conf; empty for that file and those of pwquality.conf.d"
+    from_profile: optional
+    matches: "/etc/security/pwquality[.]conf([.]d/[^/]+[.]conf)?"
 failure: >-
   pam_pwquality does not reject weak passwords, or no pwquality.conf file sets the setting that the profile names to a value in its range.
 expect: >-

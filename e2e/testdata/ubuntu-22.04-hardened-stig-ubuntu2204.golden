@@ -69,6 +69,7 @@ UBTU-22-255015 FAIL
   services.unit-active FAIL
     - The unit that the profile requires is not running, or is not enabled, is masked or does not exist.
     - services.active["ssh.service"]: not set
+    - services.units["ssh.service"].alias_of = ""
     - services.units["ssh.service"].enabled = true
     - services.units["ssh.service"].masked = false
     - target.live = true

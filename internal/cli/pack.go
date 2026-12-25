@@ -271,6 +271,10 @@ func fileRule(f *engine.FileSpec) string {
 func paramList(params map[string]any) string {
 	parts := make([]string, 0, len(params))
 	for _, name := range slices.Sorted(maps.Keys(params)) {
+		if s, ok := params[name].(string); ok {
+			parts = append(parts, name+" "+strconv.Quote(s)) // a comma or a space of the text is not taken for the next parameter
+			continue
+		}
 		parts = append(parts, fmt.Sprintf("%s %v", name, params[name]))
 	}
 	return strings.Join(parts, ", ")
