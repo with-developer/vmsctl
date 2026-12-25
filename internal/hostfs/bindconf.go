@@ -59,13 +59,18 @@ type BindServer struct {
 	Mounted []string
 	// Dir is the working directory, "" for /.
 	Dir string
+	// Patterns says whether an include takes a pattern, as it does since BIND 9.17.0, a development version: known is false when the version is not known. It is only
+	// called when there is one.
+	Patterns func() (yes, known bool)
 }
 
 // bindConfigFiles are the files that the packages are built with: that of Debian and Alpine, and that of the others.
 var bindConfigFiles = []string{"/etc/bind/named.conf", "/etc/named.conf"}
 
 const (
-	bindMaxFiles  = 100
+	bindMaxFiles  = 4096
+	bindMaxBytes  = 64 << 20  // of all files
+	bindMaxLooked = 1_000_000 // names that are compared with the patterns of the includes, and parts of paths that are looked up
 	bindMaxDepth  = 16
 	bindMaxTokens = 1 << 20
 	bindMaxString = 4096 // bytes of a quoted string
@@ -151,14 +156,37 @@ type bindParser struct {
 	dir     string
 	stack   map[string]bool // the files being read: an include of one of them is a cycle
 	reads   int
+	bytes   int
+	looked  int
 	tokens  int
+	full    bool // there is more than a limit allows, which is said once
 	skipped []string
+}
+
+// limit reports whether there is more to read than a limit allows.
+func (p *bindParser) limit(over bool) bool {
+	if over && !p.full {
+		p.full, p.skipped = true, append(p.skipped, "too many included files")
+	}
+	return p.full
 }
 
 // locate returns where a file that the server names is on the host.
 func (p *bindParser) locate(name string) (string, error) {
 	if !path.IsAbs(name) {
-		name = path.Join(p.dir, name)
+		name = p.dir + "/" + name
+	}
+	p.looked += strings.Count(name, "/")
+	if as := name; strings.Contains(as+"/", "/../") {
+		// After a link, ".." is the directory above that which the link leads to.
+		name = path.Clean(as)
+		there, err := inRoot(p.fsys, cmp.Or(p.server.Root, "/"), as)
+		if err != nil {
+			return "", err
+		}
+		if at, err := inRoot(p.fsys, cmp.Or(p.server.Root, "/"), name); err != nil || at != there {
+			return "", &fs.PathError{Op: "read", Path: name, Err: errors.New("the path goes up from a symbolic link")}
+		}
 	}
 	name = path.Clean(name)
 	if p.server.Root == "" || p.server.Root == "/" {
@@ -176,7 +204,7 @@ func (p *bindParser) locate(name string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if fi, err := p.fsys.Stat(m); err == nil && fi.Mode.IsDir() == (m != name) && emptyOrMissing(p.fsys, over) {
+		if fi, err := p.fsys.Stat(m); err == nil && (m == name || fi.IsDir()) && emptyOrMissing(p.fsys, over) {
 			return name, nil
 		}
 	}
@@ -231,10 +259,7 @@ func (p *bindParser) file(name string, depth int) ([]bindStmt, error) {
 		return nil, nil
 	case p.stack[name]:
 		return nil, nil // an include cycle
-	case p.reads >= bindMaxFiles:
-		if !slices.Contains(p.skipped, "too many included files") {
-			p.skipped = append(p.skipped, "too many included files")
-		}
+	case p.limit(p.reads >= bindMaxFiles || p.bytes > bindMaxBytes || p.looked > bindMaxLooked):
 		return nil, nil
 	}
 	p.reads++
@@ -247,10 +272,15 @@ func (p *bindParser) file(name string, depth int) ([]bindStmt, error) {
 		return nil, err
 	}
 	defer clear(data)
+	p.bytes += len(data)
 	toks, err := bindTokens(name, data, &p.tokens)
 	if err != nil {
 		p.skipped = append(p.skipped, err.Error())
 		return nil, nil
+	}
+	if n := len(toks); depth > 0 && n > 0 && (toks[n-1].str || toks[n-1].text != ";") {
+		// BIND goes on with the statement in the file that it reads next.
+		p.skipped = append(p.skipped, name+": the last statement does not end in the file")
 	}
 	stmts, rest, err := bindParse(toks, 0)
 	if err != nil || len(rest) > 0 {
@@ -269,17 +299,7 @@ func (p *bindParser) splice(stmts []bindStmt, depth int) []bindStmt {
 	var out []bindStmt
 	for _, s := range stmts {
 		if s.is("include") && len(s.words) == 2 && !s.hasB {
-			inc, err := p.file(s.words[1], depth+1)
-			switch {
-			case errors.Is(err, fs.ErrNotExist):
-				p.skipped = append(p.skipped, s.where+": the file that is included does not exist")
-			case err != nil:
-				if pe, ok := errors.AsType[*fs.PathError](err); ok { // the name that the file has is text of the configuration
-					err = pe.Err
-				}
-				p.skipped = append(p.skipped, fmt.Sprintf("%s: the file that is included cannot be read: %v", s.where, err))
-			}
-			out = append(out, inc...)
+			out = append(out, p.include(s.words[1], s.where, depth+1)...)
 			continue
 		}
 		if s.hasB {
@@ -294,6 +314,177 @@ func (p *bindParser) splice(stmts []bindStmt, depth int) []bindStmt {
 		out = append(out, s)
 	}
 	return out
+}
+
+// include reads the files of an include statement.
+func (p *bindParser) include(name, where string, depth int) (out []bindStmt) {
+	if p.full {
+		return nil
+	}
+	files, matched := []string{name}, false
+	if HasMeta(name) {
+		known := false
+		if p.server.Patterns != nil {
+			matched, known = p.server.Patterns()
+		}
+		if !known {
+			p.skipped = append(p.skipped, where+": the include has a pattern, which only BIND 9.18 and later take, and the version of BIND is not known")
+			return nil
+		}
+	}
+	if matched {
+		var err error
+		switch files, err = p.glob(name); {
+		case p.full:
+			return nil
+		case err != nil:
+			p.skipped = append(p.skipped, fmt.Sprintf("%s: the files that match the include cannot be listed: %v", where, bindReason(err)))
+			return nil
+		case len(files) == 0:
+			p.skipped = append(p.skipped, where+": no file matches the include") // BIND does not start
+		}
+	}
+	for _, f := range files {
+		stmts, err := p.file(f, depth)
+		switch {
+		case err != nil && matched: // the name is one of the host
+			p.skipped = append(p.skipped, fmt.Sprintf("%s: %s, which matches the include, cannot be read: %v", where, f, bindReason(err)))
+		case errors.Is(err, fs.ErrNotExist) && HasMeta(name):
+			p.skipped = append(p.skipped, where+": the file that is included does not exist (BIND before 9.18 takes no pattern)")
+		case errors.Is(err, fs.ErrNotExist):
+			p.skipped = append(p.skipped, where+": the file that is included does not exist")
+		case err != nil:
+			p.skipped = append(p.skipped, fmt.Sprintf("%s: the file that is included cannot be read: %v", where, bindReason(err)))
+		}
+		out = append(out, stmts...)
+	}
+	return out
+}
+
+// bindReason is err without the name of the file, which is text of the configuration.
+func bindReason(err error) error {
+	if pe, ok := errors.AsType[*fs.PathError](err); ok {
+		return pe.Err
+	}
+	return err
+}
+
+// bindClasses are what a pattern can have a "[" in: a character after a backslash, and a class of plain characters and ranges.
+var bindClasses = regexp.MustCompile(`\\.|\[[!^]?([A-Za-z0-9_.](-[A-Za-z0-9])?)+\]`)
+
+// glob returns the files that the pattern of an include matches, in the order in which BIND reads them. It is that of glob(3) from the
+// end: BIND opens them all, each on top of the last. It does so in the C locale, where a character is a byte.
+func (p *bindParser) glob(pattern string) ([]string, error) {
+	if strings.HasSuffix(pattern, "/") {
+		return nil, ErrNotRegular
+	}
+	found := []string{""}
+	if path.IsAbs(pattern) {
+		found[0] = "/"
+	}
+	elems := splitPath(pattern)
+	for i, elem := range elems {
+		var match string // elem for path.Match, "" when it is a name
+		if HasMeta(elem) {
+			if rest := bindClasses.ReplaceAllString(elem, ""); strings.ContainsAny(rest, `[\`) {
+				return nil, errors.New("a pattern that vmsctl does not know")
+			}
+			match = bindBytes(bindClasses.ReplaceAllStringFunc(elem, func(c string) string {
+				if after, ok := strings.CutPrefix(c, "[!"); ok {
+					return "[^" + after
+				}
+				return c
+			}))
+		}
+		var next []string
+		for _, dir := range found {
+			names := []string{elem}
+			if match != "" {
+				var err error
+				if names, err = p.list(dir); err != nil {
+					return nil, err
+				}
+			}
+			for _, name := range names {
+				if p.looked++; p.limit(p.looked > bindMaxLooked) {
+					return nil, nil
+				}
+				if match != "" && !matchElem(match, bindBytes(name), false) {
+					continue
+				}
+				last := i == len(elems)-1
+				switch ok, err := p.exists(dir, name, !last); {
+				case err != nil:
+					return nil, err
+				case ok && last:
+					next = append(next, dir+name)
+				case ok:
+					next = append(next, dir+name+"/")
+				}
+			}
+		}
+		found = next
+	}
+	slices.Sort(found)
+	slices.Reverse(found)
+	return found, nil
+}
+
+// bindBytes returns s with each byte as a character of its own.
+func bindBytes(s string) string {
+	r := make([]rune, len(s))
+	for i := range len(s) {
+		r[i] = rune(s[i])
+	}
+	return string(r)
+}
+
+// list returns the names in a directory of the server, as readdir(3) does.
+func (p *bindParser) list(dir string) ([]string, error) {
+	at, err := p.locate(dir)
+	if err != nil {
+		return nil, err
+	}
+	entries, truncated, err := ReadDirN(p.fsys, at, maxGlobMatches)
+	if err != nil {
+		return nil, err
+	}
+	p.limit(truncated)
+	names := []string{".", ".."}
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	for _, m := range p.server.Mounted {
+		below := strings.TrimSuffix(path.Clean("/"+dir), "/") + "/"
+		if !path.IsAbs(dir) {
+			below = strings.TrimSuffix(path.Join(p.dir, dir), "/") + "/"
+		}
+		if rest, ok := strings.CutPrefix(m, below); ok {
+			if name, _, _ := strings.Cut(rest, "/"); name != "" && !slices.Contains(names, name) {
+				names = append(names, name)
+			}
+		}
+	}
+	return names, nil
+}
+
+// exists reports whether the server sees a name in dir, and with isDir also whether that is a directory.
+func (p *bindParser) exists(dir, name string, isDir bool) (bool, error) {
+	at, err := p.locate(dir + name)
+	if err != nil {
+		return false, err
+	}
+	fi, err := p.fsys.Stat(at)
+	if err == nil || !IsMissing(err) {
+		return err == nil && (!isDir || fi.IsDir()), err
+	}
+	// A link that leads nowhere is not passed over: what it leads to may be missing for vmsctl only.
+	if at, err = p.locate(dir); err == nil {
+		if _, err := p.fsys.Lstat(path.Join(at, name)); err == nil {
+			return false, errors.New("a symbolic link leads to a file that does not exist")
+		}
+	}
+	return false, err
 }
 
 type bindTok struct {

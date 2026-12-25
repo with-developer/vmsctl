@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/with-developer/vmsctl/internal/engine"
 	"github.com/with-developer/vmsctl/internal/hostfs"
@@ -50,7 +51,7 @@ type BindZone struct {
 type bindCollector struct{}
 
 func (bindCollector) Name() string          { return "bind" }
-func (bindCollector) Version() int          { return 2 }
+func (bindCollector) Version() int          { return 3 }
 func (bindCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (bindCollector) Type() reflect.Type    { return reflect.TypeFor[Bind]() }
 
@@ -86,6 +87,11 @@ func (bindCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts,
 	}
 	seen := map[BindZone]bool{}
 	for _, s := range servers {
+		version := sync.OnceValues(func() (int, int) { return bindVersions(ctx, h, s.program) })
+		s.Patterns = func() (yes, known bool) {
+			oldest, newest := version()
+			return oldest >= 9017, oldest >= 9017 || oldest > 0 && newest < 9017
+		}
 		cfg, err := hostfs.ReadBindConfig(h.FS, s.BindServer)
 		switch {
 		case errors.Is(err, fs.ErrPermission):
@@ -101,13 +107,13 @@ func (bindCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts,
 		}
 		b.Present = b.Present || cfg.Present
 		problems = append(problems, cfg.Skipped...)
-		unset := "" // the default of allow-transfer
 		for _, z := range cfg.Zones {
 			if z.Transfer == "" {
-				if unset == "" {
-					unset = defaultTransfer(ctx, h, s.program)
+				// The default: nobody since BIND 9.20.0, and everybody before, or when the version is not known.
+				z.Transfer = "any"
+				if oldest, _ := version(); oldest >= 9020 {
+					z.Transfer = "none"
 				}
-				z.Transfer = unset
 			}
 			if z := BindZone(z); !seen[z] {
 				seen[z], b.Zones = true, append(b.Zones, z)
@@ -229,17 +235,16 @@ var (
 	bindVersion  = regexp.MustCompile(`^(?:[0-9]+:)?([0-9]+)\.([0-9]+)\.[0-9]`)
 )
 
-// defaultTransfer says who may transfer a zone without allow-transfer: nobody since BIND 9.20.0, and everybody before, or when the
-// version is not known. Only the package of the program tells it, so the program has to be where that has it, and no link to another one.
-func defaultTransfer(ctx context.Context, h *hostfs.Host, program string) string {
+// bindVersions returns the oldest and the newest version that the packages of a named have, 9018 for BIND 9.18, or 0 when it is not known.
+// Only the package of the program tells it, so the program has to be where that has it, and no link to another one.
+func bindVersions(ctx context.Context, h *hostfs.Host, program string) (oldest, newest int) {
 	if _, err := h.FS.ReadLink(program); err == nil || program != "/usr/sbin/named" {
-		return "any"
+		return 0, 0
 	}
 	f, err := packagesCollector{}.Collect(ctx, h)
 	if err != nil || !f.Complete {
-		return "any"
+		return 0, 0
 	}
-	who := "any"
 	for name, instances := range f.Value.(*Packages).Installed {
 		if !bindPackages.MatchString(name) {
 			continue
@@ -247,15 +252,16 @@ func defaultTransfer(ctx context.Context, h *hostfs.Host, program string) string
 		for _, p := range instances {
 			v := bindVersion.FindStringSubmatch(p.Version)
 			if v == nil || p.State != "installed" {
-				return "any"
+				return 0, 0
 			}
 			major, _ := strconv.Atoi(v[1])
 			minor, _ := strconv.Atoi(v[2])
-			if major < 9 || major == 9 && minor < 20 {
-				return "any"
+			version := major*1000 + min(minor, 999)
+			if oldest == 0 || version < oldest {
+				oldest = version
 			}
-			who = "none"
+			newest = max(newest, version)
 		}
 	}
-	return who
+	return oldest, newest
 }

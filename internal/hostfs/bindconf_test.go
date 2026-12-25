@@ -3,6 +3,7 @@ package hostfs
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -316,8 +317,10 @@ func TestBindNoConfiguration(t *testing.T) {
 func FuzzBindConfig(f *testing.F) {
 	f.Add(`options { allow-transfer { none; }; }; zone "a" { type master; allow-update { key k; }; }; acl x { any; }; include "/etc/named.conf";`)
 	f.Add("zone \"a\" { { { { ; } } } ")
+	f.Add(`options { directory "/d"; }; include "/*/[!a-c]*/../\\*.?"; include "*";`)
 	f.Fuzz(func(_ *testing.T, text string) {
-		_, _ = ReadBindConfig(bindMem(map[string]string{"/etc/named.conf": text}), BindServer{})
+		files := map[string]string{"/etc/named.conf": text, "/d/a": text, "/d/b/x.c": `include "*";`}
+		_, _ = ReadBindConfig(bindMem(files), BindServer{Patterns: takesPatterns})
 	})
 }
 
@@ -528,4 +531,226 @@ func TestWideNetwork(t *testing.T) {
 			t.Errorf("WideNetwork(%q) = %v, want %v", network, got, want)
 		}
 	}
+}
+
+// Every case was tried with named-checkconf of BIND 9.18 and 9.20. The zones are in the order in which BIND reads them, the last file first.
+func TestBindIncludePatterns(t *testing.T) {
+	zone := func(name string) string { return `zone "` + name + `" { type master; };` }
+	tests := []struct {
+		name  string
+		conf  string
+		files string            // "name=zone" or "name", below /d, for a file with the zone, or that zone
+		more  map[string]string // other files
+		links map[string]string
+		want  string
+		skip  string
+	}{
+		{"the last name first", zone("first") + `include "/d/*.conf";` + zone("last"), "a.conf b.conf c.conf B.conf other", nil, nil, "first c.conf b.conf a.conf B.conf last", ""},
+		{"a name with a dot in front", `include "/d/*";`, "a .b", nil, nil, "a", ""},
+		{"a pattern with a dot in front", `include "/d/.*b";`, "a .b", nil, nil, ".b", ""},
+		{"the directory itself", `include "/d/.*";`, "a .b", nil, nil, ".b", "/etc/named.conf:1: /d/.., which matches the include, cannot be read: not a regular file"},
+		{"a directory with a pattern", `include "/d/*/z";`, "a/z b/z a-b/z file c/other", nil, nil, "b/z a/z a-b/z", ""},
+		{"a link to a directory", `include "/d/*/z";`, "a/z", nil, map[string]string{"/d/l": "a"}, "a/z a/z", ""},
+		{"a link to a file", `include "/d/*.conf";`, "a.conf x", nil, map[string]string{"/d/l.conf": "x"}, "x a.conf", ""},
+		{"no match", `include "/d/*.conf";` + zone("z"), "a", nil, nil, "z", "/etc/named.conf:1: no file matches the include"},
+		{"no directory", `include "/none/*.conf";` + zone("z"), "a", nil, nil, "z", "/etc/named.conf:1: no file matches the include"},
+		{"a directory that matches", `include "/d/*.conf";`, "a.conf m.conf/x", nil, nil, "a.conf", "/d/m.conf, which matches the include, cannot be read: not a regular file"},
+		{"a link to nothing", `include "/d/*.conf";`, "a.conf", nil, map[string]string{"/d/m.conf": "/none"}, "", "a symbolic link leads to a file that does not exist"},
+		{"a link to nothing for a directory", `include "/d/*/z";`, "a/z", nil, map[string]string{"/d/m": "/none"}, "", "a symbolic link leads to a file that does not exist"},
+		{"a directory that anybody may have linked", `include "/d/l/*";`, "a/z", nil, map[string]string{"/d/l": "/tmp/l", "/tmp/l": "/d/a"}, "", "symbolic link not owned by root"},
+		{"braces are no pattern", `include "/d/{a,b}*";`, "a b {a,b}c", nil, nil, "{a,b}c", ""},
+		{"a class", `include "/d/[a-c1].conf";`, "a.conf b.conf d.conf 1.conf [a-c1].conf", nil, nil, "b.conf a.conf 1.conf", ""},
+		{"not a class", `include "/d/[!a-c].conf";`, "a.conf d.conf", nil, nil, "d.conf", ""},
+		{"not a class, the other way", `include "/d/[^a-c].conf";`, "a.conf d.conf", nil, nil, "d.conf", ""},
+		{"a class by name", `include "/d/[[:alpha:]].conf";`, "a.conf", nil, nil, "", "a pattern that vmsctl does not know"},
+		{"a bracket that is not closed", `include "/d/[*";`, "[a", nil, nil, "", "a pattern that vmsctl does not know"},
+		{"a backslash", `include "/d/\*.conf";`, "a.conf *.conf", nil, nil, "*.conf", ""},
+		{"a character of two bytes", `include "/d/?"; include "/d/??x";`, "a é éx", nil, nil, "a éx", ""},
+		{"a slash at the end", `include "/d/*/";`, "a/z", nil, nil, "", "not a regular file"},
+		{"slashes and dots", `include "//d/./a//../*.conf";`, "a/z b.conf", nil, nil, "b.conf", ""},
+		{"up from a link", `include "/d/l/../*.conf";`, "x.conf", map[string]string{"/srv/s/z": "", "/srv/y.conf": zone("y")}, map[string]string{"/d/l": "/srv/s"}, "", "the path goes up from a symbolic link"},
+		{"up from a link, without a pattern", `include "/d/l/../x.conf";`, "x.conf", map[string]string{"/srv/s/z": ""}, map[string]string{"/d/l": "/srv/s"}, "", "the path goes up from a symbolic link"},
+		{"in the directory of the options", `include "d/*"; options { directory "/e"; }; include "*";`, "a", map[string]string{"/e/b": zone("b"), "/b": zone("wrong")}, nil, "a b", ""},
+		{"the directory of a file that is read before", `include "/d/*.conf";`, "x", map[string]string{"/d/a.conf": `include "x*";`, "/d/b.conf": `options { directory "/d"; };`, "/x": zone("wrong")}, nil, "x", ""},
+		{"the directory of a file that is read later", `include "/d/*.conf";`, "x", map[string]string{"/d/b.conf": `include "x*";`, "/d/a.conf": `options { directory "/d"; };`, "/x": zone("right")}, nil, "right", ""},
+		{"a pattern in a file that matches", `include "/d/*.conf";`, "sub/x sub/y", map[string]string{"/d/a.conf": `include "/d/sub/*";`}, nil, "sub/y sub/x", ""},
+		{"a statement over two files", `include "/d/*.conf";`, "", map[string]string{"/d/b.conf": `zone "a"`, "/d/a.conf": `{ type master; allow-transfer { any; }; };`}, nil, "", "/d/b.conf: the last statement does not end in the file"},
+		{"in a view", `view v { include "/d/*"; };`, "a b", nil, nil, "b a", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := bindMem(tt.more).AddFile("/etc/named.conf", tt.conf, 0o644, 0, 0)
+			for _, name := range strings.Fields(tt.files) {
+				m.AddFile("/d/"+name, zone(name), 0o644, 0, 0)
+			}
+			for name, target := range tt.links {
+				m.AddSymlink(name, target)
+				if strings.HasPrefix(name, "/tmp/") {
+					m.SetOwner(name, 1000, 1000)
+				}
+			}
+			cfg, err := ReadBindConfig(m, BindServer{Patterns: takesPatterns})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var names []string
+			for _, z := range cfg.Zones {
+				names = append(names, z.Name)
+			}
+			skipped := strings.Join(cfg.Skipped, "; ")
+			if got := strings.Join(names, " "); got != strings.ToLower(tt.want) || !strings.Contains(skipped, tt.skip) || tt.skip == "" && skipped != "" {
+				t.Errorf("zones %q, skipped %q; want %q, %q", got, skipped, tt.want, tt.skip)
+			}
+		})
+	}
+}
+
+func takesPatterns() (yes, known bool) { return true, true }
+
+// BIND before 9.17 takes a pattern for a name, and nothing is read when the version is not known.
+func TestBindIncludePatternsByVersion(t *testing.T) {
+	files := map[string]string{
+		"/etc/named.conf": `include "/d/*.conf";`,
+		"/d/a.conf":       `zone "a" { type master; allow-transfer { any; }; };`,
+	}
+	literal := map[string]string{"/etc/named.conf": files["/etc/named.conf"], "/d/a.conf": files["/d/a.conf"], "/d/*.conf": `zone "star" { type master; };`}
+	old := func() (yes, known bool) { return false, true }
+	unknown := func() (yes, known bool) { return false, false }
+	for _, tt := range []struct {
+		name     string
+		files    map[string]string
+		patterns func() (bool, bool)
+		want     string
+		skip     string
+	}{
+		{"old", files, old, "", "/etc/named.conf:1: the file that is included does not exist (BIND before 9.18 takes no pattern)"},
+		{"old, and a file of that name", literal, old, "star", ""},
+		{"not known", files, unknown, "", "/etc/named.conf:1: the include has a pattern"},
+		{"not known, and a file of that name", literal, unknown, "", "/etc/named.conf:1: the include has a pattern"},
+		{"nobody says", literal, nil, "", "/etc/named.conf:1: the include has a pattern"},
+		{"new", files, takesPatterns, "a", ""},
+	} {
+		cfg, err := ReadBindConfig(bindMem(tt.files), BindServer{Patterns: tt.patterns})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := ""
+		for _, z := range cfg.Zones {
+			got += z.Name
+		}
+		if skipped := strings.Join(cfg.Skipped, "; "); got != tt.want || !strings.Contains(skipped, tt.skip) || tt.skip == "" && skipped != "" {
+			t.Errorf("%s: zones %q, skipped %q", tt.name, got, skipped)
+		}
+	}
+}
+
+// Below a new root, a pattern matches what is there, and what is bind mounted there when the server starts.
+func TestBindIncludePatternsBelowARoot(t *testing.T) {
+	zone := func(name string) string { return `zone "` + name + `" { type master; };` }
+	m := bindMem(map[string]string{
+		"/jail/etc/named.conf": `include "/etc/named*.zones"; include "/etc/n*/*.conf"; include "/srv/*";`,
+		"/etc/named.b.zones":   zone("mounted"), "/etc/named.c.zones": zone("wrong"), "/jail/etc/named.a.zones": zone("own"),
+		"/etc/named/x.conf": zone("dir"), "/etc/nsd/x.conf": zone("wrong"),
+		"/srv/dns/z": zone("wrong"), "/jail/srv/dns/z": zone("link"), "/srv/other": zone("wrong"),
+	}).AddDir("/jail/etc/named", 0o755, 0, 0).AddSymlink("/jail/srv/l", "/srv/dns/z")
+	server := BindServer{Root: "/jail", Mounted: []string{"/etc/named.b.zones", "/etc/named.missing.zones", "/etc/named"}, Patterns: takesPatterns}
+	cfg, err := ReadBindConfig(m, server)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := ""
+	for _, z := range cfg.Zones {
+		got += z.Name + " "
+	}
+	// /srv/dns matches too, and BIND does not start with a directory.
+	if got != "mounted own dir link " || len(cfg.Skipped) != 1 || !strings.Contains(cfg.Skipped[0], "/srv/dns, which matches") {
+		t.Errorf("zones %q, skipped %q", got, cfg.Skipped)
+	}
+}
+
+// A file on the denylist that a pattern matches is refused, and the reason names the file and not what it holds.
+func TestBindIncludePatternsReadNoOtherSecret(t *testing.T) {
+	const key = "key k { algorithm hmac-sha256; secret \"PLANTED==\"; };\n"
+	m := bindMem(map[string]string{
+		"/etc/bind/named.conf":        "include \"/etc/bind/*.key\";\ninclude \"/etc/bind/keys/*.key\";\ninclude \"/etc/ssl/private/*\";\ninclude \"/etc/sh*\";\ninclude \"/d/*\";\nzone \"a\" { type master; };\n",
+		"/etc/bind/ok.key":            key,
+		"/etc/bind/keys/xfer.key":     key,
+		"/etc/ssl/private/server.pem": key,
+		"/etc/shadow":                 "root:$y$PLANTED:1::::::\n",
+		"/d/broken":                   "key k { secret \"PLANTED",
+		"/d/loose":                    "secret PLANTED",
+	}).AddSymlink("/d/link", "/etc/shadow")
+	cfg, err := ReadBindConfig(m, BindServer{Patterns: takesPatterns})
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused := ErrDenied.Error()
+	for _, want := range []string{
+		"/etc/bind/named.conf:2: /etc/bind/keys/xfer.key, which matches the include, cannot be read: " + refused,
+		"/etc/bind/named.conf:3: /etc/ssl/private/server.pem, which matches the include, cannot be read: " + refused,
+		"/etc/bind/named.conf:4: /etc/shadow, which matches the include, cannot be read: " + refused,
+		"/etc/bind/named.conf:5: /d/link, which matches the include, cannot be read: " + refused,
+	} {
+		if !slices.Contains(cfg.Skipped, want) {
+			t.Errorf("%q is not in %q", want, cfg.Skipped)
+		}
+	}
+	if text := fmt.Sprintf("%+v", cfg); strings.Contains(text, "PLANTED") || len(cfg.Zones) != 1 || len(cfg.Skipped) != 6 {
+		t.Error(text)
+	}
+}
+
+// An image that nobody trusts can have any number of files, and files that include each other.
+func TestBindIncludeLimits(t *testing.T) {
+	read := func(m *MemFS) *BindConfig {
+		t.Helper()
+		cfg, err := ReadBindConfig(m, BindServer{File: "/etc/named.conf", Patterns: takesPatterns})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cfg
+	}
+	limited := func(name string, cfg *BindConfig) {
+		t.Helper()
+		n := 0
+		for _, s := range cfg.Skipped {
+			if s == "too many included files" {
+				n++
+			}
+		}
+		if n != 1 {
+			t.Errorf("%s: said %d times: %.300q", name, n, cfg.Skipped)
+		}
+	}
+	many := func(files int) *MemFS {
+		m := bindMem(map[string]string{"/etc/named.conf": `include "/d/*";`})
+		for i := range files {
+			m.AddFile(fmt.Sprintf("/d/%d", i), fmt.Sprintf(`zone "%d" { type master; };`, i), 0o644, 0, 0)
+		}
+		return m
+	}
+	if cfg := read(many(bindMaxFiles - 1)); len(cfg.Zones) != bindMaxFiles-1 || len(cfg.Skipped) != 0 {
+		t.Errorf("%d zones, skipped %q", len(cfg.Zones), cfg.Skipped)
+	}
+	limited("files", read(many(bindMaxFiles)))
+
+	circle := bindMem(map[string]string{"/etc/named.conf": `include "/d/*";`})
+	for i := range 12 {
+		circle.AddFile(fmt.Sprintf("/d/%d", i), `include "/d/*";`, 0o644, 0, 0)
+	}
+	limited("files that include each other", read(circle))
+
+	names := bindMem(map[string]string{"/etc/named.conf": strings.Repeat(`include "/d/*x";`, 1001)})
+	for i := range 1000 {
+		names.AddFile(fmt.Sprintf("/d/%d", i), "", 0o644, 0, 0)
+	}
+	limited("names", read(names))
+	limited("directories", read(bindMem(map[string]string{"/etc/named.conf": strings.Repeat(`include "/`+strings.Repeat("etc/../", 250)+`*x";`, 20)})))
+
+	large := bindMem(map[string]string{"/etc/named.conf": `include "/d/*";`})
+	comment := "#" + strings.Repeat("x", 15<<20)
+	for i := range 6 {
+		large.AddFile(fmt.Sprintf("/d/%d", i), comment, 0o644, 0, 0)
+	}
+	limited("bytes", read(large))
 }
