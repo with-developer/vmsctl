@@ -113,6 +113,7 @@ const (
 	maxShellDepth = 8
 	maxShellLines = 200_000 // of all files together
 	maxShellNodes = 300_000 // commands, blocks and words of all files, kept to follow PATH
+	maxLoopLines  = 20_000  // of the bodies of loops over /etc/profile.d
 	maxExpansions = 1000    // of one line: they may be inside each other
 )
 
@@ -128,7 +129,14 @@ func (shellEnvCollector) Access() engine.Access { return engine.AccessFilesystem
 func (shellEnvCollector) Type() reflect.Type    { return reflect.TypeFor[ShellEnv]() }
 
 func (shellEnvCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, error) {
-	s := &shellScanner{ctx: ctx, fsys: h.FS, env: &ShellEnv{TMOUT: []ShellValue{}, Umask: []ShellValue{}, Path: []ShellValue{}, PathCurrentDir: []ShellPathEntry{}}, trees: map[string]*shellNode{}, loops: map[string][]string{}, read: map[string]bool{}, functions: map[string]bool{}, execs: map[string]bool{}, labels: map[string]string{}, shown: map[string]bool{}, globs: map[string][]string{}, noted: map[string]bool{}, timeouts: map[string]shellTexts{}, nodes: maxShellNodes}
+	return newShellScanner(ctx, h.FS).collect()
+}
+
+func newShellScanner(ctx context.Context, fsys hostfs.FS) *shellScanner {
+	return &shellScanner{ctx: ctx, fsys: fsys, env: &ShellEnv{TMOUT: []ShellValue{}, Umask: []ShellValue{}, Path: []ShellValue{}, PathCurrentDir: []ShellPathEntry{}}, trees: map[string]*shellNode{}, loops: map[string][]string{}, read: map[string]bool{}, functions: map[string]bool{}, execs: map[string]bool{}, labels: map[string]string{}, shown: map[string]bool{}, globs: map[string][]string{}, timeouts: map[string]shellTexts{}, nodes: maxShellNodes}
+}
+
+func (s *shellScanner) collect() (engine.Facts, error) {
 	s.file(envFile, false, "", 0)
 	s.file("/etc/profile", false, "", 0)
 	s.system = len(s.events)
@@ -149,7 +157,7 @@ func (shellEnvCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fa
 		break
 	}
 	s.followPath(login)
-	if err := ctx.Err(); err != nil {
+	if err := s.ctx.Err(); err != nil {
 		return engine.Facts{}, err
 	}
 	f := engine.Facts{Value: s.env, Complete: len(s.skipped) == 0, Skipped: slices.Concat(s.skipped, s.notes), Partial: s.partial}
@@ -243,7 +251,6 @@ type shellScanner struct {
 	skipped []string
 	partial []string // the lists that miss a change vmsctl does not read
 	notes   []string // where those changes are, up to maxShellNotes
-	noted   map[string]bool
 	// functions are the names of the functions the files define: what they are
 	// called with may be run.
 	functions map[string]bool
@@ -252,7 +259,9 @@ type shellScanner struct {
 	broken    string          // where a break out of the profile.d loop may skip every file after it
 	system    int             // how many of the events are of the system-wide files
 	lines     int             // read so far
+	loopLines int             // read to find the bodies of loops
 	nodes     int             // that may still be kept
+	work      int             // of following the files, see maxShellWork
 	// What followPath finds: files that are sourced under a name in a variable.
 	loading bool                // such a file is being read: what it sources is found the same way
 	labels  map[string]string   // what they are called in facts, as their name may hold the value of a variable
@@ -275,7 +284,7 @@ func (s *shellScanner) load(name string) *shellScanner {
 		return nil
 	}
 	before := *s
-	s.env, s.events, s.skipped, s.partial, s.notes, s.noted, s.loading = &ShellEnv{}, nil, nil, nil, nil, map[string]bool{}, true
+	s.env, s.events, s.skipped, s.partial, s.notes, s.loading = &ShellEnv{}, nil, nil, nil, nil, true
 	s.file(name, false, "", 0)
 	found := *s
 	*s = before
@@ -413,7 +422,7 @@ func (s *shellScanner) file(name string, cond bool, end string, depth int) {
 			s.dots = append(s.dots, c.src)
 		}
 		if !s.loading && name != envFile {
-			s.follow(code, c.src, c.cond, loopCond, c.sourceEnd, depth, func() string { return loopBody(lines, idx) })
+			s.follow(code, c.src, c.cond, loopCond, c.sourceEnd, depth, func() string { return s.loopBody(lines, idx) })
 		}
 		depthBlocks = max(depthBlocks+opens-closes, 0)
 		openers = updateOpeners(openers, code, opens)
@@ -594,8 +603,9 @@ var (
 )
 
 // loopBody returns the text of the loop that starts on lines[idx]: after its
-// first "do" up to the matching "done" ("" when it cannot be found).
-func loopBody(lines []shellLine, idx int) string {
+// first "do" up to the matching "done" ("" when it cannot be found). Loops inside each
+// other read the same lines again: past maxLoopLines, the files are not read completely.
+func (s *shellScanner) loopBody(lines []shellLine, idx int) string {
 	first := lines[idx].code
 	do := len(first)
 	if loc := loopDoRe.FindStringIndex(first); loc != nil {
@@ -605,6 +615,10 @@ func loopBody(lines []shellLine, idx int) string {
 	b.WriteString(first[do:])
 	depth := 1
 	for k := idx; k < len(lines) && k < idx+2000; k++ {
+		if s.loopLines++; s.loopLines > maxLoopLines {
+			s.skip("the loops of the startup files have more lines than vmsctl reads")
+			return ""
+		}
 		text := lines[k].code
 		if k == idx {
 			text = first[do:]
@@ -969,9 +983,7 @@ func isASCIIAlnum(c byte) bool {
 }
 
 func (s *shellScanner) skip(msg string) {
-	if !slices.Contains(s.skipped, msg) {
-		s.skipped = append(s.skipped, msg)
-	}
+	s.skipped = addNote(s.skipped, msg)
 }
 
 // effectiveTMOUT replays the TMOUT events and returns the value every login
