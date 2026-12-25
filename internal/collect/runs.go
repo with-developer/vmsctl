@@ -24,10 +24,16 @@ import (
 // never keeps other text of the command line, which can hold a secret.
 
 const (
-	// maxCommandWork bounds the work on one command line, in bytes read.
-	maxCommandWork = 2 << 20
+	// maxCommandWork bounds the work on one command line, in bytes read. The longest known is that of kdump in Rocky Linux 9, whose
+	// scripts run dracut, lsinitrd and grubby in many ways: 4.6 MiB with the packages of a server, and 13 MiB of maxDaemonWork.
+	maxCommandWork = 12 << 20
+	// maxUnitWork bounds that on all command lines of a unit.
+	maxUnitWork = 4 * (maxCommandWork + maxDaemonWork)
 	// maxCommandDepth is how many programs may run each other.
 	maxCommandDepth = 32
+	// scriptLookup is the work of finding out whether a program can be a script, in bytes read. One that turns out to be none is read
+	// once, which is quick: a byte of it is a part of one.
+	scriptLookup, noScriptBytes = 64, 16
 )
 
 // runner is how to find the program that the arguments of another one name.
@@ -166,11 +172,14 @@ func (u *unitFiles) serversOf(unit string) (servers []string, of []int, unknown 
 	if !known || !path.IsAbs(dir) { // ~ is the home of the user
 		dir = ""
 	}
+	left := maxUnitWork
 	for i, c := range slices.Concat(s.pre, s.exec, s.post) {
 		if runs = append(runs, newDaemonRuns(u)); c.invalid {
 			continue // systemd does not run it
 		}
-		r := &commandReader{units: u, vars: map[string]string{}, lost: map[string]bool{}, dir: dir, work: maxCommandWork, daemons: runs[i]}
+		runs[i].work = min(maxDaemonWork, left)
+		r := &commandReader{units: u, vars: map[string]string{}, lost: map[string]bool{}, dir: dir, work: min(maxCommandWork, left), daemons: runs[i]}
+		before := r.work + runs[i].work
 		r.env = func(name string) (string, varState) {
 			e, state := u.variable(s, unit, name)
 			return e.value, state
@@ -198,6 +207,10 @@ func (u *unitFiles) serversOf(unit string) (servers []string, of []int, unknown 
 		default:
 			r.run(words, 0)
 		}
+		if runs[i].broken && left < maxCommandWork+maxDaemonWork {
+			runs[i].hides() // the commands before it took what it needs
+		}
+		left = max(left-before+r.work+runs[i].work, 0)
 		for _, p := range r.servers {
 			if !slices.Contains(servers, p) {
 				servers, of = append(servers, p), append(of, i-len(s.pre))
@@ -571,17 +584,30 @@ func (r *commandReader) file(name string) (string, bool) {
 // something that is not known is not told: only what it names. shell is true for
 // the file that a shell is told to run.
 func (r *commandReader) script(file string, args []string, shell bool, depth int) {
-	key := ""
-	if slices.Contains(r.reading, file) {
-		// "$0 stop" in a script: what matters is the first argument, and the others can grow.
-		key = fmt.Sprint(r.daemons == nil, file, args[:min(1, len(args))])
-	} else {
-		key = fmt.Sprint(r.daemons == nil, file, args, r.dir, r.vars, r.lost)
-	}
-	if !r.spend(len(key), depth) || r.seen[key] {
+	place, ok, lost := r.scriptFile(file, shell)
+	if !r.spend(scriptLookup, depth) {
 		return
 	}
-	text, ok, lost := r.scriptText(file, shell)
+	text := ""
+	if ok {
+		// What it is run with is put together for a script only: that is all variables, and most programs are none.
+		key := ""
+		if slices.Contains(r.reading, file) {
+			// "$0 stop" in a script: what matters is the first argument, and the others can grow.
+			key = fmt.Sprint(r.daemons == nil, file, args[:min(1, len(args))])
+		} else {
+			key = fmt.Sprint(r.daemons == nil, file, args, r.dir, r.vars, r.lost)
+		}
+		if !r.spend(len(key), depth) || r.seen[key] {
+			return
+		}
+		if text, ok, lost = r.readScript(place, shell); ok {
+			if r.seen == nil {
+				r.seen = map[string]bool{}
+			}
+			r.seen[key] = true
+		}
+	}
 	if !ok {
 		switch {
 		case lost && (shell || !systemProgram(file)), shell && !path.IsAbs(file) && r.dir == "" && len(r.reading) == 0:
@@ -591,10 +617,6 @@ func (r *commandReader) script(file string, args []string, shell bool, depth int
 		}
 		return
 	}
-	if r.seen == nil {
-		r.seen = map[string]bool{}
-	}
-	r.seen[key] = true
 	of := &commandReader{units: r.units, vars: map[string]string{}, lost: map[string]bool{}, dir: r.dir, work: r.work, servers: r.servers, seen: r.seen, reading: append(slices.Clip(r.reading), file), daemons: r.daemons, functions: functionsOf(file, text)}
 	of.env = func(name string) (string, varState) {
 		if v, ok := r.vars[name]; ok {
@@ -612,9 +634,20 @@ func (r *commandReader) script(file string, args []string, shell bool, depth int
 
 // scriptText reads a script. lost is true for a file that is there and cannot be read, or is too long for a script.
 func (r *commandReader) scriptText(file string, shell bool) (text string, ok, lost bool) {
+	if file, ok, lost = r.scriptFile(file, shell); !ok {
+		return "", false, lost
+	}
+	return r.readScript(file, shell)
+}
+
+// scriptFile returns the full path of a file that can be a script. lost is as in scriptText.
+func (r *commandReader) scriptFile(file string, shell bool) (place string, ok, lost bool) {
 	file, ok = r.file(file)
 	if !ok {
 		r.unknown = r.unknown || shell
+		return "", false, false
+	}
+	if !shell && r.units.noScripts[file] {
 		return "", false, false
 	}
 	fi, err := r.units.fsys.Stat(file)
@@ -623,12 +656,17 @@ func (r *commandReader) scriptText(file string, shell bool) (text string, ok, lo
 		lost = !hostfs.IsMissing(err)
 		r.unknown = r.unknown || shell && lost
 		return "", false, lost
-	case !fi.IsRegular() || !shell && r.units.noScripts[file]:
+	case !fi.IsRegular():
 		return "", false, false
 	case fi.Size > maxScript:
 		r.unknown = r.unknown || shell // or else it is no script
 		return "", false, shell
 	}
+	return file, true, false
+}
+
+// readScript returns the text of a file from scriptFile. lost is as in scriptText.
+func (r *commandReader) readScript(file string, shell bool) (text string, ok, lost bool) {
 	data, err := r.units.fsys.ReadFile(file)
 	if err != nil {
 		r.unknown = r.unknown || shell
@@ -636,6 +674,7 @@ func (r *commandReader) scriptText(file string, shell bool) (text string, ok, lo
 	}
 	if !shell && !isShellScript(string(data)) {
 		r.units.noScripts[file] = true // to read each program once only
+		r.spend(len(data)/noScriptBytes, 0)
 		return "", false, false
 	}
 	return string(data), r.spend(len(data), 0), false
@@ -643,9 +682,12 @@ func (r *commandReader) scriptText(file string, shell bool) (text string, ok, lo
 
 // isShellScript reports whether the first line of a file names a shell.
 func isShellScript(text string) bool {
+	if !strings.HasPrefix(text, "#!") {
+		return false
+	}
 	first, _, _ := strings.Cut(text, "\n")
 	words := strings.FieldsFunc(first, func(c rune) bool { return strings.ContainsRune("#!/ \t\r", c) })
-	return strings.HasPrefix(first, "#!") && slices.ContainsFunc(words, func(w string) bool { return slices.Contains(shells, w) })
+	return slices.ContainsFunc(words, func(w string) bool { return slices.Contains(shells, w) })
 }
 
 // shellFunction is a function of a shell: its text from the body on, and where that is.

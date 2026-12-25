@@ -1,5 +1,6 @@
 os: Rocky Linux 9.8 (Blue Onyx) (id rocky, version 9.8, family rhel, supported true)
 profile essentials revision 9: MANUAL 2 PASS 24 (and 3 controls of the kernel of the host) (and 3 controls of the firewall, updates and access control of a host)
+collector firewall: ok, complete false  [/usr/lib/firewalld/zones: no file defines the default zone of firewalld]
 
 ES-01 PASS
   ssh.permit-root-login PASS

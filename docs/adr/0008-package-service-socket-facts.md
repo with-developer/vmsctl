@@ -480,3 +480,19 @@ and compared which program ran with the verdict.
 Not seen: what the shell of an entry expands besides variables (`sh -c ~/run`, `sh -c /opt/r?n`), or splits at an `IFS` that the entry sets itself; a service that only a port number or an RPC program number tells (`23 stream tcp ...` with a program of another name), a program that `twist` or `spawn` in
 `/etc/hosts.allow` starts, and the configuration of rlinetd. The checks that ask for a review of FTP and of Kerberos servers (`in.ftpd`, `proftpd`, `ktelnetd`) do not see
 one behind a shell or a script, as for a unit.
+
+## Amendment: how much of a script is read (2026-12-25, issue #684)
+
+`kdump.service` runs on most installed servers of the RHEL family. Its script took more than the limit on the work on one command line (2 MiB
+of bytes read), so `services.started` was partial, and about 22 checks were `ERROR` on a stock Rocky Linux 9. Nine tenths of that work was to
+write down the variables that each program is run with, to see whether a script was read with them before, also for programs that are no scripts.
+
+- What a program is run with is put together for a script only. The script of kdump takes 3.4 to 4.6 MiB then, from 22. The rest is
+  real: it runs `dracut`, `lsinitrd` and `grubby` with 34 different lists of arguments, and what a script starts depends on them.
+- **The limit is 12 MiB for a command line**, and 24 MiB for the search of the servers whose configuration is read, of which the script of kdump takes up to 13.
+- To look at a program that is no script counts as a part of its length. It was free, so that an image with links to one large file
+  could take twenty seconds for each command line, before the limit too.
+- The commands of a unit share four times the limit. What a command runs that has too little left is not known. The entries of inetd and
+  xinetd share 32 MiB, as before.
+- The worst texts that we tried take 1.6 seconds for a command line on a laptop, and 0.3 seconds before. The collector has 30 seconds: beyond that it stops, and the
+  checks are `ERROR`, never `PASS`.

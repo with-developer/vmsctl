@@ -22,7 +22,7 @@ const (
 	// maxTcpd is how long a copy of tcpd may be; tcpd has less than 100 kilobytes.
 	maxTcpd = 1 << 20
 	// maxInetdWork is the work on all entries of inetd and xinetd together.
-	maxInetdWork = 16 * maxCommandWork
+	maxInetdWork = 32 << 20
 )
 
 // inetdCommand is a program that inetd or xinetd runs, or that tcpd runs for
