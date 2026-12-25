@@ -232,3 +232,129 @@ func FuzzFirewalldConf(f *testing.F) {
 func FuzzFirewalldZone(f *testing.F) {
 	fuzzCollector(f, firewallCollector{}, "/usr/lib/firewalld/zones/public.xml", "firewall/rocky-9")
 }
+
+// ES-23 on a running system: what systemd says of the firewall units, and what it means. The states are those that Debian 12, Ubuntu
+// 22.04 to 26.04, Rocky Linux 9 and 10 and Amazon Linux 2023 had with systemd running (#689): firewalld runs as a daemon and
+// Whether the rules of firewalld stay after `systemctl stop firewalld`, as firewalld of Rocky Linux 9 and Debian 12 did with each of these.
+func TestFirewalldKeepsRules(t *testing.T) {
+	for conf, want := range map[string]bool{
+		"":                                     false,
+		"CleanupOnExit=yes":                    false,
+		"CleanupOnExit=no":                     true,
+		"CleanupOnExit=NO":                     true,
+		"CleanupOnExit=False":                  true,
+		" CleanupOnExit = no":                  true,
+		"CleanupOnExit=off":                    false,
+		"CleanupOnExit=n":                      false,
+		"CleanupOnExit=\"no\"":                 false,
+		"CleanupOnExit=no # comment":           false,
+		"#CleanupOnExit=no":                    false,
+		"CleanupOnExit=yes\nCleanupOnExit=no":  false,
+		"CleanupModulesOnExit=no\nLockdown=no": false,
+	} {
+		m := hostfs.NewMemFS().AddFile("/etc/firewalld/firewalld.conf", "DefaultZone=public\n"+conf+"\n", 0o644, 0, 0)
+		facts, err := firewallCollector{}.Collect(t.Context(), hostfs.NewTestHost(m, nil, false))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := facts.Value.(*Firewall).Firewalld.KeepsRules; got != want {
+			t.Errorf("%q: %v, want %v", conf, got, want)
+		}
+	}
+	m := hostfs.NewMemFS().AddFile("/etc/firewalld/firewalld.conf", "", 0o600, 0, 0).SetError("/etc/firewalld/firewalld.conf", fs.ErrPermission)
+	facts, err := firewallCollector{}.Collect(t.Context(), hostfs.NewTestHost(m, nil, false))
+	if err != nil || !slices.Contains(facts.Unknown, "firewalld") {
+		t.Errorf("a firewalld.conf that cannot be read: unknown %v, %v", facts.Unknown, err)
+	}
+}
+
+// takes its rules away when it stops, the others load rules and stay "active exited"; `ufw enable` does not start ufw.service.
+func TestFirewallActive(t *testing.T) {
+	const (
+		oneshot = "[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/usr/sbin/load start\n[Install]\nWantedBy=multi-user.target\n"
+		wants   = "/etc/systemd/system/multi-user.target.wants/"
+		lib     = "/usr/lib/systemd/system/"
+	)
+	const pass, fail, manual, none, unsure = engine.StatusPass, engine.StatusFail, engine.StatusManual, engine.StatusNotApplicable, engine.StatusError
+	unit := func(m *hostfs.MemFS, name string) {
+		m.AddFile(lib+name, oneshot, 0o644, 0, 0).AddSymlink(wants+name, lib+name)
+	}
+	ufw := func(m *hostfs.MemFS) {
+		unit(m, "ufw.service")
+		m.AddFile("/etc/ufw/ufw.conf", "ENABLED=yes\n", 0o644, 0, 0).AddFile("/etc/default/ufw", "DEFAULT_INPUT_POLICY=\"DROP\"\n", 0o644, 0, 0).
+			AddFile("/usr/lib/ufw/ufw-init", "", 0o755, 0, 0)
+	}
+	firewalld := func(m *hostfs.MemFS) {
+		unit(m, "firewalld.service")
+		m.AddFile("/etc/firewalld/firewalld.conf", "DefaultZone=public\n", 0o644, 0, 0).
+			AddFile("/usr/lib/firewalld/zones/public.xml", "<zone><service name=\"ssh\"/></zone>", 0o644, 0, 0)
+	}
+	keeps := func(m *hostfs.MemFS) {
+		firewalld(m)
+		m.AddFile("/etc/firewalld/firewalld.conf", "DefaultZone=public\nCleanupOnExit=no\n", 0o644, 0, 0)
+	}
+	nftables := func(m *hostfs.MemFS) { unit(m, "nftables.service") }
+	persistent := func(m *hostfs.MemFS) { // Debian: iptables.service is an alias
+		unit(m, "netfilter-persistent.service")
+		m.AddSymlink("/etc/systemd/system/iptables.service", lib+"netfilter-persistent.service")
+	}
+	line := func(unit, state string) string { return unit + " loaded active " + state + " x\n" }
+	e := builtinEngine(t)
+	for name, tc := range map[string]struct {
+		host            func(*hostfs.MemFS)
+		active          string // of systemctl; "" when systemd does not run, "?" when it does not answer
+		enabled, review engine.Status
+		shows           string // of the review: one of its lines, or one that it must not have ("!")
+	}{
+		"firewalld runs":                         {firewalld, line("firewalld.service", "running"), pass, none, ""},
+		"firewalld is stopped":                   {firewalld, line("dbus.service", "running"), fail, none, ""},
+		"firewalld failed to start":              {firewalld, line("dbus.service", "running") + "● firewalld.service loaded failed failed x\n", fail, none, ""},
+		"firewalld, no systemd running":          {firewalld, "", pass, none, ""},
+		"firewalld, systemctl fails":             {firewalld, "?", unsure, none, ""},
+		"firewalld is stopped, its rules stay":   {keeps, line("dbus.service", "running"), pass, manual, "CleanupOnExit=no"},
+		"firewalld that would leave them runs":   {keeps, line("firewalld.service", "running"), pass, none, ""},
+		"firewalld leaves them, systemctl fails": {keeps, "?", pass, unsure, ""},
+		"ufw, systemctl fails":                   {ufw, "?", pass, unsure, ""},
+		"ufw is active":                          {ufw, line("ufw.service", "exited"), pass, none, ""},
+		"ufw is not active":                      {ufw, line("dbus.service", "running"), pass, manual, "ufw.service is not active"},
+		"ufw, no systemd running":                {ufw, "", pass, none, ""},
+		"nftables is active":                     {nftables, line("nftables.service", "exited"), pass, manual, "!not active"},
+		"nftables is not active":                 {nftables, line("dbus.service", "running"), pass, manual, "nftables.service, which is not active"},
+		"nftables, no systemd running":           {nftables, "", pass, manual, "!not active"},
+		"netfilter-persistent and its name":      {persistent, line("netfilter-persistent.service", "exited"), pass, manual, "!not active"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := hostfs.NewMemFS().AddFile("/etc/os-release", "ID=debian\nVERSION_ID=12\n", 0o644, 0, 0)
+			tc.host(m)
+			runner := hostfs.RecordedRunner{"systemctl list-units": {Stdout: tc.active}}
+			if tc.active != "" {
+				m.AddDir("/run/systemd/system", 0o755, 0, 0)
+			}
+			if tc.active == "?" {
+				runner["systemctl list-units"] = hostfs.Recorded{ExitCode: 1}
+			}
+			got := scanChecks(t, e, hostfs.NewTestHost(m, runner, true))
+			enabled, review := got["firewall.enabled"], got["firewall.review-rules"]
+			if enabled.Status != tc.enabled || review.Status != tc.review {
+				t.Errorf("enabled %s (%s), review %s (%s); want %s, %s", enabled.Status, enabled.Reason, review.Status, review.Reason, tc.enabled, tc.review)
+			}
+			if enabled.Status == fail && !slices.ContainsFunc(enabled.Evidence, func(ev engine.Evidence) bool {
+				return ev.Text == `services.active["firewalld.service"]: not set`
+			}) {
+				t.Errorf("the evidence does not say that firewalld does not run: %v", enabled.Evidence)
+			}
+			var lines []string
+			for _, ev := range review.Evidence {
+				lines = append(lines, ev.Text)
+			}
+			want, absent := strings.CutPrefix(tc.shows, "!")
+			if all := strings.Join(lines, "\n"); strings.Contains(all, want) == absent && tc.shows != "" {
+				t.Errorf("the review shows %q, want %s", all, tc.shows)
+			}
+			// The same files under --root have no state.
+			if c := scanChecks(t, e, hostfs.NewTestHost(m, nil, false)); c["firewall.enabled"].Status != pass {
+				t.Errorf("--root: %s (%s)", c["firewall.enabled"].Status, c["firewall.enabled"].Reason)
+			}
+		})
+	}
+}

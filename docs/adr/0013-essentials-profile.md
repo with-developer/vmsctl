@@ -195,3 +195,16 @@ and 13 failed. Its tag is short (64 bits), but no practical attack on it in SSH 
 - `sshd.config` does not have such a list, so that no check, also of a policy pack, takes it for what the server offers: the keyword is not determined there, and the list as it is set is in `sshd.algorithm_changes`.
 - gss-group1-sha1 is never in `KexAlgorithms`. Its list is `GSSAPIKexAlgorithms`, and only counts when `GSSAPIKeyExchange` is `yes` (it is off by default everywhere). With both, the
   servers of Debian 12 and Rocky Linux 9 offer it to a client, and the check fails now.
+
+## Amendment: a firewall that is stopped (2026-12-25, issue #689, decided by the maintainer)
+
+`firewall.enabled` said what starts at boot only, and passed after `systemctl stop firewalld`. On a running systemd `ES-23` reads whether the unit is active too. What that
+says depends on the firewall (observed with systemd running on Debian 12 and 13, Ubuntu 22.04 to 26.04, Rocky Linux 9 and 10 and Amazon Linux 2023; the units of CentOS 7 have the same types):
+
+- **firewalld** is a daemon and takes its rules away when it stops. Not active is off: `firewall.enabled` fails. Only with `CleanupOnExit=no` in firewalld.conf do its rules stay
+  (`no` and `false`, in any case; it takes everything else as yes). Whether they are there is for a person then, as below.
+- **ufw, nftables, netfilter-persistent and iptables** are units that load rules and stay active (exited). Not active is not the same as off: installing ufw and `ufw enable` load the rules
+  and leave `ufw.service` inactive until the next boot, `nft -f` loads them without the unit, and stopping netfilter-persistent leaves them. `systemctl stop` of the others does take the rules
+  away. Files do not tell the two apart, and asking the kernel for its rules can load a module, which changes the host (ADR 0004). So this is for a person: `firewall.review-rules`
+  applies to ufw as well when its unit is not active, and says so for the others, for which it asked already. `systemctl start ufw` settles it.
+- When systemd does not run (a container, a mounted root), only what starts at boot counts, as before. When it runs and does not answer, firewalld and ufw are an `ERROR`, not a guess.

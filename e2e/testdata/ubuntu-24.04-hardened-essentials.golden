@@ -169,9 +169,9 @@ ES-18 PASS
     - services.sysv["chronyd"].enabled: not set
     - services.sysv["ntp"].enabled: not set
     - services.sysv["ntpd"].enabled: not set
+    - services.sysv["openntpd"].enabled: not set
     - services.units["chrony.service"].enabled = true
     - services.units["chrony.service"].masked = false
-    - services.units["chronyd.service"].enabled = false
     - …
 
 ES-19 MANUAL
