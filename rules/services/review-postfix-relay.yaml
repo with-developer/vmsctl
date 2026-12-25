@@ -1,17 +1,18 @@
 id: services.review-postfix-relay
-version: 2
+version: 3
 title: Review the tables and instances that decide what Postfix relays
 title_ko: Postfix의 중계 대상을 정하는 테이블과 인스턴스 검토
 severity: high
 description: >-
   Applies when Postfix is started and mynetworks or relay_domains has a table that vmsctl does not follow (mysql:, ldap:, regexp:, ...), as
   PostfixAdmin sets up, or smtpd_relay_restrictions and smtpd_recipient_restrictions have a cidr:, regexp: or pcre: table before they refuse mail for other destinations. Applies too when main.cf names other
-  instances of Postfix (multi_instance_directories or alternate_config_directories), whose main.cf and master.cf are not read, and when virtual_mailbox_domains has every domain, or a table that is not followed while virtual_transport sends the mail on.
+  instances of Postfix (multi_instance_directories or alternate_config_directories), whose main.cf and master.cf are not read, when relay_domains has every domain and relay_recipient_maps lists the recipients,
+  and when virtual_mailbox_domains or mydestination has every domain, or a table that is not followed while virtual_transport or local_transport sends the mail on.
   Only when services.postfix-no-open-relay has found no problem; then shows which one, for a review. Not applicable otherwise.
 description_ko: >-
   Postfix가 시작되어 있고 mynetworks나 relay_domains에 vmsctl이 확인하지 않는 테이블(mysql:, ldap:, regexp: 등)이 있거나(PostfixAdmin이 이렇게 설정합니다)
   smtpd_relay_restrictions와 smtpd_recipient_restrictions에서 다른 도메인으로 가는 메일을 거부하기 전에 cidr:, regexp:, pcre: 테이블이 있을 때 적용됩니다. main.cf에 다른 Postfix 인스턴스가 적혀 있을 때(multi_instance_directories나 alternate_config_directories, 그 인스턴스의 main.cf와 master.cf는 읽지 않습니다)와,
-  virtual_mailbox_domains가 모든 도메인과 맞거나 virtual_transport가 메일을 다시 내보내는데 확인하지 않는 테이블이 있을 때도 적용됩니다. 모두 services.postfix-no-open-relay가 발견한 문제가 없을 때만이며, 검토할 수 있도록 어떤 매개변수인지 보여 줍니다. 그 밖에는 해당하지 않습니다.
+  relay_domains가 모든 도메인과 맞고 relay_recipient_maps에 수신자 목록이 있을 때, 그리고 virtual_mailbox_domains나 mydestination이 모든 도메인과 맞거나 virtual_transport나 local_transport가 메일을 다시 내보내는데 확인하지 않는 테이블이 있을 때도 적용됩니다. 모두 services.postfix-no-open-relay가 발견한 문제가 없을 때만이며, 검토할 수 있도록 어떤 매개변수인지 보여 줍니다. 그 밖에는 해당하지 않습니다.
 rationale: A table that matches every address or every domain, or lets every client in, or one instance that relays for everyone, makes the server an open relay, which sends spam for anyone.
 rationale_ko: >-
   테이블이 모든 주소나 모든 도메인과 맞거나 모든 클라이언트를 허용하면, 또는 인스턴스 하나라도 아무에게나 중계하면 서버는 누구의 스팸이든 대신 보내 주는 오픈 릴레이가 됩니다.
@@ -19,14 +20,16 @@ remediation: >-
   Check that the tables have only your own networks (`mynetworks`) and the domains you relay mail for (`relay_domains`). `postmap -q example.net mysql:/etc/postfix/relay_domains.cf`
   shows what a table answers for a domain that is not yours: it must answer nothing.
   A table in the restriction lists must not answer `OK`, or another result that permits, for clients or senders that are not yours; put `reject_unauth_destination` before it.
-  `virtual_mailbox_domains` must have only the domains whose mail this server takes; look at where `virtual_transport` and `transport_maps` send it.
+  `virtual_mailbox_domains` and `mydestination` must have only the domains whose mail this server takes; look at where `virtual_transport`, `local_transport` and `transport_maps` send it.
+  With every domain, `relay_recipient_maps`, `virtual_mailbox_maps` or `local_recipient_maps` must have only your own recipients.
   `postmulti -l` lists the instances. Check for each one that `postconf -c /etc/postfix-out mynetworks relay_domains smtpd_relay_restrictions` has only your own networks and domains and refuses the rest, that the `-o` options of its master.cf do not
   change that, and that `disable_vrfy_command` is `yes`.
 remediation_ko: >-
   테이블에 자기 네트워크(`mynetworks`)와 메일을 중계할 도메인(`relay_domains`)만 있는지 확인하세요. `postmap -q example.net mysql:/etc/postfix/relay_domains.cf`처럼
   실행하면 자기 것이 아닌 도메인에 테이블이 무엇을 답하는지 볼 수 있습니다. 아무것도 나오지 않아야 합니다.
   제한 목록의 테이블은 자기 것이 아닌 클라이언트나 발신자에게 `OK`처럼 허용하는 값을 답하면 안 됩니다. 그 앞에 `reject_unauth_destination`을 두세요.
-  `virtual_mailbox_domains`에는 이 서버가 메일을 받는 도메인만 있어야 합니다. 그 메일을 `virtual_transport`와 `transport_maps`가 어디로 보내는지도 확인하세요.
+  `virtual_mailbox_domains`와 `mydestination`에는 이 서버가 메일을 받는 도메인만 있어야 합니다. 그 메일을 `virtual_transport`, `local_transport`, `transport_maps`가 어디로 보내는지도 확인하세요.
+  모든 도메인과 맞게 설정했다면 `relay_recipient_maps`, `virtual_mailbox_maps`, `local_recipient_maps`에는 자기 수신자만 있어야 합니다.
   인스턴스 목록은 `postmulti -l`로 볼 수 있습니다. 인스턴스마다 `postconf -c /etc/postfix-out mynetworks relay_domains smtpd_relay_restrictions`의 결과에 자기 네트워크와 도메인만 있고 나머지는 거부하는지, master.cf의 `-o` 옵션이 이를
   바꾸지 않는지, `disable_vrfy_command`가 `yes`인지 확인하세요.
 applies: >-
@@ -34,11 +37,12 @@ applies: >-
 manual:
   guidance: >-
     Check that the tables have only your own networks (mynetworks) and the domains you relay mail for (relay_domains), and that those in the restriction lists do not permit clients that are not yours.
-    virtual_mailbox_domains must have only the domains whose mail this server takes: look at where virtual_transport and transport_maps send it.
+    virtual_mailbox_domains and mydestination must have only the domains whose mail this server takes, and the recipient maps (relay_recipient_maps, ...) only your own recipients: look at where virtual_transport,
+    local_transport and transport_maps send it.
     Check the same in the main.cf and master.cf of every other instance of Postfix (postmulti -l lists them).
   guidance_ko: >-
     테이블에 자기 네트워크(mynetworks)와 메일을 중계할 도메인(relay_domains)만 있는지, 제한 목록의 테이블이 자기 것이 아닌 클라이언트를 허용하지 않는지 확인하세요.
-    virtual_mailbox_domains에는 이 서버가 메일을 받는 도메인만 있어야 하며, 그 메일을 virtual_transport와 transport_maps가 어디로 보내는지도 확인하세요.
+    virtual_mailbox_domains와 mydestination에는 이 서버가 메일을 받는 도메인만, 수신자 목록(relay_recipient_maps 등)에는 자기 수신자만 있어야 하며, 그 메일을 virtual_transport, local_transport, transport_maps가 어디로 보내는지도 확인하세요.
     다른 Postfix 인스턴스가 있으면(postmulti -l로 확인) 인스턴스마다 main.cf와 master.cf도 똑같이 확인하세요.
   show: postfix.relay_review
 tests:
@@ -61,6 +65,11 @@ tests:
     facts:
       services: {started: [{service: postfix, name: postfix.service, kind: unit, source: "/etc/systemd/system/multi-user.target.wants/postfix.service"}]}
       postfix: {present: true, settings: {}, relay_problems: [], relay_review: ["virtual_mailbox_domains has every domain, so mail for any destination is accepted: where virtual_transport and transport_maps send it is not followed (/etc/postfix/main.cf:51)"]}
+    want: MANUAL
+  - name: every domain is relayed for the recipients of a table
+    facts:
+      services: {started: [{service: postfix, name: postfix.service, kind: unit, source: "/etc/systemd/system/multi-user.target.wants/postfix.service"}]}
+      postfix: {present: true, settings: {}, relay_problems: [], relay_review: ["relay_domains has every domain: which recipients relay_recipient_maps has is not followed (/etc/postfix/main.cf:51)"]}
     want: MANUAL
   - name: nothing to review
     facts:

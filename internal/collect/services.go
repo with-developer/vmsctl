@@ -314,11 +314,16 @@ func systemdUnitStates(ctx context.Context, h *hostfs.Host) (*unitStates, error)
 // inContainer reports whether a running systemd runs in a container: WSL, one of LXC, systemd-nspawn or Podman, whose manager tells it so
 // (it writes that to /run/systemd/container), or one of Podman or Docker. Another one that leaves none of these files is not seen.
 func inContainer(fsys hostfs.FS) bool {
-	there := func(name string) bool {
+	_, err := fsys.Lstat("/run/systemd/system")
+	return err == nil && containerMarked(fsys)
+}
+
+// containerMarked is inContainer for a target whose init is not asked for.
+func containerMarked(fsys hostfs.FS) bool {
+	return inWSL(fsys) || slices.ContainsFunc([]string{"/run/systemd/container", "/run/.containerenv", "/.dockerenv"}, func(name string) bool {
 		_, err := fsys.Lstat(name)
 		return err == nil
-	}
-	return there("/run/systemd/system") && (inWSL(fsys) || slices.ContainsFunc([]string{"/run/systemd/container", "/run/.containerenv", "/.dockerenv"}, there))
+	})
 }
 
 // inWSL reports whether systemd takes the target for WSL, which is a container for it, by the name of the kernel.
