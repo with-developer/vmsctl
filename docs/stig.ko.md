@@ -40,7 +40,7 @@ V2R10의 점검 항목 191개 중 vmsctl이 판정할 수 있는 76개만 담았
 ## Ubuntu 22.04의 점검 항목을 어떻게 연결하나
 
 점검은 STIG의 점검 내용이 요구하는 것과 같거나 그보다 엄격하게 판정할 때만 점검 항목에 연결하고, STIG가 숫자를 정해 둔 곳(180일, 15자, 900초)에는 그 숫자를
-매개변수로 넣습니다. 더 느슨한 점검을 연결하면 호스트가 실제로는 실패하는 항목을 통과할 수 있는데, vmsctl은 그렇게 하지 않습니다.
+매개변수로 넣습니다. 몇 가지 예외는 아래에 적었습니다. 더 느슨한 점검을 연결하면 안전하지 않은 호스트가 통과할 수 있는데, vmsctl은 그렇게 하지 않습니다.
 예를 들어 STIG는 `ENCRYPT_METHOD SHA512`를 요구하는데 `accounts.password-hash-method`는 SHA-256과 yescrypt도 받아들이므로,
 `UBTU-22-611070`에는 그 점검을 쓰지 않습니다. 패키지, 유닛, 설정, 숫자가 필요한 항목에는 그 값을 매개변수로 받는 작은 범용 점검
 (`packages.installed`, `packages.absent`, `services.unit-active`, `services.unit-masked`, `sysctl.saved-parameter`, `ssh.setting`,
@@ -55,7 +55,15 @@ V2R10의 점검 항목 191개 중 vmsctl이 판정할 수 있는 76개만 담았
 - `UBTU-22-213010`, `UBTU-22-253010`: 커널의 값이 맞아야 하고, sysctl.d의 파일이나 /etc/sysctl.conf에도 그 값이 있어야 합니다. 그 매개변수를 정하는 줄은 다른
   파일에 가려진 파일의 줄까지 모두 같은 값이어야 하고, 그중 하나는 부팅할 때 실제로 적용되어야 합니다. `213020`(ASLR)은 줄이 없어도 됩니다.
 - `UBTU-22-611010`~`611040`: 설정이 /etc/security/pwquality.conf에 있어야 합니다. libpwquality가 읽는 pwquality.conf.d의 파일과 PAM 줄의 옵션은 인정하지 않습니다.
-- `UBTU-22-412030`: 로그인 셸에 적용되는 `TMOUT`을 /etc/bash.bashrc나 /etc/profile.d의 파일이 정해야 합니다.
+- `UBTU-22-412030`: 로그인 셸에 적용되는 `TMOUT`을 /etc/bash.bashrc나 /etc/profile.d의 파일이 정해야 하고, 그 파일을 모든 사용자가 읽을 수 있어야 합니다. `UMASK 077`이 적용된 상태에서 STIG의
+  `echo TMOUT=900 >> ...`로 만든 파일은 권한이 0600이라 일반 사용자에게는 적용되지 않으므로 실패합니다. `chmod 644`로 바꾸세요.
+
+**STIG의 점검 내용이 더 많이 찾아내는 경우.** 다음 두 가지는 STIG의 명령으로는 지적 사항이지만 호스트의 동작을 바꾸지 않는 줄이라 vmsctl은 통과로 봅니다(아래의 `411030`도 STIG의 문구와 다릅니다).
+
+- `UBTU-22-213010`, `UBTU-22-213020`: STIG의 `grep`은 /etc/sysctl.d 아래의 모든 파일(`99-local.conf.bak`, `x.conf.dpkg-old`, `zz.txt`, 하위 폴더)을 읽습니다. vmsctl은 실제로 적용되는
+  `*.conf` 파일만 읽습니다.
+- `UBTU-22-255025`~`255040`: `Match` 블록의 다른 값은 요구하는 범위를 벗어날 때만 실패합니다(전역 값이 600이고 `Match`에서 300이면 STIG에서는 서로 다른 결과입니다). 한 `Match` 블록 안에서
+  먼저 나온 줄에 가려진 줄도 세지 않습니다.
 
 **ufw.** STIG는 `251015`와 `251020` 모두에서 `ufw status`가 `Status: active`를 출력하기를 요구합니다. vmsctl은 이 명령을 실행하지 않고 커널에 적용된 규칙도 읽지 않습니다.
 ufw가 꺼져 있거나, 설치되어 있지 않거나, 부팅할 때 시작하지 않으면 두 항목 모두 실패합니다. 유닛도 활성 상태이고 /etc/ufw/ufw.conf를 마지막으로 바꾼 뒤에 시작했으면 통과합니다. 그
@@ -77,7 +85,8 @@ vmsctl이 직접 짧게 쓴 것입니다. 연결은 [ComplianceAsCode](https://g
 받아들이는 DISA의 SCAP 콘텐츠와도 맞지 않습니다. vmsctl은 SCAP 콘텐츠와 같게 판정합니다.
 
 일부 연결은 STIG보다 엄격합니다. `UBTU-22-255035`는 서버가 한 번도 확인하지 않는 `ClientAliveInterval 0`을 실패로 봅니다. (응답 없는 연결은
-`255030`과 `255035`가 함께 맞아야 정리되지만, STIG처럼 항목마다 자기 줄만 봅니다.) 호스트가 다른 SSH 서버도 시작하면 SSH 항목은 `MANUAL`입니다. 비밀번호 품질
+`255030`과 `255035`가 함께 맞아야 정리되지만, STIG처럼 항목마다 자기 줄만 봅니다.) 호스트가 다른 SSH 서버도 시작하면 SSH 항목은 `MANUAL`입니다. STIG가 인정하는 예외는 vmsctl이 알 수 없습니다.
+다른 방화벽을 쓰는 경우(`251010`, `251020`), 승인받은 NFS 서버(`215040`), 문서로 승인한 X11 포워딩(`255040`)이 그렇습니다. 해당하면 [예외](configuration.ko.md#예외waiver)로 처리하세요. 비밀번호 품질
 항목(`611010`~`611040`)은 pam_pwquality가 password 스택에 없거나 경고만 할 때, 그리고 PAM 줄의 옵션이 파일의 설정을 대신할 때도 실패로 봅니다.
 `UBTU-22-611035`가 함께 쓰는 `accounts.password-min-length`는 양수 `dcredit`,
 `ucredit` 크레딧을 `minlen`에서 빼므로, `minlen = 15`에 양수 크레딧을 함께 설정한 호스트는 STIG라면 통과시킬 것을 실패로 볼 수 있습니다.

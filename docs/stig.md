@@ -38,8 +38,8 @@ assessment, and this profile for what it checks, with the evidence behind each r
 
 ## How a control of Ubuntu 22.04 is mapped
 
-A check is mapped to a control only when it decides what the STIG's check text asks for, or more, never less, with the STIG's own number as a parameter where it
-fixes one (180 days, 15 characters, 900 seconds). A looser check would let a host pass a control that it fails, which vmsctl does not do:
+A check is mapped to a control only when it decides what the STIG's check text asks for, or more, with the STIG's own number as a parameter where it
+fixes one (180 days, 15 characters, 900 seconds); the few exceptions are below. A looser check would let a host that is not safe pass, which vmsctl does not do:
 for example the STIG asks for `ENCRYPT_METHOD SHA512`, and `accounts.password-hash-method` also accepts SHA-256 and yescrypt, so
 `UBTU-22-611070` does not use it. Where a control needs a package, a unit, a setting or a number, a small generic check takes it as a
 parameter (`packages.installed`, `packages.absent`, `services.unit-active`, `services.unit-masked`, `sysctl.saved-parameter`, `ssh.setting`,
@@ -55,7 +55,15 @@ default is right, so vmsctl fails them too, and a stock Ubuntu 22.04 fails some 
   agree, also in a file that another one hides, and one of them has to be applied at boot. For `213020` (ASLR) the line may be missing.
 - `UBTU-22-611010` to `611040`: the setting is in /etc/security/pwquality.conf. A file of pwquality.conf.d and an option on the PAM line, both of which
   libpwquality reads, do not count.
-- `UBTU-22-412030`: the `TMOUT` that login shells get is set in /etc/bash.bashrc or a file of /etc/profile.d.
+- `UBTU-22-412030`: the `TMOUT` that login shells get is set in /etc/bash.bashrc or a file of /etc/profile.d that every user can read. With `UMASK 077` in force, a file that the
+  STIG's `echo TMOUT=900 >> ...` creates has mode 0600 and does nothing for ordinary users, so it fails: `chmod 644` it.
+
+**Where the STIG's text finds more.** In two cases its commands also report lines that change nothing on the host, and vmsctl passes them (`411030`, below, is a third difference):
+
+- `UBTU-22-213010` and `UBTU-22-213020`: the STIG's `grep` reads every file under /etc/sysctl.d (`99-local.conf.bak`, `x.conf.dpkg-old`, `zz.txt`, subdirectories). vmsctl reads
+  the `*.conf` files, the only ones that are applied.
+- `UBTU-22-255025` to `255040`: another value in a `Match` block fails only when it is outside what the control allows (600 for all and 300 in a `Match` are conflicting
+  results to the STIG), and a line of a `Match` block that an earlier line of the same block overrides is not counted.
 
 **ufw.** The STIG asks for `Status: active` from `ufw status`, for `251015` and `251020` alike. vmsctl does not run it and does not read the rules of the kernel: both controls fail when
 ufw is off, not installed or not started at boot, and pass when its unit is active as well and was started after the last change of /etc/ufw/ufw.conf. Otherwise they are
@@ -79,7 +87,8 @@ shadow-utils tools, not `passwd`, which hashes with the option on pam_unix's lin
 DISA's own SCAP content, which accepts 1 to 180. vmsctl does as the SCAP content does.
 
 Some mappings are stricter than the STIG. `UBTU-22-255035` fails for `ClientAliveInterval 0`, with which the server never asks. (Only `255030` and `255035` together close a
-dead connection; each is judged by its own line, as in the STIG.) The SSH controls are `MANUAL` when the host starts another SSH server. The password quality controls (`611010` to `611040`) also fail when pam_pwquality is
+dead connection; each is judged by its own line, as in the STIG.) The SSH controls are `MANUAL` when the host starts another SSH server. The exceptions that the STIG allows are not known to vmsctl: another firewall in use
+(`251010`, `251020`), an approved NFS server (`215040`), documented X11 forwarding (`255040`). Use a [waiver](configuration.md#waivers) for those. The password quality controls (`611010` to `611040`) also fail when pam_pwquality is
 not in the password stack or only warns, and when an option on its PAM line replaces the setting of the file. `UBTU-22-611035` also uses `accounts.password-min-length`, which subtracts positive
 `dcredit` and `ucredit` credits from `minlen`, so a host that sets `minlen = 15` together with a positive credit can fail where the STIG would
 pass it; and `accounts.password-max-age` also fails a value of 0 or less. `UBTU-22-611065` also fails for an empty password field in
