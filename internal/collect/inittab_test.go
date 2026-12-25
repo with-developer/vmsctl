@@ -219,9 +219,9 @@ func FuzzInittab(f *testing.F) {
 		f.Add(loadTree(f, tree)["/etc/inittab"])
 	}
 	f.Add("a:b:respawn:-+@x \"$(y\n:::\n::once:exec\n::wait: #")
-	f.Fuzz(func(_ *testing.T, inittab string) {
+	f.Fuzz(func(t *testing.T, inittab string) {
 		m := hostfs.NewMemFS().AddFile("/etc/inittab", inittab, 0o644, 0, 0)
-		r := &serviceReader{fsys: m, unitFiles: newUnitFiles(m, false)}
+		r := &serviceReader{fsys: m, unitFiles: newUnitFiles(t.Context(), m, false)}
 		for _, init := range []string{"/bin/busybox", "/sbin/init"} {
 			r.initLines = r.inittab(init)
 			for _, st := range r.ofInittab() {

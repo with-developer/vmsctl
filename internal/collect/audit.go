@@ -114,7 +114,7 @@ func (auditCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts
 	incomplete := func(skipped ...string) (engine.Facts, error) {
 		return engine.Facts{Value: a, Complete: false, Skipped: skipped}, nil
 	}
-	load, err := readAuditLoad(h)
+	load, err := readAuditLoad(ctx, h)
 	if err != nil {
 		return incomplete(err.Error())
 	}

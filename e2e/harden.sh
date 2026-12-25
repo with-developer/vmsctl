@@ -50,6 +50,10 @@ rhel)
 	else
 		# The minimal images lack passwd (its PAM service) and su.
 		retry dnf -q -y install authselect pam libpwquality passwd util-linux chrony openssh-server >/dev/null
+		# An installed Rocky Linux has kdump, which its preset enables. The script of the service runs many others, and all of
+		# them are read to know what it starts (#684).
+		[ "$ID$major" != rocky9 ] || retry dnf -q -y --setopt=install_weak_deps=False install kexec-tools >/dev/null
+		[ "$ID$major" != rocky9 ] || systemctl is-enabled --quiet kdump.service
 		dnf clean all >/dev/null
 	fi
 	;;
