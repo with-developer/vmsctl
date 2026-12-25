@@ -506,7 +506,8 @@ bashrc files). Shell scripts cannot be evaluated statically, so every
 occurrence is listed in reading order, marked conditional when it may not
 run (inside if, case, loops or functions, or after && or ||); rules decide
 what to accept. TMOUT and umask commands that run in a child of the shell
-(a subshell, a pipeline, or the background) change nothing and are left out.
+(a subshell, a pipeline, or the background) change nothing and are left out,
+but not those of a file that is sourced in one.
 
 | Path | Type | |
 |---|---|---|

@@ -23,7 +23,7 @@ type shellCommand struct {
 	words      []shellWord
 	here       []shellWord
 	mayFail    bool
-	redirected bool // it has any redirection
+	redirected bool // it has any redirection, or is a time without a command
 }
 
 // reached says whether an interactive login shell gets to a command.
@@ -132,6 +132,7 @@ type shellReader struct {
 	deep     bool       // the blocks are inside too many others: they are not kept
 	closed   *shellNode // what just ended, a block or a [[ ]]: a redirection here is its own
 	node     *shellNode // the command that run is called for
+	alone    bool       // a time or ! was read, and no command yet: before a ; or newline, it is one
 	invalid  bool       // a command is missing (a &; b), so the shell runs nothing of what follows
 }
 
@@ -233,6 +234,7 @@ func (p *shellReader) finish(t truth) {
 }
 
 func (p *shellReader) push(b shellBlock) {
+	p.alone = false
 	if b.kind == "{" || b.kind == "(" {
 		b.function, p.header = p.header, ""
 	}
@@ -266,9 +268,9 @@ func (p *shellReader) pop(kind string, t truth) {
 	p.confused = true
 }
 
-// close notes a list without any command that a reserved word (or a parenthesis) ends.
+// close notes a list without any command, or with only a time at its end, that a reserved word (or a parenthesis) ends.
 func (p *shellReader) close() {
-	if in := p.top().node; in.kind != "case" && in.kind != "file" && len(in.parts) > 0 && len(in.parts[len(in.parts)-1].nodes) == 0 {
+	if in := p.top().node; p.alone || in.kind != "case" && in.kind != "file" && len(in.parts) > 0 && len(in.parts[len(in.parts)-1].nodes) == 0 {
 		p.invalid = true
 	}
 }
@@ -321,8 +323,10 @@ func (p *shellReader) keyword(w string) bool {
 	case "}":
 		p.pop("{", p.status)
 	case "!":
-		p.negate = !p.negate
+		p.negate, p.alone = !p.negate, true
+		p.invalid = p.invalid || p.op == "|"
 	case "time":
+		p.alone = true
 	default:
 		return false
 	}
@@ -352,25 +356,32 @@ func (p *shellReader) line(code string) {
 		switch {
 		case len(cmd.words) > 0:
 			p.add(n)
-			p.node = n
+			p.node, p.alone = n, false
 			p.run(cmd)
 			p.finish(conditionOf(cmd.words, nil))
 		case cmd.mayFail && p.closed != nil:
 			p.closed.cmd.mayFail, p.status = true, unsure
-		case cmd.mayFail:
+		case cmd.redirected && p.closed == nil:
 			p.add(n)
 			p.finish(unsure)
 		}
 		cmd, p.closed = shellCommand{}, nil
 		return n
 	}
-	// end is flush before what must follow a command. One that is only redirections gets a node, so
-	// that a | or & is not taken to be about the command on the line before.
+	newline := func() {
+		if p.alone && len(cmd.words) == 0 {
+			cmd.redirected, p.alone = true, false
+		}
+		flush()
+	}
+	// end is flush before what must follow a command. A missing one gets a node, so that
+	// a | or & is not taken to be about the command on the line before.
 	end := func() {
-		if len(cmd.words) == 0 && !cmd.mayFail && p.closed == nil {
-			p.invalid = p.invalid || !cmd.redirected
+		if len(cmd.words) == 0 && !cmd.redirected && p.closed == nil {
+			p.invalid = true
 			p.add(&shellNode{src: p.src, op: p.op, negate: p.negate})
 		}
+		p.alone = false
 		flush()
 	}
 	after := func(k int) byte { // the next character that is not blank
@@ -420,7 +431,7 @@ func (p *shellReader) line(code string) {
 			}
 		case c == '\n':
 			i++
-			flush()
+			newline()
 		case strings.HasPrefix(rest, ";;") || strings.HasPrefix(rest, ";&"):
 			flush()
 			if top := p.top(); top.kind == "case" {
@@ -456,7 +467,11 @@ func (p *shellReader) line(code string) {
 			p.op = ""
 			i++
 		case c == ';':
-			end()
+			if p.alone {
+				newline()
+			} else {
+				end()
+			}
 			p.op = ""
 			i++
 		case c == '(':
@@ -528,7 +543,7 @@ func (p *shellReader) line(code string) {
 		}
 	}
 	if !p.top().patterns {
-		flush()
+		newline()
 	}
 }
 
@@ -1115,8 +1130,9 @@ func (c *shellFile) command(cmd shellCommand) {
 		c.names(name, args)
 	case "eval", "source", ".", "trap", "alias":
 		c.text(append(slices.Clone(args), cmd.here...))
-		if name == "eval" && slices.ContainsFunc(args, func(w shellWord) bool { return sourceRe.MatchString(w.own) }) {
-			s.unread("umask", c.src) // what TMOUT is after it, followPath tells
+		if name == "eval" && sourcesFile(args) {
+			s.unread("umask", c.src)
+			s.unread("TMOUT", c.src)
 		}
 	case "shopt":
 		s.lastPipe = s.lastPipe || slices.ContainsFunc(args, func(w shellWord) bool { return w.text == "lastpipe" })
@@ -1136,6 +1152,19 @@ func (c *shellFile) command(cmd shellCommand) {
 	if name == "source" || name == "." {
 		c.sourceEnd = c.mayEnd()
 	}
+}
+
+// sourcesFile reports whether the words that eval is called with run a file in the shell.
+func sourcesFile(args []shellWord) (sources bool) {
+	var text strings.Builder
+	for _, w := range args {
+		text.WriteString(w.own + " ")
+	}
+	anyCommand(text.String(), func(_, words []shellWord) bool {
+		sources = sources || len(words) > 0 && (words[0].text == "." || words[0].text == "source")
+		return false
+	})
+	return sources
 }
 
 // leave notes a command after which some sessions may read no further: a

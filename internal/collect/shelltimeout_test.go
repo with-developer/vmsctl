@@ -53,6 +53,12 @@ func TestShellEnvSubshells(t *testing.T) {
 		// The line before is not part of what a | or & ends.
 		{"TMOUT=0\numask 000\n>/dev/null | cat", "0", "000"},
 		{"umask 000\n2>&1 &", "", "000"},
+		{"true | >/dev/null\numask 000", "", "000"},
+		{"true | time\numask 000", "", "000"},
+		{"umask 000\ntime | cat", "", "000"},
+		{"TMOUT=600\ntime\ntime; ! true | cat; time { umask 000; }", "600", "000"},
+		{"TMOUT=600\ntrue | 2>&1\nunset TMOUT", "", ""},
+		{"TMOUT=600\n{ >/dev/null\n}\nif true; then\n  >/dev/null\nfi", "600", ""},
 		// With this option, the last command of a pipeline runs in the shell itself.
 		{"TMOUT=600\nshopt -s lastpipe\ntrue | unset TMOUT\ntrue | umask 000", "", "000"},
 	} {
@@ -100,6 +106,12 @@ func TestShellEnvTMOUTLeft(t *testing.T) {
 		"read-only before such a file":  {map[string]string{a: "readonly TMOUT=600\n. \"$(cat /etc/y)\"/x"}, "600"},
 		"a function run by eval":        {map[string]string{a: "f() { TMOUT=0; }\nTMOUT=600\neval f"}, "unknown"},
 		"code that a tool prints":       {map[string]string{a: "TMOUT=600\neval \"$(tool init)\""}, "600"},
+		"a name that a file tells":      {map[string]string{a: "TMOUT=600\nwhile read -r k v; do eval \"export $k=$v\"; done < /etc/y"}, "unknown"},
+		"a name in two parts":           {map[string]string{a: "TMOUT=600\nn=OUT\nunset TM$n"}, ""},
+		"a part that is not known":      {map[string]string{a: "TMOUT=600\nunset TM$(cat /etc/y)"}, "unknown"},
+		"a part of another name":        {map[string]string{a: "TMOUT=600\nunset TERM$(cat /etc/y)"}, "600"},
+		"a value in two parts":          {map[string]string{a: "TMOUT=600\nn=OUT\nexport \"TM$n=0\""}, "unknown"},
+		"a function in a last pipe":     {map[string]string{a: "f() { unset TMOUT; }\nTMOUT=600\nshopt -s lastpipe\ntrue | f"}, "unknown"},
 		"a command that may be empty":   {map[string]string{a: "TMOUT=600\nTMOUT=0 $SUDO"}, "unknown"},
 		"a redirection that may fail":   {map[string]string{a: "export TMOUT=600 > /var/log/x"}, "unknown"},
 		// A file of the home directory is that of each user.
@@ -109,6 +121,9 @@ func TestShellEnvTMOUTLeft(t *testing.T) {
 		// The shell runs nothing from the first command that it cannot read.
 		"no command between & and ;": {map[string]string{a: "true &; true\nTMOUT=600"}, "unknown"},
 		"no command before &&":       {map[string]string{a: "&& true\nTMOUT=600"}, "unknown"},
+		"a ! inside a pipeline":      {map[string]string{a: "true | ! true\nTMOUT=600"}, "unknown"},
+		"a time inside a pipeline":   {map[string]string{a: "time | true\nTMOUT=600"}, "unknown"},
+		"a time before a )":          {map[string]string{a: "(true; time)\nTMOUT=600"}, "unknown"},
 		"no command in an if":        {map[string]string{a: "if true; then\nfi\nTMOUT=600"}, "unknown"},
 		"no command in a group":      {map[string]string{a: "TMOUT=600\nx() {\n}\nunset TMOUT"}, "unknown"},
 		"a redirection is a command": {map[string]string{a: ">/dev/null; 2>&1 && true\nTMOUT=600"}, "600"},
@@ -163,11 +178,15 @@ fi`
 	}
 }
 
-// eval may run a file that sets the umask.
-func TestShellEnvUmaskOfEvaluatedFile(t *testing.T) {
-	for file, want := range map[string]bool{`eval ". /etc/x"`: true, `eval "true; source $F"`: true, `eval "$(tool init)"`: false, `eval "$(. /etc/x)"`: false, `eval "find . -name x"`: false} {
-		if f, _ := profileFacts(t, file+"\n"); slices.Contains(f.Partial, "umask") != want {
-			t.Errorf("%s: partial %v, want umask in it: %v", file, f.Partial, want)
+// eval may run a file that sets the umask, or TMOUT.
+func TestShellEnvEvaluatedFile(t *testing.T) {
+	for file, want := range map[string]bool{
+		`eval ". /etc/x"`: true, `eval . /etc/x`: true, `eval source /etc/x`: true, `eval "true; source $F"`: true,
+		`eval ". $(cat /etc/y)"`: true, `eval "builtin source /etc/x"`: true,
+		`eval "$(tool init)"`: false, `eval "$(. /etc/x)"`: false, `eval "find . -name x"`: false, `eval 'x=$(. /etc/os-release; echo $ID)'`: false,
+	} {
+		if f, _ := profileFacts(t, "TMOUT=600\n"+file+"\n"); slices.Contains(f.Partial, "umask") != want || slices.Contains(f.Partial, "tmout") != want {
+			t.Errorf("%s: partial %v, want umask and tmout in it: %v", file, f.Partial, want)
 		}
 	}
 }
