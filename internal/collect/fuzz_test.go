@@ -83,21 +83,21 @@ func addShellSeeds(f *testing.F) {
 }
 
 // A line that the rule before #633 reported never passes: dotAsWritten finds each.
-// That rule took the word in ${X:-word} for text, and a quote or ` for the start of an entry.
+// That rule took the word in ${X:-word} and commands for text, and a quote or ` for the start of an entry.
 func FuzzShellEnvAsWritten(f *testing.F) {
-	for _, line := range []string{"export PATH=.:$PATH", `x="a PATH=:b"; PATH=/a:"$X"`, "PATH+=:.:/x", "(PATH=${X:-.}:a)", "PATH=$(a:b):.:c PATH=::", "PATH=${PATH/#/.:}/x:/y", "PATH=${a[0]:-.:/b}/c:$PATH"} {
+	for _, line := range []string{"export PATH=.:$PATH", `x="a PATH=:b"; PATH=/a:"$X"`, "PATH+=:.:/x", "(PATH=${X:-.}:a)", "PATH=$(a:b):.:c PATH=::", "PATH=${PATH/#/.:}/x:/y", "PATH=${a[0]:-.:/b}/c:$PATH", "PATH=` PATH=:0"} {
 		f.Add(line)
 	}
-	wordRe := regexp.MustCompile(`\$\{\w+:?[-=+?]`)
+	wordRe := regexp.MustCompile("\\$\\{\\w+:?[-=+?]|\\$\\(|`|[<>]\\(")
 	f.Fuzz(func(t *testing.T, line string) {
 		if strings.Contains(line, "\n") {
 			return
 		}
 		env := &ShellEnv{}
 		for _, m := range pathRe.FindAllStringSubmatch(line, -1) {
-			value := strings.NewReplacer(`"`, "", "'", "", "`", "$").Replace(m[1])
+			value := strings.NewReplacer(`"`, "", "'", "").Replace(m[1])
 			if wordRe.MatchString(value) {
-				value = withoutCommands(value)
+				value = strings.ReplaceAll(withoutCommands(value), "`", "$")
 			}
 			env.Path = append(env.Path, ShellValue{Value: value})
 		}
