@@ -78,7 +78,11 @@ tests:
     facts:
       sysctl: {live: true, params: {"net.ipv4.conf.all.rp_filter": {value: "0", source: "/proc/sys/net/ipv4/conf/all/rp_filter"}, "net.ipv4.conf.default.rp_filter": {value: "2", source: "/proc/sys/net/ipv4/conf/default/rp_filter"}}}
     want: PASS
-  - name: not set in the files of a mounted root, and the default of the kernel is not known
+  - name: not set in the files of a mounted root is the kernel's default
+    facts:
+      sysctl: {live: false, params: {"net.ipv4.conf.all.rp_filter": {value: "0", explicit: false, source: "the kernel's default"}}, interfaces_without_rp_filter: ["default (not set, the kernel's default)"]}
+    want: FAIL
+  - name: not set in the files of a mounted root whose system is not a supported one
     input: absent
     facts:
       sysctl: {live: false, params: {}}

@@ -935,6 +935,67 @@ func TestSysctlOfUfw(t *testing.T) {
 	}
 }
 
+// The two names of forwarding are one parameter, and a change of it changes all.accept_redirects. An init script of ufw counts
+// like its unit, and on a running host a file of ufw that cannot be read says nothing against what the other files say.
+func TestSysctlOfUfwStartedByAScript(t *testing.T) {
+	const (
+		redirects = "net.ipv4.conf.all.accept_redirects"
+		conf      = "/etc/sysctl.d/99-a.conf"
+		ufwFile   = "/etc/ufw/sysctl.conf"
+	)
+	host := func(sysctlD, ufw string) *hostfs.MemFS {
+		m, fixture := hostfs.NewMemFS(), fixtureFS(t, "sysctl-ubuntu-24.04")
+		for _, name := range []string{"/etc/default/ufw", "/usr/lib/ufw/ufw-init"} {
+			data, err := fixture.ReadFile(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			m.AddFile(name, string(data), 0o644, 0, 0)
+		}
+		return m.AddFile("/etc/os-release", "ID=ubuntu\nVERSION_ID=24.04\n", 0o644, 0, 0).
+			AddFile("/usr/lib/systemd/systemd", "", 0o755, 0, 0).AddSymlink("/usr/sbin/init", "../lib/systemd/systemd").
+			AddFile("/etc/init.d/ufw", "#!/bin/sh\n", 0o755, 0, 0).AddSymlink("/etc/rc2.d/S01ufw", "../init.d/ufw").
+			AddFile("/etc/ufw/ufw.conf", "ENABLED=yes\n", 0o644, 0, 0).AddFile(ufwFile, ufw, 0o644, 0, 0).AddFile(conf, sysctlD, 0o644, 0, 0)
+	}
+	for name, tt := range map[string]struct {
+		sysctlD, ufw string
+		unknown      []string // of the parameters below
+	}{
+		"forwarding, the other name":     {"net.ipv4.conf.all.forwarding = 0\n" + redirects + " = 0\n", "net/ipv4/ip_forward=1\n", []string{allForwarding, ipForward, redirects}},
+		"forwarding turned off":          {"net.ipv4.ip_forward = 1\n" + redirects + " = 0\n", "net/ipv4/ip_forward=0\n", []string{allForwarding, ipForward, redirects}},
+		"the same, by two names":         {"net.ipv4.conf.all.forwarding = 1\n" + redirects + " = 0\n", "net/ipv4/ip_forward=1\n", nil},
+		"only ufw turns forwarding on":   {redirects + " = 0\n", "net/ipv4/ip_forward=1\n", nil},
+		"something else is not the same": {redirects + " = 0\nnet.ipv4.tcp_syncookies = 1\n", "net/ipv4/tcp_syncookies=0\n", []string{"net.ipv4.tcp_syncookies"}},
+	} {
+		m := host(tt.sysctlD, tt.ufw)
+		f := sysctlFacts(t, m)
+		s := f.Value.(*Sysctl)
+		live, _, _ := sysctlOf(t, m, true)
+		for _, key := range []string{allForwarding, ipForward, redirects, "net.ipv4.tcp_syncookies"} {
+			_, set := s.Params[key]
+			if want := slices.Contains(tt.unknown, key); slices.Contains(f.Unknown, "params."+key) != want || want && set {
+				t.Errorf("%s: %s: set %v, unknown %v", name, key, set, f.Unknown)
+			}
+			if _, saved := live.Saved[key]; saved && slices.Contains(live.SavedNotApplied, key) != slices.Contains(tt.unknown, key) {
+				t.Errorf("%s: %s: not applied %v", name, key, live.SavedNotApplied)
+			}
+		}
+	}
+
+	// The line at fault is that of the file in sysctl.d, not one of /etc/sysctl.conf.
+	m := host("net.ipv4.tcp_syncookies = 1\n", "net/ipv4/tcp_syncookies=0\n").AddFile("/etc/sysctl.conf", "net.ipv4.tcp_syncookies = 0\n", 0o644, 0, 0).
+		AddSymlink("/etc/sysctl.d/10-sysctl.conf", "../sysctl.conf")
+	if notes := strings.Join(sysctlFacts(t, m).Skipped, "\n"); !strings.Contains(notes, doubtUfw+conf+":1") {
+		t.Errorf("ufw and /etc/sysctl.conf: %q", notes)
+	}
+
+	m = host("net.ipv4.tcp_syncookies = 1\n", "").SetError(ufwFile, fs.ErrPermission)
+	f, err := sysctlCollector{}.Collect(t.Context(), hostfs.NewTestHost(m, nil, true))
+	if err != nil || slices.Contains(f.Partial, "saved") || !slices.Contains(f.Partial, "saved_not_applied") {
+		t.Errorf("ufw's file cannot be read: partial %v (%v)", f.Partial, err)
+	}
+}
+
 // The defaults that the source of every supported kernel fixes, and no others: what a build option, a distribution or another
 // parameter decides is not known, so its check is an ERROR.
 func TestSysctlDefaults(t *testing.T) {

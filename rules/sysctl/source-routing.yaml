@@ -73,7 +73,11 @@ tests:
     facts:
       sysctl: {live: false, params: {"net.ipv4.conf.all.accept_source_route": {value: "many", source: "/etc/sysctl.d/60-net.conf:1"}}}
     want: ERROR
-  - name: not set in the files of a mounted root, and the default of the kernel is not known
+  - name: not set in the files of a mounted root is the kernel's default
+    facts:
+      sysctl: {live: false, params: {"net.ipv4.conf.all.accept_source_route": {value: "0", explicit: false, source: "the kernel's default"}}}
+    want: PASS
+  - name: not set in the files of a mounted root whose system is not a supported one
     input: absent
     facts:
       sysctl: {live: false, params: {}}

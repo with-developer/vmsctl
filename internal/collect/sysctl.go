@@ -191,11 +191,14 @@ func (sysctlCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fact
 		partial, why := s.liveInterfaces(ctx, h.FS)
 		skipped = append(skipped, why...)
 		ufw, problem := ufwSysctl(ctx, h)
-		if problem != nil {
+		if problems = append(problems, s.savedIn(h.FS, matches, ufw)...); len(problems) > 0 {
+			partial = append(partial, "saved")
+		}
+		if problem != nil { // Saved has nothing of ufw
 			problems = append(problems, problem.Error())
 		}
-		if problems = append(problems, s.savedIn(h.FS, matches, ufw)...); len(problems) > 0 {
-			partial, skipped = append(partial, "saved", "saved_not_applied"), append(skipped, problems...)
+		if len(problems) > 0 {
+			partial, skipped = append(partial, "saved_not_applied"), append(skipped, problems...)
 		}
 		return engine.Facts{Value: s, Complete: true, Unknown: unknown, Partial: partial, Skipped: skipped}, nil
 	}
@@ -285,6 +288,8 @@ func (sysctlCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fact
 			}
 		case b.doubt != sysctlDoubt{} && !c.set:
 			doubt(key, b.doubt)
+		case strings.HasPrefix(b.doubt.why, doubtUfw):
+			doubt(key, b.doubt)
 		case strings.HasPrefix(c.doubt.why, doubtUfw):
 			doubt(key, c.doubt)
 		case !c.same(b): // the line of /etc/sysctl.conf that makes the difference is the last that says something of the key
@@ -329,7 +334,7 @@ func (sysctlCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fact
 		}
 	}
 	f.Unknown = slices.DeleteFunc(f.Unknown, s.hasInterfaces)
-	if os, err := hostfs.DetectOS(h.FS); err == nil && os.Supported {
+	if os, err := hostfs.DetectOS(h.FS); err == nil && os.Supported && f.Complete {
 		for key, value := range sysctlDefaults {
 			if _, set := s.Params[key]; !set && !slices.Contains(f.Unknown, "params."+key) {
 				s.Params[key] = facts.Setting{Value: value, Source: "the kernel's default"}
@@ -618,11 +623,10 @@ func ufwSysctl(ctx context.Context, h *hostfs.Host) (map[string]sysctlState, err
 	}
 	r := newServiceReader(ctx, h)
 	unit, script := r.units()["ufw.service"], r.sysv()["ufw"]
-	starts := script.Enabled
-	if r.systemd && r.bySystemd {
-		starts = unit.Enabled && !unit.Masked
-	}
-	if !starts {
+	systemd := r.systemd && r.bySystemd
+	// As in started of serviceReader: systemd starts the script where there is no unit of its name.
+	byUnit, byScript := systemd && unit.Enabled && !unit.Masked, script.Enabled && (!systemd || unit.Source == "")
+	if !byUnit && !byScript {
 		if len(r.skipped) > 0 {
 			return unknown(r.skipped[0])
 		}
@@ -642,7 +646,13 @@ func ufwSysctl(ctx context.Context, h *hostfs.Host) (map[string]sysctlState, err
 	if err != nil && !hostfs.IsMissing(err) {
 		return unknown(fmt.Sprintf("%s: %v", name, err))
 	}
-	return sysctlFromFiles([]string{name}, func(string) ([]byte, bool) { return data, err == nil }, sysctlToolsOf(h.FS).dash), nil
+	states := sysctlFromFiles([]string{name}, func(string) ([]byte, bool) { return data, err == nil }, sysctlToolsOf(h.FS).dash)
+	for key, other := range map[string]string{ipForward: allForwarding, allForwarding: ipForward} { // two names of one parameter
+		if states[key].set && !states[other].set {
+			states[other] = states[key]
+		}
+	}
+	return states, nil
 }
 
 // withUfw adds what ufw sets to what the other files do. Which of two values counts is in doubt: see Collect.
@@ -659,6 +669,15 @@ func withUfw(states, ufw map[string]sysctlState) {
 		}
 		st.on, st.zero = cmp.Or(st.on, u.on), cmp.Or(st.zero, u.zero)
 		states[key] = st
+	}
+	// The kernel sets accept_redirects of all when forwarding changes, so where that is in doubt a 0 may not be left.
+	const redirects = "net.ipv4.conf.all.accept_redirects"
+	for _, key := range []string{ipForward, allForwarding} {
+		if d := states[key].doubt; strings.HasPrefix(d.why, doubtUfw) && states[redirects].doubt == (sysctlDoubt{}) {
+			st := states[redirects]
+			st.set, st.setting, st.doubt = false, facts.Setting{}, d
+			states[redirects] = st
+		}
 	}
 }
 

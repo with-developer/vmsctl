@@ -652,7 +652,7 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
 <div class="check">
 <h3><code>sysctl.syncookies</code> TCP SYN cookies are on</h3>
-<p>Checks the kernel parameter net.ipv4.tcp_syncookies (1: answer a flood of connection attempts with cookies once the queue is full). On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot, and a parameter they do not set cannot be judged.</p>
+<p>Checks the kernel parameter net.ipv4.tcp_syncookies (1: answer a flood of connection attempts with cookies once the queue is full). On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot, and a parameter they do not set cannot be judged. Where ufw starts at boot, the file that it applies then (/etc/ufw/sysctl.conf) counts too; where it and the other files disagree the result is ERROR.</p>
 <p><b>Why it matters.</b> SYN cookies keep a flood of half-open connections from using up the memory of the connection queue.</p>
 <p><b>How to fix it.</b> Set <code>net.ipv4.tcp_syncookies = 1</code> in a file of /etc/sysctl.d and apply it with <code>sysctl --system</code>.</p>
 </div>

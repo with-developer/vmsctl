@@ -44,7 +44,11 @@ tests:
       target: {live: false, image: true}
       sysctl: {live: false, params: {}}
     want: NOT_APPLICABLE
-  - name: not set in the files of a mounted root, and the default of the kernel is not known
+  - name: not set in the files of a mounted root is the kernel's default
+    facts:
+      sysctl: {live: false, params: {"net.ipv4.icmp_echo_ignore_broadcasts": {value: "1", explicit: false, source: "the kernel's default"}}}
+    want: PASS
+  - name: not set in the files of a mounted root whose system is not a supported one
     input: absent
     facts:
       sysctl: {live: false, params: {}}

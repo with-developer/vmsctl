@@ -242,11 +242,14 @@ Debian 12 that file sets `log_martians` to 0, so a server with ufw and a `log_ma
   `ufw.service` and `systemd-sysctl.service` have no order between them, and when loading the kernel modules took five seconds longer, systemd-sysctl came last and its value was left.
   So neither value is sure, and the same line in both files settles it.
 - A line of sysctl.d that ufw overrides this way is in `saved_not_applied`, also on a running host.
+- `net.ipv4.ip_forward` and `net.ipv4.conf.all.forwarding` are one parameter here too, and where ufw and sysctl.d disagree on it, `accept_redirects` of `all` is not determined either: the kernel
+  sets it to 1 when forwarding is turned off.
+- ufw counts as starting at boot by its unit, or by an enabled init script where there is no unit, as for the other services.
 
 **Defaults.** A parameter that no file sets was `ERROR` always. Eleven of `net.ipv4` now have the kernel's default, as a setting that is not explicit: `accept_source_route`, `log_martians`,
 `rp_filter` and `send_redirects` of `all` and `default`, `accept_redirects` of `default`, `icmp_echo_ignore_broadcasts` and `icmp_ignore_bogus_error_responses`. The condition for the list is that the
 source fixes the value, with no build option, boot parameter or other parameter that changes it, in every kernel that the supported distributions have: read in the kernels from 3.10 to 7.0 and in the
-sources or patches of Enterprise Linux 7 to 10, Ubuntu, Debian and Amazon Linux. On a system that is not a supported one the defaults are not used.
+sources or patches of Enterprise Linux 7 to 10, Ubuntu, Debian and Amazon Linux. On a system that is not a supported one, or when a file could not be read, the defaults are not used.
 
 - Left out, so still `ERROR` when no file sets them: `randomize_va_space`, `dmesg_restrict` and `tcp_syncookies` (build options), the `fs.protected_*` ones (a patch of Debian), `suid_dumpable`
   (apport sets it), `accept_redirects` of `all` (forwarding turns it off), forwarding itself, `kptr_restrict`, Yama's and the IPv6 ones.

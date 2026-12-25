@@ -816,7 +816,7 @@ Checks the kernel parameter fs.suid_dumpable (0: a program that changed its priv
 
 TCP SYN cookies are on (TCP SYN 쿠키가 켜져 있음) — severity medium, compares one setting.
 
-Checks the kernel parameter net.ipv4.tcp_syncookies (1: answer a flood of connection attempts with cookies once the queue is full). On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot, and a parameter they do not set cannot be judged.
+Checks the kernel parameter net.ipv4.tcp_syncookies (1: answer a flood of connection attempts with cookies once the queue is full). On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot, and a parameter they do not set cannot be judged. Where ufw starts at boot, the file that it applies then (/etc/ufw/sysctl.conf) counts too; where it and the other files disagree the result is ERROR.
 
 **Why.** SYN cookies keep a flood of half-open connections from using up the memory of the connection queue.
 
@@ -2433,7 +2433,7 @@ Checks that the kernel parameter named by the parameter `name` (such as kernel.k
 
 TCP SYN cookies are on (TCP SYN 쿠키가 켜져 있음) — severity medium, compares one setting.
 
-Checks the kernel parameter net.ipv4.tcp_syncookies (1: answer a flood of connection attempts with cookies once the queue is full). On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot, and a parameter they do not set cannot be judged.
+Checks the kernel parameter net.ipv4.tcp_syncookies (1: answer a flood of connection attempts with cookies once the queue is full). On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot, and a parameter they do not set cannot be judged. Where ufw starts at boot, the file that it applies then (/etc/ufw/sysctl.conf) counts too; where it and the other files disagree the result is ERROR.
 
 **Why.** SYN cookies keep a flood of half-open connections from using up the memory of the connection queue.
 
@@ -2902,7 +2902,7 @@ Checks that the files of sysctl.d(5) or /etc/sysctl.conf set the kernel paramete
 
 TCP SYN cookies are on (TCP SYN 쿠키가 켜져 있음) — severity medium, compares one setting.
 
-Checks the kernel parameter net.ipv4.tcp_syncookies (1: answer a flood of connection attempts with cookies once the queue is full). On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot, and a parameter they do not set cannot be judged.
+Checks the kernel parameter net.ipv4.tcp_syncookies (1: answer a flood of connection attempts with cookies once the queue is full). On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot, and a parameter they do not set cannot be judged. Where ufw starts at boot, the file that it applies then (/etc/ufw/sysctl.conf) counts too; where it and the other files disagree the result is ERROR.
 
 **Why.** SYN cookies keep a flood of half-open connections from using up the memory of the connection queue.
 
