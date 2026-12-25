@@ -228,11 +228,20 @@ Homes are the `homes` facts: the home directory of every account in
 | `homes.accounts[].exists` | bool | Exists is false when nothing is at Path (or Path is empty). |
 | `homes.accounts[].owner_uid` | int | Owner and Mode describe Path (following a symbolic link) when it exists. |
 | `homes.accounts[].mode` | string | octal, e.g. "0750" |
+| `homes.accounts[].writers` | list of object | Writers are the accounts, other than root, that the group of the directory or its access ACL lets write it, once for each UID; more than 10 end with "others". The account itself can be one of them. Everyone that the bits of others let is in Mode. |
+| `homes.accounts[].writers[].user` | string |  |
+| `homes.accounts[].writers[].uid` | int | UID is -1 when /etc/passwd does not have the user (a name that is only in /etc/gshadow is not told), and for the "others" that end a list cut short. |
+| `homes.accounts[].writers_unsure` | bool | WritersUnsure is true when a directory (SSSD, LDAP, NIS) can have put others in that group, when the group has a password, or when /etc/passwd, /etc/group or /etc/gshadow cannot be read. |
 | `homes.accounts[].startup_files` | list of object | StartupFiles are the shell startup files present in the directory, those that the stock ones read in turn (.bash_aliases on Debian and Ubuntu, .bashrc.d/* on RHEL 9 and later), and the directory .bashrc.d itself. |
 | `homes.accounts[].startup_files[].path` | string |  |
 | `homes.accounts[].startup_files[].uid` | int |  |
 | `homes.accounts[].startup_files[].mode` | string |  |
+| `homes.accounts[].startup_files[].writers` | list of object | Writers and WritersUnsure are as those of the home directory. |
+| `homes.accounts[].startup_files[].writers[].user` | string |  |
+| `homes.accounts[].startup_files[].writers[].uid` | int | UID is -1 when /etc/passwd does not have the user (a name that is only in /etc/gshadow is not told), and for the "others" that end a list cut short. |
+| `homes.accounts[].startup_files[].writers_unsure` | bool |  |
 | `homes.accounts[].startup_files[].dangling` | bool | Dangling is true for a symbolic link whose target does not exist: whoever creates the target controls the file. |
+| `homes.groups_known` | bool | GroupsKnown is not determined when who is in a group that can write one of these files is not known: the account has WritersUnsure then. |
 
 ## `login_defs`
 

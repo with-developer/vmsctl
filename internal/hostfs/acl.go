@@ -40,7 +40,7 @@ const (
 )
 
 // parseACL reads the attribute system.posix_acl_access (linux/posix_acl_xattr.h): a version, then entries of a tag,
-// permissions and an ID.
+// permissions and an ID. An ID can be there twice, as the owner of the file writes the attribute: one that lets write counts.
 func parseACL(data []byte) (*ACL, error) {
 	const header, entry, version = 4, 8, 2
 	if len(data) < header || (len(data)-header)%entry != 0 || binary.LittleEndian.Uint32(data) != version {
@@ -53,11 +53,11 @@ func parseACL(data []byte) (*ACL, error) {
 		id := int64(binary.LittleEndian.Uint32(e[4:]))
 		switch binary.LittleEndian.Uint16(e) {
 		case aclUser:
-			a.Users[id] = write
+			a.Users[id] = a.Users[id] || write
 		case aclGroupObj:
 			a.OwningGroup = write
 		case aclGroup:
-			a.Groups[id] = write
+			a.Groups[id] = a.Groups[id] || write
 		case aclMask:
 			masked = write
 		}

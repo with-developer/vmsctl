@@ -1,27 +1,36 @@
 id: homes.owner-perms
-version: 1
+version: 2
 title: Home directories belong to their accounts and others cannot write them
 title_ko: 홈 디렉터리는 계정 본인 소유, 다른 사용자 쓰기 금지
 severity: medium
 description: >-
-  Lists accounts with a login shell whose home directory is owned by another account or is
-  writable by others.
+  Lists accounts with a login shell whose home directory is owned by another account or is writable by others, through the
+  bits of others, a group that has another account in it, or an access ACL. A group with no one but the account is fine. Who
+  is in a group comes from /etc/passwd, /etc/group and /etc/gshadow (members and administrators). When a group has a password, or a
+  directory service (SSSD, LDAP, NIS) can have added to a shared group, the result is ERROR; a private group, with the name of its account, is taken to have no such members. NFSv4 ACLs (NFS, ZFS) are not looked at.
 description_ko: >-
-  로그인 셸이 있는 계정 중에서 홈 디렉터리를 다른 계정이 소유하고 있거나 다른 사용자가 쓸 수 있는 것을 나열합니다.
+  로그인 셸이 있는 계정 중에서 홈 디렉터리를 다른 계정이 소유하고 있거나 다른 사용자가 쓸 수 있는 것을 나열합니다. 기타 사용자 권한뿐 아니라 다른 계정이 들어 있는
+  그룹의 쓰기 권한과 접근 ACL도 확인하며, 본인만 있는 그룹은 문제로 보지 않습니다. 그룹 구성원은 /etc/passwd, /etc/group, /etc/gshadow(구성원과 관리자)에서 확인하고, 그룹에
+  비밀번호가 있거나 디렉터리 서비스(SSSD, LDAP, NIS)가 공용 그룹에 계정을 추가했을 수 있으면 ERROR입니다. 계정과 이름이 같은 개인 그룹에는 그런 구성원이 없는 것으로 봅니다. NFSv4 ACL(NFS, ZFS)은 확인하지 않습니다.
 rationale: Whoever can write a home directory can replace its startup files and keys.
 rationale_ko: >-
   홈 디렉터리에 쓸 수 있는 사람은 그 안의 시작 파일과 키를 바꿔치기할 수 있습니다.
-remediation: Run `chown <user> <home>` and `chmod o-w <home>` for each listed account.
+remediation: >-
+  Run `chown <user> <home>` and `chmod go-w <home>` for each listed account. With an ACL (`getfacl <home>`), remove the entries
+  of other users and groups that can write (`setfacl -x u:<other> <home>`).
 remediation_ko: >-
-  나열된 계정마다 `chown 사용자 홈`과 `chmod o-w 홈`을 실행하세요.
+  나열된 계정마다 `chown 사용자 홈`과 `chmod go-w 홈`을 실행하세요. ACL이 있으면(`getfacl 홈`) 쓸 수 있는 다른 사용자와 그룹의 항목을
+  지우세요(`setfacl -x u:다른사용자 홈`).
 violations:
   over: homes.accounts
   as: h
   where: >-
-    h.login_shell && h.exists && (h.owner_uid != h.uid || h.mode.matches("^...[2367]"))
+    h.login_shell && h.exists && (h.owner_uid != h.uid || h.mode.matches("^...[2367]") ||
+    h.writers.exists(w, w.uid != h.uid) || (h.writers_unsure && !homes.groups_known))
   key: h.user
   text: >-
-    h.user + ": " + h.path + " (" + h.mode + ", owner uid " + string(h.owner_uid) + ")"
+    h.user + ": " + h.path + " (" + h.mode + ", owner uid " + string(h.owner_uid) +
+    (h.writers.exists(w, w.uid != h.uid) ? ", writable by " + h.writers.filter(w, w.uid != h.uid).map(w, w.user).join(", ") : "") + ")"
   allow_empty: true
 tests:
   - name: private
@@ -36,6 +45,14 @@ tests:
     facts:
       homes: {accounts: [{user: alice, uid: 1000, login_shell: true, path: /home/alice, exists: true, owner_uid: 1000, mode: "0777"}]}
     want: FAIL
+  - name: writable by a group that has another account
+    facts:
+      homes: {groups_known: true, accounts: [{user: deploy, uid: 1000, login_shell: true, path: /home/deploy, exists: true, owner_uid: 1000, mode: "2770", writers: [{user: deploy, uid: 1000}, {user: bob, uid: 1001}]}]}
+    want: FAIL
+  - name: writable by a group that has only the account
+    facts:
+      homes: {groups_known: true, accounts: [{user: alice, uid: 1000, login_shell: true, path: /home/alice, exists: true, owner_uid: 1000, mode: "0770", writers: [{user: alice, uid: 1000}]}]}
+    want: PASS
   - name: system account
     facts:
       homes: {accounts: [{user: daemon, uid: 1, login_shell: false, path: /usr/sbin, exists: true, owner_uid: 0, mode: "0755"}]}

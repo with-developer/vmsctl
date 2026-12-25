@@ -439,21 +439,21 @@ Asks for the rules to be read when a firewall starts and its configuration does 
 
 Home directories belong to their accounts and others cannot write them (홈 디렉터리는 계정 본인 소유, 다른 사용자 쓰기 금지) — severity medium, lists what violates it.
 
-Lists accounts with a login shell whose home directory is owned by another account or is writable by others.
+Lists accounts with a login shell whose home directory is owned by another account or is writable by others, through the bits of others, a group that has another account in it, or an access ACL. A group with no one but the account is fine. Who is in a group comes from /etc/passwd, /etc/group and /etc/gshadow (members and administrators). When a group has a password, or a directory service (SSSD, LDAP, NIS) can have added to a shared group, the result is ERROR; a private group, with the name of its account, is taken to have no such members. NFSv4 ACLs (NFS, ZFS) are not looked at.
 
 **Why.** Whoever can write a home directory can replace its startup files and keys.
 
-**Fix.** Run `chown <user> <home>` and `chmod o-w <home>` for each listed account.
+**Fix.** Run `chown <user> <home>` and `chmod go-w <home>` for each listed account. With an ACL (`getfacl <home>`), remove the entries of other users and groups that can write (`setfacl -x u:<other> <home>`).
 
 #### `homes.startup-files`
 
 Users' startup files belong to them and others cannot change them (사용자 시작 파일은 본인·root 소유, 다른 사용자 쓰기 금지) — severity high, lists what violates it.
 
-Lists accounts whose shell startup files (.profile, .bashrc, .bash_profile, ...) are owned by someone other than the account or root, are writable by group or others, or are symbolic links to missing files. The files that the .bashrc of a distribution reads count too: .bash_aliases (Debian, Ubuntu), and .bashrc.d with the files in it (RHEL 9 and later).
+Lists accounts whose shell startup files (.profile, .bashrc, .bash_profile, ...) are owned by someone other than the account or root, are writable by others, or are symbolic links to missing files. Writable by others means through the bits of others, a group that has another account in it, or an access ACL. A group with no one but the account is fine: with the umask 0002 of many distributions, the files that a user creates are writable by it. Who is in a group comes from /etc/passwd, /etc/group and /etc/gshadow (members and administrators). When a group has a password, or a directory service (SSSD, LDAP, NIS) can have added to a shared group, the result is ERROR; a private group, with the name of its account, is taken to have no such members. NFSv4 ACLs (NFS, ZFS) are not looked at. The files that the .bashrc of a distribution reads count too: .bash_aliases (Debian, Ubuntu), and .bashrc.d with the files in it (RHEL 9 and later).
 
 **Why.** A startup file runs whenever its user logs in; whoever can change it runs commands as that user.
 
-**Fix.** Run `chown <user>` and `chmod go-w` on each listed file, and remove links to missing files.
+**Fix.** Run `chown <user>` and `chmod go-w` on each listed file, and remove links to missing files. With an ACL (`getfacl <file>`), remove the entries of other users and groups that can write (`setfacl -x u:<other> <file>`).
 
 #### `mac.enabled`
 
@@ -1485,21 +1485,21 @@ Lists accounts with a login shell whose home directory does not exist.
 
 Home directories belong to their accounts and others cannot write them (홈 디렉터리는 계정 본인 소유, 다른 사용자 쓰기 금지) — severity medium, lists what violates it.
 
-Lists accounts with a login shell whose home directory is owned by another account or is writable by others.
+Lists accounts with a login shell whose home directory is owned by another account or is writable by others, through the bits of others, a group that has another account in it, or an access ACL. A group with no one but the account is fine. Who is in a group comes from /etc/passwd, /etc/group and /etc/gshadow (members and administrators). When a group has a password, or a directory service (SSSD, LDAP, NIS) can have added to a shared group, the result is ERROR; a private group, with the name of its account, is taken to have no such members. NFSv4 ACLs (NFS, ZFS) are not looked at.
 
 **Why.** Whoever can write a home directory can replace its startup files and keys.
 
-**Fix.** Run `chown <user> <home>` and `chmod o-w <home>` for each listed account.
+**Fix.** Run `chown <user> <home>` and `chmod go-w <home>` for each listed account. With an ACL (`getfacl <home>`), remove the entries of other users and groups that can write (`setfacl -x u:<other> <home>`).
 
 #### `homes.startup-files`
 
 Users' startup files belong to them and others cannot change them (사용자 시작 파일은 본인·root 소유, 다른 사용자 쓰기 금지) — severity high, lists what violates it.
 
-Lists accounts whose shell startup files (.profile, .bashrc, .bash_profile, ...) are owned by someone other than the account or root, are writable by group or others, or are symbolic links to missing files. The files that the .bashrc of a distribution reads count too: .bash_aliases (Debian, Ubuntu), and .bashrc.d with the files in it (RHEL 9 and later).
+Lists accounts whose shell startup files (.profile, .bashrc, .bash_profile, ...) are owned by someone other than the account or root, are writable by others, or are symbolic links to missing files. Writable by others means through the bits of others, a group that has another account in it, or an access ACL. A group with no one but the account is fine: with the umask 0002 of many distributions, the files that a user creates are writable by it. Who is in a group comes from /etc/passwd, /etc/group and /etc/gshadow (members and administrators). When a group has a password, or a directory service (SSSD, LDAP, NIS) can have added to a shared group, the result is ERROR; a private group, with the name of its account, is taken to have no such members. NFSv4 ACLs (NFS, ZFS) are not looked at. The files that the .bashrc of a distribution reads count too: .bash_aliases (Debian, Ubuntu), and .bashrc.d with the files in it (RHEL 9 and later).
 
 **Why.** A startup file runs whenever its user logs in; whoever can change it runs commands as that user.
 
-**Fix.** Run `chown <user>` and `chmod go-w` on each listed file, and remove links to missing files.
+**Fix.** Run `chown <user>` and `chmod go-w` on each listed file, and remove links to missing files. With an ACL (`getfacl <file>`), remove the entries of other users and groups that can write (`setfacl -x u:<other> <file>`).
 
 #### `services.bind-restrict-transfer`
 
