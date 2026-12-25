@@ -34,8 +34,10 @@ type Postfix struct {
 	RelayProblems []string `json:"relay_problems"`
 	// RelayReview says what a person has to look at to know whether anyone can
 	// relay mail through the server, when nothing else decides it: tables that
-	// are not followed, every domain as a mailbox domain, and other instances of
-	// Postfix, whose configuration is not read, one sentence each.
+	// are not followed, every domain in relay_domains, mydestination or
+	// virtual_mailbox_domains with recipients that are listed or a transport that
+	// may send the mail on, and other instances of Postfix, whose configuration
+	// is not read, one sentence each.
 	RelayReview []string `json:"relay_review"`
 }
 
@@ -47,8 +49,10 @@ const postfixMainCF = "/etc/postfix/main.cf"
 var postfixParams = []string{"disable_vrfy_command", "mynetworks", "smtpd_relay_restrictions", "smtpd_recipient_restrictions"}
 
 // postfixRelayParams decide, with relay_domains, whether smtpd relays mail: the
-// names of smtpd_restriction_classes decide what the restriction lists do.
-var postfixRelayParams = []string{"mynetworks", "smtpd_relay_restrictions", "smtpd_recipient_restrictions", "smtpd_restriction_classes", "compatibility_level"}
+// names of smtpd_restriction_classes decide what the restriction lists do, and
+// smtpd refuses the recipients that are not in the last ones.
+var postfixRelayParams = []string{"mynetworks", "smtpd_relay_restrictions", "smtpd_recipient_restrictions", "smtpd_restriction_classes", "compatibility_level",
+	"relay_recipient_maps", "virtual_mailbox_maps", "local_recipient_maps", "smtpd_reject_unlisted_recipient", "receive_override_options"}
 
 // postfixDefaults are the defaults of the parameters the checks read
 // (postconf(5)): VRFY is allowed unless disabled.
@@ -62,7 +66,7 @@ const (
 type postfixCollector struct{}
 
 func (postfixCollector) Name() string          { return "postfix" }
-func (postfixCollector) Version() int          { return 4 }
+func (postfixCollector) Version() int          { return 5 }
 func (postfixCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (postfixCollector) Type() reflect.Type    { return reflect.TypeFor[Postfix]() }
 
@@ -83,14 +87,15 @@ func (postfixCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Facts
 		}
 	}
 	out := engine.Facts{Value: p, Complete: true}
-	relay := postfixRelay{fsys: h.FS, main: conf, lists: map[string]*postfixMatchList{}}
+	relay := postfixRelay{fsys: h.FS, main: conf, read: map[string]*postfixMatchList{}}
 	services, masterErr := []postfixService(nil), error(nil)
 	if master, err := h.FS.ReadFile(postfixMasterCF); err == nil {
 		services = postfixServices(master)
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		masterErr = err
 	}
-	relay.transport = conf.virtualTransport(services)
+	relay.virtual = conf.transport("virtual_transport", services)
+	relay.local = conf.transport("local_transport", services)
 	relay.judge(conf, "")
 	instances := conf.instances()
 	if instances != "" {
@@ -138,16 +143,16 @@ func (c postfixMain) instances() string {
 	return ""
 }
 
-// What virtual_transport does with the mail for the virtual mailbox domains.
+// What a transport (virtual_transport, local_transport) does with the mail for the domains that it is for.
 const (
 	postfixKeeps   = iota // it stays here, unless transport_maps says otherwise
 	postfixSendsOn        // the SMTP client takes it to another server
 	postfixMaySend        // cannot be followed
 )
 
-// virtualTransport follows virtual_transport, which trivial-rewrite reads.
-func (c postfixMain) virtualTransport(services []postfixService) int {
-	value, _, _ := c.get("virtual_transport")
+// transport follows a parameter that names a transport, which trivial-rewrite reads.
+func (c postfixMain) transport(param string, services []postfixService) int {
+	value, _, _ := c.get(param)
 	transport, _, _ := strings.Cut(value, ":")
 	command := transport // what a service of that name runs in the packaged master.cf
 	if transport == "relay" {
@@ -158,7 +163,7 @@ func (c postfixMain) virtualTransport(services []postfixService) int {
 		if s.name == transport && s.kind == "unix" {
 			command = s.command
 		}
-		if _, ok := s.overrides(c.with("virtual_transport")); ok && s.command == "trivial-rewrite" {
+		if _, ok := s.overrides(c.with(param)); ok && s.command == "trivial-rewrite" {
 			return postfixMaySend
 		}
 	}
@@ -177,6 +182,75 @@ func (c postfixMain) virtualDomains() string {
 		return "virtual_mailbox_domains"
 	}
 	return "virtual_mailbox_maps"
+}
+
+// What smtpd does with a recipient that a parameter with tables of the valid ones (relay_recipient_maps) does not have.
+const (
+	postfixAnyone = iota // takes it: the tables are empty or have everyone, or it does not look
+	postfixTables        // refuses it, but a table that is not followed may have everyone
+	postfixListed        // refuses it
+)
+
+// recipients follows a parameter with tables of the valid recipients.
+func (r *postfixRelay) recipients(conf postfixMain, param string) int {
+	value, source, set := conf.get(param)
+	if !set && param == "local_recipient_maps" { // the default
+		value = expandPostfix("proxy:unix:passwd.byname $alias_maps", conf.raw)
+	}
+	some, tables := false, []string{}
+	for _, tok := range postfixFields(value) {
+		if m := postfixMacro.FindString(tok); m == tok {
+			name := strings.Trim(m, "${}()")
+			if _, set := conf.raw[name]; !set {
+				some = some || name == "alias_maps" // the other ones are empty when they are not set
+				continue
+			}
+		}
+		some = true
+		if postfixTable(tok) != "unix:passwd.byname" { // the accounts of the host
+			tables = append(tables, tok)
+		}
+	}
+	key := param + " " + strings.Join(tables, " ")
+	l := r.read[key]
+	if l == nil {
+		l = &postfixMatchList{fsys: r.fsys, param: param, raw: conf.raw, files: &r.otherFiles}
+		l.read(strings.Join(tables, " "), source, false, 0)
+		r.read[key] = l
+	}
+	switch {
+	case !some, l.everything != "", !conf.asksRecipients():
+		return postfixAnyone
+	case len(l.review)+len(l.unknown) > 0:
+		return postfixTables
+	}
+	return postfixListed
+}
+
+// asksRecipients reports whether smtpd looks a recipient up in those tables: always, unless smtpd_reject_unlisted_recipient is no. Then a
+// restriction can ask for it. receive_override_options turns both off.
+func (c postfixMain) asksRecipients() bool {
+	options, _, _ := c.get("receive_override_options")
+	if slices.ContainsFunc(postfixFields(options), func(o string) bool { return strings.EqualFold(o, "no_unknown_recipient_checks") }) {
+		return false
+	}
+	if reject, _, _ := c.get("smtpd_reject_unlisted_recipient"); !strings.EqualFold(reject, "no") {
+		return true
+	}
+	for _, param := range []string{"smtpd_relay_restrictions", "smtpd_recipient_restrictions"} {
+		list, _, _ := c.get(param)
+		last := ""
+		for _, tok := range postfixFields(strings.ToLower(list)) {
+			if tok == "reject_unlisted_recipient" && last != "warn_if_reject" { // which only logs
+				return true
+			}
+			if tok == "permit" || tok == "permit_auth_destination" {
+				break // the rest does not see mail for these domains
+			}
+			last = tok
+		}
+	}
+	return false
 }
 
 // postfixOption is the option of a service in master.cf that sets a parameter:
@@ -701,9 +775,9 @@ func postfixDecides(list string, raw map[string]string, anyDestination bool) pos
 type postfixRelay struct {
 	fsys                      hostfs.FS
 	main                      postfixMain
-	lists                     map[string]*postfixMatchList // read before, by source and value
-	files, virtualFiles       int
-	transport                 int // see virtualTransport
+	read                      map[string]*postfixMatchList // read before, by source and value
+	files, otherFiles         int
+	virtual, local            int // what virtual_transport and local_transport do, see transport
 	problems, unknown, review []string
 }
 
@@ -713,6 +787,9 @@ type postfixRelay struct {
 // looked at may answer it.
 func (r *postfixRelay) services(services []postfixService, main facts.Setting) (vrfy facts.Setting, known bool) {
 	domains := r.main.with("relay_domains", "virtual_mailbox_domains", r.main.virtualDomains())
+	if r.local != postfixKeeps {
+		maps.Copy(domains, r.main.with("mydestination"))
+	}
 	relay := r.main.with(postfixRelayParams...)
 	watched := r.main.with("disable_vrfy_command")
 	maps.Copy(watched, relay)
@@ -775,16 +852,16 @@ func (r *postfixRelay) matches(conf postfixMain, param string, addresses bool) *
 	if conf.service != nil && strings.Contains(list, "$") { // what is left may be an option
 		key += fmt.Sprintf(" %d", conf.service.line)
 	}
-	l := r.lists[key]
+	l := r.read[key]
 	if l == nil {
 		l = &postfixMatchList{fsys: r.fsys, param: param, addresses: addresses, raw: conf.raw, files: &r.files}
-		if strings.HasPrefix(param, "virtual_") {
-			l.files = &r.virtualFiles // its files do not use up the limit of the others
+		if param != "mynetworks" && param != "relay_domains" {
+			l.files = &r.otherFiles // its files do not use up the limit of the others
 		}
 		if set {
 			l.read(list, source, false, 0)
 		}
-		r.lists[key] = l
+		r.read[key] = l
 	}
 	return l
 }
@@ -857,23 +934,38 @@ func (r *postfixRelay) judge(conf postfixMain, service string) {
 		domains := r.matches(r.main, "relay_domains", false)
 		say(&r.unknown, domains.unknown...)
 		say(&r.review, domains.review...)
-		open(domains.everything, "relay_domains has every domain, so mail for any destination is relayed")
-		// Mail for the virtual mailbox domains is accepted from anyone too. They are domains to relay for when virtual_transport sends the
-		// mail on, and the server's own mailboxes otherwise.
-		param := r.main.virtualDomains()
-		virtual := r.matches(r.main, param, false)
-		if r.transport != postfixKeeps {
-			say(&r.unknown, virtual.unknown...)
-			say(&r.review, virtual.review...)
+		if domains.everything != "" && r.recipients(conf, "relay_recipient_maps") != postfixAnyone {
+			say(&r.review, fmt.Sprintf("relay_domains has every domain: which recipients relay_recipient_maps has is not followed (%s)", domains.everything))
+		} else {
+			open(domains.everything, "relay_domains has every domain, so mail for any destination is relayed")
 		}
-		switch recipients, _, _ := r.main.get("virtual_mailbox_maps"); {
-		case virtual.everything == "":
-		case r.transport != postfixSendsOn:
-			say(&r.review, fmt.Sprintf("%s has every domain, so mail for any destination is accepted: where virtual_transport and transport_maps send it is not followed (%s)", param, virtual.everything))
-		case recipients != "" && r.matches(r.main, "virtual_mailbox_maps", false).everything == "": // smtpd refuses the others
-			say(&r.review, fmt.Sprintf("%s has every domain and virtual_transport sends the mail on: which recipients virtual_mailbox_maps has is not followed (%s)", param, virtual.everything))
-		default:
-			open(virtual.everything, param+" has every domain and virtual_transport sends the mail on, so mail for any destination is relayed")
+		// Mail for the virtual mailbox domains and for the server's own (mydestination) is accepted from anyone too. They are domains to
+		// relay for when their transport sends the mail on, and mailboxes of the server otherwise.
+		for _, class := range []struct {
+			param, transport, recipients string
+			does                         int
+		}{
+			{r.main.virtualDomains(), "virtual_transport", "virtual_mailbox_maps", r.virtual},
+			{"mydestination", "local_transport", "local_recipient_maps", r.local},
+		} {
+			accepted := r.matches(r.main, class.param, false)
+			if class.does != postfixKeeps {
+				say(&r.unknown, accepted.unknown...)
+				say(&r.review, accepted.review...)
+			}
+			if accepted.everything == "" {
+				continue
+			}
+			recipients := r.recipients(conf, class.recipients)
+			switch {
+			case class.does == postfixKeeps && recipients == postfixListed && class.param == "mydestination": // accounts of the server, at any domain
+			case class.does != postfixSendsOn:
+				say(&r.review, fmt.Sprintf("%s has every domain, so mail for any destination is accepted: where %s and transport_maps send it is not followed (%s)", class.param, class.transport, accepted.everything))
+			case recipients != postfixAnyone:
+				say(&r.review, fmt.Sprintf("%s has every domain and %s sends the mail on: which recipients %s has is not followed (%s)", class.param, class.transport, class.recipients, accepted.everything))
+			default:
+				open(accepted.everything, fmt.Sprintf("%s has every domain and %s sends the mail on, so mail for any destination is relayed", class.param, class.transport))
+			}
 		}
 	}
 }

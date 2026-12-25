@@ -118,7 +118,7 @@ func TestMACOfTheRunningKernel(t *testing.T) {
 		want    MACKernel
 		unknown bool
 	}{
-		"AppArmor":                      {map[string]string{"/proc/filesystems": plain, enabled: "Y\n"}, MACKernel{Known: true, Apparmor: true}, false},
+		"AppArmor":                      {map[string]string{"/proc/filesystems": plain, enabled: "Y\n", apparmorProfiles: "a (enforce)\n"}, MACKernel{Known: true, Apparmor: true}, false},
 		"apparmor=0":                    {map[string]string{"/proc/filesystems": plain, enabled: "N\n"}, MACKernel{Known: true}, false},
 		"SELinux":                       {map[string]string{"/proc/filesystems": selinux, enforce: "1", "/sys/module/x/y": ""}, MACKernel{Known: true, Selinux: true}, false},
 		"setenforce 0":                  {map[string]string{"/proc/filesystems": selinux, enforce: "0", "/sys/module/x/y": ""}, MACKernel{Known: true, Selinux: true, SelinuxPermissive: true}, false},
