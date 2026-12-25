@@ -128,7 +128,7 @@ func (shellEnvCollector) Access() engine.Access { return engine.AccessFilesystem
 func (shellEnvCollector) Type() reflect.Type    { return reflect.TypeFor[ShellEnv]() }
 
 func (shellEnvCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, error) {
-	s := &shellScanner{ctx: ctx, fsys: h.FS, env: &ShellEnv{TMOUT: []ShellValue{}, Umask: []ShellValue{}, Path: []ShellValue{}, PathCurrentDir: []ShellPathEntry{}}, trees: map[string]*shellNode{}, loops: map[string][]string{}, read: map[string]bool{}, functions: map[string]bool{}, execs: map[string]bool{}, labels: map[string]string{}, shown: map[string]bool{}, globs: map[string][]string{}, timeouts: map[string]shellTexts{}, nodes: maxShellNodes}
+	s := &shellScanner{ctx: ctx, fsys: h.FS, env: &ShellEnv{TMOUT: []ShellValue{}, Umask: []ShellValue{}, Path: []ShellValue{}, PathCurrentDir: []ShellPathEntry{}}, trees: map[string]*shellNode{}, loops: map[string][]string{}, read: map[string]bool{}, functions: map[string]bool{}, execs: map[string]bool{}, labels: map[string]string{}, shown: map[string]bool{}, globs: map[string][]string{}, noted: map[string]bool{}, timeouts: map[string]shellTexts{}, nodes: maxShellNodes}
 	s.file(envFile, false, "", 0)
 	s.file("/etc/profile", false, "", 0)
 	s.system = len(s.events)
@@ -242,7 +242,8 @@ type shellScanner struct {
 	files   int
 	skipped []string
 	partial []string // the lists that miss a change vmsctl does not read
-	notes   []string // where those changes are
+	notes   []string // where those changes are, up to maxShellNotes
+	noted   map[string]bool
 	// functions are the names of the functions the files define: what they are
 	// called with may be run.
 	functions map[string]bool
@@ -274,7 +275,7 @@ func (s *shellScanner) load(name string) *shellScanner {
 		return nil
 	}
 	before := *s
-	s.env, s.events, s.skipped, s.partial, s.notes, s.loading = &ShellEnv{}, nil, nil, nil, nil, true
+	s.env, s.events, s.skipped, s.partial, s.notes, s.noted, s.loading = &ShellEnv{}, nil, nil, nil, nil, map[string]bool{}, true
 	s.file(name, false, "", 0)
 	found := *s
 	*s = before
@@ -421,8 +422,11 @@ func (s *shellScanner) file(name string, cond bool, end string, depth int) {
 		tree.kind = "unclear"
 		s.notUnderstood(label, lines, first)
 	} else {
-		c.leaveOut(first)
-		if c.reader.invalid && len(s.events) > first {
+		changes := len(s.events) > first
+		if s.nodes >= 0 { // else a | or & may have marked a command that it is not about
+			c.leaveOut(first)
+		}
+		if c.reader.invalid && changes {
 			s.unreadFrom(label, first)
 		}
 	}

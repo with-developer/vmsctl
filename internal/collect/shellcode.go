@@ -133,8 +133,11 @@ type shellReader struct {
 	closed   *shellNode // what just ended, a block or a [[ ]]: a redirection here is its own
 	node     *shellNode // the command that run is called for
 	alone    bool       // a time or ! was read, and no command yet: before a ; or newline, it is one
-	invalid  bool       // a command is missing (a &; b), so the shell runs nothing of what follows
+	invalid  bool       // a command is missing (a &; b), so the shell runs nothing of what follows; or the body of a function is a (( ))
 }
+
+// maxShellNotes bounds what is said of the changes that are not read.
+const maxShellNotes = 100
 
 // maxShellBlocks bounds the blocks inside each other: what reads them calls
 // itself for each, and Go cannot recover from a stack that overflows.
@@ -270,7 +273,7 @@ func (p *shellReader) pop(kind string, t truth) {
 
 // close notes a list without any command, or with only a time at its end, that a reserved word (or a parenthesis) ends.
 func (p *shellReader) close() {
-	if in := p.top().node; p.alone || in.kind != "case" && in.kind != "file" && len(in.parts) > 0 && len(in.parts[len(in.parts)-1].nodes) == 0 {
+	if in := p.top().node; p.alone || *p.left >= 0 && in.kind != "case" && in.kind != "file" && len(in.parts) > 0 && len(in.parts[len(in.parts)-1].nodes) == 0 {
 		p.invalid = true
 	}
 }
@@ -489,6 +492,7 @@ func (p *shellReader) line(code string) {
 				i += n
 			default:
 				flush()
+				p.invalid = p.invalid || p.header != "" && strings.HasPrefix(rest, "((") // no subshell, but not read
 				p.push(shellBlock{kind: "("})
 				i++
 			}
@@ -1051,7 +1055,12 @@ func (s *shellScanner) unread(what, src string) {
 	if what == "TMOUT" {
 		s.events = append(s.events, shellEvent{kind: "unread", source: src})
 	}
-	if note := src + unreadNote(what); !slices.Contains(s.notes, note) {
+	switch note := src + unreadNote(what); {
+	case s.noted[note] || len(s.notes) > maxShellNotes:
+	case len(s.notes) == maxShellNotes:
+		s.notes = append(s.notes, "there are more commands that vmsctl cannot tell the effect of")
+	default:
+		s.noted[note] = true
 		s.notes = append(s.notes, note)
 	}
 }

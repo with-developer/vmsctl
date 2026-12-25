@@ -93,6 +93,8 @@ func TestShellEnvTMOUTLeft(t *testing.T) {
 		"a function that may run":       {map[string]string{a: "f() { unset TMOUT; }\nTMOUT=600\n[ -r /x ] && f"}, "unknown"},
 		"a function that does not":      {map[string]string{a: "f() { TMOUT=0; }\nTMOUT=600"}, "600"},
 		"in the function of another":    {map[string]string{a: "f() { TMOUT=0; }\ng() { f; }", b: "TMOUT=600\ng"}, ""},
+		"a function in a subshell":      {map[string]string{a: "f() ( cd /; unset TMOUT )\nTMOUT=600\nf && f x"}, "600"},
+		"a function that is a number":   {map[string]string{a: "f() ((TMOUT=0))", b: "TMOUT=600\nf"}, "unknown"},
 		"a local variable":              {map[string]string{a: "f() { local TMOUT=0; }\nTMOUT=600\nf"}, "600"},
 		"a file a second time":          {map[string]string{a: ". /etc/x\nTMOUT=600\n. /etc/x", "/etc/x": "TMOUT=0"}, ""},
 		"a file, then a command":        {map[string]string{a: ". /etc/x; unset TMOUT", "/etc/x": "TMOUT=600"}, ""},
@@ -188,6 +190,51 @@ func TestShellEnvEvaluatedFile(t *testing.T) {
 		if f, _ := profileFacts(t, "TMOUT=600\n"+file+"\n"); slices.Contains(f.Partial, "umask") != want || slices.Contains(f.Partial, "tmout") != want {
 			t.Errorf("%s: partial %v, want umask and tmout in it: %v", file, f.Partial, want)
 		}
+	}
+}
+
+// (( )) as the body of a function is not a subshell: what it sets is not left out as if nothing did.
+func TestShellEnvArithmeticFunction(t *testing.T) {
+	if f, _ := startupFacts(t, map[string]string{"/etc/profile.d/a.sh": "f() ((TMOUT=0))\nf"}); !slices.Contains(f.Partial, "tmout") {
+		t.Errorf("partial %v, want tmout in it", f.Partial)
+	}
+}
+
+// Commands past the limit of what is kept are not there to be marked by the & or | after them:
+// it must not go to the command before, which the shell runs itself.
+func TestShellEnvPastTheLimit(t *testing.T) {
+	const a = "/etc/profile.d/a.sh"
+	many := ":" + strings.Repeat(" x", maxShellNodes)
+	for name, tt := range map[string]struct {
+		files map[string]string
+		umask int
+		tmout string
+	}{
+		"changes in the shell": {map[string]string{a: "umask 000\nTMOUT=600\nTMOUT=0\n" + many + " &"}, 1, "0"},
+		"a timeout":            {map[string]string{a: "TMOUT=600\n" + many + " | cat"}, 0, "unknown"},
+		"a file that is found by its variable": {map[string]string{
+			a: "D=/etc\n. $D/x\n. /etc/y\nTMOUT=600\nf", "/etc/x": many, "/etc/y": "f() { unset TMOUT; }"}, 0, "unknown"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, env := startupFacts(t, tt.files)
+			if got := systemTMOUT(f, env); got != tt.tmout || len(env.Umask) != tt.umask {
+				t.Errorf("TMOUT %q, want %q; umask %+v, want %d; %v", got, tt.tmout, env.Umask, tt.umask, f.Skipped)
+			}
+			if !slices.Contains(f.Partial, "path_current_dir") {
+				t.Errorf("PATH is known: partial %v", f.Partial)
+			}
+		})
+	}
+}
+
+// What is said of the changes that are not read is bounded; that they are not read stays.
+func TestShellEnvManyNotes(t *testing.T) {
+	f, env := startupFacts(t, map[string]string{"/etc/profile.d/a.sh": strings.Repeat("eval . x\n", 3*maxShellNotes)})
+	if len(f.Skipped) != maxShellNotes+1 || !strings.Contains(f.Skipped[maxShellNotes], "more") {
+		t.Errorf("%d notes, the last %q", len(f.Skipped), f.Skipped[len(f.Skipped)-1])
+	}
+	if !slices.Contains(f.Partial, "umask") || !slices.Contains(f.Partial, "tmout") || systemTMOUT(f, env) != "unknown" {
+		t.Errorf("partial %v, TMOUT %q", f.Partial, systemTMOUT(f, env))
 	}
 }
 

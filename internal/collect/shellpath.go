@@ -201,7 +201,7 @@ func (s *shellScanner) followPath(login string) {
 		w.check(st)
 		s.leaves("effective", w.timeout(st))
 		w.inner(w.join(st, w.ended))
-		if w.gaveUp {
+		if w.gaveUp || s.nodes < 0 { // a file that was found on the way may be the one too many
 			s.unread("PATH", w.at)
 			s.leaves("system_effective", shellTexts{lostText})
 			s.leaves("effective", shellTexts{lostText})
@@ -2047,6 +2047,9 @@ func (w *pathWalk) call(bodies shellTexts, args []shellWord, st *shellState) (ou
 		case id == unsetText: // no function here
 			out = shellFlow{out.yes, w.join(out.no, st)}
 			continue
+		case err == nil && inChild(w.bodies[k]):
+			out = shellFlow{w.join(out.yes, st), w.join(out.no, st)}
+			continue
 		case err != nil || w.depth >= maxShellCalls || w.bodies[k].kind != "{": // an alias, or a function that is not followed
 			st := opaque(w.lose(st))
 			out = shellFlow{w.join(out.yes, st), w.join(out.no, st)}
@@ -2065,6 +2068,12 @@ func (w *pathWalk) call(bodies shellTexts, args []shellWord, st *shellState) (ou
 		out = shellFlow{w.join(out.yes, f.yes), w.join(out.no, f.no)}
 	}
 	return out
+}
+
+// inChild reports whether the body of a function is a subshell, which changes nothing here. One that starts with
+// another may be a (( )), which does.
+func inChild(body *shellNode) bool {
+	return body.kind == "(" && len(body.parts[0].nodes) > 0 && body.parts[0].nodes[0].kind != "("
 }
 
 // leaveCall gives st the arguments and local variables that were there before the call.
