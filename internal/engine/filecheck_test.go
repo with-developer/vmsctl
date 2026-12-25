@@ -599,3 +599,34 @@ func TestReservedCollectorNames(t *testing.T) {
 		}
 	}
 }
+
+// A file that two patterns reach through a linked directory is judged and shown once, by the path that comes first. A link to a file
+// is a name of its own.
+func TestFileCheckSameFileOnce(t *testing.T) {
+	m := demoHost().AddFile("/usr/lib/units/a.service", "", 0o666, 0, 0).AddSymlink("/lib", "usr/lib").AddSymlink("/usr/lib/units/b.service", "a.service").
+		AddFile("/opt/units/a.service", "", 0o666, 0, 0)
+	spec := &FileSpec{Paths: []string{"/usr/lib/units/*.service", "/lib/units/*.service", "/lib/units/a.service", "/opt/units/a.service"}, Mode: "0644", Missing: "pass", NoMatch: "pass"}
+	got := scanOne(t, &Check{ID: "x.units", File: spec}, demoSvc(), m)
+	var keys []string
+	for _, e := range got.Evidence {
+		keys = append(keys, e.Key)
+	}
+	if want := []string{"/opt/units/a.service", "/usr/lib/units/a.service", "/usr/lib/units/b.service"}; got.Status != StatusFail || !slices.Equal(keys, want) {
+		t.Errorf("%s with %q, want FAIL with %q", got.Status, keys, want)
+	}
+}
+
+func TestEmptyGroupWriteIsValidated(t *testing.T) {
+	for mode, ok := range map[string]bool{"0755": true, "0775": false, "": false} {
+		p := &problems{}
+		validateFile(p, &FileSpec{Paths: []string{"/etc/x"}, Owner: []string{"root"}, Mode: mode, Missing: "pass", EmptyGroupWrite: true})
+		if (len(p.errs) == 0) != ok {
+			t.Errorf("mode %q: %v", mode, p.errs)
+		}
+	}
+	// Without a collector that knows who can write a file, the check cannot be decided: the engine refuses it.
+	c := &Check{ID: "x.units", Version: 1, Title: "T", Severity: SeverityLow, File: &FileSpec{Paths: []string{"/etc/x"}, Mode: "0755", Missing: "pass", EmptyGroupWrite: true}}
+	if _, err := New(&Content{Checks: map[string]*Check{c.ID: c}}, demoSvc()); err == nil || !strings.Contains(err.Error(), "empty_group_write") {
+		t.Errorf("err = %v", err)
+	}
+}

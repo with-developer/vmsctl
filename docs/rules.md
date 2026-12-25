@@ -77,7 +77,7 @@ Lists the accounts whose password field in /etc/shadow is empty, which means no 
 
 No password hashes or empty passwords in /etc/passwd (/etc/passwd에 비밀번호 해시나 빈 비밀번호 없음) — severity high, lists what violates it.
 
-Lists accounts whose /etc/passwd password field holds a hash or is empty instead of pointing to /etc/shadow ("x"). A note behind a lock marker ("!DISABLED-20261225") is no hash.
+Lists accounts whose /etc/passwd password field holds a hash or is empty instead of pointing to /etc/shadow ("x"). A note behind a lock marker ("!DISABLED-20261225") is no hash. A line for NIS ("+user:...") is listed when it has a hash; its empty field is no empty password.
 
 **Why.** /etc/passwd is readable by every user, so a hash there can be cracked offline, and an empty field means no password at all.
 
@@ -379,7 +379,7 @@ Checks that each private host key of the OpenSSH server (/etc/ssh/ssh_host_*_key
 
 Start-up scripts and units are owned by root and not writable by others (시작 스크립트와 유닛은 root 소유, 다른 사용자 쓰기 금지) — severity high, reads file metadata.
 
-Checks that SysV init scripts, rc.local and the unit directories of systemd are owned by root and writable by no one else (mode 0755 or stricter, apart from the set-group-ID and sticky bits). The unit directories are those that `systemd-analyze unit-paths` lists, such as /etc/systemd/system, /run/systemd/system, /usr/local/lib/systemd/system and /usr/lib/systemd/system. Checked are the directories and the one above each, the units, their drop-in directories (app.service.d) with the files in them, and the directories of links that start other units (app.service.wants). A link to a unit that no longer exists, as the removal of a package leaves, counts as no unit when it leads into a unit directory where only root can create that unit; one that leads anywhere else is an error.
+Checks that SysV init scripts, rc.local and the unit directories of systemd are owned by root and writable by no one else (mode 0755 or stricter, apart from the set-group-ID and sticky bits). A group may write while nobody besides root is in it, as with a unit that a package ships as root:root 0664; when who is in the group is not known, the check is an error. The unit directories are those that `systemd-analyze unit-paths` lists, such as /etc/systemd/system, /run/systemd/system, /usr/local/lib/systemd/system and /usr/lib/systemd/system. Checked are the directories and the one above each, the units, their drop-in directories (app.service.d) with the files in them, and the directories of links that start other units (app.service.wants). A link to a unit that no longer exists, as the removal of a package leaves, counts as no unit when it leads into a unit directory where only root can create that unit; one that leads anywhere else is an error.
 
 **Why.** These run as root at boot; whoever can change one gets root at the next restart. A user who can write a drop-in directory needs no other file: a drop-in adds commands to the service.
 
@@ -927,7 +927,7 @@ Checks that the login and (when an SSH server is present) sshd PAM stacks lock a
 
 No password hashes or empty passwords in /etc/passwd (/etc/passwd에 비밀번호 해시나 빈 비밀번호 없음) — severity high, lists what violates it.
 
-Lists accounts whose /etc/passwd password field holds a hash or is empty instead of pointing to /etc/shadow ("x"). A note behind a lock marker ("!DISABLED-20261225") is no hash.
+Lists accounts whose /etc/passwd password field holds a hash or is empty instead of pointing to /etc/shadow ("x"). A note behind a lock marker ("!DISABLED-20261225") is no hash. A line for NIS ("+user:...") is listed when it has a hash; its empty field is no empty password.
 
 **Why.** /etc/passwd is readable by every user, so a hash there can be cracked offline, and an empty field means no password at all.
 
@@ -1125,7 +1125,7 @@ Lists system accounts (UID 1 to `system_uid_max`, and the overflow accounts such
 
 **Why.** A service account with a shell gives an attacker who reaches it an interactive foothold.
 
-**Fix.** Set the shell to /usr/sbin/nologin (usermod -s /usr/sbin/nologin account).
+**Fix.** Set the shell to /usr/sbin/nologin (`usermod -s /usr/sbin/nologin account`), once you know that nothing uses it. Some packages give their account a shell because they need one: without it, `su - postgres` no longer works for PostgreSQL, nor does git over SSH for the git account of GitLab. Where the account needs its shell, keep it and record why with a waiver.
 
 **Parameters.**
 
@@ -1415,7 +1415,7 @@ Checks that /etc/shadow is owned by root with mode 0400 or stricter. Debian-fami
 
 Start-up scripts and units are owned by root and not writable by others (시작 스크립트와 유닛은 root 소유, 다른 사용자 쓰기 금지) — severity high, reads file metadata.
 
-Checks that SysV init scripts, rc.local and the unit directories of systemd are owned by root and writable by no one else (mode 0755 or stricter, apart from the set-group-ID and sticky bits). The unit directories are those that `systemd-analyze unit-paths` lists, such as /etc/systemd/system, /run/systemd/system, /usr/local/lib/systemd/system and /usr/lib/systemd/system. Checked are the directories and the one above each, the units, their drop-in directories (app.service.d) with the files in them, and the directories of links that start other units (app.service.wants). A link to a unit that no longer exists, as the removal of a package leaves, counts as no unit when it leads into a unit directory where only root can create that unit; one that leads anywhere else is an error.
+Checks that SysV init scripts, rc.local and the unit directories of systemd are owned by root and writable by no one else (mode 0755 or stricter, apart from the set-group-ID and sticky bits). A group may write while nobody besides root is in it, as with a unit that a package ships as root:root 0664; when who is in the group is not known, the check is an error. The unit directories are those that `systemd-analyze unit-paths` lists, such as /etc/systemd/system, /run/systemd/system, /usr/local/lib/systemd/system and /usr/lib/systemd/system. Checked are the directories and the one above each, the units, their drop-in directories (app.service.d) with the files in them, and the directories of links that start other units (app.service.wants). A link to a unit that no longer exists, as the removal of a package leaves, counts as no unit when it leads into a unit directory where only root can create that unit; one that leads anywhere else is an error.
 
 **Why.** These run as root at boot; whoever can change one gets root at the next restart. A user who can write a drop-in directory needs no other file: a drop-in adds commands to the service.
 
@@ -2187,7 +2187,7 @@ Lists system accounts (UID 1 to `system_uid_max`, and the overflow accounts such
 
 **Why.** A service account with a shell gives an attacker who reaches it an interactive foothold.
 
-**Fix.** Set the shell to /usr/sbin/nologin (usermod -s /usr/sbin/nologin account).
+**Fix.** Set the shell to /usr/sbin/nologin (`usermod -s /usr/sbin/nologin account`), once you know that nothing uses it. Some packages give their account a shell because they need one: without it, `su - postgres` no longer works for PostgreSQL, nor does git over SSH for the git account of GitLab. Where the account needs its shell, keep it and record why with a waiver.
 
 **Parameters.**
 

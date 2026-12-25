@@ -124,7 +124,7 @@ func (e *Engine) runCase(ctx context.Context, cc *compiledCheck, tc TestCase) (S
 	}
 	if f := cc.check.File; f != nil {
 		// File checks read the case's files through the real file collector.
-		if env.files, err = observeTestFiles(ctx, f.Paths, m); err != nil {
+		if env.files, err = observeTestFiles(ctx, f, e.writers, m); err != nil {
 			return "", "", err
 		}
 	}
@@ -329,8 +329,12 @@ func testHost(tc TestCase) (*hostfs.MemFS, error) {
 
 // observeTestFiles runs the file collector on the files of a case. A panic of it is an error of the test, whatever the test wants, as
 // when the evaluation panics (ADR 0026).
-func observeTestFiles(ctx context.Context, paths []string, fsys hostfs.FS) (*collected, error) {
-	c := runCollector(ctx, &fileCollector{patterns: paths}, hostfs.NewTestHost(fsys, nil, false), defaultCollectorTimeout)
+func observeTestFiles(ctx context.Context, f *FileSpec, writers WriterFinder, fsys hostfs.FS) (*collected, error) {
+	ofWriters := map[string]bool{}
+	for _, p := range f.Paths {
+		ofWriters[p] = f.EmptyGroupWrite
+	}
+	c := runCollector(ctx, &fileCollector{patterns: f.Paths, ofWriters: ofWriters, writers: writers}, hostfs.NewTestHost(fsys, nil, false), defaultCollectorTimeout)
 	if isPanic(c.err) {
 		return nil, c.err
 	}

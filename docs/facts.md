@@ -27,6 +27,7 @@ Accounts are the `accounts` facts: /etc/passwd and /etc/group.
 | `accounts.users[].login_shell` | bool | LoginShell is false for nologin, false and similar shells. An empty shell field means /bin/sh, so it is a login shell. |
 | `accounts.users[].password` | string | Password describes the password field of /etc/passwd itself: "shadowed" ("x"), "empty", "locked" ("*" or "!") or "hash" (a hash stored in the world-readable /etc/passwd). The value is never exposed. |
 | `accounts.users[].source` | string |  |
+| `accounts.users[].sharing_uid` | list of string | SharingUID are the names of the accounts with this UID, that of this one too, when it is not the only one. |
 | `accounts.groups` | list of object |  |
 | `accounts.groups[].name` | string |  |
 | `accounts.groups[].gid` | int |  |
@@ -41,6 +42,10 @@ Accounts are the `accounts` facts: /etc/passwd and /etc/group.
 | `accounts.empty_groups[].gid` | int |  |
 | `accounts.empty_groups[].members` | list of string |  |
 | `accounts.empty_groups[].source` | string |  |
+| `accounts.password_fields` | list of object | PasswordFields are the password fields of the lines of /etc/passwd: those of Users, and those of the lines for NIS ("+user:...") that have a hash. A line for NIS is no user: the accounts that it takes in from a directory are not looked at, and users, duplicate_uids, groups and empty_groups are then not all there is. |
+| `accounts.password_fields[].name` | string |  |
+| `accounts.password_fields[].password` | string | as that of a user |
+| `accounts.password_fields[].source` | string |  |
 
 ## `audit`
 
@@ -224,7 +229,7 @@ Homes are the `homes` facts: the home directory of every account in
 
 | Path | Type | |
 |---|---|---|
-| `homes.accounts` | list of object |  |
+| `homes.accounts` | list of object | It is not all of them when a line for NIS ("+") takes in accounts of a directory, which are not looked at. |
 | `homes.accounts[].user` | string |  |
 | `homes.accounts[].uid` | int |  |
 | `homes.accounts[].login_shell` | bool | LoginShell is the account's accounts.login_shell. |
@@ -516,6 +521,7 @@ Shadow are the `shadow` facts: the non-secret part of /etc/shadow.
 | `shadow.entries[].inactive_days` | int |  |
 | `shadow.entries[].expire` | int |  |
 | `shadow.entries[].source` | string |  |
+| `shadow.unseen` | bool | Unseen is not determined when a line for NIS ("+") in /etc/passwd or /etc/shadow takes in accounts of a directory, whose passwords were not looked at, and false otherwise. |
 
 ## `shell_env`
 

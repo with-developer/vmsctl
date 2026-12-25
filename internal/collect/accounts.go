@@ -5,6 +5,7 @@ package collect
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/with-developer/vmsctl/internal/engine"
@@ -36,6 +38,17 @@ type Accounts struct {
 	// EmptyGroups are the groups with no members that are no account's
 	// primary group (computed here for the same reason as DuplicateUIDs).
 	EmptyGroups []Group `json:"empty_groups"`
+	// PasswordFields are the password fields of the lines of /etc/passwd: those of Users, and those of the lines for NIS
+	// ("+user:...") that have a hash. A line for NIS is no user: the accounts that it takes in from a directory are not looked at,
+	// and users, duplicate_uids, groups and empty_groups are then not all there is.
+	PasswordFields []PasswordField `json:"password_fields"`
+}
+
+// PasswordField is the password field of one /etc/passwd line.
+type PasswordField struct {
+	Name     string `json:"name"`
+	Password string `json:"password"` // as that of a user
+	Source   string `json:"source"`
 }
 
 // SharedUID is a UID that more than one account has.
@@ -61,6 +74,8 @@ type User struct {
 	// stored in the world-readable /etc/passwd). The value is never exposed.
 	Password string `json:"password"`
 	Source   string `json:"source"`
+	// SharingUID are the names of the accounts with this UID, that of this one too, when it is not the only one.
+	SharingUID []string `json:"sharing_uid"`
 }
 
 // Group is one /etc/group entry.
@@ -80,14 +95,14 @@ var noLoginShells = map[string]bool{
 type accountsCollector struct{}
 
 func (accountsCollector) Name() string          { return "accounts" }
-func (accountsCollector) Version() int          { return 2 }
+func (accountsCollector) Version() int          { return 3 }
 func (accountsCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (accountsCollector) Type() reflect.Type    { return reflect.TypeFor[Accounts]() }
 
 func (accountsCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Facts, error) {
 	var skipped []string
-	a := &Accounts{Users: []User{}, Groups: []Group{}, DuplicateUIDs: []SharedUID{}, EmptyGroups: []Group{}}
-	err := eachRecord(h.FS, "/etc/passwd", 7, func(f []string, src string) error {
+	a := &Accounts{Users: []User{}, Groups: []Group{}, DuplicateUIDs: []SharedUID{}, EmptyGroups: []Group{}, PasswordFields: []PasswordField{}}
+	passwd, err := eachEntry(h.FS, "/etc/passwd", 7, func(f []string, src string) error {
 		uid, err1 := strconv.ParseInt(f[2], 10, 64)
 		gid, err2 := strconv.ParseInt(f[3], 10, 64)
 		if err1 != nil || err2 != nil {
@@ -95,25 +110,26 @@ func (accountsCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Fact
 		}
 		a.Users = append(a.Users, User{
 			Name: f[0], UID: uid, GID: gid, Home: f[5], Shell: f[6],
-			LoginShell: !noLoginShells[f[6]], Password: passwdField(f[1]), Source: src,
+			LoginShell: !noLoginShells[f[6]], Password: passwdField(f[1]), Source: src, SharingUID: []string{},
 		})
+		a.PasswordFields = append(a.PasswordFields, PasswordField{Name: f[0], Password: passwdField(f[1]), Source: src})
 		return nil
 	}, &skipped)
 	if err != nil {
 		return engine.Facts{}, err
 	}
-	err = eachRecord(h.FS, "/etc/group", 4, func(f []string, src string) error {
+	for _, l := range passwd.lines {
+		// Any user can read it, whether the account is taken in or not. An empty field takes the password of the directory.
+		if passwdField(l.fields[1]) == "hash" {
+			a.PasswordFields = append(a.PasswordFields, PasswordField{Name: l.fields[0], Password: "hash", Source: l.source})
+		}
+	}
+	group, err := eachEntry(h.FS, "/etc/group", 4, func(f []string, src string) error {
 		gid, err := strconv.ParseInt(f[2], 10, 64)
 		if err != nil {
 			return errMalformed
 		}
-		members := []string{}
-		for _, m := range strings.Split(f[3], ",") {
-			if m = strings.TrimSpace(m); m != "" {
-				members = append(members, m)
-			}
-		}
-		a.Groups = append(a.Groups, Group{Name: f[0], GID: gid, Members: members, Source: src})
+		a.Groups = append(a.Groups, Group{Name: f[0], GID: gid, Members: groupMembers(f[3]), Source: src})
 		return nil
 	}, &skipped)
 	if err != nil {
@@ -121,7 +137,40 @@ func (accountsCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Fact
 	}
 	a.DuplicateUIDs = sharedUIDs(a.Users)
 	a.EmptyGroups = emptyGroups(a.Users, a.Groups)
-	return engine.Facts{Value: a, Complete: len(skipped) == 0, Skipped: skipped}, nil
+	for _, l := range group.lines {
+		// Without compat, a login puts the members of such a line in the group of its GID, that of root when it has none (writers.go).
+		gid, err := strconv.ParseInt(cmp.Or(l.fields[2], "0"), 10, 64)
+		if members := groupMembers(l.fields[3]); err == nil && len(members) > 0 {
+			a.Groups = append(a.Groups, Group{Name: l.fields[0], GID: gid, Members: members, Source: l.source})
+		}
+	}
+	out := engine.Facts{Value: a, Complete: len(skipped) == 0, Skipped: skipped}
+	if passwd.unseen != "" {
+		out.Partial = append(out.Partial, "users", "duplicate_uids", "empty_groups")
+	}
+	if group.unseen != "" {
+		out.Partial = append(out.Partial, "groups")
+		if passwd.unseen == "" {
+			out.Partial = append(out.Partial, "empty_groups")
+		}
+	}
+	for _, l := range []nisLines{passwd, group} {
+		if note := l.note(); note != "" {
+			out.Skipped = append(out.Skipped, note)
+		}
+	}
+	return out, nil
+}
+
+// groupMembers are the names in the last field of an /etc/group line.
+func groupMembers(field string) []string {
+	members := []string{}
+	for _, m := range strings.Split(field, ",") {
+		if m = strings.TrimSpace(m); m != "" {
+			members = append(members, m)
+		}
+	}
+	return members
 }
 
 // emptyGroups lists the groups without members that no account has as its
@@ -140,11 +189,11 @@ func emptyGroups(users []User, groups []Group) []Group {
 	return out
 }
 
-// sharedUIDs groups the accounts that share a UID, in order of UID.
+// sharedUIDs groups the accounts that share a UID, in order of UID, and tells each of them.
 func sharedUIDs(users []User) []SharedUID {
-	byUID := map[int64][]User{}
-	for _, u := range users {
-		byUID[u.UID] = append(byUID[u.UID], u)
+	byUID := map[int64][]*User{}
+	for i := range users {
+		byUID[users[i].UID] = append(byUID[users[i].UID], &users[i])
 	}
 	out := []SharedUID{}
 	for _, uid := range slices.Sorted(maps.Keys(byUID)) {
@@ -156,6 +205,9 @@ func sharedUIDs(users []User) []SharedUID {
 		for _, u := range group {
 			s.Users = append(s.Users, u.Name)
 			s.Sources = append(s.Sources, u.Source)
+		}
+		for _, u := range group {
+			u.SharingUID = s.Users // one list for all: an image can have any number of them
 		}
 		out = append(out, s)
 	}
@@ -186,11 +238,54 @@ var errMalformed = errors.New("malformed entry")
 // empty fields to n, as glibc accepts records without their trailing fields.
 // Lines starting with "#" after blanks are comments. Records with fewer
 // than three fields are recorded in skipped (never echoed: they may contain
-// secrets) so the facts are marked incomplete.
+// secrets) so the facts are marked incomplete. The lines for NIS of
+// /etc/passwd and /etc/group are passed over (eachEntry).
 func eachRecord(fsys hostfs.FS, path string, n int, fn func(fields []string, source string) error, skipped *[]string) error {
+	_, err := eachEntry(fsys, path, n, fn, skipped)
+	return err
+}
+
+// nisLines are the lines of /etc/passwd or /etc/group whose name starts with "+" or "-", which glibc has for NIS: with compat in
+// /etc/nsswitch.conf, "+" takes in all accounts of a directory, "+user" and "+@netgroup" some, and "-" leaves some out. What else such
+// a line has takes the place of what the directory says, but for the UID and the GID. The name is no account, with or without
+// compat: glibc finds it neither by its name nor by its UID.
+type nisLines struct {
+	lines []nisLine
+	adds  string // the first line that takes accounts in, "" for none
+	// unseen says that the host has accounts that the file does not show, and where they come from; "" for none. They need not come
+	// in by the line: it says that there are some, and nsswitch.conf where from.
+	unseen string
+}
+
+type nisLine struct {
+	fields []string
+	source string
+}
+
+// note says for the result what became of the lines, "" when none takes accounts in.
+func (l nisLines) note() string {
+	if l.adds != "" && l.unseen == "" {
+		return l.adds + ": a line for NIS, which /etc/nsswitch.conf does not use: it takes in nothing"
+	}
+	return l.unseen
+}
+
+func unseenDirectory(line, source string) string {
+	return line + ": a line for NIS, and what a directory has was not looked at (" + source + ")"
+}
+
+// eachEntry is eachRecord that also returns the lines for NIS. Where /etc/nsswitch.conf does not say where accounts come from, there
+// are none: musl, which does not read it, takes "+" for an account like any other, with the UID 0 when it has none, and old versions of glibc use
+// compat.
+func eachEntry(fsys hostfs.FS, path string, n int, fn func(fields []string, source string) error, skipped *[]string) (nisLines, error) {
+	var nis nisLines
+	database := strings.TrimPrefix(path, "/etc/")
+	forNIS := sync.OnceValue(func() bool {
+		return (database == "passwd" || database == "group") && namesDatabase(fsys, database)
+	})
 	data, err := fsys.ReadFile(path)
 	if err != nil {
-		return err
+		return nis, err
 	}
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
@@ -201,6 +296,16 @@ func eachRecord(fsys hostfs.FS, path string, n int, fn func(fields []string, sou
 		}
 		src := fmt.Sprintf("%s:%d", path, line)
 		f := strings.Split(text, ":")
+		if strings.ContainsAny(text[:1], "+-") && forNIS() {
+			for len(f) < n {
+				f = append(f, "")
+			}
+			nis.lines = append(nis.lines, nisLine{f, src})
+			if text[0] == '+' && nis.adds == "" {
+				nis.adds = src
+			}
+			continue
+		}
 		if len(f) < 3 || f[0] == "" {
 			*skipped = append(*skipped, src+": malformed entry")
 			continue
@@ -212,7 +317,12 @@ func eachRecord(fsys hostfs.FS, path string, n int, fn func(fields []string, sou
 			*skipped = append(*skipped, src+": "+err.Error())
 		}
 	}
-	return sc.Err()
+	if nis.adds != "" {
+		if other, _ := otherAccountSource(fsys, true, database); other != "" {
+			nis.unseen = unseenDirectory(nis.adds, other)
+		}
+	}
+	return nis, sc.Err()
 }
 
 // Shadow are the `shadow` facts: the non-secret part of /etc/shadow.
@@ -220,6 +330,9 @@ type Shadow struct {
 	// Present is false when /etc/shadow does not exist.
 	Present bool          `json:"present"`
 	Entries []ShadowEntry `json:"entries"`
+	// Unseen is not determined when a line for NIS ("+") in /etc/passwd or /etc/shadow takes in accounts of a directory, whose
+	// passwords were not looked at, and false otherwise.
+	Unseen bool `json:"unseen"`
 }
 
 // ShadowEntry is one /etc/shadow line without its hash.
@@ -255,7 +368,7 @@ type ShadowEntry struct {
 type shadowCollector struct{ now func() time.Time }
 
 func (shadowCollector) Name() string          { return "shadow" }
-func (shadowCollector) Version() int          { return 2 }
+func (shadowCollector) Version() int          { return 3 }
 func (shadowCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (shadowCollector) Type() reflect.Type    { return reflect.TypeFor[Shadow]() }
 
@@ -270,7 +383,7 @@ func (c shadowCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Fact
 		}
 		return engine.Facts{}, err
 	}
-	unshadowed, err := unshadowedAccounts(h.FS)
+	unshadowed, unseen, err := unshadowedAccounts(h.FS)
 	if err != nil {
 		return engine.Facts{}, err
 	}
@@ -280,7 +393,19 @@ func (c shadowCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Fact
 	today := c.now().Unix() / (24 * 60 * 60)
 	s := &Shadow{Present: true, Entries: make([]ShadowEntry, 0, len(entries))}
 	inShadow := map[string]bool{}
+	forNIS := sync.OnceValue(func() bool { return namesDatabase(h.FS, "passwd") })
 	for _, e := range entries {
+		if strings.ContainsAny(e.Name[:1], "+-") && forNIS() {
+			if e.Name[0] == '+' && unseen == "" {
+				// Without a line of its own in /etc/nsswitch.conf, shadow is as passwd.
+				if other, _ := otherAccountSource(h.FS, true, "passwd", "shadow"); other != "" {
+					unseen = unseenDirectory(fmt.Sprintf("/etc/shadow:%d", e.Line), other)
+				}
+			}
+			if e.Algorithm == "" {
+				continue // no account, and no hash that takes the place of the one of the directory
+			}
+		}
 		inShadow[e.Name] = true
 		s.Entries = append(s.Entries, ShadowEntry{
 			Name: e.Name, State: e.State, Algorithm: e.Algorithm,
@@ -300,7 +425,11 @@ func (c shadowCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Fact
 			})
 		}
 	}
-	return engine.Facts{Value: s, Complete: true}, nil
+	out := engine.Facts{Value: s, Complete: true}
+	if unseen != "" {
+		out.Unknown, out.Skipped = []string{"unseen"}, []string{unseen}
+	}
+	return out, nil
 }
 
 // unshadowed is what the password field of an account in /etc/passwd says when it
@@ -311,14 +440,14 @@ type unshadowed struct{ field, source string }
 // pam_unix and su look there only when the field in /etc/passwd is "x", so
 // what these accounts have there does not count. The first line of a name
 // counts, as in glibc. Lines that glibc does not read as an account (fewer than
-// three fields) do not, nor do the "+" and "-" lines of NIS.
-func unshadowedAccounts(fsys hostfs.FS) (map[string]unshadowed, error) {
+// three fields) do not, nor do the "+" and "-" lines of NIS. unseen is that of the lines (nisLines).
+func unshadowedAccounts(fsys hostfs.FS) (accounts map[string]unshadowed, unseen string, err error) {
 	found := map[string]unshadowed{}
 	seen := map[string]bool{}
 	var ignored []string
-	err := eachRecord(fsys, "/etc/passwd", 7, func(f []string, src string) error {
+	nis, err := eachEntry(fsys, "/etc/passwd", 7, func(f []string, src string) error {
 		name := f[0]
-		if seen[name] || strings.HasPrefix(name, "+") || strings.HasPrefix(name, "-") {
+		if seen[name] {
 			return nil
 		}
 		field := passwdField(f[1])
@@ -332,7 +461,7 @@ func unshadowedAccounts(fsys hostfs.FS) (map[string]unshadowed, error) {
 		return nil
 	}, &ignored)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, err
+		return nil, "", err
 	}
-	return found, nil
+	return found, nis.unseen, nil
 }

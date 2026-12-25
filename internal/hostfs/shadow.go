@@ -60,6 +60,9 @@ func ReadShadow(fsys FS) ([]ShadowEntry, error) {
 			continue
 		}
 		f := strings.Split(line, ":")
+		for len(f) < 8 && strings.ContainsAny(line[:1], "+-") {
+			f = append(f, "") // a line for NIS can be a "+" only
+		}
 		if len(f) < 8 || f[0] == "" {
 			// Never echo the line: it may hold a hash.
 			return nil, fmt.Errorf("/etc/shadow:%d: malformed entry", n)

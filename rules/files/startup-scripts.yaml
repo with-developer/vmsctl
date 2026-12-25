@@ -1,11 +1,13 @@
 id: files.startup-scripts
-version: 4
+version: 5
 title: Start-up scripts and units are owned by root and not writable by others
 title_ko: 시작 스크립트와 유닛은 root 소유, 다른 사용자 쓰기 금지
 severity: high
 description: >-
   Checks that SysV init scripts, rc.local and the unit directories of systemd are owned by root and writable by no one
-  else (mode 0755 or stricter, apart from the set-group-ID and sticky bits). The unit directories are those that
+  else (mode 0755 or stricter, apart from the set-group-ID and sticky bits). A group may write while nobody besides root is
+  in it, as with a unit that a package ships as root:root 0664; when who is in the group is not known, the check is an
+  error. The unit directories are those that
   `systemd-analyze unit-paths` lists, such as /etc/systemd/system, /run/systemd/system, /usr/local/lib/systemd/system
   and /usr/lib/systemd/system. Checked are the directories and the one above each, the units, their drop-in directories
   (app.service.d) with the files in them, and the directories of links that start other units (app.service.wants). A
@@ -13,7 +15,8 @@ description: >-
   directory where only root can create that unit; one that leads anywhere else is an error.
 description_ko: >-
   SysV init 스크립트, rc.local, systemd의 유닛 디렉터리를 root가 소유하고 다른 사람은 쓸 수 없는지(모드 0755 또는
-  더 엄격, set-group-ID·스티키 비트는 허용) 확인합니다. 유닛 디렉터리는 /etc/systemd/system, /run/systemd/system,
+  더 엄격, set-group-ID·스티키 비트는 허용) 확인합니다. root:root 0664로 설치되는 유닛처럼 그룹에 root 말고 아무도 없으면
+  그룹 쓰기는 허용하고, 그룹에 누가 있는지 알 수 없으면 오류로 처리합니다. 유닛 디렉터리는 /etc/systemd/system, /run/systemd/system,
   /usr/local/lib/systemd/system, /usr/lib/systemd/system처럼 `systemd-analyze unit-paths`에 나오는 디렉터리입니다.
   유닛 디렉터리와 바로 위 디렉터리, 유닛, 드롭인 디렉터리(app.service.d)와 그 안의 파일, 다른 유닛을 함께 시작하는
   링크의 디렉터리(app.service.wants)를 봅니다. 패키지를 지운 뒤 남은 링크처럼 더 이상 없는 유닛을 가리키는 링크는,
@@ -76,6 +79,7 @@ file:
     ]
   owner: [root]
   mode: "3755" # the set-group-ID bit, which a directory below /usr/local/lib may have, and the sticky bit let nobody write
+  empty_group_write: true # nftables.service of Amazon Linux 2023 is root:root 0664
   missing: pass
   no_match: pass
   dead_links_to:
@@ -98,7 +102,15 @@ tests:
     want: PASS
   - name: timer writable by a group
     files:
-      /etc/systemd/system/backup.timer: {mode: "0664"}
+      /etc/systemd/system/backup.timer: {mode: "0664", group: adm}
+    want: FAIL
+  - name: a packaged unit writable by the group root, which has nobody else
+    files:
+      /usr/lib/systemd/system/nftables.service: {mode: "0664"}
+    want: PASS
+  - name: a unit of the group root, writable by others too
+    files:
+      /usr/lib/systemd/system/nftables.service: {mode: "0666"}
     want: FAIL
   - name: drop-in writable by others
     files:
@@ -106,7 +118,7 @@ tests:
     want: FAIL
   - name: packaged service writable by a group
     files:
-      /usr/lib/systemd/system/app.service: {mode: "0664"}
+      /usr/lib/systemd/system/app.service: {mode: "0664", group: user}
     want: FAIL
   - name: packaged service of a host without a merged /usr
     files:
@@ -114,11 +126,11 @@ tests:
     want: FAIL
   - name: the init.d directory writable by a group
     files:
-      /etc/init.d: {type: dir, mode: "0775"}
+      /etc/init.d: {type: dir, mode: "0775", group: user}
     want: FAIL
   - name: unit writable by a group
     files:
-      /etc/systemd/system/app.service: {mode: "0664"}
+      /etc/systemd/system/app.service: {mode: "0664", group: user}
     want: FAIL
   - name: script owned by a user
     files:
@@ -137,7 +149,7 @@ tests:
   - name: a drop-in directory writable by a group, of a packaged unit
     files:
       /usr/lib/systemd/system/app.service: {mode: "0644"}
-      /usr/lib/systemd/system/app.service.d: {type: dir, mode: "0775"}
+      /usr/lib/systemd/system/app.service.d: {type: dir, mode: "0775", group: user}
     want: FAIL
   - name: drop-in directories of root
     files:

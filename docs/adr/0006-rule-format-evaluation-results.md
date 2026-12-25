@@ -56,6 +56,11 @@ contract for rule authors; the fact reference is generated from them.
   ("walk stopped at 2,000,000 entries", "cannot read /var/spool/cron: permission denied").
   `internal/hostfs` provides its own glob and walk that report errors — never Go's
   `filepath.Glob`, which silently drops unreadable directories.
+- **Lines for NIS are no accounts.** A `+` or `-` line of `/etc/passwd`, `/etc/group` or `/etc/shadow` is not read as an account of
+  the host, and is not malformed. Where `nsswitch.conf` has another source than the files, a `+` line takes in accounts of a
+  directory, which no collector looks at: the lists of accounts are then partial, so a check fails on what the host itself has and
+  is otherwise an `ERROR`, never a `PASS`. Elsewhere the line does nothing, and `skipped` says so. Without a line for the database in
+  `nsswitch.conf` (musl on Alpine reads none), the line is an account like any other.
 - **Secrets are not facts.** Password hashes, private keys and community strings never appear
   in any fact; collectors expose derived, non-secret values instead (the hashing algorithm
   `sha512`, "community string is a well-known default").

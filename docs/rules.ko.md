@@ -76,7 +76,7 @@ login과 (SSH 서버가 있으면) sshd의 PAM 스택이 pam_faillock이나 pam_
 
 /etc/passwd에 비밀번호 해시나 빈 비밀번호 없음 — 심각도 높음, 위반하는 것을 나열합니다.
 
-/etc/passwd의 비밀번호 필드가 /etc/shadow를 가리키는 "x"가 아니라 해시이거나 비어 있는 계정을 나열합니다. 잠금 표시 뒤에 적은 메모("!DISABLED-20261225")는 해시로 보지 않습니다.
+/etc/passwd의 비밀번호 필드가 /etc/shadow를 가리키는 "x"가 아니라 해시이거나 비어 있는 계정을 나열합니다. 잠금 표시 뒤에 적은 메모("!DISABLED-20261225")는 해시로 보지 않습니다. NIS용 줄("+user:...")은 해시가 있을 때만 나열합니다. 이런 줄의 빈 필드는 비밀번호가 없다는 뜻이 아닙니다.
 
 **이유.** /etc/passwd는 모든 사용자가 읽을 수 있어서 그 안의 해시는 오프라인으로 크래킹할 수 있고, 필드가 비어 있으면 비밀번호가 아예 없다는 뜻입니다.
 
@@ -378,7 +378,7 @@ OpenSSH 서버의 개인 호스트 키(/etc/ssh/ssh_host_*_key와 예전 프로�
 
 시작 스크립트와 유닛은 root 소유, 다른 사용자 쓰기 금지 — 심각도 높음, 파일의 메타데이터를 읽습니다.
 
-SysV init 스크립트, rc.local, systemd의 유닛 디렉터리를 root가 소유하고 다른 사람은 쓸 수 없는지(모드 0755 또는 더 엄격, set-group-ID·스티키 비트는 허용) 확인합니다. 유닛 디렉터리는 /etc/systemd/system, /run/systemd/system, /usr/local/lib/systemd/system, /usr/lib/systemd/system처럼 `systemd-analyze unit-paths`에 나오는 디렉터리입니다. 유닛 디렉터리와 바로 위 디렉터리, 유닛, 드롭인 디렉터리(app.service.d)와 그 안의 파일, 다른 유닛을 함께 시작하는 링크의 디렉터리(app.service.wants)를 봅니다. 패키지를 지운 뒤 남은 링크처럼 더 이상 없는 유닛을 가리키는 링크는, root만 유닛을 만들 수 있는 유닛 디렉터리 안을 가리키면 유닛이 없는 것으로 보고, 그 밖의 곳을 가리키면 오류로 처리합니다.
+SysV init 스크립트, rc.local, systemd의 유닛 디렉터리를 root가 소유하고 다른 사람은 쓸 수 없는지(모드 0755 또는 더 엄격, set-group-ID·스티키 비트는 허용) 확인합니다. root:root 0664로 설치되는 유닛처럼 그룹에 root 말고 아무도 없으면 그룹 쓰기는 허용하고, 그룹에 누가 있는지 알 수 없으면 오류로 처리합니다. 유닛 디렉터리는 /etc/systemd/system, /run/systemd/system, /usr/local/lib/systemd/system, /usr/lib/systemd/system처럼 `systemd-analyze unit-paths`에 나오는 디렉터리입니다. 유닛 디렉터리와 바로 위 디렉터리, 유닛, 드롭인 디렉터리(app.service.d)와 그 안의 파일, 다른 유닛을 함께 시작하는 링크의 디렉터리(app.service.wants)를 봅니다. 패키지를 지운 뒤 남은 링크처럼 더 이상 없는 유닛을 가리키는 링크는, root만 유닛을 만들 수 있는 유닛 디렉터리 안을 가리키면 유닛이 없는 것으로 보고, 그 밖의 곳을 가리키면 오류로 처리합니다.
 
 **이유.** 이것들은 부팅할 때 root 권한으로 실행되므로, 하나라도 바꿀 수 있는 사람은 다음 재시작 때 root 권한을 얻습니다. 드롭인 디렉터리에 쓸 수 있으면 드롭인 파일로 서비스에 명령을 더할 수 있어 다른 파일을 바꿀 필요도 없습니다.
 
@@ -926,7 +926,7 @@ login과 (SSH 서버가 있으면) sshd의 PAM 스택이 pam_faillock이나 pam_
 
 /etc/passwd에 비밀번호 해시나 빈 비밀번호 없음 — 심각도 높음, 위반하는 것을 나열합니다.
 
-/etc/passwd의 비밀번호 필드가 /etc/shadow를 가리키는 "x"가 아니라 해시이거나 비어 있는 계정을 나열합니다. 잠금 표시 뒤에 적은 메모("!DISABLED-20261225")는 해시로 보지 않습니다.
+/etc/passwd의 비밀번호 필드가 /etc/shadow를 가리키는 "x"가 아니라 해시이거나 비어 있는 계정을 나열합니다. 잠금 표시 뒤에 적은 메모("!DISABLED-20261225")는 해시로 보지 않습니다. NIS용 줄("+user:...")은 해시가 있을 때만 나열합니다. 이런 줄의 빈 필드는 비밀번호가 없다는 뜻이 아닙니다.
 
 **이유.** /etc/passwd는 모든 사용자가 읽을 수 있어서 그 안의 해시는 오프라인으로 크래킹할 수 있고, 필드가 비어 있으면 비밀번호가 아예 없다는 뜻입니다.
 
@@ -1124,7 +1124,7 @@ su의 PAM 스택과 `su -`가 쓰는 서비스인 su-l의 스택에 wheel 그룹
 
 **이유.** 셸이 있는 서비스 계정은 그 계정에 접근한 공격자에게 대화형으로 발판을 줍니다.
 
-**조치 방법.** 셸을 /usr/sbin/nologin으로 바꾸세요(`usermod -s /usr/sbin/nologin 계정`).
+**조치 방법.** 그 셸을 쓰는 곳이 없는지 확인한 다음 셸을 /usr/sbin/nologin으로 바꾸세요(`usermod -s /usr/sbin/nologin 계정`). 셸이 필요해서 패키지가 셸을 지정하는 계정도 있습니다. 셸을 바꾸면 PostgreSQL에서는 `su - postgres`가, GitLab에서는 git 계정으로 하는 SSH 접속(clone, push)이 동작하지 않습니다. 셸이 필요한 계정이면 셸은 그대로 두고 예외(waiver)로 등록해 이유를 남기세요.
 
 **매개변수** (설명은 영어).
 
@@ -1414,7 +1414,7 @@ hosts.equiv와 root의 .rhosts는 비공개, 모두를 신뢰하지 않음 — �
 
 시작 스크립트와 유닛은 root 소유, 다른 사용자 쓰기 금지 — 심각도 높음, 파일의 메타데이터를 읽습니다.
 
-SysV init 스크립트, rc.local, systemd의 유닛 디렉터리를 root가 소유하고 다른 사람은 쓸 수 없는지(모드 0755 또는 더 엄격, set-group-ID·스티키 비트는 허용) 확인합니다. 유닛 디렉터리는 /etc/systemd/system, /run/systemd/system, /usr/local/lib/systemd/system, /usr/lib/systemd/system처럼 `systemd-analyze unit-paths`에 나오는 디렉터리입니다. 유닛 디렉터리와 바로 위 디렉터리, 유닛, 드롭인 디렉터리(app.service.d)와 그 안의 파일, 다른 유닛을 함께 시작하는 링크의 디렉터리(app.service.wants)를 봅니다. 패키지를 지운 뒤 남은 링크처럼 더 이상 없는 유닛을 가리키는 링크는, root만 유닛을 만들 수 있는 유닛 디렉터리 안을 가리키면 유닛이 없는 것으로 보고, 그 밖의 곳을 가리키면 오류로 처리합니다.
+SysV init 스크립트, rc.local, systemd의 유닛 디렉터리를 root가 소유하고 다른 사람은 쓸 수 없는지(모드 0755 또는 더 엄격, set-group-ID·스티키 비트는 허용) 확인합니다. root:root 0664로 설치되는 유닛처럼 그룹에 root 말고 아무도 없으면 그룹 쓰기는 허용하고, 그룹에 누가 있는지 알 수 없으면 오류로 처리합니다. 유닛 디렉터리는 /etc/systemd/system, /run/systemd/system, /usr/local/lib/systemd/system, /usr/lib/systemd/system처럼 `systemd-analyze unit-paths`에 나오는 디렉터리입니다. 유닛 디렉터리와 바로 위 디렉터리, 유닛, 드롭인 디렉터리(app.service.d)와 그 안의 파일, 다른 유닛을 함께 시작하는 링크의 디렉터리(app.service.wants)를 봅니다. 패키지를 지운 뒤 남은 링크처럼 더 이상 없는 유닛을 가리키는 링크는, root만 유닛을 만들 수 있는 유닛 디렉터리 안을 가리키면 유닛이 없는 것으로 보고, 그 밖의 곳을 가리키면 오류로 처리합니다.
 
 **이유.** 이것들은 부팅할 때 root 권한으로 실행되므로, 하나라도 바꿀 수 있는 사람은 다음 재시작 때 root 권한을 얻습니다. 드롭인 디렉터리에 쓸 수 있으면 드롭인 파일로 서비스에 명령을 더할 수 있어 다른 파일을 바꿀 필요도 없습니다.
 
@@ -2186,7 +2186,7 @@ passwd 서비스의 PAM 스택에서 pam_pwquality가 경고만 하는 모드가
 
 **이유.** 셸이 있는 서비스 계정은 그 계정에 접근한 공격자에게 대화형으로 발판을 줍니다.
 
-**조치 방법.** 셸을 /usr/sbin/nologin으로 바꾸세요(`usermod -s /usr/sbin/nologin 계정`).
+**조치 방법.** 그 셸을 쓰는 곳이 없는지 확인한 다음 셸을 /usr/sbin/nologin으로 바꾸세요(`usermod -s /usr/sbin/nologin 계정`). 셸이 필요해서 패키지가 셸을 지정하는 계정도 있습니다. 셸을 바꾸면 PostgreSQL에서는 `su - postgres`가, GitLab에서는 git 계정으로 하는 SSH 접속(clone, push)이 동작하지 않습니다. 셸이 필요한 계정이면 셸은 그대로 두고 예외(waiver)로 등록해 이유를 남기세요.
 
 **매개변수** (설명은 영어).
 

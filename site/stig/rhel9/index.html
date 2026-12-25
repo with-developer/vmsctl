@@ -1398,7 +1398,7 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <h3><code>accounts.system-account-shells</code> System accounts cannot log in</h3>
 <p>Lists system accounts (UID 1 to <code>system_uid_max</code>, and the overflow accounts such as nobody, UID 65534 or 4294967294) that have a login shell instead of nologin or false.</p>
 <p><b>Why it matters.</b> A service account with a shell gives an attacker who reaches it an interactive foothold.</p>
-<p><b>How to fix it.</b> Set the shell to /usr/sbin/nologin (usermod -s /usr/sbin/nologin account).</p>
+<p><b>How to fix it.</b> Set the shell to /usr/sbin/nologin (<code>usermod -s /usr/sbin/nologin account</code>), once you know that nothing uses it. Some packages give their account a shell because they need one: without it, <code>su - postgres</code> no longer works for PostgreSQL, nor does git over SSH for the git account of GitLab. Where the account needs its shell, keep it and record why with a waiver.</p>
 </div>
 </section>
 <section class="control" id="rhel-09-411065">

@@ -18,6 +18,8 @@ import (
 // Homes are the `homes` facts: the home directory of every account in
 // /etc/passwd and the shell startup files in it. Only metadata is read.
 type Homes struct {
+	//
+	// It is not all of them when a line for NIS ("+") takes in accounts of a directory, which are not looked at.
 	Accounts []Home `json:"accounts"`
 	// GroupsKnown is not determined when who is in a group that can write one of these files is not known: the account has
 	// WritersUnsure then.
@@ -89,7 +91,7 @@ const (
 type homesCollector struct{ maxFiles int }
 
 func (homesCollector) Name() string          { return "homes" }
-func (homesCollector) Version() int          { return 3 }
+func (homesCollector) Version() int          { return 4 }
 func (homesCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (homesCollector) Type() reflect.Type    { return reflect.TypeFor[Homes]() }
 
@@ -100,7 +102,7 @@ func (c homesCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fac
 	limit := cmp.Or(c.maxFiles, maxStartupFiles)
 	l := &homeLooker{fsys: h.FS, max: limit, left: limit, noted: map[string]bool{}}
 	var stopped error // the context ended: stop looking at homes
-	err := eachRecord(h.FS, "/etc/passwd", 7, func(f []string, _ string) error {
+	nis, err := eachEntry(h.FS, "/etc/passwd", 7, func(f []string, _ string) error {
 		uid, err := strconv.ParseInt(f[2], 10, 64)
 		if err != nil {
 			return errMalformed
@@ -132,6 +134,10 @@ func (c homesCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fac
 	}
 	skipped = append(skipped, l.problems...)
 	facts := engine.Facts{Value: homes, Complete: len(skipped) == 0, Skipped: append(skipped, l.unsure...)}
+	if nis.unseen != "" {
+		facts.Partial = []string{"accounts"}
+		facts.Skipped = append(facts.Skipped, nis.unseen)
+	}
 	if len(l.unsure) > 0 {
 		homes.GroupsKnown = false
 		facts.Unknown = []string{"groups_known"}

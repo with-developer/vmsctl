@@ -152,11 +152,11 @@ ES-16 PASS
     - /etc/init.d: root:root 0755  [/etc/init.d]
     - /etc/init.d/README: root:root 0644  [/etc/init.d/README]
     - /etc/rc.d/init.d: root:root 0755  [/etc/rc.d/init.d]
-    - /etc/rc.d/init.d/README: root:root 0644  [/etc/rc.d/init.d/README]
     - /etc/rc.d/rc.local: root:root 0644  [/etc/rc.d/rc.local]
     - /etc/rc.local: root:root 0644  [/etc/rc.local]
     - /etc/systemd: root:root 0755  [/etc/systemd]
     - /etc/systemd/system: root:root 0755  [/etc/systemd/system]
+    - /etc/systemd/system.attached: does not exist  [/etc/systemd/system.attached]
     - …
 
 ES-17 PASS

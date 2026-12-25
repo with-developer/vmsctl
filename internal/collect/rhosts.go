@@ -34,7 +34,7 @@ type RhostsFile struct {
 type rhostsCollector struct{}
 
 func (rhostsCollector) Name() string          { return "rhosts" }
-func (rhostsCollector) Version() int          { return 1 }
+func (rhostsCollector) Version() int          { return 2 }
 func (rhostsCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (rhostsCollector) Type() reflect.Type    { return reflect.TypeFor[Rhosts]() }
 
@@ -73,7 +73,7 @@ func (rhostsCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fact
 	add("system", "/etc/hosts.equiv")
 	add("system", "/root/.rhosts")
 	var homes, skipped []string
-	err := eachRecord(h.FS, "/etc/passwd", 7, func(f []string, _ string) error {
+	nis, err := eachEntry(h.FS, "/etc/passwd", 7, func(f []string, _ string) error {
 		uid, err := strconv.ParseInt(f[2], 10, 64)
 		if err != nil {
 			return errMalformed
@@ -98,6 +98,9 @@ func (rhostsCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fact
 	}
 	for _, file := range append(inHome, homes...) {
 		add("homes", file)
+	}
+	if nis.unseen != "" {
+		skipped = append(skipped, nis.unseen)
 	}
 	for _, p := range append(skipped, problems...) {
 		missed("homes", p)

@@ -290,7 +290,7 @@ func TestPanicInAWorkerOfTheFileCollector(t *testing.T) {
 
 // A rule test whose files make the file collector panic fails, even one that wants ERROR.
 func TestPanicOfTheFileCollectorFailsARuleTest(t *testing.T) {
-	c, err := observeTestFiles(context.Background(), []string{"/etc/demo.conf"}, panicEveryFS{demoHost()})
+	c, err := observeTestFiles(context.Background(), &FileSpec{Paths: []string{"/etc/demo.conf"}}, nil, panicEveryFS{demoHost()})
 	if c != nil || err == nil {
 		t.Fatalf("observeTestFiles = %v, %v, want only an error", c, err)
 	}

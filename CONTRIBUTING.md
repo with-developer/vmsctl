@@ -98,6 +98,9 @@ types, so a misspelled field is an error.
 - A `file` check can say which groups alone may have any access with `group_read`: when the file has a group permission, its group
   must be one of them (`files.ssh-host-keys-perms`: 0600 whatever the group, 0640 only for `ssh_keys`). It is not in the ADR 0006
   table, which predates it.
+- In a `file` check, `empty_group_write: true` lets the group write although `mode` does not, while nobody besides the owner and root is
+  in it and no ACL lets others write (`files.startup-scripts`: a package ships a unit as root:root 0664). When who is in the group is
+  not known, the check is an `ERROR`. Leave it out where the standard asks for the mode itself.
 - In a `file` check, the wildcards of a glob also match names that start with a dot. When the program that reads the
   directory skips some names, the check says which with `skip_names`, file name patterns that leave out a glob's matches
   (never a literal path): `[".*"]` for sshd's `Include` and other glob(3) users, `["*.*", "*~"]` for sudo's

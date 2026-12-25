@@ -139,7 +139,7 @@ func (filesystemCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.
 		}
 	}
 	skip := func(p string) bool { _, ok := excluded[p]; return ok }
-	w.log = realPath(h.FS, "/var/log", skip)
+	w.log = hostfs.RealPath(h.FS, "/var/log", skip)
 	if !h.Image {
 		w.storage = newContainerStorage(h.FS, skip, w.exclude)
 	}
@@ -381,35 +381,4 @@ func ofDynamicUser(fsys hostfs.FS, fi hostfs.FileInfo, named bool) bool {
 	}
 	fi, err := fsys.Lstat("/run/systemd/dynamic-uid/" + strconv.FormatInt(fi.UID, 10))
 	return err == nil && fi.IsRegular() && fi.UID == 0
-}
-
-// realPath is where a path leads, with the symbolic links on the way followed; "" when there is nothing,
-// or something that skip says not to touch.
-func realPath(fsys hostfs.FS, p string, skip func(string) bool) string {
-	at, parts := "/", strings.Split(strings.Trim(p, "/"), "/")
-	for links := 0; len(parts) > 0; {
-		name := parts[0]
-		parts = parts[1:]
-		next := path.Join(at, name) // ".." is taken from a path without links
-		if skip(next) {
-			return ""
-		}
-		fi, err := fsys.Lstat(next)
-		if err != nil {
-			return ""
-		}
-		if fi.Mode&fs.ModeSymlink == 0 {
-			at = next
-			continue
-		}
-		target, err := fsys.ReadLink(next)
-		if links++; err != nil || target == "" || links > 40 {
-			return ""
-		}
-		if path.IsAbs(target) {
-			at = "/"
-		}
-		parts = append(strings.Split(strings.Trim(target, "/"), "/"), parts...)
-	}
-	return at
 }
