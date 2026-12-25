@@ -93,7 +93,7 @@ func TestProfileOnlyBoundsCannotBeOverridden(t *testing.T) {
 	for _, name := range []string{"min", "max"} {
 		_, err := e.Scan(context.Background(), hostfs.NewTestHost(hostfs.NewMemFS(), nil, false), engine.Options{
 			Profile: "stig-ubuntu2204",
-			Params:  map[string]map[string]any{"accounts.pwquality-setting": {name: -2}},
+			Params:  map[string]map[string]any{"accounts.pwquality-file-setting": {name: -2}},
 		})
 		if err == nil || !strings.Contains(err.Error(), "can only be set by the profile") {
 			t.Errorf("overriding %s: %v; want it refused", name, err)

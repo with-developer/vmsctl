@@ -1,5 +1,5 @@
 id: accounts.pwquality-file-setting
-version: 1
+version: 2
 title: A password quality setting in pwquality.conf that the control names is in range
 title_ko: 점검 항목이 정한 pwquality.conf의 비밀번호 품질 설정값이 범위 안에 있음
 severity: medium
@@ -7,12 +7,13 @@ description: >-
   Checks that pam_pwquality checks new passwords in the passwd service's PAM stack, not in warning-only mode, and that its setting named by the
   parameter `setting` (such as minlen or difok) is set in /etc/security/pwquality.conf or a file of /etc/security/pwquality.conf.d, to a whole number
   from `min` to `max` (either may be left empty for no bound). A default does not count, whatever it is, and an option on the PAM line, which
-  replaces the setting of the files, fails. A setting without a value (enforce_for_root) reads as 1. The profile that uses this check says which
+  replaces the setting of the files, fails. With the parameter `file` only the setting of that file counts, for a standard that looks at
+  /etc/security/pwquality.conf alone. A setting without a value (enforce_for_root) reads as 1. The profile that uses this check says which
   setting and range. Only a profile sets the parameters.
 description_ko: >-
   passwd 서비스의 PAM 스택에서 pam_pwquality가 경고만 하는 모드가 아닌 상태로 새 비밀번호를 검사하는지, 매개변수 `setting`이 가리키는 설정(예: minlen,
   difok)이 /etc/security/pwquality.conf나 /etc/security/pwquality.conf.d의 파일에 있고 `min`부터 `max` 사이의 정수인지 확인합니다(어느 쪽이든
-  비워 두면 그쪽 한도가 없습니다). 기본값은 무엇이든 인정하지 않고, 파일의 설정을 대신하는 PAM 줄의 옵션도 실패합니다. 값이 없는
+  비워 두면 그쪽 한도가 없습니다). 기본값은 무엇이든 인정하지 않고, 파일의 설정을 대신하는 PAM 줄의 옵션도 실패합니다. 매개변수 `file`을 정하면 그 파일의 설정만 인정합니다(/etc/security/pwquality.conf만 보는 기준을 위한 것입니다). 값이 없는
   설정(enforce_for_root)은 1로 읽습니다. 어느 설정을 어떤 범위로 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
 rationale: >-
   A password rule holds only when libpwquality enforces it, and a standard that names the file wants the rule written there, where an audit finds it and
@@ -32,6 +33,7 @@ params:
   setting: {type: string, default: "", description: "The pwquality setting, for example minlen"}
   min: {type: string, default: "", description: "The smallest value allowed, a whole number; empty for no lower bound"}
   max: {type: string, default: "", description: "The largest value allowed, a whole number; empty for no upper bound"}
+  file: {type: string, default: "", description: "The only file that counts, for example /etc/security/pwquality.conf; empty for that file and those of pwquality.conf.d"}
 failure: >-
   pam_pwquality does not reject weak passwords, or no pwquality.conf file sets the setting that the profile names to a value in its range.
 expect: >-
@@ -39,6 +41,7 @@ expect: >-
   (!("enforcing" in pam.password_quality.settings) || pam.password_quality.settings.enforcing.value != "0") &&
   params.setting in pam.password_quality.settings &&
   pam.password_quality.settings[params.setting].source.startsWith("/etc/security/pwquality.conf") &&
+  (params.file == "" || pam.password_quality.settings[params.setting].source.startsWith(params.file + ":")) &&
   (params.min == "" || int(pam.password_quality.settings[params.setting].value) >= int(params.min)) &&
   (params.max == "" || int(pam.password_quality.settings[params.setting].value) <= int(params.max))
 tests:
@@ -52,6 +55,16 @@ tests:
     facts:
       pam: {password_quality: {module: pam_pwquality.so, settings: {ucredit: {value: "-1", explicit: true, source: "/etc/security/pwquality.conf.d/stig.conf:3"}}}}
     want: PASS
+  - name: set in the only file that counts
+    params: {setting: minlen, min: "15", file: /etc/security/pwquality.conf}
+    facts:
+      pam: {password_quality: {module: pam_pwquality.so, settings: {minlen: {value: "15", explicit: true, source: "/etc/security/pwquality.conf:11"}}}}
+    want: PASS
+  - name: set in a drop-in file, which the control does not count
+    params: {setting: minlen, min: "15", file: /etc/security/pwquality.conf}
+    facts:
+      pam: {password_quality: {module: pam_pwquality.so, settings: {minlen: {value: "15", explicit: true, source: "/etc/security/pwquality.conf.d/stig.conf:3"}}}}
+    want: FAIL
   - name: a setting without a value
     params: {setting: enforce_for_root, min: "1"}
     facts:

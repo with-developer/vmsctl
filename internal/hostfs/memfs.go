@@ -29,6 +29,7 @@ type memNode struct {
 	target   string // for symbolic links
 	err      error  // returned for any access through this path
 	acl      *ACL
+	changed  time.Duration // after memModTime
 }
 
 // memModTime is the fixed modification time of every MemFS file.
@@ -79,6 +80,16 @@ func (m *MemFS) SetACL(name string, acl ACL) *MemFS {
 		panic(fmt.Sprintf("hostfs.MemFS: SetACL of missing path %q", name))
 	}
 	n.acl = &acl
+	return m
+}
+
+// SetChanged sets the ChangeTime of an existing path (without following links) to d after that of the others.
+func (m *MemFS) SetChanged(name string, d time.Duration) *MemFS {
+	n, ok := m.nodes[m.key(name)]
+	if !ok {
+		panic(fmt.Sprintf("hostfs.MemFS: SetChanged of missing path %q", name))
+	}
+	n.changed = d
 	return m
 }
 
@@ -239,7 +250,7 @@ func splitPath(p string) []string {
 func (m *MemFS) info(name string, n *memNode) FileInfo {
 	return FileInfo{
 		Path: name, Mode: n.mode, UID: n.uid, GID: n.gid,
-		Size: int64(len(n.data)), ModTime: memModTime, Nlink: 1,
+		Size: int64(len(n.data)), ModTime: memModTime, ChangeTime: memModTime.Add(n.changed), Nlink: 1,
 	}
 }
 

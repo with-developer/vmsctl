@@ -155,10 +155,11 @@ func TestE2E(t *testing.T) {
 					image = buildVariant(t, d.name, d.image, variant)
 				}
 				scanImage := installed(t, bin, image, name)
-				// Every profile for all systems is compared, kisa-2026 (the default) and essentials, and the STIG of RHEL 9 on a rebuild of it.
+				// Every profile for all systems is compared, kisa-2026 (the default) and essentials, and the STIGs: that of Ubuntu 22.04, and that of RHEL 9 on
+				// a rebuild of it.
 				profiles := []struct{ id, suffix string }{{"kisa-2026", ""}, {"essentials", "-essentials"}}
-				if d.name == "rocky-9" {
-					profiles = append(profiles, struct{ id, suffix string }{"stig-rhel9", "-stig-rhel9"})
+				if stig := map[string]string{"ubuntu-22.04": "stig-ubuntu2204", "rocky-9": "stig-rhel9"}[d.name]; stig != "" {
+					profiles = append(profiles, struct{ id, suffix string }{stig, "-" + stig})
 				}
 				for _, profile := range profiles {
 					got := summary(scan(t, scanImage, profile.id))
@@ -298,6 +299,10 @@ var spaces = regexp.MustCompile(`[ \t]+\n`)
 // repositories have on the day.
 var packageVersions = regexp.MustCompile(`(packages\.installed\[[^]]*\] = \[\{)\S+ \S+ `)
 
+// packageLines matches the line of a package in the database of dpkg, which depends on the packages that an architecture has: the
+// goldens leave it out.
+var packageLines = regexp.MustCompile(`(/var/lib/dpkg/status):\d+`)
+
 // summary is the part of a result that the goldens compare: the OS, every
 // control and check with its status, reason and evidence, and the
 // collectors that did not see everything. Times, IDs and versions are left
@@ -413,7 +418,8 @@ func summary(r *engine.Result) string {
 			}
 		}
 	}
-	return spaces.ReplaceAllString(packageVersions.ReplaceAllString(archNames.Replace(b.String()), "$1"), "\n")
+	text := packageVersions.ReplaceAllString(archNames.Replace(b.String()), "$1")
+	return spaces.ReplaceAllString(packageLines.ReplaceAllString(text, "$1"), "\n")
 }
 
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
