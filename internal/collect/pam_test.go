@@ -564,13 +564,14 @@ func TestPAMAsksAgain(t *testing.T) {
 				p.PasswordHistory.Module, p.PasswordHistory.Ignored, tc.quality, tc.history)
 		}
 	}
-	for option, why := range map[string]string{
-		"": "it has no use_authtok", " use_authtok\r": "it does not know its option as use_authtok, which has to be in lower case, without a carriage return or other letters after it",
+	for _, tc := range []struct{ option, why string }{
+		{"", "it has no use_authtok"},
+		{" use_authtok\r", "it does not know its option as use_authtok, which has to be in lower case, without a carriage return or other letters after it"},
 	} {
-		m := pwqualityHost(t, modernPwquality).AddFile("/etc/pam.d/passwd", "password required pam_pwquality.so\npassword required pam_pwhistory.so"+option+"\npassword required pam_unix.so use_authtok\n", 0o644, 0, 0)
-		want := "pam_pwquality.so at /etc/pam.d/passwd:1: its rejection does not stop pam_unix.so at /etc/pam.d/passwd:3 from storing the password that pam_pwhistory.so at /etc/pam.d/passwd:2 asks for again (" + why + ")"
+		m := pwqualityHost(t, modernPwquality).AddFile("/etc/pam.d/passwd", "password required pam_pwquality.so\npassword required pam_pwhistory.so"+tc.option+"\npassword required pam_unix.so use_authtok\n", 0o644, 0, 0)
+		want := "pam_pwquality.so at /etc/pam.d/passwd:1: its rejection does not stop pam_unix.so at /etc/pam.d/passwd:3 from storing the password that pam_pwhistory.so at /etc/pam.d/passwd:2 asks for again (" + tc.why + ")"
 		if got := pamFacts(t, m).PasswordQuality.Ignored; !slices.Equal(got, []string{want}) {
-			t.Errorf("%q: %q, want %q", option, got, want)
+			t.Errorf("%q: %q, want %q", tc.option, got, want)
 		}
 	}
 }
