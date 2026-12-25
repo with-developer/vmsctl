@@ -362,8 +362,8 @@ func TestShellEnvRunPartsManyFiles(t *testing.T) {
 	if err != nil || f.Complete {
 		t.Fatalf("complete %v, %v; want incomplete", f.Complete, err)
 	}
-	if len(f.Skipped) > 2 {
-		t.Errorf("%d skip notes reported, want at most 2: %v", len(f.Skipped), f.Skipped)
+	if len(f.Skipped) > 3 { // one for the directory, and the bashrc files that a shell of root reads
+		t.Errorf("%d skip notes reported, want at most 3: %v", len(f.Skipped), f.Skipped)
 	}
 }
 
@@ -422,7 +422,7 @@ func TestShellEnvContinuationEdges(t *testing.T) {
 	if len(env.TMOUT) != 1 || env.TMOUT[0].Source != "/etc/profile:2" {
 		t.Errorf("tmout %+v, want one at /etc/profile:2 (an even number of backslashes ends the line)", env.TMOUT)
 	}
-	if len(env.Path) != 1 || env.Path[0].Value != "/usr/bin: /opt/x#y" {
+	if len(env.Path) != 1 || env.Path[0].Value != "/usr/bin:/opt/x#y" {
 		t.Errorf("path %+v, want the quoted value across the join", env.Path)
 	}
 
@@ -558,7 +558,7 @@ func TestShellEnvReviewedEdgeCases(t *testing.T) {
 	if env := scan("cat <<EOF\nTMOUT=0\numask 000\nEOF\nTMOUT=600\n"); len(env.TMOUT) != 1 || len(env.Umask) != 0 || env.Effective["TMOUT"].Value != "600" {
 		t.Errorf("heredoc: tmout %+v umask %+v", env.TMOUT, env.Umask)
 	}
-	if env := scan("cat > /tmp/x <<'END'\nTMOUT=0\nEND\nsh <<EOF\numask 000\nEOF\n"); len(env.TMOUT) != 0 || len(env.Umask) != 1 {
+	if env := scan("cat > /tmp/x <<'END'\nTMOUT=0\nEND\nsh <<EOF\numask 000\nEOF\n. /dev/stdin <<EOF\numask 022\nEOF\n"); len(env.TMOUT) != 0 || len(env.Umask) != 1 || env.Umask[0].Value != "022" {
 		t.Errorf("heredoc: tmout %+v umask %+v", env.TMOUT, env.Umask)
 	}
 	// umask: printing options are no value; short numbers and expansions are listed.

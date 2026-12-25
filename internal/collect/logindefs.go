@@ -97,40 +97,10 @@ func (loginDefsCollector) Access() engine.Access { return engine.AccessFilesyste
 func (loginDefsCollector) Type() reflect.Type    { return reflect.TypeFor[LoginDefs]() }
 
 func (loginDefsCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, error) {
-	ld := &LoginDefs{Settings: map[string]facts.Setting{}, Effective: map[string]facts.Setting{}}
-	econf := usesLibeconf(h.FS)
-	main := "/etc/login.defs"
-	if econf && !exists(h.FS, main) {
-		main = "/usr/etc/login.defs" // libeconf's vendor file
-	}
-	files := []string{main}
-	if econf {
-		dropIns, err := loginDefsDropIns(h.FS)
-		if err != nil {
-			return engine.Facts{}, err
-		}
-		files = append(files, dropIns...)
-	}
-	for _, file := range files {
-		data, err := h.FS.ReadFile(file)
-		switch {
-		case errors.Is(err, fs.ErrNotExist):
-			continue
-		case err != nil:
-			return engine.Facts{}, err
-		}
-		ld.Present = true
-		// shadow-utils keeps the last value of a key; built with libeconf
-		// (RHEL 10) it keeps the first within a file, and later files
-		// (drop-ins) override earlier ones.
-		seen := map[string]bool{}
-		for _, d := range parseLoginDefs(file, data) {
-			if econf && seen[d.key] {
-				continue
-			}
-			seen[d.key] = true
-			ld.Settings[d.key] = d.setting
-		}
+	ld := &LoginDefs{Effective: map[string]facts.Setting{}}
+	var err error
+	if ld.Settings, ld.Present, err = readLoginDefs(h.FS); err != nil {
+		return engine.Facts{}, err
 	}
 	for key, value := range loginDefsDefaults {
 		if _, ok := ld.Settings[key]; !ok {
@@ -146,6 +116,46 @@ func (loginDefsCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.F
 		f.Partial, f.Skipped = []string{"effective.umask"}, []string{"the umask of sessions: " + unknown}
 	}
 	return f, nil
+}
+
+// readLoginDefs reads what the login.defs files set, as shadow-utils does.
+func readLoginDefs(fsys hostfs.FS) (settings map[string]facts.Setting, present bool, err error) {
+	settings = map[string]facts.Setting{}
+	econf := usesLibeconf(fsys)
+	main := "/etc/login.defs"
+	if econf && !exists(fsys, main) {
+		main = "/usr/etc/login.defs" // libeconf's vendor file
+	}
+	files := []string{main}
+	if econf {
+		dropIns, err := loginDefsDropIns(fsys)
+		if err != nil {
+			return nil, false, err
+		}
+		files = append(files, dropIns...)
+	}
+	for _, file := range files {
+		data, err := fsys.ReadFile(file)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			continue
+		case err != nil:
+			return nil, false, err
+		}
+		present = true
+		// shadow-utils keeps the last value of a key; built with libeconf
+		// (RHEL 10) it keeps the first within a file, and later files
+		// (drop-ins) override earlier ones.
+		seen := map[string]bool{}
+		for _, d := range parseLoginDefs(file, data) {
+			if econf && seen[d.key] {
+				continue
+			}
+			seen[d.key] = true
+			settings[d.key] = d.setting
+		}
+	}
+	return settings, present, nil
 }
 
 type loginDef struct {

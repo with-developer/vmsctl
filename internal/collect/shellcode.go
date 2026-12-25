@@ -16,11 +16,13 @@ import (
 // its command substitutions, which run in a subshell and change nothing here.
 type shellWord struct{ raw, text, own string }
 
-// shellCommand is one simple command: here holds its here-strings, piped
-// whether it reads from a pipe.
+// shellCommand is one simple command: here holds its here-strings, and mayFail
+// says that it has a redirection to or from a file: without the file, it does not run.
+// A block has no words of its own, but may have the redirection.
 type shellCommand struct {
-	words []shellWord
-	here  []shellWord
+	words   []shellWord
+	here    []shellWord
+	mayFail bool
 }
 
 // reached says whether an interactive login shell gets to a command.
@@ -64,14 +66,39 @@ func (r reached) when(t truth) reached {
 	}
 }
 
+// shellNode is a command or block of a file, as it was read: what follows a
+// value through the files (shellpath.go) walks them.
+type shellNode struct {
+	kind     string // "" for a simple command, else the kind of its block
+	cmd      shellCommand
+	src      string // its line
+	op       string // what joins it to the one before: "", && or || or |
+	negate   bool
+	subshell bool      // its output goes to the next one, or it runs in the background: it changes nothing here
+	function string    // the function whose body it is
+	subject  shellWord // of a case, or the word a while or until loop starts with
+	parts    []shellPart
+}
+
+// shellPart is a list of commands of a block: what follows its word (if, then,
+// elif, else, do), or the patterns of a branch of a case.
+type shellPart struct {
+	word     string
+	patterns []shellWord
+	goesOn   bool // it ends in ;& or ;;&
+	nodes    []*shellNode
+}
+
 type shellBlock struct {
+	node     *shellNode
 	kind     string  // file, if, loop, case, "{" or "("
 	base     reached // the commands of the branch being read
 	rest     reached // the branches still to come (if and case)
 	function string  // the function whose body it is: it does not run where it is written
 	flags    bool    // a case over $-
 	patterns bool    // the next words are the patterns of a case
-	op       string  // the list the block is part of
+	subject  shellWord
+	op       string // the list the block is part of
 	status   truth
 	negate   bool
 }
@@ -85,12 +112,58 @@ type shellReader struct {
 	op       string // what joins the next command to the one before: "", && or || or |
 	status   truth  // of the last command
 	negate   bool
-	header   string // the function whose header was read: its body follows
-	confused bool   // the blocks do not match up: the file is not understood
+	header   string     // the function whose header was read: its body follows
+	confused bool       // the blocks do not match up: the file is not understood
+	src      string     // the line being read
+	left     *int       // how many nodes and words may still be kept, for all files
+	deep     bool       // the blocks are inside too many others: they are not kept
+	closed   *shellNode // what just ended, a block or a [[ ]]: a redirection here is its own
 }
 
-func newShellReader(run func(shellCommand), function func(string)) *shellReader {
-	return &shellReader{run: run, function: function, status: holds, blocks: []shellBlock{{kind: "file", base: alwaysRuns}}}
+// maxShellBlocks bounds the blocks inside each other: what reads them calls
+// itself for each, and Go cannot recover from a stack that overflows.
+const maxShellBlocks = 1000
+
+func newShellReader(run func(shellCommand), function func(string), left *int) *shellReader {
+	return &shellReader{run: run, function: function, left: left, status: holds, blocks: []shellBlock{{kind: "file", base: alwaysRuns, node: &shellNode{kind: "file", parts: []shellPart{{}}}}}}
+}
+
+// add puts a node into the block that is open.
+func (p *shellReader) add(n *shellNode) {
+	if *p.left -= 1 + len(n.cmd.words); *p.left < 0 || p.deep {
+		return
+	}
+	in := p.top().node
+	if len(in.parts) == 0 { // a case, before its first pattern
+		in.parts = []shellPart{{}}
+	}
+	list := &in.parts[len(in.parts)-1].nodes
+	if n.op == "|" && len(*list) > 0 {
+		(*list)[len(*list)-1].subshell = true
+	}
+	*list = append(*list, n)
+}
+
+// background marks the commands that a & ends: those since the last ; or newline.
+func (p *shellReader) background() {
+	if in := p.top().node; len(in.parts) > 0 {
+		list := in.parts[len(in.parts)-1].nodes
+		for k := len(list) - 1; k >= 0; k-- {
+			list[k].subshell = true
+			if list[k].op == "" {
+				break
+			}
+		}
+	}
+}
+
+// part starts the next list of the open block.
+func (p *shellReader) part(word string, patterns []shellWord) {
+	if *p.left -= 1 + len(patterns); *p.left < 0 || p.deep {
+		return
+	}
+	n := p.top().node
+	n.parts = append(n.parts, shellPart{word: word, patterns: patterns})
 }
 
 func (p *shellReader) top() *shellBlock { return &p.blocks[len(p.blocks)-1] }
@@ -147,8 +220,17 @@ func (p *shellReader) push(b shellBlock) {
 	if b.kind == "{" || b.kind == "(" {
 		b.function, p.header = p.header, ""
 	}
+	if len(p.blocks) > maxShellBlocks {
+		p.confused, p.deep = true, true
+		return
+	}
 	b.base, b.op, b.status, b.negate = p.here(), p.op, p.status, p.negate
 	b.rest = b.base
+	b.node = &shellNode{kind: b.kind, src: p.src, op: b.op, negate: b.negate, function: b.function, subject: b.subject}
+	if b.kind != "case" {
+		b.node.parts = []shellPart{{word: b.kind}}
+	}
+	p.add(b.node)
 	p.blocks = append(p.blocks, b)
 	p.op, p.status, p.negate = "", holds, false
 }
@@ -160,7 +242,7 @@ func (p *shellReader) pop(kind string, t truth) {
 			p.confused = true // a block that is not closed
 			continue
 		}
-		p.op, p.status, p.negate = p.blocks[k].op, p.blocks[k].status, p.blocks[k].negate
+		p.op, p.status, p.negate, p.closed = p.blocks[k].op, p.blocks[k].status, p.blocks[k].negate, p.blocks[k].node
 		p.blocks = p.blocks[:k]
 		p.finish(t)
 		return
@@ -184,20 +266,23 @@ func (p *shellReader) keyword(w string) bool {
 	case "then":
 		if branch("if") {
 			top.base, top.rest = top.rest.when(p.status), top.rest.when(p.status.not())
+			p.part(w, nil)
 		}
 		p.op, p.status = "", holds
 	case "elif", "else":
 		if branch("if") {
 			top.base = top.rest
+			p.part(w, nil)
 		}
 		p.op, p.status = "", holds
 	case "fi":
 		p.pop("if", unsure)
 	case "while", "until":
-		p.push(shellBlock{kind: "loop"})
+		p.push(shellBlock{kind: "loop", subject: shellWord{raw: w}})
 	case "do":
 		if branch("loop") {
 			top.base = min(top.base, mayRun)
+			p.part(w, nil)
 		}
 		p.op, p.status = "", holds
 	case "done":
@@ -228,18 +313,28 @@ func (p *shellReader) arm(patterns []shellWord) {
 	}
 	top.base, top.rest = top.rest.when(match), top.rest.when(match.not())
 	top.patterns = false
+	p.part("", patterns)
 	p.op, p.status = "", holds
 }
 
 // line reads one logical line.
 func (p *shellReader) line(code string) {
 	var cmd shellCommand
-	flush := func() {
-		if len(cmd.words) > 0 {
+	flush := func() *shellNode {
+		n := &shellNode{cmd: cmd, src: p.src, op: p.op, negate: p.negate}
+		switch {
+		case len(cmd.words) > 0:
+			p.add(n)
 			p.run(cmd)
-			p.finish(conditionOf(cmd.words))
+			p.finish(conditionOf(cmd.words, nil))
+		case cmd.mayFail && p.closed != nil:
+			p.closed.cmd.mayFail, p.status = true, unsure
+		case cmd.mayFail:
+			p.add(n)
+			p.finish(unsure)
 		}
-		cmd = shellCommand{}
+		cmd, p.closed = shellCommand{}, nil
+		return n
 	}
 	after := func(k int) byte { // the next character that is not blank
 		for ; k < len(code); k++ {
@@ -264,7 +359,7 @@ func (p *shellReader) line(code string) {
 			case strings.IndexByte("(|\n;&<>", c) >= 0:
 				i++
 			default:
-				w, n := readShellWord(rest, false)
+				w, n := readShellWord(rest, commandStop)
 				i += n
 				if len(cmd.words) == 0 && w.raw == "esac" {
 					p.keyword("esac")
@@ -275,11 +370,16 @@ func (p *shellReader) line(code string) {
 		case len(cmd.words) > 0 && cmd.words[0].raw == "[[" && c == '\n':
 			i++
 		case len(cmd.words) > 0 && cmd.words[0].raw == "[[": // a condition has its own operators
-			w, n := readShellWord(rest, true)
+			w, n := readShellWord(rest, commandStop)
+			switch {
+			case cmd.words[len(cmd.words)-1].raw == "=~": // in a regular expression, parentheses are text
+				w, n = readShellWord(rest, "")
+			case strings.HasPrefix(rest, "&&") || strings.HasPrefix(rest, "||"):
+				w, n = shellWord{rest[:2], rest[:2], rest[:2]}, 2
+			}
 			i += n
-			cmd.words = append(cmd.words, w)
-			if w.raw == "]]" {
-				flush()
+			if cmd.words = append(cmd.words, w); w.raw == "]]" {
+				p.closed = flush()
 			}
 		case c == '\n':
 			i++
@@ -293,7 +393,10 @@ func (p *shellReader) line(code string) {
 			}
 			i += 2
 			if rest[1] == '&' || strings.HasPrefix(rest, ";;&") {
-				p.confused = true // goes on to the next branch
+				if len(top.node.parts) > 0 { // goes on to the next branch, or to the next pattern
+					top.node.parts[len(top.node.parts)-1].goesOn = true
+				}
+				top.rest = max(top.rest, min(top.base, mayRun))
 				i += strings.Count(rest[2:min(len(rest), 3)], "&")
 			}
 			p.op = ""
@@ -312,6 +415,9 @@ func (p *shellReader) line(code string) {
 			}
 		case c == ';' || c == '&':
 			flush()
+			if c == '&' {
+				p.background()
+			}
 			p.op = ""
 			i++
 		case c == '(':
@@ -346,15 +452,17 @@ func (p *shellReader) line(code string) {
 			for i < len(code) && (code[i] == ' ' || code[i] == '\t') {
 				i++
 			}
-			if i < len(code) && (strings.IndexByte("\n;&|()<>", code[i]) < 0 || strings.HasPrefix(code[i:], "<(") || strings.HasPrefix(code[i:], ">(")) {
-				w, n := readShellWord(code[i:], false)
+			if i < len(code) && !strings.HasSuffix(op, "&-") && (strings.IndexByte("\n;&|()<>", code[i]) < 0 || strings.HasPrefix(code[i:], "<(") || strings.HasPrefix(code[i:], ">(")) {
+				w, n := readShellWord(code[i:], commandStop)
 				i += n
 				if op == "<<<" {
 					cmd.here = append(cmd.here, w)
+				} else if op != "<<" && op != "<<-" && !fileDescriptorRe.MatchString(op+w.text) && w.text != "/dev/null" && !strings.HasPrefix(w.raw, "<(") && !strings.HasPrefix(w.raw, ">(") {
+					cmd.mayFail = true
 				}
 			}
 		default:
-			w, n := readShellWord(rest, false)
+			w, n := readShellWord(rest, commandStop)
 			i += n
 			if i < len(code) && (code[i] == '<' || code[i] == '>') && strings.Trim(w.raw, "0123456789") == "" {
 				continue // the file descriptor of a redirection
@@ -373,7 +481,7 @@ func (p *shellReader) line(code string) {
 				p.function(w.text)
 				p.header, cmd = w.text, shellCommand{}
 			case len(cmd.words) == 3 && cmd.words[0].raw == "case" && w.raw == "in":
-				p.push(shellBlock{kind: "case", patterns: true, flags: isShellFlags(cmd.words[1].text)})
+				p.push(shellBlock{kind: "case", patterns: true, flags: isShellFlags(cmd.words[1].text), subject: cmd.words[1]})
 				cmd = shellCommand{}
 			}
 		}
@@ -383,9 +491,14 @@ func (p *shellReader) line(code string) {
 	}
 }
 
-// readShellWord reads the word code starts with and returns how long it is
-// (at least 1). Inside [[ ]] only a blank ends a word.
-func readShellWord(code string, condition bool) (w shellWord, n int) {
+// commandStop is what ends a word besides a blank.
+const commandStop = ";&|()<>"
+
+// fileDescriptorRe is a redirection to another one, 2>&1.
+var fileDescriptorRe = regexp.MustCompile(`&[0-9]+-?$`)
+
+// readShellWord reads the word code starts with and returns how long it is (at least 1).
+func readShellWord(code, stop string) (w shellWord, n int) {
 	var text, own strings.Builder
 	both := func(s string) { text.WriteString(s); own.WriteString(s) }
 	i := 0
@@ -447,11 +560,10 @@ scan:
 			n := skipParens(rest)
 			both(rest[:n])
 			i += n
-		case !condition && strings.IndexByte(";&|()<>", c) >= 0:
-			break scan
-		case condition && c == ']' && i == 0 && strings.HasPrefix(rest, "]]"):
-			both("]]")
-			i = 2
+		case strings.IndexByte(stop, c) >= 0:
+			if i == 0 {
+				both(rest[:1])
+			}
 			break scan
 		default:
 			both(rest[:1])
@@ -459,7 +571,11 @@ scan:
 		}
 	}
 	i = min(max(i, 1), len(code))
-	return shellWord{raw: code[:i], text: text.String(), own: own.String()}, i
+	w = shellWord{raw: code[:i], text: text.String(), own: own.String()}
+	if w.own == w.text {
+		w.own = w.text // one copy is enough to keep
+	}
+	return w, i
 }
 
 // isSubstitution reports whether code starts with commands that run in a subshell (or with a process that does).
@@ -474,7 +590,7 @@ func skipExpansion(code string) int {
 	case strings.HasPrefix(code, "$("), strings.HasPrefix(code, "<("), strings.HasPrefix(code, ">("):
 		return min(1+skipParens(code[1:]), len(code))
 	case strings.HasPrefix(code, "${"):
-		return skipNested(code, 2, '{', '}')
+		return skipNested(code, 2, 0, '}') // a { of its own does not nest: ${x%%{*}
 	case strings.HasPrefix(code, "`"):
 		for i := 1; i < len(code); i++ {
 			switch code[i] {
@@ -493,7 +609,8 @@ func skipExpansion(code string) int {
 func skipParens(code string) int { return skipNested(code, 1, '(', ')') }
 
 // skipNested returns where the block that starts before i ends: just after its
-// closing character, or the length of code when there is none.
+// closing character, or the length of code when there is none. open is what
+// nests in it, 0 for nothing.
 func skipNested(code string, i int, open, shut byte) int {
 	for depth := 1; i < len(code); {
 		n := skipQuoted(code[i:])
@@ -561,8 +678,8 @@ func skipANSIQuote(code string) int {
 
 // shellText is what a line leaves for the next ones: where its comment starts
 // (its length when it has none), whether it is still inside a quote, a $( ), an
-// array or a [[ ]], and the terminators of its here-documents, in order, with
-// where the first one starts.
+// array or a [[ ]], and the terminators of its here-documents, in order (after
+// a tab when it may be indented with tabs), with where the first one starts.
 func shellText(code string) (comment int, open bool, heredocs []string, first int) {
 	var in []byte // what is open: a double quote, and the $( and =( with the parentheses in them
 	condition := false
@@ -586,7 +703,7 @@ func shellText(code string) (comment int, open bool, heredocs []string, first in
 		}
 		start := i == 0 || strings.IndexByte(" \t\n;&|(!", code[i-1]) >= 0 // a word starts here
 		switch {
-		case rest[0] == '#' && (i == 0 || strings.IndexByte(" \t\n", code[i-1]) >= 0):
+		case rest[0] == '#' && (i == 0 || strings.IndexByte(" \t\n", code[i-1]) >= 0 || !condition && strings.IndexByte(";&|()", code[i-1]) >= 0):
 			return i, len(in) > 0 || condition, heredocs, first
 		case strings.HasPrefix(rest, "$(("), strings.HasPrefix(rest, "((") && start && len(in) == 0 && !condition:
 			arithmetic := strings.TrimPrefix(rest, "$")
@@ -604,12 +721,17 @@ func shellText(code string) (comment int, open bool, heredocs []string, first in
 				first = i
 			}
 			i += 2
-			for i < len(code) && strings.IndexByte("- \t", code[i]) >= 0 {
+			tabs := ""
+			if i < len(code) && code[i] == '-' {
+				tabs = "\t"
+				i++
+			}
+			for i < len(code) && strings.IndexByte(" \t", code[i]) >= 0 {
 				i++
 			}
 			if i < len(code) {
-				w, n := readShellWord(code[i:], false)
-				heredocs = append(heredocs, w.text)
+				w, n := readShellWord(code[i:], commandStop)
+				heredocs = append(heredocs, tabs+w.text)
 				i += n
 			}
 		case strings.HasPrefix(rest, "$("), strings.HasPrefix(rest, "=("):
@@ -648,14 +770,17 @@ func matchesI(w shellWord) bool { return w.raw == "*i*" || w.raw == `*"i"*` || w
 func isShellFlags(text string) bool { return text == "$-" || text == "${-}" }
 
 // conditionOf is what a command returns in an interactive bash login shell on
-// a terminal, for the few that startup files use to tell one.
-func conditionOf(words []shellWord) truth {
+// a terminal, for the few that startup files use to tell one. scope holds what
+// is known of the variables, nil for nothing.
+func conditionOf(words []shellWord, scope *shellScope) truth {
 	name := words[0].text
 	switch {
+	case len(words) > maxTestWords: // evaluated in quadratic time
+		return unsure
 	case name == "[" && words[len(words)-1].text == "]" || name == "[[" && words[len(words)-1].text == "]]":
-		return evalTest(words[1:len(words)-1], name == "[[")
+		return evalTest(words[1:len(words)-1], name == "[[", scope)
 	case name == "test":
-		return evalTest(words[1:], false)
+		return evalTest(words[1:], false, scope)
 	case len(words) == 1 && (name == "true" || name == ":"):
 		return holds
 	case len(words) == 1 && name == "false":
@@ -663,32 +788,55 @@ func conditionOf(words []shellWord) truth {
 	case len(words) == 2 && name == "tty" && words[1].text == "-s":
 		return holds
 	case len(words) == 3 && name == "shopt" && words[1].text == "-q" && words[2].text == "login_shell":
-		return holds
+		return scope.login()
 	}
 	return unsure
 }
 
-// evalTest evaluates the expression of [ ], test or [[ ]].
-func evalTest(args []shellWord, double bool) truth {
-	for _, list := range []struct {
-		ops  []string
-		wins truth // the outcome one side decides
-	}{{[]string{"-o", "||"}, holds}, {[]string{"-a", "&&"}, fails}} {
-		k := slices.IndexFunc(args, func(w shellWord) bool { return slices.Contains(list.ops, w.raw) })
-		if k <= 0 {
-			continue
+// splitTest finds the -o or || an expression is made of, or else its -a or &&,
+// outside of parentheses, and the outcome that one side of it decides (0 when
+// it has none).
+func splitTest(args []shellWord) (k int, wins truth) {
+	or, and, depth := 0, 0, 0
+	for k, w := range args {
+		switch w.text {
+		case "(":
+			depth++
+		case ")":
+			depth--
+		case "-o", "||":
+			if depth == 0 && or == 0 {
+				or = k
+			}
+		case "-a", "&&":
+			if depth == 0 && and == 0 {
+				and = k
+			}
 		}
-		a, b := evalTest(args[:k], double), evalTest(args[k+1:], double)
+	}
+	if or > 0 {
+		return or, holds
+	}
+	return and, fails
+}
+
+// evalTest evaluates the expression of [ ], test or [[ ]].
+func evalTest(args []shellWord, double bool, scope *shellScope) truth {
+	if k, wins := splitTest(args); k > 0 {
+		a, b := evalTest(args[:k], double, scope), evalTest(args[k+1:], double, scope)
 		switch {
-		case a == list.wins || b == list.wins:
-			return list.wins
+		case a == wins || b == wins:
+			return wins
 		case a == unsure || b == unsure:
 			return unsure
 		}
-		return list.wins.not()
+		return wins.not()
 	}
 	if len(args) > 1 && args[0].raw == "!" {
-		return evalTest(args[1:], double).not()
+		return evalTest(args[1:], double, scope).not()
+	}
+	if n := len(args); n > 2 && args[0].text == "(" && args[n-1].text == ")" && !strings.Contains(args[1].text, "=") {
+		return evalTest(args[1:n-1], double, scope)
 	}
 	truthOf := func(b bool) truth {
 		if b {
@@ -698,7 +846,10 @@ func evalTest(args []shellWord, double bool) truth {
 	}
 	// Outside [[ ]] an expansion without quotes is split into words: an empty one is no word at all, and a prompt may be several.
 	variable := func(w shellWord) (set, known bool) {
-		set, known = shellVariableSet(w.text)
+		if set, known = shellVariableSet(w.text); !known {
+			t := scope.nonEmpty(w)
+			set, known = t == holds, t != unsure
+		}
 		if !double && !strings.Contains(w.raw, `"`) && (!set || strings.Contains(w.raw, "PS1")) {
 			return set, false
 		}
@@ -706,13 +857,20 @@ func evalTest(args []shellWord, double bool) truth {
 	}
 	switch len(args) {
 	case 1:
+		if args[0].text == args[0].raw && strings.Contains(args[0].raw, "!(") { // [[ !($X) ]]
+			return unsure
+		}
 		if set, known := variable(args[0]); known {
 			return truthOf(set)
 		}
+		return scope.nonEmpty(args[0])
 	case 2:
 		set, known := variable(args[1])
 		if args[0].text == "-z" { // no words, or several, are no more empty than one
-			set, known = shellVariableSet(args[1].text)
+			if set, known = shellVariableSet(args[1].text); !known {
+				t := scope.nonEmpty(args[1])
+				set, known = t == holds, t != unsure
+			}
 		}
 		switch op := args[0].text; {
 		case op == "-n" && known:
@@ -721,6 +879,10 @@ func evalTest(args []shellWord, double bool) truth {
 			return truthOf(!set)
 		case op == "-t" && slices.Contains([]string{"0", "1", "2"}, args[1].text):
 			return holds
+		case op == "-v":
+			return scope.set(args[1].text)
+		case fileTestRe.MatchString(op):
+			return scope.file(op, args[1], double)
 		}
 	case 3:
 		left, op, right := args[0].text, args[1].text, args[2].text
@@ -733,6 +895,8 @@ func evalTest(args []shellWord, double bool) truth {
 			equal = holds
 		case withoutIRe.MatchString(left) && isShellFlags(right) && (op == "=" || op == "==" || op == "!="):
 			equal = fails
+		default:
+			return scope.compare(args[0], op, args[2], double)
 		}
 		if op == "!=" {
 			return equal.not()
@@ -743,6 +907,7 @@ func evalTest(args []shellWord, double bool) truth {
 }
 
 var (
+	fileTestRe = regexp.MustCompile(`^-[edfrswxhL]$`)
 	// $- with its i cut out, which differs from $- in an interactive shell.
 	withoutIRe = regexp.MustCompile(`^\$\{-(?:##?\*i|%%?i\*|//?i/?)\}$`)
 	// A variable, with what the expansion gives when it is not set (-) or set (+).
@@ -784,10 +949,13 @@ func unreadNote(what string) string {
 	return ": vmsctl cannot tell what this does to " + what
 }
 
-// unread notes a change to TMOUT or the umask that is not read: what the lists
+// unread notes a change to TMOUT, the umask or PATH that is not read: what the lists
 // hold is not all there is.
 func (s *shellScanner) unread(what, src string) {
 	field := strings.ToLower(what)
+	if what == "PATH" {
+		field = "path_current_dir"
+	}
 	if !slices.Contains(s.partial, field) {
 		s.partial = append(s.partial, field)
 	}
@@ -810,6 +978,28 @@ var (
 	umaskEndRe      = regexp.MustCompile("[\\s;&|)\"']")
 )
 
+// split returns the assignments a command starts with and its other words,
+// without the "command" or "builtin" before a name (builtin is true then). It
+// returns no words for a "command -v", which only says what a name is.
+func (cmd shellCommand) split() (assigned, words []shellWord, builtin bool) {
+	words = cmd.words
+	for len(words) > 0 && shellAssignRe.MatchString(words[0].raw) {
+		words = words[1:]
+	}
+	assigned = cmd.words[:len(cmd.words)-len(words)]
+	for len(words) > 0 && (words[0].text == "command" || words[0].text == "builtin") {
+		builtin = true
+		words = words[1:]
+		for len(words) > 0 && strings.HasPrefix(words[0].text, "-") {
+			if strings.ContainsAny(words[0].text, "vV") {
+				return assigned, nil, true
+			}
+			words = words[1:]
+		}
+	}
+	return assigned, words, builtin
+}
+
 // command reads one command: what it does to TMOUT and the umask, and whether
 // the shell goes on to the next one.
 func (c *shellFile) command(cmd shellCommand) {
@@ -819,28 +1009,14 @@ func (c *shellFile) command(cmd shellCommand) {
 			s.unread("TMOUT", c.src)
 		}
 	}
-	words := cmd.words
-	for len(words) > 0 && shellAssignRe.MatchString(words[0].raw) {
-		words = words[1:]
-	}
-	assigned := cmd.words[:len(cmd.words)-len(words)]
+	assigned, words, _ := cmd.split()
 	if len(words) == 0 {
-		for _, w := range assigned {
-			c.assign(w, false)
+		if len(assigned) == len(cmd.words) {
+			for _, w := range assigned {
+				c.assign(w, false)
+			}
 		}
 		return
-	}
-	for words[0].text == "command" || words[0].text == "builtin" {
-		words = words[1:]
-		for len(words) > 0 && strings.HasPrefix(words[0].text, "-") {
-			if strings.ContainsAny(words[0].text, "vV") {
-				return // only says what the name is
-			}
-			words = words[1:]
-		}
-		if len(words) == 0 {
-			return
-		}
 	}
 	name, args := words[0].text, words[1:]
 	switch name {
