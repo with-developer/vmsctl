@@ -61,7 +61,7 @@ each (`.github/workflows/fuzz.yml`); CI's test job runs only their seed corpus.
 | `internal/rulesdoc/` | Renders the rule reference `docs/rules.md` and the fact reference `docs/facts.md` from the built-in rules, profiles and collectors |
 | `internal/output/` | Terminal, JSON, SARIF, JUnit and HTML output |
 | `rules/` | Built-in checks (YAML), embedded in the binary |
-| `profiles/` | Versioned control mappings per standard edition (e.g. `kisa-2026`; `stig-ubuntu2204` names its OS with `os:`), embedded |
+| `profiles/` | Versioned control mappings per standard edition (e.g. `kisa-2026`; `stig-ubuntu2204` and `stig-rhel9` name their OS with `os:`), embedded |
 | `schema/` | JSON Schema of the result document (ADR 0006), with a valid example |
 | `internal/collect/testdata/` | Files captured from real distributions, the fixtures of the collector tests (ADR 0006 §9) |
 | `e2e/` | Docker-based scans of every supported distribution (stock, hardened, and with its default sshd), image scans (Alpine too), and the golden results |
@@ -70,7 +70,7 @@ each (`.github/workflows/fuzz.yml`); CI's test job runs only their seed corpus.
 | `packaging/container/` | The Dockerfile of the release image on ghcr.io (`.github/workflows/container.yml`) |
 | `install.sh` | The installer: downloads a release, verifies it, installs the binary |
 | `scripts/` | Release checks, what the Action's steps print with and their test, the translation check, lint guards and the live demo build (`check-release.sh`, `action-log.sh`, `check-action.sh`, `check-translations.sh`, `lint-guards.sh`, `build-demo.sh`) |
-| `site/` | The project page for GitHub Pages (English, and `ko/`, with the generated pages `ko/kisa/` and `stig/ubuntu2204/`, both from `internal/rulesdoc/site.go` by `make docs`) and the live demo `demo/` (built, not committed); published by `.github/workflows/pages.yml` |
+| `site/` | The project page for GitHub Pages (English, and `ko/`, with the generated pages `ko/kisa/`, `stig/ubuntu2204/` and `stig/rhel9/`, all from `internal/rulesdoc/site.go` by `make docs`) and the live demo `demo/` (built, not committed); published by `.github/workflows/pages.yml` |
 | `.goreleaser.yaml` | Release build: archives, packages, SBOMs, checksums and signing (docs/RELEASING.md) |
 
 ## Security invariants — never violate

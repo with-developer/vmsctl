@@ -28,6 +28,7 @@ type memNode struct {
 	data     []byte
 	target   string // for symbolic links
 	err      error  // returned for any access through this path
+	acl      *ACL
 }
 
 // memModTime is the fixed modification time of every MemFS file.
@@ -69,6 +70,25 @@ func (m *MemFS) SetOwner(name string, uid, gid int64) *MemFS {
 	}
 	n.uid, n.gid = uid, gid
 	return m
+}
+
+// SetACL gives an existing path an access ACL (without following links).
+func (m *MemFS) SetACL(name string, acl ACL) *MemFS {
+	n, ok := m.nodes[m.key(name)]
+	if !ok {
+		panic(fmt.Sprintf("hostfs.MemFS: SetACL of missing path %q", name))
+	}
+	n.acl = &acl
+	return m
+}
+
+// readACL implements aclReader.
+func (m *MemFS) readACL(name string) (*ACL, error) {
+	_, n, err := m.resolve(name, true)
+	if err != nil {
+		return nil, &fs.PathError{Op: "getfacl", Path: name, Err: err}
+	}
+	return n.acl, nil
 }
 
 // AddSpecial adds a non-regular, non-directory file of the given type

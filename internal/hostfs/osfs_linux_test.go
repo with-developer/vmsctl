@@ -249,3 +249,27 @@ func TestOpen(t *testing.T) {
 		t.Error("Open(missing dir) succeeded")
 	}
 }
+
+// The ACL is read of the file that a link leads to, also of one that may not be read, and a file without one has none.
+func TestReadACL(t *testing.T) {
+	f := newOSFixture(t)
+	f.file("/home/a/.profile", "", 0o600)
+	f.file("/home/a/.bashrc", "", 0o000)
+	f.symlink("/home/link", "a")
+	data := aclBytes(aclTestEntry{1, 6, aclNoID}, aclTestEntry{aclUser, 6, 1001}, aclTestEntry{aclGroupObj, 4, aclNoID},
+		aclTestEntry{aclMask, 6, aclNoID}, aclTestEntry{0x20, 0, aclNoID})
+	if err := unix.Setxattr(f.p("/home/a/.bashrc"), "system.posix_acl_access", data, 0); err != nil {
+		t.Skipf("no ACLs here: %v", err)
+	}
+	o := f.fs()
+	acl, err := ReadACL(o, "/home/link/.bashrc")
+	if err != nil || acl == nil || !acl.Users[1001] || acl.OwningGroup {
+		t.Errorf("ACL = %+v, %v; want one that lets 1001 write", acl, err)
+	}
+	if acl, err := ReadACL(o, "/home/a/.profile"); err != nil || acl != nil {
+		t.Errorf("without an ACL: %+v, %v", acl, err)
+	}
+	if _, err := ReadACL(o, "/home/a/missing"); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("of a missing file: %v", err)
+	}
+}

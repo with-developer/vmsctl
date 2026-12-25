@@ -16,9 +16,9 @@ rationale_ko: >-
   서버에서 절대 실행되면 안 되는 유닛(키 입력으로 재부팅하는 것, 있을 곳이 없는 서비스)이 있습니다. 마스크해야 다른 유닛이나
   사람이 시작하는 것까지 막을 수 있습니다.
 remediation: >-
-  Mask the unit (`systemctl mask <unit>`).
+  Mask the unit (`systemctl mask <unit>`), also when it is not installed. When that says that the file exists already, run `systemctl disable <unit>` first.
 remediation_ko: >-
-  유닛을 마스크하세요(`systemctl mask 유닛`).
+  유닛을 마스크하세요(`systemctl mask 유닛`). 설치되어 있지 않은 유닛도 마스크할 수 있습니다. 파일이 이미 있다는 오류가 나오면 먼저 `systemctl disable 유닛`을 실행하세요.
 applies: >-
   params.unit != "" && services.systemd
 params:

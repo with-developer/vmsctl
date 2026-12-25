@@ -1,0 +1,356 @@
+package collect
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"io/fs"
+	"maps"
+	"math"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/with-developer/vmsctl/internal/hostfs"
+)
+
+// Writer is an account that a group or an ACL lets write a file.
+type Writer struct {
+	User string `json:"user"`
+	// UID is -1 when /etc/passwd does not have the user (a name that is only in /etc/gshadow is not told), and for the "others" that end a list cut short.
+	UID int64 `json:"uid"`
+}
+
+// maxWriters bounds the writers of one file. One that is not the owner is enough to decide.
+const maxWriters = 10
+
+// groupTable knows who can be in the groups of a host, from /etc/passwd, /etc/group and /etc/gshadow.
+type groupTable struct {
+	users    map[string]int64   // UID by name: the first line of a name counts
+	names    map[int64]string   // name by UID
+	primary  map[int64][]string // the accounts of a primary group
+	members  map[int64][]string // those that the lines of a group name, in /etc/gshadow too
+	private  map[int64]bool     // the primary group of an account that has its name (USERGROUPS_ENAB)
+	password map[int64]bool     // newgrp lets in whoever knows the password of the group
+	unread   string             // why the lines of these files are not known
+	other    string             // where groups come from besides the files, "" for nowhere
+	onlySSSD bool               // that is SSSD: it has no group with the GID 0, and no account in one
+	known    map[int64][]Writer // by group: what writers found
+}
+
+// idleAccounts are stock accounts of Red Hat and Alpine that nothing runs as, with the group (root, users) that they have been in for
+// decades.
+var idleAccounts = map[string]int64{"sync": 0, "shutdown": 0, "halt": 0, "operator": 0, "games": 100, "guest": 100}
+
+// unknownMember stands for a name of /etc/gshadow that is no account of /etc/passwd: what it says is not repeated.
+const unknownMember = "a name of /etc/gshadow that /etc/passwd does not have"
+
+func readGroupTable(fsys hostfs.FS) *groupTable {
+	t := &groupTable{
+		users: map[string]int64{}, names: map[int64]string{}, primary: map[int64][]string{}, members: map[int64][]string{},
+		private: map[int64]bool{}, password: map[int64]bool{}, known: map[int64][]Writer{},
+	}
+	gids := map[string]int64{}
+	logins := map[string]bool{}
+	member := func(name string, gid int64) {
+		if stock, ok := idleAccounts[name]; !ok || stock != gid || logins[name] {
+			t.members[gid] = append(t.members[gid], name)
+		}
+	}
+	nis := false // a "+" line, which can also have IDs
+	t.readLines(fsys, "/etc/passwd", func(f []string) bool {
+		switch {
+		case f[0] != "" && f[0][0] == '#':
+			return true
+		case f[0] != "" && (f[0][0] == '+' || f[0][0] == '-'):
+			nis = true
+			return true
+		}
+		uid, ok1 := idField(f[2])
+		gid, ok2 := idField(f[3])
+		if !ok1 || !ok2 {
+			return false
+		}
+		if _, ok := t.users[f[0]]; !ok {
+			t.users[f[0]], gids[f[0]], logins[f[0]] = uid, gid, !noLoginShells[f[6]]
+		}
+		if _, ok := t.names[uid]; !ok {
+			t.names[uid] = f[0]
+		}
+		if stock, ok := idleAccounts[f[0]]; !ok || stock != gid || logins[f[0]] {
+			t.primary[gid] = append(t.primary[gid], f[0])
+		}
+		return true
+	})
+	named := map[string][]int64{}
+	// The groups of a login come from every line with a GID, whatever its name is: initgroups of glibc also reads one behind a "#"
+	// and, without compat, one that is for NIS.
+	t.readLines(fsys, "/etc/group", func(f []string) bool {
+		special := f[0] != "" && strings.ContainsAny(f[0][:1], "#+-")
+		if special && f[0][0] != '#' {
+			nis = true
+			f[2] = cmp.Or(f[2], "0")
+		}
+		gid, ok := idField(f[2])
+		if !ok {
+			return special
+		}
+		for m := range strings.SplitSeq(f[3], ",") {
+			if m = strings.TrimSpace(m); m != "" {
+				member(m, gid)
+			}
+		}
+		if passwdField(f[1]) == "hash" && !strings.ContainsAny(f[1][:1], "!*") {
+			t.password[gid] = true
+		}
+		if primary, ok := gids[f[0]]; ok && primary == gid {
+			t.private[gid] = true
+		}
+		named[f[0]] = append(named[f[0]], gid)
+		return true
+	})
+	shadow, err := hostfs.ReadGroupShadow(fsys, func(name string) bool { return named[name] != nil }, func(name string) bool {
+		_, ok := t.users[name]
+		return ok
+	})
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		t.unread = cmp.Or(t.unread, err.Error())
+	}
+	for _, g := range shadow {
+		for _, gid := range named[g.Name] {
+			for _, name := range g.Accounts {
+				member(name, gid)
+			}
+			if g.Unnamed {
+				member(unknownMember, gid)
+			}
+			t.password[gid] = t.password[gid] || g.Password
+		}
+	}
+	t.other, t.onlySSSD = otherAccountSource(fsys, nis)
+	return t
+}
+
+// readLines calls fn for each line of /etc/passwd or /etc/group that has something, with its fields. When fn does not understand one,
+// who is in the groups is not known.
+func (t *groupTable) readLines(fsys hostfs.FS, file string, fn func(fields []string) bool) {
+	data, err := fsys.ReadFile(file)
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			t.unread = cmp.Or(t.unread, err.Error())
+		}
+		return
+	}
+	n := 0
+	for line := range strings.Lines(string(data)) {
+		n++
+		line, _, _ = strings.Cut(strings.TrimSuffix(line, "\n"), "\x00") // where the text ends for glibc
+		if line = strings.TrimLeft(line, asciiSpace); line == "" {
+			continue
+		}
+		f := strings.Split(line, ":")
+		for len(f) < 7 {
+			f = append(f, "")
+		}
+		if !fn(f) {
+			t.unread = cmp.Or(t.unread, fmt.Sprintf("%s:%d: malformed entry", file, n))
+		}
+	}
+}
+
+// idField reads a UID or GID as glibc does, with strtoul: after blanks, with a sign, and never above that of 32 bits.
+func idField(s string) (int64, bool) {
+	s = strings.TrimLeft(s, asciiSpace)
+	digits, negative := strings.CutPrefix(s, "-")
+	if !negative {
+		digits = strings.TrimPrefix(s, "+")
+	}
+	id, err := strconv.ParseUint(digits, 10, 64)
+	if err != nil && !errors.Is(err, strconv.ErrRange) {
+		return 0, false
+	}
+	if negative && err == nil {
+		id = -id
+	}
+	return int64(min(id, math.MaxUint32)), true
+}
+
+// writersOf lists who can write a file besides root and what the bits of its owner and of others allow: the accounts of the group
+// that can, and those that the ACL names. unsure says why there may be more, when that is not known.
+func (t *groupTable) writersOf(fi hostfs.FileInfo, acl *hostfs.ACL) (writers []Writer, unsure string) {
+	if acl == nil {
+		if fi.Perm()&0o020 == 0 {
+			return []Writer{}, ""
+		}
+		w, ok := t.known[fi.GID]
+		if !ok {
+			w = t.list([]int64{fi.GID}, nil)
+			t.known[fi.GID] = w
+		}
+		return w, t.unsure(fi.GID, w)
+	}
+	var gids []int64
+	if acl.OwningGroup {
+		gids = append(gids, fi.GID)
+	}
+	for _, gid := range slices.Sorted(maps.Keys(acl.Groups)) {
+		if acl.Groups[gid] {
+			gids = append(gids, gid)
+		}
+	}
+	writers = t.list(gids, acl.Users)
+	for _, gid := range gids {
+		unsure = cmp.Or(unsure, t.unsure(gid, writers))
+	}
+	return writers, unsure
+}
+
+// list has the users that can write and the accounts of the groups, once for each UID, without root and the users that an entry of
+// the ACL keeps from writing.
+func (t *groupTable) list(gids []int64, users map[int64]bool) []Writer {
+	out := []Writer{}
+	seen := map[Writer]bool{}
+	add := func(name string, uid int64) bool {
+		key := Writer{UID: uid}
+		if uid < 0 {
+			key.User = name
+		}
+		if uid == 0 || seen[key] {
+			return true
+		}
+		seen[key] = true
+		if len(out) == maxWriters {
+			out = append(out, Writer{User: "others", UID: -1})
+			return false
+		}
+		out = append(out, Writer{User: name, UID: uid})
+		return true
+	}
+	for _, uid := range slices.Sorted(maps.Keys(users)) {
+		if users[uid] && !add(cmp.Or(t.names[uid], fmt.Sprintf("uid %d", uid)), uid) {
+			return out
+		}
+	}
+	for _, gid := range gids {
+		for _, names := range [][]string{t.members[gid], t.primary[gid]} {
+			for _, name := range names {
+				uid, ok := t.users[name]
+				if !ok {
+					uid = -1
+				}
+				if write, named := users[uid]; named && !write {
+					continue
+				}
+				if !add(name, uid) {
+					return out
+				}
+			}
+		}
+	}
+	return out
+}
+
+// unsure says why a group may have others than those that were found: a file could not be read, the group has a password, or a
+// directory (SSSD, LDAP, NIS) can put accounts in it. That does not matter with two of them, as one is not the owner. A private group is taken for private,
+// as the rules say: otherwise every file made with the umask 0002 on a host with a directory would be in doubt.
+func (t *groupTable) unsure(gid int64, found []Writer) string {
+	switch {
+	case len(found) > 1:
+		return ""
+	case t.unread != "":
+		return t.unread
+	case t.password[gid]:
+		return fmt.Sprintf("who can enter the group with the GID %d is not known: it has a password (newgrp)", gid)
+	case t.private[gid] || t.other == "":
+		return ""
+	}
+	return fmt.Sprintf("who is in the group with the GID %d is not known: %s", gid, t.other)
+}
+
+// localSource reports whether a service of /etc/nsswitch.conf has no accounts besides those of /etc/passwd and /etc/group. Those that
+// systemd makes itself (DynamicUser) are in no group of others.
+func localSource(fsys hostfs.FS, service string) bool {
+	switch service {
+	case "files", "compat":
+		return true
+	case "sss":
+		return !sssdConfigured(fsys)
+	case "systemd":
+		return !userdbConfigured(fsys)
+	}
+	return false
+}
+
+// otherAccountSource names where /etc/nsswitch.conf has accounts or their groups from besides the files, "" for nowhere. nis is
+// whether they may have a "+" line, which compat reads as "and those of NIS". onlySSSD is true when SSSD is all there is.
+func otherAccountSource(fsys hostfs.FS, nis bool) (other string, onlySSSD bool) {
+	name := "/etc/nsswitch.conf"
+	data, err := fsys.ReadFile(name)
+	if hostfs.IsMissing(err) {
+		name = "/usr/etc/nsswitch.conf" // openSUSE
+		data, err = fsys.ReadFile(name)
+	}
+	switch {
+	case hostfs.IsMissing(err):
+		return "", false
+	case err != nil:
+		return err.Error(), false
+	}
+	for line := range strings.Lines(string(data)) {
+		line, _, _ = strings.Cut(line, "#")
+		database, services, _ := strings.Cut(line, ":")
+		switch trimASCII(database) {
+		case "passwd", "group", "initgroups":
+		default:
+			continue
+		}
+		services = strings.NewReplacer("[", " [", "]", "] ").Replace(services)
+		action := false // inside [NOTFOUND=return]
+		for _, s := range fieldsASCII(services) {
+			action = action || s[0] == '['
+			switch {
+			case action:
+				action = !strings.HasSuffix(s, "]")
+			case s == "compat" && nis:
+				return name + " names compat, which adds the accounts of NIS at a \"+\" line", false
+			case localSource(fsys, s):
+			default:
+				other = name + " names " + s + " for accounts too"
+				if s != "sss" {
+					return other, false
+				}
+			}
+		}
+	}
+	return other, other != ""
+}
+
+// sssdConfigured reports whether SSSD has a domain to ask. Red Hat has sss in the stock nsswitch.conf, also where it is not set up:
+// then it has the accounts of the files, or does not run.
+func sssdConfigured(fsys hostfs.FS) bool {
+	if _, err := fsys.Lstat("/etc/sssd/sssd.conf"); !hostfs.IsMissing(err) {
+		return true
+	}
+	return hasFiles(fsys, "/etc/sssd/conf.d", ".conf")
+}
+
+// userdbConfigured reports whether systemd has accounts or memberships of its own (userdbd, homed).
+func userdbConfigured(fsys hostfs.FS) bool {
+	for _, dir := range []string{"/etc/userdb", "/run/userdb", "/run/host/userdb", "/usr/lib/userdb"} {
+		if hasFiles(fsys, dir, ".user", ".group", ".membership") {
+			return true
+		}
+	}
+	return hasFiles(fsys, "/var/lib/systemd/home", ".identity")
+}
+
+// hasFiles reports whether a directory has files with one of the endings, or cannot be read.
+func hasFiles(fsys hostfs.FS, dir string, endings ...string) bool {
+	entries, truncated, err := hostfs.ReadDirN(fsys, dir, 1000)
+	if err != nil {
+		return !hostfs.IsMissing(err)
+	}
+	return truncated || slices.ContainsFunc(entries, func(e hostfs.FileInfo) bool {
+		return slices.ContainsFunc(endings, func(ending string) bool { return strings.HasSuffix(e.Name(), ending) })
+	})
+}

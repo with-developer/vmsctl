@@ -1,4 +1,4 @@
-<!-- translated from README.md @ c2efd3c -->
+<!-- translated from README.md @ 673206f -->
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-dark.svg">
@@ -24,7 +24,7 @@
 </p>
 
 vmsctl은 리눅스 서버의 보안 설정을 읽어서 점검 기준의 항목마다 결과를 냅니다. 기준은 **주요정보통신기반시설 기술적 취약점 분석·평가
-가이드**(KISA, Unix 편), 미국 **DISA STIG**(Ubuntu 22.04), 대부분의 가이드가 공통으로 요구하는 **essentials**, 그리고 직접 만든 정책입니다.
+가이드**(KISA, Unix 편), 미국 **DISA STIG**(Ubuntu 22.04, RHEL 9), 대부분의 가이드가 공통으로 요구하는 **essentials**, 그리고 직접 만든 정책입니다.
 바이너리 하나로 읽기만 하고, 판단하지 못한 것을 PASS로 추측하지 않습니다. 여러 서버의 결과는 중앙 서버가 모아 대시보드로 보여 줍니다.
 
 ![vmsctl 대시보드 둘러보기: 먼저 고칠 것이 나오는 개요, 조치 순서에서 고른 점검 항목과 실패한 호스트, 그 호스트의 점검 항목별 근거와 지난 스캔 이후 바뀐 것, 매트릭스, 예외, 한국어 개요](docs/demo/dashboard-tour.gif)
@@ -97,6 +97,7 @@ vmsctl server demo               # 가상의 서버들로 대시보드 띄우기
 |---|---|---|
 | [주요정보통신기반시설 기술적 취약점 분석·평가 가이드](docs/kisa.ko.md) 2026년판(Unix) | 67개(U-01~U-67) | 39개는 완전히, 17개는 일부, 11개는 사람이 판단할 항목으로 검토할 사실을 보여 줌 |
 | [DISA STIG Ubuntu 22.04](docs/stig.ko.md)(V2R8) | 188개 중 76개 | 점검으로 판정할 수 있는 항목. 나머지는 사람이나 다른 도구의 몫 |
+| [DISA STIG RHEL 9](docs/stig.ko.md#rhel-9)(V2R10), Rocky Linux 9와 AlmaLinux 9 포함 | 445개 중 164개 | 지금까지 vmsctl이 판정할 수 있는 항목. 나머지는 아직 점검하지 않음 |
 | `essentials`: 대부분의 보안 가이드가 공통으로 요구하는 것 | 32개(ES-01~ES-32) | 대부분 완전히. 몇 개는 사람이 검토할 것(관리자 그룹, set-ID 프로그램, 방화벽 규칙)도 함께 보여 줌 |
 | 직접 만든 정책: [정책 팩](docs/packs.ko.md) | 직접 정함 | 같은 YAML 점검, `vmsctl pack test`로 시험 |
 

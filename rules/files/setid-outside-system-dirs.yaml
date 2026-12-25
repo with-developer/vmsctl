@@ -1,15 +1,18 @@
 id: files.setid-outside-system-dirs
-version: 2
+version: 3
 title: No set-ID programs outside the system program directories
 title_ko: 시스템 디렉터리 밖의 SUID·SGID 파일 없음
 severity: high
 description: >-
   Lists files with the set-user-ID or set-group-ID bit outside /usr/bin, /usr/sbin, /usr/lib,
   /usr/lib64, /usr/libexec, /bin, /sbin, /lib and /lib64, such as in home directories, /tmp,
-  /var, /opt or /srv.
+  /var, /opt or /srv. The storage of container engines is not walked where only root can enter it. In that of a user
+  (rootless Podman or Docker), the user's own files are left out where no one else can reach them.
 description_ko: >-
   시스템 디렉터리(/usr/bin, /usr/sbin, /usr/lib, /usr/lib64, /usr/libexec, /bin, /sbin, /lib, /lib64) 밖에
   있는 set-user-ID, set-group-ID 파일을 나열합니다. 홈 디렉터리, /tmp, /var, /opt, /srv 등이 해당합니다.
+  컨테이너 엔진의 저장소는 root만 들어갈 수 있으면 확인하지 않습니다. 사용자의 저장소(rootless Podman, Docker)에서는 다른 사용자가 접근할 수 없는 그
+  사용자의 파일을 제외합니다.
 rationale: >-
   Distributions install their set-ID programs in the system directories; one anywhere else is
   usually a leftover or a backdoor that grants its owner's rights to whoever runs it.

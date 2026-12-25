@@ -45,6 +45,13 @@ type SSHD struct {
 	// Match lists the Match blocks, whose settings override the global ones,
 	// and the options of the command line, for matching connections.
 	Match []SSHDMatch `json:"match"`
+	// AlgorithmChanges are the algorithm lists that add to the defaults of the
+	// installed version (+), put names before them (^) or take names from
+	// them (-), as set ("+aes128-cbc"), keyed by lowercase keyword, when these
+	// defaults are not known. Such a keyword is not in config: what the
+	// server offers is not known. The lists of several servers have a blank
+	// between them.
+	AlgorithmChanges map[string]facts.Setting `json:"algorithm_changes"`
 }
 
 // SSHDMatch is one Match block.
@@ -66,15 +73,22 @@ var sshdCumulative = map[string]bool{
 	"subsystem": true,
 }
 
+// sshdLists are the keywords with a list of algorithms that can change the
+// defaults instead of replacing them.
+var sshdLists = []string{
+	"casignaturealgorithms", "ciphers", "hostbasedacceptedalgorithms", "hostkeyalgorithms", "kexalgorithms", "macs",
+	"pubkeyacceptedalgorithms",
+}
+
 type sshdCollector struct{}
 
 func (sshdCollector) Name() string          { return "sshd" }
-func (sshdCollector) Version() int          { return 2 }
+func (sshdCollector) Version() int          { return 3 }
 func (sshdCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (sshdCollector) Type() reflect.Type    { return reflect.TypeFor[SSHD]() }
 
 func (sshdCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, error) {
-	s := &SSHD{Config: map[string]facts.Setting{}, Match: []SSHDMatch{}}
+	s := &SSHD{Config: map[string]facts.Setting{}, Match: []SSHDMatch{}, AlgorithmChanges: map[string]facts.Setting{}}
 	servers, found, problems := sshdServers(ctx, h)
 	s.Present = found
 	for _, p := range append([]string{sshdConfig}, sshdPrograms...) {
@@ -112,7 +126,7 @@ func (sshdCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts,
 	}
 	if len(configs) == 0 && found {
 		// The usual file may not be the one that the server reads.
-		return engine.Facts{Value: s, Skipped: append(r.skipped, problems...), Unknown: []string{"config", "match"}}, nil
+		return engine.Facts{Value: s, Skipped: append(r.skipped, problems...), Unknown: []string{"config", "match", "algorithm_changes"}}, nil
 	}
 	if len(configs) == 0 {
 		// Nothing starts a server: the files say how it would be configured.
@@ -128,13 +142,32 @@ func (sshdCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts,
 	if s.Config, reason, f.Unknown = mergeSSHDConfigs(configs, r.absent); reason != "" {
 		f.Skipped = append(f.Skipped, reason)
 	}
+	for _, c := range configs {
+		for _, key := range sshdLists {
+			set, ok := c.changes[key]
+			if !ok {
+				continue
+			}
+			prev, ok := s.AlgorithmChanges[key]
+			switch {
+			case !ok:
+				f.Unknown = append(f.Unknown, "config."+key)
+			case slices.Contains(strings.Fields(prev.Value), set.Value):
+				continue
+			default:
+				set.Value, set.Source = prev.Value+" "+set.Value, prev.Source+" and "+set.Source
+			}
+			s.AlgorithmChanges[key] = set
+			f.Skipped = append(f.Skipped, c.changes[key].Source+" only changes the default of "+key+", which is not known")
+		}
+	}
 	for _, file := range r.order {
 		s.Match = append(s.Match, r.files[file].matches...)
 	}
 	if len(problems) > 0 {
 		// Another server, or other options, can hide: what is known can fail
 		// a check but not make one pass.
-		f.Partial, f.Skipped = []string{"config", "match"}, append(f.Skipped, problems...)
+		f.Partial, f.Skipped = []string{"config", "match", "algorithm_changes"}, append(f.Skipped, problems...)
 	}
 	return f, nil
 }
@@ -143,7 +176,8 @@ func (sshdCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts,
 type sshdServerConfig struct {
 	name    string
 	config  map[string]facts.Setting
-	unknown map[string]string // see sshdOptions
+	unknown map[string]string        // see sshdOptions
+	changes map[string]facts.Setting // see SSHD.AlgorithmChanges
 }
 
 // sshdReader reads the configuration of the servers.
@@ -234,6 +268,7 @@ func (r *sshdReader) config(server sshdServer) (c sshdServerConfig, problem stri
 	o := server.options
 	separate = separate && (name != sshdConfig || o.kbd != nil || o.challenge != nil)
 	c = sshdServerConfig{name: server.name, config: o.withOptions(config, p, separate), unknown: maps.Clone(o.unknown)}
+	c.changes = r.changeLists(c.config, tested)
 	if _, set := c.config[sshdPAMService]; !set && c.unknown[sshdPAMService] == "" {
 		_, has := r.effective[sshdPAMService]
 		if service, err := server.pamService(r.h.FS, r.effective != nil && tested && !has); err == nil {
@@ -246,6 +281,58 @@ func (r *sshdReader) config(server sshdServer) (c sshdServerConfig, problem stri
 		}
 	}
 	return c, ""
+}
+
+// changeLists replaces each list of a server's configuration that changes the
+// defaults with the one that comes out of it. When the defaults are not known,
+// it takes the list out, and returns it by its keyword.
+func (r *sshdReader) changeLists(config map[string]facts.Setting, tested bool) map[string]facts.Setting {
+	changes := map[string]facts.Setting{}
+	for _, key := range sshdLists {
+		set, ok := config[key]
+		if !ok || !strings.ContainsAny(set.Value[:min(1, len(set.Value))], "+-^") {
+			continue
+		}
+		if tested && r.effective != nil {
+			// sshd -T prints the default of what its file does not set.
+			if read, err := r.testedFile(); err == nil && len(read.skipped) == 0 && !read.global[key].Explicit {
+				if value, ok := changeSSHDList(r.effective[key], set.Value); ok {
+					set.Value = value
+					config[key] = set
+					continue
+				}
+			}
+		}
+		delete(config, key)
+		changes[key] = set
+	}
+	return changes
+}
+
+// changeSSHDList changes a list of algorithms as sshd does. ok is false when
+// the list is not known, or a name is a pattern, which can stand for any
+// algorithm of the installed version (or, to take away, be written in a way
+// that is not followed here).
+func changeSSHDList(list, change string) (changed string, ok bool) {
+	if list == "" || strings.ContainsAny(change, "*?!") {
+		return "", false
+	}
+	names, given := strings.Split(list, ","), strings.Split(change[1:], ",")
+	switch change[0] {
+	case '+':
+		names = append(names, given...)
+	case '^':
+		names = append(given, names...)
+	case '-':
+		names = slices.DeleteFunc(names, func(n string) bool { return slices.Contains(given, n) })
+	}
+	var out []string
+	for _, n := range names {
+		if !slices.Contains(out, n) {
+			out = append(out, n)
+		}
+	}
+	return strings.Join(out, ","), true
 }
 
 // testedFile parses the file that sshd -T reads, for a server with another

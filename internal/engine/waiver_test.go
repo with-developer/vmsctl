@@ -199,6 +199,24 @@ func TestProfileOS(t *testing.T) {
 			t.Errorf("%s: the reason does not say which systems: %q", tc.name, got.Reason)
 		}
 	}
+	// The version of a name covers the releases below it (Enterprise Linux has the minor release in VERSION_ID), and no other.
+	for _, tc := range []struct {
+		name, id, version string
+		want              bool
+	}{
+		{"rhel-9", "rhel", "9.6", true},
+		{"rhel-9", "rhel", "9", true},
+		{"rhel-9", "rhel", "90.1", false},
+		{"rhel-9", "rhel", "8.9", false},
+		{"rhel-9", "rocky", "9.6", false},
+		{"rhel-9.6", "rhel", "9", false},
+		{"rhel-9", "rhel", "", false},
+		{"ubuntu-22.04", "ubuntu", "22.10", false},
+	} {
+		if got := profileFitsOS(&Profile{OS: []string{tc.name}}, OSInfo{ID: tc.id, VersionID: tc.version}); got != tc.want {
+			t.Errorf("a profile for %s on %s-%s: %v, want %v", tc.name, tc.id, tc.version, got, tc.want)
+		}
+	}
 	// A profile without an OS has the digest it had before the field existed; one with an OS has another.
 	c := &Content{Checks: map[string]*Check{}}
 	plain := &Profile{ID: "p", Revision: 1, Controls: nil}

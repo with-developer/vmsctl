@@ -1,0 +1,65 @@
+id: ssh.match-setting
+version: 1
+title: No SSH Match block changes the setting that the control names
+title_ko: 점검 항목이 정한 sshd 설정을 바꾸는 Match 블록이 없음
+severity: medium
+description: >-
+  Lists the `Match` blocks of the OpenSSH server configuration that set the keyword named by the parameter `setting` to a value that the regular
+  expression `pattern` does not match as a whole. The profile that uses this check says which setting and value. Only a profile sets the parameters.
+description_ko: >-
+  OpenSSH 서버 설정의 `Match` 블록 중에서 매개변수 `setting`이 가리키는 키워드를 정규 표현식 `pattern`과 일치하지 않는 값으로 정하는 것을
+  나열합니다. 어느 설정을 어떤 값으로 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+rationale: >-
+  A Match block overrides the global setting for the connections it matches, so a good global value can be undone for a whole network or user group.
+rationale_ko: >-
+  Match 블록은 조건에 맞는 연결에 대해 전역 설정을 덮어쓰므로, 전역 값이 맞아도 특정 네트워크나 사용자 그룹에 대해서는 되돌려질 수 있습니다.
+remediation: >-
+  Remove the keyword from the Match block, or set it to the required value there as well.
+remediation_ko: >-
+  Match 블록에서 그 키워드를 지우거나, 그 블록에서도 요구하는 값으로 정하세요.
+applies: >-
+  params.setting != "" && params.pattern != "" && sshd.present
+params:
+  setting: {type: string, default: "", description: "The sshd_config keyword in lower case, for example permitemptypasswords"}
+  pattern: {type: string, default: "", description: "A regular expression the whole value must match, for example no"}
+violations:
+  over: sshd.match
+  as: m
+  where: >-
+    params.setting in m.settings && !m.settings[params.setting].value.matches("^(?i:" + params.pattern + ")$")
+  key: m.source
+  text: >-
+    "Match " + m.criteria + " sets " + params.setting + " to another value"
+  allow_empty: true
+tests:
+  - name: no Match blocks
+    params: {setting: permitemptypasswords, pattern: "no"}
+    facts:
+      sshd: {present: true, match: []}
+    want: PASS
+  - name: blocks that leave it, or set it as required
+    params: {setting: permitemptypasswords, pattern: "no"}
+    facts:
+      sshd:
+        present: true
+        match:
+          - {criteria: "User backup", settings: {x11forwarding: {value: "yes", explicit: true}}, source: "/etc/ssh/sshd_config:40"}
+          - {criteria: "User alice", settings: {permitemptypasswords: {value: "No", explicit: true}}, source: "/etc/ssh/sshd_config:44"}
+    want: PASS
+  - name: a block that changes it
+    params: {setting: permitemptypasswords, pattern: "no"}
+    facts:
+      sshd: {present: true, match: [{criteria: "Address 10.0.0.0/8", settings: {permitemptypasswords: {value: "yes", explicit: true}}, source: "/etc/ssh/sshd_config:40"}]}
+    want: FAIL
+  - name: no OpenSSH server
+    params: {setting: permitemptypasswords, pattern: "no"}
+    facts:
+      sshd: {present: false, match: []}
+    want: NOT_APPLICABLE
+  - name: an unreadable include could hold a Match block
+    params: {setting: permitemptypasswords, pattern: "no"}
+    input: incomplete
+    incomplete: [sshd]
+    facts:
+      sshd: {present: true, match: []}
+    want: ERROR

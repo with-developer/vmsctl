@@ -1,15 +1,19 @@
 id: files.unowned
-version: 1
+version: 2
 title: No files without an owner
 title_ko: 소유자·그룹이 없는 파일 없음
 severity: high
 description: >-
   Lists files and directories on local filesystems whose owner or group has no account in
   /etc/passwd or /etc/group. Accounts that only a directory service (LDAP, SSSD, NIS) provides
-  are not looked up, so files they own are listed too.
+  are not looked up, so files they own are listed too. Not listed are files whose IDs /etc/subuid and /etc/subgid
+  give to an account (rootless containers), what units with DynamicUser=yes have in directories that
+  only root can enter, or in /run while they run, and the storage of container engines.
 description_ko: >-
   소유자나 그룹이 /etc/passwd나 /etc/group에 계정으로 없는 파일과 디렉터리를 로컬 파일 시스템에서 나열합니다. 디렉터리 서비스(LDAP, SSSD,
   NIS)만 제공하는 계정은 조회하지 않으므로, 그 계정이 소유한 파일도 여기에 나열됩니다.
+  /etc/subuid와 /etc/subgid에서 계정에 할당된 ID의 파일(rootless 컨테이너), DynamicUser=yes 유닛이 root만 들어갈 수 있는 디렉터리나 실행 중에
+  /run에 두는 파일, 컨테이너 엔진의 저장소는 나열하지 않습니다.
 rationale: >-
   A file left behind by a deleted account belongs to whoever is next given its UID or GID.
 rationale_ko: >-

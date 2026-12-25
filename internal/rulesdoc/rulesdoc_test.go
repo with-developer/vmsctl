@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -102,46 +103,57 @@ func TestKISASiteKoIsUpToDate(t *testing.T) {
 	}
 }
 
-// site/stig/ubuntu2204/index.html is what RenderStigSiteEn makes of the STIG profile.
+// site/stig/<dir>/index.html is what renderStigSiteEn makes of each STIG profile.
 func TestStigSiteIsUpToDate(t *testing.T) {
 	content, err := engine.Load(rules.FS, profiles.FS)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := RenderStigSiteEn(content, "stig-ubuntu2204")
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join("..", "..", "site", "stig", "ubuntu2204", "index.html")
-	if *update {
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(got), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		return
-	}
-	want, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("%v; run `make docs`", err)
-	}
-	if string(want) != got {
-		t.Error("site/stig/ubuntu2204/index.html is out of date; run `make docs`")
-	}
-	for _, c := range content.Profiles["stig-ubuntu2204"].Controls {
-		if !strings.Contains(got, `id="`+anchorID(c.ID)+`"`) {
-			t.Errorf("no section for %s", c.ID)
+	for id := range content.Profiles {
+		if strings.HasPrefix(id, "stig-") && !slices.ContainsFunc(stigSites, func(s stigSite) bool { return s.profile == id }) {
+			t.Errorf("%s has no page", id)
 		}
 	}
-	// The numbers of the page are those of the profile and of the guide (docs/stig.md says them too).
-	prof := content.Profiles["stig-ubuntu2204"]
-	if !strings.Contains(prof.Title, stigVersion) || !strings.Contains(string(mustRead(t, filepath.Join("..", "..", "docs", "stig.md"))), fmt.Sprintf("the %d controls (of the %d of %s)", len(prof.Controls), stigControls, stigVersion)) {
-		t.Errorf("the profile title, docs/stig.md and the page disagree about %s, %d and %d", stigVersion, stigControls, len(prof.Controls))
-	}
-	// The page names what it does not cover, and the numbers it states are the profile's.
-	if !strings.Contains(got, "not a complete STIG assessment") || !strings.Contains(got, "<code>package</code> = <code>chrony</code>") || strings.Contains(got, "<script") {
-		t.Error("the page lacks its disclaimer or the parameters of the generic checks")
+	guide := string(mustRead(t, filepath.Join("..", "..", "docs", "stig.md")))
+	for _, site := range stigSites {
+		t.Run(site.profile, func(t *testing.T) {
+			got, err := renderStigSiteEn(content, site)
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join("..", "..", "site", "stig", site.dir, "index.html")
+			if *update {
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(got), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			want, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("%v; run `make docs`", err)
+			}
+			if string(want) != got {
+				t.Errorf("%s is out of date; run `make docs`", path)
+			}
+			prof := content.Profiles[site.profile]
+			for _, c := range prof.Controls {
+				if !strings.Contains(got, `id="`+anchorID(c.ID)+`"`) {
+					t.Errorf("no section for %s", c.ID)
+				}
+			}
+			// The numbers of the page are those of the profile and of the guide (docs/stig.md says them too).
+			if !strings.Contains(prof.Title, site.version) || prof.StandardControls != site.controls ||
+				!strings.Contains(guide, fmt.Sprintf("the %d controls (of the %d of %s)", len(prof.Controls), site.controls, site.version)) {
+				t.Errorf("the profile, docs/stig.md and the page disagree about %s, %d and %d", site.version, site.controls, len(prof.Controls))
+			}
+			// The page names what it does not cover, and the numbers it states are the profile's.
+			if !strings.Contains(got, "not a complete STIG assessment") || !strings.Contains(got, "<code>package</code> = <code>chrony</code>") || strings.Contains(got, "<script") {
+				t.Error("the page lacks its disclaimer or the parameters of the generic checks")
+			}
+		})
 	}
 }
 

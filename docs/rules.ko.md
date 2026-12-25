@@ -348,7 +348,7 @@ hosts.equiv와 root의 .rhosts는 비공개, 모두를 신뢰하지 않음 — �
 
 시스템 디렉터리 밖의 SUID·SGID 파일 없음 — 심각도 높음, 위반하는 것을 나열합니다.
 
-시스템 디렉터리(/usr/bin, /usr/sbin, /usr/lib, /usr/lib64, /usr/libexec, /bin, /sbin, /lib, /lib64) 밖에 있는 set-user-ID, set-group-ID 파일을 나열합니다. 홈 디렉터리, /tmp, /var, /opt, /srv 등이 해당합니다.
+시스템 디렉터리(/usr/bin, /usr/sbin, /usr/lib, /usr/lib64, /usr/libexec, /bin, /sbin, /lib, /lib64) 밖에 있는 set-user-ID, set-group-ID 파일을 나열합니다. 홈 디렉터리, /tmp, /var, /opt, /srv 등이 해당합니다. 컨테이너 엔진의 저장소는 root만 들어갈 수 있으면 확인하지 않습니다. 사용자의 저장소(rootless Podman, Docker)에서는 다른 사용자가 접근할 수 없는 그 사용자의 파일을 제외합니다.
 
 **이유.** 배포판은 set-ID 프로그램을 시스템 디렉터리에 설치하므로, 다른 곳에 있는 것은 대개 남겨진 파일이거나 실행하는 사람에게 소유자의 권한을 주는 백도어입니다.
 
@@ -398,7 +398,7 @@ sudoers 파일은 root 소유, 다른 사용자 쓰기 금지 — 심각도 중�
 
 소유자·그룹이 없는 파일 없음 — 심각도 높음, 위반하는 것을 나열합니다.
 
-소유자나 그룹이 /etc/passwd나 /etc/group에 계정으로 없는 파일과 디렉터리를 로컬 파일 시스템에서 나열합니다. 디렉터리 서비스(LDAP, SSSD, NIS)만 제공하는 계정은 조회하지 않으므로, 그 계정이 소유한 파일도 여기에 나열됩니다.
+소유자나 그룹이 /etc/passwd나 /etc/group에 계정으로 없는 파일과 디렉터리를 로컬 파일 시스템에서 나열합니다. 디렉터리 서비스(LDAP, SSSD, NIS)만 제공하는 계정은 조회하지 않으므로, 그 계정이 소유한 파일도 여기에 나열됩니다. /etc/subuid와 /etc/subgid에서 계정에 할당된 ID의 파일(rootless 컨테이너), DynamicUser=yes 유닛이 root만 들어갈 수 있는 디렉터리나 실행 중에 /run에 두는 파일, 컨테이너 엔진의 저장소는 나열하지 않습니다.
 
 **이유.** 지워진 계정이 남긴 파일은 그 UID나 GID를 다음에 받는 사람의 것이 됩니다.
 
@@ -408,7 +408,7 @@ sudoers 파일은 root 소유, 다른 사용자 쓰기 금지 — 심각도 중�
 
 모든 사용자가 쓸 수 있는 파일과 스티키 비트 없는 디렉터리가 없음 — 심각도 높음, 위반하는 것을 나열합니다.
 
-로컬 파일 시스템에서 모든 사용자가 쓸 수 있는 일반 파일과, 스티키 비트가 없는 쓰기 가능 디렉터리(누구나 다른 사람의 파일을 지우거나 바꿀 수 있습니다)를 나열합니다.
+로컬 파일 시스템에서 모든 사용자가 쓸 수 있는 일반 파일과, 스티키 비트가 없는 쓰기 가능 디렉터리(누구나 다른 사람의 파일을 지우거나 바꿀 수 있습니다)를 나열합니다. 컨테이너 엔진의 저장소는 root만 들어갈 수 있으면 확인하지 않습니다. 사용자의 저장소(rootless Podman, Docker)에서는 다른 사용자가 접근할 수 없는 그 사용자의 파일을 제외합니다.
 
 **이유.** 모든 사용자가 쓸 수 있는 파일은 누구나 바꿀 수 있어서, 권한 있는 프로그램이나 사용자가 그것을 읽거나 실행하면 그 권한을 얻는 통로가 됩니다.
 
@@ -438,21 +438,21 @@ sudoers 파일은 root 소유, 다른 사용자 쓰기 금지 — 심각도 중�
 
 홈 디렉터리는 계정 본인 소유, 다른 사용자 쓰기 금지 — 심각도 중간, 위반하는 것을 나열합니다.
 
-로그인 셸이 있는 계정 중에서 홈 디렉터리를 다른 계정이 소유하고 있거나 다른 사용자가 쓸 수 있는 것을 나열합니다.
+로그인 셸이 있는 계정 중에서 홈 디렉터리를 다른 계정이 소유하고 있거나 다른 사용자가 쓸 수 있는 것을 나열합니다. 기타 사용자 권한뿐 아니라 다른 계정이 들어 있는 그룹의 쓰기 권한과 접근 ACL도 확인하며, 본인만 있는 그룹은 문제로 보지 않습니다. 그룹 구성원은 /etc/passwd, /etc/group, /etc/gshadow(구성원과 관리자)에서 확인하고, 그룹에 비밀번호가 있거나 디렉터리 서비스(SSSD, LDAP, NIS)가 공용 그룹에 계정을 추가했을 수 있으면 ERROR입니다. 계정과 이름이 같은 개인 그룹에는 그런 구성원이 없는 것으로 봅니다. NFSv4 ACL(NFS, ZFS)은 확인하지 않습니다.
 
 **이유.** 홈 디렉터리에 쓸 수 있는 사람은 그 안의 시작 파일과 키를 바꿔치기할 수 있습니다.
 
-**조치 방법.** 나열된 계정마다 `chown 사용자 홈`과 `chmod o-w 홈`을 실행하세요.
+**조치 방법.** 나열된 계정마다 `chown 사용자 홈`과 `chmod go-w 홈`을 실행하세요. ACL이 있으면(`getfacl 홈`) 쓸 수 있는 다른 사용자와 그룹의 항목을 지우세요(`setfacl -x u:다른사용자 홈`).
 
 #### `homes.startup-files`
 
 사용자 시작 파일은 본인·root 소유, 다른 사용자 쓰기 금지 — 심각도 높음, 위반하는 것을 나열합니다.
 
-셸 시작 파일(.profile, .bashrc, .bash_profile 등)을 그 계정이나 root가 아닌 다른 사람이 소유하고 있거나, 그룹이나 다른 사용자가 쓸 수 있거나, 없는 파일을 가리키는 심볼릭 링크인 계정을 나열합니다. 배포판의 기본 .bashrc가 읽는 .bash_aliases(Debian, Ubuntu)와 .bashrc.d 디렉터리와 그 안의 파일(RHEL 9 이후)도 함께 확인합니다.
+셸 시작 파일(.profile, .bashrc, .bash_profile 등)을 그 계정이나 root가 아닌 다른 사람이 소유하고 있거나, 다른 사용자가 쓸 수 있거나, 없는 파일을 가리키는 심볼릭 링크인 계정을 나열합니다. 기타 사용자 권한뿐 아니라 다른 계정이 들어 있는 그룹의 쓰기 권한과 접근 ACL도 확인합니다. 본인만 있는 그룹은 문제로 보지 않습니다. 여러 배포판의 기본 umask인 0002에서는 사용자가 만든 파일에 그룹 쓰기 권한이 있기 때문입니다. 그룹 구성원은 /etc/passwd, /etc/group, /etc/gshadow(구성원과 관리자)에서 확인하고, 그룹에 비밀번호가 있거나 디렉터리 서비스(SSSD, LDAP, NIS)가 공용 그룹에 계정을 추가했을 수 있으면 ERROR입니다. 계정과 이름이 같은 개인 그룹에는 그런 구성원이 없는 것으로 봅니다. NFSv4 ACL(NFS, ZFS)은 확인하지 않습니다. 배포판의 기본 .bashrc가 읽는 .bash_aliases(Debian, Ubuntu)와 .bashrc.d 디렉터리와 그 안의 파일(RHEL 9 이후)도 함께 확인합니다.
 
 **이유.** 시작 파일은 그 사용자가 로그인할 때마다 실행되므로, 이 파일을 바꿀 수 있는 사람은 그 사용자의 권한으로 명령을 실행할 수 있습니다.
 
-**조치 방법.** 나열된 파일마다 `chown 사용자`와 `chmod go-w`를 실행하고, 없는 파일을 가리키는 링크는 지우세요.
+**조치 방법.** 나열된 파일마다 `chown 사용자`와 `chmod go-w`를 실행하고, 없는 파일을 가리키는 링크는 지우세요. ACL이 있으면(`getfacl 파일`) 쓸 수 있는 다른 사용자와 그룹의 항목을 지우세요(`setfacl -x u:다른사용자 파일`).
 
 #### `mac.enabled`
 
@@ -685,11 +685,11 @@ OpenSSH가 아닌 SSH 서버(dropbear, tinysshd, lshd, wolfsshd, Tectia)를 syst
 
 SSH가 깨진 암호, MAC, 키 교환 알고리즘을 제공하지 않음 — 심각도 중간, 식을 평가합니다.
 
-OpenSSH 서버의 전역 Ciphers, MACs, KexAlgorithms 설정에 깨졌거나 낡은 알고리즘이 들어 있지 않은지 확인합니다. 암호는 3des-cbc, blowfish-cbc, cast128-cbc와 arcfour 계열, MAC은 hmac-md5, hmac-md5-96, hmac-sha1-96(-etm 형태 포함), 키 교환은 diffie-hellman-group1-sha1과 gss-group1-sha1입니다. 실행 중인 호스트에서는 `sshd -T`가 알려 주는 실제 목록을 쓰므로 설치된 버전의 기본값도 반영됩니다(RHEL 7의 OpenSSH 7.4 기본값에는 이 중 일부가 아직 들어 있습니다). umac-64는 태그가 짧을 뿐 깨진 알고리즘이 아니고 OpenSSH가 기본으로 제공하므로 문제로 보지 않습니다. "-"로 시작해 알고리즘을 빼는 목록은 파일만으로 판단할 수 없고, `sshd -T`가 없으면 설정하지 않은 목록은 알 수 없습니다.
+OpenSSH 서버의 전역 Ciphers, MACs, KexAlgorithms 설정에 깨졌거나 낡은 알고리즘이 들어 있지 않은지 확인합니다. 암호는 3des-cbc, blowfish-cbc, cast128-cbc와 arcfour 계열, MAC은 hmac-md5, hmac-md5-96, hmac-sha1-96(-etm 형태 포함), 키 교환은 diffie-hellman-group1-sha1입니다. GSSAPIKeyExchange가 켜져 있으면 GSSAPIKexAlgorithms에 같은 키 교환의 Kerberos용인 gss-group1-sha1도 없어야 합니다. 실행 중인 호스트에서는 `sshd -T`가 알려 주는 실제 목록을 쓰므로 설치된 버전의 기본값도 반영됩니다(RHEL 7의 OpenSSH 7.4 기본값에는 이 중 일부가 아직 들어 있습니다). umac-64는 태그가 짧을 뿐 깨진 알고리즘이 아니고 OpenSSH가 기본으로 제공하므로 문제로 보지 않습니다. 마운트한 루트나 이미지처럼 `sshd -T`를 쓸 수 없으면 기본값을 알 수 없으므로, 설정하지 않은 목록과 기본값을 바꾸기만 하는 목록("+", "-", "^"로 시작)은 위의 알고리즘을 추가하는 경우가 아니면 판단하지 못합니다.
 
 **이유.** 깨진 알고리즘을 제공하면 네트워크 중간에 끼어든 공격자가 연결을 그 알고리즘으로 낮추도록 강제해서, 오간 내용을 알아낼 수 있습니다.
 
-**조치 방법.** /etc/ssh/sshd_config(또는 그 파일이 포함하는 파일)의 목록을 최신 알고리즘만 남기도록 정하세요. 예를 들어 `Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.com,aes256-ctr,aes192-ctr,aes128-ctr`입니다. 나열된 알고리즘을 추가하는 줄은 지우고 sshd를 다시 불러오세요. 먼저 쓰고 있는 클라이언트가 지원하는지 확인하세요.
+**조치 방법.** /etc/ssh/sshd_config(또는 그 파일이 포함하는 파일)의 목록을 최신 알고리즘만 남기도록 정하세요. 예를 들어 `Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.com,aes256-ctr,aes192-ctr,aes128-ctr`입니다. 나열된 알고리즘을 추가하는 줄은 지우고 sshd를 다시 불러오세요. 먼저 쓰고 있는 클라이언트가 지원하는지 확인하세요. gss-group1-sha1이 문제라면 `GSSAPIKeyExchange no`를 설정하거나 `GSSAPIKexAlgorithms`에서 빼세요.
 
 #### `ssh.x11-forwarding`
 
@@ -1294,7 +1294,7 @@ inetd·xinetd 설정은 root 소유, 비공개 — 심각도 높음, 파일의 �
 
 로그 파일을 모든 사용자가 수정할 수 없음 — 심각도 중간, 위반하는 것을 나열합니다.
 
-/var/log 아래에서 모든 사용자가 쓸 수 있는 파일과 디렉터리(스티키 비트가 없는 디렉터리)를 나열합니다. 소유자는 files.review-log-files가 따로 봅니다.
+/var/log 아래에서 모든 사용자가 쓸 수 있는 파일과 디렉터리(스티키 비트가 없는 디렉터리)를 나열합니다. /var/log가 심볼릭 링크이면 링크가 가리키는 디렉터리를 확인합니다. 소유자는 files.review-log-files가 따로 봅니다.
 
 **이유.** 로그를 바꿀 수 있는 사람은 자기가 한 일의 흔적을 지울 수 있습니다.
 
@@ -1324,7 +1324,7 @@ inetd·xinetd 설정은 root 소유, 비공개 — 심각도 높음, 파일의 �
 
 로그 파일 소유자 검토 — 심각도 중간, 사람이 검토합니다(`MANUAL`).
 
-/var/log 아래에서 root가 소유하지 않은 파일과 디렉터리를 나열합니다.
+/var/log 아래에서 root가 소유하지 않은 파일과 디렉터리를 나열합니다. /var/log가 심볼릭 링크이면 링크가 가리키는 디렉터리를 확인합니다.
 
 **이유.** 로그인 계정이 소유한 로그는 그 계정을 쓰는 사람이 고쳐 쓸 수 있습니다. 로그를 쓰는 서비스가 소유하는 것은 정상입니다.
 
@@ -1394,7 +1394,7 @@ hosts.equiv와 root의 .rhosts는 비공개, 모두를 신뢰하지 않음 — �
 
 시스템 디렉터리 밖의 SUID·SGID 파일 없음 — 심각도 높음, 위반하는 것을 나열합니다.
 
-시스템 디렉터리(/usr/bin, /usr/sbin, /usr/lib, /usr/lib64, /usr/libexec, /bin, /sbin, /lib, /lib64) 밖에 있는 set-user-ID, set-group-ID 파일을 나열합니다. 홈 디렉터리, /tmp, /var, /opt, /srv 등이 해당합니다.
+시스템 디렉터리(/usr/bin, /usr/sbin, /usr/lib, /usr/lib64, /usr/libexec, /bin, /sbin, /lib, /lib64) 밖에 있는 set-user-ID, set-group-ID 파일을 나열합니다. 홈 디렉터리, /tmp, /var, /opt, /srv 등이 해당합니다. 컨테이너 엔진의 저장소는 root만 들어갈 수 있으면 확인하지 않습니다. 사용자의 저장소(rootless Podman, Docker)에서는 다른 사용자가 접근할 수 없는 그 사용자의 파일을 제외합니다.
 
 **이유.** 배포판은 set-ID 프로그램을 시스템 디렉터리에 설치하므로, 다른 곳에 있는 것은 대개 남겨진 파일이거나 실행하는 사람에게 소유자의 권한을 주는 백도어입니다.
 
@@ -1454,7 +1454,7 @@ syslog 설정은 시스템 계정 소유, 다른 사용자 읽기 금지 — 심
 
 소유자·그룹이 없는 파일 없음 — 심각도 높음, 위반하는 것을 나열합니다.
 
-소유자나 그룹이 /etc/passwd나 /etc/group에 계정으로 없는 파일과 디렉터리를 로컬 파일 시스템에서 나열합니다. 디렉터리 서비스(LDAP, SSSD, NIS)만 제공하는 계정은 조회하지 않으므로, 그 계정이 소유한 파일도 여기에 나열됩니다.
+소유자나 그룹이 /etc/passwd나 /etc/group에 계정으로 없는 파일과 디렉터리를 로컬 파일 시스템에서 나열합니다. 디렉터리 서비스(LDAP, SSSD, NIS)만 제공하는 계정은 조회하지 않으므로, 그 계정이 소유한 파일도 여기에 나열됩니다. /etc/subuid와 /etc/subgid에서 계정에 할당된 ID의 파일(rootless 컨테이너), DynamicUser=yes 유닛이 root만 들어갈 수 있는 디렉터리나 실행 중에 /run에 두는 파일, 컨테이너 엔진의 저장소는 나열하지 않습니다.
 
 **이유.** 지워진 계정이 남긴 파일은 그 UID나 GID를 다음에 받는 사람의 것이 됩니다.
 
@@ -1464,7 +1464,7 @@ syslog 설정은 시스템 계정 소유, 다른 사용자 읽기 금지 — 심
 
 모든 사용자가 쓸 수 있는 파일과 스티키 비트 없는 디렉터리가 없음 — 심각도 높음, 위반하는 것을 나열합니다.
 
-로컬 파일 시스템에서 모든 사용자가 쓸 수 있는 일반 파일과, 스티키 비트가 없는 쓰기 가능 디렉터리(누구나 다른 사람의 파일을 지우거나 바꿀 수 있습니다)를 나열합니다.
+로컬 파일 시스템에서 모든 사용자가 쓸 수 있는 일반 파일과, 스티키 비트가 없는 쓰기 가능 디렉터리(누구나 다른 사람의 파일을 지우거나 바꿀 수 있습니다)를 나열합니다. 컨테이너 엔진의 저장소는 root만 들어갈 수 있으면 확인하지 않습니다. 사용자의 저장소(rootless Podman, Docker)에서는 다른 사용자가 접근할 수 없는 그 사용자의 파일을 제외합니다.
 
 **이유.** 모든 사용자가 쓸 수 있는 파일은 누구나 바꿀 수 있어서, 권한 있는 프로그램이나 사용자가 그것을 읽거나 실행하면 그 권한을 얻는 통로가 됩니다.
 
@@ -1484,21 +1484,21 @@ syslog 설정은 시스템 계정 소유, 다른 사용자 읽기 금지 — 심
 
 홈 디렉터리는 계정 본인 소유, 다른 사용자 쓰기 금지 — 심각도 중간, 위반하는 것을 나열합니다.
 
-로그인 셸이 있는 계정 중에서 홈 디렉터리를 다른 계정이 소유하고 있거나 다른 사용자가 쓸 수 있는 것을 나열합니다.
+로그인 셸이 있는 계정 중에서 홈 디렉터리를 다른 계정이 소유하고 있거나 다른 사용자가 쓸 수 있는 것을 나열합니다. 기타 사용자 권한뿐 아니라 다른 계정이 들어 있는 그룹의 쓰기 권한과 접근 ACL도 확인하며, 본인만 있는 그룹은 문제로 보지 않습니다. 그룹 구성원은 /etc/passwd, /etc/group, /etc/gshadow(구성원과 관리자)에서 확인하고, 그룹에 비밀번호가 있거나 디렉터리 서비스(SSSD, LDAP, NIS)가 공용 그룹에 계정을 추가했을 수 있으면 ERROR입니다. 계정과 이름이 같은 개인 그룹에는 그런 구성원이 없는 것으로 봅니다. NFSv4 ACL(NFS, ZFS)은 확인하지 않습니다.
 
 **이유.** 홈 디렉터리에 쓸 수 있는 사람은 그 안의 시작 파일과 키를 바꿔치기할 수 있습니다.
 
-**조치 방법.** 나열된 계정마다 `chown 사용자 홈`과 `chmod o-w 홈`을 실행하세요.
+**조치 방법.** 나열된 계정마다 `chown 사용자 홈`과 `chmod go-w 홈`을 실행하세요. ACL이 있으면(`getfacl 홈`) 쓸 수 있는 다른 사용자와 그룹의 항목을 지우세요(`setfacl -x u:다른사용자 홈`).
 
 #### `homes.startup-files`
 
 사용자 시작 파일은 본인·root 소유, 다른 사용자 쓰기 금지 — 심각도 높음, 위반하는 것을 나열합니다.
 
-셸 시작 파일(.profile, .bashrc, .bash_profile 등)을 그 계정이나 root가 아닌 다른 사람이 소유하고 있거나, 그룹이나 다른 사용자가 쓸 수 있거나, 없는 파일을 가리키는 심볼릭 링크인 계정을 나열합니다. 배포판의 기본 .bashrc가 읽는 .bash_aliases(Debian, Ubuntu)와 .bashrc.d 디렉터리와 그 안의 파일(RHEL 9 이후)도 함께 확인합니다.
+셸 시작 파일(.profile, .bashrc, .bash_profile 등)을 그 계정이나 root가 아닌 다른 사람이 소유하고 있거나, 다른 사용자가 쓸 수 있거나, 없는 파일을 가리키는 심볼릭 링크인 계정을 나열합니다. 기타 사용자 권한뿐 아니라 다른 계정이 들어 있는 그룹의 쓰기 권한과 접근 ACL도 확인합니다. 본인만 있는 그룹은 문제로 보지 않습니다. 여러 배포판의 기본 umask인 0002에서는 사용자가 만든 파일에 그룹 쓰기 권한이 있기 때문입니다. 그룹 구성원은 /etc/passwd, /etc/group, /etc/gshadow(구성원과 관리자)에서 확인하고, 그룹에 비밀번호가 있거나 디렉터리 서비스(SSSD, LDAP, NIS)가 공용 그룹에 계정을 추가했을 수 있으면 ERROR입니다. 계정과 이름이 같은 개인 그룹에는 그런 구성원이 없는 것으로 봅니다. NFSv4 ACL(NFS, ZFS)은 확인하지 않습니다. 배포판의 기본 .bashrc가 읽는 .bash_aliases(Debian, Ubuntu)와 .bashrc.d 디렉터리와 그 안의 파일(RHEL 9 이후)도 함께 확인합니다.
 
 **이유.** 시작 파일은 그 사용자가 로그인할 때마다 실행되므로, 이 파일을 바꿀 수 있는 사람은 그 사용자의 권한으로 명령을 실행할 수 있습니다.
 
-**조치 방법.** 나열된 파일마다 `chown 사용자`와 `chmod go-w`를 실행하고, 없는 파일을 가리키는 링크는 지우세요.
+**조치 방법.** 나열된 파일마다 `chown 사용자`와 `chmod go-w`를 실행하고, 없는 파일을 가리키는 링크는 지우세요. ACL이 있으면(`getfacl 파일`) 쓸 수 있는 다른 사용자와 그룹의 항목을 지우세요(`setfacl -x u:다른사용자 파일`).
 
 #### `services.bind-restrict-transfer`
 
@@ -1910,6 +1910,519 @@ OpenSSH가 아닌 SSH 서버(dropbear, tinysshd, lshd, wolfsshd, Tectia)를 syst
 
 **조치 방법.** 필요 없는 서버라면 끄고, 필요하다면 점검 항목이 요구하는 대로 설정하세요. dropbear는 설정을 옵션으로 받습니다(Debian과 Ubuntu에서는 /etc/default/dropbear). `-w`는 root 로그인을, `-s`는 비밀번호 로그인을 거부하고, `-T`는 인증 시도 횟수를 제한하고, `-I`는 유휴 연결을 끊습니다. tinysshd는 비밀번호 로그인이 없지만 root가 키로 로그인할 수 있습니다.
 
+## stig-rhel9 (리비전 1)
+
+Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
+
+| 점검 항목 | 심각도 | 제목 | 점검 |
+|---|---|---|---|
+| RHEL-09-211040 | 중간 | systemd 저널이 실행 중임 | [`services.unit-active`](#servicesunit-active) |
+| RHEL-09-211050 | 높음 | Ctrl-Alt-Delete로 호스트가 재부팅되지 않음 | [`services.unit-masked`](#servicesunit-masked) |
+| RHEL-09-211055 | 중간 | 디버그 셸을 시작할 수 없음 | [`services.unit-masked`](#servicesunit-masked) |
+| RHEL-09-213010 | 중간 | 커널 메시지를 권한 있는 사용자만 볼 수 있음 | [`sysctl.dmesg-restrict`](#sysctldmesg-restrict) |
+| RHEL-09-213015 | 중간 | 일반 사용자가 커널을 프로파일링할 수 없음 | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-213020 | 중간 | 다른 커널을 메모리에 올려 두었다가 실행할 수 없음 | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-213025 | 중간 | 커널 주소가 일반 사용자에게 보이지 않음 | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-213030 | 중간 | 다른 사용자 파일로 연결되는 하드 링크가 제한됨 | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-213035 | 중간 | 공유 디렉터리의 심볼릭 링크가 제한됨 | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-213040 | 중간 | 커널이 코어 덤프를 저장하지 않음 | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-213075 | 중간 | 일반 사용자가 BPF 프로그램을 올릴 수 없음 | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-213080 | 중간 | 프로세스가 자신의 하위 프로세스만 추적할 수 있음 | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-213100 | 중간 | systemd가 코어 덤프를 받지 않음 | [`services.unit-masked`](#servicesunit-masked) |
+| RHEL-09-213105 | 중간 | 사용자 네임스페이스가 꺼져 있음 | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-213115 | 중간 | kdump를 시작할 수 없음 | [`services.unit-masked`](#servicesunit-masked) |
+| RHEL-09-215010 | 중간 | subscription-manager 패키지가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-215015 | 높음 | FTP 서버(vsftpd)가 설치되어 있지 않음 | [`packages.absent`](#packagesabsent) |
+| RHEL-09-215020 | 중간 | sendmail이 설치되어 있지 않음 | [`packages.absent`](#packagesabsent) |
+| RHEL-09-215025 | 중간 | NFS 도구(nfs-utils)가 설치되어 있지 않음 | [`packages.absent`](#packagesabsent) |
+| RHEL-09-215040 | 중간 | telnet 서버가 설치되어 있지 않음 | [`packages.absent`](#packagesabsent) |
+| RHEL-09-215045 | 중간 | gssproxy가 설치되어 있지 않음 | [`packages.absent`](#packagesabsent) |
+| RHEL-09-215050 | 중간 | iprutils가 설치되어 있지 않음 | [`packages.absent`](#packagesabsent) |
+| RHEL-09-215055 | 중간 | tuned가 설치되어 있지 않음 | [`packages.absent`](#packagesabsent) |
+| RHEL-09-215060 | 높음 | TFTP 서버가 설치되어 있지 않음 | [`packages.absent`](#packagesabsent) |
+| RHEL-09-215070 | 중간 | 그래픽 디스플레이 서버(X.Org)가 설치되어 있지 않음 | [`packages.absent`](#packagesabsent) |
+| RHEL-09-215075 | 중간 | 스마트카드 로그인에 필요한 openssl-pkcs11이 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-215080 | 중간 | GnuTLS 도구가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-215085 | 중간 | NSS 도구가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-215090 | 중간 | rng-tools가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-215095 | 중간 | 메일 명령(s-nail)이 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-215100 | 높음 | 시스템 전체 암호화 정책(crypto-policies)이 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-215101 | 중간 | 감사 실패를 메일로 알릴 Postfix가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-231040 | 중간 | 자동 마운트 서비스(autofs)가 시작하지 않음 | [`services.no-automount`](#servicesno-automount) |
+| RHEL-09-232075 | 중간 | /etc/passwd를 다른 사용자가 쓸 수 없음(0644 이하) | [`files.passwd-perms`](#filespasswd-perms) |
+| RHEL-09-232130 | 중간 | /etc/passwd의 소유자가 root임 | [`files.passwd-perms`](#filespasswd-perms) |
+| RHEL-09-232150 | 중간 | /etc/shadow의 소유자가 root임 | [`files.shadow-perms`](#filesshadow-perms) |
+| RHEL-09-251010 | 중간 | firewalld가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-251015 | 중간 | firewalld가 실행 중임 | [`services.unit-active`](#servicesunit-active) |
+| RHEL-09-251045 | 중간 | 커널의 BPF 컴파일러가 모든 사용자에 대해 보호됨 | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-252010 | 중간 | chrony가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-252015 | 중간 | chronyd가 실행 중임 | [`services.unit-active`](#servicesunit-active) |
+| RHEL-09-253010 | 중간 | TCP SYN 쿠키가 켜져 있음 | [`sysctl.syncookies`](#sysctlsyncookies) |
+| RHEL-09-253015 | 중간 | IPv4: ICMP 리다이렉트를 받지 않음 | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-253020 | 중간 | IPv4: 소스 라우팅 패킷을 받지 않음 | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-253025 | 중간 | IPv4: 있을 수 없는 주소의 패킷을 로그에 남김 | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-253030 | 중간 | IPv4: 새 인터페이스도 있을 수 없는 주소의 패킷을 로그에 남김 | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-253035 | 중간 | IPv4: 엄격한 역경로 필터링이 켜져 있음 | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-253040 | 중간 | IPv4: 새 인터페이스도 ICMP 리다이렉트를 받지 않음 | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-253045 | 중간 | IPv4: 새 인터페이스도 소스 라우팅 패킷을 받지 않음 | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-253050 | 중간 | IPv4: 새 인터페이스도 엄격한 역경로 필터링을 씀 | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-253055 | 중간 | 브로드캐스트 핑에 응답하지 않음 | [`sysctl.icmp-broadcast`](#sysctlicmp-broadcast) |
+| RHEL-09-253060 | 중간 | 잘못된 ICMP 오류 응답을 로그에 남기지 않음 | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-253065 | 중간 | IPv4: ICMP 리다이렉트를 보내지 않음 | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-253070 | 중간 | IPv4: 새 인터페이스도 ICMP 리다이렉트를 보내지 않음 | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-253075 | 중간 | IPv4 패킷을 전달하지 않음 | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-254010 | 중간 | IPv6: 라우터 광고를 받지 않음 | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-254015 | 중간 | IPv6: ICMP 리다이렉트를 받지 않음 | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-254020 | 중간 | IPv6: 소스 라우팅 패킷을 받지 않음 | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-254025 | 중간 | IPv6 패킷을 전달하지 않음 | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-254030 | 중간 | IPv6: 새 인터페이스도 라우터 광고를 받지 않음 | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-254035 | 중간 | IPv6: 새 인터페이스도 ICMP 리다이렉트를 받지 않음 | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-254040 | 중간 | IPv6: 새 인터페이스도 소스 라우팅 패킷을 받지 않음 | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-255010 | 중간 | SSH 서버가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-255015 | 중간 | SSH 서버가 실행 중임 | [`services.unit-active`](#servicesunit-active) |
+| RHEL-09-255020 | 중간 | SSH 클라이언트가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-255030 | 중간 | SSH가 접속 시도를 자세히 기록함 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| RHEL-09-255035 | 중간 | SSH가 공개 키 인증을 받음 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| RHEL-09-255040 | 높음 | SSH가 빈 비밀번호를 허용하지 않음 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| RHEL-09-255045 | 중간 | SSH로 root가 로그인할 수 없음 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| RHEL-09-255050 | 높음 | SSH가 PAM을 사용함 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| RHEL-09-255080 | 중간 | SSH가 호스트를 믿고 사용자를 통과시키지 않음 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| RHEL-09-255085 | 중간 | SSH 사용자가 서버의 환경 변수를 정할 수 없음 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| RHEL-09-255090 | 중간 | SSH가 일정한 데이터양과 시간이 지나면 세션 키를 새로 만듦 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| RHEL-09-255095 | 중간 | SSH가 클라이언트 확인에 한 번 응답이 없으면 연결을 끊음 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| RHEL-09-255100 | 중간 | SSH가 응답 없는 클라이언트를 10분 안에 확인함 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| RHEL-09-255135 | 중간 | SSH가 GSSAPI 인증을 받지 않음 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| RHEL-09-255140 | 중간 | SSH가 Kerberos로 비밀번호를 확인하지 않음 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| RHEL-09-255145 | 중간 | SSH가 .rhosts 파일을 무시함 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| RHEL-09-255150 | 중간 | SSH가 사용자의 known_hosts 파일을 무시함 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| RHEL-09-255155 | 중간 | SSH가 X11을 전달하지 않음 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| RHEL-09-255160 | 중간 | SSH가 홈 디렉터리에서 읽는 파일의 권한을 확인함 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| RHEL-09-255165 | 중간 | SSH가 로그인할 때 마지막 로그인 시각을 보여 줌 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| RHEL-09-255175 | 중간 | SSH가 전달하는 X11 디스플레이를 루프백 주소에만 엶 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| RHEL-09-411010 | 중간 | 새 비밀번호가 180일 뒤에 만료됨 | [`accounts.password-max-age`](#accountspassword-max-age) |
+| RHEL-09-411020 | 중간 | 새 계정에 홈 디렉터리가 만들어짐 | [`accounts.login-defs-setting`](#accountslogin-defs-setting) |
+| RHEL-09-411030 | 중간 | 계정마다 고유한 UID를 가짐 | [`accounts.unique-uids`](#accountsunique-uids) |
+| RHEL-09-411035 | 중간 | 시스템 계정에 로그인 셸이 없음 | [`accounts.system-account-shells`](#accountssystem-account-shells) |
+| RHEL-09-411065 | 중간 | 로그인할 수 있는 모든 계정의 홈 디렉터리가 있음 | [`homes.exists`](#homesexists) |
+| RHEL-09-411075 | 중간 | 로그인에 세 번 실패하면 계정이 잠김 | [`accounts.lockout-setting`](#accountslockout-setting) |
+| RHEL-09-411080 | 중간 | faillock.conf가 로그인 실패로 인한 잠금을 root에도 적용함 | [`accounts.lockout-setting`](#accountslockout-setting) |
+| RHEL-09-411085 | 중간 | 로그인 실패를 최대 15분 동안 합쳐서 셈 | [`accounts.lockout-setting`](#accountslockout-setting) |
+| RHEL-09-411090 | 중간 | 잠긴 계정이 관리자가 풀 때까지 잠겨 있음 | [`accounts.lockout-setting`](#accountslockout-setting) |
+| RHEL-09-411100 | 높음 | UID 0인 계정이 root뿐임 | [`accounts.uid0-only-root`](#accountsuid0-only-root) |
+| RHEL-09-412045 | 중간 | 실패한 로그인에 쓰인 사용자 이름을 기록함 | [`accounts.lockout-setting`](#accountslockout-setting) |
+| RHEL-09-412050 | 중간 | login.defs가 콘솔 로그인 실패 뒤 4초 이상 기다리게 함 | [`accounts.login-defs-setting`](#accountslogin-defs-setting) |
+| RHEL-09-412065 | 중간 | login.defs의 기본 umask가 077임 | [`accounts.login-defs-setting`](#accountslogin-defs-setting) |
+| RHEL-09-431010 | 높음 | SELinux가 강제(enforcing) 모드임 | [`mac.enabled`](#macenabled) |
+| RHEL-09-431025 | 중간 | SELinux 도구(policycoreutils)가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-431030 | 중간 | SELinux 정책 도구(policycoreutils-python-utils)가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-432010 | 중간 | sudo가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-433010 | 중간 | fapolicyd가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-433015 | 중간 | fapolicyd가 실행 중임 | [`services.unit-active`](#servicesunit-active) |
+| RHEL-09-611060 | 중간 | 비밀번호 규칙이 root에도 적용됨 | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
+| RHEL-09-611065 | 중간 | 비밀번호에 소문자가 있음 | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
+| RHEL-09-611070 | 중간 | 비밀번호에 숫자가 있음 | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
+| RHEL-09-611075 | 중간 | 비밀번호를 하루 안에 다시 바꿀 수 없음 | [`accounts.password-min-age`](#accountspassword-min-age) |
+| RHEL-09-611090 | 중간 | 비밀번호가 15자 이상임 | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
+| RHEL-09-611100 | 중간 | 비밀번호에 특수문자가 있음 | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
+| RHEL-09-611105 | 중간 | 비밀번호를 사전 단어와 대조함 | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
+| RHEL-09-611110 | 중간 | 비밀번호에 대문자가 있음 | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
+| RHEL-09-611115 | 중간 | 새 비밀번호가 이전 비밀번호에서 8자 이상 바뀜 | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
+| RHEL-09-611120 | 중간 | 비밀번호에 같은 종류의 문자가 네 개까지만 이어짐 | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
+| RHEL-09-611125 | 중간 | 비밀번호에 같은 문자가 세 개까지만 이어짐 | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
+| RHEL-09-611130 | 중간 | 비밀번호에 네 종류의 문자가 모두 있음 | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
+| RHEL-09-611140 | 중간 | login.defs가 새 비밀번호를 SHA-512로 해시하게 함 | [`accounts.login-defs-setting`](#accountslogin-defs-setting) |
+| RHEL-09-611155 | 중간 | 비밀번호가 비어 있는 계정이 없음 | [`accounts.no-empty-passwords`](#accountsno-empty-passwords) |
+| RHEL-09-611175 | 중간 | 스마트카드 서비스(pcsc-lite)가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-611180 | 중간 | 스마트카드 서비스(pcscd)가 연결을 기다리고 있음 | [`services.unit-active`](#servicesunit-active) |
+| RHEL-09-611185 | 중간 | 스마트카드 도구(opensc)가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-651010 | 중간 | AIDE가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-652010 | 중간 | rsyslog가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-652015 | 중간 | rsyslog가 전송하는 로그를 암호화할 수 있음(rsyslog-gnutls 설치) | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-652020 | 중간 | rsyslog가 실행 중임 | [`services.unit-active`](#servicesunit-active) |
+| RHEL-09-653010 | 중간 | 감사 데몬(auditd)이 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-653015 | 중간 | 감사 데몬(auditd)이 실행 중임 | [`services.unit-active`](#servicesunit-active) |
+| RHEL-09-653130 | 중간 | 감사 데몬 플러그인(audispd-plugins)이 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-654030 | 중간 | umount 명령을 쓸 때마다 감사 기록을 남김 | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654035 | 중간 | chacl 명령을 쓸 때마다 감사 기록을 남김 | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654040 | 중간 | setfacl 명령을 쓸 때마다 감사 기록을 남김 | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654045 | 중간 | chcon 명령을 쓸 때마다 감사 기록을 남김 | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654050 | 중간 | semanage 명령을 쓸 때마다 감사 기록을 남김 | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654055 | 중간 | setfiles 명령을 쓸 때마다 감사 기록을 남김 | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654060 | 중간 | setsebool 명령을 쓸 때마다 감사 기록을 남김 | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654085 | 중간 | chage 명령을 쓸 때마다 감사 기록을 남김 | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654090 | 중간 | chsh 명령을 쓸 때마다 감사 기록을 남김 | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654095 | 중간 | crontab 명령을 쓸 때마다 감사 기록을 남김 | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654105 | 중간 | kmod 명령을 쓸 때마다 감사 기록을 남김 | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654110 | 중간 | newgrp 명령을 쓸 때마다 감사 기록을 남김 | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654115 | 중간 | pam_timestamp_check 명령을 쓸 때마다 감사 기록을 남김 | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654120 | 중간 | passwd 명령을 쓸 때마다 감사 기록을 남김 | [`audit.path-audited`](#auditpath-audited) |
+| RHEL-09-654125 | 중간 | postdrop 명령을 쓸 때마다 감사 기록을 남김 | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654130 | 중간 | postqueue 명령을 쓸 때마다 감사 기록을 남김 | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654135 | 중간 | ssh-agent 명령을 쓸 때마다 감사 기록을 남김 | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654140 | 중간 | ssh-keysign 명령을 쓸 때마다 감사 기록을 남김 | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654145 | 중간 | su 명령을 쓸 때마다 감사 기록을 남김 | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654150 | 중간 | sudo 명령을 쓸 때마다 감사 기록을 남김 | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654155 | 중간 | sudoedit 명령을 쓸 때마다 감사 기록을 남김 | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654160 | 중간 | unix_chkpwd 명령을 쓸 때마다 감사 기록을 남김 | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654165 | 중간 | unix_update 명령을 쓸 때마다 감사 기록을 남김 | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654170 | 중간 | userhelper 명령을 쓸 때마다 감사 기록을 남김 | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654175 | 중간 | usermod 명령을 쓸 때마다 감사 기록을 남김 | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654176 | 중간 | useradd 명령을 쓸 때마다 감사 기록을 남김 | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654180 | 중간 | mount 명령을 쓸 때마다 감사 기록을 남김 | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654185 | 중간 | init 명령을 쓸 때마다 감사 기록을 남김 | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654190 | 중간 | poweroff 명령을 쓸 때마다 감사 기록을 남김 | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654195 | 중간 | reboot 명령을 쓸 때마다 감사 기록을 남김 | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654200 | 중간 | shutdown 명령을 쓸 때마다 감사 기록을 남김 | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654215 | 중간 | /etc/sudoers의 변경을 감사 기록에 남김 | [`audit.path-audited`](#auditpath-audited) |
+| RHEL-09-654220 | 중간 | /etc/sudoers.d의 변경을 감사 기록에 남김 | [`audit.path-audited`](#auditpath-audited) |
+| RHEL-09-654225 | 중간 | /etc/group의 변경을 감사 기록에 남김 | [`audit.path-audited`](#auditpath-audited) |
+| RHEL-09-654230 | 중간 | /etc/gshadow의 변경을 감사 기록에 남김 | [`audit.path-audited`](#auditpath-audited) |
+| RHEL-09-654235 | 중간 | /etc/security/opasswd의 변경을 감사 기록에 남김 | [`audit.path-audited`](#auditpath-audited) |
+| RHEL-09-654240 | 중간 | /etc/passwd의 변경을 감사 기록에 남김 | [`audit.path-audited`](#auditpath-audited) |
+| RHEL-09-654245 | 중간 | /etc/shadow의 변경을 감사 기록에 남김 | [`audit.path-audited`](#auditpath-audited) |
+
+### 점검
+
+#### `accounts.lockout-setting`
+
+점검 항목이 정한 pam_faillock 설정이 요구하는 값임 — 심각도 중간, 식을 평가합니다.
+
+pam_faillock이 로그인 스택에서, 그리고 SSH 서버가 있으면 그 스택에서도 계정을 잠그는지, 매개변수 `setting`이 가리키는 설정(예: deny)이 /etc/security/faillock.conf에 있고 값이 정규 표현식 `pattern`과 전체가 일치하는지 확인합니다. 기본값은 무엇이든 인정하지 않습니다. PAM 줄의 옵션은 파일의 설정을 대신하므로 그런 옵션이 있는 스택은 실패합니다. 값이 없는 설정(audit)은 1로, `unlock_time = never`는 0으로 읽습니다. 스택에서 root만 pam_faillock을 건너뛰게 하는 줄은 찾지 못합니다. 어느 설정을 어떤 값으로 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+
+**이유.** 계정 잠금이 없으면 비밀번호를 맞을 때까지 계속 추측할 수 있습니다. pam_faillock의 설정이 몇 번 틀리면, 얼마 동안, 언제까지 계정을 잠그고 무엇을 기록할지 정합니다.
+
+**조치 방법.** pam_faillock을 켜고(Enterprise Linux 8 이상에서는 `authselect enable-feature with-faillock`), /etc/security/faillock.conf에서 그 설정을 정한 뒤(예: `deny = 3`), /etc/pam.d의 pam_faillock 줄에 같은 이름의 옵션이 있으면 지우세요.
+
+**매개변수** (설명은 영어).
+
+- `pattern` (string, 기본값 ``): A regular expression the whole value must match, for example [1-3]
+- `setting` (string, 기본값 ``): The faillock.conf setting, for example deny
+
+#### `accounts.login-defs-setting`
+
+점검 항목이 정한 login.defs 설정값이 요구하는 값임 — 심각도 중간, 식을 평가합니다.
+
+매개변수 `setting`이 가리키는 /etc/login.defs 설정(예: UMASK, ENCRYPT_METHOD)이 정규 표현식 `pattern`과 전체가 일치하는지 확인합니다. 값은 shadow-utils가 실제로 쓰는 값입니다(파일의 설정, 또는 파일이 정하지 않았을 때 문서에 나온 기본값). 설정하지 않았고 알려진 기본값도 없는 설정은 실패합니다. 어느 설정을 어떤 값으로 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+
+**이유.** shadow-utils는 새 계정, 새 파일, 새 비밀번호의 기본값을 login.defs에서 가져옵니다. 그중 하나를 정하는 점검 항목은 파일이 그렇게 정할 때만 충족됩니다.
+
+**조치 방법.** /etc/login.defs에서 그 설정을 요구하는 값으로 정하세요(예: `UMASK 077`, `ENCRYPT_METHOD SHA512`).
+
+**매개변수** (설명은 영어).
+
+- `pattern` (string, 기본값 ``): A regular expression the whole value must match, for example 0+77
+- `setting` (string, 기본값 ``): The login.defs setting, for example UMASK
+
+#### `accounts.no-empty-passwords`
+
+비밀번호가 비어 있는 계정이 없음 — 심각도 높음, 위반하는 것을 나열합니다.
+
+/etc/shadow에서 비밀번호 필드가 비어 있는 계정을 나열합니다. PAM이 허용하는 곳(pam_unix의 nullok 옵션이며, 일부 기본 설정에 아직 들어 있습니다)에서는 비밀번호 없이 그 계정을 쓸 수 있다는 뜻입니다. 잠긴 계정("!"나 "*")은 나열하지 않습니다. /etc/passwd의 비밀번호 필드가 "x"가 아니라 비어 있으면 /etc/shadow를 아예 보지 않으므로, /etc/shadow의 내용과 관계없이 나열합니다. /etc/shadow가 없으면 확인할 것이 없으므로 이 점검은 통과할 수 없습니다.
+
+**이유.** 비밀번호가 없는 계정은 로그인 화면, 콘솔, su에 닿을 수 있는 누구나 쓸 수 있습니다.
+
+**조치 방법.** 나열된 계정마다 비밀번호를 정하거나(`passwd 사용자`) 잠그세요(`passwd -l 사용자`). /etc/passwd의 필드가 비어 있으면 먼저 `pwconv`를 실행해 비밀번호를 /etc/shadow에서 관리하게 하세요. PAM 설정의 pam_unix 줄에서 `nullok`을 지우면 빈 비밀번호를 거부합니다.
+
+#### `accounts.password-max-age`
+
+비밀번호가 만료됨 — 심각도 중간, 설정 하나를 비교합니다.
+
+/etc/login.defs의 PASS_MAX_DAYS, 즉 새 계정에 주는 비밀번호 최대 사용 기간을 확인합니다. 이 값이 없으면 shadow-utils는 -1을 쓰는데, 비밀번호가 만료되지 않는다는 뜻입니다.
+
+**이유.** 바뀌지 않는 비밀번호는 그것을 알아낸 사람에게 계속 쓸모가 있습니다.
+
+**조치 방법.** /etc/login.defs의 `PASS_MAX_DAYS`를 요구하는 일수로 설정하고(기본값은 90일 이하이며, 더 엄격한 프로파일이나 설정은 60일처럼 더 짧게 요구합니다), 이미 있는 계정에는 chage로 적용하세요.
+
+**매개변수** (설명은 영어).
+
+- `max_days` (int, 기본값 `90`, 더 낮을수록 엄격): Maximum password age in days
+
+#### `accounts.password-min-age`
+
+비밀번호를 바로 되돌려 바꿀 수 없음 — 심각도 낮음, 설정 하나를 비교합니다.
+
+/etc/login.defs의 PASS_MIN_DAYS, 즉 비밀번호를 바꾸는 간격의 최소 일수를 확인합니다.
+
+**이유.** 최소 사용 기간이 없으면 사용자가 몇 분 만에 비밀번호를 여러 번 바꿔 예전 비밀번호로 돌아갈 수 있어서 비밀번호 이력이 무력해집니다.
+
+**조치 방법.** /etc/login.defs에 `PASS_MIN_DAYS 1`(또는 그 이상)을 설정하세요.
+
+**매개변수** (설명은 영어).
+
+- `min_days` (int, 기본값 `1`, 더 높을수록 엄격): Minimum password age in days
+
+#### `accounts.pwquality-file-setting`
+
+점검 항목이 정한 pwquality.conf의 비밀번호 품질 설정값이 범위 안에 있음 — 심각도 중간, 식을 평가합니다.
+
+passwd 서비스의 PAM 스택에서 pam_pwquality가 경고만 하는 모드가 아닌 상태로 새 비밀번호를 검사하는지, 매개변수 `setting`이 가리키는 설정(예: minlen, difok)이 /etc/security/pwquality.conf나 /etc/security/pwquality.conf.d의 파일에 있고 `min`부터 `max` 사이의 정수인지 확인합니다(어느 쪽이든 비워 두면 그쪽 한도가 없습니다). 기본값은 무엇이든 인정하지 않고, 파일의 설정을 대신하는 PAM 줄의 옵션도 실패합니다. 값이 없는 설정(enforce_for_root)은 1로 읽습니다. 어느 설정을 어떤 범위로 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+
+**이유.** 비밀번호 규칙은 libpwquality가 실제로 적용할 때만 의미가 있습니다. 파일을 지정한 기준은 규칙이 그 파일에 적혀 있기를 요구합니다. 그래야 감사할 때 찾을 수 있고, PAM 파일이 갱신되어도 규칙이 사라지지 않습니다.
+
+**조치 방법.** /etc/security/pwquality.conf에서 그 설정을 범위 안의 값으로 정하고(예: `minlen = 15`, `enforce_for_root`), /etc/pam.d의 pam_pwquality 줄에 같은 이름의 옵션이 있으면 지우세요. password 스택에는 pam_pwquality를 그대로 두고(authselect), `enforcing = 0`은 설정하지 마세요.
+
+**매개변수** (설명은 영어).
+
+- `max` (string, 기본값 ``): The largest value allowed, a whole number; empty for no upper bound
+- `min` (string, 기본값 ``): The smallest value allowed, a whole number; empty for no lower bound
+- `setting` (string, 기본값 ``): The pwquality setting, for example minlen
+
+#### `accounts.system-account-shells`
+
+시스템 계정은 로그인할 수 없음 — 심각도 낮음, 위반하는 것을 나열합니다.
+
+시스템 계정(UID 1부터 `system_uid_max`까지, 그리고 nobody, UID 65534, 4294967294 같은 오버플로 계정) 중에서 nologin이나 false가 아닌 로그인 셸을 가진 것을 나열합니다.
+
+**이유.** 셸이 있는 서비스 계정은 그 계정에 접근한 공격자에게 대화형으로 발판을 줍니다.
+
+**조치 방법.** 셸을 /usr/sbin/nologin으로 바꾸세요(`usermod -s /usr/sbin/nologin 계정`).
+
+**매개변수** (설명은 영어).
+
+- `system_uid_max` (int, 기본값 `999`, 더 높을수록 엄격): Highest UID of system accounts
+
+#### `accounts.uid0-only-root`
+
+UID 0은 root만 가짐 — 심각도 높음, 위반하는 것을 나열합니다.
+
+root가 아닌데 UID가 0인 계정을 나열합니다.
+
+**이유.** UID 0 계정은 모두 완전한 root 권한을 가지며, 눈에 띄지 않을 수 있는 이름을 쓸 수 있습니다.
+
+**조치 방법.** 그 계정에 다른 UID를 주거나(`usermod -u`) 계정을 지우세요.
+
+#### `accounts.unique-uids`
+
+계정마다 UID가 다름 — 심각도 중간, 위반하는 것을 나열합니다.
+
+다른 계정과 UID가 같은 계정을 나열합니다.
+
+**이유.** UID가 같은 계정은 커널에게 같은 사용자이므로, 접근 권한과 감사 기록으로는 서로 구분할 수 없습니다.
+
+**조치 방법.** 계정마다 고유한 UID를 주고(`usermod -u`), 그 계정의 파일 소유자를 바로잡으세요.
+
+#### `audit.command-audited`
+
+감사 규칙이 점검 항목이 지정한 명령의 모든 사용을 기록함 — 심각도 중간, 식을 평가합니다.
+
+호스트가 부팅할 때 불러오는 감사 규칙에 매개변수 `path`의 프로그램에 대한 규칙이 STIG가 명령에 대해 정한 형태로 있는지 확인합니다. 형태는 `-a always,exit -F path=/usr/bin/chage -F perm=x -F auid>=1000 -F auid!=unset`(`-1`로 써도 됩니다)이고, 로그인한 사용자가 실행한 것이 기록되게 하려는 것입니다. 감시 규칙(`-w`)이나 `auid` 필터 두 개가 없는 규칙은 인정하지 않고, 같은 파일에 대한 `never` 규칙이 있으면(다른 이름으로 적은 것도 포함) 그 프로그램은 인정하지 않습니다. 규칙은 /etc/audit/rules.d/*.rules에서 읽습니다. auditd.service(또는 audit-rules.service)가 `augenrules --load`로 이 파일들을 합쳐 불러옵니다. /etc/audit/audit.rules에만 있는 규칙은 다음 부팅 때 없어지며, rules.d가 없거나 유닛이 `auditctl -R`을 실행할 때만 인정합니다. init 스크립트가 auditd를 시작하는 호스트에서는 그 스크립트가 규칙을 불러오는 방식대로 읽습니다(Alpine의 스크립트는 audit.rules만 읽습니다). auditctl은 불러올 수 없는 규칙을 만나면 거기서 멈추므로 그 뒤의 규칙은 인정하지 않습니다. 이미 있는 규칙과 같은 규칙, 없는 디렉터리 안의 경로에 대한 규칙이 그런 경우이며, 앞에 `-i`나 `-c`가 있으면 멈추지 않습니다. 규칙과 상관없이 아무것도 기록되지 않으면 실패입니다. auditd가 설치되어 있지 않거나 부팅할 때 시작되지 않는 경우(auditd.service가 활성화되어 있지 않거나 마스크됨), auditctl이 audit.rules를 거부하는 경우(audit 3.0까지, 소유자가 root가 아니거나 누구나 쓸 수 있을 때), 커널이 audit=0으로 실행 중인 경우, 규칙 파일에 `-e 0`이나 `-a task,never`가 있는 경우입니다. 유닛이나 init 스크립트가 다른 방식으로 규칙을 불러오거나 바꾸는 경우, auditd.conf에 `local_events = no`나 `write_logs = no`, 또는 auditd가 시작하지 못할 수 있는 설정이 있는 경우 결과는 ERROR입니다. 그 기계에 없는 시스템 호출처럼 auditctl이 모를 수 있는 이름을 쓴 규칙이 있을 때도 ERROR입니다. `-r`이 0보다 커도 ERROR입니다. 1초에 그 수를 넘는 기록은 사라지기 때문입니다. `arch=b64` 규칙은 같은 내용의 `arch=b32` 규칙이 함께 있어야 인정합니다. 하나만 있으면 32비트나 64비트 프로그램 중 한쪽이 기록되지 않습니다. `arch`가 없는 규칙은 둘 다에 적용됩니다. 실행 중인 커널이 아니라 파일을 읽으므로, 부팅한 뒤 auditctl로 추가한 규칙은 보이지 않습니다. 매개변수는 프로파일만 정합니다. 컨테이너 이미지에는 해당하지 않습니다.
+
+**이유.** 감사하지 않는 권한 있는 프로그램은 누가 실행했는지 기록 없이 실행할 수 있습니다.
+
+**조치 방법.** /etc/audit/rules.d의 파일에 그 프로그램의 규칙을 추가하고(예: `-a always,exit -F path=/usr/bin/chage -F perm=x -F auid>=1000 -F auid!=unset -k privileged-chage`) `augenrules --load`로 불러오세요. auditd가 시작하지 않는다면 `systemctl unmask auditd`와 `systemctl enable --now auditd`를 실행하세요. 두 번 들어 있는 규칙과 없는 디렉터리 안의 경로에 대한 규칙은 지우거나 그 앞에 `-i`를 넣고, `-e 0`과 `-a task,never`도 지우세요.
+
+**매개변수** (설명은 영어).
+
+- `path` (string, 기본값 ``): The program to audit, as the STIG gives its path
+
+#### `audit.path-audited`
+
+감사 규칙이 점검 항목이 지정한 경로를 감시함 — 심각도 중간, 식을 평가합니다.
+
+호스트가 부팅할 때 불러오는 감사 규칙이 매개변수 `path`의 경로를 `perms`의 권한(r, w, a, x 순서, 예: `wa`나 `x`)으로 감사하는지 확인합니다. 감시 규칙(`-w /etc/passwd -p wa`)이나 `path=`와 `perm=`이 있는 always,exit 규칙이면 되고, 사용자는 가리지 않습니다. 어느 경로와 권한인지는 이 점검을 쓰는 프로파일이 정합니다. 규칙은 /etc/audit/rules.d/*.rules에서 읽습니다. auditd.service(또는 audit-rules.service)가 `augenrules --load`로 이 파일들을 합쳐 불러옵니다. /etc/audit/audit.rules에만 있는 규칙은 다음 부팅 때 없어지며, rules.d가 없거나 유닛이 `auditctl -R`을 실행할 때만 인정합니다. init 스크립트가 auditd를 시작하는 호스트에서는 그 스크립트가 규칙을 불러오는 방식대로 읽습니다(Alpine의 스크립트는 audit.rules만 읽습니다). auditctl은 불러올 수 없는 규칙을 만나면 거기서 멈추므로 그 뒤의 규칙은 인정하지 않습니다. 이미 있는 규칙과 같은 규칙, 없는 디렉터리 안의 경로에 대한 규칙이 그런 경우이며, 앞에 `-i`나 `-c`가 있으면 멈추지 않습니다. 규칙과 상관없이 아무것도 기록되지 않으면 실패입니다. auditd가 설치되어 있지 않거나 부팅할 때 시작되지 않는 경우(auditd.service가 활성화되어 있지 않거나 마스크됨), auditctl이 audit.rules를 거부하는 경우(audit 3.0까지, 소유자가 root가 아니거나 누구나 쓸 수 있을 때), 커널이 audit=0으로 실행 중인 경우, 규칙 파일에 `-e 0`이나 `-a task,never`가 있는 경우입니다. 유닛이나 init 스크립트가 다른 방식으로 규칙을 불러오거나 바꾸는 경우, auditd.conf에 `local_events = no`나 `write_logs = no`, 또는 auditd가 시작하지 못할 수 있는 설정이 있는 경우 결과는 ERROR입니다. 그 기계에 없는 시스템 호출처럼 auditctl이 모를 수 있는 이름을 쓴 규칙이 있을 때도 ERROR입니다. `-r`이 0보다 커도 ERROR입니다. 1초에 그 수를 넘는 기록은 사라지기 때문입니다. `arch=b64` 규칙은 같은 내용의 `arch=b32` 규칙이 함께 있어야 인정합니다. 하나만 있으면 32비트나 64비트 프로그램 중 한쪽이 기록되지 않습니다. `arch`가 없는 규칙은 둘 다에 적용됩니다. 실행 중인 커널이 아니라 파일을 읽으므로, 부팅한 뒤 auditctl로 추가한 규칙은 보이지 않습니다. 사용자나 종료 코드 같은 다른 필터로 범위가 좁아진 규칙과 같은 파일에 대한 `never` 규칙이 있는 경로(다른 이름으로 적은 것도 포함)는 인정하지 않고, `dir=` 규칙은 그 디렉터리에만 해당하므로 규칙에 적은 경로 그대로 지정해야 합니다. 매개변수는 프로파일만 정합니다. 컨테이너 이미지에는 해당하지 않습니다.
+
+**이유.** 보안 파일을 누가 바꿨는지, 권한 있는 프로그램을 누가 실행했는지 기록이 없으면 사고를 조사하거나 책임을 가릴 수 없습니다.
+
+**조치 방법.** /etc/audit/rules.d의 파일에 그 경로의 규칙을 추가하고(예: `-w /etc/passwd -p wa -k usergroup_modification`) `augenrules --load`로 불러오세요. auditd가 시작하지 않는다면 `systemctl unmask auditd`와 `systemctl enable --now auditd`를 실행하세요. 두 번 들어 있는 규칙과 없는 디렉터리 안의 경로에 대한 규칙은 지우거나 그 앞에 `-i`를 넣고, `-e 0`과 `-a task,never`도 지우세요.
+
+**매개변수** (설명은 영어).
+
+- `path` (string, 기본값 ``): The path to audit, without a trailing slash
+- `perms` (string, 기본값 `x`): The permissions to audit: any of r, w, a, x, in that order
+
+#### `files.passwd-perms`
+
+/etc/passwd는 root 소유, 다른 사용자 쓰기 금지 — 심각도 높음, 파일의 메타데이터를 읽습니다.
+
+/etc/passwd를 root가 소유하고 모드가 0644 또는 더 엄격한지 확인합니다.
+
+**이유.** /etc/passwd에 쓸 수 있는 사람은 UID 0인 계정을 추가할 수 있습니다.
+
+**조치 방법.** `chown root /etc/passwd`와 `chmod 644 /etc/passwd`를 실행하세요.
+
+#### `files.shadow-perms`
+
+/etc/shadow는 root 소유, root만 읽기 — 심각도 높음, 파일의 메타데이터를 읽습니다.
+
+/etc/shadow를 root가 소유하고 모드가 0400 또는 더 엄격한지 확인합니다. Debian 계열은 이 파일을 shadow 그룹의 0640으로 배포하는데, 이 점검은 그 경우를 보고합니다.
+
+**이유.** /etc/shadow의 비밀번호 해시는 읽을 수 있는 사람이 오프라인으로 크래킹할 수 있습니다.
+
+**조치 방법.** `chown root /etc/shadow`와 `chmod 400 /etc/shadow`를 실행하세요.
+
+#### `homes.exists`
+
+로그인 가능 계정의 홈 디렉터리 존재 — 심각도 중간, 위반하는 것을 나열합니다.
+
+로그인 셸이 있는 계정 중에서 홈 디렉터리가 없는 것을 나열합니다.
+
+**이유.** 홈 디렉터리가 없으면 사용자가 "/"로 로그인하게 되고, 시작 파일과 키가 엉뚱한 곳에 생깁니다.
+
+**조치 방법.** 홈 디렉터리를 만들거나(`mkhomedir_helper 사용자`), 계정을 지우거나 잠그세요.
+
+#### `mac.enabled`
+
+강제 접근 제어가 켜져 있음 — 심각도 중간, 식을 평가합니다.
+
+SELinux는 /etc/selinux/config가 SELINUX=enforcing으로 설정되어 있는지 봅니다(permissive는 정책이 거부했을 일을 기록만 하고, disabled는 정책을 불러오지 않습니다). AppArmor는 apparmor 패키지가 설치되어 있고 그 유닛이 활성화되어 있는지 보며, Ubuntu와 Debian의 기본 상태입니다. 실행 중인 시스템에서는 설정된 모듈이 커널에도 켜져 있어야 합니다. 모듈 없이 시작한 커널(부팅 매개변수로 껐거나 모듈 없이 빌드한 커널로, 컨테이너 환경에서 흔합니다)이거나 부팅 뒤에 `setenforce 0`을 실행했다면 실패합니다. 마운트한 루트에서는 다음 부팅에 적용될 설정만 읽습니다. 이 두 가지만 찾습니다. SELinux는 설정 파일이 있는 모든 호스트에서, AppArmor는 Debian 계열 호스트에서만 봅니다(지원하는 RHEL 계열은 SELinux를 씁니다). systemd가 없으면 AppArmor의 유닛을 읽을 수 없으므로, 이때는 SELinux 설정 파일이 있는 곳에만 적용됩니다. 보안을 강화한 컨테이너 런타임으로 호스트를 감싸는 것처럼 서비스를 다른 방식으로 가두는 호스트라면, 그 이유를 적어 예외(waiver)로 기록하세요.
+
+**이유.** 강제 접근 제어는 서비스 자체의 권한과 상관없이 침해된 서비스가 닿을 수 있는 범위를 제한합니다. 그래서 웹 서버의 취약점 하나가 호스트의 나머지를 넘겨주지 않습니다.
+
+**조치 방법.** RHEL 계열: /etc/selinux/config에 `SELINUX=enforcing`을 설정하고 `setenforce 1`을 실행하세요(SELinux를 꺼 두었던 호스트는 먼저 `touch /.autorelabel`로 파일에 레이블을 다시 붙이고 재부팅합니다). Debian과 Ubuntu: `apt install apparmor apparmor-utils`, `systemctl enable --now apparmor`. 커널에 모듈이 없다면 커널 부팅 매개변수에서 `apparmor=0`, `selinux=0`이나 이 모듈이 빠진 `lsm=`을 지우고 재부팅하세요. 컨테이너는 호스트의 커널을 그대로 쓰므로 호스트에서 켜야 합니다.
+
+#### `packages.absent`
+
+점검 항목이 금지하는 패키지가 설치되어 있지 않음 — 심각도 중간, 식을 평가합니다.
+
+매개변수 `package`가 가리키는 패키지가 설치되어 있지 않은지 확인합니다(dpkg나 rpm). 같은 서비스를 제공하는 패키지가 배포판에 여러 개면 `package_2`와 `package_3`의 패키지도 함께 확인합니다. 어느 패키지인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+
+**이유.** 필요하지 않은 패키지는 계속 패치해야 하고 공격받을 수 있는 코드와, 대개는 대기 중인 서비스를 더합니다.
+
+**조치 방법.** 패키지 관리자로 제거하세요(예: `dnf remove 패키지`, `apt remove 패키지`).
+
+**매개변수** (설명은 영어).
+
+- `package` (string, 기본값 ``): The name of the package that must not be installed
+- `package_2` (string, 기본값 ``): Another package of the same service that must not be installed
+- `package_3` (string, 기본값 ``): A third package of the same service that must not be installed
+
+#### `packages.installed`
+
+점검 항목이 요구하는 패키지가 설치되어 있음 — 심각도 중간, 식을 평가합니다.
+
+매개변수 `package`가 가리키는 패키지가 설치되어 있는지 확인합니다(dpkg나 rpm). 어느 패키지인지는 이 점검을 쓰는 프로파일이 정합니다. 제거했지만 설정 파일이 남은 패키지나, 풀기만 했거나 설정이 끝나지 않은 패키지는 설치된 것으로 보지 않습니다. 매개변수는 프로파일만 정합니다.
+
+**이유.** 보안 도구나 서비스가 있어야 하는 점검 항목은 그 패키지가 없으면 충족할 수 없습니다.
+
+**조치 방법.** 패키지 관리자로 설치하세요(예: `dnf install 패키지`, `apt install 패키지`).
+
+**매개변수** (설명은 영어).
+
+- `package` (string, 기본값 ``): The name of the package that must be installed
+
+#### `services.no-automount`
+
+자동 마운터(autofs) 미사용 — 심각도 높음, 위반하는 것을 나열합니다.
+
+자동 마운터(autofs)가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다.
+
+**이유.** 자동 마운터는 접근할 때 파일 시스템을 마운트하므로, 로컬이나 원격 파일 시스템이 뜻하지 않게 드러날 수 있습니다.
+
+**조치 방법.** 필요한 것이 없다면 autofs를 끄세요(`systemctl disable --now autofs`).
+
+#### `services.unit-active`
+
+점검 항목이 요구하는 systemd 유닛이 실행 중임 — 심각도 중간, 식을 평가합니다.
+
+매개변수 `unit`이 가리키는 systemd 유닛(예: firewalld.service)이 실행 중인 호스트에서 활성 상태인지, 그리고 활성화되어 있어 다음 부팅에도 시작하고 마스크되어 있지 않은지 확인합니다. 마운트한 루트에서는 실행되는 것이 없으므로 부팅할 때 시작하는지만 봅니다. 어느 유닛인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+
+**이유.** 시작하도록 설정되어 있어도 멈췄거나 실패한 서비스는 아무것도 지키지 못하고, 손으로 시작한 서비스는 다음에 부팅하면 사라집니다.
+
+**조치 방법.** 유닛을 활성화하고 시작하세요(`systemctl enable --now 유닛`). 마스크되어 있다면 먼저 풀어야 합니다(`systemctl unmask 유닛`). 유닛이 계속 실행되지 않으면 `systemctl status 유닛`에서 이유를 확인하세요.
+
+**매개변수** (설명은 영어).
+
+- `unit` (string, 기본값 ``): The systemd unit that must be running, for example firewalld.service
+
+#### `services.unit-masked`
+
+점검 항목이 금지하는 systemd 유닛이 마스크되어 있음 — 심각도 중간, 식을 평가합니다.
+
+매개변수 `unit`이 가리키는 systemd 유닛(예: ctrl-alt-del.target)이 마스크되어 있는지, 즉 /dev/null에 연결되어 아무것도 그 유닛을 시작할 수 없는지 확인합니다. 어느 유닛인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+
+**이유.** 서버에서 절대 실행되면 안 되는 유닛(키 입력으로 재부팅하는 것, 있을 곳이 없는 서비스)이 있습니다. 마스크해야 다른 유닛이나 사람이 시작하는 것까지 막을 수 있습니다.
+
+**조치 방법.** 유닛을 마스크하세요(`systemctl mask 유닛`). 설치되어 있지 않은 유닛도 마스크할 수 있습니다. 파일이 이미 있다는 오류가 나오면 먼저 `systemctl disable 유닛`을 실행하세요.
+
+**매개변수** (설명은 영어).
+
+- `unit` (string, 기본값 ``): The systemd unit that must be masked, for example ctrl-alt-del.target
+
+#### `ssh.match-setting`
+
+점검 항목이 정한 sshd 설정을 바꾸는 Match 블록이 없음 — 심각도 중간, 위반하는 것을 나열합니다.
+
+OpenSSH 서버 설정의 `Match` 블록 중에서 매개변수 `setting`이 가리키는 키워드를 정규 표현식 `pattern`과 일치하지 않는 값으로 정하는 것을 나열합니다. 어느 설정을 어떤 값으로 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+
+**이유.** Match 블록은 조건에 맞는 연결에 대해 전역 설정을 덮어쓰므로, 전역 값이 맞아도 특정 네트워크나 사용자 그룹에 대해서는 되돌려질 수 있습니다.
+
+**조치 방법.** Match 블록에서 그 키워드를 지우거나, 그 블록에서도 요구하는 값으로 정하세요.
+
+**매개변수** (설명은 영어).
+
+- `pattern` (string, 기본값 ``): A regular expression the whole value must match, for example no
+- `setting` (string, 기본값 ``): The sshd_config keyword in lower case, for example permitemptypasswords
+
+#### `ssh.review-other-server`
+
+OpenSSH가 아닌 SSH 서버의 설정 검토 — 심각도 높음, 사람이 검토합니다(`MANUAL`).
+
+OpenSSH가 아닌 SSH 서버(dropbear, tinysshd, lshd, wolfsshd, Tectia)를 systemd 유닛, init 스크립트, inetd, xinetd가 시작할 때 적용됩니다. 설정을 검토할 수 있도록 어떤 서버를 무엇이 시작하는지 보여 줍니다. OpenSSH도 이런 서버도 없는 실행 중인 호스트에서는 루프백이 아닌 TCP 22번 포트가 열려 있을 때도 적용됩니다. 다른 SSH 점검은 OpenSSH 설정만 읽으므로 이런 서버를 통한 로그인은 판정하지 못합니다. 그 밖에는 해당하지 않으며, 서버가 설치만 되어 있고 시작되지 않을 때도 해당하지 않습니다.
+
+**이유.** sshd_config를 안전하게 설정해도 다른 SSH 서버가 함께 실행되고 있으면 그쪽으로는 여전히 로그인할 수 있습니다.
+
+**조치 방법.** 필요 없는 서버라면 끄고, 필요하다면 점검 항목이 요구하는 대로 설정하세요. dropbear는 설정을 옵션으로 받습니다(Debian과 Ubuntu에서는 /etc/default/dropbear). `-w`는 root 로그인을, `-s`는 비밀번호 로그인을 거부하고, `-T`는 인증 시도 횟수를 제한하고, `-I`는 유휴 연결을 끊습니다. tinysshd는 비밀번호 로그인이 없지만 root가 키로 로그인할 수 있습니다.
+
+#### `ssh.setting`
+
+점검 항목이 정한 sshd 설정이 요구하는 값으로 설정되어 있음 — 심각도 중간, 식을 평가합니다.
+
+/etc/ssh 아래의 OpenSSH 서버 설정 파일이 매개변수 `setting`이 가리키는 키워드(소문자, 예: permitemptypasswords)를 직접 정하고, 서버가 실제로 쓰는 값이 정규 표현식 `pattern`과 전체가 일치하는지 확인합니다(대소문자는 가리지 않습니다). 기본값은 무엇이든 인정하지 않고, 파일의 줄을 대신하는 서버 명령줄의 옵션(`-o`, 예: /etc/sysconfig/sshd)도 인정하지 않습니다. 이 점검을 쓰는 기준이 파일에 그 줄이 있을 것을 요구하기 때문입니다. `Match` 블록은 따로 점검합니다(ssh.match-setting). 어느 설정을 어떤 값으로 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+
+**이유.** 설정 파일에 줄이 있으면 업데이트나 다른 버전의 OpenSSH가 기본값을 바꿔도 설정이 유지되고, 누군가 정한 값이라는 것도 알 수 있습니다.
+
+**조치 방법.** /etc/ssh/sshd_config에서, 또는 /etc/ssh/sshd_config.d의 파일 중 같은 키워드를 정하는 다른 파일보다 먼저 읽히는 파일에서 그 키워드를 요구하는 값으로 정하고(처음 나온 값이 쓰입니다), 서버 명령줄에 그 키워드의 `-o` 옵션이 있으면 지운 뒤 서비스를 다시 불러오세요(`systemctl reload sshd`).
+
+**매개변수** (설명은 영어).
+
+- `pattern` (string, 기본값 ``): A regular expression the whole value must match, for example no
+- `setting` (string, 기본값 ``): The sshd_config keyword in lower case, for example permitemptypasswords
+
+#### `sysctl.dmesg-restrict`
+
+커널 로그는 권한 있는 사용자만 읽을 수 있음 — 심각도 낮음, 설정 하나를 비교합니다.
+
+커널 매개변수 kernel.dmesg_restrict를 확인합니다(1이면 dmesg를 권한 있는 사용자만 볼 수 있습니다). 실행 중인 호스트에서는 커널이 알려 주는 값을 쓰고, 마운트한 루트에서는 부팅할 때 sysctl.d(5)의 파일이 정하는 값을 씁니다. 그 파일이 정하지 않은 매개변수는 판단할 수 없습니다.
+
+**이유.** 커널 로그에는 주소, 장치 정보, 실패한 공격의 흔적이 나타날 수 있습니다.
+
+**조치 방법.** /etc/sysctl.d의 파일에 `kernel.dmesg_restrict = 1`을 설정하고 `sysctl --system`으로 적용하세요.
+
+#### `sysctl.icmp-broadcast`
+
+브로드캐스트 주소로 온 ping을 무시함 — 심각도 낮음, 설정 하나를 비교합니다.
+
+커널 매개변수 net.ipv4.icmp_echo_ignore_broadcasts를 확인합니다(1이면 브로드캐스트 ping에 응답하지 않습니다). 실행 중인 호스트에서는 커널이 알려 주는 값을 쓰고, 마운트한 루트에서는 부팅할 때 sysctl.d(5)의 파일이 정하는 값을 씁니다. 그 파일이 정하지 않은 매개변수는 판단할 수 없습니다.
+
+**이유.** 브로드캐스트 ping에 응답하면 공격자가 이 호스트를 이용해 피해자 쪽으로 가는 트래픽을 증폭할 수 있습니다.
+
+**조치 방법.** /etc/sysctl.d의 파일에 `net.ipv4.icmp_echo_ignore_broadcasts = 1`을 설정하고 `sysctl --system`으로 적용하세요.
+
+#### `sysctl.parameter`
+
+점검 항목이 정한 커널 매개변수가 요구하는 값임 — 심각도 중간, 식을 평가합니다.
+
+매개변수 `name`이 가리키는 커널 매개변수(예: kernel.kexec_load_disabled)의 값이 매개변수 `value`와 정확히 같은지 확인합니다. 실행 중인 호스트에서는 커널이 알려 주는 값을 쓰고, 마운트한 루트에서는 부팅할 때 sysctl.d(5)의 파일이 정하는 값을 씁니다. 파일이 정하지 않은 매개변수와 커널에 없는 매개변수(IPv6를 끈 호스트의 IPv6 매개변수 등)는 판단할 수 없습니다. 어느 매개변수를 어떤 값으로 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+
+**이유.** 커널과 네트워크 스택의 보호 기능 중에는 매개변수로 켜기 전까지 꺼져 있거나 기준보다 약한 것이 많습니다.
+
+**조치 방법.** /etc/sysctl.d의 파일에서 그 매개변수를 요구하는 값으로 정하고(예: `kernel.kexec_load_disabled = 1`) `sysctl --system`으로 적용하세요.
+
+**매개변수** (설명은 영어).
+
+- `name` (string, 기본값 ``): The kernel parameter with dots, for example kernel.kexec_load_disabled
+- `value` (string, 기본값 ``): The value it must have, for example 1
+
+#### `sysctl.syncookies`
+
+TCP SYN 쿠키가 켜져 있음 — 심각도 중간, 설정 하나를 비교합니다.
+
+커널 매개변수 net.ipv4.tcp_syncookies를 확인합니다(1이면 연결 대기열이 가득 찼을 때 쏟아지는 연결 시도에 쿠키로 응답합니다). 실행 중인 호스트에서는 커널이 알려 주는 값을 쓰고, 마운트한 루트에서는 부팅할 때 sysctl.d(5)의 파일이 정하는 값을 씁니다. 그 파일이 정하지 않은 매개변수는 판단할 수 없습니다.
+
+**이유.** SYN 쿠키는 반쯤 열린 연결이 쏟아져도 연결 대기열의 메모리가 바닥나지 않게 막아 줍니다.
+
+**조치 방법.** /etc/sysctl.d의 파일에 `net.ipv4.tcp_syncookies = 1`을 설정하고 `sysctl --system`으로 적용하세요.
+
 ## stig-ubuntu2204 (리비전 6)
 
 Canonical Ubuntu 22.04 LTS STIG(V2R8) 중 vmsctl이 점검하는 항목
@@ -2185,7 +2698,7 @@ ufw가 부팅할 때 필터링을 시작하는지 확인합니다. /etc/ufw/ufw.
 
 **이유.** 필요하지 않은 패키지는 계속 패치해야 하고 공격받을 수 있는 코드와, 대개는 대기 중인 서비스를 더합니다.
 
-**조치 방법.** 패키지 관리자로 제거하세요(예: `apt remove 패키지`).
+**조치 방법.** 패키지 관리자로 제거하세요(예: `dnf remove 패키지`, `apt remove 패키지`).
 
 **매개변수** (설명은 영어).
 
@@ -2201,7 +2714,7 @@ ufw가 부팅할 때 필터링을 시작하는지 확인합니다. /etc/ufw/ufw.
 
 **이유.** 보안 도구나 서비스가 있어야 하는 점검 항목은 그 패키지가 없으면 충족할 수 없습니다.
 
-**조치 방법.** 패키지 관리자로 설치하세요(예: `apt install 패키지`).
+**조치 방법.** 패키지 관리자로 설치하세요(예: `dnf install 패키지`, `apt install 패키지`).
 
 **매개변수** (설명은 영어).
 
@@ -2229,7 +2742,7 @@ ufw가 부팅할 때 필터링을 시작하는지 확인합니다. /etc/ufw/ufw.
 
 **이유.** 서버에서 절대 실행되면 안 되는 유닛(키 입력으로 재부팅하는 것, 있을 곳이 없는 서비스)이 있습니다. 마스크해야 다른 유닛이나 사람이 시작하는 것까지 막을 수 있습니다.
 
-**조치 방법.** 유닛을 마스크하세요(`systemctl mask 유닛`).
+**조치 방법.** 유닛을 마스크하세요(`systemctl mask 유닛`). 설치되어 있지 않은 유닛도 마스크할 수 있습니다. 파일이 이미 있다는 오류가 나오면 먼저 `systemctl disable 유닛`을 실행하세요.
 
 **매개변수** (설명은 영어).
 

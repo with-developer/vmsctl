@@ -271,6 +271,34 @@ func (o *osFS) ReadLink(name string) (string, error) {
 	return target, nil
 }
 
+// readACL reads the attribute through /proc/self/fd, as reopen does: fgetxattr does not take an O_PATH descriptor, and this
+// needs no permission on the file and opens nothing.
+func (o *osFS) readACL(name string) (*ACL, error) {
+	if err := checkPath("getfacl", name); err != nil {
+		return nil, err
+	}
+	r, err := o.resolve(name, true)
+	if err != nil {
+		return nil, pathErr("getfacl", name, err)
+	}
+	defer unix.Close(r.fd)
+	buf := make([]byte, 1<<16) // the most that an attribute can hold (XATTR_SIZE_MAX)
+	n, err := retry(func() (int, error) {
+		return unix.Getxattr("/proc/self/fd/"+strconv.Itoa(r.fd), "system.posix_acl_access", buf)
+	})
+	switch {
+	case errors.Is(err, unix.ENODATA), errors.Is(err, unix.EOPNOTSUPP):
+		return nil, nil
+	case err != nil:
+		return nil, pathErr("getfacl", name, err)
+	}
+	acl, err := parseACL(buf[:n])
+	if err != nil {
+		return nil, pathErr("getfacl", name, err)
+	}
+	return acl, nil
+}
+
 func (o *osFS) ReadFile(name string) ([]byte, error) { return o.read(name, anySecret, MaxReadSize) }
 
 // readSensitive reads a denylisted file for a parser in this package.

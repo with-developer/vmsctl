@@ -1,17 +1,25 @@
-# The DISA STIG profile (Ubuntu 22.04)
+# The DISA STIG profiles (Ubuntu 22.04 and RHEL 9)
 
-`stig-ubuntu2204` checks a host against the controls of the
-[Canonical Ubuntu 22.04 LTS Security Technical Implementation Guide](https://public.cyber.mil/stigs/) (STIG), version V2R8, that
-the US Department of Defense publishes through DISA. It is vmsctl's profile for a US baseline.
+vmsctl's profiles for a US baseline check a host against the controls of a Security Technical Implementation Guide
+([STIG](https://public.cyber.mil/stigs/)), which the US Department of Defense publishes through DISA:
+
+| Profile | STIG | Controls it checks | For |
+|---|---|---|---|
+| `stig-ubuntu2204` | Canonical Ubuntu 22.04 LTS, V2R8 | 76 of 188 | Ubuntu 22.04 |
+| `stig-rhel9` | Red Hat Enterprise Linux 9, V2R10 | 164 of 445 | RHEL 9, Rocky Linux 9, AlmaLinux 9 |
 
 ```sh
 sudo vmsctl scan --profile stig-ubuntu2204
+sudo vmsctl scan --profile stig-rhel9
 vmsctl explain UBTU-22-255040          # what a control looks at, why, how to fix it
 ```
 
-## What it covers, and what it does not
+**Neither is a complete STIG assessment.** A scan that passes a profile means that the controls in it pass; it does not mean the host meets the
+STIG. The rest of this page is about Ubuntu 22.04 first, and about [RHEL 9](#rhel-9) at the end.
 
-**This is not a complete STIG assessment.** The profile has the 76 controls (of the 188 of V2R8) that vmsctl can decide, and says
+## What the Ubuntu 22.04 profile covers, and what it does not
+
+The profile has the 76 controls (of the 188 of V2R8) that vmsctl can decide, and says
 nothing about the other 112: the audit rules for system calls, the ownership and mode of system commands and libraries, smart cards and PKI, FIPS, the
 boot loader password, the graphical session, `sudo` policy details and the lockout and other PAM settings are not checked yet. A scan that passes
 the profile means those 76 controls pass; it does not mean the host meets the STIG. Use the STIG's own SCAP content or checklist for an
@@ -28,7 +36,7 @@ assessment, and this profile for what it checks, with the evidence behind each r
 
 (Control IDs are `UBTU-22-` followed by the number.)
 
-## How a control is mapped
+## How a control of Ubuntu 22.04 is mapped
 
 A check is mapped to a control only when it decides exactly what the STIG requires, with the STIG's own number as a parameter where it
 fixes one (60 days, 15 characters, 900 seconds). A looser check would let a host pass a control that it fails, which vmsctl does not do:
@@ -75,3 +83,70 @@ path must be the STIG's own (`/bin/su`, not `/usr/bin/su`). A rule narrowed by a
 `never` rule for a path removes it, also when it has another name of the same file (`/usr/bin/su` for `/bin/su`), and a `never` rule that names no path makes the result `ERROR`; a rule on a directory counts for the directory
 only. More controls come as the checks they need exist (the audit rules for system
 calls are the largest group left).
+
+## RHEL 9
+
+`stig-rhel9` has the 164 controls (of the 445 of V2R10) that vmsctl can decide with what it reads today, and says nothing about the other 281: mount options and separate file systems, the modes and owners of system files, commands and libraries, FIPS and the
+crypto policies, the audit rules for system calls, auditd.conf, sudo policy details, kernel modules, the boot loader, the graphical session, smart
+cards and SSSD are not checked yet. The control IDs, their importance and the check texts are those of the STIG that DISA published on 30 September 2026, compared with the
+control list that [ComplianceAsCode](https://github.com/ComplianceAsCode/content) has for it; the titles are vmsctl's own.
+
+| Area | Controls |
+|---|---|
+| Packages | installed: `215010`, `215075`, `215080`, `215085`, `215090`, `215095`, `215100`, `215101`, `251010`, `252010`, `255010`, `255020`, `431025`, `431030`, `432010`, `433010`, `611175`, `611185`, `651010`, `652010`, `652015`, `653010`, `653130` (such as firewalld, chrony, fapolicyd, aide, rsyslog, audit); not installed: `215015`, `215020`, `215025`, `215040`, `215045`, `215050`, `215055`, `215060`, `215070` (vsftpd, sendmail, nfs-utils, telnet-server, gssproxy, iprutils, tuned, tftp-server, the X server) |
+| Services | running and started at boot: `211040`, `251015`, `252015`, `255015`, `433015`, `611180`, `652020`, `653015` (the journal, firewalld, chronyd, sshd, fapolicyd, pcscd, rsyslog, auditd); masked: `211050`, `211055`, `213100`, `213115` (Ctrl-Alt-Delete, the debug shell, core dumps of systemd, kdump); not started: `231040` (autofs) |
+| Kernel parameters | `213010` to `213040`, `213075`, `213080`, `213105`, `251045`, `253010` to `253075`, `254010` to `254040` |
+| SSH | `255030` to `255050`, `255080` to `255100`, `255135` to `255165`, `255175` |
+| Files | `232075`, `232130`, `232150` (/etc/passwd and /etc/shadow), `431010` (SELinux enforcing) |
+| Accounts and passwords | `411010`, `411020`, `411030`, `411035`, `411065`, `411100`, `412050`, `412065`, `611075`, `611140`, `611155`; the lock after failed logins: `411075` to `411090`, `412045`; the rules for new passwords: `611060` to `611070`, `611090` to `611130` |
+| Audit rules | the commands: `654030` to `654060`, `654085` to `654095`, `654105` to `654200`; the files: `654215` to `654245` |
+
+(Control IDs are `RHEL-09-` followed by the number. The [page of the profile](https://with-developer.github.io/vmsctl/stig/rhel9/) has them all, with
+what each looks at.)
+
+**The rebuilds.** DISA wrote the STIG for RHEL 9 only. The profile also applies to Rocky Linux 9 and AlmaLinux 9, whose packages, paths, defaults and
+units are those of RHEL, so the same settings are read in the same way; the packages that the controls name exist in all of them. For a rebuild the
+result says how the host is configured, not that a STIG for it is met: there is none. `215010` (subscription-manager) means little on a host
+without a subscription; record a [waiver](configuration.md#waivers) for it. On any other host every control is `NOT_APPLICABLE`.
+
+**The same principle.** A check is mapped only when it decides what the STIG's check text asks for, or more, never less. Many controls of this STIG ask
+that a setting is written in a file, and call a missing or commented line a finding also where the default is right. So `ssh.setting`,
+`accounts.lockout-setting` and `accounts.pwquality-file-setting` count no default. Controls whose nearest check is looser are left out, for example
+`611010` (`retry` in pwquality.conf: the option on the PAM line that Enterprise Linux ships replaces it), `412035` (`TMOUT`: the existing check also accepts
+it in /etc/bashrc), `213070` (ASLR: the STIG also wants a line in a sysctl file) and `232250` and `232255` (files without an owner or group: vmsctl does not look into
+the storage of container engines, such as /var/lib/containers).
+
+**Exceptions with documentation.** For several controls the STIG accepts what it forbids when the need is documented with the ISSO: a forbidden
+package, core dumps, X11 forwarding, GSSAPI. vmsctl cannot see such a document, so the control fails until a waiver records the reason. A few controls do not
+apply in cases that a scan cannot see either, such as another multifactor method for `255035` or central account locking for `411085`, or IPv6
+turned off with `net.ipv6.conf.all.disable_ipv6` for `254010` to `254040`: use a waiver there too.
+
+**Stricter than the STIG:**
+
+- The services must be enabled as well as active, so that they run after a reboot too (`services.unit-active`). In a mounted root, where nothing
+  runs, only that is checked.
+- `213115` (kdump) and `213100` ask for a masked unit also when the unit does not exist or when `213040` already turns core dumps off.
+- The SSH controls also fail when a `Match` block sets another value for some users, and are `MANUAL` when the host starts another SSH server
+  (dropbear), whose settings a person has to look at. An option on the server's command line
+  (`-o`), which replaces the line of the file, fails. Without any SSH server they do not apply, and `255010` fails.
+- The lock controls ask that pam_faillock is in the PAM stacks of the login and of the SSH server and really locks, not only that faillock.conf has the
+  line; an option on the PAM line, which replaces the file's, fails. They judge the lock of ordinary accounts: a line of the stack that skips pam_faillock for
+  root alone is not seen, and `411080` says only that faillock.conf has `even_deny_root`, as the STIG's check does. The password controls ask the same of pam_pwquality, and a credit of 0 or
+  `maxrepeat = 0` fails.
+- `411030` and `411065` look at all accounts and at all with a login shell, not only at those of people; `611155` also finds an empty field in /etc/passwd.
+- `215060` fails for a TFTP server in secure mode too.
+
+**Where the STIG's command can print something else:**
+
+- `grep` over the SSH files shows every line, and sshd uses the first. `/etc/ssh/sshd_config.d/50-redhat.conf` has `GSSAPIAuthentication yes` and
+  `X11Forwarding yes`; a `no` in a file that is read before it (`00-stig.conf`) is what the server does, and vmsctl passes `255135` and `255155`. An
+  assessor who counts every line asks you to remove the others as well.
+- `411035` passes a system account whose shell is `/bin/sync`, `/sbin/halt` or `/sbin/shutdown`, under any name: they run one command and give no
+  interactive shell. The STIG's command leaves out only the accounts named sync, halt and shutdown.
+- `unlock_time = never` is the same as 0 for pam_faillock and passes `411090`.
+- The audit rules are the ones that the host loads at boot, as in the Ubuntu profile, and not the running ones that `auditctl -l` prints. What the section above
+  says about audit rules holds here as well, but for the paths: the STIG of RHEL has them under /usr (`/usr/bin/su`).
+- A kernel parameter that does not exist, such as the `net.ipv6` ones when IPv6 is off at boot (`ipv6.disable=1`), makes the result `ERROR`, not a
+  pass. So does one that vmsctl may not read: `net.core.bpf_jit_harden` needs root.
+
+The profile was checked on Rocky Linux 9.8 with systemd running, as installed and after the STIG's fixes, against the STIG's own check commands for 133 of its controls.

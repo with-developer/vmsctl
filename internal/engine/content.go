@@ -209,7 +209,8 @@ type Profile struct {
 	Revision int    `yaml:"revision"`
 	Title    string `yaml:"title"`
 	TitleKo  string `yaml:"title_ko"`
-	// OS names the operating systems the profile is for, as ID-VERSION_ID of /etc/os-release (ubuntu-22.04). On any other host every
+	// OS names the operating systems the profile is for, as ID-VERSION_ID of /etc/os-release (ubuntu-22.04), or ID and the first
+	// parts of VERSION_ID for all releases below it (rhel-9 for 9.0 to 9.10). On any other host every
 	// control is NOT_APPLICABLE, with the reason: a standard written for one distribution says nothing true about another. Empty: any.
 	OS []string `yaml:"os"`
 	// StandardControls is how many controls the standard itself has, when the profile maps only some of them (the dashboard says
