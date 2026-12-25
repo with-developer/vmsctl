@@ -95,6 +95,38 @@ var scriptForms = map[string]string{
 	"an element of an array":                  "X[0]=tool\nX[1]=NAME\nfor d in \"${X[@]}\"; do $SBIN/$d OPTION; done\n",
 	"behind a shift of numbers":               "((mask = 1 << 3))\nP=/opt/x\n$P/sbin/NAME OPTION\n",
 	"options like those of start-stop-daemon": "P=/opt/x\nstart-stop-daemon --start --exec $P/sbin/NAME -- OPTION -K --stop\n",
+	"stop before start":                       "/etc/init.d/svc stop\n/etc/init.d/svc start\n",
+	"restart above start":                     "case $1 in\nrestart) $0 stop; $0 start ;;\nstart) /opt/x/start.sh ;;\nesac\n",
+	"an action of a branch":                   "if [ \"$1\" = start ]; then A=start; else A=stop; fi\nfor s in cron NAME; do /etc/init.d/$s $A; done\n",
+	"an action of a case":                     "case $1 in start) A=start ;; stop) A=stop ;; esac\nfor s in cron NAME; do /etc/init.d/$s $A; done\n",
+	"an action behind a test":                 "A=start\n[ \"$1\" = stop ] && A=stop\n/etc/init.d/svc $A\n",
+	"an action of a test only":                "A=$1\n[ -z \"$A\" ] && A=stop\n/etc/init.d/svc $A\n",
+	"an action with a default":                "A=$1\n/etc/init.d/svc ${A:-stop}\n",
+	"an action of a function":                 "A=start\nstop() { A=stop; }\n/etc/init.d/svc $A\n",
+	"an action of set":                        "set -- start\n[ -f /x ] && set -- stop\n/etc/init.d/svc $1\n",
+	"an action in a command":                  "C='/etc/init.d/svc start'\n[ \"$1\" = stop ] && C='/etc/init.d/svc stop'\n$C\n",
+	"an action in an array":                   "C=(/etc/init.d/svc start)\n[ \"$1\" = stop ] && C=(/etc/init.d/svc stop)\n\"${C[@]}\"\n",
+	"no action":                               "for s in cron NAME; do /etc/init.d/$s; done\n",
+	"an option of a branch":                   "D=/opt/x/sbin\nif [ \"$1\" = start ]; then OP=--start; else OP=--stop; fi\nstart-stop-daemon $OP --exec $D/NAME -- OPTION\n",
+	"an option of a function":                 "D=/opt/x/sbin\nOP=-S\nstop() { OP=-K; }\nstart-stop-daemon \"$OP\" -x $D/NAME -- OPTION\n",
+	"options of a branch":                     "D=/opt/x/sbin\nOP=\"--start --exec $D/NAME\"\n[ \"$1\" = stop ] && OP='--stop --pidfile /run/x.pid'\nstart-stop-daemon $OP\n",
+	"arguments of a branch":                   "D=/opt/x/sbin\nargs=(-V)\n[ \"$1\" = start ] && args=(OPTION)\n$D/NAME \"${args[@]}\"\n",
+	"arguments that a branch adds":            "D=/opt/x/sbin\nargs=(OPTION)\n[ \"$1\" = test ] && args+=(-t -T -v -V)\n$D/NAME \"${args[@]}\"\n",
+	"arguments of an element":                 "D=/opt/x/sbin\nargs[0]=-V\nargs[0]=-D\n$D/NAME \"${args[@]}\"\n",
+	"arguments of a function":                 "D=/opt/x/sbin\nargs=(OPTION)\nshow() { args=(-t -v -V); }\n$D/NAME \"${args[@]}\"\n",
+	"another program in a branch":             "D=/opt/x/sbin\nCMD=(/usr/bin/tool -D)\nif [ \"$1\" = start ]; then CMD=(NAME OPTION); fi\nnohup \"${CMD[@]}\"\n",
+	"another program of a function":           "PATH=/opt/x/sbin\nCMD=(NAME OPTION)\ntest() { CMD=(tool); }\n\"${CMD[@]}\"\n",
+	"an element that is set twice":            "PATH=/opt/x/sbin\nX[0]=tool\nX[0]=NAME\n\"${X[@]}\"\n",
+	"options of a function":                   "D=/opt/x/sbin\nOPTS=\"OPTION\"\ntest() { OPTS='-t -v -V'; }\n$D/NAME $OPTS\n",
+	"an array for bash -c":                    "D=/opt/x/sbin\nCMD=(nohup $D/NAME OPTION)\nbash -c \"${CMD[*]}\"\n",
+	"an array for su -c":                      "D=/opt/x/sbin\nCMD=($D/NAME OPTION)\nsu root -c \"${CMD[*]}\"\n",
+	"the keys of an array":                    "declare -A M=([tool]=\"-D\" [NAME]=\"-D\")\nfor d in \"${!M[@]}\"; do /opt/x/sbin/$d ${M[$d]}; done\n",
+	"the key of an element":                   "declare -A M\nM[tool]=-D\nM[\"NAME\"]=-D\nfor d in \"${!M[@]}\"; do $SBIN/$d ${M[$d]}; done\n",
+	"a shift in brackets":                     "P=/opt/x\nm=$(( (1 + (2)) << 3 ))\n$P/sbin/NAME OPTION\n",
+	"a shift behind brackets":                 "P=/opt/x\n(( m = (1 + (2)) << 3 ))\n$P/sbin/NAME OPTION\n",
+	"a shift over lines":                      "P=/opt/x\n((\n  m = 1 << 3\n))\n$P/sbin/NAME OPTION\n",
+	"an old shift":                            "P=/opt/x\nm=$[1<<3]\n$P/sbin/NAME OPTION\n",
+	"a shell in two shells":                   "P=/opt/x\n((echo '(') ; ($P/sbin/NAME OPTION))\n",
 	"a here-document of a shell":              "P=/opt/x\nsh <<EOF\n$P/sbin/NAME OPTION\nEOF\n",
 	"a here-document of a loop":               "while read d; do\n  /opt/x/sbin/$d OPTION\ndone <<EOF\nNAME\nEOF\n",
 }
@@ -104,6 +136,7 @@ func withFiles(m *hostfs.MemFS, d ranDaemon) *hostfs.MemFS {
 		AddFile("/opt/x/start.sh", "#!/bin/sh\nD=/opt/x/sbin\nexec $D/"+d.name+" "+d.option+"\n", 0o755, 0, 0).
 		AddSymlink("/opt/x/sbin/other", d.name).
 		AddFile("/opt/x/lib.sh", "launch() {\n  /opt/x/sbin/$1 "+d.option+"\n}\n", 0o644, 0, 0).
+		AddFile("/etc/init.d/svc", "#!/bin/sh\ncase $1 in\nstart) /opt/x/start.sh ;;\nesac\n", 0o755, 0, 0).
 		AddFile("/lib/init/init-d-script", "do_start() { start-stop-daemon --start --exec $DAEMON -- $DAEMON_ARGS; }\n", 0o755, 0, 0)
 }
 
@@ -194,11 +227,12 @@ func TestScriptsThatStartNoServer(t *testing.T) {
 			"it stops the server, and a file":      "P=/opt/x/sbin\nstop() { start-stop-daemon --pidfile $PID --stop --exec $P/NAME; }\nPID=/run/x.pid\n",
 			"a tool of another place":              ". /etc/default/none\nP=/opt/x/sbin\n$BIN/pidof $P/NAME\n$BIN/ldd $P/NAME\n[ -x /opt/y/bin/killproc ] || killproc $P/NAME\n",
 			"it looks for the server":              "P=/opt/x/sbin\ncommand -v $P/NAME >/dev/null || exit 0\nstart-stop-daemon -Kq -x $P/NAME\n",
+			"another script to stop":               "/etc/init.d/svc stop\n/etc/init.d/svc status\n",
 			"a here-document":                      "cat <<EOF\nthere is no process named NAME here\nEOF\n$DAEMON\n",
 			"a checksum":                           "P=/opt/x/sbin\nsha256sum $P/NAME\nldd $P/NAME\n",
 			"a test through start-stop-daemon":     "P=/opt/x/sbin\nstart-stop-daemon --start --exec /usr/bin/tool -- $X\n$DAEMON\n",
 		} {
-			if name == "a tool of another place" && d.name == "snmpd" {
+			if (name == "a tool of another place" || name == "another script to stop") && d.name == "snmpd" {
 				continue // scanScript counts every path of a server that a check wants off
 			}
 			c := scanChecks(t, e, hostfs.NewTestHost(withFiles(scriptHost(d, script), d), nil, false))[d.check]

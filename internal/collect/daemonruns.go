@@ -104,6 +104,8 @@ type daemonRuns struct {
 	signs bool
 	// unread is true when a file with settings cannot be read, and hidden when a script cannot.
 	unread, hidden bool
+	// loose is true for a command with options from a variable, see withOptions.
+	loose bool
 }
 
 func newDaemonRuns(units *unitFiles) *daemonRuns {
@@ -200,7 +202,7 @@ func (s *daemonRuns) run(words []string) {
 	name := path.Base(program)
 	switch {
 	case path.Base(path.Dir(program)) == "init.d": // an init script can have the name of a server, and is read when it is known
-		if len(words) > 1 && !slices.Contains(keepsStopped, words[1]) && strings.Contains(name, notKnown) {
+		if strings.Contains(name, notKnown) && (len(words) == 1 || !slices.Contains(keepsStopped, words[1])) {
 			s.opens(name)
 		}
 	case strings.Contains(name, notKnown):
@@ -373,6 +375,16 @@ func launched(words []string) (commands [][]string) {
 	return commands
 }
 
+// withOptions calls f for a command, which can have options from a variable or an array. They do not say that a server only
+// tests something: another branch, or a function that is not called, can have set the variable.
+func (s *daemonRuns) withOptions(loose bool, f func()) {
+	if s != nil && loose {
+		defer func(before bool) { s.loose = before }(s.loose)
+		s.loose = true
+	}
+	f()
+}
+
 // add adds a server, unless its arguments only make it test something.
 func (s *daemonRuns) add(d *watchedDaemon, program string, words []string) {
 	args := make([]commandArg, 0, min(len(words), 100))
@@ -382,7 +394,7 @@ func (s *daemonRuns) add(d *watchedDaemon, program string, words []string) {
 		}
 		args = append(args, commandArg{text: w, open: strings.Index(w, notKnown)})
 	}
-	if has := s.started[d.name]; len(has) < 2 && !slices.Contains(has, program) && d.serves(args) {
+	if has := s.started[d.name]; len(has) < 2 && !slices.Contains(has, program) && (s.loose || d.serves(args)) {
 		s.started[d.name] = append(has, program)
 	}
 }
@@ -411,6 +423,9 @@ func (s *daemonRuns) path(p string) *watchedDaemon {
 
 // opens is told of the name of a program that has a part which is not known.
 func (s *daemonRuns) opens(name string) {
+	if s == nil {
+		return
+	}
 	first, _, _ := strings.Cut(name, notKnown)
 	last := name[strings.LastIndex(name, notKnown)+len(notKnown):]
 	for _, d := range watchedDaemons {

@@ -374,8 +374,11 @@ apply. What a script that a unit, OpenRC or init runs starts was not looked at. 
 - **A program that is not known counts as a server only with a sign of it**: the rest of its name fits (`$DIR/smb$X`), and a variable,
   a list or the name of the init script (as a whole word) has the name of the server. Most scripts run something that is not known, and no check would say anything otherwise. The name in a message
   (`"a file named x"`), a comment, an option such as `--chuid named`, or after `service` and the like is none. Nor is a call of another init
-  script that starts nothing (`/etc/init.d/$s stop`, `status` or `reload`). With `start`, `restart` or `force-reload` it is one. The words of an
-  array are signs as those of a list, and `"${NAME[@]}"` is all of them.
+  script that starts nothing (`/etc/init.d/$s stop`, `status` or `reload`). With `start`, `restart` or `force-reload`, or without
+  an argument, it is one. The words of an array are signs as those of a list, and so are the keys of an associative one.
+- **What a variable says to stop or to test something is not believed**, because another branch, or a function that is not called, can have set
+  it: `A=start; [ "$1" = stop ] && A=stop; /etc/init.d/x $A`, `OP=--stop`, `OPTS=-t`. Only the word itself in the command counts. An array that gets
+  words twice can have others than those that are read.
 - A text that is not read to its end (it takes too long) counts when what was read has the name of the server anywhere but in a message.
   More would make the checks `ERROR` on hosts with ordinary long scripts, as the one of `network` in CentOS 6 and `dkms`. What follows a quote
   without an end is read from the next line on.
@@ -391,7 +394,8 @@ seen in the scripts and units that start it, and in no other one.
 
 Not seen: a script in another language, one that comes after so many long ones (2 MiB) that it is not read any more, a program that a helper outside the script's text names,
 and a server that a script only names in a file which a compiled program reads. Also a here-document with a table that `while read` reads, a service that a script starts with `service smbd start`,
-`run-parts`, a program that a glob selects, and a whole command as one string (`daemon "sshd -f x"`).
+`run-parts`, a program that a glob selects, and a whole command as one string (`daemon "sshd -f x"`, `for c in "nmbd -D" "smbd -D"`). Nor a loop with `shift` in a function,
+`for d;`, a list with other separators (`L=nmbd,smbd` with `IFS=,`, `nmbd:-D`), and `mapfile`.
 
 Counted, although nothing starts the server: a script with the name of a server in a list and a program that is not known, also when the one has nothing to do with the
 other (`for p in $PROCS; do $TOOL $p; done`). To tell them apart, each value would need to know where its parts come from.

@@ -371,3 +371,14 @@ func FuzzServersOf(f *testing.F) {
 		}
 	})
 }
+
+// To look for the end of what has none is work too, or else a file of 256 KiB takes minutes.
+func TestWorkOfUnclosedBrackets(t *testing.T) {
+	for _, part := range []string{"a=(", "a+=( ", "(", "((a);", "$[", "$(( ( ))"} {
+		text := strings.Repeat(part, 100000/len(part))
+		r := &commandReader{units: newUnitFiles(hostfs.NewMemFS(), false), dir: "/", vars: map[string]string{}, lost: map[string]bool{}, work: maxCommandWork, env: func(string) (string, varState) { return "", varUnset }}
+		if r.shell(text, nil, 0); r.work >= 0 {
+			t.Errorf("%q: %d left of %d", part, r.work, maxCommandWork)
+		}
+	}
+}
