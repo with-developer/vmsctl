@@ -291,12 +291,12 @@ func unknownTrails(v ref.Val) map[string][][]string {
 	return trails
 }
 
-// eval evaluates p and reports its cost.
-func (e *evalEnv) eval(p *program, act cel.Activation) (ref.Val, uint64, error) {
+// eval evaluates p. The details have its cost, and for an expect expression the values of its parts.
+func (e *evalEnv) eval(p *program, act cel.Activation) (ref.Val, *cel.EvalDetails, error) {
 	if p.ordersMaps {
 		var err error
 		if act, err = e.withMapOrders(act); err != nil {
-			return nil, 0, err
+			return nil, nil, err
 		}
 	}
 	v, det, err := p.prg.ContextEval(e.ctx, act)
@@ -306,11 +306,7 @@ func (e *evalEnv) eval(p *program, act cel.Activation) (ref.Val, uint64, error) 
 		// callers, which tell the expression.
 		panic("panic inside CEL")
 	}
-	var cost uint64
-	if c := det.ActualCost(); c != nil {
-		cost = *c
-	}
-	return v, cost, err
+	return v, det, err
 }
 
 // isCELPanic reports whether err is a panic that cel-go recovered from during an evaluation. It gives an error of no type of its own
@@ -360,7 +356,7 @@ func (e *evalEnv) evaluateCheck(cc *compiledCheck, params map[string]any) outcom
 			return errorOutcome("cannot decide whether the check applies: %s", e.unknownReason(b, cc.applies.reads, v))
 		case v == types.False:
 			return outcome{status: StatusNotApplicable, reason: "applies is false: " + cc.applies.source,
-				evidence: e.pathEvidence(cc.appliesPaths, b.strict)}
+				evidence: e.pathEvidence(cc.appliesPaths, b.strict, nil)}
 		}
 	}
 
@@ -370,7 +366,7 @@ func (e *evalEnv) evaluateCheck(cc *compiledCheck, params map[string]any) outcom
 	case cc.setting != nil:
 		return e.evalSetting(cc, params, b)
 	case cc.expect != nil:
-		v, _, err := e.eval(cc.expect, b.strict)
+		v, det, err := e.eval(cc.expect, b.strict)
 		switch {
 		case err != nil:
 			note := ""
@@ -392,11 +388,15 @@ func (e *evalEnv) evaluateCheck(cc *compiledCheck, params map[string]any) outcom
 		case types.IsUnknown(v):
 			return errorOutcome("%s", e.unknownReason(b, cc.expect.reads, v))
 		}
-		o := outcome{status: StatusFail, evidence: e.pathEvidence(cc.evidencePaths, b.strict)}
 		if v == types.True {
-			o.status = StatusPass
-		} else if c.Failure != "" {
-			o.evidence = append([]Evidence{{Key: "failure", Text: c.Failure}}, o.evidence...)
+			return outcome{status: StatusPass, evidence: e.pathEvidence(cc.evidencePaths, b.strict, nil)}
+		}
+		ds := cc.clauses.decided(det.State())
+		o := outcome{status: StatusFail, evidence: e.pathEvidence(cc.evidencePaths, b.strict, func(p evidencePath) int {
+			return weigh(ds, p, params)
+		})}
+		if c.Failure != "" {
+			o.evidence = append([]Evidence{{Key: failureKey, Text: c.Failure}}, o.evidence...)
 		}
 		return o
 	case cc.over != nil:
@@ -541,8 +541,8 @@ func describeWant(spec *SettingSpec, lo, hi int64) string {
 	return "a value matching " + spec.Matches
 }
 
-// pathEvidence reports the values of fact paths an expression reads.
-func (e *evalEnv) pathEvidence(paths []evidencePath, act cel.Activation) []Evidence {
+// pathEvidence reports the values of fact paths an expression reads; weight, if set, says how much a path had to do with the result.
+func (e *evalEnv) pathEvidence(paths []evidencePath, act cel.Activation, weight func(evidencePath) int) []Evidence {
 	var ev []Evidence
 	for _, p := range paths {
 		v, _, err := e.eval(p.prog, act)
@@ -555,6 +555,9 @@ func (e *evalEnv) pathEvidence(paths []evidencePath, act cel.Activation) []Evide
 			path = strings.Replace(path, "["+p.param+"]", "["+strconv.Quote(key)+"]", 1)
 		}
 		item := Evidence{Key: path}
+		if weight != nil {
+			item.weight = weight(p)
+		}
 		switch {
 		case err != nil && p.mapKey && strings.Contains(err.Error(), "no such key"):
 			// Selecting a fact path fails on a map key the host does not have.
@@ -680,8 +683,10 @@ func (e *evalEnv) matchViolations(cc *compiledCheck, b *bindings, over ref.Val) 
 	}
 	var spent uint64
 	eval := func(p *program) (ref.Val, error) {
-		v, cost, err := e.eval(p, act)
-		spent += cost
+		v, det, err := e.eval(p, act)
+		if cost := det.ActualCost(); cost != nil {
+			spent += *cost
+		}
 		return v, err
 	}
 	o := outcome{status: StatusPass}

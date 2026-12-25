@@ -1,22 +1,25 @@
 id: sysctl.rp-filter
-version: 2
+version: 3
 title: Packets with a source that cannot come from their interface are dropped
 title_ko: 출발지가 인터페이스와 맞지 않는 패킷을 버림
 severity: medium
 description: >-
   Checks that reverse path filtering (rp_filter: 1 strict, 2 loose) is on for every network interface. The kernel uses
-  the higher value of net.ipv4.conf.all.rp_filter and of the interface's own, so "all" covers every interface when it is
-  on. When it is 0, as many distributions leave it, each interface must have its own on, and
-  net.ipv4.conf.default.rp_filter too, which is what an interface added later starts with. On a running host the values
-  are what the kernel reports, for every interface but the loopback one. For a mounted root they are what the files of
-  sysctl.d(5) set at boot. When they do not set "all", or leave it at 0 and turn the filter on with "default" or a wildcard
+  the higher value of net.ipv4.conf.all.rp_filter and of the interface's own, so "all" covers every interface when it
+  is on. When it is 0, as many distributions leave it, each interface must have its own on, and
+  net.ipv4.conf.default.rp_filter too, which is what an interface added later starts with. On a running host the
+  values are what the kernel reports, for every interface but the loopback one. For a mounted root they are what the
+  files of sysctl.d(5) set at boot (and, where ufw starts at boot, the file of its own that it applies then,
+  /etc/ufw/sysctl.conf; where the two disagree, which value is left is not known: ERROR), and a value they do not set
+  is 0, the default of every kernel. When they leave "all" at 0 and turn the filter on with "default" or a wildcard
   (net.ipv4.conf.*.rp_filter), what each interface ends up with is not known: ERROR.
 description_ko: >-
-  모든 네트워크 인터페이스에서 역방향 경로 필터(rp_filter. 1은 엄격, 2는 느슨)가 켜져 있는지 확인합니다. 커널은 net.ipv4.conf.all.rp_filter와 인터페이스
-  자체 값 중 큰 쪽을 쓰므로, "all"이 켜져 있으면 모든 인터페이스에 적용됩니다. 많은 배포판처럼 "all"이 0이면 인터페이스마다 켜져 있어야 하고, 나중에 추가되는
-  인터페이스가 물려받는 net.ipv4.conf.default.rp_filter도 켜져 있어야 합니다. 실행 중인 호스트에서는 루프백을 뺀 모든 인터페이스의 값을 커널에서 읽습니다.
-  마운트한 루트에서는 부팅할 때 sysctl.d(5)의 파일이 정하는 값을 씁니다. 파일이 "all"을 정하지 않거나, "all"은 0으로 두고 "default"나
-  와일드카드(net.ipv4.conf.*.rp_filter)로만 켜면 인터페이스가 실제로 갖는 값을 알 수 없어 ERROR입니다.
+  모든 네트워크 인터페이스에서 역방향 경로 필터(rp_filter. 1은 엄격, 2는 느슨)가 켜져 있는지 확인합니다. 커널은 net.ipv4.conf.all.rp_filter와 인터페이스 자체 값 중 큰 쪽을
+  쓰므로, "all"이 켜져 있으면 모든 인터페이스에 적용됩니다. 많은 배포판처럼 "all"이 0이면 인터페이스마다 켜져 있어야 하고, 나중에 추가되는 인터페이스가 물려받는
+  net.ipv4.conf.default.rp_filter도 켜져 있어야 합니다. 실행 중인 호스트에서는 루프백을 뺀 모든 인터페이스의 값을 커널에서 읽습니다. 마운트한 루트에서는 부팅할 때
+  sysctl.d(5)의 파일이 정하는 값을 쓰고(부팅할 때 ufw가 시작되면 ufw가 적용하는 /etc/ufw/sysctl.conf도 봅니다. 두 쪽의 값이 다르면 어느 값이 남는지 알 수 없어
+  ERROR입니다), 정하지 않은 값은 모든 커널의 기본값인 0으로 봅니다. "all"은 0으로 두고 "default"나 와일드카드(net.ipv4.conf.*.rp_filter)로만 켜면 인터페이스가 실제로
+  갖는 값을 알 수 없어 ERROR입니다.
 rationale: >-
   Reverse path filtering drops packets with forged source addresses.
 rationale_ko: >-
@@ -75,7 +78,11 @@ tests:
     facts:
       sysctl: {live: true, params: {"net.ipv4.conf.all.rp_filter": {value: "0", source: "/proc/sys/net/ipv4/conf/all/rp_filter"}, "net.ipv4.conf.default.rp_filter": {value: "2", source: "/proc/sys/net/ipv4/conf/default/rp_filter"}}}
     want: PASS
-  - name: not set in the files of a mounted root, and the default of the kernel is not known
+  - name: not set in the files of a mounted root is the kernel's default
+    facts:
+      sysctl: {live: false, params: {"net.ipv4.conf.all.rp_filter": {value: "0", explicit: false, source: "the kernel's default"}}, interfaces_without_rp_filter: ["default (not set, the kernel's default)"]}
+    want: FAIL
+  - name: not set in the files of a mounted root whose system is not a supported one
     input: absent
     facts:
       sysctl: {live: false, params: {}}

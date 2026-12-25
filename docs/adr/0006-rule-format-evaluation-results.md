@@ -261,6 +261,12 @@ never contains secrets.
 - `manual`: the guidance and the values of `show`.
 - `NOT_APPLICABLE` and `ERROR`: the deciding facts or the error.
 
+The result keeps the evidence in the order of its keys. An output that shows only the first lines of it (the terminal, CSV,
+Markdown) starts with the `failure:` sentence, then the values that decided a failing `expect`: from the evaluation state, the
+comparisons that came out false (or true, below a `!`), those of the alternative that came closest to holding first. Which these
+are is not in the result, so an output made from a stored one has only the sentence first, and the dashboard, which shows eight lines
+and the rest on a click, keeps the order of the keys (issue #715).
+
 ### 9. Tests
 
 - **Checks** are tested against **fact documents** in the rule file, strictly validated against

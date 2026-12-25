@@ -72,92 +72,10 @@ func (e *Engine) runRuleTests(ctx context.Context, want func(id string) bool) []
 }
 
 func (e *Engine) runCase(ctx context.Context, cc *compiledCheck, tc TestCase) (Status, string, error) {
-	m, err := testHost(tc)
+	o, err := e.evalCase(ctx, cc, tc)
 	if err != nil {
 		return "", "", err
 	}
-	reads := map[string]bool{}
-	for _, name := range cc.vars {
-		reads[name] = true
-	}
-	if len(cc.check.Platforms) > 0 {
-		reads["os"] = true // the platform gate reads the OS
-	}
-	unavailable, incomplete := map[string]bool{}, map[string]bool{}
-	for _, name := range tc.Unavailable {
-		if !reads[name] {
-			return "", "", fmt.Errorf("unavailable: the check does not read %s", name)
-		}
-		unavailable[name] = true
-	}
-	for _, name := range tc.Incomplete {
-		if !reads[name] {
-			return "", "", fmt.Errorf("incomplete: the check does not read %s", name)
-		}
-		incomplete[name] = true
-	}
-	for _, name := range sortedKeys(tc.Facts) {
-		if !reads[name] {
-			return "", "", fmt.Errorf("facts for %s, which the check does not read", name)
-		}
-	}
-
-	// The OS is facts.os, or the test host of the os family. Platforms are
-	// decided from it as in a scan.
-	osDoc, hasOS := tc.Facts["os"]
-	if hasOS && tc.OS != "" {
-		return "", "", errors.New("give os or facts.os, not both")
-	}
-	family := cmp.Or(tc.OS, hostfs.FamilyDebian)
-	if family != hostfs.FamilyDebian && family != hostfs.FamilyRHEL {
-		return "", "", fmt.Errorf("os must be debian or rhel, not %q", family)
-	}
-	var osValue any = osFacts(family)
-	if hasOS {
-		if osValue, err = decodeFacts(reflect.TypeFor[facts.OS](), osDoc); err != nil {
-			return "", "", fmt.Errorf("facts os: %w", err)
-		}
-	}
-	env := &evalEnv{ctx: ctx, collected: map[string]*collected{}, os: osFromFacts(osValue)}
-	if unavailable["os"] {
-		env.os = osFromFacts(nil) // not recognized, as when the os collector fails
-	}
-	if f := cc.check.File; f != nil {
-		// File checks read the case's files through the real file collector.
-		if env.files, err = observeTestFiles(ctx, f, e.writers, m); err != nil {
-			return "", "", err
-		}
-	}
-	for _, name := range cc.vars {
-		var v any
-		switch doc, ok := tc.Facts[name]; {
-		case unavailable[name]:
-			env.collected[name] = &collected{err: errors.New("unavailable in this test")}
-			continue
-		case name == "os":
-			v = osValue
-		case ok:
-			if v, err = decodeFacts(e.collectors[name].Type(), doc); err != nil {
-				return "", "", fmt.Errorf("facts %s: %w", name, err)
-			}
-		case name == "target":
-			v = &facts.Target{Live: true} // a running system unless the case says otherwise
-		default:
-			return "", "", fmt.Errorf("the check reads %s: give its facts or list it as unavailable", name)
-		}
-		env.collected[name] = &collected{facts: Facts{Value: v, Complete: !incomplete[name], Skipped: []string{"test"}}}
-	}
-	params := effectiveParams(cc.check, nil)
-	for name, v := range tc.Params {
-		if err := checkParamValue(cc.check, name, v); err != nil {
-			return "", "", err
-		}
-		if n, ok := v.(int); ok {
-			v = int64(n)
-		}
-		params[name] = v
-	}
-	o := env.evaluate(cc, params)
 	if o.panicked {
 		return "", "", errors.New(o.reason)
 	}
@@ -175,6 +93,96 @@ func (e *Engine) runCase(ctx context.Context, cc *compiledCheck, tc TestCase) (S
 		}
 	}
 	return o.status, strings.Join(detail, "; "), nil
+}
+
+// evalCase evaluates a check against the facts of a test case.
+func (e *Engine) evalCase(ctx context.Context, cc *compiledCheck, tc TestCase) (outcome, error) {
+	m, err := testHost(tc)
+	if err != nil {
+		return outcome{}, err
+	}
+	reads := map[string]bool{}
+	for _, name := range cc.vars {
+		reads[name] = true
+	}
+	if len(cc.check.Platforms) > 0 {
+		reads["os"] = true // the platform gate reads the OS
+	}
+	unavailable, incomplete := map[string]bool{}, map[string]bool{}
+	for _, name := range tc.Unavailable {
+		if !reads[name] {
+			return outcome{}, fmt.Errorf("unavailable: the check does not read %s", name)
+		}
+		unavailable[name] = true
+	}
+	for _, name := range tc.Incomplete {
+		if !reads[name] {
+			return outcome{}, fmt.Errorf("incomplete: the check does not read %s", name)
+		}
+		incomplete[name] = true
+	}
+	for _, name := range sortedKeys(tc.Facts) {
+		if !reads[name] {
+			return outcome{}, fmt.Errorf("facts for %s, which the check does not read", name)
+		}
+	}
+
+	// The OS is facts.os, or the test host of the os family. Platforms are
+	// decided from it as in a scan.
+	osDoc, hasOS := tc.Facts["os"]
+	if hasOS && tc.OS != "" {
+		return outcome{}, errors.New("give os or facts.os, not both")
+	}
+	family := cmp.Or(tc.OS, hostfs.FamilyDebian)
+	if family != hostfs.FamilyDebian && family != hostfs.FamilyRHEL {
+		return outcome{}, fmt.Errorf("os must be debian or rhel, not %q", family)
+	}
+	var osValue any = osFacts(family)
+	if hasOS {
+		if osValue, err = decodeFacts(reflect.TypeFor[facts.OS](), osDoc); err != nil {
+			return outcome{}, fmt.Errorf("facts os: %w", err)
+		}
+	}
+	env := &evalEnv{ctx: ctx, collected: map[string]*collected{}, os: osFromFacts(osValue)}
+	if unavailable["os"] {
+		env.os = osFromFacts(nil) // not recognized, as when the os collector fails
+	}
+	if f := cc.check.File; f != nil {
+		// File checks read the case's files through the real file collector.
+		if env.files, err = observeTestFiles(ctx, f, e.writers, m); err != nil {
+			return outcome{}, err
+		}
+	}
+	for _, name := range cc.vars {
+		var v any
+		switch doc, ok := tc.Facts[name]; {
+		case unavailable[name]:
+			env.collected[name] = &collected{err: errors.New("unavailable in this test")}
+			continue
+		case name == "os":
+			v = osValue
+		case ok:
+			if v, err = decodeFacts(e.collectors[name].Type(), doc); err != nil {
+				return outcome{}, fmt.Errorf("facts %s: %w", name, err)
+			}
+		case name == "target":
+			v = &facts.Target{Live: true} // a running system unless the case says otherwise
+		default:
+			return outcome{}, fmt.Errorf("the check reads %s: give its facts or list it as unavailable", name)
+		}
+		env.collected[name] = &collected{facts: Facts{Value: v, Complete: !incomplete[name], Skipped: []string{"test"}}}
+	}
+	params := effectiveParams(cc.check, nil)
+	for name, v := range tc.Params {
+		if err := checkParamValue(cc.check, name, v); err != nil {
+			return outcome{}, err
+		}
+		if n, ok := v.(int); ok {
+			v = int64(n)
+		}
+		params[name] = v
+	}
+	return env.evaluate(cc, params), nil
 }
 
 // decodeFacts decodes a fact document strictly into a new value of t: every

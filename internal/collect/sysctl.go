@@ -2,6 +2,7 @@ package collect
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -19,15 +20,16 @@ import (
 // Sysctl are the `sysctl` facts: the kernel parameters that checks read (sysctlKeys, not every parameter).
 type Sysctl struct {
 	// Live is true when the values are what the running kernel reports (/proc/sys). Otherwise they are what
-	// the configuration files set at boot, and a parameter they do not set is absent: the kernel's own
-	// default is not known. A container image shares the kernel of its host, so it has no values at all
+	// the configuration files set at boot, those of sysctl.d(5) and the one of ufw where it starts at boot. A parameter
+	// they do not set has the kernel's default, with explicit false, where the source of every supported kernel
+	// fixes it (sysctlDefaults), and is absent otherwise. A container image shares the kernel of its host, so it has no values at all
 	// (the checks do not apply to it).
 	Live bool `json:"live"`
 	// Params are keyed by the parameter's name with dots, e.g. kernel.kptr_restrict. From the files, a parameter
 	// whose value at boot depends on the tool that applies them is absent and not determined (unknown to the checks):
 	// such as one that only a wildcard key (net.ipv4.conf.*.log_martians) sets, that a line sets and a later "-key"
 	// line takes out, that hidden files of sysctl.d change, or that /etc/sysctl.conf changes where no link in sysctl.d
-	// has systemd-sysctl read it or a later file sets another value.
+	// has systemd-sysctl read it or a later file sets another value. So is one that ufw sets to another value than those files.
 	Params map[string]facts.Setting `json:"params"`
 	// InterfacesAcceptingRedirects are the network interfaces that accept ICMP redirects, each as "eth0 (where the value
 	// is from)". On a running host the kernel's own rule decides, for every interface but the loopback one: accept_redirects of
@@ -58,7 +60,7 @@ type Sysctl struct {
 	Saved map[string]facts.Setting `json:"saved"`
 	// SavedNotApplied are the parameters of Saved that no line surely sets at boot: the only lines are in a file that another one hides, in one
 	// that not every tool reads (a hidden file, an /etc/sysctl.conf that no link in sysctl.d leads to), or are wildcards, or a line takes
-	// the value out again.
+	// the value out again, or ufw sets another value when it starts.
 	SavedNotApplied []string `json:"saved_not_applied"`
 }
 
@@ -102,6 +104,25 @@ var sysctlKeys = []string{
 	"user.max_user_namespaces",
 }
 
+// sysctlDefaults are the defaults of the kernel that its source fixes: net/ipv4/devinet.c and net/ipv4/icmp.c of the kernels
+// of the supported distributions, 3.10 to 7.0, with their patches. The others are absent on purpose. A build option decides
+// kernel.randomize_va_space, kernel.dmesg_restrict and net.ipv4.tcp_syncookies, a patch of Debian the links in fs, a parameter at
+// boot whether there is IPv6, forwarding turns net.ipv4.conf.all.accept_redirects off, and programs of the distributions
+// set fs.suid_dumpable (apport) and forwarding when they start.
+var sysctlDefaults = map[string]string{
+	"net.ipv4.conf.all.accept_source_route":      "0",
+	"net.ipv4.conf.all.log_martians":             "0",
+	"net.ipv4.conf.all.rp_filter":                "0",
+	"net.ipv4.conf.all.send_redirects":           "1",
+	"net.ipv4.conf.default.accept_redirects":     "1",
+	"net.ipv4.conf.default.accept_source_route":  "1",
+	"net.ipv4.conf.default.log_martians":         "0",
+	"net.ipv4.conf.default.rp_filter":            "0",
+	"net.ipv4.conf.default.send_redirects":       "1",
+	"net.ipv4.icmp_echo_ignore_broadcasts":       "1",
+	"net.ipv4.icmp_ignore_bogus_error_responses": "1",
+}
+
 // corePattern is the name of the core dump files, or "|" and the program that gets the dumps.
 const corePattern = "kernel.core_pattern"
 
@@ -135,8 +156,9 @@ func (sysctlCollector) Name() string { return "sysctl" }
 // Version 2 leaves unknown what hidden files change (#492), 3 what only a wildcard sets (#501), and 4 what /etc/sysctl.conf
 // changes where systemd-sysctl does not read it last (#511). Version 5 adds the interfaces that accept or send redirects,
 // 6 the ones that rp_filter, log_martians and accept_source_route leave open (#594), and 7 the parameters that the STIG for RHEL 9
-// asks for; one that cannot be read leaves the others known (#701). Version 8 adds what the files say on a running host (#711).
-func (sysctlCollector) Version() int          { return 8 }
+// asks for; one that cannot be read leaves the others known (#701). Version 8 adds what the files say on a running host (#711), and 9 the file of ufw and
+// the defaults that every kernel has (#705).
+func (sysctlCollector) Version() int          { return 9 }
 func (sysctlCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (sysctlCollector) Type() reflect.Type    { return reflect.TypeFor[Sysctl]() }
 
@@ -168,8 +190,15 @@ func (sysctlCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fact
 		}
 		partial, why := s.liveInterfaces(ctx, h.FS)
 		skipped = append(skipped, why...)
-		if problems = append(problems, s.savedIn(h.FS, matches)...); len(problems) > 0 {
-			partial, skipped = append(partial, "saved", "saved_not_applied"), append(skipped, problems...)
+		ufw, problem := ufwSysctl(ctx, h)
+		if problems = append(problems, s.savedIn(h.FS, matches, ufw)...); len(problems) > 0 {
+			partial = append(partial, "saved")
+		}
+		if problem != nil { // Saved has nothing of ufw
+			problems = append(problems, problem.Error())
+		}
+		if len(problems) > 0 {
+			partial, skipped = append(partial, "saved_not_applied"), append(skipped, problems...)
 		}
 		return engine.Facts{Value: s, Complete: true, Unknown: unknown, Partial: partial, Skipped: skipped}, nil
 	}
@@ -183,8 +212,16 @@ func (sysctlCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fact
 	// link's name. Every tested distribution runs systemd-sysctl at boot, but an administrator or another init may run
 	// procps's, and which one applied the files last is not known here. So the parameters are worked out both ways, and
 	// a parameter on which the two disagree is unknown: neither value can pass a check (#492, #511).
+	//
+	// ufw applies a file of its own when it starts, and systemd does not order it and systemd-sysctl. It is the last in
+	// practice, but not when loading modules takes longer than the firewall, so a parameter that both set, and not
+	// to the same value, is unknown too (#705).
 	skipped := problems
-	s.savedIn(h.FS, matches) // a file that cannot be read makes all of the facts incomplete below
+	ufw, problem := ufwSysctl(ctx, h)
+	if problem != nil {
+		skipped = append(skipped, problem.Error())
+	}
+	s.savedIn(h.FS, matches, ufw) // a file that cannot be read makes all of the facts incomplete below
 	type content struct {
 		data []byte
 		ok   bool
@@ -212,6 +249,9 @@ func (sysctlCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fact
 	systemd := sysctlFromFiles(systemdFiles, readFile, tools.dash)
 	// What /etc/sysctl.conf alone changes, without the hidden files: to say which of the two is the reason.
 	withConf := sysctlFromFiles(append(slices.Clone(systemdFiles), sysctlConf), readFile, tools.dash)
+	for _, states := range []map[string]sysctlState{procps, systemd, withConf} {
+		withUfw(states, ufw)
+	}
 	f := engine.Facts{Value: s, Complete: len(skipped) == 0}
 	var differ []string
 	var doubts []sysctlDoubt // of all but the hidden files, in the order of the keys
@@ -248,6 +288,10 @@ func (sysctlCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fact
 			}
 		case b.doubt != sysctlDoubt{} && !c.set:
 			doubt(key, b.doubt)
+		case strings.HasPrefix(b.doubt.why, doubtUfw):
+			doubt(key, b.doubt)
+		case strings.HasPrefix(c.doubt.why, doubtUfw):
+			doubt(key, c.doubt)
 		case !c.same(b): // the line of /etc/sysctl.conf that makes the difference is the last that says something of the key
 			why := doubtConf
 			if slices.Contains(systemdFiles, sysctlConf) { // it has the parameter from a line after the link
@@ -290,6 +334,13 @@ func (sysctlCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fact
 		}
 	}
 	f.Unknown = slices.DeleteFunc(f.Unknown, s.hasInterfaces)
+	if os, err := hostfs.DetectOS(h.FS); err == nil && os.Supported && f.Complete {
+		for key, value := range sysctlDefaults {
+			if _, set := s.Params[key]; !set && !slices.Contains(f.Unknown, "params."+key) {
+				s.Params[key] = facts.Setting{Value: value, Source: "the kernel's default"}
+			}
+		}
+	}
 	f.Skipped = skipped
 	if len(doubts) > 0 {
 		// One note for all: the reason of a check shows only so many notes, and its own must not be left out.
@@ -331,8 +382,8 @@ func sysctlMatches(fsys hostfs.FS) (matches, problems []string, err error) {
 }
 
 // savedIn fills Saved and SavedNotApplied from the files and /etc/sysctl.conf, and returns the ones that cannot be read. A file with the content of an earlier one (a
-// link, or /lib/sysctl.d where /lib is /usr/lib) says nothing new, and a link to /dev/null has no lines.
-func (s *Sysctl) savedIn(fsys hostfs.FS, files []string) (unread []string) {
+// link, or /lib/sysctl.d where /lib is /usr/lib) says nothing new, and a link to /dev/null has no lines. ufw is what ufw sets when it starts.
+func (s *Sysctl) savedIn(fsys hostfs.FS, files []string, ufw map[string]sysctlState) (unread []string) {
 	type said struct{ values, sources []string }
 	named, covered := map[string]*said{}, map[string]*said{} // by a line with its name, and by a wildcard
 	contents, seen := map[string][]byte{}, map[string]bool{}
@@ -383,6 +434,8 @@ func (s *Sysctl) savedIn(fsys hostfs.FS, files []string) (unread []string) {
 	if !tools.confLast {
 		systemd = sysctlFromFiles(systemdFiles, read, tools.dash)
 	}
+	overUfw := maps.Clone(systemd)
+	withUfw(overUfw, ufw)
 	for _, key := range sysctlKeys {
 		of := named[key]
 		if of == nil && !systemd[key].excluded {
@@ -392,7 +445,7 @@ func (s *Sysctl) savedIn(fsys hostfs.FS, files []string) (unread []string) {
 			continue
 		}
 		s.Saved[key] = facts.Setting{Value: strings.Join(of.values, " and "), Explicit: true, Source: strings.Join(of.sources, ", ")}
-		if b := systemd[key]; !b.set || !b.same(procps[key]) || !b.same(withConf[key]) {
+		if b := systemd[key]; !b.set || !b.same(procps[key]) || !b.same(withConf[key]) || !b.same(overUfw[key]) {
 			s.SavedNotApplied = append(s.SavedNotApplied, key)
 		}
 	}
@@ -495,6 +548,7 @@ const (
 	doubtNumber     = "not a number, which the kernel refuses"
 	doubtAddress    = "an interface that has an address before the files are applied keeps its own value, which the files do not say"
 	doubtForwarding = "net.ipv4.ip_forward and net.ipv4.conf.all.forwarding are the same parameter, and the files set them to different values"
+	doubtUfw        = "ufw applies this file when it starts, which systemd does not order with systemd-sysctl, and another value is at "
 	doubtSpelling   = "the key is spelled in a way that systemd-sysctl and procps's sysctl --system do not read alike"
 )
 
@@ -552,6 +606,79 @@ func (s sysctlState) at() string {
 		return s.setting.Source
 	}
 	return s.doubt.at
+}
+
+// ufwSysctl is what ufw sets when it starts at boot: with "sysctl -p" and the file that IPT_SYSCTL names in /etc/default/ufw.
+// The error says why that is not known.
+func ufwSysctl(ctx context.Context, h *hostfs.Host) (map[string]sysctlState, error) {
+	unknown := func(why any) (map[string]sysctlState, error) {
+		return nil, fmt.Errorf("which parameters ufw sets when it starts is not known: %v", why)
+	}
+	u := Ufw{Settings: map[string]facts.Setting{}}
+	if err := u.read(h.FS); err != nil {
+		return unknown(err)
+	}
+	if u.Settings["enabled"].Value != "yes" || u.Missing != "" {
+		return nil, nil
+	}
+	r := newServiceReader(ctx, h)
+	unit, script := r.units()["ufw.service"], r.sysv()["ufw"]
+	systemd := r.systemd && r.bySystemd
+	// As in started of serviceReader: systemd starts the script where there is no unit of its name.
+	byUnit, byScript := systemd && unit.Enabled && !unit.Masked, script.Enabled && (!systemd || unit.Source == "")
+	if !byUnit && !byScript {
+		if len(r.skipped) > 0 {
+			return unknown(r.skipped[0])
+		}
+		return nil, nil
+	}
+	file, _, err := ufwSetting(h.FS, "IPT_SYSCTL")
+	switch {
+	case err != nil:
+		return unknown(err)
+	case file.Value == "":
+		return nil, nil
+	case strings.ContainsAny(file.Value, " \t*?["):
+		return unknown(file.Source + ": the name of the file is more than one word to the shell")
+	}
+	name := path.Join("/", file.Value)
+	data, err := h.FS.ReadFile(name)
+	if err != nil && !hostfs.IsMissing(err) {
+		return unknown(fmt.Sprintf("%s: %v", name, err))
+	}
+	states := sysctlFromFiles([]string{name}, func(string) ([]byte, bool) { return data, err == nil }, sysctlToolsOf(h.FS).dash)
+	for key, other := range map[string]string{ipForward: allForwarding, allForwarding: ipForward} { // two names of one parameter
+		if states[key].set && !states[other].set {
+			states[other] = states[key]
+		}
+	}
+	return states, nil
+}
+
+// withUfw adds what ufw sets to what the other files do. Which of two values counts is in doubt: see Collect.
+func withUfw(states, ufw map[string]sysctlState) {
+	for key, u := range ufw {
+		st := states[key]
+		switch {
+		case !u.set && u.doubt == sysctlDoubt{}, st.doubt != sysctlDoubt{}:
+			// ufw sets nothing, or it is in doubt already
+		case !st.set:
+			st.set, st.setting, st.doubt = u.set, u.setting, u.doubt
+		case !u.same(st):
+			st.set, st.setting, st.doubt = false, facts.Setting{}, sysctlDoubt{u.at(), doubtUfw + st.at()}
+		}
+		st.on, st.zero = cmp.Or(st.on, u.on), cmp.Or(st.zero, u.zero)
+		states[key] = st
+	}
+	// The kernel sets accept_redirects of all when forwarding changes, so where that is in doubt a 0 may not be left.
+	const redirects = "net.ipv4.conf.all.accept_redirects"
+	for _, key := range []string{ipForward, allForwarding} {
+		if d := states[key].doubt; strings.HasPrefix(d.why, doubtUfw) && states[redirects].doubt == (sysctlDoubt{}) {
+			st := states[redirects]
+			st.set, st.setting, st.doubt = false, facts.Setting{}, d
+			states[redirects] = st
+		}
+	}
 }
 
 // sysctlFromFiles is what the files, in their order, say of the parameters. read returns a file's content, or

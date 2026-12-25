@@ -32,8 +32,8 @@ the whole fleet into a dashboard.
 ## Try it in 30 seconds
 
 ```sh
-curl -fsSLO https://raw.githubusercontent.com/with-developer/vmsctl/v1.4.2/install.sh
-sudo sh install.sh -v v1.4.2     # verifies the checksum and, with cosign, the signature
+curl -fsSLO https://raw.githubusercontent.com/with-developer/vmsctl/v1.5.0/install.sh
+sudo sh install.sh -v v1.5.0     # verifies the checksum and, with cosign, the signature
 sudo vmsctl scan                 # the KISA guide, with the evidence and a fix for every failure
 vmsctl server demo               # the dashboard with a made-up fleet: open the address it prints
 ```
@@ -103,7 +103,7 @@ JSON with a schema, SARIF, JUnit, Markdown and CSV, an exit code that follows th
 | `essentials`: what most hardening guides agree on | 32 (ES-01–ES-32) | most in full; a few also list what a person should review (admin groups, set-ID programs, firewall rules) |
 | Your own policy as a [pack](docs/packs.md) | yours | the same YAML checks, tested with `vmsctl pack test` |
 
-152 checks behind them, each in the [rule reference](docs/rules.md). Titles and descriptions are vmsctl's own;
+153 checks behind them, each in the [rule reference](docs/rules.md). Titles and descriptions are vmsctl's own;
 profiles reference control IDs only.
 
 ## What a scan looks like
@@ -112,7 +112,7 @@ profiles reference control IDs only.
 
 ```text
 $ sudo vmsctl scan
-vmsctl v1.4.2 · kisa-2026 · web-01 (Debian GNU/Linux 12 (bookworm))
+vmsctl v1.5.0 · kisa-2026 · web-01 (Debian GNU/Linux 12 (bookworm))
 
 ✗ FAIL   U-01   Restrict direct remote root login [high]
     ✗ ssh.permit-root-login — SSH does not allow direct root login
@@ -156,7 +156,7 @@ on request (it dials out). How it works: [docs/fleet.md](docs/fleet.md).
 |---|---|
 | `install.sh` | Shown above. Linux amd64 and arm64; verifies the SHA-256 and, when `cosign` (v2.4.2 or later) is installed, the Sigstore signature |
 | `.deb`, `.rpm` | On every [release](https://github.com/with-developer/vmsctl/releases), with SBOMs and build provenance (`gh attestation verify FILE -R with-developer/vmsctl`) |
-| Container | `docker run --rm -v /:/host:ro ghcr.io/with-developer/vmsctl:1.4.2 scan --root /host` ([docs/container.md](docs/container.md)) |
+| Container | `docker run --rm -v /:/host:ro ghcr.io/with-developer/vmsctl:1.5.0 scan --root /host` ([docs/container.md](docs/container.md)) |
 | Go | `go install github.com/with-developer/vmsctl/cmd/vmsctl@latest` (Go 1.26+; the server then has no dashboard) |
 
 Supported: Ubuntu 22.04, 24.04 and 26.04, Debian 12 and 13, RHEL-compatible 9 and 10 (Rocky Linux, AlmaLinux) and

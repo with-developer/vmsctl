@@ -66,7 +66,9 @@ type Services struct {
 	// also lists the services that nothing above starts but that listen on their
 	// port (kind "listening": FTP, telnet, TFTP, finger, SNMP, the r-services,
 	// talk, echo, discard, daytime and chargen), whatever program has the port;
-	// only rsyslogd, syslog-ng and sshd are known to be another service. On the
+	// only sshd and some log servers (rsyslogd, syslog-ng, Vector, Fluent Bit, Fluentd, Logstash,
+	// Wazuh) are known to be another service. The kind is "published" when Docker or Podman
+	// has the port for a container, which may serve anything there. On the
 	// loopback interface a program that is seen has to be the service's own. It is partial
 	// when the active units or the sockets are unknown, when an init script that may be the
 	// one of an enabled unit without a file cannot be read, when a command of a
@@ -76,6 +78,9 @@ type Services struct {
 	// services another one of OpenRC needs while one that is not started has a
 	// server that a check asks for.
 	Started []StartedService `json:"started"`
+	// Published are the services in Started that have the kind "published", by
+	// name, each once. When the sockets are unknown it is empty, and Started partial.
+	Published []string `json:"published"`
 }
 
 // StartedService is one way a service is started.
@@ -88,7 +93,7 @@ type StartedService struct {
 	// /etc/inittab the name of the program.
 	// A listening one has its port and address, "tcp port 23 of 0.0.0.0".
 	Name string `json:"name"`
-	Kind string `json:"kind"` // unit, active, sysv, openrc, inittab, inetd, xinetd or listening
+	Kind string `json:"kind"` // unit, active, sysv, openrc, inittab, inetd, xinetd, listening or published
 	// Program is the path of the program it runs, when known: behind tcpd the
 	// one that tcpd runs. A unit, an inetd or xinetd entry or an
 	// init script that also runs a server that a check wants off, or one whose
@@ -192,7 +197,7 @@ const (
 type servicesCollector struct{}
 
 func (servicesCollector) Name() string          { return "services" }
-func (servicesCollector) Version() int          { return 9 }
+func (servicesCollector) Version() int          { return 10 }
 func (servicesCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (servicesCollector) Type() reflect.Type    { return reflect.TypeFor[Services]() }
 
@@ -225,7 +230,7 @@ func (servicesCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fa
 // is missing.
 func readServices(ctx context.Context, h *hostfs.Host) (*Services, *serviceReader, error) {
 	r := newServiceReader(ctx, h)
-	s := &Services{Units: r.units(), SysV: r.sysv(), Inetd: r.inetd(), Xinetd: r.xinetd(ctx), Active: map[string]string{}}
+	s := &Services{Units: r.units(), SysV: r.sysv(), Inetd: r.inetd(), Xinetd: r.xinetd(ctx), Active: map[string]string{}, Published: []string{}}
 	s.Systemd, s.BySystemd = r.systemd, r.bySystemd
 	err := s.readActive(ctx, h)
 	maps.DeleteFunc(s.Active, func(name, state string) bool {
@@ -238,6 +243,11 @@ func readServices(ctx context.Context, h *hostfs.Host) (*Services, *serviceReade
 	}
 	if h.Live {
 		s.Started, r.sockets = listeners(ctx, h, s.Started)
+		for _, o := range s.Started {
+			if o.Kind == "published" && !slices.Contains(s.Published, o.Service) {
+				s.Published = append(s.Published, o.Service)
+			}
+		}
 	}
 	return s, r, err
 }

@@ -1,5 +1,5 @@
 os: AlmaLinux 10.2 (Lavender Lion) (id almalinux, version 10.2, family rhel, supported true)
-profile kisa-2026 revision 17: MANUAL 11 PASS 37 NOT_APPLICABLE 19
+profile kisa-2026 revision 18: MANUAL 11 PASS 37 NOT_APPLICABLE 19
 
 U-01 PASS
   ssh.permit-root-login PASS
@@ -204,6 +204,8 @@ U-33 MANUAL
 
 U-34 PASS
   services.no-finger PASS
+  services.review-published-ports NOT_APPLICABLE: applies is false: services.published.exists(p, params.services.matches("(^|[ ,])" + p + "($|[ ,])"))
+    - services.published = []
 
 U-35 NOT_APPLICABLE
   services.vsftpd-no-anonymous NOT_APPLICABLE: applies is false: ftp.present && services.started.exists(s, s.service in ["vsftpd"] || s.program.matches("/vsftpd$"))
@@ -221,6 +223,8 @@ U-35 NOT_APPLICABLE
 
 U-36 PASS
   services.no-r-services PASS
+  services.review-published-ports NOT_APPLICABLE: applies is false: services.published.exists(p, params.services.matches("(^|[ ,])" + p + "($|[ ,])"))
+    - services.published = []
 
 U-37 PASS
   files.cron-commands PASS
@@ -256,6 +260,8 @@ U-37 PASS
 
 U-38 PASS
   services.no-dos-prone PASS
+  services.review-published-ports NOT_APPLICABLE: applies is false: services.published.exists(p, params.services.matches("(^|[ ,])" + p + "($|[ ,])"))
+    - services.published = []
 
 U-39 PASS
   services.no-nfs-server PASS
@@ -279,6 +285,8 @@ U-43 PASS
 
 U-44 PASS
   services.no-tftp-talk PASS
+  services.review-published-ports NOT_APPLICABLE: applies is false: services.published.exists(p, params.services.matches("(^|[ ,])" + p + "($|[ ,])"))
+    - services.published = []
 
 U-45 NOT_APPLICABLE
   services.review-mail-server NOT_APPLICABLE: applies is false: services.started.exists(s, s.service in ["postfix", "sendmail", "exim", "exim4", "smtpd", "opensmtpd"] || s.program.matches("/(sendmail|exim4?|postfix/(sbin/)?master|smtpd)$"))
@@ -335,6 +343,8 @@ U-51 NOT_APPLICABLE
 
 U-52 PASS
   services.no-telnet PASS
+  services.review-published-ports NOT_APPLICABLE: applies is false: services.published.exists(p, params.services.matches("(^|[ ,])" + p + "($|[ ,])"))
+    - services.published = []
 
 U-53 NOT_APPLICABLE
   services.vsftpd-banner NOT_APPLICABLE: applies is false: ftp.present && services.started.exists(s, s.service in ["vsftpd"] || s.program.matches("/vsftpd$"))
@@ -369,6 +379,8 @@ U-57 NOT_APPLICABLE
 
 U-58 PASS
   services.no-snmp PASS
+  services.review-published-ports NOT_APPLICABLE: applies is false: services.published.exists(p, params.services.matches("(^|[ ,])" + p + "($|[ ,])"))
+    - services.published = []
 
 U-59 NOT_APPLICABLE
   services.snmp-v3-only NOT_APPLICABLE: applies is false: snmp.present && services.started.exists(s, s.service in ["snmpd"] || s.program.matches("/snmpd$"))

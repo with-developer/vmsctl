@@ -1,4 +1,4 @@
-<!-- translated from README.md @ dada3766 -->
+<!-- translated from README.md @ a9b44a95 -->
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-dark.svg">
@@ -32,8 +32,8 @@ vmsctl은 리눅스 서버의 보안 설정을 읽어서 점검 기준의 항목
 ## 30초 만에 써 보기
 
 ```sh
-curl -fsSLO https://raw.githubusercontent.com/with-developer/vmsctl/v1.4.2/install.sh
-sudo sh install.sh -v v1.4.2     # 체크섬을, cosign이 있으면 서명까지 확인합니다
+curl -fsSLO https://raw.githubusercontent.com/with-developer/vmsctl/v1.5.0/install.sh
+sudo sh install.sh -v v1.5.0     # 체크섬을, cosign이 있으면 서명까지 확인합니다
 sudo vmsctl scan                 # KISA 가이드 기준 점검: 실패마다 근거와 조치 방법
 vmsctl server demo               # 가상의 서버들로 대시보드 띄우기: 출력된 주소를 여세요
 ```
@@ -101,7 +101,7 @@ vmsctl server demo               # 가상의 서버들로 대시보드 띄우기
 | `essentials`: 대부분의 보안 가이드가 공통으로 요구하는 것 | 32개(ES-01~ES-32) | 대부분 완전히. 몇 개는 사람이 검토할 것(관리자 그룹, set-ID 프로그램, 방화벽 규칙)도 함께 보여 줌 |
 | 직접 만든 정책: [정책 팩](docs/packs.ko.md) | 직접 정함 | 같은 YAML 점검, `vmsctl pack test`로 시험 |
 
-이 기준들은 점검 152개로 판정하며, 점검마다 [규칙 목록](docs/rules.ko.md)에 설명이 있습니다. 제목과 설명은 vmsctl이 직접 썼고,
+이 기준들은 점검 153개로 판정하며, 점검마다 [규칙 목록](docs/rules.ko.md)에 설명이 있습니다. 제목과 설명은 vmsctl이 직접 썼고,
 프로파일은 점검 항목 ID만 참조합니다.
 
 ## 점검 결과는 이렇게 보입니다
@@ -110,7 +110,7 @@ vmsctl server demo               # 가상의 서버들로 대시보드 띄우기
 
 ```text
 $ sudo vmsctl scan
-vmsctl v1.4.2 · kisa-2026 · web-01 (Debian GNU/Linux 12 (bookworm))
+vmsctl v1.5.0 · kisa-2026 · web-01 (Debian GNU/Linux 12 (bookworm))
 
 ✗ FAIL   U-01   Restrict direct remote root login [high]
     ✗ ssh.permit-root-login — SSH does not allow direct root login
@@ -153,7 +153,7 @@ Debian 12 컨테이너에 `PermitRootLogin yes`와 inetd telnet 서비스를 넣
 |---|---|
 | `install.sh` | 위의 방법. 리눅스 amd64와 arm64. SHA-256을, `cosign`(v2.4.2 이상)이 있으면 Sigstore 서명까지 확인합니다 |
 | `.deb`, `.rpm` | 모든 [릴리스](https://github.com/with-developer/vmsctl/releases)에 SBOM, 빌드 출처 증명(`gh attestation verify FILE -R with-developer/vmsctl`)과 함께 있습니다 |
-| 컨테이너 | `docker run --rm -v /:/host:ro ghcr.io/with-developer/vmsctl:1.4.2 scan --root /host` ([docs/container.ko.md](docs/container.ko.md)) |
+| 컨테이너 | `docker run --rm -v /:/host:ro ghcr.io/with-developer/vmsctl:1.5.0 scan --root /host` ([docs/container.ko.md](docs/container.ko.md)) |
 | Go | `go install github.com/with-developer/vmsctl/cmd/vmsctl@latest` (Go 1.26 이상. 이렇게 만든 바이너리의 서버에는 대시보드가 없습니다) |
 
 지원하는 시스템: Ubuntu 22.04·24.04·26.04, Debian 12·13, RHEL 호환 9·10(Rocky Linux, AlmaLinux), Amazon Linux 2023.
