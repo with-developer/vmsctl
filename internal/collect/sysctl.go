@@ -132,6 +132,9 @@ const (
 	allForwarding = "net.ipv4.conf.all.forwarding"
 )
 
+// allRedirects is the parameter that the kernel sets when that one changes: to 0 when forwarding is turned on, to 1 when it is turned off.
+const allRedirects = "net.ipv4.conf.all.accept_redirects"
+
 // sysctlDirs are the directories of sysctl.d(5) in the order of precedence: a file of a name in a directory
 // before another hides the file of that name in the later one.
 var sysctlDirs = []string{"/etc/sysctl.d", "/run/sysctl.d", "/usr/local/lib/sysctl.d", "/usr/lib/sysctl.d", "/lib/sysctl.d"}
@@ -156,9 +159,9 @@ func (sysctlCollector) Name() string { return "sysctl" }
 // Version 2 leaves unknown what hidden files change (#492), 3 what only a wildcard sets (#501), and 4 what /etc/sysctl.conf
 // changes where systemd-sysctl does not read it last (#511). Version 5 adds the interfaces that accept or send redirects,
 // 6 the ones that rp_filter, log_martians and accept_source_route leave open (#594), and 7 the parameters that the STIG for RHEL 9
-// asks for; one that cannot be read leaves the others known (#701). Version 8 adds what the files say on a running host (#711), and 9 the file of ufw and
-// the defaults that every kernel has (#705).
-func (sysctlCollector) Version() int          { return 9 }
+// asks for; one that cannot be read leaves the others known (#701). Version 8 adds what the files say on a running host (#711), 9 the file of ufw and
+// the defaults that every kernel has (#705), and 10 leaves unknown what turning forwarding off resets, and what a ufw sets that may not start (#733).
+func (sysctlCollector) Version() int          { return 10 }
 func (sysctlCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (sysctlCollector) Type() reflect.Type    { return reflect.TypeFor[Sysctl]() }
 
@@ -549,6 +552,7 @@ const (
 	doubtAddress    = "an interface that has an address before the files are applied keeps its own value, which the files do not say"
 	doubtForwarding = "net.ipv4.ip_forward and net.ipv4.conf.all.forwarding are the same parameter, and the files set them to different values"
 	doubtUfw        = "ufw applies this file when it starts, which systemd does not order with systemd-sysctl, and another value is at "
+	doubtReset      = "this line turns forwarding off after another turned it on, and the kernel sets this parameter to 1 then (of lines with the same key, systemd-sysctl applies the last one only)"
 	doubtSpelling   = "the key is spelled in a way that systemd-sysctl and procps's sysctl --system do not read alike"
 )
 
@@ -615,10 +619,8 @@ func ufwSysctl(ctx context.Context, h *hostfs.Host) (map[string]sysctlState, err
 		return nil, fmt.Errorf("which parameters ufw sets when it starts is not known: %v", why)
 	}
 	u := Ufw{Settings: map[string]facts.Setting{}}
-	if err := u.read(h.FS); err != nil {
-		return unknown(err)
-	}
-	if u.Settings["enabled"].Value != "yes" || u.Missing != "" {
+	enabled := u.read(h.FS) // an error is one only where ufw starts and has a file
+	if enabled == nil && u.Settings["enabled"].Value != "yes" || u.Missing != "" || !installed(h.FS, ufwInit) {
 		return nil, nil
 	}
 	r := newServiceReader(ctx, h)
@@ -638,7 +640,7 @@ func ufwSysctl(ctx context.Context, h *hostfs.Host) (map[string]sysctlState, err
 		return unknown(err)
 	case file.Value == "":
 		return nil, nil
-	case strings.ContainsAny(file.Value, " \t*?["):
+	case strings.ContainsAny(file.Value, " \t\n*?["):
 		return unknown(file.Source + ": the name of the file is more than one word to the shell")
 	}
 	name := path.Join("/", file.Value)
@@ -652,11 +654,72 @@ func ufwSysctl(ctx context.Context, h *hostfs.Host) (map[string]sysctlState, err
 			states[other] = states[key]
 		}
 	}
+	switch {
+	case len(states) == 0:
+		return nil, nil
+	case enabled != nil:
+		return unknown(enabled)
+	case byUnit:
+		if why := r.mayNotRun("ufw.service", path.Base(ufwInit[0])); why != "" {
+			return unknown(why)
+		}
+	}
 	return states, nil
+}
+
+// mayNotRun says why it is not known that a service runs a program when systemd starts it: "" when nothing in its files keeps it from that.
+func (r *serviceReader) mayNotRun(name, program string) string {
+	s := r.unitFiles.load(name)
+	if len(s.problems) > 0 {
+		return s.problems[0]
+	}
+	left := map[string]string{} // the conditions by kind; an empty line takes back all of its kind before it
+	for _, c := range s.conditions {
+		kind := c.key
+		for _, k := range []string{"Unit.Condition", "Unit.Assert"} {
+			if strings.HasPrefix(c.key, k) {
+				kind = k
+			}
+		}
+		if left[kind] = c.source; c.value == "" {
+			delete(left, kind)
+		}
+	}
+	for _, kind := range slices.Sorted(maps.Keys(left)) {
+		return left[kind] + ": whether this condition lets " + name + " start is not known"
+	}
+	for _, c := range s.pre {
+		if !c.mayFail {
+			return c.source + ": " + name + " does not start when this command fails"
+		}
+	}
+	if !slices.ContainsFunc(s.exec, func(c unitCommand) bool { return path.Base(c.program) == program }) {
+		return name + " does not run " + program + " itself"
+	}
+	return ""
 }
 
 // withUfw adds what ufw sets to what the other files do. Which of two values counts is in doubt: see Collect.
 func withUfw(states, ufw map[string]sysctlState) {
+	// Where one of the two turns forwarding on and the other off, a 0 of allRedirects may not be left.
+	either := func(of map[string]sysctlState, on bool) (at string) {
+		for _, key := range []string{ipForward, allForwarding} {
+			st := of[key]
+			line := st.zero
+			if on {
+				line = st.on
+			}
+			if st.set && redirectOff(st.setting.Value) != on || st.doubt != (sysctlDoubt{}) {
+				at = cmp.Or(at, line)
+			}
+		}
+		return at
+	}
+	for _, on := range []bool{true, false} {
+		if theirs, others := either(ufw, on), either(states, !on); theirs != "" && others != "" {
+			doubtRedirects(states, sysctlDoubt{theirs, doubtUfw + others})
+		}
+	}
 	for key, u := range ufw {
 		st := states[key]
 		switch {
@@ -669,15 +732,6 @@ func withUfw(states, ufw map[string]sysctlState) {
 		}
 		st.on, st.zero = cmp.Or(st.on, u.on), cmp.Or(st.zero, u.zero)
 		states[key] = st
-	}
-	// The kernel sets accept_redirects of all when forwarding changes, so where that is in doubt a 0 may not be left.
-	const redirects = "net.ipv4.conf.all.accept_redirects"
-	for _, key := range []string{ipForward, allForwarding} {
-		if d := states[key].doubt; strings.HasPrefix(d.why, doubtUfw) && states[redirects].doubt == (sysctlDoubt{}) {
-			st := states[redirects]
-			st.set, st.setting, st.doubt = false, facts.Setting{}, d
-			states[redirects] = st
-		}
 	}
 }
 
@@ -692,6 +746,7 @@ func withUfw(states, ufw map[string]sysctlState) {
 // a later line replaces it differs between the versions too.
 func sysctlFromFiles(files []string, read func(string) ([]byte, bool), dash sysctlDash) map[string]sysctlState {
 	states := map[string]sysctlState{}
+	var inOrder []sysctlLine // those that forwardingReset needs
 	for _, file := range files {
 		data, ok := read(file)
 		if !ok {
@@ -714,6 +769,9 @@ func sysctlFromFiles(files []string, read func(string) ([]byte, bool), dash sysc
 					continue
 				}
 				allOff = true
+			}
+			if l.hasValue && (l.key == ipForward || l.key == allForwarding || l.key == allRedirects && !l.wildcard) && (!l.dash || dash != dashInName) {
+				inOrder = append(inOrder, l)
 			}
 			switch {
 			case st.doubt.why == doubtSpelling:
@@ -743,7 +801,48 @@ func sysctlFromFiles(files []string, read func(string) ([]byte, bool), dash sysc
 			states[key] = st
 		}
 	}
+	if at := forwardingReset(inOrder); at != "" {
+		doubtRedirects(states, sysctlDoubt{at, doubtReset})
+	}
 	return states
+}
+
+// forwardingReset is the line that turns forwarding off after another turned it on, when no line sets allRedirects again after it ("file:line"), or
+// "". It is worked out as procps's sysctl --system writes the lines, each in its place, and as systemd-sysctl does: the last value of
+// each key, in the place of the first line that has it since another value.
+func forwardingReset(lines []sysctlLine) string {
+	var last []sysctlLine
+	for _, l := range lines {
+		same := func(o sysctlLine) bool { return o.key == l.key && o.wildcard == l.wildcard }
+		if i := slices.IndexFunc(last, same); i < 0 || last[i].value != l.value {
+			last = append(slices.DeleteFunc(last, same), l)
+		}
+	}
+	for _, written := range [][]sysctlLine{lines, last} {
+		on, reset := false, ""
+		for _, l := range written {
+			switch off := redirectOff(l.value); {
+			case l.key == allRedirects:
+				reset = ""
+			case off && on:
+				on, reset = false, l.at
+			case !off:
+				on = true
+			}
+		}
+		if reset != "" {
+			return reset
+		}
+	}
+	return ""
+}
+
+// doubtRedirects puts allRedirects in doubt, unless it is already.
+func doubtRedirects(states map[string]sysctlState, d sysctlDoubt) {
+	if st := states[allRedirects]; st.doubt == (sysctlDoubt{}) {
+		st.set, st.setting, st.doubt = false, facts.Setting{}, d
+		states[allRedirects] = st
+	}
 }
 
 // sysctlValue is what a parameter holds as one line of text: runs of white space are one space. Of kernel.core_pattern only the first word is

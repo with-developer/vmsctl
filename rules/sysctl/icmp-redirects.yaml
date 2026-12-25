@@ -1,5 +1,5 @@
 id: sysctl.icmp-redirects
-version: 4
+version: 5
 title: ICMP redirects are neither accepted nor sent
 title_ko: ICMP 리다이렉트를 받지도 보내지도 않음
 severity: medium
@@ -13,7 +13,8 @@ description: >-
   sysctl.d(5) set at boot (and, where ufw starts at boot, the file of its own that it applies then,
   /etc/ufw/sysctl.conf; where the two disagree, which value is left is not known: ERROR). One of the four that they do
   not set has the kernel's default, which is 1 and fails; only that of net.ipv4.conf.all.accept_redirects depends on
-  forwarding, so when it alone is missing the result is ERROR. A line that turns redirects on for an interface by name
+  forwarding, so when it alone is missing the result is ERROR, as it is where the files turn forwarding on and off again
+  after they set it, because the kernel sets it to 1 then. A line that turns redirects on for an interface by name
   fails, and one that does so with a wildcard (net.ipv4.conf.*.send_redirects = 1) cannot be judged, because not every
   version of the tools applies it.
 description_ko: >-
@@ -23,7 +24,7 @@ description_ko: >-
   받습니다). "default"는 아직 주소가 없는 인터페이스에만 적용됩니다. 실행 중인 호스트에서는 커널이 알려 주는 값을 쓰며, 네트워크에서 리다이렉트가 들어올 일이 없는 루프백을 뺀 모든 인터페이스를
   봅니다. 마운트한 루트에서는 부팅할 때 sysctl.d(5)의 파일이 정하는 값을 씁니다(부팅할 때 ufw가 시작되면 ufw가 적용하는 /etc/ufw/sysctl.conf도 봅니다. 두 쪽의 값이 다르면
   어느 값이 남는지 알 수 없어 ERROR입니다). 네 매개변수 중 파일이 정하지 않은 것은 커널 기본값인 1로 보아 실패합니다. net.ipv4.conf.all.accept_redirects의 기본값만 패킷
-  전달 여부에 따라 달라지므로, 이것만 빠져 있으면 ERROR입니다. 이름을 적은 인터페이스에 리다이렉트를 켜는 줄이 있으면 실패하고, 와일드카드로 켜는
+  전달 여부에 따라 달라지므로, 이것만 빠져 있으면 ERROR입니다. 파일이 이 값을 정한 뒤 패킷 전달을 켰다가 다시 끄는 경우에도 커널이 값을 1로 되돌리므로 ERROR입니다. 이름을 적은 인터페이스에 리다이렉트를 켜는 줄이 있으면 실패하고, 와일드카드로 켜는
   줄(net.ipv4.conf.*.send_redirects = 1)이 있으면 도구 버전에 따라 적용되지 않기도 하므로 판단할 수 없습니다.
 rationale: >-
   A forged redirect changes the routes of a host, and a host that sends redirects tells others about its network.
