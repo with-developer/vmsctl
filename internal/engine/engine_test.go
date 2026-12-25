@@ -42,6 +42,7 @@ type fakeCollector struct {
 	partial  []string
 	unknown  []string
 	absent   string
+	notes    []Note
 	err      error
 	panics   bool
 	hangs    bool
@@ -64,7 +65,7 @@ func (f *fakeCollector) Collect(ctx context.Context, _ *hostfs.Host) (Facts, err
 	case f.err != nil:
 		return Facts{}, f.err
 	}
-	return Facts{Value: f.facts, Complete: f.complete, Partial: f.partial, Unknown: f.unknown, Absent: f.absent, Skipped: []string{"/etc/svc.d: permission denied"}}, nil
+	return Facts{Value: f.facts, Complete: f.complete, Partial: f.partial, Unknown: f.unknown, Absent: f.absent, Notes: f.notes, Skipped: []string{"/etc/svc.d: permission denied"}}, nil
 }
 
 func loadDemo(t *testing.T) *Content {
