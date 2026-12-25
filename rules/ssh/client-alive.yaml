@@ -1,5 +1,5 @@
 id: ssh.client-alive
-version: 1
+version: 2
 title: SSH closes a connection whose client has gone away
 title_ko: SSH가 사라진 클라이언트의 연결을 끊음
 severity: medium
@@ -42,10 +42,10 @@ params:
 failure: >-
   The SSH server does not close a connection whose client has gone away within the limits.
 expect: >-
-  int("clientaliveinterval" in sshd.config ? sshd.config.clientaliveinterval.value : "0") >= 1 &&
-  int("clientaliveinterval" in sshd.config ? sshd.config.clientaliveinterval.value : "0") <= params.max_seconds &&
-  int("clientalivecountmax" in sshd.config ? sshd.config.clientalivecountmax.value : "3") >= 1 &&
-  int("clientalivecountmax" in sshd.config ? sshd.config.clientalivecountmax.value : "3") <= params.max_count
+  int(has(sshd.config.clientaliveinterval) ? sshd.config.clientaliveinterval.value : "0") >= 1 &&
+  int(has(sshd.config.clientaliveinterval) ? sshd.config.clientaliveinterval.value : "0") <= params.max_seconds &&
+  int(has(sshd.config.clientalivecountmax) ? sshd.config.clientalivecountmax.value : "3") >= 1 &&
+  int(has(sshd.config.clientalivecountmax) ? sshd.config.clientalivecountmax.value : "3") <= params.max_count
 tests:
   - name: five minutes, three times
     facts:

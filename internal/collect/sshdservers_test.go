@@ -101,7 +101,7 @@ func TestSSHDStartVerdicts(t *testing.T) {
 		"a second server with another file": {ubuntu, func(m *hostfs.MemFS) {
 			m.AddFile(altConfig, "PermitRootLogin yes\nPasswordAuthentication no\nKbdInteractiveAuthentication no\n", 0o600, 0, 0)
 			enable(m, "ssh2.service", secondUnit+"-f "+altConfig+"\n")
-		}, unsure, unsure, ""},
+		}, unsure, pass, ""}, // they agree on passwords
 		"a second server that is as strict": {ubuntu, func(m *hostfs.MemFS) { enable(m, "ssh2.service", secondUnit+"\n") }, pass, pass, "/etc/ssh/sshd_config:1"},
 		"two servers that both allow it": {ubuntu, func(m *hostfs.MemFS) {
 			m.AddFile("/etc/default/ssh", "SSHD_OPTS=-oPermitRootLogin=yes\n", 0o644, 0, 0)
@@ -127,7 +127,7 @@ func TestSSHDStartVerdicts(t *testing.T) {
 		"a template's instance": {rocky, func(m *hostfs.MemFS) {
 			m.AddFile(unitDir+"sshdx@.service", secondUnit+"-o PermitRootLogin=%i\n", 0o644, 0, 0).
 				AddSymlink(unitDir+"multi-user.target.wants/sshdx@yes.service", unitDir+"sshdx@.service")
-		}, unsure, unsure, ""},
+		}, unsure, pass, ""},
 		"the socket's service": {ubuntu, func(m *hostfs.MemFS) {
 			m.AddFile("/etc/default/ssh", "SSHD_OPTS=-oPermitRootLogin=yes\n", 0o644, 0, 0).
 				AddFile(unitDir+"ssh.service", "", 0o644, 0, 0). // masked
@@ -333,7 +333,7 @@ func TestSSHDAlgorithmChanges(t *testing.T) {
 	const defaults = "ciphers chacha20-poly1305@openssh.com,aes128-ctr,aes256-ctr\nmacs hmac-sha2-256\nkexalgorithms curve25519-sha256\n"
 	const rest = "MACs hmac-sha2-256\nKexAlgorithms curve25519-sha256\n"
 	const pass, fail, unsure = engine.StatusPass, engine.StatusFail, engine.StatusError
-	const only = " only changes the default)"
+	const only = " only changes the default of ciphers, which is not known"
 	e := builtinEngine(t)
 	for name, tc := range map[string]struct {
 		live          bool // sshd -T prints the defaults
@@ -342,23 +342,24 @@ func TestSSHDAlgorithmChanges(t *testing.T) {
 		ciphers       string // the value, or why it is not known
 		want          engine.Status
 	}{
-		"root, others added":            {false, "", "Ciphers +aes128-cbc\n" + rest, "", "(/etc/ssh/sshd_config:1" + only, unsure},
-		"root, others put first":        {false, "", "Ciphers ^aes256-ctr\n" + rest, "", "(/etc/ssh/sshd_config:1" + only, unsure},
-		"root, some taken out":          {false, "", "Ciphers -3des-cbc\n" + rest, "", "(/etc/ssh/sshd_config:1" + only, unsure},
-		"root, a weak one added":        {false, "", "Ciphers +aes128-cbc,3des-cbc\n", "", "", fail},
-		"root, a list of its own":       {false, "", "Ciphers aes256-ctr\n" + rest, "", "aes256-ctr", pass},
-		"root, as an option":            {false, "-oCiphers=+aes128-cbc", "Ciphers aes256-ctr\n" + rest, "", "(/etc/default/ssh:1" + only, unsure},
-		"root, a weak one as option":    {false, "-oCiphers=^3des-cbc", "Ciphers aes256-ctr\n" + rest, "", "", fail},
-		"root, two servers":             {false, "", "Ciphers +aes128-cbc\n" + rest, "Ciphers ^aes256-ctr\n" + rest, "(/etc/ssh/sshd_config:1" + only, unsure},
-		"root, one of two adds":         {false, "", "Ciphers aes256-ctr\n" + rest, "Ciphers +aes128-cbc\n" + rest, "config.ciphers: not determined", unsure},
-		"live, added":                   {true, "-oCiphers=+aes128-cbc,aes256-ctr", "", "", "chacha20-poly1305@openssh.com,aes128-ctr,aes256-ctr,aes128-cbc", pass},
-		"live, put first":               {true, "-oCiphers=^aes256-ctr,aes128-cbc", "", "", "aes256-ctr,aes128-cbc,chacha20-poly1305@openssh.com,aes128-ctr", pass},
-		"live, taken out":               {true, "-oCiphers=-aes128-ctr,3des-cbc", "", "", "chacha20-poly1305@openssh.com,aes256-ctr", pass},
-		"live, a pattern taken out":     {true, "-oCiphers=-*-cbc", "", "", "(/etc/default/ssh:1" + only, unsure},
-		"live, a weak one added":        {true, "-oCiphers=+3des-cbc", "", "", "chacha20-poly1305@openssh.com,aes128-ctr,aes256-ctr,3des-cbc", fail},
-		"live, the file sets it too":    {true, "-oCiphers=+aes128-cbc", "Ciphers aes256-ctr\n", "", "(/etc/default/ssh:1" + only, unsure},
-		"live, two servers that differ": {true, "", "", "Ciphers +aes128-cbc\n", "config.ciphers: not determined", unsure},
-		"live, another file":            {true, "-f " + altConfig, "", "Ciphers +aes128-cbc\n", "chacha20-poly1305@openssh.com,aes128-ctr,aes256-ctr,aes128-cbc", pass},
+		"root, others added":                   {false, "", "Ciphers +aes128-cbc\n" + rest, "", "(/etc/ssh/sshd_config:1" + only, unsure},
+		"root, others put first":               {false, "", "Ciphers ^aes256-ctr\n" + rest, "", "(/etc/ssh/sshd_config:1" + only, unsure},
+		"root, some taken out":                 {false, "", "Ciphers -3des-cbc\n" + rest, "", "(/etc/ssh/sshd_config:1" + only, unsure},
+		"root, a weak one added":               {false, "", "Ciphers +aes128-cbc,3des-cbc\n", "", "", fail},
+		"root, a list of its own":              {false, "", "Ciphers aes256-ctr\n" + rest, "", "aes256-ctr", pass},
+		"root, as an option":                   {false, "-oCiphers=+aes128-cbc", "Ciphers aes256-ctr\n" + rest, "", "(/etc/default/ssh:1" + only, unsure},
+		"root, a weak one as option":           {false, "-oCiphers=^3des-cbc", "Ciphers aes256-ctr\n" + rest, "", "", fail},
+		"root, two servers":                    {false, "", "Ciphers +aes128-cbc\n" + rest, "Ciphers ^aes256-ctr\n" + rest, "(/etc/ssh/sshd_config:1" + only, unsure},
+		"root, the second one adds a weak one": {false, "", "Ciphers +aes128-cbc\n" + rest, "Ciphers +3des-cbc\n" + rest, "", fail},
+		"root, one of two adds":                {false, "", "Ciphers aes256-ctr\n" + rest, "Ciphers +aes128-cbc\n" + rest, "config.ciphers: not determined", unsure},
+		"live, added":                          {true, "-oCiphers=+aes128-cbc,aes256-ctr", "", "", "chacha20-poly1305@openssh.com,aes128-ctr,aes256-ctr,aes128-cbc", pass},
+		"live, put first":                      {true, "-oCiphers=^aes256-ctr,aes128-cbc", "", "", "aes256-ctr,aes128-cbc,chacha20-poly1305@openssh.com,aes128-ctr", pass},
+		"live, taken out":                      {true, "-oCiphers=-aes128-ctr,3des-cbc", "", "", "chacha20-poly1305@openssh.com,aes256-ctr", pass},
+		"live, a pattern taken out":            {true, "-oCiphers=-*-cbc", "", "", "(/etc/default/ssh:1" + only, unsure},
+		"live, a weak one added":               {true, "-oCiphers=+3des-cbc", "", "", "chacha20-poly1305@openssh.com,aes128-ctr,aes256-ctr,3des-cbc", fail},
+		"live, the file sets it too":           {true, "-oCiphers=+aes128-cbc", "Ciphers aes256-ctr\n", "", "(/etc/default/ssh:1" + only, unsure},
+		"live, two servers that differ":        {true, "", "", "Ciphers +aes128-cbc\n", "config.ciphers: not determined", unsure},
+		"live, another file":                   {true, "-f " + altConfig, "", "Ciphers +aes128-cbc\n", "chacha20-poly1305@openssh.com,aes128-ctr,aes256-ctr,aes128-cbc", pass},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := sshdHost(t, "ubuntu-22.04", func(m *hostfs.MemFS) {
@@ -390,8 +391,10 @@ func TestSSHDAlgorithmChanges(t *testing.T) {
 				t.Errorf("ciphers = %+v, changes %+v (%v)", set, s.AlgorithmChanges, f.Skipped)
 			}
 			// The other checks of the server do not mind.
-			if c := scanChecks(t, e, h)["ssh.client-alive"]; c.Status == unsure && tc.other == "" {
-				t.Errorf("ssh.client-alive: %s", c.Reason)
+			for _, ref := range []string{"ssh.client-alive", "ssh.password-authentication"} {
+				if c := scanChecks(t, e, h)[ref]; c.Status == unsure && tc.other == "" && !strings.HasSuffix(c.Reason, "its default is not known") {
+					t.Errorf("%s: %s", ref, c.Reason)
+				}
 			}
 		})
 	}

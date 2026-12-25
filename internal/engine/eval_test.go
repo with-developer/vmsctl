@@ -228,16 +228,14 @@ func (u unknownCollector) Collect(context.Context, *hostfs.Host) (Facts, error) 
 }
 
 // Facts.Absent explains a value that the facts lack, and only that of its own
-// collector; Facts.AbsentKeys only the value of one key. It never changes a verdict.
+// collector. It never changes a verdict.
 func TestAbsentReason(t *testing.T) {
 	svc, other := demoSvc(), demoSvc()
 	svc.absent, other.name = "not started", "other"
-	other.absentKeys = map[string]string{"config.list": "/etc/x:1 only changes the default"}
 	for expect, want := range map[string]string{
 		`svc.config.none.value == "x"`:                  "svc.config.none is not set and its default is not known (not started)",
 		`svc.config["no.ne"].value == "x"`:              `svc.config["no.ne"] is not set and its default is not known (not started)`,
 		`other.config.none.value == "x"`:                "other.config.none is not set and its default is not known",
-		`other.config.list.value == "x"`:                "other.config.list is not set and its default is not known (/etc/x:1 only changes the default)",
 		`svc.present && other.config.none.value == "x"`: "other.config.none is not set and its default is not known",
 	} {
 		content := &Content{
@@ -346,6 +344,16 @@ func TestUnknownMapKeyWithDots(t *testing.T) {
 	if got.Status != StatusPass {
 		t.Errorf("an optional index of another key: %s (%q), want PASS", got.Status, got.Reason)
 	}
+	// So does has(), also of a key that is not there; that of the unknown key cannot.
+	svc.unknown = []string{"config.a"}
+	for expect, want := range map[string]Status{
+		`has(svc.config.permitrootlogin)`: StatusPass, `!has(svc.config.none)`: StatusPass, `!has(svc.config.a)`: StatusError,
+	} {
+		if got = scanOne(t, &Check{ID: "x.has", Expect: expect}, svc, demoHost()); got.Status != want {
+			t.Errorf("%s: %s (%q), want %s", expect, got.Status, got.Reason, want)
+		}
+	}
+	svc.unknown = []string{"config.kernel.kptr_restrict"}
 	// The reason names the unknown keys the check reads, not the others.
 	svc.facts.Config["kernel.dmesg_restrict"] = facts.Setting{Value: "1", Explicit: true, Source: "/etc/svc.conf:2"}
 	svc.unknown = []string{"config.kernel.dmesg_restrict", "config.kernel.kptr_restrict"}

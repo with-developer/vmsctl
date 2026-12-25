@@ -142,17 +142,23 @@ func (sshdCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts,
 	if s.Config, reason, f.Unknown = mergeSSHDConfigs(configs, r.absent); reason != "" {
 		f.Skipped = append(f.Skipped, reason)
 	}
-	f.AbsentKeys = map[string]string{}
 	for _, c := range configs {
-		for key, set := range c.changes {
-			if prev, ok := s.AlgorithmChanges[key]; ok {
-				if !slices.Contains(strings.Fields(prev.Value), set.Value) {
-					prev.Value += " " + set.Value
-				}
-				set = prev
+		for _, key := range sshdLists {
+			set, ok := c.changes[key]
+			if !ok {
+				continue
+			}
+			prev, ok := s.AlgorithmChanges[key]
+			switch {
+			case !ok:
+				f.Unknown = append(f.Unknown, "config."+key)
+			case slices.Contains(strings.Fields(prev.Value), set.Value):
+				continue
+			default:
+				set.Value, set.Source = prev.Value+" "+set.Value, prev.Source+" and "+set.Source
 			}
 			s.AlgorithmChanges[key] = set
-			f.AbsentKeys["config."+key] = set.Source + " only changes the default"
+			f.Skipped = append(f.Skipped, c.changes[key].Source+" only changes the default of "+key+", which is not known")
 		}
 	}
 	for _, file := range r.order {

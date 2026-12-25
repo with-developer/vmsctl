@@ -51,8 +51,8 @@ type Facts struct {
 	// the rest of the path, dots and all) whose values could not be
 	// determined, while the rest is complete: rules reading them cannot
 	// decide. An expression that reads the whole map of an unknown key (in,
-	// size(), exists()) cannot decide either; one that indexes another key
-	// can. Skipped says why.
+	// size(), exists()) cannot decide either; one that indexes another key,
+	// or asks for it with has(), can. Skipped says why.
 	Unknown []string
 	// Partial lists fields that hold only part of what exists (a list cut
 	// short by a walk limit), while the rest is complete: like an incomplete
@@ -63,9 +63,6 @@ type Facts struct {
 	// what to do about it, for the reason of a check that needs one. It decides
 	// nothing.
 	Absent string
-	// AbsentKeys says it for one value: the keys are the fields, written as
-	// in Unknown.
-	AbsentKeys map[string]string
 }
 
 // timeoutCollector is a collector that needs longer than the scan's

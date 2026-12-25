@@ -690,7 +690,7 @@ Checks that the global Ciphers, MACs and KexAlgorithms settings of the OpenSSH s
 
 **Why.** A client that offers a broken algorithm lets an attacker who can sit on the network force the connection down to it, and recover what was sent.
 
-**Fix.** Set the lists in /etc/ssh/sshd_config (or a file it includes) to modern algorithms only, for example `Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.com,aes256-ctr,aes192-ctr,aes128-ctr`, or remove the lines that add the listed ones, and reload sshd. Check that your clients support them first.
+**Fix.** Set the lists in /etc/ssh/sshd_config (or a file it includes) to modern algorithms only, for example `Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.com,aes256-ctr,aes192-ctr,aes128-ctr`, or remove the lines that add the listed ones, and reload sshd. Check that your clients support them first. For gss-group1-sha1, set `GSSAPIKeyExchange no`, or a `GSSAPIKexAlgorithms` without it.
 
 #### `ssh.x11-forwarding`
 

@@ -689,7 +689,7 @@ OpenSSH 서버의 전역 Ciphers, MACs, KexAlgorithms 설정에 깨졌거나 낡
 
 **이유.** 깨진 알고리즘을 제공하면 네트워크 중간에 끼어든 공격자가 연결을 그 알고리즘으로 낮추도록 강제해서, 오간 내용을 알아낼 수 있습니다.
 
-**조치 방법.** /etc/ssh/sshd_config(또는 그 파일이 포함하는 파일)의 목록을 최신 알고리즘만 남기도록 정하세요. 예를 들어 `Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.com,aes256-ctr,aes192-ctr,aes128-ctr`입니다. 나열된 알고리즘을 추가하는 줄은 지우고 sshd를 다시 불러오세요. 먼저 쓰고 있는 클라이언트가 지원하는지 확인하세요.
+**조치 방법.** /etc/ssh/sshd_config(또는 그 파일이 포함하는 파일)의 목록을 최신 알고리즘만 남기도록 정하세요. 예를 들어 `Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.com,aes256-ctr,aes192-ctr,aes128-ctr`입니다. 나열된 알고리즘을 추가하는 줄은 지우고 sshd를 다시 불러오세요. 먼저 쓰고 있는 클라이언트가 지원하는지 확인하세요. gss-group1-sha1이 문제라면 `GSSAPIKeyExchange no`를 설정하거나 `GSSAPIKexAlgorithms`에서 빼세요.
 
 #### `ssh.x11-forwarding`
 

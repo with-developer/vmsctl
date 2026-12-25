@@ -475,7 +475,7 @@ func TestExpectEvidence(t *testing.T) {
 			[]string{"svc.config has PASS_MAX_DAYS, permitrootlogin", "svc.present = true"}},
 		{"optional keys, shown when they are there", `svc.config[?"foo"].?value.orValue("no") == "no" && svc.config.?permitrootlogin.?value.orValue("") == "yes"`, StatusFail,
 			[]string{`svc.config["permitrootlogin"] = "no" (explicit)`}},
-		{"an optional key next to one that has to be there", `svc.config[?"foo"].?value.orValue("no") == "no" && svc.config.foo.value == "yes"`, StatusError, nil},
+		{"an optional key next to one that has to be there", `svc.config[?"foo"].?value.orValue("no") == "no" && svc.config["foo"].value == "yes"`, StatusError, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -486,6 +486,9 @@ func TestExpectEvidence(t *testing.T) {
 				if tt.name == "a setting keeps its source" && ev.Source != "/etc/svc.conf:3" {
 					t.Errorf("source %q, want /etc/svc.conf:3", ev.Source)
 				}
+			}
+			if tt.want == StatusError && got.Reason != `svc.config["foo"] is not set and its default is not known` {
+				t.Errorf("reason %q", got.Reason)
 			}
 			if got.Status != tt.want || strings.Join(texts, "|") != strings.Join(tt.evidence, "|") {
 				t.Errorf("status %s, evidence %q; want %s, %q", got.Status, texts, tt.want, tt.evidence)

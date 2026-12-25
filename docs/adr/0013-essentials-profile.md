@@ -192,6 +192,6 @@ and 13 failed. Its tag is short (64 bits), but no practical attack on it in SSH 
 - A list that starts with `+`, `-` or `^` changes the defaults of the installed OpenSSH. Without `sshd -T` they are not known, so the server's list is not either:
   `ssh.weak-algorithms` is `ERROR`, as for an unset list, unless the list itself adds a broken name, which fails. Before, the check judged the names in the list only (and left out
   `-`), and passed `Ciphers +aes128-cbc` on a mounted CentOS 7, whose defaults have 3des-cbc. The defaults of a version are not guessed from its package: distributions change them.
-- `sshd.config` does not have such a list, so that no check, also of a policy pack, takes it for what the server offers; it is in `sshd.algorithm_changes`.
+- `sshd.config` does not have such a list, so that no check, also of a policy pack, takes it for what the server offers: the keyword is not determined there, and the list as it is set is in `sshd.algorithm_changes`.
 - gss-group1-sha1 is never in `KexAlgorithms`. Its list is `GSSAPIKexAlgorithms`, and only counts when `GSSAPIKeyExchange` is `yes` (it is off by default everywhere). With both, the
   servers of Debian 12 and Rocky Linux 9 offer it to a client, and the check fails now.

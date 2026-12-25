@@ -262,7 +262,7 @@ type factPath struct {
 	// setting is true when the path leads to a facts.Setting.
 	setting bool
 	// optional is true for a key that the expression reads as optional
-	// (map[?"key"]): without it there is nothing to show.
+	// (map[?"key"]) wherever it reads it: without it there is nothing to show.
 	optional bool
 }
 
@@ -337,15 +337,21 @@ func factPaths(p *program, known map[string]Collector) []factPath {
 		return factPath{}, false
 	}
 	var paths []factPath
-	seen := map[string]bool{}
+	seen := map[string]int{} // the index in paths
 	celast.PreOrderVisit(ast.Expr(), celast.NewExprVisitor(func(e celast.Expr) {
 		if e.Kind() != celast.SelectKind && e.Kind() != celast.CallKind {
 			return
 		}
-		if fp, ok := walk(e); ok && strings.ContainsAny(fp.path, ".[") && !seen[fp.path] {
-			seen[fp.path] = true
-			paths = append(paths, fp)
+		fp, ok := walk(e)
+		if !ok || !strings.ContainsAny(fp.path, ".[") {
+			return
 		}
+		if i, ok := seen[fp.path]; ok {
+			paths[i].optional = paths[i].optional && fp.optional
+			return
+		}
+		seen[fp.path] = len(paths)
+		paths = append(paths, fp)
 	}))
 	// Keep only maximal paths: drop "a.b" when "a.b.c" is also read.
 	sort.Slice(paths, func(i, j int) bool { return len(paths[i].path) > len(paths[j].path) })
