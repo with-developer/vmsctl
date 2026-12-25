@@ -231,7 +231,7 @@ func (c postfixMain) get(name string) (value, source string, set bool) {
 	v, set := c.raw[name]
 	source = fmt.Sprintf("%s:%d", postfixMainCF, c.line[name])
 	if c.service != nil {
-		if _, ok := c.service.options[name]; ok {
+		if _, ok := c.service.overrides(c.with(name)); ok { // also one that the value names
 			source = fmt.Sprintf("%s:%d", postfixMasterCF, c.service.line)
 		}
 	}
@@ -562,6 +562,7 @@ type postfixDecision int
 const (
 	postfixRefuses postfixDecision = iota
 	postfixUndecided
+	postfixReviewed // a table decides that a person can look at
 	postfixPermits
 )
 
@@ -576,9 +577,14 @@ func postfixDecides(list string, raw map[string]string, anyDestination bool) pos
 	classes := strings.FieldsFunc(expandPostfix(raw["smtpd_restriction_classes"], raw), func(r rune) bool {
 		return strings.ContainsRune(" ,\t\r\n${}()?:<>=!", r)
 	})
-	// After warn_if_reject a refusal is only logged. It counts for the authorized
-	// destinations only: smtpd does not run without a real refusal of the others.
-	warn := false
+	warn := false  // after warn_if_reject a refusal is only logged
+	table := false // one that can let everyone in, before anything refuses
+	refuses := func() postfixDecision {
+		if table {
+			return postfixReviewed
+		}
+		return postfixRefuses
+	}
 	for _, tok := range postfixFields(list) {
 		if strings.Contains(tok, "$") {
 			// What is left may stand for a restriction, unless it is the name
@@ -595,24 +601,27 @@ func postfixDecides(list string, raw map[string]string, anyDestination bool) pos
 		case "warn_if_reject":
 			warn = true
 		case "reject_unauth_destination", "defer_unauth_destination":
-			if !anyDestination {
-				return postfixRefuses
+			if !anyDestination && !warned {
+				return refuses()
 			}
 		case "permit_auth_destination":
 			if anyDestination {
 				return postfixPermits
 			}
 		case "reject", "defer", "reject_all", "defer_all", "defer_if_permit":
-			if !warned || !anyDestination {
-				return postfixRefuses
+			if !warned {
+				return refuses()
 			}
 		case "permit":
 			return postfixPermits
 		default:
+			kind, _, isTable := strings.Cut(postfixTable(tok), ":")
 			// A static: table has the same answer for everyone (check_client_access static:OK).
-			if slices.Contains(classes, tok) || strings.HasPrefix(postfixTable(tok), "static:") {
+			if slices.Contains(classes, tok) || isTable && kind == "static" {
 				return postfixUndecided
 			}
+			// One line of these can match everyone (0.0.0.0/0 OK).
+			table = table || isTable && slices.Contains([]string{"cidr", "regexp", "pcre"}, kind)
 		}
 	}
 	return postfixPermits
@@ -662,10 +671,7 @@ func (r *postfixRelay) services(services []postfixService, main facts.Setting) (
 			}
 			conf := r.main.of(s)
 			if value, source, set := conf.get("disable_vrfy_command"); set {
-				if value = postfixBool(value); value != main.Value { // whatever option does it
-					source = fmt.Sprintf("%s:%d", postfixMasterCF, s.line)
-				}
-				own = facts.Setting{Value: value, Explicit: true, Source: source}
+				own = facts.Setting{Value: postfixBool(value), Explicit: true, Source: source}
 			}
 			if _, ok := s.overrides(relay); ok {
 				r.judge(conf, fmt.Sprintf("the %s service: ", s.name))
@@ -743,22 +749,28 @@ func (r *postfixRelay) judge(conf postfixMain, service string) {
 		return min(postfixDecides(relay, conf.raw, anyDestination), postfixDecides(rcpt, conf.raw, anyDestination))
 	}
 	const undecided = "the restriction lists have a value that cannot be followed (smtpd_relay_restrictions, smtpd_recipient_restrictions)"
-	if hasRelay {
-		switch decision(false) {
-		case postfixPermits:
-			say(&r.problems, fmt.Sprintf("smtpd_relay_restrictions lets mail for any destination through (no reject_unauth_destination or defer_unauth_destination before a permit or the end of the list) (%s)", relaySource))
-		case postfixUndecided:
-			say(&r.unknown, undecided)
-		case postfixRefuses:
+	const tables = "the restriction lists have a cidr, regexp or pcre table before they refuse mail for other destinations, which is not followed (smtpd_relay_restrictions, smtpd_recipient_restrictions)"
+	d := decision(false)
+	if !hasRelay {
+		// The default refuses. Below compatibility_level 1, where Postfix 3 is
+		// without a setting, the relay list is empty.
+		if level, _, _ := conf.get("compatibility_level"); level != "" && level[0] != '0' || d == postfixPermits {
+			d = postfixRefuses
 		}
-	} else if level, _, _ := conf.get("compatibility_level"); (level == "" || level[0] == '0') && postfixDecides(rcpt, conf.raw, false) == postfixUndecided {
-		// Below level 1, where Postfix 3 is without a setting, the relay list is empty.
+	}
+	switch d {
+	case postfixPermits:
+		say(&r.problems, fmt.Sprintf("smtpd_relay_restrictions lets mail for any destination through (no reject_unauth_destination or defer_unauth_destination before a permit or the end of the list) (%s)", relaySource))
+	case postfixUndecided:
 		say(&r.unknown, undecided)
+	case postfixReviewed:
+		say(&r.review, tables)
+	case postfixRefuses:
 	}
 	// Mail for relay_domains is relayed for anyone, unless a list refuses
 	// everything that it did not permit (a bare reject or defer). The domains are
 	// those of main.cf: trivial-rewrite decides, not smtpd.
-	if d := decision(true); d != postfixRefuses {
+	if d = decision(true); d != postfixRefuses {
 		domains := r.matches(r.main, "relay_domains", false)
 		say(&r.unknown, domains.unknown...)
 		say(&r.review, domains.review...)
@@ -766,6 +778,8 @@ func (r *postfixRelay) judge(conf postfixMain, service string) {
 		case domains.everything == "":
 		case d == postfixPermits:
 			say(&r.problems, fmt.Sprintf("relay_domains has every domain, so mail for any destination is relayed (%s)", domains.everything))
+		case d == postfixReviewed:
+			say(&r.review, tables)
 		default:
 			say(&r.unknown, undecided)
 		}

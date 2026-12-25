@@ -509,6 +509,8 @@ made three checks `ERROR` and hid an open relay on port 25. Tried on Postfix 3.5
 - **`relay_domains` is that of `main.cf`**: smtpd asks trivial-rewrite, whose options are not followed. Services with other programs do not count.
 - **A table that is not followed** (`mysql:`, `regexp:`, ...) in `mynetworks` or `relay_domains` cannot be decided, and a person can look at it:
   `services.review-postfix-relay` is `MANUAL` when there is nothing else wrong or unknown, and `services.postfix-no-open-relay` then does not apply,
-  so that it does not pass. Files that cannot be read, conditional macros and restriction classes stay `ERROR`.
+  so that it does not pass. The same goes for a `cidr:`, `regexp:` or `pcre:` table in the restriction lists before they refuse: one line of it can
+  let everyone in. Tables with exact keys, and those of a database there, are not looked at, as before. Files that cannot be read, conditional macros and restriction classes stay `ERROR`.
 - **New `ERROR`s**, where an open relay passed: a `static:` table (also behind `proxy:`) in the restriction lists before their guard, and a class or such a table in the
   recipient list when there is no relay list and `compatibility_level` is below 1, where Postfix 3 has an empty one.
+- **A refusal after `warn_if_reject`** is only logged, so it does not close a list.

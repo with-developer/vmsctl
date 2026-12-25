@@ -192,9 +192,11 @@ func TestPostfixServiceOptions(t *testing.T) {
 		{"trivial-rewrite does", "", "rewrite unix - - n - - trivial-rewrite -o relay_domains=static:all\n", "", "/etc/postfix/master.cf:1: the rewrite service overrides relay_domains"},
 		{"a restriction class", "", "a inet n - n - - smtpd -o { smtpd_relay_restrictions = own, reject } -o smtpd_restriction_classes=own -o own=permit\n", "", "the a service: the restriction lists have a value that cannot be followed"},
 		{"a table that lets everyone in", "", "a inet n - n - - smtpd -o { smtpd_relay_restrictions = check_client_access static:permit, reject }\n", "", "the a service: the restriction lists have a value that cannot be followed"},
+		{"such a table, behind proxymap", "", "a inet n - n - - smtpd -o smtpd_relay_restrictions=check_client_access,proxy:static:OK,reject\n", "", "the a service: the restriction lists have a value that cannot be followed"},
 		{"a file that is not there", "", "a inet n - n - - smtpd -o mynetworks=/etc/postfix/missing\n", "", "the a service: mynetworks names a file that cannot be read (/etc/postfix/master.cf:1)"},
 		{"an open service and one that is not known", "", "a inet n - n - - smtpd -o mynetworks=/etc/postfix/missing\nb inet n - n - - smtpd -o mynetworks=0/0\n", "the b service: mynetworks", "the a service: mynetworks names"},
 		{"a chain of parameters too long to follow", "a = $b\nb = $c\nc = $d\nd = $e\ne = $f\nmynetworks = $a\n", "a inet n - n - - smtpd -o f=0/0\n", "", "the a service: mynetworks has a value that cannot be followed"},
+		{"a parameter that main.cf names", "nets = 10.0.0.0/8\nmynetworks = $nets\n", "a inet n - n - - smtpd -o nets=0.0.0.0/0\n", "the a service: mynetworks trusts every address (/etc/postfix/master.cf:1)", ""},
 		{"an entry that a later one replaces", "", "a inet n - n - - smtpd -o mynetworks=0.0.0.0/0\na inet n - n - - smtpd\n", "", ""},
 		{"the later one is open", "", "a inet n - n - - smtpd\na inet n - n - - smtpd -o mynetworks=0.0.0.0/0\n", "the a service: mynetworks trusts every address (/etc/postfix/master.cf:2)", ""},
 		{"the same name of another type", "", "a inet n - n - - smtpd -o mynetworks=0.0.0.0/0\na unix - - n - - smtp\n", "the a service: mynetworks trusts every address (/etc/postfix/master.cf:1)", ""},
@@ -209,6 +211,15 @@ func TestPostfixServiceOptions(t *testing.T) {
 		if !strings.HasPrefix(unknown, tt.unknown) || (unknown == "") != (tt.unknown == "") || (len(f.Partial) == 0) != (tt.unknown == "") || !f.Complete {
 			t.Errorf("%s: unknown %q (partial %v, complete %v), want %q", tt.name, unknown, f.Partial, f.Complete, tt.unknown)
 		}
+	}
+}
+
+// A table of a service that can let everyone in asks for a review, and does not pass.
+func TestPostfixServiceTableReview(t *testing.T) {
+	f := postfixFacts(t, postfixConf("smtpd_relay_restrictions = reject_unauth_destination\n").AddFile(postfixMasterCF,
+		"a inet n - n - - smtpd\n  -o { smtpd_relay_restrictions = check_client_access cidr:/etc/postfix/c, reject }\n", 0o644, 0, 0))
+	if p := f.Value.(*Postfix); len(p.RelayReview) != 1 || !strings.HasPrefix(p.RelayReview[0], "the a service: the restriction lists have a cidr, regexp or pcre table") || len(p.RelayProblems)+len(f.Skipped)+len(f.Partial) != 0 {
+		t.Errorf("%+v", f)
 	}
 }
 
@@ -305,6 +316,7 @@ func TestPostfixMatchLists(t *testing.T) {
 		"/etc/postfix/not.cidr":  "!10.0.0.0/8 OK\n",
 		"/etc/postfix/half.cidr": "128.0.0.0/1 OK\n",
 	}
+	const tables = "the restriction lists have a cidr, regexp or pcre table before they refuse mail for other destinations, which is not followed"
 	for _, tt := range []struct{ conf, problem, unknown string }{
 		{"mynetworks = /etc/postfix/all", "mynetworks trusts every address (/etc/postfix/all:3)", ""},
 		{"mynetworks = 127.0.0.0/8, $config_directory/all", "/etc/postfix/all:3", ""},
@@ -381,8 +393,25 @@ func TestPostfixMatchLists(t *testing.T) {
 		{"smtpd_relay_restrictions = reject_unauth_destination, check_client_access static:permit", "", ""},
 		{"smtpd_relay_restrictions = permit_mynetworks, defer_if_permit", "", ""},
 		{"mynetworks = regexp:/x /etc/postfix/missing", "", "names a file that cannot be read"},
-		// a refusal that is only logged: smtpd stops when there is no other for the destinations that are not authorized
-		{"smtpd_relay_restrictions = permit_mynetworks, warn_if_reject reject_unauth_destination, permit", "", ""},
+		// a table that can let everyone in with one line, before anything refuses
+		{"smtpd_relay_restrictions = check_client_access cidr:/etc/postfix/all.cidr, reject", "", tables},
+		{"smtpd_relay_restrictions = check_client_access cidr:{{0.0.0.0/0 OK}}, reject", "", tables},
+		{"smtpd_relay_restrictions = check_client_access proxy:cidr:/x, reject_unauth_destination", "", tables},
+		{"smtpd_relay_restrictions = check_client_access regexp:/x, reject", "", tables},
+		{"smtpd_relay_restrictions = check_sender_access pcre:$config_directory/x, reject", "", tables},
+		{"smtpd_relay_restrictions =\nsmtpd_recipient_restrictions = check_client_access cidr:/x, reject", "", tables},
+		{"smtpd_recipient_restrictions = check_client_access cidr:/x, reject", "", tables}, // the relay list is empty
+		{"compatibility_level = 2\nsmtpd_recipient_restrictions = check_client_access cidr:/x, reject", "", ""},
+		{"smtpd_relay_restrictions = permit_mynetworks, reject_unauth_destination\nsmtpd_recipient_restrictions = check_client_access cidr:/x, reject", "", ""},
+		{"smtpd_relay_restrictions = check_client_access cidr:/x, reject\nsmtpd_recipient_restrictions = reject_unauth_destination", "", ""},
+		{"smtpd_relay_restrictions = permit_mynetworks, reject_unauth_destination, check_client_access cidr:/x", "", ""},
+		{"smtpd_relay_restrictions = check_client_access hash:/x, check_sender_access lmdb:/y, reject", "", ""},
+		{"smtpd_relay_restrictions = check_client_access cidr:/x, permit", "smtpd_relay_restrictions lets mail", ""},
+		{"relay_domains = static:all\nsmtpd_relay_restrictions = reject_unauth_destination, check_client_access cidr:/x, reject", "", tables},
+		// a refusal that is only logged is none
+		{"smtpd_relay_restrictions = permit_mynetworks, warn_if_reject reject_unauth_destination, permit", "smtpd_relay_restrictions lets mail", ""},
+		{"smtpd_relay_restrictions = permit_mynetworks, warn_if_reject reject_unauth_destination\nsmtpd_recipient_restrictions = check_client_access static:OK, reject_unauth_destination", "", "the restriction lists have a value"},
+		{"smtpd_relay_restrictions = permit_mynetworks, warn_if_reject reject_unauth_destination, reject_unauth_destination", "", ""},
 		{"relay_domains = static:all\nsmtpd_relay_restrictions = reject_unauth_destination, warn_if_reject reject", "relay_domains has every domain", ""},
 		{"relay_domains = static:all\nsmtpd_relay_restrictions = reject_unauth_destination, warn_if_reject reject_unknown_client_hostname, reject", "", ""},
 		// a line of any length
@@ -407,7 +436,7 @@ func TestPostfixMatchLists(t *testing.T) {
 		}
 		p := f.Value.(*Postfix)
 		problems, unknown := strings.Join(p.RelayProblems, "\n"), strings.Join(slices.Concat(f.Skipped, p.RelayReview), "\n")
-		if (len(p.RelayReview) > 0) != (strings.HasSuffix(tt.unknown, " table, which is not followed") && problems == "") {
+		if (len(p.RelayReview) > 0) != ((strings.HasSuffix(tt.unknown, " table, which is not followed") || tt.unknown == tables) && problems == "") {
 			t.Errorf("%q: to review %q", tt.conf, p.RelayReview)
 		}
 		if !strings.Contains(problems, tt.problem) || (problems == "") != (tt.problem == "") {
@@ -448,12 +477,13 @@ func TestPostfixUnknownTableVerdicts(t *testing.T) {
 		return res["services.postfix-no-open-relay"], res["services.review-postfix-relay"], res["services.postfix-no-vrfy"]
 	}
 	for conf, want := range map[string]engine.Status{ // MANUAL: of the review
-		"relay_domains = hash:/etc/postfix/relay\n":             engine.StatusPass,
-		"relay_domains = static:all\n":                          engine.StatusFail,
-		"relay_domains = proxy:mysql:/etc/postfix/relay.cf\n":   engine.StatusManual,
-		"relay_domains = ldap:/x\nmynetworks = /no-such-file\n": engine.StatusError,
-		"relay_domains = pcre:/x\nmynetworks = 0.0.0.0/0\n":     engine.StatusFail,
-		"mynetworks = 127.0.0.0/8 /etc/postfix/no-such-file\n":  engine.StatusError,
+		"relay_domains = hash:/etc/postfix/relay\n":                                    engine.StatusPass,
+		"smtpd_relay_restrictions = check_client_access cidr:/etc/postfix/c, reject\n": engine.StatusManual,
+		"relay_domains = static:all\n":                                                 engine.StatusFail,
+		"relay_domains = proxy:mysql:/etc/postfix/relay.cf\n":                          engine.StatusManual,
+		"relay_domains = ldap:/x\nmynetworks = /no-such-file\n":                        engine.StatusError,
+		"relay_domains = pcre:/x\nmynetworks = 0.0.0.0/0\n":                            engine.StatusFail,
+		"mynetworks = 127.0.0.0/8 /etc/postfix/no-such-file\n":                         engine.StatusError,
 	} {
 		relay, review, vrfy := scan(conf + "disable_vrfy_command = yes\n")
 		wantReview := engine.StatusNotApplicable
