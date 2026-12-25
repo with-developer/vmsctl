@@ -527,15 +527,13 @@ func sysctlFromFiles(files []string, read func(string) ([]byte, bool), dash sysc
 	return states
 }
 
-// sysctlValue is what a parameter holds as one line of text: runs of white space are one space. Of a program that the kernel is to run for
-// a core dump only the path is kept: its arguments can hold a token.
+// sysctlValue is what a parameter holds as one line of text: runs of white space are one space. Of kernel.core_pattern only the first word is
+// kept: what follows are the arguments of the program that gets the dumps, which can hold a token, whatever a mistake in the file (quotes, a
+// second "=", no "|") makes of the first.
 func sysctlValue(key, s string) string {
 	words := strings.Fields(s)
-	if key == corePattern && len(words) > 1 && strings.HasPrefix(words[0], "|") {
-		if words[0] == "|" { // the kernel wants no space there, and this is what the file has
-			return "| (a program that is not shown)"
-		}
-		return words[0] + " (with arguments that are not shown)"
+	if key == corePattern && len(words) > 1 {
+		return words[0] + " (the rest is not shown)"
 	}
 	return strings.Join(words, " ")
 }

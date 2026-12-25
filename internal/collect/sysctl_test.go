@@ -211,10 +211,17 @@ func TestSysctlCorePatternWithoutArguments(t *testing.T) {
 	for _, tt := range []struct{ pattern, want string }{
 		{"|/bin/false", "|/bin/false"},
 		{"core", "core"},
-		{"/var/crash/%e core.%p", "/var/crash/%e core.%p"},
-		{"|/usr/lib/systemd/systemd-coredump %P %u", "|/usr/lib/systemd/systemd-coredump (with arguments that are not shown)"},
-		{"|/bin/false --token=PLANTED", "|/bin/false (with arguments that are not shown)"},
-		{"| /bin/false --token=PLANTED", "| (a program that is not shown)"},
+		{"/var/crash/%e core.%p", "/var/crash/%e (the rest is not shown)"},
+		{"|/usr/lib/systemd/systemd-coredump %P %u", "|/usr/lib/systemd/systemd-coredump (the rest is not shown)"},
+		{"|/bin/false --token=PLANTED", "|/bin/false (the rest is not shown)"},
+		{"| /bin/false --token=PLANTED", "| (the rest is not shown)"},
+		{`"| /bin/false --token=PLANTED"`, `"| (the rest is not shown)`},
+		{`"|/bin/false --token=PLANTED"`, `"|/bin/false (the rest is not shown)`},
+		{"'|/bin/false --token=PLANTED'", "'|/bin/false (the rest is not shown)"},
+		{"core --token=PLANTED", "core (the rest is not shown)"},
+		{"=|/bin/false --token=PLANTED", "=|/bin/false (the rest is not shown)"},
+		{"= |/bin/false --token=PLANTED", "= (the rest is not shown)"},
+		{`"|/bin/false"`, `"|/bin/false"`},
 	} {
 		live, _, _ := sysctlOf(t, hostfs.NewMemFS().AddFile("/proc/sys/kernel/core_pattern", tt.pattern+"\n", 0o644, 0, 0), true)
 		param(t, live, "kernel.core_pattern", tt.want)

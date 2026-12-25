@@ -153,8 +153,32 @@ func TestNoPlantedSecretInASTIGScan(t *testing.T) {
 			t.Fatal(err)
 		}
 		doc := noPlanted(t, res)
-		if id == "stig-rhel9" && !strings.Contains(doc, "|/usr/local/bin/report") {
-			t.Error("the program for core dumps was not looked at")
+		if id == "stig-rhel9" {
+			if !strings.Contains(doc, "|/usr/local/bin/report") {
+				t.Error("the program for core dumps was not looked at")
+			}
+			// The same line with the mistakes and spellings that a file can have.
+			for _, line := range []string{
+				`kernel.core_pattern = "|/usr/local/bin/report --token=PLANTEDCORE"`,
+				`kernel.core_pattern = '|/usr/local/bin/report --token=PLANTEDCORE'`,
+				`kernel.core_pattern = "| /usr/local/bin/report --token=PLANTEDCORE"`,
+				`kernel.core_pattern = | /usr/local/bin/report --token=PLANTEDCORE`,
+				`kernel.core_pattern = =|/usr/local/bin/report --token=PLANTEDCORE`,
+				`kernel.core_pattern = = |/usr/local/bin/report --token=PLANTEDCORE`,
+				`kernel.core_pattern = core --token=PLANTEDCORE`,
+				`-kernel.core_pattern = "|/usr/local/bin/report --token=PLANTEDCORE"`,
+				`kernel/core_pattern = "|/usr/local/bin/report --token=PLANTEDCORE"`,
+				`kernel.core_* = "|/usr/local/bin/report --token=PLANTEDCORE"`,
+			} {
+				host.AddFile("/etc/sysctl.d/50-crash.conf", line+"\n", 0o644, 0, 0)
+				again, err := e.Scan(context.Background(), hostfs.NewTestHost(host, nil, false), engine.Options{Profiles: []string{id}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !strings.Contains(noPlanted(t, again), "50-crash.conf:1") {
+					t.Errorf("%s: the line was not looked at", line)
+				}
+			}
 		}
 		ran := 0
 		for _, c := range res.Checks {
