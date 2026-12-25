@@ -133,7 +133,7 @@ func (c homesCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fac
 		return engine.Facts{}, err
 	}
 	skipped = append(skipped, l.problems...)
-	facts := engine.Facts{Value: homes, Complete: len(skipped) == 0, Skipped: append(skipped, l.unsure...)}
+	facts := engine.Facts{Value: homes, Complete: len(skipped) == 0, Skipped: append(skipped, l.unsure...), Notes: directoryNote(h.FS, "passwd", "accounts")}
 	if nis.unseen != "" {
 		facts.Partial = []string{"accounts"}
 		facts.Skipped = append(facts.Skipped, nis.unseen)

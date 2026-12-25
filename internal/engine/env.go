@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -269,10 +270,13 @@ type factPath struct {
 	// optional is true for a key that the expression reads as optional
 	// (map[?"key"]) wherever it reads it: without it there is nothing to show.
 	optional bool
+	// tested is true for a key that the expression only asks for (has(), in).
+	tested bool
 }
 
 // factPaths returns the distinct fact paths an expression reads, sorted,
-// without paths contained in others.
+// without paths contained in others. A key of a map that it only asks for is one when the map itself, whose keys the evidence lists,
+// is none.
 func factPaths(p *program, known map[string]Collector) []factPath {
 	ast := p.ast.NativeRep()
 	isMap := func(e celast.Expr) bool { return ast.GetType(e.ID()).Kind() == types.MapKind }
@@ -341,10 +345,48 @@ func factPaths(p *program, known map[string]Collector) []factPath {
 		}
 		return factPath{}, false
 	}
+	// asked is the key of has(map.key) and of "key" in map, and the path of the map.
+	asked := func(e celast.Expr) (key factPath, of string, ok bool) {
+		var m celast.Expr
+		var step string
+		switch e.Kind() {
+		case celast.SelectKind:
+			if !e.AsSelect().IsTestOnly() {
+				return factPath{}, "", false
+			}
+			m, step = e.AsSelect().Operand(), "."+e.AsSelect().FieldName()
+		case celast.CallKind:
+			call := e.AsCall()
+			if call.FunctionName() != operators.In || call.Args()[0].Kind() != celast.LiteralKind {
+				return factPath{}, "", false
+			}
+			s, isStr := call.Args()[0].AsLiteral().Value().(string)
+			if !isStr {
+				return factPath{}, "", false
+			}
+			m, step = call.Args()[1], "["+strconv.Quote(s)+"]"
+		default:
+			return factPath{}, "", false
+		}
+		if !isMap(m) {
+			return factPath{}, "", false
+		}
+		base, ok := walk(m)
+		return factPath{path: base.path + step, mapKey: true, param: base.param, tested: true}, base.path, ok
+	}
+	type test struct {
+		key factPath
+		of  string
+	}
+	var tests []test
 	var paths []factPath
 	seen := map[string]int{} // the index in paths
 	celast.PreOrderVisit(ast.Expr(), celast.NewExprVisitor(func(e celast.Expr) {
 		if e.Kind() != celast.SelectKind && e.Kind() != celast.CallKind {
+			return
+		}
+		if key, of, ok := asked(e); ok {
+			tests = append(tests, test{key, of})
 			return
 		}
 		fp, ok := walk(e)
@@ -373,9 +415,23 @@ func factPaths(p *program, known map[string]Collector) []factPath {
 			out = append(out, p)
 		}
 	}
+	for _, t := range tests {
+		key, of := dotted(t.key.path), dotted(t.of)
+		if !slices.ContainsFunc(out, func(q factPath) bool {
+			path := dotted(q.path)
+			return path == of || path == key || strings.HasPrefix(path, key+".") || strings.HasPrefix(path, key+"[")
+		}) {
+			out = append(out, t.key)
+		}
+	}
 	sort.Slice(out, func(i, j int) bool { return out[i].path < out[j].path })
 	return out
 }
+
+var wordIndexRe = regexp.MustCompile(`\["([A-Za-z_][A-Za-z0-9_]*)"\]`)
+
+// dotted is a fact path in one spelling: a.b["c"] is a.b.c.
+func dotted(path string) string { return wordIndexRe.ReplaceAllString(path, ".$1") }
 
 // factRead is a place in the facts that an expression reads: a collector variable, then fields and map keys. It ends where the
 // expression does not say which element it takes, so it stands for everything below it.
@@ -466,8 +522,8 @@ func exprReads(ast *celast.AST, expr celast.Expr, known map[string]Collector, in
 
 // covers reports whether the read needs the field with these qualifiers, a part of it, or something it is a part of.
 func (r factRead) covers(quals []string, params map[string]any) bool {
-	for i := range min(len(r.quals), len(quals)) {
-		if r.quals[i].resolve(params) != quals[i] {
+	for i, q := range quals {
+		if i < len(r.quals) && r.quals[i].resolve(params) != q {
 			return false
 		}
 	}
