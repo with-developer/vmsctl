@@ -2,8 +2,8 @@
 # Department of Defense): the controls that vmsctl checks. The control IDs and importance (CAT I = high, CAT II = medium, CAT III = low)
 # are the STIG's, and the STIG is a US government work; the titles are vmsctl's own short wording.
 #
-# A check is mapped to a control only when it decides what the STIG's check text asks for, or more, never less: a looser check would let a
-# host pass a control it fails. The rest of the STIG (mount options, the modes of system files, files without an owner, FIPS and the crypto policies, the audit rules
+# A check is mapped to a control only when it decides what the STIG's check text asks for, or more (docs/stig.md lists the few
+# differences): a looser check would let a host pass a control it fails. The rest of the STIG (mount options, the modes of system files, files without an owner, FIPS and the crypto policies, the audit rules
 # for system calls, auditd.conf, sudo, the boot loader, the graphical session, ...) is not checked yet, so this profile says nothing about it:
 # it is not a complete STIG assessment. See docs/stig.md.
 #
