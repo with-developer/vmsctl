@@ -38,6 +38,9 @@ var openrcOutputs = map[string]string{
 // The 775 scripts of Alpine 3.22 take 24 MB together.
 const maxDependWork = 16 << 20
 
+// maxRelationsWork bounds each reading of one script for its relations, so that one takes a part of maxDependWork only.
+const maxRelationsWork = 2 << 20
+
 // openrcPulled adds the services that the ones of the runlevels need or want,
 // and that these need or want.
 func (r *serviceReader) openrcPulled(services map[string]openrcService) {
@@ -276,7 +279,7 @@ func (r *serviceReader) openrcRelations(name, script string, work *int) (of open
 		}
 	}
 	reader.shell(string(text), []string{script}, 0)
-	*work -= 2*maxCommandWork - set.work - reader.work
+	*work -= 2*maxRelationsWork - set.work - reader.work
 	// A command of depend() that is not known can be need.
 	if at := dependsOn.FindIndex(text); at != nil {
 		body := string(text[at[1]-1:])
@@ -291,7 +294,7 @@ func (r *serviceReader) openrcRelations(name, script string, work *int) (of open
 		}
 		if strings.ContainsAny(body, "$`") {
 			commands.shell(body, []string{script}, 0)
-			*work -= maxCommandWork - commands.work
+			*work -= maxRelationsWork - commands.work
 		}
 	}
 	switch {
@@ -342,7 +345,7 @@ func openrcVariables(service string) map[string][]string {
 // openrcReader returns a reader of a script, with the variables that are set
 // before it. after is the reader that read them, if any.
 func (r *serviceReader) openrcReader(script string, vars map[string]string, after *commandReader) *commandReader {
-	c := &commandReader{units: r.unitFiles, vars: map[string]string{}, lost: map[string]bool{}, dir: path.Dir(script), work: maxCommandWork}
+	c := &commandReader{units: r.unitFiles, vars: map[string]string{}, lost: map[string]bool{}, dir: path.Dir(script), work: maxRelationsWork}
 	c.env = func(name string) (string, varState) {
 		if v, ok := vars[name]; ok {
 			return v, varSet

@@ -32,8 +32,8 @@ Released (see [docs/ROADMAP.md](docs/ROADMAP.md) for what each version added). K
 - `make snapshot` — build every release artifact into `dist/` without publishing (GoReleaser;
   `SNAPSHOT_SKIP=sign,sbom` without syft); `scripts/check-release.sh dist` checks them.
   Releases: [docs/RELEASING.md](docs/RELEASING.md)
-- `make e2e` — scan every supported distribution in Docker, stock and hardened (`e2e/harden.sh`), and the archive
-  of its image, and compare with the goldens in `e2e/testdata`;
+- `make e2e` — scan every supported distribution in Docker, stock and hardened (`e2e/harden.sh`), its default SSH server, and the
+  archive of its image, and compare with the goldens in `e2e/testdata`;
   `E2E_RUN=debian-12 E2E_UPDATE=1` rewrites the goldens of one distribution.
 
 CI runs test, lint, build (linux amd64/arm64), vuln and a release snapshot. `ci-ok` is the
@@ -64,7 +64,7 @@ each (`.github/workflows/fuzz.yml`); CI's test job runs only their seed corpus.
 | `profiles/` | Versioned control mappings per standard edition (e.g. `kisa-2026`; `stig-ubuntu2204` names its OS with `os:`), embedded |
 | `schema/` | JSON Schema of the result document (ADR 0006), with a valid example |
 | `internal/collect/testdata/` | Files captured from real distributions, the fixtures of the collector tests (ADR 0006 §9) |
-| `e2e/` | Docker-based scans of every supported distribution (stock and hardened), image scans (Alpine too), and the golden results |
+| `e2e/` | Docker-based scans of every supported distribution (stock, hardened, and with its default sshd), image scans (Alpine too), and the golden results |
 | `examples/policy-pack/` | An example policy pack (ADR 0012, `docs/packs.md`) |
 | `action.yml` | The GitHub Action (composite): installs a verified release and scans an image, an archive or a root |
 | `packaging/container/` | The Dockerfile of the release image on ghcr.io (`.github/workflows/container.yml`) |

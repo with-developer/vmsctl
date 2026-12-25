@@ -428,7 +428,7 @@ apply. What a script that a unit, OpenRC or init runs starts was not looked at. 
 We read the 1842 init scripts of Debian 12 and CentOS 6 and 7 with EPEL, the 778 scripts of OpenRC of Alpine 3.22, and 1854 units of Debian 12 and CentOS 7: a server is
 seen in the scripts and units that start it, and in no other one.
 
-Not seen: a script in another language, one that comes after so many long ones (2 MiB) that it is not read any more, a program that a helper outside the script's text names,
+Not seen: a script in another language, one that comes after so many long ones (12 MiB, see the amendment of issue #684) that it is not read any more, a program that a helper outside the script's text names,
 and a server that a script only names in a file which a compiled program reads. Also a here-document with a table that `while read` reads, a service that a script starts with `service smbd start`,
 `run-parts`, a program that a glob selects, and a whole command as one string (`daemon "sshd -f x"`, `for c in "nmbd -D" "smbd -D"`). Nor a loop with `shift` in a function,
 `for d;`, a list with other separators (`L=nmbd,smbd` with `IFS=,`, `nmbd:-D`), and `mapfile`.
@@ -480,3 +480,19 @@ and compared which program ran with the verdict.
 Not seen: what the shell of an entry expands besides variables (`sh -c ~/run`, `sh -c /opt/r?n`), or splits at an `IFS` that the entry sets itself; a service that only a port number or an RPC program number tells (`23 stream tcp ...` with a program of another name), a program that `twist` or `spawn` in
 `/etc/hosts.allow` starts, and the configuration of rlinetd. The checks that ask for a review of FTP and of Kerberos servers (`in.ftpd`, `proftpd`, `ktelnetd`) do not see
 one behind a shell or a script, as for a unit.
+
+## Amendment: how much of a script is read (2026-12-25, issue #684)
+
+`kdump.service` runs on most installed servers of the RHEL family. Its script took more than the limit on the work on one command line (2 MiB
+of bytes read), so `services.started` was partial, and about 22 checks were `ERROR` on a stock Rocky Linux 9. Nine tenths of that work was to
+write down the variables that each program is run with, to see whether a script was read with them before, also for programs that are no scripts.
+
+- What a program is run with is put together for a script only. The script of kdump takes 3.4 to 4.6 MiB then, from 22. The rest is
+  real: it runs `dracut`, `lsinitrd` and `grubby` with 34 different lists of arguments, and what a script starts depends on them.
+- **The limit is 12 MiB for a command line**, and 16 MiB (from 4) for the search of the servers whose configuration is read, of which the script of kdump takes up to 13.
+- To look at a program that is no script counts as a part of its length. It was free, so that an image with links to one large file
+  could take twenty seconds for each command line, before the limit too.
+- The commands of a unit share twice the limit, and so do the entries of inetd and xinetd. What a command runs that has too little left is not
+  known. To read what a script of OpenRC says of other services keeps the limit of 2 MiB.
+- The worst texts that we tried take 1.3 seconds for a command line on a laptop, and 0.3 seconds before. The collector has 30 seconds. When
+  they are over it follows no more commands, and the checks are `ERROR`, never `PASS`.

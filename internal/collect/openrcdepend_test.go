@@ -188,7 +188,7 @@ func TestOpenRCNeedsOfAlpine(t *testing.T) {
 	for name, text := range files {
 		m.AddFile(name, text, 0o755, 0, 0)
 	}
-	r := &serviceReader{fsys: m, unitFiles: newUnitFiles(m, false)}
+	r := &serviceReader{fsys: m, unitFiles: newUnitFiles(t.Context(), m, false)}
 	n, work := 0, maxDependWork
 	for file := range files {
 		name, ok := strings.CutPrefix(file, "/etc/init.d/")
@@ -293,16 +293,29 @@ func TestOpenRCNeedsAreBounded(t *testing.T) {
 	}
 }
 
+// A long script leaves enough for the services that the others need.
+func TestOpenRCNeedsBesideALongScript(t *testing.T) {
+	m := alpine(t)
+	openrcRun(m, "aheavy", "depend() { need $X; }\nX=aaaa\n"+strings.Repeat("X=\"$X$X\"\n: a $X $X $X $X\n", 8000))
+	openrcRun(m, "zed", "depend() { need remote; }\n")
+	openrcRun(m, "remote", "command=/usr/sbin/telnetd\n")
+	runlevel(m, "default", "aheavy", "zed")
+	f := servicesCollect(t, hostfs.NewTestHost(m, nil, false))
+	if got := startedNames(f.Value.(*Services)); !strings.Contains(got, "openrc:remote:/usr/sbin/telnetd") || !slices.Contains(f.Partial, "started") {
+		t.Errorf("started %s, partial %v", got, f.Partial)
+	}
+}
+
 func FuzzOpenRCNeeds(f *testing.F) {
 	tree := loadTree(f, "initscripts/alpine-3.22-nfs")
 	for _, name := range slices.Sorted(maps.Keys(tree)) {
 		f.Add(tree[name], tree["/etc/conf.d/nfs"])
 	}
 	f.Add("#!/sbin/openrc-run\ndepend() { need `x \"$(y)\"` ${a:-${b}} !c; provide $*; }", "rc_need=\"!a $x\"")
-	f.Fuzz(func(_ *testing.T, script, conf string) {
+	f.Fuzz(func(t *testing.T, script, conf string) {
 		m := hostfs.NewMemFS().AddFile("/etc/init.d/web", script, 0o755, 0, 0).AddFile("/etc/conf.d/web", conf, 0o644, 0, 0).
 			AddFile("/etc/init.d/remote", "#!/sbin/openrc-run\ncommand=telnetd\n", 0o755, 0, 0).AddSymlink("/etc/runlevels/default/web", "/etc/init.d/web")
-		r := &serviceReader{fsys: m, unitFiles: newUnitFiles(m, false)}
+		r := &serviceReader{fsys: m, unitFiles: newUnitFiles(t.Context(), m, false)}
 		for name := range r.openrcServices(false) {
 			if name != "web" && name != "remote" {
 				panic("no such service: " + name)

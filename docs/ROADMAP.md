@@ -184,6 +184,20 @@ that can change.
   lists of users with blanks or Windows line ends.
 - **Audit rules** of the Ubuntu STIG are judged by what auditctl loads: it stops at the first rule that it refuses.
 
+## v1.4.2
+
+Again verdicts that were wrong, in both directions. The release notes list the ones that can change.
+
+- **Servers with kdump**: on a stock Enterprise Linux 9 or 10, every check of the started services was `ERROR`, because the script of
+  `kdump.service` was too long to follow.
+- **PAM**: the lines and options are read as libpam and its modules read them, and vsftpd's file with the same reader. A password check fails
+  when another module asks again for the password that it refused.
+- **Startup files** count only for the users who can read them, and only up to where bash stops reading.
+- **inetd and xinetd** files are read as those programs read them.
+- **Units and cron**: every unit directory of systemd, the drop-in directories themselves, and anacrontab. A link that a removed package left is
+  no longer an `ERROR`.
+- **SSH**: the default sshd of Debian and Ubuntu no longer fails for umac-64.
+
 ## Next
 
 Candidates for a later 1.x:

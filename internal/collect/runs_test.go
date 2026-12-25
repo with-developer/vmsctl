@@ -1,6 +1,8 @@
 package collect
 
 import (
+	"context"
+	"fmt"
 	"io/fs"
 	"path"
 	"regexp"
@@ -290,6 +292,126 @@ func TestInitScriptThatCannotBeRead(t *testing.T) {
 	}
 }
 
+// kdumpLike adds a unit like kdump.service of Rocky Linux 9: its script sets many variables, runs many programs, and runs a long
+// script with other arguments again and again. last is the last line of the long one.
+func kdumpLike(last string) *hostfs.MemFS {
+	var control, helper strings.Builder
+	control.WriteString("#!/bin/bash\n")
+	for i := range 200 {
+		fmt.Fprintf(&control, "SETTING_%d=\"the value number %d of the settings\"\n", i, i)
+	}
+	for i := range 1500 {
+		fmt.Fprintf(&control, "tool%d --option \"$SETTING_%d\" /var/lib/demo || true\n", i%50, i%200)
+	}
+	for i := range 40 {
+		fmt.Fprintf(&control, "/usr/sbin/helper --step %d\n", i)
+	}
+	control.WriteString("/usr/sbin/helper --run in.telnetd\n")
+	helper.WriteString("#!/bin/sh\n")
+	for i := range 1000 {
+		fmt.Fprintf(&helper, "[ -e /etc/demo/%d ] && tool%d --verbose\n", i, i%50)
+	}
+	helper.WriteString(last + "\n")
+	return unitThatRuns("ExecStart=/usr/bin/control start").
+		AddFile("/usr/bin/control", control.String(), 0o755, 0, 0).
+		AddFile("/usr/sbin/helper", helper.String(), 0o755, 0, 0).
+		AddFile("/usr/bin/tool1", "\x7fELF", 0o755, 0, 0)
+}
+
+// The scripts of kdump, which a stock server has, are read to their end, and what they run is still found: also what depends on
+// the arguments of the last of many calls, or on a variable (#684).
+func TestServersOfLongScripts(t *testing.T) {
+	for last, want := range map[string]string{
+		"exit 0":                                "/usr/bin/control",
+		`case $1 in --run) exec "$2" -d;; esac`: "/usr/bin/in.telnetd",
+	} {
+		f := servicesCollect(t, hostfs.NewTestHost(kdumpLike(last), nil, false))
+		if len(f.Partial) > 0 || len(f.Skipped) > 0 {
+			t.Errorf("%s: partial %v, skipped %v", last, f.Partial, f.Skipped)
+		}
+		if got := strings.TrimPrefix(startedNames(f.Value.(*Services)), "unit:demo:"); got != want {
+			t.Errorf("%s: got %q, want %q", last, got, want)
+		}
+	}
+	// The same script with the same arguments counts again when a variable is another.
+	m := unitThatRuns("ExecStart=/usr/bin/control").
+		AddFile("/usr/bin/control", "#!/bin/sh\nexport SERVER=cron\nhelper\nSERVER=in.telnetd\nhelper\n", 0o755, 0, 0).
+		AddFile("/usr/bin/helper", "#!/bin/sh\nexec /usr/sbin/$SERVER\n", 0o755, 0, 0)
+	if got := servicesCollect(t, hostfs.NewTestHost(m, nil, false)).Value.(*Services).Started[0].Program; got != "/usr/sbin/in.telnetd" {
+		t.Errorf("the second value: got %q", got)
+	}
+}
+
+// The commands of a unit share a limit too. What one of them runs that has nothing left is not known.
+func TestWorkOfAUnit(t *testing.T) {
+	service := strings.Repeat("ExecStartPre=/opt/heavy\n", 40) + "ExecStart=/opt/ssh.sh"
+	m := unitThatRuns(service).
+		AddFile("/opt/heavy", heavyScript, 0o755, 0, 0).
+		AddFile("/opt/long", "#!/bin/sh\n"+strings.Repeat("#", maxScript-100), 0o755, 0, 0).
+		AddFile("/opt/ssh.sh", "#!/bin/sh\nexec /usr/sbin/sshd -D\n", 0o755, 0, 0)
+	units := newUnitFiles(t.Context(), m, false)
+	units.files["demo.service"] = "/lib/systemd/system/demo.service"
+	start := time.Now()
+	_, _, unknown := units.serversOf("demo.service")
+	if took := time.Since(start); took > 60*time.Second { // a second or two without the race detector
+		t.Errorf("it took %v", took)
+	}
+	runs := units.runsOf("demo.service")
+	if runs[0].work > maxDaemonWork/8 || len(unknown) == 0 || unknown[0] != "/lib/systemd/system/demo.service:2" {
+		t.Errorf("the first command is not heavy: %d left, unknown %v", runs[0].work, unknown)
+	}
+	if last := runs[len(runs)-1]; len(unknown) != len(runs) || !last.runs("sshd") && !last.unknown() {
+		t.Errorf("%d of %d commands are not known; sshd %v, unknown %v", len(unknown), len(runs), last.runs("sshd"), last.unknown())
+	}
+}
+
+// heavyScript takes all the work that one command line may have, and that of the daemons.
+// What it reads is mostly comments, which are quick to read.
+var heavyScript = "#!/bin/sh\nf() {\nsmbd\n" + strings.Repeat("#", 100000) + "\n}\n" + strings.Repeat("A=a$A; f $A; f b$A; sh /opt/long $A\n", 200)
+
+// The collector ends soon after its time does, and says that it did not see everything, also with many heavy scripts.
+func TestServicesStopInTime(t *testing.T) {
+	scripts := unitThatRuns("ExecStart=/usr/bin/true").AddFile("/opt/long", "#!/bin/sh\n"+strings.Repeat("#", maxScript-100), 0o755, 0, 0)
+	for i := range 40 {
+		name := fmt.Sprintf("heavy%d", i)
+		scripts.AddFile("/etc/init.d/"+name, heavyScript, 0o755, 0, 0).AddSymlink("/etc/rc2.d/S01"+name, "../init.d/"+name)
+	}
+	for name, m := range map[string]*hostfs.MemFS{
+		"init scripts":       scripts,
+		"commands of a unit": unitThatRuns(strings.Repeat("ExecStartPre=/opt/heavy\n", 40)+"ExecStart=/usr/bin/true").AddFile("/opt/heavy", heavyScript, 0o755, 0, 0).AddFile("/opt/long", "#!/bin/sh\n"+strings.Repeat("#", maxScript-100), 0o755, 0, 0),
+	} {
+		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+		start := time.Now()
+		f, err := servicesCollector{}.Collect(ctx, hostfs.NewTestHost(m, nil, false))
+		cancel()
+		if took := time.Since(start); err != nil || took > 10*time.Second || !slices.Contains(f.Partial, "started") { // 0.2 seconds without the race detector
+			t.Errorf("%s: %v, %v, partial %v", name, took, err, f.Partial)
+		}
+	}
+	// Nothing is followed when the time is over, and nothing is known of what the commands run.
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	units := newUnitFiles(ctx, unitThatRuns("ExecStart=/opt/heavy").AddFile("/opt/heavy", heavyScript, 0o755, 0, 0), false)
+	units.files["demo.service"] = "/lib/systemd/system/demo.service"
+	if servers, _, unknown := units.serversOf("demo.service"); len(servers) > 0 || len(unknown) != 1 || !units.runsOf("demo.service")[0].unknown() || units.runsOf("demo.service")[0].work < maxDaemonWork {
+		t.Errorf("after the time is over: servers %v, unknown %v, %+v", servers, unknown, units.runsOf("demo.service")[0])
+	}
+}
+
+// To read a program that turns out to be no script is work too: an image can have one under many names.
+func TestWorkOfProgramsThatAreNoScripts(t *testing.T) {
+	m := hostfs.NewMemFS().AddFile("/big", strings.Repeat("\x7fELF", maxScript/4), 0o755, 0, 0)
+	var text strings.Builder
+	for i := range 5000 {
+		m.AddSymlink(fmt.Sprintf("/l/%d", i), "/big")
+		fmt.Fprintf(&text, "/l/%d;", i)
+	}
+	r := &commandReader{units: newUnitFiles(t.Context(), m, false), dir: "/", vars: map[string]string{}, lost: map[string]bool{}, work: maxCommandWork, env: func(string) (string, varState) { return "", varUnset }}
+	if r.shell(text.String(), nil, 0); r.work >= 0 || !r.unknown || len(r.units.noScripts) > maxCommandWork/(maxScript/noScriptBytes)+1 {
+		t.Errorf("%d left, %d read", r.work, len(r.units.noScripts))
+	}
+}
+
 // Every program that a check of the services wants off is one that the reader of command lines looks for, and the
 // other way round: a server that only the check knows would pass behind a shell.
 func TestUnwantedServersAreThoseOfTheRules(t *testing.T) {
@@ -344,7 +466,7 @@ func TestServersOfAreBounded(t *testing.T) {
 	} {
 		start := time.Now()
 		m := hostfs.NewMemFS().AddFile("/x", strings.Repeat("a b\n", maxScript/4), 0o755, 0, 0)
-		r := &commandReader{units: newUnitFiles(m, false), dir: "/", vars: map[string]string{}, lost: map[string]bool{}, work: maxCommandWork, env: func(string) (string, varState) { return "", varUnset }}
+		r := &commandReader{units: newUnitFiles(t.Context(), m, false), dir: "/", vars: map[string]string{}, lost: map[string]bool{}, work: maxCommandWork, env: func(string) (string, varState) { return "", varUnset }}
 		r.shell(text, []string{"sh", text}, 0)
 		if took := time.Since(start); took > 30*time.Second { // a fraction of a second without the race detector
 			t.Errorf("%s: %v", name, took)
@@ -359,8 +481,8 @@ func FuzzServersOf(f *testing.F) {
 	} {
 		f.Add(s)
 	}
-	f.Fuzz(func(_ *testing.T, text string) {
-		units := newUnitFiles(hostfs.NewMemFS(), false)
+	f.Fuzz(func(t *testing.T, text string) {
+		units := newUnitFiles(t.Context(), hostfs.NewMemFS(), false)
 		r := &commandReader{units: units, vars: map[string]string{}, lost: map[string]bool{}, work: maxCommandWork, env: func(string) (string, varState) { return "", varUnset }}
 		r.shell(text, []string{"sh", text}, 0)
 		r.run(append([]string{"env"}, strings.Fields(text)...), 0)
@@ -376,7 +498,7 @@ func FuzzServersOf(f *testing.F) {
 func TestWorkOfUnclosedBrackets(t *testing.T) {
 	for _, part := range []string{"a=(", "a+=( ", "(", "((a);", "$[", "$(( ( ))"} {
 		text := strings.Repeat(part, 100000/len(part))
-		r := &commandReader{units: newUnitFiles(hostfs.NewMemFS(), false), dir: "/", vars: map[string]string{}, lost: map[string]bool{}, work: maxCommandWork, env: func(string) (string, varState) { return "", varUnset }}
+		r := &commandReader{units: newUnitFiles(t.Context(), hostfs.NewMemFS(), false), dir: "/", vars: map[string]string{}, lost: map[string]bool{}, work: maxCommandWork, env: func(string) (string, varState) { return "", varUnset }}
 		if r.shell(text, nil, 0); r.work >= 0 {
 			t.Errorf("%q: %d left of %d", part, r.work, maxCommandWork)
 		}

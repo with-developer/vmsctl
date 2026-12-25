@@ -3,7 +3,18 @@
 # controls that vmsctl decides automatically, configured the way an
 # administrator would on each distribution. It shows that the checks can
 # pass on real configuration; it is not a hardening guide for real hosts.
+#
+# "harden.sh packages" installs the packages only, which is the e2e "sshd" variant: a server with the
+# SSH configuration that its distribution ships. "harden.sh configure" does the rest.
 set -eu
+
+case ${1:-} in
+packages | configure) ;;
+*)
+	echo "usage: harden.sh packages|configure" >&2
+	exit 1
+	;;
+esac
 
 # shellcheck source=/dev/null
 . /etc/os-release
@@ -28,6 +39,7 @@ retry() {
 	done
 }
 
+if [ "$1" = packages ]; then
 # Packages: password quality, time synchronization, an SSH server, and on
 # EL the PAM configuration tool.
 case $family in
@@ -50,10 +62,21 @@ rhel)
 	else
 		# The minimal images lack passwd (its PAM service) and su.
 		retry dnf -q -y install authselect pam libpwquality passwd util-linux chrony openssh-server >/dev/null
+		# An installed Rocky Linux has kdump, which its preset enables. The script of the service runs many others, and all of
+		# them are read to know what it starts (#684).
+		[ "$ID$major" != rocky9 ] || retry dnf -q -y --setopt=install_weak_deps=False install kexec-tools >/dev/null
+		[ "$ID$major" != rocky9 ] || systemctl is-enabled --quiet kdump.service
 		dnf clean all >/dev/null
 	fi
 	;;
 esac
+
+# On a server sshd has started once: it has host keys and, on Debian, its
+# privilege separation directory. `sshd -T` needs both.
+ssh-keygen -A >/dev/null
+mkdir -p /run/sshd
+exit 0
+fi
 
 # U-01: no direct root login over SSH. sshd keeps the first value it reads.
 sed -i '1i PermitRootLogin no' /etc/ssh/sshd_config
@@ -61,10 +84,6 @@ sed -i '1i PermitRootLogin no' /etc/ssh/sshd_config
 # Match block that does not weaken any of it.
 sed -i '1i PasswordAuthentication no\nKbdInteractiveAuthentication no\nChallengeResponseAuthentication no\nMaxAuthTries 4\nLoginGraceTime 60\nX11Forwarding no\nClientAliveInterval 300\nClientAliveCountMax 3\nCiphers aes256-ctr,aes192-ctr,aes128-ctr\nMACs hmac-sha2-512,hmac-sha2-256\nKexAlgorithms curve25519-sha256@libssh.org,diffie-hellman-group-exchange-sha256' /etc/ssh/sshd_config
 printf '\nMatch User e2e-backup\n    MaxAuthTries 3\n' >> /etc/ssh/sshd_config
-# On a server sshd has started once: it has host keys and, on Debian, its
-# privilege separation directory. `sshd -T` needs both.
-ssh-keygen -A >/dev/null
-mkdir -p /run/sshd
 
 # U-02: password length, complexity, also for root, and age.
 cat >/etc/security/pwquality.conf <<'EOF'

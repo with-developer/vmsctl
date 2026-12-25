@@ -224,7 +224,7 @@ func (servicesCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fa
 // active units are not known; the reader's skipped, unitProblems and sockets say what else
 // is missing.
 func readServices(ctx context.Context, h *hostfs.Host) (*Services, *serviceReader, error) {
-	r := newServiceReader(h)
+	r := newServiceReader(ctx, h)
 	s := &Services{Units: r.units(), SysV: r.sysv(), Inetd: r.inetd(), Xinetd: r.xinetd(ctx), Active: map[string]string{}}
 	s.Systemd, s.BySystemd = r.systemd, r.bySystemd
 	err := s.readActive(ctx, h)
@@ -233,6 +233,9 @@ func readServices(ctx context.Context, h *hostfs.Host) (*Services, *serviceReade
 		return state == "exited" && script != "" && !r.scriptRuns(script)
 	})
 	s.Started = r.started(ctx, s)
+	if err == nil && ctx.Err() != nil {
+		err = fmt.Errorf("which services are started is not known: %w", ctx.Err())
+	}
 	if h.Live {
 		s.Started, r.sockets = listeners(ctx, h, s.Started)
 	}
@@ -299,7 +302,7 @@ func (r *serviceReader) started(ctx context.Context, s *Services) []StartedServi
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(s.SysV)) {
-		if _, ok := r.openrc[name]; ok {
+		if _, ok := r.openrc[name]; ok || ctx.Err() != nil {
 			continue
 		}
 		// systemd ignores a script when a unit of the same name exists. Another init does not.
@@ -531,8 +534,8 @@ type serviceReader struct {
 }
 
 // newServiceReader returns a reader that knows what starts the target.
-func newServiceReader(h *hostfs.Host) *serviceReader {
-	r := &serviceReader{fsys: h.FS, unitFiles: newUnitFiles(h.FS, h.Live), wantedScripts: map[string]string{}, madeUnits: map[string]bool{}, unsureUnits: map[string]string{},
+func newServiceReader(ctx context.Context, h *hostfs.Host) *serviceReader {
+	r := &serviceReader{fsys: h.FS, unitFiles: newUnitFiles(ctx, h.FS, h.Live), wantedScripts: map[string]string{}, madeUnits: map[string]bool{}, unsureUnits: map[string]string{},
 		inetdCommands: map[string][]inetdCommand{}, inetdWork: maxInetdWork}
 	r.openrc, r.bySystemd = r.openrcServices(h.Live), r.startedBySystemd(h.Live)
 	return r

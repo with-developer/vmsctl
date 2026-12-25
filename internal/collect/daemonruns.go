@@ -82,7 +82,7 @@ const (
 	// maxDaemonPrograms is how many programs unitFiles keeps that of, and where they are.
 	maxDaemonPrograms = 10000
 	// maxDaemonWork is the work of finding the daemons of one script, which follows each function where it is called.
-	maxDaemonWork = 2 * maxCommandWork
+	maxDaemonWork = 16 << 20
 )
 
 // daemonRuns are the watched servers that a command runs. The keys are their

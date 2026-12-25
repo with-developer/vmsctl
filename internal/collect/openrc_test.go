@@ -423,10 +423,10 @@ func FuzzOpenRC(f *testing.F) {
 		f.Add(tree["/etc/inittab"], tree["/etc/conf.d/snmpd"], tree[name])
 	}
 	f.Add("a:b:wait:rc", "OPTS=${", "command=${a:-${b:-$c}}\nx=\"${\"\nstart-stop-daemon -x")
-	f.Fuzz(func(_ *testing.T, inittab, conf, script string) {
+	f.Fuzz(func(t *testing.T, inittab, conf, script string) {
 		m := hostfs.NewMemFS().AddFile("/etc/inittab", inittab, 0o644, 0, 0).AddFile("/etc/conf.d/snmpd", conf, 0o644, 0, 0).
 			AddFile("/etc/init.d/snmpd", script, 0o755, 0, 0).AddSymlink("/etc/runlevels/default/snmpd", "/etc/init.d/snmpd")
-		r := &serviceReader{fsys: m, unitFiles: newUnitFiles(m, false)}
+		r := &serviceReader{fsys: m, unitFiles: newUnitFiles(t.Context(), m, false)}
 		for name, service := range r.openrcServices(false) {
 			_, _ = r.openrcPrograms(name, service)
 			_, _ = openrcScripts["sshd"].args(r.rcSettings(name, service.script), service.script)

@@ -2,6 +2,7 @@ package collect
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -38,7 +39,7 @@ type auditLoad struct {
 }
 
 // readAuditLoad reads the units of auditd. The error says why it cannot be told whether and how they load the rules.
-func readAuditLoad(h *hostfs.Host) (auditLoad, error) {
+func readAuditLoad(ctx context.Context, h *hostfs.Host) (auditLoad, error) {
 	var cmdline []string // of the kernel; nothing but audit= is shown, as it can hold a password
 	if h.Live {
 		data, err := h.FS.ReadFile("/proc/cmdline")
@@ -57,7 +58,7 @@ func readAuditLoad(h *hostfs.Host) (auditLoad, error) {
 		}
 	}
 
-	r := newServiceReader(h)
+	r := newServiceReader(ctx, h)
 	units, scripts := r.units(), r.sysv()
 	if len(r.skipped) > 0 {
 		return auditLoad{}, undecided("whether auditd starts is not known: " + r.skipped[0])

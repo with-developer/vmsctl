@@ -3,6 +3,7 @@ package collect
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"errors"
 	"io/fs"
 	"path"
@@ -108,6 +109,8 @@ type startCommand struct {
 
 // unitFiles are the unit files and drop-in directories of the target.
 type unitFiles struct {
+	// ctx is that of the collector: no more commands are followed when it is done, see commandReader.spend.
+	ctx  context.Context
 	fsys hostfs.FS
 	live bool
 	// files maps a unit's name to the path of its file (or the link to it)
@@ -131,9 +134,9 @@ type unitFiles struct {
 	tcpds         map[string]bool // what isTcpd returned, by path, with the same limit
 }
 
-func newUnitFiles(fsys hostfs.FS, live bool) *unitFiles {
+func newUnitFiles(ctx context.Context, fsys hostfs.FS, live bool) *unitFiles {
 	return &unitFiles{
-		fsys: fsys, live: live, files: map[string]string{}, aliasOf: map[string]string{},
+		ctx: ctx, fsys: fsys, live: live, files: map[string]string{}, aliasOf: map[string]string{},
 		dropins: map[string][]string{}, loaded: map[string]*unitSettings{}, noScripts: map[string]bool{},
 		daemonRuns: map[string][]*daemonRuns{}, daemonPrograms: map[string]int{},
 		places: map[string]string{}, links: map[string]string{}, tcpds: map[string]bool{},
