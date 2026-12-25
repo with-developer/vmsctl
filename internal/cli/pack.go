@@ -255,8 +255,8 @@ func fileRule(f *engine.FileSpec) string {
 	if f.Mode != "" {
 		parts = append(parts, "mode "+f.Mode+" or stricter")
 	}
-	if f.EmptyGroupWrite {
-		parts = append(parts, "write for a group only while nobody else is in it")
+	if f.RootGroupWrite {
+		parts = append(parts, "write for the group root only while nobody else is in it")
 	}
 	return strings.Join(parts, ", ")
 }

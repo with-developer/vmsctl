@@ -214,8 +214,9 @@ func writingGroups(fi hostfs.FileInfo, acl *hostfs.ACL) (gids []int64) {
 	return gids
 }
 
-// OtherWriters implements engine.WriterFinder. For a file of the system, a group is not taken for private where a directory can put
-// accounts in it, as it is for the files of a user (see unsure).
+// OtherWriters implements engine.WriterFinder. It is about files of the system: the group root is not taken for private where a
+// directory can put accounts in it, as a group is for the files of a user (see unsure). Any other group counts as a writer, also
+// without members: a service can have it (SupplementaryGroups=), and so can a program with the set-group-ID bit.
 func (homesCollector) OtherWriters(fsys hostfs.FS) func(string, hostfs.FileInfo) ([]string, string) {
 	var mu sync.Mutex
 	var t *groupTable
@@ -236,13 +237,16 @@ func (homesCollector) OtherWriters(fsys hostfs.FS) func(string, hostfs.FileInfo)
 				others = append(others, w.User)
 			}
 		}
-		if len(others) > 0 {
-			return others, ""
-		}
 		for _, gid := range writingGroups(fi, acl) {
-			if t.elsewhere(gid) {
+			switch {
+			case gid != 0 && len(others) == 0:
+				others = append(others, fmt.Sprintf("the group with the GID %d", gid))
+			case t.elsewhere(gid):
 				unsure = cmp.Or(unsure, t.unsureElsewhere(gid))
 			}
+		}
+		if len(others) > 0 {
+			return others, ""
 		}
 		return nil, unsure
 	}

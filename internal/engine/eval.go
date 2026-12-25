@@ -959,7 +959,7 @@ func checkFile(spec *FileSpec, obs fileObservation, ids *idMap) (Status, string,
 		perm := fi.Perm()
 		over := perm &^ uint32(maxMode)
 		who := ""
-		if spec.EmptyGroupWrite && over&0o020 != 0 {
+		if spec.RootGroupWrite && over&0o020 != 0 {
 			switch {
 			case len(obs.Writers) > 0:
 				who = " (" + strings.Join(obs.Writers, ", ") + " can write it)"

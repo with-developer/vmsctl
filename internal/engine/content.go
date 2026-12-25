@@ -130,10 +130,10 @@ type FileSpec struct {
 	Owner []string `yaml:"owner"`
 	Group []string `yaml:"group"`
 	Mode  string   `yaml:"mode"` // maximum mode, octal string
-	// EmptyGroupWrite lets a group write although the mode does not, while nobody besides the owner and root is in it and no ACL lets
-	// others write: a unit that a package ships as root:root 0664. Who is in the group is read as homes.owner-perms does; when that
+	// RootGroupWrite lets the group root write although the mode does not, while nobody besides root is in it and no ACL lets others
+	// write: a unit that a package ships as root:root 0664. Who is in the group is read as homes.owner-perms does; when that
 	// is not known, the check is an error. omitempty keeps the digest of the checks that do not use it.
-	EmptyGroupWrite bool `yaml:"empty_group_write" json:",omitempty"`
+	RootGroupWrite bool `yaml:"root_group_write" json:",omitempty"`
 	// GroupRead are the only groups that may have any permission on the file: when a group bit is set, the file's group
 	// must be one of them (a key at root:ssh_keys 0640 passes, root:root 0640 does not, root:wheel 0600 does). omitempty
 	// keeps the digest of the checks that do not use it.
@@ -531,8 +531,8 @@ func validateFile(p *problems, f *FileSpec) {
 	if f.Mode == "" && len(f.Owner) == 0 && len(f.Group) == 0 && len(f.GroupRead) == 0 {
 		p.add("file needs at least one of owner, group, group_read or mode")
 	}
-	if m, err := strconv.ParseUint(f.Mode, 8, 32); f.EmptyGroupWrite && (err != nil || m&0o020 != 0) {
-		p.add("file.empty_group_write needs a file.mode without write for the group")
+	if m, err := strconv.ParseUint(f.Mode, 8, 32); f.RootGroupWrite && (err != nil || m&0o020 != 0) {
+		p.add("file.root_group_write needs a file.mode without write for the group")
 	}
 	if !outcomes[f.Missing] {
 		p.add("file.missing must be pass, fail, not_applicable or error")

@@ -58,8 +58,8 @@ func New(content *Content, collectors ...Collector) (*Engine, error) {
 	var errs []error
 	for _, id := range sortedKeys(content.Checks) {
 		cc, err := compileCheck(base, e.collectors, content.Checks[id])
-		if f := content.Checks[id].File; err == nil && f != nil && f.EmptyGroupWrite && e.writers == nil {
-			err = errors.New("file.empty_group_write: no collector tells who can write a file")
+		if f := content.Checks[id].File; err == nil && f != nil && f.RootGroupWrite && e.writers == nil {
+			err = errors.New("file.root_group_write: no collector tells who can write a file")
 		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", id, err))
@@ -217,7 +217,7 @@ func (e *Engine) scan(ctx context.Context, h *hostfs.Host, opts Options, started
 		}
 		if f := in.cc.check.File; f != nil {
 			for _, p := range f.Paths {
-				patterns[p] = patterns[p] || f.EmptyGroupWrite
+				patterns[p] = patterns[p] || f.RootGroupWrite
 			}
 		}
 	}

@@ -31,7 +31,7 @@ type fileCollector struct {
 	writers   WriterFinder    // needed for those
 }
 
-// WriterFinder is a collector that also tells who can write a file, for file checks with empty_group_write.
+// WriterFinder is a collector that also tells who can write a file, for file checks with root_group_write.
 type WriterFinder interface {
 	// OtherWriters returns a function that names the accounts besides the owner and root that the group of a file or its ACL lets
 	// write it, whatever its bits for others say. When it names none, unsure is why there may be some. Goroutines share the function.

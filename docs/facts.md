@@ -28,7 +28,7 @@ Accounts are the `accounts` facts: /etc/passwd and /etc/group.
 | `accounts.users[].password` | string | Password describes the password field of /etc/passwd itself: "shadowed" ("x"), "empty", "locked" ("*" or "!") or "hash" (a hash stored in the world-readable /etc/passwd). The value is never exposed. |
 | `accounts.users[].source` | string |  |
 | `accounts.users[].sharing_uid` | list of string | SharingUID are the names of the accounts with this UID, that of this one too, when it is not the only one. |
-| `accounts.groups` | list of object |  |
+| `accounts.groups` | list of object | Groups have the members that a line for NIS ("+wheel:x:10:bob") puts in the group of its GID too. Only when no group has the GID is the line there itself. |
 | `accounts.groups[].name` | string |  |
 | `accounts.groups[].gid` | int |  |
 | `accounts.groups[].members` | list of string |  |
@@ -229,7 +229,7 @@ Homes are the `homes` facts: the home directory of every account in
 
 | Path | Type | |
 |---|---|---|
-| `homes.accounts` | list of object | It is not all of them when a line for NIS ("+") takes in accounts of a directory, which are not looked at. |
+| `homes.accounts` | list of object | Accounts are the homes of the accounts in /etc/passwd. When a line for NIS ("+") takes in accounts of a directory, which are not looked at, these are not all. |
 | `homes.accounts[].user` | string |  |
 | `homes.accounts[].uid` | int |  |
 | `homes.accounts[].login_shell` | bool | LoginShell is the account's accounts.login_shell. |
@@ -507,9 +507,9 @@ Shadow are the `shadow` facts: the non-secret part of /etc/shadow.
 | Path | Type | |
 |---|---|---|
 | `shadow.present` | bool | Present is false when /etc/shadow does not exist. |
-| `shadow.entries` | list of object |  |
+| `shadow.entries` | list of object | Entries are the accounts of /etc/shadow, and those of /etc/passwd whose password field there is empty. A line for NIS ("+user:...") is none; when one takes in accounts of a directory, whose passwords are not looked at, these are not all. |
 | `shadow.entries[].name` | string |  |
-| `shadow.entries[].state` | string | State is "set", "locked" or "empty" (no password). |
+| `shadow.entries[].state` | string | State is "set", "locked" or "empty" (no password), or "absent" in shadow.root. |
 | `shadow.entries[].algorithm` | string | Algorithm is the hash algorithm (yescrypt, sha512, sha256, bcrypt, md5, des, ...), or "" without a hash. |
 | `shadow.entries[].empty_in_passwd` | bool | EmptyInPasswd is true when the password field of the account in /etc/passwd is empty: the account then has no password, whatever State is. An account that is only in /etc/passwd is listed for it too. |
 | `shadow.entries[].set_in_passwd` | bool | SetInPasswd is true when the password field of the account in /etc/passwd has a hash that no lock marker precedes: that password logs in, whatever State is. |
@@ -521,7 +521,20 @@ Shadow are the `shadow` facts: the non-secret part of /etc/shadow.
 | `shadow.entries[].inactive_days` | int |  |
 | `shadow.entries[].expire` | int |  |
 | `shadow.entries[].source` | string |  |
-| `shadow.unseen` | bool | Unseen is not determined when a line for NIS ("+") in /etc/passwd or /etc/shadow takes in accounts of a directory, whose passwords were not looked at, and false otherwise. |
+| `shadow.root` | list of object | Root is the entry of root, which no directory changes: one, with the state "absent" when /etc/shadow has none for it, or none without /etc/shadow. |
+| `shadow.root[].name` | string |  |
+| `shadow.root[].state` | string | State is "set", "locked" or "empty" (no password), or "absent" in shadow.root. |
+| `shadow.root[].algorithm` | string | Algorithm is the hash algorithm (yescrypt, sha512, sha256, bcrypt, md5, des, ...), or "" without a hash. |
+| `shadow.root[].empty_in_passwd` | bool | EmptyInPasswd is true when the password field of the account in /etc/passwd is empty: the account then has no password, whatever State is. An account that is only in /etc/passwd is listed for it too. |
+| `shadow.root[].set_in_passwd` | bool | SetInPasswd is true when the password field of the account in /etc/passwd has a hash that no lock marker precedes: that password logs in, whatever State is. |
+| `shadow.root[].last_change` | int | Aging fields in days; -1 when empty. |
+| `shadow.root[].last_change_in_future` | bool | LastChangeInFuture is true when LastChange is after today (UTC, on the clock of the machine that scans): the password does not age until then. |
+| `shadow.root[].min_days` | int |  |
+| `shadow.root[].max_days` | int |  |
+| `shadow.root[].warn_days` | int |  |
+| `shadow.root[].inactive_days` | int |  |
+| `shadow.root[].expire` | int |  |
+| `shadow.root[].source` | string |  |
 
 ## `shell_env`
 

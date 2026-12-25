@@ -332,7 +332,7 @@ func testHost(tc TestCase) (*hostfs.MemFS, error) {
 func observeTestFiles(ctx context.Context, f *FileSpec, writers WriterFinder, fsys hostfs.FS) (*collected, error) {
 	ofWriters := map[string]bool{}
 	for _, p := range f.Paths {
-		ofWriters[p] = f.EmptyGroupWrite
+		ofWriters[p] = f.RootGroupWrite
 	}
 	c := runCollector(ctx, &fileCollector{patterns: f.Paths, ofWriters: ofWriters, writers: writers}, hostfs.NewTestHost(fsys, nil, false), defaultCollectorTimeout)
 	if isPanic(c.err) {

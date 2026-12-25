@@ -378,7 +378,7 @@ OpenSSH 서버의 개인 호스트 키(/etc/ssh/ssh_host_*_key와 예전 프로�
 
 시작 스크립트와 유닛은 root 소유, 다른 사용자 쓰기 금지 — 심각도 높음, 파일의 메타데이터를 읽습니다.
 
-SysV init 스크립트, rc.local, systemd의 유닛 디렉터리를 root가 소유하고 다른 사람은 쓸 수 없는지(모드 0755 또는 더 엄격, set-group-ID·스티키 비트는 허용) 확인합니다. root:root 0664로 설치되는 유닛처럼 그룹에 root 말고 아무도 없으면 그룹 쓰기는 허용하고, 그룹에 누가 있는지 알 수 없으면 오류로 처리합니다. 유닛 디렉터리는 /etc/systemd/system, /run/systemd/system, /usr/local/lib/systemd/system, /usr/lib/systemd/system처럼 `systemd-analyze unit-paths`에 나오는 디렉터리입니다. 유닛 디렉터리와 바로 위 디렉터리, 유닛, 드롭인 디렉터리(app.service.d)와 그 안의 파일, 다른 유닛을 함께 시작하는 링크의 디렉터리(app.service.wants)를 봅니다. 패키지를 지운 뒤 남은 링크처럼 더 이상 없는 유닛을 가리키는 링크는, root만 유닛을 만들 수 있는 유닛 디렉터리 안을 가리키면 유닛이 없는 것으로 보고, 그 밖의 곳을 가리키면 오류로 처리합니다.
+SysV init 스크립트, rc.local, systemd의 유닛 디렉터리를 root가 소유하고 다른 사람은 쓸 수 없는지(모드 0755 또는 더 엄격, set-group-ID·스티키 비트는 허용) 확인합니다. root:root 0664로 설치되는 유닛처럼 그룹이 root이고 그 그룹에 root 말고 아무도 없으면 그룹 쓰기를 허용하고, 누가 있는지 알 수 없으면 오류로 처리합니다. 유닛 디렉터리는 /etc/systemd/system, /run/systemd/system, /usr/local/lib/systemd/system, /usr/lib/systemd/system처럼 `systemd-analyze unit-paths`에 나오는 디렉터리입니다. 유닛 디렉터리와 바로 위 디렉터리, 유닛, 드롭인 디렉터리(app.service.d)와 그 안의 파일, 다른 유닛을 함께 시작하는 링크의 디렉터리(app.service.wants)를 봅니다. 패키지를 지운 뒤 남은 링크처럼 더 이상 없는 유닛을 가리키는 링크는, root만 유닛을 만들 수 있는 유닛 디렉터리 안을 가리키면 유닛이 없는 것으로 보고, 그 밖의 곳을 가리키면 오류로 처리합니다.
 
 **이유.** 이것들은 부팅할 때 root 권한으로 실행되므로, 하나라도 바꿀 수 있는 사람은 다음 재시작 때 root 권한을 얻습니다. 드롭인 디렉터리에 쓸 수 있으면 드롭인 파일로 서비스에 명령을 더할 수 있어 다른 파일을 바꿀 필요도 없습니다.
 
@@ -1414,7 +1414,7 @@ hosts.equiv와 root의 .rhosts는 비공개, 모두를 신뢰하지 않음 — �
 
 시작 스크립트와 유닛은 root 소유, 다른 사용자 쓰기 금지 — 심각도 높음, 파일의 메타데이터를 읽습니다.
 
-SysV init 스크립트, rc.local, systemd의 유닛 디렉터리를 root가 소유하고 다른 사람은 쓸 수 없는지(모드 0755 또는 더 엄격, set-group-ID·스티키 비트는 허용) 확인합니다. root:root 0664로 설치되는 유닛처럼 그룹에 root 말고 아무도 없으면 그룹 쓰기는 허용하고, 그룹에 누가 있는지 알 수 없으면 오류로 처리합니다. 유닛 디렉터리는 /etc/systemd/system, /run/systemd/system, /usr/local/lib/systemd/system, /usr/lib/systemd/system처럼 `systemd-analyze unit-paths`에 나오는 디렉터리입니다. 유닛 디렉터리와 바로 위 디렉터리, 유닛, 드롭인 디렉터리(app.service.d)와 그 안의 파일, 다른 유닛을 함께 시작하는 링크의 디렉터리(app.service.wants)를 봅니다. 패키지를 지운 뒤 남은 링크처럼 더 이상 없는 유닛을 가리키는 링크는, root만 유닛을 만들 수 있는 유닛 디렉터리 안을 가리키면 유닛이 없는 것으로 보고, 그 밖의 곳을 가리키면 오류로 처리합니다.
+SysV init 스크립트, rc.local, systemd의 유닛 디렉터리를 root가 소유하고 다른 사람은 쓸 수 없는지(모드 0755 또는 더 엄격, set-group-ID·스티키 비트는 허용) 확인합니다. root:root 0664로 설치되는 유닛처럼 그룹이 root이고 그 그룹에 root 말고 아무도 없으면 그룹 쓰기를 허용하고, 누가 있는지 알 수 없으면 오류로 처리합니다. 유닛 디렉터리는 /etc/systemd/system, /run/systemd/system, /usr/local/lib/systemd/system, /usr/lib/systemd/system처럼 `systemd-analyze unit-paths`에 나오는 디렉터리입니다. 유닛 디렉터리와 바로 위 디렉터리, 유닛, 드롭인 디렉터리(app.service.d)와 그 안의 파일, 다른 유닛을 함께 시작하는 링크의 디렉터리(app.service.wants)를 봅니다. 패키지를 지운 뒤 남은 링크처럼 더 이상 없는 유닛을 가리키는 링크는, root만 유닛을 만들 수 있는 유닛 디렉터리 안을 가리키면 유닛이 없는 것으로 보고, 그 밖의 곳을 가리키면 오류로 처리합니다.
 
 **이유.** 이것들은 부팅할 때 root 권한으로 실행되므로, 하나라도 바꿀 수 있는 사람은 다음 재시작 때 root 권한을 얻습니다. 드롭인 디렉터리에 쓸 수 있으면 드롭인 파일로 서비스에 명령을 더할 수 있어 다른 파일을 바꿀 필요도 없습니다.
 

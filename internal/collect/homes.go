@@ -18,8 +18,8 @@ import (
 // Homes are the `homes` facts: the home directory of every account in
 // /etc/passwd and the shell startup files in it. Only metadata is read.
 type Homes struct {
-	//
-	// It is not all of them when a line for NIS ("+") takes in accounts of a directory, which are not looked at.
+	// Accounts are the homes of the accounts in /etc/passwd. When a line for NIS ("+") takes in accounts of a directory, which are not
+	// looked at, these are not all.
 	Accounts []Home `json:"accounts"`
 	// GroupsKnown is not determined when who is in a group that can write one of these files is not known: the account has
 	// WritersUnsure then.

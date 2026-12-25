@@ -54,8 +54,10 @@ func TestNISLines(t *testing.T) {
 		{name: "what a local account does fails anyway", nsswitch: compat, passwd: "toor:x:0:0::/srv/toor:/bin/sh\nsvc::100:100::/srv/none:/bin/sh\n+::::::\n",
 			want: map[string]engine.Status{"accounts.uid0-only-root": "FAIL", "accounts.unique-uids": "FAIL", "accounts.system-account-shells": "FAIL", "homes.exists": "FAIL",
 				"accounts.passwd-no-hashes": "FAIL", "accounts.no-empty-passwords": "FAIL"}, rest: "ERROR"},
-		{name: "a weak hash in a line of the shadow file", nsswitch: compat, shadow: "+dave:$1$salt$PLANTEDabcdefghijkl:::::::\n", want: map[string]engine.Status{
-			"accounts.password-hash-strength": "FAIL", "accounts.no-empty-passwords": "ERROR", "accounts.password-max-age-existing": "FAIL"}},
+		{name: "a line of the shadow file with a hash and no use", nsswitch: files, shadow: "+dave:$1$salt$PLANTEDabcdefghijkl:20000:0:99999::::\n"},
+		{name: "a line of the shadow file that leaves a user out", nsswitch: compat, shadow: "-eve:$1$salt$PLANTEDabcdefghijkl:20000:0:99999::::\n"},
+		{name: "a line of the shadow file with a hash", nsswitch: compat, shadow: "+dave:$1$salt$PLANTEDabcdefghijkl:20000:0:99999::::\n", want: map[string]engine.Status{
+			"accounts.no-empty-passwords": "ERROR", "accounts.password-hash-strength": "ERROR", "accounts.password-max-age-existing": "ERROR"}, says: "/etc/shadow:3: a line for NIS"},
 
 		// musl has no NIS: the sign is part of a name, and an empty UID is 0.
 		{name: "Alpine takes the line for an account", nsswitch: alpine, passwd: "+::::::\n", want: map[string]engine.Status{"accounts.no-empty-passwords": "FAIL", "accounts.passwd-no-hashes": "ERROR",
@@ -111,7 +113,7 @@ func TestNISLinesOfGroups(t *testing.T) {
 	m := hostfs.NewMemFS().
 		AddFile("/etc/nsswitch.conf", "passwd: files\ngroup: files\n", 0o644, 0, 0).
 		AddFile("/etc/passwd", "root:x:0:0::/root:/bin/sh\n+::::::\n", 0o644, 0, 0).
-		AddFile("/etc/group", "root:x:0:\ntty:x:5:\n+:::\n+ops:::alice\n-wheel:x:10:bob\n+bad:x:none:carol\n", 0o644, 0, 0)
+		AddFile("/etc/group", "root:x:0:\ntty:x:5:\n+:::\nwheel:x:10:\n+ops:::alice\n+:::alice\n-wheel:x:10:bob\n+bad:x:none:carol\n+new:x:77:bob\n", 0o644, 0, 0)
 	f, err := collect(t, accountsCollector{}, m)
 	if err != nil || !f.Complete || len(f.Partial) > 0 {
 		t.Fatalf("complete %v, partial %v, %v", f.Complete, f.Partial, err)
@@ -123,10 +125,37 @@ func TestNISLinesOfGroups(t *testing.T) {
 	for _, g := range f.Value.(*Accounts).EmptyGroups {
 		empty = append(empty, g.Name)
 	}
-	if got := strings.Join(groups, " "); got != "root: tty: +ops:alice -wheel:bob" {
+	if got := strings.Join(groups, " "); got != "root:alice tty: wheel:bob +new:bob" {
 		t.Errorf("groups %q", got)
 	}
 	if got := strings.Join(empty, " "); got != "tty" {
 		t.Errorf("empty groups %q", got)
+	}
+}
+
+// Whether root is locked does not depend on a directory, so a line that takes one in leaves it decided.
+func TestNISLinesAndRoot(t *testing.T) {
+	for root, want := range map[string]engine.Status{"root:!:20000:0:60:7:::\n": "PASS", "root:$6$salt$PLANTED:20000:0:60:7:::\n": "FAIL", "alice:!:20000:0:60:7:::\n": "FAIL"} {
+		m := hostfs.NewMemFS().
+			AddFile("/etc/os-release", "ID=ubuntu\nID_LIKE=debian\nVERSION_ID=\"22.04\"\n", 0o644, 0, 0).
+			AddFile("/etc/nsswitch.conf", "passwd: compat\nshadow: compat\n", 0o644, 0, 0).
+			AddFile("/etc/passwd", "root:x:0:0::/root:/bin/sh\nalice:x:1000:1000::/home/alice:/bin/sh\n+::::::\n", 0o644, 0, 0).
+			AddFile("/etc/shadow", root+"+::::::::\n", 0o640, 0, 42)
+		if c := scanProfile(t, hostfs.NewTestHost(m, nil, false), "stig-ubuntu2204")["accounts.root-locked"]; c.Status != want {
+			t.Errorf("%q: %s (%s), want %s", root, c.Status, c.Reason, want)
+		}
+	}
+}
+
+// The kinds of accounts that a password guess can be for do not come from a line for NIS.
+func TestNISLinesAndLockout(t *testing.T) {
+	for nsswitch, want := range map[string]int{"passwd: files\n": 1, "hosts: files\n": 2} { // musl takes the line for an account
+		m := hostfs.NewMemFS().
+			AddFile("/etc/nsswitch.conf", nsswitch, 0o644, 0, 0).
+			AddFile("/etc/passwd", "root:x:0:0::/root:/bin/sh\n+svc::100:100::/:/bin/sh\n", 0o644, 0, 0).
+			AddFile("/etc/shadow", "root:!:20000:0:60:7:::\n", 0o640, 0, 42)
+		if got := (&pamReader{fsys: m}).passwordAccounts(); len(got) != want {
+			t.Errorf("%q: %d kinds of accounts, want %d (%+v)", nsswitch, len(got), want, got)
+		}
 	}
 }

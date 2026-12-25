@@ -616,17 +616,17 @@ func TestFileCheckSameFileOnce(t *testing.T) {
 	}
 }
 
-func TestEmptyGroupWriteIsValidated(t *testing.T) {
+func TestRootGroupWriteIsValidated(t *testing.T) {
 	for mode, ok := range map[string]bool{"0755": true, "0775": false, "": false} {
 		p := &problems{}
-		validateFile(p, &FileSpec{Paths: []string{"/etc/x"}, Owner: []string{"root"}, Mode: mode, Missing: "pass", EmptyGroupWrite: true})
+		validateFile(p, &FileSpec{Paths: []string{"/etc/x"}, Owner: []string{"root"}, Mode: mode, Missing: "pass", RootGroupWrite: true})
 		if (len(p.errs) == 0) != ok {
 			t.Errorf("mode %q: %v", mode, p.errs)
 		}
 	}
 	// Without a collector that knows who can write a file, the check cannot be decided: the engine refuses it.
-	c := &Check{ID: "x.units", Version: 1, Title: "T", Severity: SeverityLow, File: &FileSpec{Paths: []string{"/etc/x"}, Mode: "0755", Missing: "pass", EmptyGroupWrite: true}}
-	if _, err := New(&Content{Checks: map[string]*Check{c.ID: c}}, demoSvc()); err == nil || !strings.Contains(err.Error(), "empty_group_write") {
+	c := &Check{ID: "x.units", Version: 1, Title: "T", Severity: SeverityLow, File: &FileSpec{Paths: []string{"/etc/x"}, Mode: "0755", Missing: "pass", RootGroupWrite: true}}
+	if _, err := New(&Content{Checks: map[string]*Check{c.ID: c}}, demoSvc()); err == nil || !strings.Contains(err.Error(), "root_group_write") {
 		t.Errorf("err = %v", err)
 	}
 }

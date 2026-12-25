@@ -136,13 +136,14 @@ func (r *pamReader) passwordAccounts() []pamAccount {
 	}
 	unread := err != nil && !errors.Is(err, fs.ErrNotExist)
 	data, passwdErr := r.fsys.ReadFile("/etc/passwd")
+	forNIS := namesDatabase(r.fsys, "passwd")
 	r.accounts = []pamAccount{regularAccount}
 	for _, kind := range otherAccounts[1:] {
 		has, maybe := false, passwdErr != nil && !errors.Is(passwdErr, fs.ErrNotExist)
 		for line := range strings.Lines(string(data)) {
 			f := strings.Split(strings.TrimSpace(line), ":")
-			if len(f) < 7 {
-				continue
+			if len(f) < 7 || forNIS && f[0] != "" && strings.ContainsAny(f[0][:1], "+-") {
+				continue // a line for NIS is no account (nisLines)
 			}
 			if uid, err := strconv.ParseInt(f[2], 10, 64); err != nil || uid < kind.uidMin || uid > kind.uidMax {
 				continue

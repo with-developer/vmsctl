@@ -29,7 +29,9 @@ func All() []engine.Collector {
 
 // Accounts are the `accounts` facts: /etc/passwd and /etc/group.
 type Accounts struct {
-	Users  []User  `json:"users"`
+	Users []User `json:"users"`
+	// Groups have the members that a line for NIS ("+wheel:x:10:bob") puts in the group of its GID too. Only when no group has the GID
+	// is the line there itself.
 	Groups []Group `json:"groups"`
 	// DuplicateUIDs are the UIDs shared by more than one account, so a check
 	// does not compare every account with every other (it would run out of
@@ -136,14 +138,8 @@ func (accountsCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Fact
 		return engine.Facts{}, err
 	}
 	a.DuplicateUIDs = sharedUIDs(a.Users)
+	a.Groups = withNISMembers(a.Groups, group.lines)
 	a.EmptyGroups = emptyGroups(a.Users, a.Groups)
-	for _, l := range group.lines {
-		// Without compat, a login puts the members of such a line in the group of its GID, that of root when it has none (writers.go).
-		gid, err := strconv.ParseInt(cmp.Or(l.fields[2], "0"), 10, 64)
-		if members := groupMembers(l.fields[3]); err == nil && len(members) > 0 {
-			a.Groups = append(a.Groups, Group{Name: l.fields[0], GID: gid, Members: members, Source: l.source})
-		}
-	}
 	out := engine.Facts{Value: a, Complete: len(skipped) == 0, Skipped: skipped}
 	if passwd.unseen != "" {
 		out.Partial = append(out.Partial, "users", "duplicate_uids", "empty_groups")
@@ -160,6 +156,47 @@ func (accountsCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Fact
 		}
 	}
 	return out, nil
+}
+
+// withNISMembers adds the members of the lines for NIS to the groups. Without compat, a login puts them in the group of the GID, that of
+// root when the line has none (see readGroupTable). The line is no group, unless no other has its GID.
+func withNISMembers(groups []Group, lines []nisLine) []Group {
+	type member struct {
+		gid  int64
+		name string
+	}
+	at := map[int64]int{} // the first group of a GID
+	known := map[member]bool{}
+	if len(lines) > 0 {
+		for i, g := range groups {
+			if _, ok := at[g.GID]; !ok {
+				at[g.GID] = i
+			}
+			for _, m := range g.Members {
+				known[member{g.GID, m}] = true
+			}
+		}
+	}
+	for _, l := range lines {
+		gid, err := strconv.ParseInt(cmp.Or(l.fields[2], "0"), 10, 64)
+		if err != nil {
+			continue
+		}
+		for _, m := range groupMembers(l.fields[3]) {
+			if known[member{gid, m}] {
+				continue
+			}
+			known[member{gid, m}] = true
+			i, ok := at[gid]
+			if !ok {
+				i = len(groups)
+				at[gid] = i
+				groups = append(groups, Group{Name: l.fields[0], GID: gid, Members: []string{}, Source: l.source})
+			}
+			groups[i].Members = append(groups[i].Members, m)
+		}
+	}
+	return groups
 }
 
 // groupMembers are the names in the last field of an /etc/group line.
@@ -328,17 +365,19 @@ func eachEntry(fsys hostfs.FS, path string, n int, fn func(fields []string, sour
 // Shadow are the `shadow` facts: the non-secret part of /etc/shadow.
 type Shadow struct {
 	// Present is false when /etc/shadow does not exist.
-	Present bool          `json:"present"`
+	Present bool `json:"present"`
+	// Entries are the accounts of /etc/shadow, and those of /etc/passwd whose password field there is empty. A line for NIS
+	// ("+user:...") is none; when one takes in accounts of a directory, whose passwords are not looked at, these are not all.
 	Entries []ShadowEntry `json:"entries"`
-	// Unseen is not determined when a line for NIS ("+") in /etc/passwd or /etc/shadow takes in accounts of a directory, whose
-	// passwords were not looked at, and false otherwise.
-	Unseen bool `json:"unseen"`
+	// Root is the entry of root, which no directory changes: one, with the state "absent" when /etc/shadow has none for it, or
+	// none without /etc/shadow.
+	Root []ShadowEntry `json:"root"`
 }
 
 // ShadowEntry is one /etc/shadow line without its hash.
 type ShadowEntry struct {
 	Name string `json:"name"`
-	// State is "set", "locked" or "empty" (no password).
+	// State is "set", "locked" or "empty" (no password), or "absent" in shadow.root.
 	State string `json:"state"`
 	// Algorithm is the hash algorithm (yescrypt, sha512, sha256, bcrypt,
 	// md5, des, ...), or "" without a hash.
@@ -375,7 +414,7 @@ func (shadowCollector) Type() reflect.Type    { return reflect.TypeFor[Shadow]()
 func (c shadowCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Facts, error) {
 	entries, err := hostfs.ReadShadow(h.FS)
 	if errors.Is(err, fs.ErrNotExist) {
-		return engine.Facts{Value: &Shadow{Entries: []ShadowEntry{}}, Complete: true}, nil
+		return engine.Facts{Value: &Shadow{Entries: []ShadowEntry{}, Root: []ShadowEntry{}}, Complete: true}, nil
 	}
 	if err != nil {
 		if errors.Is(err, fs.ErrPermission) {
@@ -402,9 +441,7 @@ func (c shadowCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Fact
 					unseen = unseenDirectory(fmt.Sprintf("/etc/shadow:%d", e.Line), other)
 				}
 			}
-			if e.Algorithm == "" {
-				continue // no account, and no hash that takes the place of the one of the directory
-			}
+			continue
 		}
 		inShadow[e.Name] = true
 		s.Entries = append(s.Entries, ShadowEntry{
@@ -425,9 +462,13 @@ func (c shadowCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Fact
 			})
 		}
 	}
+	s.Root = []ShadowEntry{{Name: "root", State: "absent", LastChange: -1, MinDays: -1, MaxDays: -1, WarnDays: -1, InactiveDays: -1, Expire: -1, Source: "/etc/shadow"}}
+	if i := slices.IndexFunc(s.Entries, func(e ShadowEntry) bool { return e.Name == "root" }); i >= 0 {
+		s.Root = s.Entries[i : i+1 : i+1]
+	}
 	out := engine.Facts{Value: s, Complete: true}
 	if unseen != "" {
-		out.Unknown, out.Skipped = []string{"unseen"}, []string{unseen}
+		out.Partial, out.Skipped = []string{"entries"}, []string{unseen}
 	}
 	return out, nil
 }
