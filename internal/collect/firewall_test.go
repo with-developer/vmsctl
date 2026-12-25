@@ -338,6 +338,11 @@ func TestFirewallActive(t *testing.T) {
 			if enabled.Status != tc.enabled || review.Status != tc.review {
 				t.Errorf("enabled %s (%s), review %s (%s); want %s, %s", enabled.Status, enabled.Reason, review.Status, review.Reason, tc.enabled, tc.review)
 			}
+			if enabled.Status == fail && !slices.ContainsFunc(enabled.Evidence, func(ev engine.Evidence) bool {
+				return ev.Text == `services.active["firewalld.service"]: not set`
+			}) {
+				t.Errorf("the evidence does not say that firewalld does not run: %v", enabled.Evidence)
+			}
 			var lines []string
 			for _, ev := range review.Evidence {
 				lines = append(lines, ev.Text)
