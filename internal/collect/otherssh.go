@@ -66,13 +66,13 @@ func (otherSSHCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fa
 	for _, l := range s.initLines {
 		c := l.command(s.units)
 		for _, d := range otherSSHDaemons {
-			if d.program(h.FS, c.program) != "" || d.mentionedIn(h.FS, c) {
+			if d.program(h.FS, c.program) != "" || d.mentionedIn(h.FS, c) || s.runs[l.source].runs(d.name) {
 				o.Servers = append(o.Servers, SSHServer{Server: d.name, Name: d.name, Source: l.source})
 			}
 		}
 	}
 	for _, st := range s.services.Started {
-		if st.Kind == "inittab" {
+		if st.Kind == "inittab" || seen[st.Name] && (st.Kind == "sysv" || st.Kind == "openrc") { // it starts several servers
 			continue
 		}
 		service := s.units.service(st.Name)
@@ -130,15 +130,15 @@ func (d *daemon[O]) startedBy(s *daemonStarts[sshdOptions], st StartedService) b
 	named := st.Service == d.name || slices.Contains(d.services, st.Service)
 	switch st.Kind {
 	case "unit", "active":
-		return named || slices.ContainsFunc(s.units.commands(s.units.service(st.Name)), func(c startCommand) bool {
+		return named || slices.ContainsFunc(s.units.runsOf(s.units.service(st.Name)), func(of *daemonRuns) bool { return of.runs(d.name) }) || slices.ContainsFunc(s.units.commands(s.units.service(st.Name)), func(c startCommand) bool {
 			multi := path.Base(c.program) == d.name+"multi" && len(c.args) > 0 && path.Base(c.args[0].text) == d.name
 			return multi || d.program(fsys, c.program) != "" || d.mentionedIn(fsys, c)
 		})
 	case "sysv":
-		return named
+		return named || s.runs[initScript(fsys, st.Service)].starts(d.name)
 	case "openrc":
 		text, _ := fsys.ReadFile(s.openrc[st.Name].script)
-		return named || d.program(fsys, st.Program) != "" || d.namedIn(fsys, text)
+		return named || d.program(fsys, st.Program) != "" || d.namedIn(fsys, text) || s.runs[s.openrc[st.Name].script].starts(d.name)
 	}
 	return named || d.program(fsys, st.Program) != ""
 }
