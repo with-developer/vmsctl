@@ -383,7 +383,7 @@ func scanScript(text string, vars map[string]string) (found scriptPrograms) {
 			}
 			for i, w := range words {
 				p := firstWord(expandShell(w, vars, 0))
-				if i == 0 && (slices.Contains(bystanders, p) || looksUp(words)) {
+				if i == 0 && (slices.Contains(bystanders, p) || slices.Contains(fileTools, p) || looksUp(words)) {
 					break
 				}
 				if unwantedServer.MatchString(path.Base(p)) && !stops && (i == 0 || path.IsAbs(p) && !notPrograms.MatchString(p)) && !slices.Contains(found.servers, p) {

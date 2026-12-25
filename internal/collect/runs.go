@@ -87,8 +87,10 @@ var bystanders = []string{
 	"kill", "killall", "pkill", "pgrep", "pidof", "pidofproc", "killproc", "status", "checkproc",
 	"ls", "stat", "rm", "cp", "mv", "ln", "cat", "grep", "chmod", "chown", "chgrp", "touch", "mkdir", "install",
 	"setcap", "getcap", "restorecon", "chcon", "apparmor_parser", "dpkg", "dpkg-query", "rpm", "systemctl",
-	"file", "ldd", "md5sum", "sha1sum", "sha256sum", "sha512sum", "cksum", "cmp", "diff", "wc", "strings",
 }
+
+// fileTools are more of them. They count only where the system has them: another program can have such a name.
+var fileTools = []string{"file", "ldd", "md5sum", "sha1sum", "sha256sum", "sha512sum", "cksum", "cmp", "diff", "wc", "strings"}
 
 // commandWords are the words of the shell that come before a command.
 var commandWords = []string{"if", "then", "elif", "else", "fi", "while", "until", "do", "done", "{", "}", "!", "esac"}
@@ -135,6 +137,7 @@ type commandReader struct {
 	// daemons is told of what runs, when it is set. functions are those of the script and of the files that it reads.
 	daemons   *daemonRuns
 	functions map[string]shellFunction
+	words     []string // see array
 	// unread is true after a file that the script reads was not read then.
 	unread bool
 
@@ -290,8 +293,9 @@ func (r *commandReader) run(words []string, depth int) {
 	}
 	name, args := path.Base(words[0]), words[1:]
 	known, runs := runners[name]
-	elsewhere := strings.Contains(words[0], "/") && !systemProgram(words[0]) // where a program with the name of a tool can be another one
-	stands := slices.Contains(bystanders, name) && (!elsewhere || strings.HasPrefix(words[0], "/usr/local/")) || stopsDaemon(words) || looksUp(words)
+	elsewhere := strings.Contains(words[0], "/") && !systemProgram(words[0]) // where a program with the name of a tool can be a script
+	stands := slices.Contains(bystanders, name) || slices.Contains(fileTools, name) && (!elsewhere || strings.Contains(words[0], notKnown)) ||
+		stopsDaemon(words) || looksUp(words)
 	if f, ok := r.functions[words[0]]; ok {
 		r.call(f, words, depth)
 	} else if startsService(words[0]) || path.Base(path.Dir(words[0])) == "init.d" && len(args) > 0 && slices.Contains(keepsStopped, args[0]) {
@@ -350,7 +354,7 @@ func (r *commandReader) run(words []string, depth int) {
 }
 
 // keepsStopped are what an init script is told to do with a server without starting it.
-var keepsStopped = []string{"stop", "force-stop", "status", "reload", "force-reload", "try-restart", "condrestart", "rotate"}
+var keepsStopped = []string{"stop", "force-stop", "status", "reload", "try-restart", "condrestart", "rotate"}
 
 // suCommands returns the commands that su and runuser give to a shell, as getopt reads their options: "-c X", "-cX", "-lc X",
 // "--command X" and "--command=X", also with a shorter name. params are the words after the user, which the shell gets too.
@@ -878,7 +882,9 @@ func (r *commandReader) shell(text string, params []string, depth int) {
 			}
 		case strings.HasPrefix(rest, "${"):
 			if end = closing(rest[1:], '{', '}'); end >= 0 {
-				if v, ok := parameter(rest[2:1+end], r.params); ok {
+				if m := arrayWords.FindStringSubmatch(rest[:end+2]); m != nil && r.vars[m[1]+arrayKey] != "" {
+					put(r.vars[m[1]+arrayKey], false)
+				} else if v, ok := parameter(rest[2:1+end], r.params); ok {
 					put(v, quoted && v != "")
 				} else {
 					put(r.valueOr(rest[:end+2]), quoted)
@@ -956,7 +962,11 @@ func (r *commandReader) shell(text string, params []string, depth int) {
 		case '(':
 			if array := arrayBegin.FindString(word.String()); in && !target && array != "" {
 				if end := closing(text[i:], '(', ')'); end >= 0 {
-					word.WriteString(r.array(text[i+1:i+end], depth))
+					r.branch = behind || levels > 0 || cases > 0
+					value := r.array(array[:strings.IndexAny(array, "+=")], text[i+1:i+end], strings.HasSuffix(array, "+="), depth)
+					word.Reset()
+					word.WriteString(array[:strings.IndexAny(array, "+=")] + "=" + value)
+					endCommand() // "X=(a) Y=(b)" and what is no array
 					i += end
 					continue
 				}
@@ -1051,35 +1061,55 @@ func (r *commandReader) shell(text string, params []string, depth int) {
 // arrayBegin is a word of a shell that "(" makes an array.
 var arrayBegin = regexp.MustCompile(`^[A-Za-z_]\w*\+?=$`)
 
-// arrayElement is a word that sets one element of an array.
-var arrayElement = regexp.MustCompile(`(?s)^[A-Za-z_]\w*\[[^]]*\]\+?=(.*)$`)
+// arrayElement is a word that sets one element of an array, and arrayWords all of its words: ${NAME[@]}.
+var (
+	arrayElement = regexp.MustCompile(`(?s)^([A-Za-z_]\w*)\[[^]]*\]\+?=(.*)$`)
+	arrayWords   = regexp.MustCompile(`^\$\{([A-Za-z_]\w*)\[[@*]\]\}$`)
+	arrayIndex   = regexp.MustCompile(`^\[[^]]*\]=`)
+	comment      = regexp.MustCompile(`(?m)(?:^|[ \t])#.*$`)
+)
 
-// array follows the words of an array, and returns the first, which $NAME alone is. They are names that a program can come
-// from. A server that a check wants off is looked for as if they were a command, which "${NAME[@]}" can run.
-func (r *commandReader) array(text string, depth int) string {
-	first := ""
-	for line := range strings.Lines(text) {
-		for _, w := range strings.Fields(line) {
-			if w[0] == '#' {
-				break
-			}
-			if !r.spend(len(w), depth) {
-				return notKnown
-			}
-			w = strings.Trim(w, `"'`)
-			if at := strings.Index(w, "]="); at > 0 && w[0] == '[' {
-				w = strings.Trim(w[at+2:], `"'`)
-			}
-			if w = r.value(w); first == "" {
-				first = w
-			}
-			r.daemons.names(strings.Fields(w))
-		}
+// arrayWord is the command that array gives the words of an array to, and arrayKey where vars has them.
+const (
+	arrayWord = "\x01array"
+	arrayKey  = "[@]"
+)
+
+// array follows the words of an array, and returns the value of $NAME, which is the first. They are names that a program can
+// come from. A server that a check wants off is also looked for as if each line was a command, which "${NAME[1]}" can run.
+func (r *commandReader) array(name, text string, more bool, depth int) string {
+	r.words = nil
+	r.shell(arrayWord+" "+strings.ReplaceAll(comment.ReplaceAllString(text, ""), "\n", " "), r.params, depth+1)
+	words := r.words
+	for i, w := range words {
+		words[i] = arrayIndex.ReplaceAllString(w, "")
 	}
-	defer func(d *daemonRuns) { r.daemons = d }(r.daemons)
-	r.daemons = nil
-	r.shell(text, r.params, depth+1)
-	return first
+	r.daemons.names(strings.Fields(strings.Join(words, " ")))
+	r.addToArray(name, words, more)
+	func(d *daemonRuns) {
+		defer func() { r.daemons = d }()
+		r.daemons = nil
+		r.shell(text, r.params, depth+1)
+	}(r.daemons)
+	if old, ok := r.vars[name]; more && (ok && old != "" || r.lost[name]) {
+		return r.value("${" + name + "}")
+	}
+	if len(words) == 0 {
+		return ""
+	}
+	return words[0]
+}
+
+// addToArray keeps the words of an array. In a branch, or with more, they come after those that it has.
+func (r *commandReader) addToArray(name string, words []string, more bool) {
+	value := strings.Join(words, " ")
+	if old := r.vars[name+arrayKey]; old != "" && (more || r.branch || r.every) {
+		value = old + " " + value
+	}
+	if len(value) > maxValue || !r.spend(len(value), 0) {
+		value = notKnown
+	}
+	r.vars[name+arrayKey] = value
 }
 
 func isBlank(c rune) bool { return c == ' ' || c == '\t' || c == '\r' || c == '\n' }
@@ -1133,6 +1163,16 @@ func (r *commandReader) simple(words []string, depth int) {
 	for len(words) > 0 && slices.Contains(commandWords, words[0]) {
 		words = words[1:]
 	}
+	for len(words) > 0 {
+		m := arrayElement.FindStringSubmatch(words[0])
+		if m == nil {
+			break
+		}
+		r.daemons.names(strings.Fields(m[2]))
+		r.mentions(m[2:])
+		r.addToArray(m[1], m[2:], true)
+		words = words[1:]
+	}
 	i := 0
 	for i < len(words) && shellSets.MatchString(words[i]) {
 		i++
@@ -1155,10 +1195,9 @@ func (r *commandReader) simple(words []string, depth int) {
 		}
 		return
 	}
-	if m := arrayElement.FindStringSubmatch(words[0]); m != nil {
-		r.daemons.names(m[1:])
-	}
 	switch words[0] {
+	case arrayWord:
+		r.words = slices.Clone(words[1:])
 	case "for", "select":
 		if len(words) > 1 {
 			r.lose(words[1])

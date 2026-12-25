@@ -200,6 +200,9 @@ func (s *daemonRuns) run(words []string) {
 	name := path.Base(program)
 	switch {
 	case path.Base(path.Dir(program)) == "init.d": // an init script can have the name of a server, and is read when it is known
+		if len(words) > 1 && !slices.Contains(keepsStopped, words[1]) && strings.Contains(name, notKnown) {
+			s.opens(name)
+		}
 	case strings.Contains(name, notKnown):
 		s.opens(name)
 	default:
@@ -277,7 +280,8 @@ func (s *daemonRuns) hasName(d watchedDaemon, word string) bool {
 type startStop struct {
 	stops    bool     // it stops a program, or says whether it runs
 	programs []string // of --exec and --startas
-	args     []string // of the program
+	args     []string // of the program: what comes after "--"
+	others   []string // words before that are no options: more arguments, or the value of an option that is not known here
 }
 
 // The options of start-stop-daemon that take a value, in Debian's, OpenRC's or busybox's.
@@ -296,24 +300,22 @@ func isStartStop(program string) bool {
 }
 
 // startStopOf reads the arguments of start-stop-daemon. What comes after "--" is for the program. A variable that is not
-// known here can leave an option without its value, so that "--" is never one, and a value like --stop counts as an option.
-// It stops nothing with --start.
+// known here can leave an option without its value, so that a word like an option is never one. It stops nothing with --start.
 func startStopOf(args []string) (s startStop) {
 	starts, stops := false, false
 	defer func() { s.stops = stops && !starts }()
 	for i := 0; i < len(args); i++ {
 		w := args[i]
 		next := func() string {
-			if i+1 == len(args) || args[i+1] == "--" {
+			if i+1 == len(args) || strings.HasPrefix(args[i+1], "-") {
 				return ""
 			}
 			i++
-			stops = stops || slices.Contains([]string{"--stop", "--status", "-K", "-T"}, args[i])
 			return args[i]
 		}
 		switch {
 		case w == "--":
-			s.args = append(s.args, args[i+1:]...)
+			s.args = args[i+1:]
 			return s
 		case strings.HasPrefix(w, "--"):
 			name, value, has := strings.Cut(w, "=")
@@ -332,7 +334,7 @@ func startStopOf(args []string) (s startStop) {
 					continue
 				}
 				value := w[at+1:]
-				if value == "" && (option != 'P' || i+1 < len(args) && !strings.HasPrefix(args[i+1], "-")) { // OpenRC's -P has none
+				if value == "" {
 					value = next()
 				}
 				if option == 'x' || option == 'a' {
@@ -341,7 +343,7 @@ func startStopOf(args []string) (s startStop) {
 				break
 			}
 		default:
-			s.args = append(s.args, w)
+			s.others = append(s.others, w)
 		}
 	}
 	return s
@@ -357,9 +359,15 @@ func launched(words []string) (commands [][]string) {
 		return nil
 	}
 	of := startStopOf(words[1:])
+	if path.Base(words[0]) == "supervise-daemon" {
+		of.others = of.others[min(1, len(of.others)):] // the name of the service
+	}
 	for _, p := range of.programs[:min(2, len(of.programs))] {
 		if p != "" {
 			commands = append(commands, append([]string{p}, of.args...))
+			if len(of.others) > 0 {
+				commands = append(commands, slices.Concat([]string{p}, of.others, of.args))
+			}
 		}
 	}
 	return commands
@@ -457,27 +465,19 @@ func (s *daemonRuns) reads(text string) {
 	}
 }
 
-// messageWord is the word "named" of a sentence, behind a word of letters.
-var messageWord = regexp.MustCompile(`(?:^|[ \t])([A-Za-z]+)[ \t]+named\b`)
+// message is a sentence with the word "named" in the middle of it: "no directory named $APP".
+var message = regexp.MustCompile(`^[A-Za-z']+([ \t]+[\w'$]+)*[ \t]+[A-Za-z]+[ \t]+named[ \t]+[^;&|/-]+$`)
 
-// withoutMessages returns a line of a script without the word "named" in the middle of its quoted sentences, as in
-// "no directory named $APP". A text with an option is a command, and no sentence.
+// withoutMessages returns a line of a script without its quoted messages. A variable is not set to one.
 func withoutMessages(line string) string {
 	if !strings.Contains(line, "named") || strings.Count(line, `"`)%2 != 0 {
 		return line
 	}
 	parts := strings.Split(line, `"`)
 	for i := 1; i < len(parts); i += 2 {
-		if strings.Contains(parts[i], " -") {
-			continue
+		if !strings.HasSuffix(parts[i-1], "=") && message.MatchString(parts[i]) {
+			parts[i] = ""
 		}
-		parts[i] = messageWord.ReplaceAllStringFunc(parts[i], func(m string) string {
-			before := firstWord(m)
-			if _, runs := runners[before]; runs || slices.Contains(commandWords, before) || slices.Contains(shells, before) || before == "eval" {
-				return m
-			}
-			return " " + before
-		})
 	}
 	return strings.Join(parts, `"`)
 }

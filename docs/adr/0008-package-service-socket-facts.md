@@ -374,7 +374,8 @@ apply. What a script that a unit, OpenRC or init runs starts was not looked at. 
 - **A program that is not known counts as a server only with a sign of it**: the rest of its name fits (`$DIR/smb$X`), and a variable,
   a list or the name of the init script (as a whole word) has the name of the server. Most scripts run something that is not known, and no check would say anything otherwise. The name in a message
   (`"a file named x"`), a comment, an option such as `--chuid named`, or after `service` and the like is none. Nor is a call of another init
-  script (`/etc/init.d/$s stop`). The words of an array are signs as those of a list.
+  script that starts nothing (`/etc/init.d/$s stop`, `status` or `reload`). With `start`, `restart` or `force-reload` it is one. The words of an
+  array are signs as those of a list, and `"${NAME[@]}"` is all of them.
 - A text that is not read to its end (it takes too long) counts when what was read has the name of the server anywhere but in a message.
   More would make the checks `ERROR` on hosts with ordinary long scripts, as the one of `network` in CentOS 6 and `dkms`. What follows a quote
   without an end is read from the next line on.

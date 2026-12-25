@@ -80,6 +80,18 @@ var scriptForms = map[string]string{
 	"an array that grows":                     "X=(tool)\nX+=(\"NAME\")\nfor d in \"${X[@]}\"; do $SBIN/$d OPTION; done\n",
 	"an array of paths":                       "P=/opt/x\nX=(/usr/bin/tool \"$P/sbin/NAME\")\n\"${X[1]}\" OPTION\n",
 	"an array with a command":                 "P=/opt/x\nCMD=(\"$P/sbin/NAME\" OPTION)\n\"${CMD[@]}\"\n",
+	"an array that grows by options":          "P=/opt/x\nX=($P/sbin/NAME)\nX+=(OPTION)\n$X OPTION\n",
+	"an array for another program":            "P=/opt/x/sbin\nX=(--start --exec $P/NAME -- OPTION)\nstart-stop-daemon \"${X[@]}\"\n",
+	"an array for a tool":                     "P=/opt/x/sbin\nX=($P/NAME OPTION)\n/usr/bin/tool \"${X[@]}\"\n",
+	"an array of one branch":                  "P=/opt/x/sbin\nX=($P/NAME)\nif [ -n \"$Y\" ]; then X=(/usr/bin/tool); fi\n\"${X[@]}\" OPTION\n",
+	"a command in an array":                   "P=/opt/x/sbin\nX=($($P/NAME OPTION))\n",
+	"two elements in a line":                  "X[0]=tool X[1]=NAME\nfor d in \"${X[@]}\"; do $SBIN/$d OPTION; done\n",
+	"an element with options":                 "X[0]=\"NAME OPTION\"\n$SBIN/${X[0]}\n",
+	"other init scripts":                      "for s in NAME cron; do /etc/init.d/$s start; done\n",
+	"supervise-daemon":                        "supervise-daemon files --start --exec /usr/bin/env -- /opt/x/start.sh\n",
+	"options that are not known":              "start-stop-daemon --start --pid /run/x.pid --exec /usr/bin/env -- /opt/x/start.sh\n",
+	"an option without its value":             "start() { start-stop-daemon --start --pidfile $PID --exec /opt/x/start.sh; }\nPID=/run/x.pid\nstart\n",
+	"a script of start-stop-daemon":           "start-stop-daemon --start --exec /bin/sh /opt/x/start.sh\n",
 	"an element of an array":                  "X[0]=tool\nX[1]=NAME\nfor d in \"${X[@]}\"; do $SBIN/$d OPTION; done\n",
 	"behind a shift of numbers":               "((mask = 1 << 3))\nP=/opt/x\n$P/sbin/NAME OPTION\n",
 	"options like those of start-stop-daemon": "P=/opt/x\nstart-stop-daemon --start --exec $P/sbin/NAME -- OPTION -K --stop\n",
@@ -180,11 +192,15 @@ func TestScriptsThatStartNoServer(t *testing.T) {
 			"an array of processes":                "PROCS=(crond NAME)\nfor p in \"${PROCS[@]}\"; do pgrep $p; done\n",
 			"it stops the server, in short":        "P=/opt/x/sbin\nstart-stop-daemon -oK -p /run/x.pid -x $P/NAME\nstart-stop-daemon -T -x $P/NAME\n",
 			"it stops the server, and a file":      "P=/opt/x/sbin\nstop() { start-stop-daemon --pidfile $PID --stop --exec $P/NAME; }\nPID=/run/x.pid\n",
+			"a tool of another place":              ". /etc/default/none\nP=/opt/x/sbin\n$BIN/pidof $P/NAME\n$BIN/ldd $P/NAME\n[ -x /opt/y/bin/killproc ] || killproc $P/NAME\n",
 			"it looks for the server":              "P=/opt/x/sbin\ncommand -v $P/NAME >/dev/null || exit 0\nstart-stop-daemon -Kq -x $P/NAME\n",
 			"a here-document":                      "cat <<EOF\nthere is no process named NAME here\nEOF\n$DAEMON\n",
 			"a checksum":                           "P=/opt/x/sbin\nsha256sum $P/NAME\nldd $P/NAME\n",
 			"a test through start-stop-daemon":     "P=/opt/x/sbin\nstart-stop-daemon --start --exec /usr/bin/tool -- $X\n$DAEMON\n",
 		} {
+			if name == "a tool of another place" && d.name == "snmpd" {
+				continue // scanScript counts every path of a server that a check wants off
+			}
 			c := scanChecks(t, e, hostfs.NewTestHost(withFiles(scriptHost(d, script), d), nil, false))[d.check]
 			if want := stock[d.check]; c.Status != want.Status {
 				t.Errorf("%s, %s: %s (%s), want %s", d.name, name, c.Status, c.Reason, want.Status)
@@ -208,22 +224,25 @@ func TestScriptsThatStartNoServer(t *testing.T) {
 // What is said of a text that is not read to its end.
 func TestSignsOfABrokenText(t *testing.T) {
 	for text, want := range map[string]string{
-		"fail \"no directory named $APP\"\n":     "",
-		"fail \"named $APP is not there\"\n":     "named",
-		"su root -c \"exec named\"\n":            "named",
-		"su root -c \"nohup named\"\n":           "named",
-		"su root -c \"cd /; named -c /srv/x\"\n": "named",
-		"su root -c \"$NICE named\"\n":           "named",
-		"su root -c \"nice -n 5 named\"\n":       "named",
-		"run \"$D/named -c /srv/x\"\n":           "named",
-		"daemon named\n":                         "named",
-		"DATA=/srv/samba\n":                      "",
-		"DATA=/srv/samba/\n":                     "",
-		"DAEMON=/opt/samba/sbin/samba\n":         "smbd",
-		"DAEMON=$P/samba\n":                      "smbd",
-		"DAEMON=samba\n":                         "smbd",
-		"DAEMON=/opt/samba-4/samba\n":            "smbd",
-		"DAEMON=/srv/samba/smbd\n":               "smbd",
+		"fail \"no directory named $APP\"\n":        "",
+		"fail \"named $APP is not there\"\n":        "named",
+		"su root -c \"exec named\"\n":               "named",
+		"su root -c \"nohup named\"\n":              "named",
+		"su root -c \"cd /; named -c /srv/x\"\n":    "named",
+		"su root -c \"$NICE named\"\n":              "named",
+		"su root -c \"nice -n 5 named\"\n":          "named",
+		"run \"$D/named -c /srv/x\"\n":              "named",
+		"SERVICES=\"postfix or named or cron\"\n":   "named",
+		"su -c \"launch named\"\n":                  "named",
+		"su -c \"cd /srv; launch the named now\"\n": "named",
+		"daemon named\n":                            "named",
+		"DATA=/srv/samba\n":                         "",
+		"DATA=/srv/samba/\n":                        "",
+		"DAEMON=/opt/samba/sbin/samba\n":            "smbd",
+		"DAEMON=$P/samba\n":                         "smbd",
+		"DAEMON=samba\n":                            "smbd",
+		"DAEMON=/opt/samba-4/samba\n":               "smbd",
+		"DAEMON=/srv/samba/smbd\n":                  "smbd",
 	} {
 		m := hostfs.NewMemFS().AddFile("/opt/samba-4/samba", "\x7fELF", 0o755, 0, 0).AddDir("/srv/samba", 0o755, 0, 0)
 		s := newDaemonRuns(newUnitFiles(m, false))
@@ -357,6 +376,7 @@ func TestServersBesideDaemons(t *testing.T) {
 		"read before by a function":   "run() { \"$@\"; }\nrun /opt/t.sh named\ncase $1 in start) /opt/t.sh named ;; esac\n",
 		"a program called diff":       "/opt/diff\n",
 		"a program called startproc":  "/opt/startproc\n",
+		"an array in a unit":          "X=(\n  -x\n  " + telnetd + "\n)\n${X[1]} -debug\n",
 		"a function called status":    "status() { /opt/t.sh $1; }\nstatus named\n",
 		"words after the user of su":  "/bin/su root '-cexec \"$0\" \"$@\"' " + telnetd + " -debug\n",
 		"su with --command and words": "su --shell /bin/sh - root --command 'exec \"$0\"' " + telnetd + "\n",
@@ -421,7 +441,7 @@ func TestUnitThatCallsInitScripts(t *testing.T) {
 		for _, script := range []string{
 			"for s in vsftpd snmpd sshd named smbd; do /etc/init.d/$s stop; done\n", "svc() { /etc/init.d/$1 $2; }\nsvc NAME reload\n",
 			"/etc/init.d/NAME status || /etc/init.d/NAME reload\n",
-			"D=/etc/rc.d/init.d\nX='cron NAME'\nfor s in $X; do [ -x $D/$s ] && $D/$s restart; done\n",
+			"D=/etc/rc.d/init.d\nX='cron NAME'\nfor s in $X; do [ -x $D/$s ] && $D/$s try-restart; done\n",
 		} {
 			if d.name == "snmpd" && strings.Contains(script, "/NAME") {
 				continue // each program called snmpd counts for services.no-snmp
@@ -434,6 +454,19 @@ func TestUnitThatCallsInitScripts(t *testing.T) {
 			c := scanChecks(t, e, hostfs.NewTestHost(m, nil, false))[d.check]
 			if c.Status != stock {
 				t.Errorf("%s, %q: %s (%s), want %s", d.name, script, c.Status, c.Reason, stock)
+			}
+		}
+	}
+}
+
+// force-reload can start a server that does not run, as restart does.
+func TestInitScriptThatIsRestarted(t *testing.T) {
+	for _, d := range ranDaemons {
+		for _, action := range []string{"start", "restart", "force-reload"} {
+			m := withFiles(scriptHost(d, "D=/etc/init.d\n$D/usual "+action+"\n"), d).
+				AddFile("/etc/init.d/usual", "#!/bin/sh\nP=/opt/x/sbin\ncase $1 in\nstart) $P/NAME ;;\nrestart|force-reload) $0 stop; $P/"+d.name+" ;;\nesac\n", 0o755, 0, 0)
+			if c := scanChecks(t, builtinEngine(t), hostfs.NewTestHost(m, nil, false))[d.check]; c.Status != engine.StatusError {
+				t.Errorf("%s, %s: %s (%s)", d.name, action, c.Status, c.Reason)
 			}
 		}
 	}
