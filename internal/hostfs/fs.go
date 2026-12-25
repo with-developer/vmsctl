@@ -74,7 +74,10 @@ type FileInfo struct {
 	GID     int64
 	Size    int64
 	ModTime time.Time
-	Nlink   int64
+	// ChangeTime is when the content or the metadata was last changed or the file was put in place (st_ctime), which no program can set.
+	// Zero for a file of a container image.
+	ChangeTime time.Time
+	Nlink      int64
 	// Dev and Ino identify the file on the host; they are zero in MemFS.
 	Dev uint64
 	Ino uint64

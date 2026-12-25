@@ -2165,7 +2165,7 @@ pam_faillock이 로그인 스택에서, 그리고 SSH 서버가 있으면 그 �
 
 점검 항목이 정한 pwquality.conf의 비밀번호 품질 설정값이 범위 안에 있음 — 심각도 중간, 식을 평가합니다.
 
-passwd 서비스의 PAM 스택에서 pam_pwquality가 경고만 하는 모드가 아닌 상태로 새 비밀번호를 검사하는지, 매개변수 `setting`이 가리키는 설정(예: minlen, difok)이 /etc/security/pwquality.conf나 /etc/security/pwquality.conf.d의 파일에 있고 `min`부터 `max` 사이의 정수인지 확인합니다(어느 쪽이든 비워 두면 그쪽 한도가 없습니다). 기본값은 무엇이든 인정하지 않고, 파일의 설정을 대신하는 PAM 줄의 옵션도 실패합니다. 값이 없는 설정(enforce_for_root)은 1로 읽습니다. 어느 설정을 어떤 범위로 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+passwd 서비스의 PAM 스택에서 pam_pwquality가 경고만 하는 모드가 아닌 상태로 새 비밀번호를 검사하는지, 매개변수 `setting`이 가리키는 설정(예: minlen, difok)이 /etc/security/pwquality.conf나 /etc/security/pwquality.conf.d의 파일에 있고 `min`부터 `max` 사이의 정수인지 확인합니다(어느 쪽이든 비워 두면 그쪽 한도가 없습니다). 기본값은 무엇이든 인정하지 않고, 파일의 설정을 대신하는 PAM 줄의 옵션도 실패합니다. 매개변수 `file`을 정하면 그 파일의 설정만 인정합니다(/etc/security/pwquality.conf만 보는 기준을 위한 것입니다). 값이 없는 설정(enforce_for_root)은 1로 읽습니다. 어느 설정을 어떤 범위로 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
 
 **이유.** 비밀번호 규칙은 libpwquality가 실제로 적용할 때만 의미가 있습니다. 파일을 지정한 기준은 규칙이 그 파일에 적혀 있기를 요구합니다. 그래야 감사할 때 찾을 수 있고, PAM 파일이 갱신되어도 규칙이 사라지지 않습니다.
 
@@ -2173,6 +2173,7 @@ passwd 서비스의 PAM 스택에서 pam_pwquality가 경고만 하는 모드가
 
 **매개변수** (설명은 영어).
 
+- `file` (string, 기본값 ``): The only file that counts, for example /etc/security/pwquality.conf; empty for that file and those of pwquality.conf.d
 - `max` (string, 기본값 ``): The largest value allowed, a whole number; empty for no upper bound
 - `min` (string, 기본값 ``): The smallest value allowed, a whole number; empty for no lower bound
 - `setting` (string, 기본값 ``): The pwquality setting, for example minlen
@@ -2352,7 +2353,7 @@ SELinux는 /etc/selinux/config가 SELINUX=enforcing으로 설정되어 있는지
 
 점검 항목이 정한 sshd 설정을 바꾸는 Match 블록이 없음 — 심각도 중간, 위반하는 것을 나열합니다.
 
-OpenSSH 서버 설정의 `Match` 블록 중에서 매개변수 `setting`이 가리키는 키워드를 정규 표현식 `pattern`과 일치하지 않는 값으로 정하는 것을 나열합니다. 어느 설정을 어떤 값으로 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+OpenSSH 서버 설정의 `Match` 블록 중에서 매개변수 `setting`이 가리키는 키워드를 정규 표현식 `pattern`과 일치하지 않는 값으로 정하는 것을 나열합니다. 키워드가 두 개인 점검 항목이면 `setting_2`와 `pattern_2`도 똑같이 봅니다. 어느 설정을 어떤 값으로 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
 
 **이유.** Match 블록은 조건에 맞는 연결에 대해 전역 설정을 덮어쓰므로, 전역 값이 맞아도 특정 네트워크나 사용자 그룹에 대해서는 되돌려질 수 있습니다.
 
@@ -2361,7 +2362,9 @@ OpenSSH 서버 설정의 `Match` 블록 중에서 매개변수 `setting`이 가�
 **매개변수** (설명은 영어).
 
 - `pattern` (string, 기본값 ``): A regular expression the whole value must match, for example no
+- `pattern_2` (string, 기본값 ``): A regular expression the whole value of setting_2 must match
 - `setting` (string, 기본값 ``): The sshd_config keyword in lower case, for example permitemptypasswords
+- `setting_2` (string, 기본값 ``): Another keyword of the same control, checked in the same way; empty for none
 
 #### `ssh.review-other-server`
 
@@ -2377,7 +2380,7 @@ OpenSSH가 아닌 SSH 서버(dropbear, tinysshd, lshd, wolfsshd, Tectia)를 syst
 
 점검 항목이 정한 sshd 설정이 요구하는 값으로 설정되어 있음 — 심각도 중간, 식을 평가합니다.
 
-/etc/ssh 아래의 OpenSSH 서버 설정 파일이 매개변수 `setting`이 가리키는 키워드(소문자, 예: permitemptypasswords)를 직접 정하고, 서버가 실제로 쓰는 값이 정규 표현식 `pattern`과 전체가 일치하는지 확인합니다(대소문자는 가리지 않습니다). 기본값은 무엇이든 인정하지 않고, 파일의 줄을 대신하는 서버 명령줄의 옵션(`-o`, 예: /etc/sysconfig/sshd)도 인정하지 않습니다. 이 점검을 쓰는 기준이 파일에 그 줄이 있을 것을 요구하기 때문입니다. `Match` 블록은 따로 점검합니다(ssh.match-setting). 어느 설정을 어떤 값으로 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+/etc/ssh 아래의 OpenSSH 서버 설정 파일이 매개변수 `setting`이 가리키는 키워드(소문자, 예: permitemptypasswords)를 직접 정하고, 서버가 실제로 쓰는 값이 정규 표현식 `pattern`과 전체가 일치하는지 확인합니다(대소문자는 가리지 않습니다). 기본값은 무엇이든 인정하지 않고, 파일의 줄을 대신하는 서버 명령줄의 옵션(`-o`, 예: /etc/sysconfig/sshd)도 인정하지 않습니다. 이 점검을 쓰는 기준이 파일에 그 줄이 있을 것을 요구하기 때문입니다. `Match` 블록은 따로 점검합니다(ssh.match-setting). 키워드가 두 개인 점검 항목은 두 번째를 `setting_2`와 `pattern_2`로 받습니다. 어느 설정을 어떤 값으로 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
 
 **이유.** 설정 파일에 줄이 있으면 업데이트나 다른 버전의 OpenSSH가 기본값을 바꿔도 설정이 유지되고, 누군가 정한 값이라는 것도 알 수 있습니다.
 
@@ -2386,7 +2389,9 @@ OpenSSH가 아닌 SSH 서버(dropbear, tinysshd, lshd, wolfsshd, Tectia)를 syst
 **매개변수** (설명은 영어).
 
 - `pattern` (string, 기본값 ``): A regular expression the whole value must match, for example no
+- `pattern_2` (string, 기본값 ``): A regular expression the whole value of setting_2 must match
 - `setting` (string, 기본값 ``): The sshd_config keyword in lower case, for example permitemptypasswords
+- `setting_2` (string, 기본값 ``): Another keyword of the same control, checked in the same way; empty for none
 
 #### `sysctl.dmesg-restrict`
 
@@ -2433,15 +2438,15 @@ TCP SYN 쿠키가 켜져 있음 — 심각도 중간, 설정 하나를 비교합
 
 **조치 방법.** /etc/sysctl.d의 파일에 `net.ipv4.tcp_syncookies = 1`을 설정하고 `sysctl --system`으로 적용하세요.
 
-## stig-ubuntu2204 (리비전 6)
+## stig-ubuntu2204 (리비전 7)
 
-Canonical Ubuntu 22.04 LTS STIG(V2R8) 중 vmsctl이 점검하는 항목
+Canonical Ubuntu 22.04 LTS STIG(V2R10) 중 vmsctl이 점검하는 항목
 
 | 점검 항목 | 심각도 | 제목 | 점검 |
 |---|---|---|---|
 | UBTU-22-211015 | 높음 | Ctrl-Alt-Delete로 호스트가 재부팅되지 않음 | [`services.unit-masked`](#servicesunit-masked) |
-| UBTU-22-213010 | 낮음 | 커널 메시지를 권한 있는 사용자만 볼 수 있음 | [`sysctl.dmesg-restrict`](#sysctldmesg-restrict) |
-| UBTU-22-213020 | 중간 | 주소 공간 배치 무작위화가 켜져 있음 | [`sysctl.aslr`](#sysctlaslr) |
+| UBTU-22-213010 | 낮음 | 커널 메시지를 권한 있는 사용자만 볼 수 있음 | [`sysctl.dmesg-restrict`](#sysctldmesg-restrict), [`sysctl.saved-parameter`](#sysctlsaved-parameter) |
+| UBTU-22-213020 | 중간 | 주소 공간 배치 무작위화가 켜져 있음 | [`sysctl.aslr`](#sysctlaslr), [`sysctl.saved-parameter`](#sysctlsaved-parameter) |
 | UBTU-22-215010 | 중간 | 비밀번호 품질 라이브러리가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
 | UBTU-22-215015 | 낮음 | chrony가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
 | UBTU-22-215020 | 낮음 | systemd-timesyncd가 설치되어 있지 않음 | [`packages.absent`](#packagesabsent) |
@@ -2450,29 +2455,29 @@ Canonical Ubuntu 22.04 LTS STIG(V2R8) 중 vmsctl이 점검하는 항목
 | UBTU-22-215035 | 높음 | telnet 서버가 설치되어 있지 않음 | [`packages.absent`](#packagesabsent) |
 | UBTU-22-215040 | 중간 | NFS 서버가 설치되어 있지 않음 | [`packages.absent`](#packagesabsent) |
 | UBTU-22-251010 | 중간 | ufw가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
-| UBTU-22-251015 | 중간 | ufw가 켜져 있음 | [`firewall.ufw-active`](#firewallufw-active) |
-| UBTU-22-251020 | 중간 | ufw 서비스가 부팅할 때 시작함 | [`services.unit-enabled`](#servicesunit-enabled) |
-| UBTU-22-253010 | 중간 | TCP SYN 쿠키가 켜져 있음 | [`sysctl.syncookies`](#sysctlsyncookies) |
+| UBTU-22-251015 | 중간 | ufw가 켜져 있음 | [`firewall.ufw-active`](#firewallufw-active), [`firewall.review-ufw-inactive`](#firewallreview-ufw-inactive) |
+| UBTU-22-251020 | 중간 | ufw가 지금도, 다음에 부팅한 뒤에도 트래픽을 걸러 냄 | [`firewall.ufw-active`](#firewallufw-active), [`firewall.review-ufw-inactive`](#firewallreview-ufw-inactive) |
+| UBTU-22-253010 | 중간 | TCP SYN 쿠키가 켜져 있음 | [`sysctl.syncookies`](#sysctlsyncookies), [`sysctl.saved-parameter`](#sysctlsaved-parameter) |
 | UBTU-22-255010 | 높음 | SSH 서버가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
-| UBTU-22-255015 | 높음 | SSH 서비스가 부팅할 때 시작함 | [`services.unit-enabled`](#servicesunit-enabled) |
-| UBTU-22-255025 | 높음 | SSH가 빈 비밀번호와 사용자 환경 변수를 허용하지 않음 | [`ssh.permit-empty-passwords`](#sshpermit-empty-passwords), [`ssh.permit-user-environment`](#sshpermit-user-environment), [`ssh.review-other-server`](#sshreview-other-server) |
-| UBTU-22-255030 | 중간 | SSH가 클라이언트 확인에 한 번 응답이 없으면 연결을 끊음 | [`ssh.client-alive`](#sshclient-alive), [`ssh.review-other-server`](#sshreview-other-server) |
-| UBTU-22-255035 | 중간 | SSH가 응답 없는 클라이언트의 연결을 10분 안에 끊음 | [`ssh.client-alive`](#sshclient-alive), [`ssh.review-other-server`](#sshreview-other-server) |
-| UBTU-22-255040 | 높음 | SSH가 X11을 전달하지 않음 | [`ssh.x11-forwarding`](#sshx11-forwarding), [`ssh.review-other-server`](#sshreview-other-server) |
+| UBTU-22-255015 | 높음 | SSH 서비스가 실행 중이고 부팅할 때 시작함 | [`services.unit-active`](#servicesunit-active), [`services.unit-enabled`](#servicesunit-enabled) |
+| UBTU-22-255025 | 높음 | sshd_config가 빈 비밀번호와 사용자 환경 변수를 허용하지 않게 정함 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.conflicting-setting`](#sshconflicting-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| UBTU-22-255030 | 중간 | SSH가 클라이언트 확인에 한 번 응답이 없으면 연결을 끊음 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.conflicting-setting`](#sshconflicting-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| UBTU-22-255035 | 중간 | SSH가 10분 안에 응답 없는 클라이언트를 확인함 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.conflicting-setting`](#sshconflicting-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| UBTU-22-255040 | 높음 | SSH가 X11을 전달하지 않음 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.conflicting-setting`](#sshconflicting-setting), [`ssh.review-other-server`](#sshreview-other-server) |
 | UBTU-22-411010 | 중간 | root 계정이 잠겨 있음 | [`accounts.root-locked`](#accountsroot-locked) |
 | UBTU-22-411015 | 중간 | 계정마다 고유한 UID를 가짐 | [`accounts.unique-uids`](#accountsunique-uids) |
 | UBTU-22-411025 | 중간 | 비밀번호를 하루 안에 다시 바꿀 수 없음 | [`accounts.password-min-age`](#accountspassword-min-age) |
-| UBTU-22-411030 | 중간 | 비밀번호가 60일 뒤에 만료됨 | [`accounts.password-max-age`](#accountspassword-max-age) |
-| UBTU-22-412030 | 중간 | 유휴 셸 세션이 15분 뒤에 끝남 | [`accounts.session-timeout-set`](#accountssession-timeout-set), [`accounts.session-timeout-value`](#accountssession-timeout-value) |
+| UBTU-22-411030 | 중간 | 비밀번호가 늦어도 180일 뒤에 만료됨 | [`accounts.password-max-age`](#accountspassword-max-age) |
+| UBTU-22-412030 | 중간 | 유휴 셸 세션이 15분 뒤에 끝남 | [`accounts.session-timeout-set`](#accountssession-timeout-set), [`accounts.session-timeout-value`](#accountssession-timeout-value), [`accounts.session-timeout-file`](#accountssession-timeout-file) |
 | UBTU-22-412035 | 중간 | login.defs의 기본 umask가 077임 | [`accounts.login-defs-setting`](#accountslogin-defs-setting) |
 | UBTU-22-431010 | 중간 | AppArmor가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
-| UBTU-22-611010 | 중간 | 비밀번호에 대문자가 있음 | [`accounts.pwquality-setting`](#accountspwquality-setting) |
-| UBTU-22-611015 | 중간 | 비밀번호에 소문자가 있음 | [`accounts.pwquality-setting`](#accountspwquality-setting) |
-| UBTU-22-611020 | 중간 | 비밀번호에 숫자가 있음 | [`accounts.pwquality-setting`](#accountspwquality-setting) |
-| UBTU-22-611025 | 중간 | 비밀번호에 특수문자가 있음 | [`accounts.pwquality-setting`](#accountspwquality-setting) |
-| UBTU-22-611030 | 중간 | 비밀번호를 사전 단어와 대조함 | [`accounts.pwquality-setting`](#accountspwquality-setting) |
-| UBTU-22-611035 | 중간 | 비밀번호가 15자 이상임 | [`accounts.password-min-length`](#accountspassword-min-length) |
-| UBTU-22-611040 | 중간 | 새 비밀번호가 이전 비밀번호에서 8자 이상 바뀜 | [`accounts.pwquality-setting`](#accountspwquality-setting) |
+| UBTU-22-611010 | 중간 | 비밀번호에 대문자가 있음 | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
+| UBTU-22-611015 | 중간 | 비밀번호에 소문자가 있음 | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
+| UBTU-22-611020 | 중간 | 비밀번호에 숫자가 있음 | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
+| UBTU-22-611025 | 중간 | 비밀번호에 특수문자가 있음 | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
+| UBTU-22-611030 | 중간 | 비밀번호를 사전 단어와 대조함 | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
+| UBTU-22-611035 | 중간 | 비밀번호가 15자 이상임 | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting), [`accounts.password-min-length`](#accountspassword-min-length) |
+| UBTU-22-611040 | 중간 | 새 비밀번호가 이전 비밀번호에서 8자 이상 바뀜 | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
 | UBTU-22-611055 | 중간 | pam_unix가 새 비밀번호를 SHA-512로, 10만 번 이상 반복해 해시함 | [`accounts.pam-unix-hash`](#accountspam-unix-hash) |
 | UBTU-22-611065 | 높음 | 비밀번호가 비어 있는 계정이 없음 | [`accounts.no-empty-passwords`](#accountsno-empty-passwords) |
 | UBTU-22-611070 | 중간 | login.defs가 새 비밀번호를 SHA-512로 해시하게 함 | [`accounts.login-defs-setting`](#accountslogin-defs-setting) |
@@ -2601,21 +2606,22 @@ passwd 서비스의 PAM 스택이 경고만 하는 모드가 아닌 상태로 �
 
 - `min_length` (int, 기본값 `8`, 더 높을수록 엄격): Minimum password length
 
-#### `accounts.pwquality-setting`
+#### `accounts.pwquality-file-setting`
 
-점검 항목이 정한 비밀번호 품질 설정값이 범위 안에 있음 — 심각도 중간, 식을 평가합니다.
+점검 항목이 정한 pwquality.conf의 비밀번호 품질 설정값이 범위 안에 있음 — 심각도 중간, 식을 평가합니다.
 
-passwd 서비스의 PAM 스택에서 pam_pwquality가 경고만 하는 모드가 아닌 상태로 새 비밀번호를 검사하고, 매개변수 `setting`이 가리키는 설정(예: ucredit, difok)이 `min`부터 `max` 사이의 정수인지 확인합니다(어느 쪽이든 비워 두면 그쪽 한도가 없습니다). 값은 libpwquality가 실제로 쓰는 값입니다(pwquality.conf, pwquality.conf.d의 파일, PAM 줄의 인자, 또는 문서에 나온 기본값). 설정하지 않았고 알려진 기본값도 없는 설정은 실패합니다. 어느 설정을 어떤 범위로 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+passwd 서비스의 PAM 스택에서 pam_pwquality가 경고만 하는 모드가 아닌 상태로 새 비밀번호를 검사하는지, 매개변수 `setting`이 가리키는 설정(예: minlen, difok)이 /etc/security/pwquality.conf나 /etc/security/pwquality.conf.d의 파일에 있고 `min`부터 `max` 사이의 정수인지 확인합니다(어느 쪽이든 비워 두면 그쪽 한도가 없습니다). 기본값은 무엇이든 인정하지 않고, 파일의 설정을 대신하는 PAM 줄의 옵션도 실패합니다. 매개변수 `file`을 정하면 그 파일의 설정만 인정합니다(/etc/security/pwquality.conf만 보는 기준을 위한 것입니다). 값이 없는 설정(enforce_for_root)은 1로 읽습니다. 어느 설정을 어떤 범위로 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
 
-**이유.** 특정 비밀번호 규칙(문자 종류, 바꿔야 하는 문자 수 등)을 요구하는 점검 항목은 libpwquality가 그 규칙을 실제로 적용할 때만 충족됩니다.
+**이유.** 비밀번호 규칙은 libpwquality가 실제로 적용할 때만 의미가 있습니다. 파일을 지정한 기준은 규칙이 그 파일에 적혀 있기를 요구합니다. 그래야 감사할 때 찾을 수 있고, PAM 파일이 갱신되어도 규칙이 사라지지 않습니다.
 
-**조치 방법.** /etc/security/pwquality.conf에서 그 설정을 범위 안의 값으로 정하고(예: `ucredit = -1`, `difok = 8`), password 스택에 pam_pwquality를 그대로 두세요(pam-auth-update, authselect). `enforcing = 0`은 설정하지 마세요. 비밀번호를 묻는 첫 줄 뒤의 password 줄에는 모두 `use_authtok`을 넣으세요. 이 옵션이 없는 모듈은 비밀번호를 다시 묻기 때문에, 앞 모듈이 거부한 비밀번호가 저장될 수 있습니다.
+**조치 방법.** /etc/security/pwquality.conf에서 그 설정을 범위 안의 값으로 정하고(예: `minlen = 15`, `enforce_for_root`), /etc/pam.d의 pam_pwquality 줄에 같은 이름의 옵션이 있으면 지우세요. password 스택에는 pam_pwquality를 그대로 두고(authselect), `enforcing = 0`은 설정하지 마세요.
 
 **매개변수** (설명은 영어).
 
+- `file` (string, 기본값 ``): The only file that counts, for example /etc/security/pwquality.conf; empty for that file and those of pwquality.conf.d
 - `max` (string, 기본값 ``): The largest value allowed, a whole number; empty for no upper bound
 - `min` (string, 기본값 ``): The smallest value allowed, a whole number; empty for no lower bound
-- `setting` (string, 기본값 ``): The pwquality setting, for example ucredit
+- `setting` (string, 기본값 ``): The pwquality setting, for example minlen
 
 #### `accounts.root-locked`
 
@@ -2626,6 +2632,20 @@ root 계정에 로그인할 수 있는 비밀번호가 없음 — 심각도 중�
 **이유.** root 비밀번호는 가장 강한 권한의 계정을 하나의 공유 비밀로 지키는 것이라 누구나 추측하거나 유출할 수 있고, 누가 썼는지도 남지 않습니다.
 
 **조치 방법.** 관리자가 sudo 그룹의 자기 계정을 갖춘 뒤에 root 비밀번호를 잠그세요(`passwd -l root`). /etc/passwd의 필드가 비어 있거나 해시가 있으면 먼저 `pwconv`를 실행하세요.
+
+#### `accounts.session-timeout-file`
+
+점검 항목이 지정한 파일에서 유휴 시간 제한을 정함 — 심각도 중간, 식을 평가합니다.
+
+모든 사용자의 로그인 셸에 적용되는 TMOUT을 정하는 줄이 다른 시작 파일이 아니라, 경로 전체가 정규 표현식 `file`과 일치하는 파일(예: /etc/bash.bashrc나 /etc/profile.d의 파일)에 있는지 확인합니다. 어느 줄이 적용되는지 판단하는 방법은 accounts.session-timeout-set과 같고, 값이 충분히 짧은지는 따로 점검합니다(accounts.session-timeout-value). 어느 파일인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+
+**이유.** 파일을 지정한 기준은 감사할 때 찾아보는 자리에 제한 시간이 있기를 요구합니다.
+
+**조치 방법.** 기준이 지정한 파일에서 TMOUT을 정하세요. 예를 들면 모든 사용자가 읽을 수 있는(권한 0644) /etc/profile.d의 파일에 `TMOUT=900`, `readonly TMOUT`, `export TMOUT`을 넣고, 다른 시작 파일에서는 지우세요.
+
+**매개변수** (설명은 영어).
+
+- `file` (string, 기본값 ``): A regular expression the whole path of the file must match, for example /etc/profile[.]d/[^/]+
 
 #### `accounts.session-timeout-set`
 
@@ -2690,6 +2710,16 @@ root 계정에 로그인할 수 있는 비밀번호가 없음 — 심각도 중�
 - `path` (string, 기본값 ``): The path to audit, without a trailing slash
 - `perms` (string, 기본값 `x`): The permissions to audit: any of r, w, a, x, in that order
 
+#### `firewall.review-ufw-inactive`
+
+유닛의 상태만으로는 알 수 없는 ufw 규칙의 적용 여부 확인 — 심각도 중간, 사람이 검토합니다(`MANUAL`).
+
+실행 중인 호스트에서 ufw가 켜져 있는데(ENABLED=yes) 규칙이 적용되었다고 볼 근거가 없을 때 적용됩니다. 유닛(ufw.service)이 활성 상태가 아니거나, /etc/ufw/ufw.conf를 마지막으로 바꾸기 전에 시작한 경우입니다. `systemctl stop ufw`를 실행하면 다음 부팅까지 규칙이 사라지고, ufw가 꺼져 있을 때 시작한 유닛은 규칙을 불러오지 않고도 활성 상태로 남습니다. 반대로 `ufw enable`과 `ufw reload`는 유닛을 시작하지 않고 규칙을 불러오며 이 파일도 다시 씁니다. vmsctl은 커널에 적용된 규칙을 읽지 않으므로 사람이 확인해야 합니다. 파일을 바꾼 뒤에 유닛을 시작했거나, ufw가 꺼져 있거나 설치되어 있지 않을 때(firewall.ufw-active가 실패합니다), 마운트한 루트와 이미지에는 해당하지 않습니다.
+
+**이유.** 부팅할 때 시작하도록 설정되어 있어도 그 뒤에 중지되었거나 아직 시작하지 않은 방화벽은 누군가 알아차릴 때까지 모든 트래픽을 받아들입니다.
+
+**조치 방법.** 유닛을 다시 시작하세요(`systemctl restart ufw`). 규칙을 불러오며, 다음에 부팅한 뒤와 같은 상태가 됩니다. 지금 쓰고 있는 SSH 접속을 먼저 허용하세요(`ufw allow 22/tcp`).
+
 #### `firewall.ufw-active`
 
 ufw가 켜져 있음 — 심각도 중간, 식을 평가합니다.
@@ -2730,6 +2760,20 @@ ufw가 부팅할 때 필터링을 시작하는지 확인합니다. /etc/ufw/ufw.
 
 - `package` (string, 기본값 ``): The name of the package that must be installed
 
+#### `services.unit-active`
+
+점검 항목이 요구하는 systemd 유닛이 실행 중임 — 심각도 중간, 식을 평가합니다.
+
+매개변수 `unit`이 가리키는 systemd 유닛(예: firewalld.service)이 실행 중인 호스트에서 활성 상태인지, 그리고 활성화되어 있어 다음 부팅에도 시작하고 마스크되어 있지 않은지 확인합니다. 마운트한 루트에서는 실행되는 것이 없으므로 부팅할 때 시작하는지만 봅니다. 어느 유닛인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+
+**이유.** 시작하도록 설정되어 있어도 멈췄거나 실패한 서비스는 아무것도 지키지 못하고, 손으로 시작한 서비스는 다음에 부팅하면 사라집니다.
+
+**조치 방법.** 유닛을 활성화하고 시작하세요(`systemctl enable --now 유닛`). 마스크되어 있다면 먼저 풀어야 합니다(`systemctl unmask 유닛`). 유닛이 계속 실행되지 않으면 `systemctl status 유닛`에서 이유를 확인하세요.
+
+**매개변수** (설명은 영어).
+
+- `unit` (string, 기본값 ``): The systemd unit that must be running, for example firewalld.service
+
 #### `services.unit-enabled`
 
 점검 항목이 요구하는 systemd 유닛이 활성화되어 있음 — 심각도 중간, 식을 평가합니다.
@@ -2758,40 +2802,37 @@ ufw가 부팅할 때 필터링을 시작하는지 확인합니다. /etc/ufw/ufw.
 
 - `unit` (string, 기본값 ``): The systemd unit that must be masked, for example ctrl-alt-del.target
 
-#### `ssh.client-alive`
+#### `ssh.conflicting-setting`
 
-SSH가 사라진 클라이언트의 연결을 끊음 — 심각도 중간, 식을 평가합니다.
+점검 항목이 지정한 sshd 설정을 다른 값으로 정하는 줄이 더 없음 — 심각도 중간, 위반하는 것을 나열합니다.
 
-OpenSSH 서버의 두 설정을 함께 확인합니다. 클라이언트가 몇 초 동안 아무 응답이 없으면 서버가 연결이 살아 있는지 물어보는지(ClientAliveInterval)는 1부터 `max_seconds` 사이여야 하고, 그 물음에 몇 번까지 응답이 없어도 연결을 유지하는지(ClientAliveCountMax)는 1부터 `max_count` 사이여야 합니다. 둘이 함께 맞아야만 서버가 끊긴 연결을 정리합니다. OpenSSH 기본값(한 번도 묻지 않는 간격 0과 횟수 3)으로는 정리하지 않고, 횟수 0이면 연결을 끊지 않습니다(OpenSSH 8.2 이상. 그 이전 버전은 첫 번째 무응답에서 끊었지만 여기서는 0도 실패로 봅니다. 1은 모든 버전에서 같은 뜻입니다). 기본값은 모든 OpenSSH 버전에서 같으므로 파일이 정하지 않은 설정은 기본값으로 봅니다. 실행 중인 호스트에서는 `sshd -T`가 알려 주는 실제 적용값을 쓰고, 파일에 단위가 붙은 값(`5m`)은 읽을 수 없어 ERROR가 됩니다. 일부 사용자에게만 두 설정을 바꾸는 Match 블록은 보지 않습니다.
+OpenSSH 서버 설정에서 `Match` 블록 밖의 줄 중, 매개변수 `setting`이 가리키는 키워드를 처음 정한 줄과 다른 값으로 정하는 것을 나열합니다. sshd_config.d의 파일이 `no`로 정한 뒤 sshd_config에 `X11Forwarding yes`가 남아 있는 경우가 그렇습니다. 서버는 첫 번째 줄을 쓰므로 이런 줄은 효과가 없지만, 이 점검을 쓰는 기준은 그런 줄도 없어야 한다고 요구합니다. 키워드가 두 개인 점검 항목은 두 번째를 `setting_2`로 받습니다. 값이 맞는지는 따로 점검합니다(ssh.setting). 어느 설정인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
 
-**이유.** 그러지 않으면 클라이언트가 사라진 연결(끊긴 네트워크, 멈추거나 잠든 컴퓨터)이 세션과 자원, 잠금을 쥔 채 서버에 계속 남습니다. 켜진 채 방치된 터미널의 세션은 이것으로 끝나지 않습니다. 그 클라이언트는 계속 응답하기 때문입니다. 그것은 셸의 유휴 시간 제한(TMOUT, accounts.session-timeout-set)이 맡습니다.
+**이유.** 서로 다른 값을 정한 줄이 있으면 파일이 읽히는 순서를 따져 봐야 어느 쪽이 적용되는지 알 수 있고, 파일을 지우거나 이름을 바꾸면 다른 줄이 적용될 수 있습니다.
 
-**조치 방법.** /etc/ssh/sshd_config(또는 그 파일이 포함하는 파일)에 `ClientAliveInterval 300`과 `ClientAliveCountMax 3`(또는 한도 안의 다른 값. 두 값을 곱한 시간만큼 끊긴 연결이 남으며, 이 예에서는 15분입니다)을 설정하고 sshd를 다시 불러오세요.
+**조치 방법.** 키워드를 요구하는 값으로 정하는 줄 하나만 남기고, 다른 줄은 지우거나 앞에 #을 붙인 뒤 서비스를 다시 불러오세요(`systemctl reload ssh`, RHEL 계열에서는 `sshd`).
 
 **매개변수** (설명은 영어).
 
-- `max_count` (int, 기본값 `3`, 더 낮을수록 엄격): Unanswered checks before the server closes the connection
-- `max_seconds` (int, 기본값 `900`, 더 낮을수록 엄격): Longest silence in seconds before the server checks the client
+- `setting` (string, 기본값 ``): The sshd_config keyword in lower case, for example x11forwarding
+- `setting_2` (string, 기본값 ``): Another keyword of the same control, checked in the same way; empty for none
 
-#### `ssh.permit-empty-passwords`
+#### `ssh.match-setting`
 
-SSH가 빈 비밀번호를 받지 않음 — 심각도 높음, 설정 하나를 비교합니다.
+점검 항목이 정한 sshd 설정을 바꾸는 Match 블록이 없음 — 심각도 중간, 위반하는 것을 나열합니다.
 
-OpenSSH 서버의 전역 PermitEmptyPasswords 설정을 확인합니다. 실행 중인 호스트에서는 `sshd -T`가 알려 주는 실제 적용값을 쓰므로, 설치된 버전의 기본값도 함께 반영됩니다.
+OpenSSH 서버 설정의 `Match` 블록 중에서 매개변수 `setting`이 가리키는 키워드를 정규 표현식 `pattern`과 일치하지 않는 값으로 정하는 것을 나열합니다. 키워드가 두 개인 점검 항목이면 `setting_2`와 `pattern_2`도 똑같이 봅니다. 어느 설정을 어떤 값으로 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
 
-**이유.** 비밀번호가 없는 계정이 있으면 누구든 네트워크를 통해 그 계정으로 로그인할 수 있습니다.
+**이유.** Match 블록은 조건에 맞는 연결에 대해 전역 설정을 덮어쓰므로, 전역 값이 맞아도 특정 네트워크나 사용자 그룹에 대해서는 되돌려질 수 있습니다.
 
-**조치 방법.** /etc/ssh/sshd_config(또는 그 파일이 포함하는 파일)에 `PermitEmptyPasswords no`를 설정하고 sshd를 다시 불러오세요.
+**조치 방법.** Match 블록에서 그 키워드를 지우거나, 그 블록에서도 요구하는 값으로 정하세요.
 
-#### `ssh.permit-user-environment`
+**매개변수** (설명은 영어).
 
-SSH가 사용자의 환경 변수 설정을 허용하지 않음 — 심각도 중간, 설정 하나를 비교합니다.
-
-OpenSSH 서버의 전역 PermitUserEnvironment 설정을 확인합니다. 실행 중인 호스트에서는 `sshd -T`가 알려 주는 실제 적용값을 쓰므로, 설치된 버전의 기본값도 함께 반영됩니다.
-
-**이유.** 사용자가 자기 파일로 지정하는 환경 변수는 로그인 셸과 PAM 모듈의 동작을 바꿀 수 있어서, 그 계정에 걸어 둔 제한을 무력화합니다.
-
-**조치 방법.** /etc/ssh/sshd_config(또는 그 파일이 포함하는 파일)에 `PermitUserEnvironment no`를 설정하고 sshd를 다시 불러오세요.
+- `pattern` (string, 기본값 ``): A regular expression the whole value must match, for example no
+- `pattern_2` (string, 기본값 ``): A regular expression the whole value of setting_2 must match
+- `setting` (string, 기본값 ``): The sshd_config keyword in lower case, for example permitemptypasswords
+- `setting_2` (string, 기본값 ``): Another keyword of the same control, checked in the same way; empty for none
 
 #### `ssh.review-other-server`
 
@@ -2803,15 +2844,22 @@ OpenSSH가 아닌 SSH 서버(dropbear, tinysshd, lshd, wolfsshd, Tectia)를 syst
 
 **조치 방법.** 필요 없는 서버라면 끄고, 필요하다면 점검 항목이 요구하는 대로 설정하세요. dropbear는 설정을 옵션으로 받습니다(Debian과 Ubuntu에서는 /etc/default/dropbear). `-w`는 root 로그인을, `-s`는 비밀번호 로그인을 거부하고, `-T`는 인증 시도 횟수를 제한하고, `-I`는 유휴 연결을 끊습니다. tinysshd는 비밀번호 로그인이 없지만 root가 키로 로그인할 수 있습니다.
 
-#### `ssh.x11-forwarding`
+#### `ssh.setting`
 
-SSH가 X11을 전달하지 않음 — 심각도 낮음, 설정 하나를 비교합니다.
+점검 항목이 정한 sshd 설정이 요구하는 값으로 설정되어 있음 — 심각도 중간, 식을 평가합니다.
 
-OpenSSH 서버의 전역 X11Forwarding 설정을 확인합니다. 실행 중인 호스트에서는 `sshd -T`가 알려 주는 실제 적용값을 쓰므로, 설치된 버전의 기본값도 함께 반영됩니다.
+/etc/ssh 아래의 OpenSSH 서버 설정 파일이 매개변수 `setting`이 가리키는 키워드(소문자, 예: permitemptypasswords)를 직접 정하고, 서버가 실제로 쓰는 값이 정규 표현식 `pattern`과 전체가 일치하는지 확인합니다(대소문자는 가리지 않습니다). 기본값은 무엇이든 인정하지 않고, 파일의 줄을 대신하는 서버 명령줄의 옵션(`-o`, 예: /etc/sysconfig/sshd)도 인정하지 않습니다. 이 점검을 쓰는 기준이 파일에 그 줄이 있을 것을 요구하기 때문입니다. `Match` 블록은 따로 점검합니다(ssh.match-setting). 키워드가 두 개인 점검 항목은 두 번째를 `setting_2`와 `pattern_2`로 받습니다. 어느 설정을 어떤 값으로 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
 
-**이유.** X11 전달은 클라이언트의 화면을 서버에 노출합니다. 서버를 장악한 쪽은 그 화면을 몰래 보거나 조작할 수 있습니다.
+**이유.** 설정 파일에 줄이 있으면 업데이트나 다른 버전의 OpenSSH가 기본값을 바꿔도 설정이 유지되고, 누군가 정한 값이라는 것도 알 수 있습니다.
 
-**조치 방법.** /etc/ssh/sshd_config(또는 그 파일이 포함하는 파일)에 `X11Forwarding no`를 설정하고 sshd를 다시 불러오세요.
+**조치 방법.** /etc/ssh/sshd_config에서, 또는 /etc/ssh/sshd_config.d의 파일 중 같은 키워드를 정하는 다른 파일보다 먼저 읽히는 파일에서 그 키워드를 요구하는 값으로 정하고(처음 나온 값이 쓰입니다), 서버 명령줄에 그 키워드의 `-o` 옵션이 있으면 지운 뒤 서비스를 다시 불러오세요(`systemctl reload sshd`).
+
+**매개변수** (설명은 영어).
+
+- `pattern` (string, 기본값 ``): A regular expression the whole value must match, for example no
+- `pattern_2` (string, 기본값 ``): A regular expression the whole value of setting_2 must match
+- `setting` (string, 기본값 ``): The sshd_config keyword in lower case, for example permitemptypasswords
+- `setting_2` (string, 기본값 ``): Another keyword of the same control, checked in the same way; empty for none
 
 #### `sysctl.aslr`
 
@@ -2832,6 +2880,22 @@ OpenSSH 서버의 전역 X11Forwarding 설정을 확인합니다. 실행 중인 
 **이유.** 커널 로그에는 주소, 장치 정보, 실패한 공격의 흔적이 나타날 수 있습니다.
 
 **조치 방법.** /etc/sysctl.d의 파일에 `kernel.dmesg_restrict = 1`을 설정하고 `sysctl --system`으로 적용하세요.
+
+#### `sysctl.saved-parameter`
+
+점검 항목이 지정한 커널 매개변수가 설정 파일에 저장되어 있음 — 심각도 중간, 식을 평가합니다.
+
+sysctl.d(5)의 파일이나 /etc/sysctl.conf가 매개변수 `name`이 가리키는 커널 매개변수(예: net.ipv4.tcp_syncookies)를 매개변수 `value`의 값으로 정하고, 다른 값으로 정하는 줄이 없는지 확인합니다. 이름이 같은 다른 파일에 가려진 파일의 줄도 봅니다. 실행 중인 호스트에서도 파일을 읽으며, 커널의 현재 값은 따로 점검합니다(sysctl.parameter). 부팅할 때 실제로 적용되는 줄이 하나는 있어야 합니다. 가려진 파일이나 숨김 파일의 줄, systemd-sysctl이 읽지 않는 /etc/sysctl.conf의 줄, 와일드카드로 쓴 줄만으로는 부족합니다. `may_be_missing: "yes"`이면 어느 줄도 정하지 않은 매개변수는 통과합니다. 어느 매개변수를 어떤 값으로 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+
+**이유.** 실행 중인 커널에만 있는 값은 다음에 부팅하면 사라집니다. 서로 다른 값을 정한 줄이 있으면 파일이 읽히는 순서를 따져 봐야 어느 쪽이 적용되는지 알 수 있습니다.
+
+**조치 방법.** /etc/sysctl.d의 파일 하나에서 그 매개변수를 요구하는 값으로 정하고(예: `net.ipv4.tcp_syncookies = 1`), sysctl.d의 다른 파일과 /etc/sysctl.conf에서 다른 값으로 정하는 줄을 지운 뒤 `sysctl --system`으로 적용하세요.
+
+**매개변수** (설명은 영어).
+
+- `may_be_missing` (string, 기본값 ``): "yes" when no line has to set it; empty when one has to
+- `name` (string, 기본값 ``): The kernel parameter with dots, for example net.ipv4.tcp_syncookies
+- `value` (string, 기본값 ``): The value every line must set, for example 1
 
 #### `sysctl.syncookies`
 

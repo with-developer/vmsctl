@@ -50,6 +50,16 @@ type Sysctl struct {
 	// InterfacesAcceptingSourceRoutes are the same for accept_source_route: it is on for both "all" and the interface, as the
 	// kernel needs both.
 	InterfacesAcceptingSourceRoutes []string `json:"interfaces_accepting_source_routes"`
+	// Saved is what the configuration files say of each parameter, on a running host too, for the standards that ask for the
+	// line as well as for the value in the kernel: every line of a *.conf file of sysctl.d(5) or of /etc/sysctl.conf that sets it by its
+	// name, also in a file that another one of the same name hides. The value is the one of the line, or, when the lines do not agree, all of
+	// them ("0 and 1"); the source lists the lines. A parameter that no line names has what wildcard lines set it to, and is absent
+	// when none covers it. Partial when a file cannot be read.
+	Saved map[string]facts.Setting `json:"saved"`
+	// SavedNotApplied are the parameters of Saved that no line surely sets at boot: the only lines are in a file that another one hides, in one
+	// that not every tool reads (a hidden file, an /etc/sysctl.conf that no link in sysctl.d leads to), or are wildcards, or a line takes
+	// the value out again.
+	SavedNotApplied []string `json:"saved_not_applied"`
 }
 
 // sysctlKeys are the only parameters the collector reads, with those of the interfaces the kernel lists
@@ -125,15 +135,19 @@ func (sysctlCollector) Name() string { return "sysctl" }
 // Version 2 leaves unknown what hidden files change (#492), 3 what only a wildcard sets (#501), and 4 what /etc/sysctl.conf
 // changes where systemd-sysctl does not read it last (#511). Version 5 adds the interfaces that accept or send redirects,
 // 6 the ones that rp_filter, log_martians and accept_source_route leave open (#594), and 7 the parameters that the STIG for RHEL 9
-// asks for; one that cannot be read leaves the others known (#701).
-func (sysctlCollector) Version() int          { return 7 }
+// asks for; one that cannot be read leaves the others known (#701). Version 8 adds what the files say on a running host (#711).
+func (sysctlCollector) Version() int          { return 8 }
 func (sysctlCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (sysctlCollector) Type() reflect.Type    { return reflect.TypeFor[Sysctl]() }
 
 func (sysctlCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, error) {
-	s := &Sysctl{Live: h.Live, Params: map[string]facts.Setting{}}
+	s := &Sysctl{Live: h.Live, Params: map[string]facts.Setting{}, Saved: map[string]facts.Setting{}, SavedNotApplied: []string{}}
 	if h.Image {
 		return engine.Facts{Value: s, Complete: true}, nil
+	}
+	matches, problems, err := sysctlMatches(h.FS)
+	if err != nil {
+		return engine.Facts{}, err
 	}
 	if h.Live {
 		var skipped, unknown []string
@@ -153,7 +167,11 @@ func (sysctlCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fact
 			}
 		}
 		partial, why := s.liveInterfaces(ctx, h.FS)
-		return engine.Facts{Value: s, Complete: true, Unknown: unknown, Partial: partial, Skipped: append(skipped, why...)}, nil
+		skipped = append(skipped, why...)
+		if problems = append(problems, s.savedIn(h.FS, matches)...); len(problems) > 0 {
+			partial, skipped = append(partial, "saved", "saved_not_applied"), append(skipped, problems...)
+		}
+		return engine.Facts{Value: s, Complete: true, Unknown: unknown, Partial: partial, Skipped: skipped}, nil
 	}
 
 	// A mounted root: what the configuration files set at boot. The files of every directory, by name, a file
@@ -165,16 +183,8 @@ func (sysctlCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fact
 	// link's name. Every tested distribution runs systemd-sysctl at boot, but an administrator or another init may run
 	// procps's, and which one applied the files last is not known here. So the parameters are worked out both ways, and
 	// a parameter on which the two disagree is unknown: neither value can pass a check (#492, #511).
-	var skipped []string
-	var matches []string
-	for _, dir := range sysctlDirs {
-		m, problems, err := hostfs.GlobHidden(h.FS, dir+"/*.conf")
-		if err != nil {
-			return engine.Facts{}, err
-		}
-		skipped = append(skipped, problems...)
-		matches = append(matches, m...)
-	}
+	skipped := problems
+	s.savedIn(h.FS, matches) // a file that cannot be read makes all of the facts incomplete below
 	type content struct {
 		data []byte
 		ok   bool
@@ -305,6 +315,88 @@ func (sysctlCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fact
 			"sysctl --system applies them, and which one runs is not known", strings.Join(hidden, ", "), strings.Join(differ, ", ")))
 	}
 	return f, nil
+}
+
+// sysctlMatches lists the *.conf files of sysctlDirs, in the order of the directories, hidden names included. problems are the
+// directories that cannot be read.
+func sysctlMatches(fsys hostfs.FS) (matches, problems []string, err error) {
+	for _, dir := range sysctlDirs {
+		m, p, err := hostfs.GlobHidden(fsys, dir+"/*.conf")
+		if err != nil {
+			return nil, nil, err
+		}
+		matches, problems = append(matches, m...), append(problems, p...)
+	}
+	return matches, problems, nil
+}
+
+// savedIn fills Saved and SavedNotApplied from the files and /etc/sysctl.conf, and returns the ones that cannot be read. A file with the content of an earlier one (a
+// link, or /lib/sysctl.d where /lib is /usr/lib) says nothing new, and a link to /dev/null has no lines.
+func (s *Sysctl) savedIn(fsys hostfs.FS, files []string) (unread []string) {
+	type said struct{ values, sources []string }
+	named, covered := map[string]*said{}, map[string]*said{} // by a line with its name, and by a wildcard
+	contents, seen := map[string][]byte{}, map[string]bool{}
+	for _, file := range append([]string{sysctlConf}, files...) {
+		if target, err := fsys.ReadLink(file); err == nil && isDevNull(path.Dir(file), target) {
+			continue
+		}
+		data, err := fsys.ReadFile(file)
+		if err != nil {
+			if !hostfs.IsMissing(err) {
+				unread = append(unread, fmt.Sprintf("%s: %v", file, err))
+			}
+			continue
+		}
+		contents[file] = data
+		if seen[string(data)] {
+			continue
+		}
+		seen[string(data)] = true
+		for _, l := range parseSysctl(file, data) {
+			if !l.hasValue || !slices.Contains(sysctlKeys, l.key) {
+				continue
+			}
+			lines := named
+			if l.wildcard {
+				lines = covered
+			}
+			if lines[l.key] == nil {
+				lines[l.key] = &said{}
+			}
+			of := lines[l.key]
+			if v := sysctlValue(l.key, l.value); !slices.Contains(of.values, v) {
+				of.values = append(of.values, v)
+			}
+			of.sources = append(of.sources, l.at)
+		}
+	}
+	// What the tools make of the files, as for a mounted root (see Collect).
+	read := func(file string) ([]byte, bool) {
+		data, ok := contents[file]
+		return data, ok
+	}
+	tools := sysctlToolsOf(fsys)
+	procps := sysctlFromFiles(append(sysctlFiles(fsys, files, true, read), sysctlConf), read, tools.dash)
+	systemdFiles := sysctlFiles(fsys, files, false, read)
+	withConf := sysctlFromFiles(append(slices.Clone(systemdFiles), sysctlConf), read, tools.dash)
+	systemd := withConf
+	if !tools.confLast {
+		systemd = sysctlFromFiles(systemdFiles, read, tools.dash)
+	}
+	for _, key := range sysctlKeys {
+		of := named[key]
+		if of == nil && !systemd[key].excluded {
+			of = covered[key]
+		}
+		if of == nil {
+			continue
+		}
+		s.Saved[key] = facts.Setting{Value: strings.Join(of.values, " and "), Explicit: true, Source: strings.Join(of.sources, ", ")}
+		if b := systemd[key]; !b.set || !b.same(procps[key]) || !b.same(withConf[key]) {
+			s.SavedNotApplied = append(s.SavedNotApplied, key)
+		}
+	}
+	return unread
 }
 
 // oneForwarding makes the two names of the forwarding of all interfaces say the same. One that the files do not set is what the

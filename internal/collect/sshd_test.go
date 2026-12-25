@@ -3,6 +3,7 @@ package collect
 import (
 	"context"
 	"io/fs"
+	"slices"
 	"strings"
 	"testing"
 
@@ -73,6 +74,38 @@ func TestSSHDLive(t *testing.T) {
 	if m.Criteria != "Address 10.0.0.0/8" || m.Source != "/etc/ssh/sshd_config:9" ||
 		m.Settings["permitrootlogin"].Value != "yes" || m.Settings["x11forwarding"].Value != "no" {
 		t.Errorf("match = %+v", m)
+	}
+}
+
+// The global lines that the server does not use because an earlier one has another value.
+func TestSSHDOverridden(t *testing.T) {
+	m := hostfs.NewMemFS().
+		AddFile("/etc/ssh/sshd_config", `Include /etc/ssh/sshd_config.d/*.conf
+X11Forwarding yes
+PermitRootLogin NO
+ClientAliveInterval 10m
+LoginGraceTime 2m
+Port 22
+Port 2222
+#MaxAuthTries 9
+Match User bob
+  X11Forwarding yes
+  X11Forwarding no
+  MaxAuthTries 5
+`, 0o644, 0, 0).
+		AddFile("/etc/ssh/sshd_config.d/10-a.conf", "X11Forwarding no\nPermitRootLogin no\nMaxAuthTries 3\nClientAliveInterval 600\nLoginGraceTime 1m\n", 0o644, 0, 0).
+		AddFile("/etc/ssh/sshd_config.d/20-b.conf", "MaxAuthTries 4\nX11Forwarding no\n", 0o644, 0, 0)
+	f, err := sshdCollector{}.Collect(context.Background(), hostfs.NewTestHost(m, nil, false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []SSHDOverridden{
+		{Keyword: "maxauthtries", Value: "4", Source: "/etc/ssh/sshd_config.d/20-b.conf:1"},
+		{Keyword: "x11forwarding", Value: "yes", Source: "/etc/ssh/sshd_config:2"},
+		{Keyword: "logingracetime", Value: "2m", Source: "/etc/ssh/sshd_config:5"},
+	}
+	if got := f.Value.(*SSHD).Overridden; !slices.Equal(got, want) {
+		t.Errorf("overridden = %+v, want %+v", got, want)
 	}
 }
 

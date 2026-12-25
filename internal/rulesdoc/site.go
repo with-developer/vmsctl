@@ -62,9 +62,9 @@ type stigSite struct {
 
 var stigSites = []stigSite{
 	{
-		profile: "stig-ubuntu2204", dir: "ubuntu2204", name: "Ubuntu 22.04", guide: "Canonical Ubuntu 22.04 LTS", version: "V2R8", controls: 188,
+		profile: "stig-ubuntu2204", dir: "ubuntu2204", name: "Ubuntu 22.04", guide: "Canonical Ubuntu 22.04 LTS", version: "V2R10", controls: 191,
 		missing:   "the audit rules for system calls, file ownership of system commands, smart cards, FIPS, the boot loader password, ...",
-		mapped:    "A check is mapped only when it decides exactly what the STIG requires.",
+		mapped:    "A check is mapped only when it decides what the STIG requires, or more, never less.",
 		elsewhere: "On a host that is not Ubuntu 22.04 every control is not applicable.",
 		example:   "UBTU-22-255040",
 	},
