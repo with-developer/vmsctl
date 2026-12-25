@@ -406,20 +406,20 @@ U-63 NOT_APPLICABLE
     - /etc/sudoers.d/*: no matching files  [/etc/sudoers.d/*]
 
 U-64 MANUAL
-  services.review-security-updates MANUAL: Check that security updates are applied regularly (for example `apt list --upgradable` or `dnf updateinfo list --security`) and that the release is still supported. The list shows the release and the automatic update services that are enabled.
+  services.review-security-updates MANUAL: Check that security updates are applied regularly (for example `apt list --upgradable` or `dnf updateinfo list --security`) and that the release is still supported. The list shows the release and the automatic update services that are enabled, and says which of them do not run now.
     - release Debian GNU/Linux 12 (bookworm) (debian 12)
     - automatic updates: apt-daily-upgrade.timer is enabled
 
 U-65 MANUAL
   services.time-sync PASS
-    - services.active is empty
+    - services.in_container = false
     - services.sysv["chrony"].enabled = true
     - services.sysv["chronyd"].enabled: not set
     - services.sysv["ntp"].enabled: not set
     - services.sysv["ntpd"].enabled: not set
+    - services.sysv["ntpsec"].enabled: not set
     - services.sysv["openntpd"].enabled: not set
     - services.units["chrony.service"].enabled = true
-    - services.units["chrony.service"].masked = false
     - …
   services.review-time-sync MANUAL: Check that the time service uses your approved servers (chrony.conf, ntp.conf, timesyncd.conf, ntpd-rs/ntp.toml for ntpd-rs, or openntpd/ntpd.conf for OpenNTPD).
     - chrony.service (unit)

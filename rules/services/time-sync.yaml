@@ -1,38 +1,43 @@
 id: services.time-sync
-version: 2
+version: 3
 title: A time synchronization service is started
 title_ko: 시각 동기화 서비스 사용
 severity: medium
 description: >-
-  Checks that chrony (chronyd or chronyd-restricted), ntpd, ntpsec, ntpd-rs, OpenNTPD or systemd-timesyncd is enabled (as a unit or an init script),
-  or running on a live host.
+  Checks that chrony (chronyd or chronyd-restricted), ntpd, ntpsec, ntpd-rs, OpenNTPD or systemd-timesyncd is enabled (as a unit or an init script).
+  Where systemd runs, one has to be running too, or about to start: one that was stopped or has failed does not count, and one that runs without being enabled does.
+  In a container (LXC, for example) the clock is that of the host and these services do not start or fail, so there an enabled one counts unless it was stopped.
   Which servers it uses is for services.review-time-sync.
 description_ko: >-
-  chrony(chronyd나 chronyd-restricted), ntpd, ntpsec, ntpd-rs, OpenNTPD, systemd-timesyncd 중 하나가 (유닛이나 init 스크립트로) 활성화되어 있거나, 실행 중인 호스트에서는 실행되고 있는지
-  확인합니다. 어떤 서버를 쓰는지는 services.review-time-sync가 봅니다.
+  chrony(chronyd나 chronyd-restricted), ntpd, ntpsec, ntpd-rs, OpenNTPD, systemd-timesyncd 중 하나가 (유닛이나 init 스크립트로) 활성화되어
+  있는지 확인합니다. systemd가 실행 중인 호스트에서는 서비스가 실제로 실행 중이거나 곧 시작할 상태여야 합니다. 중지했거나 시작에 실패한 서비스는 인정하지 않고, 활성화하지 않았어도 실행 중이면
+  인정합니다. LXC 같은 컨테이너에서는 시계가 호스트의 것이라
+  이런 서비스가 시작하지 않거나 실패하므로, 활성화되어 있으면 중지한 경우만 빼고 인정합니다. 어떤 서버를 쓰는지는 services.review-time-sync가 봅니다.
 rationale: Logs from hosts with drifting clocks cannot be correlated, and time-based protocols fail.
 rationale_ko: >-
   시계가 어긋난 호스트들의 로그는 서로 맞춰 볼 수 없고, 시간에 의존하는 프로토콜이 실패합니다.
 remediation: Enable a time synchronization service (`systemctl enable --now chronyd`).
 remediation_ko: >-
   시각 동기화 서비스를 켜세요(`systemctl enable --now chronyd`).
-failure: No time synchronization service (chrony, ntpd, ntpsec, ntpd-rs, OpenNTPD or systemd-timesyncd) is enabled or running.
+failure: No time synchronization service (chrony, ntpd, ntpsec, ntpd-rs, OpenNTPD or systemd-timesyncd) is running (or enabled, where only what starts at boot can be seen).
 expect: >-
-  ("chronyd.service" in services.units && services.units["chronyd.service"].enabled && !services.units["chronyd.service"].masked) ||
-  ("chronyd-restricted.service" in services.units && services.units["chronyd-restricted.service"].enabled && !services.units["chronyd-restricted.service"].masked) ||
-  ("chrony.service" in services.units && services.units["chrony.service"].enabled && !services.units["chrony.service"].masked) ||
-  ("ntpd.service" in services.units && services.units["ntpd.service"].enabled && !services.units["ntpd.service"].masked) ||
-  ("ntp.service" in services.units && services.units["ntp.service"].enabled && !services.units["ntp.service"].masked) ||
-  ("ntpsec.service" in services.units && services.units["ntpsec.service"].enabled && !services.units["ntpsec.service"].masked) ||
-  ("ntpd-rs.service" in services.units && services.units["ntpd-rs.service"].enabled && !services.units["ntpd-rs.service"].masked) ||
-  ("openntpd.service" in services.units && services.units["openntpd.service"].enabled && !services.units["openntpd.service"].masked) ||
-  ("systemd-timesyncd.service" in services.units && services.units["systemd-timesyncd.service"].enabled && !services.units["systemd-timesyncd.service"].masked) ||
-  "chronyd.service" in services.active || "chronyd-restricted.service" in services.active || "chrony.service" in services.active || "ntpd.service" in services.active ||
-  "ntp.service" in services.active || "ntpsec.service" in services.active || "ntpd-rs.service" in services.active || "openntpd.service" in services.active || "systemd-timesyncd.service" in services.active ||
+  ("chronyd.service" in services.units && services.units["chronyd.service"].enabled && !services.units["chronyd.service"].masked && (services.inactive[?"chronyd.service"].orValue("") == "" || (services.in_container && services.inactive[?"chronyd.service"].orValue("") != "dead"))) ||
+  ("chronyd-restricted.service" in services.units && services.units["chronyd-restricted.service"].enabled && !services.units["chronyd-restricted.service"].masked && (services.inactive[?"chronyd-restricted.service"].orValue("") == "" || (services.in_container && services.inactive[?"chronyd-restricted.service"].orValue("") != "dead"))) ||
+  ("chrony.service" in services.units && services.units["chrony.service"].enabled && !services.units["chrony.service"].masked && (services.inactive[?"chrony.service"].orValue("") == "" || (services.in_container && services.inactive[?"chrony.service"].orValue("") != "dead"))) ||
+  ("ntpd.service" in services.units && services.units["ntpd.service"].enabled && !services.units["ntpd.service"].masked && (services.inactive[?"ntpd.service"].orValue("") == "" || (services.in_container && services.inactive[?"ntpd.service"].orValue("") != "dead"))) ||
+  ("ntp.service" in services.units && services.units["ntp.service"].enabled && !services.units["ntp.service"].masked && (services.inactive[?"ntp.service"].orValue("") == "" || (services.in_container && services.inactive[?"ntp.service"].orValue("") != "dead"))) ||
+  ("ntpsec.service" in services.units && services.units["ntpsec.service"].enabled && !services.units["ntpsec.service"].masked && (services.inactive[?"ntpsec.service"].orValue("") == "" || (services.in_container && services.inactive[?"ntpsec.service"].orValue("") != "dead"))) ||
+  ("ntpd-rs.service" in services.units && services.units["ntpd-rs.service"].enabled && !services.units["ntpd-rs.service"].masked && (services.inactive[?"ntpd-rs.service"].orValue("") == "" || (services.in_container && services.inactive[?"ntpd-rs.service"].orValue("") != "dead"))) ||
+  ("openntpd.service" in services.units && services.units["openntpd.service"].enabled && !services.units["openntpd.service"].masked && (services.inactive[?"openntpd.service"].orValue("") == "" || (services.in_container && services.inactive[?"openntpd.service"].orValue("") != "dead"))) ||
+  ("systemd-timesyncd.service" in services.units && services.units["systemd-timesyncd.service"].enabled && !services.units["systemd-timesyncd.service"].masked && (services.inactive[?"systemd-timesyncd.service"].orValue("") == "" || (services.in_container && services.inactive[?"systemd-timesyncd.service"].orValue("") != "dead"))) ||
+  services.active[?"chronyd.service"].orValue("").matches("^(running|start|reload)") || services.active[?"chronyd-restricted.service"].orValue("").matches("^(running|start|reload)") || services.active[?"chrony.service"].orValue("").matches("^(running|start|reload)") ||
+  services.active[?"ntpd.service"].orValue("").matches("^(running|start|reload)") || services.active[?"ntp.service"].orValue("").matches("^(running|start|reload)") || services.active[?"ntpsec.service"].orValue("").matches("^(running|start|reload)") ||
+  services.active[?"ntpd-rs.service"].orValue("").matches("^(running|start|reload)") || services.active[?"openntpd.service"].orValue("").matches("^(running|start|reload)") || services.active[?"systemd-timesyncd.service"].orValue("").matches("^(running|start|reload)") ||
   ("chronyd" in services.sysv && services.sysv["chronyd"].enabled && !("chronyd.service" in services.units)) ||
   ("chrony" in services.sysv && services.sysv["chrony"].enabled && !("chrony.service" in services.units)) ||
   ("ntpd" in services.sysv && services.sysv["ntpd"].enabled && !("ntpd.service" in services.units)) ||
   ("ntp" in services.sysv && services.sysv["ntp"].enabled && !("ntp.service" in services.units)) ||
+  ("ntpsec" in services.sysv && services.sysv["ntpsec"].enabled && !("ntpsec.service" in services.units)) ||
   ("openntpd" in services.sysv && services.sysv["openntpd"].enabled && !("openntpd.service" in services.units))
 tests:
   - name: chronyd enabled
@@ -83,6 +88,38 @@ tests:
     facts:
       services: {units: {openntpd.service: {enabled: true, masked: true}}, active: {}, sysv: {openntpd: {enabled: true, source: "/etc/rc2.d/S01openntpd"}}}
     want: FAIL
+  - name: enabled and stopped
+    facts:
+      services: {units: {openntpd.service: {enabled: true, file: /usr/lib/systemd/system/openntpd.service}}, active: {init.scope: running}, inactive: {openntpd.service: dead}}
+    want: FAIL
+  - name: enabled, and it ends again and again
+    facts:
+      services: {units: {chronyd.service: {enabled: true, file: /usr/lib/systemd/system/chronyd.service}}, active: {chronyd.service: auto-restart}, inactive: {chronyd.service: auto-restart}}
+    want: FAIL
+  - name: one is stopped and another one runs
+    facts:
+      services: {units: {ntpsec.service: {enabled: true}, chrony.service: {enabled: true}}, active: {chrony.service: running}, inactive: {ntpsec.service: dead}}
+    want: PASS
+  - name: enabled, and it waits for its turn while the system boots
+    facts:
+      services: {units: {ntpd-rs.service: {enabled: true}}, active: {init.scope: running}, inactive: {}}
+    want: PASS
+  - name: enabled in a container, where its condition is not met
+    facts:
+      services: {in_container: true, units: {systemd-timesyncd.service: {enabled: true}}, active: {init.scope: running}, inactive: {systemd-timesyncd.service: condition}}
+    want: PASS
+  - name: enabled in a container, where it may not set the clock and fails
+    facts:
+      services: {in_container: true, units: {chronyd.service: {enabled: true}}, active: {init.scope: running}, inactive: {chronyd.service: failed}}
+    want: PASS
+  - name: stopped in a container
+    facts:
+      services: {in_container: true, units: {chronyd.service: {enabled: true}}, active: {init.scope: running}, inactive: {chronyd.service: dead}}
+    want: FAIL
+  - name: ntpsec as a service of OpenRC (Alpine) or an init script
+    facts:
+      services: {units: {}, active: {}, sysv: {ntpsec: {enabled: true, source: "/etc/runlevels/default/ntpsec"}}}
+    want: PASS
   - name: none
     facts:
       services: {units: {chronyd.service: {enabled: false, file: /usr/lib/systemd/system/chronyd.service}}, active: {}}

@@ -36,8 +36,8 @@ import (
 type Audit struct {
 	// Present is true when a rules file exists that the host loads.
 	Present bool `json:"present"`
-	// Problem says why nothing is recorded, whatever the rules are: auditd.service is not enabled, masked or missing, no init script
-	// starts auditd, the kernel runs with audit=0, auditctl refuses audit.rules (it is not owned by root, or everyone can write to it, with
+	// Problem says why nothing is recorded, whatever the rules are: auditd.service is not enabled, masked or missing, it does not run now
+	// on a live target with systemd, no init script starts auditd, the kernel runs with audit=0, auditctl refuses audit.rules (it is not owned by root, or everyone can write to it, with
 	// audit 3.0 and older), loading the rules fails where auditd does not start then (audit 4), or a rules file has "-e 0" or
 	// "-a task,never". It is "" when nothing prevents it. When it is about the units or the kernel, the rules are not read.
 	Problem string `json:"problem"`
@@ -77,7 +77,7 @@ const (
 type auditCollector struct{}
 
 func (auditCollector) Name() string          { return "audit" }
-func (auditCollector) Version() int          { return 4 }
+func (auditCollector) Version() int          { return 5 }
 func (auditCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (auditCollector) Type() reflect.Type    { return reflect.TypeFor[Audit]() }
 

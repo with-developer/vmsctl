@@ -144,14 +144,14 @@ ES-17 PASS
 
 ES-18 FAIL
   services.time-sync FAIL
-    - No time synchronization service (chrony, ntpd, ntpsec, ntpd-rs, OpenNTPD or systemd-timesyncd) is enabled or running.
-    - services.active is empty
+    - No time synchronization service (chrony, ntpd, ntpsec, ntpd-rs, OpenNTPD or systemd-timesyncd) is running (or enabled, where only what starts at boot can be seen).
+    - services.in_container = false
     - services.sysv["chrony"].enabled: not set
     - services.sysv["chronyd"].enabled: not set
     - services.sysv["ntp"].enabled: not set
     - services.sysv["ntpd"].enabled: not set
+    - services.sysv["ntpsec"].enabled: not set
     - services.sysv["openntpd"].enabled: not set
-    - services.units["chrony.service"].enabled: not set
     - …
 
 ES-19 MANUAL
