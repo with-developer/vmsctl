@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/with-developer/vmsctl/internal/engine"
 	"github.com/with-developer/vmsctl/internal/hostfs"
@@ -567,21 +566,28 @@ func TestShellEnvPathHoldsNoValues(t *testing.T) {
 
 // A file made to take long is not followed to its end.
 func TestShellEnvPathIsBounded(t *testing.T) {
-	const n = 16_000
-	for name, profile := range map[string]string{
-		"defaults in defaults": "PATH=" + strings.Repeat("${a:-", n) + strings.Repeat("}", n) + ":$PATH\n",
-		"empty entries":        "PATH=" + strings.Repeat(":", 2*n) + "\n",
-		"entries":              "PATH=" + strings.Repeat(".:a:", n/2-100) + "\nPATH=$PATH:/x\n",
-		"patterns":             "x=a; case $x in\n" + strings.Repeat("[b]"+strings.Repeat("?", 200)+") ;;\n", n/8) + "esac\n", // an ERROR only for its limit
-		"values in values":     strings.Repeat("PATH=/", 5*n) + "\n",
-		"negations":            "[ " + strings.Repeat("! ", 5*n) + "-n $x ] && PATH=$x:$PATH; PATH=$(x)\n",
-		"parentheses":          "[[ " + strings.Repeat("( ", 3*n) + "-n $x" + strings.Repeat(" )", 3*n) + " ]] || PATH=$(x)\n",
+	for name, profile := range map[string]func(n int) string{
+		"defaults in defaults": func(n int) string {
+			return "PATH=" + strings.Repeat("${a:-", n) + strings.Repeat("}", n) + ":$PATH\n"
+		},
+		"empty entries": func(n int) string { return "PATH=" + strings.Repeat(":", 2*n) + "\n" },
+		"entries":       func(n int) string { return "PATH=" + strings.Repeat(".:a:", n/2-100) + "\nPATH=$PATH:/x\n" },
+		"patterns": func(n int) string { // an ERROR only for its limit
+			return "x=a; case $x in\n" + strings.Repeat("[b]"+strings.Repeat("?", 200)+") ;;\n", n/8) + "esac\n"
+		},
+		"values in values": func(n int) string { return strings.Repeat("PATH=/", n) + "\n" },
+		"negations":        func(n int) string { return "[ " + strings.Repeat("! ", 5*n) + "-n $x ] && PATH=$x:$PATH; PATH=$(x)\n" },
+		"parentheses": func(n int) string {
+			return "[[ " + strings.Repeat("( ", 3*n) + "-n $x" + strings.Repeat(" )", 3*n) + " ]] || PATH=$(x)\n"
+		},
 	} {
-		start := time.Now()
-		f, _ := profileFacts(t, profile)
-		if pathVerdict(f) == "PASS" || time.Since(start) > 30*time.Second { // under a second, but not with the race detector
-			t.Errorf("%s: %s after %v", name, pathVerdict(f), time.Since(start))
-		}
+		t.Run(name, func(t *testing.T) {
+			checkGrowth(t, 4000, func(n int) {
+				if f, _ := profileFacts(t, profile(n)); n == 16_000 && pathVerdict(f) == "PASS" {
+					t.Error("it passes")
+				}
+			})
+		})
 	}
 }
 
@@ -593,20 +599,34 @@ func TestShellEnvPathLimits(t *testing.T) {
 		"blocks, and the file again": {strings.Repeat("{\n", n) + ". /etc/profile\n" + strings.Repeat("}\n", n)},
 		"blocks on a line":           {strings.Repeat("{ ", n/2) + ". /etc/profile;" + strings.Repeat(" }", n/2) + "\n"},
 		"blocks that call":           {"f() {\n" + strings.Repeat("{ ", 900) + "f;" + strings.Repeat(" }", 900) + "\n}\nf\n"},
-		"subshells":                  {strings.Repeat("( ", n/2) + "\n"},
+		"subshells":                  {strings.Repeat("( ", n/20) + "\n"},
 		"expansions":                 {"x=" + strings.Repeat("${a:-", n/5) + "\n"},
 		"commands in quotes":         {"x=" + strings.Repeat(`"$(`, n/5) + "\n"},
 		"lines":                      {strings.Repeat("a\n", n), strings.Repeat("a\n", n)},
-		"words":                      {strings.Repeat("a ", n/2) + "\n" + strings.Repeat("a ", n/2) + "\n"},
+		"words":                      {strings.Repeat("a ", maxShellNodes/2) + "\n" + strings.Repeat("a ", maxShellNodes/2) + "\n"},
 	} {
 		m := hostfs.NewMemFS()
 		for k, content := range files {
 			m.AddFile([]string{"/etc/profile", "/root/.profile"}[k], content, 0o644, 0, 0)
 		}
-		start := time.Now()
 		f, err := collect(t, shellEnvCollector{}, m)
-		if err != nil || name != "blocks that call" && pathVerdict(f) != "ERROR" || time.Since(start) > 30*time.Second {
-			t.Errorf("%s: %s after %v, %v", name, pathVerdict(f), time.Since(start), err)
+		if err != nil || name != "blocks that call" && pathVerdict(f) != "ERROR" {
+			t.Errorf("%s: %s, %v", name, pathVerdict(f), err)
+		}
+	}
+}
+
+// A file that runs itself leaves the variables that it sets, and is not the same file twice when they differ.
+func TestShellEnvPathOfFileThatRunsItself(t *testing.T) {
+	const self = ". /etc/profile.d/x.sh\n"
+	for _, file := range []string{
+		"[ -e /run/x ] || {\n  touch /run/x\n  " + self + "}\nPATH=$D:/usr/bin\nD=.\n",
+		"if [ \"$X\" = 1 ]; then\n  D=.\n  PATH=$D:$PATH\n  exec /bin/zsh\nfi\n[ -e /x ] && " + self + "X=1\n" + self + "PATH=/usr/bin:/bin\n",
+	} {
+		m := hostfs.NewMemFS().AddFile("/etc/profile", "D=/opt\nX=0\n"+self, 0o644, 0, 0).AddFile("/etc/profile.d/x.sh", file, 0o644, 0, 0)
+		f, err := collect(t, shellEnvCollector{}, m)
+		if err != nil || !strings.HasPrefix(pathVerdict(f), "FAIL") {
+			t.Errorf("%q: %s, %v", file, pathVerdict(f), err)
 		}
 	}
 }

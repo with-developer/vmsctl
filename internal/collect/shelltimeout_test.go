@@ -399,21 +399,46 @@ func TestShellEnvManyNotes(t *testing.T) {
 	}
 }
 
+// The body of each of these loops is all that follows it, up to 2000 lines.
+func TestShellEnvManyLoops(t *testing.T) {
+	m := hostfs.NewMemFS().AddFile("/etc/profile", strings.Repeat("for i in /etc/profile.d/*; do\n", 3000), 0o644, 0, 0)
+	s := newShellScanner(t.Context(), hostfs.NewTestHost(m, nil, false).FS)
+	f, err := s.collect()
+	if err != nil || f.Complete || len(f.Skipped) == 0 || s.loopLines > maxLoopLines+3000 {
+		t.Errorf("complete %v, skipped %v, %d lines read, %v", f.Complete, f.Skipped, s.loopLines, err)
+	}
+}
+
+// checkGrowth fails when run takes more than ten times as long for four times as much: 4 is in proportion,
+// 16 is with the square. Unlike a number of seconds, that is the same on a slow machine and with the race detector.
+func checkGrowth(t *testing.T, size int, run func(size int)) {
+	t.Helper()
+	var small, large time.Duration
+	for range 5 { // something else may run at the same time
+		start := time.Now()
+		run(size)
+		small = time.Since(start)
+		start = time.Now()
+		run(4 * size)
+		if large = time.Since(start); large < 10*small {
+			return
+		}
+	}
+	t.Errorf("%v for %d, and %v for four times as much", small, size, large)
+}
+
 // The time to read a file does not grow with the square of its length.
 func TestShellEnvManySubshells(t *testing.T) {
-	const size = 256 << 10
-	for name, content := range map[string]string{
-		"in the background": strings.Repeat("TMOUT=1&", size/8),
-		"umasks":            strings.Repeat("umask 0|cat\n", size/12),
-		"deep":              strings.Repeat("{\n", 900) + strings.Repeat("TMOUT=1\n", size/32) + strings.Repeat("}\n", 900) + "&",
-		"no commands":       strings.Repeat(";&", size/2) + "TMOUT=1",
+	for name, content := range map[string]func(n int) string{
+		"in the background": func(n int) string { return strings.Repeat("TMOUT=1&", n) },
+		"umasks":            func(n int) string { return strings.Repeat("umask 0|cat\n", n) },
+		"deep": func(n int) string {
+			return strings.Repeat("{\n", 900) + strings.Repeat("TMOUT=1\n", n) + strings.Repeat("}\n", 900) + "&"
+		},
+		"no commands": func(n int) string { return strings.Repeat(";&", n) + "TMOUT=1" },
 	} {
 		t.Run(name, func(t *testing.T) {
-			start := time.Now()
-			startupFacts(t, map[string]string{"/etc/profile.d/a.sh": content})
-			if d := time.Since(start); d > 5*time.Second {
-				t.Errorf("took %v", d)
-			}
+			checkGrowth(t, 6000, func(n int) { startupFacts(t, map[string]string{"/etc/profile.d/a.sh": content(n)}) })
 		})
 	}
 }

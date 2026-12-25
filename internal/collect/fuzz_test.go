@@ -44,6 +44,27 @@ func loadTree(tb testing.TB, name string) map[string]string {
 // seeds are the real files of the trees that have one.
 func fuzzCollector(f *testing.F, c engine.Collector, hostPath string, trees ...string) {
 	f.Helper()
+	fuzzHost(f, c.Name(), func(ctx context.Context, h *hostfs.Host) time.Duration {
+		_, _ = c.Collect(ctx, h) // facts or an error, never a panic
+		return 0
+	}, hostPath, trees...)
+}
+
+// fuzzShellEnv is the same for the startup files. Following those that run each other takes time, up to
+// maxShellWork: with the race detector on a slow machine, about a second for a million units. What is not counted has
+// no such allowance.
+func fuzzShellEnv(f *testing.F, hostPath string, trees ...string) {
+	f.Helper()
+	fuzzHost(f, "shell_env", func(ctx context.Context, h *hostfs.Host) time.Duration {
+		s := newShellScanner(ctx, h.FS)
+		_, _ = s.collect()
+		return time.Duration(s.work) * 2 * time.Microsecond
+	}, hostPath, trees...)
+}
+
+// fuzzHost calls run, which returns how much longer than two seconds it may take.
+func fuzzHost(f *testing.F, collector string, run func(context.Context, *hostfs.Host) time.Duration, hostPath string, trees ...string) {
+	f.Helper()
 	var base map[string]string
 	for _, name := range trees {
 		tree := loadTree(f, name)
@@ -64,9 +85,9 @@ func fuzzCollector(f *testing.F, c engine.Collector, hostPath string, trees ...s
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		start := time.Now()
-		_, _ = c.Collect(ctx, hostfs.NewTestHost(m, nil, false)) // facts or an error, never a panic
-		if d := time.Since(start); d > 2*time.Second {
-			t.Errorf("%s took %v on %d bytes", c.Name(), d, len(data))
+		more := run(ctx, hostfs.NewTestHost(m, nil, false))
+		if d := time.Since(start); d > 2*time.Second+more {
+			t.Errorf("%s took %v on %d bytes, not %v", collector, d, len(data), 2*time.Second+more)
 		}
 	})
 }
@@ -110,12 +131,12 @@ func FuzzShellEnvAsWritten(f *testing.F) {
 
 func FuzzShellEnvProfile(f *testing.F) {
 	addShellSeeds(f)
-	fuzzCollector(f, shellEnvCollector{}, "/etc/profile", "debian-12", "rocky-9")
+	fuzzShellEnv(f, "/etc/profile", "debian-12", "rocky-9")
 }
 
 func FuzzShellEnvProfileD(f *testing.F) {
 	addShellSeeds(f)
-	fuzzCollector(f, shellEnvCollector{}, "/etc/profile.d/vmsctl-fuzz.sh", "rocky-9")
+	fuzzShellEnv(f, "/etc/profile.d/vmsctl-fuzz.sh", "rocky-9")
 }
 
 func FuzzPAMCommonAuth(f *testing.F) {

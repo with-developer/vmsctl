@@ -146,18 +146,39 @@ func (d *daemon[O]) starts(ctx context.Context, h *hostfs.Host) *daemonStarts[O]
 				out.problems = append(out.problems, problem)
 			}
 		case "inetd", "xinetd":
-			program := d.program(h.FS, st.Program)
-			if program == "" {
-				continue
+			place := st.place()
+			if seen[place] {
+				continue // it starts several servers
 			}
-			out.found = true
-			argv0, args := inetdArgs(services, st)
-			o, server, problem := d.parse(args)
-			switch {
-			case problem != "":
-				out.problems = append(out.problems, fmt.Sprintf("%s starts %s with %s", st.Name, d.name, problem))
-			case server:
-				out.servers = append(out.servers, daemonStart[O]{name: st.Name + " (" + st.Kind + ")", program: program, argv0: cmp.Or(argv0, st.Program), options: o})
+			seen[place] = true
+			of := r.daemonRuns[place]
+			for _, c := range r.inetdCommands[place] {
+				program := d.program(h.FS, c.program)
+				if program == "" {
+					switch {
+					case of.runs(d.name):
+						out.found = true
+						out.problems = append(out.problems, place+" starts "+d.name+" through another program, so its options are not known")
+					case of.mayRun(d.name):
+						out.found = true
+						out.problems = append(out.problems, place+" runs a program that is not known and may be "+d.name)
+					case of.unknown():
+						out.problems = append(out.problems, "whether "+place+" starts "+d.name+" is not known")
+					}
+					continue
+				}
+				out.found = true
+				var args []commandArg
+				for _, w := range c.args {
+					args = append(args, commandArg{text: w, open: -1, source: st.Source})
+				}
+				o, server, problem := d.parse(args)
+				switch {
+				case problem != "":
+					out.problems = append(out.problems, fmt.Sprintf("%s starts %s with %s", st.Name, d.name, problem))
+				case server:
+					out.servers = append(out.servers, daemonStart[O]{name: st.Name + " (" + st.Kind + ")", program: program, argv0: cmp.Or(c.argv0, c.program), options: o})
+				}
 			}
 		}
 	}
@@ -458,28 +479,4 @@ func splitArgs(value, source string) []commandArg {
 		args = append(args, commandArg{text: w, open: -1, source: source})
 	}
 	return args
-}
-
-// inetdArgs are the arguments of an inetd or xinetd entry; name is argv[0]
-// when the entry has it.
-func inetdArgs(s *Services, st StartedService) (name string, args []commandArg) {
-	line, argv0 := "", false
-	for _, e := range s.Inetd {
-		if st.Kind == "inetd" && e.Source == st.Source {
-			line, argv0 = e.Args, true
-		}
-	}
-	for _, e := range s.Xinetd {
-		if st.Kind == "xinetd" && e.Source == st.Source {
-			line = e.Settings["server_args"]
-			argv0 = path.Base(e.Settings["server"]) == "tcpd" || strings.Contains(strings.ToUpper(e.Settings["flags"]), "NAMEINARGS")
-		}
-	}
-	for _, w := range strings.Fields(line) {
-		args = append(args, commandArg{text: w, open: -1, source: st.Source})
-	}
-	if argv0 && len(args) > 0 {
-		name, args = args[0].text, args[1:]
-	}
-	return name, args
 }

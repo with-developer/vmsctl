@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/with-developer/vmsctl/internal/engine"
 	"github.com/with-developer/vmsctl/internal/hostfs"
@@ -212,12 +211,13 @@ func TestOpenRCProgram(t *testing.T) {
 
 // A script of an image that nobody trusts, made to take long.
 func TestOpenRCLongScript(t *testing.T) {
-	m := alpine(t).AddFile("/etc/init.d/x", "#!/sbin/openrc-run\na=aaaaaaaa\n"+strings.Repeat("a=$a$a$a$a\n", 20000)+"command=/usr/sbin/$a\n", 0o755, 0, 0)
-	runlevel(m, "default", "x")
-	start := time.Now()
-	if s, complete, _ := servicesFacts(t, m); complete || len(s.Started) != 1 || time.Since(start) > 10*time.Second {
-		t.Errorf("complete %v, %d services, %v", complete, len(s.Started), time.Since(start))
-	}
+	checkGrowth(t, 4000, func(n int) {
+		m := alpine(t).AddFile("/etc/init.d/x", "#!/sbin/openrc-run\na=aaaaaaaa\n"+strings.Repeat("a=$a$a$a$a\n", n)+"command=/usr/sbin/$a\n", 0o755, 0, 0)
+		runlevel(m, "default", "x")
+		if s, complete, _ := servicesFacts(t, m); complete || len(s.Started) != 1 {
+			t.Errorf("complete %v, %d services", complete, len(s.Started))
+		}
+	})
 }
 
 // On a running system, services that no runlevel starts: by hand, or because

@@ -138,7 +138,7 @@ type shellReader struct {
 	invalid  bool       // a syntax error (a &; b), so the shell runs nothing of what follows; or the body of a function is a (( )) or [[ ]]
 }
 
-// maxShellNotes bounds what is said of the changes that are not read.
+// maxShellNotes bounds what is said of the changes that are not read, and of what cannot be read at all.
 const maxShellNotes = 100
 
 // maxShellBlocks bounds the blocks inside each other: what reads them calls
@@ -1139,14 +1139,18 @@ func (s *shellScanner) unread(what, src string) {
 	if what == "TMOUT" {
 		s.events = append(s.events, shellEvent{kind: "unread", source: src})
 	}
-	switch note := src + unreadNote(what); {
-	case s.noted[note] || len(s.notes) > maxShellNotes:
-	case len(s.notes) == maxShellNotes:
-		s.notes = append(s.notes, "there are more commands that vmsctl cannot tell the effect of")
-	default:
-		s.noted[note] = true
-		s.notes = append(s.notes, note)
+	s.notes = addNote(s.notes, src+unreadNote(what))
+}
+
+// addNote adds what is not there yet, up to maxShellNotes of them.
+func addNote(notes []string, note string) []string {
+	switch {
+	case len(notes) > maxShellNotes || slices.Contains(notes, note):
+		return notes
+	case len(notes) == maxShellNotes:
+		note = "there is more that vmsctl does not read, or cannot tell the effect of"
 	}
+	return append(notes, note)
 }
 
 var (
