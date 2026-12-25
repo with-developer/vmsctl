@@ -51,6 +51,10 @@ func (c *Content) Extend(p PackSource) (*PackContent, error) {
 				errs = append(errs, err)
 				continue
 			}
+			if err := limitParams(&ch); err != nil { // first: it is not to compile a pack's matches
+				errs = append(errs, fmt.Errorf("%s: %w", name, err))
+				continue
+			}
 			if err := validateCheck(name, &ch); err != nil {
 				errs = append(errs, err)
 				continue
@@ -175,6 +179,17 @@ func limitFileSpec(c *Check) error {
 		}
 		if dir := kernelDir(p); dir != "" {
 			return fmt.Errorf("path %q is under %s, which a pack's check does not list", p, dir)
+		}
+	}
+	return nil
+}
+
+// limitParams keeps the keys that open a parameter to a pack's profile, and limit it, to the built-in checks: who writes the check of a
+// pack writes its profile too, and an expression of theirs in matches would run on every value.
+func limitParams(c *Check) error {
+	for _, name := range sortedKeys(c.Params) {
+		if ps := c.Params[name]; ps.FromProfile != "" || ps.OneOf != nil || ps.Matches != "" || ps.Pattern {
+			return fmt.Errorf("parameter %s: from_profile, one_of, matches and pattern are only for built-in checks", name)
 		}
 	}
 	return nil

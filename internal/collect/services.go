@@ -131,7 +131,8 @@ type Unit struct {
 	// File is the unit file systemd loads (a template's for an instance),
 	// "" when there is none.
 	File string `json:"file"`
-	// AliasOf names the unit this name is an alias of, if it is one.
+	// AliasOf names the unit this name is an alias of, if it is one: a link to a file of another name in a unit directory. A link to a file
+	// elsewhere (systemctl link) is a unit of its own, except in Enterprise Linux 7.
 	AliasOf string `json:"alias_of"`
 	// Exec is the program of a service's first ExecStart= line, from its unit
 	// file and its drop-ins, so a renamed or changed unit is still recognized.
@@ -208,7 +209,7 @@ const (
 type servicesCollector struct{}
 
 func (servicesCollector) Name() string          { return "services" }
-func (servicesCollector) Version() int          { return 11 }
+func (servicesCollector) Version() int          { return 12 }
 func (servicesCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (servicesCollector) Type() reflect.Type    { return reflect.TypeFor[Services]() }
 
@@ -658,6 +659,7 @@ type serviceReader struct {
 	unknownPrograms []string
 	bySystemd       bool // systemd starts the target
 	unitDirUnread   bool // a unit directory could not be read
+	linksAreAliases bool // see isLinked
 	// wantedScripts are the init scripts that a unit directory enables under
 	// the name of a unit that has no file, by name, with the link that does:
 	// systemd makes the unit from the script.
@@ -679,6 +681,8 @@ func newServiceReader(ctx context.Context, h *hostfs.Host) *serviceReader {
 	r := &serviceReader{fsys: h.FS, unitFiles: newUnitFiles(ctx, h.FS, h.Live), wantedScripts: map[string]string{}, madeUnits: map[string]bool{}, unsureUnits: map[string]string{},
 		inetdCommands: map[string][]inetdCommand{}, inetdWork: maxInetdWork}
 	r.openrc, r.bySystemd = r.openrcServices(h.Live), r.startedBySystemd(h.Live)
+	os, err := hostfs.DetectOS(h.FS)
+	r.linksAreAliases = err == nil && os.Family == hostfs.FamilyRHEL && os.VersionMajor == 7
 	return r
 }
 
@@ -811,7 +815,7 @@ func (r *serviceReader) unitFile(e hostfs.FileInfo) Unit {
 			r.skipped = append(r.skipped, err.Error())
 		case target == "/dev/null":
 			u.Masked, u.File = true, ""
-		case path.Base(target) != path.Base(e.Path) && !isInstanceOf(path.Base(e.Path), path.Base(target)):
+		case path.Base(target) != path.Base(e.Path) && !isInstanceOf(path.Base(e.Path), path.Base(target)) && !r.isLinked(e.Path, target):
 			u.AliasOf, u.File = path.Base(target), ""
 			r.unitFiles.aliasOf[path.Base(e.Path)] = u.AliasOf
 		default:
@@ -827,6 +831,13 @@ func (r *serviceReader) unitFile(e hostfs.FileInfo) Unit {
 		r.unitFiles.files[name] = e.Path
 	}
 	return u
+}
+
+// isLinked reports whether a link in a unit directory goes to a file outside of them ("systemctl link /opt/app/app-1.2.service"): the
+// unit has the name of the link, and another one that has the name of the file is not the same. Compared with systemd 249 and 252; 219 takes
+// both for one unit.
+func (r *serviceReader) isLinked(link, target string) bool {
+	return slices.Contains(unitDirs, path.Dir(link)) && !slices.Contains(unitDirs, path.Dir(target)) && !r.linksAreAliases
 }
 
 // isInstanceOf reports whether a unit is an instance of a template

@@ -88,6 +88,21 @@ tests:
         active: {}
         units: {sshd.service: {alias_of: ssh.service, enabled: true}, ssh.service: {enabled: true, file: /usr/lib/systemd/system/ssh.service}}
     want: FAIL
+  - name: a linked unit that is stopped, while another one with the name of its file runs
+    params: {unit: appb.service}
+    facts:
+      target: {live: true}
+      services:
+        systemd: true
+        active: {real.service: running}
+        units: {appb.service: {enabled: true, file: /opt/appb/real.service}, real.service: {enabled: true, file: /etc/systemd/system/real.service}}
+    want: FAIL
+  - name: a linked unit that runs
+    params: {unit: linked.service}
+    facts:
+      target: {live: true}
+      services: {systemd: true, active: {linked.service: running}, units: {linked.service: {enabled: true, file: /opt/app/prod-1.2.service}}}
+    want: PASS
   - name: an alias of a masked unit in a mounted root
     params: {unit: sshd.service}
     facts:

@@ -4,6 +4,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
+
+	"github.com/with-developer/vmsctl/internal/engine"
 )
 
 // paramProfile is a pack's profile with one control that maps check with the parameters, the YAML of a map ("" for none).
@@ -119,32 +122,41 @@ func TestAPacksParametersAreHeldToWhatTheCheckKnows(t *testing.T) {
 	}
 }
 
-// A pack's own check can have such parameters, with the same limits, and a rule file that marks one wrongly does not load.
-func TestParametersOfAPacksOwnCheck(t *testing.T) {
-	check := func(params string) map[string]string {
-		return map[string]string{"x-acme/motd-present.yaml": packCheck + "params:\n" + params}
-	}
-	marked := "  word: {type: string, default: \"\", description: a word, from_profile: required, one_of: [a, b]}\n"
-	if _, err := builtin(t).Extend(source(check(marked), paramProfile("x-acme.motd-present", "{word: a}"))); err != nil {
-		t.Error(err)
-	}
-	for _, params := range []string{"{word: c}", ""} {
-		if _, err := builtin(t).Extend(source(check(marked), paramProfile("x-acme.motd-present", params))); err == nil {
-			t.Errorf("%q was accepted", params)
+// The keys that open and limit a parameter are for the built-in checks. A pack's check with an expression that compiles alone and not where
+// it is used, or that is big, does not get as far as using it.
+func TestAPacksCheckCannotMarkItsParameters(t *testing.T) {
+	for _, key := range []string{"from_profile: required", "from_profile: optional, matches: 'a\\Qb'", "one_of: [a]", "one_of: []", `matches: "(((a{10}){10}){10})"`, "pattern: true"} {
+		spec := packCheck + "params:\n  word: {type: string, default: \"\", description: a word, " + key + "}\n"
+		_, err := builtin(t).Extend(source(map[string]string{"x-acme/motd-present.yaml": spec}, paramProfile("x-acme.motd-present", "{word: a}")))
+		if err == nil || !strings.Contains(err.Error(), "are only for built-in checks") {
+			t.Errorf("%s: %v", key, err)
 		}
 	}
+}
+
+// A built-in rule file that marks a parameter wrongly does not load.
+func TestMarksOfAParameter(t *testing.T) {
+	load := func(params string) error {
+		check := strings.Replace(packCheck, "x-acme.motd-present", "files.motd-present", 1) + "params:\n  word: {type: string, default: \"\", description: d, from_profile: required}\n  other: " + params + "\n"
+		_, err := engine.Load(fstest.MapFS{"files/motd-present.yaml": {Data: []byte(check)}}, fstest.MapFS{})
+		return err
+	}
+	if err := load(`{type: string, default: "", description: d, from_profile: with word, one_of: [a, b]}`); err != nil {
+		t.Error(err)
+	}
 	for params, want := range map[string]string{
-		`{type: string, default: "b", description: d, from_profile: required}`:              "with an empty default",
-		`{type: int, default: 1, description: d, from_profile: required}`:                   "with an empty default",
-		`{type: string, default: "", description: d, one_of: [a]}`:                          "need from_profile",
-		`{type: string, default: "", description: d, from_profile: required, matches: "("}`: "matches:",
-		`{type: string, default: "", description: d, from_profile: always}`:                 "from_profile must be",
-		`{type: string, default: "", description: d, from_profile: with}`:                   "from_profile must be",
-		`{type: string, default: "", description: d, from_profile: with nothing}`:           "from_profile must be",
-		`{type: string, default: "", description: d, from_profile: with word}`:              "from_profile must be",
-		`{type: string, default: "", description: d, from_profile: required word}`:          "from_profile must be",
+		`{type: string, default: "b", description: d, from_profile: required}`:                 "with an empty default",
+		`{type: int, default: 1, description: d, from_profile: required}`:                      "with an empty default",
+		`{type: string, default: "", description: d, one_of: [a]}`:                             "need from_profile",
+		`{type: string, default: "", description: d, from_profile: required, matches: "("}`:    "matches:",
+		`{type: string, default: "", description: d, from_profile: required, matches: 'a\Qb'}`: "matches:",
+		`{type: string, default: "", description: d, from_profile: always}`:                    "from_profile must be",
+		`{type: string, default: "", description: d, from_profile: with}`:                      "from_profile must be",
+		`{type: string, default: "", description: d, from_profile: with nothing}`:              "from_profile must be",
+		`{type: string, default: "", description: d, from_profile: with other}`:                "from_profile must be",
+		`{type: string, default: "", description: d, from_profile: required word}`:             "from_profile must be",
 	} {
-		if _, err := builtin(t).Extend(source(check("  word: "+params+"\n"), nil)); err == nil || !strings.Contains(err.Error(), want) {
+		if err := load(params); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v, want %q", params, err, want)
 		}
 	}

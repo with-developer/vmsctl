@@ -593,13 +593,18 @@ func validateParam(p *problems, name string, ps ParamSpec, params map[string]Par
 	if limited && ps.FromProfile == "" {
 		p.add("parameter %s: one_of, matches and pattern need from_profile", name)
 	}
-	if _, err := regexp.Compile(ps.Matches); err != nil {
+	if _, err := ps.matcher(); err != nil {
 		p.add("parameter %s: matches: %v", name, err)
 	}
 	if how, other := ps.fromProfile(); other != "" && (how != "unless" && how != "with" || other == name || params[other].FromProfile == "") ||
 		other == "" && !slices.Contains([]string{"", "required", "optional"}, how) {
 		p.add("parameter %s: from_profile must be required, optional, or unless or with another such parameter", name)
 	}
+}
+
+// matcher is Matches as the whole value has to match it.
+func (ps ParamSpec) matcher() (*regexp.Regexp, error) {
+	return regexp.Compile("^(?:" + ps.Matches + ")$")
 }
 
 // fromProfile is FromProfile in its two words.
@@ -801,6 +806,7 @@ func validateTests(p *problems, c *Check) {
 
 func validateProfile(file string, pr *Profile, checks map[string]*Check) error {
 	p := &problems{file: file}
+	patterns := map[string]error{}
 	if !profileIDRe.MatchString(pr.ID) || pr.ID+".yaml" != path.Base(file) {
 		p.add("id %q must be lowercase kebab case and match the file name", pr.ID)
 	}
@@ -850,7 +856,7 @@ func validateProfile(file string, pr *Profile, checks map[string]*Check) error {
 				continue
 			}
 			for _, name := range sortedKeys(params) {
-				if err := checkParamValue(ch, name, params[name]); err != nil {
+				if err := checkParamValue(ch, name, params[name], patterns); err != nil {
 					p.add("%s: %v", ctl.ID, err)
 				}
 			}
@@ -873,8 +879,9 @@ func validateProfile(file string, pr *Profile, checks map[string]*Check) error {
 	return p.err()
 }
 
-// checkParamValue verifies v suits the declared parameter.
-func checkParamValue(c *Check, name string, v any) error {
+// checkParamValue verifies v suits the declared parameter. patterns are what checkPattern said of the ones seen before, by their text: a
+// profile can have the same one in thousands of controls.
+func checkParamValue(c *Check, name string, v any, patterns map[string]error) error {
 	ps, ok := c.Params[name]
 	if !ok {
 		return fmt.Errorf("%s has no parameter %s", c.ID, name)
@@ -895,11 +902,21 @@ func checkParamValue(c *Check, name string, v any) error {
 		if len(ps.OneOf) > 0 && !slices.Contains(ps.OneOf, s) {
 			return fmt.Errorf("%s: parameter %s cannot be %q: it is none of the names that the check knows (`vmsctl explain %s` lists them)", c.ID, name, s, c.ID)
 		}
-		if ps.Matches != "" && !regexp.MustCompile("^(?:"+ps.Matches+")$").MatchString(s) {
-			return fmt.Errorf("%s: parameter %s cannot be %q: it must match %s", c.ID, name, s, ps.Matches)
+		if ps.Matches != "" {
+			switch re, err := ps.matcher(); {
+			case err != nil:
+				return fmt.Errorf("%s: parameter %s: matches: %w", c.ID, name, err)
+			case !re.MatchString(s):
+				return fmt.Errorf("%s: parameter %s cannot be %q: it must match %s", c.ID, name, s, ps.Matches)
+			}
 		}
 		if ps.Pattern {
-			if err := checkPattern(s); err != nil {
+			err, seen := patterns[s]
+			if !seen {
+				err = checkPattern(s)
+				patterns[s] = err
+			}
+			if err != nil {
 				return fmt.Errorf("%s: parameter %s: %w", c.ID, name, err)
 			}
 		}

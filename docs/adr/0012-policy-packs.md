@@ -114,6 +114,7 @@ because a string parameter had to keep its default, so they never applied.
   compiled size is limited, as counted repetition makes a short one large. RE2 matches in linear time, and the cost limit of an expression still holds.
 - **No value picks a file to read or a command to run.** The collectors take no parameters. `file` of
   `accounts.pwquality-file-setting` is compared with the name of the file that set the value, and has to be a pwquality.conf file.
+- **Only built-in checks can be marked.** A check of a pack with one of these keys does not load: an expression in its `matches` would run on every value of its own profile.
 - **No value shows a new secret.** The lists leave out the sshd keywords that hold a command or an environment, and the pwquality
   settings that are not numbers. The arguments of `kernel.core_pattern` were never in the facts.
 - **What a reviewer sees.** A pack can still ask for too little (`pattern: ".*"`), as it can with a check of its own. The reference of the result
