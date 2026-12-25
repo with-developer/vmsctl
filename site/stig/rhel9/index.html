@@ -4,15 +4,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>RHEL 9 STIG: the 164 controls vmsctl checks, and how to fix them — vmsctl</title>
-<meta name="description" content="The 164 controls of the DISA STIG for Red Hat Enterprise Linux 9 (V2R10) that vmsctl checks on a server: what each one looks at, why it matters and how to fix it. Not a complete STIG assessment.">
+<title>RHEL 9 STIG: the 198 controls vmsctl checks, and how to fix them — vmsctl</title>
+<meta name="description" content="The 198 controls of the DISA STIG for Red Hat Enterprise Linux 9 (V2R10) that vmsctl checks on a server: what each one looks at, why it matters and how to fix it. Not a complete STIG assessment.">
 <meta name="color-scheme" content="light dark">
 <link rel="canonical" href="https://with-developer.github.io/vmsctl/stig/rhel9/">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="vmsctl">
 <meta property="og:locale" content="en_US">
-<meta property="og:title" content="RHEL 9 STIG: the 164 controls vmsctl checks, and how to fix them — vmsctl">
-<meta property="og:description" content="The 164 controls of the DISA STIG for Red Hat Enterprise Linux 9 (V2R10) that vmsctl checks on a server: what each one looks at, why it matters and how to fix it. Not a complete STIG assessment.">
+<meta property="og:title" content="RHEL 9 STIG: the 198 controls vmsctl checks, and how to fix them — vmsctl">
+<meta property="og:description" content="The 198 controls of the DISA STIG for Red Hat Enterprise Linux 9 (V2R10) that vmsctl checks on a server: what each one looks at, why it matters and how to fix it. Not a complete STIG assessment.">
 <meta property="og:url" content="https://with-developer.github.io/vmsctl/stig/rhel9/">
 <link rel="stylesheet" href="../../style.css">
 </head>
@@ -28,8 +28,8 @@
 </header>
 <main>
 <article class="wrap doc">
-<h1>RHEL 9 STIG: the 164 controls vmsctl checks</h1>
-<p class="lead">These are 164 of the 445 controls of the DISA Security Technical Implementation Guide for Red Hat Enterprise Linux 9 (V2R10) that <code>vmsctl</code> can decide by reading the host, each with what it looks at, why it matters and how to fix it. <strong>This is not a complete STIG assessment:</strong> the other controls (mount options, the modes of system files, FIPS and the crypto policies, the audit rules for system calls, auditd.conf, sudo, the boot loader, the graphical session, ...) are not checked yet. The control IDs and importance are the STIG's, a US government work; the titles and texts are vmsctl's own. A check is mapped only when it decides what the STIG requires, or more; the documentation lists the few differences. It applies to RHEL 9 and its rebuilds Rocky Linux 9 and AlmaLinux 9; on any other host every control is not applicable.</p>
+<h1>RHEL 9 STIG: the 198 controls vmsctl checks</h1>
+<p class="lead">These are 198 of the 445 controls of the DISA Security Technical Implementation Guide for Red Hat Enterprise Linux 9 (V2R10) that <code>vmsctl</code> can decide by reading the host, each with what it looks at, why it matters and how to fix it. <strong>This is not a complete STIG assessment:</strong> the other controls (mount options, the modes of system files, FIPS and the crypto policies, the audit rules for system calls, auditd.conf, sudo, the boot loader, the graphical session, ...) are not checked yet. The control IDs and importance are the STIG's, a US government work; the titles and texts are vmsctl's own. A check is mapped only when it decides what the STIG requires, or more; the documentation lists the few differences. It applies to RHEL 9 and its rebuilds Rocky Linux 9 and AlmaLinux 9; on any other host every control is not applicable.</p>
 <pre class="cmd" tabindex="0"><code>curl -fsSL https://raw.githubusercontent.com/with-developer/vmsctl/main/install.sh | sh
 sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p class="muted">Every result carries its evidence (the value, the file and the line); <code>vmsctl explain RHEL-09-255045</code> prints a control in the terminal. What the profile covers: <a href="https://github.com/with-developer/vmsctl/blob/main/docs/stig.md">docs/stig.md</a>. About the tool: <a href="../../">vmsctl</a>.</p>
@@ -38,6 +38,8 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <li><a href="#rhel-09-211040"><b>RHEL-09-211040</b> The systemd journal is running</a></li>
 <li><a href="#rhel-09-211050"><b>RHEL-09-211050</b> Ctrl-Alt-Delete does not reboot the host</a></li>
 <li><a href="#rhel-09-211055"><b>RHEL-09-211055</b> The debug shell cannot be started</a></li>
+<li><a href="#rhel-09-212025"><b>RHEL-09-212025</b> The boot loader configuration grub.cfg has the group root</a></li>
+<li><a href="#rhel-09-212030"><b>RHEL-09-212030</b> root owns the boot loader configuration grub.cfg</a></li>
 <li><a href="#rhel-09-213010"><b>RHEL-09-213010</b> Kernel messages are restricted to privileged users</a></li>
 <li><a href="#rhel-09-213015"><b>RHEL-09-213015</b> Unprivileged users cannot profile the kernel</a></li>
 <li><a href="#rhel-09-213020"><b>RHEL-09-213020</b> No other kernel can be loaded for a later start</a></li>
@@ -68,9 +70,41 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <li><a href="#rhel-09-215100"><b>RHEL-09-215100</b> The system-wide crypto policies are installed</a></li>
 <li><a href="#rhel-09-215101"><b>RHEL-09-215101</b> Postfix is installed, to send mail about audit failures</a></li>
 <li><a href="#rhel-09-231040"><b>RHEL-09-231040</b> The automounter does not start</a></li>
+<li><a href="#rhel-09-232025"><b>RHEL-09-232025</b> /var/log is not writable by others (0755 or stricter)</a></li>
+<li><a href="#rhel-09-232030"><b>RHEL-09-232030</b> /var/log/messages is not readable by everyone (0640 or stricter)</a></li>
+<li><a href="#rhel-09-232035"><b>RHEL-09-232035</b> The audit tools and rsyslogd are not writable by others (0755 or stricter)</a></li>
+<li><a href="#rhel-09-232055"><b>RHEL-09-232055</b> /etc/group is not writable by others (0644 or stricter)</a></li>
+<li><a href="#rhel-09-232060"><b>RHEL-09-232060</b> /etc/group- is not writable by others (0644 or stricter)</a></li>
+<li><a href="#rhel-09-232065"><b>RHEL-09-232065</b> Only root can use /etc/gshadow (mode 0000)</a></li>
+<li><a href="#rhel-09-232070"><b>RHEL-09-232070</b> Only root can use /etc/gshadow- (mode 0000)</a></li>
 <li><a href="#rhel-09-232075"><b>RHEL-09-232075</b> /etc/passwd is not writable by others (0644 or stricter)</a></li>
+<li><a href="#rhel-09-232080"><b>RHEL-09-232080</b> /etc/passwd- is not writable by others (0644 or stricter)</a></li>
+<li><a href="#rhel-09-232085"><b>RHEL-09-232085</b> Only root can use /etc/shadow- (mode 0000)</a></li>
+<li><a href="#rhel-09-232090"><b>RHEL-09-232090</b> root owns /etc/group</a></li>
+<li><a href="#rhel-09-232095"><b>RHEL-09-232095</b> /etc/group has the group root</a></li>
+<li><a href="#rhel-09-232100"><b>RHEL-09-232100</b> root owns /etc/group-</a></li>
+<li><a href="#rhel-09-232103"><b>RHEL-09-232103</b> root owns /etc/audit</a></li>
+<li><a href="#rhel-09-232104"><b>RHEL-09-232104</b> /etc/audit has the group root</a></li>
+<li><a href="#rhel-09-232105"><b>RHEL-09-232105</b> /etc/group- has the group root</a></li>
+<li><a href="#rhel-09-232110"><b>RHEL-09-232110</b> root owns /etc/gshadow</a></li>
+<li><a href="#rhel-09-232115"><b>RHEL-09-232115</b> /etc/gshadow has the group root</a></li>
+<li><a href="#rhel-09-232120"><b>RHEL-09-232120</b> root owns /etc/gshadow-</a></li>
+<li><a href="#rhel-09-232125"><b>RHEL-09-232125</b> /etc/gshadow- has the group root</a></li>
 <li><a href="#rhel-09-232130"><b>RHEL-09-232130</b> root owns /etc/passwd</a></li>
+<li><a href="#rhel-09-232135"><b>RHEL-09-232135</b> /etc/passwd has the group root</a></li>
+<li><a href="#rhel-09-232140"><b>RHEL-09-232140</b> root owns /etc/passwd-</a></li>
+<li><a href="#rhel-09-232145"><b>RHEL-09-232145</b> /etc/passwd- has the group root</a></li>
 <li><a href="#rhel-09-232150"><b>RHEL-09-232150</b> root owns /etc/shadow</a></li>
+<li><a href="#rhel-09-232155"><b>RHEL-09-232155</b> /etc/shadow has the group root</a></li>
+<li><a href="#rhel-09-232160"><b>RHEL-09-232160</b> root owns /etc/shadow-</a></li>
+<li><a href="#rhel-09-232165"><b>RHEL-09-232165</b> /etc/shadow- has the group root</a></li>
+<li><a href="#rhel-09-232170"><b>RHEL-09-232170</b> root owns /var/log</a></li>
+<li><a href="#rhel-09-232175"><b>RHEL-09-232175</b> /var/log has the group root</a></li>
+<li><a href="#rhel-09-232180"><b>RHEL-09-232180</b> root owns /var/log/messages</a></li>
+<li><a href="#rhel-09-232185"><b>RHEL-09-232185</b> /var/log/messages has the group root</a></li>
+<li><a href="#rhel-09-232220"><b>RHEL-09-232220</b> root owns the audit tools and rsyslogd</a></li>
+<li><a href="#rhel-09-232225"><b>RHEL-09-232225</b> The audit tools and rsyslogd have the group root</a></li>
+<li><a href="#rhel-09-232270"><b>RHEL-09-232270</b> Only root can use /etc/shadow (mode 0000)</a></li>
 <li><a href="#rhel-09-251010"><b>RHEL-09-251010</b> firewalld is installed</a></li>
 <li><a href="#rhel-09-251015"><b>RHEL-09-251015</b> firewalld is running</a></li>
 <li><a href="#rhel-09-251045"><b>RHEL-09-251045</b> The BPF compiler of the kernel is hardened for all users</a></li>
@@ -232,6 +266,28 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p><b>Why it matters.</b> Some units must never run on a server (a key press that reboots it, a service that has no place there); only masking keeps another unit or a person from starting them.</p>
 <p><b>How to fix it.</b> Mask the unit (<code>systemctl mask &lt;unit&gt;</code>), also when it is not installed. When that says that the file exists already, run <code>systemctl disable &lt;unit&gt;</code> first.</p>
 <p class="muted">Values used for this control: <code>unit</code> = <code>debug-shell.service</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-212025">
+<h2><span class="cid">RHEL-09-212025</span> The boot loader configuration grub.cfg has the group root</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>files.path-perms</code> A file or directory that the control names has the required owner, group or mode</h3>
+<p>Checks the owner, the group or the mode of the files and directories named by the parameter <code>paths</code> (or more than one of the three), as <code>owner</code>, <code>group</code> and <code>mode</code> say. The mode is a maximum: a file with fewer permissions passes, and one with any other permission or special bit fails. Only what is at the path itself is looked at: not what is in a directory, and never what is in a file. A symbolic link of root is judged by what it leads to; any other link, and one that leads nowhere, is an error, and one to /dev/null counts as no file. With an ACL, the group digit of the mode is the most that its entries give, so a grant beyond <code>mode</code> fails; one within it does not. A file that does not exist is an error, or not applicable where <code>missing</code> says so. The profile that uses this check says which files and what they need. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> Whoever owns a system file, or can write it, decides what it says: who has an account, what is logged, which program runs. A file with password hashes or logs must not be readable by everyone either.</p>
+<p><b>How to fix it.</b> Set what the evidence names on the listed file: <code>chown &lt;owner&gt; &lt;file&gt;</code>, <code>chgrp &lt;group&gt; &lt;file&gt;</code> or <code>chmod &lt;mode&gt; &lt;file&gt;</code>. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back all three.</p>
+<p class="muted">Values used for this control: <code>group</code> = <code>root</code>, <code>missing</code> = <code>not_applicable</code>, <code>paths</code> = <code>/boot/grub2/grub.cfg</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-212030">
+<h2><span class="cid">RHEL-09-212030</span> root owns the boot loader configuration grub.cfg</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>files.path-perms</code> A file or directory that the control names has the required owner, group or mode</h3>
+<p>Checks the owner, the group or the mode of the files and directories named by the parameter <code>paths</code> (or more than one of the three), as <code>owner</code>, <code>group</code> and <code>mode</code> say. The mode is a maximum: a file with fewer permissions passes, and one with any other permission or special bit fails. Only what is at the path itself is looked at: not what is in a directory, and never what is in a file. A symbolic link of root is judged by what it leads to; any other link, and one that leads nowhere, is an error, and one to /dev/null counts as no file. With an ACL, the group digit of the mode is the most that its entries give, so a grant beyond <code>mode</code> fails; one within it does not. A file that does not exist is an error, or not applicable where <code>missing</code> says so. The profile that uses this check says which files and what they need. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> Whoever owns a system file, or can write it, decides what it says: who has an account, what is logged, which program runs. A file with password hashes or logs must not be readable by everyone either.</p>
+<p><b>How to fix it.</b> Set what the evidence names on the listed file: <code>chown &lt;owner&gt; &lt;file&gt;</code>, <code>chgrp &lt;group&gt; &lt;file&gt;</code> or <code>chmod &lt;mode&gt; &lt;file&gt;</code>. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back all three.</p>
+<p class="muted">Values used for this control: <code>missing</code> = <code>not_applicable</code>, <code>owner</code> = <code>root</code>, <code>paths</code> = <code>/boot/grub2/grub.cfg</code></p>
 </div>
 </section>
 <section class="control" id="rhel-09-213010">
@@ -562,6 +618,83 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p><b>How to fix it.</b> Disable autofs (<code>systemctl disable --now autofs</code>) if nothing needs it.</p>
 </div>
 </section>
+<section class="control" id="rhel-09-232025">
+<h2><span class="cid">RHEL-09-232025</span> /var/log is not writable by others (0755 or stricter)</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>files.path-perms</code> A file or directory that the control names has the required owner, group or mode</h3>
+<p>Checks the owner, the group or the mode of the files and directories named by the parameter <code>paths</code> (or more than one of the three), as <code>owner</code>, <code>group</code> and <code>mode</code> say. The mode is a maximum: a file with fewer permissions passes, and one with any other permission or special bit fails. Only what is at the path itself is looked at: not what is in a directory, and never what is in a file. A symbolic link of root is judged by what it leads to; any other link, and one that leads nowhere, is an error, and one to /dev/null counts as no file. With an ACL, the group digit of the mode is the most that its entries give, so a grant beyond <code>mode</code> fails; one within it does not. A file that does not exist is an error, or not applicable where <code>missing</code> says so. The profile that uses this check says which files and what they need. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> Whoever owns a system file, or can write it, decides what it says: who has an account, what is logged, which program runs. A file with password hashes or logs must not be readable by everyone either.</p>
+<p><b>How to fix it.</b> Set what the evidence names on the listed file: <code>chown &lt;owner&gt; &lt;file&gt;</code>, <code>chgrp &lt;group&gt; &lt;file&gt;</code> or <code>chmod &lt;mode&gt; &lt;file&gt;</code>. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back all three.</p>
+<p class="muted">Values used for this control: <code>mode</code> = <code>0755</code>, <code>paths</code> = <code>/var/log</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-232030">
+<h2><span class="cid">RHEL-09-232030</span> /var/log/messages is not readable by everyone (0640 or stricter)</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>files.path-perms</code> A file or directory that the control names has the required owner, group or mode</h3>
+<p>Checks the owner, the group or the mode of the files and directories named by the parameter <code>paths</code> (or more than one of the three), as <code>owner</code>, <code>group</code> and <code>mode</code> say. The mode is a maximum: a file with fewer permissions passes, and one with any other permission or special bit fails. Only what is at the path itself is looked at: not what is in a directory, and never what is in a file. A symbolic link of root is judged by what it leads to; any other link, and one that leads nowhere, is an error, and one to /dev/null counts as no file. With an ACL, the group digit of the mode is the most that its entries give, so a grant beyond <code>mode</code> fails; one within it does not. A file that does not exist is an error, or not applicable where <code>missing</code> says so. The profile that uses this check says which files and what they need. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> Whoever owns a system file, or can write it, decides what it says: who has an account, what is logged, which program runs. A file with password hashes or logs must not be readable by everyone either.</p>
+<p><b>How to fix it.</b> Set what the evidence names on the listed file: <code>chown &lt;owner&gt; &lt;file&gt;</code>, <code>chgrp &lt;group&gt; &lt;file&gt;</code> or <code>chmod &lt;mode&gt; &lt;file&gt;</code>. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back all three.</p>
+<p class="muted">Values used for this control: <code>missing</code> = <code>not_applicable</code>, <code>mode</code> = <code>0640</code>, <code>paths</code> = <code>/var/log/messages</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-232035">
+<h2><span class="cid">RHEL-09-232035</span> The audit tools and rsyslogd are not writable by others (0755 or stricter)</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>files.path-perms</code> A file or directory that the control names has the required owner, group or mode</h3>
+<p>Checks the owner, the group or the mode of the files and directories named by the parameter <code>paths</code> (or more than one of the three), as <code>owner</code>, <code>group</code> and <code>mode</code> say. The mode is a maximum: a file with fewer permissions passes, and one with any other permission or special bit fails. Only what is at the path itself is looked at: not what is in a directory, and never what is in a file. A symbolic link of root is judged by what it leads to; any other link, and one that leads nowhere, is an error, and one to /dev/null counts as no file. With an ACL, the group digit of the mode is the most that its entries give, so a grant beyond <code>mode</code> fails; one within it does not. A file that does not exist is an error, or not applicable where <code>missing</code> says so. The profile that uses this check says which files and what they need. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> Whoever owns a system file, or can write it, decides what it says: who has an account, what is logged, which program runs. A file with password hashes or logs must not be readable by everyone either.</p>
+<p><b>How to fix it.</b> Set what the evidence names on the listed file: <code>chown &lt;owner&gt; &lt;file&gt;</code>, <code>chgrp &lt;group&gt; &lt;file&gt;</code> or <code>chmod &lt;mode&gt; &lt;file&gt;</code>. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back all three.</p>
+<p class="muted">Values used for this control: <code>missing</code> = <code>not_applicable</code>, <code>mode</code> = <code>0755</code>, <code>paths</code> = <code>/sbin/auditctl, /sbin/aureport, /sbin/ausearch, /sbin/autrace, /sbin/auditd, /sbin/rsyslogd, /sbin/augenrules</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-232055">
+<h2><span class="cid">RHEL-09-232055</span> /etc/group is not writable by others (0644 or stricter)</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>files.path-perms</code> A file or directory that the control names has the required owner, group or mode</h3>
+<p>Checks the owner, the group or the mode of the files and directories named by the parameter <code>paths</code> (or more than one of the three), as <code>owner</code>, <code>group</code> and <code>mode</code> say. The mode is a maximum: a file with fewer permissions passes, and one with any other permission or special bit fails. Only what is at the path itself is looked at: not what is in a directory, and never what is in a file. A symbolic link of root is judged by what it leads to; any other link, and one that leads nowhere, is an error, and one to /dev/null counts as no file. With an ACL, the group digit of the mode is the most that its entries give, so a grant beyond <code>mode</code> fails; one within it does not. A file that does not exist is an error, or not applicable where <code>missing</code> says so. The profile that uses this check says which files and what they need. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> Whoever owns a system file, or can write it, decides what it says: who has an account, what is logged, which program runs. A file with password hashes or logs must not be readable by everyone either.</p>
+<p><b>How to fix it.</b> Set what the evidence names on the listed file: <code>chown &lt;owner&gt; &lt;file&gt;</code>, <code>chgrp &lt;group&gt; &lt;file&gt;</code> or <code>chmod &lt;mode&gt; &lt;file&gt;</code>. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back all three.</p>
+<p class="muted">Values used for this control: <code>mode</code> = <code>0644</code>, <code>paths</code> = <code>/etc/group</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-232060">
+<h2><span class="cid">RHEL-09-232060</span> /etc/group- is not writable by others (0644 or stricter)</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>files.path-perms</code> A file or directory that the control names has the required owner, group or mode</h3>
+<p>Checks the owner, the group or the mode of the files and directories named by the parameter <code>paths</code> (or more than one of the three), as <code>owner</code>, <code>group</code> and <code>mode</code> say. The mode is a maximum: a file with fewer permissions passes, and one with any other permission or special bit fails. Only what is at the path itself is looked at: not what is in a directory, and never what is in a file. A symbolic link of root is judged by what it leads to; any other link, and one that leads nowhere, is an error, and one to /dev/null counts as no file. With an ACL, the group digit of the mode is the most that its entries give, so a grant beyond <code>mode</code> fails; one within it does not. A file that does not exist is an error, or not applicable where <code>missing</code> says so. The profile that uses this check says which files and what they need. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> Whoever owns a system file, or can write it, decides what it says: who has an account, what is logged, which program runs. A file with password hashes or logs must not be readable by everyone either.</p>
+<p><b>How to fix it.</b> Set what the evidence names on the listed file: <code>chown &lt;owner&gt; &lt;file&gt;</code>, <code>chgrp &lt;group&gt; &lt;file&gt;</code> or <code>chmod &lt;mode&gt; &lt;file&gt;</code>. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back all three.</p>
+<p class="muted">Values used for this control: <code>missing</code> = <code>not_applicable</code>, <code>mode</code> = <code>0644</code>, <code>paths</code> = <code>/etc/group-</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-232065">
+<h2><span class="cid">RHEL-09-232065</span> Only root can use /etc/gshadow (mode 0000)</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>files.path-perms</code> A file or directory that the control names has the required owner, group or mode</h3>
+<p>Checks the owner, the group or the mode of the files and directories named by the parameter <code>paths</code> (or more than one of the three), as <code>owner</code>, <code>group</code> and <code>mode</code> say. The mode is a maximum: a file with fewer permissions passes, and one with any other permission or special bit fails. Only what is at the path itself is looked at: not what is in a directory, and never what is in a file. A symbolic link of root is judged by what it leads to; any other link, and one that leads nowhere, is an error, and one to /dev/null counts as no file. With an ACL, the group digit of the mode is the most that its entries give, so a grant beyond <code>mode</code> fails; one within it does not. A file that does not exist is an error, or not applicable where <code>missing</code> says so. The profile that uses this check says which files and what they need. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> Whoever owns a system file, or can write it, decides what it says: who has an account, what is logged, which program runs. A file with password hashes or logs must not be readable by everyone either.</p>
+<p><b>How to fix it.</b> Set what the evidence names on the listed file: <code>chown &lt;owner&gt; &lt;file&gt;</code>, <code>chgrp &lt;group&gt; &lt;file&gt;</code> or <code>chmod &lt;mode&gt; &lt;file&gt;</code>. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back all three.</p>
+<p class="muted">Values used for this control: <code>mode</code> = <code>0000</code>, <code>paths</code> = <code>/etc/gshadow</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-232070">
+<h2><span class="cid">RHEL-09-232070</span> Only root can use /etc/gshadow- (mode 0000)</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>files.path-perms</code> A file or directory that the control names has the required owner, group or mode</h3>
+<p>Checks the owner, the group or the mode of the files and directories named by the parameter <code>paths</code> (or more than one of the three), as <code>owner</code>, <code>group</code> and <code>mode</code> say. The mode is a maximum: a file with fewer permissions passes, and one with any other permission or special bit fails. Only what is at the path itself is looked at: not what is in a directory, and never what is in a file. A symbolic link of root is judged by what it leads to; any other link, and one that leads nowhere, is an error, and one to /dev/null counts as no file. With an ACL, the group digit of the mode is the most that its entries give, so a grant beyond <code>mode</code> fails; one within it does not. A file that does not exist is an error, or not applicable where <code>missing</code> says so. The profile that uses this check says which files and what they need. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> Whoever owns a system file, or can write it, decides what it says: who has an account, what is logged, which program runs. A file with password hashes or logs must not be readable by everyone either.</p>
+<p><b>How to fix it.</b> Set what the evidence names on the listed file: <code>chown &lt;owner&gt; &lt;file&gt;</code>, <code>chgrp &lt;group&gt; &lt;file&gt;</code> or <code>chmod &lt;mode&gt; &lt;file&gt;</code>. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back all three.</p>
+<p class="muted">Values used for this control: <code>missing</code> = <code>not_applicable</code>, <code>mode</code> = <code>0000</code>, <code>paths</code> = <code>/etc/gshadow-</code></p>
+</div>
+</section>
 <section class="control" id="rhel-09-232075">
 <h2><span class="cid">RHEL-09-232075</span> /etc/passwd is not writable by others (0644 or stricter)</h2>
 <p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
@@ -570,6 +703,138 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p>Checks that /etc/passwd is owned by root with mode 0644 or stricter.</p>
 <p><b>Why it matters.</b> Anyone who can write /etc/passwd can add an account with UID 0.</p>
 <p><b>How to fix it.</b> Run <code>chown root /etc/passwd</code> and <code>chmod 644 /etc/passwd</code>.</p>
+</div>
+</section>
+<section class="control" id="rhel-09-232080">
+<h2><span class="cid">RHEL-09-232080</span> /etc/passwd- is not writable by others (0644 or stricter)</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>files.path-perms</code> A file or directory that the control names has the required owner, group or mode</h3>
+<p>Checks the owner, the group or the mode of the files and directories named by the parameter <code>paths</code> (or more than one of the three), as <code>owner</code>, <code>group</code> and <code>mode</code> say. The mode is a maximum: a file with fewer permissions passes, and one with any other permission or special bit fails. Only what is at the path itself is looked at: not what is in a directory, and never what is in a file. A symbolic link of root is judged by what it leads to; any other link, and one that leads nowhere, is an error, and one to /dev/null counts as no file. With an ACL, the group digit of the mode is the most that its entries give, so a grant beyond <code>mode</code> fails; one within it does not. A file that does not exist is an error, or not applicable where <code>missing</code> says so. The profile that uses this check says which files and what they need. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> Whoever owns a system file, or can write it, decides what it says: who has an account, what is logged, which program runs. A file with password hashes or logs must not be readable by everyone either.</p>
+<p><b>How to fix it.</b> Set what the evidence names on the listed file: <code>chown &lt;owner&gt; &lt;file&gt;</code>, <code>chgrp &lt;group&gt; &lt;file&gt;</code> or <code>chmod &lt;mode&gt; &lt;file&gt;</code>. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back all three.</p>
+<p class="muted">Values used for this control: <code>missing</code> = <code>not_applicable</code>, <code>mode</code> = <code>0644</code>, <code>paths</code> = <code>/etc/passwd-</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-232085">
+<h2><span class="cid">RHEL-09-232085</span> Only root can use /etc/shadow- (mode 0000)</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>files.path-perms</code> A file or directory that the control names has the required owner, group or mode</h3>
+<p>Checks the owner, the group or the mode of the files and directories named by the parameter <code>paths</code> (or more than one of the three), as <code>owner</code>, <code>group</code> and <code>mode</code> say. The mode is a maximum: a file with fewer permissions passes, and one with any other permission or special bit fails. Only what is at the path itself is looked at: not what is in a directory, and never what is in a file. A symbolic link of root is judged by what it leads to; any other link, and one that leads nowhere, is an error, and one to /dev/null counts as no file. With an ACL, the group digit of the mode is the most that its entries give, so a grant beyond <code>mode</code> fails; one within it does not. A file that does not exist is an error, or not applicable where <code>missing</code> says so. The profile that uses this check says which files and what they need. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> Whoever owns a system file, or can write it, decides what it says: who has an account, what is logged, which program runs. A file with password hashes or logs must not be readable by everyone either.</p>
+<p><b>How to fix it.</b> Set what the evidence names on the listed file: <code>chown &lt;owner&gt; &lt;file&gt;</code>, <code>chgrp &lt;group&gt; &lt;file&gt;</code> or <code>chmod &lt;mode&gt; &lt;file&gt;</code>. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back all three.</p>
+<p class="muted">Values used for this control: <code>missing</code> = <code>not_applicable</code>, <code>mode</code> = <code>0000</code>, <code>paths</code> = <code>/etc/shadow-</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-232090">
+<h2><span class="cid">RHEL-09-232090</span> root owns /etc/group</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>files.path-perms</code> A file or directory that the control names has the required owner, group or mode</h3>
+<p>Checks the owner, the group or the mode of the files and directories named by the parameter <code>paths</code> (or more than one of the three), as <code>owner</code>, <code>group</code> and <code>mode</code> say. The mode is a maximum: a file with fewer permissions passes, and one with any other permission or special bit fails. Only what is at the path itself is looked at: not what is in a directory, and never what is in a file. A symbolic link of root is judged by what it leads to; any other link, and one that leads nowhere, is an error, and one to /dev/null counts as no file. With an ACL, the group digit of the mode is the most that its entries give, so a grant beyond <code>mode</code> fails; one within it does not. A file that does not exist is an error, or not applicable where <code>missing</code> says so. The profile that uses this check says which files and what they need. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> Whoever owns a system file, or can write it, decides what it says: who has an account, what is logged, which program runs. A file with password hashes or logs must not be readable by everyone either.</p>
+<p><b>How to fix it.</b> Set what the evidence names on the listed file: <code>chown &lt;owner&gt; &lt;file&gt;</code>, <code>chgrp &lt;group&gt; &lt;file&gt;</code> or <code>chmod &lt;mode&gt; &lt;file&gt;</code>. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back all three.</p>
+<p class="muted">Values used for this control: <code>owner</code> = <code>root</code>, <code>paths</code> = <code>/etc/group</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-232095">
+<h2><span class="cid">RHEL-09-232095</span> /etc/group has the group root</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>files.path-perms</code> A file or directory that the control names has the required owner, group or mode</h3>
+<p>Checks the owner, the group or the mode of the files and directories named by the parameter <code>paths</code> (or more than one of the three), as <code>owner</code>, <code>group</code> and <code>mode</code> say. The mode is a maximum: a file with fewer permissions passes, and one with any other permission or special bit fails. Only what is at the path itself is looked at: not what is in a directory, and never what is in a file. A symbolic link of root is judged by what it leads to; any other link, and one that leads nowhere, is an error, and one to /dev/null counts as no file. With an ACL, the group digit of the mode is the most that its entries give, so a grant beyond <code>mode</code> fails; one within it does not. A file that does not exist is an error, or not applicable where <code>missing</code> says so. The profile that uses this check says which files and what they need. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> Whoever owns a system file, or can write it, decides what it says: who has an account, what is logged, which program runs. A file with password hashes or logs must not be readable by everyone either.</p>
+<p><b>How to fix it.</b> Set what the evidence names on the listed file: <code>chown &lt;owner&gt; &lt;file&gt;</code>, <code>chgrp &lt;group&gt; &lt;file&gt;</code> or <code>chmod &lt;mode&gt; &lt;file&gt;</code>. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back all three.</p>
+<p class="muted">Values used for this control: <code>group</code> = <code>root</code>, <code>paths</code> = <code>/etc/group</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-232100">
+<h2><span class="cid">RHEL-09-232100</span> root owns /etc/group-</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>files.path-perms</code> A file or directory that the control names has the required owner, group or mode</h3>
+<p>Checks the owner, the group or the mode of the files and directories named by the parameter <code>paths</code> (or more than one of the three), as <code>owner</code>, <code>group</code> and <code>mode</code> say. The mode is a maximum: a file with fewer permissions passes, and one with any other permission or special bit fails. Only what is at the path itself is looked at: not what is in a directory, and never what is in a file. A symbolic link of root is judged by what it leads to; any other link, and one that leads nowhere, is an error, and one to /dev/null counts as no file. With an ACL, the group digit of the mode is the most that its entries give, so a grant beyond <code>mode</code> fails; one within it does not. A file that does not exist is an error, or not applicable where <code>missing</code> says so. The profile that uses this check says which files and what they need. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> Whoever owns a system file, or can write it, decides what it says: who has an account, what is logged, which program runs. A file with password hashes or logs must not be readable by everyone either.</p>
+<p><b>How to fix it.</b> Set what the evidence names on the listed file: <code>chown &lt;owner&gt; &lt;file&gt;</code>, <code>chgrp &lt;group&gt; &lt;file&gt;</code> or <code>chmod &lt;mode&gt; &lt;file&gt;</code>. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back all three.</p>
+<p class="muted">Values used for this control: <code>missing</code> = <code>not_applicable</code>, <code>owner</code> = <code>root</code>, <code>paths</code> = <code>/etc/group-</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-232103">
+<h2><span class="cid">RHEL-09-232103</span> root owns /etc/audit</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>files.path-perms</code> A file or directory that the control names has the required owner, group or mode</h3>
+<p>Checks the owner, the group or the mode of the files and directories named by the parameter <code>paths</code> (or more than one of the three), as <code>owner</code>, <code>group</code> and <code>mode</code> say. The mode is a maximum: a file with fewer permissions passes, and one with any other permission or special bit fails. Only what is at the path itself is looked at: not what is in a directory, and never what is in a file. A symbolic link of root is judged by what it leads to; any other link, and one that leads nowhere, is an error, and one to /dev/null counts as no file. With an ACL, the group digit of the mode is the most that its entries give, so a grant beyond <code>mode</code> fails; one within it does not. A file that does not exist is an error, or not applicable where <code>missing</code> says so. The profile that uses this check says which files and what they need. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> Whoever owns a system file, or can write it, decides what it says: who has an account, what is logged, which program runs. A file with password hashes or logs must not be readable by everyone either.</p>
+<p><b>How to fix it.</b> Set what the evidence names on the listed file: <code>chown &lt;owner&gt; &lt;file&gt;</code>, <code>chgrp &lt;group&gt; &lt;file&gt;</code> or <code>chmod &lt;mode&gt; &lt;file&gt;</code>. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back all three.</p>
+<p class="muted">Values used for this control: <code>missing</code> = <code>not_applicable</code>, <code>owner</code> = <code>root</code>, <code>paths</code> = <code>/etc/audit</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-232104">
+<h2><span class="cid">RHEL-09-232104</span> /etc/audit has the group root</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>files.path-perms</code> A file or directory that the control names has the required owner, group or mode</h3>
+<p>Checks the owner, the group or the mode of the files and directories named by the parameter <code>paths</code> (or more than one of the three), as <code>owner</code>, <code>group</code> and <code>mode</code> say. The mode is a maximum: a file with fewer permissions passes, and one with any other permission or special bit fails. Only what is at the path itself is looked at: not what is in a directory, and never what is in a file. A symbolic link of root is judged by what it leads to; any other link, and one that leads nowhere, is an error, and one to /dev/null counts as no file. With an ACL, the group digit of the mode is the most that its entries give, so a grant beyond <code>mode</code> fails; one within it does not. A file that does not exist is an error, or not applicable where <code>missing</code> says so. The profile that uses this check says which files and what they need. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> Whoever owns a system file, or can write it, decides what it says: who has an account, what is logged, which program runs. A file with password hashes or logs must not be readable by everyone either.</p>
+<p><b>How to fix it.</b> Set what the evidence names on the listed file: <code>chown &lt;owner&gt; &lt;file&gt;</code>, <code>chgrp &lt;group&gt; &lt;file&gt;</code> or <code>chmod &lt;mode&gt; &lt;file&gt;</code>. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back all three.</p>
+<p class="muted">Values used for this control: <code>group</code> = <code>root</code>, <code>missing</code> = <code>not_applicable</code>, <code>paths</code> = <code>/etc/audit</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-232105">
+<h2><span class="cid">RHEL-09-232105</span> /etc/group- has the group root</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>files.path-perms</code> A file or directory that the control names has the required owner, group or mode</h3>
+<p>Checks the owner, the group or the mode of the files and directories named by the parameter <code>paths</code> (or more than one of the three), as <code>owner</code>, <code>group</code> and <code>mode</code> say. The mode is a maximum: a file with fewer permissions passes, and one with any other permission or special bit fails. Only what is at the path itself is looked at: not what is in a directory, and never what is in a file. A symbolic link of root is judged by what it leads to; any other link, and one that leads nowhere, is an error, and one to /dev/null counts as no file. With an ACL, the group digit of the mode is the most that its entries give, so a grant beyond <code>mode</code> fails; one within it does not. A file that does not exist is an error, or not applicable where <code>missing</code> says so. The profile that uses this check says which files and what they need. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> Whoever owns a system file, or can write it, decides what it says: who has an account, what is logged, which program runs. A file with password hashes or logs must not be readable by everyone either.</p>
+<p><b>How to fix it.</b> Set what the evidence names on the listed file: <code>chown &lt;owner&gt; &lt;file&gt;</code>, <code>chgrp &lt;group&gt; &lt;file&gt;</code> or <code>chmod &lt;mode&gt; &lt;file&gt;</code>. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back all three.</p>
+<p class="muted">Values used for this control: <code>group</code> = <code>root</code>, <code>missing</code> = <code>not_applicable</code>, <code>paths</code> = <code>/etc/group-</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-232110">
+<h2><span class="cid">RHEL-09-232110</span> root owns /etc/gshadow</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>files.path-perms</code> A file or directory that the control names has the required owner, group or mode</h3>
+<p>Checks the owner, the group or the mode of the files and directories named by the parameter <code>paths</code> (or more than one of the three), as <code>owner</code>, <code>group</code> and <code>mode</code> say. The mode is a maximum: a file with fewer permissions passes, and one with any other permission or special bit fails. Only what is at the path itself is looked at: not what is in a directory, and never what is in a file. A symbolic link of root is judged by what it leads to; any other link, and one that leads nowhere, is an error, and one to /dev/null counts as no file. With an ACL, the group digit of the mode is the most that its entries give, so a grant beyond <code>mode</code> fails; one within it does not. A file that does not exist is an error, or not applicable where <code>missing</code> says so. The profile that uses this check says which files and what they need. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> Whoever owns a system file, or can write it, decides what it says: who has an account, what is logged, which program runs. A file with password hashes or logs must not be readable by everyone either.</p>
+<p><b>How to fix it.</b> Set what the evidence names on the listed file: <code>chown &lt;owner&gt; &lt;file&gt;</code>, <code>chgrp &lt;group&gt; &lt;file&gt;</code> or <code>chmod &lt;mode&gt; &lt;file&gt;</code>. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back all three.</p>
+<p class="muted">Values used for this control: <code>owner</code> = <code>root</code>, <code>paths</code> = <code>/etc/gshadow</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-232115">
+<h2><span class="cid">RHEL-09-232115</span> /etc/gshadow has the group root</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>files.path-perms</code> A file or directory that the control names has the required owner, group or mode</h3>
+<p>Checks the owner, the group or the mode of the files and directories named by the parameter <code>paths</code> (or more than one of the three), as <code>owner</code>, <code>group</code> and <code>mode</code> say. The mode is a maximum: a file with fewer permissions passes, and one with any other permission or special bit fails. Only what is at the path itself is looked at: not what is in a directory, and never what is in a file. A symbolic link of root is judged by what it leads to; any other link, and one that leads nowhere, is an error, and one to /dev/null counts as no file. With an ACL, the group digit of the mode is the most that its entries give, so a grant beyond <code>mode</code> fails; one within it does not. A file that does not exist is an error, or not applicable where <code>missing</code> says so. The profile that uses this check says which files and what they need. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> Whoever owns a system file, or can write it, decides what it says: who has an account, what is logged, which program runs. A file with password hashes or logs must not be readable by everyone either.</p>
+<p><b>How to fix it.</b> Set what the evidence names on the listed file: <code>chown &lt;owner&gt; &lt;file&gt;</code>, <code>chgrp &lt;group&gt; &lt;file&gt;</code> or <code>chmod &lt;mode&gt; &lt;file&gt;</code>. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back all three.</p>
+<p class="muted">Values used for this control: <code>group</code> = <code>root</code>, <code>paths</code> = <code>/etc/gshadow</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-232120">
+<h2><span class="cid">RHEL-09-232120</span> root owns /etc/gshadow-</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>files.path-perms</code> A file or directory that the control names has the required owner, group or mode</h3>
+<p>Checks the owner, the group or the mode of the files and directories named by the parameter <code>paths</code> (or more than one of the three), as <code>owner</code>, <code>group</code> and <code>mode</code> say. The mode is a maximum: a file with fewer permissions passes, and one with any other permission or special bit fails. Only what is at the path itself is looked at: not what is in a directory, and never what is in a file. A symbolic link of root is judged by what it leads to; any other link, and one that leads nowhere, is an error, and one to /dev/null counts as no file. With an ACL, the group digit of the mode is the most that its entries give, so a grant beyond <code>mode</code> fails; one within it does not. A file that does not exist is an error, or not applicable where <code>missing</code> says so. The profile that uses this check says which files and what they need. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> Whoever owns a system file, or can write it, decides what it says: who has an account, what is logged, which program runs. A file with password hashes or logs must not be readable by everyone either.</p>
+<p><b>How to fix it.</b> Set what the evidence names on the listed file: <code>chown &lt;owner&gt; &lt;file&gt;</code>, <code>chgrp &lt;group&gt; &lt;file&gt;</code> or <code>chmod &lt;mode&gt; &lt;file&gt;</code>. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back all three.</p>
+<p class="muted">Values used for this control: <code>missing</code> = <code>not_applicable</code>, <code>owner</code> = <code>root</code>, <code>paths</code> = <code>/etc/gshadow-</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-232125">
+<h2><span class="cid">RHEL-09-232125</span> /etc/gshadow- has the group root</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>files.path-perms</code> A file or directory that the control names has the required owner, group or mode</h3>
+<p>Checks the owner, the group or the mode of the files and directories named by the parameter <code>paths</code> (or more than one of the three), as <code>owner</code>, <code>group</code> and <code>mode</code> say. The mode is a maximum: a file with fewer permissions passes, and one with any other permission or special bit fails. Only what is at the path itself is looked at: not what is in a directory, and never what is in a file. A symbolic link of root is judged by what it leads to; any other link, and one that leads nowhere, is an error, and one to /dev/null counts as no file. With an ACL, the group digit of the mode is the most that its entries give, so a grant beyond <code>mode</code> fails; one within it does not. A file that does not exist is an error, or not applicable where <code>missing</code> says so. The profile that uses this check says which files and what they need. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> Whoever owns a system file, or can write it, decides what it says: who has an account, what is logged, which program runs. A file with password hashes or logs must not be readable by everyone either.</p>
+<p><b>How to fix it.</b> Set what the evidence names on the listed file: <code>chown &lt;owner&gt; &lt;file&gt;</code>, <code>chgrp &lt;group&gt; &lt;file&gt;</code> or <code>chmod &lt;mode&gt; &lt;file&gt;</code>. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back all three.</p>
+<p class="muted">Values used for this control: <code>group</code> = <code>root</code>, <code>missing</code> = <code>not_applicable</code>, <code>paths</code> = <code>/etc/gshadow-</code></p>
 </div>
 </section>
 <section class="control" id="rhel-09-232130">
@@ -582,6 +847,39 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p><b>How to fix it.</b> Run <code>chown root /etc/passwd</code> and <code>chmod 644 /etc/passwd</code>.</p>
 </div>
 </section>
+<section class="control" id="rhel-09-232135">
+<h2><span class="cid">RHEL-09-232135</span> /etc/passwd has the group root</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>files.path-perms</code> A file or directory that the control names has the required owner, group or mode</h3>
+<p>Checks the owner, the group or the mode of the files and directories named by the parameter <code>paths</code> (or more than one of the three), as <code>owner</code>, <code>group</code> and <code>mode</code> say. The mode is a maximum: a file with fewer permissions passes, and one with any other permission or special bit fails. Only what is at the path itself is looked at: not what is in a directory, and never what is in a file. A symbolic link of root is judged by what it leads to; any other link, and one that leads nowhere, is an error, and one to /dev/null counts as no file. With an ACL, the group digit of the mode is the most that its entries give, so a grant beyond <code>mode</code> fails; one within it does not. A file that does not exist is an error, or not applicable where <code>missing</code> says so. The profile that uses this check says which files and what they need. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> Whoever owns a system file, or can write it, decides what it says: who has an account, what is logged, which program runs. A file with password hashes or logs must not be readable by everyone either.</p>
+<p><b>How to fix it.</b> Set what the evidence names on the listed file: <code>chown &lt;owner&gt; &lt;file&gt;</code>, <code>chgrp &lt;group&gt; &lt;file&gt;</code> or <code>chmod &lt;mode&gt; &lt;file&gt;</code>. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back all three.</p>
+<p class="muted">Values used for this control: <code>group</code> = <code>root</code>, <code>paths</code> = <code>/etc/passwd</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-232140">
+<h2><span class="cid">RHEL-09-232140</span> root owns /etc/passwd-</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>files.path-perms</code> A file or directory that the control names has the required owner, group or mode</h3>
+<p>Checks the owner, the group or the mode of the files and directories named by the parameter <code>paths</code> (or more than one of the three), as <code>owner</code>, <code>group</code> and <code>mode</code> say. The mode is a maximum: a file with fewer permissions passes, and one with any other permission or special bit fails. Only what is at the path itself is looked at: not what is in a directory, and never what is in a file. A symbolic link of root is judged by what it leads to; any other link, and one that leads nowhere, is an error, and one to /dev/null counts as no file. With an ACL, the group digit of the mode is the most that its entries give, so a grant beyond <code>mode</code> fails; one within it does not. A file that does not exist is an error, or not applicable where <code>missing</code> says so. The profile that uses this check says which files and what they need. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> Whoever owns a system file, or can write it, decides what it says: who has an account, what is logged, which program runs. A file with password hashes or logs must not be readable by everyone either.</p>
+<p><b>How to fix it.</b> Set what the evidence names on the listed file: <code>chown &lt;owner&gt; &lt;file&gt;</code>, <code>chgrp &lt;group&gt; &lt;file&gt;</code> or <code>chmod &lt;mode&gt; &lt;file&gt;</code>. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back all three.</p>
+<p class="muted">Values used for this control: <code>missing</code> = <code>not_applicable</code>, <code>owner</code> = <code>root</code>, <code>paths</code> = <code>/etc/passwd-</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-232145">
+<h2><span class="cid">RHEL-09-232145</span> /etc/passwd- has the group root</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>files.path-perms</code> A file or directory that the control names has the required owner, group or mode</h3>
+<p>Checks the owner, the group or the mode of the files and directories named by the parameter <code>paths</code> (or more than one of the three), as <code>owner</code>, <code>group</code> and <code>mode</code> say. The mode is a maximum: a file with fewer permissions passes, and one with any other permission or special bit fails. Only what is at the path itself is looked at: not what is in a directory, and never what is in a file. A symbolic link of root is judged by what it leads to; any other link, and one that leads nowhere, is an error, and one to /dev/null counts as no file. With an ACL, the group digit of the mode is the most that its entries give, so a grant beyond <code>mode</code> fails; one within it does not. A file that does not exist is an error, or not applicable where <code>missing</code> says so. The profile that uses this check says which files and what they need. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> Whoever owns a system file, or can write it, decides what it says: who has an account, what is logged, which program runs. A file with password hashes or logs must not be readable by everyone either.</p>
+<p><b>How to fix it.</b> Set what the evidence names on the listed file: <code>chown &lt;owner&gt; &lt;file&gt;</code>, <code>chgrp &lt;group&gt; &lt;file&gt;</code> or <code>chmod &lt;mode&gt; &lt;file&gt;</code>. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back all three.</p>
+<p class="muted">Values used for this control: <code>group</code> = <code>root</code>, <code>missing</code> = <code>not_applicable</code>, <code>paths</code> = <code>/etc/passwd-</code></p>
+</div>
+</section>
 <section class="control" id="rhel-09-232150">
 <h2><span class="cid">RHEL-09-232150</span> root owns /etc/shadow</h2>
 <p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
@@ -590,6 +888,116 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p>Checks that /etc/shadow is owned by root with mode 0400 or stricter. Debian-family systems ship it as 0640 with group shadow, which this check reports.</p>
 <p><b>Why it matters.</b> Password hashes in /etc/shadow can be cracked offline by anyone who can read them.</p>
 <p><b>How to fix it.</b> Run <code>chown root /etc/shadow</code> and <code>chmod 400 /etc/shadow</code>.</p>
+</div>
+</section>
+<section class="control" id="rhel-09-232155">
+<h2><span class="cid">RHEL-09-232155</span> /etc/shadow has the group root</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>files.path-perms</code> A file or directory that the control names has the required owner, group or mode</h3>
+<p>Checks the owner, the group or the mode of the files and directories named by the parameter <code>paths</code> (or more than one of the three), as <code>owner</code>, <code>group</code> and <code>mode</code> say. The mode is a maximum: a file with fewer permissions passes, and one with any other permission or special bit fails. Only what is at the path itself is looked at: not what is in a directory, and never what is in a file. A symbolic link of root is judged by what it leads to; any other link, and one that leads nowhere, is an error, and one to /dev/null counts as no file. With an ACL, the group digit of the mode is the most that its entries give, so a grant beyond <code>mode</code> fails; one within it does not. A file that does not exist is an error, or not applicable where <code>missing</code> says so. The profile that uses this check says which files and what they need. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> Whoever owns a system file, or can write it, decides what it says: who has an account, what is logged, which program runs. A file with password hashes or logs must not be readable by everyone either.</p>
+<p><b>How to fix it.</b> Set what the evidence names on the listed file: <code>chown &lt;owner&gt; &lt;file&gt;</code>, <code>chgrp &lt;group&gt; &lt;file&gt;</code> or <code>chmod &lt;mode&gt; &lt;file&gt;</code>. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back all three.</p>
+<p class="muted">Values used for this control: <code>group</code> = <code>root</code>, <code>paths</code> = <code>/etc/shadow</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-232160">
+<h2><span class="cid">RHEL-09-232160</span> root owns /etc/shadow-</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>files.path-perms</code> A file or directory that the control names has the required owner, group or mode</h3>
+<p>Checks the owner, the group or the mode of the files and directories named by the parameter <code>paths</code> (or more than one of the three), as <code>owner</code>, <code>group</code> and <code>mode</code> say. The mode is a maximum: a file with fewer permissions passes, and one with any other permission or special bit fails. Only what is at the path itself is looked at: not what is in a directory, and never what is in a file. A symbolic link of root is judged by what it leads to; any other link, and one that leads nowhere, is an error, and one to /dev/null counts as no file. With an ACL, the group digit of the mode is the most that its entries give, so a grant beyond <code>mode</code> fails; one within it does not. A file that does not exist is an error, or not applicable where <code>missing</code> says so. The profile that uses this check says which files and what they need. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> Whoever owns a system file, or can write it, decides what it says: who has an account, what is logged, which program runs. A file with password hashes or logs must not be readable by everyone either.</p>
+<p><b>How to fix it.</b> Set what the evidence names on the listed file: <code>chown &lt;owner&gt; &lt;file&gt;</code>, <code>chgrp &lt;group&gt; &lt;file&gt;</code> or <code>chmod &lt;mode&gt; &lt;file&gt;</code>. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back all three.</p>
+<p class="muted">Values used for this control: <code>missing</code> = <code>not_applicable</code>, <code>owner</code> = <code>root</code>, <code>paths</code> = <code>/etc/shadow-</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-232165">
+<h2><span class="cid">RHEL-09-232165</span> /etc/shadow- has the group root</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>files.path-perms</code> A file or directory that the control names has the required owner, group or mode</h3>
+<p>Checks the owner, the group or the mode of the files and directories named by the parameter <code>paths</code> (or more than one of the three), as <code>owner</code>, <code>group</code> and <code>mode</code> say. The mode is a maximum: a file with fewer permissions passes, and one with any other permission or special bit fails. Only what is at the path itself is looked at: not what is in a directory, and never what is in a file. A symbolic link of root is judged by what it leads to; any other link, and one that leads nowhere, is an error, and one to /dev/null counts as no file. With an ACL, the group digit of the mode is the most that its entries give, so a grant beyond <code>mode</code> fails; one within it does not. A file that does not exist is an error, or not applicable where <code>missing</code> says so. The profile that uses this check says which files and what they need. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> Whoever owns a system file, or can write it, decides what it says: who has an account, what is logged, which program runs. A file with password hashes or logs must not be readable by everyone either.</p>
+<p><b>How to fix it.</b> Set what the evidence names on the listed file: <code>chown &lt;owner&gt; &lt;file&gt;</code>, <code>chgrp &lt;group&gt; &lt;file&gt;</code> or <code>chmod &lt;mode&gt; &lt;file&gt;</code>. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back all three.</p>
+<p class="muted">Values used for this control: <code>group</code> = <code>root</code>, <code>missing</code> = <code>not_applicable</code>, <code>paths</code> = <code>/etc/shadow-</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-232170">
+<h2><span class="cid">RHEL-09-232170</span> root owns /var/log</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>files.path-perms</code> A file or directory that the control names has the required owner, group or mode</h3>
+<p>Checks the owner, the group or the mode of the files and directories named by the parameter <code>paths</code> (or more than one of the three), as <code>owner</code>, <code>group</code> and <code>mode</code> say. The mode is a maximum: a file with fewer permissions passes, and one with any other permission or special bit fails. Only what is at the path itself is looked at: not what is in a directory, and never what is in a file. A symbolic link of root is judged by what it leads to; any other link, and one that leads nowhere, is an error, and one to /dev/null counts as no file. With an ACL, the group digit of the mode is the most that its entries give, so a grant beyond <code>mode</code> fails; one within it does not. A file that does not exist is an error, or not applicable where <code>missing</code> says so. The profile that uses this check says which files and what they need. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> Whoever owns a system file, or can write it, decides what it says: who has an account, what is logged, which program runs. A file with password hashes or logs must not be readable by everyone either.</p>
+<p><b>How to fix it.</b> Set what the evidence names on the listed file: <code>chown &lt;owner&gt; &lt;file&gt;</code>, <code>chgrp &lt;group&gt; &lt;file&gt;</code> or <code>chmod &lt;mode&gt; &lt;file&gt;</code>. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back all three.</p>
+<p class="muted">Values used for this control: <code>owner</code> = <code>root</code>, <code>paths</code> = <code>/var/log</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-232175">
+<h2><span class="cid">RHEL-09-232175</span> /var/log has the group root</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>files.path-perms</code> A file or directory that the control names has the required owner, group or mode</h3>
+<p>Checks the owner, the group or the mode of the files and directories named by the parameter <code>paths</code> (or more than one of the three), as <code>owner</code>, <code>group</code> and <code>mode</code> say. The mode is a maximum: a file with fewer permissions passes, and one with any other permission or special bit fails. Only what is at the path itself is looked at: not what is in a directory, and never what is in a file. A symbolic link of root is judged by what it leads to; any other link, and one that leads nowhere, is an error, and one to /dev/null counts as no file. With an ACL, the group digit of the mode is the most that its entries give, so a grant beyond <code>mode</code> fails; one within it does not. A file that does not exist is an error, or not applicable where <code>missing</code> says so. The profile that uses this check says which files and what they need. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> Whoever owns a system file, or can write it, decides what it says: who has an account, what is logged, which program runs. A file with password hashes or logs must not be readable by everyone either.</p>
+<p><b>How to fix it.</b> Set what the evidence names on the listed file: <code>chown &lt;owner&gt; &lt;file&gt;</code>, <code>chgrp &lt;group&gt; &lt;file&gt;</code> or <code>chmod &lt;mode&gt; &lt;file&gt;</code>. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back all three.</p>
+<p class="muted">Values used for this control: <code>group</code> = <code>root</code>, <code>paths</code> = <code>/var/log</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-232180">
+<h2><span class="cid">RHEL-09-232180</span> root owns /var/log/messages</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>files.path-perms</code> A file or directory that the control names has the required owner, group or mode</h3>
+<p>Checks the owner, the group or the mode of the files and directories named by the parameter <code>paths</code> (or more than one of the three), as <code>owner</code>, <code>group</code> and <code>mode</code> say. The mode is a maximum: a file with fewer permissions passes, and one with any other permission or special bit fails. Only what is at the path itself is looked at: not what is in a directory, and never what is in a file. A symbolic link of root is judged by what it leads to; any other link, and one that leads nowhere, is an error, and one to /dev/null counts as no file. With an ACL, the group digit of the mode is the most that its entries give, so a grant beyond <code>mode</code> fails; one within it does not. A file that does not exist is an error, or not applicable where <code>missing</code> says so. The profile that uses this check says which files and what they need. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> Whoever owns a system file, or can write it, decides what it says: who has an account, what is logged, which program runs. A file with password hashes or logs must not be readable by everyone either.</p>
+<p><b>How to fix it.</b> Set what the evidence names on the listed file: <code>chown &lt;owner&gt; &lt;file&gt;</code>, <code>chgrp &lt;group&gt; &lt;file&gt;</code> or <code>chmod &lt;mode&gt; &lt;file&gt;</code>. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back all three.</p>
+<p class="muted">Values used for this control: <code>missing</code> = <code>not_applicable</code>, <code>owner</code> = <code>root</code>, <code>paths</code> = <code>/var/log/messages</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-232185">
+<h2><span class="cid">RHEL-09-232185</span> /var/log/messages has the group root</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>files.path-perms</code> A file or directory that the control names has the required owner, group or mode</h3>
+<p>Checks the owner, the group or the mode of the files and directories named by the parameter <code>paths</code> (or more than one of the three), as <code>owner</code>, <code>group</code> and <code>mode</code> say. The mode is a maximum: a file with fewer permissions passes, and one with any other permission or special bit fails. Only what is at the path itself is looked at: not what is in a directory, and never what is in a file. A symbolic link of root is judged by what it leads to; any other link, and one that leads nowhere, is an error, and one to /dev/null counts as no file. With an ACL, the group digit of the mode is the most that its entries give, so a grant beyond <code>mode</code> fails; one within it does not. A file that does not exist is an error, or not applicable where <code>missing</code> says so. The profile that uses this check says which files and what they need. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> Whoever owns a system file, or can write it, decides what it says: who has an account, what is logged, which program runs. A file with password hashes or logs must not be readable by everyone either.</p>
+<p><b>How to fix it.</b> Set what the evidence names on the listed file: <code>chown &lt;owner&gt; &lt;file&gt;</code>, <code>chgrp &lt;group&gt; &lt;file&gt;</code> or <code>chmod &lt;mode&gt; &lt;file&gt;</code>. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back all three.</p>
+<p class="muted">Values used for this control: <code>group</code> = <code>root</code>, <code>missing</code> = <code>not_applicable</code>, <code>paths</code> = <code>/var/log/messages</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-232220">
+<h2><span class="cid">RHEL-09-232220</span> root owns the audit tools and rsyslogd</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>files.path-perms</code> A file or directory that the control names has the required owner, group or mode</h3>
+<p>Checks the owner, the group or the mode of the files and directories named by the parameter <code>paths</code> (or more than one of the three), as <code>owner</code>, <code>group</code> and <code>mode</code> say. The mode is a maximum: a file with fewer permissions passes, and one with any other permission or special bit fails. Only what is at the path itself is looked at: not what is in a directory, and never what is in a file. A symbolic link of root is judged by what it leads to; any other link, and one that leads nowhere, is an error, and one to /dev/null counts as no file. With an ACL, the group digit of the mode is the most that its entries give, so a grant beyond <code>mode</code> fails; one within it does not. A file that does not exist is an error, or not applicable where <code>missing</code> says so. The profile that uses this check says which files and what they need. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> Whoever owns a system file, or can write it, decides what it says: who has an account, what is logged, which program runs. A file with password hashes or logs must not be readable by everyone either.</p>
+<p><b>How to fix it.</b> Set what the evidence names on the listed file: <code>chown &lt;owner&gt; &lt;file&gt;</code>, <code>chgrp &lt;group&gt; &lt;file&gt;</code> or <code>chmod &lt;mode&gt; &lt;file&gt;</code>. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back all three.</p>
+<p class="muted">Values used for this control: <code>missing</code> = <code>not_applicable</code>, <code>owner</code> = <code>root</code>, <code>paths</code> = <code>/sbin/auditctl, /sbin/aureport, /sbin/ausearch, /sbin/autrace, /sbin/auditd, /sbin/rsyslogd, /sbin/augenrules</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-232225">
+<h2><span class="cid">RHEL-09-232225</span> The audit tools and rsyslogd have the group root</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>files.path-perms</code> A file or directory that the control names has the required owner, group or mode</h3>
+<p>Checks the owner, the group or the mode of the files and directories named by the parameter <code>paths</code> (or more than one of the three), as <code>owner</code>, <code>group</code> and <code>mode</code> say. The mode is a maximum: a file with fewer permissions passes, and one with any other permission or special bit fails. Only what is at the path itself is looked at: not what is in a directory, and never what is in a file. A symbolic link of root is judged by what it leads to; any other link, and one that leads nowhere, is an error, and one to /dev/null counts as no file. With an ACL, the group digit of the mode is the most that its entries give, so a grant beyond <code>mode</code> fails; one within it does not. A file that does not exist is an error, or not applicable where <code>missing</code> says so. The profile that uses this check says which files and what they need. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> Whoever owns a system file, or can write it, decides what it says: who has an account, what is logged, which program runs. A file with password hashes or logs must not be readable by everyone either.</p>
+<p><b>How to fix it.</b> Set what the evidence names on the listed file: <code>chown &lt;owner&gt; &lt;file&gt;</code>, <code>chgrp &lt;group&gt; &lt;file&gt;</code> or <code>chmod &lt;mode&gt; &lt;file&gt;</code>. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back all three.</p>
+<p class="muted">Values used for this control: <code>group</code> = <code>root</code>, <code>missing</code> = <code>not_applicable</code>, <code>paths</code> = <code>/sbin/auditctl, /sbin/aureport, /sbin/ausearch, /sbin/autrace, /sbin/auditd, /sbin/rsyslogd, /sbin/augenrules</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-232270">
+<h2><span class="cid">RHEL-09-232270</span> Only root can use /etc/shadow (mode 0000)</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>files.path-perms</code> A file or directory that the control names has the required owner, group or mode</h3>
+<p>Checks the owner, the group or the mode of the files and directories named by the parameter <code>paths</code> (or more than one of the three), as <code>owner</code>, <code>group</code> and <code>mode</code> say. The mode is a maximum: a file with fewer permissions passes, and one with any other permission or special bit fails. Only what is at the path itself is looked at: not what is in a directory, and never what is in a file. A symbolic link of root is judged by what it leads to; any other link, and one that leads nowhere, is an error, and one to /dev/null counts as no file. With an ACL, the group digit of the mode is the most that its entries give, so a grant beyond <code>mode</code> fails; one within it does not. A file that does not exist is an error, or not applicable where <code>missing</code> says so. The profile that uses this check says which files and what they need. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> Whoever owns a system file, or can write it, decides what it says: who has an account, what is logged, which program runs. A file with password hashes or logs must not be readable by everyone either.</p>
+<p><b>How to fix it.</b> Set what the evidence names on the listed file: <code>chown &lt;owner&gt; &lt;file&gt;</code>, <code>chgrp &lt;group&gt; &lt;file&gt;</code> or <code>chmod &lt;mode&gt; &lt;file&gt;</code>. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back all three.</p>
+<p class="muted">Values used for this control: <code>mode</code> = <code>0000</code>, <code>paths</code> = <code>/etc/shadow</code></p>
 </div>
 </section>
 <section class="control" id="rhel-09-251010">

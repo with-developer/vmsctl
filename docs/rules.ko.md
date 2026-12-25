@@ -1948,7 +1948,7 @@ OpenSSH가 아닌 SSH 서버(dropbear, tinysshd, lshd, wolfsshd, Tectia)를 syst
 
 **조치 방법.** 필요 없는 서버라면 끄고, 필요하다면 점검 항목이 요구하는 대로 설정하세요. dropbear는 설정을 옵션으로 받습니다(Debian과 Ubuntu에서는 /etc/default/dropbear). `-w`는 root 로그인을, `-s`는 비밀번호 로그인을 거부하고, `-T`는 인증 시도 횟수를 제한하고, `-I`는 유휴 연결을 끊습니다. tinysshd는 비밀번호 로그인이 없지만 root가 키로 로그인할 수 있습니다.
 
-## stig-rhel9 (리비전 1)
+## stig-rhel9 (리비전 2)
 
 Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 
@@ -1957,6 +1957,8 @@ Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 | RHEL-09-211040 | 중간 | systemd 저널이 실행 중임 | [`services.unit-active`](#servicesunit-active) |
 | RHEL-09-211050 | 높음 | Ctrl-Alt-Delete로 호스트가 재부팅되지 않음 | [`services.unit-masked`](#servicesunit-masked) |
 | RHEL-09-211055 | 중간 | 디버그 셸을 시작할 수 없음 | [`services.unit-masked`](#servicesunit-masked) |
+| RHEL-09-212025 | 중간 | 부트로더 설정 grub.cfg의 그룹이 root임 | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-212030 | 중간 | 부트로더 설정 grub.cfg의 소유자가 root임 | [`files.path-perms`](#filespath-perms) |
 | RHEL-09-213010 | 중간 | 커널 메시지를 권한 있는 사용자만 볼 수 있음 | [`sysctl.dmesg-restrict`](#sysctldmesg-restrict) |
 | RHEL-09-213015 | 중간 | 일반 사용자가 커널을 프로파일링할 수 없음 | [`sysctl.parameter`](#sysctlparameter) |
 | RHEL-09-213020 | 중간 | 다른 커널을 메모리에 올려 두었다가 실행할 수 없음 | [`sysctl.parameter`](#sysctlparameter) |
@@ -1987,9 +1989,41 @@ Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 | RHEL-09-215100 | 높음 | 시스템 전체 암호화 정책(crypto-policies)이 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-215101 | 중간 | 감사 실패를 메일로 알릴 Postfix가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-231040 | 중간 | 자동 마운트 서비스(autofs)가 시작하지 않음 | [`services.no-automount`](#servicesno-automount) |
+| RHEL-09-232025 | 중간 | /var/log를 다른 사용자가 쓸 수 없음(0755 이하) | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232030 | 중간 | /var/log/messages를 아무나 읽을 수 없음(0640 이하) | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232035 | 중간 | 감사 도구와 rsyslogd를 다른 사용자가 쓸 수 없음(0755 이하) | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232055 | 중간 | /etc/group을 다른 사용자가 쓸 수 없음(0644 이하) | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232060 | 중간 | /etc/group-를 다른 사용자가 쓸 수 없음(0644 이하) | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232065 | 중간 | /etc/gshadow에 root만 접근할 수 있음(모드 0000) | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232070 | 중간 | /etc/gshadow-에 root만 접근할 수 있음(모드 0000) | [`files.path-perms`](#filespath-perms) |
 | RHEL-09-232075 | 중간 | /etc/passwd를 다른 사용자가 쓸 수 없음(0644 이하) | [`files.passwd-perms`](#filespasswd-perms) |
+| RHEL-09-232080 | 중간 | /etc/passwd-를 다른 사용자가 쓸 수 없음(0644 이하) | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232085 | 중간 | /etc/shadow-에 root만 접근할 수 있음(모드 0000) | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232090 | 중간 | /etc/group의 소유자가 root임 | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232095 | 중간 | /etc/group의 그룹이 root임 | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232100 | 중간 | /etc/group-의 소유자가 root임 | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232103 | 중간 | /etc/audit의 소유자가 root임 | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232104 | 중간 | /etc/audit의 그룹이 root임 | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232105 | 중간 | /etc/group-의 그룹이 root임 | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232110 | 중간 | /etc/gshadow의 소유자가 root임 | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232115 | 중간 | /etc/gshadow의 그룹이 root임 | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232120 | 중간 | /etc/gshadow-의 소유자가 root임 | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232125 | 중간 | /etc/gshadow-의 그룹이 root임 | [`files.path-perms`](#filespath-perms) |
 | RHEL-09-232130 | 중간 | /etc/passwd의 소유자가 root임 | [`files.passwd-perms`](#filespasswd-perms) |
+| RHEL-09-232135 | 중간 | /etc/passwd의 그룹이 root임 | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232140 | 중간 | /etc/passwd-의 소유자가 root임 | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232145 | 중간 | /etc/passwd-의 그룹이 root임 | [`files.path-perms`](#filespath-perms) |
 | RHEL-09-232150 | 중간 | /etc/shadow의 소유자가 root임 | [`files.shadow-perms`](#filesshadow-perms) |
+| RHEL-09-232155 | 중간 | /etc/shadow의 그룹이 root임 | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232160 | 중간 | /etc/shadow-의 소유자가 root임 | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232165 | 중간 | /etc/shadow-의 그룹이 root임 | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232170 | 중간 | /var/log의 소유자가 root임 | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232175 | 중간 | /var/log의 그룹이 root임 | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232180 | 중간 | /var/log/messages의 소유자가 root임 | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232185 | 중간 | /var/log/messages의 그룹이 root임 | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232220 | 중간 | 감사 도구와 rsyslogd의 소유자가 root임 | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232225 | 중간 | 감사 도구와 rsyslogd의 그룹이 root임 | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232270 | 중간 | /etc/shadow에 root만 접근할 수 있음(모드 0000) | [`files.path-perms`](#filespath-perms) |
 | RHEL-09-251010 | 중간 | firewalld가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-251015 | 중간 | firewalld가 실행 중임 | [`services.unit-active`](#servicesunit-active) |
 | RHEL-09-251045 | 중간 | 커널의 BPF 컴파일러가 모든 사용자에 대해 보호됨 | [`sysctl.parameter`](#sysctlparameter) |
@@ -2278,6 +2312,24 @@ root가 아닌데 UID가 0인 계정을 나열합니다.
 **이유.** /etc/passwd에 쓸 수 있는 사람은 UID 0인 계정을 추가할 수 있습니다.
 
 **조치 방법.** `chown root /etc/passwd`와 `chmod 644 /etc/passwd`를 실행하세요.
+
+#### `files.path-perms`
+
+점검 항목이 정한 파일이나 디렉터리의 소유자·그룹·모드가 요구와 같음 — 심각도 중간, 파일의 메타데이터를 읽습니다.
+
+매개변수 `paths`가 가리키는 파일과 디렉터리의 소유자, 그룹, 모드 중에서 `owner`, `group`, `mode`로 정한 것을 확인합니다. 모드는 상한입니다. 권한이 더 적으면 통과하고, 그 밖의 권한이나 특수 비트가 하나라도 있으면 실패합니다. 경로 자체만 보며 디렉터리 안의 파일은 보지 않고, 파일 내용은 절대 읽지 않습니다. 심볼릭 링크는 root의 것이면 가리키는 대상으로 판정하고, 다른 사용자의 링크이거나 대상이 없으면 오류이며, /dev/null을 가리키면 파일이 없는 것으로 봅니다. ACL이 있으면 모드의 그룹 자리가 ACL 항목이 줄 수 있는 최대 권한이므로, `mode`를 넘는 허용은 실패하고 그 안의 허용은 실패하지 않습니다. 파일이 없으면 오류이며, `missing`이 그렇게 정한 곳에서는 해당 없음입니다. 어느 파일에 무엇이 필요한지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+
+**이유.** 시스템 파일을 소유하거나 쓸 수 있는 사람은 그 내용을 정할 수 있습니다. 누가 계정을 갖는지, 무엇이 기록되는지, 어떤 프로그램이 실행되는지가 거기에 달려 있습니다. 비밀번호 해시나 로그가 있는 파일은 아무나 읽을 수 있어서도 안 됩니다.
+
+**조치 방법.** 나열된 파일에서 증거가 가리키는 것을 고치세요: `chown 소유자 파일`, `chgrp 그룹 파일`, `chmod 모드 파일`. 패키지가 설치한 파일이면 `rpm --restore 패키지`가 셋을 모두 되돌립니다.
+
+**매개변수** (설명은 영어).
+
+- `group` (string, 기본값 ``): The group they must have, or several separated by commas; empty: the group is not checked
+- `missing` (string, 기본값 `error`): What a file that does not exist is: error, fail, pass or not_applicable
+- `mode` (string, 기본값 ``): The most permissions they may have, for example 0644; empty: the mode is not checked
+- `owner` (string, 기본값 ``): The user who must own them, or several separated by commas; empty: the owner is not checked
+- `paths` (string, 기본값 ``): The files and directories, as absolute paths without wildcards; several are separated by commas (at most 10)
 
 #### `files.shadow-perms`
 

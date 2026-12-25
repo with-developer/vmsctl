@@ -362,7 +362,11 @@ func (e *evalEnv) evaluateCheck(cc *compiledCheck, params map[string]any) outcom
 
 	switch {
 	case c.File != nil:
-		return e.evalFile(c.File)
+		spec, err := c.File.withParams(params)
+		if err != nil {
+			return errorOutcome("%v", err)
+		}
+		return e.evalFile(spec)
 	case cc.setting != nil:
 		return e.evalSetting(cc, params, b)
 	case cc.expect != nil:

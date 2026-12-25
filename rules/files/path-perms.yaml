@@ -1,0 +1,159 @@
+id: files.path-perms
+version: 1
+title: A file or directory that the control names has the required owner, group or mode
+title_ko: 점검 항목이 정한 파일이나 디렉터리의 소유자·그룹·모드가 요구와 같음
+severity: medium
+description: >-
+  Checks the owner, the group or the mode of the files and directories named by the parameter `paths` (or more than one of the three), as
+  `owner`, `group` and `mode` say. The mode is a maximum: a file with fewer permissions passes, and one with any other permission or special
+  bit fails. Only what is at the path itself is looked at: not what is in a directory, and never what is in a file. A symbolic link of root
+  is judged by what it leads to; any other link, and one that leads nowhere, is an error, and one to /dev/null counts as no file. With an ACL, the group digit of the mode is the
+  most that its entries give, so a grant beyond `mode` fails; one within it does not. A file that does not exist is an error, or not
+  applicable where `missing` says so. The profile that uses this check says which files and what they need. Only a profile sets the parameters.
+description_ko: >-
+  매개변수 `paths`가 가리키는 파일과 디렉터리의 소유자, 그룹, 모드 중에서 `owner`, `group`, `mode`로 정한 것을 확인합니다. 모드는
+  상한입니다. 권한이 더 적으면 통과하고, 그 밖의 권한이나 특수 비트가 하나라도 있으면 실패합니다. 경로 자체만 보며 디렉터리 안의 파일은
+  보지 않고, 파일 내용은 절대 읽지 않습니다. 심볼릭 링크는 root의 것이면 가리키는 대상으로 판정하고, 다른 사용자의 링크이거나 대상이
+  없으면 오류이며, /dev/null을 가리키면 파일이 없는 것으로 봅니다. ACL이 있으면 모드의 그룹 자리가 ACL 항목이 줄 수 있는 최대 권한이므로, `mode`를 넘는 허용은 실패하고 그 안의 허용은
+  실패하지 않습니다. 파일이 없으면 오류이며, `missing`이 그렇게 정한 곳에서는 해당 없음입니다. 어느 파일에 무엇이 필요한지는 이 점검을
+  쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+rationale: >-
+  Whoever owns a system file, or can write it, decides what it says: who has an account, what is logged, which program runs. A file with
+  password hashes or logs must not be readable by everyone either.
+rationale_ko: >-
+  시스템 파일을 소유하거나 쓸 수 있는 사람은 그 내용을 정할 수 있습니다. 누가 계정을 갖는지, 무엇이 기록되는지, 어떤 프로그램이
+  실행되는지가 거기에 달려 있습니다. 비밀번호 해시나 로그가 있는 파일은 아무나 읽을 수 있어서도 안 됩니다.
+remediation: >-
+  Set what the evidence names on the listed file: `chown <owner> <file>`, `chgrp <group> <file>` or `chmod <mode> <file>`. For a file that a
+  package brings, `rpm --restore <package>` puts back all three.
+remediation_ko: >-
+  나열된 파일에서 증거가 가리키는 것을 고치세요: `chown 소유자 파일`, `chgrp 그룹 파일`, `chmod 모드 파일`. 패키지가 설치한 파일이면
+  `rpm --restore 패키지`가 셋을 모두 되돌립니다.
+applies: >-
+  params.paths != ""
+params:
+  paths: {type: string, default: "", description: "The files and directories, as absolute paths without wildcards; several are separated by commas (at most 10)"}
+  owner: {type: string, default: "", description: "The user who must own them, or several separated by commas; empty: the owner is not checked"}
+  group: {type: string, default: "", description: "The group they must have, or several separated by commas; empty: the group is not checked"}
+  mode: {type: string, default: "", description: "The most permissions they may have, for example 0644; empty: the mode is not checked"}
+  missing: {type: string, default: error, description: "What a file that does not exist is: error, fail, pass or not_applicable"}
+file:
+  paths: [params.paths]
+  owner: [params.owner]
+  group: [params.group]
+  mode: params.mode
+  missing: params.missing
+tests:
+  - name: the mode is the allowed one
+    params: {paths: /etc/group, mode: "0644"}
+    files:
+      /etc/group: {mode: "0644"}
+    want: PASS
+  - name: fewer permissions
+    params: {paths: /var/log/messages, mode: "0640"}
+    files:
+      /var/log/messages: {mode: "0600"}
+    want: PASS
+  - name: writable by the group
+    params: {paths: /etc/group, mode: "0644"}
+    files:
+      /etc/group: {mode: "0664"}
+    want: FAIL
+  - name: a special bit
+    params: {paths: /sbin/auditctl, mode: "0755"}
+    files:
+      /sbin/auditctl: {mode: "4755"}
+    want: FAIL
+  - name: no permission at all is allowed, and the file has none
+    params: {paths: /etc/gshadow, mode: "0000"}
+    files:
+      /etc/gshadow: {mode: "0000"}
+    want: PASS
+  - name: no permission at all is allowed, and root may read the file
+    params: {paths: /etc/gshadow, mode: "0000"}
+    files:
+      /etc/gshadow: {mode: "0400"}
+    want: FAIL
+  - name: the owner alone is asked for, whatever the group and the mode
+    params: {paths: /etc/passwd-, owner: root}
+    files:
+      /etc/passwd-: {mode: "0666", group: user}
+    want: PASS
+  - name: another owner
+    params: {paths: /etc/passwd-, owner: root}
+    files:
+      /etc/passwd-: {mode: "0644", owner: user}
+    want: FAIL
+  - name: another group
+    params: {paths: /etc/passwd, group: root}
+    files:
+      /etc/passwd: {mode: "0644", group: user}
+    want: FAIL
+  - name: a directory, whatever is in it
+    params: {paths: /var/log, owner: root, group: root, mode: "0755"}
+    files:
+      /var/log: {type: dir, mode: "0755"}
+      /var/log/app.log: {mode: "0666", owner: user}
+    want: PASS
+  - name: a directory that everyone can write
+    params: {paths: /var/log, mode: "0755"}
+    files:
+      /var/log: {type: dir, mode: "0777"}
+    want: FAIL
+  - name: one of several files
+    params: {paths: "/usr/sbin/auditctl, /usr/sbin/auditd", owner: root}
+    files:
+      /usr/sbin/auditctl: {mode: "0755"}
+      /usr/sbin/auditd: {mode: "0755", owner: user}
+    want: FAIL
+  - name: one of several files does not exist, and it need not
+    params: {paths: "/usr/sbin/auditctl,/usr/sbin/rsyslogd", owner: root, missing: not_applicable}
+    files:
+      /usr/sbin/auditctl: {mode: "0755"}
+    want: PASS
+  - name: one of several files does not exist
+    params: {paths: "/usr/sbin/auditctl,/usr/sbin/rsyslogd", owner: root}
+    files:
+      /usr/sbin/auditctl: {mode: "0755"}
+    want: ERROR
+  - name: no file, and there need be none
+    params: {paths: /etc/passwd-, mode: "0644", missing: not_applicable}
+    want: NOT_APPLICABLE
+  - name: no file
+    params: {paths: /etc/gshadow, mode: "0000"}
+    input: absent
+    want: ERROR
+  - name: a link to a file that everyone can write
+    params: {paths: /var/log/messages, mode: "0640", missing: not_applicable}
+    files:
+      /var/log/messages: {type: symlink, target: /srv/messages}
+      /srv/messages: {mode: "0666"}
+    want: FAIL
+  - name: a link to a file with the allowed mode
+    params: {paths: /var/log/messages, mode: "0640", missing: not_applicable}
+    files:
+      /var/log/messages: {type: symlink, target: /srv/messages}
+      /srv/messages: {mode: "0640"}
+    want: PASS
+  - name: a link that leads nowhere is not a missing file
+    params: {paths: /var/log/messages, mode: "0640", missing: not_applicable}
+    files:
+      /var/log/messages: {type: symlink, target: /srv/messages}
+    want: ERROR
+  - name: the directory cannot be read
+    params: {paths: /boot/grub2/grub.cfg, owner: root, missing: not_applicable}
+    input: unavailable
+    files:
+      /boot/grub2: {type: dir, mode: "0700", error: permission}
+      /boot/grub2/grub.cfg: {mode: "0600"}
+    want: ERROR
+  - name: a pattern is refused
+    params: {paths: "/etc/*", owner: root}
+    want: ERROR
+  - name: nothing is asked of the file
+    params: {paths: /etc/group}
+    files:
+      /etc/group: {mode: "0644"}
+    want: ERROR
+  - name: no profile names a file
+    want: NOT_APPLICABLE

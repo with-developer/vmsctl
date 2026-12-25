@@ -216,6 +216,10 @@ func (e *Engine) scan(ctx context.Context, h *hostfs.Host, opts Options, started
 			}
 		}
 		if f := in.cc.check.File; f != nil {
+			f, err := f.withParams(in.params)
+			if err != nil {
+				continue // the evaluation says it, when the check applies
+			}
 			for _, p := range f.Paths {
 				patterns[p] = patterns[p] || f.RootGroupWrite
 			}

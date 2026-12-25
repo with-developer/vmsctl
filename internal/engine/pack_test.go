@@ -204,6 +204,11 @@ func TestExtendLimitsAPacksFileChecks(t *testing.T) {
 			t.Errorf("%s was accepted", name)
 		}
 	}
+	// Not through a parameter either, whatever its default is.
+	spec := withPaths("[params.where]") + "params:\n  where: {type: string, default: /etc/motd}\n"
+	if _, err := builtin(t).Extend(source(map[string]string{"x-acme/motd-present.yaml": spec}, nil)); err == nil || !strings.Contains(err.Error(), "not with params.where") {
+		t.Errorf("a path from a parameter: %v", err)
+	}
 	for _, paths := range []string{"[/etc/motd]", "[/home/*/.ssh]", "[/home/*/.config/*]"} {
 		// no_match is required for a glob
 		spec := withPaths(paths)

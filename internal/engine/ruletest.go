@@ -147,10 +147,22 @@ func (e *Engine) evalCase(ctx context.Context, cc *compiledCheck, tc TestCase) (
 	if unavailable["os"] {
 		env.os = osFromFacts(nil) // not recognized, as when the os collector fails
 	}
+	params := effectiveParams(cc.check, nil)
+	for name, v := range tc.Params {
+		if err := checkParamValue(cc.check, name, v); err != nil {
+			return outcome{}, err
+		}
+		if n, ok := v.(int); ok {
+			v = int64(n)
+		}
+		params[name] = v
+	}
 	if f := cc.check.File; f != nil {
 		// File checks read the case's files through the real file collector.
-		if env.files, err = observeTestFiles(ctx, f, e.writers, m); err != nil {
-			return outcome{}, err
+		if f, err := f.withParams(params); err == nil { // else the evaluation says it, when the check applies
+			if env.files, err = observeTestFiles(ctx, f, e.writers, m); err != nil {
+				return outcome{}, err
+			}
 		}
 	}
 	for _, name := range cc.vars {
@@ -171,16 +183,6 @@ func (e *Engine) evalCase(ctx context.Context, cc *compiledCheck, tc TestCase) (
 			return outcome{}, fmt.Errorf("the check reads %s: give its facts or list it as unavailable", name)
 		}
 		env.collected[name] = &collected{facts: Facts{Value: v, Complete: !incomplete[name], Skipped: []string{"test"}}}
-	}
-	params := effectiveParams(cc.check, nil)
-	for name, v := range tc.Params {
-		if err := checkParamValue(cc.check, name, v); err != nil {
-			return outcome{}, err
-		}
-		if n, ok := v.(int); ok {
-			v = int64(n)
-		}
-		params[name] = v
 	}
 	return env.evaluate(cc, params), nil
 }
