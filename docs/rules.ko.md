@@ -458,11 +458,11 @@ sudoers 파일은 root 소유, 다른 사용자 쓰기 금지 — 심각도 중�
 
 강제 접근 제어가 켜져 있음 — 심각도 중간, 식을 평가합니다.
 
-SELinux는 /etc/selinux/config가 SELINUX=enforcing으로 설정되어 있는지 봅니다(permissive는 정책이 거부했을 일을 기록만 하고, disabled는 정책을 불러오지 않습니다). AppArmor는 apparmor 패키지가 설치되어 있고 그 유닛이 활성화되어 있는지 보며, Ubuntu와 Debian의 기본 상태입니다. 실행 중인 시스템에서는 설정된 모듈이 커널에도 켜져 있어야 합니다. 모듈 없이 시작한 커널(부팅 매개변수로 껐거나 모듈 없이 빌드한 커널로, 컨테이너 환경에서 흔합니다)이거나 부팅 뒤에 `setenforce 0`을 실행했다면 실패합니다. 마운트한 루트에서는 다음 부팅에 적용될 설정만 읽습니다. 이 두 가지만 찾습니다. SELinux는 설정 파일이 있는 모든 호스트에서, AppArmor는 Debian 계열 호스트에서만 봅니다(지원하는 RHEL 계열은 SELinux를 씁니다). systemd가 없으면 AppArmor의 유닛을 읽을 수 없으므로, 이때는 SELinux 설정 파일이 있는 곳에만 적용됩니다. 보안을 강화한 컨테이너 런타임으로 호스트를 감싸는 것처럼 서비스를 다른 방식으로 가두는 호스트라면, 그 이유를 적어 예외(waiver)로 기록하세요.
+SELinux는 /etc/selinux/config가 SELINUX=enforcing으로 설정되어 있는지 봅니다(permissive는 정책이 거부했을 일을 기록만 하고, disabled는 정책을 불러오지 않습니다). 파일은 부팅할 때 libselinux가 읽는 방식대로 읽습니다. SELINUX=와 이 모드 가운데 하나로 시작하는 첫 번째 줄이 적용되고, 값에 따옴표가 있거나 "=" 앞에 공백이 있는 줄은 무시되며, 적용할 줄이 없으면 permissive로 시작합니다. "=" 뒤에 공백이 있는 줄은 일부 버전의 libselinux만 읽으므로, 그 줄에 따라 판정이 달라지면 오류로 표시합니다. AppArmor는 apparmor 패키지가 설치되어 있고 그 유닛이 활성화되어 있는지 보며, Ubuntu와 Debian의 기본 상태입니다. 실행 중인 시스템에서는 설정된 모듈이 커널에도 켜져 있어야 합니다. 모듈 없이 시작한 커널(부팅 매개변수로 껐거나 모듈 없이 빌드한 커널로, 컨테이너 환경에서 흔합니다)이거나 부팅 뒤에 `setenforce 0`을 실행했다면 실패합니다. 마운트한 루트에서는 다음 부팅에 적용될 설정만 읽습니다. 이 두 가지만 찾습니다. SELinux는 설정 파일이 있는 모든 호스트에서, AppArmor는 Debian 계열 호스트에서만 봅니다(지원하는 RHEL 계열은 SELinux를 씁니다). systemd가 없으면 AppArmor의 유닛을 읽을 수 없으므로, 이때는 SELinux 설정 파일이 있는 곳에만 적용됩니다. 보안을 강화한 컨테이너 런타임으로 호스트를 감싸는 것처럼 서비스를 다른 방식으로 가두는 호스트라면, 그 이유를 적어 예외(waiver)로 기록하세요.
 
 **이유.** 강제 접근 제어는 서비스 자체의 권한과 상관없이 침해된 서비스가 닿을 수 있는 범위를 제한합니다. 그래서 웹 서버의 취약점 하나가 호스트의 나머지를 넘겨주지 않습니다.
 
-**조치 방법.** RHEL 계열: /etc/selinux/config에 `SELINUX=enforcing`을 설정하고 `setenforce 1`을 실행하세요(SELinux를 꺼 두었던 호스트는 먼저 `touch /.autorelabel`로 파일에 레이블을 다시 붙이고 재부팅합니다). Debian과 Ubuntu: `apt install apparmor apparmor-utils`, `systemctl enable --now apparmor`. 커널에 모듈이 없다면 커널 부팅 매개변수에서 `apparmor=0`, `selinux=0`이나 이 모듈이 빠진 `lsm=`을 지우고 재부팅하세요. 컨테이너는 호스트의 커널을 그대로 쓰므로 호스트에서 켜야 합니다.
+**조치 방법.** RHEL 계열: /etc/selinux/config에 `SELINUX=enforcing`을 따옴표와 공백 없이 한 번만 설정하고 `setenforce 1`을 실행하세요(SELinux를 꺼 두었던 호스트는 먼저 `touch /.autorelabel`로 파일에 레이블을 다시 붙이고 재부팅합니다). Debian과 Ubuntu: `apt install apparmor apparmor-utils`, `systemctl enable --now apparmor`. 커널에 모듈이 없다면 커널 부팅 매개변수에서 `apparmor=0`, `selinux=0`이나 이 모듈이 빠진 `lsm=`을 지우고 재부팅하세요. 컨테이너는 호스트의 커널을 그대로 쓰므로 호스트에서 켜야 합니다.
 
 #### `services.no-finger`
 
@@ -2264,11 +2264,11 @@ root가 아닌데 UID가 0인 계정을 나열합니다.
 
 강제 접근 제어가 켜져 있음 — 심각도 중간, 식을 평가합니다.
 
-SELinux는 /etc/selinux/config가 SELINUX=enforcing으로 설정되어 있는지 봅니다(permissive는 정책이 거부했을 일을 기록만 하고, disabled는 정책을 불러오지 않습니다). AppArmor는 apparmor 패키지가 설치되어 있고 그 유닛이 활성화되어 있는지 보며, Ubuntu와 Debian의 기본 상태입니다. 실행 중인 시스템에서는 설정된 모듈이 커널에도 켜져 있어야 합니다. 모듈 없이 시작한 커널(부팅 매개변수로 껐거나 모듈 없이 빌드한 커널로, 컨테이너 환경에서 흔합니다)이거나 부팅 뒤에 `setenforce 0`을 실행했다면 실패합니다. 마운트한 루트에서는 다음 부팅에 적용될 설정만 읽습니다. 이 두 가지만 찾습니다. SELinux는 설정 파일이 있는 모든 호스트에서, AppArmor는 Debian 계열 호스트에서만 봅니다(지원하는 RHEL 계열은 SELinux를 씁니다). systemd가 없으면 AppArmor의 유닛을 읽을 수 없으므로, 이때는 SELinux 설정 파일이 있는 곳에만 적용됩니다. 보안을 강화한 컨테이너 런타임으로 호스트를 감싸는 것처럼 서비스를 다른 방식으로 가두는 호스트라면, 그 이유를 적어 예외(waiver)로 기록하세요.
+SELinux는 /etc/selinux/config가 SELINUX=enforcing으로 설정되어 있는지 봅니다(permissive는 정책이 거부했을 일을 기록만 하고, disabled는 정책을 불러오지 않습니다). 파일은 부팅할 때 libselinux가 읽는 방식대로 읽습니다. SELINUX=와 이 모드 가운데 하나로 시작하는 첫 번째 줄이 적용되고, 값에 따옴표가 있거나 "=" 앞에 공백이 있는 줄은 무시되며, 적용할 줄이 없으면 permissive로 시작합니다. "=" 뒤에 공백이 있는 줄은 일부 버전의 libselinux만 읽으므로, 그 줄에 따라 판정이 달라지면 오류로 표시합니다. AppArmor는 apparmor 패키지가 설치되어 있고 그 유닛이 활성화되어 있는지 보며, Ubuntu와 Debian의 기본 상태입니다. 실행 중인 시스템에서는 설정된 모듈이 커널에도 켜져 있어야 합니다. 모듈 없이 시작한 커널(부팅 매개변수로 껐거나 모듈 없이 빌드한 커널로, 컨테이너 환경에서 흔합니다)이거나 부팅 뒤에 `setenforce 0`을 실행했다면 실패합니다. 마운트한 루트에서는 다음 부팅에 적용될 설정만 읽습니다. 이 두 가지만 찾습니다. SELinux는 설정 파일이 있는 모든 호스트에서, AppArmor는 Debian 계열 호스트에서만 봅니다(지원하는 RHEL 계열은 SELinux를 씁니다). systemd가 없으면 AppArmor의 유닛을 읽을 수 없으므로, 이때는 SELinux 설정 파일이 있는 곳에만 적용됩니다. 보안을 강화한 컨테이너 런타임으로 호스트를 감싸는 것처럼 서비스를 다른 방식으로 가두는 호스트라면, 그 이유를 적어 예외(waiver)로 기록하세요.
 
 **이유.** 강제 접근 제어는 서비스 자체의 권한과 상관없이 침해된 서비스가 닿을 수 있는 범위를 제한합니다. 그래서 웹 서버의 취약점 하나가 호스트의 나머지를 넘겨주지 않습니다.
 
-**조치 방법.** RHEL 계열: /etc/selinux/config에 `SELINUX=enforcing`을 설정하고 `setenforce 1`을 실행하세요(SELinux를 꺼 두었던 호스트는 먼저 `touch /.autorelabel`로 파일에 레이블을 다시 붙이고 재부팅합니다). Debian과 Ubuntu: `apt install apparmor apparmor-utils`, `systemctl enable --now apparmor`. 커널에 모듈이 없다면 커널 부팅 매개변수에서 `apparmor=0`, `selinux=0`이나 이 모듈이 빠진 `lsm=`을 지우고 재부팅하세요. 컨테이너는 호스트의 커널을 그대로 쓰므로 호스트에서 켜야 합니다.
+**조치 방법.** RHEL 계열: /etc/selinux/config에 `SELINUX=enforcing`을 따옴표와 공백 없이 한 번만 설정하고 `setenforce 1`을 실행하세요(SELinux를 꺼 두었던 호스트는 먼저 `touch /.autorelabel`로 파일에 레이블을 다시 붙이고 재부팅합니다). Debian과 Ubuntu: `apt install apparmor apparmor-utils`, `systemctl enable --now apparmor`. 커널에 모듈이 없다면 커널 부팅 매개변수에서 `apparmor=0`, `selinux=0`이나 이 모듈이 빠진 `lsm=`을 지우고 재부팅하세요. 컨테이너는 호스트의 커널을 그대로 쓰므로 호스트에서 켜야 합니다.
 
 #### `packages.absent`
 
