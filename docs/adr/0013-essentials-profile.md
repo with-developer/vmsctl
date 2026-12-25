@@ -237,8 +237,10 @@ every supported distribution:
 restarts). Observed with systemd running on Debian 12 and 13, Ubuntu 22.04 and 24.04, and Rocky Linux 9 and 10:
 
 - **Time services** are daemons: stopped or failed is not in use, and the check fails when none runs. One that runs without being enabled still passes.
-- **In a container** (LXC, systemd-nspawn, Podman, Docker) the clock is the host's. systemd-timesyncd and most packages of chrony have a condition for that and are not started, and others fail
-  without the capability to set it. That passes as before when one is enabled. One that could run and was stopped fails there too.
+- **In a container** (LXC, systemd-nspawn, Podman, Docker, and WSL, which is one for systemd) the clock is the host's. systemd-timesyncd and most packages of chrony have a condition for that and are not started, and others fail
+  without the capability to set it. That passes as before when one is enabled. One that could run and was stopped fails there too:
+  chrony of Ubuntu 26.04 is skipped in containers and runs in WSL. A container of another kind, which leaves none of the files that tell (`/run/systemd/container`, `/run/.containerenv`,
+  `/.dockerenv`), is taken for a host, so a time service that is skipped there fails: a known limit.
 - **Timers** of updates start nothing while they are stopped, also after `systemctl enable` without `--now`. With yum-cron the same goes for its service, which only makes the file that the
   cron job looks for, and for crond.
 - **auditd**: the rules can stay in the kernel when it stops, but what they record does not get to its log. So `audit.problem` says that it does not run, and the checks fail like

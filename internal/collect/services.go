@@ -46,11 +46,11 @@ type Services struct {
 	// Inactive maps each unit of Units that is enabled and not masked, and that systemd does not have active on a live target, to
 	// its sub-state: "dead" when it was stopped or never started, "failed", or "auto-restart" (a service that starts and ends again
 	// and again, which is in Active too). "condition" is one that systemd does not start in a container, as it has a condition for
-	// that (ConditionVirtualization=!container, or ConditionCapability=CAP_SYS_TIME). A oneshot unit that is done is "dead" too, so
+	// that (ConditionVirtualization or ConditionCapability=CAP_SYS_TIME). A oneshot unit that is done is "dead" too, so
 	// this says nothing by itself. A unit that waits for its turn to start, as while the target boots, is not in it. It is empty
 	// when Active is, and unknown with it.
 	Inactive map[string]string `json:"inactive"`
-	// InContainer is true on a live target where systemd runs in a container (LXC, systemd-nspawn, Podman, Docker): the clock and
+	// InContainer is true on a live target where systemd runs in a container (LXC, systemd-nspawn, Podman, Docker, WSL): the clock and
 	// the kernel are those of its host.
 	InContainer bool `json:"in_container"`
 	// Units maps a systemd unit name (ssh.service, telnet.socket,
@@ -300,34 +300,58 @@ func systemdUnitStates(ctx context.Context, h *hostfs.Host) (*unitStates, error)
 	return listUnits(ctx, h)
 }
 
-// inContainer reports whether a running systemd runs in a container: one of LXC, systemd-nspawn or Podman, whose manager tells it so
-// (it writes that to /run/systemd/container), or one of Podman or Docker.
+// inContainer reports whether a running systemd runs in a container: WSL, one of LXC, systemd-nspawn or Podman, whose manager tells it so
+// (it writes that to /run/systemd/container), or one of Podman or Docker. Another one that leaves none of these files is not seen.
 func inContainer(fsys hostfs.FS) bool {
 	there := func(name string) bool {
 		_, err := fsys.Lstat(name)
 		return err == nil
 	}
-	return there("/run/systemd/system") && slices.ContainsFunc([]string{"/run/systemd/container", "/run/.containerenv", "/.dockerenv"}, there)
+	return there("/run/systemd/system") && (inWSL(fsys) || slices.ContainsFunc([]string{"/run/systemd/container", "/run/.containerenv", "/.dockerenv"}, there))
+}
+
+// inWSL reports whether systemd takes the target for WSL, which is a container for it, by the name of the kernel.
+func inWSL(fsys hostfs.FS) bool {
+	release, _ := fsys.ReadFile("/proc/sys/kernel/osrelease")
+	return bytes.Contains(release, []byte("Microsoft")) || bytes.Contains(release, []byte("WSL"))
 }
 
 // capSysTime is the capability to set the clock, as a bit of the sets in /proc/PID/status.
 const capSysTime = 1 << 25
 
-// skippedInContainer reports whether systemd did not start a unit because it has a condition that the container does not meet:
-// ConditionVirtualization=!container, or ConditionCapability=CAP_SYS_TIME without the capability.
+// skippedInContainer reports whether systemd did not start a unit because the container does not meet its conditions on the virtualization
+// and on the capability to set the clock. All conditions have to be met, and of the triggering ones ("|") one (systemd.unit(5)): with one of
+// those that is not known here, the unit is not taken for skipped.
 func (r *serviceReader) skippedInContainer(name string) bool {
-	skipped := false
+	unmet, triggers, mayTrigger := false, false, false
 	for _, c := range r.unitFiles.load(name).conditions {
-		switch {
-		case !strings.HasPrefix(c.key, "Unit.Condition"):
-		case c.value == "": // takes back all conditions before it
-			skipped = false
-		case c.key == "Unit.ConditionVirtualization" && c.value == "!container",
-			c.key == "Unit.ConditionCapability" && c.value == "CAP_SYS_TIME" && !r.maySetClock():
-			skipped = true
+		if !strings.HasPrefix(c.key, "Unit.Condition") {
+			continue
+		}
+		if c.value == "" { // takes back all conditions before it
+			unmet, triggers, mayTrigger = false, false, false
+			continue
+		}
+		value, trigger := strings.CutPrefix(c.value, "|")
+		value, not := strings.CutPrefix(strings.TrimSpace(value), "!")
+		met, known := false, true
+		switch c.key + "=" + strings.TrimSpace(value) {
+		case "Unit.ConditionVirtualization=container":
+			met = true
+		case "Unit.ConditionVirtualization=wsl":
+			met = inWSL(r.fsys)
+		case "Unit.ConditionCapability=CAP_SYS_TIME":
+			met = r.maySetClock()
+		default:
+			known = false
+		}
+		if met = met != not; trigger {
+			triggers, mayTrigger = true, mayTrigger || met || !known
+		} else {
+			unmet = unmet || known && !met
 		}
 	}
-	return skipped
+	return unmet || triggers && !mayTrigger
 }
 
 // maySetClock reports whether systemd has the capability to set the clock; true when that is not known.

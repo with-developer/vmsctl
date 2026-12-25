@@ -6,12 +6,12 @@ severity: medium
 description: >-
   Checks that chrony (chronyd or chronyd-restricted), ntpd, ntpsec, ntpd-rs, OpenNTPD or systemd-timesyncd is enabled (as a unit or an init script).
   Where systemd runs, one has to be running too, or about to start: one that was stopped or has failed does not count, and one that runs without being enabled does.
-  In a container (LXC, for example) the clock is that of the host and these services do not start or fail, so there an enabled one counts unless it was stopped.
+  In a container (LXC or WSL, for example) the clock is that of the host and these services do not start or fail, so there an enabled one counts unless it was stopped.
   Which servers it uses is for services.review-time-sync.
 description_ko: >-
   chrony(chronyd나 chronyd-restricted), ntpd, ntpsec, ntpd-rs, OpenNTPD, systemd-timesyncd 중 하나가 (유닛이나 init 스크립트로) 활성화되어
   있는지 확인합니다. systemd가 실행 중인 호스트에서는 서비스가 실제로 실행 중이거나 곧 시작할 상태여야 합니다. 중지했거나 시작에 실패한 서비스는 인정하지 않고, 활성화하지 않았어도 실행 중이면
-  인정합니다. LXC 같은 컨테이너에서는 시계가 호스트의 것이라
+  인정합니다. LXC나 WSL 같은 컨테이너에서는 시계가 호스트의 것이라
   이런 서비스가 시작하지 않거나 실패하므로, 활성화되어 있으면 중지한 경우만 빼고 인정합니다. 어떤 서버를 쓰는지는 services.review-time-sync가 봅니다.
 rationale: Logs from hosts with drifting clocks cannot be correlated, and time-based protocols fail.
 rationale_ko: >-

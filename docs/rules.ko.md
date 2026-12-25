@@ -528,7 +528,7 @@ tftp, talk, ntalk 서비스가 시작되는 경로를 활성화된 유닛, 지�
 
 시각 동기화 서비스 사용 — 심각도 중간, 식을 평가합니다.
 
-chrony(chronyd나 chronyd-restricted), ntpd, ntpsec, ntpd-rs, OpenNTPD, systemd-timesyncd 중 하나가 (유닛이나 init 스크립트로) 활성화되어 있는지 확인합니다. systemd가 실행 중인 호스트에서는 서비스가 실제로 실행 중이거나 곧 시작할 상태여야 합니다. 중지했거나 시작에 실패한 서비스는 인정하지 않고, 활성화하지 않았어도 실행 중이면 인정합니다. LXC 같은 컨테이너에서는 시계가 호스트의 것이라 이런 서비스가 시작하지 않거나 실패하므로, 활성화되어 있으면 중지한 경우만 빼고 인정합니다. 어떤 서버를 쓰는지는 services.review-time-sync가 봅니다.
+chrony(chronyd나 chronyd-restricted), ntpd, ntpsec, ntpd-rs, OpenNTPD, systemd-timesyncd 중 하나가 (유닛이나 init 스크립트로) 활성화되어 있는지 확인합니다. systemd가 실행 중인 호스트에서는 서비스가 실제로 실행 중이거나 곧 시작할 상태여야 합니다. 중지했거나 시작에 실패한 서비스는 인정하지 않고, 활성화하지 않았어도 실행 중이면 인정합니다. LXC나 WSL 같은 컨테이너에서는 시계가 호스트의 것이라 이런 서비스가 시작하지 않거나 실패하므로, 활성화되어 있으면 중지한 경우만 빼고 인정합니다. 어떤 서버를 쓰는지는 services.review-time-sync가 봅니다.
 
 **이유.** 시계가 어긋난 호스트들의 로그는 서로 맞춰 볼 수 없고, 시간에 의존하는 프로토콜이 실패합니다.
 
@@ -1844,7 +1844,7 @@ SNMP 에이전트에 SNMPv1·v2c 접근이 없음 — 심각도 높음, 위반�
 
 시각 동기화 서비스 사용 — 심각도 중간, 식을 평가합니다.
 
-chrony(chronyd나 chronyd-restricted), ntpd, ntpsec, ntpd-rs, OpenNTPD, systemd-timesyncd 중 하나가 (유닛이나 init 스크립트로) 활성화되어 있는지 확인합니다. systemd가 실행 중인 호스트에서는 서비스가 실제로 실행 중이거나 곧 시작할 상태여야 합니다. 중지했거나 시작에 실패한 서비스는 인정하지 않고, 활성화하지 않았어도 실행 중이면 인정합니다. LXC 같은 컨테이너에서는 시계가 호스트의 것이라 이런 서비스가 시작하지 않거나 실패하므로, 활성화되어 있으면 중지한 경우만 빼고 인정합니다. 어떤 서버를 쓰는지는 services.review-time-sync가 봅니다.
+chrony(chronyd나 chronyd-restricted), ntpd, ntpsec, ntpd-rs, OpenNTPD, systemd-timesyncd 중 하나가 (유닛이나 init 스크립트로) 활성화되어 있는지 확인합니다. systemd가 실행 중인 호스트에서는 서비스가 실제로 실행 중이거나 곧 시작할 상태여야 합니다. 중지했거나 시작에 실패한 서비스는 인정하지 않고, 활성화하지 않았어도 실행 중이면 인정합니다. LXC나 WSL 같은 컨테이너에서는 시계가 호스트의 것이라 이런 서비스가 시작하지 않거나 실패하므로, 활성화되어 있으면 중지한 경우만 빼고 인정합니다. 어떤 서버를 쓰는지는 services.review-time-sync가 봅니다.
 
 **이유.** 시계가 어긋난 호스트들의 로그는 서로 맞춰 볼 수 없고, 시간에 의존하는 프로토콜이 실패합니다.
 

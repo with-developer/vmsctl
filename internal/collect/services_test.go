@@ -313,6 +313,44 @@ func TestStoppedServices(t *testing.T) {
 	}
 }
 
+// Conditions that systemd did not meet, or did, in a container and in WSL. systemd.unit(5): all have to be met, and one of the triggering ones.
+func TestSkippedInContainer(t *testing.T) {
+	chrony := loadTree(t, "ubuntu-26.04")["/usr/lib/systemd/system/chrony.service"] // ConditionVirtualization=|!container and |wsl
+	const docker, wsl2, host = "6.10.14-linuxkit\n", "5.15.167.4-microsoft-standard-WSL2\n", "6.14.0-1012-azure\n"
+	for name, tc := range map[string]struct {
+		unit, kernel string
+		marker       string
+		container    bool
+		state        string
+	}{
+		"chrony of Ubuntu 26.04 in Docker": {chrony, docker, "/.dockerenv", true, "condition"},
+		"chrony of Ubuntu 26.04 in LXC":    {chrony, host, "/run/systemd/container", true, "condition"},
+		"stopped in WSL, where it runs":    {chrony, wsl2, "", true, "dead"},
+		"in WSL 1":                         {"[Unit]\nConditionVirtualization=!container\n", "4.4.0-19041-Microsoft\n", "", true, "condition"},
+		"in WSL 2":                         {"[Unit]\nConditionVirtualization=!container\n", wsl2, "", true, "condition"},
+		"stopped on a host":                {chrony, host, "", false, "dead"},
+		"one trigger is met":               {"[Unit]\nConditionVirtualization=|!container\nConditionVirtualization=| container\n", docker, "/.dockerenv", true, "dead"},
+		"one trigger is not known":         {"[Unit]\nConditionVirtualization=|!container\nConditionPathExists=|/x\n", docker, "/.dockerenv", true, "dead"},
+		"a trigger and an unmet condition": {"[Unit]\nConditionVirtualization=|container\nConditionVirtualization=!container\n", docker, "/.dockerenv", true, "condition"},
+		"conditions that are taken back":   {"[Unit]\nConditionVirtualization=|!container\nConditionVirtualization=\n", docker, "/.dockerenv", true, "dead"},
+		"a condition that is not known":    {"[Unit]\nConditionPathExists=/x\n", docker, "/.dockerenv", true, "dead"},
+	} {
+		m := hostfs.NewMemFS().AddDir("/run/systemd/system", 0o755, 0, 0).AddFile("/proc/sys/kernel/osrelease", tc.kernel, 0o444, 0, 0).
+			AddFile("/usr/lib/systemd/system/chrony.service", tc.unit, 0o644, 0, 0).
+			AddSymlink("/etc/systemd/system/multi-user.target.wants/chrony.service", "/usr/lib/systemd/system/chrony.service")
+		if tc.marker != "" {
+			m.AddFile(tc.marker, "", 0o644, 0, 0)
+		}
+		f, err := servicesCollector{}.Collect(context.Background(), hostfs.NewTestHost(m, hostfs.RecordedRunner{"systemctl list-units": {Stdout: "chrony.service loaded inactive dead x\n"}}, true))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s := f.Value.(*Services); s.InContainer != tc.container || s.Inactive["chrony.service"] != tc.state {
+			t.Errorf("%s: container %v, %q; want %v, %q", name, s.InContainer, s.Inactive["chrony.service"], tc.container, tc.state)
+		}
+	}
+}
+
 func TestServicesInetdDir(t *testing.T) {
 	m := hostfs.NewMemFS().AddFile("/etc/inetd.d/telnet", "telnet stream tcp nowait root /usr/sbin/tcpd /usr/sbin/in.telnetd\n", 0o644, 0, 0)
 	s, _, _ := servicesFacts(t, m)

@@ -529,7 +529,7 @@ Lists the ways the tftp, talk and ntalk services are started: enabled units, uni
 
 A time synchronization service is started (시각 동기화 서비스 사용) — severity medium, evaluates an expression.
 
-Checks that chrony (chronyd or chronyd-restricted), ntpd, ntpsec, ntpd-rs, OpenNTPD or systemd-timesyncd is enabled (as a unit or an init script). Where systemd runs, one has to be running too, or about to start: one that was stopped or has failed does not count, and one that runs without being enabled does. In a container (LXC, for example) the clock is that of the host and these services do not start or fail, so there an enabled one counts unless it was stopped. Which servers it uses is for services.review-time-sync.
+Checks that chrony (chronyd or chronyd-restricted), ntpd, ntpsec, ntpd-rs, OpenNTPD or systemd-timesyncd is enabled (as a unit or an init script). Where systemd runs, one has to be running too, or about to start: one that was stopped or has failed does not count, and one that runs without being enabled does. In a container (LXC or WSL, for example) the clock is that of the host and these services do not start or fail, so there an enabled one counts unless it was stopped. Which servers it uses is for services.review-time-sync.
 
 **Why.** Logs from hosts with drifting clocks cannot be correlated, and time-based protocols fail.
 
@@ -1845,7 +1845,7 @@ Lists the SNMPv1 and v2c access entries (rocommunity, rwcommunity, authcommunity
 
 A time synchronization service is started (시각 동기화 서비스 사용) — severity medium, evaluates an expression.
 
-Checks that chrony (chronyd or chronyd-restricted), ntpd, ntpsec, ntpd-rs, OpenNTPD or systemd-timesyncd is enabled (as a unit or an init script). Where systemd runs, one has to be running too, or about to start: one that was stopped or has failed does not count, and one that runs without being enabled does. In a container (LXC, for example) the clock is that of the host and these services do not start or fail, so there an enabled one counts unless it was stopped. Which servers it uses is for services.review-time-sync.
+Checks that chrony (chronyd or chronyd-restricted), ntpd, ntpsec, ntpd-rs, OpenNTPD or systemd-timesyncd is enabled (as a unit or an init script). Where systemd runs, one has to be running too, or about to start: one that was stopped or has failed does not count, and one that runs without being enabled does. In a container (LXC or WSL, for example) the clock is that of the host and these services do not start or fail, so there an enabled one counts unless it was stopped. Which servers it uses is for services.review-time-sync.
 
 **Why.** Logs from hosts with drifting clocks cannot be correlated, and time-based protocols fail.
 
