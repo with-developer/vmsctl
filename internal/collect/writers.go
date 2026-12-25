@@ -1,6 +1,7 @@
 package collect
 
 import (
+	"bytes"
 	"cmp"
 	"errors"
 	"fmt"
@@ -59,12 +60,13 @@ func readGroupTable(fsys hostfs.FS) *groupTable {
 		}
 	}
 	nis := false // a "+" line, which can also have IDs
+	musl := sync.OnceValue(func() bool { return isMusl(fsys) })
 	t.readLines(fsys, "/etc/passwd", func(f []string) bool {
 		switch {
 		case f[0] != "" && f[0][0] == '#':
 			return true
-		case f[0] != "" && (f[0][0] == '+' || f[0][0] == '-'):
-			nis = true
+		case f[0] != "" && (f[0][0] == '+' || f[0][0] == '-') && !musl():
+			nis = nis || f[0][0] == '+'
 			return true
 		}
 		uid, ok1 := idField(f[2])
@@ -89,7 +91,7 @@ func readGroupTable(fsys hostfs.FS) *groupTable {
 	t.readLines(fsys, "/etc/group", func(f []string) bool {
 		special := f[0] != "" && strings.ContainsAny(f[0][:1], "#+-")
 		if special && f[0][0] != '#' {
-			nis = true
+			nis = nis || f[0][0] == '+' && !musl()
 			f[2] = cmp.Or(f[2], "0")
 		}
 		gid, ok := idField(f[2])
@@ -346,37 +348,36 @@ func readNsswitch(fsys hostfs.FS) (name string, data []byte, err error) {
 	return name, data, err
 }
 
-// namesDatabase reports whether nsswitch.conf has a line for a database, or cannot be read.
-func namesDatabase(fsys hostfs.FS, name string) bool {
-	_, data, err := readNsswitch(fsys)
-	if err != nil {
-		return !hostfs.IsMissing(err)
+// isMusl reports whether the programs of the host use musl, which reads neither nsswitch.conf nor lines for NIS: "+" and "-" are part of a
+// name there. A package has the loader of musl on hosts with glibc (Debian) and that of glibc on Alpine (gcompat), so what /bin/sh
+// asks for decides where the loader of musl is there.
+func isMusl(fsys hostfs.FS) bool {
+	if loaders, _, err := hostfs.Glob(fsys, "/lib/ld-musl-*.so.1"); err != nil || len(loaders) == 0 {
+		return false
 	}
-	for line := range strings.Lines(string(data)) {
-		line, _, _ = strings.Cut(line, "#")
-		if database, _, ok := strings.Cut(line, ":"); ok && trimASCII(database) == name {
-			return true
-		}
+	shell, err := fsys.ReadFile("/bin/sh")
+	if err != nil || bytes.Contains(shell, []byte("/lib/ld-musl-")) {
+		return true
 	}
-	return false
+	return !bytes.Contains(shell, []byte("/ld-linux")) && !bytes.Contains(shell, []byte("/ld64.so."))
 }
 
 // otherAccountSource names where /etc/nsswitch.conf has what is in these databases (passwd, group, ...) from besides the files, "" for
-// nowhere. nis is whether they may have a "+" line, which compat reads as "and those of NIS". onlySSSD is true when SSSD is all there is.
+// nowhere. nis is whether they have a "+" line, which compat reads as "and those of NIS", as do old versions of glibc without a line for the database.
+// onlySSSD is true when SSSD is all there is.
 func otherAccountSource(fsys hostfs.FS, nis bool, databases ...string) (other string, onlySSSD bool) {
 	name, data, err := readNsswitch(fsys)
-	switch {
-	case hostfs.IsMissing(err):
-		return "", false
-	case err != nil:
+	if err != nil && !hostfs.IsMissing(err) {
 		return err.Error(), false
 	}
+	named := map[string]bool{}
 	for line := range strings.Lines(string(data)) {
 		line, _, _ = strings.Cut(line, "#")
 		database, services, _ := strings.Cut(line, ":")
 		if !slices.Contains(databases, trimASCII(database)) {
 			continue
 		}
+		named[trimASCII(database)] = true
 		services = strings.NewReplacer("[", " [", "]", "] ").Replace(services)
 		action := false // inside [NOTFOUND=return]
 		for _, s := range fieldsASCII(services) {
@@ -393,6 +394,11 @@ func otherAccountSource(fsys hostfs.FS, nis bool, databases ...string) (other st
 					return other, false
 				}
 			}
+		}
+	}
+	for _, database := range databases {
+		if nis && !named[database] && (database == "passwd" || database == "group") {
+			return "/etc/nsswitch.conf has no line for " + database + ", and old versions of glibc then add the accounts of NIS at a \"+\" line", false
 		}
 	}
 	return other, other != ""

@@ -213,6 +213,8 @@ func TestUnitsWritableByAGroup(t *testing.T) {
 		{name: "the private group of a user", gid: 1001, want: "FAIL", says: "bob"},
 		{name: "others can write too", mode: 0o666, want: "FAIL", says: "mode 0666 exceeds 0755"},
 		{name: "the group root with a password", group: "root:$6$x$PLANTED:0:\n", want: "ERROR", says: "newgrp"},
+		{name: "an account of Alpine that starts with a plus", passwd: "+g:x:1000:0::/home/g:/bin/sh\n", setup: alpineHost, want: "FAIL", says: "+g"},
+		{name: "a line for NIS that leaves a user out", nsswitch: "passwd: compat\ngroup: compat\n", passwd: "-eve::::::\n", group: "-ops:::\n", want: "PASS"},
 		{name: "LDAP can have members", nsswitch: "passwd: files ldap\ngroup: files ldap\n", want: "ERROR", says: "names ldap"},
 		{name: "NIS can have members", nsswitch: "passwd: compat\ngroup: compat\n", group: "+:::\n", want: "ERROR", says: "NIS"},
 		{name: "SSSD has none in the group root", setup: func(m *hostfs.MemFS) { m.AddFile("/etc/sssd/sssd.conf", "", 0o600, 0, 0) }, want: "PASS"},

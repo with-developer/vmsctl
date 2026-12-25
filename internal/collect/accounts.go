@@ -311,14 +311,13 @@ func unseenDirectory(line, source string) string {
 	return line + ": a line for NIS, and what a directory has was not looked at (" + source + ")"
 }
 
-// eachEntry is eachRecord that also returns the lines for NIS. Where /etc/nsswitch.conf does not say where accounts come from, there
-// are none: musl, which does not read it, takes "+" for an account like any other, with the UID 0 when it has none, and old versions of glibc use
-// compat.
+// eachEntry is eachRecord that also returns the lines for NIS. There are none where the programs use musl: it takes "+" for an
+// account like any other, with the UID 0 when the line has none.
 func eachEntry(fsys hostfs.FS, path string, n int, fn func(fields []string, source string) error, skipped *[]string) (nisLines, error) {
 	var nis nisLines
 	database := strings.TrimPrefix(path, "/etc/")
 	forNIS := sync.OnceValue(func() bool {
-		return (database == "passwd" || database == "group") && namesDatabase(fsys, database)
+		return (database == "passwd" || database == "group") && !isMusl(fsys)
 	})
 	data, err := fsys.ReadFile(path)
 	if err != nil {
@@ -432,7 +431,7 @@ func (c shadowCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Fact
 	today := c.now().Unix() / (24 * 60 * 60)
 	s := &Shadow{Present: true, Entries: make([]ShadowEntry, 0, len(entries))}
 	inShadow := map[string]bool{}
-	forNIS := sync.OnceValue(func() bool { return namesDatabase(h.FS, "passwd") })
+	forNIS := sync.OnceValue(func() bool { return !isMusl(h.FS) })
 	for _, e := range entries {
 		if strings.ContainsAny(e.Name[:1], "+-") && forNIS() {
 			if e.Name[0] == '+' && unseen == "" {

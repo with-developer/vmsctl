@@ -60,8 +60,9 @@ contract for rule authors; the fact reference is generated from them.
   the host, and is not malformed. Where `nsswitch.conf` has another source than the files, a `+` line takes in accounts of a
   directory, which no collector looks at: the lists of accounts are then partial, so a check fails on what the host itself has and
   is otherwise an `ERROR`, never a `PASS`. Elsewhere the line takes in nothing, and `skipped` says so; only the
-  members that one of `/etc/group` names count, for the group of its GID, as they do in a login. Without a line for the database in
-  `nsswitch.conf` (musl on Alpine reads none), the line is an account like any other.
+  members that one of `/etc/group` names count, for the group of its GID, as they do in a login. Where `nsswitch.conf` has
+  no line for the database, old versions of glibc read `compat`, so the accounts are not known either. musl (Alpine) reads neither
+  `nsswitch.conf` nor such lines: there the line is an account like any other.
 - **Secrets are not facts.** Password hashes, private keys and community strings never appear
   in any fact; collectors expose derived, non-secret values instead (the hashing algorithm
   `sha512`, "community string is a well-known default").

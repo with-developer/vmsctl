@@ -9,9 +9,15 @@ import (
 	"github.com/with-developer/vmsctl/internal/hostfs"
 )
 
+// alpineHost gives a host the programs of Alpine.
+func alpineHost(m *hostfs.MemFS) {
+	m.AddFile("/lib/ld-musl-x86_64.so.1", "", 0o755, 0, 0).AddFile("/bin/busybox", "\x7fELF /lib/ld-musl-x86_64.so.1", 0o755, 0, 0).AddSymlink("/bin/sh", "/bin/busybox")
+}
+
 // The lines for NIS in /etc/passwd, /etc/group and /etc/shadow, judged by the shipped checks. What glibc makes of them was seen with
 // getent, su and id in Debian 12, CentOS 7 and Rocky Linux 9, and what musl does in Alpine 3.22.
 func TestNISLines(t *testing.T) {
+	second := map[string]engine.Status{"accounts.uid0-only-root": "FAIL", "accounts.unique-uids": "FAIL"} // a second account with the UID 0
 	const (
 		files  = "passwd: files systemd\ngroup: files systemd\nshadow: files\n"
 		compat = "passwd: compat\ngroup: compat\nshadow: compat\n"
@@ -32,6 +38,7 @@ func TestNISLines(t *testing.T) {
 		rest                          engine.Status // of the checks of all and passwords that want does not have, PASS without one
 		says                          string        // in the evidence and the reasons of all that is not PASS
 		note                          string        // in what the collector says
+		setup                         func(*hostfs.MemFS)
 	}{
 		{name: "no line for NIS", nsswitch: compat},
 		{name: "without compat the lines are nothing", nsswitch: files, passwd: "+::::::\n", group: "+:::\n", shadow: "+::::::::\n", note: "/etc/passwd:4: a line for NIS, which /etc/nsswitch.conf does not use"},
@@ -59,11 +66,24 @@ func TestNISLines(t *testing.T) {
 		{name: "a line of the shadow file with a hash", nsswitch: compat, shadow: "+dave:$1$salt$PLANTEDabcdefghijkl:20000:0:99999::::\n", want: map[string]engine.Status{
 			"accounts.no-empty-passwords": "ERROR", "accounts.password-hash-strength": "ERROR", "accounts.password-max-age-existing": "ERROR"}, says: "/etc/shadow:3: a line for NIS"},
 
-		// musl has no NIS: the sign is part of a name, and an empty UID is 0.
-		{name: "Alpine takes the line for an account", nsswitch: alpine, passwd: "+::::::\n", want: map[string]engine.Status{"accounts.no-empty-passwords": "FAIL", "accounts.passwd-no-hashes": "ERROR",
+		// Old versions of glibc read compat then (CentOS 7, Ubuntu 20.04), and none takes the line for an account.
+		{name: "glibc without nsswitch.conf", passwd: "+x::0:0::/root:/bin/sh\n", rest: "ERROR", says: "old versions of glibc"},
+		{name: "glibc without a line for the database", nsswitch: alpine, passwd: "+x::0:0::/root:/bin/sh\n", rest: "ERROR", says: "old versions of glibc"},
+		{name: "glibc without nsswitch.conf and a line that leaves a user out", passwd: "-eve::0:0::/root:/bin/sh\n"},
+
+		// musl has no NIS, whatever nsswitch.conf says: the sign is part of a name, and an empty UID is 0.
+		{name: "Alpine takes the line for an account", setup: alpineHost, nsswitch: alpine, passwd: "+::::::\n", want: map[string]engine.Status{"accounts.no-empty-passwords": "FAIL", "accounts.passwd-no-hashes": "ERROR",
 			"accounts.password-hash-strength": "PASS", "accounts.password-max-age-existing": "PASS"}, rest: "ERROR"},
-		{name: "Alpine takes a line with IDs for an account", nsswitch: alpine, passwd: "+x:x:0:0::/root:/bin/sh\n", want: map[string]engine.Status{"accounts.uid0-only-root": "FAIL", "accounts.unique-uids": "FAIL"}},
-		{name: "a host without nsswitch.conf", passwd: "+x:x:0:0::/root:/bin/sh\n", want: map[string]engine.Status{"accounts.uid0-only-root": "FAIL", "accounts.unique-uids": "FAIL"}},
+		{name: "Alpine takes a line with IDs for an account", setup: alpineHost, nsswitch: alpine, passwd: "+x:x:0:0::/root:/bin/sh\n", want: second},
+		{name: "Alpine with an nsswitch.conf that names passwd", setup: alpineHost, nsswitch: files, passwd: "+x:x:0:0::/root:/bin/sh\n", shadow: "+x:$6$salt$PLANTEDabcdefghijklmnopqr:20000:0:99999:7:::\n",
+			want: map[string]engine.Status{"accounts.uid0-only-root": "FAIL", "accounts.unique-uids": "FAIL", "accounts.password-max-age-existing": "FAIL"}},
+		{name: "a hash in a line with a minus, on Alpine", setup: alpineHost, nsswitch: compat, passwd: "-x:" + hash + ":0:0::/root:/bin/sh\n",
+			want: map[string]engine.Status{"accounts.uid0-only-root": "FAIL", "accounts.unique-uids": "FAIL", "accounts.passwd-no-hashes": "FAIL"}},
+		{name: "Alpine with gcompat", setup: func(m *hostfs.MemFS) { alpineHost(m); m.AddFile("/lib/ld-linux-x86-64.so.2", "", 0o755, 0, 0) }, nsswitch: files, passwd: "+x:x:0:0::/root:/bin/sh\n", want: second},
+		{name: "a host of musl whose shell cannot be read", setup: func(m *hostfs.MemFS) { m.AddFile("/lib/ld-musl-x86_64.so.1", "", 0o755, 0, 0) }, nsswitch: files, passwd: "+x:x:0:0::/root:/bin/sh\n", want: second},
+		{name: "Debian with the package of musl", setup: func(m *hostfs.MemFS) {
+			m.AddFile("/lib/ld-musl-x86_64.so.1", "", 0o755, 0, 0).AddFile("/bin/sh", "\x7fELF /lib64/ld-linux-x86-64.so.2", 0o755, 0, 0)
+		}, nsswitch: files, passwd: "+x:x:0:0::/root:/bin/sh\n"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			m := hostfs.NewMemFS().
@@ -74,6 +94,9 @@ func TestNISLines(t *testing.T) {
 				AddDir("/root", 0o700, 0, 0).AddDir("/home/alice", 0o700, 1000, 1000)
 			if tt.nsswitch != "" {
 				m.AddFile("/etc/nsswitch.conf", tt.nsswitch, 0o644, 0, 0)
+			}
+			if tt.setup != nil {
+				tt.setup(m)
 			}
 			got := scanChecks(t, builtinEngine(t), hostfs.NewTestHost(m, nil, false))
 			for _, id := range slices.Concat(all, passwords, []string{"accounts.passwd-no-hashes"}) {
@@ -149,13 +172,40 @@ func TestNISLinesAndRoot(t *testing.T) {
 
 // The kinds of accounts that a password guess can be for do not come from a line for NIS.
 func TestNISLinesAndLockout(t *testing.T) {
-	for nsswitch, want := range map[string]int{"passwd: files\n": 1, "hosts: files\n": 2} { // musl takes the line for an account
+	for musl, want := range map[bool]int{false: 1, true: 2} { // musl takes the line for an account
 		m := hostfs.NewMemFS().
-			AddFile("/etc/nsswitch.conf", nsswitch, 0o644, 0, 0).
+			AddFile("/etc/nsswitch.conf", "passwd: files\n", 0o644, 0, 0).
 			AddFile("/etc/passwd", "root:x:0:0::/root:/bin/sh\n+svc::100:100::/:/bin/sh\n", 0o644, 0, 0).
 			AddFile("/etc/shadow", "root:!:20000:0:60:7:::\n", 0o640, 0, 42)
+		if musl {
+			alpineHost(m)
+		}
 		if got := (&pamReader{fsys: m}).passwordAccounts(); len(got) != want {
-			t.Errorf("%q: %d kinds of accounts, want %d (%+v)", nsswitch, len(got), want, got)
+			t.Errorf("musl %v: %d kinds of accounts, want %d (%+v)", musl, len(got), want, got)
+		}
+	}
+}
+
+// The files of an account that a line for NIS takes in, with the IDs that the line has, are not left behind by a deleted one.
+func TestNISLinesAndUnowned(t *testing.T) {
+	for _, tt := range []struct {
+		nsswitch, line string
+		want           engine.Status
+	}{
+		{"passwd: compat\ngroup: compat\n", "+dave:x:5555:5555:::\n", "PASS"},
+		{"passwd: compat\ngroup: compat\n", "-dave:x:5555:5555:::\n", "FAIL"},
+		{"passwd: files\ngroup: files\n", "+dave:x:5555:5555:::\n", "FAIL"}, // the line takes in nothing
+		{"passwd: compat\ngroup: compat\n", "+::::::\n", "FAIL"},            // as with any directory, which the text of the check says
+	} {
+		m := hostfs.NewMemFS().
+			AddFile("/etc/os-release", "ID=debian\nVERSION_ID=\"12\"\n", 0o644, 0, 0).
+			AddFile("/etc/nsswitch.conf", tt.nsswitch, 0o644, 0, 0).
+			AddFile("/etc/passwd", "root:x:0:0::/root:/bin/sh\n"+tt.line, 0o644, 0, 0).
+			AddFile("/etc/group", "root:x:0:\ndave:x:5555:\n", 0o644, 0, 0).
+			AddFile("/proc/mounts", "", 0o444, 0, 0).
+			AddFile("/srv/dave/notes", "", 0o600, 5555, 5555)
+		if c := scanChecks(t, builtinEngine(t), hostfs.NewTestHost(m, nil, false))["files.unowned"]; c.Status != tt.want {
+			t.Errorf("%q with %q: %s (%s, %+v), want %s", tt.line, tt.nsswitch, c.Status, c.Reason, c.Evidence, tt.want)
 		}
 	}
 }
