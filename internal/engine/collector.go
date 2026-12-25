@@ -51,8 +51,8 @@ type Facts struct {
 	// the rest of the path, dots and all) whose values could not be
 	// determined, while the rest is complete: rules reading them cannot
 	// decide. An expression that reads the whole map of an unknown key (in,
-	// size(), exists()) cannot decide either; one that indexes another key
-	// can. Skipped says why.
+	// size(), exists()) cannot decide either; one that indexes another key,
+	// or asks for it with has(), can. Skipped says why.
 	Unknown []string
 	// Partial lists fields that hold only part of what exists (a list cut
 	// short by a walk limit), while the rest is complete: like an incomplete

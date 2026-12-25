@@ -685,11 +685,11 @@ OpenSSH가 아닌 SSH 서버(dropbear, tinysshd, lshd, wolfsshd, Tectia)를 syst
 
 SSH가 깨진 암호, MAC, 키 교환 알고리즘을 제공하지 않음 — 심각도 중간, 식을 평가합니다.
 
-OpenSSH 서버의 전역 Ciphers, MACs, KexAlgorithms 설정에 깨졌거나 낡은 알고리즘이 들어 있지 않은지 확인합니다. 암호는 3des-cbc, blowfish-cbc, cast128-cbc와 arcfour 계열, MAC은 hmac-md5, hmac-md5-96, hmac-sha1-96(-etm 형태 포함), 키 교환은 diffie-hellman-group1-sha1과 gss-group1-sha1입니다. 실행 중인 호스트에서는 `sshd -T`가 알려 주는 실제 목록을 쓰므로 설치된 버전의 기본값도 반영됩니다(RHEL 7의 OpenSSH 7.4 기본값에는 이 중 일부가 아직 들어 있습니다). umac-64는 태그가 짧을 뿐 깨진 알고리즘이 아니고 OpenSSH가 기본으로 제공하므로 문제로 보지 않습니다. "-"로 시작해 알고리즘을 빼는 목록은 파일만으로 판단할 수 없고, `sshd -T`가 없으면 설정하지 않은 목록은 알 수 없습니다.
+OpenSSH 서버의 전역 Ciphers, MACs, KexAlgorithms 설정에 깨졌거나 낡은 알고리즘이 들어 있지 않은지 확인합니다. 암호는 3des-cbc, blowfish-cbc, cast128-cbc와 arcfour 계열, MAC은 hmac-md5, hmac-md5-96, hmac-sha1-96(-etm 형태 포함), 키 교환은 diffie-hellman-group1-sha1입니다. GSSAPIKeyExchange가 켜져 있으면 GSSAPIKexAlgorithms에 같은 키 교환의 Kerberos용인 gss-group1-sha1도 없어야 합니다. 실행 중인 호스트에서는 `sshd -T`가 알려 주는 실제 목록을 쓰므로 설치된 버전의 기본값도 반영됩니다(RHEL 7의 OpenSSH 7.4 기본값에는 이 중 일부가 아직 들어 있습니다). umac-64는 태그가 짧을 뿐 깨진 알고리즘이 아니고 OpenSSH가 기본으로 제공하므로 문제로 보지 않습니다. 마운트한 루트나 이미지처럼 `sshd -T`를 쓸 수 없으면 기본값을 알 수 없으므로, 설정하지 않은 목록과 기본값을 바꾸기만 하는 목록("+", "-", "^"로 시작)은 위의 알고리즘을 추가하는 경우가 아니면 판단하지 못합니다.
 
 **이유.** 깨진 알고리즘을 제공하면 네트워크 중간에 끼어든 공격자가 연결을 그 알고리즘으로 낮추도록 강제해서, 오간 내용을 알아낼 수 있습니다.
 
-**조치 방법.** /etc/ssh/sshd_config(또는 그 파일이 포함하는 파일)의 목록을 최신 알고리즘만 남기도록 정하세요. 예를 들어 `Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.com,aes256-ctr,aes192-ctr,aes128-ctr`입니다. 나열된 알고리즘을 추가하는 줄은 지우고 sshd를 다시 불러오세요. 먼저 쓰고 있는 클라이언트가 지원하는지 확인하세요.
+**조치 방법.** /etc/ssh/sshd_config(또는 그 파일이 포함하는 파일)의 목록을 최신 알고리즘만 남기도록 정하세요. 예를 들어 `Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.com,aes256-ctr,aes192-ctr,aes128-ctr`입니다. 나열된 알고리즘을 추가하는 줄은 지우고 sshd를 다시 불러오세요. 먼저 쓰고 있는 클라이언트가 지원하는지 확인하세요. gss-group1-sha1이 문제라면 `GSSAPIKeyExchange no`를 설정하거나 `GSSAPIKexAlgorithms`에서 빼세요.
 
 #### `ssh.x11-forwarding`
 

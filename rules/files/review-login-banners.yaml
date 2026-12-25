@@ -29,7 +29,7 @@ manual:
   show: >-
     banner.files.filter(f, f.exists && !f.empty).map(f, f.path + ": " + f.first + (size(f.system_details) > 0 ? " (shows system details, for example " + f.system_details[0] + ")" : "")) +
     banner.files.filter(f, !f.exists || f.empty).map(f, f.path + ": " + (f.exists ? "empty" : "missing")) +
-    (sshd.present ? ["sshd Banner: " + ("banner" in sshd.config ? sshd.config["banner"].value : "not set")] : [])
+    (sshd.present ? ["sshd Banner: " + (has(sshd.config.banner) ? sshd.config["banner"].value : "not set")] : [])
 tests:
   - name: files with a banner and system details
     facts:

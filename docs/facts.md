@@ -625,6 +625,10 @@ Nor are variables that "systemctl set-environment" gives to systemd itself.
 | `sshd.match[].settings{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `sshd.match[].settings{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
 | `sshd.match[].source` | string |  |
+| `sshd.algorithm_changes` | map of setting | AlgorithmChanges are the algorithm lists that add to the defaults of the installed version (+), put names before them (^) or take names from them (-), as set ("+aes128-cbc"), keyed by lowercase keyword, when these defaults are not known. Such a keyword is not in config: what the server offers is not known. The lists of several servers have a blank between them. |
+| `sshd.algorithm_changes{}.value` | string | Value is the effective value as text. |
+| `sshd.algorithm_changes{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `sshd.algorithm_changes{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
 
 ## `sysctl`
 
