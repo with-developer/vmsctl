@@ -1,5 +1,5 @@
 id: env.umask-login-defs
-version: 2
+version: 3
 title: The default umask keeps new files unwritable by group and others
 title_ko: 기본 umask가 그룹·기타 사용자의 쓰기를 막음 (login.defs, PAM)
 severity: medium

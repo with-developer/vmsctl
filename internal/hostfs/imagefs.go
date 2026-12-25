@@ -100,10 +100,11 @@ var ErrImageLimit = errors.New("the image is past a limit")
 // imageOften are the places where the collectors read most of what they read (path.Match syntax for a file, or a
 // directory with a trailing slash). It decides nothing but speed: see ImageReadOften.
 var imageOften = []string{
-	"/etc/", "/usr/etc/", "/root/", "/usr/lib/systemd/", "/lib/systemd/", "/usr/local/lib/systemd/", "/usr/lib/pam.d/",
+	"/etc/", "/usr/etc/", "/root/", "/usr/lib/systemd/", "/lib/systemd/", "/usr/local/lib/systemd/", "/usr/lib/pam.d/", "/usr/share/pam.d/",
 	"/usr/share/crypto-policies/", "/usr/lib/os-release", "/usr/lib/issue", "/usr/lib/issue.net", "/usr/bin/su", "/bin/su", "/bin/busybox", "/usr/sbin/useradd", "/usr/sbin/sshd",
 	"/usr/lib*/security/pam_*.so", "/usr/lib/*/security/pam_*.so", "/lib*/security/pam_*.so", "/lib/*/security/pam_*.so",
 	"/usr/lib*/libpwquality.so*", "/var/lib/dpkg/updates/", "/usr/lib/*/libpwquality.so*",
+	"/usr/lib*/libpam.so*", "/usr/lib/*/libpam.so*", "/lib*/libpam.so*", "/lib/*/libpam.so*",
 }
 
 // imagePackageDBs are the package databases, which may be larger than ImageKeepSize.

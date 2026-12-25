@@ -38,7 +38,7 @@ func TestPAMSuLogin(t *testing.T) {
 		"no program, no file":         {"", map[string]string{"su": suWheelStack, "other": suOpenStack}, "restricted at /etc/pam.d/su:2"},
 		"the vendor's su-l":           {utilLinux, map[string]string{"su": suWheelStack, "/usr/lib/pam.d/su-l": suOpenStack}, "not restricted: su - (the PAM service su-l): there is no pam_wheel.so at /usr/lib/pam.d/su-l"},
 	} {
-		m := hostfs.NewMemFS()
+		m := hostfs.NewMemFS().AddFile("/usr/lib64/libpam.so.0", "/usr/lib/pam.d/%s", 0o755, 0, 0)
 		for file, text := range tc.files {
 			if !strings.HasPrefix(file, "/") {
 				file = "/etc/pam.d/" + file

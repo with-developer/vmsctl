@@ -161,6 +161,10 @@ func TestFTPRootDeniedByPAM(t *testing.T) {
 		"a list that does not count":                           {"auth optional pam_listfile.so item=user sense=deny file=/etc/ftpusers\nauth required pam_deny.so\n", "/etc/pam.d/vsftpd"},
 		"a module that changes nothing":                        {"auth optional pam_x.so\nauth sufficient pam_unix.so\n" + pamFtpusers + "auth required pam_deny.so\n", ""},
 		"a module that gives ignore, before a list":            {"auth required pam_env.so\nauth required pam_nologin.so\n" + pamFtpusers + unix, "/etc/ftpusers"},
+		"a jump over a list, for ignore":                       {"auth [success=ok default=1] pam_nologin.so\n" + pamFtpusers + unix, ""},
+		"a jump over a list, for success":                      {"auth [success=1 default=ignore] pam_nologin.so\n" + pamFtpusers + unix, "/etc/ftpusers"},
+		"a jump over a list, for a type without a function":    {"auth [success=ok default=1] pam_umask.so\n" + pamFtpusers + unix, ""},
+		"a jump over a module that gives ignore, and no list":  {"auth [success=1 default=ignore] pam_x.so\nauth required pam_env.so\n" + unix, ""},
 		"a directory, and no list":                             {"auth sufficient pam_sss.so\nauth sufficient pam_unix.so\nauth required pam_deny.so\n", ""},
 		"another module refuses root":                          {"auth requisite pam_succeed_if.so uid >= 1000 quiet\n" + unix, "/etc/pam.d/vsftpd"},
 		"apply= is not for item=user":                          {list("item=user sense=deny file=/etc/ftpusers apply=@guests"), "/etc/ftpusers"},
@@ -208,7 +212,7 @@ func TestFTPServiceFile(t *testing.T) {
 		"other refuses root for one without rules": {map[string]string{"/etc/pam.d/vsftpd": "account required pam_permit.so\n", "/etc/pam.d/other": pamFtpusers + open}, true},
 		"no PAM file at all":                       {nil, false},
 	} {
-		m := vsftpd("pam_service_name=VSFTPD\n", tc.files).AddFile("/etc/ftpusers", "root\n", 0o644, 0, 0)
+		m := vsftpd("pam_service_name=VSFTPD\n", tc.files).AddFile("/etc/ftpusers", "root\n", 0o644, 0, 0).AddFile("/usr/lib64/libpam.so.0", "/usr/lib/pam.d/%s", 0o755, 0, 0)
 		if f, complete := collectFTP(t, m); f.RootDenied != tc.want || !complete {
 			t.Errorf("%s: denied %v (complete %v), want %v", name, f.RootDenied, complete, tc.want)
 		}
@@ -219,7 +223,7 @@ func TestFTPServiceFile(t *testing.T) {
 func TestFTPRootUnknown(t *testing.T) {
 	for name, tc := range map[string]struct{ stack, users string }{
 		"a module that may let root in first":      {"auth sufficient pam_ldap.so\n" + pamFtpusers + "auth required pam_unix.so\n", "root\n"},
-		"a module that gives ignore":               {"auth [success=ok default=1] pam_nologin.so\n" + pamFtpusers + "auth required pam_unix.so\n", "root\n"},
+		"a module that may give ignore":            {"auth [success=ok default=1] pam_cap.so\n" + pamFtpusers + "auth required pam_unix.so\n", "root\n"},
 		"a condition after a directory":            {"auth sufficient pam_ldap.so\nauth requisite pam_succeed_if.so user != root\nauth required pam_unix.so\n", "root\n"},
 		"a list of groups, one name before 1.4":    {"auth required pam_succeed_if.so user notingroup root:bin\nauth required pam_unix.so\n", "root\n"},
 		"a long line, which old modules cut":       {"auth required pam_listfile.so item=user sense=allow file=/etc/ftpusers\nauth required pam_unix.so\n", strings.Repeat("-", 255) + "root\nalice\n"},
