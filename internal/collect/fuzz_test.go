@@ -79,6 +79,7 @@ func addShellSeeds(f *testing.F) {
 		f.Add([]byte("D=" + strings.TrimSuffix(file, "e") + "\nfor x in e h; do . $D$x; done\nfor f in /etc/pro*; do . \"$f\"; done\n"))
 	}
 	f.Add([]byte(strings.Repeat("a\n", 5000) + "x=" + strings.Repeat("${a:-", 1100) + "\nPATH=/bin:\\\n.:\\\n/bin\n"))
+	f.Add([]byte("for"))
 	f.Add([]byte("p() { local IFS=:; local V=${2:-PATH} N d; for d in ${!V}; do N=${N:+$N:}$d; done; export $V=\"$N\"; }\np /a\np /b\n"))
 }
 

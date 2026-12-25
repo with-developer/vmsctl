@@ -93,6 +93,7 @@ var (
 	userIDRe         = regexp.MustCompile("^(?:\\$\\(|`)\\s*(?:(?:/usr)?/bin/)?id (?:-u|-ru|-u -r|-r -u|--user)\\s*(?:2>\\s*/dev/null)?\\s*[)`]$")
 	pathWordRe       = regexp.MustCompile(`\$(?:PATH\b|\{PATH\})`)
 	identifierRe     = regexp.MustCompile(`[A-Za-z_]\w*`)
+	numberSetsRe     = regexp.MustCompile(`([A-Za-z_]\w*)(?:\[[^]]*\])?\s*(?:(?:[-+*/%&|^]|<<|>>)?=(?:[^=]|$)|\+\+|--)|(?:\+\+|--)\s*([A-Za-z_]\w*)`) // in (( )), $(( )) and let
 	// What the stock files of the distributions run: it sets the variables of the
 	// locale, of ls and of less, no others.
 	stockEvalRe = regexp.MustCompile("^(?:\\$\\(|`)\\s*(?:SHELL=/bin/sh )?(?:(?:/usr)?/bin/)?(?:dircolors|lesspipe|locale-check)\\b[^;|&\n]*[)`]$")
@@ -346,7 +347,7 @@ func entryKind(e string) string {
 	switch {
 	case e == "":
 		return "empty"
-	case strings.Trim(e, unknownText) == "", strings.Contains(e, lostText), strings.HasPrefix(e, pieceText), strings.Contains(e, unknownText+systemDirs), strings.Contains(e, systemDirs+unknownText):
+	case strings.Trim(e, unknownText) == "", strings.Contains(e, lostText), strings.HasPrefix(strings.TrimLeft(e, unknownText), pieceText), strings.Contains(e, unknownText+systemDirs), strings.Contains(e, systemDirs+unknownText):
 		// In $X$PATH, X may end an entry of its own.
 		return unknownText
 	case strings.TrimRight(e, "/") == ".":
@@ -435,7 +436,7 @@ func changed(text string) string {
 	switch {
 	case text == "" || text == unsetText:
 		return ""
-	case strings.ContainsAny(text, ":"+systemDirs+lostText):
+	case strings.ContainsAny(text, ": \t\n"+systemDirs+lostText): // it may be split into words
 		return lostText
 	case text == unknownText || text == "/"+sessionText:
 		return unknownText
@@ -866,6 +867,9 @@ func (w *pathWalk) loop(n *shellNode, st *shellState) *shellState {
 	}
 	if name == "for" { // for (( ))
 		head = nil
+		if len(words) > 2 {
+			st = w.fill("((", words[2:], st)
+		}
 	}
 	var out *shellState
 	for run := 0; st != nil && !w.gaveUp; run++ {
@@ -920,8 +924,7 @@ func (w *pathWalk) items(n *shellNode, words []shellWord, st **shellState) (item
 	if len(words) > 2 {
 		list = words[3:]
 	}
-	exact = true
-	listed, _ := w.fields(st, list)
+	listed, exact := w.fields(st, list)
 	for _, texts := range listed {
 		if len(texts) != 1 || strings.ContainsAny(texts[0], unknownBytes) {
 			exact = false
@@ -1011,6 +1014,9 @@ func (w *pathWalk) fields(st **shellState, words []shellWord) (out []shellTexts,
 		}
 		// An expansion without quotes is split into words.
 		ifs := w.lookup(*st, "IFS")
+		if slices.Equal(ifs, shellTexts{unsetText}) {
+			ifs = shellTexts{" \t\n"}
+		}
 		one, ok := known(texts[0])
 		switch {
 		case slices.Equal(ifs, shellTexts{":"}) && len(texts) == 1:
@@ -1022,7 +1028,7 @@ func (w *pathWalk) fields(st **shellState, words []shellWord) (out []shellTexts,
 				exact = exact && !strings.ContainsAny(entry, systemDirs+unknownBytes)
 				out = append(out, shellTexts{entry})
 			}
-		case !slices.Equal(ifs, shellTexts{" \t\n"}) && strings.ContainsRune(strings.Join(texts, ""), ':'), len(texts) > 1 && strings.ContainsAny(strings.Join(texts, ""), " \t\n"):
+		case !slices.Equal(ifs, shellTexts{" \t\n"}) && strings.ContainsAny(strings.Join(texts, ""), ":"+unknownBytes+strings.Join(ifs, "")), len(texts) > 1 && strings.ContainsAny(strings.Join(texts, ""), " \t\n"):
 			out, exact = append(out, shellTexts{lostText}), false
 		case len(texts) == 1 && ok:
 			for _, f := range strings.Fields(one) {
@@ -1132,6 +1138,9 @@ func (w *pathWalk) expand(st **shellState, raw string, quoted bool) shellTexts {
 			i += n
 		case (c == '`' || c == '$' || !quoted) && skipExpansion(rest) > 0:
 			n := skipExpansion(rest)
+			if strings.HasPrefix(rest, "$((") {
+				*st = w.fill("((", []shellWord{{text: rest[:n]}}, *st)
+			}
 			switch {
 			case userIDRe.MatchString(rest[:n]):
 				add(w.lookup(*st, "UID"), false)
@@ -1267,7 +1276,7 @@ func (w *pathWalk) param(st **shellState, body string, quoted bool) shellTexts {
 			cut = changed(text)
 		}
 		switch {
-		case kind == '/' && strings.ContainsAny(word, ":$`"):
+		case kind == '/' && strings.ContainsAny(word, ":$` \t\n"):
 			cut = lostText
 		case kind != '%' && cut == unknownText, kind == '/' && cut == "": // the name of a directory is none itself
 			cut = pieceText
@@ -1607,6 +1616,11 @@ func (w *pathWalk) command(n *shellNode, st *shellState) shellFlow {
 
 // builtin runs a builtin, or a program, which changes nothing here.
 func (w *pathWalk) builtin(name string, assigned, args []shellWord, st *shellState) shellFlow {
+	for _, word := range args {
+		if strings.Contains(word.raw, "$((") { // it may set a variable
+			w.expand(&st, word.raw, false)
+		}
+	}
 	switch name {
 	case "exec": // the program gets the variables set before it
 		session := st
@@ -2145,22 +2159,25 @@ func (w *pathWalk) fill(command string, args []shellWord, st *shellState) *shell
 		more, st = w.names(word, st)
 		names = append(names, more...)
 	}
+	before := ""
 	for k, word := range args {
+		previous := before
+		before = word.text
 		switch command {
 		case "let", "((":
-			for _, name := range identifierRe.FindAllString(word.text, -1) {
-				if name != "PATH" { // a number is no directory
+			for _, m := range numberSetsRe.FindAllStringSubmatch(word.text, -1) {
+				if name := m[1] + m[2]; name != "PATH" { // a number is no directory
 					names = append(names, name)
 				}
 			}
 		case "printf":
 			if name, ok := strings.CutPrefix(word.text, "-v"); ok && k == 0 && name != "" {
 				names = append(names, name)
-			} else if k == 1 && args[0].text == "-v" {
+			} else if k == 1 && previous == "-v" {
 				add(word)
 			}
 		default:
-			if k > 0 && readArgsRe.MatchString(args[k-1].text) {
+			if readArgsRe.MatchString(previous) {
 				continue
 			}
 			add(word)
@@ -2169,7 +2186,11 @@ func (w *pathWalk) fill(command string, args []shellWord, st *shellState) *shell
 	for _, name := range names {
 		name, _, _ = strings.Cut(name, "[")
 		if name != "" && identifierRe.FindString(name) == name {
-			st = w.set(st, name, shellTexts{value}, "")
+			texts := shellTexts{value}
+			if value == unknownText { // or it stays: X && Y=1, and $( (Y=1) ) without the blank
+				texts = union(w.lookup(st, name), texts)
+			}
+			st = w.set(st, name, texts, "")
 		}
 	}
 	return st
