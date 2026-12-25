@@ -710,3 +710,30 @@ func TestTableFixPointerNeedsAFailedControl(t *testing.T) {
 		t.Errorf("a pointer with no failed control:\n%s", buf.String())
 	}
 }
+
+// What a check failed for is among the few lines that an output with room for no more shows, wherever its key sorts (#715).
+func TestFailureSentenceComesFirst(t *testing.T) {
+	res := sampleResult()
+	c := &res.Checks[slices.IndexFunc(res.Checks, func(c engine.CheckResult) bool { return c.Status == engine.StatusFail })]
+	c.Evidence = nil
+	for _, key := range []string{"audit.a", "audit.b", "audit.c", "audit.d", "audit.e"} {
+		c.Evidence = append(c.Evidence, engine.Evidence{Key: key, Text: key + ` = ""`})
+	}
+	c.Evidence = append(c.Evidence, engine.Evidence{Key: "failure", Text: "No rule watches it."})
+	for format, want := range map[string]string{
+		"table":    "        No rule watches it.\n        audit.a = \"\"\n        audit.b = \"\"\n        … and 3 more\n",
+		"markdown": "No rule watches it.\naudit.a = \"\"\naudit.b = \"\"\naudit.c = \"\"\naudit.d = \"\"\n... and 1 more\n",
+		"csv":      "failure No rule watches it. | ",
+	} {
+		var b strings.Builder
+		if err := Write(&b, res, format, Options{}); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(b.String(), want) {
+			t.Errorf("%s does not have %q:\n%s", format, want, b.String())
+		}
+	}
+	if c.Evidence[0].Key != "audit.a" {
+		t.Error("writing the result changed the order of its evidence")
+	}
+}

@@ -1,4 +1,4 @@
-<!-- translated from docs/images-and-snapshots.md @ 1877041 -->
+<!-- translated from docs/images-and-snapshots.md @ a9b44a95 -->
 # 머신 이미지·스냅샷을 쓰기 전에 점검하기
 
 머신 이미지(Packer 같은 도구로 만든 디스크 이미지, AMI, VM 템플릿)를 만드는 파이프라인은 이미지를 배포 대상으로 올리기 전에
@@ -48,7 +48,7 @@ mounted root /mnt/image: live checks are not available
     ✗ files.shadow-perms — /etc/shadow is owned by root and readable by root only
         /etc/shadow: root:shadow 0640 — mode 0640 exceeds 0400
 ...
-essentials: 32 controls — 12 FAIL, 2 ERROR, 2 MANUAL, 7 PASS, 9 NOT_APPLICABLE
+essentials: 32 controls — 13 FAIL, 1 ERROR, 2 MANUAL, 7 PASS, 9 NOT_APPLICABLE
 vmsctl: 5 control(s) failed or could not be checked at severity high or above
 ```
 
@@ -68,7 +68,8 @@ sudo umount /mnt/image
 이미지는 실행 중이 아니므로, 실행 중인 시스템에만 있는 정보는 볼 수 없습니다.
 
 - **커널 매개변수**는 sysctl.d의 파일에서 읽습니다. 파일에 설정되지 않은 값은 알 수 없으므로 그 점검은 ERROR가 됩니다(위 예의
-  ES-21, ES-22). 커널 기본값이 바뀌지 않는 경우만 예외입니다(`sysctl.log-martians`는 0으로 보므로 FAIL). `all`은 0으로 두고
+  ES-22). 모든 커널에서 기본값이 같은 매개변수만 예외이며, `net.ipv4`의 일부가 그렇습니다. 소스 라우팅과 브로드캐스트 응답은 기본으로 꺼져
+  있으므로 PASS, ICMP 리다이렉트는 켜져 있고 `log_martians`는 꺼져 있으므로 FAIL이 됩니다. `all`은 0으로 두고
   네트워크 인터페이스에만 값을 주는 설정(`net.ipv4.conf.default.rp_filter = 1`)도 ERROR가 됩니다. 호스트에 어떤 인터페이스가 있고 실제로 어떤 값을
   갖는지는 파일에 없기 때문입니다. 숨김 파일(`.99-hardening.conf`처럼
   이름이 점으로 시작하는 파일)이 바꾸는 매개변수도 ERROR가 됩니다. systemd-sysctl은 숨김 파일을 건너뛰고 procps의 `sysctl --system`은
@@ -79,6 +80,8 @@ sudo umount /mnt/image
   `/etc/sysctl.d/99-sysctl.conf` 같은 링크가 이 파일을 가리킬 때만, 그 링크 이름의 순서에 읽으므로 뒤에 오는 파일이 값을 바꿀 수 있습니다(Debian 13과
   Ubuntu 26.04에는 이 링크가 없습니다). 두 도구의 결과가 다른 매개변수는 ERROR가 되므로, `/etc/sysctl.d`의 파일에 설정하세요. (Enterprise Linux
   7에서는 두 도구 모두 이 파일을 마지막에 읽습니다.)
+  부팅할 때 ufw가 시작되면 `/etc/ufw/sysctl.conf`도 적용됩니다. Ubuntu 24.04에서는 이 파일이 `log_martians`를 끕니다. systemd는 ufw와
+  systemd-sysctl의 순서를 정해 두지 않으므로, 둘이 서로 다른 값으로 정하는 매개변수는 ERROR가 됩니다. 두 파일에 같은 값을 적으세요.
   ICMP 리다이렉트는 인터페이스별 줄도 함께 봅니다. 인터페이스 하나에 리다이렉트를 켜는 줄(`net.ipv4.conf.eth0.send_redirects = 1`)이 있으면
   `sysctl.icmp-redirects`가 FAIL이 되고, 와일드카드로 켜는 줄이 있으면 ERROR가 됩니다.
 - **SSH 서버**는 `sshd -T`가 아니라 설정 파일에서 읽습니다. 설정 파일에 없는 항목은 모든 OpenSSH 버전에서 기본값이 같을 때만

@@ -58,3 +58,24 @@ func (e *Engine) StatusWithUnreadableDirs(ctx context.Context, id string) (statu
 	status, detail, err = e.runCase(ctx, cc, tc)
 	return status, detail, true, err
 }
+
+// FailingCases runs the rule tests that want an expect check to fail, and calls f with the result that a scan would have.
+func (e *Engine) FailingCases(ctx context.Context, f func(id, name string, c CheckResult)) error {
+	for _, id := range sortedKeys(e.compiled) {
+		cc := e.compiled[id]
+		for _, tc := range cc.check.Tests {
+			if cc.expect == nil || tc.Want != StatusFail {
+				continue
+			}
+			o, err := e.evalCase(ctx, cc, tc)
+			if err != nil {
+				return err
+			}
+			f(id, tc.Name, *e.checkResult(&instance{ref: id, cc: cc}, o))
+		}
+	}
+	return nil
+}
+
+// Decisive reports whether the value decided the result of its check.
+func (e Evidence) Decisive() bool { return e.weight > 0 }

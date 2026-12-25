@@ -191,7 +191,7 @@ func (d *daemon[O]) starts(ctx context.Context, h *hostfs.Host) *daemonStarts[O]
 		}
 	}
 	if by := slices.IndexFunc(services.Started, func(st StartedService) bool {
-		return st.Kind == "listening" && (slices.Contains(d.services, st.Service) || d.program(h.FS, st.Program) != "")
+		return (st.Kind == "listening" || st.Kind == "published") && (slices.Contains(d.services, st.Service) || d.program(h.FS, st.Program) != "")
 	}); by >= 0 && !out.found {
 		out.found, out.listens = true, true
 		out.problems = append(out.problems, fmt.Sprintf("an %s listens (%s) but no unit, init script or inetd starts it, so its options are not known", d.what, services.Started[by].Name))

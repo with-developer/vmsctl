@@ -198,6 +198,19 @@ Again verdicts that were wrong, in both directions. The release notes list the o
   no longer an `ERROR`.
 - **SSH**: the default sshd of Debian and Ubuntu no longer fails for umac-64.
 
+## v1.5.0
+
+A profile of the STIG for RHEL 9, and more verdicts that were wrong. The release notes list the ones that can change.
+
+- **`stig-rhel9`**: 164 of the 445 controls of the DISA STIG for RHEL 9 (V2R10), for Rocky Linux 9 and AlmaLinux 9 too. Six general checks take
+  their setting from a profile, also from one of a policy pack.
+- **`stig-ubuntu2204`** follows V2R10, and asks for the line in the file where the STIG does.
+- **Home directories**: who can write them is judged by the members of the group and the ACL. **Container storage** is left out wherever the
+  engine keeps it.
+- **PAM**: what the modules really give, and the lockout beside smart cards, Kerberos tickets and fingerprints.
+- **Services**: a firewalld that is stopped fails; each service of Postfix is judged with its own options; more time services are known.
+- **SSH** lists that change the defaults, `/etc/selinux/config` as libselinux reads it, and audit rules that keep events out of the log.
+
 ## Next
 
 Candidates for a later 1.x:

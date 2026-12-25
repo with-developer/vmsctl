@@ -248,3 +248,29 @@ restarts). Observed with systemd running on Debian 12 and 13, Ubuntu 22.04 and 2
 - A unit that waits for its turn while the system boots has a job in the queue of systemd. It is not stopped, and passes as before.
 - `firewall.ufw-active` has `firewall.review-ufw-inactive` beside it for this (#711), and `services.unit-enabled` has `services.unit-active`: the STIG asks `systemctl` for both.
 - A mounted root, a host with another init, and a container without systemd running keep their verdicts. When systemd runs and does not answer, the result is an `ERROR`, not a guess.
+
+## Amendment: the file of ufw, and defaults that every kernel has (2026-12-26, issue #705, decided by the maintainer)
+
+On a mounted root the `sysctl` collector (version 9) reads one more file and knows some of the kernel's defaults.
+
+**ufw.** `ufw-init start` runs `sysctl -p` with the file that `IPT_SYSCTL` names in `/etc/default/ufw` (or ufw.conf), by default `/etc/ufw/sysctl.conf`. In Ubuntu 24.04 and
+Debian 12 that file sets `log_martians` to 0, so a server with ufw and a `log_martians = 1` in sysctl.d passed `sysctl.log-martians` on a mounted root while its running kernel had 0.
+
+- The file counts where ufw is on and starts at boot. When only ufw's file or only the others set a parameter, or both set it to the same value, that value counts.
+- When the two disagree the parameter is not determined (`ERROR`). It is tempting to let ufw win: in a normal boot of both distributions its value was the one left. But
+  `ufw.service` and `systemd-sysctl.service` have no order between them, and when loading the kernel modules took five seconds longer, systemd-sysctl came last and its value was left.
+  So neither value is sure, and the same line in both files settles it.
+- A line of sysctl.d that ufw overrides this way is in `saved_not_applied`, also on a running host.
+- `net.ipv4.ip_forward` and `net.ipv4.conf.all.forwarding` are one parameter here too, and where ufw and sysctl.d disagree on it, `accept_redirects` of `all` is not determined either: the kernel
+  sets it to 1 when forwarding is turned off.
+- ufw counts as starting at boot by its unit, or by an enabled init script where there is no unit, as for the other services.
+
+**Defaults.** A parameter that no file sets was `ERROR` always. Eleven of `net.ipv4` now have the kernel's default, as a setting that is not explicit: `accept_source_route`, `log_martians`,
+`rp_filter` and `send_redirects` of `all` and `default`, `accept_redirects` of `default`, `icmp_echo_ignore_broadcasts` and `icmp_ignore_bogus_error_responses`. The condition for the list is that the
+source fixes the value, with no build option, boot parameter or other parameter that changes it, in every kernel that the supported distributions have: read in the kernels from 3.10 to 7.0 and in the
+sources or patches of Enterprise Linux 7 to 10, Ubuntu, Debian and Amazon Linux. On a system that is not a supported one, or when a file could not be read, the defaults are not used.
+
+- Left out, so still `ERROR` when no file sets them: `randomize_va_space`, `dmesg_restrict` and `tcp_syncookies` (build options), the `fs.protected_*` ones (a patch of Debian), `suid_dumpable`
+  (apport sets it), `accept_redirects` of `all` (forwarding turns it off), forwarding itself, `kptr_restrict`, Yama's and the IPv6 ones.
+- Not seen, for these as for what the files set: `sysctl.*=` on the kernel's command line, a kernel that the administrator built, and programs that write to `/proc/sys` on their own
+  (tuned, a script of NetworkManager, rc.local). A scan of the running host sees the result of them all.

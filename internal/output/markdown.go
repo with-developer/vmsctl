@@ -220,7 +220,7 @@ func writeMarkdown(w io.Writer, res *engine.Result, lang string) error {
 				fmt.Fprintf(&b, "%s\n\n", mdText(titleIn(lang, ck.Reason, ck.ReasonKo)))
 			}
 			var ev []string
-			for j, e := range ck.Evidence {
+			for j, e := range ck.DecisiveFirst() {
 				if j == maxMarkdownEvidence {
 					ev = append(ev, fmt.Sprintf("... and %d more", len(ck.Evidence)-j))
 					break

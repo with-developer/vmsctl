@@ -48,7 +48,7 @@ mounted root /mnt/image: live checks are not available
     ✗ files.shadow-perms — /etc/shadow is owned by root and readable by root only
         /etc/shadow: root:shadow 0640 — mode 0640 exceeds 0400
 ...
-essentials: 32 controls — 12 FAIL, 2 ERROR, 2 MANUAL, 7 PASS, 9 NOT_APPLICABLE
+essentials: 32 controls — 13 FAIL, 1 ERROR, 2 MANUAL, 7 PASS, 9 NOT_APPLICABLE
 vmsctl: 5 control(s) failed or could not be checked at severity high or above
 ```
 
@@ -68,8 +68,8 @@ result to a fleet server ([docs/fleet.md](fleet.md)). The scan writes nothing to
 The image is not running, so what only a running system has is not there:
 
 - **Kernel parameters** come from the files of sysctl.d. One the files do not set has no known value: its check
-  reports ERROR (above: ES-21, ES-22), except where the kernel's default never changes (`sysctl.log-martians` takes
-  0, so FAIL). A value that the files give only to the network interfaces (`net.ipv4.conf.default.rp_filter = 1`
+  reports ERROR (above: ES-22), except where every kernel has the same default. That is so for some parameters of `net.ipv4`: source
+  routing and the answers to broadcasts are off by default (PASS), ICMP redirects are on and `log_martians` is off (FAIL). A value that the files give only to the network interfaces (`net.ipv4.conf.default.rp_filter = 1`
   with `all` at 0) is ERROR as well: which interfaces the host has, and what they hold, is not in the files. A parameter that a hidden file (a name that starts with a dot, such as `.99-hardening.conf`) changes is
   ERROR too: systemd-sysctl skips hidden files and procps's `sysctl --system` applies them, and which of the two applies
   the configuration at boot is not known from the files. So is a parameter that only a wildcard line
@@ -79,6 +79,8 @@ The image is not running, so what only a running system has is not there:
   reads it only where a link such as `/etc/sysctl.d/99-sysctl.conf` leads to it (Debian 13 and Ubuntu 26.04 no longer have
   that link), and in the place of the link's name, so a later file can set another value. A parameter that comes out
   differently is ERROR; set it in a file of `/etc/sysctl.d` instead. (On Enterprise Linux 7 both tools read the file last.)
+  Where ufw starts at boot it applies `/etc/ufw/sysctl.conf` as well, which on Ubuntu 24.04 turns `log_martians` off. systemd does not order ufw and
+  systemd-sysctl, so a parameter that the two set to different values is ERROR: set it to the same value in both files.
   For ICMP redirects the lines about single interfaces count too: one that turns them on
   (`net.ipv4.conf.eth0.send_redirects = 1`) fails `sysctl.icmp-redirects`, and a wildcard that does is ERROR.
 - **The SSH server** is read from its configuration files, not from `sshd -T`: a setting the files do not make is the

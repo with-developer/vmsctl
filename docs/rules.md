@@ -7,7 +7,7 @@ check applicable to it passes; checks that cannot decide report `MANUAL` or `ERR
 standard; titles and descriptions are vmsctl's own. Parameters can be made stricter in
 [vmsctl.yaml](configuration.md).
 
-## essentials (revision 9)
+## essentials (revision 10)
 
 vmsctl essentials — a short hardening baseline for Linux servers
 
@@ -26,7 +26,7 @@ vmsctl essentials — a short hardening baseline for Linux servers
 | ES-11 | medium | su and sudo are restricted (su와 sudo가 제한됨) | [`accounts.su-wheel-only`](#accountssu-wheel-only), [`files.sudoers-perms`](#filessudoers-perms) |
 | ES-12 | high | Shells start with safe defaults (셸이 안전한 기본값으로 시작함) | [`env.path-current-dir`](#envpath-current-dir), [`env.umask-login-defs`](#envumask-login-defs) |
 | ES-13 | high | Scheduled jobs are private to root (예약 작업이 root에게만 열려 있음) | [`files.cron-commands`](#filescron-commands), [`files.cron-files`](#filescron-files), [`files.cron-scripts`](#filescron-scripts), [`files.cron-spool`](#filescron-spool), [`files.cron-spool-rhel`](#filescron-spool-rhel), [`files.cron-root-spool`](#filescron-root-spool), [`files.at-spool`](#filesat-spool) |
-| ES-14 | high | No legacy remote services (오래된 원격 서비스를 쓰지 않음) | [`services.no-telnet`](#servicesno-telnet), [`services.no-r-services`](#servicesno-r-services), [`files.rhosts`](#filesrhosts), [`files.rhosts-homes`](#filesrhosts-homes), [`services.no-tftp-talk`](#servicesno-tftp-talk), [`services.no-finger`](#servicesno-finger), [`services.no-nis`](#servicesno-nis) |
+| ES-14 | high | No legacy remote services (오래된 원격 서비스를 쓰지 않음) | [`services.no-telnet`](#servicesno-telnet), [`services.no-r-services`](#servicesno-r-services), [`files.rhosts`](#filesrhosts), [`files.rhosts-homes`](#filesrhosts-homes), [`services.no-tftp-talk`](#servicesno-tftp-talk), [`services.no-finger`](#servicesno-finger), [`services.no-nis`](#servicesno-nis), [`services.review-published-ports`](#servicesreview-published-ports) |
 | ES-15 | high | No stray files with dangerous permissions (위험한 권한의 파일이 방치되어 있지 않음) | [`files.world-writable`](#filesworld-writable), [`files.unowned`](#filesunowned), [`files.setid-outside-system-dirs`](#filessetid-outside-system-dirs), [`files.dev-regular-files`](#filesdev-regular-files) |
 | ES-16 | high | Start-up scripts and units cannot be changed by others (시작 스크립트와 유닛을 다른 사용자가 바꿀 수 없음) | [`files.startup-scripts`](#filesstartup-scripts) |
 | ES-17 | high | Home directories are private (홈 디렉터리가 비공개임) | [`homes.owner-perms`](#homesowner-perms), [`homes.startup-files`](#homesstartup-files) |
@@ -469,7 +469,7 @@ SELinux: /etc/selinux/config sets SELINUX=enforcing (permissive only logs what t
 
 The finger service is not started (finger 서비스 미사용) — severity high, lists what violates it.
 
-Lists the ways the finger service (fingerd, cfingerd) is started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (tcp 79) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. An image or a mounted root cannot show listeners.
+Lists the ways the finger service (fingerd, cfingerd) is started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (tcp 79) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. A port that Docker or Podman has for a container is not counted; when nothing else is found, the check then does not apply, and services.review-published-ports asks for a review. An image or a mounted root cannot show listeners.
 
 **Why.** finger tells anyone on the network who your users are and when they log in.
 
@@ -499,7 +499,7 @@ Lists the ways CUPS (cupsd, cups-browsed) and Avahi (avahi-daemon) are started: 
 
 The r-services are not started (r 계열 서비스 미사용) — severity high, lists what violates it.
 
-Lists the ways rsh, rlogin and rexec (inetd's shell, login and exec services, or their units) are started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (tcp 512, 513, 514) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. rsyslogd and syslog-ng, which receive logs on tcp 514, do not count when they are seen, so run the scan as root on a log server. An image or a mounted root cannot show listeners.
+Lists the ways rsh, rlogin and rexec (inetd's shell, login and exec services, or their units) are started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (tcp 512, 513, 514) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. Log servers that receive syslog on tcp 514 (rsyslogd, syslog-ng, Vector, Fluent Bit, wazuh-remoted, and the packages of Fluentd and Logstash) do not count when they are seen, so run the scan as root on a log server. A port that Docker or Podman has for a container is not counted; when nothing else is found, the check then does not apply, and services.review-published-ports asks for a review. An image or a mounted root cannot show listeners.
 
 **Why.** The r-services send passwords in clear text and trust hosts by address.
 
@@ -509,7 +509,7 @@ Lists the ways rsh, rlogin and rexec (inetd's shell, login and exec services, or
 
 Telnet is not started (텔넷 서비스 미사용) — severity medium, lists what violates it.
 
-Lists the ways the telnet service is started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (tcp 23) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. An image or a mounted root cannot show listeners.
+Lists the ways the telnet service is started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (tcp 23) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. A port that Docker or Podman has for a container is not counted; when nothing else is found, the check then does not apply, and services.review-published-ports asks for a review. An image or a mounted root cannot show listeners.
 
 **Why.** Telnet sends passwords and sessions in clear text.
 
@@ -519,11 +519,25 @@ Lists the ways the telnet service is started: enabled units, units running now, 
 
 tftp and talk are not started (tftp, talk 서비스 미사용) — severity high, lists what violates it.
 
-Lists the ways the tftp, talk and ntalk services are started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (udp 69, 517, 518) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. An image or a mounted root cannot show listeners.
+Lists the ways the tftp, talk and ntalk services are started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (udp 69, 517, 518) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. A port that Docker or Podman has for a container is not counted; when nothing else is found, the check then does not apply, and services.review-published-ports asks for a review. An image or a mounted root cannot show listeners.
 
 **Why.** tftp serves files without authentication; talk is an old, unneeded chat service.
 
 **Fix.** Disable them. Stop a program that is only listening, and remove what starts it (rc.local, a cron job); if it is another service, waive this check.
+
+#### `services.review-published-ports`
+
+Review what a container serves on the port of a legacy service (오래된 서비스의 포트에 연결된 컨테이너 검토) — severity medium, a review (`MANUAL`).
+
+Applies when Docker or Podman has the port of a service that should be off (telnet 23, rsh 514, SNMP 161, ...) for a container, on an address other than loopback; then shows the port. vmsctl does not look into the container, so it cannot tell telnet or rsh from something else, such as a log server on tcp 514. Not applicable otherwise. Only a scan as root on the running system sees which program has a port. Rootful Podman 6, and a Kubernetes hostPort, hand ports over in the firewall only, which is not seen. The profile sets the parameter `services` to those that its control is about.
+
+**Why.** A legacy service is as dangerous in a container as on the host, since clients reach it at the address of the host.
+
+**Fix.** Find the container (`docker ps` or `podman ps` lists the published ports) and what it serves there. If it is the legacy service, stop publishing the port and use SSH, SNMPv3 or another replacement. If it is something else, such as a log server, attest this check or publish another port.
+
+**Parameters.**
+
+- `services` (string, default `telnet rsh rlogin rexec tftp talk ntalk finger snmpd echo discard daytime chargen`): The services whose ports are looked at, with spaces or commas between them
 
 #### `services.time-sync`
 
@@ -726,7 +740,7 @@ Checks the kernel parameter kernel.dmesg_restrict (1 limits dmesg to privileged 
 
 Pings to a broadcast address are ignored (브로드캐스트 주소로 온 ping을 무시함) — severity low, compares one setting.
 
-Checks the kernel parameter net.ipv4.icmp_echo_ignore_broadcasts (1: do not answer them). On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot, and a parameter they do not set cannot be judged.
+Checks the kernel parameter net.ipv4.icmp_echo_ignore_broadcasts (1: do not answer them). On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot (and, where ufw starts at boot, the file of its own that it applies then, /etc/ufw/sysctl.conf; where the two disagree, which value is left is not known: ERROR), or the default of 1, which every kernel has.
 
 **Why.** Answering broadcast pings lets an attacker use the host to amplify traffic towards a victim.
 
@@ -736,7 +750,7 @@ Checks the kernel parameter net.ipv4.icmp_echo_ignore_broadcasts (1: do not answ
 
 ICMP redirects are neither accepted nor sent (ICMP 리다이렉트를 받지도 보내지도 않음) — severity medium, evaluates an expression.
 
-Checks net.ipv4.conf.all.accept_redirects, net.ipv4.conf.default.accept_redirects, net.ipv4.conf.all.send_redirects and net.ipv4.conf.default.send_redirects, which must all be 0, and that no network interface accepts or sends redirects on its own. "all" does not cover the interfaces: the kernel sends redirects where "all" or the interface has it on, and accepts them where either has (on an interface that forwards, where both have). "default" covers only interfaces that have no address yet. On a running host the values are what the kernel reports, for every interface but the loopback one, where no redirect arrives from a network. For a mounted root they are what the files of sysctl.d(5) set at boot: one of the four that they do not set cannot be judged, a line that turns redirects on for an interface by name fails, and one that does so with a wildcard (net.ipv4.conf.*.send_redirects = 1) cannot be judged, because not every version of the tools applies it.
+Checks net.ipv4.conf.all.accept_redirects, net.ipv4.conf.default.accept_redirects, net.ipv4.conf.all.send_redirects and net.ipv4.conf.default.send_redirects, which must all be 0, and that no network interface accepts or sends redirects on its own. "all" does not cover the interfaces: the kernel sends redirects where "all" or the interface has it on, and accepts them where either has (on an interface that forwards, where both have). "default" covers only interfaces that have no address yet. On a running host the values are what the kernel reports, for every interface but the loopback one, where no redirect arrives from a network. For a mounted root they are what the files of sysctl.d(5) set at boot (and, where ufw starts at boot, the file of its own that it applies then, /etc/ufw/sysctl.conf; where the two disagree, which value is left is not known: ERROR). One of the four that they do not set has the kernel's default, which is 1 and fails; only that of net.ipv4.conf.all.accept_redirects depends on forwarding, so when it alone is missing the result is ERROR. A line that turns redirects on for an interface by name fails, and one that does so with a wildcard (net.ipv4.conf.*.send_redirects = 1) cannot be judged, because not every version of the tools applies it.
 
 **Why.** A forged redirect changes the routes of a host, and a host that sends redirects tells others about its network.
 
@@ -756,11 +770,11 @@ Checks the kernel parameter kernel.kptr_restrict (1 or 2 hides kernel pointers f
 
 Packets with impossible source addresses are logged (있을 수 없는 출발지 주소의 패킷을 기록함) — severity low, evaluates an expression.
 
-Checks that log_martians is on (not 0) for every network interface: the kernel then logs "martian" packets, whose source address cannot be right on the interface they came in on (a loopback or reserved address arriving from the network; with reverse-path filtering on, see sysctl.rp-filter, also an address that routing says lives elsewhere). The kernel logs on an interface when "all" or that interface's own setting is on, so net.ipv4.conf.all.log_martians covers every interface, the existing ones and those that appear later. When it is 0, each interface must have its own on, and net.ipv4.conf.default.log_martians too, which is what an interface added later starts with; "default" alone does not reach an interface that has an address already. On a running host the values are what the kernel reports, for every interface but the loopback one. For a mounted root they are what the files of sysctl.d(5) set at boot, and a value they do not set is the kernel's default, 0, which every kernel has. When only "default" or a wildcard line (net.ipv4.conf.*.log_martians) in the files turns it on, or /etc/sysctl.conf changes it where systemd-sysctl does not read that file last, what the interfaces end up with is not known: ERROR.
+Checks that log_martians is on (not 0) for every network interface: the kernel then logs "martian" packets, whose source address cannot be right on the interface they came in on (a loopback or reserved address arriving from the network; with reverse-path filtering on, see sysctl.rp-filter, also an address that routing says lives elsewhere). The kernel logs on an interface when "all" or that interface's own setting is on, so net.ipv4.conf.all.log_martians covers every interface, the existing ones and those that appear later. When it is 0, each interface must have its own on, and net.ipv4.conf.default.log_martians too, which is what an interface added later starts with; "default" alone does not reach an interface that has an address already. On a running host the values are what the kernel reports, for every interface but the loopback one. For a mounted root they are what the files of sysctl.d(5) set at boot, and a value they do not set is the kernel's default, 0, which every kernel has. Where ufw starts at boot, the file that it applies then (/etc/ufw/sysctl.conf, which sets 0 as shipped) counts too; systemd does not say which of the two comes last, so where they disagree the result is ERROR. When only "default" or a wildcard line (net.ipv4.conf.*.log_martians) in the files turns it on, or /etc/sysctl.conf changes it where systemd-sysctl does not read that file last, what the interfaces end up with is not known: ERROR.
 
 **Why.** Martian packets are a sign of spoofing or of a broken network; without a log they are dropped and nobody learns that they arrived.
 
-**Fix.** Set net.ipv4.conf.all.log_martians = 1 (and net.ipv4.conf.default.log_martians = 1, which many guides also ask for) in a file of /etc/sysctl.d and apply it with `sysctl --system`. The messages go to the kernel log, so watch its volume on a host that sits on a noisy network.
+**Fix.** Set net.ipv4.conf.all.log_martians = 1 (and net.ipv4.conf.default.log_martians = 1, which many guides also ask for) in a file of /etc/sysctl.d and apply it with `sysctl --system`. If ufw is on, set both to 1 in /etc/ufw/sysctl.conf as well (net/ipv4/conf/all/log_martians=1): ufw applies that file at each start, and as shipped it turns the log off again at the next boot. The messages go to the kernel log, so watch its volume on a host that sits on a noisy network.
 
 #### `sysctl.protected-links`
 
@@ -786,7 +800,7 @@ Checks the kernel parameter kernel.yama.ptrace_scope (1 or more limits ptrace to
 
 Packets with a source that cannot come from their interface are dropped (출발지가 인터페이스와 맞지 않는 패킷을 버림) — severity medium, evaluates an expression.
 
-Checks that reverse path filtering (rp_filter: 1 strict, 2 loose) is on for every network interface. The kernel uses the higher value of net.ipv4.conf.all.rp_filter and of the interface's own, so "all" covers every interface when it is on. When it is 0, as many distributions leave it, each interface must have its own on, and net.ipv4.conf.default.rp_filter too, which is what an interface added later starts with. On a running host the values are what the kernel reports, for every interface but the loopback one. For a mounted root they are what the files of sysctl.d(5) set at boot. When they do not set "all", or leave it at 0 and turn the filter on with "default" or a wildcard (net.ipv4.conf.*.rp_filter), what each interface ends up with is not known: ERROR.
+Checks that reverse path filtering (rp_filter: 1 strict, 2 loose) is on for every network interface. The kernel uses the higher value of net.ipv4.conf.all.rp_filter and of the interface's own, so "all" covers every interface when it is on. When it is 0, as many distributions leave it, each interface must have its own on, and net.ipv4.conf.default.rp_filter too, which is what an interface added later starts with. On a running host the values are what the kernel reports, for every interface but the loopback one. For a mounted root they are what the files of sysctl.d(5) set at boot (and, where ufw starts at boot, the file of its own that it applies then, /etc/ufw/sysctl.conf; where the two disagree, which value is left is not known: ERROR), and a value they do not set is 0, the default of every kernel. When they leave "all" at 0 and turn the filter on with "default" or a wildcard (net.ipv4.conf.*.rp_filter), what each interface ends up with is not known: ERROR.
 
 **Why.** Reverse path filtering drops packets with forged source addresses.
 
@@ -796,7 +810,7 @@ Checks that reverse path filtering (rp_filter: 1 strict, 2 loose) is on for ever
 
 Source-routed packets are refused (소스 라우팅 패킷을 거부함) — severity medium, evaluates an expression.
 
-Checks that no network interface accepts packets that name their own route. The kernel accepts them only where accept_source_route is on for both "all" and the interface, so net.ipv4.conf.all.accept_source_route = 0 refuses them everywhere. When it is on, each interface must have its own off, and net.ipv4.conf.default.accept_source_route too, which is what an interface added later starts with. On a running host the values are what the kernel reports, for every interface but the loopback one. For a mounted root they are what the files of sysctl.d(5) set at boot. When they do not set "all", or turn it on and set 0 only with "default" or a wildcard (net.ipv4.conf.*.accept_source_route), what each interface ends up with is not known: ERROR.
+Checks that no network interface accepts packets that name their own route. The kernel accepts them only where accept_source_route is on for both "all" and the interface, so net.ipv4.conf.all.accept_source_route = 0 refuses them everywhere. When it is on, each interface must have its own off, and net.ipv4.conf.default.accept_source_route too, which is what an interface added later starts with. On a running host the values are what the kernel reports, for every interface but the loopback one. For a mounted root they are what the files of sysctl.d(5) set at boot (and, where ufw starts at boot, the file of its own that it applies then, /etc/ufw/sysctl.conf; where the two disagree, which value is left is not known: ERROR). When they do not set "all", it is 0, the default of every kernel. When they turn it on and set 0 only with "default" or a wildcard (net.ipv4.conf.*.accept_source_route), what each interface ends up with is not known: ERROR.
 
 **Why.** A sender that picks the route of its packets can steer them around the filters of the network.
 
@@ -816,7 +830,7 @@ Checks the kernel parameter fs.suid_dumpable (0: a program that changed its priv
 
 TCP SYN cookies are on (TCP SYN 쿠키가 켜져 있음) — severity medium, compares one setting.
 
-Checks the kernel parameter net.ipv4.tcp_syncookies (1: answer a flood of connection attempts with cookies once the queue is full). On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot, and a parameter they do not set cannot be judged.
+Checks the kernel parameter net.ipv4.tcp_syncookies (1: answer a flood of connection attempts with cookies once the queue is full). On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot, and a parameter they do not set cannot be judged. Where ufw starts at boot, the file that it applies then (/etc/ufw/sysctl.conf) counts too; where it and the other files disagree the result is ERROR.
 
 **Why.** SYN cookies keep a flood of half-open connections from using up the memory of the connection queue.
 
@@ -832,7 +846,7 @@ Debian and Ubuntu: unattended-upgrades is installed, APT::Periodic::Unattended-U
 
 **Fix.** On Debian or Ubuntu: `apt install unattended-upgrades` and `dpkg-reconfigure -plow unattended-upgrades`, which writes /etc/apt/apt.conf.d/20auto-upgrades with `APT::Periodic::Update-Package-Lists "1";` and `APT::Periodic::Unattended-Upgrade "1";`. On RHEL and its relatives: `dnf install dnf-automatic` and `systemctl enable --now dnf-automatic-install.timer` (or set `apply_updates = yes` in /etc/dnf/automatic.conf and `systemctl enable --now dnf-automatic.timer`). A unit shown as `inactive` is enabled and does not run: `systemctl start` it. When a `problem` is shown, fix what it names: `systemctl unmask apt-daily.service apt-daily-upgrade.service` for services that are masked, the origins in /etc/apt/apt.conf.d/50unattended-upgrades (`apt-config dump Unattended-Upgrade` shows what is in effect), or `echo latest > /etc/dnf/vars/releasever` on Amazon Linux 2023.
 
-## kisa-2026 (revision 17)
+## kisa-2026 (revision 18)
 
 KISA CII technical vulnerability assessment guide, 2026 edition — Unix servers
 
@@ -871,17 +885,17 @@ KISA CII technical vulnerability assessment guide, 2026 edition — Unix servers
 | U-31 | medium | Home directories are owned by their accounts (홈 디렉터리 소유자·권한) | [`homes.owner-perms`](#homesowner-perms) |
 | U-32 | medium | Home directories exist (홈 디렉터리 존재) | [`homes.exists`](#homesexists) |
 | U-33 | low | Hidden files are reviewed (숨겨진 파일·디렉터리 점검) | [`files.suspicious-hidden-names`](#filessuspicious-hidden-names), [`files.review-hidden-files`](#filesreview-hidden-files) |
-| U-34 | high | The finger service is off (finger 서비스 미사용) | [`services.no-finger`](#servicesno-finger) |
+| U-34 | high | The finger service is off (finger 서비스 미사용) | [`services.no-finger`](#servicesno-finger), [`services.review-published-ports`](#servicesreview-published-ports) |
 | U-35 | high | No anonymous access to shared files (공유 서비스 익명 접근 제한) | [`services.vsftpd-no-anonymous`](#servicesvsftpd-no-anonymous), [`services.samba-no-guest`](#servicessamba-no-guest), [`services.review-anonymous-sharing`](#servicesreview-anonymous-sharing) |
-| U-36 | high | The r-services are off (r 계열 서비스 미사용) | [`services.no-r-services`](#servicesno-r-services) |
+| U-36 | high | The r-services are off (r 계열 서비스 미사용) | [`services.no-r-services`](#servicesno-r-services), [`services.review-published-ports`](#servicesreview-published-ports) |
 | U-37 | high | cron and at are restricted (cron·at 사용 제한) | [`files.cron-commands`](#filescron-commands), [`files.cron-files`](#filescron-files), [`files.cron-scripts`](#filescron-scripts), [`files.cron-spool`](#filescron-spool), [`files.cron-spool-rhel`](#filescron-spool-rhel), [`files.cron-root-spool`](#filescron-root-spool), [`files.at-spool`](#filesat-spool) |
-| U-38 | high | Traffic-amplifying services are off (DoS 공격에 취약한 서비스 미사용) | [`services.no-dos-prone`](#servicesno-dos-prone) |
+| U-38 | high | Traffic-amplifying services are off (DoS 공격에 취약한 서비스 미사용) | [`services.no-dos-prone`](#servicesno-dos-prone), [`services.review-published-ports`](#servicesreview-published-ports) |
 | U-39 | high | The NFS server is off unless needed (NFS 서버 미사용) | [`services.no-nfs-server`](#servicesno-nfs-server) |
 | U-40 | high | NFS exports are restricted (NFS 접근 통제) | [`services.nfs-exports-restricted`](#servicesnfs-exports-restricted), [`services.review-nfs-other`](#servicesreview-nfs-other) |
 | U-41 | high | The automounter is off (automount 미사용) | [`services.no-automount`](#servicesno-automount) |
 | U-42 | high | Legacy RPC services are off (불필요한 RPC 서비스 미사용) | [`services.no-rpc`](#servicesno-rpc) |
 | U-43 | high | NIS is not used (NIS 미사용) | [`services.no-nis`](#servicesno-nis) |
-| U-44 | high | tftp and talk are off (tftp·talk 서비스 미사용) | [`services.no-tftp-talk`](#servicesno-tftp-talk) |
+| U-44 | high | tftp and talk are off (tftp·talk 서비스 미사용) | [`services.no-tftp-talk`](#servicesno-tftp-talk), [`services.review-published-ports`](#servicesreview-published-ports) |
 | U-45 | high | The mail server is up to date (메일 서버 버전 관리) | [`services.review-mail-server`](#servicesreview-mail-server) |
 | U-46 | high | Only the mail system can run the mail queue (일반 사용자의 메일 서비스 실행 제한) | [`services.review-mail-server`](#servicesreview-mail-server) |
 | U-47 | high | The mail server is not an open relay (메일 릴레이 제한) | [`services.postfix-no-open-relay`](#servicespostfix-no-open-relay), [`services.review-postfix-relay`](#servicesreview-postfix-relay), [`services.review-mail-relay-other`](#servicesreview-mail-relay-other) |
@@ -889,13 +903,13 @@ KISA CII technical vulnerability assessment guide, 2026 edition — Unix servers
 | U-49 | high | The DNS server is up to date (DNS 서버 버전 관리) | [`services.review-dns-server`](#servicesreview-dns-server) |
 | U-50 | high | DNS zone transfers are restricted (DNS 영역 전송 제한) | [`services.bind-restrict-transfer`](#servicesbind-restrict-transfer), [`services.review-dns-other`](#servicesreview-dns-other) |
 | U-51 | medium | DNS dynamic updates are restricted (DNS 동적 업데이트 제한) | [`services.bind-restrict-update`](#servicesbind-restrict-update), [`services.review-dns-other`](#servicesreview-dns-other) |
-| U-52 | medium | Telnet is off (텔넷 미사용) | [`services.no-telnet`](#servicesno-telnet) |
+| U-52 | medium | Telnet is off (텔넷 미사용) | [`services.no-telnet`](#servicesno-telnet), [`services.review-published-ports`](#servicesreview-published-ports) |
 | U-53 | low | The FTP banner hides the version (FTP 배너 정보 노출 제한) | [`services.vsftpd-banner`](#servicesvsftpd-banner), [`services.review-ftp-other`](#servicesreview-ftp-other) |
 | U-54 | medium | FTP is encrypted or off (암호화되지 않은 FTP 미사용) | [`services.vsftpd-tls`](#servicesvsftpd-tls), [`services.review-ftp-other`](#servicesreview-ftp-other) |
 | U-55 | medium | The ftp account cannot log in (ftp 계정 셸 제한) | [`services.ftp-account-shell`](#servicesftp-account-shell) |
 | U-56 | low | FTP access is restricted by address (FTP 접근 제어) | [`services.review-ftp-server`](#servicesreview-ftp-server) |
 | U-57 | medium | root cannot log in to FTP (FTP root 접속 제한) | [`services.vsftpd-no-root`](#servicesvsftpd-no-root), [`services.review-ftp-other`](#servicesreview-ftp-other) |
-| U-58 | medium | SNMP is off unless needed (SNMP 미사용) | [`services.no-snmp`](#servicesno-snmp) |
+| U-58 | medium | SNMP is off unless needed (SNMP 미사용) | [`services.no-snmp`](#servicesno-snmp), [`services.review-published-ports`](#servicesreview-published-ports) |
 | U-59 | high | SNMP uses version 3 (SNMP v3 사용) | [`services.snmp-v3-only`](#servicessnmp-v3-only), [`services.review-snmp-agent`](#servicesreview-snmp-agent) |
 | U-60 | medium | SNMP communities are not guessable (SNMP 커뮤니티 문자열 복잡성) | [`services.snmp-community-strong`](#servicessnmp-community-strong), [`services.review-snmp-agent`](#servicesreview-snmp-agent) |
 | U-61 | high | SNMP access is restricted (SNMP 접근 제어) | [`services.snmp-access-restricted`](#servicessnmp-access-restricted), [`services.review-snmp-agent`](#servicesreview-snmp-agent) |
@@ -1555,7 +1569,7 @@ Lists the ways the automounter (autofs) is started: enabled units, units running
 
 Services that amplify traffic are not started (트래픽을 증폭하는 서비스 미사용) — severity high, lists what violates it.
 
-Lists the ways the echo, discard, daytime and chargen services are started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name. On a running system, a listener on the port (7, 9, 13, 19) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. An image or a mounted root cannot show listeners.
+Lists the ways the echo, discard, daytime and chargen services are started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name. On a running system, a listener on the port (7, 9, 13, 19) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. A port that Docker or Podman has for a container is not counted; when nothing else is found, the check then does not apply, and services.review-published-ports asks for a review. An image or a mounted root cannot show listeners.
 
 **Why.** These test services answer anyone, so attackers can bounce and amplify traffic through them.
 
@@ -1565,7 +1579,7 @@ Lists the ways the echo, discard, daytime and chargen services are started: enab
 
 The finger service is not started (finger 서비스 미사용) — severity high, lists what violates it.
 
-Lists the ways the finger service (fingerd, cfingerd) is started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (tcp 79) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. An image or a mounted root cannot show listeners.
+Lists the ways the finger service (fingerd, cfingerd) is started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (tcp 79) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. A port that Docker or Podman has for a container is not counted; when nothing else is found, the check then does not apply, and services.review-published-ports asks for a review. An image or a mounted root cannot show listeners.
 
 **Why.** finger tells anyone on the network who your users are and when they log in.
 
@@ -1595,7 +1609,7 @@ Lists the ways the NIS server and client daemons (ypserv, ypbind, yppasswdd, ypx
 
 The r-services are not started (r 계열 서비스 미사용) — severity high, lists what violates it.
 
-Lists the ways rsh, rlogin and rexec (inetd's shell, login and exec services, or their units) are started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (tcp 512, 513, 514) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. rsyslogd and syslog-ng, which receive logs on tcp 514, do not count when they are seen, so run the scan as root on a log server. An image or a mounted root cannot show listeners.
+Lists the ways rsh, rlogin and rexec (inetd's shell, login and exec services, or their units) are started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (tcp 512, 513, 514) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. Log servers that receive syslog on tcp 514 (rsyslogd, syslog-ng, Vector, Fluent Bit, wazuh-remoted, and the packages of Fluentd and Logstash) do not count when they are seen, so run the scan as root on a log server. A port that Docker or Podman has for a container is not counted; when nothing else is found, the check then does not apply, and services.review-published-ports asks for a review. An image or a mounted root cannot show listeners.
 
 **Why.** The r-services send passwords in clear text and trust hosts by address.
 
@@ -1615,7 +1629,7 @@ Lists the ways legacy RPC services (rusersd, rwalld, sprayd, rstatd, rexd, the C
 
 SNMP is not started unless needed (필요하지 않으면 SNMP 서비스를 시작하지 않음) — severity medium, lists what violates it.
 
-Lists the ways the SNMP agent (snmpd) is started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (161) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. An image or a mounted root cannot show listeners.
+Lists the ways the SNMP agent (snmpd) is started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (161) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. A port that Docker or Podman has for a container is not counted; when nothing else is found, the check then does not apply, and services.review-published-ports asks for a review. An image or a mounted root cannot show listeners.
 
 **Why.** An SNMP agent exposes system details and, misconfigured, lets others change settings.
 
@@ -1625,7 +1639,7 @@ Lists the ways the SNMP agent (snmpd) is started: enabled units, units running n
 
 Telnet is not started (텔넷 서비스 미사용) — severity medium, lists what violates it.
 
-Lists the ways the telnet service is started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (tcp 23) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. An image or a mounted root cannot show listeners.
+Lists the ways the telnet service is started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (tcp 23) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. A port that Docker or Podman has for a container is not counted; when nothing else is found, the check then does not apply, and services.review-published-ports asks for a review. An image or a mounted root cannot show listeners.
 
 **Why.** Telnet sends passwords and sessions in clear text.
 
@@ -1635,7 +1649,7 @@ Lists the ways the telnet service is started: enabled units, units running now, 
 
 tftp and talk are not started (tftp, talk 서비스 미사용) — severity high, lists what violates it.
 
-Lists the ways the tftp, talk and ntalk services are started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (udp 69, 517, 518) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. An image or a mounted root cannot show listeners.
+Lists the ways the tftp, talk and ntalk services are started: enabled units, units running now, init scripts and inetd/xinetd entries, found by service name or program. On a running system, a listener on the port (udp 69, 517, 518) that none of these starts is listed too, whatever program it is (on the loopback interface not another program than the service's own). Which program it is only root can see. A port that Docker or Podman has for a container is not counted; when nothing else is found, the check then does not apply, and services.review-published-ports asks for a review. An image or a mounted root cannot show listeners.
 
 **Why.** tftp serves files without authentication; talk is an old, unneeded chat service.
 
@@ -1760,6 +1774,20 @@ Applies when Postfix is started and mynetworks or relay_domains has a table that
 **Why.** A table that matches every address or every domain, or lets every client in, makes the server an open relay, which sends spam for anyone.
 
 **Fix.** Check that the tables have only your own networks (`mynetworks`) and the domains you relay mail for (`relay_domains`). `postmap -q example.net mysql:/etc/postfix/relay_domains.cf` shows what a table answers for a domain that is not yours: it must answer nothing. A table in the restriction lists must not answer `OK`, or another result that permits, for clients or senders that are not yours; put `reject_unauth_destination` before it.
+
+#### `services.review-published-ports`
+
+Review what a container serves on the port of a legacy service (오래된 서비스의 포트에 연결된 컨테이너 검토) — severity medium, a review (`MANUAL`).
+
+Applies when Docker or Podman has the port of a service that should be off (telnet 23, rsh 514, SNMP 161, ...) for a container, on an address other than loopback; then shows the port. vmsctl does not look into the container, so it cannot tell telnet or rsh from something else, such as a log server on tcp 514. Not applicable otherwise. Only a scan as root on the running system sees which program has a port. Rootful Podman 6, and a Kubernetes hostPort, hand ports over in the firewall only, which is not seen. The profile sets the parameter `services` to those that its control is about.
+
+**Why.** A legacy service is as dangerous in a container as on the host, since clients reach it at the address of the host.
+
+**Fix.** Find the container (`docker ps` or `podman ps` lists the published ports) and what it serves there. If it is the legacy service, stop publishing the port and use SSH, SNMPv3 or another replacement. If it is something else, such as a log server, attest this check or publish another port.
+
+**Parameters.**
+
+- `services` (string, default `telnet rsh rlogin rexec tftp talk ntalk finger snmpd echo discard daytime chargen`): The services whose ports are looked at, with spaces or commas between them
 
 #### `services.review-remote-root-login`
 
@@ -2408,7 +2436,7 @@ Checks the kernel parameter kernel.dmesg_restrict (1 limits dmesg to privileged 
 
 Pings to a broadcast address are ignored (브로드캐스트 주소로 온 ping을 무시함) — severity low, compares one setting.
 
-Checks the kernel parameter net.ipv4.icmp_echo_ignore_broadcasts (1: do not answer them). On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot, and a parameter they do not set cannot be judged.
+Checks the kernel parameter net.ipv4.icmp_echo_ignore_broadcasts (1: do not answer them). On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot (and, where ufw starts at boot, the file of its own that it applies then, /etc/ufw/sysctl.conf; where the two disagree, which value is left is not known: ERROR), or the default of 1, which every kernel has.
 
 **Why.** Answering broadcast pings lets an attacker use the host to amplify traffic towards a victim.
 
@@ -2418,7 +2446,7 @@ Checks the kernel parameter net.ipv4.icmp_echo_ignore_broadcasts (1: do not answ
 
 A kernel parameter that the control names has the required value (점검 항목이 정한 커널 매개변수가 요구하는 값임) — severity medium, evaluates an expression.
 
-Checks that the kernel parameter named by the parameter `name` (such as kernel.kexec_load_disabled) has exactly the value of the parameter `value`. On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot, and a parameter they do not set cannot be judged, nor can one that the kernel does not have (those of IPv6 where IPv6 is off). The profile that uses this check says which parameter and value. Only a profile sets the parameters.
+Checks that the kernel parameter named by the parameter `name` (such as kernel.kexec_load_disabled) has exactly the value of the parameter `value`. On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot (and, where ufw starts at boot, the file of its own that it applies then, /etc/ufw/sysctl.conf; where the two disagree, which value is left is not known: ERROR). A parameter they do not set has the kernel's default where every supported kernel has the same one (some of net.ipv4), and cannot be judged otherwise, nor can one that the kernel does not have (those of IPv6 where IPv6 is off). The profile that uses this check says which parameter and value. Only a profile sets the parameters.
 
 **Why.** Many protections of the kernel and of its network stack are off, or weaker than a standard asks for, until a parameter turns them on.
 
@@ -2433,7 +2461,7 @@ Checks that the kernel parameter named by the parameter `name` (such as kernel.k
 
 TCP SYN cookies are on (TCP SYN 쿠키가 켜져 있음) — severity medium, compares one setting.
 
-Checks the kernel parameter net.ipv4.tcp_syncookies (1: answer a flood of connection attempts with cookies once the queue is full). On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot, and a parameter they do not set cannot be judged.
+Checks the kernel parameter net.ipv4.tcp_syncookies (1: answer a flood of connection attempts with cookies once the queue is full). On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot, and a parameter they do not set cannot be judged. Where ufw starts at boot, the file that it applies then (/etc/ufw/sysctl.conf) counts too; where it and the other files disagree the result is ERROR.
 
 **Why.** SYN cookies keep a flood of half-open connections from using up the memory of the connection queue.
 
@@ -2886,11 +2914,11 @@ Checks the kernel parameter kernel.dmesg_restrict (1 limits dmesg to privileged 
 
 A kernel parameter that the control names is saved in a configuration file (점검 항목이 지정한 커널 매개변수가 설정 파일에 저장되어 있음) — severity medium, evaluates an expression.
 
-Checks that the files of sysctl.d(5) or /etc/sysctl.conf set the kernel parameter named by the parameter `name` (such as net.ipv4.tcp_syncookies) to the value of the parameter `value`, and that no line of them sets another value, also in a file that another one of the same name hides. The files are read on a running host too, whose kernel is a check of its own (sysctl.parameter). One of the lines has to be applied at boot: a line of a hidden file, of an /etc/sysctl.conf that systemd-sysctl does not read, or with a wildcard is not enough. With `may_be_missing: "yes"` a parameter that no line sets passes. The profile that uses this check says which parameter and value. Only a profile sets the parameters.
+Checks that the files of sysctl.d(5) or /etc/sysctl.conf set the kernel parameter named by the parameter `name` (such as net.ipv4.tcp_syncookies) to the value of the parameter `value`, and that no line of them sets another value, also in a file that another one of the same name hides. The files are read on a running host too, whose kernel is a check of its own (sysctl.parameter). One of the lines has to be applied at boot: a line of a hidden file, of an /etc/sysctl.conf that systemd-sysctl does not read, or with a wildcard is not enough, nor is any line where ufw starts at boot and sets another value (in /etc/ufw/sysctl.conf). With `may_be_missing: "yes"` a parameter that no line sets passes. The profile that uses this check says which parameter and value. Only a profile sets the parameters.
 
 **Why.** A value that only the running kernel has is gone after the next boot, and of two lines that disagree it takes a close look at the order of the files to tell which one counts.
 
-**Fix.** Set the parameter to the value in one file of /etc/sysctl.d (for example `net.ipv4.tcp_syncookies = 1`), remove the lines that set another value from the other files of sysctl.d and from /etc/sysctl.conf, and apply the files with `sysctl --system`.
+**Fix.** Set the parameter to the value in one file of /etc/sysctl.d (for example `net.ipv4.tcp_syncookies = 1`), remove the lines that set another value from the other files of sysctl.d and from /etc/sysctl.conf, and apply the files with `sysctl --system`. Where ufw is on, set it to the same value in /etc/ufw/sysctl.conf if that file has the parameter.
 
 **Parameters.**
 
@@ -2902,7 +2930,7 @@ Checks that the files of sysctl.d(5) or /etc/sysctl.conf set the kernel paramete
 
 TCP SYN cookies are on (TCP SYN 쿠키가 켜져 있음) — severity medium, compares one setting.
 
-Checks the kernel parameter net.ipv4.tcp_syncookies (1: answer a flood of connection attempts with cookies once the queue is full). On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot, and a parameter they do not set cannot be judged.
+Checks the kernel parameter net.ipv4.tcp_syncookies (1: answer a flood of connection attempts with cookies once the queue is full). On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot, and a parameter they do not set cannot be judged. Where ufw starts at boot, the file that it applies then (/etc/ufw/sysctl.conf) counts too; where it and the other files disagree the result is ERROR.
 
 **Why.** SYN cookies keep a flood of half-open connections from using up the memory of the connection queue.
 
