@@ -196,6 +196,15 @@ and 13 failed. Its tag is short (64 bits), but no practical attack on it in SSH 
 - gss-group1-sha1 is never in `KexAlgorithms`. Its list is `GSSAPIKexAlgorithms`, and only counts when `GSSAPIKeyExchange` is `yes` (it is off by default everywhere). With both, the
   servers of Debian 12 and Rocky Linux 9 offer it to a client, and the check fails now.
 
+## Amendment: the lockout next to ways in without a password (2026-12-25, issue #713, decided by the maintainer)
+
+`accounts.lockout-threshold` asks what a wrong password does. authselect adds lines for smart cards (`pam_sss.so` with `try_cert_auth` or `require_cert_auth`), Kerberos tickets
+(`pam_sss_gss.so`) and fingerprints (`pam_fprintd.so`), which no password makes succeed. A user who gets in with one of them has guessed nothing, so that case is left out; the case where the
+line fails is judged. Before, such a host failed although its accounts lock.
+
+- `with-smartcard-required` refuses every password of `sshd` with a `pam_deny` line and still counts the wrong ones. That passes; without the authfail or the preauth line it does not.
+- `pam_u2f.so` is not among them: with `nouserok`, also in its own configuration file, it may let in users who have no key.
+
 ## Amendment: a firewall that is stopped (2026-12-25, issue #689, decided by the maintainer)
 
 `firewall.enabled` said what starts at boot only, and passed after `systemctl stop firewalld`. On a running systemd `ES-23` reads whether the unit is active too. What that
