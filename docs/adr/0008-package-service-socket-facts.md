@@ -365,14 +365,16 @@ apply. What a script that a unit, OpenRC or init runs starts was not looked at. 
 
 - The reader of issue #608 follows the script, and is told now which of these servers it runs: as the program of a command, as what
   `start-stop-daemon` and the like start, or by its full path in the arguments of another program. A function of the script, or of a file that it reads, is followed where it is called,
-  with its arguments and the variables of then. So is what a here-document gives to a shell. A command that only tests something (`sshd -t`, `named -v`, by the same reader of options as for a unit) starts none.
+  with its arguments and the variables of then. So is what a here-document gives to a shell.
+  After `--` the options of `start-stop-daemon` end: `-K` and `-T` are those of the server then. A command that only tests something (`sshd -t`, `named -v`, by the same reader of options as for a unit) starts none.
 - **Only which server it is counts, not its options**, also when they are plain to see. A shell can put them together in any way, so the
   configuration is not known, and the checks `ERROR`. The packaged scripts, known by their checksums, are as before. For sshd the options file of
   Debian's and Red Hat's script counts only for a script with their name that starts the usual program: `/etc/init.d/sshd` with
   `SSHD=/opt/ssh/sbin/sshd`, also as one of two choices, passed by `/etc/ssh/sshd_config`.
 - **A program that is not known counts as a server only with a sign of it**: the rest of its name fits (`$DIR/smb$X`), and a variable,
   a list or the name of the init script (as a whole word) has the name of the server. Most scripts run something that is not known, and no check would say anything otherwise. The name in a message
-  (`"a file named x"`), a comment, an option such as `--chuid named`, or after `service` and the like is none.
+  (`"a file named x"`), a comment, an option such as `--chuid named`, or after `service` and the like is none. Nor is a call of another init
+  script (`/etc/init.d/$s stop`). The words of an array are signs as those of a list.
 - A text that is not read to its end (it takes too long) counts when what was read has the name of the server anywhere but in a message.
   More would make the checks `ERROR` on hosts with ordinary long scripts, as the one of `network` in CentOS 6 and `dkms`. What follows a quote
   without an end is read from the next line on.
@@ -386,4 +388,9 @@ apply. What a script that a unit, OpenRC or init runs starts was not looked at. 
 We read the 1842 init scripts of Debian 12 and CentOS 6 and 7 with EPEL, the 778 scripts of OpenRC of Alpine 3.22, and 1854 units of Debian 12 and CentOS 7: a server is
 seen in the scripts and units that start it, and in no other one.
 
-Not seen: a script in another language, one that comes after so many long ones (2 MiB) that it is not read any more, a program that a helper outside the script's text names, and a server that a script only names in a file which a compiled program reads.
+Not seen: a script in another language, one that comes after so many long ones (2 MiB) that it is not read any more, a program that a helper outside the script's text names,
+and a server that a script only names in a file which a compiled program reads. Also a here-document with a table that `while read` reads, a service that a script starts with `service smbd start`,
+`run-parts`, a program that a glob selects, and a whole command as one string (`daemon "sshd -f x"`).
+
+Counted, although nothing starts the server: a script with the name of a server in a list and a program that is not known, also when the one has nothing to do with the
+other (`for p in $PROCS; do $TOOL $p; done`). To tell them apart, each value would need to know where its parts come from.

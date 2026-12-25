@@ -373,11 +373,13 @@ func scanScript(text string, vars map[string]string) (found scriptPrograms) {
 			continue
 		}
 		short := strings.Contains(line, "start-stop-daemon") // -x is also a test of the shell
-		stops := strings.Contains(line, "--stop")
 		for command := range strings.FieldsFuncSeq(line, func(c rune) bool { return strings.ContainsRune(";&|()`", c) }) {
 			words := strings.Fields(strings.TrimPrefix(strings.TrimSpace(command), "{ "))
-			if at := slices.IndexFunc(words, func(w string) bool { return path.Base(w) == "start-stop-daemon" }); at >= 0 && slices.ContainsFunc(words[at:], stopsDaemon) {
-				continue
+			stops := strings.Contains(line, "--stop")
+			if at := slices.IndexFunc(words, isStartStop); at >= 0 {
+				if stops = false; stopsDaemon(words[at:]) {
+					continue
+				}
 			}
 			for i, w := range words {
 				p := firstWord(expandShell(w, vars, 0))

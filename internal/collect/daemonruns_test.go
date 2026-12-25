@@ -39,44 +39,52 @@ func scriptHost(d ranDaemon, script string) *hostfs.MemFS {
 
 // scriptForms start NAME with the option OPTION. We ran each with the smbd of Debian 12.
 var scriptForms = map[string]string{
-	"the path in a variable":          "DAEMON=/opt/x/sbin/NAME\n$DAEMON OPTION\n",
-	"a prefix in a variable":          "P=/opt/x\nDAEMON=$P/sbin/NAME\n$DAEMON OPTION\n",
-	"options in a variable":           "P=/opt/x\nOPTS='OPTION'\n${P}/sbin/NAME $OPTS\n",
-	"by its name":                     "PATH=/opt/x/sbin:$PATH\nprog=NAME\n$prog OPTION\n",
-	"by its name only":                "PATH=/opt/x/sbin\nNAME OPTION\n",
-	"a prefix that is not known":      "$PREFIX/sbin/NAME OPTION\n",
-	"start-stop-daemon":               "D=/opt/x/sbin\nstart-stop-daemon --start --quiet --exec $D/NAME -- OPTION\n",
-	"start-stop-daemon, in short":     "D=/opt/x/sbin\nstart-stop-daemon -S -q -x $D/NAME -- OPTION\n",
-	"start-stop-daemon, as":           "D=/opt/x/sbin\nstart-stop-daemon --start --startas=$D/NAME -- OPTION\n",
-	"daemon of Red Hat":               ". /etc/init.d/functions\nprog=NAME\ndaemon --pidfile=/run/x.pid $prog OPTION\n",
-	"start_daemon of the LSB":         "D=/opt/x\nstart_daemon -p /run/x.pid $D/sbin/NAME OPTION\n",
-	"a file with the variable":        ". /etc/default/files\n$BIN OPTION\n",
-	"a file with half of it":          ". /etc/default/files\n$DIR/$WHICH OPTION\n",
-	"a loop":                          "for d in tool NAME; do /opt/x/sbin/$d OPTION; done\n",
-	"a loop over a variable":          "ALL='tool NAME'\nfor d in $ALL; do\n  /opt/x/sbin/$d OPTION\ndone\n",
-	"a function":                      "launch() {\n  \"/opt/x/sbin/$1\" OPTION\n}\nlaunch NAME\n",
-	"a function in a loop":            "launch() { $DIR/$1 OPTION; }\nfor d in tool NAME; do launch $d; done\n",
-	"a choice":                        "D=$P/sbin/NAME\n[ -x \"$D\" ] || D=/usr/bin/tool\n$D OPTION\n",
-	"another script":                  "P=/opt/x\n$P/start.sh\n",
-	"start-stop-daemon and a script":  "P=/opt/x\nstart-stop-daemon --start --exec $P/start.sh\n",
-	"start-stop-daemon and a shell":   "P=/opt/x/sbin\nstart-stop-daemon --start --exec /bin/sh -- -c \"exec $P/NAME OPTION\"\n",
-	"readlink":                        "P=/opt/x/sbin\n$(readlink -f $P/NAME) OPTION\n",
-	"su":                              "P=/opt/x/sbin\nsu root -c \"$P/NAME OPTION\"\n",
-	"su --command=":                   "P=/opt/x/sbin\nsu - root --command=\"$P/NAME OPTION\"\n",
-	"su -lc":                          "P=/opt/x/sbin\nsu -lc \"$P/NAME OPTION\" root\n",
-	"a link under another name":       "P=/opt/x\n$P/sbin/other OPTION\n",
-	"init-d-script of Debian":         "P=/opt/x\nDAEMON=$P/sbin/NAME\n. /lib/init/init-d-script\n",
-	"behind a quote without an end":   "echo it's here\nP=/opt/x\n$P/sbin/NAME OPTION\n",
-	"a function before its variables": "start() { $P/sbin/$prog OPTION; }\nP=/opt/x\nprog=NAME\nstart\n",
-	"a function that sets it":         "setup() { DAEMON=$P/sbin/$prog; }\nP=/opt/x\nprog=NAME\nsetup\n$DAEMON OPTION\n",
-	"a function called twice":         "launch() { $D/$1 $OPTS; }\nD=/opt/x/sbin\nOPTS=--version\ncase $1 in version) launch tool ;; esac\nD=/usr/bin\nlaunch NAME >/dev/null\nD=/opt/x/sbin\nOPTS='OPTION'\nlaunch NAME\n",
-	"half of the name in a function":  "launch() { $D/${1}d OPTION; }\nD=/opt/x/sbin\nN=NAME\nlaunch ${N%d}\nlaunch HALF\n",
-	"a function of another file":      ". /opt/x/lib.sh\nlaunch NAME\n",
-	"a wrapper of start-stop-daemon":  "D=/opt/x/sbin\nstart-stop-daemon --start --exec $D/NAME --startas /usr/bin/tool -- OPTION\n",
-	"a default that is set":           "P=/opt/x\n: ${DAEMON:=$P/sbin/NAME}\n$DAEMON OPTION\n",
-	"a default":                       ". /etc/default/none\n${DAEMON:-/opt/x/sbin/NAME} OPTION\n",
-	"a here-document of a shell":      "P=/opt/x\nsh <<EOF\n$P/sbin/NAME OPTION\nEOF\n",
-	"a here-document of a loop":       "while read d; do\n  /opt/x/sbin/$d OPTION\ndone <<EOF\nNAME\nEOF\n",
+	"the path in a variable":                  "DAEMON=/opt/x/sbin/NAME\n$DAEMON OPTION\n",
+	"a prefix in a variable":                  "P=/opt/x\nDAEMON=$P/sbin/NAME\n$DAEMON OPTION\n",
+	"options in a variable":                   "P=/opt/x\nOPTS='OPTION'\n${P}/sbin/NAME $OPTS\n",
+	"by its name":                             "PATH=/opt/x/sbin:$PATH\nprog=NAME\n$prog OPTION\n",
+	"by its name only":                        "PATH=/opt/x/sbin\nNAME OPTION\n",
+	"a prefix that is not known":              "$PREFIX/sbin/NAME OPTION\n",
+	"start-stop-daemon":                       "D=/opt/x/sbin\nstart-stop-daemon --start --quiet --exec $D/NAME -- OPTION\n",
+	"start-stop-daemon, in short":             "D=/opt/x/sbin\nstart-stop-daemon -S -q -x $D/NAME -- OPTION\n",
+	"start-stop-daemon, as":                   "D=/opt/x/sbin\nstart-stop-daemon --start --startas=$D/NAME -- OPTION\n",
+	"daemon of Red Hat":                       ". /etc/init.d/functions\nprog=NAME\ndaemon --pidfile=/run/x.pid $prog OPTION\n",
+	"start_daemon of the LSB":                 "D=/opt/x\nstart_daemon -p /run/x.pid $D/sbin/NAME OPTION\n",
+	"a file with the variable":                ". /etc/default/files\n$BIN OPTION\n",
+	"a file with half of it":                  ". /etc/default/files\n$DIR/$WHICH OPTION\n",
+	"a loop":                                  "for d in tool NAME; do /opt/x/sbin/$d OPTION; done\n",
+	"a loop over a variable":                  "ALL='tool NAME'\nfor d in $ALL; do\n  /opt/x/sbin/$d OPTION\ndone\n",
+	"a function":                              "launch() {\n  \"/opt/x/sbin/$1\" OPTION\n}\nlaunch NAME\n",
+	"a function in a loop":                    "launch() { $DIR/$1 OPTION; }\nfor d in tool NAME; do launch $d; done\n",
+	"a choice":                                "D=$P/sbin/NAME\n[ -x \"$D\" ] || D=/usr/bin/tool\n$D OPTION\n",
+	"another script":                          "P=/opt/x\n$P/start.sh\n",
+	"start-stop-daemon and a script":          "P=/opt/x\nstart-stop-daemon --start --exec $P/start.sh\n",
+	"start-stop-daemon and a shell":           "P=/opt/x/sbin\nstart-stop-daemon --start --exec /bin/sh -- -c \"exec $P/NAME OPTION\"\n",
+	"readlink":                                "P=/opt/x/sbin\n$(readlink -f $P/NAME) OPTION\n",
+	"su":                                      "P=/opt/x/sbin\nsu root -c \"$P/NAME OPTION\"\n",
+	"su --command=":                           "P=/opt/x/sbin\nsu - root --command=\"$P/NAME OPTION\"\n",
+	"su -lc":                                  "P=/opt/x/sbin\nsu -lc \"$P/NAME OPTION\" root\n",
+	"a link under another name":               "P=/opt/x\n$P/sbin/other OPTION\n",
+	"init-d-script of Debian":                 "P=/opt/x\nDAEMON=$P/sbin/NAME\n. /lib/init/init-d-script\n",
+	"behind a quote without an end":           "echo it's here\nP=/opt/x\n$P/sbin/NAME OPTION\n",
+	"a function before its variables":         "start() { $P/sbin/$prog OPTION; }\nP=/opt/x\nprog=NAME\nstart\n",
+	"a function that sets it":                 "setup() { DAEMON=$P/sbin/$prog; }\nP=/opt/x\nprog=NAME\nsetup\n$DAEMON OPTION\n",
+	"a function called twice":                 "launch() { $D/$1 $OPTS; }\nD=/opt/x/sbin\nOPTS=--version\ncase $1 in version) launch tool ;; esac\nD=/usr/bin\nlaunch NAME >/dev/null\nD=/opt/x/sbin\nOPTS='OPTION'\nlaunch NAME\n",
+	"half of the name in a function":          "launch() { $D/${1}d OPTION; }\nD=/opt/x/sbin\nN=NAME\nlaunch ${N%d}\nlaunch HALF\n",
+	"a function of another file":              ". /opt/x/lib.sh\nlaunch NAME\n",
+	"a wrapper of start-stop-daemon":          "D=/opt/x/sbin\nstart-stop-daemon --start --exec $D/NAME --startas /usr/bin/tool -- OPTION\n",
+	"a default that is set":                   "P=/opt/x\n: ${DAEMON:=$P/sbin/NAME}\n$DAEMON OPTION\n",
+	"a default":                               ". /etc/default/none\n${DAEMON:-/opt/x/sbin/NAME} OPTION\n",
+	"an array":                                "DAEMONS=(nmbd NAME)\nfor d in \"${DAEMONS[@]}\"; do\n  $SBIN/$d OPTION\ndone\n",
+	"an array over lines":                     "local -a X=(\n  tool # (the first)\n  'NAME'\n)\nfor d in ${X[*]}; do $SBIN/$d OPTION; done\n",
+	"an array that grows":                     "X=(tool)\nX+=(\"NAME\")\nfor d in \"${X[@]}\"; do $SBIN/$d OPTION; done\n",
+	"an array of paths":                       "P=/opt/x\nX=(/usr/bin/tool \"$P/sbin/NAME\")\n\"${X[1]}\" OPTION\n",
+	"an array with a command":                 "P=/opt/x\nCMD=(\"$P/sbin/NAME\" OPTION)\n\"${CMD[@]}\"\n",
+	"an element of an array":                  "X[0]=tool\nX[1]=NAME\nfor d in \"${X[@]}\"; do $SBIN/$d OPTION; done\n",
+	"behind a shift of numbers":               "((mask = 1 << 3))\nP=/opt/x\n$P/sbin/NAME OPTION\n",
+	"options like those of start-stop-daemon": "P=/opt/x\nstart-stop-daemon --start --exec $P/sbin/NAME -- OPTION -K --stop\n",
+	"a here-document of a shell":              "P=/opt/x\nsh <<EOF\n$P/sbin/NAME OPTION\nEOF\n",
+	"a here-document of a loop":               "while read d; do\n  /opt/x/sbin/$d OPTION\ndone <<EOF\nNAME\nEOF\n",
 }
 
 func withFiles(m *hostfs.MemFS, d ranDaemon) *hostfs.MemFS {
@@ -165,6 +173,13 @@ func TestScriptsThatStartNoServer(t *testing.T) {
 			"files of the server":                  "D=/var/run/$X\ntool --chdir $D/NAME --pid /run/NAME /etc/default/NAME\n$DAEMON\n",
 			"a call of a service in a broken text": "service NAME start\n\"$DAEMON\n",
 			"a user":                               "tool --user NAME\nchown NAME /srv\nsu NAME -c /usr/bin/tool\nstart-stop-daemon --start --chuid NAME --exec $DAEMON\ndaemon --user=NAME $PROG\n",
+			"another init script":                  "for s in cron NAME; do /etc/init.d/$s reload; done\n",
+			"another init script to stop":          "for s in NAME snmpd; do /etc/rc.d/init.d/$s stop; done\n",
+			"another init script in a function":    "svc() { /etc/init.d/$1 $2; }\nsvc NAME stop\nsvc cron start\n",
+			"it stops the server by its place":     "P=/opt/x/sbin\nstart-stop-daemon --user root --stop --exec $P/NAME -- --start\n",
+			"an array of processes":                "PROCS=(crond NAME)\nfor p in \"${PROCS[@]}\"; do pgrep $p; done\n",
+			"it stops the server, in short":        "P=/opt/x/sbin\nstart-stop-daemon -oK -p /run/x.pid -x $P/NAME\nstart-stop-daemon -T -x $P/NAME\n",
+			"it stops the server, and a file":      "P=/opt/x/sbin\nstop() { start-stop-daemon --pidfile $PID --stop --exec $P/NAME; }\nPID=/run/x.pid\n",
 			"it looks for the server":              "P=/opt/x/sbin\ncommand -v $P/NAME >/dev/null || exit 0\nstart-stop-daemon -Kq -x $P/NAME\n",
 			"a here-document":                      "cat <<EOF\nthere is no process named NAME here\nEOF\n$DAEMON\n",
 			"a checksum":                           "P=/opt/x/sbin\nsha256sum $P/NAME\nldd $P/NAME\n",
@@ -186,6 +201,42 @@ func TestScriptsThatStartNoServer(t *testing.T) {
 		enable(m, "check.service", "[Service]\nExecStart=/opt/x/check.sh\n")
 		if c := scanChecks(t, e, hostfs.NewTestHost(m, nil, false))[d.check]; c.Status != stock && c.Status != engine.StatusPass {
 			t.Errorf("%s: %s (%s), want %s", line, c.Status, c.Reason, stock)
+		}
+	}
+}
+
+// What is said of a text that is not read to its end.
+func TestSignsOfABrokenText(t *testing.T) {
+	for text, want := range map[string]string{
+		"fail \"no directory named $APP\"\n":     "",
+		"fail \"named $APP is not there\"\n":     "named",
+		"su root -c \"exec named\"\n":            "named",
+		"su root -c \"nohup named\"\n":           "named",
+		"su root -c \"cd /; named -c /srv/x\"\n": "named",
+		"su root -c \"$NICE named\"\n":           "named",
+		"su root -c \"nice -n 5 named\"\n":       "named",
+		"run \"$D/named -c /srv/x\"\n":           "named",
+		"daemon named\n":                         "named",
+		"DATA=/srv/samba\n":                      "",
+		"DATA=/srv/samba/\n":                     "",
+		"DAEMON=/opt/samba/sbin/samba\n":         "smbd",
+		"DAEMON=$P/samba\n":                      "smbd",
+		"DAEMON=samba\n":                         "smbd",
+		"DAEMON=/opt/samba-4/samba\n":            "smbd",
+		"DAEMON=/srv/samba/smbd\n":               "smbd",
+	} {
+		m := hostfs.NewMemFS().AddFile("/opt/samba-4/samba", "\x7fELF", 0o755, 0, 0).AddDir("/srv/samba", 0o755, 0, 0)
+		s := newDaemonRuns(newUnitFiles(m, false))
+		s.reads(text)
+		s.breaks()
+		got := ""
+		for _, d := range ranDaemons {
+			if s.mayRun(d.name) {
+				got += d.name
+			}
+		}
+		if got != want {
+			t.Errorf("%q: %q, want %q", text, got, want)
 		}
 	}
 }
@@ -327,6 +378,62 @@ func TestServersBesideDaemons(t *testing.T) {
 			}
 			if !slices.ContainsFunc(services.Started, func(s StartedService) bool { return s.Program == telnetd }) {
 				t.Errorf("%s, unit %v: %+v", name, unit, services.Started)
+			}
+		}
+	}
+}
+
+// The options of a server come after --, and can be like those that make start-stop-daemon stop one.
+func TestServerWithOptionsOfStartStopDaemon(t *testing.T) {
+	for _, tt := range []struct{ check, program, line string }{
+		{"services.no-telnet", "/usr/sbin/telnetd", "start-stop-daemon --start --exec /usr/sbin/telnetd -- -K -l /bin/login"},
+		{"services.no-tftp-talk", "/usr/sbin/in.tftpd", "start-stop-daemon --start --quiet --oknodo --exec /usr/sbin/in.tftpd -- --listen --user tftp -T 500000 /srv/tftp"},
+		{"services.no-tftp-talk", "/usr/sbin/in.tftpd", "start-stop-daemon --start --exec /usr/sbin/in.tftpd -- --stop"},
+		{"services.no-nfs-server", "/usr/sbin/rpc.nfsd", "start-stop-daemon --start --oknodo --quiet --exec /usr/sbin/rpc.nfsd -- -T 8"},
+		{"services.no-nfs-server", "/usr/sbin/rpc.nfsd", "start-stop-daemon --start --exec /usr/sbin/rpc.nfsd --chuid $NOBODY -- -T 8"},
+		{"services.no-telnet", "/usr/sbin/telnetd", "start-stop-daemon -S -c -K -x /usr/sbin/telnetd"},
+		{"services.no-telnet", "/usr/sbin/telnetd", "start-stop-daemon -S --chdir -T --user --stop --exec /usr/sbin/telnetd"},
+	} {
+		for _, kind := range []string{"sysv", "openrc", "unit"} {
+			m := hostfs.NewMemFS().AddFile(tt.program, "\x7fELF", 0o755, 0, 0)
+			switch kind {
+			case "sysv":
+				m.AddSymlink("/sbin/init", "/lib/sysvinit/init").AddSymlink("/etc/rc2.d/S01files", "../init.d/files").
+					AddFile("/etc/init.d/files", "#!/bin/sh\ncase $1 in\nstart)\n  "+tt.line+"\n  ;;\nesac\n", 0o755, 0, 0)
+			case "openrc":
+				m.AddSymlink("/sbin/init", "/bin/busybox").AddSymlink("/etc/runlevels/default/files", "/etc/init.d/files").
+					AddFile("/etc/init.d/files", "#!/sbin/openrc-run\nstart() {\n\t"+tt.line+"\n}\n", 0o755, 0, 0)
+			case "unit":
+				m.AddSymlink("/sbin/init", "/lib/systemd/systemd").AddFile("/opt/x/start.sh", "#!/bin/sh\n"+tt.line+"\n", 0o755, 0, 0)
+				enable(m, "files.service", "[Service]\nType=forking\nExecStart=/opt/x/start.sh\n")
+			}
+			if c := scanChecks(t, builtinEngine(t), hostfs.NewTestHost(m, nil, false))[tt.check]; c.Status != engine.StatusFail {
+				t.Errorf("%s, %s: %s (%s)", kind, tt.line, c.Status, c.Reason)
+			}
+		}
+	}
+}
+
+// A unit's script that has other services reloaded or stopped starts none of the servers.
+func TestUnitThatCallsInitScripts(t *testing.T) {
+	e := builtinEngine(t)
+	for _, d := range ranDaemons {
+		for _, script := range []string{
+			"for s in vsftpd snmpd sshd named smbd; do /etc/init.d/$s stop; done\n", "svc() { /etc/init.d/$1 $2; }\nsvc NAME reload\n",
+			"/etc/init.d/NAME status || /etc/init.d/NAME reload\n",
+			"D=/etc/rc.d/init.d\nX='cron NAME'\nfor s in $X; do [ -x $D/$s ] && $D/$s restart; done\n",
+		} {
+			if d.name == "snmpd" && strings.Contains(script, "/NAME") {
+				continue // each program called snmpd counts for services.no-snmp
+			}
+			m := withFiles(scriptHost(d, ""), d).AddSymlink("/sbin/init", "/lib/systemd/systemd").
+				AddFile("/etc/init.d/"+d.name, "#!/bin/sh\nP=/opt/x/sbin\n$P/"+d.name+"\n", 0o755, 0, 0)
+			stock := scanChecks(t, e, hostfs.NewTestHost(m, nil, false))[d.check].Status
+			m.AddFile("/opt/x/other.sh", "#!/bin/sh\n"+strings.ReplaceAll(script, "NAME", d.name), 0o755, 0, 0)
+			enable(m, "files.service", "[Service]\nExecStart=/opt/x/other.sh\n")
+			c := scanChecks(t, e, hostfs.NewTestHost(m, nil, false))[d.check]
+			if c.Status != stock {
+				t.Errorf("%s, %q: %s (%s), want %s", d.name, script, c.Status, c.Reason, stock)
 			}
 		}
 	}

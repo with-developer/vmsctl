@@ -78,7 +78,7 @@ const (
 	snmpdName, vsftpdName = "snmpd", "vsftpd"
 	// daemonLookup is the work of finding out which server a program is, in bytes read.
 	daemonLookup = 64
-	// maxDaemonPrograms is how many programs unitFiles keeps that of.
+	// maxDaemonPrograms is how many programs unitFiles keeps that of, and where they are.
 	maxDaemonPrograms = 10000
 	// maxDaemonWork is the work of finding the daemons of one script, which follows each function where it is called.
 	maxDaemonWork = 2 * maxCommandWork
@@ -197,11 +197,14 @@ func (s *daemonRuns) run(words []string) {
 		return
 	}
 	program := words[0]
-	if name := path.Base(program); strings.Contains(name, notKnown) {
+	name := path.Base(program)
+	switch {
+	case path.Base(path.Dir(program)) == "init.d": // an init script can have the name of a server, and is read when it is known
+	case strings.Contains(name, notKnown):
 		s.opens(name)
-	} else if path.Base(path.Dir(program)) != "init.d" { // an init script has the name of its server, and is read
-		if found := s.units.findProgram(program); isFile(s.units.fsys, found) {
-			program = found
+	default:
+		if !strings.Contains(program, "/") && program != "" {
+			program = cmp.Or(s.units.placeOf(program), program)
 		}
 		if d := s.serverOf(program); d != nil {
 			s.add(d, program, words[1:])
@@ -253,67 +256,111 @@ func (s *daemonRuns) names(words []string) {
 			return
 		}
 		for _, d := range watchedDaemons {
-			if slices.Contains(d.names, path.Base(w)) && !notPrograms.MatchString(w) {
+			if s.hasName(d, w) {
 				s.named[d.name] = true
 			}
 		}
 	}
 }
 
-// startStopValues are the short options of start-stop-daemon that take a value, in Debian's and in OpenRC's.
+// hasName reports whether a word has the name of the program of a server, and is not the path of something else. Samba is
+// also what its directories are called: /srv/samba.
+func (s *daemonRuns) hasName(d watchedDaemon, word string) bool {
+	base := path.Base(word)
+	if !slices.Contains(d.names, base) || notPrograms.MatchString(word) {
+		return false
+	}
+	return base != "samba" || !path.IsAbs(word) || strings.ContainsAny(word, notKnown+"$") || looksRunnable(s.units.fsys, word)
+}
+
+// startStop is what the arguments of start-stop-daemon, or of OpenRC's supervise-daemon, say.
+type startStop struct {
+	stops    bool     // it stops a program, or says whether it runs
+	programs []string // of --exec and --startas
+	args     []string // of the program
+}
+
+// The options of start-stop-daemon that take a value, in Debian's, OpenRC's or busybox's.
 const startStopValues = "acdegIkNnOpPRrsuwx12"
 
-// startStopOption returns the first letter among letters that is a short option in a word of start-stop-daemon, 0 for none.
-// alone is true when its value is the next word.
-func startStopOption(word, letters string) (option byte, alone bool) {
-	if len(word) < 2 || word[0] != '-' || word[1] == '-' {
-		return 0, false
-	}
-	for i := 1; i < len(word); i++ {
-		if strings.IndexByte(letters, word[i]) >= 0 {
-			return word[i], i == len(word)-1
-		}
-		if strings.IndexByte(startStopValues, word[i]) >= 0 {
-			break // the rest is its value
-		}
-	}
-	return 0, false
+var startStopLongValues = []string{
+	"--chdir", "--chroot", "--chuid", "--env", "--exec", "--group", "--iosched", "--ionice", "--name", "--nicelevel", "--notify-await-timeout",
+	"--notify-timeout", "--output", "--pidfile", "--ppid", "--procsched", "--retry", "--signal", "--startas", "--stderr", "--stderr-logger", "--stdout",
+	"--stdout-logger", "--umask", "--user", "--wait",
 }
 
-// stopsDaemon reports whether a word tells start-stop-daemon to stop a program, or to say whether it runs.
-func stopsDaemon(word string) bool {
-	option, _ := startStopOption(word, "KT")
-	return option != 0 || word == "--stop" || word == "--status"
+// isStartStop reports whether a program is start-stop-daemon.
+func isStartStop(program string) bool {
+	name := path.Base(program)
+	return name == "start-stop-daemon" || name == "supervise-daemon"
 }
 
-// launched returns the commands that the options of start-stop-daemon name. The one of --startas is what starts, and that of
-// --exec what it is known by: a wrapper can start it.
+// startStopOf reads the arguments of start-stop-daemon. What comes after "--" is for the program. A variable that is not
+// known here can leave an option without its value, so that "--" is never one, and a value like --stop counts as an option.
+// It stops nothing with --start.
+func startStopOf(args []string) (s startStop) {
+	starts, stops := false, false
+	defer func() { s.stops = stops && !starts }()
+	for i := 0; i < len(args); i++ {
+		w := args[i]
+		next := func() string {
+			if i+1 == len(args) || args[i+1] == "--" {
+				return ""
+			}
+			i++
+			stops = stops || slices.Contains([]string{"--stop", "--status", "-K", "-T"}, args[i])
+			return args[i]
+		}
+		switch {
+		case w == "--":
+			s.args = append(s.args, args[i+1:]...)
+			return s
+		case strings.HasPrefix(w, "--"):
+			name, value, has := strings.Cut(w, "=")
+			if !has && slices.Contains(startStopLongValues, name) {
+				value = next()
+			}
+			starts, stops = starts || name == "--start", stops || name == "--stop" || name == "--status"
+			if name == "--exec" || name == "--startas" {
+				s.programs = append(s.programs, value)
+			}
+		case len(w) > 1 && w[0] == '-':
+			for at := 1; at < len(w); at++ {
+				option := w[at]
+				starts, stops = starts || option == 'S', stops || option == 'K' || option == 'T'
+				if strings.IndexByte(startStopValues, option) < 0 {
+					continue
+				}
+				value := w[at+1:]
+				if value == "" && (option != 'P' || i+1 < len(args) && !strings.HasPrefix(args[i+1], "-")) { // OpenRC's -P has none
+					value = next()
+				}
+				if option == 'x' || option == 'a' {
+					s.programs = append(s.programs, value)
+				}
+				break
+			}
+		default:
+			s.args = append(s.args, w)
+		}
+	}
+	return s
+}
+
+// stopsDaemon reports whether a command is a start-stop-daemon that starts nothing.
+func stopsDaemon(words []string) bool { return isStartStop(words[0]) && startStopOf(words[1:]).stops }
+
+// launched returns the commands that start-stop-daemon starts. The program of --startas is what starts, and that of --exec
+// what it is known by: a wrapper can start it.
 func launched(words []string) (commands [][]string) {
-	if name := path.Base(words[0]); name != "start-stop-daemon" && name != "supervise-daemon" {
+	if !isStartStop(words[0]) {
 		return nil
 	}
-	var programs, args []string
-	for i := 1; i < len(words); i++ {
-		w := words[i]
-		if w == "--" {
-			args = words[i+1:]
-			break
+	of := startStopOf(words[1:])
+	for _, p := range of.programs[:min(2, len(of.programs))] {
+		if p != "" {
+			commands = append(commands, append([]string{p}, of.args...))
 		}
-		option, alone := startStopOption(w, "xa")
-		long, value, has := strings.Cut(w, "=")
-		switch {
-		case alone || !has && (w == "--exec" || w == "--startas"):
-			if i++; i < len(words) {
-				programs = append(programs, words[i])
-			}
-		case option != 0:
-			programs = append(programs, w[strings.IndexByte(w, option)+1:])
-		case has && (long == "--exec" || long == "--startas"):
-			programs = append(programs, value)
-		}
-	}
-	for _, p := range programs[:min(2, len(programs))] {
-		commands = append(commands, append([]string{p}, args...))
 	}
 	return commands
 }
@@ -396,18 +443,43 @@ func (s *daemonRuns) reads(text string) {
 			continue // a message, which can have the word "named"
 		}
 		before := ""
-		for w := range strings.FieldsFuncSeq(line, func(c rune) bool { return strings.ContainsRune(" \t\r\n\"'=:;,&|(){}<>`", c) }) {
+		for w := range strings.FieldsFuncSeq(withoutMessages(line), func(c rune) bool { return strings.ContainsRune(" \t\r\n\"'=:;,&|(){}<>`", c) }) {
 			after := before
 			if before = w; startsService(after) || slices.Contains(bystanders, after) {
 				continue
 			}
 			for _, d := range watchedDaemons {
-				if slices.Contains(d.names, path.Base(w)) && !notPrograms.MatchString(w) {
+				if s.hasName(d, w) {
 					s.mentioned[d.name] = true
 				}
 			}
 		}
 	}
+}
+
+// messageWord is the word "named" of a sentence, behind a word of letters.
+var messageWord = regexp.MustCompile(`(?:^|[ \t])([A-Za-z]+)[ \t]+named\b`)
+
+// withoutMessages returns a line of a script without the word "named" in the middle of its quoted sentences, as in
+// "no directory named $APP". A text with an option is a command, and no sentence.
+func withoutMessages(line string) string {
+	if !strings.Contains(line, "named") || strings.Count(line, `"`)%2 != 0 {
+		return line
+	}
+	parts := strings.Split(line, `"`)
+	for i := 1; i < len(parts); i += 2 {
+		if strings.Contains(parts[i], " -") {
+			continue
+		}
+		parts[i] = messageWord.ReplaceAllStringFunc(parts[i], func(m string) string {
+			before := firstWord(m)
+			if _, runs := runners[before]; runs || slices.Contains(commandWords, before) || slices.Contains(shells, before) || before == "eval" {
+				return m
+			}
+			return " " + before
+		})
+	}
+	return strings.Join(parts, `"`)
 }
 
 // breaks is told of a text that is not read to its end.
