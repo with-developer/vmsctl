@@ -20,22 +20,64 @@ import (
 	"github.com/with-developer/vmsctl/internal/engine"
 )
 
-// trendBySQL is the trend as it was computed until 1.2, by SQL alone from the rows of every scan: what Trend has to give too. Both
-// parts judge each control with waiverSQL.
-func trendBySQL(ctx context.Context, s *Store, days int, profile string) ([]TrendPoint, error) {
+// trendSQL computes the trend as it was computed until 1.2, by SQL alone from the rows of every scan: what Trend has to give too. Both
+// queries judge each control with waiverSQL. They are prepared once: that takes far longer than running them on the few scans of a test.
+type trendSQL struct {
+	store             *Store
+	verdicts, changes *sql.Stmt
+}
+
+func newTrendSQL(t *testing.T, s *Store) *trendSQL {
+	t.Helper()
+	prepare := func(q string) *sql.Stmt {
+		t.Helper()
+		st, err := s.db.PrepareContext(t.Context(), q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = st.Close() })
+		return st
+	}
+	return &trendSQL{
+		store: s,
+		verdicts: prepare(`
+			SELECT COALESCE(` + verdictLettersSQL("s.id", "h.id", "?1", "?2") + `, '')
+			FROM hosts h
+			JOIN scans s ON s.id = (SELECT id FROM scans WHERE host_row = h.id AND received_at <= ?1 ORDER BY received_at DESC, id DESC LIMIT 1)
+			WHERE h.kind = 'host'`),
+		// The previous scan of each host's scan, numbered over the hosts' scans once; only the window's scans are compared.
+		changes: prepare(`
+			WITH paired AS (
+			  SELECT s.id AS id, s.host_row AS host_row, s.received_at AS received_at,
+			    LAG(s.id) OVER (PARTITION BY s.host_row ORDER BY s.received_at, s.id) AS prev,
+			    LAG(s.received_at) OVER (PARTITION BY s.host_row ORDER BY s.received_at, s.id) AS prev_at
+			  FROM scans s JOIN hosts k ON k.id = s.host_row AND k.kind = 'host'
+			), compared AS (
+			  SELECT l.id AS id, l.received_at AS received_at,
+			    ` + verdictSQL("c", "l.host_row", "l.received_at") + ` AS status, ` + verdictSQL("p", "l.host_row", "l.prev_at") + ` AS old
+			  FROM paired l
+			  CROSS JOIN scan_controls c ON c.scan_row = l.id
+			  JOIN scan_controls p ON p.scan_row = l.prev AND p.profile = c.profile AND p.control_id = c.control_id
+			  WHERE l.prev IS NOT NULL AND l.received_at > ?1 AND (?2 = '' OR c.profile = ?2) AND ` + mayDifferSQL("c", "p", "l.host_row") + `
+			)
+			SELECT received_at,
+			  SUM(CASE WHEN status IN ('FAIL', 'ERROR') AND old NOT IN ('FAIL', 'ERROR') THEN 1 ELSE 0 END),
+			  SUM(CASE WHEN status IN ('PASS', 'NOT_APPLICABLE') AND old = 'FAIL' THEN 1 ELSE 0 END)
+			FROM compared GROUP BY id`),
+	}
+}
+
+// points is the trend.
+func (q *trendSQL) points(ctx context.Context, days int, profile string) ([]TrendPoint, error) {
 	days = max(1, min(days, maxTrendDays))
-	now := s.now().UTC()
+	now := q.store.now().UTC()
 	points := make([]TrendPoint, 0, days)
 	ends := make([]time.Time, 0, days)
 	for i := days - 1; i >= 0; i-- {
 		at := now.Add(-time.Duration(i) * 24 * time.Hour)
 		ends = append(ends, at)
 		p := TrendPoint{At: at.Format(time.RFC3339), Counts: Counts{}}
-		rs, err := s.db.QueryContext(ctx, `
-			SELECT COALESCE(`+verdictLettersSQL("s.id", "h.id", "?1", "?2")+`, '')
-			FROM hosts h
-			JOIN scans s ON s.id = (SELECT id FROM scans WHERE host_row = h.id AND received_at <= ?1 ORDER BY received_at DESC, id DESC LIMIT 1)
-			WHERE h.kind = 'host'`, at.Format(stampLayout), profile)
+		rs, err := q.verdicts.QueryContext(ctx, at.Format(stampLayout), profile)
 		if err != nil {
 			return nil, err
 		}
@@ -65,35 +107,17 @@ func trendBySQL(ctx context.Context, s *Store, days int, profile string) ([]Tren
 		p.Score = p.Counts.Score()
 		points = append(points, p)
 	}
-	if err := trendChangesBySQL(ctx, s, points, ends, now.Add(-time.Duration(days)*24*time.Hour), profile); err != nil {
+	if err := q.addChanges(ctx, points, ends, now.Add(-time.Duration(days)*24*time.Hour), profile); err != nil {
 		return nil, err
 	}
 	return points, nil
 }
 
-// trendChangesBySQL adds to each point (ending at ends[i]) the controls that got worse or were fixed in the scans received after the point
+// addChanges adds to each point (ending at ends[i]) the controls that got worse or were fixed in the scans received after the point
 // before it (after from, for the first point), each scan compared with the previous scan of its host, both judged as of their receive
 // times.
-func trendChangesBySQL(ctx context.Context, s *Store, points []TrendPoint, ends []time.Time, from time.Time, profile string) error {
-	// The previous scan of each host's scan, numbered over the hosts' scans once; only the window's scans are compared.
-	rows, err := s.db.QueryContext(ctx, `
-		WITH paired AS (
-		  SELECT s.id AS id, s.host_row AS host_row, s.received_at AS received_at,
-		    LAG(s.id) OVER (PARTITION BY s.host_row ORDER BY s.received_at, s.id) AS prev,
-		    LAG(s.received_at) OVER (PARTITION BY s.host_row ORDER BY s.received_at, s.id) AS prev_at
-		  FROM scans s JOIN hosts k ON k.id = s.host_row AND k.kind = 'host'
-		), compared AS (
-		  SELECT l.id AS id, l.received_at AS received_at,
-		    `+verdictSQL("c", "l.host_row", "l.received_at")+` AS status, `+verdictSQL("p", "l.host_row", "l.prev_at")+` AS old
-		  FROM paired l
-		  CROSS JOIN scan_controls c ON c.scan_row = l.id
-		  JOIN scan_controls p ON p.scan_row = l.prev AND p.profile = c.profile AND p.control_id = c.control_id
-		  WHERE l.prev IS NOT NULL AND l.received_at > ?1 AND (?2 = '' OR c.profile = ?2) AND `+mayDifferSQL("c", "p", "l.host_row")+`
-		)
-		SELECT received_at,
-		  SUM(CASE WHEN status IN ('FAIL', 'ERROR') AND old NOT IN ('FAIL', 'ERROR') THEN 1 ELSE 0 END),
-		  SUM(CASE WHEN status IN ('PASS', 'NOT_APPLICABLE') AND old = 'FAIL' THEN 1 ELSE 0 END)
-		FROM compared GROUP BY id`, from.UTC().Format(stampLayout), profile)
+func (q *trendSQL) addChanges(ctx context.Context, points []TrendPoint, ends []time.Time, from time.Time, profile string) error {
+	rows, err := q.changes.QueryContext(ctx, from.UTC().Format(stampLayout), profile)
 	if err != nil {
 		return err
 	}
@@ -123,6 +147,7 @@ type trendWorld struct {
 	rng    *rand.Rand
 	server *Store
 	cli    *Store
+	bySQL  *trendSQL
 	path   string
 	clock  time.Time
 	cred   *Credential
@@ -145,6 +170,7 @@ func newTrendWorld(t *testing.T, seed uint64) *trendWorld {
 	}
 	w.server.now = func() time.Time { return w.clock }
 	t.Cleanup(func() { _ = w.server.Close() })
+	w.bySQL = newTrendSQL(t, w.server)
 	w.openCLI()
 	t.Cleanup(func() { _ = w.cli.Close() })
 	_, id, err := w.server.CreateCredential(t.Context(), ScopeIngest, "world", "", 0)
@@ -361,12 +387,12 @@ func (w *trendWorld) step() {
 	}
 }
 
-// check compares the trend with trendBySQL, for some days and every profile.
+// check compares the trend with trendSQL, for some days and every profile.
 func (w *trendWorld) check(step int) {
 	w.t.Helper()
 	days := pick(w, []int{1, 2, 7, 30, 90})
 	for _, profile := range append([]string{"", "nobody-has-it"}, trendProfiles...) {
-		want, err := trendBySQL(w.t.Context(), w.server, days, profile)
+		want, err := w.bySQL.points(w.t.Context(), days, profile)
 		if err != nil {
 			w.t.Fatal(err)
 		}
@@ -397,6 +423,7 @@ func (w *trendWorld) check(step int) {
 // The trend is the same as the one computed by SQL alone, whatever happened to the fleet, and also when what the hosts reported does not
 // fit into memory.
 func TestTrendIsWhatTheRowsSay(t *testing.T) {
+	t.Parallel()
 	const steps = 160
 	for limit, seeds := range map[int]uint64{0: 2, 1: 1, 6000: 1} { // 30 seeds of each were run when this was written
 		for seed := range seeds {
@@ -492,7 +519,7 @@ func TestReadTrendScans(t *testing.T) {
 		t.Fatal(err)
 	}
 	read := len(w.server.reported.scans)
-	want, err := trendBySQL(t.Context(), w.server, overviewTrendDays, "")
+	want, err := w.bySQL.points(t.Context(), overviewTrendDays, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -534,6 +561,7 @@ func TestReadTrendScans(t *testing.T) {
 
 // The scans that no trend uses any more leave the memory: at once when it is full, and otherwise when they are too old for any.
 func TestReportedScansLeaveTheMemory(t *testing.T) {
+	t.Parallel()
 	names := []string{"host-1", "host-2", "host-3"}
 	oldest := func(w *trendWorld) int64 {
 		t.Helper()

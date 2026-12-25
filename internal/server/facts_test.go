@@ -496,6 +496,7 @@ func TestVerifyOfADatabaseWithoutScanFacts(t *testing.T) {
 
 // Facts changed by hand, in any way, are found: each would make a waiver apply, or not, against what the host sent.
 func TestVerifyFindsChangedScanFacts(t *testing.T) {
+	t.Parallel()
 	store, err := OpenStore(":memory:")
 	if err != nil {
 		t.Fatal(err)

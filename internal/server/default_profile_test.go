@@ -27,11 +27,7 @@ func TestDefaultProfileIsOfTheHosts(t *testing.T) {
 		{name: "nothing", want: ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			store, err := OpenStore(":memory:")
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = store.Close() })
+			store := memoryStore(t)
 			f := &apiFixture{store: store, clock: testNow}
 			f.srv = New(Config{Store: store, Rate: 100000, Now: func() time.Time { return f.clock }})
 			ingest := token(t, store, ScopeIngest, "")
