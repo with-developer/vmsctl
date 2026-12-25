@@ -838,11 +838,7 @@ func (r *serviceReader) xinetd(ctx context.Context) []XinetdService {
 			r.skipped = append(r.skipped, "xinetd: too many includedir lines; the rest are not read")
 			break
 		}
-		dir := x.includeDirs[i]
-		if !strings.Contains(dir+"/", "/../") { // which a link before it would lead elsewhere
-			dir = path.Clean(dir)
-		}
-		for _, e := range r.readDir(dir) {
+		for _, e := range r.readDir(xinetdPath(strings.TrimRight(x.includeDirs[i], "/") + "/.")) {
 			// xinetd skips names with a dot or ending in a tilde.
 			name := path.Base(e.Path)
 			if e.IsDir() || strings.Contains(name, ".") || strings.HasSuffix(name, "~") {
@@ -938,18 +934,28 @@ const xinetdSpace = " \t\v\f\r"
 func (x *xinetdParser) parse(file string, data []byte) {
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
+	sc.Split(func(data []byte, atEOF bool) (int, []byte, error) { // ScanLines takes a "\r" off, which is a part of a name here
+		if i := bytes.IndexByte(data, '\n'); i >= 0 {
+			return i + 1, data[:i], nil
+		}
+		if atEOF && len(data) > 0 {
+			return len(data), data, nil
+		}
+		return 0, nil, nil
+	})
 	line := 0
 	next := func() (string, bool) {
 		for x.ctx.Err() == nil && sc.Scan() {
 			line++
-			if text := strings.Trim(sc.Text(), xinetdSpace); text != "" && text[0] != '#' {
-				return text, true
+			if text := strings.TrimLeft(sc.Text(), xinetdSpace); text != "" && text[0] != '#' {
+				return sc.Text(), true
 			}
 		}
 		return "", false
 	}
+	only := func(text, brace string) bool { return strings.Trim(text, xinetdSpace) == brace }
 	skip := func() {
-		for text, ok := next(); ok && text != "}"; {
+		for text, ok := next(); ok && !only(text, "}"); {
 			text, ok = next()
 		}
 	}
@@ -957,12 +963,12 @@ func (x *xinetdParser) parse(file string, data []byte) {
 	section := func(set func(attr, op string, values []string)) bool {
 		for {
 			text, ok := next()
-			if !ok || text == "}" {
+			if !ok || only(text, "}") {
 				return ok
 			}
 			attr, op, values := xinetdAttr(text)
 			if attr == "" {
-				if !strings.ContainsAny(text, xinetdSpace+"=") {
+				if !strings.ContainsAny(strings.TrimLeft(text, xinetdSpace), xinetdSpace+"=") {
 					x.r.skipped = append(x.r.skipped, fmt.Sprintf("%s:%d: a word on its own, after which xinetd misreads the next lines", file, line))
 				}
 				return false
@@ -976,7 +982,7 @@ func (x *xinetdParser) parse(file string, data []byte) {
 		if !ok {
 			break
 		}
-		words := xinetdWords(text)
+		words := append(xinetdWords(text), "") // a line can have other spaces only
 		keyword, name, start := strings.ToLower(words[0]), "", line
 		if len(words) > 1 {
 			name = words[1]
@@ -987,12 +993,12 @@ func (x *xinetdParser) parse(file string, data []byte) {
 		case keyword == "include" && name != "":
 			if x.includes >= xinetdMaxIncludes {
 				x.r.skipped = append(x.r.skipped, fmt.Sprintf("%s:%d: too many include lines; the rest are not read", file, line))
-			} else if data, ok := x.r.readFile(name); ok {
+			} else if data, ok := x.r.readFile(xinetdPath(name)); ok {
 				x.includes++
 				x.parse(name, data)
 			}
 		case keyword == "service" && name != "", keyword == "defaults":
-			if text, _ := next(); text != "{" || keyword == "defaults" && defaults {
+			if text, _ := next(); !only(text, "{") || keyword == "defaults" && defaults {
 				skip()
 			} else if keyword == "defaults" {
 				defaults = section(x.setDefault)
@@ -1008,6 +1014,15 @@ func (x *xinetdParser) parse(file string, data []byte) {
 	if err := sc.Err(); err != nil {
 		x.r.skipped = append(x.r.skipped, fmt.Sprintf("%s: the rest of the file was not read (%v)", file, err))
 	}
+}
+
+// xinetdPath cleans the path of an include line. It leaves one with "..", which a link before it leads elsewhere, and a file with a
+// slash at its end, which xinetd cannot open: those are errors here.
+func xinetdPath(name string) string {
+	if strings.Contains(name+"/", "/../") || strings.HasSuffix(name, "/") {
+		return name
+	}
+	return path.Clean(name)
 }
 
 // setDefault takes a line of a defaults section. All operators add to the lists, "-=" too.
@@ -1041,6 +1056,7 @@ func xinetdWords(text string) []string {
 // xinetdAttr splits "attr = value ...", "attr += value" or "attr -= value". The name has no case for xinetd, and needs a space
 // behind it. attr is "" for a line that xinetd does not take.
 func xinetdAttr(text string) (attr, op string, values []string) {
+	text = strings.TrimLeft(text, xinetdSpace)
 	i := strings.IndexAny(text, xinetdSpace+"=")
 	if i < 0 || text[i] == '=' {
 		return "", "", nil

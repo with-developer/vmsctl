@@ -355,7 +355,10 @@ func (r *commandReader) run(words []string, depth int) {
 	default:
 		r.mentions(args)
 		program := words[0]
-		r.unknown = r.unknown || r.strict && len(r.reading) == 0 && strings.Contains(program, notKnown)
+		if r.strict && len(r.reading) == 0 && strings.Contains(program, "/") {
+			_, known := r.file(program)
+			r.unknown = r.unknown || !known
+		}
 		if !strings.Contains(program, "/") {
 			program = r.units.findProgram(program)
 		}
@@ -740,9 +743,12 @@ func (r *commandReader) read(text string, params []string, depth int) {
 	r.shell(text, params, depth)
 }
 
+// ifsWord is the value of IFS, when it has one.
+var ifsWord = regexp.MustCompile(`^\$(?:IFS|\{IFS(?::?-(?s:.*))?\})$`)
+
 // value fills in the variables of $NAME or ${...}.
 func (r *commandReader) value(word string) string {
-	if ifs, ok := r.vars["IFS"]; ok && (word == "$IFS" || word == "${IFS}") {
+	if ifs := r.vars["IFS"]; ifs != "" && ifsWord.MatchString(word) {
 		return ifs // "exec${IFS}/x" is two words; expandShell takes spaces off the ends
 	}
 	vars := map[string]string{}

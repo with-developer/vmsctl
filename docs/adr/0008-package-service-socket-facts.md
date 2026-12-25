@@ -464,7 +464,7 @@ and compared which program ran with the verdict.
 - **A section of xinetd is a header, a line with only `{`, the settings, and a line with only `}`** (from the source of both, which is the same here, and tried).
   Braces elsewhere are text. After anything else (`defaults {`, a word that is no keyword, a setting without a space before its `=`) xinetd passes over all up to
   the next line with only `}`: a service there does not run, and a `disabled` list there disables nothing. Of several `defaults` in one file only the first counts, and those of
-  several files are added up. A word on its own in a section makes xinetd write into the lines behind it, so what it reads then is not known, and the facts are partial.
+  several files are added up. Words end at a space or a tab only: in a file with Windows line ends `defaults` is no keyword, and its lists disable nothing. A word on its own in a section makes xinetd write into the lines behind it, so what it reads then is not known, and the facts are partial.
 - **Only the inetd of BusyBox joins a line that ends in a backslash with the next one.** openbsd-inetd and inetutils-inetd read the next line as an entry, also
   after a comment. Both readings count.
 - In the command line of an entry `$IFS` is a space (`sh -c exec${IFS}/opt/run`), and a program in a folder that is not known (`sh -c $DIR/run`) is not known.
