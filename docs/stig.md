@@ -58,7 +58,7 @@ default is right, so vmsctl fails them too, and a stock Ubuntu 22.04 fails some 
 - `UBTU-22-412030`: the `TMOUT` that login shells get is set in /etc/bash.bashrc or a file of /etc/profile.d that every user can read. With `UMASK 077` in force, a file that the
   STIG's `echo TMOUT=900 >> ...` creates has mode 0600 and does nothing for ordinary users, so it fails: `chmod 644` it.
 
-**Where the STIG's text finds more.** In two cases its commands also report lines that change nothing on the host, and vmsctl passes them (`411030`, below, is a third difference):
+**Where the STIG's text finds more.** In two cases its commands also report lines that do not make the host less safe than the control asks, and vmsctl passes them (`411030`, below, is a third difference):
 
 - `UBTU-22-213010` and `UBTU-22-213020`: the STIG's `grep` reads every file under /etc/sysctl.d (`99-local.conf.bak`, `x.conf.dpkg-old`, `zz.txt`, subdirectories). vmsctl reads
   the `*.conf` files, the only ones that are applied.
