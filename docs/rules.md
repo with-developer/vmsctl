@@ -349,7 +349,7 @@ Checks that the .rhosts files in the home directories, those under /home and tho
 
 No set-ID programs outside the system program directories (시스템 디렉터리 밖의 SUID·SGID 파일 없음) — severity high, lists what violates it.
 
-Lists files with the set-user-ID or set-group-ID bit outside /usr/bin, /usr/sbin, /usr/lib, /usr/lib64, /usr/libexec, /bin, /sbin, /lib and /lib64, such as in home directories, /tmp, /var, /opt or /srv.
+Lists files with the set-user-ID or set-group-ID bit outside /usr/bin, /usr/sbin, /usr/lib, /usr/lib64, /usr/libexec, /bin, /sbin, /lib and /lib64, such as in home directories, /tmp, /var, /opt or /srv. The storage of container engines is not walked where only root can enter it. In that of a user (rootless Podman or Docker), the user's own files are left out where no one else can reach them.
 
 **Why.** Distributions install their set-ID programs in the system directories; one anywhere else is usually a leftover or a backdoor that grants its owner's rights to whoever runs it.
 
@@ -399,7 +399,7 @@ Checks that /etc/sudoers and the files sudo reads from /etc/sudoers.d (those who
 
 No files without an owner (소유자·그룹이 없는 파일 없음) — severity high, lists what violates it.
 
-Lists files and directories on local filesystems whose owner or group has no account in /etc/passwd or /etc/group. Accounts that only a directory service (LDAP, SSSD, NIS) provides are not looked up, so files they own are listed too.
+Lists files and directories on local filesystems whose owner or group has no account in /etc/passwd or /etc/group. Accounts that only a directory service (LDAP, SSSD, NIS) provides are not looked up, so files they own are listed too. Not listed are files whose IDs /etc/subuid and /etc/subgid give to an account (rootless containers), what units with DynamicUser=yes have in directories that only root can enter, or in /run while they run, and the storage of container engines.
 
 **Why.** A file left behind by a deleted account belongs to whoever is next given its UID or GID.
 
@@ -409,7 +409,7 @@ Lists files and directories on local filesystems whose owner or group has no acc
 
 No world-writable files, and no world-writable directories without the sticky bit (모든 사용자가 쓸 수 있는 파일과 스티키 비트 없는 디렉터리가 없음) — severity high, lists what violates it.
 
-Lists regular files that every user can write, and directories every user can write that lack the sticky bit (so anyone can delete or replace others' files there), on local filesystems.
+Lists regular files that every user can write, and directories every user can write that lack the sticky bit (so anyone can delete or replace others' files there), on local filesystems. The storage of container engines is not walked where only root can enter it. In that of a user (rootless Podman or Docker), the user's own files are left out where no one else can reach them.
 
 **Why.** Anyone can change a world-writable file; if a privileged program or user reads or runs it, that becomes a way to gain their rights.
 
@@ -439,21 +439,21 @@ Asks for the rules to be read when a firewall starts and its configuration does 
 
 Home directories belong to their accounts and others cannot write them (홈 디렉터리는 계정 본인 소유, 다른 사용자 쓰기 금지) — severity medium, lists what violates it.
 
-Lists accounts with a login shell whose home directory is owned by another account or is writable by others.
+Lists accounts with a login shell whose home directory is owned by another account or is writable by others, through the bits of others, a group that has another account in it, or an access ACL. A group with no one but the account is fine. Who is in a group comes from /etc/passwd, /etc/group and /etc/gshadow (members and administrators). When a group has a password, or a directory service (SSSD, LDAP, NIS) can have added to a shared group, the result is ERROR; a private group, with the name of its account, is taken to have no such members. NFSv4 ACLs (NFS, ZFS) are not looked at.
 
 **Why.** Whoever can write a home directory can replace its startup files and keys.
 
-**Fix.** Run `chown <user> <home>` and `chmod o-w <home>` for each listed account.
+**Fix.** Run `chown <user> <home>` and `chmod go-w <home>` for each listed account. With an ACL (`getfacl <home>`), remove the entries of other users and groups that can write (`setfacl -x u:<other> <home>`).
 
 #### `homes.startup-files`
 
 Users' startup files belong to them and others cannot change them (사용자 시작 파일은 본인·root 소유, 다른 사용자 쓰기 금지) — severity high, lists what violates it.
 
-Lists accounts whose shell startup files (.profile, .bashrc, .bash_profile, ...) are owned by someone other than the account or root, are writable by group or others, or are symbolic links to missing files. The files that the .bashrc of a distribution reads count too: .bash_aliases (Debian, Ubuntu), and .bashrc.d with the files in it (RHEL 9 and later).
+Lists accounts whose shell startup files (.profile, .bashrc, .bash_profile, ...) are owned by someone other than the account or root, are writable by others, or are symbolic links to missing files. Writable by others means through the bits of others, a group that has another account in it, or an access ACL. A group with no one but the account is fine: with the umask 0002 of many distributions, the files that a user creates are writable by it. Who is in a group comes from /etc/passwd, /etc/group and /etc/gshadow (members and administrators). When a group has a password, or a directory service (SSSD, LDAP, NIS) can have added to a shared group, the result is ERROR; a private group, with the name of its account, is taken to have no such members. NFSv4 ACLs (NFS, ZFS) are not looked at. The files that the .bashrc of a distribution reads count too: .bash_aliases (Debian, Ubuntu), and .bashrc.d with the files in it (RHEL 9 and later).
 
 **Why.** A startup file runs whenever its user logs in; whoever can change it runs commands as that user.
 
-**Fix.** Run `chown <user>` and `chmod go-w` on each listed file, and remove links to missing files.
+**Fix.** Run `chown <user>` and `chmod go-w` on each listed file, and remove links to missing files. With an ACL (`getfacl <file>`), remove the entries of other users and groups that can write (`setfacl -x u:<other> <file>`).
 
 #### `mac.enabled`
 
@@ -1295,7 +1295,7 @@ Checks that /etc/inetd.conf, /etc/xinetd.conf and the files xinetd reads from /e
 
 Log files cannot be changed by every user (로그 파일을 모든 사용자가 수정할 수 없음) — severity medium, lists what violates it.
 
-Lists files and directories under /var/log that every user can write (directories without the sticky bit). Who owns them is for files.review-log-files.
+Lists files and directories under /var/log that every user can write (directories without the sticky bit). When /var/log is a symbolic link, the directory that it leads to is looked at. Who owns the files is for files.review-log-files.
 
 **Why.** Whoever can change a log can remove the trace of what they did.
 
@@ -1325,7 +1325,7 @@ Hidden files (names starting with ".") hold user settings, and also what someone
 
 Review who owns the log files (로그 파일 소유자 검토) — severity medium, a review (`MANUAL`).
 
-Lists the files and directories under /var/log that root does not own.
+Lists the files and directories under /var/log, or where it leads when it is a symbolic link, that root does not own.
 
 **Why.** A log owned by a login account can be rewritten by whoever uses it; one owned by the logging service is expected.
 
@@ -1395,7 +1395,7 @@ Checks that /etc/services is owned by root, bin or sys with mode 0644 or stricte
 
 No set-ID programs outside the system program directories (시스템 디렉터리 밖의 SUID·SGID 파일 없음) — severity high, lists what violates it.
 
-Lists files with the set-user-ID or set-group-ID bit outside /usr/bin, /usr/sbin, /usr/lib, /usr/lib64, /usr/libexec, /bin, /sbin, /lib and /lib64, such as in home directories, /tmp, /var, /opt or /srv.
+Lists files with the set-user-ID or set-group-ID bit outside /usr/bin, /usr/sbin, /usr/lib, /usr/lib64, /usr/libexec, /bin, /sbin, /lib and /lib64, such as in home directories, /tmp, /var, /opt or /srv. The storage of container engines is not walked where only root can enter it. In that of a user (rootless Podman or Docker), the user's own files are left out where no one else can reach them.
 
 **Why.** Distributions install their set-ID programs in the system directories; one anywhere else is usually a leftover or a backdoor that grants its owner's rights to whoever runs it.
 
@@ -1455,7 +1455,7 @@ Checks that /etc/syslog.conf, /etc/rsyslog.conf, /etc/rsyslog.d/*.conf, /etc/sys
 
 No files without an owner (소유자·그룹이 없는 파일 없음) — severity high, lists what violates it.
 
-Lists files and directories on local filesystems whose owner or group has no account in /etc/passwd or /etc/group. Accounts that only a directory service (LDAP, SSSD, NIS) provides are not looked up, so files they own are listed too.
+Lists files and directories on local filesystems whose owner or group has no account in /etc/passwd or /etc/group. Accounts that only a directory service (LDAP, SSSD, NIS) provides are not looked up, so files they own are listed too. Not listed are files whose IDs /etc/subuid and /etc/subgid give to an account (rootless containers), what units with DynamicUser=yes have in directories that only root can enter, or in /run while they run, and the storage of container engines.
 
 **Why.** A file left behind by a deleted account belongs to whoever is next given its UID or GID.
 
@@ -1465,7 +1465,7 @@ Lists files and directories on local filesystems whose owner or group has no acc
 
 No world-writable files, and no world-writable directories without the sticky bit (모든 사용자가 쓸 수 있는 파일과 스티키 비트 없는 디렉터리가 없음) — severity high, lists what violates it.
 
-Lists regular files that every user can write, and directories every user can write that lack the sticky bit (so anyone can delete or replace others' files there), on local filesystems.
+Lists regular files that every user can write, and directories every user can write that lack the sticky bit (so anyone can delete or replace others' files there), on local filesystems. The storage of container engines is not walked where only root can enter it. In that of a user (rootless Podman or Docker), the user's own files are left out where no one else can reach them.
 
 **Why.** Anyone can change a world-writable file; if a privileged program or user reads or runs it, that becomes a way to gain their rights.
 
@@ -1485,21 +1485,21 @@ Lists accounts with a login shell whose home directory does not exist.
 
 Home directories belong to their accounts and others cannot write them (홈 디렉터리는 계정 본인 소유, 다른 사용자 쓰기 금지) — severity medium, lists what violates it.
 
-Lists accounts with a login shell whose home directory is owned by another account or is writable by others.
+Lists accounts with a login shell whose home directory is owned by another account or is writable by others, through the bits of others, a group that has another account in it, or an access ACL. A group with no one but the account is fine. Who is in a group comes from /etc/passwd, /etc/group and /etc/gshadow (members and administrators). When a group has a password, or a directory service (SSSD, LDAP, NIS) can have added to a shared group, the result is ERROR; a private group, with the name of its account, is taken to have no such members. NFSv4 ACLs (NFS, ZFS) are not looked at.
 
 **Why.** Whoever can write a home directory can replace its startup files and keys.
 
-**Fix.** Run `chown <user> <home>` and `chmod o-w <home>` for each listed account.
+**Fix.** Run `chown <user> <home>` and `chmod go-w <home>` for each listed account. With an ACL (`getfacl <home>`), remove the entries of other users and groups that can write (`setfacl -x u:<other> <home>`).
 
 #### `homes.startup-files`
 
 Users' startup files belong to them and others cannot change them (사용자 시작 파일은 본인·root 소유, 다른 사용자 쓰기 금지) — severity high, lists what violates it.
 
-Lists accounts whose shell startup files (.profile, .bashrc, .bash_profile, ...) are owned by someone other than the account or root, are writable by group or others, or are symbolic links to missing files. The files that the .bashrc of a distribution reads count too: .bash_aliases (Debian, Ubuntu), and .bashrc.d with the files in it (RHEL 9 and later).
+Lists accounts whose shell startup files (.profile, .bashrc, .bash_profile, ...) are owned by someone other than the account or root, are writable by others, or are symbolic links to missing files. Writable by others means through the bits of others, a group that has another account in it, or an access ACL. A group with no one but the account is fine: with the umask 0002 of many distributions, the files that a user creates are writable by it. Who is in a group comes from /etc/passwd, /etc/group and /etc/gshadow (members and administrators). When a group has a password, or a directory service (SSSD, LDAP, NIS) can have added to a shared group, the result is ERROR; a private group, with the name of its account, is taken to have no such members. NFSv4 ACLs (NFS, ZFS) are not looked at. The files that the .bashrc of a distribution reads count too: .bash_aliases (Debian, Ubuntu), and .bashrc.d with the files in it (RHEL 9 and later).
 
 **Why.** A startup file runs whenever its user logs in; whoever can change it runs commands as that user.
 
-**Fix.** Run `chown <user>` and `chmod go-w` on each listed file, and remove links to missing files.
+**Fix.** Run `chown <user>` and `chmod go-w` on each listed file, and remove links to missing files. With an ACL (`getfacl <file>`), remove the entries of other users and groups that can write (`setfacl -x u:<other> <file>`).
 
 #### `services.bind-restrict-transfer`
 

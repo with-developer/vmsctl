@@ -28,7 +28,9 @@ type Filesystem struct {
 	// WorldWritable are regular files and directories every user can write.
 	WorldWritable []FileEntry `json:"world_writable"`
 	// Unowned are entries whose owner or group has no name in /etc/passwd
-	// or /etc/group.
+	// or /etc/group. The IDs that /etc/subuid and /etc/subgid give to an account
+	// (user namespaces) are that account's, and what a unit with DynamicUser=yes
+	// has where only root can enter, or in /run while it runs, is systemd's.
 	Unowned []FileEntry `json:"unowned"`
 	// DevFiles are regular files under /dev (outside /dev/shm and
 	// /dev/mqueue), where only device nodes and directories belong.
@@ -37,11 +39,13 @@ type Filesystem struct {
 	// (other than "." and ".."), such as "..." or ". ": a way to hide a
 	// directory in a listing.
 	OddNames []FileEntry `json:"odd_names"`
-	// LogFiles are the files and directories under /var/log that root does not
-	// own.
+	// LogFiles are the files and directories under /var/log, or where it leads
+	// when it is a symbolic link, that root does not own.
 	LogFiles []FileEntry `json:"log_files"`
-	// Excluded lists the mount points that were not walked, as
-	// "path (type)".
+	// Excluded lists the mount points and the container storage that were not
+	// walked, as "path (type)". Container storage that others than root can
+	// enter, or that is of a user (rootless Podman), is walked, and Excluded
+	// says which of its files are not listed.
 	Excluded []string `json:"excluded"`
 	// Entries is the number of entries the walk visited.
 	Entries int64 `json:"entries"`
@@ -57,6 +61,8 @@ type FileEntry struct {
 	GID   int64  `json:"gid"`
 	Owner string `json:"owner"` // "" when the uid has no name
 	Group string `json:"group"` // "" when the gid has no name
+	// Log is true for /var/log and what is below it, or where it leads.
+	Log bool `json:"log"`
 }
 
 // Walk bounds. The walk may take minutes on a large server, so the
@@ -66,6 +72,9 @@ const (
 	walkMaxEntries = 5_000_000
 	walkMaxDepth   = 64
 )
+
+// maxStorages bounds what is said about container storage: containerd has a directory for each container.
+const maxStorages = 100
 
 // walkMaxListed bounds each list (a variable for tests).
 var walkMaxListed = 10_000
@@ -91,14 +100,14 @@ var excludedPaths = map[string]string{
 type filesystemCollector struct{}
 
 func (filesystemCollector) Name() string           { return "filesystem" }
-func (filesystemCollector) Version() int           { return 4 }
+func (filesystemCollector) Version() int           { return 5 }
 func (filesystemCollector) Access() engine.Access  { return engine.AccessFilesystem }
 func (filesystemCollector) Type() reflect.Type     { return reflect.TypeFor[Filesystem]() }
 func (filesystemCollector) Timeout() time.Duration { return walkTimeout }
 
 func (filesystemCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, error) {
 	fsf := &Filesystem{SetID: []FileEntry{}, WorldWritable: []FileEntry{}, Unowned: []FileEntry{}, DevFiles: []FileEntry{}, OddNames: []FileEntry{}, LogFiles: []FileEntry{}, Excluded: []string{}}
-	w := &walker{facts: fsf, partial: map[string]bool{}}
+	w := &walker{facts: fsf, partial: map[string]bool{}, fsys: h.FS}
 	w.users, w.groups = w.names(h.FS)
 
 	excluded := map[string]string{}
@@ -130,6 +139,10 @@ func (filesystemCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.
 		}
 	}
 	skip := func(p string) bool { _, ok := excluded[p]; return ok }
+	w.log = realPath(h.FS, "/var/log", skip)
+	if !h.Image {
+		w.storage = newContainerStorage(h.FS, skip, w.exclude)
+	}
 
 	// budget is what a walk may still use: stop in time to return what was seen.
 	budget := func() time.Duration {
@@ -140,6 +153,7 @@ func (filesystemCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.
 	}
 	res, err := hostfs.Walk(ctx, h.FS, "/", hostfs.WalkOptions{
 		MaxEntries: walkMaxEntries, MaxDepth: walkMaxDepth, Timeout: budget(), Skip: skip,
+		Shows: w.shows,
 	}, w.visit)
 	if err != nil && ctx.Err() == nil {
 		return engine.Facts{}, err
@@ -187,6 +201,20 @@ type walker struct {
 	users, groups map[int64]string // nil when the file could not be read
 	partial       map[string]bool
 	skipped       []string
+	fsys          hostfs.FS
+	log           string            // where /var/log is, "" for nowhere
+	storage       *containerStorage // nil for an image
+	storages      int
+}
+
+// exclude notes container storage that was not walked.
+func (w *walker) exclude(what string) {
+	switch w.storages++; {
+	case w.storages <= maxStorages:
+		w.facts.Excluded = append(w.facts.Excluded, what)
+	case w.storages == maxStorages+1:
+		w.facts.Excluded = append(w.facts.Excluded, "more container storage")
+	}
 }
 
 // names reads the user and group names; a table is nil when its file cannot
@@ -214,27 +242,58 @@ func (w *walker) names(fsys hostfs.FS) (users, groups map[int64]string) {
 }
 
 func (w *walker) visit(fi hostfs.FileInfo) error {
+	where := ofHost
+	if w.storage != nil {
+		if where = w.storage.visit(fi); where == notWalked {
+			return fs.SkipDir
+		}
+	}
 	perm := fi.Perm()
-	if fi.IsRegular() && perm&0o6000 != 0 {
+	if fi.IsRegular() && perm&0o6000 != 0 && where != unreachable {
 		w.add(&w.facts.SetID, "setid", fi)
 	}
-	if (fi.IsRegular() || fi.IsDir()) && perm&0o002 != 0 {
+	if (fi.IsRegular() || fi.IsDir()) && perm&0o002 != 0 && where != unreachable {
 		w.add(&w.facts.WorldWritable, "world_writable", fi)
 	}
 	if isOddName(path.Base(fi.Path)) {
 		w.add(&w.facts.OddNames, "odd_names", fi)
 	}
-	if fi.UID != 0 && (fi.Path == "/var/log" || strings.HasPrefix(fi.Path, "/var/log/")) && (fi.IsRegular() || fi.IsDir()) {
+	if fi.UID != 0 && w.isLog(fi.Path) && (fi.IsRegular() || fi.IsDir()) {
 		w.add(&w.facts.LogFiles, "log_files", fi)
 	}
-	if w.users != nil && w.groups != nil {
+	if w.users != nil && w.groups != nil && where != unnamed {
 		_, uok := w.users[fi.UID]
 		_, gok := w.groups[fi.GID]
-		if !uok || !gok {
+		if w.storage != nil {
+			uok = uok || w.storage.uidOwner(fi.UID) >= 0
+			gok = gok || w.storage.gidOwner(fi.GID) >= 0
+		}
+		if (!uok || !gok) && !ofDynamicUser(w.fsys, fi, gok) {
 			w.add(&w.facts.Unowned, "unowned", fi)
 		}
 	}
 	return nil
+}
+
+// What a path shows of a directory that a bind mount has at others too: see hostfs.WalkOptions.
+const (
+	showsFiles = 1 << iota // nothing is left out, as it is of container storage: a volume may be mounted for others
+	showsLogs              // it is that of the logs, or on the way there
+)
+
+func (w *walker) shows(fi hostfs.FileInfo) (what uint8) {
+	if w.storage == nil || !w.storage.leavesOut() {
+		what |= showsFiles
+	}
+	if w.isLog(fi.Path) || strings.HasPrefix(w.log, fi.Path+"/") {
+		what |= showsLogs
+	}
+	return what
+}
+
+// isLog reports whether a path is that of the logs or below it.
+func (w *walker) isLog(p string) bool {
+	return w.log != "" && w.log != "/" && (p == w.log || strings.HasPrefix(p, w.log+"/"))
 }
 
 // isOddName reports whether a name is only dots and spaces, and not "." or "..".
@@ -257,6 +316,7 @@ func (w *walker) add(list *[]FileEntry, field string, fi hostfs.FileInfo) {
 	*list = append(*list, FileEntry{
 		Path: fi.Path, Type: fileType(fi.Mode), Mode: fmt.Sprintf("%04o", fi.Perm()),
 		UID: fi.UID, GID: fi.GID, Owner: w.users[fi.UID], Group: w.groups[fi.GID],
+		Log: w.isLog(fi.Path),
 	})
 }
 
@@ -289,4 +349,67 @@ func fileType(m fs.FileMode) string {
 		return "block"
 	}
 	return "other"
+}
+
+// dynamicUIDMin and dynamicUIDMax bound the UIDs that systemd gives to units with DynamicUser=yes while they run (DYNAMIC_UID_MIN and _MAX).
+const dynamicUIDMin, dynamicUIDMax = 61184, 65519
+
+// privateDirs are where systemd keeps the directories of such units: in one that only root can enter, so that whoever gets the
+// UID next cannot reach them.
+var privateDirs = map[string]bool{"/lib/private": true, "/cache/private": true, "/log/private": true, "/run/private": true}
+
+// ofDynamicUser reports whether an entry is one of a unit with DynamicUser=yes: in such a directory, or in /run while the unit runs
+// and has the UID, as systemd names it then. It is not in /etc/passwd, and need not be. named is whether its group has a name.
+func ofDynamicUser(fsys hostfs.FS, fi hostfs.FileInfo, named bool) bool {
+	dynamic := func(id int64) bool { return id >= dynamicUIDMin && id <= dynamicUIDMax }
+	if !dynamic(fi.UID) || !dynamic(fi.GID) && !named {
+		return false
+	}
+	for at := path.Dir(fi.Path); at != "/"; at = path.Dir(at) {
+		dir, name := path.Split(at)
+		dir = path.Clean(dir)
+		private := privateDirs[path.Join("/", path.Base(dir), name)] || strings.HasPrefix(name, "systemd-private-") && (dir == "/tmp" || dir == "/var/tmp")
+		if !private {
+			continue
+		}
+		if up, err := fsys.Lstat(at); err == nil && up.IsDir() && up.UID == 0 && up.Perm()&0o077 == 0 {
+			return true
+		}
+	}
+	if !strings.HasPrefix(fi.Path, "/run/") {
+		return false
+	}
+	fi, err := fsys.Lstat("/run/systemd/dynamic-uid/" + strconv.FormatInt(fi.UID, 10))
+	return err == nil && fi.IsRegular() && fi.UID == 0
+}
+
+// realPath is where a path leads, with the symbolic links on the way followed; "" when there is nothing,
+// or something that skip says not to touch.
+func realPath(fsys hostfs.FS, p string, skip func(string) bool) string {
+	at, parts := "/", strings.Split(strings.Trim(p, "/"), "/")
+	for links := 0; len(parts) > 0; {
+		name := parts[0]
+		parts = parts[1:]
+		next := path.Join(at, name) // ".." is taken from a path without links
+		if skip(next) {
+			return ""
+		}
+		fi, err := fsys.Lstat(next)
+		if err != nil {
+			return ""
+		}
+		if fi.Mode&fs.ModeSymlink == 0 {
+			at = next
+			continue
+		}
+		target, err := fsys.ReadLink(next)
+		if links++; err != nil || target == "" || links > 40 {
+			return ""
+		}
+		if path.IsAbs(target) {
+			at = "/"
+		}
+		parts = append(strings.Split(strings.Trim(target, "/"), "/"), parts...)
+	}
+	return at
 }
