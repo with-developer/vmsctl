@@ -272,8 +272,8 @@ LoginDefs are the `login_defs` facts: /etc/login.defs (shadow-utils).
 
 MAC are the `mac` facts: the configuration of mandatory access control where a package or a unit alone does not say it, and what
 the running kernel has of it. SELinux starts in the mode that is the SELINUX of /etc/selinux/config. (AppArmor has no such file
-for it: it is on when its package is installed and its unit is enabled, which are the `packages` and `services` facts.) The file
-says what the next boot does, not what the running kernel does.
+for it: it is on when its package is installed and its unit is enabled, which are the `packages` and `services` facts, and it
+confines something when it has a profile that is enforced.) The file says what the next boot does, not what the running kernel does.
 
 | Path | Type | |
 |---|---|---|
@@ -283,6 +283,8 @@ says what the next boot does, not what the running kernel does.
 | `mac.selinux.settings{}.value` | string | Value is the effective value as text. |
 | `mac.selinux.settings{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `mac.selinux.settings{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+| `mac.apparmor` | object |  |
+| `mac.apparmor.enforcing` | bool | Enforcing is true when one profile or more is enforced. On a live target with AppArmor in the kernel those are the loaded ones (/sys/kernel/security/apparmor/profiles). Without root, in a container and for a mounted root they are the ones in /etc/apparmor.d, which apparmor.service loads: not those with a link in its directories "disable" or "force-complain" or with the flags complain or unconfined. It is unknown when those files have none and there may be others: those of snapd, a container engine or libvirt, and any on a running host without root. |
 | `mac.kernel` | object |  |
 | `mac.kernel.known` | bool | Known is false for an image and a mounted root, which have no running kernel; the other fields say nothing then. |
 | `mac.kernel.apparmor` | bool | Apparmor is true when AppArmor is in the kernel and on (/sys/module/apparmor/parameters/enabled). |
