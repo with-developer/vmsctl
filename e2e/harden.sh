@@ -8,6 +8,14 @@
 # SSH configuration that its distribution ships. "harden.sh configure" does the rest.
 set -eu
 
+case ${1:-} in
+packages | configure) ;;
+*)
+	echo "usage: harden.sh packages|configure" >&2
+	exit 1
+	;;
+esac
+
 # shellcheck source=/dev/null
 . /etc/os-release
 major=${VERSION_ID%%.*}

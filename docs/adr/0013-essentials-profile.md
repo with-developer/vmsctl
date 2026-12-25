@@ -114,7 +114,7 @@ Like every revision that adds controls, it changes the revision, so waivers of `
 `essentials` revision 7 adds two controls over two new SSH checks, 29 in all; neither needs a new collector (the `sshd` facts hold every keyword):
 
 - `ES-28` (SSH offers no broken ciphers, MACs or key exchanges): `ssh.weak-algorithms` fails when the effective `Ciphers`, `MACs` or `KexAlgorithms`
-  list includes 3des-cbc, blowfish-cbc, cast128-cbc, the arcfour family, hmac-md5, hmac-md5-96, hmac-sha1-96, umac-64 (and their `-etm` forms),
+  list includes 3des-cbc, blowfish-cbc, cast128-cbc, the arcfour family, hmac-md5, hmac-md5-96, hmac-sha1-96, umac-64 (and their `-etm` forms; umac-64 is not listed any more, see the amendment of 2026-12-25 on it),
   diffie-hellman-group1-sha1 or gss-group1-sha1. Only clearly broken names are listed (hmac-sha1 and the CBC modes of AES are left to the reader's
   policy). On a live host the lists come from `sshd -T`, so a stock CentOS/RHEL 7 (OpenSSH 7.4, whose defaults include 3des-cbc) fails; modern
   distributions pass. Without `sshd -T` an unset list is unknown (`ERROR`), and a list that starts with `-` is not judged.
