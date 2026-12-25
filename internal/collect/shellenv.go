@@ -91,7 +91,7 @@ var (
 	// What a carriage return at the end of a line changes: the shell waits in vain for a reserved word, or finds
 	// another word after a block; a name is another, and an operator, a return or a backslash has a command, or an argument.
 	returnWordRe     = regexp.MustCompile(`(?:^|[;&|)]|\b(?:then|do|else)\s)\s*(?:then|do|elif|else|fi|done|esac|\{|\})$|^\s*(?:for|select|case)\s.*\sin$|(?:^|[;&|]|\(\))\s*\((?:[^()]|\([^()]*\))*\)$|^\s*\)$|\w\s*\(\)$|\]\]$|;;$`)
-	returnNameRe     = regexp.MustCompile(`((?:^|[;&|]|\b(?:then|do|else)\s)\s*(?:(?:export|readonly|unset|declare|typeset|read)\s(?:[^;&|]*\s)?|(?:\.|source)\s+))["']?[^\s=;&|]+$`)
+	returnNameRe     = regexp.MustCompile(`((?:^|[;&|]|\b(?:then|do|else)\s)\s*(?:(?:export|readonly|unset|declare|typeset|read)\s(?:[^;&|<>]*\s)?|(?:\.|source)\s+))["']?[^\s=;&|<>]+$`)
 	returnOperatorRe = regexp.MustCompile(`(&&|\|)\s*$`)
 	returnReturnRe   = regexp.MustCompile(`((?:^|[;&|{]|\b(?:then|do|else)\s)\s*)(?:return|exit)$`)
 	forRe            = regexp.MustCompile(`^\s*for\s`)
@@ -301,7 +301,7 @@ func (s *shellScanner) load(name string) *shellScanner {
 	s.file(name, false, "", 0)
 	found := *s
 	*s = before
-	s.files, s.lines, s.nodes, s.dots = found.files, found.lines, found.nodes, found.dots
+	s.files, s.lines, s.nodes, s.dots, s.extglob = found.files, found.lines, found.nodes, found.dots, found.extglob
 	if len(found.skipped) > 0 || slices.Contains(found.partial, "path_current_dir") {
 		s.unread("PATH", s.label(name))
 	}
@@ -574,6 +574,7 @@ func (s *shellScanner) logicalLines(name, label string, data []byte) (out []shel
 	understood = true
 	broken := false
 	var text []string
+	returns := map[int]bool{} // the lines with a carriage return at the end
 	for rest := string(data); rest != ""; {
 		line, after, _ := strings.Cut(rest, "\n")
 		rest = after
@@ -595,7 +596,7 @@ func (s *shellScanner) logicalLines(name, label string, data []byte) (out []shel
 		}
 		if before, ok := strings.CutSuffix(line, "\r"); ok && name != envFile {
 			line = withoutReturn(before)
-			broken = broken || returnWordRe.MatchString(before) && stripShellComment(before) == before
+			returns[len(text)] = true
 		}
 		text = append(text, strings.TrimSuffix(line, "\r"))
 	}
@@ -610,6 +611,7 @@ func (s *shellScanner) logicalLines(name, label string, data []byte) (out []shel
 		if len(code) > maxJoinedLine && end < len(text) && continues(code) {
 			s.skip(src + ": a continued line is longer than vmsctl reads")
 		}
+		first := next
 		next = end
 		if tooManyExpansions(code) {
 			s.skip(src + ": a line has more expansions than vmsctl reads")
@@ -617,6 +619,10 @@ func (s *shellScanner) logicalLines(name, label string, data []byte) (out []shel
 		}
 		if continues(code) && mentionsProfileD(code) {
 			s.unknownLoop(src) // the file ends inside the list
+		}
+		for k := first; k < end && !broken && len(returns) > 0; k++ { // the line it ends on, unless that has a comment
+			last := trimASCII(text[k])
+			broken = returns[k] && last != "" && strings.HasSuffix(code, last) && brokenByReturn(code, 0)
 		}
 		raw := code
 		if code = maskPrinted(code); strings.TrimSpace(raw) == "" {
@@ -635,6 +641,42 @@ func withoutReturn(line string) string {
 	line = returnReturnRe.ReplaceAllString(line, "${1}false")
 	line = returnOperatorRe.ReplaceAllString(line, "${1} false")
 	return returnNameRe.ReplaceAllString(line, "${1}/__cr")
+}
+
+// brokenByReturn reports whether a command line with a carriage return at the end of each of its lines is one that
+// the shell cannot read, or that takes the rest of the file for a here-document. In a quote or an array, a return
+// changes nothing, but bash 5.2 reads what is in a $( ) with the file.
+func brokenByReturn(code string, depth int) bool {
+	_, _, heredocs, _ := shellText(code)
+	if depth > maxShellDepth || returnWordRe.MatchString(code) || slices.ContainsFunc(heredocs, func(word string) bool {
+		return !strings.HasSuffix(strings.TrimRight(code, `"'`), strings.TrimPrefix(word, "\t"))
+	}) {
+		return true
+	}
+	quoted := false
+	for i := 0; i < len(code); {
+		rest := code[i:]
+		switch {
+		case rest[0] == '"':
+			quoted = !quoted
+			i++
+		case rest[0] == '\\' || !quoted && skipQuoted(rest) > 0 && skipExpansion(rest) == 0:
+			i += skipQuoted(rest)
+		case strings.HasPrefix(rest, "$(") && !strings.HasPrefix(rest, "$((") || !quoted && (strings.HasPrefix(rest, "<(") || strings.HasPrefix(rest, ">(")):
+			n := skipExpansion(rest)
+			lines := strings.Split(rest[2:n], "\n")
+			for next := 0; next < len(lines); {
+				inner, end, _ := joinLines(lines, next, true)
+				if next = end; next < len(lines) && brokenByReturn(inner, depth+1) { // the last one has the ")" after it
+					return true
+				}
+			}
+			i += n
+		default:
+			i += max(skipExpansion(rest), 1)
+		}
+	}
+	return false
 }
 
 // maxShellLine bounds one line of a file.

@@ -295,6 +295,16 @@ func TestShellEnvCarriageReturns(t *testing.T) {
 		"arithmetic":            {"((1))\nTMOUT=600", "", "unknown", "PASS"},
 		"no block at the end":   {"(:); [[ a ]] && x=$(:)\nx=$((1))\nx=(1 2)\nTMOUT=600", "", "600", "PASS"},
 		"return with a word":    {"TMOUT=600\n[ a ] && return\nTMOUT=0", "", "0", "PASS"},
+		"a here-document":       {"cat <<E\n}\nfi\nE\nTMOUT=600", "", "600", "PASS"},
+		"one that never ends":   {"cat <<E >/dev/null\n}\nE\nTMOUT=600", "", "unknown", "PASS"},
+		"after a here-document": {"if true; then cat <<E\n}\nE\nfi\nTMOUT=600", "", "unknown", "PASS"},
+		"a line that is read":   {"TMOUT=600\nread x <<E\nTMOUT=0\nE", "", "600", "PASS"},
+		"a quote":               {"x='a\n}\nfi\n'\nx=\"a\n( : )\n\"\ntrap '\nfi\n' 0\nTMOUT=600", "", "600", "PASS"},
+		"after a quote":         {"x='a\n'; { :; }\nTMOUT=600", "", "unknown", "PASS"},
+		"an array":              {"x=(a\nfi\n)\nTMOUT=600", "", "600", "PASS"},
+		"old commands":          {"x=`\nif true; then echo; fi\n`\nTMOUT=600", "", "600", "PASS"},
+		"commands":              {"x=$(\n  echo a # fi\n  awk '\n{ print }\n' /x\n)\nTMOUT=600", "", "600", "PASS"},
+		"a block in commands":   {"x=\"$(\nif true; then echo; fi\n)\"\nTMOUT=600", "", "unknown", "PASS"}, // for bash 5.2
 		"a list that ends":      {"TMOUT=600\nfalse &&\nTMOUT=0", "", "0", "PASS"},
 		"a line that ends":      {"TMOUT=0\nTMOUT=600 \\\nx=1", "", "0", "PASS"},
 		"no block":              {"# then\n\nTMOUT=600\nreadonly TMOUT\nexport TMOUT\necho done", "", "600", "PASS"},
@@ -328,6 +338,7 @@ func TestShellEnvSyntaxErrors(t *testing.T) {
 			": &; :", ": | | :", ": && && :", "&& :", "function", ": ; ; :", ": >", ": > ; :", ": < <", ": (a)", "echo \"a", "echo 'a", "x=$(:", "x=(1", "<<<<<<< HEAD", ">>>>>>> x",
 			"[[ a -a b ]]", "[[ a = ]]", "[[ a && ]]", "[[ a b ]]", "[[ -n ]] || [[ ]]", "for f in /x/*(N); do :; done", "case a in @(a|b)) :;; esac", "{ :; } { :; }",
 			"for ((i = 0; i < 2)); do :; done", "(( 1", "case a in a|) :;; esac", "case a in ) :;; esac", "if [[ a ]] then :; fi", "if (( 1 )) then :; fi", "coproc { :; }",
+			"true | !(true)", "case a in !(b)) :;; esac", "echo !(b)", "x=1 !(true)", "!(b)*", "(:) !(b)", "f() [[ a -a b ]]", "x=$[1",
 		},
 		"600": {
 			"if (:) then :; fi", "if true; then { :; } fi", "for i do :; done", "for i\ndo :; done", "for i in; do :; done",
@@ -336,6 +347,8 @@ func TestShellEnvSyntaxErrors(t *testing.T) {
 			"x=(1\n2)", ": >/dev/null 2>&1", "exec 3>&1 3>&-", "cat <<E\nfi ( ;;\nE", ": <<<x", ": < <(:)", "[[ a &&\nb ]] || :", ": {a,b} } fi", ":; # fi",
 			"[[ -n $a && ! ( $a == b* || $a =~ ^(a|b c)$ ) ]]", "[[ $a -gt 1 || -z $b && a < b ]] || :", "[[ -f /x &&\n! -e /y ]] || :", "shopt -s extglob\ncase a in @(a|b)) :;; esac", ": 'a*(b)' $((2*(3)))",
 			"f() for i in a; do :; done", "f() if :; then TMOUT=0; fi", "f() case a in a) :;; esac", "{ :; } {fd}>/dev/null", ": <-", ": >>>(:)", "((a) )", "coproc ( : )",
+			"if !(command -v foo >/dev/null 2>&1); then :; fi", "while !(true); do break; done", "[ -d /x ] && !(true)", "if !((UID % 2)); then :; fi", "! !(true)", "time !(true)", "{ !(true); }",
+			"f() [[ -n \"$1\" ]]", "f()\n[[ a &&\nb ]] 2>/dev/null", "function f [[ a ]]", "x=$[(1+2)*3]", "echo \"$[(1+2)*3]\" $[ 1 ]",
 		},
 	} {
 		for _, line := range lines {
@@ -344,6 +357,31 @@ func TestShellEnvSyntaxErrors(t *testing.T) {
 				t.Errorf("%q: TMOUT %q, want %q; %v", line, got, want, f.Skipped)
 			}
 		}
+	}
+}
+
+// What a function does whose body is a [[ ]] is not followed: that is unknown once something calls it.
+func TestShellEnvConditionFunction(t *testing.T) {
+	for file, want := range map[string]string{
+		"f() [[ -n $1 ]]\nTMOUT=600":                                "600",
+		"TMOUT=600\nf() [[ -n $1 ]]\nf a":                           "unknown",
+		"f() [[ -n $1 ]]\nunset TMOUT\nif true; then :; fi\n{ :; }": "",
+	} {
+		if f, env := startupFacts(t, map[string]string{"/etc/profile.d/a.sh": file}); systemTMOUT(f, env) != want {
+			t.Errorf("%q: TMOUT %q, want %q; %v", file, systemTMOUT(f, env), want, f.Skipped)
+		}
+	}
+}
+
+// extglob stays on when a file that turns it on is only found by following a variable.
+func TestShellEnvExtglobOfFoundFile(t *testing.T) {
+	f, _ := startupFacts(t, map[string]string{
+		"/etc/profile.d/a.sh": "d=/opt/x\n. $d/a\n. $d/b",
+		"/opt/x/a":            "shopt -s extglob",
+		"/opt/x/b":            "case a in @(a|b)) X=1 ;; esac\nPATH=/usr/bin:/bin",
+	})
+	if got := pathVerdict(f); got != "PASS" {
+		t.Errorf("PATH %s; %v", got, f.Skipped)
 	}
 }
 

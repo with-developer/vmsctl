@@ -135,7 +135,7 @@ type shellReader struct {
 	node     *shellNode // the command that run is called for
 	alone    bool       // a time or ! was read, and no command yet: before a ; or newline, it is one
 	extglob  bool       // *(a) may be a pattern
-	invalid  bool       // a syntax error (a &; b), so the shell runs nothing of what follows; or the body of a function is a (( )) or [[ ]]
+	invalid  bool       // a syntax error (a &; b), so the shell runs nothing of what follows; or the body of a function is a (( ))
 }
 
 // maxShellNotes bounds what is said of the changes that are not read, and of what cannot be read at all.
@@ -440,7 +440,14 @@ func (p *shellReader) line(code string) {
 			i += n
 			if cmd.words = append(cmd.words, w); w.raw == "]]" {
 				p.invalid = p.invalid || !isCondition(cmd.words[1:len(cmd.words)-1])
-				p.closed = flush()
+				if p.header == "" {
+					p.closed = flush()
+					continue
+				}
+				p.closed = &shellNode{kind: "[[", src: p.src, op: p.op, negate: p.negate, function: p.header} // the body of a function
+				p.add(p.closed)
+				p.finish(holds)
+				p.header, cmd = "", shellCommand{}
 			}
 		case c == '\n':
 			i++
@@ -486,6 +493,9 @@ func (p *shellReader) line(code string) {
 				end()
 			}
 			p.op = ""
+			i++
+		case c == '!' && strings.HasPrefix(rest, "!(") && len(cmd.words) == 0 && p.closed == nil && p.header == "" && !p.extglob: // a ! before a subshell
+			p.keyword("!")
 			i++
 		case c == '(':
 			switch {
@@ -543,14 +553,14 @@ func (p *shellReader) line(code string) {
 			p.glob(w)
 			if len(cmd.words) == 0 {
 				// A word after a fi. After a ]], only bash 5.2 takes a then without a ; before it.
-				p.invalid = p.invalid || p.closed != nil && (p.closed.kind == "" || !slices.Contains([]string{"then", "elif", "else", "fi", "do", "done", "esac", "}"}, w.raw))
+				p.invalid = p.invalid || p.closed != nil && (p.closed.kind == "" || p.closed.kind == "[[" || !slices.Contains([]string{"then", "elif", "else", "fi", "do", "done", "esac", "}"}, w.raw))
 				p.closed = nil
 				if p.keyword(w.raw) || w.raw == "-p" { // an option of time
 					continue
 				}
 				if w.raw == "for" || w.raw == "select" {
 					p.push(shellBlock{kind: "loop"})
-				} else if p.header != "" && w.raw != "case" {
+				} else if p.header != "" && w.raw != "case" && w.raw != "[[" {
 					p.invalid = true // a function without a body
 				}
 			}
@@ -735,6 +745,8 @@ func skipExpansion(code string) int {
 		return min(1+skipParens(code[1:]), len(code))
 	case strings.HasPrefix(code, "${"):
 		return skipNested(code, 2, 0, '}') // a { of its own does not nest: ${x%%{*}
+	case strings.HasPrefix(code, "$["): // the old $(( ))
+		return skipNested(code, 2, '[', ']')
 	case strings.HasPrefix(code, "`"):
 		for i := 1; i < len(code); i++ {
 			switch code[i] {
