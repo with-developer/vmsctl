@@ -1,0 +1,11 @@
+/dev/loop20 /var ext4 defaults,nodev,nosuid,noexec 0 0
+/dev/loop14 /home ext4 defaults,nodev,nosuid,noexec 0 0
+/dev/loop15 /var/tmp ext4 defaults,nodev,nosuid,noexec 0 0
+/dev/loop16 /var/log ext4 defaults,nodev,nosuid,noexec 0 0
+/dev/loop17 /var/log/audit ext4 defaults,nodev,nosuid,noexec 0 0
+/dev/loop18 /boot ext4 defaults,nodev,nosuid,noexec 0 0
+/dev/loop19 /boot/efi vfat umask=0077,shortname=winnt,nosuid 0 2
+tmpfs /tmp tmpfs defaults,nodev,nosuid,noexec 0 0
+tmpfs /dev/shm tmpfs defaults,nodev,nosuid,noexec 0 0
+UUID=2bc871e4-e2a3-4f29-9ece-3be60c835222 /mnt/usbflash vfat noauto,owner,ro,defaults,nodev,nosuid,noexec 0 0
+192.168.22.2:/mnt/export /data nfs4 noauto,rw,defaults,nodev,nosuid,noexec,sync,soft 0 0

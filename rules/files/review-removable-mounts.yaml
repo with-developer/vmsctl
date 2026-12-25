@@ -1,0 +1,57 @@
+id: files.review-removable-mounts
+version: 1
+title: Review the disks of /etc/fstab that may be removable media
+title_ko: /etc/fstab에서 이동식 매체일 수 있는 디스크 검토
+severity: medium
+description: >-
+  Lists the lines of /etc/fstab (and enabled mount units) for a disk without the option named by the parameter `option`, when vmsctl cannot tell whether the disk is removable media: its
+  mount point is not a directory of the system, and the disk is not there now, or a mounted root is scanned, where the kernel cannot be asked. Not applicable when there is none.
+  Lines that are for removable media for certain are a check of their own (files.mounts-of-kind-option). Only a profile sets the parameter.
+description_ko: >-
+  /etc/fstab의 줄(과 활성화된 마운트 유닛) 중 디스크에 대한 것이면서 매개변수 `option`의 옵션이 없고, 그 디스크가 이동식 매체인지 vmsctl이 알 수 없는 것을 나열합니다. 마운트 지점이
+  시스템 디렉터리가 아니면서 디스크가 지금 연결되어 있지 않거나, 커널에 물어볼 수 없는 마운트한 루트를 점검하는 경우입니다. 그런 줄이 없으면 해당하지 않습니다. 이동식 매체가 확실한 줄은 별도
+  점검(files.mounts-of-kind-option)이 판정합니다. 매개변수는 프로파일만 정합니다.
+rationale: >-
+  The options are asked for on removable media only, and a line such as `UUID=... /mnt/backup` does not say what the disk is.
+rationale_ko: >-
+  이 옵션은 이동식 매체에만 요구되는데, `UUID=... /mnt/backup` 같은 줄만으로는 어떤 디스크인지 알 수 없습니다.
+remediation: >-
+  Add nodev, nosuid and noexec to the lines that are for removable media, for example `UUID=... /mnt/usb vfat noauto,owner,ro,nosuid,nodev,noexec 0 0`.
+remediation_ko: >-
+  이동식 매체에 대한 줄에 nodev, nosuid, noexec를 추가하세요. 예: `UUID=... /mnt/usb vfat noauto,owner,ro,nosuid,nodev,noexec 0 0`
+applies: >-
+  params.option != "" && !target.image && mounts.entries.exists(m, "maybe-removable" in m.kinds && !(params.option in m.options))
+params:
+  option: {type: string, default: "", description: "The option that lines for removable media must have: nodev, nosuid or noexec"}
+manual:
+  guidance: >-
+    Find out whether these lines are for removable media, such as a USB stick or an external disk. Those need the options nodev, nosuid and noexec; a fixed disk does not.
+  guidance_ko: >-
+    이 줄이 USB 메모리나 외장 디스크 같은 이동식 매체에 대한 것인지 확인하세요. 이동식 매체라면 nodev, nosuid, noexec 옵션이 필요하고, 고정된 디스크라면 필요하지 않습니다.
+  show: >-
+    mounts.entries.filter(m, "maybe-removable" in m.kinds && !(params.option in m.options)).map(m, m.path + " (" + m.source + ") without " + params.option)
+  show_partial: true
+tests:
+  - name: a disk that is not there
+    params: {option: noexec}
+    facts:
+      mounts: {entries: [{path: /mnt/usb, type: vfat, kinds: [partition, maybe-removable], options: [nodev], source: "/etc/fstab:7"}]}
+    want: MANUAL
+  - name: it has the option
+    params: {option: nodev}
+    facts:
+      mounts: {entries: [{path: /mnt/usb, type: vfat, kinds: [partition, maybe-removable], options: [nodev], source: "/etc/fstab:7"}]}
+    want: NOT_APPLICABLE
+  - name: no such disk
+    params: {option: nodev}
+    input: absent
+    facts:
+      mounts: {entries: []}
+    want: NOT_APPLICABLE
+  - name: "/etc/fstab cannot be read"
+    params: {option: nodev}
+    input: incomplete
+    incomplete: [mounts]
+    facts:
+      mounts: {entries: []}
+    want: ERROR

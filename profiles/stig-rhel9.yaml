@@ -3,7 +3,7 @@
 # are the STIG's, and the STIG is a US government work; the titles are vmsctl's own short wording.
 #
 # A check is mapped to a control only when it decides what the STIG's check text asks for, or more (docs/stig.md lists the few
-# differences): a looser check would let a host pass a control it fails. The rest of the STIG (mount options, the owners and modes of commands and libraries, files without an owner, FIPS and the crypto policies, the audit rules
+# differences): a looser check would let a host pass a control it fails. The rest of the STIG (the owners and modes of commands and libraries, files without an owner, FIPS and the crypto policies, the audit rules
 # for system calls, auditd.conf, sudo, the boot loader, the graphical session, ...) is not checked yet, so this profile says nothing about it:
 # it is not a complete STIG assessment. See docs/stig.md.
 #
@@ -286,12 +286,295 @@ controls:
     checks: [packages.installed]
     params:
       packages.installed: {package: postfix}
+  - id: RHEL-09-231010
+    title: /home has a file system of its own
+    title_ko: /home이 별도 파일 시스템임
+    severity: medium
+    area: files
+    checks: [files.mount-separate]
+    params:
+      files.mount-separate: {path: /home}
+  - id: RHEL-09-231015
+    title: /tmp has a file system of its own
+    title_ko: /tmp가 별도 파일 시스템임
+    severity: medium
+    area: files
+    checks: [files.mount-separate]
+    params:
+      files.mount-separate: {path: /tmp}
+  - id: RHEL-09-231020
+    title: /var has a file system of its own
+    title_ko: /var이 별도 파일 시스템임
+    severity: low
+    area: files
+    checks: [files.mount-separate]
+    params:
+      files.mount-separate: {path: /var}
+  - id: RHEL-09-231025
+    title: /var/log has a file system of its own
+    title_ko: /var/log가 별도 파일 시스템임
+    severity: low
+    area: logs
+    checks: [files.mount-separate]
+    params:
+      files.mount-separate: {path: /var/log}
+  - id: RHEL-09-231030
+    title: The audit log has a file system of its own
+    title_ko: 감사 로그가 별도 파일 시스템에 있음
+    severity: low
+    area: logs
+    checks: [files.mount-separate]
+    params:
+      files.mount-separate: {path: auditd}
+  - id: RHEL-09-231035
+    title: /var/tmp has a file system of its own
+    title_ko: /var/tmp가 별도 파일 시스템임
+    severity: medium
+    area: files
+    checks: [files.mount-separate]
+    params:
+      files.mount-separate: {path: /var/tmp}
   - id: RHEL-09-231040
     title: The automounter does not start
     title_ko: 자동 마운트 서비스(autofs)가 시작하지 않음
     severity: medium
     area: services
     checks: [services.no-automount]
+  - id: RHEL-09-231045
+    title: /home is mounted with nodev, so device files do not work
+    title_ko: /home에 nodev 옵션이 있어 장치 파일이 동작하지 않음
+    severity: medium
+    area: files
+    checks: [files.mount-option]
+    params:
+      files.mount-option: {mount: /home nodev}
+  - id: RHEL-09-231050
+    title: /home is mounted with nosuid, so setuid and setgid bits have no effect
+    title_ko: /home에 nosuid 옵션이 있어 setuid·setgid 비트가 적용되지 않음
+    severity: medium
+    area: files
+    checks: [files.mount-option]
+    params:
+      files.mount-option: {mount: /home nosuid}
+  - id: RHEL-09-231055
+    title: /home is mounted with noexec, so programs cannot be run
+    title_ko: /home에 noexec 옵션이 있어 프로그램을 실행할 수 없음
+    severity: medium
+    area: files
+    checks: [files.mount-option]
+    params:
+      files.mount-option: {mount: /home noexec}
+  - id: RHEL-09-231065
+    title: NFS shares are mounted with nodev, so device files do not work
+    title_ko: NFS 공유에 nodev 옵션이 있어 장치 파일이 동작하지 않음
+    severity: medium
+    area: files
+    checks: [files.mounts-of-kind-option]
+    params:
+      files.mounts-of-kind-option: {kind: nfs, option: nodev}
+  - id: RHEL-09-231070
+    title: NFS shares are mounted with noexec, so programs cannot be run
+    title_ko: NFS 공유에 noexec 옵션이 있어 프로그램을 실행할 수 없음
+    severity: medium
+    area: files
+    checks: [files.mounts-of-kind-option]
+    params:
+      files.mounts-of-kind-option: {kind: nfs, option: noexec}
+  - id: RHEL-09-231075
+    title: NFS shares are mounted with nosuid, so setuid and setgid bits have no effect
+    title_ko: NFS 공유에 nosuid 옵션이 있어 setuid·setgid 비트가 적용되지 않음
+    severity: medium
+    area: files
+    checks: [files.mounts-of-kind-option]
+    params:
+      files.mounts-of-kind-option: {kind: nfs, option: nosuid}
+  - id: RHEL-09-231080
+    title: Removable media is mounted with noexec, so programs cannot be run
+    title_ko: 이동식 매체에 noexec 옵션이 있어 프로그램을 실행할 수 없음
+    severity: medium
+    area: files
+    checks: [files.mounts-of-kind-option, files.review-removable-mounts]
+    params:
+      files.mounts-of-kind-option: {kind: removable, option: noexec}
+      files.review-removable-mounts: {option: noexec}
+  - id: RHEL-09-231085
+    title: Removable media is mounted with nodev, so device files do not work
+    title_ko: 이동식 매체에 nodev 옵션이 있어 장치 파일이 동작하지 않음
+    severity: medium
+    area: files
+    checks: [files.mounts-of-kind-option, files.review-removable-mounts]
+    params:
+      files.mounts-of-kind-option: {kind: removable, option: nodev}
+      files.review-removable-mounts: {option: nodev}
+  - id: RHEL-09-231090
+    title: Removable media is mounted with nosuid, so setuid and setgid bits have no effect
+    title_ko: 이동식 매체에 nosuid 옵션이 있어 setuid·setgid 비트가 적용되지 않음
+    severity: medium
+    area: files
+    checks: [files.mounts-of-kind-option, files.review-removable-mounts]
+    params:
+      files.mounts-of-kind-option: {kind: removable, option: nosuid}
+      files.review-removable-mounts: {option: nosuid}
+  - id: RHEL-09-231095
+    title: /boot is mounted with nodev, so device files do not work
+    title_ko: /boot에 nodev 옵션이 있어 장치 파일이 동작하지 않음
+    severity: medium
+    area: files
+    checks: [files.mount-option]
+    params:
+      files.mount-option: {mount: /boot nodev}
+  - id: RHEL-09-231100
+    title: /boot is mounted with nosuid, so setuid and setgid bits have no effect
+    title_ko: /boot에 nosuid 옵션이 있어 setuid·setgid 비트가 적용되지 않음
+    severity: medium
+    area: files
+    checks: [files.mount-option]
+    params:
+      files.mount-option: {mount: /boot nosuid}
+  - id: RHEL-09-231105
+    title: /boot/efi is mounted with nosuid, so setuid and setgid bits have no effect
+    title_ko: /boot/efi에 nosuid 옵션이 있어 setuid·setgid 비트가 적용되지 않음
+    severity: medium
+    area: files
+    checks: [files.mount-option]
+    params:
+      files.mount-option: {mount: /boot/efi nosuid, not_for_vfat: "yes"}
+  - id: RHEL-09-231110
+    title: /dev/shm is mounted with nodev, so device files do not work
+    title_ko: /dev/shm에 nodev 옵션이 있어 장치 파일이 동작하지 않음
+    severity: medium
+    area: files
+    checks: [files.mount-option]
+    params:
+      files.mount-option: {mount: /dev/shm nodev}
+  - id: RHEL-09-231115
+    title: /dev/shm is mounted with noexec, so programs cannot be run
+    title_ko: /dev/shm에 noexec 옵션이 있어 프로그램을 실행할 수 없음
+    severity: medium
+    area: files
+    checks: [files.mount-option]
+    params:
+      files.mount-option: {mount: /dev/shm noexec}
+  - id: RHEL-09-231120
+    title: /dev/shm is mounted with nosuid, so setuid and setgid bits have no effect
+    title_ko: /dev/shm에 nosuid 옵션이 있어 setuid·setgid 비트가 적용되지 않음
+    severity: medium
+    area: files
+    checks: [files.mount-option]
+    params:
+      files.mount-option: {mount: /dev/shm nosuid}
+  - id: RHEL-09-231125
+    title: /tmp is mounted with nodev, so device files do not work
+    title_ko: /tmp에 nodev 옵션이 있어 장치 파일이 동작하지 않음
+    severity: medium
+    area: files
+    checks: [files.mount-option]
+    params:
+      files.mount-option: {mount: /tmp nodev}
+  - id: RHEL-09-231130
+    title: /tmp is mounted with noexec, so programs cannot be run
+    title_ko: /tmp에 noexec 옵션이 있어 프로그램을 실행할 수 없음
+    severity: medium
+    area: files
+    checks: [files.mount-option]
+    params:
+      files.mount-option: {mount: /tmp noexec}
+  - id: RHEL-09-231135
+    title: /tmp is mounted with nosuid, so setuid and setgid bits have no effect
+    title_ko: /tmp에 nosuid 옵션이 있어 setuid·setgid 비트가 적용되지 않음
+    severity: medium
+    area: files
+    checks: [files.mount-option]
+    params:
+      files.mount-option: {mount: /tmp nosuid}
+  - id: RHEL-09-231140
+    title: /var is mounted with nodev, so device files do not work
+    title_ko: /var에 nodev 옵션이 있어 장치 파일이 동작하지 않음
+    severity: medium
+    area: files
+    checks: [files.mount-option]
+    params:
+      files.mount-option: {mount: /var nodev}
+  - id: RHEL-09-231145
+    title: /var/log is mounted with nodev, so device files do not work
+    title_ko: /var/log에 nodev 옵션이 있어 장치 파일이 동작하지 않음
+    severity: medium
+    area: logs
+    checks: [files.mount-option]
+    params:
+      files.mount-option: {mount: /var/log nodev}
+  - id: RHEL-09-231150
+    title: /var/log is mounted with noexec, so programs cannot be run
+    title_ko: /var/log에 noexec 옵션이 있어 프로그램을 실행할 수 없음
+    severity: medium
+    area: logs
+    checks: [files.mount-option]
+    params:
+      files.mount-option: {mount: /var/log noexec}
+  - id: RHEL-09-231155
+    title: /var/log is mounted with nosuid, so setuid and setgid bits have no effect
+    title_ko: /var/log에 nosuid 옵션이 있어 setuid·setgid 비트가 적용되지 않음
+    severity: medium
+    area: logs
+    checks: [files.mount-option]
+    params:
+      files.mount-option: {mount: /var/log nosuid}
+  - id: RHEL-09-231160
+    title: /var/log/audit is mounted with nodev, so device files do not work
+    title_ko: /var/log/audit에 nodev 옵션이 있어 장치 파일이 동작하지 않음
+    severity: medium
+    area: logs
+    checks: [files.mount-option]
+    params:
+      files.mount-option: {mount: /var/log/audit nodev}
+  - id: RHEL-09-231165
+    title: /var/log/audit is mounted with noexec, so programs cannot be run
+    title_ko: /var/log/audit에 noexec 옵션이 있어 프로그램을 실행할 수 없음
+    severity: medium
+    area: logs
+    checks: [files.mount-option]
+    params:
+      files.mount-option: {mount: /var/log/audit noexec}
+  - id: RHEL-09-231170
+    title: /var/log/audit is mounted with nosuid, so setuid and setgid bits have no effect
+    title_ko: /var/log/audit에 nosuid 옵션이 있어 setuid·setgid 비트가 적용되지 않음
+    severity: medium
+    area: logs
+    checks: [files.mount-option]
+    params:
+      files.mount-option: {mount: /var/log/audit nosuid}
+  - id: RHEL-09-231175
+    title: /var/tmp is mounted with nodev, so device files do not work
+    title_ko: /var/tmp에 nodev 옵션이 있어 장치 파일이 동작하지 않음
+    severity: medium
+    area: files
+    checks: [files.mount-option]
+    params:
+      files.mount-option: {mount: /var/tmp nodev}
+  - id: RHEL-09-231180
+    title: /var/tmp is mounted with noexec, so programs cannot be run
+    title_ko: /var/tmp에 noexec 옵션이 있어 프로그램을 실행할 수 없음
+    severity: medium
+    area: files
+    checks: [files.mount-option]
+    params:
+      files.mount-option: {mount: /var/tmp noexec}
+  - id: RHEL-09-231185
+    title: /var/tmp is mounted with nosuid, so setuid and setgid bits have no effect
+    title_ko: /var/tmp에 nosuid 옵션이 있어 setuid·setgid 비트가 적용되지 않음
+    severity: medium
+    area: files
+    checks: [files.mount-option]
+    params:
+      files.mount-option: {mount: /var/tmp nosuid}
+  - id: RHEL-09-231200
+    title: Local disks other than that of / are mounted with nodev, so device files do not work
+    title_ko: /를 제외한 로컬 디스크에 nodev 옵션이 있어 장치 파일이 동작하지 않음
+    severity: medium
+    area: files
+    checks: [files.mounts-of-kind-option]
+    params:
+      files.mounts-of-kind-option: {kind: partition, option: nodev}
   - id: RHEL-09-232025
     title: /var/log is not writable by others (0755 or stricter)
     title_ko: /var/log를 다른 사용자가 쓸 수 없음(0755 이하)

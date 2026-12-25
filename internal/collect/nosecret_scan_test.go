@@ -14,6 +14,18 @@ import (
 	"github.com/with-developer/vmsctl/rules"
 )
 
+// The passwords of shares, also in the lines that have a mistake: a missing field, a blank in the options.
+const plantedFstab = `UUID=11-22 / ext4 defaults 0 1
+//PLANTEDSHAREUSER:PLANTEDSHAREPASSWORD@files.example/share /srv/share cifs credentials=/root/PLANTEDCREDENTIALS,password=PLANTEDFSTABPASSWORD,nodev 0 0
+//files.example/lost /srv/lost user=alice,password=PLANTEDNOTYPE 0 0
+//files.example/blank /srv/blank cifs user=alice, password=PLANTEDBLANK 0 0
+https://alice:PLANTEDDAV@dav.example/ /srv/dav davfs PLANTEDDAVOPTION 0 0
+alice:PLANTEDNFSUSER@nas.example:/export /srv/nfs nfs4 nosuid,PLANTEDNFSOPTION 0 0
+LABEL=data /mnt/removable auto noauto,password=PLANTEDDISK 0 0
+password=PLANTEDFIRST /tmp tmpfs password=PLANTEDTMP 0 0
+PLANTEDONLY
+`
+
 // A host with secrets where they usually are: password hashes, private keys, tokens in the environment, the shell history,
 // .netrc and a cron job, an SNMP community, a mail relay's password, a DNS key. Every secret carries the marker PLANTED.
 func plantedHost() *hostfs.MemFS {
@@ -86,7 +98,11 @@ func plantedHost() *hostfs.MemFS {
 		AddSymlink("/etc/systemd/system/multi-user.target.wants/named2.service", "/lib/systemd/system/named2.service").
 		AddFile("/etc/default/named2", "TOKEN=PLANTEDBINDOPTION\n", 0o644, 0, 0).
 		AddFile("/srv/jail/srv/dns/site.conf", "include \"/etc/bind/x.key\"; zone \"open.example\" { type master; allow-update { any; }; allow-transfer { PLANTEDBINDACL; }; };\n", 0o644, 0, 0).
-		AddFile("/srv/jail/etc/bind/x.key", "key \"x\" { algorithm hmac-sha256; secret \"PLANTEDBINDKEYJAIL\"; };\nsecret \"PLANTEDBINDKEYOPEN", 0o600, 0, 0)
+		AddFile("/srv/jail/etc/bind/x.key", "key \"x\" { algorithm hmac-sha256; secret \"PLANTEDBINDKEYJAIL\"; };\nsecret \"PLANTEDBINDKEYOPEN", 0o600, 0, 0).
+		AddFile("/etc/fstab", plantedFstab, 0o644, 0, 0).
+		AddFile("/etc/systemd/system/srv-team.mount", "[Mount]\nWhat=//PLANTEDUNITUSER:PLANTEDUNITPASSWORD@files.example/team\nWhere=/srv/team\nType=cifs password=PLANTEDUNITTYPE\nOptions=password=PLANTEDUNITOPTION,nosuid\n[Install]\nWantedBy=multi-user.target\n", 0o600, 0, 0).
+		AddSymlink("/etc/systemd/system/multi-user.target.wants/srv-team.mount", "/etc/systemd/system/srv-team.mount").
+		AddFile("/etc/systemd/system/srv-nfs.mount.d/o.conf", "[Mount]\nOptions=PLANTEDDROPIN,password=PLANTEDDROPINPASSWORD\n", 0o600, 0, 0)
 }
 
 // A whole scan of that host, with every built-in profile, carries none of them: not in the facts a check shows, not in a reason,
@@ -144,6 +160,31 @@ func TestNoPlantedSecretInASTIGScan(t *testing.T) {
 	e, err := engine.New(content, collect.All()...)
 	if err != nil {
 		t.Fatal(err)
+	}
+	stig := []string{"stig-rhel9"}
+	const shares = "1 0 253:0 / / rw - ext4 /dev/sda1 rw\n" +
+		"2 1 0:50 / /srv/share rw - cifs //files.example/share rw,username=PLANTEDLIVEUSER,password=PLANTEDLIVE\n" +
+		"3 1 0:51 / /srv/nfs rw,nosuid - nfs4 PLANTEDLIVESERVER:/export rw,addr=PLANTEDLIVEADDRESS\n" +
+		"4 1 0:52 / /tmp rw - tmpfs PLANTEDLIVESOURCE rw,PLANTEDLIVEOPTION\n"
+	for _, live := range []bool{false, true} {
+		host := plantedHost().AddFile("/etc/os-release", "ID=rocky\nID_LIKE=\"rhel centos fedora\"\nVERSION_ID=\"9.6\"\nNAME=\"Rocky Linux\"\n", 0o644, 0, 0).
+			AddFile("/proc/self/mountinfo", shares, 0o444, 0, 0).AddFile("/proc/1/mountinfo", shares, 0o444, 0, 0)
+		res, err := e.Scan(context.Background(), hostfs.NewTestHost(host, nil, live), engine.Options{Profiles: stig})
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc := noPlanted(t, res)
+		want := []string{"/srv/nfs (nfs4) is set up in /etc/systemd/system/srv-nfs.mount.d/o.conf:2 without nodev", "/mnt/removable (/etc/fstab:7) without noexec"}
+		if live {
+			want = append(want, "/srv/nfs (nfs4) is mounted now without nodev", "tmpfs is mounted at /tmp now without nodev")
+		} else {
+			want = append(want, "/etc/fstab:8 mounts it without nodev")
+		}
+		for _, w := range want {
+			if !strings.Contains(doc, w) {
+				t.Errorf("live %v: %q is not in the result", live, w)
+			}
+		}
 	}
 	for id, osRelease := range map[string]string{
 		"stig-rhel9":      "ID=rocky\nID_LIKE=\"rhel centos fedora\"\nVERSION_ID=\"9.6\"\nNAME=\"Rocky Linux\"\n",

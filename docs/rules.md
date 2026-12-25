@@ -1989,7 +1989,42 @@ Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
 | RHEL-09-215095 | medium | A mail command (s-nail) is installed (메일 명령(s-nail)이 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-215100 | high | The system-wide crypto policies are installed (시스템 전체 암호화 정책(crypto-policies)이 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-215101 | medium | Postfix is installed, to send mail about audit failures (감사 실패를 메일로 알릴 Postfix가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-231010 | medium | /home has a file system of its own (/home이 별도 파일 시스템임) | [`files.mount-separate`](#filesmount-separate) |
+| RHEL-09-231015 | medium | /tmp has a file system of its own (/tmp가 별도 파일 시스템임) | [`files.mount-separate`](#filesmount-separate) |
+| RHEL-09-231020 | low | /var has a file system of its own (/var이 별도 파일 시스템임) | [`files.mount-separate`](#filesmount-separate) |
+| RHEL-09-231025 | low | /var/log has a file system of its own (/var/log가 별도 파일 시스템임) | [`files.mount-separate`](#filesmount-separate) |
+| RHEL-09-231030 | low | The audit log has a file system of its own (감사 로그가 별도 파일 시스템에 있음) | [`files.mount-separate`](#filesmount-separate) |
+| RHEL-09-231035 | medium | /var/tmp has a file system of its own (/var/tmp가 별도 파일 시스템임) | [`files.mount-separate`](#filesmount-separate) |
 | RHEL-09-231040 | medium | The automounter does not start (자동 마운트 서비스(autofs)가 시작하지 않음) | [`services.no-automount`](#servicesno-automount) |
+| RHEL-09-231045 | medium | /home is mounted with nodev, so device files do not work (/home에 nodev 옵션이 있어 장치 파일이 동작하지 않음) | [`files.mount-option`](#filesmount-option) |
+| RHEL-09-231050 | medium | /home is mounted with nosuid, so setuid and setgid bits have no effect (/home에 nosuid 옵션이 있어 setuid·setgid 비트가 적용되지 않음) | [`files.mount-option`](#filesmount-option) |
+| RHEL-09-231055 | medium | /home is mounted with noexec, so programs cannot be run (/home에 noexec 옵션이 있어 프로그램을 실행할 수 없음) | [`files.mount-option`](#filesmount-option) |
+| RHEL-09-231065 | medium | NFS shares are mounted with nodev, so device files do not work (NFS 공유에 nodev 옵션이 있어 장치 파일이 동작하지 않음) | [`files.mounts-of-kind-option`](#filesmounts-of-kind-option) |
+| RHEL-09-231070 | medium | NFS shares are mounted with noexec, so programs cannot be run (NFS 공유에 noexec 옵션이 있어 프로그램을 실행할 수 없음) | [`files.mounts-of-kind-option`](#filesmounts-of-kind-option) |
+| RHEL-09-231075 | medium | NFS shares are mounted with nosuid, so setuid and setgid bits have no effect (NFS 공유에 nosuid 옵션이 있어 setuid·setgid 비트가 적용되지 않음) | [`files.mounts-of-kind-option`](#filesmounts-of-kind-option) |
+| RHEL-09-231080 | medium | Removable media is mounted with noexec, so programs cannot be run (이동식 매체에 noexec 옵션이 있어 프로그램을 실행할 수 없음) | [`files.mounts-of-kind-option`](#filesmounts-of-kind-option), [`files.review-removable-mounts`](#filesreview-removable-mounts) |
+| RHEL-09-231085 | medium | Removable media is mounted with nodev, so device files do not work (이동식 매체에 nodev 옵션이 있어 장치 파일이 동작하지 않음) | [`files.mounts-of-kind-option`](#filesmounts-of-kind-option), [`files.review-removable-mounts`](#filesreview-removable-mounts) |
+| RHEL-09-231090 | medium | Removable media is mounted with nosuid, so setuid and setgid bits have no effect (이동식 매체에 nosuid 옵션이 있어 setuid·setgid 비트가 적용되지 않음) | [`files.mounts-of-kind-option`](#filesmounts-of-kind-option), [`files.review-removable-mounts`](#filesreview-removable-mounts) |
+| RHEL-09-231095 | medium | /boot is mounted with nodev, so device files do not work (/boot에 nodev 옵션이 있어 장치 파일이 동작하지 않음) | [`files.mount-option`](#filesmount-option) |
+| RHEL-09-231100 | medium | /boot is mounted with nosuid, so setuid and setgid bits have no effect (/boot에 nosuid 옵션이 있어 setuid·setgid 비트가 적용되지 않음) | [`files.mount-option`](#filesmount-option) |
+| RHEL-09-231105 | medium | /boot/efi is mounted with nosuid, so setuid and setgid bits have no effect (/boot/efi에 nosuid 옵션이 있어 setuid·setgid 비트가 적용되지 않음) | [`files.mount-option`](#filesmount-option) |
+| RHEL-09-231110 | medium | /dev/shm is mounted with nodev, so device files do not work (/dev/shm에 nodev 옵션이 있어 장치 파일이 동작하지 않음) | [`files.mount-option`](#filesmount-option) |
+| RHEL-09-231115 | medium | /dev/shm is mounted with noexec, so programs cannot be run (/dev/shm에 noexec 옵션이 있어 프로그램을 실행할 수 없음) | [`files.mount-option`](#filesmount-option) |
+| RHEL-09-231120 | medium | /dev/shm is mounted with nosuid, so setuid and setgid bits have no effect (/dev/shm에 nosuid 옵션이 있어 setuid·setgid 비트가 적용되지 않음) | [`files.mount-option`](#filesmount-option) |
+| RHEL-09-231125 | medium | /tmp is mounted with nodev, so device files do not work (/tmp에 nodev 옵션이 있어 장치 파일이 동작하지 않음) | [`files.mount-option`](#filesmount-option) |
+| RHEL-09-231130 | medium | /tmp is mounted with noexec, so programs cannot be run (/tmp에 noexec 옵션이 있어 프로그램을 실행할 수 없음) | [`files.mount-option`](#filesmount-option) |
+| RHEL-09-231135 | medium | /tmp is mounted with nosuid, so setuid and setgid bits have no effect (/tmp에 nosuid 옵션이 있어 setuid·setgid 비트가 적용되지 않음) | [`files.mount-option`](#filesmount-option) |
+| RHEL-09-231140 | medium | /var is mounted with nodev, so device files do not work (/var에 nodev 옵션이 있어 장치 파일이 동작하지 않음) | [`files.mount-option`](#filesmount-option) |
+| RHEL-09-231145 | medium | /var/log is mounted with nodev, so device files do not work (/var/log에 nodev 옵션이 있어 장치 파일이 동작하지 않음) | [`files.mount-option`](#filesmount-option) |
+| RHEL-09-231150 | medium | /var/log is mounted with noexec, so programs cannot be run (/var/log에 noexec 옵션이 있어 프로그램을 실행할 수 없음) | [`files.mount-option`](#filesmount-option) |
+| RHEL-09-231155 | medium | /var/log is mounted with nosuid, so setuid and setgid bits have no effect (/var/log에 nosuid 옵션이 있어 setuid·setgid 비트가 적용되지 않음) | [`files.mount-option`](#filesmount-option) |
+| RHEL-09-231160 | medium | /var/log/audit is mounted with nodev, so device files do not work (/var/log/audit에 nodev 옵션이 있어 장치 파일이 동작하지 않음) | [`files.mount-option`](#filesmount-option) |
+| RHEL-09-231165 | medium | /var/log/audit is mounted with noexec, so programs cannot be run (/var/log/audit에 noexec 옵션이 있어 프로그램을 실행할 수 없음) | [`files.mount-option`](#filesmount-option) |
+| RHEL-09-231170 | medium | /var/log/audit is mounted with nosuid, so setuid and setgid bits have no effect (/var/log/audit에 nosuid 옵션이 있어 setuid·setgid 비트가 적용되지 않음) | [`files.mount-option`](#filesmount-option) |
+| RHEL-09-231175 | medium | /var/tmp is mounted with nodev, so device files do not work (/var/tmp에 nodev 옵션이 있어 장치 파일이 동작하지 않음) | [`files.mount-option`](#filesmount-option) |
+| RHEL-09-231180 | medium | /var/tmp is mounted with noexec, so programs cannot be run (/var/tmp에 noexec 옵션이 있어 프로그램을 실행할 수 없음) | [`files.mount-option`](#filesmount-option) |
+| RHEL-09-231185 | medium | /var/tmp is mounted with nosuid, so setuid and setgid bits have no effect (/var/tmp에 nosuid 옵션이 있어 setuid·setgid 비트가 적용되지 않음) | [`files.mount-option`](#filesmount-option) |
+| RHEL-09-231200 | medium | Local disks other than that of / are mounted with nodev, so device files do not work (/를 제외한 로컬 디스크에 nodev 옵션이 있어 장치 파일이 동작하지 않음) | [`files.mounts-of-kind-option`](#filesmounts-of-kind-option) |
 | RHEL-09-232025 | medium | /var/log is not writable by others (0755 or stricter) (/var/log를 다른 사용자가 쓸 수 없음(0755 이하)) | [`files.path-perms`](#filespath-perms) |
 | RHEL-09-232030 | medium | /var/log/messages is not readable by everyone (0640 or stricter) (/var/log/messages를 아무나 읽을 수 없음(0640 이하)) | [`files.path-perms`](#filespath-perms) |
 | RHEL-09-232035 | medium | The audit tools and rsyslogd are not writable by others (0755 or stricter) (감사 도구와 rsyslogd를 다른 사용자가 쓸 수 없음(0755 이하)) | [`files.path-perms`](#filespath-perms) |
@@ -2304,6 +2339,50 @@ Checks that the audit rules the host loads at boot audit the path named by the p
 - `path` (string, default ``): The path to audit, without a trailing slash
 - `perms` (string, default `x`): The permissions to audit: any of r, w, a, x, in that order
 
+#### `files.mount-option`
+
+A directory that the control names is mounted with the required option (점검 항목이 지정한 디렉터리가 요구하는 옵션으로 마운트됨) — severity medium, evaluates an expression.
+
+Checks that a file system is mounted at a directory with an option, both named by the parameter `mount` (`/home nodev`; the option is nodev, nosuid or noexec, and the directories are those of files.mount-separate). On a running host the options are those that the kernel has for the mount that can be seen there. It fails also when nothing is mounted at the directory, as its files are then on a file system whose options are not its own, and when a line of /etc/fstab or a mount unit for the directory does not have the option, as it is lost at the next boot. The last of nodev and dev in a list counts, `user` and `users` stand for all three options, and the Options= of a drop-in replaces those of /etc/fstab. In a mounted root only the configuration is looked at; for /dev/shm without a line in /etc/fstab, it is what systemd mounts (nodev and nosuid). A bind mount without the option has that of the mount that it shows; what cannot be told is an error. With `not_for_vfat: "yes"` it does not apply where nothing is mounted or a vfat file system is, which has no setuid files (the EFI system partition). The profile that uses this check says which directory and option. Only a profile sets the parameters. Not applicable to a container image.
+
+**Why.** Where users can write, a device file gives access to a disk past the permissions of its files, a setuid file runs as its owner, and any program can be put and run. The options keep the kernel from honoring these on file systems that need none of them.
+
+**Fix.** Add the option to the directory's line in /etc/fstab (or to Options= of its mount unit or drop-in, if the evidence names one), then run `systemctl daemon-reload` and `mount -o remount <directory>`. A directory without a file system of its own needs one first. For /dev/shm add a line: `tmpfs /dev/shm tmpfs defaults,nodev,nosuid,noexec 0 0`. Try noexec before you rely on it: some installers and services run programs from /tmp, /var/tmp or /home.
+
+**Parameters.**
+
+- `mount` (string, default ``): The directory and the option, for example /home nodev
+- `not_for_vfat` (string, default `no`): yes: not applicable where nothing is mounted, or a vfat file system
+
+#### `files.mount-separate`
+
+A directory that the control names has a file system of its own (점검 항목이 지정한 디렉터리가 별도 파일 시스템임) — severity medium, evaluates an expression.
+
+Checks that the directory named by the parameter `path` is the mount point of a file system of its own. On a running host that is what the kernel has mounted now, with what is hidden below another mount left out and symbolic links followed (/home that leads to /var/home). A bind mount of a directory of the same file system, or a subvolume of it, does not count: it shares its space. It fails also when a masked mount unit keeps the file system from being mounted at the next boot; one that is mounted now and that neither /etc/fstab nor a mount unit sets up passes. In a mounted root it is what a boot mounts: /etc/fstab without noauto, and enabled mount units. What cannot be told, such as an automount point that nothing in the configuration explains, is an error. The path can be /boot, /boot/efi, /dev/shm, /home, /tmp, /var, /var/log, /var/log/audit or /var/tmp, or `auditd` for the directory of the audit log that auditd.conf names, which has to be for that log alone. The profile that uses this check says which. Only a profile sets the parameter. Not applicable to a container image.
+
+**Why.** When users, logs or temporary files fill up a file system that the rest of the system is on too, services stop and audit records are lost. A file system of its own also can have stricter mount options.
+
+**Fix.** Create a partition or a logical volume for the directory, copy what is in the directory to it and add it to /etc/fstab, then mount it (`mount <directory>`) or restart the host. For /tmp a tmpfs does as well: `systemctl enable --now tmp.mount`. If the evidence names a masked unit, unmask it (`systemctl unmask <unit>`).
+
+**Parameters.**
+
+- `path` (string, default ``): The directory, for example /home; auditd stands for the one that auditd.conf names
+
+#### `files.mounts-of-kind-option`
+
+All mounts of the kind that the control names have the required option (점검 항목이 지정한 종류의 마운트에 모두 요구하는 옵션이 있음) — severity medium, lists what violates it.
+
+Lists the mounts of a kind (parameter `kind`) without an option (`option`: nodev, nosuid or noexec). The kinds are `nfs` (shares of an NFS server), `partition` (local disks but the one of /) and `removable` (lines for removable media). For the first two it looks at what is mounted on a running host, also below another mount, and at every line of /etc/fstab and every enabled mount unit, whether it is mounted or not. For `removable` it looks only at the lines and the units: those for /media, /run/media, a CD, DVD or floppy drive, or an ISO 9660 or UDF file system, and on a running host those whose disk the kernel calls removable, is on USB or is a memory card. A line that may be for removable media is listed by files.review-removable-mounts. Without any NFS mount, `nfs` does not apply. The profile that uses this check says which kind and option. Only a profile sets the parameters. Not applicable to a container image.
+
+**Why.** Whoever controls the NFS server or brings the USB stick decides which device files, setuid files and programs are on it. A device file on a data disk is as good as one in /dev.
+
+**Fix.** Add the option to each line of /etc/fstab (or Options= of the mount unit) that the evidence names, then run `systemctl daemon-reload` and `mount -o remount <directory>`. What is mounted without a line there has to be mounted with the option by whatever mounts it.
+
+**Parameters.**
+
+- `kind` (string, default ``): The kind of mount: nfs, partition or removable
+- `option` (string, default `nodev`): The option they must have: nodev, nosuid or noexec
+
 #### `files.passwd-perms`
 
 /etc/passwd is owned by root and not writable by others (/etc/passwd는 root 소유, 다른 사용자 쓰기 금지) — severity high, reads file metadata.
@@ -2331,6 +2410,20 @@ Checks the owner, the group or the mode of the files and directories named by th
 - `mode` (string, default ``): The most permissions they may have, for example 0644; empty: the mode is not checked
 - `owner` (string, default ``): The user who must own them, or several separated by commas; empty: the owner is not checked
 - `paths` (string, default ``): The files and directories, as absolute paths without wildcards; several are separated by commas (at most 10)
+
+#### `files.review-removable-mounts`
+
+Review the disks of /etc/fstab that may be removable media (/etc/fstab에서 이동식 매체일 수 있는 디스크 검토) — severity medium, a review (`MANUAL`).
+
+Lists the lines of /etc/fstab (and enabled mount units) for a disk without the option named by the parameter `option`, when vmsctl cannot tell whether the disk is removable media: its mount point is not a directory of the system, and the disk is not there now, or a mounted root is scanned, where the kernel cannot be asked. Not applicable when there is none. Lines that are for removable media for certain are a check of their own (files.mounts-of-kind-option). Only a profile sets the parameter.
+
+**Why.** The options are asked for on removable media only, and a line such as `UUID=... /mnt/backup` does not say what the disk is.
+
+**Fix.** Add nodev, nosuid and noexec to the lines that are for removable media, for example `UUID=... /mnt/usb vfat noauto,owner,ro,nosuid,nodev,noexec 0 0`.
+
+**Parameters.**
+
+- `option` (string, default ``): The option that lines for removable media must have: nodev, nosuid or noexec
 
 #### `files.shadow-perms`
 

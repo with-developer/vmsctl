@@ -75,16 +75,21 @@ const (
 	snmpSecret secret = 1 << iota
 	// bindSecret is a configuration file of BIND, which only its parser reads (ReadBindConfig).
 	bindSecret
+	// fstabSecret is /etc/fstab, which only its parser reads (ReadFstab).
+	fstabSecret
 	// otherSecret is any other file of the denylist.
 	otherSecret
 
-	anySecret = snmpSecret | bindSecret | otherSecret
+	anySecret = snmpSecret | bindSecret | fstabSecret | otherSecret
 )
 
 // secretKind returns why the contents of the file at name must not be read, 0 when they may.
 func secretKind(name string) (kind secret) {
 	if snmpFile(name) {
 		kind |= snmpSecret
+	}
+	if name == Fstab {
+		kind |= fstabSecret
 	}
 	switch {
 	case bindFile(name):

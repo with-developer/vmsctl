@@ -293,6 +293,30 @@ confines something when it has a profile that is enforced.) The file says what t
 | `mac.kernel.selinux` | bool | Selinux is true when SELinux is in the kernel and on (selinuxfs in /proc/filesystems). |
 | `mac.kernel.selinux_permissive` | bool | SelinuxPermissive is true when SELinux only logs at the moment (/sys/fs/selinux/enforce is 0, as after `setenforce 0`). |
 
+## `mounts`
+
+Mounts are the `mounts` facts: which directories have a file system of their own, and the options nodev, nosuid and noexec of mounts. On a
+running host they are what the kernel has mounted, unless /etc/fstab or a mount unit has the mount point and says otherwise, so that the
+next boot changes it; in a mounted root they are what a boot mounts. What else is in an option (the password of a share) is in no fact.
+
+| Path | Type | |
+|---|---|---|
+| `mounts.separate` | map of setting | Separate says for each directory in the list below whether it has a file system of its own ("yes" or "no"): /boot, /boot/efi, /dev/shm, /home, /tmp, /var, /var/log, /var/log/audit, /var/tmp, and "auditd" for the directory of auditd's log_file. Symbolic links are followed. The source says why. |
+| `mounts.separate{}.value` | string | Value is the effective value as text. |
+| `mounts.separate{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `mounts.separate{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+| `mounts.options` | map of setting | Options says for the same directories whether something is mounted there with an option ("yes" or "no"). The key is the directory, a blank and nodev, nosuid or noexec. |
+| `mounts.options{}.value` | string | Value is the effective value as text. |
+| `mounts.options{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `mounts.options{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+| `mounts.types` | map of string | Types are the file system types of the same directories, "" where nothing is mounted. |
+| `mounts.entries` | list of object | Entries are the mounts of disks and of NFS: those of /etc/fstab and of enabled mount units, and on a running host the ones that are mounted. |
+| `mounts.entries[].path` | string |  |
+| `mounts.entries[].type` | string | "" when it is not known |
+| `mounts.entries[].kinds` | list of string | Kinds has "nfs" for a share of an NFS server, "partition" for a local disk, and "removable" for a line of /etc/fstab (or a unit) about removable media, or "maybe-removable" when that cannot be told. |
+| `mounts.entries[].options` | list of string | Options are those of nodev, nosuid and noexec that it has. |
+| `mounts.entries[].source` | string | Source is "mounted", or the file and line. |
+
 ## `nfs`
 
 NFS is the `nfs` facts: /etc/exports and /etc/exports.d/*.exports. They

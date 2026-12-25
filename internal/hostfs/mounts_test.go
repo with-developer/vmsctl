@@ -34,11 +34,24 @@ func TestParseMountinfo(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := fmt.Sprint(m); got != tt.want {
+		got := "["
+		for i, m := range m {
+			got += strings.Repeat(" ", min(i, 1)) + fmt.Sprintf("{%s %s %s}", m.Path, m.Type, m.Source)
+		}
+		if got += "]"; got != tt.want {
 			t.Errorf("root %s:\n got %s\nwant %s", tt.root, got, tt.want)
 		}
 	}
-	for _, bad := range []string{"1 2 3\n", "596 433 0:69 / / rw master:179 overlay overlay\n", `1 0 0:1 / /a\04 rw - ext4 x rw` + "\n"} {
+	m, _ := ParseMountinfo([]byte(mountinfoFixture), "/scan/img")
+	if got := fmt.Sprintf("%+v", m[1]); got != "{Path:/proc Type:proc Source:proc ID:608 Parent:607 Device:0:82 Root:/ Options:[rw relatime]}" {
+		t.Error(got)
+	}
+	// A source can be empty, and a name can have what is a space only for Unicode.
+	m, err := ParseMountinfo([]byte("1 0 0:1 / /tmp/\u00a0x rw,nodev - tmpfs  rw,size=1k\n"), "/")
+	if err != nil || m[0].Path != "/tmp/\u00a0x" || m[0].Source != "" || m[0].Type != "tmpfs" {
+		t.Errorf("%+v, %v", m, err)
+	}
+	for _, bad := range []string{"1 2 3\n", "x 433 0:69 / / rw - overlay overlay\n", "596 433 0:69 / / rw master:179 overlay overlay\n", `1 0 0:1 / /a\04 rw - ext4 x rw` + "\n"} {
 		if _, err := ParseMountinfo([]byte(bad), "/"); err == nil {
 			t.Errorf("ParseMountinfo(%q) succeeded", bad)
 		}
@@ -51,5 +64,36 @@ func TestParseMountinfoErrorKeepsWhatWasParsed(t *testing.T) {
 	mounts, err := ParseMountinfo([]byte(good+strings.Repeat("x", 2<<20)+"\n"), "/")
 	if err == nil || len(mounts) != 1 {
 		t.Errorf("mounts %+v, err %v", mounts, err)
+	}
+}
+
+// Which mount a path is on: the kernel's own rule, that a later mount on the same point or on a directory above it hides the earlier ones.
+func TestMountTable(t *testing.T) {
+	line := func(id, parent int, point, typ string) string {
+		return fmt.Sprintf("%d %d 0:%d / %s rw - %s x rw\n", id, parent, id, point, typ)
+	}
+	root := line(1, 0, "/", "xfs")
+	for name, tt := range map[string]struct{ table, path, want string }{
+		"on the root":                          {root, "/home", "/ xfs"},
+		"on its own":                           {root + line(2, 1, "/home", "ext4"), "/home", "/home ext4"},
+		"below it":                             {root + line(2, 1, "/home", "ext4"), "/home/u/x", "/home ext4"},
+		"only the name begins the same":        {root + line(2, 1, "/home", "ext4"), "/home2", "/ xfs"},
+		"two on one point":                     {root + line(2, 1, "/tmp", "ext4") + line(3, 2, "/tmp", "tmpfs"), "/tmp", "/tmp tmpfs"},
+		"in another order":                     {line(3, 2, "/tmp", "tmpfs") + line(2, 1, "/tmp", "ext4") + root, "/tmp", "/tmp tmpfs"},
+		"one inside another":                   {root + line(2, 1, "/var", "ext4") + line(3, 2, "/var/log", "xfs"), "/var/log/audit", "/var/log xfs"},
+		"hidden by a later one above it":       {root + line(2, 1, "/var/log", "xfs") + line(3, 1, "/var", "tmpfs"), "/var/log", "/var tmpfs"},
+		"a root that is mounted over the root": {root + line(2, 1, "/home", "ext4") + line(3, 1, "/", "tmpfs"), "/home", "/ tmpfs"},
+		"the root is not in the table":         {line(5, 4, "/proc", "proc"), "/home", " "},
+		"two that are on each other":           {line(5, 6, "/a", "xfs") + line(6, 5, "/a", "ext4"), "/a", " "},
+		"one that is on itself":                {line(1, 1, "/", "rootfs") + line(2, 1, "/home", "ext4"), "/home", "/home ext4"},
+	} {
+		mounts, err := ParseMountinfo([]byte(tt.table), "/")
+		if err != nil {
+			t.Fatal(err)
+		}
+		m, ok := NewMountTable(mounts).Of(tt.path)
+		if got := m.Path + " " + m.Type; got != tt.want || ok != (tt.want != " ") {
+			t.Errorf("%s: %q %v, want %q", name, got, ok, tt.want)
+		}
 	}
 }

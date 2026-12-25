@@ -309,6 +309,11 @@ func (m *MemFS) readBind(name string) ([]byte, error) {
 	return m.read(name, anySecret&^bindSecret, MaxReadSize)
 }
 
+// readFstab implements sensitiveReader.
+func (m *MemFS) readFstab(name string) ([]byte, error) {
+	return m.read(name, anySecret&^fstabSecret, MaxReadSize)
+}
+
 // readLarge reads a file that may be larger than MaxReadSize, up to limit.
 func (m *MemFS) readLarge(name string, limit int64) ([]byte, error) {
 	return m.read(name, anySecret, limit)
