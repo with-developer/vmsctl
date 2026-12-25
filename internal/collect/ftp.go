@@ -460,7 +460,7 @@ func ftpRootDenied(ctx context.Context, fsys hostfs.FS, conf string, settings ma
 		case err != nil:
 			unknown = append(unknown, fmt.Sprintf("%s: %v", file, err))
 		default:
-			listed := listsRoot(data[:min(len(data), vsftpdMaxFile)], func(line string) string { return line })
+			listed := slices.Contains(strings.Split(string(data[:min(len(data), vsftpdMaxFile)]), "\n"), "root") // a blank next to it makes it another name
 			if deny := settings["userlist_deny"].Value; deny == "YES" && listed || deny == "NO" && !listed {
 				return true, file // a deny list with root, or an allow list without it
 			}
@@ -470,16 +470,26 @@ func ftpRootDenied(ctx context.Context, fsys hostfs.FS, conf string, settings ma
 	return false, ""
 }
 
-// listsRoot reports whether a list of users has a line that is root for a
-// reader that makes a name of it with trim. A blank next to root makes it
-// another name.
-func listsRoot(data []byte, trim func(string) string) bool {
-	for line := range strings.SplitSeq(string(data), "\n") {
-		if trim(line) == "root" {
-			return true
+// listfileHasRoot reports whether pam_listfile finds root in a list. A blank
+// next to root makes it another name. The module of Linux-PAM 1.5.3 and before
+// reads a line in pieces of 255 bytes, and drops one CR at the end of each; that
+// of 1.7.0 reads it whole, up to the first CR. known is false when that makes a difference.
+func listfileHasRoot(data []byte) (listed, known bool) {
+	var old, whole bool
+	for line := range strings.Lines(string(data)) {
+		text, _, _ := strings.Cut(line, "\x00")
+		if i := strings.IndexAny(text, "\r\n"); i >= 0 {
+			text = text[:i]
+		}
+		whole = whole || text == "root"
+		for len(line) > 0 {
+			piece := line[:min(len(line), 255)]
+			line = line[len(piece):]
+			piece, _, _ = strings.Cut(piece, "\x00")
+			old = old || strings.TrimSuffix(strings.TrimSuffix(piece, "\n"), "\r") == "root"
 		}
 	}
-	return false
+	return old, old == whole
 }
 
 // ftpPAMDenies decides whether the auth stack of the service refuses root with
@@ -488,7 +498,7 @@ func listsRoot(data []byte, trim func(string) string) bool {
 // says why it is not known.
 func ftpPAMDenies(ctx context.Context, fsys hostfs.FS, service string) (by string, unknown []string) {
 	r := &pamReader{ctx: ctx, fsys: fsys, unknown: map[string]bool{}}
-	service = strings.ToLower(path.Base(service)) // as pam_start does
+	service = pamServiceName(service)
 	where := r.serviceFile(service)
 	rules, err := r.read(where, "auth", "", 0)
 	if errors.Is(err, fs.ErrNotExist) || err == nil && len(rules) == 0 {
@@ -545,11 +555,13 @@ func ftpPAMDenies(ctx context.Context, fsys hostfs.FS, service string) (by strin
 			refusing = append(refusing, i)
 		}
 	}
+	// Whether a condition refuses root is not known when it has no single result.
+	conditional := func(ch pamChoice) bool { return rules[ch.rule].Module == "pam_succeed_if.so" }
 	open, unsure, denied := false, false, false
 	complete := r.eachCase(rules, options, func(c *pamCase) {
 		ok, ran := evaluate(rules, "auth", c.result)
 		switch skipped := slices.ContainsFunc(refusing, func(i int) bool { return !ran[i] }); {
-		case ok && skipped && len(c.choices) > 0:
+		case ok && (skipped && len(c.choices) > 0 || slices.ContainsFunc(c.choices, conditional)):
 			unsure = true
 		case ok:
 			open = true
@@ -566,7 +578,7 @@ func ftpPAMDenies(ctx context.Context, fsys hostfs.FS, service string) (by strin
 	case open || unsure && !denied && complete:
 		return "", nil
 	case unsure:
-		return "", []string{where + ": a rule may let root skip the one that refuses it"}
+		return "", []string{where + ": whether a rule refuses root, or lets root skip the one that does, is not known"}
 	case !complete:
 		return "", []string{where + ": too many modules that may or may not let root pass"}
 	}
@@ -632,10 +644,11 @@ func (r *pamReader) listfile(rule PAMRule, read map[string]func() (listed bool, 
 			if err != nil {
 				r.skip(fmt.Sprintf("%s: %v", file, err))
 			}
-			return listsRoot(data, func(line string) string {
-				line, _, _ = strings.Cut(line, "\x00")
-				return strings.TrimSuffix(line, "\r")
-			}), ""
+			listed, known := listfileHasRoot(data)
+			if !known {
+				r.skip(file + ": versions of pam_listfile differ in whether this list has root, for a line that is too long or has a carriage return in it")
+			}
+			return listed, ""
 		})
 	}
 	switch listed, result := read[file](); {

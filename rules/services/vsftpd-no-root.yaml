@@ -10,8 +10,8 @@ description: >-
   userlist_deny=YES, or one that does not with userlist_deny=NO). The stack is read as libpam does, with its
   includes and controls, so a line that a rule before it skips does not count. A line lists root only when it is
   exactly root: with a space next to it, or with the CRLF line ends of Windows in a user list, it is another name
-  to vsftpd. When the stack cannot be read, or it depends on a module that vmsctl cannot judge whether the line
-  that refuses root is reached, the result is ERROR. The configuration is that of the files and options (-o) that vsftpd is started with in a unit, inetd or
+  to vsftpd. When the stack cannot be read, or it is not known whether a line refuses root (a
+  pam_succeed_if condition on something else than the user) or is reached, the result is ERROR. The configuration is that of the files and options (-o) that vsftpd is started with in a unit, inetd or
   an init script, or else the default vsftpd.conf. When several vsftpd are started, every one must pass; when it
   is not known how one is started, the result is ERROR. Applies when vsftpd is started and has a configuration;
   another FTP server is services.review-ftp-other.
@@ -21,7 +21,7 @@ description_ko: >-
   userlist_enable 때문에 vsftpd가 root를 거부하는 경우입니다(root가 들어 있는 사용자 목록에 userlist_deny=YES이거나, 들어 있지
   않은 목록에 userlist_deny=NO). 스택은 include와 control까지 libpam과 같은 방식으로 읽으므로, 앞의 규칙이 건너뛰게 하는 줄은
   인정하지 않습니다. 목록의 줄은 정확히 root여야 합니다. 앞뒤에 공백이 있거나 사용자 목록이 Windows 줄바꿈(CRLF)이면 vsftpd는
-  다른 이름으로 봅니다. 스택을 읽을 수 없거나, root를 거부하는 줄까지 가는지가 vmsctl이 판단할 수 없는 모듈에 달려 있으면 ERROR입니다. 설정은 vsftpd가 유닛,
+  다른 이름으로 봅니다. 스택을 읽을 수 없거나, 어떤 줄이 root를 거부하는지(사용자가 아닌 다른 것을 보는 pam_succeed_if 조건 등) 또는 그 줄까지 가는지 알 수 없으면 ERROR입니다. 설정은 vsftpd가 유닛,
   inetd, init 스크립트에서 시작할 때 받는 파일과 옵션(-o)에서 읽고, 없으면 기본 vsftpd.conf에서 읽습니다. vsftpd가 여러 개
   시작되면 모두 통과해야 하고, 어떻게 시작되는지 알 수 없는 것이 있으면 결과는 ERROR입니다. vsftpd가 시작되어 있고 설정이 있을 때
   적용되며, 다른 FTP 서버는 services.review-ftp-other가 봅니다.

@@ -448,6 +448,9 @@ func (r *pamReader) read(file, onlyType, scope string, depth int) ([]PAMRule, er
 			continue
 		}
 		typ := strings.ToLower(strings.TrimPrefix(f[0], "-"))
+		if onlyType != "" && typ != onlyType && slices.Contains(pamTypes, typ) {
+			continue // libpam does not look at the rest of the line
+		}
 		if len(f) < 3 || !slices.Contains(pamTypes, typ) || !pamControl(f[1]) || oddModule(f[2]) {
 			// libpam makes it a rule that always fails, or it has a module that
 			// cannot be there.
@@ -458,9 +461,6 @@ func (r *pamReader) read(file, onlyType, scope string, depth int) ([]PAMRule, er
 				crlf = true // the other lines of the file are likely to have one too
 				r.skip(src + ": malformed rule: the line has a carriage return (CRLF line ends), which is a part of a word to libpam")
 			}
-			continue
-		}
-		if onlyType != "" && typ != onlyType {
 			continue
 		}
 		control := f[1]
