@@ -107,13 +107,21 @@ func (r *pamReader) suStack(service string, rules []PAMRule) suVerdict {
 				return refused // always
 			case "pam_wheel.so":
 				return []string{wheelResult(rule, everyone[wheelGroup(rule)])}
-			case "pam_faillock.so", "pam_tally2.so":
+			case "pam_faillock.so":
+				if faillockMode(rule) == "authfail" {
+					return []string{"ignore"} // it records the failure
+				}
+				return passed
+			case "pam_tally2.so":
 				return passed
 			}
 			if o, ok := login.condition(rule); ok {
 				return o
 			}
-			if slices.Contains(passwordModules, rule.Module) || slices.Contains(pamPlain, rule.Module) {
+			if o, ok := login.plain(rule); ok {
+				return o
+			}
+			if slices.Contains(passwordModules, rule.Module) {
 				return passed
 			}
 			return opaqueOptions(rule)

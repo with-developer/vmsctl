@@ -61,7 +61,10 @@ func (r *pamReader) lockout(key, service string, rules []PAMRule) LockoutPolicy 
 			if o, ok := login.condition(rule); ok {
 				return o
 			}
-			if rule.Module == p.Module || rule.Module == "pam_deny.so" || slices.Contains(passwordModules, rule.Module) || slices.Contains(pamPlain, rule.Module) {
+			if o, ok := login.plain(rule); ok {
+				return o
+			}
+			if rule.Module == p.Module || rule.Module == "pam_deny.so" || slices.Contains(passwordModules, rule.Module) {
 				return passed
 			}
 			return opaqueOptions(rule)

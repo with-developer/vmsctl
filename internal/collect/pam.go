@@ -29,8 +29,10 @@ import (
 // do not have to re-implement PAM.
 type PAM struct {
 	// Stacks maps a service (login, sshd, su, su-l, passwd) to its rules, with
-	// @include, include and substack expanded in place. A service without
-	// its own file gets the "other" stack, as PAM does. sshd is the service of
+	// @include, include and substack expanded in place. The files are those
+	// of /etc/pam.d, and of /usr/lib/pam.d and /usr/etc/pam.d where the
+	// installed libpam reads them. A service without its own file gets the
+	// "other" stack, as PAM does. sshd is the service of
 	// the SSH server, whatever its name (PAMServiceName, or in OpenSSH before
 	// 9.8 the name that it is started by).
 	Stacks map[string][]PAMRule `json:"stacks"`
@@ -297,10 +299,11 @@ type pamReader struct {
 	fsys     hostfs.FS
 	reads    int
 	scopes   int
-	skipped  []string     // what could not be read: the facts are incomplete
-	absent   bool         // a file of an include or substack line does not exist
-	odd      oddLines     // of the stacks read since it was reset
-	accounts []pamAccount // see passwordAccounts
+	skipped  []string        // what could not be read: the facts are incomplete
+	absent   bool            // a file of an include or substack line does not exist
+	odd      oddLines        // of the stacks read since it was reset
+	accounts []pamAccount    // see passwordAccounts
+	libpam   map[string]bool // see readsDir
 	// unknown are policy fields that could not be decided, while the stacks
 	// are complete; notes say why.
 	unknown map[string]bool
@@ -380,16 +383,34 @@ func (r *pamReader) stack(service, onlyType string) ([]PAMRule, error) {
 	return rules, err
 }
 
-// serviceFile is the file of a service: the first that exists in pamDirs, or
-// the path in /etc/pam.d.
+// serviceFile is the file of a service: the first that exists in those of
+// pamDirs that libpam reads, or the path in /etc/pam.d.
 func (r *pamReader) serviceFile(service string) string {
 	for _, dir := range pamDirs {
 		p := path.Join(dir, service)
-		if _, err := r.fsys.Stat(p); !errors.Is(err, fs.ErrNotExist) {
+		if _, err := r.fsys.Stat(p); !errors.Is(err, fs.ErrNotExist) && r.readsDir(dir) {
 			return p
 		}
 	}
 	return path.Join(pamDirs[0], service)
+}
+
+// readsDir reports whether the installed libpam looks in one of pamDirs: not
+// every version and build has the others than /etc/pam.d (that of CentOS 7 has
+// none), so the name of the directory has to be in the library. Without a
+// library, all are taken.
+func (r *pamReader) readsDir(dir string) bool {
+	if dir == pamDirs[0] {
+		return true
+	}
+	if r.libpam == nil {
+		r.libpam = map[string]bool{}
+		data, ok := r.findLibrary("libpam.so.0")
+		for _, d := range pamDirs {
+			r.libpam[d] = !ok || bytes.Contains(data, []byte(d+"/"))
+		}
+	}
+	return r.libpam[dir]
 }
 
 // read parses one PAM file as libpam does. With onlyType set (include,
@@ -798,6 +819,9 @@ func changePassword(rules []PAMRule, steps []passwordStep, i int, without string
 		case rejected && step.asks:
 			rejected, asked = false, j
 		}
+		if o, ok := (pamLogin{}).plain(rules[j]); ok {
+			return o[0]
+		}
 		if step.stores && c.stored == "" {
 			c.stored = rules[j].Module + " at " + rules[j].Source + " from storing the password"
 			if asked >= 0 && asked != j {
@@ -844,6 +868,9 @@ func (r *pamReader) passwordHash(rules []PAMRule) (facts.Setting, *PAMRule, hash
 	_, ran := evaluate(rules, "password", func(i int) string {
 		if rules[i].Module == "pam_deny.so" {
 			return "auth_err"
+		}
+		if o, ok := (pamLogin{}).plain(rules[i]); ok {
+			return o[0]
 		}
 		return "success"
 	})

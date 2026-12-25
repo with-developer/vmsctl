@@ -105,9 +105,12 @@ func (r *umaskReader) session(service string) {
 		options := func(i int) []string {
 			rule := rules[i]
 			o, ok := login.condition(rule)
+			if !ok {
+				o, ok = login.plain(rule)
+			}
 			switch {
 			case ok:
-			case slices.Contains(passwordModules, rule.Module), slices.Contains(pamPlain, rule.Module):
+			case slices.Contains(passwordModules, rule.Module):
 				return passed
 			default:
 				o = opaqueOptions(rule)
