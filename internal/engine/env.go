@@ -11,6 +11,7 @@ import (
 
 	"cel.dev/cel-go/cel"
 	celast "cel.dev/cel-go/common/ast"
+	"cel.dev/cel-go/common/operators"
 	"cel.dev/cel-go/common/types"
 	"cel.dev/cel-go/ext"
 
@@ -73,6 +74,8 @@ type compiledCheck struct {
 	// evidencePaths are the fact paths an expect expression reads, and
 	// appliesPaths those applies reads.
 	evidencePaths, appliesPaths []evidencePath
+	// clauses is the boolean structure of expect.
+	clauses *clause
 	// vars are the collector variables any expression references.
 	vars []string
 }
@@ -124,7 +127,8 @@ func compileCheck(base *cel.Env, known map[string]Collector, c *Check) (*compile
 	}
 	switch {
 	case c.Expect != "":
-		if cc.expect, err = compile(env, "expect", c.Expect, cel.BoolType); err != nil {
+		// The values of its parts say which of them decided.
+		if cc.expect, err = compileExpr(env, known, "expect", c.Expect, cel.BoolType, cel.OptTrackState); err != nil {
 			return nil, err
 		}
 		if hasComprehension(cc.expect) {
@@ -133,6 +137,7 @@ func compileCheck(base *cel.Env, known map[string]Collector, c *Check) (*compile
 		if cc.evidencePaths, err = compilePaths(env, known, cc.expect); err != nil {
 			return nil, err
 		}
+		cc.clauses = clauses(cc.expect, known)
 	case c.Setting != nil:
 		src, err := optionalLast(c.Setting.Fact)
 		if err != nil {
@@ -199,7 +204,7 @@ func compilePaths(env *cel.Env, known map[string]Collector, p *program) ([]evide
 
 // compileExpr type-checks src and builds a cost-limited program that supports
 // partial evaluation. want, if set, is the required output type.
-func compileExpr(env *cel.Env, known map[string]Collector, what, src string, want *cel.Type) (*program, error) {
+func compileExpr(env *cel.Env, known map[string]Collector, what, src string, want *cel.Type, extra ...cel.EvalOption) (*program, error) {
 	ast, iss := env.Compile(src)
 	if iss.Err() != nil {
 		// The expression and a caret under the column are on lines of their own, which stay when the error is printed.
@@ -213,7 +218,7 @@ func compileExpr(env *cel.Env, known map[string]Collector, what, src string, wan
 		return nil, fmt.Errorf("%s: must be %s, not %s", what, want, ast.OutputType())
 	}
 	opts := []cel.ProgramOption{
-		cel.EvalOptions(cel.OptPartialEval),
+		cel.EvalOptions(append(extra, cel.OptPartialEval)...),
 		cel.CostLimit(celCostLimit),
 		cel.InterruptCheckFrequency(celInterruptEvery),
 	}
@@ -234,7 +239,7 @@ func compileExpr(env *cel.Env, known map[string]Collector, what, src string, wan
 		}
 	}
 	sort.Strings(p.vars)
-	p.reads = factReads(p, known)
+	p.reads = exprReads(ast.NativeRep(), ast.NativeRep().Expr(), known, false)
 	return p, nil
 }
 
@@ -382,11 +387,19 @@ type factRead struct {
 // readQual is a field or a key, or the string parameter that has the key.
 type readQual struct{ text, param string }
 
-// factReads returns what an expression reads of the facts, for the reason of a result that is not determined. Unlike factPaths, which
-// is for the evidence, it has every read: also the ones of has(), of an optional selection, and of a whole map (in, size()) next to
-// one of its keys.
-func factReads(p *program, known map[string]Collector) []factRead {
-	ast := p.ast.NativeRep()
+// resolve is the field or the key, with the parameters of the check.
+func (q readQual) resolve(params map[string]any) string {
+	if name, ok := strings.CutPrefix(q.param, "params."); ok {
+		s, _ := params[name].(string)
+		return s
+	}
+	return q.text
+}
+
+// exprReads returns what an expression, or a part of one, reads of the facts, for the reason of a result that is not determined.
+// Unlike factPaths, which is for the evidence, it has every read: also the ones of has(), of an optional selection, and of a whole
+// map (in, size()) next to one of its keys. With inKeys, "k" in m is a read of that key and not of the map.
+func exprReads(ast *celast.AST, expr celast.Expr, known map[string]Collector, inKeys bool) []factRead {
 	// step is the operand and the qualifier of a selection. dynamic is true when the expression computes the qualifier.
 	step := func(e celast.Expr) (operand celast.Expr, q readQual, dynamic, ok bool) {
 		switch e.Kind() {
@@ -394,19 +407,26 @@ func factReads(p *program, known map[string]Collector) []factRead {
 			return e.AsSelect().Operand(), readQual{text: e.AsSelect().FieldName()}, false, true
 		case celast.CallKind:
 			call := e.AsCall()
-			if f := call.FunctionName(); len(call.Args()) != 2 || f != "_[_]" && f != "_[?_]" && f != "_?._" {
+			if len(call.Args()) != 2 {
 				return nil, q, false, false
 			}
-			key := call.Args()[1]
+			from, key := call.Args()[0], call.Args()[1]
+			switch f := call.FunctionName(); {
+			case f == "_[_]" || f == "_[?_]" || f == "_?._":
+			case inKeys && f == operators.In && ast.GetType(key.ID()).Kind() == types.MapKind:
+				from, key = key, from
+			default:
+				return nil, q, false, false
+			}
 			if key.Kind() == celast.LiteralKind {
 				if s, isStr := key.AsLiteral().Value().(string); isStr {
-					return call.Args()[0], readQual{text: s}, false, true
+					return from, readQual{text: s}, false, true
 				}
 			}
 			if ref, found := ast.ReferenceMap()[key.ID()]; found && strings.HasPrefix(ref.Name, "params.") {
-				return call.Args()[0], readQual{param: ref.Name}, false, true
+				return from, readQual{param: ref.Name}, false, true
 			}
-			return call.Args()[0], q, true, true
+			return from, q, true, true
 		default:
 			return nil, q, false, false
 		}
@@ -430,7 +450,7 @@ func factReads(p *program, known map[string]Collector) []factRead {
 	}
 	var reads []factRead
 	inner := map[int64]bool{} // the operands of a selection: the whole chain is the read
-	celast.PreOrderVisit(ast.Expr(), celast.NewExprVisitor(func(e celast.Expr) {
+	celast.PreOrderVisit(expr, celast.NewExprVisitor(func(e celast.Expr) {
 		if operand, _, _, ok := step(e); ok {
 			inner[operand.ID()] = true
 		}
@@ -447,11 +467,7 @@ func factReads(p *program, known map[string]Collector) []factRead {
 // covers reports whether the read needs the field with these qualifiers, a part of it, or something it is a part of.
 func (r factRead) covers(quals []string, params map[string]any) bool {
 	for i := range min(len(r.quals), len(quals)) {
-		text := r.quals[i].text
-		if name, ok := strings.CutPrefix(r.quals[i].param, "params."); ok {
-			text, _ = params[name].(string)
-		}
-		if text != quals[i] {
+		if r.quals[i].resolve(params) != quals[i] {
 			return false
 		}
 	}

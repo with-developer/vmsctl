@@ -199,6 +199,9 @@ type Evidence struct {
 	Key    string `json:"key"`
 	Text   string `json:"text"`
 	Source string `json:"source,omitempty"`
+
+	// weight is more than 0 for a value that decided a failing expect check, and the larger the closer (not serialized).
+	weight int
 }
 
 // Coverage is the population a violations check looked at.

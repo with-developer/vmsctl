@@ -74,7 +74,7 @@ func writeCSV(w io.Writer, res *engine.Result) error {
 				continue
 			}
 			look = append(look, ck.ID)
-			for i, e := range ck.Evidence {
+			for i, e := range ck.DecisiveFirst() {
 				if i >= maxCSVEvidence {
 					evidence = append(evidence, ck.ID+": ... "+strconv.Itoa(len(ck.Evidence)-maxCSVEvidence)+" more in the JSON result")
 					break
