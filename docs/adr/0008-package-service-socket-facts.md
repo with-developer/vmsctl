@@ -1,6 +1,6 @@
 # 0008. Package, service and socket facts
 
-- Status: Accepted; amended below (apk and several package databases, start options, listening services, OpenRC, what init starts itself, removed packages, servers of scripts with another name, programs of inetd entries)
+- Status: Accepted; amended below (apk and several package databases, start options, listening services, OpenRC, what init starts itself, removed packages, servers of scripts with another name, programs of inetd entries, ports of log servers and containers)
 - Date: 2026-11-03
 
 ## Context
@@ -514,3 +514,22 @@ made three checks `ERROR` and hid an open relay on port 25. Tried on Postfix 3.5
 - **New `ERROR`s**, where an open relay passed: a `static:` table (also behind `proxy:`) in the restriction lists before their guard, and a class or such a table in the
   recipient list when there is no relay list and `compatibility_level` is below 1, where Postfix 3 has an empty one.
 - **A refusal after `warn_if_reject`** is only logged, so it does not close a list.
+
+## Amendment: log servers and containers on the port of a service (2026-12-26, issue #704)
+
+A log server that takes syslog on TCP 514 failed `services.no-r-services`, unless it was rsyslogd or syslog-ng. We ran the programs, and looked which one
+has the socket.
+
+- **The log servers that are known** are also Vector, Fluent Bit, `wazuh-remoted`, and Fluentd and Logstash of their packages. The last two run in Ruby and in Java, so
+  only the interpreter that the package brings counts (`/opt/fluent/bin/ruby`, `/opt/td-agent/bin/ruby`, `/usr/share/logstash/jdk/bin/java`). Another
+  Ruby or Java may run anything, and still counts as rsh. As before the file has to be root's, and without root no program is seen, so the check fails.
+- **A port that Docker or Podman has for a container** has the kind `published`. What serves it is in the container, which vmsctl does not look into: a failure
+  that says "rsh" is a guess, and a pass would be one too. `services.review-published-ports` is `MANUAL` then, for the ports of the services of its control, and the check that
+  wants the service off does not apply, unless it finds the service elsewhere. The other checks that read `services.started` see the entry as before.
+- The program that has the port is `docker-proxy`, `dockerd` (with `userland-proxy: false`), `conmon` (Podman 4 as root), and without root `rootlessport`,
+  `slirp4netns` or `pasta`. `rootlesskit` (Docker without root) and `passt` are in the list too, but we have not tried them.
+- When another program has the socket too, or the program is not root's, the listener counts as the service.
+
+Not seen: a port that is handed over in the firewall only, with no socket on the host (Podman 6 as root, a `hostPort` of Kubernetes), and a program that runs in a
+container with the network of the host: it counts as the service when the host does not have the same file. When the facts of the services are incomplete for another
+reason and a container has the port, the check is `ERROR` also when the service runs, since it cannot be decided whether it applies.

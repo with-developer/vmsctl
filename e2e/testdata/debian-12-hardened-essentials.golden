@@ -1,5 +1,5 @@
 os: Debian GNU/Linux 12 (bookworm) (id debian, version 12, family debian, supported true)
-profile essentials revision 9: MANUAL 2 PASS 24 (and 3 controls of the kernel of the host) (and 3 controls of the firewall, updates and access control of a host)
+profile essentials revision 10: MANUAL 2 PASS 24 (and 3 controls of the kernel of the host) (and 3 controls of the firewall, updates and access control of a host)
 
 ES-01 PASS
   ssh.permit-root-login PASS
@@ -139,6 +139,8 @@ ES-14 PASS
   services.no-tftp-talk PASS
   services.no-finger PASS
   services.no-nis PASS
+  services.review-published-ports NOT_APPLICABLE: applies is false: services.published.exists(p, (" " + params.services + " ").contains(" " + p + " "))
+    - services.published = []
 
 ES-15 PASS
   files.world-writable PASS

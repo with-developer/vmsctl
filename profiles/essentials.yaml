@@ -1,7 +1,7 @@
 # vmsctl essentials: a short baseline of the settings most Linux server hardening guides agree
 # on, over the same checks as the other profiles. The control IDs and titles are vmsctl's own.
 id: essentials
-revision: 9
+revision: 10
 title: vmsctl essentials — a short hardening baseline for Linux servers
 title_ko: vmsctl 에센셜 — 리눅스 서버를 위한 간추린 보안 강화 기준
 controls:
@@ -88,7 +88,9 @@ controls:
     title_ko: 오래된 원격 서비스를 쓰지 않음
     severity: high
     area: services
-    checks: [services.no-telnet, services.no-r-services, files.rhosts, files.rhosts-homes, services.no-tftp-talk, services.no-finger, services.no-nis]
+    checks: [services.no-telnet, services.no-r-services, files.rhosts, files.rhosts-homes, services.no-tftp-talk, services.no-finger, services.no-nis, services.review-published-ports]
+    params:
+      services.review-published-ports: {services: telnet rsh rlogin rexec tftp talk ntalk finger}
   - id: ES-15
     title: No stray files with dangerous permissions
     title_ko: 위험한 권한의 파일이 방치되어 있지 않음

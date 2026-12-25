@@ -1,5 +1,5 @@
 os: Ubuntu 24.04.5 LTS (id ubuntu, version 24.04, family debian, supported true)
-profile essentials revision 9: FAIL 7 MANUAL 2 PASS 8 NOT_APPLICABLE 9 (and 3 controls of the kernel of the host) (and 3 controls of the firewall, updates and access control of a host)
+profile essentials revision 10: FAIL 7 MANUAL 2 PASS 8 NOT_APPLICABLE 9 (and 3 controls of the kernel of the host) (and 3 controls of the firewall, updates and access control of a host)
 
 ES-01 NOT_APPLICABLE
   ssh.permit-root-login NOT_APPLICABLE: applies is false: sshd.present
@@ -134,6 +134,8 @@ ES-14 PASS
   services.no-tftp-talk PASS
   services.no-finger PASS
   services.no-nis PASS
+  services.review-published-ports NOT_APPLICABLE: applies is false: services.published.exists(p, (" " + params.services + " ").contains(" " + p + " "))
+    - services.published = []
 
 ES-15 PASS
   files.world-writable PASS

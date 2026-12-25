@@ -6,7 +6,7 @@
 ([ADR 0006](adr/0006-rule-format-evaluation-results.md), 영어). 점검 항목 ID는 기준 문서에서 오고, 제목과 설명은 vmsctl이 직접 쓴 것입니다.
 매개변수는 [vmsctl.yaml](configuration.ko.md)에서 더 엄격하게 바꿀 수 있습니다. 영어판은 [rules.md](rules.md)입니다.
 
-## essentials (리비전 9)
+## essentials (리비전 10)
 
 vmsctl 에센셜 — 리눅스 서버를 위한 간추린 보안 강화 기준
 
@@ -25,7 +25,7 @@ vmsctl 에센셜 — 리눅스 서버를 위한 간추린 보안 강화 기준
 | ES-11 | 중간 | su와 sudo가 제한됨 | [`accounts.su-wheel-only`](#accountssu-wheel-only), [`files.sudoers-perms`](#filessudoers-perms) |
 | ES-12 | 높음 | 셸이 안전한 기본값으로 시작함 | [`env.path-current-dir`](#envpath-current-dir), [`env.umask-login-defs`](#envumask-login-defs) |
 | ES-13 | 높음 | 예약 작업이 root에게만 열려 있음 | [`files.cron-commands`](#filescron-commands), [`files.cron-files`](#filescron-files), [`files.cron-scripts`](#filescron-scripts), [`files.cron-spool`](#filescron-spool), [`files.cron-spool-rhel`](#filescron-spool-rhel), [`files.cron-root-spool`](#filescron-root-spool), [`files.at-spool`](#filesat-spool) |
-| ES-14 | 높음 | 오래된 원격 서비스를 쓰지 않음 | [`services.no-telnet`](#servicesno-telnet), [`services.no-r-services`](#servicesno-r-services), [`files.rhosts`](#filesrhosts), [`files.rhosts-homes`](#filesrhosts-homes), [`services.no-tftp-talk`](#servicesno-tftp-talk), [`services.no-finger`](#servicesno-finger), [`services.no-nis`](#servicesno-nis) |
+| ES-14 | 높음 | 오래된 원격 서비스를 쓰지 않음 | [`services.no-telnet`](#servicesno-telnet), [`services.no-r-services`](#servicesno-r-services), [`files.rhosts`](#filesrhosts), [`files.rhosts-homes`](#filesrhosts-homes), [`services.no-tftp-talk`](#servicesno-tftp-talk), [`services.no-finger`](#servicesno-finger), [`services.no-nis`](#servicesno-nis), [`services.review-published-ports`](#servicesreview-published-ports) |
 | ES-15 | 높음 | 위험한 권한의 파일이 방치되어 있지 않음 | [`files.world-writable`](#filesworld-writable), [`files.unowned`](#filesunowned), [`files.setid-outside-system-dirs`](#filessetid-outside-system-dirs), [`files.dev-regular-files`](#filesdev-regular-files) |
 | ES-16 | 높음 | 시작 스크립트와 유닛을 다른 사용자가 바꿀 수 없음 | [`files.startup-scripts`](#filesstartup-scripts) |
 | ES-17 | 높음 | 홈 디렉터리가 비공개임 | [`homes.owner-perms`](#homesowner-perms), [`homes.startup-files`](#homesstartup-files) |
@@ -468,7 +468,7 @@ SELinux는 /etc/selinux/config가 SELINUX=enforcing으로 설정되어 있는지
 
 finger 서비스 미사용 — 심각도 높음, 위반하는 것을 나열합니다.
 
-finger 서비스(fingerd, cfingerd)가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다. 실행 중인 시스템에서는 이런 경로 없이 해당 포트(tcp 79)에서 수신 대기하는 프로그램도 종류와 상관없이 나열합니다(루프백 인터페이스에서는 그 서비스의 프로그램이 아닌 것은 제외). 어떤 프로그램인지는 root로 스캔할 때만 확인됩니다. 이미지나 마운트한 루트에서는 수신 대기를 확인할 수 없습니다.
+finger 서비스(fingerd, cfingerd)가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다. 실행 중인 시스템에서는 이런 경로 없이 해당 포트(tcp 79)에서 수신 대기하는 프로그램도 종류와 상관없이 나열합니다(루프백 인터페이스에서는 그 서비스의 프로그램이 아닌 것은 제외). 어떤 프로그램인지는 root로 스캔할 때만 확인됩니다. Docker나 Podman이 컨테이너에 연결한 포트는 세지 않습니다. 그 밖에 발견된 것이 없으면 이 점검은 해당하지 않으며, services.review-published-ports가 검토를 요청합니다. 이미지나 마운트한 루트에서는 수신 대기를 확인할 수 없습니다.
 
 **이유.** finger는 네트워크의 누구에게나 이 호스트의 사용자가 누구이고 언제 로그인하는지 알려 줍니다.
 
@@ -498,7 +498,7 @@ CUPS(cupsd, cups-browsed)와 Avahi(avahi-daemon)가 시작되는 경로를 활�
 
 r 계열 서비스 미사용 — 심각도 높음, 위반하는 것을 나열합니다.
 
-rsh, rlogin, rexec(inetd의 shell, login, exec 서비스나 그 유닛)가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다. 실행 중인 시스템에서는 이런 경로 없이 해당 포트(tcp 512, 513, 514)에서 수신 대기하는 프로그램도 종류와 상관없이 나열합니다(루프백 인터페이스에서는 그 서비스의 프로그램이 아닌 것은 제외). tcp 514로 로그를 받는 rsyslogd와 syslog-ng는 프로그램이 확인되면 rsh로 세지 않으므로, 로그 서버는 root로 스캔하세요. 어떤 프로그램인지는 root로 스캔할 때만 확인됩니다. 이미지나 마운트한 루트에서는 수신 대기를 확인할 수 없습니다.
+rsh, rlogin, rexec(inetd의 shell, login, exec 서비스나 그 유닛)가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다. 실행 중인 시스템에서는 이런 경로 없이 해당 포트(tcp 512, 513, 514)에서 수신 대기하는 프로그램도 종류와 상관없이 나열합니다(루프백 인터페이스에서는 그 서비스의 프로그램이 아닌 것은 제외). tcp 514로 syslog를 받는 로그 서버(rsyslogd, syslog-ng, Vector, Fluent Bit, wazuh-remoted, 패키지로 설치한 Fluentd와 Logstash)는 프로그램이 확인되면 rsh로 세지 않으므로, 로그 서버는 root로 스캔하세요. 어떤 프로그램인지는 root로 스캔할 때만 확인됩니다. Docker나 Podman이 컨테이너에 연결한 포트는 세지 않습니다. 그 밖에 발견된 것이 없으면 이 점검은 해당하지 않으며, services.review-published-ports가 검토를 요청합니다. 이미지나 마운트한 루트에서는 수신 대기를 확인할 수 없습니다.
 
 **이유.** r 계열 서비스는 비밀번호를 평문으로 보내고 주소만으로 호스트를 신뢰합니다.
 
@@ -508,7 +508,7 @@ rsh, rlogin, rexec(inetd의 shell, login, exec 서비스나 그 유닛)가 시�
 
 텔넷 서비스 미사용 — 심각도 중간, 위반하는 것을 나열합니다.
 
-telnet 서비스가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다. 실행 중인 시스템에서는 이런 경로 없이 해당 포트(tcp 23)에서 수신 대기하는 프로그램도 종류와 상관없이 나열합니다(루프백 인터페이스에서는 그 서비스의 프로그램이 아닌 것은 제외). 어떤 프로그램인지는 root로 스캔할 때만 확인됩니다. 이미지나 마운트한 루트에서는 수신 대기를 확인할 수 없습니다.
+telnet 서비스가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다. 실행 중인 시스템에서는 이런 경로 없이 해당 포트(tcp 23)에서 수신 대기하는 프로그램도 종류와 상관없이 나열합니다(루프백 인터페이스에서는 그 서비스의 프로그램이 아닌 것은 제외). 어떤 프로그램인지는 root로 스캔할 때만 확인됩니다. Docker나 Podman이 컨테이너에 연결한 포트는 세지 않습니다. 그 밖에 발견된 것이 없으면 이 점검은 해당하지 않으며, services.review-published-ports가 검토를 요청합니다. 이미지나 마운트한 루트에서는 수신 대기를 확인할 수 없습니다.
 
 **이유.** 텔넷은 비밀번호와 세션을 평문으로 보냅니다.
 
@@ -518,11 +518,25 @@ telnet 서비스가 시작되는 경로를 활성화된 유닛, 지금 실행 �
 
 tftp, talk 서비스 미사용 — 심각도 높음, 위반하는 것을 나열합니다.
 
-tftp, talk, ntalk 서비스가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다. 실행 중인 시스템에서는 이런 경로 없이 해당 포트(udp 69, 517, 518)에서 수신 대기하는 프로그램도 종류와 상관없이 나열합니다(루프백 인터페이스에서는 그 서비스의 프로그램이 아닌 것은 제외). 어떤 프로그램인지는 root로 스캔할 때만 확인됩니다. 이미지나 마운트한 루트에서는 수신 대기를 확인할 수 없습니다.
+tftp, talk, ntalk 서비스가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다. 실행 중인 시스템에서는 이런 경로 없이 해당 포트(udp 69, 517, 518)에서 수신 대기하는 프로그램도 종류와 상관없이 나열합니다(루프백 인터페이스에서는 그 서비스의 프로그램이 아닌 것은 제외). 어떤 프로그램인지는 root로 스캔할 때만 확인됩니다. Docker나 Podman이 컨테이너에 연결한 포트는 세지 않습니다. 그 밖에 발견된 것이 없으면 이 점검은 해당하지 않으며, services.review-published-ports가 검토를 요청합니다. 이미지나 마운트한 루트에서는 수신 대기를 확인할 수 없습니다.
 
 **이유.** tftp는 인증 없이 파일을 내어 주고, talk는 오래되어 필요 없는 채팅 서비스입니다.
 
 **조치 방법.** 이 서비스들을 끄세요. 수신 대기만 하고 있는 프로그램은 종료하고, 그 프로그램을 시작하는 설정(rc.local, cron 작업)도 지우세요. 다른 서비스라면 이 점검을 예외(waiver)로 두세요.
+
+#### `services.review-published-ports`
+
+오래된 서비스의 포트에 연결된 컨테이너 검토 — 심각도 중간, 사람이 검토합니다(`MANUAL`).
+
+쓰지 말아야 할 서비스의 포트(telnet 23, rsh 514, SNMP 161 등)를 Docker나 Podman이 루프백이 아닌 주소에서 컨테이너에 연결해 두었을 때 적용되며, 그 포트를 보여 줍니다. vmsctl은 컨테이너 안을 확인하지 않으므로 telnet이나 rsh인지, tcp 514로 로그를 받는 서버처럼 다른 서비스인지 알 수 없습니다. 그 밖에는 해당하지 않습니다. 어떤 프로그램이 포트를 사용하는지는 실행 중인 시스템을 root로 스캔할 때만 확인됩니다. root로 실행하는 Podman 6과 Kubernetes의 hostPort는 방화벽 규칙만으로 포트를 연결하므로 확인되지 않습니다. 매개변수 `services`는 프로파일이 점검 항목에 맞는 서비스로 정합니다.
+
+**이유.** 클라이언트는 호스트의 주소로 접속하므로, 오래된 서비스는 컨테이너 안에 있어도 호스트에서 직접 실행할 때와 똑같이 위험합니다.
+
+**조치 방법.** `docker ps`나 `podman ps`에 나오는 공개 포트로 컨테이너를 찾고, 그 포트로 무엇을 제공하는지 확인하세요. 오래된 서비스라면 포트 공개를 중단하고 SSH나 SNMPv3 같은 대안을 쓰세요. 로그 서버처럼 다른 서비스라면 이 점검을 증명(attestation)하거나 다른 포트로 공개하세요.
+
+**매개변수** (설명은 영어).
+
+- `services` (string, 기본값 `telnet rsh rlogin rexec tftp talk ntalk finger snmpd echo discard daytime chargen`): The services whose ports are looked at, with a space between them
 
 #### `services.time-sync`
 
@@ -831,7 +845,7 @@ Debian과 Ubuntu: unattended-upgrades가 설치되어 있고, APT::Periodic::Una
 
 **조치 방법.** Debian이나 Ubuntu: `apt install unattended-upgrades` 후 `dpkg-reconfigure -plow unattended-upgrades`를 실행하면 /etc/apt/apt.conf.d/20auto-upgrades에 `APT::Periodic::Update-Package-Lists "1";`와 `APT::Periodic::Unattended-Upgrade "1";`가 적힙니다. RHEL 계열: `dnf install dnf-automatic` 후 `systemctl enable --now dnf-automatic-install.timer`(또는 /etc/dnf/automatic.conf에 `apply_updates = yes`를 설정하고 dnf-automatic.timer를 켜세요). `problem`이 표시되면 거기에 적힌 원인을 해결하세요. 서비스가 마스크되어 있다면 `systemctl unmask apt-daily.service apt-daily-upgrade.service`, origin 문제라면 /etc/apt/apt.conf.d/50unattended-upgrades를 수정하고(`apt-config dump Unattended-Upgrade`로 적용된 값을 확인), Amazon Linux 2023이라면 `echo latest > /etc/dnf/vars/releasever`를 실행하세요.
 
-## kisa-2026 (리비전 17)
+## kisa-2026 (리비전 18)
 
 주요정보통신기반시설 기술적 취약점 분석·평가 상세가이드 (2026) — Unix 서버
 
@@ -870,17 +884,17 @@ Debian과 Ubuntu: unattended-upgrades가 설치되어 있고, APT::Periodic::Una
 | U-31 | 중간 | 홈 디렉터리 소유자·권한 | [`homes.owner-perms`](#homesowner-perms) |
 | U-32 | 중간 | 홈 디렉터리 존재 | [`homes.exists`](#homesexists) |
 | U-33 | 낮음 | 숨겨진 파일·디렉터리 점검 | [`files.suspicious-hidden-names`](#filessuspicious-hidden-names), [`files.review-hidden-files`](#filesreview-hidden-files) |
-| U-34 | 높음 | finger 서비스 미사용 | [`services.no-finger`](#servicesno-finger) |
+| U-34 | 높음 | finger 서비스 미사용 | [`services.no-finger`](#servicesno-finger), [`services.review-published-ports`](#servicesreview-published-ports) |
 | U-35 | 높음 | 공유 서비스 익명 접근 제한 | [`services.vsftpd-no-anonymous`](#servicesvsftpd-no-anonymous), [`services.samba-no-guest`](#servicessamba-no-guest), [`services.review-anonymous-sharing`](#servicesreview-anonymous-sharing) |
-| U-36 | 높음 | r 계열 서비스 미사용 | [`services.no-r-services`](#servicesno-r-services) |
+| U-36 | 높음 | r 계열 서비스 미사용 | [`services.no-r-services`](#servicesno-r-services), [`services.review-published-ports`](#servicesreview-published-ports) |
 | U-37 | 높음 | cron·at 사용 제한 | [`files.cron-commands`](#filescron-commands), [`files.cron-files`](#filescron-files), [`files.cron-scripts`](#filescron-scripts), [`files.cron-spool`](#filescron-spool), [`files.cron-spool-rhel`](#filescron-spool-rhel), [`files.cron-root-spool`](#filescron-root-spool), [`files.at-spool`](#filesat-spool) |
-| U-38 | 높음 | DoS 공격에 취약한 서비스 미사용 | [`services.no-dos-prone`](#servicesno-dos-prone) |
+| U-38 | 높음 | DoS 공격에 취약한 서비스 미사용 | [`services.no-dos-prone`](#servicesno-dos-prone), [`services.review-published-ports`](#servicesreview-published-ports) |
 | U-39 | 높음 | NFS 서버 미사용 | [`services.no-nfs-server`](#servicesno-nfs-server) |
 | U-40 | 높음 | NFS 접근 통제 | [`services.nfs-exports-restricted`](#servicesnfs-exports-restricted), [`services.review-nfs-other`](#servicesreview-nfs-other) |
 | U-41 | 높음 | automount 미사용 | [`services.no-automount`](#servicesno-automount) |
 | U-42 | 높음 | 불필요한 RPC 서비스 미사용 | [`services.no-rpc`](#servicesno-rpc) |
 | U-43 | 높음 | NIS 미사용 | [`services.no-nis`](#servicesno-nis) |
-| U-44 | 높음 | tftp·talk 서비스 미사용 | [`services.no-tftp-talk`](#servicesno-tftp-talk) |
+| U-44 | 높음 | tftp·talk 서비스 미사용 | [`services.no-tftp-talk`](#servicesno-tftp-talk), [`services.review-published-ports`](#servicesreview-published-ports) |
 | U-45 | 높음 | 메일 서버 버전 관리 | [`services.review-mail-server`](#servicesreview-mail-server) |
 | U-46 | 높음 | 일반 사용자의 메일 서비스 실행 제한 | [`services.review-mail-server`](#servicesreview-mail-server) |
 | U-47 | 높음 | 메일 릴레이 제한 | [`services.postfix-no-open-relay`](#servicespostfix-no-open-relay), [`services.review-postfix-relay`](#servicesreview-postfix-relay), [`services.review-mail-relay-other`](#servicesreview-mail-relay-other) |
@@ -888,13 +902,13 @@ Debian과 Ubuntu: unattended-upgrades가 설치되어 있고, APT::Periodic::Una
 | U-49 | 높음 | DNS 서버 버전 관리 | [`services.review-dns-server`](#servicesreview-dns-server) |
 | U-50 | 높음 | DNS 영역 전송 제한 | [`services.bind-restrict-transfer`](#servicesbind-restrict-transfer), [`services.review-dns-other`](#servicesreview-dns-other) |
 | U-51 | 중간 | DNS 동적 업데이트 제한 | [`services.bind-restrict-update`](#servicesbind-restrict-update), [`services.review-dns-other`](#servicesreview-dns-other) |
-| U-52 | 중간 | 텔넷 미사용 | [`services.no-telnet`](#servicesno-telnet) |
+| U-52 | 중간 | 텔넷 미사용 | [`services.no-telnet`](#servicesno-telnet), [`services.review-published-ports`](#servicesreview-published-ports) |
 | U-53 | 낮음 | FTP 배너 정보 노출 제한 | [`services.vsftpd-banner`](#servicesvsftpd-banner), [`services.review-ftp-other`](#servicesreview-ftp-other) |
 | U-54 | 중간 | 암호화되지 않은 FTP 미사용 | [`services.vsftpd-tls`](#servicesvsftpd-tls), [`services.review-ftp-other`](#servicesreview-ftp-other) |
 | U-55 | 중간 | ftp 계정 셸 제한 | [`services.ftp-account-shell`](#servicesftp-account-shell) |
 | U-56 | 낮음 | FTP 접근 제어 | [`services.review-ftp-server`](#servicesreview-ftp-server) |
 | U-57 | 중간 | FTP root 접속 제한 | [`services.vsftpd-no-root`](#servicesvsftpd-no-root), [`services.review-ftp-other`](#servicesreview-ftp-other) |
-| U-58 | 중간 | SNMP 미사용 | [`services.no-snmp`](#servicesno-snmp) |
+| U-58 | 중간 | SNMP 미사용 | [`services.no-snmp`](#servicesno-snmp), [`services.review-published-ports`](#servicesreview-published-ports) |
 | U-59 | 높음 | SNMP v3 사용 | [`services.snmp-v3-only`](#servicessnmp-v3-only), [`services.review-snmp-agent`](#servicesreview-snmp-agent) |
 | U-60 | 중간 | SNMP 커뮤니티 문자열 복잡성 | [`services.snmp-community-strong`](#servicessnmp-community-strong), [`services.review-snmp-agent`](#servicesreview-snmp-agent) |
 | U-61 | 높음 | SNMP 접근 제어 | [`services.snmp-access-restricted`](#servicessnmp-access-restricted), [`services.review-snmp-agent`](#servicesreview-snmp-agent) |
@@ -1554,7 +1568,7 @@ NFS 공유가 필요한 호스트로 제한됨 — 심각도 높음, 위반하�
 
 트래픽을 증폭하는 서비스 미사용 — 심각도 높음, 위반하는 것을 나열합니다.
 
-echo, discard, daytime, chargen 서비스가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름으로 찾아 나열합니다. 실행 중인 시스템에서는 이런 경로 없이 해당 포트(7, 9, 13, 19)에서 수신 대기하는 프로그램도 종류와 상관없이 나열합니다(루프백 인터페이스에서는 그 서비스의 프로그램이 아닌 것은 제외). 어떤 프로그램인지는 root로 스캔할 때만 확인됩니다. 이미지나 마운트한 루트에서는 수신 대기를 확인할 수 없습니다.
+echo, discard, daytime, chargen 서비스가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름으로 찾아 나열합니다. 실행 중인 시스템에서는 이런 경로 없이 해당 포트(7, 9, 13, 19)에서 수신 대기하는 프로그램도 종류와 상관없이 나열합니다(루프백 인터페이스에서는 그 서비스의 프로그램이 아닌 것은 제외). 어떤 프로그램인지는 root로 스캔할 때만 확인됩니다. Docker나 Podman이 컨테이너에 연결한 포트는 세지 않습니다. 그 밖에 발견된 것이 없으면 이 점검은 해당하지 않으며, services.review-published-ports가 검토를 요청합니다. 이미지나 마운트한 루트에서는 수신 대기를 확인할 수 없습니다.
 
 **이유.** 이 테스트용 서비스들은 누구에게나 응답하므로, 공격자가 이를 거쳐 트래픽을 되돌리거나 증폭할 수 있습니다.
 
@@ -1564,7 +1578,7 @@ echo, discard, daytime, chargen 서비스가 시작되는 경로를 활성화된
 
 finger 서비스 미사용 — 심각도 높음, 위반하는 것을 나열합니다.
 
-finger 서비스(fingerd, cfingerd)가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다. 실행 중인 시스템에서는 이런 경로 없이 해당 포트(tcp 79)에서 수신 대기하는 프로그램도 종류와 상관없이 나열합니다(루프백 인터페이스에서는 그 서비스의 프로그램이 아닌 것은 제외). 어떤 프로그램인지는 root로 스캔할 때만 확인됩니다. 이미지나 마운트한 루트에서는 수신 대기를 확인할 수 없습니다.
+finger 서비스(fingerd, cfingerd)가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다. 실행 중인 시스템에서는 이런 경로 없이 해당 포트(tcp 79)에서 수신 대기하는 프로그램도 종류와 상관없이 나열합니다(루프백 인터페이스에서는 그 서비스의 프로그램이 아닌 것은 제외). 어떤 프로그램인지는 root로 스캔할 때만 확인됩니다. Docker나 Podman이 컨테이너에 연결한 포트는 세지 않습니다. 그 밖에 발견된 것이 없으면 이 점검은 해당하지 않으며, services.review-published-ports가 검토를 요청합니다. 이미지나 마운트한 루트에서는 수신 대기를 확인할 수 없습니다.
 
 **이유.** finger는 네트워크의 누구에게나 이 호스트의 사용자가 누구이고 언제 로그인하는지 알려 줍니다.
 
@@ -1594,7 +1608,7 @@ NIS 서버와 클라이언트 데몬(ypserv, ypbind, yppasswdd, ypxfrd)이 시�
 
 r 계열 서비스 미사용 — 심각도 높음, 위반하는 것을 나열합니다.
 
-rsh, rlogin, rexec(inetd의 shell, login, exec 서비스나 그 유닛)가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다. 실행 중인 시스템에서는 이런 경로 없이 해당 포트(tcp 512, 513, 514)에서 수신 대기하는 프로그램도 종류와 상관없이 나열합니다(루프백 인터페이스에서는 그 서비스의 프로그램이 아닌 것은 제외). tcp 514로 로그를 받는 rsyslogd와 syslog-ng는 프로그램이 확인되면 rsh로 세지 않으므로, 로그 서버는 root로 스캔하세요. 어떤 프로그램인지는 root로 스캔할 때만 확인됩니다. 이미지나 마운트한 루트에서는 수신 대기를 확인할 수 없습니다.
+rsh, rlogin, rexec(inetd의 shell, login, exec 서비스나 그 유닛)가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다. 실행 중인 시스템에서는 이런 경로 없이 해당 포트(tcp 512, 513, 514)에서 수신 대기하는 프로그램도 종류와 상관없이 나열합니다(루프백 인터페이스에서는 그 서비스의 프로그램이 아닌 것은 제외). tcp 514로 syslog를 받는 로그 서버(rsyslogd, syslog-ng, Vector, Fluent Bit, wazuh-remoted, 패키지로 설치한 Fluentd와 Logstash)는 프로그램이 확인되면 rsh로 세지 않으므로, 로그 서버는 root로 스캔하세요. 어떤 프로그램인지는 root로 스캔할 때만 확인됩니다. Docker나 Podman이 컨테이너에 연결한 포트는 세지 않습니다. 그 밖에 발견된 것이 없으면 이 점검은 해당하지 않으며, services.review-published-ports가 검토를 요청합니다. 이미지나 마운트한 루트에서는 수신 대기를 확인할 수 없습니다.
 
 **이유.** r 계열 서비스는 비밀번호를 평문으로 보내고 주소만으로 호스트를 신뢰합니다.
 
@@ -1614,7 +1628,7 @@ rsh, rlogin, rexec(inetd의 shell, login, exec 서비스나 그 유닛)가 시�
 
 필요하지 않으면 SNMP 서비스를 시작하지 않음 — 심각도 중간, 위반하는 것을 나열합니다.
 
-SNMP 에이전트(snmpd)가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다. 실행 중인 시스템에서는 이런 경로 없이 해당 포트(161)에서 수신 대기하는 프로그램도 종류와 상관없이 나열합니다(루프백 인터페이스에서는 그 서비스의 프로그램이 아닌 것은 제외). 어떤 프로그램인지는 root로 스캔할 때만 확인됩니다. 이미지나 마운트한 루트에서는 수신 대기를 확인할 수 없습니다.
+SNMP 에이전트(snmpd)가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다. 실행 중인 시스템에서는 이런 경로 없이 해당 포트(161)에서 수신 대기하는 프로그램도 종류와 상관없이 나열합니다(루프백 인터페이스에서는 그 서비스의 프로그램이 아닌 것은 제외). 어떤 프로그램인지는 root로 스캔할 때만 확인됩니다. Docker나 Podman이 컨테이너에 연결한 포트는 세지 않습니다. 그 밖에 발견된 것이 없으면 이 점검은 해당하지 않으며, services.review-published-ports가 검토를 요청합니다. 이미지나 마운트한 루트에서는 수신 대기를 확인할 수 없습니다.
 
 **이유.** SNMP 에이전트는 시스템 정보를 드러내고, 설정이 잘못되면 다른 사람이 설정을 바꿀 수 있게 합니다.
 
@@ -1624,7 +1638,7 @@ SNMP 에이전트(snmpd)가 시작되는 경로를 활성화된 유닛, 지금 �
 
 텔넷 서비스 미사용 — 심각도 중간, 위반하는 것을 나열합니다.
 
-telnet 서비스가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다. 실행 중인 시스템에서는 이런 경로 없이 해당 포트(tcp 23)에서 수신 대기하는 프로그램도 종류와 상관없이 나열합니다(루프백 인터페이스에서는 그 서비스의 프로그램이 아닌 것은 제외). 어떤 프로그램인지는 root로 스캔할 때만 확인됩니다. 이미지나 마운트한 루트에서는 수신 대기를 확인할 수 없습니다.
+telnet 서비스가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다. 실행 중인 시스템에서는 이런 경로 없이 해당 포트(tcp 23)에서 수신 대기하는 프로그램도 종류와 상관없이 나열합니다(루프백 인터페이스에서는 그 서비스의 프로그램이 아닌 것은 제외). 어떤 프로그램인지는 root로 스캔할 때만 확인됩니다. Docker나 Podman이 컨테이너에 연결한 포트는 세지 않습니다. 그 밖에 발견된 것이 없으면 이 점검은 해당하지 않으며, services.review-published-ports가 검토를 요청합니다. 이미지나 마운트한 루트에서는 수신 대기를 확인할 수 없습니다.
 
 **이유.** 텔넷은 비밀번호와 세션을 평문으로 보냅니다.
 
@@ -1634,7 +1648,7 @@ telnet 서비스가 시작되는 경로를 활성화된 유닛, 지금 실행 �
 
 tftp, talk 서비스 미사용 — 심각도 높음, 위반하는 것을 나열합니다.
 
-tftp, talk, ntalk 서비스가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다. 실행 중인 시스템에서는 이런 경로 없이 해당 포트(udp 69, 517, 518)에서 수신 대기하는 프로그램도 종류와 상관없이 나열합니다(루프백 인터페이스에서는 그 서비스의 프로그램이 아닌 것은 제외). 어떤 프로그램인지는 root로 스캔할 때만 확인됩니다. 이미지나 마운트한 루트에서는 수신 대기를 확인할 수 없습니다.
+tftp, talk, ntalk 서비스가 시작되는 경로를 활성화된 유닛, 지금 실행 중인 유닛, init 스크립트, inetd/xinetd 항목 중에서 서비스 이름이나 프로그램으로 찾아 나열합니다. 실행 중인 시스템에서는 이런 경로 없이 해당 포트(udp 69, 517, 518)에서 수신 대기하는 프로그램도 종류와 상관없이 나열합니다(루프백 인터페이스에서는 그 서비스의 프로그램이 아닌 것은 제외). 어떤 프로그램인지는 root로 스캔할 때만 확인됩니다. Docker나 Podman이 컨테이너에 연결한 포트는 세지 않습니다. 그 밖에 발견된 것이 없으면 이 점검은 해당하지 않으며, services.review-published-ports가 검토를 요청합니다. 이미지나 마운트한 루트에서는 수신 대기를 확인할 수 없습니다.
 
 **이유.** tftp는 인증 없이 파일을 내어 주고, talk는 오래되어 필요 없는 채팅 서비스입니다.
 
@@ -1759,6 +1773,20 @@ Postfix가 시작되어 있고 mynetworks나 relay_domains에 vmsctl이 확인�
 **이유.** 테이블이 모든 주소나 모든 도메인과 맞거나 모든 클라이언트를 허용하면 서버는 누구의 스팸이든 대신 보내 주는 오픈 릴레이가 됩니다.
 
 **조치 방법.** 테이블에 자기 네트워크(`mynetworks`)와 메일을 중계할 도메인(`relay_domains`)만 있는지 확인하세요. `postmap -q example.net mysql:/etc/postfix/relay_domains.cf`처럼 실행하면 자기 것이 아닌 도메인에 테이블이 무엇을 답하는지 볼 수 있습니다. 아무것도 나오지 않아야 합니다. 제한 목록의 테이블은 자기 것이 아닌 클라이언트나 발신자에게 `OK`처럼 허용하는 값을 답하면 안 됩니다. 그 앞에 `reject_unauth_destination`을 두세요.
+
+#### `services.review-published-ports`
+
+오래된 서비스의 포트에 연결된 컨테이너 검토 — 심각도 중간, 사람이 검토합니다(`MANUAL`).
+
+쓰지 말아야 할 서비스의 포트(telnet 23, rsh 514, SNMP 161 등)를 Docker나 Podman이 루프백이 아닌 주소에서 컨테이너에 연결해 두었을 때 적용되며, 그 포트를 보여 줍니다. vmsctl은 컨테이너 안을 확인하지 않으므로 telnet이나 rsh인지, tcp 514로 로그를 받는 서버처럼 다른 서비스인지 알 수 없습니다. 그 밖에는 해당하지 않습니다. 어떤 프로그램이 포트를 사용하는지는 실행 중인 시스템을 root로 스캔할 때만 확인됩니다. root로 실행하는 Podman 6과 Kubernetes의 hostPort는 방화벽 규칙만으로 포트를 연결하므로 확인되지 않습니다. 매개변수 `services`는 프로파일이 점검 항목에 맞는 서비스로 정합니다.
+
+**이유.** 클라이언트는 호스트의 주소로 접속하므로, 오래된 서비스는 컨테이너 안에 있어도 호스트에서 직접 실행할 때와 똑같이 위험합니다.
+
+**조치 방법.** `docker ps`나 `podman ps`에 나오는 공개 포트로 컨테이너를 찾고, 그 포트로 무엇을 제공하는지 확인하세요. 오래된 서비스라면 포트 공개를 중단하고 SSH나 SNMPv3 같은 대안을 쓰세요. 로그 서버처럼 다른 서비스라면 이 점검을 증명(attestation)하거나 다른 포트로 공개하세요.
+
+**매개변수** (설명은 영어).
+
+- `services` (string, 기본값 `telnet rsh rlogin rexec tftp talk ntalk finger snmpd echo discard daytime chargen`): The services whose ports are looked at, with a space between them
 
 #### `services.review-remote-root-login`
 
