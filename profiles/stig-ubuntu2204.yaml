@@ -135,9 +135,11 @@ controls:
     title_ko: SSH 서비스가 실행 중이고 부팅할 때 시작함
     severity: high
     area: services
-    checks: [services.unit-active]
+    # unit-active does not apply to a container image, where unit-enabled still finds a unit that is off.
+    checks: [services.unit-active, services.unit-enabled]
     params:
       services.unit-active: {unit: ssh.service}
+      services.unit-enabled: {unit: ssh.service}
   - id: UBTU-22-255025
     title: sshd_config turns off empty passwords and user environments
     title_ko: sshd_config가 빈 비밀번호와 사용자 환경 변수를 허용하지 않게 정함

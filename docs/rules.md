@@ -2450,7 +2450,7 @@ Canonical Ubuntu 22.04 LTS STIG (V2R10), the controls vmsctl checks
 | UBTU-22-251020 | medium | ufw filters the traffic, now and after the next boot (ufw가 지금도, 다음에 부팅한 뒤에도 트래픽을 걸러 냄) | [`firewall.ufw-active`](#firewallufw-active), [`firewall.review-ufw-inactive`](#firewallreview-ufw-inactive) |
 | UBTU-22-253010 | medium | TCP SYN cookies are on (TCP SYN 쿠키가 켜져 있음) | [`sysctl.syncookies`](#sysctlsyncookies), [`sysctl.saved-parameter`](#sysctlsaved-parameter) |
 | UBTU-22-255010 | high | The SSH server is installed (SSH 서버가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
-| UBTU-22-255015 | high | The SSH service is running and starts at boot (SSH 서비스가 실행 중이고 부팅할 때 시작함) | [`services.unit-active`](#servicesunit-active) |
+| UBTU-22-255015 | high | The SSH service is running and starts at boot (SSH 서비스가 실행 중이고 부팅할 때 시작함) | [`services.unit-active`](#servicesunit-active), [`services.unit-enabled`](#servicesunit-enabled) |
 | UBTU-22-255025 | high | sshd_config turns off empty passwords and user environments (sshd_config가 빈 비밀번호와 사용자 환경 변수를 허용하지 않게 정함) | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.conflicting-setting`](#sshconflicting-setting), [`ssh.review-other-server`](#sshreview-other-server) |
 | UBTU-22-255030 | medium | SSH closes a connection after one unanswered check of its client (SSH가 클라이언트 확인에 한 번 응답이 없으면 연결을 끊음) | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.conflicting-setting`](#sshconflicting-setting), [`ssh.review-other-server`](#sshreview-other-server) |
 | UBTU-22-255035 | medium | SSH checks a silent client within 10 minutes (SSH가 10분 안에 응답 없는 클라이언트를 확인함) | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.conflicting-setting`](#sshconflicting-setting), [`ssh.review-other-server`](#sshreview-other-server) |
@@ -2703,13 +2703,13 @@ Checks that the audit rules the host loads at boot audit the path named by the p
 
 #### `firewall.review-ufw-inactive`
 
-Check whether the rules of ufw are loaded while its unit is not active (ufw 유닛이 활성 상태가 아닐 때 규칙이 적용되어 있는지 확인) — severity medium, a review (`MANUAL`).
+Check whether the rules of ufw are loaded, which its unit does not show (유닛의 상태만으로는 알 수 없는 ufw 규칙의 적용 여부 확인) — severity medium, a review (`MANUAL`).
 
-Applies on a running host where ufw is turned on (ENABLED=yes) and its unit, ufw.service, is not active. `systemctl stop ufw` takes the rules away until the next boot, but the unit is not active either after `ufw enable` alone, which loads the rules without it. vmsctl does not read the rules of the kernel, so a person has to look. It does not apply when the unit is active, when ufw is off or not installed (firewall.ufw-active fails then), nor to a mounted root or an image.
+Applies on a running host where ufw is turned on (ENABLED=yes) and nothing says that its rules are loaded: its unit, ufw.service, is not active, or was started before /etc/ufw/ufw.conf was last changed. `systemctl stop ufw` takes the rules away until the next boot, and a unit that started while ufw was off loaded none and is active all the same. But `ufw enable` and `ufw reload` load the rules, write the file and do not start the unit. vmsctl does not read the rules of the kernel, so a person has to look. It does not apply when the unit was started since the change, when ufw is off or not installed (firewall.ufw-active fails then), nor to a mounted root or an image.
 
-**Why.** A firewall that is set up to start at boot and was stopped since lets everything in until somebody notices.
+**Why.** A firewall that is set up to start at boot and was stopped since, or never started, lets everything in until somebody notices.
 
-**Fix.** Start the unit (`systemctl start ufw`). It loads the rules if they are not there, and the host is then as it will be after the next boot.
+**Fix.** Restart the unit (`systemctl restart ufw`). It loads the rules, and the host is then as it will be after the next boot. Allow your own SSH connection first (`ufw allow 22/tcp`).
 
 #### `firewall.ufw-active`
 
@@ -2764,6 +2764,20 @@ Checks that the systemd unit named by the parameter `unit` (such as firewalld.se
 **Parameters.**
 
 - `unit` (string, default ``): The systemd unit that must be running, for example firewalld.service
+
+#### `services.unit-enabled`
+
+A systemd unit that the control requires is enabled (점검 항목이 요구하는 systemd 유닛이 활성화되어 있음) — severity medium, evaluates an expression.
+
+Checks that the systemd unit named by the parameter `unit` (such as ssh.service) is enabled, so it starts at boot, and not masked. The profile that uses this check says which unit. Only a profile sets the parameter.
+
+**Why.** A control that needs a service to run cannot be met if the service does not start by itself.
+
+**Fix.** Enable the unit (`systemctl enable --now <unit>`) and unmask it if it is masked (`systemctl unmask <unit>`).
+
+**Parameters.**
+
+- `unit` (string, default ``): The systemd unit that must be enabled, for example ssh.service
 
 #### `services.unit-masked`
 
@@ -2862,7 +2876,7 @@ Checks the kernel parameter kernel.dmesg_restrict (1 limits dmesg to privileged 
 
 A kernel parameter that the control names is saved in a configuration file (점검 항목이 지정한 커널 매개변수가 설정 파일에 저장되어 있음) — severity medium, evaluates an expression.
 
-Checks that the files of sysctl.d(5) or /etc/sysctl.conf set the kernel parameter named by the parameter `name` (such as net.ipv4.tcp_syncookies) to the value of the parameter `value`, and that no line of them sets another value, also in a file that another one of the same name hides. The files are read on a running host too, whose kernel is a check of its own (sysctl.parameter). With `may_be_missing: "yes"` a parameter that no line sets passes. A line with a wildcard is not one that sets it. The profile that uses this check says which parameter and value. Only a profile sets the parameters.
+Checks that the files of sysctl.d(5) or /etc/sysctl.conf set the kernel parameter named by the parameter `name` (such as net.ipv4.tcp_syncookies) to the value of the parameter `value`, and that no line of them sets another value, also in a file that another one of the same name hides. The files are read on a running host too, whose kernel is a check of its own (sysctl.parameter). One of the lines has to be applied at boot: a line of a hidden file, of an /etc/sysctl.conf that systemd-sysctl does not read, or with a wildcard is not enough. With `may_be_missing: "yes"` a parameter that no line sets passes. The profile that uses this check says which parameter and value. Only a profile sets the parameters.
 
 **Why.** A value that only the running kernel has is gone after the next boot, and of two lines that disagree it takes a close look at the order of the files to tell which one counts.
 

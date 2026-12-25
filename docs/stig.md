@@ -29,7 +29,7 @@ assessment, and this profile for what it checks, with the evidence behind each r
 |---|---|
 | Boot and kernel | `UBTU-22-211015` (Ctrl-Alt-Delete masked), `UBTU-22-213010` (kernel log), `UBTU-22-213020` (ASLR), `UBTU-22-253010` (SYN cookies) |
 | Packages | installed: `215010` (libpam-pwquality), `215015` (chrony), `251010` (ufw), `255010` (openssh-server), `431010` (apparmor), `653010` (auditd); not installed: `215020` (systemd-timesyncd), `215025` (ntp), `215030` (rsh-server), `215035` (telnetd, telnetd-ssl, inetutils-telnetd), `215040` (nfs-kernel-server) |
-| Firewall | `251015`, `251020` (ufw is on, its unit starts at boot, and its rules are loaded) |
+| Firewall | `251015`, `251020` (ufw is on, its unit starts at boot, and has started since ufw was turned on) |
 | SSH | `255015` (the service runs and starts at boot), `255025` (no empty passwords, no user environment), `255030`, `255035` (a dead connection is closed after one unanswered check, which comes within 10 minutes), `255040` (no X11 forwarding) |
 | Audit rules | the commands: `654010`, `654015`, `654020`, `654025`, `654030`, `654035`, `654040` (apparmor_parser, chacl, chage, chcon, chfn, chsh, crontab), `654050`, `654065`, `654070`, `654075`, `654080`, `654085`, `654090`, `654095`, `654100`, `654105`, `654110`, `654115`, `654120`, `654125` (gpasswd, mount, newgrp, pam_timestamp_check, passwd, setfacl, ssh-agent, ssh-keysign, su, sudo, sudoedit, umount, unix_update, usermod); the programs watched with `-w`: `654045` (fdisk), `654055` (kmod), `654060` (modprobe); the files: `654130`, `654135`, `654140`, `654145`, `654150` (group, gshadow, opasswd, passwd, shadow), `654190`, `654195`, `654200`, `654205`, `654210`, `654215` (the journal, btmp, wtmp, utmp, faillog, lastlog), `654220`, `654225` (sudoers, sudoers.d), `654235` (sudo.log) |
 | Accounts and passwords | `411010` (root locked), `411015` (unique UIDs), `411025` (minimum age 1 day), `411030` (maximum age 180 days), `412030` (idle shell timeout 15 minutes), `412035` (`UMASK 077`), `611010`, `611015`, `611020`, `611025` (an upper-case letter, a lower-case letter, a digit, a special character), `611030` (dictionary check), `611035` (15 characters), `611040` (8 characters changed), `611055` (pam_unix: SHA-512, 100,000 rounds), `611065` (no empty passwords, in /etc/shadow or /etc/passwd), `611070` (login.defs: SHA-512) |
@@ -52,14 +52,15 @@ default is right, so vmsctl fails them too, and a stock Ubuntu 22.04 fails some 
   with another value that the server does not use: the sshd_config of Ubuntu has `X11Forwarding yes`, so a `no` in sshd_config.d is not enough for `255040`, and
   the `yes` has to go.
 - `UBTU-22-213010` and `UBTU-22-253010`: the kernel has the value, and a file of sysctl.d or /etc/sysctl.conf sets it. Every line that names the parameter has to
-  agree, also in a file that another one hides. For `213020` (ASLR) the line may be missing.
+  agree, also in a file that another one hides, and one of them has to be applied at boot. For `213020` (ASLR) the line may be missing.
 - `UBTU-22-611010` to `611040`: the setting is in /etc/security/pwquality.conf. A file of pwquality.conf.d and an option on the PAM line, both of which
   libpwquality reads, do not count.
 - `UBTU-22-412030`: the `TMOUT` that login shells get is set in /etc/bash.bashrc or a file of /etc/profile.d.
 
 **ufw.** The STIG asks for `Status: active` from `ufw status`, for `251015` and `251020` alike. vmsctl does not run it and does not read the rules of the kernel: both controls fail when
-ufw is off, not installed or not started at boot, and pass when its unit is active as well. When ufw is on and its unit is not active they are `MANUAL`: `systemctl stop ufw`
-took the rules away, or `ufw enable` loaded them without the unit, and `ufw status` tells which. `systemctl start ufw` settles it. That another program has removed
+ufw is off, not installed or not started at boot, and pass when its unit is active as well and was started after the last change of /etc/ufw/ufw.conf. Otherwise they are
+`MANUAL`: `systemctl stop ufw` took the rules away, or the file was edited by hand and nothing has loaded them yet, or `ufw enable` or `ufw reload`, which write the
+file, loaded them without starting the unit. `ufw status` tells which, and `systemctl restart ufw` or a reboot settles it. That another program has removed
 the rules of a running ufw is not seen.
 
 The control IDs and their importance (CAT I is `high`, CAT II `medium`, CAT III `low`) are the STIG's; the STIG is a US government work.
@@ -102,7 +103,7 @@ path must be the STIG's own (`/bin/su`, not `/usr/bin/su`). A rule narrowed by a
 only. More controls come as the checks they need exist (the audit rules for system
 calls are the largest group left).
 
-The profile was checked on Ubuntu 22.04.5 with systemd running, as installed and after the STIG's fixes, against the STIG's own check commands for all of its 76 controls (the
+The profile was checked on Ubuntu 22.04.5 with systemd running, as installed and after the STIG's fixes with a restart of ufw, against the STIG's own check commands for all of its 76 controls (the
 audit rules against the rule files, as `auditctl -l` needs the audit system of the machine), and with one setting at a time taken back.
 
 ## RHEL 9

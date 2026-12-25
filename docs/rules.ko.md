@@ -2449,7 +2449,7 @@ Canonical Ubuntu 22.04 LTS STIG(V2R10) 중 vmsctl이 점검하는 항목
 | UBTU-22-251020 | 중간 | ufw가 지금도, 다음에 부팅한 뒤에도 트래픽을 걸러 냄 | [`firewall.ufw-active`](#firewallufw-active), [`firewall.review-ufw-inactive`](#firewallreview-ufw-inactive) |
 | UBTU-22-253010 | 중간 | TCP SYN 쿠키가 켜져 있음 | [`sysctl.syncookies`](#sysctlsyncookies), [`sysctl.saved-parameter`](#sysctlsaved-parameter) |
 | UBTU-22-255010 | 높음 | SSH 서버가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
-| UBTU-22-255015 | 높음 | SSH 서비스가 실행 중이고 부팅할 때 시작함 | [`services.unit-active`](#servicesunit-active) |
+| UBTU-22-255015 | 높음 | SSH 서비스가 실행 중이고 부팅할 때 시작함 | [`services.unit-active`](#servicesunit-active), [`services.unit-enabled`](#servicesunit-enabled) |
 | UBTU-22-255025 | 높음 | sshd_config가 빈 비밀번호와 사용자 환경 변수를 허용하지 않게 정함 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.conflicting-setting`](#sshconflicting-setting), [`ssh.review-other-server`](#sshreview-other-server) |
 | UBTU-22-255030 | 중간 | SSH가 클라이언트 확인에 한 번 응답이 없으면 연결을 끊음 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.conflicting-setting`](#sshconflicting-setting), [`ssh.review-other-server`](#sshreview-other-server) |
 | UBTU-22-255035 | 중간 | SSH가 10분 안에 응답 없는 클라이언트를 확인함 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.conflicting-setting`](#sshconflicting-setting), [`ssh.review-other-server`](#sshreview-other-server) |
@@ -2702,13 +2702,13 @@ root 계정에 로그인할 수 있는 비밀번호가 없음 — 심각도 중�
 
 #### `firewall.review-ufw-inactive`
 
-ufw 유닛이 활성 상태가 아닐 때 규칙이 적용되어 있는지 확인 — 심각도 중간, 사람이 검토합니다(`MANUAL`).
+유닛의 상태만으로는 알 수 없는 ufw 규칙의 적용 여부 확인 — 심각도 중간, 사람이 검토합니다(`MANUAL`).
 
-실행 중인 호스트에서 ufw가 켜져 있는데(ENABLED=yes) 유닛(ufw.service)이 활성 상태가 아닐 때 적용됩니다. `systemctl stop ufw`를 실행하면 다음 부팅까지 규칙이 사라지지만, 유닛 없이 규칙을 불러오는 `ufw enable`만 실행했을 때도 유닛은 활성 상태가 아닙니다. vmsctl은 커널에 적용된 규칙을 읽지 않으므로 사람이 확인해야 합니다. 유닛이 활성 상태이거나, ufw가 꺼져 있거나 설치되어 있지 않을 때(firewall.ufw-active가 실패합니다), 마운트한 루트와 이미지에는 해당하지 않습니다.
+실행 중인 호스트에서 ufw가 켜져 있는데(ENABLED=yes) 규칙이 적용되었다고 볼 근거가 없을 때 적용됩니다. 유닛(ufw.service)이 활성 상태가 아니거나, /etc/ufw/ufw.conf를 마지막으로 바꾸기 전에 시작한 경우입니다. `systemctl stop ufw`를 실행하면 다음 부팅까지 규칙이 사라지고, ufw가 꺼져 있을 때 시작한 유닛은 규칙을 불러오지 않고도 활성 상태로 남습니다. 반대로 `ufw enable`과 `ufw reload`는 유닛을 시작하지 않고 규칙을 불러오며 이 파일도 다시 씁니다. vmsctl은 커널에 적용된 규칙을 읽지 않으므로 사람이 확인해야 합니다. 파일을 바꾼 뒤에 유닛을 시작했거나, ufw가 꺼져 있거나 설치되어 있지 않을 때(firewall.ufw-active가 실패합니다), 마운트한 루트와 이미지에는 해당하지 않습니다.
 
-**이유.** 부팅할 때 시작하도록 설정되어 있어도 그 뒤에 중지된 방화벽은 누군가 알아차릴 때까지 모든 트래픽을 받아들입니다.
+**이유.** 부팅할 때 시작하도록 설정되어 있어도 그 뒤에 중지되었거나 아직 시작하지 않은 방화벽은 누군가 알아차릴 때까지 모든 트래픽을 받아들입니다.
 
-**조치 방법.** 유닛을 시작하세요(`systemctl start ufw`). 규칙이 적용되어 있지 않으면 불러오며, 다음에 부팅한 뒤와 같은 상태가 됩니다.
+**조치 방법.** 유닛을 다시 시작하세요(`systemctl restart ufw`). 규칙을 불러오며, 다음에 부팅한 뒤와 같은 상태가 됩니다. 지금 쓰고 있는 SSH 접속을 먼저 허용하세요(`ufw allow 22/tcp`).
 
 #### `firewall.ufw-active`
 
@@ -2763,6 +2763,20 @@ ufw가 부팅할 때 필터링을 시작하는지 확인합니다. /etc/ufw/ufw.
 **매개변수** (설명은 영어).
 
 - `unit` (string, 기본값 ``): The systemd unit that must be running, for example firewalld.service
+
+#### `services.unit-enabled`
+
+점검 항목이 요구하는 systemd 유닛이 활성화되어 있음 — 심각도 중간, 식을 평가합니다.
+
+매개변수 `unit`이 가리키는 systemd 유닛(예: ssh.service)이 활성화되어 있어 부팅할 때 시작하고, 마스크되어 있지 않은지 확인합니다. 어느 유닛인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+
+**이유.** 서비스가 실행되어야 하는 점검 항목은 서비스가 저절로 시작하지 않으면 충족할 수 없습니다.
+
+**조치 방법.** 유닛을 활성화하세요(`systemctl enable --now 유닛`). 마스크되어 있다면 먼저 풀어야 합니다(`systemctl unmask 유닛`).
+
+**매개변수** (설명은 영어).
+
+- `unit` (string, 기본값 ``): The systemd unit that must be enabled, for example ssh.service
 
 #### `services.unit-masked`
 
@@ -2861,7 +2875,7 @@ OpenSSH가 아닌 SSH 서버(dropbear, tinysshd, lshd, wolfsshd, Tectia)를 syst
 
 점검 항목이 지정한 커널 매개변수가 설정 파일에 저장되어 있음 — 심각도 중간, 식을 평가합니다.
 
-sysctl.d(5)의 파일이나 /etc/sysctl.conf가 매개변수 `name`이 가리키는 커널 매개변수(예: net.ipv4.tcp_syncookies)를 매개변수 `value`의 값으로 정하고, 다른 값으로 정하는 줄이 없는지 확인합니다. 이름이 같은 다른 파일에 가려진 파일의 줄도 봅니다. 실행 중인 호스트에서도 파일을 읽으며, 커널의 현재 값은 따로 점검합니다(sysctl.parameter). `may_be_missing: "yes"`이면 어느 줄도 정하지 않은 매개변수는 통과합니다. 와일드카드로 쓴 줄은 인정하지 않습니다. 어느 매개변수를 어떤 값으로 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+sysctl.d(5)의 파일이나 /etc/sysctl.conf가 매개변수 `name`이 가리키는 커널 매개변수(예: net.ipv4.tcp_syncookies)를 매개변수 `value`의 값으로 정하고, 다른 값으로 정하는 줄이 없는지 확인합니다. 이름이 같은 다른 파일에 가려진 파일의 줄도 봅니다. 실행 중인 호스트에서도 파일을 읽으며, 커널의 현재 값은 따로 점검합니다(sysctl.parameter). 부팅할 때 실제로 적용되는 줄이 하나는 있어야 합니다. 가려진 파일이나 숨김 파일의 줄, systemd-sysctl이 읽지 않는 /etc/sysctl.conf의 줄, 와일드카드로 쓴 줄만으로는 부족합니다. `may_be_missing: "yes"`이면 어느 줄도 정하지 않은 매개변수는 통과합니다. 어느 매개변수를 어떤 값으로 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
 
 **이유.** 실행 중인 커널에만 있는 값은 다음에 부팅하면 사라집니다. 서로 다른 값을 정한 줄이 있으면 파일이 읽히는 순서를 따져 봐야 어느 쪽이 적용되는지 알 수 있습니다.
 

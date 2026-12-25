@@ -69,7 +69,6 @@ func TestBuiltinContent(t *testing.T) {
 var awaitingProfile = map[string]bool{
 	"accounts.pwquality-setting": true, // accounts.pwquality-file-setting since revision 7 of stig-ubuntu2204
 	"files.sshd-config-perms":    true,
-	"services.unit-enabled":      true, // services.unit-active since revision 7 of stig-ubuntu2204
 	"ssh.agent-forwarding":       true,
 }
 

@@ -83,6 +83,8 @@ func TestSSHDOverridden(t *testing.T) {
 		AddFile("/etc/ssh/sshd_config", `Include /etc/ssh/sshd_config.d/*.conf
 X11Forwarding yes
 PermitRootLogin NO
+ClientAliveInterval 10m
+LoginGraceTime 2m
 Port 22
 Port 2222
 #MaxAuthTries 9
@@ -91,7 +93,7 @@ Match User bob
   X11Forwarding no
   MaxAuthTries 5
 `, 0o644, 0, 0).
-		AddFile("/etc/ssh/sshd_config.d/10-a.conf", "X11Forwarding no\nPermitRootLogin no\nMaxAuthTries 3\n", 0o644, 0, 0).
+		AddFile("/etc/ssh/sshd_config.d/10-a.conf", "X11Forwarding no\nPermitRootLogin no\nMaxAuthTries 3\nClientAliveInterval 600\nLoginGraceTime 1m\n", 0o644, 0, 0).
 		AddFile("/etc/ssh/sshd_config.d/20-b.conf", "MaxAuthTries 4\nX11Forwarding no\n", 0o644, 0, 0)
 	f, err := sshdCollector{}.Collect(context.Background(), hostfs.NewTestHost(m, nil, false))
 	if err != nil {
@@ -100,6 +102,7 @@ Match User bob
 	want := []SSHDOverridden{
 		{Keyword: "maxauthtries", Value: "4", Source: "/etc/ssh/sshd_config.d/20-b.conf:1"},
 		{Keyword: "x11forwarding", Value: "yes", Source: "/etc/ssh/sshd_config:2"},
+		{Keyword: "logingracetime", Value: "2m", Source: "/etc/ssh/sshd_config:5"},
 	}
 	if got := f.Value.(*SSHD).Overridden; !slices.Equal(got, want) {
 		t.Errorf("overridden = %+v, want %+v", got, want)

@@ -72,6 +72,9 @@ UBTU-22-255015 FAIL
     - services.units["ssh.service"].enabled = true
     - services.units["ssh.service"].masked = false
     - target.live = true
+  services.unit-enabled PASS
+    - services.units["ssh.service"].enabled = true
+    - services.units["ssh.service"].masked = false
 
 UBTU-22-255025 FAIL
   ssh.setting FAIL

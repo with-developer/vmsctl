@@ -75,6 +75,10 @@ UBTU-22-255015 FAIL
     - services.units["ssh.service"].enabled: not set
     - services.units["ssh.service"].masked: not set
     - target.live = true
+  services.unit-enabled FAIL
+    - The unit that the profile requires is not enabled, or is masked, or does not exist.
+    - services.units["ssh.service"].enabled: not set
+    - services.units["ssh.service"].masked: not set
 
 UBTU-22-255025 NOT_APPLICABLE
   ssh.setting NOT_APPLICABLE: applies is false: params.setting != "" && params.pattern != "" && sshd.present

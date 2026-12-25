@@ -33,7 +33,8 @@ violations:
   key: m.source
   text: >-
     "Match " + m.criteria + " sets " +
-    (params.setting in m.settings && !m.settings[params.setting].value.matches("^(?i:" + params.pattern + ")$") ? params.setting : params.setting_2) +
+    [params.setting, params.setting_2].filter(k, k != "" && k in m.settings &&
+      !m.settings[k].value.matches("^(?i:" + (k == params.setting ? params.pattern : params.pattern_2) + ")$")).join(" and ") +
     " to another value"
   allow_empty: true
 tests:

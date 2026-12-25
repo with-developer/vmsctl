@@ -218,6 +218,46 @@ func TestSysctlSaved(t *testing.T) {
 	}
 }
 
+// A line that the boot does not apply is not one that keeps the value, and a wildcard is seen where no line has the name.
+func TestSysctlSavedNotApplied(t *testing.T) {
+	const key = "kernel.randomize_va_space"
+	conf := func(dir, name, text string) func(*hostfs.MemFS) {
+		return func(m *hostfs.MemFS) { m.AddFile(dir+"/"+name, text, 0o644, 0, 0) }
+	}
+	link := func(m *hostfs.MemFS) { m.AddSymlink("/etc/sysctl.d/99-sysctl.conf", "../sysctl.conf") }
+	const etc, lib, line = "/etc/sysctl.d", "/usr/lib/sysctl.d", key + " = 2\n"
+	for name, tt := range map[string]struct {
+		files      []func(*hostfs.MemFS)
+		value      string
+		notApplied bool
+	}{
+		"nothing":                       {nil, "", false},
+		"a line":                        {[]func(*hostfs.MemFS){conf(etc, "10.conf", line)}, "2", false},
+		"in a file that is hidden":      {[]func(*hostfs.MemFS){conf(lib, "99.conf", line), conf(etc, "99.conf", "# nothing\n")}, "2", true},
+		"there, and in one that is not": {[]func(*hostfs.MemFS){conf(lib, "99.conf", line), conf(etc, "99.conf", "# nothing\n"), conf(etc, "10.conf", line)}, "2", false},
+		"masked":                        {[]func(*hostfs.MemFS){conf(lib, "99.conf", line), func(m *hostfs.MemFS) { m.AddSymlink(etc+"/99.conf", "/dev/null") }}, "2", true},
+		"in a dot file":                 {[]func(*hostfs.MemFS){conf(etc, ".99.conf", line)}, "2", true},
+		"in sysctl.conf, linked":        {[]func(*hostfs.MemFS){conf("/etc", "sysctl.conf", line), link}, "2", false},
+		"in sysctl.conf, not linked":    {[]func(*hostfs.MemFS){conf("/etc", "sysctl.conf", line)}, "2", true},
+		"taken out later":               {[]func(*hostfs.MemFS){conf(etc, "10.conf", line), conf(etc, "20.conf", "-"+key+"\n")}, "2", true},
+		"an odd spelling":               {[]func(*hostfs.MemFS){conf(etc, "10.conf", "--"+line)}, "2", true},
+		"a wildcard":                    {[]func(*hostfs.MemFS){conf(etc, "10.conf", "kernel.randomize_* = 0\n")}, "0", true},
+		"a wildcard that leaves it":     {[]func(*hostfs.MemFS){conf(etc, "10.conf", "kernel.randomize_* = 0\n-"+key+"\n")}, "", false},
+		"a wildcard, and a line":        {[]func(*hostfs.MemFS){conf(etc, "10.conf", "kernel.randomize_* = 0\n"+line)}, "2", false},
+	} {
+		m := hostfs.NewMemFS().AddFile("/etc/os-release", "ID=ubuntu\nVERSION_ID=22.04\n", 0o644, 0, 0)
+		for _, add := range tt.files {
+			add(m)
+		}
+		for _, live := range []bool{true, false} {
+			s, _, _ := sysctlOf(t, m, live)
+			if got := s.Saved[key].Value; got != tt.value || slices.Contains(s.SavedNotApplied, key) != tt.notApplied {
+				t.Errorf("%s, live %v: saved %q, not applied %v", name, live, got, s.SavedNotApplied)
+			}
+		}
+	}
+}
+
 // net.ipv4.ip_forward and net.ipv4.conf.all.forwarding are one parameter of the kernel: a check of either must not pass on the line
 // of one while a line of the other turns forwarding on.
 func TestSysctlForwardingHasTwoNames(t *testing.T) {

@@ -651,7 +651,7 @@ func (p *sshdParser) parseFile(name string, depth int) error {
 				case sshdCumulative[key]:
 					prev.Value += " " + value
 					target[key] = prev
-				case p.current == nil && value != prev.Value:
+				case p.current == nil && sshdSame(key, value) != sshdSame(key, prev.Value):
 					p.overridden = append(p.overridden, SSHDOverridden{Keyword: key, Value: value, Source: src})
 				}
 				continue // the first value wins
@@ -660,6 +660,14 @@ func (p *sshdParser) parseFile(name string, depth int) error {
 		}
 	}
 	return sc.Err()
+}
+
+// sshdSame is the value in a form that is equal for two that mean the same: 10m and 600 are the same time.
+func sshdSame(key, value string) string {
+	if key == "clientaliveinterval" || key == "logingracetime" {
+		return sshdSeconds(value)
+	}
+	return value
 }
 
 // include reads the files that an Include line at src names. rest is the line

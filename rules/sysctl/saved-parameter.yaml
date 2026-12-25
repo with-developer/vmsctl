@@ -6,13 +6,15 @@ severity: medium
 description: >-
   Checks that the files of sysctl.d(5) or /etc/sysctl.conf set the kernel parameter named by the parameter `name` (such as net.ipv4.tcp_syncookies)
   to the value of the parameter `value`, and that no line of them sets another value, also in a file that another one of the same name hides. The
-  files are read on a running host too, whose kernel is a check of its own (sysctl.parameter). With `may_be_missing: "yes"` a parameter that no line
-  sets passes. A line with a wildcard is not one that sets it. The profile that uses this check says which parameter and value. Only a profile sets
+  files are read on a running host too, whose kernel is a check of its own (sysctl.parameter). One of the lines has to be applied at boot: a line of a
+  hidden file, of an /etc/sysctl.conf that systemd-sysctl does not read, or with a wildcard is not enough. With `may_be_missing: "yes"` a parameter
+  that no line sets passes. The profile that uses this check says which parameter and value. Only a profile sets
   the parameters.
 description_ko: >-
   sysctl.d(5)의 파일이나 /etc/sysctl.conf가 매개변수 `name`이 가리키는 커널 매개변수(예: net.ipv4.tcp_syncookies)를 매개변수 `value`의 값으로 정하고,
   다른 값으로 정하는 줄이 없는지 확인합니다. 이름이 같은 다른 파일에 가려진 파일의 줄도 봅니다. 실행 중인 호스트에서도 파일을 읽으며, 커널의 현재 값은 따로
-  점검합니다(sysctl.parameter). `may_be_missing: "yes"`이면 어느 줄도 정하지 않은 매개변수는 통과합니다. 와일드카드로 쓴 줄은 인정하지 않습니다. 어느
+  점검합니다(sysctl.parameter). 부팅할 때 실제로 적용되는 줄이 하나는 있어야 합니다. 가려진 파일이나 숨김 파일의 줄, systemd-sysctl이 읽지 않는
+  /etc/sysctl.conf의 줄, 와일드카드로 쓴 줄만으로는 부족합니다. `may_be_missing: "yes"`이면 어느 줄도 정하지 않은 매개변수는 통과합니다. 어느
   매개변수를 어떤 값으로 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
 rationale: >-
   A value that only the running kernel has is gone after the next boot, and of two lines that disagree it takes a close look at the order of the files to
@@ -32,9 +34,11 @@ params:
   value: {type: string, default: "", description: "The value every line must set, for example 1"}
   may_be_missing: {type: string, default: "", description: "\"yes\" when no line has to set it; empty when one has to"}
 failure: >-
-  No configuration file sets the kernel parameter that the profile names, or a line sets another value.
+  No configuration file sets the kernel parameter that the profile names at boot, or a line sets another value.
 expect: >-
-  params.name in sysctl.saved ? sysctl.saved[params.name].value == params.value : params.may_be_missing == "yes"
+  params.name in sysctl.saved
+  ? sysctl.saved[params.name].value == params.value && (params.may_be_missing == "yes" || !(params.name in sysctl.saved_not_applied))
+  : params.may_be_missing == "yes"
 tests:
   - name: set as required
     params: {name: net.ipv4.tcp_syncookies, value: "1"}
@@ -55,6 +59,16 @@ tests:
     params: {name: net.ipv4.tcp_syncookies, value: "1"}
     facts:
       sysctl: {live: true, saved: {"net.ipv4.tcp_syncookies": {value: "1 and 0", explicit: true, source: "/etc/sysctl.conf:3, /etc/sysctl.d/10-x.conf:1"}}}
+    want: FAIL
+  - name: the only line is in a file that another one hides
+    params: {name: net.ipv4.tcp_syncookies, value: "1"}
+    facts:
+      sysctl: {live: true, saved: {"net.ipv4.tcp_syncookies": {value: "1", explicit: true, source: "/usr/lib/sysctl.d/99-stig.conf:1"}}, saved_not_applied: [net.ipv4.tcp_syncookies]}
+    want: FAIL
+  - name: it may be missing, and a wildcard sets another value
+    params: {name: kernel.randomize_va_space, value: "2", may_be_missing: "yes"}
+    facts:
+      sysctl: {live: true, saved: {"kernel.randomize_va_space": {value: "0", explicit: true, source: "/etc/sysctl.d/98.conf:1"}}, saved_not_applied: [kernel.randomize_va_space]}
     want: FAIL
   - name: it may be missing, and is
     params: {name: kernel.randomize_va_space, value: "2", may_be_missing: "yes"}

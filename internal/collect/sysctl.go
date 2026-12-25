@@ -53,9 +53,13 @@ type Sysctl struct {
 	// Saved is what the configuration files say of each parameter, on a running host too, for the standards that ask for the
 	// line as well as for the value in the kernel: every line of a *.conf file of sysctl.d(5) or of /etc/sysctl.conf that sets it by its
 	// name, also in a file that another one of the same name hides. The value is the one of the line, or, when the lines do not agree, all of
-	// them ("0 and 1"); the source lists the lines. A parameter that no line sets is absent; a wildcard
-	// line is not one that sets it by its name. Partial when a file cannot be read.
+	// them ("0 and 1"); the source lists the lines. A parameter that no line names has what wildcard lines set it to, and is absent
+	// when none covers it. Partial when a file cannot be read.
 	Saved map[string]facts.Setting `json:"saved"`
+	// SavedNotApplied are the parameters of Saved that no line surely sets at boot: the only lines are in a file that another one hides, in one
+	// that not every tool reads (a hidden file, an /etc/sysctl.conf that no link in sysctl.d leads to), or are wildcards, or a line takes
+	// the value out again.
+	SavedNotApplied []string `json:"saved_not_applied"`
 }
 
 // sysctlKeys are the only parameters the collector reads, with those of the interfaces the kernel lists
@@ -137,7 +141,7 @@ func (sysctlCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (sysctlCollector) Type() reflect.Type    { return reflect.TypeFor[Sysctl]() }
 
 func (sysctlCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, error) {
-	s := &Sysctl{Live: h.Live, Params: map[string]facts.Setting{}, Saved: map[string]facts.Setting{}}
+	s := &Sysctl{Live: h.Live, Params: map[string]facts.Setting{}, Saved: map[string]facts.Setting{}, SavedNotApplied: []string{}}
 	if h.Image {
 		return engine.Facts{Value: s, Complete: true}, nil
 	}
@@ -165,7 +169,7 @@ func (sysctlCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fact
 		partial, why := s.liveInterfaces(ctx, h.FS)
 		skipped = append(skipped, why...)
 		if problems = append(problems, s.savedIn(h.FS, matches)...); len(problems) > 0 {
-			partial, skipped = append(partial, "saved"), append(skipped, problems...)
+			partial, skipped = append(partial, "saved", "saved_not_applied"), append(skipped, problems...)
 		}
 		return engine.Facts{Value: s, Complete: true, Unknown: unknown, Partial: partial, Skipped: skipped}, nil
 	}
@@ -326,11 +330,12 @@ func sysctlMatches(fsys hostfs.FS) (matches, problems []string, err error) {
 	return matches, problems, nil
 }
 
-// savedIn fills Saved from the files and /etc/sysctl.conf, and returns the ones that cannot be read. A file with the content of an earlier one (a
+// savedIn fills Saved and SavedNotApplied from the files and /etc/sysctl.conf, and returns the ones that cannot be read. A file with the content of an earlier one (a
 // link, or /lib/sysctl.d where /lib is /usr/lib) says nothing new, and a link to /dev/null has no lines.
 func (s *Sysctl) savedIn(fsys hostfs.FS, files []string) (unread []string) {
-	values, sources := map[string][]string{}, map[string][]string{}
-	seen := map[string]bool{}
+	type said struct{ values, sources []string }
+	named, covered := map[string]*said{}, map[string]*said{} // by a line with its name, and by a wildcard
+	contents, seen := map[string][]byte{}, map[string]bool{}
 	for _, file := range append([]string{sysctlConf}, files...) {
 		if target, err := fsys.ReadLink(file); err == nil && isDevNull(path.Dir(file), target) {
 			continue
@@ -342,22 +347,54 @@ func (s *Sysctl) savedIn(fsys hostfs.FS, files []string) (unread []string) {
 			}
 			continue
 		}
+		contents[file] = data
 		if seen[string(data)] {
 			continue
 		}
 		seen[string(data)] = true
 		for _, l := range parseSysctl(file, data) {
-			if !l.hasValue || l.wildcard || !slices.Contains(sysctlKeys, l.key) {
+			if !l.hasValue || !slices.Contains(sysctlKeys, l.key) {
 				continue
 			}
-			if v := sysctlValue(l.key, l.value); !slices.Contains(values[l.key], v) {
-				values[l.key] = append(values[l.key], v)
+			lines := named
+			if l.wildcard {
+				lines = covered
 			}
-			sources[l.key] = append(sources[l.key], l.at)
+			if lines[l.key] == nil {
+				lines[l.key] = &said{}
+			}
+			of := lines[l.key]
+			if v := sysctlValue(l.key, l.value); !slices.Contains(of.values, v) {
+				of.values = append(of.values, v)
+			}
+			of.sources = append(of.sources, l.at)
 		}
 	}
-	for key, v := range values {
-		s.Saved[key] = facts.Setting{Value: strings.Join(v, " and "), Explicit: true, Source: strings.Join(sources[key], ", ")}
+	// What the tools make of the files, as for a mounted root (see Collect).
+	read := func(file string) ([]byte, bool) {
+		data, ok := contents[file]
+		return data, ok
+	}
+	tools := sysctlToolsOf(fsys)
+	procps := sysctlFromFiles(append(sysctlFiles(fsys, files, true, read), sysctlConf), read, tools.dash)
+	systemdFiles := sysctlFiles(fsys, files, false, read)
+	withConf := sysctlFromFiles(append(slices.Clone(systemdFiles), sysctlConf), read, tools.dash)
+	systemd := withConf
+	if !tools.confLast {
+		systemd = sysctlFromFiles(systemdFiles, read, tools.dash)
+	}
+	for _, key := range sysctlKeys {
+		of := named[key]
+		if of == nil && !systemd[key].excluded {
+			of = covered[key]
+		}
+		if of == nil {
+			continue
+		}
+		s.Saved[key] = facts.Setting{Value: strings.Join(of.values, " and "), Explicit: true, Source: strings.Join(of.sources, ", ")}
+		if b := systemd[key]; !b.set || !b.same(procps[key]) || !b.same(withConf[key]) {
+			s.SavedNotApplied = append(s.SavedNotApplied, key)
+		}
 	}
 	return unread
 }
