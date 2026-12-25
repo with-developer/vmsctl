@@ -41,7 +41,7 @@ expect: >-
   ((firewall.ufw.present && "enabled" in firewall.ufw.settings && firewall.ufw.settings["enabled"].value == "yes") && ("ufw.service" in services.units && services.units["ufw.service"].enabled && !services.units["ufw.service"].masked) &&
     firewall.effective["ufw"].value.matches("^(filtered$|review: )")) ||
   ("firewalld.service" in services.units && services.units["firewalld.service"].enabled && !services.units["firewalld.service"].masked &&
-    (services.active.size() == 0 || "firewalld.service" in services.active || firewall.firewalld.keeps_rules) &&
+    (services.active.size() == 0 || ("firewalld.service" in services.active && services.active["firewalld.service"] != "") || firewall.firewalld.keeps_rules) &&
     firewall.effective["firewalld"].value.matches("^(filtered$|review: )")) ||
   ("nftables.service" in services.units && services.units["nftables.service"].enabled && !services.units["nftables.service"].masked) ||
   ("netfilter-persistent.service" in services.units && services.units["netfilter-persistent.service"].enabled && !services.units["netfilter-persistent.service"].masked) ||
