@@ -238,11 +238,11 @@ at의 대기 작업과 순번 파일(RHEL 계열은 /var/spool/at, Debian과 Ubu
 
 crontab·at 명령은 일반 사용자 실행 금지 — 심각도 높음, 파일의 메타데이터를 읽습니다.
 
-/usr/bin/crontab과 /usr/bin/at을 root(Debian과 Ubuntu에서 at을 소유하는 daemon도 가능)가 소유하고, 다른 사용자가 실행할 수 없는지(다른 사용자의 실행 권한 없음, 모드 6750 또는 더 엄격) 확인합니다.
+/usr/bin/crontab과 /usr/bin/at을 root(Debian과 Ubuntu에서 at을 소유하는 daemon도 가능)가 소유하고, 다른 사용자가 실행할 수 없는지(다른 사용자의 권한 없음, 모드 6750 또는 더 엄격) 확인합니다.
 
 **이유.** 예약 작업은 사용자가 사라진 뒤에도 계속 실행됩니다. 모든 사용자가 작업을 예약할 수 있으면 침입자가 흔적을 남겨 둘 수 있는 방법이 늘어납니다.
 
-**조치 방법.** `chmod o-x /usr/bin/crontab /usr/bin/at`을 실행하고, 필요한 사용자는 파일의 그룹을 통해 허용하세요.
+**조치 방법.** 나열된 파일마다 `chmod g-w,o-rwx`를 실행하고, 필요한 사용자는 파일의 그룹을 통해 허용하세요. 다른 계정이 소유한 파일이면 패키지를 다시 설치하세요.
 
 #### `files.cron-files`
 
@@ -266,13 +266,13 @@ root의 crontab(Debian과 Ubuntu는 /var/spool/cron/crontabs/root, RHEL 계열�
 
 #### `files.cron-scripts`
 
-cron 스크립트 디렉터리는 root 소유, 다른 사용자 쓰기 금지 — 심각도 높음, 파일의 메타데이터를 읽습니다.
+cron 스크립트 디렉터리와 anacrontab은 root 소유, 다른 사용자 쓰기 금지 — 심각도 높음, 파일의 메타데이터를 읽습니다.
 
-/etc/cron.hourly, /etc/cron.daily, /etc/cron.weekly, /etc/cron.monthly와 그 안의 스크립트(run-parts가 건너뛰는 숨김 파일과 "~"로 끝나는 백업 파일은 제외)를 root가 소유하고 다른 사람은 쓸 수 없는지(모드 0755 또는 더 엄격) 확인합니다.
+/etc/anacrontab, /etc/cron.d 디렉터리, 그리고 /etc/cron.hourly, /etc/cron.daily, /etc/cron.weekly, /etc/cron.monthly, /etc/cron.yearly와 그 안의 스크립트(run-parts가 건너뛰는 숨김 파일과 "~"로 끝나는 백업 파일은 제외)를 root가 소유하고 다른 사람은 쓸 수 없는지(모드 0755 또는 더 엄격, set-group-ID·스티키 비트는 허용) 확인합니다. /etc/crontab과 /etc/cron.d 안의 파일을 누가 읽을 수 있는지는 files.cron-files가 봅니다.
 
-**이유.** 이 스크립트들은 root 권한으로 정해진 시간에 실행되므로, 하나라도 바꿀 수 있는 사람은 다음 실행 때 root 권한을 얻습니다.
+**이유.** 이 스크립트들과 anacrontab의 명령은 root 권한으로 정해진 시간에 실행되므로, 하나라도 바꿀 수 있는 사람은 다음 실행 때 root 권한을 얻습니다.
 
-**조치 방법.** 나열된 스크립트나 디렉터리마다 `chown root`와 `chmod go-w`를 실행하세요.
+**조치 방법.** 나열된 파일이나 디렉터리마다 `chown root`와 `chmod u-s,go-w`를 실행하세요.
 
 #### `files.cron-spool`
 
@@ -332,7 +332,7 @@ hosts.equiv와 root의 .rhosts는 비공개, 모두를 신뢰하지 않음 — �
 
 **이유.** 이 파일들이 있으면 해당 호스트와 사용자가 rlogin과 rsh로 비밀번호 없이 로그인할 수 있습니다. "+"는 모두에게 열어 줍니다.
 
-**조치 방법.** 파일을 지우세요. r-서비스가 정말 필요하다면 `chmod 600`을 실행하고, "+" 대신 허용할 호스트와 사용자를 하나씩 적으세요.
+**조치 방법.** 파일을 지우세요. r-서비스가 정말 필요하다면 `chown root`와 `chmod 600`을 실행하고, "+" 대신 허용할 호스트와 사용자를 하나씩 적으세요.
 
 #### `files.rhosts-homes`
 
@@ -372,17 +372,17 @@ OpenSSH 서버의 개인 호스트 키(/etc/ssh/ssh_host_*_key와 예전 프로�
 
 **이유.** 개인 호스트 키를 읽은 사람은 이 서버인 척할 수 있습니다. 이 서버를 믿는 클라이언트는 경고 없이 가짜 서버에 로그인하게 됩니다.
 
-**조치 방법.** 나열된 키마다 `chown root:root`와 `chmod 600`을 실행하세요(Red Hat 계열은 `chown root:ssh_keys`와 `chmod 640`). 다른 사람이 키를 읽었을 수 있다면 호스트 키를 새로 만들고, 서버 키가 바뀌었다고 클라이언트에 알리세요.
+**조치 방법.** 나열된 키마다 `chown root:root`와 `chmod 600`을 실행하세요(Red Hat 계열에서 ssh_keys 그룹이 있으면 `chown root:ssh_keys`와 `chmod 640`, RHEL 10에는 이 그룹이 없음). 다른 사람이 키를 읽었을 수 있다면 호스트 키를 새로 만들고, 서버 키가 바뀌었다고 클라이언트에 알리세요.
 
 #### `files.startup-scripts`
 
 시작 스크립트와 유닛은 root 소유, 다른 사용자 쓰기 금지 — 심각도 높음, 파일의 메타데이터를 읽습니다.
 
-SysV init 스크립트, rc.local, /etc/systemd/system의 systemd 유닛(service, timer, socket, path와 그 drop-in 파일), 그리고 /usr/lib/systemd/system과 /lib/systemd/system의 서비스를 root가 소유하고 다른 사람은 쓸 수 없는지(모드 0755 또는 더 엄격) 확인합니다.
+SysV init 스크립트, rc.local, 그리고 systemd가 유닛 디렉터리에서 읽는 것을 root가 소유하고 다른 사람은 쓸 수 없는지(모드 0755 또는 더 엄격, set-group-ID·스티키 비트는 허용) 확인합니다. 유닛 디렉터리는 /etc/systemd/system, /run/systemd/system, /usr/local/lib/systemd/system, /usr/lib/systemd/system, /lib/systemd/system이며, 디렉터리 자체와 그 안의 유닛, 드롭인 디렉터리(app.service.d)와 그 안의 파일, 다른 유닛을 함께 시작하는 링크의 디렉터리(app.service.wants)를 봅니다. systemctl과 portablectl이 쓰는 /etc/systemd와 /run/systemd의 system.control, system.attached에서는 service, socket, 드롭인을 봅니다. 패키지를 지운 뒤 남은 링크처럼 더 이상 없는 유닛을 가리키는 링크는, 그 유닛을 root만 만들 수 있으면 유닛이 없는 것으로 보고, 그 밖의 곳을 가리키면 오류로 처리합니다.
 
-**이유.** 이것들은 부팅할 때 root 권한으로 실행되므로, 하나라도 바꿀 수 있는 사람은 다음 재시작 때 root 권한을 얻습니다.
+**이유.** 이것들은 부팅할 때 root 권한으로 실행되므로, 하나라도 바꿀 수 있는 사람은 다음 재시작 때 root 권한을 얻습니다. 드롭인 디렉터리에 쓸 수 있으면 드롭인 파일로 서비스에 명령을 더할 수 있어 다른 파일을 바꿀 필요도 없습니다.
 
-**조치 방법.** 나열된 파일마다 `chown root`와 `chmod go-w`를 실행하세요.
+**조치 방법.** 나열된 파일이나 디렉터리마다 `chown root`와 `chmod u-s,go-w`를 실행하세요.
 
 #### `files.sudoers-perms`
 
@@ -1194,11 +1194,11 @@ at의 대기 작업과 순번 파일(RHEL 계열은 /var/spool/at, Debian과 Ubu
 
 crontab·at 명령은 일반 사용자 실행 금지 — 심각도 높음, 파일의 메타데이터를 읽습니다.
 
-/usr/bin/crontab과 /usr/bin/at을 root(Debian과 Ubuntu에서 at을 소유하는 daemon도 가능)가 소유하고, 다른 사용자가 실행할 수 없는지(다른 사용자의 실행 권한 없음, 모드 6750 또는 더 엄격) 확인합니다.
+/usr/bin/crontab과 /usr/bin/at을 root(Debian과 Ubuntu에서 at을 소유하는 daemon도 가능)가 소유하고, 다른 사용자가 실행할 수 없는지(다른 사용자의 권한 없음, 모드 6750 또는 더 엄격) 확인합니다.
 
 **이유.** 예약 작업은 사용자가 사라진 뒤에도 계속 실행됩니다. 모든 사용자가 작업을 예약할 수 있으면 침입자가 흔적을 남겨 둘 수 있는 방법이 늘어납니다.
 
-**조치 방법.** `chmod o-x /usr/bin/crontab /usr/bin/at`을 실행하고, 필요한 사용자는 파일의 그룹을 통해 허용하세요.
+**조치 방법.** 나열된 파일마다 `chmod g-w,o-rwx`를 실행하고, 필요한 사용자는 파일의 그룹을 통해 허용하세요. 다른 계정이 소유한 파일이면 패키지를 다시 설치하세요.
 
 #### `files.cron-files`
 
@@ -1222,13 +1222,13 @@ root의 crontab(Debian과 Ubuntu는 /var/spool/cron/crontabs/root, RHEL 계열�
 
 #### `files.cron-scripts`
 
-cron 스크립트 디렉터리는 root 소유, 다른 사용자 쓰기 금지 — 심각도 높음, 파일의 메타데이터를 읽습니다.
+cron 스크립트 디렉터리와 anacrontab은 root 소유, 다른 사용자 쓰기 금지 — 심각도 높음, 파일의 메타데이터를 읽습니다.
 
-/etc/cron.hourly, /etc/cron.daily, /etc/cron.weekly, /etc/cron.monthly와 그 안의 스크립트(run-parts가 건너뛰는 숨김 파일과 "~"로 끝나는 백업 파일은 제외)를 root가 소유하고 다른 사람은 쓸 수 없는지(모드 0755 또는 더 엄격) 확인합니다.
+/etc/anacrontab, /etc/cron.d 디렉터리, 그리고 /etc/cron.hourly, /etc/cron.daily, /etc/cron.weekly, /etc/cron.monthly, /etc/cron.yearly와 그 안의 스크립트(run-parts가 건너뛰는 숨김 파일과 "~"로 끝나는 백업 파일은 제외)를 root가 소유하고 다른 사람은 쓸 수 없는지(모드 0755 또는 더 엄격, set-group-ID·스티키 비트는 허용) 확인합니다. /etc/crontab과 /etc/cron.d 안의 파일을 누가 읽을 수 있는지는 files.cron-files가 봅니다.
 
-**이유.** 이 스크립트들은 root 권한으로 정해진 시간에 실행되므로, 하나라도 바꿀 수 있는 사람은 다음 실행 때 root 권한을 얻습니다.
+**이유.** 이 스크립트들과 anacrontab의 명령은 root 권한으로 정해진 시간에 실행되므로, 하나라도 바꿀 수 있는 사람은 다음 실행 때 root 권한을 얻습니다.
 
-**조치 방법.** 나열된 스크립트나 디렉터리마다 `chown root`와 `chmod go-w`를 실행하세요.
+**조치 방법.** 나열된 파일이나 디렉터리마다 `chown root`와 `chmod u-s,go-w`를 실행하세요.
 
 #### `files.cron-spool`
 
@@ -1368,7 +1368,7 @@ hosts.equiv와 root의 .rhosts는 비공개, 모두를 신뢰하지 않음 — �
 
 **이유.** 이 파일들이 있으면 해당 호스트와 사용자가 rlogin과 rsh로 비밀번호 없이 로그인할 수 있습니다. "+"는 모두에게 열어 줍니다.
 
-**조치 방법.** 파일을 지우세요. r-서비스가 정말 필요하다면 `chmod 600`을 실행하고, "+" 대신 허용할 호스트와 사용자를 하나씩 적으세요.
+**조치 방법.** 파일을 지우세요. r-서비스가 정말 필요하다면 `chown root`와 `chmod 600`을 실행하고, "+" 대신 허용할 호스트와 사용자를 하나씩 적으세요.
 
 #### `files.rhosts-homes`
 
@@ -1414,11 +1414,11 @@ hosts.equiv와 root의 .rhosts는 비공개, 모두를 신뢰하지 않음 — �
 
 시작 스크립트와 유닛은 root 소유, 다른 사용자 쓰기 금지 — 심각도 높음, 파일의 메타데이터를 읽습니다.
 
-SysV init 스크립트, rc.local, /etc/systemd/system의 systemd 유닛(service, timer, socket, path와 그 drop-in 파일), 그리고 /usr/lib/systemd/system과 /lib/systemd/system의 서비스를 root가 소유하고 다른 사람은 쓸 수 없는지(모드 0755 또는 더 엄격) 확인합니다.
+SysV init 스크립트, rc.local, 그리고 systemd가 유닛 디렉터리에서 읽는 것을 root가 소유하고 다른 사람은 쓸 수 없는지(모드 0755 또는 더 엄격, set-group-ID·스티키 비트는 허용) 확인합니다. 유닛 디렉터리는 /etc/systemd/system, /run/systemd/system, /usr/local/lib/systemd/system, /usr/lib/systemd/system, /lib/systemd/system이며, 디렉터리 자체와 그 안의 유닛, 드롭인 디렉터리(app.service.d)와 그 안의 파일, 다른 유닛을 함께 시작하는 링크의 디렉터리(app.service.wants)를 봅니다. systemctl과 portablectl이 쓰는 /etc/systemd와 /run/systemd의 system.control, system.attached에서는 service, socket, 드롭인을 봅니다. 패키지를 지운 뒤 남은 링크처럼 더 이상 없는 유닛을 가리키는 링크는, 그 유닛을 root만 만들 수 있으면 유닛이 없는 것으로 보고, 그 밖의 곳을 가리키면 오류로 처리합니다.
 
-**이유.** 이것들은 부팅할 때 root 권한으로 실행되므로, 하나라도 바꿀 수 있는 사람은 다음 재시작 때 root 권한을 얻습니다.
+**이유.** 이것들은 부팅할 때 root 권한으로 실행되므로, 하나라도 바꿀 수 있는 사람은 다음 재시작 때 root 권한을 얻습니다. 드롭인 디렉터리에 쓸 수 있으면 드롭인 파일로 서비스에 명령을 더할 수 있어 다른 파일을 바꿀 필요도 없습니다.
 
-**조치 방법.** 나열된 파일마다 `chown root`와 `chmod go-w`를 실행하세요.
+**조치 방법.** 나열된 파일이나 디렉터리마다 `chown root`와 `chmod u-s,go-w`를 실행하세요.
 
 #### `files.sudoers-perms`
 

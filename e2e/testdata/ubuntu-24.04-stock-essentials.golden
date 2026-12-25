@@ -107,14 +107,14 @@ ES-13 FAIL
   files.cron-files FAIL
     - /etc/cron.d/e2scrub_all: root:root 0644 — mode 0644 exceeds 0640  [/etc/cron.d/e2scrub_all]
   files.cron-scripts PASS
+    - /etc/anacrontab: does not exist  [/etc/anacrontab]
+    - /etc/cron.d: root:root 0755  [/etc/cron.d]
     - /etc/cron.daily: root:root 0755  [/etc/cron.daily]
     - /etc/cron.daily/apt-compat: root:root 0755  [/etc/cron.daily/apt-compat]
     - /etc/cron.daily/dpkg: root:root 0755  [/etc/cron.daily/dpkg]
     - /etc/cron.hourly: does not exist  [/etc/cron.hourly]
     - /etc/cron.hourly/*: no matching files  [/etc/cron.hourly/*]
     - /etc/cron.monthly: does not exist  [/etc/cron.monthly]
-    - /etc/cron.monthly/*: no matching files  [/etc/cron.monthly/*]
-    - /etc/cron.weekly: does not exist  [/etc/cron.weekly]
     - …
   files.cron-spool PASS
     - /var/spool/cron/crontabs/*: no matching files  [/var/spool/cron/crontabs/*]
@@ -150,7 +150,7 @@ ES-16 PASS
     - /etc/rc.d/rc.local: does not exist  [/etc/rc.d/rc.local]
     - /etc/rc.local: does not exist  [/etc/rc.local]
     - /etc/systemd/system: root:root 0755  [/etc/systemd/system]
-    - /etc/systemd/system/*.d/*.conf: no matching files  [/etc/systemd/system/*.d/*.conf]
+    - /etc/systemd/system.attached: does not exist  [/etc/systemd/system.attached]
     - …
 
 ES-17 PASS

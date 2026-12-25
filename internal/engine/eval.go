@@ -846,14 +846,19 @@ func (e *evalEnv) evalFile(spec *FileSpec) outcome {
 				problems = append(problems, obs.Err)
 			case obs.DanglingLink != "":
 				// Not missing: the file appears as soon as the target is
-				// created, so this can fail but never pass.
+				// created, so this can fail but never pass, except in the
+				// directories that the check names (dead_links_to).
 				text := fmt.Sprintf("%s: symbolic link to %s, which does not exist", p, obs.DanglingTarget)
 				if obs.DanglingLink != p {
 					text = fmt.Sprintf("%s: %s is a symbolic link to %s, which does not exist", p, obs.DanglingLink, obs.DanglingTarget)
 				}
-				if outcomeStatus(spec.Missing) == StatusFail {
+				switch {
+				case obs.DanglingLink == p && slices.Contains(spec.DeadLinksTo, obs.DanglingDir):
+					// Only root can create this target, so nobody else decides what appears.
+					add(outcomeStatus(spec.Missing), p, text)
+				case outcomeStatus(spec.Missing) == StatusFail:
 					add(StatusFail, p, text)
-				} else {
+				default:
 					problems = append(problems, text)
 				}
 			case obs.Missing:

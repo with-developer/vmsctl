@@ -112,14 +112,15 @@ ES-13 PASS
     - /etc/cron.deny: does not exist  [/etc/cron.deny]
     - /etc/crontab: does not exist  [/etc/crontab]
   files.cron-scripts PASS
+    - /etc/anacrontab: does not exist  [/etc/anacrontab]
+    - /etc/cron.d: does not exist  [/etc/cron.d]
     - /etc/cron.daily: does not exist  [/etc/cron.daily]
     - /etc/cron.daily/*: no matching files  [/etc/cron.daily/*]
     - /etc/cron.hourly: does not exist  [/etc/cron.hourly]
     - /etc/cron.hourly/*: no matching files  [/etc/cron.hourly/*]
     - /etc/cron.monthly: does not exist  [/etc/cron.monthly]
     - /etc/cron.monthly/*: no matching files  [/etc/cron.monthly/*]
-    - /etc/cron.weekly: does not exist  [/etc/cron.weekly]
-    - /etc/cron.weekly/*: no matching files  [/etc/cron.weekly/*]
+    - …
   files.cron-spool PASS
     - /var/spool/cron/crontabs/*: no matching files  [/var/spool/cron/crontabs/*]
   files.cron-spool-rhel PASS
@@ -155,7 +156,7 @@ ES-16 PASS
     - /etc/rc.d/rc.local: does not exist  [/etc/rc.d/rc.local]
     - /etc/rc.local: does not exist  [/etc/rc.local]
     - /etc/systemd/system: root:root 0755  [/etc/systemd/system]
-    - /etc/systemd/system/*.d/*.conf: no matching files  [/etc/systemd/system/*.d/*.conf]
+    - /etc/systemd/system.attached: does not exist  [/etc/systemd/system.attached]
     - …
 
 ES-17 PASS

@@ -141,6 +141,11 @@ type FileSpec struct {
 	// @includedir. A glob's wildcards match names that start with a dot otherwise. omitempty keeps the digest of the
 	// checks that do not use it.
 	SkipNames []string `yaml:"skip_names" json:",omitempty"`
+	// DeadLinksTo are directories where the missing target of a symbolic link counts as a missing file: a unit that was
+	// removed and left the link that enabled it. That holds only while root alone can write the directory and those above
+	// it; any other link to a missing target is an error, because whoever creates the target decides what the file is.
+	// omitempty keeps the digest of the checks that do not use it.
+	DeadLinksTo []string `yaml:"dead_links_to" json:",omitempty"`
 }
 
 // skipped reports whether a glob's match is one of the names the check leaves out.
@@ -535,6 +540,11 @@ func validateFile(p *problems, f *FileSpec) {
 	}
 	if !glob && len(f.SkipNames) > 0 {
 		p.add("file.skip_names only applies to globs")
+	}
+	for _, dir := range f.DeadLinksTo {
+		if err := hostfs.CheckPattern(dir); err != nil || isGlob(dir) {
+			p.add("file.dead_links_to %q must be an absolute, clean path without wildcards", dir)
+		}
 	}
 }
 
