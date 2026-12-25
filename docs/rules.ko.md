@@ -458,11 +458,11 @@ sudoers 파일은 root 소유, 다른 사용자 쓰기 금지 — 심각도 중�
 
 강제 접근 제어가 켜져 있음 — 심각도 중간, 식을 평가합니다.
 
-SELinux는 /etc/selinux/config가 SELINUX=enforcing으로 설정되어 있는지 봅니다(permissive는 정책이 거부했을 일을 기록만 하고, disabled는 정책을 불러오지 않습니다). AppArmor는 apparmor 패키지가 설치되어 있고 그 유닛이 활성화되어 있는지 보며, Ubuntu와 Debian의 기본 상태입니다. 실행 중인 시스템에서는 설정된 모듈이 커널에도 켜져 있어야 합니다. 모듈 없이 시작한 커널(부팅 매개변수로 껐거나 모듈 없이 빌드한 커널로, 컨테이너 환경에서 흔합니다)이거나 부팅 뒤에 `setenforce 0`을 실행했다면 실패합니다. 마운트한 루트에서는 다음 부팅에 적용될 설정만 읽습니다. 이 두 가지만 찾습니다. SELinux는 설정 파일이 있는 모든 호스트에서, AppArmor는 Debian 계열 호스트에서만 봅니다(지원하는 RHEL 계열은 SELinux를 씁니다). systemd가 없으면 AppArmor의 유닛을 읽을 수 없으므로, 이때는 SELinux 설정 파일이 있는 곳에만 적용됩니다. 보안을 강화한 컨테이너 런타임으로 호스트를 감싸는 것처럼 서비스를 다른 방식으로 가두는 호스트라면, 그 이유를 적어 예외(waiver)로 기록하세요.
+SELinux는 /etc/selinux/config가 SELINUX=enforcing으로 설정되어 있는지 봅니다(permissive는 정책이 거부했을 일을 기록만 하고, disabled는 정책을 불러오지 않습니다). 파일은 부팅할 때 libselinux가 읽는 방식대로 읽습니다. SELINUX=와 이 모드 가운데 하나로 시작하는 첫 번째 줄이 적용되고, 값에 따옴표가 있거나 "=" 앞에 공백이 있는 줄은 무시되며, 적용할 줄이 없으면 permissive로 시작합니다. "=" 뒤에 공백이 있는 줄은 일부 버전의 libselinux만 읽으므로, 그 줄에 따라 판정이 달라지면 오류로 표시합니다. AppArmor는 apparmor 패키지가 설치되어 있고 그 유닛이 활성화되어 있는지 보며, Ubuntu와 Debian의 기본 상태입니다. 실행 중인 시스템에서는 설정된 모듈이 커널에도 켜져 있어야 합니다. 모듈 없이 시작한 커널(부팅 매개변수로 껐거나 모듈 없이 빌드한 커널로, 컨테이너 환경에서 흔합니다)이거나 부팅 뒤에 `setenforce 0`을 실행했다면 실패합니다. 마운트한 루트에서는 다음 부팅에 적용될 설정만 읽습니다. 이 두 가지만 찾습니다. SELinux는 설정 파일이 있는 모든 호스트에서, AppArmor는 Debian 계열 호스트에서만 봅니다(지원하는 RHEL 계열은 SELinux를 씁니다). systemd가 없으면 AppArmor의 유닛을 읽을 수 없으므로, 이때는 SELinux 설정 파일이 있는 곳에만 적용됩니다. 보안을 강화한 컨테이너 런타임으로 호스트를 감싸는 것처럼 서비스를 다른 방식으로 가두는 호스트라면, 그 이유를 적어 예외(waiver)로 기록하세요.
 
 **이유.** 강제 접근 제어는 서비스 자체의 권한과 상관없이 침해된 서비스가 닿을 수 있는 범위를 제한합니다. 그래서 웹 서버의 취약점 하나가 호스트의 나머지를 넘겨주지 않습니다.
 
-**조치 방법.** RHEL 계열: /etc/selinux/config에 `SELINUX=enforcing`을 설정하고 `setenforce 1`을 실행하세요(SELinux를 꺼 두었던 호스트는 먼저 `touch /.autorelabel`로 파일에 레이블을 다시 붙이고 재부팅합니다). Debian과 Ubuntu: `apt install apparmor apparmor-utils`, `systemctl enable --now apparmor`. 커널에 모듈이 없다면 커널 부팅 매개변수에서 `apparmor=0`, `selinux=0`이나 이 모듈이 빠진 `lsm=`을 지우고 재부팅하세요. 컨테이너는 호스트의 커널을 그대로 쓰므로 호스트에서 켜야 합니다.
+**조치 방법.** RHEL 계열: /etc/selinux/config에 `SELINUX=enforcing`을 따옴표와 공백 없이 한 번만 설정하고 `setenforce 1`을 실행하세요(SELinux를 꺼 두었던 호스트는 먼저 `touch /.autorelabel`로 파일에 레이블을 다시 붙이고 재부팅합니다). Debian과 Ubuntu: `apt install apparmor apparmor-utils`, `systemctl enable --now apparmor`. 커널에 모듈이 없다면 커널 부팅 매개변수에서 `apparmor=0`, `selinux=0`이나 이 모듈이 빠진 `lsm=`을 지우고 재부팅하세요. 컨테이너는 호스트의 커널을 그대로 쓰므로 호스트에서 켜야 합니다.
 
 #### `services.no-finger`
 
@@ -831,7 +831,7 @@ Debian과 Ubuntu: unattended-upgrades가 설치되어 있고, APT::Periodic::Una
 
 **조치 방법.** Debian이나 Ubuntu: `apt install unattended-upgrades` 후 `dpkg-reconfigure -plow unattended-upgrades`를 실행하면 /etc/apt/apt.conf.d/20auto-upgrades에 `APT::Periodic::Update-Package-Lists "1";`와 `APT::Periodic::Unattended-Upgrade "1";`가 적힙니다. RHEL 계열: `dnf install dnf-automatic` 후 `systemctl enable --now dnf-automatic-install.timer`(또는 /etc/dnf/automatic.conf에 `apply_updates = yes`를 설정하고 dnf-automatic.timer를 켜세요). `problem`이 표시되면 거기에 적힌 원인을 해결하세요. 서비스가 마스크되어 있다면 `systemctl unmask apt-daily.service apt-daily-upgrade.service`, origin 문제라면 /etc/apt/apt.conf.d/50unattended-upgrades를 수정하고(`apt-config dump Unattended-Upgrade`로 적용된 값을 확인), Amazon Linux 2023이라면 `echo latest > /etc/dnf/vars/releasever`를 실행하세요.
 
-## kisa-2026 (리비전 16)
+## kisa-2026 (리비전 17)
 
 주요정보통신기반시설 기술적 취약점 분석·평가 상세가이드 (2026) — Unix 서버
 
@@ -883,7 +883,7 @@ Debian과 Ubuntu: unattended-upgrades가 설치되어 있고, APT::Periodic::Una
 | U-44 | 높음 | tftp·talk 서비스 미사용 | [`services.no-tftp-talk`](#servicesno-tftp-talk) |
 | U-45 | 높음 | 메일 서버 버전 관리 | [`services.review-mail-server`](#servicesreview-mail-server) |
 | U-46 | 높음 | 일반 사용자의 메일 서비스 실행 제한 | [`services.review-mail-server`](#servicesreview-mail-server) |
-| U-47 | 높음 | 메일 릴레이 제한 | [`services.postfix-no-open-relay`](#servicespostfix-no-open-relay), [`services.review-mail-relay-other`](#servicesreview-mail-relay-other) |
+| U-47 | 높음 | 메일 릴레이 제한 | [`services.postfix-no-open-relay`](#servicespostfix-no-open-relay), [`services.review-postfix-relay`](#servicesreview-postfix-relay), [`services.review-mail-relay-other`](#servicesreview-mail-relay-other) |
 | U-48 | 중간 | SMTP 계정 확인 명령 제한 | [`services.postfix-no-vrfy`](#servicespostfix-no-vrfy), [`services.review-mail-relay-other`](#servicesreview-mail-relay-other) |
 | U-49 | 높음 | DNS 서버 버전 관리 | [`services.review-dns-server`](#servicesreview-dns-server) |
 | U-50 | 높음 | DNS 영역 전송 제한 | [`services.bind-restrict-transfer`](#servicesbind-restrict-transfer), [`services.review-dns-other`](#servicesreview-dns-other) |
@@ -1644,21 +1644,21 @@ tftp, talk, ntalk 서비스가 시작되는 경로를 활성화된 유닛, 지�
 
 Postfix가 아무에게나 메일을 중계하지 않음 — 심각도 높음, 위반하는 것을 나열합니다.
 
-/etc/postfix/main.cf에서 Postfix를 오픈 릴레이로 만드는 설정을 찾습니다. 모든 주소나 그 상당 부분과 맞는 항목(프리픽스 길이 0~3이나 static: 테이블)이 있는 mynetworks, 모든 도메인과 맞는 static: 테이블이 있는 relay_domains, 그리고 reject_unauth_destination, defer_unauth_destination, 단독 reject나 defer가 먼저 나오지 않은 채 단독 permit이나 목록의 끝(허용으로 끝납니다)에 이르는 릴레이 목록(smtpd_relay_restrictions)입니다. 수신자 목록이 거부하는 경우는 예외입니다. mynetworks와 relay_domains에 적힌 파일과 mynetworks의 cidr: 테이블은 읽어서 확인하고, 키가 정확히 같아야 하는 테이블(hash:, lmdb: 등)은 모든 주소나 도메인과 맞을 수 없으므로 문제로 보지 않습니다. 읽을 수 없는 파일이나 그 밖의 테이블(regexp:, mysql: 등), 조건부 매크로(${name?value}), 제한 목록에 쓴 제한 클래스(smtpd_restriction_classes)가 있으면 결과는 ERROR입니다. Postfix 2.10 이후의 기본값은 안전하므로, main.cf가 설정한 것만 이 점검을 실패시킬 수 있습니다. 제한 목록에서 쓰는 테이블과 정책 서비스(check_client_access 등), mynetworks_style은 확인하지 않습니다. 이 매개변수나 그 값이 참조하는 매개변수를 덮어쓰는 master.cf 옵션이 있으면 main.cf만으로는 판단할 수 없으므로 결과는 ERROR입니다. Postfix가 시작되어 있고 main.cf가 있을 때 적용되며, 다른 메일 서버는 services.review-mail-relay-other가 봅니다.
+/etc/postfix/main.cf와, 여기에 /etc/postfix/master.cf의 smtpd 서비스(submission 등)별 옵션(-o)을 덮어쓴 설정에서 Postfix를 오픈 릴레이로 만드는 설정을 찾습니다. 모든 주소나 그 상당 부분과 맞는 항목(프리픽스 길이 0~3이나 static: 테이블)이 있는 mynetworks, 모든 도메인과 맞는 static: 테이블이 있는 relay_domains, 그리고 reject_unauth_destination, defer_unauth_destination, 단독 reject나 defer가 먼저 나오지 않은 채 단독 permit이나 목록의 끝(허용으로 끝납니다)에 이르는 릴레이 목록(smtpd_relay_restrictions)입니다. 수신자 목록이 거부하는 경우는 예외입니다. mynetworks와 relay_domains에 적힌 파일과 mynetworks의 cidr: 테이블은 읽어서 확인하고, 키가 정확히 같아야 하는 테이블(hash:, lmdb: 등)은 모든 주소나 도메인과 맞을 수 없으므로 문제로 보지 않습니다. 여기에 그 밖의 테이블(regexp:, mysql: 등)이 있거나 제한 목록에서 거부보다 앞에 한 줄로 모두를 허용할 수 있는 cidr:, regexp:, pcre: 테이블(check_client_access cidr:... 등)이 있고 발견된 문제가 없으면 이 점검은 해당하지 않으며, services.review-postfix-relay가 검토를 요청합니다. warn_if_reject 뒤의 거부는 기록만 남기므로 거부로 보지 않습니다. 읽을 수 없는 파일, 조건부 매크로(${name?value}), 제한 목록에 쓴 제한 클래스(smtpd_restriction_classes)나 static: 테이블, relay_domains를 바꾸는 trivial-rewrite의 옵션이 있으면 결과는 ERROR입니다. Postfix 2.10 이후의 기본값은 안전하므로, main.cf나 master.cf가 설정한 것만 이 점검을 실패시킬 수 있습니다. 제한 목록에서 쓰는 그 밖의 테이블과 정책 서비스(check_client_access 등), mynetworks_style은 확인하지 않습니다. Postfix가 시작되어 있고 main.cf가 있을 때 적용되며, 다른 메일 서버는 services.review-mail-relay-other가 봅니다.
 
 **이유.** 오픈 릴레이는 누구의 스팸이든 대신 보내 주므로 서버가 차단당합니다.
 
-**조치 방법.** `mynetworks`를 자기 네트워크로, `relay_domains`를 메일을 중계할 도메인으로 정하고, 릴레이 제한을 `defer_unauth_destination`(또는 `reject_unauth_destination`)으로 끝내세요. 그보다 앞에 단독 `permit`을 두지 말고, 이것 없이 목록이 끝나지 않게 하세요.
+**조치 방법.** `mynetworks`를 자기 네트워크로, `relay_domains`를 메일을 중계할 도메인으로 정하고, 릴레이 제한을 `defer_unauth_destination`(또는 `reject_unauth_destination`)으로 끝내세요. 그보다 앞에 단독 `permit`을 두지 말고, 이것 없이 목록이 끝나지 않게 하세요. 결과에 서비스 이름이 있으면 /etc/postfix/master.cf에서 그 서비스의 옵션(`-o`)을 고치세요.
 
 #### `services.postfix-no-vrfy`
 
 Postfix가 VRFY 명령에 응답하지 않음 — 심각도 중간, 설정 하나를 비교합니다.
 
-/etc/postfix/main.cf의 disable_vrfy_command를 확인합니다. Postfix는 이 값이 yes(또는 on, true, 1)가 아니면 주소가 존재하는지 알려 주는 VRFY에 응답합니다. 이를 덮어쓰는 master.cf 옵션이 있으면 결과는 ERROR입니다. Postfix가 시작되어 있고 main.cf가 있을 때 적용되며, 다른 메일 서버는 services.review-mail-relay-other가 봅니다.
+/etc/postfix/main.cf의 disable_vrfy_command를, /etc/postfix/master.cf의 smtpd 서비스(submission 등)별 옵션(-o)까지 반영해 확인합니다. Postfix는 이 값이 yes(또는 on, true, 1)가 아니면 주소가 존재하는지 알려 주는 VRFY에 응답합니다. 값에 조건부 매크로(${name?value})가 있으면 결과는 ERROR입니다. Postfix가 시작되어 있고 main.cf가 있을 때 적용되며, 다른 메일 서버는 services.review-mail-relay-other가 봅니다.
 
 **이유.** VRFY가 있으면 누구나 서버에 어떤 계정이 있는지 시험해 볼 수 있습니다.
 
-**조치 방법.** /etc/postfix/main.cf에 `disable_vrfy_command = yes`를 설정하고 Postfix를 다시 불러오세요.
+**조치 방법.** /etc/postfix/main.cf에 `disable_vrfy_command = yes`를 설정하고, /etc/postfix/master.cf에 이를 끄는 옵션(`-o`)이 있으면 지운 뒤 Postfix를 다시 불러오세요.
 
 #### `services.review-anonymous-sharing`
 
@@ -1749,6 +1749,16 @@ NFS 공유 설정 검토 — 심각도 높음, 사람이 검토합니다(`MANUAL
 **이유.** 모두에게 열린 공유는 네트워크의 어떤 호스트에든 공유 파일을 넘겨주고, root_squash가 없거나 anonuid=0인 공유에서는 클라이언트의 root가 서버의 root 권한으로 파일을 읽고 바꿀 수 있습니다.
 
 **조치 방법.** 공유를 확인하세요(`exportfs -v`. NFS-Ganesha는 /etc/ganesha/ganesha.conf의 EXPORT 블록, unfs3는 /etc/exports나 -e 옵션으로 지정한 파일). 각 공유가 필요한 호스트로만 제한되어 있고, "*"는 쓰지 않으며, root_squash를 쓰고 anonuid=0은 쓰지 않는지 봅니다(anonuid=0이면 원격 root가 다시 root가 됩니다).
+
+#### `services.review-postfix-relay`
+
+Postfix의 중계 대상을 정하는 테이블 검토 — 심각도 높음, 사람이 검토합니다(`MANUAL`).
+
+Postfix가 시작되어 있고 mynetworks나 relay_domains에 vmsctl이 확인하지 않는 테이블(mysql:, ldap:, regexp: 등)이 있거나(PostfixAdmin이 이렇게 설정합니다) smtpd_relay_restrictions와 smtpd_recipient_restrictions에서 다른 도메인으로 가는 메일을 거부하기 전에 cidr:, regexp:, pcre: 테이블이 있으며, services.postfix-no-open-relay가 발견한 문제가 없을 때 적용됩니다. 테이블의 내용을 검토할 수 있도록 어떤 매개변수인지 보여 줍니다. 그 밖에는 해당하지 않습니다.
+
+**이유.** 테이블이 모든 주소나 모든 도메인과 맞거나 모든 클라이언트를 허용하면 서버는 누구의 스팸이든 대신 보내 주는 오픈 릴레이가 됩니다.
+
+**조치 방법.** 테이블에 자기 네트워크(`mynetworks`)와 메일을 중계할 도메인(`relay_domains`)만 있는지 확인하세요. `postmap -q example.net mysql:/etc/postfix/relay_domains.cf`처럼 실행하면 자기 것이 아닌 도메인에 테이블이 무엇을 답하는지 볼 수 있습니다. 아무것도 나오지 않아야 합니다. 제한 목록의 테이블은 자기 것이 아닌 클라이언트나 발신자에게 `OK`처럼 허용하는 값을 답하면 안 됩니다. 그 앞에 `reject_unauth_destination`을 두세요.
 
 #### `services.review-remote-root-login`
 
@@ -2265,11 +2275,11 @@ root가 아닌데 UID가 0인 계정을 나열합니다.
 
 강제 접근 제어가 켜져 있음 — 심각도 중간, 식을 평가합니다.
 
-SELinux는 /etc/selinux/config가 SELINUX=enforcing으로 설정되어 있는지 봅니다(permissive는 정책이 거부했을 일을 기록만 하고, disabled는 정책을 불러오지 않습니다). AppArmor는 apparmor 패키지가 설치되어 있고 그 유닛이 활성화되어 있는지 보며, Ubuntu와 Debian의 기본 상태입니다. 실행 중인 시스템에서는 설정된 모듈이 커널에도 켜져 있어야 합니다. 모듈 없이 시작한 커널(부팅 매개변수로 껐거나 모듈 없이 빌드한 커널로, 컨테이너 환경에서 흔합니다)이거나 부팅 뒤에 `setenforce 0`을 실행했다면 실패합니다. 마운트한 루트에서는 다음 부팅에 적용될 설정만 읽습니다. 이 두 가지만 찾습니다. SELinux는 설정 파일이 있는 모든 호스트에서, AppArmor는 Debian 계열 호스트에서만 봅니다(지원하는 RHEL 계열은 SELinux를 씁니다). systemd가 없으면 AppArmor의 유닛을 읽을 수 없으므로, 이때는 SELinux 설정 파일이 있는 곳에만 적용됩니다. 보안을 강화한 컨테이너 런타임으로 호스트를 감싸는 것처럼 서비스를 다른 방식으로 가두는 호스트라면, 그 이유를 적어 예외(waiver)로 기록하세요.
+SELinux는 /etc/selinux/config가 SELINUX=enforcing으로 설정되어 있는지 봅니다(permissive는 정책이 거부했을 일을 기록만 하고, disabled는 정책을 불러오지 않습니다). 파일은 부팅할 때 libselinux가 읽는 방식대로 읽습니다. SELINUX=와 이 모드 가운데 하나로 시작하는 첫 번째 줄이 적용되고, 값에 따옴표가 있거나 "=" 앞에 공백이 있는 줄은 무시되며, 적용할 줄이 없으면 permissive로 시작합니다. "=" 뒤에 공백이 있는 줄은 일부 버전의 libselinux만 읽으므로, 그 줄에 따라 판정이 달라지면 오류로 표시합니다. AppArmor는 apparmor 패키지가 설치되어 있고 그 유닛이 활성화되어 있는지 보며, Ubuntu와 Debian의 기본 상태입니다. 실행 중인 시스템에서는 설정된 모듈이 커널에도 켜져 있어야 합니다. 모듈 없이 시작한 커널(부팅 매개변수로 껐거나 모듈 없이 빌드한 커널로, 컨테이너 환경에서 흔합니다)이거나 부팅 뒤에 `setenforce 0`을 실행했다면 실패합니다. 마운트한 루트에서는 다음 부팅에 적용될 설정만 읽습니다. 이 두 가지만 찾습니다. SELinux는 설정 파일이 있는 모든 호스트에서, AppArmor는 Debian 계열 호스트에서만 봅니다(지원하는 RHEL 계열은 SELinux를 씁니다). systemd가 없으면 AppArmor의 유닛을 읽을 수 없으므로, 이때는 SELinux 설정 파일이 있는 곳에만 적용됩니다. 보안을 강화한 컨테이너 런타임으로 호스트를 감싸는 것처럼 서비스를 다른 방식으로 가두는 호스트라면, 그 이유를 적어 예외(waiver)로 기록하세요.
 
 **이유.** 강제 접근 제어는 서비스 자체의 권한과 상관없이 침해된 서비스가 닿을 수 있는 범위를 제한합니다. 그래서 웹 서버의 취약점 하나가 호스트의 나머지를 넘겨주지 않습니다.
 
-**조치 방법.** RHEL 계열: /etc/selinux/config에 `SELINUX=enforcing`을 설정하고 `setenforce 1`을 실행하세요(SELinux를 꺼 두었던 호스트는 먼저 `touch /.autorelabel`로 파일에 레이블을 다시 붙이고 재부팅합니다). Debian과 Ubuntu: `apt install apparmor apparmor-utils`, `systemctl enable --now apparmor`. 커널에 모듈이 없다면 커널 부팅 매개변수에서 `apparmor=0`, `selinux=0`이나 이 모듈이 빠진 `lsm=`을 지우고 재부팅하세요. 컨테이너는 호스트의 커널을 그대로 쓰므로 호스트에서 켜야 합니다.
+**조치 방법.** RHEL 계열: /etc/selinux/config에 `SELINUX=enforcing`을 따옴표와 공백 없이 한 번만 설정하고 `setenforce 1`을 실행하세요(SELinux를 꺼 두었던 호스트는 먼저 `touch /.autorelabel`로 파일에 레이블을 다시 붙이고 재부팅합니다). Debian과 Ubuntu: `apt install apparmor apparmor-utils`, `systemctl enable --now apparmor`. 커널에 모듈이 없다면 커널 부팅 매개변수에서 `apparmor=0`, `selinux=0`이나 이 모듈이 빠진 `lsm=`을 지우고 재부팅하세요. 컨테이너는 호스트의 커널을 그대로 쓰므로 호스트에서 켜야 합니다.
 
 #### `packages.absent`
 
