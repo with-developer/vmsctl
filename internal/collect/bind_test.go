@@ -62,10 +62,12 @@ func TestBindIncompleteAndAbsent(t *testing.T) {
 }
 
 const (
-	// closedBind lets nobody in, openBind lets everybody transfer and update a zone, and plainBind sets nothing.
-	closedBind = "options { allow-transfer { none; }; };\nzone \"corp.test\" { type master; file \"corp\"; };\n"
-	openBind   = "options { allow-transfer { any; }; allow-update { any; }; };\nzone \"corp.test\" { type master; file \"corp\"; };\n"
-	plainBind  = "zone \"corp.test\" { type master; file \"corp\"; };\n"
+	// closedBind lets nobody in, openBind lets everybody transfer and update a zone, plainBind sets nothing, and patternBind includes the
+	// files that a pattern matches.
+	closedBind  = "options { allow-transfer { none; }; };\nzone \"corp.test\" { type master; file \"corp\"; };\n"
+	openBind    = "options { allow-transfer { any; }; allow-update { any; }; };\nzone \"corp.test\" { type master; file \"corp\"; };\n"
+	patternBind = "include \"/etc/bind/zones.d/*.conf\";\n"
+	plainBind   = "zone \"corp.test\" { type master; file \"corp\"; };\n"
 )
 
 // bindHost is a captured distribution with BIND, whose usual named.conf is text. startNamed starts its unit; OpenRC does so already.
@@ -131,6 +133,21 @@ func TestBindStartVerdicts(t *testing.T) {
 		{"no allow-transfer, and the program is a link to another BIND", "debian-13", plainBind, func(m *hostfs.MemFS) {
 			m.AddSymlink("/usr/sbin/named", "/opt/bind/sbin/named").AddFile("/opt/bind/sbin/named", "\x7fELF2", 0o755, 0, 0)
 		}, "FAIL", "PASS", false},
+
+		{"an open zone in a file that a pattern matches, BIND 9.18", "debian-12", patternBind, zoneFiles, "FAIL", "FAIL", false},
+		{"an open zone in a file that a pattern matches, BIND 9.20", "debian-13", patternBind, zoneFiles, "FAIL", "FAIL", false},
+		{"an open zone in a file that a pattern matches, BIND 9.20 of Alpine", "alpine-3.22", patternBind, zoneFiles, "FAIL", "FAIL", false},
+		{"a pattern that matches safe zones", "ubuntu-22.04", closedBind + patternBind, func(m *hostfs.MemFS) {
+			m.AddFile("/etc/bind/zones.d/a.conf", "zone \"a.test\" { type master; file \"a\"; };\n", 0o644, 0, 0)
+		}, "PASS", "PASS", false},
+		{"a pattern, and a BIND that takes none", "rocky-9", patternBind, zoneFiles, "ERROR", "ERROR", false}, // it does not start
+		{"a pattern, and a version that is not known", "debian-12", patternBind, func(m *hostfs.MemFS) {
+			zoneFiles(m)
+			m.AddFile("/var/lib/dpkg/status", "", 0o644, 0, 0)
+		}, "ERROR", "ERROR", false},
+		{"a pattern that matches a file of keys in a directory of its own", "debian-12", closedBind + "include \"/etc/bind/keys/*.key\";\n", func(m *hostfs.MemFS) {
+			m.AddFile("/etc/bind/keys/xfer.key", "key xfer { algorithm hmac-sha256; secret \"PLANTED==\"; };\n", 0o640, 0, 0)
+		}, "ERROR", "ERROR", false},
 
 		{"OPTIONS of /etc/default/named", "debian-12", closedBind, func(m *hostfs.MemFS) {
 			m.AddFile("/etc/default/named", "RESOLVCONF=no\nOPTIONS=\"-u bind -c /etc/bind/site.conf\"\n", 0o644, 0, 0).AddFile("/etc/bind/site.conf", openBind, 0o644, 0, 0)
@@ -235,6 +252,12 @@ func TestBindStartVerdicts(t *testing.T) {
 	}
 }
 
+// zoneFiles are files for the include of patternBind: a safe zone, and an open one.
+func zoneFiles(m *hostfs.MemFS) {
+	m.AddFile("/etc/bind/zones.d/a.conf", "zone \"a.test\" { type master; file \"a\"; allow-transfer { none; }; };\n", 0o644, 0, 0).
+		AddFile("/etc/bind/zones.d/b.conf", "zone \"b.test\" { type master; file \"b\"; allow-transfer { any; }; allow-update { any; }; };\n", 0o644, 0, 0)
+}
+
 // namedChroot starts named-chroot.service instead of named.service.
 func namedChroot(m *hostfs.MemFS) {
 	m.AddSymlink("/etc/systemd/system/multi-user.target.wants/named-chroot.service", "/usr/lib/systemd/system/named-chroot.service").AddDir("/var/named/chroot/etc/named", 0o750, 0, 0)
@@ -306,8 +329,8 @@ func TestNamedOptions(t *testing.T) {
 	}
 }
 
-// Only the version of the package that has the program tells BIND's default.
-func TestBindDefaultTransfer(t *testing.T) {
+// Only the version of the package that has the program tells BIND's default, and whether it takes patterns.
+func TestBindVersions(t *testing.T) {
 	status := func(packages ...string) string {
 		text := ""
 		for _, p := range packages {
@@ -317,26 +340,26 @@ func TestBindDefaultTransfer(t *testing.T) {
 		return text
 	}
 	tests := []struct {
-		program string
-		status  string
-		want    string
+		program        string
+		status         string
+		oldest, newest int
 	}{
-		{"/usr/sbin/named", status("bind9 1:9.20.0-1 installed"), "none"},
-		{"/usr/sbin/named", status("bind9 1:9.21.3-1 installed"), "none"},
-		{"/usr/sbin/named", status("bind9 10.0.1 installed"), "none"},
-		{"/usr/sbin/named", status("bind9 1:9.19.24-1 installed"), "any"},
-		{"/usr/sbin/named", status("bind9 1:9.18.49-1~deb12u3 installed"), "any"},
-		{"/usr/sbin/named", status("bind9 1:9.20.30-1 half-configured"), "any"},
-		{"/usr/sbin/named", status("bind9 9.x installed"), "any"},
-		{"/usr/sbin/named", status("bind 32:9.20.1-1 installed", "bind9.18 32:9.18.29-1 installed"), "any"},
-		{"/usr/sbin/named", status("bind9-libs 1:9.20.30-1 installed"), "any"},
-		{"/usr/local/sbin/named", status("bind9 1:9.20.0-1 installed"), "any"},
-		{"/usr/sbin/named", "", "any"},
+		{"/usr/sbin/named", status("bind9 1:9.20.0-1 installed"), 9020, 9020},
+		{"/usr/sbin/named", status("bind9 1:9.21.3-1 installed"), 9021, 9021},
+		{"/usr/sbin/named", status("bind9 10.0.1 installed"), 10000, 10000},
+		{"/usr/sbin/named", status("bind9 1:9.19.24-1 installed"), 9019, 9019},
+		{"/usr/sbin/named", status("bind9 1:9.18.49-1~deb12u3 installed"), 9018, 9018},
+		{"/usr/sbin/named", status("bind9 1:9.20.30-1 half-configured"), 0, 0},
+		{"/usr/sbin/named", status("bind9 9.x installed"), 0, 0},
+		{"/usr/sbin/named", status("bind 32:9.20.1-1 installed", "bind9.18 32:9.18.29-1 installed"), 9018, 9020},
+		{"/usr/sbin/named", status("bind9-libs 1:9.20.30-1 installed"), 0, 0},
+		{"/usr/local/sbin/named", status("bind9 1:9.20.0-1 installed"), 0, 0},
+		{"/usr/sbin/named", "", 0, 0},
 	}
 	for _, tt := range tests {
 		h := hostfs.NewTestHost(hostfs.NewMemFS().AddFile("/var/lib/dpkg/status", tt.status, 0o644, 0, 0), nil, false)
-		if got := defaultTransfer(t.Context(), h, tt.program); got != tt.want {
-			t.Errorf("%s, %q: %s, want %s", tt.program, tt.status, got, tt.want)
+		if oldest, newest := bindVersions(t.Context(), h, tt.program); oldest != tt.oldest || newest != tt.newest {
+			t.Errorf("%s, %q: %d to %d, want %d to %d", tt.program, tt.status, oldest, newest, tt.oldest, tt.newest)
 		}
 	}
 }

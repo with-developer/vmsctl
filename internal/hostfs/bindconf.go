@@ -59,13 +59,18 @@ type BindServer struct {
 	Mounted []string
 	// Dir is the working directory, "" for /.
 	Dir string
+	// Patterns says whether an include takes a pattern, as it does since BIND 9.17.0, a development version: known is false when the version is not known. It is only
+	// called when there is one.
+	Patterns func() (yes, known bool)
 }
 
 // bindConfigFiles are the files that the packages are built with: that of Debian and Alpine, and that of the others.
 var bindConfigFiles = []string{"/etc/bind/named.conf", "/etc/named.conf"}
 
 const (
-	bindMaxFiles  = 100
+	bindMaxFiles  = 4096
+	bindMaxBytes  = 64 << 20  // of all files
+	bindMaxLooked = 1_000_000 // names that are compared with the patterns of the includes, and parts of paths that are looked up
 	bindMaxDepth  = 16
 	bindMaxTokens = 1 << 20
 	bindMaxString = 4096 // bytes of a quoted string
@@ -91,8 +96,11 @@ type bindStmt struct {
 	words []string
 	block []bindStmt
 	hasB  bool
-	where string
+	file  string
+	line  int
 }
+
+func (s bindStmt) where() string { return fmt.Sprintf("%s:%d", s.file, s.line) }
 
 // is reports whether the statement is of a kind; BIND takes its name in any case.
 func (s bindStmt) is(kind string) bool {
@@ -106,6 +114,7 @@ func ReadBindConfig(fsys FS, server BindServer) (*BindConfig, error) {
 		return nil, &fs.PathError{Op: "read", Path: bindConfigFiles[0], Err: errors.ErrUnsupported}
 	}
 	p := &bindParser{fsys: fsys, read: sr.readBind, server: server, dir: cmp.Or(server.Dir, "/"), stack: map[string]bool{}}
+	p.mounted = p.mounts()
 	files := []string{server.File}
 	if server.File == "" {
 		files = slices.Clone(bindConfigFiles)
@@ -118,7 +127,7 @@ func ReadBindConfig(fsys FS, server BindServer) (*BindConfig, error) {
 	var used string // the file that is read, without the links to it
 	for _, name := range files {
 		at, _ := p.locate(name)
-		file, _ := inRoot(fsys, "/", cmp.Or(at, "/"))
+		file, _ := followLinks(cmp.Or(at, "/"), fsys.ReadLink)
 		if len(found) > 0 {
 			// Only whether a second file exists matters: it is not read.
 			if _, err := fsys.Stat(file); err == nil && at != "" && file != used {
@@ -137,7 +146,7 @@ func ReadBindConfig(fsys FS, server BindServer) (*BindConfig, error) {
 	}
 	if len(found) > 1 {
 		// named loads one of them, and which was decided when it was built.
-		p.skipped = append(p.skipped, fmt.Sprintf("both %s and %s exist; the first is read", found[0], found[1]))
+		p.problem(fmt.Sprintf("both %s and %s exist; the first is read", found[0], found[1]))
 	}
 	zones, problems := interpretBind(stmts)
 	return &BindConfig{Present: len(found) > 0, Zones: zones, Skipped: slices.Concat(p.skipped, problems)}, nil
@@ -150,37 +159,91 @@ type bindParser struct {
 	// dir is the directory that a path without a leading slash is in: the one the server is started in, until the options name another.
 	dir     string
 	stack   map[string]bool // the files being read: an include of one of them is a cycle
+	mounted []bindMount
 	reads   int
+	bytes   int
+	looked  int
 	tokens  int
+	full    bool // there is more than a limit allows, which is said once
 	skipped []string
+}
+
+// problem adds one of what could not be read. Only the first are kept, so that a file with a problem in every line does not fill the memory.
+func (p *bindParser) problem(text string) { p.skipped = addProblem(p.skipped, errors.New(text)) }
+
+// limit reports whether there is more to read than a limit allows.
+func (p *bindParser) limit(over bool) bool {
+	if over && !p.full {
+		p.full = true
+		p.problem("too many included files")
+	}
+	return p.full
 }
 
 // locate returns where a file that the server names is on the host.
 func (p *bindParser) locate(name string) (string, error) {
-	if !path.IsAbs(name) {
-		name = path.Join(p.dir, name)
-	}
-	name = path.Clean(name)
-	if p.server.Root == "" || p.server.Root == "/" {
-		return name, nil
-	}
-	at, err := inRoot(p.fsys, p.server.Root, name)
+	at, err := p.resolve(name)
 	if err != nil {
 		return "", err
 	}
-	for _, m := range p.server.Mounted {
-		if m != name && !strings.HasPrefix(name, strings.TrimSuffix(m, "/")+"/") {
-			continue
-		}
-		over, err := inRoot(p.fsys, p.server.Root, m)
+	return p.host(at), nil
+}
+
+// resolve returns the full path of a file that the server names, as the server sees it. Below a new root it has no links.
+func (p *bindParser) resolve(name string) (string, error) {
+	if !path.IsAbs(name) {
+		name = p.dir + "/" + name
+	}
+	if p.looked += strings.Count(name, "/"); p.limit(p.looked > bindMaxLooked) || len(name) > bindMaxString {
+		return "", &fs.PathError{Op: "read", Path: name, Err: errors.New("the path is too long")}
+	}
+	if p.server.Root != "" && p.server.Root != "/" {
+		return followLinks(name, func(at string) (string, error) {
+			if slices.ContainsFunc(p.mounted, func(m bindMount) bool { return m.over == at }) {
+				return "", fs.ErrInvalid // a mount is no link, also when what is mounted is named by one
+			}
+			return p.fsys.ReadLink(p.host(at))
+		})
+	}
+	clean := path.Clean(name)
+	if strings.Contains(name+"/", "/../") {
+		// After a link, ".." is the directory above that which the link leads to.
+		there, err := followLinks(name, p.fsys.ReadLink)
 		if err != nil {
 			return "", err
 		}
-		if fi, err := p.fsys.Stat(m); err == nil && fi.Mode.IsDir() == (m != name) && emptyOrMissing(p.fsys, over) {
-			return name, nil
+		if at, err := followLinks(clean, p.fsys.ReadLink); err != nil || at != there {
+			return "", &fs.PathError{Op: "read", Path: name, Err: errors.New("the path goes up from a symbolic link")}
 		}
 	}
-	return at, nil
+	return clean, nil
+}
+
+// host returns where a path without links that the server sees is on the host.
+func (p *bindParser) host(at string) string {
+	for _, m := range p.mounted {
+		if rest, below := strings.CutPrefix(at, m.over); below && (rest == "" || rest[0] == '/') {
+			return m.from + rest
+		}
+	}
+	return path.Join(cmp.Or(p.server.Root, "/"), at)
+}
+
+// bindMount is one of BindServer.Mounted, and where the server sees it.
+type bindMount struct{ from, over string }
+
+// mounts returns the mounts that are still to be made: what is mounted is there and nothing is below the new root yet.
+func (p *bindParser) mounts() (mounted []bindMount) {
+	for _, m := range p.server.Mounted {
+		over, err := followLinks(m, func(at string) (string, error) { return p.fsys.ReadLink(path.Join(p.server.Root, at)) })
+		if err != nil {
+			continue // a path to it is an error too
+		}
+		if _, err := p.fsys.Stat(m); err == nil && emptyOrMissing(p.fsys, path.Join(p.server.Root, over)) {
+			mounted = append(mounted, bindMount{m, over})
+		}
+	}
+	return mounted
 }
 
 // emptyOrMissing reports whether there is nothing at name, or an empty file or directory.
@@ -196,28 +259,28 @@ func emptyOrMissing(fsys FS, name string) bool {
 	return fi.Size == 0
 }
 
-// inRoot returns where name is for a program whose root directory is root: a link there does not lead out of it.
-func inRoot(fsys FS, root, name string) (string, error) {
+// followLinks returns name without links, which readLink reads: one leads to a path from the same root directory, and not out of it.
+func followLinks(name string, readLink func(string) (string, error)) (string, error) {
 	at, rest := "/", strings.Split(strings.Trim(name, "/"), "/")
 	for links := 0; len(rest) > 0; {
 		next := path.Join(at, rest[0]) // ".." of / is /
 		if rest = rest[1:]; next == at {
 			continue
 		}
-		target, err := fsys.ReadLink(path.Join(root, next))
+		target, err := readLink(next)
 		if err != nil {
 			at = next // no link, or nothing there
 			continue
 		}
 		if links++; links > bindMaxDepth {
-			return "", &fs.PathError{Op: "read", Path: path.Join(root, name), Err: errors.New("too many links")}
+			return "", &fs.PathError{Op: "read", Path: name, Err: errors.New("too many links")}
 		}
 		if path.IsAbs(target) {
 			at = "/"
 		}
 		rest = append(strings.Split(strings.Trim(target, "/"), "/"), rest...)
 	}
-	return path.Join(root, at), nil
+	return at, nil
 }
 
 // file parses one file, with its includes spliced in where they appear.
@@ -227,14 +290,14 @@ func (p *bindParser) file(name string, depth int) ([]bindStmt, error) {
 	case err != nil:
 		return nil, err
 	case depth > bindMaxDepth:
-		p.skipped = append(p.skipped, name+": included too deeply")
+		p.problem(name + ": included too deeply")
 		return nil, nil
-	case p.stack[name]:
-		return nil, nil // an include cycle
-	case p.reads >= bindMaxFiles:
-		if !slices.Contains(p.skipped, "too many included files") {
-			p.skipped = append(p.skipped, "too many included files")
+	case p.stack[name]: // BIND goes on until it has too many open files, and does not start
+		if problem := name + ": the file includes itself"; !slices.Contains(p.skipped, problem) {
+			p.problem(problem)
 		}
+		return nil, nil
+	case p.limit(p.reads >= bindMaxFiles || p.bytes > bindMaxBytes || p.looked > bindMaxLooked):
 		return nil, nil
 	}
 	p.reads++
@@ -247,17 +310,22 @@ func (p *bindParser) file(name string, depth int) ([]bindStmt, error) {
 		return nil, err
 	}
 	defer clear(data)
+	p.bytes += len(data)
 	toks, err := bindTokens(name, data, &p.tokens)
 	if err != nil {
-		p.skipped = append(p.skipped, err.Error())
+		p.problem(err.Error())
 		return nil, nil
+	}
+	if n := len(toks); depth > 0 && n > 0 && (toks[n-1].str || toks[n-1].text != ";") {
+		// BIND goes on with the statement in the file that it reads next.
+		p.problem(name + ": the last statement does not end in the file")
 	}
 	stmts, rest, err := bindParse(toks, 0)
 	if err != nil || len(rest) > 0 {
 		if err == nil {
 			err = fmt.Errorf("%s: unbalanced braces", name)
 		}
-		p.skipped = append(p.skipped, err.Error())
+		p.problem(err.Error())
 	}
 	return p.splice(stmts, depth), nil
 }
@@ -269,31 +337,195 @@ func (p *bindParser) splice(stmts []bindStmt, depth int) []bindStmt {
 	var out []bindStmt
 	for _, s := range stmts {
 		if s.is("include") && len(s.words) == 2 && !s.hasB {
-			inc, err := p.file(s.words[1], depth+1)
-			switch {
-			case errors.Is(err, fs.ErrNotExist):
-				p.skipped = append(p.skipped, s.where+": the file that is included does not exist")
-			case err != nil:
-				if pe, ok := errors.AsType[*fs.PathError](err); ok { // the name that the file has is text of the configuration
-					err = pe.Err
-				}
-				p.skipped = append(p.skipped, fmt.Sprintf("%s: the file that is included cannot be read: %v", s.where, err))
-			}
-			out = append(out, inc...)
+			out = append(out, p.include(s.words[1], s.where(), depth+1)...)
 			continue
 		}
 		if s.hasB {
 			s.block = p.splice(s.block, depth)
 		}
 		if s.is("directory") && len(s.words) == 2 {
-			p.dir = path.Join(p.dir, s.words[1])
-			if path.IsAbs(s.words[1]) {
-				p.dir = path.Clean(s.words[1])
+			if dir, err := p.resolve(s.words[1]); err == nil {
+				p.dir = dir
+			} else if !p.full {
+				p.problem(fmt.Sprintf("%s: the directory is not known: %v", s.where(), bindReason(err)))
 			}
 		}
 		out = append(out, s)
 	}
 	return out
+}
+
+// include reads the files of an include statement.
+func (p *bindParser) include(name, where string, depth int) (out []bindStmt) {
+	if p.full {
+		return nil
+	}
+	files, matched := []string{name}, false
+	if HasMeta(name) {
+		known := false
+		if p.server.Patterns != nil {
+			matched, known = p.server.Patterns()
+		}
+		if !known {
+			p.problem(where + ": the include has a pattern, which only BIND 9.18 and later take, and the version of BIND is not known")
+			return nil
+		}
+	}
+	if matched {
+		var err error
+		switch files, err = p.glob(name); {
+		case p.full:
+			return nil
+		case err != nil:
+			p.problem(fmt.Sprintf("%s: the files that match the include cannot be listed: %v", where, bindReason(err)))
+			return nil
+		case len(files) == 0:
+			p.problem(where + ": no file matches the include") // BIND does not start
+		}
+	}
+	for _, f := range files {
+		stmts, err := p.file(f, depth)
+		switch {
+		case p.full:
+		case err != nil && matched: // the name is one of the host
+			p.problem(fmt.Sprintf("%s: %s, which matches the include, cannot be read: %v", where, f, bindReason(err)))
+		case errors.Is(err, fs.ErrNotExist) && HasMeta(name):
+			p.problem(where + ": the file that is included does not exist (BIND before 9.18 takes no pattern)")
+		case errors.Is(err, fs.ErrNotExist):
+			p.problem(where + ": the file that is included does not exist")
+		case err != nil:
+			p.problem(fmt.Sprintf("%s: the file that is included cannot be read: %v", where, bindReason(err)))
+		}
+		out = append(out, stmts...)
+	}
+	return out
+}
+
+// bindReason is err without the name of the file, which is text of the configuration.
+func bindReason(err error) error {
+	if pe, ok := errors.AsType[*fs.PathError](err); ok {
+		return pe.Err
+	}
+	return err
+}
+
+// bindClasses are what a pattern can have a "[" in: a character after a backslash, a class of plain characters and ranges, and one without
+// a "]", which is a character.
+var bindClasses = regexp.MustCompile(`\\.|\[[!^]?([A-Za-z0-9_.](-[A-Za-z0-9])?)+\]|\[[^][\\]*$`)
+
+// glob returns the files that the pattern of an include matches, in the order in which BIND reads them. It is that of glob(3) from the
+// end: BIND opens them all, each on top of the last. It does so in the C locale, where a character is a byte. They have their full path,
+// because one of them may change the directory.
+func (p *bindParser) glob(pattern string) ([]string, error) {
+	if strings.HasSuffix(pattern, "/") {
+		return nil, ErrNotRegular
+	}
+	found := []string{"/"}
+	if !path.IsAbs(pattern) {
+		found[0] = strings.TrimSuffix(p.dir, "/") + "/"
+	}
+	elems := splitPath(pattern)
+	for i, elem := range elems {
+		var match string // elem for path.Match, "" when it is a name
+		if HasMeta(elem) {
+			if rest := bindClasses.ReplaceAllString(elem, ""); strings.ContainsAny(rest, `[\`) {
+				return nil, errors.New("a pattern that vmsctl does not know")
+			}
+			match = bindBytes(bindClasses.ReplaceAllStringFunc(elem, func(c string) string {
+				switch {
+				case c[0] == '[' && c[len(c)-1] != ']':
+					return `\` + c
+				case strings.HasPrefix(c, "[!"):
+					return "[^" + c[2:]
+				}
+				return c
+			}))
+		}
+		var next []string
+		for _, dir := range found {
+			names := []string{elem}
+			if match != "" {
+				var err error
+				if names, err = p.list(dir); err != nil {
+					return nil, err
+				}
+			}
+			for _, name := range names {
+				if p.looked++; p.limit(p.looked > bindMaxLooked) {
+					return nil, nil
+				}
+				if match != "" && !matchElem(match, bindBytes(name), false) {
+					continue
+				}
+				last := i == len(elems)-1
+				switch ok, err := p.exists(dir, name, !last); {
+				case err != nil:
+					return nil, err
+				case ok && last:
+					next = append(next, dir+name)
+				case ok:
+					next = append(next, dir+name+"/")
+				}
+			}
+		}
+		found = next
+	}
+	slices.Sort(found)
+	slices.Reverse(found)
+	return found, nil
+}
+
+// bindBytes returns s with each byte as a character of its own.
+func bindBytes(s string) string {
+	r := make([]rune, len(s))
+	for i := range len(s) {
+		r[i] = rune(s[i])
+	}
+	return string(r)
+}
+
+// list returns the names in a directory of the server, as readdir(3) does.
+func (p *bindParser) list(dir string) ([]string, error) {
+	at, err := p.resolve(dir)
+	if err != nil {
+		return nil, err
+	}
+	entries, truncated, err := ReadDirN(p.fsys, p.host(at), maxGlobMatches)
+	if err != nil {
+		return nil, err
+	}
+	p.limit(truncated)
+	names := []string{".", ".."}
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	for _, m := range p.mounted {
+		if rest, below := strings.CutPrefix(m.over, strings.TrimSuffix(at, "/")+"/"); below {
+			if name, _, _ := strings.Cut(rest, "/"); !slices.Contains(names, name) {
+				names = append(names, name)
+			}
+		}
+	}
+	return names, nil
+}
+
+// exists reports whether the server sees a name in dir, and with isDir also whether that is a directory.
+func (p *bindParser) exists(dir, name string, isDir bool) (bool, error) {
+	at, err := p.locate(dir + name)
+	if err != nil {
+		return false, err
+	}
+	fi, err := p.fsys.Stat(at)
+	if err == nil || !IsMissing(err) {
+		return err == nil && (!isDir || fi.IsDir()), err
+	}
+	// A link that leads nowhere is not passed over: what it leads to may be missing for vmsctl only.
+	if at, err = p.locate(dir); err == nil {
+		if _, err := p.fsys.Lstat(path.Join(at, name)); err == nil {
+			return false, errors.New("a symbolic link leads to a file that does not exist")
+		}
+	}
+	return false, err
 }
 
 type bindTok struct {
@@ -364,12 +596,22 @@ func bindTokens(name string, data []byte, count *int) ([]bindTok, error) {
 			toks = append(toks, bindTok{text: string(data[i+1 : j]), file: name, line: startLine, str: true})
 			i = j + 1
 		default:
-			j := i
-			for j < len(data) && !strings.ContainsRune(" \t\r\n{};\"", rune(data[j])) {
+			// A comment ends a word, and a "!" is one of its own.
+			j := i + 1
+			for c != '!' && j < len(data) && !strings.ContainsRune(" \t\r\n{};\"!#", rune(data[j])) &&
+				!bytes.HasPrefix(data[j:], []byte("//")) && !bytes.HasPrefix(data[j:], []byte("/*")) {
 				j++
 			}
 			toks = append(toks, bindTok{text: string(data[i:j]), file: name, line: line})
-			i = j
+			if i = j; c != '!' && bytes.HasPrefix(data[j:], []byte("/*")) {
+				// BIND reads the slash that closes this comment again: it does not start, unless that begins another comment.
+				end := bytes.Index(data[j+2:], []byte("*/"))
+				if end < 0 {
+					return nil, fmt.Errorf("%s:%d: unterminated comment", name, line)
+				}
+				line += bytes.Count(data[j:j+2+end], []byte("\n"))
+				i += end + 3
+			}
 		}
 	}
 	if *count += len(toks); *count > bindMaxTokens {
@@ -390,7 +632,7 @@ func bindParse(toks []bindTok, depth int) ([]bindStmt, []bindTok, error) {
 			return out, toks, nil
 		}
 		var s bindStmt
-		s.where = toks[0].where()
+		s.file, s.line = toks[0].file, toks[0].line
 		for len(toks) > 0 {
 			t := toks[0]
 			if !t.str && t.text == ";" {
@@ -457,7 +699,7 @@ func (m bindMatch) String() string {
 // away does not match it, so the next element counts; one with a "!" turns away those that it matches.
 func (a *bindACLs) match(list []bindStmt, depth int) (m bindMatch) {
 	if depth > bindMaxDepth {
-		a.problems = append(a.problems, "address match lists nested too deeply")
+		a.problems = addProblem(a.problems, errors.New("address match lists nested too deeply"))
 		return bindMatch{some: true}
 	}
 	var out bindRange // whom it turned away
@@ -482,7 +724,7 @@ func (a *bindACLs) match(list []bindStmt, depth int) (m bindMatch) {
 		case strings.EqualFold(words[0], "none"): // the same as !any, and !none as any
 			sub.in, negated = bindEverybody, !negated
 		default:
-			sub = a.element(words[0], e.where, depth)
+			sub = a.element(words[0], e, depth)
 		}
 		if negated {
 			out |= sub.in &^ m.in
@@ -498,7 +740,7 @@ func (a *bindACLs) match(list []bindStmt, depth int) (m bindMatch) {
 }
 
 // element is what an element that is one word matches: an acl, an address, a key or another keyword.
-func (a *bindACLs) element(word, where string, depth int) bindMatch {
+func (a *bindACLs) element(word string, e bindStmt, depth int) bindMatch {
 	name := strings.ToLower(word)
 	switch {
 	case slices.Contains([]string{"key", "localhost", "localnets", "geoip"}, name):
@@ -513,7 +755,7 @@ func (a *bindACLs) element(word, where string, depth int) bindMatch {
 	case !ok:
 		// BIND does not start with this. The name is not said: what is in the wrong place may be a secret.
 		m = bindMatch{some: true}
-		a.problems = append(a.problems, where+": an acl that is not defined")
+		a.problems = addProblem(a.problems, errors.New(e.where()+": an acl that is not defined"))
 	default:
 		a.matches[name] = bindMatch{some: true} // of an acl in itself
 		m = a.match(list, depth+1)
@@ -584,7 +826,7 @@ func interpretBind(stmts []bindStmt) (zones []BindZone, problems []string) {
 
 // zone reads a zone statement. ok is false for a kind of zone with nothing to transfer or update.
 func (a *bindACLs) zone(s bindStmt, defaults bindDefaults) (z BindZone, ok bool) {
-	z = BindZone{Name: strings.ToLower(strings.TrimSuffix(s.words[1], ".")), Where: s.where}
+	z = BindZone{Name: strings.ToLower(strings.TrimSuffix(s.words[1], ".")), Where: s.where()}
 	file, policy := "", false
 	for _, f := range s.block {
 		switch {
@@ -595,7 +837,7 @@ func (a *bindACLs) zone(s bindStmt, defaults bindDefaults) (z BindZone, ok bool)
 		case f.is("update-policy"): // with a block, or "local;"
 			policy = true
 		case f.is("template"): // BIND 9.21
-			a.problems = append(a.problems, f.where+": the template of a zone is not read")
+			a.problems = addProblem(a.problems, errors.New(f.where()+": the template of a zone is not read"))
 		}
 	}
 	own := defaults.in(a, s.block)
