@@ -164,9 +164,10 @@ func (u *Ufw) startedSinceChange(fsys hostfs.FS) bool {
 }
 
 // ufwSetting reads a variable as ufw-init-functions gets it: from /etc/default/ufw, then ufw.conf, each run by the shell, so the
-// last assignment of all counts. missing is the first file that is not there or empty: ufw does not start then. A file that has
-// anything but assignments can set the variable in ways that are not followed here, which is an error.
+// last assignment of all counts. missing is the first file that is not there or empty: ufw does not start then. What follows anything but
+// an assignment is not read: it can set the variable in ways that are not followed here, which is an error unless the next file sets it.
 func ufwSetting(fsys hostfs.FS, key string) (s facts.Setting, missing string, err error) {
+	var problem error
 	for _, file := range []string{ufwDefaults, ufwConf} {
 		data, err := fsys.ReadFile(file)
 		switch {
@@ -179,6 +180,7 @@ func ufwSetting(fsys hostfs.FS, key string) (s facts.Setting, missing string, er
 			return facts.Setting{}, "", err
 		}
 		text := string(data)
+	assignments:
 		for pos, line := 0, 1; pos < len(text); {
 			switch text[pos] {
 			case '\n':
@@ -195,7 +197,8 @@ func ufwSetting(fsys hostfs.FS, key string) (s facts.Setting, missing string, er
 			source := fmt.Sprintf("%s:%d", file, line)
 			m := shellAssignment.FindStringSubmatch(text[pos:])
 			if m == nil {
-				return facts.Setting{}, "", fmt.Errorf("%s: more than an assignment, so what the shell makes of the file is not known", source)
+				problem = fmt.Errorf("%s: more than an assignment, so what the shell makes of the file is not known", source)
+				break assignments
 			}
 			pos += len(m[0])
 			word, n := shellWord{}, 0
@@ -209,11 +212,15 @@ func ufwSetting(fsys hostfs.FS, key string) (s facts.Setting, missing string, er
 			if m[1] != key {
 				continue
 			}
+			problem = nil
 			if strings.ContainsAny(word.text, "$`") {
-				return facts.Setting{}, "", fmt.Errorf("%s: the value of %s is computed by the shell", source, key)
+				problem = fmt.Errorf("%s: the value of %s is computed by the shell", source, key)
 			}
 			s = facts.Setting{Value: word.text, Explicit: true, Source: source}
 		}
+	}
+	if problem != nil {
+		return facts.Setting{}, "", problem
 	}
 	return s, missing, nil
 }

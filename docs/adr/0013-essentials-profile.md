@@ -245,7 +245,7 @@ Debian 12 that file sets `log_martians` to 0, so a server with ufw and a `log_ma
 - `net.ipv4.ip_forward` and `net.ipv4.conf.all.forwarding` are one parameter here too, and where ufw and sysctl.d disagree on it, `accept_redirects` of `all` is not determined either: the kernel
   sets it to 1 when forwarding is turned off.
 - ufw counts as starting at boot by its unit, or by an enabled init script where there is no unit, as for the other services.
-- What ufw sets is not known, and so the parameters are not, where `ufw.service` or a drop-in has a condition, an assertion or an `ExecCondition=`, or runs something else than `ufw-init`; and where
+- What ufw sets is not known, and so the parameters are not, where `ufw.service` or a drop-in has a condition, an assertion, or a command that runs first and may stop it, or runs something else than `ufw-init`; and where
   `/etc/default/ufw` or `ufw.conf` has more than assignments (a command, an `if`, another file), which are shell code. No package of the supported distributions has any of these (issue #733).
 
 **Defaults.** A parameter that no file sets was `ERROR` always. Eleven of `net.ipv4` now have the kernel's default, as a setting that is not explicit: `accept_source_route`, `log_martians`,

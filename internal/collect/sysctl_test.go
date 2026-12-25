@@ -904,9 +904,17 @@ func TestSysctlOfUfw(t *testing.T) {
 		"an assertion of all services":           {"", []func(*hostfs.MemFS){martians, file("/etc/systemd/system/service.d/a.conf", "[Unit]\nAssertPathExists=/gone\n")}, all, "!", "service.d/a.conf:2", engine.StatusError},
 		"an ExecCondition":                       {"", []func(*hostfs.MemFS){martians, file("/etc/systemd/system/ufw.service.d/a.conf", "[Service]\nExecCondition=/bin/false\n")}, all, "!", "ufw.service.d/a.conf:2", engine.StatusError},
 		"another program":                        {"", []func(*hostfs.MemFS){martians, file("/etc/systemd/system/ufw.service.d/a.conf", "[Service]\nExecStart=\nExecStart=/bin/true\n")}, all, "!", "ufw.service", engine.StatusError},
-		"a drop-in without a condition":          {"", []func(*hostfs.MemFS){martians, file("/etc/systemd/system/ufw.service.d/a.conf", "[Unit]\nAfter=x.service\nConditionPathExists=\n")}, all, "1", ufwFile + ":29", engine.StatusPass},
-		"ufw is off":                             {cis, []func(*hostfs.MemFS){replace("/etc/ufw/ufw.conf", "ENABLED=yes", "ENABLED=no")}, all, "1", "/etc/sysctl.d/99-cis.conf:1", engine.StatusPass},
-		"ufw does not start at boot":             {cis, []func(*hostfs.MemFS){func(m *hostfs.MemFS) { m.AddSymlink("/etc/systemd/system/ufw.service", "/dev/null") }}, all, "1", "/etc/sysctl.d/99-cis.conf:1", engine.StatusPass},
+		"a condition that is taken back":         {"", []func(*hostfs.MemFS){martians, file("/etc/systemd/system/ufw.service.d/a.conf", "[Unit]\nConditionPathExists=/gone\nConditionPathExists=\n")}, all, "1", ufwFile + ":29", engine.StatusPass},
+		"a command before it that may fail":      {"", []func(*hostfs.MemFS){martians, file("/etc/systemd/system/ufw.service.d/a.conf", "[Service]\nExecStartPre=/bin/false\n")}, all, "!", "ufw.service.d/a.conf:2", engine.StatusError},
+		"a condition, and no file": {cis, []func(*hostfs.MemFS){replace("/etc/default/ufw", "IPT_SYSCTL=/etc/ufw/sysctl.conf", "IPT_SYSCTL="),
+			file("/etc/systemd/system/ufw.service.d/a.conf", "[Unit]\nConditionPathExists=/gone\n")}, all, "1", "/etc/sysctl.d/99-cis.conf:1", engine.StatusPass},
+		"a command, and ufw is off": {cis, []func(*hostfs.MemFS){replace("/etc/default/ufw", "IPT_SYSCTL=/etc/ufw/sysctl.conf", ". /x"),
+			replace("/etc/ufw/ufw.conf", "ENABLED=yes", "ENABLED=no")}, all, "1", "/etc/sysctl.d/99-cis.conf:1", engine.StatusPass},
+		"a command, and ufw is masked": {cis, []func(*hostfs.MemFS){replace("/etc/default/ufw", "IPT_SYSCTL=/etc/ufw/sysctl.conf", ". /x"),
+			func(m *hostfs.MemFS) { m.AddSymlink("/etc/systemd/system/ufw.service", "/dev/null") }}, all, "1", "/etc/sysctl.d/99-cis.conf:1", engine.StatusPass},
+		"a drop-in without a condition": {"", []func(*hostfs.MemFS){martians, file("/etc/systemd/system/ufw.service.d/a.conf", "[Unit]\nAfter=x.service\nConditionPathExists=\n")}, all, "1", ufwFile + ":29", engine.StatusPass},
+		"ufw is off":                    {cis, []func(*hostfs.MemFS){replace("/etc/ufw/ufw.conf", "ENABLED=yes", "ENABLED=no")}, all, "1", "/etc/sysctl.d/99-cis.conf:1", engine.StatusPass},
+		"ufw does not start at boot":    {cis, []func(*hostfs.MemFS){func(m *hostfs.MemFS) { m.AddSymlink("/etc/systemd/system/ufw.service", "/dev/null") }}, all, "1", "/etc/sysctl.d/99-cis.conf:1", engine.StatusPass},
 	} {
 		m := fixtureFS(t, "sysctl-ubuntu-24.04").AddFile("/etc/os-release", "ID=ubuntu\nVERSION_ID=24.04\n", 0o644, 0, 0).
 			AddFile("/usr/lib/systemd/systemd", "", 0o755, 0, 0).AddSymlink("/usr/sbin/init", "../lib/systemd/systemd").
@@ -977,6 +985,7 @@ func TestSysctlOfUfwStartedByAScript(t *testing.T) {
 		"forwarding turned off":          {"net.ipv4.ip_forward = 1\n" + redirects + " = 0\n", "net/ipv4/ip_forward=0\n", []string{allForwarding, ipForward, redirects}},
 		"the same, by two names":         {"net.ipv4.conf.all.forwarding = 1\n" + redirects + " = 0\n", "net/ipv4/ip_forward=1\n", nil},
 		"only ufw turns forwarding on":   {redirects + " = 0\n", "net/ipv4/ip_forward=1\n", nil},
+		"on by a wildcard, off by ufw":   {"net.ipv4.conf.*.forwarding = 1\n" + redirects + " = 0\n", "net/ipv4/ip_forward=0\n", []string{allForwarding, ipForward, redirects}},
 		"something else is not the same": {redirects + " = 0\nnet.ipv4.tcp_syncookies = 1\n", "net/ipv4/tcp_syncookies=0\n", []string{"net.ipv4.tcp_syncookies"}},
 	} {
 		m := host(tt.sysctlD, tt.ufw)
@@ -1028,10 +1037,11 @@ func TestSysctlForwardingResetsRedirects(t *testing.T) {
 		"turned on in the end":                {on + off + redirects + on, engine.StatusPass},
 		"turned off, and then the redirects":  {on + off + redirects, engine.StatusPass},
 		"turned off after the redirects":      {on + redirects + off, engine.StatusError},
-		"between two lines of the same value": {redirects + on + off + redirects, engine.StatusError},
+		"between two lines of the same value": {redirects + on + off + redirects, engine.StatusPass},
 		"by the other name":                   {on + redirects + otherOff, engine.StatusError},
 		"by a wildcard":                       {on + redirects + "net.ipv4.conf.*.forwarding = 0\n", engine.StatusError},
 		"another value after it":              {on + redirects + off + strings.ReplaceAll(redirects, "0", "1"), engine.StatusFail},
+		"by the other name, between two":      {on + redirects + otherOff + redirects, engine.StatusError}, // systemd-sysctl keeps the first place
 	} {
 		m := hostfs.NewMemFS().AddFile("/etc/os-release", "ID=ubuntu\nVERSION_ID=24.04\n", 0o644, 0, 0).AddFile("/etc/sysctl.d/99-a.conf", tt.text, 0o644, 0, 0)
 		if got := scanSysctl(t, m)["sysctl.icmp-redirects"]; got.Status != tt.want {
@@ -1041,6 +1051,19 @@ func TestSysctlForwardingResetsRedirects(t *testing.T) {
 		if got := slices.Contains(live.SavedNotApplied, allRedirects); got != (tt.want == engine.StatusError) {
 			t.Errorf("%s: saved, and not applied %v", name, live.SavedNotApplied)
 		}
+	}
+
+	// procps reads /etc/sysctl.conf twice where a link leads to it: a router whose own file comes in between ends with its redirects off.
+	m := hostfs.NewMemFS().AddFile("/etc/os-release", "ID=ubuntu\nVERSION_ID=24.04\n", 0o644, 0, 0).AddFile("/etc/sysctl.conf", off+redirects, 0o644, 0, 0).
+		AddSymlink("/etc/sysctl.d/99-sysctl.conf", "../sysctl.conf").AddFile("/etc/sysctl.d/99-tailscale.conf", on, 0o644, 0, 0)
+	if got := scanSysctl(t, m)["sysctl.icmp-redirects"]; got.Status != engine.StatusPass {
+		t.Errorf("a router with /etc/sysctl.conf: %s (%s)", got.Status, got.Reason)
+	}
+	// The tools of Enterprise Linux 7 ignore a line with a dash, which takes nothing back.
+	m = hostfs.NewMemFS().AddFile("/etc/os-release", "ID=centos\nVERSION_ID=7\n", 0o644, 0, 0).
+		AddFile("/etc/sysctl.d/99-a.conf", redirects+on+off+"-net.ipv4.conf.all.accept_redirects = 1\n", 0o644, 0, 0)
+	if got := scanSysctl(t, m)["sysctl.icmp-redirects"]; got.Status != engine.StatusError {
+		t.Errorf("Enterprise Linux 7: %s (%s)", got.Status, got.Reason)
 	}
 }
 
