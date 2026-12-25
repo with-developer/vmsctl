@@ -573,6 +573,11 @@ func (f *ImageFS) readBind(name string) ([]byte, error) {
 	return f.read(name, anySecret&^bindSecret, MaxReadSize)
 }
 
+// readFstab implements sensitiveReader.
+func (f *ImageFS) readFstab(name string) ([]byte, error) {
+	return f.read(name, anySecret&^fstabSecret, MaxReadSize)
+}
+
 // readLarge reads a file that may be larger than MaxReadSize, up to limit.
 func (f *ImageFS) readLarge(name string, limit int64) ([]byte, error) {
 	return f.read(name, anySecret, limit)

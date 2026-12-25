@@ -42,6 +42,8 @@ func TestDenied(t *testing.T) {
 		{"/home/u/.rhosts", false},
 		{"/root/.bashrc", false},
 		{"/etc/passwd", false},
+		{"/etc/fstab", true},
+		{"/etc/fstab.d", false},
 		{"/etc/login.defs", false},
 		{"/proc/1/task/1/environ", true},
 		{"/proc/kmsg", true},

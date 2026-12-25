@@ -1,0 +1,101 @@
+id: files.mount-option
+version: 1
+title: A directory that the control names is mounted with the required option
+title_ko: 점검 항목이 지정한 디렉터리가 요구하는 옵션으로 마운트됨
+severity: medium
+description: >-
+  Checks that a file system is mounted at a directory with an option, both named by the parameter `mount` (`/home nodev`; the option is nodev,
+  nosuid or noexec, and the directories are those of files.mount-separate). On a running host the options are those that the kernel has for the mount that can be seen there. It
+  fails also when nothing is mounted at the directory, as its files are then on a file system whose options are not its own, and when a line of /etc/fstab
+  or a mount unit for the directory does not have the option, as it is lost at the next boot. The last of nodev and dev in a list counts, `user` and `users` stand for all three
+  options, and the Options= of a drop-in replaces those of /etc/fstab. In a mounted root only the configuration is looked at; for /dev/shm without
+  a line in /etc/fstab, it is what systemd mounts (nodev and nosuid). A bind mount without the option has that of the mount that it shows; what cannot be told is an error.
+  With `not_for_vfat: "yes"` it does not apply where nothing is mounted or a vfat file system is, which has no setuid files (the EFI system partition). The profile
+  that uses this check says which directory and option. Only a profile sets the parameters. Not applicable to a container image.
+description_ko: >-
+  매개변수 `mount`가 정한 디렉터리에 파일 시스템이 해당 옵션으로 마운트되어 있는지 확인합니다(예: `/home nodev`. 옵션은 nodev, nosuid, noexec 중 하나이고, 디렉터리는
+  files.mount-separate와 같습니다). 실행 중인 호스트에서는 그 위치에 실제로 보이는 마운트의 옵션을 커널에서 읽습니다. 디렉터리에 아무것도 마운트되어 있지 않으면
+  파일이 다른 파일 시스템에 있어 자체 옵션이 없으므로 실패합니다. 그 디렉터리에 대한 /etc/fstab의 줄이나 마운트 유닛에 옵션이 없을 때도 다음 부팅에서 옵션이
+  사라지므로 실패합니다. nodev와 dev가 함께 있으면 마지막 것을 따르고, `user`와 `users`는 세 옵션을 모두 뜻하며, 드롭인의 Options=는 /etc/fstab의 옵션을 대체합니다.
+  마운트한 루트에서는 설정만 봅니다. /etc/fstab에 /dev/shm의 줄이 없으면 systemd가 마운트하는 옵션(nodev, nosuid)으로 봅니다. 옵션이 없는 바인드 마운트는 원본 마운트의 옵션을 따르며, 알 수 없는 경우는 오류입니다.
+  `not_for_vfat: "yes"`이면 아무것도 마운트되어 있지 않거나 setuid 파일이 있을 수 없는 vfat 파일 시스템(EFI 시스템 파티션)인 경우 해당하지 않습니다. 어느 디렉터리와
+  옵션인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. 컨테이너 이미지에는 해당하지 않습니다.
+rationale: >-
+  Where users can write, a device file gives access to a disk past the permissions of its files, a setuid file runs as its owner, and any program can be put and run. The
+  options keep the kernel from honoring these on file systems that need none of them.
+rationale_ko: >-
+  사용자가 쓸 수 있는 곳에서는 장치 파일로 파일 권한을 우회해 디스크에 접근하거나, setuid 파일을 소유자 권한으로 실행하거나, 임의의 프로그램을 가져다 실행할 수 있습니다. 이런 기능이
+  필요 없는 파일 시스템에서는 마운트 옵션으로 커널이 허용하지 않게 막습니다.
+remediation: >-
+  Add the option to the directory's line in /etc/fstab (or to Options= of its mount unit or drop-in, if the evidence names one), then run `systemctl daemon-reload` and
+  `mount -o remount <directory>`. A directory without a file system of its own needs one first. For /dev/shm add a line: `tmpfs /dev/shm tmpfs
+  defaults,nodev,nosuid,noexec 0 0`. Try noexec before you rely on it: some installers and services run programs from /tmp, /var/tmp or /home.
+remediation_ko: >-
+  /etc/fstab에서 해당 디렉터리의 줄에 옵션을 추가하고(증거에 마운트 유닛이나 드롭인이 나오면 그 파일의 Options=에 추가) `systemctl daemon-reload`와 `mount -o remount 디렉터리`를
+  실행하세요. 별도 파일 시스템이 아니라면 먼저 파일 시스템을 따로 만들어야 합니다. /dev/shm은 `tmpfs /dev/shm tmpfs defaults,nodev,nosuid,noexec 0 0` 줄을 추가하세요. noexec는 먼저
+  시험해 보세요. /tmp, /var/tmp, /home에서 프로그램을 실행하는 설치 프로그램이나 서비스가 있습니다.
+applies: >-
+  params.mount != "" && !target.image &&
+  (params.not_for_vfat != "yes" || !(mounts.types[params.mount.split(" ")[0]] in ["", "vfat"]))
+params:
+  mount: {type: string, default: "", description: "The directory and the option, for example /home nodev"}
+  not_for_vfat: {type: string, default: "no", description: "yes: not applicable where nothing is mounted, or a vfat file system"}
+failure: >-
+  The directory that the profile names is not mounted with the option that it requires.
+expect: >-
+  mounts.options[params.mount].value == "yes"
+tests:
+  - name: mounted with the option
+    params: {mount: /home nodev}
+    facts:
+      mounts: {options: {/home nodev: {value: "yes", explicit: true, source: "xfs is mounted at /home now with nodev"}}}
+    want: PASS
+  - name: mounted without the option
+    params: {mount: /home nosuid}
+    facts:
+      mounts: {options: {/home nodev: {value: "yes", explicit: true, source: x}, /home nosuid: {value: "no", explicit: true, source: "xfs is mounted at /home now without nosuid"}}}
+    want: FAIL
+  - name: an option that the facts have no answer for
+    params: {mount: /home ro}
+    input: absent
+    facts:
+      mounts: {options: {/home nodev: {value: "yes", explicit: true, source: x}}}
+    want: ERROR
+  - name: the EFI system partition
+    params: {mount: /boot/efi nosuid, not_for_vfat: "yes"}
+    facts:
+      mounts: {types: {/boot/efi: vfat}, options: {/boot/efi nosuid: {value: "no", explicit: true, source: x}}}
+    want: NOT_APPLICABLE
+  - name: a host that boots without EFI
+    params: {mount: /boot/efi nosuid, not_for_vfat: "yes"}
+    facts:
+      mounts: {types: {/boot/efi: ""}, options: {/boot/efi nosuid: {value: "no", explicit: true, source: x}}}
+    want: NOT_APPLICABLE
+  - name: another file system where the EFI system partition is expected
+    params: {mount: /boot/efi nosuid, not_for_vfat: "yes"}
+    facts:
+      mounts: {types: {/boot/efi: ext4}, options: {/boot/efi nosuid: {value: "no", explicit: true, source: x}}}
+    want: FAIL
+  - name: the type of the file system is not known
+    params: {mount: /boot/efi nosuid, not_for_vfat: "yes"}
+    input: absent
+    facts:
+      mounts: {types: {}, options: {/boot/efi nosuid: {value: "yes", explicit: true, source: x}}}
+    want: ERROR
+  - name: the mount table cannot be read
+    params: {mount: /home nodev}
+    input: unavailable
+    unavailable: [mounts]
+    facts:
+      mounts: {options: {}}
+    want: ERROR
+  - name: a container image
+    params: {mount: /home nodev}
+    facts:
+      target: {image: true}
+      mounts: {options: {}}
+    want: NOT_APPLICABLE
+  - name: no profile names a mount
+    facts:
+      mounts: {options: {}}
+    want: NOT_APPLICABLE

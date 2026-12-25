@@ -1988,7 +1988,42 @@ Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 | RHEL-09-215095 | 중간 | 메일 명령(s-nail)이 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-215100 | 높음 | 시스템 전체 암호화 정책(crypto-policies)이 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-215101 | 중간 | 감사 실패를 메일로 알릴 Postfix가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-231010 | 중간 | /home이 별도 파일 시스템임 | [`files.mount-separate`](#filesmount-separate) |
+| RHEL-09-231015 | 중간 | /tmp가 별도 파일 시스템임 | [`files.mount-separate`](#filesmount-separate) |
+| RHEL-09-231020 | 낮음 | /var이 별도 파일 시스템임 | [`files.mount-separate`](#filesmount-separate) |
+| RHEL-09-231025 | 낮음 | /var/log가 별도 파일 시스템임 | [`files.mount-separate`](#filesmount-separate) |
+| RHEL-09-231030 | 낮음 | 감사 로그가 별도 파일 시스템에 있음 | [`files.mount-separate`](#filesmount-separate) |
+| RHEL-09-231035 | 중간 | /var/tmp가 별도 파일 시스템임 | [`files.mount-separate`](#filesmount-separate) |
 | RHEL-09-231040 | 중간 | 자동 마운트 서비스(autofs)가 시작하지 않음 | [`services.no-automount`](#servicesno-automount) |
+| RHEL-09-231045 | 중간 | /home에 nodev 옵션이 있어 장치 파일이 동작하지 않음 | [`files.mount-option`](#filesmount-option) |
+| RHEL-09-231050 | 중간 | /home에 nosuid 옵션이 있어 setuid·setgid 비트가 적용되지 않음 | [`files.mount-option`](#filesmount-option) |
+| RHEL-09-231055 | 중간 | /home에 noexec 옵션이 있어 프로그램을 실행할 수 없음 | [`files.mount-option`](#filesmount-option) |
+| RHEL-09-231065 | 중간 | NFS 공유에 nodev 옵션이 있어 장치 파일이 동작하지 않음 | [`files.mounts-of-kind-option`](#filesmounts-of-kind-option) |
+| RHEL-09-231070 | 중간 | NFS 공유에 noexec 옵션이 있어 프로그램을 실행할 수 없음 | [`files.mounts-of-kind-option`](#filesmounts-of-kind-option) |
+| RHEL-09-231075 | 중간 | NFS 공유에 nosuid 옵션이 있어 setuid·setgid 비트가 적용되지 않음 | [`files.mounts-of-kind-option`](#filesmounts-of-kind-option) |
+| RHEL-09-231080 | 중간 | 이동식 매체에 noexec 옵션이 있어 프로그램을 실행할 수 없음 | [`files.mounts-of-kind-option`](#filesmounts-of-kind-option), [`files.review-removable-mounts`](#filesreview-removable-mounts) |
+| RHEL-09-231085 | 중간 | 이동식 매체에 nodev 옵션이 있어 장치 파일이 동작하지 않음 | [`files.mounts-of-kind-option`](#filesmounts-of-kind-option), [`files.review-removable-mounts`](#filesreview-removable-mounts) |
+| RHEL-09-231090 | 중간 | 이동식 매체에 nosuid 옵션이 있어 setuid·setgid 비트가 적용되지 않음 | [`files.mounts-of-kind-option`](#filesmounts-of-kind-option), [`files.review-removable-mounts`](#filesreview-removable-mounts) |
+| RHEL-09-231095 | 중간 | /boot에 nodev 옵션이 있어 장치 파일이 동작하지 않음 | [`files.mount-option`](#filesmount-option) |
+| RHEL-09-231100 | 중간 | /boot에 nosuid 옵션이 있어 setuid·setgid 비트가 적용되지 않음 | [`files.mount-option`](#filesmount-option) |
+| RHEL-09-231105 | 중간 | /boot/efi에 nosuid 옵션이 있어 setuid·setgid 비트가 적용되지 않음 | [`files.mount-option`](#filesmount-option) |
+| RHEL-09-231110 | 중간 | /dev/shm에 nodev 옵션이 있어 장치 파일이 동작하지 않음 | [`files.mount-option`](#filesmount-option) |
+| RHEL-09-231115 | 중간 | /dev/shm에 noexec 옵션이 있어 프로그램을 실행할 수 없음 | [`files.mount-option`](#filesmount-option) |
+| RHEL-09-231120 | 중간 | /dev/shm에 nosuid 옵션이 있어 setuid·setgid 비트가 적용되지 않음 | [`files.mount-option`](#filesmount-option) |
+| RHEL-09-231125 | 중간 | /tmp에 nodev 옵션이 있어 장치 파일이 동작하지 않음 | [`files.mount-option`](#filesmount-option) |
+| RHEL-09-231130 | 중간 | /tmp에 noexec 옵션이 있어 프로그램을 실행할 수 없음 | [`files.mount-option`](#filesmount-option) |
+| RHEL-09-231135 | 중간 | /tmp에 nosuid 옵션이 있어 setuid·setgid 비트가 적용되지 않음 | [`files.mount-option`](#filesmount-option) |
+| RHEL-09-231140 | 중간 | /var에 nodev 옵션이 있어 장치 파일이 동작하지 않음 | [`files.mount-option`](#filesmount-option) |
+| RHEL-09-231145 | 중간 | /var/log에 nodev 옵션이 있어 장치 파일이 동작하지 않음 | [`files.mount-option`](#filesmount-option) |
+| RHEL-09-231150 | 중간 | /var/log에 noexec 옵션이 있어 프로그램을 실행할 수 없음 | [`files.mount-option`](#filesmount-option) |
+| RHEL-09-231155 | 중간 | /var/log에 nosuid 옵션이 있어 setuid·setgid 비트가 적용되지 않음 | [`files.mount-option`](#filesmount-option) |
+| RHEL-09-231160 | 중간 | /var/log/audit에 nodev 옵션이 있어 장치 파일이 동작하지 않음 | [`files.mount-option`](#filesmount-option) |
+| RHEL-09-231165 | 중간 | /var/log/audit에 noexec 옵션이 있어 프로그램을 실행할 수 없음 | [`files.mount-option`](#filesmount-option) |
+| RHEL-09-231170 | 중간 | /var/log/audit에 nosuid 옵션이 있어 setuid·setgid 비트가 적용되지 않음 | [`files.mount-option`](#filesmount-option) |
+| RHEL-09-231175 | 중간 | /var/tmp에 nodev 옵션이 있어 장치 파일이 동작하지 않음 | [`files.mount-option`](#filesmount-option) |
+| RHEL-09-231180 | 중간 | /var/tmp에 noexec 옵션이 있어 프로그램을 실행할 수 없음 | [`files.mount-option`](#filesmount-option) |
+| RHEL-09-231185 | 중간 | /var/tmp에 nosuid 옵션이 있어 setuid·setgid 비트가 적용되지 않음 | [`files.mount-option`](#filesmount-option) |
+| RHEL-09-231200 | 중간 | /를 제외한 로컬 디스크에 nodev 옵션이 있어 장치 파일이 동작하지 않음 | [`files.mounts-of-kind-option`](#filesmounts-of-kind-option) |
 | RHEL-09-232025 | 중간 | /var/log를 다른 사용자가 쓸 수 없음(0755 이하) | [`files.path-perms`](#filespath-perms) |
 | RHEL-09-232030 | 중간 | /var/log/messages를 아무나 읽을 수 없음(0640 이하) | [`files.path-perms`](#filespath-perms) |
 | RHEL-09-232035 | 중간 | 감사 도구와 rsyslogd를 다른 사용자가 쓸 수 없음(0755 이하) | [`files.path-perms`](#filespath-perms) |
@@ -2303,6 +2338,50 @@ root가 아닌데 UID가 0인 계정을 나열합니다.
 - `path` (string, 기본값 ``): The path to audit, without a trailing slash
 - `perms` (string, 기본값 `x`): The permissions to audit: any of r, w, a, x, in that order
 
+#### `files.mount-option`
+
+점검 항목이 지정한 디렉터리가 요구하는 옵션으로 마운트됨 — 심각도 중간, 식을 평가합니다.
+
+매개변수 `mount`가 정한 디렉터리에 파일 시스템이 해당 옵션으로 마운트되어 있는지 확인합니다(예: `/home nodev`. 옵션은 nodev, nosuid, noexec 중 하나이고, 디렉터리는 files.mount-separate와 같습니다). 실행 중인 호스트에서는 그 위치에 실제로 보이는 마운트의 옵션을 커널에서 읽습니다. 디렉터리에 아무것도 마운트되어 있지 않으면 파일이 다른 파일 시스템에 있어 자체 옵션이 없으므로 실패합니다. 그 디렉터리에 대한 /etc/fstab의 줄이나 마운트 유닛에 옵션이 없을 때도 다음 부팅에서 옵션이 사라지므로 실패합니다. nodev와 dev가 함께 있으면 마지막 것을 따르고, `user`와 `users`는 세 옵션을 모두 뜻하며, 드롭인의 Options=는 /etc/fstab의 옵션을 대체합니다. 마운트한 루트에서는 설정만 봅니다. /etc/fstab에 /dev/shm의 줄이 없으면 systemd가 마운트하는 옵션(nodev, nosuid)으로 봅니다. 옵션이 없는 바인드 마운트는 원본 마운트의 옵션을 따르며, 알 수 없는 경우는 오류입니다. `not_for_vfat: "yes"`이면 아무것도 마운트되어 있지 않거나 setuid 파일이 있을 수 없는 vfat 파일 시스템(EFI 시스템 파티션)인 경우 해당하지 않습니다. 어느 디렉터리와 옵션인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. 컨테이너 이미지에는 해당하지 않습니다.
+
+**이유.** 사용자가 쓸 수 있는 곳에서는 장치 파일로 파일 권한을 우회해 디스크에 접근하거나, setuid 파일을 소유자 권한으로 실행하거나, 임의의 프로그램을 가져다 실행할 수 있습니다. 이런 기능이 필요 없는 파일 시스템에서는 마운트 옵션으로 커널이 허용하지 않게 막습니다.
+
+**조치 방법.** /etc/fstab에서 해당 디렉터리의 줄에 옵션을 추가하고(증거에 마운트 유닛이나 드롭인이 나오면 그 파일의 Options=에 추가) `systemctl daemon-reload`와 `mount -o remount 디렉터리`를 실행하세요. 별도 파일 시스템이 아니라면 먼저 파일 시스템을 따로 만들어야 합니다. /dev/shm은 `tmpfs /dev/shm tmpfs defaults,nodev,nosuid,noexec 0 0` 줄을 추가하세요. noexec는 먼저 시험해 보세요. /tmp, /var/tmp, /home에서 프로그램을 실행하는 설치 프로그램이나 서비스가 있습니다.
+
+**매개변수** (설명은 영어).
+
+- `mount` (string, 기본값 ``): The directory and the option, for example /home nodev
+- `not_for_vfat` (string, 기본값 `no`): yes: not applicable where nothing is mounted, or a vfat file system
+
+#### `files.mount-separate`
+
+점검 항목이 지정한 디렉터리가 별도 파일 시스템임 — 심각도 중간, 식을 평가합니다.
+
+매개변수 `path`가 가리키는 디렉터리가 별도 파일 시스템의 마운트 지점인지 확인합니다. 실행 중인 호스트에서는 커널에 지금 마운트된 것으로 판정하며, 다른 마운트에 가려진 것은 제외하고 심볼릭 링크는 따라갑니다(/var/home으로 이어지는 /home 등). 같은 파일 시스템의 디렉터리를 바인드 마운트한 것이나 하위 볼륨은 공간을 함께 쓰므로 별도 파일 시스템으로 보지 않습니다. 마운트 유닛이 마스크되어 다음 부팅 때 마운트되지 않는 경우에도 실패합니다. 지금 마운트되어 있으면 /etc/fstab이나 마운트 유닛에 설정이 없어도 통과합니다. 마운트한 루트에서는 부팅할 때 마운트되는 것(noauto가 없는 /etc/fstab의 줄과 활성화된 마운트 유닛)으로 판정합니다. 설정에 근거가 없는 자동 마운트 지점처럼 알 수 없는 경우는 오류입니다. 경로는 /boot, /boot/efi, /dev/shm, /home, /tmp, /var, /var/log, /var/log/audit, /var/tmp 중 하나이거나, auditd.conf가 정한 감사 로그의 디렉터리를 뜻하는 `auditd`입니다(감사 로그만 있는 디렉터리여야 합니다). 어느 경로인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. 컨테이너 이미지에는 해당하지 않습니다.
+
+**이유.** 사용자 파일, 로그, 임시 파일이 시스템의 나머지와 같은 파일 시스템을 가득 채우면 서비스가 멈추고 감사 기록이 사라집니다. 별도 파일 시스템이면 더 엄격한 마운트 옵션도 쓸 수 있습니다.
+
+**조치 방법.** 디렉터리에 쓸 파티션이나 논리 볼륨을 만들고 기존 내용을 옮긴 뒤 /etc/fstab에 추가하고, 마운트하거나(`mount 디렉터리`) 호스트를 다시 시작하세요. /tmp는 tmpfs로도 됩니다(`systemctl enable --now tmp.mount`). 증거에 마스크된 유닛이 나오면 마스크를 푸세요(`systemctl unmask 유닛`).
+
+**매개변수** (설명은 영어).
+
+- `path` (string, 기본값 ``): The directory, for example /home; auditd stands for the one that auditd.conf names
+
+#### `files.mounts-of-kind-option`
+
+점검 항목이 지정한 종류의 마운트에 모두 요구하는 옵션이 있음 — 심각도 중간, 위반하는 것을 나열합니다.
+
+종류(매개변수 `kind`)에 해당하는 마운트 중 옵션(`option`: nodev, nosuid, noexec)이 없는 것을 나열합니다. 종류는 `nfs`(NFS 서버의 공유), `partition`(/를 제외한 로컬 디스크), `removable`(이동식 매체에 대한 줄)입니다. 앞의 두 종류는 실행 중인 호스트에 마운트된 것(다른 마운트에 가려진 것 포함)과, 마운트 여부와 관계없이 /etc/fstab의 모든 줄과 활성화된 마운트 유닛을 봅니다. `removable`은 줄과 유닛만 봅니다. /media나 /run/media, CD·DVD·플로피 드라이브, ISO 9660이나 UDF 파일 시스템에 대한 줄이 해당하고, 실행 중인 호스트에서는 커널이 이동식이라고 알려 주는 디스크, USB에 연결된 디스크, 메모리 카드의 줄도 해당합니다. 이동식 매체인지 확실하지 않은 줄은 files.review-removable-mounts가 보여 줍니다. NFS 마운트가 없으면 `nfs`는 해당하지 않습니다. 어느 종류와 옵션인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. 컨테이너 이미지에는 해당하지 않습니다.
+
+**이유.** NFS 서버를 관리하거나 USB 메모리를 가져온 사람이 그 안의 장치 파일, setuid 파일, 프로그램을 마음대로 정할 수 있습니다. 데이터 디스크에 있는 장치 파일도 /dev의 장치 파일과 똑같이 동작합니다.
+
+**조치 방법.** 증거에 나온 /etc/fstab의 줄(또는 마운트 유닛의 Options=)마다 옵션을 추가하고 `systemctl daemon-reload`와 `mount -o remount 디렉터리`를 실행하세요. 줄 없이 마운트된 것은 마운트하는 프로그램이나 명령에서 옵션을 주어야 합니다.
+
+**매개변수** (설명은 영어).
+
+- `kind` (string, 기본값 ``): The kind of mount: nfs, partition or removable
+- `option` (string, 기본값 `nodev`): The option they must have: nodev, nosuid or noexec
+
 #### `files.passwd-perms`
 
 /etc/passwd는 root 소유, 다른 사용자 쓰기 금지 — 심각도 높음, 파일의 메타데이터를 읽습니다.
@@ -2330,6 +2409,20 @@ root가 아닌데 UID가 0인 계정을 나열합니다.
 - `mode` (string, 기본값 ``): The most permissions they may have, for example 0644; empty: the mode is not checked
 - `owner` (string, 기본값 ``): The user who must own them, or several separated by commas; empty: the owner is not checked
 - `paths` (string, 기본값 ``): The files and directories, as absolute paths without wildcards; several are separated by commas (at most 10)
+
+#### `files.review-removable-mounts`
+
+/etc/fstab에서 이동식 매체일 수 있는 디스크 검토 — 심각도 중간, 사람이 검토합니다(`MANUAL`).
+
+/etc/fstab의 줄(과 활성화된 마운트 유닛) 중 디스크에 대한 것이면서 매개변수 `option`의 옵션이 없고, 그 디스크가 이동식 매체인지 vmsctl이 알 수 없는 것을 나열합니다. 마운트 지점이 시스템 디렉터리가 아니면서 디스크가 지금 연결되어 있지 않거나, 커널에 물어볼 수 없는 마운트한 루트를 점검하는 경우입니다. 그런 줄이 없으면 해당하지 않습니다. 이동식 매체가 확실한 줄은 별도 점검(files.mounts-of-kind-option)이 판정합니다. 매개변수는 프로파일만 정합니다.
+
+**이유.** 이 옵션은 이동식 매체에만 요구되는데, `UUID=... /mnt/backup` 같은 줄만으로는 어떤 디스크인지 알 수 없습니다.
+
+**조치 방법.** 이동식 매체에 대한 줄에 nodev, nosuid, noexec를 추가하세요. 예: `UUID=... /mnt/usb vfat noauto,owner,ro,nosuid,nodev,noexec 0 0`
+
+**매개변수** (설명은 영어).
+
+- `option` (string, 기본값 ``): The option that lines for removable media must have: nodev, nosuid or noexec
 
 #### `files.shadow-perms`
 

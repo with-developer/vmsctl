@@ -288,7 +288,10 @@ func (r updateUnitReader) settings(f updateUnitFile) ([]updateUnitLine, error) {
 		}
 	}
 	slices.Sort(order)
-	files := []string{f.file}
+	var files []string
+	if f.file != "" { // a unit that systemd makes itself has drop-ins, too
+		files = append(files, f.file)
+	}
 	for _, name := range order {
 		files = append(files, dropins[name])
 	}
@@ -360,6 +363,8 @@ func usedUnitSetting(section, key string) bool {
 		return key == "Unit" || slices.Contains(timerTriggers, key)
 	case "Service":
 		return key == "ExecStart" || key == "ExecCondition"
+	case "Mount":
+		return key == "What" || key == "Type" || key == "Options"
 	}
 	return false
 }

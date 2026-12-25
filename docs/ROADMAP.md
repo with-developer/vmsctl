@@ -215,7 +215,7 @@ A profile of the STIG for RHEL 9, and more verdicts that were wrong. The release
 
 Candidates for a later 1.x:
 
-- More of the STIG for RHEL 9 (`stig-rhel9`, [docs/stig.md](stig.md#rhel-9), has 198 of its 445 controls): mount options, the audit rules for
+- More of the STIG for RHEL 9 (`stig-rhel9`, [docs/stig.md](stig.md#rhel-9), has 233 of its 445 controls): the audit rules for
   system calls and auditd.conf are the largest groups left.
 - PostgreSQL as an option.
 - Roles beyond viewer, operator and admin, and OIDC inside vmsctl: not now ([ADR 0015](adr/0015-dashboard-sign-in.md); an

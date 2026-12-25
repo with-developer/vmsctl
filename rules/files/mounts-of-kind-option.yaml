@@ -1,0 +1,92 @@
+id: files.mounts-of-kind-option
+version: 1
+title: All mounts of the kind that the control names have the required option
+title_ko: 점검 항목이 지정한 종류의 마운트에 모두 요구하는 옵션이 있음
+severity: medium
+description: >-
+  Lists the mounts of a kind (parameter `kind`) without an option (`option`: nodev, nosuid or noexec). The kinds are `nfs` (shares of an NFS server), `partition` (local disks
+  but the one of /) and `removable` (lines for removable media). For the first two it looks at what is mounted on a running host, also below another mount, and at every line of /etc/fstab and every
+  enabled mount unit, whether it is mounted or not. For `removable` it looks only at the lines and the units: those for /media, /run/media, a CD, DVD or floppy drive, or an ISO 9660 or UDF file
+  system, and on a running host those whose disk the kernel calls removable, is on USB or is a memory card. A line that may be for removable media is listed by
+  files.review-removable-mounts. Without any NFS mount, `nfs` does not apply. The profile that uses this check says which kind and option. Only a profile sets the parameters. Not
+  applicable to a container image.
+description_ko: >-
+  종류(매개변수 `kind`)에 해당하는 마운트 중 옵션(`option`: nodev, nosuid, noexec)이 없는 것을 나열합니다. 종류는 `nfs`(NFS 서버의 공유), `partition`(/를 제외한 로컬 디스크),
+  `removable`(이동식 매체에 대한 줄)입니다. 앞의 두 종류는 실행 중인 호스트에 마운트된 것(다른 마운트에 가려진 것 포함)과, 마운트 여부와 관계없이 /etc/fstab의 모든 줄과 활성화된 마운트 유닛을 봅니다. `removable`은 줄과
+  유닛만 봅니다. /media나 /run/media, CD·DVD·플로피 드라이브, ISO 9660이나 UDF 파일 시스템에 대한 줄이 해당하고, 실행 중인 호스트에서는 커널이 이동식이라고 알려 주는 디스크, USB에
+  연결된 디스크, 메모리 카드의 줄도 해당합니다. 이동식 매체인지 확실하지 않은 줄은 files.review-removable-mounts가 보여 줍니다. NFS 마운트가 없으면 `nfs`는 해당하지 않습니다. 어느 종류와 옵션인지는 이
+  점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. 컨테이너 이미지에는 해당하지 않습니다.
+rationale: >-
+  Whoever controls the NFS server or brings the USB stick decides which device files, setuid files and programs are on it. A device file on a data disk is as good as one in /dev.
+rationale_ko: >-
+  NFS 서버를 관리하거나 USB 메모리를 가져온 사람이 그 안의 장치 파일, setuid 파일, 프로그램을 마음대로 정할 수 있습니다. 데이터 디스크에 있는 장치 파일도 /dev의 장치 파일과 똑같이
+  동작합니다.
+remediation: >-
+  Add the option to each line of /etc/fstab (or Options= of the mount unit) that the evidence names, then run `systemctl daemon-reload` and `mount -o remount <directory>`. What is mounted
+  without a line there has to be mounted with the option by whatever mounts it.
+remediation_ko: >-
+  증거에 나온 /etc/fstab의 줄(또는 마운트 유닛의 Options=)마다 옵션을 추가하고 `systemctl daemon-reload`와 `mount -o remount 디렉터리`를 실행하세요. 줄 없이 마운트된 것은 마운트하는
+  프로그램이나 명령에서 옵션을 주어야 합니다.
+applies: >-
+  params.kind != "" && !target.image && (params.kind != "nfs" || mounts.entries.exists(m, "nfs" in m.kinds))
+params:
+  kind: {type: string, default: "", description: "The kind of mount: nfs, partition or removable"}
+  option: {type: string, default: "nodev", description: "The option they must have: nodev, nosuid or noexec"}
+violations:
+  over: mounts.entries
+  as: m
+  where: >-
+    params.kind in m.kinds && !(params.option in m.options) && (params.kind != "partition" || m.path != "/")
+  key: m.path + " (" + m.source + ")"
+  text: >-
+    m.path + (m.type == "" ? "" : " (" + m.type + ")") + (m.source == "mounted" ? " is mounted now without " : " is set up in " + m.source + " without ") + params.option
+  allow_empty: true
+tests:
+  - name: an NFS share with the option
+    params: {kind: nfs, option: nodev}
+    facts:
+      mounts: {entries: [{path: /data, type: nfs4, kinds: [nfs], options: [nodev], source: "/etc/fstab:4"}]}
+    want: PASS
+  - name: the line has the option, and what is mounted does not
+    params: {kind: nfs, option: nosuid}
+    facts:
+      mounts: {entries: [{path: /data, type: nfs4, kinds: [nfs], options: [nosuid], source: "/etc/fstab:4"}, {path: /data, type: nfs4, kinds: [nfs], options: [], source: mounted}]}
+    want: FAIL
+  - name: no NFS share
+    params: {kind: nfs, option: nodev}
+    facts:
+      mounts: {entries: [{path: /, type: xfs, kinds: [partition], options: [], source: mounted}]}
+    want: NOT_APPLICABLE
+  - name: the root file system needs no nodev
+    params: {kind: partition, option: nodev}
+    facts:
+      mounts: {entries: [{path: /, type: xfs, kinds: [partition], options: [], source: mounted}, {path: /boot, type: xfs, kinds: [partition], options: [nodev], source: mounted}]}
+    want: PASS
+  - name: a disk without nodev
+    params: {kind: partition, option: nodev}
+    facts:
+      mounts: {entries: [{path: /srv, type: xfs, kinds: [partition], options: [nosuid], source: "/etc/fstab:3"}]}
+    want: FAIL
+  - name: a CD drive
+    params: {kind: removable, option: noexec}
+    facts:
+      mounts: {entries: [{path: /media/cd, type: iso9660, kinds: [partition, removable], options: [nodev, nosuid], source: "/etc/fstab:9"}]}
+    want: FAIL
+  - name: no removable media
+    params: {kind: removable, option: noexec}
+    facts:
+      mounts: {entries: [{path: /srv, type: xfs, kinds: [partition], options: [], source: "/etc/fstab:3"}]}
+    want: PASS
+  - name: "/etc/fstab cannot be read"
+    params: {kind: removable, option: noexec}
+    input: incomplete
+    incomplete: [mounts]
+    facts:
+      mounts: {entries: []}
+    want: ERROR
+  - name: a container image
+    params: {kind: partition, option: nodev}
+    facts:
+      target: {image: true}
+      mounts: {entries: []}
+    want: NOT_APPLICABLE

@@ -314,6 +314,11 @@ func (o *osFS) readBind(name string) ([]byte, error) {
 	return o.read(name, anySecret&^bindSecret, MaxReadSize)
 }
 
+// readFstab implements sensitiveReader.
+func (o *osFS) readFstab(name string) ([]byte, error) {
+	return o.read(name, anySecret&^fstabSecret, MaxReadSize)
+}
+
 // readLarge reads a file that may be larger than MaxReadSize, up to limit.
 func (o *osFS) readLarge(name string, limit int64) ([]byte, error) {
 	return o.read(name, anySecret, limit)

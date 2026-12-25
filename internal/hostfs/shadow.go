@@ -37,6 +37,8 @@ type sensitiveReader interface {
 	readSNMP(name string) ([]byte, error)
 	// readBind is the same for the files of BIND.
 	readBind(name string) ([]byte, error)
+	// readFstab is the same for /etc/fstab.
+	readFstab(name string) ([]byte, error)
 }
 
 // nisName is what a line for NIS starts with: "+", "+user" or "+@netgroup", and the same with "-". A name that has something else, such

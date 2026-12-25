@@ -303,6 +303,9 @@ var packageVersions = regexp.MustCompile(`(packages\.installed\[[^]]*\] = \[\{)\
 // goldens leave it out.
 var packageLines = regexp.MustCompile(`(/var/lib/dpkg/status):\d+`)
 
+// dockerMounts matches the file system type of the files that Docker mounts into a container, which is that of the machine it runs on.
+var dockerMounts = regexp.MustCompile(`(/etc/(?:hostname|hosts|resolv\.conf) \(?)(?:ext4|xfs|btrfs)\b`)
+
 // summary is the part of a result that the goldens compare: the OS, every
 // control and check with its status, reason and evidence, and the
 // collectors that did not see everything. Times, IDs and versions are left
@@ -419,6 +422,7 @@ func summary(r *engine.Result) string {
 		}
 	}
 	text := packageVersions.ReplaceAllString(archNames.Replace(b.String()), "$1")
+	text = dockerMounts.ReplaceAllString(text, "${1}disk")
 	return spaces.ReplaceAllString(packageLines.ReplaceAllString(text, "$1"), "\n")
 }
 

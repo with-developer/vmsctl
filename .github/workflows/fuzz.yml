@@ -27,6 +27,7 @@ jobs:
           - {name: FuzzReadResult, pkg: ./internal/output, time: 5m}
           - {name: FuzzExtend, pkg: ./internal/engine, time: 3m}
           - {name: FuzzBindConfig, pkg: ./internal/hostfs, time: 2m}
+          - {name: FuzzFstab, pkg: ./internal/hostfs, time: 2m}
           - {name: FuzzSNMPConfig, pkg: ./internal/hostfs, time: 2m}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

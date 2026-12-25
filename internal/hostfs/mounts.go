@@ -3,6 +3,7 @@ package hostfs
 import (
 	"bufio"
 	"bytes"
+	"errors"
 	"fmt"
 	"path"
 	"strconv"
@@ -16,6 +17,13 @@ type Mount struct {
 	// Type is the filesystem type, e.g. ext4, proc, nfs4, fuse.sshfs.
 	Type   string
 	Source string
+	// ID and Parent are the numbers of this mount and of the one that it is on, and Device is the major:minor of its file system.
+	ID, Parent int
+	Device     string
+	// Root is the directory of the file system that is mounted: another one than "/" for a bind mount or a subvolume.
+	Root string
+	// Options are those of this mount, with nodev, nosuid and noexec, and not those of its file system, which can name an account.
+	Options []string
 }
 
 // ParseMountinfo reads /proc/<pid>/mountinfo (proc(5)) and returns the
@@ -27,7 +35,9 @@ func ParseMountinfo(data []byte, root string) ([]Mount, error) {
 	sc.Buffer(make([]byte, 0, 4096), 1<<20)
 	for line := 1; sc.Scan(); line++ {
 		// ID parent major:minor root mount-point options [optional...] - type source super-options
-		f := strings.Fields(sc.Text())
+		// The kernel escapes a blank in a name, but not what else Unicode calls a space, and a user can name a directory so. A source
+		// can be empty.
+		f := strings.Split(sc.Text(), " ")
 		sep := -1
 		for i := 6; i < len(f); i++ {
 			if f[i] == "-" {
@@ -46,9 +56,56 @@ func ParseMountinfo(data []byte, root string) ([]Mount, error) {
 		if !ok {
 			continue
 		}
-		out = append(out, Mount{Path: rel, Type: f[sep+1], Source: f[sep+2]})
+		id, err1 := strconv.Atoi(f[0])
+		parent, err2 := strconv.Atoi(f[1])
+		if err := errors.Join(err1, err2); err != nil {
+			return nil, fmt.Errorf("mountinfo line %d: unexpected format", line)
+		}
+		out = append(out, Mount{Path: rel, Type: f[sep+1], Source: f[sep+2], ID: id, Parent: parent, Device: f[2], Root: f[3], Options: strings.Split(f[5], ",")})
 	}
 	return out, sc.Err()
+}
+
+// MountTable finds the mounts that can be seen in a list of ParseMountinfo: one that is mounted later on the same point, or on a directory
+// above it, hides those that were there.
+type MountTable struct{ on map[int][]Mount } // by the ID of the mount that they are on, noMount for those on none of the list
+
+const noMount = -1
+
+// NewMountTable returns the table of mounts.
+func NewMountTable(mounts []Mount) *MountTable {
+	t := &MountTable{on: map[int][]Mount{}}
+	ids := map[int]bool{}
+	for _, m := range mounts {
+		ids[m.ID] = true
+	}
+	for _, m := range mounts {
+		parent := m.Parent
+		if !ids[parent] || parent == m.ID {
+			parent = noMount
+		}
+		t.on[parent] = append(t.on[parent], m)
+	}
+	return t
+}
+
+// Of returns the mount that a path without symbolic links is on; false when it is on none of the list.
+func (t *MountTable) Of(p string) (at Mount, ok bool) {
+	at.ID = noMount
+	for seen := map[int]bool{}; ; {
+		var next *Mount
+		for i, m := range t.on[at.ID] {
+			// The one nearest to the top is met first on the way to p, and of two on the same point the later one.
+			if _, below := belowRoot(p, m.Path); below && !seen[m.ID] && (next == nil || len(m.Path) <= len(next.Path)) {
+				next = &t.on[at.ID][i]
+			}
+		}
+		if next == nil {
+			return at, ok
+		}
+		at, ok = *next, true
+		seen[at.ID] = true
+	}
 }
 
 // belowRoot returns p as a path relative to root, if it is root or below.

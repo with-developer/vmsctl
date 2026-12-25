@@ -1,5 +1,5 @@
 os: Rocky Linux 9.8 (Blue Onyx) (id rocky, version 9.8, family rhel, supported true)
-profile stig-rhel9 revision 2: FAIL 92 PASS 45 NOT_APPLICABLE 28 (and 32 controls of the kernel of the host) (and 1 controls of the firewall, updates and access control of a host)
+profile stig-rhel9 revision 2: FAIL 117 PASS 51 NOT_APPLICABLE 32 (and 32 controls of the kernel of the host) (and 1 controls of the firewall, updates and access control of a host)
 
 RHEL-09-211040 FAIL
   services.unit-active FAIL
@@ -142,8 +142,184 @@ RHEL-09-215101 FAIL
     - The package named by the profile is not installed.
     - packages.installed["postfix"]: not set
 
+RHEL-09-231010 FAIL
+  files.mount-separate FAIL
+    - The directory that the profile names has no file system of its own.
+    - mounts.separate["/home"] = "no" (explicit)  [nothing is mounted at /home now]
+
+RHEL-09-231015 FAIL
+  files.mount-separate FAIL
+    - The directory that the profile names has no file system of its own.
+    - mounts.separate["/tmp"] = "no" (explicit)  [nothing is mounted at /tmp now]
+
+RHEL-09-231020 FAIL
+  files.mount-separate FAIL
+    - The directory that the profile names has no file system of its own.
+    - mounts.separate["/var"] = "no" (explicit)  [nothing is mounted at /var now]
+
+RHEL-09-231025 FAIL
+  files.mount-separate FAIL
+    - The directory that the profile names has no file system of its own.
+    - mounts.separate["/var/log"] = "no" (explicit)  [nothing is mounted at /var/log now]
+
+RHEL-09-231030 FAIL
+  files.mount-separate FAIL
+    - The directory that the profile names has no file system of its own.
+    - mounts.separate["auditd"] = "no" (explicit)  [nothing is mounted at /var/log/audit now]
+
+RHEL-09-231035 FAIL
+  files.mount-separate FAIL
+    - The directory that the profile names has no file system of its own.
+    - mounts.separate["/var/tmp"] = "no" (explicit)  [nothing is mounted at /var/tmp now]
+
 RHEL-09-231040 PASS
   services.no-automount PASS
+
+RHEL-09-231045 FAIL
+  files.mount-option FAIL
+    - The directory that the profile names is not mounted with the option that it requires.
+    - mounts.options["/home nodev"] = "no" (explicit)  [nothing is mounted at /home now]
+
+RHEL-09-231050 FAIL
+  files.mount-option FAIL
+    - The directory that the profile names is not mounted with the option that it requires.
+    - mounts.options["/home nosuid"] = "no" (explicit)  [nothing is mounted at /home now]
+
+RHEL-09-231055 FAIL
+  files.mount-option FAIL
+    - The directory that the profile names is not mounted with the option that it requires.
+    - mounts.options["/home noexec"] = "no" (explicit)  [nothing is mounted at /home now]
+
+RHEL-09-231065 NOT_APPLICABLE
+  files.mounts-of-kind-option NOT_APPLICABLE: applies is false: params.kind != "" && !target.image && (params.kind != "nfs" || mounts.entries.exists(m, "nfs" in m.kinds))
+    - mounts.entries = [{/etc/hostname disk [partition] [] mounted}, {/etc/hosts disk [partition] [] mounted}, {/etc/resolv.conf disk [partition] [] mounted}]
+    - target.image = false
+
+RHEL-09-231070 NOT_APPLICABLE
+  files.mounts-of-kind-option NOT_APPLICABLE: applies is false: params.kind != "" && !target.image && (params.kind != "nfs" || mounts.entries.exists(m, "nfs" in m.kinds))
+    - mounts.entries = [{/etc/hostname disk [partition] [] mounted}, {/etc/hosts disk [partition] [] mounted}, {/etc/resolv.conf disk [partition] [] mounted}]
+    - target.image = false
+
+RHEL-09-231075 NOT_APPLICABLE
+  files.mounts-of-kind-option NOT_APPLICABLE: applies is false: params.kind != "" && !target.image && (params.kind != "nfs" || mounts.entries.exists(m, "nfs" in m.kinds))
+    - mounts.entries = [{/etc/hostname disk [partition] [] mounted}, {/etc/hosts disk [partition] [] mounted}, {/etc/resolv.conf disk [partition] [] mounted}]
+    - target.image = false
+
+RHEL-09-231080 PASS
+  files.mounts-of-kind-option PASS
+  files.review-removable-mounts NOT_APPLICABLE: applies is false: params.option != "" && !target.image && mounts.entries.exists(m, "maybe-removable" in m.kinds && !(params.option in m.options))
+    - mounts.entries = [{/etc/hostname disk [partition] [] mounted}, {/etc/hosts disk [partition] [] mounted}, {/etc/resolv.conf disk [partition] [] mounted}]
+    - target.image = false
+
+RHEL-09-231085 PASS
+  files.mounts-of-kind-option PASS
+  files.review-removable-mounts NOT_APPLICABLE: applies is false: params.option != "" && !target.image && mounts.entries.exists(m, "maybe-removable" in m.kinds && !(params.option in m.options))
+    - mounts.entries = [{/etc/hostname disk [partition] [] mounted}, {/etc/hosts disk [partition] [] mounted}, {/etc/resolv.conf disk [partition] [] mounted}]
+    - target.image = false
+
+RHEL-09-231090 PASS
+  files.mounts-of-kind-option PASS
+  files.review-removable-mounts NOT_APPLICABLE: applies is false: params.option != "" && !target.image && mounts.entries.exists(m, "maybe-removable" in m.kinds && !(params.option in m.options))
+    - mounts.entries = [{/etc/hostname disk [partition] [] mounted}, {/etc/hosts disk [partition] [] mounted}, {/etc/resolv.conf disk [partition] [] mounted}]
+    - target.image = false
+
+RHEL-09-231095 FAIL
+  files.mount-option FAIL
+    - The directory that the profile names is not mounted with the option that it requires.
+    - mounts.options["/boot nodev"] = "no" (explicit)  [nothing is mounted at /boot now]
+
+RHEL-09-231100 FAIL
+  files.mount-option FAIL
+    - The directory that the profile names is not mounted with the option that it requires.
+    - mounts.options["/boot nosuid"] = "no" (explicit)  [nothing is mounted at /boot now]
+
+RHEL-09-231105 NOT_APPLICABLE
+  files.mount-option NOT_APPLICABLE: applies is false: params.mount != "" && !target.image && (params.not_for_vfat != "yes" || !(mounts.types[params.mount.split(" ")[0]] in ["", "vfat"]))
+    - mounts.types has /boot, /boot/efi, /dev/shm, /home, /tmp, /var, /var/log, /var/log/audit, /var/tmp, auditd
+    - target.image = false
+
+RHEL-09-231110 PASS
+  files.mount-option PASS
+    - mounts.options["/dev/shm nodev"] = "yes" (explicit)  [tmpfs is mounted at /dev/shm now with nodev]
+
+RHEL-09-231115 PASS
+  files.mount-option PASS
+    - mounts.options["/dev/shm noexec"] = "yes" (explicit)  [tmpfs is mounted at /dev/shm now with noexec]
+
+RHEL-09-231120 PASS
+  files.mount-option PASS
+    - mounts.options["/dev/shm nosuid"] = "yes" (explicit)  [tmpfs is mounted at /dev/shm now with nosuid]
+
+RHEL-09-231125 FAIL
+  files.mount-option FAIL
+    - The directory that the profile names is not mounted with the option that it requires.
+    - mounts.options["/tmp nodev"] = "no" (explicit)  [nothing is mounted at /tmp now]
+
+RHEL-09-231130 FAIL
+  files.mount-option FAIL
+    - The directory that the profile names is not mounted with the option that it requires.
+    - mounts.options["/tmp noexec"] = "no" (explicit)  [nothing is mounted at /tmp now]
+
+RHEL-09-231135 FAIL
+  files.mount-option FAIL
+    - The directory that the profile names is not mounted with the option that it requires.
+    - mounts.options["/tmp nosuid"] = "no" (explicit)  [nothing is mounted at /tmp now]
+
+RHEL-09-231140 FAIL
+  files.mount-option FAIL
+    - The directory that the profile names is not mounted with the option that it requires.
+    - mounts.options["/var nodev"] = "no" (explicit)  [nothing is mounted at /var now]
+
+RHEL-09-231145 FAIL
+  files.mount-option FAIL
+    - The directory that the profile names is not mounted with the option that it requires.
+    - mounts.options["/var/log nodev"] = "no" (explicit)  [nothing is mounted at /var/log now]
+
+RHEL-09-231150 FAIL
+  files.mount-option FAIL
+    - The directory that the profile names is not mounted with the option that it requires.
+    - mounts.options["/var/log noexec"] = "no" (explicit)  [nothing is mounted at /var/log now]
+
+RHEL-09-231155 FAIL
+  files.mount-option FAIL
+    - The directory that the profile names is not mounted with the option that it requires.
+    - mounts.options["/var/log nosuid"] = "no" (explicit)  [nothing is mounted at /var/log now]
+
+RHEL-09-231160 FAIL
+  files.mount-option FAIL
+    - The directory that the profile names is not mounted with the option that it requires.
+    - mounts.options["/var/log/audit nodev"] = "no" (explicit)  [nothing is mounted at /var/log/audit now]
+
+RHEL-09-231165 FAIL
+  files.mount-option FAIL
+    - The directory that the profile names is not mounted with the option that it requires.
+    - mounts.options["/var/log/audit noexec"] = "no" (explicit)  [nothing is mounted at /var/log/audit now]
+
+RHEL-09-231170 FAIL
+  files.mount-option FAIL
+    - The directory that the profile names is not mounted with the option that it requires.
+    - mounts.options["/var/log/audit nosuid"] = "no" (explicit)  [nothing is mounted at /var/log/audit now]
+
+RHEL-09-231175 FAIL
+  files.mount-option FAIL
+    - The directory that the profile names is not mounted with the option that it requires.
+    - mounts.options["/var/tmp nodev"] = "no" (explicit)  [nothing is mounted at /var/tmp now]
+
+RHEL-09-231180 FAIL
+  files.mount-option FAIL
+    - The directory that the profile names is not mounted with the option that it requires.
+    - mounts.options["/var/tmp noexec"] = "no" (explicit)  [nothing is mounted at /var/tmp now]
+
+RHEL-09-231185 FAIL
+  files.mount-option FAIL
+    - The directory that the profile names is not mounted with the option that it requires.
+    - mounts.options["/var/tmp nosuid"] = "no" (explicit)  [nothing is mounted at /var/tmp now]
+
+RHEL-09-231200 FAIL
+  files.mounts-of-kind-option FAIL
+    - /etc/hostname (disk) is mounted now without nodev
+    - /etc/hosts (disk) is mounted now without nodev
+    - /etc/resolv.conf (disk) is mounted now without nodev
 
 RHEL-09-232025 PASS
   files.path-perms PASS

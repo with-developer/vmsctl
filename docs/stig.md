@@ -6,7 +6,7 @@ vmsctl's profiles for a US baseline check a host against the controls of a Secur
 | Profile | STIG | Controls it checks | For |
 |---|---|---|---|
 | `stig-ubuntu2204` | Canonical Ubuntu 22.04 LTS, V2R10 | 76 of 191 | Ubuntu 22.04 |
-| `stig-rhel9` | Red Hat Enterprise Linux 9, V2R10 | 198 of 445 | RHEL 9, Rocky Linux 9, AlmaLinux 9 |
+| `stig-rhel9` | Red Hat Enterprise Linux 9, V2R10 | 233 of 445 | RHEL 9, Rocky Linux 9, AlmaLinux 9 |
 
 ```sh
 sudo vmsctl scan --profile stig-ubuntu2204
@@ -127,7 +127,7 @@ audit rules against the rule files, as `auditctl -l` needs the audit system of t
 
 ## RHEL 9
 
-`stig-rhel9` has the 198 controls (of the 445 of V2R10) that vmsctl can decide with what it reads today, and says nothing about the other 247: mount options and separate file systems, the modes and owners of commands, libraries and everything in a directory, FIPS and the
+`stig-rhel9` has the 233 controls (of the 445 of V2R10) that vmsctl can decide with what it reads today, and says nothing about the other 212: the modes and owners of commands, libraries and everything in a directory, FIPS and the
 crypto policies, the audit rules for system calls, auditd.conf, sudo policy details, kernel modules, the boot loader, the graphical session, smart
 cards and SSSD are not checked yet. The control IDs, their importance and the check texts are those of the STIG that DISA published on 30 September 2026, compared with the
 control list that [ComplianceAsCode](https://github.com/ComplianceAsCode/content) has for it; the titles are vmsctl's own.
@@ -139,6 +139,7 @@ control list that [ComplianceAsCode](https://github.com/ComplianceAsCode/content
 | Kernel parameters | `213010` to `213040`, `213075`, `213080`, `213105`, `251045`, `253010` to `253075`, `254010` to `254040` |
 | SSH | `255030` to `255050`, `255080` to `255100`, `255135` to `255165`, `255175` |
 | Files | owner, group and mode: `232055` to `232100`, `232105` to `232165`, `232270` (/etc/passwd, /etc/shadow, /etc/group, /etc/gshadow and their backups), `212025`, `212030` (grub.cfg), `232025`, `232030`, `232170` to `232185` (/var/log and /var/log/messages), `232103`, `232104` (/etc/audit), `232035`, `232220`, `232225` (the audit tools and rsyslogd); `431010` (SELinux enforcing) |
+| File systems | of their own: `231010` to `231035` (/home, /tmp, /var, /var/log, the directory of the audit log, /var/tmp); mounted with nodev, nosuid or noexec: `231045` to `231055` (/home), `231095`, `231100` (/boot), `231105` (/boot/efi), `231110` to `231120` (/dev/shm), `231125` to `231135` (/tmp), `231140` (/var), `231145` to `231155` (/var/log), `231160` to `231170` (/var/log/audit), `231175` to `231185` (/var/tmp), `231065` to `231075` (NFS), `231080` to `231090` (removable media), `231200` (every local disk but the one of /) |
 | Accounts and passwords | `411010`, `411020`, `411030`, `411035`, `411065`, `411100`, `412050`, `412065`, `611075`, `611140`, `611155`; the lock after failed logins: `411075` to `411090`, `412045`; the rules for new passwords: `611060` to `611070`, `611090` to `611130` |
 | Audit rules | the commands: `654030` to `654060`, `654085` to `654095`, `654105` to `654200`; the files: `654215` to `654245` |
 
@@ -157,6 +158,30 @@ that a setting is written in a file, and call a missing or commented line a find
 it in /etc/bashrc), `213070` (ASLR: the STIG also wants a line in a sysctl file), `255120` (the private host keys: the existing check accepts the 0640 with the
 group ssh_keys that Enterprise Linux ships, and the STIG does not) and `232250` and `232255` (files without an owner or group: vmsctl does not look into
 the storage of container engines, such as /var/lib/containers).
+
+**File systems: now and after the next boot.** For the directories the STIG asks what is mounted now (`mount`), and for NFS and removable media what /etc/fstab says. vmsctl
+looks at both, as `mount -o remount,nodev /home` is gone after a reboot and an edited line counts only from then on:
+
+| Mounted now | /etc/fstab, or a mount unit | A running host | A mounted root (`--root`) |
+|---|---|---|---|
+| with the option | has it | `PASS` | `PASS` |
+| with the option | has the directory without it | `FAIL`: gone at the next boot | `FAIL` |
+| with the option | says nothing about the directory | `PASS`, as the STIG asks (something else mounted it) | `FAIL`: nothing mounts it |
+| without the option | has it | `FAIL`: not remounted | `PASS` |
+| nothing | whatever it says | `FAIL` | what it says |
+| an automount that nobody has used yet | whatever it says | what it says, `ERROR` when it says nothing | what it says |
+
+- **Nothing mounted** at a directory fails its option controls too, also when the file system that the directory is on has the option: the STIG says so for /home, and its commands
+  print nothing for the others. `231105` does not apply on a host without /boot/efi (BIOS) or where it is vfat, as the STIG says.
+- **The configuration** is /etc/fstab and the mount units that are enabled, with systemd's order: a unit in /etc comes before the line for the same directory, the line before a unit
+  of a package (tmp.mount), `Options=` of a drop-in replaces the options, and a masked unit mounts nothing, whatever the line says. In a mounted root a line with
+  `noauto` does not count, as a boot does not mount it, unless it is an automount. Without a line for it, systemd mounts /dev/shm with nodev and nosuid, but not noexec.
+- **Options** are read as `mount` reads them: the last of `nodev` and `dev` counts, `defaults` changes nothing, and `user`, `users`, `owner` and `group` imply some of them.
+- **Of several mounts on one directory** the one on top counts for a directory, and one below another mount does not; the controls about all NFS shares and disks (`231065` to `231075`, `231200`) look at every one. Symbolic links are followed (/home that leads to /var/home). vmsctl reads the mount
+  table of the first process, as it may have a /tmp of its own in a systemd unit.
+- **A bind mount** whose line does not have the option has what the mount that it shows has at boot. Where the line has other options as well (`ro`, `noatime`, `nosuid`), Enterprise Linux 9
+  loses those of the source and newer versions of `mount` keep them, so the result is an `ERROR`, as it is for anything that cannot be read or told: a mount unit wanted only by a target that
+  a boot may not start, or a Btrfs subvolume whose disk has two names.
 
 **Exceptions with documentation.** For several controls the STIG accepts what it forbids when the need is documented with the ISSO: a forbidden
 package, core dumps, X11 forwarding, GSSAPI. vmsctl cannot see such a document, so the control fails until a waiver records the reason. A few controls do not
@@ -178,6 +203,10 @@ other parameters (`files.path-perms`, `packages.absent`, `ssh.setting`), and a w
   `maxrepeat = 0` fails.
 - `411030` and `411065` look at all accounts and at all with a login shell, not only at those of people; `611155` also finds an empty field in /etc/passwd.
 - `215060` fails for a TFTP server in secure mode too.
+- `231010` to `231035` fail for a directory that is mounted but on the same file system as the directory above it: a bind mount of the same disk, or a Btrfs subvolume. `mount` lists
+  both. `231030` looks at the directory of `log_file` in auditd.conf, which has to be for the audit log alone: /var/log fails, and a directory on another file system than the
+  system's, such as /audit/log on /audit, is an `ERROR`, as vmsctl cannot tell what else is there. In contrast `231160` to `231170` are about /var/log/audit itself.
+- `231065` to `231075` look at the NFS shares that are mounted now as well as at /etc/fstab, and `231200` at the lines of /etc/fstab as well as at what is mounted.
 
 **Where the STIG's command can print something else:**
 
@@ -199,9 +228,14 @@ other parameters (`files.path-perms`, `packages.absent`, `ssh.setting`), and a w
 - In a mounted root (`--root`) with an empty /var/log or /boot, the controls about what is there are `ERROR`: they are often file systems of their own, and an empty
   directory is what is left when they are not mounted. Mount them below the root before the scan.
   Only an empty mount point is noticed: where old files are left in it, vmsctl judges those and does not see that the file system is missing.
+- `231080` to `231090` ask about removable media, which a line of /etc/fstab does not name. Lines for /media, a CD, DVD or floppy drive and ISO 9660 count, and on a running host those for a disk
+  that the kernel calls removable, that is on USB or that is a memory card. A line for a disk that cannot be asked (it is not there, or a root is scanned) and that does not have the option is `MANUAL`, unless it is for a directory of the
+  system. The STIG's own example has `owner`, which implies nodev and nosuid: vmsctl passes `231085` and `231090` for it also without the two words.
+- In a container, Docker mounts /etc/hosts, /etc/hostname and /etc/resolv.conf from a disk of its host without nodev, so `231200` fails there, as the STIG's command lists them.
 - A scan without root cannot look into /boot/grub2, so `212025` and `212030` are `ERROR` there.
 - A kernel parameter that does not exist, such as the `net.ipv6` ones when IPv6 is off at boot (`ipv6.disable=1`), makes the result `ERROR`, not a
   pass. So does one that vmsctl may not read: `net.core.bpf_jit_harden` needs root.
 
 The profile was checked on Rocky Linux 9.8 with systemd running, as installed and after the STIG's fixes, against the STIG's own check commands for 133 of its controls;
-the 34 of `files.path-perms` as installed, with each file loosened or given to a user, and without the files.
+the 34 of `files.path-perms` as installed, with each file loosened or given to a user, and without the files;
+the 35 about file systems as installed, with a disk for each directory mounted as the STIG asks, and the same without the options, on the running system and with `--root`.
