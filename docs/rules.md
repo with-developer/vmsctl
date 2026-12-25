@@ -2322,7 +2322,7 @@ Checks the owner, the group or the mode of the files and directories named by th
 
 **Why.** Whoever owns a system file, or can write it, decides what it says: who has an account, what is logged, which program runs. A file with password hashes or logs must not be readable by everyone either.
 
-**Fix.** Set what the evidence names on the listed file: `chown <owner> <file>`, `chgrp <group> <file>` or `chmod <mode> <file>`. For a file that a package brings, `rpm --restore <package>` puts back all three.
+**Fix.** Set what the evidence names on the listed file: `chown <owner> <file>`, `chgrp <group> <file>` or `chmod <mode> <file>`. On a directory a numeric mode such as `chmod 0755` leaves the setuid and setgid bits: remove special bits with `chmod u-s,g-s,-t <directory>`. For a file that a package brings, `rpm --restore <package>` puts back all three.
 
 **Parameters.**
 

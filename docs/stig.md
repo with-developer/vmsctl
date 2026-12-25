@@ -198,6 +198,7 @@ other parameters (`files.path-perms`, `packages.absent`, `ssh.setting`), and a w
   fails `232055`; a user who may read /var/log/messages by an ACL is within the 0640 of `232030` and passes. An ACL is in no evidence.
 - In a mounted root (`--root`) with an empty /var/log or /boot, the controls about what is there are `ERROR`: they are often file systems of their own, and an empty
   directory is what is left when they are not mounted. Mount them below the root before the scan.
+  Only an empty mount point is noticed: where old files are left in it, vmsctl judges those and does not see that the file system is missing.
 - A scan without root cannot look into /boot/grub2, so `212025` and `212030` are `ERROR` there.
 - A kernel parameter that does not exist, such as the `net.ipv6` ones when IPv6 is off at boot (`ipv6.disable=1`), makes the result `ERROR`, not a
   pass. So does one that vmsctl may not read: `net.core.bpf_jit_harden` needs root.
