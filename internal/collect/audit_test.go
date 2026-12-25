@@ -140,7 +140,7 @@ func TestAuditRuleForms(t *testing.T) {
 		{"-D comes first wherever it is", "-w /etc/x -p wa\n-D\n", "/etc/x", "wa", false},
 		{"what follows -D counts", "-D\n-w /etc/x -p wa\n", "/etc/x", "wa", false},
 	} {
-		a, complete, skipped := auditOf(t, rulesFS(map[string]string{"/etc/audit/rules.d/a.rules": tc.rules}))
+		a, complete, skipped := auditOf(t, rulesFS(map[string]string{"/etc/audit/rules.d/a.rules": tc.rules}).AddSymlink("/etc/link", "x"))
 		if !complete {
 			t.Errorf("%s: incomplete: %v", tc.name, skipped)
 		}
@@ -223,9 +223,12 @@ func TestAuditNeverRuleOrder(t *testing.T) {
 		{"a never rule for a file in a directory rule before it splits the rule", "-a never,exit -F path=/etc/a/x\n-a always,exit -F dir=/etc/a -F perm=wa\n", map[string]string{"/etc/a": ""}},
 		{"a never rule for a file in a directory rule after it does not split it", "-a always,exit -F dir=/etc/a -F perm=wa\n-a never,exit -F path=/etc/a/x\n", map[string]string{"/etc/a": "wa"}},
 		{"a never rule for the directory of a directory rule before it spares it", "-a never,exit -F dir=/etc/\n-a always,exit -F dir=/etc/a -F perm=wa\n", map[string]string{"/etc/a": ""}},
+		{"a never rule that -A puts before a watch leaves it unknown", "-w /etc/x -p wa\n-A never,exit -F path=/etc/x\n", map[string]string{"/etc/x": ""}},
+		{"and so does one for a link", "-w /etc/link -p wa\n-A never,exit -F path=/etc/link\n", map[string]string{"/etc/link": ""}},
+		{"a never rule for a link after the watch does not matter", "-w /etc/link -p wa\n-a never,exit -F path=/etc/link\n", map[string]string{"/etc/link": "wa"}},
 		{"-D comes first in its file, so a never rule before it in the same file still applies", "-a never,exit -F path=/etc/x\n-D\n-w /etc/x -p wa\n", map[string]string{"/etc/x": ""}},
 	} {
-		a, complete, skipped := auditOf(t, rulesFS(map[string]string{"/etc/audit/rules.d/a.rules": tc.rules}))
+		a, complete, skipped := auditOf(t, rulesFS(map[string]string{"/etc/audit/rules.d/a.rules": tc.rules}).AddSymlink("/etc/link", "x"))
 		if !complete {
 			t.Errorf("%s: incomplete: %v", tc.name, skipped)
 		}

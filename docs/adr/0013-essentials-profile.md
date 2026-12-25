@@ -281,3 +281,18 @@ sources or patches of Enterprise Linux 7 to 10, Ubuntu, Debian and Amazon Linux.
 turned off. So where the files turn forwarding on, set `accept_redirects` to 0 and turn forwarding off, by either of its names, `accept_redirects` of `all` is not determined (collector version 10). The
 tools differ: systemd-sysctl writes the last value of each key only, and turns nothing off when both lines have the same name; procps's writes every line. A router that turns forwarding on, and a host that only
 sets it to 0, keep their verdicts.
+
+## Amendment: AppArmor without an enforced profile (2026-12-26, issue #710, decided by the maintainer)
+
+`mac.enabled` (`ES-25` and the SELinux control of the RHEL 9 STIG) passed with AppArmor on and every profile disabled or in complain mode. It now asks for one profile or more that is enforced
+(`mac.apparmor.enforcing`). Tried on the kernels of Ubuntu 22.04 and 24.04 and Debian 13 in virtual machines, which have 37, 18 and 7 enforced profiles as installed, children included.
+
+- **Complain mode does not count.** It is what SELinux's permissive mode is, which fails already: it logs what would have been denied. Unconfined profiles, which newer releases ship by the dozen
+  to name a program, deny nothing. Benchmarks that ask for *every* profile to be enforced are not followed: Debian 13 and Ubuntu ship some in complain mode.
+- **One is enough**, as before for the unit: which services need a profile is not something that a scan can tell.
+- **On a running host** the kernel's list of loaded profiles decides. Children of other profiles and the profiles of other namespaces (containers) are left out. Only root can read the list. Without
+  root, in a container and on a mounted root, the files in `/etc/apparmor.d` tell what `apparmor.service` loads, read as `apparmor_parser` reads them (`disable`, `force-complain`, the flags of
+  each profile, `Complain` in parser.conf). So without root, profiles that were unloaded by hand since boot (`aa-teardown`) are not seen.
+- **When the files have none enforced** it is a `FAIL` on a mounted root and in a container, but an `ERROR` where snapd, a container engine, libvirt or LXC is installed, which load profiles from
+  elsewhere. On a running host without root it is an `ERROR`: the kernel may have others.
+- **In a container** the check says what it said before when a profile of its files is enforced. `apparmor.service` loads none in Docker or Podman, whose engine confines the container as a whole.

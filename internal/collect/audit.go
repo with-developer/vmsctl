@@ -404,7 +404,7 @@ func (t *auditTree) readRules(ctx context.Context, lines []auditLine) *auditStat
 			skip(l, "an exclude rule for more than a kind of message is not judged: auditctl stops at it with an older kernel")
 			continue
 		}
-		if r.list == "exclude" || r.list == "exit" && r.action == "never" && (r.path == "" || !place.link) {
+		if r.list == "exclude" || r.list == "exit" && r.action == "never" && (r.path == "" || !place.link || r.first) {
 			if st.spare(r, t.hides(r, passes), place); r.path == "" {
 				continue
 			}
