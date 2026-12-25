@@ -630,3 +630,155 @@ func TestRootGroupWriteIsValidated(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+// pathPerms is a check that takes all it says from its parameters.
+func pathPerms() *Check {
+	str := func(def string) ParamSpec { return ParamSpec{Type: "string", Default: def} }
+	return &Check{
+		ID: "x.path-perms", Version: 1, Title: "T", Severity: SeverityLow, Applies: `params.paths != ""`,
+		Params: map[string]ParamSpec{"paths": str(""), "owner": str(""), "group": str(""), "mode": str(""), "missing": str("error")},
+		File:   &FileSpec{Paths: []string{"params.paths"}, Owner: []string{"params.owner"}, Group: []string{"params.group"}, Mode: "params.mode", Missing: "params.missing"},
+	}
+}
+
+// What a file check gets from parameters is held to what a check that says it itself is, and to less: names of files, not patterns, and
+// none of the kernel's interfaces. A profile that asks for anything else does not load, and a scan that gets there says ERROR.
+func TestFileCheckParamsAreValidated(t *testing.T) {
+	for name, params := range map[string]map[string]any{
+		"a pattern":               {"paths": "/etc/*", "owner": "root"},
+		"a pattern in brackets":   {"paths": "/etc/ssh/ssh_host_[er]*", "owner": "root"},
+		"a relative path":         {"paths": "etc/passwd", "owner": "root"},
+		"up a directory":          {"paths": "/etc/../proc/1/environ", "owner": "root"},
+		"under /proc":             {"paths": "/etc/group,/proc/1/environ", "owner": "root"},
+		"/dev itself":             {"paths": "/dev", "owner": "root"},
+		"under /sys":              {"paths": "/sys/kernel/debug", "owner": "root"},
+		"too many":                {"paths": "/a,/b,/c,/d,/e,/f,/g,/h,/i,/j,/k", "owner": "root"},
+		"no path":                 {"paths": " , ", "owner": "root"},
+		"nothing asked":           {"paths": "/etc/group"},
+		"an owner that is empty":  {"paths": "/etc/group", "owner": " ", "mode": "0644"},
+		"an empty element":        {"paths": "/etc/group", "owner": "root,"},
+		"a mode that is not one":  {"paths": "/etc/group", "mode": "rw"},
+		"an unknown missing":      {"paths": "/etc/group", "mode": "0644", "missing": "ignore"},
+		"a reference as the path": {"paths": "params.owner", "owner": "root"},
+	} {
+		c := pathPerms()
+		pr := &Profile{ID: "p", Revision: 1, Title: "P", Controls: []Control{{ID: "C-1", Title: "C", Severity: SeverityLow, Checks: []string{c.ID}, Params: map[string]map[string]any{c.ID: params}}}}
+		if err := validateProfile("p.yaml", pr, map[string]*Check{c.ID: c}); err == nil {
+			t.Errorf("%s: the profile was accepted", name)
+		}
+		for k, v := range params {
+			c.Params[k] = ParamSpec{Type: "string", Default: v}
+		}
+		got := scanOne(t, c, demoSvc(), demoHost())
+		if got.Status != StatusError || !strings.Contains(got.Reason, "parameters:") {
+			t.Errorf("%s: %s (%q), want ERROR for the parameters", name, got.Status, text(got))
+		}
+	}
+	for name, change := range map[string]func(*Check){
+		"a parameter that does not exist": func(c *Check) { c.File.Mode = "params.modes" },
+		"a number":                        func(c *Check) { c.Params["mode"] = ParamSpec{Type: "int", Default: 644, Stricter: "lower"} },
+	} {
+		c := pathPerms()
+		change(c)
+		if err := validateCheck("x/path-perms.yaml", c); err == nil || !strings.Contains(err.Error(), "which is not a string parameter") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// One check with the parameters of two controls is two results, each about its own file.
+func TestFileCheckParamsOfTwoControls(t *testing.T) {
+	c := pathPerms()
+	control := func(id string, params map[string]any) Control {
+		return Control{ID: id, Title: "C", Severity: SeverityLow, Checks: []string{c.ID}, Params: map[string]map[string]any{c.ID: params}}
+	}
+	content := &Content{Checks: map[string]*Check{c.ID: c}, Profiles: map[string]*Profile{"p": {ID: "p", Revision: 1, Title: "P", Controls: []Control{
+		control("mode", map[string]any{"paths": "/etc/app.conf", "mode": "0644"}),
+		control("owner", map[string]any{"paths": "/etc/app.conf", "owner": "root"}),
+		control("none", map[string]any{"paths": "/etc/none", "owner": "root", "missing": "not_applicable"}),
+	}}}}
+	e, err := New(content, demoSvc())
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := e.Scan(t.Context(), hostfs.NewTestHost(badModeHost(), nil, false), Options{Profile: "p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]Status{"mode": StatusFail, "owner": StatusPass, "none": StatusNotApplicable}
+	for _, ctl := range res.Controls {
+		if ctl.Status != want[ctl.ID] {
+			t.Errorf("%s: %s, want %s", ctl.ID, ctl.Status, want[ctl.ID])
+		}
+	}
+}
+
+// Links in the paths of parameters: root's lead to what is judged, another user's are not followed, and one to /dev/null is no file.
+func TestFileCheckParamsAndLinks(t *testing.T) {
+	const p = "/var/log/messages"
+	for _, tt := range []struct {
+		name string
+		host func(*hostfs.MemFS)
+		want Status
+	}{
+		{"to a file of a user", func(m *hostfs.MemFS) { m.AddSymlink(p, "/srv/m").AddFile("/srv/m", "", 0o600, 1000, 0) }, StatusFail},
+		{"to a file of root", func(m *hostfs.MemFS) { m.AddSymlink(p, "/srv/m").AddFile("/srv/m", "", 0o600, 0, 0) }, StatusPass},
+		{"to /dev/null", func(m *hostfs.MemFS) { m.AddSymlink(p, "/dev/null") }, StatusNotApplicable},
+		{"to nothing", func(m *hostfs.MemFS) { m.AddSymlink(p, "/srv/m") }, StatusError},
+		{"a user's, to a file of root", func(m *hostfs.MemFS) {
+			m.AddSymlink(p, "/srv/m").SetOwner(p, 1000, 0).AddFile("/srv/m", "", 0o600, 0, 0)
+		}, StatusError},
+		{"a directory on the way is a dead link", func(m *hostfs.MemFS) { m.AddSymlink("/var/log", "/srv/log") }, StatusError},
+	} {
+		c, m := pathPerms(), demoHost()
+		for k, v := range map[string]string{"paths": p, "owner": "root", "mode": "0640", "missing": "not_applicable"} {
+			c.Params[k] = ParamSpec{Type: "string", Default: v}
+		}
+		tt.host(m)
+		if got := scanOne(t, c, demoSvc(), m); got.Status != tt.want {
+			t.Errorf("%s: %s (%q), want %s", tt.name, got.Status, text(got), tt.want)
+		}
+	}
+}
+
+// In a mounted root an empty directory can be where a file system goes that nobody mounted: neither its owner and mode nor a file that is
+// missing from it says anything about the host. A running host and a container image have what they show.
+func TestFileCheckEmptyIsUnmounted(t *testing.T) {
+	for _, tt := range []struct {
+		name, path string
+		host       func(*hostfs.MemFS)
+		want       Status // in a mounted root, where the check asks
+		elsewhere  Status
+	}{
+		{"an empty directory", "/var/log", func(m *hostfs.MemFS) { m.AddDir("/var/log", 0o755, 0, 0) }, StatusError, StatusPass},
+		{"an empty directory that everyone can write", "/var/log", func(m *hostfs.MemFS) { m.AddDir("/var/log", 0o777, 0, 0) }, StatusError, StatusFail},
+		{"a directory with something in it", "/var/log", func(m *hostfs.MemFS) { m.AddFile("/var/log/x", "", 0o600, 0, 0) }, StatusPass, StatusPass},
+		{"a link to an empty directory", "/var/log", func(m *hostfs.MemFS) { m.AddSymlink("/var/log", "/srv/log").AddDir("/srv/log", 0o755, 0, 0) }, StatusError, StatusPass},
+		{"a file below an empty directory", "/boot/grub2/grub.cfg", func(m *hostfs.MemFS) { m.AddDir("/boot", 0o755, 0, 0) }, StatusError, StatusNotApplicable},
+		{"a file missing where others are", "/boot/grub2/grub.cfg", func(m *hostfs.MemFS) { m.AddFile("/boot/vmlinuz", "", 0o600, 0, 0) }, StatusNotApplicable, StatusNotApplicable},
+		{"the directory cannot be listed", "/var/log", func(m *hostfs.MemFS) {
+			m.AddFile("/var/log/x", "", 0o600, 0, 0).SetError("/var/log", fs.ErrPermission)
+		}, StatusError, StatusPass},
+	} {
+		for target, want := range map[string]Status{"mounted root": tt.want, "without the key": tt.elsewhere, "running": tt.elsewhere, "image": tt.elsewhere} {
+			c := &Check{ID: "x.path", Version: 1, Title: "T", Severity: SeverityLow,
+				File: &FileSpec{Paths: []string{tt.path}, Owner: []string{"root"}, Mode: "0755", Missing: "not_applicable", EmptyIsUnmounted: target != "without the key"}}
+			e, err := New(&Content{Checks: map[string]*Check{c.ID: c}, Profiles: map[string]*Profile{"p": {ID: "p", Revision: 1, Title: "P",
+				Controls: []Control{{ID: "C", Title: "C", Severity: SeverityLow, Checks: []string{c.ID}}}}}}, demoSvc())
+			if err != nil {
+				t.Fatal(err)
+			}
+			m := demoHost()
+			tt.host(m)
+			h := hostfs.NewTestHost(m, nil, target == "running")
+			h.Image = target == "image"
+			res, err := e.Scan(t.Context(), h, Options{Profile: "p"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := res.Checks[0]; got.Status != want {
+				t.Errorf("%s, %s: %s (%q), want %s", tt.name, target, got.Status, text(got), want)
+			}
+		}
+	}
+}

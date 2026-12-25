@@ -6,7 +6,7 @@ vmsctl's profiles for a US baseline check a host against the controls of a Secur
 | Profile | STIG | Controls it checks | For |
 |---|---|---|---|
 | `stig-ubuntu2204` | Canonical Ubuntu 22.04 LTS, V2R10 | 76 of 191 | Ubuntu 22.04 |
-| `stig-rhel9` | Red Hat Enterprise Linux 9, V2R10 | 164 of 445 | RHEL 9, Rocky Linux 9, AlmaLinux 9 |
+| `stig-rhel9` | Red Hat Enterprise Linux 9, V2R10 | 198 of 445 | RHEL 9, Rocky Linux 9, AlmaLinux 9 |
 
 ```sh
 sudo vmsctl scan --profile stig-ubuntu2204
@@ -127,7 +127,7 @@ audit rules against the rule files, as `auditctl -l` needs the audit system of t
 
 ## RHEL 9
 
-`stig-rhel9` has the 164 controls (of the 445 of V2R10) that vmsctl can decide with what it reads today, and says nothing about the other 281: mount options and separate file systems, the modes and owners of system files, commands and libraries, FIPS and the
+`stig-rhel9` has the 198 controls (of the 445 of V2R10) that vmsctl can decide with what it reads today, and says nothing about the other 247: mount options and separate file systems, the modes and owners of commands, libraries and everything in a directory, FIPS and the
 crypto policies, the audit rules for system calls, auditd.conf, sudo policy details, kernel modules, the boot loader, the graphical session, smart
 cards and SSSD are not checked yet. The control IDs, their importance and the check texts are those of the STIG that DISA published on 30 September 2026, compared with the
 control list that [ComplianceAsCode](https://github.com/ComplianceAsCode/content) has for it; the titles are vmsctl's own.
@@ -138,7 +138,7 @@ control list that [ComplianceAsCode](https://github.com/ComplianceAsCode/content
 | Services | running and started at boot: `211040`, `251015`, `252015`, `255015`, `433015`, `611180`, `652020`, `653015` (the journal, firewalld, chronyd, sshd, fapolicyd, pcscd, rsyslog, auditd); masked: `211050`, `211055`, `213100`, `213115` (Ctrl-Alt-Delete, the debug shell, core dumps of systemd, kdump); not started: `231040` (autofs) |
 | Kernel parameters | `213010` to `213040`, `213075`, `213080`, `213105`, `251045`, `253010` to `253075`, `254010` to `254040` |
 | SSH | `255030` to `255050`, `255080` to `255100`, `255135` to `255165`, `255175` |
-| Files | `232075`, `232130`, `232150` (/etc/passwd and /etc/shadow), `431010` (SELinux enforcing) |
+| Files | owner, group and mode: `232055` to `232100`, `232105` to `232165`, `232270` (/etc/passwd, /etc/shadow, /etc/group, /etc/gshadow and their backups), `212025`, `212030` (grub.cfg), `232025`, `232030`, `232170` to `232185` (/var/log and /var/log/messages), `232103`, `232104` (/etc/audit), `232035`, `232220`, `232225` (the audit tools and rsyslogd); `431010` (SELinux enforcing) |
 | Accounts and passwords | `411010`, `411020`, `411030`, `411035`, `411065`, `411100`, `412050`, `412065`, `611075`, `611140`, `611155`; the lock after failed logins: `411075` to `411090`, `412045`; the rules for new passwords: `611060` to `611070`, `611090` to `611130` |
 | Audit rules | the commands: `654030` to `654060`, `654085` to `654095`, `654105` to `654200`; the files: `654215` to `654245` |
 
@@ -154,13 +154,15 @@ without a subscription; record a [waiver](configuration.md#waivers) for it. On a
 that a setting is written in a file, and call a missing or commented line a finding also where the default is right. So `ssh.setting`,
 `accounts.lockout-setting` and `accounts.pwquality-file-setting` count no default. Controls whose nearest check is looser are left out, for example
 `611010` (`retry` in pwquality.conf: the option on the PAM line that Enterprise Linux ships replaces it), `412035` (`TMOUT`: the existing check also accepts
-it in /etc/bashrc), `213070` (ASLR: the STIG also wants a line in a sysctl file) and `232250` and `232255` (files without an owner or group: vmsctl does not look into
+it in /etc/bashrc), `213070` (ASLR: the STIG also wants a line in a sysctl file), `255120` (the private host keys: the existing check accepts the 0640 with the
+group ssh_keys that Enterprise Linux ships, and the STIG does not) and `232250` and `232255` (files without an owner or group: vmsctl does not look into
 the storage of container engines, such as /var/lib/containers).
 
 **Exceptions with documentation.** For several controls the STIG accepts what it forbids when the need is documented with the ISSO: a forbidden
 package, core dumps, X11 forwarding, GSSAPI. vmsctl cannot see such a document, so the control fails until a waiver records the reason. A few controls do not
 apply in cases that a scan cannot see either, such as another multifactor method for `255035` or central account locking for `411085`, or IPv6
-turned off with `net.ipv6.conf.all.disable_ipv6` for `254010` to `254040`: use a waiver there too.
+turned off with `net.ipv6.conf.all.disable_ipv6` for `254010` to `254040`: use a waiver there too. Waive the control, not the check: many controls share one check with
+other parameters (`files.path-perms`, `packages.absent`, `ssh.setting`), and a waiver of the check accepts them all.
 
 **Stricter than the STIG:**
 
@@ -187,7 +189,19 @@ turned off with `net.ipv6.conf.all.disable_ipv6` for `254010` to `254040`: use a
 - `unlock_time = never` is the same as 0 for pam_faillock and passes `411090`.
 - The audit rules are the ones that the host loads at boot, as in the Ubuntu profile, and not the running ones that `auditctl -l` prints. What the section above
   says about audit rules holds here as well, but for the paths: the STIG of RHEL has them under /usr (`/usr/bin/su`).
+- `stat` prints nothing for a file that does not exist, and the check texts call it a finding when the right value is not printed. vmsctl says `NOT_APPLICABLE` for
+  a file that a host can do without, since nobody can read or change what is not there: the backups that the account tools leave (`/etc/passwd-` and the like), grub.cfg, /var/log/messages,
+  /etc/audit and an audit tool or rsyslogd that is not installed (the others of `232035`, `232220` and `232225` are still judged, and the package has a control of
+  its own). Without /etc/shadow, /etc/gshadow, /etc/group, /etc/passwd or /var/log the result is `ERROR`.
+- `stat` prints the owner and the mode (777) of a symbolic link, and vmsctl those of the file that a link of root leads to. A link of another user, or one that leads nowhere, is an
+  `ERROR`. With an ACL, the group digit of the mode is the most that the entries can give, for `stat` and vmsctl alike: `setfacl -m u:bob:rw /etc/group` makes it 0664 and
+  fails `232055`; a user who may read /var/log/messages by an ACL is within the 0640 of `232030` and passes. An ACL is in no evidence.
+- In a mounted root (`--root`) with an empty /var/log or /boot, the controls about what is there are `ERROR`: they are often file systems of their own, and an empty
+  directory is what is left when they are not mounted. Mount them below the root before the scan.
+  Only an empty mount point is noticed: where old files are left in it, vmsctl judges those and does not see that the file system is missing.
+- A scan without root cannot look into /boot/grub2, so `212025` and `212030` are `ERROR` there.
 - A kernel parameter that does not exist, such as the `net.ipv6` ones when IPv6 is off at boot (`ipv6.disable=1`), makes the result `ERROR`, not a
   pass. So does one that vmsctl may not read: `net.core.bpf_jit_harden` needs root.
 
-The profile was checked on Rocky Linux 9.8 with systemd running, as installed and after the STIG's fixes, against the STIG's own check commands for 133 of its controls.
+The profile was checked on Rocky Linux 9.8 with systemd running, as installed and after the STIG's fixes, against the STIG's own check commands for 133 of its controls;
+the 34 of `files.path-perms` as installed, with each file loosened or given to a user, and without the files.

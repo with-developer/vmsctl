@@ -223,6 +223,9 @@ func checkLogic(c *engine.Check) []string {
 		if len(f.DeadLinksTo) > 0 {
 			out = append(out, "a link to a missing file counts as a missing file in "+strings.Join(f.DeadLinksTo, ", ")+", while only root can write there")
 		}
+		if f.EmptyIsUnmounted {
+			out = append(out, "in a mounted root (--root), an empty directory is an error: its file system may not be mounted")
+		}
 		if f.NoMatch != "" {
 			out = append(out, "a pattern that matches nothing: "+f.NoMatch)
 		}

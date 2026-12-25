@@ -1949,7 +1949,7 @@ Applies when the host starts an SSH server other than OpenSSH (dropbear, tinyssh
 
 **Fix.** Turn the server off if nobody needs it, or give it the settings that the control asks for. dropbear takes them as options, in /etc/default/dropbear on Debian and Ubuntu: `-w` refuses root logins, `-s` refuses passwords, `-T` limits the attempts and `-I` closes idle connections. tinysshd has no password logins, but lets root log in with a key.
 
-## stig-rhel9 (revision 1)
+## stig-rhel9 (revision 2)
 
 Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
 
@@ -1958,6 +1958,8 @@ Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
 | RHEL-09-211040 | medium | The systemd journal is running (systemd 저널이 실행 중임) | [`services.unit-active`](#servicesunit-active) |
 | RHEL-09-211050 | high | Ctrl-Alt-Delete does not reboot the host (Ctrl-Alt-Delete로 호스트가 재부팅되지 않음) | [`services.unit-masked`](#servicesunit-masked) |
 | RHEL-09-211055 | medium | The debug shell cannot be started (디버그 셸을 시작할 수 없음) | [`services.unit-masked`](#servicesunit-masked) |
+| RHEL-09-212025 | medium | The boot loader configuration grub.cfg has the group root (부트로더 설정 grub.cfg의 그룹이 root임) | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-212030 | medium | root owns the boot loader configuration grub.cfg (부트로더 설정 grub.cfg의 소유자가 root임) | [`files.path-perms`](#filespath-perms) |
 | RHEL-09-213010 | medium | Kernel messages are restricted to privileged users (커널 메시지를 권한 있는 사용자만 볼 수 있음) | [`sysctl.dmesg-restrict`](#sysctldmesg-restrict) |
 | RHEL-09-213015 | medium | Unprivileged users cannot profile the kernel (일반 사용자가 커널을 프로파일링할 수 없음) | [`sysctl.parameter`](#sysctlparameter) |
 | RHEL-09-213020 | medium | No other kernel can be loaded for a later start (다른 커널을 메모리에 올려 두었다가 실행할 수 없음) | [`sysctl.parameter`](#sysctlparameter) |
@@ -1988,9 +1990,41 @@ Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
 | RHEL-09-215100 | high | The system-wide crypto policies are installed (시스템 전체 암호화 정책(crypto-policies)이 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-215101 | medium | Postfix is installed, to send mail about audit failures (감사 실패를 메일로 알릴 Postfix가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-231040 | medium | The automounter does not start (자동 마운트 서비스(autofs)가 시작하지 않음) | [`services.no-automount`](#servicesno-automount) |
+| RHEL-09-232025 | medium | /var/log is not writable by others (0755 or stricter) (/var/log를 다른 사용자가 쓸 수 없음(0755 이하)) | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232030 | medium | /var/log/messages is not readable by everyone (0640 or stricter) (/var/log/messages를 아무나 읽을 수 없음(0640 이하)) | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232035 | medium | The audit tools and rsyslogd are not writable by others (0755 or stricter) (감사 도구와 rsyslogd를 다른 사용자가 쓸 수 없음(0755 이하)) | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232055 | medium | /etc/group is not writable by others (0644 or stricter) (/etc/group을 다른 사용자가 쓸 수 없음(0644 이하)) | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232060 | medium | /etc/group- is not writable by others (0644 or stricter) (/etc/group-를 다른 사용자가 쓸 수 없음(0644 이하)) | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232065 | medium | Only root can use /etc/gshadow (mode 0000) (/etc/gshadow에 root만 접근할 수 있음(모드 0000)) | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232070 | medium | Only root can use /etc/gshadow- (mode 0000) (/etc/gshadow-에 root만 접근할 수 있음(모드 0000)) | [`files.path-perms`](#filespath-perms) |
 | RHEL-09-232075 | medium | /etc/passwd is not writable by others (0644 or stricter) (/etc/passwd를 다른 사용자가 쓸 수 없음(0644 이하)) | [`files.passwd-perms`](#filespasswd-perms) |
+| RHEL-09-232080 | medium | /etc/passwd- is not writable by others (0644 or stricter) (/etc/passwd-를 다른 사용자가 쓸 수 없음(0644 이하)) | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232085 | medium | Only root can use /etc/shadow- (mode 0000) (/etc/shadow-에 root만 접근할 수 있음(모드 0000)) | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232090 | medium | root owns /etc/group (/etc/group의 소유자가 root임) | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232095 | medium | /etc/group has the group root (/etc/group의 그룹이 root임) | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232100 | medium | root owns /etc/group- (/etc/group-의 소유자가 root임) | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232103 | medium | root owns /etc/audit (/etc/audit의 소유자가 root임) | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232104 | medium | /etc/audit has the group root (/etc/audit의 그룹이 root임) | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232105 | medium | /etc/group- has the group root (/etc/group-의 그룹이 root임) | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232110 | medium | root owns /etc/gshadow (/etc/gshadow의 소유자가 root임) | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232115 | medium | /etc/gshadow has the group root (/etc/gshadow의 그룹이 root임) | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232120 | medium | root owns /etc/gshadow- (/etc/gshadow-의 소유자가 root임) | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232125 | medium | /etc/gshadow- has the group root (/etc/gshadow-의 그룹이 root임) | [`files.path-perms`](#filespath-perms) |
 | RHEL-09-232130 | medium | root owns /etc/passwd (/etc/passwd의 소유자가 root임) | [`files.passwd-perms`](#filespasswd-perms) |
+| RHEL-09-232135 | medium | /etc/passwd has the group root (/etc/passwd의 그룹이 root임) | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232140 | medium | root owns /etc/passwd- (/etc/passwd-의 소유자가 root임) | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232145 | medium | /etc/passwd- has the group root (/etc/passwd-의 그룹이 root임) | [`files.path-perms`](#filespath-perms) |
 | RHEL-09-232150 | medium | root owns /etc/shadow (/etc/shadow의 소유자가 root임) | [`files.shadow-perms`](#filesshadow-perms) |
+| RHEL-09-232155 | medium | /etc/shadow has the group root (/etc/shadow의 그룹이 root임) | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232160 | medium | root owns /etc/shadow- (/etc/shadow-의 소유자가 root임) | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232165 | medium | /etc/shadow- has the group root (/etc/shadow-의 그룹이 root임) | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232170 | medium | root owns /var/log (/var/log의 소유자가 root임) | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232175 | medium | /var/log has the group root (/var/log의 그룹이 root임) | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232180 | medium | root owns /var/log/messages (/var/log/messages의 소유자가 root임) | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232185 | medium | /var/log/messages has the group root (/var/log/messages의 그룹이 root임) | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232220 | medium | root owns the audit tools and rsyslogd (감사 도구와 rsyslogd의 소유자가 root임) | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232225 | medium | The audit tools and rsyslogd have the group root (감사 도구와 rsyslogd의 그룹이 root임) | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232270 | medium | Only root can use /etc/shadow (mode 0000) (/etc/shadow에 root만 접근할 수 있음(모드 0000)) | [`files.path-perms`](#filespath-perms) |
 | RHEL-09-251010 | medium | firewalld is installed (firewalld가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-251015 | medium | firewalld is running (firewalld가 실행 중임) | [`services.unit-active`](#servicesunit-active) |
 | RHEL-09-251045 | medium | The BPF compiler of the kernel is hardened for all users (커널의 BPF 컴파일러가 모든 사용자에 대해 보호됨) | [`sysctl.parameter`](#sysctlparameter) |
@@ -2279,6 +2313,24 @@ Checks that /etc/passwd is owned by root with mode 0644 or stricter.
 **Why.** Anyone who can write /etc/passwd can add an account with UID 0.
 
 **Fix.** Run `chown root /etc/passwd` and `chmod 644 /etc/passwd`.
+
+#### `files.path-perms`
+
+A file or directory that the control names has the required owner, group or mode (점검 항목이 정한 파일이나 디렉터리의 소유자·그룹·모드가 요구와 같음) — severity medium, reads file metadata.
+
+Checks the owner, the group or the mode of the files and directories named by the parameter `paths` (or more than one of the three), as `owner`, `group` and `mode` say. The mode is a maximum: a file with fewer permissions passes, and one with any other permission or special bit fails. Only what is at the path itself is looked at: not what is in a directory, and never what is in a file. A symbolic link of root is judged by what it leads to; any other link, and one that leads nowhere, is an error, and one to /dev/null counts as no file. With an ACL, the group digit of the mode is the most that its entries give, so a grant beyond `mode` fails; one within it does not. A file that does not exist is an error, or not applicable where `missing` says so. In a mounted root (`--root`) an empty directory, and a file that is missing from one, is an error: the file system that belongs there may not be mounted. The profile that uses this check says which files and what they need. Only a profile sets the parameters.
+
+**Why.** Whoever owns a system file, or can write it, decides what it says: who has an account, what is logged, which program runs. A file with password hashes or logs must not be readable by everyone either.
+
+**Fix.** Set what the evidence names on the listed file: `chown <owner> <file>`, `chgrp <group> <file>` or `chmod <mode> <file>`. On a directory a numeric mode such as `chmod 0755` leaves the setuid and setgid bits: remove special bits with `chmod u-s,g-s,-t <directory>`. For a file that a package brings, `rpm --restore <package>` puts back all three.
+
+**Parameters.**
+
+- `group` (string, default ``): The group they must have, or several separated by commas; empty: the group is not checked
+- `missing` (string, default `error`): What a file that does not exist is: error, fail, pass or not_applicable
+- `mode` (string, default ``): The most permissions they may have, for example 0644; empty: the mode is not checked
+- `owner` (string, default ``): The user who must own them, or several separated by commas; empty: the owner is not checked
+- `paths` (string, default ``): The files and directories, as absolute paths without wildcards; several are separated by commas (at most 10)
 
 #### `files.shadow-perms`
 

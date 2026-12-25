@@ -157,6 +157,9 @@ func limitFileSpec(c *Check) error {
 	if c.File == nil {
 		return nil
 	}
+	if refs := c.File.refs(); len(refs) > 0 {
+		return fmt.Errorf("a file check of a pack says itself what it lists, not with params.%s", refs[0])
+	}
 	if len(c.File.Paths) > maxPackFilePaths {
 		return fmt.Errorf("a file check of a pack lists at most %d paths", maxPackFilePaths)
 	}
@@ -170,10 +173,8 @@ func limitFileSpec(c *Check) error {
 		if wild > maxPackGlobWildcards {
 			return fmt.Errorf("path %q has more than %d wildcard elements", p, maxPackGlobWildcards)
 		}
-		for _, banned := range []string{"/proc", "/sys", "/dev"} {
-			if p == banned || strings.HasPrefix(p, banned+"/") {
-				return fmt.Errorf("path %q is under %s, which a pack's check does not list", p, banned)
-			}
+		if dir := kernelDir(p); dir != "" {
+			return fmt.Errorf("path %q is under %s, which a pack's check does not list", p, dir)
 		}
 	}
 	return nil
