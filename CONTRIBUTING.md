@@ -101,9 +101,11 @@ types, so a misspelled field is an error.
 - In a `file` check, `root_group_write: true` lets the group root write although `mode` does not, while nobody besides root is in it and
   no ACL lets others write (`files.startup-scripts`: a package ships a unit as root:root 0664). When who is in the group is
   not known, the check is an `ERROR`. Leave it out where the standard asks for the mode itself.
-- A built-in `file` check can take what it says from string parameters: `params.<name>` as an element of `paths`, `owner` or `group` (one or
+- A built-in `file` check can take what it says from string parameters: `params.<name>` as an element of `paths`, `owner`, `group` or `group_read` (one or
   more values, separated by commas) and as `mode` or `missing` (`files.path-perms`). The paths are then at most 10, without wildcards
   and not under /proc, /sys or /dev, and a profile with values that such a check cannot have does not load. A pack's check says itself what it lists.
+- In a `file` check about files that often have a file system of their own (/boot, /var/log), `empty_is_unmounted: true` makes an empty
+  directory, and a file that is missing from one, an `ERROR` in a mounted root (`--root`): what is there on the host was not seen.
 - In a `file` check, the wildcards of a glob also match names that start with a dot. When the program that reads the
   directory skips some names, the check says which with `skip_names`, file name patterns that leave out a glob's matches
   (never a literal path): `[".*"]` for sshd's `Include` and other glob(3) users, `["*.*", "*~"]` for sudo's

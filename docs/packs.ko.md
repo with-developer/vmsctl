@@ -1,4 +1,4 @@
-<!-- translated from docs/packs.md @ 418719af -->
+<!-- translated from docs/packs.md @ b69dbbc0 -->
 # 정책 팩: 직접 만드는 점검과 프로파일
 
 정책 팩은 직접 만든 점검과 프로파일을 담은 디렉터리로, vmsctl에 내장된 콘텐츠와 같은 형식을 씁니다. vmsctl을

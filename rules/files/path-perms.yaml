@@ -9,13 +9,15 @@ description: >-
   bit fails. Only what is at the path itself is looked at: not what is in a directory, and never what is in a file. A symbolic link of root
   is judged by what it leads to; any other link, and one that leads nowhere, is an error, and one to /dev/null counts as no file. With an ACL, the group digit of the mode is the
   most that its entries give, so a grant beyond `mode` fails; one within it does not. A file that does not exist is an error, or not
-  applicable where `missing` says so. The profile that uses this check says which files and what they need. Only a profile sets the parameters.
+  applicable where `missing` says so. In a mounted root (`--root`) an empty directory, and a file that is missing from one, is an error: the file
+  system that belongs there may not be mounted. The profile that uses this check says which files and what they need. Only a profile sets the parameters.
 description_ko: >-
   매개변수 `paths`가 가리키는 파일과 디렉터리의 소유자, 그룹, 모드 중에서 `owner`, `group`, `mode`로 정한 것을 확인합니다. 모드는
   상한입니다. 권한이 더 적으면 통과하고, 그 밖의 권한이나 특수 비트가 하나라도 있으면 실패합니다. 경로 자체만 보며 디렉터리 안의 파일은
   보지 않고, 파일 내용은 절대 읽지 않습니다. 심볼릭 링크는 root의 것이면 가리키는 대상으로 판정하고, 다른 사용자의 링크이거나 대상이
   없으면 오류이며, /dev/null을 가리키면 파일이 없는 것으로 봅니다. ACL이 있으면 모드의 그룹 자리가 ACL 항목이 줄 수 있는 최대 권한이므로, `mode`를 넘는 허용은 실패하고 그 안의 허용은
-  실패하지 않습니다. 파일이 없으면 오류이며, `missing`이 그렇게 정한 곳에서는 해당 없음입니다. 어느 파일에 무엇이 필요한지는 이 점검을
+  실패하지 않습니다. 파일이 없으면 오류이며, `missing`이 그렇게 정한 곳에서는 해당 없음입니다. 마운트한 루트(`--root`)에서는
+  빈 디렉터리와, 빈 디렉터리에 없는 파일을 오류로 봅니다. 거기에 들어갈 파일 시스템이 마운트되지 않았을 수 있기 때문입니다. 어느 파일에 무엇이 필요한지는 이 점검을
   쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
 rationale: >-
   Whoever owns a system file, or can write it, decides what it says: who has an account, what is logged, which program runs. A file with
@@ -43,6 +45,7 @@ file:
   group: [params.group]
   mode: params.mode
   missing: params.missing
+  empty_is_unmounted: true
 tests:
   - name: the mode is the allowed one
     params: {paths: /etc/group, mode: "0644"}

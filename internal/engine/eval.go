@@ -881,6 +881,8 @@ func (e *evalEnv) evalFile(spec *FileSpec) outcome {
 				default:
 					problems = append(problems, text)
 				}
+			case obs.Unmounted != "" && spec.EmptyIsUnmounted:
+				problems = append(problems, obs.Unmounted)
 			case obs.Missing:
 				add(outcomeStatus(spec.Missing), p, p+": does not exist")
 			case obs.Masked:

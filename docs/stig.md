@@ -161,7 +161,8 @@ the storage of container engines, such as /var/lib/containers).
 **Exceptions with documentation.** For several controls the STIG accepts what it forbids when the need is documented with the ISSO: a forbidden
 package, core dumps, X11 forwarding, GSSAPI. vmsctl cannot see such a document, so the control fails until a waiver records the reason. A few controls do not
 apply in cases that a scan cannot see either, such as another multifactor method for `255035` or central account locking for `411085`, or IPv6
-turned off with `net.ipv6.conf.all.disable_ipv6` for `254010` to `254040`: use a waiver there too.
+turned off with `net.ipv6.conf.all.disable_ipv6` for `254010` to `254040`: use a waiver there too. Waive the control, not the check: many controls share one check with
+other parameters (`files.path-perms`, `packages.absent`, `ssh.setting`), and a waiver of the check accepts them all.
 
 **Stricter than the STIG:**
 
@@ -195,6 +196,8 @@ turned off with `net.ipv6.conf.all.disable_ipv6` for `254010` to `254040`: use a
 - `stat` prints the owner and the mode (777) of a symbolic link, and vmsctl those of the file that a link of root leads to. A link of another user, or one that leads nowhere, is an
   `ERROR`. With an ACL, the group digit of the mode is the most that the entries can give, for `stat` and vmsctl alike: `setfacl -m u:bob:rw /etc/group` makes it 0664 and
   fails `232055`; a user who may read /var/log/messages by an ACL is within the 0640 of `232030` and passes. An ACL is in no evidence.
+- In a mounted root (`--root`) with an empty /var/log or /boot, the controls about what is there are `ERROR`: they are often file systems of their own, and an empty
+  directory is what is left when they are not mounted. Mount them below the root before the scan.
 - A scan without root cannot look into /boot/grub2, so `212025` and `212030` are `ERROR` there.
 - A kernel parameter that does not exist, such as the `net.ipv6` ones when IPv6 is off at boot (`ipv6.disable=1`), makes the result `ERROR`, not a
   pass. So does one that vmsctl may not read: `net.core.bpf_jit_harden` needs root.

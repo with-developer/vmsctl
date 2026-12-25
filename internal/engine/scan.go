@@ -206,6 +206,7 @@ func (e *Engine) scan(ctx context.Context, h *hostfs.Host, opts Options, started
 	}
 	needed := map[string]bool{}
 	patterns := map[string]bool{} // with whether who can write its files matters
+	mounted := map[string]bool{}  // with whether the file system of its files may be missing
 	for _, in := range instances {
 		if c := in.cc.check; len(c.Platforms) > 0 && !slices.Contains(c.Platforms, env.os.Family) {
 			continue // not applicable, or an error if the OS is unknown
@@ -222,6 +223,7 @@ func (e *Engine) scan(ctx context.Context, h *hostfs.Host, opts Options, started
 			}
 			for _, p := range f.Paths {
 				patterns[p] = patterns[p] || f.RootGroupWrite
+				mounted[p] = mounted[p] || f.EmptyIsUnmounted
 			}
 		}
 	}
@@ -229,7 +231,7 @@ func (e *Engine) scan(ctx context.Context, h *hostfs.Host, opts Options, started
 		env.collected[name] = runCollector(ctx, e.collectors[name], h, timeout)
 	}
 	if len(patterns) > 0 {
-		env.files = runCollector(ctx, &fileCollector{patterns: sortedKeys(patterns), ofWriters: patterns, writers: e.writers}, h, timeout)
+		env.files = runCollector(ctx, &fileCollector{patterns: sortedKeys(patterns), ofWriters: patterns, writers: e.writers, mounted: mounted}, h, timeout)
 	}
 	hostc := runCollector(ctx, hostCollector{}, h, timeout)
 

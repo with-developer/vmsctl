@@ -740,3 +740,45 @@ func TestFileCheckParamsAndLinks(t *testing.T) {
 		}
 	}
 }
+
+// In a mounted root an empty directory can be where a file system goes that nobody mounted: neither its owner and mode nor a file that is
+// missing from it says anything about the host. A running host and a container image have what they show.
+func TestFileCheckEmptyIsUnmounted(t *testing.T) {
+	for _, tt := range []struct {
+		name, path string
+		host       func(*hostfs.MemFS)
+		want       Status // in a mounted root, where the check asks
+		elsewhere  Status
+	}{
+		{"an empty directory", "/var/log", func(m *hostfs.MemFS) { m.AddDir("/var/log", 0o755, 0, 0) }, StatusError, StatusPass},
+		{"an empty directory that everyone can write", "/var/log", func(m *hostfs.MemFS) { m.AddDir("/var/log", 0o777, 0, 0) }, StatusError, StatusFail},
+		{"a directory with something in it", "/var/log", func(m *hostfs.MemFS) { m.AddFile("/var/log/x", "", 0o600, 0, 0) }, StatusPass, StatusPass},
+		{"a link to an empty directory", "/var/log", func(m *hostfs.MemFS) { m.AddSymlink("/var/log", "/srv/log").AddDir("/srv/log", 0o755, 0, 0) }, StatusError, StatusPass},
+		{"a file below an empty directory", "/boot/grub2/grub.cfg", func(m *hostfs.MemFS) { m.AddDir("/boot", 0o755, 0, 0) }, StatusError, StatusNotApplicable},
+		{"a file missing where others are", "/boot/grub2/grub.cfg", func(m *hostfs.MemFS) { m.AddFile("/boot/vmlinuz", "", 0o600, 0, 0) }, StatusNotApplicable, StatusNotApplicable},
+		{"the directory cannot be listed", "/var/log", func(m *hostfs.MemFS) {
+			m.AddFile("/var/log/x", "", 0o600, 0, 0).SetError("/var/log", fs.ErrPermission)
+		}, StatusError, StatusPass},
+	} {
+		for target, want := range map[string]Status{"mounted root": tt.want, "without the key": tt.elsewhere, "running": tt.elsewhere, "image": tt.elsewhere} {
+			c := &Check{ID: "x.path", Version: 1, Title: "T", Severity: SeverityLow,
+				File: &FileSpec{Paths: []string{tt.path}, Owner: []string{"root"}, Mode: "0755", Missing: "not_applicable", EmptyIsUnmounted: target != "without the key"}}
+			e, err := New(&Content{Checks: map[string]*Check{c.ID: c}, Profiles: map[string]*Profile{"p": {ID: "p", Revision: 1, Title: "P",
+				Controls: []Control{{ID: "C", Title: "C", Severity: SeverityLow, Checks: []string{c.ID}}}}}}, demoSvc())
+			if err != nil {
+				t.Fatal(err)
+			}
+			m := demoHost()
+			tt.host(m)
+			h := hostfs.NewTestHost(m, nil, target == "running")
+			h.Image = target == "image"
+			res, err := e.Scan(t.Context(), h, Options{Profile: "p"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := res.Checks[0]; got.Status != want {
+				t.Errorf("%s, %s: %s (%q), want %s", tt.name, target, got.Status, text(got), want)
+			}
+		}
+	}
+}

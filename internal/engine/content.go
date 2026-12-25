@@ -126,7 +126,7 @@ func (b *Bound) UnmarshalYAML(n *yaml.Node) error {
 
 // FileSpec checks ownership and permissions of files.
 //
-// In a built-in check, mode and missing, and each element of paths, owner and group, can be "params.<name>": the value of that
+// In a built-in check, mode and missing, and each element of paths, owner, group and group_read, can be "params.<name>": the value of that
 // string parameter, for the lists one or more values separated by commas. See withParams.
 type FileSpec struct {
 	Paths []string `yaml:"paths"`
@@ -155,6 +155,10 @@ type FileSpec struct {
 	// following links: /lib/systemd/system on a host with a merged /usr is /usr/lib/systemd/system.
 	// omitempty keeps the digest of the checks that do not use it.
 	DeadLinksTo []string `yaml:"dead_links_to" json:",omitempty"`
+	// EmptyIsUnmounted makes the check an error on a mounted root (--root) when a directory it looks at is empty, or a file is missing
+	// from an empty one: that is what the mount point of a file system that nobody mounted looks like, and the real /var/log or
+	// /boot is then not what was seen. It says nothing of a running host or a container image. omitempty as above.
+	EmptyIsUnmounted bool `yaml:"empty_is_unmounted" json:",omitempty"`
 }
 
 const (
@@ -165,7 +169,7 @@ const (
 // refs are the names of the parameters that f refers to.
 func (f *FileSpec) refs() []string {
 	var names []string
-	for _, v := range slices.Concat(f.Paths, f.Owner, f.Group, []string{f.Mode, f.Missing}) {
+	for _, v := range slices.Concat(f.Paths, f.Owner, f.Group, f.GroupRead, []string{f.Mode, f.Missing}) {
 		if name, ok := strings.CutPrefix(v, paramRef); ok {
 			names = append(names, name)
 		}
@@ -209,7 +213,8 @@ func (f *FileSpec) withParams(params map[string]any) (*FileSpec, error) {
 		return out
 	}
 	r := *f
-	r.Paths, r.Owner, r.Group, r.Mode, r.Missing = list(f.Paths), list(f.Owner), list(f.Group), one(f.Mode), one(f.Missing)
+	r.Paths, r.Owner, r.Group, r.GroupRead = list(f.Paths), list(f.Owner), list(f.Group), list(f.GroupRead)
+	r.Mode, r.Missing = one(f.Mode), one(f.Missing)
 	validateFile(p, &r)
 	if len(r.refs()) > 0 {
 		p.add("a value cannot refer to a parameter")

@@ -337,14 +337,14 @@ func testHost(tc TestCase) (*hostfs.MemFS, error) {
 	return m, nil
 }
 
-// observeTestFiles runs the file collector on the files of a case. A panic of it is an error of the test, whatever the test wants, as
+// observeTestFiles runs the file collector on the files of a case, which are those of a running host. A panic of it is an error of the test, whatever the test wants, as
 // when the evaluation panics (ADR 0026).
 func observeTestFiles(ctx context.Context, f *FileSpec, writers WriterFinder, fsys hostfs.FS) (*collected, error) {
 	ofWriters := map[string]bool{}
 	for _, p := range f.Paths {
 		ofWriters[p] = f.RootGroupWrite
 	}
-	c := runCollector(ctx, &fileCollector{patterns: f.Paths, ofWriters: ofWriters, writers: writers}, hostfs.NewTestHost(fsys, nil, false), defaultCollectorTimeout)
+	c := runCollector(ctx, &fileCollector{patterns: f.Paths, ofWriters: ofWriters, writers: writers}, hostfs.NewTestHost(fsys, nil, true), defaultCollectorTimeout)
 	if isPanic(c.err) {
 		return nil, c.err
 	}
