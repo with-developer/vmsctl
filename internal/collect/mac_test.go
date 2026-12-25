@@ -46,27 +46,51 @@ func TestNoSelinuxConfig(t *testing.T) {
 	}
 }
 
+// What selinux_getenforcemode and selinux_getpolicytype of libselinux read, tried on all supported distributions: the same on
+// all, but for blanks after the "=", which CentOS 7 and Ubuntu 22.04 do not skip.
 func TestSelinuxConfigSyntax(t *testing.T) {
 	for name, tc := range map[string]struct {
-		text, mode, typ string
+		text, mode, typ string // the mode is "" when SELinux starts permissive without one, "?" when it depends on the version
 	}{
-		"the last line wins":       {"SELINUX=disabled\nSELINUX=enforcing\n", "enforcing", ""},
-		"quotes and case":          {"SELINUX=\"Enforcing\"\nSELINUXTYPE='targeted'\n", "enforcing", "targeted"},
-		"a comment is not a value": {"# SELINUX=enforcing\nSELINUX=permissive # for now\n", "permissive", ""},
-		"an unknown value is kept": {"SELINUX=on\n", "on", ""},
-		"spaces around the sign":   {"SELINUX = enforcing\n", "enforcing", ""},
-		"a prefix of the key":      {"SELINUXTYPE=targeted\n", "", "targeted"},
+		"the first line counts":            {"SELINUX=permissive\nSELINUX=enforcing\n", "permissive", ""},
+		"the first line, enforcing":        {"SELINUX=enforcing\nSELINUX=disabled\n", "enforcing", ""},
+		"case":                             {"SELINUX=Enforcing\n", "enforcing", ""},
+		"case of the key":                  {"selinux=enforcing\n", "", ""},
+		"quotes":                           {"SELINUX=\"enforcing\"\nSELINUXTYPE='targeted'\n", "", "'targeted'"},
+		"a comment is not a value":         {"# SELINUX=enforcing\nSELINUX=permissive # for now\n", "permissive", ""},
+		"what follows the mode":            {"SELINUX=enforcing # for good\n", "enforcing", ""},
+		"the end of a line of Windows":     {"SELINUX=enforcing\r\nSELINUXTYPE=targeted\r\n", "enforcing", "targeted"},
+		"no line end":                      {"SELINUX=enforcing", "enforcing", ""},
+		"an unknown value":                 {"SELINUX=on\n", "", ""},
+		"an unknown value, then a mode":    {"SELINUX=on\nSELINUX=enforcing\n", "enforcing", ""},
+		"quotes, then a mode, then more":   {"SELINUX=\"enforcing\"\nSELINUX=permissive\nSELINUX=enforcing\n", "permissive", ""},
+		"a blank before the sign":          {"SELINUX =enforcing\n", "", ""},
+		"blanks before the key":            {"  SELINUX=enforcing\n", "", ""},
+		"export":                           {"export SELINUX=enforcing\n", "", ""},
+		"a byte order mark":                {"\ufeffSELINUX=enforcing\n", "", ""},
+		"a blank after the sign":           {"SELINUX= enforcing\n", "?", ""},
+		"a blank, then another mode":       {"SELINUX=\tenforcing\nSELINUX=permissive\n", "?", ""},
+		"a blank, then the same mode":      {"SELINUX= enforcing\nSELINUX=enforcing\n", "enforcing", ""},
+		"a blank before a mode that fails": {"SELINUX= disabled\n", "disabled", ""},
+		"a blank before the type":          {"SELINUX=enforcing\nSELINUXTYPE= targeted\n", "enforcing", " targeted"},
+		"a prefix of the key":              {"SELINUXTYPE=targeted\n", "", "targeted"},
+		"the last type counts":             {"SELINUX=enforcing\nSELINUXTYPE=mls\n  selinuxtype=minimum \n", "enforcing", "minimum"},
+		"an empty file":                    {"", "", ""},
 	} {
-		m := hostfs.NewMemFS()
-		m.AddFile("/etc/selinux/config", tc.text, 0o644, 0, 0)
-		f, complete, _ := macOf(t, m)
-		if !complete || f.Selinux.Settings["mode"].Value != tc.mode || f.Selinux.Settings["type"].Value != tc.typ {
-			t.Errorf("%s: %+v", name, f.Selinux.Settings)
+		got, err := collect(t, macCollector{}, hostfs.NewMemFS().AddFile("/etc/selinux/config", tc.text, 0o644, 0, 0))
+		if err != nil {
+			t.Fatal(err)
 		}
-		if tc.mode == "" {
-			if _, ok := f.Selinux.Settings["mode"]; ok {
-				t.Errorf("%s: a mode where the file sets none", name)
-			}
+		s := got.Value.(*MAC).Selinux.Settings
+		mode := s["mode"].Value
+		switch {
+		case slices.Contains(got.Unknown, "selinux.settings.mode"):
+			mode = "?"
+		case !s["mode"].Explicit && mode == "permissive":
+			mode = ""
+		}
+		if mode != tc.mode || s["type"].Value != tc.typ || (mode == "?") != (len(got.Skipped) > 0) {
+			t.Errorf("%s: mode %q, want %q: %+v, %v", name, mode, tc.mode, s, got.Skipped)
 		}
 	}
 }
