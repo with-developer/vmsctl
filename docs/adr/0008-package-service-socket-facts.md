@@ -428,7 +428,7 @@ apply. What a script that a unit, OpenRC or init runs starts was not looked at. 
 We read the 1842 init scripts of Debian 12 and CentOS 6 and 7 with EPEL, the 778 scripts of OpenRC of Alpine 3.22, and 1854 units of Debian 12 and CentOS 7: a server is
 seen in the scripts and units that start it, and in no other one.
 
-Not seen: a script in another language, one that comes after so many long ones (2 MiB) that it is not read any more, a program that a helper outside the script's text names,
+Not seen: a script in another language, one that comes after so many long ones (12 MiB, see the amendment of issue #684) that it is not read any more, a program that a helper outside the script's text names,
 and a server that a script only names in a file which a compiled program reads. Also a here-document with a table that `while read` reads, a service that a script starts with `service smbd start`,
 `run-parts`, a program that a glob selects, and a whole command as one string (`daemon "sshd -f x"`, `for c in "nmbd -D" "smbd -D"`). Nor a loop with `shift` in a function,
 `for d;`, a list with other separators (`L=nmbd,smbd` with `IFS=,`, `nmbd:-D`), and `mapfile`.
@@ -492,7 +492,7 @@ write down the variables that each program is run with, to see whether a script 
 - **The limit is 12 MiB for a command line**, and 24 MiB for the search of the servers whose configuration is read, of which the script of kdump takes up to 13.
 - To look at a program that is no script counts as a part of its length. It was free, so that an image with links to one large file
   could take twenty seconds for each command line, before the limit too.
-- The commands of a unit share four times the limit. What a command runs that has too little left is not known. The entries of inetd and
-  xinetd share 32 MiB, as before.
-- The worst texts that we tried take 1.6 seconds for a command line on a laptop, and 0.3 seconds before. The collector has 30 seconds: beyond that it stops, and the
-  checks are `ERROR`, never `PASS`.
+- The commands of a unit share four times the limit, and so do the entries of inetd and xinetd. What a command runs that has too little left is not
+  known. To read what a script of OpenRC says of other services keeps the limit of 2 MiB.
+- The worst texts that we tried take 1.6 seconds for a command line on a laptop, and 0.3 seconds before. The collector has 30 seconds. When
+  they are over it follows no more commands, and the checks are `ERROR`, never `PASS`.

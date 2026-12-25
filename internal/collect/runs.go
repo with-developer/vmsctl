@@ -234,6 +234,10 @@ func (u *unitFiles) runsOf(unit string) []*daemonRuns {
 
 // spend counts work, and reports whether there may be more.
 func (r *commandReader) spend(n, depth int) bool {
+	if r.units.ctx.Err() != nil {
+		r.work = -1
+		r.daemons.hides()
+	}
 	if r.work -= n + 1; r.work < 0 || depth > maxCommandDepth {
 		r.unknown = true
 		r.daemons.breaks()

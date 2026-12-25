@@ -291,7 +291,7 @@ func TestSignsOfABrokenText(t *testing.T) {
 		"DAEMON=/srv/samba/smbd\n":                  "smbd",
 	} {
 		m := hostfs.NewMemFS().AddFile("/opt/samba-4/samba", "\x7fELF", 0o755, 0, 0).AddDir("/srv/samba", 0o755, 0, 0)
-		s := newDaemonRuns(newUnitFiles(m, false))
+		s := newDaemonRuns(newUnitFiles(t.Context(), m, false))
 		s.reads(text)
 		s.breaks()
 		got := ""

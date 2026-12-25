@@ -1,6 +1,7 @@
 package collect
 
 import (
+	"context"
 	"fmt"
 	"io/fs"
 	"path"
@@ -350,7 +351,7 @@ func TestWorkOfAUnit(t *testing.T) {
 		AddFile("/usr/bin/heavy", heavy, 0o755, 0, 0).
 		AddFile("/usr/bin/other", "#!/bin/sh\n"+strings.Repeat("a b\n", 1000), 0o755, 0, 0).
 		AddFile("/opt/ssh.sh", "#!/bin/sh\nexec /usr/sbin/sshd -D\n", 0o755, 0, 0)
-	units := newUnitFiles(m, false)
+	units := newUnitFiles(t.Context(), m, false)
 	units.files["demo.service"] = "/lib/systemd/system/demo.service"
 	start := time.Now()
 	_, _, unknown := units.serversOf("demo.service")
@@ -363,6 +364,38 @@ func TestWorkOfAUnit(t *testing.T) {
 	}
 }
 
+// heavyScript takes all the work that one command line may have, and that of the daemons.
+var heavyScript = "#!/bin/sh\nf() {\nsmbd\n" + strings.Repeat("a b\n", 2000) + "}\n" + strings.Repeat("A=a$A; f $A\n", 9000)
+
+// The collector ends soon after its time does, and says that it did not see everything, also with many heavy scripts.
+func TestServicesStopInTime(t *testing.T) {
+	scripts := unitThatRuns("ExecStart=/usr/bin/true")
+	for i := range 40 {
+		name := fmt.Sprintf("heavy%d", i)
+		scripts.AddFile("/etc/init.d/"+name, heavyScript, 0o755, 0, 0).AddSymlink("/etc/rc2.d/S01"+name, "../init.d/"+name)
+	}
+	for name, m := range map[string]*hostfs.MemFS{
+		"init scripts":       scripts,
+		"commands of a unit": unitThatRuns(strings.Repeat("ExecStartPre=/opt/heavy\n", 40)+"ExecStart=/usr/bin/true").AddFile("/opt/heavy", heavyScript, 0o755, 0, 0),
+	} {
+		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+		start := time.Now()
+		f, err := servicesCollector{}.Collect(ctx, hostfs.NewTestHost(m, nil, false))
+		cancel()
+		if took := time.Since(start); err != nil || took > 10*time.Second || !slices.Contains(f.Partial, "started") { // 0.2 seconds without the race detector
+			t.Errorf("%s: %v, %v, partial %v", name, took, err, f.Partial)
+		}
+	}
+	// Nothing is followed when the time is over, and nothing is known of what the commands run.
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	units := newUnitFiles(ctx, unitThatRuns("ExecStart=/opt/heavy").AddFile("/opt/heavy", heavyScript, 0o755, 0, 0), false)
+	units.files["demo.service"] = "/lib/systemd/system/demo.service"
+	if servers, _, unknown := units.serversOf("demo.service"); len(servers) > 0 || len(unknown) != 1 || !units.runsOf("demo.service")[0].unknown() || units.runsOf("demo.service")[0].work < maxDaemonWork {
+		t.Errorf("after the time is over: servers %v, unknown %v, %+v", servers, unknown, units.runsOf("demo.service")[0])
+	}
+}
+
 // To read a program that turns out to be no script is work too: an image can have one under many names.
 func TestWorkOfProgramsThatAreNoScripts(t *testing.T) {
 	m := hostfs.NewMemFS().AddFile("/big", strings.Repeat("\x7fELF", maxScript/4), 0o755, 0, 0)
@@ -371,7 +404,7 @@ func TestWorkOfProgramsThatAreNoScripts(t *testing.T) {
 		m.AddSymlink(fmt.Sprintf("/l/%d", i), "/big")
 		fmt.Fprintf(&text, "/l/%d;", i)
 	}
-	r := &commandReader{units: newUnitFiles(m, false), dir: "/", vars: map[string]string{}, lost: map[string]bool{}, work: maxCommandWork, env: func(string) (string, varState) { return "", varUnset }}
+	r := &commandReader{units: newUnitFiles(t.Context(), m, false), dir: "/", vars: map[string]string{}, lost: map[string]bool{}, work: maxCommandWork, env: func(string) (string, varState) { return "", varUnset }}
 	if r.shell(text.String(), nil, 0); r.work >= 0 || !r.unknown || len(r.units.noScripts) > maxCommandWork/(maxScript/noScriptBytes)+1 {
 		t.Errorf("%d left, %d read", r.work, len(r.units.noScripts))
 	}
@@ -431,7 +464,7 @@ func TestServersOfAreBounded(t *testing.T) {
 	} {
 		start := time.Now()
 		m := hostfs.NewMemFS().AddFile("/x", strings.Repeat("a b\n", maxScript/4), 0o755, 0, 0)
-		r := &commandReader{units: newUnitFiles(m, false), dir: "/", vars: map[string]string{}, lost: map[string]bool{}, work: maxCommandWork, env: func(string) (string, varState) { return "", varUnset }}
+		r := &commandReader{units: newUnitFiles(t.Context(), m, false), dir: "/", vars: map[string]string{}, lost: map[string]bool{}, work: maxCommandWork, env: func(string) (string, varState) { return "", varUnset }}
 		r.shell(text, []string{"sh", text}, 0)
 		if took := time.Since(start); took > 30*time.Second { // a fraction of a second without the race detector
 			t.Errorf("%s: %v", name, took)
@@ -446,8 +479,8 @@ func FuzzServersOf(f *testing.F) {
 	} {
 		f.Add(s)
 	}
-	f.Fuzz(func(_ *testing.T, text string) {
-		units := newUnitFiles(hostfs.NewMemFS(), false)
+	f.Fuzz(func(t *testing.T, text string) {
+		units := newUnitFiles(t.Context(), hostfs.NewMemFS(), false)
 		r := &commandReader{units: units, vars: map[string]string{}, lost: map[string]bool{}, work: maxCommandWork, env: func(string) (string, varState) { return "", varUnset }}
 		r.shell(text, []string{"sh", text}, 0)
 		r.run(append([]string{"env"}, strings.Fields(text)...), 0)
@@ -463,7 +496,7 @@ func FuzzServersOf(f *testing.F) {
 func TestWorkOfUnclosedBrackets(t *testing.T) {
 	for _, part := range []string{"a=(", "a+=( ", "(", "((a);", "$[", "$(( ( ))"} {
 		text := strings.Repeat(part, 100000/len(part))
-		r := &commandReader{units: newUnitFiles(hostfs.NewMemFS(), false), dir: "/", vars: map[string]string{}, lost: map[string]bool{}, work: maxCommandWork, env: func(string) (string, varState) { return "", varUnset }}
+		r := &commandReader{units: newUnitFiles(t.Context(), hostfs.NewMemFS(), false), dir: "/", vars: map[string]string{}, lost: map[string]bool{}, work: maxCommandWork, env: func(string) (string, varState) { return "", varUnset }}
 		if r.shell(text, nil, 0); r.work >= 0 {
 			t.Errorf("%q: %d left of %d", part, r.work, maxCommandWork)
 		}

@@ -254,13 +254,23 @@ func TestInetdWork(t *testing.T) {
 		t.Errorf("work left %d, unknown %v", r.inetdWork, r.unknownPrograms)
 	}
 	for left := 1; left < 4*len(text); left += len(text) / 3 {
-		r := newServiceReader(h)
+		r := newServiceReader(t.Context(), h)
 		r.inetdWork = left
 		r.inetdPrograms("ssh", inetdCommand{program: "/opt/ssh.sh"}, false)
 		of := r.daemonRuns["ssh"]
 		if !of.runs("sshd") && !of.unknown() || (r.inetdWork <= 0) != (len(r.unknownPrograms) > 0) {
 			t.Errorf("with %d: work left %d, unknown %v", left, r.inetdWork, r.unknownPrograms)
 		}
+	}
+}
+
+// An entry that takes all that one may leaves enough for the next ones.
+func TestInetdWorkOfOneEntry(t *testing.T) {
+	m := inetdHost().AddFile("/opt/heavy", heavyScript, 0o755, 0, 0).
+		AddFile(inetdConf, "one stream tcp nowait root /opt/heavy x\ntwo stream tcp nowait root /opt/heavy y\nbar stream tcp nowait root /usr/local/bin/run.sh x\n", 0o644, 0, 0)
+	f := servicesCollect(t, hostfs.NewTestHost(m, nil, false))
+	if got := startedNames(f.Value.(*Services)); !strings.Contains(got, "inetd:bar:/usr/sbin/in.telnetd") || !slices.Contains(f.Partial, "started") {
+		t.Errorf("started %s, partial %v", got, f.Partial)
 	}
 }
 
@@ -468,7 +478,7 @@ func TestInetdLongLines(t *testing.T) {
 			best := time.Hour
 			for range 3 {
 				start := time.Now()
-				newServiceReader(hostfs.NewTestHost(hostfs.NewMemFS().AddFile(inetdConf, string(data), 0o644, 0, 0), nil, false)).inetd()
+				newServiceReader(t.Context(), hostfs.NewTestHost(hostfs.NewMemFS().AddFile(inetdConf, string(data), 0o644, 0, 0), nil, false)).inetd()
 				best = min(best, time.Since(start))
 			}
 			return best
@@ -497,7 +507,7 @@ func TestXinetdLongLists(t *testing.T) {
 	} {
 		m := hostfs.NewMemFS().AddFile(xinetdConf, conf, 0o644, 0, 0)
 		start := time.Now()
-		r := newServiceReader(hostfs.NewTestHost(m, nil, false))
+		r := newServiceReader(t.Context(), hostfs.NewTestHost(m, nil, false))
 		if x := r.xinetd(t.Context()); len(x) == 0 || len(r.skipped) > 1 || len(r.skipped) == 1 && !strings.Contains(r.skipped[0], "too long for xinetd") {
 			t.Errorf("%s: %d services, skipped %v", name, len(x), r.skipped)
 		}
