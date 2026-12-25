@@ -117,6 +117,16 @@ func TestShellEnvTMOUTLeft(t *testing.T) {
 		"a name that eval expands":      {map[string]string{a: "TMOUT=600\nk=TMOUT\neval 'unset \"$k\"'"}, "unknown"},
 		"a name that eval sets":         {map[string]string{a: "TMOUT=600\neval 'k=TMOUT; export \"$k=0\"'"}, "unknown"},
 		"two names that eval expands":   {map[string]string{a: "TMOUT=600\nx='FOO TMOUT'\neval 'unset $x'"}, "unknown"},
+		"names in braces":               {map[string]string{a: "TMOUT=600\nunset {TMOUT,X}"}, "unknown"},
+		"other names in braces":         {map[string]string{a: "TMOUT=600\nunset {A,B} \"{TMOUT,X}\""}, "600"},
+		"names in braces, exported":     {map[string]string{a: "TMOUT=600\nexport {TMOUT,X}\nreadonly {TMOUT,Y}"}, "600"},
+		"values in braces":              {map[string]string{a: "TMOUT=600\nexport {TMOUT=0,X=1}"}, "unknown"},
+		"a part of a name in braces":    {map[string]string{a: "TMOUT=600\nunset \"TM\"OU{T,X}"}, "unknown"},
+		"longer names in braces":        {map[string]string{a: "TMOUT=600\nexport {TMOUT_A,A_TMOUT}=TMOUT"}, "600"},
+		"a printf -vX that eval runs":   {map[string]string{a: "TMOUT=600\neval 'printf -vTMOUT 0'"}, "unknown"},
+		"a value of names in braces":    {map[string]string{a: "TMOUT=600\nexport {TMOUT,X}=0"}, "unknown"},
+		"a printf that eval runs":       {map[string]string{a: "TMOUT=600\nk=TMOUT; eval 'printf -v \"$k\" 0; printf \"$k\"'"}, "unknown"},
+		"another that eval prints":      {map[string]string{a: "TMOUT=600\nk=X; eval 'printf -v \"$k\" 0; printf %s \"$z\"'"}, "600"},
 		"another that eval expands":     {map[string]string{a: "TMOUT=600\nk=FOO\neval 'unset \"$k\"'"}, "600"},
 		"a value in two parts":          {map[string]string{a: "TMOUT=600\nn=OUT\nexport \"TM$n=0\""}, "unknown"},
 		"a function in a last pipe":     {map[string]string{a: "f() { unset TMOUT; }\nTMOUT=600\nshopt -s lastpipe\ntrue | f"}, "unknown"},
@@ -286,37 +296,52 @@ func TestShellEnvPrivateRoot(t *testing.T) {
 func TestShellEnvCarriageReturns(t *testing.T) {
 	const a, b = "/etc/profile.d/a.sh", "/etc/profile.d/b.sh"
 	for name, tt := range map[string]struct{ a, b, tmout, path string }{
-		"an if":                 {"if [ -n \"$PS1\" ]; then\n  X=1\nfi\nTMOUT=600", "", "unknown", "PASS"},
-		"a loop":                {"TMOUT=600\nfor i in 1 2\ndo\n  :\ndone", "", "unknown", "PASS"},
-		"a function":            {"f() {\n  :\n}\nTMOUT=600", "", "unknown", "PASS"},
-		"a case":                {"case $- in\n*i*) TMOUT=600 ;;\nesac\nTMOUT=600", "", "unknown", "PASS"},
-		"a subshell":            {"( : )\nTMOUT=600", "", "unknown", "PASS"},
-		"a condition":           {"[[ a ]]\nTMOUT=600", "", "unknown", "PASS"},
-		"arithmetic":            {"((1))\nTMOUT=600", "", "unknown", "PASS"},
-		"no block at the end":   {"(:); [[ a ]] && x=$(:)\nx=$((1))\nx=(1 2)\nTMOUT=600", "", "600", "PASS"},
-		"return with a word":    {"TMOUT=600\n[ a ] && return\nTMOUT=0", "", "0", "PASS"},
-		"a here-document":       {"cat <<E\n}\nfi\nE\nTMOUT=600", "", "600", "PASS"},
-		"one that never ends":   {"cat <<E >/dev/null\n}\nE\nTMOUT=600", "", "unknown", "PASS"},
-		"after a here-document": {"if true; then cat <<E\n}\nE\nfi\nTMOUT=600", "", "unknown", "PASS"},
-		"a line that is read":   {"TMOUT=600\nread x <<E\nTMOUT=0\nE", "", "600", "PASS"},
-		"a quote":               {"x='a\n}\nfi\n'\nx=\"a\n( : )\n\"\ntrap '\nfi\n' 0\nTMOUT=600", "", "600", "PASS"},
-		"after a quote":         {"x='a\n'; { :; }\nTMOUT=600", "", "unknown", "PASS"},
-		"an array":              {"x=(a\nfi\n)\nTMOUT=600", "", "600", "PASS"},
-		"old commands":          {"x=`\nif true; then echo; fi\n`\nTMOUT=600", "", "600", "PASS"},
-		"commands":              {"x=$(\n  echo a # fi\n  awk '\n{ print }\n' /x\n)\nTMOUT=600", "", "600", "PASS"},
-		"a block in commands":   {"x=\"$(\nif true; then echo; fi\n)\"\nTMOUT=600", "", "unknown", "PASS"}, // for bash 5.2
-		"a list that ends":      {"TMOUT=600\nfalse &&\nTMOUT=0", "", "0", "PASS"},
-		"a line that ends":      {"TMOUT=0\nTMOUT=600 \\\nx=1", "", "0", "PASS"},
-		"no block":              {"# then\n\nTMOUT=600\nreadonly TMOUT\nexport TMOUT\necho done", "", "600", "PASS"},
-		"a comment after it":    {"if true; then # x\n  X=1 # then\nfi # y\nTMOUT=600", "", "600", "PASS"},
-		"readonly has no name":  {"TMOUT=600\nreadonly TMOUT", "unset TMOUT", "", "PASS"},
-		"nor has typeset -r":    {"TMOUT=600\ntypeset -r TMOUT", "unset TMOUT", "", "PASS"},
-		"nor a second name":     {"TMOUT=600\nreadonly X TMOUT", "unset TMOUT", "", "PASS"},
-		"unset has no name":     {"TMOUT=600\nunset TMOUT", "", "600", "PASS"},
-		"no file has the name":  {". /etc/profile.d/b.sh", "N=x$N\n[ $N = xx ] && TMOUT=600", "", "PASS"},
-		"nor after a test":      {"TMOUT=600\n[ -r /etc/x ] && . /etc/x", "", "600", "PASS"},
-		"PATH is not set again": {"if true; then\n  X=1\nfi\nPATH=/usr/bin:/bin", "", "", "ERROR"},
-		"PATH":                  {"PATH=$PATH:/opt/x\nexport PATH", "", "", "PASS"},
+		"an if":                        {"if [ -n \"$PS1\" ]; then\n  X=1\nfi\nTMOUT=600", "", "unknown", "PASS"},
+		"a loop":                       {"TMOUT=600\nfor i in 1 2\ndo\n  :\ndone", "", "unknown", "PASS"},
+		"a function":                   {"f() {\n  :\n}\nTMOUT=600", "", "unknown", "PASS"},
+		"a case":                       {"case $- in\n*i*) TMOUT=600 ;;\nesac\nTMOUT=600", "", "unknown", "PASS"},
+		"a subshell":                   {"( : )\nTMOUT=600", "", "unknown", "PASS"},
+		"a condition":                  {"[[ a ]]\nTMOUT=600", "", "unknown", "PASS"},
+		"arithmetic":                   {"((1))\nTMOUT=600", "", "unknown", "PASS"},
+		"no block at the end":          {"(:); [[ a ]] && x=$(:)\nx=$((1))\nx=(1 2)\nTMOUT=600", "", "600", "PASS"},
+		"return with a word":           {"TMOUT=600\n[ a ] && return\nTMOUT=0", "", "0", "PASS"},
+		"a blank after a value":        {"TMOUT=600 ", "", "", "PASS"},
+		"after a tab":                  {"TMOUT=600\t", "", "", "PASS"},
+		"after it, a comment":          {"TMOUT=600 # x ", "", "600", "PASS"},
+		"after export":                 {"export TMOUT=600 ", "", "600", "PASS"},
+		"after a name":                 {"TMOUT=600\nunset TMOUT ", "", "", "PASS"},
+		"after a then":                 {"if :; then \n:\nfi; :\nTMOUT=600", "", "600", "PASS"},
+		"after a fi":                   {"if :; then :; fi \nTMOUT=600", "", "unknown", "PASS"},
+		"after the ) of a line before": {"( :\n: )\nTMOUT=600", "", "unknown", "PASS"},
+		"after a ) of a case":          {"case a in a)\n:\nesac; :\nTMOUT=600", "", "600", "PASS"},
+		"after a file for a block":     {"{ :\n} >/dev/null\nTMOUT=600", "", "600", "PASS"},
+		"after a ( )":                  {"( : ) \nTMOUT=600", "", "unknown", "PASS"},
+		"after an &&":                  {"TMOUT=600\nfalse && \nTMOUT=0", "", "0", "PASS"},
+		"after a <<E":                  {"cat <<E \nx\nE\nTMOUT=600", "", "unknown", "PASS"},
+		"after a fi in a $( )":         {"x=$(\nif :; then :; fi \n)\nTMOUT=600", "", "unknown", "PASS"},
+		"blanks only":                  {"  \nTMOUT=600\n  ", "", "600", "PASS"},
+		"a here-document":              {"cat <<E\n}\nfi\nE\nTMOUT=600", "", "600", "PASS"},
+		"one that never ends":          {"cat <<E >/dev/null\n}\nE\nTMOUT=600", "", "unknown", "PASS"},
+		"after a here-document":        {"if true; then cat <<E\n}\nE\nfi\nTMOUT=600", "", "unknown", "PASS"},
+		"a line that is read":          {"TMOUT=600\nread x <<E\nTMOUT=0\nE", "", "600", "PASS"},
+		"a quote":                      {"x='a\n}\nfi\n'\nx=\"a\n( : )\n\"\ntrap '\nfi\n' 0\nTMOUT=600", "", "600", "PASS"},
+		"after a quote":                {"x='a\n'; { :; }\nTMOUT=600", "", "unknown", "PASS"},
+		"an array":                     {"x=(a\nfi\n)\nTMOUT=600", "", "600", "PASS"},
+		"old commands":                 {"x=`\nif true; then echo; fi\n`\nTMOUT=600", "", "600", "PASS"},
+		"commands":                     {"x=$(\n  echo a # fi\n  awk '\n{ print }\n' /x\n)\nTMOUT=600", "", "600", "PASS"},
+		"a block in commands":          {"x=\"$(\nif true; then echo; fi\n)\"\nTMOUT=600", "", "unknown", "PASS"}, // for bash 5.2
+		"a list that ends":             {"TMOUT=600\nfalse &&\nTMOUT=0", "", "0", "PASS"},
+		"a line that ends":             {"TMOUT=0\nTMOUT=600 \\\nx=1", "", "0", "PASS"},
+		"no block":                     {"# then\n\nTMOUT=600\nreadonly TMOUT\nexport TMOUT\necho done", "", "600", "PASS"},
+		"a comment after it":           {"if true; then # x\n  X=1 # then\nfi # y\nTMOUT=600", "", "600", "PASS"},
+		"readonly has no name":         {"TMOUT=600\nreadonly TMOUT", "unset TMOUT", "", "PASS"},
+		"nor has typeset -r":           {"TMOUT=600\ntypeset -r TMOUT", "unset TMOUT", "", "PASS"},
+		"nor a second name":            {"TMOUT=600\nreadonly X TMOUT", "unset TMOUT", "", "PASS"},
+		"unset has no name":            {"TMOUT=600\nunset TMOUT", "", "600", "PASS"},
+		"no file has the name":         {". /etc/profile.d/b.sh", "N=x$N\n[ $N = xx ] && TMOUT=600", "", "PASS"},
+		"nor after a test":             {"TMOUT=600\n[ -r /etc/x ] && . /etc/x", "", "600", "PASS"},
+		"PATH is not set again":        {"if true; then\n  X=1\nfi\nPATH=/usr/bin:/bin", "", "", "ERROR"},
+		"PATH":                         {"PATH=$PATH:/opt/x\nexport PATH", "", "", "PASS"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f, env := startupFacts(t, map[string]string{a: strings.ReplaceAll(tt.a, "\n", "\r\n") + "\r", b: tt.b})
@@ -336,7 +361,8 @@ func TestShellEnvSyntaxErrors(t *testing.T) {
 			"for i in a; :; done", "for i in a; do :", "while true; :; done", "while read l do :; done", "{ :; }; }", "{ :", "( :", "( : ) x", ":; )", "f() { }", "f() :", "f()",
 			"case a in a) :", "case a in a :;; esac", "case a in a b) :;; esac", "case a in\n:\na) :;; esac", "case a in ;; a) :;; esac", ":;; :",
 			": &; :", ": | | :", ": && && :", "&& :", "function", ": ; ; :", ": >", ": > ; :", ": < <", ": (a)", "echo \"a", "echo 'a", "x=$(:", "x=(1", "<<<<<<< HEAD", ">>>>>>> x",
-			"[[ a -a b ]]", "[[ a = ]]", "[[ a && ]]", "[[ a b ]]", "[[ -n ]] || [[ ]]", "for f in /x/*(N); do :; done", "case a in @(a|b)) :;; esac", "{ :; } { :; }",
+			"[[ a -a b ]]", "[[ a = ]]", "[[ a && ]]", "[[ $x =~ ^(a) (b)$ ]]", "[[ $x == a b ]]", "[[ $x == [a b] ]]", "[[ $x == (a|b) ]]", "[[ $x == a|b ]]", "[[ a -eq 1 2 ]]", "[[ ( a ]]", "[[ ( $x =~ b ]]", "[[ x =~ a[)]b ]]",
+			"if ((UID>0)\nthen :; fi", "((UID>0)", "((1)); ((2)", "case", "x=$((1", "$((", "echo $((1)", "a >/dev/null () { :; }", "f ( )", "{ :\nf ( )\n}", "if :; then\n: &&\nfi", "( : | )", "case () { :; }", "f() { shopt -s extglob; case a in +([0-9])) ;; esac; }", "shopt -s extglob; echo +(a)", "f() {\nshopt -s extglob\ncase a in +(a)) ;; esac\n}", "[[ a b ]]", "[[ -n ]] || [[ ]]", "for f in /x/*(N); do :; done", "case a in @(a|b)) :;; esac", "{ :; } { :; }",
 			"for ((i = 0; i < 2)); do :; done", "(( 1", "case a in a|) :;; esac", "case a in ) :;; esac", "if [[ a ]] then :; fi", "if (( 1 )) then :; fi", "coproc { :; }",
 			"true | !(true)", "case a in !(b)) :;; esac", "echo !(b)", "x=1 !(true)", "!(b)*", "(:) !(b)", "f() [[ a -a b ]]", "x=$[1",
 		},
@@ -345,7 +371,8 @@ func TestShellEnvSyntaxErrors(t *testing.T) {
 			"for ((i = 0; i < 2; i++)) do :; done", "for ((i = 0; i < 2; i++)); do :; done", "until true; do :; done &", "f()\n\n{ :; }", "f() # x\n{ :; }", "function f { :; }", "f() ( : )", "f() { :; } >/dev/null",
 			"case a in esac", "case a in (a|b) ;; esac", "case a in\na | \\\nb) :;;\n*) :\nesac", "case a in a) : ;& b) ;; esac", ": | \\\n:", ": |\n:", ": &&\n\n:", "! :", "time", "{ { :; } }", "( (:) )",
 			"x=(1\n2)", ": >/dev/null 2>&1", "exec 3>&1 3>&-", "cat <<E\nfi ( ;;\nE", ": <<<x", ": < <(:)", "[[ a &&\nb ]] || :", ": {a,b} } fi", ":; # fi",
-			"[[ -n $a && ! ( $a == b* || $a =~ ^(a|b c)$ ) ]]", "[[ $a -gt 1 || -z $b && a < b ]] || :", "[[ -f /x &&\n! -e /y ]] || :", "shopt -s extglob\ncase a in @(a|b)) :;; esac", ": 'a*(b)' $((2*(3)))",
+			"[[ -n $a && ! ( $a == b* || $a =~ ^(a|b c)$ ) ]]", "[[ $a -gt 1 || -z $b && a < b ]] || :", "[[ -f /x &&\n! -e /y ]] || :", "shopt -s extglob\ncase a in @(a|b)) :;; esac", "if :; then\nshopt -s extglob\nfi\necho +(a)", "x=$((1 +\n2))", "((1 +\n2)) && :", "if ((1 <\n2)); then :; fi", "((1\n))", "f() {\nshopt -s extglob\n[[ a == +(a) ]]\n}",
+			"[[ $x == @(a|b)* && $x =~ (a b) ]]", "[[ ($x =~ b) ]]", "[[ ($x == b*) || c ]]", "[[ $x != \"a b\"* || $x =~ a\\ b || $x == $(echo a b) ]]", ": 'a*(b)' $((2*(3)))",
 			"f() for i in a; do :; done", "f() if :; then TMOUT=0; fi", "f() case a in a) :;; esac", "{ :; } {fd}>/dev/null", ": <-", ": >>>(:)", "((a) )", "coproc ( : )",
 			"if !(command -v foo >/dev/null 2>&1); then :; fi", "while !(true); do break; done", "[ -d /x ] && !(true)", "if !((UID % 2)); then :; fi", "! !(true)", "time !(true)", "{ !(true); }",
 			"f() [[ -n \"$1\" ]]", "f()\n[[ a &&\nb ]] 2>/dev/null", "function f [[ a ]]", "x=$[(1+2)*3]", "echo \"$[(1+2)*3]\" $[ 1 ]",
@@ -357,6 +384,117 @@ func TestShellEnvSyntaxErrors(t *testing.T) {
 				t.Errorf("%q: TMOUT %q, want %q; %v", line, got, want, f.Skipped)
 			}
 		}
+	}
+}
+
+// An interactive shell takes the name of a function for an alias, when there is one: g() is then grep --color(), a
+// syntax error that ends the file. Each was run in login shells of bash 5.1 and 5.2.
+func TestShellEnvFunctionOfAlias(t *testing.T) {
+	const alias, function = "alias g='grep --color'\n", "g() { :; }\nTMOUT=600"
+	for name, tt := range map[string]struct{ a, b, want string }{
+		"of a file before":              {alias, function, "unknown"},
+		"on the line before":            {alias + function, "", "unknown"},
+		"on the same line":              {"alias g='grep --color'; " + function, "", "600"},
+		"in the same block":             {"if :; then\n" + alias + "g() { :; }\nfi\nTMOUT=600", "", "600"},
+		"in a block before":             {"if :; then\n" + alias + "fi\n" + function, "", "unknown"},
+		"in some sessions":              {"[ -n \"$X\" ] && " + alias, function, "unknown"},
+		"in none":                       {"false && " + alias, function, "600"},
+		"in a subshell":                 {"(alias g='grep --color')", function, "600"},
+		"in a function that is called":  {"f() { alias g='grep --color'; }\nf", function, "unknown"},
+		"with others":                   {"alias h='x y' g='grep --color' i=j", function, "unknown"},
+		"of a name in a variable":       {"for c in f g; do alias $c=\"grep --color\"; done", function, "unknown"},
+		"of a name that is not known":   {"alias $(cat /x)='grep --color'", function, "unknown"},
+		"later":                         {function, alias, "600"},
+		"of another name":               {"alias h='grep --color'", function, "600"},
+		"that only lists one":           {"alias g", function, "600"},
+		"with the word function":        {alias, "function g { :; }\nfunction g() { :; }\nTMOUT=600", "600"},
+		"with the body on the next":     {alias, "g ()\n{ :; }\nTMOUT=600", "unknown"},
+		"with a [[ ]]":                  {alias, "g() [[ -n $1 ]]\nTMOUT=600", "unknown"},
+		"in a block that does not run":  {alias, "if false; then\n g() { :; }\nfi\nTMOUT=600", "unknown"},
+		"in a function":                 {alias, "f() {\n g() { :; }\n}\nTMOUT=600", "unknown"},
+		"in a subshell that defines it": {alias, "( g() { :; } )\nTMOUT=600", "unknown"},
+		"after it on the line":          {alias, "TMOUT=600; g() (:)", ""},
+		"after an &&":                   {alias, ": && " + function, "unknown"},
+		"after it":                      {alias, "TMOUT=600\ng() { :; }", "600"},
+		"of a file after it":            {"TMOUT=600\n" + alias, "g() { :; }", "600"},
+		"in quotes":                     {alias, "\\" + function, "600"},
+		"that an eval sets":             {"eval \"alias g='grep --color'\"", function, "unknown"},
+		"in BASH_ALIASES":               {"BASH_ALIASES[g]='grep --color'", function, "unknown"},
+		"of names in braces":            {"alias {g,h}='grep --color'", function, "unknown"},
+		"when aliases are off":          {"shopt -u expand_aliases\n" + alias, function, "600"},
+		"when they are on again":        {"shopt -u expand_aliases\nshopt -s expand_aliases\n" + alias, function, "unknown"},
+		"unalias when there is one":     {alias, "alias g >/dev/null 2>&1 && unalias g\n" + function, "600"},
+		"alias when there is none":      {"[ -n \"$X\" ] && " + alias, "alias g || g() { :; }\nTMOUT=600", "unknown"},
+		"in an eval":                    {alias, "eval 'g() (:)'\nTMOUT=600", "600"},
+		"unalias":                       {alias, "unalias g 2>/dev/null || true\n" + function, "600"},
+		"unalias -a":                    {alias, "unalias -a\n" + function, "600"},
+		"unalias on the same line":      {alias, "unalias g; " + function, "unknown"},
+		"unalias of another":            {alias, "unalias h\n" + function, "unknown"},
+		"unalias in some sessions":      {alias, "[ -n \"$X\" ] && unalias g\n" + function, "unknown"},
+		"of one word":                   {"alias g=egrep", function, "600"},
+		"of one word and a blank":       {"alias g='egrep '", function, "600"},
+		"of a command before a word":    {"alias g='clear; ls'", function, "600"},
+		"of a command before an alias":  {"alias g='clear; ls' ls='ls -l'", function, "unknown"},
+		"of a command and a ;":          {"alias g='clear;'", function, "unknown"},
+		"of an assignment":              {"alias g=x=1", function, "unknown"},
+		"of a reserved word":            {"alias g=time", function, "unknown"},
+		"of what is in quotes":          {"alias g='\"a b\"'", function, "600"},
+		"of a variable":                 {"alias g='$x'", function, "600"},
+		"of itself":                     {"alias g=g", function, "600"},
+		"of another alias":              {"alias g=egrep egrep='egrep --color'", function, "unknown"},
+		"of nothing":                    {"alias g=", function, "unknown"},
+		"set again to one word":         {alias + "alias g=grep", function, "600"},
+		"a word of a case":              {alias, "case g in g) : ;; esac\nTMOUT=600", "600"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, env := startupFacts(t, map[string]string{"/etc/profile.d/a.sh": tt.a, "/etc/profile.d/b.sh": tt.b})
+			if got := systemTMOUT(f, env); got != tt.want {
+				t.Errorf("TMOUT %q, want %q; %v", got, tt.want, f.Skipped)
+			}
+			if tt.want == "unknown" && !slices.ContainsFunc(f.Skipped, func(note string) bool { return strings.Contains(note, "alias") }) {
+				t.Errorf("no note of the alias: %v", f.Skipped)
+			}
+		})
+	}
+	for _, tt := range []struct{ name, a, b, want, note string }{ // only a function that the alias may be is in doubt
+		{"~", "alias ~=\"cd ~\"", function, "600", ""},
+		{"~ after --", "alias -- ~='cd ~'", function, "600", ""},
+		{"a name in a variable that is not set", "alias ${_Z_CMD:-z}='_z 2>&1'", function, "600", ""},
+		{"a name in a variable that is not set, the same", "alias ${_G_CMD:-g}='_z 2>&1'", function, "unknown", ""},
+		{"a name in a variable that is not known", "K=$(cat /x)\nalias ${K:-z}='_z 2>&1'", function, "unknown", ""},
+		{"names with a known start", "for al in $(git --list-cmds=alias); do alias h$al=\"git $al\"; done", function, "600", ""},
+		{"names with a known start, the same", "for al in $(git --list-cmds=alias); do alias g$al=\"git $al\"; done", "gst() { :; }\nTMOUT=600", "unknown", ""},
+		{"names with a known start, taken away", "for al in $(git --list-cmds=alias); do alias g$al=\"git $al\"; done", "unalias gst\ngst() { :; }\nTMOUT=600", "600", ""},
+		{"a name with a known start, in quotes", "alias \"h$(cat /x)\"='a b'", function, "600", ""},
+		{"a name that may be several words", "alias h$(cat /x)='a b'", function, "unknown", ""},
+		{"a name of a loop that is set again", "for al in $(cat /x); do al=$(cat /y); alias h$al='a b'; done", function, "unknown", ""},
+		{"several names in a variable", "for a in 'x g' h; do alias $a='a b'; done", function, "unknown", ""},
+		{"names of a loop over quotes", "for al in \"$(cat /x)\"; do alias h$al='a b'; done", function, "unknown", ""},
+		{"names in braces", "alias {a,b}='ls -l' h{i,{j,k}}='x y'", function, "600", ""},
+		{"names in braces, the same", "alias {a,{b,g}}='ls -l'", function, "unknown", ""},
+		{"a range of names", "alias {a..z}='ls -l'", function, "unknown", ""},
+		{"an entry of BASH_ALIASES", "BASH_ALIASES[x]='a b'", function, "600", ""},
+		{"an entry of BASH_ALIASES that is not known", "BASH_ALIASES[h$(cat /x)]='a b'", function, "600", ""},
+		{"BASH_ALIASES", "BASH_ALIASES=([g]='a b')", function, "unknown", ""},
+		// The note is of a function that TMOUT depends on.
+		{"a function before that of TMOUT", alias + "alias h='x y'\nh() { :; }", function, "unknown", "/etc/profile.d/b.sh:1: a function"},
+		{"a function that TMOUT does not depend on", alias + "h() { :; }\ng() { :; }", "[ -n \"$SSH_TTY\" ] && return\nTMOUT=600", "unknown", "/etc/profile.d/b.sh:1: "},
+		{"a function before the file that sets it is read", alias + "g() { :; }\n. /etc/x", "", "unknown", "/etc/profile.d/a.sh:2: a function"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f, env := startupFacts(t, map[string]string{"/etc/profile.d/a.sh": tt.a, "/etc/profile.d/b.sh": tt.b, "/etc/x": "TMOUT=600"})
+			if got := systemTMOUT(f, env); got != tt.want {
+				t.Errorf("TMOUT %q, want %q; %v", got, tt.want, f.Skipped)
+			}
+			if tt.note != "" && !slices.ContainsFunc(f.Skipped, func(note string) bool { return strings.HasPrefix(note, tt.note) }) {
+				t.Errorf("no note %q: %v", tt.note, f.Skipped)
+			}
+		})
+	}
+	// What the file does before it counts, and PATH is not set again after it.
+	f, _ := startupFacts(t, map[string]string{"/etc/profile.d/a.sh": alias + "D=.\nPATH=$D:$PATH\ng() { :; }\nPATH=/usr/bin:/bin"})
+	if got := pathVerdict(f); got != "FAIL (conditional)" {
+		t.Errorf("PATH %s; %v", got, f.Skipped)
 	}
 }
 

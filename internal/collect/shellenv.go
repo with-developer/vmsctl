@@ -94,6 +94,7 @@ var (
 	returnNameRe     = regexp.MustCompile(`((?:^|[;&|]|\b(?:then|do|else)\s)\s*(?:(?:export|readonly|unset|declare|typeset|read)\s(?:[^;&|<>]*\s)?|(?:\.|source)\s+))["']?[^\s=;&|<>]+$`)
 	returnOperatorRe = regexp.MustCompile(`(&&|\|)\s*$`)
 	returnReturnRe   = regexp.MustCompile(`((?:^|[;&|{]|\b(?:then|do|else)\s)\s*)(?:return|exit)$`)
+	returnEndRe      = regexp.MustCompile(`(?:^|[;&|)]|\b(?:then|do|else)\s)\s*(?:fi|done|esac|\})\s+$`) // no word may follow
 	forRe            = regexp.MustCompile(`^\s*for\s`)
 	// A for keyword anywhere a command can start: loops that do not begin
 	// the line are not followed.
@@ -134,7 +135,8 @@ func (shellEnvCollector) Name() string { return "shell_env" }
 // Version 3 follows the value of PATH through them (#633).
 // Version 4 leaves out what a child of the shell runs, and follows TMOUT as well (#657).
 // Version 5 leaves out what a user cannot read, and leaves unknown what a file with a syntax error sets (#661, #664).
-func (shellEnvCollector) Version() int          { return 5 }
+// Version 6 knows that a function with the name of an alias is a syntax error (#675).
+func (shellEnvCollector) Version() int          { return 6 }
 func (shellEnvCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (shellEnvCollector) Type() reflect.Type    { return reflect.TypeFor[ShellEnv]() }
 
@@ -207,7 +209,7 @@ func ofEveryUser(events []shellEvent) []shellEvent {
 // login shell has at the end of the files, as followPath finds them: a function may run after it, or a
 // file a second time. It returns the longest, none when no session has one, or why it cannot be told.
 func (s *shellScanner) leftWith(effective facts.Setting, texts shellTexts) (facts.Setting, string) {
-	unknown := effective.Source + ": vmsctl cannot tell that every login shell keeps the TMOUT that is set here"
+	unknown := cmp.Or(s.aliased, effective.Source+": vmsctl cannot tell that every login shell keeps the TMOUT that is set here")
 	longest, none := "", 0
 	for _, text := range texts {
 		one, ok := known(text)
@@ -283,6 +285,7 @@ type shellScanner struct {
 	readers  map[string]truth // whether every user can read a file
 	finders  map[string]truth // whether every user can enter the directories it is in
 	extglob  bool             // a file turns it on, or off
+	aliased  string           // where a function may have the name of an alias, "" for nowhere
 	dots     []string         // the lines that put the current directory first in PATH, or in the middle, as they are written
 }
 
@@ -463,8 +466,6 @@ func (s *shellScanner) file(name string, cond bool, end string, depth int) {
 			s.unread("umask", c.src)
 		}
 	}, &s.nodes)
-	s.extglob = s.extglob || slices.ContainsFunc(lines, func(l shellLine) bool { return strings.Contains(l.raw, "extglob") })
-	c.reader.extglob = s.extglob
 	tree := c.reader.blocks[0].node
 	if name == envFile {
 		tree = &shellNode{kind: "file"}
@@ -485,7 +486,11 @@ func (s *shellScanner) file(name string, cond bool, end string, depth int) {
 		// else branch of one) makes them conditional.
 		loopCond := cond || hasControlOperator(code) || !stockGuards(openers)
 		c.sourceEnd = c.mayEnd()
-		c.reader.src = c.src
+		c.reader.src, c.reader.returned = c.src, l.ret
+		if c.reader.between() {
+			c.reader.extglob = s.extglob
+		}
+		s.extglob = s.extglob || strings.Contains(l.raw, "extglob")
 		c.reader.line(l.raw)
 		if name == envFile { // no shell reads it: each line stands alone
 			tree.parts = append(tree.parts, c.reader.blocks[0].node.parts...)
@@ -508,7 +513,7 @@ func (s *shellScanner) file(name string, cond bool, end string, depth int) {
 		depthBlocks = max(depthBlocks+opens-closes, 0)
 		openers = updateOpeners(openers, code, opens)
 	}
-	if name != envFile && (!understood || c.reader.confused || c.reader.op != "" || len(c.reader.blocks) > 1) {
+	if name != envFile && (!understood || c.reader.confused || c.reader.op != "" || c.reader.header != "" || len(c.reader.blocks) > 1) {
 		tree.kind = "unclear"
 		s.notUnderstood(label, lines, first)
 	} else {
@@ -565,6 +570,7 @@ type shellLine struct {
 	code  string
 	raw   string // code with the printed text
 	start int
+	ret   bool // it has a carriage return at its end
 }
 
 // logicalLines reads the command lines of a startup file. It reports false
@@ -620,15 +626,17 @@ func (s *shellScanner) logicalLines(name, label string, data []byte) (out []shel
 		if continues(code) && mentionsProfileD(code) {
 			s.unknownLoop(src) // the file ends inside the list
 		}
-		for k := first; k < end && !broken && len(returns) > 0; k++ { // the line it ends on, unless that has a comment
+		ret := false
+		for k := first; k < end && !ret && len(returns) > 0; k++ { // the line it ends on, unless that has a comment
 			last := trimASCII(text[k])
-			broken = returns[k] && last != "" && strings.HasSuffix(code, last) && brokenByReturn(code, 0)
+			ret = returns[k] && last != "" && strings.HasSuffix(code, last)
 		}
+		broken = broken || ret && brokenByReturn(code, 0)
 		raw := code
 		if code = maskPrinted(code); strings.TrimSpace(raw) == "" {
 			continue
 		}
-		out = append(out, shellLine{code, raw, start})
+		out = append(out, shellLine{code, raw, start, ret})
 	}
 	return out, understood && !broken
 }
@@ -640,6 +648,9 @@ func withoutReturn(line string) string {
 	}
 	line = returnReturnRe.ReplaceAllString(line, "${1}false")
 	line = returnOperatorRe.ReplaceAllString(line, "${1} false")
+	if trimASCII(line) != "" && (strings.HasSuffix(line, " ") || strings.HasSuffix(line, "\t")) { // the return is a word of its own
+		return line + "__cr"
+	}
 	return returnNameRe.ReplaceAllString(line, "${1}/__cr")
 }
 
@@ -648,6 +659,9 @@ func withoutReturn(line string) string {
 // changes nothing, but bash 5.2 reads what is in a $( ) with the file.
 func brokenByReturn(code string, depth int) bool {
 	_, _, heredocs, _ := shellText(code)
+	if before, ok := strings.CutSuffix(code, "__cr"); ok && depth > 0 && returnEndRe.MatchString(before) {
+		return true
+	}
 	if depth > maxShellDepth || returnWordRe.MatchString(code) || slices.ContainsFunc(heredocs, func(word string) bool {
 		return !strings.HasSuffix(strings.TrimRight(code, `"'`), strings.TrimPrefix(word, "\t"))
 	}) {
