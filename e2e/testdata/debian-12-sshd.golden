@@ -1,0 +1,15 @@
+ssh.client-alive FAIL
+ssh.hostbased-authentication PASS
+ssh.ignore-rhosts PASS
+ssh.log-level PASS
+ssh.login-grace-time FAIL
+ssh.match-hardening PASS
+ssh.match-permit-root-login PASS
+ssh.max-auth-tries FAIL
+ssh.password-authentication FAIL
+ssh.permit-empty-passwords PASS
+ssh.permit-root-login FAIL
+ssh.permit-user-environment PASS
+ssh.review-other-server NOT_APPLICABLE
+ssh.weak-algorithms PASS
+ssh.x11-forwarding FAIL

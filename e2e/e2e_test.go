@@ -2,7 +2,8 @@
 
 // Package e2e runs vmsctl in containers of every supported distribution,
 // as shipped (stock) and after harden.sh (hardened), and compares each result
-// with a golden summary in testdata/. The stock images are scanned from their
+// with a golden summary in testdata/. The SSH checks also run on the default
+// configuration of the SSH server of each distribution (sshd). The stock images are scanned from their
 // archives too, and so is that of Alpine. It needs Docker, and network access
 // to pull the images and to install the hardening packages.
 //
@@ -16,6 +17,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -56,7 +58,7 @@ func cases(distro string) []string {
 	if distro == alpineName {
 		return []string{"image"}
 	}
-	return []string{"stock", "hardened", "image"}
+	return []string{"stock", "hardened", "sshd", "image"}
 }
 
 // ran has the cases that ran, as "debian-12 stock". It is shared because only TestMain sees the end of
@@ -150,30 +152,60 @@ func TestE2E(t *testing.T) {
 				record(t, d.name, variant)
 				image := d.image
 				if variant == "hardened" {
-					image = buildHardened(t, d.name, d.image)
+					image = buildVariant(t, d.name, d.image, variant)
 				}
 				scanImage := installed(t, bin, image, name)
 				// Every profile is compared: kisa-2026 (the default) and essentials.
 				for _, profile := range []struct{ id, suffix string }{{"kisa-2026", ""}, {"essentials", "-essentials"}} {
 					got := summary(scan(t, scanImage, profile.id))
-					golden := filepath.Join("testdata", name+profile.suffix+".golden")
-					if *update {
-						if err := os.WriteFile(golden, []byte(got), 0o644); err != nil {
-							t.Fatal(err)
-						}
-						continue
-					}
-					want, err := os.ReadFile(golden)
-					if err != nil {
-						t.Fatalf("%v (run make e2e E2E_RUN=%s E2E_UPDATE=1)", err, d.name)
-					}
-					if got != string(want) {
-						t.Errorf("%s differs from %s; review the change and run make e2e E2E_RUN=%s E2E_UPDATE=1\n%s",
-							name, golden, d.name, diff(string(want), got))
-					}
+					compare(t, d.name, name+profile.suffix, got)
 				}
 			})
 		}
+	}
+}
+
+// TestE2EDefaultSSHD scans the SSH server of every distribution as its package configures it: no stock image has one, and
+// the hardened ones have a configuration of their own. The golden has the statuses of the SSH checks.
+func TestE2EDefaultSSHD(t *testing.T) {
+	bin := buildVmsctl(t)
+	for _, d := range distros {
+		if !selected(d.name) {
+			continue
+		}
+		t.Run(d.name, func(t *testing.T) {
+			t.Parallel()
+			record(t, d.name, "sshd")
+			image := installed(t, bin, buildVariant(t, d.name, d.image, "sshd"), d.name+"-sshd")
+			got := map[string]bool{}
+			for _, profile := range []string{"kisa-2026", "essentials"} {
+				for _, c := range scan(t, image, profile).Checks {
+					if strings.HasPrefix(c.ID, "ssh.") {
+						got[fmt.Sprintf("%s %s\n", c.ID, c.Status)] = true
+					}
+				}
+			}
+			compare(t, d.name, d.name+"-sshd", strings.Join(slices.Sorted(maps.Keys(got)), ""))
+		})
+	}
+}
+
+// compare compares a summary with its golden, or rewrites it.
+func compare(t *testing.T, distro, name, got string) {
+	t.Helper()
+	golden := filepath.Join("testdata", name+".golden")
+	if *update {
+		if err := os.WriteFile(golden, []byte(got), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	want, err := os.ReadFile(golden)
+	if err != nil {
+		t.Fatalf("%v (run make e2e E2E_RUN=%s E2E_UPDATE=1)", err, distro)
+	}
+	if got != string(want) {
+		t.Errorf("the result differs from %s; review the change and run make e2e E2E_RUN=%s E2E_UPDATE=1\n%s", golden, distro, diff(string(want), got))
 	}
 }
 
@@ -190,10 +222,11 @@ func buildVmsctl(t *testing.T) string {
 	return dir
 }
 
-func buildHardened(t *testing.T, name, base string) string {
+// buildVariant builds a variant of hardened.Dockerfile. They share the installed packages.
+func buildVariant(t *testing.T, name, base, variant string) string {
 	t.Helper()
-	tag := "vmsctl-e2e/" + name + ":hardened"
-	run(t, "docker", "build", "--quiet", "--build-arg", "BASE="+base, "--tag", tag, "--file", "hardened.Dockerfile", ".")
+	tag := "vmsctl-e2e/" + name + ":" + variant
+	run(t, "docker", "build", "--quiet", "--target", variant, "--build-arg", "BASE="+base, "--tag", tag, "--file", "hardened.Dockerfile", ".")
 	return tag
 }
 
@@ -442,20 +475,7 @@ func TestE2EAlpineImage(t *testing.T) {
 		bin, archive := buildLocal(t), save(t, alpine)
 		for _, profile := range []struct{ id, suffix string }{{"kisa-2026", ""}, {"essentials", "-essentials"}} {
 			got := summary(scanArchive(t, bin, archive, profile.id))
-			golden := filepath.Join("testdata", alpineName+"-image"+profile.suffix+".golden")
-			if *update {
-				if err := os.WriteFile(golden, []byte(got), 0o644); err != nil {
-					t.Fatal(err)
-				}
-				continue
-			}
-			want, err := os.ReadFile(golden)
-			if err != nil {
-				t.Fatalf("%v (run make e2e E2E_RUN=alpine-3.22 E2E_UPDATE=1)", err)
-			}
-			if got != string(want) {
-				t.Errorf("the image differs from %s; review the change and run make e2e E2E_RUN=alpine-3.22 E2E_UPDATE=1\n%s", golden, diff(string(want), got))
-			}
+			compare(t, alpineName, alpineName+"-image"+profile.suffix, got)
 		}
 	})
 }

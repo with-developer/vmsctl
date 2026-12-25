@@ -175,3 +175,14 @@ Two checks passed where nothing was protected. The mapping is the same, so the r
   permissive at the moment. A container on a kernel with neither fails, as does a host started with `apparmor=0`. A container on a kernel with SELinux whose
   own AppArmor is configured fails as well: its runtime may confine it, which is for a waiver with its reason. A mounted root is
   judged by its configuration, as before.
+
+## Amendment: umac-64 is not a broken algorithm (2026-12-25, issue #685, decided by the maintainer)
+
+`ssh.weak-algorithms` does not list `umac-64` (and its `-etm` form) any more. Revision 7 says that only clearly broken names are listed and that modern
+distributions pass. Neither was so: the default `MACs` of OpenSSH, up to 10.2 at least, have `umac-64`, and an untouched sshd of Ubuntu 22.04, 24.04 and 26.04 and of Debian 12
+and 13 failed. Its tag is short (64 bits), but no practical attack on it in SSH is known to us. A site that wants longer tags only sets `MACs` itself; the check does not ask for it.
+
+- The other names stay. With the default configuration of every supported distribution only CentOS 7 fails (3des-cbc, blowfish-cbc, cast128-cbc and
+  diffie-hellman-group1-sha1 are in the defaults of its OpenSSH 7.4). The policy of the RHEL family from 8 on leaves out all of them, and umac-64 too.
+- The end-to-end tests scan the default sshd of every distribution now. No image had one: the stock ones have no sshd, and the hardened ones set their own lists.
+- The version of the check changes, not the profile's revision: the mapping is the same.
