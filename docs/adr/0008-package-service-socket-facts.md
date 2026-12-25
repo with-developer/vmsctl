@@ -464,14 +464,19 @@ and compared which program ran with the verdict.
 - **A section of xinetd is a header, a line with only `{`, the settings, and a line with only `}`** (from the source of both, which is the same here, and tried).
   Braces elsewhere are text. After anything else (`defaults {`, a word that is no keyword, a setting without a space before its `=`) xinetd passes over all up to
   the next line with only `}`: a service there does not run, and a `disabled` list there disables nothing. Of several `defaults` in one file only the first counts, and those of
-  several files are added up. Words end at a space or a tab only: in a file with Windows line ends `defaults` is no keyword, and its lists disable nothing. A word on its own in a section makes xinetd write into the lines behind it, so what it reads then is not known, and the facts are partial.
-- **Only the inetd of BusyBox joins a line that ends in a backslash with the next one.** openbsd-inetd and inetutils-inetd read the next line as an entry, also
-  after a comment. Both readings count.
+  several files are added up. Words end at a space or a tab only: in a file with Windows line ends `defaults` is no keyword, and its lists disable nothing.
+- **Where what xinetd reads is not known, the facts are partial**, with one report for a file: a NUL byte, a line of 8192 bytes or more (xinetd cuts it, and reads the rest as a
+  new line), and a word on its own in a section, such as the second line of `only_from = 10.0.0.1 \`. The original xinetd writes behind the end of that line and loses a
+  part of the next ones, up to the next `}`. A service with such a word is off for all of them, and the loss of a service behind it can only make it off too, so these
+  two are no report. It is one when a `defaults` section, an include line or anything else follows in the file: to miss that can start a service.
+- A value of `disable` that is neither `yes` nor `no` (`yes` with a carriage return) turns the service off, unless a line with `no` follows: Red Hat's takes that one.
+- **Only the inetd of BusyBox joins a line that ends in a backslash with the next one.** It puts nothing between them: `in.tel\` and
+  `netd` are one word. openbsd-inetd and inetutils-inetd read the next line as an entry, also after a comment. All readings count.
 - In the command line of an entry `$IFS` is a space (`sh -c exec${IFS}/opt/run`), and a program in a folder that is not known (`sh -c $DIR/run`) is not known.
 - `services.started[].service` has the name without the address to listen on (`127.0.0.1:telnet`) and the versions of an RPC service.
   `name`, which tells the findings of a check apart, is still the word in the file.
 - The work on all entries together is bounded; the programs of those that are left are not known.
 
-Not seen: a service that only a port number or an RPC program number tells (`23 stream tcp ...` with a program of another name), a program that `twist` or `spawn` in
+Not seen: what the shell of an entry expands besides variables (`sh -c ~/run`, `sh -c /opt/r?n`), or splits at an `IFS` that the entry sets itself; a service that only a port number or an RPC program number tells (`23 stream tcp ...` with a program of another name), a program that `twist` or `spawn` in
 `/etc/hosts.allow` starts, and the configuration of rlinetd. The checks that ask for a review of FTP and of Kerberos servers (`in.ftpd`, `proftpd`, `ktelnetd`) do not see
 one behind a shell or a script, as for a unit.

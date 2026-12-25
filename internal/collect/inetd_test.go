@@ -158,6 +158,9 @@ func TestInetdBackslash(t *testing.T) {
 		"before the name for tcpd":   {"telnet stream tcp nowait root /usr/sbin/tcpd \\\n in.telnetd", only},
 		"and the name on a third":    {"# old \\\ntelnet stream tcp nowait root /usr/sbin/tcpd\n in.telnetd", only},
 		"at the end":                 {telnet + " \\", only},
+		"in the name for tcpd":       {"telnet stream tcp nowait root /usr/sbin/tcpd in.tel\\\nnetd -a", "inetd:telnet:/usr/sbin/in.tel " + only},
+		"in the program":             {"telnet stream tcp nowait root /usr/sbin/in.tel\\\nnetd in.telnetd", "inetd:telnet:/usr/sbin/in.tel " + only},
+		"in the type":                {"telnet st\\\nream tcp nowait root /usr/sbin/in.telnetd in.telnetd", only},
 	} {
 		if got := startedPartial(t, inetdHost().AddFile(inetdConf, tt.conf, 0o644, 0, 0)); got != tt.want {
 			t.Errorf("%s: %q, want %q", name, got, tt.want)
@@ -275,6 +278,12 @@ func TestXinetdComments(t *testing.T) {
 		"two values of disable":                {"", telnetd + "disable = yes no", "/usr/sbin/in.telnetd"},
 		"disable without a comment":            {"", telnetd + "disable = yes", "off"},
 		"a value that is not known":            {"", telnetd + "disable = yes#closed\ndisable = no", "/usr/sbin/in.telnetd"}, // off on Debian
+		"only a value that is not known":       {"", telnetd + "disable = yes\r", "off"},
+		"such a value two times":               {"", telnetd + "disable = true\ndisable = yes\r", "off"},
+		"such a value, and yes":                {"", telnetd + "disable = yes\r\ndisable = yes", "off"},
+		"such a value after no":                {"", telnetd + "disable = no\ndisable = yes\r", "/usr/sbin/in.telnetd"},
+		"such a value that enabled names":      {"enabled = demo", telnetd + "disable = yes\r", "/usr/sbin/in.telnetd"},
+		"a carriage return on its own":         {"", telnetd + "disable = yes \r", "/usr/sbin/in.telnetd"},
 		"a comment before disable":             {"", telnetd + "\t# disable = no\ndisable = yes", "off"},
 		"disable = no after a line that fails": {"", telnetd + "disable = yes # closed 2020\ndisable = no", "/usr/sbin/in.telnetd"},
 		"disable = yes after such a line":      {"", telnetd + "disable = no # x\ndisable = yes", "off"},
@@ -360,10 +369,46 @@ func TestXinetdSections(t *testing.T) {
 		}
 	}
 
-	// xinetd writes behind the end of such a line, into the next ones.
-	m := inetdHost().AddFile(xinetdConf, "service foo\n{\n word\n}\n"+demo, 0o644, 0, 0)
-	if _, complete, skipped := servicesFacts(t, m); complete || !strings.Contains(fmt.Sprint(skipped), xinetdConf+":3: a word on its own") {
-		t.Errorf("a word on its own: complete %v, skipped %v", complete, skipped)
+}
+
+// Some xinetds write behind the end of a line in a service that is a word on its own, into the next lines. The service is off,
+// and a service behind it can only be missed. What else is there is not known: they can miss the defaults that turn a service
+// off. The same holds for what xinetd cuts at another place. Tried as above.
+func TestXinetdMisread(t *testing.T) {
+	const (
+		on       = "xinetd:demo:/usr/sbin/in.telnetd"
+		demo     = "service demo\n{\n server = /usr/sbin/in.telnetd\n}\n"
+		disabled = "defaults\n{\n disabled = demo\n}\n"
+		word     = "service foo\n{\n disable = yes\n only_from = 10.0.0.1 \\\n 10.0.0.2\n}\n"
+	)
+	long := func(n int) string { return "#" + strings.Repeat("x", n-1) + "\n" } // n without the end of the line
+	for name, tt := range map[string]struct {
+		conf, want string
+		reports    int
+	}{
+		"a word":                        {word, "", 0},
+		"a word, and a service":         {word + demo, on, 0},
+		"a word, and a defaults":        {word + disabled + demo, "", 1},
+		"a word, a service, a defaults": {word + demo + disabled, "", 1},
+		"a word, and an includedir":     {word + "includedir /etc/xinetd.d\n", on, 1},
+		"a word, and a stray one":       {word + "stray\n" + demo, "", 1},
+		"a word, and a broken service":  {word + "service bar\n" + demo, "", 1},
+		"a word that goes on":           {strings.Replace(demo, "}", "word\n\n = 5\n}", 1), "", 1},
+		"a word in the defaults":        {"defaults\n{\n word\n disabled = demo\n}\n" + demo, on, 1},
+		"many words":                    {strings.Repeat(word+disabled, 100), "", 1},
+		"many words in the defaults":    {strings.Repeat("defaults\n{\n word\n}\n}\n", 100), "", 1},
+		"a line of NULs":                {"\x00\x00\nincludedir /etc/xinetd.d\n", "", 1},
+		"NULs in a service":             {strings.Replace(demo, "{\n", "{\n\x00 \x00\n", 1), "", 1},
+		"a NUL in a list":               {strings.Replace(disabled, "demo", "x\x00 demo", 1) + demo, "", 1},
+		"a line that fits":              {long(8191) + demo, on, 0},
+		"a line that is too long":       {long(8192) + demo, on, 1},
+		"many of them":                  {strings.Repeat(long(9000), 20) + demo, on, 1},
+	} {
+		m := inetdHost().AddFile(xinetdConf, tt.conf, 0o644, 0, 0).AddFile("/etc/xinetd.d/demo", demo, 0o644, 0, 0)
+		s, complete, skipped := servicesFacts(t, m)
+		if got := startedNames(s); got != tt.want || len(skipped) != tt.reports || complete != (tt.reports == 0) {
+			t.Errorf("%s: %q, want %q; complete %v, %d reports, want %d: %.200s", name, got, tt.want, complete, len(skipped), tt.reports, fmt.Sprint(skipped))
+		}
 	}
 }
 
@@ -415,6 +460,26 @@ func TestXinetdOperators(t *testing.T) {
 	}
 }
 
+// Lines that go on are put together once.
+func TestInetdLongLines(t *testing.T) {
+	for name, line := range map[string]string{"only backslashes": "\\\n", "words": "x \\\n", "comments": "# \\\n"} {
+		took := func(n int) time.Duration {
+			data := []byte(strings.Repeat(line, n/len(line)))
+			best := time.Hour
+			for range 3 {
+				start := time.Now()
+				newServiceReader(hostfs.NewTestHost(hostfs.NewMemFS().AddFile(inetdConf, string(data), 0o644, 0, 0), nil, false)).inetd()
+				best = min(best, time.Since(start))
+			}
+			return best
+		}
+		// The square would take 64 times as long.
+		if small, large := took(128<<10), took(1<<20); large > 24*small+100*time.Millisecond {
+			t.Errorf("%s: %v for 128 KB, %v for 1 MB", name, small, large)
+		}
+	}
+}
+
 // The time to read a file grows with its length, not with its square, and ends with the context.
 func TestXinetdLongLists(t *testing.T) {
 	const n = 60000
@@ -433,7 +498,7 @@ func TestXinetdLongLists(t *testing.T) {
 		m := hostfs.NewMemFS().AddFile(xinetdConf, conf, 0o644, 0, 0)
 		start := time.Now()
 		r := newServiceReader(hostfs.NewTestHost(m, nil, false))
-		if x := r.xinetd(t.Context()); len(x) == 0 || len(r.skipped) > 0 {
+		if x := r.xinetd(t.Context()); len(x) == 0 || len(r.skipped) > 1 || len(r.skipped) == 1 && !strings.Contains(r.skipped[0], "too long for xinetd") {
 			t.Errorf("%s: %d services, skipped %v", name, len(x), r.skipped)
 		}
 		took := time.Since(start)
@@ -443,7 +508,7 @@ func TestXinetdLongLists(t *testing.T) {
 		}
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
-		if r.xinetd(ctx); len(r.skipped) == 0 {
+		if r.skipped = nil; len(r.xinetd(ctx)) > 0 || !strings.Contains(fmt.Sprint(r.skipped), context.Canceled.Error()) {
 			t.Errorf("%s: read to the end after the context ended", name)
 		}
 	}
