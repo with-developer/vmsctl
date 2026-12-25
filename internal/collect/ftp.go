@@ -9,12 +9,12 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
-	"math"
 	"path"
 	"reflect"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/with-developer/vmsctl/internal/engine"
 	"github.com/with-developer/vmsctl/internal/facts"
@@ -37,12 +37,13 @@ type FTP struct {
 	// vsftpd banner, which names the version), "custom" or "version" (a custom
 	// banner, or banner_file, that still shows a version or the name vsftpd).
 	Banner string `json:"banner"`
-	// RootDenied is true when root cannot log in: the PAM stack of the FTP
-	// service refuses the users of a file that lists root (pam_listfile,
-	// /etc/ftpusers), or userlist_enable and userlist_deny make a listed root
-	// refused.
+	// RootDenied is true when root cannot log in with the right password: the
+	// auth rules of the PAM stack of the FTP service refuse root, mostly by a
+	// file that lists root (pam_listfile, /etc/ftpusers), or userlist_enable
+	// and userlist_deny do.
 	RootDenied bool `json:"root_denied"`
-	// RootDeniedBy is the file that lists root when RootDenied.
+	// RootDeniedBy is the list that refuses root when RootDenied, or the PAM
+	// file when another module does.
 	RootDeniedBy string `json:"root_denied_by"`
 }
 
@@ -203,7 +204,7 @@ func (ftpCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, 
 	var servers []ftpServer
 	var unsure []string // what is not known of a server whose configuration is
 	for _, o := range options {
-		s, skipped, problem, err := readVsftpd(h.FS, o)
+		s, skipped, problem, err := readVsftpd(ctx, h.FS, o)
 		if err != nil {
 			return engine.Facts{}, err
 		}
@@ -320,7 +321,7 @@ func vsftpdOthers(fsys hostfs.FS, started *daemonStarts[vsftpdOptions]) string {
 
 // readVsftpd reads the configuration of a server. problem says why it is not
 // known, skipped what is not known of it.
-func readVsftpd(fsys hostfs.FS, options vsftpdOptions) (s ftpServer, skipped []string, problem string, err error) {
+func readVsftpd(ctx context.Context, fsys hostfs.FS, options vsftpdOptions) (s ftpServer, skipped []string, problem string, err error) {
 	args := slices.Clone(options)
 	conf := "" // the last file: it tells whose packaging this is
 	session := len(args)
@@ -398,7 +399,7 @@ func readVsftpd(fsys hostfs.FS, options vsftpdOptions) (s ftpServer, skipped []s
 		s.banner = ""
 	}
 	before := len(skipped)
-	s.rootDenied, s.rootDeniedBy = ftpRootDenied(fsys, conf, s.settings, raw, &skipped)
+	s.rootDenied, s.rootDeniedBy = ftpRootDenied(ctx, fsys, conf, s.settings, raw, &skipped)
 	s.rootKnown = len(skipped) == before
 	return s, skipped, "", nil
 }
@@ -437,121 +438,213 @@ func ftpBanner(fsys hostfs.FS, raw map[string]string, skipped *[]string) string 
 	return "custom"
 }
 
-// ftpRootDenied decides whether root is refused: by the users file of a
-// pam_listfile line in the FTP service's PAM stack, or by vsftpd's own user
-// list (a deny list that holds root, or an allow list that does not).
-func ftpRootDenied(fsys hostfs.FS, conf string, settings map[string]facts.Setting, raw map[string]string, skipped *[]string) (bool, string) {
-	// lists reports whether the first size bytes of the file have a line "root".
-	// A blank next to the name makes it another one, but for an end that the
-	// reader of the file drops. ok is false when it cannot be read.
-	lists := func(file string, size int, end string) (listed, ok bool) {
-		data, err := fsys.ReadFile(file)
-		if err != nil {
-			if !errors.Is(err, fs.ErrNotExist) {
-				*skipped = append(*skipped, fmt.Sprintf("%s: %v", file, err))
-			}
-			return false, false
-		}
-		for text := range strings.SplitSeq(string(data[:min(len(data), size)]), "\n") {
-			if strings.TrimSuffix(text, end) == "root" {
-				return true, true
-			}
-		}
-		return false, true
-	}
-	pamName := settings["pam_service_name"].Value
-	if pam, err := fsys.ReadFile(path.Join("/etc/pam.d", path.Base(pamName))); err == nil {
-		maySkip := "" // an earlier rule that may let root past a later one
-		for text := range strings.SplitSeq(string(pam), "\n") {
-			text = strings.Trim(text, " \t") // libpam takes a CR as a part of the last word
-			if text == "" || strings.HasPrefix(text, "#") {
-				continue
-			}
-			typ, control, module, args := pamLine(text)
-			switch {
-			case strings.HasPrefix(typ, "@include") || (typ == "auth" && (control == "include" || control == "substack")):
-				if maySkip == "" {
-					maySkip = "an included PAM file"
-				}
-				continue
-			case typ != "auth" && typ != "-auth":
-				continue
-			case !strings.Contains(module, "pam_listfile"):
-				if control == "sufficient" || (strings.HasPrefix(control, "[") && strings.Contains(control, "success=")) {
-					if maySkip == "" {
-						maySkip = module
-					}
-				}
-				continue
-			}
-			refuses := control == "required" || control == "requisite" ||
-				(strings.HasPrefix(control, "[") && (strings.Contains(control, "default=die") || strings.Contains(control, "default=bad")))
-			// apply=user or apply=@group limits the rule to some users: it may not cover root.
-			if !refuses || args["item"] != "user" || args["sense"] != "deny" || args["file"] == "" || args["apply"] != "" {
-				continue
-			}
-			if listed, ok := lists(args["file"], math.MaxInt, "\r"); ok && listed {
-				if maySkip != "" {
-					// What comes first may let root through without this rule.
-					*skipped = append(*skipped, fmt.Sprintf("/etc/pam.d/%s: %s before pam_listfile may let root skip it", path.Base(pamName), maySkip))
-					return false, ""
-				}
-				return true, args["file"]
-			}
-		}
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		*skipped = append(*skipped, fmt.Sprintf("/etc/pam.d/%s: %v", pamName, err))
+// ftpRootDenied decides whether root is refused: by the auth stack of the FTP
+// service, or by vsftpd's own user list (a deny list that holds root, or an
+// allow list that does not).
+func ftpRootDenied(ctx context.Context, fsys hostfs.FS, conf string, settings map[string]facts.Setting, raw map[string]string, skipped *[]string) (bool, string) {
+	by, unknown := ftpPAMDenies(ctx, fsys, settings["pam_service_name"].Value)
+	if by != "" {
+		return true, by
 	}
 	if settings["userlist_enable"].Value == "YES" {
 		// vsftpd uses one default file, the one its packaging puts next to its configuration.
-		files := []string{"/etc/vsftpd.user_list"}
+		file := "/etc/vsftpd.user_list"
 		if _, err := fsys.Stat(vsftpdConfigs[0]); err != nil && (path.Dir(conf) == "/etc/vsftpd" || isFile(fsys, vsftpdConfigs[1])) {
-			files = []string{"/etc/vsftpd/user_list"}
+			file = "/etc/vsftpd/user_list"
 		}
 		if f, ok := raw["userlist_file"]; ok {
-			files = []string{f}
+			file = f
 		}
-		deny := settings["userlist_deny"].Value
-		for _, f := range files {
-			listed, ok := lists(f, vsftpdMaxFile, "")
-			switch {
-			case !ok:
-			case deny == "YES" && listed, deny == "NO" && !listed:
-				return true, f // a deny list with root, or an allow list without it
+		switch data, err := fsys.ReadFile(file); {
+		case errors.Is(err, fs.ErrNotExist):
+		case err != nil:
+			unknown = append(unknown, fmt.Sprintf("%s: %v", file, err))
+		default:
+			listed := listsRoot(data[:min(len(data), vsftpdMaxFile)], func(line string) string { return line })
+			if deny := settings["userlist_deny"].Value; deny == "YES" && listed || deny == "NO" && !listed {
+				return true, file // a deny list with root, or an allow list without it
 			}
 		}
 	}
+	*skipped = append(*skipped, unknown...)
 	return false, ""
 }
 
-// pamLine splits a PAM rule: type, control (a word, or a [..] group), module, and
-// the module's key=value arguments. Fields are separated by spaces or tabs.
-func pamLine(text string) (typ, control, module string, args map[string]string) {
-	args = map[string]string{}
-	f := strings.FieldsFunc(text, func(r rune) bool { return r == ' ' || r == '\t' })
-	if len(f) < 2 {
-		return text, "", "", args
-	}
-	typ, f = f[0], f[1:]
-	if strings.HasPrefix(f[0], "[") {
-		i := 0
-		for i < len(f) && !strings.HasSuffix(f[i], "]") {
-			i++
+// listsRoot reports whether a list of users has a line that is root for a
+// reader that makes a name of it with trim. A blank next to root makes it
+// another name.
+func listsRoot(data []byte, trim func(string) string) bool {
+	for line := range strings.SplitSeq(string(data), "\n") {
+		if trim(line) == "root" {
+			return true
 		}
-		if i == len(f) {
-			return typ, strings.Join(f, " "), "", args
+	}
+	return false
+}
+
+// ftpPAMDenies decides whether the auth stack of the service refuses root with
+// the right password. by is the list of the pam_listfile line that does, or the
+// file of the service when other modules do, and "" when root gets in. unknown
+// says why it is not known.
+func ftpPAMDenies(ctx context.Context, fsys hostfs.FS, service string) (by string, unknown []string) {
+	r := &pamReader{ctx: ctx, fsys: fsys, unknown: map[string]bool{}}
+	service = strings.ToLower(path.Base(service)) // as pam_start does
+	where := r.serviceFile(service)
+	rules, err := r.read(where, "auth", "", 0)
+	if errors.Is(err, fs.ErrNotExist) || err == nil && len(rules) == 0 {
+		where = r.serviceFile("other") // libpam takes the rules of a type that the service has none of from there
+		if rules, err = r.read(where, "auth", "", 0); errors.Is(err, fs.ErrNotExist) {
+			err = nil
 		}
-		control, f = strings.Join(f[:i+1], " "), f[i+1:]
-	} else {
-		control, f = f[0], f[1:]
 	}
-	if len(f) == 0 {
-		return typ, control, "", args
+	if err != nil {
+		return "", []string{fmt.Sprintf("%s: %v", where, err)}
 	}
-	module = f[0]
-	for _, a := range f[1:] {
-		k, v, _ := strings.Cut(a, "=")
-		args[k] = v
+	lists := map[int]pamList{}
+	read := map[string]func() (listed bool, result string){}
+	for i, rule := range rules {
+		if rule.Module == "pam_listfile.so" {
+			lists[i] = r.listfile(rule, read)
+		}
 	}
-	return typ, control, module, args
+	if why := r.odd.any("auth"); why != "" {
+		r.skip(why)
+	}
+	if len(r.skipped) > 0 {
+		return "", r.skipped
+	}
+	if len(rules) == 0 {
+		return "", nil // no PAM: nothing there refuses anyone
+	}
+	login := pamLogin{service: service, user: r.root(), caller: r.root()}
+	options := func(i int) []string {
+		rule := rules[i]
+		if list, ok := lists[i]; ok {
+			return list.results
+		}
+		if o, ok := login.condition(rule); ok {
+			return o
+		}
+		switch {
+		case rule.Module == "pam_deny.so":
+			return refused
+		case slices.Contains([]string{"pam_unix.so", "pam_unix2.so", "pam_permit.so", "pam_localuser.so"}, rule.Module):
+			return passed
+		case slices.Contains([]string{"pam_faillock.so", "pam_tally2.so"}, rule.Module), slices.Contains(pamPlain, rule.Module):
+			// Many of these give "ignore". For these controls a success lets in
+			// whoever any other result does.
+			if slices.Contains([]string{"required", "requisite", "optional"}, rule.Control) {
+				return passed
+			}
+		}
+		return opaqueOptions(rule) // also a directory, which may not know root
+	}
+	var refusing []int // the rules that are there to refuse root
+	for i, rule := range rules {
+		if rule.Module != "pam_deny.so" && !slices.Contains(options(i), "success") {
+			refusing = append(refusing, i)
+		}
+	}
+	open, unsure, denied := false, false, false
+	complete := r.eachCase(rules, options, func(c *pamCase) {
+		ok, ran := evaluate(rules, "auth", c.result)
+		switch skipped := slices.ContainsFunc(refusing, func(i int) bool { return !ran[i] }); {
+		case ok && skipped && len(c.choices) > 0:
+			unsure = true
+		case ok:
+			open = true
+		default:
+			denied = true
+			for _, i := range refusing {
+				if act := pamAction(rules[i].Control, options(i)[0]); ran[i] && (act == "bad" || act == "die") {
+					by = cmp.Or(by, lists[i].file)
+				}
+			}
+		}
+	})
+	switch {
+	case open || unsure && !denied && complete:
+		return "", nil
+	case unsure:
+		return "", []string{where + ": a rule may let root skip the one that refuses it"}
+	case !complete:
+		return "", []string{where + ": too many modules that may or may not let root pass"}
+	}
+	return cmp.Or(by, where), nil
+}
+
+// pamList is a pam_listfile line: its list, and what it may give root.
+type pamList struct {
+	file    string
+	results []string
+}
+
+// listfile returns what a pam_listfile line gives root, as pam_listfile.c does.
+// read keeps what was read of each list.
+func (r *pamReader) listfile(rule PAMRule, read map[string]func() (listed bool, result string)) pamList {
+	onerr, item, sense, file, apply := "service_err", "", "", "", "root"
+	gives := func(result string) pamList { return pamList{file: file, results: []string{result}} }
+	for _, arg := range rule.Args {
+		key, value, ok := strings.Cut(arg, "=")
+		if !ok {
+			continue // logged, no more
+		}
+		switch {
+		case key == "onerr" && value == "succeed":
+			onerr = "success"
+		case key == "onerr" && value == "fail":
+			onerr = "service_err"
+		case key == "onerr":
+			return gives("service_err")
+		case key == "sense" && (value == "allow" || value == "deny"):
+			sense = value
+		case key == "file":
+			file = value
+		case key == "item" && item != "" && item != value:
+			return pamList{file: file, results: eitherWay} // the module mixes them
+		case key == "item":
+			item = value
+		case key == "apply":
+			apply = strings.TrimPrefix(value, "@")
+		default:
+			return gives(onerr)
+		}
+	}
+	switch {
+	case !slices.Contains([]string{"user", "ruser", "group", "shell", "tty", "rhost"}, item), sense == "", file == "", apply == "":
+		return gives(onerr)
+	case item != "user" && item != "ruser": // vsftpd makes both the user that logs in, and apply= is for the others
+		return pamList{file: file, results: []string{"success", "auth_err", "ignore"}}
+	}
+	if read[file] == nil {
+		read[file] = sync.OnceValues(func() (listed bool, result string) {
+			fi, err := r.fsys.Lstat(file)
+			switch {
+			case errors.Is(err, fs.ErrNotExist):
+				return false, "onerr"
+			case err == nil && (!fi.IsRegular() || fi.Perm()&0o002 != 0):
+				return false, "auth_err" // it does not trust the file, and refuses everyone
+			}
+			var data []byte
+			if err == nil {
+				data, err = r.fsys.ReadFile(file)
+			}
+			if err != nil {
+				r.skip(fmt.Sprintf("%s: %v", file, err))
+			}
+			return listsRoot(data, func(line string) string {
+				line, _, _ = strings.Cut(line, "\x00")
+				return strings.TrimSuffix(line, "\r")
+			}), ""
+		})
+	}
+	switch listed, result := read[file](); {
+	case result == "onerr":
+		return gives(onerr)
+	case result != "":
+		return gives(result)
+	case listed == (sense == "deny"):
+		return gives("auth_err")
+	}
+	return gives("success")
 }

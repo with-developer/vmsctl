@@ -613,7 +613,7 @@ var pamExecOptions = regexp.MustCompile(`^(?:debug|expose_authtok|seteuid|quiet|
 
 // argModules are the modules whose arguments decide a policy, or what the module gives.
 var argModules = slices.Concat(passwordModules, []string{
-	"pam_cracklib.so", "pam_faillock.so", "pam_pwhistory.so", "pam_pwquality.so", "pam_succeed_if.so", "pam_tally2.so", "pam_umask.so", "pam_usertype.so", "pam_wheel.so",
+	"pam_cracklib.so", "pam_faillock.so", "pam_listfile.so", "pam_pwhistory.so", "pam_pwquality.so", "pam_succeed_if.so", "pam_tally2.so", "pam_umask.so", "pam_usertype.so", "pam_wheel.so",
 })
 
 // redactArgs replaces the values of credential arguments, and pam_exec's

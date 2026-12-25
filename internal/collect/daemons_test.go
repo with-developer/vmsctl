@@ -463,13 +463,14 @@ func TestVsftpdServersMerge(t *testing.T) {
 		"the default banner":    {"pam_service_name=vsftpd\nssl_enable=YES\n", "YES default true"},
 		"an empty banner":       {listed + "ftpd_banner=\n", "YES default true"},
 		"a banner not readable": {listed + "banner_file=/etc/none\n", "YES unknown true"},
-		"root gets in":          {"pam_service_name=other\nftpd_banner=Hello\nssl_enable=YES\n", "YES custom false"},
+		"root gets in":          {"pam_service_name=open\nftpd_banner=Hello\nssl_enable=YES\n", "YES custom false"},
 		"root may get in":       {"pam_service_name=skip\nftpd_banner=Hello\nssl_enable=YES\n", "YES custom unknown"},
 		"no TLS":                {listed + "ssl_enable=NO\n", "NO custom true"},
 	} {
 		s, f := ftpFacts(t, ftpHost(t, func(m *hostfs.MemFS) {
 			m.AddFile("/etc/second.conf", tc.second, 0o600, 0, 0).
-				AddFile("/etc/pam.d/skip", "auth sufficient pam_x.so\n"+pamFtpusers, 0o644, 0, 0).AddFile("/etc/ftpusers", "root\n", 0o644, 0, 0)
+				AddFile("/etc/pam.d/skip", "auth sufficient pam_x.so\n"+pamFtpusers+"auth required pam_unix.so\n", 0o644, 0, 0).AddFile("/etc/ftpusers", "root\n", 0o644, 0, 0).
+				AddFile("/etc/pam.d/open", "auth required pam_unix.so\n", 0o644, 0, 0)
 			enable(m, "ftp2.service", "[Service]\nExecStart=/usr/sbin/vsftpd /etc/second.conf\n")
 		}))
 		field := func(name string, value any) string {

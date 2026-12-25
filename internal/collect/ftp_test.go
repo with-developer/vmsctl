@@ -90,21 +90,20 @@ func TestFTPRootDenied(t *testing.T) {
 		{"root is not in the file", "pam_service_name=vsftpd\n", map[string]string{"/etc/pam.d/vsftpd": pamFtpusers, "/etc/ftpusers": "daemon\n"}, false},
 		{"no pam_listfile line", "pam_service_name=vsftpd\n", map[string]string{"/etc/pam.d/vsftpd": "auth required pam_shells.so\n", "/etc/ftpusers": "root\n"}, false},
 		{"allow, not deny", "pam_service_name=vsftpd\n", map[string]string{"/etc/pam.d/vsftpd": "auth required pam_listfile.so item=user sense=allow file=/etc/ftpusers onerr=fail\n", "/etc/ftpusers": "root\n"}, false},
-		{"a pam_listfile that is only optional", "pam_service_name=vsftpd\n", map[string]string{"/etc/pam.d/vsftpd": "auth optional pam_listfile.so item=user sense=deny file=/etc/ftpusers\n", "/etc/ftpusers": "root\n"}, false},
+		{"a pam_listfile that is only optional", "pam_service_name=vsftpd\n", map[string]string{"/etc/pam.d/vsftpd": "auth optional pam_listfile.so item=user sense=deny file=/etc/ftpusers\nauth required pam_unix.so\n", "/etc/ftpusers": "root\n"}, false},
 		{"the default PAM service is ftp", "", map[string]string{"/etc/pam.d/ftp": pamFtpusers, "/etc/ftpusers": "root\n"}, true},
 		{"the user list denies", "userlist_enable=YES\n", map[string]string{"/etc/vsftpd.user_list": "root\nbin\n"}, true},
 		{"the user list is not enabled", "userlist_enable=NO\n", map[string]string{"/etc/vsftpd.user_list": "root\n"}, false},
 		{"the user list allows", "userlist_enable=YES\nuserlist_deny=NO\n", map[string]string{"/etc/vsftpd.user_list": "root\n"}, false},
 		{"a named user list", "userlist_enable=YES\nuserlist_file=/etc/denied\n", map[string]string{"/etc/denied": "root\n"}, true},
 		{"nothing refuses root", "anonymous_enable=NO\n", nil, false},
-		{"apply limits pam_listfile to some users", "pam_service_name=vsftpd\n", map[string]string{"/etc/pam.d/vsftpd": "auth required pam_listfile.so item=user sense=deny file=/etc/ftpusers apply=@ftpguests onerr=succeed\n", "/etc/ftpusers": "root\n"}, false},
 		{"only the default user list of this packaging counts", "userlist_enable=YES\n", map[string]string{"/etc/vsftpd/user_list": "root\n"}, false},
 		{"an allow list that does not hold root", "userlist_enable=YES\nuserlist_deny=NO\n", map[string]string{"/etc/vsftpd.user_list": "alice\n"}, true},
 		{"an allow list that holds root", "userlist_enable=YES\nuserlist_deny=NO\n", map[string]string{"/etc/vsftpd.user_list": "root\nalice\n"}, false},
 		{"a bracketed control that dies", "pam_service_name=vsftpd\n", map[string]string{"/etc/pam.d/vsftpd": "auth [default=die] pam_listfile.so item=user sense=deny file=/etc/ftpusers onerr=succeed\n", "/etc/ftpusers": "root\n"}, true},
 		{"a sufficient rule before pam_listfile may let root skip it", "pam_service_name=vsftpd\n", map[string]string{"/etc/pam.d/vsftpd": "auth sufficient pam_succeed_if.so user = root\n" + pamFtpusers, "/etc/ftpusers": "root\n"}, false},
-		{"an include before pam_listfile", "pam_service_name=vsftpd\n", map[string]string{"/etc/pam.d/vsftpd": "@include common-auth\n" + pamFtpusers, "/etc/ftpusers": "root\n"}, false},
-		{"an include after pam_listfile", "pam_service_name=vsftpd\n", map[string]string{"/etc/pam.d/vsftpd": pamFtpusers + "@include common-auth\n", "/etc/ftpusers": "root\n"}, true},
+		{"an include before pam_listfile", "pam_service_name=vsftpd\n", map[string]string{"/etc/pam.d/vsftpd": "@include common-auth\n" + pamFtpusers, "/etc/pam.d/common-auth": "auth sufficient pam_unix.so\n", "/etc/ftpusers": "root\n"}, false},
+		{"an include after pam_listfile", "pam_service_name=vsftpd\n", map[string]string{"/etc/pam.d/vsftpd": pamFtpusers + "@include common-auth\n", "/etc/pam.d/common-auth": "auth sufficient pam_unix.so\n", "/etc/ftpusers": "root\n"}, true},
 		// pam_listfile takes one CR off a line, and vsftpd nothing: any other
 		// blank next to root makes it another name (vsftpd 3.0.2 and 3.0.5).
 		{"ftpusers: a space after root", "pam_service_name=vsftpd\n", map[string]string{"/etc/pam.d/vsftpd": pamFtpusers, "/etc/ftpusers": "root \n"}, false},
@@ -128,6 +127,120 @@ func TestFTPRootDenied(t *testing.T) {
 				t.Errorf("root_denied = %v, want %v (%+v)", f.RootDenied, tt.want, f)
 			}
 		})
+	}
+}
+
+// The PAM file of vsftpd, as real logins of root to vsftpd 3.0.2 and 3.0.5 show
+// it (CentOS 7, Rocky Linux 9, Debian 12, Ubuntu 24.04).
+func TestFTPRootDeniedByPAM(t *testing.T) {
+	const unix = "auth required pam_unix.so\n"
+	list := func(args string) string { return "auth required pam_listfile.so " + args + "\n" + unix }
+	for name, tc := range map[string]struct{ stack, by string }{
+		"nothing refuses root":                                 {unix, ""},
+		"an earlier sufficient pam_listfile that lets root in": {"auth sufficient pam_listfile.so item=user sense=allow file=/etc/admins onerr=fail\n" + pamFtpusers + unix, ""},
+		"an earlier sufficient pam_listfile for others":        {"auth sufficient pam_listfile.so item=user sense=allow file=/etc/guests onerr=fail\n" + pamFtpusers + unix, "/etc/ftpusers"},
+		"a comment at the end of the file name":                {"auth required pam_listfile.so item=user sense=deny onerr=succeed file=/etc/ftpusers# note\n" + unix, "/etc/ftpusers"},
+		"a comment before file=":                               {list("item=user sense=deny onerr=succeed # file=/etc/ftpusers"), ""},
+		"a continued line":                                     {"auth required pam_listfile.so \\\n item=user sense=deny file=/etc/ftpusers\n" + unix, "/etc/ftpusers"},
+		"continued into the arguments of another module":       {"auth required pam_permit.so \\\n" + pamFtpusers + unix, ""},
+		"[default=1]":                                          {"auth [default=1] pam_permit.so\n" + pamFtpusers + unix, ""},
+		"[default=done]":                                       {"auth [default=done] pam_permit.so\n" + pamFtpusers + unix, ""},
+		"[ success = 1 ]":                                      {"auth [ success = 1 default=ignore ] pam_permit.so\n" + pamFtpusers + unix, ""},
+		"a jump that ends at pam_listfile":                     {"auth [success=1 default=ignore] pam_permit.so\nauth optional pam_permit.so\n" + pamFtpusers + unix, "/etc/ftpusers"},
+		"a refusal that the control ignores":                   {"auth [auth_err=ignore default=die] pam_listfile.so item=user sense=deny file=/etc/ftpusers\n" + unix, ""},
+		"a refusal that the control names":                     {"auth [success=ok auth_err=die default=ignore] pam_listfile.so item=user sense=deny file=/etc/ftpusers\n" + unix, "/etc/ftpusers"},
+		"a reset after pam_listfile":                           {pamFtpusers + "auth [default=reset] pam_permit.so\n" + unix, ""},
+		"upper case":                                           {"AUTH REQUIRED pam_listfile.so item=user sense=deny file=/etc/ftpusers\n" + unix, "/etc/ftpusers"},
+		"SUFFICIENT in upper case":                             {"auth SUFFICIENT pam_permit.so\n" + pamFtpusers + unix, ""},
+		"-auth include":                                        {"-auth include lets-in\n" + pamFtpusers + unix, ""},
+		"an include that lets nobody in":                       {"auth include plain\n" + pamFtpusers + unix, "/etc/ftpusers"},
+		"a substack that lets root in ends only itself":        {"auth substack lets-in\n" + pamFtpusers + unix, "/etc/ftpusers"},
+		"pam_listfile in an include":                           {"auth include lists\n" + unix, "/etc/ftpusers"},
+		"pam_unix first, and sufficient":                       {"auth sufficient pam_unix.so\n" + pamFtpusers + "auth required pam_deny.so\n", ""},
+		"two lists":                                            {pamFtpusers + "auth required pam_listfile.so item=user sense=deny file=/etc/admins\n" + unix, "/etc/ftpusers"},
+		"a list that does not count":                           {"auth optional pam_listfile.so item=user sense=deny file=/etc/ftpusers\nauth required pam_deny.so\n", "/etc/pam.d/vsftpd"},
+		"a module that changes nothing":                        {"auth optional pam_x.so\nauth sufficient pam_unix.so\n" + pamFtpusers + "auth required pam_deny.so\n", ""},
+		"a module that gives ignore, before a list":            {"auth required pam_env.so\nauth required pam_nologin.so\n" + pamFtpusers + unix, "/etc/ftpusers"},
+		"a directory, and no list":                             {"auth sufficient pam_sss.so\nauth sufficient pam_unix.so\nauth required pam_deny.so\n", ""},
+		"another module refuses root":                          {"auth requisite pam_succeed_if.so uid >= 1000 quiet\n" + unix, "/etc/pam.d/vsftpd"},
+		"apply= is not for item=user":                          {list("item=user sense=deny file=/etc/ftpusers apply=@guests"), "/etc/ftpusers"},
+		"an empty apply= is an error":                          {list("item=user sense=deny file=/etc/ftpusers apply= onerr=succeed"), ""},
+		"an unknown option after onerr=succeed":                {list("item=user sense=deny file=/etc/ftpusers onerr=succeed x=1"), ""},
+		"an unknown option before onerr=succeed":               {list("x=1 item=user sense=deny file=/etc/ftpusers onerr=succeed"), "/etc/pam.d/vsftpd"},
+		"a word that is no option":                             {list("quiet x item=user sense=deny file=/etc/ftpusers onerr=succeed"), "/etc/ftpusers"},
+		"an allow list without root":                           {list("item=user sense=allow file=/etc/guests"), "/etc/guests"},
+		"the last file= counts":                                {list("item=user sense=deny file=/etc/ftpusers file=/etc/guests"), ""},
+		"the last sense= counts":                               {list("item=user sense=deny file=/etc/ftpusers sense=allow"), ""},
+		"no such file, onerr=succeed":                          {list("item=user sense=deny file=/etc/none onerr=succeed"), ""},
+		"no such file":                                         {list("item=user sense=deny file=/etc/none"), "/etc/none"},
+		"a link, which pam_listfile does not trust":            {list("item=user sense=deny file=/etc/link onerr=succeed"), "/etc/link"},
+		"a list that all can write":                            {list("item=user sense=deny file=/etc/open onerr=succeed"), "/etc/open"},
+		"the terminal":                                         {list("item=tty sense=deny file=/etc/ftpusers"), ""},
+		"what is after a NUL does not count":                   {list("item=user sense=deny file=/etc/nul"), "/etc/nul"},
+	} {
+		m := vsftpd("pam_service_name=vsftpd\n", map[string]string{
+			"/etc/pam.d/vsftpd": tc.stack, "/etc/pam.d/lets-in": "auth sufficient pam_permit.so\n", "/etc/pam.d/plain": "auth required pam_env.so\n", "/etc/pam.d/lists": pamFtpusers,
+			"/etc/ftpusers": "bin\nroot\n", "/etc/admins": "root\n", "/etc/guests": "alice\n", "/etc/nul": "root\x00x\n",
+		}).AddSymlink("/etc/link", "/etc/guests").AddFile("/etc/open", "alice\n", 0o666, 0, 0)
+		f, complete := collectFTP(t, m)
+		if f.RootDeniedBy != tc.by || f.RootDenied != (tc.by != "") || !complete {
+			t.Errorf("%s: denied %v by %q (complete %v), want %q", name, f.RootDenied, f.RootDeniedBy, complete, tc.by)
+		}
+	}
+}
+
+// Which file has the auth rules of the service.
+func TestFTPServiceFile(t *testing.T) {
+	const open = "auth required pam_unix.so\n"
+	for name, tc := range map[string]struct {
+		files map[string]string
+		want  bool
+	}{
+		"the name in lower case":                   {map[string]string{"/etc/pam.d/vsftpd": pamFtpusers + open}, true},
+		"the directory of the distribution":        {map[string]string{"/usr/lib/pam.d/vsftpd": pamFtpusers + open}, true},
+		"that of /etc comes first":                 {map[string]string{"/usr/lib/pam.d/vsftpd": pamFtpusers + open, "/etc/pam.d/vsftpd": open}, false},
+		"other is for a service without a file":    {map[string]string{"/etc/pam.d/other": pamFtpusers + open}, true},
+		"other lets root in":                       {map[string]string{"/etc/pam.d/other": open}, false},
+		"other is for one without auth rules":      {map[string]string{"/etc/pam.d/vsftpd": "account required pam_permit.so\n", "/etc/pam.d/other": open}, false},
+		"other refuses root for one without rules": {map[string]string{"/etc/pam.d/vsftpd": "account required pam_permit.so\n", "/etc/pam.d/other": pamFtpusers + open}, true},
+		"no PAM file at all":                       {nil, false},
+	} {
+		m := vsftpd("pam_service_name=VSFTPD\n", tc.files).AddFile("/etc/ftpusers", "root\n", 0o644, 0, 0)
+		if f, complete := collectFTP(t, m); f.RootDenied != tc.want || !complete {
+			t.Errorf("%s: denied %v (complete %v), want %v", name, f.RootDenied, complete, tc.want)
+		}
+	}
+}
+
+// Whether root is refused is not known, unless the user list refuses it anyway.
+func TestFTPRootUnknown(t *testing.T) {
+	for name, tc := range map[string]struct{ stack, users string }{
+		"a module that may let root in first": {"auth sufficient pam_ldap.so\n" + pamFtpusers + "auth required pam_unix.so\n", "root\n"},
+		"a module that gives ignore":          {"auth [success=ok default=1] pam_nologin.so\n" + pamFtpusers + "auth required pam_unix.so\n", "root\n"},
+		"a condition after a directory":       {"auth sufficient pam_ldap.so\nauth requisite pam_succeed_if.so user != root\nauth required pam_unix.so\n", "root\n"},
+		"an include that is not there":        {pamFtpusers + "auth include none\n", "root\n"},
+		"a rule without a module":             {"auth required\n" + pamFtpusers, "root\n"},
+		"a continued line before a blank one": {"auth required pam_env.so \\\n\n" + pamFtpusers + "auth required pam_unix.so\n", "root\n"},
+		"a list that vmsctl does not read":    {"auth required pam_listfile.so item=user sense=deny file=/etc/shadow\n", "root\n"},
+	} {
+		files := map[string]string{"/etc/pam.d/vsftpd": tc.stack, "/etc/ftpusers": tc.users, "/etc/shadow": "root:x:1::::::\n", "/etc/vsftpd.user_list": "root\n"}
+		if f, complete := collectFTP(t, vsftpd("pam_service_name=vsftpd\n", files)); complete || f.RootDenied {
+			t.Errorf("%s: denied %v (complete %v), want it unknown", name, f.RootDenied, complete)
+		}
+		if f, complete := collectFTP(t, vsftpd("pam_service_name=vsftpd\nuserlist_enable=YES\n", files)); !complete || f.RootDeniedBy != "/etc/vsftpd.user_list" {
+			t.Errorf("%s, with a user list: denied by %q (complete %v)", name, f.RootDeniedBy, complete)
+		}
+	}
+}
+
+// A value of userlist_deny that vsftpd does not take is no allow list, and what
+// refuses root is named by the file that it is in.
+func TestFTPRootDeniedBy(t *testing.T) {
+	if f, _ := collectFTP(t, vsftpd("userlist_enable=YES\nuserlist_deny=NO # note\n", map[string]string{"/etc/vsftpd.user_list": "alice\n"})); f.RootDenied {
+		t.Errorf("denied by %q", f.RootDeniedBy)
+	}
+	if f, _ := collectFTP(t, vsftpd("", map[string]string{"/etc/pam.d/other": "auth required pam_deny.so\n"})); f.RootDeniedBy != "/etc/pam.d/other" {
+		t.Errorf("denied by %q, want the file other", f.RootDeniedBy)
 	}
 }
 
