@@ -105,6 +105,22 @@ func TestFTPRootDenied(t *testing.T) {
 		{"a sufficient rule before pam_listfile may let root skip it", "pam_service_name=vsftpd\n", map[string]string{"/etc/pam.d/vsftpd": "auth sufficient pam_succeed_if.so user = root\n" + pamFtpusers, "/etc/ftpusers": "root\n"}, false},
 		{"an include before pam_listfile", "pam_service_name=vsftpd\n", map[string]string{"/etc/pam.d/vsftpd": "@include common-auth\n" + pamFtpusers, "/etc/ftpusers": "root\n"}, false},
 		{"an include after pam_listfile", "pam_service_name=vsftpd\n", map[string]string{"/etc/pam.d/vsftpd": pamFtpusers + "@include common-auth\n", "/etc/ftpusers": "root\n"}, true},
+		// pam_listfile takes one CR off a line, and vsftpd nothing: any other
+		// blank next to root makes it another name (vsftpd 3.0.2 and 3.0.5).
+		{"ftpusers: a space after root", "pam_service_name=vsftpd\n", map[string]string{"/etc/pam.d/vsftpd": pamFtpusers, "/etc/ftpusers": "root \n"}, false},
+		{"ftpusers: a tab after root", "pam_service_name=vsftpd\n", map[string]string{"/etc/pam.d/vsftpd": pamFtpusers, "/etc/ftpusers": "root\t\n"}, false},
+		{"ftpusers: a space before root", "pam_service_name=vsftpd\n", map[string]string{"/etc/pam.d/vsftpd": pamFtpusers, "/etc/ftpusers": " root\n"}, false},
+		{"ftpusers: CRLF", "pam_service_name=vsftpd\n", map[string]string{"/etc/pam.d/vsftpd": pamFtpusers, "/etc/ftpusers": "bin\r\nroot\r\n"}, true},
+		{"ftpusers: a CR at the end of the file", "pam_service_name=vsftpd\n", map[string]string{"/etc/pam.d/vsftpd": pamFtpusers, "/etc/ftpusers": "bin\nroot\r"}, true},
+		{"ftpusers: two CRs", "pam_service_name=vsftpd\n", map[string]string{"/etc/pam.d/vsftpd": pamFtpusers, "/etc/ftpusers": "root\r\r\n"}, false},
+		{"ftpusers: no newline at the end", "pam_service_name=vsftpd\n", map[string]string{"/etc/pam.d/vsftpd": pamFtpusers, "/etc/ftpusers": "bin\nroot"}, true},
+		{"user list: CRLF", "userlist_enable=YES\n", map[string]string{"/etc/vsftpd.user_list": "root\r\nbin\r\n"}, false},
+		{"user list: a space after root", "userlist_enable=YES\n", map[string]string{"/etc/vsftpd.user_list": "root \n"}, false},
+		{"user list: a space before root", "userlist_enable=YES\n", map[string]string{"/etc/vsftpd.user_list": " root\n"}, false},
+		{"user list: no newline at the end", "userlist_enable=YES\n", map[string]string{"/etc/vsftpd.user_list": "bin\nroot"}, true},
+		{"user list: root after what vsftpd reads", "userlist_enable=YES\n", map[string]string{"/etc/vsftpd.user_list": strings.Repeat("x\n", vsftpdMaxFile/2) + "root\n"}, false},
+		{"an allow list with CRLF holds nobody", "userlist_enable=YES\nuserlist_deny=NO\n", map[string]string{"/etc/vsftpd.user_list": "root\r\n"}, true},
+		{"a CR in the name of the file of pam_listfile", "pam_service_name=vsftpd\n", map[string]string{"/etc/pam.d/vsftpd": "auth required pam_listfile.so item=user sense=deny onerr=succeed file=/etc/ftpusers\r\n", "/etc/ftpusers": "root\n"}, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -126,8 +142,8 @@ func TestFTPIncomplete(t *testing.T) {
 		t.Error("another vsftpd configuration must make the facts incomplete")
 	}
 	long := vsftpd("pam_service_name=vsftpd\n", map[string]string{"/etc/pam.d/vsftpd": pamFtpusers, "/etc/ftpusers": strings.Repeat("x", 2<<20) + "\nroot\n"})
-	if f, complete := collectFTP(t, long); complete || f.RootDenied {
-		t.Errorf("a too long line must make the facts incomplete (denied %v, complete %v)", f.RootDenied, complete)
+	if f, complete := collectFTP(t, long); !complete || !f.RootDenied {
+		t.Errorf("a long line hides none after it (denied %v, complete %v)", f.RootDenied, complete)
 	}
 	forced := collectFTPSettings(t, "ssl_enable=YES\nforce_local_logins_ssl=NO\n")
 	if forced["force_local_logins_ssl"] != "NO" || forced["force_local_data_ssl"] != "YES" {
