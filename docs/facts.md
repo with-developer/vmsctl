@@ -204,8 +204,8 @@ read. When several vsftpd are started, a fact is that of the least secure one.
 | `ftp.settings{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `ftp.settings{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
 | `ftp.banner` | string | Banner says what a client is told when it connects: "default" (the vsftpd banner, which names the version), "custom" or "version" (a custom banner, or banner_file, that still shows a version or the name vsftpd). |
-| `ftp.root_denied` | bool | RootDenied is true when root cannot log in: the PAM stack of the FTP service refuses the users of a file that lists root (pam_listfile, /etc/ftpusers), or userlist_enable and userlist_deny make a listed root refused. |
-| `ftp.root_denied_by` | string | RootDeniedBy is the file that lists root when RootDenied. |
+| `ftp.root_denied` | bool | RootDenied is true when root cannot log in with the right password: the auth rules of the PAM stack of the FTP service refuse root, mostly by a file that lists root (pam_listfile, /etc/ftpusers), or userlist_enable and userlist_deny do. |
+| `ftp.root_denied_by` | string | RootDeniedBy is the list that refuses root when RootDenied, or the PAM file when another module does. |
 
 ## `homes`
 

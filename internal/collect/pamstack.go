@@ -380,6 +380,9 @@ func (l pamLogin) condition(rule PAMRule) (options []string, ok bool) {
 		if !slices.Contains(rule.Args, "isregular") && !slices.Contains(rule.Args, "issystem") {
 			return []string{"service_err"}, true
 		}
+		if slices.Contains(rule.Args, "isregular") && slices.Contains(rule.Args, "issystem") {
+			return eitherWay, true
+		}
 		regular := who.uidMin >= 1000
 		if regular == slices.Contains(rule.Args, "isregular") {
 			return passed, true
@@ -434,6 +437,9 @@ func (l pamLogin) holds(who pamAccount, attribute, comparison, value string) (ho
 				return false, false
 			}
 			is = is || member
+		}
+		if is && strings.Contains(value, ":") {
+			return false, false // before Linux-PAM 1.4 the list is the name of one group, which nobody is in
 		}
 		return is == (comparison == "ingroup"), true
 	}

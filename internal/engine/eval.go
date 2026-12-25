@@ -846,14 +846,19 @@ func (e *evalEnv) evalFile(spec *FileSpec) outcome {
 				problems = append(problems, obs.Err)
 			case obs.DanglingLink != "":
 				// Not missing: the file appears as soon as the target is
-				// created, so this can fail but never pass.
+				// created, so this can fail but never pass, except in the
+				// directories that the check names (dead_links_to).
 				text := fmt.Sprintf("%s: symbolic link to %s, which does not exist", p, obs.DanglingTarget)
 				if obs.DanglingLink != p {
 					text = fmt.Sprintf("%s: %s is a symbolic link to %s, which does not exist", p, obs.DanglingLink, obs.DanglingTarget)
 				}
-				if outcomeStatus(spec.Missing) == StatusFail {
+				switch {
+				case obs.DanglingLink == p && slices.Contains(spec.DeadLinksTo, obs.DanglingDir):
+					// Only root can create this target, so nobody else decides what appears.
+					add(outcomeStatus(spec.Missing), p, text)
+				case outcomeStatus(spec.Missing) == StatusFail:
 					add(StatusFail, p, text)
-				} else {
+				default:
 					problems = append(problems, text)
 				}
 			case obs.Missing:
@@ -939,7 +944,8 @@ func checkFile(spec *FileSpec, fi hostfs.FileInfo, ids *idMap) (Status, string, 
 	if spec.Mode != "" {
 		maxMode, _ := strconv.ParseUint(spec.Mode, 8, 32)
 		if perm := fi.Perm(); perm&^uint32(maxMode) != 0 {
-			bad = append(bad, fmt.Sprintf("mode %04o exceeds %04o", perm, maxMode))
+			// A special bit that the mode allows and the file does not have is left out: 0775 exceeds 0755, not 3755.
+			bad = append(bad, fmt.Sprintf("mode %04o exceeds %04o", perm, uint32(maxMode)&(perm|0o777)))
 		}
 	}
 	desc := fmt.Sprintf("%s: %s:%s %04o", fi.Path, ids.userName(fi.UID), ids.groupName(fi.GID), fi.Perm())

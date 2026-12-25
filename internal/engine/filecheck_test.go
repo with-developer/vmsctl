@@ -168,6 +168,96 @@ func TestFileCheckMasked(t *testing.T) {
 	}
 }
 
+// dead_links_to: a link to a missing file in one of the directories is a missing file, as long as only root can create
+// that file. In any other place, and when someone else can write a directory on the way, it stays an error.
+func TestFileCheckDeadLinks(t *testing.T) {
+	const link, units = "/etc/systemd/system/app.service", "/usr/lib/systemd/system"
+	tests := []struct {
+		name, target string
+		host         func(*hostfs.MemFS)
+		want         Status
+	}{
+		{"into the directory", units + "/app.service", nil, StatusPass},
+		{"relative", "../../../usr/lib/systemd/system/app.service", nil, StatusPass},
+		{"through a link of root", "/lib/systemd/system/app.service", func(m *hostfs.MemFS) { m.AddSymlink("/lib", "usr/lib") }, StatusPass},
+		{"through a second dead link", units + "/alias.service", func(m *hostfs.MemFS) { m.AddSymlink(units+"/alias.service", "app.service") }, StatusPass},
+		{"another directory of root", "/usr/lib/app.service", nil, StatusError},
+		{"below the directory", units + "/gone/app.service", nil, StatusError},
+		{"the directory of a user", units + "/app.service", func(m *hostfs.MemFS) { m.AddDir(units, 0o755, 1000, 0) }, StatusError},
+		{"a directory that a group can write", units + "/app.service", func(m *hostfs.MemFS) { m.AddDir(units, 0o775, 0, 50) }, StatusError},
+		{"a parent that everyone can write", units + "/app.service", func(m *hostfs.MemFS) { m.AddDir("/usr/lib", 0o1777, 0, 0) }, StatusError},
+		{"the directory is itself a link elsewhere", units + "/app.service",
+			func(m *hostfs.MemFS) { m.AddDir("/srv/units", 0o755, 0, 0).AddSymlink(units, "/srv/units") }, StatusError},
+		{"through a link of a user", "/srv/lib/systemd/system/app.service",
+			func(m *hostfs.MemFS) { m.AddSymlink("/srv/lib", "/usr/lib").SetOwner("/srv/lib", 1000, 0) }, StatusError},
+		{"through a link in a user's directory", "/home/user/app.service", func(m *hostfs.MemFS) {
+			m.AddDir("/home/user", 0o755, 1000, 0).AddSymlink("/home/user/app.service", units+"/app.service")
+		}, StatusError},
+		{"a loop", link, nil, StatusError},
+		{"up from a missing directory", "/gone/../usr/lib/systemd/system/app.service", nil, StatusError},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := demoHost().AddDir(units, 0o755, 0, 0)
+			if tt.host != nil {
+				tt.host(m)
+			}
+			m.AddSymlink(link, tt.target)
+			spec := FileSpec{Paths: []string{"/etc/systemd/system/*.service", link}, Owner: []string{"root"}, Mode: "0755", Missing: "pass", NoMatch: "pass", DeadLinksTo: []string{units}}
+			got := scanOne(t, &Check{ID: "x.units", File: &spec}, demoSvc(), m)
+			if got.Status != tt.want {
+				t.Errorf("%s (%q), want %s", got.Status, text(got), tt.want)
+			}
+			if tt.want == StatusPass && !strings.Contains(text(got), "which does not exist") {
+				t.Errorf("the evidence %q does not say that the target is missing", text(got))
+			}
+			// Without the key, the link is an error wherever it leads.
+			spec.DeadLinksTo = nil
+			if got := scanOne(t, &Check{ID: "x.units", File: &spec}, demoSvc(), m); got.Status != StatusError {
+				t.Errorf("without dead_links_to: %s (%q), want ERROR", got.Status, text(got))
+			}
+		})
+	}
+}
+
+// Only the link itself may be dead: a directory on the way that is a link to a missing target may get any content.
+func TestFileCheckDeadLinkOnTheWay(t *testing.T) {
+	m := demoHost().AddDir("/usr/lib/systemd/system", 0o755, 0, 0).AddSymlink("/etc/systemd/system/app.service.d", "/usr/lib/systemd/system/app.service.d")
+	spec := FileSpec{Paths: []string{"/etc/systemd/system/app.service.d/x.conf"}, Mode: "0755", Missing: "pass", DeadLinksTo: []string{"/usr/lib/systemd/system"}}
+	if got := scanOne(t, &Check{ID: "x.units", File: &spec}, demoSvc(), m); got.Status != StatusError {
+		t.Errorf("%s (%q), want ERROR", got.Status, text(got))
+	}
+}
+
+// The limit in the evidence has only the special bits that the file has: "0775 exceeds 3755" would read as nonsense.
+func TestFileCheckShownLimit(t *testing.T) {
+	for _, tt := range []struct {
+		perm       uint32
+		mode, want string
+	}{
+		{0o775, "3755", "mode 0775 exceeds 0755"},
+		{0o2775, "3755", "mode 2775 exceeds 2755"},
+		{0o4755, "3755", "mode 4755 exceeds 0755"},
+		{0o666, "0640", "mode 0666 exceeds 0640"},
+	} {
+		m := demoHost().AddFile("/etc/x", "", tt.perm, 0, 0)
+		got := scanOne(t, &Check{ID: "x.mode", File: &FileSpec{Paths: []string{"/etc/x"}, Mode: tt.mode, Missing: "error"}}, demoSvc(), m)
+		if got.Status != StatusFail || !strings.HasSuffix(text(got), tt.want) {
+			t.Errorf("%s (%q), want FAIL with %q", got.Status, text(got), tt.want)
+		}
+	}
+}
+
+func TestFileDeadLinksToIsValidated(t *testing.T) {
+	for dir, valid := range map[string]bool{"/usr/lib/systemd/system": true, "usr/lib": false, "/usr/lib/": false, "/usr/*/systemd": false, "": false} {
+		p := &problems{file: "x"}
+		validateFile(p, &FileSpec{Paths: []string{"/etc/x"}, Mode: "0644", Missing: "pass", DeadLinksTo: []string{dir}})
+		if (len(p.errs) == 0) != valid {
+			t.Errorf("dead_links_to %q: %v", dir, p.errs)
+		}
+	}
+}
+
 // blockingFS hangs on one path, like a stat on a dead NFS mount.
 type blockingFS struct {
 	hostfs.FS

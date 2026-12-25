@@ -752,3 +752,27 @@ func TestPAMPasswordHashUnreachedUnix(t *testing.T) {
 		})
 	}
 }
+
+// libpam does not look at what follows the type in a line of another type than
+// the one that is included.
+func TestPAMOtherTypeInInclude(t *testing.T) {
+	const wheel = "auth required pam_wheel.so use_uid\n"
+	for name, tc := range map[string]struct {
+		stack, included string
+		complete        bool
+	}{
+		"another type": {"auth include inc\nauth required pam_unix.so\n", "session pam_permit.so\npassword required\n" + wheel, true},
+		"the same":     {"auth include inc\nauth required pam_unix.so\n", "auth pam_permit.so\n" + wheel, false},
+		"no type":      {"auth include inc\nauth required pam_unix.so\n", "sesion pam_permit.so\n" + wheel, false},
+		"included too": {"auth include inc\nauth required pam_unix.so\nsession include inc\n", "session pam_permit.so\n" + wheel, false},
+	} {
+		m := hostfs.NewMemFS().AddFile("/etc/pam.d/su", tc.stack, 0o644, 0, 0).AddFile("/etc/pam.d/inc", tc.included, 0o644, 0, 0)
+		f, err := pamCollector{}.Collect(t.Context(), hostfs.NewTestHost(m, nil, false))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f.Complete != tc.complete {
+			t.Errorf("%s: complete %v, want %v (%q)", name, f.Complete, tc.complete, f.Skipped)
+		}
+	}
+}
