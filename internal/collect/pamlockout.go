@@ -223,12 +223,13 @@ func (r *pamReader) lockoutCase(rules []PAMRule, module string, login pamLogin, 
 	wrongOK, wrongRan := sim(false, false, -1)
 	if wrongOK && slices.ContainsFunc(c.choices, func(ch pamChoice) bool {
 		rule := rules[ch.rule] // one with "ok" is asked for besides the password
-		return ch.options[ch.at] == "success" && login.otherWay(rule) && pamAction(rule.Control, "success") != "ok"
+		return wrongRan[ch.rule] && ch.options[ch.at] == "success" && login.otherWay(rule) && pamAction(rule.Control, "success") != "ok"
 	}) {
 		return "", nil, false
 	}
-	_, lockedRan := sim(true, true, -1)
 	lets, letsRan := sim(true, false, -1)
+	unlocked := len(c.choices)
+	_, lockedRan := sim(true, true, -1)
 	// A pam_deny before the password check is there to refuse passwords, as
 	// with-smartcard-required of authselect writes it.
 	first := slices.IndexFunc(rules, func(rule PAMRule) bool {
@@ -261,6 +262,9 @@ func (r *pamReader) lockoutCase(rules []PAMRule, module string, login pamLogin, 
 	}
 	switch {
 	case len(counts) == 0:
+		// Whatever else a locked account runs does not matter, nor is it a
+		// reason.
+		c.choices = c.choices[:unlocked]
 		return "no " + module + " line counts a failed login (pam_faillock needs authfail, reached when the password check fails)", settings, lets
 	case cleared != "":
 		return "a wrong password reaches the authsucc line at " + cleared + ", which clears the count of failures (the authfail line must end the stack, as [default=die] does)", settings, lets

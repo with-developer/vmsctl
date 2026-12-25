@@ -364,6 +364,14 @@ func (l pamLogin) who() string {
 	return who
 }
 
+// otherWayFailures are what the modules of other ways in give, besides
+// "auth_err", to a user who has none: a control may name only some of them.
+var otherWayFailures = map[string][]string{
+	"pam_fprintd.so": {"authinfo_unavail", "maxtries"},
+	"pam_sss.so":     {"authinfo_unavail", "cred_insufficient"}, // the second of require_cert_auth, after a password
+	"pam_sss_gss.so": {"authinfo_unavail", "user_unknown"},
+}
+
 // condition returns what a module that tests the login can give; ok is false
 // for another module.
 func (l pamLogin) condition(rule PAMRule) (options []string, ok bool) {
@@ -396,8 +404,14 @@ func (l pamLogin) condition(rule PAMRule) (options []string, ok bool) {
 	case "pam_access.so", "pam_time.so":
 		return []string{"success", "perm_denied"}, true
 	}
-	if l.otherWay != nil && l.otherWay(rule) {
-		return opaqueOptions(rule), true // that a user has the finger, the ticket or the card is a condition too
+	if l.otherWay != nil && l.otherWay(rule) { // that a user has the finger, the ticket or the card is a condition too
+		options = opaqueOptions(rule)
+		for _, result := range otherWayFailures[rule.Module] {
+			if !slices.Contains(options, result) {
+				options = append(options, result)
+			}
+		}
+		return options, true
 	}
 	return nil, false
 }

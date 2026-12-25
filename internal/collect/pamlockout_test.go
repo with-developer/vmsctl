@@ -243,12 +243,14 @@ func TestPAMLockoutOfAuthselect(t *testing.T) {
 		"smart cards, no pam_deny":               {smartcard, "pam_deny.so", "", "a wrong password lets a user in"},
 		"fingerprints, no pam_deny":              {fingerprint, "pam_deny.so", "", "a wrong password lets a user in"},
 
-		"the password is checked before the lock": {gssapi, "preauth", "auth sufficient pam_unix.so", notLocked},
-		"the stack ends before the count":         {smartcard, "authfail", "auth requisite pam_deny.so", notCounted},
-		"no card skips the lock":                  {smartcard, "preauth", "auth [success=done authinfo_unavail=1 default=ignore] pam_sss.so try_cert_auth", notLocked},
-		"no ticket skips the lock":                {gssapi, "preauth", "auth [success=done default=1] pam_sss_gss.so", notLocked},
-		"no finger skips the lock":                {fingerprint, "preauth", "auth [success=done default=1] pam_fprintd.so", notLocked},
-		"a finger is needed too":                  {smartcard, "preauth", "auth required pam_fprintd.so", "locks"},
+		"the password is checked before the lock":     {gssapi, "preauth", "auth sufficient pam_unix.so", notLocked},
+		"the stack ends before the count":             {smartcard, "authfail", "auth requisite pam_deny.so", notCounted},
+		"no card skips the lock":                      {smartcard, "preauth", "auth [success=done authinfo_unavail=1 default=ignore] pam_sss.so try_cert_auth", notLocked},
+		"no ticket skips the lock":                    {gssapi, "preauth", "auth [success=done default=1] pam_sss_gss.so", notLocked},
+		"no finger skips the lock":                    {fingerprint, "preauth", "auth [success=done default=1] pam_fprintd.so", notLocked},
+		"no ticket ends the stack before the count":   {gssapi, "authfail", "auth [success=done auth_err=ignore ignore=ignore default=die] pam_sss_gss.so", notCounted},
+		"no finger skips the lock, auth_err does not": {fingerprint, "preauth", "auth [success=done auth_err=ignore ignore=ignore default=1] pam_fprintd.so", notLocked},
+		"a finger is needed too":                      {smartcard, "preauth", "auth required pam_fprintd.so", "locks"},
 	} {
 		m := fixtureFS(t, "authselect/"+tc.feature)
 		for _, file := range []string{"login", "sshd", "postlogin"} {
@@ -287,6 +289,14 @@ func TestPAMLockoutOfAuthselect(t *testing.T) {
 		if got, _ := lockoutState(t, m, "login"); got == "locks" && (tc.feature == smartcard || tc.feature == required) {
 			t.Errorf("%s: %q with an old pam_sss", name, got)
 		}
+	}
+}
+
+// The reason names no line that only a locked account runs.
+func TestPAMLockoutReason(t *testing.T) {
+	m := lockHost(strings.Replace(faillockStack("", ""), "auth sufficient", "auth sufficient pam_u2f.so\nauth sufficient pam_sss_gss.so\nauth sufficient", 1), "")
+	if got, _ := lockoutState(t, m, "login"); !strings.HasPrefix(got, "no pam_faillock.so line counts") || strings.Contains(got, "pam_sss_gss.so") {
+		t.Errorf("%q", got)
 	}
 }
 

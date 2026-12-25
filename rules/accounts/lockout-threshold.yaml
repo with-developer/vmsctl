@@ -18,7 +18,9 @@ description: >-
   pam_tally2 is none, nor is the last word of a line with a CRLF line end. The authfail line must end the
   stack ([default=die]) before an authsucc line, which clears the count. Ways to log in without a password that authselect
   adds (with-smartcard, with-gssapi, with-fingerprint) are left out: what counts is what a wrong password does. A stack
-  that refuses every password with a pam_deny line first (with-smartcard-required) and still counts the failures passes.
+  that refuses every password with a pam_deny line first (with-smartcard-required) and still counts the failures passes,
+  and so does one whose smart card line refuses every password before the lines that count and lock (require_cert_auth with
+  ignore=ignore default=die, as authselect and Ubuntu write it).
 description_ko: >-
   login과 (SSH 서버가 있으면) sshd의 PAM 스택이 pam_faillock이나 pam_tally2로 로그인 실패 `max_failures`번 이내에 계정을
   잠그는지 확인합니다. pam_faillock은 authfail 줄과 함께 preauth나 authsucc 줄이 있어야 잠그고, sshd는 UsePAM이 yes일 때만(sshd_config나
@@ -30,6 +32,7 @@ description_ko: >-
   authfail 줄은 실패 횟수를 지우는 authsucc 줄에 이르기 전에 스택을 끝내야 합니다([default=die]). authselect가 추가하는 비밀번호 없는
   로그인 방법(with-smartcard, with-gssapi, with-fingerprint)은 판정에서 제외하고, 비밀번호가 틀렸을 때의 동작만 봅니다.
   맨 앞의 pam_deny 줄로 모든 비밀번호를 거부하면서(with-smartcard-required) 실패를 계속 세는 스택은 통과합니다.
+  실패를 세고 잠그는 줄 앞에서 스마트카드 줄이 모든 비밀번호를 거부하는 스택도 통과합니다(authselect와 Ubuntu가 쓰는 require_cert_auth, ignore=ignore default=die).
 rationale: Without a lockout, an attacker can try passwords against an account indefinitely.
 rationale_ko: >-
   잠금이 없으면 공격자가 한 계정에 대해 비밀번호를 끝없이 시도할 수 있습니다.
