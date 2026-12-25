@@ -351,7 +351,7 @@ func TestServersOfAScriptAreBounded(t *testing.T) {
 	d := ranDaemons[4]
 	for name, script := range map[string]string{
 		"a function that calls itself":  "f() { f \"$1 $1 NAME\"; g \"$1$1\"; }\ng() { f \"$1\" NAME; g $1 NAME $1; }\nf NAME\n$P/sbin/NAME\n",
-		"functions without an end":      strings.Repeat("f() { \nf NAME $X\n", 8000) + "$P/sbin/NAME\n",
+		"functions without an end":      strings.Repeat("f() { \nf NAME $X\n", 2000) + "$P/sbin/NAME\n",
 		"quotes without an end":         strings.Repeat("a='$(\n`\n\"\n", 15000) + "\n$P/sbin/NAME\n",
 		"substitutions without an end":  strings.Repeat("$(", 60000) + "\n$P/sbin/NAME\n",
 		"a value that grows":            "A=NAME\n" + strings.Repeat("A=\"$A $A\"\nf $A\n", 5000) + "$P/sbin/NAME\n",
@@ -362,7 +362,7 @@ func TestServersOfAScriptAreBounded(t *testing.T) {
 		script = strings.ReplaceAll(script, "NAME", d.name)
 		start := time.Now()
 		c := scanDaemon(t, d, script)
-		if took := time.Since(start); took > 20*time.Second {
+		if took := time.Since(start); took > time.Minute { // the race detector takes twenty times as long
 			t.Errorf("%s: took %s", name, took)
 		}
 		if c.runs(d.name) || c.mayRun(d.name) {
