@@ -34,6 +34,7 @@ type groupTable struct {
 	password map[int64]bool     // newgrp lets in whoever knows the password of the group
 	unread   string             // why the lines of these files are not known
 	other    string             // where groups come from besides the files, "" for nowhere
+	onlySSSD bool               // that is SSSD: it has no group with the GID 0, and no account in one
 	known    map[int64][]Writer // by group: what writers found
 }
 
@@ -126,7 +127,7 @@ func readGroupTable(fsys hostfs.FS) *groupTable {
 			t.password[gid] = t.password[gid] || g.Password
 		}
 	}
-	t.other = otherAccountSource(fsys, nis)
+	t.other, t.onlySSSD = otherAccountSource(fsys, nis)
 	return t
 }
 
@@ -281,8 +282,8 @@ func localSource(fsys hostfs.FS, service string) bool {
 }
 
 // otherAccountSource names where /etc/nsswitch.conf has accounts or their groups from besides the files, "" for nowhere. nis is
-// whether they may have a "+" line, which compat reads as "and those of NIS".
-func otherAccountSource(fsys hostfs.FS, nis bool) string {
+// whether they may have a "+" line, which compat reads as "and those of NIS". onlySSSD is true when SSSD is all there is.
+func otherAccountSource(fsys hostfs.FS, nis bool) (other string, onlySSSD bool) {
 	name := "/etc/nsswitch.conf"
 	data, err := fsys.ReadFile(name)
 	if hostfs.IsMissing(err) {
@@ -291,9 +292,9 @@ func otherAccountSource(fsys hostfs.FS, nis bool) string {
 	}
 	switch {
 	case hostfs.IsMissing(err):
-		return ""
+		return "", false
 	case err != nil:
-		return err.Error()
+		return err.Error(), false
 	}
 	for line := range strings.Lines(string(data)) {
 		line, _, _ = strings.Cut(line, "#")
@@ -311,14 +312,17 @@ func otherAccountSource(fsys hostfs.FS, nis bool) string {
 			case action:
 				action = !strings.HasSuffix(s, "]")
 			case s == "compat" && nis:
-				return name + " names compat, which adds the accounts of NIS at a \"+\" line"
+				return name + " names compat, which adds the accounts of NIS at a \"+\" line", false
 			case localSource(fsys, s):
 			default:
-				return name + " names " + s + " for accounts too"
+				other = name + " names " + s + " for accounts too"
+				if s != "sss" {
+					return other, false
+				}
 			}
 		}
 	}
-	return ""
+	return other, other != ""
 }
 
 // sssdConfigured reports whether SSSD has a domain to ask. Red Hat has sss in the stock nsswitch.conf, also where it is not set up:

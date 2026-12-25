@@ -153,8 +153,7 @@ func (filesystemCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.
 	}
 	res, err := hostfs.Walk(ctx, h.FS, "/", hostfs.WalkOptions{
 		MaxEntries: walkMaxEntries, MaxDepth: walkMaxDepth, Timeout: budget(), Skip: skip,
-		// What is left out of container storage is listed where a volume is mounted for others.
-		Again: func(hostfs.FileInfo) bool { return w.storage != nil && w.storage.leavesOut() },
+		Shows: w.shows,
 	}, w.visit)
 	if err != nil && ctx.Err() == nil {
 		return engine.Facts{}, err
@@ -266,14 +265,30 @@ func (w *walker) visit(fi hostfs.FileInfo) error {
 		_, uok := w.users[fi.UID]
 		_, gok := w.groups[fi.GID]
 		if w.storage != nil {
-			uok = uok || w.storage.uids.owner(fi.UID) >= 0
-			gok = gok || w.storage.gids.owner(fi.GID) >= 0
+			uok = uok || w.storage.uidOwner(fi.UID) >= 0
+			gok = gok || w.storage.gidOwner(fi.GID) >= 0
 		}
 		if (!uok || !gok) && !ofDynamicUser(w.fsys, fi, gok) {
 			w.add(&w.facts.Unowned, "unowned", fi)
 		}
 	}
 	return nil
+}
+
+// What a path shows of a directory that a bind mount has at others too: see hostfs.WalkOptions.
+const (
+	showsFiles = 1 << iota // nothing is left out, as it is of container storage: a volume may be mounted for others
+	showsLogs              // it is that of the logs, or on the way there
+)
+
+func (w *walker) shows(fi hostfs.FileInfo) (what uint8) {
+	if w.storage == nil || !w.storage.leavesOut() {
+		what |= showsFiles
+	}
+	if w.isLog(fi.Path) || strings.HasPrefix(w.log, fi.Path+"/") {
+		what |= showsLogs
+	}
+	return what
 }
 
 // isLog reports whether a path is that of the logs or below it.

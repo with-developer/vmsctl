@@ -1,9 +1,7 @@
 package collect
 
 import (
-	"maps"
 	"path"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -25,11 +23,10 @@ import (
 type containerStorage struct {
 	fsys   hostfs.FS
 	skip   func(string) bool // paths that are not to be touched, such as a network mount
-	uids   *subordinates     // /etc/subuid
-	gids   *subordinates     // /etc/subgid
-	docker int64             // the UID of dockremap, -1 for none
-	groups map[int64]int64   // the groups that have one account in them, and its UID
-	alone  bool              // root is the only account in the group root
+	table  *groupTable       // see accounts
+	uids   *subordinates     // /etc/subuid, see uidOwner
+	gids   *subordinates     // /etc/subgid, see gidOwner
+	soles  map[int64]int64   // see sole
 	kinds  map[string]storageKind
 	noting func(string)
 
@@ -50,9 +47,6 @@ const (
 
 // idRange is a range of subordinate IDs, and the UID of the account that has it.
 type idRange struct{ owner, first, count int64 }
-
-// idleInRoot are stock accounts of Red Hat and Alpine that have the group root as their primary one, and that nothing runs as.
-var idleInRoot = map[string]bool{"sync": true, "shutdown": true, "halt": true, "operator": true}
 
 // minSubordinate is the least ID that counts as a subordinate one. Those of shadow-utils start far above it; one below can be
 // that of an account, which /etc/passwd may no longer have.
@@ -78,56 +72,48 @@ var (
 )
 
 func newContainerStorage(fsys hostfs.FS, skip func(string) bool, noting func(string)) *containerStorage {
-	s := &containerStorage{fsys: fsys, skip: skip, groups: map[int64]int64{}, kinds: map[string]storageKind{}, noting: noting}
-	uids := map[string]int64{}     // by name, and by the UID as text: both are allowed
-	primary := map[int64][]int64{} // the UIDs of a primary group
-	var ignored []string           // what is not read is not left out
-	s.alone = true
-	err1 := eachRecord(fsys, "/etc/passwd", 7, func(f []string, _ string) error {
-		uid, err1 := strconv.ParseInt(f[2], 10, 64)
-		gid, err2 := strconv.ParseInt(f[3], 10, 64)
-		if err1 != nil || err2 != nil {
-			return errMalformed
-		}
-		uids[f[0]], uids[f[2]] = uid, uid
-		primary[gid] = append(primary[gid], uid)
-		if gid == 0 && uid != 0 && (!idleInRoot[f[0]] || !noLoginShells[f[6]]) {
-			s.alone = false
-		}
-		return nil
-	}, &ignored)
-	shared := map[int64]bool{}
-	err2 := eachRecord(fsys, "/etc/group", 4, func(f []string, _ string) error {
-		gid, err := strconv.ParseInt(f[2], 10, 64)
-		if err != nil {
-			return errMalformed
-		}
-		if uid, ok := uids[f[0]]; ok && slices.Equal(primary[gid], []int64{uid}) {
-			s.groups[gid] = uid
-		}
-		shared[gid] = shared[gid] || f[3] != "" && f[3] != f[0]
-		return nil
-	}, &ignored)
-	maps.DeleteFunc(s.groups, func(gid, _ int64) bool { return shared[gid] })
-	s.alone = s.alone && !shared[0] && err1 == nil && err2 == nil
-	read := func(file string) *subordinates {
-		ids := &subordinates{known: map[int64]int64{}}
-		_ = eachRecord(fsys, file, 3, func(f []string, _ string) error {
-			owner, ok := uids[f[0]]
-			first, err1 := strconv.ParseInt(f[1], 10, 32)
-			count, err2 := strconv.ParseInt(f[2], 10, 32)
-			if ok && err1 == nil && err2 == nil && len(ids.ranges) < 10_000 {
-				ids.ranges = append(ids.ranges, idRange{owner, first, count})
-			}
-			return nil
-		}, &ignored)
-		return ids
+	return &containerStorage{fsys: fsys, skip: skip, soles: map[int64]int64{}, kinds: map[string]storageKind{}, noting: noting}
+}
+
+// accounts are the accounts of the host and who is in their groups, read when the walk comes to something that needs them.
+func (s *containerStorage) accounts() *groupTable {
+	if s.table == nil {
+		s.table = readGroupTable(s.fsys)
 	}
-	s.uids, s.gids, s.docker = read("/etc/subuid"), read("/etc/subgid"), -1
-	if uid, ok := uids["dockremap"]; ok {
-		s.docker = uid
+	return s.table
+}
+
+// sole returns the UID of the account that is the only one in a group, -1 when there is another, or can be: root for the group root,
+// and the account that a private group is named for.
+func (s *containerStorage) sole(gid int64) int64 {
+	uid, done := s.soles[gid]
+	if !done {
+		t := s.accounts()
+		uid = -1
+		switch others := t.list([]int64{gid}, nil); { // besides root
+		case t.unsure(gid, others) != "":
+		case gid == 0 && len(others) == 0 && (t.other == "" || t.onlySSSD):
+			uid = 0
+		case gid != 0 && len(others) == 1 && t.private[gid]:
+			uid = others[0].UID
+		}
+		s.soles[gid] = uid
 	}
-	return s
+	return uid
+}
+
+// uidOwner and gidOwner return the UID of the account that has an ID as one of its subordinate IDs, -1 for none.
+func (s *containerStorage) uidOwner(uid int64) int64 { return s.owns(&s.uids, "/etc/subuid", uid) }
+func (s *containerStorage) gidOwner(gid int64) int64 { return s.owns(&s.gids, "/etc/subgid", gid) }
+
+func (s *containerStorage) owns(ids **subordinates, file string, id int64) int64 {
+	if id < minSubordinate {
+		return -1
+	}
+	if *ids == nil {
+		*ids = readSubordinates(s.fsys, file, s.accounts())
+	}
+	return (*ids).owner(id)
 }
 
 // subordinates are the ranges of /etc/subuid or /etc/subgid whose account exists.
@@ -136,11 +122,29 @@ type subordinates struct {
 	known  map[int64]int64 // the owners that were looked up
 }
 
+func readSubordinates(fsys hostfs.FS, file string, accounts *groupTable) *subordinates {
+	s := &subordinates{known: map[int64]int64{}}
+	var ignored []string // what is not read is not left out
+	_ = eachRecord(fsys, file, 3, func(f []string, _ string) error {
+		owner, ok := accounts.users[f[0]]
+		if !ok { // the UID is allowed too
+			if uid, err := strconv.ParseInt(f[0], 10, 64); err == nil {
+				owner = uid
+				_, ok = accounts.names[uid]
+			}
+		}
+		first, err1 := strconv.ParseInt(f[1], 10, 32)
+		count, err2 := strconv.ParseInt(f[2], 10, 32)
+		if ok && err1 == nil && err2 == nil && len(s.ranges) < 10_000 {
+			s.ranges = append(s.ranges, idRange{owner, first, count})
+		}
+		return nil
+	}, &ignored)
+	return s
+}
+
 // owner returns the UID of the account that has an ID in one of its ranges: such an ID belongs to it. It is -1 for none.
 func (s *subordinates) owner(id int64) int64 {
-	if id < minSubordinate {
-		return -1
-	}
 	owner, ok := s.known[id]
 	if !ok {
 		owner = -1
@@ -177,7 +181,7 @@ func (s *containerStorage) visit(fi hostfs.FileInfo) inStorage {
 	switch {
 	case !s.trust:
 		return ofHost
-	case s.owner != 0 && (fi.UID == s.owner || s.uids.owner(fi.UID) == s.owner) && !s.foreignGroup(fi):
+	case s.owner != 0 && (fi.UID == s.owner || s.uidOwner(fi.UID) == s.owner) && !s.foreignGroup(fi):
 		return unreachable
 	case s.owner != 0:
 		return ofHost
@@ -195,8 +199,7 @@ func (s *containerStorage) leavesOut() bool { return s.at != "" && s.trust }
 // foreignGroup reports whether a file is a program that gives a group which the owner of the storage may not be in: that the owner is
 // the only one who can run it does not make it harmless.
 func (s *containerStorage) foreignGroup(fi hostfs.FileInfo) bool {
-	private, ok := s.groups[fi.GID]
-	return fi.IsRegular() && fi.Perm()&0o2000 != 0 && (!ok || private != s.owner) && s.gids.owner(fi.GID) != s.owner
+	return fi.IsRegular() && fi.Perm()&0o2000 != 0 && s.sole(fi.GID) != s.owner && s.gidOwner(fi.GID) != s.owner
 }
 
 // isStorage reports whether a directory is one that a container engine makes for images, containers or volumes.
@@ -271,17 +274,15 @@ func (s *containerStorage) shut(fi hostfs.FileInfo) bool {
 // The directories of a user have the user's private group, which has the user's name (see useradd). With an ACL, the bits are of
 // everyone that it names.
 func (s *containerStorage) groupOf(fi hostfs.FileInfo, owner int64) bool {
-	private, ok := s.groups[fi.GID]
-	switch {
-	case fi.GID == 0:
-		ok = s.alone
-	case s.docker > 0 && s.gids.owner(fi.GID) == s.docker:
-		ok = true
-	default:
-		ok = ok && private == owner
+	want := owner
+	if fi.GID == 0 {
+		want = 0
 	}
-	if !ok {
-		return false
+	if s.sole(fi.GID) != want {
+		docker, ok := s.accounts().users["dockremap"]
+		if !ok || docker == 0 || s.gidOwner(fi.GID) != docker {
+			return false
+		}
 	}
 	acl, err := hostfs.ReadACL(s.fsys, fi.Path)
 	return acl == nil && err == nil

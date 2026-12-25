@@ -129,6 +129,46 @@ func TestFilesystemContainerStorage(t *testing.T) {
 			dockerRoot(m, "/data/docker", 0).AddFile("/etc/group", "root:x:0:bob\nalice:x:1000:\ntty:x:5:\nbob:x:1001:\n", 0o644, 0, 0)
 		}, setid: "/data/docker/overlay2/x/diff/bin/su", open: "/data/docker/overlay2/x/diff/open",
 			excluded: "without files that have no account), /data/docker/volumes (container storage: walked where others can enter, without files that have no account)"},
+		// Who is in the group root is read as for the homes.
+		{name: "the line #root:x:0:bob", setup: func(m *hostfs.MemFS) {
+			dockerRoot(m, "/data/docker", 0).AddFile("/etc/group", fsGroup+"#root:x:0:bob\n", 0o644, 0, 0)
+		}, setid: "/data/docker/overlay2/x/diff/bin/su", open: "/data/docker/overlay2/x/diff/open",
+			excluded: "without files that have no account), /data/docker/volumes (container storage: walked where others can enter, without files that have no account)"},
+		{name: "the line +wheel:x::bob", setup: func(m *hostfs.MemFS) {
+			dockerRoot(m, "/data/docker", 0).AddFile("/etc/group", fsGroup+"+wheel:x::bob\n", 0o644, 0, 0)
+		}, setid: "/data/docker/overlay2/x/diff/bin/su", open: "/data/docker/overlay2/x/diff/open",
+			excluded: "without files that have no account), /data/docker/volumes (container storage: walked where others can enter, without files that have no account)"},
+		{name: "the line root:x: 0:bob", setup: func(m *hostfs.MemFS) {
+			dockerRoot(m, "/data/docker", 0).AddFile("/etc/group", fsGroup+"root:x: 0:bob\n", 0o644, 0, 0)
+		}, setid: "/data/docker/overlay2/x/diff/bin/su", open: "/data/docker/overlay2/x/diff/open",
+			excluded: "without files that have no account), /data/docker/volumes (container storage: walked where others can enter, without files that have no account)"},
+		{name: "an account with the group root after a blank", setup: func(m *hostfs.MemFS) {
+			dockerRoot(m, "/data/docker", 0).AddFile("/etc/passwd", fsPasswd+"eve:x:1500: 0::/:/bin/sh\n", 0o644, 0, 0)
+		}, setid: "/data/docker/overlay2/x/diff/bin/su", open: "/data/docker/overlay2/x/diff/open",
+			excluded: "without files that have no account), /data/docker/volumes (container storage: walked where others can enter, without files that have no account)"},
+		{name: "a member of the group root in gshadow", setup: func(m *hostfs.MemFS) {
+			dockerRoot(m, "/data/docker", 0).AddFile("/etc/gshadow", "root:*::alice\n", 0o640, 0, 0)
+		}, setid: "/data/docker/overlay2/x/diff/bin/su", open: "/data/docker/overlay2/x/diff/open",
+			excluded: "without files that have no account), /data/docker/volumes (container storage: walked where others can enter, without files that have no account)"},
+		{name: "a password of the group root", setup: func(m *hostfs.MemFS) {
+			dockerRoot(m, "/data/docker", 0).AddFile("/etc/gshadow", "root:$6$saltsalt$0123456789abcdef::\n", 0o640, 0, 0)
+		}, setid: "/data/docker/overlay2/x/diff/bin/su", open: "/data/docker/overlay2/x/diff/open",
+			excluded: "without files that have no account), /data/docker/volumes (container storage: walked where others can enter, without files that have no account)"},
+		{name: "a group file that is not understood", setup: func(m *hostfs.MemFS) {
+			dockerRoot(m, "/data/docker", 0).AddFile("/etc/group", fsGroup+"root:x:zero:bob\n", 0o644, 0, 0)
+		}, setid: "/data/docker/overlay2/x/diff/bin/su", open: "/data/docker/overlay2/x/diff/open",
+			excluded: "without files that have no account), /data/docker/volumes (container storage: walked where others can enter, without files that have no account)"},
+		{name: "groups of LDAP", setup: func(m *hostfs.MemFS) {
+			dockerRoot(m, "/data/docker", 0).AddFile("/etc/nsswitch.conf", "passwd: files sss\ngroup: files sss ldap\n", 0o644, 0, 0).AddFile("/etc/sssd/sssd.conf", "", 0o600, 0, 0)
+		}, setid: "/data/docker/overlay2/x/diff/bin/su", open: "/data/docker/overlay2/x/diff/open",
+			excluded: "without files that have no account), /data/docker/volumes (container storage: walked where others can enter, without files that have no account)"},
+		{name: "groups of SSSD, which never has the group root", setup: func(m *hostfs.MemFS) {
+			dockerRoot(m, "/data/docker", 0).AddFile("/etc/nsswitch.conf", "passwd: files sss\ngroup: files sss\n", 0o644, 0, 0).AddFile("/etc/sssd/sssd.conf", "", 0o600, 0, 0).AddFile("/etc/gshadow", "root:*::\n", 0o640, 0, 0)
+		}, excluded: "/data/docker/overlay2 (container storage), /data/docker/volumes (container storage)"},
+		{name: "a member of a user's group in gshadow", setup: func(m *hostfs.MemFS) {
+			m.AddDir("/home/alice", 0o750, 1000, 1000).AddFile("/etc/gshadow", "alice:!::bob\n", 0o640, 0, 0).
+				AddDir("/home/alice/io.containerd.x", 0o755, 1000, 1000).AddFile("/home/alice/io.containerd.x/sh", "", 0o4755, 1000, 1000)
+		}, setid: "/home/alice/io.containerd.x/sh"},
 		{name: "the stock accounts of Red Hat in the group root", setup: func(m *hostfs.MemFS) {
 			dockerRoot(m, "/data/docker", 0).AddFile("/etc/passwd", fsPasswd+"operator:x:11:0:operator:/root:/sbin/nologin\nsync:x:5:0:sync:/sbin:/bin/sync\n", 0o644, 0, 0)
 		}, excluded: "/data/docker/volumes (container storage)"},
@@ -149,6 +189,8 @@ func TestFilesystemContainerStorage(t *testing.T) {
 
 		// IDs without a name that belong to someone.
 		{name: "subordinate IDs", setup: func(m *hostfs.MemFS) {
+			// the data of a rootless container, after "podman unshare chown 999:999 /srv/pg" or a volume with ":U"
+			m.AddDir("/srv/pg", 0o700, 525286, 525286).AddFile("/srv/pg/base", "", 0o600, 525286, 525286)
 			m.AddFile("/home/alice/data", "", 0o600, 524288, 589823).AddFile("/home/alice/not", "", 0o600, 524288, 589824).
 				AddFile("/home/alice/gone", "", 0o600, 700000, 700000).AddFile("/home/alice/low", "", 0o600, 1501, 1501)
 		}, unowned: "/home/alice/gone, /home/alice/low, /home/alice/not"},
@@ -276,6 +318,36 @@ func TestFilesystemContainerStorageInImage(t *testing.T) {
 	h.Image = true
 	if got := paths(collectFS(t, h).Value.(*Filesystem).SetID); !strings.Contains(got, "/data/docker/overlay2/x/diff/bin/su") {
 		t.Errorf("setid = %s", got)
+	}
+}
+
+// The logs of a bind mount: the walk comes to the same directory first by another path, or does not.
+func TestFilesystemLogBindMount(t *testing.T) {
+	for _, tt := range []struct {
+		name, at, of string // at shows the directory of
+		link         string // what /var/log is a link to, "" for none
+		want         string
+	}{
+		{"walked before", "/var/log", "/data/log", "", "/var/log/app"},
+		{"walked after", "/var/log", "/zdata/log", "", "/var/log/app"},
+		{"/var is the bind mount", "/var", "/data/var", "", "/var/log/app"},
+		{"a link to a bind mount", "/logs", "/data/log", "/logs", "/logs/app"},
+		{"a link through a bind mount", "/logs", "/data", "/logs/log", "/logs/log/app"},
+	} {
+		m := hostfs.NewMemFS().AddFile("/etc/passwd", fsPasswd, 0o644, 0, 0).AddFile("/etc/group", fsGroup, 0o644, 0, 0).AddDir("/dev", 0o755, 0, 0)
+		if tt.link != "" {
+			m.AddSymlink("/var/log", tt.link)
+		}
+		dir := strings.TrimSuffix(tt.want, "/app")
+		m.AddDir(tt.of+strings.TrimPrefix(dir, tt.at)+"/app", 0o777, 1000, 1000).AddDir(dir, 0o755, 0, 0).AddFile(tt.of+"/big/file", "", 0o666, 1000, 1000)
+		h := hostfs.NewTestHost(aliasFS{m, tt.at, tt.of}, nil, false)
+		facts := collectFS(t, h).Value.(*Filesystem)
+		if got := paths(facts.LogFiles); !strings.Contains(got, tt.want+" 0777") {
+			t.Errorf("%s: log_files = %q, want %s", tt.name, got, tt.want)
+		}
+		if c := scanChecks(t, builtinEngine(t), h)["files.log-world-writable"]; c.Status != "FAIL" {
+			t.Errorf("%s: files.log-world-writable = %s (%s), want FAIL", tt.name, c.Status, c.Reason)
+		}
 	}
 }
 
