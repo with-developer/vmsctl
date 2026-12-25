@@ -1,6 +1,7 @@
 package collect
 
 import (
+	"cmp"
 	"fmt"
 	"io/fs"
 	"strings"
@@ -185,5 +186,75 @@ func TestHomesWritersAreBounded(t *testing.T) {
 	last := f.Value.(*Homes).Accounts[accounts-1]
 	if n := len(last.Writers); n != maxWriters+1 || last.Writers[maxWriters] != (Writer{"others", -1}) || &last.Writers[0] != &last.StartupFiles[0].Writers[0] {
 		t.Errorf("writers = %v, want %d and the others, shared", last.Writers, maxWriters)
+	}
+}
+
+// The units of systemd that a group can write: nftables.service of Amazon Linux 2023 is root:root 0664.
+func TestUnitsWritableByAGroup(t *testing.T) {
+	const (
+		unit  = "/usr/lib/systemd/system/nftables.service"
+		stock = "passwd: sss files systemd\ngroup: sss files systemd\n"
+	)
+	for _, tt := range []struct {
+		name          string
+		passwd, group string // what the files have more
+		nsswitch      string
+		mode          uint32
+		gid           int64
+		setup         func(*hostfs.MemFS)
+		want          engine.Status
+		says          string
+	}{
+		{name: "the group root has root only", want: "PASS"},
+		{name: "as Red Hat has it, with stock accounts that nothing runs as", passwd: "sync:x:5:0:sync:/sbin:/bin/sync\noperator:x:11:0:operator:/root:/sbin/nologin\n", want: "PASS"},
+		{name: "a member", group: "root:x:0:bob\n", want: "FAIL", says: "mode 0664 exceeds 0755 (bob can write it)"},
+		{name: "a primary group", passwd: "carol:x:1002:0::/home/carol:/bin/sh\n", want: "FAIL", says: "carol"},
+		{name: "another group without members, which a service can have", gid: 30, group: "ops:x:30:\n", want: "FAIL", says: "(the group with the GID 30 can write it)"},
+		{name: "the private group of a user", gid: 1001, want: "FAIL", says: "bob"},
+		{name: "others can write too", mode: 0o666, want: "FAIL", says: "mode 0666 exceeds 0755"},
+		{name: "the group root with a password", group: "root:$6$x$PLANTED:0:\n", want: "ERROR", says: "newgrp"},
+		{name: "an account of Alpine that starts with a plus", passwd: "+g:x:1000:0::/home/g:/bin/sh\n", setup: alpineHost, want: "FAIL", says: "+g"},
+		{name: "a line for NIS that leaves a user out", nsswitch: "passwd: compat\ngroup: compat\n", passwd: "-eve::::::\n", group: "-ops:::\n", want: "PASS"},
+		{name: "LDAP can have members", nsswitch: "passwd: files ldap\ngroup: files ldap\n", want: "ERROR", says: "names ldap"},
+		{name: "NIS can have members", nsswitch: "passwd: compat\ngroup: compat\n", group: "+:::\n", want: "ERROR", says: "NIS"},
+		{name: "SSSD has none in the group root", setup: func(m *hostfs.MemFS) { m.AddFile("/etc/sssd/sssd.conf", "", 0o600, 0, 0) }, want: "PASS"},
+		{name: "an ACL lets a user write", setup: func(m *hostfs.MemFS) { m.SetACL(unit, hostfs.ACL{Users: map[int64]bool{1001: true}}) }, want: "FAIL", says: "bob"},
+		{name: "an ACL lets a group write", setup: func(m *hostfs.MemFS) { m.SetACL(unit, hostfs.ACL{Groups: map[int64]bool{1001: true}}) }, want: "FAIL", says: "bob"},
+		{name: "an ACL lets another group without members write", setup: func(m *hostfs.MemFS) { m.SetACL(unit, hostfs.ACL{Groups: map[int64]bool{30: true}}) }, want: "FAIL", says: "GID 30"},
+		{name: "an ACL lets nobody write", setup: func(m *hostfs.MemFS) { m.SetACL(unit, hostfs.ACL{Users: map[int64]bool{1001: false}}) }, want: "PASS"},
+		{name: "a malformed group file", group: "ops\n", want: "ERROR", says: "malformed"},
+		{name: "a wrong owner fails whoever is in the group", group: "ops\n", setup: func(m *hostfs.MemFS) { m.AddFile(unit, "", 0o664, 1001, 0) }, want: "FAIL", says: "owner bob is not root"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			group := tt.group
+			if !strings.HasPrefix(group, "root:") {
+				group = "root:x:0:\n" + group
+			}
+			m := hostfs.NewMemFS().
+				AddFile("/etc/os-release", "ID=\"amzn\"\nID_LIKE=\"fedora\"\nVERSION_ID=\"2023\"\n", 0o644, 0, 0).
+				AddFile("/etc/nsswitch.conf", cmp.Or(tt.nsswitch, stock), 0o644, 0, 0).
+				AddFile("/etc/passwd", "root:x:0:0::/root:/bin/sh\nbob:x:1001:1001::/home/bob:/bin/sh\n"+tt.passwd, 0o644, 0, 0).
+				AddFile("/etc/group", group+"bob:x:1001:\n", 0o644, 0, 0).
+				AddFile(unit, "", cmp.Or(tt.mode, 0o664), 0, tt.gid).
+				AddSymlink("/lib", "usr/lib")
+			if tt.setup != nil {
+				tt.setup(m)
+			}
+			c := scanChecks(t, builtinEngine(t), hostfs.NewTestHost(m, nil, false))["files.startup-scripts"]
+			says := c.Reason
+			files := 0
+			for _, e := range c.Evidence {
+				says += " | " + e.Text
+				if strings.HasSuffix(e.Key, "nftables.service") {
+					files++
+				}
+			}
+			if c.Status != tt.want || !strings.Contains(says, tt.says) || strings.Contains(says, "PLANTED") {
+				t.Errorf("%s (%s), want %s with %q", c.Status, says, tt.want, tt.says)
+			}
+			if c.Status == engine.StatusFail && files != 1 { // a PASS shows the first 50 only
+				t.Errorf("the unit is there %d times: %s", files, says)
+			}
+		})
 	}
 }

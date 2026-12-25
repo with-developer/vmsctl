@@ -101,3 +101,16 @@ func TestReadShadowLockNotes(t *testing.T) {
 		}
 	}
 }
+
+// A line for NIS can be shorter than an account: "+" alone is one.
+func TestReadShadowNIS(t *testing.T) {
+	entries, err := ReadShadow(NewMemFS().AddFile("/etc/shadow", "root:*:19000:0:99999:7:::\n+\n-eve\n", 0o640, 0, 0))
+	if err != nil || len(entries) != 3 || entries[1].Name != "+" || entries[2].Name != "-eve" {
+		t.Errorf("%+v, %v", entries, err)
+	}
+	for _, line := range []string{"+$6$salt$secrethash", "-$y$j9T$secrethash:x", "+/secret/hash"} {
+		if entries, err := ReadShadow(NewMemFS().AddFile("/etc/shadow", line+"\n", 0o640, 0, 0)); err == nil || strings.Contains(err.Error(), "secret") {
+			t.Errorf("%s: %+v, %v, want an error that does not show the line", line, entries, err)
+		}
+	}
+}

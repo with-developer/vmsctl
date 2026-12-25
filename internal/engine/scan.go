@@ -24,6 +24,7 @@ type Engine struct {
 	content    *Content
 	collectors map[string]Collector
 	compiled   map[string]*compiledCheck
+	writers    WriterFinder // nil when no collector is one
 }
 
 // New compiles every check of content. It fails if any expression does not
@@ -45,6 +46,11 @@ func New(content *Content, collectors ...Collector) (*Engine, error) {
 		}
 		e.collectors[c.Name()] = c
 	}
+	for _, name := range sortedKeys(e.collectors) {
+		if w, ok := e.collectors[name].(WriterFinder); ok {
+			e.writers = w
+		}
+	}
 	base, err := newBaseEnv(e.collectors)
 	if err != nil {
 		return nil, err
@@ -52,6 +58,9 @@ func New(content *Content, collectors ...Collector) (*Engine, error) {
 	var errs []error
 	for _, id := range sortedKeys(content.Checks) {
 		cc, err := compileCheck(base, e.collectors, content.Checks[id])
+		if f := content.Checks[id].File; err == nil && f != nil && f.RootGroupWrite && e.writers == nil {
+			err = errors.New("file.root_group_write: no collector tells who can write a file")
+		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", id, err))
 			continue
@@ -196,7 +205,7 @@ func (e *Engine) scan(ctx context.Context, h *hostfs.Host, opts Options, started
 		env.os = osFromFacts(osc.facts.Value)
 	}
 	needed := map[string]bool{}
-	patterns := map[string]bool{}
+	patterns := map[string]bool{} // with whether who can write its files matters
 	for _, in := range instances {
 		if c := in.cc.check; len(c.Platforms) > 0 && !slices.Contains(c.Platforms, env.os.Family) {
 			continue // not applicable, or an error if the OS is unknown
@@ -208,7 +217,7 @@ func (e *Engine) scan(ctx context.Context, h *hostfs.Host, opts Options, started
 		}
 		if f := in.cc.check.File; f != nil {
 			for _, p := range f.Paths {
-				patterns[p] = true
+				patterns[p] = patterns[p] || f.RootGroupWrite
 			}
 		}
 	}
@@ -216,7 +225,7 @@ func (e *Engine) scan(ctx context.Context, h *hostfs.Host, opts Options, started
 		env.collected[name] = runCollector(ctx, e.collectors[name], h, timeout)
 	}
 	if len(patterns) > 0 {
-		env.files = runCollector(ctx, &fileCollector{patterns: sortedKeys(patterns)}, h, timeout)
+		env.files = runCollector(ctx, &fileCollector{patterns: sortedKeys(patterns), ofWriters: patterns, writers: e.writers}, h, timeout)
 	}
 	hostc := runCollector(ctx, hostCollector{}, h, timeout)
 

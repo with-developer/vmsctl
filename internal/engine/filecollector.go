@@ -26,7 +26,16 @@ import (
 // name it. A panic is a bug of vmsctl: after one, nothing that was observed is
 // relied on, and the collector fails.
 type fileCollector struct {
-	patterns []string // absolute paths and globs
+	patterns  []string        // absolute paths and globs
+	ofWriters map[string]bool // the patterns whose files a check judges by who is in their group
+	writers   WriterFinder    // needed for those
+}
+
+// WriterFinder is a collector that also tells who can write a file, for file checks with root_group_write.
+type WriterFinder interface {
+	// OtherWriters returns a function that names the accounts besides the owner and root that the group of a file or its ACL lets
+	// write it, whatever its bits for others say. When it names none, unsure is why there may be some. Goroutines share the function.
+	OtherWriters(fsys hostfs.FS) func(file string, fi hostfs.FileInfo) (names []string, unsure string)
 }
 
 // fileFacts is what the file collector observed.
@@ -51,6 +60,13 @@ type patternObservation struct {
 type fileObservation struct {
 	Path string
 	Info hostfs.FileInfo // valid when the path exists and Err is empty
+	// Real is Path with the links on the way to it followed, but not one at Path itself; "" when that cannot be told. Paths that have
+	// the same one are one file: those of /lib and /usr/lib where /lib is a link.
+	Real string
+	// Writers are who else can write a file that its group can write, and WritersUnsure is why that is not known (WriterFinder); only
+	// for the patterns that need it.
+	Writers       []string
+	WritersUnsure string
 	// Missing is true when nothing exists at the path.
 	Missing bool
 	// Masked is true when the path is a symbolic link to /dev/null: how
@@ -87,7 +103,11 @@ func (c *fileCollector) Collect(ctx context.Context, h *hostfs.Host) (Facts, err
 		ids      *idMap
 		wg       sync.WaitGroup
 		panicked []string // where, for each panic
+		writers  func(string, hostfs.FileInfo) ([]string, string)
 	)
+	if c.writers != nil {
+		writers = c.writers.OtherWriters(h.FS)
+	}
 	// runCollector recovers from a panic in its own goroutine only: one in these would end vmsctl.
 	guard := func(work func()) {
 		defer func() {
@@ -106,6 +126,20 @@ func (c *fileCollector) Collect(ctx context.Context, h *hostfs.Host) (Facts, err
 			for pattern := range work {
 				guard(func() {
 					if o, ok := observePattern(ctx, h.FS, pattern); ok {
+						dirs := map[string]string{} // where the directories of the files are
+						for i := range o.Files {
+							f := &o.Files[i]
+							dir := path.Dir(f.Path)
+							if _, done := dirs[dir]; !done {
+								dirs[dir] = hostfs.RealPath(h.FS, dir, nil)
+							}
+							if dirs[dir] != "" {
+								f.Real = path.Join(dirs[dir], path.Base(f.Path))
+							}
+							if c.ofWriters[pattern] && f.Info.Perm()&0o020 != 0 {
+								f.Writers, f.WritersUnsure = writers(f.Path, f.Info)
+							}
+						}
 						mu.Lock()
 						observed[pattern] = o
 						mu.Unlock()
