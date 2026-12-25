@@ -358,7 +358,8 @@ Alpine 3.22 and Rocky Linux 9.
 - A slash is a word of its own to BIND, so blanks, new lines and comments may be around it.
 - A string is the name of an acl, also when it has the text of an address, a keyword or a `!`: `"10.0.0.1"` and `"key"`. Only `any`, `none`, `localhost` and
   `localnets` are the same with quotes. What only looks like an address (`999`, `010`) is a name too.
-- An element with words that are left over, a second `!` or nothing after the `!` is an `ERROR`. named does not start with those.
+- An element with words that are left over, a second `!`, nothing after the `!`, no `;` or a network with bits below its prefix (`10.0.0.1/8`) is an `ERROR`,
+  also after one that decides for everybody. named does not start with those. Not looked for: an element that is empty, and what is wrong in a `geoip`.
 - An IPv6 address with a zone (`fe80::1%1`) is an `ERROR` too, although named takes it.
 
 ## Amendment: which shares of Samba are open to guests (2026-12-25, issue #635)

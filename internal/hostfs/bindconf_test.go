@@ -461,6 +461,18 @@ func TestBindElements(t *testing.T) {
 		{"", "!!10.0.0.1; any;", ""},
 		{"", "key;", ""},
 		{"", "10.0.0.1 { any; };", ""},
+		{"", "{ none; } none;", ""},
+		{"", "! { any; } any;", ""},
+		{"", "10.0.0.1", ""},
+		{"", "none; 10.0.0.1 any;", ""}, // also after an element that decides for everybody
+		{"", "none; x;", ""},
+		{"", "none; { !!any; };", ""},
+		{"", "10.0.0.1/8;", ""},
+		{"", "128.0.0.0/0;", ""},
+		{`acl "10.0.0.0/33" { none; };`, "10.0.0.0/33;", ""},
+		{`acl "x/0" { none; };`, "x/0;", ""},
+		{"", "key a/b;", ""},
+		{"", "geoip / 0;", ""},
 	}
 	for _, tt := range tests {
 		zone := "type primary; allow-transfer { " + tt.list + " }; allow-update { " + tt.list + " }; };"

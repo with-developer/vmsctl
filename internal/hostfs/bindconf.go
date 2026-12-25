@@ -97,6 +97,7 @@ type bindStmt struct {
 	quoted []bool // which of the words are strings
 	block  []bindStmt
 	hasB   bool
+	open   bool // no ; ends it
 	file   string
 	line   int
 }
@@ -641,6 +642,7 @@ func bindParse(toks []bindTok, depth int) ([]bindStmt, []bindTok, error) {
 				break
 			}
 			if !t.str && t.text == "}" {
+				s.open = true
 				break // the statement ends at the block's end without a ;
 			}
 			if !t.str && t.text == "{" {
@@ -652,7 +654,7 @@ func bindParse(toks []bindTok, depth int) ([]bindStmt, []bindTok, error) {
 					return nil, nil, fmt.Errorf("%s: block is not closed", t.where())
 				}
 				s.block, s.hasB, toks = block, true, rest[1:]
-				if len(toks) > 0 && !toks[0].str && toks[0].text == ";" {
+				if s.open = len(toks) == 0 || toks[0].str || toks[0].text != ";"; !s.open {
 					toks = toks[1:]
 				}
 				break
@@ -710,7 +712,7 @@ func (a *bindACLs) match(list []bindStmt, depth int) (m bindMatch) {
 			e.words, e.quoted = e.words[1:], e.quoted[1:]
 		}
 		var sub bindMatch
-		switch single := len(e.words) == 1 && !e.hasB; {
+		switch single := len(e.words) == 1 && !e.hasB && !e.open; {
 		case single && strings.EqualFold(e.words[0], "any"):
 			sub.in = bindEverybody
 		case single && strings.EqualFold(e.words[0], "none"): // the same as !any, and !none as any
@@ -718,14 +720,13 @@ func (a *bindACLs) match(list []bindStmt, depth int) (m bindMatch) {
 		default:
 			sub = a.element(e, depth)
 		}
-		if negated {
+		switch {
+		case m.in|out == bindEverybody: // nobody is left for this element, which named reads all the same
+		case negated:
 			out |= sub.in &^ m.in
-		} else {
+		default:
 			m.in |= sub.in &^ out
 			m.some = m.some || sub.some
-		}
-		if m.in|out == bindEverybody {
-			break // nobody is left for the next element
 		}
 	}
 	return m
@@ -737,22 +738,28 @@ var bindSlash = regexp.MustCompile(" ?/ ?")
 // element is what an element without its "!" matches: a list, an acl, an address, a key or another keyword. A string is the name of an acl,
 // also when it has the text of something else, except for the names that are built in.
 func (a *bindACLs) element(e bindStmt, depth int) bindMatch {
-	if e.hasB && len(e.words) == 0 {
-		return a.match(e.block, depth+1)
+	name, plain, slash := strings.ToLower(strings.Join(e.words, " ")), true, false
+	for i, w := range e.words {
+		plain = plain && !e.quoted[i]
+		slash = slash || !e.quoted[i] && strings.Contains(w, "/")
 	}
-	name, plain := strings.ToLower(strings.Join(e.words, " ")), !slices.Contains(e.quoted, true)
 	if plain {
 		name = bindSlash.ReplaceAllString(name, "/")
 	}
+	const other = "an element of an address match list that is not known"
 	switch {
-	case e.hasB || len(e.words) == 0:
-		return a.unknown(e, "an element of an address match list that is not known")
+	case e.open || e.hasB != (len(e.words) == 0):
+		return a.unknown(e, other)
+	case e.hasB:
+		return a.match(e.block, depth+1)
 	case plain && bindAddress(name):
 		return bindMatch{in: bindRangeOf(name), some: true}
+	case slash: // of a network that is none
+		return a.unknown(e, other)
 	case len(e.words) > 1 && !e.quoted[0] && (e.is("key") && len(e.words) == 2 || e.is("geoip")):
 		return bindMatch{some: true}
 	case len(e.words) > 1 || plain && name == "key":
-		return a.unknown(e, "an element of an address match list that is not known")
+		return a.unknown(e, other)
 	case name == "localhost" || name == "localnets":
 		return bindMatch{some: true}
 	}
@@ -875,13 +882,14 @@ func (a *bindACLs) zone(s bindStmt, defaults bindDefaults) (z BindZone, ok bool)
 // bindAddress reports whether w is an IP address or a network; BIND takes 10/8 for 10.0.0.0/8. What only looks like one (256, 010) is a name.
 func bindAddress(w string) bool {
 	address, size, network := strings.Cut(w, "/")
-	longest := uint64(128)
 	if !strings.Contains(address, ":") {
 		address += strings.Repeat(".0", max(0, 3-strings.Count(address, ".")))
-		longest = 32
 	}
-	bits, err := strconv.ParseUint(size, 10, 32)
-	return net.ParseIP(address) != nil && (!network || err == nil && bits <= longest)
+	if !network {
+		return net.ParseIP(address) != nil
+	}
+	ip, of, err := net.ParseCIDR(address + "/" + size)
+	return err == nil && ip.Equal(of.IP)
 }
 
 // WideNetwork reports whether a network has every IPv4 or IPv6 address, or an eighth or more of them: 0.0.0.0/0, 0.0.0.0/1, 2000::/3.
