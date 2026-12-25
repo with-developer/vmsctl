@@ -14,11 +14,21 @@ import (
 
 // MAC are the `mac` facts: the configuration of mandatory access control where a package or a unit alone does not say it, and what
 // the running kernel has of it. SELinux starts in the mode that is the SELINUX of /etc/selinux/config. (AppArmor has no such file
-// for it: it is on when its package is installed and its unit is enabled, which are the `packages` and `services` facts.) The file
-// says what the next boot does, not what the running kernel does.
+// for it: it is on when its package is installed and its unit is enabled, which are the `packages` and `services` facts, and it
+// confines something when it has a profile that is enforced.) The file says what the next boot does, not what the running kernel does.
 type MAC struct {
-	Selinux Selinux   `json:"selinux"`
-	Kernel  MACKernel `json:"kernel"`
+	Selinux  Selinux   `json:"selinux"`
+	Apparmor Apparmor  `json:"apparmor"`
+	Kernel   MACKernel `json:"kernel"`
+}
+
+// Apparmor is what the profiles of AppArmor do.
+type Apparmor struct {
+	// Enforcing is true when one profile or more is enforced. On a live target with AppArmor in the kernel those are the loaded ones
+	// (/sys/kernel/security/apparmor/profiles). Without root, in a container and for a mounted root they are the ones in /etc/apparmor.d,
+	// which apparmor.service loads: not those with a link in its directories "disable" or "force-complain" or with the flags complain
+	// or unconfined. It is unknown when those files have none and snapd, a container engine or libvirt may load others.
+	Enforcing bool `json:"enforcing"`
 }
 
 // MACKernel is what the running kernel has: a container has the kernel of its host, and a boot parameter can leave a module out.
@@ -48,7 +58,7 @@ type Selinux struct {
 type macCollector struct{}
 
 func (macCollector) Name() string          { return "mac" }
-func (macCollector) Version() int          { return 3 }
+func (macCollector) Version() int          { return 4 }
 func (macCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (macCollector) Type() reflect.Type    { return reflect.TypeFor[MAC]() }
 
@@ -63,6 +73,11 @@ func (macCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Facts, er
 			out.Unknown = append(out.Unknown, "kernel")
 			out.Skipped = append(out.Skipped, err.Error())
 		}
+	}
+	var err error
+	if f.Apparmor.Enforcing, err = apparmorEnforcing(h, f.Kernel); err != nil {
+		out.Unknown = append(out.Unknown, "apparmor.enforcing")
+		out.Skipped = append(out.Skipped, "whether AppArmor enforces a profile is not known: "+err.Error())
 	}
 	data, err := h.FS.ReadFile(selinuxConfig)
 	switch {
