@@ -315,7 +315,7 @@ limits.
 
 | Path | Type | |
 |---|---|---|
-| `limits.everyone` | map of setting | Everyone has for each item (core, maxlogins) the last line for the domain * with the type hard or -, "" and explicit false without one. A number, or "unlimited". |
+| `limits.everyone` | map of setting | Everyone has for each item (core, maxlogins) the last line for the domain * that sets the hard limit, "" and explicit false without one: the type is hard, or - when no line before it sets the soft limit of a user or group, for whom pam_limits would leave out the hard one. A number, or "unlimited". |
 | `limits.everyone{}.value` | string | Value is the effective value as text. |
 | `limits.everyone{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `limits.everyone{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
@@ -795,7 +795,7 @@ it is. Rules that sudo gets from a directory service (LDAP, SSSD) are not looked
 | Path | Type | |
 |---|---|---|
 | `sudo.present` | bool | Present is false when there is no /etc/sudoers: without it, sudo runs nothing. |
-| `sudo.defaults` | map of setting | Defaults are timestamp_timeout, targetpw, rootpw and runaspw as Defaults lines set them: "on", "off" or the number. When the lines do not agree it has all of their values ("0 and 5"). Lines in files of /etc/sudoers.d that sudo passes over are among them. It says so when sudo reads none of the lines, when no line is for all users, or when the lines are in more than one file, for which the three about whose password is asked for count together. A setting without a line has an empty value and explicit false. |
+| `sudo.defaults` | map of setting | Defaults are timestamp_timeout, targetpw, rootpw and runaspw as Defaults lines set them: "on", "off" or the number. When the lines do not agree it has all of their values ("0 and 5"). Lines that sudo passes over, for an error of syntax or with their file, are among them. It says so when sudo takes none of the lines, when no line is for all users, or when the lines are in more than one file, for which the three about whose password is asked for count together. A setting without a line has an empty value and explicit false. |
 | `sudo.defaults{}.value` | string | Value is the effective value as text. |
 | `sudo.defaults{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `sudo.defaults{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |

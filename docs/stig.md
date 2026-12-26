@@ -199,7 +199,7 @@ looks at both, as `mount -o remount,nodev /home` is gone after a reboot and an e
 - /etc/kernel/cmdline, from which the entry of the next kernel is made, when there is one;
 - /etc/default/grub for the controls that ask for it (`212035` to `212055`). When it is a script that does more than setting variables, the result is an `ERROR`.
 
-Of two arguments with one name in a line the last counts (`audit=1 audit=0` fails). A unified kernel image has its arguments inside of the program, which vmsctl does not read, and without any entry it cannot tell what will start: both are an `ERROR`.
+Of two arguments with one name in a line the last counts (`audit=1 audit=0` fails). A unified kernel image has its arguments inside of the program, which vmsctl does not read, without any entry it cannot tell what will start, and an entry that GRUB reads differently from grubby (an empty line before `options`, or a tab after it) says two things: all are an `ERROR`.
 
 **Exceptions with documentation.** For several controls the STIG accepts what it forbids when the need is documented with the ISSO: a forbidden
 package, core dumps, X11 forwarding, GSSAPI. vmsctl cannot see such a document, so the control fails until a waiver records the reason. A few controls do not
@@ -234,7 +234,7 @@ other parameters (`files.path-perms`, `packages.absent`, `ssh.setting`), and a w
 - The modules need both lines, `install` with /bin/false or /bin/true and `blacklist`, and must not be loaded now. The first `install` line that modprobe reads counts, so one of another file that runs another command fails the control.
 - `213095` and `412040` ask for a line for everyone (`*`, `hard` or `-`), also ask that no line of any type has a higher value for somebody, and that pam_limits is in the PAM sessions of the login and of the SSH server, which has to use PAM (`UsePAM yes`). `alice -` in limits.conf takes all limits from an account and fails both.
 - The sudo controls follow the files that sudoers includes, as sudo does (a setting in a file that others than root can write to does not count, as sudo passes over it), and read the other files of /etc/sudoers.d as well, such as `90-x.conf`, which sudo passes over. `432015` and `432020` fail when a line for one user, host or command sets another value.
-  `432030` also finds a line for everybody that is written in another way, such as by an alias, with a tag or for one host. Without /etc/sudoers they do not apply. The rules that sudo gets from LDAP or SSSD are not seen.
+  `432030` also finds a line for everybody that is written in another way, such as by an alias, with a tag or for one host. Without /etc/sudoers they do not apply. A `Defaults` line with an error of syntax, such as a comma at its end, does not count, as sudo passes over it. The rules that sudo gets from LDAP or SSSD are not seen; with only `sudoers: sss` in /etc/nsswitch.conf sudo does not read the files, and what vmsctl says about them does not hold.
 - `213085`, `213090` and `213095` do not apply when `213040` turns core dumps off in the running kernel, as the STIG says. In a mounted root the configuration of sysctl tells.
 - `231065` to `231075` look at the NFS shares that are mounted now as well as at /etc/fstab, and `231200` at the lines of /etc/fstab as well as at what is mounted.
 

@@ -2358,7 +2358,7 @@ passwd 서비스의 PAM 스택에서 pam_pwquality가 경고만 하는 모드가
 
 sudo에 점검 항목이 지정한 Defaults 설정이 있음 — 심각도 중간, 식을 평가합니다.
 
-sudoers 파일에 매개변수 `setting`의 설정(timestamp_timeout, targetpw, rootpw, runaspw)을 `value`의 값으로 정하는 `Defaults` 줄이 모든 사용자에 대해 있는지 확인합니다(앞에 `!`가 붙은 설정은 "off"). 특정 사용자, 호스트, 명령에 대한 줄을 포함해 다른 값으로 정하는 줄이 없어야 합니다. sudo의 기본값은 인정하지 않습니다. sudo가 건너뛰는 파일(이름에 점이 있거나 root가 아닌 사용자가 쓸 수 있는 파일)에만 있는 줄도 인정하지 않지만, 그 파일에 다른 값이 있으면 실패합니다. 줄은 모두 한 파일에 있어야 합니다. 같은 값의 설정을 두 개 더 지정할 수 있습니다(`setting_2`, `setting_3`). /etc/sudoers와 거기서 포함하는 파일을 읽으며, sudo가 LDAP나 SSSD에서 받는 규칙은 보지 않습니다. 어느 설정과 값인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. /etc/sudoers가 없으면 해당하지 않습니다.
+sudoers 파일에 매개변수 `setting`의 설정(timestamp_timeout, targetpw, rootpw, runaspw)을 `value`의 값으로 정하는 `Defaults` 줄이 모든 사용자에 대해 있는지 확인합니다(앞에 `!`가 붙은 설정은 "off"). 특정 사용자, 호스트, 명령에 대한 줄을 포함해 다른 값으로 정하는 줄이 없어야 합니다. sudo의 기본값은 인정하지 않습니다. sudo가 건너뛰는 파일(이름에 점이 있거나 root가 아닌 사용자가 쓸 수 있는 파일)에만 있는 줄과, 끝에 쉼표가 남는 등 문법 오류가 있어 sudo가 통째로 건너뛰는 줄도 인정하지 않지만, 거기에 다른 값이 있으면 실패합니다. 줄은 모두 한 파일에 있어야 합니다. 같은 값의 설정을 두 개 더 지정할 수 있습니다(`setting_2`, `setting_3`). /etc/sudoers와 거기서 포함하는 파일을 읽으며, sudo가 LDAP나 SSSD에서 받는 규칙은 보지 않습니다. /etc/nsswitch.conf의 `sudoers:` 줄에 `sss`만 있으면 sudo가 이 파일들을 아예 읽지 않는데, 이 점검은 그 경우를 구별하지 못합니다. 어느 설정과 값인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. /etc/sudoers가 없으면 해당하지 않습니다.
 
 **이유.** sudo는 비밀번호를 한 번 입력하면 몇 분 동안 다시 묻지 않으므로, 잠기지 않은 터미널을 발견한 사람이나 그 세션에서 실행된 프로그램이 root가 될 수 있습니다. rootpw, targetpw, runaspw를 쓰면 다른 계정의 비밀번호가 필요해져 여러 사람이 그 비밀번호를 알게 됩니다.
 
@@ -2375,7 +2375,7 @@ sudoers 파일에 매개변수 `setting`의 설정(timestamp_timeout, targetpw, 
 
 sudo 설정에 점검 항목이 지정한 종류의 줄이 없음 — 심각도 중간, 식을 평가합니다.
 
-sudo 설정에 매개변수 `kind`의 줄이 없는지 확인합니다. nopasswd(비밀번호 없이 명령을 실행하는 NOPASSWD), not_authenticate(같은 뜻의 Defaults 설정인 `!authenticate`), everyone(모든 사용자가 모든 명령을 실행할 수 있음, 별칭을 쓴 경우 포함), pam_succeed_if(비밀번호 없이 통과시킬 수 있는 pam_succeed_if가 있는 /etc/pam.d/sudo의 줄)를 볼 수 있습니다. 주석은 세지 않습니다. /etc/sudoers와 거기서 포함하는 파일을 읽고, 이름 때문에(점이 있거나 ~로 끝남) sudo가 건너뛰는 /etc/sudoers.d의 파일도 이름만 바꾸면 다시 적용되므로 함께 봅니다. sudo가 LDAP나 SSSD에서 받는 규칙은 보지 않습니다. 증거에는 줄의 위치만 나오고 내용은 나오지 않습니다. 어느 종류인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. /etc/sudoers가 없으면 해당하지 않습니다.
+sudo 설정에 매개변수 `kind`의 줄이 없는지 확인합니다. nopasswd(비밀번호 없이 명령을 실행하는 NOPASSWD), not_authenticate(같은 뜻의 Defaults 설정인 `!authenticate`), everyone(모든 사용자가 모든 명령을 실행할 수 있음, 별칭을 쓴 경우 포함), pam_succeed_if(비밀번호 없이 통과시킬 수 있는 pam_succeed_if가 있는 /etc/pam.d/sudo의 줄)를 볼 수 있습니다. 주석은 세지 않습니다. /etc/sudoers와 거기서 포함하는 파일을 읽고, 이름 때문에(점이 있거나 ~로 끝남) sudo가 건너뛰는 /etc/sudoers.d의 파일도 이름만 바꾸면 다시 적용되므로 함께 봅니다. sudo가 LDAP나 SSSD에서 받는 규칙은 보지 않으며, /etc/nsswitch.conf의 `sudoers:` 줄에 `sss`만 있어 sudo가 이 파일들을 읽지 않는 경우도 구별하지 않습니다. 증거에는 줄의 위치만 나오고 내용은 나오지 않습니다. 어느 종류인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. /etc/sudoers가 없으면 해당하지 않습니다.
 
 **이유.** 비밀번호를 묻지 않으면 관리자의 세션에 들어온 사람이나 그 세션에서 실행된 프로그램이 바로 root가 됩니다.
 

@@ -22,7 +22,7 @@ type Sudo struct {
 	// Present is false when there is no /etc/sudoers: without it, sudo runs nothing.
 	Present bool `json:"present"`
 	// Defaults are timestamp_timeout, targetpw, rootpw and runaspw as Defaults lines set them: "on", "off" or the number. When the lines do not agree
-	// it has all of their values ("0 and 5"). Lines in files of /etc/sudoers.d that sudo passes over are among them. It says so when sudo reads none of the lines, when no line is for all users, or when the lines are in more than one file, for which the three about whose password is asked for count
+	// it has all of their values ("0 and 5"). Lines that sudo passes over, for an error of syntax or with their file, are among them. It says so when sudo takes none of the lines, when no line is for all users, or when the lines are in more than one file, for which the three about whose password is asked for count
 	// together. A setting without a line has an empty value and explicit false.
 	Defaults map[string]facts.Setting `json:"defaults"`
 	// Found says whether ("yes" or "no") a line has nopasswd (the tag NOPASSWD), not_authenticate (!authenticate), everyone (all users may
@@ -39,17 +39,23 @@ const (
 	sudoDepth   = 16   // of files that include each other; sudo allows 128
 	sudoNamed   = 3    // lines that are named
 	maxDistinct = 10   // values that are named; "others" stands for the rest
+
+	// sudoString is a string in double quotes: all that a backslash does there is to keep the next quote from ending it. sudoGap can be between words.
+	sudoString = `"(?:[^"\\]|\\+[^\\])+"`
+	sudoGap    = `(?:[ \t]|!!)*`
 )
 
 var (
 	sudoDefaults = []string{"timestamp_timeout", "targetpw", "rootpw", "runaspw"}
 
-	sudoIncludeRe  = regexp.MustCompile(`^(?:[ \t]*@|#)include(dir)?[ \t]+(.*)$`)
-	sudoOptionRe   = regexp.MustCompile(`\b[A-Z]+[ \t]*=[ \t]*"[^"]*"`)
+	sudoIncludeRe = regexp.MustCompile(`^(?:[ \t]*@|#)include(dir)?[ \t]+(.*)$`)
+	sudoOptionRe  = regexp.MustCompile(`\b(?:CWD|CHROOT|TIMEOUT|NOTBEFORE|NOTAFTER|ROLE|TYPE|APPARMOR_PROFILE|PRIVS|LIMITPRIVS)[ \t]*=[ \t]*` +
+		`(?:` + sudoString + `|/(?:\\.|[^,:=\\ \t#])+|(?:\\.|[^#>!=:,() \t\\"])+)`)
 	sudoTwoNotsRe  = regexp.MustCompile(`^(?:!!)+`)
 	sudoNopasswdRe = regexp.MustCompile(`(?i)NOPASSWD`)
 	sudoNoAuthRe   = regexp.MustCompile(`(?i)![ \t]*authenticate`)
-	sudoDefaultRe  = regexp.MustCompile(`^(!*)[ \t]*([a-z_]+)[ \t]*(?:([+-]?=)[ \t]*(.*))?$`)
+	sudoDefaultRe  = regexp.MustCompile(`^` + sudoGap + `(?:!` + sudoGap + `([a-z_]+)|([a-z_]+)` + sudoGap + `(?:([+-]?=)` + sudoGap +
+		`(` + sudoString + `|(?:\\.|[^#!=, \t\r\\"])(?:\\.|[^#=, \t\r\\"])*))?)` + sudoGap + `(?:,|$)`)
 	sudoTimeoutRe  = regexp.MustCompile(`^-?[0-9]{1,9}(\.[0-9]{1,9})?$`)
 	sudoAliasRe    = regexp.MustCompile(`^[ \t]*(?:User|Runas|Host|Cmnd|Cmd)_Alias[ \t]+(.*)$`)
 	sudoAliasDefRe = regexp.MustCompile(`(?:^|:)[ \t]*([A-Z][A-Z0-9_]*)[ \t]*=`)
@@ -136,8 +142,8 @@ type sudoLine struct {
 // sudoSetting is one setting of a Defaults line.
 type sudoSetting struct {
 	name, value, file, source string
-	active                    bool // sudo reads the file
-	all                       bool // and the line is for all users, hosts and commands
+	active                    bool // sudo takes the line
+	all                       bool // and it is for all users, hosts and commands
 }
 
 type sudoReader struct {
@@ -325,7 +331,7 @@ func (r *sudoReader) file(file string, active bool) (out []sudoLine) {
 			switch c := s[i]; {
 			case c == '\\' && strings.TrimSpace(s[i+1:]) == "":
 				continued = true
-			case c == '\\':
+			case c == '\\' && (!quoted || s[i+1] != '\\'):
 				text.WriteByte(c)
 				i++
 			case c == '"':
@@ -389,20 +395,30 @@ func (r *sudoReader) settings() {
 			rest = strings.TrimLeft(rest[1:], " \t")
 			rest = rest[len(splitSudoers(rest, true, isBlank)[0]):]
 		}
-		for _, word := range splitSudoers(rest, true, isComma) {
-			m := sudoDefaultRe.FindStringSubmatch(strings.TrimSpace(word))
-			if m == nil || !slices.Contains(sudoDefaults, m[2]) {
+		first, active := len(r.set), l.active
+		for more := true; more; {
+			m := sudoDefaultRe.FindStringSubmatch(rest)
+			if m == nil { // an error of syntax, for which sudo passes over the whole line, the settings before it too
+				active = false
+				_, rest, more = strings.Cut(rest, ",")
 				continue
 			}
-			off := len(m[1])%2 == 1
+			rest, more = rest[len(m[0]):], strings.HasSuffix(m[0], ",")
+			off, name := m[1] != "", m[1]+m[2]
+			if !slices.Contains(sudoDefaults, name) {
+				continue
+			}
 			value := strings.Trim(m[4], `"`)
 			switch {
-			case m[2] != "timestamp_timeout" && m[3] == "":
+			case name != "timestamp_timeout" && m[3] == "":
 				value = map[bool]string{true: "off", false: "on"}[off]
-			case m[2] != "timestamp_timeout" || off || m[3] != "=" || !sudoTimeoutRe.MatchString(value):
+			case name != "timestamp_timeout" || off || m[3] != "=" || !sudoTimeoutRe.MatchString(value):
 				value = facts.Invalid("a value that is not shown")
 			}
-			r.set = append(r.set, sudoSetting{m[2], value, l.file, l.source, l.active, l.active && all})
+			r.set = append(r.set, sudoSetting{name: name, value: value, file: l.file, source: l.source})
+		}
+		for i := range r.set[first:] {
+			r.set[first+i].active, r.set[first+i].all = active, active && all
 		}
 	}
 }
@@ -455,7 +471,7 @@ func (r *sudoReader) defaults() map[string]facts.Setting {
 		}
 		value := strings.Join(values, " and ")
 		if !active {
-			value += ", in a file that sudo passes over"
+			value += ", which sudo passes over"
 		} else if !all {
 			value += ", not for all users"
 		}
@@ -474,12 +490,14 @@ func (r *sudoReader) everyone() (lines []string) {
 			continue
 		}
 		text := strings.TrimSpace(sudoCommaRe.ReplaceAllString(l.text, ","))
-		text = sudoOptionRe.ReplaceAllString(text, " ")
 		users := splitSudoers(text, true, isBlank)[0]
 		if !r.hasAll(strings.Split(users, ",")) {
 			continue
 		}
-		rest := sudoTagRe.ReplaceAllString(sudoParensRe.ReplaceAllString(sudoDigestRe.ReplaceAllString(text[len(users):], " "), " "), " ")
+		rest := text[len(users):]
+		for _, re := range []*regexp.Regexp{sudoOptionRe, sudoDigestRe, sudoParensRe, sudoTagRe} {
+			rest = re.ReplaceAllString(rest, " ")
+		}
 		// Quotes mean nothing in a command, so a comma after one ends it.
 		if slices.ContainsFunc(splitSudoers(rest, false, func(c rune) bool { return c == ':' }), func(section string) bool {
 			_, commands, _ := strings.Cut(section, "=")

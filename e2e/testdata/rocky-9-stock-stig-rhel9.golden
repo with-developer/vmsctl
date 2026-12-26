@@ -1,5 +1,5 @@
 os: Rocky Linux 9.8 (Blue Onyx) (id rocky, version 9.8, family rhel, supported true)
-profile stig-rhel9 revision 3: FAIL 156 PASS 51 NOT_APPLICABLE 39 (and 49 controls of the kernel of the host) (and 1 controls of the firewall, updates and access control of a host)
+profile stig-rhel9 revision 3: FAIL 161 ERROR 2 PASS 51 NOT_APPLICABLE 39 (and 42 controls of the kernel of the host) (and 1 controls of the firewall, updates and access control of a host)
 collector boot: ok, complete false  [no entry of a boot menu was found in /boot/loader/entries or /boot/grub2/grub.cfg]
 
 RHEL-09-211040 FAIL
@@ -26,8 +26,8 @@ RHEL-09-211055 FAIL
     - The unit that the profile forbids is not masked.
     - services.units["debug-shell.service"].masked: not set
 
-RHEL-09-212015 (the kernel of the host)
-  kernel.no-boot-argument
+RHEL-09-212015 ERROR
+  kernel.no-boot-argument ERROR: boot.arguments.systemd.confirm_spawn: not determined (no entry of a boot menu was found in /boot/loader/entries or /boot/grub2/grub.cfg)
 
 RHEL-09-212025 NOT_APPLICABLE
   files.path-perms NOT_APPLICABLE: no matching files exist
@@ -37,20 +37,30 @@ RHEL-09-212030 NOT_APPLICABLE
   files.path-perms NOT_APPLICABLE: no matching files exist
     - /boot/grub2/grub.cfg: does not exist  [/boot/grub2/grub.cfg]
 
-RHEL-09-212035 (the kernel of the host)
-  kernel.boot-argument
+RHEL-09-212035 FAIL
+  kernel.boot-argument FAIL
+    - boot.grub_defaults["vsyscall"] = "not set" (default)  [/etc/default/grub without GRUB_CMDLINE_LINUX]
+    - A place that decides the arguments of the kernel does not have the argument that the profile names, or has it with another value.
 
-RHEL-09-212040 (the kernel of the host)
-  kernel.boot-argument
+RHEL-09-212040 FAIL
+  kernel.boot-argument FAIL
+    - boot.grub_defaults["page_poison"] = "not set" (default)  [/etc/default/grub without GRUB_CMDLINE_LINUX]
+    - A place that decides the arguments of the kernel does not have the argument that the profile names, or has it with another value.
 
-RHEL-09-212045 (the kernel of the host)
-  kernel.boot-argument
+RHEL-09-212045 FAIL
+  kernel.boot-argument FAIL
+    - boot.grub_defaults["init_on_free"] = "not set" (default)  [/etc/default/grub without GRUB_CMDLINE_LINUX]
+    - A place that decides the arguments of the kernel does not have the argument that the profile names, or has it with another value.
 
-RHEL-09-212050 (the kernel of the host)
-  kernel.boot-argument
+RHEL-09-212050 FAIL
+  kernel.boot-argument FAIL
+    - boot.grub_defaults["pti"] = "not set" (default)  [/etc/default/grub without GRUB_CMDLINE_LINUX]
+    - A place that decides the arguments of the kernel does not have the argument that the profile names, or has it with another value.
 
-RHEL-09-212055 (the kernel of the host)
-  kernel.boot-argument
+RHEL-09-212055 FAIL
+  kernel.boot-argument FAIL
+    - boot.grub_defaults["audit"] = "not set" (default)  [/etc/default/grub without GRUB_CMDLINE_LINUX]
+    - A place that decides the arguments of the kernel does not have the argument that the profile names, or has it with another value.
 
 RHEL-09-213010 (the kernel of the host)
   sysctl.dmesg-restrict
@@ -1207,8 +1217,8 @@ RHEL-09-653110 NOT_APPLICABLE
     - /etc/audit/auditd.conf: does not exist  [/etc/audit/auditd.conf]
     - /etc/audit/rules.d/*.rules: no matching files  [/etc/audit/rules.d/*.rules]
 
-RHEL-09-653120 (the kernel of the host)
-  kernel.boot-argument
+RHEL-09-653120 ERROR
+  kernel.boot-argument ERROR: boot.arguments.audit_backlog_limit: not determined (no entry of a boot menu was found in /boot/loader/entries or /boot/grub2/grub.cfg)
 
 RHEL-09-653130 FAIL
   packages.installed FAIL

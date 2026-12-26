@@ -36,6 +36,11 @@ func TestLimits(t *testing.T) {
 		{"a later file is higher", map[string]string{file: "* hard core 0\n", dir + "x.conf": "* hard core 1\n"}, "1 | " + dir + "x.conf:1", "1 | " + dir + "x.conf:1"},
 		{"a higher one for a user", map[string]string{file: "* hard core 0\nalice hard core 100\nbob hard core 9\n"}, "0 | " + file + ":1", "100 | " + file + ":2"},
 		{"no limit for a user", map[string]string{file: "* hard core 0\nalice soft core unlimited\nbob hard core 9\n"}, "0 | " + file + ":1", "unlimited | " + file + ":2"},
+		{"both types after a soft limit for a group", map[string]string{file: "@alice soft core 0\n* - core 0\n"}, none, "0 | " + file + ":1"},
+		{"both types after both for a user", map[string]string{file: "* hard core 7\nalice - core 0\n", dir + "x.conf": "* - core 0\n"}, "7 | " + file + ":1", "7 | " + file + ":1"},
+		{"both types after a hard limit for a user", map[string]string{file: "alice hard core 0\n@x soft nofile 5\n* soft core 0\n* - core 0\n"}, "0 | " + file + ":4", "0 | " + file + ":1"},
+		{"both types before a soft limit for a user", map[string]string{file: "* - core 0\nalice soft core 0\n"}, "0 | " + file + ":1", "0 | " + file + ":1"},
+		{"hard after a soft limit for a user", map[string]string{file: "alice soft core 0\n* hard core 0\n"}, "0 | " + file + ":2", "0 | " + file + ":1"},
 		{"a dash is no limit", map[string]string{file: "* hard core -\n"}, "unlimited | " + file + ":1", "unlimited | " + file + ":1"},
 		{"below zero is no limit", map[string]string{file: "* hard core -1\n"}, "unlimited | " + file + ":1", "unlimited | " + file + ":1"},
 		{"all limits taken from a user", map[string]string{file: "* hard core 0\nalice -\n"}, "0 | " + file + ":1", "unlimited | " + file + ":2"},
@@ -56,6 +61,14 @@ func TestLimits(t *testing.T) {
 				t.Errorf("%s %v", data, err)
 			}
 		})
+	}
+}
+
+// Maxlogins has one value for both types, so a line for * does not depend on those before it.
+func TestLimitsOfLogins(t *testing.T) {
+	l, f := collectOf[Limits](t, limitsCollector{}, kernelHost(t, map[string]string{limitsConf: "@alice soft maxlogins 5\nbob - maxlogins 6\n* - maxlogins 10\n"}), false)
+	if got, want := said(f, "everyone", "maxlogins", l.Everyone), "10 | "+limitsConf+":3"; got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
 	}
 }
 

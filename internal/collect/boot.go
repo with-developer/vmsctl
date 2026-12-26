@@ -354,7 +354,10 @@ func (r *bootReader) read() {
 				problem(err)
 				continue
 			}
-			if e, ok := blsEntry(withoutMachineID(file), data); ok {
+			e, ok, why := blsEntry(withoutMachineID(file), data)
+			if why != "" {
+				r.problems = append(r.problems, why)
+			} else if ok {
 				r.entries = append(r.entries, e)
 			}
 		}
@@ -422,33 +425,52 @@ func (r *bootReader) names(dir, suffix string) ([]string, error) {
 	return out, nil
 }
 
-// blsEntry reads an entry of the Boot Loader Specification. ok is false for one that starts no kernel with arguments (efi).
-func blsEntry(file string, data []byte) (e bootEntry, ok bool) {
+// blsEntry reads an entry of the Boot Loader Specification. ok is false for one that starts no kernel with arguments (efi). problem says that GRUB (blscfg of
+// GRUB 2.06 in RHEL 9) reads the entry differently from the specification, and so from grubby: it ends a key at the first space of the line, at a tab only
+// when there is none, and reads nothing after a line without a value, such as an empty one.
+func blsEntry(file string, data []byte) (e bootEntry, ok bool, problem string) {
 	var options []string
-	n, at := 0, 0
+	n, at, end, more := 0, 0, 0, ""
 	for line := range bytes.Lines(data) {
 		n++
-		key, value := string(bytes.TrimSpace(line)), ""
+		text := strings.TrimLeft(strings.TrimRight(string(line), "\r\n"), " \t")
+		key, value := strings.TrimSpace(text), ""
 		if i := strings.IndexFunc(key, unicode.IsSpace); i > 0 {
 			key, value = key[:i], strings.TrimSpace(key[i:])
 		}
-		switch key {
-		case "options":
+		i := strings.IndexByte(text, ' ')
+		if i < 0 {
+			i = strings.IndexByte(text, '\t')
+		}
+		if end == 0 && !strings.HasPrefix(text, "#") && (i < 0 || i == len(text)-1) {
+			end = n
+		}
+		if key != "options" && key != "linux" {
+			continue
+		}
+		if end > 0 || text[:i] != key {
+			return e, false, file + ":" + strconv.Itoa(cmp.Or(end, n)) + ": GRUB and grubby do not read this entry in the same way"
+		}
+		if key == "options" {
 			options, at = append(options, value), cmp.Or(at, n)
-		case "linux":
+		} else if !ok {
+			_, more = cutBlank(value) // GRUB makes a command of it: what follows the name of the kernel are arguments
 			ok = true
 		}
 	}
 	e.source = file
 	switch len(options) {
 	case 0:
-		e.options = []string{""}
+		e.options = []string{"$default_kernelopts"} // GRUB takes the variable then
 	case 1:
 		e.source, e.options = file+":"+strconv.Itoa(at), options
 	default: // GRUB takes the first line, and the specification and grubby all of them
 		e.source, e.options = file+":"+strconv.Itoa(at), []string{options[0], strings.Join(options, " ")}
 	}
-	return e, ok || len(options) > 0
+	for i := range e.options {
+		e.options[i] = strings.TrimSpace(more + " " + e.options[i])
+	}
+	return e, ok || len(options) > 0, ""
 }
 
 // grubConfig looks in a grub.cfg for entries that are written there and for variables. Other parts of the file, which can have the hash of a password,
