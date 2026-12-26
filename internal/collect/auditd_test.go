@@ -313,7 +313,7 @@ func TestAuditdExec(t *testing.T) {
 		}).AddFile("/usr/sbin/auditd", "q_depth\x00overflow_action\x00%s permissions should be 0750, 0755, 0555 or 0550 - line %d\x00", 0o755, 0, 0)
 	}
 	policy := func(m *hostfs.MemFS) *hostfs.MemFS {
-		return m.AddFile("/etc/selinux/targeted/policy/policy.33", "", 0o644, 0, 0)
+		return m.SetLabel("/usr/local/bin", "system_u:object_r:bin_t:s0").AddFile("/etc/selinux/targeted/policy/policy.33", "", 0o644, 0, 0)
 	}
 	const line = "space_left_action = exec " + program
 	at := func(mode uint32) *hostfs.MemFS {
@@ -352,6 +352,7 @@ func TestAuditdExec(t *testing.T) {
 		{"max_log_file_action, which has it from audit 4.1 on", other("max_log_file_action = exec " + program), false},
 		{"the same place with SELinux", policy(at(0o755)).SetLabel(program, "unconfined_u:object_r:bin_t:s0"), true},
 		{"moved there from /root", policy(at(0o755)).SetLabel(program, "unconfined_u:object_r:admin_home_t:s0"), false},
+		{"in a directory with another label", policy(at(0o755)).SetLabel(program, "system_u:object_r:bin_t:s0").SetLabel("/usr/local/bin", "system_u:object_r:default_t:s0"), false},
 		{"with SELinux, but without a label", policy(at(0o755)), false},
 		{"another place", other("space_left_action = exec /opt/notify").AddFile("/opt/notify", "", 0o755, 0, 0), false},
 		{"one that is made after the start", other("space_left_action = exec /run/notify").AddFile("/run/notify", "", 0o755, 0, 0), false},

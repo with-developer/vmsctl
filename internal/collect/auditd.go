@@ -245,7 +245,7 @@ var auditdConfValues = map[string]string{
 var auditdExecActions = []string{"space_left_action", "admin_space_left_action", "disk_full_action", "disk_error_action"}
 
 // auditdRunnable are the directories of the programs that are looked at. What is in others can be on a file system that is mounted after
-// auditd starts, or hidden from it by a setting of its unit such as ProtectHome=. auditdLabels are the types of the files that auditd may
+// auditd starts, or hidden from it by a setting of its unit such as ProtectHome=. auditdLabels are the types of the files and directories that auditd may
 // look at with the policy of SELinux (sesearch, Rocky Linux 9): it does not start with a program that it may not even stat, such as that
 // of logrotate in /usr/sbin, or one that was moved to /usr/local/bin from /root and has kept its label.
 var (
@@ -277,8 +277,10 @@ func auditdRuns(h *hostfs.Host, action, program string) bool {
 		return false
 	}
 	if hasSelinuxPolicy(h.FS) {
-		if label, err := hostfs.ReadLabelType(h.FS, program); err != nil || !slices.Contains(auditdLabels, label) {
-			return false
+		for _, p := range []string{path.Dir(program), program} {
+			if label, err := hostfs.ReadLabelType(h.FS, p); err != nil || !slices.Contains(auditdLabels, label) {
+				return false
+			}
 		}
 	}
 	text, err := h.FS.ReadFile(program)
