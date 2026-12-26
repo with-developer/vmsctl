@@ -115,6 +115,9 @@ func (r *chronyReader) file(name string, depth int) (problem string) {
 			// Of files with one name, that of the first directory counts.
 			seen := map[string]string{}
 			for _, dir := range words[1:] {
+				if path.IsAbs(dir) && !strings.Contains(dir, "..") { // after a link, .. is not what Clean makes of it
+					dir = path.Clean(dir)
+				}
 				entries, err := r.fsys.ReadDir(dir)
 				if err != nil && !errors.Is(err, fs.ErrNotExist) {
 					return where + ": a directory that it names cannot be read"

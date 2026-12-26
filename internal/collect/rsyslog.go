@@ -59,8 +59,8 @@ var (
 	rsyslogInc    = regexp.MustCompile(`(?i)^include\s*\([^)]*?\bfile\s*=\s*"([^"]*)"`)
 	// The modules that listen, and the directives of the old syntax that open a port. An underscore or letter before or after makes it another name.
 	rsyslogInput = regexp.MustCompile(`(?i)\b(im(?:tcp|udp|relp|ptcp|gssapi|dtls|http|czmq|zmq3|3195))\b|(\$[a-z0-9]*serverrun)\b`)
-	// An include that is not a whole statement in one line, and a module whose name comes from the environment (in backticks).
-	rsyslogAnyInc = regexp.MustCompile(`(?i)(^|[^a-z0-9_.])(include\s*(\(|$)|\$includeconfig|(load|type)\s*=\s*` + "`)")
+	// An include that is not a whole statement in one line, and a module whose name comes from the environment (in backticks), has an escape or is in the next line.
+	rsyslogAnyInc = regexp.MustCompile(`(?i)(^|[^a-z0-9_.])(include\s*(\(|$)|\$includeconfig|(load|type)\s*=\s*(` + "`" + `|"[^"]*\\|$))`)
 )
 
 type rsyslogCollector struct{}
@@ -144,16 +144,18 @@ func (p *rsyslogParser) file(name string, depth int) error {
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
 	line, joins, begun, where := 0, 0, "", ""
-	block := false // a /* before this line, also one in a file name
+	block := false  // a /* before this line, also one in a file name of the old syntax
+	quotes := false // a string that goes on after its line, so that quotes no longer say what is in a string
 	for sc.Scan() {
 		line++
 		if begun == "" {
 			where = fmt.Sprintf("%s:%d", name, line)
 		}
 		text := begun + strings.TrimSpace(sc.Text())
-		code := withoutRsyslogComment(text)
+		code, opens, unclosed := withoutRsyslogComment(text)
 		begun = ""
-		block = block || strings.Contains(code, "/*")
+		quotes = quotes || unclosed
+		block = block || opens && !isRsyslogIncludeConfig(code) || quotes && strings.Contains(code, "/*")
 		if block && strings.Contains(text[len(code):], "*/") {
 			p.inputProblem(where, "a comment that may end before the end of its line")
 		}
@@ -170,6 +172,10 @@ func (p *rsyslogParser) file(name string, depth int) error {
 		p.inputs(code, where)
 		switch {
 		case strings.HasPrefix(strings.ToLower(code), "$includeconfig"):
+			if strings.HasPrefix(text[len(code):], "#") { // rsyslog has it in the name
+				p.inputProblem(where, "an include or a module that vmsctl does not follow")
+				continue
+			}
 			p.include(code[len("$includeconfig"):], depth)
 		case rsyslogInc.MatchString(code):
 			p.include(rsyslogInc.FindStringSubmatch(code)[1], depth)
@@ -192,8 +198,13 @@ func (p *rsyslogParser) file(name string, depth int) error {
 	return nil
 }
 
-// withoutRsyslogComment cuts a line at a # that is not in a string.
-func withoutRsyslogComment(text string) string {
+// isRsyslogIncludeConfig says whether a line is an include of the old syntax with one name and nothing after it.
+func isRsyslogIncludeConfig(code string) bool {
+	return strings.HasPrefix(strings.ToLower(code), "$includeconfig") && len(strings.Fields(code)) == 2
+}
+
+// withoutRsyslogComment cuts a line at a # that is not in a string. It also says whether a /* is before that and in no string, and whether a string does not end in the line.
+func withoutRsyslogComment(text string) (code string, opens, unclosed bool) {
 	quote := byte(0)
 	for i := 0; i < len(text); i++ {
 		switch c := text[i]; {
@@ -204,10 +215,12 @@ func withoutRsyslogComment(text string) string {
 		case quote == 0 && (c == '"' || c == '\'' || c == '`'):
 			quote = c
 		case quote == 0 && c == '#':
-			return strings.TrimRight(text[:i], " \t")
+			return strings.TrimRight(text[:i], " \t"), opens, false
+		case quote == 0 && strings.HasPrefix(text[i:], "/*"):
+			opens = true
 		}
 	}
-	return text
+	return text, opens, quote != 0
 }
 
 // inputs looks for inputs of the network in a line, wherever in a statement they are, and for an include that file does not follow.
@@ -215,7 +228,7 @@ func (p *rsyslogParser) inputs(text, where string) {
 	for _, m := range rsyslogInput.FindAllStringSubmatch(text, -1) {
 		p.out.NetworkInputs = append(p.out.NetworkInputs, RsyslogInput{Name: strings.ToLower(m[1] + m[2]), Where: where})
 	}
-	followed := rsyslogInc.MatchString(text) || strings.HasPrefix(strings.ToLower(text), "$includeconfig") && len(strings.Fields(text)) == 2
+	followed := rsyslogInc.MatchString(text) || isRsyslogIncludeConfig(text)
 	if n := len(rsyslogAnyInc.FindAllString(text, -1)); n > 0 && !followed || n > 1 {
 		p.inputProblem(where, "an include or a module that vmsctl does not follow")
 	}

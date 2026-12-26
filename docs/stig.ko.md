@@ -250,7 +250,7 @@ GNOME과 함께 다른 데스크톱(Plasma 등)의 세션도 설치되어 있으
 - 유닛이 `chronyd`나 `rsyslogd`를 다른 설정 파일로 시작하거나 vmsctl이 모르는 옵션으로 시작하면 이 항목들은 `ERROR`입니다.
 - `611195`와 `611200`은 systemd가 최종으로 실행하는 명령을 봅니다. STIG의 `grep`은 두 위치의 아무 줄에서나 sulogin이라는 단어를 찾습니다. 그래서 패키지의 파일에 그 줄이 남아 있어도 드롭인이 셸을 시작하면 실패합니다. 빈 `ExecStart=` 없이 `ExecStart=`를 하나 더 추가한 드롭인도
   systemd가 그 유닛을 거부하므로 실패합니다. 유닛이나 system.conf에 있는 `SYSTEMD_SULOGIN_FORCE`와 `sulogin --force`는 root가 잠겨 있을 때 누구나 들어오게 하므로 실패입니다. 커널 명령줄의 `systemd.setenv=`는 보지 않습니다. 마스크된 유닛은 셸을 시작하지 않으므로 통과합니다.
-  `ExecStartPre=` 등으로 유닛에 추가한 다른 명령은 셸일 수 있으므로 `ERROR`입니다. emergency.target과 rescue.target이 함께 시작하는 다른 유닛은 보지 않습니다(디버그 셸은 `211055`가 봅니다).
+  `ExecStartPre=` 등으로 유닛에 추가한 다른 명령은 셸일 수 있으므로 `ERROR`입니다. emergency.target과 rescue.target이 함께 시작하는 다른 유닛은 보지 않습니다(디버그 셸은 `211055`가 봅니다). 서비스 자신의 `Wants=`나 `OnFailure=` 등으로 함께 시작되는 다른 유닛도 보지 않습니다.
 - 제외한 항목: `652030`, `652040`~`652055`, `652060`(rsyslog가 무엇을 기록하고 다른 호스트로 어떻게 보내는지). `stop`이나 ruleset, 줄의 순서에 따라 결과가 달라져 rsyslog의 설정 언어를 모두 읽어야 하는데, vmsctl은 아직 읽지 않습니다. 직접 확인할 때는 다음에 주의하세요. Enterprise Linux 9의 rsyslog 8.2604는 action에 쓴
   `StreamDriver.Mode="1"`을 오류 없이 받아들이지만 적용하지 않아 로그를 평문으로 보냅니다. STIG의 문구는 이 설정을 인정합니다. `StreamDriverMode="1"`은 제대로 동작합니다.
 - 제외한 항목: `291015`~`291030`(USBGuard). STIG는 USB 장치가 없는 가상 머신을 예외로 두는데, vmsctl은 아직 USB 장치가 있는지 보지 않습니다.
