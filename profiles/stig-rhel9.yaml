@@ -9,7 +9,7 @@
 # DISA wrote the STIG for RHEL. Rocky Linux and AlmaLinux are rebuilds with the same packages, paths and defaults, so the same checks say the
 # same there.
 id: stig-rhel9
-revision: 4
+revision: 5
 os: [rhel-9, rocky-9, almalinux-9]
 standard_controls: 445
 title: Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
@@ -1117,6 +1117,22 @@ controls:
     checks: [services.unit-active]
     params:
       services.unit-active: {unit: chronyd.service}
+  - id: RHEL-09-252025
+    title: chronyd does not answer time clients of the network
+    title_ko: chronyd가 네트워크의 다른 호스트에 시각을 제공하지 않음
+    severity: low
+    area: services
+    checks: [services.chrony-port-closed]
+    params:
+      services.chrony-port-closed: {setting: port}
+  - id: RHEL-09-252030
+    title: chronyd takes no commands over the network
+    title_ko: chronyd가 네트워크로 명령을 받지 않음
+    severity: low
+    area: services
+    checks: [services.chrony-port-closed]
+    params:
+      services.chrony-port-closed: {setting: cmdport}
   - id: RHEL-09-253010
     title: TCP SYN cookies are on
     title_ko: TCP SYN 쿠키가 켜져 있음
@@ -2027,6 +2043,22 @@ controls:
     checks: [packages.installed]
     params:
       packages.installed: {package: opensc}
+  - id: RHEL-09-611195
+    title: Emergency mode asks for the password of root
+    title_ko: 응급 모드로 들어갈 때 root 비밀번호를 물음
+    severity: medium
+    area: accounts
+    checks: [services.recovery-password]
+    params:
+      services.recovery-password: {mode: emergency}
+  - id: RHEL-09-611200
+    title: Single-user mode asks for the password of root
+    title_ko: 단일 사용자 모드로 들어갈 때 root 비밀번호를 물음
+    severity: medium
+    area: accounts
+    checks: [services.recovery-password]
+    params:
+      services.recovery-password: {mode: rescue}
   - id: RHEL-09-651010
     title: AIDE is installed
     title_ko: AIDE가 설치되어 있음
@@ -2059,6 +2091,12 @@ controls:
     checks: [services.unit-active]
     params:
       services.unit-active: {unit: rsyslog.service}
+  - id: RHEL-09-652025
+    title: rsyslog does not take log messages from other hosts
+    title_ko: rsyslog가 다른 호스트의 로그를 받지 않음
+    severity: medium
+    area: logs
+    checks: [services.rsyslog-no-remote-logs]
   - id: RHEL-09-653010
     title: The audit daemon is installed
     title_ko: 감사 데몬(auditd)이 설치되어 있음

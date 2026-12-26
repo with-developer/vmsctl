@@ -163,6 +163,18 @@ audit_backlog_limit, init_on_free, noexec, page_poison, pti, systemd.confirm_spa
 | `boot.processor{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `boot.processor{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
 
+## `chrony`
+
+Chrony are the `chrony` facts: lines of /etc/chrony.conf and the files that it includes.
+
+| Path | Type | |
+|---|---|---|
+| `chrony.present` | bool | Present is false when there is neither /etc/chrony.conf nor /usr/sbin/chronyd. |
+| `chrony.settings` | map of setting | Settings are the ports that chronyd opens: port (for time clients) and cmdport (for chronyc over the network). Of several lines the last one that chronyd reads counts. A setting without a line has an empty value and explicit false. |
+| `chrony.settings{}.value` | string | Value is the effective value as text. |
+| `chrony.settings{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `chrony.settings{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+
 ## `crypto_policy`
 
 CryptoPolicy are the `crypto_policy` facts: whether the kernel runs in FIPS mode, and what the system-wide crypto policy of Enterprise Linux
@@ -598,6 +610,17 @@ instances of Postfix that main.cf names.
 | `postfix.relay_problems` | list of string | RelayProblems say why the configuration lets anyone relay mail through the server, one sentence each; empty when it does not. |
 | `postfix.relay_review` | list of string | RelayReview says what a person has to look at to know whether anyone can relay mail through the server, when nothing else decides it: tables that are not followed, every domain in relay_domains, mydestination or virtual_mailbox_domains with recipients that are listed or a transport that may send the mail on, and other instances of Postfix whose configuration cannot be read, or that have a problem and may not be started, one sentence each; and the services of any instance on the network that are not judged (qmqpd). |
 
+## `recovery_modes`
+
+RecoveryModes are the `recovery_modes` facts: whether the shells that systemd starts when a boot fails, or when somebody asks for them at the boot loader, need a password.
+
+| Path | Type | |
+|---|---|---|
+| `recovery_modes.password` | map of setting | Password is "yes" or "no" for "emergency" and "rescue" (single-user mode): whether the one command of the unit is sulogin, as root's password is asked by it, with nothing that makes it go on without one. A masked unit starts no shell, and is "yes". |
+| `recovery_modes.password{}.value` | string | Value is the effective value as text. |
+| `recovery_modes.password{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `recovery_modes.password{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+
 ## `rhosts`
 
 Rhosts are the `rhosts` facts: the files that let rlogin, rsh and pam_rhosts in without a password. Of what is in them only the
@@ -628,6 +651,9 @@ the files it includes.
 | `rsyslog.rules[].selector` | string |  |
 | `rsyslog.rules[].target` | string | Target is a file, "@host" for a remote server, a legacy module action (":omusrmsg:", ":ommysql:": its arguments are dropped, they can hold a password), or the module of a RainerScript action. |
 | `rsyslog.rules[].where` | string |  |
+| `rsyslog.network_inputs` | list of object | NetworkInputs are the lines, outside of comments, that name an input for messages of other hosts, in the old syntax or in RainerScript. |
+| `rsyslog.network_inputs[].name` | string | Name is the input module (imtcp), or the directive that opens a port ($UDPServerRun), in small letters. |
+| `rsyslog.network_inputs[].where` | string |  |
 
 ## `samba`
 

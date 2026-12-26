@@ -1,0 +1,152 @@
+package collect
+
+import (
+	"io/fs"
+	"strings"
+	"testing"
+
+	"github.com/with-developer/vmsctl/internal/facts"
+)
+
+func TestChrony(t *testing.T) {
+	const (
+		nothing = " | no line of /etc/chrony.conf or a file that it includes sets port"
+		invalid = facts.InvalidPrefix + "not a port, so chronyd does not start | /etc/chrony.conf:1"
+		other   = "? chronyd is started by chronyd.service in a way that vmsctl cannot follow, and may read other settings than those of /etc/chrony.conf ("
+		unit    = "/usr/lib/systemd/system/chronyd.service:12)"
+		args    = "/etc/sysconfig/chronyd"
+	)
+	conf := func(text string) map[string]string { return map[string]string{chronyConf: text} }
+	with := func(m map[string]string, name, text string) map[string]string { m[name] = text; return m }
+	tests := []struct {
+		name    string
+		changes map[string]string
+		want    string
+	}{
+		{"stock", nil, nothing},
+		{"set", conf("port 0\n"), "0 | /etc/chrony.conf:1"},
+		{"another case, blanks and zeros", conf("\n  PORT\t+00\n"), "0 | /etc/chrony.conf:2"},
+		{"comments", conf("#port 0\n! port 0\n;port 0\n% port 0\n"), nothing},
+		{"the last line counts", conf("port 0\nport 123\n"), "123 | /etc/chrony.conf:2"},
+		{"another setting", conf("cmdport 0\nacquisitionport 0\nserver port 0\n"), nothing},
+		{"a comment after it", conf("port 0 # hunter2\n"), invalid},
+		{"no number", conf("port hunter2\n"), invalid},
+		{"no value", conf("port\n"), invalid},
+		{"an include", with(conf("include /etc/chrony.d/*.conf\n"), "/etc/chrony.d/a.conf", "port 0\n"), "0 | /etc/chrony.d/a.conf:1"},
+		{"an include after the line", with(conf("port 0\ninclude /etc/chrony.d/a.conf\n"), "/etc/chrony.d/a.conf", "port 123\n"), "123 | /etc/chrony.d/a.conf:1"},
+		{"an include before the line", with(conf("include /etc/chrony.d/a.conf\nport 0\n"), "/etc/chrony.d/a.conf", "port 123\n"), "0 | /etc/chrony.conf:2"},
+		{"an include of nothing", conf("include /etc/chrony.d/*.conf\nport 0\n"), "0 | /etc/chrony.conf:2"},
+		{"an include that is not there", conf("port 0\ninclude /etc/hunter2\n"), "? /etc/chrony.conf:2: the files that it includes cannot be read"},
+		{"an include of itself", conf("port 0\ninclude /etc/chrony.conf\n"), "? /etc/chrony.conf: too many files that include others"},
+		{"confdir: the first directory counts for a name, then the names", map[string]string{chronyConf: "confdir /etc/a /etc/b /etc/c\n", "/etc/a/z.conf": "port 1\n", "/etc/b/z.conf": "port 2\n", "/etc/b/a.conf": "port 3\n", "/etc/b/zz": "port 4\n"}, "1 | /etc/a/z.conf:1"},
+		{"confdir: a hidden file", with(conf("port 123\nconfdir /etc/a\n"), "/etc/a/.a.conf", "port 0\n"), "123 | /etc/chrony.conf:1"},
+		{"sourcedir", with(conf("port 0\nsourcedir /etc/a\n"), "/etc/a/x.sources", "port 1\n"), "0 | /etc/chrony.conf:1"},
+		{"an option with the usual file", with(conf("port 0\n"), args, "OPTIONS=\"-4 -F2 -u chrony -f /etc/chrony.conf\"\n"), "0 | /etc/chrony.conf:1"},
+		{"another file", with(conf("port 0\n"), args, "OPTIONS=\"-F 2 -4f/etc/hunter2\"\n"), other + unit},
+		{"settings on the command line", with(conf("port 0\n"), args, "OPTIONS=\"-F 2 'port 123'\"\n"), other + unit},
+		{"another command", with(conf("port 0\n"), "/etc/systemd/system/chronyd.service.d/x.conf", "[Service]\nExecStart=\nExecStart=/usr/sbin/chronyd -f /srv/x\n"), other + "/etc/systemd/system/chronyd.service.d/x.conf:3)"},
+		{"a wrapper", with(conf("port 0\n"), "/etc/systemd/system/chronyd.service.d/x.conf", "[Service]\nExecStart=\nExecStart=/bin/sh -c '/usr/sbin/chronyd -f /etc/hunter2'\n"), other + "/etc/systemd/system/chronyd.service.d/x.conf:3)"},
+		{"a command before it", with(conf("port 0\n"), "/etc/systemd/system/chronyd.service.d/x.conf", "[Service]\nExecStartPre=/bin/sh -c hunter2\n"), "0 | /etc/chrony.conf:1"},
+		{"a file mounted over it", with(conf("port 0\n"), "/etc/systemd/system/chronyd.service.d/x.conf", "[Service]\nBindReadOnlyPaths=/srv/hunter2:/etc/chrony.conf\n"), "? chronyd.service can give chronyd another /etc/chrony.conf than that of the host (/etc/systemd/system/chronyd.service.d/x.conf:2)"},
+		{"a masked unit", with(conf("port 0\n"), "/etc/systemd/system/chronyd.service", "\x00/dev/null"), "0 | /etc/chrony.conf:1"},
+		{"no file, but the program", conf("\x00"), nothing},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, f := collectOf[Chrony](t, chronyCollector{}, logsTimeHost(t, tt.changes), false)
+			got := said(f, "settings", "port", c.Settings)
+			if !f.Complete {
+				got = "? " + strings.Join(f.Skipped, "; ")
+			}
+			if got != tt.want || !c.Present {
+				t.Errorf("got  %s (present %v)\nwant %s", got, c.Present, tt.want)
+			}
+			noHunter2(t, f)
+		})
+	}
+	if c, f := collectOf[Chrony](t, chronyCollector{}, logsTimeHost(t, map[string]string{chronyConf: "\x00", "/usr/sbin/chronyd": "\x00"}), false); c.Present || !f.Complete {
+		t.Errorf("no chrony: %+v %+v", c, f)
+	}
+	for _, file := range []string{chronyConf, "/etc/chrony.d", "/etc/chrony.d/a.conf"} {
+		m := logsTimeHost(t, map[string]string{chronyConf: "port 0\nconfdir /etc/chrony.d\n", "/etc/chrony.d/a.conf": ""}).SetError(file, fs.ErrPermission)
+		if _, f := collectOf[Chrony](t, chronyCollector{}, m, false); f.Complete {
+			t.Errorf("%s cannot be read, and the facts are complete", file)
+		}
+	}
+}
+
+func FuzzChronyConf(f *testing.F) {
+	f.Add([]byte("port 0\nPORT x\ninclude /etc/chrony.conf\nconfdir /etc /usr/lib\n! x\ninclude [\n"))
+	fuzzCollector(f, chronyCollector{}, chronyConf, "logs-time/rocky-9")
+}
+
+func TestRsyslogNetworkInputs(t *testing.T) {
+	const include = "/etc/rsyslog.d/x.conf"
+	tests := []struct{ name, text, want string }{
+		{"nothing", "", ""},
+		{"a module", `module(load="imtcp")`, "imtcp:1"},
+		{"a path of the old syntax", "\n$ModLoad /usr/lib64/rsyslog/imudp.so", "imudp:2"},
+		{"both", "input(\n type = \"IMRELP\"\n port=\"2514\")", "imrelp:2"},
+		{"directives", "$InputTCPServerRun 514\n $udpserverrun 514", "$inputtcpserverrun:1 $udpserverrun:2"},
+		{"two in a line", `module(load="imtcp") input(type="imtcp" port="514")`, "imtcp:1 imtcp:1"},
+		{"in a block", `if $x == "y" then { input(type="imptcp") }`, "imptcp:1"},
+		{"comments", "#module(load=\"imtcp\")\nmodule(load=\"imfile\") # not imtcp", ""},
+		{"no comment", `module(load="a" x="\"#") module(load="imtcp")`, "imtcp:1"},
+		{"another name", "$InputTCPServerStreamDriverMode 1\nmodule(load=\"myimtcp\")\nmodule(load=\"omfwd\")", ""},
+		{"an include in a block", `ruleset(name="x") { include(file="/etc/y.conf") }`, "? " + include + ":1: an include or a module that vmsctl does not follow"},
+		{"an include of two lines", "include(\n file=\"/etc/y.conf\")", "? " + include + ":1: an include or a module that vmsctl does not follow"},
+		{"a module that goes on", "$ModLoad im\\\n  tcp\n$ModLoad imudp", "imtcp:1 imudp:3"},
+		{"no end", "$ModLoad im\\", "? " + include + ":1: a line that goes on after the end of the file"},
+		{"a comment does not go on", "# x \\\nmodule(load=\"imtcp\")", "imtcp:2"},
+		{"a comment in a comment", `/* # */ module(load="imtcp")`, "? " + include + ":1: a comment that may end before the end of its line"},
+		{"a line of a comment", "/*\n# old */ module(load=\"imtcp\")", "? " + include + ":2: a comment that may end before the end of its line"},
+		{"ZeroMQ", `input(type="imczmq" endpoints="@tcp://*:24555")`, "imczmq:1"},
+		{"an include of a variable", "include(file=`echo $HUNTER2hunter2`)", "? " + include + ":1: an include or a module that vmsctl does not follow"},
+		{"an include of two patterns", "$IncludeConfig /etc/y.conf /etc/z.conf", "? " + include + ":1: an include or a module that vmsctl does not follow"},
+		{"a module of a variable", "module(load=`echo $M`)", "? " + include + ":1: an include or a module that vmsctl does not follow"},
+		{"a # in single quotes", `if $msg contains '#' then stop module(load="imtcp")`, "imtcp:1"},
+		{"a comment with an apostrophe", `module(load="imfile") # don't load imtcp`, ""},
+		{"an include that is off", `# include(`, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r, f := collectOf[Rsyslog](t, rsyslogCollector{}, logsTimeHost(t, map[string]string{include: tt.text + "\n"}), false)
+			var got []string
+			for _, i := range r.NetworkInputs {
+				got = append(got, i.Name+strings.TrimPrefix(i.Where, include))
+			}
+			if len(f.Partial) > 0 {
+				got = append(got, "? "+strings.Join(f.Skipped, "; "))
+			}
+			if s := strings.Join(got, " "); s != tt.want {
+				t.Errorf("got  %s (complete %v)\nwant %s", s, f.Complete, tt.want)
+			}
+			noHunter2(t, f)
+		})
+	}
+	for _, line := range []string{
+		`$IncludeConfig /etc/extra/*.conf # all of them`,
+		`$IncludeConfig "/etc/extra/x.conf"`,
+		`include(file="/etc/extra/*.conf" mode="optional") # was include(file="/etc/old/*.conf")`,
+		`include(mode="optional" file="/etc/extra/x.conf")`,
+	} {
+		r, f := collectOf[Rsyslog](t, rsyslogCollector{}, logsTimeHost(t, map[string]string{include: line + "\n", "/etc/extra/x.conf": "input(type=\"imudp\")\n"}), false)
+		if len(r.NetworkInputs) != 1 || r.NetworkInputs[0].Where != "/etc/extra/x.conf:1" || len(f.Partial)+len(f.Skipped) > 0 {
+			t.Errorf("%s: %+v %+v", line, r.NetworkInputs, f)
+		}
+	}
+	for options, want := range map[string]int{"": 0, "-f /etc/hunter2": 1} {
+		r, f := collectOf[Rsyslog](t, rsyslogCollector{}, logsTimeHost(t, map[string]string{rsyslogConf: "\x00", "/etc/sysconfig/rsyslog": "SYSLOGD_OPTIONS=\"" + options + "\"\n"}), false)
+		if r.Present || len(f.Unknown) != want {
+			t.Errorf("no rsyslog.conf, %q: %+v %+v", options, r, f)
+		}
+		noHunter2(t, f)
+	}
+	for options, known := range map[string]bool{"-4 -x": true, "-f /etc/rsyslog.conf": true, "-f/srv/hunter2": false, "-T /srv": false} {
+		_, f := collectOf[Rsyslog](t, rsyslogCollector{}, logsTimeHost(t, map[string]string{"/etc/sysconfig/rsyslog": "SYSLOGD_OPTIONS=\"" + options + "\"\n"}), false)
+		if known != (len(f.Partial) == 0) {
+			t.Errorf("%s: %+v", options, f)
+		}
+		noHunter2(t, f)
+	}
+}
