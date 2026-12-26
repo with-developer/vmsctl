@@ -178,7 +178,7 @@ root(GID 0), wheel, sudo, admin 그룹의 구성원을 나열합니다. 해당 �
 
 wheel 그룹 구성원만 su를 쓸 수 있음 — 심각도 높음, 설정 하나를 비교합니다.
 
-su의 PAM 스택과 `su -`가 쓰는 서비스인 su-l의 스택에 wheel 그룹(또는 group=으로 지정한 그룹) 밖의 사용자를 거부하는 pam_wheel 줄이 있는지, 또는 su 자체가 권한으로 제한되어 있는지(root 소유, 그룹은 wheel, sudo, admin, adm 중 하나, setuid, 다른 사용자는 실행 불가) 확인합니다. trust나 deny가 붙은 줄, 거부하지 않는 제어값(optional, sufficient), 스택에서 더 앞에 있는 sufficient 규칙, 일부 사용자에게 이 줄을 건너뛰게 하는 pam_succeed_if 같은 규칙은 su를 제한하지 못합니다. 모든 계정이 속한 그룹을 지정해도 마찬가지입니다. 관리자 그룹인지 판단할 수 없으면 ERROR가 됩니다. 사람이 로그인하는 계정이 모두 그 그룹에 속해 있거나, 여러 계정의 기본 그룹이거나, 많은 시스템에서 새 계정이 자동으로 들어가는 users이거나, /etc/group에 없고 /etc/nsswitch.conf에 있는 다른 서비스(LDAP 같은 디렉터리 서비스나 vmsctl이 모르는 서비스)에서 올 수 있는 그룹인 경우입니다. wheel, sudo, admin, adm은 누가 속해 있든 관리자 그룹으로 봅니다. runuser는 root만 쓸 수 있어 확인하지 않습니다.
+su의 PAM 스택과 `su -`가 쓰는 서비스인 su-l의 스택에 wheel 그룹(또는 group=으로 지정한 그룹) 밖의 사용자를 거부하는 pam_wheel 줄이 있는지, 또는 su 자체가 권한으로 제한되어 있는지(root 소유, 그룹은 wheel, sudo, admin, adm 중 하나, setuid, 다른 사용자는 실행 불가) 확인합니다. trust나 deny가 붙은 줄, 거부하지 않는 제어값(optional, sufficient), 스택에서 더 앞에 있는 sufficient 규칙, 일부 사용자에게 이 줄을 건너뛰게 하는 pam_succeed_if 같은 규칙은 su를 제한하지 못합니다. 모든 계정이 속한 그룹을 지정해도 마찬가지입니다. 관리자 그룹인지 판단할 수 없으면 ERROR가 됩니다. 사람이 로그인하는 계정이 모두 그 그룹에 속해 있거나, 여러 계정의 기본 그룹이거나, 많은 시스템에서 새 계정이 자동으로 들어가는 users이거나, /etc/nsswitch.conf가 그룹을 찾도록 지정한 다른 서비스(LDAP 같은 디렉터리 서비스나 vmsctl이 모르는 서비스)에 그 그룹이나 추가 구성원이 있을 수 있는 경우입니다. wheel, sudo, admin, adm은 누가 속해 있든 관리자 그룹으로 봅니다. runuser는 root만 쓸 수 있어 확인하지 않습니다.
 
 **이유.** 제한이 없으면 root 비밀번호를 알게 된 사용자는 누구나 su로 root가 될 수 있습니다.
 
@@ -1124,7 +1124,7 @@ root(GID 0), wheel, sudo, admin 그룹의 구성원을 나열합니다. 해당 �
 
 wheel 그룹 구성원만 su를 쓸 수 있음 — 심각도 높음, 설정 하나를 비교합니다.
 
-su의 PAM 스택과 `su -`가 쓰는 서비스인 su-l의 스택에 wheel 그룹(또는 group=으로 지정한 그룹) 밖의 사용자를 거부하는 pam_wheel 줄이 있는지, 또는 su 자체가 권한으로 제한되어 있는지(root 소유, 그룹은 wheel, sudo, admin, adm 중 하나, setuid, 다른 사용자는 실행 불가) 확인합니다. trust나 deny가 붙은 줄, 거부하지 않는 제어값(optional, sufficient), 스택에서 더 앞에 있는 sufficient 규칙, 일부 사용자에게 이 줄을 건너뛰게 하는 pam_succeed_if 같은 규칙은 su를 제한하지 못합니다. 모든 계정이 속한 그룹을 지정해도 마찬가지입니다. 관리자 그룹인지 판단할 수 없으면 ERROR가 됩니다. 사람이 로그인하는 계정이 모두 그 그룹에 속해 있거나, 여러 계정의 기본 그룹이거나, 많은 시스템에서 새 계정이 자동으로 들어가는 users이거나, /etc/group에 없고 /etc/nsswitch.conf에 있는 다른 서비스(LDAP 같은 디렉터리 서비스나 vmsctl이 모르는 서비스)에서 올 수 있는 그룹인 경우입니다. wheel, sudo, admin, adm은 누가 속해 있든 관리자 그룹으로 봅니다. runuser는 root만 쓸 수 있어 확인하지 않습니다.
+su의 PAM 스택과 `su -`가 쓰는 서비스인 su-l의 스택에 wheel 그룹(또는 group=으로 지정한 그룹) 밖의 사용자를 거부하는 pam_wheel 줄이 있는지, 또는 su 자체가 권한으로 제한되어 있는지(root 소유, 그룹은 wheel, sudo, admin, adm 중 하나, setuid, 다른 사용자는 실행 불가) 확인합니다. trust나 deny가 붙은 줄, 거부하지 않는 제어값(optional, sufficient), 스택에서 더 앞에 있는 sufficient 규칙, 일부 사용자에게 이 줄을 건너뛰게 하는 pam_succeed_if 같은 규칙은 su를 제한하지 못합니다. 모든 계정이 속한 그룹을 지정해도 마찬가지입니다. 관리자 그룹인지 판단할 수 없으면 ERROR가 됩니다. 사람이 로그인하는 계정이 모두 그 그룹에 속해 있거나, 여러 계정의 기본 그룹이거나, 많은 시스템에서 새 계정이 자동으로 들어가는 users이거나, /etc/nsswitch.conf가 그룹을 찾도록 지정한 다른 서비스(LDAP 같은 디렉터리 서비스나 vmsctl이 모르는 서비스)에 그 그룹이나 추가 구성원이 있을 수 있는 경우입니다. wheel, sudo, admin, adm은 누가 속해 있든 관리자 그룹으로 봅니다. runuser는 root만 쓸 수 있어 확인하지 않습니다.
 
 **이유.** 제한이 없으면 root 비밀번호를 알게 된 사용자는 누구나 su로 root가 될 수 있습니다.
 
