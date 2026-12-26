@@ -1176,6 +1176,7 @@ type shellFile struct {
 	sourced   bool          // another file sources this one
 	masks     []shellListed // its umask commands
 	timeouts  []shellListed // its changes to TMOUT
+	failed    []*shellNode  // the commands that an error may end, with the rest of what the shell reads together with them
 }
 
 // shellListed is a command of a file that a list of the facts has at index at.
@@ -1247,6 +1248,8 @@ func addNote(notes []string, note string) []string {
 var (
 	shellAssignRe = regexp.MustCompile(`(?s)^([A-Za-z_]\w*)(\[[^]]*\])?(\+?)=(.*)$`)
 	// ${TMOUT:=600} and $((TMOUT = 0)) set the variable wherever they are.
+	// ${X:?} fails when X is not set, and ${X:=1} when it is read-only.
+	expansionFailsRe = regexp.MustCompile(`\$\{!?([\w@*]+)(?:\[[^]]*\])?:?([?=])`)
 	expansionSetsRe  = regexp.MustCompile(`\$\{TMOUT:?=|\$\(\([^)]*(?:\bTMOUT\s*(?:[-+*/%&|^]|<<|>>)?=[^=]|\bTMOUT\s*(?:\+\+|--)|(?:\+\+|--)\s*TMOUT\b)`)
 	arithmeticSetsRe = regexp.MustCompile(`\bTMOUT\s*(?:(?:[-+*/%&|^]|<<|>>)?=(?:[^=]|$)|\+\+|--)|(?:\+\+|--)\s*TMOUT\b`)
 	// Text that sets one of the two once a shell runs it.
@@ -1287,10 +1290,16 @@ func (c *shellFile) command(cmd shellCommand) {
 		}
 	}
 	assigned, words, _ := cmd.split()
+	if len(words) > 0 && slices.ContainsFunc(cmd.words, c.expansionFails) {
+		c.fail()
+	}
 	setsTMOUT := slices.ContainsFunc(assigned, func(w shellWord) bool { return strings.HasPrefix(w.text, "TMOUT") })
 	if len(words) == 0 {
 		if len(assigned) == len(cmd.words) {
 			for _, w := range assigned {
+				if m := shellAssignRe.FindStringSubmatch(w.text); s.readOnly[m[1]] || c.expansionFails(w) {
+					c.fail()
+				}
 				c.assign(w, false)
 			}
 		}
@@ -1335,6 +1344,9 @@ func (c *shellFile) command(cmd shellCommand) {
 		}
 		if s.execs[name] {
 			c.leave("exec", words)
+		}
+		if s.failing[name] {
+			c.fail()
 		}
 	}
 	if name == "source" || name == "." {
@@ -1415,6 +1427,24 @@ func (c *shellFile) leave(name string, args []shellWord) {
 	}
 }
 
+// expansionFails reports whether an expansion in a word may end the command by an error.
+func (c *shellFile) expansionFails(w shellWord) bool {
+	if n := len(w.raw); strings.HasPrefix(w.raw, "'") && strings.IndexByte(w.raw[1:], '\'') == n-2 {
+		return false // text
+	}
+	return slices.ContainsFunc(expansionFailsRe.FindAllStringSubmatch(w.own, -1), func(m []string) bool { return m[2] == "?" || c.scanner.readOnly[m[1]] })
+}
+
+// fail notes that an error may end the command being read, and with it what follows on the line. In a function, it
+// does where that is called.
+func (c *shellFile) fail() {
+	if k := slices.IndexFunc(c.reader.blocks, func(b shellBlock) bool { return b.function != "" }); k >= 0 {
+		c.scanner.failing[c.reader.blocks[k].function] = true
+		return
+	}
+	c.failed = append(c.failed, c.reader.node)
+}
+
 // assign reads NAME=value, which readonly may make read-only.
 func (c *shellFile) assign(w shellWord, readonly bool) {
 	m := shellAssignRe.FindStringSubmatch(w.text)
@@ -1438,16 +1468,17 @@ func (c *shellFile) goesOn(event, listed int) {
 		return
 	}
 	for k := range c.scanner.events[event:] {
-		c.scanner.events[event+k].cond = c.cond
+		c.scanner.events[event+k].cond = c.cond || c.scanner.events[event+k].cond
 	}
 	for k := range c.scanner.env.TMOUT[listed:] {
-		c.scanner.env.TMOUT[listed+k].Conditional = c.cond
+		c.scanner.env.TMOUT[listed+k].Conditional = c.cond || c.scanner.env.TMOUT[listed+k].Conditional
 	}
 }
 
 func (c *shellFile) event(e shellEvent) {
-	e.cond, e.end, e.source, e.node = c.outer || c.cond && !c.reader.certain(), c.mayEnd(), c.src, c.reader.node
 	s := c.scanner
+	failed := slices.ContainsFunc(c.failed, func(n *shellNode) bool { return !n.inSubshell(s.lastPipe) })
+	e.cond, e.end, e.source, e.node = c.outer || failed || c.cond && !c.reader.certain(), c.mayEnd(), c.src, c.reader.node
 	s.events = append(s.events, e)
 	if e.kind != "readonly" {
 		c.timeouts = append(c.timeouts, shellListed{len(s.env.TMOUT), e.node})
@@ -1458,13 +1489,18 @@ func (c *shellFile) event(e shellEvent) {
 // declare reads the arguments of export, readonly, declare, typeset and local.
 func (c *shellFile) declare(name string, args []shellWord) {
 	readonly, odd := name == "readonly", false
+	fixed := readonly // an assignment to it may be an error: it is read-only, or an integer
 	for _, w := range args {
+		if n, _, _ := strings.Cut(w.text, "="); fixed && n != "TMOUT" && !c.reader.within(func(b shellBlock) bool { return b.kind == "(" }) {
+			c.scanner.readOnly[n] = true
+		}
 		switch {
 		case strings.HasPrefix(w.text, "-"):
 			if strings.ContainsAny(w.text, "fF") {
 				return // functions
 			}
 			readonly = readonly || strings.Contains(w.text, "r")
+			fixed = fixed || name != "local" && name != "export" && strings.ContainsAny(w.text, "ir")
 			odd = odd || strings.ContainsAny(w.text, "aA") || name != "export" && strings.Contains(w.text, "n") // an array or a reference
 		case odd && strings.HasPrefix(w.text, "TMOUT"):
 			c.scanner.unread("TMOUT", c.src)

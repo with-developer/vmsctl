@@ -680,6 +680,22 @@ func TestShellEnvLineOfTMOUT(t *testing.T) {
 	}
 }
 
+// An error in an expansion, or in an assignment to a read-only variable, ends the line it is on, but not the file.
+func TestShellEnvErrorOnTheLine(t *testing.T) {
+	checkLeft(t, map[string][]string{
+		"600": {
+			"echo ${x:?}\nTMOUT=600", "TMOUT=600; echo ${x:?}", "TMOUT=600 y=${x:?}", "echo '${x:?}'; TMOUT=600", "y=$(echo ${x:?}); TMOUT=600", "echo ${x:?} | cat; TMOUT=600", "echo ${x:?} & TMOUT=600", "eval ': ${x:?}'; TMOUT=600",
+			"f() { : ${x:?}; }\nTMOUT=600", "f() { : ${x:?}; }\nf\nTMOUT=600", "echo ${x//?/a} ${x:=1} ${#x} $?; TMOUT=600",
+			"readonly X=1\nX=2\nTMOUT=600", "readonly X=1\nTMOUT=600 X=2", "readonly X=1\nexport X=2; TMOUT=600", "readonly X=1\nX=2 true; TMOUT=600", "(readonly X)\nX=2; TMOUT=600", "X=2; TMOUT=600; readonly X", "readonly -f f\nf=1; TMOUT=600", "readonly TMOUT=600\nx=1; TMOUT=0",
+		},
+		"": {
+			"echo ${x:?}; TMOUT=600", "echo \"${x?m}\"; TMOUT=600", "y=${x:?}; TMOUT=600", "echo ${x:-${y:?}}; TMOUT=600", "echo ${x:?}; umask 022; readonly TMOUT=600", "f() { : ${x:?}; }\ng() { f; }\ng; TMOUT=600",
+			"readonly X=1; X=2; TMOUT=600", "readonly X=1\nX=2 TMOUT=600", "readonly X Y\nY+=1; TMOUT=600", "declare -r X=1\nX[0]=2; TMOUT=600", "readonly X\necho ${X:=2}; TMOUT=600", "readonly X=1\nf() { X=2; }\nf; TMOUT=600", "UID=0; TMOUT=600",
+			"declare -i x\nx=08; TMOUT=600", "readonly X; X=2; TMOUT=600; function f\n{ :; }",
+		},
+	})
+}
+
 // The in of a case may be on a line after it.
 func TestShellEnvCaseIn(t *testing.T) {
 	checkLeft(t, map[string][]string{

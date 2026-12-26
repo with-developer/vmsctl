@@ -145,7 +145,8 @@ func (shellEnvCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fa
 }
 
 func newShellScanner(ctx context.Context, fsys hostfs.FS) *shellScanner {
-	return &shellScanner{ctx: ctx, fsys: fsys, env: &ShellEnv{TMOUT: []ShellValue{}, Umask: []ShellValue{}, Path: []ShellValue{}, PathCurrentDir: []ShellPathEntry{}}, trees: map[string]*shellNode{}, loops: map[string][]string{}, read: map[string]bool{}, functions: map[string]bool{}, execs: map[string]bool{}, labels: map[string]string{}, shown: map[string]bool{}, globs: map[string][]string{}, timeouts: map[string]shellTexts{}, readers: map[string]truth{}, finders: map[string]truth{}, nodes: maxShellNodes}
+	return &shellScanner{ctx: ctx, fsys: fsys, env: &ShellEnv{TMOUT: []ShellValue{}, Umask: []ShellValue{}, Path: []ShellValue{}, PathCurrentDir: []ShellPathEntry{}}, trees: map[string]*shellNode{}, loops: map[string][]string{}, read: map[string]bool{}, functions: map[string]bool{}, execs: map[string]bool{}, failing: map[string]bool{},
+		readOnly: map[string]bool{"BASHOPTS": true, "BASH_VERSINFO": true, "EUID": true, "PPID": true, "SHELLOPTS": true, "UID": true}, labels: map[string]string{}, shown: map[string]bool{}, globs: map[string][]string{}, timeouts: map[string]shellTexts{}, readers: map[string]truth{}, finders: map[string]truth{}, nodes: maxShellNodes}
 }
 
 func (s *shellScanner) collect() (engine.Facts, error) {
@@ -267,6 +268,8 @@ type shellScanner struct {
 	// called with may be run.
 	functions map[string]bool
 	execs     map[string]bool // those of them that exec another program
+	failing   map[string]bool // those of them that may end by an error, with the rest of the line that calls them
+	readOnly  map[string]bool // the variables that an assignment fails for, which also ends the line
 	lastPipe  bool            // the last command of a pipeline may run in the shell itself (shopt -s lastpipe)
 	broken    string          // where a break out of the profile.d loop may skip every file after it
 	system    int             // how many of the events are of the system-wide files
@@ -488,7 +491,7 @@ func (s *shellScanner) file(name string, cond bool, end string, depth int) {
 		c.sourceEnd = c.mayEnd()
 		c.reader.src, c.reader.returned = c.src, l.ret
 		if c.reader.between() {
-			c.reader.extglob = s.extglob
+			c.failed, c.reader.extglob = nil, s.extglob
 		}
 		s.extglob = s.extglob || strings.Contains(l.raw, "extglob")
 		events, listed := len(s.events), len(s.env.TMOUT)
