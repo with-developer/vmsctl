@@ -129,6 +129,11 @@ func TestInterruptedTransactionGivesTheContextsError(t *testing.T) {
 			_, err := f.store.DeleteHost(ctx, 1)
 			return err
 		}},
+		{"delete the results of a profile", `INSERT INTO scans (host_row, received_at, scan_id, started_at, schema_version, tool_version, digest, doc)
+			VALUES (1, '2099-01-01T00:00:00.000Z', 'x', '2026-11-02T12:00:00Z', 1, 'x', 'x', x'00')`, func(ctx context.Context, f *apiFixture) error {
+			_, err := f.store.DeleteProfileResults(ctx, ActorCLI, "cli", 1, kisa)
+			return err
+		}},
 		{"reset a host's key", `UPDATE hosts SET pubkey = 'key'`, func(ctx context.Context, f *apiFixture) error {
 			_, err := f.store.ResetHostKey(ctx, 1, "")
 			return err

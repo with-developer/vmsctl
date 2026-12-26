@@ -219,7 +219,7 @@ func TestOnePushOrOneOfEachProfile(t *testing.T) {
 			for _, profile := range []string{kisa, essentials, "all"} {
 				var answer any
 				f.json(t, path+"&profile="+profile, &answer)
-				drop(answer, "id", "latestScan", "scan", "scans", "trend") // the numbers of the scans, and what is said of each scan
+				drop(answer, "id", "latestScan", "newestScan", "scan", "scans", "trend") // the numbers of the scans, and what is said of each scan
 				if points, ok := answer.(map[string]any)["points"]; ok {
 					answer = points
 				}

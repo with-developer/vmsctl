@@ -1,6 +1,6 @@
 import { DemoError, demoRequest } from "./demoApi";
 import type { Translate } from "./i18n";
-import type { CheckInfo, AgentInfo, ControlDetail, ControlInfo, ControlSummary, Diff, HostDetail, HostSummary, LabelUse, Matrix, NewWaiver, Overview, ProfileList, ScanDoc, ScanJob, Session, TrendPoint, Waiver, WaiverList } from "./types";
+import type { CheckInfo, AgentInfo, ControlDetail, ControlInfo, ControlSummary, DeletedResults, Diff, HostDetail, HostSummary, LabelUse, Matrix, NewWaiver, Overview, ProfileList, ScanDoc, ScanJob, Session, TrendPoint, Waiver, WaiverList } from "./types";
 
 /** A failed request: the server's status and message, or status 0 when the server could not be reached at all. */
 export class ApiError extends Error {
@@ -192,6 +192,8 @@ export const api = {
   host: (id: number, staleDays: number) => request<HostDetail>(withProfile(`/api/v1/hosts/${id}?staleDays=${staleDays}`)),
   hostAgent: (id: number) => request<AgentInfo>(`/api/v1/hosts/${id}/agent`),
   requestScan: (id: number, profile: string) => request<{ job: ScanJob }>(`/api/v1/hosts/${id}/scan`, { method: "POST", headers: json, body: JSON.stringify({ profile }) }),
+  /** Deletes the results of a profile that a host's latest scan was not made with. */
+  deleteProfile: (id: number, profile: string) => request<DeletedResults>(`/api/v1/hosts/${id}/profiles/delete`, { method: "POST", headers: json, body: JSON.stringify({ profile }) }),
   scan,
   /** A stored result without the cache: for reading many at once. */
   scanUncached: (id: number) => request<ScanDoc>(`/api/v1/scans/${id}`),

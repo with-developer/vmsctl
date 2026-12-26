@@ -95,7 +95,7 @@ export function filterWaivers(list: WaiverList, params: URLSearchParams): Waiver
 export async function demoRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const url = new URL(path, "http://demo.invalid");
   const method = init?.method ?? "GET";
-  if (url.pathname === "/api/v1/session") return { authenticated: true, name: "demo", scope: "api", canScan: false, canWaive: false } as T;
+  if (url.pathname === "/api/v1/session") return { authenticated: true, name: "demo", scope: "api", canScan: false, canWaive: false, canDelete: false } as T;
   if (url.pathname === "/api/v1/login" || url.pathname === "/api/v1/logout") return { ok: true, name: "demo" } as T;
   if (method !== "GET") throw new DemoError(403, "this is a demo with made-up data: nothing can be changed here");
   const data = await load();

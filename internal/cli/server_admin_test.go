@@ -358,3 +358,60 @@ func TestVerifyErrorOfAPanic(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// "server host delete --profile" deletes the results of one profile, once it is confirmed, and never the whole host.
+func TestServerHostDeleteProfile(t *testing.T) {
+	db := filepath.Join(t.TempDir(), "s.db")
+	srv := func(args ...string) (int, string, string) {
+		return runIn(t, "", append([]string{"server", "--db", db}, args...)...)
+	}
+	_, out, _ := srv("token", "create", "--name", "web-01", "--host", "web-01")
+	ingest := tokenRe.FindString(out)
+	store, err := server.OpenStore(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	web := httptest.NewServer(server.New(server.Config{Store: store, Rate: 100000}).Handler())
+	t.Cleanup(func() { web.Close(); _ = store.Close() })
+	raw, err := os.ReadFile(filepath.Join("..", "output", "testdata", "report", "web-01.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := strings.ReplaceAll(string(raw), `"kisa-2026"`, `"essentials"`)
+	other = regexp.MustCompile(`("scan":\s*\{\s*"id":\s*")[^"]+`).ReplaceAllString(other, "${1}0190aaaa-0000-7000-8000-000000000001")
+	file := filepath.Join(t.TempDir(), "other.json")
+	if err := os.WriteFile(file, []byte(other), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{file, filepath.Join("..", "output", "testdata", "report", "web-01.json")} {
+		if code, out, errOut := runIn(t, ingest, "push", name, "--server", web.URL); code != ExitOK {
+			t.Fatalf("push: %d %q %q", code, out, errOut)
+		}
+	}
+	for _, tc := range []struct {
+		args []string
+		says string
+	}{
+		{[]string{"1", "--profile", "essentials"}, "add --yes to confirm"},
+		{[]string{"1", "--profile", "", "--yes"}, "--profile is empty"},
+		{[]string{"1", "--profile", "kisa-2026", "--yes"}, "latest scan was made with this profile"},
+		{[]string{"1", "--profile", "nothing", "--yes"}, "has no result of this profile"},
+		{[]string{"7", "--profile", "essentials", "--yes"}, "no host 7"},
+	} {
+		if code, out, errOut := srv(append([]string{"host", "delete"}, tc.args...)...); code != ExitError || out != "" || !strings.Contains(errOut, tc.says) {
+			t.Errorf("%q: %d %q %q", tc.args, code, out, errOut)
+		}
+	}
+	if _, out, _ := srv("stats"); !strings.Contains(out, "hosts: 1") || !strings.Contains(out, "scans: 2") {
+		t.Errorf("stats after the refusals: %q", out)
+	}
+	if code, out, errOut := srv("host", "delete", "1", "--profile", "essentials", "--yes"); code != ExitOK || !strings.Contains(out, `profile "essentials" of host 1 were deleted: 1 scans, and 0 more`) {
+		t.Errorf("delete: %d %q %q", code, out, errOut)
+	}
+	if _, out, _ := srv("stats"); !strings.Contains(out, "hosts: 1") || !strings.Contains(out, "scans: 1") {
+		t.Errorf("stats: %q", out)
+	}
+	if code, out, errOut := srv("verify"); code != ExitOK {
+		t.Errorf("verify: %d %q %q", code, out, errOut)
+	}
+}

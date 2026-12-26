@@ -5,6 +5,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -89,7 +90,7 @@ func TestSignedScansOfTwoProfilesAtTheSameTime(t *testing.T) {
 
 // What a signed result has to be newer than. kisa started at 1000 and essentials at 2000; the host's scan with both at 500.
 func TestSignedResultsDoNotGoBackInAProfile(t *testing.T) {
-	const same, overlap = "newer than the host's latest scan with the same profile", "more than an hour before"
+	const same, none, overlap = "latest scan with the same profile (", "latest scan, as it has no control of any profile (", "more than an hour before"
 	one := func(profile string) profileStatuses { return profileStatuses{profile: {"C-1": "PASS"}} }
 	two := profileStatuses{kisa: {"C-1": "PASS"}, essentials: {"C-1": "PASS"}}
 	for _, tc := range []struct {
@@ -107,7 +108,7 @@ func TestSignedResultsDoNotGoBackInAProfile(t *testing.T) {
 		{"of both, newer than both", 2001, two, ""},
 		{"of a profile the host never had", 10, one("x-pack"), ""},
 		{"of a profile the host never had, long ago", 2000 - 3601, one("x-pack"), overlap},
-		{"of no profile, newer than one of them", 1500, profileStatuses{}, same},
+		{"of no profile, newer than one of them", 1500, profileStatuses{}, none},
 		{"of no profile, newer than both", 2001, profileStatuses{}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -149,11 +150,14 @@ func TestSignedResultWithoutAControlIsNotOvertaken(t *testing.T) {
 		if code := s.send(t, s.doc(t, tc.id, tc.start, tc.of)); code != tc.want {
 			t.Errorf("%s: %d %s", tc.id, code, s.lastRefusal)
 		}
+		if tc.want == http.StatusConflict && !strings.Contains(s.lastRefusal, "latest scan, which has no control of any profile (") {
+			t.Errorf("%s: %s", tc.id, s.lastRefusal)
+		}
 	}
 }
 
-// Whatever a host sends in whatever order, and whatever is pruned in between, a result that was received once and is not stored any
-// more is never accepted again, and no profile goes back to an older result.
+// Whatever a host sends in whatever order, and whatever is pruned or deleted with its profile in between, a result that was received once
+// and is not stored any more is never accepted again, and no profile goes back to an older result.
 func TestSignedResultsAreNeverReplayed(t *testing.T) {
 	seeds := 40
 	if testing.Short() {
@@ -163,7 +167,7 @@ func TestSignedResultsAreNeverReplayed(t *testing.T) {
 	for seed := range seeds {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) { replayWorld(t, rand.New(rand.NewPCG(uint64(seed), 764)), seen) })
 	}
-	for _, what := range []string{"accepted", "accepted out of order", "refused", "pruned", "replay of a pruned one", "retry"} {
+	for _, what := range []string{"accepted", "accepted out of order", "refused", "pruned", "deleted", "replay of a pruned one", "replay of a deleted one", "retry"} {
 		if seen[what] == 0 {
 			t.Errorf("the test never had: %s", what)
 		}
@@ -181,6 +185,7 @@ func replayWorld(t *testing.T, rnd *rand.Rand, seen map[string]int) {
 		id       string
 		start    int
 		profiles []string
+		deleted  bool // the results of one of its profiles were deleted after it was received
 	}
 	var accepted []sent
 	stored := func(id string) bool {
@@ -196,6 +201,13 @@ func replayWorld(t *testing.T, rnd *rand.Rand, seen map[string]int) {
 		f.clock = f.clock.Add(time.Duration(rnd.IntN(600)) * time.Second)
 		now := int(f.clock.Sub(s.base).Seconds())
 		switch {
+		case rnd.IntN(10) < 1:
+			if profile := deleteSome(t, f, rnd, all); profile != "" {
+				seen["deleted"]++
+				for i := range accepted {
+					accepted[i].deleted = accepted[i].deleted || slices.Contains(accepted[i].profiles, profile)
+				}
+			}
 		case rnd.IntN(10) < 2:
 			n, err := f.store.Prune(t.Context(), time.Duration(1+rnd.IntN(3600))*time.Second)
 			if err != nil {
@@ -208,6 +220,8 @@ func replayWorld(t *testing.T, rnd *rand.Rand, seen map[string]int) {
 			switch code := s.send(t, old.doc); {
 			case was && code == http.StatusOK:
 				seen["retry"]++
+			case !was && code == http.StatusConflict && old.deleted:
+				seen["replay of a deleted one"]++
 			case !was && code == http.StatusConflict:
 				seen["replay of a pruned one"]++
 			default:

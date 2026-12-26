@@ -539,6 +539,8 @@ type HostDetail struct {
 	Profiles []string     `json:"profiles"`
 	Controls []ControlRow `json:"controls"`
 	Scans    []ScanRow    `json:"scans"`
+	// NewestScan is the host's latest scan, whichever profiles it was made with: the results of those cannot be deleted (ErrProfileInUse).
+	NewestScan int64 `json:"newestScan"`
 	// Packs are the policy packs the latest scan was made with (ADR 0012, 0016), "" of none; without a choice, those of the latest results.
 	Packs []engine.PackInfo `json:"packs"`
 }
@@ -558,6 +560,9 @@ func (s *Store) Host(ctx context.Context, id int64, staleAfter time.Duration, pr
 	d.Packs = []engine.PackInfo{}
 	for _, r := range d.Results {
 		d.Profiles = append(d.Profiles, r.Profile)
+	}
+	if err := s.db.QueryRowContext(ctx, `SELECT COALESCE((SELECT id FROM scans WHERE host_row = ? ORDER BY received_at DESC, id DESC LIMIT 1), 0)`, id).Scan(&d.NewestScan); err != nil {
+		return nil, err
 	}
 	// The packs belong to the views of a pack's profile (IDs start with x-) and to the view of every profile: on a
 	// built-in profile's page a pack would look like it governs controls it does not.

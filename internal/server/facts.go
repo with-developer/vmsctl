@@ -79,9 +79,9 @@ func newFactsWriter(ctx context.Context, tx *sql.Tx) (*factsWriter, error) {
 		sql string
 	}{
 		// The scan can be gone, or have its rows, by the time its document was read: another process prunes, or fills the
-		// facts too. The document gives the same rows. (Once a scan is off scan_facts_todo, the trend keeps its error_check in
-		// memory: reportedScans, ADR 0025.)
-		{&w.profile, `INSERT INTO scan_profiles (scan_row, profile, revision, digest) SELECT id, ?, ?, ? FROM scans WHERE id = ? ON CONFLICT DO NOTHING`},
+		// facts too. The document gives the same rows. A profile whose results were deleted meanwhile has no controls, and gets no row.
+		// (Once a scan is off scan_facts_todo, the trend keeps its error_check in memory: reportedScans, ADR 0025.)
+		{&w.profile, `INSERT INTO scan_profiles (scan_row, profile, revision, digest) SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM scan_controls WHERE scan_row = ?1 AND profile = ?2) ON CONFLICT DO NOTHING`},
 		{&w.errorCheck, `UPDATE scan_controls SET error_check = ? WHERE scan_row = ? AND profile = ? AND control_id = ?`},
 		{&w.unknown, `UPDATE scan_controls SET error_check = NULL WHERE scan_row = ?`},
 		{&w.done, `DELETE FROM scan_facts_todo WHERE scan_row = ?`},
@@ -112,7 +112,7 @@ func (w *factsWriter) write(ctx context.Context, scanRow int64, f *scanFacts) er
 		f = &scanFacts{}
 	}
 	for id, p := range f.profiles {
-		if err := execPrepared(ctx, w.profile, id, p.revision, p.digest, scanRow); err != nil {
+		if err := execPrepared(ctx, w.profile, scanRow, id, p.revision, p.digest); err != nil {
 			return err
 		}
 	}

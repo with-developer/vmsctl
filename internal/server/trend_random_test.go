@@ -378,7 +378,21 @@ func (w *trendWorld) step() {
 			delete(w.last, gone.Name)
 			w.seen["deleted"]++
 		}
-	case n < 95:
+	case n < 94: // the results of a profile that the host's latest scan does not have
+		var host int64
+		var profile string
+		switch err := w.server.db.QueryRow(`SELECT p.host_row, p.profile FROM profile_scans p JOIN hosts h ON h.id = p.host_row AND h.kind = 'host' WHERE NOT EXISTS (SELECT 1 FROM profile_scans l WHERE l.profile = p.profile
+			AND l.scan_row = (SELECT id FROM scans WHERE host_row = p.host_row ORDER BY received_at DESC, id DESC LIMIT 1)) ORDER BY (p.host_row * 31 + p.scan_row * 17 + ?) % 101 LIMIT 1`, w.rng.IntN(101)).Scan(&host, &profile); {
+		case errors.Is(err, sql.ErrNoRows):
+			return
+		case err != nil:
+			w.t.Fatal(err)
+		}
+		if _, err := pick(w, []*Store{w.server, w.cli}).DeleteProfileResults(w.t.Context(), ActorCLI, "world", host, profile); err != nil {
+			w.t.Fatal(err)
+		}
+		w.seen["profile deleted"]++
+	case n < 97:
 		pruned, err := w.cli.Prune(w.t.Context(), time.Duration(5+w.rng.IntN(40))*24*time.Hour)
 		if err != nil {
 			w.t.Fatal(err)
@@ -386,7 +400,7 @@ func (w *trendWorld) step() {
 		if pruned > 0 {
 			w.seen["pruned"]++
 		}
-	case n < 97:
+	case n < 99:
 		w.openCLI()
 	}
 }
@@ -428,7 +442,7 @@ func (w *trendWorld) check(step int) {
 // fit into memory.
 func TestTrendIsWhatTheRowsSay(t *testing.T) {
 	t.Parallel()
-	const steps = 160
+	const steps = 180
 	for limit, seeds := range map[int]uint64{0: 2, 1: 1, 6000: 1} { // 30 seeds of each were run when this was written
 		for seed := range seeds {
 			t.Run(fmt.Sprintf("limit %d, seed %d", limit, seed), func(t *testing.T) {
@@ -441,7 +455,7 @@ func TestTrendIsWhatTheRowsSay(t *testing.T) {
 						w.check(step)
 					}
 				}
-				for _, what := range []string{"refused", "without facts", "waived", "replaced", "revoked", "deleted", "pruned", "worse", "fixed", "covered"} {
+				for _, what := range []string{"refused", "without facts", "waived", "replaced", "revoked", "deleted", "profile deleted", "pruned", "worse", "fixed", "covered"} {
 					if w.seen[what] == 0 {
 						t.Errorf("nothing was %s in this run: it does not test that", what)
 					}

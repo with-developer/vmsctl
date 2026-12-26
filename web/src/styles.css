@@ -366,6 +366,9 @@ tr.clickable:hover td { background: var(--sunk); }
 .host-more div { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: var(--space-12); }
 .host-more dt { color: var(--muted); }
 .host-more dd { margin: 0; overflow-wrap: anywhere; }
+.host-profiles { display: grid; gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
+.host-profiles li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-12); }
+.hosthead-main > :is(.host-delete, .done) { max-width: 44rem; margin-top: var(--space-12); }
 .other-profiles { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-8); }
 .empty > p + *, .since-none { margin-top: var(--space-12); }
 /* the controls: the list, and beside it the open one, which stays in view and scrolls by itself */

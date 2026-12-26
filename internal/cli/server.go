@@ -217,7 +217,7 @@ host by --host: it can only send results of that host, and its host ID is pinned
 	fl.StringVar(&name, "name", "", "a name to recognize the token by (required)")
 	fl.StringVar(&host, "host", "", "the host name the token may speak for; an ingest token may be bound to a prefix of names, such as 'ghcr.io/acme/*' for the CI of an organization")
 	fl.BoolVar(&anyHost, "any-host", false, "a token for every host")
-	fl.StringVar(&scope, "scope", server.ScopeIngest, "ingest (send results), api (read), operator (read, and ask agents for scans) or admin (what an operator may, and make and revoke the waivers kept by the server)")
+	fl.StringVar(&scope, "scope", server.ScopeIngest, "ingest (send results), api (read), operator (read, and ask agents for scans) or admin (what an operator may, make and revoke the waivers kept by the server, and delete the results of a profile a host left)")
 	fl.Var(newLongDuration(&expires, 0), "expires-in", "make the token expire after this long, such as 90d or 2160h (default: never)")
 	fl.StringVar(&key, "key", "", "bind the token to this public key (base64): it only accepts results signed with it")
 	_ = create.MarkFlagRequired("name")
@@ -602,19 +602,31 @@ result registers a key, which leaves a window in which unsigned results are acce
 		},
 	}
 	var yes bool
+	var profile string
 	del := &cobra.Command{
 		Use:   "delete ID",
-		Short: "Delete a host and all the results received from it",
+		Short: "Delete a host and all the results received from it, or those of one profile",
 		Long: `Delete removes a host and every scan of it. It is for a machine that was re-installed (its host ID
 changed, so the server refuses its results under the old name), or one that was retired. It cannot
-be undone: make a backup first, and pass --yes to confirm.`,
+be undone: make a backup first, and pass --yes to confirm.
+
+With --profile it removes only what the host reported of that profile. It is for a profile the host is not
+scanned with any more, so it is refused while the host's latest scan has it. A profile with a schedule of its own
+can be in use all the same: stop that schedule first, or the next scan brings it back. A scan that has results of other
+profiles too is kept as it was sent, and does not count for this one any more.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			id, err := strconv.ParseInt(args[0], 10, 64)
 			if err != nil || id < 1 {
 				return fmt.Errorf("%q is not a host ID (see: vmsctl server host list)", args[0])
 			}
-			if !yes {
+			one := cmd.Flags().Changed("profile")
+			switch {
+			case one && profile == "": // an empty variable of a script must not delete the host
+				return errors.New("--profile is empty: name the profile whose results to delete")
+			case !yes && one:
+				return fmt.Errorf("this deletes the results of profile %q of the host for good: add --yes to confirm", profile)
+			case !yes:
 				return errors.New("this deletes the host and all its results for good: add --yes to confirm")
 			}
 			store, err := openStore(cmd.Context(), cmd.ErrOrStderr(), *dbPath, existingDB)
@@ -622,6 +634,9 @@ be undone: make a backup first, and pass --yes to confirm.`,
 				return err
 			}
 			defer store.Close()
+			if one {
+				return deleteProfileResults(cmd, store, id, profile)
+			}
 			ok, err := store.DeleteHost(cmd.Context(), id)
 			if err != nil {
 				return err
@@ -634,9 +649,25 @@ be undone: make a backup first, and pass --yes to confirm.`,
 		},
 	}
 	del.Flags().BoolVar(&yes, "yes", false, "confirm the deletion")
+	del.Flags().StringVar(&profile, "profile", "", "delete only the results of this profile, which the host is not scanned with any more")
 	reset.Flags().StringVar(&newKey, "key", "", "the host's new public key (base64)")
 	cmd.AddCommand(list, del, reset)
 	return cmd
+}
+
+func deleteProfileResults(cmd *cobra.Command, store *server.Store, id int64, profile string) error {
+	d, err := store.DeleteProfileResults(cmd.Context(), server.ActorCLI, "cli", id, profile)
+	switch {
+	case errors.Is(err, server.ErrNotFound):
+		return fmt.Errorf("no host %d", id)
+	case err != nil:
+		return fmt.Errorf("host %d, profile %q: %w", id, profile, err)
+	}
+	fmt.Fprintf(cmd.OutOrStdout(), "the results of profile %q of host %d were deleted: %d scans, and %d more are kept for their other profiles\n", profile, id, d.Scans, d.Kept)
+	if d.Waivers > 0 {
+		fmt.Fprintf(cmd.OutOrStdout(), "%d waivers of the profile on this host were revoked\n", d.Waivers)
+	}
+	return nil
 }
 
 // readSecretFile reads a secret from a file only its owner can read.

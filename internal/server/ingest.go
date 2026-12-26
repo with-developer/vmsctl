@@ -94,6 +94,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/agent/jobs/{id}/fail", s.handleJobFail)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/scan", s.writeAPI(ScopeOperator, "an operator token or the session of one is required",
 		"this token may read, not ask for scans: use an operator token", s.handleScanRequest))
+	mux.HandleFunc("POST /api/v1/hosts/{id}/profiles/delete", s.writeAPI(ScopeAdmin, "an admin token or the session of one is required",
+		"this token may not delete results: use an admin token", s.handleDeleteProfile))
 	s.routesWaivers(mux)
 	s.routesRead(mux)
 	mux.Handle("GET /{path...}", s.webHandler())

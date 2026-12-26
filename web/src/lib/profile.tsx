@@ -23,9 +23,18 @@ interface ProfileState {
   list: ProfileList | null;
   selected: string;
   select: (id: string) => void;
+  /** The results that were just deleted, until the address changes. It is known here, as the page is made anew when the profile it shows is gone. */
+  deleted: DeletedProfile | null;
+  /** Says that the results of a profile of a host were deleted (or may have been: null), and asks for the profiles again. */
+  setDeleted: (deleted: DeletedProfile | null) => void;
 }
 
-const Ctx = createContext<ProfileState>({ ready: false, list: null, selected: "", select: () => {} });
+interface DeletedProfile {
+  host: number;
+  profile: string;
+}
+
+const Ctx = createContext<ProfileState>({ ready: false, list: null, selected: "", select: () => {}, deleted: null, setDeleted: () => {} });
 
 const KEY = "hostlint.profile";
 
@@ -42,9 +51,11 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
   const [list, setList] = useState<ProfileList | null>(null);
   const [selected, setSelected] = useState("");
   const [ready, setReady] = useState(false);
+  const [deleted, setDeleted] = useState<DeletedProfile | null>(null);
 
   const current = useRef("");
   current.current = selected;
+  const reload = useRef<() => void>(() => {});
 
   useEffect(() => {
     let alive = true;
@@ -66,6 +77,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
         },
       );
     void load();
+    reload.current = () => void load();
     const timer = setInterval(() => void load(), 5 * 60_000);
     const visible = () => document.visibilityState === "visible" && void load();
     document.addEventListener("visibilitychange", visible);
@@ -75,6 +87,12 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
       document.removeEventListener("visibilitychange", visible);
       setProfile(""); // signed out: nothing of this session is sent in the next one
     };
+  }, []);
+
+  useEffect(() => {
+    const on = () => setDeleted(null);
+    addEventListener("hashchange", on);
+    return () => removeEventListener("hashchange", on);
   }, []);
 
   const value = useMemo<ProfileState>(
@@ -91,8 +109,13 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
           // not remembered
         }
       },
+      deleted,
+      setDeleted: (d) => {
+        setDeleted(d);
+        reload.current();
+      },
     }),
-    [ready, list, selected],
+    [ready, list, selected, deleted],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

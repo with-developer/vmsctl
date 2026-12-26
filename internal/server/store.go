@@ -721,7 +721,7 @@ func (s *Store) IngestScan(ctx context.Context, cred *Credential, res *engine.Re
 		var row int64
 		switch err := tx.QueryRowContext(ctx, `UPDATE hosts SET host_id = ? WHERE name = ? AND host_id = '' RETURNING id`, hostID, name).Scan(&row); {
 		case err == nil:
-			if err := s.revokeWaiversOf(ctx, tx, received, actorServer, remote, row, "the host now sends a host ID"); err != nil {
+			if _, err := s.revokeWaiversOf(ctx, tx, received, actorServer, remote, row, "", "the host now sends a host ID"); err != nil {
 				return nil, err
 			}
 		case !errors.Is(err, sql.ErrNoRows):
@@ -826,8 +826,15 @@ func (s *Store) IngestScan(ctx context.Context, cred *Credential, res *engine.Re
 	if _, err := tx.ExecContext(ctx, `UPDATE hosts SET last_scan_at = ? WHERE id = ?`, received, hostRow); err != nil {
 		return nil, err
 	}
+	deleted, err := profileDeletions(ctx, tx, hostRow)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkNotDeleted(deleted, res); err != nil {
+		return nil, err
+	}
 	if in.key != "" {
-		if err := checkNotReplayed(ctx, tx, hostRow, scanRow, res); err != nil {
+		if err := checkNotReplayed(ctx, tx, hostRow, scanRow, res, deleted); err != nil {
 			return nil, err
 		}
 	}
