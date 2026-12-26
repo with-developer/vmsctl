@@ -140,7 +140,7 @@ func ReadResult(r io.Reader) (*engine.Result, error) {
 		} `json:"scan"`
 	}
 	if err := json.Unmarshal(data, &head); err != nil {
-		return nil, fmt.Errorf("not a vmsctl result: %w", err)
+		return nil, fmt.Errorf("not a vmsctl result: %w", jsonProblem(err))
 	}
 	switch {
 	case head.SchemaVersion == nil:
@@ -153,12 +153,25 @@ func ReadResult(r io.Reader) (*engine.Result, error) {
 	}
 	var res engine.Result
 	if err := json.Unmarshal(data, &res); err != nil {
-		return nil, fmt.Errorf("not a valid vmsctl result: %w", err)
+		return nil, fmt.Errorf("not a valid vmsctl result: %w", jsonProblem(err))
 	}
 	if err := checkResult(&res); err != nil {
 		return nil, fmt.Errorf("not a valid vmsctl result: %w", err)
 	}
 	return &res, nil
+}
+
+// jsonProblem says of a value of another type what it is in JSON: the text of encoding/json has the Go type that it did not fit.
+// The place can have keys of the document in it, so it is cut as well.
+func jsonProblem(err error) error {
+	var wrong *json.UnmarshalTypeError
+	switch {
+	case !errors.As(err, &wrong):
+		return err
+	case wrong.Field == "":
+		return fmt.Errorf("it is a JSON %s and not an object", cut(wrong.Value, 40))
+	}
+	return fmt.Errorf("%s cannot be a JSON %s", cut(wrong.Field, 80), cut(wrong.Value, 40))
 }
 
 func knownStatus(s engine.Status) bool { return slices.Contains(engine.Statuses(), s) }
