@@ -136,14 +136,14 @@ type WaivedBy struct {
 	Waivable   *Waivable      `json:"waivable,omitempty"`
 }
 
-// Waivable is the profile an asset's latest result was made with, where a waiver of the server could be made for a control of it: who
+// Waivable is the profile an asset's latest result of it was made with, where a waiver of the server could be made for a control of it: who
 // asks for the waiver sends it back, and is refused when a later result has another one by then. Digest is only of a policy pack's.
 type Waivable struct {
 	Revision int64  `json:"revision"`
 	Digest   string `json:"digest,omitempty"`
 }
 
-// finding is what an asset's latest result says of a control, as far as a waiver is concerned.
+// finding is what an asset's latest result of the profile says of a control, as far as a waiver is concerned.
 type finding struct {
 	status               string
 	errorCheck, revision sql.NullInt64
@@ -531,7 +531,7 @@ func addWaiver(ctx context.Context, tx *sql.Tx, by Actor, remote, batch string, 
 func fillFromLatest(ctx context.Context, tx *sql.Tx, w *Waiver, n NewWaiver) error {
 	a := &w.Asset
 	var scan sql.NullInt64
-	err := tx.QueryRowContext(ctx, `SELECT name, host_id, kind, (SELECT id FROM scans WHERE host_row = hosts.id ORDER BY received_at DESC, id DESC LIMIT 1) FROM hosts WHERE id = ?`, a.ID).
+	err := tx.QueryRowContext(ctx, `SELECT name, host_id, kind, `+latestResultOf("hosts.id", "?2")+` FROM hosts WHERE id = ?1`, a.ID, w.Profile).
 		Scan(&a.Name, &a.HostID, &a.Kind, &scan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return waiverErr(WaiverMissing, "no host or image %d", a.ID)
@@ -755,7 +755,7 @@ func (s *Store) Waivers(ctx context.Context, f WaiverFilter) (*WaiverList, error
 		  coalesce(`+waiverSQL("c", "w.asset", "?1")+`, 0), coalesce(c.title, ''), coalesce(c.severity, ''), coalesce(c.status, ''),
 		  EXISTS (SELECT 1 FROM waivers o WHERE o.asset = w.asset AND o.profile = w.profile AND o.control_id = w.control_id AND o.revision = p.revision
 		    AND o.digest IN ('', p.digest) AND o.revoked_at IS NULL AND o.expires >= substr(?1, 1, 10) AND o.id != w.id), `+findingColumns+`
-		FROM waivers w LEFT JOIN (`+latestAnyScans+`) l ON l.host_row = w.asset
+		FROM waivers w LEFT JOIN scans l ON l.id = `+latestResultOf("w.asset", "w.profile")+`
 		LEFT JOIN scan_controls c ON c.scan_row = l.id AND c.profile = w.profile AND c.control_id = w.control_id
 		`+findingProfile+`
 		WHERE (?2 = 0 OR w.asset = ?2) AND (?3 = '' OR w.batch = ?3)`, at, f.Asset, f.Batch)

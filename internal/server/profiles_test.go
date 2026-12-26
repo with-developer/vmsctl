@@ -24,20 +24,20 @@ func TestProfilesAreNotAddedUp(t *testing.T) {
 			t.Fatalf("%v: %d %v", d, code, out)
 		}
 	}
-	// kisa-2026: web-01, db-01 (the latest scan of mixed-01 is essentials). essentials: ess-01 and mixed-01.
+	// kisa-2026: web-01, db-01 and mixed-01, whose latest scan is of essentials. essentials: ess-01 and mixed-01.
 	var pr struct {
 		Profiles []ProfileUse      `json:"profiles"`
 		Default  string            `json:"default"`
 		Titles   map[string]string `json:"titles"`
 	}
 	f.json(t, "/api/v1/profiles", &pr)
-	if len(pr.Profiles) != 2 || pr.Profiles[0].Hosts != 2 || pr.Profiles[1].Hosts != 2 || pr.Default != "essentials" && pr.Default != "kisa-2026" {
+	if len(pr.Profiles) != 2 || pr.Profiles[0].Hosts != 3 || pr.Profiles[1].Hosts != 2 || pr.Default != "kisa-2026" {
 		t.Fatalf("profiles = %+v default %q", pr.Profiles, pr.Default)
 	}
 	var kisa, ess Overview
 	f.json(t, "/api/v1/overview?profile=kisa-2026", &kisa)
 	f.json(t, "/api/v1/overview?profile=essentials", &ess)
-	if kisa.Profile != "kisa-2026" || kisa.Hosts != 2 || kisa.HostsOther != 2 {
+	if kisa.Profile != "kisa-2026" || kisa.Hosts != 3 || kisa.HostsOther != 1 {
 		t.Errorf("kisa overview: hosts %d other %d profile %q", kisa.Hosts, kisa.HostsOther, kisa.Profile)
 	}
 	if ess.Hosts != 2 || ess.HostsOther != 2 {
@@ -64,7 +64,7 @@ func TestProfilesAreNotAddedUp(t *testing.T) {
 			t.Errorf("%s has counts of a profile it was not scanned with: %v", h.Name, h.Counts)
 		}
 	}
-	if !other["ess-01"] || !other["mixed-01"] || other["web-01"] || other["db-01"] {
+	if !other["ess-01"] || other["mixed-01"] || other["web-01"] || other["db-01"] {
 		t.Errorf("other profile = %v", other)
 	}
 	// The matrix leaves the other hosts out and says how many.
@@ -164,8 +164,10 @@ func TestProfilesAndStaleHostsAndEmptyScans(t *testing.T) {
 		t.Errorf("stale %d other %d: the silent host of another profile is stale too", o.HostsStale, o.HostsOther)
 	}
 	// A scan whose document has no controls: not "another profile".
-	if _, err := f.store.db.Exec(`DELETE FROM scan_controls WHERE scan_row = (SELECT MAX(id) FROM scans)`); err != nil {
-		t.Fatal(err)
+	for _, table := range []string{"scan_controls", "profile_scans"} {
+		if _, err := f.store.db.Exec(`DELETE FROM ` + table + ` WHERE scan_row = (SELECT MAX(id) FROM scans)`); err != nil {
+			t.Fatal(err)
+		}
 	}
 	var hl struct {
 		Hosts []HostSummary `json:"hosts"`

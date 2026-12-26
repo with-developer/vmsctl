@@ -19,7 +19,7 @@ api`, with the `--db` of the server; one of `--scope operator` or `admin` may do
   worse or were fixed. Then what to fix first, with the hosts that fail it and what each fix adds to the pass rate; what just got
   worse, was fixed or went silent; and the twelve hosts with the lowest pass rate, with their results by area. When the hosts are
   scanned with several standards, it has the pass rate of each: choosing one shows its numbers on every page but the waivers, which are not split by standard.
-- **Hosts**: search by name, filters for the hosts with a failure, those that went silent and a label, sorting, CSV export. Each host
+- **Hosts**: search by name, filters for the hosts with a failure, those whose result is old and a label, sorting, CSV export. Each host
   has its operating system, labels, pass rate with a trend line of its latest scans, how many controls failed or ended in an error,
   its last result and whether its agent is connected.
 - **A host**: its controls, those that failed first, with filters for the status and the area (accounts, files, services, patches,
@@ -295,9 +295,17 @@ your proxy: check it against its documentation. Things to know:
 
 Hosts may scan with different profiles (`--profile`, `essentials`, a policy pack), so every number of the dashboard is of
 **one profile**: the overview, the host list, the matrix and the control list take `?profile=ID` and, without it, use the
-profile that most hosts scanned with (**a script that read these calls without `profile` before v0.19 now reads one profile: pass `?profile=all` for every profile added up, as before**). A host whose latest scan has none of its controls is not counted in the numbers (a silent host is still counted as stale, whatever it scanned with): the dashboard
+profile that most hosts are scanned with (**a script that read these calls without `profile` before v0.19 now reads one profile: pass `?profile=all` for every profile added up, as before**). A host that has no result of the profile, only of others, is not counted in the numbers (a silent one is still counted as stale): the dashboard
 says how many such hosts there are and marks them in the list. In the dashboard a selector in the menu picks the
 profile (and remembers it) when there is more than one.
+
+What the pages show of a host is **its latest result of the profile** ([ADR 0028](adr/0028-the-latest-result-of-each-profile.md)). One scan with
+`--profile kisa-2026 --profile essentials` and a scan with each say the same; the profiles can have schedules of their own, and a scan with one leaves
+the results of the others as they were. A host that [signs its results](#signed-results) has to send them in the order of their start: when it scans with two profiles
+at the same time, the server can refuse one of the two results (`409`). Scan with both in one command there, or some minutes apart. A result is compared with the host's previous one of the same profile. When a host is not
+scanned with a profile any more, its last result of it stays, with its date, and is marked stale after 7 days (that of an [image](#container-images) never is): the profile is then not
+the one the pages open with, unless there is no other, and the list of profiles on the overview says when it was last scanned. Only deleting
+the host (`vmsctl server host delete ID`) removes that result.
 
 A read token (`--scope api`) lets a script or CI ask the server what it knows:
 
@@ -308,16 +316,16 @@ curl --cacert tls.crt -H "Authorization: Bearer hlt_api_..." https://vmsctl.exam
 
 | Request | Answer |
 |---|---|
-| `GET /api/v1/profiles` | The profiles of the latest scans with the number of hosts of each (`hosts`, images included), the one most hosts use (`default`; images count only when no host has a result), and their titles; for each, `fleet` (on the hosts, not the images: hosts, hosts with a failing control, status counts and pass rate) and, for a built-in profile, its titles, how many controls it maps and how many the standard has (`standardControls`, for a profile that maps only some). Beside the profiles, `hosts` and `images` are how many of each the server has, whatever they were scanned with (since 1.3) |
-| `GET /api/v1/trend` | The fleet over the last days, one point a day, oldest first: hosts, hosts with a failing control, counts and pass rate as of that day, and `worse` and `fixed`: the controls that got worse or were fixed in the scans received that day, each against its host's previous scan (`?days=30`, 1 to 90). It is computed from the scans that are stored, so `server prune` changes the days it covers, and is served again for 30 seconds |
-| `GET /api/v1/overview` | Hosts, hosts with a failing control, stale hosts, counts, the failing controls ranked by severity times hosts with the `gain` in pass rate (percentage points) of fixing each, recent regressions and recent fixes (`?staleDays=7`). Since 1.3 also `failingHosts` for each of those controls (the first three hosts that fail it, the lowest pass rate first), `lowestHosts` (the twelve hosts with the lowest pass rate, each with its counts and, for a built-in profile, its counts by area, `areas`, with the controls this server's rules do not know under `other`) and `silentHosts` (the two stale hosts that reported last, whatever profile they scanned with) |
-| `GET /api/v1/hosts` | The hosts with the counts and score of their latest scan (`?q=`, `?status=failing\|stale`, `?sort=name\|score\|last`, `?limit=`, `?offset=`, `?format=csv`, `?kind=image` for the images, `?label=env%3Dprod` for the hosts with a label); each host also has its `os`, `labels` (what its latest result says, bounded), `agentOnline` and a `trend` of the pass rate of its latest scans. The sheet (`?format=csv`) ends with `waived_on_server`: how many of the `WAIVED` are because of a [waiver kept by the server](#waivers-kept-by-the-server). With `?waivers=true` (since 1.2), each host has `serverWaivers` instead of the trend: the `profile` and `control` of each control of its latest scan, of any profile, that such a waiver covers now, with the `waiver`; a page then has up to 2,000 hosts (`?limit=`), so that the hosts and their waivers are of one moment |
+| `GET /api/v1/profiles` | The profiles that hosts have results of, with the number of hosts of each (`hosts`, images included), the one most hosts use (`default`: a host whose result of a profile is more than 7 days older than its latest scan does not count as using it, and images count only when no host has a result), and their titles; for each, `fleet` (on the hosts, not the images: hosts, hosts with a failing control, status counts, pass rate and `lastScanAt`, when the latest of the results came) and, for a built-in profile, its titles, how many controls it maps and how many the standard has (`standardControls`, for a profile that maps only some). Beside the profiles, `hosts` and `images` are how many of each the server has, whatever they were scanned with (since 1.3) |
+| `GET /api/v1/trend` | The fleet over the last days, one point a day, oldest first: hosts, hosts with a failing control, counts and pass rate as of that day, and `worse` and `fixed`: the controls that got worse or were fixed in the scans received that day, each against its host's previous scan with the profile (`?days=30`, 1 to 90). It is computed from the scans that are stored, so `server prune` changes the days it covers, and is served again for 30 seconds |
+| `GET /api/v1/overview` | Hosts, hosts with a failing control, stale hosts, counts, the failing controls ranked by severity times hosts with the `gain` in pass rate (percentage points) of fixing each, recent regressions and recent fixes (`?staleDays=7`). Since 1.3 also `failingHosts` for each of those controls (the first three hosts that fail it, the lowest pass rate first), `lowestHosts` (the twelve hosts with the lowest pass rate, each with its counts and, for a built-in profile, its counts by area, `areas`, with the controls this server's rules do not know under `other`) and `silentHosts` (the two stale hosts whose latest result is the least old) |
+| `GET /api/v1/hosts` | The hosts with the counts and score of their latest result of the profile, and `latestScan`, `lastScanAt` and `stale`, which are of that result too (of the latest scan for a host that has none, `otherProfile`, and for `?profile=all`). Without `?profile=`, all of it is of the host's latest scan, as before: when that has no result of the default profile, there are no counts and no score and `otherProfile` is true, so name the profile to get its latest result, and the same stale hosts as the overview counts; `results` has the latest result of every profile, whichever is asked for: `profile`, `scan`, `receivedAt` and `stale` (`?q=`, `?status=failing\|stale`, `?sort=name\|score\|last`, `?limit=`, `?offset=`, `?format=csv`, `?kind=image` for the images, `?label=env%3Dprod` for the hosts with a label); each host also has its `os`, `labels` (what its latest result says, bounded), `agentOnline` and a `trend` of the pass rate of its latest scans with the profile (with `?profile=all`, of each scan alone, whichever profiles it had). The sheet (`?format=csv`) ends with `waived_on_server`: how many of the `WAIVED` are because of a [waiver kept by the server](#waivers-kept-by-the-server). With `?waivers=true` (since 1.2), each host has `serverWaivers` instead of the trend: the `profile` and `control` of each control of its `results`, of any profile, that such a waiver covers now, with the `waiver` (without `?profile=`, of its latest scan only); a page then has up to 2,000 hosts (`?limit=`), so that the hosts and their waivers are of one moment |
 | `GET /api/v1/labels` | The labels of the hosts' latest results, each with how many hosts have it, those of the most hosts first and at most 200: what `?label=` can be (`?kind=image` for the images; since 1.3). The dashboard offers them as a filter of the host list |
-| `GET /api/v1/controls`, `GET /api/v1/controls/PROFILE/ID` | Every control with the status counts of the latest scans (and its `area`, for a built-in profile); one control with its hosts (each with its latest scan, `scanId`, and for a failing host `failingSince`, the first scan of the run of scans that fail it, and for a built-in control `failingChecks`, its checks that fail there), `checkFails` (on how many of the hosts that fail it each of its checks fails too, run with the control's own parameters; for a policy pack's control, whose checks the server does not know, every check that fails on those hosts), and what it checks and how to fix it; `GET /api/v1/controls/PROFILE/ID/info` is the last part alone (404 for a control the server has no rules for). The dashboard shows the fix of a built-in check from these, never from a host's result, so a host cannot change what the dashboard tells people to do ([ADR 0018](adr/0018-fix-text-comes-from-the-rules.md)); the titles and the severity of a built-in control are the server's too ([ADR 0022](adr/0022-built-in-titles-come-from-the-rules.md)) |
+| `GET /api/v1/controls`, `GET /api/v1/controls/PROFILE/ID` | Every control with the status counts of the latest results (and its `area`, for a built-in profile); one control with its hosts (each with its latest scan with the profile, `scanId`, and for a failing host `failingSince`, the first scan of the run of scans that fail it, and for a built-in control `failingChecks`, its checks that fail there), `checkFails` (on how many of the hosts that fail it each of its checks fails too, run with the control's own parameters; for a policy pack's control, whose checks the server does not know, every check that fails on those hosts), and what it checks and how to fix it; `GET /api/v1/controls/PROFILE/ID/info` is the last part alone (404 for a control the server has no rules for). The dashboard shows the fix of a built-in check from these, never from a host's result, so a host cannot change what the dashboard tells people to do ([ADR 0018](adr/0018-fix-text-comes-from-the-rules.md)); the titles and the severity of a built-in control are the server's too ([ADR 0022](adr/0022-built-in-titles-come-from-the-rules.md)) |
 | `GET /api/v1/checks?ids=ID,ID` | The rules of built-in checks (what each looks at and how to fix it), up to 50 IDs; an ID the server has no rule for is left out. The dashboard shows these for a built-in check that a policy pack's control maps ([ADR 0021](adr/0021-built-in-checks-under-a-pack-control.md)) |
 | `GET /api/v1/remediation?format=csv` | The fix order as a sheet: a row for each control that fails on a host, the controls in the order to fix them and each one's hosts longest failing first, with since when, the control's checks that fail on that host and how to fix them, from the server's rules (all the control's checks when none of the host's matches the control's own parameters; empty for a policy pack's control, whose checks the server does not know). `?lang=ko` for Korean, `?severity=` and `?area=` as on the page, which offers it |
 | `GET /api/v1/matrix` | The latest status of every control on every host, hosts that fail most first (each control with its `area`, for a built-in profile; `?severity=high` and `?area=files` keep the columns of a severity or an area); with `?format=csv`, a sheet for a spreadsheet (a row per host, a column per control, `?lang=ko` for Korean column titles; the dashboard offers it on the matrix page) |
-| `GET /api/v1/hosts/ID` | One host: its latest controls and its history |
+| `GET /api/v1/hosts/ID` | One host: its latest controls, and the history of its scans with the profile (all of them with `?profile=all`, or when it has none with it) |
 | `GET /api/v1/waivers` | The [waivers kept by the server](#waivers-kept-by-the-server), those in force first and the one that ends first at the top, and how many match (`total`): each with its host or image, profile, control, revision, reason, last day, who made it and when, its `state` (`active`, `stale`, `expired` or `revoked`), what the latest result says of the control (`hostStatus`) and whether the waiver covers it now (`applies`), whether it ends within 14 days (`ending`), the title and `severity` of the control, how many waivers were made with it and how many of those are in force (`batchSize`, `batchInForce`), and `waivable` where another waiver could take its place. `counts` has how many match in each state, and `ending`, whichever states are asked for (`?state=`: one or more of the states and `ending`, separated by commas; `?host=ID`, `?batch=`, `?limit=100`, 500 at most, `?offset=`) |
 | `POST /api/v1/waivers`, `POST /api/v1/waivers/ID/revoke` | Makes and revokes such waivers, with an admin token: see [below](#waivers-kept-by-the-server) |
 | `GET /api/v1/scans/ID` | A stored result, exactly as received; with `?format=csv`, the CSV report of `vmsctl scan --format csv` for a spreadsheet (the dashboard offers it in the history of a host) |
@@ -335,8 +343,9 @@ vmsctl report --server https://vmsctl.example.org:8443 --token-file read.token -
 ```
 
 `--label env=prod` and `--kind image` choose the hosts as the dashboard's list does; `--profile` keeps that profile's
-controls only, and leaves out the hosts whose latest result has none. The report's notes name what it leaves out (a result
-that could not be read, the hosts without the profile) and the hosts that have not reported for `--stale-days` (7). The
+controls only, and leaves out the hosts that have no result of it. Without it, a host that sends its profiles in separate scans is in the
+report once for each of them, with its latest result, as `web-01 (essentials)` and `web-01 (kisa-2026)`. The report's notes name what it
+leaves out (a result that could not be read, the hosts without the profile) and the hosts that have sent no result for `--stale-days` (7). The
 results are read on the machine that makes the report and checked there as result files are, with that vmsctl's rules
 for fix text, titles and severity (ADR 0018, 0022); the server does no more than answer the read API. A fleet of more
 than 2,000 matching hosts is refused (narrow it with `--label`), and so is a list that changes while it is read.
@@ -363,7 +372,7 @@ the last `X-Forwarded-For` address as the client: only turn it on when a proxy r
 
 The score is PASS ÷ (PASS + FAIL + ERROR + MANUAL): results that are not decided count against it, and
 NOT_APPLICABLE and WAIVED are left out of the ratio and listed beside it. A host is stale when it has
-not reported for `staleDays`.
+not sent a result of the profile for `staleDays`.
 
 ## Waivers kept by the server
 
@@ -394,7 +403,7 @@ for [`vmsctl.yaml`](configuration.md#waivers), to copy.
 ![The Waivers page: the waivers in force, each with its control, reason, last day, who made it and its hosts](demo/dashboard-waivers.png)
 
 **What a waiver covers.** One control of one host or image, that the host reported as `FAIL` or `MANUAL` in its latest
-result, until the end of its last day (`--expires`, UTC, at most 366 days ahead). A reason is required: one line, at most
+result of the profile, until the end of its last day (`--expires`, UTC, at most 366 days ahead). A reason is required: one line, at most
 500 characters. It never covers `PASS`, `NOT_APPLICABLE` or `ERROR`, nor a control with a check that is `ERROR`, and a
 control it covers reads `WAIVED`, never `PASS`. It is bound to the revision of the profile it was written for (for a
 policy pack's profile, to its digest too): when a later result has another one, the control reads `FAIL` again and the waiver is
@@ -494,7 +503,7 @@ ENTRYPOINT ["/vmsctl", "server", "run", "--db", "/data/vmsctl.db", "--listen", "
 
 **Backup and retention.** `vmsctl server backup FILE` writes a consistent copy while the server runs
 (the file must not exist and is readable by you only); restoring one is [below](#restoring-a-backup). The server deletes scans older than `--retention` (400 days by default, `0` keeps everything)
-once a day, and always keeps the latest scan of every host; `vmsctl server prune --older-than 9600h`
+once a day, and always keeps the latest scan of every host with each of its profiles; `vmsctl server prune --older-than 9600h`
 does it once, and `vmsctl server stats` shows what the database holds. Upgrading is replacing the
 binary: the schema migrates when the server starts. The upgrade from 1.1 to 1.2 reads every stored result once before
 the server listens (60,000 results took 15 seconds on a laptop): it says on standard error that it is upgrading, and
@@ -563,7 +572,7 @@ checks every stored scan against what the hash-chained audit log recorded when i
 digest of the document and the key it was signed with) and against its signature, so a result changed in
 the database afterwards, a signature that was removed or replaced, controls or failing checks shown by the dashboard that
 differ from the stored document, profile revisions, policy packs or marks of an `ERROR` check that differ from it, a scan ID, start time, version or image that differs from it,
-a host whose last scan time, operating system, labels or kind are not those of its last result, a scan moved to another host or to another time, a scan whose host does not exist, a
+a host whose last scan time, operating system, labels or kind are not those of its last result, a scan moved to another host, to another time or to another profile, a scan whose host does not exist, a scan that does not exist but is still listed as a result of a profile, a
 value of a type the server never writes in a scan's row or its host's, and a scan with no ingest record are all
 found. The first twenty IDs of each kind of problem are printed, and the rest is still checked. Four things are not compared with the document: the titles and severities of built-in controls and checks,
 which come from the rules of the server that received the scan (those of a policy pack are compared); what a release from before a column existed left empty (the database says when the column was added, and the audit chain does not vouch for that); the operating system and the labels of a host whose last result was pruned,
@@ -593,10 +602,10 @@ VMSCTL_WEBHOOK_URL=https://hooks.example.com/services/XXX \
   vmsctl server run --webhook-secret-file webhook.secret --stale-after 72h
 ```
 
-- `regression`: a result in which a control is FAIL or ERROR that was not FAIL or ERROR in the host's previous scan.
+- `regression`: a result in which a control is FAIL or ERROR that was not FAIL or ERROR in the host's previous scan with the profile.
   It lists the controls (profile, ID, title, severity, old and new status), at most 20.
   A control that a [waiver kept by the server](#waivers-kept-by-the-server) covered when the result arrived is not one.
-- `stale`: a host that has not reported for `--stale-after` (7 days by default), once for each of its
+- `stale`: a host that has not reported, with any profile, for `--stale-after` (7 days by default), once for each of its
   latest scans.
 - `waiver`: waivers kept by the server were made, revoked or are over (`action`: `created`, `revoked` or `expired`). What one action did
   is one event, however many waivers it is about: those made as one batch, those revoked together, and those of a batch that end on
@@ -612,8 +621,8 @@ Delivery is at least once: an event is retried every 30 seconds until the webhoo
 that happened before the webhook was enabled is reported (hosts that are silent already included). An answer
 of 4xx (other than 408 and 429) means the event is refused for good: it is logged and dropped, so it does not
 hold back the rest. Every event has an `id`, also sent as `X-Hostlint-Delivery`, that is the same for every
-delivery of it: use it to drop repeats. A control that the host's previous scan did not have (a new rule or
-profile) is not reported as a regression.
+delivery of it: use it to drop repeats. A control that the host's previous scan with the profile did not have (a new rule, or the first
+scan with the profile) is not reported as a regression.
 
 A line `background work panicked` in the server's log is a bug of vmsctl: please report it with its `at`, which names places
 in vmsctl's code and nothing of your hosts. The server goes on without that work until it is due again. For `work=webhook` that is

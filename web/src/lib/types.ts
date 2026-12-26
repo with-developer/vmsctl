@@ -3,6 +3,9 @@ export type Status = "FAIL" | "ERROR" | "MANUAL" | "WAIVED" | "PASS" | "NOT_APPL
 export const STATUSES: Status[] = ["FAIL", "ERROR", "MANUAL", "WAIVED", "PASS", "NOT_APPLICABLE"];
 export type Counts = Partial<Record<Status, number>>;
 
+/** A host's latest result of a profile: the scan it is of, and whether it is stale. */
+export interface ProfileResult { profile: string; scan: number; receivedAt: string; stale: boolean }
+
 export interface HostSummary {
   id: number;
   name: string;
@@ -17,6 +20,8 @@ export interface HostSummary {
   /** The profile the counts are of, and whether the host scanned with another one (it has no counts here). */
   profile?: string;
   otherProfile?: boolean;
+  /** The host's latest result of each profile: the counts, lastScanAt, latestScan and stale are those of the profile they are of. */
+  results?: ProfileResult[];
   /** What the host's latest result says of itself. */
   os?: string;
   labels?: Record<string, string>;
@@ -84,7 +89,7 @@ export interface ControlDetail extends ControlSummary { hosts: ControlHost[]; ch
 export interface MatrixControl { profile: string; id: string; title: string; titleKo?: string; severity: string; area?: string }
 export interface MatrixHost { id: number; name: string; stale: boolean; statuses: string; /** The columns that read W because of a waiver of the server. */ waivedOnServer?: number[] }
 export interface Matrix { controls: MatrixControl[]; hosts: MatrixHost[]; profile?: string; other?: number }
-export interface ProfileFleet { hosts: number; failing: number; counts: Counts; score: number | null }
+export interface ProfileFleet { hosts: number; failing: number; counts: Counts; score: number | null; /** When the latest result of the profile came: the hosts may not be scanned with it any more. */ lastScanAt?: string }
 export interface ProfileUse { id: string; hosts: number; fleet?: ProfileFleet; title?: string; titleKo?: string; controls?: number; standardControls?: number }
 export interface ProfileList { profiles: ProfileUse[]; default: string; titles: Record<string, string>; /** All the server knows, whatever profile they scanned with. */ hosts: number; images: number }
 

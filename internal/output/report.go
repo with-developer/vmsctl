@@ -431,17 +431,19 @@ func buildReport(inputs []ReportInput, opts ReportOptions) (*reportData, error) 
 
 // serverWaiverNotes says that the report has controls the server waives: they are not what the hosts reported.
 func serverWaiverNotes(inputs []ReportInput) []string {
-	controls, hosts := 0, 0
+	controls := 0
+	type host struct{ name, id string }
+	hosts := map[host]bool{} // one that sent its profiles in separate scans is here once for each
 	for _, in := range inputs {
 		if len(in.waived) > 0 {
 			controls += len(in.waived)
-			hosts++
+			hosts[host{in.Result.Host.Hostname, in.Result.Host.HostID}] = true
 		}
 	}
 	if controls == 0 {
 		return nil
 	}
-	return []string{fmt.Sprintf("%d control(s) on %d host(s) read WAIVED because of a waiver kept by the fleet server when this report was made, not because of what the host sent: the host reported FAIL or MANUAL. Each is marked “waived on the server”.", controls, hosts)}
+	return []string{fmt.Sprintf("%d control(s) on %d host(s) read WAIVED because of a waiver kept by the fleet server when this report was made, not because of what the host sent: the host reported FAIL or MANUAL. Each is marked “waived on the server”.", controls, len(hosts))}
 }
 
 // newestPerHost keeps the newest result of each host; a host is the same

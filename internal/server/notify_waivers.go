@@ -203,8 +203,7 @@ func (n *Notifier) reopened(ctx context.Context, one *Waiver) (map[int64]string,
 	//nolint:gosec // verdictSQL and waiverSQL of constants: nothing a request says is in the text
 	rs, err := st.db.QueryContext(ctx, `
 		SELECT w.id, `+verdictSQL("c", "w.asset", "?3")+` AS verdict
-		FROM waivers w JOIN (`+latestAnyScans+`) l ON l.host_row = w.asset
-		JOIN scan_controls c ON c.scan_row = l.id AND c.profile = w.profile AND c.control_id = w.control_id
+		FROM waivers w CROSS JOIN scan_controls c ON c.scan_row = `+latestResultOf("w.asset", "w.profile")+` AND c.profile = w.profile AND c.control_id = w.control_id
 		WHERE w.batch = ?1 AND w.expires = ?2 AND w.id >= ?5 AND verdict IN ('FAIL', 'MANUAL')
 		  AND `+waiverSQL("c", "w.asset", "?4")+` = w.id`, one.Batch, one.Expires, st.stamp(), one.Expires+"T23:59:59.999999999Z", one.ID)
 	if err != nil {

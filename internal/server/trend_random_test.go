@@ -41,22 +41,25 @@ func newTrendSQL(t *testing.T, s *Store) *trendSQL {
 	return &trendSQL{
 		store: s,
 		verdicts: prepare(`
-			SELECT COALESCE(` + verdictLettersSQL("s.id", "h.id", "?1", "?2") + `, '')
+			SELECT h.id, COALESCE(` + verdictLettersSQL("s.id", "h.id", "?1", "o.profile") + `, '')
 			FROM hosts h
-			JOIN scans s ON s.id = (SELECT id FROM scans WHERE host_row = h.id AND received_at <= ?1 ORDER BY received_at DESC, id DESC LIMIT 1)
-			WHERE h.kind = 'host'`),
-		// The previous scan of each host's scan, numbered over the hosts' scans once; only the window's scans are compared.
+			JOIN (SELECT DISTINCT s.host_row, c.profile FROM scans s JOIN scan_controls c ON c.scan_row = s.id) o ON o.host_row = h.id
+			JOIN scans s ON s.id = (SELECT id FROM scans w WHERE host_row = h.id AND received_at <= ?1
+			  AND EXISTS (SELECT 1 FROM scan_controls WHERE scan_row = w.id AND profile = o.profile) ORDER BY received_at DESC, id DESC LIMIT 1)
+			WHERE h.kind = 'host' AND (?2 = '' OR o.profile = ?2) ORDER BY h.id`),
+		// The previous scan with the profile of each host's scan, numbered over the hosts' scans once; only the window's scans are compared.
 		changes: prepare(`
 			WITH paired AS (
-			  SELECT s.id AS id, s.host_row AS host_row, s.received_at AS received_at,
-			    LAG(s.id) OVER (PARTITION BY s.host_row ORDER BY s.received_at, s.id) AS prev,
-			    LAG(s.received_at) OVER (PARTITION BY s.host_row ORDER BY s.received_at, s.id) AS prev_at
-			  FROM scans s JOIN hosts k ON k.id = s.host_row AND k.kind = 'host'
+			  SELECT s.id AS id, s.host_row AS host_row, s.received_at AS received_at, s.profile AS profile,
+			    LAG(s.id) OVER (PARTITION BY s.host_row, s.profile ORDER BY s.received_at, s.id) AS prev,
+			    LAG(s.received_at) OVER (PARTITION BY s.host_row, s.profile ORDER BY s.received_at, s.id) AS prev_at
+			  FROM (SELECT DISTINCT s.id, s.host_row, s.received_at, c.profile FROM scans s JOIN scan_controls c ON c.scan_row = s.id) s
+			  JOIN hosts k ON k.id = s.host_row AND k.kind = 'host'
 			), compared AS (
 			  SELECT l.id AS id, l.received_at AS received_at,
 			    ` + verdictSQL("c", "l.host_row", "l.received_at") + ` AS status, ` + verdictSQL("p", "l.host_row", "l.prev_at") + ` AS old
 			  FROM paired l
-			  CROSS JOIN scan_controls c ON c.scan_row = l.id
+			  CROSS JOIN scan_controls c ON c.scan_row = l.id AND c.profile = l.profile
 			  JOIN scan_controls p ON p.scan_row = l.prev AND p.profile = c.profile AND p.control_id = c.control_id
 			  WHERE l.prev IS NOT NULL AND l.received_at > ?1 AND (?2 = '' OR c.profile = ?2) AND ` + mayDifferSQL("c", "p", "l.host_row") + `
 			)
@@ -81,19 +84,20 @@ func (q *trendSQL) points(ctx context.Context, days int, profile string) ([]Tren
 		if err != nil {
 			return nil, err
 		}
-		for rs.Next() { // a host's latest scan: one per host
+		var host, last, failed int64
+		for rs.Next() { // a host's latest result of a profile: one per host and profile
 			var letters string
-			if err := rs.Scan(&letters); err != nil {
+			if err := rs.Scan(&host, &letters); err != nil {
 				_ = rs.Close()
 				return nil, err
 			}
-			if letters == "" {
-				continue // of another profile
-			}
 			counts, _ := countLetters(letters)
-			p.Hosts++
-			if counts["FAIL"] > 0 {
+			if host != last {
+				p.Hosts++
+			}
+			if last = host; counts["FAIL"] > 0 && failed != host {
 				p.Failing++
+				failed = host
 			}
 			for status, n := range counts {
 				p.Counts[status] += n
@@ -114,7 +118,7 @@ func (q *trendSQL) points(ctx context.Context, days int, profile string) ([]Tren
 }
 
 // addChanges adds to each point (ending at ends[i]) the controls that got worse or were fixed in the scans received after the point
-// before it (after from, for the first point), each scan compared with the previous scan of its host, both judged as of their receive
+// before it (after from, for the first point), each scan compared with the previous scan of its host with the profile, both judged as of their receive
 // times.
 func (q *trendSQL) addChanges(ctx context.Context, points []TrendPoint, ends []time.Time, from time.Time, profile string) error {
 	rows, err := q.changes.QueryContext(ctx, from.UTC().Format(stampLayout), profile)
@@ -308,7 +312,7 @@ func (w *trendWorld) waive() {
 	n := NewWaiver{Asset: pick(w, assets).ID, Profile: pick(w, trendProfiles), Control: fmt.Sprintf("C-%d", w.rng.IntN(5)), Reason: "accepted",
 		Expires: w.clock.UTC().AddDate(0, 0, w.rng.IntN(30)).Format(time.DateOnly)}
 	if !w.chance(20) { // one that a waiver can cover, or that has one
-		if err := w.server.db.QueryRow(`SELECT l.host_row, c.profile, c.control_id FROM scan_controls c JOIN (`+latestAnyScans+`) l ON l.id = c.scan_row
+		if err := w.server.db.QueryRow(`SELECT l.host_row, c.profile, c.control_id FROM scan_controls c JOIN (`+latestResults+`) l ON l.id = c.scan_row AND l.profile = c.profile
 			WHERE `+waivableSQL("c")+` ORDER BY (l.host_row * 31 + c.rowid * 17 + ?) % 101 LIMIT 1`, w.rng.IntN(101)).Scan(&n.Asset, &n.Profile, &n.Control); err != nil && !errors.Is(err, sql.ErrNoRows) {
 			w.t.Fatal(err)
 		}
