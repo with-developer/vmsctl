@@ -250,6 +250,14 @@ Three quarters of the STIG for RHEL 9, and gaps closed in the checks of homes, S
 - **Container storage** that others than root can enter is looked at for setuid files and the other checks of files.
 - **SSH, PAM and images**: `Match` blocks that are for everyone, rare results of PAM modules, and permissions that the command of an image changes.
 
+## v1.9.0
+
+The checks of the shell startup files follow more of what real servers have.
+
+- **`PATH`** with SDKMAN 5.21 and newer is followed, where the result was an error.
+- **Shell timeout**: more valid startup files pass, and what an error in a file does to the lines after it is judged as the shell does.
+- **`su`**: a group that a directory such as LDAP can add members to does not pass by its members in `/etc/group` alone.
+
 ## Next
 
 Candidates for a later 1.x:
