@@ -176,3 +176,111 @@ func TestFilesystemOddNameInDev(t *testing.T) {
 		t.Errorf("odd names = %s", paths(got.OddNames))
 	}
 }
+
+// Rotated copies of a log are told apart from other files by their name, owner, group and mode. The names are those that logrotate made on
+// Debian 12 (numbers) and Rocky Linux 9 (dates).
+func TestFilesystemRotatedLogs(t *testing.T) {
+	const dir = "/var/log/redis/"
+	for _, tc := range []struct {
+		name, want string // want is the log that it is a copy of
+		add        func(m *hostfs.MemFS, file string)
+	}{
+		{name: "redis.log.1", want: "redis.log"},
+		{name: "redis.log.12.gz", want: "redis.log"},
+		{name: "redis.log-20261226", want: "redis.log"},
+		{name: "redis.log-20261226.gz", want: "redis.log"},
+		{name: "redis.log-2026122611.xz", want: "redis.log"},
+		{name: "redis.log.1.zst", want: "redis.log"},
+		{name: "redis.log.old", want: "redis.log"},
+		{name: "redis.log.1.gz.old"},
+		{name: "redis.log.gz"},
+		{name: "redis.log.1234"},
+		{name: "redis.log.bak"},
+		{name: "redis.log.1.sh"},
+		{name: "redis.log-20261326"},
+		{name: "redis.log-20261232"},
+		{name: "redis.log-2026122624"},
+		{name: "redis.log-12345678"},
+		{name: "redis.log20261226"},
+		{name: "redis.log1"},
+		{name: "redis.log.1\nx"},
+		{name: "other.log.1"}, // the log is not there
+		{name: "other.log-20261226"},
+		{name: ".1"},
+		{name: "-20261226"},
+		{name: "10.0.0.5"},
+		{name: "sub.1"},  // of a directory
+		{name: "link.1"}, // of a symbolic link
+		{name: "root.log.1"},
+		{name: "redis.log.2", add: func(m *hostfs.MemFS, file string) { m.AddFile(file, "", 0o640, 1000, 5) }},
+		{name: "redis.log.2", add: func(m *hostfs.MemFS, file string) { m.AddFile(file, "", 0o640, 1001, 1000) }},
+		{name: "redis.log.2", add: func(m *hostfs.MemFS, file string) { m.AddFile(file, "", 0o644, 1000, 1000) }},
+		{name: "redis.log.2", add: func(m *hostfs.MemFS, file string) { m.AddFile(file, "", 0o600, 1000, 1000) }},
+		{name: "redis.log.2", add: func(m *hostfs.MemFS, file string) { m.AddFile(file, "", 0o4640, 1000, 1000) }},
+		{name: "redis.log.2", add: func(m *hostfs.MemFS, file string) { m.AddDir(file, 0o640, 1000, 1000) }},
+	} {
+		m := hostfs.NewMemFS().AddFile("/etc/passwd", fsPasswd, 0o644, 0, 0).AddFile("/etc/group", fsGroup, 0o644, 0, 0).
+			AddFile(dir+"redis.log", "", 0o640, 1000, 1000).AddDir(dir+"sub", 0o640, 1000, 1000).AddSymlink(dir+"link", "redis.log").
+			AddFile(dir+"root.log", "", 0o640, 0, 0)
+		if tc.add == nil {
+			m.AddFile(dir+tc.name, "", 0o640, 1000, 1000)
+		} else {
+			tc.add(m, dir+tc.name)
+		}
+		var got []string
+		listed := false
+		for _, f := range collectFS(t, hostfs.NewTestHost(m, nil, false)).Value.(*Filesystem).LogFiles {
+			listed = listed || f.Path == dir+tc.name
+			if f.RotatedOf != "" {
+				got = append(got, f.Path+" of "+f.RotatedOf)
+			}
+		}
+		var want []string
+		if tc.want != "" {
+			want = []string{dir + tc.name + " of " + dir + tc.want}
+		}
+		if !listed || !slices.Equal(got, want) {
+			t.Errorf("%q: listed %v, %q, want %q", tc.name, listed, got, want)
+		}
+	}
+}
+
+// An attestation of files.review-log-files lasts from one rotation to the next, and no longer when there is something else to look at.
+func TestReviewLogFilesAfterRotation(t *testing.T) {
+	digest := func(files map[string]uint32) string {
+		m := hostfs.NewMemFS().AddFile("/etc/passwd", fsPasswd, 0o644, 0, 0).AddFile("/etc/group", fsGroup, 0o644, 0, 0).AddFile("/etc/os-release", "ID=debian\nVERSION_ID=\"12\"\n", 0o644, 0, 0)
+		for name, mode := range files {
+			m.AddFile("/var/log/"+name, "", mode, 1000, 1000)
+		}
+		res, err := builtinEngine(t).Scan(t.Context(), hostfs.NewTestHost(m, nil, false), engine.Options{Profile: "kisa-2026"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(res.Checks, func(c engine.CheckResult) bool { return c.ID == "files.review-log-files" })
+		if i < 0 || res.Checks[i].Status != engine.StatusManual || res.Checks[i].EvidenceDigest == "" {
+			t.Fatalf("no digest of files.review-log-files with %v", files)
+		}
+		return res.Checks[i].EvidenceDigest
+	}
+	before := digest(map[string]uint32{"app.log": 0o640})
+	for _, same := range []map[string]uint32{
+		{"app.log": 0o640, "app.log.1": 0o640},
+		{"app.log": 0o640, "app.log.1": 0o640, "app.log.2.gz": 0o640},
+		{"app.log": 0o640, "app.log-20261219.gz": 0o640, "app.log-20261226": 0o640},
+	} {
+		if digest(same) != before {
+			t.Errorf("%v: another digest", same)
+		}
+	}
+	for _, other := range []map[string]uint32{
+		{"app.log": 0o640, "app.log.1": 0o644},
+		{"app.log": 0o640, "new.log": 0o640},
+		{"app.log": 0o640, "new.log.1": 0o640},
+		{"app.log": 0o644, "app.log.1": 0o644},
+		{"app.log.1": 0o640},
+	} {
+		if digest(other) == before {
+			t.Errorf("%v: the same digest", other)
+		}
+	}
+}

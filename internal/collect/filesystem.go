@@ -8,6 +8,7 @@ import (
 	"maps"
 	"path"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -63,6 +64,10 @@ type FileEntry struct {
 	Group string `json:"group"` // "" when the gid has no name
 	// Log is true for /var/log and what is below it, or where it leads.
 	Log bool `json:"log"`
+	// RotatedOf is, for one of log_files, the log that it is a rotated copy of: a file with the name of the log and .1, .2.gz, -20261226 or
+	// .old behind it, as logrotate names it, next to the log, with the same owner, group and mode. "" for any other file, also for such a
+	// copy when the log itself is not there. Only the name and these say so: the owner of the log can give any file such a name.
+	RotatedOf string `json:"rotated_of"`
 }
 
 // Walk bounds. The walk may take minutes on a large server, so the
@@ -100,7 +105,7 @@ var excludedPaths = map[string]string{
 type filesystemCollector struct{}
 
 func (filesystemCollector) Name() string           { return "filesystem" }
-func (filesystemCollector) Version() int           { return 5 }
+func (filesystemCollector) Version() int           { return 6 }
 func (filesystemCollector) Access() engine.Access  { return engine.AccessFilesystem }
 func (filesystemCollector) Type() reflect.Type     { return reflect.TypeFor[Filesystem]() }
 func (filesystemCollector) Timeout() time.Duration { return walkTimeout }
@@ -159,6 +164,7 @@ func (filesystemCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.
 		return engine.Facts{}, err
 	}
 	fsf.Entries = int64(res.Entries)
+	markRotated(fsf.LogFiles)
 	if !res.Complete {
 		w.markPartial(res.Problems, "setid", "world_writable", "unowned", "odd_names", "log_files")
 	}
@@ -191,6 +197,32 @@ func (filesystemCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.
 		f.Unknown = []string{"unowned"}
 	}
 	return f, nil
+}
+
+// rotatedName is what logrotate puts behind the name of a log: a number, or a date (and an hour, when it runs every hour) with dateext, and
+// then the ending of the compression. ".old" is that of Xorg and of other programs that keep one copy themselves.
+var rotatedName = regexp.MustCompile(`^(.+)(?:\.[0-9]{1,3}|-(?:19|20)[0-9]{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])?|\.old)(?:\.(?:gz|bz2|xz|zst))?$`)
+
+// markRotated says which log files are rotated copies of another one in the list. A copy that another account owns or that has another mode is
+// none, and neither is one without its log: what it was cannot be told then.
+func markRotated(files []FileEntry) {
+	logs := map[string]*FileEntry{}
+	for i := range files {
+		if files[i].Type == "file" {
+			logs[files[i].Path] = &files[i]
+		}
+	}
+	for i := range files {
+		f := &files[i]
+		dir, name := path.Split(f.Path)
+		m := rotatedName.FindStringSubmatch(name)
+		if m == nil || f.Type != "file" {
+			continue
+		}
+		if log := logs[dir+m[1]]; log != nil && log.UID == f.UID && log.GID == f.GID && log.Mode == f.Mode {
+			f.RotatedOf = log.Path
+		}
+	}
 }
 
 func isNotExist(err error) bool { return errors.Is(err, fs.ErrNotExist) }

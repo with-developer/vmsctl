@@ -1,4 +1,4 @@
-<!-- translated from docs/stig.md @ d2abf111 -->
+<!-- translated from docs/stig.md @ 7e53f93f -->
 # DISA STIG 프로파일 (Ubuntu 22.04, RHEL 9)
 
 vmsctl에서 미국 기준을 다루는 프로파일은 미 국방부가 DISA를 통해 공개하는
