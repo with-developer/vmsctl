@@ -365,6 +365,7 @@ func TestShellEnvSyntaxErrors(t *testing.T) {
 			"if ((UID>0)\nthen :; fi", "((UID>0)", "((1)); ((2)", "case", "x=$((1", "$((", "echo $((1)", "a >/dev/null () { :; }", "f ( )", "{ :\nf ( )\n}", "if :; then\n: &&\nfi", "( : | )", "case () { :; }", "f() { shopt -s extglob; case a in +([0-9])) ;; esac; }", "shopt -s extglob; echo +(a)", "f() {\nshopt -s extglob\ncase a in +(a)) ;; esac\n}", "[[ a b ]]", "[[ -n ]] || [[ ]]", "for f in /x/*(N); do :; done", "case a in @(a|b)) :;; esac", "{ :; } { :; }",
 			"for ((i = 0; i < 2)); do :; done", "(( 1", "case a in a|) :;; esac", "case a in ) :;; esac", "if [[ a ]] then :; fi", "if (( 1 )) then :; fi", "coproc { :; }",
 			"true | !(true)", "case a in !(b)) :;; esac", "echo !(b)", "x=1 !(true)", "!(b)*", "(:) !(b)", "f() [[ a -a b ]]", "x=$[1",
+			"((a) (b))", "f() { ((a) (b)); }", "((1)+(2))", "if ((1) && (2) (3)); then :; fi", "((:)\n(:))", "((:) # valid, but read as the one before\n(:))", "f() {\n((:)\n)\n}",
 		},
 		"600": {
 			"if (:) then :; fi", "if true; then { :; } fi", "for i do :; done", "for i\ndo :; done", "for i in; do :; done",
@@ -373,7 +374,7 @@ func TestShellEnvSyntaxErrors(t *testing.T) {
 			"x=(1\n2)", ": >/dev/null 2>&1", "exec 3>&1 3>&-", "cat <<E\nfi ( ;;\nE", ": <<<x", ": < <(:)", "[[ a &&\nb ]] || :", ": {a,b} } fi", ":; # fi",
 			"[[ -n $a && ! ( $a == b* || $a =~ ^(a|b c)$ ) ]]", "[[ $a -gt 1 || -z $b && a < b ]] || :", "[[ -f /x &&\n! -e /y ]] || :", "shopt -s extglob\ncase a in @(a|b)) :;; esac", "if :; then\nshopt -s extglob\nfi\necho +(a)", "x=$((1 +\n2))", "((1 +\n2)) && :", "if ((1 <\n2)); then :; fi", "((1\n))", "f() {\nshopt -s extglob\n[[ a == +(a) ]]\n}",
 			"[[ $x == @(a|b)* && $x =~ (a b) ]]", "[[ ($x =~ b) ]]", "[[ ($x == b*) || c ]]", "[[ $x != \"a b\"* || $x =~ a\\ b || $x == $(echo a b) ]]", ": 'a*(b)' $((2*(3)))",
-			"f() for i in a; do :; done", "f() if :; then TMOUT=0; fi", "f() case a in a) :;; esac", "{ :; } {fd}>/dev/null", ": <-", ": >>>(:)", "((a) )", "coproc ( : )",
+			"f() for i in a; do :; done", "f() if :; then TMOUT=0; fi", "f() case a in a) :;; esac", "{ :; } {fd}>/dev/null", ": <-", ": >>>(:)", "((a) )", "((a); (b))", "((a) | (b))", "((1) && (2))", "(((1) + (2)))", "((1 <\n2))", "((:);\n(:))", "(((a) (b)))", "((:\n:) )", "((\")\" + (1)))", "coproc ( : )",
 			"if !(command -v foo >/dev/null 2>&1); then :; fi", "while !(true); do break; done", "[ -d /x ] && !(true)", "if !((UID % 2)); then :; fi", "! !(true)", "time !(true)", "{ !(true); }",
 			"f() [[ -n \"$1\" ]]", "f()\n[[ a &&\nb ]] 2>/dev/null", "function f [[ a ]]", "x=$[(1+2)*3]", "echo \"$[(1+2)*3]\" $[ 1 ]",
 		},
@@ -665,10 +666,12 @@ func TestShellEnvLineOfTMOUT(t *testing.T) {
 			"return; TMOUT=600; f() { :; }", "[ -r /etc/profile ] && return; TMOUT=600; f() { :; }", "f() { :; }; return; TMOUT=600",
 			": ${x:?}; f() {\n :\n}; TMOUT=600", "X=1; readonly X\nX=2; f() {\n :\n}; TMOUT=600", "X=1; readonly X\nf() { :; }; X=2 TMOUT=600", "f() { :; }; a[0/0]=1 TMOUT=600",
 			// An error, of the shell that reads the line or runs it, takes the rest of it along.
-			"TMOUT=600; f() {\n ((a) (b))\n}", "f() {\n ((a) (b))\n}; TMOUT=600", "TMOUT=600; f() {\n :\n}", "TMOUT=600; f() { :; } &&\n((a) (b))",
-			"TMOUT=600; f() { :; }; ((a) (b))", "f() { :; }; ((a) (b)); TMOUT=600", "export TMOUT=600 $((08)); f() { :; }", "export TMOUT=600 ${x:?}; f() { :; }", ": ${x:?}; f() { :; }; TMOUT=600", "X=1; readonly X; X=2; f() { :; }; TMOUT=600",
+			"TMOUT=600; f() {\n :\n}",
+			"export TMOUT=600 $((08)); f() { :; }", "export TMOUT=600 ${x:?}; f() { :; }", ": ${x:?}; f() { :; }; TMOUT=600", "X=1; readonly X; X=2; f() { :; }; TMOUT=600",
 		},
-		"unknown": {"TMOUT=600; f() { :; } )", "TMOUT=600; f() { }", "alias g='a b'\nTMOUT=600; g() { :; }"},
+		"unknown": {"TMOUT=600; f() { :; } )", "TMOUT=600; f() { }", "alias g='a b'\nTMOUT=600; g() { :; }",
+			// The shell cannot read these: they are no arithmetic.
+			"TMOUT=600; f() {\n ((a) (b))\n}", "f() {\n ((a) (b))\n}; TMOUT=600", "TMOUT=600; f() { :; }; ((a) (b))", "f() { :; }; ((a) (b)); TMOUT=600", "TMOUT=600; f() { :; } &&\n((a) (b))"},
 	})
 	// Not of a file that may not be read.
 	f, env := startupFacts(t, map[string]string{"/etc/profile.d/a.sh": "[ -r /x ] && . /etc/x", "/etc/x": "TMOUT=600; f() { :; }"})

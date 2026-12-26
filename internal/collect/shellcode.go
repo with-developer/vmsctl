@@ -566,7 +566,7 @@ func (p *shellReader) line(code string) {
 				}
 				cmd = shellCommand{}
 				i += strings.IndexByte(rest, ')') + 1
-			case (len(cmd.words) == 0 || cmd.words[0].raw == "for") && strings.HasPrefix(rest, "((") && p.header == "":
+			case (len(cmd.words) == 0 && isArithmetic(rest) || len(cmd.words) > 0 && cmd.words[0].raw == "for" && strings.HasPrefix(rest, "((")) && p.header == "":
 				n := skipParens(rest)
 				cmd.words = append(cmd.words, shellWord{raw: "((", text: "((", own: "(("}, shellWord{raw: rest[:n], text: rest[:n], own: rest[:n]})
 				i += n
@@ -577,7 +577,9 @@ func (p *shellReader) line(code string) {
 			default:
 				p.invalid = p.invalid || len(cmd.words) > 0 && cmd.words[0].raw != "coproc" || p.closed != nil // after a word, there is no subshell
 				flush()
-				p.invalid = p.invalid || p.header != "" && strings.HasPrefix(rest, "((") // no subshell, but not read
+				if strings.HasPrefix(rest, "((") { // the body of a function is not read, and bash fails on ((a) at the end of a line
+					p.invalid = p.invalid || p.header != "" || strings.HasPrefix(rest[1+skipParens(rest[1:]):], "\n")
+				}
 				p.push(shellBlock{kind: "("})
 				i++
 			}
@@ -823,6 +825,16 @@ func skipExpansion(code string) int {
 	return 0
 }
 
+// isArithmetic reports whether code starts with a (( )), or one that may go on after the end of code. When the ) of the second ( has
+// no other right after it, the shell reads two subshells: ((a); (b)). So ((a) (b)) is a syntax error.
+func isArithmetic(code string) bool {
+	if !strings.HasPrefix(code, "((") {
+		return false
+	}
+	n := 1 + skipParens(code[1:])
+	return n >= len(code) || code[n] == ')'
+}
+
 // skipParens returns the length of the ( ) that code starts with.
 func skipParens(code string) int { return skipNested(code, 1, '(', ')') }
 
@@ -923,7 +935,7 @@ func shellText(code string) (comment int, open bool, heredocs []string, first in
 		switch {
 		case rest[0] == '#' && (i == 0 || strings.IndexByte(" \t\n", code[i-1]) >= 0 || !condition && strings.IndexByte(";&|()", code[i-1]) >= 0):
 			return i, len(in) > 0 || condition, heredocs, first
-		case strings.HasPrefix(rest, "$(("), strings.HasPrefix(rest, "((") && start && len(in) == 0 && !condition:
+		case strings.HasPrefix(rest, "$(("), isArithmetic(rest) && start && len(in) == 0 && !condition:
 			arithmetic := strings.TrimPrefix(rest, "$")
 			n := skipParens(arithmetic)
 			if skipParens(arithmetic+"x") > n {
