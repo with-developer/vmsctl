@@ -1,5 +1,5 @@
 id: accounts.su-wheel-only
-version: 6
+version: 7
 title: Only members of the wheel group can use su
 title_ko: wheel 그룹 구성원만 su를 쓸 수 있음
 severity: high
@@ -10,8 +10,8 @@ description: >-
   deny, a control that does not deny (optional, sufficient), a sufficient rule earlier in
   the stack, or a pam_succeed_if or similar rule that skips the line for some users does not restrict su. Neither
   does a group that every account is in. The result is ERROR where that cannot be told: every account that people log in with is
-  in the group, it is the primary group of several, it is the group users, where new accounts are put on many systems, or it is not in /etc/group and may come
-  from another service that /etc/nsswitch.conf names (a directory such as LDAP, or any that vmsctl does not know). The groups
+  in the group, it is the primary group of several, it is the group users, where new accounts are put on many systems, or another service that
+  /etc/nsswitch.conf names for groups (a directory such as LDAP, or any that vmsctl does not know) may have the group or add members to it. The groups
   wheel, sudo, admin and adm are taken for administrators' groups, whoever is in them.
   runuser is not checked: only root can use it.
 description_ko: >-
@@ -20,7 +20,7 @@ description_ko: >-
   거부하지 않는 제어값(optional, sufficient), 스택에서 더 앞에 있는 sufficient 규칙, 일부 사용자에게 이 줄을 건너뛰게 하는 pam_succeed_if 같은
   규칙은 su를 제한하지 못합니다. 모든 계정이
   속한 그룹을 지정해도 마찬가지입니다. 관리자 그룹인지 판단할 수 없으면 ERROR가 됩니다. 사람이 로그인하는 계정이 모두 그 그룹에 속해 있거나, 여러 계정의 기본 그룹이거나, 많은
-  시스템에서 새 계정이 자동으로 들어가는 users이거나, /etc/group에 없고 /etc/nsswitch.conf에 있는 다른 서비스(LDAP 같은 디렉터리 서비스나 vmsctl이 모르는 서비스)에서 올 수 있는 그룹인 경우입니다. wheel, sudo, admin, adm은 누가 속해 있든 관리자 그룹으로
+  시스템에서 새 계정이 자동으로 들어가는 users이거나, /etc/nsswitch.conf가 그룹을 찾도록 지정한 다른 서비스(LDAP 같은 디렉터리 서비스나 vmsctl이 모르는 서비스)에 그 그룹이나 추가 구성원이 있을 수 있는 경우입니다. wheel, sudo, admin, adm은 누가 속해 있든 관리자 그룹으로
   봅니다. runuser는 root만 쓸 수 있어 확인하지 않습니다.
 rationale: >-
   Without the restriction, any user who learns the root password can become root with su.

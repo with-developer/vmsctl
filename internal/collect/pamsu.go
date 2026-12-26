@@ -203,7 +203,8 @@ func wheelResult(rule PAMRule, member bool) string {
 // is not known. The groups of administrators are for the check of their members. The group users is where useradd and adduser put
 // accounts on many systems, so it is everyone's when all the accounts that people log in with are in it, and may be so anyway. Another group may
 // be everyone's when all of those accounts (more than one) are in it, or when it is the primary group of more than one; when one is not, it was
-// given to the others.
+// given to the others. Another service of nsswitch.conf can add members to a group of /etc/group, with or without [SUCCESS=merge]: pam_wheel
+// asks for all groups of a login (initgroups), and that of CentOS 7 for the members of the group. Both count the primary group of an account.
 func (r *pamReader) everyonesGroup(name string) (is bool, unsure string) {
 	if name == "root" || slices.Contains(adminGroups, name) {
 		return false, ""
@@ -222,6 +223,10 @@ func (r *pamReader) everyonesGroup(name string) (is bool, unsure string) {
 		return false, "every account that people log in with is in the group " + name + ", so it may be the group of all users rather than of administrators"
 	case primary > 1:
 		return false, "the group " + name + " is the primary group of " + strconv.Itoa(primary) + " accounts, so it may be the group of all users rather than of administrators"
+	case found:
+		if other, _ := otherAccountSource(r.fsys, false, "passwd", "group", "initgroups"); other != "" {
+			return false, "who is in the group " + name + " besides those in /etc/group is not known: " + other
+		}
 	}
 	return false, ""
 }

@@ -52,7 +52,7 @@ type PAM struct {
 	//     whatever other modules say of that user; otherwise "not
 	//     restricted: <why>". Unknown when a module that vmsctl does not know
 	//     may skip pam_wheel, or when the group of pam_wheel may be one that
-	//     every user is in. "restricted" also when every su found is
+	//     every user is in (a directory can add members to it). "restricted" also when every su found is
 	//     restricted by its permissions: setuid root, a group of
 	//     administrators (wheel, sudo, admin, adm), not executable by others.
 	//     Absent when neither stack has a pam_wheel.so nor su is so restricted.

@@ -169,7 +169,6 @@ func TestPAMSuWheelGroupElsewhere(t *testing.T) {
 		{"authd", "group: files systemd authd", "", "authd"},
 		{"a service that no one knows", "group: files corpdir", "", "corpdir"},
 		{"LDAP", "group: files ldap", "", "ldap"},
-		{"a group of the files", "group: files oslogin", "corp:x:50:alice\n", ""},
 		{"systemd with a group of its own", "group: files systemd", "userdb", "systemd"},
 	} {
 		m := hostfs.NewMemFS().AddFile("/etc/pam.d/su", "auth sufficient pam_rootok.so\nauth required pam_wheel.so use_uid group=corp\nauth required pam_unix.so\n", 0o644, 0, 0).
@@ -190,6 +189,51 @@ func TestPAMSuWheelGroupElsewhere(t *testing.T) {
 		}
 		if tt.want != "" {
 			want = fmt.Sprintf(unknown, tt.want)
+		}
+		if got != want {
+			t.Errorf("%s: %q, want %q", tt.name, got, want)
+		}
+	}
+}
+
+// pam_wheel asks for all groups of a login (getgrouplist), so another service can add members to a group that /etc/group has too. Without a
+// line for initgroups, glibc asks every service of group, also after a success. pam_wheel of CentOS 7 takes the members of the group itself
+// (getgrnam) instead. An account whose primary group it is counts as well. The lines were tried with su and a service that adds bob, on CentOS 7, AlmaLinux 9, Debian 12 and 13.
+func TestPAMSuWheelGroupMembersElsewhere(t *testing.T) {
+	const sssd = "/etc/sssd/sssd.conf"
+	for _, tt := range []struct{ name, nsswitch, line, file, want string }{
+		{"files", "group: files", "group=ops", "", ""},
+		{"a merge", "group: files [SUCCESS=merge] sss [SUCCESS=merge] systemd", "group=ops", sssd, "sss"},
+		{"no merge", "group: files sss", "group=ops", sssd, "sss"},
+		{"SSSD first", "group: sss files systemd", "group=ops", sssd, "sss"},
+		{"SSSD that is not set up", "group: files [SUCCESS=merge] sss [SUCCESS=merge] systemd\ninitgroups: files sss", "group=ops", "", ""},
+		{"groups of a login", "group: files\ninitgroups: files sss", "group=ops", sssd, "sss"},
+		{"a merge that only getgrnam sees", "group: files [SUCCESS=merge] ldap\ninitgroups: files", "group=ops", "", "ldap"},
+		{"LDAP", "group: files ldap", "group=ops", "", "ldap"},
+		{"systemd", "group: files [SUCCESS=merge] systemd", "group=ops", "", ""},
+		{"systemd with a membership", "group: files [SUCCESS=merge] systemd", "group=ops", "/etc/userdb/bob:ops.membership", "systemd"},
+		{"accounts, whose primary group it can be", "passwd: files sss\ngroup: files", "group=ops", sssd, "sss"},
+		{"wheel", "group: files [SUCCESS=merge] sss", "", sssd, ""},
+		{"sudo", "group: files [SUCCESS=merge] sss", "group=sudo", sssd, ""},
+		{"a group that is not there, and groups of a login", "group: files\ninitgroups: files sss", "group=gone", sssd, ""},
+	} {
+		m := hostfs.NewMemFS().AddFile("/etc/pam.d/su", "auth sufficient pam_rootok.so\nauth required pam_wheel.so use_uid "+tt.line+"\nauth required pam_unix.so\n", 0o644, 0, 0).
+			AddFile("/etc/passwd", "root:x:0:0::/root:/bin/bash\nalice:x:1000:1000::/home/alice:/bin/bash\nbob:x:1001:1001::/home/bob:/bin/sh\n", 0o644, 0, 0).
+			AddFile("/etc/group", "root:x:0:\nwheel:x:10:alice\nsudo:x:27:alice\nops:x:50:alice\n", 0o644, 0, 0).
+			AddFile("/etc/nsswitch.conf", tt.nsswitch+"\n", 0o644, 0, 0)
+		if tt.file != "" {
+			m.AddFile(tt.file, "", 0o600, 0, 0)
+		}
+		f, err := collect(t, pamCollector{}, m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, want := f.Value.(*PAM).Effective["su_wheel"].Value, "restricted"
+		if slices.Contains(f.Unknown, "effective.su_wheel") {
+			got = "unknown: " + strings.Join(f.Skipped, "; ")
+		}
+		if tt.want != "" {
+			want = "unknown: /etc/pam.d/su: who is in the group ops besides those in /etc/group is not known: /etc/nsswitch.conf names " + tt.want + " for accounts too"
 		}
 		if got != want {
 			t.Errorf("%s: %q, want %q", tt.name, got, want)
