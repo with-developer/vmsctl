@@ -46,7 +46,7 @@ type SSHD struct {
 	// several servers are started, a keyword that they do not agree on is not
 	// determined (for the ports, addresses, keys and other keywords that tell
 	// one server from another, the values of all are listed). Nor is one that a
-	// Match all block sets to another value. pamservicename
+	// Match block for all connections sets to another value. pamservicename
 	// is always there, unless it is not known: OpenSSH before 9.8 takes the
 	// name that it is started by.
 	Config map[string]facts.Setting `json:"config"`
@@ -234,6 +234,46 @@ func (c *sshdServerConfig) notKnown(why string, keys ...string) {
 	}
 }
 
+const everyone = "all connections"
+
+// matchReach says for whom a Match block counts when that is all connections, in any way to write it, or all that have an IPv4 or IPv6 address or
+// a user that exists: for them the global value says nothing. It is "" for a block that picks some of them, as a list that leaves somebody out (!) does.
+func matchReach(criteria string) string {
+	if strings.EqualFold(criteria, "all") {
+		return everyone
+	}
+	words := strings.FieldsFunc(criteria, func(c rune) bool { return strings.ContainsRune(sshdSpace+`="`, c) })
+	if len(words) == 0 || len(words)%2 != 0 {
+		return ""
+	}
+	who := everyone
+	for i := 0; i < len(words); i += 2 {
+		keyword, list := strings.ToLower(words[i]), strings.Split(words[i+1], ",")
+		has := func(f func(p string) bool) bool { return slices.ContainsFunc(list, f) }
+		address := keyword == "address" || keyword == "localaddress"
+		anyone := has(func(p string) bool {
+			return strings.Contains(p, "*") && strings.Trim(p, "*?") == "" && strings.Count(p, "?") < 2
+		})
+		// sshd refuses a /0 behind an address that is not all zeros.
+		ipv4 := address && has(func(p string) bool { return strings.HasSuffix(p, "/0") && !strings.Contains(p, ":") })
+		ipv6 := address && has(func(p string) bool { return strings.HasSuffix(p, "/0") && strings.Contains(p, ":") })
+		switch {
+		case has(func(p string) bool { return strings.HasPrefix(p, "!") }):
+			return ""
+		case anyone && (address || keyword == "user" || keyword == "host" || keyword == "version"), ipv4 && ipv6:
+		case anyone && keyword == "group":
+			who = "all users that exist"
+		case ipv4:
+			who = "all IPv4 connections"
+		case ipv6:
+			who = "all IPv6 connections"
+		default:
+			return ""
+		}
+	}
+	return who
+}
+
 // sshdReader reads the configuration of the servers.
 type sshdReader struct {
 	h     *hostfs.Host
@@ -339,19 +379,25 @@ func (r *sshdReader) config(server sshdServer) (c sshdServerConfig, problem stri
 	for key, source := range o.unknown {
 		c.unknown[key] = fmt.Sprintf(notKnownAt, source)
 	}
+	settled := map[string]bool{} // by the first block for everyone that has the keyword
 	for _, m := range p.matches {
-		if !strings.EqualFold(m.Criteria, "all") {
+		who := matchReach(m.Criteria)
+		if who == "" {
 			continue
 		}
 		for key, set := range m.Settings { // which the server uses, and not the global value or that of an option
-			if _, option := o.set[key]; !option && r.effective != nil && tested && name == sshdConfig && r.splits == splitsNew {
+			if settled[key] {
+				continue
+			}
+			settled[key] = who == everyone && !sshdCumulative[key]
+			if _, option := o.set[key]; strings.EqualFold(m.Criteria, "all") && !option && r.effective != nil && tested && name == sshdConfig && r.splits == splitsNew {
 				continue // sshd -T has it, but for that of OpenSSH 7.4
 			}
-			have := c.config[key].Value
+			have, why := c.config[key].Value, "set for "+who+" at "+m.Source
 			if separate && key == sshdKbd {
-				c.notKnown("set for all connections at "+m.Source, sshdKbd, sshdChallenge)
+				c.notKnown(why, sshdKbd, sshdChallenge)
 			} else if have != set.Value && (!sshdPlain[key] || !strings.EqualFold(have, set.Value)) {
-				c.notKnown("set for all connections at "+m.Source, key)
+				c.notKnown(why, key)
 			}
 		}
 	}

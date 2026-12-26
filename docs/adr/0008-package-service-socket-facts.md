@@ -579,6 +579,11 @@ On a mounted root and in an image nothing runs `sshd -T`, so every setting that 
 - A keyword that a `Match all` block sets has no default: the server uses the value of the block. It wins over the global lines and the options of the command
   line too, so a keyword with another value there is not known (issue #767). On a live host
   `sshd -T` prints the value of the block, but for that of OpenSSH 7.4 (Enterprise Linux 7).
+- `Match User *`, and `*` for `Address`, `LocalAddress`, `Host` and `Version`, count in the same way (issue #769). So do `Address 0.0.0.0/0` and `::/0`, which are for all IPv4 or
+  all IPv6 connections, and `Group *`, which is not for a user that does not exist: the global value says nothing for most connections then. That is an `ERROR` also
+  where the global value is bad and still counts for the others. `sshd -T` prints none of these blocks but `Version *`, because it gets no user and no address, so this
+  holds on a live host too (tried on OpenSSH 8.2, 9.2 and 10.2). A list that leaves somebody out (`*,!10.0.0.0/8`), and networks that only together are all addresses, are blocks for some of the
+  connections, which the checks of Match blocks judge. The first block for everyone that has a keyword decides; what later ones say is not looked at.
 - Without known defaults, the newest `OpenSSH_x.y` in the program tells whether it is older than 8.7, where `ChallengeResponseAuthentication` is a
   keyword of its own, on by default, that turns on `KbdInteractiveAuthentication` (issue #761). When the program does not tell and the two readings differ, the
   keyword is not known.

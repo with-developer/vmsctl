@@ -210,6 +210,28 @@ func TestSSHDMatchAllHidesTheGlobalValue(t *testing.T) {
 		"Enterprise Linux 7":  {"centos 7", "PasswordAuthentication no\nKbdInteractiveAuthentication no\nMatch all\n KbdInteractiveAuthentication no\n", "ssh.password-authentication", unsure},
 		"EL 7, the other one": {"centos 7", "PasswordAuthentication no\nMatch all\n ChallengeResponseAuthentication no\n", "ssh.password-authentication", unsure},
 		"EL 7, without it":    {"centos 7", "PasswordAuthentication no\nMatch all\n X11Forwarding no\n", "ssh.password-authentication", fail},
+		"every user":          {"debian 12", "LogLevel INFO\nMatch User *\n LogLevel QUIET\n", "ssh.log-level", unsure},
+		"every user, 2":       {"debian 12", "match user=\"root,**\" Host *\n LogLevel QUIET\n", "ssh.log-level", unsure},
+		"every user, 3":       {"debian 12", "LogLevel INFO\nMatch User ?*\n LogLevel QUIET\n", "ssh.log-level", unsure},
+		"the first one wins":  {"debian 12", "LogLevel INFO\nMatch User *\n LogLevel INFO\nMatch all\n LogLevel QUIET\n", "ssh.log-level", pass},
+		"IPv4, then the rest": {"debian 12", "LogLevel INFO\nMatch Address 0.0.0.0/0\n LogLevel INFO\nMatch all\n LogLevel QUIET\n", "ssh.log-level", unsure},
+		"every address":       {"debian 12", "Match LocalAddress * Address 0.0.0.0/0,::/0\n LogLevel QUIET\n", "ssh.log-level", unsure},
+		"every one, both bad": {"debian 12", "LogLevel QUIET\nMatch User *\n LogLevel FATAL\n", "ssh.log-level", unsure},
+		"every user, no line": {"debian 11", "Match User *\n LogLevel INFO\n", "ssh.log-level", unsure},
+		"every version":       {"debian 12", "LogLevel INFO\nMatch Version *\n LogLevel QUIET\n", "ssh.log-level", unsure}, // OpenSSH 10
+		"IPv4":                {"debian 12", "LogLevel INFO\nMatch Address 0.0.0.0/0\n LogLevel QUIET\n", "ssh.log-level", unsure},
+		"IPv4, a default":     {"debian 12", "Match Address 0.0.0.0/0\n LogLevel QUIET\n", "ssh.log-level", unsure},
+		"IPv4, no default":    {"debian 11", "Match Address 0.0.0.0/0\n LogLevel INFO\n", "ssh.log-level", unsure},
+		"IPv6":                {"debian 12", "LogLevel INFO\nMatch User * Address ::/0\n LogLevel QUIET\n", "ssh.log-level", unsure},
+		"IPv4, the same":      {"debian 12", "LogLevel INFO\nMatch Address 0.0.0.0/0\n LogLevel info\n", "ssh.log-level", pass},
+		"IPv4, IPv6 is bad":   {"debian 12", "LogLevel QUIET\nMatch Address 0.0.0.0/0\n LogLevel INFO\n", "ssh.log-level", unsure},
+		"IPv4, a setting":     {"debian 12", "PermitRootLogin no\nMatch Address 0.0.0.0/0\n PermitRootLogin yes\n", "ssh.permit-root-login", unsure},
+		"IPv4 and another":    {"debian 12", "LogLevel INFO\nMatch Address 0.0.0.0/0\n X11Forwarding no\n LogLevel QUIET\n", "ssh.x11-forwarding", pass},
+		"every group":         {"debian 12", "LogLevel INFO\nMatch Group *\n LogLevel QUIET\n", "ssh.log-level", unsure},
+		"all but one network": {"debian 12", "PasswordAuthentication yes\nMatch Address *,!10.0.0.0/8\n PasswordAuthentication no\n", "ssh.password-authentication", fail},
+		"all of a network":    {"debian 12", "LogLevel INFO\nMatch User * Address 10.0.0.0/8\n LogLevel QUIET\n", "ssh.log-level", pass},
+		"some users":          {"debian 12", "LogLevel INFO\nMatch User *-sftp\n LogLevel QUIET\n", "ssh.log-level", pass},
+		"EL 7, every user":    {"centos 7", "PasswordAuthentication no\nKbdInteractiveAuthentication no\nMatch User *\n KbdInteractiveAuthentication no\n", "ssh.password-authentication", unsure},
 	} {
 		t.Run(name, func(t *testing.T) {
 			m := hostfs.NewMemFS().AddFile(sshdConfig, tc.config, 0o600, 0, 0).AddFile("/usr/sbin/sshd", elf, 0o755, 0, 0)
@@ -240,6 +262,32 @@ func TestSSHDMatchAllWinsOverOptions(t *testing.T) {
 		h := hostfs.NewTestHost(m, hostfs.RecordedRunner{"sshd -T": {Stdout: printed}}, tc.live)
 		if c := scanChecks(t, builtinEngine(t), h)["ssh.log-level"]; c.Status != tc.want {
 			t.Errorf("%s: %s, want %s (%s) %+v", name, c.Status, tc.want, c.Reason, c.Evidence)
+		}
+	}
+}
+
+// sshd -T, which vmsctl runs without a user and an address, does not have the blocks that ask for one, also when they are for everyone.
+func TestSSHDMatchEveryoneOnLiveHost(t *testing.T) {
+	const keys = "permitrootlogin no\npasswordauthentication no\nkbdinteractiveauthentication no\n"
+	const pass, fail, unsure = engine.StatusPass, engine.StatusFail, engine.StatusError
+	for name, tc := range map[string]struct {
+		block, printed string
+		want           engine.Status
+	}{
+		"every user":            {"Match User *\n LogLevel QUIET\n", "loglevel INFO\n", unsure},
+		"IPv4":                  {"Match Address 0.0.0.0/0\n LogLevel QUIET\n", "loglevel INFO\n", unsure},
+		"every user, as before": {"Match User *\n LogLevel info\n", "loglevel INFO\n", pass},
+		"some users":            {"Match User a\n LogLevel QUIET\n", "loglevel INFO\n", pass},
+	} {
+		m := hostfs.NewMemFS().AddFile(sshdConfig, tc.block, 0o600, 0, 0).AddFile("/usr/sbin/sshd", elf, 0o755, 0, 0)
+		osRelease(m, "debian 12")
+		h := hostfs.NewTestHost(m, hostfs.RecordedRunner{"sshd -T": {Stdout: keys + tc.printed}}, true)
+		got := scanChecks(t, builtinEngine(t), h)
+		if c := got["ssh.log-level"]; c.Status != tc.want {
+			t.Errorf("%s: %s, want %s (%s)", name, c.Status, tc.want, c.Reason)
+		}
+		if c := got["ssh.permit-root-login"]; c.Status != pass { // the block does not say it
+			t.Errorf("%s: ssh.permit-root-login = %s (%s)", name, c.Status, c.Reason)
 		}
 	}
 }
