@@ -3,6 +3,7 @@ package collect_test
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -162,6 +163,10 @@ func TestNoPlantedSecretInASTIGScan(t *testing.T) {
 		t.Fatal(err)
 	}
 	stig := []string{"stig-rhel9"}
+	planted, err := os.ReadFile("testdata/desktop/db/planted")
+	if err != nil {
+		t.Fatal(err)
+	}
 	const shares = "1 0 253:0 / / rw - ext4 /dev/sda1 rw\n" +
 		"2 1 0:50 / /srv/share rw - cifs //files.example/share rw,username=PLANTEDLIVEUSER,password=PLANTEDLIVE\n" +
 		"3 1 0:51 / /srv/nfs rw,nosuid - nfs4 PLANTEDLIVESERVER:/export rw,addr=PLANTEDLIVEADDRESS\n" +
@@ -176,6 +181,8 @@ func TestNoPlantedSecretInASTIGScan(t *testing.T) {
 			AddSymlink("/etc/crypto-policies/back-ends/openssh.config", "/usr/share/crypto-policies/FIPS/openssh.txt").
 			AddFile("/etc/pki/tls/openssl.cnf", "openssl_conf = $PLANTEDVARIABLE\ninput_password = PLANTEDOPENSSL\n.include = /etc/crypto-policies/back-ends/opensslcnf.config\n", 0o644, 0, 0).
 			AddFile("/usr/libexec/ipsec/pluto", "", 0o755, 0, 0).AddFile("/etc/ipsec.conf", "conn x\n authby=secret # PLANTEDTUNNEL\ninclude PLANTEDINCLUDE\n", 0o644, 0, 0).
+			AddFile("/usr/sbin/gdm", "", 0o755, 0, 0).AddFile("/etc/gdm/custom.conf", "[daemon]\nAutomaticLoginEnable=PLANTEDLOGIN\n", 0o644, 0, 0).AddFile("/etc/dconf/profile/user", "user-db:user\nsystem-db:local\n", 0o644, 0, 0).
+			AddFile("/etc/dconf/db/local", string(planted), 0o644, 0, 0).
 			AddFile("/usr/bin/x", "PLANTEDPROGRAM", 0o777, 1000, 1000)
 		res, err := e.Scan(context.Background(), hostfs.NewTestHost(host, nil, live), engine.Options{Profiles: stig})
 		if err != nil {
@@ -183,7 +190,7 @@ func TestNoPlantedSecretInASTIGScan(t *testing.T) {
 		}
 		doc := noPlanted(t, res)
 		want := []string{"/srv/nfs (nfs4) is set up in /etc/systemd/system/srv-nfs.mount.d/o.conf:2 without nodev", "/mnt/removable (/etc/fstab:7) without noexec",
-			"/etc/ipsec.conf does not include it", "openssl_conf has a variable", "another value (/etc/crypto-policies/config)", "/usr/bin/x (mode 0777)"}
+			"/etc/ipsec.conf does not include it", "openssl_conf has a variable", "another value (/etc/crypto-policies/config)", "/usr/bin/x (mode 0777)", `AutomaticLoginEnable = \"another value\" (explicit)`}
 		if live {
 			want = append(want, "/srv/nfs (nfs4) is mounted now without nodev", "tmpfs is mounted at /tmp now without nodev")
 		} else {

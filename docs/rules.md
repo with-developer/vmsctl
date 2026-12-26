@@ -2141,6 +2141,29 @@ Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
 | RHEL-09-255160 | medium | SSH checks the permissions of the files it reads in home directories (SSH가 홈 디렉터리에서 읽는 파일의 권한을 확인함) | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
 | RHEL-09-255165 | medium | SSH shows a user the last login (SSH가 로그인할 때 마지막 로그인 시각을 보여 줌) | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
 | RHEL-09-255175 | medium | SSH binds forwarded X11 displays to the loopback address (SSH가 전달하는 X11 디스플레이를 루프백 주소에만 엶) | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| RHEL-09-271010 | medium | The login screen shows a banner (로그인 화면에 배너가 표시됨) | [`services.desktop-setting`](#servicesdesktop-setting) |
+| RHEL-09-271011 | medium | The banner on the login screen has the text that the US Department of Defense asks for (로그인 화면의 배너가 미국 국방부가 요구하는 문구임) | [`services.desktop-setting`](#servicesdesktop-setting) |
+| RHEL-09-271015 | medium | Users cannot turn off the banner on the login screen (사용자가 로그인 화면의 배너를 끌 수 없음) | [`services.desktop-setting-locked`](#servicesdesktop-setting-locked) |
+| RHEL-09-271020 | medium | The desktop does not open removable media by itself (데스크톱이 이동식 저장 매체를 자동으로 열지 않음) | [`services.desktop-setting`](#servicesdesktop-setting) |
+| RHEL-09-271025 | medium | Users cannot make the desktop open removable media by itself (사용자가 이동식 저장 매체 자동 열기를 켤 수 없음) | [`services.desktop-setting-locked`](#servicesdesktop-setting-locked) |
+| RHEL-09-271030 | medium | The desktop does not start programs from removable media (데스크톱이 이동식 저장 매체의 프로그램을 자동으로 실행하지 않음) | [`services.desktop-setting`](#servicesdesktop-setting) |
+| RHEL-09-271035 | medium | Users cannot turn on the start of programs from removable media (사용자가 이동식 저장 매체의 자동 실행을 켤 수 없음) | [`services.desktop-setting-locked`](#servicesdesktop-setting-locked) |
+| RHEL-09-271040 | high | Nobody is logged in to the desktop without a password (비밀번호 없이 데스크톱에 자동으로 로그인되지 않음) | [`services.desktop-automatic-login`](#servicesdesktop-automatic-login) |
+| RHEL-09-271045 | medium | Taking out the smart card locks the screen (스마트카드를 빼면 화면이 잠김) | [`services.desktop-setting`](#servicesdesktop-setting) |
+| RHEL-09-271050 | medium | Users cannot change what happens when the smart card is taken out (스마트카드를 뺐을 때의 동작을 사용자가 바꿀 수 없음) | [`services.desktop-setting-locked`](#servicesdesktop-setting-locked) |
+| RHEL-09-271055 | medium | The screen is locked when it goes blank (화면 보호기가 켜지면 화면이 잠김) | [`services.desktop-setting`](#servicesdesktop-setting) |
+| RHEL-09-271060 | medium | Users cannot turn off the screen lock (사용자가 화면 잠금을 끌 수 없음) | [`services.desktop-setting-locked`](#servicesdesktop-setting-locked) |
+| RHEL-09-271065 | medium | A session counts as idle after 10 minutes at most (늦어도 10분 동안 사용하지 않으면 세션이 유휴 상태가 됨) | [`services.desktop-setting`](#servicesdesktop-setting) |
+| RHEL-09-271070 | medium | Users cannot change after what time a session counts as idle (사용자가 세션의 유휴 시간을 바꿀 수 없음) | [`services.desktop-setting-locked`](#servicesdesktop-setting-locked) |
+| RHEL-09-271075 | medium | The screen is locked within 5 seconds of going blank (화면 보호기가 켜진 뒤 5초 안에 화면이 잠김) | [`services.desktop-setting`](#servicesdesktop-setting) |
+| RHEL-09-271080 | medium | Users cannot put off the screen lock (사용자가 화면 잠금을 늦출 수 없음) | [`services.desktop-setting-locked`](#servicesdesktop-setting-locked) |
+| RHEL-09-271085 | medium | Users cannot choose the picture of the locked screen (사용자가 잠긴 화면의 그림을 바꿀 수 없음) | [`services.desktop-setting-locked`](#servicesdesktop-setting-locked) |
+| RHEL-09-271090 | medium | The settings of the desktop in the files are the ones in use (파일에 있는 데스크톱 설정이 실제로 적용되어 있음) | [`services.desktop-settings-applied`](#servicesdesktop-settings-applied) |
+| RHEL-09-271095 | medium | Nobody can restart the host from the login screen (로그인 화면에서 호스트를 다시 시작할 수 없음) | [`services.desktop-setting`](#servicesdesktop-setting) |
+| RHEL-09-271100 | medium | Users cannot bring back the restart button of the login screen (사용자가 로그인 화면의 다시 시작 버튼을 되살릴 수 없음) | [`services.desktop-setting-locked`](#servicesdesktop-setting-locked) |
+| RHEL-09-271105 | medium | Ctrl-Alt-Delete does nothing in the desktop (데스크톱에서 Ctrl-Alt-Delete를 눌러도 아무 일도 일어나지 않음) | [`services.desktop-setting`](#servicesdesktop-setting) |
+| RHEL-09-271110 | medium | Users cannot give Ctrl-Alt-Delete a function in the desktop (사용자가 데스크톱의 Ctrl-Alt-Delete에 기능을 지정할 수 없음) | [`services.desktop-setting-locked`](#servicesdesktop-setting-locked) |
+| RHEL-09-271115 | medium | The login screen does not list the accounts (로그인 화면에 계정 목록이 표시되지 않음) | [`services.desktop-setting`](#servicesdesktop-setting) |
 | RHEL-09-291010 | medium | The kernel module for USB storage cannot be loaded (USB 저장 장치 커널 모듈을 불러올 수 없음) | [`kernel.module-blocked`](#kernelmodule-blocked) |
 | RHEL-09-291035 | medium | The kernel module for Bluetooth cannot be loaded (블루투스 커널 모듈을 불러올 수 없음) | [`kernel.module-blocked`](#kernelmodule-blocked) |
 | RHEL-09-411010 | medium | A new password expires after 180 days (새 비밀번호가 180일 뒤에 만료됨) | [`accounts.password-max-age`](#accountspassword-max-age) |
@@ -2882,6 +2905,55 @@ Checks that the files that programs get from the system-wide crypto policy are t
 **Why.** A single file that somebody replaced gives one program its own algorithms, while the name of the policy still says FIPS.
 
 **Fix.** Take away the files in /etc/crypto-policies/local.d and /etc/crypto-policies/policies that change the policy, reinstall the package when one of its files was changed (`dnf reinstall crypto-policies`), and run `update-crypto-policies --set FIPS`.
+
+#### `services.desktop-automatic-login`
+
+Nobody is logged in to the desktop without a password (비밀번호 없이 데스크톱에 자동으로 로그인되지 않음) — severity high, evaluates an expression.
+
+Checks that the section [daemon] of GDM's configuration (/etc/gdm/custom.conf) has a line `AutomaticLoginEnable=false`, and none that turns on TimedLoginEnable, which logs an account in after some seconds. A missing line fails, though the default is off. On a running host a line of /run/gdm/custom.conf that turns either on fails too, and one there that turns it off does not make up for the file in /etc. Not applicable without a graphical interface; an `ERROR` with a login screen that is not GDM, also beside GDM.
+
+**Why.** With an automatic login, whoever sits down at the machine has the session of that account.
+
+**Fix.** Put `AutomaticLoginEnable=false` below `[daemon]` in /etc/gdm/custom.conf, and take out `TimedLoginEnable=true`.
+
+#### `services.desktop-setting`
+
+GNOME and its login screen have the value that the control asks for (GNOME과 로그인 화면의 설정이 점검 항목이 요구하는 값임) — severity medium, evaluates an expression.
+
+Checks that the setting of GNOME named by the parameter `setting` (a dconf path) has a value that matches `pattern`. The values are read from the databases that dconf uses, in the order of the profile for users, with the locks and the default of the installed version: a file in /etc/dconf/db/*.d counts only after `dconf update`. A setting of the login screen must have the value in the profile of GDM too. Where nothing locks the setting, what accounts of /etc/passwd have set for themselves counts as well. The text of the login banner is compared by the SHA-256 checksum of its words. The profile that uses this check says which setting and value. Only a profile sets the parameters. Not applicable without a graphical interface; an `ERROR` with one that is not GNOME, or that has other desktops beside GNOME and would pass.
+
+**Why.** With the defaults, a desktop opens media that somebody plugs in, the login screen lists the accounts and lets anyone restart the machine, and a session can stay open when its user walks away.
+
+**Fix.** Set the value in a file of /etc/dconf/db/local.d, such as `[org/gnome/desktop/session]` with `idle-delay=uint32 600` below it, lock it in /etc/dconf/db/local.d/locks and run `dconf update`. A number needs `uint32` before it. `gsettings set` changes it only for the user who runs it.
+
+**Parameters.**
+
+- `pattern` (string, set by the profile, required): The values that it may have, as a regular expression that the whole value has to match
+- `setting` (string, set by the profile, required): The dconf path of the setting, for example /org/gnome/desktop/session/idle-delay. One of `/org/gnome/login-screen/banner-message-enable`, `/org/gnome/login-screen/banner-message-text`, `/org/gnome/login-screen/disable-restart-buttons`, `/org/gnome/login-screen/disable-user-list`, `/org/gnome/desktop/media-handling/automount-open`, `/org/gnome/desktop/media-handling/autorun-never`, `/org/gnome/desktop/screensaver/lock-enabled`, `/org/gnome/desktop/screensaver/lock-delay`, `/org/gnome/desktop/session/idle-delay`, `/org/gnome/settings-daemon/peripherals/smartcard/removal-action`, `/org/gnome/settings-daemon/plugins/media-keys/logout`
+
+#### `services.desktop-setting-locked`
+
+Users cannot change the setting of GNOME that the control names (점검 항목이 지정한 GNOME 설정을 사용자가 바꿀 수 없음) — severity medium, evaluates an expression.
+
+Checks that the setting of GNOME named by the parameter `setting` (a dconf path) is locked: in a database of the dconf profile for users, and in a file of the directory `locks` that the database is made from, so that the lock stays after the next `dconf update`. A file alone does not count before `dconf update`. The profile that uses this check says which setting. Only a profile sets the parameter. Not applicable without a graphical interface; an `ERROR` with one that is not GNOME, or that has other desktops beside GNOME and would pass.
+
+**Why.** What the administrator sets is only a default until it is locked: each user can turn off the screen lock or the timeout for the own session.
+
+**Fix.** Write the path on a line of its own, without blanks, in a file of /etc/dconf/db/local.d/locks, set the value in /etc/dconf/db/local.d and run `dconf update`. The value must be in the same database as the lock or in a later one of /etc/dconf/profile/user, as dconf passes over those before it.
+
+**Parameters.**
+
+- `setting` (string, set by the profile, required): The dconf path of the setting, for example /org/gnome/desktop/screensaver/lock-delay. One of `/org/gnome/login-screen/banner-message-enable`, `/org/gnome/login-screen/banner-message-text`, `/org/gnome/login-screen/disable-restart-buttons`, `/org/gnome/login-screen/disable-user-list`, `/org/gnome/desktop/media-handling/automount-open`, `/org/gnome/desktop/media-handling/autorun-never`, `/org/gnome/desktop/screensaver/lock-enabled`, `/org/gnome/desktop/screensaver/lock-delay`, `/org/gnome/desktop/screensaver/picture-uri`, `/org/gnome/desktop/session/idle-delay`, `/org/gnome/settings-daemon/peripherals/smartcard/removal-action`, `/org/gnome/settings-daemon/plugins/media-keys/logout`
+
+#### `services.desktop-settings-applied`
+
+The dconf databases were made after the last change of their files (dconf 데이터베이스가 설정 파일을 마지막으로 바꾼 뒤에 만들어졌음) — severity medium, lists what violates it.
+
+Checks that each database in /etc/dconf/db is as new as the files that `dconf update` makes it from: those in the directory of the same name with .d, and the files of its directory `locks`. The directory itself counts too, as its time changes when a file is removed. Files whose database does not exist fail too. The times are compared by the second; a file that was put there with an old time (`cp -p`) is not noticed. Not applicable without a graphical interface; an `ERROR` with one that is not GNOME.
+
+**Why.** dconf reads the databases, not the files. A setting that is only in a file has no effect.
+
+**Fix.** Look at what was changed, then run `dconf update`.
 
 #### `services.no-automount`
 

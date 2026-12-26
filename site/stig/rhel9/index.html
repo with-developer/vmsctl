@@ -4,15 +4,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>RHEL 9 STIG: the 317 controls vmsctl checks, and how to fix them — vmsctl</title>
-<meta name="description" content="The 317 controls of the DISA STIG for Red Hat Enterprise Linux 9 (V2R10) that vmsctl checks on a server: what each one looks at, why it matters and how to fix it. Not a complete STIG assessment.">
+<title>RHEL 9 STIG: the 340 controls vmsctl checks, and how to fix them — vmsctl</title>
+<meta name="description" content="The 340 controls of the DISA STIG for Red Hat Enterprise Linux 9 (V2R10) that vmsctl checks on a server: what each one looks at, why it matters and how to fix it. Not a complete STIG assessment.">
 <meta name="color-scheme" content="light dark">
 <link rel="canonical" href="https://with-developer.github.io/vmsctl/stig/rhel9/">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="vmsctl">
 <meta property="og:locale" content="en_US">
-<meta property="og:title" content="RHEL 9 STIG: the 317 controls vmsctl checks, and how to fix them — vmsctl">
-<meta property="og:description" content="The 317 controls of the DISA STIG for Red Hat Enterprise Linux 9 (V2R10) that vmsctl checks on a server: what each one looks at, why it matters and how to fix it. Not a complete STIG assessment.">
+<meta property="og:title" content="RHEL 9 STIG: the 340 controls vmsctl checks, and how to fix them — vmsctl">
+<meta property="og:description" content="The 340 controls of the DISA STIG for Red Hat Enterprise Linux 9 (V2R10) that vmsctl checks on a server: what each one looks at, why it matters and how to fix it. Not a complete STIG assessment.">
 <meta property="og:url" content="https://with-developer.github.io/vmsctl/stig/rhel9/">
 <link rel="stylesheet" href="../../style.css">
 </head>
@@ -28,8 +28,8 @@
 </header>
 <main>
 <article class="wrap doc">
-<h1>RHEL 9 STIG: the 317 controls vmsctl checks</h1>
-<p class="lead">These are 317 of the 445 controls of the DISA Security Technical Implementation Guide for Red Hat Enterprise Linux 9 (V2R10) that <code>vmsctl</code> can decide by reading the host, each with what it looks at, why it matters and how to fix it. <strong>This is not a complete STIG assessment:</strong> the other controls (the owners and modes of commands and libraries, FIPS and the crypto policies, the graphical session, ...) are not checked yet. The control IDs and importance are the STIG's, a US government work; the titles and texts are vmsctl's own. A check is mapped only when it decides what the STIG requires, or more; the documentation lists the few differences. It applies to RHEL 9 and its rebuilds Rocky Linux 9 and AlmaLinux 9; on any other host every control is not applicable.</p>
+<h1>RHEL 9 STIG: the 340 controls vmsctl checks</h1>
+<p class="lead">These are 340 of the 445 controls of the DISA Security Technical Implementation Guide for Red Hat Enterprise Linux 9 (V2R10) that <code>vmsctl</code> can decide by reading the host, each with what it looks at, why it matters and how to fix it. <strong>This is not a complete STIG assessment:</strong> the other controls (the owners and modes of commands and libraries, FIPS and the crypto policies, the graphical session, ...) are not checked yet. The control IDs and importance are the STIG's, a US government work; the titles and texts are vmsctl's own. A check is mapped only when it decides what the STIG requires, or more; the documentation lists the few differences. It applies to RHEL 9 and its rebuilds Rocky Linux 9 and AlmaLinux 9; on any other host every control is not applicable.</p>
 <pre class="cmd" tabindex="0"><code>curl -fsSL https://raw.githubusercontent.com/with-developer/vmsctl/main/install.sh | sh
 sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p class="muted">Every result carries its evidence (the value, the file and the line); <code>vmsctl explain RHEL-09-255045</code> prints a control in the terminal. What the profile covers: <a href="https://github.com/with-developer/vmsctl/blob/main/docs/stig.md">docs/stig.md</a>. About the tool: <a href="../../">vmsctl</a>.</p>
@@ -221,6 +221,29 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <li><a href="#rhel-09-255160"><b>RHEL-09-255160</b> SSH checks the permissions of the files it reads in home directories</a></li>
 <li><a href="#rhel-09-255165"><b>RHEL-09-255165</b> SSH shows a user the last login</a></li>
 <li><a href="#rhel-09-255175"><b>RHEL-09-255175</b> SSH binds forwarded X11 displays to the loopback address</a></li>
+<li><a href="#rhel-09-271010"><b>RHEL-09-271010</b> The login screen shows a banner</a></li>
+<li><a href="#rhel-09-271011"><b>RHEL-09-271011</b> The banner on the login screen has the text that the US Department of Defense asks for</a></li>
+<li><a href="#rhel-09-271015"><b>RHEL-09-271015</b> Users cannot turn off the banner on the login screen</a></li>
+<li><a href="#rhel-09-271020"><b>RHEL-09-271020</b> The desktop does not open removable media by itself</a></li>
+<li><a href="#rhel-09-271025"><b>RHEL-09-271025</b> Users cannot make the desktop open removable media by itself</a></li>
+<li><a href="#rhel-09-271030"><b>RHEL-09-271030</b> The desktop does not start programs from removable media</a></li>
+<li><a href="#rhel-09-271035"><b>RHEL-09-271035</b> Users cannot turn on the start of programs from removable media</a></li>
+<li><a href="#rhel-09-271040"><b>RHEL-09-271040</b> Nobody is logged in to the desktop without a password</a></li>
+<li><a href="#rhel-09-271045"><b>RHEL-09-271045</b> Taking out the smart card locks the screen</a></li>
+<li><a href="#rhel-09-271050"><b>RHEL-09-271050</b> Users cannot change what happens when the smart card is taken out</a></li>
+<li><a href="#rhel-09-271055"><b>RHEL-09-271055</b> The screen is locked when it goes blank</a></li>
+<li><a href="#rhel-09-271060"><b>RHEL-09-271060</b> Users cannot turn off the screen lock</a></li>
+<li><a href="#rhel-09-271065"><b>RHEL-09-271065</b> A session counts as idle after 10 minutes at most</a></li>
+<li><a href="#rhel-09-271070"><b>RHEL-09-271070</b> Users cannot change after what time a session counts as idle</a></li>
+<li><a href="#rhel-09-271075"><b>RHEL-09-271075</b> The screen is locked within 5 seconds of going blank</a></li>
+<li><a href="#rhel-09-271080"><b>RHEL-09-271080</b> Users cannot put off the screen lock</a></li>
+<li><a href="#rhel-09-271085"><b>RHEL-09-271085</b> Users cannot choose the picture of the locked screen</a></li>
+<li><a href="#rhel-09-271090"><b>RHEL-09-271090</b> The settings of the desktop in the files are the ones in use</a></li>
+<li><a href="#rhel-09-271095"><b>RHEL-09-271095</b> Nobody can restart the host from the login screen</a></li>
+<li><a href="#rhel-09-271100"><b>RHEL-09-271100</b> Users cannot bring back the restart button of the login screen</a></li>
+<li><a href="#rhel-09-271105"><b>RHEL-09-271105</b> Ctrl-Alt-Delete does nothing in the desktop</a></li>
+<li><a href="#rhel-09-271110"><b>RHEL-09-271110</b> Users cannot give Ctrl-Alt-Delete a function in the desktop</a></li>
+<li><a href="#rhel-09-271115"><b>RHEL-09-271115</b> The login screen does not list the accounts</a></li>
 <li><a href="#rhel-09-291010"><b>RHEL-09-291010</b> The kernel module for USB storage cannot be loaded</a></li>
 <li><a href="#rhel-09-291035"><b>RHEL-09-291035</b> The kernel module for Bluetooth cannot be loaded</a></li>
 <li><a href="#rhel-09-411010"><b>RHEL-09-411010</b> A new password expires after 180 days</a></li>
@@ -2674,6 +2697,257 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p><b>Why it matters.</b> Whoever hardens sshd_config and leaves a second SSH server running has hardened only one of two doors.</p>
 <p><b>How to fix it.</b> Turn the server off if nobody needs it, or give it the settings that the control asks for. dropbear takes them as options, in /etc/default/dropbear on Debian and Ubuntu: <code>-w</code> refuses root logins, <code>-s</code> refuses passwords, <code>-T</code> limits the attempts and <code>-I</code> closes idle connections. tinysshd has no password logins, but lets root log in with a key.</p>
 <p><b>A person decides.</b> Logins through this SSH server are not checked: vmsctl reads only the configuration of OpenSSH. Check in its options and configuration what this control asks for, or turn it off.</p>
+</div>
+</section>
+<section class="control" id="rhel-09-271010">
+<h2><span class="cid">RHEL-09-271010</span> The login screen shows a banner</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>services.desktop-setting</code> GNOME and its login screen have the value that the control asks for</h3>
+<p>Checks that the setting of GNOME named by the parameter <code>setting</code> (a dconf path) has a value that matches <code>pattern</code>. The values are read from the databases that dconf uses, in the order of the profile for users, with the locks and the default of the installed version: a file in /etc/dconf/db/*.d counts only after <code>dconf update</code>. A setting of the login screen must have the value in the profile of GDM too. Where nothing locks the setting, what accounts of /etc/passwd have set for themselves counts as well. The text of the login banner is compared by the SHA-256 checksum of its words. The profile that uses this check says which setting and value. Only a profile sets the parameters. Not applicable without a graphical interface; an <code>ERROR</code> with one that is not GNOME, or that has other desktops beside GNOME and would pass.</p>
+<p><b>Why it matters.</b> With the defaults, a desktop opens media that somebody plugs in, the login screen lists the accounts and lets anyone restart the machine, and a session can stay open when its user walks away.</p>
+<p><b>How to fix it.</b> Set the value in a file of /etc/dconf/db/local.d, such as <code>[org/gnome/desktop/session]</code> with <code>idle-delay=uint32 600</code> below it, lock it in /etc/dconf/db/local.d/locks and run <code>dconf update</code>. A number needs <code>uint32</code> before it. <code>gsettings set</code> changes it only for the user who runs it.</p>
+<p class="muted">Values used for this control: <code>pattern</code> = <code>true</code>, <code>setting</code> = <code>/org/gnome/login-screen/banner-message-enable</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-271011">
+<h2><span class="cid">RHEL-09-271011</span> The banner on the login screen has the text that the US Department of Defense asks for</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>services.desktop-setting</code> GNOME and its login screen have the value that the control asks for</h3>
+<p>Checks that the setting of GNOME named by the parameter <code>setting</code> (a dconf path) has a value that matches <code>pattern</code>. The values are read from the databases that dconf uses, in the order of the profile for users, with the locks and the default of the installed version: a file in /etc/dconf/db/*.d counts only after <code>dconf update</code>. A setting of the login screen must have the value in the profile of GDM too. Where nothing locks the setting, what accounts of /etc/passwd have set for themselves counts as well. The text of the login banner is compared by the SHA-256 checksum of its words. The profile that uses this check says which setting and value. Only a profile sets the parameters. Not applicable without a graphical interface; an <code>ERROR</code> with one that is not GNOME, or that has other desktops beside GNOME and would pass.</p>
+<p><b>Why it matters.</b> With the defaults, a desktop opens media that somebody plugs in, the login screen lists the accounts and lets anyone restart the machine, and a session can stay open when its user walks away.</p>
+<p><b>How to fix it.</b> Set the value in a file of /etc/dconf/db/local.d, such as <code>[org/gnome/desktop/session]</code> with <code>idle-delay=uint32 600</code> below it, lock it in /etc/dconf/db/local.d/locks and run <code>dconf update</code>. A number needs <code>uint32</code> before it. <code>gsettings set</code> changes it only for the user who runs it.</p>
+<p class="muted">Values used for this control: <code>pattern</code> = <code>sha256:89f65c08830eb33b159ed8c86b4d1624c05245b33cb02fd30837fe3cef9cd98e</code>, <code>setting</code> = <code>/org/gnome/login-screen/banner-message-text</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-271015">
+<h2><span class="cid">RHEL-09-271015</span> Users cannot turn off the banner on the login screen</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>services.desktop-setting-locked</code> Users cannot change the setting of GNOME that the control names</h3>
+<p>Checks that the setting of GNOME named by the parameter <code>setting</code> (a dconf path) is locked: in a database of the dconf profile for users, and in a file of the directory <code>locks</code> that the database is made from, so that the lock stays after the next <code>dconf update</code>. A file alone does not count before <code>dconf update</code>. The profile that uses this check says which setting. Only a profile sets the parameter. Not applicable without a graphical interface; an <code>ERROR</code> with one that is not GNOME, or that has other desktops beside GNOME and would pass.</p>
+<p><b>Why it matters.</b> What the administrator sets is only a default until it is locked: each user can turn off the screen lock or the timeout for the own session.</p>
+<p><b>How to fix it.</b> Write the path on a line of its own, without blanks, in a file of /etc/dconf/db/local.d/locks, set the value in /etc/dconf/db/local.d and run <code>dconf update</code>. The value must be in the same database as the lock or in a later one of /etc/dconf/profile/user, as dconf passes over those before it.</p>
+<p class="muted">Values used for this control: <code>setting</code> = <code>/org/gnome/login-screen/banner-message-enable</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-271020">
+<h2><span class="cid">RHEL-09-271020</span> The desktop does not open removable media by itself</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>services.desktop-setting</code> GNOME and its login screen have the value that the control asks for</h3>
+<p>Checks that the setting of GNOME named by the parameter <code>setting</code> (a dconf path) has a value that matches <code>pattern</code>. The values are read from the databases that dconf uses, in the order of the profile for users, with the locks and the default of the installed version: a file in /etc/dconf/db/*.d counts only after <code>dconf update</code>. A setting of the login screen must have the value in the profile of GDM too. Where nothing locks the setting, what accounts of /etc/passwd have set for themselves counts as well. The text of the login banner is compared by the SHA-256 checksum of its words. The profile that uses this check says which setting and value. Only a profile sets the parameters. Not applicable without a graphical interface; an <code>ERROR</code> with one that is not GNOME, or that has other desktops beside GNOME and would pass.</p>
+<p><b>Why it matters.</b> With the defaults, a desktop opens media that somebody plugs in, the login screen lists the accounts and lets anyone restart the machine, and a session can stay open when its user walks away.</p>
+<p><b>How to fix it.</b> Set the value in a file of /etc/dconf/db/local.d, such as <code>[org/gnome/desktop/session]</code> with <code>idle-delay=uint32 600</code> below it, lock it in /etc/dconf/db/local.d/locks and run <code>dconf update</code>. A number needs <code>uint32</code> before it. <code>gsettings set</code> changes it only for the user who runs it.</p>
+<p class="muted">Values used for this control: <code>pattern</code> = <code>false</code>, <code>setting</code> = <code>/org/gnome/desktop/media-handling/automount-open</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-271025">
+<h2><span class="cid">RHEL-09-271025</span> Users cannot make the desktop open removable media by itself</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>services.desktop-setting-locked</code> Users cannot change the setting of GNOME that the control names</h3>
+<p>Checks that the setting of GNOME named by the parameter <code>setting</code> (a dconf path) is locked: in a database of the dconf profile for users, and in a file of the directory <code>locks</code> that the database is made from, so that the lock stays after the next <code>dconf update</code>. A file alone does not count before <code>dconf update</code>. The profile that uses this check says which setting. Only a profile sets the parameter. Not applicable without a graphical interface; an <code>ERROR</code> with one that is not GNOME, or that has other desktops beside GNOME and would pass.</p>
+<p><b>Why it matters.</b> What the administrator sets is only a default until it is locked: each user can turn off the screen lock or the timeout for the own session.</p>
+<p><b>How to fix it.</b> Write the path on a line of its own, without blanks, in a file of /etc/dconf/db/local.d/locks, set the value in /etc/dconf/db/local.d and run <code>dconf update</code>. The value must be in the same database as the lock or in a later one of /etc/dconf/profile/user, as dconf passes over those before it.</p>
+<p class="muted">Values used for this control: <code>setting</code> = <code>/org/gnome/desktop/media-handling/automount-open</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-271030">
+<h2><span class="cid">RHEL-09-271030</span> The desktop does not start programs from removable media</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>services.desktop-setting</code> GNOME and its login screen have the value that the control asks for</h3>
+<p>Checks that the setting of GNOME named by the parameter <code>setting</code> (a dconf path) has a value that matches <code>pattern</code>. The values are read from the databases that dconf uses, in the order of the profile for users, with the locks and the default of the installed version: a file in /etc/dconf/db/*.d counts only after <code>dconf update</code>. A setting of the login screen must have the value in the profile of GDM too. Where nothing locks the setting, what accounts of /etc/passwd have set for themselves counts as well. The text of the login banner is compared by the SHA-256 checksum of its words. The profile that uses this check says which setting and value. Only a profile sets the parameters. Not applicable without a graphical interface; an <code>ERROR</code> with one that is not GNOME, or that has other desktops beside GNOME and would pass.</p>
+<p><b>Why it matters.</b> With the defaults, a desktop opens media that somebody plugs in, the login screen lists the accounts and lets anyone restart the machine, and a session can stay open when its user walks away.</p>
+<p><b>How to fix it.</b> Set the value in a file of /etc/dconf/db/local.d, such as <code>[org/gnome/desktop/session]</code> with <code>idle-delay=uint32 600</code> below it, lock it in /etc/dconf/db/local.d/locks and run <code>dconf update</code>. A number needs <code>uint32</code> before it. <code>gsettings set</code> changes it only for the user who runs it.</p>
+<p class="muted">Values used for this control: <code>pattern</code> = <code>true</code>, <code>setting</code> = <code>/org/gnome/desktop/media-handling/autorun-never</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-271035">
+<h2><span class="cid">RHEL-09-271035</span> Users cannot turn on the start of programs from removable media</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>services.desktop-setting-locked</code> Users cannot change the setting of GNOME that the control names</h3>
+<p>Checks that the setting of GNOME named by the parameter <code>setting</code> (a dconf path) is locked: in a database of the dconf profile for users, and in a file of the directory <code>locks</code> that the database is made from, so that the lock stays after the next <code>dconf update</code>. A file alone does not count before <code>dconf update</code>. The profile that uses this check says which setting. Only a profile sets the parameter. Not applicable without a graphical interface; an <code>ERROR</code> with one that is not GNOME, or that has other desktops beside GNOME and would pass.</p>
+<p><b>Why it matters.</b> What the administrator sets is only a default until it is locked: each user can turn off the screen lock or the timeout for the own session.</p>
+<p><b>How to fix it.</b> Write the path on a line of its own, without blanks, in a file of /etc/dconf/db/local.d/locks, set the value in /etc/dconf/db/local.d and run <code>dconf update</code>. The value must be in the same database as the lock or in a later one of /etc/dconf/profile/user, as dconf passes over those before it.</p>
+<p class="muted">Values used for this control: <code>setting</code> = <code>/org/gnome/desktop/media-handling/autorun-never</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-271040">
+<h2><span class="cid">RHEL-09-271040</span> Nobody is logged in to the desktop without a password</h2>
+<p class="meta">Importance <b class="sev-high">high (CAT I)</b></p>
+<div class="check">
+<h3><code>services.desktop-automatic-login</code> Nobody is logged in to the desktop without a password</h3>
+<p>Checks that the section [daemon] of GDM&#39;s configuration (/etc/gdm/custom.conf) has a line <code>AutomaticLoginEnable=false</code>, and none that turns on TimedLoginEnable, which logs an account in after some seconds. A missing line fails, though the default is off. On a running host a line of /run/gdm/custom.conf that turns either on fails too, and one there that turns it off does not make up for the file in /etc. Not applicable without a graphical interface; an <code>ERROR</code> with a login screen that is not GDM, also beside GDM.</p>
+<p><b>Why it matters.</b> With an automatic login, whoever sits down at the machine has the session of that account.</p>
+<p><b>How to fix it.</b> Put <code>AutomaticLoginEnable=false</code> below <code>[daemon]</code> in /etc/gdm/custom.conf, and take out <code>TimedLoginEnable=true</code>.</p>
+</div>
+</section>
+<section class="control" id="rhel-09-271045">
+<h2><span class="cid">RHEL-09-271045</span> Taking out the smart card locks the screen</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>services.desktop-setting</code> GNOME and its login screen have the value that the control asks for</h3>
+<p>Checks that the setting of GNOME named by the parameter <code>setting</code> (a dconf path) has a value that matches <code>pattern</code>. The values are read from the databases that dconf uses, in the order of the profile for users, with the locks and the default of the installed version: a file in /etc/dconf/db/*.d counts only after <code>dconf update</code>. A setting of the login screen must have the value in the profile of GDM too. Where nothing locks the setting, what accounts of /etc/passwd have set for themselves counts as well. The text of the login banner is compared by the SHA-256 checksum of its words. The profile that uses this check says which setting and value. Only a profile sets the parameters. Not applicable without a graphical interface; an <code>ERROR</code> with one that is not GNOME, or that has other desktops beside GNOME and would pass.</p>
+<p><b>Why it matters.</b> With the defaults, a desktop opens media that somebody plugs in, the login screen lists the accounts and lets anyone restart the machine, and a session can stay open when its user walks away.</p>
+<p><b>How to fix it.</b> Set the value in a file of /etc/dconf/db/local.d, such as <code>[org/gnome/desktop/session]</code> with <code>idle-delay=uint32 600</code> below it, lock it in /etc/dconf/db/local.d/locks and run <code>dconf update</code>. A number needs <code>uint32</code> before it. <code>gsettings set</code> changes it only for the user who runs it.</p>
+<p class="muted">Values used for this control: <code>pattern</code> = <code>lock-screen</code>, <code>setting</code> = <code>/org/gnome/settings-daemon/peripherals/smartcard/removal-action</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-271050">
+<h2><span class="cid">RHEL-09-271050</span> Users cannot change what happens when the smart card is taken out</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>services.desktop-setting-locked</code> Users cannot change the setting of GNOME that the control names</h3>
+<p>Checks that the setting of GNOME named by the parameter <code>setting</code> (a dconf path) is locked: in a database of the dconf profile for users, and in a file of the directory <code>locks</code> that the database is made from, so that the lock stays after the next <code>dconf update</code>. A file alone does not count before <code>dconf update</code>. The profile that uses this check says which setting. Only a profile sets the parameter. Not applicable without a graphical interface; an <code>ERROR</code> with one that is not GNOME, or that has other desktops beside GNOME and would pass.</p>
+<p><b>Why it matters.</b> What the administrator sets is only a default until it is locked: each user can turn off the screen lock or the timeout for the own session.</p>
+<p><b>How to fix it.</b> Write the path on a line of its own, without blanks, in a file of /etc/dconf/db/local.d/locks, set the value in /etc/dconf/db/local.d and run <code>dconf update</code>. The value must be in the same database as the lock or in a later one of /etc/dconf/profile/user, as dconf passes over those before it.</p>
+<p class="muted">Values used for this control: <code>setting</code> = <code>/org/gnome/settings-daemon/peripherals/smartcard/removal-action</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-271055">
+<h2><span class="cid">RHEL-09-271055</span> The screen is locked when it goes blank</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>services.desktop-setting</code> GNOME and its login screen have the value that the control asks for</h3>
+<p>Checks that the setting of GNOME named by the parameter <code>setting</code> (a dconf path) has a value that matches <code>pattern</code>. The values are read from the databases that dconf uses, in the order of the profile for users, with the locks and the default of the installed version: a file in /etc/dconf/db/*.d counts only after <code>dconf update</code>. A setting of the login screen must have the value in the profile of GDM too. Where nothing locks the setting, what accounts of /etc/passwd have set for themselves counts as well. The text of the login banner is compared by the SHA-256 checksum of its words. The profile that uses this check says which setting and value. Only a profile sets the parameters. Not applicable without a graphical interface; an <code>ERROR</code> with one that is not GNOME, or that has other desktops beside GNOME and would pass.</p>
+<p><b>Why it matters.</b> With the defaults, a desktop opens media that somebody plugs in, the login screen lists the accounts and lets anyone restart the machine, and a session can stay open when its user walks away.</p>
+<p><b>How to fix it.</b> Set the value in a file of /etc/dconf/db/local.d, such as <code>[org/gnome/desktop/session]</code> with <code>idle-delay=uint32 600</code> below it, lock it in /etc/dconf/db/local.d/locks and run <code>dconf update</code>. A number needs <code>uint32</code> before it. <code>gsettings set</code> changes it only for the user who runs it.</p>
+<p class="muted">Values used for this control: <code>pattern</code> = <code>true</code>, <code>setting</code> = <code>/org/gnome/desktop/screensaver/lock-enabled</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-271060">
+<h2><span class="cid">RHEL-09-271060</span> Users cannot turn off the screen lock</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>services.desktop-setting-locked</code> Users cannot change the setting of GNOME that the control names</h3>
+<p>Checks that the setting of GNOME named by the parameter <code>setting</code> (a dconf path) is locked: in a database of the dconf profile for users, and in a file of the directory <code>locks</code> that the database is made from, so that the lock stays after the next <code>dconf update</code>. A file alone does not count before <code>dconf update</code>. The profile that uses this check says which setting. Only a profile sets the parameter. Not applicable without a graphical interface; an <code>ERROR</code> with one that is not GNOME, or that has other desktops beside GNOME and would pass.</p>
+<p><b>Why it matters.</b> What the administrator sets is only a default until it is locked: each user can turn off the screen lock or the timeout for the own session.</p>
+<p><b>How to fix it.</b> Write the path on a line of its own, without blanks, in a file of /etc/dconf/db/local.d/locks, set the value in /etc/dconf/db/local.d and run <code>dconf update</code>. The value must be in the same database as the lock or in a later one of /etc/dconf/profile/user, as dconf passes over those before it.</p>
+<p class="muted">Values used for this control: <code>setting</code> = <code>/org/gnome/desktop/screensaver/lock-enabled</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-271065">
+<h2><span class="cid">RHEL-09-271065</span> A session counts as idle after 10 minutes at most</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>services.desktop-setting</code> GNOME and its login screen have the value that the control asks for</h3>
+<p>Checks that the setting of GNOME named by the parameter <code>setting</code> (a dconf path) has a value that matches <code>pattern</code>. The values are read from the databases that dconf uses, in the order of the profile for users, with the locks and the default of the installed version: a file in /etc/dconf/db/*.d counts only after <code>dconf update</code>. A setting of the login screen must have the value in the profile of GDM too. Where nothing locks the setting, what accounts of /etc/passwd have set for themselves counts as well. The text of the login banner is compared by the SHA-256 checksum of its words. The profile that uses this check says which setting and value. Only a profile sets the parameters. Not applicable without a graphical interface; an <code>ERROR</code> with one that is not GNOME, or that has other desktops beside GNOME and would pass.</p>
+<p><b>Why it matters.</b> With the defaults, a desktop opens media that somebody plugs in, the login screen lists the accounts and lets anyone restart the machine, and a session can stay open when its user walks away.</p>
+<p><b>How to fix it.</b> Set the value in a file of /etc/dconf/db/local.d, such as <code>[org/gnome/desktop/session]</code> with <code>idle-delay=uint32 600</code> below it, lock it in /etc/dconf/db/local.d/locks and run <code>dconf update</code>. A number needs <code>uint32</code> before it. <code>gsettings set</code> changes it only for the user who runs it.</p>
+<p class="muted">Values used for this control: <code>pattern</code> = <code>[1-9]|[1-9][0-9]|[1-5][0-9][0-9]|600</code>, <code>setting</code> = <code>/org/gnome/desktop/session/idle-delay</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-271070">
+<h2><span class="cid">RHEL-09-271070</span> Users cannot change after what time a session counts as idle</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>services.desktop-setting-locked</code> Users cannot change the setting of GNOME that the control names</h3>
+<p>Checks that the setting of GNOME named by the parameter <code>setting</code> (a dconf path) is locked: in a database of the dconf profile for users, and in a file of the directory <code>locks</code> that the database is made from, so that the lock stays after the next <code>dconf update</code>. A file alone does not count before <code>dconf update</code>. The profile that uses this check says which setting. Only a profile sets the parameter. Not applicable without a graphical interface; an <code>ERROR</code> with one that is not GNOME, or that has other desktops beside GNOME and would pass.</p>
+<p><b>Why it matters.</b> What the administrator sets is only a default until it is locked: each user can turn off the screen lock or the timeout for the own session.</p>
+<p><b>How to fix it.</b> Write the path on a line of its own, without blanks, in a file of /etc/dconf/db/local.d/locks, set the value in /etc/dconf/db/local.d and run <code>dconf update</code>. The value must be in the same database as the lock or in a later one of /etc/dconf/profile/user, as dconf passes over those before it.</p>
+<p class="muted">Values used for this control: <code>setting</code> = <code>/org/gnome/desktop/session/idle-delay</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-271075">
+<h2><span class="cid">RHEL-09-271075</span> The screen is locked within 5 seconds of going blank</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>services.desktop-setting</code> GNOME and its login screen have the value that the control asks for</h3>
+<p>Checks that the setting of GNOME named by the parameter <code>setting</code> (a dconf path) has a value that matches <code>pattern</code>. The values are read from the databases that dconf uses, in the order of the profile for users, with the locks and the default of the installed version: a file in /etc/dconf/db/*.d counts only after <code>dconf update</code>. A setting of the login screen must have the value in the profile of GDM too. Where nothing locks the setting, what accounts of /etc/passwd have set for themselves counts as well. The text of the login banner is compared by the SHA-256 checksum of its words. The profile that uses this check says which setting and value. Only a profile sets the parameters. Not applicable without a graphical interface; an <code>ERROR</code> with one that is not GNOME, or that has other desktops beside GNOME and would pass.</p>
+<p><b>Why it matters.</b> With the defaults, a desktop opens media that somebody plugs in, the login screen lists the accounts and lets anyone restart the machine, and a session can stay open when its user walks away.</p>
+<p><b>How to fix it.</b> Set the value in a file of /etc/dconf/db/local.d, such as <code>[org/gnome/desktop/session]</code> with <code>idle-delay=uint32 600</code> below it, lock it in /etc/dconf/db/local.d/locks and run <code>dconf update</code>. A number needs <code>uint32</code> before it. <code>gsettings set</code> changes it only for the user who runs it.</p>
+<p class="muted">Values used for this control: <code>pattern</code> = <code>[0-5]</code>, <code>setting</code> = <code>/org/gnome/desktop/screensaver/lock-delay</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-271080">
+<h2><span class="cid">RHEL-09-271080</span> Users cannot put off the screen lock</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>services.desktop-setting-locked</code> Users cannot change the setting of GNOME that the control names</h3>
+<p>Checks that the setting of GNOME named by the parameter <code>setting</code> (a dconf path) is locked: in a database of the dconf profile for users, and in a file of the directory <code>locks</code> that the database is made from, so that the lock stays after the next <code>dconf update</code>. A file alone does not count before <code>dconf update</code>. The profile that uses this check says which setting. Only a profile sets the parameter. Not applicable without a graphical interface; an <code>ERROR</code> with one that is not GNOME, or that has other desktops beside GNOME and would pass.</p>
+<p><b>Why it matters.</b> What the administrator sets is only a default until it is locked: each user can turn off the screen lock or the timeout for the own session.</p>
+<p><b>How to fix it.</b> Write the path on a line of its own, without blanks, in a file of /etc/dconf/db/local.d/locks, set the value in /etc/dconf/db/local.d and run <code>dconf update</code>. The value must be in the same database as the lock or in a later one of /etc/dconf/profile/user, as dconf passes over those before it.</p>
+<p class="muted">Values used for this control: <code>setting</code> = <code>/org/gnome/desktop/screensaver/lock-delay</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-271085">
+<h2><span class="cid">RHEL-09-271085</span> Users cannot choose the picture of the locked screen</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>services.desktop-setting-locked</code> Users cannot change the setting of GNOME that the control names</h3>
+<p>Checks that the setting of GNOME named by the parameter <code>setting</code> (a dconf path) is locked: in a database of the dconf profile for users, and in a file of the directory <code>locks</code> that the database is made from, so that the lock stays after the next <code>dconf update</code>. A file alone does not count before <code>dconf update</code>. The profile that uses this check says which setting. Only a profile sets the parameter. Not applicable without a graphical interface; an <code>ERROR</code> with one that is not GNOME, or that has other desktops beside GNOME and would pass.</p>
+<p><b>Why it matters.</b> What the administrator sets is only a default until it is locked: each user can turn off the screen lock or the timeout for the own session.</p>
+<p><b>How to fix it.</b> Write the path on a line of its own, without blanks, in a file of /etc/dconf/db/local.d/locks, set the value in /etc/dconf/db/local.d and run <code>dconf update</code>. The value must be in the same database as the lock or in a later one of /etc/dconf/profile/user, as dconf passes over those before it.</p>
+<p class="muted">Values used for this control: <code>setting</code> = <code>/org/gnome/desktop/screensaver/picture-uri</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-271090">
+<h2><span class="cid">RHEL-09-271090</span> The settings of the desktop in the files are the ones in use</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>services.desktop-settings-applied</code> The dconf databases were made after the last change of their files</h3>
+<p>Checks that each database in /etc/dconf/db is as new as the files that <code>dconf update</code> makes it from: those in the directory of the same name with .d, and the files of its directory <code>locks</code>. The directory itself counts too, as its time changes when a file is removed. Files whose database does not exist fail too. The times are compared by the second; a file that was put there with an old time (<code>cp -p</code>) is not noticed. Not applicable without a graphical interface; an <code>ERROR</code> with one that is not GNOME.</p>
+<p><b>Why it matters.</b> dconf reads the databases, not the files. A setting that is only in a file has no effect.</p>
+<p><b>How to fix it.</b> Look at what was changed, then run <code>dconf update</code>.</p>
+</div>
+</section>
+<section class="control" id="rhel-09-271095">
+<h2><span class="cid">RHEL-09-271095</span> Nobody can restart the host from the login screen</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>services.desktop-setting</code> GNOME and its login screen have the value that the control asks for</h3>
+<p>Checks that the setting of GNOME named by the parameter <code>setting</code> (a dconf path) has a value that matches <code>pattern</code>. The values are read from the databases that dconf uses, in the order of the profile for users, with the locks and the default of the installed version: a file in /etc/dconf/db/*.d counts only after <code>dconf update</code>. A setting of the login screen must have the value in the profile of GDM too. Where nothing locks the setting, what accounts of /etc/passwd have set for themselves counts as well. The text of the login banner is compared by the SHA-256 checksum of its words. The profile that uses this check says which setting and value. Only a profile sets the parameters. Not applicable without a graphical interface; an <code>ERROR</code> with one that is not GNOME, or that has other desktops beside GNOME and would pass.</p>
+<p><b>Why it matters.</b> With the defaults, a desktop opens media that somebody plugs in, the login screen lists the accounts and lets anyone restart the machine, and a session can stay open when its user walks away.</p>
+<p><b>How to fix it.</b> Set the value in a file of /etc/dconf/db/local.d, such as <code>[org/gnome/desktop/session]</code> with <code>idle-delay=uint32 600</code> below it, lock it in /etc/dconf/db/local.d/locks and run <code>dconf update</code>. A number needs <code>uint32</code> before it. <code>gsettings set</code> changes it only for the user who runs it.</p>
+<p class="muted">Values used for this control: <code>pattern</code> = <code>true</code>, <code>setting</code> = <code>/org/gnome/login-screen/disable-restart-buttons</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-271100">
+<h2><span class="cid">RHEL-09-271100</span> Users cannot bring back the restart button of the login screen</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>services.desktop-setting-locked</code> Users cannot change the setting of GNOME that the control names</h3>
+<p>Checks that the setting of GNOME named by the parameter <code>setting</code> (a dconf path) is locked: in a database of the dconf profile for users, and in a file of the directory <code>locks</code> that the database is made from, so that the lock stays after the next <code>dconf update</code>. A file alone does not count before <code>dconf update</code>. The profile that uses this check says which setting. Only a profile sets the parameter. Not applicable without a graphical interface; an <code>ERROR</code> with one that is not GNOME, or that has other desktops beside GNOME and would pass.</p>
+<p><b>Why it matters.</b> What the administrator sets is only a default until it is locked: each user can turn off the screen lock or the timeout for the own session.</p>
+<p><b>How to fix it.</b> Write the path on a line of its own, without blanks, in a file of /etc/dconf/db/local.d/locks, set the value in /etc/dconf/db/local.d and run <code>dconf update</code>. The value must be in the same database as the lock or in a later one of /etc/dconf/profile/user, as dconf passes over those before it.</p>
+<p class="muted">Values used for this control: <code>setting</code> = <code>/org/gnome/login-screen/disable-restart-buttons</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-271105">
+<h2><span class="cid">RHEL-09-271105</span> Ctrl-Alt-Delete does nothing in the desktop</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>services.desktop-setting</code> GNOME and its login screen have the value that the control asks for</h3>
+<p>Checks that the setting of GNOME named by the parameter <code>setting</code> (a dconf path) has a value that matches <code>pattern</code>. The values are read from the databases that dconf uses, in the order of the profile for users, with the locks and the default of the installed version: a file in /etc/dconf/db/*.d counts only after <code>dconf update</code>. A setting of the login screen must have the value in the profile of GDM too. Where nothing locks the setting, what accounts of /etc/passwd have set for themselves counts as well. The text of the login banner is compared by the SHA-256 checksum of its words. The profile that uses this check says which setting and value. Only a profile sets the parameters. Not applicable without a graphical interface; an <code>ERROR</code> with one that is not GNOME, or that has other desktops beside GNOME and would pass.</p>
+<p><b>Why it matters.</b> With the defaults, a desktop opens media that somebody plugs in, the login screen lists the accounts and lets anyone restart the machine, and a session can stay open when its user walks away.</p>
+<p><b>How to fix it.</b> Set the value in a file of /etc/dconf/db/local.d, such as <code>[org/gnome/desktop/session]</code> with <code>idle-delay=uint32 600</code> below it, lock it in /etc/dconf/db/local.d/locks and run <code>dconf update</code>. A number needs <code>uint32</code> before it. <code>gsettings set</code> changes it only for the user who runs it.</p>
+<p class="muted">Values used for this control: <code>pattern</code> = <code>none</code>, <code>setting</code> = <code>/org/gnome/settings-daemon/plugins/media-keys/logout</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-271110">
+<h2><span class="cid">RHEL-09-271110</span> Users cannot give Ctrl-Alt-Delete a function in the desktop</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>services.desktop-setting-locked</code> Users cannot change the setting of GNOME that the control names</h3>
+<p>Checks that the setting of GNOME named by the parameter <code>setting</code> (a dconf path) is locked: in a database of the dconf profile for users, and in a file of the directory <code>locks</code> that the database is made from, so that the lock stays after the next <code>dconf update</code>. A file alone does not count before <code>dconf update</code>. The profile that uses this check says which setting. Only a profile sets the parameter. Not applicable without a graphical interface; an <code>ERROR</code> with one that is not GNOME, or that has other desktops beside GNOME and would pass.</p>
+<p><b>Why it matters.</b> What the administrator sets is only a default until it is locked: each user can turn off the screen lock or the timeout for the own session.</p>
+<p><b>How to fix it.</b> Write the path on a line of its own, without blanks, in a file of /etc/dconf/db/local.d/locks, set the value in /etc/dconf/db/local.d and run <code>dconf update</code>. The value must be in the same database as the lock or in a later one of /etc/dconf/profile/user, as dconf passes over those before it.</p>
+<p class="muted">Values used for this control: <code>setting</code> = <code>/org/gnome/settings-daemon/plugins/media-keys/logout</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-271115">
+<h2><span class="cid">RHEL-09-271115</span> The login screen does not list the accounts</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>services.desktop-setting</code> GNOME and its login screen have the value that the control asks for</h3>
+<p>Checks that the setting of GNOME named by the parameter <code>setting</code> (a dconf path) has a value that matches <code>pattern</code>. The values are read from the databases that dconf uses, in the order of the profile for users, with the locks and the default of the installed version: a file in /etc/dconf/db/*.d counts only after <code>dconf update</code>. A setting of the login screen must have the value in the profile of GDM too. Where nothing locks the setting, what accounts of /etc/passwd have set for themselves counts as well. The text of the login banner is compared by the SHA-256 checksum of its words. The profile that uses this check says which setting and value. Only a profile sets the parameters. Not applicable without a graphical interface; an <code>ERROR</code> with one that is not GNOME, or that has other desktops beside GNOME and would pass.</p>
+<p><b>Why it matters.</b> With the defaults, a desktop opens media that somebody plugs in, the login screen lists the accounts and lets anyone restart the machine, and a session can stay open when its user walks away.</p>
+<p><b>How to fix it.</b> Set the value in a file of /etc/dconf/db/local.d, such as <code>[org/gnome/desktop/session]</code> with <code>idle-delay=uint32 600</code> below it, lock it in /etc/dconf/db/local.d/locks and run <code>dconf update</code>. A number needs <code>uint32</code> before it. <code>gsettings set</code> changes it only for the user who runs it.</p>
+<p class="muted">Values used for this control: <code>pattern</code> = <code>true</code>, <code>setting</code> = <code>/org/gnome/login-screen/disable-user-list</code></p>
 </div>
 </section>
 <section class="control" id="rhel-09-291010">

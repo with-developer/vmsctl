@@ -1,0 +1,11 @@
+# locks
+/org/gnome/login-screen/banner-message-enable
+/org/gnome/login-screen/disable-restart-buttons
+/org/gnome/desktop/media-handling/automount-open
+/org/gnome/desktop/media-handling/autorun-never
+/org/gnome/desktop/screensaver/lock-enabled
+/org/gnome/desktop/screensaver/lock-delay
+/org/gnome/desktop/screensaver/picture-uri
+/org/gnome/desktop/session/idle-delay
+/org/gnome/settings-daemon/peripherals/smartcard/removal-action
+/org/gnome/settings-daemon/plugins/media-keys/logout

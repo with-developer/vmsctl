@@ -1,0 +1,24 @@
+[org/gnome/login-screen]
+banner-message-enable=true
+[org/gnome/login-screen]
+banner-message-text='Authorized use only.\nAll use is logged.'
+[org/gnome/login-screen]
+disable-restart-buttons=true
+[org/gnome/login-screen]
+disable-user-list=true
+[org/gnome/desktop/media-handling]
+automount-open=false
+[org/gnome/desktop/media-handling]
+autorun-never=true
+[org/gnome/desktop/screensaver]
+lock-enabled=true
+[org/gnome/desktop/screensaver]
+lock-delay=uint32 5
+[org/gnome/desktop/screensaver]
+picture-uri=''
+[org/gnome/desktop/session]
+idle-delay=uint32 600
+[org/gnome/settings-daemon/peripherals/smartcard]
+removal-action='lock-screen'
+[org/gnome/settings-daemon/plugins/media-keys]
+logout=['']

@@ -1,0 +1,56 @@
+id: services.desktop-setting-locked
+version: 1
+title: Users cannot change the setting of GNOME that the control names
+title_ko: 점검 항목이 지정한 GNOME 설정을 사용자가 바꿀 수 없음
+severity: medium
+description: >-
+  Checks that the setting of GNOME named by the parameter `setting` (a dconf path) is locked: in a database of the dconf profile for users, and in a file of the directory `locks` that the database is made from, so that the lock stays after the next `dconf update`. A file alone does not
+  count before `dconf update`. The profile that uses this check says which setting. Only a profile sets the parameter. Not applicable without a graphical interface; an `ERROR` with one that is not GNOME, or that has other desktops beside GNOME and would pass.
+description_ko: >-
+  매개변수 `setting`(dconf 경로)이 가리키는 GNOME 설정이 잠겨 있는지 확인합니다. 사용자 dconf 프로파일의 데이터베이스에서 잠겨 있고, 그 데이터베이스를 만드는 `locks` 디렉터리의 파일에도 있어야 합니다(그래야 다음 `dconf update` 뒤에도 잠금이 유지됩니다). 파일만 고치고 `dconf update`를 실행하지 않으면 인정하지
+  않습니다. 어느 설정인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. 그래픽 화면이 없으면 해당 없음이고, GNOME이 아닌 그래픽 화면이면 `ERROR`입니다. GNOME과 다른 데스크톱이 함께 있을 때도 통과 대신 `ERROR`입니다.
+rationale: >-
+  What the administrator sets is only a default until it is locked: each user can turn off the screen lock or the timeout for the own session.
+rationale_ko: >-
+  관리자가 정한 값은 잠그기 전까지 기본값일 뿐이라, 사용자가 자기 세션의 화면 잠금이나 대기 시간을 끌 수 있습니다.
+remediation: >-
+  Write the path on a line of its own, without blanks, in a file of /etc/dconf/db/local.d/locks, set the value in /etc/dconf/db/local.d and run `dconf update`. The value must be in the same database as the lock or in a later one of /etc/dconf/profile/user, as dconf passes over those before it.
+remediation_ko: >-
+  /etc/dconf/db/local.d/locks의 파일에 경로를 공백 없이 한 줄로 넣고, /etc/dconf/db/local.d에 값을 정한 뒤 `dconf update`를 실행하세요. 값은 잠금과 같은 데이터베이스나 /etc/dconf/profile/user에서 그 뒤에 있는 데이터베이스에 있어야 합니다. dconf는 그 앞에 있는 데이터베이스의 값을 쓰지 않습니다.
+applies: >-
+  params.setting != "" && desktop.gui != "none"
+params:
+  setting:
+    type: string
+    default: ""
+    description: "The dconf path of the setting, for example /org/gnome/desktop/screensaver/lock-delay"
+    from_profile: required
+    one_of: [/org/gnome/login-screen/banner-message-enable, /org/gnome/login-screen/banner-message-text, /org/gnome/login-screen/disable-restart-buttons, /org/gnome/login-screen/disable-user-list,
+      /org/gnome/desktop/media-handling/automount-open, /org/gnome/desktop/media-handling/autorun-never, /org/gnome/desktop/screensaver/lock-enabled, /org/gnome/desktop/screensaver/lock-delay,
+      /org/gnome/desktop/screensaver/picture-uri, /org/gnome/desktop/session/idle-delay, /org/gnome/settings-daemon/peripherals/smartcard/removal-action, /org/gnome/settings-daemon/plugins/media-keys/logout]
+failure: >-
+  Nothing locks the setting, or the lock is not in the files that the database is made from.
+expect: >-
+  desktop.locked[params.setting].value == "yes"
+tests:
+  - name: locked
+    params: &delay {setting: /org/gnome/desktop/screensaver/lock-delay}
+    facts:
+      desktop: {gui: gnome, locked: {/org/gnome/desktop/screensaver/lock-delay: {value: "yes", explicit: true, source: "/etc/dconf/db/local.d/locks/session:1"}}}
+    want: PASS
+  - name: not locked
+    params: *delay
+    facts:
+      desktop: {gui: gnome, locked: {/org/gnome/desktop/screensaver/lock-delay: {value: "no", explicit: false, source: no database of the profile locks it}}}
+    want: FAIL
+  - name: without a graphical interface
+    params: *delay
+    facts:
+      desktop: {gui: none, locked: {}}
+    want: NOT_APPLICABLE
+  - name: the databases cannot be read
+    params: *delay
+    input: absent
+    facts:
+      desktop: {gui: gnome, locked: {}}
+    want: ERROR

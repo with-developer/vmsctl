@@ -192,6 +192,32 @@ temporary directory. BIND is in the facts `bind`.
 | `crypto_policy.uses{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `crypto_policy.uses{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
 
+## `desktop`
+
+Desktop are the `desktop` facts: what GNOME and its login screen (GDM) are set to for everybody. The settings are read from the databases that dconf uses, which `dconf update`
+makes from the files in /etc/dconf/db/*.d: an edit of those files alone changes nothing here.
+
+| Path | Type | |
+|---|---|---|
+| `desktop.gui` | string | GUI is the graphical interface that is installed: "gnome" (GNOME Shell or GDM), "another", or "none" when there is no session to choose at a login screen, no X server for a screen and no login screen. Without GNOME the other fields have nothing; with another interface they are not determined. |
+| `desktop.settings` | map of setting | Settings are the values of the settings of GNOME that are looked at, by their dconf path such as /org/gnome/desktop/session/idle-delay: what somebody has who has set nothing. A list has its entries with commas between them, "none" without any; the text of the banner is "sha256:" and the checksum of its words with one blank between them, and "" without a text. |
+| `desktop.settings{}.value` | string | Value is the effective value as text. |
+| `desktop.settings{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `desktop.settings{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+| `desktop.others` | map of setting | Others are the values that differ from those of Settings, with blanks between them: that of the login screen, and those that accounts of /etc/passwd have set for themselves where nothing locks the setting (for the login screen only what root and gdm have set). "" without any. |
+| `desktop.others{}.value` | string | Value is the effective value as text. |
+| `desktop.others{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `desktop.others{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+| `desktop.locked` | map of setting | Locked says "yes" for a setting that users cannot change: it is locked in a database of the profile, and in a file in the directory locks that this database is made from. |
+| `desktop.locked{}.value` | string | Value is the effective value as text. |
+| `desktop.locked{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `desktop.locked{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+| `desktop.login` | map of setting | Login has the keys of the section [daemon] in GDM's custom.conf that let somebody in without a password: AutomaticLoginEnable and TimedLoginEnable. "true", "false", "another value", or "" without a line. |
+| `desktop.login{}.value` | string | Value is the effective value as text. |
+| `desktop.login{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `desktop.login{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+| `desktop.not_applied` | list of string | NotApplied are the databases in /etc/dconf/db that are older than one of the files that they are made from, or than the directory of these, and those that were not made at all. |
+
 ## `filesystem`
 
 Filesystem are the `filesystem` facts: files of concern found by walking

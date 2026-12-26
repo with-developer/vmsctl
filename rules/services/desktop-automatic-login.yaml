@@ -1,0 +1,51 @@
+id: services.desktop-automatic-login
+version: 1
+title: Nobody is logged in to the desktop without a password
+title_ko: 비밀번호 없이 데스크톱에 자동으로 로그인되지 않음
+severity: high
+description: >-
+  Checks that the section [daemon] of GDM's configuration (/etc/gdm/custom.conf) has a line `AutomaticLoginEnable=false`, and none that turns on TimedLoginEnable, which logs an account in after some seconds. A missing line fails, though the default is off. On a running host
+  a line of /run/gdm/custom.conf that turns either on fails too, and one there that turns it off does not make up for the file in /etc. Not applicable without a graphical interface; an `ERROR` with a login screen that is not GDM, also beside GDM.
+description_ko: >-
+  GDM 설정(/etc/gdm/custom.conf)의 [daemon] 섹션에 `AutomaticLoginEnable=false` 줄이 있고, 몇 초 뒤에 계정을 자동으로 로그인시키는 TimedLoginEnable을 켜는 줄이 없는지 확인합니다. 기본값은 꺼짐이지만 줄이 없으면 실패합니다. 실행 중인 호스트에서는 /run/gdm/custom.conf에 둘 중 하나를 켜는 줄이 있어도 실패하며, /run의 파일에서 꺼도 /etc의 설정을 대신하지 못합니다.
+  그래픽 화면이 없으면 해당 없음이고, GDM이 아닌 로그인 화면이 있으면 `ERROR`입니다.
+rationale: >-
+  With an automatic login, whoever sits down at the machine has the session of that account.
+rationale_ko: >-
+  자동 로그인을 쓰면 시스템 앞에 앉은 사람 누구나 그 계정의 세션을 쓸 수 있습니다.
+remediation: >-
+  Put `AutomaticLoginEnable=false` below `[daemon]` in /etc/gdm/custom.conf, and take out `TimedLoginEnable=true`.
+remediation_ko: >-
+  /etc/gdm/custom.conf의 `[daemon]` 아래에 `AutomaticLoginEnable=false`를 넣고 `TimedLoginEnable=true`는 지우세요.
+applies: >-
+  desktop.gui != "none"
+failure: >-
+  GDM logs an account in without a password, or no line turns it off.
+expect: >-
+  desktop.login.AutomaticLoginEnable.value == "false" && desktop.login.TimedLoginEnable.value in ["false", ""]
+tests:
+  - name: turned off
+    facts:
+      desktop: {gui: gnome, login: {AutomaticLoginEnable: {value: "false", explicit: true, source: "/etc/gdm/custom.conf:5"}, TimedLoginEnable: {value: "", explicit: false, source: no line}}}
+    want: PASS
+  - name: turned on
+    facts:
+      desktop: {gui: gnome, login: {AutomaticLoginEnable: {value: "true", explicit: true, source: "/etc/gdm/custom.conf:5"}, TimedLoginEnable: {value: "", explicit: false, source: no line}}}
+    want: FAIL
+  - name: after some seconds
+    facts:
+      desktop: {gui: gnome, login: {AutomaticLoginEnable: {value: "false", explicit: true, source: "/etc/gdm/custom.conf:5"}, TimedLoginEnable: {value: "true", explicit: true, source: "/etc/gdm/custom.conf:6"}}}
+    want: FAIL
+  - name: no line
+    facts:
+      desktop: {gui: gnome, login: {AutomaticLoginEnable: {value: "", explicit: false, source: no line}, TimedLoginEnable: {value: "", explicit: false, source: no line}}}
+    want: FAIL
+  - name: without a graphical interface
+    facts:
+      desktop: {gui: none, login: {}}
+    want: NOT_APPLICABLE
+  - name: the file cannot be read
+    input: absent
+    facts:
+      desktop: {gui: gnome, login: {}}
+    want: ERROR
