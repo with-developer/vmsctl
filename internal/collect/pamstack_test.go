@@ -137,7 +137,7 @@ func TestPAMCases(t *testing.T) {
 	}) {
 		t.Error("not every case was tried")
 	}
-	if want := []string{" ok", "a at  fails ok", "a at  fails and b at  fails denied"}; !slices.Equal(seen, want) {
+	if want := []string{"a at  succeeds ok", "a at  fails ok", "a at  fails and b at  fails denied"}; !slices.Equal(seen, want) {
 		t.Errorf("cases %q, want %q", seen, want)
 	}
 

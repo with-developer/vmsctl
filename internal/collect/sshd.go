@@ -3,6 +3,7 @@ package collect
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -104,7 +105,7 @@ var sshdLists = []string{
 type sshdCollector struct{}
 
 func (sshdCollector) Name() string          { return "sshd" }
-func (sshdCollector) Version() int          { return 5 }
+func (sshdCollector) Version() int          { return 6 }
 func (sshdCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (sshdCollector) Type() reflect.Type    { return reflect.TypeFor[SSHD]() }
 
@@ -238,7 +239,8 @@ const everyone = "all connections"
 
 // matchReach says for whom a Match block counts when that is all connections, in any way to write it, or all that have an IPv4 or IPv6 address or
 // a user that exists: for them the global value says nothing. It is "" for a block that picks some of them, as a list that leaves somebody out (!) does.
-func matchReach(criteria string) string {
+// ports are those that the server listens on: a block for the only one is for all connections.
+func matchReach(criteria string, ports []string) string {
 	if strings.EqualFold(criteria, "all") {
 		return everyone
 	}
@@ -260,6 +262,7 @@ func matchReach(criteria string) string {
 		switch {
 		case has(func(p string) bool { return strings.HasPrefix(p, "!") }):
 			return ""
+		case keyword == "localport" && !slices.ContainsFunc(ports, func(p string) bool { return !samePort(p, words[i+1]) }):
 		case anyone && (address || keyword == "user" || keyword == "host" || keyword == "version"), ipv4 && ipv6:
 		case anyone && keyword == "group":
 			who = "all users that exist"
@@ -272,6 +275,13 @@ func matchReach(criteria string) string {
 		}
 	}
 	return who
+}
+
+// samePort reports whether two ports are the same one: sshd reads 022 and +22 as 22.
+func samePort(a, b string) bool {
+	n, err := strconv.Atoi(a)
+	m, other := strconv.Atoi(b)
+	return err == nil && other == nil && n == m
 }
 
 // sshdReader reads the configuration of the servers.
@@ -379,9 +389,17 @@ func (r *sshdReader) config(server sshdServer) (c sshdServerConfig, problem stri
 	for key, source := range o.unknown {
 		c.unknown[key] = fmt.Sprintf(notKnownAt, source)
 	}
-	settled := map[string]bool{} // by the first block for everyone that has the keyword
+	settled := map[string]bool{}                     // by the first block for everyone that has the keyword
+	ports, sockets := sshdPorts(c.config), o.sockets // of these two, which one counts is not certain
+	if o.generated {
+		sockets = slices.Concat(sockets, sshdPorts(config)) // without the options of the server
+	} else if len(sockets) == 0 {
+		sockets = ports
+	}
 	for _, m := range p.matches {
-		who := matchReach(m.Criteria)
+		who, bySocket := matchReach(m.Criteria, ports), matchReach(m.Criteria, sockets)
+		certain := who == bySocket
+		who = cmp.Or(who, bySocket)
 		if who == "" {
 			continue
 		}
@@ -389,7 +407,7 @@ func (r *sshdReader) config(server sshdServer) (c sshdServerConfig, problem stri
 			if settled[key] {
 				continue
 			}
-			settled[key] = who == everyone && !sshdCumulative[key]
+			settled[key] = who == everyone && certain && !sshdCumulative[key]
 			if _, option := o.set[key]; strings.EqualFold(m.Criteria, "all") && !option && r.effective != nil && tested && name == sshdConfig && r.splits == splitsNew {
 				continue // sshd -T has it, but for that of OpenSSH 7.4
 			}

@@ -370,6 +370,7 @@ var otherWayFailures = map[string][]string{
 	"pam_fprintd.so": {"authinfo_unavail", "maxtries"},
 	"pam_sss.so":     {"authinfo_unavail", "cred_insufficient"}, // the second of require_cert_auth, after a password
 	"pam_sss_gss.so": {"authinfo_unavail", "user_unknown"},
+	"pam_u2f.so":     {"authinfo_unavail"},
 }
 
 // condition returns what a module that tests the login can give; ok is false
@@ -537,26 +538,17 @@ var pamPlain = []string{
 // plainResults are what the modules of pamPlain give for a type of rules when
 // it is always the same, on a system that is set up; plain knows the
 // exceptions. The distributions were tried, from Linux-PAM 1.1.8 to 1.7. Many
-// give "ignore", which a control can tell from a success, and "module_unknown"
-// is for a type that they do not have.
+// give "ignore", which a control can tell from a success.
 var plainResults = map[string]map[string][]string{
 	"auth": {
 		"ignore":   {"pam_env.so", "pam_faildelay.so", "pam_group.so", "pam_issue.so", "pam_mail.so", "pam_nologin.so", "pam_warn.so"},
 		"success":  {"pam_localuser.so", "pam_permit.so"},
 		"auth_err": {"pam_selinux.so"},
-		"module_unknown": {
-			"pam_limits.so", "pam_loginuid.so", "pam_mkhomedir.so", "pam_motd.so", "pam_namespace.so", "pam_systemd.so", "pam_umask.so", "pam_xauth.so",
-		},
 	},
 	"password": {
 		"ignore":      {"pam_echo.so", "pam_warn.so"}, // of the call that changes it, not of the one before
 		"success":     {"pam_localuser.so", "pam_permit.so"},
 		"service_err": {"pam_env.so"},
-		"module_unknown": {
-			"pam_cap.so", "pam_faildelay.so", "pam_group.so", "pam_issue.so", "pam_keyinit.so", "pam_lastlog.so", "pam_limits.so", "pam_loginuid.so",
-			"pam_mail.so", "pam_mkhomedir.so", "pam_motd.so", "pam_namespace.so", "pam_nologin.so", "pam_securetty.so", "pam_selinux.so",
-			"pam_sepermit.so", "pam_systemd.so", "pam_umask.so", "pam_xauth.so",
-		},
 	},
 	"session": {
 		"ignore": {"pam_motd.so", "pam_warn.so"},
@@ -564,10 +556,15 @@ var plainResults = map[string]map[string][]string{
 			"pam_env.so", "pam_lastlog.so", "pam_limits.so", "pam_localuser.so", "pam_loginuid.so", "pam_mail.so", "pam_mkhomedir.so",
 			"pam_namespace.so", "pam_permit.so", "pam_selinux.so", "pam_umask.so",
 		},
-		"module_unknown": {
-			"pam_cap.so", "pam_faildelay.so", "pam_group.so", "pam_issue.so", "pam_nologin.so", "pam_securetty.so", "pam_sepermit.so",
-		},
 	},
+}
+
+// sessionFailures are what modules give for a session with an option, when there is no such file, no auditd or no SELinux.
+var sessionFailures = map[string]map[string]string{
+	"pam_env.so":       {"conffile=": "ignore"},
+	"pam_limits.so":    {"conf=": "service_err"},
+	"pam_loginuid.so":  {"require_auditd": "session_err"},
+	"pam_namespace.so": {"require_selinux": "session_err"},
 }
 
 // plain returns what a module of pamPlain can give the login; ok is false for
@@ -586,9 +583,14 @@ func (l pamLogin) plain(rule PAMRule) (options []string, ok bool) {
 			result = "success"
 		}
 		options = []string{result}
-		// These two may give another result, which matters only when the
+		// These may give another result, which matters only when the
 		// control does something else for it.
 		other := ""
+		for option, failure := range sessionFailures[rule.Module] {
+			if rule.Type == "session" && slices.ContainsFunc(rule.Args, func(a string) bool { return strings.HasPrefix(a, option) }) {
+				other = failure
+			}
+		}
 		switch {
 		case rule.Type != "auth" || slices.Contains(pamKeywords, rule.Control):
 		case rule.Module == "pam_issue.so":
@@ -647,10 +649,10 @@ func (c *pamCase) decidedBy(rules []PAMRule, login pamLogin) (names string, opaq
 	for _, ch := range c.choices {
 		rule, result := rules[ch.rule], ch.options[ch.at]
 		if _, condition := login.condition(rule); !condition {
-			if result == "success" {
-				continue
+			if act := pamAction(rule.Control, result); result == "success" && (act == "ok" || act == "ignore") {
+				continue // as if it were not there
 			}
-			opaque = true
+			opaque = opaque || result != "success"
 		}
 		verb := " fails"
 		if result == "success" {

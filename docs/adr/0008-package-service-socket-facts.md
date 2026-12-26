@@ -584,6 +584,9 @@ On a mounted root and in an image nothing runs `sshd -T`, so every setting that 
   where the global value is bad and still counts for the others. `sshd -T` prints none of these blocks but `Version *`, because it gets no user and no address, so this
   holds on a live host too (tried on OpenSSH 8.2, 9.2 and 10.2). A list that leaves somebody out (`*,!10.0.0.0/8`), and networks that only together are all addresses, are blocks for some of the
   connections, which the checks of Match blocks judge. The first block for everyone that has a keyword decides; what later ones say is not looked at.
+- `Match LocalPort 22` counts in the same way when 22 is the only port that the server listens on (issue #774): by `Port`, `ListenAddress` with a port, `-p` and `-o`, or by the
+  `ListenStream=` of the socket units that start it. Either is enough, as it is not looked at which of them listens. Two blocks for the two ports of a server are blocks for some of the connections.
+  In a mounted root of Ubuntu, `ssh.socket` listens on the ports of sshd_config, which `sshd-socket-generator` gives it at boot, unless the administrator wrote a `ListenStream=` for it.
 - Without known defaults, the newest `OpenSSH_x.y` in the program tells whether it is older than 8.7, where `ChallengeResponseAuthentication` is a
   keyword of its own, on by default, that turns on `KbdInteractiveAuthentication` (issue #761). When the program does not tell and the two readings differ, the
   keyword is not known.

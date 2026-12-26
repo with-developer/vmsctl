@@ -121,10 +121,10 @@ func (r *pamReader) suStack(service string, rules []PAMRule) suVerdict {
 			if o, ok := login.plain(rule); ok {
 				return o
 			}
-			if slices.Contains(passwordModules, rule.Module) {
+			if rule.Module == "pam_unix.so" || rule.Module == "pam_unix2.so" {
 				return passed
 			}
-			return opaqueOptions(rule)
+			return opaqueOptions(rule) // also a directory, which may not know root, and a card that is not there
 		}
 		complete = r.eachCase(rules, options, func(c *pamCase) {
 			ok, ran := evaluate(rules, "auth", c.result)
