@@ -125,23 +125,29 @@ func TestApparmorProfileModes(t *testing.T) {
 		"#includes are not followed\nprofile a flags=(complain) { }\n":                                      no,
 		"profile a//b { }\n":  unsure, // without a
 		"/usr/bin/a//b { }\n": unsure,
-		"profile \"a//b\" { }\nprofile a flags=(complain) { }\n":          unsure,
-		"profile a//b { }\nprofile a { }\n":                               yes,
-		"profile a//b flags=(complain) { }\n":                             no,
-		"profile a flags=(complain) {\n  /b px -> a//c,\n}\n":             no,
-		"@{x}=/run//x\nalias /a// -> /b/,\nprofile a { }\n":               yes,
-		"profile \"a b//c\" { }\n":                                        unsure,
-		"@{x}/a {\n}\n":                                                   yes,
-		"profile a /usr//bin/x { }\n":                                     yes,
-		"profile \"a :b:c\" xattrs=(user.x=\":a:b\") { }\n":               yes,
-		"abi <abi/4.0>, profile a//b { }\n":                               unsure,
-		"include <tunables/../local/x>\nprofile a flags=(complain) { }\n": unsure,
-		"# https://example.net/\nprofile a { }\n":                         yes,
-		"profile :ns:a /x { }\n":                                          no, // of another namespace, as in Ubuntu 26.04
-		"\":ns://a\" { }\n":                                               no,
-		"profile a flags=(complain) { \"\n":                               unsure,
-		"}}} { {{{":                                                       unsure,
-		"":                                                                no,
+		"profile \"a//b\" { }\nprofile a flags=(complain) { }\n":                   unsure,
+		"profile a//b { }\nprofile a { }\n":                                        yes,
+		"profile a//b flags=(complain) { }\n":                                      no,
+		"profile a flags=(complain) {\n  /b px -> a//c,\n}\n":                      no,
+		"@{x}=/run//x\nalias /a// -> /b/,\nprofile a { }\n":                        yes,
+		"profile \"a b//c\" { }\n":                                                 unsure,
+		"@{x}/a {\n}\n":                                                            yes,
+		"profile a /usr//bin/x { }\n":                                              yes,
+		"profile \"a :b:c\" xattrs=(user.x=\":a:b\") { }\n":                        yes,
+		"abi <abi/4.0>, profile a//b { }\n":                                        unsure,
+		"abi <abi/4.0>, profile a { }\n":                                           yes,
+		"abi <abi/4.0>, include <tunables/global> profile a { }\n":                 yes,
+		"#include<tunables/global> include if exists \"x//y\" profile \"a\" { }\n": yes,
+		"include <tunables/global> profile a//b { }\n":                             unsure,
+		"include <tunables/global> profile :ns:a { }\n":                            no,
+		"profile b flags=(complain) { } include <tunables/x> profile a { }\n":      yes,
+		"include <tunables/../local/x>\nprofile a flags=(complain) { }\n":          unsure,
+		"# https://example.net/\nprofile a { }\n":                                  yes,
+		"profile :ns:a /x { }\n":                                                   no, // of another namespace, as in Ubuntu 26.04
+		"\":ns://a\" { }\n":                                                        no,
+		"profile a flags=(complain) { \"\n":                                        unsure,
+		"}}} { {{{":                                                                unsure,
+		"":                                                                         no,
 	} {
 		enforces, known := textEnforces(text)
 		got := map[bool]string{true: yes, false: no}[enforces]
@@ -187,6 +193,10 @@ func TestApparmorFiles(t *testing.T) {
 		"tunables that cannot be read": {func(m *hostfs.MemFS) {
 			m.AddFile(a, "#include <tunables/global>\nprofile a flags=(complain) { }\n", 0o644, 0, 0).AddFile(apparmorDir+"/tunables/global", "", 0o644, 0, 0).SetError(apparmorDir+"/tunables/global", fs.ErrPermission)
 		}, false, true},
+		"a link to a directory in tunables": {func(m *hostfs.MemFS) {
+			m.AddFile(a, "#include <tunables/global>\nprofile a flags=(complain) { }\n", 0o644, 0, 0).AddDir("/opt/tunables", 0o755, 0, 0).
+				AddFile(apparmorDir+"/tunables/global", "", 0o644, 0, 0).AddSymlink(apparmorDir+"/tunables/site.d", "/opt/tunables")
+		}, false, false},
 		"a profile in tunables that nothing includes": {func(m *hostfs.MemFS) {
 			m.AddSymlink(apparmorDir+"/disable/a", a).AddFile(apparmorDir+"/tunables/x", profile, 0o644, 0, 0)
 		}, false, false},

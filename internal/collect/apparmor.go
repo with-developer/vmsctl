@@ -140,7 +140,7 @@ func filesEnforce(ctx context.Context, fsys hostfs.FS) (bool, error) {
 func tunablesWithProfiles(ctx context.Context, fsys hostfs.FS) error {
 	res, err := hostfs.Walk(ctx, fsys, apparmorDir+"/tunables", hostfs.WalkOptions{MaxEntries: 10_000, Timeout: 10 * time.Second}, func(fi hostfs.FileInfo) error {
 		info, err := fsys.Stat(fi.Path) // what a link leads to
-		if hostfs.IsMissing(err) || err == nil && fi.IsDir() {
+		if hostfs.IsMissing(err) || err == nil && info.IsDir() {
 			return nil
 		}
 		data, err := fsys.ReadFile(fi.Path)
@@ -194,8 +194,8 @@ var (
 	apparmorAssigns = regexp.MustCompile(`^[ \t]*[@$](?:\{\w+\}|\w+)[ \t]*\+?=`)
 	// apparmorInclude matches an include of a file, with the file.
 	apparmorInclude = regexp.MustCompile(`(?m)^[ \t]*#?include(?:[ \t]+(?:if[ \t]+exists[ \t]*)?[<"]?|[<"])([^>"\s]+)`)
-	// apparmorBefore matches the lines that can be before the header of a profile, and apparmorName its name.
-	apparmorBefore = regexp.MustCompile(`(?m)^[ \t]*(?:[@$](?:\{\w+\}|\w+)[ \t]*\+?=|#?include\b|(?:abi|alias)[ \t]).*$`)
+	// apparmorBefore matches a statement that can be before the header of a profile, also on the same line, and apparmorName the name in the header.
+	apparmorBefore = regexp.MustCompile(`^\s*(?:[@$](?:\{\w+\}|\w+)[ \t]*\+?=[^\n]*|#?include\b[ \t]*(?:if[ \t]+exists[ \t]*)?(?:<[^>\n]*>|"[^"\n]*"|[^\s<"]+)|(?:abi|alias)[ \t][^,\n]*,)`)
 	apparmorName   = regexp.MustCompile(`^\s*(?:profile\s+)?("[^"]+"|\S+)`)
 )
 
@@ -241,7 +241,11 @@ func textEnforces(text string) (enforces, known bool) {
 				more = more || includesMore(head.String())
 				m := apparmorFlags.FindStringSubmatch(head.String())
 				if m == nil || m[1] != "" || !apparmorOnlyLogs(m[2]) {
-					name := apparmorName.FindStringSubmatch(apparmorBefore.ReplaceAllString(head.String(), ""))
+					header := head.String()
+					for at := apparmorBefore.FindStringIndex(header); at != nil; at = apparmorBefore.FindStringIndex(header) {
+						header = header[at[1]:]
+					}
+					name := apparmorName.FindStringSubmatch(header)
 					switch {
 					case name != nil && strings.HasPrefix(strings.Trim(name[1], `"`), ":"): // of another namespace (":ns:a"), which kernelEnforces does not count either
 					case name == nil, strings.Contains(name[1], "//"): // the kernel may refuse a child without its parent, and kernelEnforces does not count it
