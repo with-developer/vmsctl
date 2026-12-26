@@ -2595,8 +2595,11 @@ func (w *pathWalk) sourceText(word shellWord, args []shellWord, text string, st 
 	return w.file(name, st)
 }
 
-// readArgsRe are the options of read and mapfile that take the next word.
-var readArgsRe = regexp.MustCompile(`^-\w*[dinNptuOCc]$`)
+// The options that take the next word, of read (but -a, which takes a name) and of mapfile, where -t takes none.
+var (
+	readArgsRe = regexp.MustCompile(`^-[ersE]*[dinNptu]$`)
+	mapArgsRe  = regexp.MustCompile(`^-t*[dnOsuCc]$`)
+)
 
 // fill runs a command that sets the variables it names to what is not known here.
 func (w *pathWalk) fill(command string, args []shellWord, st *shellState) *shellState {
@@ -2628,7 +2631,12 @@ func (w *pathWalk) fill(command string, args []shellWord, st *shellState) *shell
 				add(word)
 			}
 		default:
-			if readArgsRe.MatchString(previous) {
+			takes := readArgsRe
+			if command == "mapfile" || command == "readarray" {
+				takes = mapArgsRe
+			}
+			if takes.MatchString(previous) {
+				before = "" // a value is no option
 				continue
 			}
 			add(word)
