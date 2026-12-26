@@ -1,17 +1,17 @@
 id: services.review-postfix-relay
-version: 3
+version: 4
 title: Review the tables and instances that decide what Postfix relays
 title_ko: Postfix의 중계 대상을 정하는 테이블과 인스턴스 검토
 severity: high
 description: >-
   Applies when Postfix is started and mynetworks or relay_domains has a table that vmsctl does not follow (mysql:, ldap:, regexp:, ...), as
-  PostfixAdmin sets up, or smtpd_relay_restrictions and smtpd_recipient_restrictions have a cidr:, regexp: or pcre: table before they refuse mail for other destinations. Applies too when main.cf names other
-  instances of Postfix (multi_instance_directories or alternate_config_directories), whose main.cf and master.cf are not read, when relay_domains has every domain and relay_recipient_maps lists the recipients,
+  PostfixAdmin sets up, or smtpd_relay_restrictions and smtpd_recipient_restrictions have a cidr:, regexp: or pcre: table before they refuse mail for other destinations. Applies too when main.cf names another
+  instance of Postfix (multi_instance_directories or alternate_config_directories) whose main.cf or master.cf cannot be read, or that has a problem and may not be started (without multi_instance_enable = yes), or that has a network service that is not judged, such as qmqpd, when relay_domains has every domain and relay_recipient_maps lists the recipients,
   and when virtual_mailbox_domains or mydestination has every domain, or a table that is not followed while virtual_transport or local_transport sends the mail on.
   Only when services.postfix-no-open-relay has found no problem; then shows which one, for a review. Not applicable otherwise.
 description_ko: >-
   Postfix가 시작되어 있고 mynetworks나 relay_domains에 vmsctl이 확인하지 않는 테이블(mysql:, ldap:, regexp: 등)이 있거나(PostfixAdmin이 이렇게 설정합니다)
-  smtpd_relay_restrictions와 smtpd_recipient_restrictions에서 다른 도메인으로 가는 메일을 거부하기 전에 cidr:, regexp:, pcre: 테이블이 있을 때 적용됩니다. main.cf에 다른 Postfix 인스턴스가 적혀 있을 때(multi_instance_directories나 alternate_config_directories, 그 인스턴스의 main.cf와 master.cf는 읽지 않습니다)와,
+  smtpd_relay_restrictions와 smtpd_recipient_restrictions에서 다른 도메인으로 가는 메일을 거부하기 전에 cidr:, regexp:, pcre: 테이블이 있을 때 적용됩니다. main.cf에 적힌 다른 Postfix 인스턴스(multi_instance_directories나 alternate_config_directories)의 main.cf나 master.cf를 읽을 수 없거나, 문제가 있는데 시작되는지 알 수 없거나(multi_instance_enable = yes가 없음), qmqpd처럼 판정하지 않는 네트워크 서비스가 있을 때와,
   relay_domains가 모든 도메인과 맞고 relay_recipient_maps에 수신자 목록이 있을 때, 그리고 virtual_mailbox_domains나 mydestination이 모든 도메인과 맞거나 virtual_transport나 local_transport가 메일을 다시 내보내는데 확인하지 않는 테이블이 있을 때도 적용됩니다. 모두 services.postfix-no-open-relay가 발견한 문제가 없을 때만이며, 검토할 수 있도록 어떤 매개변수인지 보여 줍니다. 그 밖에는 해당하지 않습니다.
 rationale: A table that matches every address or every domain, or lets every client in, or one instance that relays for everyone, makes the server an open relay, which sends spam for anyone.
 rationale_ko: >-
@@ -39,11 +39,11 @@ manual:
     Check that the tables have only your own networks (mynetworks) and the domains you relay mail for (relay_domains), and that those in the restriction lists do not permit clients that are not yours.
     virtual_mailbox_domains and mydestination must have only the domains whose mail this server takes, and the recipient maps (relay_recipient_maps, ...) only your own recipients: look at where virtual_transport,
     local_transport and transport_maps send it.
-    Check the same in the main.cf and master.cf of every other instance of Postfix (postmulti -l lists them).
+    Check the same in the main.cf and master.cf of the other instances of Postfix (postmulti -l lists them) that the result names or could not read.
   guidance_ko: >-
     테이블에 자기 네트워크(mynetworks)와 메일을 중계할 도메인(relay_domains)만 있는지, 제한 목록의 테이블이 자기 것이 아닌 클라이언트를 허용하지 않는지 확인하세요.
     virtual_mailbox_domains와 mydestination에는 이 서버가 메일을 받는 도메인만, 수신자 목록(relay_recipient_maps 등)에는 자기 수신자만 있어야 하며, 그 메일을 virtual_transport, local_transport, transport_maps가 어디로 보내는지도 확인하세요.
-    다른 Postfix 인스턴스가 있으면(postmulti -l로 확인) 인스턴스마다 main.cf와 master.cf도 똑같이 확인하세요.
+    결과에 나오거나 읽을 수 없었던 다른 Postfix 인스턴스(postmulti -l로 확인)가 있으면 그 main.cf와 master.cf도 똑같이 확인하세요.
   show: postfix.relay_review
 tests:
   - name: a table that is not followed
@@ -59,7 +59,12 @@ tests:
   - name: another instance of Postfix
     facts:
       services: {started: [{service: postfix, name: postfix.service, kind: unit, source: "/etc/systemd/system/multi-user.target.wants/postfix.service"}]}
-      postfix: {present: true, settings: {}, relay_problems: [], relay_review: ["multi_instance_directories names other instances of Postfix, whose configuration is not read (/etc/postfix/main.cf:52)"]}
+      postfix: {present: true, settings: {}, relay_problems: [], relay_review: ["multi_instance_directories names other instances of Postfix, and main.cf or master.cf of one cannot be read: permission denied (/etc/postfix/main.cf:52)"]}
+    want: MANUAL
+  - name: another instance is open and may not be started
+    facts:
+      services: {started: [{service: postfix, name: postfix.service, kind: unit, source: "/etc/systemd/system/multi-user.target.wants/postfix.service"}]}
+      postfix: {present: true, settings: {}, relay_problems: [], relay_review: ["the instance in /etc/postfix-out, whose smtpd may not be started: mynetworks trusts every address (/etc/postfix-out/main.cf:13)"]}
     want: MANUAL
   - name: every domain is a mailbox domain
     facts:

@@ -286,7 +286,7 @@ confines something when it has a profile that is enforced.) The file says what t
 | `mac.selinux.settings{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `mac.selinux.settings{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
 | `mac.apparmor` | object |  |
-| `mac.apparmor.enforcing` | bool | Enforcing is true when one profile or more is enforced. On a live target with AppArmor in the kernel those are the loaded ones (/sys/kernel/security/apparmor/profiles). Without root, in a container and for a mounted root they are the ones in /etc/apparmor.d, which apparmor.service loads: not those with a link in its directories "disable" or "force-complain" or with the flags complain or unconfined. It is unknown when those files have none and there may be others: those of snapd, a container engine or libvirt, and any on a running host without root. |
+| `mac.apparmor.enforcing` | bool | Enforcing is true when one profile or more is enforced. On a live target with AppArmor in the kernel those are the loaded ones (/sys/kernel/security/apparmor/profiles). Without root, in a container and for a mounted root they are the ones in /etc/apparmor.d, which apparmor.service loads: not those with a link in its directories "disable" or "force-complain" or with the flags complain or unconfined, and not those of another namespace. A file that apparmor_parser refuses is not told apart. It is unknown when those files have none and there may be others: those of snapd, a container engine or libvirt, one that is included, and any on a running host without root. |
 | `mac.kernel` | object |  |
 | `mac.kernel.known` | bool | Known is false for an image and a mounted root, which have no running kernel; the other fields say nothing then. |
 | `mac.kernel.apparmor` | bool | Apparmor is true when AppArmor is in the kernel and on (/sys/module/apparmor/parameters/enabled). |
@@ -422,18 +422,19 @@ do not have to re-implement PAM.
 
 ## `postfix`
 
-Postfix is the `postfix` facts: /etc/postfix/main.cf, and the options of the
-smtpd services in /etc/postfix/master.cf.
+Postfix is the `postfix` facts: /etc/postfix/main.cf, the options of the
+smtpd services in /etc/postfix/master.cf, and both files of the other
+instances of Postfix that main.cf names.
 
 | Path | Type | |
 |---|---|---|
 | `postfix.present` | bool | Present is false when /etc/postfix/main.cf does not exist. |
-| `postfix.settings` | map of setting | Settings are the parameters set in main.cf (the last assignment wins, as in Postfix) and the defaults of the ones the checks read. disable_vrfy_command is that of a service of master.cf that answers VRFY, when an option there decides it. |
+| `postfix.settings` | map of setting | Settings are the parameters set in main.cf (the last assignment wins, as in Postfix) and the defaults of the ones the checks read. disable_vrfy_command is that of a service of master.cf that answers VRFY, when an option there decides it, or that of another instance that is started and answers it, when the first one does not. It is yes or no; any other value is not shown, only that it is neither. It is yes also when master_service_disable turns off every smtpd service. |
 | `postfix.settings{}.value` | string | Value is the effective value as text. |
 | `postfix.settings{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `postfix.settings{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
 | `postfix.relay_problems` | list of string | RelayProblems say why the configuration lets anyone relay mail through the server, one sentence each; empty when it does not. |
-| `postfix.relay_review` | list of string | RelayReview says what a person has to look at to know whether anyone can relay mail through the server, when nothing else decides it: tables that are not followed, every domain in relay_domains, mydestination or virtual_mailbox_domains with recipients that are listed or a transport that may send the mail on, and other instances of Postfix, whose configuration is not read, one sentence each. |
+| `postfix.relay_review` | list of string | RelayReview says what a person has to look at to know whether anyone can relay mail through the server, when nothing else decides it: tables that are not followed, every domain in relay_domains, mydestination or virtual_mailbox_domains with recipients that are listed or a transport that may send the mail on, and other instances of Postfix whose configuration cannot be read, or that have a problem and may not be started, or have a service on the network that is not judged (qmqpd), one sentence each. |
 
 ## `rhosts`
 

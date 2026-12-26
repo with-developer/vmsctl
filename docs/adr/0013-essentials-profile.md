@@ -292,7 +292,8 @@ sets it to 0, keep their verdicts.
 - **One is enough**, as before for the unit: which services need a profile is not something that a scan can tell.
 - **On a running host** the kernel's list of loaded profiles decides. Children of other profiles and the profiles of other namespaces (containers) are left out. Only root can read the list. Without
   root, in a container and on a mounted root, the files in `/etc/apparmor.d` tell what `apparmor.service` loads, read as `apparmor_parser` reads them (`disable`, `force-complain`, the flags of
-  each profile, `Complain` in parser.conf). So without root, profiles that were unloaded by hand since boot (`aa-teardown`) are not seen.
+  each profile, `Complain` in parser.conf, which counts with any value, `no` included). A file that the parser refuses still counts: only a parser could tell, and the description says so.
+  So without root, profiles that were unloaded by hand since boot (`aa-teardown`) are not seen.
 - **When the files have none enforced** it is a `FAIL` on a mounted root and in a container, but an `ERROR` where snapd, a container engine, libvirt or LXC is installed, which load profiles from
   elsewhere. On a running host without root it is an `ERROR`: the kernel may have others.
 - **In a container** the check says what it said before when a profile of its files is enforced. `apparmor.service` loads none in Docker or Podman, whose engine confines the container as a whole.
