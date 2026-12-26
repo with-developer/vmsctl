@@ -33,6 +33,7 @@ func TestAuditRuleThatMaySpare(t *testing.T) {
 		{"the clock, set by chrony", "-a never,exit -F arch=b64 -S adjtimex -F auid=unset -F uid=root\n" + both, true, true},
 		{"the clock, 32-bit", "-a never,exit -F arch=b32 -S clock_settime,settimeofday\n" + both, true, true},
 		{"the network", "-a never,exit -F arch=b64 -S connect -S sendto\n" + both, true, true},
+		{"70-einval.rules of the package", "-a never,exit -F arch=b64 -S rt_sigreturn\n-a always,exit -S all -F exit=-EINVAL -F key=einval-retcode\n" + both, true, true},
 		{"a call that writes files", "-a never,exit -F arch=b64 -S adjtimex -S openat\n" + both, false, true},
 		{"bind, which can make a file", "-a never,exit -F arch=b64 -S bind\n" + both, false, true},
 		{"a call by its number", "-a never,exit -F arch=b64 -S 159\n" + both, false, false},
@@ -186,7 +187,8 @@ func TestAuditNeverRuleVerdicts(t *testing.T) {
 		"stig-ubuntu2204": {"ubuntu-22.04", "ID=ubuntu\nID_LIKE=debian\nVERSION_ID=\"22.04\"\n"},
 		"stig-rhel9":      {"rocky-9", "ID=rocky\nID_LIKE=\"rhel centos fedora\"\nVERSION_ID=\"9.6\"\n"},
 	} {
-		m := auditdFS(t, system.fixture, map[string]string{"/etc/audit/rules.d/a.rules": rules}).AddFile("/etc/os-release", system.release, 0o644, 0, 0)
+		m := auditdFS(t, system.fixture, map[string]string{"/etc/audit/rules.d/a.rules": rules}).AddFile("/etc/os-release", system.release, 0o644, 0, 0).
+			AddFile("/var/log/audit/audit.log", "", 0o600, 0, 0)
 		res, err := builtinEngine(t).Scan(t.Context(), hostfs.NewTestHost(m, nil, false), engine.Options{Profile: profile})
 		if err != nil {
 			t.Fatal(err)

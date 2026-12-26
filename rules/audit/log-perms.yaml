@@ -1,0 +1,61 @@
+id: audit.log-perms
+version: 1
+title: The audit log has no more permissions than the control allows
+title_ko: 감사 로그의 권한이 점검 항목이 허용하는 범위 안에 있음
+severity: medium
+description: >-
+  Checks the owner, the group or the mode of the audit log that `log_file` of /etc/audit/auditd.conf names (/var/log/audit/audit.log without a line). The parameter `what` says what is looked at: `mode` (no file in its directory, or in one
+  below it, has more permissions than 0600), `group` (the log has the group root, or the one that `log_group` names) or `directory_owner` (the directory belongs to root). As in the STIG each is judged alone: `mode` passes for a file of another user than root with 0600, too. Only the owner, the group
+  and the mode are read, nothing of the log. Without a log, when it is a symbolic link, and in a mounted root whose file system for it may not be mounted, the result is ERROR; it fails when auditd is not installed. Only a profile sets the
+  parameter. Not applicable to a container image.
+description_ko: >-
+  /etc/audit/auditd.conf의 `log_file`이 가리키는 감사 로그(설정한 줄이 없으면 /var/log/audit/audit.log)의 소유자, 그룹, 권한 중 하나를 확인합니다. 무엇을 보는지는 매개변수 `what`이 정합니다. `mode`는 그 디렉터리와 하위 디렉터리의 모든 파일에 0600보다 넓은 권한이 없는지, `group`은 로그의 그룹이
+  root이거나 `log_group`이 정한 그룹인지, `directory_owner`는 디렉터리의 소유자가 root인지 봅니다. STIG처럼 각각 따로 판정하므로, `mode`는 소유자가 root가 아닌 파일도 권한이 0600이면 통과입니다. 소유자, 그룹, 권한만 읽고 로그의 내용은 읽지 않습니다. 로그가 없거나 심볼릭 링크이거나, 마운트한 루트에서 로그의 파일 시스템이 마운트되어 있지 않을 수 있으면 결과는 ERROR입니다. auditd가 설치되어 있지 않으면
+  실패입니다. 매개변수는 프로파일만 정합니다. 컨테이너 이미지에는 해당하지 않습니다.
+rationale: >-
+  The audit log says who did what on the host, which helps an attacker, and somebody who can write it can remove the traces.
+rationale_ko: >-
+  감사 로그에는 호스트에서 누가 무엇을 했는지가 담겨 있어 공격자에게 도움이 됩니다. 로그를 쓸 수 있으면 흔적도 지울 수 있습니다.
+remediation: >-
+  Run `chown root:root /var/log/audit`, `chgrp root /var/log/audit/audit.log` and `chmod 0600` on the files that the evidence names. auditd gives the log the group of `log_group` and lets it read the
+  log, so set `log_group = root` in auditd.conf for the mode to stay.
+remediation_ko: >-
+  `chown root:root /var/log/audit`, `chgrp root /var/log/audit/audit.log`를 실행하고, 증거에 나온 파일에 `chmod 0600`을 실행하세요. auditd는 로그의 그룹을 `log_group`으로 바꾸고 그 그룹에 읽기 권한을 주므로, 권한을 유지하려면 auditd.conf에 `log_group = root`를 설정하세요.
+applies: >-
+  params.what != "" && !target.image
+params:
+  what: {type: string, default: "", description: "What is looked at: mode, group or directory_owner"}
+failure: >-
+  The owner, the group or the mode of the audit log is not what the profile asks for, or there is no log as auditd is not installed.
+expect: >-
+  auditd.log[params.what].value == "yes"
+tests:
+  - name: root alone
+    params: {what: mode}
+    facts:
+      auditd: {log: {mode: {value: "yes", explicit: true, source: "no file in /var/log/audit has more permissions than 0600"}}}
+    want: PASS
+  - name: a file that others can read
+    params: {what: mode}
+    facts:
+      auditd: {log: {mode: {value: "no", explicit: true, source: "/var/log/audit/audit.log.1 has mode 0644"}, group: {value: "yes", explicit: true, source: x}}}
+    want: FAIL
+  - name: something that the facts have no answer for
+    params: {what: owner}
+    input: absent
+    facts:
+      auditd: {log: {group: {value: "yes", explicit: true, source: x}}}
+    want: ERROR
+  - name: the log cannot be looked at
+    params: {what: group}
+    input: incomplete
+    incomplete: [auditd]
+    facts:
+      auditd: {log: {}}
+    want: ERROR
+  - name: a container image
+    params: {what: mode}
+    facts:
+      target: {image: true}
+      auditd: {log: {}}
+    want: NOT_APPLICABLE

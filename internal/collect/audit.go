@@ -12,6 +12,7 @@ import (
 	"unicode"
 
 	"github.com/with-developer/vmsctl/internal/engine"
+	"github.com/with-developer/vmsctl/internal/facts"
 	"github.com/with-developer/vmsctl/internal/hostfs"
 )
 
@@ -52,6 +53,19 @@ type Audit struct {
 	// UserPaths is the same for the rules written for logged-in users: always,exit rules with path=, perm=, auid>=1000 and
 	// auid!=unset (also written -1 or 4294967295), the form that the STIG asks for the commands it names.
 	UserPaths map[string]AuditPath `json:"user_paths"`
+	// Calls says for groups of system calls whether the rules record every use of all of them that a control asks for, of 64-bit and of
+	// 32-bit programs: "yes" or "no", with the rules or the reason as the source. By users who logged in (auid>=1000 and not unset):
+	// "chmod" (chmod, fchmod, fchmodat), "chown" (chown, fchown, fchownat, lchown), "delete" (rename, unlink, rmdir, renameat, unlinkat),
+	// "module-remove" (delete_module), "module-load" (init_module, finit_module), "umount" and "umount2"; and also with auid=0 "xattr"
+	// (setxattr, fsetxattr, lsetxattr, removexattr, fremovexattr, lremovexattr). By users who logged in, when it fails with EPERM or
+	// EACCES: "denied-access" (truncate, ftruncate, creat, open, openat, open_by_handle_at). Of execve: "elevated" (programs that get the
+	// user ID or the group ID of root) and "cron" (what cron runs as root or for a user). A call that the machine does not have for the
+	// programs of an architecture needs no rule there.
+	Calls map[string]facts.Setting `json:"calls"`
+	// Settings are lines that set how the audit system runs: "failure", the value of -f (what the kernel does when it cannot record: 0
+	// silent, 1 a message, 2 a panic), and "immutable" (the last line is -e 2, so that the rules stay until a reboot) and
+	// "loginuid_immutable" (--loginuid-immutable), each "yes" or "no".
+	Settings map[string]facts.Setting `json:"settings"`
 }
 
 // AuditPath is what is audited about one path.
@@ -78,7 +92,7 @@ const (
 type auditCollector struct{}
 
 func (auditCollector) Name() string          { return "audit" }
-func (auditCollector) Version() int          { return 6 }
+func (auditCollector) Version() int          { return 7 }
 func (auditCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (auditCollector) Type() reflect.Type    { return reflect.TypeFor[Audit]() }
 
@@ -102,6 +116,11 @@ type auditState struct {
 	// failed is the first rule that makes auditctl say that it failed, and why, and stopped the rule that it stops at.
 	failed, stopped string
 	skipped         []string
+	// exits are the rules of the exit list that count for system calls, in the order of the kernel, and excluded those of the exclude list.
+	exits    []auditRule
+	excluded auditSparing
+	// settings are the lines that set how the audit system runs, by their key in Audit.Settings.
+	settings map[string]auditLine
 }
 
 // auditCover are the permissions that the rules for one path audit, by what kind of program does it.
@@ -135,7 +154,7 @@ func (st *auditState) perms(c auditCover) (perms, why string) {
 }
 
 func (auditCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, error) {
-	a := &Audit{Paths: map[string]AuditPath{}, UserPaths: map[string]AuditPath{}}
+	a := &Audit{Paths: map[string]AuditPath{}, UserPaths: map[string]AuditPath{}, Calls: map[string]facts.Setting{}, Settings: map[string]facts.Setting{}}
 	incomplete := func(skipped ...string) (engine.Facts, error) {
 		return engine.Facts{Value: a, Complete: false, Skipped: skipped}, nil
 	}
@@ -149,6 +168,7 @@ func (auditCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts
 	}
 	a.Present = len(names) > 0
 	if a.Problem = cmp.Or(load.problem, problem); a.Problem != "" {
+		a.nothing(a.Problem)
 		return engine.Facts{Value: a, Complete: true}, nil
 	}
 	var files []auditFile
@@ -174,7 +194,7 @@ func (auditCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts
 	if !all {
 		skipped = append(skipped, fmt.Sprintf("more than %d lines of audit rules", auditMaxLines))
 	}
-	tree := &auditTree{fsys: h.FS, live: h.Live, host: newAuditHost(h.FS), dirs: map[string]auditDir{}, filled: map[string]bool{}, files: map[string]auditEntry{}, hasPolicy: sync.OnceValue(func() bool { return hasSelinuxPolicy(h.FS) }), takesLabels: sync.OnceValue(func() bool { return takesLabels(ctx, h) })}
+	tree := &auditTree{fsys: h.FS, live: h.Live, host: newAuditHost(h.FS), dirs: map[string]auditDir{}, filled: map[string]bool{}, files: map[string]auditEntry{}, hasPolicy: sync.OnceValue(func() bool { return hasSelinuxPolicy(h.FS) }), noSelinux: sync.OnceValue(func() bool { return kernelWithoutSelinux(ctx, h) }), takesLabels: sync.OnceValue(func() bool { return takesLabels(ctx, h) })}
 	var st *auditState
 	var made []string // what augenrules may write to audit.rules
 	if load.direct {
@@ -202,6 +222,7 @@ func (auditCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts
 		}
 		if refused != "" {
 			a.Problem = auditRulesFile + ": " + refused + ", so auditctl loads no rules"
+			a.nothing(a.Problem)
 			return engine.Facts{Value: a, Complete: true}, nil
 		}
 	}
@@ -218,6 +239,15 @@ func (auditCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts
 	}
 	if slices.ContainsFunc(unknown, func(f string) bool { return strings.HasSuffix(f, ".perms") || strings.HasSuffix(f, ".source") }) {
 		return incomplete(why...) // the name of such a file cannot be told from a field of AuditPath
+	}
+	if a.Problem != "" {
+		a.nothing(a.Problem)
+	} else {
+		calls, reasons := st.describe(a, tree)
+		unknown, why = append(unknown, calls...), append(why, reasons...)
+		slices.Sort(unknown)
+		slices.Sort(why)
+		why = slices.Compact(why)
 	}
 	return engine.Facts{Value: a, Complete: true, Unknown: unknown, Skipped: why}, nil
 }
@@ -286,7 +316,7 @@ func auditRate(value string) bool {
 // be the rule that a check looks for, or a "-d" that removes one, and auditctl stops at one that it refuses, so the facts are incomplete
 // and a check cannot pass on them.
 func (t *auditTree) readRules(ctx context.Context, lines []auditLine) *auditState {
-	st := &auditState{}
+	st := &auditState{settings: map[string]auditLine{}}
 	st.reset()
 	skip := func(l auditLine, why string) { st.skipped = append(st.skipped, l.source+": "+why) }
 	locked := ""
@@ -317,6 +347,7 @@ func (t *auditTree) readRules(ctx context.Context, lines []auditLine) *auditStat
 			continue
 		}
 		if locked != "" { // the kernel takes no more changes
+			delete(st.settings, auditLocked)
 			refuse(l, "-e 2 at "+locked+" locks the rules")
 			return st
 		}
@@ -343,14 +374,20 @@ func (t *auditTree) readRules(ctx context.Context, lines []auditLine) *auditStat
 			}
 			if words[1] == "2" {
 				locked = l.source
+				st.settings[auditLocked] = auditLine{"yes", l.source}
 			}
 			continue
 		case words[0] == "-r" && len(words) == 2 && auditRate(words[1]):
 			st.rate = l.source
 			continue
 		case auditOption(words):
-			if words[0] == "-r" {
+			switch words[0] {
+			case "-r":
 				st.rate = ""
+			case "-f":
+				st.settings[auditFailure] = auditLine{words[1], l.source}
+			case "--loginuid-immutable":
+				st.settings[auditLoginUID] = auditLine{"yes", l.source}
 			}
 			st.goesOn = st.goesOn || words[0] == "-i" || words[0] == "-c"
 			st.tells = st.tells || words[0] == "-c"
@@ -370,7 +407,7 @@ func (t *auditTree) readRules(ctx context.Context, lines []auditLine) *auditStat
 		either := passes && r.list != "exclude" && (r.path == "" || r.action == "always" && !r.counts())
 		if why == "" {
 			if why = t.host.takes(&r); either {
-				why = ""
+				r.unsure, why = why, ""
 			}
 		}
 		if why != "" {
@@ -385,6 +422,8 @@ func (t *auditTree) readRules(ctx context.Context, lines []auditLine) *auditStat
 		place, refused, unknown := t.place(&r)
 		if unknown != "" && !either && (!passes || r.action != "never" || !r.dir || place.err != nil || place.path == "") {
 			skip(l, unknown)
+		} else {
+			r.unsure = cmp.Or(r.unsure, unknown)
 		}
 		if refused == "" {
 			first, unsure := st.seen.add(r)
@@ -404,6 +443,14 @@ func (t *auditTree) readRules(ctx context.Context, lines []auditLine) *auditStat
 			skip(l, "an exclude rule for more than a kind of message is not judged: auditctl stops at it with an older kernel")
 			continue
 		}
+		if r.list == "exit" && r.path == "" && r.action == "always" {
+			if passes && r.byLabel() && !t.takesLabels() {
+				r.unsure = cmp.Or(r.unsure, "a kernel with SELinux and no policy refuses a filter by its labels")
+			}
+			st.exit(r)
+		} else if r.list == "exit" && r.action == "never" && (!r.dir || !place.link) && t.hides(r, passes) != 0 {
+			st.exit(r)
+		}
 		if r.list == "exclude" || r.list == "exit" && r.action == "never" && (r.path == "" || !place.link || r.first) {
 			if st.spare(r, t.hides(r, passes), place); r.path == "" {
 				continue
@@ -422,7 +469,7 @@ func (t *auditTree) readRules(ctx context.Context, lines []auditLine) *auditStat
 func (st *auditState) reset() {
 	st.paths, st.userPaths, st.noTasks = map[string]auditCover{}, map[string]auditCover{}, ""
 	st.gone, st.goneInodes = map[string]auditEvents{}, map[[2]uint64]auditEvents{}
-	st.spares, st.sparesAll = nil, nil
+	st.spares, st.sparesAll, st.exits, st.excluded = nil, nil, nil, nil
 	st.seen = auditSeen{same: map[auditSum]string{}, like: map[auditSum]auditForms{}}
 }
 
@@ -447,6 +494,8 @@ type auditRule struct {
 	sent   []auditField
 	calls  []string
 	source string
+	// unsure is why it is not known that auditctl loads the rule, where it goes on after one that it cannot load.
+	unsure string
 }
 
 // auditField is one filter of a rule.
@@ -670,6 +719,10 @@ func (st *auditState) spare(r auditRule, events auditEvents, place auditPlace) {
 	case r.list == "exclude":
 		if !slices.ContainsFunc(r.fields, harmlessKind) {
 			st.sparesAll.add(events, r.source+": an exclude rule may keep records of what the rules for a path audit out of the log")
+			if slices.ContainsFunc(r.fields, func(f string) bool { return strings.EqualFold(f, "msgtype=EXECVE") }) {
+				events &= auditOnRun // the arguments of a program: no other system call has that record
+			}
+			st.excluded.add(events, r.source+": an exclude rule may keep records of what the rules for system calls audit out of the log")
 		}
 	case r.first, slices.ContainsFunc(r.sent, func(f auditField) bool { return f.name == "inode" }):
 		// Of an event with two files, such as a rename, the kernel looks at the rules for the second only when none for the first matched.

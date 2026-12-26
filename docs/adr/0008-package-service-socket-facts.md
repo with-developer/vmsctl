@@ -581,3 +581,21 @@ On a mounted root and in an image nothing runs `sshd -T`, so every setting that 
 - With `Match LocalPort` in the configuration, OpenSSH 8.0 and later prints nothing without a port. vmsctl then runs `sshd -T -C lport=1`, also a fixed argv (ADR
   0004). It changes nothing but the blocks for port 1: without a user and an address the other criteria do not match, as without `-C`
   (compared on OpenSSH 8.0 to 10.2). When a block can be for port 1, which a name of `/etc/services` can also stand for, the facts are an error, as before.
+
+## Amendment: the other instances of Postfix are read (2026-12-26, issue #746)
+
+`services.postfix-no-vrfy` was `ERROR`, and the relay review `MANUAL`, on every host with several instances. Tried with `postmulti` on Postfix 3.7 (Debian 12) and 3.5 (Rocky Linux 9).
+
+- **Which are read**: each directory in `multi_instance_directories` and `alternate_config_directories`, its `main.cf` and `master.cf`, through the generic read with the denylist. An instance takes nothing from the
+  `main.cf` of the first one: with `disable_vrfy_command = yes` only there, the others answer VRFY.
+- **Which services it has**: those that `master_service_disable` leaves. The first pattern that matches decides (`inet`, `smtp/inet`, `smtp.inet`, in any case; `!` keeps the service). Postfix 2.10 (CentOS 7) does not know `smtp/inet`, so there the service counts as one that runs. `postmulti` creates an instance
+  with `master_service_disable = inet`. Without an smtpd service it takes no mail from the network, and nothing of it is judged. That includes an smtpd behind postscreen (`pass`) when no
+  `inet` service is left. A macro that is not followed there makes it unknown whether the service runs.
+- **Other services on the network**: qmqpd takes mail as well, and has no list that keeps it from relaying but its own. An `inet` service that is not smtpd or postscreen, and not one that is known to take no mail, is `MANUAL`.
+- **A path with `..`** is not followed: behind a link it leads elsewhere than its text says.
+- **Which are started**: `postfix start` starts those in `multi_instance_directories` with `multi_instance_enable = yes` in their own `main.cf`, by way of `multi_instance_wrapper`. Only these can make a `FAIL`. For any other
+  (not enabled, no wrapper, only in `alternate_config_directories`, services that are not known) a problem stays `MANUAL` for relaying and `ERROR` for VRFY: a unit of its own or a person may start it.
+- **When none has a problem** the result is a `PASS`, whichever of them start. One whose files cannot be read keeps the results of before.
+- **One fact**: `disable_vrfy_command` is that of the first instance unless another one that is started answers VRFY; its source names the file. What an instance relays names its directory.
+- **The first instance** loses the services that `master_service_disable` turns off too, also where it is the only one: MULTI_INSTANCE_README sets `inet` there, and nothing listens then. Without an smtpd left it answers no VRFY
+  and its `main.cf` is not judged for relaying. It is still judged when it is not started (`multi_instance_enable = no` with a wrapper).

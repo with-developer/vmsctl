@@ -1,4 +1,4 @@
-<!-- translated from README.md @ d2abf111 -->
+<!-- translated from README.md @ b9e6b6fb -->
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-dark.svg">
@@ -97,11 +97,11 @@ vmsctl server demo               # 가상의 서버들로 대시보드 띄우기
 |---|---|---|
 | [주요정보통신기반시설 기술적 취약점 분석·평가 가이드](docs/kisa.ko.md) 2026년판(Unix) | 67개(U-01~U-67) | 39개는 완전히, 17개는 일부, 11개는 사람이 판단할 항목으로 검토할 사실을 보여 줌 |
 | [DISA STIG Ubuntu 22.04](docs/stig.ko.md)(V2R10) | 191개 중 76개 | 점검으로 판정할 수 있는 항목. 나머지는 사람이나 다른 도구의 몫 |
-| [DISA STIG RHEL 9](docs/stig.ko.md#rhel-9)(V2R10), Rocky Linux 9와 AlmaLinux 9 포함 | 445개 중 233개 | 지금까지 vmsctl이 판정할 수 있는 항목. 나머지는 아직 점검하지 않음 |
+| [DISA STIG RHEL 9](docs/stig.ko.md#rhel-9)(V2R10), Rocky Linux 9와 AlmaLinux 9 포함 | 445개 중 268개 | 지금까지 vmsctl이 판정할 수 있는 항목. 나머지는 아직 점검하지 않음 |
 | `essentials`: 대부분의 보안 가이드가 공통으로 요구하는 것 | 32개(ES-01~ES-32) | 대부분 완전히. 몇 개는 사람이 검토할 것(관리자 그룹, set-ID 프로그램, 방화벽 규칙)도 함께 보여 줌 |
 | 직접 만든 정책: [정책 팩](docs/packs.ko.md) | 직접 정함 | 같은 YAML 점검, `vmsctl pack test`로 시험 |
 
-이 기준들은 점검 158개로 판정하며, 점검마다 [규칙 목록](docs/rules.ko.md)에 설명이 있습니다. 제목과 설명은 vmsctl이 직접 썼고,
+이 기준들은 점검 164개로 판정하며, 점검마다 [규칙 목록](docs/rules.ko.md)에 설명이 있습니다. 제목과 설명은 vmsctl이 직접 썼고,
 프로파일은 점검 항목 ID만 참조합니다.
 
 ## 점검 결과는 이렇게 보입니다

@@ -2,6 +2,7 @@ package collect
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
@@ -93,7 +94,7 @@ func TestPostfixKeepsNoCredentials(t *testing.T) {
 }
 
 func TestPostfixVRFYValues(t *testing.T) {
-	for in, want := range map[string]string{"yes": "yes", "YES": "yes", "Yes": "yes", "on": "yes", "true": "yes", "1": "yes", "no": "no", "off": "no", "0": "no", "$other": "$other"} {
+	for in, want := range map[string]string{"yes": "yes", "YES": "yes", "Yes": "yes", "on": "yes", "true": "yes", "1": "yes", "no": "no", "off": "no", "0": "no", "$other": postfixMacroValue, "maybe": postfixNoBool, "": postfixNoBool} {
 		p := collectPostfix(t, postfixConf("disable_vrfy_command = "+in+"\n"))
 		if got := p.Settings["disable_vrfy_command"].Value; got != want {
 			t.Errorf("disable_vrfy_command = %s gives %q, want %q", in, got, want)
@@ -633,7 +634,7 @@ func TestPostfixVirtualMailboxDomains(t *testing.T) {
 	}
 }
 
-// Only the main.cf and master.cf of the first instance are read, so with others nothing passes, and a problem of the first is one still.
+// With other instances whose files are not there nothing passes, and a problem of the first is one still.
 func TestPostfixOtherInstances(t *testing.T) {
 	scan := func(conf string) (relay, review, vrfy engine.CheckResult) {
 		m := fixtureFS(t, "ubuntu-24.04").AddFile(postfixMainCF, conf, 0o644, 0, 0).
@@ -666,6 +667,194 @@ func TestPostfixOtherInstances(t *testing.T) {
 	f := postfixFacts(t, postfixConf(quiet+"multi_instance_directories = /etc/Sup3r-Secret\n"))
 	if text := fmt.Sprint(f.Value.(*Postfix).RelayReview, f.Skipped); strings.Contains(text, "Sup3r") || !strings.Contains(text, "main.cf:2") {
 		t.Error(text)
+	}
+}
+
+// Which instances are started, and which of them answer, was tried with postmulti on Postfix 3.7 (Debian 12) and 3.5 (Rocky Linux 9). The first one
+// answers no VRFY and relays nothing here, so what the others do decides.
+func TestPostfixInstanceFiles(t *testing.T) {
+	const (
+		first   = "disable_vrfy_command = yes\nmulti_instance_enable = yes\nmulti_instance_wrapper = ${command_directory}/postmulti -p --\n"
+		names   = "multi_instance_directories = /etc/postfix-out/\n"
+		enabled = "multi_instance_enable = yes\n"
+		quiet   = "disable_vrfy_command = yes\n"
+		open    = "mynetworks = 0.0.0.0/0\n"
+		smtp    = "smtp inet n - y - - smtpd\n"
+		off     = "master_service_disable = "
+		unit    = "/lib/systemd/system/postfix.service"
+	)
+	const pass, fail, manual, na, errored = engine.StatusPass, engine.StatusFail, engine.StatusManual, engine.StatusNotApplicable, engine.StatusError
+	host := func(first, main, master string) *hostfs.MemFS {
+		return fixtureFS(t, "ubuntu-24.04").AddFile("/etc/os-release", "ID=ubuntu\nVERSION_ID=24.04\n", 0o644, 0, 0).AddFile(postfixMainCF, first, 0o644, 0, 0).
+			AddFile("/etc/postfix-out/main.cf", main, 0o644, 0, 0).AddFile("/etc/postfix-out/master.cf", master, 0o644, 0, 0).
+			AddFile(unit, "[Service]\nExecStart=/usr/sbin/postfix start\n[Install]\nWantedBy=multi-user.target\n", 0o644, 0, 0).
+			AddSymlink("/etc/systemd/system/multi-user.target.wants/postfix.service", unit)
+	}
+	for _, tt := range []struct {
+		name, first, main, master string
+		relay, review, vrfy       engine.Status
+		said                      string // in the facts
+	}{
+		{"both are fine", first + names, enabled + quiet, smtp, pass, na, pass, ""},
+		{"the default answers VRFY", first + names, enabled, smtp, pass, na, fail, "which /etc/postfix-out/main.cf does not change"},
+		{"so does what it sets", first + names, enabled + "disable_vrfy_command = no\n", smtp, pass, na, fail, "/etc/postfix-out/main.cf:2"},
+		{"and an option", first + names, enabled + quiet, smtp + "587 inet n - y - - smtpd -o disable_vrfy_command=no\n", pass, na, fail, "/etc/postfix-out/master.cf:2"},
+		{"a macro that is not followed", first + names, enabled + "disable_vrfy_command = ${x?yes}\n", smtp, pass, na, errored, "/etc/postfix-out/main.cf:2"},
+		{"it relays for everyone", first + names, enabled + quiet + open, smtp, fail, na, pass, "the instance in /etc/postfix-out: mynetworks trusts every address (/etc/postfix-out/main.cf:3)"},
+		{"by an option", first + names, enabled + quiet, smtp + "26 inet n - y - - smtpd -o mynetworks=0.0.0.0/0\n", fail, na, pass, "the 26 service: mynetworks trusts every address (/etc/postfix-out/master.cf:2)"},
+		{"a file that is not there", first + names, enabled + quiet + "mynetworks = $config_directory/nets\n", smtp, errored, na, pass, "the instance in /etc/postfix-out: mynetworks names a file that cannot be read (/etc/postfix-out/main.cf:3)"},
+		{"a table", first + names, enabled + quiet + "relay_domains = mysql:/etc/postfix/r.cf\n", smtp, na, manual, pass, "the instance in /etc/postfix-out: relay_domains has a mysql table"},
+
+		{"as postmulti creates it", first + names, off + "inet\nauthorized_submit_users =\n", smtp, pass, na, pass, ""},
+		{"enabled, without a service", first + names, enabled + open + off + "inet\n", smtp, pass, na, pass, ""},
+		{"without that service", first + names, enabled + off + "smtp/inet\n", smtp, pass, na, pass, ""},
+		{"another way to write it", first + names, enabled + off + "SMTP.inet\n", smtp, pass, na, pass, ""},
+		{"without another service", first + names, enabled + off + "submission/inet\n", smtp, pass, na, fail, ""},
+		{"without all but that service", first + names, enabled + off + "!smtp/inet, inet\n", smtp, pass, na, fail, ""},
+		{"the exception comes too late", first + names, enabled + off + "inet, !smtp/inet\n", smtp, pass, na, pass, ""},
+		{"a list that is not followed", first + names, enabled + open + off + "${x?inet}, inet\n", smtp, na, manual, errored, "whose smtpd may not be started"},
+		{"a macro after the pattern", first + names, enabled + open + off + "inet $x\n", smtp, pass, na, pass, ""},
+		{"postscreen", first + names, enabled, "smtp inet n - y - 1 postscreen\nsmtpd pass - - y - - smtpd\n", pass, na, fail, ""},
+		{"no postscreen", first + names, enabled + open + off + "inet\n", "smtp inet n - y - 1 postscreen\nsmtpd pass - - y - - smtpd\n", pass, na, pass, ""},
+		{"a name is no pattern", first + names, enabled + off + "smtp /etc/inet\n", smtp, pass, na, fail, ""},
+		{"no smtpd", first + names, enabled + open, "pickup unix n - y 60 1 pickup\n", pass, na, pass, ""},
+
+		{"fine, and not enabled", first + names, quiet, smtp, pass, na, pass, ""},
+		{"not enabled", first + names, open, smtp, na, manual, errored, "the instance in /etc/postfix-out, whose smtpd may not be started: mynetworks trusts every address"},
+		{"no wrapper", quiet + names, enabled + open, smtp, na, manual, errored, "whose smtpd may not be started"},
+		{"only allowed for the commands", first + "alternate_config_directories = /etc/postfix-out\n", enabled + open, smtp, na, manual, errored, "whose smtpd may not be started"},
+		{"the first one answers", strings.ReplaceAll(first, "command = yes", "command = no") + names, open, smtp, na, manual, fail, ""},
+		{"one is not there", first + "multi_instance_directories = /etc/postfix-out /etc/postfix-in\n", enabled + quiet, smtp, na, manual, errored, "file does not exist (/etc/postfix/main.cf:4)"},
+		{"one is not there, the other answers", first + "multi_instance_directories = /etc/postfix-in /etc/postfix-out\n", enabled + open, smtp, fail, na, fail, "file does not exist"},
+		{"a value that is not followed", first + "multi_instance_directories = ${x?/etc/postfix-out}\n", enabled, smtp, na, manual, errored, "cannot be followed (/etc/postfix/main.cf:4)"},
+		{"the first one again", first + "multi_instance_directories = /etc/postfix, /etc/./postfix/\n", "", "", pass, na, pass, ""},
+		{"the directory above a link", first + "multi_instance_directories = /etc/postfix-lnk/../postfix\n", "", "", na, manual, errored, "cannot be followed (/etc/postfix/main.cf:4)"},
+		{"the same for the commands", first + "alternate_config_directories = /etc/postfix-lnk/../postfix\n", "", "", na, manual, errored, "cannot be followed (/etc/postfix/main.cf:4)"},
+
+		{"qmqpd alone", first + names, enabled, "628 inet n - y - - qmqpd\n", na, manual, pass, "the instance in /etc/postfix-out: the 628 service is not smtpd"},
+		{"qmqpd beside smtpd", first + names, enabled + quiet, smtp + "628 inet n - y - - qmqpd\n", na, manual, pass, "(/etc/postfix-out/master.cf:2)"},
+		{"a program that is not known", first + names, enabled, "a inet n n n - 0 spawn user=x argv=/x\n", na, manual, pass, "the a service"},
+		{"qmqpd that is turned off", first + names, enabled + off + "inet\n", "628 inet n - y - - qmqpd\n", pass, na, pass, ""},
+		{"services that take no mail", first + names, enabled, "a inet n - y - - tlsproxy\nb unix n - y - - qmqpd\n", pass, na, pass, ""},
+	} {
+		m := host(tt.first, tt.main, tt.master)
+		res := scanProfile(t, hostfs.NewTestHost(m, nil, false), "kisa-2026")
+		relay, review, vrfy := res["services.postfix-no-open-relay"], res["services.review-postfix-relay"], res["services.postfix-no-vrfy"]
+		if relay.Status != tt.relay || review.Status != tt.review || vrfy.Status != tt.vrfy {
+			t.Errorf("%s: relay %s (%s), review %s, VRFY %s (%s); want %s, %s, %s", tt.name, relay.Status, relay.Reason, review.Status, vrfy.Status, vrfy.Reason, tt.relay, tt.review, tt.vrfy)
+		}
+		f := postfixFacts(t, m)
+		p := f.Value.(*Postfix)
+		if text := fmt.Sprint(p.RelayProblems, p.RelayReview, p.Settings, f.Skipped); !strings.Contains(text, tt.said) {
+			t.Errorf("%s: %s, want %q", tt.name, text, tt.said)
+		}
+	}
+
+	// The first instance, alone or with others. In MULTI_INSTANCE_README it has no inet services, and nothing listens then; tried on Postfix 2.10
+	// (CentOS 7), 3.5 and 3.7. Only 2.10 takes no "smtp/inet".
+	const answers = "mynetworks = 0.0.0.0/0\n"
+	for _, tt := range []struct {
+		name, first, master, os string
+		relay, review, vrfy     engine.Status
+	}{
+		{"all on", answers, smtp, "", fail, na, fail},
+		{"no inet", answers + off + "inet\n", smtp, "", pass, na, pass},
+		{"no smtp", answers + off + "smtp/inet\n", smtp, "", pass, na, pass},
+		{"no smtp, by a type that is not there", answers + off + "smtp/unix, smtpd/pass\n", smtp, "", fail, na, fail},
+		{"an empty list", answers + off + "\n", smtp, "", fail, na, fail},
+		{"a macro that is not followed", answers + off + "${x?inet}\n", smtp, "", fail, na, fail},
+		{"one is left", answers + off + "smtp/inet\n", smtp + "587 inet n - y - - smtpd\n", "", fail, na, fail},
+		{"one is left, which is fine", off + "smtp/inet\n", smtp + "587 inet n - y - - smtpd -o disable_vrfy_command=yes\n", "", pass, na, pass},
+		{"qmqpd is left", answers + off + "smtp/inet\n", smtp + "628 inet n - y - - qmqpd\n", "", na, manual, pass},
+		{"no smtpd in master.cf", answers, "pickup unix n - y 60 1 pickup\n", "", fail, na, fail},
+		{"Postfix 2.10", answers + off + "smtp/inet\n", smtp, "ID=centos\nVERSION_ID=7\n", fail, na, fail},
+		{"Postfix 2.10, as it reads it", answers + off + "smtp.inet\n", smtp, "ID=centos\nVERSION_ID=7\n", pass, na, pass},
+		{"the other one is fine", answers + off + "inet\nmulti_instance_wrapper = x\n" + names, smtp, "", pass, na, pass},
+	} {
+		m := host(tt.first, enabled+quiet, smtp).AddFile(postfixMasterCF, tt.master, 0o644, 0, 0)
+		if tt.os != "" {
+			m.AddFile("/etc/os-release", tt.os, 0o644, 0, 0)
+		}
+		res := scanProfile(t, hostfs.NewTestHost(m, nil, false), "kisa-2026")
+		relay, review, vrfy := res["services.postfix-no-open-relay"], res["services.review-postfix-relay"], res["services.postfix-no-vrfy"]
+		if relay.Status != tt.relay || review.Status != tt.review || vrfy.Status != tt.vrfy {
+			t.Errorf("first, %s: relay %s (%s), review %s, VRFY %s (%s); want %s, %s, %s", tt.name, relay.Status, relay.Reason, review.Status, vrfy.Status, vrfy.Reason, tt.relay, tt.review, tt.vrfy)
+		}
+	}
+
+	// What main.cf names is read like any other file, and nothing of it is shown.
+	const secret = "Sup3r-Secret"
+	for name, m := range map[string]*hostfs.MemFS{
+		"a link to a file of secrets": host(first+names, "", "").AddFile("/etc/shadow", "root:"+secret+"::\n", 0o600, 0, 0).AddSymlink("/etc/postfix-out/main.cf", "/etc/shadow"),
+		"a password in main.cf":       host(first+names, enabled+open+"smtp_sasl_password_maps = static:user:"+secret+"\n", smtp),
+		"a password in master.cf":     host(first+names, enabled+open, smtp+"x inet n - y - - smtpd -o smtp_sasl_password_maps=static:"+secret+" -o mynetworks=$smtp_sasl_password_maps\n"),
+	} {
+		f := postfixFacts(t, m)
+		if text := fmt.Sprintf("%+v %v", f.Value, f.Skipped); strings.Contains(text, secret) || len(f.Skipped)+len(f.Value.(*Postfix).RelayProblems) == 0 {
+			t.Errorf("%s: %s", name, text)
+		}
+	}
+
+	var many strings.Builder
+	for i := range 2 * postfixMaxInstances {
+		fmt.Fprintf(&many, " /etc/postfix-%d", i)
+	}
+	if f := postfixFacts(t, host(first+"multi_instance_directories ="+many.String()+"\n", "", "")); !strings.Contains(fmt.Sprint(f.Value.(*Postfix).RelayReview), "too many") {
+		t.Errorf("many instances: %+v", f)
+	}
+}
+
+// disable_vrfy_command is shown as yes or no only: the macros of any other value may have been expanded to a password. What the check says is that of
+// the value, as before.
+func TestPostfixVRFYValueIsNotShown(t *testing.T) {
+	const (
+		secret = "Sup3r-Secret"
+		login  = "smtp_sasl_password_maps = static:user:" + secret + "\n"
+		named  = "disable_vrfy_command = $smtp_sasl_password_maps\n"
+		inside = "disable_vrfy_command = ${x?$smtp_sasl_password_maps}\n"
+		quiet  = "disable_vrfy_command = yes\n"
+		other  = quiet + "multi_instance_wrapper = x\nmulti_instance_directories = /etc/postfix-out\n"
+		on     = "multi_instance_enable = yes\n"
+		smtp   = "smtp inet n - y - - smtpd"
+		option = smtp + " -o disable_vrfy_command=$smtp_sasl_password_maps\n"
+		unit   = "/lib/systemd/system/postfix.service"
+	)
+	for _, tt := range []struct {
+		name, main, master string
+		out, outMaster     string // of the other instance
+		want               engine.Status
+	}{
+		{"main.cf", login + named, smtp + "\n", "", "", engine.StatusFail},
+		{"a literal value", "disable_vrfy_command = " + secret + "\n", smtp + "\n", "", "", engine.StatusFail},
+		{"a macro that is not followed", login + inside, smtp + "\n", "", "", engine.StatusError},
+		{"an option", login + quiet, option, "", "", engine.StatusFail},
+		{"the main.cf of another instance", other, smtp + "\n", on + login + named, smtp + "\n", engine.StatusFail},
+		{"a macro that is not followed there", other, smtp + "\n", on + login + inside, smtp + "\n", engine.StatusError},
+		{"an option there", other, smtp + "\n", on + login + quiet, option, engine.StatusFail},
+		{"another instance that is not enabled", other, smtp + "\n", login + named, smtp + "\n", engine.StatusError},
+		{"the parameters of the relay checks", login + quiet + "mynetworks = $smtp_sasl_password_maps, 0.0.0.0/0, ${x?$smtp_sasl_password_maps}\n" +
+			"relay_domains = $smtp_sasl_password_maps, /$smtp_sasl_password_maps\nsmtpd_relay_restrictions = $smtp_sasl_password_maps, permit\n" +
+			"multi_instance_directories = /$smtp_sasl_password_maps, $smtp_sasl_password_maps\n", smtp + "\n", "", "", engine.StatusError},
+	} {
+		m := fixtureFS(t, "ubuntu-24.04").AddFile(postfixMainCF, tt.main, 0o644, 0, 0).AddFile(postfixMasterCF, tt.master, 0o644, 0, 0).
+			AddFile("/etc/postfix-out/main.cf", tt.out, 0o644, 0, 0).AddFile("/etc/postfix-out/master.cf", tt.outMaster, 0o644, 0, 0).
+			AddFile(unit, "[Service]\nExecStart=/usr/sbin/postfix start\n[Install]\nWantedBy=multi-user.target\n", 0o644, 0, 0).
+			AddSymlink("/etc/systemd/system/multi-user.target.wants/postfix.service", unit)
+		res := scanProfile(t, hostfs.NewTestHost(m, nil, false), "kisa-2026")
+		if vrfy := res["services.postfix-no-vrfy"]; vrfy.Status != tt.want {
+			t.Errorf("%s: %s (%s), want %s", tt.name, vrfy.Status, vrfy.Reason, tt.want)
+		}
+		f := postfixFacts(t, m)
+		p := f.Value.(*Postfix)
+		for what, v := range map[string]any{"results": res, "facts": p, "notes": f.Skipped} {
+			text, err := json.Marshal(v)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(text), secret) {
+				t.Errorf("%s: the %s show the value: %s", tt.name, what, text)
+			}
+		}
 	}
 }
 

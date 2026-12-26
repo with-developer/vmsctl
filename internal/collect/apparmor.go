@@ -3,11 +3,13 @@ package collect
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"path"
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/with-developer/vmsctl/internal/hostfs"
 )
@@ -88,6 +90,7 @@ func filesEnforce(ctx context.Context, fsys hostfs.FS) (bool, error) {
 	if apparmorConfComplain.Match(conf) {
 		entries = nil
 	}
+	tunables := false // a file that counts includes some
 	for _, e := range entries {
 		file := path.Join(apparmorDir, e.Name())
 		if err := ctx.Err(); err != nil {
@@ -117,8 +120,12 @@ func filesEnforce(ctx context.Context, fsys hostfs.FS) (bool, error) {
 			return true, nil
 		}
 		if !known {
-			unsure = fmt.Errorf("%s: includes a file that is not followed for its profiles", file)
+			unsure = fmt.Errorf("%s: includes a file that is not followed for its profiles, or has one with the name of a child (a//b)", file)
 		}
+		tunables = tunables || strings.Contains(string(data), "tunables/")
+	}
+	if tunables && unsure == nil {
+		unsure = tunablesWithProfiles(ctx, fsys)
 	}
 	if unsure != nil {
 		return false, unsure
@@ -129,19 +136,49 @@ func filesEnforce(ctx context.Context, fsys hostfs.FS) (bool, error) {
 	return false, nil
 }
 
+// tunablesWithProfiles returns an error when a file in the tunables, which includesMore takes for variables only, may have a profile.
+func tunablesWithProfiles(ctx context.Context, fsys hostfs.FS) error {
+	res, err := hostfs.Walk(ctx, fsys, apparmorDir+"/tunables", hostfs.WalkOptions{MaxEntries: 10_000, Timeout: 10 * time.Second}, func(fi hostfs.FileInfo) error {
+		info, err := fsys.Stat(fi.Path) // what a link leads to
+		if hostfs.IsMissing(err) || err == nil && info.IsDir() {
+			return nil
+		}
+		data, err := fsys.ReadFile(fi.Path)
+		if err != nil {
+			return err
+		}
+		if enforces, known := textEnforces(string(data)); enforces || !known {
+			return fmt.Errorf("%s: may have a profile, which is not followed there", info.Path)
+		}
+		return nil
+	})
+	switch {
+	case hostfs.IsMissing(err):
+		return nil
+	case err == nil && !res.Complete:
+		return errors.New(res.Problems[0])
+	}
+	return err
+}
+
 // turnedOff reports whether apparmor_parser finds the name of a file in a directory that turns its profiles off or makes them only log. A link
-// there that leads nowhere does not count. An error means that it is not known.
+// there that leads nowhere does not count, but one to /dev/null does, which a mounted root may not have. An error means that it is not known.
 func turnedOff(fsys hostfs.FS, name string) (bool, error) {
 	for _, dir := range []string{"disable", "force-complain"} {
-		if _, err := fsys.Stat(path.Join(apparmorDir, dir, name)); !hostfs.IsMissing(err) {
+		link := path.Join(apparmorDir, dir, name)
+		if _, err := fsys.Stat(link); !hostfs.IsMissing(err) {
 			return err == nil, err
+		}
+		if target, err := fsys.ReadLink(link); err == nil && isDevNull(path.Dir(link), target) {
+			return true, nil
 		}
 	}
 	return false, nil
 }
 
-// apparmorConfComplain matches the option that makes every profile only log.
-var apparmorConfComplain = regexp.MustCompile(`(?mi)^[ \t]*complain[ \t\r]*(#.*)?$`)
+// apparmorConfComplain matches the option that makes every profile only log. apparmor_parser takes it with any value, "no" as well, and with
+// no other letter in capitals than the first.
+var apparmorConfComplain = regexp.MustCompile(`(?m)^[ \t\r]*[Cc]omplain(?:[ \t\r=]|$)`)
 
 // apparmorSkips reports whether apparmor_parser leaves out a file of a directory: hidden ones, and what package managers and editors leave.
 func apparmorSkips(name string) bool {
@@ -156,11 +193,14 @@ var (
 	// apparmorAssigns matches the start of a line that gives a variable its values.
 	apparmorAssigns = regexp.MustCompile(`^[ \t]*[@$](?:\{\w+\}|\w+)[ \t]*\+?=`)
 	// apparmorInclude matches an include of a file, with the file.
-	apparmorInclude = regexp.MustCompile(`(?m)^[ \t]*#?include[ \t]+(?:if[ \t]+exists[ \t]+)?[<"]?([^>"\s]+)`)
+	apparmorInclude = regexp.MustCompile(`(?m)^[ \t]*#?include(?:[ \t]+(?:if[ \t]+exists[ \t]*)?[<"]?|[<"])([^>"\s]+)`)
+	// apparmorBefore matches a statement that can be before the header of a profile, also on the same line, and apparmorName the name in the header.
+	apparmorBefore = regexp.MustCompile(`^\s*(?:[@$](?:\{\w+\}|\w+)[ \t]*\+?=[^\n]*|#?include\b[ \t]*(?:if[ \t]+exists[ \t]*)?(?:<[^>\n]*>|"[^"\n]*"|[^\s<"]+)|(?:abi|alias)[ \t][^,\n]*,)`)
+	apparmorName   = regexp.MustCompile(`^\s*(?:profile\s+)?("[^"]+"|\S+)`)
 )
 
 // textEnforces reports whether a file has a profile, not counting those inside others, that is neither in complain mode nor unconfined. It is
-// not known when there is none and the file includes another one between its profiles, which may have some.
+// not known when there is none and the file includes another one between its profiles, which may have some, or has one with the name of a child ("a//b").
 func textEnforces(text string) (enforces, known bool) {
 	var head strings.Builder // what is outside of the blocks since the last one
 	line := 0                // where its last line starts
@@ -201,7 +241,18 @@ func textEnforces(text string) (enforces, known bool) {
 				more = more || includesMore(head.String())
 				m := apparmorFlags.FindStringSubmatch(head.String())
 				if m == nil || m[1] != "" || !apparmorOnlyLogs(m[2]) {
-					return true, true
+					header := head.String()
+					for at := apparmorBefore.FindStringIndex(header); at != nil; at = apparmorBefore.FindStringIndex(header) {
+						header = header[at[1]:]
+					}
+					name := apparmorName.FindStringSubmatch(header)
+					switch {
+					case name != nil && strings.HasPrefix(strings.Trim(name[1], `"`), ":"): // of another namespace (":ns:a"), which kernelEnforces does not count either
+					case name == nil, strings.Contains(name[1], "//"): // the kernel may refuse a child without its parent, and kernelEnforces does not count it
+						more = true
+					default:
+						return true, true
+					}
 				}
 				head.Reset()
 				line = 0
@@ -237,7 +288,7 @@ func apparmorOnlyLogs(flags string) bool {
 
 // includesMore reports whether text outside of the profiles includes a file that may have others: anything but the variables in tunables.
 func includesMore(text string) bool {
-	return slices.ContainsFunc(apparmorInclude.FindAllStringSubmatch(text, -1), func(m []string) bool {
-		return !strings.HasPrefix(strings.TrimPrefix(m[1], apparmorDir+"/"), "tunables/")
+	return strings.Contains(text, "include") && slices.ContainsFunc(apparmorInclude.FindAllStringSubmatch(text, -1), func(m []string) bool {
+		return !strings.HasPrefix(path.Clean(strings.TrimPrefix(m[1], apparmorDir+"/")), "tunables/")
 	})
 }
