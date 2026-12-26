@@ -1,6 +1,7 @@
 package collect
 
 import (
+	"fmt"
 	"io/fs"
 	"slices"
 	"strings"
@@ -151,6 +152,47 @@ func TestPAMSuWheelGroup(t *testing.T) {
 		}
 		if got != tc.want {
 			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
+	}
+}
+
+// A group that is not in /etc/group may come from any other service of nsswitch.conf. Those that a distribution names as installed have none.
+func TestPAMSuWheelGroupElsewhere(t *testing.T) {
+	const unknown = "unknown: /etc/pam.d/su: who is in the group corp is not known: it is not in /etc/group, and /etc/nsswitch.conf names %s for groups too"
+	for _, tt := range []struct{ name, nsswitch, group, want string }{
+		{"Debian", "group: files systemd", "", ""},
+		{"Ubuntu", "group: files [SUCCESS=merge] systemd", "", ""},
+		{"openSUSE", "group: compat [SUCCESS=merge] systemd", "", ""},
+		{"no line", "passwd: files oslogin", "", ""},
+		{"a comment and an action", "group: files [oslogin=return] # authd", "", ""},
+		{"Google's OS Login", "group: files cache_oslogin oslogin systemd", "", "cache_oslogin"},
+		{"authd", "group: files systemd authd", "", "authd"},
+		{"a service that no one knows", "group: files corpdir", "", "corpdir"},
+		{"LDAP", "group: files ldap", "", "ldap"},
+		{"a group of the files", "group: files oslogin", "corp:x:50:alice\n", ""},
+		{"systemd with a group of its own", "group: files systemd", "userdb", "systemd"},
+	} {
+		m := hostfs.NewMemFS().AddFile("/etc/pam.d/su", "auth sufficient pam_rootok.so\nauth required pam_wheel.so use_uid group=corp\nauth required pam_unix.so\n", 0o644, 0, 0).
+			AddFile("/etc/passwd", "root:x:0:0::/root:/bin/bash\nalice:x:1000:1000::/home/alice:/bin/bash\nbob:x:1001:1001::/home/bob:/bin/sh\n", 0o644, 0, 0).
+			AddFile("/etc/nsswitch.conf", tt.nsswitch+"\n", 0o644, 0, 0)
+		if tt.group == "userdb" {
+			m.AddFile("/etc/userdb/corp.group", "{}", 0o644, 0, 0)
+			tt.group = ""
+		}
+		m.AddFile("/etc/group", "root:x:0:\n"+tt.group, 0o644, 0, 0)
+		f, err := collect(t, pamCollector{}, m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, want := f.Value.(*PAM).Effective["su_wheel"].Value, "restricted"
+		if slices.Contains(f.Unknown, "effective.su_wheel") {
+			got = "unknown: " + strings.Join(f.Skipped, "; ")
+		}
+		if tt.want != "" {
+			want = fmt.Sprintf(unknown, tt.want)
+		}
+		if got != want {
+			t.Errorf("%s: %q, want %q", tt.name, got, want)
 		}
 	}
 }
