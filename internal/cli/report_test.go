@@ -599,6 +599,9 @@ func TestReportOfProfilesInSeparateScans(t *testing.T) {
 	if got := data.status("web-01 (essentials)", "U-01"); !strings.HasPrefix(got, "WAIVED (was FAIL)") {
 		t.Errorf("the control waived for essentials is %s", got)
 	}
+	if len(data.Notes) == 0 || !strings.Contains(data.Notes[0], "1 control(s) on 1 host(s) read WAIVED") {
+		t.Errorf("notes: %q", data.Notes)
+	}
 	if got := data.status("web-01 (kisa-2026)", "U-01"); got != "FAIL" {
 		t.Errorf("the same control of kisa-2026 is %s", got)
 	}

@@ -25,7 +25,8 @@ of every profile together (`?profile=all`).
 
 - A control that the previous result of its profile did not have is neither worse nor fixed, everywhere. The overview did not do that yet.
 - `latestScan`, `lastScanAt` and `stale` of a host are those of its result of the profile that is asked for. `results` is new
-  and has them for each profile. No field changed its type or is gone.
+  and has them for each profile. No field changed its type or is gone. A request for the host list that names no profile still gets those of
+  the latest scan: `vmsctl report --server` up to 1.6 sends that, and fetches that scan.
 - **A profile that a host is not scanned with any more keeps its last result there.** The server cannot tell a profile that was given up
   from a schedule that broke, and a finding that disappears by itself is the worse mistake. The result goes stale as that of a silent
   host does (7 days), with its date. A result that much older than the host's latest scan does not make its host a user of the profile

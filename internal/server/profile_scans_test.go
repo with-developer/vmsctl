@@ -453,3 +453,47 @@ func TestProfileScansOfStoredResults(t *testing.T) {
 		_ = other.Close()
 	}
 }
+
+// A request that names no profile, as "vmsctl report --server" sent it until 1.6, gets the latest scan of the host with its waivers, and
+// the counts of the default profile.
+func TestHostsWithoutAProfileHaveTheirLatestScan(t *testing.T) {
+	f := emptyFixture(t)
+	f.scanned(t, "web-02", "0", profileStatuses{kisa: {"U-01": "PASS"}})
+	first := f.scanned(t, "web-01", "1", profileStatuses{kisa: {"U-01": "FAIL", "U-02": "FAIL"}})
+	last := f.scanned(t, "web-01", "2", profileStatuses{essentials: {"ES-22": "FAIL"}})
+	f.waiveOf(t, "web-01", kisa, "U-01")
+	f.waiveOf(t, "web-01", essentials, "ES-22")
+	host := func(query string) HostSummary {
+		t.Helper()
+		var list struct{ Hosts []HostSummary }
+		f.json(t, "/api/v1/hosts?q=web-01&waivers=true"+query, &list)
+		if len(list.Hosts) != 1 {
+			t.Fatalf("%s: %+v", query, list)
+		}
+		return list.Hosts[0]
+	}
+	f.clock = f.clock.Add(7*24*time.Hour - 30*time.Minute) // only the first scan is stale
+	h := host("")
+	if h.Profile != kisa || h.Counts["FAIL"] != 1 || h.LatestScan != last || h.LastScanAt != h.Results[0].ReceivedAt || h.Stale || len(h.ServerWaivers) != 1 || h.ServerWaivers[0].Profile != essentials {
+		t.Errorf("without a profile: %+v", h)
+	}
+	if h = host("&profile=" + kisa); h.LatestScan != first || !h.Stale || len(h.ServerWaivers) != 2 {
+		t.Errorf("of a profile: %+v", h)
+	}
+	if h = host("&profile=all"); h.LatestScan != last || h.Stale || h.Counts["WAIVED"] != 2 || len(h.ServerWaivers) != 2 {
+		t.Errorf("of every profile: %+v", h)
+	}
+}
+
+// Scans without any control are no result of a profile, and are in the history of their host.
+func TestTheHistoryOfAHostWithoutControls(t *testing.T) {
+	f := emptyFixture(t)
+	f.scanned(t, "web-01", "1", profileStatuses{kisa: {"U-01": "FAIL"}})
+	f.scanned(t, "web-02", "2", profileStatuses{kisa: {}})
+	last := f.scanned(t, "web-02", "3", profileStatuses{kisa: {}})
+	var h HostDetail
+	f.json(t, fmt.Sprintf("/api/v1/hosts/%d", hostRow(t, f.store, "web-02")), &h)
+	if h.LatestScan != last || h.OtherProfile || len(h.Results) != 0 || len(h.Scans) != 2 {
+		t.Errorf("%+v", h)
+	}
+}

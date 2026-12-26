@@ -76,11 +76,20 @@ type HostSummary struct {
 	// Trend is the pass rate of the host's latest scans with the profile, oldest first (at most trendScans); scans with nothing
 	// decided are left out. It is set for the hosts of a list page, not for the export.
 	Trend []float64 `json:"trend,omitempty"`
+	// newest is the host's latest scan, whatever it was made with.
+	newest newestScan
 	// WaivedOnServer is how many of the counted controls read WAIVED because of a waiver of the server, for the export.
 	WaivedOnServer int `json:"-"`
 	// ServerWaivers are the waivers of the server that cover a control of the Results now, of every profile, when
 	// HostFilter.Waivers asks for them: then never nil (the JSON is [], not null).
 	ServerWaivers []HostWaiver `json:"serverWaivers,omitzero"`
+}
+
+// newestScan is what HostSummary says of the latest scan of a host.
+type newestScan struct {
+	scan                              int64
+	receivedAt, imageRef, imageDigest string
+	stale                             bool
 }
 
 // ProfileResult is the latest result that a host has of a profile: the scan it is of, when that was received, and whether that is so
@@ -116,6 +125,10 @@ type HostFilter struct {
 	Profile    string // count the controls of this profile only ("" counts all of them)
 	All        bool   // every match: no paging (the export)
 	Sort       string // "name" (default), "score" (worst first, undecided last), "last" (longest silent first) or "recent" (newest scan first)
+	// NewestScan makes LatestScan, LastScanAt, Stale, the image and the ServerWaivers those of the host's latest scan, whatever it was
+	// made with, though the counts are of Profile: what a request that names no profile gets, such as that of "vmsctl report --server"
+	// until 1.6, which takes that scan for the host's results.
+	NewestScan bool
 	// Waivers adds each host's ServerWaivers, read in one transaction with its latest results. A page may then have every host of a
 	// report (ADR 0023 §5), so that all of it is of one time, and has no trends.
 	Waivers bool
@@ -194,6 +207,7 @@ func (s *Store) allHosts(ctx context.Context, q queryer, at, query string, id in
 		if h.Results == nil {
 			h.Results = []ProfileResult{}
 		}
+		h.newest = newestScan{h.LatestScan, h.LastScanAt, h.ImageRef, h.ImageDigest, stale(h, h.LastScanAt)}
 		h.Profile = profile
 		h.OtherProfile = profile != "" && len(h.Results) > 0
 		for j := range h.Results {
@@ -290,6 +304,18 @@ func (s *Store) Hosts(ctx context.Context, f HostFilter) ([]HostSummary, int, er
 	}
 	if err != nil {
 		return nil, 0, err
+	}
+	if f.NewestScan {
+		for i := range all {
+			h := &all[i]
+			h.LatestScan, h.LastScanAt, h.ImageRef, h.ImageDigest, h.Stale = h.newest.scan, h.newest.receivedAt, h.newest.imageRef, h.newest.imageDigest, h.newest.stale
+			if waivers == nil {
+				continue
+			}
+			waivers[h.ID] = slices.DeleteFunc(waivers[h.ID], func(w HostWaiver) bool {
+				return !slices.ContainsFunc(h.Results, func(r ProfileResult) bool { return r.Profile == w.Profile && r.Scan == h.LatestScan })
+			})
+		}
 	}
 	labelKey, labelValue, byLabel := strings.Cut(f.Label, "=")
 	out := make([]HostSummary, 0, len(all)) // never nil: the JSON is [], not null
@@ -598,7 +624,7 @@ func (s *Store) addPacks(ctx context.Context, d *HostDetail) error {
 // history is the scans of a host with its profile, newest first, counted for it: all of them without a profile, or when none is of it.
 func (s *Store) history(ctx context.Context, d *HostDetail) ([]ScanRow, error) {
 	scans := `SELECT * FROM scans WHERE host_row = ?1 ORDER BY received_at DESC, id DESC LIMIT 200`
-	if d.Profile != "" && !d.OtherProfile {
+	if slices.ContainsFunc(d.Results, func(r ProfileResult) bool { return r.Profile == d.Profile }) {
 		scans = `SELECT s.* FROM (SELECT scan_row FROM profile_scans WHERE host_row = ?1 AND profile = ?2 ORDER BY received_at DESC, scan_row DESC LIMIT 200) p JOIN scans s ON s.id = p.scan_row`
 	}
 	out := []ScanRow{}
