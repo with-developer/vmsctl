@@ -65,7 +65,8 @@ directory, or one that names no path, leaves its path unknown when the events th
 events of the rule: one event can name two files, so the file of any name may be spared. A
 rule for a directory by a symbolic link audits the link only, so it does not count. A line that cannot be read makes the facts
 incomplete, also one with a system call, a user or another value that auditctl may not know and stop at, and so do a limit on the
-events of a second (-r), above which they are lost, a unit or an init script that loads the rules in a way that is not known, and an
+events of a second (-r), above which they are lost, a unit or an init script that loads the rules in a way that is not known, on a
+mounted root a unit that may not have the rights for it (User=, DynamicUser=, PrivateUsers=, CapabilityBoundingSet=), and an
 auditd.conf that auditd does not start with or that keeps the events out of its log (local_events = no, write_logs = no): they can
 still get to the journal.
 

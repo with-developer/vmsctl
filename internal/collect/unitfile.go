@@ -46,6 +46,10 @@ type unitSettings struct {
 	accept    bool              // a socket's Accept=
 	activates string            // the unit a socket, timer or path unit names
 	ownTree   map[string]string // the lines that may give the service another /etc, by setting
+	// noAudit are the lines that keep the service from controlling the audit system, by setting: it is not root then, not that of the
+	// target, or has no CAP_AUDIT_CONTROL.
+	noAudit map[string]string
+	capsSet bool // a CapabilityBoundingSet= was read
 	// ownFiles has a setting that may give the service other files than those of the target, in any place.
 	ownFiles map[string]bool
 	// hides is a line that may hide or replace files of the target for the service, in any place; "" for none.
@@ -337,6 +341,25 @@ func (u *unitFiles) parse(s *unitSettings, file string) {
 			}
 		case "Service.User":
 			s.user = l.value
+			s.setNoAudit(l.key, src, !slices.Contains([]string{"", "root", "0"}, l.value))
+		case "Service.DynamicUser", "Service.PrivateUsers":
+			s.setNoAudit(l.key, src, !slices.Contains([]string{"", "0", "no", "n", "false", "f", "off"}, strings.ToLower(l.value)))
+		case "Service.CapabilityBoundingSet":
+			// The first line sets what is left, an empty one nothing, and the others add to it, or with ~ take away.
+			names, without := strings.CutPrefix(l.value, "~")
+			named := slices.ContainsFunc(strings.Fields(names), func(name string) bool {
+				name = strings.Trim(name, `"'`)
+				return strings.EqualFold(name, "CAP_AUDIT_CONTROL") || name == "30"
+			})
+			if l.value == "~" { // all, as without a line
+				delete(s.noAudit, l.key)
+				s.capsSet = false
+				continue
+			}
+			if named || l.value == "" || !without && !s.capsSet {
+				s.setNoAudit(l.key, src, without || !named)
+			}
+			s.capsSet = true
 		case "Service.WorkingDirectory":
 			s.dir = strings.TrimPrefix(l.value, "-")
 		case "Service.PassEnvironment":
@@ -377,6 +400,15 @@ func (u *unitFiles) parse(s *unitSettings, file string) {
 				s.activates = l.value
 			}
 		}
+	}
+}
+
+func (s *unitSettings) setNoAudit(key, source string, lost bool) {
+	if s.noAudit == nil {
+		s.noAudit = map[string]string{}
+	}
+	if delete(s.noAudit, key); lost {
+		s.noAudit[key] = source
 	}
 }
 

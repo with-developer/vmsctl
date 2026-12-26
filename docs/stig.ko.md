@@ -104,7 +104,7 @@ vmsctl이 읽을 수 없는 줄이 있으면 결과는 `ERROR`이며 통과로 �
 실패로 보는 경우는 auditd가 설치되어 있지 않거나 부팅할 때 시작되지 않을 때(`auditd.service`가 활성화되어 있지 않거나 마스크됨), 부팅할 때 시작하도록
 설정되어 있어도 지금 `auditd.service`가 실행되고 있지 않을 때(중지했거나 시작에 실패함. 이때도 `auditctl -l`에는 규칙이 나올 수 있지만 기록이 감사 로그에 남지 않습니다), `audit.rules`의
 소유자가 root가 아니거나 누구나 쓸 수 있어 `auditctl`이 거부할 때(Ubuntu 22.04처럼 audit 3.0 이하), 커널이 `audit=0`으로 실행 중일 때, 파일에 `-e 0`이나
-`-a task,never`가 있을 때입니다. 유닛이나 init 스크립트가 다른 방식으로 규칙을 불러오거나 바꾸면 결과는 `ERROR`입니다. `auditd.conf`에
+`-a task,never`가 있을 때입니다. 유닛이나 init 스크립트가 다른 방식으로 규칙을 불러오거나 바꾸면 결과는 `ERROR`입니다. 마운트한 루트에서는 유닛에 필요한 권한이 없을 때(`User=`, `CapabilityBoundingSet=`)도 `ERROR`입니다. `auditd.conf`에
 `local_events = no`나 `write_logs = no`가 있거나 auditd가 시작하지 못할 수 있는 설정이 있을 때도 `ERROR`입니다. 동작이 `exec`이면 auditd가 그 프로그램으로
 시작한다는 것이 확실할 때만 인정합니다. `/usr/local/bin`, `/usr/local/sbin`, `/usr/local/libexec`, `/etc/audit` 중 한 곳에 있는 root 소유의 일반 파일(링크 제외)이고, 권한이 0755, 0750 또는 (audit 3.0부터) 0555이며,
 내용에 `auditctl`이나 `augenrules`가 없어야 합니다. `/etc/selinux`에 SELinux 정책이 있으면 레이블도 그 위치에 맞아야 합니다. `/root`에서 옮긴 파일은 이전 레이블이 남으므로 `restorecon`으로 바로잡으세요. `arch=b32`나 `arch=b64`가 있는 규칙은 둘 다
