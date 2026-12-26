@@ -17,7 +17,7 @@ import (
 // names one, whose system_default names it (config(5)). In another section the line does nothing.
 func (c *cryptoReader) openssl() {
 	const name = "openssl"
-	r := &opensslReader{fsys: c.fsys, section: "default", values: map[[2]string]string{}}
+	r := &opensslReader{fsys: c.fsys, section: "default", values: map[[2]string]string{}, numbered: map[string]bool{}}
 	err := r.file(opensslConf, 0)
 	switch {
 	case hostfs.IsMissing(err):
@@ -33,6 +33,10 @@ func (c *cryptoReader) openssl() {
 	}
 	section := "default"
 	for _, key := range []string{"openssl_conf", "ssl_conf", "system_default"} {
+		if key == "ssl_conf" && r.numbered[section] {
+			c.unknown(errors.New(opensslConf+": the section of openssl_conf has a numbered ssl_conf, such as ssl_conf.2"), "uses."+name)
+			return
+		}
 		value := r.values[[2]string{section, key}]
 		if strings.ContainsAny(value, opensslSpecial) {
 			c.unknown(errors.New(opensslConf+": "+key+" has a variable or quotes inside of the name"), "uses."+name)
@@ -54,7 +58,9 @@ type opensslReader struct {
 	fsys    hostfs.FS
 	section string
 	values  map[[2]string]string // by section and name; the last one counts
-	policy  []struct {
+	// numbered are the sections with a name such as ssl_conf.2: OpenSSL takes it for an ssl_conf too, and it can replace the other.
+	numbered map[string]bool
+	policy   []struct {
 		section string
 		line    int
 	}
@@ -99,6 +105,9 @@ func (r *opensslReader) file(name string, depth int) error {
 		section, key := r.section, trimASCII(key)
 		if of, name, ok := strings.Cut(key, "::"); ok {
 			section, key = of, name
+		}
+		if strings.HasPrefix(key, "ssl_conf.") {
+			r.numbered[section] = true
 		}
 		switch key {
 		case "openssl_conf", "ssl_conf", "system_default":

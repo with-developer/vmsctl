@@ -169,6 +169,7 @@ func TestSystemFilesIncomplete(t *testing.T) {
 	var (
 		commands  = []string{"commands.other_group", "commands.other_owner", "commands.writable"}
 		libraries = []string{"libraries.other_group", "libraries.other_owner", "libraries.writable"}
+		links     = []string{"libraries.writable"} // only the mode is looked at behind a link
 		all       = slices.Concat(commands, libraries)
 	)
 	for _, tt := range []struct {
@@ -188,6 +189,16 @@ func TestSystemFilesIncomplete(t *testing.T) {
 		{"a link through one of a user, to /dev/null", func(m *hostfs.MemFS) *hostfs.MemFS {
 			return m.AddSymlink("/home/alice/cur", "/dev/null").SetOwner("/home/alice/cur", 1000, 1000).AddSymlink("/usr/local/bin/tool", "/home/alice/cur")
 		}, true, "/usr/local/bin/tool", commands},
+		{"a directory of commands through a link of a user", func(m *hostfs.MemFS) *hostfs.MemFS {
+			return m.AddFile("/opt/a/t", "", 0o755, 0, 0).AddSymlink("/home/alice/l", "/opt/a").SetOwner("/home/alice/l", 1000, 1000).AddSymlink("/usr/local/bin", "/home/alice/l")
+		}, true, "/usr/local/bin", commands},
+		{"a directory of libraries through a link of a user", func(m *hostfs.MemFS) *hostfs.MemFS {
+			return m.AddFile("/opt/a/t", "", 0o755, 0, 0).AddSymlink("/home/alice/l", "/opt/a").SetOwner("/home/alice/l", 1000, 1000).AddSymlink("/lib64", "/home/alice/l")
+		}, true, "/lib64", libraries},
+		{"a link to itself beside the libraries", func(m *hostfs.MemFS) *hostfs.MemFS { return m.AddSymlink("/usr/lib/t", "/usr/lib/t") }, true, "/usr/lib/t", links},
+		{"a directory that a link beside the libraries leads to", func(m *hostfs.MemFS) *hostfs.MemFS {
+			return m.AddFile("/opt/l/d/x.so", "", 0o755, 0, 0).AddSymlink("/usr/lib/t", "/opt/l").SetError("/opt/l/d", fs.ErrPermission)
+		}, true, "/opt/l/d", links},
 		{"an empty root", func(*hostfs.MemFS) *hostfs.MemFS {
 			return hostfs.NewMemFS().AddFile("/etc/group", "root:x:0:\n", 0o644, 0, 0)
 		}, true, "/usr/bin does not exist", all},
@@ -208,7 +219,7 @@ func TestSystemFilesIncomplete(t *testing.T) {
 		}, false, "/usr/local/bin/tool leads into /opt/app, which is empty", commands},
 		{"a link to a directory of libraries on such a disk", func(m *hostfs.MemFS) *hostfs.MemFS {
 			return m.AddDir("/data", 0o755, 0, 0).AddSymlink("/usr/lib64/app", "/data/lib")
-		}, false, "/usr/lib64/app leads into /data, which is empty", libraries},
+		}, false, "/usr/lib64/app leads into /data, which is empty", links},
 	} {
 		s, f := collectOf[SystemFiles](t, systemFilesCollector{}, tt.change(systemHost()), tt.live)
 		if !slices.Equal(f.Partial, tt.want) || !strings.Contains(strings.Join(f.Skipped, "\n"), tt.why) {
@@ -267,6 +278,11 @@ func TestSystemFilesBelowKernelMounts(t *testing.T) {
 		listed("", s.Commands.OtherOwner) != "/dev/shm/d/x 0755 alice:root\n/usr/local/bin/tool 0777 alice:root" {
 		t.Errorf("%+v %+v %v", s, f, err)
 	}
+	mounted := hostfs.NewTestHost(systemHost().AddDir("/mnt/n", 0o755, 0, 0).AddSymlink("/usr/lib/n", "/mnt/n"), nil, true)
+	mounted.Mounts = []hostfs.Mount{{Path: "/", Type: "xfs"}, {Path: "/mnt/n", Type: "nfs4"}}
+	if f, err = (systemFilesCollector{}).Collect(context.Background(), mounted); err != nil || !slices.Equal(f.Partial, []string{"libraries.writable"}) {
+		t.Errorf("a link beside the libraries to a mount of the network: %+v %v", f, err)
+	}
 	m.AddDir("/sys/x", 0o755, 0, 0).AddSymlink("/usr/local/bin/sys", "/sys/x")
 	if f, err = (systemFilesCollector{}).Collect(context.Background(), h); err != nil || len(f.Partial) != 3 {
 		t.Errorf("a link into /sys: %+v %v", f, err)
@@ -317,6 +333,7 @@ func TestSystemFilesVerdicts(t *testing.T) {
 		{"libraries that cannot be read, and one that fails", func(m *hostfs.MemFS) {
 			m.SetError("/usr/lib/systemd", fs.ErrPermission).AddFile("/usr/lib64/x.so", "", 0o757, 0, 0)
 		}, map[string]engine.Status{"232015": "ERROR", "232020": "FAIL", "232200": "ERROR", "232205": "ERROR", "232210": "ERROR", "232215": "ERROR"}},
+		{"a link beside the libraries that leads to itself", func(m *hostfs.MemFS) { m.AddSymlink("/usr/lib/t", "/usr/lib/t") }, map[string]engine.Status{"232015": "ERROR", "232020": "ERROR"}},
 		{"a file of cron that cannot be read, and one of a user", func(m *hostfs.MemFS) {
 			m.AddFile("/srv/d/x", "", 0o644, 0, 0).AddSymlink("/etc/cron.daily", "/srv/d/x").SetError("/srv/d", fs.ErrPermission).AddFile("/etc/crontab", "", 0o644, 1000, 0)
 		}, map[string]engine.Status{"232230": "FAIL", "232235": "ERROR"}},

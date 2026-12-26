@@ -63,8 +63,9 @@ const (
 	ipsecConf      = "/etc/ipsec.conf"
 )
 
-// cryptoWritten is how long update-crypto-policies takes to write its files: one that was changed later was not written by it.
-const cryptoWritten = 10 * time.Second
+// cryptoWritten is how long update-crypto-policies takes to write its files: one that was changed later was not written by it. It takes some milliseconds, and longer on a
+// slow disk; the times in a copy or an image can be whole seconds.
+const cryptoWritten = time.Second
 
 type cryptoPolicyCollector struct{}
 

@@ -3,12 +3,15 @@ package collect
 import (
 	"compress/gzip"
 	"context"
+	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"io"
 	"io/fs"
 	"maps"
 	"os"
 	"path"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -268,10 +271,12 @@ func TestCryptoPolicyUnchanged(t *testing.T) {
 	if _, f := collectOf[CryptoPolicy](t, cryptoPolicyCollector{}, m, true); !slices.Equal(f.Partial, []string{"not_fips"}) {
 		t.Errorf("a link through one of a user: %+v", f)
 	}
-	// A dump that was written a minute after the policy was applied: what it should have is not worked out.
-	c, f := collectOf[CryptoPolicy](t, cryptoPolicyCollector{}, cryptoHost(t, nil).SetChanged(state+"CURRENT.pol", time.Minute), true)
-	if len(c.NotFIPS) != 0 || len(f.Partial) != 1 {
-		t.Errorf("%v %+v", c.NotFIPS, f)
+	// A dump that was changed after the policy was applied: what it should have is not worked out. update-crypto-policies writes it some milliseconds after the other file.
+	for after, partial := range map[time.Duration]int{100 * time.Millisecond: 0, 2 * time.Second: 1, time.Minute: 1} {
+		c, f := collectOf[CryptoPolicy](t, cryptoPolicyCollector{}, cryptoHost(t, nil).SetChanged(state+"CURRENT.pol", after), true)
+		if len(c.NotFIPS) != 0 || len(f.Partial) != partial {
+			t.Errorf("%v after: %v %+v", after, c.NotFIPS, f)
+		}
 	}
 }
 
@@ -331,6 +336,8 @@ func TestCryptoPolicyOpenSSL(t *testing.T) {
 		{"a mark of a comment in quotes", chain + ".include = \"/etc/x#y.cnf\"\n" + line, map[string]string{"/etc/x#y.cnf": "[b]\nsystem_default = d\n"}, "no | " + opensslConf + ":8 includes it in a section that OpenSSL does not use for TLS"},
 		{"quotes inside of the name of a file", chain + line + "\n.include /etc/x\"#y\".cnf\n", nil, "? " + opensslConf + ": an include names a file by a variable, with quotes inside of the name or without its directory"},
 		{"a backslash before the mark of a comment", chain + line + "\n[b]\nsystem_default = d\\#x\n", nil, "? " + opensslConf + ": system_default has a variable or quotes inside of the name"},
+		{"a second ssl_conf by a number", chain + line + "\n[a]\nssl_conf.2 = nothing\n", nil, "? " + opensslConf + ": the section of openssl_conf has a numbered ssl_conf, such as ssl_conf.2"},
+		{"one in a section that is not used", chain + line + "\n[x]\nssl_conf.2 = nothing\n", nil, "yes | " + opensslConf + ":7"},
 		{"a file that includes itself", chain + line + "\n.include " + opensslConf + "\n", nil, "? " + opensslConf + " includes too many files"},
 		{"empty", "", nil, "no | " + opensslConf + " does not include it"},
 		{"missing", "\x00", nil, "no | " + opensslConf + " does not exist"},
@@ -420,8 +427,13 @@ func TestCryptoPolicyHasNoSecrets(t *testing.T) {
 func TestRPMFileDigests(t *testing.T) {
 	m := cryptoHost(t, nil)
 	digests, err := rpmDigests(context.Background(), m, "crypto-policies", "nss")
-	if err != nil || len(digests[sharedFIPS+"openssl.txt"]) != 1 || len(digests["/etc/crypto-policies/local.d/nss-p11-kit.config"]) != 1 || len(digests) < 100 {
+	if err != nil || len(digests[sharedFIPS+"openssl.txt"]) != 1 || len(digests["/etc/crypto-policies/local.d/nss-p11-kit.config"]) != 1 || len(digests) != 15 {
 		t.Errorf("%d checksums, %v", len(digests), err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := rpmDigests(ctx, m, "crypto-policies", "nss"); !errors.Is(err, context.Canceled) {
+		t.Errorf("out of time: %v", err)
 	}
 	if _, err := rpmDigests(context.Background(), m, "crypto-policies", "bash"); err == nil || !strings.Contains(err.Error(), "does not have the package bash") {
 		t.Error(err)
@@ -437,6 +449,71 @@ func TestRPMFileDigests(t *testing.T) {
 		damaged[i] ^= 0xff
 		if p, err := parseRPMHeader(damaged); err == nil && p.header != nil {
 			_, _ = rpmFileDigests(p.header)
+		}
+	}
+}
+
+// rpmTag is an entry of the index of a header.
+type rpmTag struct{ tag, kind, offset, count uint32 }
+
+// craftedHeader is a header of crypto-policies with these entries, whose offsets are those in the data.
+func craftedHeader(data string, tags ...rpmTag) []byte {
+	const start = "crypto-policies\x001\x001\x00" // 20 bytes: a number is at a multiple of four
+	all := []rpmTag{{rpmTagName, rpmTypeString, 0, 1}, {rpmTagVersion, rpmTypeString, 16, 1}, {rpmTagRelease, rpmTypeString, 18, 1}}
+	for _, tag := range tags {
+		tag.offset += uint32(len(start))
+		all = append(all, tag)
+	}
+	b := binary.BigEndian.AppendUint32(nil, uint32(len(all)))
+	b = binary.BigEndian.AppendUint32(b, uint32(len(start)+len(data)))
+	for _, tag := range all {
+		for _, v := range []uint32{tag.tag, tag.kind, tag.offset, tag.count} {
+			b = binary.BigEndian.AppendUint32(b, v)
+		}
+	}
+	return append(append(b, start...), data...)
+}
+
+// A small image must not make the scan take the memory of the machine: what is made of a header has a bound, whatever its index says.
+func TestRPMFileDigestsOfCraftedHeaders(t *testing.T) {
+	const files = 100000
+	var repeated []rpmTag
+	for range 200 {
+		repeated = append(repeated, rpmTag{rpmTagDirIndexes, rpmTypeInt32, 0, 1 << 18})
+	}
+	sha256 := "\x00\x00\x00\x08"
+	dir := "/" + strings.Repeat("d", 4000) + "/\x00"
+	// Files that each are in the one long directory.
+	long := func(n uint32) []byte {
+		data := sha256 + strings.Repeat("\x00\x00\x00\x00", int(n)) + dir + strings.Repeat("a\x00", int(n))
+		names := 4 + 4*n + uint32(len(dir))
+		return craftedHeader(data, rpmTag{rpmTagFileDigestAlgo, rpmTypeInt32, 0, 1}, rpmTag{rpmTagDirIndexes, rpmTypeInt32, 4, n}, rpmTag{rpmTagDirNames, rpmTypeStrings, 4 + 4*n, 1},
+			rpmTag{rpmTagBaseNames, rpmTypeStrings, names, n}, rpmTag{rpmTagFileDigests, rpmTypeStrings, names, n})
+	}
+	for _, tt := range []struct {
+		name   string
+		header []byte
+		fails  bool
+	}{
+		{"a tag 200 times", craftedHeader(strings.Repeat("\x00", 1<<20), repeated...), true},
+		{"a tag twice", craftedHeader(sha256, rpmTag{rpmTagFileDigestAlgo, rpmTypeInt32, 0, 1}, rpmTag{rpmTagFileDigestAlgo, rpmTypeInt32, 0, 1}), true},
+		{"a tag twice, once outside of the header", craftedHeader(sha256, rpmTag{rpmTagFileDigestAlgo, rpmTypeInt32, 0, 1}, rpmTag{rpmTagFileDigestAlgo, rpmTypeInt32, 1 << 30, 1}), true},
+		{"too many files", long(files), true},
+		{"as many files as there may be, none of them asked for", long(maxRPMFiles), false},
+	} {
+		p, err := parseRPMHeader(tt.header)
+		if err != nil || p.header == nil {
+			t.Fatalf("%s: %v", tt.name, err)
+		}
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		digests, err := rpmFileDigests(p.header)
+		runtime.ReadMemStats(&after)
+		if took := after.TotalAlloc - before.TotalAlloc; took > 4<<20 {
+			t.Errorf("%s: %d bytes for a header of %d", tt.name, took, len(tt.header))
+		}
+		if errors.Is(err, errMalformedDB) != tt.fails || len(digests) != 0 {
+			t.Errorf("%s: %d checksums, %v", tt.name, len(digests), err)
 		}
 	}
 }

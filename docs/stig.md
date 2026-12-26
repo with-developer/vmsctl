@@ -210,6 +210,7 @@ Of two arguments with one name in a line the last counts (`audit=1 audit=0` fail
   the group is for you to look at. `232205` accepts only root, as its command does.
 - Mounts of the network and of FUSE in these directories are not looked at, as they can hang: the controls are an `ERROR` then, unless a file fails. So they are when a directory cannot be read, when a symbolic link leads through one of another user, who can point it elsewhere at any time, and in a mounted root without one of /usr/bin, /usr/lib64 and the like
   or with a link that leads into an empty directory such as /opt/app, whose disk may not be mounted. A problem in the directories of commands leaves the controls about libraries alone, and the other way round.
+  Of the controls about libraries, a problem with a link concerns `232015` alone, as only that one follows them, and `232020`, which shares its list of files that others can write.
 - `232230` and `232235` look at what /etc/cron* matches, as the STIG does, and not at the files in the directories. Of a symbolic link both it and what it leads to count. They do not apply on a host without any of them.
 
 **FIPS and the crypto policy.** The mode of the kernel, the policy and the programs that take it are controls of their own:
@@ -218,10 +219,11 @@ Of two arguments with one name in a line the last counts (`audit=1 audit=0` fail
 - `215105` asks that the policy is FIPS where it is configured (/etc/crypto-policies/config) and where it was applied (state/current): after an edit of the file alone it fails. A subpolicy (`FIPS:OSPP`) fails, as the STIG asks for `FIPS`. The STIG calls SHA-1 in any line a
   finding, and `grep hash` prints one after its own fix: `hash@rpm`, for the signatures of packages, has SHA1 in the policy FIPS that Enterprise Linux ships. vmsctl does not count that line, and counts all others.
 - `672020` does not run `update-crypto-policies --check`, which writes temporary files. vmsctl compares the files instead: each in back-ends has to be a link to the one in /usr/share/crypto-policies/FIPS, with the checksum that the rpm database has. That of NSS is a file with the lines of
-  local.d/nss-p11-kit.config of the package nss after it, or a link where that is not installed. Other files in local.d fail, also those for NSS, which `--check` accepts. A state/CURRENT.pol that was changed after the policy was applied is an `ERROR`: run `--check` yourself then.
+  local.d/nss-p11-kit.config of the package nss after it, or a link where that is not installed. Other files in local.d fail, also those for NSS, which `--check` accepts. A state/CURRENT.pol that was changed more than a second after the policy was applied is an `ERROR`: run `--check` yourself then.
+  An edit within that second, such as one in the same script, is not noticed here; `215105` still finds a weak hash or key size in it.
 - `255064` to `255075` ask for a line with nothing but the algorithms that the STIG names; a shorter list passes too. `255065` and `255075` also look at what sshd uses, as a line for `Ciphers` or `MACs` in sshd_config that comes first replaces the policy. What /etc/ssh/ssh_config or a user sets for the
   client is not looked at, nor does the STIG.
-- `672055` asks that the line `.include` of openssl.cnf is in the section that OpenSSL uses for the defaults of TLS; in another it does nothing. `671020` counts the line in /etc/ipsec.conf alone, and does not apply without Libreswan. `672050` counts the line only in the `options` of BIND, in the file that BIND is started with or one that it
+- `672055` asks that the line `.include` of openssl.cnf is in the section that OpenSSL uses for the defaults of TLS; in another it does nothing. With a numbered `ssl_conf.2` beside `ssl_conf` the result is an `ERROR`, as either can count. `671020` counts the line in /etc/ipsec.conf alone, and does not apply without Libreswan. `672050` counts the line only in the `options` of BIND, in the file that BIND is started with or one that it
   includes. A line after it that sets something else is not looked at in any of the three.
 - Left out: `232040` and `255115` (the modes and owners of the files of cronie, crontabs and openssh-server as `rpm --verify` compares them: vmsctl reads no modes from the rpm database yet), and `255105` and `255110` (the owner and group of everything in sshd_config.d).
 

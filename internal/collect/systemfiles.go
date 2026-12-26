@@ -117,9 +117,16 @@ type systemWalker struct {
 
 // missed notes that the lists of the set may not have everything.
 func (w *systemWalker) missed(why string) {
-	for _, list := range []string{".writable", ".other_owner", ".other_group"} {
-		w.partial[w.set+list] = true
+	w.partial[w.set+".other_owner"], w.partial[w.set+".other_group"] = true, true
+	w.missedLinked(why)
+}
+
+// missedLinked notes that something may be missing that a symbolic link leads to: of the libraries, only the mode is looked at there.
+func (w *systemWalker) missedLinked(why string) {
+	if w.set != "libraries" {
+		w.partial[w.set+".other_owner"], w.partial[w.set+".other_group"] = true, true
 	}
+	w.partial[w.set+".writable"] = true
 	if !slices.Contains(w.skipped, why) && len(w.skipped) < 50 {
 		w.skipped = append(w.skipped, why)
 	}
@@ -185,6 +192,9 @@ func (w *systemWalker) walk(dirs []string, seen func(fi hostfs.FileInfo, linked 
 			}
 			continue
 		}
+		if _, err := w.stat(dir, mount); err != nil { // a link of another user on the way, which can lead elsewhere tomorrow
+			w.missed(err.Error())
+		}
 		if !slices.Contains(roots, at) {
 			roots = append(roots, at)
 			todo = append(todo, place{at, false})
@@ -198,6 +208,10 @@ func (w *systemWalker) walk(dirs []string, seen func(fi hostfs.FileInfo, linked 
 	for len(todo) > 0 {
 		at := todo[0]
 		todo = todo[1:]
+		missed := w.missed
+		if at.linked {
+			missed = w.missedLinked
+		}
 		var links []hostfs.FileInfo
 		mount = ""
 		res, err := hostfs.Walk(w.ctx, w.h.FS, at.path, hostfs.WalkOptions{MaxEntries: max(1, walkMaxEntries-entries), MaxDepth: walkMaxDepth, Timeout: w.budget(), Skip: skip}, func(fi hostfs.FileInfo) error {
@@ -211,23 +225,23 @@ func (w *systemWalker) walk(dirs []string, seen func(fi hostfs.FileInfo, linked 
 		entries += res.Entries
 		switch {
 		case err != nil && w.ctx.Err() != nil:
-			w.missed("the walk was interrupted")
+			missed("the walk was interrupted")
 			return
 		case err != nil:
-			w.missed(err.Error())
+			missed(err.Error())
 			continue
 		case !res.Complete:
 			for _, p := range res.Problems {
-				w.missed(p)
+				missed(p)
 			}
 		case alwaysThere[at.path] && res.Entries == 1:
-			w.missed(at.path + " is empty: the file system that belongs there may not be mounted")
+			missed(at.path + " is empty: the file system that belongs there may not be mounted")
 		}
 		if mount != "" {
-			w.missed(mount + " is a mount that is not looked at")
+			missed(mount + " is a mount that is not looked at")
 		}
 		for _, p := range res.NotEntered {
-			w.missed(p + " is an automount that is not looked at")
+			missed(p + " is an automount that is not looked at")
 		}
 		for _, link := range links {
 			target, err := w.h.FS.ReadLink(link.Path)
@@ -240,13 +254,13 @@ func (w *systemWalker) walk(dirs []string, seen func(fi hostfs.FileInfo, linked 
 			switch {
 			case err != nil && hostfs.IsMissing(err): // it leads nowhere: there is no command or directory
 				if dir := w.notMounted(link.Path); dir != "" {
-					w.missed(link.Path + " leads into " + dir + ", which is empty: the file system that belongs there may not be mounted")
+					w.missedLinked(link.Path + " leads into " + dir + ", which is empty: the file system that belongs there may not be mounted")
 				}
 			case err != nil:
-				w.missed(err.Error())
+				w.missedLinked(err.Error())
 			case to == "/dev/null" || to != "" && within(to): // a command that is masked, or one that the walk has
 			case fi.IsDir() && (to == "" || w.inKernel(to)):
-				w.missed(link.Path + " leads to a directory that is not looked at")
+				w.missedLinked(link.Path + " leads to a directory that is not looked at")
 			case fi.IsDir():
 				seenIn = append(seenIn, to)
 				todo = append(todo, place{to, true})

@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"path"
 	"slices"
 	"strconv"
 
@@ -431,17 +432,39 @@ func parseRPMHeader(b []byte) (rpmPackage, error) {
 	return pkg, nil
 }
 
-// rpmFileDigests returns the SHA-256 checksums of the files of a package, in hexadecimal digits, by their path. b is a header that parseRPMHeader took.
+// maxRPMFiles bounds the files of a package that rpmFileDigests looks at: crypto-policies and nss have fewer than 200.
+const maxRPMFiles = 10000
+
+// digestWanted says whether the checksum of a file is asked for: the files of the policy FIPS, and the one that the package nss adds to it.
+func digestWanted(dir, name []byte) bool {
+	return string(dir) == cryptoFIPS+"/" || string(dir) == path.Dir(nssLocal)+"/" && string(name) == path.Base(nssLocal)
+}
+
+// rpmFileDigests returns the SHA-256 checksums of the files of a package that digestWanted names, in hexadecimal digits, by their path. b is a header that parseRPMHeader
+// took. An image can bring any header, so what is made of it has a bound: a tag counts once, and nothing is copied but what is asked for.
 func rpmFileDigests(b []byte) (map[string]string, error) {
 	il, dl := int64(binary.BigEndian.Uint32(b[0:4])), int64(binary.BigEndian.Uint32(b[4:8]))
 	index, store := b[8:8+il*16], b[8+il*16:8+il*16+dl]
-	var digests, names, dirs []string
+	var digests, names, dirs [][]byte
 	var dirOf []uint32
 	algorithm := uint32(0)
+	seen := map[uint32]bool{}
 	for i := range int(il) {
 		e := index[i*16 : i*16+16]
 		tag, typ := binary.BigEndian.Uint32(e[0:4]), binary.BigEndian.Uint32(e[4:8])
 		off, count := int64(binary.BigEndian.Uint32(e[8:12])), int64(binary.BigEndian.Uint32(e[12:16]))
+		switch tag {
+		case rpmTagFileDigests, rpmTagBaseNames, rpmTagDirNames, rpmTagDirIndexes, rpmTagFileDigestAlgo:
+		default:
+			continue
+		}
+		switch {
+		case seen[tag]:
+			return nil, fmt.Errorf("%w: tag %d is there twice", errMalformedDB, tag)
+		case count > maxRPMFiles:
+			return nil, fmt.Errorf("%w: a package with more than %d files", errMalformedDB, maxRPMFiles)
+		}
+		seen[tag] = true
 		if off > int64(len(store)) {
 			continue
 		}
@@ -472,27 +495,27 @@ func rpmFileDigests(b []byte) (map[string]string, error) {
 		if int64(dirOf[i]) >= int64(len(dirs)) {
 			return nil, fmt.Errorf("%w: a file in no directory", errMalformedDB)
 		}
-		if digests[i] != "" {
-			files[dirs[dirOf[i]]+name] = digests[i]
+		if dir := dirs[dirOf[i]]; len(digests[i]) > 0 && digestWanted(dir, name) {
+			files[string(dir)+string(name)] = string(digests[i])
 		}
 	}
 	return files, nil
 }
 
-// cStrings returns count strings that each end in a NUL, or those that there are.
-func cStrings(b []byte, count int64) (out []string) {
+// cStrings returns count strings that each end in a NUL, or those that there are. They are parts of b.
+func cStrings(b []byte, count int64) (out [][]byte) {
 	for range count {
-		s, ok := cString(b)
-		if !ok {
+		end := bytes.IndexByte(b[:min(len(b), 4096)], 0)
+		if end < 0 {
 			break
 		}
-		out = append(out, s)
-		b = b[len(s)+1:]
+		out = append(out, b[:end])
+		b = b[end+1:]
 	}
 	return out
 }
 
-// rpmDigests returns the SHA-256 checksums of the files of installed packages, of those in keptHeaders, by their path: several when a package is there twice, as after an
+// rpmDigests returns the SHA-256 checksums of the files of installed packages, of those in keptHeaders, that digestWanted names, by their path: several when a package is there twice, as after an
 // update that was interrupted. A package that is not installed is an error.
 func rpmDigests(ctx context.Context, fsys hostfs.FS, names ...string) (map[string][]string, error) {
 	for _, db := range rpmDatabases {
@@ -510,6 +533,9 @@ func rpmDigests(ctx context.Context, fsys hostfs.FS, names ...string) (map[strin
 		for _, pkg := range pkgs {
 			if !slices.Contains(names, pkg.name) {
 				continue
+			}
+			if err := ctx.Err(); err != nil {
+				return nil, err
 			}
 			missing = slices.DeleteFunc(missing, func(name string) bool { return name == pkg.name })
 			digests, err := rpmFileDigests(pkg.header)
