@@ -685,7 +685,7 @@ func TestPostfixInstanceFiles(t *testing.T) {
 	)
 	const pass, fail, manual, na, errored = engine.StatusPass, engine.StatusFail, engine.StatusManual, engine.StatusNotApplicable, engine.StatusError
 	host := func(first, main, master string) *hostfs.MemFS {
-		return fixtureFS(t, "ubuntu-24.04").AddFile(postfixMainCF, first, 0o644, 0, 0).
+		return fixtureFS(t, "ubuntu-24.04").AddFile("/etc/os-release", "ID=ubuntu\nVERSION_ID=24.04\n", 0o644, 0, 0).AddFile(postfixMainCF, first, 0o644, 0, 0).
 			AddFile("/etc/postfix-out/main.cf", main, 0o644, 0, 0).AddFile("/etc/postfix-out/master.cf", master, 0o644, 0, 0).
 			AddFile(unit, "[Service]\nExecStart=/usr/sbin/postfix start\n[Install]\nWantedBy=multi-user.target\n", 0o644, 0, 0).
 			AddSymlink("/etc/systemd/system/multi-user.target.wants/postfix.service", unit)
@@ -727,7 +727,15 @@ func TestPostfixInstanceFiles(t *testing.T) {
 		{"one is not there", first + "multi_instance_directories = /etc/postfix-out /etc/postfix-in\n", enabled + quiet, smtp, na, manual, errored, "file does not exist (/etc/postfix/main.cf:4)"},
 		{"one is not there, the other answers", first + "multi_instance_directories = /etc/postfix-in /etc/postfix-out\n", enabled + open, smtp, fail, na, fail, "file does not exist"},
 		{"a value that is not followed", first + "multi_instance_directories = ${x?/etc/postfix-out}\n", enabled, smtp, na, manual, errored, "cannot be followed (/etc/postfix/main.cf:4)"},
-		{"the first one again", first + "multi_instance_directories = /etc/postfix, /etc/postfix/../postfix\n", "", "", pass, na, pass, ""},
+		{"the first one again", first + "multi_instance_directories = /etc/postfix, /etc/./postfix/\n", "", "", pass, na, pass, ""},
+		{"the directory above a link", first + "multi_instance_directories = /etc/postfix-lnk/../postfix\n", "", "", na, manual, errored, "cannot be followed (/etc/postfix/main.cf:4)"},
+		{"the same for the commands", first + "alternate_config_directories = /etc/postfix-lnk/../postfix\n", "", "", na, manual, errored, "cannot be followed (/etc/postfix/main.cf:4)"},
+
+		{"qmqpd alone", first + names, enabled, "628 inet n - y - - qmqpd\n", na, manual, pass, "the instance in /etc/postfix-out: the 628 service is not smtpd"},
+		{"qmqpd beside smtpd", first + names, enabled + quiet, smtp + "628 inet n - y - - qmqpd\n", na, manual, pass, "(/etc/postfix-out/master.cf:2)"},
+		{"a program that is not known", first + names, enabled, "a inet n n n - 0 spawn user=x argv=/x\n", na, manual, pass, "the a service"},
+		{"qmqpd that is turned off", first + names, enabled + off + "inet\n", "628 inet n - y - - qmqpd\n", pass, na, pass, ""},
+		{"services that take no mail", first + names, enabled, "a inet n - y - - tlsproxy\nb unix n - y - - qmqpd\n", pass, na, pass, ""},
 	} {
 		m := host(tt.first, tt.main, tt.master)
 		res := scanProfile(t, hostfs.NewTestHost(m, nil, false), "kisa-2026")
@@ -739,6 +747,38 @@ func TestPostfixInstanceFiles(t *testing.T) {
 		p := f.Value.(*Postfix)
 		if text := fmt.Sprint(p.RelayProblems, p.RelayReview, p.Settings, f.Skipped); !strings.Contains(text, tt.said) {
 			t.Errorf("%s: %s, want %q", tt.name, text, tt.said)
+		}
+	}
+
+	// The first instance, alone or with others. In MULTI_INSTANCE_README it has no inet services, and nothing listens then; tried on Postfix 2.10
+	// (CentOS 7), 3.5 and 3.7. Only 2.10 takes no "smtp/inet".
+	const answers = "mynetworks = 0.0.0.0/0\n"
+	for _, tt := range []struct {
+		name, first, master, os string
+		relay, review, vrfy     engine.Status
+	}{
+		{"all on", answers, smtp, "", fail, na, fail},
+		{"no inet", answers + off + "inet\n", smtp, "", pass, na, pass},
+		{"no smtp", answers + off + "smtp/inet\n", smtp, "", pass, na, pass},
+		{"no smtp, by a type that is not there", answers + off + "smtp/unix, smtpd/pass\n", smtp, "", fail, na, fail},
+		{"an empty list", answers + off + "\n", smtp, "", fail, na, fail},
+		{"a macro that is not followed", answers + off + "${x?inet}\n", smtp, "", fail, na, fail},
+		{"one is left", answers + off + "smtp/inet\n", smtp + "587 inet n - y - - smtpd\n", "", fail, na, fail},
+		{"one is left, which is fine", off + "smtp/inet\n", smtp + "587 inet n - y - - smtpd -o disable_vrfy_command=yes\n", "", pass, na, pass},
+		{"qmqpd is left", answers + off + "smtp/inet\n", smtp + "628 inet n - y - - qmqpd\n", "", na, manual, pass},
+		{"no smtpd in master.cf", answers, "pickup unix n - y 60 1 pickup\n", "", fail, na, fail},
+		{"Postfix 2.10", answers + off + "smtp/inet\n", smtp, "ID=centos\nVERSION_ID=7\n", fail, na, fail},
+		{"Postfix 2.10, as it reads it", answers + off + "smtp.inet\n", smtp, "ID=centos\nVERSION_ID=7\n", pass, na, pass},
+		{"the other one is fine", answers + off + "inet\nmulti_instance_wrapper = x\n" + names, smtp, "", pass, na, pass},
+	} {
+		m := host(tt.first, enabled+quiet, smtp).AddFile(postfixMasterCF, tt.master, 0o644, 0, 0)
+		if tt.os != "" {
+			m.AddFile("/etc/os-release", tt.os, 0o644, 0, 0)
+		}
+		res := scanProfile(t, hostfs.NewTestHost(m, nil, false), "kisa-2026")
+		relay, review, vrfy := res["services.postfix-no-open-relay"], res["services.review-postfix-relay"], res["services.postfix-no-vrfy"]
+		if relay.Status != tt.relay || review.Status != tt.review || vrfy.Status != tt.vrfy {
+			t.Errorf("first, %s: relay %s (%s), review %s, VRFY %s (%s); want %s, %s, %s", tt.name, relay.Status, relay.Reason, review.Status, vrfy.Status, vrfy.Reason, tt.relay, tt.review, tt.vrfy)
 		}
 	}
 
