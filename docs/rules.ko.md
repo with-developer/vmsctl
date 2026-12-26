@@ -597,7 +597,7 @@ OpenSSH 서버의 전역 LogLevel 설정을 확인합니다. INFO(기본값)와 
 
 SSH가 클라이언트에게 로그인할 시간을 짧게 줌 — 심각도 낮음, 설정 하나를 비교합니다.
 
-OpenSSH 서버의 전역 LoginGraceTime 설정, 즉 클라이언트가 로그인을 마쳐야 하는 시간을 확인합니다. 1초부터 `max_seconds`초까지는 통과하고, 0은 제한이 없다는 뜻이라 실패합니다. 실행 중인 호스트에서는 `sshd -T`가 초 단위로 알려 주는 실제 적용값을 쓰므로 설치된 버전의 기본값(120)도 반영됩니다. 마운트한 루트에서는 파일에 적힌 값만 알 수 있습니다. 숫자만 적힌 값은 초로 읽고, `1m`, `30s`처럼 단위가 붙은 값은 변환하지 않고 ERROR로 보고합니다.
+OpenSSH 서버의 전역 LoginGraceTime 설정, 즉 클라이언트가 로그인을 마쳐야 하는 시간을 확인합니다. 1초부터 `max_seconds`초까지는 통과하고, 0은 제한이 없다는 뜻이라 실패합니다. 실행 중인 호스트에서는 `sshd -T`가 초 단위로 알려 주는 실제 적용값을 쓰므로 설치된 버전의 기본값(120)도 반영됩니다. 마운트한 루트에서는 파일에 숫자만 적힌 값은 초로 읽고, `1m`, `30s`처럼 단위가 붙은 값은 변환하지 않고 ERROR로 보고합니다.
 
 **이유.** 인증을 마치지 않은 연결도 로그인하거나 시간이 다 될 때까지 접속 자리를 차지합니다. 제한 시간이 길면 클라이언트 하나가 그런 연결을 많이 열어 두어 MaxStartups를 다 쓸 수 있고, 그러면 정상 사용자가 접속하지 못합니다.
 
@@ -611,7 +611,7 @@ OpenSSH 서버의 전역 LoginGraceTime 설정, 즉 클라이언트가 로그인
 
 SSH Match 블록이 강화된 설정을 되돌리지 않음 — 심각도 중간, 위반하는 것을 나열합니다.
 
-OpenSSH 서버 설정의 Match 블록 중에서 PasswordAuthentication, KbdInteractiveAuthentication, ChallengeResponseAuthentication, PermitEmptyPasswords, X11Forwarding, HostbasedAuthentication, PermitUserEnvironment를 "no"가 아닌 값으로 두거나, IgnoreRhosts를 "yes"가 아닌 값으로 두거나, MaxAuthTries를 `max_tries`보다 크게 둔 것을 나열합니다(`max_tries`는 이 점검의 매개변수이고 ssh.max-auth-tries에도 따로 있으므로, 한도를 바꾸려면 둘 다 바꾸세요). Match 블록은 조건에 맞는 연결에 대해 전역 값을 덮어씁니다.
+OpenSSH 서버 설정의 Match 블록 중에서 PasswordAuthentication, KbdInteractiveAuthentication, ChallengeResponseAuthentication, PermitEmptyPasswords, X11Forwarding, HostbasedAuthentication, PermitUserEnvironment를 "no"가 아닌 값으로 두거나, IgnoreRhosts를 "yes"가 아닌 값으로 두거나, MaxAuthTries를 `max_tries`보다 크게 둔 것을 나열합니다(`max_tries`는 이 점검의 매개변수이고 ssh.max-auth-tries에도 따로 있으므로, 한도를 바꾸려면 둘 다 바꾸세요). 전역 AuthenticationMethods 때문에만 비밀번호를 쓸 수 없는 서버라면(ssh.password-authentication 참고) AuthenticationMethods로 password나 keyboard-interactive(또는 모든 방식을 뜻하는 `any`)를 다시 허용하는 블록도, 그 방식이 꺼져 있지 않으면 나열합니다. Match 블록은 조건에 맞는 연결에 대해 전역 값을 덮어씁니다.
 
 **이유.** 전역 설정을 강화해도 Match 블록이 특정 네트워크나 사용자 그룹에 대해서는 그 설정을 되돌릴 수 있고, 전역 값만 보는 점검은 이를 알아채지 못합니다.
 
@@ -649,7 +649,7 @@ OpenSSH 서버의 전역 MaxAuthTries 설정, 즉 연결 하나에서 허용하�
 
 SSH 로그인이 비밀번호를 받지 않음 — 심각도 중간, 식을 평가합니다.
 
-OpenSSH 서버가 PasswordAuthentication도, keyboard-interactive 인증(PAM을 거쳐 비밀번호를 입력하는 방식이며 OpenSSH 8.7 전에는 ChallengeResponseAuthentication이라는 이름이었습니다)도 받지 않는지 확인합니다. 실행 중인 호스트에서는 `sshd -T`가 알려 주는 실제 적용값을 쓰므로 설치된 버전의 기본값도 반영되고, 유닛이나 init 스크립트가 서버를 시작할 때 넘기는 옵션(`-o`, `-f`)은 설정 파일보다 우선해서 반영됩니다. 이 점검은 보수적이라, keyboard-interactive가 켜져 있어도 비밀번호 입력창을 띄울 수 없는 경우(UsePAM no)까지 실패로 처리합니다.
+OpenSSH 서버가 PasswordAuthentication도, keyboard-interactive 인증(PAM을 거쳐 비밀번호를 입력하는 방식이며 OpenSSH 8.7 전에는 ChallengeResponseAuthentication이라는 이름이었습니다)도 받지 않는지 확인합니다. 실행 중인 호스트에서는 `sshd -T`가 알려 주는 실제 적용값을 쓰므로 설치된 버전의 기본값도 반영되고, 유닛이나 init 스크립트가 서버를 시작할 때 넘기는 옵션(`-o`, `-f`)은 설정 파일보다 우선해서 반영됩니다. AuthenticationMethods가 비밀번호를 쓰지 않을 때, 즉 모든 목록이 publickey, hostbased, gssapi-with-mic, gssapi-keyex로만 이루어진 때도 통과합니다. Match 블록은 따로 점검합니다(ssh.match-hardening). 이 점검은 보수적이라, keyboard-interactive가 켜져 있어도 비밀번호 입력창을 띄울 수 없는 경우(UsePAM no)와 키와 비밀번호를 함께 요구하는 경우(`AuthenticationMethods publickey,password`)도 실패로 처리합니다. 서버가 여전히 비밀번호를 받기 때문입니다.
 
 **이유.** 비밀번호는 네트워크를 통해 추측당하고, 재사용되고, 피싱당할 수 있습니다. 키 쌍은 추측할 수 없고 클라이언트 밖으로 나가지도 않습니다.
 
@@ -1338,7 +1338,7 @@ inetd·xinetd 설정은 root 소유, 비공개 — 심각도 높음, 파일의 �
 
 로그 파일 소유자 검토 — 심각도 중간, 사람이 검토합니다(`MANUAL`).
 
-/var/log 아래에서 root가 소유하지 않은 파일과 디렉터리를 나열합니다. /var/log가 심볼릭 링크이면 링크가 가리키는 디렉터리를 확인합니다.
+/var/log 아래에서 root가 소유하지 않은 파일과 디렉터리를 나열합니다. /var/log가 심볼릭 링크이면 링크가 가리키는 디렉터리를 확인합니다. 순환된 사본(`.1`, `.2.gz`, `-20261226`, `.old`)은 원본 로그의 이름으로, 소유자, 그룹, 권한의 조합마다 한 번씩 나열합니다.
 
 **이유.** 로그인 계정이 소유한 로그는 그 계정을 쓰는 사람이 고쳐 쓸 수 있습니다. 로그를 쓰는 서비스가 소유하는 것은 정상입니다.
 

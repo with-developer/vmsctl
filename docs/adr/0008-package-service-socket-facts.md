@@ -1,6 +1,6 @@
 # 0008. Package, service and socket facts
 
-- Status: Accepted; amended below (apk and several package databases, start options, listening services, OpenRC, what init starts itself, removed packages, servers of scripts with another name, programs of inetd entries, ports of log servers and containers)
+- Status: Accepted; amended below (apk and several package databases, start options, listening services, OpenRC, what init starts itself, removed packages, servers of scripts with another name, programs of inetd entries, ports of log servers and containers, SSH defaults)
 - Date: 2026-11-03
 
 ## Context
@@ -115,7 +115,7 @@ at all. So a drop-in could make any unit start telnet unseen, and sshd with
 - `sshd -T` refuses to print for a server that is not started: one with a socket has no `/run/sshd`
   until somebody connects (Ubuntu 22.10 and later), one that never ran has no host keys. vmsctl does not make
   them; it asks `sshd -G` (OpenSSH 9.3 and later), which prints the same without them. An older sshd
-  leaves the defaults unknown, and the reason of the check says so (`Facts.Absent`).
+  leaves the defaults unknown (but see the amendment of issue #752), and the reason of the check says so (`Facts.Absent`).
 - `other_ssh.servers` are the other SSH servers that the target starts (dropbear, tinysshd, ...), found by service name
   and program in units, init scripts, inetd and xinetd. Only `ssh.review-other-server` uses it: the
   SSH controls are MANUAL and name the server. An installed server that nothing starts does not count. On a live
@@ -561,6 +561,30 @@ Tried on Postfix 3.10 (Debian 13) in the same way.
   is `MANUAL`, also for `relay_domains`, which was a `FAIL`. It stays a `FAIL` when the list is empty or has everyone (`static:`), when `receive_override_options` has `no_unknown_recipient_checks`,
   and with `smtpd_reject_unlisted_recipient = no` when no restriction asks for `reject_unlisted_recipient`; also when only an option of a service of `master.cf` says so.
 - The configuration of other instances is still not read: that would have to follow which of them start, and with which services.
+
+## Amendment: the defaults of an SSH server that cannot print them (2026-12-26, issues #752 and #753)
+
+On a mounted root and in an image nothing runs `sshd -T`, so every setting that no file has was an ERROR.
+
+- `sshd.config` now has the defaults of the distribution's own server there, for the settings that the built-in checks decide on. They are a table in
+  the collector and not in the rules, as the fallback of `ssh.client-alive` is, because one of them depends on the version (`PermitRootLogin` is
+  `yes` on Enterprise Linux 7), and because a rule cannot tell which program is started. They are marked as defaults, so the checks that ask for a
+  line in the file (`ssh.setting`) decide as before.
+- The table is keyed by distribution and version (ADR 0006 §2: a default is known for a version, cited and tested). What `sshd -T` printed with an empty file is in
+  `internal/collect/testdata/sshd/defaults.txt`, for the oldest and the newest package that a distribution has had where its OpenSSH changed. A
+  distribution that is not in it has no defaults, also when it is derived from one that is (`ID_LIKE`).
+- There are none when a server may be another program than the packaged one (a path outside the system directories, another name, a link, a second
+  build in `/usr/local/sbin`, a file that is no ELF program and so can be a script that adds options), when a part of the configuration was not read, or when the file is missing. Another
+  build that somebody put in the place of the packaged one is not noticed; OpenSSH itself has the same values.
+- A keyword that a `Match all` block sets has no default: the server uses the value of the block.
+- The `ENTRYPOINT` and `CMD` of an image are read for options of sshd, also in the text of `sh -c`. An option that can change the configuration (`-o`, another file with `-f`, a variable
+  or a program that is not known) lets nothing pass, as another server that is not understood does; ports, addresses and host keys only become unknown. The options are not taken as settings, because a command line can hold a
+  secret: the facts, errors and logs say that there are options, and nothing of their text. What a start script, supervisord or runit passes to sshd is not looked at.
+- They count in the same way on a live host whose `sshd -T` refuses because the server has not started, and that has no `sshd -G`.
+- The lists of algorithms stay unknown: updates and crypto policies change them.
+- With `Match LocalPort` in the configuration, OpenSSH 8.0 and later prints nothing without a port. vmsctl then runs `sshd -T -C lport=1`, also a fixed argv (ADR
+  0004). It changes nothing but the blocks for port 1: without a user and an address the other criteria do not match, as without `-C`
+  (compared on OpenSSH 8.0 to 10.2). When a block can be for port 1, which a name of `/etc/services` can also stand for, the facts are an error, as before.
 
 ## Amendment: the other instances of Postfix are read (2026-12-26, issue #746)
 

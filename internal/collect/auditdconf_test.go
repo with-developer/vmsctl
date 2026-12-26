@@ -58,6 +58,7 @@ func TestAuditdSettings(t *testing.T) {
 		{"a comment", "\n  # freq = 50\n", "freq", "", "no line of " + auditdConf + " sets freq"},
 		{"no file text", "", "freq", "", "no line of " + auditdConf + " sets freq"},
 		{"a program, whose name is not told", "space_left_action = EXEC /root/token-hunter2\n", "space_left_action", "exec", auditdConf + ":1"},
+		{"a program for a setting that takes none", "overflow_action = exec /root/hunter2\n", "overflow_action", "invalid: a value that is not shown", auditdConf + ":1"},
 		{"an account that auditd does not take", "action_mail_acct = a;hunter2\n", "action_mail_acct", "invalid: a value that is not shown", auditdConf + ":1"},
 		{"a value that is too long", "action_mail_acct = " + long + "\n", "action_mail_acct", "invalid: a value that is not shown", auditdConf + ":1"},
 		{"odd letters", "action_mail_acct = pass:hunter2\n", "action_mail_acct", "invalid: a value that is not shown", auditdConf + ":1"},
@@ -79,7 +80,7 @@ func TestAuditdSettings(t *testing.T) {
 	}
 	// auditd does not start with these, or what it does is not known.
 	for _, text := range []string{
-		"freq=50\n", "freq 50\n", "freq =\n", "max_log_file = hunter2\n", "num_logs = 5000\n", "disp_qos = foo\n", "freq = 5 0\n", "freq = exec 0\n", "space_left_action = email x\n", "space_left_action = exec a b\n",
+		"freq=50\n", "freq 50\n", "freq =\n", "max_log_file = hunter2\n", "num_logs = 5000\n", "disp_qos = foo\n", "freq = 5 0\n", "freq = exec 0\n", "space_left_action = email x\n", "space_left_action = exec a b\n", "disk_ful_action = exec /usr/local/bin/x\n",
 		"freq\t=\t50\n", "freq = 50\r\n", "freq = 50", "disk_ful_action = hunter2\nfreq = 1\n", "unknown = " + strings.Repeat("a", 160) + "\n", "#" + strings.Repeat("a", 160) + "x\nfreq = 1 hunter2\n",
 	} {
 		a, got := auditdFacts(t, auditdHost(text), true)
@@ -210,10 +211,12 @@ func TestNoSecretOfTheAuditFiles(t *testing.T) {
 	for _, tc := range []struct{ name, conf, rules, umount2 string }{
 		{"as they are loaded", string(conf) + extra, rules, "PASS"},
 		{"a line that is not read, and a program", string(conf) + extra + "space_left_action = exec /usr/local/bin/notify-PLANTEDPROGRAM\nkrb5_key_file = /etc/audit/PLANTEDKEYTAB\naction_mail_acct = alice:PLANTEDMAIL\n", rules + "--token PLANTEDTOKEN\n-a always,exit -F PLANTEDFIELD=PLANTEDVALUE -S PLANTEDCALL\n", "ERROR"},
+		{"a program that auditd takes", string(conf) + extra + "space_left_action = exec /usr/local/bin/PLANTEDNOTIFY\n", rules, "PASS"},
 		{"a line that auditd does not take", string(conf) + "action_mail_acct = PLANTEDWORD PLANTEDWORD2\n", rules, "ERROR"},
 		{"a line without =", string(conf) + "PLANTEDLINE\n", rules, "ERROR"},
 	} {
 		m := auditdFS(t, "rocky-9", map[string]string{auditdConf: tc.conf, "/etc/audit/rules.d/a.rules": tc.rules}).AddFile("/var/log/audit/audit.log", "type=PLANTEDEVENT\n", 0o600, 0, 0).
+			AddFile("/usr/local/bin/PLANTEDNOTIFY", "#!/bin/sh\n", 0o755, 0, 0).
 			AddFile("/etc/os-release", "ID=rocky\nID_LIKE=\"rhel centos fedora\"\nVERSION_ID=\"9.6\"\n", 0o644, 0, 0)
 		res, err := builtinEngine(t).Scan(t.Context(), hostfs.NewTestHost(m, nil, false), engine.Options{Profile: "stig-rhel9"})
 		if err != nil {

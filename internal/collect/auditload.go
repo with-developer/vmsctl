@@ -73,7 +73,11 @@ func readAuditLoad(ctx context.Context, h *hostfs.Host) (auditLoad, error) {
 		load, err = r.auditdOfInit(scripts)
 	}
 	if err == nil && load.problem == "" {
-		err = auditdRecords(h.FS, load.links)
+		hides := ""
+		if r.bySystemd && r.systemd {
+			hides = r.unitFiles.load(r.unitFiles.canonical(auditdUnit)).hides
+		}
+		err = auditdRecords(h, load.links, hides)
 	}
 	return load, err
 }

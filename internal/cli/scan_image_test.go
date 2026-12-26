@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/with-developer/vmsctl/internal/engine"
+	"github.com/with-developer/vmsctl/internal/output"
 )
 
 // imageArchive writes a docker save archive of one layer with the given files.
@@ -22,8 +23,8 @@ func imageArchive(t *testing.T, tag string, files map[string]string) string {
 	return imageArchiveModes(t, tag, files, nil)
 }
 
-// imageArchiveModes is imageArchive with the mode of some files (0644 for the others).
-func imageArchiveModes(t *testing.T, tag string, files map[string]string, modes map[string]int64) string {
+// imageArchiveModes is imageArchive with the mode of some files (0644 for the others), and the CMD of the image.
+func imageArchiveModes(t *testing.T, tag string, files map[string]string, modes map[string]int64, command ...string) string {
 	t.Helper()
 	var layer bytes.Buffer
 	lw := tar.NewWriter(&layer)
@@ -39,7 +40,7 @@ func imageArchiveModes(t *testing.T, tag string, files map[string]string, modes 
 	}
 	_ = lw.Close()
 	sum := sha256.Sum256(layer.Bytes())
-	cfg, _ := json.Marshal(map[string]any{"os": "linux", "rootfs": map[string]any{"diff_ids": []string{"sha256:" + hex.EncodeToString(sum[:])}}})
+	cfg, _ := json.Marshal(map[string]any{"os": "linux", "config": map[string]any{"Cmd": command}, "rootfs": map[string]any{"diff_ids": []string{"sha256:" + hex.EncodeToString(sum[:])}}})
 	man, _ := json.Marshal([]map[string]any{{"Config": "c.json", "RepoTags": []string{tag}, "Layers": []string{"l/layer.tar"}}})
 	var out bytes.Buffer
 	ow := tar.NewWriter(&out)
@@ -210,6 +211,46 @@ func TestScanImageClosesTheArchive(t *testing.T) {
 		}
 		if after := open(); after != before {
 			t.Errorf("%s: %d files are open, %d before it", tc.name, after, before)
+		}
+	}
+}
+
+// The CMD of an image can give sshd options, and can have a password: the first keeps a check from passing, and the second
+// is in no output.
+func TestScanImageWithACommand(t *testing.T) {
+	const secret = "hunter2S3cret"
+	files := map[string]string{"etc/os-release": "ID=debian\nVERSION_ID=\"12\"\n", "etc/ssh/sshd_config": "LogLevel INFO\n", "usr/sbin/sshd": "\x7fELF"}
+	for command, want := range map[string]string{
+		"exec /usr/sbin/sshd -D -e": "PASS",
+		"echo root:" + secret + " | chpasswd; exec /usr/sbin/sshd -D -o PermitEmptyPasswords=yes -o 'Banner " + secret + "'": "ERROR",
+	} {
+		p := imageArchiveModes(t, "app:1", files, map[string]int64{"usr/sbin/sshd": 0o755}, "sh", "-c", command)
+		for _, format := range output.Formats {
+			code, stdout, stderr := run(t.Context(), t, "scan", "--image-tar", p, "--format", format, "--fail-on", "none", "--profile", "essentials")
+			if code != ExitOK {
+				t.Fatalf("%s: exit %d: %s", format, code, stderr)
+			}
+			if strings.Contains(stdout+stderr, secret) {
+				t.Errorf("%s: the secret of the command is in the output", format)
+			}
+			if format != "json" {
+				continue
+			}
+			var res engine.Result
+			if err := json.Unmarshal([]byte(stdout), &res); err != nil {
+				t.Fatal(err)
+			}
+			seen := false
+			for _, c := range res.Checks {
+				if c.Ref == "ssh.permit-empty-passwords" {
+					if seen = true; string(c.Status) != want {
+						t.Errorf("%s = %s, want %s (%s)", c.Ref, c.Status, want, c.Reason)
+					}
+				}
+			}
+			if !seen {
+				t.Error("the check did not run")
+			}
 		}
 	}
 }

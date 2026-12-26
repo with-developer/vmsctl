@@ -1,6 +1,6 @@
 # 0010. Fleet server and dashboard: push first, agent later
 
-- Status: Accepted (phase 1 implemented; phase 2, the agent, needs its own ADR)
+- Status: Accepted (phase 1 implemented; phase 2, the agent, needs its own ADR); amended by [0028](0028-the-latest-result-of-each-profile.md) (the latest result is of a host and a profile)
 - Date: 2026-11-06
 
 ## Context

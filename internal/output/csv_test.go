@@ -156,3 +156,29 @@ func TestCSVCapsAndWaiversAndMissingChecks(t *testing.T) {
 		t.Errorf("C-3 = %q", c3)
 	}
 }
+
+// The key and the source of a line are there once.
+func TestCSVEvidenceText(t *testing.T) {
+	for _, tc := range []struct {
+		e    engine.Evidence
+		want string
+	}{
+		{engine.Evidence{Key: "/srv/w", Text: "/srv/w (dir, 0777)"}, "/srv/w (dir, 0777)"},
+		{engine.Evidence{Key: "pam.password_quality.module", Text: `pam.password_quality.module = ""`}, `pam.password_quality.module = ""`},
+		{engine.Evidence{Key: "/etc/shadow", Text: "/etc/shadow: mode 0644", Source: "/etc/shadow"}, "/etc/shadow: mode 0644"},
+		{engine.Evidence{Key: "ssh.port", Text: "ssh.port = 22", Source: "/etc/ssh/sshd_config:3"}, "ssh.port = 22 (/etc/ssh/sshd_config:3)"},
+		{engine.Evidence{Key: "show[0]", Text: "root (uid 0, /bin/bash)"}, "root (uid 0, /bin/bash)"},
+		{engine.Evidence{Key: "show[12]", Text: "x"}, "x"},
+		{engine.Evidence{Key: "show", Text: "yes"}, "yes"},
+		{engine.Evidence{Key: "show.me", Text: "yes"}, "show.me yes"},
+		{engine.Evidence{Key: "alice", Text: "the shell is /bin/bash", Source: "/etc/passwd:7"}, "alice the shell is /bin/bash (/etc/passwd:7)"},
+		{engine.Evidence{Key: "a", Text: "account has no expiry date"}, "a account has no expiry date"},
+		{engine.Evidence{Key: "/etc/ssh", Text: "/etc/ssh/sshd_config: mode 0644", Source: "/etc/ssh"}, "/etc/ssh /etc/ssh/sshd_config: mode 0644"},
+		{engine.Evidence{Key: "bob", Text: "bob"}, "bob"},
+		{engine.Evidence{Key: "alice", Text: ""}, "alice "},
+	} {
+		if got := evidenceText(tc.e); got != tc.want {
+			t.Errorf("%+v: %q, want %q", tc.e, got, tc.want)
+		}
+	}
+}

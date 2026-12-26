@@ -435,9 +435,11 @@ function LowestHosts({ o }: { o: Overview }) {
   );
 }
 
-/** Every standard the hosts are scanned with, each with its pass rate; choosing one shows its numbers on every page. */
+/** Every standard the hosts are scanned with, each with its pass rate; choosing one shows its numbers on every page. One that no host was
+ * scanned with for long keeps its results, and says how old they are. */
 function Standards() {
   const { t, lang } = useI18n();
+  const now = useNow();
   const { list, selected, select } = useProfile();
   const several = fleetUses(list).length > 1;
   // Asked again with the overview, so that the line of the shown standard agrees with the numbers above it.
@@ -458,7 +460,7 @@ function Standards() {
               <Score score={p.fleet.score} />
               {/* a profile that has only some of its standard's controls says so */}
               <span className="standard-part muted small">
-                {[(lang === "ko" && p.titleKo) || p.title, p.standardControls && p.controls && p.controls < p.standardControls && t("standard.coverage", { n: p.controls, total: p.standardControls })]
+                {[p.fleet.lastScanAt && now - Date.parse(p.fleet.lastScanAt) > STALE_DAYS * 86400000 && t("standard.last", { ago: ago(p.fleet.lastScanAt, now, t) }), (lang === "ko" && p.titleKo) || p.title, p.standardControls && p.controls && p.controls < p.standardControls && t("standard.coverage", { n: p.controls, total: p.standardControls })]
                   .filter(Boolean)
                   .join(" · ")}
               </span>

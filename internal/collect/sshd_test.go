@@ -356,7 +356,10 @@ func TestSSHDNotStartedReasons(t *testing.T) {
 		}, "and a default that is not known)", true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			h := sshdHost(t, "ubuntu-22.04", tc.change)
+			h := sshdHost(t, "ubuntu-22.04", func(m *hostfs.MemFS) {
+				m.AddFile("/etc/os-release", "ID=ubuntu\nVERSION_ID=20.04\n", 0o644, 0, 0) // whose defaults are not in sshdDefaults
+				tc.change(m)
+			})
 			h = hostfs.NewTestHost(h.FS, hostfs.RecordedRunner{"sshd -T": {ExitCode: 1, Stderr: "sshd: no hostkeys available -- exiting."}}, true)
 			c := scanChecks(t, e, h)["ssh.permit-empty-passwords"]
 			if c.Status != engine.StatusError || !strings.Contains(c.Reason, tc.want) || strings.Contains(c.Reason, note) != tc.note {

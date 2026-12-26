@@ -13,6 +13,7 @@ ES-02 PASS
     - sshd.config.challengeresponseauthentication = "no" (default)  [sshd -T (default)]
     - sshd.config.kbdinteractiveauthentication = "no" (explicit)  [/etc/ssh/sshd_config:2]
     - sshd.config.passwordauthentication = "no" (explicit)  [/etc/ssh/sshd_config:1]
+    - sshd.config["authenticationmethods"] = "any" (default)  [sshd -T (default)]
   ssh.review-other-server NOT_APPLICABLE: applies is false: other_ssh.servers.size() > 0
     - other_ssh.servers = []
 

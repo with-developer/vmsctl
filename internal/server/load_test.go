@@ -116,8 +116,8 @@ func TestLoadReadAPI(t *testing.T) {
 // made as of the first scans, so that they cover the history too.
 func loadWaivers(t *testing.T, store *Store, n int) {
 	t.Helper()
-	rs, err := store.db.Query(`SELECT l.host_row, c.profile, c.control_id FROM scan_controls c JOIN (`+latestScans+`) l ON l.id = c.scan_row
-		WHERE c.status IN ('FAIL', 'MANUAL') AND c.error_check = 0
+	rs, err := store.db.Query(`SELECT l.host_row, c.profile, c.control_id FROM scan_controls c JOIN (`+latestResults+`) l ON l.id = c.scan_row AND l.profile = c.profile
+		WHERE l.kind = 'host' AND c.status IN ('FAIL', 'MANUAL') AND c.error_check = 0
 		ORDER BY ROW_NUMBER() OVER (PARTITION BY l.host_row ORDER BY c.status, c.control_id), l.host_row LIMIT ?`, n)
 	if err != nil {
 		t.Fatal(err)

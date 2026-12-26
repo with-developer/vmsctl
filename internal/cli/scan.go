@@ -242,6 +242,7 @@ func runScan(cmd *cobra.Command, f scanFlags) error {
 			return fmt.Errorf("--image-tar %s: %s", f.imageTar, printable(err.Error()))
 		}
 		h = hostfs.NewImageHost(img.FS, img.Label) // from here on the archive is closed, whatever fails
+		h.Command = img.Command
 		if !hasOSRelease(img.FS) {
 			// A scratch or distroless image has no operating system to judge: absent files would pass.
 			return fmt.Errorf("--image-tar %s: no operating system found in the image (no os-release): a scratch or distroless image cannot be checked", f.imageTar)

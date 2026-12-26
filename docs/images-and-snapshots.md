@@ -83,8 +83,13 @@ The image is not running, so what only a running system has is not there:
   systemd-sysctl, so a parameter that the two set to different values is ERROR: set it to the same value in both files.
   For ICMP redirects the lines about single interfaces count too: one that turns them on
   (`net.ipv4.conf.eth0.send_redirects = 1`) fails `sysctl.icmp-redirects`, and a wildcard that does is ERROR.
-- **The SSH server** is read from its configuration files, not from `sshd -T`: a setting the files do not make is the
-  default only where every OpenSSH version has the same one; otherwise the check reports ERROR.
+- **The SSH server** is read from its configuration files, and from the options that its unit or init script gives it, not from
+  `sshd -T`. A setting that they do not make is the default of the distribution's own OpenSSH server: vmsctl knows it for
+  Ubuntu 22.04, 24.04 and 26.04, Debian 12 and 13, RHEL, Rocky Linux and AlmaLinux 9 and 10, RHEL and CentOS 7, Amazon Linux 2023
+  and Alpine Linux 3.22, for every setting that a check decides on except the lists of algorithms (`Ciphers`, `MACs`,
+  `KexAlgorithms`). A list that is not set is ERROR (ES-28 of `essentials`), and so is every setting that is not made on another distribution or version, for a server that is not the distribution's own (`/usr/local/sbin/sshd`),
+  and when a file that sshd_config includes cannot be read. The same goes for what a `Match all` block sets. For a container image, an `ENTRYPOINT` or `CMD` that itself gives
+  sshd an option such as `-o`, or another file with `-f`, keeps these checks from passing. Options that a start script, supervisord or runit gives to sshd are not looked at.
 - **Running services, listening sockets and the live firewall rules** are not seen: checks of services look at what
   starts at boot (unit files, inetd), and the firewall check at what is enabled to start.
 

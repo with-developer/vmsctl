@@ -223,6 +223,14 @@ Both live in `hostlint.yaml` (format in #12); both require a reason and an expir
   the truncated evidence). It applies only while both digests match and the `show` evidence is
   complete; the result records `statusSource: attested`. A manual check with nothing to `show`
   can only be attested until the attestation expires.
+- **What changes by itself is not shown** (2026-12-26, issue #754), or no attestation lasts. A rotated copy of a log is
+  shown under the name of the log, one line for each owner, group and mode. A name can say that of a file that is no copy, but its owner,
+  group and mode are always on a line. Whether the log itself is there does not matter and is not said: with `nocreate` it is
+  missing after a rotation. For the same reason a line does not say that it comes from a copy, nor how many there are.
+- **Not done: the random ports of RPC services.** On Debian 12 and Rocky Linux 9 (an NFS server, restarted), rpc.mountd and rpc.statd
+  can be told by their process, but lockd is in the kernel: its sockets are no process's, as are those of WireGuard or of a
+  process that hides. Only rpcbind knows them, and to ask it can start it (socket activation), which ADR 0004 rules out. A port
+  set to one of the range for random ones looks the same as a random one too. Fixed ports in `/etc/nfs.conf` make the evidence stay.
 
 ### 7. Profiles and control aggregation
 

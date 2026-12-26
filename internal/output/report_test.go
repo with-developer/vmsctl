@@ -213,11 +213,17 @@ func TestReadResultRejects(t *testing.T) {
 		{"profile twice", edit(func(d map[string]any) {
 			d["profiles"] = append(d["profiles"].([]any), first(d, "profiles"))
 		}), `profile "kisa-2026" listed twice`},
-		{"wrong type", edit(func(d map[string]any) { d["checks"] = "all good" }), "not a valid vmsctl result"},
+		{"wrong type", edit(func(d map[string]any) { d["checks"] = "all good" }), "not a valid vmsctl result: checks cannot be a JSON string"},
+		{"a long key", edit(func(d map[string]any) { d["summary"] = map[string]any{strings.Repeat("K", 5000): "x"} }), "cannot be a JSON string"},
+		{"a list", `[{"schemaVersion": 1}]`, "not a vmsctl result: it is a JSON array and not an object"},
+		{"a number", "1" + strings.Repeat("0", 100), "not a vmsctl result: it is a JSON number"},
+		{"null", "null", "no schemaVersion"},
+		{"a version of another type", `{"schemaVersion": "1"}`, "not a vmsctl result: schemaVersion cannot be a JSON string"},
+		{"privileges of another type", `{"schemaVersion": 1, "scan": {"privileges": []}}`, "not a vmsctl result: scan.privileges cannot be a JSON array"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if _, err := ReadResult(strings.NewReader(tt.doc)); err == nil || !strings.Contains(err.Error(), tt.want) {
+			if _, err := ReadResult(strings.NewReader(tt.doc)); err == nil || !strings.Contains(err.Error(), tt.want) || strings.Contains(err.Error(), "Go ") || len(err.Error()) > 200 {
 				t.Errorf("err = %v; want %q", err, tt.want)
 			}
 		})

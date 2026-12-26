@@ -78,7 +78,7 @@ func TestFilesystem(t *testing.T) {
 func TestFilesystemIncomplete(t *testing.T) {
 	m := fsTree().SetError("/srv", fs.ErrPermission)
 	f := collectFS(t, hostfs.NewTestHost(m, nil, false))
-	if strings.Join(f.Partial, " ") != "log_files odd_names setid unowned world_writable" || f.Complete != true {
+	if strings.Join(f.Partial, " ") != "log_files logs odd_names setid unowned world_writable" || f.Complete != true {
 		t.Errorf("partial %v, complete %v", f.Partial, f.Complete)
 	}
 	if !strings.Contains(strings.Join(f.Skipped, "; "), "/srv") {
@@ -174,5 +174,94 @@ func TestFilesystemOddNameInDev(t *testing.T) {
 	got := collectFS(t, hostfs.NewTestHost(m, nil, false)).Value.(*Filesystem)
 	if !strings.Contains(paths(got.OddNames), "/dev/...") {
 		t.Errorf("odd names = %s", paths(got.OddNames))
+	}
+}
+
+// A rotated copy is under the name of its log, by the names that logrotate gives, and whatever a file is called, its owner, group and mode
+// are there. log_files has every file as it is.
+func TestFilesystemLogs(t *testing.T) {
+	const dir = "/var/log/redis/"
+	for name, want := range map[string]string{
+		"redis.log.1": "redis.log", "redis.log.12.gz": "redis.log", "redis.log-20261226": "redis.log", "redis.log-20261226.gz": "redis.log",
+		"redis.log-2026122611.xz": "redis.log", "redis.log.1.zst": "redis.log", "redis.log.old": "redis.log", "instance.1": "instance",
+		"redis.log.gz": "", "redis.log.1234": "", "redis.log.bak": "", "redis.log.1.sh": "", "redis.log-20261326": "", "redis.log-20261232": "",
+		"redis.log-2026122624": "", "redis.log-12345678": "", "redis.log20261226": "", "redis.log1": "", "redis.log.1\nx": "", ".1": "", "-20261226": "",
+	} {
+		m := hostfs.NewMemFS().AddFile("/etc/passwd", fsPasswd, 0o644, 0, 0).AddFile("/etc/group", fsGroup, 0o644, 0, 0).AddFile(dir+name, "", 0o640, 1000, 1000)
+		got := collectFS(t, hostfs.NewTestHost(m, nil, false)).Value.(*Filesystem)
+		if want == "" {
+			want = name
+		}
+		if logs := paths(got.Logs); logs != dir+want+" 0640 alice:alice" {
+			t.Errorf("%q: logs %q, want %q", name, logs, want)
+		}
+		if files := paths(got.LogFiles); files != dir+name+" 0640 alice:alice" {
+			t.Errorf("%q: log_files %q", name, files)
+		}
+	}
+
+	m := hostfs.NewMemFS().AddFile("/etc/passwd", fsPasswd, 0o644, 0, 0).AddFile("/etc/group", fsGroup, 0o644, 0, 0).
+		AddFile("/var/log/a", "", 0o600, 1000, 1000).AddFile("/var/log/a.1", "", 0o666, 1000, 1000).AddFile("/var/log/a.2", "", 0o600, 1000, 5).
+		AddFile("/var/log/a.3", "", 0o600, 1000, 1000).AddDir("/var/log/a.4", 0o600, 1000, 1000).
+		AddFile("/var/log/root", "", 0o600, 0, 0).AddFile("/var/log/root.1", "", 0o600, 1000, 1000).
+		AddDir("/var/log/d", 0o755, 1000, 1000).AddFile("/var/log/d.1", "", 0o755, 1000, 1000)
+	want := "/var/log/a 0600 alice:tty, /var/log/a 0600 alice:alice, /var/log/a 0666 alice:alice, /var/log/a.4 0600 alice:alice, " +
+		"/var/log/d 0755 alice:alice, /var/log/d 0755 alice:alice, /var/log/root 0600 alice:alice"
+	if got := paths(collectFS(t, hostfs.NewTestHost(m, nil, false)).Value.(*Filesystem).Logs); got != want {
+		t.Errorf("logs\n got %s\nwant %s", got, want)
+	}
+}
+
+// An attestation of files.review-log-files lasts from one rotation to the next, and no longer when there is something else to look at.
+func TestReviewLogFilesAfterRotation(t *testing.T) {
+	digest := func(files map[string]uint32) string {
+		m := hostfs.NewMemFS().AddFile("/etc/passwd", fsPasswd, 0o644, 0, 0).AddFile("/etc/group", fsGroup, 0o644, 0, 0).AddFile("/etc/os-release", "ID=debian\nVERSION_ID=\"12\"\n", 0o644, 0, 0)
+		for name, mode := range files {
+			m.AddFile("/var/log/"+name, "", mode, 1000, 1000)
+		}
+		res, err := builtinEngine(t).Scan(t.Context(), hostfs.NewTestHost(m, nil, false), engine.Options{Profile: "kisa-2026"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(res.Checks, func(c engine.CheckResult) bool { return c.ID == "files.review-log-files" })
+		if i < 0 || res.Checks[i].Status != engine.StatusManual || res.Checks[i].EvidenceDigest == "" {
+			t.Fatalf("no digest of files.review-log-files with %v", files)
+		}
+		return res.Checks[i].EvidenceDigest
+	}
+	before := digest(map[string]uint32{"app.log": 0o640})
+	for _, same := range []map[string]uint32{
+		{"app.log": 0o640, "app.log.1": 0o640},
+		{"app.log": 0o640, "app.log.1": 0o640, "app.log.2.gz": 0o640},
+		{"app.log": 0o640, "app.log-20261219.gz": 0o640, "app.log-20261226": 0o640},
+		{"app.log.1": 0o640}, // with nocreate, before the next line
+	} {
+		if digest(same) != before {
+			t.Errorf("%v: another digest", same)
+		}
+	}
+	for _, other := range []map[string]uint32{
+		{"app.log": 0o640, "app.log.1": 0o644},
+		{"app.log": 0o640, "new.log": 0o640},
+		{"app.log": 0o640, "new.log.1": 0o640},
+		{"app.log": 0o644, "app.log.1": 0o644},
+		{"app.log.1": 0o644},
+	} {
+		if digest(other) == before {
+			t.Errorf("%v: the same digest", other)
+		}
+	}
+}
+
+// The order of the copies does not matter: the mode that a log and a copy have can change places.
+func TestLogsOrder(t *testing.T) {
+	log := func(name, mode string) FileEntry {
+		return FileEntry{Path: "/var/log/" + name, Type: "file", Mode: mode}
+	}
+	a := logsOf([]FileEntry{log("db", "0660"), log("db-20261225", "0600"), log("db-x", "0600")})
+	b := logsOf([]FileEntry{log("db", "0600"), log("db-20261225", "0600"), log("db-20261226", "0660"), log("db-x", "0600")})
+	c := logsOf([]FileEntry{log("db-20261225", "0600"), log("db-20261226", "0660"), log("db-x", "0600")})
+	if len(a) != 3 || !slices.Equal(a, b) || !slices.Equal(a, c) {
+		t.Errorf("%v\n%v\n%v", a, b, c)
 	}
 }

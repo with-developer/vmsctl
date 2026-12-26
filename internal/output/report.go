@@ -140,7 +140,7 @@ func ReadResult(r io.Reader) (*engine.Result, error) {
 		} `json:"scan"`
 	}
 	if err := json.Unmarshal(data, &head); err != nil {
-		return nil, fmt.Errorf("not a vmsctl result: %w", err)
+		return nil, fmt.Errorf("not a vmsctl result: %w", jsonProblem(err))
 	}
 	switch {
 	case head.SchemaVersion == nil:
@@ -153,12 +153,25 @@ func ReadResult(r io.Reader) (*engine.Result, error) {
 	}
 	var res engine.Result
 	if err := json.Unmarshal(data, &res); err != nil {
-		return nil, fmt.Errorf("not a valid vmsctl result: %w", err)
+		return nil, fmt.Errorf("not a valid vmsctl result: %w", jsonProblem(err))
 	}
 	if err := checkResult(&res); err != nil {
 		return nil, fmt.Errorf("not a valid vmsctl result: %w", err)
 	}
 	return &res, nil
+}
+
+// jsonProblem says of a value of another type what it is in JSON: the text of encoding/json has the Go type that it did not fit.
+// The place can have keys of the document in it, so it is cut as well.
+func jsonProblem(err error) error {
+	var wrong *json.UnmarshalTypeError
+	switch {
+	case !errors.As(err, &wrong):
+		return err
+	case wrong.Field == "":
+		return fmt.Errorf("it is a JSON %s and not an object", cut(wrong.Value, 40))
+	}
+	return fmt.Errorf("%s cannot be a JSON %s", cut(wrong.Field, 80), cut(wrong.Value, 40))
 }
 
 func knownStatus(s engine.Status) bool { return slices.Contains(engine.Statuses(), s) }
@@ -431,17 +444,19 @@ func buildReport(inputs []ReportInput, opts ReportOptions) (*reportData, error) 
 
 // serverWaiverNotes says that the report has controls the server waives: they are not what the hosts reported.
 func serverWaiverNotes(inputs []ReportInput) []string {
-	controls, hosts := 0, 0
+	controls := 0
+	type host struct{ name, id string }
+	hosts := map[host]bool{} // one that sent its profiles in separate scans is here once for each
 	for _, in := range inputs {
 		if len(in.waived) > 0 {
 			controls += len(in.waived)
-			hosts++
+			hosts[host{in.Result.Host.Hostname, in.Result.Host.HostID}] = true
 		}
 	}
 	if controls == 0 {
 		return nil
 	}
-	return []string{fmt.Sprintf("%d control(s) on %d host(s) read WAIVED because of a waiver kept by the fleet server when this report was made, not because of what the host sent: the host reported FAIL or MANUAL. Each is marked “waived on the server”.", controls, hosts)}
+	return []string{fmt.Sprintf("%d control(s) on %d host(s) read WAIVED because of a waiver kept by the fleet server when this report was made, not because of what the host sent: the host reported FAIL or MANUAL. Each is marked “waived on the server”.", controls, len(hosts))}
 }
 
 // newestPerHost keeps the newest result of each host; a host is the same

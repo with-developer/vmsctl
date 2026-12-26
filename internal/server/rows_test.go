@@ -150,9 +150,9 @@ func TestVerifyGoesOnAfterAPanic(t *testing.T) {
 		places[id][rep.PanickedAt] = true
 	}
 	for id := int64(1); id <= 5; id++ {
-		want := 7 // the document, four queries of the facts, the controls and the checks
+		want := 8 // the document, four queries of the facts, the controls, the checks and the profiles
 		if id == changed {
-			want = 6 // the controls differ: the checks are not read
+			want = 6 // the controls differ: the rest is not read
 		}
 		if len(places[id]) != want {
 			t.Errorf("scan %d: panics at %v", id, places[id])

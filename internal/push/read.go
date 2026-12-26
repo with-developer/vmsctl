@@ -22,9 +22,20 @@ type Host struct {
 	LatestScan int64             `json:"latestScan"`
 	Stale      bool              `json:"stale"`
 	Labels     map[string]string `json:"labels"`
-	// ServerWaivers are the waivers of the server that cover a control of LatestScan, of the same moment as the list, when
+	// Results are the host's latest result of each profile, which can be of different scans (ADR 0028). An older server gives none:
+	// LatestScan is all there is.
+	Results []HostResult `json:"results"`
+	// ServerWaivers are the waivers of the server that cover a control of the latest results, of the same moment as the list, when
 	// HostQuery.Waivers asked for them. It is nil from a server that does not know the question (before 1.2).
 	ServerWaivers []ServerWaiver `json:"serverWaivers"`
+}
+
+// HostResult is a host's latest result of a profile: the scan, and when it was received.
+type HostResult struct {
+	Profile    string `json:"profile"`
+	Scan       int64  `json:"scan"`
+	ReceivedAt string `json:"receivedAt"`
+	Stale      bool   `json:"stale"`
 }
 
 // ServerWaiver is a control that a waiver kept by the server covers (ADR 0023), as the server says it: nothing of it is checked.
@@ -50,6 +61,7 @@ type HostQuery struct {
 	Kind      string // "host" or "image"
 	StaleDays int    // a host that has not reported for this many days is Stale
 	Waivers   bool   // each host with its ServerWaivers
+	Profile   string // LatestScan, LastScanAt and Stale are of this profile ("all" for whatever the host sent last)
 }
 
 var errTooLarge = errors.New("the server's answer is larger")
@@ -96,6 +108,9 @@ func (r *Reader) Hosts(ctx context.Context, q HostQuery, maxHosts int) ([]Host, 
 		}
 		if q.Waivers {
 			v.Set("waivers", "true")
+		}
+		if q.Profile != "" {
+			v.Set("profile", q.Profile)
 		}
 		data, err := r.body(ctx, r.base+"/api/v1/hosts?"+v.Encode(), maxBytes)
 		if errors.Is(err, errTooLarge) {

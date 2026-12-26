@@ -121,7 +121,7 @@ func (s *Server) selectedProfile(r *http.Request) (string, error) {
 	return uses[0].ID, nil
 }
 
-// handleProfiles lists the profiles of the latest scans with the number of hosts, and the one the pages show without
+// handleProfiles lists the profiles that hosts have results of with the number of hosts, and the one the pages show without
 // a choice; and how many hosts and images there are, whatever they scanned with.
 func (s *Server) handleProfiles(w http.ResponseWriter, r *http.Request) {
 	uses, err := s.cfg.Store.Profiles(r.Context())
@@ -227,7 +227,7 @@ func (s *Server) handleHosts(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	f := HostFilter{Query: q.Get("q"), Status: q.Get("status"), StaleAfter: after, Sort: q.Get("sort"), Profile: profile, Kind: q.Get("kind")}
+	f := HostFilter{Query: q.Get("q"), Status: q.Get("status"), StaleAfter: after, Sort: q.Get("sort"), Profile: profile, Kind: q.Get("kind"), NewestScan: q.Get("profile") == ""}
 	if f.Label = q.Get("label"); f.Label != "" {
 		// the sizes a result may carry, in bytes as the store counts them (a key has no "=": it would not split)
 		if k, v, ok := strings.Cut(f.Label, "="); !ok || k == "" || len(k) > maxLabelKey || len(v) > maxLabelValue {

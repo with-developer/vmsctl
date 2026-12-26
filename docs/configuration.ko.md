@@ -1,4 +1,4 @@
-<!-- translated from docs/configuration.md @ 78cb11a -->
+<!-- translated from docs/configuration.md @ 7e53f93f -->
 # 설정
 
 vmsctl은 설정 없이도 동작합니다. `vmsctl.yaml`을 두면 프로파일을 고르고, 점검 기준을 더 엄격하게 만들고,
@@ -118,6 +118,10 @@ attestations:
 - `digest`는 점검 로직의 다이제스트입니다. vmsctl 릴리스에서 점검이 바뀌면 값이 달라집니다.
 - `evidence_digest`는 점검이 보여 주는 값 전체의 다이제스트입니다(보고서에 잘려 나오는 근거가 아닙니다). 나열된
   계정, 서버, 파일이 바뀌면 값이 달라집니다.
+  순환된 로그 사본은 이름이 logrotate의 기본 형식(`.1`, `.2.gz`, `-20261226`)이나 `.old`이면 원본 로그의 이름으로, 소유자, 그룹, 권한의
+  조합마다 한 번씩 나열합니다(`files.review-log-files`). 그래서 이 조합이 그대로인 순환으로는 값이 바뀌지 않습니다.
+  NFS 서버의 RPC 서비스가 임의로 정하는 포트(`services.review-network-access`)는 시작할 때마다 값을 바꾸므로 `/etc/nfs.conf` 등에서
+  고정하세요.
 
 두 값은 스캔의 JSON 결과(`vmsctl scan --format json`)에서 해당 점검의 `checks[].digest`와
 `checks[].evidenceDigest`를 읽어 옵니다. 보여 줄 값이 없는 점검에는 `evidenceDigest`가 없습니다. 이때는
