@@ -1,0 +1,86 @@
+id: services.desktop-setting
+version: 1
+title: GNOME and its login screen have the value that the control asks for
+title_ko: GNOME과 로그인 화면의 설정이 점검 항목이 요구하는 값임
+severity: medium
+description: >-
+  Checks that the setting of GNOME named by the parameter `setting` (a dconf path) has a value that matches `pattern`. The values are read from the databases that dconf uses, in the order of the profile for users, with the locks and the default of the installed version: a file in
+  /etc/dconf/db/*.d counts only after `dconf update`. A setting of the login screen must have the value in the profile of GDM too. Where nothing locks the setting, what accounts of /etc/passwd have set for themselves counts as well. The text of the login banner is compared by the SHA-256 checksum
+  of its words. The profile that uses this check says which setting and value. Only a profile sets the parameters. Not applicable without a graphical interface; an `ERROR` with one that is not GNOME, or that has other desktops beside GNOME and would pass.
+description_ko: >-
+  매개변수 `setting`(dconf 경로)이 가리키는 GNOME 설정의 값이 `pattern`과 일치하는지 확인합니다. 값은 dconf가 실제로 쓰는 데이터베이스에서 사용자 프로파일의 순서, 잠금, 설치된 버전의 기본값을 반영해 읽습니다. /etc/dconf/db/*.d의 파일은 `dconf update`를 실행해야 반영됩니다. 로그인 화면의 설정은 GDM의
+  프로파일에서도 그 값이어야 합니다. 잠그지 않은 설정은 /etc/passwd의 계정이 스스로 바꾼 값도 봅니다. 로그인 배너의 문구는 단어들의 SHA-256 체크섬으로 비교합니다. 어느 설정과 값인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. 그래픽 화면이 없으면 해당 없음이고, GNOME이 아닌 그래픽 화면이면
+  `ERROR`입니다. GNOME과 다른 데스크톱이 함께 있을 때도 통과 대신 `ERROR`입니다.
+rationale: >-
+  With the defaults, a desktop opens media that somebody plugs in, the login screen lists the accounts and lets anyone restart the machine, and a session can stay open when its user walks away.
+rationale_ko: >-
+  기본 설정의 데스크톱은 누군가 꽂은 저장 매체를 바로 열고, 로그인 화면은 계정 목록을 보여 주며 누구나 시스템을 다시 시작할 수 있게 합니다. 사용자가 자리를 떠난 뒤에도 세션이 열려 있을 수 있습니다.
+remediation: >-
+  Set the value in a file of /etc/dconf/db/local.d, such as `[org/gnome/desktop/session]` with `idle-delay=uint32 600` below it, lock it in /etc/dconf/db/local.d/locks and run `dconf update`. A number needs `uint32` before it. `gsettings set` changes it only for the user who runs it.
+remediation_ko: >-
+  /etc/dconf/db/local.d의 파일에 값을 넣고(예: `[org/gnome/desktop/session]` 아래에 `idle-delay=uint32 600`) /etc/dconf/db/local.d/locks에서 잠근 뒤 `dconf update`를 실행하세요. 숫자 앞에는 `uint32`가 있어야 합니다. `gsettings set`은 실행한 사용자의 값만 바꿉니다.
+applies: >-
+  params.setting != "" && desktop.gui != "none"
+params:
+  setting:
+    type: string
+    default: ""
+    description: "The dconf path of the setting, for example /org/gnome/desktop/session/idle-delay"
+    from_profile: required
+    one_of: [/org/gnome/login-screen/banner-message-enable, /org/gnome/login-screen/banner-message-text, /org/gnome/login-screen/disable-restart-buttons, /org/gnome/login-screen/disable-user-list,
+      /org/gnome/desktop/media-handling/automount-open, /org/gnome/desktop/media-handling/autorun-never, /org/gnome/desktop/screensaver/lock-enabled, /org/gnome/desktop/screensaver/lock-delay,
+      /org/gnome/desktop/session/idle-delay, /org/gnome/settings-daemon/peripherals/smartcard/removal-action, /org/gnome/settings-daemon/plugins/media-keys/logout]
+  pattern: {type: string, default: "", description: "The values that it may have, as a regular expression that the whole value has to match", from_profile: required, pattern: true}
+failure: >-
+  The setting has a value that the control does not accept, for everybody, for the login screen or for an account.
+expect: >-
+  desktop.settings[params.setting].value.matches("^(?:" + params.pattern + ")$") && desktop.others[params.setting].value.matches("^(?:(?:" + params.pattern + ")(?: |$))*$")
+tests:
+  - name: as required
+    params: &idle {setting: /org/gnome/desktop/session/idle-delay, pattern: "[1-9]|[1-9][0-9]|[1-5][0-9][0-9]|600"}
+    facts:
+      desktop: {gui: gnome, settings: {/org/gnome/desktop/session/idle-delay: {value: "600", explicit: true, source: /etc/dconf/db/local}}, others: {/org/gnome/desktop/session/idle-delay: &none {value: "", explicit: false, source: no other value}}}
+    want: PASS
+  - name: accounts with shorter times
+    params: *idle
+    facts:
+      desktop: {gui: gnome, settings: {/org/gnome/desktop/session/idle-delay: {value: "300", explicit: false, source: default}}, others: {/org/gnome/desktop/session/idle-delay: {value: "60 600", explicit: true, source: "the account alice, the account bob"}}}
+    want: PASS
+  - name: another value
+    params: *idle
+    facts:
+      desktop: {gui: gnome, settings: {/org/gnome/desktop/session/idle-delay: {value: "900", explicit: true, source: /etc/dconf/db/local}}, others: {/org/gnome/desktop/session/idle-delay: *none}}
+    want: FAIL
+  - name: never
+    params: *idle
+    facts:
+      desktop: {gui: gnome, settings: {/org/gnome/desktop/session/idle-delay: {value: "0", explicit: true, source: /etc/dconf/db/local}}, others: {/org/gnome/desktop/session/idle-delay: *none}}
+    want: FAIL
+  - name: an account has set another one
+    params: *idle
+    facts:
+      desktop: {gui: gnome, settings: {/org/gnome/desktop/session/idle-delay: {value: "300", explicit: false, source: default}}, others: {/org/gnome/desktop/session/idle-delay: {value: "60 6000", explicit: true, source: "the account alice, the account bob"}}}
+    want: FAIL
+  - name: without a graphical interface
+    params: *idle
+    facts:
+      desktop: {gui: none, settings: {}, others: {}}
+    want: NOT_APPLICABLE
+  - name: not all databases can be read
+    params: *idle
+    input: incomplete
+    incomplete: [desktop]
+    facts:
+      desktop: {gui: gnome, settings: {/org/gnome/desktop/session/idle-delay: {value: "300", explicit: false, source: default}}, others: {/org/gnome/desktop/session/idle-delay: *none}}
+    want: ERROR
+  - name: the databases cannot be read
+    params: *idle
+    input: absent
+    facts:
+      desktop: {gui: gnome, settings: {}, others: {}}
+    want: ERROR
+  - name: no text
+    params: {setting: /org/gnome/login-screen/banner-message-text, pattern: "sha256:[0-9a-f]+"}
+    facts:
+      desktop: {gui: gnome, settings: {/org/gnome/login-screen/banner-message-text: {value: "", explicit: false, source: default}}, others: {/org/gnome/login-screen/banner-message-text: *none}}
+    want: FAIL

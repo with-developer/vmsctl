@@ -6,7 +6,7 @@ vmsctl's profiles for a US baseline check a host against the controls of a Secur
 | Profile | STIG | Controls it checks | For |
 |---|---|---|---|
 | `stig-ubuntu2204` | Canonical Ubuntu 22.04 LTS, V2R10 | 76 of 191 | Ubuntu 22.04 |
-| `stig-rhel9` | Red Hat Enterprise Linux 9, V2R10 | 317 of 445 | RHEL 9, Rocky Linux 9, AlmaLinux 9 |
+| `stig-rhel9` | Red Hat Enterprise Linux 9, V2R10 | 340 of 445 | RHEL 9, Rocky Linux 9, AlmaLinux 9 |
 
 ```sh
 sudo vmsctl scan --profile stig-ubuntu2204
@@ -129,8 +129,8 @@ audit rules against the rule files, as `auditctl -l` needs the audit system of t
 
 ## RHEL 9
 
-`stig-rhel9` has the 317 controls (of the 445 of V2R10) that vmsctl can decide with what it reads today, and says nothing about the other 128: files that differ from their package or have
-no owner, the password of the boot loader, the graphical session, smart
+`stig-rhel9` has the 340 controls (of the 445 of V2R10) that vmsctl can decide with what it reads today, and says nothing about the other 105: files that differ from their package or have
+no owner, the password of the boot loader, smart
 cards and SSSD are not checked yet. The control IDs, their importance and the check texts are those of the STIG that DISA published on 30 September 2026, compared with the
 control list that [ComplianceAsCode](https://github.com/ComplianceAsCode/content) has for it; the titles are vmsctl's own.
 
@@ -145,6 +145,7 @@ control list that [ComplianceAsCode](https://github.com/ComplianceAsCode/content
 | sudo | `432015` to `432030`, `611085`, `611145` |
 | SSH | `255030` to `255050`, `255080` to `255100`, `255135` to `255165`, `255175` |
 | FIPS and the crypto policy | `671010` (the kernel), `215105`, `672020` (the policy and its files), `255064` to `255075` (the ciphers and MACs for SSH), `671020`, `672050`, `672055` (Libreswan, BIND and OpenSSL take it) |
+| The desktop | the login screen: `271010` to `271015`, `271040`, `271095`, `271100`, `271115`; the session: `271020` to `271035` (removable media), `271045` to `271085` (the screen lock and when it comes), `271105`, `271110` (Ctrl-Alt-Delete); `271090` (the dconf databases are up to date) |
 | Files | owner, group and mode: `232055` to `232100`, `232105` to `232165`, `232270` (/etc/passwd, /etc/shadow, /etc/group, /etc/gshadow and their backups), `212025`, `212030` (grub.cfg), `232025`, `232030`, `232170` to `232185` (/var/log and /var/log/messages), `232103`, `232104` (/etc/audit), `232035`, `232220`, `232225` (the audit tools and rsyslogd), `232010` to `232020`, `232190` to `232215` (commands, libraries and their directories), `232230`, `232235` (/etc/cron*); `431010` (SELinux enforcing) |
 | File systems | of their own: `231010` to `231035` (/home, /tmp, /var, /var/log, the directory of the audit log, /var/tmp); mounted with nodev, nosuid or noexec: `231045` to `231055` (/home), `231095`, `231100` (/boot), `231105` (/boot/efi), `231110` to `231120` (/dev/shm), `231125` to `231135` (/tmp), `231140` (/var), `231145` to `231155` (/var/log), `231160` to `231170` (/var/log/audit), `231175` to `231185` (/var/tmp), `231065` to `231075` (NFS), `231080` to `231090` (removable media), `231200` (every local disk but the one of /) |
 | Accounts and passwords | `411010`, `411020`, `411030`, `411035`, `411065`, `411100`, `412050`, `412065`, `611075`, `611140`, `611155`; the lock after failed logins: `411075` to `411090`, `412045`; the rules for new passwords: `611060` to `611070`, `611090` to `611130` |
@@ -226,6 +227,23 @@ Of two arguments with one name in a line the last counts (`audit=1 audit=0` fail
 - `672055` asks that the line `.include` of openssl.cnf is in the section that OpenSSL uses for the defaults of TLS; in another it does nothing. With a numbered `ssl_conf.2` beside `ssl_conf` the result is an `ERROR`, as either can count. `671020` counts the line in /etc/ipsec.conf alone, and does not apply without Libreswan. `672050` counts the line only in the `options` of BIND, in the file that BIND is started with or one that it
   includes. A line after it that sets something else is not looked at in any of the three.
 - Left out: `232040` and `255115` (the modes and owners of the files of cronie, crontabs and openssh-server as `rpm --verify` compares them: vmsctl reads no modes from the rpm database yet), and `255105` and `255110` (the owner and group of everything in sshd_config.d).
+
+**The desktop (GNOME and GDM).** `271010` to `271115` do not apply on a host without a graphical interface, as the STIG says. vmsctl takes a host for one without it when there is no GDM or GNOME Shell, no other login screen (SDDM, LightDM, LXDM, XDM), no X.Org server and no
+session in /usr/share/xsessions or wayland-sessions. Xvfb and the libraries of X alone are no graphical interface; `215070` looks at the package. With another desktop than GNOME, which is all that the STIG has commands for, they are an `ERROR`. On a host with GNOME and a session of another desktop (such as Plasma), what is wrong for GNOME fails and the rest about sessions is an `ERROR`, as the other desktop does not follow these settings;
+the same goes for the login screen where another one is installed beside GDM.
+
+- vmsctl does not run `gsettings`. It reads what `gsettings` reads: the dconf profile for users (/etc/dconf/profile/user), the compiled databases that it names, their locks, and the default of the installed version. So a file in /etc/dconf/db/local.d counts only after `dconf update`, a value
+  in the database that comes first in the profile counts before the others, a lock hides the values of the databases before it, and a number without `uint32` does nothing: the default counts then.
+- The controls about a value pass where the default is right, as `gsettings get` prints it: `271055`, `271065` and `271075` pass on a new installation. Where nothing locks the setting, what the accounts of /etc/passwd have set for themselves counts as well, and a database of theirs that cannot be read is an `ERROR`.
+  With the locks that the STIG asks for, vmsctl does not look into the homes of users at all. The accounts of a directory (LDAP, SSSD) are not looked at: a note in the result says so, and a `+` line of NIS in /etc/passwd makes it an `ERROR`.
+- `271010`, `271011`, `271095` and `271115` are about the login screen, which reads a profile of its own (/usr/share/dconf/profile/gdm, with the database `gdm` first). The value has to be right there and in the profile for users, where the STIG's command looks. Of accounts, only what root and gdm have set counts here.
+- `271011` compares the text by the SHA-256 checksum of its words, so other line breaks and blanks pass. The evidence has the checksum, not the text.
+- The controls about locks (`271015`, `271025`, `271035` and so on) ask for the lock in the compiled database and in a file of its directory `locks`: without the file it is gone after the next `dconf update`. The database can be any that the profile names, such as `distro`, where authselect writes.
+- `271090` compares times, as the STIG does, and also looks at the files in `locks`, at directories whose database was never made and at the time of the directory itself, which changes when a file there is removed or renamed (an editor that makes a file of its own beside the one that is opened changes it too: run `dconf update` again). A file that was copied there with an old time (`cp -p`) is not noticed by either; its values do not count for the other controls until `dconf update` runs.
+- `271105` accepts no shortcut for logging out at all, not only none with Ctrl-Alt-Delete. `271040` needs the line `AutomaticLoginEnable=false` in the section `[daemon]`, and also fails with `TimedLoginEnable=true`. `271085` asks for the lock alone, as the STIG's command does, and not for a blank picture.
+- `gsettings set`, which the STIG gives as the fix for `271095` and `271105`, changes only the account that runs it. The login screen and all others keep the old value, so both fail until the value is in a database of the host.
+- An `ERROR` is also: a profile that does not begin with a database of the user, one that users get from `DCONF_PROFILE` (in /etc/environment, /etc/security/pam_env.conf, or a file for all shells such as those of /etc/profile.d) or from /run/dconf/user, databases of more than 8 MB each or 64 MB together, and a database that is damaged. What a user changes in the own session, by `DCONF_PROFILE`, `XDG_CONFIG_HOME` or a file `dconf/profile` in /run/user, is not seen, by the STIG's commands either: dconf lets a user get around the locks that way.
+- Left out: `211030` (the default target of systemd), which no check reads yet.
 
 **Exceptions with documentation.** For several controls the STIG accepts what it forbids when the need is documented with the ISSO: a forbidden
 package, core dumps, X11 forwarding, GSSAPI. vmsctl cannot see such a document, so the control fails until a waiver records the reason. A few controls do not
@@ -318,3 +336,5 @@ rule file, as `auditctl -l` needs the audit system of the machine), and the STIG
 the 28 about the arguments of the kernel, its modules, core dumps, limits and sudo on Rocky Linux 9.9 in a container, with the boot entries that kernel-install and grub2-mkconfig wrote (a rescue entry too), as installed, after the STIG's fixes (with `grubby` itself), and
 with each of them taken back one at a time. A container does not start the kernel of its entries, so a reboot with the new arguments was not tried on a machine;
 and the 21 about commands, libraries, cron, FIPS and the crypto policy in the same way, with bind and libreswan installed, 34 changes one at a time, and as a mounted root. FIPS mode itself was not turned on: `671010` was checked with files that say so.
+The 23 about the desktop were checked on Rocky Linux 9.9 in a container with the packages gdm and gnome-settings-daemon, against what `gsettings` and the STIG's other commands print: as installed, after the STIG's fixes, with 24 changes of one value or one lock,
+and with 23 other states (other databases, profiles and accounts, files without `dconf update`, another desktop or login screen). No desktop was started there.

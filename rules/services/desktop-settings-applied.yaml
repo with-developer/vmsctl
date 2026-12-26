@@ -1,0 +1,47 @@
+id: services.desktop-settings-applied
+version: 1
+title: The dconf databases were made after the last change of their files
+title_ko: dconf 데이터베이스가 설정 파일을 마지막으로 바꾼 뒤에 만들어졌음
+severity: medium
+description: >-
+  Checks that each database in /etc/dconf/db is as new as the files that `dconf update` makes it from: those in the directory of the same name with .d, and the files of its directory `locks`. The directory itself counts too, as its time changes when a file is removed. Files whose database does not exist fail too. The times are compared by the second; a file that was put there
+  with an old time (`cp -p`) is not noticed. Not applicable without a graphical interface; an `ERROR` with one that is not GNOME.
+description_ko: >-
+  /etc/dconf/db의 각 데이터베이스가 그것을 만드는 파일(이름 뒤에 .d가 붙은 디렉터리의 파일과 그 안의 `locks` 디렉터리에 있는 파일)보다 오래되지 않았는지 확인합니다. 파일을 지우면 디렉터리의 시각이 바뀌므로 디렉터리 자체의 시각도 봅니다. 파일은 있는데 데이터베이스가 없어도 실패합니다. 시각은 초 단위로 비교하며, 예전 시각을 유지한 채 넣은 파일(`cp -p`)은 알아채지 못합니다.
+  그래픽 화면이 없으면 해당 없음이고, GNOME이 아닌 그래픽 화면이면 `ERROR`입니다.
+rationale: >-
+  dconf reads the databases, not the files. A setting that is only in a file has no effect.
+rationale_ko: >-
+  dconf는 파일이 아니라 데이터베이스를 읽습니다. 파일에만 있는 설정은 적용되지 않습니다.
+remediation: >-
+  Look at what was changed, then run `dconf update`.
+remediation_ko: >-
+  무엇이 바뀌었는지 확인한 뒤 `dconf update`를 실행하세요.
+applies: >-
+  desktop.gui != "none"
+violations:
+  over: desktop.not_applied
+  as: d
+  where: "true"
+  key: d
+  text: d
+  allow_empty: true
+tests:
+  - name: up to date
+    facts:
+      desktop: {gui: gnome, not_applied: []}
+    want: PASS
+  - name: a file that was changed later
+    facts:
+      desktop: {gui: gnome, not_applied: [/etc/dconf/db/local is older than /etc/dconf/db/local.d/00-screensaver]}
+    want: FAIL
+  - name: without a graphical interface
+    facts:
+      desktop: {gui: none, not_applied: []}
+    want: NOT_APPLICABLE
+  - name: a directory cannot be read
+    input: incomplete
+    incomplete: [desktop]
+    facts:
+      desktop: {gui: gnome, not_applied: []}
+    want: ERROR

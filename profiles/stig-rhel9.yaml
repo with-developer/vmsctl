@@ -3,7 +3,7 @@
 # are the STIG's, and the STIG is a US government work; the titles are vmsctl's own short wording.
 #
 # A check is mapped to a control only when it decides what the STIG's check text asks for, or more (docs/stig.md lists the few
-# differences): a looser check would let a host pass a control it fails. The rest of the STIG (files that differ from their package, files without an owner, the graphical session, ...) is not checked yet, so this profile says nothing about it:
+# differences): a looser check would let a host pass a control it fails. The rest of the STIG (files that differ from their package, files without an owner, SSSD, ...) is not checked yet, so this profile says nothing about it:
 # it is not a complete STIG assessment. See docs/stig.md.
 #
 # DISA wrote the STIG for RHEL. Rocky Linux and AlmaLinux are rebuilds with the same packages, paths and defaults, so the same checks say the
@@ -1499,6 +1499,186 @@ controls:
     params:
       ssh.setting: {setting: x11uselocalhost, pattern: "yes"}
       ssh.match-setting: {setting: x11uselocalhost, pattern: "yes"}
+  - id: RHEL-09-271010
+    title: The login screen shows a banner
+    title_ko: 로그인 화면에 배너가 표시됨
+    severity: medium
+    area: services
+    checks: [services.desktop-setting]
+    params:
+      services.desktop-setting: {setting: /org/gnome/login-screen/banner-message-enable, pattern: "true"}
+  - id: RHEL-09-271011
+    title: The banner on the login screen has the text that the US Department of Defense asks for
+    title_ko: 로그인 화면의 배너가 미국 국방부가 요구하는 문구임
+    severity: medium
+    area: services
+    checks: [services.desktop-setting]
+    params:
+      services.desktop-setting: {setting: /org/gnome/login-screen/banner-message-text, pattern: "sha256:89f65c08830eb33b159ed8c86b4d1624c05245b33cb02fd30837fe3cef9cd98e"}
+  - id: RHEL-09-271015
+    title: Users cannot turn off the banner on the login screen
+    title_ko: 사용자가 로그인 화면의 배너를 끌 수 없음
+    severity: medium
+    area: services
+    checks: [services.desktop-setting-locked]
+    params:
+      services.desktop-setting-locked: {setting: /org/gnome/login-screen/banner-message-enable}
+  - id: RHEL-09-271020
+    title: The desktop does not open removable media by itself
+    title_ko: 데스크톱이 이동식 저장 매체를 자동으로 열지 않음
+    severity: medium
+    area: services
+    checks: [services.desktop-setting]
+    params:
+      services.desktop-setting: {setting: /org/gnome/desktop/media-handling/automount-open, pattern: "false"}
+  - id: RHEL-09-271025
+    title: Users cannot make the desktop open removable media by itself
+    title_ko: 사용자가 이동식 저장 매체 자동 열기를 켤 수 없음
+    severity: medium
+    area: services
+    checks: [services.desktop-setting-locked]
+    params:
+      services.desktop-setting-locked: {setting: /org/gnome/desktop/media-handling/automount-open}
+  - id: RHEL-09-271030
+    title: The desktop does not start programs from removable media
+    title_ko: 데스크톱이 이동식 저장 매체의 프로그램을 자동으로 실행하지 않음
+    severity: medium
+    area: services
+    checks: [services.desktop-setting]
+    params:
+      services.desktop-setting: {setting: /org/gnome/desktop/media-handling/autorun-never, pattern: "true"}
+  - id: RHEL-09-271035
+    title: Users cannot turn on the start of programs from removable media
+    title_ko: 사용자가 이동식 저장 매체의 자동 실행을 켤 수 없음
+    severity: medium
+    area: services
+    checks: [services.desktop-setting-locked]
+    params:
+      services.desktop-setting-locked: {setting: /org/gnome/desktop/media-handling/autorun-never}
+  - id: RHEL-09-271040
+    title: Nobody is logged in to the desktop without a password
+    title_ko: 비밀번호 없이 데스크톱에 자동으로 로그인되지 않음
+    severity: high
+    area: accounts
+    checks: [services.desktop-automatic-login]
+  - id: RHEL-09-271045
+    title: Taking out the smart card locks the screen
+    title_ko: 스마트카드를 빼면 화면이 잠김
+    severity: medium
+    area: services
+    checks: [services.desktop-setting]
+    params:
+      services.desktop-setting: {setting: /org/gnome/settings-daemon/peripherals/smartcard/removal-action, pattern: "lock-screen"}
+  - id: RHEL-09-271050
+    title: Users cannot change what happens when the smart card is taken out
+    title_ko: 스마트카드를 뺐을 때의 동작을 사용자가 바꿀 수 없음
+    severity: medium
+    area: services
+    checks: [services.desktop-setting-locked]
+    params:
+      services.desktop-setting-locked: {setting: /org/gnome/settings-daemon/peripherals/smartcard/removal-action}
+  - id: RHEL-09-271055
+    title: The screen is locked when it goes blank
+    title_ko: 화면 보호기가 켜지면 화면이 잠김
+    severity: medium
+    area: services
+    checks: [services.desktop-setting]
+    params:
+      services.desktop-setting: {setting: /org/gnome/desktop/screensaver/lock-enabled, pattern: "true"}
+  - id: RHEL-09-271060
+    title: Users cannot turn off the screen lock
+    title_ko: 사용자가 화면 잠금을 끌 수 없음
+    severity: medium
+    area: services
+    checks: [services.desktop-setting-locked]
+    params:
+      services.desktop-setting-locked: {setting: /org/gnome/desktop/screensaver/lock-enabled}
+  - id: RHEL-09-271065
+    title: A session counts as idle after 10 minutes at most
+    title_ko: 늦어도 10분 동안 사용하지 않으면 세션이 유휴 상태가 됨
+    severity: medium
+    area: services
+    checks: [services.desktop-setting]
+    params:
+      services.desktop-setting: {setting: /org/gnome/desktop/session/idle-delay, pattern: "[1-9]|[1-9][0-9]|[1-5][0-9][0-9]|600"}
+  - id: RHEL-09-271070
+    title: Users cannot change after what time a session counts as idle
+    title_ko: 사용자가 세션의 유휴 시간을 바꿀 수 없음
+    severity: medium
+    area: services
+    checks: [services.desktop-setting-locked]
+    params:
+      services.desktop-setting-locked: {setting: /org/gnome/desktop/session/idle-delay}
+  - id: RHEL-09-271075
+    title: The screen is locked within 5 seconds of going blank
+    title_ko: 화면 보호기가 켜진 뒤 5초 안에 화면이 잠김
+    severity: medium
+    area: services
+    checks: [services.desktop-setting]
+    params:
+      services.desktop-setting: {setting: /org/gnome/desktop/screensaver/lock-delay, pattern: "[0-5]"}
+  - id: RHEL-09-271080
+    title: Users cannot put off the screen lock
+    title_ko: 사용자가 화면 잠금을 늦출 수 없음
+    severity: medium
+    area: services
+    checks: [services.desktop-setting-locked]
+    params:
+      services.desktop-setting-locked: {setting: /org/gnome/desktop/screensaver/lock-delay}
+  - id: RHEL-09-271085
+    title: Users cannot choose the picture of the locked screen
+    title_ko: 사용자가 잠긴 화면의 그림을 바꿀 수 없음
+    severity: medium
+    area: services
+    checks: [services.desktop-setting-locked]
+    params:
+      services.desktop-setting-locked: {setting: /org/gnome/desktop/screensaver/picture-uri}
+  - id: RHEL-09-271090
+    title: The settings of the desktop in the files are the ones in use
+    title_ko: 파일에 있는 데스크톱 설정이 실제로 적용되어 있음
+    severity: medium
+    area: services
+    checks: [services.desktop-settings-applied]
+  - id: RHEL-09-271095
+    title: Nobody can restart the host from the login screen
+    title_ko: 로그인 화면에서 호스트를 다시 시작할 수 없음
+    severity: medium
+    area: services
+    checks: [services.desktop-setting]
+    params:
+      services.desktop-setting: {setting: /org/gnome/login-screen/disable-restart-buttons, pattern: "true"}
+  - id: RHEL-09-271100
+    title: Users cannot bring back the restart button of the login screen
+    title_ko: 사용자가 로그인 화면의 다시 시작 버튼을 되살릴 수 없음
+    severity: medium
+    area: services
+    checks: [services.desktop-setting-locked]
+    params:
+      services.desktop-setting-locked: {setting: /org/gnome/login-screen/disable-restart-buttons}
+  - id: RHEL-09-271105
+    title: Ctrl-Alt-Delete does nothing in the desktop
+    title_ko: 데스크톱에서 Ctrl-Alt-Delete를 눌러도 아무 일도 일어나지 않음
+    severity: medium
+    area: services
+    checks: [services.desktop-setting]
+    params:
+      services.desktop-setting: {setting: /org/gnome/settings-daemon/plugins/media-keys/logout, pattern: "none"}
+  - id: RHEL-09-271110
+    title: Users cannot give Ctrl-Alt-Delete a function in the desktop
+    title_ko: 사용자가 데스크톱의 Ctrl-Alt-Delete에 기능을 지정할 수 없음
+    severity: medium
+    area: services
+    checks: [services.desktop-setting-locked]
+    params:
+      services.desktop-setting-locked: {setting: /org/gnome/settings-daemon/plugins/media-keys/logout}
+  - id: RHEL-09-271115
+    title: The login screen does not list the accounts
+    title_ko: 로그인 화면에 계정 목록이 표시되지 않음
+    severity: medium
+    area: services
+    checks: [services.desktop-setting]
+    params:
+      services.desktop-setting: {setting: /org/gnome/login-screen/disable-user-list, pattern: "true"}
   - id: RHEL-09-291010
     title: The kernel module for USB storage cannot be loaded
     title_ko: USB 저장 장치 커널 모듈을 불러올 수 없음

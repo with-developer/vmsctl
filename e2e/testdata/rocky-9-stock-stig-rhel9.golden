@@ -1,5 +1,5 @@
 os: Rocky Linux 9.8 (Blue Onyx) (id rocky, version 9.8, family rhel, supported true)
-profile stig-rhel9 revision 4: FAIL 167 ERROR 2 PASS 61 NOT_APPLICABLE 43 (and 43 controls of the kernel of the host) (and 1 controls of the firewall, updates and access control of a host)
+profile stig-rhel9 revision 4: FAIL 167 ERROR 2 PASS 61 NOT_APPLICABLE 66 (and 43 controls of the kernel of the host) (and 1 controls of the firewall, updates and access control of a host)
 collector boot: ok, complete false  [no entry of a boot menu was found in /boot/loader/entries or /boot/grub2/grub.cfg]
 
 RHEL-09-211040 FAIL
@@ -883,6 +883,98 @@ RHEL-09-255175 NOT_APPLICABLE
     - sshd.present = false
   ssh.review-other-server NOT_APPLICABLE: applies is false: other_ssh.servers.size() > 0
     - other_ssh.servers = []
+
+RHEL-09-271010 NOT_APPLICABLE
+  services.desktop-setting NOT_APPLICABLE: applies is false: params.setting != "" && desktop.gui != "none"
+    - desktop.gui = "none"
+
+RHEL-09-271011 NOT_APPLICABLE
+  services.desktop-setting NOT_APPLICABLE: applies is false: params.setting != "" && desktop.gui != "none"
+    - desktop.gui = "none"
+
+RHEL-09-271015 NOT_APPLICABLE
+  services.desktop-setting-locked NOT_APPLICABLE: applies is false: params.setting != "" && desktop.gui != "none"
+    - desktop.gui = "none"
+
+RHEL-09-271020 NOT_APPLICABLE
+  services.desktop-setting NOT_APPLICABLE: applies is false: params.setting != "" && desktop.gui != "none"
+    - desktop.gui = "none"
+
+RHEL-09-271025 NOT_APPLICABLE
+  services.desktop-setting-locked NOT_APPLICABLE: applies is false: params.setting != "" && desktop.gui != "none"
+    - desktop.gui = "none"
+
+RHEL-09-271030 NOT_APPLICABLE
+  services.desktop-setting NOT_APPLICABLE: applies is false: params.setting != "" && desktop.gui != "none"
+    - desktop.gui = "none"
+
+RHEL-09-271035 NOT_APPLICABLE
+  services.desktop-setting-locked NOT_APPLICABLE: applies is false: params.setting != "" && desktop.gui != "none"
+    - desktop.gui = "none"
+
+RHEL-09-271040 NOT_APPLICABLE
+  services.desktop-automatic-login NOT_APPLICABLE: applies is false: desktop.gui != "none"
+    - desktop.gui = "none"
+
+RHEL-09-271045 NOT_APPLICABLE
+  services.desktop-setting NOT_APPLICABLE: applies is false: params.setting != "" && desktop.gui != "none"
+    - desktop.gui = "none"
+
+RHEL-09-271050 NOT_APPLICABLE
+  services.desktop-setting-locked NOT_APPLICABLE: applies is false: params.setting != "" && desktop.gui != "none"
+    - desktop.gui = "none"
+
+RHEL-09-271055 NOT_APPLICABLE
+  services.desktop-setting NOT_APPLICABLE: applies is false: params.setting != "" && desktop.gui != "none"
+    - desktop.gui = "none"
+
+RHEL-09-271060 NOT_APPLICABLE
+  services.desktop-setting-locked NOT_APPLICABLE: applies is false: params.setting != "" && desktop.gui != "none"
+    - desktop.gui = "none"
+
+RHEL-09-271065 NOT_APPLICABLE
+  services.desktop-setting NOT_APPLICABLE: applies is false: params.setting != "" && desktop.gui != "none"
+    - desktop.gui = "none"
+
+RHEL-09-271070 NOT_APPLICABLE
+  services.desktop-setting-locked NOT_APPLICABLE: applies is false: params.setting != "" && desktop.gui != "none"
+    - desktop.gui = "none"
+
+RHEL-09-271075 NOT_APPLICABLE
+  services.desktop-setting NOT_APPLICABLE: applies is false: params.setting != "" && desktop.gui != "none"
+    - desktop.gui = "none"
+
+RHEL-09-271080 NOT_APPLICABLE
+  services.desktop-setting-locked NOT_APPLICABLE: applies is false: params.setting != "" && desktop.gui != "none"
+    - desktop.gui = "none"
+
+RHEL-09-271085 NOT_APPLICABLE
+  services.desktop-setting-locked NOT_APPLICABLE: applies is false: params.setting != "" && desktop.gui != "none"
+    - desktop.gui = "none"
+
+RHEL-09-271090 NOT_APPLICABLE
+  services.desktop-settings-applied NOT_APPLICABLE: applies is false: desktop.gui != "none"
+    - desktop.gui = "none"
+
+RHEL-09-271095 NOT_APPLICABLE
+  services.desktop-setting NOT_APPLICABLE: applies is false: params.setting != "" && desktop.gui != "none"
+    - desktop.gui = "none"
+
+RHEL-09-271100 NOT_APPLICABLE
+  services.desktop-setting-locked NOT_APPLICABLE: applies is false: params.setting != "" && desktop.gui != "none"
+    - desktop.gui = "none"
+
+RHEL-09-271105 NOT_APPLICABLE
+  services.desktop-setting NOT_APPLICABLE: applies is false: params.setting != "" && desktop.gui != "none"
+    - desktop.gui = "none"
+
+RHEL-09-271110 NOT_APPLICABLE
+  services.desktop-setting-locked NOT_APPLICABLE: applies is false: params.setting != "" && desktop.gui != "none"
+    - desktop.gui = "none"
+
+RHEL-09-271115 NOT_APPLICABLE
+  services.desktop-setting NOT_APPLICABLE: applies is false: params.setting != "" && desktop.gui != "none"
+    - desktop.gui = "none"
 
 RHEL-09-291010 (the kernel of the host)
   kernel.module-blocked

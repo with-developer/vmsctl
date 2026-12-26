@@ -25,6 +25,7 @@ func TestWhichParametersOnlyAProfileSets(t *testing.T) {
 		"accounts.lockout-setting pattern", "accounts.lockout-setting setting",
 		"accounts.pwquality-file-setting file", "accounts.pwquality-file-setting max", "accounts.pwquality-file-setting min", "accounts.pwquality-file-setting setting",
 		"files.libraries-group what", "files.libraries-not-writable what", "files.libraries-owner what",
+		"services.desktop-setting pattern", "services.desktop-setting setting", "services.desktop-setting-locked setting",
 		"services.unit-active unit", "services.uses-crypto-policy program",
 		"ssh.crypto-policy-client-algorithms allowed", "ssh.crypto-policy-client-algorithms list", "ssh.crypto-policy-server-algorithms allowed", "ssh.crypto-policy-server-algorithms list",
 		"ssh.match-setting pattern", "ssh.match-setting pattern_2", "ssh.match-setting setting", "ssh.match-setting setting_2",

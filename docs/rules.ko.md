@@ -2140,6 +2140,29 @@ Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 | RHEL-09-255160 | 중간 | SSH가 홈 디렉터리에서 읽는 파일의 권한을 확인함 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
 | RHEL-09-255165 | 중간 | SSH가 로그인할 때 마지막 로그인 시각을 보여 줌 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
 | RHEL-09-255175 | 중간 | SSH가 전달하는 X11 디스플레이를 루프백 주소에만 엶 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| RHEL-09-271010 | 중간 | 로그인 화면에 배너가 표시됨 | [`services.desktop-setting`](#servicesdesktop-setting) |
+| RHEL-09-271011 | 중간 | 로그인 화면의 배너가 미국 국방부가 요구하는 문구임 | [`services.desktop-setting`](#servicesdesktop-setting) |
+| RHEL-09-271015 | 중간 | 사용자가 로그인 화면의 배너를 끌 수 없음 | [`services.desktop-setting-locked`](#servicesdesktop-setting-locked) |
+| RHEL-09-271020 | 중간 | 데스크톱이 이동식 저장 매체를 자동으로 열지 않음 | [`services.desktop-setting`](#servicesdesktop-setting) |
+| RHEL-09-271025 | 중간 | 사용자가 이동식 저장 매체 자동 열기를 켤 수 없음 | [`services.desktop-setting-locked`](#servicesdesktop-setting-locked) |
+| RHEL-09-271030 | 중간 | 데스크톱이 이동식 저장 매체의 프로그램을 자동으로 실행하지 않음 | [`services.desktop-setting`](#servicesdesktop-setting) |
+| RHEL-09-271035 | 중간 | 사용자가 이동식 저장 매체의 자동 실행을 켤 수 없음 | [`services.desktop-setting-locked`](#servicesdesktop-setting-locked) |
+| RHEL-09-271040 | 높음 | 비밀번호 없이 데스크톱에 자동으로 로그인되지 않음 | [`services.desktop-automatic-login`](#servicesdesktop-automatic-login) |
+| RHEL-09-271045 | 중간 | 스마트카드를 빼면 화면이 잠김 | [`services.desktop-setting`](#servicesdesktop-setting) |
+| RHEL-09-271050 | 중간 | 스마트카드를 뺐을 때의 동작을 사용자가 바꿀 수 없음 | [`services.desktop-setting-locked`](#servicesdesktop-setting-locked) |
+| RHEL-09-271055 | 중간 | 화면 보호기가 켜지면 화면이 잠김 | [`services.desktop-setting`](#servicesdesktop-setting) |
+| RHEL-09-271060 | 중간 | 사용자가 화면 잠금을 끌 수 없음 | [`services.desktop-setting-locked`](#servicesdesktop-setting-locked) |
+| RHEL-09-271065 | 중간 | 늦어도 10분 동안 사용하지 않으면 세션이 유휴 상태가 됨 | [`services.desktop-setting`](#servicesdesktop-setting) |
+| RHEL-09-271070 | 중간 | 사용자가 세션의 유휴 시간을 바꿀 수 없음 | [`services.desktop-setting-locked`](#servicesdesktop-setting-locked) |
+| RHEL-09-271075 | 중간 | 화면 보호기가 켜진 뒤 5초 안에 화면이 잠김 | [`services.desktop-setting`](#servicesdesktop-setting) |
+| RHEL-09-271080 | 중간 | 사용자가 화면 잠금을 늦출 수 없음 | [`services.desktop-setting-locked`](#servicesdesktop-setting-locked) |
+| RHEL-09-271085 | 중간 | 사용자가 잠긴 화면의 그림을 바꿀 수 없음 | [`services.desktop-setting-locked`](#servicesdesktop-setting-locked) |
+| RHEL-09-271090 | 중간 | 파일에 있는 데스크톱 설정이 실제로 적용되어 있음 | [`services.desktop-settings-applied`](#servicesdesktop-settings-applied) |
+| RHEL-09-271095 | 중간 | 로그인 화면에서 호스트를 다시 시작할 수 없음 | [`services.desktop-setting`](#servicesdesktop-setting) |
+| RHEL-09-271100 | 중간 | 사용자가 로그인 화면의 다시 시작 버튼을 되살릴 수 없음 | [`services.desktop-setting-locked`](#servicesdesktop-setting-locked) |
+| RHEL-09-271105 | 중간 | 데스크톱에서 Ctrl-Alt-Delete를 눌러도 아무 일도 일어나지 않음 | [`services.desktop-setting`](#servicesdesktop-setting) |
+| RHEL-09-271110 | 중간 | 사용자가 데스크톱의 Ctrl-Alt-Delete에 기능을 지정할 수 없음 | [`services.desktop-setting-locked`](#servicesdesktop-setting-locked) |
+| RHEL-09-271115 | 중간 | 로그인 화면에 계정 목록이 표시되지 않음 | [`services.desktop-setting`](#servicesdesktop-setting) |
 | RHEL-09-291010 | 중간 | USB 저장 장치 커널 모듈을 불러올 수 없음 | [`kernel.module-blocked`](#kernelmodule-blocked) |
 | RHEL-09-291035 | 중간 | 블루투스 커널 모듈을 불러올 수 없음 | [`kernel.module-blocked`](#kernelmodule-blocked) |
 | RHEL-09-411010 | 중간 | 새 비밀번호가 180일 뒤에 만료됨 | [`accounts.password-max-age`](#accountspassword-max-age) |
@@ -2881,6 +2904,55 @@ FIPS 암호 정책을 덮어쓰는 것이 없음 — 심각도 높음, 위반하
 **이유.** 파일 하나만 바꿔도 정책 이름은 FIPS인 채로 프로그램 하나가 다른 알고리즘을 쓰게 됩니다.
 
 **조치 방법.** /etc/crypto-policies/local.d와 /etc/crypto-policies/policies에서 정책을 바꾸는 파일을 지우고, 패키지의 파일이 바뀌었으면 다시 설치한 뒤(`dnf reinstall crypto-policies`) `update-crypto-policies --set FIPS`를 실행하세요.
+
+#### `services.desktop-automatic-login`
+
+비밀번호 없이 데스크톱에 자동으로 로그인되지 않음 — 심각도 높음, 식을 평가합니다.
+
+GDM 설정(/etc/gdm/custom.conf)의 [daemon] 섹션에 `AutomaticLoginEnable=false` 줄이 있고, 몇 초 뒤에 계정을 자동으로 로그인시키는 TimedLoginEnable을 켜는 줄이 없는지 확인합니다. 기본값은 꺼짐이지만 줄이 없으면 실패합니다. 실행 중인 호스트에서는 /run/gdm/custom.conf가 이 파일보다 먼저 적용됩니다. 그래픽 화면이 없으면 해당 없음이고, GDM이 아닌 로그인 화면이 있으면 `ERROR`입니다.
+
+**이유.** 자동 로그인을 쓰면 시스템 앞에 앉은 사람 누구나 그 계정의 세션을 쓸 수 있습니다.
+
+**조치 방법.** /etc/gdm/custom.conf의 `[daemon]` 아래에 `AutomaticLoginEnable=false`를 넣고 `TimedLoginEnable=true`는 지우세요.
+
+#### `services.desktop-setting`
+
+GNOME과 로그인 화면의 설정이 점검 항목이 요구하는 값임 — 심각도 중간, 식을 평가합니다.
+
+매개변수 `setting`(dconf 경로)이 가리키는 GNOME 설정의 값이 `pattern`과 일치하는지 확인합니다. 값은 dconf가 실제로 쓰는 데이터베이스에서 사용자 프로파일의 순서, 잠금, 설치된 버전의 기본값을 반영해 읽습니다. /etc/dconf/db/*.d의 파일은 `dconf update`를 실행해야 반영됩니다. 로그인 화면의 설정은 GDM의 프로파일에서도 그 값이어야 합니다. 잠그지 않은 설정은 /etc/passwd의 계정이 스스로 바꾼 값도 봅니다. 로그인 배너의 문구는 단어들의 SHA-256 체크섬으로 비교합니다. 어느 설정과 값인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. 그래픽 화면이 없으면 해당 없음이고, GNOME이 아닌 그래픽 화면이면 `ERROR`입니다. GNOME과 다른 데스크톱이 함께 있을 때도 통과 대신 `ERROR`입니다.
+
+**이유.** 기본 설정의 데스크톱은 누군가 꽂은 저장 매체를 바로 열고, 로그인 화면은 계정 목록을 보여 주며 누구나 시스템을 다시 시작할 수 있게 합니다. 사용자가 자리를 떠난 뒤에도 세션이 열려 있을 수 있습니다.
+
+**조치 방법.** /etc/dconf/db/local.d의 파일에 값을 넣고(예: `[org/gnome/desktop/session]` 아래에 `idle-delay=uint32 600`) /etc/dconf/db/local.d/locks에서 잠근 뒤 `dconf update`를 실행하세요. 숫자 앞에는 `uint32`가 있어야 합니다. `gsettings set`은 실행한 사용자의 값만 바꿉니다.
+
+**매개변수** (설명은 영어).
+
+- `pattern` (string, 프로파일이 지정, 필수): The values that it may have, as a regular expression that the whole value has to match
+- `setting` (string, 프로파일이 지정, 필수): The dconf path of the setting, for example /org/gnome/desktop/session/idle-delay. 쓸 수 있는 값: `/org/gnome/login-screen/banner-message-enable`, `/org/gnome/login-screen/banner-message-text`, `/org/gnome/login-screen/disable-restart-buttons`, `/org/gnome/login-screen/disable-user-list`, `/org/gnome/desktop/media-handling/automount-open`, `/org/gnome/desktop/media-handling/autorun-never`, `/org/gnome/desktop/screensaver/lock-enabled`, `/org/gnome/desktop/screensaver/lock-delay`, `/org/gnome/desktop/session/idle-delay`, `/org/gnome/settings-daemon/peripherals/smartcard/removal-action`, `/org/gnome/settings-daemon/plugins/media-keys/logout`
+
+#### `services.desktop-setting-locked`
+
+점검 항목이 지정한 GNOME 설정을 사용자가 바꿀 수 없음 — 심각도 중간, 식을 평가합니다.
+
+매개변수 `setting`(dconf 경로)이 가리키는 GNOME 설정이 잠겨 있는지 확인합니다. 사용자 dconf 프로파일의 데이터베이스에서 잠겨 있고, 그 데이터베이스를 만드는 `locks` 디렉터리의 파일에도 있어야 합니다(그래야 다음 `dconf update` 뒤에도 잠금이 유지됩니다). 파일만 고치고 `dconf update`를 실행하지 않으면 인정하지 않습니다. 어느 설정인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. 그래픽 화면이 없으면 해당 없음이고, GNOME이 아닌 그래픽 화면이면 `ERROR`입니다. GNOME과 다른 데스크톱이 함께 있을 때도 통과 대신 `ERROR`입니다.
+
+**이유.** 관리자가 정한 값은 잠그기 전까지 기본값일 뿐이라, 사용자가 자기 세션의 화면 잠금이나 대기 시간을 끌 수 있습니다.
+
+**조치 방법.** /etc/dconf/db/local.d/locks의 파일에 경로를 공백 없이 한 줄로 넣고, /etc/dconf/db/local.d에 값을 정한 뒤 `dconf update`를 실행하세요. 값은 잠금과 같은 데이터베이스나 /etc/dconf/profile/user에서 그 뒤에 있는 데이터베이스에 있어야 합니다. dconf는 그 앞에 있는 데이터베이스의 값을 쓰지 않습니다.
+
+**매개변수** (설명은 영어).
+
+- `setting` (string, 프로파일이 지정, 필수): The dconf path of the setting, for example /org/gnome/desktop/screensaver/lock-delay. 쓸 수 있는 값: `/org/gnome/login-screen/banner-message-enable`, `/org/gnome/login-screen/banner-message-text`, `/org/gnome/login-screen/disable-restart-buttons`, `/org/gnome/login-screen/disable-user-list`, `/org/gnome/desktop/media-handling/automount-open`, `/org/gnome/desktop/media-handling/autorun-never`, `/org/gnome/desktop/screensaver/lock-enabled`, `/org/gnome/desktop/screensaver/lock-delay`, `/org/gnome/desktop/screensaver/picture-uri`, `/org/gnome/desktop/session/idle-delay`, `/org/gnome/settings-daemon/peripherals/smartcard/removal-action`, `/org/gnome/settings-daemon/plugins/media-keys/logout`
+
+#### `services.desktop-settings-applied`
+
+dconf 데이터베이스가 설정 파일을 마지막으로 바꾼 뒤에 만들어졌음 — 심각도 중간, 위반하는 것을 나열합니다.
+
+/etc/dconf/db의 각 데이터베이스가 그것을 만드는 파일(이름 뒤에 .d가 붙은 디렉터리의 파일과 그 안의 `locks` 디렉터리에 있는 파일)보다 오래되지 않았는지 확인합니다. 파일을 지우면 디렉터리의 시각이 바뀌므로 디렉터리 자체의 시각도 봅니다. 파일은 있는데 데이터베이스가 없어도 실패합니다. 시각은 초 단위로 비교하며, 예전 시각을 유지한 채 넣은 파일(`cp -p`)은 알아채지 못합니다. 그래픽 화면이 없으면 해당 없음이고, GNOME이 아닌 그래픽 화면이면 `ERROR`입니다.
+
+**이유.** dconf는 파일이 아니라 데이터베이스를 읽습니다. 파일에만 있는 설정은 적용되지 않습니다.
+
+**조치 방법.** 무엇이 바뀌었는지 확인한 뒤 `dconf update`를 실행하세요.
 
 #### `services.no-automount`
 
