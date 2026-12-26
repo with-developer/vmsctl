@@ -584,10 +584,9 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "a valid read token or session is required")
 		return
 	}
-	// canScan, canWaive and canDelete tell the dashboard whether to offer "scan now", the server's waivers and deleting the results of a
-	// profile; the server decides either way.
+	// canScan and canWaive tell the dashboard whether to offer "scan now" and the server's waivers; the server decides either way.
 	writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "name": cred.Name, "scope": cred.Scope,
-		"canScan": scopeCovers(cred.Scope, ScopeOperator), "canWaive": scopeCovers(cred.Scope, ScopeAdmin), "canDelete": scopeCovers(cred.Scope, ScopeAdmin)})
+		"canScan": scopeCovers(cred.Scope, ScopeOperator), "canWaive": scopeCovers(cred.Scope, ScopeAdmin)})
 }
 
 func (s *Server) handleMatrix(w http.ResponseWriter, r *http.Request) {

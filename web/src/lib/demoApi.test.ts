@@ -64,9 +64,8 @@ describe("demo api", () => {
     expect(ask("state=active&limit=1&offset=1")).toMatchObject({ total: 3, waivers: [{ id: 2 }] });
   });
   it("lets nobody write, whatever the page asks", async () => {
-    expect(await demoRequest("/api/v1/session")).toMatchObject({ canScan: false, canWaive: false, canDelete: false });
+    expect(await demoRequest("/api/v1/session")).toMatchObject({ canScan: false, canWaive: false });
     await expect(demoRequest("/api/v1/waivers", { method: "POST", body: "{}" })).rejects.toMatchObject({ status: 403 });
     await expect(demoRequest("/api/v1/waivers/1/revoke", { method: "POST", body: "{}" })).rejects.toMatchObject({ status: 403 });
-    await expect(demoRequest("/api/v1/hosts/1/profiles/delete", { method: "POST", body: "{}" })).rejects.toMatchObject({ status: 403 });
   });
 });

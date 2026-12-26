@@ -1,6 +1,6 @@
 # 0023. Waivers kept by the fleet server and managed in the dashboard
 
-- Status: Accepted (amended by [0028](0028-the-latest-result-of-each-profile.md): an admin token also deletes the results of one profile of a host)
+- Status: Accepted
 - Date: 2026-12-15
 
 ## Context

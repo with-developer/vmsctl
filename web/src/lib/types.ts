@@ -49,7 +49,7 @@ export interface WaivedBy { hostStatus?: Status; waiver?: ControlWaiver; waivabl
 export interface ControlRow extends WaivedBy { profile: string; id: string; title: string; titleKo?: string; severity: string; status: Status; area?: string }
 export interface ScanRow { id: number; receivedAt: string; startedAt: string; toolVersion: string; counts: Counts; score: number | null; signed: boolean; imageRef?: string; imageDigest?: string }
 export interface PackInfo { name: string; version: string; digest: string }
-export interface HostDetail extends HostSummary { profiles?: string[]; controls: ControlRow[]; scans: ScanRow[]; packs?: PackInfo[]; /** The host's latest scan, whichever profiles it was made with. */ newestScan?: number }
+export interface HostDetail extends HostSummary { profiles?: string[]; controls: ControlRow[]; scans: ScanRow[]; packs?: PackInfo[] }
 export interface ScanJob { id: number; profile: string; state: "queued" | "claimed" | "done" | "failed" | "expired"; createdAt: string; finishedAt?: string; scan?: number; error?: string }
 export interface AgentInfo { online: boolean; profiles: string[]; job?: ScanJob }
 export interface FailingControl { profile: string; id: string; title: string; titleKo?: string; severity: string; hosts: number; gain?: number; /** The first few of them, the lowest pass rate first. */ failingHosts: HostRef[] }
@@ -107,6 +107,4 @@ export interface WaiverList { waivers: Waiver[]; total: number; counts: Record<W
 /** A waiver to make: of a control of a host or an image, or in place of another one. */
 export type NewWaiver = Waivable & { reason: string; expires: string } & ({ host: number; profile: string; control: string } | { replaces: number });
 /** The token the dashboard acts with, and what it may do: what to offer, while the server decides either way. */
-export interface Session { authenticated: boolean; name?: string; scope?: string; canScan?: boolean; canWaive?: boolean; canDelete?: boolean }
-/** What deleting the results of a profile of a host did: the scans deleted, those kept for their other profiles, and the waivers revoked. */
-export interface DeletedResults { host: number; profile: string; scans: number; kept: number; waivers: number }
+export interface Session { authenticated: boolean; name?: string; scope?: string; canScan?: boolean; canWaive?: boolean }

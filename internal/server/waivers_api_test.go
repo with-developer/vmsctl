@@ -65,7 +65,6 @@ func TestWhoMayDoWhat(t *testing.T) {
 		read     = "read"     // GET
 		scan     = "scan"     // ask a host for a scan
 		waive    = "waive"    // make and revoke waivers
-		remove   = "remove"   // delete the results of a profile
 		notFound = "notFound" // answers without looking
 	)
 	routes := map[string]string{
@@ -74,7 +73,6 @@ func TestWhoMayDoWhat(t *testing.T) {
 		"POST /api/v1/agent/jobs/{id}/fail":        agent,
 		"POST /api/v1/hosts/{id}/scan":             scan,
 		"POST /api/v1/waivers":                     waive,
-		"POST /api/v1/hosts/{id}/profiles/delete":  remove,
 		"POST /api/v1/waivers/{id}/revoke":         waive,
 		"POST /api/v1/login":                       open,
 		"POST /api/v1/logout":                      open,
@@ -155,7 +153,7 @@ func TestWhoMayDoWhat(t *testing.T) {
 	add("ingest with a key", ScopeIngest, "db-01", []string{ingest, agent}, WithKey(key))
 	add("api", ScopeAPI, "", []string{read})
 	add("operator", ScopeOperator, "", []string{read, scan})
-	add("admin", ScopeAdmin, "", []string{read, scan, waive, remove})
+	add("admin", ScopeAdmin, "", []string{read, scan, waive})
 	admin, _ := f.credential(t, ScopeAdmin, "signed out", "", 0)
 	out := f.session(t, admin)
 	if rec := f.send(http.MethodPost, "/api/v1/logout", "", "", out); rec.Code != http.StatusOK {
@@ -182,7 +180,7 @@ func TestWhoMayDoWhat(t *testing.T) {
 				t.Errorf("%s by %s: %d %s", route, c.name, rec.Code, rec.Body)
 			}
 			// A reader is told that it may not, someone else that they are not known.
-			if want := http.StatusForbidden; !may && slices.Contains(c.may, read) && (needs == scan || needs == waive || needs == remove) && rec.Code != want {
+			if want := http.StatusForbidden; !may && slices.Contains(c.may, read) && (needs == scan || needs == waive) && rec.Code != want {
 				t.Errorf("%s by %s: %d, want %d", route, c.name, rec.Code, want)
 			}
 		}
@@ -195,13 +193,36 @@ func TestWhoMayDoWhat(t *testing.T) {
 	}
 }
 
+// Deleting is for the command line of the server's machine (ADR 0023, 0028): no token has a way to delete a host, the results of one of its
+// profiles or a scan, an admin's neither, nor does the session of one.
+func TestNoTokenDeletesResults(t *testing.T) {
+	f := waiverFixture(t)
+	admin, _ := f.credential(t, ScopeAdmin, "kim", "", 0)
+	c := f.session(t, admin)
+	host := fmt.Sprintf("/api/v1/hosts/%d", hostRow(t, f.store, "web-01"))
+	before := count(t, f.store, `SELECT count(*) FROM scans`)
+	for _, r := range []struct{ method, path string }{
+		{http.MethodPost, host + "/profiles/delete"}, {http.MethodPost, host + "/delete"}, {http.MethodDelete, host + "/profiles/" + kisa}, {http.MethodDelete, host}, {http.MethodPost, host},
+		{http.MethodDelete, host + "?profile=" + kisa}, {http.MethodDelete, "/api/v1/scans/1"}, {http.MethodPost, "/api/v1/scans/1/delete"},
+	} {
+		for _, rec := range []*httptest.ResponseRecorder{f.send(r.method, r.path, `{"profile":"kisa-2026"}`, admin, nil), f.send(r.method, r.path, `{"profile":"kisa-2026"}`, "", c)} {
+			if rec.Code != http.StatusNotFound && rec.Code != http.StatusMethodNotAllowed {
+				t.Errorf("%s %s: %d %s", r.method, r.path, rec.Code, rec.Body)
+			}
+		}
+	}
+	if n := count(t, f.store, `SELECT count(*) FROM scans`); n != before {
+		t.Errorf("%d scans, want the %d there were", n, before)
+	}
+}
+
 // What the session and the login answers say of the token that acts.
 func TestSessionSaysWhoActs(t *testing.T) {
 	f := waiverFixture(t)
 	for scope, want := range map[string]string{
-		ScopeAPI:      `{"authenticated":true,"canDelete":false,"canScan":false,"canWaive":false,"name":"kim","scope":"api"}`,
-		ScopeOperator: `{"authenticated":true,"canDelete":false,"canScan":true,"canWaive":false,"name":"kim","scope":"operator"}`,
-		ScopeAdmin:    `{"authenticated":true,"canDelete":true,"canScan":true,"canWaive":true,"name":"kim","scope":"admin"}`,
+		ScopeAPI:      `{"authenticated":true,"canScan":false,"canWaive":false,"name":"kim","scope":"api"}`,
+		ScopeOperator: `{"authenticated":true,"canScan":true,"canWaive":false,"name":"kim","scope":"operator"}`,
+		ScopeAdmin:    `{"authenticated":true,"canScan":true,"canWaive":true,"name":"kim","scope":"admin"}`,
 	} {
 		tok, _ := f.credential(t, scope, "kim", "", 0)
 		rec, c := login(t, f, tok)
@@ -239,7 +260,7 @@ func answerOf(t *testing.T, rec *httptest.ResponseRecorder) waiverAnswer {
 	return a
 }
 
-// A page of another site cannot make or revoke a waiver, or delete results, with the session of an admin, nor through a proxy that adds an admin's token to
+// A page of another site cannot make or revoke a waiver with the session of an admin, nor through a proxy that adds an admin's token to
 // every request.
 func TestWaiverWritesFromAnotherSite(t *testing.T) {
 	f := waiverFixture(t)
@@ -255,9 +276,7 @@ func TestWaiverWritesFromAnotherSite(t *testing.T) {
 			}
 		}
 	}
-	scans := count(t, f.store, `SELECT count(*) FROM scans`)
 	for path, body := range map[string]string{
-		fmt.Sprintf("/api/v1/hosts/%d/profiles/delete", hostRow(t, f.store, "web-01")): `{"profile":"kisa-2026"}`,
 		"/api/v1/waivers": fmt.Sprintf(`{"waivers":[{"host":%d,"profile":"kisa-2026","control":"U-01","reason":"x","expires":%q}]}`, hostRow(t, f.store, "web-01"), f.until(5)),
 		fmt.Sprintf("/api/v1/waivers/%d/revoke", w.ID): `{"reason":"x"}`,
 	} {
@@ -296,9 +315,6 @@ func TestWaiverWritesFromAnotherSite(t *testing.T) {
 	}
 	if n := count(t, f.store, `SELECT count(*) FROM waivers WHERE revoked_at IS NULL`); n != 1 {
 		t.Errorf("%d waivers in force, want the one there was", n)
-	}
-	if n := count(t, f.store, `SELECT count(*) FROM scans`); n != scans {
-		t.Errorf("%d scans, want the %d there were", n, scans)
 	}
 	// The page itself may, on the port it is served from too.
 	if rec := f.send(http.MethodPost, fmt.Sprintf("/api/v1/waivers/%d/revoke", w.ID), `{"reason":"x"}`, "", c, func(r *http.Request) {

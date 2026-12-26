@@ -5,8 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/with-developer/vmsctl/internal/engine"
@@ -22,13 +22,10 @@ var (
 
 // DeletedResults says what DeleteProfileResults did.
 type DeletedResults struct {
-	Host    int64  `json:"host"`
-	Profile string `json:"profile"`
 	// Scans were deleted; Kept were not, as they have results of other profiles too: they do not count for this one any more.
-	Scans int `json:"scans"`
-	Kept  int `json:"kept"`
+	Scans, Kept int
 	// Waivers of the profile's controls on the host were revoked.
-	Waivers int `json:"waivers"`
+	Waivers int
 }
 
 // auditProfileDeleted is the action of the audit row that DeleteProfileResults writes. What is gone is read there (see profileDeletions).
@@ -38,7 +35,7 @@ const auditProfileDeleted = "profile-deleted"
 // the whole host: the scans that have this profile only, with everything derived from them. A document that has results of other profiles too is
 // signed or may be, and cannot be taken apart: it stays as it came, and what was derived of this profile is deleted. The profile's waivers on the host are
 // revoked. The deletion is audited, and none of the results is accepted again (checkNotDeleted).
-func (s *Store) DeleteProfileResults(ctx context.Context, by Actor, remote string, host int64, profile string) (*DeletedResults, error) {
+func (s *Store) DeleteProfileResults(ctx context.Context, host int64, profile string) (*DeletedResults, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -63,7 +60,7 @@ func (s *Store) DeleteProfileResults(ctx context.Context, by Actor, remote strin
 	if err != nil {
 		return nil, err
 	}
-	d := &DeletedResults{Host: host, Profile: profile}
+	d := &DeletedResults{}
 	if d.Scans, err = changedRows(tx.ExecContext(ctx, `DELETE FROM scans WHERE id IN (
 		SELECT scan_row FROM profile_scans p WHERE host_row = ? AND profile = ?
 		  AND NOT EXISTS (SELECT 1 FROM profile_scans o WHERE o.scan_row = p.scan_row AND o.profile != p.profile))`, host, profile)); err != nil {
@@ -79,11 +76,11 @@ func (s *Store) DeleteProfileResults(ctx context.Context, by Actor, remote strin
 		return nil, err
 	}
 	at := s.stamp()
-	if d.Waivers, err = s.revokeWaiversOf(ctx, tx, at, by, remote, host, profile, "the results of the profile were deleted"); err != nil {
+	if d.Waivers, err = s.revokeWaiversOf(ctx, tx, at, ActorCLI, "cli", host, profile, "the results of the profile were deleted"); err != nil {
 		return nil, err
 	}
-	detail := profileDeletion{host: host, profile: profile, until: until}.detail(name, d, by)
-	if err := appendAudit(ctx, tx, at, by.ID, remote, auditProfileDeleted, detail); err != nil {
+	p := profileDeletion{host: host, profile: profile, until: until, scans: d.Scans, kept: d.Kept}
+	if err := appendAudit(ctx, tx, at, 0, "cli", auditProfileDeleted, p.before()+name); err != nil {
 		return nil, err
 	}
 	return d, commit(ctx, tx)
@@ -123,29 +120,35 @@ func lastStart(ctx context.Context, tx *sql.Tx, host int64, profile string) (tim
 
 // profileDeletion is what the audit row of a deletion says: the results of a profile that a host had are gone, up to the scan that started at a time.
 type profileDeletion struct {
-	host    int64
-	profile string
-	until   time.Time
-	seq     int64 // the audit row
+	host        int64
+	name        string // of the host: a number alone could be given to another one by who edits the database
+	profile     string
+	until       time.Time
+	scans, kept int
+	seq         int64 // the audit row
 }
 
-const profileDeletionFormat = "host %d profile %q until %s "
+// quoteProfile escapes no more than the end of the text needs: appendAudit cuts a row at 512 bytes, and %q makes a name up to three times as long.
+var quoteProfile = strings.NewReplacer(`\`, `\\`, `"`, `\"`)
 
-// detail is the detail of the audit row. What is read again comes first, in a form that no name can look like, as a long detail is cut.
-func (p profileDeletion) detail(name string, d *DeletedResults, by Actor) string {
-	who := ""
-	if by.Name != "" {
-		who = " by " + by.Name
-	}
-	return fmt.Sprintf(profileDeletionFormat+"deleted%s: %d scans of %s, and %d more kept for their other profiles", p.host, p.profile, p.until.UTC().Format(time.RFC3339Nano), who, d.Scans, name, d.Kept)
+// before is the detail of the audit row but for the name of the host, which is the rest of it: the host chooses its name, so nothing after it could be
+// told from it.
+func (p profileDeletion) before() string {
+	return fmt.Sprintf(`host %d profile "%s" until %s deleted: %d scans, %d kept, of `, p.host, quoteProfile.Replace(p.profile), p.until.UTC().Format(time.RFC3339Nano), p.scans, p.kept)
 }
 
 func readProfileDeletion(seq int64, detail string) (profileDeletion, error) {
 	p := profileDeletion{seq: seq}
 	var until string
-	_, err := fmt.Sscanf(detail, profileDeletionFormat, &p.host, &p.profile, &until)
+	_, err := fmt.Sscanf(detail, "host %d profile %q until %s deleted: %d scans, %d kept, of ", &p.host, &p.profile, &until, &p.scans, &p.kept)
 	if err == nil {
 		p.until, err = time.Parse(time.RFC3339, until)
+	}
+	if err == nil {
+		var ok bool
+		if p.name, ok = strings.CutPrefix(detail, p.before()); !ok {
+			err = errors.New("it is not as the server writes it")
+		}
 	}
 	if err != nil {
 		return p, fmt.Errorf("audit row %d is of a deleted profile and cannot be read: %w", seq, err)
@@ -198,47 +201,15 @@ func checkNotDeleted(deleted map[string]profileDeletion, res *engine.Result) err
 	return nil
 }
 
-// withoutDeleted is a result as the server's tables have it: without the controls of the profiles whose results were deleted after it was
-// received (seq is the audit row of its ingest). The document has them still.
+// withoutDeleted is a result as the server's tables have it: without the controls of the profiles whose results the audit table says were
+// deleted from this very host, by its number and its name, after the result was received (seq is the audit row of its ingest). The document has them still.
 func withoutDeleted(res *engine.Result, deleted map[string]profileDeletion, seq int64) *engine.Result {
 	if len(deleted) == 0 {
 		return res
 	}
 	left := *res
-	left.Controls = slices.DeleteFunc(slices.Clone(res.Controls), func(c engine.ControlResult) bool { return deleted[c.Profile].seq > seq })
+	left.Controls = slices.DeleteFunc(slices.Clone(res.Controls), func(c engine.ControlResult) bool {
+		return deleted[c.Profile].seq > seq && deleted[c.Profile].name == res.Host.Hostname
+	})
 	return &left
-}
-
-// handleDeleteProfile deletes the results of a profile that a host is not scanned with any more. An admin may: a waiver hides any finding too,
-// and like that this is audited with the token. Deleting a whole host stays on the command line.
-func (s *Server) handleDeleteProfile(w http.ResponseWriter, r *http.Request, cred *Credential, remote string) {
-	id, ok := pathID(r)
-	if !ok {
-		writeError(w, http.StatusBadRequest, "not a host ID")
-		return
-	}
-	var body struct {
-		Profile string `json:"profile"`
-	}
-	const usage = `{"profile": "profile-id"}`
-	if !s.adminBody(w, r, cred, 1024, "", &body, usage) {
-		return
-	}
-	if body.Profile == "" {
-		writeError(w, http.StatusBadRequest, "send "+usage)
-		return
-	}
-	d, err := s.cfg.Store.DeleteProfileResults(r.Context(), cred.actor(), remote, id, body.Profile)
-	switch {
-	case errors.Is(err, ErrNotFound):
-		writeError(w, http.StatusNotFound, "no such host")
-	case errors.Is(err, ErrNoResults):
-		writeError(w, http.StatusNotFound, err.Error())
-	case errors.Is(err, ErrProfileInUse):
-		writeError(w, http.StatusConflict, err.Error())
-	case err != nil:
-		s.fail(w, err)
-	default:
-		writeJSON(w, http.StatusOK, d)
-	}
 }

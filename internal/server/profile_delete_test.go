@@ -1,9 +1,9 @@
 package server
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"net/http"
 	"path/filepath"
@@ -14,32 +14,13 @@ import (
 	"time"
 )
 
-// deleteProfile deletes the results of a profile of a host over the API, as an admin.
-func (f *apiFixture) deleteProfile(t *testing.T, host, profile string) (int, DeletedResults, string) {
-	t.Helper()
-	admin, _ := f.credential(t, ScopeAdmin, "kim", "", 0)
-	body, err := json.Marshal(map[string]string{"profile": profile})
-	if err != nil {
-		t.Fatal(err)
-	}
-	rec := f.send(http.MethodPost, fmt.Sprintf("/api/v1/hosts/%d/profiles/delete", hostRow(t, f.store, host)), string(body), admin, nil)
-	var out struct {
-		DeletedResults
-		Error string
-	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
-		t.Fatalf("%d %q: %v", rec.Code, rec.Body, err)
-	}
-	return rec.Code, out.DeletedResults, out.Error
-}
-
 func (f *apiFixture) mustDeleteProfile(t *testing.T, host, profile string) DeletedResults {
 	t.Helper()
-	code, d, refusal := f.deleteProfile(t, host, profile)
-	if code != http.StatusOK {
-		t.Fatalf("delete %s of %s: %d %s", profile, host, code, refusal)
+	d, err := f.store.DeleteProfileResults(t.Context(), hostRow(t, f.store, host), profile)
+	if err != nil {
+		t.Fatalf("delete %s of %s: %v", profile, host, err)
 	}
-	return d
+	return *d
 }
 
 func (f *apiFixture) verified(t *testing.T) {
@@ -66,13 +47,11 @@ func TestDeleteTheResultsOfAProfile(t *testing.T) {
 	_, doc := f.get(t, f.api, fmt.Sprintf("/api/v1/scans/%d", mixed))
 	var before HostDetail
 	f.json(t, fmt.Sprintf("/api/v1/hosts/1?profile=%s", kisa), &before)
-	var old HostDetail
-	f.json(t, "/api/v1/hosts/1?profile=essentials", &old)
-	if !slices.Equal(before.Profiles, []string{essentials, kisa}) || old.LatestScan != alone || old.NewestScan != latest {
+	if !slices.Equal(before.Profiles, []string{essentials, kisa}) {
 		t.Fatalf("the host: %+v", before)
 	}
 
-	if d := f.mustDeleteProfile(t, "web-01", essentials); d != (DeletedResults{Host: 1, Profile: essentials, Scans: 1, Kept: 1, Waivers: 1}) {
+	if d := f.mustDeleteProfile(t, "web-01", essentials); d != (DeletedResults{Scans: 1, Kept: 1, Waivers: 1}) {
 		t.Errorf("deleted: %+v", d)
 	}
 	f.verified(t)
@@ -80,7 +59,7 @@ func TestDeleteTheResultsOfAProfile(t *testing.T) {
 	// What the host reported of the other profile is as it was, with its history and its waiver.
 	var after HostDetail
 	f.json(t, fmt.Sprintf("/api/v1/hosts/1?profile=%s", kisa), &after)
-	if !slices.Equal(after.Profiles, []string{kisa}) || len(after.Results) != 1 || after.LatestScan != latest || after.NewestScan != latest || after.Counts["WAIVED"] != 1 {
+	if !slices.Equal(after.Profiles, []string{kisa}) || len(after.Results) != 1 || after.LatestScan != latest || after.Counts["WAIVED"] != 1 {
 		t.Errorf("the host: %+v", after)
 	}
 	if !reflect.DeepEqual(after.Controls, before.Controls) || !reflect.DeepEqual(after.Scans, before.Scans) {
@@ -116,7 +95,7 @@ func TestDeleteTheResultsOfAProfile(t *testing.T) {
 	if err := f.store.db.QueryRow(`SELECT detail, credential_id FROM audit WHERE action = 'profile-deleted'`).Scan(&detail, &who); err != nil {
 		t.Fatal(err)
 	}
-	if want := `host 1 profile "essentials" until 2026-11-02T12:00:00Z deleted by kim: 1 scans of web-01, and 1 more kept for their other profiles`; detail != want || who == 0 {
+	if want := `host 1 profile "essentials" until 2026-11-02T12:00:00Z deleted: 1 scans, 1 kept, of web-01`; detail != want || who != 0 {
 		t.Errorf("the audit row: %d %q, want %q", who, detail, want)
 	}
 
@@ -136,35 +115,25 @@ func TestDeleteTheResultsOfAProfileRefusals(t *testing.T) {
 	f.scanned(t, "web-01", "e", profileStatuses{essentials: {"ES-01": "FAIL"}})
 	f.scanned(t, "web-01", "k", profileStatuses{kisa: {"U-01": "FAIL"}})
 	f.scanned(t, "web-02", "x", profileStatuses{"isms-p": {"2.1": "FAIL"}})
-	admin, _ := f.credential(t, ScopeAdmin, "kim", "", 0)
 	before := dump(t, f.store)
 	for _, tc := range []struct {
-		name, path, body string
-		want             int
-		says             string
+		name    string
+		host    int64
+		profile string
+		want    error
 	}{
-		{"the profile of the latest scan", "1", `{"profile":"kisa-2026"}`, http.StatusConflict, "latest scan was made with this profile"},
-		{"a profile of another host", "1", `{"profile":"isms-p"}`, http.StatusNotFound, "no result of this profile"},
-		{"no such profile", "1", `{"profile":"nothing"}`, http.StatusNotFound, "no result of this profile"},
-		{"no such host", "9", `{"profile":"essentials"}`, http.StatusNotFound, "no such host"},
-		{"not a host", "x", `{"profile":"essentials"}`, http.StatusBadRequest, ""},
-		{"no profile", "1", `{}`, http.StatusBadRequest, ""},
-		{"an empty profile", "1", `{"profile":""}`, http.StatusBadRequest, ""},
-		{"every profile", "1", `{"profile":"all"}`, http.StatusNotFound, ""},
-		{"a field that is not known", "1", `{"profile":"essentials","force":true}`, http.StatusBadRequest, ""},
-		{"two values", "1", `{"profile":"essentials"}{"profile":"kisa-2026"}`, http.StatusBadRequest, ""},
-		{"a long one", "1", `{"profile":"` + strings.Repeat("a", 2000) + `"}`, http.StatusRequestEntityTooLarge, ""},
-		{"no body", "1", ``, http.StatusBadRequest, ""},
+		{"the profile of the latest scan", 1, kisa, ErrProfileInUse},
+		{"a profile of another host", 1, "isms-p", ErrNoResults},
+		{"no such profile", 1, "nothing", ErrNoResults},
+		{"an empty profile", 1, "", ErrNoResults},
+		{"every profile", 1, "all", ErrNoResults},
+		{"no such host", 9, essentials, ErrNotFound},
 	} {
-		rec := f.send(http.MethodPost, "/api/v1/hosts/"+tc.path+"/profiles/delete", tc.body, admin, nil)
-		if rec.Code != tc.want || !strings.Contains(rec.Body.String(), tc.says) {
-			t.Errorf("%s: %d %s", tc.name, rec.Code, rec.Body)
+		if d, err := f.store.DeleteProfileResults(t.Context(), tc.host, tc.profile); d != nil || !errors.Is(err, tc.want) {
+			t.Errorf("%s: %+v %v", tc.name, d, err)
 		}
 	}
-	after := dump(t, f.store)
-	delete(before, "rows credentials") // when it was last used
-	delete(after, "rows credentials")
-	if !reflect.DeepEqual(after, before) {
+	if !reflect.DeepEqual(dump(t, f.store), before) {
 		t.Error("a refusal changed the database")
 	}
 }
@@ -244,6 +213,9 @@ func TestVerifyFindsChangesAroundADeletedProfile(t *testing.T) {
 		{"the deletion gone", `DELETE FROM audit WHERE action = 'profile-deleted'`, false},
 		{"the deletion of another profile", `UPDATE audit SET detail = replace(detail, 'essentials', 'essentialz') WHERE action = 'profile-deleted'`, false},
 		{"the deletion not readable", `UPDATE audit SET detail = 'host 1 profile essentials' WHERE action = 'profile-deleted'`, false},
+		{"the deletion not as it is written", `UPDATE audit SET detail = replace(detail, ' kept, of ', ' kept,  of ') WHERE action = 'profile-deleted'`, false},
+		{"the deletion of a host with another name", `UPDATE audit SET detail = replace(detail, 'web-01', 'web-02') WHERE action = 'profile-deleted'`, false},
+		{"the deletion of a host whose name starts the same", `UPDATE audit SET detail = detail || ' deleted' WHERE action = 'profile-deleted'`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := emptyFixture(t)
@@ -261,6 +233,63 @@ func TestVerifyFindsChangesAroundADeletedProfile(t *testing.T) {
 			rep, err := f.store.VerifySignatures(t.Context())
 			if err != nil || rep.OK() != tc.ok {
 				t.Errorf("%+v %v", rep, err)
+			}
+		})
+	}
+}
+
+// Who edits the database gives a host the number of another one, whose results of a profile were deleted: that deletion does not account for what
+// is taken from the results of this one, whatever the names are.
+func TestVerifyDoesNotTakeTheDeletionOfAnotherHost(t *testing.T) {
+	const (
+		hide = `DELETE FROM scan_controls WHERE profile = 'essentials'; DELETE FROM scan_profiles WHERE profile = 'essentials'; DELETE FROM profile_scans WHERE profile = 'essentials';`
+		move = `UPDATE hosts SET id = %[2]d WHERE id = %[1]d; UPDATE scans SET host_row = %[2]d WHERE host_row = %[1]d; UPDATE profile_scans SET host_row = %[2]d WHERE host_row = %[1]d;`
+	)
+	take := fmt.Sprintf(move, 1, 2)
+	swap := fmt.Sprintf(move, 1, 9) + fmt.Sprintf(move, 2, 1) + fmt.Sprintf(move, 9, 2)
+	for _, tc := range []struct {
+		name, victim, other string
+		gone                bool // the other host was deleted too
+		edit                string
+		derived             []int64
+	}{
+		{"its number is free", "victim", "other", true, take + hide, []int64{1}},
+		{"the numbers are swapped", "victim", "other", false, swap + hide, []int64{1, 2}},
+		{"the latest scan is changed too", "victim", "other", true, take + hide + `DELETE FROM scan_controls;`, []int64{1, 3}},
+		// The name is in the documents, which the audit chain has the digests of.
+		{"and it takes the name", "victim", "other", true, take + hide + `UPDATE hosts SET name = 'other';`, []int64{1, 3}},
+		{"the numbers and the names are swapped", "victim", "other", false, swap + hide + `UPDATE hosts SET name = name || '.'; UPDATE hosts SET name = iif(id = 2, 'other', 'victim');`, []int64{1, 2, 3, 4}},
+		// The names are those that hosts gave themselves.
+		{"its name is the start of the other", "web", "web deleted: 1 scans, 1 kept, of web-01", true, take + hide, []int64{1}},
+		{"its name is the end of the other", "web", "x deleted: 1 scans, 1 kept, of web", true, take + hide, []int64{1}},
+		{"the names differ by a space", "web", "web ", true, take + hide, []int64{1}},
+		{"long names that differ at the end", strings.Repeat("h", 252) + "a", strings.Repeat("h", 252) + "b", true, take + hide, []int64{1}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := emptyFixture(t)
+			for _, id := range []string{"both", "k"} {
+				of := profileStatuses{kisa: {"U-01": "FAIL"}}
+				if id == "both" {
+					of[essentials] = map[string]string{"ES-01": "FAIL"}
+				}
+				for i, host := range []string{tc.victim, tc.other} { // the scans 1 and 3, and 2 and 4
+					f.clock = f.clock.Add(time.Hour)
+					doc := strings.Replace(string(scanDoc(t, host, id+host[:1]+fmt.Sprint(i), of)), "019a43c2-6f0e-7b51-9b5f-3c2e8d1a4f10", fmt.Sprintf("machine-%d", i), 1)
+					if code, out := post(t, f.srv, token(t, f.store, ScopeIngest, ""), []byte(doc)); code != http.StatusCreated {
+						t.Fatalf("%d %v", code, out)
+					}
+				}
+			}
+			f.mustDeleteProfile(t, tc.other, essentials)
+			if tc.gone {
+				deleteHost(t, f.store, hostRow(t, f.store, tc.other))
+			}
+			f.verified(t)
+			if _, err := f.store.db.Exec(`PRAGMA foreign_keys = OFF;` + tc.edit); err != nil {
+				t.Fatal(err)
+			}
+			if rep, err := f.store.VerifySignatures(t.Context()); err != nil || !slices.Equal(rep.Derived, tc.derived) {
+				t.Errorf("%+v %v, want %d", rep, err, tc.derived)
 			}
 		})
 	}
@@ -287,7 +316,7 @@ func TestVerifyDoesNotExcuseTheLatestScan(t *testing.T) {
 
 // Names that could be taken for something else in the audit row, and the longest ones: the deletion is read as it was written.
 func TestDeletedProfilesWithOddNames(t *testing.T) {
-	names := []string{`a" until 2020-01-01T00:00:00Z `, `host 2 profile "x"`, "with space", `back\slash`, "`", "한글", "%q", "\u2028", strings.Repeat("\u2028", 21), strings.Repeat(`"`, 64), "none"}
+	names := []string{strings.Repeat("\u00ad", 32), strings.Repeat(`\`, 64), `a" until 2020-01-01T00:00:00Z `, `host 2 profile "x"`, "with space", `back\slash`, "`", "한글", "%q", "\u2028", strings.Repeat("\u2028", 21), strings.Repeat(`"`, 64), "none"}
 	host := strings.Repeat("h", 253)
 	f := emptyFixture(t)
 	of := profileStatuses{}
@@ -302,8 +331,8 @@ func TestDeletedProfilesWithOddNames(t *testing.T) {
 		if want := i == len(names)-1; (d.Scans == 1) != want { // it is kept as long as it has another profile; the document's scan goes with the last
 			t.Errorf("%q: %+v", name, d)
 		}
-		got, err := profileDeletions(t.Context(), f.store.db, d.Host)
-		if err != nil || len(got) != i+1 || got[name].until.Format(time.RFC3339) != "2026-11-02T12:00:00Z" {
+		got, err := profileDeletions(t.Context(), f.store.db, hostRow(t, f.store, host))
+		if err != nil || len(got) != i+1 || got[name].name != host || got[name].until.Format(time.RFC3339) != "2026-11-02T12:00:00Z" {
 			t.Fatalf("%q: %+v %v", name, got, err)
 		}
 		f.verified(t)
@@ -394,7 +423,7 @@ func TestIngestLooksUpDeletionsByTheIndex(t *testing.T) {
 func deleteSome(t *testing.T, f *apiFixture, rnd *rand.Rand, profiles []string) string {
 	t.Helper()
 	profile := profiles[rnd.IntN(len(profiles))]
-	switch _, err := f.store.DeleteProfileResults(t.Context(), ActorCLI, "cli", 1, profile); {
+	switch _, err := f.store.DeleteProfileResults(t.Context(), 1, profile); {
 	case err == nil:
 		return profile
 	case errors.Is(err, ErrNoResults), errors.Is(err, ErrProfileInUse), errors.Is(err, ErrNotFound):
@@ -402,5 +431,14 @@ func deleteSome(t *testing.T, f *apiFixture, rnd *rand.Rand, profiles []string) 
 	default:
 		t.Fatal(err)
 		return ""
+	}
+}
+
+// The longest row a deletion can have is not cut: the name of the host is its end.
+func TestADeletionFitsItsAuditRow(t *testing.T) {
+	p := profileDeletion{host: math.MaxInt64, profile: strings.Repeat(`"`, 64), until: time.Date(2026, 12, 26, 1, 2, 3, 123456789, time.UTC), scans: 99_999_999, kept: 99_999_999, name: strings.Repeat("h", 253)}
+	row := p.before() + p.name
+	if got, err := readProfileDeletion(0, truncate(row, 512)); err != nil || got != p {
+		t.Errorf("%d bytes: %+v %v", len(row), got, err)
 	}
 }

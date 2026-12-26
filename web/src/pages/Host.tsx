@@ -11,7 +11,6 @@ import { useSession } from "../lib/session";
 import { AgentTag, Await, EmptyPanel, HostMeta, PanelSkeleton, Score, SelectField, SignedBadge, Skeleton, Tag } from "../components/ui";
 import type { Diff, HostDetail, ScanRow } from "../lib/types";
 import { type Filters, Controls } from "./HostControls";
-import { useHostProfiles } from "./HostProfiles";
 import { CompareHosts, type ControlLink, DiffView, History, changesOf, ofProfiles } from "./HostHistory";
 import { STALE_DAYS } from "./Overview";
 
@@ -194,7 +193,6 @@ function Head({ h, previous, reload, children }: { h: HostDetail; previous?: Sca
   const now = useNow();
   const image = h.kind === "image";
   const scan = useScanNow(h.id, !image, reload);
-  const profiles = useHostProfiles(h, reload);
   const [more, setMore] = useState(false);
   const rare: [string, ReactNode][] = [];
   if (h.hostId) rare.push([t("host.hostId"), <span className="mono">{h.hostId}</span>]);
@@ -202,7 +200,6 @@ function Head({ h, previous, reload, children }: { h: HostDetail; previous?: Sca
   if (h.keyFingerprint) rare.push([t("host.key"), <span className="mono">{h.keyFingerprint}</span>]);
   if (h.scans[0]?.toolVersion) rare.push([t("host.tool"), <span className="mono">{h.scans[0].toolVersion}</span>]);
   for (const p of h.packs ?? []) rare.push([t("host.packs"), <>{p.name} {p.version} <span className="mono">{p.digest}</span></>]);
-  if (profiles.list) rare.push([t("hostProfile.list"), profiles.list]);
   if (scan.hint) rare.push([t("scan.title"), scan.hint]);
   return (
     <header className="hosthead">
@@ -248,7 +245,6 @@ function Head({ h, previous, reload, children }: { h: HostDetail; previous?: Sca
             ))}
           </dl>
         )}
-        {profiles.form}
       </div>
       <div className="hosthead-actions">
         {scan.action}

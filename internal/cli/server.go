@@ -217,7 +217,7 @@ host by --host: it can only send results of that host, and its host ID is pinned
 	fl.StringVar(&name, "name", "", "a name to recognize the token by (required)")
 	fl.StringVar(&host, "host", "", "the host name the token may speak for; an ingest token may be bound to a prefix of names, such as 'ghcr.io/acme/*' for the CI of an organization")
 	fl.BoolVar(&anyHost, "any-host", false, "a token for every host")
-	fl.StringVar(&scope, "scope", server.ScopeIngest, "ingest (send results), api (read), operator (read, and ask agents for scans) or admin (what an operator may, make and revoke the waivers kept by the server, and delete the results of a profile a host left)")
+	fl.StringVar(&scope, "scope", server.ScopeIngest, "ingest (send results), api (read), operator (read, and ask agents for scans) or admin (what an operator may, and make and revoke the waivers kept by the server)")
 	fl.Var(newLongDuration(&expires, 0), "expires-in", "make the token expire after this long, such as 90d or 2160h (default: never)")
 	fl.StringVar(&key, "key", "", "bind the token to this public key (base64): it only accepts results signed with it")
 	_ = create.MarkFlagRequired("name")
@@ -656,7 +656,7 @@ profiles too is kept as it was sent, and does not count for this one any more.`,
 }
 
 func deleteProfileResults(cmd *cobra.Command, store *server.Store, id int64, profile string) error {
-	d, err := store.DeleteProfileResults(cmd.Context(), server.ActorCLI, "cli", id, profile)
+	d, err := store.DeleteProfileResults(cmd.Context(), id, profile)
 	switch {
 	case errors.Is(err, server.ErrNotFound):
 		return fmt.Errorf("no host %d", id)

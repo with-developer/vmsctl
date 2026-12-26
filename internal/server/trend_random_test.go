@@ -388,7 +388,7 @@ func (w *trendWorld) step() {
 		case err != nil:
 			w.t.Fatal(err)
 		}
-		if _, err := pick(w, []*Store{w.server, w.cli}).DeleteProfileResults(w.t.Context(), ActorCLI, "world", host, profile); err != nil {
+		if _, err := pick(w, []*Store{w.server, w.cli}).DeleteProfileResults(w.t.Context(), host, profile); err != nil {
 			w.t.Fatal(err)
 		}
 		w.seen["profile deleted"]++

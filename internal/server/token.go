@@ -19,8 +19,8 @@ const (
 	ScopeAPI    = "api"    // may read
 	// ScopeOperator may read and ask a host's agent for a scan (ADR 0014, ADR 0015).
 	ScopeOperator = "operator"
-	// ScopeAdmin may do what an operator may, make and revoke the server's waivers (ADR 0023), and delete the results of a profile that a
-	// host is not scanned with any more (ADR 0028). Tokens, hosts and pruning stay on the command line of the server's machine.
+	// ScopeAdmin may do what an operator may, and make and revoke the server's waivers (ADR 0023). Tokens, hosts and pruning stay on
+	// the command line of the server's machine.
 	ScopeAdmin = "admin"
 )
 

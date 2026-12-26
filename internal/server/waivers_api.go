@@ -20,11 +20,10 @@ func (s *Server) routesWaivers(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/waivers/{id}/revoke", s.writeAPI(ScopeAdmin, who, may, s.handleWaiverRevoke))
 }
 
-// adminBody reads the JSON body of a request that an admin makes into v, after the limit of the token, and answers the request itself when
-// it returns false. A field it does not know is refused: a misspelled "revision" that was ignored would skip a check. shorter says what to do
-// about a body over the limit.
-func (s *Server) adminBody(w http.ResponseWriter, r *http.Request, cred *Credential, limit int64, shorter string, v any, usage string) bool {
-	if !s.limiter.allow(fmt.Sprintf("admin:%d", cred.ID), s.cfg.Rate) {
+// waiverBody reads the JSON body of a request of the write API into v, after the limit of the token, and answers the request itself when
+// it returns false. A field it does not know is refused: a misspelled "revision" that was ignored would skip a check.
+func (s *Server) waiverBody(w http.ResponseWriter, r *http.Request, cred *Credential, limit int64, v any, usage string) bool {
+	if !s.limiter.allow(fmt.Sprintf("waivers:%d", cred.ID), s.cfg.Rate) {
 		w.Header().Set("Retry-After", "60")
 		writeError(w, http.StatusTooManyRequests, "too many requests from this token")
 		return false
@@ -43,7 +42,7 @@ func (s *Server) adminBody(w http.ResponseWriter, r *http.Request, cred *Credent
 	}
 	var tooLarge *http.MaxBytesError
 	if errors.As(err, &tooLarge) {
-		writeError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("the request may not exceed %d bytes%s", limit, shorter))
+		writeError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("the request may not exceed %d bytes: make fewer waivers at once, or give a shorter reason", limit))
 		return false
 	}
 	writeError(w, http.StatusBadRequest, "send "+usage)
@@ -77,7 +76,7 @@ func (s *Server) handleWaiversAdd(w http.ResponseWriter, r *http.Request, cred *
 			Replaces given[int64]  `json:"replaces"`
 		} `json:"waivers"`
 	}
-	if !s.adminBody(w, r, cred, maxWaiverBody, ": make fewer waivers at once, or give a shorter reason", &body, `{"waivers": [{"host": 4, "profile": "kisa-2026", "control": "U-01", "revision": 3, "reason": "why", "expires": "2027-03-31"}]}, or "replaces": 12 in place of host, profile and control`) {
+	if !s.waiverBody(w, r, cred, maxWaiverBody, &body, `{"waivers": [{"host": 4, "profile": "kisa-2026", "control": "U-01", "revision": 3, "reason": "why", "expires": "2027-03-31"}]}, or "replaces": 12 in place of host, profile and control`) {
 		return
 	}
 	list := make([]NewWaiver, 0, len(body.Waivers))
@@ -134,7 +133,7 @@ func (s *Server) handleWaiverRevoke(w http.ResponseWriter, r *http.Request, cred
 		Reason     string `json:"reason"`
 		WholeBatch bool   `json:"wholeBatch"`
 	}
-	if !s.adminBody(w, r, cred, 8<<10, ": give a shorter reason", &body, `{"reason": "why"}, with "wholeBatch": true for every waiver made with it`) {
+	if !s.waiverBody(w, r, cred, 8<<10, &body, `{"reason": "why"}, with "wholeBatch": true for every waiver made with it`) {
 		return
 	}
 	id, ok := pathID(r)

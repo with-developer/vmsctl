@@ -304,7 +304,7 @@ What the pages show of a host is **its latest result of the profile** ([ADR 0028
 the results of the others as they were. That holds for a host that [signs its results](#signed-results) too, also when two of its scans run at the same time. A result is compared with the host's previous one of the same profile. When a host is not
 scanned with a profile any more, its last result of it stays, with its date, and is marked stale after 7 days (that of an [image](#container-images) never is): the profile is then not
 the one the pages open with, unless there is no other, and the list of profiles on the overview says when it was last scanned. That result goes
-when somebody deletes it: an admin can delete [the results of one profile](#deleting-the-results-of-one-profile) of a host.
+when somebody deletes [the results of that profile](#deleting-the-results-of-one-profile), or the host, on the server's machine.
 
 A read token (`--scope api`) lets a script or CI ask the server what it knows:
 
@@ -324,10 +324,9 @@ curl --cacert tls.crt -H "Authorization: Bearer hlt_api_..." https://vmsctl.exam
 | `GET /api/v1/checks?ids=ID,ID` | The rules of built-in checks (what each looks at and how to fix it), up to 50 IDs; an ID the server has no rule for is left out. The dashboard shows these for a built-in check that a policy pack's control maps ([ADR 0021](adr/0021-built-in-checks-under-a-pack-control.md)) |
 | `GET /api/v1/remediation?format=csv` | The fix order as a sheet: a row for each control that fails on a host, the controls in the order to fix them and each one's hosts longest failing first, with since when, the control's checks that fail on that host and how to fix them, from the server's rules (all the control's checks when none of the host's matches the control's own parameters; empty for a policy pack's control, whose checks the server does not know). `?lang=ko` for Korean, `?severity=` and `?area=` as on the page, which offers it |
 | `GET /api/v1/matrix` | The latest status of every control on every host, hosts that fail most first (each control with its `area`, for a built-in profile; `?severity=high` and `?area=files` keep the columns of a severity or an area); with `?format=csv`, a sheet for a spreadsheet (a row per host, a column per control, `?lang=ko` for Korean column titles; the dashboard offers it on the matrix page) |
-| `GET /api/v1/hosts/ID` | One host: its latest controls, and the history of its scans with the profile (all of them with `?profile=all`, or when it has none with it). `newestScan` is its latest scan, whichever profiles that has |
+| `GET /api/v1/hosts/ID` | One host: its latest controls, and the history of its scans with the profile (all of them with `?profile=all`, or when it has none with it) |
 | `GET /api/v1/waivers` | The [waivers kept by the server](#waivers-kept-by-the-server), those in force first and the one that ends first at the top, and how many match (`total`): each with its host or image, profile, control, revision, reason, last day, who made it and when, its `state` (`active`, `stale`, `expired` or `revoked`), what the latest result says of the control (`hostStatus`) and whether the waiver covers it now (`applies`), whether it ends within 14 days (`ending`), the title and `severity` of the control, how many waivers were made with it and how many of those are in force (`batchSize`, `batchInForce`), and `waivable` where another waiver could take its place. `counts` has how many match in each state, and `ending`, whichever states are asked for (`?state=`: one or more of the states and `ending`, separated by commas; `?host=ID`, `?batch=`, `?limit=100`, 500 at most, `?offset=`) |
 | `POST /api/v1/waivers`, `POST /api/v1/waivers/ID/revoke` | Makes and revokes such waivers, with an admin token: see [below](#waivers-kept-by-the-server) |
-| `POST /api/v1/hosts/ID/profiles/delete` | Deletes [the results of one profile](#deleting-the-results-of-one-profile) of a host, with an admin token |
 | `GET /api/v1/scans/ID` | A stored result, exactly as received; with `?format=csv`, the CSV report of `vmsctl scan --format csv` for a spreadsheet (the dashboard offers it in the history of a host) |
 | `GET /api/v1/diff?old=ID&new=ID` | What changed between two scans, as `vmsctl diff` |
 
@@ -363,9 +362,9 @@ The dashboard exchanges a read token for a session once: `POST /api/v1/login` wi
 `{"token": "hlt_api_..."}` (content type `application/json`) sets the `hl_session` cookie
 (`HttpOnly`, `SameSite=Strict`, and `Secure` over TLS), `POST /api/v1/logout` ends it, and
 `GET /api/v1/session` says whether it is still good, which token it acts with (`name` and `scope`, which the login answers too) and
-what that may do (`canScan`, `canWaive`, `canDelete`). A session ends after 8 hours without use or 24
+what that may do (`canScan`, `canWaive`). A session ends after 8 hours without use or 24
 hours in all, or when its token is revoked or expires; a token keeps at most 20 sessions. The cookie
-authenticates `GET` requests and, for a token that may, asking for a scan, making or revoking waivers and deleting the results of a profile: those only with a JSON
+authenticates `GET` requests and, for a token that may, asking for a scan and making or revoking waivers: those only with a JSON
 body and an `Origin` that is the server's own site, so a page of another site cannot do it for you. Logins are limited to 10 a minute per address. Behind a TLS proxy
 (`--plain-http --behind-proxy`) the server trusts `X-Forwarded-Proto` for the `Secure` attribute and
 the last `X-Forwarded-For` address as the client: only turn it on when a proxy really sits in front.
@@ -515,7 +514,8 @@ version you replace can still open. The commands that change the database (`toke
 the database, `run` included, refuses one that a newer vmsctl has migrated (exit 2) and leaves it as it is: to
 go back to an earlier release, stop the server and restore the backup you took before the upgrade. Upgrade the
 server before running a newer binary's commands that change the database: a server of an earlier release that is
-still running on the database they migrated may refuse results.
+still running on the database they migrated may refuse results, and may accept again those that [were deleted](#deleting-the-results-of-one-profile) with
+their profile.
 
 **Size.** One SQLite file holds the fleet. With 2,000 hosts scanned daily for a week (14,000 results, about 850 MiB of JSON), each page of the dashboard answers in half a second or less on a laptop, with 5,000 waivers kept by the server too (v1.3; measure your own with `VMSCTL_LOAD_HOSTS=2000 VMSCTL_LOAD_WAIVERS=5000 go test ./internal/server -run TestLoadReadAPI -v` in a checkout). The sheet of the fix order takes longer, under one second. The time grows with the number of hosts; a longer history adds little (four weeks instead of one: the same for most pages, a control's page up to half again as long, the 30-day trend 0.1 to 0.3 seconds), except to the sheet of the fix order, which reads it (four weeks: under two seconds). For the trend, the server keeps in memory what the hosts reported in the scans of the days it shows, about 10 MiB for 2,000 hosts and four weeks and 128 MiB at most, and reads it in the background when it starts, in one to two seconds (more when the system has not read the file since it booted); a trend asked for before that takes as long ([ADR 0025](adr/0025-reported-statuses-in-memory.md)).
 
@@ -676,27 +676,27 @@ has one may then mean another host or result.
 
 ### Deleting the results of one profile
 
-A host that is not scanned with a profile any more keeps its last result of it, and keeps counting in the numbers of that profile. An admin
-can delete what the host reported of it, and leave the rest of the host as it is ([ADR 0028](adr/0028-the-latest-result-of-each-profile.md)):
+A host that is not scanned with a profile any more keeps its last result of it, and keeps counting in the numbers of that profile. On the server's
+machine, what the host reported of that profile can be deleted, and the rest of the host stays as it is
+([ADR 0028](adr/0028-the-latest-result-of-each-profile.md)):
 
-- **In the dashboard**, on the host's page: *More about it* lists the results by profile, with *Delete its results* beside each one that the
-  host's latest scan was not made with. It says what goes, and asks once more.
-- **Over the API**, with an `admin` token: `POST /api/v1/hosts/ID/profiles/delete` with `{"profile": "essentials"}`. The answer says how many
-  `scans` were deleted, how many were `kept` for their other profiles, and how many `waivers` were revoked.
-- **On the server's machine:** `vmsctl server host delete --db server.db 4 --profile essentials --yes`.
+```sh
+vmsctl server host delete --db server.db 4 --profile essentials --yes
+```
 
 It cannot be undone, so make a backup first. What happens:
 
-- A profile of the host's **latest scan is refused** (409 over the API): the next scan would bring it back. Change the schedule first and let the
+- A profile of the host's **latest scan is refused**: the next scan would bring it back. Change the schedule first and let the
   host scan once without it. The server cannot see a schedule: a profile that is scanned on one of its own can be deleted between two scans, and is back with
-  the next, without its history and its waivers. The dashboard warns when the last result is less than 7 days old.
+  the next, without its history and its waivers.
 - A scan with this profile only is deleted. **A scan with other profiles too is kept**: its document is as the host sent it, and may have
   signed it, so it is not cut. It does not count for the deleted profile any more, in any page, sheet, trend or webhook event, but
   `GET /api/v1/scans/ID`, its CSV and the comparison of two scans still have everything that is in the document. To be rid of the document as
   well, prune it (`server prune`; the latest scan of each remaining profile always stays) or delete the host.
 - The [waivers](#waivers-kept-by-the-server) of the profile on this host are revoked.
-- The audit table says who did it, and until when results were deleted. No result of the profile that the host started before that is accepted again,
+- The audit table says so, and until when results were deleted. No result of the profile that the host started before that is accepted again,
   signed or not. A later one is: the host starts to have the profile anew.
+- A server that runs meanwhile needs no restart; its trend can show the deleted results for up to 30 seconds more.
 - `vmsctl server verify` reads the deletion in the audit table, and goes on finding every other difference between a kept document and what is shown of it.
 
 ## Tokens
@@ -706,16 +706,16 @@ vmsctl server token list   --db server.db
 vmsctl server token revoke --db server.db 3
 vmsctl server token create --db server.db --name ci --any-host --expires-in 2160h
 vmsctl server token create --db server.db --name ops --scope operator --any-host   # reads, and asks agents for scans
-vmsctl server token create --db server.db --name kim --scope admin                 # what an operator may, makes and revokes waivers, and deletes the results of a profile
+vmsctl server token create --db server.db --name kim --scope admin                 # what an operator may, and makes and revokes waivers
 ```
 
-| Scope | Sends results | Reads | Asks agents for scans | Makes and revokes [waivers](#waivers-kept-by-the-server) | Deletes [the results of one profile](#deleting-the-results-of-one-profile) |
-|---|---|---|---|---|---|
-| `ingest` | yes | | | | |
-| `api` | | yes | | | |
-| `operator` | | yes | yes | | |
-| `admin` | | yes | yes | yes | yes |
+| Scope | Sends results | Reads | Asks agents for scans | Makes and revokes [waivers](#waivers-kept-by-the-server) |
+|---|---|---|---|---|
+| `ingest` | yes | | | |
+| `api` | | yes | | |
+| `operator` | | yes | yes | |
+| `admin` | | yes | yes | yes |
 
-Give each admin a token of their own: a waiver and the audit table name the token that made the change, and a token that several
+Give each admin a token of their own: a waiver and its row in the audit table name the token that made it, and a token that several
 people share, or that a [proxy](#signing-people-in-with-your-companys-identity) adds for everyone, does not say who it was. Tokens, hosts
-and pruning are managed on the server's machine only: no token can make another token or delete a whole host.
+and pruning are managed on the server's machine only: no token can make another token or delete a host or its results.

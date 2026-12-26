@@ -81,8 +81,7 @@ everything but the trend, which takes the server longer and is asked for after i
 It answers how the host is, what is wrong with it and how to fix that. An image has the same page.
 
 - **The head** is the name with the pass rate and the one before, then what the latest result says of the host in one line, and the
-  actions at the right. What is seldom looked at (IDs, keys, versions, digests, the results by profile) is folded.
-  What is deleted there is asked for once more in a form that says what goes, with the focus on *Close*.
+  actions at the right. What is seldom looked at (IDs, keys, versions, digests) is folded.
 - **Three tabs:** the controls, what changed since the previous scan, and the history. The comparison with another host takes their
   place while it is open. The tab, the open control and what is compared are in the address. A tab and a comparison are steps
   for the back button; going through the controls is not.
