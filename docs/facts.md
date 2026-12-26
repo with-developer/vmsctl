@@ -429,7 +429,7 @@ instances of Postfix that main.cf names.
 | Path | Type | |
 |---|---|---|
 | `postfix.present` | bool | Present is false when /etc/postfix/main.cf does not exist. |
-| `postfix.settings` | map of setting | Settings are the parameters set in main.cf (the last assignment wins, as in Postfix) and the defaults of the ones the checks read. disable_vrfy_command is that of a service of master.cf that answers VRFY, when an option there decides it, or that of another instance that is started and answers it, when the first one does not. |
+| `postfix.settings` | map of setting | Settings are the parameters set in main.cf (the last assignment wins, as in Postfix) and the defaults of the ones the checks read. disable_vrfy_command is that of a service of master.cf that answers VRFY, when an option there decides it, or that of another instance that is started and answers it, when the first one does not. It is yes or no; any other value is not shown, only that it is neither. |
 | `postfix.settings{}.value` | string | Value is the effective value as text. |
 | `postfix.settings{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `postfix.settings{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |

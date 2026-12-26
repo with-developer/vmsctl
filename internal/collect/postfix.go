@@ -30,7 +30,8 @@ type Postfix struct {
 	// as in Postfix) and the defaults of the ones the checks read.
 	// disable_vrfy_command is that of a service of master.cf that answers VRFY,
 	// when an option there decides it, or that of another instance that is started
-	// and answers it, when the first one does not.
+	// and answers it, when the first one does not. It is yes or no; any other value
+	// is not shown, only that it is neither.
 	Settings map[string]facts.Setting `json:"settings"`
 	// RelayProblems say why the configuration lets anyone relay mail
 	// through the server, one sentence each; empty when it does not.
@@ -73,7 +74,7 @@ type postfixCollector struct{}
 
 func (postfixCollector) Name() string { return "postfix" }
 
-// Version 6 reads the other instances of Postfix (#746).
+// Version 6 reads the other instances of Postfix (#746), and does not show a disable_vrfy_command that is neither yes nor no.
 func (postfixCollector) Version() int          { return 6 }
 func (postfixCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (postfixCollector) Type() reflect.Type    { return reflect.TypeFor[Postfix]() }
@@ -539,8 +540,14 @@ func parsePostfix(dir string, data []byte, settings map[string]facts.Setting) po
 	return conf
 }
 
+// What postfixBool gives for a value that is neither yes nor no. It does not say the value, whose macros may have been expanded to a password.
+const (
+	postfixNoBool     = "(not yes or no)"
+	postfixMacroValue = "(not yes or no, with a $ macro that is not followed)" // the $ tells answersVRFY
+)
+
 // postfixBool normalizes a Postfix boolean (yes, no, on, off, true, false, 1, 0,
-// in any case) to yes or no; anything else is left as it is.
+// in any case) to yes or no.
 func postfixBool(v string) string {
 	switch strings.ToLower(strings.TrimSpace(v)) {
 	case "yes", "on", "true", "1":
@@ -548,7 +555,10 @@ func postfixBool(v string) string {
 	case "no", "off", "false", "0":
 		return "no"
 	}
-	return v
+	if strings.Contains(v, "$") {
+		return postfixMacroValue
+	}
+	return postfixNoBool
 }
 
 var postfixMacro = regexp.MustCompile(`\$(?:\{([A-Za-z_0-9]+)\}|\(([A-Za-z_0-9]+)\)|([A-Za-z_0-9]+))`)

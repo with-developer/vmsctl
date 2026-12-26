@@ -2,6 +2,7 @@ package collect
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
@@ -93,7 +94,7 @@ func TestPostfixKeepsNoCredentials(t *testing.T) {
 }
 
 func TestPostfixVRFYValues(t *testing.T) {
-	for in, want := range map[string]string{"yes": "yes", "YES": "yes", "Yes": "yes", "on": "yes", "true": "yes", "1": "yes", "no": "no", "off": "no", "0": "no", "$other": "$other"} {
+	for in, want := range map[string]string{"yes": "yes", "YES": "yes", "Yes": "yes", "on": "yes", "true": "yes", "1": "yes", "no": "no", "off": "no", "0": "no", "$other": postfixMacroValue, "maybe": postfixNoBool, "": postfixNoBool} {
 		p := collectPostfix(t, postfixConf("disable_vrfy_command = "+in+"\n"))
 		if got := p.Settings["disable_vrfy_command"].Value; got != want {
 			t.Errorf("disable_vrfy_command = %s gives %q, want %q", in, got, want)
@@ -760,6 +761,60 @@ func TestPostfixInstanceFiles(t *testing.T) {
 	}
 	if f := postfixFacts(t, host(first+"multi_instance_directories ="+many.String()+"\n", "", "")); !strings.Contains(fmt.Sprint(f.Value.(*Postfix).RelayReview), "too many") {
 		t.Errorf("many instances: %+v", f)
+	}
+}
+
+// disable_vrfy_command is shown as yes or no only: the macros of any other value may have been expanded to a password. What the check says is that of
+// the value, as before.
+func TestPostfixVRFYValueIsNotShown(t *testing.T) {
+	const (
+		secret = "Sup3r-Secret"
+		login  = "smtp_sasl_password_maps = static:user:" + secret + "\n"
+		named  = "disable_vrfy_command = $smtp_sasl_password_maps\n"
+		inside = "disable_vrfy_command = ${x?$smtp_sasl_password_maps}\n"
+		quiet  = "disable_vrfy_command = yes\n"
+		other  = quiet + "multi_instance_wrapper = x\nmulti_instance_directories = /etc/postfix-out\n"
+		on     = "multi_instance_enable = yes\n"
+		smtp   = "smtp inet n - y - - smtpd"
+		option = smtp + " -o disable_vrfy_command=$smtp_sasl_password_maps\n"
+		unit   = "/lib/systemd/system/postfix.service"
+	)
+	for _, tt := range []struct {
+		name, main, master string
+		out, outMaster     string // of the other instance
+		want               engine.Status
+	}{
+		{"main.cf", login + named, smtp + "\n", "", "", engine.StatusFail},
+		{"a literal value", "disable_vrfy_command = " + secret + "\n", smtp + "\n", "", "", engine.StatusFail},
+		{"a macro that is not followed", login + inside, smtp + "\n", "", "", engine.StatusError},
+		{"an option", login + quiet, option, "", "", engine.StatusFail},
+		{"the main.cf of another instance", other, smtp + "\n", on + login + named, smtp + "\n", engine.StatusFail},
+		{"a macro that is not followed there", other, smtp + "\n", on + login + inside, smtp + "\n", engine.StatusError},
+		{"an option there", other, smtp + "\n", on + login + quiet, option, engine.StatusFail},
+		{"another instance that is not enabled", other, smtp + "\n", login + named, smtp + "\n", engine.StatusError},
+		{"the parameters of the relay checks", login + quiet + "mynetworks = $smtp_sasl_password_maps, 0.0.0.0/0, ${x?$smtp_sasl_password_maps}\n" +
+			"relay_domains = $smtp_sasl_password_maps, /$smtp_sasl_password_maps\nsmtpd_relay_restrictions = $smtp_sasl_password_maps, permit\n" +
+			"multi_instance_directories = /$smtp_sasl_password_maps, $smtp_sasl_password_maps\n", smtp + "\n", "", "", engine.StatusError},
+	} {
+		m := fixtureFS(t, "ubuntu-24.04").AddFile(postfixMainCF, tt.main, 0o644, 0, 0).AddFile(postfixMasterCF, tt.master, 0o644, 0, 0).
+			AddFile("/etc/postfix-out/main.cf", tt.out, 0o644, 0, 0).AddFile("/etc/postfix-out/master.cf", tt.outMaster, 0o644, 0, 0).
+			AddFile(unit, "[Service]\nExecStart=/usr/sbin/postfix start\n[Install]\nWantedBy=multi-user.target\n", 0o644, 0, 0).
+			AddSymlink("/etc/systemd/system/multi-user.target.wants/postfix.service", unit)
+		res := scanProfile(t, hostfs.NewTestHost(m, nil, false), "kisa-2026")
+		if vrfy := res["services.postfix-no-vrfy"]; vrfy.Status != tt.want {
+			t.Errorf("%s: %s (%s), want %s", tt.name, vrfy.Status, vrfy.Reason, tt.want)
+		}
+		f := postfixFacts(t, m)
+		p := f.Value.(*Postfix)
+		for what, v := range map[string]any{"results": res, "facts": p, "notes": f.Skipped} {
+			text, err := json.Marshal(v)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(text), secret) {
+				t.Errorf("%s: the %s show the value: %s", tt.name, what, text)
+			}
+		}
 	}
 }
 
