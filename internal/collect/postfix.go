@@ -42,8 +42,9 @@ type Postfix struct {
 	// are not followed, every domain in relay_domains, mydestination or
 	// virtual_mailbox_domains with recipients that are listed or a transport that
 	// may send the mail on, and other instances of Postfix whose configuration
-	// cannot be read, or that have a problem and may not be started, or have a
-	// service on the network that is not judged (qmqpd), one sentence each.
+	// cannot be read, or that have a problem and may not be started, one sentence
+	// each; and the services of any instance on the network that are not judged
+	// (qmqpd).
 	RelayReview []string `json:"relay_review"`
 }
 
@@ -113,10 +114,10 @@ func (postfixCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fac
 	var relay *postfixRelay
 	if off { // what main.cf has decides nothing
 		relay = &postfixRelay{fsys: h.FS, main: conf, read: map[string]*postfixMatchList{}}
-		relay.otherServices(services)
 	} else {
 		relay = newPostfixRelay(h.FS, conf, services)
 	}
+	relay.otherServices(services)
 	switch {
 	case off:
 		_, source, _ := conf.get("master_service_disable")
@@ -783,13 +784,25 @@ func readFailure(err error) error {
 	return errors.New("read error")
 }
 
+// readPostfixFile reads a file that main.cf names, and returns its clean path. ".." behind a link is the directory above what the link
+// leads to, so the links of such a path are followed.
+func readPostfixFile(fsys hostfs.FS, name string) (string, []byte, error) {
+	at := path.Clean(name)
+	if slices.Contains(strings.Split(name, "/"), "..") {
+		if at = hostfs.RealPath(fsys, name, nil); at == "" {
+			return "", nil, &fs.PathError{Op: "open", Path: name, Err: errors.New("its path leads to nothing that can be read")}
+		}
+	}
+	data, err := fsys.ReadFile(at)
+	return at, data, err
+}
+
 func (l *postfixMatchList) readFile(name, source string, excluded bool, nesting int) {
 	if *l.files++; nesting >= postfixMaxNesting || *l.files > postfixMaxFiles {
 		l.cannotJudge("names too many files (%s)", source)
 		return
 	}
-	name = path.Clean(name)
-	data, err := l.fsys.ReadFile(name)
+	name, data, err := readPostfixFile(l.fsys, name)
 	if err != nil {
 		l.cannotJudge("names a file that cannot be read (%s): %v", source, readFailure(err))
 		return
@@ -821,7 +834,7 @@ func (l *postfixMatchList) table(tok, source string) {
 	case slices.Contains([]string{"hash", "btree", "lmdb", "cdb", "dbm", "sdbm", "texthash", "inline"}, kind):
 		// Exact keys: a list of addresses or domains, however long.
 	case kind == "cidr" && l.addresses && strings.HasPrefix(name, "/"):
-		l.cidrTable(path.Clean(name), source)
+		l.cidrTable(name, source)
 	case slices.Contains(postfixTableTypes, kind):
 		l.review = l.say(l.review, "has a %s table, which is not followed (%s)", kind, source)
 	default:
@@ -838,7 +851,7 @@ var postfixTableTypes = []string{
 
 // cidrTable looks for a pattern that matches everything in a cidr_table(5).
 func (l *postfixMatchList) cidrTable(name, source string) {
-	data, err := l.fsys.ReadFile(name)
+	name, data, err := readPostfixFile(l.fsys, name)
 	if err != nil {
 		l.cannotJudge("has a cidr table that cannot be read (%s): %v", source, readFailure(err))
 		return

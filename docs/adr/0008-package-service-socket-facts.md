@@ -603,8 +603,9 @@ On a mounted root and in an image nothing runs `sshd -T`, so every setting that 
 - **Which services it has**: those that `master_service_disable` leaves. The first pattern that matches decides (`inet`, `smtp/inet`, `smtp.inet`, in any case; `!` keeps the service). Postfix 2.10 (CentOS 7) does not know `smtp/inet`, so there the service counts as one that runs. `postmulti` creates an instance
   with `master_service_disable = inet`. Without an smtpd service it takes no mail from the network, and nothing of it is judged. That includes an smtpd behind postscreen (`pass`) when no
   `inet` service is left. A macro that is not followed there makes it unknown whether the service runs.
-- **Other services on the network**: qmqpd takes mail as well, and has no list that keeps it from relaying but its own. An `inet` service that is not smtpd or postscreen, and not one that is known to take no mail, is `MANUAL`.
-- **A path with `..`** is not followed: behind a link it leads elsewhere than its text says.
+- **Other services on the network**: qmqpd takes mail as well, and has no list that keeps it from relaying but its own. An `inet` service that is not smtpd or postscreen, and not one that is known to take no mail, is `MANUAL`, also in the first instance (issue #760: qmqpd 3.7 took a mail for another domain there).
+- **A path with `..`** is not followed for an instance: behind a link it leads elsewhere than its text says. For the files and cidr: tables of `mynetworks` and the other
+  lists the links are followed, as Postfix does (issue #760).
 - **Which are started**: `postfix start` starts those in `multi_instance_directories` with `multi_instance_enable = yes` in their own `main.cf`, by way of `multi_instance_wrapper`. Only these can make a `FAIL`. For any other
   (not enabled, no wrapper, only in `alternate_config_directories`, services that are not known) a problem stays `MANUAL` for relaying and `ERROR` for VRFY: a unit of its own or a person may start it.
 - **When none has a problem** the result is a `PASS`, whichever of them start. One whose files cannot be read keeps the results of before.
