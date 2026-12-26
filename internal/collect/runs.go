@@ -143,6 +143,8 @@ type commandReader struct {
 	// in any order, or not at all.
 	depends func(words []string, branch bool)
 	every   bool
+	// loops are the words that the loops of the text go over, for depends.
+	loops []string
 	// daemons is told of what runs, when it is set. functions are those of the script and of the files that it reads.
 	daemons   *daemonRuns
 	functions map[string]shellFunction
@@ -1351,6 +1353,9 @@ func (r *commandReader) simple(words []string, depth int) {
 	case "for", "select":
 		if len(words) > 1 {
 			r.lose(words[1])
+			if r.depends != nil {
+				r.loops = append(r.loops, words[min(3, len(words)):]...)
+			}
 			r.daemons.names(words[2:])
 			r.mentions(words[2:])
 		}
