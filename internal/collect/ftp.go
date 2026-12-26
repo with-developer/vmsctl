@@ -529,6 +529,9 @@ func ftpPAMDenies(ctx context.Context, fsys hostfs.FS, service string) (by strin
 	login := pamLogin{service: service, user: r.root(), caller: r.root()}
 	options := func(i int) []string {
 		rule := rules[i]
+		if rule.missing() {
+			return []string{"module_unknown"}
+		}
 		if list, ok := lists[i]; ok {
 			return list.results
 		}
@@ -555,7 +558,7 @@ func ftpPAMDenies(ctx context.Context, fsys hostfs.FS, service string) (by strin
 	var refusing []int // the rules that are there to refuse root
 	for i, rule := range rules {
 		letsPass := func(result string) bool { return result == "success" || result == "ignore" }
-		if rule.Module != "pam_deny.so" && !slices.ContainsFunc(options(i), letsPass) {
+		if rule.Module != "pam_deny.so" && !rule.missing() && !slices.ContainsFunc(options(i), letsPass) {
 			refusing = append(refusing, i)
 		}
 	}

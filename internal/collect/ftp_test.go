@@ -196,6 +196,28 @@ func TestFTPRootDeniedByPAM(t *testing.T) {
 	}
 }
 
+// A module that is not installed gives neither a success nor "ignore": on Debian 12 without pam_unix2, root gets in with the first stack.
+func TestFTPModuleNotInstalled(t *testing.T) {
+	const unix = "auth required pam_unix.so\n"
+	for name, tc := range map[string]struct{ stack, modules, by string }{
+		"it skips the list":      {"auth [success=ok default=1] pam_unix2.so\n" + pamFtpusers + unix, "permit unix listfile", ""},
+		"installed":              {"auth [success=ok default=1] pam_unix2.so\n" + pamFtpusers + unix, "permit unix unix2 listfile", "/etc/ftpusers"},
+		"not known":              {"auth [success=ok default=1] pam_unix2.so\n" + pamFtpusers + unix, "", "/etc/ftpusers"},
+		"it refuses everyone":    {"auth required pam_x.so\n" + unix, "permit unix", "/etc/pam.d/vsftpd"},
+		"it does not matter":     {"auth optional pam_x.so\n" + pamFtpusers + unix, "permit unix listfile", "/etc/ftpusers"},
+		"another one lets in":    {"auth sufficient pam_sss.so\n-auth optional pam_x.so\nauth required pam_deny.so\n", "permit sss deny", ""},
+		"no module for the list": {"auth optional pam_listfile.so item=user sense=deny file=/etc/ftpusers\n" + unix, "permit unix", ""},
+	} {
+		files := map[string]string{"/etc/pam.d/vsftpd": tc.stack, "/etc/ftpusers": "root\n"}
+		for _, module := range strings.Fields(tc.modules) {
+			files["/usr/lib64/security/pam_"+module+".so"] = "x"
+		}
+		if f, complete := collectFTP(t, vsftpd("pam_service_name=vsftpd\n", files)); f.RootDeniedBy != tc.by || !complete {
+			t.Errorf("%s: denied by %q (complete %v), want %q", name, f.RootDeniedBy, complete, tc.by)
+		}
+	}
+}
+
 // Which file has the auth rules of the service.
 func TestFTPServiceFile(t *testing.T) {
 	const open = "auth required pam_unix.so\n"

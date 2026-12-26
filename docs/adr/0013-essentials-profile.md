@@ -297,3 +297,16 @@ sets it to 0, keep their verdicts.
 - **When the files have none enforced** it is a `FAIL` on a mounted root and in a container, but an `ERROR` where snapd, a container engine, libvirt or LXC is installed, which load profiles from
   elsewhere. On a running host without root it is an `ERROR`: the kernel may have others.
 - **In a container** the check says what it said before when a profile of its files is enforced. `apparmor.service` loads none in Docker or Podman, whose engine confines the container as a whole.
+
+## Amendment: PAM modules that are not installed, and other rare results (2026-12-26, issue #697, decided by the maintainer)
+
+The checks of the umask, su, the lockout, new passwords and the root login of vsftpd evaluate the stacks as libpam does, and took some results of modules for a success. A control such as
+`[success=ok default=1]` tells them apart, so a rule was skipped and the check passed. Tried with calls of libpam on CentOS 7, Rocky Linux 9, Debian 12 and Ubuntu 26.04:
+
+- **A module that is not installed** gives `module_unknown`, also behind a `-`. `requisite pam_cap.so` between pam_unix and the `authfail` line, without libpam-cap, ends the stack before the failure
+  is counted; an installed pam_cap gives a success or `ignore`. A module counts as not installed only when the directory of the modules is there (it has `pam_permit.so`): a mounted root or an image can be without it.
+  A module with a path of its own is taken to be there.
+- **A type of rules that a module has no function for** gives the same: pam_rootok for sessions, pam_shells for passwords. The list is from the names in the installed modules.
+- **Sessions**: `pam_limits.so conf=`, `pam_env.so conffile=`, `pam_loginuid.so require_auditd` and `pam_namespace.so require_selinux` fail or are ignored without the file, auditd or SELinux. Both results are tried;
+  where the umask depends on them, the check is an `ERROR`. The other modules that let a login pass can fail on a broken system too, which is not tried.
+- `pam_localuser.so` in the lockout check stays a success: accounts that are not in /etc/passwd are left to their directory, as the check says.

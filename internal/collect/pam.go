@@ -84,6 +84,8 @@ type PAMRule struct {
 	// Scope names the substack a rule came from ("" for the service's own
 	// stack): a sufficient or done result only ends its own scope.
 	Scope string `json:"scope"`
+	// absent is true when the module is not installed.
+	absent bool
 }
 
 // PasswordPolicy is the effective configuration of the module that enforces
@@ -153,7 +155,7 @@ var secretArg = regexp.MustCompile(`(?i)^(.*[_-])?(secret|pass|passwd|password|p
 type pamCollector struct{}
 
 func (pamCollector) Name() string          { return "pam" }
-func (pamCollector) Version() int          { return 4 }
+func (pamCollector) Version() int          { return 5 }
 func (pamCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (pamCollector) Type() reflect.Type    { return reflect.TypeFor[PAM]() }
 
@@ -306,6 +308,7 @@ type pamReader struct {
 	odd      oddLines        // of the stacks read since it was reset
 	accounts []pamAccount    // see passwordAccounts
 	libpam   map[string]bool // see readsDir
+	modules  []string        // see lacksModule
 	// unknown are policy fields that could not be decided, while the stacks
 	// are complete; notes say why.
 	unknown map[string]bool
@@ -514,7 +517,7 @@ func (r *pamReader) read(file, onlyType, scope string, depth int) ([]PAMRule, er
 		if cut && slices.Contains(argModules, strings.TrimSuffix(module, "\r")) {
 			r.skip(src + ": an argument with the name of a credential hides the options of " + strings.TrimSuffix(module, "\r"))
 		}
-		rules = append(rules, PAMRule{Type: typ, Control: control, Module: module, Args: args, Source: src, Scope: scope})
+		rules = append(rules, PAMRule{Type: typ, Control: control, Module: module, Args: args, Source: src, Scope: scope, absent: r.lacksModule(f[2])})
 		if len(rules) > maxPAMRules {
 			r.skip(file + ": too many rules")
 			return rules, nil
@@ -629,9 +632,58 @@ func (rule PAMRule) endsInCR() bool {
 	return strings.HasSuffix(slices.Concat([]string{rule.Module}, rule.Args)[len(rule.Args)], "\r")
 }
 
-// missing reports whether the module cannot be there: its name ends in the CR
-// of a line without arguments, in a file with CRLF line ends.
-func (rule PAMRule) missing() bool { return strings.HasSuffix(rule.Module, "\r") }
+// missing reports whether libpam has nothing to call for the rule, which is "module_unknown" for its control, also behind a "-": the module is
+// not installed or does nothing for this type of rules, or its name ends in the CR of a line without arguments, in a file with CRLF line ends.
+func (rule PAMRule) missing() bool {
+	return rule.absent || strings.HasSuffix(rule.Module, "\r") || slices.Contains(moduleLacks[rule.Type], rule.Module)
+}
+
+// moduleLacks are the modules of Linux-PAM, libcap and systemd without a function for a type of rules, by the names in the programs of
+// CentOS 7, Rocky Linux 9 and 10, Debian 12, and Ubuntu 24.04 and 26.04. pam_chroot is not among them: the one of Debian has all functions.
+var moduleLacks = map[string][]string{
+	"auth": {
+		"pam_cracklib.so", "pam_limits.so", "pam_loginuid.so", "pam_mkhomedir.so", "pam_motd.so", "pam_namespace.so", "pam_pwhistory.so",
+		"pam_pwquality.so", "pam_setquota.so", "pam_systemd.so", "pam_time.so", "pam_tty_audit.so", "pam_umask.so", "pam_xauth.so",
+	},
+	"password": {
+		"pam_cap.so", "pam_console.so", "pam_faildelay.so", "pam_faillock.so", "pam_ftp.so", "pam_group.so", "pam_issue.so",
+		"pam_keyinit.so", "pam_lastlog.so", "pam_limits.so", "pam_loginuid.so", "pam_mail.so", "pam_mkhomedir.so", "pam_motd.so", "pam_namespace.so",
+		"pam_nologin.so", "pam_rhosts.so", "pam_securetty.so", "pam_selinux.so", "pam_sepermit.so", "pam_setquota.so", "pam_shells.so", "pam_systemd.so",
+		"pam_tally2.so", "pam_time.so", "pam_timestamp.so", "pam_tty_audit.so", "pam_umask.so", "pam_userdb.so", "pam_wheel.so", "pam_xauth.so",
+	},
+	"session": {
+		"pam_cap.so", "pam_cracklib.so", "pam_faildelay.so", "pam_faillock.so", "pam_ftp.so", "pam_group.so", "pam_issue.so", "pam_nologin.so",
+		"pam_pwhistory.so", "pam_pwquality.so", "pam_rhosts.so", "pam_rootok.so", "pam_securetty.so", "pam_sepermit.so", "pam_shells.so",
+		"pam_tally2.so", "pam_time.so", "pam_userdb.so", "pam_wheel.so",
+	},
+}
+
+// lacksModule reports whether the module of a rule is not installed. That is known only when the directory of the modules is there, which has
+// pam_permit.so: a mounted root or an image can be without it.
+func (r *pamReader) lacksModule(module string) bool {
+	if r.modules == nil {
+		r.modules = []string{}
+		for _, dir := range libDirs {
+			dirs := []string{dir}
+			if hostfs.HasMeta(dir) {
+				dirs, _, _ = hostfs.Glob(r.fsys, dir)
+			}
+			for _, dir := range dirs {
+				if _, err := r.fsys.Stat(dir + "/security/pam_permit.so"); err == nil {
+					r.modules = append(r.modules, dir+"/security")
+				}
+			}
+		}
+		if slices.ContainsFunc(r.modules, func(dir string) bool { return strings.Contains(dir, "-linux-gnu") }) {
+			r.modules = append(r.modules, "/lib/security", "/usr/lib/security") // where libpam of Debian looks next
+		}
+	}
+	// One with a path of its own may be on a file system that is not mounted.
+	return len(r.modules) > 0 && !strings.Contains(module, "/") && !strings.HasSuffix(module, "\r") && !slices.ContainsFunc(r.modules, func(dir string) bool {
+		_, err := r.fsys.Stat(path.Join(dir, module))
+		return !errors.Is(err, fs.ErrNotExist)
+	})
+}
 
 // credential matches the name of a credential and "=", wherever they are in a
 // text: "[debug secret = value]", "secret= value".
@@ -642,7 +694,8 @@ var pamExecOptions = regexp.MustCompile(`^(?:debug|expose_authtok|seteuid|quiet|
 
 // argModules are the modules whose arguments decide a policy, or what the module gives.
 var argModules = slices.Concat(passwordModules, []string{
-	"pam_cracklib.so", "pam_faillock.so", "pam_listfile.so", "pam_pwhistory.so", "pam_pwquality.so", "pam_succeed_if.so", "pam_tally2.so", "pam_umask.so", "pam_usertype.so", "pam_wheel.so",
+	"pam_cracklib.so", "pam_env.so", "pam_faillock.so", "pam_limits.so", "pam_listfile.so", "pam_loginuid.so", "pam_namespace.so", "pam_pwhistory.so", "pam_pwquality.so",
+	"pam_succeed_if.so", "pam_tally2.so", "pam_u2f.so", "pam_umask.so", "pam_usertype.so", "pam_wheel.so",
 })
 
 // redactArgs replaces the values of credential arguments, and pam_exec's
@@ -743,6 +796,10 @@ func (r *pamReader) rejecting(rules []PAMRule, is func(PAMRule) bool, field stri
 	unsure := ""
 	for i, rule := range rules {
 		if !is(rule) {
+			continue
+		}
+		if rule.missing() {
+			p.Ignored = append(p.Ignored, rule.Module+" at "+rule.Source+": the module is not installed, or has nothing for passwords")
 			continue
 		}
 		rejects, why := false, ""

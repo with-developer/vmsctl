@@ -152,6 +152,10 @@ func TestPAMPlainBeforeQuality(t *testing.T) {
 		"password optional pam_mail.so\n":                   "pam_pwquality.so",
 		"password required pam_warn.so\n":                   "pam_pwquality.so",
 		"password [success=ok default=1] pam_permit.so\n":   "pam_pwquality.so",
+		"password [success=ok default=1] pam_shells.so\n":   "",
+		"password [success=ok default=1] pam_wheel.so\n":    "",
+		"password optional pam_shells.so\n":                 "pam_pwquality.so",
+		"password [success=ok default=1] pam_rootok.so\n":   "pam_pwquality.so",
 	} {
 		m := hostfs.NewMemFS().AddFile("/etc/pam.d/passwd", line+quality, 0o644, 0, 0).AddFile("/usr/lib64/libpwquality.so.1", "minlen\x00enforcing\x00", 0o755, 0, 0)
 		if p := pamFacts(t, m); p.PasswordQuality.Module != want || p.Effective["password_hash"].Value != "sha512" {
@@ -191,6 +195,57 @@ func TestPAMPlainUnsureForPassword(t *testing.T) {
 		if got != want {
 			t.Errorf("%s: %q, want %q (%v)", stack, got, want, p.PasswordQuality.Ignored)
 		}
+	}
+}
+
+// A module that is not installed gives "module_unknown", also behind a "-". Each stack was tried on Debian 12, which has no pam_unix2 and,
+// without libpam-cap, no pam_cap.
+func TestPAMModuleNotInstalled(t *testing.T) {
+	const dir = "/usr/lib/aarch64-linux-gnu/security/"
+	const wheel, unix = "auth required pam_wheel.so use_uid\n", "auth required pam_unix.so\n"
+	const between = "auth required pam_faillock.so preauth\nauth [success=2 default=ignore] pam_unix.so\nauth requisite pam_cap.so\nauth [default=die] pam_faillock.so authfail\nauth required pam_permit.so\n"
+	const locks, counts = "locks", "no pam_faillock.so line counts a failed login"
+	for name, tc := range map[string]struct {
+		su, login string
+		modules   string // that are there, "" when it is not known
+		wheel     string
+		lockout   string
+	}{
+		"not installed":            {"auth [success=ok default=1] pam_unix2.so\n" + wheel + unix, between, "permit unix wheel faillock", "not restricted: pam_wheel.so is not reached: a rule before it skips it", counts},
+		"with a dash":              {"-auth [success=ok default=1] pam_unix2.so\n" + wheel + unix, between, "permit unix wheel faillock", "not restricted: pam_wheel.so is not reached: a rule before it skips it", counts},
+		"installed":                {"auth [success=ok default=1] pam_unix2.so\n" + wheel + unix, between, "permit unix unix2 wheel faillock cap", "restricted", locks},
+		"optional":                 {"auth optional pam_unix2.so\n" + wheel + unix, strings.Replace(between, "requisite", "optional", 1), "permit unix wheel faillock", "restricted", locks},
+		"no directory of modules":  {"auth [success=ok default=1] pam_unix2.so\n" + wheel + unix, between, "", "restricted", locks},
+		"only some of the modules": {"auth [success=ok default=1] pam_unix2.so\n" + wheel + unix, between, "faillock", "restricted", locks},
+		"a path of its own":        {"auth [success=ok default=1] /opt/x/pam_unix2.so\n" + wheel + unix, between, "permit unix wheel faillock cap", "restricted", locks},
+	} {
+		m := lockHost(tc.login, "").AddFile("/etc/pam.d/su", tc.su, 0o644, 0, 0)
+		for _, module := range strings.Fields(tc.modules) {
+			m.AddFile(dir+"pam_"+module+".so", "/etc/security/faillock.conf", 0o644, 0, 0)
+		}
+		if got := pamFacts(t, m).Effective["su_wheel"].Value; got != tc.wheel {
+			t.Errorf("%s: su %q, want %q", name, got, tc.wheel)
+		}
+		if got, _ := lockoutState(t, m, "login"); !strings.HasPrefix(got, tc.lockout) {
+			t.Errorf("%s: login %q, want %q", name, got, tc.lockout)
+		}
+	}
+
+	// libpam of Debian and Ubuntu looks in /lib/security too, and that of the others does not.
+	for permit, want := range map[string]string{dir: "restricted", "/usr/lib64/security/": "not restricted: pam_wheel.so is not reached: a rule before it skips it"} {
+		m := lockHost("", "").AddFile("/etc/pam.d/su", "auth [success=ok default=1] pam_unix2.so\n"+wheel+unix, 0o644, 0, 0).AddFile("/lib/security/pam_unix2.so", "", 0o644, 0, 0)
+		for _, module := range []string{"permit", "unix", "wheel"} {
+			m.AddFile(permit+"pam_"+module+".so", "", 0o644, 0, 0)
+		}
+		if got := pamFacts(t, m).Effective["su_wheel"].Value; got != want {
+			t.Errorf("a module in /lib/security next to %s: su %q, want %q", permit, got, want)
+		}
+	}
+
+	// The reason says so for a rule for passwords.
+	m := lockHost("", "").AddFile("/etc/pam.d/passwd", "password optional pam_pwquality.so\npassword required pam_unix.so\n", 0o644, 0, 0).AddFile(dir+"pam_permit.so", "", 0o644, 0, 0)
+	if got := pamFacts(t, m).PasswordQuality.Ignored; len(got) != 1 || !strings.HasSuffix(got[0], "passwd:1: the module is not installed, or has nothing for passwords") {
+		t.Errorf("pam_pwquality that is not installed: %q", got)
 	}
 }
 
