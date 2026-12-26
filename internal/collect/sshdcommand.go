@@ -10,6 +10,10 @@ import (
 	"github.com/with-developer/vmsctl/internal/hostfs"
 )
 
+// maxImageCommandWork bounds the work on the command of an image, in bytes read. It runs no scripts that are followed, so it
+// needs much less than maxCommandWork.
+const maxImageCommandWork = 1 << 20
+
 // sshdOfCommand looks for options of sshd in the command that a container of
 // an image runs: ENTRYPOINT and CMD, with the text of "sh -c" as a shell reads
 // it. Scripts that it runs are not read. problem says that the configuration
@@ -25,7 +29,7 @@ func sshdOfCommand(ctx context.Context, fsys hostfs.FS, command []string) (keys 
 		return nil, false, ""
 	}
 	started, open := false, false // an sshd, and a program that is not known
-	r := &commandReader{units: newUnitFiles(ctx, fsys, false), vars: map[string]string{}, lost: map[string]bool{}, work: maxCommandWork}
+	r := &commandReader{units: newUnitFiles(ctx, fsys, false), vars: map[string]string{}, lost: map[string]bool{}, work: maxImageCommandWork}
 	r.env = func(string) (string, varState) { return "", varUnknown }
 	depth := 0
 	r.depends = func(words []string, _ bool) {
