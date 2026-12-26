@@ -260,11 +260,11 @@ func (w *pathWalk) inner(st *shellState) {
 	for name, texts := range st.vars {
 		if slices.Contains([]string{"PATH", "HOME", "UID", "EUID"}, name) { // exported, or set by bash again
 			inner.vars[name] = texts
-		} else if exported := w.lookup(st, "+"+name); !slices.Equal(exported, shellTexts{unsetText}) && !strings.HasPrefix(texts[0], listText) { // nor is an array
+		} else if exported := w.lookup(st, "+"+name); !slices.Equal(exported, shellTexts{unsetText}) {
 			if slices.Contains(exported, unsetText) {
 				texts = union(texts, shellTexts{unsetText})
 			}
-			inner.vars[name] = texts
+			inner.vars[name] = notList(texts)
 		}
 	}
 	w.ended, w.noLogin = nil, true
@@ -459,7 +459,7 @@ func stripMarks(text string) string {
 // plainText replaces the bytes that stand for something here.
 func plainText(text string) string {
 	return strings.Map(func(r rune) rune {
-		if r < 7 {
+		if r < 8 {
 			return '?'
 		}
 		return r
@@ -621,6 +621,8 @@ func (w *pathWalk) lookup(st *shellState, name string) shellTexts {
 		return shellTexts{"linux-gnu"}
 	case name == "BASH":
 		return shellTexts{"/bin/bash", "/usr/bin/bash"} // how it was started
+	case name == "BASH_VERSINFO": // the first of the array, of any supported distribution
+		return shellTexts{"4", "5"}
 	case name == "BASH_VERSION":
 		return shellTexts{"5" + unknownText}
 	case name == "#":
@@ -971,6 +973,7 @@ func (w *pathWalk) node(n *shellNode, st *shellState) shellFlow {
 
 func (w *pathWalk) branches(n *shellNode, st *shellState) (out *shellState) {
 	var cond shellFlow
+	start, read := st, len(w.scanner.read)
 	for _, part := range n.parts {
 		switch part.word {
 		case "then":
@@ -982,6 +985,9 @@ func (w *pathWalk) branches(n *shellNode, st *shellState) (out *shellState) {
 		default: // if, elif
 			cond = w.list(part.nodes, st)
 		}
+	}
+	if len(w.scanner.read) > read && !w.gaveUp { // if [ -f X ]; then . X; fi: once a file is read, it is there
+		return w.branches(n, start)
 	}
 	after := w.join(out, st)
 	if out != nil && len(n.parts) == 2 && slices.EqualFunc(n.parts[0].nodes, stockBashrcGuard, isWritten) {
@@ -1387,7 +1393,7 @@ func (w *pathWalk) expand(st **shellState, raw string, quoted bool) shellTexts {
 			case printsColonRe.MatchString(rest[:n]): // $(echo .:/opt)/bin
 				add(shellTexts{lostText}, false)
 			default:
-				add(shellTexts{w.content(*st, rest[:n])}, false)
+				add(shellTexts{unknownText}, false)
 			}
 			i += n
 		case c == '$' && shellNameRe.MatchString(rest[1:]):
@@ -1436,12 +1442,9 @@ func (w *pathWalk) param(st **shellState, body string, quoted bool) shellTexts {
 			texts = w.concat(texts, arg)
 		}
 	case name == "BASH_VERSINFO" && op == "[0]:-0":
-		return shellTexts{"5"} // as BASH_VERSION
+		return w.lookup(*st, name)
 	default:
-		texts = w.lookup(*st, name)
-		if slices.ContainsFunc(texts, func(text string) bool { return strings.HasPrefix(text, listText) }) { // $X is one element
-			texts = shellTexts{lostText}
-		}
+		texts = notList(w.lookup(*st, name))
 	}
 	if op != "" && op[0] == '[' { // one of an array
 		_, op, _ = strings.Cut(op, "]")
@@ -1716,7 +1719,7 @@ func (s *shellScope) file(op string, word shellWord, double bool) truth {
 				return holds
 			}
 		}
-	case slices.Contains([]string{"-e", "-f", "-r", "-s"}, op) && s.walk.scanner.isFile(name):
+	case slices.Contains([]string{"-e", "-f", "-r", "-s"}, op) && s.walk.scanner.read[name]:
 		switch {
 		case s.walk.root:
 			return holds
@@ -1726,12 +1729,6 @@ func (s *shellScope) file(op string, word shellWord, double bool) truth {
 		return s.walk.scanner.foundByAll(name)
 	}
 	return unsure
-}
-
-// isFile reports whether a file was read, or is there with something in it.
-func (s *shellScanner) isFile(name string) bool {
-	fi, err := s.fsys.Stat(name)
-	return s.read[name] || path.IsAbs(name) && err == nil && fi.Mode.IsRegular() && fi.Size > 0
 }
 
 // compare evaluates a test with two sides.
@@ -2056,6 +2053,8 @@ func (w *pathWalk) assign(st *shellState, word shellWord) *shellState {
 		return w.alias(st, w.concat(w.concat(w.expand(&st, raw[2][1:len(raw[2])-1], false), shellTexts{"="}), texts), true, true)
 	case m[2]+m[3] == "" && strings.HasPrefix(word.raw, m[1]+"=("):
 		texts = shellTexts{w.findList(st, word.raw[len(m[1])+1:])}
+	case m[2]+m[3] == "" && readFileRe.MatchString(strings.TrimPrefix(word.raw, m[1]+"=")):
+		texts = shellTexts{w.content(st, word.raw[len(m[1])+1:])}
 	case m[2] != "" || strings.HasPrefix(m[4], "("): // an array
 		texts = shellTexts{lostText}
 	case m[3] != "":
@@ -2114,11 +2113,9 @@ func (w *pathWalk) declare(name string, args []shellWord, st *shellState) *shell
 				st = w.set(st, name, shellTexts{lostText}, "")
 			}
 		}
-		if name == "export" && exports && namedValueRe.MatchString(word.raw) {
-			if after := w.exportNamed(word, st); after != nil {
-				st = after
-				continue
-			}
+		if after := w.exportNamed(word, st); after != nil && name == "export" && exports {
+			st = after
+			continue
 		}
 		if m == nil && strings.ContainsAny(word.text, "$`") { // the name is in a variable
 			st = w.eval([]shellWord{word}, st)
@@ -2445,11 +2442,11 @@ func (w *pathWalk) leaveCall(st, before *shellState, locals map[string]shellText
 }
 
 func opaque(st *shellState) *shellState {
-	if st.opaque {
-		return st
-	}
 	out := *st
-	out.opaque = true
+	out.opaque, out.vars = true, maps.Clone(st.vars)
+	for name, texts := range st.vars {
+		out.vars[name] = notList(texts)
+	}
 	return &out
 }
 

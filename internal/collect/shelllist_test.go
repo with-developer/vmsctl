@@ -69,6 +69,41 @@ func sdkFS(dir string) *hostfs.MemFS {
 
 const sdkRC = "export SDKMAN_DIR=\"$HOME/.sdkman\"\n[[ -s \"$HOME/.sdkman/bin/sdkman-init.sh\" ]] && source \"$HOME/.sdkman/bin/sdkman-init.sh\"\n"
 
+// What only looks like an array, or a file, of which the content is known never passes.
+func TestShellEnvPathOfOtherLists(t *testing.T) {
+	const find = "IFS=$'\\n'; X=($(find \"/opt/s\" -type f -name '*.sh')); unset IFS"
+	for _, tt := range []struct{ name, profile, bashrc, want string }{
+		{"words of a file", "for d in $(<\"/etc/dirs\"); do PATH=$d:$PATH; done", "", "ERROR"},
+		{"words of a file in a variable", "D=$(<\"/etc/dirs\"); for d in $D; do PATH=$d:$PATH; done", "", "ERROR"},
+		{"a file with a blank, split at another character", "IFS=$'\\n'; D=$(<\"/etc/mydir\"); for d in $D; do PATH=$d:$PATH; done", "", "ERROR"},
+		{"a file that is empty", "[ -n $(<\"/etc/empty\") ] && D=.\nPATH=$D:$PATH", "", "FAIL (conditional)"},
+		{"a dot in a file", "D=$(<\"/etc/dot\"); PATH=$D:$PATH", "", "FAIL"},
+		{"a directory in a file", "D=$(<\"/etc/dir\"); PATH=$D:$PATH", "", "PASS"},
+		{"a file that is not there", "D=$(<\"/etc/none\"); PATH=$D:$PATH", "", "ERROR"},
+		{"an array on some paths, exported", "export X=.\nif [ -n \"$Q\" ]; then " + find + "; fi", "PATH=${X:+$X:}$PATH", "ERROR"},
+		{"text with a line end", "X=\"$(printf 'a:b')\n/opt/x\"; for d in \"${X[@]}\"; do PATH=$d:$PATH; done", "", "ERROR"},
+		{"text with a line end, exported", "export X=\"$(printf 'a:b')\n/opt/x\"", "PATH=${X:+$X:}$PATH", "ERROR"},
+		{"text with the byte of a list", "X=\"$(app)\x07/opt/x\"; for d in \"${X[@]}\"; do PATH=$d:$PATH; done", "", "ERROR"},
+		{"a newer bash", "if [ \"${BASH_VERSINFO[0]:-0}\" -ge 5 ]; then D=/opt; else D=.; fi; PATH=$D:$PATH", "", "FAIL (conditional)"},
+		{"any bash", "if [ \"${BASH_VERSINFO[0]:-0}\" -ge 4 ]; then D=/opt; else D=.; fi; PATH=$D:$PATH", "", "PASS"},
+		{"a file that may go", "[ -f /etc/dot ] || D=.\nPATH=${D:-/opt}:$PATH", "", "FAIL (conditional)"},
+		{"a file that is read", "if [ -f /opt/s/a.sh ]; then . /opt/s/a.sh; else D=.; fi\nPATH=${D:-/opt}:$PATH", "", "PASS"},
+		{"a find that lists nothing", strings.Replace(find, "/opt/s", "/opt/none", 1) + "; [[ -v X ]] || D=.; PATH=${D:-/opt}:$PATH", "", "FAIL (conditional)"},
+		{"an eval that changes an array", "IFS=, read -a N <<< \"/a,/b\"; eval 'N[1]=.'; for d in \"${N[@]}\"; do PATH=$d:$PATH; done", "", "ERROR"},
+		{"an array of directories", "IFS=, read -a N <<< \"/a,/b\"; for d in \"${N[@]}\"; do PATH=$d:$PATH; done", "", "PASS"},
+		{"an array with a dot", "IFS=, read -a N <<< \"/a,.\"; for d in \"${N[@]}\"; do PATH=$d:$PATH; done", "", "FAIL (conditional)"},
+		{"a dot of the round before", "IFS=, read -a N <<< \"z,a\"; D=/opt; for d in \"${N[@]}\"; do PATH=$D:$PATH; [ $d = z ] && D=.; done", "", "FAIL"},
+	} {
+		m := hostfs.NewMemFS().AddFile("/etc/profile", tt.profile+"\n", 0o644, 0, 0).AddFile("/root/.bashrc", tt.bashrc+"\n", 0o644, 0, 0).
+			AddFile("/etc/dirs", "/opt/a\n.\n", 0o644, 0, 0).AddFile("/etc/mydir", "/opt/my dir\n", 0o644, 0, 0).AddFile("/etc/empty", "", 0o644, 0, 0).
+			AddFile("/etc/dot", ".\n", 0o644, 0, 0).AddFile("/etc/dir", "/opt/a\n", 0o644, 0, 0).AddFile("/opt/s/a.sh", "A=1\n", 0o644, 0, 0)
+		f, err := collect(t, shellEnvCollector{}, m)
+		if err != nil || pathVerdict(f) != tt.want {
+			t.Errorf("%s: %s, want %s: %+v %v %v", tt.name, pathVerdict(f), tt.want, f.Value.(*ShellEnv).PathCurrentDir, f.Skipped, err)
+		}
+	}
+}
+
 func TestShellEnvPathOfSDKMAN(t *testing.T) {
 	const dir = "/root/.sdkman"
 	file := func(name, text string) func(*hostfs.MemFS) {
