@@ -113,8 +113,9 @@ var (
 	plainNumberRe = regexp.MustCompile(`^\(\(\s*\d+\s*\)\)$`)
 	// x=a or x=(a "b c"), without an expansion or a pattern.
 	plainAssignRe = regexp.MustCompile("^[A-Za-z_]\\w*\\+?=\\(?(?:[\\w\\s./:@%+,=-]|\"[^\"$`\\\\]*\"|'[^']*')*\\)?$")
-	// What bash keeps itself, and refuses an array for, or reads as a number.
-	ownVariableRe = regexp.MustCompile(`^(?:BASH_|FUNCNAME|GROUPS|SECONDS)`)
+	// What bash keeps itself: it may refuse an array, or read the value as a number.
+	ownVariableRe = regexp.MustCompile(`^(?:BASH|COMP_|DIRSTACK|EPOCH|FUNCNAME|GROUPS|HIST|LINENO|OPT|PIPESTATUS|RANDOM|READLINE|SECONDS|SRANDOM)`)
+	integerRe     = regexp.MustCompile(`^(?:0|-?[1-9]\d{0,17})$`)
 )
 
 // shellPart is a list of commands of a block: what follows its word (if, then,
@@ -163,6 +164,9 @@ type shellReader struct {
 	defines  []string    // see shellNode
 	subject  []shellWord // a case and its word, when the in is on a line after it
 	heredoc  bool        // there is a << or <<< since first, in which an expansion may fail
+	checked  int         // how many commands of the file certain has looked at, for plain and harmless
+	plain    bool        // those since first are definitions of functions
+	harmless bool        // or nothing else that keeps the shell from the next command
 	returned bool        // the line has a carriage return at its end, which is a word
 	invalid  bool        // a syntax error (a &; b), so the shell runs nothing of what follows; or the body of a function is a (( ))
 }
@@ -243,12 +247,12 @@ func (p *shellReader) certain(traps bool) bool {
 	if p.heredoc || p.confused || p.deep || p.open() || len(list) == 0 || list[len(list)-1] != p.node || p.node.op != "" || p.node.cmd.mayFail {
 		return false
 	}
-	for k := len(list) - 1; list[k] != p.first; k-- {
-		if k == 0 || list[k-1].function == "" && (traps || !list[k-1].harmless()) {
-			return false
-		}
+	for ; p.checked < len(list)-1; p.checked++ {
+		n := list[p.checked]
+		p.plain = p.plain && n.function != ""
+		p.harmless = p.harmless && (n.function != "" || n.harmless())
 	}
-	return !slices.ContainsFunc(p.node.cmd.words, func(w shellWord) bool {
+	return (p.plain || p.harmless && !traps) && !slices.ContainsFunc(p.node.cmd.words, func(w shellWord) bool {
 		m := shellAssignRe.FindStringSubmatch(w.text)
 		return strings.ContainsAny(w.raw, "$`(") || m != nil && m[1] != "TMOUT"
 	})
@@ -417,6 +421,7 @@ func (p *shellReader) arm(patterns []shellWord) {
 func (p *shellReader) line(code string) {
 	if p.between() {
 		p.first, p.defines, p.heredoc = nil, nil, false
+		p.checked, p.plain, p.harmless = len(p.blocks[0].node.parts[0].nodes), true, true
 	}
 	defer func() {
 		if p.first != nil {
@@ -471,6 +476,7 @@ func (p *shellReader) line(code string) {
 		}
 		return 0
 	}
+	subshells := 0 // that start with ((
 	for i := 0; i < len(code); {
 		rest := code[i:]
 		top := p.top()
@@ -601,7 +607,12 @@ func (p *shellReader) line(code string) {
 			default:
 				p.invalid = p.invalid || len(cmd.words) > 0 && cmd.words[0].raw != "coproc" || p.closed != nil // after a word, there is no subshell
 				flush()
-				if strings.HasPrefix(rest, "((") { // the body of a function is not read, and bash fails on ((a) at the end of a line
+				if strings.HasPrefix(rest, "((") {
+					if subshells++; subshells > maxDoubleParens {
+						p.confused = true
+						return
+					}
+					// The body of a function is not read, and bash fails on ((a) at the end of a line.
 					p.invalid = p.invalid || p.header != "" || strings.HasPrefix(rest[1+skipParens(rest[1:]):], "\n")
 				}
 				p.push(shellBlock{kind: "("})
@@ -849,6 +860,9 @@ func skipExpansion(code string) int {
 	return 0
 }
 
+// maxDoubleParens bounds the (( on a line that are two subshells: each is read up to its end to tell.
+const maxDoubleParens = 10
+
 // isArithmetic reports whether code starts with a (( )), or one that may go on after the end of code. When the ) of the second ( has
 // no other right after it, the shell reads two subshells: ((a); (b)). So ((a) (b)) is a syntax error.
 func isArithmetic(code string) bool {
@@ -937,6 +951,7 @@ func skipANSIQuote(code string) int {
 func shellText(code string) (comment int, open bool, heredocs []string, first int) {
 	var in []byte // what is open: a double quote, and the $( and =( with the parentheses in them
 	condition := false
+	subshells := 0
 	for i := 0; i < len(code); {
 		rest := code[i:]
 		quoted := len(in) > 0 && in[len(in)-1] == '"'
@@ -959,13 +974,16 @@ func shellText(code string) (comment int, open bool, heredocs []string, first in
 		switch {
 		case rest[0] == '#' && (i == 0 || strings.IndexByte(" \t\n", code[i-1]) >= 0 || !condition && strings.IndexByte(";&|()", code[i-1]) >= 0):
 			return i, len(in) > 0 || condition, heredocs, first
-		case strings.HasPrefix(rest, "$(("), isArithmetic(rest) && start && len(in) == 0 && !condition:
+		case strings.HasPrefix(rest, "$(("), strings.HasPrefix(rest, "((") && start && len(in) == 0 && !condition && (subshells >= maxDoubleParens || isArithmetic(rest)):
 			arithmetic := strings.TrimPrefix(rest, "$")
 			n := skipParens(arithmetic)
 			if skipParens(arithmetic+"x") > n {
 				return len(code), true, heredocs, first
 			}
 			i += n + len(rest) - len(arithmetic)
+		case strings.HasPrefix(rest, "((") && start && len(in) == 0 && !condition:
+			subshells++
+			i++
 		case strings.HasPrefix(rest, "[[") && start && !condition && len(rest) > 2 && strings.IndexByte(" \t\n", rest[2]) >= 0:
 			condition = true
 			i += 2
@@ -1272,16 +1290,18 @@ func addNote(notes []string, note string) []string {
 var (
 	shellAssignRe = regexp.MustCompile(`(?s)^([A-Za-z_]\w*)(\[[^]]*\])?(\+?)=(.*)$`)
 	// ${TMOUT:=600} and $((TMOUT = 0)) set the variable wherever they are.
-	// ${X:?} fails when X is not set, and ${X:=1} when it is read-only.
-	expansionFailsRe = regexp.MustCompile(`\$\{!?([\w@*]+)(?:\[[^]]*\])?:?([?=])`)
 	expansionSetsRe  = regexp.MustCompile(`\$\{TMOUT:?=|\$\(\([^)]*(?:\bTMOUT\s*(?:[-+*/%&|^]|<<|>>)?=[^=]|\bTMOUT\s*(?:\+\+|--)|(?:\+\+|--)\s*TMOUT\b)`)
 	arithmeticSetsRe = regexp.MustCompile(`\bTMOUT\s*(?:(?:[-+*/%&|^]|<<|>>)?=(?:[^=]|$)|\+\+|--)|(?:\+\+|--)\s*TMOUT\b`)
+	// ${X:?} fails when X is not set, and ${X:=1} when it is read-only.
+	expansionFailsRe = regexp.MustCompile(`\$\{!?([\w@*]+)(?:\[[^]]*\])?:?([?=])`)
+	quotedRe         = regexp.MustCompile(`(?s)"(?:[^"\\]|\\.)*"|'[^']*'|\\.`)
+	escapedRe        = regexp.MustCompile(`(?s)\\.`)
 	// Text that sets one of the two once a shell runs it.
 	textSetsTMOUTRe = regexp.MustCompile(`\bTMOUT(?:\[[^]]*\])?\+?=|\b(?:unset|read|readarray|mapfile|getopts|printf|for|let|declare|typeset|local|export|readonly)\b[^;&|\n]*\bTMOUT\b`)
 	textSetsUmaskRe = regexp.MustCompile(`(?:^|[\s;&|({'"\\=])umask["']?\s+(?:-S\s+)?["'\\]*(?:[0-7$]|[ugoa]*[-+=])`)
-	// A trap that a command which fails, or any one, runs: it may return from the file.
-	trapSignalRe = regexp.MustCompile(`(?i)^(?:SIG)?(?:ERR|DEBUG)$`)
-	umaskEndRe   = regexp.MustCompile("[\\s;&|)\"']")
+	// The signals that no command of a file raises. A trap on another one, ERR, DEBUG or CHLD, may return from the file.
+	quietSignalRe = regexp.MustCompile(`(?i)^(?:0|1|2|3|15|(?:SIG)?(?:EXIT|HUP|INT|QUIT|TERM|TSTP|WINCH|USR[12]))$`)
+	umaskEndRe    = regexp.MustCompile("[\\s;&|)\"']")
 )
 
 // split returns the assignments a command starts with and its other words,
@@ -1316,14 +1336,14 @@ func (c *shellFile) command(cmd shellCommand) {
 		}
 	}
 	assigned, words, _ := cmd.split()
-	if len(words) > 0 && slices.ContainsFunc(cmd.words, c.expansionFails) {
+	if len(words) > 0 && (slices.ContainsFunc(cmd.words, c.expansionFails) || slices.ContainsFunc(cmd.here, c.expansionFails)) {
 		c.fail()
 	}
 	setsTMOUT := slices.ContainsFunc(assigned, func(w shellWord) bool { return strings.HasPrefix(w.text, "TMOUT") })
 	if len(words) == 0 {
 		if len(assigned) == len(cmd.words) {
 			for _, w := range assigned {
-				if m := shellAssignRe.FindStringSubmatch(w.text); s.readOnly[m[1]] || c.expansionFails(w) {
+				if m := shellAssignRe.FindStringSubmatch(w.text); s.readOnly[m[1]] || s.integers[m[1]] && !integerRe.MatchString(m[4]) || c.expansionFails(w) {
 					c.fail()
 				}
 				c.assign(w, false)
@@ -1352,7 +1372,8 @@ func (c *shellFile) command(cmd shellCommand) {
 	case "for", "select", "read", "mapfile", "readarray", "getopts", "wait", "printf":
 		c.names(name, args)
 	case "eval", "source", ".", "trap", "alias":
-		s.traps = s.traps || name == "trap" && slices.ContainsFunc(args, func(w shellWord) bool { return trapSignalRe.MatchString(w.text) })
+		s.traps = s.traps || name == "eval" && slices.ContainsFunc(args, func(w shellWord) bool { return strings.Contains(w.text, "trap") }) ||
+			name == "trap" && len(args) > 1 && slices.ContainsFunc(args[1:], func(w shellWord) bool { return !quietSignalRe.MatchString(w.text) })
 		c.text(append(slices.Clone(args), cmd.here...))
 		if name == "eval" && c.evaluated(args) {
 			s.unread("umask", c.src)
@@ -1456,10 +1477,15 @@ func (c *shellFile) leave(name string, args []shellWord) {
 
 // expansionFails reports whether an expansion in a word may end the command by an error.
 func (c *shellFile) expansionFails(w shellWord) bool {
-	if n := len(w.raw); strings.HasPrefix(w.raw, "'") && strings.IndexByte(w.raw[1:], '\'') == n-2 {
-		return false // text
+	fails := func(text string) bool {
+		return slices.ContainsFunc(expansionFailsRe.FindAllStringSubmatch(text, -1), func(m []string) bool { return m[2] == "?" || c.scanner.readOnly[m[1]] })
 	}
-	return slices.ContainsFunc(expansionFailsRe.FindAllStringSubmatch(w.own, -1), func(m []string) bool { return m[2] == "?" || c.scanner.readOnly[m[1]] })
+	return fails(w.own) && fails(quotedRe.ReplaceAllStringFunc(w.raw, func(s string) string { // in single quotes, or after a backslash, it is text
+		if s[0] == '"' {
+			return escapedRe.ReplaceAllString(s, "")
+		}
+		return ""
+	}))
 }
 
 // fail notes that an error may end the command being read, and with it what follows on the line. In a function, it
@@ -1504,8 +1530,10 @@ func (c *shellFile) goesOn(event, listed int) {
 
 func (c *shellFile) event(e shellEvent) {
 	s := c.scanner
-	failed := slices.ContainsFunc(c.failed, func(n *shellNode) bool { return !n.inSubshell(s.lastPipe) })
-	e.cond, e.end, e.source, e.node = c.outer || failed || c.cond && !c.reader.certain(s.traps), c.mayEnd(), c.src, c.reader.node
+	for len(c.failed) > 0 && c.failed[0].inSubshell(s.lastPipe) {
+		c.failed = c.failed[1:]
+	}
+	e.cond, e.end, e.source, e.node = c.outer || len(c.failed) > 0 || c.cond && !c.reader.certain(s.traps), c.mayEnd(), c.src, c.reader.node
 	s.events = append(s.events, e)
 	if e.kind != "readonly" {
 		c.timeouts = append(c.timeouts, shellListed{len(s.env.TMOUT), e.node})
@@ -1516,10 +1544,14 @@ func (c *shellFile) event(e shellEvent) {
 // declare reads the arguments of export, readonly, declare, typeset and local.
 func (c *shellFile) declare(name string, args []shellWord) {
 	readonly, odd := name == "readonly", false
-	fixed := readonly // an assignment to it may be an error: it is read-only, or an integer
+	fixed, integer := readonly, false
 	for _, w := range args {
-		if n, _, _ := strings.Cut(w.text, "="); fixed && n != "TMOUT" && !c.reader.within(func(b shellBlock) bool { return b.kind == "(" }) {
-			c.scanner.readOnly[n] = true
+		n := w.text
+		if m := shellAssignRe.FindStringSubmatch(n); m != nil {
+			n = m[1]
+		}
+		if (fixed || integer) && n != "TMOUT" && !c.reader.within(func(b shellBlock) bool { return b.kind == "(" }) {
+			c.scanner.readOnly[n], c.scanner.integers[n] = c.scanner.readOnly[n] || fixed, true
 		}
 		switch {
 		case strings.HasPrefix(w.text, "-"):
@@ -1527,7 +1559,9 @@ func (c *shellFile) declare(name string, args []shellWord) {
 				return // functions
 			}
 			readonly = readonly || strings.Contains(w.text, "r")
-			fixed = fixed || name != "local" && name != "export" && strings.ContainsAny(w.text, "ir")
+			if name != "local" && name != "export" { // a reference may be to a read-only one
+				fixed, integer = fixed || strings.ContainsAny(w.text, "nr"), integer || strings.Contains(w.text, "i")
+			}
 			odd = odd || strings.ContainsAny(w.text, "aA") || name != "export" && strings.Contains(w.text, "n") // an array or a reference
 		case odd && strings.HasPrefix(w.text, "TMOUT"):
 			c.scanner.unread("TMOUT", c.src)

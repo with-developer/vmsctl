@@ -692,6 +692,7 @@ func TestShellEnvBeforeOnTheLine(t *testing.T) {
 			"(:) || TMOUT=600", "((1)) && TMOUT=600", "(:); TMOUT=600 | cat", "(:); TMOUT=600 &", "(:); return; TMOUT=600", "(TMOUT=600); x=(a)", "if false; then\n (:); TMOUT=600\nfi",
 			"readonly x\nx=(a b); TMOUT=600", "x=(a [0/0]=b); TMOUT=600", "shopt -s failglob\nx=(/nope*); TMOUT=600", "declare -i x\nx=(a 08); TMOUT=600", "x=(${y:?}); TMOUT=600", "x=(a) y=${z:?}; TMOUT=600", "GROUPS=(1); TMOUT=600", "SECONDS=(a/0); TMOUT=600", "UID=(1); TMOUT=600",
 			"((${x:?})); TMOUT=600", "((x[)); TMOUT=600", "((1)) <<<\"${x:?}\"; TMOUT=600", "((1)) <<E; TMOUT=600\n${x:?}\nE", "((1)) 2>&\"${x:?}\"; TMOUT=600", "trap 'return' ERR\n(false); TMOUT=600", "trap return DEBUG\n(:); TMOUT=600", "x=(a & b); TMOUT=600",
+			"readonly X+=1\nX=(a b); TMOUT=600", "OPTIND=08; (:); TMOUT=600", "(:); HISTCMD=08; TMOUT=600", "trap return CHLD\n(:); TMOUT=600", "S=ERR; trap return $S\n(false); TMOUT=600", "eval 'trap return ERR'\n(false); TMOUT=600", "declare -n r=UID\nr=1; (:); TMOUT=600",
 		},
 		"unknown": {"(return; fi); TMOUT=600", "((1)); TMOUT=600; ((a) (b))", "(:) x; TMOUT=600"},
 	})
@@ -704,13 +705,29 @@ func TestShellEnvErrorOnTheLine(t *testing.T) {
 			"echo ${x:?}\nTMOUT=600", "TMOUT=600; echo ${x:?}", "TMOUT=600 y=${x:?}", "echo '${x:?}'; TMOUT=600", "y=$(echo ${x:?}); TMOUT=600", "echo ${x:?} | cat; TMOUT=600", "echo ${x:?} & TMOUT=600", "eval ': ${x:?}'; TMOUT=600",
 			"f() { : ${x:?}; }\nTMOUT=600", "f() { : ${x:?}; }\nf\nTMOUT=600", "echo ${x//?/a} ${x:=1} ${#x} $?; TMOUT=600",
 			"readonly X=1\nX=2\nTMOUT=600", "readonly X=1\nTMOUT=600 X=2", "readonly X=1\nexport X=2; TMOUT=600", "readonly X=1\nX=2 true; TMOUT=600", "(readonly X)\nX=2; TMOUT=600", "X=2; TMOUT=600; readonly X", "readonly -f f\nf=1; TMOUT=600", "readonly TMOUT=600\nx=1; TMOUT=0",
+			"declare -i n=0\nn=5; TMOUT=600", "PS1='${x:?}'; TMOUT=600", "alias ll='echo ${x:?}'; TMOUT=600", "echo \\${x:?} \"\\${x:?}\"; TMOUT=600",
 		},
 		"": {
 			"echo ${x:?}; TMOUT=600", "echo \"${x?m}\"; TMOUT=600", "y=${x:?}; TMOUT=600", "echo ${x:-${y:?}}; TMOUT=600", "echo ${x:?}; umask 022; readonly TMOUT=600", "f() { : ${x:?}; }\ng() { f; }\ng; TMOUT=600",
 			"readonly X=1; X=2; TMOUT=600", "readonly X=1\nX=2 TMOUT=600", "readonly X Y\nY+=1; TMOUT=600", "declare -r X=1\nX[0]=2; TMOUT=600", "readonly X\necho ${X:=2}; TMOUT=600", "readonly X=1\nf() { X=2; }\nf; TMOUT=600", "UID=0; TMOUT=600",
+			": <<<\"${x:?}\"; TMOUT=600", "y='a'${x:?}; TMOUT=600", "echo \"it's \\\\${x:?}\"; TMOUT=600",
 			"declare -i x\nx=08; TMOUT=600", "readonly X; X=2; TMOUT=600; function f\n{ :; }",
 		},
 	})
+}
+
+// A long line takes no longer than it should.
+func TestShellEnvLongLines(t *testing.T) {
+	start := time.Now()
+	for _, line := range []string{
+		strings.Repeat("TMOUT=1;", 16000) + "(:)", strings.Repeat("(", 30000) + "a" + strings.Repeat(" )", 30000), strings.Repeat("(( ", 30000) + strings.Repeat(") ) ", 30000),
+		strings.Repeat(": ${x:?} | :;TMOUT=1;", 6000),
+	} {
+		startupFacts(t, map[string]string{"/etc/profile.d/a.sh": line})
+	}
+	if d := time.Since(start); d > 20*time.Second {
+		t.Errorf("took %v", d)
+	}
 }
 
 // The in of a case may be on a line after it.

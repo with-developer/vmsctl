@@ -145,7 +145,7 @@ func (shellEnvCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fa
 }
 
 func newShellScanner(ctx context.Context, fsys hostfs.FS) *shellScanner {
-	return &shellScanner{ctx: ctx, fsys: fsys, env: &ShellEnv{TMOUT: []ShellValue{}, Umask: []ShellValue{}, Path: []ShellValue{}, PathCurrentDir: []ShellPathEntry{}}, trees: map[string]*shellNode{}, loops: map[string][]string{}, read: map[string]bool{}, functions: map[string]bool{}, execs: map[string]bool{}, failing: map[string]bool{},
+	return &shellScanner{ctx: ctx, fsys: fsys, env: &ShellEnv{TMOUT: []ShellValue{}, Umask: []ShellValue{}, Path: []ShellValue{}, PathCurrentDir: []ShellPathEntry{}}, trees: map[string]*shellNode{}, loops: map[string][]string{}, read: map[string]bool{}, functions: map[string]bool{}, execs: map[string]bool{}, failing: map[string]bool{}, integers: map[string]bool{},
 		readOnly: map[string]bool{"BASHOPTS": true, "BASH_VERSINFO": true, "EUID": true, "PPID": true, "SHELLOPTS": true, "UID": true}, labels: map[string]string{}, shown: map[string]bool{}, globs: map[string][]string{}, timeouts: map[string]shellTexts{}, readers: map[string]truth{}, finders: map[string]truth{}, nodes: maxShellNodes}
 }
 
@@ -270,7 +270,8 @@ type shellScanner struct {
 	execs     map[string]bool // those of them that exec another program
 	failing   map[string]bool // those of them that may end by an error, with the rest of the line that calls them
 	readOnly  map[string]bool // the variables that an assignment fails for, which also ends the line
-	traps     bool            // there may be a trap on ERR or DEBUG
+	integers  map[string]bool // the variables that an assignment of anything but a number may fail for
+	traps     bool            // there may be a trap that a command of a file sets off (ERR, DEBUG, CHLD)
 	lastPipe  bool            // the last command of a pipeline may run in the shell itself (shopt -s lastpipe)
 	broken    string          // where a break out of the profile.d loop may skip every file after it
 	system    int             // how many of the events are of the system-wide files
