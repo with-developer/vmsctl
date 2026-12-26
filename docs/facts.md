@@ -158,7 +158,6 @@ everything, so what it holds can fail a check but never make one pass.
 | `filesystem.setid[].owner` | string | "" when the uid has no name |
 | `filesystem.setid[].group` | string | "" when the gid has no name |
 | `filesystem.setid[].log` | bool | Log is true for /var/log and what is below it, or where it leads. |
-| `filesystem.setid[].rotated_of` | string | RotatedOf is, for one of log_files, the log that it is a rotated copy of: a file with the name of the log and .1, .2.gz, -20261226 or .old behind it, as logrotate names it, next to the log, with the same owner, group and mode. "" for any other file, also for such a copy when the log itself is not there. Only the name and these say so: the owner of the log can give any file such a name. |
 | `filesystem.world_writable` | list of object | WorldWritable are regular files and directories every user can write. |
 | `filesystem.world_writable[].path` | string |  |
 | `filesystem.world_writable[].type` | string | file, dir, symlink, socket, fifo, char, block |
@@ -168,7 +167,6 @@ everything, so what it holds can fail a check but never make one pass.
 | `filesystem.world_writable[].owner` | string | "" when the uid has no name |
 | `filesystem.world_writable[].group` | string | "" when the gid has no name |
 | `filesystem.world_writable[].log` | bool | Log is true for /var/log and what is below it, or where it leads. |
-| `filesystem.world_writable[].rotated_of` | string | RotatedOf is, for one of log_files, the log that it is a rotated copy of: a file with the name of the log and .1, .2.gz, -20261226 or .old behind it, as logrotate names it, next to the log, with the same owner, group and mode. "" for any other file, also for such a copy when the log itself is not there. Only the name and these say so: the owner of the log can give any file such a name. |
 | `filesystem.unowned` | list of object | Unowned are entries whose owner or group has no name in /etc/passwd or /etc/group. The IDs that /etc/subuid and /etc/subgid give to an account (user namespaces) are that account's, and what a unit with DynamicUser=yes has where only root can enter, or in /run while it runs, is systemd's. |
 | `filesystem.unowned[].path` | string |  |
 | `filesystem.unowned[].type` | string | file, dir, symlink, socket, fifo, char, block |
@@ -178,7 +176,6 @@ everything, so what it holds can fail a check but never make one pass.
 | `filesystem.unowned[].owner` | string | "" when the uid has no name |
 | `filesystem.unowned[].group` | string | "" when the gid has no name |
 | `filesystem.unowned[].log` | bool | Log is true for /var/log and what is below it, or where it leads. |
-| `filesystem.unowned[].rotated_of` | string | RotatedOf is, for one of log_files, the log that it is a rotated copy of: a file with the name of the log and .1, .2.gz, -20261226 or .old behind it, as logrotate names it, next to the log, with the same owner, group and mode. "" for any other file, also for such a copy when the log itself is not there. Only the name and these say so: the owner of the log can give any file such a name. |
 | `filesystem.dev_files` | list of object | DevFiles are regular files under /dev (outside /dev/shm and /dev/mqueue), where only device nodes and directories belong. |
 | `filesystem.dev_files[].path` | string |  |
 | `filesystem.dev_files[].type` | string | file, dir, symlink, socket, fifo, char, block |
@@ -188,7 +185,6 @@ everything, so what it holds can fail a check but never make one pass.
 | `filesystem.dev_files[].owner` | string | "" when the uid has no name |
 | `filesystem.dev_files[].group` | string | "" when the gid has no name |
 | `filesystem.dev_files[].log` | bool | Log is true for /var/log and what is below it, or where it leads. |
-| `filesystem.dev_files[].rotated_of` | string | RotatedOf is, for one of log_files, the log that it is a rotated copy of: a file with the name of the log and .1, .2.gz, -20261226 or .old behind it, as logrotate names it, next to the log, with the same owner, group and mode. "" for any other file, also for such a copy when the log itself is not there. Only the name and these say so: the owner of the log can give any file such a name. |
 | `filesystem.odd_names` | list of object | OddNames are files and directories whose name is only dots and spaces (other than "." and ".."), such as "..." or ". ": a way to hide a directory in a listing. |
 | `filesystem.odd_names[].path` | string |  |
 | `filesystem.odd_names[].type` | string | file, dir, symlink, socket, fifo, char, block |
@@ -198,7 +194,6 @@ everything, so what it holds can fail a check but never make one pass.
 | `filesystem.odd_names[].owner` | string | "" when the uid has no name |
 | `filesystem.odd_names[].group` | string | "" when the gid has no name |
 | `filesystem.odd_names[].log` | bool | Log is true for /var/log and what is below it, or where it leads. |
-| `filesystem.odd_names[].rotated_of` | string | RotatedOf is, for one of log_files, the log that it is a rotated copy of: a file with the name of the log and .1, .2.gz, -20261226 or .old behind it, as logrotate names it, next to the log, with the same owner, group and mode. "" for any other file, also for such a copy when the log itself is not there. Only the name and these say so: the owner of the log can give any file such a name. |
 | `filesystem.log_files` | list of object | LogFiles are the files and directories under /var/log, or where it leads when it is a symbolic link, that root does not own. |
 | `filesystem.log_files[].path` | string |  |
 | `filesystem.log_files[].type` | string | file, dir, symlink, socket, fifo, char, block |
@@ -208,7 +203,15 @@ everything, so what it holds can fail a check but never make one pass.
 | `filesystem.log_files[].owner` | string | "" when the uid has no name |
 | `filesystem.log_files[].group` | string | "" when the gid has no name |
 | `filesystem.log_files[].log` | bool | Log is true for /var/log and what is below it, or where it leads. |
-| `filesystem.log_files[].rotated_of` | string | RotatedOf is, for one of log_files, the log that it is a rotated copy of: a file with the name of the log and .1, .2.gz, -20261226 or .old behind it, as logrotate names it, next to the log, with the same owner, group and mode. "" for any other file, also for such a copy when the log itself is not there. Only the name and these say so: the owner of the log can give any file such a name. |
+| `filesystem.logs` | list of object | Logs are log_files with the rotated copies under the name of their log: a file with .1, .2.gz, -20261226 or .old behind its name, as logrotate names it, has the path without that, whether the log itself is there or not. There is one entry for each path, type, owner, group and mode, in the order of the paths, so a rotation does not change the list and nothing in it is left out. |
+| `filesystem.logs[].path` | string |  |
+| `filesystem.logs[].type` | string | file, dir, symlink, socket, fifo, char, block |
+| `filesystem.logs[].mode` | string | Mode is the permission and special bits in octal, e.g. "4755", "1777". |
+| `filesystem.logs[].uid` | int |  |
+| `filesystem.logs[].gid` | int |  |
+| `filesystem.logs[].owner` | string | "" when the uid has no name |
+| `filesystem.logs[].group` | string | "" when the gid has no name |
+| `filesystem.logs[].log` | bool | Log is true for /var/log and what is below it, or where it leads. |
 | `filesystem.excluded` | list of string | Excluded lists the mount points and the container storage that were not walked, as "path (type)". Container storage that others than root can enter, or that is of a user (rootless Podman), is walked, and Excluded says which of its files are not listed. |
 | `filesystem.entries` | int | Entries is the number of entries the walk visited. |
 

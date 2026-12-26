@@ -78,7 +78,7 @@ func TestFilesystem(t *testing.T) {
 func TestFilesystemIncomplete(t *testing.T) {
 	m := fsTree().SetError("/srv", fs.ErrPermission)
 	f := collectFS(t, hostfs.NewTestHost(m, nil, false))
-	if strings.Join(f.Partial, " ") != "log_files odd_names setid unowned world_writable" || f.Complete != true {
+	if strings.Join(f.Partial, " ") != "log_files logs odd_names setid unowned world_writable" || f.Complete != true {
 		t.Errorf("partial %v, complete %v", f.Partial, f.Complete)
 	}
 	if !strings.Contains(strings.Join(f.Skipped, "; "), "/srv") {
@@ -177,71 +177,38 @@ func TestFilesystemOddNameInDev(t *testing.T) {
 	}
 }
 
-// Rotated copies of a log are told apart from other files by their name, owner, group and mode. The names are those that logrotate made on
-// Debian 12 (numbers) and Rocky Linux 9 (dates).
-func TestFilesystemRotatedLogs(t *testing.T) {
+// A rotated copy is under the name of its log, by the names that logrotate gives, and whatever a file is called, its owner, group and mode
+// are there. log_files has every file as it is.
+func TestFilesystemLogs(t *testing.T) {
 	const dir = "/var/log/redis/"
-	for _, tc := range []struct {
-		name, want string // want is the log that it is a copy of
-		add        func(m *hostfs.MemFS, file string)
-	}{
-		{name: "redis.log.1", want: "redis.log"},
-		{name: "redis.log.12.gz", want: "redis.log"},
-		{name: "redis.log-20261226", want: "redis.log"},
-		{name: "redis.log-20261226.gz", want: "redis.log"},
-		{name: "redis.log-2026122611.xz", want: "redis.log"},
-		{name: "redis.log.1.zst", want: "redis.log"},
-		{name: "redis.log.old", want: "redis.log"},
-		{name: "redis.log.1.gz.old"},
-		{name: "redis.log.gz"},
-		{name: "redis.log.1234"},
-		{name: "redis.log.bak"},
-		{name: "redis.log.1.sh"},
-		{name: "redis.log-20261326"},
-		{name: "redis.log-20261232"},
-		{name: "redis.log-2026122624"},
-		{name: "redis.log-12345678"},
-		{name: "redis.log20261226"},
-		{name: "redis.log1"},
-		{name: "redis.log.1\nx"},
-		{name: "other.log.1"}, // the log is not there
-		{name: "other.log-20261226"},
-		{name: ".1"},
-		{name: "-20261226"},
-		{name: "10.0.0.5"},
-		{name: "sub.1"},  // of a directory
-		{name: "link.1"}, // of a symbolic link
-		{name: "root.log.1"},
-		{name: "redis.log.2", add: func(m *hostfs.MemFS, file string) { m.AddFile(file, "", 0o640, 1000, 5) }},
-		{name: "redis.log.2", add: func(m *hostfs.MemFS, file string) { m.AddFile(file, "", 0o640, 1001, 1000) }},
-		{name: "redis.log.2", add: func(m *hostfs.MemFS, file string) { m.AddFile(file, "", 0o644, 1000, 1000) }},
-		{name: "redis.log.2", add: func(m *hostfs.MemFS, file string) { m.AddFile(file, "", 0o600, 1000, 1000) }},
-		{name: "redis.log.2", add: func(m *hostfs.MemFS, file string) { m.AddFile(file, "", 0o4640, 1000, 1000) }},
-		{name: "redis.log.2", add: func(m *hostfs.MemFS, file string) { m.AddDir(file, 0o640, 1000, 1000) }},
+	for name, want := range map[string]string{
+		"redis.log.1": "redis.log", "redis.log.12.gz": "redis.log", "redis.log-20261226": "redis.log", "redis.log-20261226.gz": "redis.log",
+		"redis.log-2026122611.xz": "redis.log", "redis.log.1.zst": "redis.log", "redis.log.old": "redis.log", "instance.1": "instance",
+		"redis.log.gz": "", "redis.log.1234": "", "redis.log.bak": "", "redis.log.1.sh": "", "redis.log-20261326": "", "redis.log-20261232": "",
+		"redis.log-2026122624": "", "redis.log-12345678": "", "redis.log20261226": "", "redis.log1": "", "redis.log.1\nx": "", ".1": "", "-20261226": "",
 	} {
-		m := hostfs.NewMemFS().AddFile("/etc/passwd", fsPasswd, 0o644, 0, 0).AddFile("/etc/group", fsGroup, 0o644, 0, 0).
-			AddFile(dir+"redis.log", "", 0o640, 1000, 1000).AddDir(dir+"sub", 0o640, 1000, 1000).AddSymlink(dir+"link", "redis.log").
-			AddFile(dir+"root.log", "", 0o640, 0, 0)
-		if tc.add == nil {
-			m.AddFile(dir+tc.name, "", 0o640, 1000, 1000)
-		} else {
-			tc.add(m, dir+tc.name)
+		m := hostfs.NewMemFS().AddFile("/etc/passwd", fsPasswd, 0o644, 0, 0).AddFile("/etc/group", fsGroup, 0o644, 0, 0).AddFile(dir+name, "", 0o640, 1000, 1000)
+		got := collectFS(t, hostfs.NewTestHost(m, nil, false)).Value.(*Filesystem)
+		if want == "" {
+			want = name
 		}
-		var got []string
-		listed := false
-		for _, f := range collectFS(t, hostfs.NewTestHost(m, nil, false)).Value.(*Filesystem).LogFiles {
-			listed = listed || f.Path == dir+tc.name
-			if f.RotatedOf != "" {
-				got = append(got, f.Path+" of "+f.RotatedOf)
-			}
+		if logs := paths(got.Logs); logs != dir+want+" 0640 alice:alice" {
+			t.Errorf("%q: logs %q, want %q", name, logs, want)
 		}
-		var want []string
-		if tc.want != "" {
-			want = []string{dir + tc.name + " of " + dir + tc.want}
+		if files := paths(got.LogFiles); files != dir+name+" 0640 alice:alice" {
+			t.Errorf("%q: log_files %q", name, files)
 		}
-		if !listed || !slices.Equal(got, want) {
-			t.Errorf("%q: listed %v, %q, want %q", tc.name, listed, got, want)
-		}
+	}
+
+	m := hostfs.NewMemFS().AddFile("/etc/passwd", fsPasswd, 0o644, 0, 0).AddFile("/etc/group", fsGroup, 0o644, 0, 0).
+		AddFile("/var/log/a", "", 0o600, 1000, 1000).AddFile("/var/log/a.1", "", 0o666, 1000, 1000).AddFile("/var/log/a.2", "", 0o600, 1000, 5).
+		AddFile("/var/log/a.3", "", 0o600, 1000, 1000).AddDir("/var/log/a.4", 0o600, 1000, 1000).
+		AddFile("/var/log/root", "", 0o600, 0, 0).AddFile("/var/log/root.1", "", 0o600, 1000, 1000).
+		AddDir("/var/log/d", 0o755, 1000, 1000).AddFile("/var/log/d.1", "", 0o755, 1000, 1000)
+	want := "/var/log/a 0600 alice:tty, /var/log/a 0600 alice:alice, /var/log/a 0666 alice:alice, /var/log/a.4 0600 alice:alice, " +
+		"/var/log/d 0755 alice:alice, /var/log/d 0755 alice:alice, /var/log/root 0600 alice:alice"
+	if got := paths(collectFS(t, hostfs.NewTestHost(m, nil, false)).Value.(*Filesystem).Logs); got != want {
+		t.Errorf("logs\n got %s\nwant %s", got, want)
 	}
 }
 
@@ -267,6 +234,7 @@ func TestReviewLogFilesAfterRotation(t *testing.T) {
 		{"app.log": 0o640, "app.log.1": 0o640},
 		{"app.log": 0o640, "app.log.1": 0o640, "app.log.2.gz": 0o640},
 		{"app.log": 0o640, "app.log-20261219.gz": 0o640, "app.log-20261226": 0o640},
+		{"app.log.1": 0o640}, // with nocreate, before the next line
 	} {
 		if digest(same) != before {
 			t.Errorf("%v: another digest", same)
@@ -277,10 +245,23 @@ func TestReviewLogFilesAfterRotation(t *testing.T) {
 		{"app.log": 0o640, "new.log": 0o640},
 		{"app.log": 0o640, "new.log.1": 0o640},
 		{"app.log": 0o644, "app.log.1": 0o644},
-		{"app.log.1": 0o640},
+		{"app.log.1": 0o644},
 	} {
 		if digest(other) == before {
 			t.Errorf("%v: the same digest", other)
 		}
+	}
+}
+
+// The order of the copies does not matter: the mode that a log and a copy have can change places.
+func TestLogsOrder(t *testing.T) {
+	log := func(name, mode string) FileEntry {
+		return FileEntry{Path: "/var/log/" + name, Type: "file", Mode: mode}
+	}
+	a := logsOf([]FileEntry{log("db", "0660"), log("db-20261225", "0600"), log("db-x", "0600")})
+	b := logsOf([]FileEntry{log("db", "0600"), log("db-20261225", "0600"), log("db-20261226", "0660"), log("db-x", "0600")})
+	c := logsOf([]FileEntry{log("db-20261225", "0600"), log("db-20261226", "0660"), log("db-x", "0600")})
+	if len(a) != 3 || !slices.Equal(a, b) || !slices.Equal(a, c) {
+		t.Errorf("%v\n%v\n%v", a, b, c)
 	}
 }

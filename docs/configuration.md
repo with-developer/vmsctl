@@ -118,8 +118,8 @@ An attestation is not a blanket exception. It is bound to what you looked at:
 - `digest` is the digest of the check's logic. It changes when a vmsctl release changes the check.
 - `evidence_digest` is the digest of the full value the check shows (not the truncated evidence in
   the report). It changes when the accounts, servers or files it lists change.
-  The rotated copies of a log are not listed (`files.review-log-files`) as long as they lie next to it with its owner, group and mode
-  and the name that logrotate gives by default (`.1`, `.2.gz`, `-20261226`) or `.old`, so such a rotation does not change it. The ports that the RPC services of an NFS server take at random (`services.review-network-access`) do: set
+  The rotated copies of a log with the name that logrotate gives by default (`.1`, `.2.gz`, `-20261226`) or `.old` are listed under the
+  name of the log, once for each owner, group and mode (`files.review-log-files`), so a rotation that keeps these does not change it. The ports that the RPC services of an NFS server take at random (`services.review-network-access`) do: set
   them, for example in `/etc/nfs.conf`.
 
 Read both from a scan's JSON result (`vmsctl scan --format json`): `checks[].digest` and
