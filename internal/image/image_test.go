@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall" //nolint:depguard // a test makes a FIFO; the package itself makes no system call
 	"testing"
@@ -842,5 +843,66 @@ func TestOCIDirectoryLabel(t *testing.T) {
 	}
 	if img.Label != "myapp" || img.Ref != "" {
 		t.Errorf("label %q ref %q", img.Label, img.Ref)
+	}
+}
+
+// withConfig gives the files of an image another "config" in its configuration, with the digests that follow from it.
+func withConfig(t *testing.T, files []file, config string) []file {
+	t.Helper()
+	files = slices.Clone(files)
+	first := slices.IndexFunc(files, func(f file) bool { return bytes.Contains(f.body, []byte(`"diff_ids"`)) })
+	files[first].body = append([]byte(`{"config":`+config+`,`), files[first].body[1:]...)
+	for i := first; i < len(files); i++ { // the configuration, the manifest that names it, and the index
+		before, isBlob := strings.CutPrefix(files[i].name, "blobs/sha256/")
+		if !isBlob {
+			continue
+		}
+		after := hexsum(files[i].body)
+		files[i].name = "blobs/sha256/" + after
+		for j := i + 1; j < len(files); j++ {
+			files[j].body = bytes.ReplaceAll(files[j].body, []byte(before), []byte(after))
+		}
+	}
+	return files
+}
+
+func TestCommandOfTheImage(t *testing.T) {
+	layer := layerTar(t, ent{name: "etc/os-release", body: "ID=debian\n"})
+	var docker []file
+	for tr := tar.NewReader(bytes.NewReader(dockerArchive(t, []string{"app:1"}, layer))); ; {
+		h, err := tr.Next()
+		if err != nil {
+			break
+		}
+		var body bytes.Buffer
+		_, _ = body.ReadFrom(tr)
+		docker = append(docker, file{name: h.Name, body: body.Bytes()})
+	}
+	for config, want := range map[string][]string{
+		`{"Entrypoint":["/usr/sbin/sshd","-D"],"Cmd":["-o","LogLevel=QUIET"]}`: {"/usr/sbin/sshd", "-D", "-o", "LogLevel=QUIET"},
+		`{"Cmd":["sh","-c","x"],"Entrypoint":null,"Env":["A=b"]}`:              {"sh", "-c", "x"},
+		`{"Entrypoint":"/usr/sbin/sshd -D","Cmd":[]}`:                          {"/usr/sbin/sshd -D"},
+		`{"Entrypoint":["sshd",7,"-D"],"Cmd":{"a":["b"]}}`:                     {"sshd", "", "-D"},
+		`{"Entrypoint":7,"Cmd":true}`:                                          nil,
+		`{"Entrypoint":[["a"]],"Cmd":""}`:                                      {""},
+		`{}`:                                                                   nil,
+		`null`:                                                                 nil,
+		`["sshd"]`:                                                             nil,
+		`"sshd"`:                                                               nil,
+	} {
+		oci := withConfig(t, ociFiles(t, layer), config)
+		for name, p := range map[string]string{
+			"docker": tempFile(t, outer(t, withConfig(t, docker, config)...)), "OCI": tempFile(t, outer(t, oci...)), "directory": layoutDir(t, oci...),
+		} {
+			img, err := Load(t.Context(), p)
+			if err != nil {
+				t.Errorf("%s, %s: %v", config, name, err)
+				continue
+			}
+			if !slices.Equal(img.Command, want) {
+				t.Errorf("%s, %s: %q, want %q", config, name, img.Command, want)
+			}
+			_ = img.FS.Close()
+		}
 	}
 }

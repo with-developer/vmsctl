@@ -88,7 +88,8 @@ The image is not running, so what only a running system has is not there:
   Ubuntu 22.04, 24.04 and 26.04, Debian 12 and 13, RHEL, Rocky Linux and AlmaLinux 9 and 10, RHEL and CentOS 7, Amazon Linux 2023
   and Alpine Linux 3.22, for every setting that a check decides on except the lists of algorithms (`Ciphers`, `MACs`,
   `KexAlgorithms`). A list that is not set is ERROR (ES-28 of `essentials`), and so is every setting that is not made on another distribution or version, for a server that is not the distribution's own (`/usr/local/sbin/sshd`),
-  and when a file that sshd_config includes cannot be read.
+  and when a file that sshd_config includes cannot be read. The same goes for what a `Match all` block sets. For a container image, an `ENTRYPOINT` or `CMD` that itself gives
+  sshd an option such as `-o`, or another file with `-f`, keeps these checks from passing. Options that a start script, supervisord or runit gives to sshd are not looked at.
 - **Running services, listening sockets and the live firewall rules** are not seen: checks of services look at what
   starts at boot (unit files, inetd), and the firewall check at what is enabled to start.
 

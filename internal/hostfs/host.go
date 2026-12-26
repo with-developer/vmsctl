@@ -26,6 +26,9 @@ type Host struct {
 	// Image is true when the target is the filesystem of a container image (ADR 0011): nothing is mounted
 	// in it and nothing of the scanner's system is in it, so the host-only exclusions do not apply.
 	Image bool
+	// Command is what a container of the image runs: its ENTRYPOINT and CMD. It can hold secrets, so nothing of its text
+	// may get into facts, errors or logs.
+	Command []string
 
 	// Asset is the name an image goes by on a fleet server (ADR 0016), "" for the label: it is the host name of the scan, so
 	// waivers by host name match what the server shows.

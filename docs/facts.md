@@ -687,9 +687,11 @@ SSHD are the `sshd` facts: the OpenSSH server configuration, with the
 options that the server is started with. These come from the systemd units
 (with their drop-ins and environment files, such as /etc/default/ssh and
 /etc/sysconfig/sshd), init scripts, and inetd and xinetd entries that start
-it. A server that is started in another way, such as the command of a
+it. A server that is started in another way, such as a start script of a
 container or a user's own script, is not seen, and its options are not
 (command lines of processes are not read, because they can hold secrets).
+When the ENTRYPOINT or CMD of an image itself gives sshd options that can
+change its configuration, the settings are not known well enough to pass.
 Nor are variables that "systemctl set-environment" gives to systemd itself.
 
 | Path | Type | |

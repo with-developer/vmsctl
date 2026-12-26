@@ -23,9 +23,11 @@ import (
 // options that the server is started with. These come from the systemd units
 // (with their drop-ins and environment files, such as /etc/default/ssh and
 // /etc/sysconfig/sshd), init scripts, and inetd and xinetd entries that start
-// it. A server that is started in another way, such as the command of a
+// it. A server that is started in another way, such as a start script of a
 // container or a user's own script, is not seen, and its options are not
 // (command lines of processes are not read, because they can hold secrets).
+// When the ENTRYPOINT or CMD of an image itself gives sshd options that can
+// change its configuration, the settings are not known well enough to pass.
 // Nor are variables that "systemctl set-environment" gives to systemd itself.
 type SSHD struct {
 	// Present is true when an sshd program or its configuration exists.
@@ -118,6 +120,10 @@ func (sshdCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts,
 		return engine.Facts{Value: s, Complete: true}, nil
 	}
 
+	ofCommand, variant, problem := sshdOfCommand(ctx, h.FS, h.Command)
+	if problem != "" {
+		problems = append(problems, problem)
+	}
 	r := &sshdReader{h: h, files: map[string]*sshdParser{}}
 	r.effective, r.printed, r.effectiveErr = sshdEffective(ctx, h)
 	r.notReady, _ = errors.AsType[sshdNotReadyError](r.effectiveErr)
@@ -130,7 +136,7 @@ func (sshdCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts,
 		if len(own) == 0 {
 			own = []sshdServer{{}}
 		}
-		if !slices.ContainsFunc(own, func(s sshdServer) bool { return !s.packaged(h.FS) }) {
+		if !variant && !slices.ContainsFunc(own, func(s sshdServer) bool { return !s.packaged(h.FS) }) {
 			r.defaults, r.splits = sshdDefaultsOf(h.FS)
 		}
 	}
@@ -171,6 +177,10 @@ func (sshdCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts,
 	var reason string
 	if s.Config, reason, f.Unknown = mergeSSHDConfigs(configs, r.absent); reason != "" {
 		f.Skipped = append(f.Skipped, reason)
+	}
+	for _, key := range ofCommand {
+		delete(s.Config, key)
+		f.Unknown, f.Skipped = append(f.Unknown, "config."+key), append(f.Skipped, "the command of the image sets "+key)
 	}
 	for _, c := range configs {
 		for _, key := range sshdLists {
@@ -278,12 +288,24 @@ func (r *sshdReader) config(server sshdServer) (c sshdServerConfig, problem stri
 	// value was set. For another file, it tells the defaults.
 	config := p.global
 	_, separate := r.effective[sshdChallenge]
+	forAll := false // a block for all sets the two keywords of OpenSSH before 8.7
 	switch {
 	case r.defaults != nil && len(p.skipped) == 0 && !p.missing:
 		// What was not read could set any keyword.
 		config = maps.Clone(r.defaults)
 		maps.Copy(config, p.global)
 		_, separate = r.defaults[sshdChallenge]
+		for _, m := range p.matches {
+			if !strings.EqualFold(m.Criteria, "all") {
+				continue
+			}
+			for key := range m.Settings { // which the server uses, and not the default
+				if !config[key].Explicit {
+					delete(config, key)
+				}
+				forAll = forAll || separate && key == sshdKbd
+			}
+		}
 	case r.effective == nil || !tested:
 	case name == sshdConfig:
 		config = map[string]facts.Setting{}
@@ -310,6 +332,10 @@ func (r *sshdReader) config(server sshdServer) (c sshdServerConfig, problem stri
 	o := server.options
 	separate = separate && (r.defaults != nil || name != sshdConfig || o.kbd != nil || o.challenge != nil)
 	c = sshdServerConfig{name: server.name, config: o.withOptions(config, p, separate), unknown: maps.Clone(o.unknown)}
+	if forAll {
+		delete(c.config, sshdKbd)
+		delete(c.config, sshdChallenge)
+	}
 	c.changes = r.changeLists(c.config, tested)
 	if _, set := c.config[sshdPAMService]; !set && c.unknown[sshdPAMService] == "" {
 		_, has := r.effective[sshdPAMService]

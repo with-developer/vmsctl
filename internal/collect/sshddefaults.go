@@ -1,6 +1,7 @@
 package collect
 
 import (
+	"bytes"
 	"fmt"
 	"path"
 	"strings"
@@ -90,7 +91,7 @@ func sshdDefaultsOf(fsys hostfs.FS) (map[string]facts.Setting, sshdSplits) {
 
 // packaged reports whether a server is the program where the distribution
 // installs it. One that nothing is seen to start could be another build that
-// is installed as well.
+// is installed as well, and a script in its place can start it with options.
 func (s sshdServer) packaged(fsys hostfs.FS) bool {
 	program := s.program
 	if program == "" {
@@ -100,5 +101,9 @@ func (s sshdServer) packaged(fsys hostfs.FS) bool {
 		program = "/usr/sbin/sshd"
 	}
 	fi, err := fsys.Lstat(program) // a link can lead to another build
-	return err == nil && fi.Mode.IsRegular() && systemProgram(program) && path.Base(program) == "sshd"
+	if err != nil || !fi.Mode.IsRegular() || !systemProgram(program) || path.Base(program) != "sshd" {
+		return false
+	}
+	text, err := fsys.ReadFile(program)
+	return err == nil && bytes.HasPrefix(text, []byte("\x7fELF"))
 }
