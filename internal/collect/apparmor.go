@@ -288,7 +288,7 @@ func apparmorOnlyLogs(flags string) bool {
 
 // includesMore reports whether text outside of the profiles includes a file that may have others: anything but the variables in tunables.
 func includesMore(text string) bool {
-	return slices.ContainsFunc(apparmorInclude.FindAllStringSubmatch(text, -1), func(m []string) bool {
+	return strings.Contains(text, "include") && slices.ContainsFunc(apparmorInclude.FindAllStringSubmatch(text, -1), func(m []string) bool {
 		return !strings.HasPrefix(path.Clean(strings.TrimPrefix(m[1], apparmorDir+"/")), "tunables/")
 	})
 }
