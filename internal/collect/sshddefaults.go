@@ -3,9 +3,11 @@ package collect
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"fmt"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -95,15 +97,26 @@ func sshdDefaultsOf(fsys hostfs.FS) (map[string]facts.Setting, sshdSplits) {
 // sshdVersion is how a program names its version, and older ones that it knows.
 var sshdVersion = regexp.MustCompile(`OpenSSH_(\d+)\.(\d+)`)
 
+// maxSSHDPrograms bounds the programs that sshdSplitsOf reads. A root can have many units, each with a large sshd of its own.
+const maxSSHDPrograms = 4
+
 // sshdSplitsOf tells by the version in their programs how servers without known defaults split their lines; splitsUnknown when that
-// is not there, they differ, or nothing is seen to start one of two programs.
-func sshdSplitsOf(fsys hostfs.FS, servers []sshdServer) sshdSplits {
+// is not there, they differ, they are too many, or nothing is seen to start one of two programs.
+func sshdSplitsOf(ctx context.Context, fsys hostfs.FS, servers []sshdServer) sshdSplits {
 	all := splitsUnknown
-	for i, s := range servers {
+	var read []string
+	for _, s := range servers {
 		if _, err := fsys.Lstat("/usr/local/sbin/sshd"); s.program == "" && err == nil {
 			return splitsUnknown
 		}
-		data, err := fsys.ReadFile(cmp.Or(s.program, "/usr/sbin/sshd"))
+		program := cmp.Or(s.program, "/usr/sbin/sshd")
+		if slices.Contains(read, program) {
+			continue
+		}
+		if len(read) == maxSSHDPrograms || ctx.Err() != nil {
+			return splitsUnknown
+		}
+		data, err := fsys.ReadFile(program)
 		if err != nil {
 			return splitsUnknown
 		}
@@ -120,10 +133,10 @@ func sshdSplitsOf(fsys hostfs.FS, servers []sshdServer) sshdSplits {
 		case newest < 807:
 			splits = splitsOld
 		}
-		if i > 0 && splits != all {
+		if len(read) > 0 && splits != all {
 			return splitsUnknown
 		}
-		all = splits
+		all, read = splits, append(read, program)
 	}
 	return all
 }

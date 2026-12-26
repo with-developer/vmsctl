@@ -1,6 +1,8 @@
 package collect
 
 import (
+	"context"
+	"fmt"
 	"io/fs"
 	"os"
 	"strings"
@@ -360,6 +362,48 @@ func TestSSHDVersionOfTwoPrograms(t *testing.T) {
 	osRelease(m, "debian 12")
 	if c := scanChecks(t, builtinEngine(t), hostfs.NewTestHost(m, nil, false))["ssh.password-authentication"]; c.Status != engine.StatusError {
 		t.Errorf("%s (%s)", c.Status, c.Reason)
+	}
+}
+
+type readsFS struct {
+	hostfs.FS
+	reads int
+}
+
+func (r *readsFS) ReadFile(name string) ([]byte, error) {
+	r.reads++
+	return r.FS.ReadFile(name)
+}
+
+// The units of an image can start any number of large programs: each one is read once, and only a few of them.
+func TestSSHDVersionIsBounded(t *testing.T) {
+	m := hostfs.NewMemFS().AddFile("/usr/sbin/sshd", elf+"OpenSSH_8.0p1", 0o755, 0, 0)
+	same, many := make([]sshdServer, 300), make([]sshdServer, 300)
+	for i := range many {
+		many[i].program = fmt.Sprintf("/opt/%d/sshd", i)
+		m.AddFile(many[i].program, elf+"OpenSSH_8.0p1", 0o755, 0, 0)
+		if i%2 == 0 {
+			same[i].program = "/usr/sbin/sshd"
+		}
+	}
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	for name, tc := range map[string]struct {
+		ctx     context.Context
+		servers []sshdServer
+		want    sshdSplits
+		reads   int
+	}{
+		"one program":        {t.Context(), same, splitsOld, 1},
+		"as many as allowed": {t.Context(), many[:maxSSHDPrograms], splitsOld, maxSSHDPrograms},
+		"one more":           {t.Context(), many[:maxSSHDPrograms+1], splitsUnknown, maxSSHDPrograms},
+		"many":               {t.Context(), many, splitsUnknown, maxSSHDPrograms},
+		"canceled":           {canceled, same, splitsUnknown, 0},
+	} {
+		r := &readsFS{FS: m}
+		if got := sshdSplitsOf(tc.ctx, r, tc.servers); got != tc.want || r.reads != tc.reads {
+			t.Errorf("%s: %v after %d reads, want %v after %d", name, got, r.reads, tc.want, tc.reads)
+		}
 	}
 }
 

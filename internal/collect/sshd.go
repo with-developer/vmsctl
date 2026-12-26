@@ -142,7 +142,7 @@ func (sshdCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts,
 			r.defaults, r.splits = sshdDefaultsOf(h.FS)
 		}
 		if r.splits == splitsUnknown && !variant {
-			r.splits = sshdSplitsOf(h.FS, own)
+			r.splits = sshdSplitsOf(ctx, h.FS, own)
 		}
 	}
 	if r.effective != nil && !slices.ContainsFunc(servers, func(s sshdServer) bool { return !s.testedProgram(h.FS) }) {

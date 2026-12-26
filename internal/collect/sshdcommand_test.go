@@ -61,6 +61,7 @@ func TestSSHDOfImageCommand(t *testing.T) {
 		"cp with -f, relative":     {sh("cd /defaults; cp sshd -f /etc/ssh/sshd_config && exec /usr/sbin/sshd -D"), false},
 		"a port and the file":      {[]string{"/usr/sbin/sshd", "-D", "-p", "2222", "-ef", "/etc/ssh/sshd_config"}, true},
 		"without a shell":          {[]string{"/entry.sh", "--copy-to=/etc/ssh/sshd_config", "/usr/sbin/sshd", "-D"}, false},
+		"a folder without access":  {sh("chmod 700 /etc/ssh/sshd_config.d && exec /usr/sbin/sshd -D"), false}, // an sshd that is not root leaves out the drop-ins then
 		"-o":                       {[]string{"/usr/sbin/sshd", "-D", "-o", "PermitEmptyPasswords=yes"}, false},
 		"-o in one word":           {[]string{"/usr/sbin/sshd", "-DoPermitEmptyPasswords=yes"}, false},
 		"-o with a blank":          {[]string{"/usr/sbin/sshd", "-o", "PermitEmptyPasswords yes"}, false},
