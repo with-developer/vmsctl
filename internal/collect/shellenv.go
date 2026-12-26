@@ -1261,10 +1261,17 @@ func blockWords(code string) (opens, closes int) {
 }
 
 // blockSeq lists, in order, whether each block word of a line opens (true) or closes (false) a block.
+// In quotes, or in a $( ), one is text: eval 'g() { :; }' opens nothing.
 func blockSeq(code string) []bool {
 	var seq []bool
-	for _, w := range strings.FieldsFunc(code, func(r rune) bool { return strings.ContainsRune(" \t\n;&|()", r) }) {
-		switch w {
+	for i := 0; i < len(code); {
+		if strings.IndexByte(" \t\r\n;&|()", code[i]) >= 0 {
+			i++
+			continue
+		}
+		w, n := readShellWord(code[i:], ";&|()")
+		i += n
+		switch w.raw {
 		case "if", "case", "for", "while", "until", "select", "{":
 			seq = append(seq, true)
 		case "fi", "esac", "done", "}":

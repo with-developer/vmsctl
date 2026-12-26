@@ -1267,7 +1267,7 @@ func (c *shellFile) command(cmd shellCommand) {
 		c.names(name, args)
 	case "eval", "source", ".", "trap", "alias":
 		c.text(append(slices.Clone(args), cmd.here...))
-		if name == "eval" && sourcesFile(args) {
+		if name == "eval" && c.evaluated(args) {
 			s.unread("umask", c.src)
 			s.unread("TMOUT", c.src)
 		}
@@ -1291,16 +1291,40 @@ func (c *shellFile) command(cmd shellCommand) {
 	}
 }
 
-// sourcesFile reports whether the words that eval is called with run a file in the shell.
-func sourcesFile(args []shellWord) (sources bool) {
+// evaluated reports whether the words that eval is called with run a file in the shell. What in them may end the
+// file that has the eval, or the shell, is noted as it is without the eval.
+func (c *shellFile) evaluated(args []shellWord) (sources bool) {
 	var text strings.Builder
 	for _, w := range args {
 		text.WriteString(w.own + " ")
 	}
-	anyCommand(text.String(), func(_, words []shellWord) bool {
-		sources = sources || len(words) > 0 && (words[0].text == "." || words[0].text == "source")
-		return false
-	})
+	left := maxTestWords
+	var r *shellReader
+	r = newShellReader(func(cmd shellCommand) {
+		_, words, _ := cmd.split()
+		if len(words) == 0 {
+			return
+		}
+		name, function := words[0].text, ""
+		if k := slices.IndexFunc(r.blocks, func(b shellBlock) bool { return b.function != "" }); k >= 0 {
+			function = r.blocks[k].function
+		}
+		inside := func(kind string) bool { return r.within(func(b shellBlock) bool { return b.kind == kind }) }
+		switch {
+		case function != "": // it runs where the function is called
+			if name == "exec" && len(words) > 1 {
+				c.scanner.execs[function] = true
+			}
+		case name == "." || name == "source":
+			sources = true
+		case inside("("):
+		case name == "return" || name == "exec", (name == "break" || name == "continue") && !inside("loop"):
+			c.leave(name, words[1:])
+		case c.scanner.execs[name]:
+			c.leave("exec", words)
+		}
+	}, func(string) {}, &left)
+	r.line(text.String())
 	return sources
 }
 

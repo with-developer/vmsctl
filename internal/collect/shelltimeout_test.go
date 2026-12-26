@@ -618,3 +618,36 @@ func TestShellEnvManySubshells(t *testing.T) {
 		})
 	}
 }
+
+// checkLeft compares the TMOUT that each of these files leaves. All were run in login shells of Rocky Linux 9 and
+// Debian 12: under "600", TMOUT is 600 there; elsewhere mostly not, or vmsctl does not tell.
+func checkLeft(t *testing.T, want map[string][]string) {
+	t.Helper()
+	for want, contents := range want {
+		for _, content := range contents {
+			f, env := startupFacts(t, map[string]string{"/etc/profile.d/a.sh": content})
+			if got := systemTMOUT(f, env); got != want {
+				t.Errorf("%q: TMOUT %q, want %q; %v", content, got, want, f.Skipped)
+			}
+		}
+	}
+}
+
+// The word of a block in quotes, or in a $( ), is text.
+func TestShellEnvQuotedBlockWords(t *testing.T) {
+	checkLeft(t, map[string][]string{
+		"600": {
+			"eval 'g() { :; }'\nTMOUT=600", "eval \"g() { \"\nTMOUT=600", "x='{ '; y=\" { \"\nTMOUT=600", "x=\"$(echo '{ a' | awk '{ print }  { for (;;) { if (a) b } ')\"\nTMOUT=600",
+			"x=$(printf 'a { b' | cat)\nTMOUT=600", "eval 'f() { return; }'\nf\nTMOUT=600", "eval 'exec 3>&1'\nTMOUT=600",
+			"f() {\n eval \"return\"\n}\nTMOUT=600", "(eval return)\nTMOUT=600", "TMOUT=600\neval return", "false && eval return\nTMOUT=600", "eval 'for i in 1 2; do break; done'\nTMOUT=600", "eval '(return); (exec sh </dev/null)'\nTMOUT=600",
+			"eval 'g() { return; }; g'\nTMOUT=600",
+		},
+		"": {
+			"if [ -r /x ]; then\n x='a fi b'\n TMOUT=600\nfi", "f() {\n x=' } '\n TMOUT=600\n}", "if false; then\n x=\"$(echo ' fi ')\"\n TMOUT=600\nfi",
+		},
+		"unknown": { // what eval runs may end the file, or the shell
+			"eval '{ return; }'\nTMOUT=600", "eval '[ -d / ] && { return; }'\nTMOUT=600", "eval 'g() { exec sh; }; g'\nTMOUT=600", "eval 'g() { exec sh; }'\nTMOUT=600\ng",
+			"eval 'exec sh'\nTMOUT=600", "eval return\nTMOUT=600", "f() { exec sh; }\neval f\nTMOUT=600", "eval 'g() { unset TMOUT; }'\nTMOUT=600\ng", "eval 'g() { :; }\nTMOUT=600",
+		},
+	})
+}
