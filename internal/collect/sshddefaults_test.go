@@ -168,3 +168,62 @@ func TestSSHDDefaultVerdicts(t *testing.T) {
 		})
 	}
 }
+
+// With Match LocalPort in the files, sshd -T prints nothing without a port
+// (OpenSSH 8.0 to 10.2), and with one it applies the blocks for this port.
+func TestSSHDMatchLocalPort(t *testing.T) {
+	const refusal = "'Match LocalPort' in configuration but 'lport' not in connection test specification.\r\n"
+	const printed = "permitrootlogin no\npasswordauthentication no\nkbdinteractiveauthentication no\npermitemptypasswords no\n"
+	const pass, fail, unsure = engine.StatusPass, engine.StatusFail, engine.StatusError
+	refused := hostfs.Recorded{ExitCode: 255, Stderr: refusal}
+	e := builtinEngine(t)
+	for name, tc := range map[string]struct {
+		config             string
+		empty, root, match engine.Status
+	}{
+		"another port":          {"PermitRootLogin no\nMatch LocalPort 2222\n X11Forwarding no\n", pass, pass, pass},
+		"root in such a block":  {"PermitRootLogin no\nMatch LocalPort 2222\n PermitRootLogin yes\n", pass, pass, fail},
+		"with other criteria":   {"PermitRootLogin no\nMatch User a localport 22 Address *\n X11Forwarding no\n", pass, pass, pass},
+		"with =":                {"PermitRootLogin no\nMatch LocalPort=2222\n X11Forwarding no\n", pass, pass, pass},
+		"two blocks":            {"PermitRootLogin no\nMatch User a\n X11Forwarding no\nMatch LocalPort 2222\n X11Forwarding no\n", pass, pass, pass},
+		"the port that we use":  {"PermitRootLogin yes\nMatch LocalPort 1\n PermitRootLogin no\n", unsure, unsure, unsure},
+		"written as 01":         {"PermitRootLogin yes\nMatch LocalPort 01\n PermitRootLogin no\n", unsure, unsure, unsure},
+		"written as =+1":        {"PermitRootLogin yes\nMatch LocalPort=+1\n PermitRootLogin no\n", unsure, unsure, unsure},
+		"written as tcpmux":     {"PermitRootLogin yes\nMatch LocalPort tcpmux\n PermitRootLogin no\n", unsure, unsure, unsure},
+		"in quotes, the second": {"PermitRootLogin yes\nMatch LocalPort 22\nMatch User a \"LocalPort\" \"1\"\n PermitRootLogin no\n", unsure, unsure, unsure},
+		"a file not read":       {"PermitRootLogin yes\nMatch LocalPort 22\n Include /etc/ssh/secret.conf\n", unsure, unsure, unsure},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := hostfs.NewMemFS().AddFile("/usr/sbin/sshd", "", 0o755, 0, 0).AddFile(sshdConfig, tc.config, 0o600, 0, 0).
+				AddFile("/etc/ssh/secret.conf", "", 0o600, 0, 0).SetError("/etc/ssh/secret.conf", fs.ErrPermission)
+			osRelease(m, "ubuntu 24.04")
+			got := scanChecks(t, e, hostfs.NewTestHost(m, hostfs.RecordedRunner{"sshd -T": refused, "sshd -T -C lport=1": {Stdout: printed}}, true))
+			for ref, want := range map[string]engine.Status{"ssh.permit-empty-passwords": tc.empty, "ssh.permit-root-login": tc.root, "ssh.match-permit-root-login": tc.match} {
+				if c := got[ref]; c.Status != want {
+					t.Errorf("%s = %s, want %s (%s)", ref, c.Status, want, c.Reason)
+				}
+			}
+			if c := got["ssh.permit-empty-passwords"]; c.Status == pass && c.Evidence[0].Source != "sshd -T -C lport=1 (default)" {
+				t.Errorf("evidence %+v", c.Evidence)
+			}
+		})
+	}
+
+	// sshd -G, for a server that is not started, takes no port: the files and the defaults of the distribution count.
+	for distro, want := range map[string]engine.Status{"ubuntu 24.04": pass, "debian 11": unsure} {
+		m := hostfs.NewMemFS().AddFile("/usr/sbin/sshd", "", 0o755, 0, 0).AddFile(sshdConfig, "PermitRootLogin yes\nMatch LocalPort 2222\n", 0o600, 0, 0)
+		osRelease(m, distro)
+		got := scanChecks(t, e, hostfs.NewTestHost(m, hostfs.RecordedRunner{
+			"sshd -T": {ExitCode: 255, Stderr: "Missing privilege separation directory: /run/sshd\r\n"}, "sshd -G": refused,
+		}, true))
+		if c := got["ssh.permit-empty-passwords"]; c.Status != want || got["ssh.permit-root-login"].Status != fail {
+			t.Errorf("%s, not started: %s, want %s (%s)", distro, c.Status, want, c.Reason)
+		}
+	}
+	// Any other failure with the port is one of the collector.
+	m := sshdFixture()
+	h := hostfs.NewTestHost(m, hostfs.RecordedRunner{"sshd -T": refused, "sshd -T -C lport=1": {ExitCode: 1, Stderr: "Invalid test mode specification lport=1"}}, true)
+	if _, err := (sshdCollector{}).Collect(t.Context(), h); err == nil {
+		t.Error("sshd -T failed twice, and the collector did not")
+	}
+}

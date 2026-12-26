@@ -562,7 +562,7 @@ Tried on Postfix 3.10 (Debian 13) in the same way.
   and with `smtpd_reject_unlisted_recipient = no` when no restriction asks for `reject_unlisted_recipient`; also when only an option of a service of `master.cf` says so.
 - The configuration of other instances is still not read: that would have to follow which of them start, and with which services.
 
-## Amendment: the defaults of an SSH server that cannot print them (2026-12-26, issue #752)
+## Amendment: the defaults of an SSH server that cannot print them (2026-12-26, issues #752 and #753)
 
 On a mounted root and in an image nothing runs `sshd -T`, so every setting that no file has was an ERROR.
 
@@ -578,3 +578,6 @@ On a mounted root and in an image nothing runs `sshd -T`, so every setting that 
   put in the place of the packaged one is not noticed; OpenSSH itself has the same values.
 - They count in the same way on a live host whose `sshd -T` refuses because the server has not started, and that has no `sshd -G`.
 - The lists of algorithms stay unknown: updates and crypto policies change them.
+- With `Match LocalPort` in the configuration, OpenSSH 8.0 and later prints nothing without a port. vmsctl then runs `sshd -T -C lport=1`, also a fixed argv (ADR
+  0004). It changes nothing but the blocks for port 1: without a user and an address the other criteria do not match, as without `-C`
+  (compared on OpenSSH 8.0 to 10.2). When a block can be for port 1, which a name of `/etc/services` can also stand for, the facts are an error, as before.

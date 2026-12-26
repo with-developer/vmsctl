@@ -11,6 +11,7 @@ import (
 	"path"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/with-developer/vmsctl/internal/engine"
@@ -137,6 +138,11 @@ func (sshdCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts,
 		r.splits = splitsNew
 		if _, separate := r.effective[sshdChallenge]; separate {
 			r.splits = splitsOld
+		}
+	}
+	if r.effective != nil && r.printed.String() == hostfs.SSHDConfigTestPort.String() {
+		if err := r.withoutTestPort(); err != nil {
+			r.effective, r.effectiveErr = nil, err
 		}
 	}
 	var configs []sshdServerConfig
@@ -532,18 +538,63 @@ func sshdNotReady(fsys hostfs.FS, message string) sshdNotReadyError {
 }
 
 // sshdEffective returns the effective configuration, and the command that
-// printed it: sshd -T, or sshd -G for a server that is not started.
+// printed it: sshd -T, sshd -T -C lport=1 for a configuration with Match
+// LocalPort, or sshd -G for a server that is not started.
 func sshdEffective(ctx context.Context, h *hostfs.Host) (map[string]string, hostfs.Command, error) {
 	cfg, err := sshdPrint(ctx, h, hostfs.SSHDConfigTest)
+	if errors.Is(err, errSSHDLocalPort) {
+		cfg, err = sshdPrint(ctx, h, hostfs.SSHDConfigTestPort)
+		return cfg, hostfs.SSHDConfigTestPort, err
+	}
 	if notReady, ok := errors.AsType[sshdNotReadyError](err); ok {
 		cfg, err = sshdPrint(ctx, h, hostfs.SSHDConfigPrint)
-		if errors.Is(err, errSSHDUsage) || errors.Is(err, hostfs.ErrUnavailable) {
-			err = notReady
+		if errors.Is(err, errSSHDUsage) || errors.Is(err, hostfs.ErrUnavailable) || errors.Is(err, errSSHDLocalPort) {
+			err = notReady // -G takes no port
 		}
 		return cfg, hostfs.SSHDConfigPrint, err
 	}
 	return cfg, hostfs.SSHDConfigTest, err
 }
+
+// withoutTestPort makes sure that what sshd -T printed for a connection to
+// port 1 are the global values: that no Match block is for this port. Of a
+// connection without a user, address and so on, every other criterion says
+// the same with a port as without one.
+func (r *sshdReader) withoutTestPort() error {
+	p, err := r.testedFile()
+	if err != nil {
+		return fmt.Errorf("%s needs a port that no Match block is for, and not every block is known: %w", hostfs.SSHDConfigTest, err)
+	}
+	for _, m := range p.matches {
+		if !otherLocalPort(m.Criteria) {
+			return fmt.Errorf("%s does not tell the global settings, because the Match block at %s can be for the port that vmsctl asks about (1)", hostfs.SSHDConfigTest, m.Source)
+		}
+	}
+	return nil
+}
+
+// otherLocalPort reports whether the criteria of a Match block have no
+// LocalPort, or one that is not 1. A name is one of /etc/services, which can
+// stand for any port.
+func otherLocalPort(criteria string) bool {
+	words := strings.FieldsFunc(criteria, func(c rune) bool { return strings.ContainsRune(sshdSpace+`="`, c) })
+	for i, word := range words {
+		if !strings.Contains(strings.ToLower(word), "localport") {
+			continue
+		}
+		if i+1 == len(words) {
+			return false
+		}
+		if port, err := strconv.Atoi(words[i+1]); err != nil || port == 1 {
+			return false
+		}
+	}
+	return true
+}
+
+// errSSHDLocalPort means that the configuration has a Match block for a port,
+// and sshd -T does not print it without one (OpenSSH 8.0 and later).
+var errSSHDLocalPort = errors.New("sshd wants a port to print the configuration")
 
 // errSSHDUsage means that the server has no such option.
 var errSSHDUsage = errors.New("sshd does not know the option")
@@ -561,6 +612,9 @@ func sshdPrint(ctx context.Context, h *hostfs.Host, c hostfs.Command) (map[strin
 		}
 		if strings.Contains(msg, "usage: sshd") {
 			return nil, errSSHDUsage
+		}
+		if strings.Contains(msg, "'lport' not in connection test specification") {
+			return nil, errSSHDLocalPort
 		}
 		if len(msg) > 200 {
 			msg = msg[:200]
