@@ -27,8 +27,8 @@ type Apparmor struct {
 	// Enforcing is true when one profile or more is enforced. On a live target with AppArmor in the kernel those are the loaded ones
 	// (/sys/kernel/security/apparmor/profiles). Without root, in a container and for a mounted root they are the ones in /etc/apparmor.d,
 	// which apparmor.service loads: not those with a link in its directories "disable" or "force-complain" or with the flags complain
-	// or unconfined. It is unknown when those files have none and there may be others: those of snapd, a container
-	// engine or libvirt, and any on a running host without root.
+	// or unconfined, and not those of another namespace. A file that apparmor_parser refuses is not told apart. It is unknown when those files
+	// have none and there may be others: those of snapd, a container engine or libvirt, one that is included, and any on a running host without root.
 	Enforcing bool `json:"enforcing"`
 }
 
@@ -58,8 +58,10 @@ type Selinux struct {
 
 type macCollector struct{}
 
-func (macCollector) Name() string          { return "mac" }
-func (macCollector) Version() int          { return 4 }
+func (macCollector) Name() string { return "mac" }
+
+// Version 5 reads parser.conf, links to /dev/null and the names of the profiles as apparmor_parser and the kernel do (#745).
+func (macCollector) Version() int          { return 5 }
 func (macCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (macCollector) Type() reflect.Type    { return reflect.TypeFor[MAC]() }
 

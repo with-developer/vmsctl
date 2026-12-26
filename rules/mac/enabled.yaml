@@ -1,5 +1,5 @@
 id: mac.enabled
-version: 4
+version: 5
 title: Mandatory access control is on
 title_ko: 강제 접근 제어가 켜져 있음
 severity: medium
@@ -11,7 +11,8 @@ description: >-
   the apparmor package is installed, its unit is enabled, and one profile or more is enforced, which is what Ubuntu and Debian do by default. A profile in complain mode only logs, as
   SELinux does in permissive mode, and an unconfined one denies nothing, so neither counts. As root on a running system the profiles are those that the kernel has loaded. Without root, in a container and in a mounted root they are
   those in /etc/apparmor.d without a link in its directories disable and force-complain; when none of them is enforced, the result is an error without root, and where snapd, a container engine or
-  libvirt is there, which load others. Which services have a profile is not judged. On a running system the kernel must have the one that is
+  libvirt is there, which load others. A file there that apparmor_parser refuses, such as one with a syntax error or an include that does not exist, still counts, although AppArmor
+  loads nothing from it: vmsctl does not check the syntax, and `aa-status` shows what was loaded. Which services have a profile is not judged. On a running system the kernel must have the one that is
   configured: a kernel started without it (a boot parameter, or a kernel that was built without it, which is common around a container) or `setenforce 0` since boot
   fails. In a mounted root only the configuration, which is what the next boot does, is read.
   Only these two are looked for: SELinux on any host with its configuration file, AppArmor on a Debian-style host (the supported RHEL relatives use SELinux). Without
@@ -24,7 +25,8 @@ description_ko: >-
   libselinux만 읽으므로, 그 줄에 따라 판정이 달라지면 오류로 표시합니다. AppArmor는 apparmor 패키지가 설치되어 있고 그 유닛이 활성화되어 있으며 강제(enforce) 모드인 프로파일이 하나 이상 있는지 봅니다. Ubuntu와 Debian의 기본
   상태입니다. complain 모드인 프로파일은 SELinux의 permissive처럼 기록만 하고 unconfined인 프로파일은 아무것도 거부하지 않으므로 세지 않습니다. 실행 중인 시스템에서 root로 점검하면 커널이 불러온 프로파일을 봅니다. root가
   아니거나 컨테이너이거나 마운트한 루트이면 /etc/apparmor.d의 프로파일 가운데 disable과 force-complain 디렉터리에 링크가 없는 것을 봅니다. 여기에 강제 모드가 하나도 없으면, root가 아니거나 다른 프로파일을 불러오는 snapd, 컨테이너 엔진, libvirt가
-  있을 때는 오류로 표시합니다. 어떤 서비스에 프로파일이 있는지는 판단하지 않습니다. 실행 중인 시스템에서는 설정된 모듈이 커널에도 켜져 있어야 합니다. 모듈 없이 시작한 커널(부팅 매개변수로 껐거나 모듈 없이 빌드한 커널로, 컨테이너
+  있을 때는 오류로 표시합니다. 구문 오류가 있거나 존재하지 않는 파일을 include해서 apparmor_parser가 거부하는 파일은, AppArmor가 불러오지 않는데도 프로파일이 있는 것으로 셉니다. vmsctl은 구문을 검사하지 않으므로 실제로
+  불러온 프로파일은 `aa-status`로 확인하세요. 어떤 서비스에 프로파일이 있는지는 판단하지 않습니다. 실행 중인 시스템에서는 설정된 모듈이 커널에도 켜져 있어야 합니다. 모듈 없이 시작한 커널(부팅 매개변수로 껐거나 모듈 없이 빌드한 커널로, 컨테이너
   환경에서 흔합니다)이거나 부팅 뒤에 `setenforce 0`을 실행했다면 실패합니다. 마운트한 루트에서는 다음 부팅에 적용될 설정만 읽습니다. 이 두 가지만 찾습니다.
   SELinux는 설정 파일이 있는 모든 호스트에서, AppArmor는 Debian 계열 호스트에서만 봅니다(지원하는 RHEL 계열은 SELinux를 씁니다). systemd가 없으면
   AppArmor의 유닛을 읽을 수 없으므로, 이때는 SELinux 설정 파일이 있는 곳에만 적용됩니다. 보안을 강화한 컨테이너 런타임으로 호스트를 감싸는 것처럼
