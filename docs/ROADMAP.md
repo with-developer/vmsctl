@@ -225,6 +225,19 @@ More of the STIG for RHEL 9, policy packs that can use the parameterized checks,
 - **AppArmor** needs a profile that is enforced. **Audit rules** count in their order.
 - The values that decided a check come first in the terminal, CSV and Markdown.
 
+## v1.7.0
+
+Most of the audit, boot loader and sudo controls of the STIG for RHEL 9, and a server that keeps the profiles of a host apart.
+
+- **`stig-rhel9`** has 296 of the 445 controls: the audit rules for system calls, `auditd.conf`, the audit log, boot arguments, kernel modules, core
+  dumps, limits and sudo are new.
+- **Server**: the latest result is that of a host and a profile, so a scan with one profile no longer hides the others
+  ([ADR 0028](adr/0028-the-latest-result-of-each-profile.md)).
+- **SSH on mounted roots and in images**: a setting that no file has is the default of the distribution's own server, and an image whose command gives
+  sshd other options does not pass.
+- **Services**: the other instances of Postfix are judged, and a link to a unit that exists nowhere does not count.
+- An attestation of the log files lasts over log rotations.
+
 ## Next
 
 Candidates for a later 1.x:
