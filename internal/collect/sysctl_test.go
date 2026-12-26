@@ -981,11 +981,16 @@ func TestSysctlOfUfwStartedByAScript(t *testing.T) {
 		sysctlD, ufw string
 		unknown      []string // of the parameters below
 	}{
-		"forwarding, the other name":     {"net.ipv4.conf.all.forwarding = 0\n" + redirects + " = 0\n", "net/ipv4/ip_forward=1\n", []string{allForwarding, ipForward, redirects}},
-		"forwarding turned off":          {"net.ipv4.ip_forward = 1\n" + redirects + " = 0\n", "net/ipv4/ip_forward=0\n", []string{allForwarding, ipForward, redirects}},
-		"the same, by two names":         {"net.ipv4.conf.all.forwarding = 1\n" + redirects + " = 0\n", "net/ipv4/ip_forward=1\n", nil},
-		"only ufw turns forwarding on":   {redirects + " = 0\n", "net/ipv4/ip_forward=1\n", nil},
-		"on by a wildcard, off by ufw":   {"net.ipv4.conf.*.forwarding = 1\n" + redirects + " = 0\n", "net/ipv4/ip_forward=0\n", []string{allForwarding, ipForward, redirects}},
+		"forwarding, the other name":   {"net.ipv4.conf.all.forwarding = 0\n" + redirects + " = 0\n", "net/ipv4/ip_forward=1\n", []string{allForwarding, ipForward, redirects}},
+		"forwarding turned off":        {"net.ipv4.ip_forward = 1\n" + redirects + " = 0\n", "net/ipv4/ip_forward=0\n", []string{allForwarding, ipForward, redirects}},
+		"the same, by two names":       {"net.ipv4.conf.all.forwarding = 1\n" + redirects + " = 0\n", "net/ipv4/ip_forward=1\n", nil},
+		"only ufw turns forwarding on": {redirects + " = 0\n", "net/ipv4/ip_forward=1\n", nil},
+		"on by a wildcard, off by ufw": {"net.ipv4.conf.*.forwarding = 1\n" + redirects + " = 0\n", "net/ipv4/ip_forward=0\n", []string{allForwarding, ipForward, redirects}},
+		// "sysctl -p" of procps 4.0.4 leaves forwarding on.
+		"off in ufw, on by its wildcard": {"", "net/ipv4/ip_forward=0\nnet/ipv4/conf/*/forwarding=1\n", []string{allForwarding, ipForward}},
+		"ufw's wildcard, the other name": {redirects + " = 0\n", "net/ipv4/ip_forward=1\nnet/ipv4/conf/*/forwarding=0\n", []string{allForwarding, ipForward, redirects}},
+		"off in ufw, by both":            {"", "net/ipv4/ip_forward=0\nnet/ipv4/conf/*/forwarding=0\n", nil},
+		"on in ufw, by both":             {"", "net/ipv4/conf/*/forwarding=1\nnet/ipv4/ip_forward=1\n", nil},
 		"something else is not the same": {redirects + " = 0\nnet.ipv4.tcp_syncookies = 1\n", "net/ipv4/tcp_syncookies=0\n", []string{"net.ipv4.tcp_syncookies"}},
 	} {
 		m := host(tt.sysctlD, tt.ufw)
