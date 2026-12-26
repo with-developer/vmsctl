@@ -196,6 +196,34 @@ func TestFTPRootDeniedByPAM(t *testing.T) {
 	}
 }
 
+// With UID_MIN 0, pam_usertype takes root for a regular user. Each was run on Rocky Linux 8 and 9, Ubuntu 24.04, and
+// Debian 12, where root is never one, and 13: by is "" when root gets in on any of them.
+func TestFTPRootIsRegular(t *testing.T) {
+	const refused = "/etc/pam.d/vsftpd"
+	for defs, by := range map[string]string{
+		"UID_MIN 0": "", "  UID_MIN\t\t 00": "", "UID_MIN +0": "", "UID_MIN -0": "", "UID_MIN \"0\"": "", "UID_MIN=0": "", "uid_min = 0": "", "UID_MIN 0 # x": "", "UID_MIN 0#x": "", "UID_MIN 0\r": "",
+		"UID_MIN 0\nUID_MIN 1000": "",
+		"":                        refused, "UID_MIN 1000": refused, "#UID_MIN 0": refused, "UID_MIN 0x0": refused, "UID_MIN -1": refused, "UID_MIN 0 x": refused, "UID_MIN": refused, "UID_MIN 08": refused,
+		"UID_MIN 1000\nSYS_UID_MIN 0": refused, "GID_MIN 0": refused,
+	} {
+		for _, file := range []string{"/etc/login.defs", "/etc/login.defs.d/a.defs"} { // the second as on Rocky Linux 9
+			f, complete := collectFTP(t, vsftpd("pam_service_name=vsftpd\n", map[string]string{
+				refused: "auth required pam_usertype.so isregular\nauth required pam_unix.so\n", file: defs + "\n",
+			}))
+			if f.RootDeniedBy != by || f.RootDenied != (by != "") || !complete {
+				t.Errorf("%q in %s: denied %v by %q (complete %v), want %q", defs, file, f.RootDenied, f.RootDeniedBy, complete, by)
+			}
+		}
+	}
+	// A list still refuses root.
+	f, _ := collectFTP(t, vsftpd("pam_service_name=vsftpd\n", map[string]string{
+		refused: pamFtpusers + "auth required pam_usertype.so isregular\nauth required pam_unix.so\n", "/etc/ftpusers": "root\n", "/etc/login.defs": "UID_MIN 0\n",
+	}))
+	if f.RootDeniedBy != "/etc/ftpusers" {
+		t.Errorf("a list that has root: denied by %q", f.RootDeniedBy)
+	}
+}
+
 // A module that is not installed gives neither a success nor "ignore": on Debian 12 without pam_unix2, root gets in with the first stack.
 func TestFTPModuleNotInstalled(t *testing.T) {
 	const unix = "auth required pam_unix.so\n"

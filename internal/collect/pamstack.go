@@ -1,7 +1,10 @@
 package collect
 
 import (
+	"errors"
+	"io/fs"
 	"math"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -287,6 +290,8 @@ type pamAccount struct {
 	uidMin, uidMax int64
 	// member reports whether the account is in a group, when known.
 	member func(group string) (is, known bool)
+	// regular reports whether pam_usertype may take root for a regular user; nil for the other accounts.
+	regular func() bool
 }
 
 // regularAccount is an account of /etc/passwd that a person logs in with. It
@@ -309,7 +314,7 @@ func (r *pamReader) root() pamAccount {
 		data, _ := r.fsys.ReadFile("/etc/group") // without it, no group is known
 		return string(data)
 	})
-	return pamAccount{name: "root", member: func(name string) (is, known bool) {
+	return pamAccount{name: "root", regular: sync.OnceValue(r.rootIsRegular), member: func(name string) (is, known bool) {
 		for line := range strings.Lines(groups()) {
 			f := strings.Split(strings.TrimSpace(line), ":")
 			if len(f) >= 4 && f[0] == name {
@@ -318,6 +323,23 @@ func (r *pamReader) root() pamAccount {
 		}
 		return false, false
 	}}
+}
+
+// uidMinZeroRe is a line that makes every uid that of a regular user for pam_usertype. It reads login.defs in its own
+// way: also "uid_min = 0", and 010 is ten. Built with libeconf, it takes a value in quotes too.
+var uidMinZeroRe = regexp.MustCompile(`(?im)^[ \t]*UID_MIN[ \t=]+"?[-+]?0+"?[ \t\r]*(?:#.*)?$`)
+
+// rootIsRegular reports whether UID_MIN may be 0 for pam_usertype. Versions differ in which of several lines and
+// files counts (on Debian 12, none does), so any line will do, and so does a file that cannot be read.
+func (r *pamReader) rootIsRegular() bool {
+	dropIns, err := loginDefsDropIns(r.fsys)
+	if err != nil {
+		return true
+	}
+	return slices.ContainsFunc(append(dropIns, "/etc/login.defs", "/usr/etc/login.defs"), func(name string) bool {
+		data, err := r.fsys.ReadFile(name)
+		return err != nil && !errors.Is(err, fs.ErrNotExist) || uidMinZeroRe.Match(data)
+	})
 }
 
 // logins returns the logins of users to a service: root runs the program
@@ -393,6 +415,9 @@ func (l pamLogin) condition(rule PAMRule) (options []string, ok bool) {
 			return []string{"service_err"}, true
 		}
 		if slices.Contains(rule.Args, "isregular") && slices.Contains(rule.Args, "issystem") {
+			return eitherWay, true
+		}
+		if who.regular != nil && who.regular() {
 			return eitherWay, true
 		}
 		regular := who.uidMin >= 1000
