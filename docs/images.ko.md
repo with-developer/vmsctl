@@ -23,7 +23,8 @@ vmsctl scan --image-tar app.tar --fail-on high --format sarif --output vmsctl.sa
 `NOT_APPLICABLE`이나 `ERROR`로 보고합니다.
 
 런타임이 나중에 더하거나 정하는 것도 레이어에는 없으므로 보지 못합니다. `/etc/hosts`, `/etc/resolv.conf`,
-마운트한 볼륨, 컨테이너를 실행하는 사용자, 권한(capabilities), seccomp, 읽기 전용 루트 파일시스템이 그렇습니다.
+마운트한 볼륨, 컨테이너를 실행하는 사용자, 권한(capabilities), seccomp, 읽기 전용 루트 파일시스템이 그렇습니다. 이미지의 명령도 실행하지 않습니다.
+`ENTRYPOINT`나 `CMD`에 직접 적힌 `chmod`나 `chown`이 권한을 넓히는 파일은 그 권한 점검이 ERROR가 되지만, 시작 스크립트가 하는 일은 확인하지 않습니다.
 따라서 통과는 "이미지의 파일시스템이 이렇게 설정되어 있다"는 뜻이지 "실행 중인 컨테이너가 안전하다"는 뜻이
 아닙니다.
 

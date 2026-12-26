@@ -88,7 +88,7 @@ sudo umount /mnt/image
   제공하는 OpenSSH 서버의 기본값으로 판단합니다. vmsctl은 Ubuntu 22.04·24.04·26.04, Debian 12·13, RHEL·Rocky Linux·AlmaLinux 9·10,
   RHEL·CentOS 7, Amazon Linux 2023, Alpine Linux 3.22의 기본값을 알고 있으며, 알고리즘 목록(`Ciphers`, `MACs`, `KexAlgorithms`)을 뺀
   모든 판정 대상 항목이 여기에 해당합니다. 정하지 않은 알고리즘 목록은 ERROR가 됩니다(`essentials`의 ES-28). 그 밖의 배포판이나 버전이거나, 배포판이 제공하지 않은 서버(`/usr/local/sbin/sshd`)이거나, sshd_config가
-  포함하는 파일을 읽을 수 없으면 정하지 않은 항목이 모두 ERROR가 됩니다. `Match all` 블록에서 앞의 줄과 다른 값으로 정한 항목도 마찬가지입니다. 컨테이너 이미지에서는 `ENTRYPOINT`나 `CMD`가 sshd에
+  포함하는 파일을 읽을 수 없으면 정하지 않은 항목이 모두 ERROR가 됩니다. 모든 접속에 적용되는 `Match` 블록(`Match all`, `Match User *`, `Match Address 0.0.0.0/0`)에서 앞의 줄과 다른 값으로 정한 항목도 마찬가지입니다. 컨테이너 이미지에서는 `ENTRYPOINT`나 `CMD`가 sshd에
   `-o` 같은 옵션이나 `-f`로 다른 설정 파일을 직접 넘기거나, 그 밖의 용도로 `sshd_config`나 `/etc/ssh`를 언급하면(`echo ... >> /etc/ssh/sshd_config`) 이 점검들이 PASS가 되지 않습니다. 시작 스크립트, supervisord, runit이 sshd에 넘기는 옵션은 확인하지 않습니다.
 - **실행 중인 서비스, 열려 있는 소켓, 실제 적용된 방화벽 규칙**은 보이지 않습니다. 서비스 점검은 부팅 때 시작하도록 설정된 것(유닛
   파일, inetd)을, 방화벽 점검은 시작하도록 켜진 것을 봅니다.

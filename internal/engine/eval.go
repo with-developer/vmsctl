@@ -932,6 +932,9 @@ func (e *evalEnv) evalFile(spec *FileSpec) outcome {
 					problems = append(problems, err.Error())
 					continue
 				}
+				if st == StatusPass && obs.Changed {
+					problems = append(problems, p+": the command of the image changes its owner, group or mode, which are read as they are in the image")
+				}
 				add(st, p, text)
 			}
 		}

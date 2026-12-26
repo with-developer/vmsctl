@@ -579,6 +579,11 @@ On a mounted root and in an image nothing runs `sshd -T`, so every setting that 
 - A keyword that a `Match all` block sets has no default: the server uses the value of the block. It wins over the global lines and the options of the command
   line too, so a keyword with another value there is not known (issue #767). On a live host
   `sshd -T` prints the value of the block, but for that of OpenSSH 7.4 (Enterprise Linux 7).
+- `Match User *`, and `*` for `Address`, `LocalAddress`, `Host` and `Version`, count in the same way (issue #769). So do `Address 0.0.0.0/0` and `::/0`, which are for all IPv4 or
+  all IPv6 connections, and `Group *`, which is not for a user that does not exist: the global value says nothing for most connections then. That is an `ERROR` also
+  where the global value is bad and still counts for the others. `sshd -T` prints none of these blocks but `Version *`, because it gets no user and no address, so this
+  holds on a live host too (tried on OpenSSH 8.2, 9.2 and 10.2). A list that leaves somebody out (`*,!10.0.0.0/8`), and networks that only together are all addresses, are blocks for some of the
+  connections, which the checks of Match blocks judge. The first block for everyone that has a keyword decides; what later ones say is not looked at.
 - Without known defaults, the newest `OpenSSH_x.y` in the program tells whether it is older than 8.7, where `ChallengeResponseAuthentication` is a
   keyword of its own, on by default, that turns on `KbdInteractiveAuthentication` (issue #761). When the program does not tell and the two readings differ, the
   keyword is not known.
@@ -594,6 +599,14 @@ On a mounted root and in an image nothing runs `sshd -T`, so every setting that 
 - With `Match LocalPort` in the configuration, OpenSSH 8.0 and later prints nothing without a port. vmsctl then runs `sshd -T -C lport=1`, also a fixed argv (ADR
   0004). It changes nothing but the blocks for port 1: without a user and an address the other criteria do not match, as without `-C`
   (compared on OpenSSH 8.0 to 10.2). When a block can be for port 1, which a name of `/etc/services` can also stand for, the facts are an error, as before.
+- A file that a `chmod`, `chown` or `chgrp` of the command names, also with a pattern, a variable or a loop of the command, or a directory above it with `-R`, does not pass a `file:` check
+  (issue #770: `chmod 666 /etc/passwd` in `CMD` passed `files.passwd-perms`). It is an `ERROR`; what fails in the image still fails. A change that
+  gives nobody more than now does not count (`chmod 600` of a file with 0600, `chown root:shadow` of a file that has them by the names of the image), so usual commands change no result.
+  Where the variable of a loop is not followed, each value of the loops of the command stands for it; where a value is not known, and in a function, every path that the command names but `/` does. Not noticed: other ways to
+  change a file (`install -m`, `cp -p`, `setfacl`, `find -exec`, `usermod`), scripts that the command starts, files that are not in the image yet, a name relative to the
+  `WORKDIR`, and one that goes over a link of the image. More shapes are missed: the reader knows the usual forms of the shell and not all of them. A mode in letters that adds or sets rights (`u=rw,go=r`) always counts. The checks that
+  walk the whole file system or the home directories (`files.world-writable`, `files.unowned`, `homes.owner-perms`) do not look at the command: many images give a data
+  directory to their user when they start, and each such command would leave all of these open.
 
 ## Amendment: the other instances of Postfix are read (2026-12-26, issue #746)
 

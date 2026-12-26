@@ -30,6 +30,14 @@ type fileCollector struct {
 	ofWriters map[string]bool // the patterns whose files a check judges by who is in their group
 	writers   WriterFinder    // needed for those
 	mounted   map[string]bool // the patterns of the checks with empty_is_unmounted
+	command   CommandReader   // nil when no collector is one
+}
+
+// CommandReader is a collector that also reads what the command of an image does to files, for file checks.
+type CommandReader interface {
+	// FilesChangedBy returns a function that reports whether the command of the image (Host.Command) can give the owner, group or mode of a
+	// file more rights when a container starts. Goroutines share the function.
+	FilesChangedBy(ctx context.Context, h *hostfs.Host) func(hostfs.FileInfo) bool
 }
 
 // WriterFinder is a collector that also tells who can write a file, for file checks with root_group_write.
@@ -70,6 +78,8 @@ type fileObservation struct {
 	WritersUnsure string
 	// Unmounted is why a mounted root may lack the file system that has the file; only for the patterns that need it.
 	Unmounted string
+	// Changed is true when the command of an image can give more rights to the file (CommandReader).
+	Changed bool
 	// Missing is true when nothing exists at the path.
 	Missing bool
 	// Masked is true when the path is a symbolic link to /dev/null: how
@@ -111,6 +121,10 @@ func (c *fileCollector) Collect(ctx context.Context, h *hostfs.Host) (Facts, err
 	if c.writers != nil {
 		writers = c.writers.OtherWriters(h.FS)
 	}
+	changed := func(hostfs.FileInfo) bool { return false }
+	if c.command != nil && len(h.Command) > 0 {
+		changed = c.command.FilesChangedBy(ctx, h)
+	}
 	// runCollector recovers from a panic in its own goroutine only: one in these would end vmsctl.
 	guard := func(work func()) {
 		defer func() {
@@ -142,6 +156,7 @@ func (c *fileCollector) Collect(ctx context.Context, h *hostfs.Host) (Facts, err
 							if c.mounted[pattern] && !h.Live && !h.Image {
 								f.Unmounted = unmounted(h.FS, f)
 							}
+							f.Changed = f.Info.Path != "" && changed(f.Info)
 							if c.ofWriters[pattern] && f.Info.Perm()&0o020 != 0 {
 								f.Writers, f.WritersUnsure = writers(f.Path, f.Info)
 							}
