@@ -24,7 +24,8 @@ type Engine struct {
 	content    *Content
 	collectors map[string]Collector
 	compiled   map[string]*compiledCheck
-	writers    WriterFinder // nil when no collector is one
+	writers    WriterFinder  // nil when no collector is one
+	command    CommandReader // nil when no collector is one
 }
 
 // New compiles every check of content. It fails if any expression does not
@@ -49,6 +50,9 @@ func New(content *Content, collectors ...Collector) (*Engine, error) {
 	for _, name := range sortedKeys(e.collectors) {
 		if w, ok := e.collectors[name].(WriterFinder); ok {
 			e.writers = w
+		}
+		if r, ok := e.collectors[name].(CommandReader); ok {
+			e.command = r
 		}
 	}
 	base, err := newBaseEnv(e.collectors)
@@ -231,7 +235,7 @@ func (e *Engine) scan(ctx context.Context, h *hostfs.Host, opts Options, started
 		env.collected[name] = runCollector(ctx, e.collectors[name], h, timeout)
 	}
 	if len(patterns) > 0 {
-		env.files = runCollector(ctx, &fileCollector{patterns: sortedKeys(patterns), ofWriters: patterns, writers: e.writers, mounted: mounted}, h, timeout)
+		env.files = runCollector(ctx, &fileCollector{patterns: sortedKeys(patterns), ofWriters: patterns, writers: e.writers, mounted: mounted, command: e.command}, h, timeout)
 	}
 	hostc := runCollector(ctx, hostCollector{}, h, timeout)
 

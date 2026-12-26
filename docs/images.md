@@ -22,7 +22,8 @@ The filesystem the layers make, as a container starts from it. Like any scan of 
 running, it cannot know the live state: sockets, running services and commands report `NOT_APPLICABLE`
 or `ERROR` as with `--root`. It does not see what the runtime adds or decides: `/etc/hosts`,
 `/etc/resolv.conf`, mounted volumes, the user the container runs as, capabilities, seccomp and a
-read-only root filesystem are not in the layers. A pass means "the image filesystem is configured like
+read-only root filesystem are not in the layers. Nor does it run the image's command: a file that a `chmod` or `chown` in `ENTRYPOINT` or
+`CMD` itself opens up is `ERROR` in the check of its permissions, but what a start script does is not looked at. A pass means "the image filesystem is configured like
 this", not "the container is hardened".
 
 An image and a container made from it agree: the end-to-end tests scan the stock image of every supported
