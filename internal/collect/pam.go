@@ -116,7 +116,7 @@ type LockoutPolicy struct {
 	// it checks one, for every account of the host but root, and no option
 	// (admin_group, magic_root, options that differ between the lines) takes
 	// the lock away. Ways in without a password (a fingerprint, a Kerberos
-	// ticket, a smart card) do not count against it.
+	// ticket, a security key, a smart card) do not count against it.
 	Enforced bool `json:"enforced"`
 	// Why says what is missing when Enforced is false.
 	Why string `json:"why"`

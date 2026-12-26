@@ -46,6 +46,12 @@ var bootArguments = []string{
 // pageTableIsolation is on with pti=on. In some kernels nopti or mitigations=off in the same line turns it off again.
 const pageTableIsolation = "pti"
 
+// These say how SELinux starts. They are for the `mac` facts, and not among those of `boot`.
+const (
+	selinuxOn        = "selinux"
+	selinuxEnforcing = "enforcing"
+)
+
 // confirmSpawn is the argument of systemd that asks at the console before each program is started. With "rd." before it, it is for the initramfs.
 const confirmSpawn = "systemd.confirm_spawn"
 
@@ -209,8 +215,8 @@ func (p *bootPlaces) sum(name string) (s facts.Setting, unknown string) {
 	return s, ""
 }
 
-// kernelArguments finds the arguments of bootArguments in a command line. The last of two arguments with a name counts, and what follows "--" is for the first
-// process and not for the kernel, but systemd reads it too. grub says that GRUB has yet to read the line.
+// kernelArguments finds the arguments of bootArguments, and those of SELinux, in a command line. The last of two arguments with a name counts, and what follows
+// "--" is for the first process and not for the kernel, but systemd reads it too. grub says that GRUB has yet to read the line.
 func kernelArguments(line string, grub bool) map[string]string {
 	out := map[string]string{}
 	forInit, noIsolation := false, false
@@ -225,6 +231,16 @@ func kernelArguments(line string, grub bool) map[string]string {
 		}
 		noIsolation = noIsolation || name == "nopti" || name == "mitigations" && strings.HasPrefix(value, "off")
 		switch {
+		case name == selinuxEnforcing: // libselinux, which the first process loads the policy with, looks for the first one in the whole line
+			if _, found := out[name]; ok && !found {
+				out[name] = value
+			}
+			continue
+		case name == selinuxOn:
+			if _, err := strconv.ParseUint(value, 0, 64); err == nil && !forInit { // the kernel passes over what is no number
+				out[name] = value
+			}
+			continue
 		case !slices.Contains(bootArguments, name) || forInit && name != confirmSpawn:
 			continue
 		case !ok:
@@ -334,6 +350,7 @@ type bootReader struct {
 	fsys     hostfs.FS
 	entries  []bootEntry
 	problems []string // why there may be others
+	none     bool     // there is no boot menu, as where /boot is a file system that is not mounted; problems says so too
 	// environment are the variables of grubenv, and config those that a grub.cfg sets.
 	environment map[string]string
 	config      map[string][]string
@@ -399,7 +416,7 @@ func (r *bootReader) read() {
 		}
 	}
 
-	if len(r.entries) == 0 && len(r.problems) == 0 {
+	if r.none = len(r.entries) == 0 && len(r.problems) == 0; r.none {
 		r.problems = append(r.problems, "no entry of a boot menu was found in "+blsDirs[0]+" or "+configs[0])
 	}
 }
@@ -548,7 +565,7 @@ func (r *bootReader) arguments(e bootEntry) (out []map[string]string) {
 			}
 			if unknown || grubVariableRe.MatchString(text) {
 				anything := map[string]string{} // nothing is the same in it and in an empty one
-				for _, name := range bootArguments {
+				for _, name := range slices.Concat(bootArguments, []string{selinuxOn, selinuxEnforcing}) {
 					anything[name] = ""
 				}
 				return []map[string]string{{}, anything}

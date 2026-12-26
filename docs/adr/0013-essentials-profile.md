@@ -305,8 +305,28 @@ The checks of the umask, su, the lockout, new passwords and the root login of vs
 
 - **A module that is not installed** gives `module_unknown`, also behind a `-`. `requisite pam_cap.so` between pam_unix and the `authfail` line, without libpam-cap, ends the stack before the failure
   is counted; an installed pam_cap gives a success or `ignore`. A module counts as not installed only when the directory of the modules is there (it has `pam_permit.so`): a mounted root or an image can be without it.
-  A module with a path of its own is taken to be there.
+  A module with a path of its own is taken to be there. libpam of Debian and Ubuntu looks in `/lib/security` after its own directory (tried), so a module there is installed.
 - **A type of rules that a module has no function for** gives the same: pam_rootok for sessions, pam_shells for passwords. The list is from the names in the installed modules.
 - **Sessions**: `pam_limits.so conf=`, `pam_env.so conffile=`, `pam_loginuid.so require_auditd` and `pam_namespace.so require_selinux` fail or are ignored without the file, auditd or SELinux. Both results are tried;
   where the umask depends on them, the check is an `ERROR`. The other modules that let a login pass can fail on a broken system too, which is not tried.
 - `pam_localuser.so` in the lockout check stays a success: accounts that are not in /etc/passwd are left to their directory, as the check says.
+
+## Amendment: security keys, the users of a directory, and the boot menu (2026-12-26, issue #723, decided by the maintainer)
+
+**Security keys in the lockout check.** This replaces "`pam_u2f.so` is not among them" of the amendment for issue #713. `sufficient pam_u2f.so cue`, which authselect writes for `with-pam-u2f`, is a way in without
+a password like the others: tried with pam_u2f 1.4.0 without a key, it fails, and wrong passwords are counted. It is left out, unless the line may let in users who have no key: `nouserok` (a success to
+versions before 1.3.1, `ignore` since) or `alwaysok`, as an argument or in the file that the module reads (`conf=`, or `/etc/security/pam_u2f.conf` when the installed module has that name in it). The
+reason names the line then. The version is not looked at, so a newer one with `nouserok` on a `sufficient` line fails too; without it the line does the same there.
+
+**su and other modules for passwords.** `accounts.su-restricted` took each module that asks for a password for one that asks for the password of the target. `pam_sss.so`, with `try_cert_auth` or without, and the modules
+of LDAP, Kerberos and Winbind can let in with something else (a smart card) or not know the target at all: root is not in the directory. Where a line that skips pam_wheel depends on their result, both results are tried, and
+the check is an `ERROR` when they do not agree. The stacks of authselect and the stock ones keep their verdicts.
+
+**The boot menu in `mac.enabled`.** A mounted root whose file says `SELINUX=enforcing` passed with `enforcing=0` in its boot entries, which counts more than the file. The entries are read with the reader of the
+`boot` facts: `selinux=0` (the last one with a number, as the kernel takes it) and `enforcing=0` (the first one, as libselinux takes it, for which what is no number is 0) in any entry fail.
+
+- An entry that cannot be read, a variable of GRUB that is not known or a unified kernel image is an `ERROR`.
+- Without a boot menu, which is what a root has when its `/boot` is another file system that is not mounted, the file alone decides, as before. An `ERROR` there would be one for most mounted servers. The
+  description says so.
+- A running host is not changed: its kernel says whether SELinux is enforcing.
+- Not judged: `lsm=` and `security=`, which can leave SELinux out, and `apparmor=0` in the boot menu of Debian and Ubuntu.

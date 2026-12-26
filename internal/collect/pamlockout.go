@@ -166,14 +166,23 @@ func (r *pamReader) passwordAccounts() []pamAccount {
 }
 
 // otherWayIn returns which rules of an auth stack are for something else than
-// a password: a fingerprint, a Kerberos ticket or a smart card. No password
+// a password: a fingerprint, a Kerberos ticket, a security key or a smart card. No password
 // makes them succeed. A pam_sss that does not know the options for smart cards
 // (CentOS 7) checks the password on such a line too.
 func (r *pamReader) otherWayIn() func(PAMRule) bool {
-	knows := map[string]bool{}
+	knows, keyless := map[string]bool{}, map[string]bool{}
 	return func(rule PAMRule) bool {
-		if rule.Module != "pam_sss.so" {
-			return rule.Module == "pam_fprintd.so" || rule.Module == "pam_sss_gss.so"
+		switch rule.Module {
+		case "pam_fprintd.so", "pam_sss_gss.so":
+			return true
+		case "pam_u2f.so":
+			if _, asked := keyless[rule.Source]; !asked {
+				keyless[rule.Source] = r.withoutKey(rule)
+			}
+			return !keyless[rule.Source]
+		case "pam_sss.so":
+		default:
+			return false
 		}
 		return slices.ContainsFunc([]string{"try_cert_auth", "require_cert_auth"}, func(option string) bool {
 			if !slices.Contains(rule.Args, option) {
@@ -188,6 +197,32 @@ func (r *pamReader) otherWayIn() func(PAMRule) bool {
 			return knows[option]
 		})
 	}
+}
+
+// withoutKey reports whether a pam_u2f line may let in users who have no security key: with nouserok, which is a success to versions
+// before 1.3.1, or alwaysok. Both are arguments or, since 1.4.0, lines of a file.
+func (r *pamReader) withoutKey(rule PAMRule) bool {
+	const usual = "/etc/security/pam_u2f.conf"
+	conf := usual
+	for _, a := range rule.Args {
+		if a == "nouserok" || a == "alwaysok" {
+			return true
+		}
+		if file, ok := strings.CutPrefix(a, "conf="); ok {
+			conf = file
+		}
+	}
+	data, _ := r.readConf(conf)
+	found := false
+	r.eachConfLine(conf, data, func(_ int, key, _ string) bool {
+		found = key == "nouserok" || key == "alwaysok"
+		return !found
+	})
+	if found && conf == usual {
+		reads, installed := r.moduleReads(rule.Module, usual)
+		return reads || !installed
+	}
+	return found
 }
 
 // lockoutCase evaluates an auth stack in one case. why says what is missing,

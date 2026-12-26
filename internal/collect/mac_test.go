@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -160,6 +161,74 @@ func TestSelinuxModeUnknownInAContainer(t *testing.T) {
 		got, err := macCollector{}.Collect(context.Background(), hostfs.NewTestHost(m, nil, true))
 		if err != nil || !slices.Equal(got.Unknown, want) || len(got.Skipped) != len(want) {
 			t.Errorf("%s: %+v, %v", mode, got, err)
+		}
+	}
+}
+
+// A mounted root has no running kernel to ask, but its boot menu has the arguments that count more than the file: the kernel reads
+// selinux=, and libselinux the first enforcing= of the whole line, as atoi does.
+func TestSelinuxOfTheBootMenu(t *testing.T) {
+	const file, custom, debian = "/etc/selinux/config", "/boot/grub2/custom.cfg", "/boot/grub/grub.cfg"
+	const rescue = "/boot/loader/entries/*-0-rescue.conf:5"
+	entry := func(options string) map[string]string {
+		return map[string]string{rescueEntry: "title x\nlinux /vmlinuz\nversion 1\ninitrd /x\noptions " + options + "\n"}
+	}
+	for name, tc := range map[string]struct {
+		changes map[string]string
+		want    string // "?" before the start of the reason
+	}{
+		"as installed":                   {nil, "enforcing | /etc/selinux/config:22"},
+		"grubby --args=enforcing=0":      {withArgs(t, "enforcing=0"), "permissive | enforcing=0 in " + rescue},
+		"grubby --args=selinux=0":        {withArgs(t, "selinux=0"), "disabled | selinux=0 in " + rescue},
+		"both":                           {entry("enforcing=0 selinux=0"), "disabled | selinux=0 in " + rescue},
+		"enforcing=1":                    {withArgs(t, "enforcing=1 selinux=1"), "enforcing | "},
+		"no number is 0":                 {entry("enforcing=off"), "permissive | "},
+		"no value is 0":                  {entry("enforcing="), "permissive | "},
+		"no =":                           {entry("enforcing selinux"), "enforcing | "},
+		"a number other than 0":          {entry("enforcing=01"), "enforcing | "},
+		"the first enforcing counts":     {entry("enforcing=1 enforcing=0"), "enforcing | "},
+		"the first one is 0":             {entry("enforcing=0 enforcing=1"), "permissive | "},
+		"the last selinux counts":        {entry("selinux=0 selinux=1"), "enforcing | "},
+		"the last selinux is 0":          {entry("selinux=1 selinux=0x0"), "disabled | "},
+		"no number for the kernel":       {entry("selinux=off"), "enforcing | "},
+		"after --":                       {entry("quiet -- selinux=0"), "enforcing | "},
+		"after --, for libselinux":       {entry("quiet -- enforcing=0"), "permissive | "},
+		"another argument":               {entry("xenforcing=0 my.selinux=0"), "enforcing | "},
+		"grub.cfg":                       {map[string]string{custom: "menuentry x {\n linux16 /vmlinuz quiet enforcing=0\n}\n"}, "permissive | enforcing=0 in " + custom + ":2"},
+		"grub.cfg of Debian":             {map[string]string{kernelEntry: "\x00", rescueEntry: "\x00", "/boot/grub2/grub.cfg": "\x00", debian: "menuentry 'Debian GNU/Linux' --class debian {\n\tif [ x$grub_platform = xxen ]; then insmod xzio; fi\n\tlinux\t/boot/vmlinuz-6.1.0-41-amd64 root=UUID=0 ro  quiet security=selinux enforcing=0\n}\n"}, "permissive | enforcing=0 in " + debian + ":3"},
+		"in a variable":                  {map[string]string{rescueEntry: "linux /v\noptions $kernelopts\n", "/boot/grub2/grubenv": "kernelopts=enforcing=0\n"}, "permissive | "},
+		"in one of two values":           {map[string]string{rescueEntry: "linux /v\noptions $x\n", custom: "set x=enforcing=0\nset x=quiet\n"}, "? whether the kernel is started with SELinux enforcing is not known: /boot/loader/entries/*-0-rescue.conf:2: what a variable"},
+		"a variable that nobody knows":   {map[string]string{rescueEntry: "linux /v\noptions $kernelopts\n", "/boot/grub2/grub.cfg": ""}, "? "},
+		"another entry that has it":      {map[string]string{rescueEntry: "linux /v\noptions $kernelopts\n", "/boot/grub2/grub.cfg": "", custom: "linux /v enforcing=0\n"}, "permissive | "},
+		"the entry of the next kernel":   {map[string]string{"/etc/kernel/cmdline": "enforcing=0"}, "enforcing | "},
+		"a unified kernel image":         {map[string]string{"/boot/efi/EFI/Linux/x.efi": "MZ"}, "? whether the kernel is started with SELinux enforcing is not known: /boot/efi/EFI/Linux/x.efi"},
+		"no /boot":                       {map[string]string{kernelEntry: "\x00", rescueEntry: "\x00", "/boot/grub2/grub.cfg": "\x00", "/boot/grub2/grubenv": "\x00"}, "enforcing | /etc/selinux/config:22"},
+		"the file says permissive":       {map[string]string{file: "SELINUX=permissive\n", rescueEntry: "linux /v\noptions selinux=0\n"}, "permissive | /etc/selinux/config:1"},
+		"the file is not certain itself": {map[string]string{file: "SELINUX= enforcing\n", kernelEntry: "linux /v\noptions $kernelopts\n"}, "? /etc/selinux/config:1: blanks"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			changes := map[string]string{file: loadTree(t, "mac/rocky-9")[file]}
+			maps.Copy(changes, tc.changes)
+			m, f := collectOf[MAC](t, macCollector{}, kernelHost(t, changes), false)
+			if got := said(f, "selinux.settings", "mode", m.Selinux.Settings); !strings.HasPrefix(got, tc.want) {
+				t.Errorf("got  %s\nwant %s", got, tc.want)
+			}
+			if len(f.Skipped) > 1 || strings.HasPrefix(tc.want, "?") != (len(f.Skipped) == 1) {
+				t.Errorf("skipped %q", f.Skipped)
+			}
+		})
+	}
+
+	// A running host has a kernel to ask, and an unreadable entry can have an argument that no other one has.
+	changes := withArgs(t, "enforcing=0")
+	changes[file] = "SELINUX=enforcing\n"
+	if m, _ := collectOf[MAC](t, macCollector{}, kernelHost(t, changes), true); m.Selinux.Settings["mode"].Value != "enforcing" {
+		t.Errorf("running host: %+v", m.Selinux)
+	}
+	for _, unreadable := range []string{kernelEntry, debian} {
+		_, f := collectOf[MAC](t, macCollector{}, kernelHost(t, map[string]string{file: "SELINUX=enforcing\n", debian: ""}).SetError(unreadable, fs.ErrPermission), false)
+		if !slices.Equal(f.Unknown, []string{"selinux.settings.mode"}) || strings.Contains(strings.Join(f.Skipped, ""), "4c4c4544") {
+			t.Errorf("%s cannot be read: %v %v", unreadable, f.Unknown, f.Skipped)
 		}
 	}
 }

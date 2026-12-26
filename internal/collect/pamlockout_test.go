@@ -2,6 +2,7 @@ package collect
 
 import (
 	"encoding/json"
+	"io/fs"
 	"strings"
 	"testing"
 
@@ -135,7 +136,7 @@ func TestPAMLockoutOptions(t *testing.T) {
 		"for root":                   {"auth [success=1 default=ignore] pam_succeed_if.so user = root\n" + strings.TrimPrefix(faillockStack("", ""), "auth required pam_env.so\n"), "", "locks", ""},
 		"by a module that is not known": {"auth [default=ignore auth_err=1] pam_exec.so /usr/bin/x\n" + strings.TrimPrefix(faillockStack("", ""), "auth required pam_env.so\n"), "",
 			"unknown: /etc/pam.d/login: a locked account still logs in", ""},
-		"another way to log in": {"auth sufficient pam_u2f.so\n" + faillockStack("", ""), "", "no pam_faillock.so line counts a failed login", ""},
+		"another way to log in": {"auth sufficient pam_x.so\n" + faillockStack("", ""), "", "reached when the password check fails), when pam_x.so at /etc/pam.d/login:1 succeeds", ""},
 		"a second factor":       {strings.Replace(faillockStack("", ""), "auth required pam_env.so\n", "auth requisite pam_google_authenticator.so\n", 1), "", "locks", ""},
 		"too many modules":      {strings.Repeat("auth optional pam_x.so\n", 30) + faillockStack("", ""), "", "unknown: /etc/pam.d/login: too many modules that may or may not let a login pass", ""},
 	} {
@@ -292,9 +293,56 @@ func TestPAMLockoutOfAuthselect(t *testing.T) {
 	}
 }
 
+// A security key is another way in than a password, unless pam_u2f lets in users who have none. The options were tried with pam_u2f 1.4.0, which reads
+// a file for them, on Ubuntu 26.04.
+func TestPAMLockoutSecurityKey(t *testing.T) {
+	const usual, reads = "/etc/security/pam_u2f.conf", "conf=\x00/etc/security/pam_u2f.conf"
+	const open = "no pam_faillock.so line counts a failed login (pam_faillock needs authfail, reached when the password check fails), when pam_u2f.so at /etc/pam.d/login:1 succeeds"
+	for name, tc := range map[string]struct {
+		line, module string // module is what the program has, "" when it is not found
+		files        map[string]string
+		want         string
+	}{
+		"as authselect writes it":       {"auth sufficient pam_u2f.so cue", reads, nil, "locks"},
+		"the module is not found":       {"auth sufficient pam_u2f.so cue", "", nil, "locks"},
+		"nouserok":                      {"auth sufficient pam_u2f.so cue nouserok", reads, nil, open},
+		"alwaysok":                      {"auth sufficient pam_u2f.so alwaysok", reads, nil, open},
+		"nouserok=1 is no option":       {"auth sufficient pam_u2f.so nouserok=1", reads, nil, "locks"},
+		"in the file":                   {"auth sufficient pam_u2f.so", reads, map[string]string{usual: "cue\n nouserok # for now\n"}, open},
+		"in the file, alwaysok":         {"auth sufficient pam_u2f.so", reads, map[string]string{usual: "alwaysok"}, open},
+		"in the file, a comment":        {"auth sufficient pam_u2f.so", reads, map[string]string{usual: "#nouserok\ncue\n"}, "locks"},
+		"in the file, not read":         {"auth sufficient pam_u2f.so", "nouserok", map[string]string{usual: "nouserok\n"}, "locks"},
+		"in the file, no module":        {"auth sufficient pam_u2f.so", "", map[string]string{usual: "nouserok\n"}, open},
+		"in a file of its own":          {"auth sufficient pam_u2f.so conf=/etc/u2f", reads, map[string]string{"/etc/u2f": "nouserok\n"}, open},
+		"a file of its own without it":  {"auth sufficient pam_u2f.so conf=/etc/u2f", reads, map[string]string{"/etc/u2f": "cue\n", usual: "nouserok\n"}, "locks"},
+		"a second factor":               {"auth required pam_u2f.so cue nouserok", reads, nil, "locks"},
+		"no key skips the lock":         {"auth [success=done default=2] pam_u2f.so", reads, nil, "a locked account still logs in"},
+		"no key skips it, by its value": {"auth [success=done authinfo_unavail=2 default=ignore] pam_u2f.so", reads, nil, "a locked account still logs in"},
+	} {
+		m := lockHost(tc.line+"\n"+faillockStack("", ""), "")
+		if tc.module != "" {
+			m.AddFile("/usr/lib64/security/pam_u2f.so", tc.module, 0o755, 0, 0)
+		}
+		for file, text := range tc.files {
+			m.AddFile(file, text, 0o644, 0, 0)
+		}
+		if got, _ := lockoutState(t, m, "login"); !strings.HasPrefix(got, tc.want) {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
+	}
+	for name, m := range map[string]*hostfs.MemFS{
+		"a file that cannot be read": lockHost("auth sufficient pam_u2f.so\n"+faillockStack("", ""), "").AddFile(usual, "", 0o600, 0, 0).SetError(usual, fs.ErrPermission),
+		"an option that is not kept": lockHost("auth sufficient pam_u2f.so cue [cue_prompt=Touch your key = now] nouserok\n"+faillockStack("", ""), ""),
+	} {
+		if f, err := collect(t, pamCollector{}, m); err != nil || f.Complete {
+			t.Errorf("%s: complete, %v", name, err)
+		}
+	}
+}
+
 // The reason names no line that only a locked account runs.
 func TestPAMLockoutReason(t *testing.T) {
-	m := lockHost(strings.Replace(faillockStack("", ""), "auth sufficient", "auth sufficient pam_u2f.so\nauth sufficient pam_sss_gss.so\nauth sufficient", 1), "")
+	m := lockHost(strings.Replace(faillockStack("", ""), "auth sufficient", "auth sufficient pam_u2f.so nouserok\nauth sufficient pam_sss_gss.so\nauth sufficient", 1), "")
 	if got, _ := lockoutState(t, m, "login"); !strings.HasPrefix(got, "no pam_faillock.so line counts") || strings.Contains(got, "pam_sss_gss.so") {
 		t.Errorf("%q", got)
 	}

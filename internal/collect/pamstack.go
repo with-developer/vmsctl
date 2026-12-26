@@ -370,6 +370,7 @@ var otherWayFailures = map[string][]string{
 	"pam_fprintd.so": {"authinfo_unavail", "maxtries"},
 	"pam_sss.so":     {"authinfo_unavail", "cred_insufficient"}, // the second of require_cert_auth, after a password
 	"pam_sss_gss.so": {"authinfo_unavail", "user_unknown"},
+	"pam_u2f.so":     {"authinfo_unavail"},
 }
 
 // condition returns what a module that tests the login can give; ok is false
@@ -648,10 +649,10 @@ func (c *pamCase) decidedBy(rules []PAMRule, login pamLogin) (names string, opaq
 	for _, ch := range c.choices {
 		rule, result := rules[ch.rule], ch.options[ch.at]
 		if _, condition := login.condition(rule); !condition {
-			if result == "success" {
-				continue
+			if act := pamAction(rule.Control, result); result == "success" && (act == "ok" || act == "ignore") {
+				continue // as if it were not there
 			}
-			opaque = true
+			opaque = opaque || result != "success"
 		}
 		verb := " fails"
 		if result == "success" {
