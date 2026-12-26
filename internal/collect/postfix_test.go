@@ -452,6 +452,33 @@ func TestPostfixMatchLists(t *testing.T) {
 	}
 }
 
+// Postfix opens a path as the kernel does: ".." behind a link is the directory above what the link leads to (seen with 3.7 on Debian 12).
+func TestPostfixMatchListsBehindLinks(t *testing.T) {
+	for _, tt := range []struct {
+		name, conf, problem, unknown string
+	}{
+		{"a file", "mynetworks = /etc/lnk/../nets\n", "mynetworks trusts every address (/srv/deep/nets:1)", ""},
+		{"a file of a file", "mynetworks = /etc/nested\n", "mynetworks trusts every address (/srv/deep/nets:1)", ""},
+		{"a cidr table", "mynetworks = cidr:/etc/lnk/../table\n", "mynetworks trusts every address (/srv/deep/table:1)", ""},
+		{"domains", "relay_domains = /etc/lnk/../domains\n", "relay_domains has every domain, so mail for any destination is relayed (/srv/deep/domains:1)", ""},
+		{"a directory", "mynetworks = /etc/postfix/../nets\n", "", ""},
+		{"nothing there", "mynetworks = /etc/lnk/../none\n", "", "mynetworks names a file that cannot be read (/etc/postfix/main.cf:1): its path leads to nothing that can be read"},
+		{"a link to nothing", "mynetworks = cidr:/etc/gone/../nets\n", "", "mynetworks has a cidr table that cannot be read (/etc/postfix/main.cf:1): its path leads to nothing that can be read"},
+	} {
+		m := postfixConf(tt.conf).AddSymlink("/etc/lnk", "/srv/deep/dir").AddSymlink("/etc/gone", "/mnt/x").AddDir("/srv/deep/dir", 0o755, 0, 0).
+			AddFile("/etc/nets", "10.0.0.0/8\n", 0o644, 0, 0).AddFile("/etc/table", "10.0.0.0/8 ok\n", 0o644, 0, 0).AddFile("/etc/domains", "example.com\n", 0o644, 0, 0).
+			AddFile("/etc/nested", "/etc/lnk/../nets\n", 0o644, 0, 0).
+			AddFile("/srv/deep/nets", "0.0.0.0/0\n", 0o644, 0, 0).AddFile("/srv/deep/table", "0.0.0.0/0 ok\n", 0o644, 0, 0).AddFile("/srv/deep/domains", "static:all\n", 0o644, 0, 0)
+		f := postfixFacts(t, m)
+		if got := strings.Join(f.Value.(*Postfix).RelayProblems, "; "); got != tt.problem {
+			t.Errorf("%s: problems %q, want %q", tt.name, got, tt.problem)
+		}
+		if got := strings.Join(f.Skipped, "; "); got != tt.unknown {
+			t.Errorf("%s: skipped %q, want %q", tt.name, got, tt.unknown)
+		}
+	}
+}
+
 // A file that main.cf names may be no list of patterns at all. No part of it is shown.
 func TestPostfixMatchListsQuoteNoFile(t *testing.T) {
 	secret := "/MIIEpAIBAAKCAQEAsecret/line\nhunter2pw:foo\nhunter2pw:/foo proxy:hunter2pw:x\ncidr:/hunter2pw static:hunter2pw\n${hunter2pw?x} {hunter2pw}\n!/hunter2pw\n"
@@ -766,6 +793,15 @@ func TestPostfixInstanceFiles(t *testing.T) {
 		{"one is left", answers + off + "smtp/inet\n", smtp + "587 inet n - y - - smtpd\n", "", fail, na, fail},
 		{"one is left, which is fine", off + "smtp/inet\n", smtp + "587 inet n - y - - smtpd -o disable_vrfy_command=yes\n", "", pass, na, pass},
 		{"qmqpd is left", answers + off + "smtp/inet\n", smtp + "628 inet n - y - - qmqpd\n", "", na, manual, pass},
+		{"qmqpd beside smtpd", "", smtp + "628 inet n - y - - qmqpd\n", "", na, manual, fail},
+		{"and a problem in main.cf", answers, smtp + "628 inet n - y - - qmqpd\n", "", fail, na, fail},
+		{"qmqpd for this host only", "", smtp + "628 unix n - y - - qmqpd\n", "", pass, na, fail},
+		{"a filter on the loopback address", "", smtp + "127.0.0.1:10025 inet n n n - - spawn user=x argv=/x\n127.9.9.9:1 inet n n n - - spawn\n[::1]:10026 inet n n n - - spawn\nlocalhost:10027 inet n n n - - spawn\n", "", pass, na, fail},
+		{"a name like the loopback address", "", smtp + "127.evil.example:10025 inet n n n - - spawn\n", "", na, manual, fail},
+		{"a name like localhost", "", smtp + "localhost.evil.example:10025 inet n n n - - spawn\n", "", na, manual, fail},
+		{"a filter on an address of the network", "", smtp + "192.0.2.1:10025 inet n n n - - spawn\n", "", na, manual, fail},
+		{"a filter on every address", "", smtp + "10025 inet n n n - - spawn\n[::]:10026 inet n n n - - spawn\n", "", na, manual, fail},
+		{"a filter on an address in a macro", "", smtp + "$x:10025 inet n n n - - spawn\n", "", na, manual, fail},
 		{"no smtpd in master.cf", answers, "pickup unix n - y 60 1 pickup\n", "", fail, na, fail},
 		{"Postfix 2.10", answers + off + "smtp/inet\n", smtp, "ID=centos\nVERSION_ID=7\n", fail, na, fail},
 		{"Postfix 2.10, as it reads it", answers + off + "smtp.inet\n", smtp, "ID=centos\nVERSION_ID=7\n", pass, na, pass},

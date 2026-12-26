@@ -100,7 +100,7 @@ VMSCTL_TOKEN="$FLEET_TOKEN" vmsctl scan --image-tar app.tar --push https://vmsct
 ```
 
 Every distribution vmsctl supports gives the same result for an image as for a container made from it
-(but for an SSH server in the image: when its files do not set the algorithms, or give a time with a unit such as `LoginGraceTime 1m`, only
-`sshd -T` in the container tells the value, and the image has an ERROR there),
+(but for an SSH server in the image: when its files do not set the algorithms, only
+`sshd -T` in the container tells them, and the image has an ERROR there),
 so a green build means the image filesystem is configured as the profile asks. It does not mean the container
 is hardened: the user it runs as, capabilities and volumes are decided by the runtime.

@@ -206,6 +206,57 @@ func TestAuditLoaders(t *testing.T) {
 	}
 }
 
+// auditd and auditctl refuse to start without the rights of root. What CapabilityBoundingSet= leaves was read with systemd --test (252).
+func TestAuditWithoutRights(t *testing.T) {
+	const rules = "/etc/systemd/system/audit-rules.service.d/x.conf"
+	const auditd = "/etc/systemd/system/auditd.service.d/x.conf"
+	for _, tc := range []struct {
+		fixture, file, settings string
+		known                   bool
+	}{
+		{"ubuntu-22.04", auditd, "User=nobody", false},
+		{"ubuntu-22.04", auditd, "User=%i", false},
+		{"ubuntu-22.04", auditd, "User=root", true},
+		{"ubuntu-22.04", auditd, "User=nobody\nUser=", true},
+		{"ubuntu-22.04", auditd, "User=0\nGroup=adm", true},
+		{"ubuntu-22.04", auditd, "DynamicUser=yes", false},
+		{"ubuntu-22.04", auditd, "DynamicUser=no", true},
+		{"ubuntu-22.04", auditd, "PrivateUsers=true", false},
+		{"ubuntu-22.04", auditd, "CapabilityBoundingSet=CAP_SYS_NICE", false},
+		{"ubuntu-22.04", auditd, "CapabilityBoundingSet=~CAP_SYS_NICE", true},
+		{"ubuntu-22.04", auditd, "CapabilityBoundingSet=~CAP_SYS_NICE \"CAP_AUDIT_CONTROL\"", false},
+		{"ubuntu-22.04", auditd, "CapabilityBoundingSet=cap_audit_control CAP_SYS_NICE", true},
+		{"ubuntu-22.04", auditd, "CapabilityBoundingSet=CAP_AUDIT_CONTROL\nCapabilityBoundingSet=CAP_SYS_NICE", true},
+		{"ubuntu-22.04", auditd, "CapabilityBoundingSet=CAP_SYS_NICE\nCapabilityBoundingSet=CAP_AUDIT_CONTROL", true},
+		{"ubuntu-22.04", auditd, "CapabilityBoundingSet=CAP_SYS_NICE\nCapabilityBoundingSet=~CAP_CHOWN", false},
+		{"ubuntu-22.04", auditd, "CapabilityBoundingSet=~CAP_CHOWN\nCapabilityBoundingSet=CAP_SYS_NICE", true},
+		{"ubuntu-22.04", auditd, "CapabilityBoundingSet=", false},
+		{"ubuntu-22.04", auditd, "CapabilityBoundingSet=~\nCapabilityBoundingSet=CAP_SYS_NICE", false}, // "~" is every one again
+		{"ubuntu-22.04", auditd, "CapabilityBoundingSet=CAP_SYS_NICE\nCapabilityBoundingSet=~", true},
+		{"ubuntu-22.04", auditd, "CapabilityBoundingSet=\nCapabilityBoundingSet=~CAP_CHOWN", false},
+		{"rocky-10", auditd, "User=nobody", false},
+		{"rocky-10", rules, "User=nobody", false},
+		{"debian-13", rules, "CapabilityBoundingSet=~CAP_AUDIT_CONTROL", false},
+		{"debian-13", rules, "User=root", true},
+	} {
+		m := auditdFS(t, tc.fixture, map[string]string{"/etc/audit/rules.d/a.rules": watchPasswd, tc.file: "[Service]\n" + tc.settings + "\n"})
+		if a, complete, skipped := auditOf(t, m); complete != tc.known || a.Problem != "" || !tc.known && !strings.Contains(strings.Join(skipped, ""), tc.file+":") {
+			t.Errorf("%s, %s %q: complete %v %v, %+v", tc.fixture, tc.file, tc.settings, complete, skipped, a)
+		}
+	}
+	// A running systemd says whether auditd runs.
+	m := auditdFS(t, "ubuntu-22.04", map[string]string{"/etc/audit/rules.d/a.rules": watchPasswd, auditd: "[Service]\nUser=nobody\n"}).AddDir("/run/systemd/system", 0o755, 0, 0)
+	for units, problem := range map[string]string{
+		"auditd.service loaded failed failed x\n":  "auditd.service starts at boot, but does not run now (failed)",
+		"auditd.service loaded active running x\n": "",
+	} {
+		f, err := auditCollector{}.Collect(t.Context(), hostfs.NewTestHost(m, hostfs.RecordedRunner{"systemctl list-units": {Stdout: units}}, true))
+		if err != nil || f.Value.(*Audit).Problem != problem {
+			t.Errorf("%q: %v %+v", units, err, f)
+		}
+	}
+}
+
 // Without rules.d, augenrules loads audit.rules and fails: that stops auditd where the unit does not allow for it (Debian 13).
 func TestAuditWithoutRulesDirectory(t *testing.T) {
 	for _, name := range auditPackages {

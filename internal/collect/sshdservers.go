@@ -191,8 +191,12 @@ func (o *sshdOptions) setting(v commandArg) (problem string) {
 }
 
 // sshdSeconds turns a time of sshd_config(5) ("5m", "1h30m") into seconds, as
-// `sshd -T` prints it; anything else stays as it is.
+// `sshd -T` prints it; anything else stays as it is, also a number without a
+// unit behind one with a unit ("1m30"), which OpenSSH 8.0 takes for minutes.
 func sshdSeconds(value string) string {
+	if value == "" {
+		return value
+	}
 	total, digits := 0, ""
 	for i := range len(value) {
 		c := value[i]
@@ -207,14 +211,14 @@ func sshdSeconds(value string) string {
 		}
 		total, digits = total+n*unit, ""
 	}
-	if digits != "" {
-		n, err := strconv.Atoi(digits)
-		if err != nil {
-			return value
-		}
-		total += n
+	if digits == "" {
+		return strconv.Itoa(total)
 	}
-	return strconv.Itoa(total)
+	n, err := strconv.Atoi(digits)
+	if err != nil || len(digits) < len(value) {
+		return value
+	}
+	return strconv.Itoa(n)
 }
 
 // sshdDaemon is the OpenSSH server.

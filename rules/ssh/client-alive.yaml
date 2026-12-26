@@ -11,15 +11,15 @@ description: >-
   count of 3) do not, and a count of 0 never closes it (OpenSSH 8.2 and later; older versions closed at the first
   unanswered question, and a count of 0 fails here too: 1 means the same on every version). The defaults are the same in
   every OpenSSH version, so a setting the files do not make is taken as its default. On a live host the effective values
-  come from `sshd -T`; in the files a value with a unit (`5m`) cannot be read and the check reports ERROR. A Match block
+  come from `sshd -T`, and otherwise from the files, also with a unit (`5m`). A Match block
   that changes either setting for some users is not looked at.
 description_ko: >-
   OpenSSH 서버의 두 설정을 함께 확인합니다. 클라이언트가 몇 초 동안 아무 응답이 없으면 서버가 연결이 살아 있는지 물어보는지(ClientAliveInterval)는 1부터
   `max_seconds` 사이여야 하고, 그 물음에 몇 번까지 응답이 없어도 연결을 유지하는지(ClientAliveCountMax)는 1부터 `max_count` 사이여야 합니다. 둘이 함께
   맞아야만 서버가 끊긴 연결을 정리합니다. OpenSSH 기본값(한 번도 묻지 않는 간격 0과 횟수 3)으로는 정리하지 않고, 횟수 0이면 연결을 끊지 않습니다(OpenSSH
   8.2 이상. 그 이전 버전은 첫 번째 무응답에서 끊었지만 여기서는 0도 실패로 봅니다. 1은 모든 버전에서 같은 뜻입니다). 기본값은 모든 OpenSSH 버전에서 같으므로
-  파일이 정하지 않은 설정은 기본값으로 봅니다. 실행 중인 호스트에서는 `sshd -T`가 알려 주는 실제 적용값을 쓰고, 파일에 단위가 붙은 값(`5m`)은 읽을 수 없어
-  ERROR가 됩니다. 일부 사용자에게만 두 설정을 바꾸는 Match 블록은 보지 않습니다.
+  파일이 정하지 않은 설정은 기본값으로 봅니다. 실행 중인 호스트에서는 `sshd -T`가 알려 주는 실제 적용값을, 그 밖에는 파일에 적힌 값을
+  쓰며 단위가 붙은 값(`5m`)도 읽습니다. 일부 사용자에게만 두 설정을 바꾸는 Match 블록은 보지 않습니다.
 rationale: >-
   A connection whose client went away (a dropped network, a crashed or suspended machine) otherwise stays open on the
   server with its session, resources and locks. This does not end a session at a terminal that is still running and left
@@ -85,10 +85,10 @@ tests:
     facts:
       sshd: {present: true, config: {clientaliveinterval: {value: "300", explicit: true, source: "/etc/ssh/sshd_config:120"}}}
     want: PASS
-  - name: a value with a unit from the files cannot be judged
+  - name: a time that versions of OpenSSH read differently cannot be judged
     input: absent
     facts:
-      sshd: {present: true, config: {clientaliveinterval: {value: "5m", explicit: true}, clientalivecountmax: {value: "3", explicit: true}}}
+      sshd: {present: true, config: {clientaliveinterval: {value: "1m30", explicit: true}, clientalivecountmax: {value: "3", explicit: true}}}
     want: ERROR
   - name: no SSH server
     facts:

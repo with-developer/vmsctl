@@ -519,6 +519,61 @@ func TestServicesLinkedUnits(t *testing.T) {
 	}
 }
 
+// Of a link in a .wants directory systemd uses the name only, and starts nothing when no unit directory has it, wherever the link leads
+// (249 on Ubuntu 22.04, 252, 257 and 259, by systemd --test). systemd 219 and 239 take the file that it leads to.
+func TestServicesOnlyInWants(t *testing.T) {
+	const units, wants, app = "/usr/lib/systemd/system/", "/etc/systemd/system/multi-user.target.wants/", "[Service]\nExecStart=/opt/app/bin\n"
+	fsys := func(release string) *hostfs.MemFS {
+		m := hostfs.NewMemFS().AddDir(wants[:len(wants)-1], 0o755, 0, 0).
+			AddFile("/opt/app/app-1.2.service", app, 0o644, 0, 0).AddFile("/opt/app/same.service", app, 0o644, 0, 0).
+			AddFile(units+"real.service", app, 0o644, 0, 0).AddFile(units+"t@.service", app, 0o644, 0, 0).
+			AddSymlink("/etc/systemd/system/alias.service", units+"real.service")
+		if release != "" {
+			osRelease(m, release)
+		}
+		for name, target := range map[string]string{
+			"app.service": "/opt/app/app-1.2.service", "same.service": "/opt/app/same.service", "other.service": units + "real.service",
+			"real.service": units + "real.service", "alias.service": units + "real.service", "t@1.service": units + "t@.service",
+			"gone.service": units + "gone.service", "home-x.mount": "/opt/app/home-x.mount",
+		} {
+			m.AddSymlink(wants+name, target)
+		}
+		return m
+	}
+	enabled := func(m *hostfs.MemFS) string {
+		s, _, _ := servicesFacts(t, m)
+		var on []string
+		for _, name := range slices.Sorted(maps.Keys(s.Units)) {
+			if s.Units[name].Enabled {
+				on = append(on, name)
+			}
+		}
+		return strings.Join(on, " ")
+	}
+	const known = "alias.service home-x.mount real.service t@1.service"
+	const all = "alias.service app.service home-x.mount other.service real.service same.service t@1.service"
+	for release, want := range map[string]string{"ubuntu 22.04": known, "debian 12": known, "rocky 10.1": known, "amzn 2023": known, "centos 7": all, "rocky 8.10": all, "": all} {
+		if got := enabled(fsys(release)); got != want {
+			t.Errorf("%q: enabled %s, want %s", release, got, want)
+		}
+	}
+	// A link to a unit directory of another file system, which is not mounted.
+	m := fsys("debian 12").AddSymlink(wants+"local.service", "/usr/local/lib/systemd/system/local.service")
+	if got := enabled(m); !strings.Contains(got, "local.service") {
+		t.Errorf("a file system that is not mounted: %s", got)
+	}
+	// A dependency that is masked.
+	m = fsys("debian 12").AddSymlink(wants+"off.service", "/dev/null").AddFile("/etc/init.d/off", "#!/bin/sh\n/usr/bin/off\n", 0o755, 0, 0)
+	if s, _, _ := servicesFacts(t, m); !s.Units["off.service"].Masked {
+		t.Errorf("a masked dependency: %+v", s.Units["off.service"])
+	}
+	// An init script of that name is what systemd starts.
+	m = fsys("debian 12").AddFile("/etc/init.d/app", "#!/bin/sh\n### BEGIN INIT INFO\n# Provides: app\n### END INIT INFO\n/usr/bin/app\n", 0o755, 0, 0)
+	if got := enabled(m); !strings.Contains(got, " app.service") {
+		t.Errorf("an init script: %s", got)
+	}
+}
+
 // A line longer than the scanner's default limit is read, and one too long to read is reported.
 func TestServicesLongLines(t *testing.T) {
 	long := strings.Repeat("x", 100<<10)
