@@ -79,14 +79,14 @@ func TestCryptoPolicyOfRocky9(t *testing.T) {
 		{"settings", "fips_enabled", "1 | /proc/sys/crypto/fips_enabled"},
 		{"settings", "policy", "FIPS | /etc/crypto-policies/config"},
 		{"settings", "applied", "FIPS | /etc/crypto-policies/state/current"},
-		{"ssh", "server_ciphers", "aes256-gcm@openssh.com,aes256-ctr,aes128-gcm@openssh.com,aes128-ctr | " + backEnds + "opensshserver.config:1"},
-		{"ssh", "client_ciphers", "aes256-gcm@openssh.com,aes256-ctr,aes128-gcm@openssh.com,aes128-ctr | " + backEnds + "openssh.config:1"},
-		{"ssh", "server_macs", "hmac-sha2-256-etm@openssh.com,hmac-sha2-512-etm@openssh.com,hmac-sha2-256,hmac-sha2-512 | " + backEnds + "opensshserver.config:2"},
-		{"ssh", "client_macs", "hmac-sha2-256-etm@openssh.com,hmac-sha2-512-etm@openssh.com,hmac-sha2-256,hmac-sha2-512 | " + backEnds + "openssh.config:2"},
+		{"ssh_server", "ciphers", "aes256-gcm@openssh.com,aes256-ctr,aes128-gcm@openssh.com,aes128-ctr | " + backEnds + "opensshserver.config:1"},
+		{"ssh_client", "ciphers", "aes256-gcm@openssh.com,aes256-ctr,aes128-gcm@openssh.com,aes128-ctr | " + backEnds + "openssh.config:1"},
+		{"ssh_server", "macs", "hmac-sha2-256-etm@openssh.com,hmac-sha2-512-etm@openssh.com,hmac-sha2-256,hmac-sha2-512 | " + backEnds + "opensshserver.config:2"},
+		{"ssh_client", "macs", "hmac-sha2-256-etm@openssh.com,hmac-sha2-512-etm@openssh.com,hmac-sha2-256,hmac-sha2-512 | " + backEnds + "openssh.config:2"},
 		{"uses", "openssl", "yes | /etc/pki/tls/openssl.cnf:85"},
 		{"uses", "libreswan", "not installed | no program of Libreswan"},
 	} {
-		if got := said(f, tt.field, tt.key, map[string]map[string]facts.Setting{"settings": c.Settings, "ssh": c.SSH, "uses": c.Uses}[tt.field]); got != tt.want {
+		if got := said(f, tt.field, tt.key, map[string]map[string]facts.Setting{"settings": c.Settings, "ssh_server": c.SSHServer, "ssh_client": c.SSHClient, "uses": c.Uses}[tt.field]); got != tt.want {
 			t.Errorf("%s.%s: %s, want %s", tt.field, tt.key, got, tt.want)
 		}
 	}
@@ -156,7 +156,7 @@ func TestCryptoPolicyConfigured(t *testing.T) {
 		t.Error(got)
 	}
 	c, f = collectOf[CryptoPolicy](t, cryptoPolicyCollector{}, hostfs.NewMemFS(), true)
-	if c.Settings["policy"].Value != "" || len(f.Unknown) != 0 || len(c.NotFIPS) == 0 || c.Uses["openssl"].Value != "no" || c.SSH["client_macs"].Explicit {
+	if c.Settings["policy"].Value != "" || len(f.Unknown) != 0 || len(c.NotFIPS) == 0 || c.Uses["openssl"].Value != "no" || c.SSHClient["macs"].Explicit {
 		t.Errorf("without crypto policies: %+v %+v", c, f)
 	}
 	for _, file := range []string{config, current} {
@@ -263,6 +263,11 @@ func TestCryptoPolicyUnchanged(t *testing.T) {
 			t.Errorf("%s cannot be read: %+v", name, f)
 		}
 	}
+	// A link through one of another user, who can lead it elsewhere tomorrow.
+	m := cryptoHost(t, map[string]string{backEnds + "openssl.config": "\x00/home/alice/cur", "/home/alice/cur": "\x00" + sharedFIPS + "openssl.txt"}).SetOwner("/home/alice/cur", 1000, 1000)
+	if _, f := collectOf[CryptoPolicy](t, cryptoPolicyCollector{}, m, true); !slices.Equal(f.Partial, []string{"not_fips"}) {
+		t.Errorf("a link through one of a user: %+v", f)
+	}
 	// A dump that was written a minute after the policy was applied: what it should have is not worked out.
 	c, f := collectOf[CryptoPolicy](t, cryptoPolicyCollector{}, cryptoHost(t, nil).SetChanged(state+"CURRENT.pol", time.Minute), true)
 	if len(c.NotFIPS) != 0 || len(f.Partial) != 1 {
@@ -283,12 +288,12 @@ func TestCryptoPolicySSHLists(t *testing.T) {
 		"Ciphers +3des-cbc\n":                                    "+3des-cbc | " + backEnds + "openssh.config:1",
 	} {
 		c, f := collectOf[CryptoPolicy](t, cryptoPolicyCollector{}, cryptoHost(t, map[string]string{file: text}), true)
-		if got := said(f, "ssh", "client_ciphers", c.SSH); got != want {
+		if got := said(f, "ssh_client", "ciphers", c.SSHClient); got != want {
 			t.Errorf("%.40q: %s, want %s", text, got, want)
 		}
 	}
 	c, f := collectOf[CryptoPolicy](t, cryptoPolicyCollector{}, cryptoHost(t, nil).SetError(file, fs.ErrPermission), true)
-	if got := said(f, "ssh", "client_macs", c.SSH); !strings.HasPrefix(got, "? ") || c.SSH["server_macs"].Value == "" {
+	if got := said(f, "ssh_client", "macs", c.SSHClient); !strings.HasPrefix(got, "? ") || c.SSHServer["macs"].Value == "" {
 		t.Error(got)
 	}
 }
@@ -316,13 +321,16 @@ func TestCryptoPolicyOpenSSL(t *testing.T) {
 		{"openssl_conf in a section", "[x]\n" + strings.TrimSuffix(chain, "[c]\n") + line, nil, "no | " + opensslConf + ":7 includes it in a section that OpenSSL does not use for TLS"},
 		{"a file that is included changes it", chain + line + "\n.include /etc/x.d\n", map[string]string{"/etc/x.d/1.cnf": "[b]\nsystem_default = d\n"}, other},
 		{"a file there that is not read", chain + line + "\n.include /etc/x.d\n", map[string]string{"/etc/x.d/1.txt": "[b]\nsystem_default = d\n"}, "yes | " + opensslConf + ":7"},
-		{"a variable", chain + line + "\n[b]\nsystem_default = $x\n", nil, "? " + opensslConf + ": system_default has a variable"},
-		{"an include by a variable", chain + line + "\n.include $dir/x\n", nil, "? " + opensslConf + ": an include names a file by a variable or without its directory"},
+		{"a variable", chain + line + "\n[b]\nsystem_default = $x\n", nil, "? " + opensslConf + ": system_default has a variable or quotes inside of the name"},
+		{"an include by a variable", chain + line + "\n.include $dir/x\n", nil, "? " + opensslConf + ": an include names a file by a variable, with quotes inside of the name or without its directory"},
 		{"a line that goes on", chain + ".include = \\\n/etc/crypto-policies/back-ends/opensslcnf.config", nil, "yes | " + opensslConf + ":7"},
 		{"a comment that goes on", chain + "# x \\\n" + line, nil, "no | " + opensslConf + " does not include it"},
 		{"a value with a comment that goes on", chain + "x = \"a#b\" \\\r\n" + line, nil, "no | " + opensslConf + " does not include it"},
 		{"a comment that ends in two backslashes", chain + "# x \\\\\n" + line, nil, "yes | " + opensslConf + ":8"},
 		{"a comment that ends in a backslash and a blank", chain + "# x \\ \n" + line, nil, "yes | " + opensslConf + ":8"},
+		{"a mark of a comment in quotes", chain + ".include = \"/etc/x#y.cnf\"\n" + line, map[string]string{"/etc/x#y.cnf": "[b]\nsystem_default = d\n"}, "no | " + opensslConf + ":8 includes it in a section that OpenSSL does not use for TLS"},
+		{"quotes inside of the name of a file", chain + line + "\n.include /etc/x\"#y\".cnf\n", nil, "? " + opensslConf + ": an include names a file by a variable, with quotes inside of the name or without its directory"},
+		{"a backslash before the mark of a comment", chain + line + "\n[b]\nsystem_default = d\\#x\n", nil, "? " + opensslConf + ": system_default has a variable or quotes inside of the name"},
 		{"a file that includes itself", chain + line + "\n.include " + opensslConf + "\n", nil, "? " + opensslConf + " includes too many files"},
 		{"empty", "", nil, "no | " + opensslConf + " does not include it"},
 		{"missing", "\x00", nil, "no | " + opensslConf + " does not exist"},
@@ -339,6 +347,14 @@ func TestCryptoPolicyOpenSSL(t *testing.T) {
 	c, f := collectOf[CryptoPolicy](t, cryptoPolicyCollector{}, cryptoHost(t, nil).SetError(opensslConf, fs.ErrPermission), true)
 	if got := said(f, "uses", "openssl", c.Uses); !strings.HasPrefix(got, "? ") {
 		t.Error(got)
+	}
+	// The name of a file that is included is text of the configuration.
+	for _, name := range []string{"/etc/hunter2.cnf", "/etc/hunter2.d"} {
+		m := cryptoHost(t, map[string]string{opensslConf: chain + line + "\n.include " + name + "\n", "/etc/hunter2.d/a.cnf": "x = y\n", "/etc/hunter2.cnf": "x = y\n"}).SetError(name, fs.ErrPermission)
+		c, f := collectOf[CryptoPolicy](t, cryptoPolicyCollector{}, m, true)
+		if got := said(f, "uses", "openssl", c.Uses); !strings.HasPrefix(got, "? "+opensslConf+": a file that it includes: ") || strings.Contains(got, "hunter2") {
+			t.Error(got)
+		}
 	}
 }
 

@@ -2044,9 +2044,9 @@ Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
 | RHEL-09-231185 | medium | /var/tmp is mounted with nosuid, so setuid and setgid bits have no effect (/var/tmp에 nosuid 옵션이 있어 setuid·setgid 비트가 적용되지 않음) | [`files.mount-option`](#filesmount-option) |
 | RHEL-09-231195 | low | The kernel module for the file system cramfs cannot be loaded (cramfs 파일 시스템 커널 모듈을 불러올 수 없음) | [`kernel.module-blocked`](#kernelmodule-blocked) |
 | RHEL-09-231200 | medium | Local disks other than that of / are mounted with nodev, so device files do not work (/를 제외한 로컬 디스크에 nodev 옵션이 있어 장치 파일이 동작하지 않음) | [`files.mounts-of-kind-option`](#filesmounts-of-kind-option) |
-| RHEL-09-232010 | medium | Only root can change the system's commands (시스템 명령은 root만 바꿀 수 있음) | [`files.system-not-writable`](#filessystem-not-writable) |
-| RHEL-09-232015 | medium | Only root can add files to the library directories (라이브러리 디렉터리에는 root만 파일을 추가할 수 있음) | [`files.system-not-writable`](#filessystem-not-writable) |
-| RHEL-09-232020 | medium | Only root can change the libraries (라이브러리 파일은 root만 바꿀 수 있음) | [`files.system-not-writable`](#filessystem-not-writable) |
+| RHEL-09-232010 | medium | Only root can change the system's commands (시스템 명령은 root만 바꿀 수 있음) | [`files.commands-not-writable`](#filescommands-not-writable) |
+| RHEL-09-232015 | medium | Only root can add files to the library directories (라이브러리 디렉터리에는 root만 파일을 추가할 수 있음) | [`files.libraries-not-writable`](#fileslibraries-not-writable) |
+| RHEL-09-232020 | medium | Only root can change the libraries (라이브러리 파일은 root만 바꿀 수 있음) | [`files.libraries-not-writable`](#fileslibraries-not-writable) |
 | RHEL-09-232025 | medium | /var/log is not writable by others (0755 or stricter) (/var/log를 다른 사용자가 쓸 수 없음(0755 이하)) | [`files.path-perms`](#filespath-perms) |
 | RHEL-09-232030 | medium | /var/log/messages is not readable by everyone (0640 or stricter) (/var/log/messages를 아무나 읽을 수 없음(0640 이하)) | [`files.path-perms`](#filespath-perms) |
 | RHEL-09-232035 | medium | The audit tools and rsyslogd are not writable by others (0755 or stricter) (감사 도구와 rsyslogd를 다른 사용자가 쓸 수 없음(0755 이하)) | [`files.path-perms`](#filespath-perms) |
@@ -2079,12 +2079,12 @@ Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
 | RHEL-09-232175 | medium | /var/log has the group root (/var/log의 그룹이 root임) | [`files.path-perms`](#filespath-perms) |
 | RHEL-09-232180 | medium | root owns /var/log/messages (/var/log/messages의 소유자가 root임) | [`files.path-perms`](#filespath-perms) |
 | RHEL-09-232185 | medium | /var/log/messages has the group root (/var/log/messages의 그룹이 root임) | [`files.path-perms`](#filespath-perms) |
-| RHEL-09-232190 | medium | root owns the system's commands (시스템 명령의 소유자가 root임) | [`files.system-owner`](#filessystem-owner) |
-| RHEL-09-232195 | medium | The group of the system's commands is root or one of the system (시스템 명령의 그룹이 root이거나 시스템 그룹임) | [`files.system-group`](#filessystem-group) |
-| RHEL-09-232200 | medium | root owns the libraries (라이브러리 파일의 소유자가 root임) | [`files.system-owner`](#filessystem-owner) |
-| RHEL-09-232205 | medium | The group of the libraries is root (라이브러리 파일의 그룹이 root임) | [`files.system-group`](#filessystem-group) |
-| RHEL-09-232210 | medium | root owns the library directories (라이브러리 디렉터리의 소유자가 root임) | [`files.system-owner`](#filessystem-owner) |
-| RHEL-09-232215 | medium | The group of the library directories is root or one of the system (라이브러리 디렉터리의 그룹이 root이거나 시스템 그룹임) | [`files.system-group`](#filessystem-group) |
+| RHEL-09-232190 | medium | root owns the system's commands (시스템 명령의 소유자가 root임) | [`files.commands-owner`](#filescommands-owner) |
+| RHEL-09-232195 | medium | The group of the system's commands is root or one of the system (시스템 명령의 그룹이 root이거나 시스템 그룹임) | [`files.commands-group`](#filescommands-group) |
+| RHEL-09-232200 | medium | root owns the libraries (라이브러리 파일의 소유자가 root임) | [`files.libraries-owner`](#fileslibraries-owner) |
+| RHEL-09-232205 | medium | The group of the libraries is root (라이브러리 파일의 그룹이 root임) | [`files.libraries-group`](#fileslibraries-group) |
+| RHEL-09-232210 | medium | root owns the library directories (라이브러리 디렉터리의 소유자가 root임) | [`files.libraries-owner`](#fileslibraries-owner) |
+| RHEL-09-232215 | medium | The group of the library directories is root or one of the system (라이브러리 디렉터리의 그룹이 root이거나 시스템 그룹임) | [`files.libraries-group`](#fileslibraries-group) |
 | RHEL-09-232220 | medium | root owns the audit tools and rsyslogd (감사 도구와 rsyslogd의 소유자가 root임) | [`files.path-perms`](#filespath-perms) |
 | RHEL-09-232225 | medium | The audit tools and rsyslogd have the group root (감사 도구와 rsyslogd의 그룹이 root임) | [`files.path-perms`](#filespath-perms) |
 | RHEL-09-232230 | medium | root owns cron's configuration (cron 설정의 소유자가 root임) | [`files.cron-owner`](#filescron-owner) |
@@ -2124,10 +2124,10 @@ Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
 | RHEL-09-255040 | high | SSH allows no empty passwords (SSH가 빈 비밀번호를 허용하지 않음) | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
 | RHEL-09-255045 | medium | SSH does not let root log in (SSH로 root가 로그인할 수 없음) | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
 | RHEL-09-255050 | high | SSH uses PAM (SSH가 PAM을 사용함) | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
-| RHEL-09-255064 | high | The crypto policy gives the SSH client only validated ciphers (암호 정책이 SSH 클라이언트에 검증된 암호만 허용함) | [`ssh.crypto-policy-algorithms`](#sshcrypto-policy-algorithms) |
-| RHEL-09-255065 | high | The SSH server uses only the validated ciphers of the crypto policy (SSH 서버가 암호 정책의 검증된 암호만 사용함) | [`ssh.crypto-policy-algorithms`](#sshcrypto-policy-algorithms) |
-| RHEL-09-255070 | high | The crypto policy gives the SSH client only validated MACs (암호 정책이 SSH 클라이언트에 검증된 MAC만 허용함) | [`ssh.crypto-policy-algorithms`](#sshcrypto-policy-algorithms) |
-| RHEL-09-255075 | high | The SSH server uses only the validated MACs of the crypto policy (SSH 서버가 암호 정책의 검증된 MAC만 사용함) | [`ssh.crypto-policy-algorithms`](#sshcrypto-policy-algorithms) |
+| RHEL-09-255064 | high | The crypto policy gives the SSH client only validated ciphers (암호 정책이 SSH 클라이언트에 검증된 암호만 허용함) | [`ssh.crypto-policy-client-algorithms`](#sshcrypto-policy-client-algorithms) |
+| RHEL-09-255065 | high | The SSH server uses only the validated ciphers of the crypto policy (SSH 서버가 암호 정책의 검증된 암호만 사용함) | [`ssh.crypto-policy-server-algorithms`](#sshcrypto-policy-server-algorithms) |
+| RHEL-09-255070 | high | The crypto policy gives the SSH client only validated MACs (암호 정책이 SSH 클라이언트에 검증된 MAC만 허용함) | [`ssh.crypto-policy-client-algorithms`](#sshcrypto-policy-client-algorithms) |
+| RHEL-09-255075 | high | The SSH server uses only the validated MACs of the crypto policy (SSH 서버가 암호 정책의 검증된 MAC만 사용함) | [`ssh.crypto-policy-server-algorithms`](#sshcrypto-policy-server-algorithms) |
 | RHEL-09-255080 | medium | SSH trusts no host in place of its users (SSH가 호스트를 믿고 사용자를 통과시키지 않음) | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
 | RHEL-09-255085 | medium | SSH users cannot set environment variables of the server (SSH 사용자가 서버의 환경 변수를 정할 수 없음) | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
 | RHEL-09-255090 | medium | SSH renews session keys after an amount of data and a time (SSH가 일정한 데이터양과 시간이 지나면 세션 키를 새로 만듦) | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
@@ -2550,6 +2550,36 @@ Checks a line of the audit rules that is not a rule, named by the parameter `set
 - `setting` (string, default ``): The setting: failure, immutable or loginuid_immutable
 - `value` (string, default `yes`): The value it must have, for example 2 for failure
 
+#### `files.commands-group`
+
+The group of the commands of the system is root or one of the system (시스템 명령의 그룹이 root이거나 시스템 그룹임) — severity medium, lists what violates it.
+
+Lists the commands of the system whose group is neither root nor one of the system. A group of the system has a name and an ID below 1000; wheel and users do not count, as their members are people. They are everything in /bin, /sbin, /usr/bin, /usr/sbin, /usr/libexec, /usr/local/bin and /usr/local/sbin, and what symbolic links there lead to. Mounts of the network and of FUSE are not looked at: when there is one in these directories, or something cannot be read, the result is ERROR unless a file fails.
+
+**Why.** root and the services of the system run these programs. Whoever can change one of them runs code with their rights.
+
+**Fix.** Run `chgrp root` on each listed file or directory. For a file that a package brings, `rpm --restore <package>` puts back its group. Changing the group takes the setuid and setgid bits away: set them again where the program needs them.
+
+#### `files.commands-not-writable`
+
+Commands of the system can be written by root only (시스템 명령은 root만 쓸 수 있음) — severity medium, lists what violates it.
+
+Lists the commands of the system that their group or every user can write. They are everything in /bin, /sbin, /usr/bin, /usr/sbin, /usr/libexec, /usr/local/bin and /usr/local/sbin, and what symbolic links there lead to. Mounts of the network and of FUSE are not looked at: when there is one in these directories, or something cannot be read, the result is ERROR unless a file fails.
+
+**Why.** root and the services of the system run these programs. Whoever can change one of them runs code with their rights.
+
+**Fix.** Run `chmod go-w` on each listed file or directory. For a file that a package brings, `rpm --restore <package>` puts back its mode.
+
+#### `files.commands-owner`
+
+root owns the commands of the system (시스템 명령의 소유자가 root임) — severity medium, lists what violates it.
+
+Lists the commands of the system that another user than root owns. They are everything in /bin, /sbin, /usr/bin, /usr/sbin, /usr/libexec, /usr/local/bin and /usr/local/sbin, and what symbolic links there lead to. Mounts of the network and of FUSE are not looked at: when there is one in these directories, or something cannot be read, the result is ERROR unless a file fails.
+
+**Why.** root and the services of the system run these programs. Whoever can change one of them runs code with their rights.
+
+**Fix.** Run `chown root` on each listed file or directory. For a file that a package brings, `rpm --restore <package>` puts back its owner.
+
 #### `files.cron-group`
 
 The group of the configuration files and directories of cron is root (cron 설정 파일과 디렉터리의 그룹이 root임) — severity medium, lists what violates it.
@@ -2569,6 +2599,49 @@ Checks the owner of every file and directory of /etc whose name begins with cron
 **Why.** cron runs what these files and directories hold, most of it as root.
 
 **Fix.** Run `chown root` on each listed file or directory, and look at what is in it.
+
+#### `files.libraries-group`
+
+The group of the libraries of the system is root (시스템 라이브러리의 그룹이 root임) — severity medium, lists what violates it.
+
+Lists the libraries of the system whose group is not root. With `system_groups: "yes"` a group of the system passes too: one with a name and an ID below 1000, but not wheel and users, whose members are people. The parameter `what` says which: `directories` are those in /lib, /lib64, /usr/lib and /usr/lib64, and `files` the files there with .so in their name. Mounts of the network and of FUSE are not looked at: when there is one in these directories, or something cannot be read, the result is ERROR unless a file fails. The profile that uses this check says what to look at. Only a profile sets the parameter.
+
+**Why.** Every program loads these libraries, those that root runs too. Whoever can change one of them, or put another in its place, runs code with their rights.
+
+**Fix.** Run `chgrp root` on each listed file or directory. For a file that a package brings, `rpm --restore <package>` puts back its group. Changing the group takes the setuid and setgid bits away: set them again where the program needs them.
+
+**Parameters.**
+
+- `system_groups` (string, default `no`): yes: a group of the system may be there as well
+- `what` (string, set by the profile, required): What to look at: directories or files. One of `directories`, `files`
+
+#### `files.libraries-not-writable`
+
+Libraries of the system can be written by root only (시스템 라이브러리는 root만 쓸 수 있음) — severity medium, lists what violates it.
+
+Lists the libraries of the system that their group or every user can write. The parameter `what` says which: `directories` are those in /lib, /lib64, /usr/lib and /usr/lib64, and `files` the files there with .so in their name. Mounts of the network and of FUSE are not looked at: when there is one in these directories, or something cannot be read, the result is ERROR unless a file fails. The profile that uses this check says what to look at. Only a profile sets the parameter.
+
+**Why.** Every program loads these libraries, those that root runs too. Whoever can change one of them, or put another in its place, runs code with their rights.
+
+**Fix.** Run `chmod go-w` on each listed file or directory. For a file that a package brings, `rpm --restore <package>` puts back its mode.
+
+**Parameters.**
+
+- `what` (string, set by the profile, required): What to look at: directories or files. One of `directories`, `files`
+
+#### `files.libraries-owner`
+
+root owns the libraries of the system (시스템 라이브러리의 소유자가 root임) — severity medium, lists what violates it.
+
+Lists the libraries of the system that another user than root owns. The parameter `what` says which: `directories` are those in /lib, /lib64, /usr/lib and /usr/lib64, and `files` the files there with .so in their name. Mounts of the network and of FUSE are not looked at: when there is one in these directories, or something cannot be read, the result is ERROR unless a file fails. The profile that uses this check says what to look at. Only a profile sets the parameter.
+
+**Why.** Every program loads these libraries, those that root runs too. Whoever can change one of them, or put another in its place, runs code with their rights.
+
+**Fix.** Run `chown root` on each listed file or directory. For a file that a package brings, `rpm --restore <package>` puts back its owner.
+
+**Parameters.**
+
+- `what` (string, set by the profile, required): What to look at: directories or files. One of `directories`, `files`
 
 #### `files.mount-option`
 
@@ -2665,49 +2738,6 @@ Checks that /etc/shadow is owned by root with mode 0400 or stricter. Debian-fami
 **Why.** Password hashes in /etc/shadow can be cracked offline by anyone who can read them.
 
 **Fix.** Run `chown root /etc/shadow` and `chmod 400 /etc/shadow`.
-
-#### `files.system-group`
-
-The group of commands and libraries of the system is root (시스템 명령과 라이브러리의 그룹이 root임) — severity medium, lists what violates it.
-
-Lists the commands or libraries of the system whose group is not root. With `system_groups: "yes"` a group of the system passes too: one with a name and an ID below 1000, but not wheel and users, whose members are people. What is looked at depends on the parameter `what`: `commands` is everything in /bin, /sbin, /usr/bin, /usr/sbin, /usr/libexec, /usr/local/bin and /usr/local/sbin, and what symbolic links there lead to; `library_directories` the directories in /lib, /lib64, /usr/lib and /usr/lib64; `library_files` the files there with .so in their name. Mounts of the network and of FUSE are not looked at: when there is one in these directories, or something cannot be read, the result is ERROR unless a file fails. The profile that uses this check says what to look at. Only a profile sets the parameter.
-
-**Why.** root and the services of the system run these programs and load these libraries. Whoever can change one of them runs code with their rights.
-
-**Fix.** Run `chgrp root` on each listed file or directory. For a file that a package brings, `rpm --restore <package>` puts back its group. Changing the group takes the setuid and setgid bits away: set them again where the program needs them.
-
-**Parameters.**
-
-- `system_groups` (string, default `no`): yes: a group of the system may be there as well
-- `what` (string, set by the profile, required): What to look at: commands, library_directories or library_files. One of `commands`, `library_directories`, `library_files`
-
-#### `files.system-not-writable`
-
-Commands and libraries of the system can be written by root only (시스템 명령과 라이브러리는 root만 쓸 수 있음) — severity medium, lists what violates it.
-
-Lists the commands or libraries of the system that their group or every user can write. What is looked at depends on the parameter `what`: `commands` is everything in /bin, /sbin, /usr/bin, /usr/sbin, /usr/libexec, /usr/local/bin and /usr/local/sbin, and what symbolic links there lead to; `library_directories` the directories in /lib, /lib64, /usr/lib and /usr/lib64; `library_files` the files there with .so in their name. Mounts of the network and of FUSE are not looked at: when there is one in these directories, or something cannot be read, the result is ERROR unless a file fails. The profile that uses this check says what to look at. Only a profile sets the parameter.
-
-**Why.** root and the services of the system run these programs and load these libraries. Whoever can change one of them runs code with their rights.
-
-**Fix.** Run `chmod go-w` on each listed file or directory. For a file that a package brings, `rpm --restore <package>` puts back its mode.
-
-**Parameters.**
-
-- `what` (string, set by the profile, required): What to look at: commands, library_directories or library_files. One of `commands`, `library_directories`, `library_files`
-
-#### `files.system-owner`
-
-Commands and libraries of the system are owned by root (시스템 명령과 라이브러리의 소유자가 root임) — severity medium, lists what violates it.
-
-Lists the commands or libraries of the system that another user than root owns. What is looked at depends on the parameter `what`: `commands` is everything in /bin, /sbin, /usr/bin, /usr/sbin, /usr/libexec, /usr/local/bin and /usr/local/sbin, and what symbolic links there lead to; `library_directories` the directories in /lib, /lib64, /usr/lib and /usr/lib64; `library_files` the files there with .so in their name. Mounts of the network and of FUSE are not looked at: when there is one in these directories, or something cannot be read, the result is ERROR unless a file fails. The profile that uses this check says what to look at. Only a profile sets the parameter.
-
-**Why.** root and the services of the system run these programs and load these libraries. Whoever can change one of them runs code with their rights.
-
-**Fix.** Run `chown root` on each listed file or directory. For a file that a package brings, `rpm --restore <package>` puts back its owner.
-
-**Parameters.**
-
-- `what` (string, set by the profile, required): What to look at: commands, library_directories or library_files. One of `commands`, `library_directories`, `library_files`
 
 #### `homes.exists`
 
@@ -2921,11 +2951,26 @@ Checks that the configuration of the program named by the parameter `program` in
 
 - `program` (string, set by the profile, required): The program: openssl or libreswan. One of `openssl`, `libreswan`
 
-#### `ssh.crypto-policy-algorithms`
+#### `ssh.crypto-policy-client-algorithms`
 
-The crypto policy gives OpenSSH only the algorithms that the control names (암호 정책이 OpenSSH에 점검 항목이 정한 알고리즘만 허용함) — severity high, evaluates an expression.
+The crypto policy gives the SSH client only the algorithms that the control names (암호 정책이 SSH 클라이언트에 점검 항목이 정한 알고리즘만 허용함) — severity high, evaluates an expression.
 
-Checks the list of ciphers or MACs that the system-wide crypto policy gives to OpenSSH, in /etc/crypto-policies/back-ends/opensshserver.config for the server and openssh.config for the client: it has a line for them, and nothing but the algorithms of the parameter `allowed`. For the server, what sshd really uses must be in the list too, as a line in sshd_config that comes before the policy replaces it; when that is not known, the result is ERROR. The configuration of the client (/etc/ssh/ssh_config and that of each user) is not looked at. The profile that uses this check says which list and algorithms. Only a profile sets the parameters.
+Checks the list of ciphers or MACs that the system-wide crypto policy gives to the client of OpenSSH, in /etc/crypto-policies/back-ends/openssh.config: it has a line for them, and nothing but the algorithms of the parameter `allowed`. The configuration of the client (/etc/ssh/ssh_config and that of each user), which can replace the list, is not looked at. The profile that uses this check says which list and algorithms. Only a profile sets the parameters.
+
+**Why.** Both sides agree on an algorithm that each of them has in its list, so one that is not validated is used as soon as the other side asks for it.
+
+**Fix.** Run `update-crypto-policies --set FIPS`. When a file of the policy was changed, reinstall the package crypto-policies first.
+
+**Parameters.**
+
+- `allowed` (string, set by the profile, required): The algorithms that may be in it, as a regular expression that one name has to match as a whole
+- `list` (string, set by the profile, required): Which list: ciphers or macs. One of `ciphers`, `macs`
+
+#### `ssh.crypto-policy-server-algorithms`
+
+The SSH server uses only the algorithms of the crypto policy that the control names (SSH 서버가 암호 정책에서 점검 항목이 정한 알고리즘만 사용함) — severity high, evaluates an expression.
+
+Checks the list of ciphers or MACs that the system-wide crypto policy gives to the server of OpenSSH, in /etc/crypto-policies/back-ends/opensshserver.config: it has a line for them, and nothing but the algorithms of the parameter `allowed`. What sshd really uses must be in the list too, as a line in sshd_config that comes before the policy replaces it; when that is not known, the result is ERROR. The profile that uses this check says which list and algorithms. Only a profile sets the parameters.
 
 **Why.** Both sides agree on an algorithm that each of them has in its list, so one that is not validated is used as soon as the other side asks for it.
 
@@ -2934,7 +2979,7 @@ Checks the list of ciphers or MACs that the system-wide crypto policy gives to O
 **Parameters.**
 
 - `allowed` (string, set by the profile, required): The algorithms that may be in it, as a regular expression that one name has to match as a whole
-- `list` (string, set by the profile, required): Which list: server_ciphers, server_macs, client_ciphers or client_macs. One of `server_ciphers`, `server_macs`, `client_ciphers`, `client_macs`
+- `list` (string, set by the profile, required): Which list: ciphers or macs. One of `ciphers`, `macs`
 
 #### `ssh.match-setting`
 

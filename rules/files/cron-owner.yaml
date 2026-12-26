@@ -18,7 +18,7 @@ remediation: >-
 remediation_ko: >-
   나열된 파일이나 디렉터리마다 `chown root`를 실행하고, 내용이 예상한 그대로인지 확인하세요.
 applies: >-
-  size(system_files.cron) > 0
+  system_files.has_cron
 violations:
   over: system_files.cron
   as: f
@@ -29,19 +29,19 @@ violations:
 tests:
   - name: all of root
     facts:
-      system_files: {cron: [{kind: cron, path: /etc/cron.d, type: dir, mode: "0755", uid: 0, gid: 0, owner: root, group: root}]}
+      system_files: {has_cron: true, cron: [{path: /etc/cron.d, type: dir, mode: "0755", uid: 0, gid: 0, owner: root, group: root}]}
     want: PASS
   - name: another owner
     facts:
-      system_files: {cron: [{kind: cron, path: /etc/cron.d, type: dir, mode: "0755", uid: 0, gid: 0, owner: root, group: root}, {kind: cron, path: /etc/crontab, type: file, mode: "0644", uid: 1000, gid: 0, owner: alice, group: root}]}
+      system_files: {has_cron: true, cron: [{path: /etc/cron.d, type: dir, mode: "0755", uid: 0, gid: 0, owner: root, group: root}, {path: /etc/crontab, type: file, mode: "0644", uid: 1000, gid: 0, owner: alice, group: root}]}
     want: FAIL
   - name: without cron
     facts:
-      system_files: {cron: []}
+      system_files: {has_cron: false, cron: []}
     want: NOT_APPLICABLE
   - name: not everything could be read
     input: incomplete
     incomplete: [system_files]
     facts:
-      system_files: {cron: [{kind: cron, path: /etc/cron.d, type: dir, mode: "0755", uid: 0, gid: 0, owner: root, group: root}]}
+      system_files: {has_cron: true, cron: [{path: /etc/cron.d, type: dir, mode: "0755", uid: 0, gid: 0, owner: root, group: root}]}
     want: ERROR

@@ -411,13 +411,13 @@ RHEL-09-231200 FAIL
     - /etc/resolv.conf (disk) is mounted now without nodev
 
 RHEL-09-232010 PASS
-  files.system-not-writable PASS
+  files.commands-not-writable PASS
 
 RHEL-09-232015 PASS
-  files.system-not-writable PASS
+  files.libraries-not-writable PASS
 
 RHEL-09-232020 PASS
-  files.system-not-writable PASS
+  files.libraries-not-writable PASS
 
 RHEL-09-232025 PASS
   files.path-perms PASS
@@ -554,22 +554,22 @@ RHEL-09-232185 NOT_APPLICABLE
     - /var/log/messages: does not exist  [/var/log/messages]
 
 RHEL-09-232190 PASS
-  files.system-owner PASS
+  files.commands-owner PASS
 
 RHEL-09-232195 PASS
-  files.system-group PASS
+  files.commands-group PASS
 
 RHEL-09-232200 PASS
-  files.system-owner PASS
+  files.libraries-owner PASS
 
 RHEL-09-232205 PASS
-  files.system-group PASS
+  files.libraries-group PASS
 
 RHEL-09-232210 PASS
-  files.system-owner PASS
+  files.libraries-owner PASS
 
 RHEL-09-232215 PASS
-  files.system-group PASS
+  files.libraries-group PASS
 
 RHEL-09-232220 NOT_APPLICABLE
   files.path-perms NOT_APPLICABLE: no matching files exist
@@ -592,12 +592,12 @@ RHEL-09-232225 NOT_APPLICABLE
     - /sbin/rsyslogd: does not exist  [/sbin/rsyslogd]
 
 RHEL-09-232230 NOT_APPLICABLE
-  files.cron-owner NOT_APPLICABLE: applies is false: size(system_files.cron) > 0
-    - system_files.cron = []
+  files.cron-owner NOT_APPLICABLE: applies is false: system_files.has_cron
+    - system_files.has_cron = false
 
 RHEL-09-232235 NOT_APPLICABLE
-  files.cron-group NOT_APPLICABLE: applies is false: size(system_files.cron) > 0
-    - system_files.cron = []
+  files.cron-group NOT_APPLICABLE: applies is false: system_files.has_cron
+    - system_files.has_cron = false
 
 RHEL-09-232270 FAIL
   files.path-perms FAIL
@@ -753,35 +753,27 @@ RHEL-09-255050 PASS
     - other_ssh.servers = []
 
 RHEL-09-255064 FAIL
-  ssh.crypto-policy-algorithms FAIL
-    - crypto_policy.ssh["client_ciphers"] = "aes256-gcm@openssh.com,chacha20-poly1305@openssh.com,aes256-ctr,aes128-gcm@openssh.com,aes128-ctr" (explicit)  [/etc/crypto-policies/back-ends/openssh.config:1]
-    - The crypto policy has no such list for OpenSSH, the list has an algorithm that is not allowed, or the SSH server uses another list.
-    - sshd.config.ciphers = "aes256-ctr,aes192-ctr,aes128-ctr" (explicit)  [/etc/ssh/sshd_config:9]
-    - sshd.config.macs = "hmac-sha2-512,hmac-sha2-256" (explicit)  [/etc/ssh/sshd_config:10]
-    - sshd.present = true
+  ssh.crypto-policy-client-algorithms FAIL
+    - crypto_policy.ssh_client["ciphers"] = "aes256-gcm@openssh.com,chacha20-poly1305@openssh.com,aes256-ctr,aes128-gcm@openssh.com,aes128-ctr" (explicit)  [/etc/crypto-policies/back-ends/openssh.config:1]
+    - The crypto policy has no such list for the SSH client, or the list has an algorithm that is not allowed.
 
 RHEL-09-255065 FAIL
-  ssh.crypto-policy-algorithms FAIL
-    - crypto_policy.ssh["server_ciphers"] = "aes256-gcm@openssh.com,chacha20-poly1305@openssh.com,aes256-ctr,aes128-gcm@openssh.com,aes128-ctr" (explicit)  [/etc/crypto-policies/back-ends/opensshserver.config:1]
-    - The crypto policy has no such list for OpenSSH, the list has an algorithm that is not allowed, or the SSH server uses another list.
-    - sshd.config.ciphers = "aes256-ctr,aes192-ctr,aes128-ctr" (explicit)  [/etc/ssh/sshd_config:9]
-    - sshd.config.macs = "hmac-sha2-512,hmac-sha2-256" (explicit)  [/etc/ssh/sshd_config:10]
+  ssh.crypto-policy-server-algorithms FAIL
+    - crypto_policy.ssh_server["ciphers"] = "aes256-gcm@openssh.com,chacha20-poly1305@openssh.com,aes256-ctr,aes128-gcm@openssh.com,aes128-ctr" (explicit)  [/etc/crypto-policies/back-ends/opensshserver.config:1]
+    - The crypto policy has no such list for the SSH server, the list has an algorithm that is not allowed, or the server uses another list.
+    - sshd.config["ciphers"] = "aes256-ctr,aes192-ctr,aes128-ctr" (explicit)  [/etc/ssh/sshd_config:9]
     - sshd.present = true
 
 RHEL-09-255070 FAIL
-  ssh.crypto-policy-algorithms FAIL
-    - crypto_policy.ssh["client_macs"] = "hmac-sha2-256-etm@openssh.com,hmac-sha1-etm@openssh.com,umac-128-etm@openssh.com,hmac-sha2-512-etm@openssh.com,hmac-sha2-256,hmac-sha1,umac-128@openssh.com,hmac-sha2-512" (explicit)  [/etc/crypto-policies/back-ends/openssh.config:2]
-    - The crypto policy has no such list for OpenSSH, the list has an algorithm that is not allowed, or the SSH server uses another list.
-    - sshd.config.ciphers = "aes256-ctr,aes192-ctr,aes128-ctr" (explicit)  [/etc/ssh/sshd_config:9]
-    - sshd.config.macs = "hmac-sha2-512,hmac-sha2-256" (explicit)  [/etc/ssh/sshd_config:10]
-    - sshd.present = true
+  ssh.crypto-policy-client-algorithms FAIL
+    - crypto_policy.ssh_client["macs"] = "hmac-sha2-256-etm@openssh.com,hmac-sha1-etm@openssh.com,umac-128-etm@openssh.com,hmac-sha2-512-etm@openssh.com,hmac-sha2-256,hmac-sha1,umac-128@openssh.com,hmac-sha2-512" (explicit)  [/etc/crypto-policies/back-ends/openssh.config:2]
+    - The crypto policy has no such list for the SSH client, or the list has an algorithm that is not allowed.
 
 RHEL-09-255075 FAIL
-  ssh.crypto-policy-algorithms FAIL
-    - crypto_policy.ssh["server_macs"] = "hmac-sha2-256-etm@openssh.com,hmac-sha1-etm@openssh.com,umac-128-etm@openssh.com,hmac-sha2-512-etm@openssh.com,hmac-sha2-256,hmac-sha1,umac-128@openssh.com,hmac-sha2-512" (explicit)  [/etc/crypto-policies/back-ends/opensshserver.config:2]
-    - The crypto policy has no such list for OpenSSH, the list has an algorithm that is not allowed, or the SSH server uses another list.
-    - sshd.config.ciphers = "aes256-ctr,aes192-ctr,aes128-ctr" (explicit)  [/etc/ssh/sshd_config:9]
-    - sshd.config.macs = "hmac-sha2-512,hmac-sha2-256" (explicit)  [/etc/ssh/sshd_config:10]
+  ssh.crypto-policy-server-algorithms FAIL
+    - crypto_policy.ssh_server["macs"] = "hmac-sha2-256-etm@openssh.com,hmac-sha1-etm@openssh.com,umac-128-etm@openssh.com,hmac-sha2-512-etm@openssh.com,hmac-sha2-256,hmac-sha1,umac-128@openssh.com,hmac-sha2-512" (explicit)  [/etc/crypto-policies/back-ends/opensshserver.config:2]
+    - The crypto policy has no such list for the SSH server, the list has an algorithm that is not allowed, or the server uses another list.
+    - sshd.config["macs"] = "hmac-sha2-512,hmac-sha2-256" (explicit)  [/etc/ssh/sshd_config:10]
     - sshd.present = true
 
 RHEL-09-255080 FAIL

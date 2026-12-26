@@ -447,4 +447,9 @@ func TestBindCryptoPolicy(t *testing.T) {
 	if b, _ := collectBind(t, hostfs.NewMemFS().AddFile("/usr/sbin/named", "x", 0o755, 0, 0)); !b.Installed || b.Present {
 		t.Errorf("without a configuration: %+v", b)
 	}
+	for _, build := range []string{"named-pkcs11", "named-sdb"} {
+		if b, _ := collectBind(t, hostfs.NewMemFS().AddFile("/usr/sbin/"+build, "x", 0o755, 0, 0)); !b.Installed {
+			t.Errorf("%s: %+v", build, b)
+		}
+	}
 }

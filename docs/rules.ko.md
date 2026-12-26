@@ -2043,9 +2043,9 @@ Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 | RHEL-09-231185 | 중간 | /var/tmp에 nosuid 옵션이 있어 setuid·setgid 비트가 적용되지 않음 | [`files.mount-option`](#filesmount-option) |
 | RHEL-09-231195 | 낮음 | cramfs 파일 시스템 커널 모듈을 불러올 수 없음 | [`kernel.module-blocked`](#kernelmodule-blocked) |
 | RHEL-09-231200 | 중간 | /를 제외한 로컬 디스크에 nodev 옵션이 있어 장치 파일이 동작하지 않음 | [`files.mounts-of-kind-option`](#filesmounts-of-kind-option) |
-| RHEL-09-232010 | 중간 | 시스템 명령은 root만 바꿀 수 있음 | [`files.system-not-writable`](#filessystem-not-writable) |
-| RHEL-09-232015 | 중간 | 라이브러리 디렉터리에는 root만 파일을 추가할 수 있음 | [`files.system-not-writable`](#filessystem-not-writable) |
-| RHEL-09-232020 | 중간 | 라이브러리 파일은 root만 바꿀 수 있음 | [`files.system-not-writable`](#filessystem-not-writable) |
+| RHEL-09-232010 | 중간 | 시스템 명령은 root만 바꿀 수 있음 | [`files.commands-not-writable`](#filescommands-not-writable) |
+| RHEL-09-232015 | 중간 | 라이브러리 디렉터리에는 root만 파일을 추가할 수 있음 | [`files.libraries-not-writable`](#fileslibraries-not-writable) |
+| RHEL-09-232020 | 중간 | 라이브러리 파일은 root만 바꿀 수 있음 | [`files.libraries-not-writable`](#fileslibraries-not-writable) |
 | RHEL-09-232025 | 중간 | /var/log를 다른 사용자가 쓸 수 없음(0755 이하) | [`files.path-perms`](#filespath-perms) |
 | RHEL-09-232030 | 중간 | /var/log/messages를 아무나 읽을 수 없음(0640 이하) | [`files.path-perms`](#filespath-perms) |
 | RHEL-09-232035 | 중간 | 감사 도구와 rsyslogd를 다른 사용자가 쓸 수 없음(0755 이하) | [`files.path-perms`](#filespath-perms) |
@@ -2078,12 +2078,12 @@ Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 | RHEL-09-232175 | 중간 | /var/log의 그룹이 root임 | [`files.path-perms`](#filespath-perms) |
 | RHEL-09-232180 | 중간 | /var/log/messages의 소유자가 root임 | [`files.path-perms`](#filespath-perms) |
 | RHEL-09-232185 | 중간 | /var/log/messages의 그룹이 root임 | [`files.path-perms`](#filespath-perms) |
-| RHEL-09-232190 | 중간 | 시스템 명령의 소유자가 root임 | [`files.system-owner`](#filessystem-owner) |
-| RHEL-09-232195 | 중간 | 시스템 명령의 그룹이 root이거나 시스템 그룹임 | [`files.system-group`](#filessystem-group) |
-| RHEL-09-232200 | 중간 | 라이브러리 파일의 소유자가 root임 | [`files.system-owner`](#filessystem-owner) |
-| RHEL-09-232205 | 중간 | 라이브러리 파일의 그룹이 root임 | [`files.system-group`](#filessystem-group) |
-| RHEL-09-232210 | 중간 | 라이브러리 디렉터리의 소유자가 root임 | [`files.system-owner`](#filessystem-owner) |
-| RHEL-09-232215 | 중간 | 라이브러리 디렉터리의 그룹이 root이거나 시스템 그룹임 | [`files.system-group`](#filessystem-group) |
+| RHEL-09-232190 | 중간 | 시스템 명령의 소유자가 root임 | [`files.commands-owner`](#filescommands-owner) |
+| RHEL-09-232195 | 중간 | 시스템 명령의 그룹이 root이거나 시스템 그룹임 | [`files.commands-group`](#filescommands-group) |
+| RHEL-09-232200 | 중간 | 라이브러리 파일의 소유자가 root임 | [`files.libraries-owner`](#fileslibraries-owner) |
+| RHEL-09-232205 | 중간 | 라이브러리 파일의 그룹이 root임 | [`files.libraries-group`](#fileslibraries-group) |
+| RHEL-09-232210 | 중간 | 라이브러리 디렉터리의 소유자가 root임 | [`files.libraries-owner`](#fileslibraries-owner) |
+| RHEL-09-232215 | 중간 | 라이브러리 디렉터리의 그룹이 root이거나 시스템 그룹임 | [`files.libraries-group`](#fileslibraries-group) |
 | RHEL-09-232220 | 중간 | 감사 도구와 rsyslogd의 소유자가 root임 | [`files.path-perms`](#filespath-perms) |
 | RHEL-09-232225 | 중간 | 감사 도구와 rsyslogd의 그룹이 root임 | [`files.path-perms`](#filespath-perms) |
 | RHEL-09-232230 | 중간 | cron 설정의 소유자가 root임 | [`files.cron-owner`](#filescron-owner) |
@@ -2123,10 +2123,10 @@ Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 | RHEL-09-255040 | 높음 | SSH가 빈 비밀번호를 허용하지 않음 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
 | RHEL-09-255045 | 중간 | SSH로 root가 로그인할 수 없음 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
 | RHEL-09-255050 | 높음 | SSH가 PAM을 사용함 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
-| RHEL-09-255064 | 높음 | 암호 정책이 SSH 클라이언트에 검증된 암호만 허용함 | [`ssh.crypto-policy-algorithms`](#sshcrypto-policy-algorithms) |
-| RHEL-09-255065 | 높음 | SSH 서버가 암호 정책의 검증된 암호만 사용함 | [`ssh.crypto-policy-algorithms`](#sshcrypto-policy-algorithms) |
-| RHEL-09-255070 | 높음 | 암호 정책이 SSH 클라이언트에 검증된 MAC만 허용함 | [`ssh.crypto-policy-algorithms`](#sshcrypto-policy-algorithms) |
-| RHEL-09-255075 | 높음 | SSH 서버가 암호 정책의 검증된 MAC만 사용함 | [`ssh.crypto-policy-algorithms`](#sshcrypto-policy-algorithms) |
+| RHEL-09-255064 | 높음 | 암호 정책이 SSH 클라이언트에 검증된 암호만 허용함 | [`ssh.crypto-policy-client-algorithms`](#sshcrypto-policy-client-algorithms) |
+| RHEL-09-255065 | 높음 | SSH 서버가 암호 정책의 검증된 암호만 사용함 | [`ssh.crypto-policy-server-algorithms`](#sshcrypto-policy-server-algorithms) |
+| RHEL-09-255070 | 높음 | 암호 정책이 SSH 클라이언트에 검증된 MAC만 허용함 | [`ssh.crypto-policy-client-algorithms`](#sshcrypto-policy-client-algorithms) |
+| RHEL-09-255075 | 높음 | SSH 서버가 암호 정책의 검증된 MAC만 사용함 | [`ssh.crypto-policy-server-algorithms`](#sshcrypto-policy-server-algorithms) |
 | RHEL-09-255080 | 중간 | SSH가 호스트를 믿고 사용자를 통과시키지 않음 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
 | RHEL-09-255085 | 중간 | SSH 사용자가 서버의 환경 변수를 정할 수 없음 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
 | RHEL-09-255090 | 중간 | SSH가 일정한 데이터양과 시간이 지나면 세션 키를 새로 만듦 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
@@ -2549,6 +2549,36 @@ auditd.conf에 점검 항목이 지정한 설정이 있음 — 심각도 중간,
 - `setting` (string, 기본값 ``): The setting: failure, immutable or loginuid_immutable
 - `value` (string, 기본값 `yes`): The value it must have, for example 2 for failure
 
+#### `files.commands-group`
+
+시스템 명령의 그룹이 root이거나 시스템 그룹임 — 심각도 중간, 위반하는 것을 나열합니다.
+
+그룹이 root도 시스템 그룹도 아닌 시스템 명령을 나열합니다. 시스템 그룹은 이름이 있고 ID가 1000보다 작은 그룹이며, 사람이 속하는 wheel과 users는 제외합니다. /bin, /sbin, /usr/bin, /usr/sbin, /usr/libexec, /usr/local/bin, /usr/local/sbin의 모든 파일과 디렉터리, 그리고 그 안의 심볼릭 링크가 가리키는 대상을 봅니다. 네트워크와 FUSE 마운트는 보지 않습니다. 이 디렉터리에 그런 마운트가 있거나 읽을 수 없는 것이 있으면, 실패한 파일이 없는 한 ERROR입니다.
+
+**이유.** root와 시스템 서비스가 이 프로그램을 실행합니다. 그중 하나라도 바꿀 수 있는 사람은 root의 권한으로 코드를 실행할 수 있습니다.
+
+**조치 방법.** 나열된 파일이나 디렉터리마다 `chgrp root`를 실행하세요. 패키지가 설치한 파일이면 `rpm --restore 패키지`로 그룹을 되돌릴 수 있습니다. 그룹을 바꾸면 setuid·setgid 비트가 지워지니, 필요한 프로그램에는 다시 설정하세요.
+
+#### `files.commands-not-writable`
+
+시스템 명령은 root만 쓸 수 있음 — 심각도 중간, 위반하는 것을 나열합니다.
+
+그룹이나 모든 사용자가 쓸 수 있는 시스템 명령을 나열합니다. /bin, /sbin, /usr/bin, /usr/sbin, /usr/libexec, /usr/local/bin, /usr/local/sbin의 모든 파일과 디렉터리, 그리고 그 안의 심볼릭 링크가 가리키는 대상을 봅니다. 네트워크와 FUSE 마운트는 보지 않습니다. 이 디렉터리에 그런 마운트가 있거나 읽을 수 없는 것이 있으면, 실패한 파일이 없는 한 ERROR입니다.
+
+**이유.** root와 시스템 서비스가 이 프로그램을 실행합니다. 그중 하나라도 바꿀 수 있는 사람은 root의 권한으로 코드를 실행할 수 있습니다.
+
+**조치 방법.** 나열된 파일이나 디렉터리마다 `chmod go-w`를 실행하세요. 패키지가 설치한 파일이면 `rpm --restore 패키지`로 모드를 되돌릴 수 있습니다.
+
+#### `files.commands-owner`
+
+시스템 명령의 소유자가 root임 — 심각도 중간, 위반하는 것을 나열합니다.
+
+소유자가 root가 아닌 시스템 명령을 나열합니다. /bin, /sbin, /usr/bin, /usr/sbin, /usr/libexec, /usr/local/bin, /usr/local/sbin의 모든 파일과 디렉터리, 그리고 그 안의 심볼릭 링크가 가리키는 대상을 봅니다. 네트워크와 FUSE 마운트는 보지 않습니다. 이 디렉터리에 그런 마운트가 있거나 읽을 수 없는 것이 있으면, 실패한 파일이 없는 한 ERROR입니다.
+
+**이유.** root와 시스템 서비스가 이 프로그램을 실행합니다. 그중 하나라도 바꿀 수 있는 사람은 root의 권한으로 코드를 실행할 수 있습니다.
+
+**조치 방법.** 나열된 파일이나 디렉터리마다 `chown root`를 실행하세요. 패키지가 설치한 파일이면 `rpm --restore 패키지`로 소유자를 되돌릴 수 있습니다.
+
 #### `files.cron-group`
 
 cron 설정 파일과 디렉터리의 그룹이 root임 — 심각도 중간, 위반하는 것을 나열합니다.
@@ -2568,6 +2598,49 @@ cron 설정 파일과 디렉터리의 소유자가 root임 — 심각도 중간,
 **이유.** cron은 이 파일과 디렉터리에 있는 것을 실행하며, 대부분 root 권한으로 실행합니다.
 
 **조치 방법.** 나열된 파일이나 디렉터리마다 `chown root`를 실행하고, 내용이 예상한 그대로인지 확인하세요.
+
+#### `files.libraries-group`
+
+시스템 라이브러리의 그룹이 root임 — 심각도 중간, 위반하는 것을 나열합니다.
+
+그룹이 root가 아닌 시스템 라이브러리를 나열합니다. `system_groups: "yes"`이면 시스템 그룹도 인정합니다. 이름이 있고 ID가 1000보다 작은 그룹이며, 사람이 속하는 wheel과 users는 제외합니다. 무엇을 볼지는 매개변수 `what`이 정합니다. `directories`는 /lib, /lib64, /usr/lib, /usr/lib64의 디렉터리이고, `files`는 그 안에서 이름에 .so가 들어 있는 파일입니다. 네트워크와 FUSE 마운트는 보지 않습니다. 이 디렉터리에 그런 마운트가 있거나 읽을 수 없는 것이 있으면, 실패한 파일이 없는 한 ERROR입니다. 무엇을 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+
+**이유.** root가 실행하는 것을 포함해 모든 프로그램이 이 라이브러리를 불러옵니다. 그중 하나를 바꾸거나 다른 파일로 대체할 수 있는 사람은 root의 권한으로 코드를 실행할 수 있습니다.
+
+**조치 방법.** 나열된 파일이나 디렉터리마다 `chgrp root`를 실행하세요. 패키지가 설치한 파일이면 `rpm --restore 패키지`로 그룹을 되돌릴 수 있습니다. 그룹을 바꾸면 setuid·setgid 비트가 지워지니, 필요한 프로그램에는 다시 설정하세요.
+
+**매개변수** (설명은 영어).
+
+- `system_groups` (string, 기본값 `no`): yes: a group of the system may be there as well
+- `what` (string, 프로파일이 지정, 필수): What to look at: directories or files. 쓸 수 있는 값: `directories`, `files`
+
+#### `files.libraries-not-writable`
+
+시스템 라이브러리는 root만 쓸 수 있음 — 심각도 중간, 위반하는 것을 나열합니다.
+
+그룹이나 모든 사용자가 쓸 수 있는 시스템 라이브러리를 나열합니다. 무엇을 볼지는 매개변수 `what`이 정합니다. `directories`는 /lib, /lib64, /usr/lib, /usr/lib64의 디렉터리이고, `files`는 그 안에서 이름에 .so가 들어 있는 파일입니다. 네트워크와 FUSE 마운트는 보지 않습니다. 이 디렉터리에 그런 마운트가 있거나 읽을 수 없는 것이 있으면, 실패한 파일이 없는 한 ERROR입니다. 무엇을 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+
+**이유.** root가 실행하는 것을 포함해 모든 프로그램이 이 라이브러리를 불러옵니다. 그중 하나를 바꾸거나 다른 파일로 대체할 수 있는 사람은 root의 권한으로 코드를 실행할 수 있습니다.
+
+**조치 방법.** 나열된 파일이나 디렉터리마다 `chmod go-w`를 실행하세요. 패키지가 설치한 파일이면 `rpm --restore 패키지`로 모드를 되돌릴 수 있습니다.
+
+**매개변수** (설명은 영어).
+
+- `what` (string, 프로파일이 지정, 필수): What to look at: directories or files. 쓸 수 있는 값: `directories`, `files`
+
+#### `files.libraries-owner`
+
+시스템 라이브러리의 소유자가 root임 — 심각도 중간, 위반하는 것을 나열합니다.
+
+소유자가 root가 아닌 시스템 라이브러리를 나열합니다. 무엇을 볼지는 매개변수 `what`이 정합니다. `directories`는 /lib, /lib64, /usr/lib, /usr/lib64의 디렉터리이고, `files`는 그 안에서 이름에 .so가 들어 있는 파일입니다. 네트워크와 FUSE 마운트는 보지 않습니다. 이 디렉터리에 그런 마운트가 있거나 읽을 수 없는 것이 있으면, 실패한 파일이 없는 한 ERROR입니다. 무엇을 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+
+**이유.** root가 실행하는 것을 포함해 모든 프로그램이 이 라이브러리를 불러옵니다. 그중 하나를 바꾸거나 다른 파일로 대체할 수 있는 사람은 root의 권한으로 코드를 실행할 수 있습니다.
+
+**조치 방법.** 나열된 파일이나 디렉터리마다 `chown root`를 실행하세요. 패키지가 설치한 파일이면 `rpm --restore 패키지`로 소유자를 되돌릴 수 있습니다.
+
+**매개변수** (설명은 영어).
+
+- `what` (string, 프로파일이 지정, 필수): What to look at: directories or files. 쓸 수 있는 값: `directories`, `files`
 
 #### `files.mount-option`
 
@@ -2664,49 +2737,6 @@ cron 설정 파일과 디렉터리의 소유자가 root임 — 심각도 중간,
 **이유.** /etc/shadow의 비밀번호 해시는 읽을 수 있는 사람이 오프라인으로 크래킹할 수 있습니다.
 
 **조치 방법.** `chown root /etc/shadow`와 `chmod 400 /etc/shadow`를 실행하세요.
-
-#### `files.system-group`
-
-시스템 명령과 라이브러리의 그룹이 root임 — 심각도 중간, 위반하는 것을 나열합니다.
-
-그룹이 root가 아닌 시스템 명령이나 라이브러리를 나열합니다. `system_groups: "yes"`이면 시스템 그룹도 인정합니다. 이름이 있고 ID가 1000보다 작은 그룹이며, 사람이 속하는 wheel과 users는 제외합니다. 무엇을 볼지는 매개변수 `what`이 정합니다. `commands`는 /bin, /sbin, /usr/bin, /usr/sbin, /usr/libexec, /usr/local/bin, /usr/local/sbin의 모든 파일과 디렉터리, 그리고 그 안의 심볼릭 링크가 가리키는 대상입니다. `library_directories`는 /lib, /lib64, /usr/lib, /usr/lib64의 디렉터리이고, `library_files`는 그 안에서 이름에 .so가 들어 있는 파일입니다. 네트워크와 FUSE 마운트는 보지 않습니다. 이 디렉터리에 그런 마운트가 있거나 읽을 수 없는 것이 있으면, 실패한 파일이 없는 한 ERROR입니다. 무엇을 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
-
-**이유.** root와 시스템 서비스가 이 프로그램을 실행하고 이 라이브러리를 불러옵니다. 그중 하나라도 바꿀 수 있는 사람은 root의 권한으로 코드를 실행할 수 있습니다.
-
-**조치 방법.** 나열된 파일이나 디렉터리마다 `chgrp root`를 실행하세요. 패키지가 설치한 파일이면 `rpm --restore 패키지`로 그룹을 되돌릴 수 있습니다. 그룹을 바꾸면 setuid·setgid 비트가 지워지니, 필요한 프로그램에는 다시 설정하세요.
-
-**매개변수** (설명은 영어).
-
-- `system_groups` (string, 기본값 `no`): yes: a group of the system may be there as well
-- `what` (string, 프로파일이 지정, 필수): What to look at: commands, library_directories or library_files. 쓸 수 있는 값: `commands`, `library_directories`, `library_files`
-
-#### `files.system-not-writable`
-
-시스템 명령과 라이브러리는 root만 쓸 수 있음 — 심각도 중간, 위반하는 것을 나열합니다.
-
-그룹이나 모든 사용자가 쓸 수 있는 시스템 명령이나 라이브러리를 나열합니다. 무엇을 볼지는 매개변수 `what`이 정합니다. `commands`는 /bin, /sbin, /usr/bin, /usr/sbin, /usr/libexec, /usr/local/bin, /usr/local/sbin의 모든 파일과 디렉터리, 그리고 그 안의 심볼릭 링크가 가리키는 대상입니다. `library_directories`는 /lib, /lib64, /usr/lib, /usr/lib64의 디렉터리이고, `library_files`는 그 안에서 이름에 .so가 들어 있는 파일입니다. 네트워크와 FUSE 마운트는 보지 않습니다. 이 디렉터리에 그런 마운트가 있거나 읽을 수 없는 것이 있으면, 실패한 파일이 없는 한 ERROR입니다. 무엇을 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
-
-**이유.** root와 시스템 서비스가 이 프로그램을 실행하고 이 라이브러리를 불러옵니다. 그중 하나라도 바꿀 수 있는 사람은 root의 권한으로 코드를 실행할 수 있습니다.
-
-**조치 방법.** 나열된 파일이나 디렉터리마다 `chmod go-w`를 실행하세요. 패키지가 설치한 파일이면 `rpm --restore 패키지`로 모드를 되돌릴 수 있습니다.
-
-**매개변수** (설명은 영어).
-
-- `what` (string, 프로파일이 지정, 필수): What to look at: commands, library_directories or library_files. 쓸 수 있는 값: `commands`, `library_directories`, `library_files`
-
-#### `files.system-owner`
-
-시스템 명령과 라이브러리의 소유자가 root임 — 심각도 중간, 위반하는 것을 나열합니다.
-
-소유자가 root가 아닌 시스템 명령이나 라이브러리를 나열합니다. 무엇을 볼지는 매개변수 `what`이 정합니다. `commands`는 /bin, /sbin, /usr/bin, /usr/sbin, /usr/libexec, /usr/local/bin, /usr/local/sbin의 모든 파일과 디렉터리, 그리고 그 안의 심볼릭 링크가 가리키는 대상입니다. `library_directories`는 /lib, /lib64, /usr/lib, /usr/lib64의 디렉터리이고, `library_files`는 그 안에서 이름에 .so가 들어 있는 파일입니다. 네트워크와 FUSE 마운트는 보지 않습니다. 이 디렉터리에 그런 마운트가 있거나 읽을 수 없는 것이 있으면, 실패한 파일이 없는 한 ERROR입니다. 무엇을 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
-
-**이유.** root와 시스템 서비스가 이 프로그램을 실행하고 이 라이브러리를 불러옵니다. 그중 하나라도 바꿀 수 있는 사람은 root의 권한으로 코드를 실행할 수 있습니다.
-
-**조치 방법.** 나열된 파일이나 디렉터리마다 `chown root`를 실행하세요. 패키지가 설치한 파일이면 `rpm --restore 패키지`로 소유자를 되돌릴 수 있습니다.
-
-**매개변수** (설명은 영어).
-
-- `what` (string, 프로파일이 지정, 필수): What to look at: commands, library_directories or library_files. 쓸 수 있는 값: `commands`, `library_directories`, `library_files`
 
 #### `homes.exists`
 
@@ -2920,11 +2950,26 @@ systemd 설정 파일에 점검 항목이 지정한 설정이 있음 — 심각�
 
 - `program` (string, 프로파일이 지정, 필수): The program: openssl or libreswan. 쓸 수 있는 값: `openssl`, `libreswan`
 
-#### `ssh.crypto-policy-algorithms`
+#### `ssh.crypto-policy-client-algorithms`
 
-암호 정책이 OpenSSH에 점검 항목이 정한 알고리즘만 허용함 — 심각도 높음, 식을 평가합니다.
+암호 정책이 SSH 클라이언트에 점검 항목이 정한 알고리즘만 허용함 — 심각도 높음, 식을 평가합니다.
 
-시스템 전체 암호 정책이 OpenSSH에 주는 암호나 MAC 목록을 확인합니다. 서버는 /etc/crypto-policies/back-ends/opensshserver.config, 클라이언트는 openssh.config에 해당 줄이 있어야 하고, 매개변수 `allowed`의 알고리즘만 있어야 합니다. 서버는 sshd가 실제로 쓰는 값도 목록 안에 있어야 합니다. sshd_config에서 정책보다 먼저 나오는 줄이 정책의 값을 대신하기 때문입니다. 그 값을 알 수 없으면 ERROR입니다. 클라이언트의 설정(/etc/ssh/ssh_config와 사용자별 설정)은 보지 않습니다. 어느 목록에서 어떤 알고리즘을 허용할지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+시스템 전체 암호 정책이 OpenSSH 클라이언트에 주는 암호나 MAC 목록을 확인합니다. /etc/crypto-policies/back-ends/openssh.config에 해당 줄이 있어야 하고, 매개변수 `allowed`의 알고리즘만 있어야 합니다. 이 목록을 대신할 수 있는 클라이언트 설정(/etc/ssh/ssh_config와 사용자별 설정)은 보지 않습니다. 어느 목록에서 어떤 알고리즘을 허용할지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+
+**이유.** SSH는 양쪽 목록에 모두 있는 알고리즘을 골라 쓰므로, 검증되지 않은 알고리즘이 목록에 있으면 상대가 요청할 때 그대로 사용됩니다.
+
+**조치 방법.** `update-crypto-policies --set FIPS`를 실행하세요. 정책 파일이 바뀌었으면 먼저 crypto-policies 패키지를 다시 설치하세요.
+
+**매개변수** (설명은 영어).
+
+- `allowed` (string, 프로파일이 지정, 필수): The algorithms that may be in it, as a regular expression that one name has to match as a whole
+- `list` (string, 프로파일이 지정, 필수): Which list: ciphers or macs. 쓸 수 있는 값: `ciphers`, `macs`
+
+#### `ssh.crypto-policy-server-algorithms`
+
+SSH 서버가 암호 정책에서 점검 항목이 정한 알고리즘만 사용함 — 심각도 높음, 식을 평가합니다.
+
+시스템 전체 암호 정책이 OpenSSH 서버에 주는 암호나 MAC 목록을 확인합니다. /etc/crypto-policies/back-ends/opensshserver.config에 해당 줄이 있어야 하고, 매개변수 `allowed`의 알고리즘만 있어야 합니다. sshd가 실제로 쓰는 값도 목록 안에 있어야 합니다. sshd_config에서 정책보다 먼저 나오는 줄이 정책의 값을 대신하기 때문입니다. 그 값을 알 수 없으면 ERROR입니다. 어느 목록에서 어떤 알고리즘을 허용할지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
 
 **이유.** SSH는 양쪽 목록에 모두 있는 알고리즘을 골라 쓰므로, 검증되지 않은 알고리즘이 목록에 있으면 상대가 요청할 때 그대로 사용됩니다.
 
@@ -2933,7 +2978,7 @@ systemd 설정 파일에 점검 항목이 지정한 설정이 있음 — 심각�
 **매개변수** (설명은 영어).
 
 - `allowed` (string, 프로파일이 지정, 필수): The algorithms that may be in it, as a regular expression that one name has to match as a whole
-- `list` (string, 프로파일이 지정, 필수): Which list: server_ciphers, server_macs, client_ciphers or client_macs. 쓸 수 있는 값: `server_ciphers`, `server_macs`, `client_ciphers`, `client_macs`
+- `list` (string, 프로파일이 지정, 필수): Which list: ciphers or macs. 쓸 수 있는 값: `ciphers`, `macs`
 
 #### `ssh.match-setting`
 

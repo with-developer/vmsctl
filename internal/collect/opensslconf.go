@@ -2,6 +2,8 @@ package collect
 
 import (
 	"errors"
+	"fmt"
+	"io/fs"
 	"path"
 	"slices"
 	"strconv"
@@ -32,8 +34,8 @@ func (c *cryptoReader) openssl() {
 	section := "default"
 	for _, key := range []string{"openssl_conf", "ssl_conf", "system_default"} {
 		value := r.values[[2]string{section, key}]
-		if strings.Contains(value, "$") {
-			c.unknown(errors.New(opensslConf+": "+key+" has a variable"), "uses."+name)
+		if strings.ContainsAny(value, opensslSpecial) {
+			c.unknown(errors.New(opensslConf+": "+key+" has a variable or quotes inside of the name"), "uses."+name)
 			return
 		}
 		section = value
@@ -71,6 +73,9 @@ func (r *opensslReader) file(name string, depth int) error {
 	}
 	data, err := r.fsys.ReadFile(name)
 	if err != nil {
+		if depth > 0 {
+			err = includeError(err)
+		}
 		return err
 	}
 	for _, l := range opensslLines(data) {
@@ -103,6 +108,14 @@ func (r *opensslReader) file(name string, depth int) error {
 	return nil
 }
 
+// includeError is err without the name of the file, which is text of the configuration.
+func includeError(err error) error {
+	if pe, ok := errors.AsType[*fs.PathError](err); ok {
+		err = pe.Err
+	}
+	return fmt.Errorf("%s: a file that it includes: %w", opensslConf, err)
+}
+
 // include reads a file, or the files of a directory that end in .cnf or .conf. One that is not there is passed over.
 func (r *opensslReader) include(name string, line, depth int) error {
 	if depth == 0 && name == cryptoBackEnds+"/opensslcnf.config" {
@@ -112,8 +125,8 @@ func (r *opensslReader) include(name string, line, depth int) error {
 		}{r.section, line})
 		return nil
 	}
-	if strings.Contains(name, "$") || !path.IsAbs(name) {
-		return errors.New(opensslConf + ": an include names a file by a variable or without its directory")
+	if strings.ContainsAny(name, opensslSpecial) || !path.IsAbs(name) {
+		return errors.New(opensslConf + ": an include names a file by a variable, with quotes inside of the name or without its directory")
 	}
 	name = path.Clean(name)
 	fi, err := r.fsys.Stat(name)
@@ -121,13 +134,13 @@ func (r *opensslReader) include(name string, line, depth int) error {
 	case hostfs.IsMissing(err):
 		return nil
 	case err != nil:
-		return err
+		return includeError(err)
 	case !fi.IsDir():
 		return r.file(name, depth+1)
 	}
 	entries, err := r.fsys.ReadDir(name)
 	if err != nil {
-		return err
+		return includeError(err)
 	}
 	for _, e := range entries {
 		if ext := path.Ext(e.Name()); slices.Contains([]string{".cnf", ".conf"}, ext) && hostfs.RegularFile(r.fsys, e) {
@@ -139,13 +152,35 @@ func (r *opensslReader) include(name string, line, depth int) error {
 	return nil
 }
 
+// opensslSpecial are the characters that stand for something else in a value, once the quotes around it are gone.
+const opensslSpecial = "$\\\"'`"
+
+// withoutOpenSSLComment cuts a line at the first # that is not in quotes or after a backslash.
+func withoutOpenSSLComment(line string) string {
+	quote := byte(0)
+	for i := 0; i < len(line); i++ {
+		switch c := line[i]; {
+		case c == '\\':
+			i++
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '"' || c == '\'' || c == '`':
+			quote = c
+		case c == '#':
+			return line[:i]
+		}
+	}
+	return line
+}
+
 // opensslLines returns the lines without comments and empty ones. As OpenSSL does, a line that ends in one backslash takes the next to it before comments are taken away: what
 // follows a comment that ends so is a comment too.
 func opensslLines(data []byte) (out []textLine) {
 	n, start, text := 0, 1, ""
 	add := func() {
-		text, _, _ = strings.Cut(text, "#")
-		if text = trimASCII(text); text != "" {
+		if text = trimASCII(withoutOpenSSLComment(text)); text != "" {
 			out = append(out, textLine{text, start})
 		}
 		text = ""

@@ -730,25 +730,23 @@ controls:
     title_ko: 시스템 명령은 root만 바꿀 수 있음
     severity: medium
     area: files
-    checks: [files.system-not-writable]
-    params:
-      files.system-not-writable: {what: commands}
+    checks: [files.commands-not-writable]
   - id: RHEL-09-232015
     title: Only root can add files to the library directories
     title_ko: 라이브러리 디렉터리에는 root만 파일을 추가할 수 있음
     severity: medium
     area: files
-    checks: [files.system-not-writable]
+    checks: [files.libraries-not-writable]
     params:
-      files.system-not-writable: {what: library_directories}
+      files.libraries-not-writable: {what: directories}
   - id: RHEL-09-232020
     title: Only root can change the libraries
     title_ko: 라이브러리 파일은 root만 바꿀 수 있음
     severity: medium
     area: files
-    checks: [files.system-not-writable]
+    checks: [files.libraries-not-writable]
     params:
-      files.system-not-writable: {what: library_files}
+      files.libraries-not-writable: {what: files}
   - id: RHEL-09-232025
     title: /var/log is not writable by others (0755 or stricter)
     title_ko: /var/log를 다른 사용자가 쓸 수 없음(0755 이하)
@@ -1004,49 +1002,45 @@ controls:
     title_ko: 시스템 명령의 소유자가 root임
     severity: medium
     area: files
-    checks: [files.system-owner]
-    params:
-      files.system-owner: {what: commands}
+    checks: [files.commands-owner]
   - id: RHEL-09-232195
     title: The group of the system's commands is root or one of the system
     title_ko: 시스템 명령의 그룹이 root이거나 시스템 그룹임
     severity: medium
     area: files
-    checks: [files.system-group]
-    params:
-      files.system-group: {what: commands, system_groups: "yes"}
+    checks: [files.commands-group]
   - id: RHEL-09-232200
     title: root owns the libraries
     title_ko: 라이브러리 파일의 소유자가 root임
     severity: medium
     area: files
-    checks: [files.system-owner]
+    checks: [files.libraries-owner]
     params:
-      files.system-owner: {what: library_files}
+      files.libraries-owner: {what: files}
   - id: RHEL-09-232205
     title: The group of the libraries is root
     title_ko: 라이브러리 파일의 그룹이 root임
     severity: medium
     area: files
-    checks: [files.system-group]
+    checks: [files.libraries-group]
     params:
-      files.system-group: {what: library_files}
+      files.libraries-group: {what: files}
   - id: RHEL-09-232210
     title: root owns the library directories
     title_ko: 라이브러리 디렉터리의 소유자가 root임
     severity: medium
     area: files
-    checks: [files.system-owner]
+    checks: [files.libraries-owner]
     params:
-      files.system-owner: {what: library_directories}
+      files.libraries-owner: {what: directories}
   - id: RHEL-09-232215
     title: The group of the library directories is root or one of the system
     title_ko: 라이브러리 디렉터리의 그룹이 root이거나 시스템 그룹임
     severity: medium
     area: files
-    checks: [files.system-group]
+    checks: [files.libraries-group]
     params:
-      files.system-group: {what: library_directories, system_groups: "yes"}
+      files.libraries-group: {what: directories, system_groups: "yes"}
   - id: RHEL-09-232220
     title: root owns the audit tools and rsyslogd
     title_ko: 감사 도구와 rsyslogd의 소유자가 root임
@@ -1361,33 +1355,33 @@ controls:
     title_ko: 암호 정책이 SSH 클라이언트에 검증된 암호만 허용함
     severity: high
     area: services
-    checks: [ssh.crypto-policy-algorithms]
+    checks: [ssh.crypto-policy-client-algorithms]
     params:
-      ssh.crypto-policy-algorithms: {list: client_ciphers, allowed: "aes256-gcm@openssh[.]com|aes256-ctr|aes128-gcm@openssh[.]com|aes128-ctr"}
+      ssh.crypto-policy-client-algorithms: {list: ciphers, allowed: "aes256-gcm@openssh[.]com|aes256-ctr|aes128-gcm@openssh[.]com|aes128-ctr"}
   - id: RHEL-09-255065
     title: The SSH server uses only the validated ciphers of the crypto policy
     title_ko: SSH 서버가 암호 정책의 검증된 암호만 사용함
     severity: high
     area: services
-    checks: [ssh.crypto-policy-algorithms]
+    checks: [ssh.crypto-policy-server-algorithms]
     params:
-      ssh.crypto-policy-algorithms: {list: server_ciphers, allowed: "aes256-gcm@openssh[.]com|aes256-ctr|aes128-gcm@openssh[.]com|aes128-ctr"}
+      ssh.crypto-policy-server-algorithms: {list: ciphers, allowed: "aes256-gcm@openssh[.]com|aes256-ctr|aes128-gcm@openssh[.]com|aes128-ctr"}
   - id: RHEL-09-255070
     title: The crypto policy gives the SSH client only validated MACs
     title_ko: 암호 정책이 SSH 클라이언트에 검증된 MAC만 허용함
     severity: high
     area: services
-    checks: [ssh.crypto-policy-algorithms]
+    checks: [ssh.crypto-policy-client-algorithms]
     params:
-      ssh.crypto-policy-algorithms: {list: client_macs, allowed: "hmac-sha2-256-etm@openssh[.]com|hmac-sha2-512-etm@openssh[.]com|hmac-sha2-256|hmac-sha2-512"}
+      ssh.crypto-policy-client-algorithms: {list: macs, allowed: "hmac-sha2-256-etm@openssh[.]com|hmac-sha2-512-etm@openssh[.]com|hmac-sha2-256|hmac-sha2-512"}
   - id: RHEL-09-255075
     title: The SSH server uses only the validated MACs of the crypto policy
     title_ko: SSH 서버가 암호 정책의 검증된 MAC만 사용함
     severity: high
     area: services
-    checks: [ssh.crypto-policy-algorithms]
+    checks: [ssh.crypto-policy-server-algorithms]
     params:
-      ssh.crypto-policy-algorithms: {list: server_macs, allowed: "hmac-sha2-256-etm@openssh[.]com|hmac-sha2-512-etm@openssh[.]com|hmac-sha2-256|hmac-sha2-512"}
+      ssh.crypto-policy-server-algorithms: {list: macs, allowed: "hmac-sha2-256-etm@openssh[.]com|hmac-sha2-512-etm@openssh[.]com|hmac-sha2-256|hmac-sha2-512"}
   - id: RHEL-09-255080
     title: SSH trusts no host in place of its users
     title_ko: SSH가 호스트를 믿고 사용자를 통과시키지 않음

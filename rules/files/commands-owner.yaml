@@ -1,0 +1,49 @@
+id: files.commands-owner
+version: 1
+title: root owns the commands of the system
+title_ko: 시스템 명령의 소유자가 root임
+severity: medium
+description: >-
+  Lists the commands of the system that another user than root owns.
+  They are everything in /bin, /sbin, /usr/bin, /usr/sbin, /usr/libexec, /usr/local/bin and /usr/local/sbin, and what symbolic links there lead to. Mounts of the network and of FUSE are not looked at: when there is one in these directories, or something cannot be read, the
+  result is ERROR unless a file fails.
+description_ko: >-
+  소유자가 root가 아닌 시스템 명령을 나열합니다.
+  /bin, /sbin, /usr/bin, /usr/sbin, /usr/libexec, /usr/local/bin, /usr/local/sbin의 모든 파일과 디렉터리, 그리고 그 안의 심볼릭 링크가 가리키는 대상을 봅니다. 네트워크와 FUSE 마운트는 보지 않습니다. 이 디렉터리에 그런 마운트가 있거나 읽을 수 없는 것이 있으면,
+  실패한 파일이 없는 한 ERROR입니다.
+rationale: >-
+  root and the services of the system run these programs. Whoever can change one of them runs code with their rights.
+rationale_ko: >-
+  root와 시스템 서비스가 이 프로그램을 실행합니다. 그중 하나라도 바꿀 수 있는 사람은 root의 권한으로 코드를 실행할 수 있습니다.
+remediation: >-
+  Run `chown root` on each listed file or directory. For a file that a package brings, `rpm --restore <package>` puts back its owner.
+remediation_ko: >-
+  나열된 파일이나 디렉터리마다 `chown root`를 실행하세요. 패키지가 설치한 파일이면 `rpm --restore 패키지`로 소유자를 되돌릴 수 있습니다.
+violations:
+  over: system_files.commands.other_owner
+  as: f
+  where: >-
+    true
+  key: f.path
+  text: >-
+    f.path + " (owner " + (f.owner != "" ? f.owner : "uid " + string(f.uid)) + ")"
+  allow_empty: true
+tests:
+  - name: none
+    facts:
+      system_files: {commands: {other_owner: []}}
+    want: PASS
+  - name: one of a user
+    facts:
+      system_files: {commands: {other_owner: [{path: /usr/local/bin/backup, type: file, mode: "0755", uid: 1000, gid: 0, owner: alice, group: root}]}}
+    want: FAIL
+  - name: one of an account that is gone
+    facts:
+      system_files: {commands: {other_owner: [{path: /usr/local/bin/backup, type: file, mode: "0755", uid: 1005, gid: 0, owner: "", group: root}]}}
+    want: FAIL
+  - name: not everything could be looked at
+    input: incomplete
+    incomplete: [system_files]
+    facts:
+      system_files: {commands: {other_owner: []}}
+    want: ERROR

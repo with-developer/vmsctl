@@ -40,9 +40,10 @@ type CryptoPolicy struct {
 	// one in /usr/share/crypto-policies/FIPS, one that is missing or that the policy does not have, a file in local.d that would be added to one, a policy FIPS of the host's own,
 	// or a file in /usr/share/crypto-policies/FIPS that is not the one of the package (by the checksum in the rpm database). Partial when something could not be compared.
 	NotFIPS []string `json:"not_fips"`
-	// SSH has the lists of algorithms that the policy gives to OpenSSH: server_ciphers, server_macs, client_ciphers and client_macs. "" and
-	// explicit false without a line.
-	SSH map[string]facts.Setting `json:"ssh"`
+	// SSHServer has the lists of algorithms that the policy gives to the server of OpenSSH: ciphers and macs. "" and explicit false without a line.
+	SSHServer map[string]facts.Setting `json:"ssh_server"`
+	// SSHClient has those that it gives to the client.
+	SSHClient map[string]facts.Setting `json:"ssh_client"`
 	// Uses says whether the configuration of a program takes the policy: "yes", "no" or "not installed". openssl is "yes" when /etc/pki/tls/openssl.cnf includes the file
 	// in the section that OpenSSL uses for the defaults of TLS, and libreswan when /etc/ipsec.conf includes it.
 	Uses map[string]facts.Setting `json:"uses"`
@@ -73,7 +74,7 @@ func (cryptoPolicyCollector) Access() engine.Access { return engine.AccessFilesy
 func (cryptoPolicyCollector) Type() reflect.Type    { return reflect.TypeFor[CryptoPolicy]() }
 
 func (cryptoPolicyCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, error) {
-	c := &cryptoReader{fsys: h.FS, facts: &CryptoPolicy{Hashes: []string{}, WeakHashes: []string{}, NotFIPS: []string{}, Settings: map[string]facts.Setting{}, SSH: map[string]facts.Setting{}, Uses: map[string]facts.Setting{}}}
+	c := &cryptoReader{fsys: h.FS, facts: &CryptoPolicy{Hashes: []string{}, WeakHashes: []string{}, NotFIPS: []string{}, Settings: map[string]facts.Setting{}, SSHServer: map[string]facts.Setting{}, SSHClient: map[string]facts.Setting{}, Uses: map[string]facts.Setting{}}}
 	c.out = engine.Facts{Value: c.facts, Complete: true}
 	c.kernel(h)
 	c.policies(h)
@@ -357,6 +358,9 @@ func (c *cryptoReader) backEnds(programs, added []string) (used []string) {
 				c.partly(err.Error())
 				continue
 			}
+			if _, err := c.fsys.Stat(e.Path); err != nil && !hostfs.IsMissing(err) { // such as a link of another user on the way, which can lead elsewhere tomorrow
+				c.partly(err.Error())
+			}
 			if at := hostfs.RealPath(c.fsys, e.Path, nil); at == "" || at != hostfs.RealPath(c.fsys, want, nil) {
 				if !strings.HasPrefix(target, cryptoShare+"/") {
 					target = "another file"
@@ -516,11 +520,14 @@ func (c *cryptoReader) checksums(ctx context.Context, policy, nss []string) {
 
 // ssh reads the lists of algorithms for OpenSSH. Every line counts, though OpenSSH takes the first: the values of several are put together.
 func (c *cryptoReader) ssh() {
-	for _, of := range []struct{ side, file string }{{"server", "opensshserver"}, {"client", "openssh"}} {
+	for _, of := range []struct {
+		field, file string
+		lists       map[string]facts.Setting
+	}{{"ssh_server", "opensshserver", c.facts.SSHServer}, {"ssh_client", "openssh", c.facts.SSHClient}} {
 		file := cryptoBackEnds + "/" + of.file + ".config"
 		data, err := c.fsys.ReadFile(file)
 		if err != nil && !hostfs.IsMissing(err) {
-			c.unknown(err, "ssh."+of.side+"_ciphers", "ssh."+of.side+"_macs")
+			c.unknown(err, of.field+".ciphers", of.field+".macs")
 			continue
 		}
 		for _, keyword := range []string{"ciphers", "macs"} {
@@ -546,7 +553,7 @@ func (c *cryptoReader) ssh() {
 				}
 				set.Value, set.Explicit = value, true
 			}
-			c.facts.SSH[of.side+"_"+keyword] = set
+			of.lists[keyword] = set
 		}
 	}
 }

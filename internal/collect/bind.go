@@ -60,6 +60,17 @@ func (bindCollector) Version() int          { return 5 }
 func (bindCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (bindCollector) Type() reflect.Type    { return reflect.TypeFor[Bind]() }
 
+// bindPrograms are the programs of BIND, those of its other builds too.
+func bindPrograms() []string {
+	all := slices.Clone(namedDaemon.programs)
+	for _, program := range namedDaemon.programs {
+		for _, build := range namedDaemon.builds {
+			all = append(all, path.Join(path.Dir(program), build))
+		}
+	}
+	return all
+}
+
 func (bindCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, error) {
 	type server struct {
 		hostfs.BindServer
@@ -67,7 +78,7 @@ func (bindCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts,
 		name    string // what starts it, "" when nothing does
 	}
 	started := namedDaemon.starts(ctx, h)
-	b := &Bind{Started: started.found, Installed: started.found || installed(h.FS, namedDaemon.programs), WithoutCryptoPolicy: []string{}, Zones: []BindZone{}}
+	b := &Bind{Started: started.found, Installed: started.found || installed(h.FS, bindPrograms()), WithoutCryptoPolicy: []string{}, Zones: []BindZone{}}
 	var problems []string
 	servers := []server{{program: namedDaemon.programs[0]}} // nothing starts BIND: the file says how it would be configured
 	if started.found || installed(h.FS, append([]string{"/etc/bind", "/etc/named.conf"}, namedDaemon.programs...)) {

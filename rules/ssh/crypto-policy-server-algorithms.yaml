@@ -1,0 +1,68 @@
+id: ssh.crypto-policy-server-algorithms
+version: 1
+title: The SSH server uses only the algorithms of the crypto policy that the control names
+title_ko: SSH 서버가 암호 정책에서 점검 항목이 정한 알고리즘만 사용함
+severity: high
+description: >-
+  Checks the list of ciphers or MACs that the system-wide crypto policy gives to the server of OpenSSH, in /etc/crypto-policies/back-ends/opensshserver.config: it has a line for them, and nothing but the algorithms of the parameter `allowed`. What sshd really uses must be in the list too, as a line in sshd_config that comes before
+  the policy replaces it; when that is not known, the result is ERROR. The profile that uses this check says which list and algorithms. Only a profile sets the parameters.
+description_ko: >-
+  시스템 전체 암호 정책이 OpenSSH 서버에 주는 암호나 MAC 목록을 확인합니다. /etc/crypto-policies/back-ends/opensshserver.config에 해당 줄이 있어야 하고, 매개변수 `allowed`의 알고리즘만 있어야 합니다. sshd가 실제로 쓰는 값도 목록 안에 있어야 합니다. sshd_config에서 정책보다 먼저 나오는 줄이 정책의 값을 대신하기 때문입니다. 그 값을 알 수 없으면
+  ERROR입니다. 어느 목록에서 어떤 알고리즘을 허용할지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+rationale: >-
+  Both sides agree on an algorithm that each of them has in its list, so one that is not validated is used as soon as the other side asks for it.
+rationale_ko: >-
+  SSH는 양쪽 목록에 모두 있는 알고리즘을 골라 쓰므로, 검증되지 않은 알고리즘이 목록에 있으면 상대가 요청할 때 그대로 사용됩니다.
+remediation: >-
+  Run `update-crypto-policies --set FIPS`, take lines for Ciphers and MACs out of /etc/ssh/sshd_config and /etc/ssh/sshd_config.d, and restart sshd. When a file of the policy was changed, reinstall the package crypto-policies first.
+remediation_ko: >-
+  `update-crypto-policies --set FIPS`를 실행하고, /etc/ssh/sshd_config와 /etc/ssh/sshd_config.d에서 Ciphers와 MACs 줄을 지운 뒤 sshd를 다시 시작하세요. 정책 파일이 바뀌었으면 먼저 crypto-policies 패키지를 다시 설치하세요.
+applies: >-
+  params.list != "" && params.allowed != ""
+params:
+  list: {type: string, default: "", description: "Which list: ciphers or macs", from_profile: required, one_of: [ciphers, macs]}
+  allowed: {type: string, default: "", description: "The algorithms that may be in it, as a regular expression that one name has to match as a whole", from_profile: required, pattern: true}
+failure: >-
+  The crypto policy has no such list for the SSH server, the list has an algorithm that is not allowed, or the server uses another list.
+expect: >-
+  crypto_policy.ssh_server[params.list].explicit &&
+  crypto_policy.ssh_server[params.list].value.matches("^(" + params.allowed + ")(,(" + params.allowed + "))*$") &&
+  (!sshd.present || sshd.config[params.list].value.matches("^(" + params.allowed + ")(,(" + params.allowed + "))*$"))
+tests:
+  - name: the policy FIPS
+    params: &ciphers {list: ciphers, allowed: "aes256-gcm@openssh[.]com|aes256-ctr"}
+    facts:
+      crypto_policy: {ssh_server: {ciphers: {value: "aes256-ctr,aes256-gcm@openssh.com", explicit: true, source: "/etc/crypto-policies/back-ends/opensshserver.config:1"}}}
+      sshd: {present: true, config: {ciphers: {value: "aes256-ctr", explicit: true, source: "/etc/crypto-policies/back-ends/opensshserver.config:1"}}}
+    want: PASS
+  - name: a line of sshd_config replaces the policy
+    params: *ciphers
+    facts:
+      crypto_policy: &policy {ssh_server: {ciphers: {value: "aes256-ctr", explicit: true, source: "/etc/crypto-policies/back-ends/opensshserver.config:1"}}}
+      sshd: {present: true, config: {ciphers: {value: "aes256-ctr,aes128-cbc", explicit: true, source: "/etc/ssh/sshd_config:20"}}}
+    want: FAIL
+  - name: without an SSH server
+    params: *ciphers
+    facts:
+      crypto_policy: *policy
+      sshd: {present: false, config: {}}
+    want: PASS
+  - name: what the server uses is not known
+    params: *ciphers
+    input: absent
+    facts:
+      crypto_policy: *policy
+      sshd: {present: true, config: {}}
+    want: ERROR
+  - name: the server adds an algorithm to the MACs of the policy
+    params: {list: macs, allowed: hmac-sha2-256}
+    facts:
+      crypto_policy: {ssh_server: {macs: {value: hmac-sha2-256, explicit: true, source: "/etc/crypto-policies/back-ends/opensshserver.config:2"}}}
+      sshd: {present: true, config: {macs: {value: "hmac-sha2-256,hmac-sha1", explicit: true, source: "/etc/ssh/sshd_config:21"}}}
+    want: FAIL
+  - name: no line
+    params: *ciphers
+    facts:
+      crypto_policy: {ssh_server: {ciphers: {value: "", explicit: false, source: /etc/crypto-policies/back-ends/opensshserver.config has no line for it}}}
+      sshd: {present: false, config: {}}
+    want: FAIL

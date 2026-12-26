@@ -1,0 +1,57 @@
+id: files.libraries-owner
+version: 1
+title: root owns the libraries of the system
+title_ko: 시스템 라이브러리의 소유자가 root임
+severity: medium
+description: >-
+  Lists the libraries of the system that another user than root owns.
+  The parameter `what` says which: `directories` are those in /lib, /lib64, /usr/lib and /usr/lib64, and `files` the files there with .so in their name. Mounts of the network and of FUSE are not looked at: when there is one in these directories, or something cannot be read, the result
+  is ERROR unless a file fails. The profile that uses this check says what to look at. Only a profile sets the parameter.
+description_ko: >-
+  소유자가 root가 아닌 시스템 라이브러리를 나열합니다.
+  무엇을 볼지는 매개변수 `what`이 정합니다. `directories`는 /lib, /lib64, /usr/lib, /usr/lib64의 디렉터리이고, `files`는 그 안에서 이름에 .so가 들어 있는 파일입니다. 네트워크와 FUSE 마운트는 보지 않습니다. 이 디렉터리에 그런 마운트가 있거나 읽을 수 없는 것이 있으면,
+  실패한 파일이 없는 한 ERROR입니다. 무엇을 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+rationale: >-
+  Every program loads these libraries, those that root runs too. Whoever can change one of them, or put another in its place, runs code with their rights.
+rationale_ko: >-
+  root가 실행하는 것을 포함해 모든 프로그램이 이 라이브러리를 불러옵니다. 그중 하나를 바꾸거나 다른 파일로 대체할 수 있는 사람은 root의 권한으로 코드를 실행할 수 있습니다.
+remediation: >-
+  Run `chown root` on each listed file or directory. For a file that a package brings, `rpm --restore <package>` puts back its owner.
+remediation_ko: >-
+  나열된 파일이나 디렉터리마다 `chown root`를 실행하세요. 패키지가 설치한 파일이면 `rpm --restore 패키지`로 소유자를 되돌릴 수 있습니다.
+applies: >-
+  params.what != ""
+params:
+  what: {type: string, default: "", description: "What to look at: directories or files", from_profile: required, one_of: [directories, files]}
+violations:
+  over: system_files.libraries.other_owner
+  as: f
+  where: >-
+    (f.type == "dir") == (params.what == "directories")
+  key: f.path
+  text: >-
+    f.path + " (owner " + (f.owner != "" ? f.owner : "uid " + string(f.uid)) + ")"
+  allow_empty: true
+tests:
+  - name: none
+    params: {what: files}
+    facts:
+      system_files: {libraries: {other_owner: []}}
+    want: PASS
+  - name: one of a user
+    params: {what: files}
+    facts:
+      system_files: {libraries: {other_owner: [{path: /usr/lib64/libx.so, type: file, mode: "0755", uid: 1000, gid: 0, owner: alice, group: root}]}}
+    want: FAIL
+  - name: one of an account that is gone
+    params: {what: files}
+    facts:
+      system_files: {libraries: {other_owner: [{path: /usr/lib64/libx.so, type: file, mode: "0755", uid: 1005, gid: 0, owner: "", group: root}]}}
+    want: FAIL
+  - name: not everything could be looked at
+    params: {what: files}
+    input: incomplete
+    incomplete: [system_files]
+    facts:
+      system_files: {libraries: {other_owner: []}}
+    want: ERROR

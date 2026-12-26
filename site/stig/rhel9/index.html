@@ -1371,33 +1371,32 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <h2><span class="cid">RHEL-09-232010</span> Only root can change the system&#39;s commands</h2>
 <p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
 <div class="check">
-<h3><code>files.system-not-writable</code> Commands and libraries of the system can be written by root only</h3>
-<p>Lists the commands or libraries of the system that their group or every user can write. What is looked at depends on the parameter <code>what</code>: <code>commands</code> is everything in /bin, /sbin, /usr/bin, /usr/sbin, /usr/libexec, /usr/local/bin and /usr/local/sbin, and what symbolic links there lead to; <code>library_directories</code> the directories in /lib, /lib64, /usr/lib and /usr/lib64; <code>library_files</code> the files there with .so in their name. Mounts of the network and of FUSE are not looked at: when there is one in these directories, or something cannot be read, the result is ERROR unless a file fails. The profile that uses this check says what to look at. Only a profile sets the parameter.</p>
-<p><b>Why it matters.</b> root and the services of the system run these programs and load these libraries. Whoever can change one of them runs code with their rights.</p>
+<h3><code>files.commands-not-writable</code> Commands of the system can be written by root only</h3>
+<p>Lists the commands of the system that their group or every user can write. They are everything in /bin, /sbin, /usr/bin, /usr/sbin, /usr/libexec, /usr/local/bin and /usr/local/sbin, and what symbolic links there lead to. Mounts of the network and of FUSE are not looked at: when there is one in these directories, or something cannot be read, the result is ERROR unless a file fails.</p>
+<p><b>Why it matters.</b> root and the services of the system run these programs. Whoever can change one of them runs code with their rights.</p>
 <p><b>How to fix it.</b> Run <code>chmod go-w</code> on each listed file or directory. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back its mode.</p>
-<p class="muted">Values used for this control: <code>what</code> = <code>commands</code></p>
 </div>
 </section>
 <section class="control" id="rhel-09-232015">
 <h2><span class="cid">RHEL-09-232015</span> Only root can add files to the library directories</h2>
 <p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
 <div class="check">
-<h3><code>files.system-not-writable</code> Commands and libraries of the system can be written by root only</h3>
-<p>Lists the commands or libraries of the system that their group or every user can write. What is looked at depends on the parameter <code>what</code>: <code>commands</code> is everything in /bin, /sbin, /usr/bin, /usr/sbin, /usr/libexec, /usr/local/bin and /usr/local/sbin, and what symbolic links there lead to; <code>library_directories</code> the directories in /lib, /lib64, /usr/lib and /usr/lib64; <code>library_files</code> the files there with .so in their name. Mounts of the network and of FUSE are not looked at: when there is one in these directories, or something cannot be read, the result is ERROR unless a file fails. The profile that uses this check says what to look at. Only a profile sets the parameter.</p>
-<p><b>Why it matters.</b> root and the services of the system run these programs and load these libraries. Whoever can change one of them runs code with their rights.</p>
+<h3><code>files.libraries-not-writable</code> Libraries of the system can be written by root only</h3>
+<p>Lists the libraries of the system that their group or every user can write. The parameter <code>what</code> says which: <code>directories</code> are those in /lib, /lib64, /usr/lib and /usr/lib64, and <code>files</code> the files there with .so in their name. Mounts of the network and of FUSE are not looked at: when there is one in these directories, or something cannot be read, the result is ERROR unless a file fails. The profile that uses this check says what to look at. Only a profile sets the parameter.</p>
+<p><b>Why it matters.</b> Every program loads these libraries, those that root runs too. Whoever can change one of them, or put another in its place, runs code with their rights.</p>
 <p><b>How to fix it.</b> Run <code>chmod go-w</code> on each listed file or directory. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back its mode.</p>
-<p class="muted">Values used for this control: <code>what</code> = <code>library_directories</code></p>
+<p class="muted">Values used for this control: <code>what</code> = <code>directories</code></p>
 </div>
 </section>
 <section class="control" id="rhel-09-232020">
 <h2><span class="cid">RHEL-09-232020</span> Only root can change the libraries</h2>
 <p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
 <div class="check">
-<h3><code>files.system-not-writable</code> Commands and libraries of the system can be written by root only</h3>
-<p>Lists the commands or libraries of the system that their group or every user can write. What is looked at depends on the parameter <code>what</code>: <code>commands</code> is everything in /bin, /sbin, /usr/bin, /usr/sbin, /usr/libexec, /usr/local/bin and /usr/local/sbin, and what symbolic links there lead to; <code>library_directories</code> the directories in /lib, /lib64, /usr/lib and /usr/lib64; <code>library_files</code> the files there with .so in their name. Mounts of the network and of FUSE are not looked at: when there is one in these directories, or something cannot be read, the result is ERROR unless a file fails. The profile that uses this check says what to look at. Only a profile sets the parameter.</p>
-<p><b>Why it matters.</b> root and the services of the system run these programs and load these libraries. Whoever can change one of them runs code with their rights.</p>
+<h3><code>files.libraries-not-writable</code> Libraries of the system can be written by root only</h3>
+<p>Lists the libraries of the system that their group or every user can write. The parameter <code>what</code> says which: <code>directories</code> are those in /lib, /lib64, /usr/lib and /usr/lib64, and <code>files</code> the files there with .so in their name. Mounts of the network and of FUSE are not looked at: when there is one in these directories, or something cannot be read, the result is ERROR unless a file fails. The profile that uses this check says what to look at. Only a profile sets the parameter.</p>
+<p><b>Why it matters.</b> Every program loads these libraries, those that root runs too. Whoever can change one of them, or put another in its place, runs code with their rights.</p>
 <p><b>How to fix it.</b> Run <code>chmod go-w</code> on each listed file or directory. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back its mode.</p>
-<p class="muted">Values used for this control: <code>what</code> = <code>library_files</code></p>
+<p class="muted">Values used for this control: <code>what</code> = <code>files</code></p>
 </div>
 </section>
 <section class="control" id="rhel-09-232025">
@@ -1753,66 +1752,64 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <h2><span class="cid">RHEL-09-232190</span> root owns the system&#39;s commands</h2>
 <p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
 <div class="check">
-<h3><code>files.system-owner</code> Commands and libraries of the system are owned by root</h3>
-<p>Lists the commands or libraries of the system that another user than root owns. What is looked at depends on the parameter <code>what</code>: <code>commands</code> is everything in /bin, /sbin, /usr/bin, /usr/sbin, /usr/libexec, /usr/local/bin and /usr/local/sbin, and what symbolic links there lead to; <code>library_directories</code> the directories in /lib, /lib64, /usr/lib and /usr/lib64; <code>library_files</code> the files there with .so in their name. Mounts of the network and of FUSE are not looked at: when there is one in these directories, or something cannot be read, the result is ERROR unless a file fails. The profile that uses this check says what to look at. Only a profile sets the parameter.</p>
-<p><b>Why it matters.</b> root and the services of the system run these programs and load these libraries. Whoever can change one of them runs code with their rights.</p>
+<h3><code>files.commands-owner</code> root owns the commands of the system</h3>
+<p>Lists the commands of the system that another user than root owns. They are everything in /bin, /sbin, /usr/bin, /usr/sbin, /usr/libexec, /usr/local/bin and /usr/local/sbin, and what symbolic links there lead to. Mounts of the network and of FUSE are not looked at: when there is one in these directories, or something cannot be read, the result is ERROR unless a file fails.</p>
+<p><b>Why it matters.</b> root and the services of the system run these programs. Whoever can change one of them runs code with their rights.</p>
 <p><b>How to fix it.</b> Run <code>chown root</code> on each listed file or directory. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back its owner.</p>
-<p class="muted">Values used for this control: <code>what</code> = <code>commands</code></p>
 </div>
 </section>
 <section class="control" id="rhel-09-232195">
 <h2><span class="cid">RHEL-09-232195</span> The group of the system&#39;s commands is root or one of the system</h2>
 <p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
 <div class="check">
-<h3><code>files.system-group</code> The group of commands and libraries of the system is root</h3>
-<p>Lists the commands or libraries of the system whose group is not root. With <code>system_groups: &#34;yes&#34;</code> a group of the system passes too: one with a name and an ID below 1000, but not wheel and users, whose members are people. What is looked at depends on the parameter <code>what</code>: <code>commands</code> is everything in /bin, /sbin, /usr/bin, /usr/sbin, /usr/libexec, /usr/local/bin and /usr/local/sbin, and what symbolic links there lead to; <code>library_directories</code> the directories in /lib, /lib64, /usr/lib and /usr/lib64; <code>library_files</code> the files there with .so in their name. Mounts of the network and of FUSE are not looked at: when there is one in these directories, or something cannot be read, the result is ERROR unless a file fails. The profile that uses this check says what to look at. Only a profile sets the parameter.</p>
-<p><b>Why it matters.</b> root and the services of the system run these programs and load these libraries. Whoever can change one of them runs code with their rights.</p>
+<h3><code>files.commands-group</code> The group of the commands of the system is root or one of the system</h3>
+<p>Lists the commands of the system whose group is neither root nor one of the system. A group of the system has a name and an ID below 1000; wheel and users do not count, as their members are people. They are everything in /bin, /sbin, /usr/bin, /usr/sbin, /usr/libexec, /usr/local/bin and /usr/local/sbin, and what symbolic links there lead to. Mounts of the network and of FUSE are not looked at: when there is one in these directories, or something cannot be read, the result is ERROR unless a file fails.</p>
+<p><b>Why it matters.</b> root and the services of the system run these programs. Whoever can change one of them runs code with their rights.</p>
 <p><b>How to fix it.</b> Run <code>chgrp root</code> on each listed file or directory. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back its group. Changing the group takes the setuid and setgid bits away: set them again where the program needs them.</p>
-<p class="muted">Values used for this control: <code>system_groups</code> = <code>yes</code>, <code>what</code> = <code>commands</code></p>
 </div>
 </section>
 <section class="control" id="rhel-09-232200">
 <h2><span class="cid">RHEL-09-232200</span> root owns the libraries</h2>
 <p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
 <div class="check">
-<h3><code>files.system-owner</code> Commands and libraries of the system are owned by root</h3>
-<p>Lists the commands or libraries of the system that another user than root owns. What is looked at depends on the parameter <code>what</code>: <code>commands</code> is everything in /bin, /sbin, /usr/bin, /usr/sbin, /usr/libexec, /usr/local/bin and /usr/local/sbin, and what symbolic links there lead to; <code>library_directories</code> the directories in /lib, /lib64, /usr/lib and /usr/lib64; <code>library_files</code> the files there with .so in their name. Mounts of the network and of FUSE are not looked at: when there is one in these directories, or something cannot be read, the result is ERROR unless a file fails. The profile that uses this check says what to look at. Only a profile sets the parameter.</p>
-<p><b>Why it matters.</b> root and the services of the system run these programs and load these libraries. Whoever can change one of them runs code with their rights.</p>
+<h3><code>files.libraries-owner</code> root owns the libraries of the system</h3>
+<p>Lists the libraries of the system that another user than root owns. The parameter <code>what</code> says which: <code>directories</code> are those in /lib, /lib64, /usr/lib and /usr/lib64, and <code>files</code> the files there with .so in their name. Mounts of the network and of FUSE are not looked at: when there is one in these directories, or something cannot be read, the result is ERROR unless a file fails. The profile that uses this check says what to look at. Only a profile sets the parameter.</p>
+<p><b>Why it matters.</b> Every program loads these libraries, those that root runs too. Whoever can change one of them, or put another in its place, runs code with their rights.</p>
 <p><b>How to fix it.</b> Run <code>chown root</code> on each listed file or directory. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back its owner.</p>
-<p class="muted">Values used for this control: <code>what</code> = <code>library_files</code></p>
+<p class="muted">Values used for this control: <code>what</code> = <code>files</code></p>
 </div>
 </section>
 <section class="control" id="rhel-09-232205">
 <h2><span class="cid">RHEL-09-232205</span> The group of the libraries is root</h2>
 <p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
 <div class="check">
-<h3><code>files.system-group</code> The group of commands and libraries of the system is root</h3>
-<p>Lists the commands or libraries of the system whose group is not root. With <code>system_groups: &#34;yes&#34;</code> a group of the system passes too: one with a name and an ID below 1000, but not wheel and users, whose members are people. What is looked at depends on the parameter <code>what</code>: <code>commands</code> is everything in /bin, /sbin, /usr/bin, /usr/sbin, /usr/libexec, /usr/local/bin and /usr/local/sbin, and what symbolic links there lead to; <code>library_directories</code> the directories in /lib, /lib64, /usr/lib and /usr/lib64; <code>library_files</code> the files there with .so in their name. Mounts of the network and of FUSE are not looked at: when there is one in these directories, or something cannot be read, the result is ERROR unless a file fails. The profile that uses this check says what to look at. Only a profile sets the parameter.</p>
-<p><b>Why it matters.</b> root and the services of the system run these programs and load these libraries. Whoever can change one of them runs code with their rights.</p>
+<h3><code>files.libraries-group</code> The group of the libraries of the system is root</h3>
+<p>Lists the libraries of the system whose group is not root. With <code>system_groups: &#34;yes&#34;</code> a group of the system passes too: one with a name and an ID below 1000, but not wheel and users, whose members are people. The parameter <code>what</code> says which: <code>directories</code> are those in /lib, /lib64, /usr/lib and /usr/lib64, and <code>files</code> the files there with .so in their name. Mounts of the network and of FUSE are not looked at: when there is one in these directories, or something cannot be read, the result is ERROR unless a file fails. The profile that uses this check says what to look at. Only a profile sets the parameter.</p>
+<p><b>Why it matters.</b> Every program loads these libraries, those that root runs too. Whoever can change one of them, or put another in its place, runs code with their rights.</p>
 <p><b>How to fix it.</b> Run <code>chgrp root</code> on each listed file or directory. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back its group. Changing the group takes the setuid and setgid bits away: set them again where the program needs them.</p>
-<p class="muted">Values used for this control: <code>what</code> = <code>library_files</code></p>
+<p class="muted">Values used for this control: <code>what</code> = <code>files</code></p>
 </div>
 </section>
 <section class="control" id="rhel-09-232210">
 <h2><span class="cid">RHEL-09-232210</span> root owns the library directories</h2>
 <p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
 <div class="check">
-<h3><code>files.system-owner</code> Commands and libraries of the system are owned by root</h3>
-<p>Lists the commands or libraries of the system that another user than root owns. What is looked at depends on the parameter <code>what</code>: <code>commands</code> is everything in /bin, /sbin, /usr/bin, /usr/sbin, /usr/libexec, /usr/local/bin and /usr/local/sbin, and what symbolic links there lead to; <code>library_directories</code> the directories in /lib, /lib64, /usr/lib and /usr/lib64; <code>library_files</code> the files there with .so in their name. Mounts of the network and of FUSE are not looked at: when there is one in these directories, or something cannot be read, the result is ERROR unless a file fails. The profile that uses this check says what to look at. Only a profile sets the parameter.</p>
-<p><b>Why it matters.</b> root and the services of the system run these programs and load these libraries. Whoever can change one of them runs code with their rights.</p>
+<h3><code>files.libraries-owner</code> root owns the libraries of the system</h3>
+<p>Lists the libraries of the system that another user than root owns. The parameter <code>what</code> says which: <code>directories</code> are those in /lib, /lib64, /usr/lib and /usr/lib64, and <code>files</code> the files there with .so in their name. Mounts of the network and of FUSE are not looked at: when there is one in these directories, or something cannot be read, the result is ERROR unless a file fails. The profile that uses this check says what to look at. Only a profile sets the parameter.</p>
+<p><b>Why it matters.</b> Every program loads these libraries, those that root runs too. Whoever can change one of them, or put another in its place, runs code with their rights.</p>
 <p><b>How to fix it.</b> Run <code>chown root</code> on each listed file or directory. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back its owner.</p>
-<p class="muted">Values used for this control: <code>what</code> = <code>library_directories</code></p>
+<p class="muted">Values used for this control: <code>what</code> = <code>directories</code></p>
 </div>
 </section>
 <section class="control" id="rhel-09-232215">
 <h2><span class="cid">RHEL-09-232215</span> The group of the library directories is root or one of the system</h2>
 <p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
 <div class="check">
-<h3><code>files.system-group</code> The group of commands and libraries of the system is root</h3>
-<p>Lists the commands or libraries of the system whose group is not root. With <code>system_groups: &#34;yes&#34;</code> a group of the system passes too: one with a name and an ID below 1000, but not wheel and users, whose members are people. What is looked at depends on the parameter <code>what</code>: <code>commands</code> is everything in /bin, /sbin, /usr/bin, /usr/sbin, /usr/libexec, /usr/local/bin and /usr/local/sbin, and what symbolic links there lead to; <code>library_directories</code> the directories in /lib, /lib64, /usr/lib and /usr/lib64; <code>library_files</code> the files there with .so in their name. Mounts of the network and of FUSE are not looked at: when there is one in these directories, or something cannot be read, the result is ERROR unless a file fails. The profile that uses this check says what to look at. Only a profile sets the parameter.</p>
-<p><b>Why it matters.</b> root and the services of the system run these programs and load these libraries. Whoever can change one of them runs code with their rights.</p>
+<h3><code>files.libraries-group</code> The group of the libraries of the system is root</h3>
+<p>Lists the libraries of the system whose group is not root. With <code>system_groups: &#34;yes&#34;</code> a group of the system passes too: one with a name and an ID below 1000, but not wheel and users, whose members are people. The parameter <code>what</code> says which: <code>directories</code> are those in /lib, /lib64, /usr/lib and /usr/lib64, and <code>files</code> the files there with .so in their name. Mounts of the network and of FUSE are not looked at: when there is one in these directories, or something cannot be read, the result is ERROR unless a file fails. The profile that uses this check says what to look at. Only a profile sets the parameter.</p>
+<p><b>Why it matters.</b> Every program loads these libraries, those that root runs too. Whoever can change one of them, or put another in its place, runs code with their rights.</p>
 <p><b>How to fix it.</b> Run <code>chgrp root</code> on each listed file or directory. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back its group. Changing the group takes the setuid and setgid bits away: set them again where the program needs them.</p>
-<p class="muted">Values used for this control: <code>system_groups</code> = <code>yes</code>, <code>what</code> = <code>library_directories</code></p>
+<p class="muted">Values used for this control: <code>system_groups</code> = <code>yes</code>, <code>what</code> = <code>directories</code></p>
 </div>
 </section>
 <section class="control" id="rhel-09-232220">
@@ -2314,44 +2311,44 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <h2><span class="cid">RHEL-09-255064</span> The crypto policy gives the SSH client only validated ciphers</h2>
 <p class="meta">Importance <b class="sev-high">high (CAT I)</b></p>
 <div class="check">
-<h3><code>ssh.crypto-policy-algorithms</code> The crypto policy gives OpenSSH only the algorithms that the control names</h3>
-<p>Checks the list of ciphers or MACs that the system-wide crypto policy gives to OpenSSH, in /etc/crypto-policies/back-ends/opensshserver.config for the server and openssh.config for the client: it has a line for them, and nothing but the algorithms of the parameter <code>allowed</code>. For the server, what sshd really uses must be in the list too, as a line in sshd_config that comes before the policy replaces it; when that is not known, the result is ERROR. The configuration of the client (/etc/ssh/ssh_config and that of each user) is not looked at. The profile that uses this check says which list and algorithms. Only a profile sets the parameters.</p>
+<h3><code>ssh.crypto-policy-client-algorithms</code> The crypto policy gives the SSH client only the algorithms that the control names</h3>
+<p>Checks the list of ciphers or MACs that the system-wide crypto policy gives to the client of OpenSSH, in /etc/crypto-policies/back-ends/openssh.config: it has a line for them, and nothing but the algorithms of the parameter <code>allowed</code>. The configuration of the client (/etc/ssh/ssh_config and that of each user), which can replace the list, is not looked at. The profile that uses this check says which list and algorithms. Only a profile sets the parameters.</p>
 <p><b>Why it matters.</b> Both sides agree on an algorithm that each of them has in its list, so one that is not validated is used as soon as the other side asks for it.</p>
-<p><b>How to fix it.</b> Run <code>update-crypto-policies --set FIPS</code>, take lines for Ciphers and MACs out of /etc/ssh/sshd_config and /etc/ssh/sshd_config.d, and restart sshd. When a file of the policy was changed, reinstall the package crypto-policies first.</p>
-<p class="muted">Values used for this control: <code>allowed</code> = <code>aes256-gcm@openssh[.]com|aes256-ctr|aes128-gcm@openssh[.]com|aes128-ctr</code>, <code>list</code> = <code>client_ciphers</code></p>
+<p><b>How to fix it.</b> Run <code>update-crypto-policies --set FIPS</code>. When a file of the policy was changed, reinstall the package crypto-policies first.</p>
+<p class="muted">Values used for this control: <code>allowed</code> = <code>aes256-gcm@openssh[.]com|aes256-ctr|aes128-gcm@openssh[.]com|aes128-ctr</code>, <code>list</code> = <code>ciphers</code></p>
 </div>
 </section>
 <section class="control" id="rhel-09-255065">
 <h2><span class="cid">RHEL-09-255065</span> The SSH server uses only the validated ciphers of the crypto policy</h2>
 <p class="meta">Importance <b class="sev-high">high (CAT I)</b></p>
 <div class="check">
-<h3><code>ssh.crypto-policy-algorithms</code> The crypto policy gives OpenSSH only the algorithms that the control names</h3>
-<p>Checks the list of ciphers or MACs that the system-wide crypto policy gives to OpenSSH, in /etc/crypto-policies/back-ends/opensshserver.config for the server and openssh.config for the client: it has a line for them, and nothing but the algorithms of the parameter <code>allowed</code>. For the server, what sshd really uses must be in the list too, as a line in sshd_config that comes before the policy replaces it; when that is not known, the result is ERROR. The configuration of the client (/etc/ssh/ssh_config and that of each user) is not looked at. The profile that uses this check says which list and algorithms. Only a profile sets the parameters.</p>
+<h3><code>ssh.crypto-policy-server-algorithms</code> The SSH server uses only the algorithms of the crypto policy that the control names</h3>
+<p>Checks the list of ciphers or MACs that the system-wide crypto policy gives to the server of OpenSSH, in /etc/crypto-policies/back-ends/opensshserver.config: it has a line for them, and nothing but the algorithms of the parameter <code>allowed</code>. What sshd really uses must be in the list too, as a line in sshd_config that comes before the policy replaces it; when that is not known, the result is ERROR. The profile that uses this check says which list and algorithms. Only a profile sets the parameters.</p>
 <p><b>Why it matters.</b> Both sides agree on an algorithm that each of them has in its list, so one that is not validated is used as soon as the other side asks for it.</p>
 <p><b>How to fix it.</b> Run <code>update-crypto-policies --set FIPS</code>, take lines for Ciphers and MACs out of /etc/ssh/sshd_config and /etc/ssh/sshd_config.d, and restart sshd. When a file of the policy was changed, reinstall the package crypto-policies first.</p>
-<p class="muted">Values used for this control: <code>allowed</code> = <code>aes256-gcm@openssh[.]com|aes256-ctr|aes128-gcm@openssh[.]com|aes128-ctr</code>, <code>list</code> = <code>server_ciphers</code></p>
+<p class="muted">Values used for this control: <code>allowed</code> = <code>aes256-gcm@openssh[.]com|aes256-ctr|aes128-gcm@openssh[.]com|aes128-ctr</code>, <code>list</code> = <code>ciphers</code></p>
 </div>
 </section>
 <section class="control" id="rhel-09-255070">
 <h2><span class="cid">RHEL-09-255070</span> The crypto policy gives the SSH client only validated MACs</h2>
 <p class="meta">Importance <b class="sev-high">high (CAT I)</b></p>
 <div class="check">
-<h3><code>ssh.crypto-policy-algorithms</code> The crypto policy gives OpenSSH only the algorithms that the control names</h3>
-<p>Checks the list of ciphers or MACs that the system-wide crypto policy gives to OpenSSH, in /etc/crypto-policies/back-ends/opensshserver.config for the server and openssh.config for the client: it has a line for them, and nothing but the algorithms of the parameter <code>allowed</code>. For the server, what sshd really uses must be in the list too, as a line in sshd_config that comes before the policy replaces it; when that is not known, the result is ERROR. The configuration of the client (/etc/ssh/ssh_config and that of each user) is not looked at. The profile that uses this check says which list and algorithms. Only a profile sets the parameters.</p>
+<h3><code>ssh.crypto-policy-client-algorithms</code> The crypto policy gives the SSH client only the algorithms that the control names</h3>
+<p>Checks the list of ciphers or MACs that the system-wide crypto policy gives to the client of OpenSSH, in /etc/crypto-policies/back-ends/openssh.config: it has a line for them, and nothing but the algorithms of the parameter <code>allowed</code>. The configuration of the client (/etc/ssh/ssh_config and that of each user), which can replace the list, is not looked at. The profile that uses this check says which list and algorithms. Only a profile sets the parameters.</p>
 <p><b>Why it matters.</b> Both sides agree on an algorithm that each of them has in its list, so one that is not validated is used as soon as the other side asks for it.</p>
-<p><b>How to fix it.</b> Run <code>update-crypto-policies --set FIPS</code>, take lines for Ciphers and MACs out of /etc/ssh/sshd_config and /etc/ssh/sshd_config.d, and restart sshd. When a file of the policy was changed, reinstall the package crypto-policies first.</p>
-<p class="muted">Values used for this control: <code>allowed</code> = <code>hmac-sha2-256-etm@openssh[.]com|hmac-sha2-512-etm@openssh[.]com|hmac-sha2-256|hmac-sha2-512</code>, <code>list</code> = <code>client_macs</code></p>
+<p><b>How to fix it.</b> Run <code>update-crypto-policies --set FIPS</code>. When a file of the policy was changed, reinstall the package crypto-policies first.</p>
+<p class="muted">Values used for this control: <code>allowed</code> = <code>hmac-sha2-256-etm@openssh[.]com|hmac-sha2-512-etm@openssh[.]com|hmac-sha2-256|hmac-sha2-512</code>, <code>list</code> = <code>macs</code></p>
 </div>
 </section>
 <section class="control" id="rhel-09-255075">
 <h2><span class="cid">RHEL-09-255075</span> The SSH server uses only the validated MACs of the crypto policy</h2>
 <p class="meta">Importance <b class="sev-high">high (CAT I)</b></p>
 <div class="check">
-<h3><code>ssh.crypto-policy-algorithms</code> The crypto policy gives OpenSSH only the algorithms that the control names</h3>
-<p>Checks the list of ciphers or MACs that the system-wide crypto policy gives to OpenSSH, in /etc/crypto-policies/back-ends/opensshserver.config for the server and openssh.config for the client: it has a line for them, and nothing but the algorithms of the parameter <code>allowed</code>. For the server, what sshd really uses must be in the list too, as a line in sshd_config that comes before the policy replaces it; when that is not known, the result is ERROR. The configuration of the client (/etc/ssh/ssh_config and that of each user) is not looked at. The profile that uses this check says which list and algorithms. Only a profile sets the parameters.</p>
+<h3><code>ssh.crypto-policy-server-algorithms</code> The SSH server uses only the algorithms of the crypto policy that the control names</h3>
+<p>Checks the list of ciphers or MACs that the system-wide crypto policy gives to the server of OpenSSH, in /etc/crypto-policies/back-ends/opensshserver.config: it has a line for them, and nothing but the algorithms of the parameter <code>allowed</code>. What sshd really uses must be in the list too, as a line in sshd_config that comes before the policy replaces it; when that is not known, the result is ERROR. The profile that uses this check says which list and algorithms. Only a profile sets the parameters.</p>
 <p><b>Why it matters.</b> Both sides agree on an algorithm that each of them has in its list, so one that is not validated is used as soon as the other side asks for it.</p>
 <p><b>How to fix it.</b> Run <code>update-crypto-policies --set FIPS</code>, take lines for Ciphers and MACs out of /etc/ssh/sshd_config and /etc/ssh/sshd_config.d, and restart sshd. When a file of the policy was changed, reinstall the package crypto-policies first.</p>
-<p class="muted">Values used for this control: <code>allowed</code> = <code>hmac-sha2-256-etm@openssh[.]com|hmac-sha2-512-etm@openssh[.]com|hmac-sha2-256|hmac-sha2-512</code>, <code>list</code> = <code>server_macs</code></p>
+<p class="muted">Values used for this control: <code>allowed</code> = <code>hmac-sha2-256-etm@openssh[.]com|hmac-sha2-512-etm@openssh[.]com|hmac-sha2-256|hmac-sha2-512</code>, <code>list</code> = <code>macs</code></p>
 </div>
 </section>
 <section class="control" id="rhel-09-255080">
