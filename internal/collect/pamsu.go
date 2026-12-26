@@ -273,7 +273,7 @@ func (r *pamReader) groupAccounts(name string) (in, primary, others int, found b
 	return in, primary, others, found, err
 }
 
-// otherGroupSource names where nsswitch.conf has groups from besides /etc/group, when that is a directory; "" for nowhere. SSSD counts
+// otherGroupSource names where nsswitch.conf has groups from besides /etc/group; "" for nowhere. A service that is not known counts, and SSSD
 // also where it is not set up: see otherAccountSource.
 func (r *pamReader) otherGroupSource() string {
 	name, data, err := readNsswitch(r.fsys)
@@ -287,8 +287,8 @@ func (r *pamReader) otherGroupSource() string {
 		if database != "group" {
 			continue
 		}
-		for _, service := range directoryServices {
-			if slices.Contains(services, service) {
+		for _, service := range services {
+			if service == "sss" || !localSource(r.fsys, service) {
 				return name + " names " + service + " for groups too"
 			}
 		}

@@ -323,6 +323,7 @@ Homes are the `homes` facts: the home directory of every account in
 | `homes.accounts[].login_shell` | bool | LoginShell is the account's accounts.login_shell. |
 | `homes.accounts[].path` | string |  |
 | `homes.accounts[].exists` | bool | Exists is false when nothing is at Path (or Path is empty). |
+| `homes.accounts[].exists_unsure` | bool | ExistsUnsure is true when that is not known, as Path could not be looked at: a symbolic link on the way belongs to another account than root, or an error. Exists is false then, and the facts are not complete. |
 | `homes.accounts[].owner_uid` | int | Owner and Mode describe Path (following a symbolic link) when it exists. |
 | `homes.accounts[].mode` | string | octal, e.g. "0750" |
 | `homes.accounts[].writers` | list of object | Writers are the accounts, other than root, that the group of the directory or its access ACL lets write it, once for each UID; more than 10 end with "others". The account itself can be one of them. Everyone that the bits of others let is in Mode. |

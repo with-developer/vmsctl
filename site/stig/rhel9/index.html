@@ -2745,7 +2745,7 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
 <div class="check">
 <h3><code>homes.exists</code> Accounts that can log in have a home directory</h3>
-<p>Lists accounts with a login shell whose home directory does not exist.</p>
+<p>Lists accounts with a login shell whose home directory does not exist. When a home cannot be looked at, the result is ERROR: a symbolic link on the way that belongs to another account than root is not followed, for example.</p>
 <p><b>Why it matters.</b> Without a home directory a user logs in to &#34;/&#34;, and startup files and keys end up in unexpected places.</p>
 <p><b>How to fix it.</b> Create the home directory (<code>mkhomedir_helper &lt;user&gt;</code>), or remove or lock the account.</p>
 </div>

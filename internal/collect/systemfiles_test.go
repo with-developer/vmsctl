@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -362,5 +363,43 @@ func TestSystemFilesVerdicts(t *testing.T) {
 				t.Errorf("%d controls, got %v, want %v", seen, got, tt.want)
 			}
 		})
+	}
+}
+
+// The work grows with the links to directories, not with their square. It is counted in allocations, as time says little on a busy machine.
+func TestSystemFilesOfManyLinks(t *testing.T) {
+	work := func(links int) float64 {
+		m := systemHost()
+		for i := range links {
+			dir := fmt.Sprintf("/opt/a-directory-with-a-name-that-is-long/%d", i)
+			m.AddFile(dir+"/tool", "", 0o775, 0, 0).AddSymlink(fmt.Sprintf("/usr/bin/%d", i), dir)
+		}
+		return testing.AllocsPerRun(1, func() {
+			s, f := collectOf[SystemFiles](t, systemFilesCollector{}, m, true)
+			if len(s.Commands.Writable) != min(links, maxSystemFiles) {
+				t.Errorf("%d links: %d files, skipped %v", links, len(s.Commands.Writable), f.Skipped)
+			}
+		})
+	}
+	if few, many := work(150), work(600); many > 6*few {
+		t.Errorf("4 times the links took %.1f times the work", many/few)
+	}
+}
+
+// A link to a directory does not stand for what the walk of it leaves out: /dev/shm below /dev, of the host or of a chroot.
+func TestSystemFilesLinkToTreeWithDev(t *testing.T) {
+	for _, root := range []string{"/", "/srv/chroot"} {
+		dev := path.Join(root, "dev")
+		m := systemHost().AddFile(dev+"/shm/tool", "", 0o777, 1000, 1000).AddFile(path.Join(root, "opt/x"), "", 0o755, 0, 0).
+			AddSymlink("/usr/bin/a", root).AddSymlink("/usr/bin/b/tool", dev+"/shm/tool").AddSymlink("/usr/bin/b/x", path.Join(root, "opt/x"))
+		h := hostfs.NewTestHost(m, nil, true)
+		h.Mounts = []hostfs.Mount{{Path: "/", Type: "ext4"}, {Path: dev, Type: "devtmpfs"}, {Path: dev + "/shm", Type: "tmpfs"}}
+		f, err := systemFilesCollector{}.Collect(t.Context(), h)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := listed("", f.Value.(*SystemFiles).Commands.Writable); got != "/usr/bin/b/tool 0777 alice:alice" || len(f.Partial) != 0 {
+			t.Errorf("%s: writable: %s, skipped %v", root, got, f.Skipped)
+		}
 	}
 }
