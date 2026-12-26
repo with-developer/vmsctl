@@ -166,6 +166,41 @@ func (r *serviceReader) auditdScript(script string) (load auditLoad, err error) 
 // auditdNewSettings are the settings of auditd.conf that are not in every version of auditd from 2.8 on.
 var auditdNewSettings = []string{"transport", "q_depth", "overflow_action", "max_restarts", "plugin_dir", "end_of_event_timeout", "report_interval"}
 
+// auditdLine is a line of auditd.conf that sets something. The name is in small letters, and the value too where auditd reads it as a word.
+type auditdLine struct {
+	source, name, value string
+	option              bool // there is another word after the value
+}
+
+// auditdLines reads the lines as auditd does (nv_split of auditd-config.c): a word, "=" and a word, with blanks between them, and one more
+// word after the action exec: a program. auditd does not start with another line.
+func auditdLines(data []byte) ([]auditdLine, error) {
+	var lines []auditdLine
+	n := 0
+	for line := range bytes.Lines(data) {
+		n++
+		l := auditdLine{source: auditdConf + ":" + strconv.Itoa(n)}
+		text := strings.TrimSuffix(string(line), "\n")
+		words := strings.FieldsFunc(text, func(c rune) bool { return c == ' ' })
+		switch {
+		case len(words) == 0 || words[0][0] == '#':
+			continue
+		case len(line) >= 160 || len(text) == len(line):
+			return nil, undecided(l.source + ": auditd may pass over a line that is too long or does not end")
+		}
+		l.name, l.option = strings.ToLower(words[0]), len(words) == 4
+		if len(words) < 3 || len(words) > 4 || l.option && (!strings.HasSuffix(l.name, "_action") || !strings.EqualFold(words[2], "exec")) || words[1] != "=" || strings.ContainsFunc(text, unicode.IsControl) {
+			return nil, undecided(l.source + ": auditd may not start with a line that is not a word, a blank, =, a blank and a word")
+		}
+		l.value = words[2]
+		if !slices.Contains(auditdText, l.name) {
+			l.value = strings.ToLower(l.value)
+		}
+		lines = append(lines, l)
+	}
+	return lines, nil
+}
+
 // auditdConfValues are the settings of auditd.conf and their values: words in small letters, a number up to one, "#" for any number, "%"
 // for a number or a percentage, and "*" for anything. An action that runs a program (exec) is left out, as auditd does not start when it
 // does not like that program.
@@ -191,7 +226,7 @@ func auditdTakes(fsys hostfs.FS, name, value string) bool {
 	switch name {
 	case "log_group":
 		_, ok := number(value)
-		return ok || accountNames(fsys, "/etc/group")[value]
+		return ok || accountIDs(fsys, "/etc/group")[value] != ""
 	case "log_file":
 		if !path.IsAbs(value) || path.Dir(value) == "/var/log" || len(path.Dir(value)) < 4 {
 			return false
@@ -233,6 +268,31 @@ func auditdTakes(fsys hostfs.FS, name, value string) bool {
 	return true
 }
 
+// readAuditdConf returns auditd.conf, nil when there is none, and an error when it cannot be read or auditd does not start with such a file.
+func readAuditdConf(fsys hostfs.FS, links bool) ([]byte, error) {
+	fi, err := fsys.Lstat(auditdConf)
+	if hostfs.IsMissing(err) {
+		return nil, nil
+	}
+	if err == nil && fi.IsSymlink() {
+		if !links {
+			return nil, undecided(auditdConf + " is a symbolic link, which auditd does not open")
+		}
+		fi, err = fsys.Stat(auditdConf)
+	}
+	switch {
+	case err != nil:
+		return nil, err
+	case !fi.IsRegular():
+		return nil, undecided(auditdConf + " is not a regular file")
+	case fi.UID != 0:
+		return nil, undecided(auditdConf + " is not owned by root, so auditd does not start")
+	case fi.Perm()&0o002 != 0:
+		return nil, undecided(auditdConf + " can be written by everyone, so auditd does not start")
+	}
+	return fsys.ReadFile(auditdConf)
+}
+
 // auditdRecords reads auditd.conf, and returns why it is not known that auditd starts with it and writes the events of this host to its
 // log. They can still get to the journal, the kernel's log or a plugin of auditd then, which is not looked at. auditd starts with its
 // defaults when there is no file.
@@ -240,52 +300,23 @@ func auditdRecords(fsys hostfs.FS, links bool) error {
 	unknown := func(why string) error {
 		return undecided(why + ": whether anything records what the rules audit is not known")
 	}
-	fi, err := fsys.Lstat(auditdConf)
-	if hostfs.IsMissing(err) {
-		return nil
-	}
-	if err == nil && fi.IsSymlink() {
-		if !links {
-			return unknown(auditdConf + " is a symbolic link, which auditd does not open")
-		}
-		fi, err = fsys.Stat(auditdConf)
-	}
-	switch {
-	case err != nil:
-		return unknown(err.Error())
-	case !fi.IsRegular():
-		return unknown(auditdConf + " is not a regular file")
-	case fi.UID != 0:
-		return unknown(auditdConf + " is not owned by root, so auditd does not start")
-	case fi.Perm()&0o002 != 0:
-		return unknown(auditdConf + " can be written by everyone, so auditd does not start")
-	}
-	data, err := fsys.ReadFile(auditdConf)
+	data, err := readAuditdConf(fsys, links)
 	if err != nil {
 		return unknown(err.Error())
 	}
-	if len(data) == 0 {
+	if len(data) == 0 { // or no file
 		return nil
 	}
 	off := map[string]string{} // the lines that turn local_events and write_logs off
 	last := map[string]string{}
-	n := 0
-	for line := range bytes.Lines(data) {
-		n++
-		source := auditdConf + ":" + strconv.Itoa(n)
-		text := strings.TrimSuffix(string(line), "\n")
-		words := strings.FieldsFunc(text, func(c rune) bool { return c == ' ' })
-		switch {
-		case len(words) == 0 || words[0][0] == '#':
-			continue
-		case len(line) >= 160 || len(text) == len(line):
-			return unknown(source + ": auditd may pass over a line that is too long or does not end")
-		case len(words) != 3 || words[1] != "=" || strings.ContainsFunc(text, unicode.IsControl):
-			return unknown(source + ": auditd may not start with a line that is not a word, a blank, =, a blank and a word")
-		}
-		name, value := strings.ToLower(words[0]), words[2]
-		if name != "log_file" && name != "log_group" {
-			value = strings.ToLower(value)
+	lines, err := auditdLines(data)
+	if err != nil {
+		return unknown(err.Error())
+	}
+	for _, l := range lines {
+		name, value, source := l.name, l.value, l.source
+		if l.option {
+			return unknown(source + ": auditd may not start with the program that it is to run")
 		}
 		if !auditdTakes(fsys, name, value) || slices.Contains(auditdNewSettings, name) && !auditdKnows(fsys, name) {
 			return unknown(source + ": auditd may not start with this setting or value")

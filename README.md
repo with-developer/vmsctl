@@ -99,11 +99,11 @@ JSON with a schema, SARIF, JUnit, Markdown and CSV, an exit code that follows th
 |---|---|---|
 | [KISA CII technical vulnerability guide](docs/kisa.md), 2026 edition (Unix) | 67 (U-01–U-67) | 39 in full, 17 in part; 11 are a person's call, with the facts to review |
 | [DISA STIG for Ubuntu 22.04](docs/stig.md) (V2R10) | 76 of 191 | the controls a scan can decide; the rest need a person or another tool |
-| [DISA STIG for RHEL 9](docs/stig.md#rhel-9) (V2R10), also for Rocky Linux 9 and AlmaLinux 9 | 233 of 445 | the controls vmsctl can decide so far; the rest is not checked yet |
+| [DISA STIG for RHEL 9](docs/stig.md#rhel-9) (V2R10), also for Rocky Linux 9 and AlmaLinux 9 | 268 of 445 | the controls vmsctl can decide so far; the rest is not checked yet |
 | `essentials`: what most hardening guides agree on | 32 (ES-01–ES-32) | most in full; a few also list what a person should review (admin groups, set-ID programs, firewall rules) |
 | Your own policy as a [pack](docs/packs.md) | yours | the same YAML checks, tested with `vmsctl pack test` |
 
-158 checks behind them, each in the [rule reference](docs/rules.md). Titles and descriptions are vmsctl's own;
+164 checks behind them, each in the [rule reference](docs/rules.md). Titles and descriptions are vmsctl's own;
 profiles reference control IDs only.
 
 ## What a scan looks like

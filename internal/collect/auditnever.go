@@ -169,6 +169,16 @@ func (r auditRule) byLabel() bool {
 	})
 }
 
+// kernelWithoutSelinux reports whether the running kernel is known to have no SELinux, or to have been started with it off.
+func kernelWithoutSelinux(ctx context.Context, h *hostfs.Host) bool {
+	got, err := macCollector{}.Collect(ctx, h)
+	if err != nil {
+		return false
+	}
+	kernel := got.Value.(*MAC).Kernel
+	return kernel.Known && !kernel.Selinux
+}
+
 // takesLabels reports whether the kernel is known to take the rules with a filter by a label of SELinux when they are loaded. A kernel
 // without SELinux, or with it off, does, and one that has the policy does, but one with SELinux and no policy refuses them: that is how
 // Enterprise Linux 9 runs with SELINUX=disabled (selinux_audit_rule_init says EOPNOTSUPP, any other failure is EINVAL, which is passed over).

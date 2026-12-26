@@ -1,0 +1,47 @@
+id: audit.review-mail-account
+version: 1
+title: Review who gets the mail of the audit daemon
+title_ko: 감사 데몬의 메일을 받는 사람 검토
+severity: medium
+description: >-
+  Shows the account that `action_mail_acct` of /etc/audit/auditd.conf names when it is not root: vmsctl cannot tell whether it is one of the people who look after the security of the host. Not
+  applicable when it is root, or when no line sets it, which a check of its own judges (audit.auditd-setting).
+description_ko: >-
+  /etc/audit/auditd.conf의 `action_mail_acct`가 root가 아닌 계정이면 그 계정을 보여 줍니다. 호스트의 보안을 담당하는 사람인지는 vmsctl이 알 수 없습니다. root이거나 설정한 줄이 없으면 해당하지 않습니다. 줄이 없는 경우는 별도 점검(audit.auditd-setting)이 판정합니다.
+rationale: >-
+  auditd warns of a disk that fills up by mail. When nobody reads the mailbox, the first sign is the loss of the records.
+rationale_ko: >-
+  auditd는 디스크가 차오르면 메일로 알립니다. 그 메일함을 아무도 보지 않으면 기록이 사라진 뒤에야 알게 됩니다.
+remediation: >-
+  Set `action_mail_acct = root` in /etc/audit/auditd.conf and an alias for root to the people in charge in /etc/aliases, or keep the account when those people read its mail.
+remediation_ko: >-
+  /etc/audit/auditd.conf에 `action_mail_acct = root`를 설정하고 /etc/aliases에서 root의 메일을 담당자에게 보내세요. 담당자가 그 계정의 메일을 읽는다면 그대로 두어도 됩니다.
+applies: >-
+  !target.image && auditd.settings["action_mail_acct"].explicit && auditd.settings["action_mail_acct"].value != "root"
+manual:
+  guidance: >-
+    Find out whether the mail of this account is read by the system administrator or the security officer. The STIG accepts root and accounts of security personnel.
+  guidance_ko: >-
+    시스템 관리자나 보안 담당자가 이 계정의 메일을 읽는지 확인하세요. STIG는 root와 보안 담당자의 계정을 인정합니다.
+  show: >-
+    [auditd.settings["action_mail_acct"].value + " (" + auditd.settings["action_mail_acct"].source + ")"]
+tests:
+  - name: another account
+    facts:
+      auditd: {settings: {action_mail_acct: {value: secops, explicit: true, source: "/etc/audit/auditd.conf:22"}}}
+    want: MANUAL
+  - name: root
+    facts:
+      auditd: {settings: {action_mail_acct: {value: root, explicit: true, source: "/etc/audit/auditd.conf:22"}}}
+    want: NOT_APPLICABLE
+  - name: no line
+    input: absent
+    facts:
+      auditd: {settings: {action_mail_acct: {value: "", explicit: false, source: x}}}
+    want: NOT_APPLICABLE
+  - name: auditd.conf cannot be read
+    input: incomplete
+    incomplete: [auditd]
+    facts:
+      auditd: {settings: {}}
+    want: ERROR

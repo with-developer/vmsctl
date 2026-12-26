@@ -186,7 +186,8 @@ func TestAuditNeverRuleVerdicts(t *testing.T) {
 		"stig-ubuntu2204": {"ubuntu-22.04", "ID=ubuntu\nID_LIKE=debian\nVERSION_ID=\"22.04\"\n"},
 		"stig-rhel9":      {"rocky-9", "ID=rocky\nID_LIKE=\"rhel centos fedora\"\nVERSION_ID=\"9.6\"\n"},
 	} {
-		m := auditdFS(t, system.fixture, map[string]string{"/etc/audit/rules.d/a.rules": rules}).AddFile("/etc/os-release", system.release, 0o644, 0, 0)
+		m := auditdFS(t, system.fixture, map[string]string{"/etc/audit/rules.d/a.rules": rules}).AddFile("/etc/os-release", system.release, 0o644, 0, 0).
+			AddFile("/var/log/audit/audit.log", "", 0o600, 0, 0)
 		res, err := builtinEngine(t).Scan(t.Context(), hostfs.NewTestHost(m, nil, false), engine.Options{Profile: profile})
 		if err != nil {
 			t.Fatal(err)

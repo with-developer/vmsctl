@@ -1948,7 +1948,7 @@ OpenSSH가 아닌 SSH 서버(dropbear, tinysshd, lshd, wolfsshd, Tectia)를 syst
 
 **조치 방법.** 필요 없는 서버라면 끄고, 필요하다면 점검 항목이 요구하는 대로 설정하세요. dropbear는 설정을 옵션으로 받습니다(Debian과 Ubuntu에서는 /etc/default/dropbear). `-w`는 root 로그인을, `-s`는 비밀번호 로그인을 거부하고, `-T`는 인증 시도 횟수를 제한하고, `-I`는 유휴 연결을 끊습니다. tinysshd는 비밀번호 로그인이 없지만 root가 키로 로그인할 수 있습니다.
 
-## stig-rhel9 (리비전 2)
+## stig-rhel9 (리비전 3)
 
 Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 
@@ -2148,7 +2148,29 @@ Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 | RHEL-09-652020 | 중간 | rsyslog가 실행 중임 | [`services.unit-active`](#servicesunit-active) |
 | RHEL-09-653010 | 중간 | 감사 데몬(auditd)이 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-653015 | 중간 | 감사 데몬(auditd)이 실행 중임 | [`services.unit-active`](#servicesunit-active) |
+| RHEL-09-653020 | 중간 | 감사 로그의 디스크에 오류가 나면 감사 데몬이 조치함 | [`audit.auditd-setting`](#auditauditd-setting) |
+| RHEL-09-653025 | 중간 | 감사 로그의 디스크가 가득 차면 감사 데몬이 조치함 | [`audit.auditd-setting`](#auditauditd-setting) |
+| RHEL-09-653035 | 중간 | 감사 로그의 남은 공간이 4분의 1이 되면 감사 데몬이 조치함 | [`audit.auditd-setting`](#auditauditd-setting) |
+| RHEL-09-653040 | 중간 | 감사 로그의 공간이 부족해지면 감사 데몬이 메일을 보냄 | [`audit.auditd-setting`](#auditauditd-setting) |
+| RHEL-09-653045 | 중간 | 감사 로그의 남은 공간이 5%가 되면 감사 데몬이 다시 조치함 | [`audit.auditd-setting`](#auditauditd-setting) |
+| RHEL-09-653050 | 중간 | 감사 로그의 공간이 거의 다 차면 호스트가 단일 사용자 모드로 전환됨 | [`audit.auditd-setting`](#auditauditd-setting) |
+| RHEL-09-653055 | 중간 | 감사 로그가 최대 크기에 이르면 새 파일로 교체됨 | [`audit.auditd-setting`](#auditauditd-setting) |
+| RHEL-09-653060 | 중간 | 감사 기록에 호스트 이름이 들어감 | [`audit.auditd-setting`](#auditauditd-setting) |
+| RHEL-09-653065 | 중간 | 감사 데몬의 이벤트 대기열이 가득 차면 조치함 | [`audit.auditd-setting`](#auditauditd-setting) |
+| RHEL-09-653070 | 중간 | 감사 데몬의 메일이 관리자에게 전달됨 | [`audit.auditd-setting`](#auditauditd-setting), [`audit.review-mail-account`](#auditreview-mail-account) |
+| RHEL-09-653075 | 중간 | 감사 데몬이 호스트 자신의 이벤트를 기록함 | [`audit.auditd-setting`](#auditauditd-setting) |
+| RHEL-09-653080 | 중간 | 감사 로그의 그룹이 root이거나 감사 관리자 그룹임 | [`audit.log-perms`](#auditlog-perms) |
+| RHEL-09-653085 | 중간 | 감사 로그 디렉터리의 소유자가 root임 | [`audit.log-perms`](#auditlog-perms) |
+| RHEL-09-653090 | 중간 | 감사 로그 파일을 root만 읽고 쓸 수 있음 | [`audit.log-perms`](#auditlog-perms) |
+| RHEL-09-653095 | 중간 | 감사 기록을 최대 100건마다 디스크에 씀 | [`audit.auditd-setting`](#auditauditd-setting) |
+| RHEL-09-653100 | 중간 | 감사 기록에 사용자와 시스템 호출의 번호와 함께 이름이 들어감 | [`audit.auditd-setting`](#auditauditd-setting) |
+| RHEL-09-653105 | 중간 | 감사 데몬이 감사 로그를 디스크에 씀 | [`audit.auditd-setting`](#auditauditd-setting) |
+| RHEL-09-653110 | 중간 | 감사 규칙과 auditd.conf를 root만 읽을 수 있음 | [`audit.config-perms`](#auditconfig-perms) |
 | RHEL-09-653130 | 중간 | 감사 데몬 플러그인(audispd-plugins)이 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-654010 | 중간 | root 권한을 얻어 실행되는 프로그램의 감사 기록을 남김 | [`audit.calls-audited`](#auditcalls-audited) |
+| RHEL-09-654015 | 중간 | 파일 권한을 바꿀 때마다 감사 기록을 남김 | [`audit.calls-audited`](#auditcalls-audited) |
+| RHEL-09-654020 | 중간 | 파일 소유자를 바꿀 때마다 감사 기록을 남김 | [`audit.calls-audited`](#auditcalls-audited) |
+| RHEL-09-654025 | 중간 | 파일의 확장 속성을 바꿀 때마다 감사 기록을 남김 | [`audit.calls-audited`](#auditcalls-audited) |
 | RHEL-09-654030 | 중간 | umount 명령을 쓸 때마다 감사 기록을 남김 | [`audit.command-audited`](#auditcommand-audited) |
 | RHEL-09-654035 | 중간 | chacl 명령을 쓸 때마다 감사 기록을 남김 | [`audit.command-audited`](#auditcommand-audited) |
 | RHEL-09-654040 | 중간 | setfacl 명령을 쓸 때마다 감사 기록을 남김 | [`audit.command-audited`](#auditcommand-audited) |
@@ -2156,9 +2178,15 @@ Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 | RHEL-09-654050 | 중간 | semanage 명령을 쓸 때마다 감사 기록을 남김 | [`audit.command-audited`](#auditcommand-audited) |
 | RHEL-09-654055 | 중간 | setfiles 명령을 쓸 때마다 감사 기록을 남김 | [`audit.command-audited`](#auditcommand-audited) |
 | RHEL-09-654060 | 중간 | setsebool 명령을 쓸 때마다 감사 기록을 남김 | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654065 | 중간 | 파일을 삭제하거나 이름을 바꿀 때마다 감사 기록을 남김 | [`audit.calls-audited`](#auditcalls-audited) |
+| RHEL-09-654070 | 중간 | 파일을 열거나 바꾸려다 거부될 때마다 감사 기록을 남김 | [`audit.calls-audited`](#auditcalls-audited) |
+| RHEL-09-654075 | 중간 | 커널 모듈을 제거할 때마다 감사 기록을 남김 | [`audit.calls-audited`](#auditcalls-audited) |
+| RHEL-09-654080 | 중간 | 커널 모듈을 적재할 때마다 감사 기록을 남김 | [`audit.calls-audited`](#auditcalls-audited) |
 | RHEL-09-654085 | 중간 | chage 명령을 쓸 때마다 감사 기록을 남김 | [`audit.command-audited`](#auditcommand-audited) |
 | RHEL-09-654090 | 중간 | chsh 명령을 쓸 때마다 감사 기록을 남김 | [`audit.command-audited`](#auditcommand-audited) |
 | RHEL-09-654095 | 중간 | crontab 명령을 쓸 때마다 감사 기록을 남김 | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654097 | 중간 | cron이 실행하는 프로그램의 감사 기록을 남김 | [`audit.calls-audited`](#auditcalls-audited) |
+| RHEL-09-654100 | 중간 | gpasswd 명령을 쓸 때마다 감사 기록을 남김 | [`audit.path-audited`](#auditpath-audited) |
 | RHEL-09-654105 | 중간 | kmod 명령을 쓸 때마다 감사 기록을 남김 | [`audit.command-audited`](#auditcommand-audited) |
 | RHEL-09-654110 | 중간 | newgrp 명령을 쓸 때마다 감사 기록을 남김 | [`audit.command-audited`](#auditcommand-audited) |
 | RHEL-09-654115 | 중간 | pam_timestamp_check 명령을 쓸 때마다 감사 기록을 남김 | [`audit.command-audited`](#auditcommand-audited) |
@@ -2180,6 +2208,8 @@ Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 | RHEL-09-654190 | 중간 | poweroff 명령을 쓸 때마다 감사 기록을 남김 | [`audit.command-audited`](#auditcommand-audited) |
 | RHEL-09-654195 | 중간 | reboot 명령을 쓸 때마다 감사 기록을 남김 | [`audit.command-audited`](#auditcommand-audited) |
 | RHEL-09-654200 | 중간 | shutdown 명령을 쓸 때마다 감사 기록을 남김 | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654205 | 중간 | umount 시스템 호출을 쓸 때마다 감사 기록을 남김 | [`audit.calls-audited`](#auditcalls-audited) |
+| RHEL-09-654210 | 중간 | umount2 시스템 호출을 쓸 때마다 감사 기록을 남김 | [`audit.calls-audited`](#auditcalls-audited) |
 | RHEL-09-654215 | 중간 | /etc/sudoers의 변경을 감사 기록에 남김 | [`audit.path-audited`](#auditpath-audited) |
 | RHEL-09-654220 | 중간 | /etc/sudoers.d의 변경을 감사 기록에 남김 | [`audit.path-audited`](#auditpath-audited) |
 | RHEL-09-654225 | 중간 | /etc/group의 변경을 감사 기록에 남김 | [`audit.path-audited`](#auditpath-audited) |
@@ -2187,6 +2217,11 @@ Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 | RHEL-09-654235 | 중간 | /etc/security/opasswd의 변경을 감사 기록에 남김 | [`audit.path-audited`](#auditpath-audited) |
 | RHEL-09-654240 | 중간 | /etc/passwd의 변경을 감사 기록에 남김 | [`audit.path-audited`](#auditpath-audited) |
 | RHEL-09-654245 | 중간 | /etc/shadow의 변경을 감사 기록에 남김 | [`audit.path-audited`](#auditpath-audited) |
+| RHEL-09-654250 | 중간 | /var/log/faillock의 변경을 감사함 | [`audit.path-audited`](#auditpath-audited) |
+| RHEL-09-654255 | 중간 | /var/log/lastlog의 변경을 감사함 | [`audit.path-audited`](#auditpath-audited) |
+| RHEL-09-654265 | 중간 | 감사 기록을 남길 수 없으면 커널이 호스트를 멈춤 | [`audit.rules-setting`](#auditrules-setting) |
+| RHEL-09-654270 | 중간 | 감사 기록에 남는 로그인 사용자를 바꿀 수 없음 | [`audit.rules-setting`](#auditrules-setting) |
+| RHEL-09-654275 | 중간 | 재부팅하기 전에는 감사 규칙을 바꿀 수 없음 | [`audit.rules-setting`](#auditrules-setting) |
 
 ### 점검
 
@@ -2309,6 +2344,37 @@ root가 아닌데 UID가 0인 계정을 나열합니다.
 
 **조치 방법.** 계정마다 고유한 UID를 주고(`usermod -u`), 그 계정의 파일 소유자를 바로잡으세요.
 
+#### `audit.auditd-setting`
+
+auditd.conf에 점검 항목이 지정한 설정이 있음 — 심각도 중간, 식을 평가합니다.
+
+매개변수 `setting`의 설정이 /etc/audit/auditd.conf에 있고 그 값 전체가 정규 표현식 `pattern`과 일치하는지 확인합니다(대소문자는 구분하지 않음). 기본값은 무엇이든 인정하지 않습니다. 같은 설정이 두 번 나오면 auditd는 마지막 줄을 사용합니다. 설정 두 개를 요구하는 항목은 두 번째를 `setting_2`와 `pattern_2`에 적습니다. 실행 중인 auditd가 아니라 파일을 읽으므로, 바꾼 값은 `service auditd restart` 뒤에 적용됩니다. auditd가 모르는 값이면 실패이고, 그 값은 증거에 표시하지 않습니다. auditd의 설정이 아닌 줄이 있거나 파일이 심볼릭 링크이거나 소유자가 root가 아니면 auditd가 시작하지 못하므로 결과는 ERROR입니다. 어느 설정과 값인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. 컨테이너 이미지에는 해당하지 않습니다.
+
+**이유.** 감사 로그가 있는 디스크가 가득 차거나 고장 났을 때의 동작, 알림을 받을 사람, 기록에 담을 내용은 auditd.conf가 정합니다. 기본 설정으로는 아무도 모르게 기록이 사라질 수 있습니다.
+
+**조치 방법.** /etc/audit/auditd.conf에 점검 항목이 요구하는 줄을 넣으세요. `이름 = 값` 형식으로 `=` 양쪽에 공백을 두고 값 뒤에는 아무것도 적지 않습니다. 그런 다음 `service auditd restart`를 실행하세요(Enterprise Linux에서는 `systemctl restart auditd`가 거부됩니다). SINGLE과 HALT는 디스크가 가득 차면 호스트의 서비스를 멈추므로, 그래도 되는지 먼저 정하세요.
+
+**매개변수** (설명은 영어).
+
+- `pattern` (string, 기본값 ``): A regular expression the whole value must match, for example syslog|single|halt
+- `pattern_2` (string, 기본값 ``): A regular expression the whole value of setting_2 must match
+- `setting` (string, 기본값 ``): The setting in small letters, for example disk_full_action
+- `setting_2` (string, 기본값 ``): Another setting of the same control, checked in the same way; empty for none
+
+#### `audit.calls-audited`
+
+감사 규칙이 점검 항목이 지정한 시스템 호출을 기록함 — 심각도 중간, 식을 평가합니다.
+
+호스트가 부팅할 때 불러오는 감사 규칙이 시스템 호출 묶음의 사용을 64비트와 32비트 프로그램 모두에 대해 빠짐없이 기록하는지 확인합니다. 어느 묶음인지는 매개변수 `group`이 정합니다. 로그인한 사용자(auid>=1000이고 auid!=unset)의 사용을 보는 묶음은 `chmod`(chmod, fchmod, fchmodat), `chown`(chown, fchown, fchownat, lchown), `delete`(rename, unlink, rmdir, renameat, unlinkat), `module-remove`(delete_module), `module-load`(init_module, finit_module), `umount`, `umount2`이고, `xattr`(setxattr, fsetxattr, lsetxattr, removexattr, fremovexattr, lremovexattr)는 auid=0의 사용도 봅니다. `denied-access`(truncate, ftruncate, creat, open, openat, open_by_handle_at)는 로그인한 사용자의 호출 중 EPERM과 EACCES로 실패한 것을 봅니다. execve에 대한 묶음은 `elevated`(root의 사용자 ID나 그룹 ID를 얻는 프로그램)와 `cron`(cron이 root나 사용자 권한으로 실행하는 프로그램)입니다. 시스템 호출은 규칙 하나에 모아 적어도, 여러 규칙으로 나누어 적어도 됩니다. auid 필터가 없는 규칙처럼 조건이 더 넓은 규칙은 더 많이 기록하므로 인정합니다. 단, `denied-access`, `elevated`, `cron`은 STIG가 지정한 필터(exit=, -C와 euid= 또는 egid=, subj_type=)가 규칙에 있어야 합니다. 더 넓은 규칙은 STIG의 확인 방법을 만족하지 못하기 때문입니다. 다른 필터(사용자, 경로, 프로그램, success=1)로 범위가 좁아진 규칙은 인정하지 않습니다. arch= 없이 시스템 호출 이름을 적은 규칙은 64비트 호출의 번호로 저장되므로 32비트 프로그램에 대해서는 인정하지 않습니다. 기계에 없는 시스템 호출(64비트 ARM의 chmod, 64비트 프로그램의 umount)에는 규칙이 없어도 됩니다. 앞에 있는 `never` 규칙이 같은 기록을 모두 막으면 실패이고, 일부를 막을 수 있으면 ERROR입니다. 사용자나 프로그램에 대한 `exclude` 규칙이 있어도 ERROR입니다. 어떤 규칙이 불러와지는지와 규칙과 상관없이 아무것도 기록되지 않는 경우는 `audit.path-audited`와 같습니다. /etc/audit/rules.d의 파일을 `augenrules --load`가 합치는 방식대로 읽고, auditctl이 불러올 수 없는 첫 규칙 뒤는 인정하지 않습니다. 실행 중인 커널에는 묻지 않습니다. 어느 묶음인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. 컨테이너 이미지에는 해당하지 않습니다.
+
+**이유.** 권한과 소유자 변경, 파일 삭제, 커널 모듈 적재, 거부된 접근은 공격의 흔적입니다. 시스템 호출을 기록하지 않으면 어떤 프로그램으로 했든 누가 했는지 알 수 없습니다.
+
+**조치 방법.** /etc/audit/rules.d의 파일에 아키텍처마다 규칙을 추가하세요. 예: `-a always,exit -F arch=b64 -S chmod,fchmod,fchmodat -F auid>=1000 -F auid!=unset -k perm_mod`와 같은 내용의 `arch=b32` 규칙. 그런 다음 `augenrules --load`로 불러오세요. 64비트 ARM에서는 `arch=b64` 규칙에서 그 기계에 없는 호출(chmod, chown, lchown, open, creat, rename, unlink, rmdir)을 빼야 합니다. auditctl은 모르는 이름을 만나면 거기서 멈춥니다. `never` 규칙은 그 뒤에 두세요. 증거에 auditctl이 멈추는 규칙이 나오면 그 규칙부터 고치세요.
+
+**매개변수** (설명은 영어).
+
+- `group` (string, 기본값 ``): The group of system calls, for example chmod
+
 #### `audit.command-audited`
 
 감사 규칙이 점검 항목이 지정한 명령의 모든 사용을 기록함 — 심각도 중간, 식을 평가합니다.
@@ -2322,6 +2388,30 @@ root가 아닌데 UID가 0인 계정을 나열합니다.
 **매개변수** (설명은 영어).
 
 - `path` (string, 기본값 ``): The program to audit, as the STIG gives its path
+
+#### `audit.config-perms`
+
+root만 감사 시스템의 설정을 읽을 수 있음 — 심각도 중간, 파일의 메타데이터를 읽습니다.
+
+감사 규칙(/etc/audit/rules.d/*.rules와 /etc/audit/audit.rules)과 /etc/audit/auditd.conf의 권한이 0600보다 넓지 않은지 확인합니다. 아무 파일도 없으면 해당하지 않습니다.
+
+**이유.** 규칙을 읽을 수 있으면 무엇이 기록되지 않는지 알 수 있고, 쓸 수 있으면 무엇을 기록할지 정할 수 있습니다.
+
+**조치 방법.** `chmod 0600 /etc/audit/rules.d/*.rules /etc/audit/audit.rules /etc/audit/auditd.conf`를 실행하세요.
+
+#### `audit.log-perms`
+
+root만 감사 로그를 읽을 수 있음 — 심각도 중간, 식을 평가합니다.
+
+/etc/audit/auditd.conf의 `log_file`이 가리키는 감사 로그(설정한 줄이 없으면 /var/log/audit/audit.log)에 누가 접근할 수 있는지 확인합니다. 무엇을 보는지는 매개변수 `what`이 정합니다. `mode`는 그 디렉터리와 하위 디렉터리의 모든 파일에 0600보다 넓은 권한이 없는지, `group`은 로그의 그룹이 root이거나 `log_group`이 정한 그룹인지, `directory_owner`는 디렉터리의 소유자가 root인지 봅니다. 소유자, 그룹, 권한만 읽고 로그의 내용은 읽지 않습니다. 로그가 없거나 심볼릭 링크이거나, 마운트한 루트에서 로그의 파일 시스템이 마운트되어 있지 않을 수 있으면 결과는 ERROR입니다. auditd가 설치되어 있지 않으면 실패입니다. 매개변수는 프로파일만 정합니다. 컨테이너 이미지에는 해당하지 않습니다.
+
+**이유.** 감사 로그에는 호스트에서 누가 무엇을 했는지가 담겨 있어 공격자에게 도움이 됩니다. 로그를 쓸 수 있으면 흔적도 지울 수 있습니다.
+
+**조치 방법.** `chown root:root /var/log/audit`, `chgrp root /var/log/audit/audit.log`를 실행하고, 증거에 나온 파일에 `chmod 0600`을 실행하세요. auditd는 로그의 그룹을 `log_group`으로 바꾸고 그 그룹에 읽기 권한을 주므로, 권한을 유지하려면 auditd.conf에 `log_group = root`를 설정하세요.
+
+**매개변수** (설명은 영어).
+
+- `what` (string, 기본값 ``): What is looked at: mode, group or directory_owner
 
 #### `audit.path-audited`
 
@@ -2337,6 +2427,31 @@ root가 아닌데 UID가 0인 계정을 나열합니다.
 
 - `path` (string, 기본값 ``): The path to audit, without a trailing slash
 - `perms` (string, 기본값 `x`): The permissions to audit: any of r, w, a, x, in that order
+
+#### `audit.review-mail-account`
+
+감사 데몬의 메일을 받는 사람 검토 — 심각도 중간, 사람이 검토합니다(`MANUAL`).
+
+/etc/audit/auditd.conf의 `action_mail_acct`가 root가 아닌 계정이면 그 계정을 보여 줍니다. 호스트의 보안을 담당하는 사람인지는 vmsctl이 알 수 없습니다. root이거나 설정한 줄이 없으면 해당하지 않습니다. 줄이 없는 경우는 별도 점검(audit.auditd-setting)이 판정합니다.
+
+**이유.** auditd는 디스크가 차오르면 메일로 알립니다. 그 메일함을 아무도 보지 않으면 기록이 사라진 뒤에야 알게 됩니다.
+
+**조치 방법.** /etc/audit/auditd.conf에 `action_mail_acct = root`를 설정하고 /etc/aliases에서 root의 메일을 담당자에게 보내세요. 담당자가 그 계정의 메일을 읽는다면 그대로 두어도 됩니다.
+
+#### `audit.rules-setting`
+
+감사 규칙이 감사 시스템의 동작을 점검 항목이 요구하는 대로 설정함 — 심각도 중간, 식을 평가합니다.
+
+감사 규칙 파일에서 규칙이 아닌 설정 줄을 확인합니다. 어느 설정인지는 매개변수 `setting`이 정합니다. `failure`는 `-f`의 값으로, 기록할 수 없을 때 커널의 동작입니다(0은 아무것도 하지 않음, 1은 메시지, 2는 패닉). `immutable`은 마지막 줄이 `-e 2`여서 재부팅할 때까지 아무도 규칙을 바꿀 수 없으면 yes입니다. `loginuid_immutable`은 `--loginuid-immutable`이 있어서 기록에 남는 로그인 사용자 ID를 프로세스가 바꿀 수 없으면 yes입니다. 값은 매개변수 `value`와 같아야 합니다. 호스트가 부팅할 때 불러오는 방식대로 읽으므로(`audit.path-audited` 참고) auditctl이 멈추는 규칙 뒤의 줄은 인정하지 않으며, 실행 중인 커널에는 묻지 않습니다. 매개변수는 프로파일만 정합니다. 컨테이너 이미지에는 해당하지 않습니다.
+
+**이유.** 이 설정이 없으면 root 권한을 얻은 공격자가 규칙을 지우거나 기록에 남는 로그인 사용자를 바꿀 수 있고, 기록하지 못하는 호스트가 아무도 모르게 계속 동작합니다.
+
+**조치 방법.** /etc/audit/rules.d의 파일에 `-f 2`, `--loginuid-immutable`을 추가하고, `-e 2`는 이름 순서가 마지막인 파일(예: 99-finalize.rules)에 추가하세요. 그 뒤의 파일에 다른 `-e`나 `-f`가 없어야 합니다. 그런 다음 `augenrules --load`를 실행하세요. `-f 2`는 기록할 수 없을 때 커널이 호스트를 멈추게 하므로, 그래도 되는지 먼저 정하세요. `-e 2`를 쓰면 규칙을 바꿀 때 재부팅해야 합니다. `--loginuid-immutable`은 사용자를 로그인시키는 서비스나 컨테이너에 문제를 일으킬 수 있습니다.
+
+**매개변수** (설명은 영어).
+
+- `setting` (string, 기본값 ``): The setting: failure, immutable or loginuid_immutable
+- `value` (string, 기본값 `yes`): The value it must have, for example 2 for failure
 
 #### `files.mount-option`
 

@@ -6,7 +6,7 @@ vmsctl's profiles for a US baseline check a host against the controls of a Secur
 | Profile | STIG | Controls it checks | For |
 |---|---|---|---|
 | `stig-ubuntu2204` | Canonical Ubuntu 22.04 LTS, V2R10 | 76 of 191 | Ubuntu 22.04 |
-| `stig-rhel9` | Red Hat Enterprise Linux 9, V2R10 | 233 of 445 | RHEL 9, Rocky Linux 9, AlmaLinux 9 |
+| `stig-rhel9` | Red Hat Enterprise Linux 9, V2R10 | 268 of 445 | RHEL 9, Rocky Linux 9, AlmaLinux 9 |
 
 ```sh
 sudo vmsctl scan --profile stig-ubuntu2204
@@ -127,8 +127,8 @@ audit rules against the rule files, as `auditctl -l` needs the audit system of t
 
 ## RHEL 9
 
-`stig-rhel9` has the 233 controls (of the 445 of V2R10) that vmsctl can decide with what it reads today, and says nothing about the other 212: the modes and owners of commands, libraries and everything in a directory, FIPS and the
-crypto policies, the audit rules for system calls, auditd.conf, sudo policy details, kernel modules, the boot loader, the graphical session, smart
+`stig-rhel9` has the 268 controls (of the 445 of V2R10) that vmsctl can decide with what it reads today, and says nothing about the other 177: the modes and owners of commands, libraries and everything in a directory, FIPS and the
+crypto policies, sudo policy details, kernel modules, the boot loader, the graphical session, smart
 cards and SSSD are not checked yet. The control IDs, their importance and the check texts are those of the STIG that DISA published on 30 September 2026, compared with the
 control list that [ComplianceAsCode](https://github.com/ComplianceAsCode/content) has for it; the titles are vmsctl's own.
 
@@ -141,7 +141,8 @@ control list that [ComplianceAsCode](https://github.com/ComplianceAsCode/content
 | Files | owner, group and mode: `232055` to `232100`, `232105` to `232165`, `232270` (/etc/passwd, /etc/shadow, /etc/group, /etc/gshadow and their backups), `212025`, `212030` (grub.cfg), `232025`, `232030`, `232170` to `232185` (/var/log and /var/log/messages), `232103`, `232104` (/etc/audit), `232035`, `232220`, `232225` (the audit tools and rsyslogd); `431010` (SELinux enforcing) |
 | File systems | of their own: `231010` to `231035` (/home, /tmp, /var, /var/log, the directory of the audit log, /var/tmp); mounted with nodev, nosuid or noexec: `231045` to `231055` (/home), `231095`, `231100` (/boot), `231105` (/boot/efi), `231110` to `231120` (/dev/shm), `231125` to `231135` (/tmp), `231140` (/var), `231145` to `231155` (/var/log), `231160` to `231170` (/var/log/audit), `231175` to `231185` (/var/tmp), `231065` to `231075` (NFS), `231080` to `231090` (removable media), `231200` (every local disk but the one of /) |
 | Accounts and passwords | `411010`, `411020`, `411030`, `411035`, `411065`, `411100`, `412050`, `412065`, `611075`, `611140`, `611155`; the lock after failed logins: `411075` to `411090`, `412045`; the rules for new passwords: `611060` to `611070`, `611090` to `611130` |
-| Audit rules | the commands: `654030` to `654060`, `654085` to `654095`, `654105` to `654200`; the files: `654215` to `654245` |
+| Audit rules | the commands: `654030` to `654060`, `654085` to `654095`, `654100` to `654200`; the files: `654215` to `654255`; the system calls: `654010` (programs that become root), `654015` to `654025`, `654065` to `654080`, `654205`, `654210`; what cron runs: `654097`; how the audit system runs: `654265` to `654275` (`-f 2`, `--loginuid-immutable`, `-e 2`) |
+| Audit daemon | auditd.conf: `653020`, `653025`, `653035` to `653075`, `653095` to `653105` (what happens when the disk fills up or fails, who gets the mail, the format, the flushing); who can read the audit log and the configuration: `653080` to `653090`, `653110` |
 
 (Control IDs are `RHEL-09-` followed by the number. The [page of the profile](https://with-developer.github.io/vmsctl/stig/rhel9/) has them all, with
 what each looks at.)
@@ -157,7 +158,8 @@ that a setting is written in a file, and call a missing or commented line a find
 `611010` (`retry` in pwquality.conf: the option on the PAM line that Enterprise Linux ships replaces it), `412035` (`TMOUT`: the existing check also accepts
 it in /etc/bashrc), `213070` (ASLR: the STIG also wants a line in a sysctl file), `255120` (the private host keys: the existing check accepts the 0640 with the
 group ssh_keys that Enterprise Linux ships, and the STIG does not) and `232250` and `232255` (files without an owner or group: vmsctl does not look into
-the storage of container engines, such as /var/lib/containers).
+the storage of container engines, such as /var/lib/containers). Of the audit controls four are left out: `653030` (space for a week of records: how much a week needs, a scan cannot tell),
+`212055` and `653120` (the arguments of the kernel in the boot loader) and `653125` (the address that root's mail goes to, in Postfix's alias maps).
 
 **File systems: now and after the next boot.** For the directories the STIG asks what is mounted now (`mount`), and for NFS and removable media what /etc/fstab says. vmsctl
 looks at both, as `mount -o remount,nodev /home` is gone after a reboot and an edited line counts only from then on:
@@ -206,6 +208,12 @@ other parameters (`files.path-perms`, `packages.absent`, `ssh.setting`), and a w
 - `231010` to `231035` fail for a directory that is mounted but on the same file system as the directory above it: a bind mount of the same disk, or a Btrfs subvolume. `mount` lists
   both. `231030` looks at the directory of `log_file` in auditd.conf, which has to be for the audit log alone: /var/log fails, and a directory on another file system than the
   system's, such as /audit/log on /audit, is an `ERROR`, as vmsctl cannot tell what else is there. In contrast `231160` to `231170` are about /var/log/audit itself.
+- The audit controls about auditd.conf look at what auditd uses, the last of two lines, and count no default. The STIG gives an exact value for some, and a value that is safer in its place fails as well: `admin_space_left` has to be `5%`
+  (`653045`), `admin_space_left_action` has to be `single` and not `halt` (`653050`), `space_left` has to be a percentage, 25 or more, and not megabytes (`653035`), and an action that runs a program (`exec`) fails. A value that auditd
+  does not know fails and is not shown. A file with a line that auditd does not start with, such as `freq=50` without blanks or a misspelled name, is an `ERROR`.
+- `653070` passes for `root`, and is `MANUAL` for another account: whether its mail is read by the people who look after security, a scan cannot tell. Without a line it fails.
+- `653095` fails for `flush = none` and without a line for `flush` as well: `freq` does nothing then.
+- With `local_events = no` or `write_logs = no` nothing gets into the log, so the controls about audit rules are an `ERROR` beside the `FAIL` of `653075` or `653105`.
 - `231065` to `231075` look at the NFS shares that are mounted now as well as at /etc/fstab, and `231200` at the lines of /etc/fstab as well as at what is mounted.
 
 **Where the STIG's command can print something else:**
@@ -218,6 +226,14 @@ other parameters (`files.path-perms`, `packages.absent`, `ssh.setting`), and a w
 - `unlock_time = never` is the same as 0 for pam_faillock and passes `411090`.
 - The audit rules are the ones that the host loads at boot, as in the Ubuntu profile, and not the running ones that `auditctl -l` prints. What the section above
   says about audit rules holds here as well, but for the paths: the STIG of RHEL has them under /usr (`/usr/bin/su`).
+- A system call has to be recorded for 64-bit and for 32-bit programs, in one rule or in several. A rule that records more passes too, such as one without the auid filters or with `auid>=500`, where a comparison with the
+  STIG's line letter by letter would not find it. The rules of `654010`, `654070` and `654097` must have the filters that the STIG has (`-C uid!=euid` and `euid=0`, `exit=-EPERM` and `exit=-EACCES`, `subj_type=crond_t`). A rule with the names of
+  calls and without `arch=` does not count for 32-bit programs, as it has the numbers of the 64-bit calls. `654100` passes with the auid filters, which the STIG has for the other commands but not for this one.
+- On 64-bit ARM there is no `chmod`, `chown`, `lchown`, `open`, `creat`, `rename`, `unlink` or `rmdir` for 64-bit programs, and the STIG's rules as they are stop `auditctl` there. vmsctl asks for the calls that the machine has; take the others out of the rules with `arch=b64`.
+- `654097` fails without an SELinux policy on the host, and when the running kernel has no SELinux (`selinux=0`, or a container on such a machine): no program has the type `crond_t` then, so the rule records nothing.
+- A `never` rule before the rule for a system call can keep its events out of the log: the control fails when it matches all of them, and is an `ERROR` when it may match some, such as one for a user or a path.
+- `653080` to `653090` need an audit log. Before auditd has written one, and when it is a symbolic link, they are an `ERROR`, where `find` prints nothing and `653090` passes. `653090` counts every file below the directory of the log. auditd makes the log 0640 when
+  `log_group` is not root, and that fails, as the STIG asks for 0600.
 - `stat` prints nothing for a file that does not exist, and the check texts call it a finding when the right value is not printed. vmsctl says `NOT_APPLICABLE` for
   a file that a host can do without, since nobody can read or change what is not there: the backups that the account tools leave (`/etc/passwd-` and the like), grub.cfg, /var/log/messages,
   /etc/audit and an audit tool or rsyslogd that is not installed (the others of `232035`, `232220` and `232225` are still judged, and the package has a control of
@@ -242,4 +258,6 @@ other parameters (`files.path-perms`, `packages.absent`, `ssh.setting`), and a w
 
 The profile was checked on Rocky Linux 9.8 with systemd running, as installed and after the STIG's fixes, against the STIG's own check commands for 133 of its controls;
 the 34 of `files.path-perms` as installed, with each file loosened or given to a user, and without the files;
-the 35 about file systems as installed, with a disk for each directory mounted as the STIG asks, and the same without the options, on the running system and with `--root`.
+the 35 about file systems as installed, with a disk for each directory mounted as the STIG asks, and the same without the options, on the running system and with `--root`;
+the 35 about auditd.conf, the audit log and the rules added with them on Rocky Linux 9 in a container for x86-64 as installed, with the STIG's own lines, and with each of them taken back one at a time (the audit rules against the merged
+rule file, as `auditctl -l` needs the audit system of the machine), and the STIG's rules without the missing calls on 64-bit ARM.

@@ -3,14 +3,13 @@
 # are the STIG's, and the STIG is a US government work; the titles are vmsctl's own short wording.
 #
 # A check is mapped to a control only when it decides what the STIG's check text asks for, or more (docs/stig.md lists the few
-# differences): a looser check would let a host pass a control it fails. The rest of the STIG (the owners and modes of commands and libraries, files without an owner, FIPS and the crypto policies, the audit rules
-# for system calls, auditd.conf, sudo, the boot loader, the graphical session, ...) is not checked yet, so this profile says nothing about it:
+# differences): a looser check would let a host pass a control it fails. The rest of the STIG (the owners and modes of commands and libraries, files without an owner, FIPS and the crypto policies, sudo, the boot loader, the graphical session, ...) is not checked yet, so this profile says nothing about it:
 # it is not a complete STIG assessment. See docs/stig.md.
 #
 # DISA wrote the STIG for RHEL. Rocky Linux and AlmaLinux are rebuilds with the same packages, paths and defaults, so the same checks say the
 # same there.
 id: stig-rhel9
-revision: 2
+revision: 3
 os: [rhel-9, rocky-9, almalinux-9]
 standard_controls: 445
 title: Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
@@ -1563,6 +1562,148 @@ controls:
     checks: [services.unit-active]
     params:
       services.unit-active: {unit: auditd.service}
+  - id: RHEL-09-653020
+    title: The audit daemon acts when the disk of the audit log has an error
+    title_ko: 감사 로그의 디스크에 오류가 나면 감사 데몬이 조치함
+    severity: medium
+    area: logs
+    checks: [audit.auditd-setting]
+    params:
+      audit.auditd-setting: {setting: disk_error_action, pattern: "syslog|single|halt"}
+  - id: RHEL-09-653025
+    title: The audit daemon acts when the disk of the audit log is full
+    title_ko: 감사 로그의 디스크가 가득 차면 감사 데몬이 조치함
+    severity: medium
+    area: logs
+    checks: [audit.auditd-setting]
+    params:
+      audit.auditd-setting: {setting: disk_full_action, pattern: "syslog|single|halt"}
+  - id: RHEL-09-653035
+    title: The audit daemon acts when a quarter of the space for the audit log is left
+    title_ko: 감사 로그의 남은 공간이 4분의 1이 되면 감사 데몬이 조치함
+    severity: medium
+    area: logs
+    checks: [audit.auditd-setting]
+    params:
+      audit.auditd-setting: {setting: space_left, pattern: "(2[5-9]|[3-9][0-9])%"}
+  - id: RHEL-09-653040
+    title: The audit daemon sends mail when space for the audit log runs low
+    title_ko: 감사 로그의 공간이 부족해지면 감사 데몬이 메일을 보냄
+    severity: medium
+    area: logs
+    checks: [audit.auditd-setting]
+    params:
+      audit.auditd-setting: {setting: space_left_action, pattern: email}
+  - id: RHEL-09-653045
+    title: The audit daemon acts again when 5 percent of the space for the audit log is left
+    title_ko: 감사 로그의 남은 공간이 5%가 되면 감사 데몬이 다시 조치함
+    severity: medium
+    area: logs
+    checks: [audit.auditd-setting]
+    params:
+      audit.auditd-setting: {setting: admin_space_left, pattern: "5%"}
+  - id: RHEL-09-653050
+    title: The host goes to single-user mode when the space for the audit log is almost used up
+    title_ko: 감사 로그의 공간이 거의 다 차면 호스트가 단일 사용자 모드로 전환됨
+    severity: medium
+    area: logs
+    checks: [audit.auditd-setting]
+    params:
+      audit.auditd-setting: {setting: admin_space_left_action, pattern: single}
+  - id: RHEL-09-653055
+    title: The audit log is rotated when it reaches its maximum size
+    title_ko: 감사 로그가 최대 크기에 이르면 새 파일로 교체됨
+    severity: medium
+    area: logs
+    checks: [audit.auditd-setting]
+    params:
+      audit.auditd-setting: {setting: max_log_file_action, pattern: rotate}
+  - id: RHEL-09-653060
+    title: Audit records name the host that they are from
+    title_ko: 감사 기록에 호스트 이름이 들어감
+    severity: medium
+    area: logs
+    checks: [audit.auditd-setting]
+    params:
+      audit.auditd-setting: {setting: name_format, pattern: "hostname|fqd|numeric"}
+  - id: RHEL-09-653065
+    title: The audit daemon acts when its queue of events is full
+    title_ko: 감사 데몬의 이벤트 대기열이 가득 차면 조치함
+    severity: medium
+    area: logs
+    checks: [audit.auditd-setting]
+    params:
+      audit.auditd-setting: {setting: overflow_action, pattern: "syslog|single|halt"}
+  - id: RHEL-09-653070
+    title: The mail of the audit daemon goes to an administrator
+    title_ko: 감사 데몬의 메일이 관리자에게 전달됨
+    severity: medium
+    area: logs
+    checks: [audit.auditd-setting, audit.review-mail-account]
+    params:
+      audit.auditd-setting: {setting: action_mail_acct, pattern: "[^ ]+"}
+  - id: RHEL-09-653075
+    title: The audit daemon records the events of the host itself
+    title_ko: 감사 데몬이 호스트 자신의 이벤트를 기록함
+    severity: medium
+    area: logs
+    checks: [audit.auditd-setting]
+    params:
+      audit.auditd-setting: {setting: local_events, pattern: "yes"}
+  - id: RHEL-09-653080
+    title: The audit log has the group root or the one of the audit administrators
+    title_ko: 감사 로그의 그룹이 root이거나 감사 관리자 그룹임
+    severity: medium
+    area: logs
+    checks: [audit.log-perms]
+    params:
+      audit.log-perms: {what: group}
+  - id: RHEL-09-653085
+    title: The directory of the audit log belongs to root
+    title_ko: 감사 로그 디렉터리의 소유자가 root임
+    severity: medium
+    area: logs
+    checks: [audit.log-perms]
+    params:
+      audit.log-perms: {what: directory_owner}
+  - id: RHEL-09-653090
+    title: Only root can read and write the audit log files
+    title_ko: 감사 로그 파일을 root만 읽고 쓸 수 있음
+    severity: medium
+    area: logs
+    checks: [audit.log-perms]
+    params:
+      audit.log-perms: {what: mode}
+  - id: RHEL-09-653095
+    title: Audit records are written to the disk at least every 100 records
+    title_ko: 감사 기록을 최대 100건마다 디스크에 씀
+    severity: medium
+    area: logs
+    checks: [audit.auditd-setting]
+    params:
+      audit.auditd-setting: {setting: freq, pattern: "[1-9][0-9]?|100", setting_2: flush, pattern_2: "incremental|incremental_async|data|sync"}
+  - id: RHEL-09-653100
+    title: Audit records have the names of users and system calls next to their numbers
+    title_ko: 감사 기록에 사용자와 시스템 호출의 번호와 함께 이름이 들어감
+    severity: medium
+    area: logs
+    checks: [audit.auditd-setting]
+    params:
+      audit.auditd-setting: {setting: log_format, pattern: enriched}
+  - id: RHEL-09-653105
+    title: The audit daemon writes the audit log to the disk
+    title_ko: 감사 데몬이 감사 로그를 디스크에 씀
+    severity: medium
+    area: logs
+    checks: [audit.auditd-setting]
+    params:
+      audit.auditd-setting: {setting: write_logs, pattern: "yes"}
+  - id: RHEL-09-653110
+    title: Only root can read the audit rules and auditd.conf
+    title_ko: 감사 규칙과 auditd.conf를 root만 읽을 수 있음
+    severity: medium
+    area: logs
+    checks: [audit.config-perms]
   - id: RHEL-09-653130
     title: The audit daemon plugins are installed
     title_ko: 감사 데몬 플러그인(audispd-plugins)이 설치되어 있음
@@ -1571,6 +1712,38 @@ controls:
     checks: [packages.installed]
     params:
       packages.installed: {package: audispd-plugins}
+  - id: RHEL-09-654010
+    title: Programs that run with the rights of root are audited
+    title_ko: root 권한을 얻어 실행되는 프로그램의 감사 기록을 남김
+    severity: medium
+    area: logs
+    checks: [audit.calls-audited]
+    params:
+      audit.calls-audited: {group: elevated}
+  - id: RHEL-09-654015
+    title: Every change of file permissions is audited
+    title_ko: 파일 권한을 바꿀 때마다 감사 기록을 남김
+    severity: medium
+    area: logs
+    checks: [audit.calls-audited]
+    params:
+      audit.calls-audited: {group: chmod}
+  - id: RHEL-09-654020
+    title: Every change of the owner of a file is audited
+    title_ko: 파일 소유자를 바꿀 때마다 감사 기록을 남김
+    severity: medium
+    area: logs
+    checks: [audit.calls-audited]
+    params:
+      audit.calls-audited: {group: chown}
+  - id: RHEL-09-654025
+    title: Every change of extended file attributes is audited
+    title_ko: 파일의 확장 속성을 바꿀 때마다 감사 기록을 남김
+    severity: medium
+    area: logs
+    checks: [audit.calls-audited]
+    params:
+      audit.calls-audited: {group: xattr}
   - id: RHEL-09-654030
     title: Every use of umount is audited
     title_ko: umount 명령을 쓸 때마다 감사 기록을 남김
@@ -1627,6 +1800,38 @@ controls:
     checks: [audit.command-audited]
     params:
       audit.command-audited: {path: /usr/sbin/setsebool}
+  - id: RHEL-09-654065
+    title: Every file that is deleted or renamed is audited
+    title_ko: 파일을 삭제하거나 이름을 바꿀 때마다 감사 기록을 남김
+    severity: medium
+    area: logs
+    checks: [audit.calls-audited]
+    params:
+      audit.calls-audited: {group: delete}
+  - id: RHEL-09-654070
+    title: Every refused attempt to open or change a file is audited
+    title_ko: 파일을 열거나 바꾸려다 거부될 때마다 감사 기록을 남김
+    severity: medium
+    area: logs
+    checks: [audit.calls-audited]
+    params:
+      audit.calls-audited: {group: denied-access}
+  - id: RHEL-09-654075
+    title: Every removal of a kernel module is audited
+    title_ko: 커널 모듈을 제거할 때마다 감사 기록을 남김
+    severity: medium
+    area: logs
+    checks: [audit.calls-audited]
+    params:
+      audit.calls-audited: {group: module-remove}
+  - id: RHEL-09-654080
+    title: Every kernel module that is loaded is audited
+    title_ko: 커널 모듈을 적재할 때마다 감사 기록을 남김
+    severity: medium
+    area: logs
+    checks: [audit.calls-audited]
+    params:
+      audit.calls-audited: {group: module-load}
   - id: RHEL-09-654085
     title: Every use of chage is audited
     title_ko: chage 명령을 쓸 때마다 감사 기록을 남김
@@ -1651,6 +1856,22 @@ controls:
     checks: [audit.command-audited]
     params:
       audit.command-audited: {path: /usr/bin/crontab}
+  - id: RHEL-09-654097
+    title: Programs that cron runs are audited
+    title_ko: cron이 실행하는 프로그램의 감사 기록을 남김
+    severity: medium
+    area: logs
+    checks: [audit.calls-audited]
+    params:
+      audit.calls-audited: {group: cron}
+  - id: RHEL-09-654100
+    title: Every use of gpasswd is audited
+    title_ko: gpasswd 명령을 쓸 때마다 감사 기록을 남김
+    severity: medium
+    area: logs
+    checks: [audit.path-audited]
+    params:
+      audit.path-audited: {path: /usr/bin/gpasswd, perms: x}
   - id: RHEL-09-654105
     title: Every use of kmod is audited
     title_ko: kmod 명령을 쓸 때마다 감사 기록을 남김
@@ -1819,6 +2040,22 @@ controls:
     checks: [audit.command-audited]
     params:
       audit.command-audited: {path: /usr/sbin/shutdown}
+  - id: RHEL-09-654205
+    title: Every use of the umount system call is audited
+    title_ko: umount 시스템 호출을 쓸 때마다 감사 기록을 남김
+    severity: medium
+    area: logs
+    checks: [audit.calls-audited]
+    params:
+      audit.calls-audited: {group: umount}
+  - id: RHEL-09-654210
+    title: Every use of the umount2 system call is audited
+    title_ko: umount2 시스템 호출을 쓸 때마다 감사 기록을 남김
+    severity: medium
+    area: logs
+    checks: [audit.calls-audited]
+    params:
+      audit.calls-audited: {group: umount2}
   - id: RHEL-09-654215
     title: Changes to /etc/sudoers are audited
     title_ko: /etc/sudoers의 변경을 감사 기록에 남김
@@ -1875,3 +2112,43 @@ controls:
     checks: [audit.path-audited]
     params:
       audit.path-audited: {path: /etc/shadow, perms: wa}
+  - id: RHEL-09-654250
+    title: Changes to /var/log/faillock are audited
+    title_ko: /var/log/faillock의 변경을 감사함
+    severity: medium
+    area: logs
+    checks: [audit.path-audited]
+    params:
+      audit.path-audited: {path: /var/log/faillock, perms: wa}
+  - id: RHEL-09-654255
+    title: Changes to /var/log/lastlog are audited
+    title_ko: /var/log/lastlog의 변경을 감사함
+    severity: medium
+    area: logs
+    checks: [audit.path-audited]
+    params:
+      audit.path-audited: {path: /var/log/lastlog, perms: wa}
+  - id: RHEL-09-654265
+    title: The kernel stops the host when it cannot record audit events
+    title_ko: 감사 기록을 남길 수 없으면 커널이 호스트를 멈춤
+    severity: medium
+    area: logs
+    checks: [audit.rules-setting]
+    params:
+      audit.rules-setting: {setting: failure, value: "2"}
+  - id: RHEL-09-654270
+    title: The login that audit records name cannot be changed
+    title_ko: 감사 기록에 남는 로그인 사용자를 바꿀 수 없음
+    severity: medium
+    area: logs
+    checks: [audit.rules-setting]
+    params:
+      audit.rules-setting: {setting: loginuid_immutable, value: "yes"}
+  - id: RHEL-09-654275
+    title: The audit rules cannot be changed until a reboot
+    title_ko: 재부팅하기 전에는 감사 규칙을 바꿀 수 없음
+    severity: medium
+    area: logs
+    checks: [audit.rules-setting]
+    params:
+      audit.rules-setting: {setting: immutable, value: "yes"}

@@ -229,8 +229,8 @@ More of the STIG for RHEL 9, policy packs that can use the parameterized checks,
 
 Candidates for a later 1.x:
 
-- More of the STIG for RHEL 9 (`stig-rhel9`, [docs/stig.md](stig.md#rhel-9), has 233 of its 445 controls): the audit rules for
-  system calls and auditd.conf are the largest groups left.
+- More of the STIG for RHEL 9 (`stig-rhel9`, [docs/stig.md](stig.md#rhel-9), has 268 of its 445 controls): the owners
+  and modes of commands and libraries, the graphical session, FIPS and sudo are not checked yet.
 - PostgreSQL as an option.
 - Roles beyond viewer, operator and admin, and OIDC inside vmsctl: not now ([ADR 0015](adr/0015-dashboard-sign-in.md); an
   authenticating proxy works today).
