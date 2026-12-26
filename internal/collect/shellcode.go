@@ -138,6 +138,7 @@ type shellReader struct {
 	extglob  bool       // *(a) may be a pattern
 	first    *shellNode // of the commands that the shell reads together, before it runs any of them
 	defines  []string   // see shellNode
+	parens   bool       // there is a (( since first, which vmsctl may read where the shell cannot
 	returned bool       // the line has a carriage return at its end, which is a word
 	invalid  bool       // a syntax error (a &; b), so the shell runs nothing of what follows; or the body of a function is a (( ))
 }
@@ -204,7 +205,29 @@ func (p *shellReader) open() bool {
 }
 
 // between reports whether the shell runs what it has read before it reads on. An alias, or an extglob, counts from there.
-func (p *shellReader) between() bool { return len(p.blocks) == 1 && p.op == "" && p.header == "" }
+func (p *shellReader) between() bool {
+	return len(p.blocks) == 1 && p.op == "" && p.header == ""
+}
+
+// certain reports whether the shell gets to the command that run is called for, whatever else it reads together with
+// it: it is in no block or list, and only the definitions of functions are before it there. After another command
+// it may not, as an error in an expansion or an assignment ends the list; one of its own does too. A line that
+// the shell cannot read is noted once the file is read.
+func (p *shellReader) certain() bool {
+	list := p.blocks[0].node.parts[0].nodes
+	if p.parens || p.confused || p.deep || p.open() || len(list) == 0 || list[len(list)-1] != p.node || p.node.op != "" || p.node.cmd.mayFail {
+		return false
+	}
+	for k := len(list) - 1; list[k] != p.first; k-- {
+		if k == 0 || list[k-1].function == "" {
+			return false
+		}
+	}
+	return !slices.ContainsFunc(p.node.cmd.words, func(w shellWord) bool {
+		m := shellAssignRe.FindStringSubmatch(w.text)
+		return strings.ContainsAny(w.raw, "$`(") || m != nil && m[1] != "TMOUT"
+	})
+}
 
 // within reports whether any open block satisfies f.
 func (p *shellReader) within(f func(shellBlock) bool) bool { return slices.ContainsFunc(p.blocks, f) }
@@ -368,13 +391,14 @@ func (p *shellReader) arm(patterns []shellWord) {
 // line reads one logical line.
 func (p *shellReader) line(code string) {
 	if p.between() {
-		p.first, p.defines = nil, nil
+		p.first, p.defines, p.parens = nil, nil, false
 	}
 	defer func() {
 		if p.first != nil {
 			p.first.defines = p.defines
 		}
 	}()
+	p.parens = p.parens || strings.Contains(code, "((")
 	var cmd shellCommand
 	flush := func() *shellNode {
 		p.invalid = p.invalid || len(cmd.words) == 1 && slices.Contains([]string{"function", "case", "for", "select"}, cmd.words[0].raw)
@@ -1120,6 +1144,7 @@ type shellFile struct {
 	reader    *shellReader
 	src       string        // the line being read
 	cond      bool          // it may not run
+	outer     bool          // the line that sources the file may not run
 	end       string        // the return before it that some sessions may take
 	sourceEnd string        // the same, for the files the line sources
 	sourced   bool          // another file sources this one
@@ -1380,8 +1405,22 @@ func (c *shellFile) assign(w shellWord, readonly bool) {
 	}
 }
 
+// goesOn takes back that the changes to TMOUT from the given ones on are certain: they are on a line that a block or
+// list goes on after, and the shell runs nothing of it when it cannot read the rest.
+func (c *shellFile) goesOn(event, listed int) {
+	if c.reader.between() {
+		return
+	}
+	for k := range c.scanner.events[event:] {
+		c.scanner.events[event+k].cond = c.cond
+	}
+	for k := range c.scanner.env.TMOUT[listed:] {
+		c.scanner.env.TMOUT[listed+k].Conditional = c.cond
+	}
+}
+
 func (c *shellFile) event(e shellEvent) {
-	e.cond, e.end, e.source, e.node = c.cond, c.mayEnd(), c.src, c.reader.node
+	e.cond, e.end, e.source, e.node = c.outer || c.cond && !c.reader.certain(), c.mayEnd(), c.src, c.reader.node
 	s := c.scanner
 	s.events = append(s.events, e)
 	if e.kind != "readonly" {

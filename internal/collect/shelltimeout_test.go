@@ -413,7 +413,7 @@ func TestShellEnvFunctionOfAlias(t *testing.T) {
 		"in a block that does not run":  {alias, "if false; then\n g() { :; }\nfi\nTMOUT=600", "unknown"},
 		"in a function":                 {alias, "f() {\n g() { :; }\n}\nTMOUT=600", "unknown"},
 		"in a subshell that defines it": {alias, "( g() { :; } )\nTMOUT=600", "unknown"},
-		"after it on the line":          {alias, "TMOUT=600; g() (:)", ""},
+		"after it on the line":          {alias, "TMOUT=600; g() (:)", "unknown"},
 		"after an &&":                   {alias, ": && " + function, "unknown"},
 		"after it":                      {alias, "TMOUT=600\ng() { :; }", "600"},
 		"of a file after it":            {"TMOUT=600\n" + alias, "g() { :; }", "600"},
@@ -650,4 +650,29 @@ func TestShellEnvQuotedBlockWords(t *testing.T) {
 			"eval 'exec sh'\nTMOUT=600", "eval return\nTMOUT=600", "f() { exec sh; }\neval f\nTMOUT=600", "eval 'g() { unset TMOUT; }'\nTMOUT=600\ng", "eval 'g() { :; }\nTMOUT=600",
 		},
 	})
+}
+
+// What is on the line of TMOUT besides it.
+func TestShellEnvLineOfTMOUT(t *testing.T) {
+	checkLeft(t, map[string][]string{
+		"600": {
+			"TMOUT=600; f() { :; }", "f() { :; }; TMOUT=600", "f() {\n :\n}; TMOUT=600", "f() { :; }; g() ( : ); TMOUT=600", "export TMOUT=600; f() { :; }", "readonly TMOUT=600; f() { :; }; TMOUT=0",
+			"TMOUT=600; if :; then :; fi", "TMOUT=600; f() { x=${y:?z}; }", "f() { :; } & TMOUT=600",
+		},
+		"": {
+			"f() { TMOUT=600; }", "TMOUT=600; f() { TMOUT=0; }; f", "TMOUT=600; f() { TMOUT=0; }", "TMOUT=600; f() { :; }; unset TMOUT", "TMOUT=600 | f() { :; }", "TMOUT=600 & f() { :; }", "f() { :; } | TMOUT=600", "f() { :; } || TMOUT=600",
+			"[ -r /x ] && TMOUT=600; f() { :; }", "[ -r /x ] && { TMOUT=600; f() { :; }; }", "if false; then TMOUT=600; f() { :; }; fi", "f() { false; }; f && TMOUT=600", "TMOUT=600 f; f() { :; }",
+			"return; TMOUT=600; f() { :; }", "[ -r /etc/profile ] && return; TMOUT=600; f() { :; }", "f() { :; }; return; TMOUT=600",
+			": ${x:?}; f() {\n :\n}; TMOUT=600", "X=1; readonly X\nX=2; f() {\n :\n}; TMOUT=600", "X=1; readonly X\nf() { :; }; X=2 TMOUT=600", "f() { :; }; a[0/0]=1 TMOUT=600",
+			// An error, of the shell that reads the line or runs it, takes the rest of it along.
+			"TMOUT=600; f() {\n ((a) (b))\n}", "f() {\n ((a) (b))\n}; TMOUT=600", "TMOUT=600; f() {\n :\n}", "TMOUT=600; f() { :; } &&\n((a) (b))",
+			"TMOUT=600; f() { :; }; ((a) (b))", "f() { :; }; ((a) (b)); TMOUT=600", "export TMOUT=600 $((08)); f() { :; }", "export TMOUT=600 ${x:?}; f() { :; }", ": ${x:?}; f() { :; }; TMOUT=600", "X=1; readonly X; X=2; f() { :; }; TMOUT=600",
+		},
+		"unknown": {"TMOUT=600; f() { :; } )", "TMOUT=600; f() { }", "alias g='a b'\nTMOUT=600; g() { :; }"},
+	})
+	// Not of a file that may not be read.
+	f, env := startupFacts(t, map[string]string{"/etc/profile.d/a.sh": "[ -r /x ] && . /etc/x", "/etc/x": "TMOUT=600; f() { :; }"})
+	if got := systemTMOUT(f, env); got != "" {
+		t.Errorf("in a file that may not be read: TMOUT %q", got)
+	}
 }

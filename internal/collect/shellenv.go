@@ -455,7 +455,7 @@ func (s *shellScanner) file(name string, cond bool, end string, depth int) {
 	depthBlocks := 0
 	var openers []opener // the blocks still open
 	lines, understood := s.logicalLines(name, label, data)
-	c := &shellFile{scanner: s, end: end, sourced: depth > 0}
+	c := &shellFile{scanner: s, outer: cond, end: end, sourced: depth > 0}
 	run := c.command
 	if name == envFile { // pam_env runs no commands
 		run = func(shellCommand) {}
@@ -491,7 +491,9 @@ func (s *shellScanner) file(name string, cond bool, end string, depth int) {
 			c.reader.extglob = s.extglob
 		}
 		s.extglob = s.extglob || strings.Contains(l.raw, "extglob")
+		events, listed := len(s.events), len(s.env.TMOUT)
 		c.reader.line(l.raw)
+		c.goesOn(events, listed)
 		if name == envFile { // no shell reads it: each line stands alone
 			tree.parts = append(tree.parts, c.reader.blocks[0].node.parts...)
 			c.reader = newShellReader(run, func(string) {}, &s.nodes)
