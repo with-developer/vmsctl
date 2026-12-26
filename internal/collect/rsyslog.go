@@ -56,7 +56,7 @@ var (
 	rsyslogAction = regexp.MustCompile(`action\s*\(([^)]*)\)`)
 	rsyslogFile   = regexp.MustCompile(`file\s*=\s*"([^"]*)"`)
 	rsyslogType   = regexp.MustCompile(`type\s*=\s*"([^"]*)"`)
-	rsyslogInc    = regexp.MustCompile(`(?i)^include\s*\([^)]*?\bfile\s*=\s*"([^"]*)"`)
+	rsyslogInc    = regexp.MustCompile(`(?i)^include\s*\([^)]*?\bfile\s*=\s*"([^"\\]*)"`) // no escape, as in "/etc/x\056conf"
 	// The modules that listen, and the directives of the old syntax that open a port. An underscore or letter before or after makes it another name.
 	rsyslogInput = regexp.MustCompile(`(?i)\b(im(?:tcp|udp|relp|ptcp|gssapi|dtls|http|czmq|zmq3|3195))\b|(\$[a-z0-9]*serverrun)\b`)
 	// An include that is not a whole statement in one line, and a module whose name comes from the environment (in backticks), has an escape or is in the next line.

@@ -112,6 +112,7 @@ func TestRsyslogNetworkInputs(t *testing.T) {
 		{"a # in the name of an include", "$IncludeConfig /etc/hunter2/a#b.conf", "? " + include + ":1: an include or a module that vmsctl does not follow"},
 		{"a module with an escape", `module(load="im\164cp")`, "? " + include + ":1: an include or a module that vmsctl does not follow"},
 		{"an input with an escape", `input(type="im\164cp" port="514")`, "? " + include + ":1: an include or a module that vmsctl does not follow"},
+		{"an include with an escape", `include(file="/etc/x/z\056conf")`, "? " + include + ":1: an include or a module that vmsctl does not follow"},
 		{"an escape in the next line", "module(load=\n\"im\\164cp\")", "? " + include + ":1: an include or a module that vmsctl does not follow"},
 		{"an escape elsewhere", `input(type="imfile" tag="a\tb")`, ""},
 		{"ZeroMQ", `input(type="imczmq" endpoints="@tcp://*:24555")`, "imczmq:1"},
