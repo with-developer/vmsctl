@@ -37,7 +37,7 @@ function remembered(): string {
   }
 }
 
-/** Knows the profiles of the latest scans and which one the pages show. */
+/** Knows the profiles that hosts have results of and which one the pages show. */
 export function ProfileProvider({ children }: { children: ReactNode }) {
   const [list, setList] = useState<ProfileList | null>(null);
   const [selected, setSelected] = useState("");
@@ -48,7 +48,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let alive = true;
-    // The profiles of the latest scans change as hosts scan: ask again now and then, and when the tab is shown again.
+    // The profiles change as hosts scan: ask again now and then, and when the tab is shown again.
     const load = () =>
       api.profiles().then(
         (l) => {

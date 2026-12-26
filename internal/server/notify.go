@@ -89,7 +89,7 @@ type Event struct {
 // WaiverFields are fields of a Waiver in JSON, by the names the read API gives them.
 type WaiverFields map[string]json.RawMessage
 
-// RegressedEntry is a control that is FAIL or ERROR now and was not in the host's previous scan.
+// RegressedEntry is a control that is FAIL or ERROR now and was not in the host's previous scan with the profile.
 type RegressedEntry struct {
 	Profile  string `json:"profile"`
 	ID       string `json:"id"`
@@ -395,8 +395,8 @@ func firstThree(names []string) string {
 	return strings.Join(names, ", ")
 }
 
-// regressedIn lists the controls that are FAIL or ERROR in a scan and were not in the host's scan before it.
-// A control the previous scan did not have (a new rule, another profile) is not a regression of the host. Both scans are judged as
+// regressedIn lists the controls that are FAIL or ERROR in a scan and were not in the host's scan with their profile before it.
+// A control the previous scan did not have (a new rule) is not a regression of the host, nor is one of a profile it had no scan with. Both scans are judged as
 // of their receive times (ADR 0023): a control a server waiver covered when the new scan arrived did not get worse, and one that was
 // covered in the previous scan and is not any more did.
 func (s *Store) regressedIn(ctx context.Context, scanRow, hostRow int64) ([]RegressedEntry, error) {
@@ -406,8 +406,9 @@ func (s *Store) regressedIn(ctx context.Context, scanRow, hostRow int64) ([]Regr
 		SELECT c.profile AS profile, c.control_id AS control_id, c.title, c.severity,
 		  `+verdictSQL("p", "prev.host_row", "prev.received_at")+` AS old, `+verdictSQL("c", "cur.host_row", "cur.received_at")+` AS new
 		FROM scans cur
-		JOIN scans prev ON prev.id = (SELECT id FROM scans WHERE host_row = cur.host_row AND (received_at, id) < (cur.received_at, cur.id) ORDER BY received_at DESC, id DESC LIMIT 1)
-		JOIN scan_controls c ON c.scan_row = cur.id AND c.status IN ('FAIL', 'ERROR')
+		CROSS JOIN profile_scans of ON of.scan_row = cur.id
+		CROSS JOIN scans prev ON prev.id = `+resultBefore("cur.host_row", "of.profile", "cur.received_at", "cur.id")+`
+		JOIN scan_controls c ON c.scan_row = cur.id AND c.profile = of.profile AND c.status IN ('FAIL', 'ERROR')
 		JOIN scan_controls p ON p.scan_row = prev.id AND p.profile = c.profile AND p.control_id = c.control_id
 		WHERE cur.id = ? AND cur.host_row = ?
 		) WHERE new IN ('FAIL', 'ERROR') AND old NOT IN ('FAIL', 'ERROR') ORDER BY profile, control_id`, scanRow, hostRow)
@@ -434,15 +435,15 @@ type quiet struct {
 func (q quiet) stateName() string  { return "silent-" + strconv.FormatInt(q.host, 10) }
 func (q quiet) stateValue() string { return q.received + "|" + strconv.FormatInt(q.scan, 10) }
 
-// quietHosts lists the hosts whose latest scan is older than StaleAfter.
+// quietHosts lists the hosts whose latest scan, with whatever profile, is older than StaleAfter: a host that scans is not silent.
 func (n *Notifier) quietHosts(ctx context.Context) ([]quiet, error) {
 	st := n.Store
 	after := n.StaleAfter
 	if after <= 0 {
-		after = 7 * 24 * time.Hour
+		after = defaultStaleAfter
 	}
 	cutoff := st.now().UTC().Add(-after).Format(stampLayout)
-	rs, err := st.db.QueryContext(ctx, `SELECT h.id, h.name, h.host_id, l.id, s.received_at FROM hosts h JOIN (`+latestScans+`) l ON l.host_row = h.id JOIN scans s ON s.id = l.id WHERE s.received_at < ? ORDER BY h.id`, cutoff)
+	rs, err := st.db.QueryContext(ctx, `SELECT h.id, h.name, h.host_id, l.id, l.received_at FROM hosts h JOIN (`+latestAnyScans+`) l ON l.host_row = h.id WHERE h.kind = '`+kindHost+`' AND l.received_at < ? ORDER BY h.id`, cutoff)
 	if err != nil {
 		return nil, err
 	}

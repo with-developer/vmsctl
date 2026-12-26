@@ -3,7 +3,7 @@ import { dictionaries, initialLang, otherLang, translate } from "./i18n";
 
 describe("i18n", () => {
   it("fills slots and falls back to the key", () => {
-    expect(translate("en", "overview.stale", { n: 2, days: 7 })).toBe("2 hosts have not reported for 7 days");
+    expect(translate("en", "overview.stale", { n: 2, days: 7 })).toBe("2 hosts have had no new result for 7 days");
     expect(translate("ko", "ago.hours", 3)).toBe("3시간 전");
     expect(translate("en", "host.waived", { reason: "legacy", expires: "2027-01-01" })).toBe("Waived on the host (vmsctl.yaml): legacy (until 2027-01-01)");
     expect(translate("en", "no.such.key")).toBe("no.such.key");
@@ -16,7 +16,7 @@ describe("i18n", () => {
   it("uses the singular for exactly one in English", () => {
     expect(translate("en", "profile.hosts", 1)).toBe("1 host");
     expect(translate("en", "profile.hosts", 12)).toBe("12 hosts");
-    expect(translate("en", "overview.stale", { n: 1, days: 7 })).toBe("1 host has not reported for 7 days");
+    expect(translate("en", "overview.stale", { n: 1, days: 7 })).toBe("1 host has had no new result for 7 days");
     expect(translate("ko", "profile.hosts", 1)).toBe("호스트 1대");
   });
   it("tells a first run to create tokens in the server's own database", () => {

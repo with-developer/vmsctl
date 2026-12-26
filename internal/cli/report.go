@@ -2,11 +2,14 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -31,7 +34,8 @@ no server, so it can be mailed to an auditor or archived.
 
 With --server, the results are the latest one of every host of a fleet server
 that matches (--label, --kind, --profile), read with a read token (scope api).
-They are checked here as result files are, with this vmsctl's rules.
+They are checked here as result files are, with this vmsctl's rules. A host that
+sends its profiles in separate scans has its latest result of each in the report.
 
 A control that a waiver kept by the server covers now, and that the host
 reported as FAIL or MANUAL, is WAIVED in the report as it is in the dashboard,
@@ -65,9 +69,9 @@ not well formed, are rejected.`,
 	fl.StringVar(&srv.pin, "pin", "", `with --server: trust the server's public key ("sha256/<base64>") instead of the system roots`)
 	fl.StringVar(&srv.label, "label", "", `with --server: only hosts with this label ("key=value")`)
 	fl.StringVar(&srv.kind, "kind", "host", `with --server: "host" or "image"`)
-	fl.StringVar(&srv.profile, "profile", "", "with --server: only this profile's controls, and only the hosts whose latest result has them")
+	fl.StringVar(&srv.profile, "profile", "", "with --server: only this profile's controls, of the hosts that have a result of it")
 	fl.BoolVar(&srv.noWaivers, "no-server-waivers", false, "with --server: leave out the waivers kept by the server, for what the hosts themselves reported")
-	fl.IntVar(&srv.staleDays, "stale-days", 7, "with --server: the report notes a host that has not reported for this many days")
+	fl.IntVar(&srv.staleDays, "stale-days", 7, "with --server: the report notes a host that has not reported (the profile) for this many days")
 	return cmd
 }
 
@@ -132,7 +136,7 @@ func serverInputs(cmd *cobra.Command, srv reportServer, builtin *engine.Content)
 	if err != nil {
 		return nil, nil, err
 	}
-	hosts, err := reader.Hosts(cmd.Context(), push.HostQuery{Label: srv.label, Kind: srv.kind, StaleDays: srv.staleDays, Waivers: !srv.noWaivers}, maxReportHosts)
+	hosts, err := reader.Hosts(cmd.Context(), push.HostQuery{Label: srv.label, Kind: srv.kind, StaleDays: srv.staleDays, Waivers: !srv.noWaivers, Profile: cmp.Or(srv.profile, "all")}, maxReportHosts)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -149,35 +153,72 @@ func serverInputs(cmd *cobra.Command, srv reportServer, builtin *engine.Content)
 		waivers = false
 		fmt.Fprintln(cmd.ErrOrStderr(), "vmsctl: the server does not say which waivers it keeps (it is older than 1.2): the report has what the hosts reported")
 	}
-	other := 0
+	other, twice := 0, 0
 	for _, h := range hosts {
-		doc, err := reader.Result(cmd.Context(), h.LatestScan, output.MaxResultSize)
-		if err == nil {
-			var res *engine.Result
-			if res, err = output.ReadResult(bytes.NewReader(doc)); err == nil {
-				if srv.profile != "" && !onlyProfile(res, srv.profile) {
-					other++
-					continue
+		scans := latestScans(h)
+		apart := len(scans) > 1 // what is said of one of them names its profiles
+		if srv.profile != "" {
+			scans = slices.DeleteFunc(scans, func(l latestScan) bool { return l.profiles != nil && !slices.Contains(l.profiles, srv.profile) })
+			for i := range scans {
+				if scans[i].profiles != nil {
+					scans[i].profiles = []string{srv.profile}
 				}
-				output.TrustTitles(res, builtin)
-				output.TrustFixes(res, builtin)
-				in := output.ReportInput{Name: h.Name, Result: res}
-				if waivers {
-					if n, err := waiveOnServer(&in, h.ServerWaivers, srv.profile); n > 0 {
-						leaveOut("%d waiver(s) the server gives for %s are not applied; the first: %v.", n, h.Name, err)
-					}
-				}
-				inputs = append(inputs, in)
-				if h.Stale {
-					notes = append(notes, fmt.Sprintf("%s has sent no result for %d days or more: its latest came on %s.", h.Name, srv.staleDays, day(h.LastScanAt)))
-				}
-				continue
+			}
+			if len(scans) == 0 {
+				other++
 			}
 		}
-		leaveOut("%s is left out: its latest result (scan %d) could not be read: %v.", h.Name, h.LatestScan, err)
+		in := 0
+		for i, l := range scans {
+			result := "result"
+			if apart {
+				result += " of " + strings.Join(l.profiles, ", ")
+			}
+			res, err := storedResult(cmd.Context(), reader, l.scan, builtin)
+			if err != nil {
+				leaveOut("%s is left out: its latest %s (scan %d) could not be read: %v.", h.Name, result, l.scan, err)
+				continue
+			}
+			switch of := l.profiles; {
+			case of == nil && srv.profile == "": // whatever it has
+			case of == nil && !onlyProfiles(res, []string{srv.profile}):
+				other++
+				continue
+			case of != nil && !onlyProfiles(res, of):
+				leaveOut("%s is left out: scan %d has no control of %s, and the server says it does.", h.Name, l.scan, strings.Join(of, ", "))
+				continue
+			}
+			input := output.ReportInput{Name: h.Name, Result: res}
+			if len(scans) > 1 {
+				input.Name = strings.Join(l.profiles, ", ") // beside the host's name, which its other results have too
+			}
+			if waivers {
+				list := slices.DeleteFunc(slices.Clone(h.ServerWaivers), func(w push.ServerWaiver) bool {
+					if srv.profile != "" && w.Profile != srv.profile {
+						return true // the report does not have its control
+					}
+					of := slices.IndexFunc(scans, func(l latestScan) bool { return slices.Contains(l.profiles, w.Profile) })
+					return max(of, 0) != i // one of no result here is tried on the first, to say that it is not applied
+				})
+				if n, err := waiveOnServer(&input, list); n > 0 {
+					leaveOut("%d waiver(s) the server gives for %s are not applied; the first: %v.", n, h.Name, err)
+				}
+			}
+			inputs = append(inputs, input)
+			in++
+			if l.stale {
+				notes = append(notes, fmt.Sprintf("%s has sent no %s for %d days or more: its latest came on %s.", h.Name, result, srv.staleDays, day(l.receivedAt)))
+			}
+		}
+		if in > 1 {
+			twice++
+		}
 	}
 	if other > 0 {
-		leaveOut("%d host(s) are left out: their latest result has no control of %s.", other, srv.profile)
+		leaveOut("%d host(s) are left out: they have no result of %s.", other, srv.profile)
+	}
+	if twice > 0 {
+		notes = append(notes, fmt.Sprintf("%d host(s) sent their profiles in separate scans: each is here once for every scan that has the latest result of a profile, and is counted as often.", twice))
 	}
 	if len(inputs) == 0 {
 		return nil, nil, errors.New("no host of the server matches")
@@ -185,13 +226,50 @@ func serverInputs(cmd *cobra.Command, srv reportServer, builtin *engine.Content)
 	return inputs, notes, nil
 }
 
-// waiveOnServer applies the waivers the server says cover a result, those of one profile when it is given, and returns how many could
-// not be, with why for the first. The answer of the server is not trusted: see output.ReportInput.WaiveOnServer.
-func waiveOnServer(in *output.ReportInput, list []push.ServerWaiver, profile string) (refused int, first error) {
-	for _, w := range list {
-		if profile != "" && w.Profile != profile {
-			continue // the report does not have its control
+// latestScan is a scan that has the latest result of some of a host's profiles: nil when the server does not say of which, so that it is
+// of whatever the scan was made with.
+type latestScan struct {
+	scan       int64
+	profiles   []string
+	receivedAt string
+	stale      bool
+}
+
+// latestScans are the scans that a host's latest results of its profiles are of: one, unless it sent the profiles in separate scans.
+func latestScans(h push.Host) []latestScan {
+	var out []latestScan
+	for _, r := range h.Results {
+		i := slices.IndexFunc(out, func(l latestScan) bool { return l.scan == r.Scan })
+		if i < 0 {
+			i, out = len(out), append(out, latestScan{scan: r.Scan, receivedAt: r.ReceivedAt, stale: r.Stale})
 		}
+		out[i].profiles = append(out[i].profiles, r.Profile)
+	}
+	if len(out) == 0 { // an older server, or a scan without controls
+		return []latestScan{{scan: h.LatestScan, receivedAt: h.LastScanAt, stale: h.Stale}}
+	}
+	return out
+}
+
+// storedResult is the result of a scan of the server, checked, with this vmsctl's texts of the built-in rules.
+func storedResult(ctx context.Context, reader *push.Reader, scan int64, builtin *engine.Content) (*engine.Result, error) {
+	doc, err := reader.Result(ctx, scan, output.MaxResultSize)
+	if err != nil {
+		return nil, err
+	}
+	res, err := output.ReadResult(bytes.NewReader(doc))
+	if err != nil {
+		return nil, err
+	}
+	output.TrustTitles(res, builtin)
+	output.TrustFixes(res, builtin)
+	return res, nil
+}
+
+// waiveOnServer applies waivers that the server says cover a result, and returns how many could not be, with why for the first. The
+// answer of the server is not trusted: see output.ReportInput.WaiveOnServer.
+func waiveOnServer(in *output.ReportInput, list []push.ServerWaiver) (refused int, first error) {
+	for _, w := range list {
 		by := w.Waiver.CreatedBy
 		who := "" // a kind this vmsctl does not know: the report says nobody rather than something wrong
 		switch by.Kind {
@@ -223,10 +301,10 @@ func day(t string) string {
 	return t
 }
 
-// onlyProfile keeps, of a result, the controls of one profile, and says whether it has any.
-func onlyProfile(res *engine.Result, profile string) bool {
-	res.Controls = slices.DeleteFunc(res.Controls, func(c engine.ControlResult) bool { return c.Profile != profile })
-	res.Profiles = slices.DeleteFunc(res.Profiles, func(p engine.ProfileInfo) bool { return p.ID != profile })
+// onlyProfiles keeps, of a result, the controls of the profiles, and says whether it has any.
+func onlyProfiles(res *engine.Result, profiles []string) bool {
+	res.Controls = slices.DeleteFunc(res.Controls, func(c engine.ControlResult) bool { return !slices.Contains(profiles, c.Profile) })
+	res.Profiles = slices.DeleteFunc(res.Profiles, func(p engine.ProfileInfo) bool { return !slices.Contains(profiles, p.ID) })
 	return len(res.Controls) > 0
 }
 

@@ -514,6 +514,113 @@ func TestReportWithServerWaivers(t *testing.T) {
 	}
 }
 
+// A host that sends its profiles in separate scans has the latest result of each in the report, with the waivers of each (#751).
+func TestReportOfProfilesInSeparateScans(t *testing.T) {
+	ctx := t.Context()
+	store, err := server.OpenStore(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	var ahead atomic.Int64 // the server's clock
+	now := func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) }
+	handler := server.New(server.Config{Store: store, Rate: 100000, Now: now}).Handler()
+	older := false // the server is one that does not say which scan each profile's result is of
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !older || r.URL.Path != "/api/v1/hosts" {
+			handler.ServeHTTP(w, r)
+			return
+		}
+		q := r.URL.Query()
+		q.Set("profile", "all")
+		r.URL.RawQuery = q.Encode()
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, r)
+		_, _ = w.Write(regexp.MustCompile(`"results":\[[^]]*\],`).ReplaceAll(rec.Body.Bytes(), nil))
+	}))
+	t.Cleanup(srv.Close)
+	ingest, _, err := store.CreateCredential(ctx, server.ScopeIngest, "fleet", "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("VMSCTL_TOKEN", ingest)
+	fixtures := filepath.Join("..", "output", "testdata", "report")
+	push := func(file string) {
+		t.Helper()
+		if code, _, stderr := run(ctx, t, "push", file, "--server", srv.URL); code != ExitOK {
+			t.Fatalf("push %s: %d %s", file, code, stderr)
+		}
+	}
+	raw, err := os.ReadFile(filepath.Join(fixtures, "web-01.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct{ Scan struct{ ID string } }
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	essentials := filepath.Join(t.TempDir(), "essentials.json")
+	if err := os.WriteFile(essentials, bytes.ReplaceAll(bytes.ReplaceAll(raw, []byte(`"kisa-2026"`), []byte(`"essentials"`)), []byte(doc.Scan.ID), []byte("another-scan")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	push(essentials)
+	ahead.Store(int64(10 * 24 * time.Hour))
+	push(filepath.Join(fixtures, "web-01.json"))
+	push(filepath.Join(fixtures, "db-01.json"))
+	until := now().UTC().AddDate(0, 0, 30).Format(time.DateOnly)
+	if _, err := store.AddWaivers(ctx, server.ActorCLI, "cli", []server.NewWaiver{{Asset: 1, Profile: "essentials", Control: "U-01", Reason: "a bastion", Expires: until}}); err != nil {
+		t.Fatal(err)
+	}
+	read, _, err := store.CreateCredential(ctx, server.ScopeAPI, "auditor", "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("VMSCTL_TOKEN", read)
+	report := func(args ...string) (reportPage, string) {
+		t.Helper()
+		code, stdout, stderr := run(ctx, t, append([]string{"report", "--server", srv.URL}, args...)...)
+		if code != ExitOK {
+			t.Fatalf("%v: code %d, %s", args, code, stderr)
+		}
+		data, _ := readReport(t, stdout)
+		return data, stderr
+	}
+	names := func(d reportPage) (out []string) {
+		for _, h := range d.Hosts {
+			out = append(out, h.Name)
+		}
+		return out
+	}
+
+	data, stderr := report()
+	if got, want := names(data), []string{"db-01", "web-01 (essentials)", "web-01 (kisa-2026)"}; !slices.Equal(got, want) || stderr != "" {
+		t.Errorf("hosts %q, want %q; stderr %q", got, want, stderr)
+	}
+	if got := data.status("web-01 (essentials)", "U-01"); !strings.HasPrefix(got, "WAIVED (was FAIL)") {
+		t.Errorf("the control waived for essentials is %s", got)
+	}
+	if got := data.status("web-01 (kisa-2026)", "U-01"); got != "FAIL" {
+		t.Errorf("the same control of kisa-2026 is %s", got)
+	}
+	notes := strings.Join(data.Notes, "\n")
+	if !strings.Contains(notes, "web-01 has sent no result of essentials for 7 days or more") || strings.Count(notes, "has sent no result") != 1 || !strings.Contains(notes, "1 host(s) sent their profiles in separate scans") {
+		t.Errorf("notes: %s", notes)
+	}
+	data, stderr = report("--profile", "essentials")
+	if got := names(data); !slices.Equal(got, []string{"web-01"}) || !strings.Contains(stderr, "1 host(s) are left out: they have no result of essentials.") || !strings.Contains(strings.Join(data.Notes, "\n"), "web-01 has sent no result of essentials for") {
+		t.Errorf("of one profile: hosts %q, notes %q, stderr %q", got, data.Notes, stderr)
+	}
+
+	// An older server has only the latest scan of the host.
+	older = true
+	if data, stderr = report("--no-server-waivers"); !slices.Equal(names(data), []string{"db-01", "web-01"}) || stderr != "" {
+		t.Errorf("an older server: hosts %q, stderr %q", names(data), stderr)
+	}
+	if code, _, stderr := run(ctx, t, "report", "--server", srv.URL, "--no-server-waivers", "--profile", "essentials"); code != ExitError || !strings.Contains(stderr, "2 host(s) are left out: they have no result of essentials.") {
+		t.Errorf("an older server, of one profile: %d %q", code, stderr)
+	}
+}
+
 func writeToken(t *testing.T, token string) string {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), "token")

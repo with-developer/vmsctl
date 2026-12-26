@@ -168,7 +168,7 @@ function Missing({ h, control }: { h: HostDetail; control: string }) {
   );
 }
 
-/** The latest scan is of other profiles than the chosen one: which, and the way to them. */
+/** The host has results of other profiles than the chosen one only: which, and the way to them. */
 function OtherProfile({ profiles }: { profiles: string[] }) {
   const { t } = useI18n();
   const { select } = useProfile();
@@ -285,11 +285,13 @@ function Changes({ state, diff, previous, waived, link }: { state: Async<Diff | 
 /**
  * "Scan now": asks the agent of the host for a scan (ADR 0014). It is offered only for a host whose agent is connected, and only to a
  * session that may ask (an operator token), to which hint says how otherwise; the server decides either way. status says how it goes.
+ * It asks for the profile that the page shows, when the agent allows it: the result is then what the page is about.
  */
 function useScanNow(hostId: number, hasAgent: boolean, onDone: () => void): { online: boolean; action: ReactNode; status: string; hint: string } {
   const { t } = useI18n();
   const session = useSession();
   const agent = useAsync(() => (hasAgent ? api.hostAgent(hostId) : Promise.resolve(null)), [hostId, hasAgent]);
+  const { selected } = useProfile();
   const [profile, setProfile] = useState("");
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState("");
@@ -316,7 +318,7 @@ function useScanNow(hostId: number, hasAgent: boolean, onDone: () => void): { on
   }, [awaiting, job?.id, job?.state]);
 
   if (!data || !data.online || data.profiles.length === 0) return { online: false, action: null, status: "", hint: "" };
-  const chosen = data.profiles.includes(profile) ? profile : data.profiles[0];
+  const chosen = [profile, selected].find((p) => data.profiles.includes(p)) ?? data.profiles[0];
   const ask = async () => {
     setBusy(true);
     setRefused("");

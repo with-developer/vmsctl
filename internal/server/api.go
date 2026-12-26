@@ -121,7 +121,7 @@ func (s *Server) selectedProfile(r *http.Request) (string, error) {
 	return uses[0].ID, nil
 }
 
-// handleProfiles lists the profiles of the latest scans with the number of hosts, and the one the pages show without
+// handleProfiles lists the profiles that hosts have results of with the number of hosts, and the one the pages show without
 // a choice; and how many hosts and images there are, whatever they scanned with.
 func (s *Server) handleProfiles(w http.ResponseWriter, r *http.Request) {
 	uses, err := s.cfg.Store.Profiles(r.Context())

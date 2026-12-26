@@ -42,18 +42,20 @@ func (c Counts) Score() *float64 {
 	return &v
 }
 
-// HostSummary is one host as the list shows it: its latest scan, counted.
+// HostSummary is one host as the list shows it: its latest result of a profile, or of each profile, counted.
 type HostSummary struct {
-	ID         int64    `json:"id"`
-	Name       string   `json:"name"`
-	HostID     string   `json:"hostId"`
+	ID     int64  `json:"id"`
+	Name   string `json:"name"`
+	HostID string `json:"hostId"`
+	// LatestScan is the host's latest scan with the profile, LastScanAt when it was received, and Stale that this was too long ago. For
+	// every profile, and for a host that has no result of the profile, they are of its latest scan with any.
 	LastScanAt string   `json:"lastScanAt"`
 	LatestScan int64    `json:"latestScan"`
 	Counts     Counts   `json:"counts"`
 	Score      *float64 `json:"score"`
 	Stale      bool     `json:"stale"`
-	// Profile is the profile the counts are of ("" counts every profile of the scan); OtherProfile is true for a
-	// host whose latest scan has no control of it, so it has no counts here.
+	// Profile is the profile the counts are of ("" counts the latest result of every profile); OtherProfile is true for a
+	// host that has results of other profiles only, so it has no counts here.
 	Profile      string `json:"profile"`
 	OtherProfile bool   `json:"otherProfile"`
 	// Signed is true when the host signs its results; KeyFingerprint names the key it registered.
@@ -64,22 +66,35 @@ type HostSummary struct {
 	Labels map[string]string `json:"labels,omitempty"`
 	// Kind is "host", or "image" for a container image (ADR 0016).
 	Kind string `json:"kind"`
-	// ImageRef and ImageDigest are what the latest scan of an image was of (empty for a host).
+	// Results are the host's latest result of each profile, whichever the counts are of.
+	Results []ProfileResult `json:"results"`
+	// ImageRef and ImageDigest are what LatestScan of an image was of (empty for a host).
 	ImageRef    string `json:"imageRef,omitempty"`
 	ImageDigest string `json:"imageDigest,omitempty"`
 	// AgentOnline is true when the host's agent polled lately (ADR 0014).
 	AgentOnline bool `json:"agentOnline"`
-	// Trend is the pass rate of the host's latest scans, oldest first (at most trendScans); scans with nothing
+	// Trend is the pass rate of the host's latest scans with the profile, oldest first (at most trendScans); scans with nothing
 	// decided are left out. It is set for the hosts of a list page, not for the export.
 	Trend []float64 `json:"trend,omitempty"`
 	// WaivedOnServer is how many of the counted controls read WAIVED because of a waiver of the server, for the export.
 	WaivedOnServer int `json:"-"`
-	// ServerWaivers are the waivers of the server that cover a control of the latest scan now, of every profile, when
+	// ServerWaivers are the waivers of the server that cover a control of the Results now, of every profile, when
 	// HostFilter.Waivers asks for them: then never nil (the JSON is [], not null).
 	ServerWaivers []HostWaiver `json:"serverWaivers,omitzero"`
 }
 
-// HostWaiver is a control of a host's latest scan that a waiver of the server covers now.
+// ProfileResult is the latest result that a host has of a profile: the scan it is of, when that was received, and whether that is so
+// long ago that the result is stale.
+type ProfileResult struct {
+	Profile    string `json:"profile"`
+	Scan       int64  `json:"scan"`
+	ReceivedAt string `json:"receivedAt"`
+	Stale      bool   `json:"stale"`
+
+	imageRef, imageDigest string
+}
+
+// HostWaiver is a control of a host's latest results that a waiver of the server covers now.
 type HostWaiver struct {
 	Profile string        `json:"profile"`
 	Control string        `json:"control"`
@@ -95,13 +110,13 @@ type HostFilter struct {
 	Label      string        // "key=value": only the hosts with that label
 	Query      string        // part of the host name
 	Status     string        // "failing" (a FAIL control), "stale", or "" for all
-	StaleAfter time.Duration // a host that has not reported for this long is stale (7 days when 0)
+	StaleAfter time.Duration // a result that is older than this is stale (7 days when 0)
 	Limit      int           // 100 when 0, at most 500 (2,000 with Waivers)
 	Offset     int
 	Profile    string // count the controls of this profile only ("" counts all of them)
 	All        bool   // every match: no paging (the export)
 	Sort       string // "name" (default), "score" (worst first, undecided last), "last" (longest silent first) or "recent" (newest scan first)
-	// Waivers adds each host's ServerWaivers, read in one transaction with its latest scan. A page may then have every host of a
+	// Waivers adds each host's ServerWaivers, read in one transaction with its latest results. A page may then have every host of a
 	// report (ADR 0023 §5), so that all of it is of one time, and has no trends.
 	Waivers bool
 }
@@ -119,48 +134,107 @@ const (
 	kindAny   = "" // for a lookup by ID, and for the commands that list everything
 )
 
-// latestScans is the latest scan of every host: the fleet. Images are not in it: nothing reports for an image on a
-// schedule, so it is never stale, and its numbers are not the fleet's. The newest scan is looked up once per host (by the index
-// scans_by_host), not once per scan.
-const latestScans = `SELECT s.id AS id, s.host_row AS host_row FROM hosts k JOIN scans s ON s.id = (SELECT id FROM scans WHERE host_row = k.id ORDER BY received_at DESC, id DESC LIMIT 1) WHERE k.kind = 'host'`
+// defaultStaleAfter is how old a result may be before it is stale, when a request does not say.
+const defaultStaleAfter = 7 * 24 * time.Hour
 
-// latestAnyScans is the latest scan of every host row of either kind, looked up as latestScans: for a lookup by ID and for the
-// counts of a page.
-const latestAnyScans = `SELECT s.id AS id, s.host_row AS host_row FROM hosts k JOIN scans s ON s.id = (SELECT id FROM scans WHERE host_row = k.id ORDER BY received_at DESC, id DESC LIMIT 1)`
+// latestAnyScans is the latest scan of every host row of either kind, whatever it was made with: when the host was last heard of. The
+// newest scan is looked up once per host (by the index scans_by_host), not once per scan.
+const latestAnyScans = `SELECT s.id AS id, s.host_row AS host_row, s.received_at AS received_at FROM hosts k JOIN scans s ON s.id = (SELECT id FROM scans WHERE host_row = k.id ORDER BY received_at DESC, id DESC LIMIT 1)`
+
+// latestResults is the latest result of every host row of either kind in each profile that it has one of: the scan, the host, its kind,
+// the profile and when the scan was received. This, and not the latest scan of a host, is what the pages are about (ADR 0028): a scan
+// with one profile says nothing of the others. The controls of a result are those of the scan and the profile. Images are not of the
+// fleet: nothing reports for an image on a schedule, so it is never stale, and its numbers are not the fleet's.
+//
+// The profiles of a host are looked up one after the other, and the latest scan of each, so that the cost does not grow with the scans.
+var latestResults = `WITH RECURSIVE used (host_row, kind, profile) AS (
+	  SELECT k.id, k.kind, (SELECT MIN(profile) FROM profile_scans WHERE host_row = k.id) FROM hosts k
+	  UNION ALL
+	  SELECT u.host_row, u.kind, (SELECT MIN(p.profile) FROM profile_scans p WHERE p.host_row = u.host_row AND p.profile > u.profile) FROM used u WHERE u.profile IS NOT NULL
+	)
+	SELECT s.id AS id, u.host_row AS host_row, u.kind AS kind, u.profile AS profile, s.received_at AS received_at
+	FROM used u CROSS JOIN scans s ON s.id = ` + latestResultOf("u.host_row", "u.profile")
+
+// latestResultOf is an SQL expression: the latest scan of a host with a profile (SQL expressions both, which may not come from a request),
+// NULL when it has none.
+func latestResultOf(host, profile string) string {
+	return `(SELECT scan_row FROM profile_scans WHERE host_row = ` + host + ` AND profile = ` + profile + ` ORDER BY received_at DESC, scan_row DESC LIMIT 1)`
+}
+
+// resultBefore is an SQL expression: the scan with the profile that the host sent before one received at a time (all SQL expressions, as
+// for latestResultOf), NULL when there is none. What a result is compared with is the one of its profile before it, whatever scans with
+// other profiles came between.
+func resultBefore(host, profile, at, scan string) string {
+	return `(SELECT scan_row FROM profile_scans WHERE host_row = ` + host + ` AND profile = ` + profile + ` AND (received_at, scan_row) < (` + at + `, ` + scan + `) ORDER BY received_at DESC, scan_row DESC LIMIT 1)`
+}
 
 // allHosts returns every host whose name contains query (and the host with id, when id is not
-// 0) with the counts of its latest scan, by the server's verdict as of at, sorted by name.
+// 0) with the counts of its latest results, by the server's verdict as of at, sorted by name.
 func (s *Store) allHosts(ctx context.Context, q queryer, at, query string, id int64, kind string, staleAfter time.Duration, profile string) ([]HostSummary, error) {
 	if staleAfter == 0 {
-		staleAfter = 7 * 24 * time.Hour
+		staleAfter = defaultStaleAfter
 	}
 	all, err := s.hostRows(ctx, q, query, id, kind)
 	if err != nil {
 		return nil, err
 	}
-	counts, onServer, err := s.countsOfLatestScans(ctx, q, at, id, kind, profile)
+	results, err := s.resultsOfHosts(ctx, q, id, kind)
 	if err != nil {
 		return nil, err
 	}
-	var scored map[int64]bool // of any profile: told apart a scan of another profile from a scan with no controls
-	if profile != "" {
-		if scored, err = s.latestScansWithControls(ctx, q, id); err != nil {
-			return nil, err
-		}
+	counts, onServer, err := s.countsOfLatestResults(ctx, q, at, id, kind, profile)
+	if err != nil {
+		return nil, err
 	}
 	cutoff := s.now().UTC().Add(-staleAfter).Format(stampLayout)
+	stale := func(h *HostSummary, received string) bool { return h.Kind != kindImage && received < cutoff } // nothing reports for an image on a schedule
 	for i := range all {
 		h := &all[i]
-		h.Counts, h.WaivedOnServer = counts[h.LatestScan], onServer[h.LatestScan]
+		h.Results = results[h.ID]
+		if h.Results == nil {
+			h.Results = []ProfileResult{}
+		}
 		h.Profile = profile
-		h.OtherProfile = profile != "" && h.Counts == nil && scored[h.LatestScan]
-		if h.Counts == nil {
+		h.OtherProfile = profile != "" && len(h.Results) > 0
+		for j := range h.Results {
+			r := &h.Results[j]
+			r.Stale = stale(h, r.ReceivedAt)
+			if r.Profile == profile {
+				h.OtherProfile = false
+				h.LatestScan, h.LastScanAt, h.ImageRef, h.ImageDigest = r.Scan, r.ReceivedAt, r.imageRef, r.imageDigest
+			}
+		}
+		if h.Counts, h.WaivedOnServer = counts[h.ID], onServer[h.ID]; h.Counts == nil {
 			h.Counts = Counts{}
 		}
 		h.Score = h.Counts.Score()
-		h.Stale = h.Kind != kindImage && (h.LastScanAt == "" || h.LastScanAt < cutoff) // nothing reports for an image on a schedule
+		h.Stale = stale(h, h.LastScanAt)
 	}
 	return all, nil
+}
+
+// resultsOfHosts are the latest results of each host of the kind ("" for either), by its row, in the order of the profiles.
+func (s *Store) resultsOfHosts(ctx context.Context, q queryer, hostRow int64, kind string) (map[int64][]ProfileResult, error) {
+	// What an image was of is after the document in the row of its scan: it is read for images only.
+	rs, err := q.QueryContext(ctx, `
+		SELECT l.host_row, l.profile, l.id, l.received_at,
+		  CASE WHEN l.kind = '`+kindImage+`' THEN (SELECT image_ref FROM scans WHERE id = l.id) ELSE '' END,
+		  CASE WHEN l.kind = '`+kindImage+`' THEN (SELECT image_digest FROM scans WHERE id = l.id) ELSE '' END
+		FROM (`+latestResults+`) l WHERE (?1 = 0 OR l.host_row = ?1) AND (?2 = '' OR l.kind = ?2) ORDER BY l.host_row, l.profile`, hostRow, kind)
+	if err != nil {
+		return nil, err
+	}
+	defer rs.Close()
+	out := map[int64][]ProfileResult{}
+	for rs.Next() {
+		var host int64
+		var r ProfileResult
+		if err := rs.Scan(&host, &r.Profile, &r.Scan, &r.ReceivedAt, &r.imageRef, &r.imageDigest); err != nil {
+			return nil, err
+		}
+		out[host] = append(out[host], r)
+	}
+	return out, rs.Err()
 }
 
 // hostRows returns the hosts allHosts does, with what their rows and latest scans say but nothing counted.
@@ -192,7 +266,7 @@ func (s *Store) hostRows(ctx context.Context, q queryer, query string, id int64,
 	return all, rs.Err()
 }
 
-// Hosts lists the hosts with the counts of their latest scan, sorted by name, and how many match.
+// Hosts lists the hosts with the counts of their latest results, sorted by name, and how many match.
 func (s *Store) Hosts(ctx context.Context, f HostFilter) ([]HostSummary, int, error) {
 	if f.Limit <= 0 {
 		f.Limit = 100
@@ -261,7 +335,7 @@ func (s *Store) Hosts(ctx context.Context, f HostFilter) ([]HostSummary, int, er
 	return page, total, nil
 }
 
-// hostsWithWaivers is allHosts and, by host, the waivers of the server that cover a control of its latest scan now: one
+// hostsWithWaivers is allHosts and, by host, the waivers of the server that cover a control of its latest results now: one
 // snapshot, so that the waivers are those of the scans the hosts are listed with.
 func (s *Store) hostsWithWaivers(ctx context.Context, f HostFilter, kind string) ([]HostSummary, map[int64][]HostWaiver, error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -274,12 +348,12 @@ func (s *Store) hostsWithWaivers(ctx context.Context, f HostFilter, kind string)
 	if err != nil {
 		return nil, nil, err
 	}
-	// From the waivers to the controls, since few controls have one, with the latest scan (as latestAnyScans) looked up for each: a
-	// join of latestAnyScans goes through every host for every waiver. waiverSQL alone says which of them applies.
+	// From the waivers to the controls, since few controls have one, with the latest result looked up for each: a join of latestResults
+	// goes through every host for every waiver. waiverSQL alone says which of them applies.
 	//nolint:gosec // waiverSQL of constants: nothing a request says is in the text
 	rs, err := tx.QueryContext(ctx, `
 		SELECT w.asset, c.profile, c.control_id, `+waiverColumns+`
-		FROM waivers w CROSS JOIN scan_controls c ON c.scan_row = (SELECT id FROM scans WHERE host_row = w.asset ORDER BY received_at DESC, id DESC LIMIT 1)
+		FROM waivers w CROSS JOIN scan_controls c ON c.scan_row = `+latestResultOf("w.asset", "w.profile")+`
 		  AND c.profile = w.profile AND c.control_id = w.control_id
 		WHERE w.id = `+waiverSQL("c", "w.asset", "?1")+` ORDER BY w.asset, c.profile, c.control_id`, at)
 	if err != nil {
@@ -315,16 +389,18 @@ func (s *Store) addTrends(ctx context.Context, page []HostSummary, profile strin
 		byHost[page[i].ID] = &page[i]
 	}
 	// The IN list is only "?" marks and the limit is a constant: nothing a request says is in the text of the query. Each host's
-	// last scans are taken from the newest back (the index scans_by_host) until there are trendScans of the profile: a short walk,
-	// unless few of the host's scans are of that profile. Each scan is judged as of its receive time: it is the host's history.
-	//nolint:gosec // only "?" marks and a constant are joined in
+	// last scans are taken from the newest back, of the profile (by the key of profile_scans) or of any (by the index scans_by_host). Each
+	// scan is judged as of its receive time: it is the host's history.
+	last := `SELECT t.scan_row FROM profile_scans t WHERE t.host_row = k.id AND t.profile = ?1 ORDER BY t.received_at DESC, t.scan_row DESC`
+	if profile == "" {
+		last = `SELECT t.id FROM scans t WHERE t.host_row = k.id ORDER BY t.received_at DESC, t.id DESC`
+	}
+	//nolint:gosec // only "?" marks and constants are joined in
 	query := `
 		WITH ranked AS MATERIALIZED (
 		  SELECT s.id AS id, s.host_row AS host_row, s.received_at AS received_at, ROW_NUMBER() OVER (PARTITION BY s.host_row ORDER BY s.received_at DESC, s.id DESC) AS rn
 		  FROM hosts k JOIN scans s ON s.id IN (
-		    SELECT t.id FROM scans t WHERE t.host_row = k.id
-		      AND (?1 = '' OR EXISTS (SELECT 1 FROM scan_controls x WHERE x.scan_row = t.id AND x.profile = ?1))
-		    ORDER BY t.received_at DESC, t.id DESC LIMIT ` + strconv.Itoa(trendScans) + `)
+		    ` + last + ` LIMIT ` + strconv.Itoa(trendScans) + `)
 		  WHERE k.id IN (` + strings.Join(marks, ",") + `)
 		)
 		SELECT r.host_row, r.rn, ` + verdictSQL("c", "r.host_row", "r.received_at") + ` AS verdict, COUNT(*) FROM ranked r JOIN scan_controls c ON c.scan_row = r.id
@@ -369,48 +445,33 @@ func likeEscape(s string) string {
 	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
 }
 
-// countsOfLatestScans counts the controls of the latest scan of every host of the kind ("" for either) by the server's verdict as of
-// at, by scan row, and those of them that a waiver of the server covers. A scan without controls of the profile has no counts.
-func (s *Store) countsOfLatestScans(ctx context.Context, q queryer, at string, hostRow int64, kind, profile string) (map[int64]Counts, map[int64]int, error) {
+// countsOfLatestResults counts the controls of the latest results of every host of the kind ("" for either) by the server's verdict as of
+// at, by host row, and those of them that a waiver of the server covers. A host without a result of the profile has no counts.
+func (s *Store) countsOfLatestResults(ctx context.Context, q queryer, at string, hostRow int64, kind, profile string) (map[int64]Counts, map[int64]int, error) {
 	rs, err := q.QueryContext(ctx, `
-		SELECT l.id, COALESCE(`+verdictLettersSQL("l.id", "l.host_row", "?3", "?2")+`, '')
-		FROM (`+latestAnyScans+` WHERE (?1 = 0 OR k.id = ?1) AND (?4 = '' OR k.kind = ?4)) l`, hostRow, profile, at, kind)
+		SELECT l.host_row, COALESCE(`+verdictLettersSQL("l.id", "l.host_row", "?3", "l.profile")+`, '')
+		FROM (`+latestResults+`) l WHERE (?1 = 0 OR l.host_row = ?1) AND (?2 = '' OR l.profile = ?2) AND (?4 = '' OR l.kind = ?4)`, hostRow, profile, at, kind)
 	if err != nil {
 		return nil, nil, err
 	}
 	defer rs.Close()
 	out, onServer := map[int64]Counts{}, map[int64]int{}
 	for rs.Next() {
-		var row int64
+		var host int64
 		var letters string
-		if err := rs.Scan(&row, &letters); err != nil {
+		if err := rs.Scan(&host, &letters); err != nil {
 			return nil, nil, err
 		}
-		if letters != "" {
-			out[row], onServer[row] = countLetters(letters)
+		counts, waived := countLetters(letters)
+		if out[host] == nil {
+			out[host] = Counts{}
 		}
+		for status, n := range counts {
+			out[host][status] += n
+		}
+		onServer[host] += waived
 	}
 	return out, onServer, rs.Err()
-}
-
-// latestScansWithControls are the latest scans of the hosts that have a control, of whatever profile.
-func (s *Store) latestScansWithControls(ctx context.Context, q queryer, hostRow int64) (map[int64]bool, error) {
-	rs, err := q.QueryContext(ctx, `
-		SELECT l.id FROM (`+latestAnyScans+`) l
-		WHERE (?1 = 0 OR l.host_row = ?1) AND EXISTS (SELECT 1 FROM scan_controls c WHERE c.scan_row = l.id)`, hostRow)
-	if err != nil {
-		return nil, err
-	}
-	defer rs.Close()
-	out := map[int64]bool{}
-	for rs.Next() {
-		var row int64
-		if err := rs.Scan(&row); err != nil {
-			return nil, err
-		}
-		out[row] = true
-	}
-	return out, rs.Err()
 }
 
 // ControlRow is one control of a scan.
@@ -440,14 +501,15 @@ type ScanRow struct {
 	ImageDigest string `json:"imageDigest,omitempty"`
 }
 
-// HostDetail is a host with the controls of its latest scan and its history, newest first.
+// HostDetail is a host with the controls of its latest results and its history, newest first.
 type HostDetail struct {
 	HostSummary
-	// Profiles are the profiles of the latest scan; Controls are those of the selected one (all of them without a choice).
+	// Profiles are those that the host has a result of; Controls are those of the selected one (all of them without a choice), and Scans
+	// the scans with it (every scan without a choice, and when the host has none with it).
 	Profiles []string     `json:"profiles"`
 	Controls []ControlRow `json:"controls"`
 	Scans    []ScanRow    `json:"scans"`
-	// Packs are the policy packs the latest scan was made with (ADR 0012, 0016), "" of none.
+	// Packs are the policy packs the latest scan was made with (ADR 0012, 0016), "" of none; without a choice, those of the latest results.
 	Packs []engine.PackInfo `json:"packs"`
 }
 
@@ -464,70 +526,90 @@ func (s *Store) Host(ctx context.Context, id int64, staleAfter time.Duration, pr
 	d.Controls = []ControlRow{}
 	d.Profiles = []string{}
 	d.Packs = []engine.PackInfo{}
-	if d.LatestScan != 0 {
-		// The packs belong to the views of a pack's profile (IDs start with x-) and to the view of every profile: on a
-		// built-in profile's page a pack would look like it governs controls it does not.
-		if profile == "" || strings.HasPrefix(profile, "x-") {
-			var raw string
-			if err := s.db.QueryRowContext(ctx, `SELECT packs FROM scans WHERE id = ?`, d.LatestScan).Scan(&raw); err != nil {
-				return nil, err
-			}
-			if raw != "" {
-				_ = json.Unmarshal([]byte(raw), &d.Packs) // written by packsJSON
-			}
-			if d.Packs == nil {
-				d.Packs = []engine.PackInfo{}
-			}
-		}
-		ps, err := s.db.QueryContext(ctx, `SELECT DISTINCT profile FROM scan_controls WHERE scan_row = ? ORDER BY profile`, d.LatestScan)
-		if err != nil {
-			return nil, err
-		}
-		defer ps.Close() // also after a panic, which the server goes on from: the database has only this connection
-		for ps.Next() {
-			var p string
-			if err := ps.Scan(&p); err != nil {
-				return nil, err
-			}
-			d.Profiles = append(d.Profiles, p)
-		}
-		if err := ps.Err(); err != nil {
-			return nil, err
-		}
-		_ = ps.Close() // the next query needs the connection
-		//nolint:gosec // verdictSQL and waiverSQL of constants: nothing a request says is in the text
-		rs, err := s.db.QueryContext(ctx, `
-			SELECT c.profile, c.control_id, c.title, c.severity, c.status, `+findingColumns+`, `+waiverColumns+`
-			FROM scan_controls c `+findingProfile+` LEFT JOIN waivers w ON w.id = `+waiverSQL("c", "?3", "?4")+`
-			WHERE c.scan_row = ?1 AND (?2 = '' OR c.profile = ?2) ORDER BY c.profile, c.control_id`, d.LatestScan, profile, id, s.stamp())
-		if err != nil {
-			return nil, err
-		}
-		defer rs.Close()
-		for rs.Next() {
-			var c ControlRow
-			var is finding
-			var w waiverScan
-			if err := rs.Scan(slices.Concat([]any{&c.Profile, &c.ID, &c.Title, &c.Severity, &is.status}, is.dest(), w.dest())...); err != nil {
-				return nil, err
-			}
-			c.Status, c.WaivedBy = w.verdict(is, c.Profile)
-			d.Controls = append(d.Controls, c)
-		}
-		if err := rs.Err(); err != nil {
-			return nil, err
-		}
-		_ = rs.Close()
+	for _, r := range d.Results {
+		d.Profiles = append(d.Profiles, r.Profile)
 	}
-	d.Scans = []ScanRow{}
+	// The packs belong to the views of a pack's profile (IDs start with x-) and to the view of every profile: on a
+	// built-in profile's page a pack would look like it governs controls it does not.
+	if profile == "" || isPack(profile) {
+		if err := s.addPacks(ctx, d); err != nil {
+			return nil, err
+		}
+	}
+	//nolint:gosec // verdictSQL and waiverSQL of constants: nothing a request says is in the text
+	rs, err := s.db.QueryContext(ctx, `
+		SELECT c.profile, c.control_id, c.title, c.severity, c.status, `+findingColumns+`, `+waiverColumns+`
+		FROM (`+latestResults+`) l CROSS JOIN scan_controls c ON c.scan_row = l.id AND c.profile = l.profile `+findingProfile+`
+		LEFT JOIN waivers w ON w.id = `+waiverSQL("c", "?1", "?3")+`
+		WHERE l.host_row = ?1 AND (?2 = '' OR l.profile = ?2) ORDER BY c.profile, c.control_id`, id, profile, s.stamp())
+	if err != nil {
+		return nil, err
+	}
+	defer rs.Close() // also after a panic, which the server goes on from: the database has only this connection
+	for rs.Next() {
+		var c ControlRow
+		var is finding
+		var w waiverScan
+		if err := rs.Scan(slices.Concat([]any{&c.Profile, &c.ID, &c.Title, &c.Severity, &is.status}, is.dest(), w.dest())...); err != nil {
+			return nil, err
+		}
+		c.Status, c.WaivedBy = w.verdict(is, c.Profile)
+		d.Controls = append(d.Controls, c)
+	}
+	if err := rs.Err(); err != nil {
+		return nil, err
+	}
+	_ = rs.Close() // the next query needs the connection
+	if d.Scans, err = s.history(ctx, d); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+// addPacks sets the packs of a host: those its latest scan with the profile was made with, or, for every profile, its latest results.
+func (s *Store) addPacks(ctx context.Context, d *HostDetail) error {
+	var scans []int64
+	for _, r := range d.Results {
+		if (d.Profile == "" || r.Profile == d.Profile) && !slices.Contains(scans, r.Scan) {
+			scans = append(scans, r.Scan)
+		}
+	}
+	if len(scans) == 0 && d.LatestScan != 0 {
+		scans = []int64{d.LatestScan}
+	}
+	for _, scan := range scans {
+		var raw string
+		if err := s.db.QueryRowContext(ctx, `SELECT packs FROM scans WHERE id = ?`, scan).Scan(&raw); err != nil {
+			return err
+		}
+		var packs []engine.PackInfo
+		if raw != "" {
+			_ = json.Unmarshal([]byte(raw), &packs) // written by packsJSON
+		}
+		for _, p := range packs {
+			if !slices.Contains(d.Packs, p) {
+				d.Packs = append(d.Packs, p)
+			}
+		}
+	}
+	return nil
+}
+
+// history is the scans of a host with its profile, newest first, counted for it: all of them without a profile, or when none is of it.
+func (s *Store) history(ctx context.Context, d *HostDetail) ([]ScanRow, error) {
+	scans := `SELECT * FROM scans WHERE host_row = ?1 ORDER BY received_at DESC, id DESC LIMIT 200`
+	if d.Profile != "" && !d.OtherProfile {
+		scans = `SELECT s.* FROM (SELECT scan_row FROM profile_scans WHERE host_row = ?1 AND profile = ?2 ORDER BY received_at DESC, scan_row DESC LIMIT 200) p JOIN scans s ON s.id = p.scan_row`
+	}
+	out := []ScanRow{}
 	// Each scan of the history as of its receive time: a waiver made since does not change it.
 	//nolint:gosec // verdictSQL and waiverSQL of constants: nothing a request says is in the text
 	rs, err := s.db.QueryContext(ctx, `
 		SELECT s.id, s.received_at, s.started_at, s.tool_version, s.signature != '', s.image_ref, s.image_digest,
 		  `+verdictSQL("c", "s.host_row", "s.received_at")+` AS verdict, COUNT(c.status)
-		FROM (SELECT * FROM scans WHERE host_row = ?1 ORDER BY received_at DESC, id DESC LIMIT 200) s
+		FROM (`+scans+`) s
 		LEFT JOIN scan_controls c ON c.scan_row = s.id AND (?2 = '' OR c.profile = ?2)
-		GROUP BY s.id, verdict ORDER BY s.received_at DESC, s.id DESC`, id, profile)
+		GROUP BY s.id, verdict ORDER BY s.received_at DESC, s.id DESC`, d.ID, d.Profile)
 	if err != nil {
 		return nil, err
 	}
@@ -543,8 +625,8 @@ func (s *Store) Host(ctx context.Context, id int64, staleAfter time.Duration, pr
 		row := byID[r.ID]
 		if row == nil {
 			r.Counts = Counts{}
-			d.Scans = append(d.Scans, r)
-			row = &d.Scans[len(d.Scans)-1]
+			out = append(out, r)
+			row = &out[len(out)-1]
 			byID[r.ID] = row
 		}
 		if status.Valid {
@@ -554,10 +636,10 @@ func (s *Store) Host(ctx context.Context, id int64, staleAfter time.Duration, pr
 	if err := rs.Err(); err != nil {
 		return nil, err
 	}
-	for i := range d.Scans {
-		d.Scans[i].Score = d.Scans[i].Counts.Score()
+	for i := range out {
+		out[i].Score = out[i].Counts.Score()
 	}
-	return d, nil
+	return out, nil
 }
 
 // maxStoredDoc bounds what a stored document is expanded to. No result that was accepted is larger (output.MaxResultSize).
@@ -604,7 +686,7 @@ func expandDoc(gz []byte, limit int64) ([]byte, error) {
 	return doc, nil
 }
 
-// RegressedControl is a control that got worse in a host's latest scan.
+// RegressedControl is a control that got worse in a host's latest result.
 type RegressedControl struct {
 	HostID     int64  `json:"hostId"`
 	Host       string `json:"host"`
@@ -669,28 +751,29 @@ type Overview struct {
 	Hosts        int `json:"hosts"`
 	HostsFailing int `json:"hostsFailing"`
 	HostsStale   int `json:"hostsStale"`
-	// Profile is the profile the numbers are of; HostsOther counts the hosts whose latest scan has none of its controls.
+	// Profile is the profile the numbers are of; HostsOther counts the hosts that have results of other profiles only.
 	Profile          string             `json:"profile"`
 	HostsOther       int                `json:"hostsOther"`
 	Counts           Counts             `json:"counts"`
 	Score            *float64           `json:"score"`
 	TopFailing       []FailingControl   `json:"topFailing"`
 	RecentRegression []RegressedControl `json:"recentRegressions"`
-	// RecentFixes are controls that were FAIL in a host's previous scan and pass now (or are not applicable),
+	// RecentFixes are controls that were FAIL in a host's previous scan with the profile and pass now (or are not applicable),
 	// in the same time as the regressions.
 	RecentFixes    []RegressedControl `json:"recentFixes"`
 	StaleAfterDays int                `json:"staleAfterDays"`
 	// LowestHosts are the hosts with the lowest pass rate, lowest first, those with nothing decided last (at most overviewHosts).
 	LowestHosts []OverviewHost `json:"lowestHosts"`
-	// SilentHosts are the stale hosts that reported last, latest first (at most overviewSilent), whatever profile they scanned with.
+	// SilentHosts are the stale hosts that reported last, latest first (at most overviewSilent).
 	SilentHosts []SilentHost `json:"silentHosts"`
 }
 
-// Overview computes the first page of the dashboard, all of it from one snapshot. A host is stale when it has not reported
-// for staleAfter; regressions are looked for in scans received within the same time. areaOf is the area of a control, "" when it has none.
+// Overview computes the first page of the dashboard, all of it from one snapshot. A host is stale when it has not reported a result of
+// the profile (or, when it never did, any) for staleAfter; regressions are looked for in scans received within the same time. areaOf is
+// the area of a control, "" when it has none.
 func (s *Store) Overview(ctx context.Context, staleAfter time.Duration, profile string, areaOf func(profile, control string) string) (*Overview, error) {
 	if staleAfter == 0 {
-		staleAfter = 7 * 24 * time.Hour
+		staleAfter = defaultStaleAfter
 	}
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -706,10 +789,10 @@ func (s *Store) Overview(ctx context.Context, staleAfter time.Duration, profile 
 	counted := make([]HostSummary, 0, len(hosts))
 	for _, h := range hosts {
 		if h.Stale {
-			o.HostsStale++ // that a host is silent does not depend on the profile it scanned with
+			o.HostsStale++ // also one of the hosts that are not counted in the rest
 		}
 		if h.OtherProfile {
-			o.HostsOther++ // scanned with another profile: not counted in the rest
+			o.HostsOther++ // scanned with other profiles only: not counted in the rest
 			continue
 		}
 		counted = append(counted, h)
@@ -768,14 +851,14 @@ func silentHosts(hosts []HostSummary) []SilentHost {
 	return out[:min(len(out), overviewSilent)]
 }
 
-// topFailing are the controls that fail in the hosts' latest scans, in the order to fix them: severity times the hosts that fail.
+// topFailing are the controls that fail in the hosts' latest results, in the order to fix them: severity times the hosts that fail.
 func (s *Store) topFailing(ctx context.Context, q queryer, at, profile string) ([]FailingControl, error) {
 	rs, err := q.QueryContext(ctx, `
 		SELECT profile, control_id, title, CASE w WHEN 3 THEN 'high' WHEN 2 THEN 'medium' ELSE sev END, n FROM (
 		  SELECT c.profile AS profile, c.control_id AS control_id, MAX(c.title) AS title, MAX(c.severity) AS sev, COUNT(*) AS n,
 		    MAX(CASE c.severity WHEN 'high' THEN 3 WHEN 'medium' THEN 2 ELSE 1 END) AS w
-		  FROM (`+latestScans+`) l CROSS JOIN scan_controls c ON c.scan_row = l.id
-		  WHERE `+verdictSQL("c", "l.host_row", "?2")+` = 'FAIL' AND (?1 = '' OR c.profile = ?1) GROUP BY c.profile, c.control_id
+		  FROM (`+latestResults+`) l CROSS JOIN scan_controls c ON c.scan_row = l.id AND c.profile = l.profile
+		  WHERE l.kind = '`+kindHost+`' AND (?1 = '' OR l.profile = ?1) AND `+verdictSQL("c", "l.host_row", "?2")+` = 'FAIL' GROUP BY c.profile, c.control_id
 		)
 		ORDER BY n * w DESC, n DESC, control_id LIMIT 10`, profile, at)
 	if err != nil {
@@ -812,7 +895,7 @@ func (s *Store) nameFailingHosts(ctx context.Context, q queryer, at string, cont
 		}
 		for _, h := range part {
 			for _, c := range left {
-				if len(c.FailingHosts) < overviewFailing && fails[controlOfScan{h.LatestScan, c.Profile, c.ID}] {
+				if len(c.FailingHosts) < overviewFailing && fails[controlOfHost{h.ID, c.Profile, c.ID}] {
 					c.FailingHosts = append(c.FailingHosts, HostRef{h.ID, h.Name})
 				}
 			}
@@ -821,39 +904,39 @@ func (s *Store) nameFailingHosts(ctx context.Context, q queryer, at string, cont
 	return nil
 }
 
-// controlOfScan names a control of a scan.
-type controlOfScan struct {
-	scan        int64
+// controlOfHost names a control of a host.
+type controlOfHost struct {
+	host        int64
 	profile, id string
 }
 
-// failsIn is which of the controls fail in the latest scans of the hosts.
-func (s *Store) failsIn(ctx context.Context, q queryer, at string, controls []*FailingControl, hosts []HostSummary) (map[controlOfScan]bool, error) {
+// failsIn is which of the controls fail in the latest results of the hosts.
+func (s *Store) failsIn(ctx context.Context, q queryer, at string, controls []*FailingControl, hosts []HostSummary) (map[controlOfHost]bool, error) {
 	args := []any{at}
 	mark := func(v any) string {
 		args = append(args, v)
 		return "?" + strconv.Itoa(len(args))
 	}
-	wanted, scans := make([]string, len(controls)), make([]string, len(hosts))
+	wanted, rows := make([]string, len(controls)), make([]string, len(hosts))
 	for i, c := range controls {
 		wanted[i] = "(" + mark(c.Profile) + ", " + mark(c.ID) + ")"
 	}
 	for i, h := range hosts {
-		scans[i] = mark(h.LatestScan)
+		rows[i] = mark(h.ID)
 	}
 	rs, err := q.QueryContext(ctx, `
 		WITH wanted (profile, control_id) AS (VALUES `+strings.Join(wanted, ", ")+`)
-		SELECT s.id, c.profile, c.control_id FROM scans s CROSS JOIN wanted w
-		CROSS JOIN scan_controls c ON c.scan_row = s.id AND c.profile = w.profile AND c.control_id = w.control_id
-		WHERE s.id IN (`+strings.Join(scans, ", ")+`) AND `+verdictSQL("c", "s.host_row", "?1")+` = 'FAIL'`, args...)
+		SELECT h.id, c.profile, c.control_id FROM hosts h CROSS JOIN wanted w
+		CROSS JOIN scan_controls c ON c.scan_row = `+latestResultOf("h.id", "w.profile")+` AND c.profile = w.profile AND c.control_id = w.control_id
+		WHERE h.id IN (`+strings.Join(rows, ", ")+`) AND `+verdictSQL("c", "h.id", "?1")+` = 'FAIL'`, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rs.Close()
-	out := map[controlOfScan]bool{}
+	out := map[controlOfHost]bool{}
 	for rs.Next() {
-		var c controlOfScan
-		if err := rs.Scan(&c.scan, &c.profile, &c.id); err != nil {
+		var c controlOfHost
+		if err := rs.Scan(&c.host, &c.profile, &c.id); err != nil {
 			return nil, err
 		}
 		out[c] = true
@@ -867,29 +950,17 @@ func (s *Store) withAreas(ctx context.Context, q queryer, at string, hosts []Hos
 	known := false // whether any control has an area
 	for _, h := range hosts {
 		row := OverviewHost{Areas: map[string]Counts{}, HostRef: HostRef{h.ID, h.Name}, OS: h.OS, LastScanAt: h.LastScanAt, Stale: h.Stale, Counts: h.Counts, Score: h.Score}
-		rs, err := q.QueryContext(ctx, `SELECT c.profile, c.control_id, `+verdictSQL("c", "?2", "?3")+` FROM scan_controls c
-			WHERE c.scan_row = ?1 AND (?4 = '' OR c.profile = ?4)`, h.LatestScan, h.ID, at, profile)
-		if err != nil {
-			return nil, err
-		}
-		for rs.Next() {
-			var of, id, status string
-			if err := rs.Scan(&of, &id, &status); err != nil {
-				_ = rs.Close()
+		for _, r := range h.Results {
+			if profile != "" && r.Profile != profile {
+				continue
+			}
+			if err := s.addAreas(ctx, q, at, h.ID, r, row.Areas, func(id string) string {
+				area := areaOf(r.Profile, id)
+				known = known || area != ""
+				return cmp.Or(area, "other")
+			}); err != nil {
 				return nil, err
 			}
-			area := areaOf(of, id)
-			known = known || area != ""
-			area = cmp.Or(area, "other")
-			if row.Areas[area] == nil {
-				row.Areas[area] = Counts{}
-			}
-			row.Areas[area][status]++
-		}
-		err = rs.Err()
-		_ = rs.Close()
-		if err != nil {
-			return nil, err
 		}
 		out = append(out, row)
 	}
@@ -901,21 +972,41 @@ func (s *Store) withAreas(ctx context.Context, q queryer, at string, hosts []Hos
 	return out, nil
 }
 
-// recentChanges compares each host's latest scan, received since cutoff, with its previous one. A regression is a control that is
-// FAIL or ERROR now and was not before; a fix is a control that was FAIL and is PASS or NOT_APPLICABLE now (ERROR to PASS is a
-// check that ran again, not a fix, and a waived control is not a fix). Each scan is judged as of its receive time, as the webhook
-// does (regressedIn). At most 20 of each, newest first.
+// addAreas adds the counts of a host's result to those of the areas of its controls.
+func (s *Store) addAreas(ctx context.Context, q queryer, at string, host int64, r ProfileResult, areas map[string]Counts, areaOf func(control string) string) error {
+	rs, err := q.QueryContext(ctx, `SELECT c.control_id, `+verdictSQL("c", "?2", "?3")+` FROM scan_controls c WHERE c.scan_row = ?1 AND c.profile = ?4`, r.Scan, host, at, r.Profile)
+	if err != nil {
+		return err
+	}
+	defer rs.Close()
+	for rs.Next() {
+		var id, status string
+		if err := rs.Scan(&id, &status); err != nil {
+			return err
+		}
+		area := areaOf(id)
+		if areas[area] == nil {
+			areas[area] = Counts{}
+		}
+		areas[area][status]++
+	}
+	return rs.Err()
+}
+
+// recentChanges compares each host's latest result of each profile, received since cutoff, with the one before it. A regression is a
+// control that is FAIL or ERROR now and was not before; a fix is a control that was FAIL and is PASS or NOT_APPLICABLE now (ERROR to
+// PASS is a check that ran again, not a fix, and a waived control is not a fix). A control that the previous result did not have is
+// neither, and each scan is judged as of its receive time, both as for the webhook (regressedIn). At most 20 of each, newest first.
 func (s *Store) recentChanges(ctx context.Context, q queryer, cutoff, profile string) (regressions, fixes []RegressedControl, err error) {
-	// Each host's latest scan (of those received since the cutoff) and the one before it are looked up once per host, materialized
+	// Each host's latest results (of those received since the cutoff) and those before them are looked up once, materialized
 	// so that SQLite does not run the lookups again for every control; nothing ranks every stored scan. (CROSS JOIN: SQLite would read
 	// the controls of every stored scan to find those of the latest ones.)
 	rows, err := q.QueryContext(ctx, `
 		WITH pairs AS MATERIALIZED (
-		  SELECT l.host_row AS host_row, l.id AS latest, ls.received_at AS received_at,
-		    (SELECT pv.id FROM scans pv WHERE pv.host_row = l.host_row AND (pv.received_at, pv.id) < (ls.received_at, ls.id)
-		     ORDER BY pv.received_at DESC, pv.id DESC LIMIT 1) AS previous
-		  FROM (`+latestScans+`) l JOIN scans ls ON ls.id = l.id
-		  WHERE ls.received_at >= ?1
+		  SELECT l.host_row AS host_row, l.profile AS profile, l.id AS latest, l.received_at AS received_at,
+		    `+resultBefore("l.host_row", "l.profile", "l.received_at", "l.id")+` AS previous
+		  FROM (`+latestResults+`) l
+		  WHERE l.kind = '`+kindHost+`' AND (?2 = '' OR l.profile = ?2) AND l.received_at >= ?1
 		), compared AS (
 		  SELECT h.id AS host_id, h.name AS host, c.profile AS profile, c.control_id AS control_id, c.title AS title, c.severity AS severity,
 		    x.received_at AS received_at,
@@ -923,12 +1014,12 @@ func (s *Store) recentChanges(ctx context.Context, q queryer, cutoff, profile st
 		  FROM pairs x
 		  JOIN hosts h ON h.id = x.host_row
 		  JOIN scans pv ON pv.id = x.previous
-		  CROSS JOIN scan_controls c ON c.scan_row = x.latest
-		  LEFT JOIN scan_controls p ON p.scan_row = x.previous AND p.profile = c.profile AND p.control_id = c.control_id
-		  WHERE (?2 = '' OR c.profile = ?2) AND `+mayDifferSQL("c", "p", "x.host_row")+`
+		  CROSS JOIN scan_controls c ON c.scan_row = x.latest AND c.profile = x.profile
+		  CROSS JOIN scan_controls p ON p.scan_row = x.previous AND p.profile = c.profile AND p.control_id = c.control_id
+		  WHERE `+mayDifferSQL("c", "p", "x.host_row")+`
 		), changed AS (
 		  SELECT *, status IN ('FAIL', 'ERROR') AS regressed FROM compared
-		  WHERE (status IN ('FAIL', 'ERROR') AND (old IS NULL OR old NOT IN ('FAIL', 'ERROR')))
+		  WHERE (status IN ('FAIL', 'ERROR') AND old NOT IN ('FAIL', 'ERROR'))
 		    OR (status IN ('PASS', 'NOT_APPLICABLE') AND old = 'FAIL')
 		), numbered AS (
 		  SELECT *, ROW_NUMBER() OVER (PARTITION BY regressed ORDER BY received_at DESC, host, control_id) AS k FROM changed
@@ -996,8 +1087,8 @@ func (m *Matrix) keepColumns(keep func(MatrixControl) bool) {
 	})
 }
 
-// MatrixHost is a row: the status of every column in the latest scan of the host, as one
-// letter each (F fail, E error, M manual, W waived, P pass, N not applicable, - not in the scan).
+// MatrixHost is a row: the status of every column in the latest results of the host, as one
+// letter each (F fail, E error, M manual, W waived, P pass, N not applicable, - not in them).
 type MatrixHost struct {
 	ID       int64  `json:"id"`
 	Name     string `json:"name"`
@@ -1007,12 +1098,12 @@ type MatrixHost struct {
 	WaivedOnServer []int `json:"waivedOnServer,omitempty"`
 }
 
-// Matrix is the hosts × controls view of the latest scans.
+// Matrix is the hosts × controls view of the latest results.
 type Matrix struct {
 	Controls []MatrixControl `json:"controls"`
 	Hosts    []MatrixHost    `json:"hosts"`
 	Profile  string          `json:"profile"`
-	// Other counts the hosts left out because their latest scan has none of the profile's controls.
+	// Other counts the hosts left out because they have results of other profiles only.
 	Other int `json:"other"`
 }
 
@@ -1026,9 +1117,9 @@ func (s *Store) Matrix(ctx context.Context, staleAfter time.Duration, profile st
 	}
 	//nolint:gosec // verdictSQL and waiverSQL of constants: nothing a request says is in the text
 	rs, err := s.db.QueryContext(ctx, `
-		SELECT c.scan_row, c.profile, c.control_id, c.title, c.severity, c.status, `+waiverSQL("c", "l.host_row", "?2")+` IS NOT NULL
-		FROM scan_controls c JOIN (`+latestScans+`) l ON l.id = c.scan_row
-		WHERE ?1 = '' OR c.profile = ?1`, profile, s.stamp())
+		SELECT l.host_row, c.profile, c.control_id, c.title, c.severity, c.status, `+waiverSQL("c", "l.host_row", "?2")+` IS NOT NULL
+		FROM (`+latestResults+`) l CROSS JOIN scan_controls c ON c.scan_row = l.id AND c.profile = l.profile
+		WHERE l.kind = '`+kindHost+`' AND (?1 = '' OR l.profile = ?1)`, profile, s.stamp())
 	if err != nil {
 		return nil, err
 	}
@@ -1036,13 +1127,13 @@ func (s *Store) Matrix(ctx context.Context, staleAfter time.Duration, profile st
 	type key struct{ profile, id string }
 	var order []key
 	cols := map[key]MatrixControl{}
-	byScan := map[int64]map[key]byte{}
+	byHost := map[int64]map[key]byte{}
 	for rs.Next() {
-		var scan int64
+		var host int64
 		var c MatrixControl
 		var status string
 		var covered bool
-		if err := rs.Scan(&scan, &c.Profile, &c.ID, &c.Title, &c.Severity, &status, &covered); err != nil {
+		if err := rs.Scan(&host, &c.Profile, &c.ID, &c.Title, &c.Severity, &status, &covered); err != nil {
 			return nil, err
 		}
 		k := key{c.Profile, c.ID}
@@ -1050,12 +1141,12 @@ func (s *Store) Matrix(ctx context.Context, staleAfter time.Duration, profile st
 			cols[k] = c
 			order = append(order, k)
 		}
-		if byScan[scan] == nil {
-			byScan[scan] = map[key]byte{}
+		if byHost[host] == nil {
+			byHost[host] = map[key]byte{}
 		}
-		byScan[scan][k] = statusLetter[status]
+		byHost[host][k] = statusLetter[status]
 		if covered {
-			byScan[scan][k] = waivedOnServer // until the rows are made
+			byHost[host][k] = waivedOnServer // until the rows are made
 		}
 	}
 	if err := rs.Err(); err != nil {
@@ -1074,13 +1165,13 @@ func (s *Store) Matrix(ctx context.Context, staleAfter time.Duration, profile st
 	}
 	for _, h := range hosts {
 		if h.OtherProfile {
-			m.Other++ // scanned with another profile: not a row of this one
+			m.Other++ // scanned with other profiles only: not a row of this one
 			continue
 		}
 		row := make([]byte, len(order))
 		var waived []int
 		for i, k := range order {
-			switch st := byScan[h.LatestScan][k]; st {
+			switch st := byHost[h.ID][k]; st {
 			case 0:
 				row[i] = '-'
 			case waivedOnServer:
@@ -1132,7 +1223,7 @@ func naturalLess(a, b string) bool {
 
 func isDigit(c byte) bool { return c >= '0' && c <= '9' }
 
-// ControlSummary is one control across the fleet: how many hosts have each status in their latest scan.
+// ControlSummary is one control across the fleet: how many hosts have each status in their latest result.
 type ControlSummary struct {
 	Profile  string `json:"profile"`
 	ID       string `json:"id"`
@@ -1143,7 +1234,7 @@ type ControlSummary struct {
 	Area     string `json:"area,omitempty"` // from the built-in profile (engine areas); empty for a pack's
 }
 
-// Controls lists every control with the status counts of the latest scans.
+// Controls lists every control with the status counts of the latest results.
 func (s *Store) Controls(ctx context.Context, profile string) ([]ControlSummary, error) {
 	//nolint:gosec // verdictSQL and waiverSQL of constants: nothing a request says is in the text
 	rs, err := s.db.QueryContext(ctx, `
@@ -1151,8 +1242,8 @@ func (s *Store) Controls(ctx context.Context, profile string) ([]ControlSummary,
 		  CASE MAX(CASE c.severity WHEN 'high' THEN 3 WHEN 'medium' THEN 2 WHEN 'low' THEN 1 ELSE 0 END)
 		    WHEN 3 THEN 'high' WHEN 2 THEN 'medium' WHEN 1 THEN 'low' ELSE MAX(c.severity) END,
 		  `+verdictSQL("c", "l.host_row", "?2")+` AS verdict, COUNT(*)
-		FROM scan_controls c JOIN (`+latestScans+`) l ON l.id = c.scan_row
-		WHERE ?1 = '' OR c.profile = ?1
+		FROM (`+latestResults+`) l CROSS JOIN scan_controls c ON c.scan_row = l.id AND c.profile = l.profile
+		WHERE l.kind = '`+kindHost+`' AND (?1 = '' OR l.profile = ?1)
 		GROUP BY c.profile, c.control_id, verdict`, profile, s.stamp())
 	if err != nil {
 		return nil, err
@@ -1204,7 +1295,7 @@ type ControlHost struct {
 	Host   string `json:"host"`
 	Status string `json:"status"`
 	Stale  bool   `json:"stale"`
-	ScanID int64  `json:"scanId"` // the host's latest scan, whose evidence says why
+	ScanID int64  `json:"scanId"` // the host's latest scan with the profile, whose evidence says why
 	// FailingSince is, for a host that fails the control, when the run of scans that fail it began: the first of them, as far back
 	// as the stored scans go.
 	FailingSince string `json:"failingSince,omitempty"`
@@ -1223,11 +1314,11 @@ type ControlDetail struct {
 	CheckFails map[string]int `json:"checkFails"`
 }
 
-// Control returns the status of one control on every host that has a scan. refs are the references of the control's checks as a
+// Control returns the status of one control on every host that has a result of the profile. refs are the references of the control's checks as a
 // scan with no configuration writes them, for CheckFails and FailingChecks; nil when they are not known (a policy pack's control),
 // which counts every check that fails on those hosts and lists none per host.
 func (s *Store) Control(ctx context.Context, profile, id string, staleAfter time.Duration, refs []string) (*ControlDetail, error) {
-	hosts, err := s.allHosts(ctx, s.db, s.stamp(), "", 0, kindHost, staleAfter, "")
+	hosts, err := s.allHosts(ctx, s.db, s.stamp(), "", 0, kindHost, staleAfter, profile)
 	if err != nil {
 		return nil, err
 	}
@@ -1238,10 +1329,10 @@ func (s *Store) Control(ctx context.Context, profile, id string, staleAfter time
 	//nolint:gosec // verdictSQL and waiverSQL of constants: nothing a request says is in the text
 	rs, err := s.db.QueryContext(ctx, `
 		SELECT h.id, h.name, l.id, c.title, c.severity, c.status, `+findingColumns+`, `+waiverColumns+`
-		FROM scan_controls c JOIN (`+latestScans+`) l ON l.id = c.scan_row JOIN hosts h ON h.id = l.host_row
+		FROM (`+latestResults+`) l CROSS JOIN scan_controls c ON c.scan_row = l.id AND c.profile = l.profile JOIN hosts h ON h.id = l.host_row
 		`+findingProfile+`
 		LEFT JOIN waivers w ON w.id = `+waiverSQL("c", "l.host_row", "?3")+`
-		WHERE c.profile = ?1 AND c.control_id = ?2 ORDER BY h.name`, profile, id, s.stamp())
+		WHERE l.kind = '`+kindHost+`' AND l.profile = ?1 AND c.control_id = ?2 ORDER BY h.name`, profile, id, s.stamp())
 	if err != nil {
 		return nil, err
 	}
@@ -1268,7 +1359,7 @@ func (s *Store) Control(ctx context.Context, profile, id string, staleAfter time
 		return nil, ErrNotFound
 	}
 	_ = rs.Close()
-	var failingHosts, failing []int64 // the hosts that fail the control, and their latest scans
+	var failingHosts, failing []int64 // the hosts that fail the control, and their scans
 	for _, h := range d.Hosts {
 		if h.Status == "FAIL" {
 			failingHosts, failing = append(failingHosts, h.HostID), append(failing, h.ScanID)
@@ -1416,11 +1507,11 @@ func (s *Store) failingSince(ctx context.Context, profile, id string, hosts []in
 	return out, nil
 }
 
-// ProfileUse is a profile that the latest scans have controls of, and how many hosts that is.
+// ProfileUse is a profile that hosts have results of, and how many hosts that is.
 type ProfileUse struct {
 	ID    string `json:"id"`
 	Hosts int    `json:"hosts"` // hosts and images (Fleet.Hosts is the hosts alone)
-	// Fleet is the profile on the hosts (not the images) whose latest scan has its controls; nil when only images use it.
+	// Fleet is the profile on the hosts (not the images) that have a result of it; nil when only images do.
 	Fleet *ProfileFleet `json:"fleet,omitempty"`
 	// From the built-in profile (empty for a pack's): its titles, how many controls it maps, and how many the standard has.
 	Title            string `json:"title,omitempty"`
@@ -1429,23 +1520,27 @@ type ProfileUse struct {
 	StandardControls int    `json:"standardControls,omitempty"`
 }
 
-// ProfileFleet is one profile across the latest scans of the hosts.
+// ProfileFleet is one profile across the latest results of the hosts.
 type ProfileFleet struct {
 	Hosts   int      `json:"hosts"`
 	Failing int      `json:"failing"` // hosts with a FAIL control of the profile
 	Counts  Counts   `json:"counts"`
 	Score   *float64 `json:"score"`
+	// LastScanAt is when the latest of the results was received: a profile that the hosts are not scanned with any more keeps them.
+	LastScanAt string `json:"lastScanAt"`
 }
 
-// Profiles lists the profiles of the latest scans, the one most hosts use first: the first is the default. Images count only
+// Profiles lists the profiles that the hosts have results of, the one most hosts use first: the first is the default. A host that is
+// scanned with other profiles now keeps its last result of this one, and does not count as a user of it when that is much older
+// (defaultStaleAfter) than its latest scan: otherwise a profile that the fleet left for its successor would stay the default. Images count only
 // after the hosts (ADR 0016: their numbers are not the fleet's), so that a profile no host has is the default only when no host
 // has a result; then the number of hosts and images, then the name.
 func (s *Store) Profiles(ctx context.Context) ([]ProfileUse, error) {
+	//nolint:gosec // latestResults and constants: nothing a request says is in the text
 	rs, err := s.db.QueryContext(ctx, `
-		SELECT profile, COUNT(*) FROM (
-		  SELECT DISTINCT l.host_row AS host_row, k.kind AS kind, c.profile AS profile
-		  FROM (`+latestAnyScans+`) l JOIN hosts k ON k.id = l.host_row CROSS JOIN scan_controls c ON c.scan_row = l.id
-		) GROUP BY profile ORDER BY SUM(kind = '`+kindHost+`') DESC, COUNT(*) DESC, profile`)
+		SELECT l.profile, COUNT(*) FROM (`+latestResults+`) l GROUP BY l.profile
+		ORDER BY SUM(l.kind = '`+kindHost+`' AND julianday((SELECT MAX(received_at) FROM scans WHERE host_row = l.host_row)) - julianday(l.received_at) <= ?1) DESC, SUM(l.kind = '`+kindHost+`') DESC, COUNT(*) DESC, l.profile`,
+		defaultStaleAfter.Hours()/24)
 	if err != nil {
 		return nil, err
 	}
@@ -1461,21 +1556,20 @@ func (s *Store) Profiles(ctx context.Context) ([]ProfileUse, error) {
 	return out, rs.Err()
 }
 
-// ProfileFleets counts each profile over the latest scans of the hosts (for the profile list; the default choice does not need it).
+// ProfileFleets counts each profile over the latest results of the hosts (for the profile list; the default choice does not need it).
 func (s *Store) ProfileFleets(ctx context.Context) (map[string]*ProfileFleet, error) {
 	//nolint:gosec // verdictLettersSQL of constants: nothing a request says is in the text
 	rs, err := s.db.QueryContext(ctx, `
-		SELECT x.profile, `+verdictLettersSQL("x.scan", "x.host_row", "?1", "x.profile")+` FROM (
-		  SELECT DISTINCT l.id AS scan, l.host_row AS host_row, c.profile AS profile FROM (`+latestScans+`) l CROSS JOIN scan_controls c ON c.scan_row = l.id
-		) x`, s.stamp())
+		SELECT l.profile, l.received_at, COALESCE(`+verdictLettersSQL("l.id", "l.host_row", "?1", "l.profile")+`, '') FROM (`+latestResults+`) l
+		WHERE l.kind = '`+kindHost+`'`, s.stamp())
 	if err != nil {
 		return nil, err
 	}
 	defer rs.Close()
 	out := map[string]*ProfileFleet{}
 	for rs.Next() {
-		var profile, letters string
-		if err := rs.Scan(&profile, &letters); err != nil {
+		var profile, received, letters string
+		if err := rs.Scan(&profile, &received, &letters); err != nil {
 			return nil, err
 		}
 		f := out[profile]
@@ -1485,6 +1579,7 @@ func (s *Store) ProfileFleets(ctx context.Context) (map[string]*ProfileFleet, er
 		}
 		counts, _ := countLetters(letters)
 		f.Hosts++
+		f.LastScanAt = max(f.LastScanAt, received)
 		if counts["FAIL"] > 0 {
 			f.Failing++
 		}
@@ -1534,7 +1629,7 @@ func (s *Store) Labels(ctx context.Context, kind string) ([]LabelUse, error) {
 	return out, rs.Err()
 }
 
-// FailingPair is a control that fails in a host's latest scan.
+// FailingPair is a control that fails in a host's latest result.
 type FailingPair struct {
 	Profile, ControlID, Title, Severity string
 	HostID                              int64
@@ -1542,13 +1637,13 @@ type FailingPair struct {
 	ScanID                              int64
 }
 
-// FailingPairs lists the controls that fail in the latest scan of every host (not the images), of one profile or of all ("").
+// FailingPairs lists the controls that fail in the latest results of every host (not the images), of one profile or of all ("").
 func (s *Store) FailingPairs(ctx context.Context, profile string) ([]FailingPair, error) {
 	//nolint:gosec // verdictSQL and waiverSQL of constants: nothing a request says is in the text
 	rs, err := s.db.QueryContext(ctx, `
 		SELECT c.profile, c.control_id, c.title, c.severity, h.id, h.name, l.id
-		FROM scan_controls c JOIN (`+latestScans+`) l ON l.id = c.scan_row JOIN hosts h ON h.id = l.host_row
-		WHERE `+verdictSQL("c", "l.host_row", "?2")+` = 'FAIL' AND (?1 = '' OR c.profile = ?1) ORDER BY c.profile, c.control_id, h.name, h.id`, profile, s.stamp())
+		FROM (`+latestResults+`) l CROSS JOIN scan_controls c ON c.scan_row = l.id AND c.profile = l.profile JOIN hosts h ON h.id = l.host_row
+		WHERE l.kind = '`+kindHost+`' AND (?1 = '' OR l.profile = ?1) AND `+verdictSQL("c", "l.host_row", "?2")+` = 'FAIL' ORDER BY c.profile, c.control_id, h.name, h.id`, profile, s.stamp())
 	if err != nil {
 		return nil, err
 	}

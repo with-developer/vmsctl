@@ -32,3 +32,4 @@ Consequences. Don't edit an accepted ADR to change a decision — add a new ADR 
 | [0025](0025-reported-statuses-in-memory.md) | What the hosts reported is kept in memory for the trend, and nothing that can change is (accepted) |
 | [0026](0026-a-check-that-panics.md) | A check whose evaluation panics is an ERROR that nothing hides; amends 0006 (accepted) |
 | [0027](0027-image-contents-read-on-demand.md) | The contents of an image's files are read from its layers when a collector asks; amends 0011 (accepted) |
+| [0028](0028-the-latest-result-of-each-profile.md) | On the server, the latest result is of a host and a profile, not of a host; amends 0010 (accepted) |

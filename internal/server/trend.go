@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// TrendPoint is the fleet at one moment: each host's latest scan until then, counted.
+// TrendPoint is the fleet at one moment: each host's latest result of the profile (or of each profile) until then, counted.
 type TrendPoint struct {
 	At      string   `json:"at"`
 	Hosts   int      `json:"hosts"`
@@ -20,8 +20,8 @@ type TrendPoint struct {
 	Score   *float64 `json:"score"`
 	Counts  Counts   `json:"counts"`
 	// Worse and Fixed count the controls that got worse (FAIL or ERROR now, neither in the previous scan) or were fixed (FAIL before,
-	// PASS or NOT_APPLICABLE now) in the scans received since the point before, each against the previous scan of its host. A control
-	// the previous scan did not have (a new rule, another profile) is neither, as for the webhook. Every change counts, so a control
+	// PASS or NOT_APPLICABLE now) in the scans received since the point before, each against the previous scan of its host with the
+	// profile. A control the previous scan did not have (a new rule) is neither, as for the webhook. Every change counts, so a control
 	// that flips back and forth in a day counts both ways.
 	Worse int `json:"worse"`
 	Fixed int `json:"fixed"`
@@ -37,7 +37,7 @@ const (
 // Trend is the fleet over the last days, one point a day, the last one now (oldest first). A host counts from its
 // first scan on; what a host did not report yet is not counted (a day before the first scan has no hosts). It is
 // computed from the scans that are stored: scans that retention has pruned no longer count for the days they were
-// the latest of their host. Each point is judged as of its own moment, so a waiver made or ended since does not change it.
+// the latest of their host and profile. Each point is judged as of its own moment, so a waiver made or ended since does not change it.
 //
 // What each host reported in each scan is kept in memory (reportedScans, ADR 0025). Everything else is read each time, in one
 // snapshot of the database: which scans there are, of which hosts, and what the waivers of the server cover.
@@ -53,7 +53,7 @@ func (s *Store) Trend(ctx context.Context, days int, profile string) ([]TrendPoi
 		points = append(points, TrendPoint{At: at.Format(time.RFC3339), Counts: Counts{}})
 	}
 	// The scans that are not in memory yet are read before the transaction, which would keep the only connection for all of them.
-	if err := s.readReported(ctx, from, now); err != nil {
+	if err := s.readReported(ctx, from, now, profile); err != nil {
 		return nil, err
 	}
 	if err := s.sumTrend(ctx, sum, now.Format(stampLayout)); err != nil {
@@ -76,23 +76,25 @@ func (s *Store) Trend(ctx context.Context, days int, profile string) ([]TrendPoi
 // It is for the background: other requests are served in between.
 func (s *Store) ReadTrendScans(ctx context.Context) error {
 	now := s.now().UTC()
-	return s.readReported(ctx, now.Add(-overviewTrendDays*24*time.Hour).Format(stampLayout), now)
+	return s.readReported(ctx, now.Add(-overviewTrendDays*24*time.Hour).Format(stampLayout), now, "")
 }
 
-// trendScansSQL reads the scans of the hosts (not the images) that a trend from ?1 to ?2 is about: each host's latest until ?1, which
-// is its latest at the first points and what the next one is compared with, and those after it, in the order they were received.
-const trendScansSQL = `
-	SELECT s.id, k.id, s.received_at FROM hosts k CROSS JOIN scans s ON s.host_row = k.id AND s.received_at <= ?2
-	  AND s.received_at >= COALESCE((SELECT received_at FROM scans WHERE host_row = k.id AND received_at <= ?1 ORDER BY received_at DESC LIMIT 1), '')
-	WHERE k.kind = 'host' ORDER BY k.id, s.received_at, s.id`
+// trendScansSQL reads the results of the hosts (not the images) that a trend from ?1 to ?2 of the profile ?3 (or of every one, when it is
+// empty) is about: for each host and profile the latest until ?1, which is the latest at the first points and what the next one is
+// compared with, and those after it, in the order they were received. A scan with several profiles is there once for each.
+var trendScansSQL = `
+	SELECT p.scan_row, p.host_row, p.profile, p.received_at FROM (` + latestResults + `) l
+	CROSS JOIN profile_scans p ON p.host_row = l.host_row AND p.profile = l.profile AND p.received_at <= ?2
+	  AND p.received_at >= COALESCE((SELECT received_at FROM profile_scans WHERE host_row = l.host_row AND profile = l.profile AND received_at <= ?1 ORDER BY received_at DESC LIMIT 1), '')
+	WHERE l.kind = '` + kindHost + `' AND (?3 = '' OR l.profile = ?3) ORDER BY p.host_row, p.profile, p.received_at, p.scan_row`
 
-// trendChunk is how many scans are read and counted at a time: tens of milliseconds, and little memory.
+// trendChunk is how many scans are read, or results counted, at a time: tens of milliseconds, and little memory.
 const trendChunk = 500
 
 // readReported reads the scans of a trend that are not in memory yet, as far as they fit, a few at a time and in no transaction:
 // other requests have the connection in between.
-func (s *Store) readReported(ctx context.Context, from string, now time.Time) error {
-	rs, err := s.db.QueryContext(ctx, trendScansSQL, from, now.Format(stampLayout))
+func (s *Store) readReported(ctx context.Context, from string, now time.Time, profile string) error {
+	rs, err := s.db.QueryContext(ctx, trendScansSQL, from, now.Format(stampLayout), profile)
 	if err != nil {
 		return err
 	}
@@ -100,8 +102,8 @@ func (s *Store) readReported(ctx context.Context, from string, now time.Time) er
 	var ids []int64
 	for rs.Next() {
 		var id, host int64
-		var received string
-		if err := rs.Scan(&id, &host, &received); err != nil {
+		var of, received string
+		if err := rs.Scan(&id, &host, &of, &received); err != nil {
 			return err
 		}
 		ids = append(ids, id)
@@ -112,8 +114,8 @@ func (s *Store) readReported(ctx context.Context, from string, now time.Time) er
 	_ = rs.Close()
 	s.reported.makeRoom(ids, now)
 	missing := s.reported.missing(ids)
-	slices.Sort(missing) // as they were stored: scans that are beside each other in the file are read together
-	for chunk := range slices.Chunk(missing, trendChunk) {
+	slices.Sort(missing)                                                   // as they were stored: scans that are beside each other in the file are read together
+	for chunk := range slices.Chunk(slices.Compact(missing), trendChunk) { // a scan with several profiles is listed for each
 		if err := s.readReportedChunk(ctx, chunk); err != nil {
 			return err
 		}
@@ -134,16 +136,22 @@ func (s *Store) readReportedChunk(ctx context.Context, ids []int64) error {
 	return err
 }
 
-// trendScan is a scan of a host in the order of the trend.
+// trendScan is a host's result of a profile, a scan with it, in the order of the trend.
 type trendScan struct {
 	id, host int64
+	profile  string
 	received string
-	until    string // when the host's next scan was received; empty for its last one
+	until    string // when the host's next scan with the profile was received; empty for its last one
 	*reportedScan
-	at string // the letters as of the receive time and, in points, as of each point the scan is the host's latest at
-	// points are the points [first, first+len(points)) at which the scan is the host's latest.
+	at string // the letters as of the receive time and, in points, as of each point the scan is the host's latest with the profile at
+	// points are the points [first, first+len(points)) at which the scan is the host's latest with the profile.
 	first  int
 	points []string
+}
+
+// sameAs reports whether another scan is of the same host and profile.
+func (sc *trendScan) sameAs(other *trendScan) bool {
+	return sc.host == other.host && sc.profile == other.profile
 }
 
 // sumTrend adds up the points from the scans until a time, in one snapshot of the database.
@@ -164,7 +172,8 @@ func (s *Store) sumTrend(ctx context.Context, sum *trendSum, until string) error
 		}
 		reported := s.reported.get(ids)
 		if missing := slices.DeleteFunc(ids, func(id int64) bool { return reported[id] != nil }); len(missing) > 0 {
-			more, err := s.loadReported(ctx, tx, missing)
+			slices.Sort(missing)
+			more, err := s.loadReported(ctx, tx, slices.Compact(missing))
 			if err != nil {
 				return err
 			}
@@ -186,7 +195,7 @@ func (s *Store) sumTrend(ctx context.Context, sum *trendSum, until string) error
 		}
 		return nil
 	}
-	rs, err := tx.QueryContext(ctx, trendScansSQL, sum.from, until)
+	rs, err := tx.QueryContext(ctx, trendScansSQL, sum.from, until, sum.profile)
 	if err != nil {
 		return err
 	}
@@ -195,11 +204,11 @@ func (s *Store) sumTrend(ctx context.Context, sum *trendSum, until string) error
 	var last *trendScan // not in the chunk yet: the row after it says until when it is the latest
 	for rs.Next() {
 		sc := &trendScan{}
-		if err := rs.Scan(&sc.id, &sc.host, &sc.received); err != nil {
+		if err := rs.Scan(&sc.id, &sc.host, &sc.profile, &sc.received); err != nil {
 			return err
 		}
 		if last != nil {
-			if last.host == sc.host {
+			if last.sameAs(sc) {
 				last.until = sc.received
 			}
 			if chunk = append(chunk, last); len(chunk) == trendChunk {
@@ -266,11 +275,15 @@ func trendWaivers(ctx context.Context, q queryer, sum *trendSum) (map[int64]*tre
 // waiveTrendScans puts the waivers of the server into the letters of the scans, for each time the trend judges them as of. The scans
 // are in the order of trendScansSQL.
 func waiveTrendScans(ctx context.Context, q queryer, chunk []*trendScan, waivers map[int64]*trendWaiver, hosts map[int64]bool) error {
-	scans := map[int64]*trendScan{} // those that can have a waived control
+	type result struct {
+		scan    int64
+		profile string
+	}
+	scans := map[result]*trendScan{} // those that can have a waived control
 	first, last := chunk[0].received, chunk[0].received
 	for _, sc := range chunk {
 		if hosts[sc.host] && strings.ContainsAny(sc.letters, waivableLetters) {
-			scans[sc.id] = sc
+			scans[result{sc.id, sc.profile}] = sc
 		}
 		first, last = min(first, sc.received), max(last, sc.received)
 	}
@@ -288,9 +301,13 @@ func waiveTrendScans(ctx context.Context, q queryer, chunk []*trendScan, waivers
 		if err := rs.Scan(&waiver, &scan, &received); err != nil {
 			return err
 		}
-		w, sc := waivers[waiver], scans[scan]
-		if w == nil || sc == nil {
-			continue // of another profile, or a scan of the chunk before or after
+		w := waivers[waiver]
+		if w == nil {
+			continue // of another profile
+		}
+		sc := scans[result{scan, w.control.profile}]
+		if sc == nil {
+			continue // of the chunk before or after
 		}
 		i, ok := sc.names.place[w.control]
 		if !ok || !strings.Contains(waivableLetters, sc.letters[i:i+1]) {
@@ -312,12 +329,14 @@ func waiveLetter(letters string, i int) string {
 	return letters[:i] + string(waivedOnServer) + letters[i+1:]
 }
 
-// trendSum adds up a trend from the scans of one host after the other, each host's in the order they were received.
+// trendSum adds up a trend from the scans of one host and profile after the other, each one's in the order they were received.
 type trendSum struct {
 	from    string // the changes in the scans received after it count
 	profile string // "" for every one
 	points  []trendCount
 	prev    *trendScan // the scan before the next one
+	// What the host of prev has at each point in the profiles before: a host is counted once, however many profiles it has.
+	reported, failed []bool
 }
 
 type trendCount struct {
@@ -331,7 +350,7 @@ func (t *trendSum) pointAt(at string) int {
 	return sort.Search(len(t.points), func(i int) bool { return t.points[i].at >= at })
 }
 
-// place says at which points the scan is its host's latest, with what the host reported as its letters.
+// place says at which points the scan is its host's latest with the profile, with what the host reported as its letters.
 func (t *trendSum) place(sc *trendScan) {
 	sc.at, sc.first = sc.letters, t.pointAt(sc.received)
 	end := len(t.points)
@@ -351,50 +370,46 @@ func upper(letter byte) byte { return letter &^ 0x20 }
 func (t *trendSum) add(sc *trendScan) {
 	prev := t.prev
 	t.prev = sc
-	if prev != nil && prev.host == sc.host && sc.received > t.from {
+	if prev == nil || prev.host != sc.host {
+		t.reported, t.failed = make([]bool, len(t.points)), make([]bool, len(t.points))
+	}
+	if prev != nil && prev.sameAs(sc) && sc.received > t.from {
 		if i := t.pointAt(sc.received); i < len(t.points) { // a point counts what was received up to its moment, as its score does
-			worse, fixed := t.changes(prev, sc)
+			worse, fixed := changes(prev, sc)
 			t.points[i].worse += worse
 			t.points[i].fixed += fixed
 		}
 	}
-	places, narrowed := sc.names.profiles[t.profile], t.profile != ""
-	if narrowed && len(places) == 0 || len(sc.letters) == 0 {
-		return // of another profile
-	}
+	places := sc.names.profiles[sc.profile]
 	for i, letters := range sc.points {
-		p := &t.points[sc.first+i]
+		i += sc.first
+		p := &t.points[i]
 		failing := p.controls['F']
-		if narrowed {
-			for _, k := range places {
-				p.controls[upper(letters[k])]++
-			}
-		} else {
-			for k := range len(letters) {
-				p.controls[upper(letters[k])]++
-			}
+		for _, k := range places {
+			p.controls[upper(letters[k])]++
 		}
-		p.hosts++
-		if p.controls['F'] > failing {
+		if !t.reported[i] {
+			t.reported[i] = true
+			p.hosts++
+		}
+		if p.controls['F'] > failing && !t.failed[i] {
+			t.failed[i] = true
 			p.failing++
 		}
 	}
 }
 
-// changes counts the controls of a scan that are worse than in the previous one of its host, and those that were fixed.
-func (t *trendSum) changes(prev, sc *trendScan) (worse, fixed int) {
+// changes counts the controls of a scan's profile that are worse than in the previous one of its host, and those that were fixed.
+func changes(prev, sc *trendScan) (worse, fixed int) {
 	same := prev.names == sc.names
 	if same && prev.at == sc.at {
 		return 0, 0 // nearly every scan
 	}
-	for k, c := range sc.names.controls {
-		if t.profile != "" && c.profile != t.profile {
-			continue
-		}
+	for _, k := range sc.names.profiles[sc.profile] {
 		was := k
 		if !same {
 			var ok bool
-			if was, ok = prev.names.place[c]; !ok {
+			if was, ok = prev.names.place[sc.names.controls[k]]; !ok {
 				continue
 			}
 		}

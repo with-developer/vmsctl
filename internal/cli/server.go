@@ -168,7 +168,7 @@ HTTP is only allowed on a loopback address, or behind a TLS proxy with --behind-
 	fl.StringVar(&publicURL, "public-url", "", "the dashboard's address as people open it, such as https://vmsctl.example.org:8443: webhook events link to the host's page")
 	fl.StringVar(&webhookLang, "webhook-lang", "", "the language of the one-line text of a webhook event: en or ko (default: VMSCTL_LANG, else en)")
 	fl.Var(newLongDuration(&staleAfter, 7*24*time.Hour), "stale-after", "report a host that has not reported for this long (with --webhook-url)")
-	fl.Var(newLongDuration(&retention, 400*24*time.Hour), "retention", "delete scans older than this once a day, except the latest scan of each host (0 keeps everything)")
+	fl.Var(newLongDuration(&retention, 400*24*time.Hour), "retention", "delete scans older than this once a day, except the latest scan of each host with each of its profiles (0 keeps everything)")
 	return cmd
 }
 
@@ -471,7 +471,7 @@ func newServerPruneCommand(dbPath *string) *cobra.Command {
 	var olderThan time.Duration
 	cmd := &cobra.Command{
 		Use:   "prune",
-		Short: "Delete old scans (the latest scan of every host is kept)",
+		Short: "Delete old scans (the latest scan of every host with each profile is kept)",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			store, err := openStore(cmd.Context(), cmd.ErrOrStderr(), *dbPath, existingDB)

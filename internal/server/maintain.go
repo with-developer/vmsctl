@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"slices"
 	"strconv"
@@ -24,7 +25,7 @@ import (
 // pruneBatch is how many scans one delete removes, so the single writer is never held for long.
 const pruneBatch = 200
 
-// Prune deletes the scans received before now-olderThan, except the latest scan of every host: a
+// Prune deletes the scans received before now-olderThan, except the latest scan of every host with each of its profiles: a
 // host's last evidence is never removed, however old. The derived rows go with their scan. It returns how many
 // scans were deleted. The audit table gets a row for each batch, in the transaction that deletes it: whatever stops the
 // prune half way, what is gone is recorded. (A batch that ctx cuts off just as it commits can be missing from the
@@ -50,11 +51,13 @@ func (s *Store) pruneSome(ctx context.Context, cutoff string) (int, error) {
 		return 0, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	//nolint:gosec // latestResultOf of constants: nothing a request says is in the text
 	r, err := tx.ExecContext(ctx, `
 		DELETE FROM scans WHERE id IN (
 			SELECT id FROM scans s
 			WHERE received_at < ?
 			  AND id != (SELECT id FROM scans WHERE host_row = s.host_row ORDER BY received_at DESC, id DESC LIMIT 1)
+			  AND NOT EXISTS (SELECT 1 FROM profile_scans p WHERE p.scan_row = s.id AND p.scan_row = `+latestResultOf("p.host_row", "p.profile")+`)
 			LIMIT ?)`, cutoff, pruneBatch)
 	if err != nil {
 		return 0, err
@@ -346,6 +349,7 @@ func (s *Store) VerifySignatures(ctx context.Context) (rep SignatureReport, err 
 	}
 	_ = rs.Close()
 	_, facts := migrated[scanFactsVersion]
+	_, profileScans := migrated[profileScansVersion]
 	// A host known without a host ID takes the ID of the first result that has one (see IngestScan), and its earlier
 	// documents keep saying none. From then on every result of the host has the ID. So a document without an ID fits a host
 	// with one only if it was received before the first stored document that says this ID, and not from a host of that name
@@ -435,6 +439,9 @@ func (s *Store) VerifySignatures(ctx context.Context) (rep SignatureReport, err 
 			return nil
 		}
 		matches, err := derivedMatches(ctx, tx, r.id, res, facts)
+		if err == nil && matches && profileScans {
+			matches, err = profileScansMatch(ctx, tx, r.id, res)
+		}
 		if err != nil {
 			return fmt.Errorf("scan %d: %w", r.id, err)
 		}
@@ -698,6 +705,34 @@ func derivedMatches(ctx context.Context, q queryer, scanRow int64, res *engine.R
 	}
 	return indexMatches(ctx, q, `SELECT coalesce(ref, ''), coalesce(status, ''), coalesce(severity, ''), '',
 		typeof(ref) = 'text' AND typeof(status) = 'text' AND typeof(severity) = 'text' FROM scan_checks WHERE scan_row = ?`, scanRow, want)
+}
+
+// profileScansVersion is the migration that made profile_scans.
+const profileScansVersion = 15
+
+// profileScansMatch reports whether profile_scans has the profiles of the document's controls for a scan, each with the host and the
+// time of the scan (that a scan has no host is a finding of its own): which result of a host is its latest with a profile is read there.
+func profileScansMatch(ctx context.Context, q queryer, scanRow int64, res *engine.Result) (bool, error) {
+	rs, err := q.QueryContext(ctx, `SELECT coalesce(p.profile, ''), typeof(p.profile) = 'text' AND p.received_at IS s.received_at
+		  AND (p.host_row IS s.host_row OR NOT EXISTS (SELECT 1 FROM hosts WHERE id = s.host_row))
+		FROM profile_scans p JOIN scans s ON s.id = p.scan_row WHERE p.scan_row = ?`, scanRow)
+	if err != nil {
+		return false, err
+	}
+	defer rs.Close()
+	got, want := map[string]bool{}, map[string]bool{}
+	for rs.Next() {
+		var profile string
+		var same bool
+		if err := rs.Scan(&profile, &same); err != nil || !same {
+			return false, err
+		}
+		got[profile] = true
+	}
+	for i := range res.Controls {
+		want[res.Controls[i].Profile] = true
+	}
+	return maps.Equal(got, want), rs.Err()
 }
 
 // indexed is what a row of scan_controls or scan_checks says of a control or a check. A wanted severity of "", which no document
