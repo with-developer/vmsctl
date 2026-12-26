@@ -2781,7 +2781,7 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p class="meta">Importance <b class="sev-high">high (CAT I)</b></p>
 <div class="check">
 <h3><code>services.desktop-automatic-login</code> Nobody is logged in to the desktop without a password</h3>
-<p>Checks that the section [daemon] of GDM&#39;s configuration (/etc/gdm/custom.conf) has a line <code>AutomaticLoginEnable=false</code>, and none that turns on TimedLoginEnable, which logs an account in after some seconds. A missing line fails, though the default is off. On a running host /run/gdm/custom.conf counts before the file. Not applicable without a graphical interface; an <code>ERROR</code> with a login screen that is not GDM, also beside GDM.</p>
+<p>Checks that the section [daemon] of GDM&#39;s configuration (/etc/gdm/custom.conf) has a line <code>AutomaticLoginEnable=false</code>, and none that turns on TimedLoginEnable, which logs an account in after some seconds. A missing line fails, though the default is off. On a running host a line of /run/gdm/custom.conf that turns either on fails too, and one there that turns it off does not make up for the file in /etc. Not applicable without a graphical interface; an <code>ERROR</code> with a login screen that is not GDM, also beside GDM.</p>
 <p><b>Why it matters.</b> With an automatic login, whoever sits down at the machine has the session of that account.</p>
 <p><b>How to fix it.</b> Put <code>AutomaticLoginEnable=false</code> below <code>[daemon]</code> in /etc/gdm/custom.conf, and take out <code>TimedLoginEnable=true</code>.</p>
 </div>

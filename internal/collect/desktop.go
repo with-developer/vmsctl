@@ -96,13 +96,13 @@ func (desktopCollector) Type() reflect.Type    { return reflect.TypeFor[Desktop]
 func (desktopCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, error) {
 	d := &desktopReader{fsys: h.FS, live: h.Live, named: map[string]int{}, opened: map[string]*gvdb{}, facts: &Desktop{Settings: map[string]facts.Setting{}, Others: map[string]facts.Setting{}, Locked: map[string]facts.Setting{}, Login: map[string]facts.Setting{}, NotApplied: []string{}}}
 	d.out = engine.Facts{Value: d.facts, Complete: true}
-	gui, err := desktopGUI(h)
+	gui, found, err := desktopGUI(h)
 	switch {
 	case err != nil:
 		d.unknown(err, "gui", "settings", "others", "locked", "login", "not_applied")
 		return d.out, nil
 	case gui == "another":
-		d.unknown(errors.New("a graphical interface is installed, and it is neither GNOME nor GDM: vmsctl does not know its settings"), "settings", "others", "locked", "login", "not_applied")
+		d.unknown(errors.New(found+" is there: a graphical interface is installed, and it is neither GNOME nor GDM: vmsctl does not know its settings"), "settings", "others", "locked", "login", "not_applied")
 	}
 	if d.facts.GUI = gui; gui != "gnome" {
 		return d.out, nil
@@ -201,22 +201,22 @@ func (d *desktopReader) otherDesktops(gdm bool) error {
 }
 
 // desktopGUI finds the graphical interface that is installed. An X server that draws on no screen (Xvfb) and the libraries of X are none.
-func desktopGUI(h *hostfs.Host) (string, error) {
+func desktopGUI(h *hostfs.Host) (gui, found string, err error) {
 	if err := programsMounted(h); err != nil {
-		return "", err
+		return "", "", err
 	}
-	name, err := firstThere(h.FS, []string{gdmProgram, "/usr/bin/gnome-shell", "/usr/local/bin/gnome-shell"})
-	if name != "" || err != nil {
-		return "gnome", err
+	found, err = firstThere(h.FS, []string{gdmProgram, "/usr/bin/gnome-shell", "/usr/local/bin/gnome-shell"})
+	if found != "" || err != nil {
+		return "gnome", found, err
 	}
-	name, err = firstThere(h.FS, append([]string{"/usr/bin/Xorg", "/usr/libexec/Xorg"}, otherLogins...))
-	if name == "" && err == nil {
-		name, err = session(h.FS, func(string) bool { return true })
+	found, err = firstThere(h.FS, append([]string{"/usr/bin/Xorg", "/usr/libexec/Xorg"}, otherLogins...))
+	if found == "" && err == nil {
+		found, err = session(h.FS, func(string) bool { return true })
 	}
-	if name != "" || err != nil {
-		return "another", err
+	if found != "" || err != nil {
+		return "another", found, err
 	}
-	return "none", nil
+	return "none", "", nil
 }
 
 type desktopReader struct {
@@ -447,7 +447,7 @@ func (d *desktopReader) standard(k desktopKey) (facts.Setting, error) {
 }
 
 var (
-	desktopWordRe     = regexp.MustCompile(`^[a-z-]{0,40}$`)
+	removalActions    = []string{"none", "lock-screen", "force-logout"} // all that GNOME knows
 	desktopShortcutRe = regexp.MustCompile(`^[A-Za-z0-9_<>-]{1,60}$`)
 )
 
@@ -461,7 +461,7 @@ func shownDesktop(k desktopKey, words []string) string {
 		}
 		sum := sha256.Sum256([]byte(text))
 		return "sha256:" + hex.EncodeToString(sum[:])
-	case k.kind == "s" && !desktopWordRe.MatchString(words[0]):
+	case k.kind == "s" && !slices.Contains(removalActions, words[0]):
 		return "another value"
 	case k.kind == "as":
 		words = slices.DeleteFunc(slices.Clone(words), func(w string) bool { return w == "" })
@@ -742,7 +742,7 @@ func (d *desktopReader) accounts(ctx context.Context, users []dconfSource, open 
 func (d *desktopReader) login() {
 	files := []string{gdmConf}
 	if d.live {
-		files = []string{gdmRunConf, gdmConf}
+		files = append(files, gdmRunConf)
 	}
 	keys := []string{"AutomaticLoginEnable", "TimedLoginEnable"}
 	for _, file := range files {
@@ -772,7 +772,8 @@ func (d *desktopReader) login() {
 			found[key] = facts.Setting{Value: value, Explicit: true, Source: file + ":" + strconv.Itoa(n)}
 		}
 		for key, s := range found {
-			if _, ok := d.facts.Login[key]; !ok {
+			// The file in /run can only make it worse: it is gone after a reboot, and what is wrong in /etc counts then.
+			if file == gdmConf || s.Value != "false" && d.facts.Login[key].Value != "true" {
 				d.facts.Login[key] = s
 			}
 		}

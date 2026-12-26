@@ -2910,7 +2910,7 @@ Checks that the files that programs get from the system-wide crypto policy are t
 
 Nobody is logged in to the desktop without a password (비밀번호 없이 데스크톱에 자동으로 로그인되지 않음) — severity high, evaluates an expression.
 
-Checks that the section [daemon] of GDM's configuration (/etc/gdm/custom.conf) has a line `AutomaticLoginEnable=false`, and none that turns on TimedLoginEnable, which logs an account in after some seconds. A missing line fails, though the default is off. On a running host /run/gdm/custom.conf counts before the file. Not applicable without a graphical interface; an `ERROR` with a login screen that is not GDM, also beside GDM.
+Checks that the section [daemon] of GDM's configuration (/etc/gdm/custom.conf) has a line `AutomaticLoginEnable=false`, and none that turns on TimedLoginEnable, which logs an account in after some seconds. A missing line fails, though the default is off. On a running host a line of /run/gdm/custom.conf that turns either on fails too, and one there that turns it off does not make up for the file in /etc. Not applicable without a graphical interface; an `ERROR` with a login screen that is not GDM, also beside GDM.
 
 **Why.** With an automatic login, whoever sits down at the machine has the session of that account.
 

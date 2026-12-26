@@ -225,7 +225,7 @@ vmsctl은 /var/lib/containers 같은 컨테이너 엔진의 저장소를 보지 
 - 제외한 항목: `232040`과 `255115`(cronie, crontabs, openssh-server 파일의 모드와 소유자를 `rpm --verify`로 비교합니다. vmsctl은 아직 rpm 데이터베이스에서 모드를 읽지 않습니다), `255105`와 `255110`(sshd_config.d 안 모든 파일의 소유자와 그룹).
 
 **데스크톱(GNOME과 GDM).** `271010`~`271115`는 STIG가 말하는 대로 그래픽 화면이 없는 호스트에는 적용되지 않습니다. GDM과 GNOME Shell, 다른 로그인 화면(SDDM, LightDM, LXDM, XDM), X.Org 서버가 없고 /usr/share/xsessions와 wayland-sessions에 세션도 없으면 그래픽 화면이 없다고 봅니다. Xvfb나 X 라이브러리만
-있는 것은 그래픽 화면이 아닙니다. 패키지는 `215070`이 봅니다. STIG의 명령은 GNOME용뿐이라, GNOME이 아닌 데스크톱이 있으면 결과는 `ERROR`입니다.
+있는 것은 그래픽 화면이 아닙니다. 패키지는 `215070`이 봅니다. STIG의 명령은 GNOME용뿐이라, GNOME이 아닌 데스크톱이 있으면 결과는 `ERROR`이고, 발견한 파일의 경로를 함께 알려 줍니다.
 GNOME과 함께 다른 데스크톱(Plasma 등)의 세션도 설치되어 있으면, GNOME에서 틀린 항목은 실패하고 세션에 대한 나머지 항목은 `ERROR`입니다. 다른 데스크톱은 이 설정을 따르지 않기 때문입니다. GDM과 함께 다른 로그인 화면이 설치된 경우 로그인 화면의 항목도 마찬가지입니다.
 
 - vmsctl은 `gsettings`를 실행하지 않고 `gsettings`가 읽는 것을 직접 읽습니다. 사용자용 dconf 프로파일(/etc/dconf/profile/user), 프로파일에 적힌 컴파일된 데이터베이스와 그 잠금, 설치된 버전의 기본값입니다. 따라서 /etc/dconf/db/local.d의 파일은 `dconf update`를 실행해야 반영되고, 프로파일에서 먼저 나오는 데이터베이스의 값이
@@ -235,7 +235,7 @@ GNOME과 함께 다른 데스크톱(Plasma 등)의 세션도 설치되어 있으
 - `271011`은 문구를 단어들의 SHA-256 체크섬으로 비교하므로 줄바꿈과 공백이 달라도 통과합니다. 근거에는 문구가 아니라 체크섬이 나옵니다.
 - 잠금을 보는 항목(`271015`, `271025`, `271035` 등)은 컴파일된 데이터베이스와 그 `locks` 디렉터리의 파일에 모두 잠금이 있어야 통과합니다. 파일에 없으면 다음 `dconf update` 때 잠금이 사라지기 때문입니다. authselect가 쓰는 `distro`처럼 프로파일에 있는 데이터베이스면 어느 것이든 됩니다.
 - `271090`은 STIG처럼 시각을 비교하고, `locks` 안의 파일, 데이터베이스를 한 번도 만들지 않은 디렉터리, 디렉터리 자체의 시각도 봅니다. 디렉터리의 시각은 파일을 지우거나 이름을 바꾸면 달라집니다. 편집기가 파일을 열면서 옆에 임시 파일을 만들어도 달라지므로, 그때는 `dconf update`를 다시 실행하세요. 예전 시각을 유지한 채 복사한 파일(`cp -p`)은 STIG의 명령도 vmsctl도 알아채지 못합니다. 그래도 `dconf update`를 실행하기 전까지 그 값은 다른 항목에 반영되지 않습니다.
-- `271105`는 Ctrl-Alt-Delete뿐 아니라 로그아웃 단축키가 아예 없어야 통과합니다. `271040`은 `[daemon]` 섹션에 `AutomaticLoginEnable=false` 줄이 있어야 하고, `TimedLoginEnable=true`가 있어도 실패합니다. `271085`는 STIG의 명령처럼 잠금만 보고, 그림이 비어 있는지는 보지 않습니다.
+- `271105`는 Ctrl-Alt-Delete뿐 아니라 로그아웃 단축키가 아예 없어야 통과합니다. `271040`은 `[daemon]` 섹션에 `AutomaticLoginEnable=false` 줄이 있어야 하고, `TimedLoginEnable=true`가 있어도 실패합니다. 실행 중인 호스트의 /run/gdm/custom.conf는 실패의 근거만 되고, /etc의 설정을 대신해 통과시키지는 않습니다. `271085`는 STIG의 명령처럼 잠금만 보고, 그림이 비어 있는지는 보지 않습니다.
 - STIG가 `271095`와 `271105`의 해결 방법으로 적은 `gsettings set`은 실행한 계정의 값만 바꿉니다. 로그인 화면과 다른 계정에는 이전 값이 그대로 적용되므로, 호스트의 데이터베이스에 값을 넣을 때까지 두 항목은 실패합니다.
 - 프로파일이 사용자 데이터베이스로 시작하지 않을 때, 사용자가 `DCONF_PROFILE`(/etc/environment, /etc/security/pam_env.conf, /etc/profile.d처럼 모든 셸이 읽는 파일) 또는 /run/dconf/user로 다른 프로파일을 받을 때, 데이터베이스가 손상됐거나 하나가 8MB 또는 모두 합쳐 64MB를 넘을 때도 `ERROR`입니다. 사용자가 자기 세션에서 `DCONF_PROFILE`, `XDG_CONFIG_HOME`이나 /run/user 아래의 `dconf/profile` 파일로 바꾼 것은 STIG의 명령과 마찬가지로 알 수 없습니다. dconf에서는 사용자가 이렇게 잠금을 피할 수 있습니다.
 - 제외한 항목: `211030`(systemd의 기본 타깃). 아직 이 값을 읽는 점검이 없습니다.

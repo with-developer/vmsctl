@@ -181,8 +181,8 @@ func TestDesktopNotDetermined(t *testing.T) {
 		{"no schema of the setting", map[string]string{localDB: "\x00", "/usr/share/glib-2.0/schemas/gschemas.compiled": desktopDB(t, "bad")}, true, "settings." + idleDelay, "no schema with its default"},
 		{"GNOME without GDM", map[string]string{gdmProgram: "\x00"}, true, "login", "without GDM"},
 		{"GNOME without GDM, the login screen", map[string]string{gdmProgram: "\x00"}, true, "settings." + userList, "GDM is not installed"},
-		{"another desktop", map[string]string{gdmProgram: "\x00", "/usr/bin/gnome-shell": "\x00", "/usr/share/xsessions/plasma.desktop": ""}, true, "settings", "neither GNOME nor GDM"},
-		{"an X server", map[string]string{gdmProgram: "\x00", "/usr/bin/gnome-shell": "\x00", "/usr/bin/Xorg": ""}, true, "not_applied", "neither GNOME nor GDM"},
+		{"another desktop", map[string]string{gdmProgram: "\x00", "/usr/bin/gnome-shell": "\x00", "/usr/share/xsessions/plasma.desktop": ""}, true, "settings", "/usr/share/xsessions/plasma.desktop is there"},
+		{"an X server", map[string]string{gdmProgram: "\x00", "/usr/bin/gnome-shell": "\x00", "/usr/bin/Xorg": ""}, true, "not_applied", "/usr/bin/Xorg is there"},
 		{"a root without its programs", map[string]string{gdmProgram: "\x00"}, false, "gui", "may not be mounted"},
 	} {
 		_, f := collectOf[Desktop](t, desktopCollector{}, desktopHost(t, tt.changes), tt.live)
@@ -272,6 +272,9 @@ func TestDesktopLogin(t *testing.T) {
 		{"[daemon]\nAutomaticLoginEnable=hunter2\n", "\x00", "another value", ""},
 		{"\x00", "\x00", "", ""},
 		{"[daemon]\nAutomaticLoginEnable=false\n", "[daemon]\nAutomaticLoginEnable=true\n", "true", ""},
+		{"[daemon]\nAutomaticLoginEnable=true\nTimedLoginEnable=true\n", "[daemon]\nAutomaticLoginEnable=false\nTimedLoginEnable=false\n", "true", "true"},
+		{"[daemon]\n", "[daemon]\nAutomaticLoginEnable=false\nTimedLoginEnable=true\n", "", "true"},
+		{"\x00", "[daemon]\nAutomaticLoginEnable=false\n", "", ""},
 	} {
 		d, f := collectOf[Desktop](t, desktopCollector{}, desktopHost(t, map[string]string{gdmConf: tt.conf, gdmRunConf: tt.run}), true)
 		if a, b := d.Login["AutomaticLoginEnable"].Value, d.Login["TimedLoginEnable"].Value; a != tt.automatic || b != tt.timed || len(f.Unknown) != 0 {
@@ -493,6 +496,15 @@ func TestShownShortcuts(t *testing.T) {
 	for want, words := range map[string][]string{"none": {""}, "another value": {"none"}, "<Control>q,another value": {"<Control>q", "a b"}} {
 		if got := shownDesktop(k, words); got != want {
 			t.Errorf("%q: %q, want %q", words, got, want)
+		}
+	}
+}
+
+func TestShownRemovalAction(t *testing.T) {
+	k := desktopKey{name: "removal-action", kind: "s"}
+	for word, want := range map[string]string{"none": "none", "lock-screen": "lock-screen", "force-logout": "force-logout", "hunter": "another value", "": "another value"} {
+		if got := shownDesktop(k, []string{word}); got != want {
+			t.Errorf("%q: %q, want %q", word, got, want)
 		}
 	}
 }

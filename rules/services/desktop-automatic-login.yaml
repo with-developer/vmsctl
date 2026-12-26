@@ -5,9 +5,9 @@ title_ko: 비밀번호 없이 데스크톱에 자동으로 로그인되지 않�
 severity: high
 description: >-
   Checks that the section [daemon] of GDM's configuration (/etc/gdm/custom.conf) has a line `AutomaticLoginEnable=false`, and none that turns on TimedLoginEnable, which logs an account in after some seconds. A missing line fails, though the default is off. On a running host
-  /run/gdm/custom.conf counts before the file. Not applicable without a graphical interface; an `ERROR` with a login screen that is not GDM, also beside GDM.
+  a line of /run/gdm/custom.conf that turns either on fails too, and one there that turns it off does not make up for the file in /etc. Not applicable without a graphical interface; an `ERROR` with a login screen that is not GDM, also beside GDM.
 description_ko: >-
-  GDM 설정(/etc/gdm/custom.conf)의 [daemon] 섹션에 `AutomaticLoginEnable=false` 줄이 있고, 몇 초 뒤에 계정을 자동으로 로그인시키는 TimedLoginEnable을 켜는 줄이 없는지 확인합니다. 기본값은 꺼짐이지만 줄이 없으면 실패합니다. 실행 중인 호스트에서는 /run/gdm/custom.conf가 이 파일보다 먼저 적용됩니다.
+  GDM 설정(/etc/gdm/custom.conf)의 [daemon] 섹션에 `AutomaticLoginEnable=false` 줄이 있고, 몇 초 뒤에 계정을 자동으로 로그인시키는 TimedLoginEnable을 켜는 줄이 없는지 확인합니다. 기본값은 꺼짐이지만 줄이 없으면 실패합니다. 실행 중인 호스트에서는 /run/gdm/custom.conf에 둘 중 하나를 켜는 줄이 있어도 실패하며, /run의 파일에서 꺼도 /etc의 설정을 대신하지 못합니다.
   그래픽 화면이 없으면 해당 없음이고, GDM이 아닌 로그인 화면이 있으면 `ERROR`입니다.
 rationale: >-
   With an automatic login, whoever sits down at the machine has the session of that account.

@@ -2909,7 +2909,7 @@ FIPS 암호 정책을 덮어쓰는 것이 없음 — 심각도 높음, 위반하
 
 비밀번호 없이 데스크톱에 자동으로 로그인되지 않음 — 심각도 높음, 식을 평가합니다.
 
-GDM 설정(/etc/gdm/custom.conf)의 [daemon] 섹션에 `AutomaticLoginEnable=false` 줄이 있고, 몇 초 뒤에 계정을 자동으로 로그인시키는 TimedLoginEnable을 켜는 줄이 없는지 확인합니다. 기본값은 꺼짐이지만 줄이 없으면 실패합니다. 실행 중인 호스트에서는 /run/gdm/custom.conf가 이 파일보다 먼저 적용됩니다. 그래픽 화면이 없으면 해당 없음이고, GDM이 아닌 로그인 화면이 있으면 `ERROR`입니다.
+GDM 설정(/etc/gdm/custom.conf)의 [daemon] 섹션에 `AutomaticLoginEnable=false` 줄이 있고, 몇 초 뒤에 계정을 자동으로 로그인시키는 TimedLoginEnable을 켜는 줄이 없는지 확인합니다. 기본값은 꺼짐이지만 줄이 없으면 실패합니다. 실행 중인 호스트에서는 /run/gdm/custom.conf에 둘 중 하나를 켜는 줄이 있어도 실패하며, /run의 파일에서 꺼도 /etc의 설정을 대신하지 못합니다. 그래픽 화면이 없으면 해당 없음이고, GDM이 아닌 로그인 화면이 있으면 `ERROR`입니다.
 
 **이유.** 자동 로그인을 쓰면 시스템 앞에 앉은 사람 누구나 그 계정의 세션을 쓸 수 있습니다.
 
