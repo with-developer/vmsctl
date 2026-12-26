@@ -65,7 +65,8 @@ directory, or one that names no path, leaves its path unknown when the events th
 events of the rule: one event can name two files, so the file of any name may be spared. A
 rule for a directory by a symbolic link audits the link only, so it does not count. A line that cannot be read makes the facts
 incomplete, also one with a system call, a user or another value that auditctl may not know and stop at, and so do a limit on the
-events of a second (-r), above which they are lost, a unit or an init script that loads the rules in a way that is not known, and an
+events of a second (-r), above which they are lost, a unit or an init script that loads the rules in a way that is not known, on a
+mounted root a unit that may not have the rights for it (User=, DynamicUser=, PrivateUsers=, CapabilityBoundingSet=), and an
 auditd.conf that auditd does not start with or that keeps the events out of its log (local_events = no, write_logs = no): they can
 still get to the journal.
 
@@ -528,7 +529,7 @@ instances of Postfix that main.cf names.
 | `postfix.settings{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `postfix.settings{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
 | `postfix.relay_problems` | list of string | RelayProblems say why the configuration lets anyone relay mail through the server, one sentence each; empty when it does not. |
-| `postfix.relay_review` | list of string | RelayReview says what a person has to look at to know whether anyone can relay mail through the server, when nothing else decides it: tables that are not followed, every domain in relay_domains, mydestination or virtual_mailbox_domains with recipients that are listed or a transport that may send the mail on, and other instances of Postfix whose configuration cannot be read, or that have a problem and may not be started, or have a service on the network that is not judged (qmqpd), one sentence each. |
+| `postfix.relay_review` | list of string | RelayReview says what a person has to look at to know whether anyone can relay mail through the server, when nothing else decides it: tables that are not followed, every domain in relay_domains, mydestination or virtual_mailbox_domains with recipients that are listed or a transport that may send the mail on, and other instances of Postfix whose configuration cannot be read, or that have a problem and may not be started, one sentence each; and the services of any instance on the network that are not judged (qmqpd). |
 
 ## `rhosts`
 
@@ -596,7 +597,7 @@ boot, do not show as enabled. On a live target, Active shows them if they run.
 | `services.inactive` | map of string | Inactive maps each unit of Units that is enabled and not masked, and that systemd does not have active on a live target, to its sub-state: "dead" when it was stopped or never started, "failed", or "auto-restart" (a service that starts and ends again and again, which is in Active too). "condition" is one that systemd does not start in a container, as it has a condition for that (ConditionVirtualization or ConditionCapability=CAP_SYS_TIME). A oneshot unit that is done is "dead" too, so this says nothing by itself. A unit that waits for its turn to start, as while the target boots, is not in it. It is empty when Active is, and unknown with it. |
 | `services.in_container` | bool | InContainer is true on a live target where systemd runs in a container (LXC, systemd-nspawn, Podman, Docker, WSL): the clock and the kernel are those of its host. |
 | `services.units` | map of object | Units maps a systemd unit name (ssh.service, telnet.socket, getty@tty1.service) to how it is set up. Every unit with a file is listed. So is one with only an enabling link when it is not known that no unit directory has its file, or when systemd makes the unit from an init script. It is partial when such a script cannot be read. |
-| `services.units{}.enabled` | bool | Enabled is true when a .wants or .requires directory links to the unit, so it starts with the unit that wants it (at boot, for the usual targets). It is false when there is nothing to start: the unit file is gone, as after "apt remove", which leaves the link, or the unit runs only an init script that ends because its program is gone. |
+| `services.units{}.enabled` | bool | Enabled is true when a .wants or .requires directory links to the unit, so it starts with the unit that wants it (at boot, for the usual targets). It is false when there is nothing to start: the unit file is gone, as after "apt remove", which leaves the link, or no unit directory has the name of the link, wherever it leads (systemd 249 and later), or the unit runs only an init script that ends because its program is gone. |
 | `services.units{}.masked` | bool | Masked is true when the unit is linked to /dev/null or empty: it cannot start, enabled or not. |
 | `services.units{}.file` | string | File is the unit file systemd loads (a template's for an instance), "" when there is none. |
 | `services.units{}.alias_of` | string | AliasOf names the unit this name is an alias of, if it is one: a link to a file of another name in a unit directory. A link to a file elsewhere (systemctl link) is a unit of its own, except in Enterprise Linux 7. |
@@ -761,13 +762,14 @@ it. A server that is started in another way, such as a start script of a
 container or a user's own script, is not seen, and its options are not
 (command lines of processes are not read, because they can hold secrets).
 When the ENTRYPOINT or CMD of an image itself gives sshd options that can
-change its configuration, the settings are not known well enough to pass.
+change its configuration, or names sshd_config or /etc/ssh to do something
+else with it, the settings are not known well enough to pass.
 Nor are variables that "systemctl set-environment" gives to systemd itself.
 
 | Path | Type | |
 |---|---|---|
 | `sshd.present` | bool | Present is true when an sshd program or its configuration exists. |
-| `sshd.config` | map of setting | Config holds the effective global settings, keyed by lowercase keyword. On a live host the values come from `sshd -T`, so defaults of the installed version are included (explicit=false); for a server that has not started, as one with a socket before the first login, from `sshd -G` (OpenSSH 9.3 and later). Otherwise, as on a mounted root and in an image, they are the values set in the files, and the defaults of the keywords that the built-in checks read, for the sshd package of a distribution whose defaults vmsctl knows. An option of the server's command line (-o, -q, ...) wins over the files, and its source is the file and line that has the option. With -f, the values are those of that file. When several servers are started, a keyword that they do not agree on is not determined (for the ports, addresses, keys and other keywords that tell one server from another, the values of all are listed). pamservicename is always there, unless it is not known: OpenSSH before 9.8 takes the name that it is started by. |
+| `sshd.config` | map of setting | Config holds the effective global settings, keyed by lowercase keyword. On a live host the values come from `sshd -T`, so defaults of the installed version are included (explicit=false); for a server that has not started, as one with a socket before the first login, from `sshd -G` (OpenSSH 9.3 and later). Otherwise, as on a mounted root and in an image, they are the values set in the files (times in seconds, as sshd -T prints them), and the defaults of the keywords that the built-in checks read, for the sshd package of a distribution whose defaults vmsctl knows. An option of the server's command line (-o, -q, ...) wins over the files, and its source is the file and line that has the option. With -f, the values are those of that file. When several servers are started, a keyword that they do not agree on is not determined (for the ports, addresses, keys and other keywords that tell one server from another, the values of all are listed). Nor is one that a Match all block sets to another value. pamservicename is always there, unless it is not known: OpenSSH before 9.8 takes the name that it is started by. |
 | `sshd.config{}.value` | string | Value is the effective value as text. |
 | `sshd.config{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `sshd.config{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |

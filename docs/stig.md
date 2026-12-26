@@ -105,7 +105,7 @@ unless `-i` or `-c` is before it. The evidence names that rule (`audit.stopped`)
 whatever the rules are, when auditd is not installed or nothing starts it at boot (`auditd.service` is not enabled or masked), when `auditd.service` does not run now although it starts at boot (it was stopped or it failed; `auditctl -l`
 can still list the rules then, but what they record does not get to the audit log), when `auditctl`
 refuses `audit.rules` because it is not root's or everyone can write to it (audit 3.0 and older, as on Ubuntu 22.04), when the kernel runs with `audit=0`, and when a file has
-`-e 0` or `-a task,never`. A unit or an init script that loads or changes the rules in another way makes the result `ERROR`, and so does an
+`-e 0` or `-a task,never`. A unit or an init script that loads or changes the rules in another way makes the result `ERROR`, and so does, on a mounted root, a unit that takes the rights for it away (`User=`, `CapabilityBoundingSet=`), and an
 `auditd.conf` that has `local_events = no` or `write_logs = no`, or a setting that auditd may not start with. An action `exec` counts when auditd is known to start with its program: a regular
 file of root's in `/usr/local/bin`, `/usr/local/sbin`, `/usr/local/libexec` or `/etc/audit` and no link, with the mode 0755, 0750 or (from audit 3.0 on) 0555, that does not name `auditctl` or `augenrules`. With a policy of
 SELinux in `/etc/selinux` it needs a label that belongs there too (`restorecon` sets it; a file moved from `/root` keeps its old one). A rule with `arch=b32` or `arch=b64` counts

@@ -27,7 +27,8 @@ import (
 // container or a user's own script, is not seen, and its options are not
 // (command lines of processes are not read, because they can hold secrets).
 // When the ENTRYPOINT or CMD of an image itself gives sshd options that can
-// change its configuration, the settings are not known well enough to pass.
+// change its configuration, or names sshd_config or /etc/ssh to do something
+// else with it, the settings are not known well enough to pass.
 // Nor are variables that "systemctl set-environment" gives to systemd itself.
 type SSHD struct {
 	// Present is true when an sshd program or its configuration exists.
@@ -37,14 +38,15 @@ type SSHD struct {
 	// installed version are included (explicit=false); for a server that has
 	// not started, as one with a socket before the first login, from `sshd -G`
 	// (OpenSSH 9.3 and later). Otherwise, as on a mounted root and in an image,
-	// they are the values set in the files, and the defaults of the keywords
-	// that the built-in checks read, for the sshd package of a distribution
+	// they are the values set in the files (times in seconds, as sshd -T prints
+	// them), and the defaults of the keywords that the built-in checks read, for the sshd package of a distribution
 	// whose defaults vmsctl knows. An option of the server's command line
 	// (-o, -q, ...) wins over the files, and its source is the file and line
 	// that has the option. With -f, the values are those of that file. When
 	// several servers are started, a keyword that they do not agree on is not
 	// determined (for the ports, addresses, keys and other keywords that tell
-	// one server from another, the values of all are listed). pamservicename
+	// one server from another, the values of all are listed). Nor is one that a
+	// Match all block sets to another value. pamservicename
 	// is always there, unless it is not known: OpenSSH before 9.8 takes the
 	// name that it is started by.
 	Config map[string]facts.Setting `json:"config"`
@@ -139,6 +141,9 @@ func (sshdCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts,
 		if !variant && !slices.ContainsFunc(own, func(s sshdServer) bool { return !s.packaged(h.FS) }) {
 			r.defaults, r.splits = sshdDefaultsOf(h.FS)
 		}
+		if r.splits == splitsUnknown && !variant {
+			r.splits = sshdSplitsOf(ctx, h.FS, own)
+		}
 	}
 	if r.effective != nil && !slices.ContainsFunc(servers, func(s sshdServer) bool { return !s.testedProgram(h.FS) }) {
 		r.splits = splitsNew
@@ -217,8 +222,16 @@ func (sshdCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts,
 type sshdServerConfig struct {
 	name    string
 	config  map[string]facts.Setting
-	unknown map[string]string        // see sshdOptions
+	unknown map[string]string        // why a keyword has a value that is not known
 	changes map[string]facts.Setting // see SSHD.AlgorithmChanges
+}
+
+// notKnown takes keywords out of the configuration, and says why.
+func (c *sshdServerConfig) notKnown(why string, keys ...string) {
+	for _, key := range keys {
+		delete(c.config, key)
+		c.unknown[key] = why
+	}
 }
 
 // sshdReader reads the configuration of the servers.
@@ -288,25 +301,15 @@ func (r *sshdReader) config(server sshdServer) (c sshdServerConfig, problem stri
 	// value was set. For another file, it tells the defaults.
 	config := p.global
 	_, separate := r.effective[sshdChallenge]
-	forAll := false // a block for all sets the two keywords of OpenSSH before 8.7
 	switch {
 	case r.defaults != nil && len(p.skipped) == 0 && !p.missing:
 		// What was not read could set any keyword.
 		config = maps.Clone(r.defaults)
 		maps.Copy(config, p.global)
 		_, separate = r.defaults[sshdChallenge]
-		for _, m := range p.matches {
-			if !strings.EqualFold(m.Criteria, "all") {
-				continue
-			}
-			for key := range m.Settings { // which the server uses, and not the default
-				if !config[key].Explicit {
-					delete(config, key)
-				}
-				forAll = forAll || separate && key == sshdKbd
-			}
-		}
-	case r.effective == nil || !tested:
+	case r.effective == nil:
+		separate = r.splits == splitsOld && len(p.skipped) == 0 && !p.missing
+	case !tested:
 	case name == sshdConfig:
 		config = map[string]facts.Setting{}
 		for key, value := range r.effective {
@@ -330,11 +333,30 @@ func (r *sshdReader) config(server sshdServer) (c sshdServerConfig, problem stri
 		}
 	}
 	o := server.options
-	separate = separate && (r.defaults != nil || name != sshdConfig || o.kbd != nil || o.challenge != nil)
-	c = sshdServerConfig{name: server.name, config: o.withOptions(config, p, separate), unknown: maps.Clone(o.unknown)}
-	if forAll {
-		delete(c.config, sshdKbd)
-		delete(c.config, sshdChallenge)
+	separate = separate && (r.effective == nil || name != sshdConfig || o.kbd != nil || o.challenge != nil)
+	c = sshdServerConfig{name: server.name, config: o.withOptions(config, p, separate), unknown: map[string]string{}}
+	const notKnownAt = "set at %s to a value that is not known"
+	for key, source := range o.unknown {
+		c.unknown[key] = fmt.Sprintf(notKnownAt, source)
+	}
+	for _, m := range p.matches {
+		if !strings.EqualFold(m.Criteria, "all") {
+			continue
+		}
+		for key, set := range m.Settings { // which the server uses, and not the global value or that of an option
+			if _, option := o.set[key]; !option && r.effective != nil && tested && name == sshdConfig && r.splits == splitsNew {
+				continue // sshd -T has it, but for that of OpenSSH 7.4
+			}
+			have := c.config[key].Value
+			if separate && key == sshdKbd {
+				c.notKnown("set for all connections at "+m.Source, sshdKbd, sshdChallenge)
+			} else if have != set.Value && (!sshdPlain[key] || !strings.EqualFold(have, set.Value)) {
+				c.notKnown("set for all connections at "+m.Source, key)
+			}
+		}
+	}
+	if kbd, set := c.config[sshdKbd]; set && r.effective == nil && r.splits == splitsUnknown && kbd.Value != o.withOptions(config, p, true)[sshdKbd].Value {
+		c.notKnown("which the version of the server decides, and that is not known", sshdKbd)
 	}
 	c.changes = r.changeLists(c.config, tested)
 	if _, set := c.config[sshdPAMService]; !set && c.unknown[sshdPAMService] == "" {
@@ -342,10 +364,7 @@ func (r *sshdReader) config(server sshdServer) (c sshdServerConfig, problem stri
 		if service, err := server.pamService(r.h.FS, r.effective != nil && tested && !has); err == nil {
 			c.config[sshdPAMService] = service
 		} else {
-			if c.unknown == nil {
-				c.unknown = map[string]string{}
-			}
-			c.unknown[sshdPAMService] = err.Error()
+			c.unknown[sshdPAMService] = fmt.Sprintf(notKnownAt, err)
 		}
 	}
 	return c, ""
@@ -456,10 +475,10 @@ func mergeSSHDConfigs(servers []sshdServerConfig, absent string) (config map[str
 		var values, says []string
 		var first facts.Setting
 		known := 0
-		open := "" // the option with a value that is not known
+		open := "" // why the value is not known
 		for _, s := range servers {
-			if source, ok := s.unknown[key]; ok {
-				open = source
+			if why, ok := s.unknown[key]; ok {
+				open = why
 				continue
 			}
 			set, ok := s.config[key]
@@ -492,7 +511,7 @@ func mergeSSHDConfigs(servers []sshdServerConfig, absent string) (config map[str
 		case open == "" && sshdPerServer[key]:
 			continue // left out, as a default that is not known is
 		case open != "":
-			unsure = append(unsure, key+" (set at "+open+" to a value that is not known)")
+			unsure = append(unsure, key+" ("+open+")")
 		case len(values) > 1:
 			differ = append(differ, key+" ("+strings.Join(says, ", ")+")")
 		default:
@@ -506,7 +525,11 @@ func mergeSSHDConfigs(servers []sshdServerConfig, absent string) (config map[str
 	if len(unknown) == 0 {
 		return config, "", nil
 	}
-	return config, fmt.Sprintf("the SSH server of %s has %s", strings.Join(names, " and of "), strings.Join(append(differ, unsure...), ", ")) + note, unknown
+	server := "the SSH server"
+	if of := strings.Join(names, " and of "); of != "" { // nothing starts it otherwise
+		server += " of " + of
+	}
+	return config, fmt.Sprintf("%s has %s", server, strings.Join(append(differ, unsure...), ", ")) + note, unknown
 }
 
 const (
@@ -740,7 +763,8 @@ func (p *sshdParser) parseFile(name string, depth int) error {
 			if p.current != nil {
 				target = p.current.Settings
 			}
-			value = normalizeSSHDValue(value)
+			written := normalizeSSHDValue(value)
+			value = sshdSame(key, written)
 			if key == sshdKbd && p.current == nil {
 				set := &p.challenge
 				if raw == sshdKbd {
@@ -755,8 +779,8 @@ func (p *sshdParser) parseFile(name string, depth int) error {
 				case sshdCumulative[key]:
 					prev.Value += " " + value
 					target[key] = prev
-				case p.current == nil && sshdSame(key, value) != sshdSame(key, prev.Value):
-					p.overridden = append(p.overridden, SSHDOverridden{Keyword: key, Value: value, Source: src})
+				case p.current == nil && value != prev.Value:
+					p.overridden = append(p.overridden, SSHDOverridden{Keyword: key, Value: written, Source: src})
 				}
 				continue // the first value wins
 			}
@@ -766,7 +790,7 @@ func (p *sshdParser) parseFile(name string, depth int) error {
 	return sc.Err()
 }
 
-// sshdSame is the value in a form that is equal for two that mean the same: 10m and 600 are the same time.
+// sshdSame is the value in a form that is equal for two that mean the same, as sshd -T prints it: 10m and 600 are the same time.
 func sshdSame(key, value string) string {
 	if key == "clientaliveinterval" || key == "logingracetime" {
 		return sshdSeconds(value)

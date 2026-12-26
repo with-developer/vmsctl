@@ -1,6 +1,8 @@
 package collect
 
 import (
+	"context"
+	"fmt"
 	"io/fs"
 	"os"
 	"strings"
@@ -183,9 +185,9 @@ func TestSSHDDefaultVerdicts(t *testing.T) {
 	}
 }
 
-// What a block for all connections sets is what the server uses, so the
-// default does not count.
-func TestSSHDMatchAllHidesTheDefault(t *testing.T) {
+// What a block for all connections sets is what the server uses, so neither
+// the default, nor another global line or an option (sshd -T), counts.
+func TestSSHDMatchAllHidesTheGlobalValue(t *testing.T) {
 	const pass, fail, unsure = engine.StatusPass, engine.StatusFail, engine.StatusError
 	e := builtinEngine(t)
 	for name, tc := range map[string]struct {
@@ -193,6 +195,12 @@ func TestSSHDMatchAllHidesTheDefault(t *testing.T) {
 		want                engine.Status
 	}{
 		"no block":            {"debian 12", "", "ssh.log-level", pass},
+		"a line before it":    {"debian 12", "LogLevel INFO\nMatch all\n LogLevel QUIET\n", "ssh.log-level", unsure},
+		"no known default":    {"debian 11", "LogLevel INFO\nMatch all\n LogLevel QUIET\n", "ssh.log-level", unsure},
+		"after another one":   {"debian 12", "LogLevel INFO\nMatch User a\n LogLevel INFO\nMatch all\n LogLevel QUIET\n", "ssh.log-level", unsure},
+		"the same value":      {"debian 12", "LogLevel INFO\nMatch all\n LogLevel INFO\n", "ssh.log-level", pass},
+		"both are bad":        {"debian 12", "LogLevel QUIET\nMatch all\n LogLevel QUIET\n", "ssh.log-level", fail},
+		"not for all":         {"debian 12", "LogLevel INFO\nMatch User a\n LogLevel QUIET\n", "ssh.log-level", pass},
 		"a block for all":     {"debian 12", "Match all\n LogLevel QUIET\n", "ssh.log-level", unsure},
 		"in other letters":    {"debian 12", "match \"ALL\"\n loglevel QUIET\n", "ssh.log-level", unsure},
 		"a second one":        {"debian 12", "Match User a\n X11Forwarding no\nMatch all\n LogLevel QUIET\n", "ssh.log-level", unsure},
@@ -210,6 +218,45 @@ func TestSSHDMatchAllHidesTheDefault(t *testing.T) {
 				t.Errorf("%s = %s, want %s (%s) %+v", tc.ref, c.Status, tc.want, c.Reason, c.Evidence)
 			}
 		})
+	}
+}
+
+// The blocks win over the options of the command line too, which sshd -T does not get.
+func TestSSHDMatchAllWinsOverOptions(t *testing.T) {
+	const printed = "loglevel QUIET\npermitrootlogin no\n"
+	for name, tc := range map[string]struct {
+		option string
+		live   bool
+		want   engine.Status
+	}{
+		"an option":                   {"-oLogLevel=INFO", false, engine.StatusError},
+		"an option on a live host":    {"-oLogLevel=INFO", true, engine.StatusError},
+		"another one on a live host":  {"-oPermitRootLogin=no", true, engine.StatusFail}, // sshd -T knows the block
+		"another one, a mounted root": {"-oPermitRootLogin=no", false, engine.StatusError},
+	} {
+		m := hostfs.NewMemFS().AddFile(sshdConfig, "Match all\n LogLevel QUIET\n", 0o600, 0, 0).AddFile("/usr/sbin/sshd", elf, 0o755, 0, 0)
+		osRelease(m, "debian 12")
+		enable(m, "ssh.service", "[Service]\nExecStart=/usr/sbin/sshd -D "+tc.option+"\n")
+		h := hostfs.NewTestHost(m, hostfs.RecordedRunner{"sshd -T": {Stdout: printed}}, tc.live)
+		if c := scanChecks(t, builtinEngine(t), h)["ssh.log-level"]; c.Status != tc.want {
+			t.Errorf("%s: %s, want %s (%s) %+v", name, c.Status, tc.want, c.Reason, c.Evidence)
+		}
+	}
+}
+
+// sshd -T of OpenSSH 7.4 prints the global values, without the block; that of 8.0 and later has it.
+func TestSSHDMatchAllOnOldLiveHost(t *testing.T) {
+	const keys = "challengeresponseauthentication no\nkbdinteractiveauthentication no\npermitrootlogin no\n"
+	for printed, want := range map[string]engine.Status{
+		"loglevel INFO\n" + keys:  engine.StatusError,
+		"loglevel QUIET\n" + keys: engine.StatusFail,
+	} {
+		m := hostfs.NewMemFS().AddFile(sshdConfig, "LogLevel INFO\nMatch all\n LogLevel quiet\n", 0o600, 0, 0).AddFile("/usr/sbin/sshd", elf, 0o755, 0, 0)
+		osRelease(m, "centos 7")
+		h := hostfs.NewTestHost(m, hostfs.RecordedRunner{"sshd -T": {Stdout: printed}}, true)
+		if c := scanChecks(t, builtinEngine(t), h)["ssh.log-level"]; c.Status != want {
+			t.Errorf("%q: %s, want %s (%s)", printed, c.Status, want, c.Reason)
+		}
 	}
 }
 
@@ -269,5 +316,116 @@ func TestSSHDMatchLocalPort(t *testing.T) {
 	h := hostfs.NewTestHost(m, hostfs.RecordedRunner{"sshd -T": refused, "sshd -T -C lport=1": {ExitCode: 1, Stderr: "Invalid test mode specification lport=1"}}, true)
 	if _, err := (sshdCollector{}).Collect(t.Context(), h); err == nil {
 		t.Error("sshd -T failed twice, and the collector did not")
+	}
+}
+
+// OpenSSH before 8.7 has two keywords, and ChallengeResponseAuthentication, which is on by default, turns on the other one. Where the
+// defaults are not known, the program says which version it is: those of Rocky Linux 8 and Debian 12 have these names (sshd -T of
+// OpenSSH 8.0 says "kbdinteractiveauthentication yes" for the first case).
+func TestSSHDOlderNameOnMountedRoot(t *testing.T) {
+	const pass, fail, unsure = engine.StatusPass, engine.StatusFail, engine.StatusError
+	const el8, newer, none = elf + "OpenSSH_6.6.1*\x00OpenSSH_7.7*\x00OpenSSH_8.0\x00OpenSSH_8.0p1", elf + "OpenSSH_7.7*\x00OpenSSH_9.2p1 Debian-2", elf
+	const only = "PasswordAuthentication no\nKbdInteractiveAuthentication no\n"
+	const both = only + "ChallengeResponseAuthentication no\n"
+	e := builtinEngine(t)
+	for name, tc := range map[string]struct {
+		distro, program, config string
+		want                    engine.Status
+	}{
+		"only the second name":            {"rocky 8.10", el8, only, fail},
+		"both names":                      {"rocky 8.10", el8, both, pass},
+		"only the older name":             {"rocky 8.10", el8, "PasswordAuthentication no\nChallengeResponseAuthentication no\n", pass},
+		"the older name is on":            {"rocky 8.10", el8, only + "ChallengeResponseAuthentication yes\n", fail},
+		"a drop-in that cannot be read":   {"rocky 8.10", el8, only + "Include /etc/ssh/secret.conf\n", unsure},
+		"a new program":                   {"fedora 42", newer, only, pass},
+		"a new program, the first counts": {"fedora 42", newer, only + "ChallengeResponseAuthentication yes\n", pass},
+		"no version":                      {"linuxmint 22", none, only, unsure},
+		"no version, both names":          {"linuxmint 22", none, both, pass},
+		"no version, the other one is on": {"linuxmint 22", none, only + "ChallengeResponseAuthentication yes\n", unsure},
+		"known defaults need no version":  {"debian 12", none, only, pass},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := hostfs.NewMemFS().AddFile(sshdConfig, tc.config, 0o600, 0, 0).AddFile("/usr/sbin/sshd", tc.program, 0o755, 0, 0).
+				AddFile("/etc/ssh/secret.conf", "", 0o600, 0, 0).SetError("/etc/ssh/secret.conf", fs.ErrPermission)
+			osRelease(m, tc.distro)
+			if c := scanChecks(t, e, hostfs.NewTestHost(m, nil, false))["ssh.password-authentication"]; c.Status != tc.want {
+				t.Errorf("%s, want %s (%s) %+v", c.Status, tc.want, c.Reason, c.Evidence)
+			}
+		})
+	}
+}
+
+// Which of two programs runs is not known when nothing is seen to start one.
+func TestSSHDVersionOfTwoPrograms(t *testing.T) {
+	m := hostfs.NewMemFS().AddFile(sshdConfig, "PasswordAuthentication no\nKbdInteractiveAuthentication no\n", 0o600, 0, 0).
+		AddFile("/usr/sbin/sshd", elf+"OpenSSH_9.2p1", 0o755, 0, 0).AddFile("/usr/local/sbin/sshd", elf+"OpenSSH_8.0p1", 0o755, 0, 0)
+	osRelease(m, "debian 12")
+	if c := scanChecks(t, builtinEngine(t), hostfs.NewTestHost(m, nil, false))["ssh.password-authentication"]; c.Status != engine.StatusError {
+		t.Errorf("%s (%s)", c.Status, c.Reason)
+	}
+}
+
+type readsFS struct {
+	hostfs.FS
+	reads int
+}
+
+func (r *readsFS) ReadFile(name string) ([]byte, error) {
+	r.reads++
+	return r.FS.ReadFile(name)
+}
+
+// The units of an image can start any number of large programs: each one is read once, and only a few of them.
+func TestSSHDVersionIsBounded(t *testing.T) {
+	m := hostfs.NewMemFS().AddFile("/usr/sbin/sshd", elf+"OpenSSH_8.0p1", 0o755, 0, 0)
+	same, many := make([]sshdServer, 300), make([]sshdServer, 300)
+	for i := range many {
+		many[i].program = fmt.Sprintf("/opt/%d/sshd", i)
+		m.AddFile(many[i].program, elf+"OpenSSH_8.0p1", 0o755, 0, 0)
+		if i%2 == 0 {
+			same[i].program = "/usr/sbin/sshd"
+		}
+	}
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	for name, tc := range map[string]struct {
+		ctx     context.Context
+		servers []sshdServer
+		want    sshdSplits
+		reads   int
+	}{
+		"one program":        {t.Context(), same, splitsOld, 1},
+		"as many as allowed": {t.Context(), many[:maxSSHDPrograms], splitsOld, maxSSHDPrograms},
+		"one more":           {t.Context(), many[:maxSSHDPrograms+1], splitsUnknown, maxSSHDPrograms},
+		"many":               {t.Context(), many, splitsUnknown, maxSSHDPrograms},
+		"canceled":           {canceled, same, splitsUnknown, 0},
+	} {
+		r := &readsFS{FS: m}
+		if got := sshdSplitsOf(tc.ctx, r, tc.servers); got != tc.want || r.reads != tc.reads {
+			t.Errorf("%s: %v after %d reads, want %v after %d", name, got, r.reads, tc.want, tc.reads)
+		}
+	}
+}
+
+// Times with a unit are read as sshd -T prints them, in seconds.
+func TestSSHDTimesOnMountedRoot(t *testing.T) {
+	const pass, fail, unsure = engine.StatusPass, engine.StatusFail, engine.StatusError
+	e := builtinEngine(t)
+	for config, want := range map[string]map[string]engine.Status{
+		"LoginGraceTime 1m\nClientAliveInterval 5M\n":     {"ssh.login-grace-time": pass, "ssh.client-alive": pass},
+		"LoginGraceTime 60s\nClientAliveInterval 300\n":   {"ssh.login-grace-time": pass, "ssh.client-alive": pass},
+		"LoginGraceTime 1h30m\nClientAliveInterval 2h\n":  {"ssh.login-grace-time": fail, "ssh.client-alive": fail},
+		"LoginGraceTime 0m\nClientAliveInterval 0\n":      {"ssh.login-grace-time": fail, "ssh.client-alive": fail},
+		"LoginGraceTime\nClientAliveInterval 5 m\n":       {"ssh.login-grace-time": unsure, "ssh.client-alive": unsure},
+		"LoginGraceTime 0m50\nClientAliveInterval 1m30\n": {"ssh.login-grace-time": unsure, "ssh.client-alive": unsure}, // 50 and 90 seconds, or 3000 and 1860 for OpenSSH 8.0
+	} {
+		m := hostfs.NewMemFS().AddFile(sshdConfig, config, 0o600, 0, 0).AddFile("/usr/sbin/sshd", elf, 0o755, 0, 0)
+		osRelease(m, "debian 12")
+		got := scanChecks(t, e, hostfs.NewTestHost(m, nil, false))
+		for ref, status := range want {
+			if c := got[ref]; c.Status != status {
+				t.Errorf("%q: %s = %s, want %s (%s) %+v", config, ref, c.Status, status, c.Reason, c.Evidence)
+			}
+		}
 	}
 }

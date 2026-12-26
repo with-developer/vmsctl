@@ -2,8 +2,13 @@ package collect
 
 import (
 	"bytes"
+	"cmp"
+	"context"
 	"fmt"
 	"path"
+	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/with-developer/vmsctl/internal/facts"
@@ -87,6 +92,53 @@ func sshdDefaultsOf(fsys hostfs.FS) (map[string]facts.Setting, sshdSplits) {
 		return out, splitsOld
 	}
 	return out, splitsNew
+}
+
+// sshdVersion is how a program names its version, and older ones that it knows.
+var sshdVersion = regexp.MustCompile(`OpenSSH_(\d+)\.(\d+)`)
+
+// maxSSHDPrograms bounds the programs that sshdSplitsOf reads. A root can have many units, each with a large sshd of its own.
+const maxSSHDPrograms = 4
+
+// sshdSplitsOf tells by the version in their programs how servers without known defaults split their lines; splitsUnknown when that
+// is not there, they differ, they are too many, or nothing is seen to start one of two programs.
+func sshdSplitsOf(ctx context.Context, fsys hostfs.FS, servers []sshdServer) sshdSplits {
+	all := splitsUnknown
+	var read []string
+	for _, s := range servers {
+		if _, err := fsys.Lstat("/usr/local/sbin/sshd"); s.program == "" && err == nil {
+			return splitsUnknown
+		}
+		program := cmp.Or(s.program, "/usr/sbin/sshd")
+		if slices.Contains(read, program) {
+			continue
+		}
+		if len(read) == maxSSHDPrograms || ctx.Err() != nil {
+			return splitsUnknown
+		}
+		data, err := fsys.ReadFile(program)
+		if err != nil {
+			return splitsUnknown
+		}
+		newest := 0 // its own one: the others are of clients with a bug
+		for _, m := range sshdVersion.FindAllSubmatch(data, -1) {
+			major, _ := strconv.Atoi(string(m[1]))
+			minor, _ := strconv.Atoi(string(m[2]))
+			newest = max(newest, major*100+minor)
+		}
+		splits := splitsNew
+		switch {
+		case newest == 0:
+			return splitsUnknown
+		case newest < 807:
+			splits = splitsOld
+		}
+		if len(read) > 0 && splits != all {
+			return splitsUnknown
+		}
+		all, read = splits, append(read, program)
+	}
+	return all
 }
 
 // packaged reports whether a server is the program where the distribution

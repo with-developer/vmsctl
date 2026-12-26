@@ -89,13 +89,22 @@ func (r *serviceReader) auditdStopped(ctx context.Context, h *hostfs.Host) (prob
 	if err != nil {
 		return "", undecided("whether auditd runs is not known: " + err.Error())
 	}
-	if states == nil {
-		return "", nil // a mounted root
+	if states == nil { // a mounted root
+		return "", r.auditRights(r.unitFiles.canonical(auditdUnit))
 	}
 	if state := states.stopped(r.unitFiles.canonical(auditdUnit)); state != "" {
 		return auditdUnit + " starts at boot, but does not run now (" + state + ")", nil
 	}
 	return "", nil
+}
+
+// auditRights returns an error when a unit runs without the rights that auditd and auditctl want: they stop at once then.
+func (r *serviceReader) auditRights(name string) error {
+	s := r.unitFiles.load(name)
+	for _, key := range slices.Sorted(maps.Keys(s.noAudit)) {
+		return undecided(s.noAudit[key] + ": " + name + " may not have the rights to control the audit system (" + key + "=)")
+	}
+	return nil
 }
 
 // auditdOfSystemd reads the units of auditd.
@@ -190,6 +199,11 @@ func (r *serviceReader) auditLoader(names []string, masked bool, cmdline []strin
 		}
 		for _, key := range slices.Sorted(maps.Keys(s.ownTree)) {
 			return load, undecided(s.ownTree[key] + ": " + name + " may have another /etc")
+		}
+		if name != names[0] { // a running system tells whether auditd itself runs
+			if err := r.auditRights(name); err != nil {
+				return load, err
+			}
 		}
 		if problem, err := auditConditions(r.fsys, name, s.conditions, cmdline); problem != "" || err != nil {
 			return auditLoad{problem: problem}, err
