@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"net"
+	"net/netip"
 	"path"
 	"reflect"
 	"regexp"
@@ -288,13 +290,24 @@ func hasSMTPD(services []postfixService) bool {
 // as qmqpd.
 var postfixNoMail = []string{"smtpd", "postscreen", "anvil", "dnsblog", "proxymap", "scache", "showq", "tlsmgr", "tlsproxy", "trivial-rewrite", "verify"}
 
-// otherServices leaves the network services to a person that may take mail and are not judged.
+// otherServices leaves the network services to a person that may take mail and are not judged. One that only this host can reach,
+// as a content filter has it (127.0.0.1:10025), is not one of them.
 func (r *postfixRelay) otherServices(services []postfixService) {
 	for _, s := range services {
-		if s.kind == "inet" && !slices.Contains(postfixNoMail, s.command) {
+		if s.kind == "inet" && !slices.Contains(postfixNoMail, s.command) && !s.loopback() {
 			r.review = append(r.review, fmt.Sprintf("the %s service is not smtpd: whether it takes mail from anyone, as qmqpd can, is not followed (%s:%d)", s.name, r.main.masterCF(), s.line))
 		}
 	}
+}
+
+// loopback reports whether an inet service names an address of this host only: without a host it has those of inet_interfaces.
+func (s postfixService) loopback() bool {
+	host, _, err := net.SplitHostPort(s.name)
+	if err != nil {
+		return false
+	}
+	addr, err := netip.ParseAddr(host)
+	return strings.EqualFold(host, "localhost") || err == nil && addr.Unmap().IsLoopback()
 }
 
 // What a transport (virtual_transport, local_transport) does with the mail for the domains that it is for.

@@ -588,6 +588,7 @@ On a mounted root and in an image nothing runs `sshd -T`, so every setting that 
   secret: the facts, errors and logs say that there are options, and nothing of their text. What a start script, supervisord or runit passes to sshd is not looked at.
   A command that names `sshd_config`, or `/etc/ssh` as a whole, for anything else than `sshd -f` may change the file first: nothing passes then, also when it
   only reads it (issue #767). One that brings the file without its name (`cp -r /conf/* /`) is not noticed.
+  A `chmod` or `chown` counts too: without access to `sshd_config.d`, an sshd that does not run as root starts and leaves out the drop-ins (tried on OpenSSH 9.2).
 - They count in the same way on a live host whose `sshd -T` refuses because the server has not started, and that has no `sshd -G`.
 - The lists of algorithms stay unknown: updates and crypto policies change them.
 - With `Match LocalPort` in the configuration, OpenSSH 8.0 and later prints nothing without a port. vmsctl then runs `sshd -T -C lport=1`, also a fixed argv (ADR
@@ -603,7 +604,7 @@ On a mounted root and in an image nothing runs `sshd -T`, so every setting that 
 - **Which services it has**: those that `master_service_disable` leaves. The first pattern that matches decides (`inet`, `smtp/inet`, `smtp.inet`, in any case; `!` keeps the service). Postfix 2.10 (CentOS 7) does not know `smtp/inet`, so there the service counts as one that runs. `postmulti` creates an instance
   with `master_service_disable = inet`. Without an smtpd service it takes no mail from the network, and nothing of it is judged. That includes an smtpd behind postscreen (`pass`) when no
   `inet` service is left. A macro that is not followed there makes it unknown whether the service runs.
-- **Other services on the network**: qmqpd takes mail as well, and has no list that keeps it from relaying but its own. An `inet` service that is not smtpd or postscreen, and not one that is known to take no mail, is `MANUAL`, also in the first instance (issue #760: qmqpd 3.7 took a mail for another domain there).
+- **Other services on the network**: qmqpd takes mail as well, and has no list that keeps it from relaying but its own. An `inet` service that is not smtpd or postscreen, and not one that is known to take no mail, is `MANUAL`, also in the first instance (issue #760: qmqpd 3.7 took a mail for another domain there). One on a loopback address, such as a content filter on `127.0.0.1:10025`, is left out: only the host itself reaches it.
 - **A path with `..`** is not followed for an instance: behind a link it leads elsewhere than its text says. For the files and cidr: tables of `mynetworks` and the other
   lists the links are followed, as Postfix does (issue #760).
 - **Which are started**: `postfix start` starts those in `multi_instance_directories` with `multi_instance_enable = yes` in their own `main.cf`, by way of `multi_instance_wrapper`. Only these can make a `FAIL`. For any other
