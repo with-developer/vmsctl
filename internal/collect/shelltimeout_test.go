@@ -413,7 +413,7 @@ func TestShellEnvFunctionOfAlias(t *testing.T) {
 		"in a block that does not run":  {alias, "if false; then\n g() { :; }\nfi\nTMOUT=600", "unknown"},
 		"in a function":                 {alias, "f() {\n g() { :; }\n}\nTMOUT=600", "unknown"},
 		"in a subshell that defines it": {alias, "( g() { :; } )\nTMOUT=600", "unknown"},
-		"after it on the line":          {alias, "TMOUT=600; g() (:)", ""},
+		"after it on the line":          {alias, "TMOUT=600; g() (:)", "unknown"},
 		"after an &&":                   {alias, ": && " + function, "unknown"},
 		"after it":                      {alias, "TMOUT=600\ng() { :; }", "600"},
 		"of a file after it":            {"TMOUT=600\n" + alias, "g() { :; }", "600"},
@@ -617,4 +617,82 @@ func TestShellEnvManySubshells(t *testing.T) {
 			checkGrowth(t, 6000, func(n int) { startupFacts(t, map[string]string{"/etc/profile.d/a.sh": content(n)}) })
 		})
 	}
+}
+
+// checkLeft compares the TMOUT that each of these files leaves. All were run in login shells of Rocky Linux 9 and
+// Debian 12: under "600", TMOUT is 600 there; elsewhere mostly not, or vmsctl does not tell.
+func checkLeft(t *testing.T, want map[string][]string) {
+	t.Helper()
+	for want, contents := range want {
+		for _, content := range contents {
+			f, env := startupFacts(t, map[string]string{"/etc/profile.d/a.sh": content})
+			if got := systemTMOUT(f, env); got != want {
+				t.Errorf("%q: TMOUT %q, want %q; %v", content, got, want, f.Skipped)
+			}
+		}
+	}
+}
+
+// The word of a block in quotes, or in a $( ), is text.
+func TestShellEnvQuotedBlockWords(t *testing.T) {
+	checkLeft(t, map[string][]string{
+		"600": {
+			"eval 'g() { :; }'\nTMOUT=600", "eval \"g() { \"\nTMOUT=600", "x='{ '; y=\" { \"\nTMOUT=600", "x=\"$(echo '{ a' | awk '{ print }  { for (;;) { if (a) b } ')\"\nTMOUT=600",
+			"x=$(printf 'a { b' | cat)\nTMOUT=600", "eval 'f() { return; }'\nf\nTMOUT=600", "eval 'exec 3>&1'\nTMOUT=600",
+			"f() {\n eval \"return\"\n}\nTMOUT=600", "(eval return)\nTMOUT=600", "TMOUT=600\neval return", "false && eval return\nTMOUT=600", "eval 'for i in 1 2; do break; done'\nTMOUT=600", "eval '(return); (exec sh </dev/null)'\nTMOUT=600",
+			"eval 'g() { return; }; g'\nTMOUT=600",
+		},
+		"": {
+			"if [ -r /x ]; then\n x='a fi b'\n TMOUT=600\nfi", "f() {\n x=' } '\n TMOUT=600\n}", "if false; then\n x=\"$(echo ' fi ')\"\n TMOUT=600\nfi",
+		},
+		"unknown": { // what eval runs may end the file, or the shell
+			"eval '{ return; }'\nTMOUT=600", "eval '[ -d / ] && { return; }'\nTMOUT=600", "eval 'g() { exec sh; }; g'\nTMOUT=600", "eval 'g() { exec sh; }'\nTMOUT=600\ng",
+			"eval 'exec sh'\nTMOUT=600", "eval return\nTMOUT=600", "f() { exec sh; }\neval f\nTMOUT=600", "eval 'g() { unset TMOUT; }'\nTMOUT=600\ng", "eval 'g() { :; }\nTMOUT=600",
+		},
+	})
+}
+
+// What is on the line of TMOUT besides it.
+func TestShellEnvLineOfTMOUT(t *testing.T) {
+	checkLeft(t, map[string][]string{
+		"600": {
+			"TMOUT=600; f() { :; }", "f() { :; }; TMOUT=600", "f() {\n :\n}; TMOUT=600", "f() { :; }; g() ( : ); TMOUT=600", "export TMOUT=600; f() { :; }", "readonly TMOUT=600; f() { :; }; TMOUT=0",
+			"TMOUT=600; if :; then :; fi", "TMOUT=600; f() { x=${y:?z}; }", "f() { :; } & TMOUT=600",
+		},
+		"": {
+			"f() { TMOUT=600; }", "TMOUT=600; f() { TMOUT=0; }; f", "TMOUT=600; f() { TMOUT=0; }", "TMOUT=600; f() { :; }; unset TMOUT", "TMOUT=600 | f() { :; }", "TMOUT=600 & f() { :; }", "f() { :; } | TMOUT=600", "f() { :; } || TMOUT=600",
+			"[ -r /x ] && TMOUT=600; f() { :; }", "[ -r /x ] && { TMOUT=600; f() { :; }; }", "if false; then TMOUT=600; f() { :; }; fi", "f() { false; }; f && TMOUT=600", "TMOUT=600 f; f() { :; }",
+			"return; TMOUT=600; f() { :; }", "[ -r /etc/profile ] && return; TMOUT=600; f() { :; }", "f() { :; }; return; TMOUT=600",
+			": ${x:?}; f() {\n :\n}; TMOUT=600", "X=1; readonly X\nX=2; f() {\n :\n}; TMOUT=600", "X=1; readonly X\nf() { :; }; X=2 TMOUT=600", "f() { :; }; a[0/0]=1 TMOUT=600",
+			// An error, of the shell that reads the line or runs it, takes the rest of it along.
+			"TMOUT=600; f() {\n ((a) (b))\n}", "f() {\n ((a) (b))\n}; TMOUT=600", "TMOUT=600; f() {\n :\n}", "TMOUT=600; f() { :; } &&\n((a) (b))",
+			"TMOUT=600; f() { :; }; ((a) (b))", "f() { :; }; ((a) (b)); TMOUT=600", "export TMOUT=600 $((08)); f() { :; }", "export TMOUT=600 ${x:?}; f() { :; }", ": ${x:?}; f() { :; }; TMOUT=600", "X=1; readonly X; X=2; f() { :; }; TMOUT=600",
+		},
+		"unknown": {"TMOUT=600; f() { :; } )", "TMOUT=600; f() { }", "alias g='a b'\nTMOUT=600; g() { :; }"},
+	})
+	// Not of a file that may not be read.
+	f, env := startupFacts(t, map[string]string{"/etc/profile.d/a.sh": "[ -r /x ] && . /etc/x", "/etc/x": "TMOUT=600; f() { :; }"})
+	if got := systemTMOUT(f, env); got != "" {
+		t.Errorf("in a file that may not be read: TMOUT %q", got)
+	}
+}
+
+// The in of a case may be on a line after it.
+func TestShellEnvCaseIn(t *testing.T) {
+	checkLeft(t, map[string][]string{
+		"600": {
+			"case x\nin\n a) ;;\nesac\nTMOUT=600", "case x\n\n# c\nin a) ;;\nesac\nTMOUT=600", "case \"a\nb\"\nin a) ;; esac\nTMOUT=600", "case in\nin a) ;; esac\nTMOUT=600", "f() case x\nin a) TMOUT=0;; esac\nTMOUT=600",
+			"if true; then case x\nin a) ;; esac; fi\nTMOUT=600", "true && case x\nin a) ;; esac\nTMOUT=600", "! case x\nin a) ;; esac\nTMOUT=600", "case x\nin a) ;; esac | cat\nTMOUT=600",
+			"case $-\nin\n *i*) ;;\n *) return;;\nesac\nTMOUT=600", "case x\nin\n a) TMOUT=0;;\nesac\nTMOUT=600", "echo case x\nTMOUT=600",
+		},
+		"": {
+			"case x\nin\n a) TMOUT=600;;\nesac", "case x\nin x) TMOUT=600;; esac &",
+		},
+		"unknown": {
+			"case $-\nin\n *i*) return;;\nesac\nTMOUT=600", "case x\nin *) return;; esac\nTMOUT=600",
+			"case x\nfoo\nTMOUT=600", "TMOUT=600\ncase x", "case x\nin\nTMOUT=600", "case x\n# in\nTMOUT=600", "case x;\nin a) ;; esac\nTMOUT=600", "case x\n; in a) ;; esac\nTMOUT=600", "case x &\nin a) ;; esac\nTMOUT=600",
+			"case x >/dev/null\nin a) ;; esac\nTMOUT=600", "case x\n\"in\" a) ;; esac\nTMOUT=600", "case x y\nin a) ;; esac\nTMOUT=600", "case x\nindigo a) ;; esac\nTMOUT=600", "case x\n(in a) ;; esac\nTMOUT=600",
+			"case x\nTMOUT=600\nin a) ;; esac", "case x\nin\r\n a) ;;\nesac\nTMOUT=600", "case x\r\nin\r\n a) ;;\r\nesac\r\nTMOUT=600", "case x\nin a) ;; esac x\nTMOUT=600",
+		},
+	})
 }

@@ -455,7 +455,7 @@ func (s *shellScanner) file(name string, cond bool, end string, depth int) {
 	depthBlocks := 0
 	var openers []opener // the blocks still open
 	lines, understood := s.logicalLines(name, label, data)
-	c := &shellFile{scanner: s, end: end, sourced: depth > 0}
+	c := &shellFile{scanner: s, outer: cond, end: end, sourced: depth > 0}
 	run := c.command
 	if name == envFile { // pam_env runs no commands
 		run = func(shellCommand) {}
@@ -491,7 +491,9 @@ func (s *shellScanner) file(name string, cond bool, end string, depth int) {
 			c.reader.extglob = s.extglob
 		}
 		s.extglob = s.extglob || strings.Contains(l.raw, "extglob")
+		events, listed := len(s.events), len(s.env.TMOUT)
 		c.reader.line(l.raw)
+		c.goesOn(events, listed)
 		if name == envFile { // no shell reads it: each line stands alone
 			tree.parts = append(tree.parts, c.reader.blocks[0].node.parts...)
 			c.reader = newShellReader(run, func(string) {}, &s.nodes)
@@ -513,7 +515,7 @@ func (s *shellScanner) file(name string, cond bool, end string, depth int) {
 		depthBlocks = max(depthBlocks+opens-closes, 0)
 		openers = updateOpeners(openers, code, opens)
 	}
-	if name != envFile && (!understood || c.reader.confused || c.reader.op != "" || c.reader.header != "" || len(c.reader.blocks) > 1) {
+	if name != envFile && (!understood || c.reader.confused || c.reader.op != "" || c.reader.header != "" || c.reader.subject != nil || len(c.reader.blocks) > 1) {
 		tree.kind = "unclear"
 		s.notUnderstood(label, lines, first)
 	} else {
@@ -1261,10 +1263,17 @@ func blockWords(code string) (opens, closes int) {
 }
 
 // blockSeq lists, in order, whether each block word of a line opens (true) or closes (false) a block.
+// In quotes, or in a $( ), one is text: eval 'g() { :; }' opens nothing.
 func blockSeq(code string) []bool {
 	var seq []bool
-	for _, w := range strings.FieldsFunc(code, func(r rune) bool { return strings.ContainsRune(" \t\n;&|()", r) }) {
-		switch w {
+	for i := 0; i < len(code); {
+		if strings.IndexByte(" \t\r\n;&|()", code[i]) >= 0 {
+			i++
+			continue
+		}
+		w, n := readShellWord(code[i:], ";&|()")
+		i += n
+		switch w.raw {
 		case "if", "case", "for", "while", "until", "select", "{":
 			seq = append(seq, true)
 		case "fi", "esac", "done", "}":
