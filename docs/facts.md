@@ -687,15 +687,17 @@ SSHD are the `sshd` facts: the OpenSSH server configuration, with the
 options that the server is started with. These come from the systemd units
 (with their drop-ins and environment files, such as /etc/default/ssh and
 /etc/sysconfig/sshd), init scripts, and inetd and xinetd entries that start
-it. A server that is started in another way, such as the command of a
+it. A server that is started in another way, such as a start script of a
 container or a user's own script, is not seen, and its options are not
 (command lines of processes are not read, because they can hold secrets).
+When the ENTRYPOINT or CMD of an image itself gives sshd options that can
+change its configuration, the settings are not known well enough to pass.
 Nor are variables that "systemctl set-environment" gives to systemd itself.
 
 | Path | Type | |
 |---|---|---|
 | `sshd.present` | bool | Present is true when an sshd program or its configuration exists. |
-| `sshd.config` | map of setting | Config holds the effective global settings, keyed by lowercase keyword. On a live host the values come from `sshd -T`, so defaults of the installed version are included (explicit=false); for a server that has not started, as one with a socket before the first login, from `sshd -G` (OpenSSH 9.3 and later). Otherwise only values set in the files are known. An option of the server's command line (-o, -q, ...) wins over the files, and its source is the file and line that has the option. With -f, the values are those of that file. When several servers are started, a keyword that they do not agree on is not determined (for the ports, addresses, keys and other keywords that tell one server from another, the values of all are listed). pamservicename is always there, unless it is not known: OpenSSH before 9.8 takes the name that it is started by. |
+| `sshd.config` | map of setting | Config holds the effective global settings, keyed by lowercase keyword. On a live host the values come from `sshd -T`, so defaults of the installed version are included (explicit=false); for a server that has not started, as one with a socket before the first login, from `sshd -G` (OpenSSH 9.3 and later). Otherwise, as on a mounted root and in an image, they are the values set in the files, and the defaults of the keywords that the built-in checks read, for the sshd package of a distribution whose defaults vmsctl knows. An option of the server's command line (-o, -q, ...) wins over the files, and its source is the file and line that has the option. With -f, the values are those of that file. When several servers are started, a keyword that they do not agree on is not determined (for the ports, addresses, keys and other keywords that tell one server from another, the values of all are listed). pamservicename is always there, unless it is not known: OpenSSH before 9.8 takes the name that it is started by. |
 | `sshd.config{}.value` | string | Value is the effective value as text. |
 | `sshd.config{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `sshd.config{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |

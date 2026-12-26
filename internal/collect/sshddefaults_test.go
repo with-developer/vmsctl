@@ -1,0 +1,273 @@
+package collect
+
+import (
+	"io/fs"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/with-developer/vmsctl/internal/engine"
+	"github.com/with-developer/vmsctl/internal/hostfs"
+)
+
+// elf is how a program begins that is not a script.
+const elf = "\x7fELF"
+
+// osRelease adds the file that names a distribution, such as "ubuntu 24.04".
+func osRelease(m *hostfs.MemFS, distro string) {
+	id, version, _ := strings.Cut(distro, " ")
+	m.AddFile("/etc/os-release", "ID="+id+"\nID_LIKE=\"debian rhel\"\nVERSION_ID=\""+version+"\"\n", 0o644, 0, 0)
+}
+
+// The table says what the packages of each distribution printed.
+func TestSSHDDefaultsAreMeasured(t *testing.T) {
+	data, err := os.ReadFile("testdata/sshd/defaults.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	measured := map[string]bool{}
+	for block := range strings.SplitSeq(string(data), "\n[") {
+		head, lines, _ := strings.Cut(strings.TrimSpace(block), "\n")
+		distro, pkg, ok := strings.Cut(head, "] openssh-server-")
+		if !ok {
+			continue // the comment at the top
+		}
+		// OpenSSH before 7.4 does not print all of them.
+		old := strings.HasPrefix(pkg, "6.")
+		measured[distro] = true
+		release := distro
+		if distro != "ubuntu 22.04" && distro != "ubuntu 24.04" && distro != "ubuntu 26.04" && distro != "amzn 2023" {
+			release += ".8"
+		}
+		m := hostfs.NewMemFS()
+		osRelease(m, release)
+		defaults, splits := sshdDefaultsOf(m)
+		printed := map[string]string{}
+		for line := range strings.Lines(lines) {
+			key, value, _ := strings.Cut(strings.TrimSpace(line), " ")
+			switch {
+			case key == "usepam" && value == "0": // of OpenSSH 6.4
+				value = "no"
+			case old && key == "authenticationmethods" && value == "": // which has no name for it yet
+				value = "any"
+			}
+			printed[key] = normalizeSSHDValue(value)
+			if got := defaults[key].Value; got != printed[key] {
+				t.Errorf("%s: %s is %q, and sshd -T of %s printed %q", distro, key, got, pkg, value)
+			}
+		}
+		for key := range defaults {
+			if _, ok := printed[key]; !ok && !old {
+				t.Errorf("%s: sshd -T of %s printed no %s", distro, pkg, key)
+			}
+		}
+		if _, separate := printed[sshdChallenge]; separate != (splits == splitsOld) || splits == splitsUnknown {
+			t.Errorf("%s: splits = %v", distro, splits)
+		}
+	}
+	for distro := range sshdMeasured {
+		if !measured[distro] {
+			t.Errorf("%s has no output in testdata", distro)
+		}
+	}
+	for _, distro := range []string{"debian 11", "debian ", "centos 9", "rocky 8", "ubuntu 24.10", "ubuntu 24", "ubuntu 24.04.1", "linuxmint 22", "alpine 3.23", "alpine 3"} {
+		m := hostfs.NewMemFS()
+		osRelease(m, distro)
+		if defaults, splits := sshdDefaultsOf(m); defaults != nil || splits != splitsUnknown {
+			t.Errorf("%s: %v, and nobody read its defaults", distro, defaults)
+		}
+	}
+}
+
+// The verdicts on a mounted root or an image, whose files say little.
+func TestSSHDDefaultVerdicts(t *testing.T) {
+	const pass, fail, unsure = engine.StatusPass, engine.StatusFail, engine.StatusError
+	const include = "Include /etc/ssh/sshd_config.d/*.conf\n"
+	file := func(name, text string) func(*hostfs.MemFS) {
+		return func(m *hostfs.MemFS) { m.AddFile(name, text, 0o644, 0, 0) }
+	}
+	unit := func(command string) func(*hostfs.MemFS) {
+		return func(m *hostfs.MemFS) { enable(m, "ssh.service", "[Service]\nExecStart="+command+"\n") }
+	}
+	e := builtinEngine(t)
+	for name, tc := range map[string]struct {
+		distro, config        string
+		change                func(*hostfs.MemFS)
+		empty, root, password engine.Status
+		source                string // in the evidence of the check for empty passwords
+	}{
+		"nothing is set":        {"ubuntu 24.04", include, nil, pass, fail, fail, "default (sshd of ubuntu 24.04)"},
+		"with its unit":         {"rocky 9.8", include, unit("/usr/sbin/sshd -D $OPTIONS"), pass, fail, fail, "default (sshd of rocky 9)"},
+		"Alpine Linux":          {"alpine 3.22.8", "", nil, pass, fail, fail, "default (sshd of alpine 3.22)"},
+		"an old release":        {"debian 11", include, nil, unsure, unsure, unsure, ""},
+		"a derived one":         {"linuxmint 22.1", include, nil, unsure, unsure, unsure, ""},
+		"no os-release":         {"", include, nil, unsure, unsure, unsure, ""},
+		"passwords are off":     {"debian 12", "PasswordAuthentication no\nKbdInteractiveAuthentication no # keys\n", nil, pass, fail, pass, ""},
+		"PAM still asks":        {"debian 12", "PasswordAuthentication no\n", nil, pass, fail, fail, ""},
+		"only keys, Enterprise": {"rhel 7.9", "PasswordAuthentication no\nChallengeResponseAuthentication no\n", nil, pass, fail, pass, ""},
+		// Before OpenSSH 8.7 the other keyword, which is on, turns this one on.
+		"only the second keyword, Enterprise Linux 7": {"centos 7", "PasswordAuthentication no\nKbdInteractiveAuthentication no\n", nil, pass, fail, fail, ""},
+		"only keys by AuthenticationMethods":          {"debian 12", "AuthenticationMethods publickey,hostbased publickey\n", nil, pass, fail, pass, ""},
+		"an option that takes it back":                {"debian 12", "AuthenticationMethods publickey\n", unit("/usr/sbin/sshd -D -oAuthenticationMethods=any"), pass, fail, fail, ""},
+
+		"a drop-in":             {"ubuntu 24.04", include, file("/etc/ssh/sshd_config.d/a.conf", "PermitEmptyPasswords yes\n"), fail, fail, fail, "/etc/ssh/sshd_config.d/a.conf:1"},
+		"an option":             {"debian 12", "", file("/etc/default/ssh", "SSHD_OPTS=-oPermitEmptyPasswords=yes\n"), pass, fail, fail, ""}, // nothing uses the file
+		"an option of its unit": {"debian 12", "", unit("/usr/sbin/sshd -D -oPermitEmptyPasswords=yes"), fail, fail, fail, unitDir + "ssh.service:2"},
+		"an option in /etc/default/ssh": {"debian 12", "", func(m *hostfs.MemFS) {
+			m.AddFile("/etc/default/ssh", "SSHD_OPTS='-o PermitEmptyPasswords=yes'\n", 0o644, 0, 0)
+			enable(m, "ssh.service", "[Service]\nEnvironmentFile=-/etc/default/ssh\nExecStart=/usr/sbin/sshd -D $SSHD_OPTS\n")
+		}, fail, fail, fail, "/etc/default/ssh:1"},
+		"a drop-in of the unit": {"rocky 10.1", "", func(m *hostfs.MemFS) {
+			unit("/usr/sbin/sshd -D")(m)
+			m.AddFile(unitDir+"ssh.service.d/x.conf", "[Service]\nExecStart=\nExecStart=/usr/sbin/sshd -D -oPermitRootLogin=no -oPermitEmptyPasswords=yes\n", 0o644, 0, 0)
+		}, fail, pass, fail, unitDir + "ssh.service.d/x.conf:3"},
+		"an option that is not known":            {"debian 12", "", unit("/usr/sbin/sshd -D -Z"), unsure, unsure, unsure, ""},
+		"an option with a value that is unknown": {"debian 12", "", unit("/usr/sbin/sshd -D -oPermitEmptyPasswords=${X}\nPassEnvironment=X"), unsure, fail, fail, ""},
+		"another file": {"debian 12", "PermitEmptyPasswords yes\n", func(m *hostfs.MemFS) {
+			unit("/usr/sbin/sshd -D -f " + altConfig)(m)
+			m.AddFile(altConfig, "PermitRootLogin no\n", 0o600, 0, 0)
+		}, pass, pass, fail, "default (sshd of debian 12)"},
+
+		"a drop-in that cannot be read": {"ubuntu 24.04", include, func(m *hostfs.MemFS) {
+			m.AddFile("/etc/ssh/sshd_config.d/a.conf", "", 0o600, 0, 0).SetError("/etc/ssh/sshd_config.d/a.conf", fs.ErrPermission)
+		}, unsure, unsure, unsure, ""},
+		"a line that sshd refuses": {"ubuntu 24.04", "Banner \"x\n", nil, unsure, unsure, unsure, ""},
+		"no configuration file":    {"ubuntu 24.04", "", func(m *hostfs.MemFS) { m.SetError(sshdConfig, fs.ErrNotExist) }, unsure, unsure, unsure, ""},
+
+		"another build":                {"ubuntu 24.04", "", unit("/usr/local/sbin/sshd -D"), unsure, unsure, unsure, ""},
+		"another build in /opt":        {"ubuntu 24.04", "", unit("/opt/sbin/sshd -D -f /etc/ssh/sshd_config"), unsure, unsure, unsure, ""},
+		"another build under its name": {"ubuntu 24.04", "", unit("/usr/sbin/sshd-hpn -D"), unsure, unsure, unsure, ""},
+		"another build that is there":  {"ubuntu 24.04", "", file("/usr/local/sbin/sshd", ""), unsure, unsure, unsure, ""},
+		"a link to another build": {"ubuntu 24.04", "", func(m *hostfs.MemFS) {
+			m.AddFile("/opt/sshd", "", 0o755, 0, 0).AddSymlink("/usr/sbin/sshd", "/opt/sshd")
+		}, unsure, unsure, unsure, ""},
+		"a link to another build, a program": {"ubuntu 24.04", "", func(m *hostfs.MemFS) {
+			m.AddFile("/opt/sshd", elf, 0o755, 0, 0).AddSymlink("/usr/sbin/sshd", "/opt/sshd")
+		}, unsure, unsure, unsure, ""},
+		"a script in its place": {"ubuntu 24.04", "", file("/usr/sbin/sshd", "#!/bin/sh\nexec /usr/sbin/sshd.real -oPermitEmptyPasswords=yes \"$@\"\n"), unsure, unsure, unsure, ""},
+		"a script that its unit starts": {"ubuntu 24.04", "", func(m *hostfs.MemFS) {
+			unit("/usr/sbin/sshd -D")(m)
+			file("/usr/sbin/sshd", "#!/bin/sh\nexec /usr/sbin/sshd.real -oPermitEmptyPasswords=yes \"$@\"\n")(m)
+		}, unsure, unsure, unsure, ""},
+		"only the configuration": {"ubuntu 24.04", "", nil, unsure, unsure, unsure, ""},
+		"a second server, another build": {"ubuntu 24.04", "", func(m *hostfs.MemFS) {
+			unit("/usr/sbin/sshd -D")(m)
+			enable(m, "ssh2.service", "[Service]\nExecStart=/opt/sbin/sshd -D -f /etc/ssh/sshd_config\n")
+		}, unsure, unsure, unsure, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := hostfs.NewMemFS().AddFile(sshdConfig, tc.config, 0o600, 0, 0)
+			if name != "only the configuration" {
+				m.AddFile("/usr/sbin/sshd", elf, 0o755, 0, 0)
+			}
+			if tc.distro != "" {
+				osRelease(m, tc.distro)
+			}
+			if tc.change != nil {
+				tc.change(m)
+			}
+			got := scanChecks(t, e, hostfs.NewTestHost(m, nil, false))
+			for ref, want := range map[string]engine.Status{"ssh.permit-empty-passwords": tc.empty, "ssh.permit-root-login": tc.root, "ssh.password-authentication": tc.password} {
+				if c := got[ref]; c.Status != want {
+					t.Errorf("%s = %s, want %s (%s) %+v", ref, c.Status, want, c.Reason, c.Evidence)
+				}
+			}
+			if c := got["ssh.permit-empty-passwords"]; tc.source != "" && (len(c.Evidence) == 0 || c.Evidence[0].Source != tc.source) {
+				t.Errorf("evidence %+v, want the source %q", c.Evidence, tc.source)
+			}
+			// What the defaults do not tell stays open.
+			if c := got["ssh.weak-algorithms"]; c.Status != unsure {
+				t.Errorf("ssh.weak-algorithms = %s", c.Status)
+			}
+		})
+	}
+}
+
+// What a block for all connections sets is what the server uses, so the
+// default does not count.
+func TestSSHDMatchAllHidesTheDefault(t *testing.T) {
+	const pass, fail, unsure = engine.StatusPass, engine.StatusFail, engine.StatusError
+	e := builtinEngine(t)
+	for name, tc := range map[string]struct {
+		distro, config, ref string
+		want                engine.Status
+	}{
+		"no block":            {"debian 12", "", "ssh.log-level", pass},
+		"a block for all":     {"debian 12", "Match all\n LogLevel QUIET\n", "ssh.log-level", unsure},
+		"in other letters":    {"debian 12", "match \"ALL\"\n loglevel QUIET\n", "ssh.log-level", unsure},
+		"a second one":        {"debian 12", "Match User a\n X11Forwarding no\nMatch all\n LogLevel QUIET\n", "ssh.log-level", unsure},
+		"another keyword":     {"debian 12", "Match all\n X11Forwarding no\n", "ssh.log-level", pass},
+		"set before it":       {"debian 12", "LogLevel INFO\nMatch all\n X11Forwarding no\n", "ssh.log-level", pass},
+		"the second keyword":  {"debian 12", "PasswordAuthentication no\nMatch all\n KbdInteractiveAuthentication no\n", "ssh.password-authentication", unsure},
+		"Enterprise Linux 7":  {"centos 7", "PasswordAuthentication no\nKbdInteractiveAuthentication no\nMatch all\n KbdInteractiveAuthentication no\n", "ssh.password-authentication", unsure},
+		"EL 7, the other one": {"centos 7", "PasswordAuthentication no\nMatch all\n ChallengeResponseAuthentication no\n", "ssh.password-authentication", unsure},
+		"EL 7, without it":    {"centos 7", "PasswordAuthentication no\nMatch all\n X11Forwarding no\n", "ssh.password-authentication", fail},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := hostfs.NewMemFS().AddFile(sshdConfig, tc.config, 0o600, 0, 0).AddFile("/usr/sbin/sshd", elf, 0o755, 0, 0)
+			osRelease(m, tc.distro)
+			if c := scanChecks(t, e, hostfs.NewTestHost(m, nil, false))[tc.ref]; c.Status != tc.want {
+				t.Errorf("%s = %s, want %s (%s) %+v", tc.ref, c.Status, tc.want, c.Reason, c.Evidence)
+			}
+		})
+	}
+}
+
+// With Match LocalPort in the files, sshd -T prints nothing without a port
+// (OpenSSH 8.0 to 10.2), and with one it applies the blocks for this port.
+func TestSSHDMatchLocalPort(t *testing.T) {
+	const refusal = "'Match LocalPort' in configuration but 'lport' not in connection test specification.\r\n"
+	const printed = "permitrootlogin no\npasswordauthentication no\nkbdinteractiveauthentication no\npermitemptypasswords no\n"
+	const pass, fail, unsure = engine.StatusPass, engine.StatusFail, engine.StatusError
+	refused := hostfs.Recorded{ExitCode: 255, Stderr: refusal}
+	e := builtinEngine(t)
+	for name, tc := range map[string]struct {
+		config             string
+		empty, root, match engine.Status
+	}{
+		"another port":          {"PermitRootLogin no\nMatch LocalPort 2222\n X11Forwarding no\n", pass, pass, pass},
+		"root in such a block":  {"PermitRootLogin no\nMatch LocalPort 2222\n PermitRootLogin yes\n", pass, pass, fail},
+		"with other criteria":   {"PermitRootLogin no\nMatch User a localport 22 Address *\n X11Forwarding no\n", pass, pass, pass},
+		"with =":                {"PermitRootLogin no\nMatch LocalPort=2222\n X11Forwarding no\n", pass, pass, pass},
+		"two blocks":            {"PermitRootLogin no\nMatch User a\n X11Forwarding no\nMatch LocalPort 2222\n X11Forwarding no\n", pass, pass, pass},
+		"the port that we use":  {"PermitRootLogin yes\nMatch LocalPort 1\n PermitRootLogin no\n", unsure, unsure, unsure},
+		"written as 01":         {"PermitRootLogin yes\nMatch LocalPort 01\n PermitRootLogin no\n", unsure, unsure, unsure},
+		"written as =+1":        {"PermitRootLogin yes\nMatch LocalPort=+1\n PermitRootLogin no\n", unsure, unsure, unsure},
+		"written as tcpmux":     {"PermitRootLogin yes\nMatch LocalPort tcpmux\n PermitRootLogin no\n", unsure, unsure, unsure},
+		"in quotes, the second": {"PermitRootLogin yes\nMatch LocalPort 22\nMatch User a \"LocalPort\" \"1\"\n PermitRootLogin no\n", unsure, unsure, unsure},
+		"a file not read":       {"PermitRootLogin yes\nMatch LocalPort 22\n Include /etc/ssh/secret.conf\n", unsure, unsure, unsure},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := hostfs.NewMemFS().AddFile("/usr/sbin/sshd", "", 0o755, 0, 0).AddFile(sshdConfig, tc.config, 0o600, 0, 0).
+				AddFile("/etc/ssh/secret.conf", "", 0o600, 0, 0).SetError("/etc/ssh/secret.conf", fs.ErrPermission)
+			osRelease(m, "ubuntu 24.04")
+			got := scanChecks(t, e, hostfs.NewTestHost(m, hostfs.RecordedRunner{"sshd -T": refused, "sshd -T -C lport=1": {Stdout: printed}}, true))
+			for ref, want := range map[string]engine.Status{"ssh.permit-empty-passwords": tc.empty, "ssh.permit-root-login": tc.root, "ssh.match-permit-root-login": tc.match} {
+				if c := got[ref]; c.Status != want {
+					t.Errorf("%s = %s, want %s (%s)", ref, c.Status, want, c.Reason)
+				}
+			}
+			if c := got["ssh.permit-empty-passwords"]; c.Status == pass && c.Evidence[0].Source != "sshd -T -C lport=1 (default)" {
+				t.Errorf("evidence %+v", c.Evidence)
+			}
+		})
+	}
+
+	// sshd -G, for a server that is not started, takes no port: the files and the defaults of the distribution count.
+	for distro, want := range map[string]engine.Status{"ubuntu 24.04": pass, "debian 11": unsure} {
+		m := hostfs.NewMemFS().AddFile("/usr/sbin/sshd", elf, 0o755, 0, 0).AddFile(sshdConfig, "PermitRootLogin yes\nMatch LocalPort 2222\n", 0o600, 0, 0)
+		osRelease(m, distro)
+		got := scanChecks(t, e, hostfs.NewTestHost(m, hostfs.RecordedRunner{
+			"sshd -T": {ExitCode: 255, Stderr: "Missing privilege separation directory: /run/sshd\r\n"}, "sshd -G": refused,
+		}, true))
+		if c := got["ssh.permit-empty-passwords"]; c.Status != want || got["ssh.permit-root-login"].Status != fail {
+			t.Errorf("%s, not started: %s, want %s (%s)", distro, c.Status, want, c.Reason)
+		}
+	}
+	// Any other failure with the port is one of the collector.
+	m := sshdFixture()
+	h := hostfs.NewTestHost(m, hostfs.RecordedRunner{"sshd -T": refused, "sshd -T -C lport=1": {ExitCode: 1, Stderr: "Invalid test mode specification lport=1"}}, true)
+	if _, err := (sshdCollector{}).Collect(t.Context(), h); err == nil {
+		t.Error("sshd -T failed twice, and the collector did not")
+	}
+}

@@ -1,4 +1,4 @@
-<!-- translated from docs/ci.md @ ffe18ffe -->
+<!-- translated from docs/ci.md @ b9e6b6fb -->
 # CI에서 vmsctl 쓰기
 
 vmsctl은 파이프라인에서 쓰기 좋게 만들었습니다. 점검은 데몬도 네트워크 접근도 필요 없는 명령 한 줄이고, 종료
@@ -100,6 +100,8 @@ vmsctl scan --image-tar app.tar --fail-on high --format sarif --output vmsctl.sa
 VMSCTL_TOKEN="$FLEET_TOKEN" vmsctl scan --image-tar app.tar --push https://vmsctl.example.org:8443 --fail-on high
 ```
 
-vmsctl이 지원하는 모든 배포판에서 이미지를 점검한 결과는 그 이미지로 띄운 컨테이너의 결과와 같습니다. 다만 빌드가
+vmsctl이 지원하는 모든 배포판에서 이미지를 점검한 결과는 그 이미지로 띄운 컨테이너의 결과와 같습니다. 이미지에 SSH 서버가
+있으면 예외가 있습니다. 설정 파일에 알고리즘을 정하지 않았거나 `LoginGraceTime 1m`처럼 단위를 붙인 시간이 있으면 컨테이너 안의 `sshd -T`로만
+값을 알 수 있어, 이미지에서는 ERROR가 됩니다. 다만 빌드가
 통과했다는 것은 이미지의 파일시스템이 프로파일이 요구하는 대로 설정되어 있다는 뜻일 뿐, 실행 중인 컨테이너가 안전하다는
 뜻은 아닙니다. 컨테이너를 실행하는 사용자, 권한(capabilities), 볼륨은 런타임이 정하기 때문입니다.

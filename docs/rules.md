@@ -598,7 +598,7 @@ Checks the global LogLevel setting of the OpenSSH server: INFO (the default) and
 
 SSH gives a client little time to log in (SSH가 클라이언트에게 로그인할 시간을 짧게 줌) — severity low, compares one setting.
 
-Checks the global LoginGraceTime setting of the OpenSSH server, the time a client has to finish logging in before sshd closes the connection. It passes between 1 and `max_seconds` seconds; 0 means no limit and fails. On a live host the effective value comes from `sshd -T`, which prints seconds, so the default of the installed version (120) counts. On a mounted root only a value written in the files is known: a plain number is read as seconds, and a value with a unit (`1m`, `30s`) is not converted and reports ERROR.
+Checks the global LoginGraceTime setting of the OpenSSH server, the time a client has to finish logging in before sshd closes the connection. It passes between 1 and `max_seconds` seconds; 0 means no limit and fails. On a live host the effective value comes from `sshd -T`, which prints seconds, so the default of the installed version (120) counts. On a mounted root a plain number in the files is read as seconds, and a value with a unit (`1m`, `30s`) is not converted and reports ERROR.
 
 **Why.** Every unauthenticated connection holds a slot until it logs in or times out; a long grace time lets a client keep many of them open and use up MaxStartups, so real users cannot connect.
 
@@ -612,7 +612,7 @@ Checks the global LoginGraceTime setting of the OpenSSH server, the time a clien
 
 No SSH Match block weakens the hardened settings (SSH Match 블록이 강화된 설정을 되돌리지 않음) — severity medium, lists what violates it.
 
-Lists Match blocks of the OpenSSH server configuration that set PasswordAuthentication, KbdInteractiveAuthentication, ChallengeResponseAuthentication, PermitEmptyPasswords, X11Forwarding, HostbasedAuthentication or PermitUserEnvironment to anything but "no", IgnoreRhosts to anything but "yes", or MaxAuthTries above `max_tries` (a parameter of this check; ssh.max-auth-tries has its own, so set both to change the limit). A Match block overrides the global value for the connections it matches.
+Lists Match blocks of the OpenSSH server configuration that set PasswordAuthentication, KbdInteractiveAuthentication, ChallengeResponseAuthentication, PermitEmptyPasswords, X11Forwarding, HostbasedAuthentication or PermitUserEnvironment to anything but "no", IgnoreRhosts to anything but "yes", or MaxAuthTries above `max_tries` (a parameter of this check; ssh.max-auth-tries has its own, so set both to change the limit). Where passwords are off only because of the global AuthenticationMethods (see ssh.password-authentication), it also lists the blocks whose AuthenticationMethods brings back password or keyboard-interactive (or `any` method), when the method is not switched off for them. A Match block overrides the global value for the connections it matches.
 
 **Why.** A hardened global value can be undone for a whole network or user group by a Match block, and the global check would not notice.
 
@@ -650,7 +650,7 @@ Checks the global MaxAuthTries setting of the OpenSSH server, the number of auth
 
 SSH logins do not accept passwords (SSH 로그인이 비밀번호를 받지 않음) — severity medium, evaluates an expression.
 
-Checks that the OpenSSH server accepts neither PasswordAuthentication nor keyboard-interactive authentication, which is how a password is typed through PAM (named ChallengeResponseAuthentication before OpenSSH 8.7). On a live host the effective values come from `sshd -T`, so the defaults of the installed version count, and the options that a unit or an init script starts the server with (`-o`, `-f`) count over the files. The check is conservative: it also fails when keyboard-interactive is on but cannot produce a password prompt (UsePAM no).
+Checks that the OpenSSH server accepts neither PasswordAuthentication nor keyboard-interactive authentication, which is how a password is typed through PAM (named ChallengeResponseAuthentication before OpenSSH 8.7). On a live host the effective values come from `sshd -T`, so the defaults of the installed version count, and the options that a unit or an init script starts the server with (`-o`, `-f`) count over the files. It passes as well when AuthenticationMethods leaves passwords out: every one of its lists has only publickey, hostbased, gssapi-with-mic and gssapi-keyex. Match blocks are a check of their own (ssh.match-hardening). The check is conservative: it also fails when keyboard-interactive is on but cannot produce a password prompt (UsePAM no), and when a password only counts together with a key (`AuthenticationMethods publickey,password`), since the server still takes one.
 
 **Why.** A password can be guessed, reused and phished over the network; a key pair cannot be guessed and never leaves the client.
 

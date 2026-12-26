@@ -56,6 +56,8 @@ type Image struct {
 	// the file name). Digest is the image ID: the sha256 of its configuration, as `docker images --no-trunc` shows it.
 	Ref    string
 	Digest string
+	// Command is what a container of the image runs: its ENTRYPOINT and CMD. It can hold secrets (hostfs.Host).
+	Command []string
 }
 
 // Load reads the archive at file, or the OCI layout in the directory file. It honors ctx while it reads.
@@ -145,7 +147,7 @@ func build(ctx context.Context, src source, fallbackLabel string) (*Image, error
 		}
 		ls.list = append(ls.list, layer{name: l.name, packed: packed})
 	}
-	img := &Image{FS: b.Finish(ls), Label: p.label, Layers: len(p.layers), Digest: p.configDigest}
+	img := &Image{FS: b.Finish(ls), Label: p.label, Layers: len(p.layers), Digest: p.configDigest, Command: p.command}
 	if p.fromRef {
 		img.Ref = p.label
 	}
@@ -472,6 +474,7 @@ type plan struct {
 	configDigest string // "sha256:" and the hex of the image configuration: the image ID
 	layers       []layerRef
 	diffIDs      []string // hex sha256 of each layer unpacked, from the image configuration
+	command      []string // see Image.Command
 }
 
 type descriptor struct {
@@ -482,10 +485,30 @@ type descriptor struct {
 }
 
 type imageConfig struct {
-	OS     string `json:"os"`
+	OS     string          `json:"os"`
+	Config json.RawMessage `json:"config"` // see commandOf
 	RootFS struct {
 		DiffIDs []string `json:"diff_ids"`
 	} `json:"rootfs"`
+}
+
+// commandOf returns the ENTRYPOINT and CMD of an image configuration. Its shape does not refuse the image: Docker takes a
+// string for a list of one, and what is neither is left out, because no container can run it.
+func commandOf(config json.RawMessage) []string {
+	var c struct{ Entrypoint, Cmd json.RawMessage }
+	_ = json.Unmarshal(config, &c)
+	var command []string
+	for _, raw := range []json.RawMessage{c.Entrypoint, c.Cmd} {
+		var words []string
+		var word string
+		if json.Unmarshal(raw, &word) == nil && word != "" {
+			words = []string{word}
+		} else {
+			_ = json.Unmarshal(raw, &words) // a list with something else than strings keeps its strings
+		}
+		command = append(command, words...)
+	}
+	return command
 }
 
 // readPlan finds out which layers make the image, in which order, and what to check them against.
@@ -569,6 +592,7 @@ func readPlan(src source, fallbackLabel string) (*plan, error) {
 	if len(cfg.RootFS.DiffIDs) != len(p.layers) {
 		return nil, fmt.Errorf("the image configuration lists %d layers, the manifest %d", len(cfg.RootFS.DiffIDs), len(p.layers))
 	}
+	p.command = commandOf(cfg.Config)
 	for _, d := range cfg.RootFS.DiffIDs {
 		hex, ok := strings.CutPrefix(d, "sha256:")
 		if !ok {

@@ -1,4 +1,4 @@
-<!-- translated from docs/images-and-snapshots.md @ a9b44a95 -->
+<!-- translated from docs/images-and-snapshots.md @ b9e6b6fb -->
 # 머신 이미지·스냅샷을 쓰기 전에 점검하기
 
 머신 이미지(Packer 같은 도구로 만든 디스크 이미지, AMI, VM 템플릿)를 만드는 파이프라인은 이미지를 배포 대상으로 올리기 전에
@@ -84,8 +84,12 @@ sudo umount /mnt/image
   systemd-sysctl의 순서를 정해 두지 않으므로, 둘이 서로 다른 값으로 정하는 매개변수는 ERROR가 됩니다. 두 파일에 같은 값을 적으세요.
   ICMP 리다이렉트는 인터페이스별 줄도 함께 봅니다. 인터페이스 하나에 리다이렉트를 켜는 줄(`net.ipv4.conf.eth0.send_redirects = 1`)이 있으면
   `sysctl.icmp-redirects`가 FAIL이 되고, 와일드카드로 켜는 줄이 있으면 ERROR가 됩니다.
-- **SSH 서버**는 `sshd -T`가 아니라 설정 파일에서 읽습니다. 설정 파일에 없는 항목은 모든 OpenSSH 버전에서 기본값이 같을 때만
-  그 기본값으로 판단하고, 그렇지 않으면 ERROR가 됩니다.
+- **SSH 서버**는 `sshd -T`가 아니라 설정 파일과, 유닛이나 init 스크립트가 서버에 넘기는 옵션에서 읽습니다. 여기에 없는 항목은 배포판이
+  제공하는 OpenSSH 서버의 기본값으로 판단합니다. vmsctl은 Ubuntu 22.04·24.04·26.04, Debian 12·13, RHEL·Rocky Linux·AlmaLinux 9·10,
+  RHEL·CentOS 7, Amazon Linux 2023, Alpine Linux 3.22의 기본값을 알고 있으며, 알고리즘 목록(`Ciphers`, `MACs`, `KexAlgorithms`)을 뺀
+  모든 판정 대상 항목이 여기에 해당합니다. 정하지 않은 알고리즘 목록은 ERROR가 됩니다(`essentials`의 ES-28). 그 밖의 배포판이나 버전이거나, 배포판이 제공하지 않은 서버(`/usr/local/sbin/sshd`)이거나, sshd_config가
+  포함하는 파일을 읽을 수 없으면 정하지 않은 항목이 모두 ERROR가 됩니다. `Match all` 블록에서 정한 항목도 마찬가지입니다. 컨테이너 이미지에서는 `ENTRYPOINT`나 `CMD`가 sshd에
+  `-o` 같은 옵션이나 `-f`로 다른 설정 파일을 직접 넘기면 이 점검들이 PASS가 되지 않습니다. 시작 스크립트, supervisord, runit이 sshd에 넘기는 옵션은 확인하지 않습니다.
 - **실행 중인 서비스, 열려 있는 소켓, 실제 적용된 방화벽 규칙**은 보이지 않습니다. 서비스 점검은 부팅 때 시작하도록 설정된 것(유닛
   파일, inetd)을, 방화벽 점검은 시작하도록 켜진 것을 봅니다.
 
