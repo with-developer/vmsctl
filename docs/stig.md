@@ -208,7 +208,7 @@ Of two arguments with one name in a line the last counts (`audit=1 audit=0` fail
   `232015` follows links from the directories of libraries for the mode, and `232020` and `232200` to `232215` do not, as the STIG's commands do.
 - `232195` and `232215` accept a group that the system requires, and do not say which. vmsctl accepts one with a name and an ID below 1000, such as `tty`, `utempter` and `ssh_keys` on the programs of Rocky Linux, but not `wheel` and `users`, whose members are people. Whether the program needs
   the group is for you to look at. `232205` accepts only root, as its command does.
-- Mounts of the network and of FUSE in these directories are not looked at, as they can hang: the controls are an `ERROR` then, unless a file fails. So they are when a directory cannot be read, and in a mounted root without one of /usr/bin, /usr/lib64 and the like.
+- Mounts of the network and of FUSE in these directories are not looked at, as they can hang: the controls are an `ERROR` then, unless a file fails. So they are when a directory cannot be read, when a symbolic link leads through one of another user, who can point it elsewhere at any time, and in a mounted root without one of /usr/bin, /usr/lib64 and the like.
 - `232230` and `232235` look at what /etc/cron* matches, as the STIG does, and not at the files in the directories. Of a symbolic link both it and what it leads to count. They do not apply on a host without any of them.
 
 **FIPS and the crypto policy.** The mode of the kernel, the policy and the programs that take it are controls of their own:

@@ -79,7 +79,10 @@ const systemFilesTimeout = 2 * time.Minute
 
 func (systemFilesCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, error) {
 	s := &SystemFiles{Writable: []SystemFile{}, OtherOwner: []SystemFile{}, OtherGroup: []SystemFile{}, Cron: []SystemFile{}}
-	w := &systemWalker{ctx: ctx, h: h, facts: s, partial: map[string]bool{}, listed: map[[3]string]bool{}, count: map[[2]string]int{}}
+	w := &systemWalker{ctx: ctx, h: h, facts: s, partial: map[string]bool{}, listed: map[[3]string]bool{}, count: map[[2]string]int{}, mounts: map[string]string{}}
+	for _, m := range h.Mounts {
+		w.mounts[m.Path] = m.Type
+	}
 	// A name is only for the evidence: the IDs decide.
 	names := walker{}
 	w.users, w.groups = names.names(h.FS)
@@ -104,6 +107,7 @@ type systemWalker struct {
 	users, groups map[int64]string
 	partial       map[string]bool
 	skipped       []string
+	mounts        map[string]string  // the types, by where they are; the last one on a point hides the others
 	listed        map[[3]string]bool // the list, the kind and the path: a directory can be below another that a link leads to
 	count         map[[2]string]int  // of the files in a list, by kind
 }
@@ -122,31 +126,40 @@ var kernelTypes = map[string]bool{
 	"debugfs": true, "tracefs": true, "configfs": true, "pstore": true, "bpf": true, "efivarfs": true, "binfmt_misc": true, "selinuxfs": true, "rpc_pipefs": true,
 }
 
-// notWalked returns which mounts are not looked at, by their path: those of the network and of FUSE, which can hang, and those of the kernel, where nothing is
-// missed.
-func (w *systemWalker) notWalked() func(string) (skip, missed bool) {
-	kinds := map[string]string{}
-	for _, m := range w.h.Mounts { // the last one on a point hides the others
-		kinds[m.Path] = m.Type
+// notWalked returns whether a path is a mount that is not looked at: those of the network and of FUSE, which can hang, and those of the kernel.
+func (w *systemWalker) notWalked(p string) (network, kernel bool) {
+	kind, ok := w.mounts[p]
+	if !ok || p == "/" || walkedTypes[kind] || kind == "overlay" || kind == "squashfs" {
+		return false, false
 	}
-	return func(p string) (skip, missed bool) {
-		kind, ok := kinds[p]
-		skip = ok && p != "/" && !walkedTypes[kind] && kind != "overlay" && kind != "squashfs"
-		return skip, skip && !kernelTypes[kind]
+	return !kernelTypes[kind], kernelTypes[kind]
+}
+
+// inKernel says whether a path without symbolic links is in a file system of the kernel. Others can be mounted below one, as /dev/shm is.
+func (w *systemWalker) inKernel(p string) bool {
+	for ; p != "/"; p = path.Dir(p) {
+		if _, ok := w.mounts[p]; ok {
+			_, kernel := w.notWalked(p)
+			return kernel
+		}
 	}
+	return false
 }
 
 // walk looks at everything in the directories, and at what symbolic links in them lead to. seen is called for each file and directory: at is where it was
 // found (the path of the link, for what a link leads to), and linked is whether a link leads there from outside of the directories.
 func (w *systemWalker) walk(dirs []string, seen func(fi hostfs.FileInfo, linked bool)) {
 	mount := ""
-	excluded := w.notWalked()
-	skip := func(p string) bool {
-		not, missed := excluded(p)
-		if missed {
+	onNetwork := func(p string) bool {
+		network, _ := w.notWalked(p)
+		if network {
 			mount = p
 		}
-		return not
+		return network
+	}
+	skip := func(p string) bool {
+		_, kernel := w.notWalked(p)
+		return kernel || onNetwork(p)
 	}
 	var roots []string // the directories, without symbolic links
 	type place struct {
@@ -156,7 +169,7 @@ func (w *systemWalker) walk(dirs []string, seen func(fi hostfs.FileInfo, linked 
 	var todo []place
 	for _, dir := range dirs {
 		mount = ""
-		at := hostfs.RealPath(w.h.FS, dir, skip)
+		at := hostfs.RealPath(w.h.FS, dir, onNetwork)
 		if at == "" {
 			switch _, err := w.stat(dir, mount); {
 			case err != nil && !hostfs.IsMissing(err):
@@ -217,16 +230,15 @@ func (w *systemWalker) walk(dirs []string, seen func(fi hostfs.FileInfo, linked 
 				continue // what is beside it is in the walk
 			}
 			mount = ""
-			to := hostfs.RealPath(w.h.FS, link.Path, skip)
-			if to == "/dev/null" || to != "" && within(to) { // a command that is masked, or one that the walk has
-				continue
-			}
-			fi, err := w.stat(link.Path, mount)
+			to := hostfs.RealPath(w.h.FS, link.Path, onNetwork)
+			fi, err := w.stat(link.Path, mount) // an error for a link of another user on the way, which can lead elsewhere tomorrow
 			switch {
 			case err != nil && hostfs.IsMissing(err): // it leads nowhere: there is no command or directory
 			case err != nil:
 				w.missed(err.Error())
-			case to == "": // in a file system of the kernel
+			case to == "/dev/null" || to != "" && within(to): // a command that is masked, or one that the walk has
+			case fi.IsDir() && (to == "" || w.inKernel(to)):
+				w.missed(link.Path + " leads to a directory that is not looked at")
 			case fi.IsDir():
 				seenIn = append(seenIn, to)
 				todo = append(todo, place{to, true})

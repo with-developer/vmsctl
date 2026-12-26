@@ -139,25 +139,28 @@ func (r *opensslReader) include(name string, line, depth int) error {
 	return nil
 }
 
-// opensslLines returns the lines without comments and empty ones; a backslash at the end of one takes the next to it.
+// opensslLines returns the lines without comments and empty ones. As OpenSSL does, a line that ends in one backslash takes the next to it before comments are taken away: what
+// follows a comment that ends so is a comment too.
 func opensslLines(data []byte) (out []textLine) {
 	n, start, text := 0, 1, ""
-	for line := range strings.Lines(string(data)) {
-		if n++; text == "" {
-			start = n
-		}
-		line, _, _ = strings.Cut(strings.TrimRight(line, "\r\n"), "#")
-		if part, more := strings.CutSuffix(line, `\`); more {
-			text += part
-			continue
-		}
-		if text = trimASCII(text + line); text != "" {
+	add := func() {
+		text, _, _ = strings.Cut(text, "#")
+		if text = trimASCII(text); text != "" {
 			out = append(out, textLine{text, start})
 		}
 		text = ""
 	}
-	if text = trimASCII(text); text != "" {
-		out = append(out, textLine{text, start})
+	for line := range strings.Lines(string(data)) {
+		if n++; text == "" {
+			start = n
+		}
+		text += strings.TrimRight(line, "\r\n")
+		if strings.HasSuffix(text, `\`) && !strings.HasSuffix(text, `\\`) {
+			text = text[:len(text)-1]
+			continue
+		}
+		add()
 	}
+	add()
 	return out
 }

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"reflect"
 	"regexp"
@@ -451,22 +452,16 @@ func (c *cryptoReader) state() {
 // changedAfter says that a file was changed after the policy was applied, "" when it was not. What update-crypto-policies would write into it is not worked out here, so
 // whether it is still the same is not known then.
 func (c *cryptoReader) changedAfter(name string) string {
-	changed := func(p string) (time.Time, error) {
-		fi, err := c.fsys.Stat(p)
-		if fi.ChangeTime.IsZero() { // in an image
-			return fi.ModTime, err
-		}
-		return fi.ChangeTime, err
-	}
-	of, err := changed(name)
+	of, err := c.fsys.Stat(name)
 	if err != nil {
 		return err.Error()
 	}
-	at, err := changed(cryptoCurrent)
+	at, err := c.fsys.Stat(cryptoCurrent)
 	if err != nil {
 		return err.Error()
 	}
-	if of.Sub(at).Abs() > cryptoWritten {
+	// The time of the last change cannot be set, but it is that of the copy in a root that was restored; an image has none.
+	if of.ModTime.Sub(at.ModTime).Abs() > cryptoWritten || of.ChangeTime.Sub(at.ChangeTime).Abs() > cryptoWritten {
 		return name + " was not changed together with " + cryptoCurrent + ": run update-crypto-policies --check to see whether it is still what the policy gives"
 	}
 	return ""
@@ -478,10 +473,25 @@ func (c *cryptoReader) checksums(ctx context.Context, policy, nss []string) {
 	if len(nss) > 0 {
 		pkgs = append(pkgs, "nss")
 	}
+	pending := rpmPending(c.fsys)
 	digests, err := rpmDigests(ctx, c.fsys, pkgs...)
 	if err != nil {
 		c.partly(err.Error())
 		return
+	}
+	for _, name := range slices.Sorted(maps.Keys(digests)) {
+		if !strings.HasPrefix(name, cryptoFIPS+"/") {
+			continue
+		}
+		switch _, err := c.fsys.Lstat(name); {
+		case err == nil:
+		case !hostfs.IsMissing(err):
+			c.partly(err.Error())
+		case pending != "":
+			c.partly(name + " does not exist, but " + pending + " has changes that the rpm database does not have yet")
+		default:
+			c.differs(name + " does not exist")
+		}
 	}
 	for _, name := range slices.Concat(policy, nss) {
 		known := digests[name]
@@ -495,7 +505,7 @@ func (c *cryptoReader) checksums(ctx context.Context, policy, nss []string) {
 			continue
 		}
 		if sum := sha256.Sum256(data); !slices.Contains(known, hex.EncodeToString(sum[:])) {
-			if pending := rpmPending(c.fsys); pending != "" {
+			if pending != "" {
 				c.partly(name + " is not the one that the rpm database has, but " + pending + " has changes that are not in it yet")
 				continue
 			}

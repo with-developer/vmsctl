@@ -106,6 +106,12 @@ func TestSystemFilesIncomplete(t *testing.T) {
 		{"what a link leads to cannot be read", func(m *hostfs.MemFS) *hostfs.MemFS {
 			return m.AddFile("/opt/d/x", "", 0o755, 0, 0).AddSymlink("/usr/bin/x", "/opt/d/x").SetError("/opt/d", fs.ErrPermission)
 		}, true, "permission denied"},
+		{"a link through one of a user, to a command", func(m *hostfs.MemFS) *hostfs.MemFS {
+			return m.AddSymlink("/home/alice/cur", "/usr/bin/ls").SetOwner("/home/alice/cur", 1000, 1000).AddSymlink("/usr/local/bin/tool", "/home/alice/cur")
+		}, true, "/usr/local/bin/tool"},
+		{"a link through one of a user, to /dev/null", func(m *hostfs.MemFS) *hostfs.MemFS {
+			return m.AddSymlink("/home/alice/cur", "/dev/null").SetOwner("/home/alice/cur", 1000, 1000).AddSymlink("/usr/local/bin/tool", "/home/alice/cur")
+		}, true, "/usr/local/bin/tool"},
 		{"an empty root", func(*hostfs.MemFS) *hostfs.MemFS {
 			return hostfs.NewMemFS().AddFile("/etc/group", "root:x:0:\n", 0o644, 0, 0)
 		}, true, "/usr/bin does not exist"},
@@ -146,9 +152,27 @@ func TestSystemFilesMounts(t *testing.T) {
 			t.Fatal(err)
 		}
 		looked := len(f.Value.(*SystemFiles).Writable) == 1
-		if (len(f.Partial) > 0) != missed || looked != (kind != "proc" && !missed) {
+		if (len(f.Partial) > 0) != missed || looked == missed {
 			t.Errorf("%s: %+v %+v", kind, f.Value, f)
 		}
+	}
+}
+
+// Programs in /dev/shm, which is below a file system of the kernel, and in one of the kernel itself.
+func TestSystemFilesBelowKernelMounts(t *testing.T) {
+	m := systemHost().AddFile("/dev/shm/tool", "", 0o777, 1000, 0).AddFile("/dev/shm/d/x", "", 0o755, 1000, 0).AddFile("/dev/other", "", 0o666, 0, 0).
+		AddSymlink("/usr/local/bin/tool", "/dev/shm/tool").AddSymlink("/usr/local/bin/d", "/dev/shm/d").AddSymlink("/usr/local/bin/other", "/dev/other").AddSymlink("/usr/local/bin/null", "/dev/null")
+	h := hostfs.NewTestHost(m, nil, true)
+	h.Mounts = []hostfs.Mount{{Path: "/", Type: "xfs"}, {Path: "/dev", Type: "devtmpfs"}, {Path: "/dev/shm", Type: "tmpfs"}, {Path: "/sys", Type: "sysfs"}}
+	f, err := systemFilesCollector{}.Collect(context.Background(), h)
+	s := f.Value.(*SystemFiles)
+	if err != nil || len(f.Partial) != 0 || listed(s.Writable) != "commands /usr/local/bin/other 0666 root:root\ncommands /usr/local/bin/tool 0777 alice:root" ||
+		listed(s.OtherOwner) != "commands /dev/shm/d/x 0755 alice:root\ncommands /usr/local/bin/tool 0777 alice:root" {
+		t.Errorf("%+v %+v %v", s, f, err)
+	}
+	m.AddDir("/sys/x", 0o755, 0, 0).AddSymlink("/usr/local/bin/sys", "/sys/x")
+	if f, err = (systemFilesCollector{}).Collect(context.Background(), h); err != nil || len(f.Partial) != 3 {
+		t.Errorf("a link into /sys: %+v %v", f, err)
 	}
 }
 
