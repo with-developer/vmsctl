@@ -238,6 +238,18 @@ Most of the audit, boot loader and sudo controls of the STIG for RHEL 9, and a s
 - **Services**: the other instances of Postfix are judged, and a link to a unit that exists nowhere does not count.
 - An attestation of the log files lasts over log rotations.
 
+## v1.8.0
+
+Three quarters of the STIG for RHEL 9, and gaps closed in the checks of homes, SSH, PAM and images.
+
+- **`stig-rhel9`** has 340 of the 445 controls: the directories of commands and libraries, cron, FIPS and the crypto policy, and the GNOME desktop
+  with its login screen are new.
+- **Server**: the results of one profile of a host can be deleted (`vmsctl server host delete --profile`), and two signed scans made at the same time
+  are both accepted.
+- **Homes**: a home that others can replace as a whole fails, and one that could not be looked at is an error, not a missing home.
+- **Container storage** that others than root can enter is looked at for setuid files and the other checks of files.
+- **SSH, PAM and images**: `Match` blocks that are for everyone, rare results of PAM modules, and permissions that the command of an image changes.
+
 ## Next
 
 Candidates for a later 1.x:
