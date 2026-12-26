@@ -168,13 +168,22 @@ func TestNoPlantedSecretInASTIGScan(t *testing.T) {
 		"4 1 0:52 / /tmp rw - tmpfs PLANTEDLIVESOURCE rw,PLANTEDLIVEOPTION\n"
 	for _, live := range []bool{false, true} {
 		host := plantedHost().AddFile("/etc/os-release", "ID=rocky\nID_LIKE=\"rhel centos fedora\"\nVERSION_ID=\"9.6\"\nNAME=\"Rocky Linux\"\n", 0o644, 0, 0).
-			AddFile("/proc/self/mountinfo", shares, 0o444, 0, 0).AddFile("/proc/1/mountinfo", shares, 0o444, 0, 0)
+			AddFile("/proc/self/mountinfo", shares, 0o444, 0, 0).AddFile("/proc/1/mountinfo", shares, 0o444, 0, 0).
+			AddFile("/etc/crypto-policies/config", "FIPS PLANTEDPOLICY\n", 0o644, 0, 0).
+			AddFile("/etc/crypto-policies/state/current", "PLANTEDAPPLIED=x\n", 0o644, 0, 0).
+			AddFile("/etc/crypto-policies/state/CURRENT.pol", "# Policy PLANTED\nhash = PLANTED/HASH SHA1\n", 0o644, 0, 0).
+			AddFile("/usr/share/crypto-policies/FIPS/openssh.txt", "Ciphers aes256-ctr PLANTEDCIPHER\nMACs PLANTED\"MAC\n", 0o644, 0, 0).
+			AddSymlink("/etc/crypto-policies/back-ends/openssh.config", "/usr/share/crypto-policies/FIPS/openssh.txt").
+			AddFile("/etc/pki/tls/openssl.cnf", "openssl_conf = $PLANTEDVARIABLE\ninput_password = PLANTEDOPENSSL\n.include = /etc/crypto-policies/back-ends/opensslcnf.config\n", 0o644, 0, 0).
+			AddFile("/usr/libexec/ipsec/pluto", "", 0o755, 0, 0).AddFile("/etc/ipsec.conf", "conn x\n authby=secret # PLANTEDTUNNEL\ninclude PLANTEDINCLUDE\n", 0o644, 0, 0).
+			AddFile("/usr/bin/x", "PLANTEDPROGRAM", 0o777, 1000, 1000)
 		res, err := e.Scan(context.Background(), hostfs.NewTestHost(host, nil, live), engine.Options{Profiles: stig})
 		if err != nil {
 			t.Fatal(err)
 		}
 		doc := noPlanted(t, res)
-		want := []string{"/srv/nfs (nfs4) is set up in /etc/systemd/system/srv-nfs.mount.d/o.conf:2 without nodev", "/mnt/removable (/etc/fstab:7) without noexec"}
+		want := []string{"/srv/nfs (nfs4) is set up in /etc/systemd/system/srv-nfs.mount.d/o.conf:2 without nodev", "/mnt/removable (/etc/fstab:7) without noexec",
+			"/etc/ipsec.conf does not include it", "openssl_conf has a variable", "another value (/etc/crypto-policies/config)", "/usr/bin/x (mode 0777)"}
 		if live {
 			want = append(want, "/srv/nfs (nfs4) is mounted now without nodev", "tmpfs is mounted at /tmp now without nodev")
 		} else {

@@ -6,7 +6,7 @@ vmsctl's profiles for a US baseline check a host against the controls of a Secur
 | Profile | STIG | Controls it checks | For |
 |---|---|---|---|
 | `stig-ubuntu2204` | Canonical Ubuntu 22.04 LTS, V2R10 | 76 of 191 | Ubuntu 22.04 |
-| `stig-rhel9` | Red Hat Enterprise Linux 9, V2R10 | 296 of 445 | RHEL 9, Rocky Linux 9, AlmaLinux 9 |
+| `stig-rhel9` | Red Hat Enterprise Linux 9, V2R10 | 317 of 445 | RHEL 9, Rocky Linux 9, AlmaLinux 9 |
 
 ```sh
 sudo vmsctl scan --profile stig-ubuntu2204
@@ -129,8 +129,8 @@ audit rules against the rule files, as `auditctl -l` needs the audit system of t
 
 ## RHEL 9
 
-`stig-rhel9` has the 296 controls (of the 445 of V2R10) that vmsctl can decide with what it reads today, and says nothing about the other 149: the modes and owners of commands, libraries and everything in a directory, FIPS and the
-crypto policies, the password of the boot loader, the graphical session, smart
+`stig-rhel9` has the 317 controls (of the 445 of V2R10) that vmsctl can decide with what it reads today, and says nothing about the other 128: files that differ from their package or have
+no owner, the password of the boot loader, the graphical session, smart
 cards and SSSD are not checked yet. The control IDs, their importance and the check texts are those of the STIG that DISA published on 30 September 2026, compared with the
 control list that [ComplianceAsCode](https://github.com/ComplianceAsCode/content) has for it; the titles are vmsctl's own.
 
@@ -144,7 +144,8 @@ control list that [ComplianceAsCode](https://github.com/ComplianceAsCode/content
 | Core dumps, limits, Ctrl-Alt-Delete | `213085`, `213090` (coredump.conf), `213095`, `412040` (core and maxlogins in limits.conf), `211045` (pressing it seven times) |
 | sudo | `432015` to `432030`, `611085`, `611145` |
 | SSH | `255030` to `255050`, `255080` to `255100`, `255135` to `255165`, `255175` |
-| Files | owner, group and mode: `232055` to `232100`, `232105` to `232165`, `232270` (/etc/passwd, /etc/shadow, /etc/group, /etc/gshadow and their backups), `212025`, `212030` (grub.cfg), `232025`, `232030`, `232170` to `232185` (/var/log and /var/log/messages), `232103`, `232104` (/etc/audit), `232035`, `232220`, `232225` (the audit tools and rsyslogd); `431010` (SELinux enforcing) |
+| FIPS and the crypto policy | `671010` (the kernel), `215105`, `672020` (the policy and its files), `255064` to `255075` (the ciphers and MACs for SSH), `671020`, `672050`, `672055` (Libreswan, BIND and OpenSSL take it) |
+| Files | owner, group and mode: `232055` to `232100`, `232105` to `232165`, `232270` (/etc/passwd, /etc/shadow, /etc/group, /etc/gshadow and their backups), `212025`, `212030` (grub.cfg), `232025`, `232030`, `232170` to `232185` (/var/log and /var/log/messages), `232103`, `232104` (/etc/audit), `232035`, `232220`, `232225` (the audit tools and rsyslogd), `232010` to `232020`, `232190` to `232215` (commands, libraries and their directories), `232230`, `232235` (/etc/cron*); `431010` (SELinux enforcing) |
 | File systems | of their own: `231010` to `231035` (/home, /tmp, /var, /var/log, the directory of the audit log, /var/tmp); mounted with nodev, nosuid or noexec: `231045` to `231055` (/home), `231095`, `231100` (/boot), `231105` (/boot/efi), `231110` to `231120` (/dev/shm), `231125` to `231135` (/tmp), `231140` (/var), `231145` to `231155` (/var/log), `231160` to `231170` (/var/log/audit), `231175` to `231185` (/var/tmp), `231065` to `231075` (NFS), `231080` to `231090` (removable media), `231200` (every local disk but the one of /) |
 | Accounts and passwords | `411010`, `411020`, `411030`, `411035`, `411065`, `411100`, `412050`, `412065`, `611075`, `611140`, `611155`; the lock after failed logins: `411075` to `411090`, `412045`; the rules for new passwords: `611060` to `611070`, `611090` to `611130` |
 | Audit rules | the commands: `654030` to `654060`, `654085` to `654095`, `654100` to `654200`; the files: `654215` to `654255`; the system calls: `654010` (programs that become root), `654015` to `654025`, `654065` to `654080`, `654205`, `654210`; what cron runs: `654097`; how the audit system runs: `654265` to `654275` (`-f 2`, `--loginuid-immutable`, `-e 2`) |
@@ -200,6 +201,28 @@ looks at both, as `mount -o remount,nodev /home` is gone after a reboot and an e
 - /etc/default/grub for the controls that ask for it (`212035` to `212055`). When it is a script that does more than setting variables, the result is an `ERROR`.
 
 Of two arguments with one name in a line the last counts (`audit=1 audit=0` fails). A unified kernel image has its arguments inside of the program, which vmsctl does not read, without any entry it cannot tell what will start, and an entry that GRUB reads differently from grubby (an empty line before `options`, or a tab after it) says two things: all are an `ERROR`.
+
+**Commands, libraries and cron.** What `232010` to `232020` and `232190` to `232215` ask of thousands of files, vmsctl finds in one walk, and it lists at most 50 of them for a control:
+
+- As with the STIG's `find -L`, a symbolic link in a directory of commands counts as what it leads to, also outside of it, with everything in a directory. Two kinds of links that `find -L` prints are left out: those that lead nowhere, and those to /dev/null.
+  `232015` follows links from the directories of libraries for the mode, and `232020` and `232200` to `232215` do not, as the STIG's commands do.
+- `232195` and `232215` accept a group that the system requires, and do not say which. vmsctl accepts one with a name and an ID below 1000, such as `tty`, `utempter` and `ssh_keys` on the programs of Rocky Linux, but not `wheel` and `users`, whose members are people. Whether the program needs
+  the group is for you to look at. `232205` accepts only root, as its command does.
+- Mounts of the network and of FUSE in these directories are not looked at, as they can hang: the controls are an `ERROR` then, unless a file fails. So they are when a directory cannot be read, and in a mounted root without one of /usr/bin, /usr/lib64 and the like.
+- `232230` and `232235` look at what /etc/cron* matches, as the STIG does, and not at the files in the directories. Of a symbolic link both it and what it leads to count. They do not apply on a host without any of them.
+
+**FIPS and the crypto policy.** The mode of the kernel, the policy and the programs that take it are controls of their own:
+
+- `671010` is about the kernel that runs now (`crypto.fips_enabled`). In a mounted root it is an `ERROR`, whatever the arguments of the kernel in its boot entries say, and it does not apply to an image. A kernel without the setting fails.
+- `215105` asks that the policy is FIPS where it is configured (/etc/crypto-policies/config) and where it was applied (state/current): after an edit of the file alone it fails. A subpolicy (`FIPS:OSPP`) fails, as the STIG asks for `FIPS`. The STIG calls SHA-1 in any line a
+  finding, and `grep hash` prints one after its own fix: `hash@rpm`, for the signatures of packages, has SHA1 in the policy FIPS that Enterprise Linux ships. vmsctl does not count that line, and counts all others.
+- `672020` does not run `update-crypto-policies --check`, which writes temporary files. vmsctl compares the files instead: each in back-ends has to be a link to the one in /usr/share/crypto-policies/FIPS, with the checksum that the rpm database has. That of NSS is a file with the lines of
+  local.d/nss-p11-kit.config of the package nss after it, or a link where that is not installed. Other files in local.d fail, also those for NSS, which `--check` accepts. A state/CURRENT.pol that was changed after the policy was applied is an `ERROR`: run `--check` yourself then.
+- `255064` to `255075` ask for a line with nothing but the algorithms that the STIG names; a shorter list passes too. `255065` and `255075` also look at what sshd uses, as a line for `Ciphers` or `MACs` in sshd_config that comes first replaces the policy. What /etc/ssh/ssh_config or a user sets for the
+  client is not looked at, nor does the STIG.
+- `672055` asks that the line `.include` of openssl.cnf is in the section that OpenSSL uses for the defaults of TLS; in another it does nothing. `671020` counts the line in /etc/ipsec.conf alone, and does not apply without Libreswan. `672050` counts the line only in the `options` of BIND, in the file that BIND is started with or one that it
+  includes. A line after it that sets something else is not looked at in any of the three.
+- Left out: `232040` and `255115` (the modes and owners of the files of cronie, crontabs and openssh-server as `rpm --verify` compares them: vmsctl reads no modes from the rpm database yet), and `255105` and `255110` (the owner and group of everything in sshd_config.d).
 
 **Exceptions with documentation.** For several controls the STIG accepts what it forbids when the need is documented with the ISSO: a forbidden
 package, core dumps, X11 forwarding, GSSAPI. vmsctl cannot see such a document, so the control fails until a waiver records the reason. A few controls do not
@@ -290,4 +313,5 @@ the 35 about file systems as installed, with a disk for each directory mounted a
 the 35 about auditd.conf, the audit log and the rules added with them on Rocky Linux 9 in a container for x86-64 as installed, with the STIG's own lines, and with each of them taken back one at a time (the audit rules against the merged
 rule file, as `auditctl -l` needs the audit system of the machine), and the STIG's rules without the missing calls on 64-bit ARM;
 the 28 about the arguments of the kernel, its modules, core dumps, limits and sudo on Rocky Linux 9.9 in a container, with the boot entries that kernel-install and grub2-mkconfig wrote (a rescue entry too), as installed, after the STIG's fixes (with `grubby` itself), and
-with each of them taken back one at a time. A container does not start the kernel of its entries, so a reboot with the new arguments was not tried on a machine.
+with each of them taken back one at a time. A container does not start the kernel of its entries, so a reboot with the new arguments was not tried on a machine;
+and the 21 about commands, libraries, cron, FIPS and the crypto policy in the same way, with bind and libreswan installed, 34 changes one at a time, and as a mounted root. FIPS mode itself was not turned on: `671010` was checked with files that say so.

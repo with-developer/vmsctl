@@ -1,0 +1,96 @@
+id: services.crypto-policy-fips
+version: 1
+title: The system-wide crypto policy is FIPS
+title_ko: 시스템 전체 암호 정책이 FIPS임
+severity: high
+description: >-
+  Checks the system-wide crypto policy of Enterprise Linux (/etc/crypto-policies): the policy that is configured and the one that was last applied are FIPS without a subpolicy, and what was applied allows the hash algorithms of FIPS 140-3 (SHA-2 with 224 to 512
+  bits, SHA-3 with 256 to 512, SHAKE-256), none with SHA-1 or less than 224 bits, and no RSA key with less than 2048 bits. SHA-1 in the line for the signatures of packages (hash@rpm) does not count, as the policy FIPS itself has it. Whether the kernel runs in FIPS mode is another check (kernel.fips-enabled).
+description_ko: >-
+  Enterprise Linux의 시스템 전체 암호 정책(/etc/crypto-policies)을 확인합니다. 설정된 정책과 마지막으로 적용된 정책이 모두 하위 정책 없는 FIPS여야 하고, 적용된 정책이 FIPS 140-3의 해시 알고리즘(224~512비트 SHA-2, 256~512비트 SHA-3, SHAKE-256)을
+  허용하며, SHA-1이나 224비트 미만의 해시와 2048비트 미만의 RSA 키는 허용하지 않아야 합니다. 패키지 서명용 줄(hash@rpm)의 SHA-1은 FIPS 정책 자체에 들어 있어 문제로 보지 않습니다. 커널이 FIPS 모드인지는 다른 점검(kernel.fips-enabled)이 확인합니다.
+rationale: >-
+  The policy sets the algorithms of OpenSSL, GnuTLS, NSS, OpenSSH, BIND, Kerberos and Libreswan in one place. With another one than FIPS they offer algorithms that the standard does not accept.
+rationale_ko: >-
+  이 정책 하나로 OpenSSL, GnuTLS, NSS, OpenSSH, BIND, Kerberos, Libreswan의 알고리즘이 정해집니다. FIPS가 아닌 정책에서는 이 프로그램들이 기준에서 인정하지 않는 알고리즘도 사용합니다.
+remediation: >-
+  Run `update-crypto-policies --set FIPS` and restart the system. Programs and keys that need SHA-1 or a small key stop working.
+remediation_ko: >-
+  `update-crypto-policies --set FIPS`를 실행하고 시스템을 다시 시작하세요. SHA-1이나 짧은 키가 필요한 프로그램과 키는 더 이상 쓸 수 없습니다.
+failure: >-
+  The crypto policy that is configured or applied is not FIPS, or allows a hash algorithm or an RSA key that is too weak.
+expect: >-
+  crypto_policy.settings.policy.value == "FIPS" && crypto_policy.settings.applied.value == "FIPS" &&
+  "SHA2-224" in crypto_policy.hashes && "SHA2-256" in crypto_policy.hashes && "SHA2-384" in crypto_policy.hashes && "SHA2-512" in crypto_policy.hashes &&
+  "SHA3-256" in crypto_policy.hashes && "SHA3-384" in crypto_policy.hashes && "SHA3-512" in crypto_policy.hashes && "SHAKE-256" in crypto_policy.hashes &&
+  size(crypto_policy.weak_hashes) == 0 && crypto_policy.min_rsa_size >= 2048
+tests:
+  - name: FIPS
+    facts: &fips
+      crypto_policy:
+        settings:
+          policy: {value: FIPS, explicit: true, source: /etc/crypto-policies/config}
+          applied: {value: FIPS, explicit: true, source: /etc/crypto-policies/state/current}
+        hashes: [SHA2-256, SHA2-384, SHA2-512, SHA2-224, SHA3-256, SHA3-384, SHA3-512, SHAKE-256]
+        weak_hashes: []
+        min_rsa_size: 2048
+    want: PASS
+  - name: the default policy
+    facts:
+      crypto_policy:
+        settings:
+          policy: {value: DEFAULT, explicit: true, source: /etc/crypto-policies/config}
+          applied: {value: DEFAULT, explicit: true, source: /etc/crypto-policies/state/current}
+        hashes: [SHA2-256, SHA2-384, SHA2-512, SHA2-224, SHA3-256, SHA3-384, SHA3-512, SHA3-224, SHAKE-256]
+        weak_hashes: []
+        min_rsa_size: 2048
+    want: FAIL
+  - name: FIPS with a subpolicy
+    facts:
+      crypto_policy:
+        settings:
+          policy: {value: "FIPS:SHA1", explicit: true, source: /etc/crypto-policies/config}
+          applied: {value: "FIPS:SHA1", explicit: true, source: /etc/crypto-policies/state/current}
+        hashes: [SHA2-256, SHA2-384, SHA2-512, SHA2-224, SHA3-256, SHA3-384, SHA3-512, SHAKE-256, SHA1]
+        weak_hashes: ["SHA1 (/etc/crypto-policies/state/CURRENT.pol:9)"]
+        min_rsa_size: 2048
+    want: FAIL
+  - name: configured and not applied
+    facts:
+      crypto_policy:
+        settings:
+          policy: {value: FIPS, explicit: true, source: /etc/crypto-policies/config}
+          applied: {value: DEFAULT, explicit: true, source: /etc/crypto-policies/state/current}
+        hashes: [SHA2-256, SHA2-384, SHA2-512, SHA2-224, SHA3-256, SHA3-384, SHA3-512, SHAKE-256]
+        weak_hashes: []
+        min_rsa_size: 2048
+    want: FAIL
+  - name: a small RSA key
+    facts:
+      crypto_policy:
+        settings:
+          policy: {value: FIPS, explicit: true, source: /etc/crypto-policies/config}
+          applied: {value: FIPS, explicit: true, source: /etc/crypto-policies/state/current}
+        hashes: [SHA2-256, SHA2-384, SHA2-512, SHA2-224, SHA3-256, SHA3-384, SHA3-512, SHAKE-256]
+        weak_hashes: []
+        min_rsa_size: 1024
+    want: FAIL
+  - name: a hash algorithm is missing
+    facts:
+      crypto_policy:
+        settings:
+          policy: {value: FIPS, explicit: true, source: /etc/crypto-policies/config}
+          applied: {value: FIPS, explicit: true, source: /etc/crypto-policies/state/current}
+        hashes: [SHA2-256, SHA2-384, SHA2-512]
+        weak_hashes: []
+        min_rsa_size: 2048
+    want: FAIL
+  - name: no crypto policies
+    input: absent
+    facts:
+      crypto_policy: {settings: {policy: {value: "", explicit: false, source: "/etc/crypto-policies/config does not exist"}, applied: {value: "", explicit: false, source: "/etc/crypto-policies/state/current does not exist"}}, hashes: [], weak_hashes: [], min_rsa_size: 0}
+    want: FAIL
+  - name: the files cannot be read
+    input: unavailable
+    unavailable: [crypto_policy]
+    want: ERROR

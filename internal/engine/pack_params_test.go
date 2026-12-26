@@ -24,7 +24,9 @@ func TestWhichParametersOnlyAProfileSets(t *testing.T) {
 	want := []string{
 		"accounts.lockout-setting pattern", "accounts.lockout-setting setting",
 		"accounts.pwquality-file-setting file", "accounts.pwquality-file-setting max", "accounts.pwquality-file-setting min", "accounts.pwquality-file-setting setting",
-		"services.unit-active unit",
+		"files.system-group what", "files.system-not-writable what", "files.system-owner what",
+		"services.unit-active unit", "services.uses-crypto-policy program",
+		"ssh.crypto-policy-algorithms allowed", "ssh.crypto-policy-algorithms list",
 		"ssh.match-setting pattern", "ssh.match-setting pattern_2", "ssh.match-setting setting", "ssh.match-setting setting_2",
 		"ssh.setting pattern", "ssh.setting pattern_2", "ssh.setting setting", "ssh.setting setting_2",
 		"sysctl.parameter name", "sysctl.parameter value",

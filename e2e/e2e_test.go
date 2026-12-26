@@ -350,7 +350,7 @@ func summary(r *engine.Result) string {
 	}
 	kernel := func(c engine.ControlResult) bool {
 		nx := slices.ContainsFunc(c.Checks, func(ref string) bool { return checks[ref].ID == "kernel.processor-nx" })
-		return nx || only(c, "sysctl.", "kernel.module-blocked")
+		return nx || only(c, "sysctl.", "kernel.module-blocked", "kernel.fips-enabled")
 	}
 	// The firewall and the automatic updates of a container are those of nobody: a container is not a host that has
 	// them (an image, which is what is deployed, has no such checks: they do not apply to it), so their results stay out

@@ -1,5 +1,5 @@
 os: Rocky Linux 9.8 (Blue Onyx) (id rocky, version 9.8, family rhel, supported true)
-profile stig-rhel9 revision 3: FAIL 161 ERROR 2 PASS 51 NOT_APPLICABLE 39 (and 42 controls of the kernel of the host) (and 1 controls of the firewall, updates and access control of a host)
+profile stig-rhel9 revision 4: FAIL 167 ERROR 2 PASS 61 NOT_APPLICABLE 43 (and 43 controls of the kernel of the host) (and 1 controls of the firewall, updates and access control of a host)
 collector boot: ok, complete false  [no entry of a boot menu was found in /boot/loader/entries or /boot/grub2/grub.cfg]
 
 RHEL-09-211040 FAIL
@@ -219,6 +219,15 @@ RHEL-09-215101 FAIL
     - The package named by the profile is not installed.
     - packages.installed["postfix"]: not set
 
+RHEL-09-215105 FAIL
+  services.crypto-policy-fips FAIL
+    - crypto_policy.hashes = ["SHA2-256", "SHA2-384", "SHA2-512", "SHA3-256", "SHA3-384", "SHA3-512", "SHA2-224", "SHA3-224", "SHAKE-256"]
+    - crypto_policy.min_rsa_size = 2048
+    - crypto_policy.settings.applied = "DEFAULT" (explicit)  [/etc/crypto-policies/state/current]
+    - crypto_policy.settings.policy = "DEFAULT" (explicit)  [/etc/crypto-policies/config]
+    - crypto_policy.weak_hashes = []
+    - The crypto policy that is configured or applied is not FIPS, or allows a hash algorithm or an RSA key that is too weak.
+
 RHEL-09-231010 FAIL
   files.mount-separate FAIL
     - The directory that the profile names has no file system of its own.
@@ -401,6 +410,15 @@ RHEL-09-231200 FAIL
     - /etc/hosts (disk) is mounted now without nodev
     - /etc/resolv.conf (disk) is mounted now without nodev
 
+RHEL-09-232010 PASS
+  files.system-not-writable PASS
+
+RHEL-09-232015 PASS
+  files.system-not-writable PASS
+
+RHEL-09-232020 PASS
+  files.system-not-writable PASS
+
 RHEL-09-232025 PASS
   files.path-perms PASS
     - /var/log: root:root 0755  [/var/log]
@@ -535,6 +553,24 @@ RHEL-09-232185 NOT_APPLICABLE
   files.path-perms NOT_APPLICABLE: no matching files exist
     - /var/log/messages: does not exist  [/var/log/messages]
 
+RHEL-09-232190 PASS
+  files.system-owner PASS
+
+RHEL-09-232195 PASS
+  files.system-group PASS
+
+RHEL-09-232200 PASS
+  files.system-owner PASS
+
+RHEL-09-232205 PASS
+  files.system-group PASS
+
+RHEL-09-232210 PASS
+  files.system-owner PASS
+
+RHEL-09-232215 PASS
+  files.system-group PASS
+
 RHEL-09-232220 NOT_APPLICABLE
   files.path-perms NOT_APPLICABLE: no matching files exist
     - /sbin/auditctl: does not exist  [/sbin/auditctl]
@@ -554,6 +590,14 @@ RHEL-09-232225 NOT_APPLICABLE
     - /sbin/ausearch: does not exist  [/sbin/ausearch]
     - /sbin/autrace: does not exist  [/sbin/autrace]
     - /sbin/rsyslogd: does not exist  [/sbin/rsyslogd]
+
+RHEL-09-232230 NOT_APPLICABLE
+  files.cron-owner NOT_APPLICABLE: applies is false: size(system_files.cron) > 0
+    - system_files.cron = []
+
+RHEL-09-232235 NOT_APPLICABLE
+  files.cron-group NOT_APPLICABLE: applies is false: size(system_files.cron) > 0
+    - system_files.cron = []
 
 RHEL-09-232270 PASS
   files.path-perms PASS
@@ -711,6 +755,38 @@ RHEL-09-255050 NOT_APPLICABLE
     - sshd.present = false
   ssh.review-other-server NOT_APPLICABLE: applies is false: other_ssh.servers.size() > 0
     - other_ssh.servers = []
+
+RHEL-09-255064 FAIL
+  ssh.crypto-policy-algorithms FAIL
+    - crypto_policy.ssh["client_ciphers"] = "aes256-gcm@openssh.com,chacha20-poly1305@openssh.com,aes256-ctr,aes128-gcm@openssh.com,aes128-ctr" (explicit)  [/etc/crypto-policies/back-ends/openssh.config:1]
+    - The crypto policy has no such list for OpenSSH, the list has an algorithm that is not allowed, or the SSH server uses another list.
+    - sshd.config.ciphers: not set
+    - sshd.config.macs: not set
+    - sshd.present = false
+
+RHEL-09-255065 FAIL
+  ssh.crypto-policy-algorithms FAIL
+    - crypto_policy.ssh["server_ciphers"] = "aes256-gcm@openssh.com,chacha20-poly1305@openssh.com,aes256-ctr,aes128-gcm@openssh.com,aes128-ctr" (explicit)  [/etc/crypto-policies/back-ends/opensshserver.config:1]
+    - The crypto policy has no such list for OpenSSH, the list has an algorithm that is not allowed, or the SSH server uses another list.
+    - sshd.config.ciphers: not set
+    - sshd.config.macs: not set
+    - sshd.present = false
+
+RHEL-09-255070 FAIL
+  ssh.crypto-policy-algorithms FAIL
+    - crypto_policy.ssh["client_macs"] = "hmac-sha2-256-etm@openssh.com,hmac-sha1-etm@openssh.com,umac-128-etm@openssh.com,hmac-sha2-512-etm@openssh.com,hmac-sha2-256,hmac-sha1,umac-128@openssh.com,hmac-sha2-512" (explicit)  [/etc/crypto-policies/back-ends/openssh.config:2]
+    - The crypto policy has no such list for OpenSSH, the list has an algorithm that is not allowed, or the SSH server uses another list.
+    - sshd.config.ciphers: not set
+    - sshd.config.macs: not set
+    - sshd.present = false
+
+RHEL-09-255075 FAIL
+  ssh.crypto-policy-algorithms FAIL
+    - crypto_policy.ssh["server_macs"] = "hmac-sha2-256-etm@openssh.com,hmac-sha1-etm@openssh.com,umac-128-etm@openssh.com,hmac-sha2-512-etm@openssh.com,hmac-sha2-256,hmac-sha1,umac-128@openssh.com,hmac-sha2-512" (explicit)  [/etc/crypto-policies/back-ends/opensshserver.config:2]
+    - The crypto policy has no such list for OpenSSH, the list has an algorithm that is not allowed, or the SSH server uses another list.
+    - sshd.config.ciphers: not set
+    - sshd.config.macs: not set
+    - sshd.present = false
 
 RHEL-09-255080 NOT_APPLICABLE
   ssh.setting NOT_APPLICABLE: applies is false: params.setting != "" && params.pattern != "" && sshd.present
@@ -1581,3 +1657,30 @@ RHEL-09-654275 FAIL
   audit.rules-setting FAIL
     - audit.settings["immutable"] = "no" (explicit)  [auditd.service does not exist]
     - The audit rules that the host loads do not have the line that the profile asks for, or the host records nothing at all.
+
+RHEL-09-671010 (the kernel of the host)
+  kernel.fips-enabled
+
+RHEL-09-671020 NOT_APPLICABLE
+  services.uses-crypto-policy NOT_APPLICABLE: applies is false: params.program != "" && crypto_policy.uses[params.program].value != "not installed"
+    - crypto_policy.uses["libreswan"] = "not installed" (explicit)  [no program of Libreswan]
+
+RHEL-09-672020 FAIL
+  services.crypto-policy-unchanged FAIL
+    - /etc/crypto-policies/back-ends/bind.config leads to /usr/share/crypto-policies/DEFAULT/bind.txt
+    - /etc/crypto-policies/back-ends/gnutls.config leads to /usr/share/crypto-policies/DEFAULT/gnutls.txt
+    - /etc/crypto-policies/back-ends/java.config leads to /usr/share/crypto-policies/DEFAULT/java.txt
+    - /etc/crypto-policies/back-ends/javasystem.config leads to /usr/share/crypto-policies/DEFAULT/javasystem.txt
+    - /etc/crypto-policies/back-ends/krb5.config leads to /usr/share/crypto-policies/DEFAULT/krb5.txt
+    - /etc/crypto-policies/back-ends/libreswan.config leads to /usr/share/crypto-policies/DEFAULT/libreswan.txt
+    - /etc/crypto-policies/back-ends/libssh.config leads to /usr/share/crypto-policies/DEFAULT/libssh.txt
+    - /etc/crypto-policies/back-ends/nss.config leads to /usr/share/crypto-policies/DEFAULT/nss.txt
+    - …
+
+RHEL-09-672050 NOT_APPLICABLE
+  services.bind-crypto-policy NOT_APPLICABLE: applies is false: bind.installed
+    - bind.installed = false
+
+RHEL-09-672055 PASS
+  services.uses-crypto-policy PASS
+    - crypto_policy.uses["openssl"] = "yes" (explicit)  [/etc/pki/tls/openssl.cnf:85]

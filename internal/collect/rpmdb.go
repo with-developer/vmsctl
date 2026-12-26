@@ -2,10 +2,14 @@ package collect
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
+
+	"github.com/with-developer/vmsctl/internal/hostfs"
 )
 
 // The rpm database of EL9 and later (rpm 4.16+) is SQLite: a table Packages
@@ -21,7 +25,11 @@ var errMalformedDB = errors.New("malformed rpm database")
 type rpmPackage struct {
 	name, version, release, arch string
 	epoch                        int64
+	header                       []byte // of the packages of keptHeaders
 }
+
+// keptHeaders are the packages whose files are asked for.
+var keptHeaders = map[string]bool{"crypto-policies": true, "nss": true}
 
 // readRPMSQLite returns the packages of an rpm SQLite database.
 func readRPMSQLite(data []byte) ([]rpmPackage, error) {
@@ -354,8 +362,17 @@ const (
 	rpmTagEpoch   = 1003
 	rpmTagArch    = 1022
 
-	rpmTypeInt32  = 4
-	rpmTypeString = 6
+	rpmTagFileDigests    = 1035
+	rpmTagDirIndexes     = 1116
+	rpmTagBaseNames      = 1117
+	rpmTagDirNames       = 1118
+	rpmTagFileDigestAlgo = 5011
+
+	rpmTypeInt32   = 4
+	rpmTypeString  = 6
+	rpmTypeStrings = 8
+
+	rpmSHA256 = 8 // of RFC 4880
 )
 
 // parseRPMHeader reads an exported rpm header: the index entry count and
@@ -408,7 +425,107 @@ func parseRPMHeader(b []byte) (rpmPackage, error) {
 	if pkg.name == "" || pkg.version == "" || pkg.release == "" {
 		return rpmPackage{}, fmt.Errorf("%w: header without a name, version or release", errMalformedDB)
 	}
+	if keptHeaders[pkg.name] {
+		pkg.header = b
+	}
 	return pkg, nil
+}
+
+// rpmFileDigests returns the SHA-256 checksums of the files of a package, in hexadecimal digits, by their path. b is a header that parseRPMHeader took.
+func rpmFileDigests(b []byte) (map[string]string, error) {
+	il, dl := int64(binary.BigEndian.Uint32(b[0:4])), int64(binary.BigEndian.Uint32(b[4:8]))
+	index, store := b[8:8+il*16], b[8+il*16:8+il*16+dl]
+	var digests, names, dirs []string
+	var dirOf []uint32
+	algorithm := uint32(0)
+	for i := range int(il) {
+		e := index[i*16 : i*16+16]
+		tag, typ := binary.BigEndian.Uint32(e[0:4]), binary.BigEndian.Uint32(e[4:8])
+		off, count := int64(binary.BigEndian.Uint32(e[8:12])), int64(binary.BigEndian.Uint32(e[12:16]))
+		if off > int64(len(store)) {
+			continue
+		}
+		at := store[off:]
+		switch {
+		case typ == rpmTypeStrings && tag == rpmTagFileDigests:
+			digests = cStrings(at, count)
+		case typ == rpmTypeStrings && tag == rpmTagBaseNames:
+			names = cStrings(at, count)
+		case typ == rpmTypeStrings && tag == rpmTagDirNames:
+			dirs = cStrings(at, count)
+		case typ == rpmTypeInt32 && tag == rpmTagDirIndexes:
+			for n := int64(0); n < count && (n+1)*4 <= int64(len(at)); n++ {
+				dirOf = append(dirOf, binary.BigEndian.Uint32(at[n*4:]))
+			}
+		case typ == rpmTypeInt32 && tag == rpmTagFileDigestAlgo && len(at) >= 4:
+			algorithm = binary.BigEndian.Uint32(at)
+		}
+	}
+	switch {
+	case algorithm != rpmSHA256:
+		return nil, errors.New("the rpm database has no SHA-256 checksums of the files of the package")
+	case len(names) != len(digests) || len(names) != len(dirOf):
+		return nil, fmt.Errorf("%w: the lists of the files of a package do not match", errMalformedDB)
+	}
+	files := map[string]string{}
+	for i, name := range names {
+		if int64(dirOf[i]) >= int64(len(dirs)) {
+			return nil, fmt.Errorf("%w: a file in no directory", errMalformedDB)
+		}
+		if digests[i] != "" {
+			files[dirs[dirOf[i]]+name] = digests[i]
+		}
+	}
+	return files, nil
+}
+
+// cStrings returns count strings that each end in a NUL, or those that there are.
+func cStrings(b []byte, count int64) (out []string) {
+	for range count {
+		s, ok := cString(b)
+		if !ok {
+			break
+		}
+		out = append(out, s)
+		b = b[len(s)+1:]
+	}
+	return out
+}
+
+// rpmDigests returns the SHA-256 checksums of the files of installed packages, of those in keptHeaders, by their path: several when a package is there twice, as after an
+// update that was interrupted. A package that is not installed is an error.
+func rpmDigests(ctx context.Context, fsys hostfs.FS, names ...string) (map[string][]string, error) {
+	for _, db := range rpmDatabases {
+		if _, err := fsys.Stat(db.path); hostfs.IsMissing(err) || db.parse == nil {
+			continue
+		} else if err != nil {
+			return nil, err
+		}
+		pkgs, err := rpmPackages(ctx, fsys, db)
+		if err != nil {
+			return nil, err
+		}
+		out := map[string][]string{}
+		missing := slices.Clone(names)
+		for _, pkg := range pkgs {
+			if !slices.Contains(names, pkg.name) {
+				continue
+			}
+			missing = slices.DeleteFunc(missing, func(name string) bool { return name == pkg.name })
+			digests, err := rpmFileDigests(pkg.header)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", db.path, err)
+			}
+			for file, digest := range digests {
+				out[file] = append(out[file], digest)
+			}
+		}
+		if len(missing) > 0 {
+			return nil, fmt.Errorf("%s does not have the package %s", db.path, missing[0])
+		}
+		return out, nil
+	}
+	return nil, errors.New("no rpm database says which files the package " + names[0] + " brought")
 }
 
 func cString(b []byte) (string, bool) {

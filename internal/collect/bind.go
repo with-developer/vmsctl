@@ -26,6 +26,11 @@ type Bind struct {
 	Present bool `json:"present"`
 	// Started is true when something is seen that starts BIND, by any name.
 	Started bool `json:"started"`
+	// Installed is true when there is a program of BIND, or something that starts one.
+	Installed bool `json:"installed"`
+	// WithoutCryptoPolicy are the configurations whose options do not include the crypto policy of the system
+	// (/etc/crypto-policies/back-ends/bind.config), as the file and what starts BIND with it.
+	WithoutCryptoPolicy []string `json:"without_crypto_policy"`
 	// Zones are the primary, secondary and mirror zones, with what applies to each.
 	Zones []BindZone `json:"zones"`
 }
@@ -51,7 +56,7 @@ type BindZone struct {
 type bindCollector struct{}
 
 func (bindCollector) Name() string          { return "bind" }
-func (bindCollector) Version() int          { return 4 }
+func (bindCollector) Version() int          { return 5 }
 func (bindCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (bindCollector) Type() reflect.Type    { return reflect.TypeFor[Bind]() }
 
@@ -62,7 +67,7 @@ func (bindCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts,
 		name    string // what starts it, "" when nothing does
 	}
 	started := namedDaemon.starts(ctx, h)
-	b := &Bind{Started: started.found, Zones: []BindZone{}}
+	b := &Bind{Started: started.found, Installed: started.found || installed(h.FS, namedDaemon.programs), WithoutCryptoPolicy: []string{}, Zones: []BindZone{}}
 	var problems []string
 	servers := []server{{program: namedDaemon.programs[0]}} // nothing starts BIND: the file says how it would be configured
 	if started.found || installed(h.FS, append([]string{"/etc/bind", "/etc/named.conf"}, namedDaemon.programs...)) {
@@ -107,6 +112,15 @@ func (bindCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts,
 		}
 		b.Present = b.Present || cfg.Present
 		problems = append(problems, cfg.Skipped...)
+		if cfg.Present && !cfg.CryptoPolicy {
+			where := cfg.File
+			if s.name != "" {
+				where += " of " + s.name
+			}
+			if !slices.Contains(b.WithoutCryptoPolicy, where) {
+				b.WithoutCryptoPolicy = append(b.WithoutCryptoPolicy, where)
+			}
+		}
 		for _, z := range cfg.Zones {
 			if z.Transfer == "" {
 				// The default: nobody since BIND 9.20.0, and everybody before, or when the version is not known.
@@ -122,7 +136,10 @@ func (bindCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts,
 	}
 	f := engine.Facts{Value: b, Complete: true, Skipped: problems}
 	if len(problems) > 0 {
-		f.Partial = []string{"zones"}
+		f.Partial = []string{"without_crypto_policy", "zones"}
+	}
+	if err := programsMounted(h); err != nil && !b.Installed {
+		f.Unknown, f.Skipped = []string{"installed"}, append(f.Skipped, err.Error())
 	}
 	return f, nil
 }

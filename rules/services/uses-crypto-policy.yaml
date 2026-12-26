@@ -1,0 +1,51 @@
+id: services.uses-crypto-policy
+version: 1
+title: The program that the control names takes the system-wide crypto policy
+title_ko: 점검 항목이 지정한 프로그램이 시스템 전체 암호 정책을 사용함
+severity: high
+description: >-
+  Checks that the configuration of the program named by the parameter `program` includes its file of the system-wide crypto policy (/etc/crypto-policies/back-ends). For openssl it is the line `.include` in /etc/pki/tls/openssl.cnf, which has to be in the section that OpenSSL
+  uses for the defaults of TLS (openssl_conf, ssl_conf and system_default lead to it). For libreswan it is the line `include` in /etc/ipsec.conf; without Libreswan the check does not apply. Lines that set something else after it are not looked at. The profile that uses this check says which program. Only a profile sets the parameter.
+description_ko: >-
+  매개변수 `program`이 가리키는 프로그램의 설정이 시스템 전체 암호 정책의 파일(/etc/crypto-policies/back-ends)을 포함하는지 확인합니다. openssl은 /etc/pki/tls/openssl.cnf의 `.include` 줄이며, OpenSSL이 TLS 기본값으로 쓰는 섹션(openssl_conf, ssl_conf, system_default가 차례로 가리키는 곳)에
+  있어야 합니다. libreswan은 /etc/ipsec.conf의 `include` 줄이고, Libreswan이 없으면 해당 없음입니다. 그 뒤에서 다른 값을 정하는 줄은 보지 않습니다. 어느 프로그램인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+rationale: >-
+  A program that does not include the file has its own defaults, whatever the policy says.
+rationale_ko: >-
+  이 파일을 포함하지 않는 프로그램은 정책과 상관없이 자체 기본값을 사용합니다.
+remediation: >-
+  Put the line back. For OpenSSL, `.include = /etc/crypto-policies/back-ends/opensslcnf.config` below `[ crypto_policy ]` in /etc/pki/tls/openssl.cnf; for Libreswan, `include /etc/crypto-policies/back-ends/libreswan.config` in /etc/ipsec.conf. The files that the packages
+  bring have it.
+remediation_ko: >-
+  해당 줄을 다시 추가하세요. OpenSSL은 /etc/pki/tls/openssl.cnf의 `[ crypto_policy ]` 아래에 `.include = /etc/crypto-policies/back-ends/opensslcnf.config`를, Libreswan은 /etc/ipsec.conf에 `include /etc/crypto-policies/back-ends/libreswan.config`를 넣습니다. 패키지가 설치한
+  파일에는 이 줄이 있습니다.
+applies: >-
+  params.program != "" && crypto_policy.uses[params.program].value != "not installed"
+params:
+  program: {type: string, default: "", description: "The program: openssl or libreswan", from_profile: required, one_of: [openssl, libreswan]}
+failure: >-
+  The configuration of the program does not include its file of the crypto policy.
+expect: >-
+  crypto_policy.uses[params.program].value == "yes"
+tests:
+  - name: included
+    params: {program: openssl}
+    facts:
+      crypto_policy: {uses: {openssl: {value: "yes", explicit: true, source: "/etc/pki/tls/openssl.cnf:85"}}}
+    want: PASS
+  - name: not included
+    params: {program: openssl}
+    facts:
+      crypto_policy: {uses: {openssl: {value: "no", explicit: true, source: /etc/pki/tls/openssl.cnf does not include it}}}
+    want: FAIL
+  - name: without Libreswan
+    params: {program: libreswan}
+    facts:
+      crypto_policy: {uses: {libreswan: {value: not installed, explicit: true, source: no program of Libreswan}}}
+    want: NOT_APPLICABLE
+  - name: the file cannot be read
+    params: {program: libreswan}
+    input: absent
+    facts:
+      crypto_policy: {uses: {}}
+    want: ERROR

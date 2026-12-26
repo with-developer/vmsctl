@@ -3,13 +3,13 @@
 # are the STIG's, and the STIG is a US government work; the titles are vmsctl's own short wording.
 #
 # A check is mapped to a control only when it decides what the STIG's check text asks for, or more (docs/stig.md lists the few
-# differences): a looser check would let a host pass a control it fails. The rest of the STIG (the owners and modes of commands and libraries, files without an owner, FIPS and the crypto policies, the graphical session, ...) is not checked yet, so this profile says nothing about it:
+# differences): a looser check would let a host pass a control it fails. The rest of the STIG (files that differ from their package, files without an owner, the graphical session, ...) is not checked yet, so this profile says nothing about it:
 # it is not a complete STIG assessment. See docs/stig.md.
 #
 # DISA wrote the STIG for RHEL. Rocky Linux and AlmaLinux are rebuilds with the same packages, paths and defaults, so the same checks say the
 # same there.
 id: stig-rhel9
-revision: 3
+revision: 4
 os: [rhel-9, rocky-9, almalinux-9]
 standard_controls: 445
 title: Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
@@ -422,6 +422,12 @@ controls:
     checks: [packages.installed]
     params:
       packages.installed: {package: postfix}
+  - id: RHEL-09-215105
+    title: The system-wide crypto policy is FIPS
+    title_ko: 시스템 전체 암호 정책이 FIPS임
+    severity: high
+    area: services
+    checks: [services.crypto-policy-fips]
   - id: RHEL-09-231010
     title: /home has a file system of its own
     title_ko: /home이 별도 파일 시스템임
@@ -719,6 +725,30 @@ controls:
     checks: [files.mounts-of-kind-option]
     params:
       files.mounts-of-kind-option: {kind: partition, option: nodev}
+  - id: RHEL-09-232010
+    title: Only root can change the system's commands
+    title_ko: 시스템 명령은 root만 바꿀 수 있음
+    severity: medium
+    area: files
+    checks: [files.system-not-writable]
+    params:
+      files.system-not-writable: {what: commands}
+  - id: RHEL-09-232015
+    title: Only root can add files to the library directories
+    title_ko: 라이브러리 디렉터리에는 root만 파일을 추가할 수 있음
+    severity: medium
+    area: files
+    checks: [files.system-not-writable]
+    params:
+      files.system-not-writable: {what: library_directories}
+  - id: RHEL-09-232020
+    title: Only root can change the libraries
+    title_ko: 라이브러리 파일은 root만 바꿀 수 있음
+    severity: medium
+    area: files
+    checks: [files.system-not-writable]
+    params:
+      files.system-not-writable: {what: library_files}
   - id: RHEL-09-232025
     title: /var/log is not writable by others (0755 or stricter)
     title_ko: /var/log를 다른 사용자가 쓸 수 없음(0755 이하)
@@ -969,6 +999,54 @@ controls:
     checks: [files.path-perms]
     params:
       files.path-perms: {paths: /var/log/messages, group: root, missing: not_applicable}
+  - id: RHEL-09-232190
+    title: root owns the system's commands
+    title_ko: 시스템 명령의 소유자가 root임
+    severity: medium
+    area: files
+    checks: [files.system-owner]
+    params:
+      files.system-owner: {what: commands}
+  - id: RHEL-09-232195
+    title: The group of the system's commands is root or one of the system
+    title_ko: 시스템 명령의 그룹이 root이거나 시스템 그룹임
+    severity: medium
+    area: files
+    checks: [files.system-group]
+    params:
+      files.system-group: {what: commands, system_groups: "yes"}
+  - id: RHEL-09-232200
+    title: root owns the libraries
+    title_ko: 라이브러리 파일의 소유자가 root임
+    severity: medium
+    area: files
+    checks: [files.system-owner]
+    params:
+      files.system-owner: {what: library_files}
+  - id: RHEL-09-232205
+    title: The group of the libraries is root
+    title_ko: 라이브러리 파일의 그룹이 root임
+    severity: medium
+    area: files
+    checks: [files.system-group]
+    params:
+      files.system-group: {what: library_files}
+  - id: RHEL-09-232210
+    title: root owns the library directories
+    title_ko: 라이브러리 디렉터리의 소유자가 root임
+    severity: medium
+    area: files
+    checks: [files.system-owner]
+    params:
+      files.system-owner: {what: library_directories}
+  - id: RHEL-09-232215
+    title: The group of the library directories is root or one of the system
+    title_ko: 라이브러리 디렉터리의 그룹이 root이거나 시스템 그룹임
+    severity: medium
+    area: files
+    checks: [files.system-group]
+    params:
+      files.system-group: {what: library_directories, system_groups: "yes"}
   - id: RHEL-09-232220
     title: root owns the audit tools and rsyslogd
     title_ko: 감사 도구와 rsyslogd의 소유자가 root임
@@ -985,6 +1063,18 @@ controls:
     checks: [files.path-perms]
     params:
       files.path-perms: {paths: "/sbin/auditctl, /sbin/aureport, /sbin/ausearch, /sbin/autrace, /sbin/auditd, /sbin/rsyslogd, /sbin/augenrules", group: root, missing: not_applicable}
+  - id: RHEL-09-232230
+    title: root owns cron's configuration
+    title_ko: cron 설정의 소유자가 root임
+    severity: medium
+    area: files
+    checks: [files.cron-owner]
+  - id: RHEL-09-232235
+    title: The group of cron's configuration is root
+    title_ko: cron 설정의 그룹이 root임
+    severity: medium
+    area: files
+    checks: [files.cron-group]
   - id: RHEL-09-232270
     title: Only root can use /etc/shadow (mode 0000)
     title_ko: /etc/shadow에 root만 접근할 수 있음(모드 0000)
@@ -1266,6 +1356,38 @@ controls:
     params:
       ssh.setting: {setting: usepam, pattern: "yes"}
       ssh.match-setting: {setting: usepam, pattern: "yes"}
+  - id: RHEL-09-255064
+    title: The crypto policy gives the SSH client only validated ciphers
+    title_ko: 암호 정책이 SSH 클라이언트에 검증된 암호만 허용함
+    severity: high
+    area: services
+    checks: [ssh.crypto-policy-algorithms]
+    params:
+      ssh.crypto-policy-algorithms: {list: client_ciphers, allowed: "aes256-gcm@openssh[.]com|aes256-ctr|aes128-gcm@openssh[.]com|aes128-ctr"}
+  - id: RHEL-09-255065
+    title: The SSH server uses only the validated ciphers of the crypto policy
+    title_ko: SSH 서버가 암호 정책의 검증된 암호만 사용함
+    severity: high
+    area: services
+    checks: [ssh.crypto-policy-algorithms]
+    params:
+      ssh.crypto-policy-algorithms: {list: server_ciphers, allowed: "aes256-gcm@openssh[.]com|aes256-ctr|aes128-gcm@openssh[.]com|aes128-ctr"}
+  - id: RHEL-09-255070
+    title: The crypto policy gives the SSH client only validated MACs
+    title_ko: 암호 정책이 SSH 클라이언트에 검증된 MAC만 허용함
+    severity: high
+    area: services
+    checks: [ssh.crypto-policy-algorithms]
+    params:
+      ssh.crypto-policy-algorithms: {list: client_macs, allowed: "hmac-sha2-256-etm@openssh[.]com|hmac-sha2-512-etm@openssh[.]com|hmac-sha2-256|hmac-sha2-512"}
+  - id: RHEL-09-255075
+    title: The SSH server uses only the validated MACs of the crypto policy
+    title_ko: SSH 서버가 암호 정책의 검증된 MAC만 사용함
+    severity: high
+    area: services
+    checks: [ssh.crypto-policy-algorithms]
+    params:
+      ssh.crypto-policy-algorithms: {list: server_macs, allowed: "hmac-sha2-256-etm@openssh[.]com|hmac-sha2-512-etm@openssh[.]com|hmac-sha2-256|hmac-sha2-512"}
   - id: RHEL-09-255080
     title: SSH trusts no host in place of its users
     title_ko: SSH가 호스트를 믿고 사용자를 통과시키지 않음
@@ -2377,3 +2499,37 @@ controls:
     checks: [audit.rules-setting]
     params:
       audit.rules-setting: {setting: immutable, value: "yes"}
+  - id: RHEL-09-671010
+    title: The kernel runs in FIPS mode
+    title_ko: 커널이 FIPS 모드로 동작함
+    severity: high
+    area: services
+    checks: [kernel.fips-enabled]
+  - id: RHEL-09-671020
+    title: Libreswan takes the system-wide crypto policy
+    title_ko: Libreswan이 시스템 전체 암호 정책을 사용함
+    severity: high
+    area: services
+    checks: [services.uses-crypto-policy]
+    params:
+      services.uses-crypto-policy: {program: libreswan}
+  - id: RHEL-09-672020
+    title: Nothing overrides the FIPS crypto policy
+    title_ko: FIPS 암호 정책을 덮어쓰는 것이 없음
+    severity: high
+    area: services
+    checks: [services.crypto-policy-unchanged]
+  - id: RHEL-09-672050
+    title: BIND takes the system-wide crypto policy
+    title_ko: BIND가 시스템 전체 암호 정책을 사용함
+    severity: high
+    area: services
+    checks: [services.bind-crypto-policy]
+  - id: RHEL-09-672055
+    title: OpenSSL takes the system-wide crypto policy
+    title_ko: OpenSSL이 시스템 전체 암호 정책을 사용함
+    severity: high
+    area: services
+    checks: [services.uses-crypto-policy]
+    params:
+      services.uses-crypto-policy: {program: openssl}

@@ -1948,7 +1948,7 @@ OpenSSH가 아닌 SSH 서버(dropbear, tinysshd, lshd, wolfsshd, Tectia)를 syst
 
 **조치 방법.** 필요 없는 서버라면 끄고, 필요하다면 점검 항목이 요구하는 대로 설정하세요. dropbear는 설정을 옵션으로 받습니다(Debian과 Ubuntu에서는 /etc/default/dropbear). `-w`는 root 로그인을, `-s`는 비밀번호 로그인을 거부하고, `-T`는 인증 시도 횟수를 제한하고, `-I`는 유휴 연결을 끊습니다. tinysshd는 비밀번호 로그인이 없지만 root가 키로 로그인할 수 있습니다.
 
-## stig-rhel9 (리비전 3)
+## stig-rhel9 (리비전 4)
 
 Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 
@@ -2005,6 +2005,7 @@ Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 | RHEL-09-215095 | 중간 | 메일 명령(s-nail)이 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-215100 | 높음 | 시스템 전체 암호화 정책(crypto-policies)이 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-215101 | 중간 | 감사 실패를 메일로 알릴 Postfix가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-215105 | 높음 | 시스템 전체 암호 정책이 FIPS임 | [`services.crypto-policy-fips`](#servicescrypto-policy-fips) |
 | RHEL-09-231010 | 중간 | /home이 별도 파일 시스템임 | [`files.mount-separate`](#filesmount-separate) |
 | RHEL-09-231015 | 중간 | /tmp가 별도 파일 시스템임 | [`files.mount-separate`](#filesmount-separate) |
 | RHEL-09-231020 | 낮음 | /var이 별도 파일 시스템임 | [`files.mount-separate`](#filesmount-separate) |
@@ -2042,6 +2043,9 @@ Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 | RHEL-09-231185 | 중간 | /var/tmp에 nosuid 옵션이 있어 setuid·setgid 비트가 적용되지 않음 | [`files.mount-option`](#filesmount-option) |
 | RHEL-09-231195 | 낮음 | cramfs 파일 시스템 커널 모듈을 불러올 수 없음 | [`kernel.module-blocked`](#kernelmodule-blocked) |
 | RHEL-09-231200 | 중간 | /를 제외한 로컬 디스크에 nodev 옵션이 있어 장치 파일이 동작하지 않음 | [`files.mounts-of-kind-option`](#filesmounts-of-kind-option) |
+| RHEL-09-232010 | 중간 | 시스템 명령은 root만 바꿀 수 있음 | [`files.system-not-writable`](#filessystem-not-writable) |
+| RHEL-09-232015 | 중간 | 라이브러리 디렉터리에는 root만 파일을 추가할 수 있음 | [`files.system-not-writable`](#filessystem-not-writable) |
+| RHEL-09-232020 | 중간 | 라이브러리 파일은 root만 바꿀 수 있음 | [`files.system-not-writable`](#filessystem-not-writable) |
 | RHEL-09-232025 | 중간 | /var/log를 다른 사용자가 쓸 수 없음(0755 이하) | [`files.path-perms`](#filespath-perms) |
 | RHEL-09-232030 | 중간 | /var/log/messages를 아무나 읽을 수 없음(0640 이하) | [`files.path-perms`](#filespath-perms) |
 | RHEL-09-232035 | 중간 | 감사 도구와 rsyslogd를 다른 사용자가 쓸 수 없음(0755 이하) | [`files.path-perms`](#filespath-perms) |
@@ -2074,8 +2078,16 @@ Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 | RHEL-09-232175 | 중간 | /var/log의 그룹이 root임 | [`files.path-perms`](#filespath-perms) |
 | RHEL-09-232180 | 중간 | /var/log/messages의 소유자가 root임 | [`files.path-perms`](#filespath-perms) |
 | RHEL-09-232185 | 중간 | /var/log/messages의 그룹이 root임 | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232190 | 중간 | 시스템 명령의 소유자가 root임 | [`files.system-owner`](#filessystem-owner) |
+| RHEL-09-232195 | 중간 | 시스템 명령의 그룹이 root이거나 시스템 그룹임 | [`files.system-group`](#filessystem-group) |
+| RHEL-09-232200 | 중간 | 라이브러리 파일의 소유자가 root임 | [`files.system-owner`](#filessystem-owner) |
+| RHEL-09-232205 | 중간 | 라이브러리 파일의 그룹이 root임 | [`files.system-group`](#filessystem-group) |
+| RHEL-09-232210 | 중간 | 라이브러리 디렉터리의 소유자가 root임 | [`files.system-owner`](#filessystem-owner) |
+| RHEL-09-232215 | 중간 | 라이브러리 디렉터리의 그룹이 root이거나 시스템 그룹임 | [`files.system-group`](#filessystem-group) |
 | RHEL-09-232220 | 중간 | 감사 도구와 rsyslogd의 소유자가 root임 | [`files.path-perms`](#filespath-perms) |
 | RHEL-09-232225 | 중간 | 감사 도구와 rsyslogd의 그룹이 root임 | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232230 | 중간 | cron 설정의 소유자가 root임 | [`files.cron-owner`](#filescron-owner) |
+| RHEL-09-232235 | 중간 | cron 설정의 그룹이 root임 | [`files.cron-group`](#filescron-group) |
 | RHEL-09-232270 | 중간 | /etc/shadow에 root만 접근할 수 있음(모드 0000) | [`files.path-perms`](#filespath-perms) |
 | RHEL-09-251010 | 중간 | firewalld가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-251015 | 중간 | firewalld가 실행 중임 | [`services.unit-active`](#servicesunit-active) |
@@ -2111,6 +2123,10 @@ Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 | RHEL-09-255040 | 높음 | SSH가 빈 비밀번호를 허용하지 않음 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
 | RHEL-09-255045 | 중간 | SSH로 root가 로그인할 수 없음 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
 | RHEL-09-255050 | 높음 | SSH가 PAM을 사용함 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| RHEL-09-255064 | 높음 | 암호 정책이 SSH 클라이언트에 검증된 암호만 허용함 | [`ssh.crypto-policy-algorithms`](#sshcrypto-policy-algorithms) |
+| RHEL-09-255065 | 높음 | SSH 서버가 암호 정책의 검증된 암호만 사용함 | [`ssh.crypto-policy-algorithms`](#sshcrypto-policy-algorithms) |
+| RHEL-09-255070 | 높음 | 암호 정책이 SSH 클라이언트에 검증된 MAC만 허용함 | [`ssh.crypto-policy-algorithms`](#sshcrypto-policy-algorithms) |
+| RHEL-09-255075 | 높음 | SSH 서버가 암호 정책의 검증된 MAC만 사용함 | [`ssh.crypto-policy-algorithms`](#sshcrypto-policy-algorithms) |
 | RHEL-09-255080 | 중간 | SSH가 호스트를 믿고 사용자를 통과시키지 않음 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
 | RHEL-09-255085 | 중간 | SSH 사용자가 서버의 환경 변수를 정할 수 없음 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
 | RHEL-09-255090 | 중간 | SSH가 일정한 데이터양과 시간이 지나면 세션 키를 새로 만듦 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
@@ -2250,6 +2266,11 @@ Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 | RHEL-09-654265 | 중간 | 감사 기록을 남길 수 없으면 커널이 호스트를 멈춤 | [`audit.rules-setting`](#auditrules-setting) |
 | RHEL-09-654270 | 중간 | 감사 기록에 남는 로그인 사용자를 바꿀 수 없음 | [`audit.rules-setting`](#auditrules-setting) |
 | RHEL-09-654275 | 중간 | 재부팅하기 전에는 감사 규칙을 바꿀 수 없음 | [`audit.rules-setting`](#auditrules-setting) |
+| RHEL-09-671010 | 높음 | 커널이 FIPS 모드로 동작함 | [`kernel.fips-enabled`](#kernelfips-enabled) |
+| RHEL-09-671020 | 높음 | Libreswan이 시스템 전체 암호 정책을 사용함 | [`services.uses-crypto-policy`](#servicesuses-crypto-policy) |
+| RHEL-09-672020 | 높음 | FIPS 암호 정책을 덮어쓰는 것이 없음 | [`services.crypto-policy-unchanged`](#servicescrypto-policy-unchanged) |
+| RHEL-09-672050 | 높음 | BIND가 시스템 전체 암호 정책을 사용함 | [`services.bind-crypto-policy`](#servicesbind-crypto-policy) |
+| RHEL-09-672055 | 높음 | OpenSSL이 시스템 전체 암호 정책을 사용함 | [`services.uses-crypto-policy`](#servicesuses-crypto-policy) |
 
 ### 점검
 
@@ -2528,6 +2549,26 @@ auditd.conf에 점검 항목이 지정한 설정이 있음 — 심각도 중간,
 - `setting` (string, 기본값 ``): The setting: failure, immutable or loginuid_immutable
 - `value` (string, 기본값 `yes`): The value it must have, for example 2 for failure
 
+#### `files.cron-group`
+
+cron 설정 파일과 디렉터리의 그룹이 root임 — 심각도 중간, 위반하는 것을 나열합니다.
+
+/etc에서 이름이 cron으로 시작하는 모든 파일과 디렉터리(/etc/crontab, /etc/cron.d, /etc/cron.daily, /etc/cron.hourly, /etc/cron.weekly, /etc/cron.monthly, /etc/cron.allow, /etc/cron.deny 등)의 그룹을 확인합니다. 심볼릭 링크는 링크와 그 대상을 모두 봅니다. 디렉터리 안에 있는 것은 보지 않습니다. 하나도 없으면 해당 없음입니다.
+
+**이유.** cron은 이 파일과 디렉터리에 있는 것을 실행하며, 대부분 root 권한으로 실행합니다.
+
+**조치 방법.** 나열된 파일이나 디렉터리마다 `chgrp root`를 실행하고, 내용이 예상한 그대로인지 확인하세요.
+
+#### `files.cron-owner`
+
+cron 설정 파일과 디렉터리의 소유자가 root임 — 심각도 중간, 위반하는 것을 나열합니다.
+
+/etc에서 이름이 cron으로 시작하는 모든 파일과 디렉터리(/etc/crontab, /etc/cron.d, /etc/cron.daily, /etc/cron.hourly, /etc/cron.weekly, /etc/cron.monthly, /etc/cron.allow, /etc/cron.deny 등)의 소유자를 확인합니다. 심볼릭 링크는 링크와 그 대상을 모두 봅니다. 디렉터리 안에 있는 것은 보지 않습니다. 하나도 없으면 해당 없음입니다.
+
+**이유.** cron은 이 파일과 디렉터리에 있는 것을 실행하며, 대부분 root 권한으로 실행합니다.
+
+**조치 방법.** 나열된 파일이나 디렉터리마다 `chown root`를 실행하고, 내용이 예상한 그대로인지 확인하세요.
+
 #### `files.mount-option`
 
 점검 항목이 지정한 디렉터리가 요구하는 옵션으로 마운트됨 — 심각도 중간, 식을 평가합니다.
@@ -2624,6 +2665,49 @@ auditd.conf에 점검 항목이 지정한 설정이 있음 — 심각도 중간,
 
 **조치 방법.** `chown root /etc/shadow`와 `chmod 400 /etc/shadow`를 실행하세요.
 
+#### `files.system-group`
+
+시스템 명령과 라이브러리의 그룹이 root임 — 심각도 중간, 위반하는 것을 나열합니다.
+
+그룹이 root가 아닌 시스템 명령이나 라이브러리를 나열합니다. `system_groups: "yes"`이면 시스템 그룹도 인정합니다. 이름이 있고 ID가 1000보다 작은 그룹이며, 사람이 속하는 wheel과 users는 제외합니다. 무엇을 볼지는 매개변수 `what`이 정합니다. `commands`는 /bin, /sbin, /usr/bin, /usr/sbin, /usr/libexec, /usr/local/bin, /usr/local/sbin의 모든 파일과 디렉터리, 그리고 그 안의 심볼릭 링크가 가리키는 대상입니다. `library_directories`는 /lib, /lib64, /usr/lib, /usr/lib64의 디렉터리이고, `library_files`는 그 안에서 이름에 .so가 들어 있는 파일입니다. 네트워크와 FUSE 마운트는 보지 않습니다. 이 디렉터리에 그런 마운트가 있거나 읽을 수 없는 것이 있으면, 실패한 파일이 없는 한 ERROR입니다. 무엇을 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+
+**이유.** root와 시스템 서비스가 이 프로그램을 실행하고 이 라이브러리를 불러옵니다. 그중 하나라도 바꿀 수 있는 사람은 root의 권한으로 코드를 실행할 수 있습니다.
+
+**조치 방법.** 나열된 파일이나 디렉터리마다 `chgrp root`를 실행하세요. 패키지가 설치한 파일이면 `rpm --restore 패키지`로 그룹을 되돌릴 수 있습니다. 그룹을 바꾸면 setuid·setgid 비트가 지워지니, 필요한 프로그램에는 다시 설정하세요.
+
+**매개변수** (설명은 영어).
+
+- `system_groups` (string, 기본값 `no`): yes: a group of the system may be there as well
+- `what` (string, 프로파일이 지정, 필수): What to look at: commands, library_directories or library_files. 쓸 수 있는 값: `commands`, `library_directories`, `library_files`
+
+#### `files.system-not-writable`
+
+시스템 명령과 라이브러리는 root만 쓸 수 있음 — 심각도 중간, 위반하는 것을 나열합니다.
+
+그룹이나 모든 사용자가 쓸 수 있는 시스템 명령이나 라이브러리를 나열합니다. 무엇을 볼지는 매개변수 `what`이 정합니다. `commands`는 /bin, /sbin, /usr/bin, /usr/sbin, /usr/libexec, /usr/local/bin, /usr/local/sbin의 모든 파일과 디렉터리, 그리고 그 안의 심볼릭 링크가 가리키는 대상입니다. `library_directories`는 /lib, /lib64, /usr/lib, /usr/lib64의 디렉터리이고, `library_files`는 그 안에서 이름에 .so가 들어 있는 파일입니다. 네트워크와 FUSE 마운트는 보지 않습니다. 이 디렉터리에 그런 마운트가 있거나 읽을 수 없는 것이 있으면, 실패한 파일이 없는 한 ERROR입니다. 무엇을 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+
+**이유.** root와 시스템 서비스가 이 프로그램을 실행하고 이 라이브러리를 불러옵니다. 그중 하나라도 바꿀 수 있는 사람은 root의 권한으로 코드를 실행할 수 있습니다.
+
+**조치 방법.** 나열된 파일이나 디렉터리마다 `chmod go-w`를 실행하세요. 패키지가 설치한 파일이면 `rpm --restore 패키지`로 모드를 되돌릴 수 있습니다.
+
+**매개변수** (설명은 영어).
+
+- `what` (string, 프로파일이 지정, 필수): What to look at: commands, library_directories or library_files. 쓸 수 있는 값: `commands`, `library_directories`, `library_files`
+
+#### `files.system-owner`
+
+시스템 명령과 라이브러리의 소유자가 root임 — 심각도 중간, 위반하는 것을 나열합니다.
+
+소유자가 root가 아닌 시스템 명령이나 라이브러리를 나열합니다. 무엇을 볼지는 매개변수 `what`이 정합니다. `commands`는 /bin, /sbin, /usr/bin, /usr/sbin, /usr/libexec, /usr/local/bin, /usr/local/sbin의 모든 파일과 디렉터리, 그리고 그 안의 심볼릭 링크가 가리키는 대상입니다. `library_directories`는 /lib, /lib64, /usr/lib, /usr/lib64의 디렉터리이고, `library_files`는 그 안에서 이름에 .so가 들어 있는 파일입니다. 네트워크와 FUSE 마운트는 보지 않습니다. 이 디렉터리에 그런 마운트가 있거나 읽을 수 없는 것이 있으면, 실패한 파일이 없는 한 ERROR입니다. 무엇을 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+
+**이유.** root와 시스템 서비스가 이 프로그램을 실행하고 이 라이브러리를 불러옵니다. 그중 하나라도 바꿀 수 있는 사람은 root의 권한으로 코드를 실행할 수 있습니다.
+
+**조치 방법.** 나열된 파일이나 디렉터리마다 `chown root`를 실행하세요. 패키지가 설치한 파일이면 `rpm --restore 패키지`로 소유자를 되돌릴 수 있습니다.
+
+**매개변수** (설명은 영어).
+
+- `what` (string, 프로파일이 지정, 필수): What to look at: commands, library_directories or library_files. 쓸 수 있는 값: `commands`, `library_directories`, `library_files`
+
 #### `homes.exists`
 
 로그인 가능 계정의 홈 디렉터리 존재 — 심각도 중간, 위반하는 것을 나열합니다.
@@ -2649,6 +2733,16 @@ auditd.conf에 점검 항목이 지정한 설정이 있음 — 심각도 중간,
 - `grub_defaults` (string, 기본값 `no`): yes: /etc/default/grub must have it as well
 - `name` (string, 기본값 ``): The argument, with _ and not -, for example audit_backlog_limit
 - `pattern` (string, 기본값 ``): A regular expression the whole value must match, for example 1
+
+#### `kernel.fips-enabled`
+
+커널이 FIPS 모드로 동작함 — 심각도 높음, 식을 평가합니다.
+
+실행 중인 커널이 FIPS 모드인지(crypto.fips_enabled가 1인지) 확인합니다. 이 모드에서는 커널과 암호 라이브러리가 FIPS 140이 허용하는 알고리즘만 사용하고 시작할 때 자체 시험을 합니다. 이 설정이 없는 커널에는 FIPS 모드가 없으므로 실패합니다. 마운트한 루트에서는 커널이 어떤 모드로 동작할지 알 수 없어 ERROR입니다. 컨테이너 이미지에는 해당하지 않습니다. 설치된 버전의 암호 모듈이 인증을 받았는지는 확인하지 않습니다.
+
+**이유.** FIPS 모드가 아니면 프로그램이 검증되지 않은 암호 알고리즘을 사용할 수 있습니다. 미국 연방 시스템의 기준은 이런 암호를 인정하지 않습니다.
+
+**조치 방법.** 설치 프로그램의 커널 인자에 `fips=1`을 추가해 시스템을 설치하세요. 설치한 뒤에 켜도(`fips-mode-setup --enable` 후 재부팅) 이 점검은 통과하지만, 그 전에 만든 키는 기준을 충족하지 않을 수 있습니다.
 
 #### `kernel.module-blocked`
 
@@ -2728,6 +2822,36 @@ SELinux는 /etc/selinux/config가 SELINUX=enforcing으로 설정되어 있는지
 
 - `package` (string, 기본값 ``): The name of the package that must be installed
 
+#### `services.bind-crypto-policy`
+
+BIND가 시스템 전체 암호 정책을 사용함 — 심각도 높음, 식을 평가합니다.
+
+BIND의 options가 시스템 전체 암호 정책의 파일인 /etc/crypto-policies/back-ends/bind.config를 포함하는지 확인합니다. 이 파일은 DNSSEC의 약한 알고리즘을 끕니다. 설정은 BIND가 시작할 때 읽는 파일과 그 파일이 포함하는 파일에서 읽습니다. BIND가 여러 개 시작되면 모두 점검하고, 시작되지 않으면 보통 쓰는 /etc/named.conf를 봅니다. BIND가 있는데 설정이 없으면 실패입니다. 설정이나 BIND를 시작하는 방법을 알 수 없으면 ERROR이고, BIND가 없으면 해당 없음입니다.
+
+**이유.** 이 파일이 없으면 BIND는 SHA-1을 쓰는 것처럼 정책에서 금지한 알고리즘의 DNSSEC 서명도 받아들입니다.
+
+**조치 방법.** /etc/named.conf(BIND를 다른 파일로 시작하면 그 파일)의 `options` 블록에 `include "/etc/crypto-policies/back-ends/bind.config";`를 추가하고 BIND를 다시 시작하세요.
+
+#### `services.crypto-policy-fips`
+
+시스템 전체 암호 정책이 FIPS임 — 심각도 높음, 식을 평가합니다.
+
+Enterprise Linux의 시스템 전체 암호 정책(/etc/crypto-policies)을 확인합니다. 설정된 정책과 마지막으로 적용된 정책이 모두 하위 정책 없는 FIPS여야 하고, 적용된 정책이 FIPS 140-3의 해시 알고리즘(224~512비트 SHA-2, 256~512비트 SHA-3, SHAKE-256)을 허용하며, SHA-1이나 224비트 미만의 해시와 2048비트 미만의 RSA 키는 허용하지 않아야 합니다. 패키지 서명용 줄(hash@rpm)의 SHA-1은 FIPS 정책 자체에 들어 있어 문제로 보지 않습니다. 커널이 FIPS 모드인지는 다른 점검(kernel.fips-enabled)이 확인합니다.
+
+**이유.** 이 정책 하나로 OpenSSL, GnuTLS, NSS, OpenSSH, BIND, Kerberos, Libreswan의 알고리즘이 정해집니다. FIPS가 아닌 정책에서는 이 프로그램들이 기준에서 인정하지 않는 알고리즘도 사용합니다.
+
+**조치 방법.** `update-crypto-policies --set FIPS`를 실행하고 시스템을 다시 시작하세요. SHA-1이나 짧은 키가 필요한 프로그램과 키는 더 이상 쓸 수 없습니다.
+
+#### `services.crypto-policy-unchanged`
+
+FIPS 암호 정책을 덮어쓰는 것이 없음 — 심각도 높음, 위반하는 것을 나열합니다.
+
+프로그램이 시스템 전체 암호 정책에서 받는 파일이 crypto-policies 패키지가 설치한 FIPS 정책 그대로인지 확인합니다. /etc/crypto-policies/back-ends의 모든 파일이 /usr/share/crypto-policies/FIPS의 파일을 가리키는 링크여야 하고(NSS 파일은 복사본도 가능), 누락되거나 추가된 파일이 없어야 하며, /etc/crypto-policies/local.d나 호스트가 직접 만든 정책이 내용을 바꾸지 않아야 하고, 사용되는 파일의 체크섬이 rpm 데이터베이스와 같아야 합니다. `update-crypto-policies --check`는 임시 파일을 쓰기 때문에 실행하지 않습니다. 정책을 적용한 뒤에 바뀐 state/CURRENT.pol이나 체크섬이 없는 파일처럼 비교할 수 없는 것이 있으면 ERROR입니다.
+
+**이유.** 파일 하나만 바꿔도 정책 이름은 FIPS인 채로 프로그램 하나가 다른 알고리즘을 쓰게 됩니다.
+
+**조치 방법.** /etc/crypto-policies/local.d와 /etc/crypto-policies/policies에서 정책을 바꾸는 파일을 지우고, 패키지의 파일이 바뀌었으면 다시 설치한 뒤(`dnf reinstall crypto-policies`) `update-crypto-policies --set FIPS`를 실행하세요.
+
 #### `services.no-automount`
 
 자동 마운터(autofs) 미사용 — 심각도 높음, 위반하는 것을 나열합니다.
@@ -2781,6 +2905,35 @@ systemd 설정 파일에 점검 항목이 지정한 설정이 있음 — 심각�
 **매개변수** (설명은 영어).
 
 - `unit` (string, 기본값 ``): The systemd unit that must be masked, for example ctrl-alt-del.target
+
+#### `services.uses-crypto-policy`
+
+점검 항목이 지정한 프로그램이 시스템 전체 암호 정책을 사용함 — 심각도 높음, 식을 평가합니다.
+
+매개변수 `program`이 가리키는 프로그램의 설정이 시스템 전체 암호 정책의 파일(/etc/crypto-policies/back-ends)을 포함하는지 확인합니다. openssl은 /etc/pki/tls/openssl.cnf의 `.include` 줄이며, OpenSSL이 TLS 기본값으로 쓰는 섹션(openssl_conf, ssl_conf, system_default가 차례로 가리키는 곳)에 있어야 합니다. libreswan은 /etc/ipsec.conf의 `include` 줄이고, Libreswan이 없으면 해당 없음입니다. 그 뒤에서 다른 값을 정하는 줄은 보지 않습니다. 어느 프로그램인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+
+**이유.** 이 파일을 포함하지 않는 프로그램은 정책과 상관없이 자체 기본값을 사용합니다.
+
+**조치 방법.** 해당 줄을 다시 추가하세요. OpenSSL은 /etc/pki/tls/openssl.cnf의 `[ crypto_policy ]` 아래에 `.include = /etc/crypto-policies/back-ends/opensslcnf.config`를, Libreswan은 /etc/ipsec.conf에 `include /etc/crypto-policies/back-ends/libreswan.config`를 넣습니다. 패키지가 설치한 파일에는 이 줄이 있습니다.
+
+**매개변수** (설명은 영어).
+
+- `program` (string, 프로파일이 지정, 필수): The program: openssl or libreswan. 쓸 수 있는 값: `openssl`, `libreswan`
+
+#### `ssh.crypto-policy-algorithms`
+
+암호 정책이 OpenSSH에 점검 항목이 정한 알고리즘만 허용함 — 심각도 높음, 식을 평가합니다.
+
+시스템 전체 암호 정책이 OpenSSH에 주는 암호나 MAC 목록을 확인합니다. 서버는 /etc/crypto-policies/back-ends/opensshserver.config, 클라이언트는 openssh.config에 해당 줄이 있어야 하고, 매개변수 `allowed`의 알고리즘만 있어야 합니다. 서버는 sshd가 실제로 쓰는 값도 목록 안에 있어야 합니다. sshd_config에서 정책보다 먼저 나오는 줄이 정책의 값을 대신하기 때문입니다. 그 값을 알 수 없으면 ERROR입니다. 클라이언트의 설정(/etc/ssh/ssh_config와 사용자별 설정)은 보지 않습니다. 어느 목록에서 어떤 알고리즘을 허용할지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+
+**이유.** SSH는 양쪽 목록에 모두 있는 알고리즘을 골라 쓰므로, 검증되지 않은 알고리즘이 목록에 있으면 상대가 요청할 때 그대로 사용됩니다.
+
+**조치 방법.** `update-crypto-policies --set FIPS`를 실행하고, /etc/ssh/sshd_config와 /etc/ssh/sshd_config.d에서 Ciphers와 MACs 줄을 지운 뒤 sshd를 다시 시작하세요. 정책 파일이 바뀌었으면 먼저 crypto-policies 패키지를 다시 설치하세요.
+
+**매개변수** (설명은 영어).
+
+- `allowed` (string, 프로파일이 지정, 필수): The algorithms that may be in it, as a regular expression that one name has to match as a whole
+- `list` (string, 프로파일이 지정, 필수): Which list: server_ciphers, server_macs, client_ciphers or client_macs. 쓸 수 있는 값: `server_ciphers`, `server_macs`, `client_ciphers`, `client_macs`
 
 #### `ssh.match-setting`
 

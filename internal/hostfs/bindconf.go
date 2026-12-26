@@ -21,6 +21,10 @@ import (
 type BindConfig struct {
 	// Present is true when the configuration file exists.
 	Present bool
+	// File is that file, "" when there is none.
+	File string
+	// CryptoPolicy is true when the options include BindCryptoPolicy.
+	CryptoPolicy bool
 	// Zones are the zones the server is primary, secondary or a mirror for, with
 	// the settings that apply to them (zone, then view, then options).
 	Zones []BindZone
@@ -46,6 +50,9 @@ type BindZone struct {
 	Local bool
 	Where string // file:line
 }
+
+// BindCryptoPolicy is what the crypto policy of Enterprise Linux says about BIND: the algorithms of DNSSEC that it does not take.
+const BindCryptoPolicy = "/etc/crypto-policies/back-ends/bind.config"
 
 // BindServer is how a named is started, as far as it decides which files it reads (named(8)). The zero value is one without options.
 type BindServer struct {
@@ -151,7 +158,11 @@ func ReadBindConfig(fsys FS, server BindServer) (*BindConfig, error) {
 		p.problem(fmt.Sprintf("both %s and %s exist; the first is read", found[0], found[1]))
 	}
 	zones, problems := interpretBind(stmts)
-	return &BindConfig{Present: len(found) > 0, Zones: zones, Skipped: slices.Concat(p.skipped, problems)}, nil
+	cfg := &BindConfig{Present: len(found) > 0, CryptoPolicy: p.policy, Zones: zones, Skipped: slices.Concat(p.skipped, problems)}
+	if cfg.Present {
+		cfg.File = found[0]
+	}
+	return cfg, nil
 }
 
 type bindParser struct {
@@ -166,7 +177,9 @@ type bindParser struct {
 	bytes   int
 	looked  int
 	tokens  int
-	full    bool // there is more than a limit allows, which is said once
+	full    bool   // there is more than a limit allows, which is said once
+	block   string // the statement whose block is read, in small letters
+	policy  bool   // see BindConfig.CryptoPolicy
 	skipped []string
 }
 
@@ -339,11 +352,17 @@ func (p *bindParser) splice(stmts []bindStmt, depth int) []bindStmt {
 	var out []bindStmt
 	for _, s := range stmts {
 		if s.is("include") && len(s.words) == 2 && !s.hasB {
+			p.policy = p.policy || p.block == "options" && s.words[1] == BindCryptoPolicy
 			out = append(out, p.include(s.words[1], s.where(), depth+1)...)
 			continue
 		}
 		if s.hasB {
+			above := p.block
+			if p.block = "a statement below " + above; above == "" && len(s.words) == 1 {
+				p.block = strings.ToLower(s.words[0])
+			}
 			s.block = p.splice(s.block, depth)
+			p.block = above
 		}
 		if s.is("directory") && len(s.words) == 2 {
 			if dir, err := p.resolve(s.words[1]); err == nil {
