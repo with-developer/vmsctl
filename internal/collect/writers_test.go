@@ -94,6 +94,13 @@ func TestHomesWriters(t *testing.T) {
 		{name: "the line ops:x:50:bob<NUL>,x", dir: 0o770, file: 0o664, gid: 50, nsswitch: stock, setup: group("ops:x:50:bob\x00,x\n"), home: "FAIL", files: "FAIL", says: "writable by bob)"},
 		{name: "the line garbage and ops:x:50:bob", dir: 0o770, file: 0o664, gid: 50, nsswitch: stock, setup: group("garbage\nops:x:50:bob\n"), home: "FAIL", files: "FAIL", says: "writable by bob)"},
 		{name: "the line +ops without a GID, which is that of root", dir: 0o770, file: 0o664, gid: 0, nsswitch: stock, setup: group("+ops:x::bob\n"), home: "FAIL", files: "FAIL", says: "writable by bob)"},
+		{name: "compat of openSUSE passes over #ops:x:50:bob", dir: 0o770, file: 0o664, gid: 50, nsswitch: "passwd: compat systemd\ngroup: compat [SUCCESS=merge] systemd\n", setup: group("#ops:x:50:bob\n"), home: "PASS", files: "PASS"},
+		{name: "compat passes over -ops:x:50:bob", dir: 0o770, file: 0o664, gid: 50, nsswitch: "passwd: compat\ngroup: compat\n", setup: group("-ops:x:50:bob\n"), home: "PASS", files: "PASS"},
+		{name: "compat passes over +ops:x:50:bob, which NIS may have", dir: 0o770, file: 0o664, gid: 50, nsswitch: "passwd: compat\ngroup: compat\n", setup: group("+ops:x:50:bob\n"), home: "ERROR", files: "ERROR", says: "NIS"},
+		{name: "compat reads ops:x:50:bob", dir: 0o770, file: 0o664, gid: 50, nsswitch: "passwd: compat\ngroup: compat\n", setup: group("ops:x:50:bob\n"), home: "FAIL", files: "FAIL", says: "writable by bob)"},
+		{name: "compat and files", dir: 0o770, file: 0o664, gid: 50, nsswitch: "passwd: files\ngroup: compat files\n", setup: group("#ops:x:50:bob\n"), home: "FAIL", files: "FAIL", says: "writable by bob)"},
+		{name: "compat, and files for the groups of a login", dir: 0o770, file: 0o664, gid: 50, nsswitch: "passwd: files\ngroup: compat\ninitgroups: files\n", setup: group("#ops:x:50:bob\n"), home: "FAIL", files: "FAIL", says: "writable by bob)"},
+		{name: "compat for the accounts only", dir: 0o770, file: 0o664, gid: 50, nsswitch: "passwd: compat\n", setup: group("#ops:x:50:bob\n"), home: "FAIL", files: "FAIL", says: "writable by bob)"},
 		{name: "a primary GID after a blank", dir: 0o770, file: 0o664, gid: 50, nsswitch: stock, setup: func(m *hostfs.MemFS) {
 			m.AddFile("/etc/passwd", "alice:x:1000:1000::/home/alice:/bin/bash\neve:x:1500: 50::/nohome:/bin/sh\n", 0o644, 0, 0)
 		}, home: "FAIL", files: "FAIL", says: "writable by eve)"},

@@ -89,12 +89,16 @@ func readGroupTable(fsys hostfs.FS) *groupTable {
 	})
 	named := map[string][]int64{}
 	// The groups of a login come from every line with a GID, whatever its name is: initgroups of glibc also reads one behind a "#"
-	// and, without compat, one that is for NIS.
+	// and one that is for NIS. compat, which openSUSE has, passes over them.
+	passesOver := sync.OnceValue(func() bool { return !musl() && compatGroups(fsys) })
 	t.readLines(fsys, "/etc/group", func(f []string) bool {
 		special := f[0] != "" && strings.ContainsAny(f[0][:1], "#+-")
 		if special && f[0][0] != '#' {
 			nis = nis || f[0][0] == '+' && !musl()
 			f[2] = cmp.Or(f[2], "0")
+		}
+		if special && passesOver() {
+			return true
 		}
 		gid, ok := idField(f[2])
 		if !ok {
@@ -466,6 +470,25 @@ func otherAccountSource(fsys hostfs.FS, nis bool, databases ...string) (other st
 		}
 	}
 	return other, other != ""
+}
+
+// compatGroups reports whether nsswitch.conf has the groups of /etc/group read by compat alone, also those of a login (initgroups).
+func compatGroups(fsys hostfs.FS) bool {
+	_, data, err := readNsswitch(fsys)
+	if err != nil {
+		return false
+	}
+	compat := false
+	for database, services := range nsswitchLines(data) {
+		if database != "group" && database != "initgroups" {
+			continue
+		}
+		if slices.Contains(services, "files") || !slices.Contains(services, "compat") {
+			return false
+		}
+		compat = compat || database == "group"
+	}
+	return compat
 }
 
 // sssdConfigured reports whether SSSD has a domain to ask. Red Hat has sss in the stock nsswitch.conf, also where it is not set up:
