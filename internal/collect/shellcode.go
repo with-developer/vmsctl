@@ -127,20 +127,21 @@ type shellReader struct {
 	op       string // what joins the next command to the one before: "", && or || or |
 	status   truth  // of the last command
 	negate   bool
-	header   string     // the function whose header was read: its body follows
-	confused bool       // the blocks do not match up: the file is not understood
-	src      string     // the line being read
-	left     *int       // how many nodes and words may still be kept, for all files
-	deep     bool       // the blocks are inside too many others: they are not kept
-	closed   *shellNode // what just ended, a block or a [[ ]]: a redirection here is its own
-	node     *shellNode // the command that run is called for
-	alone    bool       // a time or ! was read, and no command yet: before a ; or newline, it is one
-	extglob  bool       // *(a) may be a pattern
-	first    *shellNode // of the commands that the shell reads together, before it runs any of them
-	defines  []string   // see shellNode
-	parens   bool       // there is a (( since first, which vmsctl may read where the shell cannot
-	returned bool       // the line has a carriage return at its end, which is a word
-	invalid  bool       // a syntax error (a &; b), so the shell runs nothing of what follows; or the body of a function is a (( ))
+	header   string      // the function whose header was read: its body follows
+	confused bool        // the blocks do not match up: the file is not understood
+	src      string      // the line being read
+	left     *int        // how many nodes and words may still be kept, for all files
+	deep     bool        // the blocks are inside too many others: they are not kept
+	closed   *shellNode  // what just ended, a block or a [[ ]]: a redirection here is its own
+	node     *shellNode  // the command that run is called for
+	alone    bool        // a time or ! was read, and no command yet: before a ; or newline, it is one
+	extglob  bool        // *(a) may be a pattern
+	first    *shellNode  // of the commands that the shell reads together, before it runs any of them
+	defines  []string    // see shellNode
+	subject  []shellWord // a case and its word, when the in is on a line after it
+	parens   bool        // there is a (( since first, which vmsctl may read where the shell cannot
+	returned bool        // the line has a carriage return at its end, which is a word
+	invalid  bool        // a syntax error (a &; b), so the shell runs nothing of what follows; or the body of a function is a (( ))
 }
 
 // maxShellNotes bounds what is said of the changes that are not read, and of what cannot be read at all.
@@ -201,12 +202,12 @@ func (p *shellReader) top() *shellBlock { return &p.blocks[len(p.blocks)-1] }
 // open reports whether the reader is inside a block, or in the middle of a list
 // that goes on after && or ||.
 func (p *shellReader) open() bool {
-	return len(p.blocks) > 1 || p.op == "&&" || p.op == "||"
+	return len(p.blocks) > 1 || p.op == "&&" || p.op == "||" || p.subject != nil
 }
 
 // between reports whether the shell runs what it has read before it reads on. An alias, or an extglob, counts from there.
 func (p *shellReader) between() bool {
-	return len(p.blocks) == 1 && p.op == "" && p.header == ""
+	return len(p.blocks) == 1 && p.op == "" && p.header == "" && p.subject == nil
 }
 
 // certain reports whether the shell gets to the command that run is called for, whatever else it reads together with
@@ -419,6 +420,10 @@ func (p *shellReader) line(code string) {
 		return n
 	}
 	newline := func() {
+		if len(cmd.words) == 2 && cmd.words[0].raw == "case" && !cmd.redirected {
+			p.subject, cmd = cmd.words, shellCommand{}
+			return
+		}
 		if p.alone && len(cmd.words) == 0 {
 			cmd.redirected, p.alone = true, false
 		}
@@ -448,6 +453,15 @@ func (p *shellReader) line(code string) {
 		switch c := code[i]; {
 		case c == ' ' || c == '\t' || c == '\r':
 			i++
+		case p.subject != nil && c != '\n': // only the in of the case may come
+			w, n := readShellWord(rest, commandStop)
+			if cmd.words, p.subject = p.subject, nil; w.raw != "in" || p.returned && trimASCII(rest[n:]) == "" { // with a return, it is another word
+				p.confused = true
+				continue
+			}
+			i += n
+			p.push(shellBlock{kind: "case", patterns: true, flags: isShellFlags(cmd.words[1].text), subject: cmd.words[1]})
+			cmd = shellCommand{}
 		case top.patterns: // the patterns of a case, up to ")"
 			switch {
 			case c == ')':

@@ -515,7 +515,7 @@ func (s *shellScanner) file(name string, cond bool, end string, depth int) {
 		depthBlocks = max(depthBlocks+opens-closes, 0)
 		openers = updateOpeners(openers, code, opens)
 	}
-	if name != envFile && (!understood || c.reader.confused || c.reader.op != "" || c.reader.header != "" || len(c.reader.blocks) > 1) {
+	if name != envFile && (!understood || c.reader.confused || c.reader.op != "" || c.reader.header != "" || c.reader.subject != nil || len(c.reader.blocks) > 1) {
 		tree.kind = "unclear"
 		s.notUnderstood(label, lines, first)
 	} else {

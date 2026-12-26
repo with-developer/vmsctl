@@ -676,3 +676,23 @@ func TestShellEnvLineOfTMOUT(t *testing.T) {
 		t.Errorf("in a file that may not be read: TMOUT %q", got)
 	}
 }
+
+// The in of a case may be on a line after it.
+func TestShellEnvCaseIn(t *testing.T) {
+	checkLeft(t, map[string][]string{
+		"600": {
+			"case x\nin\n a) ;;\nesac\nTMOUT=600", "case x\n\n# c\nin a) ;;\nesac\nTMOUT=600", "case \"a\nb\"\nin a) ;; esac\nTMOUT=600", "case in\nin a) ;; esac\nTMOUT=600", "f() case x\nin a) TMOUT=0;; esac\nTMOUT=600",
+			"if true; then case x\nin a) ;; esac; fi\nTMOUT=600", "true && case x\nin a) ;; esac\nTMOUT=600", "! case x\nin a) ;; esac\nTMOUT=600", "case x\nin a) ;; esac | cat\nTMOUT=600",
+			"case $-\nin\n *i*) ;;\n *) return;;\nesac\nTMOUT=600", "case x\nin\n a) TMOUT=0;;\nesac\nTMOUT=600", "echo case x\nTMOUT=600",
+		},
+		"": {
+			"case x\nin\n a) TMOUT=600;;\nesac", "case x\nin x) TMOUT=600;; esac &",
+		},
+		"unknown": {
+			"case $-\nin\n *i*) return;;\nesac\nTMOUT=600", "case x\nin *) return;; esac\nTMOUT=600",
+			"case x\nfoo\nTMOUT=600", "TMOUT=600\ncase x", "case x\nin\nTMOUT=600", "case x\n# in\nTMOUT=600", "case x;\nin a) ;; esac\nTMOUT=600", "case x\n; in a) ;; esac\nTMOUT=600", "case x &\nin a) ;; esac\nTMOUT=600",
+			"case x >/dev/null\nin a) ;; esac\nTMOUT=600", "case x\n\"in\" a) ;; esac\nTMOUT=600", "case x y\nin a) ;; esac\nTMOUT=600", "case x\nindigo a) ;; esac\nTMOUT=600", "case x\n(in a) ;; esac\nTMOUT=600",
+			"case x\nTMOUT=600\nin a) ;; esac", "case x\nin\r\n a) ;;\nesac\nTMOUT=600", "case x\r\nin\r\n a) ;;\r\nesac\r\nTMOUT=600", "case x\nin a) ;; esac x\nTMOUT=600",
+		},
+	})
+}
