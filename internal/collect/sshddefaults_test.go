@@ -243,6 +243,51 @@ func TestSSHDMatchAllHidesTheGlobalValue(t *testing.T) {
 	}
 }
 
+// A block for the only port that the server listens on is for everyone. The ports and what sshd says for a connection to them were tried on OpenSSH 9.2 and 10.2.
+func TestSSHDMatchOnlyPort(t *testing.T) {
+	const pass, unsure = engine.StatusPass, engine.StatusError
+	const quiet = "\n LogLevel QUIET\n"
+	const socket = "[Socket]\nListenStream=0.0.0.0:22\nListenStream=[::]:22\n"
+	e := builtinEngine(t)
+	for name, tc := range map[string]struct {
+		config, option, socket string
+		want                   engine.Status
+	}{
+		"the usual port":                      {"Match LocalPort 22" + quiet, "", "", unsure},
+		"written in another way":              {"Match localport=\"+022\"" + quiet, "", "", unsure},
+		"and every user":                      {"Match User * LocalPort 22" + quiet, "", "", unsure},
+		"and some users":                      {"Match User a LocalPort 22" + quiet, "", "", pass},
+		"the same value":                      {"Match LocalPort 22\n LogLevel info\n", "", "", pass},
+		"another port":                        {"Match LocalPort 2222" + quiet, "", "", pass},
+		"Port":                                {"Port 2222\nMatch LocalPort 2222" + quiet, "", "", unsure},
+		"Port, the usual one":                 {"Port 2222\nMatch LocalPort 22" + quiet, "", "", pass},
+		"two ports":                           {"Port 22\nPort 2222\nMatch LocalPort 22" + quiet, "", "", pass},
+		"ListenAddress":                       {"ListenAddress 0.0.0.0\nListenAddress ::\nMatch LocalPort 22" + quiet, "", "", unsure},
+		"ListenAddress with the port":         {"Port 22\nListenAddress 0.0.0.0:2222\nListenAddress [::]:2222 rdomain 1\nMatch LocalPort 2222" + quiet, "", "", unsure},
+		"ListenAddress with it, another port": {"Port 22\nListenAddress 0.0.0.0:2222\nMatch LocalPort 22" + quiet, "", "", pass},
+		"ListenAddress, one with a port":      {"ListenAddress 0.0.0.0:2222\nListenAddress ::1\nMatch LocalPort 2222" + quiet, "", "", pass},
+		"-p":                                  {"Port 22\nMatch LocalPort 2222" + quiet, "-p 2222", "", unsure},
+		"-p, the port of the file":            {"Port 22\nMatch LocalPort 22" + quiet, "-p 2222", "", pass},
+		"-o":                                  {"Match LocalPort 2222" + quiet, "-oPort=2222", "", unsure},
+		"a socket":                            {"Match LocalPort 22" + quiet, "", socket, unsure},
+		"a socket of another port":            {"Match LocalPort 2222" + quiet, "", socket + "ListenStream=\nListenStream=2222\n", unsure},
+		"another port than the socket's":      {"Match LocalPort 22\n LogLevel INFO\nMatch all" + quiet, "", socket + "ListenStream=\nListenStream=2222\n", unsure},
+		"the socket's port":                   {"Match LocalPort 2222\n LogLevel INFO\nMatch all" + quiet, "", socket + "ListenStream=\nListenStream=2222\n", unsure},
+		"the first block of the port":         {"Match LocalPort 22\n LogLevel INFO\nMatch all" + quiet, "", socket, pass},
+		"a socket with one port more":         {"Port 23\nMatch LocalPort 2222" + quiet, "", socket + "ListenStream=2222\n", pass},
+	} {
+		m := hostfs.NewMemFS().AddFile(sshdConfig, "LogLevel INFO\n"+tc.config, 0o600, 0, 0).AddFile("/usr/sbin/sshd", elf, 0o755, 0, 0)
+		osRelease(m, "debian 12")
+		enable(m, "ssh.service", "[Service]\nExecStart=/usr/sbin/sshd -D "+tc.option+"\n")
+		if tc.socket != "" {
+			enable(m, "ssh.socket", tc.socket)
+		}
+		if c := scanChecks(t, e, hostfs.NewTestHost(m, nil, false))["ssh.log-level"]; c.Status != tc.want {
+			t.Errorf("%s: %s, want %s (%s) %+v", name, c.Status, tc.want, c.Reason, c.Evidence)
+		}
+	}
+}
+
 // The blocks win over the options of the command line too, which sshd -T does not get.
 func TestSSHDMatchAllWinsOverOptions(t *testing.T) {
 	const printed = "loglevel QUIET\npermitrootlogin no\n"

@@ -35,6 +35,8 @@ type sshdOptions struct {
 	// kbd and challenge are the two keywords that OpenSSH 8.7 made one
 	// (sshdAliases), as set.
 	kbd, challenge *facts.Setting
+	// sockets are the ports of the socket units that start the server, which listen instead of it.
+	sockets []string
 }
 
 // sshdPerServer are keywords whose values tell one server from another, and
@@ -251,6 +253,13 @@ func sshdServers(ctx context.Context, h *hostfs.Host) (servers []sshdServer, fou
 		}
 	}
 	for _, server := range s.servers {
+		for _, st := range s.services.Started {
+			if strings.HasSuffix(st.Name, ".socket") && server.unit != "" && s.units.service(st.Name) == server.unit {
+				for _, listens := range s.units.load(st.Name).listens {
+					server.options.sockets = append(server.options.sockets, listens[strings.LastIndexByte(listens, ':')+1:])
+				}
+			}
+		}
 		servers = append(servers, sshdServer(server))
 	}
 	return servers, s.found, s.problems
@@ -390,6 +399,30 @@ func (s sshdServer) configFile(fsys hostfs.FS) (file, problem string) {
 		return sshdConfig, ""
 	}
 	return "", unknown
+}
+
+// sshdPorts returns the ports that the server listens on by its configuration. Those of the sockets that start it may count instead.
+func sshdPorts(config map[string]facts.Setting) (ports []string) {
+	usual := strings.Fields(cmp.Or(config["port"].Value, "22"))
+	words := strings.Fields(config["listenaddress"].Value)
+	for i, address := range words {
+		if address == "rdomain" || i > 0 && words[i-1] == "rdomain" {
+			continue
+		}
+		_, port, ok := strings.Cut(address, "]:")
+		if !ok && strings.Count(address, ":") == 1 {
+			_, port, ok = strings.Cut(address, ":")
+		}
+		if ok {
+			ports = append(ports, port) // and not those of Port
+		} else {
+			ports = append(ports, usual...)
+		}
+	}
+	if len(words) == 0 {
+		ports = usual
+	}
+	return ports
 }
 
 // withOptions returns a server's configuration: that of its file, with its
