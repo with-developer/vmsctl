@@ -5,8 +5,8 @@ the static binary on a minimal base (CA certificates, no shell, no package manag
 reads, so the host's root is mounted read-only and scanned the way `--root` scans a mounted filesystem:
 
 ```sh
-docker run --rm -v /:/host:ro ghcr.io/with-developer/vmsctl:1.7.0 scan --root /host
-docker run --rm -v /:/host:ro ghcr.io/with-developer/vmsctl:1.7.0 scan --root /host --fail-on high --format json > web-01.json
+docker run --rm -v /:/host:ro ghcr.io/with-developer/vmsctl:1.8.0 scan --root /host
+docker run --rm -v /:/host:ro ghcr.io/with-developer/vmsctl:1.8.0 scan --root /host --fail-on high --format json > web-01.json
 ```
 
 Without `--root /host` vmsctl scans its own container, and says so on standard error.
@@ -25,7 +25,7 @@ The image is a good fit for CI, for scanning a mounted disk or a snapshot, and f
 server:
 
 ```sh
-docker run --rm -v /:/host:ro -v /etc/vmsctl:/etc/vmsctl:ro ghcr.io/with-developer/vmsctl:1.7.0 \
+docker run --rm -v /:/host:ro -v /etc/vmsctl:/etc/vmsctl:ro ghcr.io/with-developer/vmsctl:1.8.0 \
   scan --root /host --fail-on none --push https://vmsctl.example.org:8443 --token-file /etc/vmsctl/token
 ```
 
@@ -41,10 +41,10 @@ command needs cosign v2.6.3 or later. With v2.6.0 to v2.6.2, add `--new-bundle-f
 (`install.sh`, which verifies the checksums of a release and not an image, needs only v2.4.2.)
 
 ```sh
-cosign verify ghcr.io/with-developer/vmsctl:1.7.0 \
+cosign verify ghcr.io/with-developer/vmsctl:1.8.0 \
   --certificate-identity-regexp '^https://github\.com/with-developer/vmsctl/\.github/workflows/container\.yml@refs/heads/main$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
-gh attestation verify oci://ghcr.io/with-developer/vmsctl:1.7.0 --repo with-developer/vmsctl
+gh attestation verify oci://ghcr.io/with-developer/vmsctl:1.8.0 --repo with-developer/vmsctl
 ```
 
 The binary inside is the same one as in the release archive (`checksums.txt` is verified, then each file, before the image is
