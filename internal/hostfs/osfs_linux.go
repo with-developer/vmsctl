@@ -271,32 +271,47 @@ func (o *osFS) ReadLink(name string) (string, error) {
 	return target, nil
 }
 
-// readACL reads the attribute through /proc/self/fd, as reopen does: fgetxattr does not take an O_PATH descriptor, and this
-// needs no permission on the file and opens nothing.
-func (o *osFS) readACL(name string) (*ACL, error) {
-	if err := checkPath("getfacl", name); err != nil {
+// readXattr returns an extended attribute, nil when the file has none. It reads through /proc/self/fd, as reopen does: fgetxattr does
+// not take an O_PATH descriptor, and this needs no permission on the file and opens nothing.
+func (o *osFS) readXattr(op, name, attr string) ([]byte, error) {
+	if err := checkPath(op, name); err != nil {
 		return nil, err
 	}
 	r, err := o.resolve(name, true)
 	if err != nil {
-		return nil, pathErr("getfacl", name, err)
+		return nil, pathErr(op, name, err)
 	}
 	defer unix.Close(r.fd)
 	buf := make([]byte, 1<<16) // the most that an attribute can hold (XATTR_SIZE_MAX)
 	n, err := retry(func() (int, error) {
-		return unix.Getxattr("/proc/self/fd/"+strconv.Itoa(r.fd), "system.posix_acl_access", buf)
+		return unix.Getxattr("/proc/self/fd/"+strconv.Itoa(r.fd), attr, buf)
 	})
 	switch {
 	case errors.Is(err, unix.ENODATA), errors.Is(err, unix.EOPNOTSUPP):
 		return nil, nil
 	case err != nil:
-		return nil, pathErr("getfacl", name, err)
+		return nil, pathErr(op, name, err)
 	}
-	acl, err := parseACL(buf[:n])
+	return buf[:n], nil
+}
+
+// readACL implements aclReader.
+func (o *osFS) readACL(name string) (*ACL, error) {
+	data, err := o.readXattr("getfacl", name, "system.posix_acl_access")
+	if err != nil || data == nil {
+		return nil, err
+	}
+	acl, err := parseACL(data)
 	if err != nil {
 		return nil, pathErr("getfacl", name, err)
 	}
 	return acl, nil
+}
+
+// readLabel implements labelReader.
+func (o *osFS) readLabel(name string) (string, error) {
+	data, err := o.readXattr("getfilecon", name, "security.selinux")
+	return string(data), err
 }
 
 func (o *osFS) ReadFile(name string) ([]byte, error) { return o.read(name, anySecret, MaxReadSize) }

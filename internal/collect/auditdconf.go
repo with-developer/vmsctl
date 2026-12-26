@@ -111,8 +111,8 @@ func parseAuditdConf(fsys hostfs.FS, data []byte) (map[string]facts.Setting, err
 		return nil, err
 	}
 	for _, l := range lines {
-		// What log_file and log_group name is looked at with the log.
-		takes := l.option || l.name == "log_file" || l.name == "log_group" || auditdTakes(fsys, l.name, l.value)
+		// What log_file and log_group name is looked at with the log, and a program with the rules.
+		takes := l.program != "" && slices.Contains(auditdExecActions, l.name) || l.program == "" && (l.name == "log_file" || l.name == "log_group" || auditdTakes(fsys, l.name, l.value))
 		if !slices.Contains(auditdSettingNames, l.name) {
 			if !takes {
 				return nil, undecided(l.source + ": auditd may not start with this setting or value")

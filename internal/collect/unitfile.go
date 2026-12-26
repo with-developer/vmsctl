@@ -48,6 +48,8 @@ type unitSettings struct {
 	ownTree   map[string]string // the lines that may give the service another /etc, by setting
 	// ownFiles has a setting that may give the service other files than those of the target, in any place.
 	ownFiles map[string]bool
+	// hides is a line that may hide or replace files of the target for the service, in any place; "" for none.
+	hides    string
 	wants    []string // the units that Wants= and Upholds= name
 	requires []string // the units that Requires= and BindsTo= name
 	after    []string // the units that After= names
@@ -341,10 +343,17 @@ func (u *unitFiles) parse(s *unitSettings, file string) {
 			s.passEnv = addNames(s.passEnv, l.value)
 		case "Service.UnsetEnvironment":
 			s.unsetEnv = addNames(s.unsetEnv, l.value)
+		case "Service.InaccessiblePaths", "Service.InaccessibleDirectories":
+			if l.value != "" {
+				s.hides = src
+			}
 		case "Service.RootDirectory", "Service.RootImage", "Service.ExtensionImages", "Service.ExtensionDirectories",
 			"Service.BindPaths", "Service.BindReadOnlyPaths", "Service.TemporaryFileSystem", "Service.MountImages":
 			if s.ownTree == nil {
 				s.ownTree, s.ownFiles = map[string]string{}, map[string]bool{}
+			}
+			if l.value != "" {
+				s.hides = src
 			}
 			// Only what can bring files. The two kinds of BindPaths= are one list.
 			if key := strings.Replace(l.key, "ReadOnly", "", 1); key != "TemporaryFileSystem" {

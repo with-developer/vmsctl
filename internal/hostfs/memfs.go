@@ -29,6 +29,7 @@ type memNode struct {
 	target   string // for symbolic links
 	err      error  // returned for any access through this path
 	acl      *ACL
+	label    string        // of SELinux
 	changed  time.Duration // after memModTime
 }
 
@@ -100,6 +101,25 @@ func (m *MemFS) readACL(name string) (*ACL, error) {
 		return nil, &fs.PathError{Op: "getfacl", Path: name, Err: err}
 	}
 	return n.acl, nil
+}
+
+// SetLabel gives an existing path a label of SELinux (without following links).
+func (m *MemFS) SetLabel(name, label string) *MemFS {
+	n, ok := m.nodes[m.key(name)]
+	if !ok {
+		panic(fmt.Sprintf("hostfs.MemFS: SetLabel of missing path %q", name))
+	}
+	n.label = label
+	return m
+}
+
+// readLabel implements labelReader.
+func (m *MemFS) readLabel(name string) (string, error) {
+	_, n, err := m.resolve(name, true)
+	if err != nil {
+		return "", &fs.PathError{Op: "getfilecon", Path: name, Err: err}
+	}
+	return n.label, nil
 }
 
 // AddSpecial adds a non-regular, non-directory file of the given type

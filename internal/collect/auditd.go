@@ -169,7 +169,8 @@ var auditdNewSettings = []string{"transport", "q_depth", "overflow_action", "max
 // auditdLine is a line of auditd.conf that sets something. The name is in small letters, and the value too where auditd reads it as a word.
 type auditdLine struct {
 	source, name, value string
-	option              bool // there is another word after the value
+	// program is what the action exec runs, "" for another value. The file may name a secret there by mistake, so it is not told.
+	program string
 }
 
 // auditdLines reads the lines as auditd does (nv_split of auditd-config.c): a word, "=" and a word, with blanks between them, and one more
@@ -188,11 +189,14 @@ func auditdLines(data []byte) ([]auditdLine, error) {
 		case len(line) >= 160 || len(text) == len(line):
 			return nil, undecided(l.source + ": auditd may pass over a line that is too long or does not end")
 		}
-		l.name, l.option = strings.ToLower(words[0]), len(words) == 4
-		if len(words) < 3 || len(words) > 4 || l.option && (!strings.HasSuffix(l.name, "_action") || !strings.EqualFold(words[2], "exec")) || words[1] != "=" || strings.ContainsFunc(text, unicode.IsControl) {
+		l.name = strings.ToLower(words[0])
+		if len(words) < 3 || len(words) > 4 || len(words) == 4 && (!strings.HasSuffix(l.name, "_action") || !strings.EqualFold(words[2], "exec")) || words[1] != "=" || strings.ContainsFunc(text, unicode.IsControl) {
 			return nil, undecided(l.source + ": auditd may not start with a line that is not a word, a blank, =, a blank and a word")
 		}
 		l.value = words[2]
+		if len(words) == 4 {
+			l.program = words[3]
+		}
 		if !slices.Contains(auditdText, l.name) {
 			l.value = strings.ToLower(l.value)
 		}
@@ -223,8 +227,7 @@ func auditdWritesNothing(lines []auditdLine) string {
 }
 
 // auditdConfValues are the settings of auditd.conf and their values: words in small letters, a number up to one, "#" for any number, "%"
-// for a number or a percentage, and "*" for anything. An action that runs a program (exec) is left out, as auditd does not start when it
-// does not like that program.
+// for a number or a percentage, and "*" for anything. The action exec is not here: see auditdRuns.
 var auditdConfValues = map[string]string{
 	"local_events": "yes no", "write_logs": "yes no", "verify_email": "yes no", "use_libwrap": "yes no", "distribute_network": "yes no", "enable_krb5": "yes no",
 	"log_format": "raw enriched nolog", "flush": "none incremental incremental_async data sync", "name_format": "none hostname fqd numeric user", "transport": "tcp krb5",
@@ -236,6 +239,50 @@ var auditdConfValues = map[string]string{
 	"plugin_dir": "*", "dispatcher": "*", "name": "*", "krb5_principal": "*", "krb5_key_file": "*",
 	// Where auditd listens for other hosts; 0 is too small for these.
 	"tcp_listen_port": "65535", "tcp_listen_queue": "65535", "tcp_max_per_addr": "1024", "tcp_client_ports": "-",
+}
+
+// auditdExecActions are the actions for which every auditd from 2.8 on takes exec and a program.
+var auditdExecActions = []string{"space_left_action", "admin_space_left_action", "disk_full_action", "disk_error_action"}
+
+// auditdRunnable are the directories of the programs that are looked at. What is in others can be on a file system that is mounted after
+// auditd starts, or hidden from it by a setting of its unit such as ProtectHome=. auditdLabels are the types of the files that auditd may
+// look at with the policy of SELinux (sesearch, Rocky Linux 9): it does not start with a program that it may not even stat, such as that
+// of logrotate in /usr/sbin, or one that was moved to /usr/local/bin from /root and has kept its label.
+var (
+	auditdRunnable = []string{"/usr/local/bin", "/usr/local/sbin", "/usr/local/libexec", "/etc/audit"}
+	auditdLabels   = []string{"bin_t", "usr_t", "etc_t", "auditd_etc_t"}
+)
+
+// auditdRuns reports whether auditd is known to start with a program for an action (check_exe_name of auditd-config.c), and whether the
+// program leaves the audit rules alone. It has to be a regular file of root's with one of the modes that auditd wants: its message lists
+// 0550, which it does not take. auditd follows links, but may not be allowed to look at every directory on their way.
+func auditdRuns(h *hostfs.Host, action, program string) bool {
+	if !slices.Contains(auditdExecActions, action) || !slices.Contains(auditdRunnable, path.Dir(program)) || hostfs.RealPath(h.FS, program, nil) != program {
+		return false
+	}
+	if at, ok := hostfs.NewMountTable(h.Mounts).Of(program); ok && at.Path != "/" && !walkedTypes[at.Type] {
+		return false // of the network, most likely: it is mounted later
+	}
+	fi, err := h.FS.Stat(program)
+	if err != nil || !fi.IsRegular() || fi.UID != 0 {
+		return false
+	}
+	switch fi.Perm() & 0o777 {
+	case 0o750, 0o755:
+	case 0o555:
+		if !auditdKnows(h.FS, "0750, 0755, 0555 or 0550 - line %d") { // audit 2.8 does not take it
+			return false
+		}
+	default:
+		return false
+	}
+	if hasSelinuxPolicy(h.FS) {
+		if label, err := hostfs.ReadLabelType(h.FS, program); err != nil || !slices.Contains(auditdLabels, label) {
+			return false
+		}
+	}
+	text, err := h.FS.ReadFile(program)
+	return err == nil && !namesAuditTool(program) && !namesAuditTool(string(text))
 }
 
 // auditdTakes reports whether auditd is known to start with a value, in small letters, of a setting.
@@ -319,8 +366,9 @@ func readAuditdConf(fsys hostfs.FS, links bool) ([]byte, error) {
 
 // auditdRecords reads auditd.conf, and returns why it is not known that auditd starts with it and writes the events of this host to its
 // log. They can still get to the journal, the kernel's log or a plugin of auditd then, which is not looked at. auditd starts with its
-// defaults when there is no file.
-func auditdRecords(fsys hostfs.FS, links bool) error {
+// defaults when there is no file. hides is a line of its unit that may hide files from it.
+func auditdRecords(h *hostfs.Host, links bool, hides string) error {
+	fsys := h.FS
 	unknown := func(why string) error {
 		return undecided(why + ": whether anything records what the rules audit is not known")
 	}
@@ -339,8 +387,15 @@ func auditdRecords(fsys hostfs.FS, links bool) error {
 	}
 	for _, l := range lines {
 		name, value, source := l.name, l.value, l.source
-		if l.option {
-			return unknown(source + ": auditd may not start with the program that it is to run")
+		if l.program != "" {
+			if hides != "" {
+				return unknown(source + ": auditd may not see the program that it is to run (" + hides + ")")
+			}
+			if !auditdRuns(h, name, l.program) {
+				return unknown(source + ": auditd may not start with the program that it is to run, or the program may change the rules")
+			}
+			last[name] = value
+			continue
 		}
 		if !auditdTakes(fsys, name, value) || slices.Contains(auditdNewSettings, name) && !auditdKnows(fsys, name) {
 			return unknown(source + ": auditd may not start with this setting or value")
