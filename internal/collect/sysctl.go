@@ -160,8 +160,9 @@ func (sysctlCollector) Name() string { return "sysctl" }
 // changes where systemd-sysctl does not read it last (#511). Version 5 adds the interfaces that accept or send redirects,
 // 6 the ones that rp_filter, log_martians and accept_source_route leave open (#594), and 7 the parameters that the STIG for RHEL 9
 // asks for; one that cannot be read leaves the others known (#701). Version 8 adds what the files say on a running host (#711), 9 the file of ufw and
-// the defaults that every kernel has (#705), and 10 leaves unknown what turning forwarding off resets, and what a ufw sets that may not start (#733).
-func (sysctlCollector) Version() int          { return 10 }
+// the defaults that every kernel has (#705), 10 leaves unknown what turning forwarding off resets, and what a ufw sets that may not start (#733), and 11 the
+// forwarding that ufw's file sets by one name and by a wildcard (#737).
+func (sysctlCollector) Version() int          { return 11 }
 func (sysctlCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (sysctlCollector) Type() reflect.Type    { return reflect.TypeFor[Sysctl]() }
 
@@ -650,7 +651,11 @@ func ufwSysctl(ctx context.Context, h *hostfs.Host) (map[string]sysctlState, err
 	}
 	states := sysctlFromFiles([]string{name}, func(string) ([]byte, bool) { return data, err == nil }, sysctlToolsOf(h.FS).dash)
 	for key, other := range map[string]string{ipForward: allForwarding, allForwarding: ipForward} { // two names of one parameter
-		if states[key].set && !states[other].set {
+		otherwise := states[other].on // a line, a wildcard say, that may leave another value
+		if !redirectOff(states[key].setting.Value) {
+			otherwise = states[other].zero
+		}
+		if states[key].set && !states[other].set && otherwise == "" {
 			states[other] = states[key]
 		}
 	}

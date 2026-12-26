@@ -119,9 +119,35 @@ func TestApparmorProfileModes(t *testing.T) {
 		"#include <local/x>\nprofile a flags=(complain) { }\n":                                              unsure,
 		"include <local/x>\nprofile a { }\n":                                                                yes,
 		"profile a flags=(complain) {\n  include <abstractions/base>\n}\n":                                  no,
-		"profile a flags=(complain) { \"\n":                                                                 unsure,
-		"}}} { {{{":                                                                                         yes,
-		"":                                                                                                  no,
+		"#include<local/x>\nprofile a flags=(complain) { }\n":                                               unsure,
+		"include if exists<local/x>\nprofile a flags=(complain) { }\n":                                      unsure,
+		"#include<tunables/global>\nprofile a { }\n":                                                        yes,
+		"#includes are not followed\nprofile a flags=(complain) { }\n":                                      no,
+		"profile a//b { }\n":  unsure, // without a
+		"/usr/bin/a//b { }\n": unsure,
+		"profile \"a//b\" { }\nprofile a flags=(complain) { }\n":                   unsure,
+		"profile a//b { }\nprofile a { }\n":                                        yes,
+		"profile a//b flags=(complain) { }\n":                                      no,
+		"profile a flags=(complain) {\n  /b px -> a//c,\n}\n":                      no,
+		"@{x}=/run//x\nalias /a// -> /b/,\nprofile a { }\n":                        yes,
+		"profile \"a b//c\" { }\n":                                                 unsure,
+		"@{x}/a {\n}\n":                                                            yes,
+		"profile a /usr//bin/x { }\n":                                              yes,
+		"profile \"a :b:c\" xattrs=(user.x=\":a:b\") { }\n":                        yes,
+		"abi <abi/4.0>, profile a//b { }\n":                                        unsure,
+		"abi <abi/4.0>, profile a { }\n":                                           yes,
+		"abi <abi/4.0>, include <tunables/global> profile a { }\n":                 yes,
+		"#include<tunables/global> include if exists \"x//y\" profile \"a\" { }\n": yes,
+		"include <tunables/global> profile a//b { }\n":                             unsure,
+		"include <tunables/global> profile :ns:a { }\n":                            no,
+		"profile b flags=(complain) { } include <tunables/x> profile a { }\n":      yes,
+		"include <tunables/../local/x>\nprofile a flags=(complain) { }\n":          unsure,
+		"# https://example.net/\nprofile a { }\n":                                  yes,
+		"profile :ns:a /x { }\n":                                                   no, // of another namespace, as in Ubuntu 26.04
+		"\":ns://a\" { }\n":                                                        no,
+		"profile a flags=(complain) { \"\n":                                        unsure,
+		"}}} { {{{":                                                                unsure,
+		"":                                                                         no,
 	} {
 		enforces, known := textEnforces(text)
 		got := map[bool]string{true: yes, false: no}[enforces]
@@ -134,21 +160,47 @@ func TestApparmorProfileModes(t *testing.T) {
 	}
 }
 
-// Which files of /etc/apparmor.d count.
+// Which files of /etc/apparmor.d count, and what parser.conf changes, as apparmor_parser 3.0 (Debian 12) and 4.1 (Debian 13) did.
 func TestApparmorFiles(t *testing.T) {
 	const profile, a = "profile a { }\n", apparmorDir + "/a"
 	for name, tc := range map[string]struct {
 		change             func(m *hostfs.MemFS)
 		enforcing, unknown bool
 	}{
-		"as installed":              {func(*hostfs.MemFS) {}, true, false},
-		"disabled":                  {func(m *hostfs.MemFS) { m.AddSymlink(apparmorDir+"/disable/a", a) }, false, false},
-		"disabled, a relative link": {func(m *hostfs.MemFS) { m.AddSymlink(apparmorDir+"/disable/a", "../a") }, false, false},
-		"a link that leads nowhere": {func(m *hostfs.MemFS) { m.AddSymlink(apparmorDir+"/disable/a", "/nowhere") }, true, false},
-		"force-complain":            {func(m *hostfs.MemFS) { m.AddSymlink(apparmorDir+"/force-complain/a", a) }, false, false},
-		"another one is disabled":   {func(m *hostfs.MemFS) { m.AddSymlink(apparmorDir+"/disable/b", a) }, true, false},
-		"all in complain mode":      {func(m *hostfs.MemFS) { m.AddFile(apparmorConf, "write-cache\nComplain # for now\n", 0o644, 0, 0) }, false, false},
-		"a comment":                 {func(m *hostfs.MemFS) { m.AddFile(apparmorConf, "## Turn complain on\n#Complain\n", 0o644, 0, 0) }, true, false},
+		"as installed":                     {func(*hostfs.MemFS) {}, true, false},
+		"disabled":                         {func(m *hostfs.MemFS) { m.AddSymlink(apparmorDir+"/disable/a", a) }, false, false},
+		"disabled, a relative link":        {func(m *hostfs.MemFS) { m.AddSymlink(apparmorDir+"/disable/a", "../a") }, false, false},
+		"a link that leads nowhere":        {func(m *hostfs.MemFS) { m.AddSymlink(apparmorDir+"/disable/a", "/nowhere") }, true, false},
+		"force-complain":                   {func(m *hostfs.MemFS) { m.AddSymlink(apparmorDir+"/force-complain/a", a) }, false, false},
+		"another one is disabled":          {func(m *hostfs.MemFS) { m.AddSymlink(apparmorDir+"/disable/b", a) }, true, false},
+		"all in complain mode":             {func(m *hostfs.MemFS) { m.AddFile(apparmorConf, "write-cache\nComplain # for now\n", 0o644, 0, 0) }, false, false},
+		"complain in parser.conf, a value": {func(m *hostfs.MemFS) { m.AddFile(apparmorConf, "complain=yes\n", 0o644, 0, 0) }, false, false},
+		"complain in parser.conf, a value that does not count":  {func(m *hostfs.MemFS) { m.AddFile(apparmorConf, "write-cache\n complain = no\n", 0o644, 0, 0) }, false, false},
+		"complain in parser.conf, a value after a blank":        {func(m *hostfs.MemFS) { m.AddFile(apparmorConf, "Complain yes\n", 0o644, 0, 0) }, false, false},
+		"complain in parser.conf, the end of a line of Windows": {func(m *hostfs.MemFS) { m.AddFile(apparmorConf, "complain\r\n", 0o644, 0, 0) }, false, false},
+		"complain in parser.conf, in capitals":                  {func(m *hostfs.MemFS) { m.AddFile(apparmorConf, "COMPLAIN\n", 0o644, 0, 0) }, true, false},
+		"complain in parser.conf, a longer word":                {func(m *hostfs.MemFS) { m.AddFile(apparmorConf, "complain-x\ncomplain# x\n", 0o644, 0, 0) }, true, false},
+		"disabled, a link to /dev/null":                         {func(m *hostfs.MemFS) { m.AddSymlink(apparmorDir+"/disable/a", "/dev/null") }, false, false},
+		"force-complain by /dev/null":                           {func(m *hostfs.MemFS) { m.AddSymlink(apparmorDir+"/force-complain/a", "../../../dev/null") }, false, false},
+		"a profile in tunables": {func(m *hostfs.MemFS) {
+			m.AddFile(a, "#include <tunables/global>\nprofile a flags=(complain) { }\n", 0o644, 0, 0).AddFile(apparmorDir+"/tunables/global", "#include <tunables/home>\n", 0o644, 0, 0).
+				AddFile(apparmorDir+"/tunables/home.d/y/x", "@{HOME}=/home/{a,b}/\nprofile b { }\n", 0o644, 0, 0)
+		}, false, true},
+		"no profile in tunables": {func(m *hostfs.MemFS) {
+			m.AddFile(a, "#include <tunables/global>\nprofile a flags=(complain) { }\n", 0o644, 0, 0).AddFile(apparmorDir+"/tunables/global", "#include <tunables/home>\n", 0o644, 0, 0).
+				AddFile(apparmorDir+"/tunables/home.d/x", "@{HOME}=/home/{a,b}/\nalias /home/ -> /mnt/users/,\n", 0o644, 0, 0)
+		}, false, false},
+		"tunables that cannot be read": {func(m *hostfs.MemFS) {
+			m.AddFile(a, "#include <tunables/global>\nprofile a flags=(complain) { }\n", 0o644, 0, 0).AddFile(apparmorDir+"/tunables/global", "", 0o644, 0, 0).SetError(apparmorDir+"/tunables/global", fs.ErrPermission)
+		}, false, true},
+		"a link to a directory in tunables": {func(m *hostfs.MemFS) {
+			m.AddFile(a, "#include <tunables/global>\nprofile a flags=(complain) { }\n", 0o644, 0, 0).AddDir("/opt/tunables", 0o755, 0, 0).
+				AddFile(apparmorDir+"/tunables/global", "", 0o644, 0, 0).AddSymlink(apparmorDir+"/tunables/site.d", "/opt/tunables")
+		}, false, false},
+		"a profile in tunables that nothing includes": {func(m *hostfs.MemFS) {
+			m.AddSymlink(apparmorDir+"/disable/a", a).AddFile(apparmorDir+"/tunables/x", profile, 0o644, 0, 0)
+		}, false, false},
+		"a comment": {func(m *hostfs.MemFS) { m.AddFile(apparmorConf, "## Turn complain on\n#Complain\n", 0o644, 0, 0) }, true, false},
 		"snapd loads others": {func(m *hostfs.MemFS) {
 			m.AddSymlink(apparmorDir+"/disable/a", a).AddDir("/var/lib/snapd/apparmor/profiles", 0o755, 0, 0)
 		}, false, true},

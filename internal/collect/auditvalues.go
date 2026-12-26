@@ -58,10 +58,10 @@ var auditMachines = map[string]string{
 
 // auditHost is what the values of a rule are looked up in.
 type auditHost struct {
-	b64, b32      []string // the machine of 64-bit and of 32-bit programs; more than one when it is not known
-	users, groups map[string]bool
-	libraries     [][]byte        // libaudit, see auditLibraries
-	has           map[string]bool // whether they have a name, for those that were looked for
+	b64, b32      []string          // the machine of 64-bit and of 32-bit programs; more than one when it is not known
+	users, groups map[string]string // the ID of each name
+	libraries     [][]byte          // libaudit, see auditLibraries
+	has           map[string]bool   // whether they have a name, for those that were looked for
 }
 
 // auditMaxLibrary is more than ten times the size of libaudit in the supported distributions.
@@ -107,7 +107,7 @@ func elfMachine(data []byte) string {
 }
 
 func newAuditHost(fsys hostfs.FS) *auditHost {
-	h := &auditHost{has: map[string]bool{}, b64: []string{"x86_64", "aarch64"}, b32: []string{"i386", "arm"}, users: accountNames(fsys, "/etc/passwd"), groups: accountNames(fsys, "/etc/group")}
+	h := &auditHost{has: map[string]bool{}, b64: []string{"x86_64", "aarch64"}, b32: []string{"i386", "arm"}, users: accountIDs(fsys, "/etc/passwd"), groups: accountIDs(fsys, "/etc/group")}
 	for _, program := range auditctlPrograms {
 		data, _ := fsys.ReadFile(program)
 		if i := slices.Index(h.b64, elfMachine(data)); i >= 0 {
@@ -119,16 +119,22 @@ func newAuditHost(fsys hostfs.FS) *auditHost {
 	return h
 }
 
-// accountNames are the names in /etc/passwd or /etc/group. One that is not there may still be known to a directory service.
-func accountNames(fsys hostfs.FS, file string) map[string]bool {
-	names := map[string]bool{}
+// accountIDs are the names in /etc/passwd or /etc/group with the third field of their first line, "?" for one that has none. A name that is
+// not there may still be known to a directory service.
+func accountIDs(fsys hostfs.FS, file string) map[string]string {
+	ids := map[string]string{}
 	data, _ := fsys.ReadFile(file)
 	for line := range strings.Lines(string(data)) {
-		if name, _, ok := strings.Cut(line, ":"); ok && name != "" {
-			names[name] = true
+		fields := strings.Split(strings.TrimSuffix(line, "\n"), ":")
+		if len(fields) < 2 || fields[0] == "" || ids[fields[0]] != "" {
+			continue
+		}
+		ids[fields[0]] = "?"
+		if len(fields) > 2 && fields[2] != "" {
+			ids[fields[0]] = fields[2]
 		}
 	}
-	return names
+	return ids
 }
 
 // takes returns why auditctl is not known to take all that a rule names, "" when it is. It writes the machine of a rule as b64 or b32 when
@@ -228,11 +234,11 @@ func (h *auditHost) knowsField(list string, f auditField) bool {
 		if n, _ := auditNumber(f.value); n == auditUnset { // only the user ID of the login can be unset
 			return listed && equal && (f.name == "auid" || f.name == "loginuid")
 		}
-		return listed && compares && (number(f.value) || h.users[f.value])
+		return listed && compares && (number(f.value) || h.users[f.value] != "")
 	case "gid", "egid", "sgid", "fsgid", "obj_gid":
 		listed := exit || f.name != "obj_gid" && list == "task" || !files && f.name == "gid"
 		n, _ := auditNumber(f.value)
-		return listed && compares && n != auditUnset && (digits(f.value) || h.groups[f.value])
+		return listed && compares && n != auditUnset && (digits(f.value) || h.groups[f.value] != "")
 	case "exit":
 		return exit && compares && (number(f.value) || auditNames()["errno"][strings.TrimPrefix(f.value, "-")])
 	case "msgtype":

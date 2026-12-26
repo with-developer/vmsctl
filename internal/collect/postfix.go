@@ -3,6 +3,7 @@ package collect
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -19,15 +20,19 @@ import (
 	"github.com/with-developer/vmsctl/internal/hostfs"
 )
 
-// Postfix is the `postfix` facts: /etc/postfix/main.cf, and the options of the
-// smtpd services in /etc/postfix/master.cf.
+// Postfix is the `postfix` facts: /etc/postfix/main.cf, the options of the
+// smtpd services in /etc/postfix/master.cf, and both files of the other
+// instances of Postfix that main.cf names.
 type Postfix struct {
 	// Present is false when /etc/postfix/main.cf does not exist.
 	Present bool `json:"present"`
 	// Settings are the parameters set in main.cf (the last assignment wins,
 	// as in Postfix) and the defaults of the ones the checks read.
 	// disable_vrfy_command is that of a service of master.cf that answers VRFY,
-	// when an option there decides it.
+	// when an option there decides it, or that of another instance that is started
+	// and answers it, when the first one does not. It is yes or no; any other value
+	// is not shown, only that it is neither. It is yes also when
+	// master_service_disable turns off every smtpd service.
 	Settings map[string]facts.Setting `json:"settings"`
 	// RelayProblems say why the configuration lets anyone relay mail
 	// through the server, one sentence each; empty when it does not.
@@ -36,12 +41,16 @@ type Postfix struct {
 	// relay mail through the server, when nothing else decides it: tables that
 	// are not followed, every domain in relay_domains, mydestination or
 	// virtual_mailbox_domains with recipients that are listed or a transport that
-	// may send the mail on, and other instances of Postfix, whose configuration
-	// is not read, one sentence each.
+	// may send the mail on, and other instances of Postfix whose configuration
+	// cannot be read, or that have a problem and may not be started, or have a
+	// service on the network that is not judged (qmqpd), one sentence each.
 	RelayReview []string `json:"relay_review"`
 }
 
-const postfixMainCF = "/etc/postfix/main.cf"
+const (
+	postfixDir    = "/etc/postfix" // of the first instance
+	postfixMainCF = postfixDir + "/main.cf"
+)
 
 // postfixParams are the only parameters kept: main.cf can hold credentials
 // (smtp_sasl_password_maps = static:user:secret), so nothing else leaves the
@@ -59,18 +68,20 @@ var postfixRelayParams = []string{"mynetworks", "smtpd_relay_restrictions", "smt
 var postfixDefaults = map[string]string{"disable_vrfy_command": "no"}
 
 const (
-	postfixMasterCF  = "/etc/postfix/master.cf"
+	postfixMasterCF  = postfixDir + "/master.cf"
 	postfixMaxExpand = 16 << 10 // bytes of a macro-expanded value
 )
 
 type postfixCollector struct{}
 
-func (postfixCollector) Name() string          { return "postfix" }
-func (postfixCollector) Version() int          { return 5 }
+func (postfixCollector) Name() string { return "postfix" }
+
+// Version 6 reads the other instances of Postfix (#746), and does not show a disable_vrfy_command that is neither yes nor no.
+func (postfixCollector) Version() int          { return 6 }
 func (postfixCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (postfixCollector) Type() reflect.Type    { return reflect.TypeFor[Postfix]() }
 
-func (postfixCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Facts, error) {
+func (postfixCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, error) {
 	p := &Postfix{Settings: map[string]facts.Setting{}, RelayProblems: []string{}, RelayReview: []string{}}
 	data, err := h.FS.ReadFile(postfixMainCF)
 	switch {
@@ -80,38 +91,51 @@ func (postfixCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Facts
 		return engine.Facts{}, err
 	}
 	p.Present = true
-	conf := parsePostfix(data, p.Settings)
+	conf := parsePostfix(postfixDir, data, p.Settings)
 	for name, def := range postfixDefaults {
 		if _, ok := p.Settings[name]; !ok {
 			p.Settings[name] = facts.Setting{Value: def, Source: "default (postconf(5))"}
 		}
 	}
 	out := engine.Facts{Value: p, Complete: true}
-	relay := postfixRelay{fsys: h.FS, main: conf, read: map[string]*postfixMatchList{}}
 	services, masterErr := []postfixService(nil), error(nil)
 	if master, err := h.FS.ReadFile(postfixMasterCF); err == nil {
 		services = postfixServices(master)
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		masterErr = err
 	}
-	relay.virtual = conf.transport("virtual_transport", services)
-	relay.local = conf.transport("local_transport", services)
-	relay.judge(conf, "")
-	instances := conf.instances()
-	if instances != "" {
-		relay.review = append(relay.review, instances)
+	off := false // master_service_disable turns off every smtpd, as MULTI_INSTANCE_README has it for the first instance
+	if _, set := conf.raw["master_service_disable"]; set {
+		running, _ := conf.enabled(h.FS, services)
+		off = hasSMTPD(services) && !hasSMTPD(running)
+		services = running
 	}
-	// A "-o name=value" in master.cf overrides main.cf for one service.
-	if masterErr != nil {
+	var relay *postfixRelay
+	if off { // what main.cf has decides nothing
+		relay = &postfixRelay{fsys: h.FS, main: conf, read: map[string]*postfixMatchList{}}
+		relay.otherServices(services)
+	} else {
+		relay = newPostfixRelay(h.FS, conf, services)
+	}
+	switch {
+	case off:
+		_, source, _ := conf.get("master_service_disable")
+		p.Settings["disable_vrfy_command"] = facts.Setting{Value: "yes", Source: fmt.Sprintf("no smtpd service runs (master_service_disable, %s)", source)}
+	case masterErr != nil:
 		relay.unknown = append(relay.unknown, fmt.Sprintf("%s: %v", postfixMasterCF, masterErr))
 		out.Unknown = []string{"settings.disable_vrfy_command"}
-	} else {
+	default: // a "-o name=value" in master.cf overrides main.cf for one service
 		vrfy, known := relay.services(services, p.Settings["disable_vrfy_command"])
 		p.Settings["disable_vrfy_command"] = vrfy
 		if !known {
 			out.Unknown = []string{"settings.disable_vrfy_command"}
 		}
 	}
+	vrfy, open, err := relay.others(ctx, p.Settings["disable_vrfy_command"])
+	if err != nil {
+		return engine.Facts{}, err
+	}
+	p.Settings["disable_vrfy_command"] = vrfy
 	p.RelayProblems = append(p.RelayProblems, relay.problems...)
 	if out.Skipped = relay.unknown; len(relay.problems)+len(relay.unknown) == 0 {
 		p.RelayReview = append(p.RelayReview, relay.review...)
@@ -121,26 +145,155 @@ func (postfixCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Facts
 	if len(out.Skipped) > 0 {
 		out.Partial = []string{"relay_problems"} // the other facts do not depend on it
 	}
-	switch vrfy := p.Settings["disable_vrfy_command"]; {
+	switch {
 	case answersVRFY(vrfy) == 1:
 		out.Unknown = []string{"settings.disable_vrfy_command"}
 		out.Skipped = append(out.Skipped, fmt.Sprintf("disable_vrfy_command has a value that cannot be followed (%s)", vrfy.Source))
-	case answersVRFY(vrfy) == 0 && instances != "": // another one may answer it
+	case answersVRFY(vrfy) == 0 && open != "": // another instance may answer it
 		out.Unknown = []string{"settings.disable_vrfy_command"}
-		out.Skipped = append(out.Skipped, instances)
+		if !slices.Contains(out.Skipped, open) {
+			out.Skipped = append(out.Skipped, open)
+		}
 	}
 	return out, nil
 }
 
-// instances says that there are other instances of Postfix on the host (MULTI_INSTANCE_README), each with a main.cf and a master.cf of
-// its own; "" when main.cf names none. An instance that is not started is not told apart.
-func (c postfixMain) instances() string {
-	for _, name := range []string{"multi_instance_directories", "alternate_config_directories"} {
-		if value, source, _ := c.get(name); len(postfixFields(value)) > 0 {
-			return fmt.Sprintf("%s names other instances of Postfix, whose configuration is not read (%s)", name, source)
+// others judges the other instances of Postfix that main.cf names (MULTI_INSTANCE_README), each by a main.cf and a master.cf of its own, and
+// adds what they do to r. It returns the disable_vrfy_command of the first instance that answers VRFY, first otherwise, and why another one may answer
+// it, "" when none does. An instance is started with the first one when multi_instance_directories has it, its multi_instance_enable is
+// yes and there is a multi_instance_wrapper. What another one has wrong is for a person: it may be started by itself, or not at all.
+// So is what one has wrong whose services cannot be told.
+func (r *postfixRelay) others(ctx context.Context, first facts.Setting) (vrfy facts.Setting, open string, err error) {
+	vrfy = first
+	wrapper, _, _ := r.main.get("multi_instance_wrapper")
+	seen := map[string]bool{postfixDir: true}
+	for _, param := range []string{"multi_instance_directories", "alternate_config_directories"} {
+		value, source, _ := r.main.get(param)
+		notRead := func(why string) {
+			// Without the name, which can be anything until there is a file.
+			said := fmt.Sprintf("%s names other instances of Postfix, and %s (%s)", param, why, source)
+			open = cmp.Or(open, said)
+			if !slices.Contains(r.review, said) {
+				r.review = append(r.review, said)
+			}
+		}
+		for _, dir := range postfixFields(value) {
+			if err := ctx.Err(); err != nil {
+				return vrfy, open, err
+			}
+			// Behind a link ".." is the directory above what the link leads to, not above the link.
+			if !path.IsAbs(dir) || strings.Contains(dir, "$") || slices.Contains(strings.Split(dir, "/"), "..") {
+				notRead("one has a value that cannot be followed")
+				continue
+			}
+			if dir = path.Clean(dir); seen[dir] {
+				continue
+			}
+			if seen[dir] = true; len(seen) > postfixMaxInstances {
+				notRead("there are too many to read them all")
+				return vrfy, open, nil
+			}
+			main, err := r.fsys.ReadFile(path.Join(dir, "main.cf"))
+			master, masterErr := r.fsys.ReadFile(path.Join(dir, "master.cf"))
+			if err := cmp.Or(err, masterErr); err != nil {
+				notRead(fmt.Sprintf("main.cf or master.cf of one cannot be read: %v", readFailure(err)))
+				continue
+			}
+			settings := map[string]facts.Setting{}
+			conf := parsePostfix(dir, main, settings)
+			if _, set := conf.raw["config_directory"]; !set {
+				conf.raw["config_directory"] = dir
+			}
+			services, sure := conf.enabled(r.fsys, postfixServices(master))
+			if !hasSMTPD(services) {
+				relay := &postfixRelay{main: conf}
+				relay.otherServices(services)
+				r.review = appendPrefixed(r.review, "the instance in "+dir+": ", relay.review)
+				continue
+			}
+			own, set := settings["disable_vrfy_command"]
+			if !set {
+				own = facts.Setting{Value: postfixDefaults["disable_vrfy_command"], Source: fmt.Sprintf("default (postconf(5)), which %s does not change", conf.mainCF())}
+			}
+			relay := newPostfixRelay(r.fsys, conf, services)
+			relay.otherServices(services)
+			own, known := relay.services(services, own)
+			enabled, _, _ := conf.get("multi_instance_enable")
+			started := sure && param == "multi_instance_directories" && wrapper != "" && strings.EqualFold(enabled, "yes")
+			name := "the instance in " + dir + ": "
+			if started {
+				r.problems = appendPrefixed(r.problems, name, relay.problems)
+				r.unknown = appendPrefixed(r.unknown, name, relay.unknown)
+			} else {
+				name = "the instance in " + dir + ", whose smtpd may not be started: "
+				r.review = appendPrefixed(r.review, name, append(relay.problems, relay.unknown...))
+			}
+			r.review = appendPrefixed(r.review, name, relay.review)
+			switch {
+			case started && answersVRFY(own) > answersVRFY(vrfy):
+				vrfy = own
+			case !known || answersVRFY(own) > 0:
+				open = cmp.Or(open, fmt.Sprintf("%sits disable_vrfy_command may let it answer VRFY (%s)", name, own.Source))
+			}
 		}
 	}
-	return ""
+	return vrfy, open, nil
+}
+
+func appendPrefixed(to []string, prefix string, sentences []string) []string {
+	for _, s := range sentences {
+		to = append(to, prefix+s)
+	}
+	return to
+}
+
+// enabled leaves out the services that master_service_disable turns off: the first of its patterns that matches decides, "inet" (a type),
+// "smtp/inet" or "smtp.inet", or one of these after a "!", which keeps them. Postfix 2.10 (Enterprise Linux 7) does not know the
+// "/". sure is false when a macro that is not followed, or a "/" for a Postfix that may not know it, may turn off one that is left.
+func (c postfixMain) enabled(fsys hostfs.FS, services []postfixService) (left []postfixService, sure bool) {
+	value, _, _ := c.get("master_service_disable")
+	os, err := hostfs.DetectOS(fsys)
+	knowsSlash := err == nil && os.Supported && (os.Family != hostfs.FamilyRHEL || os.VersionMajor != 7)
+	sure = true
+	left = slices.DeleteFunc(slices.Clone(services), func(s postfixService) bool {
+		for _, pattern := range postfixFields(value) {
+			if strings.Contains(pattern, "$") {
+				sure = false
+				return false
+			}
+			bare := strings.TrimLeft(pattern, "!")
+			if slices.ContainsFunc([]string{s.kind, s.name + "/" + s.kind, s.name + "." + s.kind}, func(name string) bool { return strings.EqualFold(name, bare) }) {
+				if strings.Contains(bare, "/") && !knowsSlash {
+					sure = false
+					return false
+				}
+				return (len(pattern)-len(bare))%2 == 0
+			}
+		}
+		return false
+	})
+	if !slices.ContainsFunc(left, func(s postfixService) bool { return s.kind == "inet" }) {
+		// postscreen is what hands the connections to these.
+		left = slices.DeleteFunc(left, func(s postfixService) bool { return s.kind == "pass" })
+	}
+	return left, sure
+}
+
+func hasSMTPD(services []postfixService) bool {
+	return slices.ContainsFunc(services, func(s postfixService) bool { return s.command == "smtpd" })
+}
+
+// postfixNoMail are the programs that take no mail when they listen on the network, and smtpd and postscreen, which are judged. Any other one may, such
+// as qmqpd.
+var postfixNoMail = []string{"smtpd", "postscreen", "anvil", "dnsblog", "proxymap", "scache", "showq", "tlsmgr", "tlsproxy", "trivial-rewrite", "verify"}
+
+// otherServices leaves the network services to a person that may take mail and are not judged.
+func (r *postfixRelay) otherServices(services []postfixService) {
+	for _, s := range services {
+		if s.kind == "inet" && !slices.Contains(postfixNoMail, s.command) {
+			r.review = append(r.review, fmt.Sprintf("the %s service is not smtpd: whether it takes mail from anyone, as qmqpd can, is not followed (%s:%d)", s.name, r.main.masterCF(), s.line))
+		}
+	}
 }
 
 // What a transport (virtual_transport, local_transport) does with the mail for the domains that it is for.
@@ -356,6 +509,7 @@ func (s postfixService) overrides(params map[string]bool) (string, bool) {
 // postfixMain is what main.cf sets: the values as written, and their lines. For a
 // service of master.cf, its options are laid over them.
 type postfixMain struct {
+	dir     string // the directory of main.cf and master.cf
 	raw     map[string]string
 	line    map[string]int
 	service *postfixService
@@ -365,16 +519,19 @@ type postfixMain struct {
 func (c postfixMain) of(s *postfixService) postfixMain {
 	raw := maps.Clone(c.raw)
 	maps.Copy(raw, s.options)
-	return postfixMain{raw: raw, line: c.line, service: s}
+	return postfixMain{dir: c.dir, raw: raw, line: c.line, service: s}
 }
+
+func (c postfixMain) mainCF() string   { return c.dir + "/main.cf" }
+func (c postfixMain) masterCF() string { return c.dir + "/master.cf" }
 
 // get returns the value of a parameter with its macros expanded, and its source.
 func (c postfixMain) get(name string) (value, source string, set bool) {
 	v, set := c.raw[name]
-	source = fmt.Sprintf("%s:%d", postfixMainCF, c.line[name])
+	source = fmt.Sprintf("%s:%d", c.mainCF(), c.line[name])
 	if c.service != nil {
 		if _, ok := c.service.overrides(c.with(name)); ok { // also one that the value names
-			source = fmt.Sprintf("%s:%d", postfixMasterCF, c.service.line)
+			source = fmt.Sprintf("%s:%d", c.masterCF(), c.service.line)
 		}
 	}
 	return expandPostfix(v, c.raw), source, set
@@ -383,9 +540,9 @@ func (c postfixMain) get(name string) (value, source string, set bool) {
 // parsePostfix reads main.cf: "name = value" lines, a line starting with
 // white space continues the one before, a line whose first non-blank character
 // is "#" is a comment. It records the parameters the checks read (the last
-// assignment wins).
-func parsePostfix(data []byte, settings map[string]facts.Setting) postfixMain {
-	conf := postfixMain{raw: map[string]string{}, line: map[string]int{}}
+// assignment wins). dir is where the file is.
+func parsePostfix(dir string, data []byte, settings map[string]facts.Setting) postfixMain {
+	conf := postfixMain{dir: dir, raw: map[string]string{}, line: map[string]int{}}
 	type entry struct {
 		name  string
 		value []string // with the lines that continue it
@@ -419,7 +576,7 @@ func parsePostfix(data []byte, settings map[string]facts.Setting) postfixMain {
 		value := strings.TrimSpace(strings.Join(e.value, " "))
 		conf.raw[e.name], conf.line[e.name] = value, e.line
 		if slices.Contains(postfixParams, e.name) {
-			settings[e.name] = facts.Setting{Value: value, Explicit: true, Source: fmt.Sprintf("%s:%d", postfixMainCF, e.line)}
+			settings[e.name] = facts.Setting{Value: value, Explicit: true, Source: fmt.Sprintf("%s:%d", conf.mainCF(), e.line)}
 		}
 	}
 	if v, ok := settings["disable_vrfy_command"]; ok {
@@ -429,8 +586,14 @@ func parsePostfix(data []byte, settings map[string]facts.Setting) postfixMain {
 	return conf
 }
 
+// What postfixBool gives for a value that is neither yes nor no. It does not say the value, whose macros may have been expanded to a password.
+const (
+	postfixNoBool     = "(not yes or no)"
+	postfixMacroValue = "(not yes or no, with a $ macro that is not followed)" // the $ tells answersVRFY
+)
+
 // postfixBool normalizes a Postfix boolean (yes, no, on, off, true, false, 1, 0,
-// in any case) to yes or no; anything else is left as it is.
+// in any case) to yes or no.
 func postfixBool(v string) string {
 	switch strings.ToLower(strings.TrimSpace(v)) {
 	case "yes", "on", "true", "1":
@@ -438,7 +601,10 @@ func postfixBool(v string) string {
 	case "no", "off", "false", "0":
 		return "no"
 	}
-	return v
+	if strings.Contains(v, "$") {
+		return postfixMacroValue
+	}
+	return postfixNoBool
 }
 
 var postfixMacro = regexp.MustCompile(`\$(?:\{([A-Za-z_0-9]+)\}|\(([A-Za-z_0-9]+)\)|([A-Za-z_0-9]+))`)
@@ -516,6 +682,8 @@ const (
 	postfixMaxNesting  = 5   // of files that name other files
 	postfixMaxProblems = 20  // what is said about one parameter
 	postfixMaxServices = 50  // services of master.cf that override what the checks read
+
+	postfixMaxInstances = 50 // of Postfix on the host
 )
 
 // postfixMatchList looks for what makes a list of patterns match everything:
@@ -781,6 +949,15 @@ type postfixRelay struct {
 	problems, unknown, review []string
 }
 
+// newPostfixRelay judges what main.cf has, of an instance with these services.
+func newPostfixRelay(fsys hostfs.FS, conf postfixMain, services []postfixService) *postfixRelay {
+	r := &postfixRelay{fsys: fsys, main: conf, read: map[string]*postfixMatchList{}}
+	r.virtual = conf.transport("virtual_transport", services)
+	r.local = conf.transport("local_transport", services)
+	r.judge(conf, "")
+	return r
+}
+
 // services judges the services with their options, and returns the
 // disable_vrfy_command of the first that answers VRFY, or of the first; it is
 // that of main.cf when there is none. known is false when a service that was not
@@ -808,11 +985,11 @@ func (r *postfixRelay) services(services []postfixService, main facts.Setting) (
 		own := main
 		if name, ok := s.overrides(reads); ok {
 			if overriding++; overriding > postfixMaxServices {
-				r.unknown = append(r.unknown, postfixMasterCF+": more services override parameters")
+				r.unknown = append(r.unknown, r.main.masterCF()+": more services override parameters")
 				return vrfy, answersVRFY(vrfy) == 2
 			}
 			if s.command != "smtpd" {
-				r.unknown = append(r.unknown, fmt.Sprintf("%s:%d: the %s service overrides %s", postfixMasterCF, s.line, s.name, name))
+				r.unknown = append(r.unknown, fmt.Sprintf("%s:%d: the %s service overrides %s", r.main.masterCF(), s.line, s.name, name))
 				continue
 			}
 			conf := r.main.of(s)

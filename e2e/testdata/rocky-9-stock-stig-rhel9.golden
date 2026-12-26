@@ -1,5 +1,5 @@
 os: Rocky Linux 9.8 (Blue Onyx) (id rocky, version 9.8, family rhel, supported true)
-profile stig-rhel9 revision 2: FAIL 117 PASS 51 NOT_APPLICABLE 32 (and 32 controls of the kernel of the host) (and 1 controls of the firewall, updates and access control of a host)
+profile stig-rhel9 revision 3: FAIL 151 PASS 51 NOT_APPLICABLE 33 (and 32 controls of the kernel of the host) (and 1 controls of the firewall, updates and access control of a host)
 
 RHEL-09-211040 FAIL
   services.unit-active FAIL
@@ -1004,10 +1004,125 @@ RHEL-09-653015 FAIL
     - services.units["auditd.service"].masked: not set
     - target.live = true
 
+RHEL-09-653020 FAIL
+  audit.auditd-setting FAIL
+    - auditd.settings["disk_error_action"] = "" (default)  [no line of /etc/audit/auditd.conf sets disk_error_action]
+    - /etc/audit/auditd.conf does not set the setting that the profile names, or sets it to another value than the profile allows.
+
+RHEL-09-653025 FAIL
+  audit.auditd-setting FAIL
+    - auditd.settings["disk_full_action"] = "" (default)  [no line of /etc/audit/auditd.conf sets disk_full_action]
+    - /etc/audit/auditd.conf does not set the setting that the profile names, or sets it to another value than the profile allows.
+
+RHEL-09-653035 FAIL
+  audit.auditd-setting FAIL
+    - auditd.settings["space_left"] = "" (default)  [no line of /etc/audit/auditd.conf sets space_left]
+    - /etc/audit/auditd.conf does not set the setting that the profile names, or sets it to another value than the profile allows.
+
+RHEL-09-653040 FAIL
+  audit.auditd-setting FAIL
+    - auditd.settings["space_left_action"] = "" (default)  [no line of /etc/audit/auditd.conf sets space_left_action]
+    - /etc/audit/auditd.conf does not set the setting that the profile names, or sets it to another value than the profile allows.
+
+RHEL-09-653045 FAIL
+  audit.auditd-setting FAIL
+    - auditd.settings["admin_space_left"] = "" (default)  [no line of /etc/audit/auditd.conf sets admin_space_left]
+    - /etc/audit/auditd.conf does not set the setting that the profile names, or sets it to another value than the profile allows.
+
+RHEL-09-653050 FAIL
+  audit.auditd-setting FAIL
+    - auditd.settings["admin_space_left_action"] = "" (default)  [no line of /etc/audit/auditd.conf sets admin_space_left_action]
+    - /etc/audit/auditd.conf does not set the setting that the profile names, or sets it to another value than the profile allows.
+
+RHEL-09-653055 FAIL
+  audit.auditd-setting FAIL
+    - auditd.settings["max_log_file_action"] = "" (default)  [no line of /etc/audit/auditd.conf sets max_log_file_action]
+    - /etc/audit/auditd.conf does not set the setting that the profile names, or sets it to another value than the profile allows.
+
+RHEL-09-653060 FAIL
+  audit.auditd-setting FAIL
+    - auditd.settings["name_format"] = "" (default)  [no line of /etc/audit/auditd.conf sets name_format]
+    - /etc/audit/auditd.conf does not set the setting that the profile names, or sets it to another value than the profile allows.
+
+RHEL-09-653065 FAIL
+  audit.auditd-setting FAIL
+    - auditd.settings["overflow_action"] = "" (default)  [no line of /etc/audit/auditd.conf sets overflow_action]
+    - /etc/audit/auditd.conf does not set the setting that the profile names, or sets it to another value than the profile allows.
+
+RHEL-09-653070 FAIL
+  audit.auditd-setting FAIL
+    - auditd.settings["action_mail_acct"] = "" (default)  [no line of /etc/audit/auditd.conf sets action_mail_acct]
+    - /etc/audit/auditd.conf does not set the setting that the profile names, or sets it to another value than the profile allows.
+  audit.review-mail-account NOT_APPLICABLE: applies is false: !target.image && auditd.settings["action_mail_acct"].explicit && auditd.settings["action_mail_acct"].value != "root"
+    - auditd.settings["action_mail_acct"] = "" (default)  [no line of /etc/audit/auditd.conf sets action_mail_acct]
+    - target.image = false
+
+RHEL-09-653075 FAIL
+  audit.auditd-setting FAIL
+    - auditd.settings["local_events"] = "" (default)  [no line of /etc/audit/auditd.conf sets local_events]
+    - /etc/audit/auditd.conf does not set the setting that the profile names, or sets it to another value than the profile allows.
+
+RHEL-09-653080 FAIL
+  audit.log-perms FAIL
+    - auditd.log["group"] = "no" (explicit)  [auditd is not installed, so there is no audit log]
+    - The owner, the group or the mode of the audit log is not what the profile asks for, or there is no log as auditd is not installed.
+
+RHEL-09-653085 FAIL
+  audit.log-perms FAIL
+    - auditd.log["directory_owner"] = "no" (explicit)  [auditd is not installed, so there is no audit log]
+    - The owner, the group or the mode of the audit log is not what the profile asks for, or there is no log as auditd is not installed.
+
+RHEL-09-653090 FAIL
+  audit.log-perms FAIL
+    - auditd.log["mode"] = "no" (explicit)  [auditd is not installed, so there is no audit log]
+    - The owner, the group or the mode of the audit log is not what the profile asks for, or there is no log as auditd is not installed.
+
+RHEL-09-653095 FAIL
+  audit.auditd-setting FAIL
+    - auditd.settings["flush"] = "" (default)  [no line of /etc/audit/auditd.conf sets flush]
+    - auditd.settings["freq"] = "" (default)  [no line of /etc/audit/auditd.conf sets freq]
+    - /etc/audit/auditd.conf does not set the setting that the profile names, or sets it to another value than the profile allows.
+
+RHEL-09-653100 FAIL
+  audit.auditd-setting FAIL
+    - auditd.settings["log_format"] = "" (default)  [no line of /etc/audit/auditd.conf sets log_format]
+    - /etc/audit/auditd.conf does not set the setting that the profile names, or sets it to another value than the profile allows.
+
+RHEL-09-653105 FAIL
+  audit.auditd-setting FAIL
+    - auditd.settings["write_logs"] = "" (default)  [no line of /etc/audit/auditd.conf sets write_logs]
+    - /etc/audit/auditd.conf does not set the setting that the profile names, or sets it to another value than the profile allows.
+
+RHEL-09-653110 NOT_APPLICABLE
+  audit.config-perms NOT_APPLICABLE: no matching files exist
+    - /etc/audit/audit.rules: does not exist  [/etc/audit/audit.rules]
+    - /etc/audit/auditd.conf: does not exist  [/etc/audit/auditd.conf]
+    - /etc/audit/rules.d/*.rules: no matching files  [/etc/audit/rules.d/*.rules]
+
 RHEL-09-653130 FAIL
   packages.installed FAIL
     - The package named by the profile is not installed.
     - packages.installed["audispd-plugins"]: not set
+
+RHEL-09-654010 FAIL
+  audit.calls-audited FAIL
+    - audit.calls["elevated"] = "no" (explicit)  [auditd.service does not exist]
+    - No audit rules that the host loads record every use of the system calls that the profile names, or the host records nothing at all.
+
+RHEL-09-654015 FAIL
+  audit.calls-audited FAIL
+    - audit.calls["chmod"] = "no" (explicit)  [auditd.service does not exist]
+    - No audit rules that the host loads record every use of the system calls that the profile names, or the host records nothing at all.
+
+RHEL-09-654020 FAIL
+  audit.calls-audited FAIL
+    - audit.calls["chown"] = "no" (explicit)  [auditd.service does not exist]
+    - No audit rules that the host loads record every use of the system calls that the profile names, or the host records nothing at all.
+
+RHEL-09-654025 FAIL
+  audit.calls-audited FAIL
+    - audit.calls["xattr"] = "no" (explicit)  [auditd.service does not exist]
+    - No audit rules that the host loads record every use of the system calls that the profile names, or the host records nothing at all.
 
 RHEL-09-654030 FAIL
   audit.command-audited FAIL
@@ -1058,6 +1173,26 @@ RHEL-09-654060 FAIL
     - audit.user_paths["/usr/sbin/setsebool"].perms: not set
     - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
 
+RHEL-09-654065 FAIL
+  audit.calls-audited FAIL
+    - audit.calls["delete"] = "no" (explicit)  [auditd.service does not exist]
+    - No audit rules that the host loads record every use of the system calls that the profile names, or the host records nothing at all.
+
+RHEL-09-654070 FAIL
+  audit.calls-audited FAIL
+    - audit.calls["denied-access"] = "no" (explicit)  [auditd.service does not exist]
+    - No audit rules that the host loads record every use of the system calls that the profile names, or the host records nothing at all.
+
+RHEL-09-654075 FAIL
+  audit.calls-audited FAIL
+    - audit.calls["module-remove"] = "no" (explicit)  [auditd.service does not exist]
+    - No audit rules that the host loads record every use of the system calls that the profile names, or the host records nothing at all.
+
+RHEL-09-654080 FAIL
+  audit.calls-audited FAIL
+    - audit.calls["module-load"] = "no" (explicit)  [auditd.service does not exist]
+    - No audit rules that the host loads record every use of the system calls that the profile names, or the host records nothing at all.
+
 RHEL-09-654085 FAIL
   audit.command-audited FAIL
     - audit.problem = "auditd.service does not exist"
@@ -1078,6 +1213,18 @@ RHEL-09-654095 FAIL
     - audit.stopped = ""
     - audit.user_paths["/usr/bin/crontab"].perms: not set
     - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
+
+RHEL-09-654097 FAIL
+  audit.calls-audited FAIL
+    - audit.calls["cron"] = "no" (explicit)  [auditd.service does not exist]
+    - No audit rules that the host loads record every use of the system calls that the profile names, or the host records nothing at all.
+
+RHEL-09-654100 FAIL
+  audit.path-audited FAIL
+    - audit.paths["/usr/bin/gpasswd"].perms: not set
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - No audit rule that the host loads watches the path that the profile names for the permissions it names, or the host records nothing at all.
 
 RHEL-09-654105 FAIL
   audit.command-audited FAIL
@@ -1226,6 +1373,16 @@ RHEL-09-654200 FAIL
     - audit.user_paths["/usr/sbin/shutdown"].perms: not set
     - No audit rule that the host loads records the use of the program that the profile names, with the auid filters that the STIG asks for, or the host records nothing at all.
 
+RHEL-09-654205 FAIL
+  audit.calls-audited FAIL
+    - audit.calls["umount"] = "no" (explicit)  [auditd.service does not exist]
+    - No audit rules that the host loads record every use of the system calls that the profile names, or the host records nothing at all.
+
+RHEL-09-654210 FAIL
+  audit.calls-audited FAIL
+    - audit.calls["umount2"] = "no" (explicit)  [auditd.service does not exist]
+    - No audit rules that the host loads record every use of the system calls that the profile names, or the host records nothing at all.
+
 RHEL-09-654215 FAIL
   audit.path-audited FAIL
     - audit.paths["/etc/sudoers"].perms: not set
@@ -1274,3 +1431,32 @@ RHEL-09-654245 FAIL
     - audit.problem = "auditd.service does not exist"
     - audit.stopped = ""
     - No audit rule that the host loads watches the path that the profile names for the permissions it names, or the host records nothing at all.
+
+RHEL-09-654250 FAIL
+  audit.path-audited FAIL
+    - audit.paths["/var/log/faillock"].perms: not set
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - No audit rule that the host loads watches the path that the profile names for the permissions it names, or the host records nothing at all.
+
+RHEL-09-654255 FAIL
+  audit.path-audited FAIL
+    - audit.paths["/var/log/lastlog"].perms: not set
+    - audit.problem = "auditd.service does not exist"
+    - audit.stopped = ""
+    - No audit rule that the host loads watches the path that the profile names for the permissions it names, or the host records nothing at all.
+
+RHEL-09-654265 FAIL
+  audit.rules-setting FAIL
+    - audit.settings["failure"] = "none" (explicit)  [auditd.service does not exist]
+    - The audit rules that the host loads do not have the line that the profile asks for, or the host records nothing at all.
+
+RHEL-09-654270 FAIL
+  audit.rules-setting FAIL
+    - audit.settings["loginuid_immutable"] = "no" (explicit)  [auditd.service does not exist]
+    - The audit rules that the host loads do not have the line that the profile asks for, or the host records nothing at all.
+
+RHEL-09-654275 FAIL
+  audit.rules-setting FAIL
+    - audit.settings["immutable"] = "no" (explicit)  [auditd.service does not exist]
+    - The audit rules that the host loads do not have the line that the profile asks for, or the host records nothing at all.

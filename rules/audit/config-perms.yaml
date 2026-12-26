@@ -1,0 +1,51 @@
+id: audit.config-perms
+version: 1
+title: The configuration of the audit system has no more permissions than 0600
+title_ko: 감사 시스템 설정 파일의 권한이 0600보다 넓지 않음
+severity: medium
+description: >-
+  Checks that the audit rules (/etc/audit/rules.d/*.rules and /etc/audit/audit.rules) and /etc/audit/auditd.conf have no more permissions than 0600. The owner is not looked at. Not applicable when none of them exists.
+description_ko: >-
+  감사 규칙(/etc/audit/rules.d/*.rules와 /etc/audit/audit.rules)과 /etc/audit/auditd.conf의 권한이 0600보다 넓지 않은지 확인합니다. 소유자는 확인하지 않습니다. 아무 파일도 없으면 해당하지 않습니다.
+rationale: >-
+  Who can read the rules knows what is not recorded, and who can write them decides it.
+rationale_ko: >-
+  규칙을 읽을 수 있으면 무엇이 기록되지 않는지 알 수 있고, 쓸 수 있으면 무엇을 기록할지 정할 수 있습니다.
+remediation: >-
+  Run `chmod 0600 /etc/audit/rules.d/*.rules /etc/audit/audit.rules /etc/audit/auditd.conf`.
+remediation_ko: >-
+  `chmod 0600 /etc/audit/rules.d/*.rules /etc/audit/audit.rules /etc/audit/auditd.conf`를 실행하세요.
+file:
+  paths: [/etc/audit/rules.d/*.rules, /etc/audit/audit.rules, /etc/audit/auditd.conf]
+  mode: "0600"
+  missing: not_applicable
+  no_match: not_applicable
+tests:
+  - name: restricted
+    files:
+      /etc/audit/rules.d/audit.rules: {mode: "0600"}
+      /etc/audit/audit.rules: {mode: "0400"}
+      /etc/audit/auditd.conf: {mode: "0600"}
+    want: PASS
+  - name: as the packages of Enterprise Linux 9 leave it
+    files:
+      /etc/audit/rules.d/audit.rules: {mode: "0600"}
+      /etc/audit/auditd.conf: {mode: "0640"}
+    want: FAIL
+  - name: a rules file that the group can read
+    files:
+      /etc/audit/rules.d/audit.rules: {mode: "0600"}
+      /etc/audit/rules.d/stig.rules: {mode: "0640"}
+      /etc/audit/audit.rules: {mode: "0600"}
+      /etc/audit/auditd.conf: {mode: "0600"}
+    want: FAIL
+  - name: another file in the directory
+    files:
+      /etc/audit/rules.d/notes.txt: {mode: "0644"}
+      /etc/audit/auditd.conf: {mode: "0600"}
+    want: PASS
+  - name: auditd is not installed
+    input: absent
+    files:
+      /etc: {type: dir, mode: "0755"}
+    want: NOT_APPLICABLE
