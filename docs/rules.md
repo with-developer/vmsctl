@@ -439,11 +439,11 @@ Asks for the rules to be read when a firewall starts and its configuration does 
 
 Home directories belong to their accounts and others cannot write them (홈 디렉터리는 계정 본인 소유, 다른 사용자 쓰기 금지) — severity medium, lists what violates it.
 
-Lists accounts with a login shell whose home directory is owned by another account or is writable by others, through the bits of others, a group that has another account in it, or an access ACL. A group with no one but the account is fine. Who is in a group comes from /etc/passwd, /etc/group and /etc/gshadow (members and administrators). When a group has a password, or a directory service (SSSD, LDAP, NIS) can have added to a shared group, the result is ERROR; a private group, with the name of its account, is taken to have no such members. NFSv4 ACLs (NFS, ZFS) are not looked at.
+Lists accounts with a login shell whose home directory is owned by another account or is writable by others, through the bits of others, a group that has another account in it, or an access ACL. A group with no one but the account is fine. The directories above a home count too, and those that a symbolic link on the way leads through: whoever can write /home, or owns it, can put another directory in the place of /home/alice. With the sticky bit (1777), only the owner of such a directory, or of what is in it, can. Who is in a group comes from /etc/passwd, /etc/group and /etc/gshadow (members and administrators). When a group has a password, or a directory service (SSSD, LDAP, NIS) can have added to a shared group, the result is ERROR; a private group, with the name of its account, is taken to have no such members. NFSv4 ACLs (NFS, ZFS) are not looked at.
 
 **Why.** Whoever can write a home directory can replace its startup files and keys.
 
-**Fix.** Run `chown <user> <home>` and `chmod go-w <home>` for each listed account. With an ACL (`getfacl <home>`), remove the entries of other users and groups that can write (`setfacl -x u:<other> <home>`).
+**Fix.** Run `chown <user> <home>` and `chmod go-w <home>` for each listed account. With an ACL (`getfacl <home>`), remove the entries of other users and groups that can write (`setfacl -x u:<other> <home>`). For a directory above the home, run `chown root <directory>` and `chmod go-w <directory>`, or set the sticky bit (`chmod +t <directory>`) where others have to create files in it. A link there has to belong to root (`chown -h root <link>`).
 
 #### `homes.startup-files`
 
@@ -1499,11 +1499,11 @@ Lists accounts with a login shell whose home directory does not exist.
 
 Home directories belong to their accounts and others cannot write them (홈 디렉터리는 계정 본인 소유, 다른 사용자 쓰기 금지) — severity medium, lists what violates it.
 
-Lists accounts with a login shell whose home directory is owned by another account or is writable by others, through the bits of others, a group that has another account in it, or an access ACL. A group with no one but the account is fine. Who is in a group comes from /etc/passwd, /etc/group and /etc/gshadow (members and administrators). When a group has a password, or a directory service (SSSD, LDAP, NIS) can have added to a shared group, the result is ERROR; a private group, with the name of its account, is taken to have no such members. NFSv4 ACLs (NFS, ZFS) are not looked at.
+Lists accounts with a login shell whose home directory is owned by another account or is writable by others, through the bits of others, a group that has another account in it, or an access ACL. A group with no one but the account is fine. The directories above a home count too, and those that a symbolic link on the way leads through: whoever can write /home, or owns it, can put another directory in the place of /home/alice. With the sticky bit (1777), only the owner of such a directory, or of what is in it, can. Who is in a group comes from /etc/passwd, /etc/group and /etc/gshadow (members and administrators). When a group has a password, or a directory service (SSSD, LDAP, NIS) can have added to a shared group, the result is ERROR; a private group, with the name of its account, is taken to have no such members. NFSv4 ACLs (NFS, ZFS) are not looked at.
 
 **Why.** Whoever can write a home directory can replace its startup files and keys.
 
-**Fix.** Run `chown <user> <home>` and `chmod go-w <home>` for each listed account. With an ACL (`getfacl <home>`), remove the entries of other users and groups that can write (`setfacl -x u:<other> <home>`).
+**Fix.** Run `chown <user> <home>` and `chmod go-w <home>` for each listed account. With an ACL (`getfacl <home>`), remove the entries of other users and groups that can write (`setfacl -x u:<other> <home>`). For a directory above the home, run `chown root <directory>` and `chmod go-w <directory>`, or set the sticky bit (`chmod +t <directory>`) where others have to create files in it. A link there has to belong to root (`chown -h root <link>`).
 
 #### `homes.startup-files`
 

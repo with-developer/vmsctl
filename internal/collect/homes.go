@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/with-developer/vmsctl/internal/engine"
 	"github.com/with-developer/vmsctl/internal/hostfs"
@@ -45,10 +46,26 @@ type Home struct {
 	// WritersUnsure is true when a directory (SSSD, LDAP, NIS) can have put others in that group, when the group has a password, or
 	// when /etc/passwd, /etc/group or /etc/gshadow cannot be read.
 	WritersUnsure bool `json:"writers_unsure"`
+	// Above are the directories on the way to Path, through symbolic links too, in which others than root and the account can put
+	// something else in its place: 10 at most.
+	Above []HomeParent `json:"above"`
 	// StartupFiles are the shell startup files present in the directory, those
 	// that the stock ones read in turn (.bash_aliases on Debian and Ubuntu,
 	// .bashrc.d/* on RHEL 9 and later), and the directory .bashrc.d itself.
 	StartupFiles []HomeFile `json:"startup_files"`
+}
+
+// HomeParent is a directory on the way to a home in which others can replace what comes next.
+type HomeParent struct {
+	Path string `json:"path"`
+	Mode string `json:"mode"`
+	// Writers are the accounts that can, other than root and that of the home: the owner of the directory, and those that its group
+	// or its access ACL lets write it. In one that is sticky, those can replace only what is theirs.
+	Writers []Writer `json:"writers"`
+	// Anyone is true when the bits of others let everyone.
+	Anyone bool `json:"anyone"`
+	// WritersUnsure is as that of the home directory.
+	WritersUnsure bool `json:"writers_unsure"`
 }
 
 // HomeFile is one file in a home directory. A symbolic link is described by
@@ -85,22 +102,28 @@ const (
 	maxStartupDir   = 1000    // entries of one .bashrc.d
 	maxStartupFiles = 200_000 // startup files of all homes
 	maxHomeProblems = 100     // what is said about homes that cannot be looked at
+	maxHomeSteps    = 100     // directories and links on the way to one home
+	maxHomeAbove    = 10      // directories of Home.Above: one is enough to decide
 )
 
 // homesCollector looks at maxFiles startup files at most, maxStartupFiles when 0.
 type homesCollector struct{ maxFiles int }
 
 func (homesCollector) Name() string          { return "homes" }
-func (homesCollector) Version() int          { return 4 }
+func (homesCollector) Version() int          { return 5 }
 func (homesCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (homesCollector) Type() reflect.Type    { return reflect.TypeFor[Homes]() }
 
 func (c homesCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, error) {
 	var skipped []string
 	homes := &Homes{Accounts: []Home{}, GroupsKnown: true}
-	seen := map[string]Home{} // accounts often share a home (/, /var/empty), by its clean path
+	type observed struct {
+		home  Home
+		above []*HomeParent
+	}
+	seen := map[string]observed{} // accounts often share a home (/, /var/empty), by its clean path
 	limit := cmp.Or(c.maxFiles, maxStartupFiles)
-	l := &homeLooker{fsys: h.FS, max: limit, left: limit, noted: map[string]bool{}}
+	l := &homeLooker{fsys: h.FS, max: limit, left: limit, noted: map[string]bool{}, parents: map[string]*HomeParent{}}
 	var stopped error // the context ended: stop looking at homes
 	nis, err := eachEntry(h.FS, "/etc/passwd", 7, func(f []string, _ string) error {
 		uid, err := strconv.ParseInt(f[2], 10, 64)
@@ -111,18 +134,20 @@ func (c homesCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fac
 			stopped = ctx.Err()
 			return nil
 		}
-		home := Home{User: f[0], UID: uid, LoginShell: !noLoginShells[f[6]], Path: f[5], Writers: []Writer{}, StartupFiles: []HomeFile{}}
+		home := Home{User: f[0], UID: uid, LoginShell: !noLoginShells[f[6]], Path: f[5], Writers: []Writer{}, Above: []HomeParent{}, StartupFiles: []HomeFile{}}
 		key := home.Path
 		if path.IsAbs(key) {
 			key = path.Clean(key)
 		}
+		var above []*HomeParent
 		if prev, ok := seen[key]; ok {
-			prev.User, prev.UID, prev.LoginShell, prev.Path = home.User, home.UID, home.LoginShell, home.Path
-			home = prev
+			prev.home.User, prev.home.UID, prev.home.LoginShell, prev.home.Path = home.User, home.UID, home.LoginShell, home.Path
+			home, above = prev.home, prev.above
 		} else {
-			l.observe(&home)
-			seen[key] = home
+			above = l.observe(&home)
+			seen[key] = observed{home, above}
 		}
+		home.Above = othersAbove(above, uid)
 		homes.Accounts = append(homes.Accounts, home)
 		return nil
 	}, &skipped)
@@ -153,8 +178,9 @@ type homeLooker struct {
 	over     bool // there are more
 	problems []string
 	noted    map[string]bool
-	groups   *groupTable // read when a group can write something
-	unsure   []string    // why who can write something is not known
+	groups   *groupTable            // read when a group can write something
+	unsure   []string               // why who can write something is not known
+	parents  map[string]*HomeParent // see parent
 }
 
 // problem notes what could not be observed, once.
@@ -180,14 +206,19 @@ func (l *homeLooker) writers(file string, fi hostfs.FileInfo) ([]Writer, bool) {
 	if acl == nil && fi.Perm()&0o020 == 0 {
 		return []Writer{}, false
 	}
-	if l.groups == nil {
-		l.groups = readGroupTable(l.fsys)
-	}
-	writers, unsure := l.groups.writersOf(fi, acl)
+	writers, unsure := l.accounts().writersOf(fi, acl)
 	if unsure != "" {
 		l.unsureOf(unsure)
 	}
 	return writers, unsure != ""
+}
+
+// accounts are the accounts of the host and who is in their groups.
+func (l *homeLooker) accounts() *groupTable {
+	if l.groups == nil {
+		l.groups = readGroupTable(l.fsys)
+	}
+	return l.groups
 }
 
 // unsureOf notes why who can write something is not known; a few reasons say enough.
@@ -197,12 +228,13 @@ func (l *homeLooker) unsureOf(why string) {
 	}
 }
 
-// observe fills in what is at the account's home directory.
-func (l *homeLooker) observe(home *Home) {
+// observe fills in what is at the account's home directory, and returns the directories on the way there in which someone besides
+// root can replace what comes next.
+func (l *homeLooker) observe(home *Home) (above []*HomeParent) {
 	fsys := l.fsys
 	p := path.Clean(home.Path)
 	if home.Path == "" || !path.IsAbs(p) {
-		return // no home directory to look at
+		return nil // no home directory to look at
 	}
 	fi, err := fsys.Stat(p)
 	switch {
@@ -210,15 +242,16 @@ func (l *homeLooker) observe(home *Home) {
 		if target, ok := hostfs.DanglingLink(fsys, p); ok {
 			l.problem("%s: symbolic link to %s, which does not exist", p, target)
 		}
-		return
+		return nil
 	case err != nil:
 		l.problem("%v", err)
-		return
+		return nil
 	}
+	above = l.above(p)
 	home.Exists, home.OwnerUID, home.Mode = true, fi.UID, fmt.Sprintf("%04o", fi.Perm())
 	home.Writers, home.WritersUnsure = l.writers(p, fi)
 	if !fi.IsDir() || l.over {
-		return
+		return above
 	}
 	for _, name := range startupFiles {
 		l.look(home, path.Join(p, name), func(hostfs.FileInfo) bool { return true })
@@ -227,12 +260,12 @@ func (l *homeLooker) observe(home *Home) {
 	// .bashrc reads the regular files that "*" gives: none that starts with a dot.
 	dir := path.Join(p, startupDir)
 	if !l.look(home, dir, hostfs.FileInfo.IsDir) {
-		return
+		return above
 	}
 	entries, truncated, err := hostfs.ReadDirN(fsys, dir, maxStartupDir)
 	if err != nil {
 		l.problem("%v", err)
-		return
+		return above
 	}
 	if truncated {
 		l.problem("%s: more than %d files", dir, maxStartupDir)
@@ -242,6 +275,114 @@ func (l *homeLooker) observe(home *Home) {
 			l.look(home, path.Join(dir, name), hostfs.FileInfo.IsRegular)
 		}
 	}
+	return above
+}
+
+// above goes the way to a home, through its symbolic links, and returns the directories in which someone besides root can replace what
+// comes next: that is a new home, whatever the mode of the old one.
+func (l *homeLooker) above(p string) (above []*HomeParent) {
+	at, parts := "/", strings.Split(strings.Trim(p, "/"), "/")
+	for steps := 0; len(parts) > 0; steps++ {
+		if steps == maxHomeSteps {
+			l.problem("%s: more than %d directories and links on the way", p, maxHomeSteps)
+			return above
+		}
+		next := path.Join(at, parts[0]) // ".." is taken from a path without links
+		parts = parts[1:]
+		if next == at || at != "/" && next == path.Dir(at) {
+			at = next
+			continue
+		}
+		fi, err := l.fsys.Lstat(next)
+		if err != nil {
+			l.problem("%v", err)
+			return above
+		}
+		if d := l.parent(at); d != nil && !slices.Contains(above, d) {
+			above = append(above, d)
+		}
+		if !fi.IsSymlink() {
+			at = next
+			continue
+		}
+		if d := l.linkOwner(at, fi.UID); d != nil {
+			above = append(above, d)
+		}
+		target, err := l.fsys.ReadLink(next)
+		if err != nil {
+			l.problem("%v", err)
+			return above
+		}
+		if path.IsAbs(target) {
+			at = "/"
+		}
+		parts = append(strings.Split(strings.Trim(target, "/"), "/"), parts...)
+	}
+	return above
+}
+
+// parent returns a directory when someone besides root can replace what is in it, nil otherwise. In one that is sticky (/tmp), only its
+// owner can, and the owner of what is replaced: that is the next directory on the way, or a link, which above looks at.
+func (l *homeLooker) parent(dir string) *HomeParent {
+	d, done := l.parents[dir]
+	if done {
+		return d
+	}
+	fi, err := l.fsys.Lstat(dir)
+	if err != nil {
+		l.problem("%v", err)
+		return nil
+	}
+	d = &HomeParent{Path: dir, Mode: fmt.Sprintf("%04o", fi.Perm()), Writers: []Writer{}}
+	if fi.UID != 0 {
+		d.Writers = append(d.Writers, l.accounts().writer(fi.UID))
+	}
+	if fi.Perm()&0o1000 == 0 {
+		writers, unsure := l.writers(dir, fi)
+		for _, w := range writers {
+			if w.UID != fi.UID {
+				d.Writers = append(d.Writers, w)
+			}
+		}
+		d.Anyone, d.WritersUnsure = fi.Perm()&0o002 != 0, unsure
+	}
+	if len(d.Writers) == 0 && !d.Anyone && !d.WritersUnsure {
+		d = nil
+	}
+	l.parents[dir] = d
+	return d
+}
+
+// linkOwner returns a sticky directory when the account that has a link in it can replace it, as it can write the directory; nil otherwise.
+func (l *homeLooker) linkOwner(dir string, uid int64) *HomeParent {
+	fi, err := l.fsys.Lstat(dir)
+	if err != nil || uid == 0 || fi.Perm()&0o1000 == 0 {
+		return nil // parent has said what there is to say
+	}
+	d := &HomeParent{Path: dir, Mode: fmt.Sprintf("%04o", fi.Perm()), Writers: []Writer{}}
+	writers, unsure := l.writers(dir, fi)
+	// A UID below 0 is one that is not known, or of the end of a list that was cut short.
+	if fi.Perm()&0o002 != 0 || slices.ContainsFunc(writers, func(w Writer) bool { return w.UID == uid || w.UID < 0 }) {
+		d.Writers = append(d.Writers, l.accounts().writer(uid))
+	} else if d.WritersUnsure = unsure; !unsure {
+		return nil
+	}
+	return d
+}
+
+// othersAbove are the directories of above in which others than the account can replace something.
+func othersAbove(above []*HomeParent, uid int64) []HomeParent {
+	out := []HomeParent{}
+	for _, d := range above {
+		others := *d
+		if slices.ContainsFunc(d.Writers, func(w Writer) bool { return w.UID == uid }) {
+			others.Writers = slices.DeleteFunc(slices.Clone(d.Writers), func(w Writer) bool { return w.UID == uid })
+		}
+		if (len(others.Writers) > 0 || d.Anyone || d.WritersUnsure) && len(out) < maxHomeAbove {
+			out = append(out, others)
+		}
+	}
+	return out
 }
 
 // look adds the startup file to those of the home, if there is one that counts,

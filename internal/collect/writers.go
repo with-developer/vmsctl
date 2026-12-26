@@ -256,6 +256,11 @@ func (homesCollector) OtherWriters(fsys hostfs.FS) func(string, hostfs.FileInfo)
 	}
 }
 
+// writer is the account with a UID.
+func (t *groupTable) writer(uid int64) Writer {
+	return Writer{User: cmp.Or(t.names[uid], fmt.Sprintf("uid %d", uid)), UID: uid}
+}
+
 // list has the users that can write and the accounts of the groups, once for each UID, without root and the users that an entry of
 // the ACL keeps from writing.
 func (t *groupTable) list(gids []int64, users map[int64]bool) []Writer {
@@ -278,7 +283,7 @@ func (t *groupTable) list(gids []int64, users map[int64]bool) []Writer {
 		return true
 	}
 	for _, uid := range slices.Sorted(maps.Keys(users)) {
-		if users[uid] && !add(cmp.Or(t.names[uid], fmt.Sprintf("uid %d", uid)), uid) {
+		if users[uid] && !add(t.writer(uid).User, uid) {
 			return out
 		}
 	}
