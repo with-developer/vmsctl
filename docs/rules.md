@@ -1956,10 +1956,17 @@ Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
 | Control | Severity | Title | Checks |
 |---|---|---|---|
 | RHEL-09-211040 | medium | The systemd journal is running (systemd 저널이 실행 중임) | [`services.unit-active`](#servicesunit-active) |
+| RHEL-09-211045 | high | Ctrl-Alt-Delete pressed again and again does not reboot the host (Ctrl-Alt-Delete를 연달아 눌러도 호스트가 재부팅되지 않음) | [`services.systemd-setting`](#servicessystemd-setting) |
 | RHEL-09-211050 | high | Ctrl-Alt-Delete does not reboot the host (Ctrl-Alt-Delete로 호스트가 재부팅되지 않음) | [`services.unit-masked`](#servicesunit-masked) |
 | RHEL-09-211055 | medium | The debug shell cannot be started (디버그 셸을 시작할 수 없음) | [`services.unit-masked`](#servicesunit-masked) |
+| RHEL-09-212015 | medium | Nobody can start systemd services one by one at the console (부팅할 때 콘솔에서 systemd 서비스를 하나씩 골라 시작할 수 없음) | [`kernel.no-boot-argument`](#kernelno-boot-argument) |
 | RHEL-09-212025 | medium | The boot loader configuration grub.cfg has the group root (부트로더 설정 grub.cfg의 그룹이 root임) | [`files.path-perms`](#filespath-perms) |
 | RHEL-09-212030 | medium | root owns the boot loader configuration grub.cfg (부트로더 설정 grub.cfg의 소유자가 root임) | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-212035 | medium | Programs get no vsyscall page (프로그램에 vsyscall 페이지를 제공하지 않음) | [`kernel.boot-argument`](#kernelboot-argument) |
+| RHEL-09-212040 | medium | The kernel overwrites pages of memory that are given back (커널이 반환된 메모리 페이지를 덮어씀) | [`kernel.boot-argument`](#kernelboot-argument) |
+| RHEL-09-212045 | medium | The kernel clears memory when it is given back (커널이 반환된 메모리를 0으로 지움) | [`kernel.boot-argument`](#kernelboot-argument) |
+| RHEL-09-212050 | low | The kernel keeps its page tables apart from those of programs (커널의 페이지 테이블을 프로그램과 분리함) | [`kernel.boot-argument`](#kernelboot-argument) |
+| RHEL-09-212055 | low | Processes that start before auditd are audited too (auditd보다 먼저 시작한 프로세스도 감사함) | [`kernel.boot-argument`](#kernelboot-argument) |
 | RHEL-09-213010 | medium | Kernel messages are restricted to privileged users (커널 메시지를 권한 있는 사용자만 볼 수 있음) | [`sysctl.dmesg-restrict`](#sysctldmesg-restrict) |
 | RHEL-09-213015 | medium | Unprivileged users cannot profile the kernel (일반 사용자가 커널을 프로파일링할 수 없음) | [`sysctl.parameter`](#sysctlparameter) |
 | RHEL-09-213020 | medium | No other kernel can be loaded for a later start (다른 커널을 메모리에 올려 두었다가 실행할 수 없음) | [`sysctl.parameter`](#sysctlparameter) |
@@ -1967,10 +1974,20 @@ Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
 | RHEL-09-213030 | medium | Hard links to files of others are restricted (다른 사용자 파일로 연결되는 하드 링크가 제한됨) | [`sysctl.parameter`](#sysctlparameter) |
 | RHEL-09-213035 | medium | Symbolic links in shared directories are restricted (공유 디렉터리의 심볼릭 링크가 제한됨) | [`sysctl.parameter`](#sysctlparameter) |
 | RHEL-09-213040 | medium | The kernel stores no core dumps (커널이 코어 덤프를 저장하지 않음) | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-213045 | medium | The kernel module for ATM cannot be loaded (ATM 커널 모듈을 불러올 수 없음) | [`kernel.module-blocked`](#kernelmodule-blocked) |
+| RHEL-09-213050 | medium | The kernel module for the CAN bus cannot be loaded (CAN 버스 커널 모듈을 불러올 수 없음) | [`kernel.module-blocked`](#kernelmodule-blocked) |
+| RHEL-09-213055 | medium | The kernel module for FireWire cannot be loaded (FireWire 커널 모듈을 불러올 수 없음) | [`kernel.module-blocked`](#kernelmodule-blocked) |
+| RHEL-09-213060 | medium | The kernel module for SCTP cannot be loaded (SCTP 커널 모듈을 불러올 수 없음) | [`kernel.module-blocked`](#kernelmodule-blocked) |
+| RHEL-09-213065 | medium | The kernel module for TIPC cannot be loaded (TIPC 커널 모듈을 불러올 수 없음) | [`kernel.module-blocked`](#kernelmodule-blocked) |
+| RHEL-09-213070 | medium | Programs are loaded at random addresses (프로그램이 임의의 메모리 주소에 배치됨) | [`sysctl.parameter`](#sysctlparameter), [`sysctl.saved-parameter`](#sysctlsaved-parameter) |
 | RHEL-09-213075 | medium | Unprivileged users cannot load BPF programs (일반 사용자가 BPF 프로그램을 올릴 수 없음) | [`sysctl.parameter`](#sysctlparameter) |
 | RHEL-09-213080 | medium | A process can trace only its descendants (프로세스가 자신의 하위 프로세스만 추적할 수 있음) | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-213085 | medium | systemd-coredump handles no core dump of any size (systemd-coredump가 크기와 관계없이 코어 덤프를 처리하지 않음) | [`services.systemd-setting`](#servicessystemd-setting) |
+| RHEL-09-213090 | medium | systemd-coredump stores no core dumps (systemd-coredump가 코어 덤프를 저장하지 않음) | [`services.systemd-setting`](#servicessystemd-setting) |
+| RHEL-09-213095 | medium | Programs of users write no core dumps (사용자 프로그램이 코어 덤프를 남기지 않음) | [`accounts.login-limit`](#accountslogin-limit) |
 | RHEL-09-213100 | medium | systemd takes no core dumps (systemd가 코어 덤프를 받지 않음) | [`services.unit-masked`](#servicesunit-masked) |
 | RHEL-09-213105 | medium | User namespaces are off (사용자 네임스페이스가 꺼져 있음) | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-213110 | medium | Data in memory cannot be run as code (메모리의 데이터를 코드로 실행할 수 없음) | [`kernel.processor-nx`](#kernelprocessor-nx), [`kernel.no-boot-argument`](#kernelno-boot-argument) |
 | RHEL-09-213115 | medium | kdump cannot be started (kdump를 시작할 수 없음) | [`services.unit-masked`](#servicesunit-masked) |
 | RHEL-09-215010 | medium | subscription-manager is installed (subscription-manager 패키지가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-215015 | high | No FTP server (vsftpd) is installed (FTP 서버(vsftpd)가 설치되어 있지 않음) | [`packages.absent`](#packagesabsent) |
@@ -2024,6 +2041,7 @@ Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
 | RHEL-09-231175 | medium | /var/tmp is mounted with nodev, so device files do not work (/var/tmp에 nodev 옵션이 있어 장치 파일이 동작하지 않음) | [`files.mount-option`](#filesmount-option) |
 | RHEL-09-231180 | medium | /var/tmp is mounted with noexec, so programs cannot be run (/var/tmp에 noexec 옵션이 있어 프로그램을 실행할 수 없음) | [`files.mount-option`](#filesmount-option) |
 | RHEL-09-231185 | medium | /var/tmp is mounted with nosuid, so setuid and setgid bits have no effect (/var/tmp에 nosuid 옵션이 있어 setuid·setgid 비트가 적용되지 않음) | [`files.mount-option`](#filesmount-option) |
+| RHEL-09-231195 | low | The kernel module for the file system cramfs cannot be loaded (cramfs 파일 시스템 커널 모듈을 불러올 수 없음) | [`kernel.module-blocked`](#kernelmodule-blocked) |
 | RHEL-09-231200 | medium | Local disks other than that of / are mounted with nodev, so device files do not work (/를 제외한 로컬 디스크에 nodev 옵션이 있어 장치 파일이 동작하지 않음) | [`files.mounts-of-kind-option`](#filesmounts-of-kind-option) |
 | RHEL-09-232025 | medium | /var/log is not writable by others (0755 or stricter) (/var/log를 다른 사용자가 쓸 수 없음(0755 이하)) | [`files.path-perms`](#filespath-perms) |
 | RHEL-09-232030 | medium | /var/log/messages is not readable by everyone (0640 or stricter) (/var/log/messages를 아무나 읽을 수 없음(0640 이하)) | [`files.path-perms`](#filespath-perms) |
@@ -2107,6 +2125,8 @@ Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
 | RHEL-09-255160 | medium | SSH checks the permissions of the files it reads in home directories (SSH가 홈 디렉터리에서 읽는 파일의 권한을 확인함) | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
 | RHEL-09-255165 | medium | SSH shows a user the last login (SSH가 로그인할 때 마지막 로그인 시각을 보여 줌) | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
 | RHEL-09-255175 | medium | SSH binds forwarded X11 displays to the loopback address (SSH가 전달하는 X11 디스플레이를 루프백 주소에만 엶) | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| RHEL-09-291010 | medium | The kernel module for USB storage cannot be loaded (USB 저장 장치 커널 모듈을 불러올 수 없음) | [`kernel.module-blocked`](#kernelmodule-blocked) |
+| RHEL-09-291035 | medium | The kernel module for Bluetooth cannot be loaded (블루투스 커널 모듈을 불러올 수 없음) | [`kernel.module-blocked`](#kernelmodule-blocked) |
 | RHEL-09-411010 | medium | A new password expires after 180 days (새 비밀번호가 180일 뒤에 만료됨) | [`accounts.password-max-age`](#accountspassword-max-age) |
 | RHEL-09-411020 | medium | A new account gets a home directory (새 계정에 홈 디렉터리가 만들어짐) | [`accounts.login-defs-setting`](#accountslogin-defs-setting) |
 | RHEL-09-411030 | medium | Every account has its own UID (계정마다 고유한 UID를 가짐) | [`accounts.unique-uids`](#accountsunique-uids) |
@@ -2117,6 +2137,7 @@ Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
 | RHEL-09-411085 | medium | Failed logins are counted over at most 15 minutes (로그인 실패를 최대 15분 동안 합쳐서 셈) | [`accounts.lockout-setting`](#accountslockout-setting) |
 | RHEL-09-411090 | medium | A locked account stays locked until an administrator unlocks it (잠긴 계정이 관리자가 풀 때까지 잠겨 있음) | [`accounts.lockout-setting`](#accountslockout-setting) |
 | RHEL-09-411100 | high | Only root has UID 0 (UID 0인 계정이 root뿐임) | [`accounts.uid0-only-root`](#accountsuid0-only-root) |
+| RHEL-09-412040 | low | An account has at most 10 sessions at a time (계정 하나의 동시 세션이 10개 이하임) | [`accounts.login-limit`](#accountslogin-limit) |
 | RHEL-09-412045 | medium | The name used in a failed login is logged (실패한 로그인에 쓰인 사용자 이름을 기록함) | [`accounts.lockout-setting`](#accountslockout-setting) |
 | RHEL-09-412050 | medium | login.defs makes a failed console login wait at least four seconds (login.defs가 콘솔 로그인 실패 뒤 4초 이상 기다리게 함) | [`accounts.login-defs-setting`](#accountslogin-defs-setting) |
 | RHEL-09-412065 | medium | login.defs sets the default umask to 077 (login.defs의 기본 umask가 077임) | [`accounts.login-defs-setting`](#accountslogin-defs-setting) |
@@ -2124,12 +2145,17 @@ Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
 | RHEL-09-431025 | medium | The SELinux tools (policycoreutils) are installed (SELinux 도구(policycoreutils)가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-431030 | medium | The SELinux policy tools (policycoreutils-python-utils) are installed (SELinux 정책 도구(policycoreutils-python-utils)가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-432010 | medium | sudo is installed (sudo가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-432015 | medium | sudo asks for the password every time (sudo가 매번 비밀번호를 물음) | [`accounts.sudo-defaults`](#accountssudo-defaults) |
+| RHEL-09-432020 | medium | sudo asks for the user's own password (sudo가 사용자 자신의 비밀번호를 물음) | [`accounts.sudo-defaults`](#accountssudo-defaults) |
+| RHEL-09-432025 | medium | No setting turns off the password of sudo (sudo의 비밀번호 확인을 끄는 설정이 없음) | [`accounts.sudo-no-line`](#accountssudo-no-line) |
+| RHEL-09-432030 | medium | sudo does not let everybody run everything (모든 사용자가 sudo로 모든 명령을 실행할 수 없음) | [`accounts.sudo-no-line`](#accountssudo-no-line) |
 | RHEL-09-433010 | medium | fapolicyd is installed (fapolicyd가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-433015 | medium | fapolicyd is running (fapolicyd가 실행 중임) | [`services.unit-active`](#servicesunit-active) |
 | RHEL-09-611060 | medium | The password rules hold for root too (비밀번호 규칙이 root에도 적용됨) | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
 | RHEL-09-611065 | medium | A password has a lower-case letter (비밀번호에 소문자가 있음) | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
 | RHEL-09-611070 | medium | A password has a digit (비밀번호에 숫자가 있음) | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
 | RHEL-09-611075 | medium | A password cannot be changed again within a day (비밀번호를 하루 안에 다시 바꿀 수 없음) | [`accounts.password-min-age`](#accountspassword-min-age) |
+| RHEL-09-611085 | medium | No sudo rule goes without a password (비밀번호 없이 쓰는 sudo 규칙이 없음) | [`accounts.sudo-no-line`](#accountssudo-no-line) |
 | RHEL-09-611090 | medium | A password has at least 15 characters (비밀번호가 15자 이상임) | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
 | RHEL-09-611100 | medium | A password has a special character (비밀번호에 특수문자가 있음) | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
 | RHEL-09-611105 | medium | Passwords are checked against a dictionary (비밀번호를 사전 단어와 대조함) | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
@@ -2139,6 +2165,7 @@ Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
 | RHEL-09-611125 | medium | A password has the same character at most three times in a row (비밀번호에 같은 문자가 세 개까지만 이어짐) | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
 | RHEL-09-611130 | medium | A password has characters of all four classes (비밀번호에 네 종류의 문자가 모두 있음) | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
 | RHEL-09-611140 | medium | login.defs hashes new passwords with SHA-512 (login.defs가 새 비밀번호를 SHA-512로 해시하게 함) | [`accounts.login-defs-setting`](#accountslogin-defs-setting) |
+| RHEL-09-611145 | medium | The PAM service of sudo does not let anybody past the password (sudo의 PAM 설정에 비밀번호 확인을 건너뛰게 하는 줄이 없음) | [`accounts.sudo-no-line`](#accountssudo-no-line) |
 | RHEL-09-611155 | medium | No account has an empty password (비밀번호가 비어 있는 계정이 없음) | [`accounts.no-empty-passwords`](#accountsno-empty-passwords) |
 | RHEL-09-611175 | medium | The smart card service (pcsc-lite) is installed (스마트카드 서비스(pcsc-lite)가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-611180 | medium | The smart card service waits for clients (스마트카드 서비스(pcscd)가 연결을 기다리고 있음) | [`services.unit-active`](#servicesunit-active) |
@@ -2167,6 +2194,7 @@ Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
 | RHEL-09-653100 | medium | Audit records have the names of users and system calls next to their numbers (감사 기록에 사용자와 시스템 호출의 번호와 함께 이름이 들어감) | [`audit.auditd-setting`](#auditauditd-setting) |
 | RHEL-09-653105 | medium | The audit daemon writes the audit log to the disk (감사 데몬이 감사 로그를 디스크에 씀) | [`audit.auditd-setting`](#auditauditd-setting) |
 | RHEL-09-653110 | medium | The audit rules and auditd.conf have no more permissions than 0600 (감사 규칙과 auditd.conf의 권한이 0600보다 넓지 않음) | [`audit.config-perms`](#auditconfig-perms) |
+| RHEL-09-653120 | low | The kernel queues enough audit events until auditd runs (auditd가 시작되기 전까지 커널이 감사 이벤트를 충분히 보관함) | [`kernel.boot-argument`](#kernelboot-argument) |
 | RHEL-09-653130 | medium | The audit daemon plugins are installed (감사 데몬 플러그인(audispd-plugins)이 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-654010 | medium | Programs that run with the rights of root are audited (root 권한을 얻어 실행되는 프로그램의 감사 기록을 남김) | [`audit.calls-audited`](#auditcalls-audited) |
 | RHEL-09-654015 | medium | Every change of file permissions is audited (파일 권한을 바꿀 때마다 감사 기록을 남김) | [`audit.calls-audited`](#auditcalls-audited) |
@@ -2256,6 +2284,22 @@ Checks that the setting of /etc/login.defs named by the parameter `setting` (suc
 - `pattern` (string, default ``): A regular expression the whole value must match, for example 0+77
 - `setting` (string, default ``): The login.defs setting, for example UMASK
 
+#### `accounts.login-limit`
+
+limits.conf limits every login as the control asks (limits.conf가 모든 로그인을 점검 항목이 요구하는 대로 제한함) — severity medium, evaluates an expression.
+
+Checks that /etc/security/limits.conf or a *.conf file of /etc/security/limits.d limits the item named by the parameter `item` (core or maxlogins) for everyone, with a line for the domain `*` with the type `hard` or `-` whose value matches the regular expression `pattern` as a whole, and that no line sets a higher value for anybody, whatever its type. A line that takes all limits away from an account (`alice -`) fails. The sessions of login and of the SSH server must have pam_limits.so, which sets the limits, and the SSH server must use PAM (`UsePAM yes`). With `core_dumps: "yes"` the check does not apply when the kernel stores no core dumps at all (kernel.core_pattern is `|/bin/false`). Services that systemd starts do not get these limits. The profile that uses this check says which item and value. Only a profile sets the parameters. Not applicable to a container image.
+
+**Why.** A core dump that a user's program leaves can hold passwords and keys, and sessions without a limit let one account use up what all others need.
+
+**Fix.** Add a line for everyone to /etc/security/limits.conf or a .conf file of /etc/security/limits.d, for example `* hard core 0` or `* hard maxlogins 10`, and take out the lines with a higher value. It counts from the next login.
+
+**Parameters.**
+
+- `core_dumps` (string, default `no`): yes: not applicable when the kernel stores no core dumps
+- `item` (string, default ``): The item: core or maxlogins
+- `pattern` (string, default ``): A regular expression the whole value must match, for example [0-9]|10
+
 #### `accounts.no-empty-passwords`
 
 No account has an empty password (비밀번호가 비어 있는 계정이 없음) — severity high, lists what violates it.
@@ -2310,6 +2354,37 @@ Checks that pam_pwquality checks new passwords in the passwd service's PAM stack
 - `max` (string, set by the profile, required without min): The largest value allowed, a whole number; empty for no upper bound. Matches `-?[0-9]{1,9}`
 - `min` (string, set by the profile, required without max): The smallest value allowed, a whole number; empty for no lower bound. Matches `-?[0-9]{1,9}`
 - `setting` (string, set by the profile, required): The pwquality setting, for example minlen. One of `dcredit`, `dictcheck`, `difok`, `enforce_for_root`, `enforcing`, `gecoscheck`, `lcredit`, `local_users_only`, `maxclassrepeat`, `maxrepeat`, `maxsequence`, `minclass`, `minlen`, `ocredit`, `retry`, `ucredit`, `usercheck`, `usersubstr`
+
+#### `accounts.sudo-defaults`
+
+sudo has the Defaults that the control names (sudo에 점검 항목이 지정한 Defaults 설정이 있음) — severity medium, evaluates an expression.
+
+Checks that the sudoers files have a `Defaults` line for all users that sets the setting named by the parameter `setting` (timestamp_timeout, targetpw, rootpw or runaspw) to `value` ("off" for one with `!` before it), and that no line, also one for a single user, host or command, sets another value. sudo's own default does not count, nor does a line that only a file has which sudo passes over (one with a dot in its name, or that others than root can write to), but another value there fails too. The lines have to be in one file. A control can name two more settings with the same value (`setting_2`, `setting_3`). /etc/sudoers and what it includes is read, not the rules that sudo may get from LDAP or SSSD. The profile that uses this check says which settings and value. Only a profile sets the parameters. Not applicable without /etc/sudoers.
+
+**Why.** For some minutes after a password sudo asks for none, so whoever finds the terminal unlocked, or runs a program in the session, is root. With rootpw, targetpw or runaspw users need the password of another account, which then many people know.
+
+**Fix.** Add the line with `visudo` to /etc/sudoers or to one file of /etc/sudoers.d, for example `Defaults timestamp_timeout=0` or `Defaults !targetpw`, and take out the others for the same setting.
+
+**Parameters.**
+
+- `setting` (string, default ``): The setting: timestamp_timeout, targetpw, rootpw or runaspw
+- `setting_2` (string, default ``): Another setting that must have the same value; empty for none
+- `setting_3` (string, default ``): A third one; empty for none
+- `value` (string, default ``): The value: a number, or off for a line such as Defaults !targetpw
+
+#### `accounts.sudo-no-line`
+
+The sudo configuration has no line of the kind that the control names (sudo 설정에 점검 항목이 지정한 종류의 줄이 없음) — severity medium, evaluates an expression.
+
+Checks that no line of the sudo configuration is of the kind named by the parameter `kind`: nopasswd (NOPASSWD, commands without a password), not_authenticate (`!authenticate`, the same as a Defaults setting), everyone (all users may run all commands, also by an alias), or pam_succeed_if (a line of /etc/pam.d/sudo with pam_succeed_if, which can let somebody in without a password). Comments do not count. /etc/sudoers and what it includes is read, and the files of /etc/sudoers.d that sudo passes over for their name (a dot, or ~ at the end) too, as they count again once renamed. Rules that sudo may get from LDAP or SSSD are not looked at. The evidence names the line and does not show it. The profile that uses this check says which kind. Only a profile sets the parameter. Not applicable without /etc/sudoers.
+
+**Why.** Without a password, whoever gets into the session of an administrator, or runs a program in it, is root.
+
+**Fix.** Take the line out with `visudo` (or `visudo -f <file>`), or put a # before it. Make sure first that automation such as a configuration management tool has another way in.
+
+**Parameters.**
+
+- `kind` (string, default ``): The kind of line: nopasswd, not_authenticate, everyone or pam_succeed_if
 
 #### `accounts.system-account-shells`
 
@@ -2560,6 +2635,60 @@ Lists accounts with a login shell whose home directory does not exist.
 
 **Fix.** Create the home directory (`mkhomedir_helper <user>`), or remove or lock the account.
 
+#### `kernel.boot-argument`
+
+The kernel is started with the argument that the control names (점검 항목이 지정한 인자로 커널이 시작됨) — severity medium, evaluates an expression.
+
+Checks that the kernel has the argument named by the parameter `name` (such as audit), with a value that matches the regular expression `pattern` as a whole: the running kernel of a running host, every entry of the boot menu (the files in /boot/loader/entries, the rescue entry included, and entries written into grub.cfg), and /etc/kernel/cmdline when it exists, from which the entry of the next installed kernel is made. With `grub_defaults: "yes"` also GRUB_CMDLINE_LINUX in /etc/default/grub (with GRUB_CMDLINE_LINUX_DEFAULT after it), from which grub2-mkconfig makes the arguments. Of two arguments with one name the last counts. `pti` does not count beside `nopti` or `mitigations=off`. Entries of other systems that os-prober found are passed over. Without any entry, with a unified kernel image, or with a variable of GRUB whose value is not certain, the result is ERROR. The profile that uses this check says which argument and value. Only a profile sets the parameters. Not applicable to a container image.
+
+**Why.** Some protections of the kernel can only be turned on when it starts, and one entry of the boot menu without the argument is enough to start it without them.
+
+**Fix.** Add the argument to every entry with `grubby --update-kernel=ALL --args="<name>=<value>"`, which changes /etc/kernel/cmdline as well, see to it that the line GRUB_CMDLINE_LINUX in /etc/default/grub has it, and reboot. An entry that is written in grub.cfg has to be changed in the file of /etc/grub.d that it comes from.
+
+**Parameters.**
+
+- `grub_defaults` (string, default `no`): yes: /etc/default/grub must have it as well
+- `name` (string, default ``): The argument, with _ and not -, for example audit_backlog_limit
+- `pattern` (string, default ``): A regular expression the whole value must match, for example 1
+
+#### `kernel.module-blocked`
+
+The kernel module that the control names cannot be loaded (점검 항목이 지정한 커널 모듈을 불러올 수 없음) — severity medium, evaluates an expression.
+
+Checks that the files of /etc/modprobe.d keep the kernel module named by the parameter `name` (such as usb-storage) from being loaded, with both an `install` line whose command is /bin/false or /bin/true, and a `blacklist` line, and that the running kernel does not have the module loaded. modprobe takes the first `install` line for a module, in the order of the names of the files in /etc, /run and /usr/lib: when that one runs another command, the check fails whatever the others say. Lines outside of /etc/modprobe.d do not count for it, nor do files that modprobe does not read, such as /etc/modprobe.conf. root can still load a module with insmod. The profile that uses this check says which module. Only a profile sets the parameter. Not applicable to a container image.
+
+**Why.** The kernel loads a module on its own when a device is plugged in or a program asks for a protocol. Seldom used ones get less attention, and an unprivileged user can reach their faults that way.
+
+**Fix.** Add the lines `install <module> /bin/false` and `blacklist <module>` to a file of /etc/modprobe.d whose name ends in .conf, take out other `install` lines for the module, and reboot (or unload it with `modprobe -r <module>`) when it is loaded. Make sure first that nothing needs it: usb-storage is for USB disks, bluetooth for wireless keyboards and mice.
+
+**Parameters.**
+
+- `name` (string, default ``): The module, for example usb-storage
+
+#### `kernel.no-boot-argument`
+
+The kernel is started without the argument that the control names (점검 항목이 지정한 인자 없이 커널이 시작됨) — severity medium, evaluates an expression.
+
+Checks that the argument named by the parameter `name` (such as noexec) is nowhere among the arguments of the kernel, whatever its value: not in the running kernel of a running host, not in an entry of the boot menu (the files in /boot/loader/entries, the rescue entry included, and entries written into grub.cfg), and not in /etc/kernel/cmdline, from which the entry of the next installed kernel is made. systemd.confirm_spawn is also found with `rd.` before it. Without any entry, with a unified kernel image, or with a variable of GRUB whose value is not certain, the result is ERROR. The profile that uses this check says which argument. Only a profile sets the parameter. Not applicable to a container image.
+
+**Why.** An argument can turn a protection of the kernel off, or let whoever is at the console choose which services start.
+
+**Fix.** Take the argument out of every entry with `grubby --update-kernel=ALL --remove-args="<name>"`, which changes /etc/kernel/cmdline as well, out of /etc/default/grub, and reboot.
+
+**Parameters.**
+
+- `name` (string, default ``): The argument, with _ and not -, for example noexec
+
+#### `kernel.processor-nx`
+
+The processor can keep data from being run as code (프로세서가 데이터를 코드로 실행하지 못하게 할 수 있음) — severity medium, evaluates an expression.
+
+Checks that every x86 processor of the running host has the feature NX in /proc/cpuinfo. The kernel uses it on its own. Processors of another kind have no such feature that the firmware can turn off, and pass. For a mounted root the processor is not known: ERROR. Not applicable to a container image.
+
+**Why.** Without it, whoever can write into the memory of a program, by an overflow for example, can have the processor run what was written.
+
+**Fix.** Turn the feature on in the firmware of the machine (called NX, XD or Execute Disable), or in the settings of the virtual machine.
+
 #### `mac.enabled`
 
 Mandatory access control is on (강제 접근 제어가 켜져 있음) — severity medium, evaluates an expression.
@@ -2609,6 +2738,22 @@ Lists the ways the automounter (autofs) is started: enabled units, units running
 **Why.** The automounter mounts file systems on access, which can expose local or remote file systems unexpectedly.
 
 **Fix.** Disable autofs (`systemctl disable --now autofs`) if nothing needs it.
+
+#### `services.systemd-setting`
+
+systemd's configuration has the setting that the control names (systemd 설정 파일에 점검 항목이 지정한 설정이 있음) — severity medium, evaluates an expression.
+
+Checks that a line of a configuration file of systemd in /etc sets the setting named by the parameter `setting` to exactly the value of `value`: system.CtrlAltDelBurstAction (/etc/systemd/system.conf), coredump.Storage or coredump.ProcessSizeMax (/etc/systemd/coredump.conf). Drop-ins (/etc/systemd/coredump.conf.d/*.conf and the like) are read after the file, in the order of their names, and the last line counts. A default does not count, nor does a line outside of /etc. With `core_dumps: "yes"` the check does not apply when the kernel stores no core dumps at all (kernel.core_pattern is `|/bin/false`). The files are read, not the running systemd: a change of system.conf counts after `systemctl daemon-reload`. The profile that uses this check says which setting and value. Only a profile sets the parameters. Not applicable to a container image.
+
+**Why.** A core dump holds the memory of a program, with the passwords and keys in it. With the defaults systemd also restarts the host at once when somebody at the console presses Ctrl-Alt-Delete seven times.
+
+**Fix.** Set the line in the file or in a drop-in as the control asks, below its section ([Coredump] or [Manager]), for example `Storage=none`, and take out later lines that set another value. Run `systemctl daemon-reload` after a change of system.conf.
+
+**Parameters.**
+
+- `core_dumps` (string, default `no`): yes: not applicable when the kernel stores no core dumps
+- `setting` (string, default ``): The file and the setting, for example coredump.Storage
+- `value` (string, default ``): The value it must have, for example none
 
 #### `services.unit-active`
 
@@ -2716,6 +2861,22 @@ Checks that the kernel parameter named by the parameter `name` (such as kernel.k
 
 - `name` (string, set by the profile, required): The kernel parameter with dots, for example kernel.kexec_load_disabled. One of `fs.protected_hardlinks`, `fs.protected_symlinks`, `fs.suid_dumpable`, `kernel.core_pattern`, `kernel.dmesg_restrict`, `kernel.kexec_load_disabled`, `kernel.kptr_restrict`, `kernel.perf_event_paranoid`, `kernel.randomize_va_space`, `kernel.unprivileged_bpf_disabled`, `kernel.yama.ptrace_scope`, `net.core.bpf_jit_harden`, `net.ipv4.conf.all.accept_redirects`, `net.ipv4.conf.all.accept_source_route`, `net.ipv4.conf.all.forwarding`, `net.ipv4.conf.all.log_martians`, `net.ipv4.conf.all.rp_filter`, `net.ipv4.conf.all.send_redirects`, `net.ipv4.conf.default.accept_redirects`, `net.ipv4.conf.default.accept_source_route`, `net.ipv4.conf.default.log_martians`, `net.ipv4.conf.default.rp_filter`, `net.ipv4.conf.default.send_redirects`, `net.ipv4.icmp_echo_ignore_broadcasts`, `net.ipv4.icmp_ignore_bogus_error_responses`, `net.ipv4.ip_forward`, `net.ipv4.tcp_syncookies`, `net.ipv6.conf.all.accept_ra`, `net.ipv6.conf.all.accept_redirects`, `net.ipv6.conf.all.accept_source_route`, `net.ipv6.conf.all.forwarding`, `net.ipv6.conf.default.accept_ra`, `net.ipv6.conf.default.accept_redirects`, `net.ipv6.conf.default.accept_source_route`, `user.max_user_namespaces`
 - `value` (string, set by the profile, required): The value it must have, one word, for example 1. Matches `[^ ]+`
+
+#### `sysctl.saved-parameter`
+
+A kernel parameter that the control names is saved in a configuration file (점검 항목이 지정한 커널 매개변수가 설정 파일에 저장되어 있음) — severity medium, evaluates an expression.
+
+Checks that the files of sysctl.d(5) or /etc/sysctl.conf set the kernel parameter named by the parameter `name` (such as net.ipv4.tcp_syncookies) to the value of the parameter `value`, and that no line of them sets another value, also in a file that another one of the same name hides. The files are read on a running host too, whose kernel is a check of its own (sysctl.parameter). One of the lines has to be applied at boot: a line of a hidden file, of an /etc/sysctl.conf that systemd-sysctl does not read, or with a wildcard is not enough, nor is any line where ufw starts at boot and sets another value (in /etc/ufw/sysctl.conf). With `may_be_missing: "yes"` a parameter that no line sets passes. The profile that uses this check says which parameter and value. Only a profile sets the parameters.
+
+**Why.** A value that only the running kernel has is gone after the next boot, and of two lines that disagree it takes a close look at the order of the files to tell which one counts.
+
+**Fix.** Set the parameter to the value in one file of /etc/sysctl.d (for example `net.ipv4.tcp_syncookies = 1`), remove the lines that set another value from the other files of sysctl.d and from /etc/sysctl.conf, and apply the files with `sysctl --system`. Where ufw is on, set it to the same value in /etc/ufw/sysctl.conf if that file has the parameter.
+
+**Parameters.**
+
+- `may_be_missing` (string, default ``): "yes" when no line has to set it; empty when one has to
+- `name` (string, default ``): The kernel parameter with dots, for example net.ipv4.tcp_syncookies
+- `value` (string, default ``): The value every line must set, for example 1
 
 #### `sysctl.syncookies`
 

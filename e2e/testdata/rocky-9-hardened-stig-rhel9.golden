@@ -1,5 +1,6 @@
 os: Rocky Linux 9.8 (Blue Onyx) (id rocky, version 9.8, family rhel, supported true)
-profile stig-rhel9 revision 3: FAIL 157 PASS 63 NOT_APPLICABLE 15 (and 32 controls of the kernel of the host) (and 1 controls of the firewall, updates and access control of a host)
+profile stig-rhel9 revision 3: FAIL 175 ERROR 3 PASS 63 NOT_APPLICABLE 21 (and 33 controls of the kernel of the host) (and 1 controls of the firewall, updates and access control of a host)
+collector boot: ok, complete false  [no entry of a boot menu was found in /boot/loader/entries or /boot/grub2/grub.cfg]
 
 RHEL-09-211040 FAIL
   services.unit-active FAIL
@@ -9,6 +10,11 @@ RHEL-09-211040 FAIL
     - services.units["systemd-journald.service"].enabled = true
     - services.units["systemd-journald.service"].masked = false
     - target.live = true
+
+RHEL-09-211045 FAIL
+  services.systemd-setting FAIL
+    - The setting that the profile names has no line in /etc, or another value than the profile asks for.
+    - systemd_conf.settings["system.CtrlAltDelBurstAction"] = "" (default)  [no line of /etc/systemd/system.conf or its drop-ins sets CtrlAltDelBurstAction]
 
 RHEL-09-211050 FAIL
   services.unit-masked FAIL
@@ -20,6 +26,9 @@ RHEL-09-211055 FAIL
     - The unit that the profile forbids is not masked.
     - services.units["debug-shell.service"].masked = false
 
+RHEL-09-212015 ERROR
+  kernel.no-boot-argument ERROR: boot.arguments.systemd.confirm_spawn: not determined (no entry of a boot menu was found in /boot/loader/entries or /boot/grub2/grub.cfg)
+
 RHEL-09-212025 NOT_APPLICABLE
   files.path-perms NOT_APPLICABLE: no matching files exist
     - /boot/grub2/grub.cfg: does not exist  [/boot/grub2/grub.cfg]
@@ -27,6 +36,31 @@ RHEL-09-212025 NOT_APPLICABLE
 RHEL-09-212030 NOT_APPLICABLE
   files.path-perms NOT_APPLICABLE: no matching files exist
     - /boot/grub2/grub.cfg: does not exist  [/boot/grub2/grub.cfg]
+
+RHEL-09-212035 FAIL
+  kernel.boot-argument FAIL
+    - boot.grub_defaults["vsyscall"] = "not set" (default)  [/etc/default/grub without GRUB_CMDLINE_LINUX]
+    - A place that decides the arguments of the kernel does not have the argument that the profile names, or has it with another value.
+
+RHEL-09-212040 FAIL
+  kernel.boot-argument FAIL
+    - boot.grub_defaults["page_poison"] = "not set" (default)  [/etc/default/grub without GRUB_CMDLINE_LINUX]
+    - A place that decides the arguments of the kernel does not have the argument that the profile names, or has it with another value.
+
+RHEL-09-212045 FAIL
+  kernel.boot-argument FAIL
+    - boot.grub_defaults["init_on_free"] = "not set" (default)  [/etc/default/grub without GRUB_CMDLINE_LINUX]
+    - A place that decides the arguments of the kernel does not have the argument that the profile names, or has it with another value.
+
+RHEL-09-212050 FAIL
+  kernel.boot-argument FAIL
+    - boot.grub_defaults["pti"] = "not set" (default)  [/etc/default/grub without GRUB_CMDLINE_LINUX]
+    - A place that decides the arguments of the kernel does not have the argument that the profile names, or has it with another value.
+
+RHEL-09-212055 FAIL
+  kernel.boot-argument FAIL
+    - boot.grub_defaults["audit"] = "not set" (default)  [/etc/default/grub without GRUB_CMDLINE_LINUX]
+    - A place that decides the arguments of the kernel does not have the argument that the profile names, or has it with another value.
 
 RHEL-09-213010 (the kernel of the host)
   sysctl.dmesg-restrict
@@ -49,11 +83,74 @@ RHEL-09-213035 (the kernel of the host)
 RHEL-09-213040 (the kernel of the host)
   sysctl.parameter
 
+RHEL-09-213045 FAIL
+  kernel.module-blocked FAIL
+    - The files of /etc/modprobe.d do not have both lines that keep the module from being loaded, another line comes before them, or the kernel has the module loaded now.
+    - modules.blacklist["atm"] = "no" (explicit)  [no line of modprobe.d has blacklist for atm]
+    - modules.install["atm"] = "" (default)  [no line of modprobe.d has install for atm]
+    - modules.loaded["atm"] = "no" (explicit)  [/proc/modules]
+    - target.live = true
+
+RHEL-09-213050 FAIL
+  kernel.module-blocked FAIL
+    - The files of /etc/modprobe.d do not have both lines that keep the module from being loaded, another line comes before them, or the kernel has the module loaded now.
+    - modules.blacklist["can"] = "no" (explicit)  [no line of modprobe.d has blacklist for can]
+    - modules.install["can"] = "" (default)  [no line of modprobe.d has install for can]
+    - modules.loaded["can"] = "no" (explicit)  [/proc/modules]
+    - target.live = true
+
+RHEL-09-213055 FAIL
+  kernel.module-blocked FAIL
+    - The files of /etc/modprobe.d do not have both lines that keep the module from being loaded, another line comes before them, or the kernel has the module loaded now.
+    - modules.blacklist["firewire-core"] = "no" (explicit)  [no line of modprobe.d has blacklist for firewire-core]
+    - modules.install["firewire-core"] = "" (default)  [no line of modprobe.d has install for firewire-core]
+    - modules.loaded["firewire-core"] = "no" (explicit)  [/proc/modules]
+    - target.live = true
+
+RHEL-09-213060 FAIL
+  kernel.module-blocked FAIL
+    - The files of /etc/modprobe.d do not have both lines that keep the module from being loaded, another line comes before them, or the kernel has the module loaded now.
+    - modules.blacklist["sctp"] = "no" (explicit)  [no line of modprobe.d has blacklist for sctp]
+    - modules.install["sctp"] = "" (default)  [no line of modprobe.d has install for sctp]
+    - modules.loaded["sctp"] = "no" (explicit)  [/proc/modules]
+    - target.live = true
+
+RHEL-09-213065 FAIL
+  kernel.module-blocked FAIL
+    - The files of /etc/modprobe.d do not have both lines that keep the module from being loaded, another line comes before them, or the kernel has the module loaded now.
+    - modules.blacklist["tipc"] = "no" (explicit)  [no line of modprobe.d has blacklist for tipc]
+    - modules.install["tipc"] = "" (default)  [no line of modprobe.d has install for tipc]
+    - modules.loaded["tipc"] = "no" (explicit)  [/proc/modules]
+    - target.live = true
+
+RHEL-09-213070 (the kernel of the host)
+  sysctl.parameter
+  sysctl.saved-parameter
+
 RHEL-09-213075 (the kernel of the host)
   sysctl.parameter
 
 RHEL-09-213080 (the kernel of the host)
   sysctl.parameter
+
+RHEL-09-213085 FAIL
+  services.systemd-setting FAIL
+    - The setting that the profile names has no line in /etc, or another value than the profile asks for.
+    - systemd_conf.settings["coredump.ProcessSizeMax"] = "1G" (explicit)  [/etc/systemd/coredump.conf:20]
+
+RHEL-09-213090 FAIL
+  services.systemd-setting FAIL
+    - The setting that the profile names has no line in /etc, or another value than the profile asks for.
+    - systemd_conf.settings["coredump.Storage"] = "" (default)  [no line of /etc/systemd/coredump.conf or its drop-ins sets Storage]
+
+RHEL-09-213095 FAIL
+  accounts.login-limit FAIL
+    - No line limits the item for everyone as the profile asks, a line sets a higher value for somebody, or logins do not get the limits.
+    - limits.everyone["core"] = "" (default)  [no line of /etc/security/limits.conf or /etc/security/limits.d limits core]
+    - limits.highest["core"] = "" (default)  [no line of /etc/security/limits.conf or /etc/security/limits.d limits core]
+    - limits.sessions["pam_limits"] = "yes" (explicit)  [/etc/pam.d/password-auth:21]
+    - sshd.config.usepam = "yes" (explicit)  [/etc/ssh/sshd_config.d/50-redhat.conf:15]
+    - sshd.present = true
 
 RHEL-09-213100 FAIL
   services.unit-masked FAIL
@@ -62,6 +159,11 @@ RHEL-09-213100 FAIL
 
 RHEL-09-213105 (the kernel of the host)
   sysctl.parameter
+
+RHEL-09-213110 ERROR
+  kernel.processor-nx PASS
+    - boot.processor["nx"] = "yes" (explicit)  [/proc/cpuinfo has no flags of x86 processors]
+  kernel.no-boot-argument ERROR: boot.arguments.noexec: not determined (no entry of a boot menu was found in /boot/loader/entries or /boot/grub2/grub.cfg)
 
 RHEL-09-213115 FAIL
   services.unit-masked FAIL
@@ -315,6 +417,14 @@ RHEL-09-231185 FAIL
   files.mount-option FAIL
     - The directory that the profile names is not mounted with the option that it requires.
     - mounts.options["/var/tmp nosuid"] = "no" (explicit)  [nothing is mounted at /var/tmp now]
+
+RHEL-09-231195 FAIL
+  kernel.module-blocked FAIL
+    - The files of /etc/modprobe.d do not have both lines that keep the module from being loaded, another line comes before them, or the kernel has the module loaded now.
+    - modules.blacklist["cramfs"] = "no" (explicit)  [no line of modprobe.d has blacklist for cramfs]
+    - modules.install["cramfs"] = "" (default)  [no line of modprobe.d has install for cramfs]
+    - modules.loaded["cramfs"] = "no" (explicit)  [/proc/modules]
+    - target.live = true
 
 RHEL-09-231200 FAIL
   files.mounts-of-kind-option FAIL
@@ -731,6 +841,22 @@ RHEL-09-255175 FAIL
   ssh.review-other-server NOT_APPLICABLE: applies is false: other_ssh.servers.size() > 0
     - other_ssh.servers = []
 
+RHEL-09-291010 FAIL
+  kernel.module-blocked FAIL
+    - The files of /etc/modprobe.d do not have both lines that keep the module from being loaded, another line comes before them, or the kernel has the module loaded now.
+    - modules.blacklist["usb-storage"] = "no" (explicit)  [no line of modprobe.d has blacklist for usb-storage]
+    - modules.install["usb-storage"] = "" (default)  [no line of modprobe.d has install for usb-storage]
+    - modules.loaded["usb-storage"] = "no" (explicit)  [/proc/modules]
+    - target.live = true
+
+RHEL-09-291035 FAIL
+  kernel.module-blocked FAIL
+    - The files of /etc/modprobe.d do not have both lines that keep the module from being loaded, another line comes before them, or the kernel has the module loaded now.
+    - modules.blacklist["bluetooth"] = "no" (explicit)  [no line of modprobe.d has blacklist for bluetooth]
+    - modules.install["bluetooth"] = "" (default)  [no line of modprobe.d has install for bluetooth]
+    - modules.loaded["bluetooth"] = "no" (explicit)  [/proc/modules]
+    - target.live = true
+
 RHEL-09-411010 PASS
   accounts.password-max-age PASS
     - "90" (explicit); expected 1–180  [/etc/login.defs:131]
@@ -799,6 +925,15 @@ RHEL-09-411090 FAIL
 RHEL-09-411100 PASS
   accounts.uid0-only-root PASS
 
+RHEL-09-412040 FAIL
+  accounts.login-limit FAIL
+    - No line limits the item for everyone as the profile asks, a line sets a higher value for somebody, or logins do not get the limits.
+    - limits.everyone["maxlogins"] = "" (default)  [no line of /etc/security/limits.conf or /etc/security/limits.d limits maxlogins]
+    - limits.highest["maxlogins"] = "" (default)  [no line of /etc/security/limits.conf or /etc/security/limits.d limits maxlogins]
+    - limits.sessions["pam_limits"] = "yes" (explicit)  [/etc/pam.d/password-auth:21]
+    - sshd.config.usepam = "yes" (explicit)  [/etc/ssh/sshd_config.d/50-redhat.conf:15]
+    - sshd.present = true
+
 RHEL-09-412045 FAIL
   accounts.lockout-setting FAIL
     - pam_faillock does not lock accounts, or /etc/security/faillock.conf does not set the setting that the profile names to the required value.
@@ -839,6 +974,22 @@ RHEL-09-432010 FAIL
     - The package named by the profile is not installed.
     - packages.installed["sudo"]: not set
 
+RHEL-09-432015 NOT_APPLICABLE
+  accounts.sudo-defaults NOT_APPLICABLE: applies is false: params.setting != "" && sudo.present
+    - sudo.present = false
+
+RHEL-09-432020 NOT_APPLICABLE
+  accounts.sudo-defaults NOT_APPLICABLE: applies is false: params.setting != "" && sudo.present
+    - sudo.present = false
+
+RHEL-09-432025 NOT_APPLICABLE
+  accounts.sudo-no-line NOT_APPLICABLE: applies is false: params.kind != "" && sudo.present
+    - sudo.present = false
+
+RHEL-09-432030 NOT_APPLICABLE
+  accounts.sudo-no-line NOT_APPLICABLE: applies is false: params.kind != "" && sudo.present
+    - sudo.present = false
+
 RHEL-09-433010 FAIL
   packages.installed FAIL
     - The package named by the profile is not installed.
@@ -874,6 +1025,10 @@ RHEL-09-611070 PASS
 RHEL-09-611075 PASS
   accounts.password-min-age PASS
     - "1" (explicit); expected 1–99999  [/etc/login.defs:132]
+
+RHEL-09-611085 NOT_APPLICABLE
+  accounts.sudo-no-line NOT_APPLICABLE: applies is false: params.kind != "" && sudo.present
+    - sudo.present = false
 
 RHEL-09-611090 FAIL
   accounts.pwquality-file-setting FAIL
@@ -932,6 +1087,10 @@ RHEL-09-611130 FAIL
 RHEL-09-611140 PASS
   accounts.login-defs-setting PASS
     - login_defs.settings["ENCRYPT_METHOD"] = "SHA512" (explicit)  [/etc/login.defs:204]
+
+RHEL-09-611145 NOT_APPLICABLE
+  accounts.sudo-no-line NOT_APPLICABLE: applies is false: params.kind != "" && sudo.present
+    - sudo.present = false
 
 RHEL-09-611155 PASS
   accounts.no-empty-passwords PASS
@@ -1087,6 +1246,9 @@ RHEL-09-653110 NOT_APPLICABLE
     - /etc/audit/audit.rules: does not exist  [/etc/audit/audit.rules]
     - /etc/audit/auditd.conf: does not exist  [/etc/audit/auditd.conf]
     - /etc/audit/rules.d/*.rules: no matching files  [/etc/audit/rules.d/*.rules]
+
+RHEL-09-653120 ERROR
+  kernel.boot-argument ERROR: boot.arguments.audit_backlog_limit: not determined (no entry of a boot menu was found in /boot/loader/entries or /boot/grub2/grub.cfg)
 
 RHEL-09-653130 FAIL
   packages.installed FAIL

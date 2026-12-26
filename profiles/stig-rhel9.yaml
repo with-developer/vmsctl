@@ -3,7 +3,7 @@
 # are the STIG's, and the STIG is a US government work; the titles are vmsctl's own short wording.
 #
 # A check is mapped to a control only when it decides what the STIG's check text asks for, or more (docs/stig.md lists the few
-# differences): a looser check would let a host pass a control it fails. The rest of the STIG (the owners and modes of commands and libraries, files without an owner, FIPS and the crypto policies, sudo, the boot loader, the graphical session, ...) is not checked yet, so this profile says nothing about it:
+# differences): a looser check would let a host pass a control it fails. The rest of the STIG (the owners and modes of commands and libraries, files without an owner, FIPS and the crypto policies, the graphical session, ...) is not checked yet, so this profile says nothing about it:
 # it is not a complete STIG assessment. See docs/stig.md.
 #
 # DISA wrote the STIG for RHEL. Rocky Linux and AlmaLinux are rebuilds with the same packages, paths and defaults, so the same checks say the
@@ -23,6 +23,14 @@ controls:
     checks: [services.unit-active]
     params:
       services.unit-active: {unit: systemd-journald.service}
+  - id: RHEL-09-211045
+    title: Ctrl-Alt-Delete pressed again and again does not reboot the host
+    title_ko: Ctrl-Alt-Delete를 연달아 눌러도 호스트가 재부팅되지 않음
+    severity: high
+    area: services
+    checks: [services.systemd-setting]
+    params:
+      services.systemd-setting: {setting: system.CtrlAltDelBurstAction, value: none}
   - id: RHEL-09-211050
     title: Ctrl-Alt-Delete does not reboot the host
     title_ko: Ctrl-Alt-Delete로 호스트가 재부팅되지 않음
@@ -39,6 +47,14 @@ controls:
     checks: [services.unit-masked]
     params:
       services.unit-masked: {unit: debug-shell.service}
+  - id: RHEL-09-212015
+    title: Nobody can start systemd services one by one at the console
+    title_ko: 부팅할 때 콘솔에서 systemd 서비스를 하나씩 골라 시작할 수 없음
+    severity: medium
+    area: services
+    checks: [kernel.no-boot-argument]
+    params:
+      kernel.no-boot-argument: {name: systemd.confirm_spawn}
   - id: RHEL-09-212025
     title: The boot loader configuration grub.cfg has the group root
     title_ko: 부트로더 설정 grub.cfg의 그룹이 root임
@@ -55,6 +71,46 @@ controls:
     checks: [files.path-perms]
     params:
       files.path-perms: {paths: /boot/grub2/grub.cfg, owner: root, missing: not_applicable}
+  - id: RHEL-09-212035
+    title: Programs get no vsyscall page
+    title_ko: 프로그램에 vsyscall 페이지를 제공하지 않음
+    severity: medium
+    area: services
+    checks: [kernel.boot-argument]
+    params:
+      kernel.boot-argument: {name: vsyscall, pattern: "none", grub_defaults: "yes"}
+  - id: RHEL-09-212040
+    title: The kernel overwrites pages of memory that are given back
+    title_ko: 커널이 반환된 메모리 페이지를 덮어씀
+    severity: medium
+    area: services
+    checks: [kernel.boot-argument]
+    params:
+      kernel.boot-argument: {name: page_poison, pattern: "1", grub_defaults: "yes"}
+  - id: RHEL-09-212045
+    title: The kernel clears memory when it is given back
+    title_ko: 커널이 반환된 메모리를 0으로 지움
+    severity: medium
+    area: services
+    checks: [kernel.boot-argument]
+    params:
+      kernel.boot-argument: {name: init_on_free, pattern: "1", grub_defaults: "yes"}
+  - id: RHEL-09-212050
+    title: The kernel keeps its page tables apart from those of programs
+    title_ko: 커널의 페이지 테이블을 프로그램과 분리함
+    severity: low
+    area: services
+    checks: [kernel.boot-argument]
+    params:
+      kernel.boot-argument: {name: pti, pattern: "on", grub_defaults: "yes"}
+  - id: RHEL-09-212055
+    title: Processes that start before auditd are audited too
+    title_ko: auditd보다 먼저 시작한 프로세스도 감사함
+    severity: low
+    area: logs
+    checks: [kernel.boot-argument]
+    params:
+      kernel.boot-argument: {name: audit, pattern: "1", grub_defaults: "yes"}
   - id: RHEL-09-213010
     title: Kernel messages are restricted to privileged users
     title_ko: 커널 메시지를 권한 있는 사용자만 볼 수 있음
@@ -109,6 +165,55 @@ controls:
     checks: [sysctl.parameter]
     params:
       sysctl.parameter: {name: kernel.core_pattern, value: "|/bin/false"}
+  - id: RHEL-09-213045
+    title: The kernel module for ATM cannot be loaded
+    title_ko: ATM 커널 모듈을 불러올 수 없음
+    severity: medium
+    area: services
+    checks: [kernel.module-blocked]
+    params:
+      kernel.module-blocked: {name: atm}
+  - id: RHEL-09-213050
+    title: The kernel module for the CAN bus cannot be loaded
+    title_ko: CAN 버스 커널 모듈을 불러올 수 없음
+    severity: medium
+    area: services
+    checks: [kernel.module-blocked]
+    params:
+      kernel.module-blocked: {name: can}
+  - id: RHEL-09-213055
+    title: The kernel module for FireWire cannot be loaded
+    title_ko: FireWire 커널 모듈을 불러올 수 없음
+    severity: medium
+    area: services
+    checks: [kernel.module-blocked]
+    params:
+      kernel.module-blocked: {name: firewire-core}
+  - id: RHEL-09-213060
+    title: The kernel module for SCTP cannot be loaded
+    title_ko: SCTP 커널 모듈을 불러올 수 없음
+    severity: medium
+    area: services
+    checks: [kernel.module-blocked]
+    params:
+      kernel.module-blocked: {name: sctp}
+  - id: RHEL-09-213065
+    title: The kernel module for TIPC cannot be loaded
+    title_ko: TIPC 커널 모듈을 불러올 수 없음
+    severity: medium
+    area: services
+    checks: [kernel.module-blocked]
+    params:
+      kernel.module-blocked: {name: tipc}
+  - id: RHEL-09-213070
+    title: Programs are loaded at random addresses
+    title_ko: 프로그램이 임의의 메모리 주소에 배치됨
+    severity: medium
+    area: services
+    checks: [sysctl.parameter, sysctl.saved-parameter]
+    params:
+      sysctl.parameter: {name: kernel.randomize_va_space, value: "2"}
+      sysctl.saved-parameter: {name: kernel.randomize_va_space, value: "2"}
   - id: RHEL-09-213075
     title: Unprivileged users cannot load BPF programs
     title_ko: 일반 사용자가 BPF 프로그램을 올릴 수 없음
@@ -125,6 +230,30 @@ controls:
     checks: [sysctl.parameter]
     params:
       sysctl.parameter: {name: kernel.yama.ptrace_scope, value: "1"}
+  - id: RHEL-09-213085
+    title: systemd-coredump handles no core dump of any size
+    title_ko: systemd-coredump가 크기와 관계없이 코어 덤프를 처리하지 않음
+    severity: medium
+    area: services
+    checks: [services.systemd-setting]
+    params:
+      services.systemd-setting: {setting: coredump.ProcessSizeMax, value: "0", core_dumps: "yes"}
+  - id: RHEL-09-213090
+    title: systemd-coredump stores no core dumps
+    title_ko: systemd-coredump가 코어 덤프를 저장하지 않음
+    severity: medium
+    area: services
+    checks: [services.systemd-setting]
+    params:
+      services.systemd-setting: {setting: coredump.Storage, value: none, core_dumps: "yes"}
+  - id: RHEL-09-213095
+    title: Programs of users write no core dumps
+    title_ko: 사용자 프로그램이 코어 덤프를 남기지 않음
+    severity: medium
+    area: accounts
+    checks: [accounts.login-limit]
+    params:
+      accounts.login-limit: {item: core, pattern: "0", core_dumps: "yes"}
   - id: RHEL-09-213100
     title: systemd takes no core dumps
     title_ko: systemd가 코어 덤프를 받지 않음
@@ -141,6 +270,14 @@ controls:
     checks: [sysctl.parameter]
     params:
       sysctl.parameter: {name: user.max_user_namespaces, value: "0"}
+  - id: RHEL-09-213110
+    title: Data in memory cannot be run as code
+    title_ko: 메모리의 데이터를 코드로 실행할 수 없음
+    severity: medium
+    area: services
+    checks: [kernel.processor-nx, kernel.no-boot-argument]
+    params:
+      kernel.no-boot-argument: {name: noexec}
   - id: RHEL-09-213115
     title: kdump cannot be started
     title_ko: kdump를 시작할 수 없음
@@ -566,6 +703,14 @@ controls:
     checks: [files.mount-option]
     params:
       files.mount-option: {mount: /var/tmp nosuid}
+  - id: RHEL-09-231195
+    title: The kernel module for the file system cramfs cannot be loaded
+    title_ko: cramfs 파일 시스템 커널 모듈을 불러올 수 없음
+    severity: low
+    area: services
+    checks: [kernel.module-blocked]
+    params:
+      kernel.module-blocked: {name: cramfs}
   - id: RHEL-09-231200
     title: Local disks other than that of / are mounted with nodev, so device files do not work
     title_ko: /를 제외한 로컬 디스크에 nodev 옵션이 있어 장치 파일이 동작하지 않음
@@ -1238,6 +1383,22 @@ controls:
     params:
       ssh.setting: {setting: x11uselocalhost, pattern: "yes"}
       ssh.match-setting: {setting: x11uselocalhost, pattern: "yes"}
+  - id: RHEL-09-291010
+    title: The kernel module for USB storage cannot be loaded
+    title_ko: USB 저장 장치 커널 모듈을 불러올 수 없음
+    severity: medium
+    area: services
+    checks: [kernel.module-blocked]
+    params:
+      kernel.module-blocked: {name: usb-storage}
+  - id: RHEL-09-291035
+    title: The kernel module for Bluetooth cannot be loaded
+    title_ko: 블루투스 커널 모듈을 불러올 수 없음
+    severity: medium
+    area: services
+    checks: [kernel.module-blocked]
+    params:
+      kernel.module-blocked: {name: bluetooth}
   - id: RHEL-09-411010
     title: A new password expires after 180 days
     title_ko: 새 비밀번호가 180일 뒤에 만료됨
@@ -1310,6 +1471,14 @@ controls:
     severity: high
     area: accounts
     checks: [accounts.uid0-only-root]
+  - id: RHEL-09-412040
+    title: An account has at most 10 sessions at a time
+    title_ko: 계정 하나의 동시 세션이 10개 이하임
+    severity: low
+    area: accounts
+    checks: [accounts.login-limit]
+    params:
+      accounts.login-limit: {item: maxlogins, pattern: "[0-9]|10"}
   - id: RHEL-09-412045
     title: The name used in a failed login is logged
     title_ko: 실패한 로그인에 쓰인 사용자 이름을 기록함
@@ -1364,6 +1533,38 @@ controls:
     checks: [packages.installed]
     params:
       packages.installed: {package: sudo}
+  - id: RHEL-09-432015
+    title: sudo asks for the password every time
+    title_ko: sudo가 매번 비밀번호를 물음
+    severity: medium
+    area: accounts
+    checks: [accounts.sudo-defaults]
+    params:
+      accounts.sudo-defaults: {setting: timestamp_timeout, value: "0"}
+  - id: RHEL-09-432020
+    title: sudo asks for the user's own password
+    title_ko: sudo가 사용자 자신의 비밀번호를 물음
+    severity: medium
+    area: accounts
+    checks: [accounts.sudo-defaults]
+    params:
+      accounts.sudo-defaults: {setting: targetpw, setting_2: rootpw, setting_3: runaspw, value: "off"}
+  - id: RHEL-09-432025
+    title: No setting turns off the password of sudo
+    title_ko: sudo의 비밀번호 확인을 끄는 설정이 없음
+    severity: medium
+    area: accounts
+    checks: [accounts.sudo-no-line]
+    params:
+      accounts.sudo-no-line: {kind: not_authenticate}
+  - id: RHEL-09-432030
+    title: sudo does not let everybody run everything
+    title_ko: 모든 사용자가 sudo로 모든 명령을 실행할 수 없음
+    severity: medium
+    area: accounts
+    checks: [accounts.sudo-no-line]
+    params:
+      accounts.sudo-no-line: {kind: everyone}
   - id: RHEL-09-433010
     title: fapolicyd is installed
     title_ko: fapolicyd가 설치되어 있음
@@ -1412,6 +1613,14 @@ controls:
     checks: [accounts.password-min-age]
     params:
       accounts.password-min-age: {min_days: 1}
+  - id: RHEL-09-611085
+    title: No sudo rule goes without a password
+    title_ko: 비밀번호 없이 쓰는 sudo 규칙이 없음
+    severity: medium
+    area: accounts
+    checks: [accounts.sudo-no-line]
+    params:
+      accounts.sudo-no-line: {kind: nopasswd}
   - id: RHEL-09-611090
     title: A password has at least 15 characters
     title_ko: 비밀번호가 15자 이상임
@@ -1484,6 +1693,14 @@ controls:
     checks: [accounts.login-defs-setting]
     params:
       accounts.login-defs-setting: {setting: ENCRYPT_METHOD, pattern: "SHA512"}
+  - id: RHEL-09-611145
+    title: The PAM service of sudo does not let anybody past the password
+    title_ko: sudo의 PAM 설정에 비밀번호 확인을 건너뛰게 하는 줄이 없음
+    severity: medium
+    area: accounts
+    checks: [accounts.sudo-no-line]
+    params:
+      accounts.sudo-no-line: {kind: pam_succeed_if}
   - id: RHEL-09-611155
     title: No account has an empty password
     title_ko: 비밀번호가 비어 있는 계정이 없음
@@ -1704,6 +1921,14 @@ controls:
     severity: medium
     area: logs
     checks: [audit.config-perms]
+  - id: RHEL-09-653120
+    title: The kernel queues enough audit events until auditd runs
+    title_ko: auditd가 시작되기 전까지 커널이 감사 이벤트를 충분히 보관함
+    severity: low
+    area: logs
+    checks: [kernel.boot-argument]
+    params:
+      kernel.boot-argument: {name: audit_backlog_limit, pattern: "819[2-9]|8[2-9][0-9]{2}|9[0-9]{3}|[1-9][0-9]{4,8}"}
   - id: RHEL-09-653130
     title: The audit daemon plugins are installed
     title_ko: 감사 데몬 플러그인(audispd-plugins)이 설치되어 있음

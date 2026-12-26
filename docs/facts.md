@@ -139,6 +139,27 @@ hostfs.ReadBindConfig keeps no string from them.
 | `bind.zones[].local` | bool | Local is true for the zones every installation defines for the host itself (localhost, 127.in-addr.arpa, ...). |
 | `bind.zones[].where` | string |  |
 
+## `boot`
+
+Boot are the `boot` facts: the arguments that the kernel is started with, now and at the next boot, and whether the processor can keep data
+from being run. Only these arguments are looked at, as others can hold secrets, such as the password of an iSCSI disk: audit,
+audit_backlog_limit, init_on_free, noexec, page_poison, pti, systemd.confirm_spawn and vsyscall.
+
+| Path | Type | |
+|---|---|---|
+| `boot.arguments` | map of setting | Arguments has for each argument (such as audit) what follows the = in every place that decides it: the running kernel (on a running host), each entry of the boot menu, and the file that the entry of the next installed kernel is made from, when there is one. The entries are those of the Boot Loader Specification (/boot/loader/entries), rescue entries included, and those written into grub.cfg. Of two arguments with one name in a place the last one counts. When the places do not agree, the value has all of theirs ("1 and not set"), and the source says which is where. "not set" is an argument that is not there, "no value" one without a =. pti is "on with nopti or mitigations=off" when one of these is beside it, as some kernels turn it off then. In the name of an entry, * stands for the ID of the machine. |
+| `boot.arguments{}.value` | string | Value is the effective value as text. |
+| `boot.arguments{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `boot.arguments{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+| `boot.grub_defaults` | map of setting | GrubDefaults says the same of /etc/default/grub: GRUB_CMDLINE_LINUX with GRUB_CMDLINE_LINUX_DEFAULT after it, from which grub2-mkconfig makes the arguments. |
+| `boot.grub_defaults{}.value` | string | Value is the effective value as text. |
+| `boot.grub_defaults{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `boot.grub_defaults{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+| `boot.processor` | map of setting | Processor has "nx" of a running host: "yes" when every processor has the feature that keeps data from being run as code, or is not of a kind (x86) that can lack it. |
+| `boot.processor{}.value` | string | Value is the effective value as text. |
+| `boot.processor{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `boot.processor{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+
 ## `filesystem`
 
 Filesystem are the `filesystem` facts: files of concern found by walking
@@ -278,6 +299,26 @@ Homes are the `homes` facts: the home directory of every account in
 | `homes.accounts[].startup_files[].dangling` | bool | Dangling is true for a symbolic link whose target does not exist: whoever creates the target controls the file. |
 | `homes.groups_known` | bool | GroupsKnown is not determined when who is in a group that can write one of these files is not known: the account has WritersUnsure then. |
 
+## `limits`
+
+Limits are the `limits` facts: what /etc/security/limits.conf and the *.conf files of limits.d say about an item, such as core, and whether logins get the
+limits.
+
+| Path | Type | |
+|---|---|---|
+| `limits.everyone` | map of setting | Everyone has for each item (core, maxlogins) the last line for the domain * with the type hard or -, "" and explicit false without one. A number, or "unlimited". |
+| `limits.everyone{}.value` | string | Value is the effective value as text. |
+| `limits.everyone{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `limits.everyone{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+| `limits.highest` | map of setting | Highest has for each item the highest value that any line sets, for whomever and of whatever type. A line without an item ("alice -") takes all limits away from someone, which is "unlimited". |
+| `limits.highest{}.value` | string | Value is the effective value as text. |
+| `limits.highest{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `limits.highest{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+| `limits.sessions` | map of setting | Sessions has "pam_limits": "yes" when the PAM sessions of login and of the SSH server have pam_limits.so with these files, "no" when one lacks it. |
+| `limits.sessions{}.value` | string | Value is the effective value as text. |
+| `limits.sessions{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `limits.sessions{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+
 ## `login_defs`
 
 LoginDefs are the `login_defs` facts: /etc/login.defs (shadow-utils).
@@ -316,6 +357,26 @@ confines something when it has a profile that is enforced.) The file says what t
 | `mac.kernel.apparmor` | bool | Apparmor is true when AppArmor is in the kernel and on (/sys/module/apparmor/parameters/enabled). |
 | `mac.kernel.selinux` | bool | Selinux is true when SELinux is in the kernel and on (selinuxfs in /proc/filesystems). |
 | `mac.kernel.selinux_permissive` | bool | SelinuxPermissive is true when SELinux only logs at the moment (/sys/fs/selinux/enforce is 0, as after `setenforce 0`). |
+
+## `modules`
+
+Modules are the `modules` facts: whether the configuration of modprobe keeps some modules of the kernel from being loaded, and whether they are loaded.
+The modules are atm, bluetooth, can, cramfs, firewire-core, sctp, tipc and usb-storage. A module that is built into the kernel is not one that can be kept out.
+
+| Path | Type | |
+|---|---|---|
+| `modules.install` | map of setting | Install is the program that modprobe runs in place of loading the module: /bin/false or /bin/true, "another command" (which is not shown), or "" and explicit false without a line. Of several lines the first counts, in the order of the names of the files. The source is a line in /etc/modprobe.d when one there says the same. |
+| `modules.install{}.value` | string | Value is the effective value as text. |
+| `modules.install{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `modules.install{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+| `modules.blacklist` | map of setting | Blacklist is "yes" when a line keeps the module from being loaded for a device or an alias, with the source as above, and "no" without one. |
+| `modules.blacklist{}.value` | string | Value is the effective value as text. |
+| `modules.blacklist{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `modules.blacklist{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+| `modules.loaded` | map of setting | Loaded says whether the running kernel has the module ("yes" or "no"). Empty for a mounted root. |
+| `modules.loaded{}.value` | string | Value is the effective value as text. |
+| `modules.loaded{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `modules.loaded{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
 
 ## `mounts`
 
@@ -715,6 +776,23 @@ Nor are variables that "systemctl set-environment" gives to systemd itself.
 | `sshd.algorithm_changes{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `sshd.algorithm_changes{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
 
+## `sudo`
+
+Sudo are the `sudo` facts: what /etc/sudoers and the files that it reads say about passwords and about who may do everything. No line is in them, only where
+it is. Rules that sudo gets from a directory service (LDAP, SSSD) are not looked at.
+
+| Path | Type | |
+|---|---|---|
+| `sudo.present` | bool | Present is false when there is no /etc/sudoers: without it, sudo runs nothing. |
+| `sudo.defaults` | map of setting | Defaults are timestamp_timeout, targetpw, rootpw and runaspw as Defaults lines set them: "on", "off" or the number. When the lines do not agree it has all of their values ("0 and 5"). Lines in files of /etc/sudoers.d that sudo passes over are among them. It says so when sudo reads none of the lines, when no line is for all users, or when the lines are in more than one file, for which the three about whose password is asked for count together. A setting without a line has an empty value and explicit false. |
+| `sudo.defaults{}.value` | string | Value is the effective value as text. |
+| `sudo.defaults{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `sudo.defaults{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+| `sudo.found` | map of setting | Found says whether ("yes" or "no") a line has nopasswd (the tag NOPASSWD), not_authenticate (!authenticate), everyone (all users may run all commands), or pam_succeed_if (in /etc/pam.d/sudo). The first three also look into files of /etc/sudoers.d that sudo passes over for their name, and the first two find the word anywhere outside of a comment. |
+| `sudo.found{}.value` | string | Value is the effective value as text. |
+| `sudo.found{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `sudo.found{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+
 ## `sysctl`
 
 Sysctl are the `sysctl` facts: the kernel parameters that checks read (sysctlKeys, not every parameter).
@@ -736,6 +814,17 @@ Sysctl are the `sysctl` facts: the kernel parameters that checks read (sysctlKey
 | `sysctl.saved{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `sysctl.saved{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
 | `sysctl.saved_not_applied` | list of string | SavedNotApplied are the parameters of Saved that no line surely sets at boot: the only lines are in a file that another one hides, in one that not every tool reads (a hidden file, an /etc/sysctl.conf that no link in sysctl.d leads to), or are wildcards, or a line takes the value out again, or ufw sets another value when it starts. |
+
+## `systemd_conf`
+
+SystemdConf are the `systemd_conf` facts: settings of systemd's own configuration files, not of units.
+
+| Path | Type | |
+|---|---|---|
+| `systemd_conf.settings` | map of setting | Settings are lines of a file and its drop-ins, by the name of the file and of the setting: system.CtrlAltDelBurstAction, coredump.ProcessSizeMax and coredump.Storage. Of several lines the last one that systemd reads counts. A setting without a line has an empty value and explicit false. |
+| `systemd_conf.settings{}.value` | string | Value is the effective value as text. |
+| `systemd_conf.settings{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `systemd_conf.settings{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
 
 ## `target`
 

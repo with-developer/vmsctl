@@ -1,0 +1,83 @@
+id: kernel.module-blocked
+version: 1
+title: The kernel module that the control names cannot be loaded
+title_ko: 점검 항목이 지정한 커널 모듈을 불러올 수 없음
+severity: medium
+description: >-
+  Checks that the files of /etc/modprobe.d keep the kernel module named by the parameter `name` (such as usb-storage) from being loaded, with both an `install` line whose command is /bin/false or /bin/true, and a `blacklist` line, and that the running kernel does not
+  have the module loaded. modprobe takes the first `install` line for a module, in the order of the names of the files in /etc, /run and /usr/lib: when that one runs another command, the check fails whatever the others say. Lines outside of
+  /etc/modprobe.d do not count for it, nor do files that modprobe does not read, such as /etc/modprobe.conf. root can still load a module with insmod. The profile that uses this check says which module. Only a profile sets the parameter. Not applicable to a container image.
+description_ko: >-
+  /etc/modprobe.d의 파일이 매개변수 `name`의 커널 모듈(예: usb-storage)을 불러오지 못하게 하는지 확인합니다. 명령이 /bin/false나 /bin/true인 `install` 줄과 `blacklist` 줄이 모두 있어야 하고, 실행 중인 커널에 그 모듈이 올라와 있지 않아야 합니다. modprobe는 /etc, /run, /usr/lib의
+  파일을 이름 순서로 읽어 모듈마다 첫 번째 `install` 줄을 사용하므로, 그 줄이 다른 명령을 실행하면 다른 줄이 어떻든 실패입니다. /etc/modprobe.d 밖의 줄과, /etc/modprobe.conf처럼 modprobe가 읽지 않는 파일은 인정하지 않습니다. root는 여전히 insmod로 모듈을 불러올 수 있습니다. 어느 모듈인지는 이
+  점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. 컨테이너 이미지에는 해당하지 않습니다.
+rationale: >-
+  The kernel loads a module on its own when a device is plugged in or a program asks for a protocol. Seldom used ones get less attention, and an unprivileged user can reach their faults that way.
+rationale_ko: >-
+  장치를 꽂거나 프로그램이 특정 프로토콜을 요청하면 커널이 모듈을 자동으로 불러옵니다. 잘 쓰이지 않는 모듈은 관리가 소홀한 경우가 많고, 일반 사용자도 이 경로로 모듈의 취약점에 접근할 수 있습니다.
+remediation: >-
+  Add the lines `install <module> /bin/false` and `blacklist <module>` to a file of /etc/modprobe.d whose name ends in .conf, take out other `install` lines for the module, and reboot (or unload it with
+  `modprobe -r <module>`) when it is loaded. Make sure first that nothing needs it: usb-storage is for USB disks, bluetooth for wireless keyboards and mice.
+remediation_ko: >-
+  /etc/modprobe.d에 이름이 .conf로 끝나는 파일을 만들어 `install 모듈 /bin/false`와 `blacklist 모듈` 줄을 추가하고, 같은 모듈의 다른 `install` 줄은 지우세요. 모듈이 이미 올라와 있으면 재부팅하거나 `modprobe -r 모듈`로 내리세요. 먼저 그 모듈이 필요한 곳이 없는지 확인하세요. usb-storage는 USB 디스크에,
+  bluetooth는 무선 키보드와 마우스에 쓰입니다.
+applies: >-
+  params.name != "" && !target.image
+params:
+  name: {type: string, default: "", description: "The module, for example usb-storage"}
+failure: >-
+  The files of /etc/modprobe.d do not have both lines that keep the module from being loaded, another line comes before them, or the kernel has the module loaded now.
+expect: >-
+  modules.install[params.name].value in ["/bin/false", "/bin/true"] && modules.install[params.name].source.startsWith("/etc/modprobe.d/") &&
+  modules.blacklist[params.name].value == "yes" && modules.blacklist[params.name].source.startsWith("/etc/modprobe.d/") &&
+  (!target.live || modules.loaded[params.name].value == "no")
+tests:
+  - name: both lines, and not loaded
+    params: {name: can}
+    facts:
+      target: {live: true}
+      modules: {install: {can: {value: /bin/false, explicit: true, source: "/etc/modprobe.d/can.conf:1"}}, blacklist: {can: {value: "yes", explicit: true, source: "/etc/modprobe.d/can.conf:2"}}, loaded: {can: {value: "no", explicit: true, source: /proc/modules}}}
+    want: PASS
+  - name: a mounted root
+    params: {name: can}
+    facts:
+      target: {live: false}
+      modules: {install: {can: {value: /bin/true, explicit: true, source: "/etc/modprobe.d/can.conf:1"}}, blacklist: {can: {value: "yes", explicit: true, source: "/etc/modprobe.d/can.conf:2"}}, loaded: {}}
+    want: PASS
+  - name: both lines, but loaded
+    params: {name: can}
+    facts:
+      target: {live: true}
+      modules: {install: {can: {value: /bin/false, explicit: true, source: "/etc/modprobe.d/can.conf:1"}}, blacklist: {can: {value: "yes", explicit: true, source: "/etc/modprobe.d/can.conf:2"}}, loaded: {can: {value: "yes", explicit: true, source: /proc/modules}}}
+    want: FAIL
+  - name: only the blacklist line
+    params: {name: sctp}
+    facts:
+      target: {live: false}
+      modules: {install: {sctp: {value: "", explicit: false, source: "no line of modprobe.d has install for sctp"}}, blacklist: {sctp: {value: "yes", explicit: true, source: "/etc/modprobe.d/sctp-blacklist.conf:1"}}, loaded: {}}
+    want: FAIL
+  - name: another command
+    params: {name: can}
+    facts:
+      target: {live: false}
+      modules: {install: {can: {value: another command, explicit: true, source: "/etc/modprobe.d/a.conf:1"}}, blacklist: {can: {value: "yes", explicit: true, source: "/etc/modprobe.d/can.conf:2"}}, loaded: {}}
+    want: FAIL
+  - name: a line that is gone after a reboot
+    params: {name: can}
+    facts:
+      target: {live: false}
+      modules: {install: {can: {value: /bin/false, explicit: true, source: "/run/modprobe.d/can.conf:1"}}, blacklist: {can: {value: "yes", explicit: true, source: "/etc/modprobe.d/can.conf:2"}}, loaded: {}}
+    want: FAIL
+  - name: a module that the facts do not have
+    params: {name: dccp}
+    input: absent
+    facts:
+      target: {live: false}
+      modules: {install: {}, blacklist: {}, loaded: {}}
+    want: ERROR
+  - name: a container image
+    params: {name: can}
+    facts:
+      target: {image: true}
+      modules: {install: {}, blacklist: {}, loaded: {}}
+    want: NOT_APPLICABLE

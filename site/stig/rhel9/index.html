@@ -4,15 +4,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>RHEL 9 STIG: the 268 controls vmsctl checks, and how to fix them — vmsctl</title>
-<meta name="description" content="The 268 controls of the DISA STIG for Red Hat Enterprise Linux 9 (V2R10) that vmsctl checks on a server: what each one looks at, why it matters and how to fix it. Not a complete STIG assessment.">
+<title>RHEL 9 STIG: the 296 controls vmsctl checks, and how to fix them — vmsctl</title>
+<meta name="description" content="The 296 controls of the DISA STIG for Red Hat Enterprise Linux 9 (V2R10) that vmsctl checks on a server: what each one looks at, why it matters and how to fix it. Not a complete STIG assessment.">
 <meta name="color-scheme" content="light dark">
 <link rel="canonical" href="https://with-developer.github.io/vmsctl/stig/rhel9/">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="vmsctl">
 <meta property="og:locale" content="en_US">
-<meta property="og:title" content="RHEL 9 STIG: the 268 controls vmsctl checks, and how to fix them — vmsctl">
-<meta property="og:description" content="The 268 controls of the DISA STIG for Red Hat Enterprise Linux 9 (V2R10) that vmsctl checks on a server: what each one looks at, why it matters and how to fix it. Not a complete STIG assessment.">
+<meta property="og:title" content="RHEL 9 STIG: the 296 controls vmsctl checks, and how to fix them — vmsctl">
+<meta property="og:description" content="The 296 controls of the DISA STIG for Red Hat Enterprise Linux 9 (V2R10) that vmsctl checks on a server: what each one looks at, why it matters and how to fix it. Not a complete STIG assessment.">
 <meta property="og:url" content="https://with-developer.github.io/vmsctl/stig/rhel9/">
 <link rel="stylesheet" href="../../style.css">
 </head>
@@ -28,18 +28,25 @@
 </header>
 <main>
 <article class="wrap doc">
-<h1>RHEL 9 STIG: the 268 controls vmsctl checks</h1>
-<p class="lead">These are 268 of the 445 controls of the DISA Security Technical Implementation Guide for Red Hat Enterprise Linux 9 (V2R10) that <code>vmsctl</code> can decide by reading the host, each with what it looks at, why it matters and how to fix it. <strong>This is not a complete STIG assessment:</strong> the other controls (the owners and modes of commands and libraries, FIPS and the crypto policies, sudo, the boot loader, the graphical session, ...) are not checked yet. The control IDs and importance are the STIG's, a US government work; the titles and texts are vmsctl's own. A check is mapped only when it decides what the STIG requires, or more; the documentation lists the few differences. It applies to RHEL 9 and its rebuilds Rocky Linux 9 and AlmaLinux 9; on any other host every control is not applicable.</p>
+<h1>RHEL 9 STIG: the 296 controls vmsctl checks</h1>
+<p class="lead">These are 296 of the 445 controls of the DISA Security Technical Implementation Guide for Red Hat Enterprise Linux 9 (V2R10) that <code>vmsctl</code> can decide by reading the host, each with what it looks at, why it matters and how to fix it. <strong>This is not a complete STIG assessment:</strong> the other controls (the owners and modes of commands and libraries, FIPS and the crypto policies, the graphical session, ...) are not checked yet. The control IDs and importance are the STIG's, a US government work; the titles and texts are vmsctl's own. A check is mapped only when it decides what the STIG requires, or more; the documentation lists the few differences. It applies to RHEL 9 and its rebuilds Rocky Linux 9 and AlmaLinux 9; on any other host every control is not applicable.</p>
 <pre class="cmd" tabindex="0"><code>curl -fsSL https://raw.githubusercontent.com/with-developer/vmsctl/main/install.sh | sh
 sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p class="muted">Every result carries its evidence (the value, the file and the line); <code>vmsctl explain RHEL-09-255045</code> prints a control in the terminal. What the profile covers: <a href="https://github.com/with-developer/vmsctl/blob/main/docs/stig.md">docs/stig.md</a>. About the tool: <a href="../../">vmsctl</a>.</p>
 <nav class="toc" aria-label="Controls">
 <ul>
 <li><a href="#rhel-09-211040"><b>RHEL-09-211040</b> The systemd journal is running</a></li>
+<li><a href="#rhel-09-211045"><b>RHEL-09-211045</b> Ctrl-Alt-Delete pressed again and again does not reboot the host</a></li>
 <li><a href="#rhel-09-211050"><b>RHEL-09-211050</b> Ctrl-Alt-Delete does not reboot the host</a></li>
 <li><a href="#rhel-09-211055"><b>RHEL-09-211055</b> The debug shell cannot be started</a></li>
+<li><a href="#rhel-09-212015"><b>RHEL-09-212015</b> Nobody can start systemd services one by one at the console</a></li>
 <li><a href="#rhel-09-212025"><b>RHEL-09-212025</b> The boot loader configuration grub.cfg has the group root</a></li>
 <li><a href="#rhel-09-212030"><b>RHEL-09-212030</b> root owns the boot loader configuration grub.cfg</a></li>
+<li><a href="#rhel-09-212035"><b>RHEL-09-212035</b> Programs get no vsyscall page</a></li>
+<li><a href="#rhel-09-212040"><b>RHEL-09-212040</b> The kernel overwrites pages of memory that are given back</a></li>
+<li><a href="#rhel-09-212045"><b>RHEL-09-212045</b> The kernel clears memory when it is given back</a></li>
+<li><a href="#rhel-09-212050"><b>RHEL-09-212050</b> The kernel keeps its page tables apart from those of programs</a></li>
+<li><a href="#rhel-09-212055"><b>RHEL-09-212055</b> Processes that start before auditd are audited too</a></li>
 <li><a href="#rhel-09-213010"><b>RHEL-09-213010</b> Kernel messages are restricted to privileged users</a></li>
 <li><a href="#rhel-09-213015"><b>RHEL-09-213015</b> Unprivileged users cannot profile the kernel</a></li>
 <li><a href="#rhel-09-213020"><b>RHEL-09-213020</b> No other kernel can be loaded for a later start</a></li>
@@ -47,10 +54,20 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <li><a href="#rhel-09-213030"><b>RHEL-09-213030</b> Hard links to files of others are restricted</a></li>
 <li><a href="#rhel-09-213035"><b>RHEL-09-213035</b> Symbolic links in shared directories are restricted</a></li>
 <li><a href="#rhel-09-213040"><b>RHEL-09-213040</b> The kernel stores no core dumps</a></li>
+<li><a href="#rhel-09-213045"><b>RHEL-09-213045</b> The kernel module for ATM cannot be loaded</a></li>
+<li><a href="#rhel-09-213050"><b>RHEL-09-213050</b> The kernel module for the CAN bus cannot be loaded</a></li>
+<li><a href="#rhel-09-213055"><b>RHEL-09-213055</b> The kernel module for FireWire cannot be loaded</a></li>
+<li><a href="#rhel-09-213060"><b>RHEL-09-213060</b> The kernel module for SCTP cannot be loaded</a></li>
+<li><a href="#rhel-09-213065"><b>RHEL-09-213065</b> The kernel module for TIPC cannot be loaded</a></li>
+<li><a href="#rhel-09-213070"><b>RHEL-09-213070</b> Programs are loaded at random addresses</a></li>
 <li><a href="#rhel-09-213075"><b>RHEL-09-213075</b> Unprivileged users cannot load BPF programs</a></li>
 <li><a href="#rhel-09-213080"><b>RHEL-09-213080</b> A process can trace only its descendants</a></li>
+<li><a href="#rhel-09-213085"><b>RHEL-09-213085</b> systemd-coredump handles no core dump of any size</a></li>
+<li><a href="#rhel-09-213090"><b>RHEL-09-213090</b> systemd-coredump stores no core dumps</a></li>
+<li><a href="#rhel-09-213095"><b>RHEL-09-213095</b> Programs of users write no core dumps</a></li>
 <li><a href="#rhel-09-213100"><b>RHEL-09-213100</b> systemd takes no core dumps</a></li>
 <li><a href="#rhel-09-213105"><b>RHEL-09-213105</b> User namespaces are off</a></li>
+<li><a href="#rhel-09-213110"><b>RHEL-09-213110</b> Data in memory cannot be run as code</a></li>
 <li><a href="#rhel-09-213115"><b>RHEL-09-213115</b> kdump cannot be started</a></li>
 <li><a href="#rhel-09-215010"><b>RHEL-09-215010</b> subscription-manager is installed</a></li>
 <li><a href="#rhel-09-215015"><b>RHEL-09-215015</b> No FTP server (vsftpd) is installed</a></li>
@@ -104,6 +121,7 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <li><a href="#rhel-09-231175"><b>RHEL-09-231175</b> /var/tmp is mounted with nodev, so device files do not work</a></li>
 <li><a href="#rhel-09-231180"><b>RHEL-09-231180</b> /var/tmp is mounted with noexec, so programs cannot be run</a></li>
 <li><a href="#rhel-09-231185"><b>RHEL-09-231185</b> /var/tmp is mounted with nosuid, so setuid and setgid bits have no effect</a></li>
+<li><a href="#rhel-09-231195"><b>RHEL-09-231195</b> The kernel module for the file system cramfs cannot be loaded</a></li>
 <li><a href="#rhel-09-231200"><b>RHEL-09-231200</b> Local disks other than that of / are mounted with nodev, so device files do not work</a></li>
 <li><a href="#rhel-09-232025"><b>RHEL-09-232025</b> /var/log is not writable by others (0755 or stricter)</a></li>
 <li><a href="#rhel-09-232030"><b>RHEL-09-232030</b> /var/log/messages is not readable by everyone (0640 or stricter)</a></li>
@@ -187,6 +205,8 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <li><a href="#rhel-09-255160"><b>RHEL-09-255160</b> SSH checks the permissions of the files it reads in home directories</a></li>
 <li><a href="#rhel-09-255165"><b>RHEL-09-255165</b> SSH shows a user the last login</a></li>
 <li><a href="#rhel-09-255175"><b>RHEL-09-255175</b> SSH binds forwarded X11 displays to the loopback address</a></li>
+<li><a href="#rhel-09-291010"><b>RHEL-09-291010</b> The kernel module for USB storage cannot be loaded</a></li>
+<li><a href="#rhel-09-291035"><b>RHEL-09-291035</b> The kernel module for Bluetooth cannot be loaded</a></li>
 <li><a href="#rhel-09-411010"><b>RHEL-09-411010</b> A new password expires after 180 days</a></li>
 <li><a href="#rhel-09-411020"><b>RHEL-09-411020</b> A new account gets a home directory</a></li>
 <li><a href="#rhel-09-411030"><b>RHEL-09-411030</b> Every account has its own UID</a></li>
@@ -197,6 +217,7 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <li><a href="#rhel-09-411085"><b>RHEL-09-411085</b> Failed logins are counted over at most 15 minutes</a></li>
 <li><a href="#rhel-09-411090"><b>RHEL-09-411090</b> A locked account stays locked until an administrator unlocks it</a></li>
 <li><a href="#rhel-09-411100"><b>RHEL-09-411100</b> Only root has UID 0</a></li>
+<li><a href="#rhel-09-412040"><b>RHEL-09-412040</b> An account has at most 10 sessions at a time</a></li>
 <li><a href="#rhel-09-412045"><b>RHEL-09-412045</b> The name used in a failed login is logged</a></li>
 <li><a href="#rhel-09-412050"><b>RHEL-09-412050</b> login.defs makes a failed console login wait at least four seconds</a></li>
 <li><a href="#rhel-09-412065"><b>RHEL-09-412065</b> login.defs sets the default umask to 077</a></li>
@@ -204,12 +225,17 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <li><a href="#rhel-09-431025"><b>RHEL-09-431025</b> The SELinux tools (policycoreutils) are installed</a></li>
 <li><a href="#rhel-09-431030"><b>RHEL-09-431030</b> The SELinux policy tools (policycoreutils-python-utils) are installed</a></li>
 <li><a href="#rhel-09-432010"><b>RHEL-09-432010</b> sudo is installed</a></li>
+<li><a href="#rhel-09-432015"><b>RHEL-09-432015</b> sudo asks for the password every time</a></li>
+<li><a href="#rhel-09-432020"><b>RHEL-09-432020</b> sudo asks for the user&#39;s own password</a></li>
+<li><a href="#rhel-09-432025"><b>RHEL-09-432025</b> No setting turns off the password of sudo</a></li>
+<li><a href="#rhel-09-432030"><b>RHEL-09-432030</b> sudo does not let everybody run everything</a></li>
 <li><a href="#rhel-09-433010"><b>RHEL-09-433010</b> fapolicyd is installed</a></li>
 <li><a href="#rhel-09-433015"><b>RHEL-09-433015</b> fapolicyd is running</a></li>
 <li><a href="#rhel-09-611060"><b>RHEL-09-611060</b> The password rules hold for root too</a></li>
 <li><a href="#rhel-09-611065"><b>RHEL-09-611065</b> A password has a lower-case letter</a></li>
 <li><a href="#rhel-09-611070"><b>RHEL-09-611070</b> A password has a digit</a></li>
 <li><a href="#rhel-09-611075"><b>RHEL-09-611075</b> A password cannot be changed again within a day</a></li>
+<li><a href="#rhel-09-611085"><b>RHEL-09-611085</b> No sudo rule goes without a password</a></li>
 <li><a href="#rhel-09-611090"><b>RHEL-09-611090</b> A password has at least 15 characters</a></li>
 <li><a href="#rhel-09-611100"><b>RHEL-09-611100</b> A password has a special character</a></li>
 <li><a href="#rhel-09-611105"><b>RHEL-09-611105</b> Passwords are checked against a dictionary</a></li>
@@ -219,6 +245,7 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <li><a href="#rhel-09-611125"><b>RHEL-09-611125</b> A password has the same character at most three times in a row</a></li>
 <li><a href="#rhel-09-611130"><b>RHEL-09-611130</b> A password has characters of all four classes</a></li>
 <li><a href="#rhel-09-611140"><b>RHEL-09-611140</b> login.defs hashes new passwords with SHA-512</a></li>
+<li><a href="#rhel-09-611145"><b>RHEL-09-611145</b> The PAM service of sudo does not let anybody past the password</a></li>
 <li><a href="#rhel-09-611155"><b>RHEL-09-611155</b> No account has an empty password</a></li>
 <li><a href="#rhel-09-611175"><b>RHEL-09-611175</b> The smart card service (pcsc-lite) is installed</a></li>
 <li><a href="#rhel-09-611180"><b>RHEL-09-611180</b> The smart card service waits for clients</a></li>
@@ -247,6 +274,7 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <li><a href="#rhel-09-653100"><b>RHEL-09-653100</b> Audit records have the names of users and system calls next to their numbers</a></li>
 <li><a href="#rhel-09-653105"><b>RHEL-09-653105</b> The audit daemon writes the audit log to the disk</a></li>
 <li><a href="#rhel-09-653110"><b>RHEL-09-653110</b> The audit rules and auditd.conf have no more permissions than 0600</a></li>
+<li><a href="#rhel-09-653120"><b>RHEL-09-653120</b> The kernel queues enough audit events until auditd runs</a></li>
 <li><a href="#rhel-09-653130"><b>RHEL-09-653130</b> The audit daemon plugins are installed</a></li>
 <li><a href="#rhel-09-654010"><b>RHEL-09-654010</b> Programs that run with the rights of root are audited</a></li>
 <li><a href="#rhel-09-654015"><b>RHEL-09-654015</b> Every change of file permissions is audited</a></li>
@@ -316,6 +344,17 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p class="muted">Values used for this control: <code>unit</code> = <code>systemd-journald.service</code></p>
 </div>
 </section>
+<section class="control" id="rhel-09-211045">
+<h2><span class="cid">RHEL-09-211045</span> Ctrl-Alt-Delete pressed again and again does not reboot the host</h2>
+<p class="meta">Importance <b class="sev-high">high (CAT I)</b></p>
+<div class="check">
+<h3><code>services.systemd-setting</code> systemd&#39;s configuration has the setting that the control names</h3>
+<p>Checks that a line of a configuration file of systemd in /etc sets the setting named by the parameter <code>setting</code> to exactly the value of <code>value</code>: system.CtrlAltDelBurstAction (/etc/systemd/system.conf), coredump.Storage or coredump.ProcessSizeMax (/etc/systemd/coredump.conf). Drop-ins (/etc/systemd/coredump.conf.d/*.conf and the like) are read after the file, in the order of their names, and the last line counts. A default does not count, nor does a line outside of /etc. With <code>core_dumps: &#34;yes&#34;</code> the check does not apply when the kernel stores no core dumps at all (kernel.core_pattern is <code>|/bin/false</code>). The files are read, not the running systemd: a change of system.conf counts after <code>systemctl daemon-reload</code>. The profile that uses this check says which setting and value. Only a profile sets the parameters. Not applicable to a container image.</p>
+<p><b>Why it matters.</b> A core dump holds the memory of a program, with the passwords and keys in it. With the defaults systemd also restarts the host at once when somebody at the console presses Ctrl-Alt-Delete seven times.</p>
+<p><b>How to fix it.</b> Set the line in the file or in a drop-in as the control asks, below its section ([Coredump] or [Manager]), for example <code>Storage=none</code>, and take out later lines that set another value. Run <code>systemctl daemon-reload</code> after a change of system.conf.</p>
+<p class="muted">Values used for this control: <code>setting</code> = <code>system.CtrlAltDelBurstAction</code>, <code>value</code> = <code>none</code></p>
+</div>
+</section>
 <section class="control" id="rhel-09-211050">
 <h2><span class="cid">RHEL-09-211050</span> Ctrl-Alt-Delete does not reboot the host</h2>
 <p class="meta">Importance <b class="sev-high">high (CAT I)</b></p>
@@ -338,6 +377,17 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p class="muted">Values used for this control: <code>unit</code> = <code>debug-shell.service</code></p>
 </div>
 </section>
+<section class="control" id="rhel-09-212015">
+<h2><span class="cid">RHEL-09-212015</span> Nobody can start systemd services one by one at the console</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>kernel.no-boot-argument</code> The kernel is started without the argument that the control names</h3>
+<p>Checks that the argument named by the parameter <code>name</code> (such as noexec) is nowhere among the arguments of the kernel, whatever its value: not in the running kernel of a running host, not in an entry of the boot menu (the files in /boot/loader/entries, the rescue entry included, and entries written into grub.cfg), and not in /etc/kernel/cmdline, from which the entry of the next installed kernel is made. systemd.confirm_spawn is also found with <code>rd.</code> before it. Without any entry, with a unified kernel image, or with a variable of GRUB whose value is not certain, the result is ERROR. The profile that uses this check says which argument. Only a profile sets the parameter. Not applicable to a container image.</p>
+<p><b>Why it matters.</b> An argument can turn a protection of the kernel off, or let whoever is at the console choose which services start.</p>
+<p><b>How to fix it.</b> Take the argument out of every entry with <code>grubby --update-kernel=ALL --remove-args=&#34;&lt;name&gt;&#34;</code>, which changes /etc/kernel/cmdline as well, out of /etc/default/grub, and reboot.</p>
+<p class="muted">Values used for this control: <code>name</code> = <code>systemd.confirm_spawn</code></p>
+</div>
+</section>
 <section class="control" id="rhel-09-212025">
 <h2><span class="cid">RHEL-09-212025</span> The boot loader configuration grub.cfg has the group root</h2>
 <p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
@@ -358,6 +408,61 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p><b>Why it matters.</b> Whoever owns a system file, or can write it, decides what it says: who has an account, what is logged, which program runs. A file with password hashes or logs must not be readable by everyone either.</p>
 <p><b>How to fix it.</b> Set what the evidence names on the listed file: <code>chown &lt;owner&gt; &lt;file&gt;</code>, <code>chgrp &lt;group&gt; &lt;file&gt;</code> or <code>chmod &lt;mode&gt; &lt;file&gt;</code>. On a directory a numeric mode such as <code>chmod 0755</code> leaves the setuid and setgid bits: remove special bits with <code>chmod u-s,g-s,-t &lt;directory&gt;</code>. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back all three.</p>
 <p class="muted">Values used for this control: <code>missing</code> = <code>not_applicable</code>, <code>owner</code> = <code>root</code>, <code>paths</code> = <code>/boot/grub2/grub.cfg</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-212035">
+<h2><span class="cid">RHEL-09-212035</span> Programs get no vsyscall page</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>kernel.boot-argument</code> The kernel is started with the argument that the control names</h3>
+<p>Checks that the kernel has the argument named by the parameter <code>name</code> (such as audit), with a value that matches the regular expression <code>pattern</code> as a whole: the running kernel of a running host, every entry of the boot menu (the files in /boot/loader/entries, the rescue entry included, and entries written into grub.cfg), and /etc/kernel/cmdline when it exists, from which the entry of the next installed kernel is made. With <code>grub_defaults: &#34;yes&#34;</code> also GRUB_CMDLINE_LINUX in /etc/default/grub (with GRUB_CMDLINE_LINUX_DEFAULT after it), from which grub2-mkconfig makes the arguments. Of two arguments with one name the last counts. <code>pti</code> does not count beside <code>nopti</code> or <code>mitigations=off</code>. Entries of other systems that os-prober found are passed over. Without any entry, with a unified kernel image, or with a variable of GRUB whose value is not certain, the result is ERROR. The profile that uses this check says which argument and value. Only a profile sets the parameters. Not applicable to a container image.</p>
+<p><b>Why it matters.</b> Some protections of the kernel can only be turned on when it starts, and one entry of the boot menu without the argument is enough to start it without them.</p>
+<p><b>How to fix it.</b> Add the argument to every entry with <code>grubby --update-kernel=ALL --args=&#34;&lt;name&gt;=&lt;value&gt;&#34;</code>, which changes /etc/kernel/cmdline as well, see to it that the line GRUB_CMDLINE_LINUX in /etc/default/grub has it, and reboot. An entry that is written in grub.cfg has to be changed in the file of /etc/grub.d that it comes from.</p>
+<p class="muted">Values used for this control: <code>grub_defaults</code> = <code>yes</code>, <code>name</code> = <code>vsyscall</code>, <code>pattern</code> = <code>none</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-212040">
+<h2><span class="cid">RHEL-09-212040</span> The kernel overwrites pages of memory that are given back</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>kernel.boot-argument</code> The kernel is started with the argument that the control names</h3>
+<p>Checks that the kernel has the argument named by the parameter <code>name</code> (such as audit), with a value that matches the regular expression <code>pattern</code> as a whole: the running kernel of a running host, every entry of the boot menu (the files in /boot/loader/entries, the rescue entry included, and entries written into grub.cfg), and /etc/kernel/cmdline when it exists, from which the entry of the next installed kernel is made. With <code>grub_defaults: &#34;yes&#34;</code> also GRUB_CMDLINE_LINUX in /etc/default/grub (with GRUB_CMDLINE_LINUX_DEFAULT after it), from which grub2-mkconfig makes the arguments. Of two arguments with one name the last counts. <code>pti</code> does not count beside <code>nopti</code> or <code>mitigations=off</code>. Entries of other systems that os-prober found are passed over. Without any entry, with a unified kernel image, or with a variable of GRUB whose value is not certain, the result is ERROR. The profile that uses this check says which argument and value. Only a profile sets the parameters. Not applicable to a container image.</p>
+<p><b>Why it matters.</b> Some protections of the kernel can only be turned on when it starts, and one entry of the boot menu without the argument is enough to start it without them.</p>
+<p><b>How to fix it.</b> Add the argument to every entry with <code>grubby --update-kernel=ALL --args=&#34;&lt;name&gt;=&lt;value&gt;&#34;</code>, which changes /etc/kernel/cmdline as well, see to it that the line GRUB_CMDLINE_LINUX in /etc/default/grub has it, and reboot. An entry that is written in grub.cfg has to be changed in the file of /etc/grub.d that it comes from.</p>
+<p class="muted">Values used for this control: <code>grub_defaults</code> = <code>yes</code>, <code>name</code> = <code>page_poison</code>, <code>pattern</code> = <code>1</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-212045">
+<h2><span class="cid">RHEL-09-212045</span> The kernel clears memory when it is given back</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>kernel.boot-argument</code> The kernel is started with the argument that the control names</h3>
+<p>Checks that the kernel has the argument named by the parameter <code>name</code> (such as audit), with a value that matches the regular expression <code>pattern</code> as a whole: the running kernel of a running host, every entry of the boot menu (the files in /boot/loader/entries, the rescue entry included, and entries written into grub.cfg), and /etc/kernel/cmdline when it exists, from which the entry of the next installed kernel is made. With <code>grub_defaults: &#34;yes&#34;</code> also GRUB_CMDLINE_LINUX in /etc/default/grub (with GRUB_CMDLINE_LINUX_DEFAULT after it), from which grub2-mkconfig makes the arguments. Of two arguments with one name the last counts. <code>pti</code> does not count beside <code>nopti</code> or <code>mitigations=off</code>. Entries of other systems that os-prober found are passed over. Without any entry, with a unified kernel image, or with a variable of GRUB whose value is not certain, the result is ERROR. The profile that uses this check says which argument and value. Only a profile sets the parameters. Not applicable to a container image.</p>
+<p><b>Why it matters.</b> Some protections of the kernel can only be turned on when it starts, and one entry of the boot menu without the argument is enough to start it without them.</p>
+<p><b>How to fix it.</b> Add the argument to every entry with <code>grubby --update-kernel=ALL --args=&#34;&lt;name&gt;=&lt;value&gt;&#34;</code>, which changes /etc/kernel/cmdline as well, see to it that the line GRUB_CMDLINE_LINUX in /etc/default/grub has it, and reboot. An entry that is written in grub.cfg has to be changed in the file of /etc/grub.d that it comes from.</p>
+<p class="muted">Values used for this control: <code>grub_defaults</code> = <code>yes</code>, <code>name</code> = <code>init_on_free</code>, <code>pattern</code> = <code>1</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-212050">
+<h2><span class="cid">RHEL-09-212050</span> The kernel keeps its page tables apart from those of programs</h2>
+<p class="meta">Importance <b class="sev-low">low (CAT III)</b></p>
+<div class="check">
+<h3><code>kernel.boot-argument</code> The kernel is started with the argument that the control names</h3>
+<p>Checks that the kernel has the argument named by the parameter <code>name</code> (such as audit), with a value that matches the regular expression <code>pattern</code> as a whole: the running kernel of a running host, every entry of the boot menu (the files in /boot/loader/entries, the rescue entry included, and entries written into grub.cfg), and /etc/kernel/cmdline when it exists, from which the entry of the next installed kernel is made. With <code>grub_defaults: &#34;yes&#34;</code> also GRUB_CMDLINE_LINUX in /etc/default/grub (with GRUB_CMDLINE_LINUX_DEFAULT after it), from which grub2-mkconfig makes the arguments. Of two arguments with one name the last counts. <code>pti</code> does not count beside <code>nopti</code> or <code>mitigations=off</code>. Entries of other systems that os-prober found are passed over. Without any entry, with a unified kernel image, or with a variable of GRUB whose value is not certain, the result is ERROR. The profile that uses this check says which argument and value. Only a profile sets the parameters. Not applicable to a container image.</p>
+<p><b>Why it matters.</b> Some protections of the kernel can only be turned on when it starts, and one entry of the boot menu without the argument is enough to start it without them.</p>
+<p><b>How to fix it.</b> Add the argument to every entry with <code>grubby --update-kernel=ALL --args=&#34;&lt;name&gt;=&lt;value&gt;&#34;</code>, which changes /etc/kernel/cmdline as well, see to it that the line GRUB_CMDLINE_LINUX in /etc/default/grub has it, and reboot. An entry that is written in grub.cfg has to be changed in the file of /etc/grub.d that it comes from.</p>
+<p class="muted">Values used for this control: <code>grub_defaults</code> = <code>yes</code>, <code>name</code> = <code>pti</code>, <code>pattern</code> = <code>on</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-212055">
+<h2><span class="cid">RHEL-09-212055</span> Processes that start before auditd are audited too</h2>
+<p class="meta">Importance <b class="sev-low">low (CAT III)</b></p>
+<div class="check">
+<h3><code>kernel.boot-argument</code> The kernel is started with the argument that the control names</h3>
+<p>Checks that the kernel has the argument named by the parameter <code>name</code> (such as audit), with a value that matches the regular expression <code>pattern</code> as a whole: the running kernel of a running host, every entry of the boot menu (the files in /boot/loader/entries, the rescue entry included, and entries written into grub.cfg), and /etc/kernel/cmdline when it exists, from which the entry of the next installed kernel is made. With <code>grub_defaults: &#34;yes&#34;</code> also GRUB_CMDLINE_LINUX in /etc/default/grub (with GRUB_CMDLINE_LINUX_DEFAULT after it), from which grub2-mkconfig makes the arguments. Of two arguments with one name the last counts. <code>pti</code> does not count beside <code>nopti</code> or <code>mitigations=off</code>. Entries of other systems that os-prober found are passed over. Without any entry, with a unified kernel image, or with a variable of GRUB whose value is not certain, the result is ERROR. The profile that uses this check says which argument and value. Only a profile sets the parameters. Not applicable to a container image.</p>
+<p><b>Why it matters.</b> Some protections of the kernel can only be turned on when it starts, and one entry of the boot menu without the argument is enough to start it without them.</p>
+<p><b>How to fix it.</b> Add the argument to every entry with <code>grubby --update-kernel=ALL --args=&#34;&lt;name&gt;=&lt;value&gt;&#34;</code>, which changes /etc/kernel/cmdline as well, see to it that the line GRUB_CMDLINE_LINUX in /etc/default/grub has it, and reboot. An entry that is written in grub.cfg has to be changed in the file of /etc/grub.d that it comes from.</p>
+<p class="muted">Values used for this control: <code>grub_defaults</code> = <code>yes</code>, <code>name</code> = <code>audit</code>, <code>pattern</code> = <code>1</code></p>
 </div>
 </section>
 <section class="control" id="rhel-09-213010">
@@ -436,6 +541,79 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p class="muted">Values used for this control: <code>name</code> = <code>kernel.core_pattern</code>, <code>value</code> = <code>|/bin/false</code></p>
 </div>
 </section>
+<section class="control" id="rhel-09-213045">
+<h2><span class="cid">RHEL-09-213045</span> The kernel module for ATM cannot be loaded</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>kernel.module-blocked</code> The kernel module that the control names cannot be loaded</h3>
+<p>Checks that the files of /etc/modprobe.d keep the kernel module named by the parameter <code>name</code> (such as usb-storage) from being loaded, with both an <code>install</code> line whose command is /bin/false or /bin/true, and a <code>blacklist</code> line, and that the running kernel does not have the module loaded. modprobe takes the first <code>install</code> line for a module, in the order of the names of the files in /etc, /run and /usr/lib: when that one runs another command, the check fails whatever the others say. Lines outside of /etc/modprobe.d do not count for it, nor do files that modprobe does not read, such as /etc/modprobe.conf. root can still load a module with insmod. The profile that uses this check says which module. Only a profile sets the parameter. Not applicable to a container image.</p>
+<p><b>Why it matters.</b> The kernel loads a module on its own when a device is plugged in or a program asks for a protocol. Seldom used ones get less attention, and an unprivileged user can reach their faults that way.</p>
+<p><b>How to fix it.</b> Add the lines <code>install &lt;module&gt; /bin/false</code> and <code>blacklist &lt;module&gt;</code> to a file of /etc/modprobe.d whose name ends in .conf, take out other <code>install</code> lines for the module, and reboot (or unload it with <code>modprobe -r &lt;module&gt;</code>) when it is loaded. Make sure first that nothing needs it: usb-storage is for USB disks, bluetooth for wireless keyboards and mice.</p>
+<p class="muted">Values used for this control: <code>name</code> = <code>atm</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-213050">
+<h2><span class="cid">RHEL-09-213050</span> The kernel module for the CAN bus cannot be loaded</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>kernel.module-blocked</code> The kernel module that the control names cannot be loaded</h3>
+<p>Checks that the files of /etc/modprobe.d keep the kernel module named by the parameter <code>name</code> (such as usb-storage) from being loaded, with both an <code>install</code> line whose command is /bin/false or /bin/true, and a <code>blacklist</code> line, and that the running kernel does not have the module loaded. modprobe takes the first <code>install</code> line for a module, in the order of the names of the files in /etc, /run and /usr/lib: when that one runs another command, the check fails whatever the others say. Lines outside of /etc/modprobe.d do not count for it, nor do files that modprobe does not read, such as /etc/modprobe.conf. root can still load a module with insmod. The profile that uses this check says which module. Only a profile sets the parameter. Not applicable to a container image.</p>
+<p><b>Why it matters.</b> The kernel loads a module on its own when a device is plugged in or a program asks for a protocol. Seldom used ones get less attention, and an unprivileged user can reach their faults that way.</p>
+<p><b>How to fix it.</b> Add the lines <code>install &lt;module&gt; /bin/false</code> and <code>blacklist &lt;module&gt;</code> to a file of /etc/modprobe.d whose name ends in .conf, take out other <code>install</code> lines for the module, and reboot (or unload it with <code>modprobe -r &lt;module&gt;</code>) when it is loaded. Make sure first that nothing needs it: usb-storage is for USB disks, bluetooth for wireless keyboards and mice.</p>
+<p class="muted">Values used for this control: <code>name</code> = <code>can</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-213055">
+<h2><span class="cid">RHEL-09-213055</span> The kernel module for FireWire cannot be loaded</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>kernel.module-blocked</code> The kernel module that the control names cannot be loaded</h3>
+<p>Checks that the files of /etc/modprobe.d keep the kernel module named by the parameter <code>name</code> (such as usb-storage) from being loaded, with both an <code>install</code> line whose command is /bin/false or /bin/true, and a <code>blacklist</code> line, and that the running kernel does not have the module loaded. modprobe takes the first <code>install</code> line for a module, in the order of the names of the files in /etc, /run and /usr/lib: when that one runs another command, the check fails whatever the others say. Lines outside of /etc/modprobe.d do not count for it, nor do files that modprobe does not read, such as /etc/modprobe.conf. root can still load a module with insmod. The profile that uses this check says which module. Only a profile sets the parameter. Not applicable to a container image.</p>
+<p><b>Why it matters.</b> The kernel loads a module on its own when a device is plugged in or a program asks for a protocol. Seldom used ones get less attention, and an unprivileged user can reach their faults that way.</p>
+<p><b>How to fix it.</b> Add the lines <code>install &lt;module&gt; /bin/false</code> and <code>blacklist &lt;module&gt;</code> to a file of /etc/modprobe.d whose name ends in .conf, take out other <code>install</code> lines for the module, and reboot (or unload it with <code>modprobe -r &lt;module&gt;</code>) when it is loaded. Make sure first that nothing needs it: usb-storage is for USB disks, bluetooth for wireless keyboards and mice.</p>
+<p class="muted">Values used for this control: <code>name</code> = <code>firewire-core</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-213060">
+<h2><span class="cid">RHEL-09-213060</span> The kernel module for SCTP cannot be loaded</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>kernel.module-blocked</code> The kernel module that the control names cannot be loaded</h3>
+<p>Checks that the files of /etc/modprobe.d keep the kernel module named by the parameter <code>name</code> (such as usb-storage) from being loaded, with both an <code>install</code> line whose command is /bin/false or /bin/true, and a <code>blacklist</code> line, and that the running kernel does not have the module loaded. modprobe takes the first <code>install</code> line for a module, in the order of the names of the files in /etc, /run and /usr/lib: when that one runs another command, the check fails whatever the others say. Lines outside of /etc/modprobe.d do not count for it, nor do files that modprobe does not read, such as /etc/modprobe.conf. root can still load a module with insmod. The profile that uses this check says which module. Only a profile sets the parameter. Not applicable to a container image.</p>
+<p><b>Why it matters.</b> The kernel loads a module on its own when a device is plugged in or a program asks for a protocol. Seldom used ones get less attention, and an unprivileged user can reach their faults that way.</p>
+<p><b>How to fix it.</b> Add the lines <code>install &lt;module&gt; /bin/false</code> and <code>blacklist &lt;module&gt;</code> to a file of /etc/modprobe.d whose name ends in .conf, take out other <code>install</code> lines for the module, and reboot (or unload it with <code>modprobe -r &lt;module&gt;</code>) when it is loaded. Make sure first that nothing needs it: usb-storage is for USB disks, bluetooth for wireless keyboards and mice.</p>
+<p class="muted">Values used for this control: <code>name</code> = <code>sctp</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-213065">
+<h2><span class="cid">RHEL-09-213065</span> The kernel module for TIPC cannot be loaded</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>kernel.module-blocked</code> The kernel module that the control names cannot be loaded</h3>
+<p>Checks that the files of /etc/modprobe.d keep the kernel module named by the parameter <code>name</code> (such as usb-storage) from being loaded, with both an <code>install</code> line whose command is /bin/false or /bin/true, and a <code>blacklist</code> line, and that the running kernel does not have the module loaded. modprobe takes the first <code>install</code> line for a module, in the order of the names of the files in /etc, /run and /usr/lib: when that one runs another command, the check fails whatever the others say. Lines outside of /etc/modprobe.d do not count for it, nor do files that modprobe does not read, such as /etc/modprobe.conf. root can still load a module with insmod. The profile that uses this check says which module. Only a profile sets the parameter. Not applicable to a container image.</p>
+<p><b>Why it matters.</b> The kernel loads a module on its own when a device is plugged in or a program asks for a protocol. Seldom used ones get less attention, and an unprivileged user can reach their faults that way.</p>
+<p><b>How to fix it.</b> Add the lines <code>install &lt;module&gt; /bin/false</code> and <code>blacklist &lt;module&gt;</code> to a file of /etc/modprobe.d whose name ends in .conf, take out other <code>install</code> lines for the module, and reboot (or unload it with <code>modprobe -r &lt;module&gt;</code>) when it is loaded. Make sure first that nothing needs it: usb-storage is for USB disks, bluetooth for wireless keyboards and mice.</p>
+<p class="muted">Values used for this control: <code>name</code> = <code>tipc</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-213070">
+<h2><span class="cid">RHEL-09-213070</span> Programs are loaded at random addresses</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>sysctl.parameter</code> A kernel parameter that the control names has the required value</h3>
+<p>Checks that the kernel parameter named by the parameter <code>name</code> (such as kernel.kexec_load_disabled) has exactly the value of the parameter <code>value</code>. On a running host the value is what the kernel reports; for a mounted root it is what the files of sysctl.d(5) set at boot (and, where ufw starts at boot, the file of its own that it applies then, /etc/ufw/sysctl.conf; where the two disagree, which value is left is not known: ERROR). A parameter they do not set has the kernel&#39;s default where every supported kernel has the same one (some of net.ipv4), and cannot be judged otherwise, nor can one that the kernel does not have (those of IPv6 where IPv6 is off). The profile that uses this check says which parameter and value. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> Many protections of the kernel and of its network stack are off, or weaker than a standard asks for, until a parameter turns them on.</p>
+<p><b>How to fix it.</b> Set the parameter to the value in a file of /etc/sysctl.d (for example <code>kernel.kexec_load_disabled = 1</code>) and apply it with <code>sysctl --system</code>.</p>
+<p class="muted">Values used for this control: <code>name</code> = <code>kernel.randomize_va_space</code>, <code>value</code> = <code>2</code></p>
+</div>
+<div class="check">
+<h3><code>sysctl.saved-parameter</code> A kernel parameter that the control names is saved in a configuration file</h3>
+<p>Checks that the files of sysctl.d(5) or /etc/sysctl.conf set the kernel parameter named by the parameter <code>name</code> (such as net.ipv4.tcp_syncookies) to the value of the parameter <code>value</code>, and that no line of them sets another value, also in a file that another one of the same name hides. The files are read on a running host too, whose kernel is a check of its own (sysctl.parameter). One of the lines has to be applied at boot: a line of a hidden file, of an /etc/sysctl.conf that systemd-sysctl does not read, or with a wildcard is not enough, nor is any line where ufw starts at boot and sets another value (in /etc/ufw/sysctl.conf). With <code>may_be_missing: &#34;yes&#34;</code> a parameter that no line sets passes. The profile that uses this check says which parameter and value. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> A value that only the running kernel has is gone after the next boot, and of two lines that disagree it takes a close look at the order of the files to tell which one counts.</p>
+<p><b>How to fix it.</b> Set the parameter to the value in one file of /etc/sysctl.d (for example <code>net.ipv4.tcp_syncookies = 1</code>), remove the lines that set another value from the other files of sysctl.d and from /etc/sysctl.conf, and apply the files with <code>sysctl --system</code>. Where ufw is on, set it to the same value in /etc/ufw/sysctl.conf if that file has the parameter.</p>
+<p class="muted">Values used for this control: <code>name</code> = <code>kernel.randomize_va_space</code>, <code>value</code> = <code>2</code></p>
+</div>
+</section>
 <section class="control" id="rhel-09-213075">
 <h2><span class="cid">RHEL-09-213075</span> Unprivileged users cannot load BPF programs</h2>
 <p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
@@ -458,6 +636,39 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p class="muted">Values used for this control: <code>name</code> = <code>kernel.yama.ptrace_scope</code>, <code>value</code> = <code>1</code></p>
 </div>
 </section>
+<section class="control" id="rhel-09-213085">
+<h2><span class="cid">RHEL-09-213085</span> systemd-coredump handles no core dump of any size</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>services.systemd-setting</code> systemd&#39;s configuration has the setting that the control names</h3>
+<p>Checks that a line of a configuration file of systemd in /etc sets the setting named by the parameter <code>setting</code> to exactly the value of <code>value</code>: system.CtrlAltDelBurstAction (/etc/systemd/system.conf), coredump.Storage or coredump.ProcessSizeMax (/etc/systemd/coredump.conf). Drop-ins (/etc/systemd/coredump.conf.d/*.conf and the like) are read after the file, in the order of their names, and the last line counts. A default does not count, nor does a line outside of /etc. With <code>core_dumps: &#34;yes&#34;</code> the check does not apply when the kernel stores no core dumps at all (kernel.core_pattern is <code>|/bin/false</code>). The files are read, not the running systemd: a change of system.conf counts after <code>systemctl daemon-reload</code>. The profile that uses this check says which setting and value. Only a profile sets the parameters. Not applicable to a container image.</p>
+<p><b>Why it matters.</b> A core dump holds the memory of a program, with the passwords and keys in it. With the defaults systemd also restarts the host at once when somebody at the console presses Ctrl-Alt-Delete seven times.</p>
+<p><b>How to fix it.</b> Set the line in the file or in a drop-in as the control asks, below its section ([Coredump] or [Manager]), for example <code>Storage=none</code>, and take out later lines that set another value. Run <code>systemctl daemon-reload</code> after a change of system.conf.</p>
+<p class="muted">Values used for this control: <code>core_dumps</code> = <code>yes</code>, <code>setting</code> = <code>coredump.ProcessSizeMax</code>, <code>value</code> = <code>0</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-213090">
+<h2><span class="cid">RHEL-09-213090</span> systemd-coredump stores no core dumps</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>services.systemd-setting</code> systemd&#39;s configuration has the setting that the control names</h3>
+<p>Checks that a line of a configuration file of systemd in /etc sets the setting named by the parameter <code>setting</code> to exactly the value of <code>value</code>: system.CtrlAltDelBurstAction (/etc/systemd/system.conf), coredump.Storage or coredump.ProcessSizeMax (/etc/systemd/coredump.conf). Drop-ins (/etc/systemd/coredump.conf.d/*.conf and the like) are read after the file, in the order of their names, and the last line counts. A default does not count, nor does a line outside of /etc. With <code>core_dumps: &#34;yes&#34;</code> the check does not apply when the kernel stores no core dumps at all (kernel.core_pattern is <code>|/bin/false</code>). The files are read, not the running systemd: a change of system.conf counts after <code>systemctl daemon-reload</code>. The profile that uses this check says which setting and value. Only a profile sets the parameters. Not applicable to a container image.</p>
+<p><b>Why it matters.</b> A core dump holds the memory of a program, with the passwords and keys in it. With the defaults systemd also restarts the host at once when somebody at the console presses Ctrl-Alt-Delete seven times.</p>
+<p><b>How to fix it.</b> Set the line in the file or in a drop-in as the control asks, below its section ([Coredump] or [Manager]), for example <code>Storage=none</code>, and take out later lines that set another value. Run <code>systemctl daemon-reload</code> after a change of system.conf.</p>
+<p class="muted">Values used for this control: <code>core_dumps</code> = <code>yes</code>, <code>setting</code> = <code>coredump.Storage</code>, <code>value</code> = <code>none</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-213095">
+<h2><span class="cid">RHEL-09-213095</span> Programs of users write no core dumps</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>accounts.login-limit</code> limits.conf limits every login as the control asks</h3>
+<p>Checks that /etc/security/limits.conf or a *.conf file of /etc/security/limits.d limits the item named by the parameter <code>item</code> (core or maxlogins) for everyone, with a line for the domain <code>*</code> with the type <code>hard</code> or <code>-</code> whose value matches the regular expression <code>pattern</code> as a whole, and that no line sets a higher value for anybody, whatever its type. A line that takes all limits away from an account (<code>alice -</code>) fails. The sessions of login and of the SSH server must have pam_limits.so, which sets the limits, and the SSH server must use PAM (<code>UsePAM yes</code>). With <code>core_dumps: &#34;yes&#34;</code> the check does not apply when the kernel stores no core dumps at all (kernel.core_pattern is <code>|/bin/false</code>). Services that systemd starts do not get these limits. The profile that uses this check says which item and value. Only a profile sets the parameters. Not applicable to a container image.</p>
+<p><b>Why it matters.</b> A core dump that a user&#39;s program leaves can hold passwords and keys, and sessions without a limit let one account use up what all others need.</p>
+<p><b>How to fix it.</b> Add a line for everyone to /etc/security/limits.conf or a .conf file of /etc/security/limits.d, for example <code>* hard core 0</code> or <code>* hard maxlogins 10</code>, and take out the lines with a higher value. It counts from the next login.</p>
+<p class="muted">Values used for this control: <code>core_dumps</code> = <code>yes</code>, <code>item</code> = <code>core</code>, <code>pattern</code> = <code>0</code></p>
+</div>
+</section>
 <section class="control" id="rhel-09-213100">
 <h2><span class="cid">RHEL-09-213100</span> systemd takes no core dumps</h2>
 <p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
@@ -478,6 +689,23 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p><b>Why it matters.</b> Many protections of the kernel and of its network stack are off, or weaker than a standard asks for, until a parameter turns them on.</p>
 <p><b>How to fix it.</b> Set the parameter to the value in a file of /etc/sysctl.d (for example <code>kernel.kexec_load_disabled = 1</code>) and apply it with <code>sysctl --system</code>.</p>
 <p class="muted">Values used for this control: <code>name</code> = <code>user.max_user_namespaces</code>, <code>value</code> = <code>0</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-213110">
+<h2><span class="cid">RHEL-09-213110</span> Data in memory cannot be run as code</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>kernel.processor-nx</code> The processor can keep data from being run as code</h3>
+<p>Checks that every x86 processor of the running host has the feature NX in /proc/cpuinfo. The kernel uses it on its own. Processors of another kind have no such feature that the firmware can turn off, and pass. For a mounted root the processor is not known: ERROR. Not applicable to a container image.</p>
+<p><b>Why it matters.</b> Without it, whoever can write into the memory of a program, by an overflow for example, can have the processor run what was written.</p>
+<p><b>How to fix it.</b> Turn the feature on in the firmware of the machine (called NX, XD or Execute Disable), or in the settings of the virtual machine.</p>
+</div>
+<div class="check">
+<h3><code>kernel.no-boot-argument</code> The kernel is started without the argument that the control names</h3>
+<p>Checks that the argument named by the parameter <code>name</code> (such as noexec) is nowhere among the arguments of the kernel, whatever its value: not in the running kernel of a running host, not in an entry of the boot menu (the files in /boot/loader/entries, the rescue entry included, and entries written into grub.cfg), and not in /etc/kernel/cmdline, from which the entry of the next installed kernel is made. systemd.confirm_spawn is also found with <code>rd.</code> before it. Without any entry, with a unified kernel image, or with a variable of GRUB whose value is not certain, the result is ERROR. The profile that uses this check says which argument. Only a profile sets the parameter. Not applicable to a container image.</p>
+<p><b>Why it matters.</b> An argument can turn a protection of the kernel off, or let whoever is at the console choose which services start.</p>
+<p><b>How to fix it.</b> Take the argument out of every entry with <code>grubby --update-kernel=ALL --remove-args=&#34;&lt;name&gt;&#34;</code>, which changes /etc/kernel/cmdline as well, out of /etc/default/grub, and reboot.</p>
+<p class="muted">Values used for this control: <code>name</code> = <code>noexec</code></p>
 </div>
 </section>
 <section class="control" id="rhel-09-213115">
@@ -1084,6 +1312,17 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p><b>Why it matters.</b> Where users can write, a device file gives access to a disk past the permissions of its files, a setuid file runs as its owner, and any program can be put and run. The options keep the kernel from honoring these on file systems that need none of them.</p>
 <p><b>How to fix it.</b> Add the option to the directory&#39;s line in /etc/fstab (or to Options= of its mount unit or drop-in, if the evidence names one), then run <code>systemctl daemon-reload</code> and <code>mount -o remount &lt;directory&gt;</code>. A directory without a file system of its own needs one first. For /dev/shm add a line: <code>tmpfs /dev/shm tmpfs defaults,nodev,nosuid,noexec 0 0</code>. Try noexec before you rely on it: some installers and services run programs from /tmp, /var/tmp or /home.</p>
 <p class="muted">Values used for this control: <code>mount</code> = <code>/var/tmp nosuid</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-231195">
+<h2><span class="cid">RHEL-09-231195</span> The kernel module for the file system cramfs cannot be loaded</h2>
+<p class="meta">Importance <b class="sev-low">low (CAT III)</b></p>
+<div class="check">
+<h3><code>kernel.module-blocked</code> The kernel module that the control names cannot be loaded</h3>
+<p>Checks that the files of /etc/modprobe.d keep the kernel module named by the parameter <code>name</code> (such as usb-storage) from being loaded, with both an <code>install</code> line whose command is /bin/false or /bin/true, and a <code>blacklist</code> line, and that the running kernel does not have the module loaded. modprobe takes the first <code>install</code> line for a module, in the order of the names of the files in /etc, /run and /usr/lib: when that one runs another command, the check fails whatever the others say. Lines outside of /etc/modprobe.d do not count for it, nor do files that modprobe does not read, such as /etc/modprobe.conf. root can still load a module with insmod. The profile that uses this check says which module. Only a profile sets the parameter. Not applicable to a container image.</p>
+<p><b>Why it matters.</b> The kernel loads a module on its own when a device is plugged in or a program asks for a protocol. Seldom used ones get less attention, and an unprivileged user can reach their faults that way.</p>
+<p><b>How to fix it.</b> Add the lines <code>install &lt;module&gt; /bin/false</code> and <code>blacklist &lt;module&gt;</code> to a file of /etc/modprobe.d whose name ends in .conf, take out other <code>install</code> lines for the module, and reboot (or unload it with <code>modprobe -r &lt;module&gt;</code>) when it is loaded. Make sure first that nothing needs it: usb-storage is for USB disks, bluetooth for wireless keyboards and mice.</p>
+<p class="muted">Values used for this control: <code>name</code> = <code>cramfs</code></p>
 </div>
 </section>
 <section class="control" id="rhel-09-231200">
@@ -2246,6 +2485,28 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p><b>A person decides.</b> Logins through this SSH server are not checked: vmsctl reads only the configuration of OpenSSH. Check in its options and configuration what this control asks for, or turn it off.</p>
 </div>
 </section>
+<section class="control" id="rhel-09-291010">
+<h2><span class="cid">RHEL-09-291010</span> The kernel module for USB storage cannot be loaded</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>kernel.module-blocked</code> The kernel module that the control names cannot be loaded</h3>
+<p>Checks that the files of /etc/modprobe.d keep the kernel module named by the parameter <code>name</code> (such as usb-storage) from being loaded, with both an <code>install</code> line whose command is /bin/false or /bin/true, and a <code>blacklist</code> line, and that the running kernel does not have the module loaded. modprobe takes the first <code>install</code> line for a module, in the order of the names of the files in /etc, /run and /usr/lib: when that one runs another command, the check fails whatever the others say. Lines outside of /etc/modprobe.d do not count for it, nor do files that modprobe does not read, such as /etc/modprobe.conf. root can still load a module with insmod. The profile that uses this check says which module. Only a profile sets the parameter. Not applicable to a container image.</p>
+<p><b>Why it matters.</b> The kernel loads a module on its own when a device is plugged in or a program asks for a protocol. Seldom used ones get less attention, and an unprivileged user can reach their faults that way.</p>
+<p><b>How to fix it.</b> Add the lines <code>install &lt;module&gt; /bin/false</code> and <code>blacklist &lt;module&gt;</code> to a file of /etc/modprobe.d whose name ends in .conf, take out other <code>install</code> lines for the module, and reboot (or unload it with <code>modprobe -r &lt;module&gt;</code>) when it is loaded. Make sure first that nothing needs it: usb-storage is for USB disks, bluetooth for wireless keyboards and mice.</p>
+<p class="muted">Values used for this control: <code>name</code> = <code>usb-storage</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-291035">
+<h2><span class="cid">RHEL-09-291035</span> The kernel module for Bluetooth cannot be loaded</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>kernel.module-blocked</code> The kernel module that the control names cannot be loaded</h3>
+<p>Checks that the files of /etc/modprobe.d keep the kernel module named by the parameter <code>name</code> (such as usb-storage) from being loaded, with both an <code>install</code> line whose command is /bin/false or /bin/true, and a <code>blacklist</code> line, and that the running kernel does not have the module loaded. modprobe takes the first <code>install</code> line for a module, in the order of the names of the files in /etc, /run and /usr/lib: when that one runs another command, the check fails whatever the others say. Lines outside of /etc/modprobe.d do not count for it, nor do files that modprobe does not read, such as /etc/modprobe.conf. root can still load a module with insmod. The profile that uses this check says which module. Only a profile sets the parameter. Not applicable to a container image.</p>
+<p><b>Why it matters.</b> The kernel loads a module on its own when a device is plugged in or a program asks for a protocol. Seldom used ones get less attention, and an unprivileged user can reach their faults that way.</p>
+<p><b>How to fix it.</b> Add the lines <code>install &lt;module&gt; /bin/false</code> and <code>blacklist &lt;module&gt;</code> to a file of /etc/modprobe.d whose name ends in .conf, take out other <code>install</code> lines for the module, and reboot (or unload it with <code>modprobe -r &lt;module&gt;</code>) when it is loaded. Make sure first that nothing needs it: usb-storage is for USB disks, bluetooth for wireless keyboards and mice.</p>
+<p class="muted">Values used for this control: <code>name</code> = <code>bluetooth</code></p>
+</div>
+</section>
 <section class="control" id="rhel-09-411010">
 <h2><span class="cid">RHEL-09-411010</span> A new password expires after 180 days</h2>
 <p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
@@ -2352,6 +2613,17 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p><b>How to fix it.</b> Give the account another UID (usermod -u) or remove it.</p>
 </div>
 </section>
+<section class="control" id="rhel-09-412040">
+<h2><span class="cid">RHEL-09-412040</span> An account has at most 10 sessions at a time</h2>
+<p class="meta">Importance <b class="sev-low">low (CAT III)</b></p>
+<div class="check">
+<h3><code>accounts.login-limit</code> limits.conf limits every login as the control asks</h3>
+<p>Checks that /etc/security/limits.conf or a *.conf file of /etc/security/limits.d limits the item named by the parameter <code>item</code> (core or maxlogins) for everyone, with a line for the domain <code>*</code> with the type <code>hard</code> or <code>-</code> whose value matches the regular expression <code>pattern</code> as a whole, and that no line sets a higher value for anybody, whatever its type. A line that takes all limits away from an account (<code>alice -</code>) fails. The sessions of login and of the SSH server must have pam_limits.so, which sets the limits, and the SSH server must use PAM (<code>UsePAM yes</code>). With <code>core_dumps: &#34;yes&#34;</code> the check does not apply when the kernel stores no core dumps at all (kernel.core_pattern is <code>|/bin/false</code>). Services that systemd starts do not get these limits. The profile that uses this check says which item and value. Only a profile sets the parameters. Not applicable to a container image.</p>
+<p><b>Why it matters.</b> A core dump that a user&#39;s program leaves can hold passwords and keys, and sessions without a limit let one account use up what all others need.</p>
+<p><b>How to fix it.</b> Add a line for everyone to /etc/security/limits.conf or a .conf file of /etc/security/limits.d, for example <code>* hard core 0</code> or <code>* hard maxlogins 10</code>, and take out the lines with a higher value. It counts from the next login.</p>
+<p class="muted">Values used for this control: <code>item</code> = <code>maxlogins</code>, <code>pattern</code> = <code>[0-9]|10</code></p>
+</div>
+</section>
 <section class="control" id="rhel-09-412045">
 <h2><span class="cid">RHEL-09-412045</span> The name used in a failed login is logged</h2>
 <p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
@@ -2428,6 +2700,50 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p class="muted">Values used for this control: <code>package</code> = <code>sudo</code></p>
 </div>
 </section>
+<section class="control" id="rhel-09-432015">
+<h2><span class="cid">RHEL-09-432015</span> sudo asks for the password every time</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>accounts.sudo-defaults</code> sudo has the Defaults that the control names</h3>
+<p>Checks that the sudoers files have a <code>Defaults</code> line for all users that sets the setting named by the parameter <code>setting</code> (timestamp_timeout, targetpw, rootpw or runaspw) to <code>value</code> (&#34;off&#34; for one with <code>!</code> before it), and that no line, also one for a single user, host or command, sets another value. sudo&#39;s own default does not count, nor does a line that only a file has which sudo passes over (one with a dot in its name, or that others than root can write to), but another value there fails too. The lines have to be in one file. A control can name two more settings with the same value (<code>setting_2</code>, <code>setting_3</code>). /etc/sudoers and what it includes is read, not the rules that sudo may get from LDAP or SSSD. The profile that uses this check says which settings and value. Only a profile sets the parameters. Not applicable without /etc/sudoers.</p>
+<p><b>Why it matters.</b> For some minutes after a password sudo asks for none, so whoever finds the terminal unlocked, or runs a program in the session, is root. With rootpw, targetpw or runaspw users need the password of another account, which then many people know.</p>
+<p><b>How to fix it.</b> Add the line with <code>visudo</code> to /etc/sudoers or to one file of /etc/sudoers.d, for example <code>Defaults timestamp_timeout=0</code> or <code>Defaults !targetpw</code>, and take out the others for the same setting.</p>
+<p class="muted">Values used for this control: <code>setting</code> = <code>timestamp_timeout</code>, <code>value</code> = <code>0</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-432020">
+<h2><span class="cid">RHEL-09-432020</span> sudo asks for the user&#39;s own password</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>accounts.sudo-defaults</code> sudo has the Defaults that the control names</h3>
+<p>Checks that the sudoers files have a <code>Defaults</code> line for all users that sets the setting named by the parameter <code>setting</code> (timestamp_timeout, targetpw, rootpw or runaspw) to <code>value</code> (&#34;off&#34; for one with <code>!</code> before it), and that no line, also one for a single user, host or command, sets another value. sudo&#39;s own default does not count, nor does a line that only a file has which sudo passes over (one with a dot in its name, or that others than root can write to), but another value there fails too. The lines have to be in one file. A control can name two more settings with the same value (<code>setting_2</code>, <code>setting_3</code>). /etc/sudoers and what it includes is read, not the rules that sudo may get from LDAP or SSSD. The profile that uses this check says which settings and value. Only a profile sets the parameters. Not applicable without /etc/sudoers.</p>
+<p><b>Why it matters.</b> For some minutes after a password sudo asks for none, so whoever finds the terminal unlocked, or runs a program in the session, is root. With rootpw, targetpw or runaspw users need the password of another account, which then many people know.</p>
+<p><b>How to fix it.</b> Add the line with <code>visudo</code> to /etc/sudoers or to one file of /etc/sudoers.d, for example <code>Defaults timestamp_timeout=0</code> or <code>Defaults !targetpw</code>, and take out the others for the same setting.</p>
+<p class="muted">Values used for this control: <code>setting</code> = <code>targetpw</code>, <code>setting_2</code> = <code>rootpw</code>, <code>setting_3</code> = <code>runaspw</code>, <code>value</code> = <code>off</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-432025">
+<h2><span class="cid">RHEL-09-432025</span> No setting turns off the password of sudo</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>accounts.sudo-no-line</code> The sudo configuration has no line of the kind that the control names</h3>
+<p>Checks that no line of the sudo configuration is of the kind named by the parameter <code>kind</code>: nopasswd (NOPASSWD, commands without a password), not_authenticate (<code>!authenticate</code>, the same as a Defaults setting), everyone (all users may run all commands, also by an alias), or pam_succeed_if (a line of /etc/pam.d/sudo with pam_succeed_if, which can let somebody in without a password). Comments do not count. /etc/sudoers and what it includes is read, and the files of /etc/sudoers.d that sudo passes over for their name (a dot, or ~ at the end) too, as they count again once renamed. Rules that sudo may get from LDAP or SSSD are not looked at. The evidence names the line and does not show it. The profile that uses this check says which kind. Only a profile sets the parameter. Not applicable without /etc/sudoers.</p>
+<p><b>Why it matters.</b> Without a password, whoever gets into the session of an administrator, or runs a program in it, is root.</p>
+<p><b>How to fix it.</b> Take the line out with <code>visudo</code> (or <code>visudo -f &lt;file&gt;</code>), or put a # before it. Make sure first that automation such as a configuration management tool has another way in.</p>
+<p class="muted">Values used for this control: <code>kind</code> = <code>not_authenticate</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-432030">
+<h2><span class="cid">RHEL-09-432030</span> sudo does not let everybody run everything</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>accounts.sudo-no-line</code> The sudo configuration has no line of the kind that the control names</h3>
+<p>Checks that no line of the sudo configuration is of the kind named by the parameter <code>kind</code>: nopasswd (NOPASSWD, commands without a password), not_authenticate (<code>!authenticate</code>, the same as a Defaults setting), everyone (all users may run all commands, also by an alias), or pam_succeed_if (a line of /etc/pam.d/sudo with pam_succeed_if, which can let somebody in without a password). Comments do not count. /etc/sudoers and what it includes is read, and the files of /etc/sudoers.d that sudo passes over for their name (a dot, or ~ at the end) too, as they count again once renamed. Rules that sudo may get from LDAP or SSSD are not looked at. The evidence names the line and does not show it. The profile that uses this check says which kind. Only a profile sets the parameter. Not applicable without /etc/sudoers.</p>
+<p><b>Why it matters.</b> Without a password, whoever gets into the session of an administrator, or runs a program in it, is root.</p>
+<p><b>How to fix it.</b> Take the line out with <code>visudo</code> (or <code>visudo -f &lt;file&gt;</code>), or put a # before it. Make sure first that automation such as a configuration management tool has another way in.</p>
+<p class="muted">Values used for this control: <code>kind</code> = <code>everyone</code></p>
+</div>
+</section>
 <section class="control" id="rhel-09-433010">
 <h2><span class="cid">RHEL-09-433010</span> fapolicyd is installed</h2>
 <p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
@@ -2492,6 +2808,17 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p><b>Why it matters.</b> Without a minimum age, a user can cycle through passwords in minutes to get back to the old one and defeat the password history.</p>
 <p><b>How to fix it.</b> Set <code>PASS_MIN_DAYS 1</code> (or more) in /etc/login.defs.</p>
 <p class="muted">Values used for this control: <code>min_days</code> = <code>1</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-611085">
+<h2><span class="cid">RHEL-09-611085</span> No sudo rule goes without a password</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>accounts.sudo-no-line</code> The sudo configuration has no line of the kind that the control names</h3>
+<p>Checks that no line of the sudo configuration is of the kind named by the parameter <code>kind</code>: nopasswd (NOPASSWD, commands without a password), not_authenticate (<code>!authenticate</code>, the same as a Defaults setting), everyone (all users may run all commands, also by an alias), or pam_succeed_if (a line of /etc/pam.d/sudo with pam_succeed_if, which can let somebody in without a password). Comments do not count. /etc/sudoers and what it includes is read, and the files of /etc/sudoers.d that sudo passes over for their name (a dot, or ~ at the end) too, as they count again once renamed. Rules that sudo may get from LDAP or SSSD are not looked at. The evidence names the line and does not show it. The profile that uses this check says which kind. Only a profile sets the parameter. Not applicable without /etc/sudoers.</p>
+<p><b>Why it matters.</b> Without a password, whoever gets into the session of an administrator, or runs a program in it, is root.</p>
+<p><b>How to fix it.</b> Take the line out with <code>visudo</code> (or <code>visudo -f &lt;file&gt;</code>), or put a # before it. Make sure first that automation such as a configuration management tool has another way in.</p>
+<p class="muted">Values used for this control: <code>kind</code> = <code>nopasswd</code></p>
 </div>
 </section>
 <section class="control" id="rhel-09-611090">
@@ -2591,6 +2918,17 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p><b>Why it matters.</b> shadow-utils takes the defaults for new accounts, new files and new passwords from login.defs: a control that fixes one of them is met only when the file says so.</p>
 <p><b>How to fix it.</b> Set the setting to the required value in /etc/login.defs (for example <code>UMASK 077</code> or <code>ENCRYPT_METHOD SHA512</code>).</p>
 <p class="muted">Values used for this control: <code>pattern</code> = <code>SHA512</code>, <code>setting</code> = <code>ENCRYPT_METHOD</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-611145">
+<h2><span class="cid">RHEL-09-611145</span> The PAM service of sudo does not let anybody past the password</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>accounts.sudo-no-line</code> The sudo configuration has no line of the kind that the control names</h3>
+<p>Checks that no line of the sudo configuration is of the kind named by the parameter <code>kind</code>: nopasswd (NOPASSWD, commands without a password), not_authenticate (<code>!authenticate</code>, the same as a Defaults setting), everyone (all users may run all commands, also by an alias), or pam_succeed_if (a line of /etc/pam.d/sudo with pam_succeed_if, which can let somebody in without a password). Comments do not count. /etc/sudoers and what it includes is read, and the files of /etc/sudoers.d that sudo passes over for their name (a dot, or ~ at the end) too, as they count again once renamed. Rules that sudo may get from LDAP or SSSD are not looked at. The evidence names the line and does not show it. The profile that uses this check says which kind. Only a profile sets the parameter. Not applicable without /etc/sudoers.</p>
+<p><b>Why it matters.</b> Without a password, whoever gets into the session of an administrator, or runs a program in it, is root.</p>
+<p><b>How to fix it.</b> Take the line out with <code>visudo</code> (or <code>visudo -f &lt;file&gt;</code>), or put a # before it. Make sure first that automation such as a configuration management tool has another way in.</p>
+<p class="muted">Values used for this control: <code>kind</code> = <code>pam_succeed_if</code></p>
 </div>
 </section>
 <section class="control" id="rhel-09-611155">
@@ -2904,6 +3242,17 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p>Checks that the audit rules (/etc/audit/rules.d/*.rules and /etc/audit/audit.rules) and /etc/audit/auditd.conf have no more permissions than 0600. The owner is not looked at. Not applicable when none of them exists.</p>
 <p><b>Why it matters.</b> Who can read the rules knows what is not recorded, and who can write them decides it.</p>
 <p><b>How to fix it.</b> Run <code>chmod 0600 /etc/audit/rules.d/*.rules /etc/audit/audit.rules /etc/audit/auditd.conf</code>.</p>
+</div>
+</section>
+<section class="control" id="rhel-09-653120">
+<h2><span class="cid">RHEL-09-653120</span> The kernel queues enough audit events until auditd runs</h2>
+<p class="meta">Importance <b class="sev-low">low (CAT III)</b></p>
+<div class="check">
+<h3><code>kernel.boot-argument</code> The kernel is started with the argument that the control names</h3>
+<p>Checks that the kernel has the argument named by the parameter <code>name</code> (such as audit), with a value that matches the regular expression <code>pattern</code> as a whole: the running kernel of a running host, every entry of the boot menu (the files in /boot/loader/entries, the rescue entry included, and entries written into grub.cfg), and /etc/kernel/cmdline when it exists, from which the entry of the next installed kernel is made. With <code>grub_defaults: &#34;yes&#34;</code> also GRUB_CMDLINE_LINUX in /etc/default/grub (with GRUB_CMDLINE_LINUX_DEFAULT after it), from which grub2-mkconfig makes the arguments. Of two arguments with one name the last counts. <code>pti</code> does not count beside <code>nopti</code> or <code>mitigations=off</code>. Entries of other systems that os-prober found are passed over. Without any entry, with a unified kernel image, or with a variable of GRUB whose value is not certain, the result is ERROR. The profile that uses this check says which argument and value. Only a profile sets the parameters. Not applicable to a container image.</p>
+<p><b>Why it matters.</b> Some protections of the kernel can only be turned on when it starts, and one entry of the boot menu without the argument is enough to start it without them.</p>
+<p><b>How to fix it.</b> Add the argument to every entry with <code>grubby --update-kernel=ALL --args=&#34;&lt;name&gt;=&lt;value&gt;&#34;</code>, which changes /etc/kernel/cmdline as well, see to it that the line GRUB_CMDLINE_LINUX in /etc/default/grub has it, and reboot. An entry that is written in grub.cfg has to be changed in the file of /etc/grub.d that it comes from.</p>
+<p class="muted">Values used for this control: <code>name</code> = <code>audit_backlog_limit</code>, <code>pattern</code> = <code>819[2-9]|8[2-9][0-9]{2}|9[0-9]{3}|[1-9][0-9]{4,8}</code></p>
 </div>
 </section>
 <section class="control" id="rhel-09-653130">

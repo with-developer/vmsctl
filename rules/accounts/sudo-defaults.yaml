@@ -1,0 +1,70 @@
+id: accounts.sudo-defaults
+version: 1
+title: sudo has the Defaults that the control names
+title_ko: sudo에 점검 항목이 지정한 Defaults 설정이 있음
+severity: medium
+description: >-
+  Checks that the sudoers files have a `Defaults` line for all users that sets the setting named by the parameter `setting` (timestamp_timeout, targetpw, rootpw or runaspw) to `value` ("off" for one with `!` before it), and that no line, also one for a
+  single user, host or command, sets another value. sudo's own default does not count, nor does a line that only a file has which sudo passes over (one with a dot in its name, or that others than root can write to), but another value there fails too. The lines have to be in one file. A control can name two more settings with the same value (`setting_2`, `setting_3`). /etc/sudoers and what it includes is read, not the rules that sudo may get from LDAP or SSSD. The profile that uses this check
+  says which settings and value. Only a profile sets the parameters. Not applicable without /etc/sudoers.
+description_ko: >-
+  sudoers 파일에 매개변수 `setting`의 설정(timestamp_timeout, targetpw, rootpw, runaspw)을 `value`의 값으로 정하는 `Defaults` 줄이 모든 사용자에 대해 있는지 확인합니다(앞에 `!`가 붙은 설정은 "off"). 특정 사용자, 호스트, 명령에 대한 줄을 포함해 다른 값으로 정하는 줄이 없어야 합니다. sudo의 기본값은 인정하지 않습니다. sudo가 건너뛰는 파일(이름에 점이 있거나 root가 아닌 사용자가 쓸 수 있는 파일)에만 있는 줄도 인정하지 않지만, 그 파일에 다른 값이 있으면 실패합니다. 줄은 모두 한
+  파일에 있어야 합니다. 같은 값의 설정을 두 개 더 지정할 수 있습니다(`setting_2`, `setting_3`). /etc/sudoers와 거기서 포함하는 파일을 읽으며, sudo가 LDAP나 SSSD에서 받는 규칙은 보지 않습니다. 어느 설정과 값인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. /etc/sudoers가 없으면 해당하지 않습니다.
+rationale: >-
+  For some minutes after a password sudo asks for none, so whoever finds the terminal unlocked, or runs a program in the session, is root. With rootpw, targetpw or runaspw users need the password of another account, which then many people know.
+rationale_ko: >-
+  sudo는 비밀번호를 한 번 입력하면 몇 분 동안 다시 묻지 않으므로, 잠기지 않은 터미널을 발견한 사람이나 그 세션에서 실행된 프로그램이 root가 될 수 있습니다. rootpw, targetpw, runaspw를 쓰면 다른 계정의 비밀번호가 필요해져 여러 사람이 그 비밀번호를 알게 됩니다.
+remediation: >-
+  Add the line with `visudo` to /etc/sudoers or to one file of /etc/sudoers.d, for example `Defaults timestamp_timeout=0` or `Defaults !targetpw`, and take out the others for the same setting.
+remediation_ko: >-
+  `visudo`로 /etc/sudoers나 /etc/sudoers.d의 파일 하나에 줄(예: `Defaults timestamp_timeout=0`, `Defaults !targetpw`)을 추가하고, 같은 설정의 다른 줄은 지우세요.
+applies: >-
+  params.setting != "" && sudo.present
+params:
+  setting: {type: string, default: "", description: "The setting: timestamp_timeout, targetpw, rootpw or runaspw"}
+  setting_2: {type: string, default: "", description: "Another setting that must have the same value; empty for none"}
+  setting_3: {type: string, default: "", description: "A third one; empty for none"}
+  value: {type: string, default: "", description: "The value: a number, or off for a line such as Defaults !targetpw"}
+failure: >-
+  The sudoers files have no line for all users that sets what the profile asks for, a line sets another value, or the lines are in more than one file.
+expect: >-
+  sudo.defaults[params.setting].value == params.value &&
+  (params.setting_2 == "" || sudo.defaults[params.setting_2].value == params.value) &&
+  (params.setting_3 == "" || sudo.defaults[params.setting_3].value == params.value)
+tests:
+  - name: as required
+    params: {setting: timestamp_timeout, value: "0"}
+    facts:
+      sudo: {present: true, defaults: {timestamp_timeout: {value: "0", explicit: true, source: "/etc/sudoers:90"}}}
+    want: PASS
+  - name: two lines that do not agree
+    params: {setting: timestamp_timeout, value: "0"}
+    facts:
+      sudo: {present: true, defaults: {timestamp_timeout: {value: 0 and 15, explicit: true, source: "/etc/sudoers:90, /etc/sudoers:91"}}}
+    want: FAIL
+  - name: no line
+    params: {setting: timestamp_timeout, value: "0"}
+    facts:
+      sudo: {present: true, defaults: {timestamp_timeout: {value: "", explicit: false, source: "no Defaults line sets timestamp_timeout"}}}
+    want: FAIL
+  - name: three settings
+    params: {setting: targetpw, setting_2: rootpw, setting_3: runaspw, value: "off"}
+    facts:
+      sudo: {present: true, defaults: {targetpw: {value: "off", explicit: true, source: x}, rootpw: {value: "off", explicit: true, source: x}, runaspw: {value: "off", explicit: true, source: x}}}
+    want: PASS
+  - name: the third one is missing
+    params: {setting: targetpw, setting_2: rootpw, setting_3: runaspw, value: "off"}
+    facts:
+      sudo: {present: true, defaults: {targetpw: {value: "off", explicit: true, source: x}, rootpw: {value: "off", explicit: true, source: x}, runaspw: {value: "", explicit: false, source: x}}}
+    want: FAIL
+  - name: a file that cannot be read
+    params: {setting: timestamp_timeout, value: "0"}
+    input: absent
+    facts:
+      sudo: {present: true, defaults: {}}
+    want: ERROR
+  - name: no sudo
+    params: {setting: timestamp_timeout, value: "0"}
+    facts:
+      sudo: {present: false, defaults: {}}
+    want: NOT_APPLICABLE

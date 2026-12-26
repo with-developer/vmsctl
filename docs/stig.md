@@ -6,7 +6,7 @@ vmsctl's profiles for a US baseline check a host against the controls of a Secur
 | Profile | STIG | Controls it checks | For |
 |---|---|---|---|
 | `stig-ubuntu2204` | Canonical Ubuntu 22.04 LTS, V2R10 | 76 of 191 | Ubuntu 22.04 |
-| `stig-rhel9` | Red Hat Enterprise Linux 9, V2R10 | 268 of 445 | RHEL 9, Rocky Linux 9, AlmaLinux 9 |
+| `stig-rhel9` | Red Hat Enterprise Linux 9, V2R10 | 296 of 445 | RHEL 9, Rocky Linux 9, AlmaLinux 9 |
 
 ```sh
 sudo vmsctl scan --profile stig-ubuntu2204
@@ -127,8 +127,8 @@ audit rules against the rule files, as `auditctl -l` needs the audit system of t
 
 ## RHEL 9
 
-`stig-rhel9` has the 268 controls (of the 445 of V2R10) that vmsctl can decide with what it reads today, and says nothing about the other 177: the modes and owners of commands, libraries and everything in a directory, FIPS and the
-crypto policies, sudo policy details, kernel modules, the boot loader, the graphical session, smart
+`stig-rhel9` has the 296 controls (of the 445 of V2R10) that vmsctl can decide with what it reads today, and says nothing about the other 149: the modes and owners of commands, libraries and everything in a directory, FIPS and the
+crypto policies, the password of the boot loader, the graphical session, smart
 cards and SSSD are not checked yet. The control IDs, their importance and the check texts are those of the STIG that DISA published on 30 September 2026, compared with the
 control list that [ComplianceAsCode](https://github.com/ComplianceAsCode/content) has for it; the titles are vmsctl's own.
 
@@ -136,7 +136,11 @@ control list that [ComplianceAsCode](https://github.com/ComplianceAsCode/content
 |---|---|
 | Packages | installed: `215010`, `215075`, `215080`, `215085`, `215090`, `215095`, `215100`, `215101`, `251010`, `252010`, `255010`, `255020`, `431025`, `431030`, `432010`, `433010`, `611175`, `611185`, `651010`, `652010`, `652015`, `653010`, `653130` (such as firewalld, chrony, fapolicyd, aide, rsyslog, audit); not installed: `215015`, `215020`, `215025`, `215040`, `215045`, `215050`, `215055`, `215060`, `215070` (vsftpd, sendmail, nfs-utils, telnet-server, gssproxy, iprutils, tuned, tftp-server, the X server) |
 | Services | running and started at boot: `211040`, `251015`, `252015`, `255015`, `433015`, `611180`, `652020`, `653015` (the journal, firewalld, chronyd, sshd, fapolicyd, pcscd, rsyslog, auditd); masked: `211050`, `211055`, `213100`, `213115` (Ctrl-Alt-Delete, the debug shell, core dumps of systemd, kdump); not started: `231040` (autofs) |
-| Kernel parameters | `213010` to `213040`, `213075`, `213080`, `213105`, `251045`, `253010` to `253075`, `254010` to `254040` |
+| Boot arguments of the kernel | `212035` to `212055` (vsyscall, page_poison, init_on_free, pti, audit), `653120` (audit_backlog_limit), `212015` (no systemd.confirm_spawn), `213110` (no noexec, and processors with NX) |
+| Kernel modules that cannot be loaded | `213045` to `213065` (atm, can, firewire-core, sctp, tipc), `231195` (cramfs), `291010` (usb-storage), `291035` (bluetooth) |
+| Kernel parameters | `213010` to `213040`, `213070`, `213075`, `213080`, `213105`, `251045`, `253010` to `253075`, `254010` to `254040` |
+| Core dumps, limits, Ctrl-Alt-Delete | `213085`, `213090` (coredump.conf), `213095`, `412040` (core and maxlogins in limits.conf), `211045` (pressing it seven times) |
+| sudo | `432015` to `432030`, `611085`, `611145` |
 | SSH | `255030` to `255050`, `255080` to `255100`, `255135` to `255165`, `255175` |
 | Files | owner, group and mode: `232055` to `232100`, `232105` to `232165`, `232270` (/etc/passwd, /etc/shadow, /etc/group, /etc/gshadow and their backups), `212025`, `212030` (grub.cfg), `232025`, `232030`, `232170` to `232185` (/var/log and /var/log/messages), `232103`, `232104` (/etc/audit), `232035`, `232220`, `232225` (the audit tools and rsyslogd); `431010` (SELinux enforcing) |
 | File systems | of their own: `231010` to `231035` (/home, /tmp, /var, /var/log, the directory of the audit log, /var/tmp); mounted with nodev, nosuid or noexec: `231045` to `231055` (/home), `231095`, `231100` (/boot), `231105` (/boot/efi), `231110` to `231120` (/dev/shm), `231125` to `231135` (/tmp), `231140` (/var), `231145` to `231155` (/var/log), `231160` to `231170` (/var/log/audit), `231175` to `231185` (/var/tmp), `231065` to `231075` (NFS), `231080` to `231090` (removable media), `231200` (every local disk but the one of /) |
@@ -156,10 +160,11 @@ without a subscription; record a [waiver](configuration.md#waivers) for it. On a
 that a setting is written in a file, and call a missing or commented line a finding also where the default is right. So `ssh.setting`,
 `accounts.lockout-setting` and `accounts.pwquality-file-setting` count no default. Controls whose nearest check is looser are left out, for example
 `611010` (`retry` in pwquality.conf: the option on the PAM line that Enterprise Linux ships replaces it), `412035` (`TMOUT`: the existing check also accepts
-it in /etc/bashrc), `213070` (ASLR: the STIG also wants a line in a sysctl file), `255120` (the private host keys: the existing check accepts the 0640 with the
+it in /etc/bashrc), `255120` (the private host keys: the existing check accepts the 0640 with the
 group ssh_keys that Enterprise Linux ships, and the STIG does not) and `232250` and `232255` (files without an owner or group: vmsctl does not look into
-the storage of container engines, such as /var/lib/containers). Of the audit controls four are left out: `653030` (space for a week of records: how much a week needs, a scan cannot tell),
-`212055` and `653120` (the arguments of the kernel in the boot loader) and `653125` (the address that root's mail goes to, in Postfix's alias maps).
+the storage of container engines, such as /var/lib/containers). Of the audit controls two are left out: `653030` (space for a week of records: how much a week needs, a scan cannot tell)
+and `653125` (the address that root's mail goes to, in Postfix's alias maps). Of those about the boot loader, `212010` (its password: the file with the hash is one that vmsctl never reads)
+and `212020` (whether the name of its superuser is one that is hard to guess) are left out, and so is `431016` (which groups are the ones that need a role for sudo, only you know).
 
 **File systems: now and after the next boot.** For the directories the STIG asks what is mounted now (`mount`), and for NFS and removable media what /etc/fstab says. vmsctl
 looks at both, as `mount -o remount,nodev /home` is gone after a reboot and an edited line counts only from then on:
@@ -184,6 +189,15 @@ looks at both, as `mount -o remount,nodev /home` is gone after a reboot and an e
 - **A bind mount** whose line does not have the option has what the mount that it shows has at boot. Where the line has other options as well (`ro`, `noatime`, `nosuid`), Enterprise Linux 9
   loses those of the source and newer versions of `mount` keep them, so the result is an `ERROR`, as it is for anything that cannot be read or told: a mount unit wanted only by a target that
   a boot may not start, or a Btrfs subvolume whose disk has two names.
+
+**The arguments of the kernel: now and at the next boot.** The STIG asks `grubby --info=ALL`, and /etc/default/grub for some. vmsctl reads the files behind them and fails a control when any place says otherwise:
+
+- the running kernel (/proc/cmdline). After `grubby --update-kernel=ALL --args=...` the control passes only once the host has been rebooted. In a mounted root only the other places count;
+- every entry of the boot menu in /boot/loader/entries, the rescue entry included, with `$kernelopts` filled in from grubenv or grub.cfg, and the entries written in grub.cfg and custom.cfg, but not those of other systems that os-prober found;
+- /etc/kernel/cmdline, from which the entry of the next kernel is made, when there is one;
+- /etc/default/grub for the controls that ask for it (`212035` to `212055`). When it is a script that does more than setting variables, the result is an `ERROR`.
+
+Of two arguments with one name in a line the last counts (`audit=1 audit=0` fails). A unified kernel image has its arguments inside of the program, which vmsctl does not read, and without any entry it cannot tell what will start: both are an `ERROR`.
 
 **Exceptions with documentation.** For several controls the STIG accepts what it forbids when the need is documented with the ISSO: a forbidden
 package, core dumps, X11 forwarding, GSSAPI. vmsctl cannot see such a document, so the control fails until a waiver records the reason. A few controls do not
@@ -214,10 +228,20 @@ other parameters (`files.path-perms`, `packages.absent`, `ssh.setting`), and a w
 - `653070` passes for `root`, and is `MANUAL` for another account: whether its mail is read by the people who look after security, a scan cannot tell. Without a line it fails.
 - `653095` fails for `flush = none` and without a line for `flush` as well: `freq` does nothing then.
 - With `local_events = no` or `write_logs = no` nothing gets into the log, so the controls about audit rules are an `ERROR` beside the `FAIL` of `653075` or `653105`.
+- `653120` fails without `audit_backlog_limit`, where the kernel keeps only 64 records; the STIG's command finds only a value that is too small. `212050` fails when `nopti` or `mitigations=off` is beside `pti=on`.
+- The modules need both lines, `install` with /bin/false or /bin/true and `blacklist`, and must not be loaded now. The first `install` line that modprobe reads counts, so one of another file that runs another command fails the control.
+- `213095` and `412040` ask for a line for everyone (`*`, `hard` or `-`), also ask that no line of any type has a higher value for somebody, and that pam_limits is in the PAM sessions of the login and of the SSH server, which has to use PAM (`UsePAM yes`). `alice -` in limits.conf takes all limits from an account and fails both.
+- The sudo controls follow the files that sudoers includes, as sudo does (a setting in a file that others than root can write to does not count, as sudo passes over it), and read the other files of /etc/sudoers.d as well, such as `90-x.conf`, which sudo passes over. `432015` and `432020` fail when a line for one user, host or command sets another value.
+  `432030` also finds a line for everybody that is written in another way, such as by an alias, with a tag or for one host. Without /etc/sudoers they do not apply. The rules that sudo gets from LDAP or SSSD are not seen.
+- `213085`, `213090` and `213095` do not apply when `213040` turns core dumps off in the running kernel, as the STIG says. In a mounted root the configuration of sysctl tells.
 - `231065` to `231075` look at the NFS shares that are mounted now as well as at /etc/fstab, and `231200` at the lines of /etc/fstab as well as at what is mounted.
 
 **Where the STIG's command can print something else:**
 
+- `213085` and `213090`: the STIG looks at /etc/systemd/coredump.conf alone, and systemd reads the drop-ins of coredump.conf.d after it. vmsctl judges the last line, in whichever file of /etc it is: `ProcessSizeMax=0` in a drop-in passes although the file of
+  the package has `ProcessSizeMax=1G`, and `1G` in a drop-in fails although the file has 0.
+- `grep` over sudoers also prints comments, such as the `# %wheel ALL=(ALL) NOPASSWD: ALL` that the package ships. vmsctl reads the lines as sudo does: a comment does not count, and `432025` and `611085` pass there.
+- `213110` needs a running host, as the processor is not in the files: in a mounted root it is an `ERROR`.
 - `grep` over the SSH files shows every line, and sshd uses the first. `/etc/ssh/sshd_config.d/50-redhat.conf` has `GSSAPIAuthentication yes` and
   `X11Forwarding yes`; a `no` in a file that is read before it (`00-stig.conf`) is what the server does, and vmsctl passes `255135` and `255155`. An
   assessor who counts every line asks you to remove the others as well.
@@ -262,4 +286,6 @@ The profile was checked on Rocky Linux 9.8 with systemd running, as installed an
 the 34 of `files.path-perms` as installed, with each file loosened or given to a user, and without the files;
 the 35 about file systems as installed, with a disk for each directory mounted as the STIG asks, and the same without the options, on the running system and with `--root`;
 the 35 about auditd.conf, the audit log and the rules added with them on Rocky Linux 9 in a container for x86-64 as installed, with the STIG's own lines, and with each of them taken back one at a time (the audit rules against the merged
-rule file, as `auditctl -l` needs the audit system of the machine), and the STIG's rules without the missing calls on 64-bit ARM.
+rule file, as `auditctl -l` needs the audit system of the machine), and the STIG's rules without the missing calls on 64-bit ARM;
+the 28 about the arguments of the kernel, its modules, core dumps, limits and sudo on Rocky Linux 9.9 in a container, with the boot entries that kernel-install and grub2-mkconfig wrote (a rescue entry too), as installed, after the STIG's fixes (with `grubby` itself), and
+with each of them taken back one at a time. A container does not start the kernel of its entries, so a reboot with the new arguments was not tried on a machine.
