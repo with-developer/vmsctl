@@ -20,19 +20,23 @@ type Limits struct {
 	// Everyone has for each item (core, maxlogins) the last line for the domain * that sets the hard limit, "" and explicit false without one: the type is hard, or - when no line
 	// before it sets the soft limit of a user or group, for whom pam_limits would leave out the hard one. A number, or "unlimited".
 	Everyone map[string]facts.Setting `json:"everyone"`
-	// Highest has for each item the highest value that any line sets, for whomever and of whatever type. A line without an item ("alice -") takes all limits
+	// Highest has for each item the highest value that any line sets, for whomever and of whatever type. For maxlogins a line for maxsyslogins counts too, as
+	// pam_limits keeps one number for both, but not one for * before a line for * with maxlogins, which replaces it. A line without an item ("alice -") takes all limits
 	// away from someone, which is "unlimited".
 	Highest map[string]facts.Setting `json:"highest"`
 	// Sessions has "pam_limits": "yes" when the PAM sessions of login and of the SSH server have pam_limits.so with these files, "no" when one lacks it.
 	Sessions map[string]facts.Setting `json:"sessions"`
 }
 
-var limitItems = []string{"core", "maxlogins"}
+var limitItems = []string{"core", maxLogins}
 
 const (
 	limitsConf = "/etc/security/limits.conf"
 	limitsDir  = "/etc/security/limits.d"
 	unlimited  = "unlimited"
+
+	maxLogins    = "maxlogins"
+	maxSysLogins = "maxsyslogins"
 )
 
 var limitNumberRe = regexp.MustCompile(`^[0-9]{1,18}$`)
@@ -61,15 +65,18 @@ func (limitsCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fact
 			files = append(files, e.Path)
 		}
 	}
-	soft := map[string]bool{}
+	before := &limitsBefore{soft: map[string]bool{}}
 	for _, file := range files {
 		data, err := h.FS.ReadFile(file)
 		switch {
 		case err == nil:
-			l.add(file, data, soft)
+			l.add(file, data, before)
 		case !hostfs.IsMissing(err):
 			f.Skipped = append(f.Skipped, err.Error())
 		}
+	}
+	if before.sysLogins.Explicit {
+		l.higher(maxLogins, before.sysLogins)
 	}
 	if len(f.Skipped) > 0 {
 		f.Unknown = append(f.Unknown, "everyone", "highest")
@@ -84,9 +91,14 @@ func (limitsCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fact
 	return f, nil
 }
 
+// limitsBefore is what the lines so far, also those of earlier files, mean for the next ones.
+type limitsBefore struct {
+	soft      map[string]bool // items with a line that sets the soft limit of a user or group
+	sysLogins facts.Setting   // the line for * with maxsyslogins, when none with maxlogins comes after it
+}
+
 // add reads the lines of a file as pam_limits does (compared with Linux-PAM 1.5.1): four words, of which the type, the item and the value can have capital letters.
-// soft has the items for which a line, also of an earlier file, sets the soft limit of a user or group.
-func (l *Limits) add(file string, data []byte, soft map[string]bool) {
+func (l *Limits) add(file string, data []byte, before *limitsBefore) {
 	n := 0
 	for line := range bytes.Lines(data) {
 		n++
@@ -103,7 +115,8 @@ func (l *Limits) add(file string, data []byte, soft map[string]bool) {
 			continue
 		}
 		typ, item, value := strings.ToLower(words[1]), strings.ToLower(words[2]), strings.ToLower(words[3])
-		if !slices.Contains(limitItems, item) || !slices.Contains([]string{"hard", "soft", "-"}, typ) {
+		logins := item == maxLogins || item == maxSysLogins // pam_limits takes any word for the type of these
+		if !logins && (!slices.Contains(limitItems, item) || !slices.Contains([]string{"hard", "soft", "-"}, typ)) {
 			continue
 		}
 		switch {
@@ -117,12 +130,24 @@ func (l *Limits) add(file string, data []byte, soft map[string]bool) {
 			value = facts.Invalid("a value that is not shown")
 		}
 		s := facts.Setting{Value: value, Explicit: true, Source: source}
+		everyone := words[0] == "*"
+		if logins && everyone {
+			before.sysLogins = facts.Setting{}
+		}
+		if item == maxSysLogins {
+			if everyone {
+				before.sysLogins = s
+			} else {
+				l.higher(maxLogins, s)
+			}
+			continue
+		}
 		// For the type -, pam_limits sets the soft limit first, and leaves out the hard one when a line for a user or group has already set that user's soft limit.
 		// maxlogins is one limit whatever the type is, and a line for * never changes the one of a user or group.
 		switch {
-		case words[0] != "*":
-			soft[item] = soft[item] || typ != "hard" && item != "maxlogins"
-		case typ == "hard" || typ == "-" && !soft[item]:
+		case !everyone:
+			before.soft[item] = before.soft[item] || typ != "hard" && item != maxLogins
+		case typ == "hard" || typ == "-" && !before.soft[item]:
 			l.Everyone[item] = s
 		}
 		l.higher(item, s)

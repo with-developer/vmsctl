@@ -64,11 +64,41 @@ func TestLimits(t *testing.T) {
 	}
 }
 
-// Maxlogins has one value for both types, so a line for * does not depend on those before it.
+// Maxlogins has one number for all types, which maxsyslogins sets too. Of two lines for * the later one counts, and one for * never changes the number of a user or group.
 func TestLimitsOfLogins(t *testing.T) {
-	l, f := collectOf[Limits](t, limitsCollector{}, kernelHost(t, map[string]string{limitsConf: "@alice soft maxlogins 5\nbob - maxlogins 6\n* - maxlogins 10\n"}), false)
-	if got, want := said(f, "everyone", "maxlogins", l.Everyone), "10 | "+limitsConf+":3"; got != want {
-		t.Errorf("got  %s\nwant %s", got, want)
+	x := limitsDir + "/x.conf"
+	for _, tt := range []struct {
+		name, text, later string
+		everyone, highest string
+	}{
+		{"hard", "* hard maxlogins 10\n", "", "10", "10"},
+		{"both types", "* - maxlogins 10\n", "", "10", "10"},
+		{"after lines for others", "@alice soft maxlogins 5\nbob - maxlogins 6\n* - maxlogins 10\n", "", "10", "10"},
+		{"more for a user", "* hard maxlogins 10\nbob - maxlogins 11\n", "", "10", "11"},
+
+		{"any word for the type", "* hard maxlogins 10\n* foo maxlogins 100\n", "", "10", "100"},
+		{"any word for the type, for a user", "* hard maxlogins 10\nbob both MaxLogins -1\n", "", "10", "unlimited"},
+		{"only with another word for the type", "* foo maxlogins 10\n", "", "", "10"},
+
+		{"maxsyslogins after it", "* hard maxlogins 10\n* hard maxsyslogins 100\n", "", "10", "100"},
+		{"maxsyslogins in a later file", "* hard maxlogins 10\n", "* foo maxsyslogins unlimited\n", "10", "unlimited"},
+		{"a lower maxsyslogins after it", "* - maxlogins 10\n* - maxsyslogins 5\n", "", "10", "10"},
+		{"maxsyslogins before it", "* hard maxsyslogins 100\n* hard maxlogins 10\n", "", "10", "10"},
+		{"maxsyslogins before it in another file", "* hard maxsyslogins 100\n", "* hard maxlogins 10\n", "10", "10"},
+		{"maxsyslogins before and after it", "* hard maxsyslogins 100\n* hard maxlogins 10\n* hard maxsyslogins 50\n", "", "10", "50"},
+		{"maxsyslogins of a group", "@x hard maxsyslogins 100\n* hard maxlogins 10\n", "", "10", "100"},
+		{"only maxsyslogins", "* hard maxsyslogins 10\n", "", "", "10"},
+	} {
+		l, f := collectOf[Limits](t, limitsCollector{}, kernelHost(t, map[string]string{limitsConf: tt.text, x: tt.later}), false)
+		if got := l.Everyone[maxLogins].Value; got != tt.everyone || len(f.Unknown) > 0 {
+			t.Errorf("%s: everyone: got %q, want %q", tt.name, got, tt.everyone)
+		}
+		if got := l.Highest[maxLogins].Value; got != tt.highest {
+			t.Errorf("%s: highest: got %q, want %q", tt.name, got, tt.highest)
+		}
+		if s := l.Highest["core"]; s.Explicit {
+			t.Errorf("%s: core: %+v", tt.name, s)
+		}
 	}
 }
 

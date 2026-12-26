@@ -319,7 +319,7 @@ limits.
 | `limits.everyone{}.value` | string | Value is the effective value as text. |
 | `limits.everyone{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `limits.everyone{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
-| `limits.highest` | map of setting | Highest has for each item the highest value that any line sets, for whomever and of whatever type. A line without an item ("alice -") takes all limits away from someone, which is "unlimited". |
+| `limits.highest` | map of setting | Highest has for each item the highest value that any line sets, for whomever and of whatever type. For maxlogins a line for maxsyslogins counts too, as pam_limits keeps one number for both, but not one for * before a line for * with maxlogins, which replaces it. A line without an item ("alice -") takes all limits away from someone, which is "unlimited". |
 | `limits.highest{}.value` | string | Value is the effective value as text. |
 | `limits.highest{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `limits.highest{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
