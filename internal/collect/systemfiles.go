@@ -200,9 +200,21 @@ func (w *systemWalker) walk(dirs []string, seen func(fi hostfs.FileInfo, linked 
 			todo = append(todo, place{at, false})
 		}
 	}
-	seenIn := slices.Clone(roots) // and the directories that links lead to
+	walked := map[string]bool{} // the roots, and the directories that links lead to
+	for _, root := range roots {
+		walked[root] = true
+	}
 	within := func(p string) bool {
-		return slices.ContainsFunc(seenIn, func(r string) bool { return p == r || strings.HasPrefix(p, r+"/") })
+		for {
+			if walked[p] {
+				return true
+			}
+			// What is below a file system of the kernel is not in the walk, as /dev/shm below /dev.
+			if _, kernel := w.notWalked(p); kernel || p == "/" {
+				return false
+			}
+			p = path.Dir(p)
+		}
 	}
 	entries := 0
 	for len(todo) > 0 {
@@ -262,7 +274,7 @@ func (w *systemWalker) walk(dirs []string, seen func(fi hostfs.FileInfo, linked 
 			case fi.IsDir() && (to == "" || w.inKernel(to)):
 				w.missedLinked(link.Path + " leads to a directory that is not looked at")
 			case fi.IsDir():
-				seenIn = append(seenIn, to)
+				walked[to] = true
 				todo = append(todo, place{to, true})
 			default:
 				fi.Path = link.Path
