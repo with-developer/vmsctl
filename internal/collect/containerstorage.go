@@ -265,8 +265,9 @@ func (s *containerStorage) closed(p string, owner int64) bool {
 }
 
 // opened reports whether others than root can enter a directory where an engine keeps its storage by default: then it is walked, as storage
-// anywhere else is. That LDAP or NIS may have an account in the group root does not count here: Docker gives its directory to that group on every
-// host, and it would list what is in all of its images.
+// anywhere else is. For the group root that takes an account in it, a password or an ACL. That there may be an account, as LDAP or NIS can have
+// one or a line of /etc/group is not understood, does not count here: Docker gives its directory to that group on every host, and it would list
+// what is in all of its images.
 func (s *containerStorage) opened(p string) bool {
 	for at := path.Dir(p); at != "/"; at = path.Dir(at) {
 		if s.skip(at) {
@@ -285,8 +286,7 @@ func (s *containerStorage) opened(p string) bool {
 			return false
 		}
 		t := s.accounts()
-		others := t.list([]int64{0}, nil)
-		if acl, err := hostfs.ReadACL(s.fsys, at); fi.GID == 0 && len(others) == 0 && t.unsure(0, others) == "" && acl == nil && err == nil {
+		if acl, err := hostfs.ReadACL(s.fsys, at); fi.GID == 0 && len(t.list([]int64{0}, nil)) == 0 && !t.password[0] && acl == nil && err == nil {
 			return false
 		}
 	}

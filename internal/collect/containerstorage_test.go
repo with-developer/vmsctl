@@ -332,6 +332,13 @@ func TestFilesystemDefaultStorage(t *testing.T) {
 		{name: "Docker, and groups of LDAP", setup: func(m *hostfs.MemFS) {
 			stock(m).AddFile("/etc/nsswitch.conf", "passwd: files ldap\ngroup: files ldap\n", 0o644, 0, 0)
 		}, quiet: true},
+		{name: "Docker, and groups of LDAP without a line for root in /etc/group", setup: func(m *hostfs.MemFS) {
+			stock(m).AddFile("/etc/nsswitch.conf", "passwd: files ldap\ngroup: files ldap\n", 0o644, 0, 0).AddFile("/etc/group", "wheel:x:0:\nalice:x:1000:\n", 0o644, 0, 0)
+		}, quiet: true},
+		{name: "Docker, and a group file that is not understood", setup: func(m *hostfs.MemFS) { stock(m).AddFile("/etc/group", fsGroup+"garbage line\n", 0o644, 0, 0) }, quiet: true},
+		{name: "Docker, and a passwd file that is not understood", setup: func(m *hostfs.MemFS) {
+			stock(m).AddFile("/etc/passwd", fsPasswd+"x:x\n", 0o644, 0, 0)
+		}, quiet: true},
 		{name: "a link", setup: func(m *hostfs.MemFS) { dockerRoot(m, "/data/docker", 0); m.AddSymlink(docker, "/data/docker") }},
 
 		{name: "a volume that was opened to users", setup: func(m *hostfs.MemFS) { opened(m) }, setid: volume},
@@ -340,7 +347,9 @@ func TestFilesystemDefaultStorage(t *testing.T) {
 		{name: "a member of the group root", setup: func(m *hostfs.MemFS) {
 			stock(m).AddFile("/etc/group", "root:x:0:bob\nalice:x:1000:\ntty:x:5:\n", 0o644, 0, 0)
 		}, setid: image + "/bin/su"},
-		{name: "a group file that is not understood", setup: func(m *hostfs.MemFS) { stock(m).AddFile("/etc/group", fsGroup+"root:x:zero:bob\n", 0o644, 0, 0) }, setid: image + "/bin/su"},
+		{name: "a member of the group root, and a line that is not understood", setup: func(m *hostfs.MemFS) {
+			stock(m).AddFile("/etc/group", "root:x:0:bob\nalice:x:1000:\ntty:x:5:\ngarbage line\n", 0o644, 0, 0)
+		}, setid: image + "/bin/su"},
 		{name: "a password of the group root", setup: func(m *hostfs.MemFS) {
 			stock(m).AddFile("/etc/gshadow", "root:$6$saltsalt$0123456789abcdef::\n", 0o640, 0, 0)
 		}, setid: image + "/bin/su"},
