@@ -1,6 +1,6 @@
 # 0010. Fleet server and dashboard: push first, agent later
 
-- Status: Accepted (phase 1 implemented; phase 2, the agent, needs its own ADR); amended by [0028](0028-the-latest-result-of-each-profile.md) (the latest result is of a host and a profile)
+- Status: Accepted (phase 1 implemented; phase 2, the agent, needs its own ADR); amended by [0028](0028-the-latest-result-of-each-profile.md) (the latest result is of a host and a profile, and so is what a signed result has to be newer than)
 - Date: 2026-11-06
 
 ## Context
@@ -189,7 +189,7 @@ by an operator when names differ).
   document (domain-separated) sent in two headers, the public key registered at the host's first signed
   result, later results of that host required to be signed with it, `hostlint server verify`
   re-checking stored scans against their ingest audit rows (the audit hash covers the key fingerprint),
-  signed results refused unless newer than the host's latest scan (replay), `host reset-key` for a replaced
+  signed results refused unless newer than the host's latest scan (replay; per profile since ADR 0028), `host reset-key` for a replaced
   key. The key is trusted on first use: a
   database controlled by an attacker can replace a result with its signature and key, which is why the
   fingerprints and the audit hash are meant to be kept elsewhere.

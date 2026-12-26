@@ -301,8 +301,7 @@ profile (and remembers it) when there is more than one.
 
 What the pages show of a host is **its latest result of the profile** ([ADR 0028](adr/0028-the-latest-result-of-each-profile.md)). One scan with
 `--profile kisa-2026 --profile essentials` and a scan with each say the same; the profiles can have schedules of their own, and a scan with one leaves
-the results of the others as they were. A host that [signs its results](#signed-results) has to send them in the order of their start: when it scans with two profiles
-at the same time, the server can refuse one of the two results (`409`). Scan with both in one command there, or some minutes apart. A result is compared with the host's previous one of the same profile. When a host is not
+the results of the others as they were. That holds for a host that [signs its results](#signed-results) too, also when two of its scans run at the same time. A result is compared with the host's previous one of the same profile. When a host is not
 scanned with a profile any more, its last result of it stays, with its date, and is marked stale after 7 days (that of an [image](#container-images) never is): the profile is then not
 the one the pages open with, unless there is no other, and the list of profiles on the overview says when it was last scanned. Only deleting
 the host (`vmsctl server host delete ID`) removes that result.
@@ -579,8 +578,9 @@ which come from the rules of the server that received the scan (those of a polic
 which only happens after the server's clock was set back; and what the server itself keeps of a host (when it was first seen, its agent and its registered key). Nor does it list the results that are gone, except that a host whose last one was removed is found. The results a host sent before it had a host ID still match once it sends one; a result with another host ID does not. It
 can run while the server does: results that arrive or are deleted meanwhile are no finding. On a restored backup, let it end before you start the
 server on that file, which otherwise says that the database is locked. A host that signs does not go back in time: a signed result that does not start after the host's
-latest scan is refused (a captured result cannot be replayed once the original was pruned), while a retry
-of a stored scan is still answered as before. A host whose clock ran ahead by a few minutes has to wait until real time catches up (the server accepts start times at most five minutes ahead), and a scan that was delayed behind a newer one is not accepted any more. If a key was replaced on purpose (a re-installed machine), `vmsctl server host reset-key ID --key
+latest scan with the same profile is refused (a captured result cannot be replayed once the original was pruned), while a retry
+of a stored scan is still answered as before. A result with several profiles has to be newer in each of them. Two scans with different profiles may
+overlap, and arrive in any order, as long as the later one to arrive did not start more than an hour before the other. A host whose clock ran ahead by a few minutes has to wait until real time catches up (the server accepts start times at most five minutes ahead), and a scan that was delayed behind a newer one of the same profile is not accepted any more. If a key was replaced on purpose (a re-installed machine), `vmsctl server host reset-key ID --key
 <new public key>` replaces the registered one at once (without `--key` it is forgotten, and until the next
 signed result registers a key unsigned results are accepted). A token bound to the old key (`--key`) keeps asking for it: issue a new token for the host. The key file is refused if other users can read it.
 
