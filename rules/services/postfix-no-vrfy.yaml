@@ -1,23 +1,25 @@
 id: services.postfix-no-vrfy
-version: 3
+version: 4
 title: Postfix does not answer VRFY
 title_ko: Postfix가 VRFY 명령에 응답하지 않음
 severity: medium
 description: >-
   Checks disable_vrfy_command in /etc/postfix/main.cf, and for each smtpd service of /etc/postfix/master.cf (submission, ...) with its options (-o) laid over it. Postfix answers VRFY, which tells whether an
-  address exists, unless it is set to yes (or on, true, 1). A conditional macro (${name?value}) there makes the result ERROR, and so do other instances of Postfix (multi_instance_directories in main.cf), whose configuration is not read, when this one does not answer. Applies when Postfix is started and has a main.cf; another
+  address exists, unless it is set to yes (or on, true, 1). A conditional macro (${name?value}) there makes the result ERROR. The other instances of Postfix that main.cf names (multi_instance_directories, alternate_config_directories) are read in the same way, without the services that their master_service_disable turns off:
+  one that starts with the first (multi_instance_enable = yes in its main.cf) and answers VRFY fails the check. When one answers but may not be started, or its files cannot be read, the result is ERROR. Applies when Postfix is started and has a main.cf; another
   mail server is services.review-mail-relay-other.
 description_ko: >-
   /etc/postfix/main.cf의 disable_vrfy_command를, /etc/postfix/master.cf의 smtpd 서비스(submission 등)별 옵션(-o)까지 반영해 확인합니다. Postfix는 이 값이 yes(또는 on, true, 1)가 아니면 주소가
-  존재하는지 알려 주는 VRFY에 응답합니다. 값에 조건부 매크로(${name?value})가 있으면 결과는 ERROR입니다. 이 설정으로는 응답하지 않더라도, 설정을 읽지 않는 다른 Postfix 인스턴스(main.cf의 multi_instance_directories)가 있으면 역시 ERROR입니다. Postfix가 시작되어 있고 main.cf가 있을 때
+  존재하는지 알려 주는 VRFY에 응답합니다. 값에 조건부 매크로(${name?value})가 있으면 결과는 ERROR입니다. main.cf에 적힌 다른 Postfix 인스턴스(multi_instance_directories, alternate_config_directories)도 master_service_disable로 끈 서비스를 빼고 같은 방식으로 확인합니다.
+  첫 인스턴스와 함께 시작되는 인스턴스(그 main.cf에 multi_instance_enable = yes)가 VRFY에 응답하면 실패합니다. 응답하는 인스턴스가 시작되는지 알 수 없거나 그 파일을 읽을 수 없으면 ERROR입니다. Postfix가 시작되어 있고 main.cf가 있을 때
   적용되며, 다른 메일 서버는 services.review-mail-relay-other가 봅니다.
 rationale: VRFY lets anyone test which accounts exist on the server.
 rationale_ko: >-
   VRFY가 있으면 누구나 서버에 어떤 계정이 있는지 시험해 볼 수 있습니다.
 remediation: >-
-  Set `disable_vrfy_command = yes` in /etc/postfix/main.cf, remove options (`-o`) of /etc/postfix/master.cf that turn it off, and reload Postfix.
+  Set `disable_vrfy_command = yes` in /etc/postfix/main.cf, remove options (`-o`) of /etc/postfix/master.cf that turn it off, and reload Postfix. With several instances (`postmulti -l` lists them), do so in the files of the one that the result names.
 remediation_ko: >-
-  /etc/postfix/main.cf에 `disable_vrfy_command = yes`를 설정하고, /etc/postfix/master.cf에 이를 끄는 옵션(`-o`)이 있으면 지운 뒤 Postfix를 다시 불러오세요.
+  /etc/postfix/main.cf에 `disable_vrfy_command = yes`를 설정하고, /etc/postfix/master.cf에 이를 끄는 옵션(`-o`)이 있으면 지운 뒤 Postfix를 다시 불러오세요. 인스턴스가 여러 개이면(`postmulti -l`로 확인) 결과에 나온 인스턴스의 파일에서 고치세요.
 applies: >-
   postfix.present && services.started.exists(s, s.service in ["postfix"] || s.program.matches("/postfix/(sbin/)?master$"))
 setting:
@@ -39,6 +41,11 @@ tests:
     facts:
       services: {started: [{service: postfix, name: postfix.service, kind: unit, source: "/etc/systemd/system/multi-user.target.wants/postfix.service"}]}
       postfix: {present: true, settings: {disable_vrfy_command: {value: "no", explicit: true, source: "/etc/postfix/master.cf:17"}}, relay_problems: []}
+    want: FAIL
+  - name: another instance answers VRFY
+    facts:
+      services: {started: [{service: postfix, name: postfix.service, kind: unit, source: "/etc/systemd/system/multi-user.target.wants/postfix.service"}]}
+      postfix: {present: true, settings: {disable_vrfy_command: {value: "no", source: "default (postconf(5)), which /etc/postfix-out/main.cf does not change"}}, relay_problems: []}
     want: FAIL
   - name: Postfix is not started
     facts:

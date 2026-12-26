@@ -1,5 +1,5 @@
 id: services.postfix-no-open-relay
-version: 5
+version: 6
 title: Postfix does not relay for everyone
 title_ko: Postfix가 아무에게나 메일을 중계하지 않음
 severity: high
@@ -12,7 +12,8 @@ description: >-
   relay_domains and, when that mail is sent on, virtual_mailbox_domains and mydestination name, and the cidr: tables of mynetworks, are read; tables with exact keys (hash:, lmdb:, ...) cannot match everything.
   With another kind of table there (regexp:, mysql:, ...), or a cidr:, regexp: or pcre: table in the restriction lists before they refuse, which can let everyone in with one line
   (check_client_access cidr:...), and no problem found, the check does not apply: services.review-postfix-relay asks for a review.
-  The same goes for every domain there when smtpd refuses the recipients that are not listed (relay_recipient_maps, virtual_mailbox_maps, local_recipient_maps) or the transport is another one, and for other instances of Postfix (multi_instance_directories), whose configuration is not read. A refusal after warn_if_reject is only logged, so it does not count.
+  The same goes for every domain there when smtpd refuses the recipients that are not listed (relay_recipient_maps, virtual_mailbox_maps, local_recipient_maps) or the transport is another one. The other instances of Postfix that main.cf names (multi_instance_directories, alternate_config_directories) are judged in the same way when smtpd runs in them (master_service_disable can turn it off):
+  a problem in one that starts with the first (multi_instance_enable = yes in its main.cf) fails the check, and one that may not be started, or whose files cannot be read, is left to that review. A refusal after warn_if_reject is only logged, so it does not count.
   A file that cannot be read makes the result ERROR, and so does a conditional macro (${name?value}),
   a restriction class (smtpd_restriction_classes) or a static: table in the lists, and an option of trivial-rewrite that changes the domains. The defaults
   of Postfix 2.10 and later are safe, so only what main.cf or master.cf sets can fail this check. Not followed:
@@ -26,7 +27,8 @@ description_ko: >-
   목록이 거부하는 경우는 예외입니다. mynetworks와 relay_domains, 그리고 메일을 다시 내보낼 때의 virtual_mailbox_domains와 mydestination에 적힌 파일과 mynetworks의 cidr: 테이블은 읽어서 확인하고, 키가 정확히 같아야
   하는 테이블(hash:, lmdb: 등)은 모든 주소나 도메인과 맞을 수 없으므로 문제로 보지 않습니다. 여기에 그 밖의 테이블(regexp:, mysql:
   등)이 있거나 제한 목록에서 거부보다 앞에 한 줄로 모두를 허용할 수 있는 cidr:, regexp:, pcre: 테이블(check_client_access cidr:... 등)이 있고 발견된 문제가 없으면 이 점검은 해당하지 않으며,
-  services.review-postfix-relay가 검토를 요청합니다. 이런 매개변수가 모든 도메인과 맞지만 목록(relay_recipient_maps, virtual_mailbox_maps, local_recipient_maps)에 없는 수신자를 smtpd가 거부하거나 메일을 내보내지 않는 transport일 때와, 설정을 읽지 않는 다른 Postfix 인스턴스(multi_instance_directories)가 있을 때도 마찬가지입니다. warn_if_reject 뒤의 거부는 기록만 남기므로 거부로 보지 않습니다. 읽을 수 없는 파일, 조건부 매크로(${name?value}), 제한 목록에 쓴
+  services.review-postfix-relay가 검토를 요청합니다. 이런 매개변수가 모든 도메인과 맞지만 목록(relay_recipient_maps, virtual_mailbox_maps, local_recipient_maps)에 없는 수신자를 smtpd가 거부하거나 메일을 내보내지 않는 transport일 때도 마찬가지입니다. main.cf에 적힌 다른 Postfix 인스턴스(multi_instance_directories, alternate_config_directories)도 smtpd가 실행되면(master_service_disable로 끌 수 있습니다) 같은 방식으로 확인합니다.
+  첫 인스턴스와 함께 시작되는 인스턴스(그 main.cf에 multi_instance_enable = yes)에 문제가 있으면 실패하고, 문제가 있지만 시작되는지 알 수 없거나 파일을 읽을 수 없는 인스턴스는 이 검토로 넘깁니다. warn_if_reject 뒤의 거부는 기록만 남기므로 거부로 보지 않습니다. 읽을 수 없는 파일, 조건부 매크로(${name?value}), 제한 목록에 쓴
   제한 클래스(smtpd_restriction_classes)나 static: 테이블, 도메인을 바꾸는 trivial-rewrite의 옵션이 있으면 결과는 ERROR입니다. Postfix 2.10 이후의 기본값은 안전하므로, main.cf나 master.cf가 설정한 것만 이
   점검을 실패시킬 수 있습니다. 제한 목록에서 쓰는 그 밖의 테이블과 정책 서비스(check_client_access 등), mynetworks_style은 확인하지 않습니다. Postfix가 시작되어 있고 main.cf가 있을 때 적용되며, 다른 메일 서버는
   services.review-mail-relay-other가 봅니다.
@@ -36,10 +38,10 @@ rationale_ko: >-
 remediation: >-
   Set `mynetworks` to your own networks and `relay_domains` to the domains you relay mail for, list in `virtual_mailbox_domains` and `mydestination` only the domains whose mailboxes are here, and end the relay restrictions with
   `defer_unauth_destination` (or `reject_unauth_destination`), with no bare `permit` before it, and do not let a list end without it.
-  When the result names a service, change its options (`-o`) in /etc/postfix/master.cf.
+  When the result names a service, change its options (`-o`) in /etc/postfix/master.cf. When it names an instance, change the files in the directory of that one.
 remediation_ko: >-
   `mynetworks`를 자기 네트워크로, `relay_domains`를 메일을 중계할 도메인으로 정하고, `virtual_mailbox_domains`와 `mydestination`에는 이 서버에 메일함이 있는 도메인만 두고, 릴레이 제한을 `defer_unauth_destination`(또는 `reject_unauth_destination`)으로
-  끝내세요. 그보다 앞에 단독 `permit`을 두지 말고, 이것 없이 목록이 끝나지 않게 하세요. 결과에 서비스 이름이 있으면 /etc/postfix/master.cf에서 그 서비스의 옵션(`-o`)을 고치세요.
+  끝내세요. 그보다 앞에 단독 `permit`을 두지 말고, 이것 없이 목록이 끝나지 않게 하세요. 결과에 서비스 이름이 있으면 /etc/postfix/master.cf에서 그 서비스의 옵션(`-o`)을 고치세요. 인스턴스가 나와 있으면 그 디렉터리의 파일에서 고치세요.
 applies: >-
   postfix.present && size(postfix.relay_review) == 0 && services.started.exists(s, s.service in ["postfix"] || s.program.matches("/postfix/(sbin/)?master$"))
 violations:
@@ -80,15 +82,20 @@ tests:
       services: {started: [{service: postfix, name: postfix.service, kind: unit, source: "/etc/systemd/system/multi-user.target.wants/postfix.service"}]}
       postfix: {present: true, settings: {}, relay_problems: [], relay_review: ["relay_domains has every domain: which recipients relay_recipient_maps has is not followed (/etc/postfix/main.cf:51)"]}
     want: NOT_APPLICABLE
-  - name: another instance, whose configuration is not read
+  - name: another instance, whose configuration cannot be read
     facts:
       services: {started: [{service: postfix, name: postfix.service, kind: unit, source: "/etc/systemd/system/multi-user.target.wants/postfix.service"}]}
-      postfix: {present: true, settings: {}, relay_problems: [], relay_review: ["multi_instance_directories names other instances of Postfix, whose configuration is not read (/etc/postfix/main.cf:52)"]}
+      postfix: {present: true, settings: {}, relay_problems: [], relay_review: ["multi_instance_directories names other instances of Postfix, and main.cf or master.cf of one cannot be read: permission denied (/etc/postfix/main.cf:52)"]}
     want: NOT_APPLICABLE
   - name: a service of master.cf is open
     facts:
       services: {started: [{service: postfix, name: postfix.service, kind: unit, source: "/etc/systemd/system/multi-user.target.wants/postfix.service"}]}
       postfix: {present: true, settings: {}, relay_problems: ["the 2525 service: mynetworks trusts every address (/etc/postfix/master.cf:13)"], relay_review: []}
+    want: FAIL
+  - name: another instance is open
+    facts:
+      services: {started: [{service: postfix, name: postfix.service, kind: unit, source: "/etc/systemd/system/multi-user.target.wants/postfix.service"}]}
+      postfix: {present: true, settings: {}, relay_problems: ["the instance in /etc/postfix-out: mynetworks trusts every address (/etc/postfix-out/main.cf:13)"], relay_review: []}
     want: FAIL
   - name: a table that a person has to look at
     facts:

@@ -561,3 +561,18 @@ Tried on Postfix 3.10 (Debian 13) in the same way.
   is `MANUAL`, also for `relay_domains`, which was a `FAIL`. It stays a `FAIL` when the list is empty or has everyone (`static:`), when `receive_override_options` has `no_unknown_recipient_checks`,
   and with `smtpd_reject_unlisted_recipient = no` when no restriction asks for `reject_unlisted_recipient`; also when only an option of a service of `master.cf` says so.
 - The configuration of other instances is still not read: that would have to follow which of them start, and with which services.
+
+## Amendment: the other instances of Postfix are read (2026-12-26, issue #746)
+
+`services.postfix-no-vrfy` was `ERROR`, and the relay review `MANUAL`, on every host with several instances. Tried with `postmulti` on Postfix 3.7 (Debian 12) and 3.5 (Rocky Linux 9).
+
+- **Which are read**: each directory in `multi_instance_directories` and `alternate_config_directories`, its `main.cf` and `master.cf`, through the generic read with the denylist. An instance takes nothing from the
+  `main.cf` of the first one: with `disable_vrfy_command = yes` only there, the others answer VRFY.
+- **Which services it has**: those that `master_service_disable` leaves. The first pattern that matches decides (`inet`, `smtp/inet`, `smtp.inet`, in any case; `!` keeps the service). `postmulti` creates an instance
+  with `master_service_disable = inet`. Without an smtpd service it takes no mail from the network, and nothing of it is judged. That includes an smtpd behind postscreen (`pass`) when no
+  `inet` service is left. A macro that is not followed there makes it unknown whether the service runs.
+- **Which are started**: `postfix start` starts those in `multi_instance_directories` with `multi_instance_enable = yes` in their own `main.cf`, by way of `multi_instance_wrapper`. Only these can make a `FAIL`. For any other
+  (not enabled, no wrapper, only in `alternate_config_directories`, services that are not known) a problem stays `MANUAL` for relaying and `ERROR` for VRFY: a unit of its own or a person may start it.
+- **When none has a problem** the result is a `PASS`, whichever of them start. One whose files cannot be read keeps the results of before.
+- **One fact**: `disable_vrfy_command` is that of the first instance unless another one that is started answers VRFY; its source names the file. What an instance relays names its directory.
+- The first instance is judged also when it is not started (`multi_instance_enable = no` with a wrapper) or has `master_service_disable`, as before.
