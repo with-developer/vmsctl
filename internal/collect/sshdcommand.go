@@ -18,15 +18,20 @@ const maxImageCommandWork = 1 << 20
 // an image runs: ENTRYPOINT and CMD, with the text of "sh -c" as a shell reads
 // it. Scripts that it runs are not read. problem says that the configuration
 // is not known because of them, and keys are the keywords that only tell one
-// server from another (sshdPerServer) and are not known. variant is true when
+// server from another (sshdPerServer) and are not known. A command that names
+// the configuration for something else than sshd -f may change it before the
+// server starts, which is a problem too. variant is true when
 // it starts another build of the distribution, such as sshd.pam of Alpine
 // Linux, which has defaults of its own. Nothing has any text of the command,
 // which can hold a secret.
 func sshdOfCommand(ctx context.Context, fsys hostfs.FS, command []string) (keys []string, variant bool, problem string) {
 	const what = "the command of the image"
 	sshd := func(w string) bool { return strings.Contains(strings.ToLower(w), "sshd") } // also $SSHD
+	if text := sshdOwnFiles.ReplaceAllString(strings.Join(command, " "), " "); sshdFiles.MatchString(text) {
+		problem = what + " may change the configuration of sshd, which is read as it is in the image"
+	}
 	if !slices.ContainsFunc(command, sshd) {
-		return nil, false, ""
+		return nil, false, problem
 	}
 	started, open := false, false // an sshd, and a program that is not known
 	r := &commandReader{units: newUnitFiles(ctx, fsys, false), vars: map[string]string{}, lost: map[string]bool{}, work: maxImageCommandWork}
@@ -91,6 +96,11 @@ func sshdOfCommand(ctx context.Context, fsys hostfs.FS, command []string) (keys 
 var (
 	// sshdProgram are the names of the server in the packages of the distributions.
 	sshdProgram = regexp.MustCompile(`^sshd(\.\w+)?$`)
+	// sshdFiles are the configuration of the server, and its directory as a whole or with a pattern, in a command line.
+	sshdFiles = regexp.MustCompile(`sshd_config|/etc/ssh(/+\.?)*($|[\s"'` + "`" + `;&|<>()]|[^\s"';&|]*[*?\[{$])`)
+	// sshdOwnFiles are what a command line may name there: the file that sshd reads or tests, behind its options and -f, and the host keys.
+	sshdOwnFiles = regexp.MustCompile(`(^|[\s;&|("'])(/usr)?/s?bin/sshd(\.\w+)?["']?(\s+-\w+(\s+[^-\s;&|<>()][^\s;&|<>()]*)?)*\s+-\w*f\s*["']?/etc/ssh/sshd_config\b|` +
+		`/etc/ssh/ssh_host_[\w.*?-]*`)
 	// unfollowed are expansions of a shell that commandReader takes for nothing, or for one word.
 	unfollowed = regexp.MustCompile(`\$\{(\w+:?\+|@)`)
 )

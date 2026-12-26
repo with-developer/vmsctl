@@ -576,7 +576,9 @@ On a mounted root and in an image nothing runs `sshd -T`, so every setting that 
 - There are none when a server may be another program than the packaged one (a path outside the system directories, another name, a link, a second
   build in `/usr/local/sbin`, a file that is no ELF program and so can be a script that adds options), when a part of the configuration was not read, or when the file is missing. Another
   build that somebody put in the place of the packaged one is not noticed; OpenSSH itself has the same values.
-- A keyword that a `Match all` block sets has no default: the server uses the value of the block.
+- A keyword that a `Match all` block sets has no default: the server uses the value of the block. It wins over the global lines and the options of the command
+  line too, so a keyword with another value there is not known (issue #767). On a live host
+  `sshd -T` prints the value of the block, but for that of OpenSSH 7.4 (Enterprise Linux 7).
 - Without known defaults, the newest `OpenSSH_x.y` in the program tells whether it is older than 8.7, where `ChallengeResponseAuthentication` is a
   keyword of its own, on by default, that turns on `KbdInteractiveAuthentication` (issue #761). When the program does not tell and the two readings differ, the
   keyword is not known.
@@ -584,6 +586,8 @@ On a mounted root and in an image nothing runs `sshd -T`, so every setting that 
 - The `ENTRYPOINT` and `CMD` of an image are read for options of sshd, also in the text of `sh -c`. An option that can change the configuration (`-o`, another file with `-f`, a variable
   or a program that is not known) lets nothing pass, as another server that is not understood does; ports, addresses and host keys only become unknown. The options are not taken as settings, because a command line can hold a
   secret: the facts, errors and logs say that there are options, and nothing of their text. What a start script, supervisord or runit passes to sshd is not looked at.
+  A command that names `sshd_config`, or `/etc/ssh` as a whole, for anything else than `sshd -f` may change the file first: nothing passes then, also when it
+  only reads it (issue #767). One that brings the file without its name (`cp -r /conf/* /`) is not noticed.
 - They count in the same way on a live host whose `sshd -T` refuses because the server has not started, and that has no `sshd -G`.
 - The lists of algorithms stay unknown: updates and crypto policies change them.
 - With `Match LocalPort` in the configuration, OpenSSH 8.0 and later prints nothing without a port. vmsctl then runs `sshd -T -C lport=1`, also a fixed argv (ADR

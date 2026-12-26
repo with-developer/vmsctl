@@ -183,9 +183,9 @@ func TestSSHDDefaultVerdicts(t *testing.T) {
 	}
 }
 
-// What a block for all connections sets is what the server uses, so the
-// default does not count.
-func TestSSHDMatchAllHidesTheDefault(t *testing.T) {
+// What a block for all connections sets is what the server uses, so neither
+// the default, nor another global line or an option (sshd -T), counts.
+func TestSSHDMatchAllHidesTheGlobalValue(t *testing.T) {
 	const pass, fail, unsure = engine.StatusPass, engine.StatusFail, engine.StatusError
 	e := builtinEngine(t)
 	for name, tc := range map[string]struct {
@@ -193,6 +193,12 @@ func TestSSHDMatchAllHidesTheDefault(t *testing.T) {
 		want                engine.Status
 	}{
 		"no block":            {"debian 12", "", "ssh.log-level", pass},
+		"a line before it":    {"debian 12", "LogLevel INFO\nMatch all\n LogLevel QUIET\n", "ssh.log-level", unsure},
+		"no known default":    {"debian 11", "LogLevel INFO\nMatch all\n LogLevel QUIET\n", "ssh.log-level", unsure},
+		"after another one":   {"debian 12", "LogLevel INFO\nMatch User a\n LogLevel INFO\nMatch all\n LogLevel QUIET\n", "ssh.log-level", unsure},
+		"the same value":      {"debian 12", "LogLevel INFO\nMatch all\n LogLevel INFO\n", "ssh.log-level", pass},
+		"both are bad":        {"debian 12", "LogLevel QUIET\nMatch all\n LogLevel QUIET\n", "ssh.log-level", fail},
+		"not for all":         {"debian 12", "LogLevel INFO\nMatch User a\n LogLevel QUIET\n", "ssh.log-level", pass},
 		"a block for all":     {"debian 12", "Match all\n LogLevel QUIET\n", "ssh.log-level", unsure},
 		"in other letters":    {"debian 12", "match \"ALL\"\n loglevel QUIET\n", "ssh.log-level", unsure},
 		"a second one":        {"debian 12", "Match User a\n X11Forwarding no\nMatch all\n LogLevel QUIET\n", "ssh.log-level", unsure},
@@ -210,6 +216,45 @@ func TestSSHDMatchAllHidesTheDefault(t *testing.T) {
 				t.Errorf("%s = %s, want %s (%s) %+v", tc.ref, c.Status, tc.want, c.Reason, c.Evidence)
 			}
 		})
+	}
+}
+
+// The blocks win over the options of the command line too, which sshd -T does not get.
+func TestSSHDMatchAllWinsOverOptions(t *testing.T) {
+	const printed = "loglevel QUIET\npermitrootlogin no\n"
+	for name, tc := range map[string]struct {
+		option string
+		live   bool
+		want   engine.Status
+	}{
+		"an option":                   {"-oLogLevel=INFO", false, engine.StatusError},
+		"an option on a live host":    {"-oLogLevel=INFO", true, engine.StatusError},
+		"another one on a live host":  {"-oPermitRootLogin=no", true, engine.StatusFail}, // sshd -T knows the block
+		"another one, a mounted root": {"-oPermitRootLogin=no", false, engine.StatusError},
+	} {
+		m := hostfs.NewMemFS().AddFile(sshdConfig, "Match all\n LogLevel QUIET\n", 0o600, 0, 0).AddFile("/usr/sbin/sshd", elf, 0o755, 0, 0)
+		osRelease(m, "debian 12")
+		enable(m, "ssh.service", "[Service]\nExecStart=/usr/sbin/sshd -D "+tc.option+"\n")
+		h := hostfs.NewTestHost(m, hostfs.RecordedRunner{"sshd -T": {Stdout: printed}}, tc.live)
+		if c := scanChecks(t, builtinEngine(t), h)["ssh.log-level"]; c.Status != tc.want {
+			t.Errorf("%s: %s, want %s (%s) %+v", name, c.Status, tc.want, c.Reason, c.Evidence)
+		}
+	}
+}
+
+// sshd -T of OpenSSH 7.4 prints the global values, without the block; that of 8.0 and later has it.
+func TestSSHDMatchAllOnOldLiveHost(t *testing.T) {
+	const keys = "challengeresponseauthentication no\nkbdinteractiveauthentication no\npermitrootlogin no\n"
+	for printed, want := range map[string]engine.Status{
+		"loglevel INFO\n" + keys:  engine.StatusError,
+		"loglevel QUIET\n" + keys: engine.StatusFail,
+	} {
+		m := hostfs.NewMemFS().AddFile(sshdConfig, "LogLevel INFO\nMatch all\n LogLevel quiet\n", 0o600, 0, 0).AddFile("/usr/sbin/sshd", elf, 0o755, 0, 0)
+		osRelease(m, "centos 7")
+		h := hostfs.NewTestHost(m, hostfs.RecordedRunner{"sshd -T": {Stdout: printed}}, true)
+		if c := scanChecks(t, builtinEngine(t), h)["ssh.log-level"]; c.Status != want {
+			t.Errorf("%q: %s, want %s (%s)", printed, c.Status, want, c.Reason)
+		}
 	}
 }
 
@@ -305,6 +350,16 @@ func TestSSHDOlderNameOnMountedRoot(t *testing.T) {
 				t.Errorf("%s, want %s (%s) %+v", c.Status, tc.want, c.Reason, c.Evidence)
 			}
 		})
+	}
+}
+
+// Which of two programs runs is not known when nothing is seen to start one.
+func TestSSHDVersionOfTwoPrograms(t *testing.T) {
+	m := hostfs.NewMemFS().AddFile(sshdConfig, "PasswordAuthentication no\nKbdInteractiveAuthentication no\n", 0o600, 0, 0).
+		AddFile("/usr/sbin/sshd", elf+"OpenSSH_9.2p1", 0o755, 0, 0).AddFile("/usr/local/sbin/sshd", elf+"OpenSSH_8.0p1", 0o755, 0, 0)
+	osRelease(m, "debian 12")
+	if c := scanChecks(t, builtinEngine(t), hostfs.NewTestHost(m, nil, false))["ssh.password-authentication"]; c.Status != engine.StatusError {
+		t.Errorf("%s (%s)", c.Status, c.Reason)
 	}
 }
 
