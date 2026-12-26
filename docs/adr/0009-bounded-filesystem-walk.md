@@ -30,7 +30,11 @@ stops early must not make a check pass.
   others can, it is, and only files without an account are not listed. The storage of a user is walked,
   and the user's own files are not listed where no one but the user can reach them. IDs that `/etc/subuid`
   and `/etc/subgid` give to an account have an owner wherever the file is: the directory that a rootless
-  container has its data in can be anywhere, such as `/srv`, and belongs to such an ID itself.)
+  container has its data in can be anywhere, such as `/srv`, and belongs to such an ID itself.
+  Since 2026-12-26 that also holds for `/var/lib/docker`, `/var/lib/containers` and `/var/lib/containerd`,
+  which were left out by their path. One exception is for them: Docker gives its directory to the group root
+  on every host, and that takes an account in the group, a password of it or an ACL to be open. That there may be
+  an account, because of LDAP or NIS or a line of `/etc/passwd` or `/etc/group` that is not understood, is not enough.)
 - Bounds: 5,000,000 entries, depth 64, 100,000 entries per directory, 10,000 items per list,
   and a time budget that ends before the collector's own timeout (five minutes; a collector may
   now ask for more than the scan's default). A directory already walked (same device and inode)

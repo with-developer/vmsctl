@@ -273,24 +273,23 @@ func (r *pamReader) groupAccounts(name string) (in, primary, others int, found b
 	return in, primary, others, found, err
 }
 
-// otherGroupSource names where /etc/nsswitch.conf has groups from besides /etc/group, such as a directory; "" for nowhere.
+// otherGroupSource names where nsswitch.conf has groups from besides /etc/group, when that is a directory; "" for nowhere. SSSD counts
+// also where it is not set up: see otherAccountSource.
 func (r *pamReader) otherGroupSource() string {
-	data, err := r.fsys.ReadFile("/etc/nsswitch.conf")
+	name, data, err := readNsswitch(r.fsys)
 	if err != nil {
 		if hostfs.IsMissing(err) {
 			return ""
 		}
 		return err.Error()
 	}
-	for line := range strings.Lines(string(data)) {
-		line, _, _ = strings.Cut(line, "#")
-		database, services, _ := strings.Cut(line, ":")
-		if trimASCII(database) != "group" {
+	for database, services := range nsswitchLines(data) {
+		if database != "group" {
 			continue
 		}
 		for _, service := range directoryServices {
-			if slices.Contains(fieldsASCII(services), service) {
-				return "/etc/nsswitch.conf names " + service + " for groups too"
+			if slices.Contains(services, service) {
+				return name + " names " + service + " for groups too"
 			}
 		}
 	}

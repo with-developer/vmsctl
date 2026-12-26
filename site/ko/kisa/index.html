@@ -512,9 +512,9 @@ sudo vmsctl scan --profile kisa-2026 --lang ko</code></pre>
 <p class="meta">중요도 <b class="sev-medium">중간</b></p>
 <div class="check">
 <h3><code>homes.owner-perms</code> 홈 디렉터리는 계정 본인 소유, 다른 사용자 쓰기 금지</h3>
-<p>로그인 셸이 있는 계정 중에서 홈 디렉터리를 다른 계정이 소유하고 있거나 다른 사용자가 쓸 수 있는 것을 나열합니다. 기타 사용자 권한뿐 아니라 다른 계정이 들어 있는 그룹의 쓰기 권한과 접근 ACL도 확인하며, 본인만 있는 그룹은 문제로 보지 않습니다. 그룹 구성원은 /etc/passwd, /etc/group, /etc/gshadow(구성원과 관리자)에서 확인하고, 그룹에 비밀번호가 있거나 디렉터리 서비스(SSSD, LDAP, NIS)가 공용 그룹에 계정을 추가했을 수 있으면 ERROR입니다. 계정과 이름이 같은 개인 그룹에는 그런 구성원이 없는 것으로 봅니다. NFSv4 ACL(NFS, ZFS)은 확인하지 않습니다.</p>
+<p>로그인 셸이 있는 계정 중에서 홈 디렉터리를 다른 계정이 소유하고 있거나 다른 사용자가 쓸 수 있는 것을 나열합니다. 기타 사용자 권한뿐 아니라 다른 계정이 들어 있는 그룹의 쓰기 권한과 접근 ACL도 확인하며, 본인만 있는 그룹은 문제로 보지 않습니다. 홈의 상위 디렉터리와, 경로에 있는 심볼릭 링크가 거치는 디렉터리도 확인합니다. /home을 소유하거나 /home에 쓸 수 있는 사용자는 /home/alice를 다른 디렉터리로 바꿔치기할 수 있기 때문입니다. 스티키 비트(1777)가 있으면 그 디렉터리의 소유자와 그 안에 있는 항목의 소유자만 바꿀 수 있습니다. 그룹 구성원은 /etc/passwd, /etc/group, /etc/gshadow(구성원과 관리자)에서 확인하고, 그룹에 비밀번호가 있거나 디렉터리 서비스(SSSD, LDAP, NIS)가 공용 그룹에 계정을 추가했을 수 있으면 ERROR입니다. 계정과 이름이 같은 개인 그룹에는 그런 구성원이 없는 것으로 봅니다. NFSv4 ACL(NFS, ZFS)은 확인하지 않습니다.</p>
 <p><b>왜 중요한가.</b> 홈 디렉터리에 쓸 수 있는 사람은 그 안의 시작 파일과 키를 바꿔치기할 수 있습니다.</p>
-<p><b>조치 방법.</b> 나열된 계정마다 <code>chown 사용자 홈</code>과 <code>chmod go-w 홈</code>을 실행하세요. ACL이 있으면(<code>getfacl 홈</code>) 쓸 수 있는 다른 사용자와 그룹의 항목을 지우세요(<code>setfacl -x u:다른사용자 홈</code>).</p>
+<p><b>조치 방법.</b> 나열된 계정마다 <code>chown 사용자 홈</code>과 <code>chmod go-w 홈</code>을 실행하세요. ACL이 있으면(<code>getfacl 홈</code>) 쓸 수 있는 다른 사용자와 그룹의 항목을 지우세요(<code>setfacl -x u:다른사용자 홈</code>). 상위 디렉터리가 문제이면 <code>chown root 디렉터리</code>와 <code>chmod go-w 디렉터리</code>를 실행하고, 다른 사용자가 그 안에 파일을 만들어야 하면 스티키 비트를 설정하세요(<code>chmod +t 디렉터리</code>). 그 안의 링크는 root 소유여야 합니다(<code>chown -h root 링크</code>).</p>
 </div>
 </section>
 <section class="control" id="u-32">

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"io/fs"
+	"path"
 	"strings"
 	"testing"
 	"time"
@@ -93,6 +94,13 @@ func TestHomesWriters(t *testing.T) {
 		{name: "the line ops:x:50:bob<NUL>,x", dir: 0o770, file: 0o664, gid: 50, nsswitch: stock, setup: group("ops:x:50:bob\x00,x\n"), home: "FAIL", files: "FAIL", says: "writable by bob)"},
 		{name: "the line garbage and ops:x:50:bob", dir: 0o770, file: 0o664, gid: 50, nsswitch: stock, setup: group("garbage\nops:x:50:bob\n"), home: "FAIL", files: "FAIL", says: "writable by bob)"},
 		{name: "the line +ops without a GID, which is that of root", dir: 0o770, file: 0o664, gid: 0, nsswitch: stock, setup: group("+ops:x::bob\n"), home: "FAIL", files: "FAIL", says: "writable by bob)"},
+		{name: "compat of openSUSE passes over #ops:x:50:bob", dir: 0o770, file: 0o664, gid: 50, nsswitch: "passwd: compat systemd\ngroup: compat [SUCCESS=merge] systemd\n", setup: group("#ops:x:50:bob\n"), home: "PASS", files: "PASS"},
+		{name: "compat passes over -ops:x:50:bob", dir: 0o770, file: 0o664, gid: 50, nsswitch: "passwd: compat\ngroup: compat\n", setup: group("-ops:x:50:bob\n"), home: "PASS", files: "PASS"},
+		{name: "compat passes over +ops:x:50:bob, which NIS may have", dir: 0o770, file: 0o664, gid: 50, nsswitch: "passwd: compat\ngroup: compat\n", setup: group("+ops:x:50:bob\n"), home: "ERROR", files: "ERROR", says: "NIS"},
+		{name: "compat reads ops:x:50:bob", dir: 0o770, file: 0o664, gid: 50, nsswitch: "passwd: compat\ngroup: compat\n", setup: group("ops:x:50:bob\n"), home: "FAIL", files: "FAIL", says: "writable by bob)"},
+		{name: "compat and files", dir: 0o770, file: 0o664, gid: 50, nsswitch: "passwd: files\ngroup: compat files\n", setup: group("#ops:x:50:bob\n"), home: "FAIL", files: "FAIL", says: "writable by bob)"},
+		{name: "compat, and files for the groups of a login", dir: 0o770, file: 0o664, gid: 50, nsswitch: "passwd: files\ngroup: compat\ninitgroups: files\n", setup: group("#ops:x:50:bob\n"), home: "FAIL", files: "FAIL", says: "writable by bob)"},
+		{name: "compat for the accounts only", dir: 0o770, file: 0o664, gid: 50, nsswitch: "passwd: compat\n", setup: group("#ops:x:50:bob\n"), home: "FAIL", files: "FAIL", says: "writable by bob)"},
 		{name: "a primary GID after a blank", dir: 0o770, file: 0o664, gid: 50, nsswitch: stock, setup: func(m *hostfs.MemFS) {
 			m.AddFile("/etc/passwd", "alice:x:1000:1000::/home/alice:/bin/bash\neve:x:1500: 50::/nohome:/bin/sh\n", 0o644, 0, 0)
 		}, home: "FAIL", files: "FAIL", says: "writable by eve)"},
@@ -162,6 +170,124 @@ func TestHomesWriters(t *testing.T) {
 				t.Errorf("homes.exists = ERROR (%s): who can write a home does not matter to it", c.Reason)
 			}
 		})
+	}
+}
+
+// Who can put another home in the place of one, compared with what mv lets bob do on Ubuntu 22.04. alice (1000) has the home, which only she can
+// write, bob (1001) is in ops (30).
+func TestHomesAbove(t *testing.T) {
+	const (
+		stock = "passwd: files systemd\ngroup: files systemd\n"
+		el9   = "passwd: sss files systemd\ngroup: sss files systemd\n"
+	)
+	link := func(uid int64, dir uint32, gid int64) func(*hostfs.MemFS) {
+		return func(m *hostfs.MemFS) {
+			m.ScannerUID = uid // a link of anyone is followed in an image only
+			m.AddSymlink("/home/alice", "../srv/links/alice").AddDir("/srv/links", dir, 0, gid).AddSymlink("/srv/links/alice", "/srv/people/alice").
+				SetOwner("/srv/links/alice", uid, uid).AddDir("/srv/people", 0o755, 0, 0).AddDir("/srv/people/alice", 0o700, 1000, 1000)
+		}
+	}
+	for _, tt := range []struct {
+		name     string
+		mode     uint32 // of /home
+		uid, gid int64
+		nsswitch string
+		setup    func(*hostfs.MemFS) // instead of /home/alice
+		want     engine.Status
+		says     string
+	}{
+		{name: "as every distribution has it", mode: 0o755, want: "PASS"},
+		{name: "a group with another member", mode: 0o775, gid: 30, want: "FAIL", says: "alice: /home/alice (0700, owner uid 1000); it can be replaced in /home (0775) by bob"},
+		{name: "a group with another member, sticky", mode: 0o1775, gid: 30, want: "PASS"},
+		{name: "a group that cannot write", mode: 0o755, gid: 30, want: "PASS"},
+		{name: "a group without members", mode: 0o2775, gid: 50, want: "PASS"},
+		{name: "a group without members, and SSSD that is not set up", mode: 0o2775, gid: 50, nsswitch: el9, want: "PASS"},
+		{name: "a group that SSSD can have members of", mode: 0o775, gid: 50, nsswitch: el9, setup: func(m *hostfs.MemFS) {
+			sssd(m)
+			m.AddDir("/home/alice", 0o700, 1000, 1000)
+		}, want: "ERROR", says: "GID 50"},
+		{name: "SSSD, and what only root can write", mode: 0o755, gid: 50, nsswitch: el9, setup: func(m *hostfs.MemFS) {
+			sssd(m)
+			m.AddDir("/home/alice", 0o700, 1000, 1000)
+		}, want: "PASS"},
+		{name: "the group root", mode: 0o775, want: "PASS"},
+		{name: "the private group of the account", mode: 0o775, gid: 1000, want: "PASS"},
+		{name: "everyone", mode: 0o777, want: "FAIL", says: "in /home (0777) by everyone"},
+		{name: "everyone, sticky", mode: 0o1777, want: "PASS"},
+		{name: "another owner", mode: 0o755, uid: 1001, gid: 1001, want: "FAIL", says: "by bob"},
+		{name: "another owner, sticky", mode: 0o1755, uid: 1001, gid: 1001, want: "FAIL", says: "by bob"},
+		{name: "an owner without an account", mode: 0o755, uid: 77, want: "FAIL", says: "by uid 77"},
+		{name: "the account itself", mode: 0o755, uid: 1000, gid: 1000, want: "PASS"},
+		{name: "an ACL", mode: 0o775, setup: func(m *hostfs.MemFS) {
+			m.AddDir("/home/alice", 0o700, 1000, 1000).SetACL("/home", hostfs.ACL{Users: map[int64]bool{1001: true}})
+		}, want: "FAIL", says: "by bob"},
+		{name: "a directory further up", mode: 0o755, setup: func(m *hostfs.MemFS) {
+			link(0, 0o755, 0)(m)
+			m.AddDir("/srv", 0o777, 0, 0)
+		}, want: "FAIL", says: "in /srv (0777) by everyone"},
+		{name: "/home that is a link, as on Fedora Silverblue", setup: func(m *hostfs.MemFS) {
+			m.AddSymlink("/home", "var/home").AddDir("/var/home", 0o755, 0, 0).AddDir("/var/home/alice", 0o700, 1000, 1000)
+		}, want: "PASS"},
+		{name: "/home that is a link to where a group can write", setup: func(m *hostfs.MemFS) {
+			m.AddSymlink("/home", "var/home").AddDir("/var/home", 0o775, 0, 30).AddDir("/var/home/alice", 0o700, 1000, 1000)
+		}, want: "FAIL", says: "in /var/home (0775) by bob"},
+		{name: "links that root alone can replace", mode: 0o755, setup: link(0, 0o755, 0), want: "PASS"},
+		{name: "a link in a directory that a group can write", mode: 0o755, setup: link(0, 0o775, 30), want: "FAIL", says: "in /srv/links (0775) by bob"},
+		{name: "a link in a sticky directory", mode: 0o755, setup: link(0, 0o1777, 0), want: "PASS"},
+		{name: "a link of another account in a sticky directory", mode: 0o755, setup: link(1001, 0o1777, 0), want: "FAIL", says: "in /srv/links (1777) by bob"},
+		{name: "a link of another account in a sticky directory that it cannot write", mode: 0o755, setup: link(1001, 0o1775, 50), want: "PASS"},
+		{name: "a link of another account in a sticky directory of its group", mode: 0o755, setup: link(1001, 0o1775, 30), want: "FAIL", says: "in /srv/links (1775) by bob"},
+		{name: "a link of another account in a sticky directory of a group that SSSD can have members of", mode: 0o755, nsswitch: el9, setup: func(m *hostfs.MemFS) {
+			sssd(m)
+			link(1001, 0o1775, 50)(m)
+		}, want: "ERROR", says: "GID 50"},
+		{name: "a link of the account in a sticky directory", mode: 0o755, setup: link(1000, 0o1777, 0), want: "PASS"},
+		{name: "a home that is not there", mode: 0o777, setup: func(*hostfs.MemFS) {}, want: "PASS"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m := fixtureFS(t, "ubuntu-24.04").
+				AddFile("/etc/passwd", "root:x:0:0:root:/root:/bin/bash\nalice:x:1000:1000::/home/alice:/bin/bash\nbob:x:1001:1001::/home/alice:/usr/sbin/nologin\n", 0o644, 0, 0).
+				AddFile("/etc/group", "root:x:0:\nalice:x:1000:\nbob:x:1001:\nops:x:30:bob\nempty:x:50:\n", 0o644, 0, 0).
+				AddFile("/etc/nsswitch.conf", cmp.Or(tt.nsswitch, stock), 0o644, 0, 0)
+			if tt.mode != 0 {
+				m.AddDir("/home", tt.mode, tt.uid, tt.gid)
+			}
+			if tt.setup != nil {
+				tt.setup(m)
+			} else {
+				m.AddDir("/home/alice", 0o700, 1000, 1000)
+			}
+			c := scanChecks(t, builtinEngine(t), hostfs.NewTestHost(m, nil, false))["homes.owner-perms"]
+			if says := fmt.Sprint(c.Reason, c.Evidence); c.Status != tt.want || !strings.Contains(says, tt.says) {
+				t.Errorf("%s (%s), want %s with %q", c.Status, says, tt.want, tt.says)
+			}
+		})
+	}
+}
+
+// The way to a home of an image can have any length, and any number of directories that others can write.
+func TestHomesAboveIsBounded(t *testing.T) {
+	m := hostfs.NewMemFS()
+	short, long := "", ""
+	for i := range maxHomeSteps + 1 {
+		if i < maxHomeSteps {
+			short += "/d"
+		}
+		long += "/d"
+	}
+	m.AddDir(long, 0o755, 0, 0)
+	for p := short; p != "/"; p = path.Dir(p) {
+		m.AddDir(p, 0o777, 0, 0)
+	}
+	m.AddFile("/etc/passwd", "a:x:1:1::"+short+":/bin/sh\n", 0o644, 0, 0)
+	f, err := homesCollector{}.Collect(t.Context(), hostfs.NewTestHost(m, nil, false))
+	if err != nil || !f.Complete || len(f.Value.(*Homes).Accounts[0].Above) != maxHomeAbove {
+		t.Errorf("err %v, skipped %v, above %v", err, f.Skipped, f.Value)
+	}
+	m.AddFile("/etc/passwd", "a:x:1:1::"+long+":/bin/sh\n", 0o644, 0, 0)
+	f, err = homesCollector{}.Collect(t.Context(), hostfs.NewTestHost(m, nil, false))
+	if err != nil || f.Complete || !strings.Contains(strings.Join(f.Skipped, " "), "more than 100 directories and links") {
+		t.Errorf("err %v, complete %v, skipped %v", err, f.Complete, f.Skipped)
 	}
 }
 

@@ -1,36 +1,44 @@
 id: homes.owner-perms
-version: 2
+version: 3
 title: Home directories belong to their accounts and others cannot write them
 title_ko: 홈 디렉터리는 계정 본인 소유, 다른 사용자 쓰기 금지
 severity: medium
 description: >-
   Lists accounts with a login shell whose home directory is owned by another account or is writable by others, through the
-  bits of others, a group that has another account in it, or an access ACL. A group with no one but the account is fine. Who
+  bits of others, a group that has another account in it, or an access ACL. A group with no one but the account is fine. The directories
+  above a home count too, and those that a symbolic link on the way leads through: whoever can write /home, or owns it, can put another directory in
+  the place of /home/alice. With the sticky bit (1777), only the owner of such a directory, or of what is in it, can. Who
   is in a group comes from /etc/passwd, /etc/group and /etc/gshadow (members and administrators). When a group has a password, or a
   directory service (SSSD, LDAP, NIS) can have added to a shared group, the result is ERROR; a private group, with the name of its account, is taken to have no such members. NFSv4 ACLs (NFS, ZFS) are not looked at.
 description_ko: >-
   로그인 셸이 있는 계정 중에서 홈 디렉터리를 다른 계정이 소유하고 있거나 다른 사용자가 쓸 수 있는 것을 나열합니다. 기타 사용자 권한뿐 아니라 다른 계정이 들어 있는
-  그룹의 쓰기 권한과 접근 ACL도 확인하며, 본인만 있는 그룹은 문제로 보지 않습니다. 그룹 구성원은 /etc/passwd, /etc/group, /etc/gshadow(구성원과 관리자)에서 확인하고, 그룹에
+  그룹의 쓰기 권한과 접근 ACL도 확인하며, 본인만 있는 그룹은 문제로 보지 않습니다. 홈의 상위 디렉터리와, 경로에 있는 심볼릭 링크가 거치는 디렉터리도
+  확인합니다. /home을 소유하거나 /home에 쓸 수 있는 사용자는 /home/alice를 다른 디렉터리로 바꿔치기할 수 있기 때문입니다. 스티키 비트(1777)가 있으면 그 디렉터리의 소유자와 그 안에 있는 항목의 소유자만 바꿀 수 있습니다. 그룹 구성원은 /etc/passwd, /etc/group, /etc/gshadow(구성원과 관리자)에서 확인하고, 그룹에
   비밀번호가 있거나 디렉터리 서비스(SSSD, LDAP, NIS)가 공용 그룹에 계정을 추가했을 수 있으면 ERROR입니다. 계정과 이름이 같은 개인 그룹에는 그런 구성원이 없는 것으로 봅니다. NFSv4 ACL(NFS, ZFS)은 확인하지 않습니다.
 rationale: Whoever can write a home directory can replace its startup files and keys.
 rationale_ko: >-
   홈 디렉터리에 쓸 수 있는 사람은 그 안의 시작 파일과 키를 바꿔치기할 수 있습니다.
 remediation: >-
   Run `chown <user> <home>` and `chmod go-w <home>` for each listed account. With an ACL (`getfacl <home>`), remove the entries
-  of other users and groups that can write (`setfacl -x u:<other> <home>`).
+  of other users and groups that can write (`setfacl -x u:<other> <home>`). For a directory above the home, run
+  `chown root <directory>` and `chmod go-w <directory>`, or set the sticky bit (`chmod +t <directory>`) where others have to create files in it. A link there has to belong to root (`chown -h root <link>`).
 remediation_ko: >-
   나열된 계정마다 `chown 사용자 홈`과 `chmod go-w 홈`을 실행하세요. ACL이 있으면(`getfacl 홈`) 쓸 수 있는 다른 사용자와 그룹의 항목을
-  지우세요(`setfacl -x u:다른사용자 홈`).
+  지우세요(`setfacl -x u:다른사용자 홈`). 상위 디렉터리가 문제이면 `chown root 디렉터리`와 `chmod go-w 디렉터리`를 실행하고, 다른 사용자가 그 안에 파일을
+  만들어야 하면 스티키 비트를 설정하세요(`chmod +t 디렉터리`). 그 안의 링크는 root 소유여야 합니다(`chown -h root 링크`).
 violations:
   over: homes.accounts
   as: h
   where: >-
     h.login_shell && h.exists && (h.owner_uid != h.uid || h.mode.matches("^...[2367]") ||
-    h.writers.exists(w, w.uid != h.uid) || (h.writers_unsure && !homes.groups_known))
+    h.writers.exists(w, w.uid != h.uid) || h.above.exists(d, d.anyone || size(d.writers) > 0) ||
+    ((h.writers_unsure || h.above.exists(d, d.writers_unsure)) && !homes.groups_known))
   key: h.user
   text: >-
     h.user + ": " + h.path + " (" + h.mode + ", owner uid " + string(h.owner_uid) +
-    (h.writers.exists(w, w.uid != h.uid) ? ", writable by " + h.writers.filter(w, w.uid != h.uid).map(w, w.user).join(", ") : "") + ")"
+    (h.writers.exists(w, w.uid != h.uid) ? ", writable by " + h.writers.filter(w, w.uid != h.uid).map(w, w.user).join(", ") : "") + ")" +
+    h.above.filter(d, d.anyone || size(d.writers) > 0).map(d, "; it can be replaced in " + d.path + " (" + d.mode + ") by " +
+    (d.anyone ? "everyone" : d.writers.map(w, w.user).join(", "))).join("")
   allow_empty: true
 tests:
   - name: private
@@ -53,6 +61,14 @@ tests:
     facts:
       homes: {groups_known: true, accounts: [{user: alice, uid: 1000, login_shell: true, path: /home/alice, exists: true, owner_uid: 1000, mode: "0770", writers: [{user: alice, uid: 1000}]}]}
     want: PASS
+  - name: in a directory that a group can write
+    facts:
+      homes: {groups_known: true, accounts: [{user: alice, uid: 1000, login_shell: true, path: /home/alice, exists: true, owner_uid: 1000, mode: "0750", above: [{path: /home, mode: "0775", writers: [{user: bob, uid: 1001}]}]}]}
+    want: FAIL
+  - name: in a directory that everyone can write
+    facts:
+      homes: {groups_known: true, accounts: [{user: alice, uid: 1000, login_shell: true, path: /home/alice, exists: true, owner_uid: 1000, mode: "0750", above: [{path: /home, mode: "0777", anyone: true}]}]}
+    want: FAIL
   - name: system account
     facts:
       homes: {accounts: [{user: daemon, uid: 1, login_shell: false, path: /usr/sbin, exists: true, owner_uid: 0, mode: "0755"}]}
