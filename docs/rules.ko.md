@@ -1955,10 +1955,17 @@ Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 | 점검 항목 | 심각도 | 제목 | 점검 |
 |---|---|---|---|
 | RHEL-09-211040 | 중간 | systemd 저널이 실행 중임 | [`services.unit-active`](#servicesunit-active) |
+| RHEL-09-211045 | 높음 | Ctrl-Alt-Delete를 연달아 눌러도 호스트가 재부팅되지 않음 | [`services.systemd-setting`](#servicessystemd-setting) |
 | RHEL-09-211050 | 높음 | Ctrl-Alt-Delete로 호스트가 재부팅되지 않음 | [`services.unit-masked`](#servicesunit-masked) |
 | RHEL-09-211055 | 중간 | 디버그 셸을 시작할 수 없음 | [`services.unit-masked`](#servicesunit-masked) |
+| RHEL-09-212015 | 중간 | 부팅할 때 콘솔에서 systemd 서비스를 하나씩 골라 시작할 수 없음 | [`kernel.no-boot-argument`](#kernelno-boot-argument) |
 | RHEL-09-212025 | 중간 | 부트로더 설정 grub.cfg의 그룹이 root임 | [`files.path-perms`](#filespath-perms) |
 | RHEL-09-212030 | 중간 | 부트로더 설정 grub.cfg의 소유자가 root임 | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-212035 | 중간 | 프로그램에 vsyscall 페이지를 제공하지 않음 | [`kernel.boot-argument`](#kernelboot-argument) |
+| RHEL-09-212040 | 중간 | 커널이 반환된 메모리 페이지를 덮어씀 | [`kernel.boot-argument`](#kernelboot-argument) |
+| RHEL-09-212045 | 중간 | 커널이 반환된 메모리를 0으로 지움 | [`kernel.boot-argument`](#kernelboot-argument) |
+| RHEL-09-212050 | 낮음 | 커널의 페이지 테이블을 프로그램과 분리함 | [`kernel.boot-argument`](#kernelboot-argument) |
+| RHEL-09-212055 | 낮음 | auditd보다 먼저 시작한 프로세스도 감사함 | [`kernel.boot-argument`](#kernelboot-argument) |
 | RHEL-09-213010 | 중간 | 커널 메시지를 권한 있는 사용자만 볼 수 있음 | [`sysctl.dmesg-restrict`](#sysctldmesg-restrict) |
 | RHEL-09-213015 | 중간 | 일반 사용자가 커널을 프로파일링할 수 없음 | [`sysctl.parameter`](#sysctlparameter) |
 | RHEL-09-213020 | 중간 | 다른 커널을 메모리에 올려 두었다가 실행할 수 없음 | [`sysctl.parameter`](#sysctlparameter) |
@@ -1966,10 +1973,20 @@ Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 | RHEL-09-213030 | 중간 | 다른 사용자 파일로 연결되는 하드 링크가 제한됨 | [`sysctl.parameter`](#sysctlparameter) |
 | RHEL-09-213035 | 중간 | 공유 디렉터리의 심볼릭 링크가 제한됨 | [`sysctl.parameter`](#sysctlparameter) |
 | RHEL-09-213040 | 중간 | 커널이 코어 덤프를 저장하지 않음 | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-213045 | 중간 | ATM 커널 모듈을 불러올 수 없음 | [`kernel.module-blocked`](#kernelmodule-blocked) |
+| RHEL-09-213050 | 중간 | CAN 버스 커널 모듈을 불러올 수 없음 | [`kernel.module-blocked`](#kernelmodule-blocked) |
+| RHEL-09-213055 | 중간 | FireWire 커널 모듈을 불러올 수 없음 | [`kernel.module-blocked`](#kernelmodule-blocked) |
+| RHEL-09-213060 | 중간 | SCTP 커널 모듈을 불러올 수 없음 | [`kernel.module-blocked`](#kernelmodule-blocked) |
+| RHEL-09-213065 | 중간 | TIPC 커널 모듈을 불러올 수 없음 | [`kernel.module-blocked`](#kernelmodule-blocked) |
+| RHEL-09-213070 | 중간 | 프로그램이 임의의 메모리 주소에 배치됨 | [`sysctl.parameter`](#sysctlparameter), [`sysctl.saved-parameter`](#sysctlsaved-parameter) |
 | RHEL-09-213075 | 중간 | 일반 사용자가 BPF 프로그램을 올릴 수 없음 | [`sysctl.parameter`](#sysctlparameter) |
 | RHEL-09-213080 | 중간 | 프로세스가 자신의 하위 프로세스만 추적할 수 있음 | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-213085 | 중간 | systemd-coredump가 크기와 관계없이 코어 덤프를 처리하지 않음 | [`services.systemd-setting`](#servicessystemd-setting) |
+| RHEL-09-213090 | 중간 | systemd-coredump가 코어 덤프를 저장하지 않음 | [`services.systemd-setting`](#servicessystemd-setting) |
+| RHEL-09-213095 | 중간 | 사용자 프로그램이 코어 덤프를 남기지 않음 | [`accounts.login-limit`](#accountslogin-limit) |
 | RHEL-09-213100 | 중간 | systemd가 코어 덤프를 받지 않음 | [`services.unit-masked`](#servicesunit-masked) |
 | RHEL-09-213105 | 중간 | 사용자 네임스페이스가 꺼져 있음 | [`sysctl.parameter`](#sysctlparameter) |
+| RHEL-09-213110 | 중간 | 메모리의 데이터를 코드로 실행할 수 없음 | [`kernel.processor-nx`](#kernelprocessor-nx), [`kernel.no-boot-argument`](#kernelno-boot-argument) |
 | RHEL-09-213115 | 중간 | kdump를 시작할 수 없음 | [`services.unit-masked`](#servicesunit-masked) |
 | RHEL-09-215010 | 중간 | subscription-manager 패키지가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-215015 | 높음 | FTP 서버(vsftpd)가 설치되어 있지 않음 | [`packages.absent`](#packagesabsent) |
@@ -2023,6 +2040,7 @@ Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 | RHEL-09-231175 | 중간 | /var/tmp에 nodev 옵션이 있어 장치 파일이 동작하지 않음 | [`files.mount-option`](#filesmount-option) |
 | RHEL-09-231180 | 중간 | /var/tmp에 noexec 옵션이 있어 프로그램을 실행할 수 없음 | [`files.mount-option`](#filesmount-option) |
 | RHEL-09-231185 | 중간 | /var/tmp에 nosuid 옵션이 있어 setuid·setgid 비트가 적용되지 않음 | [`files.mount-option`](#filesmount-option) |
+| RHEL-09-231195 | 낮음 | cramfs 파일 시스템 커널 모듈을 불러올 수 없음 | [`kernel.module-blocked`](#kernelmodule-blocked) |
 | RHEL-09-231200 | 중간 | /를 제외한 로컬 디스크에 nodev 옵션이 있어 장치 파일이 동작하지 않음 | [`files.mounts-of-kind-option`](#filesmounts-of-kind-option) |
 | RHEL-09-232025 | 중간 | /var/log를 다른 사용자가 쓸 수 없음(0755 이하) | [`files.path-perms`](#filespath-perms) |
 | RHEL-09-232030 | 중간 | /var/log/messages를 아무나 읽을 수 없음(0640 이하) | [`files.path-perms`](#filespath-perms) |
@@ -2106,6 +2124,8 @@ Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 | RHEL-09-255160 | 중간 | SSH가 홈 디렉터리에서 읽는 파일의 권한을 확인함 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
 | RHEL-09-255165 | 중간 | SSH가 로그인할 때 마지막 로그인 시각을 보여 줌 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
 | RHEL-09-255175 | 중간 | SSH가 전달하는 X11 디스플레이를 루프백 주소에만 엶 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| RHEL-09-291010 | 중간 | USB 저장 장치 커널 모듈을 불러올 수 없음 | [`kernel.module-blocked`](#kernelmodule-blocked) |
+| RHEL-09-291035 | 중간 | 블루투스 커널 모듈을 불러올 수 없음 | [`kernel.module-blocked`](#kernelmodule-blocked) |
 | RHEL-09-411010 | 중간 | 새 비밀번호가 180일 뒤에 만료됨 | [`accounts.password-max-age`](#accountspassword-max-age) |
 | RHEL-09-411020 | 중간 | 새 계정에 홈 디렉터리가 만들어짐 | [`accounts.login-defs-setting`](#accountslogin-defs-setting) |
 | RHEL-09-411030 | 중간 | 계정마다 고유한 UID를 가짐 | [`accounts.unique-uids`](#accountsunique-uids) |
@@ -2116,6 +2136,7 @@ Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 | RHEL-09-411085 | 중간 | 로그인 실패를 최대 15분 동안 합쳐서 셈 | [`accounts.lockout-setting`](#accountslockout-setting) |
 | RHEL-09-411090 | 중간 | 잠긴 계정이 관리자가 풀 때까지 잠겨 있음 | [`accounts.lockout-setting`](#accountslockout-setting) |
 | RHEL-09-411100 | 높음 | UID 0인 계정이 root뿐임 | [`accounts.uid0-only-root`](#accountsuid0-only-root) |
+| RHEL-09-412040 | 낮음 | 계정 하나의 동시 세션이 10개 이하임 | [`accounts.login-limit`](#accountslogin-limit) |
 | RHEL-09-412045 | 중간 | 실패한 로그인에 쓰인 사용자 이름을 기록함 | [`accounts.lockout-setting`](#accountslockout-setting) |
 | RHEL-09-412050 | 중간 | login.defs가 콘솔 로그인 실패 뒤 4초 이상 기다리게 함 | [`accounts.login-defs-setting`](#accountslogin-defs-setting) |
 | RHEL-09-412065 | 중간 | login.defs의 기본 umask가 077임 | [`accounts.login-defs-setting`](#accountslogin-defs-setting) |
@@ -2123,12 +2144,17 @@ Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 | RHEL-09-431025 | 중간 | SELinux 도구(policycoreutils)가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-431030 | 중간 | SELinux 정책 도구(policycoreutils-python-utils)가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-432010 | 중간 | sudo가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-432015 | 중간 | sudo가 매번 비밀번호를 물음 | [`accounts.sudo-defaults`](#accountssudo-defaults) |
+| RHEL-09-432020 | 중간 | sudo가 사용자 자신의 비밀번호를 물음 | [`accounts.sudo-defaults`](#accountssudo-defaults) |
+| RHEL-09-432025 | 중간 | sudo의 비밀번호 확인을 끄는 설정이 없음 | [`accounts.sudo-no-line`](#accountssudo-no-line) |
+| RHEL-09-432030 | 중간 | 모든 사용자가 sudo로 모든 명령을 실행할 수 없음 | [`accounts.sudo-no-line`](#accountssudo-no-line) |
 | RHEL-09-433010 | 중간 | fapolicyd가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-433015 | 중간 | fapolicyd가 실행 중임 | [`services.unit-active`](#servicesunit-active) |
 | RHEL-09-611060 | 중간 | 비밀번호 규칙이 root에도 적용됨 | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
 | RHEL-09-611065 | 중간 | 비밀번호에 소문자가 있음 | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
 | RHEL-09-611070 | 중간 | 비밀번호에 숫자가 있음 | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
 | RHEL-09-611075 | 중간 | 비밀번호를 하루 안에 다시 바꿀 수 없음 | [`accounts.password-min-age`](#accountspassword-min-age) |
+| RHEL-09-611085 | 중간 | 비밀번호 없이 쓰는 sudo 규칙이 없음 | [`accounts.sudo-no-line`](#accountssudo-no-line) |
 | RHEL-09-611090 | 중간 | 비밀번호가 15자 이상임 | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
 | RHEL-09-611100 | 중간 | 비밀번호에 특수문자가 있음 | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
 | RHEL-09-611105 | 중간 | 비밀번호를 사전 단어와 대조함 | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
@@ -2138,6 +2164,7 @@ Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 | RHEL-09-611125 | 중간 | 비밀번호에 같은 문자가 세 개까지만 이어짐 | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
 | RHEL-09-611130 | 중간 | 비밀번호에 네 종류의 문자가 모두 있음 | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
 | RHEL-09-611140 | 중간 | login.defs가 새 비밀번호를 SHA-512로 해시하게 함 | [`accounts.login-defs-setting`](#accountslogin-defs-setting) |
+| RHEL-09-611145 | 중간 | sudo의 PAM 설정에 비밀번호 확인을 건너뛰게 하는 줄이 없음 | [`accounts.sudo-no-line`](#accountssudo-no-line) |
 | RHEL-09-611155 | 중간 | 비밀번호가 비어 있는 계정이 없음 | [`accounts.no-empty-passwords`](#accountsno-empty-passwords) |
 | RHEL-09-611175 | 중간 | 스마트카드 서비스(pcsc-lite)가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-611180 | 중간 | 스마트카드 서비스(pcscd)가 연결을 기다리고 있음 | [`services.unit-active`](#servicesunit-active) |
@@ -2166,6 +2193,7 @@ Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 | RHEL-09-653100 | 중간 | 감사 기록에 사용자와 시스템 호출의 번호와 함께 이름이 들어감 | [`audit.auditd-setting`](#auditauditd-setting) |
 | RHEL-09-653105 | 중간 | 감사 데몬이 감사 로그를 디스크에 씀 | [`audit.auditd-setting`](#auditauditd-setting) |
 | RHEL-09-653110 | 중간 | 감사 규칙과 auditd.conf의 권한이 0600보다 넓지 않음 | [`audit.config-perms`](#auditconfig-perms) |
+| RHEL-09-653120 | 낮음 | auditd가 시작되기 전까지 커널이 감사 이벤트를 충분히 보관함 | [`kernel.boot-argument`](#kernelboot-argument) |
 | RHEL-09-653130 | 중간 | 감사 데몬 플러그인(audispd-plugins)이 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-654010 | 중간 | root 권한을 얻어 실행되는 프로그램의 감사 기록을 남김 | [`audit.calls-audited`](#auditcalls-audited) |
 | RHEL-09-654015 | 중간 | 파일 권한을 바꿀 때마다 감사 기록을 남김 | [`audit.calls-audited`](#auditcalls-audited) |
@@ -2255,6 +2283,22 @@ pam_faillock이 로그인 스택에서, 그리고 SSH 서버가 있으면 그 �
 - `pattern` (string, 기본값 ``): A regular expression the whole value must match, for example 0+77
 - `setting` (string, 기본값 ``): The login.defs setting, for example UMASK
 
+#### `accounts.login-limit`
+
+limits.conf가 모든 로그인을 점검 항목이 요구하는 대로 제한함 — 심각도 중간, 식을 평가합니다.
+
+/etc/security/limits.conf나 /etc/security/limits.d의 *.conf 파일이 매개변수 `item`의 항목(core 또는 maxlogins)을 모든 사용자에게 제한하는지 확인합니다. 도메인이 `*`이고 유형이 `hard`나 `-`인 줄의 값 전체가 정규 표현식 `pattern`과 일치해야 하고, 유형과 관계없이 누구에게든 더 큰 값을 정하는 줄이 없어야 합니다. maxsyslogins는 maxlogins와 같은 값을 바꾸므로 그 줄도 봅니다. 계정의 제한을 모두 없애는 줄(`alice -`)이 있으면 실패입니다. login과 SSH 서버의 PAM 세션에 제한을 적용하는 pam_limits.so도 있어야 하고, SSH 서버가 PAM을 사용해야 합니다(`UsePAM yes`). `core_dumps: "yes"`이면 커널이 코어 덤프를 전혀 저장하지 않을 때(kernel.core_pattern이 `|/bin/false`) 해당하지 않습니다. systemd가 시작하는 서비스에는 이 제한이 적용되지 않습니다. 어느 항목과 값인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. 컨테이너 이미지에는 해당하지 않습니다.
+
+**이유.** 사용자 프로그램이 남긴 코어 덤프에는 비밀번호나 키가 들어 있을 수 있고, 세션 수를 제한하지 않으면 한 계정이 다른 사용자가 쓸 자원까지 차지할 수 있습니다.
+
+**조치 방법.** /etc/security/limits.conf나 /etc/security/limits.d의 .conf 파일에 모든 사용자에 대한 줄(예: `* hard core 0`, `* hard maxlogins 10`)을 추가하고, 더 큰 값을 정하는 줄은 지우세요. 다음 로그인부터 적용됩니다.
+
+**매개변수** (설명은 영어).
+
+- `core_dumps` (string, 기본값 `no`): yes: not applicable when the kernel stores no core dumps
+- `item` (string, 기본값 ``): The item: core or maxlogins
+- `pattern` (string, 기본값 ``): A regular expression the whole value must match, for example [0-9]|10
+
 #### `accounts.no-empty-passwords`
 
 비밀번호가 비어 있는 계정이 없음 — 심각도 높음, 위반하는 것을 나열합니다.
@@ -2309,6 +2353,37 @@ passwd 서비스의 PAM 스택에서 pam_pwquality가 경고만 하는 모드가
 - `max` (string, 프로파일이 지정, min 없이 쓰면 필수): The largest value allowed, a whole number; empty for no upper bound. 형식: `-?[0-9]{1,9}`
 - `min` (string, 프로파일이 지정, max 없이 쓰면 필수): The smallest value allowed, a whole number; empty for no lower bound. 형식: `-?[0-9]{1,9}`
 - `setting` (string, 프로파일이 지정, 필수): The pwquality setting, for example minlen. 쓸 수 있는 값: `dcredit`, `dictcheck`, `difok`, `enforce_for_root`, `enforcing`, `gecoscheck`, `lcredit`, `local_users_only`, `maxclassrepeat`, `maxrepeat`, `maxsequence`, `minclass`, `minlen`, `ocredit`, `retry`, `ucredit`, `usercheck`, `usersubstr`
+
+#### `accounts.sudo-defaults`
+
+sudo에 점검 항목이 지정한 Defaults 설정이 있음 — 심각도 중간, 식을 평가합니다.
+
+sudoers 파일에 매개변수 `setting`의 설정(timestamp_timeout, targetpw, rootpw, runaspw)을 `value`의 값으로 정하는 `Defaults` 줄이 모든 사용자에 대해 있는지 확인합니다(앞에 `!`가 붙은 설정은 "off"). 특정 사용자, 호스트, 명령에 대한 줄을 포함해 다른 값으로 정하는 줄이 없어야 합니다. sudo의 기본값은 인정하지 않습니다. sudo가 건너뛰는 파일(이름에 점이 있거나 root가 아닌 사용자가 쓸 수 있는 파일)에만 있는 줄과, 끝에 쉼표가 남는 등 문법 오류가 있어 sudo가 통째로 건너뛰는 줄도 인정하지 않지만, 거기에 다른 값이 있으면 실패합니다. 줄은 모두 한 파일에 있어야 합니다. 같은 값의 설정을 두 개 더 지정할 수 있습니다(`setting_2`, `setting_3`). /etc/sudoers와 거기서 포함하는 파일을 읽으며, sudo가 LDAP나 SSSD에서 받는 규칙은 보지 않습니다. /etc/nsswitch.conf의 `sudoers:` 줄에 `sss`만 있으면 sudo가 이 파일들을 아예 읽지 않는데, 이 점검은 그 경우를 구별하지 못합니다. 어느 설정과 값인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. /etc/sudoers가 없으면 해당하지 않습니다.
+
+**이유.** sudo는 비밀번호를 한 번 입력하면 몇 분 동안 다시 묻지 않으므로, 잠기지 않은 터미널을 발견한 사람이나 그 세션에서 실행된 프로그램이 root가 될 수 있습니다. rootpw, targetpw, runaspw를 쓰면 다른 계정의 비밀번호가 필요해져 여러 사람이 그 비밀번호를 알게 됩니다.
+
+**조치 방법.** `visudo`로 /etc/sudoers나 /etc/sudoers.d의 파일 하나에 줄(예: `Defaults timestamp_timeout=0`, `Defaults !targetpw`)을 추가하고, 같은 설정의 다른 줄은 지우세요.
+
+**매개변수** (설명은 영어).
+
+- `setting` (string, 기본값 ``): The setting: timestamp_timeout, targetpw, rootpw or runaspw
+- `setting_2` (string, 기본값 ``): Another setting that must have the same value; empty for none
+- `setting_3` (string, 기본값 ``): A third one; empty for none
+- `value` (string, 기본값 ``): The value: a number, or off for a line such as Defaults !targetpw
+
+#### `accounts.sudo-no-line`
+
+sudo 설정에 점검 항목이 지정한 종류의 줄이 없음 — 심각도 중간, 식을 평가합니다.
+
+sudo 설정에 매개변수 `kind`의 줄이 없는지 확인합니다. nopasswd(비밀번호 없이 명령을 실행하는 NOPASSWD), not_authenticate(같은 뜻의 Defaults 설정인 `!authenticate`), everyone(모든 사용자가 모든 명령을 실행할 수 있음, 별칭을 쓴 경우 포함), pam_succeed_if(비밀번호 없이 통과시킬 수 있는 pam_succeed_if가 있는 /etc/pam.d/sudo의 줄)를 볼 수 있습니다. 주석은 세지 않습니다. /etc/sudoers와 거기서 포함하는 파일을 읽고, 이름 때문에(점이 있거나 ~로 끝남) sudo가 건너뛰는 /etc/sudoers.d의 파일도 이름만 바꾸면 다시 적용되므로 함께 봅니다. sudo가 LDAP나 SSSD에서 받는 규칙은 보지 않으며, /etc/nsswitch.conf의 `sudoers:` 줄에 `sss`만 있어 sudo가 이 파일들을 읽지 않는 경우도 구별하지 않습니다. 증거에는 줄의 위치만 나오고 내용은 나오지 않습니다. 어느 종류인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. /etc/sudoers가 없으면 해당하지 않습니다.
+
+**이유.** 비밀번호를 묻지 않으면 관리자의 세션에 들어온 사람이나 그 세션에서 실행된 프로그램이 바로 root가 됩니다.
+
+**조치 방법.** `visudo`(다른 파일은 `visudo -f 파일`)로 그 줄을 지우거나 앞에 #을 붙이세요. 구성 관리 도구 같은 자동화가 그 줄에 의존하지 않는지 먼저 확인하세요.
+
+**매개변수** (설명은 영어).
+
+- `kind` (string, 기본값 ``): The kind of line: nopasswd, not_authenticate, everyone or pam_succeed_if
 
 #### `accounts.system-account-shells`
 
@@ -2559,6 +2634,60 @@ auditd.conf에 점검 항목이 지정한 설정이 있음 — 심각도 중간,
 
 **조치 방법.** 홈 디렉터리를 만들거나(`mkhomedir_helper 사용자`), 계정을 지우거나 잠그세요.
 
+#### `kernel.boot-argument`
+
+점검 항목이 지정한 인자로 커널이 시작됨 — 심각도 중간, 식을 평가합니다.
+
+매개변수 `name`의 인자(예: audit)가 커널에 있고 그 값 전체가 정규 표현식 `pattern`과 일치하는지 확인합니다. 실행 중인 호스트에서는 지금 커널이 받은 인자, 부팅 메뉴의 모든 항목(복구 항목을 포함한 /boot/loader/entries의 파일과 grub.cfg에 직접 적힌 항목), 그리고 다음에 설치할 커널의 항목을 만들 때 쓰는 /etc/kernel/cmdline(있을 때)을 봅니다. `grub_defaults: "yes"`이면 grub2-mkconfig가 인자를 만들 때 쓰는 /etc/default/grub의 GRUB_CMDLINE_LINUX(뒤에 GRUB_CMDLINE_LINUX_DEFAULT를 붙인 값)도 봅니다. 이름이 같은 인자가 두 번 나오면 마지막 것을 봅니다. `nopti`나 `mitigations=off`가 함께 있으면 `pti`는 인정하지 않습니다. os-prober가 찾은 다른 시스템의 항목은 보지 않습니다. 부팅 항목이 하나도 없거나, 통합 커널 이미지(UKI)가 있거나, 값을 알 수 없는 변수가 있으면 ERROR입니다. 어느 인자와 값인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. 컨테이너 이미지에는 해당하지 않습니다.
+
+**이유.** 커널의 보호 기능 중에는 시작할 때만 켤 수 있는 것이 있습니다. 부팅 메뉴에 그 인자가 없는 항목이 하나라도 있으면 보호 기능 없이 시작할 수 있습니다.
+
+**조치 방법.** `grubby --update-kernel=ALL --args="이름=값"`으로 모든 부팅 항목에 인자를 추가하고(/etc/kernel/cmdline도 함께 바뀝니다), /etc/default/grub의 GRUB_CMDLINE_LINUX 줄에도 있는지 확인한 뒤 재부팅하세요. grub.cfg에 직접 적힌 항목은 그 항목이 있는 /etc/grub.d의 파일에서 바꿔야 합니다.
+
+**매개변수** (설명은 영어).
+
+- `grub_defaults` (string, 기본값 `no`): yes: /etc/default/grub must have it as well
+- `name` (string, 기본값 ``): The argument, with _ and not -, for example audit_backlog_limit
+- `pattern` (string, 기본값 ``): A regular expression the whole value must match, for example 1
+
+#### `kernel.module-blocked`
+
+점검 항목이 지정한 커널 모듈을 불러올 수 없음 — 심각도 중간, 식을 평가합니다.
+
+/etc/modprobe.d의 파일이 매개변수 `name`의 커널 모듈(예: usb-storage)을 불러오지 못하게 하는지 확인합니다. 명령이 /bin/false나 /bin/true인 `install` 줄과 `blacklist` 줄이 모두 있어야 하고, 실행 중인 커널에 그 모듈이 올라와 있지 않아야 합니다. modprobe는 /etc, /run, /usr/lib의 파일을 이름 순서로 읽어 모듈마다 첫 번째 `install` 줄을 사용하므로, 그 줄이 다른 명령을 실행하면 다른 줄이 어떻든 실패입니다. /etc/modprobe.d 밖의 줄과, /etc/modprobe.conf처럼 modprobe가 읽지 않는 파일은 인정하지 않습니다. root는 여전히 insmod로 모듈을 불러올 수 있습니다. 어느 모듈인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. 컨테이너 이미지에는 해당하지 않습니다.
+
+**이유.** 장치를 꽂거나 프로그램이 특정 프로토콜을 요청하면 커널이 모듈을 자동으로 불러옵니다. 잘 쓰이지 않는 모듈은 관리가 소홀한 경우가 많고, 일반 사용자도 이 경로로 모듈의 취약점에 접근할 수 있습니다.
+
+**조치 방법.** /etc/modprobe.d에 이름이 .conf로 끝나는 파일을 만들어 `install 모듈 /bin/false`와 `blacklist 모듈` 줄을 추가하고, 같은 모듈의 다른 `install` 줄은 지우세요. 모듈이 이미 올라와 있으면 재부팅하거나 `modprobe -r 모듈`로 내리세요. 먼저 그 모듈이 필요한 곳이 없는지 확인하세요. usb-storage는 USB 디스크에, bluetooth는 무선 키보드와 마우스에 쓰입니다.
+
+**매개변수** (설명은 영어).
+
+- `name` (string, 기본값 ``): The module, for example usb-storage
+
+#### `kernel.no-boot-argument`
+
+점검 항목이 지정한 인자 없이 커널이 시작됨 — 심각도 중간, 식을 평가합니다.
+
+매개변수 `name`의 인자(예: noexec)가 값과 관계없이 커널의 인자 어디에도 없는지 확인합니다. 실행 중인 호스트에서는 지금 커널이 받은 인자, 부팅 메뉴의 모든 항목(복구 항목을 포함한 /boot/loader/entries의 파일과 grub.cfg에 직접 적힌 항목), 다음에 설치할 커널의 항목을 만들 때 쓰는 /etc/kernel/cmdline을 봅니다. systemd.confirm_spawn은 앞에 `rd.`이 붙은 것도 찾습니다. 부팅 항목이 하나도 없거나, 통합 커널 이미지(UKI)가 있거나, 값을 알 수 없는 변수가 있으면 ERROR입니다. 어느 인자인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. 컨테이너 이미지에는 해당하지 않습니다.
+
+**이유.** 인자 하나로 커널의 보호 기능을 끄거나, 콘솔 앞에 있는 사람이 어떤 서비스를 시작할지 고르게 할 수 있습니다.
+
+**조치 방법.** `grubby --update-kernel=ALL --remove-args="이름"`으로 모든 부팅 항목에서 인자를 지우고(/etc/kernel/cmdline도 함께 바뀝니다), /etc/default/grub에서도 지운 뒤 재부팅하세요.
+
+**매개변수** (설명은 영어).
+
+- `name` (string, 기본값 ``): The argument, with _ and not -, for example noexec
+
+#### `kernel.processor-nx`
+
+프로세서가 데이터를 코드로 실행하지 못하게 할 수 있음 — 심각도 중간, 식을 평가합니다.
+
+실행 중인 호스트의 모든 x86 프로세서에 NX 기능이 있는지 /proc/cpuinfo로 확인합니다. 기능이 있으면 커널이 알아서 사용합니다. x86이 아닌 프로세서에는 펌웨어로 끌 수 있는 이런 기능이 따로 없어 통과합니다. 마운트한 루트에서는 어떤 프로세서인지 알 수 없어 ERROR입니다. 컨테이너 이미지에는 해당하지 않습니다.
+
+**이유.** 이 기능이 없으면 버퍼 오버플로 등으로 프로그램의 메모리에 쓸 수 있는 공격자가 써넣은 내용을 그대로 실행시킬 수 있습니다.
+
+**조치 방법.** 장비의 펌웨어(BIOS/UEFI) 설정이나 가상 머신 설정에서 이 기능(NX, XD, Execute Disable 등으로 표시됨)을 켜세요.
+
 #### `mac.enabled`
 
 강제 접근 제어가 켜져 있음 — 심각도 중간, 식을 평가합니다.
@@ -2608,6 +2737,22 @@ SELinux는 /etc/selinux/config가 SELINUX=enforcing으로 설정되어 있는지
 **이유.** 자동 마운터는 접근할 때 파일 시스템을 마운트하므로, 로컬이나 원격 파일 시스템이 뜻하지 않게 드러날 수 있습니다.
 
 **조치 방법.** 필요한 것이 없다면 autofs를 끄세요(`systemctl disable --now autofs`).
+
+#### `services.systemd-setting`
+
+systemd 설정 파일에 점검 항목이 지정한 설정이 있음 — 심각도 중간, 식을 평가합니다.
+
+매개변수 `setting`의 설정이 /etc에 있는 systemd 설정 파일에서 정확히 `value`의 값인지 확인합니다. system.CtrlAltDelBurstAction(/etc/systemd/system.conf), coredump.Storage와 coredump.ProcessSizeMax(/etc/systemd/coredump.conf)를 볼 수 있습니다. 드롭인(/etc/systemd/coredump.conf.d/*.conf 등)은 그 파일 뒤에 이름 순서로 읽고 마지막 줄을 봅니다. 기본값과 /etc 밖의 줄은 인정하지 않습니다. `core_dumps: "yes"`이면 커널이 코어 덤프를 전혀 저장하지 않을 때(kernel.core_pattern이 `|/bin/false`) 해당하지 않습니다. 실행 중인 systemd가 아니라 파일을 읽으므로, system.conf를 바꾸면 `systemctl daemon-reload` 뒤에 적용됩니다. 어느 설정과 값인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. 컨테이너 이미지에는 해당하지 않습니다.
+
+**이유.** 코어 덤프에는 프로그램의 메모리가 그대로 담겨 비밀번호나 키가 들어 있을 수 있습니다. 또 기본 설정의 systemd는 누군가 콘솔에서 Ctrl-Alt-Delete를 일곱 번 연달아 누르면 호스트를 바로 재시작합니다.
+
+**조치 방법.** 설정 파일이나 드롭인의 해당 섹션([Coredump] 또는 [Manager]) 아래에 점검 항목이 요구하는 줄(예: `Storage=none`)을 넣고, 그 뒤에 다른 값으로 바꾸는 줄이 있으면 지우세요. system.conf를 바꿨으면 `systemctl daemon-reload`를 실행하세요.
+
+**매개변수** (설명은 영어).
+
+- `core_dumps` (string, 기본값 `no`): yes: not applicable when the kernel stores no core dumps
+- `setting` (string, 기본값 ``): The file and the setting, for example coredump.Storage
+- `value` (string, 기본값 ``): The value it must have, for example none
 
 #### `services.unit-active`
 
@@ -2715,6 +2860,22 @@ OpenSSH가 아닌 SSH 서버(dropbear, tinysshd, lshd, wolfsshd, Tectia)를 syst
 
 - `name` (string, 프로파일이 지정, 필수): The kernel parameter with dots, for example kernel.kexec_load_disabled. 쓸 수 있는 값: `fs.protected_hardlinks`, `fs.protected_symlinks`, `fs.suid_dumpable`, `kernel.core_pattern`, `kernel.dmesg_restrict`, `kernel.kexec_load_disabled`, `kernel.kptr_restrict`, `kernel.perf_event_paranoid`, `kernel.randomize_va_space`, `kernel.unprivileged_bpf_disabled`, `kernel.yama.ptrace_scope`, `net.core.bpf_jit_harden`, `net.ipv4.conf.all.accept_redirects`, `net.ipv4.conf.all.accept_source_route`, `net.ipv4.conf.all.forwarding`, `net.ipv4.conf.all.log_martians`, `net.ipv4.conf.all.rp_filter`, `net.ipv4.conf.all.send_redirects`, `net.ipv4.conf.default.accept_redirects`, `net.ipv4.conf.default.accept_source_route`, `net.ipv4.conf.default.log_martians`, `net.ipv4.conf.default.rp_filter`, `net.ipv4.conf.default.send_redirects`, `net.ipv4.icmp_echo_ignore_broadcasts`, `net.ipv4.icmp_ignore_bogus_error_responses`, `net.ipv4.ip_forward`, `net.ipv4.tcp_syncookies`, `net.ipv6.conf.all.accept_ra`, `net.ipv6.conf.all.accept_redirects`, `net.ipv6.conf.all.accept_source_route`, `net.ipv6.conf.all.forwarding`, `net.ipv6.conf.default.accept_ra`, `net.ipv6.conf.default.accept_redirects`, `net.ipv6.conf.default.accept_source_route`, `user.max_user_namespaces`
 - `value` (string, 프로파일이 지정, 필수): The value it must have, one word, for example 1. 형식: `[^ ]+`
+
+#### `sysctl.saved-parameter`
+
+점검 항목이 지정한 커널 매개변수가 설정 파일에 저장되어 있음 — 심각도 중간, 식을 평가합니다.
+
+sysctl.d(5)의 파일이나 /etc/sysctl.conf가 매개변수 `name`이 가리키는 커널 매개변수(예: net.ipv4.tcp_syncookies)를 매개변수 `value`의 값으로 정하고, 다른 값으로 정하는 줄이 없는지 확인합니다. 이름이 같은 다른 파일에 가려진 파일의 줄도 봅니다. 실행 중인 호스트에서도 파일을 읽으며, 커널의 현재 값은 따로 점검합니다(sysctl.parameter). 부팅할 때 실제로 적용되는 줄이 하나는 있어야 합니다. 가려진 파일이나 숨김 파일의 줄, systemd-sysctl이 읽지 않는 /etc/sysctl.conf의 줄, 와일드카드로 쓴 줄만으로는 부족합니다. 부팅할 때 ufw가 시작되어 /etc/ufw/sysctl.conf의 다른 값으로 바꾸는 경우에도 부족합니다. `may_be_missing: "yes"`이면 어느 줄도 정하지 않은 매개변수는 통과합니다. 어느 매개변수를 어떤 값으로 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+
+**이유.** 실행 중인 커널에만 있는 값은 다음에 부팅하면 사라집니다. 서로 다른 값을 정한 줄이 있으면 파일이 읽히는 순서를 따져 봐야 어느 쪽이 적용되는지 알 수 있습니다.
+
+**조치 방법.** /etc/sysctl.d의 파일 하나에서 그 매개변수를 요구하는 값으로 정하고(예: `net.ipv4.tcp_syncookies = 1`), sysctl.d의 다른 파일과 /etc/sysctl.conf에서 다른 값으로 정하는 줄을 지운 뒤 `sysctl --system`으로 적용하세요. ufw를 쓰고 /etc/ufw/sysctl.conf에도 그 매개변수가 있으면 거기서도 같은 값으로 정하세요.
+
+**매개변수** (설명은 영어).
+
+- `may_be_missing` (string, 기본값 ``): "yes" when no line has to set it; empty when one has to
+- `name` (string, 기본값 ``): The kernel parameter with dots, for example net.ipv4.tcp_syncookies
+- `value` (string, 기본값 ``): The value every line must set, for example 1
 
 #### `sysctl.syncookies`
 

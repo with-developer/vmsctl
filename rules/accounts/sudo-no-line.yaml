@@ -1,0 +1,51 @@
+id: accounts.sudo-no-line
+version: 1
+title: The sudo configuration has no line of the kind that the control names
+title_ko: sudo 설정에 점검 항목이 지정한 종류의 줄이 없음
+severity: medium
+description: >-
+  Checks that no line of the sudo configuration is of the kind named by the parameter `kind`: nopasswd (NOPASSWD, commands without a password), not_authenticate (`!authenticate`, the same as a Defaults setting), everyone (all users may run all commands, also by an alias), or pam_succeed_if (a line of
+  /etc/pam.d/sudo with pam_succeed_if, which can let somebody in without a password). Comments do not count. /etc/sudoers and what it includes is read, and the files of /etc/sudoers.d that sudo passes over for their name (a dot, or ~ at the end) too, as they count again once renamed. Rules that sudo may get from LDAP or
+  SSSD are not looked at, nor whether sudo reads the files at all, which it does not when the line `sudoers:` of /etc/nsswitch.conf has only `sss`. The evidence names the line and does not show it. The profile that uses this check says which kind. Only a profile sets the parameter. Not applicable without /etc/sudoers.
+description_ko: >-
+  sudo 설정에 매개변수 `kind`의 줄이 없는지 확인합니다. nopasswd(비밀번호 없이 명령을 실행하는 NOPASSWD), not_authenticate(같은 뜻의 Defaults 설정인 `!authenticate`), everyone(모든 사용자가 모든 명령을 실행할 수 있음, 별칭을 쓴 경우 포함), pam_succeed_if(비밀번호 없이 통과시킬 수 있는 pam_succeed_if가 있는 /etc/pam.d/sudo의 줄)를 볼 수
+  있습니다. 주석은 세지 않습니다. /etc/sudoers와 거기서 포함하는 파일을 읽고, 이름 때문에(점이 있거나 ~로 끝남) sudo가 건너뛰는 /etc/sudoers.d의 파일도 이름만 바꾸면 다시 적용되므로 함께 봅니다. sudo가 LDAP나 SSSD에서 받는 규칙은 보지 않으며, /etc/nsswitch.conf의 `sudoers:` 줄에 `sss`만 있어 sudo가 이 파일들을 읽지 않는 경우도 구별하지 않습니다. 증거에는 줄의 위치만 나오고 내용은 나오지 않습니다. 어느 종류인지는 이 점검을 쓰는 프로파일이
+  정합니다. 매개변수는 프로파일만 정합니다. /etc/sudoers가 없으면 해당하지 않습니다.
+rationale: >-
+  Without a password, whoever gets into the session of an administrator, or runs a program in it, is root.
+rationale_ko: >-
+  비밀번호를 묻지 않으면 관리자의 세션에 들어온 사람이나 그 세션에서 실행된 프로그램이 바로 root가 됩니다.
+remediation: >-
+  Take the line out with `visudo` (or `visudo -f <file>`), or put a # before it. Make sure first that automation such as a configuration management tool has another way in.
+remediation_ko: >-
+  `visudo`(다른 파일은 `visudo -f 파일`)로 그 줄을 지우거나 앞에 #을 붙이세요. 구성 관리 도구 같은 자동화가 그 줄에 의존하지 않는지 먼저 확인하세요.
+applies: >-
+  params.kind != "" && sudo.present
+params:
+  kind: {type: string, default: "", description: "The kind of line: nopasswd, not_authenticate, everyone or pam_succeed_if"}
+failure: >-
+  The sudo configuration has a line of the kind that the control forbids.
+expect: >-
+  sudo.found[params.kind].value == "no"
+tests:
+  - name: none
+    params: {kind: nopasswd}
+    facts:
+      sudo: {present: true, found: {nopasswd: {value: "no", explicit: true, source: "no line has NOPASSWD"}}}
+    want: PASS
+  - name: a line
+    params: {kind: nopasswd}
+    facts:
+      sudo: {present: true, found: {nopasswd: {value: "yes", explicit: true, source: "/etc/sudoers.d/90-cloud-init-users:2"}}}
+    want: FAIL
+  - name: a file that cannot be read
+    params: {kind: everyone}
+    input: absent
+    facts:
+      sudo: {present: true, found: {}}
+    want: ERROR
+  - name: no sudo
+    params: {kind: everyone}
+    facts:
+      sudo: {present: false, found: {}}
+    want: NOT_APPLICABLE

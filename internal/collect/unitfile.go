@@ -295,17 +295,27 @@ func (u *unitFiles) confFiles(s *unitSettings, dirs []string) []string {
 	return out
 }
 
-// parse adds the settings of one unit file or drop-in to s.
-func (u *unitFiles) parse(s *unitSettings, file string) {
+// read returns the text of a unit file, configuration file or drop-in. ok is false when it is not there or masked, and when it cannot be read, which is a
+// problem of s.
+func (u *unitFiles) read(s *unitSettings, file string) (data []byte, ok bool) {
 	data, err := u.fsys.ReadFile(file)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return
+		return nil, false
 	case err != nil:
 		if target, lerr := u.fsys.ReadLink(file); lerr == nil && target == "/dev/null" {
-			return // a masked drop-in
+			return nil, false // a masked drop-in
 		}
 		s.problems = append(s.problems, err.Error())
+		return nil, false
+	}
+	return data, true
+}
+
+// parse adds the settings of one unit file or drop-in to s.
+func (u *unitFiles) parse(s *unitSettings, file string) {
+	data, ok := u.read(s, file)
+	if !ok {
 		return
 	}
 	for _, l := range unitLines(data) {
@@ -936,25 +946,31 @@ func (u *unitFiles) expandWord(s *unitSettings, unit string, c unitCommand, word
 // managerSettings reads DefaultEnvironment= from system.conf and its drop-ins
 // (systemd-system.conf(5)).
 func (u *unitFiles) managerSettings() *unitSettings {
-	if u.manager != nil {
-		return u.manager
-	}
-	u.manager = &unitSettings{}
-	var dirs []string
-	main := ""
-	for _, dir := range []string{"/etc/systemd", "/run/systemd", "/usr/local/lib/systemd", "/usr/lib/systemd", "/lib/systemd"} {
-		dirs = append(dirs, dir+"/system.conf.d")
-		if _, err := u.fsys.Lstat(dir + "/system.conf"); main == "" && err == nil {
-			main = dir + "/system.conf"
+	if u.manager == nil {
+		u.manager = &unitSettings{}
+		for _, f := range u.systemdConf(u.manager, "system.conf") {
+			u.parse(u.manager, f)
 		}
 	}
-	if main != "" {
-		u.parse(u.manager, main)
-	}
-	for _, f := range u.confFiles(u.manager, dirs) {
-		u.parse(u.manager, f)
-	}
 	return u.manager
+}
+
+// systemdConf lists the configuration file of a name in /etc/systemd (or the one of the distribution where there is none) and its drop-ins, in the
+// order in which they count. A directory that cannot be read is a problem of s.
+func (u *unitFiles) systemdConf(s *unitSettings, name string) (files []string) {
+	var dirs []string
+	for _, dir := range []string{"/etc/systemd", "/run/systemd", "/usr/local/lib/systemd", "/usr/lib/systemd", "/lib/systemd"} {
+		dirs = append(dirs, dir+"/"+name+".d")
+		if _, err := u.fsys.Lstat(dir + "/" + name); len(files) == 0 && err == nil {
+			files = append(files, dir+"/"+name)
+		}
+	}
+	for _, f := range u.confFiles(s, dirs) {
+		if path.Base(f)[0] != '.' { // systemd passes over hidden files
+			files = append(files, f)
+		}
+	}
+	return files
 }
 
 // expandSpecifiers fills in the specifiers of a unit's setting (%i, %%, ...).

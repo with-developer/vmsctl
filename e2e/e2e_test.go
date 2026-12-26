@@ -330,7 +330,7 @@ func summary(r *engine.Result) string {
 	for _, c := range r.Checks {
 		checks[c.Ref] = c
 	}
-	// The kernel parameters of a container are those of the machine that runs Docker (Docker Desktop, a
+	// The kernel of a container, with its parameters and modules, and the processor are those of the machine that runs Docker (Docker Desktop, a
 	// CI runner): the checks of them are tested by their own rule tests and collector tests, and their
 	// results stay out of the goldens, which would otherwise differ from one machine to the next.
 	only := func(c engine.ControlResult, areas ...string) bool {
@@ -348,7 +348,10 @@ func summary(r *engine.Result) string {
 		}
 		return true
 	}
-	kernel := func(c engine.ControlResult) bool { return only(c, "sysctl.") }
+	kernel := func(c engine.ControlResult) bool {
+		nx := slices.ContainsFunc(c.Checks, func(ref string) bool { return checks[ref].ID == "kernel.processor-nx" })
+		return nx || only(c, "sysctl.", "kernel.module-blocked")
+	}
 	// The firewall and the automatic updates of a container are those of nobody: a container is not a host that has
 	// them (an image, which is what is deployed, has no such checks: they do not apply to it), so their results stay out
 	// of the goldens too, and the rule tests carry them.

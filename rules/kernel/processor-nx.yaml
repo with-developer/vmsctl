@@ -1,0 +1,45 @@
+id: kernel.processor-nx
+version: 1
+title: The processor can keep data from being run as code
+title_ko: 프로세서가 데이터를 코드로 실행하지 못하게 할 수 있음
+severity: medium
+description: >-
+  Checks that every x86 processor of the running host has the feature NX in /proc/cpuinfo. The kernel uses it on its own. Processors of another kind have no such feature that the firmware can turn off, and pass. For a mounted root
+  the processor is not known: ERROR. Not applicable to a container image.
+description_ko: >-
+  실행 중인 호스트의 모든 x86 프로세서에 NX 기능이 있는지 /proc/cpuinfo로 확인합니다. 기능이 있으면 커널이 알아서 사용합니다. x86이 아닌 프로세서에는 펌웨어로 끌 수 있는 이런 기능이 따로 없어 통과합니다. 마운트한 루트에서는 어떤 프로세서인지 알 수 없어 ERROR입니다. 컨테이너
+  이미지에는 해당하지 않습니다.
+rationale: >-
+  Without it, whoever can write into the memory of a program, by an overflow for example, can have the processor run what was written.
+rationale_ko: >-
+  이 기능이 없으면 버퍼 오버플로 등으로 프로그램의 메모리에 쓸 수 있는 공격자가 써넣은 내용을 그대로 실행시킬 수 있습니다.
+remediation: >-
+  Turn the feature on in the firmware of the machine (called NX, XD or Execute Disable), or in the settings of the virtual machine.
+remediation_ko: >-
+  장비의 펌웨어(BIOS/UEFI) 설정이나 가상 머신 설정에서 이 기능(NX, XD, Execute Disable 등으로 표시됨)을 켜세요.
+applies: >-
+  !target.image
+failure: >-
+  A processor of the host does not have the feature NX, or the firmware has turned it off.
+expect: >-
+  boot.processor["nx"].value == "yes"
+tests:
+  - name: a processor with NX
+    facts:
+      boot: {processor: {nx: {value: "yes", explicit: true, source: /proc/cpuinfo}}}
+    want: PASS
+  - name: one without
+    facts:
+      boot: {processor: {nx: {value: "no", explicit: true, source: "/proc/cpuinfo: 1 of 4 processors have no flag nx"}}}
+    want: FAIL
+  - name: a mounted root
+    input: absent
+    facts:
+      target: {live: false}
+      boot: {processor: {}}
+    want: ERROR
+  - name: a container image
+    facts:
+      target: {image: true}
+      boot: {processor: {}}
+    want: NOT_APPLICABLE

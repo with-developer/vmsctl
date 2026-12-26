@@ -1,0 +1,52 @@
+id: kernel.no-boot-argument
+version: 1
+title: The kernel is started without the argument that the control names
+title_ko: 점검 항목이 지정한 인자 없이 커널이 시작됨
+severity: medium
+description: >-
+  Checks that the argument named by the parameter `name` (such as noexec) is nowhere among the arguments of the kernel, whatever its value: not in the running kernel of a running host, not in an entry of the
+  boot menu (the files in /boot/loader/entries, the rescue entry included, and entries written into grub.cfg), and not in /etc/kernel/cmdline, from which the entry of the next installed kernel is made. systemd.confirm_spawn is also found
+  with `rd.` before it. Without any entry, with a unified kernel image, or with a variable of GRUB whose value is not certain, the result is ERROR. The profile that uses this check says which argument. Only a profile sets the parameter. Not applicable to a container image.
+description_ko: >-
+  매개변수 `name`의 인자(예: noexec)가 값과 관계없이 커널의 인자 어디에도 없는지 확인합니다. 실행 중인 호스트에서는 지금 커널이 받은 인자, 부팅 메뉴의 모든 항목(복구 항목을 포함한 /boot/loader/entries의 파일과 grub.cfg에 직접 적힌 항목),
+  다음에 설치할 커널의 항목을 만들 때 쓰는 /etc/kernel/cmdline을 봅니다. systemd.confirm_spawn은 앞에 `rd.`이 붙은 것도 찾습니다. 부팅 항목이 하나도 없거나, 통합 커널 이미지(UKI)가 있거나, 값을 알 수 없는 변수가 있으면 ERROR입니다. 어느 인자인지는 이 점검을 쓰는 프로파일이
+  정합니다. 매개변수는 프로파일만 정합니다. 컨테이너 이미지에는 해당하지 않습니다.
+rationale: >-
+  An argument can turn a protection of the kernel off, or let whoever is at the console choose which services start.
+rationale_ko: >-
+  인자 하나로 커널의 보호 기능을 끄거나, 콘솔 앞에 있는 사람이 어떤 서비스를 시작할지 고르게 할 수 있습니다.
+remediation: >-
+  Take the argument out of every entry with `grubby --update-kernel=ALL --remove-args="<name>"`, which changes /etc/kernel/cmdline as well, out of /etc/default/grub, and reboot.
+remediation_ko: >-
+  `grubby --update-kernel=ALL --remove-args="이름"`으로 모든 부팅 항목에서 인자를 지우고(/etc/kernel/cmdline도 함께 바뀝니다), /etc/default/grub에서도 지운 뒤 재부팅하세요.
+applies: >-
+  params.name != "" && !target.image
+params:
+  name: {type: string, default: "", description: "The argument, with _ and not -, for example noexec"}
+failure: >-
+  The kernel is started with the argument that the control forbids, now or by an entry of the boot menu.
+expect: >-
+  boot.arguments[params.name].value == "not set"
+tests:
+  - name: nowhere
+    params: {name: noexec}
+    facts:
+      boot: {arguments: {noexec: {value: not set, explicit: false, source: "/proc/cmdline, /boot/loader/entries/x.conf:5"}}}
+    want: PASS
+  - name: in one entry
+    params: {name: noexec}
+    facts:
+      boot: {arguments: {noexec: {value: not set and off, explicit: true, source: "not set in /proc/cmdline; off in /boot/loader/entries/x.conf:5"}}}
+    want: FAIL
+  - name: an entry that cannot be read
+    params: {name: noexec}
+    input: absent
+    facts:
+      boot: {arguments: {}}
+    want: ERROR
+  - name: a container image
+    params: {name: noexec}
+    facts:
+      target: {image: true}
+      boot: {arguments: {}}
+    want: NOT_APPLICABLE

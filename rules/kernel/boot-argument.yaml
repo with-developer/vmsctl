@@ -1,0 +1,77 @@
+id: kernel.boot-argument
+version: 1
+title: The kernel is started with the argument that the control names
+title_ko: 점검 항목이 지정한 인자로 커널이 시작됨
+severity: medium
+description: >-
+  Checks that the kernel has the argument named by the parameter `name` (such as audit), with a value that matches the regular expression `pattern` as a whole: the running kernel of a running
+  host, every entry of the boot menu (the files in /boot/loader/entries, the rescue entry included, and entries written into grub.cfg), and /etc/kernel/cmdline when it exists, from which the entry of the next installed kernel is made. With
+  `grub_defaults: "yes"` also GRUB_CMDLINE_LINUX in /etc/default/grub (with GRUB_CMDLINE_LINUX_DEFAULT after it), from which grub2-mkconfig makes the arguments. Of two arguments with one name the last counts. `pti` does not
+  count beside `nopti` or `mitigations=off`. Entries of other systems that os-prober found are passed over. Without any entry, with a unified kernel image, or with a variable of GRUB whose value is not certain, the result is ERROR. The profile that uses this check says which argument and value. Only a
+  profile sets the parameters. Not applicable to a container image.
+description_ko: >-
+  매개변수 `name`의 인자(예: audit)가 커널에 있고 그 값 전체가 정규 표현식 `pattern`과 일치하는지 확인합니다. 실행 중인 호스트에서는 지금 커널이 받은 인자, 부팅 메뉴의 모든 항목(복구 항목을 포함한 /boot/loader/entries의 파일과
+  grub.cfg에 직접 적힌 항목), 그리고 다음에 설치할 커널의 항목을 만들 때 쓰는 /etc/kernel/cmdline(있을 때)을 봅니다. `grub_defaults: "yes"`이면 grub2-mkconfig가 인자를 만들 때 쓰는 /etc/default/grub의 GRUB_CMDLINE_LINUX(뒤에
+  GRUB_CMDLINE_LINUX_DEFAULT를 붙인 값)도 봅니다. 이름이 같은 인자가 두 번 나오면 마지막 것을 봅니다. `nopti`나 `mitigations=off`가 함께 있으면 `pti`는 인정하지 않습니다. os-prober가 찾은 다른 시스템의 항목은 보지 않습니다. 부팅 항목이 하나도 없거나, 통합 커널 이미지(UKI)가 있거나, 값을 알 수
+  없는 변수가 있으면 ERROR입니다. 어느 인자와 값인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. 컨테이너 이미지에는 해당하지 않습니다.
+rationale: >-
+  Some protections of the kernel can only be turned on when it starts, and one entry of the boot menu without the argument is enough to start it without them.
+rationale_ko: >-
+  커널의 보호 기능 중에는 시작할 때만 켤 수 있는 것이 있습니다. 부팅 메뉴에 그 인자가 없는 항목이 하나라도 있으면 보호 기능 없이 시작할 수 있습니다.
+remediation: >-
+  Add the argument to every entry with `grubby --update-kernel=ALL --args="<name>=<value>"`, which changes /etc/kernel/cmdline as well, see to it that the line GRUB_CMDLINE_LINUX in /etc/default/grub has it, and reboot. An entry
+  that is written in grub.cfg has to be changed in the file of /etc/grub.d that it comes from.
+remediation_ko: >-
+  `grubby --update-kernel=ALL --args="이름=값"`으로 모든 부팅 항목에 인자를 추가하고(/etc/kernel/cmdline도 함께 바뀝니다), /etc/default/grub의 GRUB_CMDLINE_LINUX 줄에도 있는지 확인한 뒤 재부팅하세요. grub.cfg에 직접 적힌 항목은 그 항목이 있는 /etc/grub.d의 파일에서 바꿔야
+  합니다.
+applies: >-
+  params.name != "" && params.pattern != "" && !target.image
+params:
+  name: {type: string, default: "", description: "The argument, with _ and not -, for example audit_backlog_limit"}
+  pattern: {type: string, default: "", description: "A regular expression the whole value must match, for example 1"}
+  grub_defaults: {type: string, default: "no", description: "yes: /etc/default/grub must have it as well"}
+failure: >-
+  A place that decides the arguments of the kernel does not have the argument that the profile names, or has it with another value.
+expect: >-
+  boot.arguments[params.name].value.matches("^(?:" + params.pattern + ")(?: and (?:" + params.pattern + "))*$") &&
+  (params.grub_defaults != "yes" || boot.grub_defaults[params.name].value.matches("^(?:" + params.pattern + ")$"))
+tests:
+  - name: everywhere
+    params: {name: audit, pattern: "1", grub_defaults: "yes"}
+    facts:
+      boot:
+        arguments: {audit: {value: "1", explicit: true, source: "/proc/cmdline, /boot/loader/entries/x.conf:5"}}
+        grub_defaults: {audit: {value: "1", explicit: true, source: "/etc/default/grub:6"}}
+    want: PASS
+  - name: two values that are both right
+    params: {name: audit_backlog_limit, pattern: "8192|16384"}
+    facts:
+      boot: {arguments: {audit_backlog_limit: {value: 8192 and 16384, explicit: true, source: x}}, grub_defaults: {}}
+    want: PASS
+  - name: not in the running kernel, before a reboot
+    params: {name: audit, pattern: "1"}
+    facts:
+      boot: {arguments: {audit: {value: not set and 1, explicit: true, source: "not set in /proc/cmdline; 1 in /boot/loader/entries/x.conf:5"}}, grub_defaults: {}}
+    want: FAIL
+  - name: not in /etc/default/grub
+    params: {name: audit, pattern: "1", grub_defaults: "yes"}
+    facts:
+      boot: {arguments: {audit: {value: "1", explicit: true, source: x}}, grub_defaults: {audit: {value: not set, explicit: false, source: "/etc/default/grub:6"}}}
+    want: FAIL
+  - name: a value that only begins like it
+    params: {name: audit, pattern: "1"}
+    facts:
+      boot: {arguments: {audit: {value: "10", explicit: true, source: x}}, grub_defaults: {}}
+    want: FAIL
+  - name: an entry that cannot be read
+    params: {name: audit, pattern: "1"}
+    input: absent
+    facts:
+      boot: {arguments: {}, grub_defaults: {}}
+    want: ERROR
+  - name: a container image
+    params: {name: audit, pattern: "1"}
+    facts:
+      target: {image: true}
+      boot: {arguments: {}, grub_defaults: {}}
+    want: NOT_APPLICABLE
