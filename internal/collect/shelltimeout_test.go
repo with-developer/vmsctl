@@ -680,6 +680,23 @@ func TestShellEnvLineOfTMOUT(t *testing.T) {
 	}
 }
 
+// Before TMOUT on its line, what cannot keep the shell from it.
+func TestShellEnvBeforeOnTheLine(t *testing.T) {
+	checkLeft(t, map[string][]string{
+		"600": {
+			"x=(a b); TMOUT=600", "x=(a\n\"b *\" 'c $d'); y=2; export TMOUT=600", "((1)); TMOUT=600", "(:); TMOUT=600", "(exit 1); TMOUT=600", "(${x:?}); TMOUT=600", "(TMOUT=0; return); TMOUT=600", "(\n:\n); readonly TMOUT=600", "((:); (:)); TMOUT=600",
+			"((0)) && (:); TMOUT=600", "! (:); TMOUT=600", "(:) & TMOUT=600", "(:) >/nope/x; TMOUT=600", "(:); f() { :; }; ((1)); x=(a); TMOUT=600", "TMOUT=600; ((1))", "readonly X\n(X=2); TMOUT=600", "trap 'return' EXIT\n(:); TMOUT=600", "trap 'return' ERR\nTMOUT=600; f() { :; }",
+		},
+		"0": {"(:); TMOUT=600; TMOUT=0"},
+		"": {
+			"(:) || TMOUT=600", "((1)) && TMOUT=600", "(:); TMOUT=600 | cat", "(:); TMOUT=600 &", "(:); return; TMOUT=600", "(TMOUT=600); x=(a)", "if false; then\n (:); TMOUT=600\nfi",
+			"readonly x\nx=(a b); TMOUT=600", "x=(a [0/0]=b); TMOUT=600", "shopt -s failglob\nx=(/nope*); TMOUT=600", "declare -i x\nx=(a 08); TMOUT=600", "x=(${y:?}); TMOUT=600", "x=(a) y=${z:?}; TMOUT=600", "GROUPS=(1); TMOUT=600", "SECONDS=(a/0); TMOUT=600", "UID=(1); TMOUT=600",
+			"((${x:?})); TMOUT=600", "((x[)); TMOUT=600", "((1)) <<<\"${x:?}\"; TMOUT=600", "((1)) <<E; TMOUT=600\n${x:?}\nE", "((1)) 2>&\"${x:?}\"; TMOUT=600", "trap 'return' ERR\n(false); TMOUT=600", "trap return DEBUG\n(:); TMOUT=600", "x=(a & b); TMOUT=600",
+		},
+		"unknown": {"(return; fi); TMOUT=600", "((1)); TMOUT=600; ((a) (b))", "(:) x; TMOUT=600"},
+	})
+}
+
 // An error in an expansion, or in an assignment to a read-only variable, ends the line it is on, but not the file.
 func TestShellEnvErrorOnTheLine(t *testing.T) {
 	checkLeft(t, map[string][]string{

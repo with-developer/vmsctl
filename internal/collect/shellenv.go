@@ -270,6 +270,7 @@ type shellScanner struct {
 	execs     map[string]bool // those of them that exec another program
 	failing   map[string]bool // those of them that may end by an error, with the rest of the line that calls them
 	readOnly  map[string]bool // the variables that an assignment fails for, which also ends the line
+	traps     bool            // there may be a trap on ERR or DEBUG
 	lastPipe  bool            // the last command of a pipeline may run in the shell itself (shopt -s lastpipe)
 	broken    string          // where a break out of the profile.d loop may skip every file after it
 	system    int             // how many of the events are of the system-wide files

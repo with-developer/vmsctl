@@ -94,6 +94,29 @@ func (n *shellNode) inSubshell(lastPipe bool) bool {
 	return false
 }
 
+// harmless reports whether the shell reads on after a command, or a block, whatever comes of it: a subshell, a (( ))
+// of numbers, or assignments of plain text. A read-only variable is not looked for.
+func (n *shellNode) harmless() bool {
+	words := n.cmd.words
+	switch {
+	case n.kind == "(":
+		return true
+	case n.kind != "" || n.cmd.mayFail || len(words) == 0:
+		return false
+	case words[0].raw == "((":
+		return plainNumberRe.MatchString(words[1].raw)
+	}
+	return !slices.ContainsFunc(words, func(w shellWord) bool { return !plainAssignRe.MatchString(w.raw) || ownVariableRe.MatchString(w.raw) })
+}
+
+var (
+	plainNumberRe = regexp.MustCompile(`^\(\(\s*\d+\s*\)\)$`)
+	// x=a or x=(a "b c"), without an expansion or a pattern.
+	plainAssignRe = regexp.MustCompile("^[A-Za-z_]\\w*\\+?=\\(?(?:[\\w\\s./:@%+,=-]|\"[^\"$`\\\\]*\"|'[^']*')*\\)?$")
+	// What bash keeps itself, and refuses an array for, or reads as a number.
+	ownVariableRe = regexp.MustCompile(`^(?:BASH_|FUNCNAME|GROUPS|SECONDS)`)
+)
+
 // shellPart is a list of commands of a block: what follows its word (if, then,
 // elif, else, do), or the patterns of a branch of a case.
 type shellPart struct {
@@ -139,7 +162,7 @@ type shellReader struct {
 	first    *shellNode  // of the commands that the shell reads together, before it runs any of them
 	defines  []string    // see shellNode
 	subject  []shellWord // a case and its word, when the in is on a line after it
-	parens   bool        // there is a (( since first, which vmsctl may read where the shell cannot
+	heredoc  bool        // there is a << or <<< since first, in which an expansion may fail
 	returned bool        // the line has a carriage return at its end, which is a word
 	invalid  bool        // a syntax error (a &; b), so the shell runs nothing of what follows; or the body of a function is a (( ))
 }
@@ -211,16 +234,17 @@ func (p *shellReader) between() bool {
 }
 
 // certain reports whether the shell gets to the command that run is called for, whatever else it reads together with
-// it: it is in no block or list, and only the definitions of functions are before it there. After another command
-// it may not, as an error in an expansion or an assignment ends the list; one of its own does too. A line that
-// the shell cannot read is noted once the file is read.
-func (p *shellReader) certain() bool {
+// it: it is in no block or list, and only what cannot fail in a way that ends the line is before it there. After another
+// command it may not, as an error in an expansion or an assignment does that; one of its own does too. A line that
+// the shell cannot read is noted once the file is read, and an assignment to a read-only variable by shellFile.fail.
+// With traps, one on a command that fails may leave the file.
+func (p *shellReader) certain(traps bool) bool {
 	list := p.blocks[0].node.parts[0].nodes
-	if p.parens || p.confused || p.deep || p.open() || len(list) == 0 || list[len(list)-1] != p.node || p.node.op != "" || p.node.cmd.mayFail {
+	if p.heredoc || p.confused || p.deep || p.open() || len(list) == 0 || list[len(list)-1] != p.node || p.node.op != "" || p.node.cmd.mayFail {
 		return false
 	}
 	for k := len(list) - 1; list[k] != p.first; k-- {
-		if k == 0 || list[k-1].function == "" {
+		if k == 0 || list[k-1].function == "" && (traps || !list[k-1].harmless()) {
 			return false
 		}
 	}
@@ -392,14 +416,14 @@ func (p *shellReader) arm(patterns []shellWord) {
 // line reads one logical line.
 func (p *shellReader) line(code string) {
 	if p.between() {
-		p.first, p.defines, p.parens = nil, nil, false
+		p.first, p.defines, p.heredoc = nil, nil, false
 	}
 	defer func() {
 		if p.first != nil {
 			p.first.defines = p.defines
 		}
 	}()
-	p.parens = p.parens || strings.Contains(code, "((")
+	p.heredoc = p.heredoc || strings.Contains(code, "<<")
 	var cmd shellCommand
 	flush := func() *shellNode {
 		p.invalid = p.invalid || len(cmd.words) == 1 && slices.Contains([]string{"function", "case", "for", "select"}, cmd.words[0].raw)
@@ -1255,7 +1279,9 @@ var (
 	// Text that sets one of the two once a shell runs it.
 	textSetsTMOUTRe = regexp.MustCompile(`\bTMOUT(?:\[[^]]*\])?\+?=|\b(?:unset|read|readarray|mapfile|getopts|printf|for|let|declare|typeset|local|export|readonly)\b[^;&|\n]*\bTMOUT\b`)
 	textSetsUmaskRe = regexp.MustCompile(`(?:^|[\s;&|({'"\\=])umask["']?\s+(?:-S\s+)?["'\\]*(?:[0-7$]|[ugoa]*[-+=])`)
-	umaskEndRe      = regexp.MustCompile("[\\s;&|)\"']")
+	// A trap that a command which fails, or any one, runs: it may return from the file.
+	trapSignalRe = regexp.MustCompile(`(?i)^(?:SIG)?(?:ERR|DEBUG)$`)
+	umaskEndRe   = regexp.MustCompile("[\\s;&|)\"']")
 )
 
 // split returns the assignments a command starts with and its other words,
@@ -1326,6 +1352,7 @@ func (c *shellFile) command(cmd shellCommand) {
 	case "for", "select", "read", "mapfile", "readarray", "getopts", "wait", "printf":
 		c.names(name, args)
 	case "eval", "source", ".", "trap", "alias":
+		s.traps = s.traps || name == "trap" && slices.ContainsFunc(args, func(w shellWord) bool { return trapSignalRe.MatchString(w.text) })
 		c.text(append(slices.Clone(args), cmd.here...))
 		if name == "eval" && c.evaluated(args) {
 			s.unread("umask", c.src)
@@ -1478,7 +1505,7 @@ func (c *shellFile) goesOn(event, listed int) {
 func (c *shellFile) event(e shellEvent) {
 	s := c.scanner
 	failed := slices.ContainsFunc(c.failed, func(n *shellNode) bool { return !n.inSubshell(s.lastPipe) })
-	e.cond, e.end, e.source, e.node = c.outer || failed || c.cond && !c.reader.certain(), c.mayEnd(), c.src, c.reader.node
+	e.cond, e.end, e.source, e.node = c.outer || failed || c.cond && !c.reader.certain(s.traps), c.mayEnd(), c.src, c.reader.node
 	s.events = append(s.events, e)
 	if e.kind != "readonly" {
 		c.timeouts = append(c.timeouts, shellListed{len(s.env.TMOUT), e.node})
