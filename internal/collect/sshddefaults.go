@@ -1,0 +1,104 @@
+package collect
+
+import (
+	"fmt"
+	"path"
+	"strings"
+
+	"github.com/with-developer/vmsctl/internal/facts"
+	"github.com/with-developer/vmsctl/internal/hostfs"
+)
+
+// sshdDefaults are what the servers of the distributions in sshdMeasured use
+// for a keyword that nothing sets, as `sshd -T` prints it with an empty
+// configuration file: where they differ, sshdOldDefaults has the others. They
+// were read from the oldest and the newest package that each distribution has
+// had (testdata/sshd/defaults.txt), because a distribution can change a
+// default. The lists of algorithms are not here: they change with updates.
+var sshdDefaults = map[string]string{
+	"allowagentforwarding":    "yes",
+	"authenticationmethods":   "any",
+	"clientalivecountmax":     "3",
+	"clientaliveinterval":     "0",
+	"hostbasedauthentication": "no",
+	"ignorerhosts":            "yes",
+	sshdKbd:                   "yes",
+	"logingracetime":          "120",
+	"loglevel":                "INFO",
+	"maxauthtries":            "6",
+	"passwordauthentication":  "yes",
+	"permitemptypasswords":    "no",
+	"permitrootlogin":         "prohibit-password",
+	"permituserenvironment":   "no",
+	"usepam":                  "no",
+	"x11forwarding":           "no",
+}
+
+// sshdOldDefaults are those of Enterprise Linux 7 (OpenSSH 6.4 to 7.4) that
+// are not in sshdDefaults, or have another value there.
+var sshdOldDefaults = map[string]string{
+	sshdChallenge:     "yes",
+	"permitrootlogin": "yes",
+}
+
+// sshdMeasured are the distributions whose defaults are known, by ID and
+// version: the whole VERSION_ID of Ubuntu, major.minor of Alpine Linux and the
+// major version of the others. A derived distribution is not here, whatever
+// its ID_LIKE says.
+var sshdMeasured = map[string]map[string]string{
+	"almalinux 9": nil, "almalinux 10": nil, "amzn 2023": nil, "debian 12": nil, "debian 13": nil,
+	"rhel 9": nil, "rhel 10": nil, "rocky 9": nil, "rocky 10": nil,
+	"ubuntu 22.04": nil, "ubuntu 24.04": nil, "ubuntu 26.04": nil,
+	"centos 7": sshdOldDefaults, "rhel 7": sshdOldDefaults,
+	"alpine 3.22": {"usepam": ""}, // built without PAM
+}
+
+// sshdDefaultsOf returns the defaults of the distribution's own server, or nil
+// when they are not known, and how that server splits its lines.
+func sshdDefaultsOf(fsys hostfs.FS) (map[string]facts.Setting, sshdSplits) {
+	os, err := hostfs.DetectOS(fsys)
+	if err != nil || !os.VersionKnown {
+		return nil, splitsUnknown
+	}
+	parts := strings.Split(os.VersionID, ".")
+	version := parts[0]
+	switch {
+	case os.ID == "ubuntu":
+		version = os.VersionID
+	case os.ID == "alpine" && len(parts) > 1:
+		version += "." + parts[1]
+	}
+	differ, ok := sshdMeasured[os.ID+" "+version]
+	if !ok {
+		return nil, splitsUnknown
+	}
+	source := fmt.Sprintf("default (sshd of %s %s)", os.ID, version)
+	out := map[string]facts.Setting{}
+	for _, values := range []map[string]string{sshdDefaults, differ} {
+		for key, value := range values {
+			out[key] = facts.Setting{Value: value, Source: source}
+			if value == "" {
+				delete(out, key)
+			}
+		}
+	}
+	if _, old := out[sshdChallenge]; old {
+		return out, splitsOld
+	}
+	return out, splitsNew
+}
+
+// packaged reports whether a server is the program where the distribution
+// installs it. One that nothing is seen to start could be another build that
+// is installed as well.
+func (s sshdServer) packaged(fsys hostfs.FS) bool {
+	program := s.program
+	if program == "" {
+		if _, err := fsys.Lstat("/usr/local/sbin/sshd"); err == nil {
+			return false
+		}
+		program = "/usr/sbin/sshd"
+	}
+	fi, err := fsys.Lstat(program) // a link can lead to another build
+	return err == nil && fi.Mode.IsRegular() && systemProgram(program) && path.Base(program) == "sshd"
+}

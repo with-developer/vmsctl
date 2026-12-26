@@ -598,7 +598,7 @@ Checks the global LogLevel setting of the OpenSSH server: INFO (the default) and
 
 SSH gives a client little time to log in (SSH가 클라이언트에게 로그인할 시간을 짧게 줌) — severity low, compares one setting.
 
-Checks the global LoginGraceTime setting of the OpenSSH server, the time a client has to finish logging in before sshd closes the connection. It passes between 1 and `max_seconds` seconds; 0 means no limit and fails. On a live host the effective value comes from `sshd -T`, which prints seconds, so the default of the installed version (120) counts. On a mounted root only a value written in the files is known: a plain number is read as seconds, and a value with a unit (`1m`, `30s`) is not converted and reports ERROR.
+Checks the global LoginGraceTime setting of the OpenSSH server, the time a client has to finish logging in before sshd closes the connection. It passes between 1 and `max_seconds` seconds; 0 means no limit and fails. On a live host the effective value comes from `sshd -T`, which prints seconds, so the default of the installed version (120) counts. On a mounted root a plain number in the files is read as seconds, and a value with a unit (`1m`, `30s`) is not converted and reports ERROR.
 
 **Why.** Every unauthenticated connection holds a slot until it logs in or times out; a long grace time lets a client keep many of them open and use up MaxStartups, so real users cannot connect.
 

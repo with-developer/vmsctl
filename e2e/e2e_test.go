@@ -171,9 +171,10 @@ func TestE2E(t *testing.T) {
 }
 
 // TestE2EDefaultSSHD scans the SSH server of every distribution as its package configures it: no stock image has one, and
-// the hardened ones have a configuration of their own. The golden has the statuses of the SSH checks.
+// the hardened ones have a configuration of their own. The golden has the statuses of the SSH checks. The archive of the
+// same image, where no sshd -T tells the defaults, has to give them too, except for the lists of algorithms.
 func TestE2EDefaultSSHD(t *testing.T) {
-	bin := buildVmsctl(t)
+	bin, local := buildVmsctl(t), buildLocal(t)
 	for _, d := range distros {
 		if !selected(d.name) {
 			continue
@@ -181,12 +182,20 @@ func TestE2EDefaultSSHD(t *testing.T) {
 		t.Run(d.name, func(t *testing.T) {
 			t.Parallel()
 			record(t, d.name, "sshd")
-			image := installed(t, bin, buildVariant(t, d.name, d.image, "sshd"), d.name+"-sshd")
+			variant := buildVariant(t, d.name, d.image, "sshd")
+			image, archive := installed(t, bin, variant, d.name+"-sshd"), saveLocal(t, variant)
 			got := map[string]bool{}
 			for _, profile := range []string{"kisa-2026", "essentials"} {
+				live := map[string]engine.Status{}
 				for _, c := range scan(t, image, profile).Checks {
 					if strings.HasPrefix(c.ID, "ssh.") {
 						got[fmt.Sprintf("%s %s\n", c.ID, c.Status)] = true
+						live[c.Ref] = c.Status
+					}
+				}
+				for _, c := range scanArchive(t, local, archive, profile).Checks {
+					if want := live[c.Ref]; strings.HasPrefix(c.ID, "ssh.") && c.Status != want && (c.ID != "ssh.weak-algorithms" || c.Status != engine.StatusError) {
+						t.Errorf("%s: %s in the image (%s), %s in its container", c.Ref, c.Status, c.Reason, want)
 					}
 				}
 			}
@@ -514,6 +523,12 @@ func buildLocal(t *testing.T) string {
 func save(t *testing.T, image string) string {
 	t.Helper()
 	run(t, "docker", "pull", "--quiet", image)
+	return saveLocal(t, image)
+}
+
+// saveLocal returns the archive of an image that Docker has.
+func saveLocal(t *testing.T, image string) string {
+	t.Helper()
 	archive := filepath.Join(t.TempDir(), "image.tar")
 	run(t, "docker", "save", "--output", archive, image)
 	return archive

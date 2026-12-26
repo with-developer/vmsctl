@@ -33,7 +33,10 @@ type SSHD struct {
 	// On a live host the values come from `sshd -T`, so defaults of the
 	// installed version are included (explicit=false); for a server that has
 	// not started, as one with a socket before the first login, from `sshd -G`
-	// (OpenSSH 9.3 and later). Otherwise only values set in the files are known. An option of the server's command line
+	// (OpenSSH 9.3 and later). Otherwise, as on a mounted root and in an image,
+	// they are the values set in the files, and the defaults of the keywords
+	// that the built-in checks read, for the sshd package of a distribution
+	// whose defaults vmsctl knows. An option of the server's command line
 	// (-o, -q, ...) wins over the files, and its source is the file and line
 	// that has the option. With -f, the values are those of that file. When
 	// several servers are started, a keyword that they do not agree on is not
@@ -96,7 +99,7 @@ var sshdLists = []string{
 type sshdCollector struct{}
 
 func (sshdCollector) Name() string          { return "sshd" }
-func (sshdCollector) Version() int          { return 4 }
+func (sshdCollector) Version() int          { return 5 }
 func (sshdCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (sshdCollector) Type() reflect.Type    { return reflect.TypeFor[SSHD]() }
 
@@ -119,8 +122,16 @@ func (sshdCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts,
 	r.notReady, _ = errors.AsType[sshdNotReadyError](r.effectiveErr)
 	if err := r.effectiveErr; r.notReady != "" || errors.Is(err, hostfs.ErrUnavailable) || errors.Is(err, hostfs.ErrNotInstalled) {
 		// A server that has not started, a mounted root, or no server
-		// program: only explicit values are known.
+		// program: the explicit values are known, and the defaults of a
+		// distribution's own server.
 		r.effectiveErr = nil
+		own := servers
+		if len(own) == 0 {
+			own = []sshdServer{{}}
+		}
+		if !slices.ContainsFunc(own, func(s sshdServer) bool { return !s.packaged(h.FS) }) {
+			r.defaults, r.splits = sshdDefaultsOf(h.FS)
+		}
 	}
 	if r.effective != nil && !slices.ContainsFunc(servers, func(s sshdServer) bool { return !s.testedProgram(h.FS) }) {
 		r.splits = splitsNew
@@ -204,11 +215,14 @@ type sshdReader struct {
 	effective    map[string]string
 	printed      hostfs.Command
 	effectiveErr error // why sshd -T, which was to print it, did not
-	notReady     sshdNotReadyError
-	absent       string // why the defaults of a server are not known, if notReady is the cause
-	splits       sshdSplits
-	skipped      []string
-	err          error // the facts cannot be collected
+	// defaults are those of the distribution's own server, when nothing
+	// printed them; nil when they are not known.
+	defaults map[string]facts.Setting
+	notReady sshdNotReadyError
+	absent   string // why the defaults of a server are not known, if notReady is the cause
+	splits   sshdSplits
+	skipped  []string
+	err      error // the facts cannot be collected
 }
 
 // file parses a server's configuration file once; "" is an empty one.
@@ -218,8 +232,11 @@ func (r *sshdReader) file(name string) (*sshdParser, error) {
 	}
 	p := &sshdParser{fsys: r.h.FS, splits: r.splits, global: map[string]facts.Setting{}}
 	if name != "" {
-		if err := p.parseFile(name, 0); err != nil && (name != sshdConfig || !errors.Is(err, fs.ErrNotExist)) {
-			return nil, err
+		if err := p.parseFile(name, 0); err != nil {
+			if name != sshdConfig || !errors.Is(err, fs.ErrNotExist) {
+				return nil, err
+			}
+			p.missing = true
 		}
 	}
 	r.files[name], r.order, r.skipped = p, append(r.order, name), append(r.skipped, p.skipped...)
@@ -256,6 +273,11 @@ func (r *sshdReader) config(server sshdServer) (c sshdServerConfig, problem stri
 	config := p.global
 	_, separate := r.effective[sshdChallenge]
 	switch {
+	case r.defaults != nil && len(p.skipped) == 0 && !p.missing:
+		// What was not read could set any keyword.
+		config = maps.Clone(r.defaults)
+		maps.Copy(config, p.global)
+		_, separate = r.defaults[sshdChallenge]
 	case r.effective == nil || !tested:
 	case name == sshdConfig:
 		config = map[string]facts.Setting{}
@@ -280,7 +302,7 @@ func (r *sshdReader) config(server sshdServer) (c sshdServerConfig, problem stri
 		}
 	}
 	o := server.options
-	separate = separate && (name != sshdConfig || o.kbd != nil || o.challenge != nil)
+	separate = separate && (r.defaults != nil || name != sshdConfig || o.kbd != nil || o.challenge != nil)
 	c = sshdServerConfig{name: server.name, config: o.withOptions(config, p, separate), unknown: maps.Clone(o.unknown)}
 	c.changes = r.changeLists(c.config, tested)
 	if _, set := c.config[sshdPAMService]; !set && c.unknown[sshdPAMService] == "" {
@@ -476,7 +498,8 @@ var sshdAliases = map[string]string{
 // sshdNotReadyError says why sshd -T refuses to print the configuration when
 // something else than the configuration files is missing: what the start of the
 // server makes, or the right to read the host keys. The explicit values of the
-// files still count; defaults stay unknown.
+// files still count, and the defaults of sshdDefaults where they are the
+// server's; the others stay unknown.
 type sshdNotReadyError string
 
 func (why sshdNotReadyError) Error() string {
@@ -574,6 +597,7 @@ type sshdParser struct {
 	overridden []SSHDOverridden
 	reads      int
 	skipped    []string
+	missing    bool // the file is not there, and sshd refuses to start
 	// kbd and challenge are the global values of the two keywords that
 	// OpenSSH 8.7 made one (sshdAliases), as set.
 	kbd, challenge *facts.Setting

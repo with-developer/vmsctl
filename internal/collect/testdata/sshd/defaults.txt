@@ -1,0 +1,363 @@
+# What `sshd -T -f <an empty file>` prints on the distributions of sshdMeasured, for the keywords of sshdDefaults: read on 2026-12-26
+# in a container of each one with the package that is named. Where a distribution has two, the first is the oldest that it had.
+
+[almalinux 9] openssh-server-9.9p1-17.el9_9.alma.1.aarch64
+usepam no
+logingracetime 120
+maxauthtries 6
+clientaliveinterval 0
+clientalivecountmax 3
+permitrootlogin without-password
+ignorerhosts yes
+hostbasedauthentication no
+passwordauthentication yes
+kbdinteractiveauthentication yes
+x11forwarding no
+permitemptypasswords no
+allowagentforwarding yes
+loglevel INFO
+authenticationmethods any
+permituserenvironment no
+
+[almalinux 10] openssh-server-9.9p1-34.el10_3.alma.1.aarch64
+usepam no
+logingracetime 120
+maxauthtries 6
+clientaliveinterval 0
+clientalivecountmax 3
+permitrootlogin without-password
+ignorerhosts yes
+hostbasedauthentication no
+passwordauthentication yes
+kbdinteractiveauthentication yes
+x11forwarding no
+permitemptypasswords no
+allowagentforwarding yes
+loglevel INFO
+authenticationmethods any
+permituserenvironment no
+
+[alpine 3.22] openssh-server-10.0_p1-r12
+logingracetime 120
+maxauthtries 6
+clientaliveinterval 0
+clientalivecountmax 3
+permitrootlogin without-password
+ignorerhosts yes
+hostbasedauthentication no
+passwordauthentication yes
+kbdinteractiveauthentication yes
+x11forwarding no
+permitemptypasswords no
+allowagentforwarding yes
+loglevel INFO
+authenticationmethods any
+permituserenvironment no
+
+[amzn 2023] openssh-server-8.7p1-8.amzn2023.0.4.aarch64
+usepam no
+logingracetime 120
+maxauthtries 6
+clientaliveinterval 0
+clientalivecountmax 3
+permitrootlogin without-password
+ignorerhosts yes
+hostbasedauthentication no
+passwordauthentication yes
+kbdinteractiveauthentication yes
+x11forwarding no
+permitemptypasswords no
+allowagentforwarding yes
+loglevel INFO
+authenticationmethods any
+permituserenvironment no
+
+[amzn 2023] openssh-server-9.9p1-16.amzn2023.0.1.aarch64
+usepam no
+logingracetime 120
+maxauthtries 6
+clientaliveinterval 0
+clientalivecountmax 3
+permitrootlogin without-password
+ignorerhosts yes
+hostbasedauthentication no
+passwordauthentication yes
+kbdinteractiveauthentication yes
+x11forwarding no
+permitemptypasswords no
+allowagentforwarding yes
+loglevel INFO
+authenticationmethods any
+permituserenvironment no
+
+[centos 7] openssh-server-6.4p1-8.el7.x86_64
+usepam 0
+logingracetime 120
+maxauthtries 6
+clientaliveinterval 0
+clientalivecountmax 3
+permitrootlogin yes
+ignorerhosts yes
+hostbasedauthentication no
+passwordauthentication yes
+kbdinteractiveauthentication yes
+challengeresponseauthentication yes
+x11forwarding no
+permitemptypasswords no
+permituserenvironment no
+loglevel INFO
+authenticationmethods
+
+[centos 7] openssh-server-6.6.1p1-25.el7.aarch64
+usepam no
+logingracetime 120
+maxauthtries 6
+clientaliveinterval 0
+clientalivecountmax 3
+permitrootlogin yes
+ignorerhosts yes
+hostbasedauthentication no
+passwordauthentication yes
+kbdinteractiveauthentication yes
+challengeresponseauthentication yes
+x11forwarding no
+permitemptypasswords no
+permituserenvironment no
+allowagentforwarding yes
+loglevel INFO
+
+[centos 7] openssh-server-7.4p1-23.el7_9.aarch64
+usepam no
+logingracetime 120
+maxauthtries 6
+clientaliveinterval 0
+clientalivecountmax 3
+permitrootlogin yes
+ignorerhosts yes
+hostbasedauthentication no
+passwordauthentication yes
+kbdinteractiveauthentication yes
+challengeresponseauthentication yes
+x11forwarding no
+permitemptypasswords no
+permituserenvironment no
+allowagentforwarding yes
+loglevel INFO
+authenticationmethods any
+
+[debian 12] openssh-server-1:9.2p1-2+deb12u10
+usepam no
+logingracetime 120
+maxauthtries 6
+clientaliveinterval 0
+clientalivecountmax 3
+permitrootlogin without-password
+ignorerhosts yes
+hostbasedauthentication no
+passwordauthentication yes
+kbdinteractiveauthentication yes
+x11forwarding no
+permitemptypasswords no
+allowagentforwarding yes
+loglevel INFO
+authenticationmethods any
+permituserenvironment no
+
+[debian 13] openssh-server-1:10.0p1-7+deb13u4
+usepam no
+logingracetime 120
+maxauthtries 6
+clientaliveinterval 0
+clientalivecountmax 3
+permitrootlogin without-password
+ignorerhosts yes
+hostbasedauthentication no
+passwordauthentication yes
+kbdinteractiveauthentication yes
+x11forwarding no
+permitemptypasswords no
+allowagentforwarding yes
+loglevel INFO
+authenticationmethods any
+permituserenvironment no
+
+[rhel 7] openssh-server-7.4p1-23.el7_9.x86_64
+usepam no
+logingracetime 120
+maxauthtries 6
+clientaliveinterval 0
+clientalivecountmax 3
+permitrootlogin yes
+ignorerhosts yes
+hostbasedauthentication no
+passwordauthentication yes
+kbdinteractiveauthentication yes
+challengeresponseauthentication yes
+x11forwarding no
+permitemptypasswords no
+permituserenvironment no
+allowagentforwarding yes
+loglevel INFO
+authenticationmethods any
+
+[rhel 9] openssh-server-9.9p1-17.el9_9.aarch64
+usepam no
+logingracetime 120
+maxauthtries 6
+clientaliveinterval 0
+clientalivecountmax 3
+permitrootlogin without-password
+ignorerhosts yes
+hostbasedauthentication no
+passwordauthentication yes
+kbdinteractiveauthentication yes
+x11forwarding no
+permitemptypasswords no
+allowagentforwarding yes
+loglevel INFO
+authenticationmethods any
+permituserenvironment no
+
+[rhel 10] openssh-server-9.9p1-34.el10_3.aarch64
+usepam no
+logingracetime 120
+maxauthtries 6
+clientaliveinterval 0
+clientalivecountmax 3
+permitrootlogin without-password
+ignorerhosts yes
+hostbasedauthentication no
+passwordauthentication yes
+kbdinteractiveauthentication yes
+x11forwarding no
+permitemptypasswords no
+allowagentforwarding yes
+loglevel INFO
+authenticationmethods any
+permituserenvironment no
+
+[rocky 9] openssh-server-8.7p1-10.el9_0.aarch64
+usepam no
+logingracetime 120
+maxauthtries 6
+clientaliveinterval 0
+clientalivecountmax 3
+permitrootlogin without-password
+ignorerhosts yes
+hostbasedauthentication no
+passwordauthentication yes
+kbdinteractiveauthentication yes
+x11forwarding no
+permitemptypasswords no
+allowagentforwarding yes
+loglevel INFO
+authenticationmethods any
+permituserenvironment no
+
+[rocky 9] openssh-server-9.9p1-17.el9_9.rocky.0.1.aarch64
+usepam no
+logingracetime 120
+maxauthtries 6
+clientaliveinterval 0
+clientalivecountmax 3
+permitrootlogin without-password
+ignorerhosts yes
+hostbasedauthentication no
+passwordauthentication yes
+kbdinteractiveauthentication yes
+x11forwarding no
+permitemptypasswords no
+allowagentforwarding yes
+loglevel INFO
+authenticationmethods any
+permituserenvironment no
+
+[rocky 10] openssh-server-9.9p1-7.el10_0.rocky.0.1.aarch64
+usepam no
+logingracetime 120
+maxauthtries 6
+clientaliveinterval 0
+clientalivecountmax 3
+permitrootlogin without-password
+ignorerhosts yes
+hostbasedauthentication no
+passwordauthentication yes
+kbdinteractiveauthentication yes
+x11forwarding no
+permitemptypasswords no
+allowagentforwarding yes
+loglevel INFO
+authenticationmethods any
+permituserenvironment no
+
+[rocky 10] openssh-server-9.9p1-34.el10_3.rocky.0.1.aarch64
+usepam no
+logingracetime 120
+maxauthtries 6
+clientaliveinterval 0
+clientalivecountmax 3
+permitrootlogin without-password
+ignorerhosts yes
+hostbasedauthentication no
+passwordauthentication yes
+kbdinteractiveauthentication yes
+x11forwarding no
+permitemptypasswords no
+allowagentforwarding yes
+loglevel INFO
+authenticationmethods any
+permituserenvironment no
+
+[ubuntu 22.04] openssh-server-1:8.9p1-3ubuntu0.18
+usepam no
+logingracetime 120
+maxauthtries 6
+clientaliveinterval 0
+clientalivecountmax 3
+permitrootlogin without-password
+ignorerhosts yes
+hostbasedauthentication no
+passwordauthentication yes
+kbdinteractiveauthentication yes
+x11forwarding no
+permitemptypasswords no
+allowagentforwarding yes
+loglevel INFO
+authenticationmethods any
+permituserenvironment no
+
+[ubuntu 24.04] openssh-server-1:9.6p1-3ubuntu13.20
+usepam no
+logingracetime 120
+maxauthtries 6
+clientaliveinterval 0
+clientalivecountmax 3
+permitrootlogin without-password
+ignorerhosts yes
+hostbasedauthentication no
+passwordauthentication yes
+kbdinteractiveauthentication yes
+x11forwarding no
+permitemptypasswords no
+allowagentforwarding yes
+loglevel INFO
+authenticationmethods any
+permituserenvironment no
+
+[ubuntu 26.04] openssh-server-1:10.2p1-2ubuntu3.8
+usepam no
+logingracetime 120
+maxauthtries 6
+clientaliveinterval 0
+clientalivecountmax 3
+permitrootlogin prohibit-password
+ignorerhosts yes
+hostbasedauthentication no
+passwordauthentication yes
+kbdinteractiveauthentication yes
+x11forwarding no
+permitemptypasswords no
+allowagentforwarding yes
+loglevel INFO
+authenticationmethods any
+permituserenvironment no
