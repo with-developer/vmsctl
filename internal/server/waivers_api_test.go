@@ -193,6 +193,29 @@ func TestWhoMayDoWhat(t *testing.T) {
 	}
 }
 
+// Deleting is for the command line of the server's machine (ADR 0023, 0028): no token has a way to delete a host, the results of one of its
+// profiles or a scan, an admin's neither, nor does the session of one.
+func TestNoTokenDeletesResults(t *testing.T) {
+	f := waiverFixture(t)
+	admin, _ := f.credential(t, ScopeAdmin, "kim", "", 0)
+	c := f.session(t, admin)
+	host := fmt.Sprintf("/api/v1/hosts/%d", hostRow(t, f.store, "web-01"))
+	before := count(t, f.store, `SELECT count(*) FROM scans`)
+	for _, r := range []struct{ method, path string }{
+		{http.MethodPost, host + "/profiles/delete"}, {http.MethodPost, host + "/delete"}, {http.MethodDelete, host + "/profiles/" + kisa}, {http.MethodDelete, host}, {http.MethodPost, host},
+		{http.MethodDelete, host + "?profile=" + kisa}, {http.MethodDelete, "/api/v1/scans/1"}, {http.MethodPost, "/api/v1/scans/1/delete"},
+	} {
+		for _, rec := range []*httptest.ResponseRecorder{f.send(r.method, r.path, `{"profile":"kisa-2026"}`, admin, nil), f.send(r.method, r.path, `{"profile":"kisa-2026"}`, "", c)} {
+			if rec.Code != http.StatusNotFound && rec.Code != http.StatusMethodNotAllowed {
+				t.Errorf("%s %s: %d %s", r.method, r.path, rec.Code, rec.Body)
+			}
+		}
+	}
+	if n := count(t, f.store, `SELECT count(*) FROM scans`); n != before {
+		t.Errorf("%d scans, want the %d there were", n, before)
+	}
+}
+
 // What the session and the login answers say of the token that acts.
 func TestSessionSaysWhoActs(t *testing.T) {
 	f := waiverFixture(t)

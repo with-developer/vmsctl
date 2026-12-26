@@ -173,7 +173,7 @@ func (s *Store) DeleteHost(ctx context.Context, id int64) (bool, error) {
 		return false, err
 	}
 	at := s.stamp()
-	if err := s.revokeWaiversOf(ctx, tx, at, ActorCLI, "cli", id, "host deleted"); err != nil {
+	if _, err := s.revokeWaiversOf(ctx, tx, at, ActorCLI, "cli", id, "", "host deleted"); err != nil {
 		return false, err
 	}
 	if err := appendAudit(ctx, tx, at, 0, "cli", "host-deleted", fmt.Sprintf("host %d %s with %d scans", id, name, scans)); err != nil {
@@ -278,22 +278,34 @@ func (s *Store) VerifySignatures(ctx context.Context) (rep SignatureReport, err 
 	}
 	recorded := map[string][]ingested{} // digest of a document → what its ingests recorded
 	deleted := map[string]int64{}       // name of a host → the last audit row that says it was deleted
-	ar, err := tx.QueryContext(ctx, `SELECT seq, digest, key, at, iif(action = 'host-deleted', detail, '') FROM audit WHERE action IN ('ingest', 'host-deleted') ORDER BY seq`)
+	// host → the profiles of which its results were deleted, which its documents still have
+	profiles := map[int64]map[string]profileDeletion{}
+	ar, err := tx.QueryContext(ctx, `SELECT seq, digest, key, at, action, iif(action = 'ingest', '', detail) FROM audit WHERE action IN ('ingest', 'host-deleted', '`+auditProfileDeleted+`') ORDER BY seq`)
 	if err != nil {
 		return rep, err
 	}
 	for ar.Next() {
-		var digest, deletion string
+		var digest, action, deletion string
 		var in ingested
-		if err := ar.Scan(&in.seq, &digest, &in.key, &in.at, &deletion); err != nil {
+		if err := ar.Scan(&in.seq, &digest, &in.key, &in.at, &action, &deletion); err != nil {
 			_ = ar.Close()
 			return rep, err
 		}
-		if deletion != "" {
+		switch action {
+		case "host-deleted":
 			deleted[deletedHost(deletion)] = in.seq
-			continue
+		case auditProfileDeleted:
+			p, err := readProfileDeletion(in.seq, deletion)
+			if err != nil {
+				continue // it accounts for nothing: what is missing is a finding
+			}
+			if profiles[p.host] == nil {
+				profiles[p.host] = map[string]profileDeletion{}
+			}
+			profiles[p.host][p.profile] = p
+		default:
+			recorded[digest] = append(recorded[digest], in)
 		}
-		recorded[digest] = append(recorded[digest], in)
 	}
 	if err := ar.Err(); err != nil {
 		return rep, err
@@ -363,8 +375,9 @@ func (s *Store) VerifySignatures(ctx context.Context) (rep SignatureReport, err 
 		name          string
 	}
 	var before []withoutID
-	gotID := map[int64]int64{} // host → the audit row of the first of its stored documents that says its ID
-	unread := map[int64]bool{} // the hosts with a scan whose check panicked
+	gotID := map[int64]int64{}  // host → the audit row of the first of its stored documents that says its ID
+	unread := map[int64]bool{}  // the hosts with a scan whose check panicked
+	latest := map[int64]int64{} // host → its latest scan
 	last := map[int64]*lastResult{}
 	check := func(r *row) (err error) {
 		defer func() {
@@ -441,6 +454,10 @@ func (s *Store) VerifySignatures(ctx context.Context) (rep SignatureReport, err 
 			rep.Derived = append(rep.Derived, r.id)
 			return nil
 		}
+		// Of the host's latest scan nothing is ever deleted (ErrProfileInUse): a deletion does not account for what is missing there.
+		if r.id != latest[r.host.Int64] {
+			res = withoutDeleted(res, profiles[r.host.Int64], ingests[ingest].seq)
+		}
 		matches, err := derivedMatches(ctx, tx, r.id, res, facts)
 		if err == nil && matches && profileScans {
 			matches, err = profileScansMatch(ctx, tx, r.id, res)
@@ -452,6 +469,12 @@ func (s *Store) VerifySignatures(ctx context.Context) (rep SignatureReport, err 
 			rep.Derived = append(rep.Derived, r.id)
 		}
 		return nil
+	}
+	received := map[int64]string{}
+	for _, r := range rows { // by their IDs: of two received at the same time the later one is the latest
+		if r.received >= received[r.host.Int64] {
+			latest[r.host.Int64], received[r.host.Int64] = r.id, r.received
+		}
 	}
 	for i := range rows {
 		if err := check(&rows[i]); err != nil {

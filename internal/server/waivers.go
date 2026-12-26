@@ -609,21 +609,22 @@ func revokeWaiver(ctx context.Context, tx *sql.Tx, at string, by Actor, remote s
 }
 
 // revokeWaiversOf revokes every waiver of an asset that was not revoked, because the asset is not the one they were made for any
-// more: it was deleted, or took another host ID. A waiver whose last day is over is revoked too: that changes nothing it covered.
-func (s *Store) revokeWaiversOf(ctx context.Context, tx *sql.Tx, at string, by Actor, remote string, asset int64, reason string) error {
+// more: it was deleted, or took another host ID. With a profile, it revokes those of the profile's controls, because the results they were made
+// for were deleted. It returns how many. A waiver whose last day is over is revoked too: that changes nothing it covered.
+func (s *Store) revokeWaiversOf(ctx context.Context, tx *sql.Tx, at string, by Actor, remote string, asset int64, profile, reason string) (int, error) {
 	if !s.waivers {
-		return nil
+		return 0, nil
 	}
-	list, err := waiversWhere(ctx, tx, `w.asset = ? AND w.revoked_at IS NULL`, asset)
+	list, err := waiversWhere(ctx, tx, `w.asset = ?1 AND (?2 = '' OR w.profile = ?2) AND w.revoked_at IS NULL`, asset, profile)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	for _, w := range list {
 		if err := revokeWaiver(ctx, tx, at, by, remote, w, reason, 0); err != nil {
-			return err
+			return 0, err
 		}
 	}
-	return nil
+	return len(list), nil
 }
 
 // WaiverBatch is the batch ID of a waiver.

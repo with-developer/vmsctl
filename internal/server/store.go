@@ -721,7 +721,7 @@ func (s *Store) IngestScan(ctx context.Context, cred *Credential, res *engine.Re
 		var row int64
 		switch err := tx.QueryRowContext(ctx, `UPDATE hosts SET host_id = ? WHERE name = ? AND host_id = '' RETURNING id`, hostID, name).Scan(&row); {
 		case err == nil:
-			if err := s.revokeWaiversOf(ctx, tx, received, actorServer, remote, row, "the host now sends a host ID"); err != nil {
+			if _, err := s.revokeWaiversOf(ctx, tx, received, actorServer, remote, row, "", "the host now sends a host ID"); err != nil {
 				return nil, err
 			}
 		case !errors.Is(err, sql.ErrNoRows):
@@ -826,43 +826,16 @@ func (s *Store) IngestScan(ctx context.Context, cred *Credential, res *engine.Re
 	if _, err := tx.ExecContext(ctx, `UPDATE hosts SET last_scan_at = ? WHERE id = ?`, received, hostRow); err != nil {
 		return nil, err
 	}
-	// A host that signs does not go back in time: a signed result older than the latest scan of the
-	// host is a replay of one captured earlier (the scan ID alone would be accepted again after the
-	// original was pruned).
+	deleted, err := profileDeletions(ctx, tx, hostRow)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkNotDeleted(deleted, res); err != nil {
+		return nil, err
+	}
 	if in.key != "" {
-		cur, err := time.Parse(time.RFC3339, res.Scan.StartedAt)
-		if err != nil {
-			return nil, fmt.Errorf("%w: the scan start time is not RFC 3339", ErrIdentity)
-		}
-		// Compared as instants (stored values may carry different offsets); one that cannot be read
-		// refuses the result rather than skipping the check.
-		rs, err := tx.QueryContext(ctx, `SELECT started_at FROM scans WHERE host_row = ? AND id != ?`, hostRow, scanRow)
-		if err != nil {
+		if err := checkNotReplayed(ctx, tx, hostRow, scanRow, res, deleted); err != nil {
 			return nil, err
-		}
-		var latest time.Time
-		for rs.Next() {
-			var v string
-			if err := rs.Scan(&v); err != nil {
-				_ = rs.Close()
-				return nil, err
-			}
-			t, err := time.Parse(time.RFC3339, v)
-			if err != nil {
-				_ = rs.Close()
-				return nil, fmt.Errorf("%w: a stored scan has an unreadable start time", ErrIdentity)
-			}
-			if t.After(latest) {
-				latest = t
-			}
-		}
-		if err := rs.Err(); err != nil {
-			_ = rs.Close()
-			return nil, err
-		}
-		_ = rs.Close()
-		if !latest.IsZero() && !cur.After(latest) {
-			return nil, fmt.Errorf("%w: a signed result must be newer than the host's latest scan (started %s)", ErrIdentity, latest.UTC().Format(time.RFC3339))
 		}
 	}
 	if err := appendAuditKey(ctx, tx, received, cred.ID, remote, "ingest", ingestDetail(name, res.Scan.ID), digest, signing.Fingerprint(in.key)); err != nil {

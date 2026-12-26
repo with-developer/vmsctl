@@ -254,7 +254,7 @@ func TestScanFactsUpgradeKeepsEveryRowAndAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer stripped.Close()
-	for _, q := range []string{`DROP TRIGGER profile_scans_add`, `DROP TABLE profile_scans`, `DROP TRIGGER scan_facts_todo_add`, `DROP TABLE scan_facts_todo`, `DROP TABLE scan_profiles`, `ALTER TABLE scan_controls DROP COLUMN error_check`, `DROP TABLE waivers`} {
+	for _, q := range []string{`DROP INDEX audit_profile_deleted`, `DROP TRIGGER profile_scans_add`, `DROP TABLE profile_scans`, `DROP TRIGGER scan_facts_todo_add`, `DROP TABLE scan_facts_todo`, `DROP TABLE scan_profiles`, `ALTER TABLE scan_controls DROP COLUMN error_check`, `DROP TABLE waivers`} {
 		if _, err := stripped.db.Exec(q); err != nil {
 			t.Fatal(err)
 		}

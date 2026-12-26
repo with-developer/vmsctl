@@ -301,11 +301,10 @@ profile (and remembers it) when there is more than one.
 
 What the pages show of a host is **its latest result of the profile** ([ADR 0028](adr/0028-the-latest-result-of-each-profile.md)). One scan with
 `--profile kisa-2026 --profile essentials` and a scan with each say the same; the profiles can have schedules of their own, and a scan with one leaves
-the results of the others as they were. A host that [signs its results](#signed-results) has to send them in the order of their start: when it scans with two profiles
-at the same time, the server can refuse one of the two results (`409`). Scan with both in one command there, or some minutes apart. A result is compared with the host's previous one of the same profile. When a host is not
+the results of the others as they were. That holds for a host that [signs its results](#signed-results) too, also when two of its scans run at the same time. A result is compared with the host's previous one of the same profile. When a host is not
 scanned with a profile any more, its last result of it stays, with its date, and is marked stale after 7 days (that of an [image](#container-images) never is): the profile is then not
-the one the pages open with, unless there is no other, and the list of profiles on the overview says when it was last scanned. Only deleting
-the host (`vmsctl server host delete ID`) removes that result.
+the one the pages open with, unless there is no other, and the list of profiles on the overview says when it was last scanned. That result goes
+when somebody deletes [the results of that profile](#deleting-the-results-of-one-profile), or the host, on the server's machine.
 
 A read token (`--scope api`) lets a script or CI ask the server what it knows:
 
@@ -511,11 +510,12 @@ one that is stopped goes on where it was at the next start. Back up before an up
 or the new one: `backup`, `stats`, `token list`, `host list`, `waiver list` and `verify` only read, and open the database
 as it is, without migrating it, so a backup taken with the new binary keeps the old schema, which the
 version you replace can still open. The commands that change the database (`token create` and `revoke`,
-`waiver add` and `revoke`, `prune`, `host delete` and `reset-key`) migrate it first, as the server does. Every server command that opens
+`waiver add` and `revoke`, `prune`, `host delete` (with `--profile` too) and `reset-key`) migrate it first, as the server does. Every server command that opens
 the database, `run` included, refuses one that a newer vmsctl has migrated (exit 2) and leaves it as it is: to
 go back to an earlier release, stop the server and restore the backup you took before the upgrade. Upgrade the
 server before running a newer binary's commands that change the database: a server of an earlier release that is
-still running on the database they migrated may refuse results.
+still running on the database they migrated may refuse results, and may accept again those that [were deleted](#deleting-the-results-of-one-profile) with
+their profile.
 
 **Size.** One SQLite file holds the fleet. With 2,000 hosts scanned daily for a week (14,000 results, about 850 MiB of JSON), each page of the dashboard answers in half a second or less on a laptop, with 5,000 waivers kept by the server too (v1.3; measure your own with `VMSCTL_LOAD_HOSTS=2000 VMSCTL_LOAD_WAIVERS=5000 go test ./internal/server -run TestLoadReadAPI -v` in a checkout). The sheet of the fix order takes longer, under one second. The time grows with the number of hosts; a longer history adds little (four weeks instead of one: the same for most pages, a control's page up to half again as long, the 30-day trend 0.1 to 0.3 seconds), except to the sheet of the fix order, which reads it (four weeks: under two seconds). For the trend, the server keeps in memory what the hosts reported in the scans of the days it shows, about 10 MiB for 2,000 hosts and four weeks and 128 MiB at most, and reads it in the background when it starts, in one to two seconds (more when the system has not read the file since it booted); a trend asked for before that takes as long ([ADR 0025](adr/0025-reported-statuses-in-memory.md)).
 
@@ -579,8 +579,9 @@ which come from the rules of the server that received the scan (those of a polic
 which only happens after the server's clock was set back; and what the server itself keeps of a host (when it was first seen, its agent and its registered key). Nor does it list the results that are gone, except that a host whose last one was removed is found. The results a host sent before it had a host ID still match once it sends one; a result with another host ID does not. It
 can run while the server does: results that arrive or are deleted meanwhile are no finding. On a restored backup, let it end before you start the
 server on that file, which otherwise says that the database is locked. A host that signs does not go back in time: a signed result that does not start after the host's
-latest scan is refused (a captured result cannot be replayed once the original was pruned), while a retry
-of a stored scan is still answered as before. A host whose clock ran ahead by a few minutes has to wait until real time catches up (the server accepts start times at most five minutes ahead), and a scan that was delayed behind a newer one is not accepted any more. If a key was replaced on purpose (a re-installed machine), `vmsctl server host reset-key ID --key
+latest scan with the same profile is refused (a captured result cannot be replayed once the original was pruned), while a retry
+of a stored scan is still answered as before. A result with several profiles has to be newer in each of them. Two scans with different profiles may
+overlap, and arrive in any order, as long as the later one to arrive did not start more than an hour before the other. A host whose clock ran ahead by a few minutes has to wait until real time catches up (the server accepts start times at most five minutes ahead), and a scan that was delayed behind a newer one of the same profile is not accepted any more. If a key was replaced on purpose (a re-installed machine), `vmsctl server host reset-key ID --key
 <new public key>` replaces the registered one at once (without `--key` it is forgotten, and until the next
 signed result registers a key unsigned results are accepted). A token bound to the old key (`--key`) keeps asking for it: issue a new token for the host. The key file is refused if other users can read it.
 
@@ -673,6 +674,31 @@ another result, not even after the host is deleted. Only restoring a backup, suc
 undoes that: the numbers given out since the backup was made can be given out again, and a saved link or a script that
 has one may then mean another host or result.
 
+### Deleting the results of one profile
+
+A host that is not scanned with a profile any more keeps its last result of it, and keeps counting in the numbers of that profile. On the server's
+machine, what the host reported of that profile can be deleted, and the rest of the host stays as it is
+([ADR 0028](adr/0028-the-latest-result-of-each-profile.md)):
+
+```sh
+vmsctl server host delete --db server.db 4 --profile essentials --yes
+```
+
+It cannot be undone, so make a backup first. What happens:
+
+- A profile of the host's **latest scan is refused**: the next scan would bring it back. Change the schedule first and let the
+  host scan once without it. The server cannot see a schedule: a profile that is scanned on one of its own can be deleted between two scans, and is back with
+  the next, without its history and its waivers.
+- A scan with this profile only is deleted. **A scan with other profiles too is kept**: its document is as the host sent it, and may have
+  signed it, so it is not cut. It does not count for the deleted profile any more, in any page, sheet, trend or webhook event, but
+  `GET /api/v1/scans/ID`, its CSV and the comparison of two scans still have everything that is in the document. To be rid of the document as
+  well, prune it (`server prune`; the latest scan of each remaining profile always stays) or delete the host.
+- The [waivers](#waivers-kept-by-the-server) of the profile on this host are revoked.
+- The audit table says so, and until when results were deleted. No result of the profile that the host started before that is accepted again,
+  signed or not. A later one is: the host starts to have the profile anew.
+- A server that runs meanwhile needs no restart; its trend can show the deleted results for up to 30 seconds more.
+- `vmsctl server verify` reads the deletion in the audit table, and goes on finding every other difference between a kept document and what is shown of it.
+
 ## Tokens
 
 ```sh
@@ -692,4 +718,4 @@ vmsctl server token create --db server.db --name kim --scope admin              
 
 Give each admin a token of their own: a waiver and its row in the audit table name the token that made it, and a token that several
 people share, or that a [proxy](#signing-people-in-with-your-companys-identity) adds for everyone, does not say who it was. Tokens, hosts
-and pruning are managed on the server's machine only: no token can make another token or delete a host.
+and pruning are managed on the server's machine only: no token can make another token or delete a host or its results.
