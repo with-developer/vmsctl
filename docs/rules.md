@@ -1489,7 +1489,7 @@ Lists regular files that every user can write, and directories every user can wr
 
 Accounts that can log in have a home directory (로그인 가능 계정의 홈 디렉터리 존재) — severity medium, lists what violates it.
 
-Lists accounts with a login shell whose home directory does not exist.
+Lists accounts with a login shell whose home directory does not exist. When a home cannot be looked at, the result is ERROR: a symbolic link on the way that belongs to another account than root is not followed, for example.
 
 **Why.** Without a home directory a user logs in to "/", and startup files and keys end up in unexpected places.
 
@@ -2743,7 +2743,7 @@ Checks that /etc/shadow is owned by root with mode 0400 or stricter. Debian-fami
 
 Accounts that can log in have a home directory (로그인 가능 계정의 홈 디렉터리 존재) — severity medium, lists what violates it.
 
-Lists accounts with a login shell whose home directory does not exist.
+Lists accounts with a login shell whose home directory does not exist. When a home cannot be looked at, the result is ERROR: a symbolic link on the way that belongs to another account than root is not followed, for example.
 
 **Why.** Without a home directory a user logs in to "/", and startup files and keys end up in unexpected places.
 

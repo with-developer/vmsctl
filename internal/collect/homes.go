@@ -36,6 +36,9 @@ type Home struct {
 	Path       string `json:"path"`
 	// Exists is false when nothing is at Path (or Path is empty).
 	Exists bool `json:"exists"`
+	// ExistsUnsure is true when that is not known, as Path could not be looked at: a symbolic link on the way belongs to another account
+	// than root, or an error. Exists is false then, and the facts are not complete.
+	ExistsUnsure bool `json:"exists_unsure"`
 	// Owner and Mode describe Path (following a symbolic link) when it exists.
 	OwnerUID int64  `json:"owner_uid"`
 	Mode     string `json:"mode"` // octal, e.g. "0750"
@@ -110,7 +113,7 @@ const (
 type homesCollector struct{ maxFiles int }
 
 func (homesCollector) Name() string          { return "homes" }
-func (homesCollector) Version() int          { return 5 }
+func (homesCollector) Version() int          { return 6 }
 func (homesCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (homesCollector) Type() reflect.Type    { return reflect.TypeFor[Homes]() }
 
@@ -245,6 +248,7 @@ func (l *homeLooker) observe(home *Home) (above []*HomeParent) {
 		return nil
 	case err != nil:
 		l.problem("%v", err)
+		home.ExistsUnsure = !hostfs.IsUnreachable(err)
 		return nil
 	}
 	above = l.above(p)

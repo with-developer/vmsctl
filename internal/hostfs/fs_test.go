@@ -123,6 +123,14 @@ func testConformance(t *testing.T, newFixture func(t *testing.T) fixture) {
 		}
 	})
 
+	t.Run("IsUnreachable", func(t *testing.T) {
+		for path, want := range map[string]bool{"/abs": false, "/etc/missing": true, "/etc/target/x": true, "/loop-a": true, "/" + strings.Repeat("x", 300): true, "etc": false} {
+			if _, err := fsys.Stat(path); IsUnreachable(err) != want {
+				t.Errorf("%.20s: %v, want %v", path, err, want)
+			}
+		}
+	})
+
 	t.Run("Stat and Lstat", func(t *testing.T) {
 		fi, err := fsys.Lstat("/abs")
 		if err != nil || !fi.IsSymlink() || fi.Path != "/abs" {

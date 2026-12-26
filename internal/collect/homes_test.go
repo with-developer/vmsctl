@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
+	"os"
 	"strings"
 	"testing"
 
@@ -282,5 +283,43 @@ func TestHomesAreBounded(t *testing.T) {
 	})
 	if f.Complete || len(f.Skipped) != maxHomeProblems+1 || !strings.HasPrefix(f.Skipped[maxHomeProblems], "more of the homes") {
 		t.Errorf("links to themselves: complete %v, %d problems", f.Complete, len(f.Skipped))
+	}
+}
+
+// A home that could not be looked at is not one that is missing: homes.exists says why, unless another home is really not there.
+func TestHomesNotLookedAt(t *testing.T) {
+	const bob = "bob:x:1001:1001::/home/bob:/bin/bash\n"
+	link := func(m *hostfs.MemFS) {
+		m.AddSymlink("/home/bob", "/data/bob").SetOwner("/home/bob", 1001, 1001).AddDir("/data/bob", 0o700, 1001, 1001)
+	}
+	_, notDir := os.Stat("homes_test.go/x")
+	for _, tt := range []struct {
+		name, passwd string
+		setup        func(*hostfs.MemFS)
+		want         engine.Status
+		says, not    string
+	}{
+		{"there", bob, func(m *hostfs.MemFS) { m.AddDir("/home/bob", 0o700, 1001, 1001) }, "PASS", "", ""},
+		{"behind a link of the user", bob, link, "ERROR", "/home/bob: owned by uid 1001: symbolic link not owned by root", ""},
+		{"behind a link of the user on the way", "bob:x:1001:1001::/home/bob/work:/bin/bash\n", link, "ERROR", "symbolic link not owned by root", ""},
+		{"two accounts with that home", bob + "bob2:x:1002:1002::/home/bob/:/bin/bash\n", link, "ERROR", "symbolic link not owned by root", ""},
+		{"another home is missing", bob + "eve:x:1003:1003::/home/eve:/bin/bash\n", link, "FAIL", "eve: /home/eve does not exist", "bob"},
+		{"not allowed", bob, func(m *hostfs.MemFS) { m.AddDir("/home/bob", 0o700, 1001, 1001).SetError("/home", fs.ErrPermission) }, "ERROR", "permission denied", ""},
+		{"missing", bob, func(*hostfs.MemFS) {}, "FAIL", "bob: /home/bob does not exist", ""},
+		{"behind a link of root to nothing", bob, func(m *hostfs.MemFS) { m.AddSymlink("/home/bob", "/data/bob") }, "FAIL", "bob: /home/bob does not exist", ""},
+		{"below a file", "bob:x:1001:1001::/srv/file/bob:/bin/bash\n", func(m *hostfs.MemFS) {
+			m.AddDir("/srv/file", 0o755, 0, 0).SetError("/srv/file", notDir)
+		}, "FAIL", "bob: /srv/file/bob does not exist", ""},
+		{"behind links of root in a circle", bob, func(m *hostfs.MemFS) { m.AddSymlink("/home/bob", "bob2").AddSymlink("/home/bob2", "bob") }, "FAIL", "bob: /home/bob does not exist", ""},
+		{"none set", "bob:x:1001:1001:::/bin/bash\n", link, "FAIL", "bob: no home directory set does not exist", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m := fixtureFS(t, "ubuntu-24.04").AddDir("/root", 0o700, 0, 0).AddFile("/etc/passwd", "root:x:0:0:root:/root:/bin/bash\n"+tt.passwd, 0o644, 0, 0)
+			tt.setup(m)
+			c := scanChecks(t, builtinEngine(t), hostfs.NewTestHost(m, nil, false))["homes.exists"]
+			if says := fmt.Sprint(c.Reason, c.Evidence); c.Status != tt.want || !strings.Contains(says, tt.says) || tt.not != "" && strings.Contains(says, tt.not) {
+				t.Errorf("%s (%s), want %s with %q and without %q", c.Status, says, tt.want, tt.says, tt.not)
+			}
+		})
 	}
 }

@@ -1,11 +1,14 @@
 id: homes.exists
-version: 1
+version: 2
 title: Accounts that can log in have a home directory
 title_ko: 로그인 가능 계정의 홈 디렉터리 존재
 severity: medium
-description: Lists accounts with a login shell whose home directory does not exist.
+description: >-
+  Lists accounts with a login shell whose home directory does not exist. When a home cannot be looked at, the result is ERROR: a
+  symbolic link on the way that belongs to another account than root is not followed, for example.
 description_ko: >-
-  로그인 셸이 있는 계정 중에서 홈 디렉터리가 없는 것을 나열합니다.
+  로그인 셸이 있는 계정 중에서 홈 디렉터리가 없는 것을 나열합니다. 홈을 확인할 수 없으면 ERROR입니다. 예를 들어 경로에 root가 아닌 다른 계정이 소유한 심볼릭
+  링크가 있으면 따라가지 않습니다.
 rationale: Without a home directory a user logs in to "/", and startup files and keys end up in unexpected places.
 rationale_ko: >-
   홈 디렉터리가 없으면 사용자가 "/"로 로그인하게 되고, 시작 파일과 키가 엉뚱한 곳에 생깁니다.
@@ -16,7 +19,7 @@ violations:
   over: homes.accounts
   as: h
   where: >-
-    h.login_shell && !h.exists
+    h.login_shell && !h.exists && !h.exists_unsure
   key: h.user
   text: >-
     h.user + ": " + (h.path != "" ? h.path : "no home directory set") + " does not exist"
@@ -30,6 +33,12 @@ tests:
     facts:
       homes: {accounts: [{user: bob, uid: 1001, login_shell: true, path: /home/bob, exists: false}]}
     want: FAIL
+  - name: not looked at
+    input: incomplete
+    incomplete: [homes]
+    facts:
+      homes: {accounts: [{user: bob, uid: 1001, login_shell: true, path: /home/bob, exists: false, exists_unsure: true}]}
+    want: ERROR
   - name: system account without one
     facts:
       homes: {accounts: [{user: nobody, uid: 65534, login_shell: false, path: /nonexistent, exists: false}]}

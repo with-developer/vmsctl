@@ -140,6 +140,12 @@ func IsMissing(err error) bool {
 	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)
 }
 
+// IsUnreachable reports whether err says that no program gets to a path: nothing is there, its symbolic links go in a circle, or it is
+// too long.
+func IsUnreachable(err error) bool {
+	return IsMissing(err) || errors.Is(err, errLoop) || errors.Is(err, syscall.ELOOP) || errors.Is(err, syscall.ENAMETOOLONG)
+}
+
 // RegularFile reports whether fi is a regular file, or a symbolic link to one:
 // the programs these files configure follow the link.
 func RegularFile(fsys FS, fi FileInfo) bool {
