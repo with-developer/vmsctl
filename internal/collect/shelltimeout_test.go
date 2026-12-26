@@ -365,6 +365,7 @@ func TestShellEnvSyntaxErrors(t *testing.T) {
 			"if ((UID>0)\nthen :; fi", "((UID>0)", "((1)); ((2)", "case", "x=$((1", "$((", "echo $((1)", "a >/dev/null () { :; }", "f ( )", "{ :\nf ( )\n}", "if :; then\n: &&\nfi", "( : | )", "case () { :; }", "f() { shopt -s extglob; case a in +([0-9])) ;; esac; }", "shopt -s extglob; echo +(a)", "f() {\nshopt -s extglob\ncase a in +(a)) ;; esac\n}", "[[ a b ]]", "[[ -n ]] || [[ ]]", "for f in /x/*(N); do :; done", "case a in @(a|b)) :;; esac", "{ :; } { :; }",
 			"for ((i = 0; i < 2)); do :; done", "(( 1", "case a in a|) :;; esac", "case a in ) :;; esac", "if [[ a ]] then :; fi", "if (( 1 )) then :; fi", "coproc { :; }",
 			"true | !(true)", "case a in !(b)) :;; esac", "echo !(b)", "x=1 !(true)", "!(b)*", "(:) !(b)", "f() [[ a -a b ]]", "x=$[1",
+			"((a) (b))", "f() { ((a) (b)); }", "((1)+(2))", "if ((1) && (2) (3)); then :; fi", "((:)\n(:))", "((:) # valid, but read as the one before\n(:))", "f() {\n((:)\n)\n}",
 		},
 		"600": {
 			"if (:) then :; fi", "if true; then { :; } fi", "for i do :; done", "for i\ndo :; done", "for i in; do :; done",
@@ -373,7 +374,7 @@ func TestShellEnvSyntaxErrors(t *testing.T) {
 			"x=(1\n2)", ": >/dev/null 2>&1", "exec 3>&1 3>&-", "cat <<E\nfi ( ;;\nE", ": <<<x", ": < <(:)", "[[ a &&\nb ]] || :", ": {a,b} } fi", ":; # fi",
 			"[[ -n $a && ! ( $a == b* || $a =~ ^(a|b c)$ ) ]]", "[[ $a -gt 1 || -z $b && a < b ]] || :", "[[ -f /x &&\n! -e /y ]] || :", "shopt -s extglob\ncase a in @(a|b)) :;; esac", "if :; then\nshopt -s extglob\nfi\necho +(a)", "x=$((1 +\n2))", "((1 +\n2)) && :", "if ((1 <\n2)); then :; fi", "((1\n))", "f() {\nshopt -s extglob\n[[ a == +(a) ]]\n}",
 			"[[ $x == @(a|b)* && $x =~ (a b) ]]", "[[ ($x =~ b) ]]", "[[ ($x == b*) || c ]]", "[[ $x != \"a b\"* || $x =~ a\\ b || $x == $(echo a b) ]]", ": 'a*(b)' $((2*(3)))",
-			"f() for i in a; do :; done", "f() if :; then TMOUT=0; fi", "f() case a in a) :;; esac", "{ :; } {fd}>/dev/null", ": <-", ": >>>(:)", "((a) )", "coproc ( : )",
+			"f() for i in a; do :; done", "f() if :; then TMOUT=0; fi", "f() case a in a) :;; esac", "{ :; } {fd}>/dev/null", ": <-", ": >>>(:)", "((a) )", "((a); (b))", "((a) | (b))", "((1) && (2))", "(((1) + (2)))", "((1 <\n2))", "((:);\n(:))", "(((a) (b)))", "((:\n:) )", "((\")\" + (1)))", "coproc ( : )",
 			"if !(command -v foo >/dev/null 2>&1); then :; fi", "while !(true); do break; done", "[ -d /x ] && !(true)", "if !((UID % 2)); then :; fi", "! !(true)", "time !(true)", "{ !(true); }",
 			"f() [[ -n \"$1\" ]]", "f()\n[[ a &&\nb ]] 2>/dev/null", "function f [[ a ]]", "x=$[(1+2)*3]", "echo \"$[(1+2)*3]\" $[ 1 ]",
 		},
@@ -665,15 +666,67 @@ func TestShellEnvLineOfTMOUT(t *testing.T) {
 			"return; TMOUT=600; f() { :; }", "[ -r /etc/profile ] && return; TMOUT=600; f() { :; }", "f() { :; }; return; TMOUT=600",
 			": ${x:?}; f() {\n :\n}; TMOUT=600", "X=1; readonly X\nX=2; f() {\n :\n}; TMOUT=600", "X=1; readonly X\nf() { :; }; X=2 TMOUT=600", "f() { :; }; a[0/0]=1 TMOUT=600",
 			// An error, of the shell that reads the line or runs it, takes the rest of it along.
-			"TMOUT=600; f() {\n ((a) (b))\n}", "f() {\n ((a) (b))\n}; TMOUT=600", "TMOUT=600; f() {\n :\n}", "TMOUT=600; f() { :; } &&\n((a) (b))",
-			"TMOUT=600; f() { :; }; ((a) (b))", "f() { :; }; ((a) (b)); TMOUT=600", "export TMOUT=600 $((08)); f() { :; }", "export TMOUT=600 ${x:?}; f() { :; }", ": ${x:?}; f() { :; }; TMOUT=600", "X=1; readonly X; X=2; f() { :; }; TMOUT=600",
+			"TMOUT=600; f() {\n :\n}",
+			"export TMOUT=600 $((08)); f() { :; }", "export TMOUT=600 ${x:?}; f() { :; }", ": ${x:?}; f() { :; }; TMOUT=600", "X=1; readonly X; X=2; f() { :; }; TMOUT=600",
 		},
-		"unknown": {"TMOUT=600; f() { :; } )", "TMOUT=600; f() { }", "alias g='a b'\nTMOUT=600; g() { :; }"},
+		"unknown": {"TMOUT=600; f() { :; } )", "TMOUT=600; f() { }", "alias g='a b'\nTMOUT=600; g() { :; }",
+			// The shell cannot read these: they are no arithmetic.
+			"TMOUT=600; f() {\n ((a) (b))\n}", "f() {\n ((a) (b))\n}; TMOUT=600", "TMOUT=600; f() { :; }; ((a) (b))", "f() { :; }; ((a) (b)); TMOUT=600", "TMOUT=600; f() { :; } &&\n((a) (b))"},
 	})
 	// Not of a file that may not be read.
 	f, env := startupFacts(t, map[string]string{"/etc/profile.d/a.sh": "[ -r /x ] && . /etc/x", "/etc/x": "TMOUT=600; f() { :; }"})
 	if got := systemTMOUT(f, env); got != "" {
 		t.Errorf("in a file that may not be read: TMOUT %q", got)
+	}
+}
+
+// Before TMOUT on its line, what cannot keep the shell from it.
+func TestShellEnvBeforeOnTheLine(t *testing.T) {
+	checkLeft(t, map[string][]string{
+		"600": {
+			"x=(a b); TMOUT=600", "x=(a\n\"b *\" 'c $d'); y=2; export TMOUT=600", "((1)); TMOUT=600", "(:); TMOUT=600", "(exit 1); TMOUT=600", "(${x:?}); TMOUT=600", "(TMOUT=0; return); TMOUT=600", "(\n:\n); readonly TMOUT=600", "((:); (:)); TMOUT=600",
+			"((0)) && (:); TMOUT=600", "! (:); TMOUT=600", "(:) & TMOUT=600", "(:) >/nope/x; TMOUT=600", "(:); f() { :; }; ((1)); x=(a); TMOUT=600", "TMOUT=600; ((1))", "readonly X\n(X=2); TMOUT=600", "trap 'return' EXIT\n(:); TMOUT=600", "trap 'return' ERR\nTMOUT=600; f() { :; }",
+		},
+		"0": {"(:); TMOUT=600; TMOUT=0"},
+		"": {
+			"(:) || TMOUT=600", "((1)) && TMOUT=600", "(:); TMOUT=600 | cat", "(:); TMOUT=600 &", "(:); return; TMOUT=600", "(TMOUT=600); x=(a)", "if false; then\n (:); TMOUT=600\nfi",
+			"readonly x\nx=(a b); TMOUT=600", "x=(a [0/0]=b); TMOUT=600", "shopt -s failglob\nx=(/nope*); TMOUT=600", "declare -i x\nx=(a 08); TMOUT=600", "x=(${y:?}); TMOUT=600", "x=(a) y=${z:?}; TMOUT=600", "GROUPS=(1); TMOUT=600", "SECONDS=(a/0); TMOUT=600", "UID=(1); TMOUT=600",
+			"((${x:?})); TMOUT=600", "((x[)); TMOUT=600", "((1)) <<<\"${x:?}\"; TMOUT=600", "((1)) <<E; TMOUT=600\n${x:?}\nE", "((1)) 2>&\"${x:?}\"; TMOUT=600", "trap 'return' ERR\n(false); TMOUT=600", "trap return DEBUG\n(:); TMOUT=600", "x=(a & b); TMOUT=600",
+			"readonly X+=1\nX=(a b); TMOUT=600", "OPTIND=08; (:); TMOUT=600", "(:); HISTCMD=08; TMOUT=600", "trap return CHLD\n(:); TMOUT=600", "S=ERR; trap return $S\n(false); TMOUT=600", "eval 'trap return ERR'\n(false); TMOUT=600", "declare -n r=UID\nr=1; (:); TMOUT=600",
+		},
+		"unknown": {"(return; fi); TMOUT=600", "((1)); TMOUT=600; ((a) (b))", "(:) x; TMOUT=600"},
+	})
+}
+
+// An error in an expansion, or in an assignment to a read-only variable, ends the line it is on, but not the file.
+func TestShellEnvErrorOnTheLine(t *testing.T) {
+	checkLeft(t, map[string][]string{
+		"600": {
+			"echo ${x:?}\nTMOUT=600", "TMOUT=600; echo ${x:?}", "TMOUT=600 y=${x:?}", "echo '${x:?}'; TMOUT=600", "y=$(echo ${x:?}); TMOUT=600", "echo ${x:?} | cat; TMOUT=600", "echo ${x:?} & TMOUT=600", "eval ': ${x:?}'; TMOUT=600",
+			"f() { : ${x:?}; }\nTMOUT=600", "f() { : ${x:?}; }\nf\nTMOUT=600", "echo ${x//?/a} ${x:=1} ${#x} $?; TMOUT=600",
+			"readonly X=1\nX=2\nTMOUT=600", "readonly X=1\nTMOUT=600 X=2", "readonly X=1\nexport X=2; TMOUT=600", "readonly X=1\nX=2 true; TMOUT=600", "(readonly X)\nX=2; TMOUT=600", "X=2; TMOUT=600; readonly X", "readonly -f f\nf=1; TMOUT=600", "readonly TMOUT=600\nx=1; TMOUT=0",
+			"declare -i n=0\nn=5; TMOUT=600", "PS1='${x:?}'; TMOUT=600", "alias ll='echo ${x:?}'; TMOUT=600", "echo \\${x:?} \"\\${x:?}\"; TMOUT=600",
+		},
+		"": {
+			"echo ${x:?}; TMOUT=600", "echo \"${x?m}\"; TMOUT=600", "y=${x:?}; TMOUT=600", "echo ${x:-${y:?}}; TMOUT=600", "echo ${x:?}; umask 022; readonly TMOUT=600", "f() { : ${x:?}; }\ng() { f; }\ng; TMOUT=600",
+			"readonly X=1; X=2; TMOUT=600", "readonly X=1\nX=2 TMOUT=600", "readonly X Y\nY+=1; TMOUT=600", "declare -r X=1\nX[0]=2; TMOUT=600", "readonly X\necho ${X:=2}; TMOUT=600", "readonly X=1\nf() { X=2; }\nf; TMOUT=600", "UID=0; TMOUT=600",
+			": <<<\"${x:?}\"; TMOUT=600", "y='a'${x:?}; TMOUT=600", "echo \"it's \\\\${x:?}\"; TMOUT=600",
+			"declare -i x\nx=08; TMOUT=600", "readonly X; X=2; TMOUT=600; function f\n{ :; }",
+		},
+	})
+}
+
+// A long line takes no longer than it should.
+func TestShellEnvLongLines(t *testing.T) {
+	start := time.Now()
+	for _, line := range []string{
+		strings.Repeat("TMOUT=1;", 16000) + "(:)", strings.Repeat("(", 30000) + "a" + strings.Repeat(" )", 30000), strings.Repeat("(( ", 30000) + strings.Repeat(") ) ", 30000),
+		strings.Repeat(": ${x:?} | :;TMOUT=1;", 6000),
+	} {
+		startupFacts(t, map[string]string{"/etc/profile.d/a.sh": line})
+	}
+	if d := time.Since(start); d > 20*time.Second {
+		t.Errorf("took %v", d)
 	}
 }
 
