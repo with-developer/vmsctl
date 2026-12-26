@@ -611,7 +611,7 @@ OpenSSH 서버의 전역 LoginGraceTime 설정, 즉 클라이언트가 로그인
 
 SSH Match 블록이 강화된 설정을 되돌리지 않음 — 심각도 중간, 위반하는 것을 나열합니다.
 
-OpenSSH 서버 설정의 Match 블록 중에서 PasswordAuthentication, KbdInteractiveAuthentication, ChallengeResponseAuthentication, PermitEmptyPasswords, X11Forwarding, HostbasedAuthentication, PermitUserEnvironment를 "no"가 아닌 값으로 두거나, IgnoreRhosts를 "yes"가 아닌 값으로 두거나, MaxAuthTries를 `max_tries`보다 크게 둔 것을 나열합니다(`max_tries`는 이 점검의 매개변수이고 ssh.max-auth-tries에도 따로 있으므로, 한도를 바꾸려면 둘 다 바꾸세요). Match 블록은 조건에 맞는 연결에 대해 전역 값을 덮어씁니다.
+OpenSSH 서버 설정의 Match 블록 중에서 PasswordAuthentication, KbdInteractiveAuthentication, ChallengeResponseAuthentication, PermitEmptyPasswords, X11Forwarding, HostbasedAuthentication, PermitUserEnvironment를 "no"가 아닌 값으로 두거나, IgnoreRhosts를 "yes"가 아닌 값으로 두거나, MaxAuthTries를 `max_tries`보다 크게 둔 것을 나열합니다(`max_tries`는 이 점검의 매개변수이고 ssh.max-auth-tries에도 따로 있으므로, 한도를 바꾸려면 둘 다 바꾸세요). 전역 AuthenticationMethods 때문에만 비밀번호를 쓸 수 없는 서버라면(ssh.password-authentication 참고) AuthenticationMethods로 password나 keyboard-interactive(또는 모든 방식을 뜻하는 `any`)를 다시 허용하는 블록도, 그 방식이 꺼져 있지 않으면 나열합니다. Match 블록은 조건에 맞는 연결에 대해 전역 값을 덮어씁니다.
 
 **이유.** 전역 설정을 강화해도 Match 블록이 특정 네트워크나 사용자 그룹에 대해서는 그 설정을 되돌릴 수 있고, 전역 값만 보는 점검은 이를 알아채지 못합니다.
 
@@ -649,7 +649,7 @@ OpenSSH 서버의 전역 MaxAuthTries 설정, 즉 연결 하나에서 허용하�
 
 SSH 로그인이 비밀번호를 받지 않음 — 심각도 중간, 식을 평가합니다.
 
-OpenSSH 서버가 PasswordAuthentication도, keyboard-interactive 인증(PAM을 거쳐 비밀번호를 입력하는 방식이며 OpenSSH 8.7 전에는 ChallengeResponseAuthentication이라는 이름이었습니다)도 받지 않는지 확인합니다. 실행 중인 호스트에서는 `sshd -T`가 알려 주는 실제 적용값을 쓰므로 설치된 버전의 기본값도 반영되고, 유닛이나 init 스크립트가 서버를 시작할 때 넘기는 옵션(`-o`, `-f`)은 설정 파일보다 우선해서 반영됩니다. 이 점검은 보수적이라, keyboard-interactive가 켜져 있어도 비밀번호 입력창을 띄울 수 없는 경우(UsePAM no)까지 실패로 처리합니다.
+OpenSSH 서버가 PasswordAuthentication도, keyboard-interactive 인증(PAM을 거쳐 비밀번호를 입력하는 방식이며 OpenSSH 8.7 전에는 ChallengeResponseAuthentication이라는 이름이었습니다)도 받지 않는지 확인합니다. 실행 중인 호스트에서는 `sshd -T`가 알려 주는 실제 적용값을 쓰므로 설치된 버전의 기본값도 반영되고, 유닛이나 init 스크립트가 서버를 시작할 때 넘기는 옵션(`-o`, `-f`)은 설정 파일보다 우선해서 반영됩니다. AuthenticationMethods가 비밀번호를 쓰지 않을 때, 즉 모든 목록이 publickey, hostbased, gssapi-with-mic, gssapi-keyex로만 이루어진 때도 통과합니다. Match 블록은 따로 점검합니다(ssh.match-hardening). 이 점검은 보수적이라, keyboard-interactive가 켜져 있어도 비밀번호 입력창을 띄울 수 없는 경우(UsePAM no)와 키와 비밀번호를 함께 요구하는 경우(`AuthenticationMethods publickey,password`)도 실패로 처리합니다. 서버가 여전히 비밀번호를 받기 때문입니다.
 
 **이유.** 비밀번호는 네트워크를 통해 추측당하고, 재사용되고, 피싱당할 수 있습니다. 키 쌍은 추측할 수 없고 클라이언트 밖으로 나가지도 않습니다.
 

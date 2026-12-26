@@ -104,6 +104,9 @@ func TestSSHDDefaultVerdicts(t *testing.T) {
 		"only keys, Enterprise": {"rhel 7.9", "PasswordAuthentication no\nChallengeResponseAuthentication no\n", nil, pass, fail, pass, ""},
 		// Before OpenSSH 8.7 the other keyword, which is on, turns this one on.
 		"only the second keyword, Enterprise Linux 7": {"centos 7", "PasswordAuthentication no\nKbdInteractiveAuthentication no\n", nil, pass, fail, fail, ""},
+		"only keys by AuthenticationMethods":          {"debian 12", "AuthenticationMethods publickey,hostbased publickey\n", nil, pass, fail, pass, ""},
+		"an option that takes it back":                {"debian 12", "AuthenticationMethods publickey\n", unit("/usr/sbin/sshd -D -oAuthenticationMethods=any"), pass, fail, fail, ""},
+
 		"a drop-in":             {"ubuntu 24.04", include, file("/etc/ssh/sshd_config.d/a.conf", "PermitEmptyPasswords yes\n"), fail, fail, fail, "/etc/ssh/sshd_config.d/a.conf:1"},
 		"an option":             {"debian 12", "", file("/etc/default/ssh", "SSHD_OPTS=-oPermitEmptyPasswords=yes\n"), pass, fail, fail, ""}, // nothing uses the file
 		"an option of its unit": {"debian 12", "", unit("/usr/sbin/sshd -D -oPermitEmptyPasswords=yes"), fail, fail, fail, unitDir + "ssh.service:2"},

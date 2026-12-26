@@ -1,5 +1,5 @@
 id: ssh.match-hardening
-version: 1
+version: 2
 title: No SSH Match block weakens the hardened settings
 title_ko: SSH Match 블록이 강화된 설정을 되돌리지 않음
 severity: medium
@@ -8,14 +8,17 @@ description: >-
   KbdInteractiveAuthentication, ChallengeResponseAuthentication, PermitEmptyPasswords,
   X11Forwarding, HostbasedAuthentication or PermitUserEnvironment to anything but "no",
   IgnoreRhosts to anything but "yes", or MaxAuthTries above `max_tries` (a parameter of this
-  check; ssh.max-auth-tries has its own, so set both to change the limit). A Match block overrides
-  the global value for the connections it matches.
+  check; ssh.max-auth-tries has its own, so set both to change the limit). Where passwords are off only because of
+  the global AuthenticationMethods (see ssh.password-authentication), it also lists the blocks whose AuthenticationMethods
+  brings back password or keyboard-interactive (or `any` method), when the method is not switched off for them.
+  A Match block overrides the global value for the connections it matches.
 description_ko: >-
   OpenSSH 서버 설정의 Match 블록 중에서 PasswordAuthentication, KbdInteractiveAuthentication,
   ChallengeResponseAuthentication, PermitEmptyPasswords, X11Forwarding, HostbasedAuthentication,
   PermitUserEnvironment를 "no"가 아닌 값으로 두거나, IgnoreRhosts를 "yes"가 아닌 값으로 두거나, MaxAuthTries를
   `max_tries`보다 크게 둔 것을 나열합니다(`max_tries`는 이 점검의 매개변수이고 ssh.max-auth-tries에도 따로 있으므로, 한도를 바꾸려면 둘 다
-  바꾸세요). Match 블록은 조건에 맞는 연결에 대해 전역 값을 덮어씁니다.
+  바꾸세요). 전역 AuthenticationMethods 때문에만 비밀번호를 쓸 수 없는 서버라면(ssh.password-authentication 참고) AuthenticationMethods로 password나
+  keyboard-interactive(또는 모든 방식을 뜻하는 `any`)를 다시 허용하는 블록도, 그 방식이 꺼져 있지 않으면 나열합니다. Match 블록은 조건에 맞는 연결에 대해 전역 값을 덮어씁니다.
 rationale: >-
   A hardened global value can be undone for a whole network or user group by a Match block, and
   the global check would not notice.
@@ -41,7 +44,13 @@ violations:
     ("hostbasedauthentication" in m.settings && m.settings["hostbasedauthentication"].value != "no") ||
     ("permituserenvironment" in m.settings && m.settings["permituserenvironment"].value != "no") ||
     ("ignorerhosts" in m.settings && m.settings["ignorerhosts"].value != "yes") ||
-    ("maxauthtries" in m.settings && (!m.settings["maxauthtries"].value.matches("^[0-9]{1,9}$") || int(m.settings["maxauthtries"].value) > params.max_tries))
+    ("maxauthtries" in m.settings && (!m.settings["maxauthtries"].value.matches("^[0-9]{1,9}$") || int(m.settings["maxauthtries"].value) > params.max_tries)) ||
+    ("authenticationmethods" in m.settings &&
+      sshd.config[?"authenticationmethods"].?value.orValue("any").matches("^((publickey|hostbased|gssapi-with-mic|gssapi-keyex)([, ]|$))+$") &&
+      ((m.settings["authenticationmethods"].value.matches("(^|[, ])(any|password)") &&
+        m.settings[?"passwordauthentication"].?value.or(sshd.config[?"passwordauthentication"].?value).orValue("yes") != "no") ||
+       (m.settings["authenticationmethods"].value.matches("(^|[, ])(any|keyboard-interactive)") &&
+        m.settings[?"kbdinteractiveauthentication"].?value.or(sshd.config[?"kbdinteractiveauthentication"].?value).orValue("yes") != "no")))
   key: m.source
   text: >-
     "Match " + m.criteria + " weakens the hardened settings (" + m.source + ")"
@@ -75,6 +84,34 @@ tests:
     facts:
       sshd: {present: true, match: [{criteria: "User a", settings: {maxauthtries: {value: "99999999999999999999", explicit: true}}, source: "/etc/ssh/sshd_config:45"}, {criteria: "User b", settings: {passwordauthentication: {value: "yes", explicit: true}}, source: "/etc/ssh/sshd_config:47"}]}
     want: FAIL
+  - name: Match block lets a user in with a password, where AuthenticationMethods keeps the others from it
+    facts:
+      sshd: {present: true, config: {passwordauthentication: {value: "yes"}, kbdinteractiveauthentication: {value: "no"}, authenticationmethods: {value: publickey, explicit: true}}, match: [{criteria: "LocalPort 2222", settings: {authenticationmethods: {value: any, explicit: true}}, source: "/etc/ssh/sshd_config:46"}]}
+    want: FAIL
+  - name: Match block with a password after a key, where the others use only a key
+    facts:
+      sshd: {present: true, config: {passwordauthentication: {value: "no", explicit: true}, kbdinteractiveauthentication: {value: "yes"}, authenticationmethods: {value: publickey, explicit: true}}, match: [{criteria: "User a", settings: {authenticationmethods: {value: "publickey,keyboard-interactive:pam", explicit: true}}, source: "/etc/ssh/sshd_config:46"}]}
+    want: FAIL
+  - name: Match block with other methods that take no password
+    facts:
+      sshd: {present: true, config: {passwordauthentication: {value: "yes"}, authenticationmethods: {value: publickey, explicit: true}}, match: [{criteria: "User a", settings: {authenticationmethods: {value: "publickey,hostbased gssapi-with-mic", explicit: true}}, source: "/etc/ssh/sshd_config:46"}]}
+    want: PASS
+  - name: Match block names a password that no user can use
+    facts:
+      sshd: {present: true, config: {passwordauthentication: {value: "no", explicit: true}, kbdinteractiveauthentication: {value: "no", explicit: true}, authenticationmethods: {value: publickey, explicit: true}}, match: [{criteria: "User a", settings: {authenticationmethods: {value: any, explicit: true}}, source: "/etc/ssh/sshd_config:46"}]}
+    want: PASS
+  - name: Match block names methods that are off for all, or that it switches off itself
+    facts:
+      sshd: {present: true, config: {passwordauthentication: {value: "no", explicit: true}, kbdinteractiveauthentication: {value: "yes"}, authenticationmethods: {value: publickey, explicit: true}}, match: [{criteria: "User a", settings: {authenticationmethods: {value: "publickey,password publickey", explicit: true}}, source: "/etc/ssh/sshd_config:46"}, {criteria: "User b", settings: {authenticationmethods: {value: any, explicit: true}, kbdinteractiveauthentication: {value: "no", explicit: true}}, source: "/etc/ssh/sshd_config:49"}]}
+    want: PASS
+  - name: Match block names a method that is off, and one that is not
+    facts:
+      sshd: {present: true, config: {passwordauthentication: {value: "no", explicit: true}, authenticationmethods: {value: publickey, explicit: true}}, match: [{criteria: "User a", settings: {authenticationmethods: {value: "password keyboard-interactive", explicit: true}}, source: "/etc/ssh/sshd_config:46"}]}
+    want: FAIL
+  - name: Match block asks for a second method where passwords are on for all
+    facts:
+      sshd: {present: true, config: {passwordauthentication: {value: "yes"}, kbdinteractiveauthentication: {value: "yes"}}, match: [{criteria: "User a", settings: {authenticationmethods: {value: "publickey,password", explicit: true}}, source: "/etc/ssh/sshd_config:46"}]}
+    want: PASS
   - name: no OpenSSH server
     facts:
       sshd: {present: false, match: []}
