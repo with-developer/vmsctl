@@ -9,8 +9,8 @@ description: >-
   (delete_module), `module-load` (init_module, finit_module), `umount`, `umount2`, and `xattr` (setxattr, fsetxattr, lsetxattr, removexattr, fremovexattr, lremovexattr), which also with auid=0.
   By users who logged in, when the call fails with EPERM and with EACCES: `denied-access` (truncate, ftruncate, creat, open, openat, open_by_handle_at). Of execve: `elevated` (programs that get the user ID or
   the group ID of root) and `cron` (what cron runs as root and for users). The calls can be in one rule or in several, in any order, and a rule that asks for less, such as one
-  without the auid filters, counts too, as it records more. For `denied-access`, `elevated` and `cron` a rule has to have the filters that the STIG names (exit=, -C with euid= or egid=,
-  subj_type=), as a wider one does not satisfy its check. A rule that another filter narrows (a user, a path, a program, success=1) does not count, and neither does one with names of
+  without the auid filters, counts too, as it records more. For `denied-access`, `elevated` and `cron` a rule has to have a filter for the fields that the STIG names (exit, -C with euid or egid,
+  subj_type), as one without them does not satisfy its check. Another operator or value counts when it lets through every event that the STIG asks for, such as exit!=0 or euid<1000. A rule that another filter narrows (a user, a path, a program, success=1) does not count, and neither does one with names of
   calls and no arch=, for 32-bit programs: it has the numbers of the 64-bit calls. A call that the machine does not have needs no rule: chmod on 64-bit ARM, umount for 64-bit programs. A
   `never` rule that comes first and matches the same events fails the check; one that may match some of them makes the result ERROR, and so does an `exclude` rule for a user or a program.
   Which rules are loaded, and when nothing is recorded whatever they are, is as for `audit.path-audited`: the files of /etc/audit/rules.d as `augenrules --load` puts them together, up to the
@@ -20,7 +20,7 @@ description_ko: >-
   fchownat, lchown), `delete`(rename, unlink, rmdir, renameat, unlinkat), `module-remove`(delete_module), `module-load`(init_module, finit_module), `umount`, `umount2`이고, `xattr`(setxattr, fsetxattr, lsetxattr, removexattr, fremovexattr, lremovexattr)는 auid=0의 사용도 봅니다.
   `denied-access`(truncate, ftruncate, creat, open, openat, open_by_handle_at)는 로그인한 사용자의 호출 중 EPERM과 EACCES로 실패한 것을 봅니다. execve에 대한 묶음은 `elevated`(root의 사용자 ID나 그룹 ID를 얻는 프로그램)와 `cron`(cron이 root나 사용자 권한으로 실행하는
   프로그램)입니다. 시스템 호출은 규칙 하나에 모아 적어도, 여러 규칙으로 나누어 적어도 됩니다. auid 필터가 없는 규칙처럼 조건이
-  더 넓은 규칙은 더 많이 기록하므로 인정합니다. 단, `denied-access`, `elevated`, `cron`은 STIG가 지정한 필터(exit=, -C와 euid= 또는 egid=, subj_type=)가 규칙에 있어야 합니다. 더 넓은 규칙은 STIG의 확인 방법을 만족하지 못하기 때문입니다. 다른
+  더 넓은 규칙은 더 많이 기록하므로 인정합니다. 단, `denied-access`, `elevated`, `cron`은 STIG가 지정한 필드(exit, -C와 euid 또는 egid, subj_type)에 대한 필터가 규칙에 있어야 합니다. 이 필터가 없으면 STIG의 확인 방법을 만족하지 못하기 때문입니다. 연산자나 값이 STIG와 달라도 exit!=0이나 euid<1000처럼 STIG가 요구하는 사건을 모두 기록하면 인정합니다. 다른
   필터(사용자, 경로, 프로그램, success=1)로 범위가 좁아진 규칙은 인정하지 않습니다. arch= 없이 시스템 호출 이름을 적은 규칙은 64비트 호출의 번호로 저장되므로 32비트 프로그램에 대해서는 인정하지 않습니다. 기계에 없는 시스템 호출(64비트 ARM의
   chmod, 64비트 프로그램의 umount)에는 규칙이 없어도 됩니다. 앞에 있는 `never` 규칙이 같은 기록을 모두 막으면 실패이고, 일부를 막을 수 있으면 ERROR입니다. 사용자나 프로그램에 대한 `exclude` 규칙이 있어도 ERROR입니다. 어떤 규칙이 불러와지는지와 규칙과
   상관없이 아무것도 기록되지 않는 경우는 `audit.path-audited`와 같습니다. /etc/audit/rules.d의 파일을 `augenrules --load`가 합치는 방식대로 읽고, auditctl이 불러올 수 없는 첫 규칙 뒤는 인정하지 않습니다. 실행 중인 커널에는 묻지 않습니다. 어느 묶음인지는 이 점검을

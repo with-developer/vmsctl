@@ -2161,11 +2161,11 @@ Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 | RHEL-09-653075 | 중간 | 감사 데몬이 호스트 자신의 이벤트를 기록함 | [`audit.auditd-setting`](#auditauditd-setting) |
 | RHEL-09-653080 | 중간 | 감사 로그의 그룹이 root이거나 감사 관리자 그룹임 | [`audit.log-perms`](#auditlog-perms) |
 | RHEL-09-653085 | 중간 | 감사 로그 디렉터리의 소유자가 root임 | [`audit.log-perms`](#auditlog-perms) |
-| RHEL-09-653090 | 중간 | 감사 로그 파일을 root만 읽고 쓸 수 있음 | [`audit.log-perms`](#auditlog-perms) |
+| RHEL-09-653090 | 중간 | 감사 로그 파일의 권한이 0600보다 넓지 않음 | [`audit.log-perms`](#auditlog-perms) |
 | RHEL-09-653095 | 중간 | 감사 기록을 최대 100건마다 디스크에 씀 | [`audit.auditd-setting`](#auditauditd-setting) |
 | RHEL-09-653100 | 중간 | 감사 기록에 사용자와 시스템 호출의 번호와 함께 이름이 들어감 | [`audit.auditd-setting`](#auditauditd-setting) |
 | RHEL-09-653105 | 중간 | 감사 데몬이 감사 로그를 디스크에 씀 | [`audit.auditd-setting`](#auditauditd-setting) |
-| RHEL-09-653110 | 중간 | 감사 규칙과 auditd.conf를 root만 읽을 수 있음 | [`audit.config-perms`](#auditconfig-perms) |
+| RHEL-09-653110 | 중간 | 감사 규칙과 auditd.conf의 권한이 0600보다 넓지 않음 | [`audit.config-perms`](#auditconfig-perms) |
 | RHEL-09-653130 | 중간 | 감사 데몬 플러그인(audispd-plugins)이 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-654010 | 중간 | root 권한을 얻어 실행되는 프로그램의 감사 기록을 남김 | [`audit.calls-audited`](#auditcalls-audited) |
 | RHEL-09-654015 | 중간 | 파일 권한을 바꿀 때마다 감사 기록을 남김 | [`audit.calls-audited`](#auditcalls-audited) |
@@ -2365,7 +2365,7 @@ auditd.conf에 점검 항목이 지정한 설정이 있음 — 심각도 중간,
 
 감사 규칙이 점검 항목이 지정한 시스템 호출을 기록함 — 심각도 중간, 식을 평가합니다.
 
-호스트가 부팅할 때 불러오는 감사 규칙이 시스템 호출 묶음의 사용을 64비트와 32비트 프로그램 모두에 대해 빠짐없이 기록하는지 확인합니다. 어느 묶음인지는 매개변수 `group`이 정합니다. 로그인한 사용자(auid>=1000이고 auid!=unset)의 사용을 보는 묶음은 `chmod`(chmod, fchmod, fchmodat), `chown`(chown, fchown, fchownat, lchown), `delete`(rename, unlink, rmdir, renameat, unlinkat), `module-remove`(delete_module), `module-load`(init_module, finit_module), `umount`, `umount2`이고, `xattr`(setxattr, fsetxattr, lsetxattr, removexattr, fremovexattr, lremovexattr)는 auid=0의 사용도 봅니다. `denied-access`(truncate, ftruncate, creat, open, openat, open_by_handle_at)는 로그인한 사용자의 호출 중 EPERM과 EACCES로 실패한 것을 봅니다. execve에 대한 묶음은 `elevated`(root의 사용자 ID나 그룹 ID를 얻는 프로그램)와 `cron`(cron이 root나 사용자 권한으로 실행하는 프로그램)입니다. 시스템 호출은 규칙 하나에 모아 적어도, 여러 규칙으로 나누어 적어도 됩니다. auid 필터가 없는 규칙처럼 조건이 더 넓은 규칙은 더 많이 기록하므로 인정합니다. 단, `denied-access`, `elevated`, `cron`은 STIG가 지정한 필터(exit=, -C와 euid= 또는 egid=, subj_type=)가 규칙에 있어야 합니다. 더 넓은 규칙은 STIG의 확인 방법을 만족하지 못하기 때문입니다. 다른 필터(사용자, 경로, 프로그램, success=1)로 범위가 좁아진 규칙은 인정하지 않습니다. arch= 없이 시스템 호출 이름을 적은 규칙은 64비트 호출의 번호로 저장되므로 32비트 프로그램에 대해서는 인정하지 않습니다. 기계에 없는 시스템 호출(64비트 ARM의 chmod, 64비트 프로그램의 umount)에는 규칙이 없어도 됩니다. 앞에 있는 `never` 규칙이 같은 기록을 모두 막으면 실패이고, 일부를 막을 수 있으면 ERROR입니다. 사용자나 프로그램에 대한 `exclude` 규칙이 있어도 ERROR입니다. 어떤 규칙이 불러와지는지와 규칙과 상관없이 아무것도 기록되지 않는 경우는 `audit.path-audited`와 같습니다. /etc/audit/rules.d의 파일을 `augenrules --load`가 합치는 방식대로 읽고, auditctl이 불러올 수 없는 첫 규칙 뒤는 인정하지 않습니다. 실행 중인 커널에는 묻지 않습니다. 어느 묶음인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. 컨테이너 이미지에는 해당하지 않습니다.
+호스트가 부팅할 때 불러오는 감사 규칙이 시스템 호출 묶음의 사용을 64비트와 32비트 프로그램 모두에 대해 빠짐없이 기록하는지 확인합니다. 어느 묶음인지는 매개변수 `group`이 정합니다. 로그인한 사용자(auid>=1000이고 auid!=unset)의 사용을 보는 묶음은 `chmod`(chmod, fchmod, fchmodat), `chown`(chown, fchown, fchownat, lchown), `delete`(rename, unlink, rmdir, renameat, unlinkat), `module-remove`(delete_module), `module-load`(init_module, finit_module), `umount`, `umount2`이고, `xattr`(setxattr, fsetxattr, lsetxattr, removexattr, fremovexattr, lremovexattr)는 auid=0의 사용도 봅니다. `denied-access`(truncate, ftruncate, creat, open, openat, open_by_handle_at)는 로그인한 사용자의 호출 중 EPERM과 EACCES로 실패한 것을 봅니다. execve에 대한 묶음은 `elevated`(root의 사용자 ID나 그룹 ID를 얻는 프로그램)와 `cron`(cron이 root나 사용자 권한으로 실행하는 프로그램)입니다. 시스템 호출은 규칙 하나에 모아 적어도, 여러 규칙으로 나누어 적어도 됩니다. auid 필터가 없는 규칙처럼 조건이 더 넓은 규칙은 더 많이 기록하므로 인정합니다. 단, `denied-access`, `elevated`, `cron`은 STIG가 지정한 필드(exit, -C와 euid 또는 egid, subj_type)에 대한 필터가 규칙에 있어야 합니다. 이 필터가 없으면 STIG의 확인 방법을 만족하지 못하기 때문입니다. 연산자나 값이 STIG와 달라도 exit!=0이나 euid<1000처럼 STIG가 요구하는 사건을 모두 기록하면 인정합니다. 다른 필터(사용자, 경로, 프로그램, success=1)로 범위가 좁아진 규칙은 인정하지 않습니다. arch= 없이 시스템 호출 이름을 적은 규칙은 64비트 호출의 번호로 저장되므로 32비트 프로그램에 대해서는 인정하지 않습니다. 기계에 없는 시스템 호출(64비트 ARM의 chmod, 64비트 프로그램의 umount)에는 규칙이 없어도 됩니다. 앞에 있는 `never` 규칙이 같은 기록을 모두 막으면 실패이고, 일부를 막을 수 있으면 ERROR입니다. 사용자나 프로그램에 대한 `exclude` 규칙이 있어도 ERROR입니다. 어떤 규칙이 불러와지는지와 규칙과 상관없이 아무것도 기록되지 않는 경우는 `audit.path-audited`와 같습니다. /etc/audit/rules.d의 파일을 `augenrules --load`가 합치는 방식대로 읽고, auditctl이 불러올 수 없는 첫 규칙 뒤는 인정하지 않습니다. 실행 중인 커널에는 묻지 않습니다. 어느 묶음인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. 컨테이너 이미지에는 해당하지 않습니다.
 
 **이유.** 권한과 소유자 변경, 파일 삭제, 커널 모듈 적재, 거부된 접근은 공격의 흔적입니다. 시스템 호출을 기록하지 않으면 어떤 프로그램으로 했든 누가 했는지 알 수 없습니다.
 
@@ -2391,9 +2391,9 @@ auditd.conf에 점검 항목이 지정한 설정이 있음 — 심각도 중간,
 
 #### `audit.config-perms`
 
-root만 감사 시스템의 설정을 읽을 수 있음 — 심각도 중간, 파일의 메타데이터를 읽습니다.
+감사 시스템 설정 파일의 권한이 0600보다 넓지 않음 — 심각도 중간, 파일의 메타데이터를 읽습니다.
 
-감사 규칙(/etc/audit/rules.d/*.rules와 /etc/audit/audit.rules)과 /etc/audit/auditd.conf의 권한이 0600보다 넓지 않은지 확인합니다. 아무 파일도 없으면 해당하지 않습니다.
+감사 규칙(/etc/audit/rules.d/*.rules와 /etc/audit/audit.rules)과 /etc/audit/auditd.conf의 권한이 0600보다 넓지 않은지 확인합니다. 소유자는 확인하지 않습니다. 아무 파일도 없으면 해당하지 않습니다.
 
 **이유.** 규칙을 읽을 수 있으면 무엇이 기록되지 않는지 알 수 있고, 쓸 수 있으면 무엇을 기록할지 정할 수 있습니다.
 
@@ -2401,9 +2401,9 @@ root만 감사 시스템의 설정을 읽을 수 있음 — 심각도 중간, �
 
 #### `audit.log-perms`
 
-root만 감사 로그를 읽을 수 있음 — 심각도 중간, 식을 평가합니다.
+감사 로그의 권한이 점검 항목이 허용하는 범위 안에 있음 — 심각도 중간, 식을 평가합니다.
 
-/etc/audit/auditd.conf의 `log_file`이 가리키는 감사 로그(설정한 줄이 없으면 /var/log/audit/audit.log)에 누가 접근할 수 있는지 확인합니다. 무엇을 보는지는 매개변수 `what`이 정합니다. `mode`는 그 디렉터리와 하위 디렉터리의 모든 파일에 0600보다 넓은 권한이 없는지, `group`은 로그의 그룹이 root이거나 `log_group`이 정한 그룹인지, `directory_owner`는 디렉터리의 소유자가 root인지 봅니다. 소유자, 그룹, 권한만 읽고 로그의 내용은 읽지 않습니다. 로그가 없거나 심볼릭 링크이거나, 마운트한 루트에서 로그의 파일 시스템이 마운트되어 있지 않을 수 있으면 결과는 ERROR입니다. auditd가 설치되어 있지 않으면 실패입니다. 매개변수는 프로파일만 정합니다. 컨테이너 이미지에는 해당하지 않습니다.
+/etc/audit/auditd.conf의 `log_file`이 가리키는 감사 로그(설정한 줄이 없으면 /var/log/audit/audit.log)의 소유자, 그룹, 권한 중 하나를 확인합니다. 무엇을 보는지는 매개변수 `what`이 정합니다. `mode`는 그 디렉터리와 하위 디렉터리의 모든 파일에 0600보다 넓은 권한이 없는지, `group`은 로그의 그룹이 root이거나 `log_group`이 정한 그룹인지, `directory_owner`는 디렉터리의 소유자가 root인지 봅니다. STIG처럼 각각 따로 판정하므로, `mode`는 소유자가 root가 아닌 파일도 권한이 0600이면 통과입니다. 소유자, 그룹, 권한만 읽고 로그의 내용은 읽지 않습니다. 로그가 없거나 심볼릭 링크이거나, 마운트한 루트에서 로그의 파일 시스템이 마운트되어 있지 않을 수 있으면 결과는 ERROR입니다. auditd가 설치되어 있지 않으면 실패입니다. 매개변수는 프로파일만 정합니다. 컨테이너 이미지에는 해당하지 않습니다.
 
 **이유.** 감사 로그에는 호스트에서 누가 무엇을 했는지가 담겨 있어 공격자에게 도움이 됩니다. 로그를 쓸 수 있으면 흔적도 지울 수 있습니다.
 

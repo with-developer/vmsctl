@@ -171,7 +171,9 @@ func TestAuditdConf(t *testing.T) {
 		{"the last one counts", spaces + "write_logs = no\nwrite_logs = yes\n", true},
 		{"the last one counts, off", "write_logs = yes\nwrite_logs = no\n", false},
 		{"NOLOG and then write_logs", spaces + "log_format = NOLOG\nwrite_logs = yes\n", false},
-		{"NOLOG and then another format", spaces + "log_format = NOLOG\nlog_format = RAW\n", true},
+		{"NOLOG and then another format, which does not turn the log on again", spaces + "log_format = NOLOG\nlog_format = RAW\n", false},
+		{"NOLOG between", spaces + "write_logs = yes\nlog_format = NOLOG\nlog_format = ENRICHED\n", false},
+		{"NOLOG, another format and write_logs", spaces + "log_format = NOLOG\nlog_format = RAW\nwrite_logs = yes\n", true},
 		{"a dispatcher, which later versions pass over", spaces + "disp_qos = lossy\ndispatcher = /sbin/audispd\n", true},
 		{"blanks before it", "   write_logs = no\n", false},
 		{"no blanks around =", "write_logs=no\n", false},
@@ -228,6 +230,13 @@ func TestAuditdConf(t *testing.T) {
 	} {
 		if a, complete, skipped := auditOf(t, tc.m); complete != tc.known {
 			t.Errorf("%s: complete %v %v, %+v", name, complete, skipped, a)
+		}
+	}
+	// auditd takes krb5 when it is built with GSSAPI, as that of Enterprise Linux is.
+	for library, known := range map[string]bool{"libgssapi_krb5.so.2": true, "libkrb5.so.3": false} {
+		m := host(spaces+"transport = KRB5\n").AddFile("/usr/sbin/auditd", "enable_krb5\x00transport\x00"+library+"\x00", 0o755, 0, 0)
+		if a, complete, skipped := auditOf(t, m); complete != known {
+			t.Errorf("krb5 with %s: complete %v %v, %+v", library, complete, skipped, a)
 		}
 	}
 	// A setting of later versions, which auditd of audit 2.8 does not know.

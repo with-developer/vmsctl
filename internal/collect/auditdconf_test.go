@@ -62,6 +62,9 @@ func TestAuditdSettings(t *testing.T) {
 		{"a value that is too long", "action_mail_acct = " + long + "\n", "action_mail_acct", "invalid: a value that is not shown", auditdConf + ":1"},
 		{"odd letters", "action_mail_acct = pass:hunter2\n", "action_mail_acct", "invalid: a value that is not shown", auditdConf + ":1"},
 		{"no log at all", "write_logs = yes\nlog_format = NOLOG\n", "write_logs", "no", auditdConf + ":2: auditd writes no log with log_format = NOLOG"},
+		{"NOLOG and then another format", "write_logs = yes\nlog_format = NOLOG\nlog_format = ENRICHED\n", "write_logs", "no", auditdConf + ":2: auditd writes no log with log_format = NOLOG"},
+		{"NOLOG, another format and write_logs", "log_format = NOLOG\nlog_format = ENRICHED\nwrite_logs = yes\n", "write_logs", "yes", auditdConf + ":3"},
+		{"NOLOG at the end, whatever write_logs is", "log_format = NOLOG\nwrite_logs = yes\n", "write_logs", "no", auditdConf + ":1: auditd writes no log with log_format = NOLOG"},
 		{"a word in the wrong line", "log_format = hunter2\n", "log_format", "invalid: a value that is not shown", auditdConf + ":1"},
 		{"a setting that is not told", "krb5_key_file = /root/hunter2\nfreq = 3\n", "freq", "3", auditdConf + ":2"},
 	} {

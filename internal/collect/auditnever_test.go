@@ -33,6 +33,7 @@ func TestAuditRuleThatMaySpare(t *testing.T) {
 		{"the clock, set by chrony", "-a never,exit -F arch=b64 -S adjtimex -F auid=unset -F uid=root\n" + both, true, true},
 		{"the clock, 32-bit", "-a never,exit -F arch=b32 -S clock_settime,settimeofday\n" + both, true, true},
 		{"the network", "-a never,exit -F arch=b64 -S connect -S sendto\n" + both, true, true},
+		{"70-einval.rules of the package", "-a never,exit -F arch=b64 -S rt_sigreturn\n-a always,exit -S all -F exit=-EINVAL -F key=einval-retcode\n" + both, true, true},
 		{"a call that writes files", "-a never,exit -F arch=b64 -S adjtimex -S openat\n" + both, false, true},
 		{"bind, which can make a file", "-a never,exit -F arch=b64 -S bind\n" + both, false, true},
 		{"a call by its number", "-a never,exit -F arch=b64 -S 159\n" + both, false, false},

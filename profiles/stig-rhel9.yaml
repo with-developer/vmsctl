@@ -1667,8 +1667,8 @@ controls:
     params:
       audit.log-perms: {what: directory_owner}
   - id: RHEL-09-653090
-    title: Only root can read and write the audit log files
-    title_ko: 감사 로그 파일을 root만 읽고 쓸 수 있음
+    title: The audit log files have no more permissions than 0600
+    title_ko: 감사 로그 파일의 권한이 0600보다 넓지 않음
     severity: medium
     area: logs
     checks: [audit.log-perms]
@@ -1699,8 +1699,8 @@ controls:
     params:
       audit.auditd-setting: {setting: write_logs, pattern: "yes"}
   - id: RHEL-09-653110
-    title: Only root can read the audit rules and auditd.conf
-    title_ko: 감사 규칙과 auditd.conf를 root만 읽을 수 있음
+    title: The audit rules and auditd.conf have no more permissions than 0600
+    title_ko: 감사 규칙과 auditd.conf의 권한이 0600보다 넓지 않음
     severity: medium
     area: logs
     checks: [audit.config-perms]

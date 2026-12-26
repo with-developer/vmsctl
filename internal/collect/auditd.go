@@ -201,12 +201,33 @@ func auditdLines(data []byte) ([]auditdLine, error) {
 	return lines, nil
 }
 
+// auditdWritesNothing says which line makes auditd write no log, "" when it writes one. auditd takes the lines in their order, and a line
+// log_format = NOLOG turns write_logs off: another format after it does not turn it on again, only write_logs = yes does (log_format_parser).
+// With NOLOG as the last format there is no log whatever write_logs is.
+func auditdWritesNothing(lines []auditdLine) string {
+	off, format := "", ""
+	for _, l := range lines {
+		switch {
+		case l.name == "log_format":
+			if format = ""; l.value == "nolog" {
+				format = l.source + ": auditd writes no log with log_format = NOLOG"
+				off = format
+			}
+		case l.name == "write_logs" && l.value == "no":
+			off = l.source + ": auditd writes no log with write_logs = no"
+		case l.name == "write_logs" && l.value == "yes":
+			off = ""
+		}
+	}
+	return cmp.Or(format, off)
+}
+
 // auditdConfValues are the settings of auditd.conf and their values: words in small letters, a number up to one, "#" for any number, "%"
 // for a number or a percentage, and "*" for anything. An action that runs a program (exec) is left out, as auditd does not start when it
 // does not like that program.
 var auditdConfValues = map[string]string{
 	"local_events": "yes no", "write_logs": "yes no", "verify_email": "yes no", "use_libwrap": "yes no", "distribute_network": "yes no", "enable_krb5": "yes no",
-	"log_format": "raw enriched nolog", "flush": "none incremental incremental_async data sync", "name_format": "none hostname fqd numeric user", "transport": "tcp",
+	"log_format": "raw enriched nolog", "flush": "none incremental incremental_async data sync", "name_format": "none hostname fqd numeric user", "transport": "tcp krb5",
 	"max_log_file_action": "ignore syslog suspend rotate keep_logs", "space_left_action": "ignore syslog rotate email suspend single halt",
 	"admin_space_left_action": "ignore syslog rotate email suspend single halt", "disk_full_action": "ignore syslog rotate suspend single halt",
 	"disk_error_action": "ignore syslog suspend single halt", "overflow_action": "ignore syslog suspend single halt", "disp_qos": "lossy lossless",
@@ -244,6 +265,9 @@ func auditdTakes(fsys hostfs.FS, name, value string) bool {
 	if name == "dispatcher" && !auditdKnows(fsys, "q_depth") { // audit 2.8 starts it, later versions do not
 		fi, err := fsys.Stat(value)
 		return err == nil && fi.IsRegular() && fi.UID == 0
+	}
+	if name == "transport" && value == "krb5" && !auditdKnows(fsys, "libgssapi_krb5.so.2") {
+		return false // that of Enterprise Linux is built with it, and others may not be
 	}
 	kinds, known := auditdConfValues[name]
 	switch n, isNumber := number(strings.TrimSuffix(value, "%")); {
@@ -307,7 +331,7 @@ func auditdRecords(fsys hostfs.FS, links bool) error {
 	if len(data) == 0 { // or no file
 		return nil
 	}
-	off := map[string]string{} // the lines that turn local_events and write_logs off
+	noEvents := "" // the line that turns local_events off
 	last := map[string]string{}
 	lines, err := auditdLines(data)
 	if err != nil {
@@ -322,21 +346,14 @@ func auditdRecords(fsys hostfs.FS, links bool) error {
 			return unknown(source + ": auditd may not start with this setting or value")
 		}
 		last[name] = value
-		switch {
-		case name == "log_format":
-			if delete(off, name); value == "nolog" {
-				off[name] = source + ": auditd writes no log with log_format = NOLOG"
+		if name == "local_events" {
+			if noEvents = ""; value == "no" {
+				noEvents = source + ": auditd does not get the events of this host with local_events = no"
 			}
-		case name == "local_events" && value == "no":
-			off[name] = source + ": auditd does not get the events of this host with local_events = no"
-		case name == "write_logs" && value == "no":
-			off[name] = source + ": auditd writes no log with write_logs = no"
-		case value == "yes":
-			delete(off, name)
 		}
 	}
-	for _, name := range slices.Sorted(maps.Keys(off)) {
-		return unknown(off[name])
+	if off := cmp.Or(noEvents, auditdWritesNothing(lines)); off != "" {
+		return unknown(off)
 	}
 	left, adminLeft := cmp.Or(last["space_left"], "0"), cmp.Or(last["admin_space_left"], "0")
 	if !strings.HasSuffix(left, "%") && !strings.HasSuffix(adminLeft, "%") {

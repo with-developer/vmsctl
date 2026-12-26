@@ -1,12 +1,12 @@
 id: audit.config-perms
 version: 1
-title: Only root can read the configuration of the audit system
-title_ko: root만 감사 시스템의 설정을 읽을 수 있음
+title: The configuration of the audit system has no more permissions than 0600
+title_ko: 감사 시스템 설정 파일의 권한이 0600보다 넓지 않음
 severity: medium
 description: >-
-  Checks that the audit rules (/etc/audit/rules.d/*.rules and /etc/audit/audit.rules) and /etc/audit/auditd.conf have no more permissions than 0600. Not applicable when none of them exists.
+  Checks that the audit rules (/etc/audit/rules.d/*.rules and /etc/audit/audit.rules) and /etc/audit/auditd.conf have no more permissions than 0600. The owner is not looked at. Not applicable when none of them exists.
 description_ko: >-
-  감사 규칙(/etc/audit/rules.d/*.rules와 /etc/audit/audit.rules)과 /etc/audit/auditd.conf의 권한이 0600보다 넓지 않은지 확인합니다. 아무 파일도 없으면 해당하지 않습니다.
+  감사 규칙(/etc/audit/rules.d/*.rules와 /etc/audit/audit.rules)과 /etc/audit/auditd.conf의 권한이 0600보다 넓지 않은지 확인합니다. 소유자는 확인하지 않습니다. 아무 파일도 없으면 해당하지 않습니다.
 rationale: >-
   Who can read the rules knows what is not recorded, and who can write them decides it.
 rationale_ko: >-

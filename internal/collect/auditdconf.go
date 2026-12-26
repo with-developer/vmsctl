@@ -23,7 +23,7 @@ type Auditd struct {
 	// auditd knows are in small letters too. A setting that has no line is there with an empty value and explicit false: what auditd
 	// does then is not said. They are local_events, write_logs, log_file, log_group, log_format, flush, freq,
 	// max_log_file_action, name_format, space_left, space_left_action, admin_space_left, admin_space_left_action, action_mail_acct,
-	// disk_full_action, disk_error_action and overflow_action. write_logs is "no" also with log_format = NOLOG, which turns the log off.
+	// disk_full_action, disk_error_action and overflow_action. write_logs is "no" also after log_format = NOLOG, which turns it off.
 	Settings map[string]facts.Setting `json:"settings"`
 	// Log says about the log that log_file names whether ("yes" or "no") no file in its directory has more permissions than 0600 ("mode"),
 	// its group is root or the one that log_group names ("group"), and root owns its directory ("directory_owner"). The source says
@@ -126,8 +126,8 @@ func parseAuditdConf(fsys hostfs.FS, data []byte) (map[string]facts.Setting, err
 		}
 		settings[l.name] = facts.Setting{Value: l.value, Explicit: true, Source: l.source}
 	}
-	if s := settings["log_format"]; s.Value == "nolog" {
-		settings["write_logs"] = facts.Setting{Value: "no", Explicit: true, Source: s.Source + ": auditd writes no log with log_format = NOLOG"}
+	if off := auditdWritesNothing(lines); off != "" {
+		settings["write_logs"] = facts.Setting{Value: "no", Explicit: true, Source: off}
 	}
 	return settings, nil
 }

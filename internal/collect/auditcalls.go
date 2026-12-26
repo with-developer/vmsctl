@@ -22,8 +22,8 @@ type auditUse struct {
 	known map[string]auditRange // what is known of the event, by the name of the filter
 	// differ are the two user or group IDs that are not the same, and subject is the type of SELinux.
 	differ, subject string
-	// needs are the filters that a rule has to have. The STIG calls it a finding when no line has them, also where a wider rule records
-	// the same events.
+	// needs are the fields that a rule has to have a filter for. The STIG calls it a finding when no line has them, also where a wider rule
+	// records the same events. The operator and the value may be others than the STIG's: records tells whether all of the events pass.
 	needs []string
 }
 
@@ -285,6 +285,7 @@ func (st *auditState) recorded(h *auditHost, u *auditUse, arch, call string) (so
 	return "", "no rule that is loaded records it for " + u.who + ", of " + programs, ""
 }
 
+// asksFor reports whether a rule has a filter for each of the fields, whatever it says about them.
 func (r *auditRule) asksFor(names []string) bool {
 	return !slices.ContainsFunc(names, func(name string) bool {
 		return !slices.ContainsFunc(r.sent, func(f auditField) bool { return f.name == name })

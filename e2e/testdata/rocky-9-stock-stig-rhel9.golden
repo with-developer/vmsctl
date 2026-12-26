@@ -1065,17 +1065,17 @@ RHEL-09-653075 FAIL
 RHEL-09-653080 FAIL
   audit.log-perms FAIL
     - auditd.log["group"] = "no" (explicit)  [auditd is not installed, so there is no audit log]
-    - Others than root can get at the audit log, or there is none as auditd is not installed.
+    - The owner, the group or the mode of the audit log is not what the profile asks for, or there is no log as auditd is not installed.
 
 RHEL-09-653085 FAIL
   audit.log-perms FAIL
     - auditd.log["directory_owner"] = "no" (explicit)  [auditd is not installed, so there is no audit log]
-    - Others than root can get at the audit log, or there is none as auditd is not installed.
+    - The owner, the group or the mode of the audit log is not what the profile asks for, or there is no log as auditd is not installed.
 
 RHEL-09-653090 FAIL
   audit.log-perms FAIL
     - auditd.log["mode"] = "no" (explicit)  [auditd is not installed, so there is no audit log]
-    - Others than root can get at the audit log, or there is none as auditd is not installed.
+    - The owner, the group or the mode of the audit log is not what the profile asks for, or there is no log as auditd is not installed.
 
 RHEL-09-653095 FAIL
   audit.auditd-setting FAIL
