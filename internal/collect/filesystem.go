@@ -1,6 +1,7 @@
 package collect
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"maps"
 	"path"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -42,6 +44,10 @@ type Filesystem struct {
 	// LogFiles are the files and directories under /var/log, or where it leads
 	// when it is a symbolic link, that root does not own.
 	LogFiles []FileEntry `json:"log_files"`
+	// Logs are log_files with the rotated copies under the name of their log: a file with .1, .2.gz, -20261226 or .old behind its name, as
+	// logrotate names it, has the path without that, whether the log itself is there or not. There is one entry for each path, type,
+	// owner, group and mode, in the order of the paths, so a rotation does not change the list and nothing in it is left out.
+	Logs []FileEntry `json:"logs"`
 	// Excluded lists the mount points and the container storage that were not
 	// walked, as "path (type)". Container storage that others than root can
 	// enter, or that is of a user (rootless Podman), is walked, and Excluded
@@ -100,13 +106,13 @@ var excludedPaths = map[string]string{
 type filesystemCollector struct{}
 
 func (filesystemCollector) Name() string           { return "filesystem" }
-func (filesystemCollector) Version() int           { return 5 }
+func (filesystemCollector) Version() int           { return 6 }
 func (filesystemCollector) Access() engine.Access  { return engine.AccessFilesystem }
 func (filesystemCollector) Type() reflect.Type     { return reflect.TypeFor[Filesystem]() }
 func (filesystemCollector) Timeout() time.Duration { return walkTimeout }
 
 func (filesystemCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, error) {
-	fsf := &Filesystem{SetID: []FileEntry{}, WorldWritable: []FileEntry{}, Unowned: []FileEntry{}, DevFiles: []FileEntry{}, OddNames: []FileEntry{}, LogFiles: []FileEntry{}, Excluded: []string{}}
+	fsf := &Filesystem{SetID: []FileEntry{}, WorldWritable: []FileEntry{}, Unowned: []FileEntry{}, DevFiles: []FileEntry{}, OddNames: []FileEntry{}, LogFiles: []FileEntry{}, Logs: []FileEntry{}, Excluded: []string{}}
 	w := &walker{facts: fsf, partial: map[string]bool{}, fsys: h.FS}
 	w.users, w.groups = w.names(h.FS)
 
@@ -159,8 +165,12 @@ func (filesystemCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.
 		return engine.Facts{}, err
 	}
 	fsf.Entries = int64(res.Entries)
+	fsf.Logs = logsOf(fsf.LogFiles)
 	if !res.Complete {
 		w.markPartial(res.Problems, "setid", "world_writable", "unowned", "odd_names", "log_files")
+	}
+	if w.partial["log_files"] {
+		w.partial["logs"] = true
 	}
 	for _, p := range res.NotEntered {
 		fsf.Excluded = append(fsf.Excluded, p+" (automount)")
@@ -191,6 +201,27 @@ func (filesystemCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.
 		f.Unknown = []string{"unowned"}
 	}
 	return f, nil
+}
+
+// rotatedName is what logrotate puts behind the name of a log: a number, or a date (and an hour, when it runs every hour) with dateext, and
+// then the ending of the compression. ".old" is that of Xorg and of other programs that keep one copy themselves.
+var rotatedName = regexp.MustCompile(`^(.+)(?:\.[0-9]{1,3}|-(?:19|20)[0-9]{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])?|\.old)(?:\.(?:gz|bz2|xz|zst))?$`)
+
+// logsOf returns the entries of Filesystem.Logs. Only its name says that a file is a rotated copy, so what is not one can be under a shorter
+// name too, but always with its owner, group and mode. The log itself is not asked for: with nocreate, as exim4 of Debian has it, there is none from
+// the rotation to the next line, and a log that is made again can have another mode than the copy (MariaDB).
+func logsOf(files []FileEntry) []FileEntry {
+	logs := slices.Clone(files)
+	for i := range logs {
+		dir, name := path.Split(logs[i].Path)
+		if m := rotatedName.FindStringSubmatch(name); m != nil && logs[i].Type == "file" {
+			logs[i].Path = dir + m[1]
+		}
+	}
+	slices.SortFunc(logs, func(a, b FileEntry) int {
+		return cmp.Or(cmp.Compare(a.Path, b.Path), cmp.Compare(a.Type, b.Type), cmp.Compare(a.Mode, b.Mode), cmp.Compare(a.UID, b.UID), cmp.Compare(a.GID, b.GID))
+	})
+	return slices.Compact(logs)
 }
 
 func isNotExist(err error) bool { return errors.Is(err, fs.ErrNotExist) }

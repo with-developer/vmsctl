@@ -106,7 +106,9 @@ whatever the rules are, when auditd is not installed or nothing starts it at boo
 can still list the rules then, but what they record does not get to the audit log), when `auditctl`
 refuses `audit.rules` because it is not root's or everyone can write to it (audit 3.0 and older, as on Ubuntu 22.04), when the kernel runs with `audit=0`, and when a file has
 `-e 0` or `-a task,never`. A unit or an init script that loads or changes the rules in another way makes the result `ERROR`, and so does an
-`auditd.conf` that has `local_events = no` or `write_logs = no`, or a setting that auditd may not start with. A rule with `arch=b32` or `arch=b64` counts
+`auditd.conf` that has `local_events = no` or `write_logs = no`, or a setting that auditd may not start with. An action `exec` counts when auditd is known to start with its program: a regular
+file of root's in `/usr/local/bin`, `/usr/local/sbin`, `/usr/local/libexec` or `/etc/audit` and no link, with the mode 0755, 0750 or (from audit 3.0 on) 0555, that does not name `auditctl` or `augenrules`. With a policy of
+SELinux in `/etc/selinux` it needs a label that belongs there too (`restorecon` sets it; a file moved from `/root` keeps its old one). A rule with `arch=b32` or `arch=b64` counts
 only when both are there; the STIG's own rules for commands and files have no `arch`, which covers both. A command rule counts only in the form the STIG gives (`-a always,exit -F path=... -F perm=x -F auid>=1000 -F auid!=unset`); the
 path must be the STIG's own (`/bin/su`, not `/usr/bin/su`). A rule narrowed by another filter (a user, an exit code, success) does not count, a
 `never` rule for a path removes it, also when it has another name of the same file (`/usr/bin/su` for `/bin/su`), and a rule on a directory counts for the directory

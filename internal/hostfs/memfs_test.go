@@ -35,3 +35,16 @@ func TestMemFSSetError(t *testing.T) {
 		t.Error("SetError(/) had no effect")
 	}
 }
+
+func TestMemFSLabel(t *testing.T) {
+	m := NewMemFS().AddFile("/bin/x", "", 0o755, 0, 0).AddFile("/bin/y", "", 0o755, 0, 0).AddFile("/bin/z", "", 0o755, 0, 0).AddSymlink("/bin/link", "x").
+		SetLabel("/bin/x", "system_u:object_r:bin_t:s0").SetLabel("/bin/z", "junk")
+	for name, want := range map[string]string{"/bin/x": "bin_t", "/bin/link": "bin_t", "/bin/y": "", "/bin/z": ""} {
+		if got, err := ReadLabelType(m, name); err != nil || got != want {
+			t.Errorf("%s: %q, %v; want %q", name, got, err, want)
+		}
+	}
+	if _, err := ReadLabelType(m, "/bin/missing"); err == nil {
+		t.Error("no error for a missing file")
+	}
+}

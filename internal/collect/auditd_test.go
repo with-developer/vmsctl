@@ -302,3 +302,90 @@ func TestAuditRulesFileThatIsRefused(t *testing.T) {
 		t.Errorf("complete %v %v, %+v", complete, skipped, a)
 	}
 }
+
+// Which programs auditd takes for the action exec was seen with audit 3.0.9 (Debian 12) and 3.1.5 (Rocky Linux 9), and is in the source of
+// 2.8.5, 4.0.2 and 4.1.0. With the policy of SELinux auditd may not even stat every program.
+func TestAuditdExec(t *testing.T) {
+	const program = "/usr/local/bin/notify"
+	host := func(name, line string) *hostfs.MemFS {
+		return auditdFS(t, name, map[string]string{
+			"/etc/audit/rules.d/a.rules": watchPasswd, auditdConf: "space_left = 75\nadmin_space_left = 50\n" + line + "\n",
+		}).AddFile("/usr/sbin/auditd", "q_depth\x00overflow_action\x00%s permissions should be 0750, 0755, 0555 or 0550 - line %d\x00", 0o755, 0, 0)
+	}
+	policy := func(m *hostfs.MemFS) *hostfs.MemFS {
+		return m.SetLabel("/usr/local/bin", "system_u:object_r:bin_t:s0").AddFile("/etc/selinux/targeted/policy/policy.33", "", 0o644, 0, 0)
+	}
+	const line = "space_left_action = exec " + program
+	at := func(mode uint32) *hostfs.MemFS {
+		return host("ubuntu-22.04", line).AddFile(program, "#!/bin/sh\n", mode, 0, 0)
+	}
+	other := func(line string) *hostfs.MemFS {
+		return host("ubuntu-22.04", line).AddFile(program, "#!/bin/sh\n", 0o755, 0, 0)
+	}
+	for _, tc := range []struct {
+		name  string
+		m     *hostfs.MemFS
+		known bool
+	}{
+		{"0755", at(0o755), true},
+		{"0750", at(0o750), true},
+		{"0555", at(0o555), true},
+		{"0555, and audit 2.8", at(0o555).AddFile("/usr/sbin/auditd", "%s permissions should be 0750 or 0755 - line %d\x00", 0o755, 0, 0), false},
+		{"0755, and audit 2.8", at(0o755).AddFile("/usr/sbin/auditd", "%s permissions should be 0750 or 0755 - line %d\x00", 0o755, 0, 0), true},
+		{"0550, which the message of auditd has", at(0o550), false},
+		{"0700", at(0o700), false},
+		{"0775", at(0o775), false},
+		{"0777", at(0o777), false},
+		{"0644", at(0o644), false},
+		{"another owner", at(0o755).SetOwner(program, 1000, 0), false},
+		{"another group", at(0o755).SetOwner(program, 0, 1000), true},
+		{"not there", host("ubuntu-22.04", line), false},
+		{"a directory", host("ubuntu-22.04", line).AddDir(program, 0o755, 0, 0), false},
+		{"a link, which auditd may not be allowed to follow", other("space_left_action = EXEC /usr/local/bin/l").AddSymlink("/usr/local/bin/l", "notify"), false},
+		{"a link to nothing", other("space_left_action = exec /usr/local/bin/l").AddSymlink("/usr/local/bin/l", "none"), false},
+		{"no path", other("space_left_action = exec notify"), false},
+		{"no program", other("space_left_action = exec"), false},
+		{"admin_space_left_action", other("admin_space_left_action = exec " + program), true},
+		{"disk_full_action", other("disk_full_action = exec " + program), true},
+		{"disk_error_action", other("disk_error_action = exec " + program), true},
+		{"overflow_action, which has no exec", other("overflow_action = exec " + program), false},
+		{"max_log_file_action, which has it from audit 4.1 on", other("max_log_file_action = exec " + program), false},
+		{"the same place with SELinux", policy(at(0o755)).SetLabel(program, "unconfined_u:object_r:bin_t:s0"), true},
+		{"moved there from /root", policy(at(0o755)).SetLabel(program, "unconfined_u:object_r:admin_home_t:s0"), false},
+		{"in a directory with another label", policy(at(0o755)).SetLabel(program, "system_u:object_r:bin_t:s0").SetLabel("/usr/local/bin", "system_u:object_r:default_t:s0"), false},
+		{"with SELinux, but without a label", policy(at(0o755)), false},
+		{"another place", other("space_left_action = exec /opt/notify").AddFile("/opt/notify", "", 0o755, 0, 0), false},
+		{"one that is made after the start", other("space_left_action = exec /run/notify").AddFile("/run/notify", "", 0o755, 0, 0), false},
+		{"a path that is not the shortest", other("space_left_action = exec /usr/local/bin/../bin/notify"), false},
+		{"the directory is a link", other("space_left_action = exec /usr/local/sbin/notify").AddSymlink("/usr/local/sbin", "bin"), false},
+		{"one that deletes the rules", at(0o755).AddFile(program, "#!/bin/sh\n/sbin/auditctl -D\n", 0o755, 0, 0), false},
+		{"auditctl itself", other("space_left_action = exec /usr/local/sbin/auditctl").AddFile("/usr/local/sbin/auditctl", "", 0o755, 0, 0), false},
+		{"a unit that hides it", at(0o755).AddFile("/etc/systemd/system/auditd.service.d/x.conf", "[Service]\nInaccessiblePaths=/usr/local\n", 0o644, 0, 0), false},
+		{"a unit that has other files there", at(0o755).AddFile("/etc/systemd/system/auditd.service.d/x.conf", "[Service]\nTemporaryFileSystem=/usr/local\n", 0o644, 0, 0), false},
+		{"a unit that hides /home", at(0o755).AddFile("/etc/systemd/system/auditd.service.d/x.conf", "[Service]\nProtectHome=yes\n", 0o644, 0, 0), true},
+		{"write_logs is off too", other(line + "\nwrite_logs = no"), false},
+	} {
+		a, complete, skipped := auditOf(t, tc.m)
+		if complete != tc.known || tc.known && a.Paths["/etc/passwd"].Perms != "wa" || a.Problem != "" {
+			t.Errorf("%s: complete %v %v, %+v", tc.name, complete, skipped, a)
+		}
+		if strings.Contains(strings.Join(skipped, " "), "notify") {
+			t.Errorf("%s: the program is told: %v", tc.name, skipped)
+		}
+	}
+}
+
+// A program on a network share is not there yet when auditd starts.
+func TestAuditdExecMounts(t *testing.T) {
+	m := auditdFS(t, "ubuntu-22.04", nil).AddFile("/usr/local/bin/notify", "", 0o755, 0, 0)
+	for typ, want := range map[string]bool{"": true, "ext4": true, "nfs4": false, "fuse.sshfs": false, "autofs": false} {
+		h := hostfs.NewTestHost(m, nil, false)
+		h.Mounts = []hostfs.Mount{{Path: "/", Type: "overlay", ID: 1}}
+		if typ != "" {
+			h.Mounts = append(h.Mounts, hostfs.Mount{Path: "/usr/local", Type: typ, ID: 2, Parent: 1})
+		}
+		if got := auditdRuns(h, "space_left_action", "/usr/local/bin/notify"); got != want {
+			t.Errorf("/usr/local on %q: %v, want %v", typ, got, want)
+		}
+	}
+}

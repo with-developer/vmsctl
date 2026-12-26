@@ -273,3 +273,26 @@ func TestReadACL(t *testing.T) {
 		t.Errorf("of a missing file: %v", err)
 	}
 }
+
+// The type is read of the file that a link leads to, and a file without a label has none.
+func TestReadLabelType(t *testing.T) {
+	f := newOSFixture(t)
+	f.file("/bin/x", "", 0o000)
+	f.file("/bin/y", "", 0o755)
+	f.symlink("/bin/link", "x")
+	if err := unix.Setxattr(f.p("/bin/x"), "security.selinux", []byte("system_u:object_r:admin_home_t:s0:c0.c1\x00"), 0); err != nil {
+		t.Skipf("no labels here: %v", err)
+	}
+	o := f.fs()
+	for name, want := range map[string]string{"/bin/x": "admin_home_t", "/bin/link": "admin_home_t"} {
+		if got, err := ReadLabelType(o, name); err != nil || got != want {
+			t.Errorf("%s: %q, %v; want %q", name, got, err, want)
+		}
+	}
+	if got, err := ReadLabelType(o, "/bin/y"); err != nil || got == "admin_home_t" {
+		t.Errorf("without that label: %q, %v", got, err)
+	}
+	if _, err := ReadLabelType(o, "/bin/missing"); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("of a missing file: %v", err)
+	}
+}

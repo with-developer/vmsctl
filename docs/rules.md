@@ -1339,7 +1339,7 @@ Hidden files (names starting with ".") hold user settings, and also what someone
 
 Review who owns the log files (로그 파일 소유자 검토) — severity medium, a review (`MANUAL`).
 
-Lists the files and directories under /var/log, or where it leads when it is a symbolic link, that root does not own.
+Lists the files and directories under /var/log, or where it leads when it is a symbolic link, that root does not own. Rotated copies (`.1`, `.2.gz`, `-20261226`, `.old`) are listed under the name of their log, once for each owner, group and mode.
 
 **Why.** A log owned by a login account can be rewritten by whoever uses it; one owned by the logging service is expected.
 

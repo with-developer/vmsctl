@@ -445,4 +445,4 @@ U-66 MANUAL
 
 U-67 MANUAL
   files.log-world-writable PASS
-  files.review-log-files MANUAL: Check that each listed log belongs to the service that writes it (syslog, a database, a web server) and not to a person's login account. Logs owned by root are not listed.
+  files.review-log-files MANUAL: Check that each listed log belongs to the service that writes it (syslog, a database, a web server) and not to a person's login account. Logs owned by root are not listed. A log and its rotated copies (such as .1 or -20261226) are one line under the name of the log, with another line for each other owner, group or mode among them.

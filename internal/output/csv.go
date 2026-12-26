@@ -3,8 +3,11 @@ package output
 import (
 	"encoding/csv"
 	"io"
+	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/with-developer/vmsctl/internal/engine"
 )
@@ -35,6 +38,28 @@ func csvCell(s string) string {
 		return "'" + s
 	}
 	return s
+}
+
+// showKey is the key of a line that a MANUAL check shows: its place in the list, which tells nothing.
+var showKey = regexp.MustCompile(`^show(\[\d+\])?$`)
+
+// evidenceText is a line of evidence with its key and its source, unless the text starts with them, as most texts do.
+func evidenceText(e engine.Evidence) string {
+	text := e.Text
+	if !startsWith(text, e.Key) && !showKey.MatchString(e.Key) {
+		text = e.Key + " " + text
+	}
+	if !startsWith(text, e.Source) {
+		text += " (" + e.Source + ")"
+	}
+	return text
+}
+
+// startsWith reports whether a text starts with a name or a path, and not with a longer one ("al" and "alice").
+func startsWith(text, name string) bool {
+	rest, ok := strings.CutPrefix(text, name)
+	next, _ := utf8.DecodeRuneInString(rest)
+	return ok && (name == "" || rest == "" || !unicode.IsLetter(next) && !unicode.IsDigit(next) && !strings.ContainsRune("/._-", next))
 }
 
 func writeCSV(w io.Writer, res *engine.Result) error {
@@ -79,11 +104,7 @@ func writeCSV(w io.Writer, res *engine.Result) error {
 					evidence = append(evidence, ck.ID+": ... "+strconv.Itoa(len(ck.Evidence)-maxCSVEvidence)+" more in the JSON result")
 					break
 				}
-				text := e.Key + " " + e.Text
-				if e.Source != "" {
-					text += " (" + e.Source + ")"
-				}
-				evidence = append(evidence, ck.ID+": "+oneLine(text))
+				evidence = append(evidence, ck.ID+": "+oneLine(evidenceText(e)))
 			}
 		}
 		if undecided > 0 {
