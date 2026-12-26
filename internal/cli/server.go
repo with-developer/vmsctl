@@ -338,6 +338,9 @@ func verifyError(rep server.SignatureReport, waivers server.WaiverReport, stoppe
 	if len(rep.Derived) > 0 {
 		problems = append(problems, fmt.Sprintf("%d scans have other controls, checks, profile revisions, packs, marks of an ERROR check, scan ID, start time, versions or image, or another host, than their stored document says%s", len(rep.Derived), idList(rep.Derived)))
 	}
+	if len(rep.Gone) > 0 {
+		problems = append(problems, fmt.Sprintf("%d scans do not exist but are still listed as results of a profile%s: the database was changed", len(rep.Gone), idList(rep.Gone)))
+	}
 	if len(rep.Unrecorded) > 0 {
 		problems = append(problems, fmt.Sprintf("%d scans have no ingest record in the audit chain%s", len(rep.Unrecorded), idList(rep.Unrecorded)))
 	}

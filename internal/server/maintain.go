@@ -200,6 +200,9 @@ type SignatureReport struct {
 	// policy pack: those of a built-in control or check are of the rules of the release that received the scan (ADR 0022). A
 	// database of an earlier release, opened to read it as it is, has no facts to compare.
 	Derived []int64
+	// Gone are the scans that do not exist but have a row in profile_scans, which only an edit of the database leaves: where such a
+	// row is the latest of a host and a profile, the pages do not show the result that is.
+	Gone []int64
 	// Unrecorded are the scans that no ingest audit row accounts for (not received through the server).
 	Unrecorded []int64
 	// NoHost are the scans whose host does not exist: no page of the fleet counts them.
@@ -223,7 +226,7 @@ type SignatureReport struct {
 
 // OK reports whether every check passed.
 func (r SignatureReport) OK() bool {
-	return len(r.Mismatched)+len(r.Derived)+len(r.Unrecorded)+len(r.NoHost)+len(r.Mistyped)+len(r.Hosts)+len(r.Panicked) == 0
+	return len(r.Mismatched)+len(r.Derived)+len(r.Gone)+len(r.Unrecorded)+len(r.NoHost)+len(r.Mistyped)+len(r.Hosts)+len(r.Panicked) == 0
 }
 
 // rowTypes is, by the migration that added the columns, that the values of a scan s, and of its host h with the reference to it,
@@ -465,6 +468,11 @@ func (s *Store) VerifySignatures(ctx context.Context) (rep SignatureReport, err 
 	}
 	slices.Sort(rep.Derived)
 	rep.Derived = slices.Compact(rep.Derived) // the controls of such a scan can differ as well
+	if profileScans {
+		if rep.Gone, err = goneScans(ctx, tx); err != nil {
+			return rep, err
+		}
+	}
 	rep.Hosts, err = changedHosts(ctx, tx, migrated, last)
 	return rep, err
 }
@@ -733,6 +741,24 @@ func profileScansMatch(ctx context.Context, q queryer, scanRow int64, res *engin
 		want[res.Controls[i].Profile] = true
 	}
 	return maps.Equal(got, want), rs.Err()
+}
+
+// goneScans are the scans that profile_scans has and scans does not (0: a value that is no number of a scan).
+func goneScans(ctx context.Context, q queryer) ([]int64, error) {
+	rs, err := q.QueryContext(ctx, `SELECT DISTINCT iif(typeof(scan_row) = 'integer', scan_row, 0) FROM profile_scans p WHERE NOT EXISTS (SELECT 1 FROM scans WHERE id = p.scan_row) ORDER BY 1`)
+	if err != nil {
+		return nil, err
+	}
+	defer rs.Close()
+	var gone []int64
+	for rs.Next() {
+		var id int64
+		if err := rs.Scan(&id); err != nil {
+			return nil, err
+		}
+		gone = append(gone, id)
+	}
+	return gone, rs.Err()
 }
 
 // indexed is what a row of scan_controls or scan_checks says of a control or a check. A wanted severity of "", which no document

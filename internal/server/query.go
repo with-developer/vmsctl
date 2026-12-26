@@ -125,9 +125,9 @@ type HostFilter struct {
 	Profile    string // count the controls of this profile only ("" counts all of them)
 	All        bool   // every match: no paging (the export)
 	Sort       string // "name" (default), "score" (worst first, undecided last), "last" (longest silent first) or "recent" (newest scan first)
-	// NewestScan makes LatestScan, LastScanAt, Stale, the image and the ServerWaivers those of the host's latest scan, whatever it was
-	// made with, though the counts are of Profile: what a request that names no profile gets, such as that of "vmsctl report --server"
-	// until 1.6, which takes that scan for the host's results.
+	// NewestScan makes the whole entry that of the host's latest scan, whatever it was made with: LatestScan, LastScanAt, Stale, the image,
+	// the ServerWaivers, and the counts, of which there are none (OtherProfile) when that scan has no result of Profile. It is what a request
+	// that names no profile gets, such as that of "vmsctl report --server" until 1.6, which takes that scan for the host's results.
 	NewestScan bool
 	// Waivers adds each host's ServerWaivers, read in one transaction with its latest results. A page may then have every host of a
 	// report (ADR 0023 §5), so that all of it is of one time, and has no trends.
@@ -309,6 +309,10 @@ func (s *Store) Hosts(ctx context.Context, f HostFilter) ([]HostSummary, int, er
 		for i := range all {
 			h := &all[i]
 			h.LatestScan, h.LastScanAt, h.ImageRef, h.ImageDigest, h.Stale = h.newest.scan, h.newest.receivedAt, h.newest.imageRef, h.newest.imageDigest, h.newest.stale
+			if f.Profile != "" && !slices.ContainsFunc(h.Results, func(r ProfileResult) bool { return r.Profile == f.Profile && r.Scan == h.LatestScan }) {
+				h.Counts, h.Score, h.WaivedOnServer = Counts{}, nil, 0 // those of an earlier scan
+				h.OtherProfile = slices.ContainsFunc(h.Results, func(r ProfileResult) bool { return r.Scan == h.LatestScan })
+			}
 			if waivers == nil {
 				continue
 			}

@@ -362,6 +362,13 @@ func TestImagesOfEachProfile(t *testing.T) {
 			t.Errorf("%q: %+v %v, want %s", profile, images, err, want)
 		}
 	}
+	// The tag of the latest scan never has the counts of another one's.
+	for profile, other := range map[string]bool{kisa: true, essentials: false} {
+		images, _, err := f.store.Hosts(t.Context(), HostFilter{Kind: kindImage, Profile: profile, NewestScan: true})
+		if err != nil || len(images) != 1 || images[0].ImageDigest != imageDigest2 || images[0].OtherProfile != other || (len(images[0].Counts) == 0) != other || (images[0].Score == nil) != other {
+			t.Errorf("the latest scan, %q: %+v %v", profile, images, err)
+		}
+	}
 }
 
 // An expired waiver covered the latest result with its profile, not the host's last scan: the webhook says that the control fails again.
@@ -452,10 +459,26 @@ func TestProfileScansOfStoredResults(t *testing.T) {
 		}
 		_ = other.Close()
 	}
+	// A row of a scan that is gone, which hides the latest result there is, belongs to no scan that is checked.
+	conn, err := store.db.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, change := range []string{`PRAGMA foreign_keys = OFF`, `INSERT INTO profile_scans (host_row, profile, received_at, scan_row) VALUES (1, 'kisa-2026', '2099-01-01T00:00:00Z', 99)`, `PRAGMA foreign_keys = ON`} {
+		if _, err := conn.ExecContext(t.Context(), change); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := conn.Close(); err != nil { // the store has one connection
+		t.Fatal(err)
+	}
+	if rep, err := store.VerifySignatures(t.Context()); err != nil || rep.OK() || !slices.Equal(rep.Gone, []int64{99}) || len(rep.Derived) != 0 {
+		t.Errorf("a row of no scan: %+v %v", rep, err)
+	}
 }
 
 // A request that names no profile, as "vmsctl report --server" sent it until 1.6, gets the latest scan of the host with its waivers, and
-// the counts of the default profile.
+// the counts of the default profile when that scan has it: never those of an earlier scan beside the date and the image of this one.
 func TestHostsWithoutAProfileHaveTheirLatestScan(t *testing.T) {
 	f := emptyFixture(t)
 	f.scanned(t, "web-02", "0", profileStatuses{kisa: {"U-01": "PASS"}})
@@ -474,14 +497,35 @@ func TestHostsWithoutAProfileHaveTheirLatestScan(t *testing.T) {
 	}
 	f.clock = f.clock.Add(7*24*time.Hour - 30*time.Minute) // only the first scan is stale
 	h := host("")
-	if h.Profile != kisa || h.Counts["FAIL"] != 1 || h.LatestScan != last || h.LastScanAt != h.Results[0].ReceivedAt || h.Stale || len(h.ServerWaivers) != 1 || h.ServerWaivers[0].Profile != essentials {
+	if h.Profile != kisa || !h.OtherProfile || len(h.Counts) != 0 || h.Score != nil || h.LatestScan != last || h.LastScanAt != h.Results[0].ReceivedAt || h.Stale || len(h.ServerWaivers) != 1 || h.ServerWaivers[0].Profile != essentials {
 		t.Errorf("without a profile: %+v", h)
 	}
-	if h = host("&profile=" + kisa); h.LatestScan != first || !h.Stale || len(h.ServerWaivers) != 2 {
+	if h = host("&profile=" + kisa); h.OtherProfile || h.Counts["FAIL"] != 1 || h.LatestScan != first || !h.Stale || len(h.ServerWaivers) != 2 {
 		t.Errorf("of a profile: %+v", h)
 	}
 	if h = host("&profile=all"); h.LatestScan != last || h.Stale || h.Counts["WAIVED"] != 2 || len(h.ServerWaivers) != 2 {
 		t.Errorf("of every profile: %+v", h)
+	}
+	// The list of stale hosts has as many as the overview of the same profile says.
+	var o Overview
+	f.json(t, "/api/v1/overview?profile="+kisa, &o)
+	var stale struct{ Total int }
+	f.json(t, "/api/v1/hosts?status=stale&profile="+kisa, &stale)
+	if o.HostsStale != 2 || stale.Total != 2 {
+		t.Errorf("stale: %d in the overview, %d in the list", o.HostsStale, stale.Total)
+	}
+	// The sheet has no counts of the earlier scan, nor of the waivers there, and the default profile's again after a scan with it.
+	sheet := func() string {
+		t.Helper()
+		_, body := f.get(t, f.api, "/api/v1/hosts?q=web-01&format=csv")
+		return string(body)
+	}
+	if s := sheet(); !strings.Contains(s, h.LastScanAt+",false,,0,0,0,0,0,0,"+kisa+",true,0") {
+		t.Errorf("the sheet: %s", s)
+	}
+	f.scanned(t, "web-01", "3", profileStatuses{kisa: {"U-01": "PASS", "U-02": "FAIL"}})
+	if h = host(""); h.OtherProfile || h.Counts["PASS"] != 1 || h.Counts["FAIL"] != 1 || h.Score == nil {
+		t.Errorf("after a scan with the default profile: %+v", h)
 	}
 }
 
