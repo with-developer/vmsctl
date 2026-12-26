@@ -122,8 +122,10 @@ type Unit struct {
 	// Enabled is true when a .wants or .requires directory links to the
 	// unit, so it starts with the unit that wants it (at boot, for the
 	// usual targets). It is false when there is nothing to start: the
-	// unit file is gone, as after "apt remove", which leaves the link, or the
-	// unit runs only an init script that ends because its program is gone.
+	// unit file is gone, as after "apt remove", which leaves the link, or no unit
+	// directory has the name of the link, wherever it leads (systemd 249 and
+	// later), or the unit runs only an init script that ends because its
+	// program is gone.
 	Enabled bool `json:"enabled"`
 	// Masked is true when the unit is linked to /dev/null or empty: it
 	// cannot start, enabled or not.
@@ -209,7 +211,7 @@ const (
 type servicesCollector struct{}
 
 func (servicesCollector) Name() string          { return "services" }
-func (servicesCollector) Version() int          { return 12 }
+func (servicesCollector) Version() int          { return 13 }
 func (servicesCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (servicesCollector) Type() reflect.Type    { return reflect.TypeFor[Services]() }
 
@@ -665,6 +667,7 @@ type serviceReader struct {
 	bySystemd       bool // systemd starts the target
 	unitDirUnread   bool // a unit directory could not be read
 	linksAreAliases bool // see isLinked
+	wantsByName     bool // see wantsNothing
 	// wantedScripts are the init scripts that a unit directory enables under
 	// the name of a unit that has no file, by name, with the link that does:
 	// systemd makes the unit from the script.
@@ -688,6 +691,7 @@ func newServiceReader(ctx context.Context, h *hostfs.Host) *serviceReader {
 	r.openrc, r.bySystemd = r.openrcServices(h.Live), r.startedBySystemd(h.Live)
 	os, err := hostfs.DetectOS(h.FS)
 	r.linksAreAliases = err == nil && os.Family == hostfs.FamilyRHEL && os.VersionMajor == 7
+	r.wantsByName = err == nil && os.Supported && !r.linksAreAliases
 	return r
 }
 
@@ -758,12 +762,13 @@ func (r *serviceReader) units() map[string]Unit {
 				continue
 			}
 			u, known := units[name]
-			if !known && e.IsSymlink() {
+			stray := !known && e.IsSymlink() && r.wantsNothing(name, e.Path)
+			if !known && e.IsSymlink() && !stray {
 				// A link to a unit file of another name, or to nothing: what
 				// it points at is what the unit is.
 				u = r.unitFile(e)
 			}
-			if e.IsSymlink() && r.unitGone(units, name, e.Path) {
+			if stray || e.IsSymlink() && r.unitGone(units, name, e.Path) {
 				if !r.madeOfScript(units, name, e.Path) {
 					continue
 				}

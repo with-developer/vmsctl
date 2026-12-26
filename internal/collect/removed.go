@@ -25,10 +25,8 @@ import (
 // because no unit directory has its file. link is what enables it, and units
 // are those that the unit directories have.
 func (r *serviceReader) unitGone(units map[string]Unit, name, link string) bool {
-	switch path.Ext(name) {
-	case ".service", ".socket", ".timer", ".path", ".target":
-	default:
-		return false // a mount or a slice needs no file
+	if !needsFile(name) {
+		return false
 	}
 	unit := r.unitFiles.canonical(name)
 	alias, known := units[name]
@@ -38,6 +36,34 @@ func (r *serviceReader) unitGone(units map[string]Unit, name, link string) bool 
 	// Where the link goes does not matter when a unit directory has the name.
 	// CentOS 7 takes the file that it goes to when none has.
 	return known || r.leadsNowhere(link)
+}
+
+// needsFile reports whether a unit is of a type that does not start without a file, as a mount or a slice can.
+func needsFile(name string) bool {
+	return slices.Contains([]string{".service", ".socket", ".timer", ".path", ".target"}, path.Ext(name))
+}
+
+// wantsNothing reports whether a link of a .wants directory starts nothing because no unit directory has its name. systemd 249 and later
+// uses only the name of the link then, and not the file that it leads to, as 219 and 239 do. When it leads to a unit of its name in a
+// unit directory, that one may be on a file system that is not mounted (unitGone).
+func (r *serviceReader) wantsNothing(name, link string) bool {
+	if !r.wantsByName || !needsFile(name) || r.unitDirUnread || r.hasUnitFile(name) || !r.hasUnits() {
+		return false
+	}
+	target, err := r.fsys.ReadLink(link)
+	if err != nil || target == "/dev/null" { // which masks it
+		return false
+	}
+	if !path.IsAbs(target) {
+		target = path.Join(path.Dir(link), target)
+	}
+	dir, base := path.Dir(path.Clean(target)), path.Base(target)
+	return !slices.Contains(unitDirs, dir) || base != name && !isInstanceOf(name, base)
+}
+
+// hasUnits reports whether the units of the distribution are there to be read.
+func (r *serviceReader) hasUnits() bool {
+	return r.unitFiles.live || r.hasEntries("/usr/lib/systemd/system") || r.hasEntries("/lib/systemd/system")
 }
 
 // hasUnitFile reports whether any unit directory has a file for a unit, its
@@ -90,8 +116,7 @@ func (r *serviceReader) mayBeUnitFile(file string) bool {
 // no unit file. Under --root a link to another place than the unit directories
 // may lead to a file system that is not mounted.
 func (r *serviceReader) leadsNowhere(link string) bool {
-	return r.nothingAt(link, func(p string) bool { return p == link || slices.Contains(unitDirs, path.Dir(p)) }) &&
-		(r.unitFiles.live || r.hasEntries("/usr/lib/systemd/system") || r.hasEntries("/lib/systemd/system"))
+	return r.nothingAt(link, func(p string) bool { return p == link || slices.Contains(unitDirs, path.Dir(p)) }) && r.hasUnits()
 }
 
 // nothingAt reports whether it is known that a file is not there. Under --root
