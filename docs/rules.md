@@ -1949,7 +1949,7 @@ Applies when the host starts an SSH server other than OpenSSH (dropbear, tinyssh
 
 **Fix.** Turn the server off if nobody needs it, or give it the settings that the control asks for. dropbear takes them as options, in /etc/default/dropbear on Debian and Ubuntu: `-w` refuses root logins, `-s` refuses passwords, `-T` limits the attempts and `-I` closes idle connections. tinysshd has no password logins, but lets root log in with a key.
 
-## stig-rhel9 (revision 2)
+## stig-rhel9 (revision 3)
 
 Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
 
@@ -2149,7 +2149,29 @@ Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
 | RHEL-09-652020 | medium | rsyslog is running (rsyslog가 실행 중임) | [`services.unit-active`](#servicesunit-active) |
 | RHEL-09-653010 | medium | The audit daemon is installed (감사 데몬(auditd)이 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-653015 | medium | The audit daemon is running (감사 데몬(auditd)이 실행 중임) | [`services.unit-active`](#servicesunit-active) |
+| RHEL-09-653020 | medium | The audit daemon acts when the disk of the audit log has an error (감사 로그의 디스크에 오류가 나면 감사 데몬이 조치함) | [`audit.auditd-setting`](#auditauditd-setting) |
+| RHEL-09-653025 | medium | The audit daemon acts when the disk of the audit log is full (감사 로그의 디스크가 가득 차면 감사 데몬이 조치함) | [`audit.auditd-setting`](#auditauditd-setting) |
+| RHEL-09-653035 | medium | The audit daemon acts when a quarter of the space for the audit log is left (감사 로그의 남은 공간이 4분의 1이 되면 감사 데몬이 조치함) | [`audit.auditd-setting`](#auditauditd-setting) |
+| RHEL-09-653040 | medium | The audit daemon sends mail when space for the audit log runs low (감사 로그의 공간이 부족해지면 감사 데몬이 메일을 보냄) | [`audit.auditd-setting`](#auditauditd-setting) |
+| RHEL-09-653045 | medium | The audit daemon acts again when 5 percent of the space for the audit log is left (감사 로그의 남은 공간이 5%가 되면 감사 데몬이 다시 조치함) | [`audit.auditd-setting`](#auditauditd-setting) |
+| RHEL-09-653050 | medium | The host goes to single-user mode when the space for the audit log is almost used up (감사 로그의 공간이 거의 다 차면 호스트가 단일 사용자 모드로 전환됨) | [`audit.auditd-setting`](#auditauditd-setting) |
+| RHEL-09-653055 | medium | The audit log is rotated when it reaches its maximum size (감사 로그가 최대 크기에 이르면 새 파일로 교체됨) | [`audit.auditd-setting`](#auditauditd-setting) |
+| RHEL-09-653060 | medium | Audit records name the host that they are from (감사 기록에 호스트 이름이 들어감) | [`audit.auditd-setting`](#auditauditd-setting) |
+| RHEL-09-653065 | medium | The audit daemon acts when its queue of events is full (감사 데몬의 이벤트 대기열이 가득 차면 조치함) | [`audit.auditd-setting`](#auditauditd-setting) |
+| RHEL-09-653070 | medium | The mail of the audit daemon goes to an administrator (감사 데몬의 메일이 관리자에게 전달됨) | [`audit.auditd-setting`](#auditauditd-setting), [`audit.review-mail-account`](#auditreview-mail-account) |
+| RHEL-09-653075 | medium | The audit daemon records the events of the host itself (감사 데몬이 호스트 자신의 이벤트를 기록함) | [`audit.auditd-setting`](#auditauditd-setting) |
+| RHEL-09-653080 | medium | The audit log has the group root or the one of the audit administrators (감사 로그의 그룹이 root이거나 감사 관리자 그룹임) | [`audit.log-perms`](#auditlog-perms) |
+| RHEL-09-653085 | medium | The directory of the audit log belongs to root (감사 로그 디렉터리의 소유자가 root임) | [`audit.log-perms`](#auditlog-perms) |
+| RHEL-09-653090 | medium | The audit log files have no more permissions than 0600 (감사 로그 파일의 권한이 0600보다 넓지 않음) | [`audit.log-perms`](#auditlog-perms) |
+| RHEL-09-653095 | medium | Audit records are written to the disk at least every 100 records (감사 기록을 최대 100건마다 디스크에 씀) | [`audit.auditd-setting`](#auditauditd-setting) |
+| RHEL-09-653100 | medium | Audit records have the names of users and system calls next to their numbers (감사 기록에 사용자와 시스템 호출의 번호와 함께 이름이 들어감) | [`audit.auditd-setting`](#auditauditd-setting) |
+| RHEL-09-653105 | medium | The audit daemon writes the audit log to the disk (감사 데몬이 감사 로그를 디스크에 씀) | [`audit.auditd-setting`](#auditauditd-setting) |
+| RHEL-09-653110 | medium | The audit rules and auditd.conf have no more permissions than 0600 (감사 규칙과 auditd.conf의 권한이 0600보다 넓지 않음) | [`audit.config-perms`](#auditconfig-perms) |
 | RHEL-09-653130 | medium | The audit daemon plugins are installed (감사 데몬 플러그인(audispd-plugins)이 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-654010 | medium | Programs that run with the rights of root are audited (root 권한을 얻어 실행되는 프로그램의 감사 기록을 남김) | [`audit.calls-audited`](#auditcalls-audited) |
+| RHEL-09-654015 | medium | Every change of file permissions is audited (파일 권한을 바꿀 때마다 감사 기록을 남김) | [`audit.calls-audited`](#auditcalls-audited) |
+| RHEL-09-654020 | medium | Every change of the owner of a file is audited (파일 소유자를 바꿀 때마다 감사 기록을 남김) | [`audit.calls-audited`](#auditcalls-audited) |
+| RHEL-09-654025 | medium | Every change of extended file attributes is audited (파일의 확장 속성을 바꿀 때마다 감사 기록을 남김) | [`audit.calls-audited`](#auditcalls-audited) |
 | RHEL-09-654030 | medium | Every use of umount is audited (umount 명령을 쓸 때마다 감사 기록을 남김) | [`audit.command-audited`](#auditcommand-audited) |
 | RHEL-09-654035 | medium | Every use of chacl is audited (chacl 명령을 쓸 때마다 감사 기록을 남김) | [`audit.command-audited`](#auditcommand-audited) |
 | RHEL-09-654040 | medium | Every use of setfacl is audited (setfacl 명령을 쓸 때마다 감사 기록을 남김) | [`audit.command-audited`](#auditcommand-audited) |
@@ -2157,9 +2179,15 @@ Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
 | RHEL-09-654050 | medium | Every use of semanage is audited (semanage 명령을 쓸 때마다 감사 기록을 남김) | [`audit.command-audited`](#auditcommand-audited) |
 | RHEL-09-654055 | medium | Every use of setfiles is audited (setfiles 명령을 쓸 때마다 감사 기록을 남김) | [`audit.command-audited`](#auditcommand-audited) |
 | RHEL-09-654060 | medium | Every use of setsebool is audited (setsebool 명령을 쓸 때마다 감사 기록을 남김) | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654065 | medium | Every file that is deleted or renamed is audited (파일을 삭제하거나 이름을 바꿀 때마다 감사 기록을 남김) | [`audit.calls-audited`](#auditcalls-audited) |
+| RHEL-09-654070 | medium | Every refused attempt to open or change a file is audited (파일을 열거나 바꾸려다 거부될 때마다 감사 기록을 남김) | [`audit.calls-audited`](#auditcalls-audited) |
+| RHEL-09-654075 | medium | Every removal of a kernel module is audited (커널 모듈을 제거할 때마다 감사 기록을 남김) | [`audit.calls-audited`](#auditcalls-audited) |
+| RHEL-09-654080 | medium | Every kernel module that is loaded is audited (커널 모듈을 적재할 때마다 감사 기록을 남김) | [`audit.calls-audited`](#auditcalls-audited) |
 | RHEL-09-654085 | medium | Every use of chage is audited (chage 명령을 쓸 때마다 감사 기록을 남김) | [`audit.command-audited`](#auditcommand-audited) |
 | RHEL-09-654090 | medium | Every use of chsh is audited (chsh 명령을 쓸 때마다 감사 기록을 남김) | [`audit.command-audited`](#auditcommand-audited) |
 | RHEL-09-654095 | medium | Every use of crontab is audited (crontab 명령을 쓸 때마다 감사 기록을 남김) | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654097 | medium | Programs that cron runs are audited (cron이 실행하는 프로그램의 감사 기록을 남김) | [`audit.calls-audited`](#auditcalls-audited) |
+| RHEL-09-654100 | medium | Every use of gpasswd is audited (gpasswd 명령을 쓸 때마다 감사 기록을 남김) | [`audit.path-audited`](#auditpath-audited) |
 | RHEL-09-654105 | medium | Every use of kmod is audited (kmod 명령을 쓸 때마다 감사 기록을 남김) | [`audit.command-audited`](#auditcommand-audited) |
 | RHEL-09-654110 | medium | Every use of newgrp is audited (newgrp 명령을 쓸 때마다 감사 기록을 남김) | [`audit.command-audited`](#auditcommand-audited) |
 | RHEL-09-654115 | medium | Every use of pam_timestamp_check is audited (pam_timestamp_check 명령을 쓸 때마다 감사 기록을 남김) | [`audit.command-audited`](#auditcommand-audited) |
@@ -2181,6 +2209,8 @@ Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
 | RHEL-09-654190 | medium | Every use of poweroff is audited (poweroff 명령을 쓸 때마다 감사 기록을 남김) | [`audit.command-audited`](#auditcommand-audited) |
 | RHEL-09-654195 | medium | Every use of reboot is audited (reboot 명령을 쓸 때마다 감사 기록을 남김) | [`audit.command-audited`](#auditcommand-audited) |
 | RHEL-09-654200 | medium | Every use of shutdown is audited (shutdown 명령을 쓸 때마다 감사 기록을 남김) | [`audit.command-audited`](#auditcommand-audited) |
+| RHEL-09-654205 | medium | Every use of the umount system call is audited (umount 시스템 호출을 쓸 때마다 감사 기록을 남김) | [`audit.calls-audited`](#auditcalls-audited) |
+| RHEL-09-654210 | medium | Every use of the umount2 system call is audited (umount2 시스템 호출을 쓸 때마다 감사 기록을 남김) | [`audit.calls-audited`](#auditcalls-audited) |
 | RHEL-09-654215 | medium | Changes to /etc/sudoers are audited (/etc/sudoers의 변경을 감사 기록에 남김) | [`audit.path-audited`](#auditpath-audited) |
 | RHEL-09-654220 | medium | Changes to /etc/sudoers.d are audited (/etc/sudoers.d의 변경을 감사 기록에 남김) | [`audit.path-audited`](#auditpath-audited) |
 | RHEL-09-654225 | medium | Changes to /etc/group are audited (/etc/group의 변경을 감사 기록에 남김) | [`audit.path-audited`](#auditpath-audited) |
@@ -2188,6 +2218,11 @@ Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
 | RHEL-09-654235 | medium | Changes to /etc/security/opasswd are audited (/etc/security/opasswd의 변경을 감사 기록에 남김) | [`audit.path-audited`](#auditpath-audited) |
 | RHEL-09-654240 | medium | Changes to /etc/passwd are audited (/etc/passwd의 변경을 감사 기록에 남김) | [`audit.path-audited`](#auditpath-audited) |
 | RHEL-09-654245 | medium | Changes to /etc/shadow are audited (/etc/shadow의 변경을 감사 기록에 남김) | [`audit.path-audited`](#auditpath-audited) |
+| RHEL-09-654250 | medium | Changes to /var/log/faillock are audited (/var/log/faillock의 변경을 감사함) | [`audit.path-audited`](#auditpath-audited) |
+| RHEL-09-654255 | medium | Changes to /var/log/lastlog are audited (/var/log/lastlog의 변경을 감사함) | [`audit.path-audited`](#auditpath-audited) |
+| RHEL-09-654265 | medium | The kernel stops the host when it cannot record audit events (감사 기록을 남길 수 없으면 커널이 호스트를 멈춤) | [`audit.rules-setting`](#auditrules-setting) |
+| RHEL-09-654270 | medium | The login that audit records name cannot be changed (감사 기록에 남는 로그인 사용자를 바꿀 수 없음) | [`audit.rules-setting`](#auditrules-setting) |
+| RHEL-09-654275 | medium | The audit rules cannot be changed until a reboot (재부팅하기 전에는 감사 규칙을 바꿀 수 없음) | [`audit.rules-setting`](#auditrules-setting) |
 
 ### Checks
 
@@ -2310,6 +2345,37 @@ Lists accounts that share a UID with another account.
 
 **Fix.** Give each account a unique UID (usermod -u) and fix the ownership of its files.
 
+#### `audit.auditd-setting`
+
+auditd.conf has the setting that the control names (auditd.conf에 점검 항목이 지정한 설정이 있음) — severity medium, evaluates an expression.
+
+Checks that a line of /etc/audit/auditd.conf sets the setting named by the parameter `setting`, and that its value matches the regular expression `pattern` as a whole, in upper or lower case. A default does not count, whatever it is. Of two lines for one setting auditd uses the last. A control that names two settings has the second in `setting_2` and `pattern_2`. The file is read, not the running auditd: a change counts for auditd after `service auditd restart`. A value that auditd does not know fails, and the evidence does not show it. When the file has a line that is no setting of auditd, is a symbolic link, or is not root's, auditd does not start with it and the result is ERROR. The profile that uses this check says which setting and value. Only a profile sets the parameters. Not applicable to a container image.
+
+**Why.** auditd.conf decides what happens when the disk with the audit log fills up or fails, who is told, and what a record says. With the defaults events can be lost without anybody noticing.
+
+**Fix.** Set the line in /etc/audit/auditd.conf as the control asks, written as `name = value` with a blank on both sides of `=` and nothing after the value, and run `service auditd restart` (systemd refuses `systemctl restart auditd` on Enterprise Linux). SINGLE and HALT take the host out of service when the disk is full: decide first whether that is wanted.
+
+**Parameters.**
+
+- `pattern` (string, default ``): A regular expression the whole value must match, for example syslog|single|halt
+- `pattern_2` (string, default ``): A regular expression the whole value of setting_2 must match
+- `setting` (string, default ``): The setting in small letters, for example disk_full_action
+- `setting_2` (string, default ``): Another setting of the same control, checked in the same way; empty for none
+
+#### `audit.calls-audited`
+
+The audit rules record the system calls that the control names (감사 규칙이 점검 항목이 지정한 시스템 호출을 기록함) — severity medium, evaluates an expression.
+
+Checks that the audit rules the host loads at boot record every use of a group of system calls, of 64-bit and of 32-bit programs. The parameter `group` names it. By users who logged in (auid>=1000 and auid!=unset): `chmod` (chmod, fchmod, fchmodat), `chown` (chown, fchown, fchownat, lchown), `delete` (rename, unlink, rmdir, renameat, unlinkat), `module-remove` (delete_module), `module-load` (init_module, finit_module), `umount`, `umount2`, and `xattr` (setxattr, fsetxattr, lsetxattr, removexattr, fremovexattr, lremovexattr), which also with auid=0. By users who logged in, when the call fails with EPERM and with EACCES: `denied-access` (truncate, ftruncate, creat, open, openat, open_by_handle_at). Of execve: `elevated` (programs that get the user ID or the group ID of root) and `cron` (what cron runs as root and for users). The calls can be in one rule or in several, in any order, and a rule that asks for less, such as one without the auid filters, counts too, as it records more. For `denied-access`, `elevated` and `cron` a rule has to have a filter for the fields that the STIG names (exit, -C with euid or egid, subj_type), as one without them does not satisfy its check. Another operator or value counts when it lets through every event that the STIG asks for, such as exit!=0 or euid<1000. A rule that another filter narrows (a user, a path, a program, success=1) does not count, and neither does one with names of calls and no arch=, for 32-bit programs: it has the numbers of the 64-bit calls. A call that the machine does not have needs no rule: chmod on 64-bit ARM, umount for 64-bit programs. A `never` rule that comes first and matches the same events fails the check; one that may match some of them makes the result ERROR, and so does an `exclude` rule for a user or a program. Which rules are loaded, and when nothing is recorded whatever they are, is as for `audit.path-audited`: the files of /etc/audit/rules.d as `augenrules --load` puts them together, up to the first rule that auditctl cannot load. The running kernel is not asked. The profile that uses this check says which group. Only a profile sets the parameter. Not applicable to a container image.
+
+**Why.** Changes of permissions and owners, deleted files, loaded kernel modules and refused access are the traces of an attack. Without a record of the system calls nobody can tell who did it, whatever program was used.
+
+**Fix.** Add a rule for each architecture to a file in /etc/audit/rules.d, for example `-a always,exit -F arch=b64 -S chmod,fchmod,fchmodat -F auid>=1000 -F auid!=unset -k perm_mod` and the same with `arch=b32`, and load it with `augenrules --load`. On 64-bit ARM leave out the calls that it does not have (chmod, chown, lchown, open, creat, rename, unlink, rmdir) from the rule with `arch=b64`: auditctl stops at a name that it does not know. Put `never` rules after it. If the evidence names a rule at which auditctl stops, correct that one first.
+
+**Parameters.**
+
+- `group` (string, default ``): The group of system calls, for example chmod
+
 #### `audit.command-audited`
 
 The audit rules record every use of a command that the control names (감사 규칙이 점검 항목이 지정한 명령의 모든 사용을 기록함) — severity medium, evaluates an expression.
@@ -2323,6 +2389,30 @@ Checks that the audit rules the host loads at boot have a rule for the program n
 **Parameters.**
 
 - `path` (string, default ``): The program to audit, as the STIG gives its path
+
+#### `audit.config-perms`
+
+The configuration of the audit system has no more permissions than 0600 (감사 시스템 설정 파일의 권한이 0600보다 넓지 않음) — severity medium, reads file metadata.
+
+Checks that the audit rules (/etc/audit/rules.d/*.rules and /etc/audit/audit.rules) and /etc/audit/auditd.conf have no more permissions than 0600. The owner is not looked at. Not applicable when none of them exists.
+
+**Why.** Who can read the rules knows what is not recorded, and who can write them decides it.
+
+**Fix.** Run `chmod 0600 /etc/audit/rules.d/*.rules /etc/audit/audit.rules /etc/audit/auditd.conf`.
+
+#### `audit.log-perms`
+
+The audit log has no more permissions than the control allows (감사 로그의 권한이 점검 항목이 허용하는 범위 안에 있음) — severity medium, evaluates an expression.
+
+Checks the owner, the group or the mode of the audit log that `log_file` of /etc/audit/auditd.conf names (/var/log/audit/audit.log without a line). The parameter `what` says what is looked at: `mode` (no file in its directory, or in one below it, has more permissions than 0600), `group` (the log has the group root, or the one that `log_group` names) or `directory_owner` (the directory belongs to root). As in the STIG each is judged alone: `mode` passes for a file of another user than root with 0600, too. Only the owner, the group and the mode are read, nothing of the log. Without a log, when it is a symbolic link, and in a mounted root whose file system for it may not be mounted, the result is ERROR; it fails when auditd is not installed. Only a profile sets the parameter. Not applicable to a container image.
+
+**Why.** The audit log says who did what on the host, which helps an attacker, and somebody who can write it can remove the traces.
+
+**Fix.** Run `chown root:root /var/log/audit`, `chgrp root /var/log/audit/audit.log` and `chmod 0600` on the files that the evidence names. auditd gives the log the group of `log_group` and lets it read the log, so set `log_group = root` in auditd.conf for the mode to stay.
+
+**Parameters.**
+
+- `what` (string, default ``): What is looked at: mode, group or directory_owner
 
 #### `audit.path-audited`
 
@@ -2338,6 +2428,31 @@ Checks that the audit rules the host loads at boot audit the path named by the p
 
 - `path` (string, default ``): The path to audit, without a trailing slash
 - `perms` (string, default `x`): The permissions to audit: any of r, w, a, x, in that order
+
+#### `audit.review-mail-account`
+
+Review who gets the mail of the audit daemon (감사 데몬의 메일을 받는 사람 검토) — severity medium, a review (`MANUAL`).
+
+Shows the account that `action_mail_acct` of /etc/audit/auditd.conf names when it is not root: vmsctl cannot tell whether it is one of the people who look after the security of the host. Not applicable when it is root, or when no line sets it, which a check of its own judges (audit.auditd-setting).
+
+**Why.** auditd warns of a disk that fills up by mail. When nobody reads the mailbox, the first sign is the loss of the records.
+
+**Fix.** Set `action_mail_acct = root` in /etc/audit/auditd.conf and an alias for root to the people in charge in /etc/aliases, or keep the account when those people read its mail.
+
+#### `audit.rules-setting`
+
+The audit rules set how the audit system runs as the control asks (감사 규칙이 감사 시스템의 동작을 점검 항목이 요구하는 대로 설정함) — severity medium, evaluates an expression.
+
+Checks a line of the audit rules that is not a rule, named by the parameter `setting`: `failure` (`-f`: what the kernel does when it cannot record an event, 0 nothing, 1 a message, 2 a panic), `immutable` (yes when the last line is `-e 2`, so that nobody can change the rules until a reboot) or `loginuid_immutable` (yes when `--loginuid-immutable` is set, so that a process cannot change the user ID of the login that events are recorded for). It has to have the value of the parameter `value`. The lines are read as the host loads them at boot (see `audit.path-audited`): a line after a rule at which auditctl stops does not count, and the running kernel is not asked. Only a profile sets the parameters. Not applicable to a container image.
+
+**Why.** An attacker with root can otherwise take the rules away or change the login that a record names, and a host that cannot record goes on without anybody noticing.
+
+**Fix.** Add the line to a file in /etc/audit/rules.d: `-f 2`, `--loginuid-immutable`, or `-e 2` in the file that sorts last (such as 99-finalize.rules), with no other `-e` or `-f` in a later file. Then run `augenrules --load`. With `-f 2` the kernel stops the host when it cannot record: decide first whether that is wanted. With `-e 2` a change of the rules needs a reboot. `--loginuid-immutable` can break containers and services that log users in.
+
+**Parameters.**
+
+- `setting` (string, default ``): The setting: failure, immutable or loginuid_immutable
+- `value` (string, default `yes`): The value it must have, for example 2 for failure
 
 #### `files.mount-option`
 

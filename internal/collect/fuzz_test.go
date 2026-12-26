@@ -237,7 +237,11 @@ func FuzzSysctl(f *testing.F) {
 }
 
 func FuzzAuditRules(f *testing.F) {
-	fuzzCollector(f, auditCollector{}, "/etc/audit/rules.d/stig.rules", "audit/stig-ubuntu-22.04")
+	fuzzCollector(f, auditCollector{}, "/etc/audit/rules.d/stig.rules", "audit/stig-ubuntu-22.04", "audit/stig-rhel-9")
+}
+
+func FuzzAuditdConf(f *testing.F) {
+	fuzzCollector(f, auditdCollector{}, "/etc/audit/auditd.conf", "audit/rocky-9", "audit/ubuntu-22.04")
 }
 
 func FuzzSelinuxConfig(f *testing.F) {

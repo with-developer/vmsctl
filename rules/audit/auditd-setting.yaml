@@ -1,0 +1,87 @@
+id: audit.auditd-setting
+version: 1
+title: auditd.conf has the setting that the control names
+title_ko: auditd.conf에 점검 항목이 지정한 설정이 있음
+severity: medium
+description: >-
+  Checks that a line of /etc/audit/auditd.conf sets the setting named by the parameter `setting`, and that its value matches the regular expression `pattern` as a whole, in upper or lower case. A default
+  does not count, whatever it is. Of two lines for one setting auditd uses the last. A control that names two settings has the second in `setting_2` and `pattern_2`. The file is read, not the running
+  auditd: a change counts for auditd after `service auditd restart`. A value that auditd does not know fails, and the evidence does not show it. When the file has a line that is no setting of auditd, is a symbolic link, or is not root's, auditd does not start with it and the result is ERROR.
+  The profile that uses this check says which setting and value. Only a profile sets the parameters. Not applicable to a container image.
+description_ko: >-
+  매개변수 `setting`의 설정이 /etc/audit/auditd.conf에 있고 그 값 전체가 정규 표현식 `pattern`과 일치하는지 확인합니다(대소문자는 구분하지 않음). 기본값은 무엇이든 인정하지 않습니다. 같은 설정이 두 번 나오면 auditd는 마지막 줄을 사용합니다. 설정 두 개를
+  요구하는 항목은 두 번째를 `setting_2`와 `pattern_2`에 적습니다. 실행 중인 auditd가 아니라 파일을 읽으므로, 바꾼 값은 `service auditd restart` 뒤에 적용됩니다. auditd가 모르는 값이면 실패이고, 그 값은 증거에 표시하지 않습니다. auditd의 설정이 아닌 줄이 있거나 파일이 심볼릭 링크이거나 소유자가 root가 아니면 auditd가 시작하지 못하므로 결과는 ERROR입니다. 어느
+  설정과 값인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. 컨테이너 이미지에는 해당하지 않습니다.
+rationale: >-
+  auditd.conf decides what happens when the disk with the audit log fills up or fails, who is told, and what a record says. With the defaults events can be lost without anybody noticing.
+rationale_ko: >-
+  감사 로그가 있는 디스크가 가득 차거나 고장 났을 때의 동작, 알림을 받을 사람, 기록에 담을 내용은 auditd.conf가 정합니다. 기본 설정으로는 아무도 모르게 기록이 사라질 수 있습니다.
+remediation: >-
+  Set the line in /etc/audit/auditd.conf as the control asks, written as `name = value` with a blank on both sides of `=` and nothing after the value, and run `service auditd restart` (systemd refuses `systemctl restart
+  auditd` on Enterprise Linux). SINGLE and HALT take the host out of service when the disk is full: decide first whether that is wanted.
+remediation_ko: >-
+  /etc/audit/auditd.conf에 점검 항목이 요구하는 줄을 넣으세요. `이름 = 값` 형식으로 `=` 양쪽에 공백을 두고 값 뒤에는 아무것도 적지 않습니다. 그런 다음 `service auditd restart`를 실행하세요(Enterprise Linux에서는 `systemctl restart auditd`가 거부됩니다). SINGLE과 HALT는 디스크가 가득 차면
+  호스트의 서비스를 멈추므로, 그래도 되는지 먼저 정하세요.
+applies: >-
+  params.setting != "" && params.pattern != "" && !target.image
+params:
+  setting: {type: string, default: "", description: "The setting in small letters, for example disk_full_action"}
+  pattern: {type: string, default: "", description: "A regular expression the whole value must match, for example syslog|single|halt"}
+  setting_2: {type: string, default: "", description: "Another setting of the same control, checked in the same way; empty for none"}
+  pattern_2: {type: string, default: "", description: "A regular expression the whole value of setting_2 must match"}
+failure: >-
+  /etc/audit/auditd.conf does not set the setting that the profile names, or sets it to another value than the profile allows.
+expect: >-
+  auditd.settings[params.setting].explicit && auditd.settings[params.setting].value.matches("^(?i:" + params.pattern + ")$") &&
+  (params.setting_2 == "" ||
+   (auditd.settings[params.setting_2].explicit && auditd.settings[params.setting_2].value.matches("^(?i:" + params.pattern_2 + ")$")))
+tests:
+  - name: the value
+    params: {setting: disk_full_action, pattern: "SYSLOG|SINGLE|HALT"}
+    facts:
+      auditd: {settings: {disk_full_action: {value: halt, explicit: true, source: "/etc/audit/auditd.conf:26"}}}
+    want: PASS
+  - name: another value
+    params: {setting: disk_full_action, pattern: "SYSLOG|SINGLE|HALT"}
+    facts:
+      auditd: {settings: {disk_full_action: {value: suspend, explicit: true, source: "/etc/audit/auditd.conf:26"}}}
+    want: FAIL
+  - name: a value that only begins like it
+    params: {setting: freq, pattern: "[1-9][0-9]?|100"}
+    facts:
+      auditd: {settings: {freq: {value: "1000", explicit: true, source: "/etc/audit/auditd.conf:11"}}}
+    want: FAIL
+  - name: no line
+    params: {setting: local_events, pattern: "yes"}
+    facts:
+      auditd: {settings: {local_events: {value: "", explicit: false, source: "no line of /etc/audit/auditd.conf sets local_events"}}}
+    want: FAIL
+  - name: both settings
+    params: {setting: freq, pattern: "100", setting_2: flush, pattern_2: "incremental|data"}
+    facts:
+      auditd: {settings: {freq: {value: "100", explicit: true, source: x}, flush: {value: incremental, explicit: true, source: x}}}
+    want: PASS
+  - name: the second one has another value
+    params: {setting: freq, pattern: "100", setting_2: flush, pattern_2: "incremental|data"}
+    facts:
+      auditd: {settings: {freq: {value: "100", explicit: true, source: x}, flush: {value: none, explicit: true, source: x}}}
+    want: FAIL
+  - name: a setting that the facts do not have
+    params: {setting: krb5_principal, pattern: ".*"}
+    input: absent
+    facts:
+      auditd: {settings: {freq: {value: "100", explicit: true, source: x}}}
+    want: ERROR
+  - name: auditd.conf cannot be read
+    params: {setting: freq, pattern: "100"}
+    input: incomplete
+    incomplete: [auditd]
+    facts:
+      auditd: {settings: {}}
+    want: ERROR
+  - name: a container image
+    params: {setting: freq, pattern: "100"}
+    facts:
+      target: {image: true}
+      auditd: {settings: {}}
+    want: NOT_APPLICABLE

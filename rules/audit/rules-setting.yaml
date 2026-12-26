@@ -1,0 +1,75 @@
+id: audit.rules-setting
+version: 1
+title: The audit rules set how the audit system runs as the control asks
+title_ko: 감사 규칙이 감사 시스템의 동작을 점검 항목이 요구하는 대로 설정함
+severity: medium
+description: >-
+  Checks a line of the audit rules that is not a rule, named by the parameter `setting`: `failure` (`-f`: what the kernel does when it cannot record an event, 0 nothing, 1 a
+  message, 2 a panic), `immutable` (yes when the last line is `-e 2`, so that nobody can change the rules until a reboot) or `loginuid_immutable` (yes when
+  `--loginuid-immutable` is set, so that a process cannot change the user ID of the login that events are recorded for). It has to have the value of the parameter `value`. The lines are read as
+  the host loads them at boot (see `audit.path-audited`): a line after a rule at which auditctl stops does not count, and the running kernel is not asked. Only a
+  profile sets the parameters. Not applicable to a container image.
+description_ko: >-
+  감사 규칙 파일에서 규칙이 아닌 설정 줄을 확인합니다. 어느 설정인지는 매개변수 `setting`이 정합니다. `failure`는 `-f`의 값으로, 기록할 수 없을 때 커널의 동작입니다(0은 아무것도 하지 않음, 1은 메시지, 2는 패닉). `immutable`은 마지막 줄이 `-e 2`여서 재부팅할 때까지 아무도
+  규칙을 바꿀 수 없으면 yes입니다. `loginuid_immutable`은 `--loginuid-immutable`이 있어서 기록에 남는 로그인 사용자 ID를 프로세스가 바꿀 수 없으면 yes입니다. 값은 매개변수 `value`와 같아야 합니다. 호스트가 부팅할 때 불러오는 방식대로 읽으므로(`audit.path-audited` 참고)
+  auditctl이 멈추는 규칙 뒤의 줄은 인정하지 않으며, 실행 중인 커널에는 묻지 않습니다. 매개변수는 프로파일만 정합니다. 컨테이너 이미지에는 해당하지 않습니다.
+rationale: >-
+  An attacker with root can otherwise take the rules away or change the login that a record names, and a host that cannot record goes on without anybody noticing.
+rationale_ko: >-
+  이 설정이 없으면 root 권한을 얻은 공격자가 규칙을 지우거나 기록에 남는 로그인 사용자를 바꿀 수 있고, 기록하지 못하는 호스트가 아무도 모르게 계속 동작합니다.
+remediation: >-
+  Add the line to a file in /etc/audit/rules.d: `-f 2`, `--loginuid-immutable`, or `-e 2` in the file that sorts last (such as 99-finalize.rules), with no other `-e` or `-f` in a later file. Then run
+  `augenrules --load`. With `-f 2` the kernel stops the host when it cannot record: decide first whether that is wanted. With `-e 2` a change of the rules needs a reboot. `--loginuid-immutable` can break
+  containers and services that log users in.
+remediation_ko: >-
+  /etc/audit/rules.d의 파일에 `-f 2`, `--loginuid-immutable`을 추가하고, `-e 2`는 이름 순서가 마지막인 파일(예: 99-finalize.rules)에 추가하세요. 그 뒤의 파일에 다른 `-e`나 `-f`가 없어야 합니다. 그런 다음 `augenrules --load`를 실행하세요. `-f 2`는 기록할 수 없을 때 커널이 호스트를
+  멈추게 하므로, 그래도 되는지 먼저 정하세요. `-e 2`를 쓰면 규칙을 바꿀 때 재부팅해야 합니다. `--loginuid-immutable`은 사용자를 로그인시키는 서비스나 컨테이너에 문제를 일으킬 수 있습니다.
+applies: >-
+  params.setting != "" && !target.image
+params:
+  setting: {type: string, default: "", description: "The setting: failure, immutable or loginuid_immutable"}
+  value: {type: string, default: "yes", description: "The value it must have, for example 2 for failure"}
+failure: >-
+  The audit rules that the host loads do not have the line that the profile asks for, or the host records nothing at all.
+expect: >-
+  audit.settings[params.setting].value == params.value
+tests:
+  - name: the kernel panics when it cannot record
+    params: {setting: failure, value: "2"}
+    facts:
+      audit: {present: true, settings: {failure: {value: "2", explicit: true, source: "/etc/audit/rules.d/audit.rules:9"}}}
+    want: PASS
+  - name: the line of the packages
+    params: {setting: failure, value: "2"}
+    facts:
+      audit: {present: true, settings: {failure: {value: "1", explicit: true, source: "/etc/audit/rules.d/audit.rules:12"}}}
+    want: FAIL
+  - name: the rules cannot be changed
+    params: {setting: immutable}
+    facts:
+      audit: {present: true, settings: {immutable: {value: "yes", explicit: true, source: "/etc/audit/rules.d/99.rules:1"}}}
+    want: PASS
+  - name: auditd does not start
+    params: {setting: immutable}
+    facts:
+      audit: {present: true, problem: "auditd.service is masked", settings: {immutable: {value: "no", explicit: true, source: "auditd.service is masked"}}}
+    want: FAIL
+  - name: a setting that the facts have no answer for
+    params: {setting: rate}
+    input: absent
+    facts:
+      audit: {present: true, settings: {immutable: {value: "yes", explicit: true, source: x}}}
+    want: ERROR
+  - name: a rules file that cannot be read
+    params: {setting: immutable}
+    input: incomplete
+    incomplete: [audit]
+    facts:
+      audit: {present: true, settings: {}}
+    want: ERROR
+  - name: a container image
+    params: {setting: immutable}
+    facts:
+      target: {image: true}
+      audit: {present: false, settings: {}}
+    want: NOT_APPLICABLE

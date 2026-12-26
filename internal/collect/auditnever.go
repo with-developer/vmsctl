@@ -86,10 +86,11 @@ func (r auditRule) events() auditEvents {
 
 // auditNoFile are system calls that no rule with perm= is about, on any machine: they are not in the classes of the kernel for reading,
 // writing and changing the attributes of files (include/asm-generic/audit_*.h), and they open and run none. A never rule for one of them
-// keeps out no event of a rule for a path. Those that set the clock and those of the network are the ones that never rules are written for.
+// keeps out no event of a rule for a path. Those that set the clock and those of the network are the ones that never rules are written for, and
+// rt_sigreturn is in 70-einval.rules of the audit package.
 var auditNoFile = map[string]bool{
 	"adjtimex": true, "clock_adjtime": true, "clock_settime": true, "settimeofday": true, "stime": true,
-	"accept": true, "accept4": true, "connect": true, "recvfrom": true, "recvmsg": true, "sendmsg": true, "sendto": true, "socket": true, "socketpair": true,
+	"accept": true, "accept4": true, "connect": true, "recvfrom": true, "recvmsg": true, "sendmsg": true, "sendto": true, "socket": true, "socketpair": true, "rt_sigreturn": true,
 }
 
 // hides returns the kinds of events of files, but for those of its own directory, that a rule may keep out of the log. passes is true when auditctl passes over
@@ -167,6 +168,16 @@ func (r auditRule) byLabel() bool {
 	return slices.ContainsFunc(r.sent, func(f auditField) bool {
 		return strings.HasPrefix(f.name, "subj_") || strings.HasPrefix(f.name, "obj_") && f.name != "obj_uid" && f.name != "obj_gid"
 	})
+}
+
+// kernelWithoutSelinux reports whether the running kernel is known to have no SELinux, or to have been started with it off.
+func kernelWithoutSelinux(ctx context.Context, h *hostfs.Host) bool {
+	got, err := macCollector{}.Collect(ctx, h)
+	if err != nil {
+		return false
+	}
+	kernel := got.Value.(*MAC).Kernel
+	return kernel.Known && !kernel.Selinux
 }
 
 // takesLabels reports whether the kernel is known to take the rules with a filter by a label of SELinux when they are loaded. A kernel

@@ -80,6 +80,30 @@ still get to the journal.
 | `audit.user_paths` | map of object | UserPaths is the same for the rules written for logged-in users: always,exit rules with path=, perm=, auid>=1000 and auid!=unset (also written -1 or 4294967295), the form that the STIG asks for the commands it names. |
 | `audit.user_paths{}.perms` | string |  |
 | `audit.user_paths{}.source` | string | Source is the file and line of the first rule that audits it. |
+| `audit.calls` | map of setting | Calls says for groups of system calls whether the rules record every use of all of them that a control asks for, of 64-bit and of 32-bit programs: "yes" or "no", with the rules or the reason as the source. By users who logged in (auid>=1000 and not unset): "chmod" (chmod, fchmod, fchmodat), "chown" (chown, fchown, fchownat, lchown), "delete" (rename, unlink, rmdir, renameat, unlinkat), "module-remove" (delete_module), "module-load" (init_module, finit_module), "umount" and "umount2"; and also with auid=0 "xattr" (setxattr, fsetxattr, lsetxattr, removexattr, fremovexattr, lremovexattr). By users who logged in, when it fails with EPERM or EACCES: "denied-access" (truncate, ftruncate, creat, open, openat, open_by_handle_at). Of execve: "elevated" (programs that get the user ID or the group ID of root) and "cron" (what cron runs as root or for a user). A call that the machine does not have for the programs of an architecture needs no rule there. |
+| `audit.calls{}.value` | string | Value is the effective value as text. |
+| `audit.calls{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `audit.calls{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+| `audit.settings` | map of setting | Settings are lines that set how the audit system runs: "failure", the value of -f (what the kernel does when it cannot record: 0 silent, 1 a message, 2 a panic), and "immutable" (the last line is -e 2, so that the rules stay until a reboot) and "loginuid_immutable" (--loginuid-immutable), each "yes" or "no". |
+| `audit.settings{}.value` | string | Value is the effective value as text. |
+| `audit.settings{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `audit.settings{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+
+## `auditd`
+
+Auditd are the `auditd` facts: the lines of /etc/audit/auditd.conf, and who can read the log that it names. Nothing is read from the log
+itself. Whether auditd runs, and whether it starts with that file, is a matter of the services and audit facts.
+
+| Path | Type | |
+|---|---|---|
+| `auditd.settings` | map of setting | Settings are lines of auditd.conf, by their name in small letters; of two lines for one setting auditd uses the last. The words that auditd knows are in small letters too. A setting that has no line is there with an empty value and explicit false: what auditd does then is not said. They are local_events, write_logs, log_file, log_group, log_format, flush, freq, max_log_file_action, name_format, space_left, space_left_action, admin_space_left, admin_space_left_action, action_mail_acct, disk_full_action, disk_error_action and overflow_action. write_logs is "no" also after log_format = NOLOG, which turns it off. |
+| `auditd.settings{}.value` | string | Value is the effective value as text. |
+| `auditd.settings{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `auditd.settings{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+| `auditd.log` | map of setting | Log says about the log that log_file names whether ("yes" or "no") no file in its directory has more permissions than 0600 ("mode"), its group is root or the one that log_group names ("group"), and root owns its directory ("directory_owner"). The source says what was found. |
+| `auditd.log{}.value` | string | Value is the effective value as text. |
+| `auditd.log{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `auditd.log{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
 
 ## `banner`
 
