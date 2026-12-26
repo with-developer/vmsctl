@@ -391,7 +391,9 @@ func (r *sshdReader) config(server sshdServer) (c sshdServerConfig, problem stri
 	}
 	settled := map[string]bool{}                     // by the first block for everyone that has the keyword
 	ports, sockets := sshdPorts(c.config), o.sockets // of these two, which one counts is not certain
-	if len(sockets) == 0 {
+	if o.generated {
+		sockets = slices.Concat(sockets, sshdPorts(config)) // without the options of the server
+	} else if len(sockets) == 0 {
 		sockets = ports
 	}
 	for _, m := range p.matches {

@@ -288,6 +288,47 @@ func TestSSHDMatchOnlyPort(t *testing.T) {
 	}
 }
 
+// At boot, sshd-socket-generator of Ubuntu (tried on 24.04 and 26.04) gives ssh.socket the ports of sshd_config, whatever the unit file says. A mounted
+// root does not have what it made.
+func TestSSHDSocketGenerator(t *testing.T) {
+	const pass, unsure = engine.StatusPass, engine.StatusError
+	const generators, quiet = "systemd/system-generators/sshd-socket-generator", "\n LogLevel QUIET\n"
+	const two, other = "Port 22\nPort 2222\nMatch LocalPort 22" + quiet, "Port 2222\nMatch LocalPort 22" + quiet
+	e := builtinEngine(t)
+	for name, tc := range map[string]struct {
+		config, option string
+		files          map[string]string
+		want           engine.Status
+	}{
+		"one of two ports":              {two, "", nil, pass},
+		"the only port":                 {"Port 2222\nMatch LocalPort 2222" + quiet, "", nil, unsure},
+		"the port of the unit file":     {other, "", nil, pass},
+		"no port in the file":           {"Match LocalPort 22" + quiet, "", nil, unsure},
+		"-p, which the socket does not": {"Match LocalPort 22" + quiet, "-p 2222", nil, unsure},
+		"a port of the administrator":   {other, "", map[string]string{"/etc/systemd/system/ssh.socket.d/x.conf": "[Socket]\nListenStream=\nListenStream=22\n"}, unsure},
+		"a drop-in without a port":      {two, "", map[string]string{"/etc/systemd/system/ssh.socket.d/x.conf": "[Socket]\nBacklog=9\n"}, pass},
+		"the generator is masked":       {other, "", map[string]string{"/etc/" + generators: ""}, unsure},
+		"no generator":                  {other, "", map[string]string{"/usr/lib/" + generators: "-"}, unsure},
+	} {
+		m := hostfs.NewMemFS().AddFile(sshdConfig, "LogLevel INFO\n"+tc.config, 0o600, 0, 0).AddFile("/usr/sbin/sshd", elf, 0o755, 0, 0)
+		osRelease(m, "ubuntu 24.04")
+		const units = "/usr/lib/systemd/system/"
+		m.AddFile(units+"ssh.service", "[Service]\nExecStart=/usr/sbin/sshd -D "+tc.option+"\n", 0o644, 0, 0)
+		m.AddFile(units+"ssh.socket", "[Socket]\nListenStream=0.0.0.0:22\nListenStream=[::]:22\n", 0o644, 0, 0).AddSymlink("/etc/systemd/system/sockets.target.wants/ssh.socket", units+"ssh.socket")
+		if tc.files["/usr/lib/"+generators] == "" {
+			m.AddFile("/usr/lib/"+generators, elf, 0o755, 0, 0)
+		}
+		for file, text := range tc.files {
+			if text != "-" {
+				m.AddFile(file, text, 0o644, 0, 0)
+			}
+		}
+		if c := scanChecks(t, e, hostfs.NewTestHost(m, nil, false))["ssh.log-level"]; c.Status != tc.want {
+			t.Errorf("%s: %s, want %s (%s) %+v", name, c.Status, tc.want, c.Reason, c.Evidence)
+		}
+	}
+}
+
 // The blocks win over the options of the command line too, which sshd -T does not get.
 func TestSSHDMatchAllWinsOverOptions(t *testing.T) {
 	const printed = "loglevel QUIET\npermitrootlogin no\n"

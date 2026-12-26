@@ -242,6 +242,24 @@ func TestPAMModuleNotInstalled(t *testing.T) {
 		}
 	}
 
+	// A link to a file system that is not mounted, as a vendor's module in /opt can be, is installed. The same goes for pam_permit.so.
+	for name, tc := range map[string]struct{ link, want string }{
+		"pam_duo.so":    {"/opt/duo/pam_duo.so", "no pam_faillock.so line counts a failed login"},
+		"pam_permit.so": {"/opt/pam/pam_permit.so", "locks"}, // the directory is known, and has no pam_duo.so
+	} {
+		const duo = "auth requisite pam_faillock.so preauth\nauth sufficient pam_duo.so\nauth [success=2 default=ignore] pam_unix.so\nauth [default=die] pam_faillock.so authfail\nauth requisite pam_deny.so\nauth required pam_permit.so\n"
+		m := lockHost(duo, "")
+		for _, module := range []string{"permit", "unix", "faillock", "deny"} {
+			if module := "pam_" + module + ".so"; module != name {
+				m.AddFile(dir+module, "/etc/security/faillock.conf", 0o644, 0, 0)
+			}
+		}
+		m.AddSymlink(dir+name, tc.link)
+		if got, _ := lockoutState(t, m, "login"); !strings.HasPrefix(got, tc.want) {
+			t.Errorf("%s is a link that leads nowhere: %q, want %q", name, got, tc.want)
+		}
+	}
+
 	// The reason says so for a rule for passwords.
 	m := lockHost("", "").AddFile("/etc/pam.d/passwd", "password optional pam_pwquality.so\npassword required pam_unix.so\n", 0o644, 0, 0).AddFile(dir+"pam_permit.so", "", 0o644, 0, 0)
 	if got := pamFacts(t, m).PasswordQuality.Ignored; len(got) != 1 || !strings.HasSuffix(got[0], "passwd:1: the module is not installed, or has nothing for passwords") {

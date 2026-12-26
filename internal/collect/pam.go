@@ -669,7 +669,7 @@ func (r *pamReader) lacksModule(module string) bool {
 				dirs, _, _ = hostfs.Glob(r.fsys, dir)
 			}
 			for _, dir := range dirs {
-				if _, err := r.fsys.Stat(dir + "/security/pam_permit.so"); err == nil {
+				if _, err := r.fsys.Lstat(dir + "/security/pam_permit.so"); err == nil {
 					r.modules = append(r.modules, dir+"/security")
 				}
 			}
@@ -678,9 +678,9 @@ func (r *pamReader) lacksModule(module string) bool {
 			r.modules = append(r.modules, "/lib/security", "/usr/lib/security") // where libpam of Debian looks next
 		}
 	}
-	// One with a path of its own may be on a file system that is not mounted.
+	// One with a path of its own may be on a file system that is not mounted, and so may what a link leads to.
 	return len(r.modules) > 0 && !strings.Contains(module, "/") && !strings.HasSuffix(module, "\r") && !slices.ContainsFunc(r.modules, func(dir string) bool {
-		_, err := r.fsys.Stat(path.Join(dir, module))
+		_, err := r.fsys.Lstat(path.Join(dir, module))
 		return !errors.Is(err, fs.ErrNotExist)
 	})
 }

@@ -45,6 +45,7 @@ type unitSettings struct {
 	dir       string            // WorkingDirectory=, "" for /
 	accept    bool              // a socket's Accept=
 	listens   []string          // a socket's ListenStream=, in order
+	ownPorts  bool              // one of them is not from a file of a package
 	activates string            // the unit a socket, timer or path unit names
 	ownTree   map[string]string // the lines that may give the service another /etc, by setting
 	// noAudit are the lines that keep the service from controlling the audit system, by setting: it is not root then, not that of the
@@ -408,6 +409,7 @@ func (u *unitFiles) parse(s *unitSettings, file string) {
 				s.listens = nil
 			} else {
 				s.listens = append(s.listens, l.value)
+				s.ownPorts = s.ownPorts || !strings.HasPrefix(file, "/usr/lib/") && !strings.HasPrefix(file, "/lib/")
 			}
 		case "Socket.Service":
 			s.activates = l.value

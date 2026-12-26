@@ -37,7 +37,13 @@ type sshdOptions struct {
 	kbd, challenge *facts.Setting
 	// sockets are the ports of the socket units that start the server, which listen instead of it.
 	sockets []string
+	// generated is true when one of them listens on the ports of sshd_config, see sshdSocketGenerator.
+	generated bool
 }
+
+// sshdSocketGenerator is the program of Ubuntu that gives ssh.socket the ports of sshd_config at boot. It leaves what it makes in /run, which a
+// mounted root does not have.
+const sshdSocketGenerator = "systemd/system-generators/sshd-socket-generator"
 
 // sshdPerServer are keywords whose values tell one server from another, and
 // not how it is hardened. When the target starts several servers, the values
@@ -252,10 +258,18 @@ func sshdServers(ctx context.Context, h *hostfs.Host) (servers []sshdServer, fou
 			}
 		}
 	}
+	_, err := h.FS.Lstat("/usr/lib/" + sshdSocketGenerator)
+	_, masked := h.FS.Lstat("/etc/" + sshdSocketGenerator)
+	generator := !h.Live && err == nil && hostfs.IsMissing(masked)
 	for _, server := range s.servers {
 		for _, st := range s.services.Started {
 			if strings.HasSuffix(st.Name, ".socket") && server.unit != "" && s.units.service(st.Name) == server.unit {
-				for _, listens := range s.units.load(st.Name).listens {
+				socket := s.units.load(st.Name)
+				if generator && st.Name == "ssh.socket" && !socket.ownPorts && server.options.file == "" {
+					server.options.generated = true
+					continue
+				}
+				for _, listens := range socket.listens {
 					server.options.sockets = append(server.options.sockets, listens[strings.LastIndexByte(listens, ':')+1:])
 				}
 			}

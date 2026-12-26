@@ -306,6 +306,7 @@ The checks of the umask, su, the lockout, new passwords and the root login of vs
 - **A module that is not installed** gives `module_unknown`, also behind a `-`. `requisite pam_cap.so` between pam_unix and the `authfail` line, without libpam-cap, ends the stack before the failure
   is counted; an installed pam_cap gives a success or `ignore`. A module counts as not installed only when the directory of the modules is there (it has `pam_permit.so`): a mounted root or an image can be without it.
   A module with a path of its own is taken to be there. libpam of Debian and Ubuntu looks in `/lib/security` after its own directory (tried), so a module there is installed.
+  So is a link that leads nowhere: what it leads to, such as a vendor's module in `/opt`, may be on a file system that is not mounted.
 - **A type of rules that a module has no function for** gives the same: pam_rootok for sessions, pam_shells for passwords. The list is from the names in the installed modules.
 - **Sessions**: `pam_limits.so conf=`, `pam_env.so conffile=`, `pam_loginuid.so require_auditd` and `pam_namespace.so require_selinux` fail or are ignored without the file, auditd or SELinux. Both results are tried;
   where the umask depends on them, the check is an `ERROR`. The other modules that let a login pass can fail on a broken system too, which is not tried.
