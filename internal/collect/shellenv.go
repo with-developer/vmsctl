@@ -136,7 +136,8 @@ func (shellEnvCollector) Name() string { return "shell_env" }
 // Version 4 leaves out what a child of the shell runs, and follows TMOUT as well (#657).
 // Version 5 leaves out what a user cannot read, and leaves unknown what a file with a syntax error sets (#661, #664).
 // Version 6 knows that a function with the name of an alias is a syntax error (#675).
-func (shellEnvCollector) Version() int          { return 6 }
+// Version 7 reads the files that SDKMAN lists with find (#652).
+func (shellEnvCollector) Version() int          { return 7 }
 func (shellEnvCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (shellEnvCollector) Type() reflect.Type    { return reflect.TypeFor[ShellEnv]() }
 

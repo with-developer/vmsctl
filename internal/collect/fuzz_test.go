@@ -101,6 +101,7 @@ func addShellSeeds(f *testing.F) {
 	}
 	f.Add([]byte(strings.Repeat("a\n", 5000) + "x=" + strings.Repeat("${a:-", 1100) + "\nPATH=/bin:\\\n.:\\\n/bin\n"))
 	f.Add([]byte("for"))
+	f.Add([]byte("IFS=$'\\n'\nl=($(find \"/etc/profile.d\" -type f -name '*.sh'))\nfor f in \"${l[@]}\"; do . \"$f\"; D=$D:x; done\nIFS=, read -a n <<< \"$(<\"/etc/issue\")\"\nfor x in \"${n[@]}\"; do export \"${x^^}_X=$x\"; done\n"))
 	f.Add([]byte("p() { local IFS=:; local V=${2:-PATH} N d; for d in ${!V}; do N=${N:+$N:}$d; done; export $V=\"$N\"; }\np /a\np /b\n"))
 }
 
