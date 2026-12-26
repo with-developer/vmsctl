@@ -1,0 +1,56 @@
+id: ssh.crypto-policy-client-algorithms
+version: 1
+title: The crypto policy gives the SSH client only the algorithms that the control names
+title_ko: 암호 정책이 SSH 클라이언트에 점검 항목이 정한 알고리즘만 허용함
+severity: high
+description: >-
+  Checks the list of ciphers or MACs that the system-wide crypto policy gives to the client of OpenSSH, in /etc/crypto-policies/back-ends/openssh.config: it has a line for them, and nothing but the algorithms of the parameter `allowed`. The configuration of the client (/etc/ssh/ssh_config and that of each user), which can replace the
+  list, is not looked at. The profile that uses this check says which list and algorithms. Only a profile sets the parameters.
+description_ko: >-
+  시스템 전체 암호 정책이 OpenSSH 클라이언트에 주는 암호나 MAC 목록을 확인합니다. /etc/crypto-policies/back-ends/openssh.config에 해당 줄이 있어야 하고, 매개변수 `allowed`의 알고리즘만 있어야 합니다. 이 목록을 대신할 수 있는 클라이언트 설정(/etc/ssh/ssh_config와 사용자별 설정)은 보지 않습니다. 어느 목록에서 어떤 알고리즘을 허용할지는 이 점검을 쓰는 프로파일이
+  정합니다. 매개변수는 프로파일만 정합니다.
+rationale: >-
+  Both sides agree on an algorithm that each of them has in its list, so one that is not validated is used as soon as the other side asks for it.
+rationale_ko: >-
+  SSH는 양쪽 목록에 모두 있는 알고리즘을 골라 쓰므로, 검증되지 않은 알고리즘이 목록에 있으면 상대가 요청할 때 그대로 사용됩니다.
+remediation: >-
+  Run `update-crypto-policies --set FIPS`. When a file of the policy was changed, reinstall the package crypto-policies first.
+remediation_ko: >-
+  `update-crypto-policies --set FIPS`를 실행하세요. 정책 파일이 바뀌었으면 먼저 crypto-policies 패키지를 다시 설치하세요.
+applies: >-
+  params.list != "" && params.allowed != ""
+params:
+  list: {type: string, default: "", description: "Which list: ciphers or macs", from_profile: required, one_of: [ciphers, macs]}
+  allowed: {type: string, default: "", description: "The algorithms that may be in it, as a regular expression that one name has to match as a whole", from_profile: required, pattern: true}
+failure: >-
+  The crypto policy has no such list for the SSH client, or the list has an algorithm that is not allowed.
+expect: >-
+  crypto_policy.ssh_client[params.list].explicit &&
+  crypto_policy.ssh_client[params.list].value.matches("^(" + params.allowed + ")(,(" + params.allowed + "))*$")
+tests:
+  - name: the policy FIPS
+    params: {list: ciphers, allowed: "aes256-gcm@openssh[.]com|aes256-ctr"}
+    facts:
+      crypto_policy: {ssh_client: {ciphers: {value: "aes256-ctr,aes256-gcm@openssh.com", explicit: true, source: "/etc/crypto-policies/back-ends/openssh.config:1"}}}
+    want: PASS
+  - name: another algorithm
+    params: {list: macs, allowed: hmac-sha2-256}
+    facts:
+      crypto_policy: {ssh_client: {macs: {value: "hmac-sha2-256,hmac-sha1", explicit: true, source: "/etc/crypto-policies/back-ends/openssh.config:2"}}}
+    want: FAIL
+  - name: a list that adds to the defaults
+    params: {list: macs, allowed: hmac-sha2-256}
+    facts:
+      crypto_policy: {ssh_client: {macs: {value: "+hmac-sha2-256", explicit: true, source: "/etc/crypto-policies/back-ends/openssh.config:2"}}}
+    want: FAIL
+  - name: no line
+    params: {list: macs, allowed: hmac-sha2-256}
+    facts:
+      crypto_policy: {ssh_client: {macs: {value: "", explicit: false, source: /etc/crypto-policies/back-ends/openssh.config has no line for it}}}
+    want: FAIL
+  - name: the file cannot be read
+    params: {list: macs, allowed: hmac-sha2-256}
+    input: absent
+    facts:
+      crypto_policy: {ssh_client: {}}
+    want: ERROR

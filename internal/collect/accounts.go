@@ -24,7 +24,7 @@ import (
 
 // All returns every collector, for engine.New.
 func All() []engine.Collector {
-	return []engine.Collector{accountsCollector{}, shadowCollector{}, loginDefsCollector{}, sysctlCollector{}, bootCollector{}, modulesCollector{}, systemdConfCollector{}, limitsCollector{}, sudoCollector{}, sshdCollector{}, otherSSHCollector{}, snmpCollector{}, firewallCollector{}, macCollector{}, auditCollector{}, auditdCollector{}, updatesCollector{}, postfixCollector{}, bindCollector{}, nfsCollector{}, ftpCollector{}, sambaCollector{}, bannerCollector{}, rsyslogCollector{}, pamCollector{}, shellEnvCollector{}, packagesCollector{}, servicesCollector{}, socketsCollector{}, filesystemCollector{}, mountsCollector{}, homesCollector{}, rhostsCollector{}}
+	return []engine.Collector{accountsCollector{}, shadowCollector{}, loginDefsCollector{}, sysctlCollector{}, bootCollector{}, modulesCollector{}, cryptoPolicyCollector{}, systemdConfCollector{}, limitsCollector{}, sudoCollector{}, sshdCollector{}, otherSSHCollector{}, snmpCollector{}, firewallCollector{}, macCollector{}, auditCollector{}, auditdCollector{}, updatesCollector{}, postfixCollector{}, bindCollector{}, nfsCollector{}, ftpCollector{}, sambaCollector{}, bannerCollector{}, rsyslogCollector{}, pamCollector{}, shellEnvCollector{}, packagesCollector{}, servicesCollector{}, socketsCollector{}, filesystemCollector{}, systemFilesCollector{}, mountsCollector{}, homesCollector{}, rhostsCollector{}}
 }
 
 // Accounts are the `accounts` facts: /etc/passwd and /etc/group.

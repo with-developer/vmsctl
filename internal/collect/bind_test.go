@@ -383,7 +383,73 @@ func TestBindOtherFilesHoldNoSecret(t *testing.T) {
 	if text := fmt.Sprintf("%+v %v", *b, f.Skipped); strings.Contains(text, "PLANTED") || len(b.Zones) != 2 || len(f.Skipped) < 3 {
 		t.Error(text)
 	}
-	if !slices.Equal(f.Partial, []string{"zones"}) {
+	if !slices.Equal(f.Partial, []string{"without_crypto_policy", "zones"}) {
 		t.Errorf("partial %v", f.Partial)
+	}
+}
+
+// The options have to include the crypto policy: in the file that BIND is started with, or in one that it includes.
+func TestBindCryptoPolicy(t *testing.T) {
+	const include = "include \"/etc/crypto-policies/back-ends/bind.config\";"
+	policy := func(m *hostfs.MemFS) {
+		m.AddFile("/etc/crypto-policies/back-ends/bind.config", "disable-algorithms \".\" {\nRSASHA1;\n};\n", 0o644, 0, 0)
+	}
+	for _, tt := range []struct {
+		name, text string
+		change     func(*hostfs.MemFS)
+		want       string
+	}{
+		{"as installed", "", policy, ""},
+		{"a comment", "options {\n//" + include + "\n# " + include + "\n/* " + include + " */\n};\n", policy, "/etc/named.conf"},
+		{"outside of the options", include + "\noptions { directory \"/var/named\"; };\n", policy, "/etc/named.conf"},
+		{"in a view", "options { };\nview \"options\" { " + include + " };\n", policy, "/etc/named.conf"},
+		{"in a block below the options", "options { x { " + include + " }; };\n", policy, "/etc/named.conf"},
+		{"a zone with the name options", "zone options { " + include + " };\n", policy, "/etc/named.conf"},
+		{"another file", "options { include \"/etc/crypto-policies/back-ends/bind.config.bak\"; };\n", policy, "/etc/named.conf?"},
+		{"in capital letters", "OPTIONS { INCLUDE \"/etc/crypto-policies/back-ends/bind.config\"; };\n", policy, ""},
+		{"through another file", "include \"/etc/named.options\";\n", func(m *hostfs.MemFS) {
+			policy(m)
+			m.AddFile("/etc/named.options", "options { "+include+" };\n", 0o644, 0, 0)
+		}, ""},
+		{"through a file inside of the options", "options { include \"/etc/named.options\"; };\n", func(m *hostfs.MemFS) {
+			policy(m)
+			m.AddFile("/etc/named.options", include+"\n", 0o644, 0, 0)
+		}, ""},
+		{"the policy cannot be read", "options { " + include + " };\n", func(m *hostfs.MemFS) {
+			policy(m)
+			m.SetError("/etc/crypto-policies/back-ends/bind.config", fsErrPermission)
+		}, "?"},
+		{"another file that BIND is started with", "", func(m *hostfs.MemFS) {
+			policy(m)
+			startNamed(m)
+			m.AddFile("/etc/sysconfig/named", "NAMEDCONF=/etc/other.conf\n", 0o644, 0, 0).AddFile("/etc/other.conf", "options { };\n", 0o644, 0, 0)
+		}, "/etc/other.conf of named.service"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m := bindHost(t, "rocky-9", tt.text)
+			tt.change(m)
+			b, complete := collectBind(t, m)
+			got := strings.Join(b.WithoutCryptoPolicy, "\n")
+			if !complete {
+				got += "?"
+			}
+			if got != tt.want || !b.Installed || !b.Present {
+				t.Errorf("got %q, want %q (%+v)", got, tt.want, b)
+			}
+		})
+	}
+	if b, f := collectOf[Bind](t, bindCollector{}, hostfs.NewMemFS().AddFile("/usr/sbin/x", "x", 0o755, 0, 0), false); b.Installed || len(b.WithoutCryptoPolicy)+len(f.Unknown) != 0 {
+		t.Errorf("without BIND: %+v %+v", b, f)
+	}
+	if _, f := collectOf[Bind](t, bindCollector{}, hostfs.NewMemFS().AddFile("/etc/named.conf", "", 0o640, 0, 0), false); !slices.Equal(f.Unknown, []string{"installed"}) {
+		t.Errorf("a mounted root without programs: %+v", f)
+	}
+	if b, _ := collectBind(t, hostfs.NewMemFS().AddFile("/usr/sbin/named", "x", 0o755, 0, 0)); !b.Installed || b.Present {
+		t.Errorf("without a configuration: %+v", b)
+	}
+	for _, build := range []string{"named-pkcs11", "named-sdb"} {
+		if b, _ := collectBind(t, hostfs.NewMemFS().AddFile("/usr/sbin/"+build, "x", 0o755, 0, 0)); !b.Installed {
+			t.Errorf("%s: %+v", build, b)
+		}
 	}
 }

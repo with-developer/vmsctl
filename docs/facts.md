@@ -131,6 +131,8 @@ hostfs.ReadBindConfig keeps no string from them.
 |---|---|---|
 | `bind.present` | bool | Present is false when there is no named.conf where BIND looks for it. |
 | `bind.started` | bool | Started is true when something is seen that starts BIND, by any name. |
+| `bind.installed` | bool | Installed is true when there is a program of BIND, or something that starts one. |
+| `bind.without_crypto_policy` | list of string | WithoutCryptoPolicy are the configurations whose options do not include the crypto policy of the system (/etc/crypto-policies/back-ends/bind.config), as the file and what starts BIND with it. |
 | `bind.zones` | list of object | Zones are the primary, secondary and mirror zones, with what applies to each. |
 | `bind.zones[].name` | string |  |
 | `bind.zones[].type` | string | primary, master, secondary, slave or mirror |
@@ -160,6 +162,35 @@ audit_backlog_limit, init_on_free, noexec, page_poison, pti, systemd.confirm_spa
 | `boot.processor{}.value` | string | Value is the effective value as text. |
 | `boot.processor{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `boot.processor{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+
+## `crypto_policy`
+
+CryptoPolicy are the `crypto_policy` facts: whether the kernel runs in FIPS mode, and what the system-wide crypto policy of Enterprise Linux
+(/etc/crypto-policies, update-crypto-policies(8)) allows. vmsctl reads the files and does not run update-crypto-policies, whose --check writes into a
+temporary directory. BIND is in the facts `bind`.
+
+| Path | Type | |
+|---|---|---|
+| `crypto_policy.settings` | map of setting | Settings has fips_enabled, policy and applied. fips_enabled is crypto.fips_enabled of the running kernel: "1" when it is in FIPS mode; it is not determined for a mounted root, and not there for a container image. policy is the policy that is configured, as update-crypto-policies --show prints it: FIPS, or with its subpolicies FIPS:OSPP. applied is the policy that the files of the programs were last made from (state/current). |
+| `crypto_policy.settings{}.value` | string | Value is the effective value as text. |
+| `crypto_policy.settings{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `crypto_policy.settings{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+| `crypto_policy.hashes` | list of string | Hashes are the hash algorithms that the policy allows for all programs (the line "hash" of state/CURRENT.pol). |
+| `crypto_policy.weak_hashes` | list of string | WeakHashes are those of SHA-1, of less than 224 bits and of a kind that is not known, in any line for hash algorithms but the one for the signatures of packages (hash@rpm), for which the policy FIPS itself has SHA-1: each as "SHA1 (file:line)". |
+| `crypto_policy.min_rsa_size` | int | MinRSASize is the smallest RSA key in bits, the lowest of all lines; 0 when no line says so. |
+| `crypto_policy.not_fips` | list of string | NotFIPS is what differs from the policy FIPS as the package brings it: another policy in config or state, a file of a program in back-ends that is not the link to the one in /usr/share/crypto-policies/FIPS, one that is missing or that the policy does not have, a file in local.d that would be added to one, a policy FIPS of the host's own, or a file in /usr/share/crypto-policies/FIPS that is not the one of the package (by the checksum in the rpm database). Partial when something could not be compared. |
+| `crypto_policy.ssh_server` | map of setting | SSHServer has the lists of algorithms that the policy gives to the server of OpenSSH: ciphers and macs. "" and explicit false without a line. |
+| `crypto_policy.ssh_server{}.value` | string | Value is the effective value as text. |
+| `crypto_policy.ssh_server{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `crypto_policy.ssh_server{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+| `crypto_policy.ssh_client` | map of setting | SSHClient has those that it gives to the client. |
+| `crypto_policy.ssh_client{}.value` | string | Value is the effective value as text. |
+| `crypto_policy.ssh_client{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `crypto_policy.ssh_client{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+| `crypto_policy.uses` | map of setting | Uses says whether the configuration of a program takes the policy: "yes", "no" or "not installed". openssl is "yes" when /etc/pki/tls/openssl.cnf includes the file in the section that OpenSSL uses for the defaults of TLS, and libreswan when /etc/ipsec.conf includes it. |
+| `crypto_policy.uses{}.value` | string | Value is the effective value as text. |
+| `crypto_policy.uses{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `crypto_policy.uses{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
 
 ## `filesystem`
 
@@ -828,6 +859,73 @@ Sysctl are the `sysctl` facts: the kernel parameters that checks read (sysctlKey
 | `sysctl.saved{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `sysctl.saved{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
 | `sysctl.saved_not_applied` | list of string | SavedNotApplied are the parameters of Saved that no line surely sets at boot: the only lines are in a file that another one hides, in one that not every tool reads (a hidden file, an /etc/sysctl.conf that no link in sysctl.d leads to), or are wildcards, or a line takes the value out again, or ufw sets another value when it starts. |
+
+## `system_files`
+
+SystemFiles are the `system_files` facts: the commands and libraries of the system that others than root own or can write, and the owners of
+cron's configuration.
+
+| Path | Type | |
+|---|---|---|
+| `system_files.commands` | object | Commands are everything in /bin, /sbin, /usr/bin, /usr/sbin, /usr/libexec, /usr/local/bin and /usr/local/sbin, the directories too. A symbolic link counts as what it leads to, wherever that is, with all that is in it when it is a directory. |
+| `system_files.commands.writable` | list of object | Writable are those that their group or everybody can write. |
+| `system_files.commands.writable[].path` | string | where it was found, for what a symbolic link leads to |
+| `system_files.commands.writable[].type` | string | file, dir, symlink, socket, fifo, char, block |
+| `system_files.commands.writable[].mode` | string | Mode is the permission and special bits in octal, e.g. "0775". |
+| `system_files.commands.writable[].uid` | int |  |
+| `system_files.commands.writable[].gid` | int |  |
+| `system_files.commands.writable[].owner` | string | "" when the uid has no name |
+| `system_files.commands.writable[].group` | string | "" when the gid has no name |
+| `system_files.commands.other_owner` | list of object | OtherOwner are those that root does not own. |
+| `system_files.commands.other_owner[].path` | string | where it was found, for what a symbolic link leads to |
+| `system_files.commands.other_owner[].type` | string | file, dir, symlink, socket, fifo, char, block |
+| `system_files.commands.other_owner[].mode` | string | Mode is the permission and special bits in octal, e.g. "0775". |
+| `system_files.commands.other_owner[].uid` | int |  |
+| `system_files.commands.other_owner[].gid` | int |  |
+| `system_files.commands.other_owner[].owner` | string | "" when the uid has no name |
+| `system_files.commands.other_owner[].group` | string | "" when the gid has no name |
+| `system_files.commands.other_group` | list of object | OtherGroup are those whose group is not root. |
+| `system_files.commands.other_group[].path` | string | where it was found, for what a symbolic link leads to |
+| `system_files.commands.other_group[].type` | string | file, dir, symlink, socket, fifo, char, block |
+| `system_files.commands.other_group[].mode` | string | Mode is the permission and special bits in octal, e.g. "0775". |
+| `system_files.commands.other_group[].uid` | int |  |
+| `system_files.commands.other_group[].gid` | int |  |
+| `system_files.commands.other_group[].owner` | string | "" when the uid has no name |
+| `system_files.commands.other_group[].group` | string | "" when the gid has no name |
+| `system_files.libraries` | object | Libraries are the directories in /lib, /lib64, /usr/lib and /usr/lib64, themselves too, and the regular files there with .so in their name. Directories that a symbolic link leads to are looked at for writable alone. |
+| `system_files.libraries.writable` | list of object | Writable are those that their group or everybody can write. |
+| `system_files.libraries.writable[].path` | string | where it was found, for what a symbolic link leads to |
+| `system_files.libraries.writable[].type` | string | file, dir, symlink, socket, fifo, char, block |
+| `system_files.libraries.writable[].mode` | string | Mode is the permission and special bits in octal, e.g. "0775". |
+| `system_files.libraries.writable[].uid` | int |  |
+| `system_files.libraries.writable[].gid` | int |  |
+| `system_files.libraries.writable[].owner` | string | "" when the uid has no name |
+| `system_files.libraries.writable[].group` | string | "" when the gid has no name |
+| `system_files.libraries.other_owner` | list of object | OtherOwner are those that root does not own. |
+| `system_files.libraries.other_owner[].path` | string | where it was found, for what a symbolic link leads to |
+| `system_files.libraries.other_owner[].type` | string | file, dir, symlink, socket, fifo, char, block |
+| `system_files.libraries.other_owner[].mode` | string | Mode is the permission and special bits in octal, e.g. "0775". |
+| `system_files.libraries.other_owner[].uid` | int |  |
+| `system_files.libraries.other_owner[].gid` | int |  |
+| `system_files.libraries.other_owner[].owner` | string | "" when the uid has no name |
+| `system_files.libraries.other_owner[].group` | string | "" when the gid has no name |
+| `system_files.libraries.other_group` | list of object | OtherGroup are those whose group is not root. |
+| `system_files.libraries.other_group[].path` | string | where it was found, for what a symbolic link leads to |
+| `system_files.libraries.other_group[].type` | string | file, dir, symlink, socket, fifo, char, block |
+| `system_files.libraries.other_group[].mode` | string | Mode is the permission and special bits in octal, e.g. "0775". |
+| `system_files.libraries.other_group[].uid` | int |  |
+| `system_files.libraries.other_group[].gid` | int |  |
+| `system_files.libraries.other_group[].owner` | string | "" when the uid has no name |
+| `system_files.libraries.other_group[].group` | string | "" when the gid has no name |
+| `system_files.has_cron` | bool | HasCron is true when /etc has something whose name begins with cron. |
+| `system_files.cron` | list of object | Cron are the files and directories of /etc whose name begins with cron, all of them, but not what is in the directories. A symbolic link is there twice: itself, and with the owner and group of what it leads to. |
+| `system_files.cron[].path` | string | where it was found, for what a symbolic link leads to |
+| `system_files.cron[].type` | string | file, dir, symlink, socket, fifo, char, block |
+| `system_files.cron[].mode` | string | Mode is the permission and special bits in octal, e.g. "0775". |
+| `system_files.cron[].uid` | int |  |
+| `system_files.cron[].gid` | int |  |
+| `system_files.cron[].owner` | string | "" when the uid has no name |
+| `system_files.cron[].group` | string | "" when the gid has no name |
 
 ## `systemd_conf`
 

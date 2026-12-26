@@ -141,10 +141,8 @@ func readRPM(ctx context.Context, fsys hostfs.FS) (string, engine.Facts, error) 
 	return "", engine.Facts{}, nil
 }
 
-// readRPMDatabase reads an rpm database with parse. Changes still in the write-ahead
-// log or a rollback journal of a SQLite database are not in the file yet: the
-// list may be outdated.
-func readRPMDatabase(ctx context.Context, fsys hostfs.FS, rdb rpmDatabase) (engine.Facts, error) {
+// rpmPackages reads an rpm database with parse.
+func rpmPackages(ctx context.Context, fsys hostfs.FS, rdb rpmDatabase) ([]rpmPackage, error) {
 	db := rdb.path
 	// rpm may be writing the live database: read it again when its size or
 	// time changed while it was read, so the pages are not from two states.
@@ -152,30 +150,54 @@ func readRPMDatabase(ctx context.Context, fsys hostfs.FS, rdb rpmDatabase) (engi
 	for attempt := 0; ; attempt++ {
 		before, err := fsys.Stat(db)
 		if err != nil {
-			return engine.Facts{}, err
+			return nil, err
 		}
 		if data, err = hostfs.ReadLargeFile(fsys, db, maxRPMDB); err != nil {
-			return engine.Facts{}, err
+			return nil, err
 		}
 		after, err := fsys.Stat(db)
 		if err != nil {
-			return engine.Facts{}, err
+			return nil, err
 		}
 		if before.Size == after.Size && before.ModTime.Equal(after.ModTime) {
 			break
 		}
 		if attempt == 2 {
-			return engine.Facts{}, fmt.Errorf("%s: changed while being read (is rpm running?)", db)
+			return nil, fmt.Errorf("%s: changed while being read (is rpm running?)", db)
 		}
 		select { // let a transaction go on before reading again
 		case <-ctx.Done():
-			return engine.Facts{}, ctx.Err()
+			return nil, ctx.Err()
 		case <-time.After(time.Duration(attempt+1) * 500 * time.Millisecond):
 		}
 	}
 	pkgs, err := rdb.parse(data)
 	if err != nil {
-		return engine.Facts{}, fmt.Errorf("%s: %w", db, err)
+		return nil, fmt.Errorf("%s: %w", db, err)
+	}
+	return pkgs, nil
+}
+
+// rpmPending returns a file with changes that an rpm database does not have yet, "" for none.
+func rpmPending(fsys hostfs.FS) string {
+	for _, db := range rpmDatabases {
+		for _, suffix := range db.pending {
+			if fi, err := fsys.Stat(db.path + suffix); err == nil && fi.Size > 0 {
+				return db.path + suffix
+			}
+		}
+	}
+	return ""
+}
+
+// readRPMDatabase reads the packages of an rpm database. Changes still in the write-ahead
+// log or a rollback journal of a SQLite database are not in the file yet: the
+// list may be outdated.
+func readRPMDatabase(ctx context.Context, fsys hostfs.FS, rdb rpmDatabase) (engine.Facts, error) {
+	db := rdb.path
+	pkgs, err := rpmPackages(ctx, fsys, rdb)
+	if err != nil {
+		return engine.Facts{}, err
 	}
 	p := &Packages{Manager: "rpm", Installed: map[string][]Package{}}
 	for _, pkg := range pkgs {

@@ -1,0 +1,45 @@
+id: kernel.fips-enabled
+version: 1
+title: The kernel runs in FIPS mode
+title_ko: 커널이 FIPS 모드로 동작함
+severity: high
+description: >-
+  Checks that the running kernel is in FIPS mode (crypto.fips_enabled is 1), in which the kernel and the libraries for cryptography use only the algorithms that FIPS 140 allows and test themselves at the start. A kernel without the setting has no
+  such mode and fails. For a mounted root it is not known whether the kernel will run in it: ERROR. Not applicable to a container image. That the modules of the installed version are validated is not checked.
+description_ko: >-
+  실행 중인 커널이 FIPS 모드인지(crypto.fips_enabled가 1인지) 확인합니다. 이 모드에서는 커널과 암호 라이브러리가 FIPS 140이 허용하는 알고리즘만 사용하고 시작할 때 자체 시험을 합니다. 이 설정이 없는 커널에는 FIPS 모드가 없으므로 실패합니다. 마운트한 루트에서는 커널이 어떤
+  모드로 동작할지 알 수 없어 ERROR입니다. 컨테이너 이미지에는 해당하지 않습니다. 설치된 버전의 암호 모듈이 인증을 받았는지는 확인하지 않습니다.
+rationale: >-
+  Without it, programs may use cryptography that nobody has validated, and that a standard for federal systems does not accept.
+rationale_ko: >-
+  FIPS 모드가 아니면 프로그램이 검증되지 않은 암호 알고리즘을 사용할 수 있습니다. 미국 연방 시스템의 기준은 이런 암호를 인정하지 않습니다.
+remediation: >-
+  Install the system with `fips=1` among the arguments of the installer's kernel. Turning the mode on later (`fips-mode-setup --enable` and a reboot) passes this check, but keys that were made before it may not be as the standard asks.
+remediation_ko: >-
+  설치 프로그램의 커널 인자에 `fips=1`을 추가해 시스템을 설치하세요. 설치한 뒤에 켜도(`fips-mode-setup --enable` 후 재부팅) 이 점검은 통과하지만, 그 전에 만든 키는 기준을 충족하지 않을 수 있습니다.
+applies: >-
+  !target.image
+failure: >-
+  The running kernel is not in FIPS mode.
+expect: >-
+  crypto_policy.settings.fips_enabled.value == "1"
+tests:
+  - name: in FIPS mode
+    facts:
+      crypto_policy: {settings: {fips_enabled: {value: "1", explicit: true, source: /proc/sys/crypto/fips_enabled}}}
+    want: PASS
+  - name: not in FIPS mode
+    facts:
+      crypto_policy: {settings: {fips_enabled: {value: "0", explicit: true, source: /proc/sys/crypto/fips_enabled}}}
+    want: FAIL
+  - name: a mounted root
+    input: absent
+    facts:
+      target: {live: false}
+      crypto_policy: {settings: {}}
+    want: ERROR
+  - name: a container image
+    facts:
+      target: {image: true}
+      crypto_policy: {settings: {}}
+    want: NOT_APPLICABLE

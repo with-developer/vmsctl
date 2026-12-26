@@ -1,0 +1,43 @@
+id: services.crypto-policy-unchanged
+version: 1
+title: Nothing overrides the FIPS crypto policy
+title_ko: FIPS 암호 정책을 덮어쓰는 것이 없음
+severity: high
+description: >-
+  Checks that the files that programs get from the system-wide crypto policy are those of the policy FIPS as the package crypto-policies brings it: every file in /etc/crypto-policies/back-ends is a link to the one in
+  /usr/share/crypto-policies/FIPS (that of NSS may be a copy), none is missing or added, nothing in /etc/crypto-policies/local.d or a policy of the host's own changes them, and the files that are used have the checksums in the rpm database. vmsctl does not run
+  `update-crypto-policies --check`, which writes temporary files. When something cannot be compared, such as a state/CURRENT.pol that was changed after the policy was applied, or files without a checksum, the result is ERROR.
+description_ko: >-
+  프로그램이 시스템 전체 암호 정책에서 받는 파일이 crypto-policies 패키지가 설치한 FIPS 정책 그대로인지 확인합니다. /etc/crypto-policies/back-ends의 모든 파일이 /usr/share/crypto-policies/FIPS의 파일을 가리키는 링크여야 하고(NSS 파일은 복사본도 가능), 누락되거나 추가된 파일이 없어야 하며,
+  /etc/crypto-policies/local.d나 호스트가 직접 만든 정책이 내용을 바꾸지 않아야 하고, 사용되는 파일의 체크섬이 rpm 데이터베이스와 같아야 합니다. `update-crypto-policies --check`는 임시 파일을 쓰기 때문에 실행하지 않습니다. 정책을 적용한 뒤에 바뀐 state/CURRENT.pol이나 체크섬이 없는 파일처럼 비교할 수
+  없는 것이 있으면 ERROR입니다.
+rationale: >-
+  A single file that somebody replaced gives one program its own algorithms, while the name of the policy still says FIPS.
+rationale_ko: >-
+  파일 하나만 바꿔도 정책 이름은 FIPS인 채로 프로그램 하나가 다른 알고리즘을 쓰게 됩니다.
+remediation: >-
+  Take away the files in /etc/crypto-policies/local.d and /etc/crypto-policies/policies that change the policy, reinstall the package when one of its files was changed (`dnf reinstall crypto-policies`), and run `update-crypto-policies --set FIPS`.
+remediation_ko: >-
+  /etc/crypto-policies/local.d와 /etc/crypto-policies/policies에서 정책을 바꾸는 파일을 지우고, 패키지의 파일이 바뀌었으면 다시 설치한 뒤(`dnf reinstall crypto-policies`) `update-crypto-policies --set FIPS`를 실행하세요.
+violations:
+  over: crypto_policy.not_fips
+  as: d
+  where: "true"
+  key: d
+  text: d
+  allow_empty: true
+tests:
+  - name: as the package brings it
+    facts:
+      crypto_policy: {not_fips: []}
+    want: PASS
+  - name: a file that was replaced
+    facts:
+      crypto_policy: {not_fips: ["/etc/crypto-policies/back-ends/openssl.config is not a link to /usr/share/crypto-policies/FIPS/openssl.txt"]}
+    want: FAIL
+  - name: something could not be compared
+    input: incomplete
+    incomplete: [crypto_policy]
+    facts:
+      crypto_policy: {not_fips: []}
+    want: ERROR

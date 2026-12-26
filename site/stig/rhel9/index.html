@@ -4,15 +4,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>RHEL 9 STIG: the 296 controls vmsctl checks, and how to fix them — vmsctl</title>
-<meta name="description" content="The 296 controls of the DISA STIG for Red Hat Enterprise Linux 9 (V2R10) that vmsctl checks on a server: what each one looks at, why it matters and how to fix it. Not a complete STIG assessment.">
+<title>RHEL 9 STIG: the 317 controls vmsctl checks, and how to fix them — vmsctl</title>
+<meta name="description" content="The 317 controls of the DISA STIG for Red Hat Enterprise Linux 9 (V2R10) that vmsctl checks on a server: what each one looks at, why it matters and how to fix it. Not a complete STIG assessment.">
 <meta name="color-scheme" content="light dark">
 <link rel="canonical" href="https://with-developer.github.io/vmsctl/stig/rhel9/">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="vmsctl">
 <meta property="og:locale" content="en_US">
-<meta property="og:title" content="RHEL 9 STIG: the 296 controls vmsctl checks, and how to fix them — vmsctl">
-<meta property="og:description" content="The 296 controls of the DISA STIG for Red Hat Enterprise Linux 9 (V2R10) that vmsctl checks on a server: what each one looks at, why it matters and how to fix it. Not a complete STIG assessment.">
+<meta property="og:title" content="RHEL 9 STIG: the 317 controls vmsctl checks, and how to fix them — vmsctl">
+<meta property="og:description" content="The 317 controls of the DISA STIG for Red Hat Enterprise Linux 9 (V2R10) that vmsctl checks on a server: what each one looks at, why it matters and how to fix it. Not a complete STIG assessment.">
 <meta property="og:url" content="https://with-developer.github.io/vmsctl/stig/rhel9/">
 <link rel="stylesheet" href="../../style.css">
 </head>
@@ -28,8 +28,8 @@
 </header>
 <main>
 <article class="wrap doc">
-<h1>RHEL 9 STIG: the 296 controls vmsctl checks</h1>
-<p class="lead">These are 296 of the 445 controls of the DISA Security Technical Implementation Guide for Red Hat Enterprise Linux 9 (V2R10) that <code>vmsctl</code> can decide by reading the host, each with what it looks at, why it matters and how to fix it. <strong>This is not a complete STIG assessment:</strong> the other controls (the owners and modes of commands and libraries, FIPS and the crypto policies, the graphical session, ...) are not checked yet. The control IDs and importance are the STIG's, a US government work; the titles and texts are vmsctl's own. A check is mapped only when it decides what the STIG requires, or more; the documentation lists the few differences. It applies to RHEL 9 and its rebuilds Rocky Linux 9 and AlmaLinux 9; on any other host every control is not applicable.</p>
+<h1>RHEL 9 STIG: the 317 controls vmsctl checks</h1>
+<p class="lead">These are 317 of the 445 controls of the DISA Security Technical Implementation Guide for Red Hat Enterprise Linux 9 (V2R10) that <code>vmsctl</code> can decide by reading the host, each with what it looks at, why it matters and how to fix it. <strong>This is not a complete STIG assessment:</strong> the other controls (the owners and modes of commands and libraries, FIPS and the crypto policies, the graphical session, ...) are not checked yet. The control IDs and importance are the STIG's, a US government work; the titles and texts are vmsctl's own. A check is mapped only when it decides what the STIG requires, or more; the documentation lists the few differences. It applies to RHEL 9 and its rebuilds Rocky Linux 9 and AlmaLinux 9; on any other host every control is not applicable.</p>
 <pre class="cmd" tabindex="0"><code>curl -fsSL https://raw.githubusercontent.com/with-developer/vmsctl/main/install.sh | sh
 sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p class="muted">Every result carries its evidence (the value, the file and the line); <code>vmsctl explain RHEL-09-255045</code> prints a control in the terminal. What the profile covers: <a href="https://github.com/with-developer/vmsctl/blob/main/docs/stig.md">docs/stig.md</a>. About the tool: <a href="../../">vmsctl</a>.</p>
@@ -86,6 +86,7 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <li><a href="#rhel-09-215095"><b>RHEL-09-215095</b> A mail command (s-nail) is installed</a></li>
 <li><a href="#rhel-09-215100"><b>RHEL-09-215100</b> The system-wide crypto policies are installed</a></li>
 <li><a href="#rhel-09-215101"><b>RHEL-09-215101</b> Postfix is installed, to send mail about audit failures</a></li>
+<li><a href="#rhel-09-215105"><b>RHEL-09-215105</b> The system-wide crypto policy is FIPS</a></li>
 <li><a href="#rhel-09-231010"><b>RHEL-09-231010</b> /home has a file system of its own</a></li>
 <li><a href="#rhel-09-231015"><b>RHEL-09-231015</b> /tmp has a file system of its own</a></li>
 <li><a href="#rhel-09-231020"><b>RHEL-09-231020</b> /var has a file system of its own</a></li>
@@ -123,6 +124,9 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <li><a href="#rhel-09-231185"><b>RHEL-09-231185</b> /var/tmp is mounted with nosuid, so setuid and setgid bits have no effect</a></li>
 <li><a href="#rhel-09-231195"><b>RHEL-09-231195</b> The kernel module for the file system cramfs cannot be loaded</a></li>
 <li><a href="#rhel-09-231200"><b>RHEL-09-231200</b> Local disks other than that of / are mounted with nodev, so device files do not work</a></li>
+<li><a href="#rhel-09-232010"><b>RHEL-09-232010</b> Only root can change the system&#39;s commands</a></li>
+<li><a href="#rhel-09-232015"><b>RHEL-09-232015</b> Only root can add files to the library directories</a></li>
+<li><a href="#rhel-09-232020"><b>RHEL-09-232020</b> Only root can change the libraries</a></li>
 <li><a href="#rhel-09-232025"><b>RHEL-09-232025</b> /var/log is not writable by others (0755 or stricter)</a></li>
 <li><a href="#rhel-09-232030"><b>RHEL-09-232030</b> /var/log/messages is not readable by everyone (0640 or stricter)</a></li>
 <li><a href="#rhel-09-232035"><b>RHEL-09-232035</b> The audit tools and rsyslogd are not writable by others (0755 or stricter)</a></li>
@@ -155,8 +159,16 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <li><a href="#rhel-09-232175"><b>RHEL-09-232175</b> /var/log has the group root</a></li>
 <li><a href="#rhel-09-232180"><b>RHEL-09-232180</b> root owns /var/log/messages</a></li>
 <li><a href="#rhel-09-232185"><b>RHEL-09-232185</b> /var/log/messages has the group root</a></li>
+<li><a href="#rhel-09-232190"><b>RHEL-09-232190</b> root owns the system&#39;s commands</a></li>
+<li><a href="#rhel-09-232195"><b>RHEL-09-232195</b> The group of the system&#39;s commands is root or one of the system</a></li>
+<li><a href="#rhel-09-232200"><b>RHEL-09-232200</b> root owns the libraries</a></li>
+<li><a href="#rhel-09-232205"><b>RHEL-09-232205</b> The group of the libraries is root</a></li>
+<li><a href="#rhel-09-232210"><b>RHEL-09-232210</b> root owns the library directories</a></li>
+<li><a href="#rhel-09-232215"><b>RHEL-09-232215</b> The group of the library directories is root or one of the system</a></li>
 <li><a href="#rhel-09-232220"><b>RHEL-09-232220</b> root owns the audit tools and rsyslogd</a></li>
 <li><a href="#rhel-09-232225"><b>RHEL-09-232225</b> The audit tools and rsyslogd have the group root</a></li>
+<li><a href="#rhel-09-232230"><b>RHEL-09-232230</b> root owns cron&#39;s configuration</a></li>
+<li><a href="#rhel-09-232235"><b>RHEL-09-232235</b> The group of cron&#39;s configuration is root</a></li>
 <li><a href="#rhel-09-232270"><b>RHEL-09-232270</b> Only root can use /etc/shadow (mode 0000)</a></li>
 <li><a href="#rhel-09-251010"><b>RHEL-09-251010</b> firewalld is installed</a></li>
 <li><a href="#rhel-09-251015"><b>RHEL-09-251015</b> firewalld is running</a></li>
@@ -192,6 +204,10 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <li><a href="#rhel-09-255040"><b>RHEL-09-255040</b> SSH allows no empty passwords</a></li>
 <li><a href="#rhel-09-255045"><b>RHEL-09-255045</b> SSH does not let root log in</a></li>
 <li><a href="#rhel-09-255050"><b>RHEL-09-255050</b> SSH uses PAM</a></li>
+<li><a href="#rhel-09-255064"><b>RHEL-09-255064</b> The crypto policy gives the SSH client only validated ciphers</a></li>
+<li><a href="#rhel-09-255065"><b>RHEL-09-255065</b> The SSH server uses only the validated ciphers of the crypto policy</a></li>
+<li><a href="#rhel-09-255070"><b>RHEL-09-255070</b> The crypto policy gives the SSH client only validated MACs</a></li>
+<li><a href="#rhel-09-255075"><b>RHEL-09-255075</b> The SSH server uses only the validated MACs of the crypto policy</a></li>
 <li><a href="#rhel-09-255080"><b>RHEL-09-255080</b> SSH trusts no host in place of its users</a></li>
 <li><a href="#rhel-09-255085"><b>RHEL-09-255085</b> SSH users cannot set environment variables of the server</a></li>
 <li><a href="#rhel-09-255090"><b>RHEL-09-255090</b> SSH renews session keys after an amount of data and a time</a></li>
@@ -331,6 +347,11 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <li><a href="#rhel-09-654265"><b>RHEL-09-654265</b> The kernel stops the host when it cannot record audit events</a></li>
 <li><a href="#rhel-09-654270"><b>RHEL-09-654270</b> The login that audit records name cannot be changed</a></li>
 <li><a href="#rhel-09-654275"><b>RHEL-09-654275</b> The audit rules cannot be changed until a reboot</a></li>
+<li><a href="#rhel-09-671010"><b>RHEL-09-671010</b> The kernel runs in FIPS mode</a></li>
+<li><a href="#rhel-09-671020"><b>RHEL-09-671020</b> Libreswan takes the system-wide crypto policy</a></li>
+<li><a href="#rhel-09-672020"><b>RHEL-09-672020</b> Nothing overrides the FIPS crypto policy</a></li>
+<li><a href="#rhel-09-672050"><b>RHEL-09-672050</b> BIND takes the system-wide crypto policy</a></li>
+<li><a href="#rhel-09-672055"><b>RHEL-09-672055</b> OpenSSL takes the system-wide crypto policy</a></li>
 </ul>
 </nav>
 <section class="control" id="rhel-09-211040">
@@ -906,6 +927,16 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p class="muted">Values used for this control: <code>package</code> = <code>postfix</code></p>
 </div>
 </section>
+<section class="control" id="rhel-09-215105">
+<h2><span class="cid">RHEL-09-215105</span> The system-wide crypto policy is FIPS</h2>
+<p class="meta">Importance <b class="sev-high">high (CAT I)</b></p>
+<div class="check">
+<h3><code>services.crypto-policy-fips</code> The system-wide crypto policy is FIPS</h3>
+<p>Checks the system-wide crypto policy of Enterprise Linux (/etc/crypto-policies): the policy that is configured and the one that was last applied are FIPS without a subpolicy, and what was applied allows the hash algorithms of FIPS 140-3 (SHA-2 with 224 to 512 bits, SHA-3 with 256 to 512, SHAKE-256), none with SHA-1 or less than 224 bits, and no RSA key with less than 2048 bits. SHA-1 in the line for the signatures of packages (hash@rpm) does not count, as the policy FIPS itself has it. Whether the kernel runs in FIPS mode is another check (kernel.fips-enabled).</p>
+<p><b>Why it matters.</b> The policy sets the algorithms of OpenSSL, GnuTLS, NSS, OpenSSH, BIND, Kerberos and Libreswan in one place. With another one than FIPS they offer algorithms that the standard does not accept.</p>
+<p><b>How to fix it.</b> Run <code>update-crypto-policies --set FIPS</code> and restart the system. Programs and keys that need SHA-1 or a small key stop working.</p>
+</div>
+</section>
 <section class="control" id="rhel-09-231010">
 <h2><span class="cid">RHEL-09-231010</span> /home has a file system of its own</h2>
 <p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
@@ -1336,6 +1367,38 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p class="muted">Values used for this control: <code>kind</code> = <code>partition</code>, <code>option</code> = <code>nodev</code></p>
 </div>
 </section>
+<section class="control" id="rhel-09-232010">
+<h2><span class="cid">RHEL-09-232010</span> Only root can change the system&#39;s commands</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>files.commands-not-writable</code> Commands of the system can be written by root only</h3>
+<p>Lists the commands of the system that their group or every user can write. They are everything in /bin, /sbin, /usr/bin, /usr/sbin, /usr/libexec, /usr/local/bin and /usr/local/sbin, and what symbolic links there lead to. Mounts of the network and of FUSE are not looked at: when there is one in these directories, or something cannot be read, the result is ERROR unless a file fails.</p>
+<p><b>Why it matters.</b> root and the services of the system run these programs. Whoever can change one of them runs code with their rights.</p>
+<p><b>How to fix it.</b> Run <code>chmod go-w</code> on each listed file or directory. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back its mode.</p>
+</div>
+</section>
+<section class="control" id="rhel-09-232015">
+<h2><span class="cid">RHEL-09-232015</span> Only root can add files to the library directories</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>files.libraries-not-writable</code> Libraries of the system can be written by root only</h3>
+<p>Lists the libraries of the system that their group or every user can write. The parameter <code>what</code> says which: <code>directories</code> are those in /lib, /lib64, /usr/lib and /usr/lib64, and <code>files</code> the files there with .so in their name. Mounts of the network and of FUSE are not looked at: when there is one in these directories, or something cannot be read, the result is ERROR unless a file fails. The profile that uses this check says what to look at. Only a profile sets the parameter.</p>
+<p><b>Why it matters.</b> Every program loads these libraries, those that root runs too. Whoever can change one of them, or put another in its place, runs code with their rights.</p>
+<p><b>How to fix it.</b> Run <code>chmod go-w</code> on each listed file or directory. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back its mode.</p>
+<p class="muted">Values used for this control: <code>what</code> = <code>directories</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-232020">
+<h2><span class="cid">RHEL-09-232020</span> Only root can change the libraries</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>files.libraries-not-writable</code> Libraries of the system can be written by root only</h3>
+<p>Lists the libraries of the system that their group or every user can write. The parameter <code>what</code> says which: <code>directories</code> are those in /lib, /lib64, /usr/lib and /usr/lib64, and <code>files</code> the files there with .so in their name. Mounts of the network and of FUSE are not looked at: when there is one in these directories, or something cannot be read, the result is ERROR unless a file fails. The profile that uses this check says what to look at. Only a profile sets the parameter.</p>
+<p><b>Why it matters.</b> Every program loads these libraries, those that root runs too. Whoever can change one of them, or put another in its place, runs code with their rights.</p>
+<p><b>How to fix it.</b> Run <code>chmod go-w</code> on each listed file or directory. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back its mode.</p>
+<p class="muted">Values used for this control: <code>what</code> = <code>files</code></p>
+</div>
+</section>
 <section class="control" id="rhel-09-232025">
 <h2><span class="cid">RHEL-09-232025</span> /var/log is not writable by others (0755 or stricter)</h2>
 <p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
@@ -1685,6 +1748,70 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p class="muted">Values used for this control: <code>group</code> = <code>root</code>, <code>missing</code> = <code>not_applicable</code>, <code>paths</code> = <code>/var/log/messages</code></p>
 </div>
 </section>
+<section class="control" id="rhel-09-232190">
+<h2><span class="cid">RHEL-09-232190</span> root owns the system&#39;s commands</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>files.commands-owner</code> root owns the commands of the system</h3>
+<p>Lists the commands of the system that another user than root owns. They are everything in /bin, /sbin, /usr/bin, /usr/sbin, /usr/libexec, /usr/local/bin and /usr/local/sbin, and what symbolic links there lead to. Mounts of the network and of FUSE are not looked at: when there is one in these directories, or something cannot be read, the result is ERROR unless a file fails.</p>
+<p><b>Why it matters.</b> root and the services of the system run these programs. Whoever can change one of them runs code with their rights.</p>
+<p><b>How to fix it.</b> Run <code>chown root</code> on each listed file or directory. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back its owner.</p>
+</div>
+</section>
+<section class="control" id="rhel-09-232195">
+<h2><span class="cid">RHEL-09-232195</span> The group of the system&#39;s commands is root or one of the system</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>files.commands-group</code> The group of the commands of the system is root or one of the system</h3>
+<p>Lists the commands of the system whose group is neither root nor one of the system. A group of the system has a name and an ID below 1000; wheel and users do not count, as their members are people. They are everything in /bin, /sbin, /usr/bin, /usr/sbin, /usr/libexec, /usr/local/bin and /usr/local/sbin, and what symbolic links there lead to. Mounts of the network and of FUSE are not looked at: when there is one in these directories, or something cannot be read, the result is ERROR unless a file fails.</p>
+<p><b>Why it matters.</b> root and the services of the system run these programs. Whoever can change one of them runs code with their rights.</p>
+<p><b>How to fix it.</b> Run <code>chgrp root</code> on each listed file or directory. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back its group. Changing the group takes the setuid and setgid bits away: set them again where the program needs them.</p>
+</div>
+</section>
+<section class="control" id="rhel-09-232200">
+<h2><span class="cid">RHEL-09-232200</span> root owns the libraries</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>files.libraries-owner</code> root owns the libraries of the system</h3>
+<p>Lists the libraries of the system that another user than root owns. The parameter <code>what</code> says which: <code>directories</code> are those in /lib, /lib64, /usr/lib and /usr/lib64, and <code>files</code> the files there with .so in their name. Mounts of the network and of FUSE are not looked at: when there is one in these directories, or something cannot be read, the result is ERROR unless a file fails. The profile that uses this check says what to look at. Only a profile sets the parameter.</p>
+<p><b>Why it matters.</b> Every program loads these libraries, those that root runs too. Whoever can change one of them, or put another in its place, runs code with their rights.</p>
+<p><b>How to fix it.</b> Run <code>chown root</code> on each listed file or directory. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back its owner.</p>
+<p class="muted">Values used for this control: <code>what</code> = <code>files</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-232205">
+<h2><span class="cid">RHEL-09-232205</span> The group of the libraries is root</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>files.libraries-group</code> The group of the libraries of the system is root</h3>
+<p>Lists the libraries of the system whose group is not root. With <code>system_groups: &#34;yes&#34;</code> a group of the system passes too: one with a name and an ID below 1000, but not wheel and users, whose members are people. The parameter <code>what</code> says which: <code>directories</code> are those in /lib, /lib64, /usr/lib and /usr/lib64, and <code>files</code> the files there with .so in their name. Mounts of the network and of FUSE are not looked at: when there is one in these directories, or something cannot be read, the result is ERROR unless a file fails. The profile that uses this check says what to look at. Only a profile sets the parameter.</p>
+<p><b>Why it matters.</b> Every program loads these libraries, those that root runs too. Whoever can change one of them, or put another in its place, runs code with their rights.</p>
+<p><b>How to fix it.</b> Run <code>chgrp root</code> on each listed file or directory. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back its group. Changing the group takes the setuid and setgid bits away: set them again where the program needs them.</p>
+<p class="muted">Values used for this control: <code>what</code> = <code>files</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-232210">
+<h2><span class="cid">RHEL-09-232210</span> root owns the library directories</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>files.libraries-owner</code> root owns the libraries of the system</h3>
+<p>Lists the libraries of the system that another user than root owns. The parameter <code>what</code> says which: <code>directories</code> are those in /lib, /lib64, /usr/lib and /usr/lib64, and <code>files</code> the files there with .so in their name. Mounts of the network and of FUSE are not looked at: when there is one in these directories, or something cannot be read, the result is ERROR unless a file fails. The profile that uses this check says what to look at. Only a profile sets the parameter.</p>
+<p><b>Why it matters.</b> Every program loads these libraries, those that root runs too. Whoever can change one of them, or put another in its place, runs code with their rights.</p>
+<p><b>How to fix it.</b> Run <code>chown root</code> on each listed file or directory. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back its owner.</p>
+<p class="muted">Values used for this control: <code>what</code> = <code>directories</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-232215">
+<h2><span class="cid">RHEL-09-232215</span> The group of the library directories is root or one of the system</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>files.libraries-group</code> The group of the libraries of the system is root</h3>
+<p>Lists the libraries of the system whose group is not root. With <code>system_groups: &#34;yes&#34;</code> a group of the system passes too: one with a name and an ID below 1000, but not wheel and users, whose members are people. The parameter <code>what</code> says which: <code>directories</code> are those in /lib, /lib64, /usr/lib and /usr/lib64, and <code>files</code> the files there with .so in their name. Mounts of the network and of FUSE are not looked at: when there is one in these directories, or something cannot be read, the result is ERROR unless a file fails. The profile that uses this check says what to look at. Only a profile sets the parameter.</p>
+<p><b>Why it matters.</b> Every program loads these libraries, those that root runs too. Whoever can change one of them, or put another in its place, runs code with their rights.</p>
+<p><b>How to fix it.</b> Run <code>chgrp root</code> on each listed file or directory. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back its group. Changing the group takes the setuid and setgid bits away: set them again where the program needs them.</p>
+<p class="muted">Values used for this control: <code>system_groups</code> = <code>yes</code>, <code>what</code> = <code>directories</code></p>
+</div>
+</section>
 <section class="control" id="rhel-09-232220">
 <h2><span class="cid">RHEL-09-232220</span> root owns the audit tools and rsyslogd</h2>
 <p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
@@ -1705,6 +1832,26 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p><b>Why it matters.</b> Whoever owns a system file, or can write it, decides what it says: who has an account, what is logged, which program runs. A file with password hashes or logs must not be readable by everyone either.</p>
 <p><b>How to fix it.</b> Set what the evidence names on the listed file: <code>chown &lt;owner&gt; &lt;file&gt;</code>, <code>chgrp &lt;group&gt; &lt;file&gt;</code> or <code>chmod &lt;mode&gt; &lt;file&gt;</code>. On a directory a numeric mode such as <code>chmod 0755</code> leaves the setuid and setgid bits: remove special bits with <code>chmod u-s,g-s,-t &lt;directory&gt;</code>. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back all three.</p>
 <p class="muted">Values used for this control: <code>group</code> = <code>root</code>, <code>missing</code> = <code>not_applicable</code>, <code>paths</code> = <code>/sbin/auditctl, /sbin/aureport, /sbin/ausearch, /sbin/autrace, /sbin/auditd, /sbin/rsyslogd, /sbin/augenrules</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-232230">
+<h2><span class="cid">RHEL-09-232230</span> root owns cron&#39;s configuration</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>files.cron-owner</code> root owns the configuration files and directories of cron</h3>
+<p>Checks the owner of every file and directory of /etc whose name begins with cron: /etc/crontab, /etc/cron.d, /etc/cron.daily, /etc/cron.hourly, /etc/cron.weekly, /etc/cron.monthly, /etc/cron.allow and /etc/cron.deny, and any other. Of a symbolic link, both it and what it leads to count. What is in the directories is not looked at. Not applicable without any of them.</p>
+<p><b>Why it matters.</b> cron runs what these files and directories hold, most of it as root.</p>
+<p><b>How to fix it.</b> Run <code>chown root</code> on each listed file or directory, and look at what is in it.</p>
+</div>
+</section>
+<section class="control" id="rhel-09-232235">
+<h2><span class="cid">RHEL-09-232235</span> The group of cron&#39;s configuration is root</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>files.cron-group</code> The group of the configuration files and directories of cron is root</h3>
+<p>Checks the group of every file and directory of /etc whose name begins with cron: /etc/crontab, /etc/cron.d, /etc/cron.daily, /etc/cron.hourly, /etc/cron.weekly, /etc/cron.monthly, /etc/cron.allow and /etc/cron.deny, and any other. Of a symbolic link, both it and what it leads to count. What is in the directories is not looked at. Not applicable without any of them.</p>
+<p><b>Why it matters.</b> cron runs what these files and directories hold, most of it as root.</p>
+<p><b>How to fix it.</b> Run <code>chgrp root</code> on each listed file or directory, and look at what is in it.</p>
 </div>
 </section>
 <section class="control" id="rhel-09-232270">
@@ -2158,6 +2305,50 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p><b>Why it matters.</b> Whoever hardens sshd_config and leaves a second SSH server running has hardened only one of two doors.</p>
 <p><b>How to fix it.</b> Turn the server off if nobody needs it, or give it the settings that the control asks for. dropbear takes them as options, in /etc/default/dropbear on Debian and Ubuntu: <code>-w</code> refuses root logins, <code>-s</code> refuses passwords, <code>-T</code> limits the attempts and <code>-I</code> closes idle connections. tinysshd has no password logins, but lets root log in with a key.</p>
 <p><b>A person decides.</b> Logins through this SSH server are not checked: vmsctl reads only the configuration of OpenSSH. Check in its options and configuration what this control asks for, or turn it off.</p>
+</div>
+</section>
+<section class="control" id="rhel-09-255064">
+<h2><span class="cid">RHEL-09-255064</span> The crypto policy gives the SSH client only validated ciphers</h2>
+<p class="meta">Importance <b class="sev-high">high (CAT I)</b></p>
+<div class="check">
+<h3><code>ssh.crypto-policy-client-algorithms</code> The crypto policy gives the SSH client only the algorithms that the control names</h3>
+<p>Checks the list of ciphers or MACs that the system-wide crypto policy gives to the client of OpenSSH, in /etc/crypto-policies/back-ends/openssh.config: it has a line for them, and nothing but the algorithms of the parameter <code>allowed</code>. The configuration of the client (/etc/ssh/ssh_config and that of each user), which can replace the list, is not looked at. The profile that uses this check says which list and algorithms. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> Both sides agree on an algorithm that each of them has in its list, so one that is not validated is used as soon as the other side asks for it.</p>
+<p><b>How to fix it.</b> Run <code>update-crypto-policies --set FIPS</code>. When a file of the policy was changed, reinstall the package crypto-policies first.</p>
+<p class="muted">Values used for this control: <code>allowed</code> = <code>aes256-gcm@openssh[.]com|aes256-ctr|aes128-gcm@openssh[.]com|aes128-ctr</code>, <code>list</code> = <code>ciphers</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-255065">
+<h2><span class="cid">RHEL-09-255065</span> The SSH server uses only the validated ciphers of the crypto policy</h2>
+<p class="meta">Importance <b class="sev-high">high (CAT I)</b></p>
+<div class="check">
+<h3><code>ssh.crypto-policy-server-algorithms</code> The SSH server uses only the algorithms of the crypto policy that the control names</h3>
+<p>Checks the list of ciphers or MACs that the system-wide crypto policy gives to the server of OpenSSH, in /etc/crypto-policies/back-ends/opensshserver.config: it has a line for them, and nothing but the algorithms of the parameter <code>allowed</code>. What sshd really uses must be in the list too, as a line in sshd_config that comes before the policy replaces it; when that is not known, the result is ERROR. The profile that uses this check says which list and algorithms. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> Both sides agree on an algorithm that each of them has in its list, so one that is not validated is used as soon as the other side asks for it.</p>
+<p><b>How to fix it.</b> Run <code>update-crypto-policies --set FIPS</code>, take lines for Ciphers and MACs out of /etc/ssh/sshd_config and /etc/ssh/sshd_config.d, and restart sshd. When a file of the policy was changed, reinstall the package crypto-policies first.</p>
+<p class="muted">Values used for this control: <code>allowed</code> = <code>aes256-gcm@openssh[.]com|aes256-ctr|aes128-gcm@openssh[.]com|aes128-ctr</code>, <code>list</code> = <code>ciphers</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-255070">
+<h2><span class="cid">RHEL-09-255070</span> The crypto policy gives the SSH client only validated MACs</h2>
+<p class="meta">Importance <b class="sev-high">high (CAT I)</b></p>
+<div class="check">
+<h3><code>ssh.crypto-policy-client-algorithms</code> The crypto policy gives the SSH client only the algorithms that the control names</h3>
+<p>Checks the list of ciphers or MACs that the system-wide crypto policy gives to the client of OpenSSH, in /etc/crypto-policies/back-ends/openssh.config: it has a line for them, and nothing but the algorithms of the parameter <code>allowed</code>. The configuration of the client (/etc/ssh/ssh_config and that of each user), which can replace the list, is not looked at. The profile that uses this check says which list and algorithms. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> Both sides agree on an algorithm that each of them has in its list, so one that is not validated is used as soon as the other side asks for it.</p>
+<p><b>How to fix it.</b> Run <code>update-crypto-policies --set FIPS</code>. When a file of the policy was changed, reinstall the package crypto-policies first.</p>
+<p class="muted">Values used for this control: <code>allowed</code> = <code>hmac-sha2-256-etm@openssh[.]com|hmac-sha2-512-etm@openssh[.]com|hmac-sha2-256|hmac-sha2-512</code>, <code>list</code> = <code>macs</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-255075">
+<h2><span class="cid">RHEL-09-255075</span> The SSH server uses only the validated MACs of the crypto policy</h2>
+<p class="meta">Importance <b class="sev-high">high (CAT I)</b></p>
+<div class="check">
+<h3><code>ssh.crypto-policy-server-algorithms</code> The SSH server uses only the algorithms of the crypto policy that the control names</h3>
+<p>Checks the list of ciphers or MACs that the system-wide crypto policy gives to the server of OpenSSH, in /etc/crypto-policies/back-ends/opensshserver.config: it has a line for them, and nothing but the algorithms of the parameter <code>allowed</code>. What sshd really uses must be in the list too, as a line in sshd_config that comes before the policy replaces it; when that is not known, the result is ERROR. The profile that uses this check says which list and algorithms. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> Both sides agree on an algorithm that each of them has in its list, so one that is not validated is used as soon as the other side asks for it.</p>
+<p><b>How to fix it.</b> Run <code>update-crypto-policies --set FIPS</code>, take lines for Ciphers and MACs out of /etc/ssh/sshd_config and /etc/ssh/sshd_config.d, and restart sshd. When a file of the policy was changed, reinstall the package crypto-policies first.</p>
+<p class="muted">Values used for this control: <code>allowed</code> = <code>hmac-sha2-256-etm@openssh[.]com|hmac-sha2-512-etm@openssh[.]com|hmac-sha2-256|hmac-sha2-512</code>, <code>list</code> = <code>macs</code></p>
 </div>
 </section>
 <section class="control" id="rhel-09-255080">
@@ -3869,6 +4060,58 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p><b>Why it matters.</b> An attacker with root can otherwise take the rules away or change the login that a record names, and a host that cannot record goes on without anybody noticing.</p>
 <p><b>How to fix it.</b> Add the line to a file in /etc/audit/rules.d: <code>-f 2</code>, <code>--loginuid-immutable</code>, or <code>-e 2</code> in the file that sorts last (such as 99-finalize.rules), with no other <code>-e</code> or <code>-f</code> in a later file. Then run <code>augenrules --load</code>. With <code>-f 2</code> the kernel stops the host when it cannot record: decide first whether that is wanted. With <code>-e 2</code> a change of the rules needs a reboot. <code>--loginuid-immutable</code> can break containers and services that log users in.</p>
 <p class="muted">Values used for this control: <code>setting</code> = <code>immutable</code>, <code>value</code> = <code>yes</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-671010">
+<h2><span class="cid">RHEL-09-671010</span> The kernel runs in FIPS mode</h2>
+<p class="meta">Importance <b class="sev-high">high (CAT I)</b></p>
+<div class="check">
+<h3><code>kernel.fips-enabled</code> The kernel runs in FIPS mode</h3>
+<p>Checks that the running kernel is in FIPS mode (crypto.fips_enabled is 1), in which the kernel and the libraries for cryptography use only the algorithms that FIPS 140 allows and test themselves at the start. A kernel without the setting has no such mode and fails. For a mounted root it is not known whether the kernel will run in it: ERROR. Not applicable to a container image. That the modules of the installed version are validated is not checked.</p>
+<p><b>Why it matters.</b> Without it, programs may use cryptography that nobody has validated, and that a standard for federal systems does not accept.</p>
+<p><b>How to fix it.</b> Install the system with <code>fips=1</code> among the arguments of the installer&#39;s kernel. Turning the mode on later (<code>fips-mode-setup --enable</code> and a reboot) passes this check, but keys that were made before it may not be as the standard asks.</p>
+</div>
+</section>
+<section class="control" id="rhel-09-671020">
+<h2><span class="cid">RHEL-09-671020</span> Libreswan takes the system-wide crypto policy</h2>
+<p class="meta">Importance <b class="sev-high">high (CAT I)</b></p>
+<div class="check">
+<h3><code>services.uses-crypto-policy</code> The program that the control names takes the system-wide crypto policy</h3>
+<p>Checks that the configuration of the program named by the parameter <code>program</code> includes its file of the system-wide crypto policy (/etc/crypto-policies/back-ends). For openssl it is the line <code>.include</code> in /etc/pki/tls/openssl.cnf, which has to be in the section that OpenSSL uses for the defaults of TLS (openssl_conf, ssl_conf and system_default lead to it). For libreswan it is the line <code>include</code> in /etc/ipsec.conf; without Libreswan the check does not apply. Lines that set something else after it are not looked at. The profile that uses this check says which program. Only a profile sets the parameter.</p>
+<p><b>Why it matters.</b> A program that does not include the file has its own defaults, whatever the policy says.</p>
+<p><b>How to fix it.</b> Put the line back. For OpenSSL, <code>.include = /etc/crypto-policies/back-ends/opensslcnf.config</code> below <code>[ crypto_policy ]</code> in /etc/pki/tls/openssl.cnf; for Libreswan, <code>include /etc/crypto-policies/back-ends/libreswan.config</code> in /etc/ipsec.conf. The files that the packages bring have it.</p>
+<p class="muted">Values used for this control: <code>program</code> = <code>libreswan</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-672020">
+<h2><span class="cid">RHEL-09-672020</span> Nothing overrides the FIPS crypto policy</h2>
+<p class="meta">Importance <b class="sev-high">high (CAT I)</b></p>
+<div class="check">
+<h3><code>services.crypto-policy-unchanged</code> Nothing overrides the FIPS crypto policy</h3>
+<p>Checks that the files that programs get from the system-wide crypto policy are those of the policy FIPS as the package crypto-policies brings it: every file in /etc/crypto-policies/back-ends is a link to the one in /usr/share/crypto-policies/FIPS (that of NSS may be a copy), none is missing or added, nothing in /etc/crypto-policies/local.d or a policy of the host&#39;s own changes them, and the files that are used have the checksums in the rpm database. vmsctl does not run <code>update-crypto-policies --check</code>, which writes temporary files. When something cannot be compared, such as a state/CURRENT.pol that was changed after the policy was applied, or files without a checksum, the result is ERROR.</p>
+<p><b>Why it matters.</b> A single file that somebody replaced gives one program its own algorithms, while the name of the policy still says FIPS.</p>
+<p><b>How to fix it.</b> Take away the files in /etc/crypto-policies/local.d and /etc/crypto-policies/policies that change the policy, reinstall the package when one of its files was changed (<code>dnf reinstall crypto-policies</code>), and run <code>update-crypto-policies --set FIPS</code>.</p>
+</div>
+</section>
+<section class="control" id="rhel-09-672050">
+<h2><span class="cid">RHEL-09-672050</span> BIND takes the system-wide crypto policy</h2>
+<p class="meta">Importance <b class="sev-high">high (CAT I)</b></p>
+<div class="check">
+<h3><code>services.bind-crypto-policy</code> BIND takes the system-wide crypto policy</h3>
+<p>Checks that the options of BIND include the file of the system-wide crypto policy, /etc/crypto-policies/back-ends/bind.config, which turns weak algorithms of DNSSEC off. The configuration is the file that BIND is started with, and what it includes; when several are started, each one counts, and when none is, the usual /etc/named.conf. A host with BIND and without a configuration fails. When the configuration or how BIND is started is not known, the result is ERROR. Not applicable without BIND.</p>
+<p><b>Why it matters.</b> Without the file, BIND takes signatures of DNSSEC made with algorithms that the policy forbids, such as those with SHA-1.</p>
+<p><b>How to fix it.</b> Add <code>include &#34;/etc/crypto-policies/back-ends/bind.config&#34;;</code> to the block <code>options</code> in /etc/named.conf, or in the file that BIND is started with, and restart it.</p>
+</div>
+</section>
+<section class="control" id="rhel-09-672055">
+<h2><span class="cid">RHEL-09-672055</span> OpenSSL takes the system-wide crypto policy</h2>
+<p class="meta">Importance <b class="sev-high">high (CAT I)</b></p>
+<div class="check">
+<h3><code>services.uses-crypto-policy</code> The program that the control names takes the system-wide crypto policy</h3>
+<p>Checks that the configuration of the program named by the parameter <code>program</code> includes its file of the system-wide crypto policy (/etc/crypto-policies/back-ends). For openssl it is the line <code>.include</code> in /etc/pki/tls/openssl.cnf, which has to be in the section that OpenSSL uses for the defaults of TLS (openssl_conf, ssl_conf and system_default lead to it). For libreswan it is the line <code>include</code> in /etc/ipsec.conf; without Libreswan the check does not apply. Lines that set something else after it are not looked at. The profile that uses this check says which program. Only a profile sets the parameter.</p>
+<p><b>Why it matters.</b> A program that does not include the file has its own defaults, whatever the policy says.</p>
+<p><b>How to fix it.</b> Put the line back. For OpenSSL, <code>.include = /etc/crypto-policies/back-ends/opensslcnf.config</code> below <code>[ crypto_policy ]</code> in /etc/pki/tls/openssl.cnf; for Libreswan, <code>include /etc/crypto-policies/back-ends/libreswan.config</code> in /etc/ipsec.conf. The files that the packages bring have it.</p>
+<p class="muted">Values used for this control: <code>program</code> = <code>openssl</code></p>
 </div>
 </section>
 </article>

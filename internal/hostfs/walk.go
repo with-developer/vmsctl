@@ -316,17 +316,34 @@ func DanglingLink(fsys FS, p string) (target string, ok bool) {
 // RealPath is where a path leads, with the symbolic links on the way followed; "" when there is nothing,
 // or something that skip says not to touch (nil for nothing).
 func RealPath(fsys FS, p string, skip func(string) bool) string {
+	if at, missing := follow(fsys, p, skip); missing == "" {
+		return at
+	}
+	return ""
+}
+
+// MissingBelow returns the last directory on the way to a path that leads nowhere, with the symbolic links followed, and what is missing in it; "" for one that is
+// there.
+func MissingBelow(fsys FS, p string) (dir, missing string) {
+	if dir, missing = follow(fsys, p, nil); missing == "" {
+		return "", ""
+	}
+	return dir, missing
+}
+
+// follow goes along a path: at is where it leads, and missing "" or where it stops, below at.
+func follow(fsys FS, p string, skip func(string) bool) (at, missing string) {
 	at, parts := "/", strings.Split(strings.Trim(p, "/"), "/")
 	for links := 0; len(parts) > 0; {
 		name := parts[0]
 		parts = parts[1:]
 		next := path.Join(at, name) // ".." is taken from a path without links
 		if skip != nil && skip(next) {
-			return ""
+			return at, next
 		}
 		fi, err := fsys.Lstat(next)
 		if err != nil {
-			return ""
+			return at, next
 		}
 		if fi.Mode&fs.ModeSymlink == 0 {
 			at = next
@@ -334,14 +351,14 @@ func RealPath(fsys FS, p string, skip func(string) bool) string {
 		}
 		target, err := fsys.ReadLink(next)
 		if links++; err != nil || target == "" || links > 40 {
-			return ""
+			return at, next
 		}
 		if path.IsAbs(target) {
 			at = "/"
 		}
 		parts = append(strings.Split(strings.Trim(target, "/"), "/"), parts...)
 	}
-	return at
+	return at, ""
 }
 
 // addDangling records dir as a problem if it is a symbolic link to a missing
