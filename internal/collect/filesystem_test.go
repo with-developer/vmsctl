@@ -31,6 +31,7 @@ func fsTree() *hostfs.MemFS {
 		AddFile("/dev/.backdoor", "", 0o755, 0, 0).
 		AddFile("/dev/shm/segment", "", 0o666, 1000, 1000).
 		AddFile("/proc/1/status", "", 0o444, 0, 0).
+		AddDir("/var/lib/docker", 0o700, 0, 0).
 		AddFile("/var/lib/docker/overlay2/x/diff/bin/su", "", 0o4755, 0, 0).
 		AddFile("/mnt/nfs/share/tool", "", 0o4755, 0, 0)
 }

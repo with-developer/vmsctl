@@ -299,9 +299,83 @@ func (f touchyFS) Lstat(name string) (hostfs.FileInfo, error) {
 	return f.MemFS.Lstat(name)
 }
 
+// The storage in its default place is walked only where others than root can enter it. The modes are those that Docker 29 and 18, Podman and
+// containerd give: a host that has them as they come is not walked further than before.
+func TestFilesystemDefaultStorage(t *testing.T) {
+	const (
+		docker, podman, containerd = "/var/lib/docker", "/var/lib/containers", "/var/lib/containerd"
+		image                      = docker + "/overlay2/x/diff"
+		volume                     = docker + "/volumes/web/_data/sh"
+	)
+	stock := func(m *hostfs.MemFS) *hostfs.MemFS { return dockerRoot(m, docker, 0) }
+	opened := func(m *hostfs.MemFS) *hostfs.MemFS { // for a user who works on the files of a volume
+		return stock(m).AddDir(docker, 0o711, 0, 0).AddDir(docker+"/volumes", 0o755, 0, 0).AddFile(volume, "", 0o4755, 0, 0)
+	}
+	for _, tt := range []struct {
+		name  string
+		setup func(m *hostfs.MemFS)
+		setid string
+		quiet bool // nothing is said besides that the three directories are not walked
+	}{
+		{name: "no engine", setup: func(*hostfs.MemFS) {}, quiet: true},
+		{name: "Docker", setup: func(m *hostfs.MemFS) { stock(m) }, quiet: true},
+		{name: "Docker with userns-remap", setup: func(m *hostfs.MemFS) {
+			m.AddDir(docker, 0o710, 0, 165536)
+			dockerRoot(m, docker+"/165536.165536", 165536)
+		}, quiet: true},
+		{name: "Docker before 20.10", setup: func(m *hostfs.MemFS) {
+			stock(m).AddDir(docker, 0o711, 0, 0).AddDir(docker+"/overlay2", 0o700, 0, 0).AddDir(docker+"/containers", 0o700, 0, 0).AddDir(docker+"/volumes", 0o700, 0, 0)
+		}},
+		{name: "Podman", setup: func(m *hostfs.MemFS) { podmanRoot(m.AddDir(podman, 0o755, 0, 0), podman+"/storage", 0, 0, 0) }},
+		{name: "containerd", setup: func(m *hostfs.MemFS) { containerdRoot(m.AddDir(containerd, 0o711, 0, 0), containerd) }},
+		{name: "containerd for root only", setup: func(m *hostfs.MemFS) { containerdRoot(m.AddDir(containerd, 0o700, 0, 0), containerd) }, quiet: true},
+		{name: "Docker, and groups of LDAP", setup: func(m *hostfs.MemFS) {
+			stock(m).AddFile("/etc/nsswitch.conf", "passwd: files ldap\ngroup: files ldap\n", 0o644, 0, 0)
+		}, quiet: true},
+		{name: "a link", setup: func(m *hostfs.MemFS) { dockerRoot(m, "/data/docker", 0); m.AddSymlink(docker, "/data/docker") }},
+
+		{name: "a volume that was opened to users", setup: func(m *hostfs.MemFS) { opened(m) }, setid: volume},
+		{name: "a volume that was opened, below a directory for root", setup: func(m *hostfs.MemFS) { opened(m).AddDir("/var/lib", 0o700, 0, 0) }, quiet: true},
+		{name: "Docker 20.10.0 to 20.10.8 (CVE-2021-41091)", setup: func(m *hostfs.MemFS) { stock(m).AddDir(docker, 0o711, 0, 0).AddDir(docker+"/overlay2", 0o711, 0, 0) }, setid: image + "/bin/su"},
+		{name: "a member of the group root", setup: func(m *hostfs.MemFS) {
+			stock(m).AddFile("/etc/group", "root:x:0:bob\nalice:x:1000:\ntty:x:5:\n", 0o644, 0, 0)
+		}, setid: image + "/bin/su"},
+		{name: "a group file that is not understood", setup: func(m *hostfs.MemFS) { stock(m).AddFile("/etc/group", fsGroup+"root:x:zero:bob\n", 0o644, 0, 0) }, setid: image + "/bin/su"},
+		{name: "a password of the group root", setup: func(m *hostfs.MemFS) {
+			stock(m).AddFile("/etc/gshadow", "root:$6$saltsalt$0123456789abcdef::\n", 0o640, 0, 0)
+		}, setid: image + "/bin/su"},
+		{name: "an ACL", setup: func(m *hostfs.MemFS) {
+			stock(m).SetACL(docker, hostfs.ACL{}).SetACL(docker+"/overlay2", hostfs.ACL{})
+		}, setid: image + "/bin/su"},
+		{name: "a directory of a user", setup: func(m *hostfs.MemFS) {
+			m.AddDir(podman, 0o700, 1000, 1000).AddFile(podman+"/sh", "", 0o4755, 0, 0)
+		}, setid: podman + "/sh"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m := hostfs.NewMemFS().
+				AddFile("/etc/passwd", fsPasswd+"bob:x:1001:1001::/home/bob:/bin/bash\ndockremap:x:101:101::/home/dockremap:/bin/false\n", 0o644, 0, 0).
+				AddFile("/etc/group", fsGroup, 0o644, 0, 0).AddDir("/dev", 0o755, 0, 0).
+				AddFile("/etc/subgid", "dockremap:165536:65536\n", 0o644, 0, 0)
+			tt.setup(m)
+			facts := collectFS(t, hostfs.NewTestHost(m, nil, false)).Value.(*Filesystem)
+			var setid []string
+			for _, e := range facts.SetID {
+				setid = append(setid, e.Path)
+			}
+			if got := strings.Join(setid, ", "); got != tt.setid || len(facts.Unowned) > 0 {
+				t.Errorf("setid = %s, want %s; unowned = %v", got, tt.setid, facts.Unowned)
+			}
+			const static = "/dev (walked separately), /proc (proc), /sys (sysfs), /var/lib/containerd (container storage), /var/lib/containers (container storage), /var/lib/docker (container storage)"
+			if got := strings.Join(facts.Excluded, ", "); (got == static) != tt.quiet {
+				t.Errorf("excluded = %s", got)
+			}
+		})
+	}
+}
+
 func TestFilesystemDoesNotTouchNetworkMounts(t *testing.T) {
 	m := dockerRoot(fsTree(), "/data/docker", 0).AddFile("/data/docker/engine-id", "", 0o600, 0, 0).AddSymlink("/var/log", "/mnt/nfs/log")
-	for _, dead := range [][]string{{"/data/docker/volumes", "/mnt/nfs"}, {"/var/log"}} {
+	for _, dead := range [][]string{{"/data/docker/volumes", "/mnt/nfs"}, {"/var/log"}, {"/var/lib"}, {"/var/lib/docker", "/var/lib/containers"}} {
 		h := hostfs.NewTestHost(touchyFS{m, t, dead}, nil, false)
 		for _, d := range dead {
 			h.Mounts = append(h.Mounts, hostfs.Mount{Path: d, Type: "nfs4"})

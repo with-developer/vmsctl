@@ -94,19 +94,19 @@ var walkedTypes = map[string]bool{
 	"tmpfs": true, "ramfs": true, "fuseblk": true, "erofs": true, "ufs": true, "hfsplus": true,
 }
 
-// excludedPaths are never walked: kernel interfaces, /dev (walked on its
-// own), and the storage of container engines, which holds container images
-// rather than the host's files.
+// excludedPaths are not walked: kernel interfaces, /dev (walked on its own), and the storage of container engines in its default
+// place, which holds container images rather than the host's files, unless others can enter it (containerStorage.opened).
 var excludedPaths = map[string]string{
 	"/proc": "proc", "/sys": "sysfs", "/dev": "walked separately",
-	"/var/lib/docker": "container storage", "/var/lib/containers": "container storage",
-	"/var/lib/containerd": "container storage",
+	"/var/lib/docker": defaultStorage, "/var/lib/containers": defaultStorage, "/var/lib/containerd": defaultStorage,
 }
+
+const defaultStorage = "container storage"
 
 type filesystemCollector struct{}
 
 func (filesystemCollector) Name() string           { return "filesystem" }
-func (filesystemCollector) Version() int           { return 6 }
+func (filesystemCollector) Version() int           { return 7 }
 func (filesystemCollector) Access() engine.Access  { return engine.AccessFilesystem }
 func (filesystemCollector) Type() reflect.Type     { return reflect.TypeFor[Filesystem]() }
 func (filesystemCollector) Timeout() time.Duration { return walkTimeout }
@@ -136,6 +136,15 @@ func (filesystemCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.
 			excluded[p] = typ
 		}
 	}
+	skip := func(p string) bool { _, ok := excluded[p]; return ok }
+	if !h.Image {
+		w.storage = newContainerStorage(h.FS, skip, w.exclude)
+		for p, why := range excludedPaths {
+			if why == defaultStorage && excluded[p] == why && w.storage.opened(p) {
+				delete(excluded, p)
+			}
+		}
+	}
 	var listed []string
 	for _, p := range slices.Sorted(maps.Keys(excluded)) {
 		// A mount below an excluded path is not reached anyway.
@@ -144,11 +153,7 @@ func (filesystemCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.
 			fsf.Excluded = append(fsf.Excluded, fmt.Sprintf("%s (%s)", p, excluded[p]))
 		}
 	}
-	skip := func(p string) bool { _, ok := excluded[p]; return ok }
 	w.log = hostfs.RealPath(h.FS, "/var/log", skip)
-	if !h.Image {
-		w.storage = newContainerStorage(h.FS, skip, w.exclude)
-	}
 
 	// budget is what a walk may still use: stop in time to return what was seen.
 	budget := func() time.Duration {
