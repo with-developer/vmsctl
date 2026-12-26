@@ -1,0 +1,65 @@
+id: services.chrony-port-closed
+version: 1
+title: chronyd does not open the port that the control names
+title_ko: chronyd가 점검 항목이 지정한 포트를 열지 않음
+severity: low
+description: >-
+  Checks that the setting of /etc/chrony.conf named by the parameter `setting` is 0: `port`, where chronyd answers time clients, or `cmdport`, where it takes commands of chronyc over the network. The files of
+  `include` and `confdir` are read where they are named, and the last line counts. A default does not count. When chronyd is started with another file or with settings on its command line, the result is an
+  error. The profile that uses this check says which setting. Only a profile sets the parameter. Not applicable without chrony, and to a container image.
+description_ko: >-
+  매개변수 `setting`이 가리키는 /etc/chrony.conf의 설정이 0인지 확인합니다. `port`는 chronyd가 다른 호스트에 시각을 알려 주는 포트이고, `cmdport`는 네트워크로 chronyc의 명령을 받는 포트입니다. `include`와 `confdir`의 파일은 그 줄이 있는 자리에서 읽으며,
+  마지막 줄로 판정합니다. 기본값은 인정하지 않습니다. chronyd가 다른 설정 파일이나 명령줄에 적은 설정으로 시작되면 결과는 오류입니다. 어느 설정인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. chrony가 없는 호스트와 컨테이너 이미지에는
+  해당하지 않습니다.
+rationale: >-
+  A host that only sets its own clock needs neither port. Each one is a service that others on the network can reach.
+rationale_ko: >-
+  자기 시각만 맞추는 호스트에는 두 포트가 모두 필요 없습니다. 열어 두면 네트워크의 다른 호스트가 접근할 수 있는 서비스가 늘어납니다.
+remediation: >-
+  Write `port 0` or `cmdport 0` into /etc/chrony.conf, remove other lines for the same setting and restart chronyd (`systemctl restart chronyd`). chronyc still works on the host itself. On a host that is a time server for
+  others, record a waiver for `port`.
+remediation_ko: >-
+  /etc/chrony.conf에 `port 0` 또는 `cmdport 0`을 적고 같은 설정의 다른 줄은 지운 뒤 chronyd를 다시 시작하세요(`systemctl restart chronyd`). 호스트 안에서는 chronyc를 그대로 쓸 수 있습니다. 다른 호스트에 시각을 제공하는 서버라면 `port` 항목을 예외로 등록하세요.
+applies: >-
+  params.setting != "" && !target.image && chrony.present
+params:
+  setting: {type: string, default: "", description: "The setting of chrony.conf that must be 0: port or cmdport"}
+failure: >-
+  The setting that the profile names is not 0 in /etc/chrony.conf.
+expect: >-
+  chrony.settings[params.setting].value == "0"
+tests:
+  - name: closed
+    params: {setting: cmdport}
+    facts:
+      chrony: {present: true, settings: {cmdport: {value: "0", explicit: true, source: "/etc/chrony.conf:12"}}}
+    want: PASS
+  - name: another port
+    params: {setting: port}
+    facts:
+      chrony: {present: true, settings: {port: {value: "123", explicit: true, source: "/etc/chrony.conf:12"}}}
+    want: FAIL
+  - name: no line
+    params: {setting: port}
+    facts:
+      chrony: {present: true, settings: {port: {value: "", explicit: false, source: "no line sets it"}}}
+    want: FAIL
+  - name: a file that cannot be read
+    params: {setting: port}
+    input: incomplete
+    incomplete: [chrony]
+    facts:
+      chrony: {present: true, settings: {port: {value: "0", explicit: true, source: "/etc/chrony.conf:12"}}}
+    want: ERROR
+  - name: no chrony
+    params: {setting: port}
+    input: absent
+    facts:
+      chrony: {present: false, settings: {port: {value: "", explicit: false, source: "no line sets it"}}}
+    want: NOT_APPLICABLE
+  - name: a container image
+    params: {setting: port}
+    facts:
+      target: {image: true}
+      chrony: {present: true, settings: {}}
+    want: NOT_APPLICABLE

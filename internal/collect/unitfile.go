@@ -37,6 +37,7 @@ const maxCommandLine = 1 << 20
 type unitSettings struct {
 	exec      []unitCommand // ExecStart=
 	pre, post []unitCommand // ExecStartPre= and ExecStartPost=
+	stop      []unitCommand // ExecStop= and ExecStopPost=, without what an empty line takes back
 	env       []envEntry    // Environment=, in order
 	envFiles  []string      // EnvironmentFile=, in order, with the "-"
 	passEnv   []string
@@ -343,6 +344,8 @@ func (u *unitFiles) parse(s *unitSettings, file string) {
 			s.pre = addUnitCommands(s.pre, l.value, src)
 		case "Service.ExecStartPost":
 			s.post = addUnitCommands(s.post, l.value, src)
+		case "Service.ExecStop", "Service.ExecStopPost":
+			s.stop = append(s.stop, addUnitCommands(nil, l.value, src)...)
 		case "Service.Environment", "Manager.DefaultEnvironment":
 			s.env = addEnvironment(s.env, l.value, src)
 		case "Service.EnvironmentFile":

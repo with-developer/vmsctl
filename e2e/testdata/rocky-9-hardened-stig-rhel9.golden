@@ -1,5 +1,5 @@
 os: Rocky Linux 9.8 (Blue Onyx) (id rocky, version 9.8, family rhel, supported true)
-profile stig-rhel9 revision 4: FAIL 173 ERROR 2 PASS 73 NOT_APPLICABLE 48 (and 43 controls of the kernel of the host) (and 1 controls of the firewall, updates and access control of a host)
+profile stig-rhel9 revision 5: FAIL 175 ERROR 2 PASS 75 NOT_APPLICABLE 49 (and 43 controls of the kernel of the host) (and 1 controls of the firewall, updates and access control of a host)
 collector boot: ok, complete false  [no entry of a boot menu was found in /boot/loader/entries or /boot/grub2/grub.cfg]
 
 RHEL-09-211040 FAIL
@@ -633,6 +633,16 @@ RHEL-09-252015 FAIL
     - services.units["chronyd.service"].masked = false
     - target.live = true
 
+RHEL-09-252025 FAIL
+  services.chrony-port-closed FAIL
+    - chrony.settings["port"] = "" (default)  [no line of /etc/chrony.conf or a file that it includes sets port]
+    - The setting that the profile names is not 0 in /etc/chrony.conf.
+
+RHEL-09-252030 FAIL
+  services.chrony-port-closed FAIL
+    - chrony.settings["cmdport"] = "" (default)  [no line of /etc/chrony.conf or a file that it includes sets cmdport]
+    - The setting that the profile names is not 0 in /etc/chrony.conf.
+
 RHEL-09-253010 (the kernel of the host)
   sysctl.syncookies
 
@@ -1233,6 +1243,14 @@ RHEL-09-611185 FAIL
     - The package named by the profile is not installed.
     - packages.installed["opensc"]: not set
 
+RHEL-09-611195 PASS
+  services.recovery-password PASS
+    - recovery_modes.password["emergency"] = "yes" (explicit)  [/usr/lib/systemd/system/emergency.service:23]
+
+RHEL-09-611200 PASS
+  services.recovery-password PASS
+    - recovery_modes.password["rescue"] = "yes" (explicit)  [/usr/lib/systemd/system/rescue.service:22]
+
 RHEL-09-651010 FAIL
   packages.installed FAIL
     - The package named by the profile is not installed.
@@ -1256,6 +1274,11 @@ RHEL-09-652020 FAIL
     - services.units["rsyslog.service"].enabled: not set
     - services.units["rsyslog.service"].masked: not set
     - target.live = true
+
+RHEL-09-652025 NOT_APPLICABLE
+  services.rsyslog-no-remote-logs NOT_APPLICABLE: applies is false: !target.image && rsyslog.present
+    - rsyslog.present = false
+    - target.image = false
 
 RHEL-09-653010 FAIL
   packages.installed FAIL

@@ -6,7 +6,7 @@ vmsctl's profiles for a US baseline check a host against the controls of a Secur
 | Profile | STIG | Controls it checks | For |
 |---|---|---|---|
 | `stig-ubuntu2204` | Canonical Ubuntu 22.04 LTS, V2R10 | 76 of 191 | Ubuntu 22.04 |
-| `stig-rhel9` | Red Hat Enterprise Linux 9, V2R10 | 340 of 445 | RHEL 9, Rocky Linux 9, AlmaLinux 9 |
+| `stig-rhel9` | Red Hat Enterprise Linux 9, V2R10 | 345 of 445 | RHEL 9, Rocky Linux 9, AlmaLinux 9 |
 
 ```sh
 sudo vmsctl scan --profile stig-ubuntu2204
@@ -129,7 +129,7 @@ audit rules against the rule files, as `auditctl -l` needs the audit system of t
 
 ## RHEL 9
 
-`stig-rhel9` has the 340 controls (of the 445 of V2R10) that vmsctl can decide with what it reads today, and says nothing about the other 105: files that differ from their package or have
+`stig-rhel9` has the 345 controls (of the 445 of V2R10) that vmsctl can decide with what it reads today, and says nothing about the other 100: files that differ from their package or have
 no owner, the password of the boot loader, smart
 cards and SSSD are not checked yet. The control IDs, their importance and the check texts are those of the STIG that DISA published on 30 September 2026, compared with the
 control list that [ComplianceAsCode](https://github.com/ComplianceAsCode/content) has for it; the titles are vmsctl's own.
@@ -138,6 +138,7 @@ control list that [ComplianceAsCode](https://github.com/ComplianceAsCode/content
 |---|---|
 | Packages | installed: `215010`, `215075`, `215080`, `215085`, `215090`, `215095`, `215100`, `215101`, `251010`, `252010`, `255010`, `255020`, `431025`, `431030`, `432010`, `433010`, `611175`, `611185`, `651010`, `652010`, `652015`, `653010`, `653130` (such as firewalld, chrony, fapolicyd, aide, rsyslog, audit); not installed: `215015`, `215020`, `215025`, `215040`, `215045`, `215050`, `215055`, `215060`, `215070` (vsftpd, sendmail, nfs-utils, telnet-server, gssproxy, iprutils, tuned, tftp-server, the X server) |
 | Services | running and started at boot: `211040`, `251015`, `252015`, `255015`, `433015`, `611180`, `652020`, `653015` (the journal, firewalld, chronyd, sshd, fapolicyd, pcscd, rsyslog, auditd); masked: `211050`, `211055`, `213100`, `213115` (Ctrl-Alt-Delete, the debug shell, core dumps of systemd, kdump); not started: `231040` (autofs) |
+| Time, logs and recovery | `252025`, `252030` (chronyd answers no time clients and takes no commands over the network), `652025` (rsyslog takes no messages from other hosts), `611195`, `611200` (emergency and single-user mode ask for the password of root) |
 | Boot arguments of the kernel | `212035` to `212055` (vsyscall, page_poison, init_on_free, pti, audit), `653120` (audit_backlog_limit), `212015` (no systemd.confirm_spawn), `213110` (no noexec, and processors with NX) |
 | Kernel modules that cannot be loaded | `213045` to `213065` (atm, can, firewire-core, sctp, tipc), `231195` (cramfs), `291010` (usb-storage), `291035` (bluetooth) |
 | Kernel parameters | `213010` to `213040`, `213070`, `213075`, `213080`, `213105`, `251045`, `253010` to `253075`, `254010` to `254040` |
@@ -244,6 +245,20 @@ the same goes for the login screen where another one is installed beside GDM.
 - `gsettings set`, which the STIG gives as the fix for `271095` and `271105`, changes only the account that runs it. The login screen and all others keep the old value, so both fail until the value is in a database of the host.
 - An `ERROR` is also: a profile that does not begin with a database of the user, one that users get from `DCONF_PROFILE` (in /etc/environment, /etc/security/pam_env.conf, or a file for all shells such as those of /etc/profile.d) or from /run/dconf/user, databases of more than 8 MB each or 64 MB together, and a database that is damaged. What a user changes in the own session, by `DCONF_PROFILE`, `XDG_CONFIG_HOME` or a file `dconf/profile` in /run/user, is not seen, by the STIG's commands either: dconf lets a user get around the locks that way.
 - Left out: `211030` (the default target of systemd), which no check reads yet.
+
+**Time, logs and recovery.** These read what the programs read, so a line in another file than the one that the STIG's `grep` looks at counts as well:
+
+- `252025` and `252030` take the last line for `port` and `cmdport` in /etc/chrony.conf and the files of its `include` and `confdir`. chronyd refuses to start with a comment behind the number, so `port 0 # closed` fails. They do not apply without chrony, which `252010` fails. A host that is a
+  time server for others needs a waiver for `252025`: the STIG does not apply it there, and a scan cannot tell who the clients are. `ptpport`, which the STIG does not name, is not looked at.
+- `652025` fails for every line outside of a comment that names a module or directive for messages of the network, as the STIG's command does, and also for imptcp, imgssapi, imdtls, imhttp, imczmq, imzmq3 and im3195. A line between `/*` and `*/` counts too, and so does an input for the loopback address alone, and a line that has such a name in a filter or a file name.
+  An include that is not one whole statement in a line of its own is an `ERROR`. Without /etc/rsyslog.conf the control does not apply. A log server needs a waiver.
+- `chronyd` or `rsyslogd` that its unit starts with another configuration file, or with options that vmsctl does not know, makes these controls an `ERROR`.
+- `611195` and `611200` look at the command that systemd ends up with, where the STIG's `grep` finds the word sulogin in any line of two places. A drop-in that starts a shell fails although the file of the package still has the line, and so does one that adds a second `ExecStart=` without an empty one before it:
+  systemd refuses such a unit. `SYSTEMD_SULOGIN_FORCE` and `sulogin --force` fail, as they let anybody in when root is locked, as long as a unit or system.conf sets them; `systemd.setenv=` on the kernel command line is not looked at. A masked unit starts no shell and passes.
+  Another command in the unit, such as one of `ExecStartPre=`, can be a shell and is an `ERROR`. What else emergency.target and rescue.target start is not looked at (`211055` is about the debug shell), nor are other units that the service itself brings in, such as with `Wants=` or `OnFailure=`.
+- Left out: `652030`, `652040` to `652055` and `652060` (what rsyslog logs, and how it sends logs to another host). A `stop`, a ruleset or the order of the lines decides about these, so they need all of its configuration language, which vmsctl does not read yet. If you check them by hand: rsyslog 8.2604 of Enterprise
+  Linux 9 takes `StreamDriver.Mode="1"` in an action, which the STIG's text accepts, and does not use it, so that the logs are sent as plain text. `StreamDriverMode="1"` works.
+- Left out: `291015` to `291030` (USBGuard). The STIG makes an exception for a virtual machine without USB devices, and vmsctl does not look for these yet.
 
 **Exceptions with documentation.** For several controls the STIG accepts what it forbids when the need is documented with the ISSO: a forbidden
 package, core dumps, X11 forwarding, GSSAPI. vmsctl cannot see such a document, so the control fails until a waiver records the reason. A few controls do not

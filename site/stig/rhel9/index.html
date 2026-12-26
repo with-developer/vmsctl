@@ -4,15 +4,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>RHEL 9 STIG: the 340 controls vmsctl checks, and how to fix them — vmsctl</title>
-<meta name="description" content="The 340 controls of the DISA STIG for Red Hat Enterprise Linux 9 (V2R10) that vmsctl checks on a server: what each one looks at, why it matters and how to fix it. Not a complete STIG assessment.">
+<title>RHEL 9 STIG: the 345 controls vmsctl checks, and how to fix them — vmsctl</title>
+<meta name="description" content="The 345 controls of the DISA STIG for Red Hat Enterprise Linux 9 (V2R10) that vmsctl checks on a server: what each one looks at, why it matters and how to fix it. Not a complete STIG assessment.">
 <meta name="color-scheme" content="light dark">
 <link rel="canonical" href="https://with-developer.github.io/vmsctl/stig/rhel9/">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="vmsctl">
 <meta property="og:locale" content="en_US">
-<meta property="og:title" content="RHEL 9 STIG: the 340 controls vmsctl checks, and how to fix them — vmsctl">
-<meta property="og:description" content="The 340 controls of the DISA STIG for Red Hat Enterprise Linux 9 (V2R10) that vmsctl checks on a server: what each one looks at, why it matters and how to fix it. Not a complete STIG assessment.">
+<meta property="og:title" content="RHEL 9 STIG: the 345 controls vmsctl checks, and how to fix them — vmsctl">
+<meta property="og:description" content="The 345 controls of the DISA STIG for Red Hat Enterprise Linux 9 (V2R10) that vmsctl checks on a server: what each one looks at, why it matters and how to fix it. Not a complete STIG assessment.">
 <meta property="og:url" content="https://with-developer.github.io/vmsctl/stig/rhel9/">
 <link rel="stylesheet" href="../../style.css">
 </head>
@@ -28,8 +28,8 @@
 </header>
 <main>
 <article class="wrap doc">
-<h1>RHEL 9 STIG: the 340 controls vmsctl checks</h1>
-<p class="lead">These are 340 of the 445 controls of the DISA Security Technical Implementation Guide for Red Hat Enterprise Linux 9 (V2R10) that <code>vmsctl</code> can decide by reading the host, each with what it looks at, why it matters and how to fix it. <strong>This is not a complete STIG assessment:</strong> the other controls (the owners and modes of commands and libraries, FIPS and the crypto policies, the graphical session, ...) are not checked yet. The control IDs and importance are the STIG's, a US government work; the titles and texts are vmsctl's own. A check is mapped only when it decides what the STIG requires, or more; the documentation lists the few differences. It applies to RHEL 9 and its rebuilds Rocky Linux 9 and AlmaLinux 9; on any other host every control is not applicable.</p>
+<h1>RHEL 9 STIG: the 345 controls vmsctl checks</h1>
+<p class="lead">These are 345 of the 445 controls of the DISA Security Technical Implementation Guide for Red Hat Enterprise Linux 9 (V2R10) that <code>vmsctl</code> can decide by reading the host, each with what it looks at, why it matters and how to fix it. <strong>This is not a complete STIG assessment:</strong> the other controls (the owners and modes of commands and libraries, FIPS and the crypto policies, the graphical session, ...) are not checked yet. The control IDs and importance are the STIG's, a US government work; the titles and texts are vmsctl's own. A check is mapped only when it decides what the STIG requires, or more; the documentation lists the few differences. It applies to RHEL 9 and its rebuilds Rocky Linux 9 and AlmaLinux 9; on any other host every control is not applicable.</p>
 <pre class="cmd" tabindex="0"><code>curl -fsSL https://raw.githubusercontent.com/with-developer/vmsctl/main/install.sh | sh
 sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p class="muted">Every result carries its evidence (the value, the file and the line); <code>vmsctl explain RHEL-09-255045</code> prints a control in the terminal. What the profile covers: <a href="https://github.com/with-developer/vmsctl/blob/main/docs/stig.md">docs/stig.md</a>. About the tool: <a href="../../">vmsctl</a>.</p>
@@ -175,6 +175,8 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <li><a href="#rhel-09-251045"><b>RHEL-09-251045</b> The BPF compiler of the kernel is hardened for all users</a></li>
 <li><a href="#rhel-09-252010"><b>RHEL-09-252010</b> chrony is installed</a></li>
 <li><a href="#rhel-09-252015"><b>RHEL-09-252015</b> chronyd is running</a></li>
+<li><a href="#rhel-09-252025"><b>RHEL-09-252025</b> chronyd does not answer time clients of the network</a></li>
+<li><a href="#rhel-09-252030"><b>RHEL-09-252030</b> chronyd takes no commands over the network</a></li>
 <li><a href="#rhel-09-253010"><b>RHEL-09-253010</b> TCP SYN cookies are on</a></li>
 <li><a href="#rhel-09-253015"><b>RHEL-09-253015</b> IPv4: ICMP redirects are ignored</a></li>
 <li><a href="#rhel-09-253020"><b>RHEL-09-253020</b> IPv4: source-routed packets are refused</a></li>
@@ -289,10 +291,13 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <li><a href="#rhel-09-611175"><b>RHEL-09-611175</b> The smart card service (pcsc-lite) is installed</a></li>
 <li><a href="#rhel-09-611180"><b>RHEL-09-611180</b> The smart card service waits for clients</a></li>
 <li><a href="#rhel-09-611185"><b>RHEL-09-611185</b> The smart card tools (opensc) are installed</a></li>
+<li><a href="#rhel-09-611195"><b>RHEL-09-611195</b> Emergency mode asks for the password of root</a></li>
+<li><a href="#rhel-09-611200"><b>RHEL-09-611200</b> Single-user mode asks for the password of root</a></li>
 <li><a href="#rhel-09-651010"><b>RHEL-09-651010</b> AIDE is installed</a></li>
 <li><a href="#rhel-09-652010"><b>RHEL-09-652010</b> rsyslog is installed</a></li>
 <li><a href="#rhel-09-652015"><b>RHEL-09-652015</b> rsyslog can encrypt what it sends (rsyslog-gnutls is installed)</a></li>
 <li><a href="#rhel-09-652020"><b>RHEL-09-652020</b> rsyslog is running</a></li>
+<li><a href="#rhel-09-652025"><b>RHEL-09-652025</b> rsyslog does not take log messages from other hosts</a></li>
 <li><a href="#rhel-09-653010"><b>RHEL-09-653010</b> The audit daemon is installed</a></li>
 <li><a href="#rhel-09-653015"><b>RHEL-09-653015</b> The audit daemon is running</a></li>
 <li><a href="#rhel-09-653020"><b>RHEL-09-653020</b> The audit daemon acts when the disk of the audit log has an error</a></li>
@@ -1943,6 +1948,28 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p class="muted">Values used for this control: <code>unit</code> = <code>chronyd.service</code></p>
 </div>
 </section>
+<section class="control" id="rhel-09-252025">
+<h2><span class="cid">RHEL-09-252025</span> chronyd does not answer time clients of the network</h2>
+<p class="meta">Importance <b class="sev-low">low (CAT III)</b></p>
+<div class="check">
+<h3><code>services.chrony-port-closed</code> chronyd does not open the port that the control names</h3>
+<p>Checks that the setting of /etc/chrony.conf named by the parameter <code>setting</code> is 0: <code>port</code>, where chronyd answers time clients, or <code>cmdport</code>, where it takes commands of chronyc over the network. The files of <code>include</code> and <code>confdir</code> are read where they are named, and the last line counts. A default does not count. When chronyd is started with another file or with settings on its command line, the result is an error. The profile that uses this check says which setting. Only a profile sets the parameter. Not applicable without chrony, and to a container image.</p>
+<p><b>Why it matters.</b> A host that only sets its own clock needs neither port. Each one is a service that others on the network can reach.</p>
+<p><b>How to fix it.</b> Write <code>port 0</code> or <code>cmdport 0</code> into /etc/chrony.conf, remove other lines for the same setting and restart chronyd (<code>systemctl restart chronyd</code>). chronyc still works on the host itself. On a host that is a time server for others, record a waiver for <code>port</code>.</p>
+<p class="muted">Values used for this control: <code>setting</code> = <code>port</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-252030">
+<h2><span class="cid">RHEL-09-252030</span> chronyd takes no commands over the network</h2>
+<p class="meta">Importance <b class="sev-low">low (CAT III)</b></p>
+<div class="check">
+<h3><code>services.chrony-port-closed</code> chronyd does not open the port that the control names</h3>
+<p>Checks that the setting of /etc/chrony.conf named by the parameter <code>setting</code> is 0: <code>port</code>, where chronyd answers time clients, or <code>cmdport</code>, where it takes commands of chronyc over the network. The files of <code>include</code> and <code>confdir</code> are read where they are named, and the last line counts. A default does not count. When chronyd is started with another file or with settings on its command line, the result is an error. The profile that uses this check says which setting. Only a profile sets the parameter. Not applicable without chrony, and to a container image.</p>
+<p><b>Why it matters.</b> A host that only sets its own clock needs neither port. Each one is a service that others on the network can reach.</p>
+<p><b>How to fix it.</b> Write <code>port 0</code> or <code>cmdport 0</code> into /etc/chrony.conf, remove other lines for the same setting and restart chronyd (<code>systemctl restart chronyd</code>). chronyc still works on the host itself. On a host that is a time server for others, record a waiver for <code>port</code>.</p>
+<p class="muted">Values used for this control: <code>setting</code> = <code>cmdport</code></p>
+</div>
+</section>
 <section class="control" id="rhel-09-253010">
 <h2><span class="cid">RHEL-09-253010</span> TCP SYN cookies are on</h2>
 <p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
@@ -3439,6 +3466,28 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p class="muted">Values used for this control: <code>package</code> = <code>opensc</code></p>
 </div>
 </section>
+<section class="control" id="rhel-09-611195">
+<h2><span class="cid">RHEL-09-611195</span> Emergency mode asks for the password of root</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>services.recovery-password</code> The recovery mode that the control names asks for the password of root</h3>
+<p>Checks that the shell of emergency mode (emergency.service) or of rescue mode, which is single-user mode (rescue.service), is started by sulogin, which asks for the password of root. vmsctl reads the unit that systemd uses with its drop-ins: another program fails, and so does a second ExecStart= without an empty one before it, which systemd refuses. <code>--force</code> and SYSTEMD_SULOGIN_FORCE fail, as they let anybody in when the account root is locked. Another command in the unit, such as one of ExecStartPre=, can be a shell and makes the result an error. A masked unit passes. The parameter <code>mode</code> is emergency or rescue; the profile that uses this check says which. Only a profile sets the parameter. Not applicable to a container image.</p>
+<p><b>Why it matters.</b> Whoever is at the console can start these modes from the boot menu. Without a password they are root at once.</p>
+<p><b>How to fix it.</b> Remove the drop-in or the unit file that the evidence names (<code>systemctl revert emergency.service</code> or <code>rescue.service</code>), so that the unit of the package counts again, and run <code>systemctl daemon-reload</code>. Give root a password that is kept in a safe place, or nobody can use the mode.</p>
+<p class="muted">Values used for this control: <code>mode</code> = <code>emergency</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-611200">
+<h2><span class="cid">RHEL-09-611200</span> Single-user mode asks for the password of root</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>services.recovery-password</code> The recovery mode that the control names asks for the password of root</h3>
+<p>Checks that the shell of emergency mode (emergency.service) or of rescue mode, which is single-user mode (rescue.service), is started by sulogin, which asks for the password of root. vmsctl reads the unit that systemd uses with its drop-ins: another program fails, and so does a second ExecStart= without an empty one before it, which systemd refuses. <code>--force</code> and SYSTEMD_SULOGIN_FORCE fail, as they let anybody in when the account root is locked. Another command in the unit, such as one of ExecStartPre=, can be a shell and makes the result an error. A masked unit passes. The parameter <code>mode</code> is emergency or rescue; the profile that uses this check says which. Only a profile sets the parameter. Not applicable to a container image.</p>
+<p><b>Why it matters.</b> Whoever is at the console can start these modes from the boot menu. Without a password they are root at once.</p>
+<p><b>How to fix it.</b> Remove the drop-in or the unit file that the evidence names (<code>systemctl revert emergency.service</code> or <code>rescue.service</code>), so that the unit of the package counts again, and run <code>systemctl daemon-reload</code>. Give root a password that is kept in a safe place, or nobody can use the mode.</p>
+<p class="muted">Values used for this control: <code>mode</code> = <code>rescue</code></p>
+</div>
+</section>
 <section class="control" id="rhel-09-651010">
 <h2><span class="cid">RHEL-09-651010</span> AIDE is installed</h2>
 <p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
@@ -3481,6 +3530,16 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p><b>Why it matters.</b> A service that is set up to start but has stopped, or failed, protects nothing; one that somebody started by hand is gone after the next boot.</p>
 <p><b>How to fix it.</b> Enable and start the unit (<code>systemctl enable --now &lt;unit&gt;</code>), and unmask it first if it is masked (<code>systemctl unmask &lt;unit&gt;</code>). When it does not stay up, <code>systemctl status &lt;unit&gt;</code> says why.</p>
 <p class="muted">Values used for this control: <code>unit</code> = <code>rsyslog.service</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-652025">
+<h2><span class="cid">RHEL-09-652025</span> rsyslog does not take log messages from other hosts</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>services.rsyslog-no-remote-logs</code> rsyslog does not take log messages from other hosts</h3>
+<p>Checks that no line of /etc/rsyslog.conf and the files that it includes names an input for the network: the modules imtcp, imudp, imrelp and the like, or a directive such as $UDPServerRun. A line that only loads the module fails too, as does one that listens on the loopback address alone, one between <code>/*</code> and <code>*/</code>, and one that has such a name in a filter or a file name. An include that vmsctl cannot follow, or an rsyslogd that is started with another configuration file, makes the result an error. Not applicable without /etc/rsyslog.conf, and to a container image.</p>
+<p><b>Why it matters.</b> A host that takes messages from the network lets others fill its disk and write false entries into its logs. Only a log server needs that.</p>
+<p><b>How to fix it.</b> Remove or comment out the lines in the evidence and restart rsyslog (<code>systemctl restart rsyslog</code>). On a host that is meant to collect logs, record a waiver with the reason.</p>
 </div>
 </section>
 <section class="control" id="rhel-09-653010">

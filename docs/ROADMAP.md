@@ -262,7 +262,7 @@ The checks of the shell startup files follow more of what real servers have.
 
 Candidates for a later 1.x:
 
-- More of the STIG for RHEL 9 (`stig-rhel9`, [docs/stig.md](stig.md#rhel-9), has 340 of its 445 controls): smart cards,
+- More of the STIG for RHEL 9 (`stig-rhel9`, [docs/stig.md](stig.md#rhel-9), has 345 of its 445 controls): smart cards,
   SSSD and files that differ from their package are not checked yet.
 - PostgreSQL as an option.
 - Roles beyond viewer, operator and admin, and OIDC inside vmsctl: not now ([ADR 0015](adr/0015-dashboard-sign-in.md); an

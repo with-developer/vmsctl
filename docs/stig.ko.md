@@ -1,4 +1,4 @@
-<!-- translated from docs/stig.md @ d4bff866 -->
+<!-- translated from docs/stig.md @ bff6eeb5 -->
 # DISA STIG 프로파일 (Ubuntu 22.04, RHEL 9)
 
 vmsctl에서 미국 기준을 다루는 프로파일은 미 국방부가 DISA를 통해 공개하는
@@ -7,7 +7,7 @@ Security Technical Implementation Guide([STIG](https://public.cyber.mil/stigs/))
 | 프로파일 | STIG | 점검하는 항목 | 대상 |
 |---|---|---|---|
 | `stig-ubuntu2204` | Canonical Ubuntu 22.04 LTS, V2R10 | 191개 중 76개 | Ubuntu 22.04 |
-| `stig-rhel9` | Red Hat Enterprise Linux 9, V2R10 | 445개 중 340개 | RHEL 9, Rocky Linux 9, AlmaLinux 9 |
+| `stig-rhel9` | Red Hat Enterprise Linux 9, V2R10 | 445개 중 345개 | RHEL 9, Rocky Linux 9, AlmaLinux 9 |
 
 ```sh
 sudo vmsctl scan --profile stig-ubuntu2204
@@ -126,7 +126,7 @@ vmsctl이 읽을 수 없는 줄이 있으면 결과는 `ERROR`이며 통과로 �
 
 ## RHEL 9
 
-`stig-rhel9`에는 2026년 9월 30일에 나온 V2R10의 점검 항목 445개 중 vmsctl이 지금 읽는 정보로 판정할 수 있는 340개가 있습니다. 나머지 105개는
+`stig-rhel9`에는 2026년 9월 30일에 나온 V2R10의 점검 항목 445개 중 vmsctl이 지금 읽는 정보로 판정할 수 있는 345개가 있습니다. 나머지 100개는
 아무것도 말하지 않습니다. 패키지가 설치한 상태와 달라진 파일, 소유자가 없는 파일, 부트로더 비밀번호, 스마트카드와 SSSD는 아직 점검하지 않습니다. 점검 항목 ID와 중요도, 점검
 내용은 DISA가 공개한 STIG의 것이고, [ComplianceAsCode](https://github.com/ComplianceAsCode/content)가 이 STIG에 대해 공개한 점검 항목 목록과도
 대조했습니다. 제목은 vmsctl이 직접 쓴 것입니다.
@@ -135,6 +135,7 @@ vmsctl이 읽을 수 없는 줄이 있으면 결과는 `ERROR`이며 통과로 �
 |---|---|
 | 패키지 | 설치되어 있어야 함: `215010`, `215075`, `215080`, `215085`, `215090`, `215095`, `215100`, `215101`, `251010`, `252010`, `255010`, `255020`, `431025`, `431030`, `432010`, `433010`, `611175`, `611185`, `651010`, `652010`, `652015`, `653010`, `653130`(firewalld, chrony, fapolicyd, aide, rsyslog, audit 등). 설치되어 있지 않아야 함: `215015`, `215020`, `215025`, `215040`, `215045`, `215050`, `215055`, `215060`, `215070`(vsftpd, sendmail, nfs-utils, telnet-server, gssproxy, iprutils, tuned, tftp-server, X 서버) |
 | 서비스 | 실행 중이고 부팅할 때 시작: `211040`, `251015`, `252015`, `255015`, `433015`, `611180`, `652020`, `653015`(저널, firewalld, chronyd, sshd, fapolicyd, pcscd, rsyslog, auditd). 마스크: `211050`, `211055`, `213100`, `213115`(Ctrl-Alt-Delete, 디버그 셸, systemd의 코어 덤프, kdump). 시작하지 않음: `231040`(autofs) |
+| 시각, 로그, 복구 모드 | `252025`, `252030`(chronyd가 다른 호스트에 시각을 제공하지 않고 네트워크로 명령을 받지 않음), `652025`(rsyslog가 다른 호스트의 로그를 받지 않음), `611195`, `611200`(응급 모드와 단일 사용자 모드가 root 비밀번호를 물음) |
 | 커널 부팅 인자 | `212035`~`212055`(vsyscall, page_poison, init_on_free, pti, audit), `653120`(audit_backlog_limit), `212015`(systemd.confirm_spawn이 없을 것), `213110`(noexec이 없고 프로세서에 NX가 있을 것) |
 | 불러올 수 없어야 하는 커널 모듈 | `213045`~`213065`(atm, can, firewire-core, sctp, tipc), `231195`(cramfs), `291010`(usb-storage), `291035`(bluetooth) |
 | 커널 매개변수 | `213010`~`213040`, `213070`, `213075`, `213080`, `213105`, `251045`, `253010`~`253075`, `254010`~`254040` |
@@ -239,6 +240,20 @@ GNOME과 함께 다른 데스크톱(Plasma 등)의 세션도 설치되어 있으
 - STIG가 `271095`와 `271105`의 해결 방법으로 적은 `gsettings set`은 실행한 계정의 값만 바꿉니다. 로그인 화면과 다른 계정에는 이전 값이 그대로 적용되므로, 호스트의 데이터베이스에 값을 넣을 때까지 두 항목은 실패합니다.
 - 프로파일이 사용자 데이터베이스로 시작하지 않을 때, 사용자가 `DCONF_PROFILE`(/etc/environment, /etc/security/pam_env.conf, /etc/profile.d처럼 모든 셸이 읽는 파일) 또는 /run/dconf/user로 다른 프로파일을 받을 때, 데이터베이스가 손상됐거나 하나가 8MB 또는 모두 합쳐 64MB를 넘을 때도 `ERROR`입니다. 사용자가 자기 세션에서 `DCONF_PROFILE`, `XDG_CONFIG_HOME`이나 /run/user 아래의 `dconf/profile` 파일로 바꾼 것은 STIG의 명령과 마찬가지로 알 수 없습니다. dconf에서는 사용자가 이렇게 잠금을 피할 수 있습니다.
 - 제외한 항목: `211030`(systemd의 기본 타깃). 아직 이 값을 읽는 점검이 없습니다.
+
+**시각, 로그, 복구 모드.** 프로그램이 실제로 읽는 대로 판정하므로, STIG의 `grep`이 보는 파일이 아닌 곳에 있는 줄도 반영됩니다.
+
+- `252025`와 `252030`은 /etc/chrony.conf와 그 파일이 `include`, `confdir`로 읽는 파일에서 `port`와 `cmdport`의 마지막 줄을 봅니다. 숫자 뒤에 주석이 있으면 chronyd가 시작되지 않으므로 `port 0 # closed`는 실패합니다. chrony가 없으면 두 항목은 해당하지 않으며, 그때는 `252010`이 실패합니다. 다른 호스트에
+  시각을 제공하는 서버라면 `252025`를 예외로 등록하세요. STIG는 그런 서버에 이 항목을 적용하지 않지만, 시각을 받아 가는 호스트가 누구인지는 스캔으로 알 수 없습니다. STIG에 없는 `ptpport`는 보지 않습니다.
+- `652025`는 STIG의 명령처럼, 네트워크로 로그를 받는 모듈이나 지시어가 주석이 아닌 줄에 있으면 모두 실패로 봅니다. imptcp, imgssapi, imdtls, imhttp, imczmq, imzmq3, im3195도 포함합니다. `/*`와 `*/` 사이에 있는 줄, 루프백 주소에서만 받는 입력, 필터나 파일 이름에 그런 이름이 들어 있는 줄도 실패입니다.
+  한 줄에 하나의 문장으로 쓰지 않은 include가 있으면 `ERROR`입니다. /etc/rsyslog.conf가 없으면 해당하지 않습니다. 로그 서버라면 예외로 등록하세요.
+- 유닛이 `chronyd`나 `rsyslogd`를 다른 설정 파일로 시작하거나 vmsctl이 모르는 옵션으로 시작하면 이 항목들은 `ERROR`입니다.
+- `611195`와 `611200`은 systemd가 최종으로 실행하는 명령을 봅니다. STIG의 `grep`은 두 위치의 아무 줄에서나 sulogin이라는 단어를 찾습니다. 그래서 패키지의 파일에 그 줄이 남아 있어도 드롭인이 셸을 시작하면 실패합니다. 빈 `ExecStart=` 없이 `ExecStart=`를 하나 더 추가한 드롭인도
+  systemd가 그 유닛을 거부하므로 실패합니다. 유닛이나 system.conf에 있는 `SYSTEMD_SULOGIN_FORCE`와 `sulogin --force`는 root가 잠겨 있을 때 누구나 들어오게 하므로 실패입니다. 커널 명령줄의 `systemd.setenv=`는 보지 않습니다. 마스크된 유닛은 셸을 시작하지 않으므로 통과합니다.
+  `ExecStartPre=` 등으로 유닛에 추가한 다른 명령은 셸일 수 있으므로 `ERROR`입니다. emergency.target과 rescue.target이 함께 시작하는 다른 유닛은 보지 않습니다(디버그 셸은 `211055`가 봅니다). 서비스 자신의 `Wants=`나 `OnFailure=` 등으로 함께 시작되는 다른 유닛도 보지 않습니다.
+- 제외한 항목: `652030`, `652040`~`652055`, `652060`(rsyslog가 무엇을 기록하고 다른 호스트로 어떻게 보내는지). `stop`이나 ruleset, 줄의 순서에 따라 결과가 달라져 rsyslog의 설정 언어를 모두 읽어야 하는데, vmsctl은 아직 읽지 않습니다. 직접 확인할 때는 다음에 주의하세요. Enterprise Linux 9의 rsyslog 8.2604는 action에 쓴
+  `StreamDriver.Mode="1"`을 오류 없이 받아들이지만 적용하지 않아 로그를 평문으로 보냅니다. STIG의 문구는 이 설정을 인정합니다. `StreamDriverMode="1"`은 제대로 동작합니다.
+- 제외한 항목: `291015`~`291030`(USBGuard). STIG는 USB 장치가 없는 가상 머신을 예외로 두는데, vmsctl은 아직 USB 장치가 있는지 보지 않습니다.
 
 **문서로 남긴 예외.** STIG는 몇몇 항목에서 필요하다는 것을 ISSO와 문서로 남겼으면 금지한 것을 받아들입니다(금지한 패키지, 코어 덤프, X11 포워딩,
 GSSAPI). vmsctl은 그런 문서를 볼 수 없으므로, 예외로 이유를 기록할 때까지 항목은 실패합니다. `255035`에서 다른 다중 인증을 쓰거나, `411085`에서 계정

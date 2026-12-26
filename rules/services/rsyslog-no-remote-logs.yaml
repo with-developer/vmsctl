@@ -1,0 +1,54 @@
+id: services.rsyslog-no-remote-logs
+version: 1
+title: rsyslog does not take log messages from other hosts
+title_ko: rsyslog가 다른 호스트의 로그를 받지 않음
+severity: medium
+description: >-
+  Checks that no line of /etc/rsyslog.conf and the files that it includes names an input for the network: the modules imtcp, imudp, imrelp and the like, or a directive such as $UDPServerRun. A line that only
+  loads the module fails too, as does one that listens on the loopback address alone, one between `/*` and `*/`, and one that has such a name in a filter or a file name. An include that vmsctl cannot follow, or an rsyslogd that is started with another
+  configuration file, makes the result an error. Not applicable without /etc/rsyslog.conf, and to a container image.
+description_ko: >-
+  /etc/rsyslog.conf와 그 파일이 포함하는 파일에 네트워크 입력을 설정한 줄이 없는지 확인합니다. imtcp, imudp, imrelp 같은 모듈이나 $UDPServerRun 같은 지시어가 있으면 실패합니다. 모듈을 불러오기만 하는 줄, 루프백 주소에서만 받는 줄, `/*`와
+  `*/` 사이에 있는 줄, 필터나 파일 이름에 그런 이름이 들어 있는 줄도 실패로 판정합니다. vmsctl이 따라갈 수 없는 include가 있거나 rsyslogd가 다른 설정 파일로 시작되면 결과는 오류입니다. /etc/rsyslog.conf가 없는 호스트와 컨테이너 이미지에는 해당하지 않습니다.
+rationale: >-
+  A host that takes messages from the network lets others fill its disk and write false entries into its logs. Only a log server needs that.
+rationale_ko: >-
+  네트워크에서 로그를 받으면 외부에서 디스크를 가득 채우거나 로그에 거짓 기록을 남길 수 있습니다. 로그 서버가 아니라면 필요하지 않은 기능입니다.
+remediation: >-
+  Remove or comment out the lines in the evidence and restart rsyslog (`systemctl restart rsyslog`). On a host that is meant to collect logs, record a waiver with the reason.
+remediation_ko: >-
+  증거에 나온 줄을 지우거나 주석으로 바꾸고 rsyslog를 다시 시작하세요(`systemctl restart rsyslog`). 로그를 모으는 서버라면 사유를 적어 예외로 등록하세요.
+applies: >-
+  !target.image && rsyslog.present
+violations:
+  over: rsyslog.network_inputs
+  as: i
+  where: "true"
+  key: i.where + ":" + i.name
+  text: i.name + " at " + i.where
+  allow_empty: true
+tests:
+  - name: messages of the host alone
+    facts:
+      rsyslog: {present: true, network_inputs: []}
+    want: PASS
+  - name: an input
+    facts:
+      rsyslog: {present: true, network_inputs: [{name: imudp, where: "/etc/rsyslog.d/remote.conf:2"}]}
+    want: FAIL
+  - name: a file that cannot be read
+    input: incomplete
+    incomplete: [rsyslog]
+    facts:
+      rsyslog: {present: true, network_inputs: []}
+    want: ERROR
+  - name: no rsyslog
+    input: absent
+    facts:
+      rsyslog: {present: false, network_inputs: []}
+    want: NOT_APPLICABLE
+  - name: a container image
+    facts:
+      target: {image: true}
+      rsyslog: {present: true, network_inputs: []}
+    want: NOT_APPLICABLE

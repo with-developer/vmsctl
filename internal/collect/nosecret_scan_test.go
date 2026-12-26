@@ -183,6 +183,10 @@ func TestNoPlantedSecretInASTIGScan(t *testing.T) {
 			AddFile("/usr/libexec/ipsec/pluto", "", 0o755, 0, 0).AddFile("/etc/ipsec.conf", "conn x\n authby=secret # PLANTEDTUNNEL\ninclude PLANTEDINCLUDE\n", 0o644, 0, 0).
 			AddFile("/usr/sbin/gdm", "", 0o755, 0, 0).AddFile("/etc/gdm/custom.conf", "[daemon]\nAutomaticLoginEnable=PLANTEDLOGIN\n", 0o644, 0, 0).AddFile("/etc/dconf/profile/user", "user-db:user\nsystem-db:local\n", 0o644, 0, 0).
 			AddFile("/etc/dconf/db/local", string(planted), 0o644, 0, 0).
+			AddFile("/etc/rsyslog.conf", "module(load=\"imtcp\" StreamDriver.KeyFile=\"PLANTEDRSYSLOGKEY\")\n*.* :ommysql:db.example,Syslog,rsyslog,PLANTEDRSYSLOGDB\ninclude(text=`echo PLANTEDRSYSLOGTEXT`)\n", 0o644, 0, 0).
+			AddFile("/etc/chrony.conf", "server PLANTEDTIME key 7\nport PLANTEDPORT\ncmdport 0 PLANTEDCOMMENT\n", 0o644, 0, 0).
+			AddFile("/usr/lib/systemd/system/emergency.service", "[Service]\nExecStart=/usr/bin/shell --token=PLANTEDRECOVERY\n", 0o644, 0, 0).
+			AddFile("/usr/lib/systemd/system/rescue.service", "[Service]\nEnvironment=TOKEN=PLANTEDRESCUE\nExecStart=/usr/sbin/sulogin\n", 0o644, 0, 0).
 			AddFile("/usr/bin/x", "PLANTEDPROGRAM", 0o777, 1000, 1000)
 		res, err := e.Scan(context.Background(), hostfs.NewTestHost(host, nil, live), engine.Options{Profiles: stig})
 		if err != nil {
@@ -190,7 +194,7 @@ func TestNoPlantedSecretInASTIGScan(t *testing.T) {
 		}
 		doc := noPlanted(t, res)
 		want := []string{"/srv/nfs (nfs4) is set up in /etc/systemd/system/srv-nfs.mount.d/o.conf:2 without nodev", "/mnt/removable (/etc/fstab:7) without noexec",
-			"/etc/ipsec.conf does not include it", "openssl_conf has a variable", "another value (/etc/crypto-policies/config)", "/usr/bin/x (mode 0777)", `AutomaticLoginEnable = \"another value\" (explicit)`}
+			"/etc/ipsec.conf does not include it", "openssl_conf has a variable", "another value (/etc/crypto-policies/config)", "/usr/bin/x (mode 0777)", "imtcp at /etc/rsyslog.conf:1", "/etc/chrony.conf:2", "/etc/chrony.conf:3", "another program than sulogin", "/usr/lib/systemd/system/rescue.service:3", `AutomaticLoginEnable = \"another value\" (explicit)`}
 		if live {
 			want = append(want, "/srv/nfs (nfs4) is mounted now without nodev", "tmpfs is mounted at /tmp now without nodev")
 		} else {

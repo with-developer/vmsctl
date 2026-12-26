@@ -1948,7 +1948,7 @@ OpenSSH가 아닌 SSH 서버(dropbear, tinysshd, lshd, wolfsshd, Tectia)를 syst
 
 **조치 방법.** 필요 없는 서버라면 끄고, 필요하다면 점검 항목이 요구하는 대로 설정하세요. dropbear는 설정을 옵션으로 받습니다(Debian과 Ubuntu에서는 /etc/default/dropbear). `-w`는 root 로그인을, `-s`는 비밀번호 로그인을 거부하고, `-T`는 인증 시도 횟수를 제한하고, `-I`는 유휴 연결을 끊습니다. tinysshd는 비밀번호 로그인이 없지만 root가 키로 로그인할 수 있습니다.
 
-## stig-rhel9 (리비전 4)
+## stig-rhel9 (리비전 5)
 
 Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 
@@ -2094,6 +2094,8 @@ Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 | RHEL-09-251045 | 중간 | 커널의 BPF 컴파일러가 모든 사용자에 대해 보호됨 | [`sysctl.parameter`](#sysctlparameter) |
 | RHEL-09-252010 | 중간 | chrony가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-252015 | 중간 | chronyd가 실행 중임 | [`services.unit-active`](#servicesunit-active) |
+| RHEL-09-252025 | 낮음 | chronyd가 네트워크의 다른 호스트에 시각을 제공하지 않음 | [`services.chrony-port-closed`](#serviceschrony-port-closed) |
+| RHEL-09-252030 | 낮음 | chronyd가 네트워크로 명령을 받지 않음 | [`services.chrony-port-closed`](#serviceschrony-port-closed) |
 | RHEL-09-253010 | 중간 | TCP SYN 쿠키가 켜져 있음 | [`sysctl.syncookies`](#sysctlsyncookies) |
 | RHEL-09-253015 | 중간 | IPv4: ICMP 리다이렉트를 받지 않음 | [`sysctl.parameter`](#sysctlparameter) |
 | RHEL-09-253020 | 중간 | IPv4: 소스 라우팅 패킷을 받지 않음 | [`sysctl.parameter`](#sysctlparameter) |
@@ -2208,10 +2210,13 @@ Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 | RHEL-09-611175 | 중간 | 스마트카드 서비스(pcsc-lite)가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-611180 | 중간 | 스마트카드 서비스(pcscd)가 연결을 기다리고 있음 | [`services.unit-active`](#servicesunit-active) |
 | RHEL-09-611185 | 중간 | 스마트카드 도구(opensc)가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-611195 | 중간 | 응급 모드로 들어갈 때 root 비밀번호를 물음 | [`services.recovery-password`](#servicesrecovery-password) |
+| RHEL-09-611200 | 중간 | 단일 사용자 모드로 들어갈 때 root 비밀번호를 물음 | [`services.recovery-password`](#servicesrecovery-password) |
 | RHEL-09-651010 | 중간 | AIDE가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-652010 | 중간 | rsyslog가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-652015 | 중간 | rsyslog가 전송하는 로그를 암호화할 수 있음(rsyslog-gnutls 설치) | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-652020 | 중간 | rsyslog가 실행 중임 | [`services.unit-active`](#servicesunit-active) |
+| RHEL-09-652025 | 중간 | rsyslog가 다른 호스트의 로그를 받지 않음 | [`services.rsyslog-no-remote-logs`](#servicesrsyslog-no-remote-logs) |
 | RHEL-09-653010 | 중간 | 감사 데몬(auditd)이 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-653015 | 중간 | 감사 데몬(auditd)이 실행 중임 | [`services.unit-active`](#servicesunit-active) |
 | RHEL-09-653020 | 중간 | 감사 로그의 디스크에 오류가 나면 감사 데몬이 조치함 | [`audit.auditd-setting`](#auditauditd-setting) |
@@ -2885,6 +2890,20 @@ BIND의 options가 시스템 전체 암호 정책의 파일인 /etc/crypto-polic
 
 **조치 방법.** /etc/named.conf(BIND를 다른 파일로 시작하면 그 파일)의 `options` 블록에 `include "/etc/crypto-policies/back-ends/bind.config";`를 추가하고 BIND를 다시 시작하세요.
 
+#### `services.chrony-port-closed`
+
+chronyd가 점검 항목이 지정한 포트를 열지 않음 — 심각도 낮음, 식을 평가합니다.
+
+매개변수 `setting`이 가리키는 /etc/chrony.conf의 설정이 0인지 확인합니다. `port`는 chronyd가 다른 호스트에 시각을 알려 주는 포트이고, `cmdport`는 네트워크로 chronyc의 명령을 받는 포트입니다. `include`와 `confdir`의 파일은 그 줄이 있는 자리에서 읽으며, 마지막 줄로 판정합니다. 기본값은 인정하지 않습니다. chronyd가 다른 설정 파일이나 명령줄에 적은 설정으로 시작되면 결과는 오류입니다. 어느 설정인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. chrony가 없는 호스트와 컨테이너 이미지에는 해당하지 않습니다.
+
+**이유.** 자기 시각만 맞추는 호스트에는 두 포트가 모두 필요 없습니다. 열어 두면 네트워크의 다른 호스트가 접근할 수 있는 서비스가 늘어납니다.
+
+**조치 방법.** /etc/chrony.conf에 `port 0` 또는 `cmdport 0`을 적고 같은 설정의 다른 줄은 지운 뒤 chronyd를 다시 시작하세요(`systemctl restart chronyd`). 호스트 안에서는 chronyc를 그대로 쓸 수 있습니다. 다른 호스트에 시각을 제공하는 서버라면 `port` 항목을 예외로 등록하세요.
+
+**매개변수** (설명은 영어).
+
+- `setting` (string, 기본값 ``): The setting of chrony.conf that must be 0: port or cmdport
+
 #### `services.crypto-policy-fips`
 
 시스템 전체 암호 정책이 FIPS임 — 심각도 높음, 식을 평가합니다.
@@ -2963,6 +2982,30 @@ dconf 데이터베이스가 설정 파일을 마지막으로 바꾼 뒤에 만�
 **이유.** 자동 마운터는 접근할 때 파일 시스템을 마운트하므로, 로컬이나 원격 파일 시스템이 뜻하지 않게 드러날 수 있습니다.
 
 **조치 방법.** 필요한 것이 없다면 autofs를 끄세요(`systemctl disable --now autofs`).
+
+#### `services.recovery-password`
+
+점검 항목이 지정한 복구 모드가 root 비밀번호를 물음 — 심각도 중간, 식을 평가합니다.
+
+응급 모드(emergency.service)나 복구 모드(rescue.service, 단일 사용자 모드)의 셸을 root 비밀번호를 묻는 sulogin이 시작하는지 확인합니다. systemd가 실제로 쓰는 유닛을 드롭인까지 포함해 읽습니다. 다른 프로그램을 실행하면 실패이고, 앞에 빈 ExecStart= 줄이 없이 ExecStart=가 두 번 나와 systemd가 거부하는 유닛도 실패입니다. `--force`와 SYSTEMD_SULOGIN_FORCE는 root 계정이 잠겨 있을 때 누구나 들어오게 하므로 실패로 판정합니다. ExecStartPre= 등으로 유닛에 추가한 다른 명령은 셸일 수 있으므로 결과는 오류입니다. 마스크된 유닛은 통과합니다. 매개변수 `mode`는 emergency 또는 rescue이며, 어느 것인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. 컨테이너 이미지에는 해당하지 않습니다.
+
+**이유.** 콘솔 앞에 있는 사람은 누구나 부팅 메뉴에서 이 모드를 시작할 수 있습니다. 비밀번호를 묻지 않으면 바로 root 권한을 얻습니다.
+
+**조치 방법.** 증거에 나온 드롭인이나 유닛 파일을 지워(`systemctl revert emergency.service` 또는 `rescue.service`) 패키지의 유닛이 다시 쓰이게 하고 `systemctl daemon-reload`를 실행하세요. root 비밀번호를 설정해 안전한 곳에 보관하지 않으면 아무도 이 모드를 쓸 수 없습니다.
+
+**매개변수** (설명은 영어).
+
+- `mode` (string, 기본값 ``): The mode: emergency or rescue
+
+#### `services.rsyslog-no-remote-logs`
+
+rsyslog가 다른 호스트의 로그를 받지 않음 — 심각도 중간, 위반하는 것을 나열합니다.
+
+/etc/rsyslog.conf와 그 파일이 포함하는 파일에 네트워크 입력을 설정한 줄이 없는지 확인합니다. imtcp, imudp, imrelp 같은 모듈이나 $UDPServerRun 같은 지시어가 있으면 실패합니다. 모듈을 불러오기만 하는 줄, 루프백 주소에서만 받는 줄, `/*`와 `*/` 사이에 있는 줄, 필터나 파일 이름에 그런 이름이 들어 있는 줄도 실패로 판정합니다. vmsctl이 따라갈 수 없는 include가 있거나 rsyslogd가 다른 설정 파일로 시작되면 결과는 오류입니다. /etc/rsyslog.conf가 없는 호스트와 컨테이너 이미지에는 해당하지 않습니다.
+
+**이유.** 네트워크에서 로그를 받으면 외부에서 디스크를 가득 채우거나 로그에 거짓 기록을 남길 수 있습니다. 로그 서버가 아니라면 필요하지 않은 기능입니다.
+
+**조치 방법.** 증거에 나온 줄을 지우거나 주석으로 바꾸고 rsyslog를 다시 시작하세요(`systemctl restart rsyslog`). 로그를 모으는 서버라면 사유를 적어 예외로 등록하세요.
 
 #### `services.systemd-setting`
 

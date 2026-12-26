@@ -1949,7 +1949,7 @@ Applies when the host starts an SSH server other than OpenSSH (dropbear, tinyssh
 
 **Fix.** Turn the server off if nobody needs it, or give it the settings that the control asks for. dropbear takes them as options, in /etc/default/dropbear on Debian and Ubuntu: `-w` refuses root logins, `-s` refuses passwords, `-T` limits the attempts and `-I` closes idle connections. tinysshd has no password logins, but lets root log in with a key.
 
-## stig-rhel9 (revision 4)
+## stig-rhel9 (revision 5)
 
 Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
 
@@ -2095,6 +2095,8 @@ Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
 | RHEL-09-251045 | medium | The BPF compiler of the kernel is hardened for all users (커널의 BPF 컴파일러가 모든 사용자에 대해 보호됨) | [`sysctl.parameter`](#sysctlparameter) |
 | RHEL-09-252010 | medium | chrony is installed (chrony가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-252015 | medium | chronyd is running (chronyd가 실행 중임) | [`services.unit-active`](#servicesunit-active) |
+| RHEL-09-252025 | low | chronyd does not answer time clients of the network (chronyd가 네트워크의 다른 호스트에 시각을 제공하지 않음) | [`services.chrony-port-closed`](#serviceschrony-port-closed) |
+| RHEL-09-252030 | low | chronyd takes no commands over the network (chronyd가 네트워크로 명령을 받지 않음) | [`services.chrony-port-closed`](#serviceschrony-port-closed) |
 | RHEL-09-253010 | medium | TCP SYN cookies are on (TCP SYN 쿠키가 켜져 있음) | [`sysctl.syncookies`](#sysctlsyncookies) |
 | RHEL-09-253015 | medium | IPv4: ICMP redirects are ignored (IPv4: ICMP 리다이렉트를 받지 않음) | [`sysctl.parameter`](#sysctlparameter) |
 | RHEL-09-253020 | medium | IPv4: source-routed packets are refused (IPv4: 소스 라우팅 패킷을 받지 않음) | [`sysctl.parameter`](#sysctlparameter) |
@@ -2209,10 +2211,13 @@ Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
 | RHEL-09-611175 | medium | The smart card service (pcsc-lite) is installed (스마트카드 서비스(pcsc-lite)가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-611180 | medium | The smart card service waits for clients (스마트카드 서비스(pcscd)가 연결을 기다리고 있음) | [`services.unit-active`](#servicesunit-active) |
 | RHEL-09-611185 | medium | The smart card tools (opensc) are installed (스마트카드 도구(opensc)가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-611195 | medium | Emergency mode asks for the password of root (응급 모드로 들어갈 때 root 비밀번호를 물음) | [`services.recovery-password`](#servicesrecovery-password) |
+| RHEL-09-611200 | medium | Single-user mode asks for the password of root (단일 사용자 모드로 들어갈 때 root 비밀번호를 물음) | [`services.recovery-password`](#servicesrecovery-password) |
 | RHEL-09-651010 | medium | AIDE is installed (AIDE가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-652010 | medium | rsyslog is installed (rsyslog가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-652015 | medium | rsyslog can encrypt what it sends (rsyslog-gnutls is installed) (rsyslog가 전송하는 로그를 암호화할 수 있음(rsyslog-gnutls 설치)) | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-652020 | medium | rsyslog is running (rsyslog가 실행 중임) | [`services.unit-active`](#servicesunit-active) |
+| RHEL-09-652025 | medium | rsyslog does not take log messages from other hosts (rsyslog가 다른 호스트의 로그를 받지 않음) | [`services.rsyslog-no-remote-logs`](#servicesrsyslog-no-remote-logs) |
 | RHEL-09-653010 | medium | The audit daemon is installed (감사 데몬(auditd)이 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-653015 | medium | The audit daemon is running (감사 데몬(auditd)이 실행 중임) | [`services.unit-active`](#servicesunit-active) |
 | RHEL-09-653020 | medium | The audit daemon acts when the disk of the audit log has an error (감사 로그의 디스크에 오류가 나면 감사 데몬이 조치함) | [`audit.auditd-setting`](#auditauditd-setting) |
@@ -2886,6 +2891,20 @@ Checks that the options of BIND include the file of the system-wide crypto polic
 
 **Fix.** Add `include "/etc/crypto-policies/back-ends/bind.config";` to the block `options` in /etc/named.conf, or in the file that BIND is started with, and restart it.
 
+#### `services.chrony-port-closed`
+
+chronyd does not open the port that the control names (chronyd가 점검 항목이 지정한 포트를 열지 않음) — severity low, evaluates an expression.
+
+Checks that the setting of /etc/chrony.conf named by the parameter `setting` is 0: `port`, where chronyd answers time clients, or `cmdport`, where it takes commands of chronyc over the network. The files of `include` and `confdir` are read where they are named, and the last line counts. A default does not count. When chronyd is started with another file or with settings on its command line, the result is an error. The profile that uses this check says which setting. Only a profile sets the parameter. Not applicable without chrony, and to a container image.
+
+**Why.** A host that only sets its own clock needs neither port. Each one is a service that others on the network can reach.
+
+**Fix.** Write `port 0` or `cmdport 0` into /etc/chrony.conf, remove other lines for the same setting and restart chronyd (`systemctl restart chronyd`). chronyc still works on the host itself. On a host that is a time server for others, record a waiver for `port`.
+
+**Parameters.**
+
+- `setting` (string, default ``): The setting of chrony.conf that must be 0: port or cmdport
+
 #### `services.crypto-policy-fips`
 
 The system-wide crypto policy is FIPS (시스템 전체 암호 정책이 FIPS임) — severity high, evaluates an expression.
@@ -2964,6 +2983,30 @@ Lists the ways the automounter (autofs) is started: enabled units, units running
 **Why.** The automounter mounts file systems on access, which can expose local or remote file systems unexpectedly.
 
 **Fix.** Disable autofs (`systemctl disable --now autofs`) if nothing needs it.
+
+#### `services.recovery-password`
+
+The recovery mode that the control names asks for the password of root (점검 항목이 지정한 복구 모드가 root 비밀번호를 물음) — severity medium, evaluates an expression.
+
+Checks that the shell of emergency mode (emergency.service) or of rescue mode, which is single-user mode (rescue.service), is started by sulogin, which asks for the password of root. vmsctl reads the unit that systemd uses with its drop-ins: another program fails, and so does a second ExecStart= without an empty one before it, which systemd refuses. `--force` and SYSTEMD_SULOGIN_FORCE fail, as they let anybody in when the account root is locked. Another command in the unit, such as one of ExecStartPre=, can be a shell and makes the result an error. A masked unit passes. The parameter `mode` is emergency or rescue; the profile that uses this check says which. Only a profile sets the parameter. Not applicable to a container image.
+
+**Why.** Whoever is at the console can start these modes from the boot menu. Without a password they are root at once.
+
+**Fix.** Remove the drop-in or the unit file that the evidence names (`systemctl revert emergency.service` or `rescue.service`), so that the unit of the package counts again, and run `systemctl daemon-reload`. Give root a password that is kept in a safe place, or nobody can use the mode.
+
+**Parameters.**
+
+- `mode` (string, default ``): The mode: emergency or rescue
+
+#### `services.rsyslog-no-remote-logs`
+
+rsyslog does not take log messages from other hosts (rsyslog가 다른 호스트의 로그를 받지 않음) — severity medium, lists what violates it.
+
+Checks that no line of /etc/rsyslog.conf and the files that it includes names an input for the network: the modules imtcp, imudp, imrelp and the like, or a directive such as $UDPServerRun. A line that only loads the module fails too, as does one that listens on the loopback address alone, one between `/*` and `*/`, and one that has such a name in a filter or a file name. An include that vmsctl cannot follow, or an rsyslogd that is started with another configuration file, makes the result an error. Not applicable without /etc/rsyslog.conf, and to a container image.
+
+**Why.** A host that takes messages from the network lets others fill its disk and write false entries into its logs. Only a log server needs that.
+
+**Fix.** Remove or comment out the lines in the evidence and restart rsyslog (`systemctl restart rsyslog`). On a host that is meant to collect logs, record a waiver with the reason.
 
 #### `services.systemd-setting`
 

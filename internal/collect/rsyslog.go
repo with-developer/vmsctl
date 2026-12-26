@@ -23,6 +23,15 @@ type Rsyslog struct {
 	Present bool `json:"present"`
 	// Rules are the selector rules (auth,authpriv.* /var/log/auth.log).
 	Rules []RsyslogRule `json:"rules"`
+	// NetworkInputs are the lines, outside of comments, that name an input for messages of other hosts, in the old syntax or in RainerScript.
+	NetworkInputs []RsyslogInput `json:"network_inputs"`
+}
+
+// RsyslogInput is a line that lets rsyslog receive messages over the network.
+type RsyslogInput struct {
+	// Name is the input module (imtcp), or the directive that opens a port ($UDPServerRun), in small letters.
+	Name  string `json:"name"`
+	Where string `json:"where"`
 }
 
 // RsyslogRule is one selector rule and where it sends the messages.
@@ -38,6 +47,7 @@ type RsyslogRule struct {
 const (
 	rsyslogConf     = "/etc/rsyslog.conf"
 	rsyslogMaxFiles = 100
+	rsyslogMaxJoins = 1000 // lines of a file that a backslash joins to the next one
 )
 
 var (
@@ -46,22 +56,30 @@ var (
 	rsyslogAction = regexp.MustCompile(`action\s*\(([^)]*)\)`)
 	rsyslogFile   = regexp.MustCompile(`file\s*=\s*"([^"]*)"`)
 	rsyslogType   = regexp.MustCompile(`type\s*=\s*"([^"]*)"`)
-	rsyslogInc    = regexp.MustCompile(`(?i)^include\s*\(.*\bfile\s*=\s*"([^"]*)"`)
+	rsyslogInc    = regexp.MustCompile(`(?i)^include\s*\([^)]*?\bfile\s*=\s*"([^"\\]*)"`) // no escape, as in "/etc/x\056conf"
+	// The modules that listen, and the directives of the old syntax that open a port. An underscore or letter before or after makes it another name.
+	rsyslogInput = regexp.MustCompile(`(?i)\b(im(?:tcp|udp|relp|ptcp|gssapi|dtls|http|czmq|zmq3|3195))\b|(\$[a-z0-9]*serverrun)\b`)
+	// An include that is not a whole statement in one line, and a module whose name comes from the environment (in backticks), has an escape or is in the next line.
+	rsyslogAnyInc = regexp.MustCompile(`(?i)(^|[^a-z0-9_.])(include\s*(\(|$)|\$includeconfig|(load|type)\s*=\s*(` + "`" + `|"[^"]*\\|$))`)
 )
 
 type rsyslogCollector struct{}
 
 func (rsyslogCollector) Name() string          { return "rsyslog" }
-func (rsyslogCollector) Version() int          { return 1 }
+func (rsyslogCollector) Version() int          { return 2 }
 func (rsyslogCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (rsyslogCollector) Type() reflect.Type    { return reflect.TypeFor[Rsyslog]() }
 
-func (rsyslogCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Facts, error) {
-	r := &Rsyslog{Rules: []RsyslogRule{}}
+func (rsyslogCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, error) {
+	r := &Rsyslog{Rules: []RsyslogRule{}, NetworkInputs: []RsyslogInput{}}
 	p := &rsyslogParser{fsys: h.FS, out: r, seen: map[string]bool{}}
 	if err := p.file(rsyslogConf, 0); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return engine.Facts{Value: r, Complete: true}, nil
+			f := engine.Facts{Value: r, Complete: true}
+			if p.command(ctx, h); len(p.inputProblems) > 0 {
+				f.Unknown, f.Skipped = []string{"present"}, p.inputProblems
+			}
+			return f, nil
 		}
 		if errors.Is(err, fs.ErrPermission) {
 			return engine.Facts{}, errors.New("rsyslog.conf cannot be read (run vmsctl as root)")
@@ -69,7 +87,12 @@ func (rsyslogCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Facts
 		return engine.Facts{}, err
 	}
 	r.Present = true
-	return engine.Facts{Value: r, Complete: len(p.skipped) == 0, Skipped: p.skipped}, nil
+	f := engine.Facts{Value: r, Complete: len(p.skipped) == 0, Skipped: p.skipped}
+	p.command(ctx, h)
+	if len(p.inputProblems) > 0 {
+		f.Partial, f.Skipped = []string{"network_inputs"}, append(f.Skipped, p.inputProblems...)
+	}
+	return f, nil
 }
 
 type rsyslogParser struct {
@@ -77,6 +100,27 @@ type rsyslogParser struct {
 	out     *Rsyslog
 	seen    map[string]bool
 	skipped []string
+	// inputProblems are why there may be more NetworkInputs. The rules do not depend on them.
+	inputProblems []string
+}
+
+// command looks for another configuration file in the command line of rsyslogd.
+func (p *rsyslogParser) command(ctx context.Context, h *hostfs.Host) {
+	if h.Image {
+		return
+	}
+	units := newServiceReader(ctx, h)
+	units.units()
+	if problem := units.unitFiles.ownDaemonConfig("rsyslog.service", "rsyslogd", rsyslogConf, "46AdnqQwx", "iNu"); problem != "" {
+		p.inputProblems = append(p.inputProblems, problem)
+	}
+	p.inputProblems = append(p.inputProblems, units.skipped...)
+}
+
+func (p *rsyslogParser) inputProblem(where, problem string) {
+	if len(p.inputProblems) < 5 {
+		p.inputProblems = append(p.inputProblems, where+": "+problem)
+	}
 }
 
 func (p *rsyslogParser) file(name string, depth int) error {
@@ -99,19 +143,42 @@ func (p *rsyslogParser) file(name string, depth int) error {
 	}
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
-	line := 0
+	line, joins, begun, where := 0, 0, "", ""
+	block := false  // a /* before this line, also one in a file name of the old syntax
+	quotes := false // a string that goes on after its line, so that quotes no longer say what is in a string
 	for sc.Scan() {
 		line++
-		text := strings.TrimSpace(sc.Text())
-		if text == "" || strings.HasPrefix(text, "#") {
+		if begun == "" {
+			where = fmt.Sprintf("%s:%d", name, line)
+		}
+		text := begun + strings.TrimSpace(sc.Text())
+		code, opens, unclosed := withoutRsyslogComment(text)
+		begun = ""
+		quotes = quotes || unclosed
+		block = block || opens && !isRsyslogIncludeConfig(code) || quotes && strings.Contains(code, "/*")
+		if block && strings.Contains(text[len(code):], "*/") {
+			p.inputProblem(where, "a comment that may end before the end of its line")
+		}
+		if code == "" {
 			continue
 		}
-		where := fmt.Sprintf("%s:%d", name, line)
+		if code == text && strings.HasSuffix(sc.Text(), `\`) {
+			if joins++; joins <= rsyslogMaxJoins {
+				begun = strings.TrimSuffix(text, `\`)
+				continue
+			}
+			p.inputProblem(where, "too many lines that go on in the next one")
+		}
+		p.inputs(code, where)
 		switch {
-		case strings.HasPrefix(strings.ToLower(text), "$includeconfig"):
-			p.include(strings.TrimSpace(text[len("$includeconfig"):]), depth)
-		case rsyslogInc.MatchString(text):
-			p.include(rsyslogInc.FindStringSubmatch(text)[1], depth)
+		case strings.HasPrefix(strings.ToLower(code), "$includeconfig"):
+			if strings.HasPrefix(text[len(code):], "#") { // rsyslog has it in the name
+				p.inputProblem(where, "an include or a module that vmsctl does not follow")
+				continue
+			}
+			p.include(code[len("$includeconfig"):], depth)
+		case rsyslogInc.MatchString(code):
+			p.include(rsyslogInc.FindStringSubmatch(code)[1], depth)
 		case strings.HasPrefix(text, "$"):
 			// a legacy directive
 		default:
@@ -122,10 +189,49 @@ func (p *rsyslogParser) file(name string, depth int) error {
 			}
 		}
 	}
+	if begun != "" {
+		p.inputProblem(where, "a line that goes on after the end of the file")
+	}
 	if err := sc.Err(); err != nil {
 		p.skipped = append(p.skipped, fmt.Sprintf("%s:%d: the rest of the file was not read (%v)", name, line+1, err))
 	}
 	return nil
+}
+
+// isRsyslogIncludeConfig says whether a line is an include of the old syntax with one name and nothing after it.
+func isRsyslogIncludeConfig(code string) bool {
+	return strings.HasPrefix(strings.ToLower(code), "$includeconfig") && len(strings.Fields(code)) == 2
+}
+
+// withoutRsyslogComment cuts a line at a # that is not in a string. It also says whether a /* is before that and in no string, and whether a string does not end in the line.
+func withoutRsyslogComment(text string) (code string, opens, unclosed bool) {
+	quote := byte(0)
+	for i := 0; i < len(text); i++ {
+		switch c := text[i]; {
+		case c == quote:
+			quote = 0
+		case c == '\\' && quote != 0:
+			i++
+		case quote == 0 && (c == '"' || c == '\'' || c == '`'):
+			quote = c
+		case quote == 0 && c == '#':
+			return strings.TrimRight(text[:i], " \t"), opens, false
+		case quote == 0 && strings.HasPrefix(text[i:], "/*"):
+			opens = true
+		}
+	}
+	return text, opens, quote != 0
+}
+
+// inputs looks for inputs of the network in a line, wherever in a statement they are, and for an include that file does not follow.
+func (p *rsyslogParser) inputs(text, where string) {
+	for _, m := range rsyslogInput.FindAllStringSubmatch(text, -1) {
+		p.out.NetworkInputs = append(p.out.NetworkInputs, RsyslogInput{Name: strings.ToLower(m[1] + m[2]), Where: where})
+	}
+	followed := rsyslogInc.MatchString(text) || isRsyslogIncludeConfig(text)
+	if n := len(rsyslogAnyInc.FindAllString(text, -1)); n > 0 && !followed || n > 1 {
+		p.inputProblem(where, "an include or a module that vmsctl does not follow")
+	}
 }
 
 // include reads the files a glob or path names; a path that matches nothing is
