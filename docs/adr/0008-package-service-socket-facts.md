@@ -577,6 +577,10 @@ On a mounted root and in an image nothing runs `sshd -T`, so every setting that 
   build in `/usr/local/sbin`, a file that is no ELF program and so can be a script that adds options), when a part of the configuration was not read, or when the file is missing. Another
   build that somebody put in the place of the packaged one is not noticed; OpenSSH itself has the same values.
 - A keyword that a `Match all` block sets has no default: the server uses the value of the block.
+- Without known defaults, the newest `OpenSSH_x.y` in the program tells whether it is older than 8.7, where `ChallengeResponseAuthentication` is a
+  keyword of its own, on by default, that turns on `KbdInteractiveAuthentication` (issue #761). When the program does not tell and the two readings differ, the
+  keyword is not known.
+- `LoginGraceTime` and `ClientAliveInterval` are in seconds, also when the file has a unit, as `sshd -T` prints them.
 - The `ENTRYPOINT` and `CMD` of an image are read for options of sshd, also in the text of `sh -c`. An option that can change the configuration (`-o`, another file with `-f`, a variable
   or a program that is not known) lets nothing pass, as another server that is not understood does; ports, addresses and host keys only become unknown. The options are not taken as settings, because a command line can hold a
   secret: the facts, errors and logs say that there are options, and nothing of their text. What a start script, supervisord or runit passes to sshd is not looked at.

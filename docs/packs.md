@@ -122,9 +122,9 @@ otherwise be found nowhere, and pass. The list of sshd keywords leaves out those
 (`ForceCommand`, `SetEnv` and others), because the evidence shows values.
 
 A `pattern` is a regular expression ([RE2](https://github.com/google/re2/wiki/Syntax)) of at most 200 characters that the whole value has to match; the
-sshd checks take no notice of case. Write an sshd pattern for every spelling of the value: a running server says `60` for `LoginGraceTime 1m`, but a
-`Match` block, a mounted root and an image have what is in the file, so ask for `60|1m`. `PermitRootLogin without-password` is
-always `prohibit-password`. Map `ssh.setting` and `ssh.match-setting` together, as a `Match` block can change what the first one looks at.
+sshd checks take no notice of case. Write an sshd pattern for every spelling of the value: a running server says what `sshd -T` prints, but a
+`Match` block, a mounted root and an image have what is in the file. Two are always the same: `LoginGraceTime` and `ClientAliveInterval`
+are in seconds (`60` for `1m`), and `PermitRootLogin without-password` is `prohibit-password`. Map `ssh.setting` and `ssh.match-setting` together, as a `Match` block can change what the first one looks at.
 
 A control says what its parameters ask for, and nothing stops a pack from asking for too little (`pattern: ".*"`): `vmsctl pack show`
 lists the parameters of every control, for whoever reviews the pack. A vmsctl that does not have this yet refuses such a pack; say which

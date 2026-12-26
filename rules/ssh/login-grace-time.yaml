@@ -8,12 +8,11 @@ description: >-
   finish logging in before sshd closes the connection. It passes between 1 and `max_seconds`
   seconds; 0 means no limit and fails. On a live host the effective value comes from `sshd -T`,
   which prints seconds, so the default of the installed version (120) counts. On a mounted root
-  a plain number in the files is read as seconds, and a value with a unit (`1m`, `30s`) is not
-  converted and reports ERROR.
+  the value is that of the files, also one with a unit (`1m`, `30s`).
 description_ko: >-
   OpenSSH 서버의 전역 LoginGraceTime 설정, 즉 클라이언트가 로그인을 마쳐야 하는 시간을 확인합니다. 1초부터 `max_seconds`초까지는 통과하고,
   0은 제한이 없다는 뜻이라 실패합니다. 실행 중인 호스트에서는 `sshd -T`가 초 단위로 알려 주는 실제 적용값을 쓰므로 설치된 버전의 기본값(120)도 반영됩니다.
-  마운트한 루트에서는 파일에 숫자만 적힌 값은 초로 읽고, `1m`, `30s`처럼 단위가 붙은 값은 변환하지 않고 ERROR로 보고합니다.
+  마운트한 루트에서는 파일에 적힌 값을 읽으며, `1m`, `30s`처럼 단위가 붙은 값도 초로 바꿔 판정합니다.
 rationale: >-
   Every unauthenticated connection holds a slot until it logs in or times out; a long grace
   time lets a client keep many of them open and use up MaxStartups, so real users cannot
@@ -57,10 +56,10 @@ tests:
     facts:
       sshd: {present: true, config: {logingracetime: {value: "30", explicit: true, source: "/etc/ssh/sshd_config:38"}}}
     want: FAIL
-  - name: a value with a unit from the files cannot be judged
+  - name: a time that versions of OpenSSH read differently cannot be judged
     input: absent
     facts:
-      sshd: {present: true, config: {logingracetime: {value: "1m", explicit: true, source: "/etc/ssh/sshd_config:38"}}}
+      sshd: {present: true, config: {logingracetime: {value: "0m50", explicit: true, source: "/etc/ssh/sshd_config:38"}}}
     want: ERROR
   - name: no SSH server
     facts:

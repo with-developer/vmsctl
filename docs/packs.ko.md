@@ -121,9 +121,9 @@ controls:
 나올 수 있기 때문입니다. 근거에 값이 표시되므로 명령이나 환경 변수를 담는 sshd 키워드(`ForceCommand`, `SetEnv` 등)는 목록에 없습니다.
 
 `pattern`은 200자 이내의 정규 표현식([RE2](https://github.com/google/re2/wiki/Syntax))이며, 값 전체와 일치해야 합니다. sshd 점검은
-대소문자를 구분하지 않습니다. sshd 패턴에는 같은 값의 표기를 모두 적으세요. `LoginGraceTime 1m`은 실행 중인 서버에서 `60`으로 읽히지만
-`Match` 블록, 마운트한 루트, 이미지에서는 파일에 적힌 그대로이므로 `60|1m`으로 써야 합니다. `PermitRootLogin without-password`는
-항상 `prohibit-password`로 읽힙니다. `Match` 블록이 설정을 바꿀 수 있으므로
+대소문자를 구분하지 않습니다. sshd 패턴에는 같은 값의 표기를 모두 적으세요. 실행 중인 서버에서는 `sshd -T`가 출력하는 값으로 읽지만
+`Match` 블록, 마운트한 루트, 이미지에서는 파일에 적힌 그대로 읽습니다. 다만 `LoginGraceTime`과 `ClientAliveInterval`은 항상 초 단위로(`1m`은 `60`),
+`PermitRootLogin without-password`는 항상 `prohibit-password`로 읽습니다. `Match` 블록이 설정을 바꿀 수 있으므로
 `ssh.setting`과 `ssh.match-setting`은 함께 매핑하세요.
 
 무엇을 요구할지는 점검 항목의 매개변수가 정하며, 팩이 너무 느슨하게 요구하는 것(`pattern: ".*"`)까지 막지는 않습니다. `vmsctl pack show`가

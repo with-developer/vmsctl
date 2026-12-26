@@ -2,8 +2,11 @@ package collect
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"path"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/with-developer/vmsctl/internal/facts"
@@ -87,6 +90,42 @@ func sshdDefaultsOf(fsys hostfs.FS) (map[string]facts.Setting, sshdSplits) {
 		return out, splitsOld
 	}
 	return out, splitsNew
+}
+
+// sshdVersion is how a program names its version, and older ones that it knows.
+var sshdVersion = regexp.MustCompile(`OpenSSH_(\d+)\.(\d+)`)
+
+// sshdSplitsOf tells by the version in their programs how servers without known defaults split their lines; splitsUnknown when that
+// is not there, they differ, or nothing is seen to start one of two programs.
+func sshdSplitsOf(fsys hostfs.FS, servers []sshdServer) sshdSplits {
+	all := splitsUnknown
+	for i, s := range servers {
+		if _, err := fsys.Lstat("/usr/local/sbin/sshd"); s.program == "" && err == nil {
+			return splitsUnknown
+		}
+		data, err := fsys.ReadFile(cmp.Or(s.program, "/usr/sbin/sshd"))
+		if err != nil {
+			return splitsUnknown
+		}
+		newest := 0 // its own one: the others are of clients with a bug
+		for _, m := range sshdVersion.FindAllSubmatch(data, -1) {
+			major, _ := strconv.Atoi(string(m[1]))
+			minor, _ := strconv.Atoi(string(m[2]))
+			newest = max(newest, major*100+minor)
+		}
+		splits := splitsNew
+		switch {
+		case newest == 0:
+			return splitsUnknown
+		case newest < 807:
+			splits = splitsOld
+		}
+		if i > 0 && splits != all {
+			return splitsUnknown
+		}
+		all = splits
+	}
+	return all
 }
 
 // packaged reports whether a server is the program where the distribution

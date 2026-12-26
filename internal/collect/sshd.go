@@ -37,8 +37,8 @@ type SSHD struct {
 	// installed version are included (explicit=false); for a server that has
 	// not started, as one with a socket before the first login, from `sshd -G`
 	// (OpenSSH 9.3 and later). Otherwise, as on a mounted root and in an image,
-	// they are the values set in the files, and the defaults of the keywords
-	// that the built-in checks read, for the sshd package of a distribution
+	// they are the values set in the files (times in seconds, as sshd -T prints
+	// them), and the defaults of the keywords that the built-in checks read, for the sshd package of a distribution
 	// whose defaults vmsctl knows. An option of the server's command line
 	// (-o, -q, ...) wins over the files, and its source is the file and line
 	// that has the option. With -f, the values are those of that file. When
@@ -138,6 +138,9 @@ func (sshdCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts,
 		}
 		if !variant && !slices.ContainsFunc(own, func(s sshdServer) bool { return !s.packaged(h.FS) }) {
 			r.defaults, r.splits = sshdDefaultsOf(h.FS)
+		}
+		if r.splits == splitsUnknown && !variant {
+			r.splits = sshdSplitsOf(h.FS, own)
 		}
 	}
 	if r.effective != nil && !slices.ContainsFunc(servers, func(s sshdServer) bool { return !s.testedProgram(h.FS) }) {
@@ -306,7 +309,9 @@ func (r *sshdReader) config(server sshdServer) (c sshdServerConfig, problem stri
 				forAll = forAll || separate && key == sshdKbd
 			}
 		}
-	case r.effective == nil || !tested:
+	case r.effective == nil:
+		separate = r.splits == splitsOld && len(p.skipped) == 0 && !p.missing
+	case !tested:
 	case name == sshdConfig:
 		config = map[string]facts.Setting{}
 		for key, value := range r.effective {
@@ -330,11 +335,14 @@ func (r *sshdReader) config(server sshdServer) (c sshdServerConfig, problem stri
 		}
 	}
 	o := server.options
-	separate = separate && (r.defaults != nil || name != sshdConfig || o.kbd != nil || o.challenge != nil)
+	separate = separate && (r.effective == nil || name != sshdConfig || o.kbd != nil || o.challenge != nil)
 	c = sshdServerConfig{name: server.name, config: o.withOptions(config, p, separate), unknown: maps.Clone(o.unknown)}
 	if forAll {
 		delete(c.config, sshdKbd)
 		delete(c.config, sshdChallenge)
+	}
+	if r.effective == nil && r.splits == splitsUnknown && c.config[sshdKbd].Value != o.withOptions(config, p, true)[sshdKbd].Value {
+		delete(c.config, sshdKbd) // the version decides
 	}
 	c.changes = r.changeLists(c.config, tested)
 	if _, set := c.config[sshdPAMService]; !set && c.unknown[sshdPAMService] == "" {
@@ -740,7 +748,8 @@ func (p *sshdParser) parseFile(name string, depth int) error {
 			if p.current != nil {
 				target = p.current.Settings
 			}
-			value = normalizeSSHDValue(value)
+			written := normalizeSSHDValue(value)
+			value = sshdSame(key, written)
 			if key == sshdKbd && p.current == nil {
 				set := &p.challenge
 				if raw == sshdKbd {
@@ -755,8 +764,8 @@ func (p *sshdParser) parseFile(name string, depth int) error {
 				case sshdCumulative[key]:
 					prev.Value += " " + value
 					target[key] = prev
-				case p.current == nil && sshdSame(key, value) != sshdSame(key, prev.Value):
-					p.overridden = append(p.overridden, SSHDOverridden{Keyword: key, Value: value, Source: src})
+				case p.current == nil && value != prev.Value:
+					p.overridden = append(p.overridden, SSHDOverridden{Keyword: key, Value: written, Source: src})
 				}
 				continue // the first value wins
 			}
@@ -766,7 +775,7 @@ func (p *sshdParser) parseFile(name string, depth int) error {
 	return sc.Err()
 }
 
-// sshdSame is the value in a form that is equal for two that mean the same: 10m and 600 are the same time.
+// sshdSame is the value in a form that is equal for two that mean the same, as sshd -T prints it: 10m and 600 are the same time.
 func sshdSame(key, value string) string {
 	if key == "clientaliveinterval" || key == "logingracetime" {
 		return sshdSeconds(value)

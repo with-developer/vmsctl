@@ -271,3 +271,62 @@ func TestSSHDMatchLocalPort(t *testing.T) {
 		t.Error("sshd -T failed twice, and the collector did not")
 	}
 }
+
+// OpenSSH before 8.7 has two keywords, and ChallengeResponseAuthentication, which is on by default, turns on the other one. Where the
+// defaults are not known, the program says which version it is: those of Rocky Linux 8 and Debian 12 have these names (sshd -T of
+// OpenSSH 8.0 says "kbdinteractiveauthentication yes" for the first case).
+func TestSSHDOlderNameOnMountedRoot(t *testing.T) {
+	const pass, fail, unsure = engine.StatusPass, engine.StatusFail, engine.StatusError
+	const el8, newer, none = elf + "OpenSSH_6.6.1*\x00OpenSSH_7.7*\x00OpenSSH_8.0\x00OpenSSH_8.0p1", elf + "OpenSSH_7.7*\x00OpenSSH_9.2p1 Debian-2", elf
+	const only = "PasswordAuthentication no\nKbdInteractiveAuthentication no\n"
+	const both = only + "ChallengeResponseAuthentication no\n"
+	e := builtinEngine(t)
+	for name, tc := range map[string]struct {
+		distro, program, config string
+		want                    engine.Status
+	}{
+		"only the second name":            {"rocky 8.10", el8, only, fail},
+		"both names":                      {"rocky 8.10", el8, both, pass},
+		"only the older name":             {"rocky 8.10", el8, "PasswordAuthentication no\nChallengeResponseAuthentication no\n", pass},
+		"the older name is on":            {"rocky 8.10", el8, only + "ChallengeResponseAuthentication yes\n", fail},
+		"a drop-in that cannot be read":   {"rocky 8.10", el8, only + "Include /etc/ssh/secret.conf\n", unsure},
+		"a new program":                   {"fedora 42", newer, only, pass},
+		"a new program, the first counts": {"fedora 42", newer, only + "ChallengeResponseAuthentication yes\n", pass},
+		"no version":                      {"linuxmint 22", none, only, unsure},
+		"no version, both names":          {"linuxmint 22", none, both, pass},
+		"no version, the other one is on": {"linuxmint 22", none, only + "ChallengeResponseAuthentication yes\n", unsure},
+		"known defaults need no version":  {"debian 12", none, only, pass},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := hostfs.NewMemFS().AddFile(sshdConfig, tc.config, 0o600, 0, 0).AddFile("/usr/sbin/sshd", tc.program, 0o755, 0, 0).
+				AddFile("/etc/ssh/secret.conf", "", 0o600, 0, 0).SetError("/etc/ssh/secret.conf", fs.ErrPermission)
+			osRelease(m, tc.distro)
+			if c := scanChecks(t, e, hostfs.NewTestHost(m, nil, false))["ssh.password-authentication"]; c.Status != tc.want {
+				t.Errorf("%s, want %s (%s) %+v", c.Status, tc.want, c.Reason, c.Evidence)
+			}
+		})
+	}
+}
+
+// Times with a unit are read as sshd -T prints them, in seconds.
+func TestSSHDTimesOnMountedRoot(t *testing.T) {
+	const pass, fail, unsure = engine.StatusPass, engine.StatusFail, engine.StatusError
+	e := builtinEngine(t)
+	for config, want := range map[string]map[string]engine.Status{
+		"LoginGraceTime 1m\nClientAliveInterval 5M\n":     {"ssh.login-grace-time": pass, "ssh.client-alive": pass},
+		"LoginGraceTime 60s\nClientAliveInterval 300\n":   {"ssh.login-grace-time": pass, "ssh.client-alive": pass},
+		"LoginGraceTime 1h30m\nClientAliveInterval 2h\n":  {"ssh.login-grace-time": fail, "ssh.client-alive": fail},
+		"LoginGraceTime 0m\nClientAliveInterval 0\n":      {"ssh.login-grace-time": fail, "ssh.client-alive": fail},
+		"LoginGraceTime\nClientAliveInterval 5 m\n":       {"ssh.login-grace-time": unsure, "ssh.client-alive": unsure},
+		"LoginGraceTime 0m50\nClientAliveInterval 1m30\n": {"ssh.login-grace-time": unsure, "ssh.client-alive": unsure}, // 50 and 90 seconds, or 3000 and 1860 for OpenSSH 8.0
+	} {
+		m := hostfs.NewMemFS().AddFile(sshdConfig, config, 0o600, 0, 0).AddFile("/usr/sbin/sshd", elf, 0o755, 0, 0)
+		osRelease(m, "debian 12")
+		got := scanChecks(t, e, hostfs.NewTestHost(m, nil, false))
+		for ref, status := range want {
+			if c := got[ref]; c.Status != status {
+				t.Errorf("%q: %s = %s, want %s (%s) %+v", config, ref, c.Status, status, c.Reason, c.Evidence)
+			}
+		}
+	}
+}
