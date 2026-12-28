@@ -5,11 +5,11 @@ title_ko: chronyd가 시간 서버에 하루에 한 번 이상 시각을 확인�
 severity: medium
 description: >-
   Checks that /etc/chrony.conf has a line `server`, and that each line `server`, `pool` and `peer` sets `maxpoll` to 16 or less (2^16 seconds are about 18 hours). The files of `include` and `confdir` count too, and so do those of `sourcedir`, where the time servers of DHCP are. A `minpoll` above
-  `maxpoll` counts in its place. The default of `maxpoll` is 10, but a line without it fails. A line with an option that chronyd does not know fails, as chronyd does not start with it. `noselect` alone is no server to take the time from.
-  When chronyd is started with another file or with settings on its command line, the result is an error. Not applicable without chrony, and to a container image.
+  `maxpoll` counts in its place. The default of `maxpoll` is 10, but a line without it fails. `noselect` alone is no server to take the time from. The result is an error when chronyd does not start with a
+  line (a directive, an option or a value that it does not know), when a server is `offline`, and when chronyd is started with another file or with settings on its command line. Not applicable without chrony, and to a container image.
 description_ko: >-
   /etc/chrony.conf에 `server` 줄이 있고, `server`, `pool`, `peer` 줄마다 `maxpoll`이 16 이하인지 확인합니다(2^16초는 약 18시간). `include`와 `confdir`의 파일, 그리고 DHCP가 알려 준 시간 서버가 들어가는 `sourcedir`의 파일도 봅니다. `minpoll`이 `maxpoll`보다 크면 그 값으로 봅니다.
-  `maxpoll`의 기본값은 10이지만 적지 않은 줄은 실패합니다. chronyd가 모르는 옵션이 있는 줄도 chronyd가 시작되지 않으므로 실패합니다. `noselect`만 있는 서버는 시각을 가져오는 서버로 보지 않습니다. chronyd가 다른 설정 파일이나 명령줄에 적은 설정으로 시작되면 결과는 오류입니다. chrony가 없는 호스트와
+  `maxpoll`의 기본값은 10이지만 적지 않은 줄은 실패합니다. `noselect`만 있는 서버는 시각을 가져오는 서버로 보지 않습니다. chronyd가 모르는 지시어, 옵션, 값이 있어 시작하지 못하거나, `offline` 서버가 있거나, chronyd가 다른 설정 파일이나 명령줄에 적은 설정으로 시작되면 결과는 오류입니다. chrony가 없는 호스트와
   컨테이너 이미지에는 해당하지 않습니다.
 rationale: >-
   A clock that nobody compares drifts by seconds a day. Logs of several hosts cannot be put in order then, and certificates and logins with a time in them fail.

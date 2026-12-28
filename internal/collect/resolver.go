@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/netip"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,7 +20,8 @@ import (
 type Resolver struct {
 	// UsesDNS is false when the line hosts of /etc/nsswitch.conf has only services that look into files of the host or know its own name.
 	UsesDNS bool `json:"uses_dns"`
-	// Usable is how many different name servers of /etc/resolv.conf the C library asks, of the first three. The addresses of the host itself (127.0.0.53, ::1) count as one server together.
+	// Usable is how many different name servers of /etc/resolv.conf the C library asks, of the first three. The loopback addresses (127.0.0.53, ::1) and 0.0.0.0 count as one server together. Another address of the host itself is
+	// not told from that of another server.
 	Usable int64 `json:"usable"`
 }
 
@@ -84,7 +86,7 @@ func hostsUseDNS(conf string) bool {
 
 // nameServers counts what the C library (glibc) asks: a line begins with the word, a comment is no line, and one with something else than an address is passed over.
 func nameServers(conf string) int64 {
-	seen := map[netip.Addr]bool{}
+	seen := map[netip.Addr]map[string]bool{} // the links that they are on (fe80::1%eth0), by address
 	n := 0
 	for line := range strings.Lines(conf) {
 		rest, ok := strings.CutPrefix(line, "nameserver")
@@ -105,9 +107,19 @@ func nameServers(conf string) int64 {
 		if addr = addr.Unmap(); addr.IsLoopback() || addr.IsUnspecified() {
 			addr = netip.IPv6Loopback()
 		}
-		seen[addr] = true
+		zone := addr.Zone()
+		if addr = addr.WithZone(""); seen[addr] == nil {
+			seen[addr] = map[string]bool{}
+		}
+		if zone != "" {
+			seen[addr][zone] = true
+		}
 	}
-	return int64(len(seen))
+	servers := 0
+	for _, zones := range seen { // without a link it can be the same as one with it
+		servers += max(1, len(zones))
+	}
+	return int64(servers)
 }
 
 // numericAddr reads an address as inet_aton and inet_pton do: 127.1 and 0x7f.0.0.1 are 127.0.0.1.
@@ -161,7 +173,7 @@ func (mailAliasesCollector) Version() int          { return 1 }
 func (mailAliasesCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (mailAliasesCollector) Type() reflect.Type    { return reflect.TypeFor[MailAliases]() }
 
-func (mailAliasesCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Facts, error) {
+func (mailAliasesCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, error) {
 	m := &MailAliases{Settings: map[string]facts.Setting{}}
 	f := engine.Facts{Value: m, Complete: true}
 	data, err := h.FS.ReadFile(aliasesFile)
@@ -170,7 +182,7 @@ func (mailAliasesCollector) Collect(_ context.Context, h *hostfs.Host) (engine.F
 	}
 	postmaster, problem := postmasterAlias(string(data))
 	if problem == "" {
-		problem = aliasesOfPostfix(h)
+		problem = aliasesOfPostfix(ctx, h)
 	}
 	if problem != "" {
 		f.Unknown, f.Skipped = []string{"settings.postmaster"}, []string{problem}
@@ -206,19 +218,22 @@ func postmasterAlias(data string) (s facts.Setting, problem string) {
 		switch name = strings.ToLower(trimASCII(name)); {
 		case !ok:
 		case name == "postmaster":
-			if value = trimASCII(value); value != "root" {
+			if value = strings.TrimPrefix(trimASCII(value), `\`); value != "root" { // with a backslash before it, a .forward file does not count
 				value = "another address than root"
 			}
 			return facts.Setting{Value: value, Explicit: true, Source: where}, ""
-		case strings.Contains(name, "postmaster") && strings.ContainsAny(name, `"\(`):
+		case strings.Contains(name, `\`), strings.ContainsAny(name, `"(`) && strings.Contains(mailNoise.ReplaceAllString(name, ""), "postmaster"):
 			return s, where + ": a name that is written in a way that is not followed"
 		}
 	}
 	return s, ""
 }
 
+// mailNoise is what stands in a name and is no part of it: quotes and comments.
+var mailNoise = regexp.MustCompile(`"|\([^()]*\)|\s`)
+
 // aliasesOfPostfix says why Postfix may not use what is in /etc/aliases, "" when it does or is not there.
-func aliasesOfPostfix(h *hostfs.Host) string {
+func aliasesOfPostfix(ctx context.Context, h *hostfs.Host) string {
 	data, err := h.FS.ReadFile(postfixMainCF)
 	if hostfs.IsMissing(err) {
 		return ""
@@ -226,33 +241,81 @@ func aliasesOfPostfix(h *hostfs.Host) string {
 	if err != nil {
 		return err.Error()
 	}
+	if problem := postfixElsewhere(ctx, h); problem != "" {
+		return problem
+	}
 	conf := parsePostfix(postfixDir, data, map[string]facts.Setting{})
+	master, err := h.FS.ReadFile(postfixMasterCF)
+	if err != nil && !hostfs.IsMissing(err) {
+		return err.Error()
+	}
+	for _, s := range postfixServices(master) {
+		if _, ok := s.overrides(conf.with("alias_maps")); ok {
+			return fmt.Sprintf("the %s service of Postfix has its own alias_maps (%s:%d)", s.name, postfixMasterCF, s.line)
+		}
+	}
 	value, source, set := conf.get("alias_maps")
 	if !set { // the default has the file, as hash or as lmdb
-		return cmp.Or(aliasesTableIsOld(h, ".db"), aliasesTableIsOld(h, ".lmdb"))
+		kind := "hash"
+		if !isFile(h.FS, aliasesFile+".db") && postfixHasKind(h.FS, "lmdb") {
+			kind = "lmdb"
+		}
+		return cmp.Or(aliasesTableIsOld(h, ".db"), aliasesTableIsOld(h, ".lmdb"), aliasesTable(h, conf, kind))
 	}
 	tables := postfixFields(value)
 	if len(tables) == 0 {
 		return "Postfix looks into no table of aliases: alias_maps is empty (" + source + ")"
 	}
 	kind, file, _ := strings.Cut(postfixTable(tables[0]), ":")
-	if endings := map[string]string{"hash": ".db", "btree": ".db", "lmdb": ".lmdb", "cdb": ".cdb", "texthash": ""}; file != aliasesFile || !hasKey(endings, kind) {
+	if !hasKey(aliasesEndings, kind) || file != aliasesFile { // texthash: cannot read the form of this file
 		return "Postfix looks into another table of aliases before " + aliasesFile + ", or not into this file (" + source + ")"
-	} else if ending := endings[kind]; ending != "" {
-		return aliasesTableIsOld(h, ending)
+	}
+	if (kind == "lmdb" || kind == "cdb") && !postfixHasKind(h.FS, kind) {
+		return "whether Postfix has the program part for the kind of table that alias_maps names, " + kind + ", cannot be told (" + source + ")"
+	}
+	return aliasesTable(h, conf, kind)
+}
+
+// postfixHasKind reports whether the package for a kind of table is installed, of those that Postfix does not always have.
+func postfixHasKind(fsys hostfs.FS, kind string) bool {
+	return isFile(fsys, "/usr/lib64/postfix/postfix-"+kind+".so") || isFile(fsys, "/usr/lib/postfix/postfix-"+kind+".so")
+}
+
+// aliasesEndings are the names of the tables that newaliases makes of the file, by kind.
+var aliasesEndings = map[string]string{"hash": ".db", "btree": ".db", "lmdb": ".lmdb", "cdb": ".cdb"}
+
+// aliasesTable says why the table that Postfix reads may not have what is in the file. When it is not there, the start of Postfix makes it, as long as alias_database has the file.
+func aliasesTable(h *hostfs.Host, conf postfixMain, kind string) string {
+	table := aliasesFile + aliasesEndings[kind]
+	switch _, err := h.FS.Stat(table); {
+	case err == nil:
+		return aliasesTableIsOld(h, aliasesEndings[kind])
+	case !hostfs.IsMissing(err):
+		return err.Error()
+	}
+	databases, source, set := conf.get("alias_database")
+	if set && !slices.ContainsFunc(postfixFields(databases), func(db string) bool { return postfixTable(db) == kind+":"+aliasesFile }) {
+		return table + ", which Postfix reads, is not there, and newaliases does not make it: alias_database has another file (" + source + ")"
 	}
 	return ""
 }
 
-// aliasesTableIsOld says so when newaliases has not run after a change of the file. The start of Postfix makes a table that is not there or that is older.
+// aliasesTableIsOld says so when newaliases has not run after a change of the file. The start of Postfix makes a table again when it is older than the file. A file that was copied over with its old date
+// is one that Postfix takes for unchanged, so the time that no program can set counts too.
 func aliasesTableIsOld(h *hostfs.Host, ending string) string {
 	if !h.Live {
 		return ""
 	}
 	table, err := h.FS.Stat(aliasesFile + ending)
 	text, textErr := h.FS.Stat(aliasesFile)
-	if err == nil && textErr == nil && table.ModTime.Before(text.ModTime) {
-		return aliasesFile + ending + " is older than " + aliasesFile + ", so Postfix may use what was there before: run newaliases"
+	if err != nil || textErr != nil {
+		return ""
+	}
+	if link, err := h.FS.Lstat(aliasesFile); err == nil && link.ChangeTime.After(text.ChangeTime) {
+		text.ChangeTime = link.ChangeTime
+	}
+	if table.ModTime.Before(text.ModTime) || table.ChangeTime.Before(text.ChangeTime) {
+		return aliasesFile + ending + " is older than " + aliasesFile + " or its last change, so Postfix may use what was there before: run newaliases"
 	}
 	return ""
 }

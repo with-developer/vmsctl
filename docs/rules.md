@@ -2743,7 +2743,7 @@ Lists the mounts of a kind (parameter `kind`) without an option (`option`: nodev
 
 There is no file that lets SSH clients in by the name of their host (호스트 이름만으로 SSH 로그인을 허용하는 파일이 없음) — severity high, lists what violates it.
 
-Looks for files with the name that the parameter `name` has, shosts.equiv or .shosts, on all local file systems, whatever they are and whatever is in them. The profile that uses this check says which name. Only a profile sets the parameter. File systems of the network are not looked at, as they can hang: the result is an error then, unless a file is found. The storage of container engines is not looked at when only root can enter it.
+Looks for files with the name that the parameter `name` has, shosts.equiv or .shosts, on all local file systems, whatever they are and whatever is in them. The profile that uses this check says which name. Only a profile sets the parameter. File systems of the network are not looked at, as they can hang: the result is an error then, unless a file is found. The storage of container engines is not looked at when only root can enter it, and an overlay that is mounted elsewhere is an error too.
 
 **Why.** With hostbased authentication sshd lets anybody in who comes from a host in such a file, without a password or a key of their own.
 
@@ -3001,7 +3001,7 @@ Checks that the options of BIND include the file of the system-wide crypto polic
 
 chronyd asks its time servers at least once a day (chronyd가 시간 서버에 하루에 한 번 이상 시각을 확인함) — severity medium, lists what violates it.
 
-Checks that /etc/chrony.conf has a line `server`, and that each line `server`, `pool` and `peer` sets `maxpoll` to 16 or less (2^16 seconds are about 18 hours). The files of `include` and `confdir` count too, and so do those of `sourcedir`, where the time servers of DHCP are. A `minpoll` above `maxpoll` counts in its place. The default of `maxpoll` is 10, but a line without it fails. A line with an option that chronyd does not know fails, as chronyd does not start with it. `noselect` alone is no server to take the time from. When chronyd is started with another file or with settings on its command line, the result is an error. Not applicable without chrony, and to a container image.
+Checks that /etc/chrony.conf has a line `server`, and that each line `server`, `pool` and `peer` sets `maxpoll` to 16 or less (2^16 seconds are about 18 hours). The files of `include` and `confdir` count too, and so do those of `sourcedir`, where the time servers of DHCP are. A `minpoll` above `maxpoll` counts in its place. The default of `maxpoll` is 10, but a line without it fails. `noselect` alone is no server to take the time from. The result is an error when chronyd does not start with a line (a directive, an option or a value that it does not know), when a server is `offline`, and when chronyd is started with another file or with settings on its command line. Not applicable without chrony, and to a container image.
 
 **Why.** A clock that nobody compares drifts by seconds a day. Logs of several hosts cannot be put in order then, and certificates and logins with a time in them fail.
 
@@ -3134,7 +3134,7 @@ Lists the ways the automounter (autofs) is started: enabled units, units running
 
 Postfix takes mail from the hosts of its own networks alone (Postfix가 자체 네트워크의 호스트에서만 메일을 받음) — severity medium, lists what violates it.
 
-Checks that `smtpd_client_restrictions` of /etc/postfix/main.cf has `reject`, and nothing else but `permit_mynetworks`. Without the setting it fails, as every host may connect then. It also fails when an smtpd service of /etc/postfix/master.cf sets something else for itself (`-o`), and when `mynetworks` has every address, or a large part of all. Other instances of Postfix that are started with the first count too. Other entries are not shown. A mail server for others needs them: record a waiver. Not applicable without /etc/postfix/main.cf, and to a container image.
+Checks that `smtpd_client_restrictions` of /etc/postfix/main.cf has `reject`, and nothing else but `permit_mynetworks`. Without the setting it fails, as every host may connect then. It also fails when an smtpd service of /etc/postfix/master.cf sets something else for itself (`-o`), and when `mynetworks` has every address, or a large part of all. Other instances of Postfix that are started with the first count too. A network in `mynetworks` that is larger than /8, and a postfix.service that gives Postfix another directory for its configuration, are an error. Other entries are not shown. A mail server for others needs them: record a waiver. Not applicable without /etc/postfix/main.cf, and to a container image.
 
 **Why.** A host that is no mail server needs to take mail only from itself. Who cannot connect cannot send mail through it.
 
@@ -3144,7 +3144,7 @@ Checks that `smtpd_client_restrictions` of /etc/postfix/main.cf has `reject`, an
 
 root gets the mail for postmaster (postmaster로 온 메일을 root가 받음) — severity medium, evaluates an expression.
 
-Checks that /etc/aliases has a line that gives the mail for postmaster to root alone. The first line for the name counts, in any case, with the lines that go on with it, as for `newaliases`. When Postfix looks into another table of aliases first (`alias_maps`), or its table is older than the file, the result is an error. What another entry names is not shown. Who reads the mail of root is not looked at.
+Checks that /etc/aliases has a line that gives the mail for postmaster to root alone. The first line for the name counts, in any case, with the lines that go on with it, as for `newaliases`. When Postfix looks into another table of aliases first (`alias_maps`), its table is older than the file or than the last change of it, `newaliases` does not make that table, or postfix.service gives Postfix another directory for its configuration, the result is an error. What another entry names is not shown. Who reads the mail of root is not looked at.
 
 **Why.** auditd, cron and other mail servers write to postmaster when something is wrong. Without the alias these messages are lost.
 
@@ -3238,7 +3238,7 @@ Checks that a line of a configuration file of systemd in /etc sets the setting n
 
 The host has at least two name servers (호스트에 이름 서버가 둘 이상 설정되어 있음) — severity medium, evaluates an expression.
 
-Checks that /etc/resolv.conf has at least two different name servers, as the C library reads it: a line begins with `nameserver`, an address that is not one is passed over, and only the first three count. The addresses of the host itself count as one server: with the stub of systemd-resolved (127.0.0.53) or another local resolver alone the check fails, whatever servers that one asks. Not applicable when the line `hosts` of /etc/nsswitch.conf has only files and the like, and to a container image.
+Checks that /etc/resolv.conf has at least two different name servers, as the C library reads it: a line begins with `nameserver`, an address that is not one is passed over, and only the first three count. The loopback addresses count as one server together: with the stub of systemd-resolved (127.0.0.53) or another local resolver alone the check fails, whatever servers that one asks. Another address of the host itself is not told from that of another server. Not applicable when the line `hosts` of /etc/nsswitch.conf has only files and the like, and to a container image.
 
 **Why.** When the only name server does not answer, logins, mail, updates and everything else that needs a name stop.
 

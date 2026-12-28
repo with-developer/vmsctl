@@ -206,7 +206,7 @@ func TestNoPlantedSecretInASTIGScan(t *testing.T) {
 		}
 		doc := noPlanted(t, res)
 		want := []string{"own: gpgcheck is not a boolean (/etc/yum.repos.d/own.repo:5)", "/etc/yum.repos.d/bad.repo has a line that dnf does not take", "/etc/dnf/dnf.conf:2", "another address than root", "/etc/NetworkManager/NetworkManager.conf:2", "smtpd_client_restrictions is not set",
-			"the line `server` (/etc/chrony.conf:4): it names no server", "/srv/nfs (nfs4) is set up in /etc/systemd/system/srv-nfs.mount.d/o.conf:2 without nodev", "/mnt/removable (/etc/fstab:7) without noexec",
+			"the line `server` (/etc/chrony.conf:1): it has an option that chronyd does not know", "/srv/nfs (nfs4) is set up in /etc/systemd/system/srv-nfs.mount.d/o.conf:2 without nodev", "/mnt/removable (/etc/fstab:7) without noexec",
 			"/etc/ipsec.conf does not include it", "openssl_conf has a variable", "another value (/etc/crypto-policies/config)", "/usr/bin/x (mode 0777)", "imtcp at /etc/rsyslog.conf:1", "/etc/chrony.conf:2", "/etc/chrony.conf:3", "another program than sulogin", "/usr/lib/systemd/system/rescue.service:3", `AutomaticLoginEnable = \"another value\" (explicit)`}
 		if live {
 			want = append(want, "/srv/nfs (nfs4) is mounted now without nodev", "tmpfs is mounted at /tmp now without nodev", "/etc/rsyslog.conf:3: an include that vmsctl does not follow")

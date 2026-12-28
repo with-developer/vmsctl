@@ -181,7 +181,7 @@ Chrony are the `chrony` facts: lines of /etc/chrony.conf and the files that it i
 | `chrony.sources[].no_select` | bool | NoSelect is true for a server that chronyd asks and never takes the time from. |
 | `chrony.sources[].problem` | string | Problem says why chronyd does not start with the line, "" when it does. |
 | `chrony.sources[].source` | string |  |
-| `chrony.source_problems` | list of string | SourceProblems say why chronyd may not compare the clock with a server every day, one sentence each: no line `server` that it takes the time from, a line without maxpoll (the default is 10) or with one above 16, or a line that it does not start with. |
+| `chrony.source_problems` | list of string | SourceProblems say why chronyd may not compare the clock with a server every day, one sentence each: no line `server` that it takes the time from, or a line without maxpoll (the default is 10) or with one above 16. It is partial when chronyd does not start with a line of the configuration, or asks a server only when somebody says so (offline). |
 
 ## `crypto_policy`
 
@@ -689,7 +689,7 @@ Resolver are the `resolver` facts: where programs of the host ask for names.
 | Path | Type | |
 |---|---|---|
 | `resolver.uses_dns` | bool | UsesDNS is false when the line hosts of /etc/nsswitch.conf has only services that look into files of the host or know its own name. |
-| `resolver.usable` | int | Usable is how many different name servers of /etc/resolv.conf the C library asks, of the first three. The addresses of the host itself (127.0.0.53, ::1) count as one server together. |
+| `resolver.usable` | int | Usable is how many different name servers of /etc/resolv.conf the C library asks, of the first three. The loopback addresses (127.0.0.53, ::1) and 0.0.0.0 count as one server together. Another address of the host itself is not told from that of another server. |
 
 ## `rhosts`
 

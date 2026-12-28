@@ -5,10 +5,10 @@ title_ko: 호스트 이름만으로 SSH 로그인을 허용하는 파일이 없�
 severity: high
 description: >-
   Looks for files with the name that the parameter `name` has, shosts.equiv or .shosts, on all local file systems, whatever they are and whatever is in them. The profile that uses this check says which name. Only a profile sets the parameter. File systems of the network are not looked at, as they can hang: the result is
-  an error then, unless a file is found. The storage of container engines is not looked at when only root can enter it.
+  an error then, unless a file is found. The storage of container engines is not looked at when only root can enter it, and an overlay that is mounted elsewhere is an error too.
 description_ko: >-
   매개변수 `name`이 가리키는 이름(shosts.equiv 또는 .shosts)의 파일을 모든 로컬 파일 시스템에서 찾습니다. 종류와 내용은 따지지 않습니다. 어느 이름인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. 네트워크 파일 시스템은 응답하지 않을 수 있어 보지 않으며, 이때 파일이 발견되지 않으면 결과는
-  오류입니다. root만 들어갈 수 있는 컨테이너 엔진의 저장소는 보지 않습니다.
+  오류입니다. root만 들어갈 수 있는 컨테이너 엔진의 저장소는 보지 않습니다. 그 밖의 위치에 마운트한 오버레이가 있어도 오류입니다.
 rationale: >-
   With hostbased authentication sshd lets anybody in who comes from a host in such a file, without a password or a key of their own.
 rationale_ko: >-

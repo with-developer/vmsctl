@@ -50,15 +50,22 @@ func (u *unitFiles) ownDaemonConfig(unit, program, conf, alone, valued string) s
 }
 
 // onlyOptions says why a daemon may not read its usual configuration file, as ownDaemonConfig does, for a program with long options: any other argument than the options that
-// are given counts as a problem.
+// are given counts as a problem. An option that ends with "=" is one with a number after it.
 func (u *unitFiles) onlyOptions(unit, program, conf string, options ...string) string {
 	s := u.load(unit)
 	for _, line := range s.ownTree {
 		return unit + " can give " + program + " another " + conf + " than that of the host (" + line + ")"
 	}
+	other := func(a commandArg) bool {
+		text := a.text
+		if strings.Contains(text, "=") {
+			text = strings.TrimRight(text, "0123456789")
+		}
+		return a.open >= 0 || !slices.Contains(options, text)
+	}
 	for _, exec := range s.exec {
 		c := u.startCommand(s, unit, exec)
-		if path.Base(c.program) != program || c.problem != "" || slices.ContainsFunc(c.args, func(a commandArg) bool { return a.open >= 0 || !slices.Contains(options, a.text) }) {
+		if path.Base(c.program) != program || c.problem != "" || slices.ContainsFunc(c.args, other) {
 			return program + " is started by " + unit + " in a way that vmsctl cannot follow, and may read other settings than those of " + conf + " (" + c.source + ")"
 		}
 	}

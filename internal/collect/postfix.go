@@ -15,6 +15,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/with-developer/vmsctl/internal/engine"
@@ -124,6 +125,7 @@ func (postfixCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fac
 	}
 	relay.otherServices(services)
 	relay.clients(services)
+	elsewhere := postfixElsewhere(ctx, h)
 	switch {
 	case off:
 		_, source, _ := conf.get("master_service_disable")
@@ -151,6 +153,9 @@ func (postfixCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fac
 	}
 	if len(out.Skipped) > 0 {
 		out.Partial = []string{"relay_problems"} // the other facts do not depend on it
+	}
+	if elsewhere != "" { // these are not the settings that count
+		relay.client, relay.clientUnknown = nil, elsewhere
 	}
 	p.ClientProblems = append(p.ClientProblems, relay.client...)
 	if relay.clientUnknown != "" || masterErr != nil {
@@ -711,6 +716,13 @@ func postfixWideNetwork(pattern string) bool {
 	return hostfs.WideNetwork(strings.NewReplacer("[", "", "]", "").Replace(pattern))
 }
 
+// postfixLargeNetwork reports whether a pattern is a network of more addresses than 10.0.0.0/8, or fc00::/7 for IPv6.
+func postfixLargeNetwork(pattern string) bool {
+	address, size, ok := strings.Cut(strings.NewReplacer("[", "", "]", "").Replace(pattern), "/")
+	bits, err := strconv.Atoi(size)
+	return ok && err == nil && (bits < 7 || bits < 8 && !strings.Contains(address, ":"))
+}
+
 const (
 	postfixMaxFiles    = 100 // files that the match lists may name
 	postfixMaxNesting  = 5   // of files that name other files
@@ -734,6 +746,7 @@ type postfixMatchList struct {
 	// quotes a file: main.cf may name one that is no list of patterns, with a secret in it.
 	everything      string
 	part            bool
+	large           string // the first line with a network larger than /8
 	unknown, review []string
 }
 
@@ -789,6 +802,8 @@ func (l *postfixMatchList) read(list, source string, excluded bool, nesting int)
 			l.table(tok, source)
 		case l.addresses && postfixWideNetwork(tok):
 			l.matchesNetwork(tok, source)
+		case l.addresses && postfixLargeNetwork(tok):
+			l.large = cmp.Or(l.large, source)
 		}
 	}
 }
@@ -904,6 +919,9 @@ func (l *postfixMatchList) cidrTable(name, source string) {
 		case strings.HasPrefix(f[0], "!"):
 			l.cannotJudge("has a cidr table with a pattern that is not followed (%s)", at)
 		case !postfixWideNetwork(f[0]):
+			if postfixLargeNetwork(f[0]) {
+				l.large = cmp.Or(l.large, at)
+			}
 		case conditions > 0:
 			l.cannotJudge("has a cidr table with a condition that is not followed (%s)", at)
 		default:
@@ -1029,12 +1047,15 @@ func (r *postfixRelay) clients(services []postfixService) {
 		for _, why := range slices.Concat(networks.unknown, networks.review) { // it may have every address
 			r.clientUnknown = cmp.Or(r.clientUnknown, service+why)
 		}
+		if networks.large != "" && networks.everything == "" { // several of them can be all
+			r.clientUnknown = cmp.Or(r.clientUnknown, service+"mynetworks has a network larger than /8, and whether these are your own is not known ("+networks.large+")")
+		}
 	}
 	judge(r.main, "")
 	watched, own := r.main.with("smtpd_client_restrictions", "mynetworks"), 0
 	for i := range services {
 		s := &services[i]
-		if _, ok := s.overrides(watched); !ok || s.command != "smtpd" {
+		if _, ok := s.overrides(watched); !ok || path.Base(s.command) != "smtpd" { // ./smtpd is the same program
 			continue
 		}
 		if own++; own > postfixMaxServices {
@@ -1043,6 +1064,27 @@ func (r *postfixRelay) clients(services []postfixService) {
 		}
 		judge(r.main.of(s), fmt.Sprintf("the %s service: ", s.name))
 	}
+}
+
+// postfixElsewhere says why the Postfix that systemd starts may read other files than those of /etc/postfix.
+func postfixElsewhere(ctx context.Context, h *hostfs.Host) string {
+	if h.Image {
+		return ""
+	}
+	const unit = "postfix.service"
+	units := newServiceReader(ctx, h)
+	units.units()
+	s := units.unitFiles.load(unit)
+	if len(s.exec) > 0 && !slices.ContainsFunc(s.exec, func(c unitCommand) bool { return path.Base(c.program) != "true" }) {
+		return "" // Debian starts postfix@-.service with it
+	}
+	if v, state := units.unitFiles.variable(s, unit, "MAIL_CONFIG"); state == varUnknown || state == varSet && path.Clean(v.value) != postfixDir {
+		return unit + " may give Postfix another directory than " + postfixDir + " (MAIL_CONFIG)"
+	}
+	if len(s.exec) > 0 && path.Base(s.exec[0].program) == "postmulti" { // "-" is the instance of /etc/postfix
+		return units.unitFiles.onlyOptions(unit, "postmulti", postfixMainCF, "-i", "-", "-p", "start")
+	}
+	return units.unitFiles.onlyOptions(unit, "postfix", postfixMainCF, "start", "start-fg")
 }
 
 // newPostfixRelay judges what main.cf has, of an instance with these services.

@@ -1,6 +1,7 @@
 package collect
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io/fs"
@@ -25,8 +26,8 @@ type Chrony struct {
 	Settings map[string]facts.Setting `json:"settings"`
 	// Sources are the lines for time servers (server, pool and peer), also those in the files of a sourcedir, where the servers that DHCP gives are. At most 200.
 	Sources []ChronySource `json:"sources"`
-	// SourceProblems say why chronyd may not compare the clock with a server every day, one sentence each: no line `server` that it takes the time from, a line without maxpoll (the default is 10) or with one
-	// above 16, or a line that it does not start with.
+	// SourceProblems say why chronyd may not compare the clock with a server every day, one sentence each: no line `server` that it takes the time from, or a line without maxpoll (the default is 10) or with
+	// one above 16. It is partial when chronyd does not start with a line of the configuration, or asks a server only when somebody says so (offline).
 	SourceProblems []string `json:"source_problems"`
 }
 
@@ -79,7 +80,10 @@ func (chronyCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fact
 			problem = "there are more lines for time servers than are read"
 		}
 	}
-	c.SourceProblems = append(c.SourceProblems, sourceProblems(c.Sources, problem == "")...)
+	if r.unsure != "" {
+		f.Partial, f.Skipped = []string{"source_problems"}, []string{r.unsure}
+	}
+	c.SourceProblems = append(c.SourceProblems, sourceProblems(c.Sources, problem == "" && r.unsure == "")...)
 	if problem == "" {
 		units := newServiceReader(ctx, h)
 		units.units()
@@ -91,7 +95,7 @@ func (chronyCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fact
 		}
 	}
 	if problem != "" {
-		f.Complete, f.Skipped = false, []string{problem}
+		f.Complete, f.Skipped = false, append(f.Skipped, problem)
 	}
 	return f, nil
 }
@@ -101,6 +105,7 @@ type chronyReader struct {
 	settings map[string]facts.Setting
 	sources  []ChronySource
 	tooMany  bool
+	unsure   string // the first line that chronyd does not start with, or that may keep it from asking a server
 	files    int
 }
 
@@ -133,6 +138,9 @@ func (r *chronyReader) file(name string, depth int) (problem string) {
 					value = strconv.FormatInt(port, 10)
 				}
 			}
+			if strings.HasPrefix(value, facts.InvalidPrefix) {
+				r.notSure(where + ": " + directive + " is no number, so chronyd does not start")
+			}
 			r.settings[directive] = facts.Setting{Value: value, Explicit: true, Source: where}
 		case "include":
 			var problems []string
@@ -141,6 +149,11 @@ func (r *chronyReader) file(name string, depth int) (problem string) {
 			}
 			if len(words) != 2 || err != nil || len(problems) > 0 || len(files) == 0 && !hostfs.HasMeta(words[1]) {
 				return where + ": the files that it includes cannot be read"
+			}
+			if dir := path.Dir(words[1]); len(files) == 0 { // chronyd starts when nothing in the directory has such a name, and not without the directory
+				if fi, err := r.fsys.Stat(dir); hostfs.HasMeta(dir) || err != nil || !fi.IsDir() {
+					r.notSure(where + ": the directory of the files that it includes is not there, so chronyd does not start")
+				}
 			}
 		case "confdir":
 			if files, problem = r.directories(words[1:], ".conf", where); problem != "" {
@@ -156,8 +169,14 @@ func (r *chronyReader) file(name string, depth int) (problem string) {
 				}
 			}
 			files = nil
+		case "server", "pool", "peer":
+			if s := r.source(words, where); s.Problem != "" {
+				r.notSure("the line `" + s.Kind + "` (" + where + "): " + s.Problem)
+			}
 		default:
-			r.source(words, where)
+			if !chronyDirectives[directive] {
+				r.notSure(where + ": a directive that vmsctl does not know, and chronyd does not start with one that it does not know")
+			}
 		}
 		for _, file := range files {
 			if problem := r.file(file, depth+1); problem != "" {
@@ -166,6 +185,24 @@ func (r *chronyReader) file(name string, depth int) (problem string) {
 		}
 	}
 	return ""
+}
+
+func (r *chronyReader) notSure(why string) { r.unsure = cmp.Or(r.unsure, why) }
+
+// chronyDirectives are those that chronyd 4.8 knows besides the ones that are read here.
+var chronyDirectives = wordSet(`acquisitionport allow authselectmode bindacqaddress bindacqdevice bindaddress bindcmdaddress bindcmddevice binddevice broadcast clientloglimit clockprecision cmdallow cmddeny
+	cmdratelimit combinelimit commandkey corrtimeratio deny driftfile dscp dumpdir dumponexit fallbackdrift generatecommandkey hwclockfile hwtimestamp hwtstimeout initstepslew keyfile leapseclist leapsecmode
+	leapsectz linux_freq_scale linux_hz local lock_all log logbanner logchange logdir mailonchange makestep manual maxchange maxclockerror maxdistance maxdrift maxjitter maxntsconnections maxsamples maxslewrate
+	maxupdateskew minsamples minsources nocerttimecheck noclientlog nosystemcert ntpsigndsocket ntsaeads ntscachedir ntsdumpdir ntsntpserver ntsport ntsprocesses ntsratelimit ntsrefresh ntsrotate ntsservercert
+	ntsserverkey ntstrustedcerts opencommands pidfile ptpdomain ptpport ratelimit refclock refresh reselectdist rtcautotrim rtcdevice rtcfile rtconutc rtcsync sched_priority smoothtime stratumweight tempcomp
+	user`)
+
+func wordSet(words string) map[string]bool {
+	set := map[string]bool{}
+	for _, w := range strings.Fields(words) {
+		set[w] = true
+	}
+	return set
 }
 
 // chronyDay is the highest maxpoll with more than one question a day: 2^16 seconds are about 18 hours.
@@ -178,8 +215,7 @@ func sourceProblems(sources []ChronySource, all bool) (problems []string) {
 	}
 	for _, s := range sources {
 		switch at := "the line `" + s.Kind + "` (" + s.Source + ")"; {
-		case s.Problem != "":
-			problems = append(problems, at+": "+s.Problem)
+		case s.Problem != "": // see chronyReader.unsure
 		case s.MaxPoll < 0:
 			problems = append(problems, at+" does not set maxpoll")
 		case s.MaxPoll > chronyDay:
@@ -231,9 +267,16 @@ func (r *chronyReader) sourceFile(name string) (problem string) {
 			break
 		}
 		if words := chronyWords(line); len(words) > 0 {
-			r.source(words, name+":"+strconv.Itoa(n))
-			if last := len(r.sources) - 1; last >= 0 && r.sources[last].Problem != "" {
-				r.sources = r.sources[:last]
+			where := name + ":" + strconv.Itoa(n)
+			s := r.source(words, where)
+			if s.Problem == "" {
+				continue
+			}
+			if len(r.sources) > 0 {
+				r.sources = r.sources[:len(r.sources)-1]
+			}
+			if s.Problem != chronyNoOption {
+				r.notSure("the line `" + s.Kind + "` (" + where + "): " + s.Problem)
 			}
 		}
 	}
@@ -249,62 +292,95 @@ func chronyWords(line string) []string {
 	return words
 }
 
-// chronySourceOptions are the options of a time server that chronyd 4.8 knows, with whether a value comes after them.
-var chronySourceOptions = map[string]bool{
-	"auto_offline": false, "burst": false, "copy": false, "iburst": false, "ipv4": false, "ipv6": false, "noselect": false, "nts": false, "offline": false, "prefer": false, "require": false,
-	"trust": false, "xleave": false,
-	"asymmetry": true, "certset": true, "extfield": true, "filter": true, "key": true, "maxdelay": true, "maxdelaydevratio": true, "maxdelayquant": true, "maxdelayratio": true, "maxpoll": true,
-	"maxsamples": true, "maxsources": true, "maxunreach": true, "mindelay": true, "minpoll": true, "minsamples": true, "minstratum": true, "ntsport": true, "offset": true, "polltarget": true,
-	"port": true, "presend": true, "version": true,
+// chronyValue is what a value of an option looks like: a number in a range, or with a fraction, or a word of its own.
+type chronyValue struct {
+	min, max int64
+	fraction bool
+	words    []string
 }
 
-var chronyHost = regexp.MustCompile(`^[A-Za-z0-9:_.%-]{1,253}$`)
+const chronyAny = 1<<31 - 1
+
+// chronySourceOptions are the options of a time server that chronyd 4.8 knows, and the values that it takes for them; nil for one that stands alone.
+var chronySourceOptions = map[string]*chronyValue{
+	"auto_offline": nil, "burst": nil, "copy": nil, "iburst": nil, "ipv4": nil, "ipv6": nil, "noselect": nil, "nts": nil, "offline": nil, "prefer": nil, "require": nil, "trust": nil, "xleave": nil,
+	"certset": {min: 0, max: chronyAny}, "filter": {min: 0, max: chronyAny}, "key": {min: 1, max: chronyAny}, "maxpoll": {min: -8, max: 32}, "maxsamples": {min: 0, max: chronyAny},
+	"maxsources": {min: 1, max: chronyAny}, "maxunreach": {min: 0, max: chronyAny}, "minpoll": {min: -8, max: 32}, "minsamples": {min: 0, max: chronyAny}, "minstratum": {min: 0, max: 16},
+	"ntsport": {min: 0, max: 65535}, "polltarget": {min: 1, max: chronyAny}, "port": {min: 0, max: 65535}, "presend": {min: -8, max: 32}, "version": {min: 1, max: 4},
+	"asymmetry": {min: -chronyAny, max: chronyAny, fraction: true}, "maxdelay": {min: 0, max: chronyAny, fraction: true}, "maxdelaydevratio": {min: 0, max: chronyAny, fraction: true},
+	"maxdelayquant": {min: 0, max: chronyAny, fraction: true}, "maxdelayratio": {min: 0, max: chronyAny, fraction: true}, "mindelay": {min: -chronyAny, max: chronyAny, fraction: true},
+	"offset": {min: -chronyAny, max: chronyAny, fraction: true}, "extfield": {words: []string{"F323", "F324"}},
+}
+
+// takes reports whether a value is one that chronyd takes, and returns it when it has no fraction.
+func (v *chronyValue) takes(value string) (n int64, ok bool) {
+	if v.words != nil {
+		return 0, slices.Contains(v.words, value)
+	}
+	if v.fraction {
+		f, err := strconv.ParseFloat(value, 64)
+		return 0, err == nil && chronyNumber.MatchString(value) && f >= float64(v.min) && f <= float64(v.max)
+	}
+	n, err := strconv.ParseInt(value, 10, 64)
+	return n, err == nil && n >= v.min && n <= v.max
+}
+
+var (
+	chronyHost   = regexp.MustCompile(`^[A-Za-z0-9:_.%-]{1,253}$`)
+	chronyNumber = regexp.MustCompile(`^[+-]?\d{1,10}(\.\d{0,12})?$`)
+)
+
+const (
+	chronyNoOption = "it has an option that chronyd does not know, so chronyd does not start"
+	chronyOffline  = "it is offline, so chronyd asks the server only after a command of chronyc"
+)
 
 // source notes a line for a time server. chronyd does not start with a line that has an option or a value that it does not know, and nothing of such a line is shown.
-func (r *chronyReader) source(words []string, where string) {
-	kind := strings.ToLower(words[0])
-	if kind != "server" && kind != "pool" && kind != "peer" {
-		return
+func (r *chronyReader) source(words []string, where string) (s ChronySource) {
+	s = ChronySource{Kind: strings.ToLower(words[0]), MaxPoll: -1, Source: where}
+	if s.Kind != "server" && s.Kind != "pool" && s.Kind != "peer" { // a file of a sourcedir has nothing else
+		return s
 	}
-	if r.tooMany = len(r.sources) >= chronyMaxSources; r.tooMany {
-		return
+	if r.tooMany = r.tooMany || len(r.sources) >= chronyMaxSources; r.tooMany {
+		return s
 	}
-	s := ChronySource{Kind: kind, MaxPoll: -1, Source: where}
 	defer func() { r.sources = append(r.sources, s) }()
 	if len(words) < 2 || !chronyHost.MatchString(words[1]) {
 		s.Problem = "it names no server"
-		return
+		return s
 	}
-	minPoll := int64(-1)
-	maxPoll, name := int64(-1), words[1]
+	minPoll, maxPoll, offline := int64(-1), int64(-1), false
 	for i := 2; i < len(words); i++ {
 		option := strings.ToLower(words[i])
-		valued, known := chronySourceOptions[option]
-		if !known || valued && i+1 == len(words) {
-			s.Problem = "it has an option that chronyd does not know, so chronyd does not start"
-			return
+		value, known := chronySourceOptions[option]
+		if !known || value != nil && i+1 == len(words) {
+			s.Problem = chronyNoOption
+			return s
 		}
-		if !valued {
+		if value == nil {
 			s.NoSelect = s.NoSelect || option == "noselect"
+			offline = offline || option == "offline" || option == "auto_offline"
 			continue
 		}
 		i++
-		if option != "maxpoll" && option != "minpoll" {
-			continue
+		n, ok := value.takes(words[i])
+		if !ok {
+			s.Problem = "its " + option + " has a value that chronyd may not start with"
+			return s
 		}
-		n, err := strconv.ParseInt(words[i], 10, 32)
-		if err != nil {
-			s.Problem = "its " + option + " is no number, so chronyd does not start"
-			return
-		}
-		if n = max(n, 0); option == "minpoll" { // below 0 it asks more often than every second
+		switch n = max(n, 0); option { // below 0 it asks more often than every second
+		case "minpoll":
 			minPoll = n
-		} else {
+		case "maxpoll":
 			maxPoll = n
 		}
 	}
-	s.Name = name
+	s.Name = words[1]
 	if maxPoll >= 0 {
 		s.MaxPoll = max(minPoll, maxPoll)
 	}
+	if offline {
+		r.notSure("the line `" + s.Kind + "` (" + where + "): " + chronyOffline)
+	}
+	return s
 }

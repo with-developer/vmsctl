@@ -2,6 +2,7 @@ package collect
 
 import (
 	"io/fs"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -28,6 +29,8 @@ func TestResolver(t *testing.T) {
 		{"glued", "nameserver192.0.2.1\nnameserver\n", 0},
 		{"no addresses", "nameserver ns.example.org\nnameserver 192.0.2.1,192.0.2.2\nnameserver 192.0.2.256\nnameserver 192.0.2.1\r\n", 0},
 		{"only three are asked", "nameserver 192.0.2.1\nnameserver 192.0.2.1\nnameserver 192.0.2.1\nnameserver 192.0.2.2\n", 1},
+		{"an address on a link, and without the link", "nameserver fe80::1%eth0\nnameserver fe80::1\n", 1},
+		{"the same address on two links", "nameserver fe80::1%eth0\nnameserver fe80::1%eth1\nnameserver fe80::1%eth1\n", 2},
 		{"one that is none does not count to the three", "nameserver x\nnameserver 192.0.2.1\nnameserver 192.0.2.2\n", 2},
 	} {
 		r, f := collectOf[Resolver](t, resolverCollector{}, hostfs.NewMemFS().AddFile(resolvConf, tt.conf, 0o644, 0, 0), true)
@@ -101,8 +104,17 @@ func TestMailAliases(t *testing.T) {
 		{"no value", "postmaster:\n", "", other + at + "1"},
 		{"no colon", "postmaster root\n", "", nothing},
 		{"quotes", "\"postmaster\": hunter2\npostmaster: root\n", "", "? /etc/aliases:1: a name that is written in a way that is not followed"},
+		{"quotes in another name", "\"x y\": hunter2\npostmaster: root\n", "", "root" + at + "2"},
+		{"a name with a backslash", "post\\master: hunter2\npostmaster: root\n", "", "? /etc/aliases:1: a name that is written in a way that is not followed"},
+		{"quotes and a comment in the name", "\"post\"(hunter2)master: x\npostmaster: root\n", "", "? /etc/aliases:1: a name that is written in a way that is not followed"},
+		{"root without its .forward file", "postmaster: \\root\n", "", "root" + at + "1"},
 		{"the default of Postfix", "postmaster: root\n", "alias_maps = hash:/etc/aliases\n", "root" + at + "1"},
-		{"after it another", "postmaster: root\n", "alias_maps = lmdb:/etc/aliases, nis:hunter2\n", "root" + at + "1"},
+		{"after it another", "postmaster: root\n", "alias_maps = btree:/etc/aliases, nis:hunter2\nalias_database = btree:/etc/aliases\n", "root" + at + "1"},
+		{"a kind that Postfix may not have", "postmaster: root\n", "alias_maps = lmdb:/etc/aliases\n", "? whether Postfix has the program part for the kind of table that alias_maps names, lmdb, cannot be told (/etc/postfix/main.cf:1)"},
+		{"a file of another form", "postmaster: root\n", "alias_maps = texthash:/etc/aliases\n", elsewhere},
+		{"newaliases makes another table", "postmaster: root\n", "alias_database = hash:/etc/hunter2\n", "? /etc/aliases.db, which Postfix reads, is not there, and newaliases does not make it: alias_database has another file (/etc/postfix/main.cf:1)"},
+		{"newaliases makes a table of another kind", "postmaster: root\n", "alias_maps = hash:/etc/aliases\nalias_database = btree:/etc/aliases\n", "? /etc/aliases.db, which Postfix reads, is not there, and newaliases does not make it: alias_database has another file (/etc/postfix/main.cf:2)"},
+		{"no table yet", "postmaster: root\n", "alias_database = hash:/etc/hunter2, hash:/etc/aliases\n", "root" + at + "1"},
 		{"another before", "postmaster: root\n", "alias_maps = hash:/etc/hunter2, hash:/etc/aliases\n", elsewhere},
 		{"another kind", "postmaster: root\n", "alias_maps = regexp:/etc/aliases\n", elsewhere},
 		{"no table", "postmaster: root\n", "alias_maps =\n", "? Postfix looks into no table of aliases: alias_maps is empty (/etc/postfix/main.cf:1)"},
@@ -140,6 +152,68 @@ func TestMailAliasesTableIsOld(t *testing.T) {
 				t.Errorf("%s, main.cf %q: %+v", name, main, f)
 			}
 		}
+	}
+}
+
+// A file that was copied over with its old date is newer than the table all the same.
+func TestMailAliasesReplaced(t *testing.T) {
+	host := func(master string) *hostfs.MemFS {
+		return hostfs.NewMemFS().AddFile(postfixMainCF, "", 0o644, 0, 0).AddFile(postfixMasterCF, master, 0o644, 0, 0).AddFile(aliasesFile, "postmaster: root\n", 0o644, 0, 0).
+			AddFile(aliasesFile+".db", "", 0o644, 0, 0)
+	}
+	const local = "local unix - n n - - local\n"
+	for name, tt := range map[string]struct {
+		m    *hostfs.MemFS
+		want int
+	}{
+		"made after the file":       {host(local).SetChanged(aliasesFile+".db", time.Second), 0},
+		"the file changed after it": {host(local).SetModified(aliasesFile, -time.Hour).SetChanged(aliasesFile, time.Second), 1},
+		"a table that Postfix does not read, and none of its own": {hostfs.NewMemFS().AddFile(postfixMainCF, "alias_database = hash:/etc/x\n", 0o644, 0, 0).AddFile(aliasesFile, "postmaster: root\n", 0o644, 0, 0).
+			AddFile(aliasesFile+".lmdb", "", 0o644, 0, 0), 1},
+		"with the package for it": {hostfs.NewMemFS().AddFile(postfixMainCF, "alias_maps = lmdb:/etc/aliases\nalias_database = lmdb:/etc/aliases\n", 0o644, 0, 0).AddFile(aliasesFile, "postmaster: root\n", 0o644, 0, 0).
+			AddFile("/usr/lib64/postfix/postfix-lmdb.so", "", 0o644, 0, 0), 0},
+		"aliases of one service": {host(local + "  -o alias_maps=\n"), 1},
+	} {
+		if _, f := collectOf[MailAliases](t, mailAliasesCollector{}, tt.m, true); len(f.Unknown) != tt.want {
+			t.Errorf("%s: %+v", name, f)
+		}
+	}
+}
+
+// Postfix with another directory for its configuration: what /etc/postfix has decides nothing.
+func TestPostfixElsewhere(t *testing.T) {
+	const (
+		unit   = "/usr/lib/systemd/system/postfix.service"
+		stock  = "[Service]\nEnvironmentFile=-/etc/sysconfig/network\nExecStart=/usr/sbin/postfix start\n"
+		envVar = "MAIL_CONFIG=/etc/hunter2\n"
+	)
+	for name, tt := range map[string]struct {
+		unit, env string
+		elsewhere bool
+	}{
+		"stock":                     {stock, "", false},
+		"the same directory":        {stock, "MAIL_CONFIG=/etc/postfix/\n", false},
+		"no systemd":                {"", envVar, false},
+		"started for each instance": {"[Service]\nExecStart=/bin/true\n", "", false},
+		"-c":                        {"[Service]\nExecStart=/usr/sbin/postfix -c /etc/hunter2 start\n", "", true},
+		"a setting of the unit":     {stock + "Environment=" + envVar, "", true},
+		"a file of variables":       {stock, envVar, true},
+		"by its instance":           {"[Service]\nExecStart=/usr/sbin/postmulti -i - -p start\n", "", false},
+		"another instance":          {"[Service]\nExecStart=/usr/sbin/postmulti -i hunter2 -p start\n", "", true},
+		"another program":           {"[Service]\nExecStart=/srv/hunter2.sh\n", "", true},
+	} {
+		m := hostfs.NewMemFS().AddFile(postfixMainCF, "smtpd_client_restrictions = permit_mynetworks,reject\n", 0o644, 0, 0).AddFile(aliasesFile, "postmaster: root\n", 0o644, 0, 0).
+			AddFile("/etc/sysconfig/network", tt.env, 0o644, 0, 0)
+		if tt.unit != "" {
+			m.AddFile(unit, tt.unit, 0o644, 0, 0)
+		}
+		_, f := collectOf[MailAliases](t, mailAliasesCollector{}, m, false)
+		p := postfixFacts(t, m)
+		if (len(f.Unknown) > 0) != tt.elsewhere || slices.Contains(p.Partial, "client_problems") != tt.elsewhere {
+			t.Errorf("%s: %+v %+v", name, f, p)
+		}
+		noHunter2(t, f)
+		noHunter2(t, p)
 	}
 }
 

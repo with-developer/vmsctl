@@ -84,9 +84,8 @@ func TestChrony(t *testing.T) {
 // What chronyd 4.8 of Rocky Linux 9 took the same lines for: with those that have a problem it did not start.
 func TestChronySources(t *testing.T) {
 	const (
-		at      = "/etc/chrony.conf:"
-		none    = "no line `server` names a time server to take the time from"
-		unknown = ": it has an option that chronyd does not know, so chronyd does not start"
+		at   = "/etc/chrony.conf:"
+		none = "no line `server` names a time server to take the time from"
 	)
 	conf := func(text string) map[string]string { return map[string]string{chronyConf: text} }
 	for _, tt := range []struct {
@@ -104,10 +103,8 @@ func TestChronySources(t *testing.T) {
 		{"no maxpoll", conf("server a minpoll 4 key 7\n"), "server a -1", []string{"the line `server` (" + at + "1) does not set maxpoll"}},
 		{"a pool and a peer count too", conf("server a maxpoll 10\npool b maxpoll 16\npeer c maxpoll 20\n"), "server a 10, pool b 16, peer c 20", []string{"the line `peer` (" + at + "3) lets chronyd ask less than once a day: 2^20 seconds"}},
 		{"only a server that is watched", conf("server a noselect maxpoll 10\n"), "server a 10", []string{none}},
-		{"a comment after it", conf("server a maxpoll 10 # hunter2\n"), "server  -1", []string{"the line `server` (" + at + "1)" + unknown}},
-		{"an option without its value", conf("server a maxpoll\n"), "server  -1", []string{"the line `server` (" + at + "1)" + unknown}},
-		{"no number", conf("server a maxpoll hunter2\n"), "server  -1", []string{"the line `server` (" + at + "1): its maxpoll is no number, so chronyd does not start"}},
-		{"no name", conf("server\nserver hunter2/x maxpoll 10\n"), "server  -1, server  -1", []string{"the line `server` (" + at + "1): it names no server", "the line `server` (" + at + "2): it names no server"}},
+		{"values of every kind", conf("server a maxpoll 16 version 4 port 123 offset -0.5 maxdelay 0.1 extfield F323 presend -2 key 7 minstratum 0 xleave ipv4\n"), "server a 16", nil},
+		{"a directory without such a file", map[string]string{chronyConf: "server a maxpoll 10\ninclude /etc/chrony.d/*.conf\n", "/etc/chrony.d/x": ""}, "server a 10", nil},
 		{"comments", conf("#server a\n! server b\n%server c\n;server d\n"), "", []string{none}},
 		{"in files", map[string]string{chronyConf: "confdir /etc/a\nsourcedir /run/b /etc/b\n", "/etc/a/x.conf": "server a maxpoll 10\n", "/etc/b/y.sources": "server b maxpoll 9\nport 0\n", "/etc/b/x.sources": "server c\n", "/run/b/x.sources": "server d maxpoll 8\n", "/etc/b/x.conf": "server e\n", "/run/b/.z.sources": "server f\n"},
 			"server a 10, server d 8, server b 9", nil},
@@ -122,6 +119,37 @@ func TestChronySources(t *testing.T) {
 		}
 		noHunter2(t, f)
 	}
+	// chronyd does not start, or may not ask: nothing passes, and what is wrong for certain still fails.
+	line := func(why string) string { return "the line `server` (" + at + "1): " + why }
+	const refused = " has a value that chronyd may not start with"
+	for _, tt := range []struct {
+		name, text, want string
+		problems         int
+	}{
+		{"a comment after it", "server a maxpoll 10 # hunter2\n", line(chronyNoOption), 0},
+		{"an option without its value", "server a maxpoll\n", line(chronyNoOption), 0},
+		{"no number", "server a maxpoll hunter2\n", line("its maxpoll" + refused), 0},
+		{"a number that goes around", "server a maxpoll 4294967312\n", line("its maxpoll" + refused), 0},
+		{"a number with a fraction", "server a maxpoll 9.5\n", line("its maxpoll" + refused), 0},
+		{"a version that is none", "server a maxpoll 10 version 9\n", line("its version" + refused), 0},
+		{"a port that is none", "server a maxpoll 10 port 99999\n", line("its port" + refused), 0},
+		{"a word for a number", "server a maxpoll 10 offset hunter2\n", line("its offset" + refused), 0},
+		{"another field", "server a maxpoll 10 extfield hunter2\n", line("its extfield" + refused), 0},
+		{"no name", "server\n", line("it names no server"), 0},
+		{"an odd name", "server hunter2/x maxpoll 10\n", line("it names no server"), 0},
+		{"offline", "server a maxpoll 10 offline\n", line(chronyOffline), 0},
+		{"offline when it cannot send", "server a maxpoll 10 auto_offline\n", line(chronyOffline), 0},
+		{"another directive", "hunter2 x\nserver a maxpoll 10\n", at + "1: a directive that vmsctl does not know, and chronyd does not start with one that it does not know", 0},
+		{"a port that is no number", "port hunter2\nserver a maxpoll 10\n", at + "1: port is no number, so chronyd does not start", 0},
+		{"files in a directory that is not there", "include /etc/none/*.conf\nserver a maxpoll 10\n", at + "1: the directory of the files that it includes is not there, so chronyd does not start", 0},
+		{"another server is wrong too", "server a offline maxpoll 10\nserver b\n", line(chronyOffline), 1},
+	} {
+		c, f := collectOf[Chrony](t, chronyCollector{}, logsTimeHost(t, conf(tt.text)), false)
+		if !f.Complete || !slices.Equal(f.Partial, []string{"source_problems"}) || !slices.Equal(f.Skipped, []string{tt.want}) || len(c.SourceProblems) != tt.problems {
+			t.Errorf("%s: %q %+v, want %q", tt.name, c.SourceProblems, f, tt.want)
+		}
+		noHunter2(t, f)
+	}
 	for _, tt := range []struct{ name, text, want string }{
 		{"a line that is not taken", "server a hunter2\nserver b maxpoll 9\n", "b"},
 		{"no newline at the end", "server b maxpoll 9\nserver a maxpoll 9", "b"},
@@ -131,6 +159,9 @@ func TestChronySources(t *testing.T) {
 		if len(c.Sources) != 1 || c.Sources[0].Name != tt.want || len(c.SourceProblems) != 0 || !f.Complete {
 			t.Errorf("%s: %+v", tt.name, c)
 		}
+	}
+	if _, f := collectOf[Chrony](t, chronyCollector{}, logsTimeHost(t, map[string]string{chronyConf: "sourcedir /run/b\n", "/run/b/x.sources": "server b maxpoll 9\nserver a maxpoll 0x20\n"}), false); len(f.Partial) != 1 {
+		t.Errorf("a value that chronyd may take: %+v", f)
 	}
 	// What was not read decides nothing, and what was read still does.
 	for _, tt := range []struct {

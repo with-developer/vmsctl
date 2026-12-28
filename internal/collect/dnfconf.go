@@ -37,7 +37,10 @@ type DNFRepository struct {
 // dnfReposDirs are the directories that dnf looks in when reposdir does not say otherwise.
 var dnfReposDirs = []string{"/etc/yum.repos.d", "/etc/yum/repos.d", "/etc/distro.repos.d"}
 
-const dnfMaxRepoFiles = 1000
+const (
+	dnfMaxRepoFiles = 1000
+	dnfOddBlank     = " has a vertical tab or a form feed, which dnf takes for a part of a value"
+)
 
 // dnfRepoID is what dnf takes as the name of a repository, with variables such as $releasever.
 var dnfRepoID = regexp.MustCompile(`^[A-Za-z0-9_.:${}-]{1,200}$`)
@@ -62,6 +65,8 @@ func (dnfCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, 
 		return engine.Facts{}, err
 	case !ok:
 		return engine.Facts{}, errors.New(dnfConf + " has a line that dnf does not take, so dnf does not start")
+	case strings.ContainsAny(string(data), "\v\f"):
+		return engine.Facts{}, errors.New(dnfConf + dnfOddBlank)
 	}
 	for _, name := range []string{"gpgcheck", "localpkg_gpgcheck", "clean_requirements_on_remove"} {
 		s := facts.Setting{Source: "no line in [main] of " + dnfConf + " sets " + name}
@@ -79,7 +84,11 @@ func (dnfCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, 
 	d.repositories(dnfConf, conf)
 	dirs := dnfReposDirs
 	if v, ok := conf["main"]["reposdir"]; ok {
-		if dirs = strings.FieldsFunc(v.text, func(c rune) bool { return strings.ContainsRune(", \t\n", c) }); slices.ContainsFunc(dirs, func(dir string) bool {
+		value := v.text
+		if n := len(value); n > 2 && (value[0] == '\'' || value[0] == '"') && value[0] == value[n-1] {
+			value = value[1 : n-1]
+		}
+		if dirs = strings.FieldsFunc(value, func(c rune) bool { return strings.ContainsRune(", \t\n", c) }); slices.ContainsFunc(dirs, func(dir string) bool {
 			return !path.IsAbs(dir) || strings.ContainsAny(dir, `$*?[]"'\`) || strings.Contains(dir, "..")
 		}) || len(dirs) == 0 {
 			partial(v.source + ": reposdir has a value that is not followed")
@@ -108,6 +117,10 @@ func (dnfCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, 
 			conf, ok := parseINI(e.Path, string(data), false)
 			if !ok {
 				partial(e.Path + " has a line that dnf does not take, so dnf passes over the file")
+				continue
+			}
+			if strings.ContainsAny(string(data), "\v\f") {
+				partial(e.Path + dnfOddBlank)
 				continue
 			}
 			d.repositories(e.Path, conf)
@@ -156,6 +169,7 @@ type NetworkManager struct {
 const (
 	nmDir     = "/etc/NetworkManager"
 	nmConf    = nmDir + "/NetworkManager.conf"
+	nmOldConf = nmDir + "/nm-system-settings.conf"
 	nmIntern  = "/var/lib/NetworkManager/NetworkManager-intern.conf"
 	nmProgram = "/usr/sbin/NetworkManager"
 )
@@ -191,6 +205,9 @@ func (networkManagerCollector) Collect(ctx context.Context, h *hostfs.Host) (eng
 // each directory by name. A file hides those of the same name in the directories before its own, and the last line counts.
 func networkManagerDNS(fsys hostfs.FS) (dns facts.Setting, problem string) {
 	dns = facts.Setting{Source: "no line in [main] of " + nmConf + " or its drop-ins sets dns"}
+	if _, err := fsys.Lstat(nmOldConf); !hostfs.IsMissing(err) {
+		return dns, nmOldConf + " is there, which NetworkManager reads in place of " + nmConf
+	}
 	var files []string
 	hidden := map[string]bool{}
 	for _, dir := range []string{nmDir + "/conf.d", "", "/run/NetworkManager/conf.d", "/usr/lib/NetworkManager/conf.d"} { // the last that is read first

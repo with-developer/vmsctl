@@ -126,10 +126,13 @@ func firewalldBackend(ctx context.Context, h *hostfs.Host) (facts.Setting, error
 	if err != nil {
 		return facts.Setting{}, err
 	}
+	if data, err := h.FS.ReadFile(firewalldConf); err == nil && strings.ContainsFunc(strings.ReplaceAll(string(data), "\r\n", "\n"), func(c rune) bool { return c < ' ' && c != '\t' && c != '\n' }) {
+		return facts.Setting{}, errors.New(firewalldConf + " has a control character, where firewalld may see the end of a line or a blank")
+	}
 	if !h.Image {
 		units := newServiceReader(ctx, h)
 		units.units()
-		if problem := units.unitFiles.onlyOptions("firewalld.service", "firewalld", firewalldConf, "--nofork", "--nopid", "--debug"); problem != "" {
+		if problem := units.unitFiles.onlyOptions("firewalld.service", "firewalld", firewalldConf, "--nofork", "--nopid", "--debug", "--debug="); problem != "" {
 			return facts.Setting{}, errors.New(problem)
 		}
 	}

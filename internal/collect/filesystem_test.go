@@ -290,13 +290,16 @@ func TestFilesystemShosts(t *testing.T) {
 		partial    bool
 	}{
 		{"/home", "xfs", false}, {"/run", "tmpfs", false}, {"/proc", "proc", false}, {"/sys/fs/cgroup", "cgroup2", false}, {"/run/user/1000/gvfs", "fuse.gvfsd-fuse", false}, {"/run/docker/netns/x", "nsfs", false},
-		{"/snap/core/1", "squashfs", false}, {"/run/containerd/io.containerd.runtime.v2.task/k8s.io/x/rootfs", "overlay", false}, {"/data/docker/overlay2/x/merged", "overlay", false},
+		{"/snap/core/1", "squashfs", false}, {"/run/containerd/io.containerd.runtime.v2.task/k8s.io/x/rootfs", "overlay", false},
+		{"/data/docker/overlay2/x/merged", "overlay", false}, {"/srv/app/merged", "overlay", true}, {"/mnt/rootfs", "overlay", true}, {"/home/alice/io.containerd.x/rootfs", "overlay", true}, {"/run/vmblock-fuse", "fuse.vmware-vmblock", false},
+		{"/home/alice/x", "fuse.vmware-vmblock", true},
 		{"/run/user/1000/doc", "fuse.portal", false}, {"/var/lib/lxcfs", "fuse.lxcfs", false}, {"/dev/pts", "devpts", false},
 		{"/home/alice", "fuse.portal", true}, {"/home/alice/.shosts", "fuse.gvfsd-fuse", true}, {"/dev/shm/x", "fuse.portal", true}, {"/dev/shm/x", "nfs4", true},
 		{"/home", "nfs", true}, {"/home", "cifs", true}, {"/home", "autofs", true}, {"/home", "overlay", true}, {"/srv", "fuse.sshfs", true}, {"/srv", "fuse.mergerfs", true}, {"/mnt/image", "squashfs", true}, {"/mnt/cd", "iso9660", true},
 		{"/srv", "a kind of tomorrow", true},
 	} {
-		h := hostfs.NewTestHost(fsTree().AddDir(tt.path, 0o755, 0, 0), nil, true)
+		m := dockerRoot(fsTree(), "/data/docker", 0).AddFile("/data/docker/engine-id", "", 0o600, 0, 0)
+		h := hostfs.NewTestHost(m.AddDir("/home/alice", 0o700, 1000, 1000).AddDir(tt.path, 0o755, 0, 0), nil, true)
 		h.Mounts = []hostfs.Mount{{Path: "/", Type: "xfs"}, {Path: tt.path, Type: tt.kind}}
 		if f := collectFS(t, h); slices.Contains(f.Partial, "shosts") != tt.partial {
 			t.Errorf("%s of kind %s: partial %v, %v", tt.path, tt.kind, f.Partial, f.Skipped)

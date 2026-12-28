@@ -157,7 +157,7 @@ func (filesystemCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.
 		} else if !strings.HasPrefix(p, "/dev/") {
 			continue
 		}
-		if mayHaveShosts(p, excluded[p]) {
+		if mayHaveShosts(p, excluded[p]) && (excluded[p] != "overlay" || !w.storage.hasRoot(p)) {
 			w.markPartial([]string{fmt.Sprintf("%s (%s) is not looked at", p, excluded[p])}, "shosts")
 		}
 	}
@@ -351,10 +351,12 @@ var ownMounts = map[string]*regexp.Regexp{
 	"fuse.gvfsd-fuse": regexp.MustCompile(`^/run/user/\d+/gvfs$`),
 	"fuse.lxcfs":      regexp.MustCompile(`^/var/lib/lxcfs$`),
 	"squashfs":        regexp.MustCompile(`^(/snap|/var/lib/snapd/snap)/[^/]+/[^/]+$`),
-	"overlay":         regexp.MustCompile(`/(merged|rootfs)$`), // the root directory of a container
+	// Of VMware's tools on a desktop.
+	"fuse.vmware-vmblock": regexp.MustCompile(`^/run/vmblock-fuse$`),
 }
 
-// mayHaveShosts reports whether a mount that is not walked can have the files of Filesystem.Shosts: any but those of the kernel and of ownMounts.
+// mayHaveShosts reports whether a mount that is not walked can have the files of Filesystem.Shosts: any but those of the kernel and of ownMounts. The root directory of a container, which is an
+// overlay too, is told by containerStorage.hasRoot.
 func mayHaveShosts(p, kind string) bool {
 	if own := ownMounts[kind]; own != nil && own.MatchString(p) {
 		return false

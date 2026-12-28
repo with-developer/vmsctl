@@ -5,10 +5,10 @@ title_ko: Postfix가 자체 네트워크의 호스트에서만 메일을 받음
 severity: medium
 description: >-
   Checks that `smtpd_client_restrictions` of /etc/postfix/main.cf has `reject`, and nothing else but `permit_mynetworks`. Without the setting it fails, as every host may connect then. It also fails when an smtpd service of /etc/postfix/master.cf sets something else for itself (`-o`), and when
-  `mynetworks` has every address, or a large part of all. Other instances of Postfix that are started with the first count too. Other entries are not shown. A mail server for others needs them: record a waiver. Not applicable without /etc/postfix/main.cf, and to a container image.
+  `mynetworks` has every address, or a large part of all. Other instances of Postfix that are started with the first count too. A network in `mynetworks` that is larger than /8, and a postfix.service that gives Postfix another directory for its configuration, are an error. Other entries are not shown. A mail server for others needs them: record a waiver. Not applicable without /etc/postfix/main.cf, and to a container image.
 description_ko: >-
   /etc/postfix/main.cf의 `smtpd_client_restrictions`에 `reject`가 있고 그 밖에는 `permit_mynetworks`만 있는지 확인합니다. 이 설정이 없으면 모든 호스트가 접속할 수 있으므로 실패합니다. /etc/postfix/master.cf의 smtpd 서비스가 따로 다른 값을 정하거나(`-o`) `mynetworks`가 모든 주소나 그 상당 부분을 포함해도
-  실패합니다. 첫 번째와 함께 시작되는 다른 Postfix 인스턴스도 봅니다. 다른 항목의 내용은 보여 주지 않습니다. 외부 메일을 받는 서버는 다른 항목이 필요하므로 예외로 등록하세요. /etc/postfix/main.cf가 없는 호스트와 컨테이너 이미지에는 해당하지 않습니다.
+  실패합니다. 첫 번째와 함께 시작되는 다른 Postfix 인스턴스도 봅니다. `mynetworks`에 /8보다 넓은 네트워크가 있거나 postfix.service가 다른 설정 디렉터리로 Postfix를 시작하면 결과는 오류입니다. 다른 항목의 내용은 보여 주지 않습니다. 외부 메일을 받는 서버는 다른 항목이 필요하므로 예외로 등록하세요. /etc/postfix/main.cf가 없는 호스트와 컨테이너 이미지에는 해당하지 않습니다.
 rationale: >-
   A host that is no mail server needs to take mail only from itself. Who cannot connect cannot send mail through it.
 rationale_ko: >-

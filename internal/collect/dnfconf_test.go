@@ -66,9 +66,10 @@ func TestDNFSettings(t *testing.T) {
 		t.Errorf("no dnf: %+v", f)
 	}
 	for name, m := range map[string]*hostfs.MemFS{
-		"a line that is none": networkHost(t, one(dnfConf, "[main]\ngpgcheck=1\nhunter2\n")),
-		"a line before":       networkHost(t, one(dnfConf, "hunter2=1\n[main]\ngpgcheck=1\n")),
-		"unreadable":          networkHost(t, nil).SetError(dnfConf, fs.ErrPermission),
+		"a line that is none":    networkHost(t, one(dnfConf, "[main]\ngpgcheck=1\nhunter2\n")),
+		"a line before":          networkHost(t, one(dnfConf, "hunter2=1\n[main]\ngpgcheck=1\n")),
+		"a blank that dnf keeps": networkHost(t, one(dnfConf, "[main]\ngpgcheck=1\f\n")),
+		"unreadable":             networkHost(t, nil).SetError(dnfConf, fs.ErrPermission),
 	} {
 		if _, err := (dnfCollector{}).Collect(context.Background(), hostfs.NewTestHost(m, nil, false)); err == nil || strings.Contains(err.Error(), "hunter2") {
 			t.Errorf("%s: %v", name, err)
@@ -105,6 +106,9 @@ func TestDNFRepositories(t *testing.T) {
 		{"other files", map[string]string{"/etc/yum.repos.d/.x.repo": "[a]\n", "/etc/yum.repos.d/x.repo.rpmnew": "[a]\n", "/etc/dnf/dnf.conf.d/x.conf": "[a]\n"}, "", ""},
 		{"the other directories", map[string]string{"/etc/yum/repos.d/x.repo": "[a]\ngpgcheck=1\n", "/etc/distro.repos.d/x.repo": "[b]\ngpgcheck=1\n"}, "a=yes /etc/yum/repos.d/x.repo:2, b=yes /etc/distro.repos.d/x.repo:2", ""},
 		{"reposdir", map[string]string{dnfConf: "[main]\nreposdir=/srv/a, /srv/b\n", file: "[x]\n", "/srv/b/y.repo": "[y]\ngpgcheck=1\n"}, "y=yes /srv/b/y.repo:2", ""},
+		{"reposdir in quotes", map[string]string{dnfConf: "[main]\nreposdir='/srv/b'\n", file: "[x]\n", "/srv/b/y.repo": "[y]\ngpgcheck=1\n"}, "y=yes /srv/b/y.repo:2", ""},
+		{"reposdir with quotes inside", map[string]string{dnfConf: "[main]\nreposdir='/srv/b','/srv/hunter2'\n", file: "[x]\n"}, "", "/etc/dnf/dnf.conf:2: reposdir has a value that is not followed"},
+		{"a blank that dnf keeps", one(file, "[x]\ngpgcheck=1\v\n"), "", file + " has a vertical tab or a form feed, which dnf takes for a part of a value"},
 		{"reposdir with a pattern", map[string]string{dnfConf: "[main]\nreposdir=/srv/hunter2*\n", file: "[x]\n"}, "", "/etc/dnf/dnf.conf:2: reposdir has a value that is not followed"},
 		{"a file with a line that is none", one(file, "[a]\nhunter2\n"), "", file + " has a line that dnf does not take, so dnf passes over the file"},
 		{"a name with a blank", one(file, "[a hunter2]\ngpgcheck=1\n"), "=yes" + at + "2", ""},
@@ -172,6 +176,7 @@ func TestNetworkManagerDNS(t *testing.T) {
 	}{
 		{"stock", nil, nothing},
 		{"set", one(nmConf, dnsNone), "none | " + nmConf + ":2"},
+		{"the file of the old name", map[string]string{nmConf: dnsNone, nmDir + "/nm-system-settings.conf": ""}, "? " + nmDir + "/nm-system-settings.conf is there, which NetworkManager reads in place of " + nmConf},
 		{"blanks", one(nmConf, " [main]\n  dns =  default  \n"), "default | " + nmConf + ":2"},
 		{"the last line counts, also of a section that is there again", one(nmConf, dnsNone+"[x]\ndns=default\n[main]\ndns=systemd-resolved\n"), "systemd-resolved | " + nmConf + ":6"},
 		{"another section", one(nmConf, "[global]\ndns=none\n"), nothing},
@@ -245,6 +250,9 @@ func TestFirewalldBackend(t *testing.T) {
 		{"another word", conf("FirewallBackend=hunter2\n"), facts.InvalidPrefix + "neither nftables nor iptables | " + firewalldConf + ":1"},
 		{"no arguments file", with("/etc/sysconfig/firewalld", "\x00"), "nftables | " + firewalldConf + ":1"},
 		{"debug", with("/etc/sysconfig/firewalld", "FIREWALLD_ARGS=--debug\n"), "nftables | " + firewalldConf + ":1"},
+		{"debug with a number", with("/etc/sysconfig/firewalld", "FIREWALLD_ARGS=--debug=2\n"), "nftables | " + firewalldConf + ":1"},
+		{"lines of Windows", conf("FirewallBackend=iptables\r\n"), "iptables | " + firewalldConf + ":1"},
+		{"another end of a line", conf("#\rFirewallBackend=iptables\nFirewallBackend=nftables\n"), "? " + firewalldConf + " has a control character, where firewalld may see the end of a line or a blank"},
 		{"another configuration", with("/etc/sysconfig/firewalld", "FIREWALLD_ARGS=--system-config=/srv/hunter2\n"), other + "/usr/lib/systemd/system/firewalld.service:13)"},
 		{"another command", with(unit, "[Service]\nExecStart=\nExecStart=/srv/firewalld.sh hunter2\n"), other + unit + ":3)"},
 	} {

@@ -640,6 +640,8 @@ func TestPostfixClientRestrictions(t *testing.T) {
 		{"a service that sets the same", right, "submission inet n - n - - smtpd -o smtpd_client_restrictions=permit_mynetworks,reject\n", nil},
 		{"a service that sets nothing", right, "submission inet n - n - - smtpd -o smtpd_client_restrictions=\n", []string{"the submission service: " + notSet}},
 		{"a service with networks of its own", right, "x inet n - n - - smtpd -o mynetworks=0.0.0.0/0\n", []string{"the x service: " + wide + "/etc/postfix/master.cf:2)"}},
+		{"the program by its place", right, "x inet n - n - - ./smtpd -o smtpd_client_restrictions=\n", []string{"the x service: " + notSet}},
+		{"networks of your own", right + "mynetworks = 10.0.0.0/8 [fc00::]/7\n", "", nil},
 		{"another program", right, "x unix - - n - - smtp -o smtpd_client_restrictions=\n", nil},
 	} {
 		m := postfixConf(tt.main).AddFile(postfixMasterCF, "smtp inet n - n - - smtpd\n"+tt.master, 0o644, 0, 0)
@@ -652,9 +654,11 @@ func TestPostfixClientRestrictions(t *testing.T) {
 	for name, main := range map[string]string{
 		"a table":                           right + "mynetworks = regexp:/etc/postfix/nets\n",
 		"a file that cannot be read":        right + "mynetworks = /etc/hunter2\n",
+		"many large networks":               right + "mynetworks = 0.0.0.0/6 4.0.0.0/6\n",
+		"a large network in a table":        right + "mynetworks = cidr:/etc/postfix/large\n",
 		"an instance that may run no smtpd": right + "multi_instance_wrapper = x\nmulti_instance_directories = /etc/postfix-out\n",
 	} {
-		m := postfixConf(main).AddFile(postfixMasterCF, "smtp inet n - n - - smtpd\n", 0o644, 0, 0).AddFile("/etc/postfix/nets", "/./ x\n", 0o644, 0, 0).
+		m := postfixConf(main).AddFile(postfixMasterCF, "smtp inet n - n - - smtpd\n", 0o644, 0, 0).AddFile("/etc/postfix/nets", "/./ x\n", 0o644, 0, 0).AddFile("/etc/postfix/large", "[fc00::]/6 x\n", 0o644, 0, 0).
 			AddFile("/etc/postfix-out/main.cf", "multi_instance_enable = yes\nmaster_service_disable = ${a?{b}:{c}}\n", 0o644, 0, 0).AddFile("/etc/postfix-out/master.cf", "smtp inet n - n - - smtpd\n", 0o644, 0, 0)
 		if f := postfixFacts(t, m); !slices.Contains(f.Partial, "client_problems") {
 			t.Errorf("%s: %+v %+v", name, f, f.Value)
