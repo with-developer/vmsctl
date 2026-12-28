@@ -3,10 +3,12 @@ package collect
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"reflect"
 	"regexp"
 	"slices"
@@ -76,7 +78,7 @@ func (rsyslogCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fac
 	if err := p.file(rsyslogConf, 0); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			f := engine.Facts{Value: r, Complete: true}
-			if p.command(ctx, h); len(p.inputProblems) > 0 {
+			if _, p.inputProblems = rsyslogCommand(ctx, h); len(p.inputProblems) > 0 {
 				f.Unknown, f.Skipped = []string{"present"}, p.inputProblems
 			}
 			return f, nil
@@ -88,7 +90,8 @@ func (rsyslogCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fac
 	}
 	r.Present = true
 	f := engine.Facts{Value: r, Complete: len(p.skipped) == 0, Skipped: p.skipped}
-	p.command(ctx, h)
+	_, problems := rsyslogCommand(ctx, h)
+	p.inputProblems = append(p.inputProblems, problems...)
 	if len(p.inputProblems) > 0 {
 		f.Partial, f.Skipped = []string{"network_inputs"}, append(f.Skipped, p.inputProblems...)
 	}
@@ -104,17 +107,43 @@ type rsyslogParser struct {
 	inputProblems []string
 }
 
-// command looks for another configuration file in the command line of rsyslogd.
-func (p *rsyslogParser) command(ctx context.Context, h *hostfs.Host) {
+// rsyslogCommand looks for another configuration file in the command line of rsyslogd. units is nil for an image, where nothing starts it.
+func rsyslogCommand(ctx context.Context, h *hostfs.Host) (units *serviceReader, problems []string) {
 	if h.Image {
-		return
+		return nil, nil
 	}
-	units := newServiceReader(ctx, h)
+	units = newServiceReader(ctx, h)
 	units.units()
-	if problem := units.unitFiles.ownDaemonConfig("rsyslog.service", "rsyslogd", rsyslogConf, "46AdnqQwx", "iNu"); problem != "" {
-		p.inputProblems = append(p.inputProblems, problem)
+	if problem := units.unitFiles.ownDaemonConfig("rsyslog.service", "rsyslogd", rsyslogConf, "46AdnqQwx", "iu"); problem != "" {
+		problems = append(problems, problem)
 	}
-	p.inputProblems = append(p.inputProblems, units.skipped...)
+	return units, append(problems, units.skipped...)
+}
+
+// rsyslogUnit looks for what else in the unit of rsyslogd keeps it from doing what its configuration says. families are 4 or 6 when it uses only that version of IP.
+func rsyslogUnit(units *serviceReader) (families string, problems []string) {
+	if units == nil {
+		return "", nil
+	}
+	const unit = "rsyslog.service"
+	u := units.unitFiles
+	s := u.load(unit)
+	for _, key := range slices.Sorted(maps.Keys(s.confined)) {
+		problems = append(problems, unit+" may keep rsyslogd from writing files or from the network ("+s.confined[key]+")")
+	}
+	if s.hides != "" {
+		problems = append(problems, unit+" gives rsyslogd other files than those of the host ("+s.hides+")")
+	}
+	if v, state := u.variable(s, unit, "RSYSLOG_MODDIR"); state != varUnset && len(s.exec) > 0 {
+		problems = append(problems, unit+" may give rsyslogd other modules ("+cmp.Or(v.source, unit)+")")
+	}
+	for _, family := range []string{"4", "6"} {
+		// The other option is one that vmsctl does not follow then.
+		if u.ownDaemonConfig(unit, "rsyslogd", rsyslogConf, strings.Replace("46AdnqQwx", family, "", 1), "iu") != "" {
+			families += family
+		}
+	}
+	return families, problems
 }
 
 func (p *rsyslogParser) inputProblem(where, problem string) {
@@ -241,16 +270,12 @@ func (p *rsyslogParser) include(pattern string, depth int) {
 	if pattern == "" {
 		return
 	}
-	files := []string{pattern}
-	if hostfs.HasMeta(pattern) {
-		matches, problems, err := hostfs.Glob(p.fsys, pattern)
-		if err != nil {
-			p.skipped = append(p.skipped, err.Error())
-			return
-		}
-		p.skipped = append(p.skipped, problems...)
-		files = matches
+	files, problems, err := rsyslogIncluded(p.fsys, pattern, 0)
+	if err != nil {
+		p.skipped = append(p.skipped, err.Error())
+		return
 	}
+	p.skipped = append(p.skipped, problems...)
 	for _, f := range files {
 		if err := p.file(f, depth+1); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			p.skipped = append(p.skipped, fmt.Sprintf("%s: %v", f, err))

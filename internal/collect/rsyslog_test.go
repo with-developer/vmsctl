@@ -89,6 +89,18 @@ func TestRsyslogIncludes(t *testing.T) {
 	if !complete || rules(r) != "kern.* -> /var/log/kern.log; mail.* -> /var/log/mail.log" {
 		t.Errorf("%s (complete %v)", rules(r), complete)
 	}
+	// A directory stands for its files.
+	for _, line := range []string{"$IncludeConfig /etc/rsyslog.d/", "$IncludeConfig /etc/rsyslog.d", "include(file=\"/etc/rsyslog.d/\")"} {
+		m.AddFile(rsyslogConf, line+"\n", 0o644, 0, 0)
+		if r, complete := collectRsyslog(t, m); !complete || rules(r) != "kern.* -> /var/log/kern.log" {
+			t.Errorf("%s: %s (complete %v)", line, rules(r), complete)
+		}
+	}
+	// Links that go round do not end in a loop.
+	round := hostfs.NewMemFS().AddFile(rsyslogConf, "$IncludeConfig /etc/rsyslog.d/\n", 0o644, 0, 0).AddSymlink("/etc/rsyslog.d/a", ".")
+	if _, complete := collectRsyslog(t, round); complete {
+		t.Error("directories within each other must make the facts incomplete")
+	}
 	// A glob that matches nothing is fine; an unreadable included file is not.
 	bad := hostfs.NewMemFS().AddFile(rsyslogConf, "$IncludeConfig /etc/rsyslog.d/*.conf\n", 0o644, 0, 0).
 		AddDir("/etc/rsyslog.d", 0o755, 0, 0).

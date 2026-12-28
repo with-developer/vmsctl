@@ -6,7 +6,7 @@ vmsctl's profiles for a US baseline check a host against the controls of a Secur
 | Profile | STIG | Controls it checks | For |
 |---|---|---|---|
 | `stig-ubuntu2204` | Canonical Ubuntu 22.04 LTS, V2R10 | 76 of 191 | Ubuntu 22.04 |
-| `stig-rhel9` | Red Hat Enterprise Linux 9, V2R10 | 345 of 445 | RHEL 9, Rocky Linux 9, AlmaLinux 9 |
+| `stig-rhel9` | Red Hat Enterprise Linux 9, V2R10 | 351 of 445 | RHEL 9, Rocky Linux 9, AlmaLinux 9 |
 
 ```sh
 sudo vmsctl scan --profile stig-ubuntu2204
@@ -129,7 +129,7 @@ audit rules against the rule files, as `auditctl -l` needs the audit system of t
 
 ## RHEL 9
 
-`stig-rhel9` has the 345 controls (of the 445 of V2R10) that vmsctl can decide with what it reads today, and says nothing about the other 100: files that differ from their package or have
+`stig-rhel9` has the 351 controls (of the 445 of V2R10) that vmsctl can decide with what it reads today, and says nothing about the other 94: files that differ from their package or have
 no owner, the password of the boot loader, smart
 cards and SSSD are not checked yet. The control IDs, their importance and the check texts are those of the STIG that DISA published on 30 September 2026, compared with the
 control list that [ComplianceAsCode](https://github.com/ComplianceAsCode/content) has for it; the titles are vmsctl's own.
@@ -138,7 +138,7 @@ control list that [ComplianceAsCode](https://github.com/ComplianceAsCode/content
 |---|---|
 | Packages | installed: `215010`, `215075`, `215080`, `215085`, `215090`, `215095`, `215100`, `215101`, `251010`, `252010`, `255010`, `255020`, `431025`, `431030`, `432010`, `433010`, `611175`, `611185`, `651010`, `652010`, `652015`, `653010`, `653130` (such as firewalld, chrony, fapolicyd, aide, rsyslog, audit); not installed: `215015`, `215020`, `215025`, `215040`, `215045`, `215050`, `215055`, `215060`, `215070` (vsftpd, sendmail, nfs-utils, telnet-server, gssproxy, iprutils, tuned, tftp-server, the X server) |
 | Services | running and started at boot: `211040`, `251015`, `252015`, `255015`, `433015`, `611180`, `652020`, `653015` (the journal, firewalld, chronyd, sshd, fapolicyd, pcscd, rsyslog, auditd); masked: `211050`, `211055`, `213100`, `213115` (Ctrl-Alt-Delete, the debug shell, core dumps of systemd, kdump); not started: `231040` (autofs) |
-| Time, logs and recovery | `252025`, `252030` (chronyd answers no time clients and takes no commands over the network), `652025` (rsyslog takes no messages from other hosts), `611195`, `611200` (emergency and single-user mode ask for the password of root) |
+| Time, logs and recovery | `252025`, `252030` (chronyd answers no time clients and takes no commands over the network), `652025` (rsyslog takes no messages from other hosts), `652030`, `652060` (rsyslog logs auth, authpriv, daemon and cron), `652055`, `652050`, `652045`, `652040` (audit records go to another host: over TCP, with the driver gtls, encrypted, to a server whose name is checked), `611195`, `611200` (emergency and single-user mode ask for the password of root) |
 | Boot arguments of the kernel | `212035` to `212055` (vsyscall, page_poison, init_on_free, pti, audit), `653120` (audit_backlog_limit), `212015` (no systemd.confirm_spawn), `213110` (no noexec, and processors with NX) |
 | Kernel modules that cannot be loaded | `213045` to `213065` (atm, can, firewire-core, sctp, tipc), `231195` (cramfs), `291010` (usb-storage), `291035` (bluetooth) |
 | Kernel parameters | `213010` to `213040`, `213070`, `213075`, `213080`, `213105`, `251045`, `253010` to `253075`, `254010` to `254040` |
@@ -256,8 +256,19 @@ the same goes for the login screen where another one is installed beside GDM.
 - `611195` and `611200` look at the command that systemd ends up with, where the STIG's `grep` finds the word sulogin in any line of two places. A drop-in that starts a shell fails although the file of the package still has the line, and so does one that adds a second `ExecStart=` without an empty one before it:
   systemd refuses such a unit. `SYSTEMD_SULOGIN_FORCE` and `sulogin --force` fail, as they let anybody in when root is locked, as long as a unit or system.conf sets them; `systemd.setenv=` on the kernel command line is not looked at. A masked unit starts no shell and passes.
   Another command in the unit, such as one of `ExecStartPre=`, can be a shell and is an `ERROR`. What else emergency.target and rescue.target start is not looked at (`211055` is about the debug shell), nor are other units that the service itself brings in, such as with `Wants=` or `OnFailure=`.
-- Left out: `652030`, `652040` to `652055` and `652060` (what rsyslog logs, and how it sends logs to another host). A `stop`, a ruleset or the order of the lines decides about these, so they need all of its configuration language, which vmsctl does not read yet. If you check them by hand: rsyslog 8.2604 of Enterprise
-  Linux 9 takes `StreamDriver.Mode="1"` in an action, which the STIG's text accepts, and does not use it, so that the logs are sent as plain text. `StreamDriverMode="1"` works.
+- `652030`, `652040` to `652055` and `652060` follow each message through /etc/rsyslog.conf and the files that it includes, as rsyslogd 8.2604 of Enterprise Linux 9 does: selectors, conditions, `stop`, `~`, `&`, rulesets and `call`, in the order of the lines. The STIG's `grep` finds a line that a `stop` before it makes useless; these controls fail then.
+  - `652030` and `652060` want all priorities of auth, authpriv, daemon and cron in a file or on another host, by one line or by several. The default configuration has only the priorities from info for auth and daemon, so `652030` fails after installation. `652060` passes there.
+  - `652055` wants the messages that audit records come in (the syslog plugin of auditd can use the facilities user, auth and local0 to local7, with the priorities info and notice) on another host over TCP. `652050`, `652045` and `652040` then look at each connection that carries them, and fail when there is none. While vmsctl cannot tell whether these messages all get there, right settings are an `ERROR` as well.
+  - **`StreamDriver.Mode="1"` and `StreamDriver.AuthMode`, with a dot, are an `ERROR`**, although the STIG's text accepts them: rsyslog 8.2604 takes them in an action without a word and sends plain text. Write `StreamDriverMode="1"` and `StreamDriverAuthMode="x509/name"`.
+  - The setting has to be there, also where the default is the same. The STIG's lines `$ActionSendStreamDriverMode 1` and `$ActionSendStreamDriverAuthMode x509/name` work only for lines of the old notation after them, such as `*.* @@logs.example.com:6514`. An `action()` needs its own parameters. `$DefaultNetstreamDriver gtls` counts for both.
+  - An `ERROR` is also: a filter on the text, the program or the sender that decides whether such a message gets anywhere (one that only picks the file is fine, as in `if $programname startswith "haproxy" then /var/log/haproxy.log` with `& stop`), a line that rsyslogd refuses or that stops it, another output module that can send messages to other hosts, such as omrelp, and
+    `lookup()`, `foreach` and the like. The message says which line it is, not what is in it.
+  - A connection that can never be made is an `ERROR` as well: mode 1 with the driver ptcp, a driver whose package is not installed (rsyslog-gnutls), a server that is to be checked without `DefaultNetstreamDriverCAFile`, or a certificate file that is missing.
+  - rsyslogd turns an action off when it does not like one of its values, and other values lose messages without a word. vmsctl knows which parameters and values are harmless, and **any other one is an `ERROR`**, such as `networkNamespace`, a port that is a name, another user (`$PrivDropToUser`), `abortOnUncleanConfig="on"` or `zipLevel` and `rotation.sizeLimit` for a file.
+    So is a unit that starts rsyslogd as another user, without the network, with `ProtectSystem=strict`, `ReadOnlyPaths=` or other files than those of the host, and a log in /home or /root, which systemd lets rsyslogd only read on Enterprise Linux.
+  - **An action that sends to another host needs a queue.** With `action.resumeRetryCount` (`$ActionResumeRetryCount`) and no queue, rsyslogd waits for a server that does not answer, and writes nothing into the local files either until it does. `652030` and `652060` do not look at that, as a scan cannot tell whether the server answers. `queue.type="LinkedList"`, or `$ActionQueueType LinkedList` before the line,
+    keeps the local files going.
+  - Not looked at: what a template puts into a line, the certificates and whether their names match `StreamDriverPermittedPeers`, whether the other host answers, whether auditd passes its records on (`/etc/audit/plugins.d/syslog.conf`), and whether journald hands messages to rsyslog (`ForwardToSyslog=` when it reads /run/systemd/journal/syslog). Without /etc/rsyslog.conf the controls do not apply.
 - Left out: `291015` to `291030` (USBGuard). The STIG makes an exception for a virtual machine without USB devices, and vmsctl does not look for these yet.
 
 **Exceptions with documentation.** For several controls the STIG accepts what it forbids when the need is documented with the ISSO: a forbidden

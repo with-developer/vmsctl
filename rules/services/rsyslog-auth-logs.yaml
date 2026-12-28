@@ -1,0 +1,68 @@
+id: services.rsyslog-auth-logs
+version: 1
+title: rsyslog logs all messages about logins and of daemons
+title_ko: rsyslog가 로그인과 데몬의 메시지를 모두 기록함
+severity: medium
+description: >-
+  Checks that every message with the facility auth, authpriv or daemon, whatever its priority, gets into a file or to another host. vmsctl follows /etc/rsyslog.conf and the files that it includes as rsyslogd does, in both notations: the
+  order of the lines, selectors, conditions, `stop`, `&`, rulesets and `call`. Several lines count together. `*.info` is not enough, as it leaves out debug messages. Terminals, pipes, devices and other output modules do not count. When a
+  filter on the text or the sender decides whether a message is kept, or a line is one that rsyslogd refuses or vmsctl does not follow, the result is an error. vmsctl does not look at what journald passes on, at what is in the files, or at whether the other host
+  answers: with action.resumeRetryCount and no queue, rsyslogd writes nothing into local files while it does not. Not applicable without /etc/rsyslog.conf, and to a container image.
+description_ko: >-
+  facility가 auth, authpriv, daemon인 메시지가 우선순위와 관계없이 모두 파일에 기록되거나 다른 호스트로 전송되는지 확인합니다. /etc/rsyslog.conf와 그 파일이 포함하는 파일을 rsyslogd와
+  같은 방식으로 해석합니다. 옛 문법과 RainerScript를 모두 읽고 줄 순서, 셀렉터, 조건문, `stop`, `&`, ruleset과 `call`을 반영합니다. 여러 줄은 합쳐서 판정합니다. `*.info`는 debug 메시지가 빠지므로 부족합니다. 터미널, 파이프, 장치 파일, 다른 출력 모듈은 인정하지 않습니다. 메시지
+  내용이나 보낸 프로그램에 따라 기록되지 않을 수 있는 필터가 있거나, rsyslogd가 거부하는 줄이나 vmsctl이 해석하지 않는 줄이 있으면 결과는 오류입니다. journald가 무엇을 넘기는지, 로그 파일의 내용, 다른 호스트가 응답하는지는 확인하지 않습니다. action.resumeRetryCount를 지정하고 큐를 두지 않으면 그 호스트가 응답하지 않는 동안 로컬 파일에도 기록되지 않습니다. /etc/rsyslog.conf가 없는 호스트와
+  컨테이너 이미지에는 해당하지 않습니다.
+rationale: >-
+  Logins over the network, the use of privileges and what services report can only be looked into later when the messages were kept.
+rationale_ko: >-
+  네트워크 로그인, 권한 사용, 서비스가 남기는 기록은 메시지가 남아 있어야 나중에 확인할 수 있습니다.
+remediation: >-
+  Add the line `auth.*;authpriv.*;daemon.* /var/log/secure` to /etc/rsyslog.conf, or to a file in /etc/rsyslog.d, before any line that stops these messages. Check the configuration with `rsyslogd -N1` and restart rsyslog (`systemctl restart rsyslog`).
+remediation_ko: >-
+  /etc/rsyslog.conf나 /etc/rsyslog.d의 파일에 `auth.*;authpriv.*;daemon.* /var/log/secure` 줄을 추가하세요. 이 메시지를 멈추는 줄보다 앞에 두어야 합니다. `rsyslogd -N1`로 설정을 확인한 뒤 rsyslog를 다시 시작하세요(`systemctl restart rsyslog`).
+applies: >-
+  !target.image && rsyslog_routing.present
+failure: >-
+  Not all messages of auth, authpriv and daemon get into a file or to another host.
+expect: >-
+  rsyslog_routing.logged["auth"].value == "yes" &&
+  rsyslog_routing.logged["authpriv"].value == "yes" &&
+  rsyslog_routing.logged["daemon"].value == "yes"
+tests:
+  - name: logged
+    facts:
+      rsyslog_routing: {present: true, logged: &logged {auth: {value: "yes", explicit: true, source: "/etc/rsyslog.conf:58"}, authpriv: {value: "yes", explicit: true, source: "/etc/rsyslog.conf:58"}, daemon: {value: "yes", explicit: true, source: "/etc/rsyslog.conf:58"}}}
+    want: PASS
+  - name: some messages of auth are not
+    facts:
+      rsyslog_routing: {present: true, logged: {auth: {value: "no", explicit: true, source: "only some of the messages: /etc/rsyslog.conf:49"}, authpriv: {value: "yes", explicit: true, source: "/etc/rsyslog.conf:58"}, daemon: {value: "yes", explicit: true, source: "/etc/rsyslog.conf:58"}}}
+    want: FAIL
+  - name: some messages of authpriv are not
+    facts:
+      rsyslog_routing: {present: true, logged: {auth: {value: "yes", explicit: true, source: "/etc/rsyslog.conf:58"}, authpriv: {value: "no", explicit: true, source: "only some of the messages: /etc/rsyslog.conf:49"}, daemon: {value: "yes", explicit: true, source: "/etc/rsyslog.conf:58"}}}
+    want: FAIL
+  - name: some messages of daemon are not
+    facts:
+      rsyslog_routing: {present: true, logged: {auth: {value: "yes", explicit: true, source: "/etc/rsyslog.conf:58"}, authpriv: {value: "yes", explicit: true, source: "/etc/rsyslog.conf:58"}, daemon: {value: "no", explicit: true, source: "only some of the messages: /etc/rsyslog.conf:49"}}}
+    want: FAIL
+  - name: no line
+    facts:
+      rsyslog_routing: {present: true, logged: {auth: {value: "no", explicit: false, source: "no line for these messages in /etc/rsyslog.conf and the files that it includes"}, authpriv: {value: "no", explicit: false, source: "no line for these messages in /etc/rsyslog.conf and the files that it includes"}, daemon: {value: "no", explicit: false, source: "no line for these messages in /etc/rsyslog.conf and the files that it includes"}}}
+    want: FAIL
+  - name: a filter decides, or a line cannot be followed
+    input: incomplete
+    incomplete: [rsyslog_routing]
+    facts:
+      rsyslog_routing: {present: true, logged: *logged}
+    want: ERROR
+  - name: no rsyslog
+    input: absent
+    facts:
+      rsyslog_routing: {present: false, logged: {}}
+    want: NOT_APPLICABLE
+  - name: a container image
+    facts:
+      target: {image: true}
+      rsyslog_routing: {present: true, logged: {}}
+    want: NOT_APPLICABLE

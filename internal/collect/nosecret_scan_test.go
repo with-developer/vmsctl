@@ -172,6 +172,11 @@ func TestNoPlantedSecretInASTIGScan(t *testing.T) {
 		"3 1 0:51 / /srv/nfs rw,nosuid - nfs4 PLANTEDLIVESERVER:/export rw,addr=PLANTEDLIVEADDRESS\n" +
 		"4 1 0:52 / /tmp rw - tmpfs PLANTEDLIVESOURCE rw,PLANTEDLIVEOPTION\n"
 	for _, live := range []bool{false, true} {
+		rsyslogConf := "module(load=\"imtcp\" StreamDriver.KeyFile=\"PLANTEDRSYSLOGKEY\")\n*.* :ommysql:db.example,Syslog,rsyslog,PLANTEDRSYSLOGDB\ninclude(text=`echo PLANTEDRSYSLOGTEXT`)\n"
+		if !live { // one that can be followed to its end
+			rsyslogConf = "module(load=\"imtcp\" StreamDriver.KeyFile=\"PLANTEDRSYSLOGKEY\")\n$ModLoad imuxsock\nif $msg contains 'PLANTEDRSYSLOGFILTER' then :ommysql:db.example,Syslog,rsyslog,PLANTEDRSYSLOGDB\n" +
+				"action(type=\"omelasticsearch\" server=\"PLANTEDRSYSLOGSERVER\" pwd=\"PLANTEDRSYSLOGPASSWORD\")\nauth.* @@PLANTEDRSYSLOGHOST:6514\ncron.* /var/log/PLANTEDRSYSLOGPATH\n$DefaultNetstreamDriver PLANTEDRSYSLOGDRIVER\n"
+		}
 		host := plantedHost().AddFile("/etc/os-release", "ID=rocky\nID_LIKE=\"rhel centos fedora\"\nVERSION_ID=\"9.6\"\nNAME=\"Rocky Linux\"\n", 0o644, 0, 0).
 			AddFile("/proc/self/mountinfo", shares, 0o444, 0, 0).AddFile("/proc/1/mountinfo", shares, 0o444, 0, 0).
 			AddFile("/etc/crypto-policies/config", "FIPS PLANTEDPOLICY\n", 0o644, 0, 0).
@@ -183,7 +188,7 @@ func TestNoPlantedSecretInASTIGScan(t *testing.T) {
 			AddFile("/usr/libexec/ipsec/pluto", "", 0o755, 0, 0).AddFile("/etc/ipsec.conf", "conn x\n authby=secret # PLANTEDTUNNEL\ninclude PLANTEDINCLUDE\n", 0o644, 0, 0).
 			AddFile("/usr/sbin/gdm", "", 0o755, 0, 0).AddFile("/etc/gdm/custom.conf", "[daemon]\nAutomaticLoginEnable=PLANTEDLOGIN\n", 0o644, 0, 0).AddFile("/etc/dconf/profile/user", "user-db:user\nsystem-db:local\n", 0o644, 0, 0).
 			AddFile("/etc/dconf/db/local", string(planted), 0o644, 0, 0).
-			AddFile("/etc/rsyslog.conf", "module(load=\"imtcp\" StreamDriver.KeyFile=\"PLANTEDRSYSLOGKEY\")\n*.* :ommysql:db.example,Syslog,rsyslog,PLANTEDRSYSLOGDB\ninclude(text=`echo PLANTEDRSYSLOGTEXT`)\n", 0o644, 0, 0).
+			AddFile("/etc/rsyslog.conf", rsyslogConf, 0o644, 0, 0).
 			AddFile("/etc/chrony.conf", "server PLANTEDTIME key 7\nport PLANTEDPORT\ncmdport 0 PLANTEDCOMMENT\n", 0o644, 0, 0).
 			AddFile("/usr/lib/systemd/system/emergency.service", "[Service]\nExecStart=/usr/bin/shell --token=PLANTEDRECOVERY\n", 0o644, 0, 0).
 			AddFile("/usr/lib/systemd/system/rescue.service", "[Service]\nEnvironment=TOKEN=PLANTEDRESCUE\nExecStart=/usr/sbin/sulogin\n", 0o644, 0, 0).
@@ -196,9 +201,9 @@ func TestNoPlantedSecretInASTIGScan(t *testing.T) {
 		want := []string{"/srv/nfs (nfs4) is set up in /etc/systemd/system/srv-nfs.mount.d/o.conf:2 without nodev", "/mnt/removable (/etc/fstab:7) without noexec",
 			"/etc/ipsec.conf does not include it", "openssl_conf has a variable", "another value (/etc/crypto-policies/config)", "/usr/bin/x (mode 0777)", "imtcp at /etc/rsyslog.conf:1", "/etc/chrony.conf:2", "/etc/chrony.conf:3", "another program than sulogin", "/usr/lib/systemd/system/rescue.service:3", `AutomaticLoginEnable = \"another value\" (explicit)`}
 		if live {
-			want = append(want, "/srv/nfs (nfs4) is mounted now without nodev", "tmpfs is mounted at /tmp now without nodev")
+			want = append(want, "/srv/nfs (nfs4) is mounted now without nodev", "tmpfs is mounted at /tmp now without nodev", "/etc/rsyslog.conf:3: an include that vmsctl does not follow")
 		} else {
-			want = append(want, "/etc/fstab:8 mounts it without nodev")
+			want = append(want, "/etc/fstab:8 mounts it without nodev", "/etc/rsyslog.conf:5 (nothing is sent: its network stream driver")
 		}
 		for _, w := range want {
 			if !strings.Contains(doc, w) {

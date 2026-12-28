@@ -55,6 +55,8 @@ type unitSettings struct {
 	capsSet bool // a CapabilityBoundingSet= was read
 	// ownFiles has a setting that may give the service other files than those of the target, in any place.
 	ownFiles map[string]bool
+	// confined are the lines that may keep the service from writing files or from the network, by setting.
+	confined map[string]string
 	// hides is a line that may hide or replace files of the target for the service, in any place; "" for none.
 	hides    string
 	wants    []string // the units that Wants= and Upholds= name
@@ -357,8 +359,16 @@ func (u *unitFiles) parse(s *unitSettings, file string) {
 		case "Service.User":
 			s.user = l.value
 			s.setNoAudit(l.key, src, !slices.Contains([]string{"", "root", "0"}, l.value))
+			s.setConfined(l.key, src, !slices.Contains([]string{"", "root", "0"}, l.value))
+		case "Service.ProtectSystem":
+			s.setConfined(l.key, src, l.value == "strict")
+		case "Service.ReadOnlyPaths", "Service.ReadOnlyDirectories", "Service.IPAddressDeny", "Service.NetworkNamespacePath":
+			s.setConfined(l.key, src, l.value != "")
+		case "Service.PrivateNetwork":
+			s.setConfined(l.key, src, !slices.Contains([]string{"", "0", "no", "n", "false", "f", "off"}, strings.ToLower(l.value)))
 		case "Service.DynamicUser", "Service.PrivateUsers":
 			s.setNoAudit(l.key, src, !slices.Contains([]string{"", "0", "no", "n", "false", "f", "off"}, strings.ToLower(l.value)))
+			s.setConfined(l.key, src, !slices.Contains([]string{"", "0", "no", "n", "false", "f", "off"}, strings.ToLower(l.value)))
 		case "Service.CapabilityBoundingSet":
 			// The first line sets what is left, an empty one nothing, and the others add to it, or with ~ take away.
 			names, without := strings.CutPrefix(l.value, "~")
@@ -431,6 +441,15 @@ func (s *unitSettings) setNoAudit(key, source string, lost bool) {
 	}
 	if delete(s.noAudit, key); lost {
 		s.noAudit[key] = source
+	}
+}
+
+func (s *unitSettings) setConfined(key, source string, confined bool) {
+	if s.confined == nil {
+		s.confined = map[string]string{}
+	}
+	if delete(s.confined, key); confined {
+		s.confined[key] = source
 	}
 }
 

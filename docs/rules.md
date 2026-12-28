@@ -2218,6 +2218,12 @@ Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
 | RHEL-09-652015 | medium | rsyslog can encrypt what it sends (rsyslog-gnutls is installed) (rsyslog가 전송하는 로그를 암호화할 수 있음(rsyslog-gnutls 설치)) | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-652020 | medium | rsyslog is running (rsyslog가 실행 중임) | [`services.unit-active`](#servicesunit-active) |
 | RHEL-09-652025 | medium | rsyslog does not take log messages from other hosts (rsyslog가 다른 호스트의 로그를 받지 않음) | [`services.rsyslog-no-remote-logs`](#servicesrsyslog-no-remote-logs) |
+| RHEL-09-652030 | medium | rsyslog logs logins and daemons (auth, authpriv and daemon) (rsyslog가 로그인과 데몬의 메시지를 기록함(auth, authpriv, daemon)) | [`services.rsyslog-auth-logs`](#servicesrsyslog-auth-logs) |
+| RHEL-09-652040 | medium | rsyslog checks the certificate of the log server (x509/name) (rsyslog가 로그 서버의 인증서를 확인함(x509/name)) | [`services.rsyslog-forwarding`](#servicesrsyslog-forwarding) |
+| RHEL-09-652045 | medium | rsyslog encrypts what it sends to the log server (rsyslog가 로그 서버로 보내는 로그를 암호화함) | [`services.rsyslog-forwarding`](#servicesrsyslog-forwarding) |
+| RHEL-09-652050 | medium | rsyslog sends audit records with the network stream driver gtls (rsyslog가 네트워크 스트림 드라이버 gtls로 감사 기록을 전송함) | [`services.rsyslog-forwarding`](#servicesrsyslog-forwarding) |
+| RHEL-09-652055 | medium | rsyslog sends audit records to another host over TCP (rsyslog가 감사 기록을 TCP로 다른 호스트에 전송함) | [`services.rsyslog-forwarding`](#servicesrsyslog-forwarding) |
+| RHEL-09-652060 | medium | rsyslog logs the messages of cron (rsyslog가 cron의 메시지를 기록함) | [`services.rsyslog-cron-logs`](#servicesrsyslog-cron-logs) |
 | RHEL-09-653010 | medium | The audit daemon is installed (감사 데몬(auditd)이 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-653015 | medium | The audit daemon is running (감사 데몬(auditd)이 실행 중임) | [`services.unit-active`](#servicesunit-active) |
 | RHEL-09-653020 | medium | The audit daemon acts when the disk of the audit log has an error (감사 로그의 디스크에 오류가 나면 감사 데몬이 조치함) | [`audit.auditd-setting`](#auditauditd-setting) |
@@ -2997,6 +3003,40 @@ Checks that the shell of emergency mode (emergency.service) or of rescue mode, w
 **Parameters.**
 
 - `mode` (string, default ``): The mode: emergency or rescue
+
+#### `services.rsyslog-auth-logs`
+
+rsyslog logs all messages about logins and of daemons (rsyslog가 로그인과 데몬의 메시지를 모두 기록함) — severity medium, evaluates an expression.
+
+Checks that every message with the facility auth, authpriv or daemon, whatever its priority, gets into a file or to another host. vmsctl follows /etc/rsyslog.conf and the files that it includes as rsyslogd does, in both notations: the order of the lines, selectors, conditions, `stop`, `&`, rulesets and `call`. Several lines count together. `*.info` is not enough, as it leaves out debug messages. Terminals, pipes, devices and other output modules do not count. When a filter on the text or the sender decides whether a message is kept, or a line is one that rsyslogd refuses or vmsctl does not follow, the result is an error. vmsctl does not look at what journald passes on, at what is in the files, or at whether the other host answers: with action.resumeRetryCount and no queue, rsyslogd writes nothing into local files while it does not. Not applicable without /etc/rsyslog.conf, and to a container image.
+
+**Why.** Logins over the network, the use of privileges and what services report can only be looked into later when the messages were kept.
+
+**Fix.** Add the line `auth.*;authpriv.*;daemon.* /var/log/secure` to /etc/rsyslog.conf, or to a file in /etc/rsyslog.d, before any line that stops these messages. Check the configuration with `rsyslogd -N1` and restart rsyslog (`systemctl restart rsyslog`).
+
+#### `services.rsyslog-cron-logs`
+
+rsyslog logs all messages of cron (rsyslog가 cron의 메시지를 모두 기록함) — severity medium, evaluates an expression.
+
+Checks that every message with the facility cron, whatever its priority, gets into a file or to another host. vmsctl follows /etc/rsyslog.conf and the files that it includes as rsyslogd does, in both notations: the order of the lines, selectors, conditions, `stop`, `&`, rulesets and `call`. Several lines count together. `*.info` is not enough, as it leaves out debug messages. Terminals, pipes, devices and other output modules do not count. When a filter on the text or the sender decides whether a message is kept, or a line is one that rsyslogd refuses or vmsctl does not follow, the result is an error. vmsctl does not look at what journald passes on, at what is in the files, or at whether the other host answers: with action.resumeRetryCount and no queue, rsyslogd writes nothing into local files while it does not. Not applicable without /etc/rsyslog.conf, and to a container image.
+
+**Why.** A job that runs at a set time is a common way to stay on a host. The messages of cron show which jobs ran and who changed them.
+
+**Fix.** Add the line `cron.* /var/log/cron` to /etc/rsyslog.conf, or to a file in /etc/rsyslog.d, before any line that stops these messages. Check the configuration with `rsyslogd -N1` and restart rsyslog (`systemctl restart rsyslog`).
+
+#### `services.rsyslog-forwarding`
+
+rsyslog sends audit records to another host in the way that the control names (rsyslog가 점검 항목이 지정한 방식으로 감사 기록을 다른 호스트에 전송함) — severity medium, evaluates an expression.
+
+Checks what the parameter `setting` names: `tcp`, that the messages which audit records come in (the facilities user, auth and local0 to local7, with the priorities info and notice) all go to another host over TCP; `driver`, that the connection uses the network stream driver gtls; `mode`, that its mode is 1, so that it is encrypted; `auth_mode`, that it checks the name in the certificate of the log server (x509/name). vmsctl follows /etc/rsyslog.conf and the files that it includes as rsyslogd does, in both notations. A loopback address does not count. `$ActionSendStreamDriverMode` and the like count for lines of the old notation after them, not for action(). A setting that is not there fails, also where the default is the same. When vmsctl cannot tell which connection carries audit records, or a line is one that rsyslogd refuses or vmsctl does not follow, or a connection can never be made (the driver is not installed, or no certificate authority is named), the result is an error, as it is for `StreamDriver.Mode` and `StreamDriver.AuthMode`: rsyslog 8.2604 takes these names with a dot and then sends plain text. vmsctl does not look at the certificates, at whether auditd passes its records on, or at whether the other host answers. The profile that uses this check says which setting. Only a profile sets the parameter. Not applicable without /etc/rsyslog.conf, and to a container image.
+
+**Why.** An attacker who gets into a host can change the logs on it. A copy on another host stays, as long as it gets there completely, nobody on the way can read or change it, and it goes to the right server.
+
+**Fix.** Write one action into a file in /etc/rsyslog.d, with the name of your log server and its port: `action(type="omfwd" target="logs.example.com" port="6514" protocol="tcp" StreamDriver="gtls" StreamDriverMode="1" StreamDriverAuthMode="x509/name" StreamDriverPermittedPeers="logs.example.com" action.resumeRetryCount="-1" queue.type="LinkedList" queue.size="10000" queue.filename="remote" queue.maxDiskSpace="1g" queue.saveOnShutdown="on")`. The queue keeps the messages while the server does not answer, and lets rsyslogd write the local files in the meantime. The package rsyslog-gnutls has the driver, and `global(DefaultNetstreamDriverCAFile="...")` names the certificate authority. Check it with `rsyslogd -N1` and restart rsyslog (`systemctl restart rsyslog`).
+
+**Parameters.**
+
+- `setting` (string, default ``): What must be right: tcp, driver, mode or auth_mode
 
 #### `services.rsyslog-no-remote-logs`
 
