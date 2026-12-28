@@ -207,6 +207,7 @@ type rsyslogReader struct {
 	ahead    *rsyslogToken
 	depth    int
 	problem  string // the first one
+	families string // 4 or 6 when rsyslogd uses only that version of IP
 	settings rsyslogSettings
 	rulesets map[string]*rsyslogRuleset // by their name in small letters
 	current  *rsyslogRuleset            // the one that statements outside of a ruleset go to
@@ -362,25 +363,13 @@ func (r *rsyslogReader) include(where, pattern string, old, optional bool) {
 		r.fail(where, "an include that vmsctl does not follow")
 		return
 	}
-	if fi, err := r.fsys.Stat(pattern); err == nil && fi.IsDir() {
-		pattern += "*"
-	}
-	files := []string{path.Clean(pattern)}
-	if hostfs.HasMeta(pattern) {
-		var problems []string
-		var err error
-		if files, problems, err = hostfs.Glob(r.fsys, pattern); err != nil || len(problems) > 0 {
-			r.fail(where, "the files that it includes cannot be listed")
-			return
-		}
+	files, problems, err := rsyslogIncluded(r.fsys, pattern, 0)
+	if err != nil || len(problems) > 0 {
+		r.fail(where, "the files that it includes cannot be listed")
+		return
 	}
 	for _, file := range slices.Backward(files) {
 		fi, err := r.fsys.Stat(file)
-		if err == nil && fi.IsDir() {
-			// It would read all files of the directory.
-			r.fail(where, "an include that vmsctl does not follow")
-			return
-		}
 		if errors.Is(err, fs.ErrNotExist) && !old {
 			if optional {
 				continue
@@ -439,7 +428,7 @@ func (r *rsyslogReader) config() {
 				continue
 			}
 			s.queue = slices.ContainsFunc(p.names, func(n string) bool { return strings.HasPrefix(n, "queue.") }) && !strings.EqualFold(p.value("queue.type"), "direct")
-			if p.kinds("queue."); p.drops() {
+			if p.queue(); p.drops() {
 				r.fail(t.where, rsyslogDrops)
 			}
 			if name == "" || r.rulesets[name] != nil || strings.Contains(name, "\x7f") {

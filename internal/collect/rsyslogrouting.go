@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io/fs"
 	"maps"
+	"net/netip"
 	"path"
 	"reflect"
 	"regexp"
@@ -44,7 +45,7 @@ func (rsyslogRoutingCollector) Collect(ctx context.Context, h *hostfs.Host) (eng
 	f := engine.Facts{Value: out, Complete: true}
 	_, err := h.FS.Lstat(rsyslogConf)
 	out.Present = !errors.Is(err, fs.ErrNotExist)
-	problems := rsyslogCommand(ctx, h)
+	units, problems := rsyslogCommand(ctx, h)
 	if !out.Present {
 		if len(problems) > 0 {
 			f.Unknown, f.Skipped = []string{"present"}, problems
@@ -52,6 +53,8 @@ func (rsyslogRoutingCollector) Collect(ctx context.Context, h *hostfs.Host) (eng
 		return f, nil
 	}
 	r := newRsyslogReader(ctx, h.FS)
+	families, confined := rsyslogUnit(units)
+	r.families, problems = families, append(problems, confined...)
 	if r.open(rsyslogConf, rsyslogConf); r.problem == "" {
 		r.config()
 		r.settings.limits(r)
@@ -167,9 +170,12 @@ type rsyslogOutput struct {
 	none bool // rsyslogd may turn the action off: vmsctl does not look for its module
 	// Of the connection to another host: what the action sets, or rsyslogDotted.
 	driver, mode, auth string
-	peers              bool   // it names the hosts that the certificate can be for
-	retries            bool   // when it fails, rsyslogd tries again before it does anything else
-	opaque             string // why vmsctl does not know where it sends messages, and how
+	peers              bool     // it names the hosts that the certificate can be for
+	ca                 bool     // it has a file with certificate authorities of its own
+	tls                bool     // it has a setting that only drivers with TLS take
+	files              []string // those of its certificates
+	retries            bool     // when it fails, rsyslogd tries again before it does anything else
+	opaque             string   // why vmsctl does not know where it sends messages, and how
 }
 
 // rsyslogDotted stands for a value that is only set by a name with a dot, which not every version of rsyslog uses.
@@ -189,6 +195,11 @@ type rsyslogSettings struct {
 	peers, retries     bool
 	// $ActionExecOnlyWhenPreviousIsSuspended, $ActionExecOnlyOnceEveryInterval and $ActionExecOnlyEveryNthTime; the last one counts for one action.
 	standby, once, nth bool
+	noDirs             bool     // $CreateDirs off
+	ca                 bool     // there is a file with certificate authorities for every connection
+	files              []string // those of the certificates for every connection
+	workDirectory      string
+	diskQueue          bool              // a queue is only on the disk
 	numbers            map[string]string // those of rate limits and queues, by the name of the directive
 }
 
@@ -210,22 +221,37 @@ func (s *rsyslogSettings) template(r *rsyslogReader, where, name string) {
 	}
 }
 
-// directive reads a line of the old notation. Most have nothing to do with where messages go.
+// directive reads a line of the old notation.
 func (s *rsyslogSettings) directive(r *rsyslogReader, where, name, value string) {
 	word, _, _ := strings.Cut(value, " ")
+	if re := rsyslogDirectives[name]; re != nil {
+		if !re.MatchString(word) {
+			r.fail(where, rsyslogUnknownValue)
+		}
+		return
+	}
 	switch name {
 	case "template":
 		template, text, _ := strings.Cut(value, ",")
-		text, quoted := strings.CutPrefix(strings.TrimSpace(text), `"`)
-		end := strings.LastIndex(text, `"`)
-		s.templates[template] = quoted && end >= 0 && rsyslogTemplateText(text[:max(end, 0)])
+		m := rsyslogOldTemplate.FindStringSubmatch(strings.TrimSpace(text))
+		s.templates[template] = m != nil && m[1] != "" && rsyslogTemplateText(m[1])
 	case "actionfiledefaulttemplate", "actionforwarddefaulttemplate":
 		s.template(r, where, word)
 	case "modload":
 		s.module(r, where, word, true)
-	case "imjournalratelimitinterval", "imjournalratelimitburst", "systemlogratelimitinterval", "systemlogratelimitburst", "mainmsgqueuetype", "mainmsgqueuesize", "mainmsgqueuediscardmark", "mainmsgqueuediscardseverity",
+	case "imjournalratelimitinterval", "imjournalratelimitburst", "systemlogratelimitinterval", "systemlogratelimitburst", "mainmsgqueuesize", "mainmsgqueuediscardmark", "mainmsgqueuediscardseverity",
 		"actionqueuesize", "actionqueuediscardmark", "actionqueuediscardseverity":
 		s.numbers[name] = word
+	case "mainmsgqueuetype", "actionqueuetype":
+		s.numbers[name] = word
+		s.diskQueue = s.diskQueue || strings.EqualFold(word, "disk")
+	case "createdirs":
+		s.noDirs = word == "off" || s.noDirs && word != "on"
+	case "workdirectory":
+		s.workDirectory = word
+	case "defaultnetstreamdrivercafile", "defaultnetstreamdrivercertfile", "defaultnetstreamdriverkeyfile", "defaultnetstreamdrivercrlfile":
+		s.ca = s.ca || name == "defaultnetstreamdrivercafile"
+		s.files = append(s.files, word)
 	case "addunixlistensocket":
 		s.input(r, where, word)
 	case "omitlocallogging":
@@ -245,7 +271,9 @@ func (s *rsyslogSettings) directive(r *rsyslogReader, where, name, value string)
 	case "actionsendstreamdriverauthmode":
 		s.auth = word
 	case "actionsendstreamdriverpermittedpeer":
-		s.peers = true
+		if s.peers = true; rsyslogAnyPeer(word) {
+			r.fail(where, rsyslogEveryPeer)
+		}
 	case "actionresumeretrycount":
 		s.retries = strings.Trim(word, "0") != ""
 	case "actionexeconlywhenpreviousissuspended":
@@ -261,14 +289,26 @@ func (s *rsyslogSettings) directive(r *rsyslogReader, where, name, value string)
 		if s.defaultRuleset = strings.ToLower(word); r.rulesets[s.defaultRuleset] == nil {
 			r.fail(where, "a default ruleset that is not defined before")
 		}
-	case "fileowner", "dirowner", "privdroptouser":
+	case "fileowner", "dirowner":
 		r.owner(where, "/etc/passwd", word)
-	case "filegroup", "dirgroup", "privdroptogroup":
+	case "filegroup", "dirgroup":
 		r.owner(where, "/etc/group", word)
+	case "netstreamdrivercaextrafiles": // rsyslogd goes on without them
 	case "ruleset", "includeconfig", "resetconfigvariables":
 		r.fail(where, "a directive that vmsctl does not follow")
+	default:
+		if !slices.ContainsFunc(rsyslogOtherDirectives, func(prefix string) bool { return strings.HasPrefix(name, prefix) }) {
+			r.fail(where, rsyslogUnknownValue)
+		}
 	}
 }
+
+// rsyslogOldTemplate is the text of a template of the old notation, up to the first quote. What can follow are options.
+var rsyslogOldTemplate = regexp.MustCompile(`(?s)^"((?:[^"\\]|\\.)*)"[ ]*(?:,.*)?$`)
+
+const rsyslogEveryPeer = "permitted peers that every server, or most, can be"
+
+func rsyslogAnyPeer(name string) bool { return strings.Trim(name, "*. ") == "" }
 
 // rsyslogInteger is the number that a text begins with, without zeros in front of it.
 func rsyslogInteger(text string) string {
@@ -293,7 +333,7 @@ var rsyslogProperties = strings.Fields(`msg timestamp timereported hostname sour
 	$now $year $month $day $hour $hhour $qhour $minute $now-utc $year-utc $month-utc $day-utc $hour-utc $hhour-utc $qhour-utc $minute-utc $wday $now-unixtimestamp $myhostname $bom $uptime`)
 
 func rsyslogIsProperty(name string) bool {
-	return slices.Contains(rsyslogProperties, strings.ToLower(name)) || len(name) > 2 && slices.Contains([]string{"$!", "$.", "$/"}, name[:2])
+	return slices.Contains(rsyslogProperties, strings.ToLower(name)) || len(name) >= 2 && name != "$/" && slices.Contains([]string{"$!", "$.", "$/"}, name[:2])
 }
 
 var rsyslogEscaped = regexp.MustCompile(`\\.`)
@@ -302,7 +342,7 @@ var rsyslogEscaped = regexp.MustCompile(`\\.`)
 func rsyslogTemplateText(text string) bool {
 	parts := strings.Split(rsyslogEscaped.ReplaceAllString(text, ""), "%")
 	for i, part := range parts {
-		if name, _, _ := strings.Cut(part, ":"); i%2 == 1 && !rsyslogIsProperty(name) {
+		if name, option, _ := strings.Cut(part, ":"); i%2 == 1 && (!rsyslogIsProperty(name) || !rsyslogIsOption(option)) {
 			return false
 		}
 	}
@@ -318,14 +358,19 @@ func (s *rsyslogSettings) limits(r *rsyslogReader) {
 	if rsyslogDiscards(n, "mainmsgqueue") {
 		r.fail(rsyslogConf, rsyslogDrops)
 	}
+	if s.diskQueue && s.workDirectory != "" && !r.isDir(s.workDirectory) {
+		r.fail(rsyslogConf, rsyslogNoSpool)
+	}
 }
 
-const rsyslogNoMessage = "a rate limit that lets no message through"
+const rsyslogNoSpool = "a queue on the disk in a directory that is missing"
 
-// rsyslogNoBurst says whether a rate limit lets no message through: it does so with a burst of 0, but not when its interval is 0 as well, which turns it off.
+const rsyslogNoMessage = "a rate limit that lets few messages through, or none"
+
+// rsyslogNoBurst says whether a rate limit lets so few messages through that it loses some of any host: those of rsyslog are 500 and more. Its interval turns it off with 0.
 func rsyslogNoBurst(values map[string]string, burst, interval, standard string) bool {
 	number, found := values[burst]
-	return found && strings.Trim(number, "0") == "" && strings.Trim(cmp.Or(values[interval], standard), "0") != ""
+	return found && len(strings.TrimLeft(number, "0")) < 3 && strings.Trim(cmp.Or(values[interval], standard), "0") != ""
 }
 
 // rsyslogDiscards says whether a queue throws messages away long before it is full. Without a severity it does not.
@@ -374,10 +419,10 @@ func (r *rsyslogReader) object(where, name string) {
 				r.fail(where, rsyslogNotRead)
 			}
 			v := r.params(where)
-			if v.kinds(""); part.text == "property" {
-				good = good && rsyslogIsProperty(v.value("name"))
+			if part.text == "property" {
+				good = v.property() && good
 			} else {
-				good = good && v.has("value")
+				good = v.harmless() && v.has("value") && (!v.has("format") || v.value("format") == "jsonf") && good
 			}
 		}
 	}
@@ -386,7 +431,7 @@ func (r *rsyslogReader) object(where, name string) {
 	}
 	switch name {
 	case "template":
-		p.kinds("")
+		good = p.harmless() && good
 		formats := 0 // of which a template has one at most
 		for _, option := range []string{"option.sql", "option.stdsql", "option.json", "option.jsonf", "option.jsonftree"} {
 			if p.value(option) == "on" {
@@ -408,11 +453,13 @@ func (r *rsyslogReader) object(where, name string) {
 		module := p.value("load")
 		switch strings.TrimSuffix(path.Base(module), ".so") {
 		case "builtin:omfile", "builtin:omfwd":
-			p.kinds("")
+			p.check()
 			p.owners()
 			s.template(r, where, p.value("template"))
 		case "imjournal", "imuxsock":
-			p.kinds("")
+			if p.check(); p.has("ratelimit.name") { // of a ratelimit() that vmsctl does not look for
+				r.fail(where, rsyslogUnknownValue)
+			}
 			if n := p.texts(); rsyslogNoBurst(n, "ratelimit.burst", "ratelimit.interval", "600") || rsyslogNoBurst(n, "syssock.ratelimit.burst", "syssock.ratelimit.interval", "0") {
 				r.fail(where, rsyslogNoMessage)
 			}
@@ -426,8 +473,12 @@ func (r *rsyslogReader) object(where, name string) {
 		s.others = true
 		s.input(r, where, p.value("socket"))
 	case "global":
-		p.kinds("")
-		p.owners()
+		p.check()
+		for _, name := range []string{"defaultnetstreamdrivercafile", "defaultnetstreamdrivercertfile", "defaultnetstreamdriverkeyfile", "defaultnetstreamdrivercrlfile", "workdirectory"} {
+			if p.has(name) {
+				s.directive(r, where, name, p.value(name))
+			}
+		}
 		if p.has("defaultnetstreamdriver") {
 			driver := p.value("defaultnetstreamdriver")
 			if s.netDriver != "" && s.netDriver != driver {
@@ -436,7 +487,7 @@ func (r *rsyslogReader) object(where, name string) {
 			s.netDriver, s.netDriverObject = driver, true
 		}
 	case "main_queue":
-		if p.kinds("queue."); p.drops() {
+		if p.queue(); p.drops() {
 			r.fail(where, rsyslogDrops)
 		}
 	case "property", "constant":
@@ -444,74 +495,17 @@ func (r *rsyslogReader) object(where, name string) {
 	}
 }
 
-// rsyslogKinds are the parameters of actions, omfile and omfwd that make rsyslogd turn the action off when their value is not of the right kind. It only warns of a name that it does not know.
 var (
-	rsyslogKinds = func() map[string]*regexp.Regexp {
-		kinds := map[string]*regexp.Regexp{}
-		for _, k := range []struct{ pattern, names string }{
-			{`-?[0-9]+`, `action.errorfile.maxsize action.execonlyeverynthtime action.execonlyeverynthtimetimeout action.execonlyonceeveryinterval action.resumeretrycount action.resumeinterval
-				queue.dequeuebatchsize queue.mindequeuebatchsize queue.mindequeuebatchsize.timeout queue.highwatermark queue.lowwatermark queue.fulldelaymark queue.lightdelaymark queue.discardmark
-				queue.checkpointinterval queue.timeoutshutdown queue.timeoutactioncompletion queue.timeoutenqueue queue.timeoutworkerthreadshutdown queue.workerthreadminimummessages queue.dequeueslowdown
-				queue.dequeuetimebegin queue.dequeuetimeend queue.samplinginterval dynafilecachesize ziplevel flushinterval dirownernum dirgroupnum fileownernum filegroupnum ipfreebind syssock.ratelimit.interval syssock.ratelimit.burst syssock.ratelimit.severity persiststateinterval internal.developeronly.options
-				default.action.queue.timeoutshutdown default.action.queue.timeoutactioncompletion default.action.queue.timeoutenqueue default.action.queue.timeoutworkerthreadshutdown
-				default.ruleset.queue.timeoutshutdown default.ruleset.queue.timeoutactioncompletion default.ruleset.queue.timeoutenqueue default.ruleset.queue.timeoutworkerthreadshutdown
-				position.from position.to field.number field.delimiter regex.match regex.submatch maxerrormessages rebindinterval streamdrivermode streamdriver.mode udp.senddelay ratelimit.interval ratelimit.burst`},
-			{`[0-9]+`, `keepalive.probes keepalive.time keepalive.interval conerrskip iobuffer.maxsize debug.gnutls reverselookup.cache.ttl.default`},
-			{`0*[1-9][0-9]*`, `action.resumeintervalmax queue.workerthreads closetimeout pool.resumeinterval streamdriver.tlsverifydepth compression.zstd.workers janitor.interval senders.timeoutafter
-				inputs.timeout.shutdown privdrop.group.id privdrop.user.id internalmsg.ratelimit.interval internalmsg.ratelimit.burst errormessagestostderr.maxnumber`},
-			{`0*([01]?[0-9]?[0-9]|2[0-4][0-9]|25[0-5])`, `tcp_framedelimiter`},
-			{`[0-9]+[kmgtpeKMGTPEZY]?`, `queue.size queue.maxdiskspace queue.maxfilesize iobuffersize rotation.sizelimit udp.sendbuf maxmessagesize`},
-			{`on|off`, `action.writeallmarkmessages action.execonlywhenpreviousissuspended action.repeatedmsgcontainsoriginalmsg action.reportsuspension action.reportsuspensioncontinuation action.copymsg
-				queue.syncqueuefiles queue.saveonshutdown queue.takeflowctlfrommsg asyncwriting veryrobustzip flushontxend failonchownfailure createdirs sync rotation.sizelimitcommandpassfilename addlf
-				compression.stream.flushontxend keepalive resendlastmsgonreconnect extendedconnectioncheck udp.sendtoall streamdriver.checkextendedkeypurpose streamdriver.prioritizesan
-				droplastlf fixedwidth mandatory omitifzero spifno1stsp position.relativetoend compressspace date.inutc
-				option.stdsql option.sql option.json option.jsonf option.jsonftree option.casesensitive dynafile.donotsuspend ignorepreviousmessages ignorenonvalidstatefile usepidfromsystem workaroundjournalbug
-				fsync remote syssock.use syssock.unlink syssock.ignoretimestamp syssock.ignoreownmessages syssock.flowcontrol syssock.usesystimestamp syssock.annotate syssock.parsetrusted
-				syssock.usespecialparser syssock.parsehostname syssock.usepidfromsystem dropmsgswithmaliciousdnsptrrecords compactjsonstring preservefqdn debug.onshutdown debug.abortonprogramerror
-				debug.unloadmodules debug.whitelist oversizemsg.report parser.droptrailinglfonreception parser.escapecontrolcharactersonreceive parser.spacelfonreceive parser.escape8bitcharactersonreceive
-				parser.escapecontrolcharactertab parser.escapecontrolcharacterscstyle parser.parsehostnameandtag parser.permitslashinprogramname parser.supportcompressionextension senders.reportnew
-				senders.reportgoneaway senders.keeptrack privdrop.group.keepsupplemental net.acladdhostnameonfail net.aclresolvehostname net.enabledns net.permitaclwarning abortonuncleanconfig
-				abortonfailedqueuestartup variables.casesensitive processinternalmessages security.abortonidresolutionfail allmessagestostderr shutdown.enable.ctlc shutdown.queue.doublesize
-				reverselookup.cache.ttl.enable libcapng.default libcapng.enable`},
-			{`(?s).`, `parser.controlcharacterescapeprefix`},
-			{`\$!.*`, `subtree`},
-			{`string|number|bool|auto`, `datatype`},
-			{`keep|skip|null`, `onempty`},
-			{`BRE|ERE`, `regex.type`},
-			{`DFLT|BLANK|FIELD|ZERO`, `regex.nomatchmode`},
-			{`csv|jsonf?r?`, `format`},
-			{`escape|space|drop`, `controlcharacters`},
-			{`drop|replace`, `securepath`},
-			{`lower|upper`, `caseconversion`},
-			{`mysql|pgsql|rfc3164|rfc3164-buggyday|rfc3339|unixtimestamp|subseconds|wdayname|wday|year|month|day|hour|minute|second|tzoffshour|tzoffsmin|tzoffsdirection|ordinal|week`, `dateformat`},
-			{`(?i:fixedarray|linkedlist|disk|direct)`, `queue.type`},
-			{`0[0-7]{3}`, `dircreatemode filecreatemode umask`},
-			{`(?i:traditional|octet-counted)`, `tcp_framing`},
-			{`(?i:stream:always|none|single)`, `compression.mode`},
-			{`(?i:tcp|udp)`, `protocol`},
-			{`\S*`, `name queue.filename queue.spooldirectory queue.oncorruption address device networknamespace streamdriver streamdriver.name streamdriverauthmode streamdriver.authmode
-				streamdriverpermittedpeers streamdriver.permitexpiredcerts template statefile defaulttag syssock.name localhostname oversizemsg.errorfile oversizemsg.input.mode reportchildprocessexits
-				net.ipprotocol`},
-		} {
-			re := regexp.MustCompile(`^(?:` + k.pattern + `)$`)
-			for name := range strings.FieldsSeq(k.names) {
-				kinds[name] = re
-			}
-		}
-		return kinds
-	}()
-
-	// What turns the action off when rsyslogd does not find it: vmsctl does not look for it.
-	rsyslogLookups = []string{"sig.provider", "cry.provider", "queue.cry.provider", "compression.driver", "ratelimit.name"}
+	// What makes the action skip messages when rsyslogd does not find it, writes them in a way that nobody can read as they are, or moves them away.
+	rsyslogLookups = []string{"sig.provider", "cry.provider", "queue.cry.provider", "compression.driver", "ratelimit.name", "rotation.sizelimitcommand"}
 	// The output modules that keep messages on the host. Those that change a message (mmjsonparse) have no output.
 	rsyslogLocalOutputs = []string{"omusrmsg", "omjournal", "ompipe", "omprog", "omstdout", "omshell", "omuxsock"}
-	rsyslogLoopback     = regexp.MustCompile(`^(?i:(::ffff:)?(127(\.[0-9]+){1,3}|0+(\.0+){0,3})|(localhost|localhost4|localhost6)(\.localdomain[46]?)?|[0:]*:0*1?)$`)
+	// Priorities for GnuTLS that leave a version of TLS that servers have.
+	rsyslogCiphers = regexp.MustCompile(`^(NORMAL|SECURE128|SECURE192|SECURE256|PFS)(:-VERS-(SSL3\.0|TLS1\.[01])|:\+COMP-NULL)*$`)
 )
 
 var (
-	rsyslogHost     = regexp.MustCompile(`^[A-Za-z0-9_.:%-]+$`)
-	rsyslogNoCipher = regexp.MustCompile(`(?i)\+(CIPHER-)?NULL\b`)
-	rsyslogPort     = regexp.MustCompile(`^([0-9]{1,5}|[A-Za-z][A-Za-z0-9-]*|)$`)
+	rsyslogServer = regexp.MustCompile(`^[A-Za-z0-9_.:%-]+$`)
 )
 
 const rsyslogDrops = "a queue that takes only some of the messages"
@@ -521,23 +515,24 @@ func (p rsyslogParams) drops() bool {
 	return strings.Trim(p.value("queue.samplinginterval"), "0") != "" || rsyslogDiscards(p.texts(), "queue.")
 }
 
-// owners looks for the users and groups of the parameters.
-func (p rsyslogParams) owners() {
-	for _, name := range p.names {
-		switch name {
-		case "fileowner", "dirowner", "privdrop.user.name":
-			p.r.owner(p.where, "/etc/passwd", p.value(name))
-		case "filegroup", "dirgroup", "privdrop.group.name":
-			p.r.owner(p.where, "/etc/group", p.value(name))
+// queue looks at the parameters of a main queue, or of the queue of a ruleset or action.
+func (p rsyslogParams) queue() {
+	p.check()
+	if strings.EqualFold(p.value("queue.type"), "disk") {
+		if p.r.settings.diskQueue = true; p.has("queue.spooldirectory") && !p.r.isDir(p.value("queue.spooldirectory")) {
+			p.r.fail(p.where, rsyslogNoSpool)
 		}
 	}
 }
 
-// kinds looks at the values of the parameters whose names begin with prefix.
-func (p rsyslogParams) kinds(prefix string) {
+// owners looks for the users and groups of the parameters.
+func (p rsyslogParams) owners() {
 	for _, name := range p.names {
-		if re := rsyslogKinds[name]; re != nil && strings.HasPrefix(name, prefix) && !re.MatchString(p.value(name)) {
-			p.r.fail(p.where, "a value that rsyslogd refuses, so that it turns off what the value is for")
+		switch name {
+		case "fileowner", "dirowner":
+			p.r.owner(p.where, "/etc/passwd", p.value(name))
+		case "filegroup", "dirgroup":
+			p.r.owner(p.where, "/etc/group", p.value(name))
 		}
 	}
 }
@@ -547,12 +542,16 @@ const rsyslogNoHost = "an action that sends to no host, or to one that rsyslogd 
 // action reads the parameters of an action.
 func (s *rsyslogSettings) action(r *rsyslogReader, where string, p rsyslogParams) (out rsyslogOutput) {
 	kind := strings.ToLower(p.value("type"))
+	delete(s.numbers, "actionqueuetype") // $ActionQueueType counts for one action, also when that does not use it
 	if kind != "omfile" && kind != "omfwd" {
 		out = s.otherModule(r, where, kind)
+		if strings.Trim(p.value("action.resumeretrycount"), "0") != "" && !p.queued() {
+			out.waits(r, where, kind)
+		}
 		out.none = kind != "omusrmsg" || !p.has("users")
 		return out
 	}
-	p.kinds("")
+	p.queue()
 	p.owners()
 	out.some = p.drops()
 	for _, name := range p.names {
@@ -563,9 +562,23 @@ func (s *rsyslogSettings) action(r *rsyslogReader, where string, p rsyslogParams
 			out.some = out.some || !slices.Contains([]string{"", "1"}, strings.TrimLeft(p.value(name), "0"))
 		case "action.execonlyonceeveryinterval", "ratelimit.interval":
 			out.some = out.some || strings.TrimLeft(p.value(name), "0") != ""
+		case "rotation.sizelimit", "ziplevel":
+			// What is over the size is moved away, or thrown away, and nothing reads a compressed file as it is. A server takes compressed messages.
+			out.some = out.some || kind == "omfile" && strings.Trim(p.value(name), "0kmgKMG") != ""
 		case "gnutlsprioritystring":
-			if rsyslogNoCipher.MatchString(p.value(name)) {
-				r.fail(where, "an action whose settings for TLS allow connections without encryption")
+			if out.tls = true; !rsyslogCiphers.MatchString(p.value(name)) {
+				r.fail(where, "an action with settings for TLS that vmsctl does not know: they can allow connections without encryption, or none")
+			}
+		case "streamdriver.cafile", "streamdriver.certfile", "streamdriver.keyfile", "streamdriver.crlfile":
+			out.ca = out.ca || name == "streamdriver.cafile"
+			out.tls, out.files = true, append(out.files, p.value(name))
+		case "streamdriver.remotesni", "streamdriverremotesni", "streamdriver.permitexpiredcerts":
+			out.tls = true
+		case "streamdriver.checkextendedkeypurpose", "streamdriver.prioritizesan":
+			out.tls = out.tls || p.value(name) == "on"
+		case "streamdriverpermittedpeers":
+			if slices.ContainsFunc(p.all(name), rsyslogAnyPeer) {
+				r.fail(where, rsyslogEveryPeer)
 			}
 		}
 		out.some = out.some || slices.Contains(rsyslogLookups, name)
@@ -577,20 +590,21 @@ func (s *rsyslogSettings) action(r *rsyslogReader, where string, p rsyslogParams
 			out.file = true
 			return out
 		}
-		out.file = r.isLog(where, p.value("file"))
+		log, sure := r.isLog(where, p.value("file"), p.value("createdirs") != "off")
+		out.file, out.some = log || !sure, out.some || !sure
 		return out
 	}
 	targets := slices.Concat(p.all("target"), p.all("targetsrv"))
-	if len(targets) == 0 || p.has("target") == p.has("targetsrv") || slices.ContainsFunc(targets, func(t string) bool { return !rsyslogHost.MatchString(t) }) ||
-		slices.ContainsFunc(p.all("port"), func(port string) bool { return !rsyslogPort.MatchString(port) }) {
+	if len(targets) == 0 || p.has("target") == p.has("targetsrv") || slices.ContainsFunc(targets, func(t string) bool { return !rsyslogServer.MatchString(t) }) ||
+		slices.ContainsFunc(targets, r.unreachable) {
 		r.fail(where, rsyslogNoHost)
 		return out
 	}
-	own := slices.DeleteFunc(slices.Clone(targets), func(t string) bool { return !rsyslogLoopback.MatchString(t) })
+	own := slices.DeleteFunc(slices.Clone(targets), func(t string) bool { return !rsyslogIsLoopback(t) })
 	out.host, out.some = len(own) < len(targets), out.some || len(own) > 0
 	out.tcp = strings.EqualFold(p.value("protocol"), "tcp")
 	out.driver, out.mode, out.auth = p.value("streamdriver")+p.value("streamdriver.name"), rsyslogInteger(p.value("streamdrivermode")), p.value("streamdriverauthmode")
-	out.peers, out.retries = p.has("streamdriverpermittedpeers"), strings.Trim(p.value("action.resumeretrycount"), "0") != ""
+	out.peers, out.retries = p.has("streamdriverpermittedpeers"), strings.Trim(p.value("action.resumeretrycount"), "0") != "" && !p.queued()
 	switch {
 	case p.has("streamdriver") && p.has("streamdriver.name"):
 		r.fail(where, "an object that rsyslogd refuses, or with a parameter that is there twice")
@@ -603,12 +617,22 @@ func (s *rsyslogSettings) action(r *rsyslogReader, where string, p rsyslogParams
 	return out
 }
 
-// isLog says whether what is written to a path can be read later.
-func (r *rsyslogReader) isLog(where, file string) bool {
-	if !strings.HasPrefix(file, "/") || strings.HasSuffix(file, "/") {
-		r.fail(where, "an action that writes to no file, or to one without a full path")
+// queued says whether an action has a queue, so that nothing else waits for it.
+func (p rsyslogParams) queued() bool {
+	return p.has("queue.type") && !strings.EqualFold(p.value("queue.type"), "direct")
+}
+
+// waits is for an action without a queue that rsyslogd tries again and again when it fails: a pipe that nothing reads, or a program that is missing, stops all others.
+func (rsyslogOutput) waits(r *rsyslogReader, where, module string) {
+	if slices.Contains([]string{"ompipe", "omprog", "omuxsock"}, module) {
+		r.fail(where, "an action without a queue that rsyslogd can wait for before it does anything else, as it has action.resumeRetryCount")
 	}
-	return !strings.HasPrefix(path.Clean(file), "/dev/")
+}
+
+// unreachable says whether a target is an address of the version of IP that rsyslogd is not to use.
+func (r *rsyslogReader) unreachable(target string) bool {
+	ip, err := netip.ParseAddr(target)
+	return err == nil && (strings.Contains(r.families, "4") && !ip.Is4() || strings.Contains(r.families, "6") && !ip.Is6())
 }
 
 func (s *rsyslogSettings) otherModule(r *rsyslogReader, where, module string) rsyslogOutput {
@@ -624,7 +648,9 @@ func (s *rsyslogSettings) otherModule(r *rsyslogReader, where, module string) rs
 // oldAction reads an action of the old notation.
 func (s *rsyslogSettings) oldAction(r *rsyslogReader, where, text string) (out rsyslogOutput, stop bool) {
 	out.some = s.standby || s.once || s.nth || rsyslogDiscards(s.numbers, "actionqueue")
+	retries := s.retries && !slices.Contains([]string{"fixedarray", "linkedlist", "disk"}, strings.ToLower(s.numbers["actionqueuetype"]))
 	s.nth = false
+	delete(s.numbers, "actionqueuetype")
 	// template looks at what is behind the target: nothing, a comment, or a semicolon and the name of a template.
 	template := func(rest string) {
 		rest = strings.TrimSpace(rest)
@@ -638,6 +664,9 @@ func (s *rsyslogSettings) oldAction(r *rsyslogReader, where, text string) (out r
 	}
 	if module, _, found := strings.Cut(text[1:], ":"); found && text[0] == ':' && !strings.HasPrefix(text, ":omfile:") {
 		other := s.otherModule(r, where, strings.ToLower(module))
+		if retries {
+			other.waits(r, where, strings.ToLower(module))
+		}
 		other.some, other.none = other.some || out.some, !strings.EqualFold(module, "omusrmsg")
 		return other, false
 	}
@@ -656,7 +685,10 @@ func (s *rsyslogSettings) oldAction(r *rsyslogReader, where, text string) (out r
 		if template(rest); file[0] == '?' {
 			s.template(r, where, name[1:])
 		}
-		out.file = file[0] == '?' || r.isLog(where, name)
+		if out.file = true; file[0] != '?' {
+			log, sure := r.isLog(where, name, !s.noDirs)
+			out.file, out.some = log || !sure, out.some || !sure
+		}
 	case file != "" && file[0] == '$':
 		out.file, out.some = true, true // an output channel, which vmsctl does not look for
 	case text[0] == '>':
@@ -675,14 +707,17 @@ func (s *rsyslogSettings) oldAction(r *rsyslogReader, where, text string) (out r
 			host, rest = text[:i], text[i:]
 		}
 		i := strings.IndexAny(rest+";", ";# \t")
-		if template(rest[i:]); !rsyslogHost.MatchString(host) || !rsyslogPort.MatchString(strings.TrimPrefix(rest[:i], ":")) {
+		if template(rest[i:]); !rsyslogServer.MatchString(host) || r.unreachable(host) || strings.Trim(rest[:i], ":") != "" && !rsyslogHarmless["port"].MatchString(strings.TrimPrefix(rest[:i], ":")) {
 			r.fail(where, rsyslogNoHost)
 		}
-		out.host = !rsyslogLoopback.MatchString(host)
-		if out.driver, out.mode, out.auth, out.retries = s.driver, s.mode, s.auth, s.retries; out.tcp {
+		out.host = !rsyslogIsLoopback(host)
+		if out.driver, out.mode, out.auth, out.retries = s.driver, s.mode, s.auth, retries; out.tcp {
 			out.peers, s.peers = s.peers, false // the first connection gets them
 		}
 	case strings.ContainsRune("|^*", rune(text[0])) || rsyslogUsers.MatchString(text): // a pipe, a program, terminals
+		if retries && text[0] == '|' {
+			out.waits(r, where, "ompipe")
+		}
 	default:
 		r.fail(where, "an action that vmsctl cannot read")
 	}
@@ -781,21 +816,75 @@ func (f *rsyslogFlow) driver(u rsyslogUse) string {
 	return cmp.Or(u.driver, f.reader.settings.netDriver)
 }
 
-// fails says whether rsyslogd never sends anything over a connection, because of its driver or what that does not take. Whether the certificates are right is another question.
-func (f *rsyslogFlow) fails(u rsyslogUse) bool {
-	mode, auth := u.mode, strings.ToLower(u.auth)
+// fails says why rsyslogd never sends anything over a connection, because of its driver or what that does not take, or "". Whether the certificates are right is another question.
+func (f *rsyslogFlow) fails(u rsyslogOutput) string {
+	const (
+		wrong = "its network stream driver is not one of rsyslog, or does not take its mode, authentication mode or another setting"
+		peers = "its authentication mode needs the names or fingerprints of permitted peers"
+	)
+	mode, auth, r := u.mode, strings.ToLower(u.auth), f.reader
 	if !u.tcp || mode == rsyslogDotted || auth == rsyslogDotted {
-		return false
+		return ""
 	}
-	switch driver := f.driver(u); driver {
+	module := ""
+	driver := cmp.Or(u.driver, r.settings.netDriver)
+	switch driver {
 	case "", "ptcp":
-		return mode != "" && mode != "0" || auth != "" && auth != "anon"
-	case "gtls", "ossl", "mbedtls":
-		// Without the names of hosts gtls compares the certificate with the target, and the others refuse it.
-		return !slices.Contains([]string{"", "0", "1"}, mode) || !slices.Contains([]string{"", "anon", "x509/name", "x509/fingerprint", "x509/certvalid"}, auth) ||
-			mode == "1" && !u.peers && (auth == "x509/fingerprint" || driver != "gtls" && (auth == "x509/name" || auth == ""))
+		if mode != "" && mode != "0" || auth != "" && auth != "anon" || u.peers || u.tls {
+			return wrong
+		}
+		return ""
+	case "gtls":
+		module = "lmnsd_gtls.so, which rsyslog-gnutls has,"
+	case "ossl":
+		module = "lmnsd_ossl.so, which rsyslog-openssl has,"
+	case "mbedtls":
+		module = "lmnsd_mbedtls.so"
+	default:
+		return wrong
 	}
-	return true
+	name, _, _ := strings.Cut(module, ",")
+	checks := mode == "1" && auth != "anon" // without a mode it wants to check it too
+	switch {
+	case !slices.Contains([]string{"", "0", "1"}, mode) || !slices.Contains([]string{"", "anon", "x509/name", "x509/fingerprint", "x509/certvalid"}, auth):
+		return wrong
+	case mode == "1" && !u.peers && (auth == "x509/fingerprint" || driver != "gtls" && (auth == "x509/name" || auth == "")):
+		// Without the names of hosts gtls compares the certificate with the target, and the others refuse it.
+		return peers
+	case !slices.ContainsFunc(rsyslogModuleDirs, func(dir string) bool { return r.isFileThere(dir + "/" + name) }):
+		return "the module for its network stream driver, " + module + " is not installed"
+	case checks && !u.ca && !r.settings.ca:
+		return "it checks the certificate of the server, and no line names a file with certificate authorities for that"
+	case slices.ContainsFunc(slices.Concat(u.files, r.settings.files), func(file string) bool { return !r.isFileThere(file) }):
+		return "a file for its certificates is missing"
+	}
+	return ""
+}
+
+// logs says which messages get to an output that counts, whatever way they take through a list of statements. after are those that do so in what comes behind the
+// list. Unlike run, it knows that a message that a filter sends one way or the other is logged when it is so on both.
+func (f *rsyslogFlow) logs(list []rsyslogStatement, after rsyslogMask, counts func(rsyslogOutput) bool) rsyslogMask {
+	for _, s := range slices.Backward(list) {
+		if f.steps++; f.steps > 40000 {
+			return rsyslogMask{}
+		}
+		switch {
+		case s.stop:
+			after = rsyslogMask{}
+		case s.call != "":
+			if called := f.reader.rulesets[s.call]; called.queue {
+				after = after.or(f.logs(called.statements, rsyslogMask{}, counts))
+			} else {
+				after = f.logs(called.statements, after, counts)
+			}
+		case s.filter:
+			then, otherwise := f.logs(s.then, after, counts), f.logs(s.otherwise, after, counts)
+			after = then.or(rsyslogAll.without(s.maybe)).and(otherwise.or(s.yes))
+		case !s.action.some && f.fails(s.action) == "" && counts(s.action):
+			after = rsyslogAll
+		}
+	}
+	return after
 }
 
 // judge answers the questions of the facts.
@@ -803,19 +892,21 @@ func (f *rsyslogFlow) judge(out *RsyslogRouting, result *engine.Facts) {
 	unknown := func(field, why string) {
 		result.Unknown, result.Skipped = append(result.Unknown, field), append(result.Skipped, why)
 	}
+	waits := false // for a connection that never works
 	for _, uses := range [][]rsyslogUse{f.uses, f.elsewhere} {
 		for i := range uses {
 			u := &uses[i]
-			if u.dead = f.fails(*u); !u.dead {
+			why := f.fails(u.rsyslogOutput)
+			if u.dead = why != ""; !u.dead {
 				continue
 			}
-			u.sure = rsyslogMask{}
-			u.where += " (its network stream driver is not one of rsyslog, or does not take its mode or authentication mode, so that nothing is sent)"
-			for j := range f.uses {
-				if u.retries {
-					f.uses[j].sure = rsyslogMask{} // the messages wait
-				}
-			}
+			u.sure, waits = rsyslogMask{}, waits || u.retries
+			u.where += " (nothing is sent: " + why + ")"
+		}
+	}
+	for i := range f.uses {
+		if waits { // and the messages with it
+			f.uses[i].sure = rsyslogMask{}
 		}
 	}
 	const (
@@ -833,13 +924,20 @@ func (f *rsyslogFlow) judge(out *RsyslogRouting, result *engine.Facts) {
 			f.elsewhere[i].sure = rsyslogMask{}
 		}
 	}
+	surely := func(counts func(rsyslogOutput) bool) rsyslogMask {
+		if waits || !reads {
+			return rsyslogMask{}
+		}
+		return f.logs(f.reader.rulesets[settings.defaultRuleset].statements, rsyslogMask{}, counts)
+	}
+	logged := surely(func(o rsyslogOutput) bool { return o.file || o.host })
 	for _, name := range []string{"auth", "authpriv", "cron", "daemon"} {
 		need := rsyslogOf(name + ".*")
 		sure, maybe, from := rsyslogReach(f.uses, need)
 		switch {
 		case !reads:
 			out.Logged[name] = facts.Setting{Value: "no", Explicit: true, Source: noInput}
-		case sure.has(need):
+		case sure.or(logged).has(need):
 			out.Logged[name] = facts.Setting{Value: "yes", Explicit: true, Source: from}
 		case maybe.has(need):
 			unknown("logged."+name, "vmsctl cannot tell whether all messages of "+name+" are logged, as a filter, a stop or a setting of the action decides about some: "+from)
@@ -854,9 +952,18 @@ func (f *rsyslogFlow) judge(out *RsyslogRouting, result *engine.Facts) {
 	hosts := slices.DeleteFunc(slices.Concat(f.uses, f.elsewhere), func(u rsyslogUse) bool { return !u.host || !u.maybe.hits(rsyslogAudit) })
 	tcp := slices.DeleteFunc(slices.Clone(hosts), func(u rsyslogUse) bool { return !u.tcp && u.opaque == "" })
 	sure, _, from := rsyslogReach(tcp, rsyslogAudit)
+	// A file that rsyslogd reads can have a ruleset of its own.
+	apart := slices.IndexFunc(f.elsewhere, func(u rsyslogUse) bool {
+		return settings.others && u.host && !u.tcp && u.opaque == "" && u.maybe.hits(rsyslogAudit)
+	})
 	why := ""
 	switch {
-	case sure.has(rsyslogAudit):
+	case sure.or(surely(func(o rsyslogOutput) bool { return o.host && o.tcp })).has(rsyslogAudit):
+		if apart >= 0 && reads {
+			why = "messages from another input go to another host over UDP, and vmsctl cannot tell whether audit records are among them: " + f.elsewhere[apart].where
+			unknown("forwarding.tcp", why)
+			break
+		}
 		out.Forwarding["tcp"] = facts.Setting{Value: "yes", Explicit: true, Source: from}
 	case len(tcp) > 0:
 		why = "not all messages that audit records can come in surely go to another host over TCP, and vmsctl cannot tell whether the audit records do: " + from

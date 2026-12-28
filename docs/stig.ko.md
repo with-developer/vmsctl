@@ -256,9 +256,14 @@ GNOME과 함께 다른 데스크톱(Plasma 등)의 세션도 설치되어 있으
   - `652055`는 감사 기록이 실리는 메시지가 TCP로 다른 호스트에 전송되는지 봅니다. auditd의 syslog 플러그인은 facility로 user, auth, local0~local7을, 우선순위로 info와 notice를 쓸 수 있습니다. `652050`, `652045`, `652040`은 이 메시지를 보내는 연결을 하나씩 확인하고, 그런 연결이 없으면 실패합니다. 이 메시지가 모두 전송되는지 알 수 없을 때는 설정이 올바르더라도 `ERROR`입니다.
   - **점이 들어간 `StreamDriver.Mode="1"`과 `StreamDriver.AuthMode`는 `ERROR`입니다.** STIG의 문구는 이 이름도 인정하지만, rsyslog 8.2604는 action에 쓴 이 이름을 오류 없이 받아들이고 로그를 평문으로 보냅니다. `StreamDriverMode="1"`과 `StreamDriverAuthMode="x509/name"`으로 적으세요.
   - 기본값이 같더라도 설정을 직접 적어야 합니다. STIG에 나오는 `$ActionSendStreamDriverMode 1`과 `$ActionSendStreamDriverAuthMode x509/name`은 그 뒤에 `*.* @@logs.example.com:6514`처럼 옛 문법으로 적은 줄에만 적용됩니다. `action()`에는 매개변수를 따로 적어야 합니다. `$DefaultNetstreamDriver gtls`는 양쪽 모두에 적용됩니다.
-  - 다음도 `ERROR`입니다. 메시지 내용, 프로그램, 보낸 호스트를 보는 필터에 따라 그 메시지가 가는 곳이 달라지는 경우, rsyslogd가 거부하거나 rsyslogd를 멈추게 하는 줄, 절대 연결될 수 없는 설정(예: ptcp 드라이버에 모드 1), omrelp처럼 다른 호스트로 보낼 수 있는 그 밖의 출력 모듈, `lookup()`이나 `foreach` 같은 문법입니다. 오류에는 몇 번째 줄인지만 나오고 그 줄의
-    내용은 나오지 않습니다.
-  - 템플릿이 줄에 무엇을 적는지, 인증서와 그 이름이 `StreamDriverPermittedPeers`와 맞는지, 다른 호스트가 응답하는지, auditd가 기록을 넘기는지(`/etc/audit/plugins.d/syslog.conf`), journald가 메시지를 rsyslog에 넘기는지는 보지 않습니다. /etc/rsyslog.conf가 없으면 이 항목들은 해당하지 않습니다.
+  - 다음도 `ERROR`입니다. 메시지 내용, 프로그램, 보낸 호스트를 보는 필터에 따라 메시지가 기록되지 않을 수도 있는 경우, rsyslogd가 거부하거나 rsyslogd를 멈추게 하는 줄, omrelp처럼 다른 호스트로 보낼 수 있는 그 밖의 출력 모듈, `lookup()`이나 `foreach` 같은 문법입니다. `if $programname startswith "haproxy" then /var/log/haproxy.log`와 `& stop`처럼 필터가 기록할 파일만
+    고르는 경우는 괜찮습니다. 오류에는 몇 번째 줄인지만 나오고 그 줄의 내용은 나오지 않습니다.
+  - 절대 연결될 수 없는 설정도 `ERROR`입니다. ptcp 드라이버에 모드 1을 쓴 경우, 드라이버 패키지(rsyslog-gnutls)가 설치되지 않은 경우, `DefaultNetstreamDriverCAFile` 없이 서버를 확인하게 한 경우, 지정한 인증서 파일이 없는 경우입니다.
+  - rsyslogd는 받아들일 수 없는 값이 있으면 그 action을 꺼 버리고, 어떤 값은 아무 경고 없이 메시지를 잃게 합니다. vmsctl은 문제가 없다고 확인된 매개변수와 값만 인정하고 **나머지는 모두 `ERROR`로 봅니다**. `networkNamespace`, 이름으로 적은 포트, 다른 사용자(`$PrivDropToUser`), `abortOnUncleanConfig="on"`, 파일에 쓰는 action의 `zipLevel`과 `rotation.sizeLimit` 등입니다.
+    유닛이 rsyslogd를 다른 사용자로 시작하거나 네트워크를 막는 경우, `ProtectSystem=strict`나 `ReadOnlyPaths=`가 있거나 호스트와 다른 파일을 보게 하는 경우도 `ERROR`입니다. /home이나 /root에 있는 로그도 마찬가지입니다. Enterprise Linux에서는 systemd가 rsyslogd에 이 디렉터리의 읽기만 허용합니다.
+  - **다른 호스트로 보내는 action에는 큐가 필요합니다.** `action.resumeRetryCount`(`$ActionResumeRetryCount`)를 지정하고 큐를 두지 않으면, 로그 서버가 응답하지 않는 동안 rsyslogd가 그 서버를 기다리느라 로컬 파일에도 아무것도 기록하지 않습니다. 서버가 응답하는지는 스캔으로 알 수 없으므로 `652030`과 `652060`은 이 문제를 보지 않습니다. `queue.type="LinkedList"`를 넣거나
+    그 줄 앞에 `$ActionQueueType LinkedList`를 적으면 로컬 파일은 계속 기록됩니다.
+  - 템플릿이 줄에 무엇을 적는지, 인증서와 그 이름이 `StreamDriverPermittedPeers`와 맞는지, 다른 호스트가 응답하는지, auditd가 기록을 넘기는지(`/etc/audit/plugins.d/syslog.conf`), journald가 메시지를 rsyslog에 넘기는지(/run/systemd/journal/syslog에서 읽는 경우 `ForwardToSyslog=`)는 보지 않습니다. /etc/rsyslog.conf가 없으면 이 항목들은 해당하지 않습니다.
 - 제외한 항목: `291015`~`291030`(USBGuard). STIG는 USB 장치가 없는 가상 머신을 예외로 두는데, vmsctl은 아직 USB 장치가 있는지 보지 않습니다.
 
 **문서로 남긴 예외.** STIG는 몇몇 항목에서 필요하다는 것을 ISSO와 문서로 남겼으면 금지한 것을 받아들입니다(금지한 패키지, 코어 덤프, X11 포워딩,

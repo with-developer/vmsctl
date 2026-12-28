@@ -203,7 +203,7 @@ func TestNoPlantedSecretInASTIGScan(t *testing.T) {
 		if live {
 			want = append(want, "/srv/nfs (nfs4) is mounted now without nodev", "tmpfs is mounted at /tmp now without nodev", "/etc/rsyslog.conf:3: an include that vmsctl does not follow")
 		} else {
-			want = append(want, "/etc/fstab:8 mounts it without nodev", "/etc/rsyslog.conf:5 (its network stream driver")
+			want = append(want, "/etc/fstab:8 mounts it without nodev", "/etc/rsyslog.conf:5 (nothing is sent: its network stream driver")
 		}
 		for _, w := range want {
 			if !strings.Contains(doc, w) {

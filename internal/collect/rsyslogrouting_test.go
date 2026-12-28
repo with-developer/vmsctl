@@ -2,6 +2,7 @@ package collect
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -27,6 +28,13 @@ func routing(f engine.Facts, v *RsyslogRouting) string {
 	return short("logged", v.Logged, "auth", "authpriv", "cron", "daemon") + " | " + short("forwarding", v.Forwarding, "tcp", "driver", "mode", "auth_mode")
 }
 
+// rsyslogHost is the Rocky Linux 9 of the fixtures with rsyslog-gnutls, rsyslog-openssl and a file with certificate authorities.
+func rsyslogHost(t testing.TB, changes map[string]string) *hostfs.MemFS {
+	files := map[string]string{"/usr/lib64/rsyslog/lmnsd_gtls.so": "\x7fELF", "/usr/lib64/rsyslog/lmnsd_ossl.so": "\x7fELF", "/c/ca.pem": "", "/etc/passwd": "root:x:0:0:root:/root:/bin/bash\n", "/etc/group": "root:x:0:\n"}
+	maps.Copy(files, changes)
+	return logsTimeHost(t, files)
+}
+
 // The answers are those of rsyslogd 8.2604 of Rocky Linux 9, which was run with these lines, and thousands of others, to see where the messages of logger go.
 func TestRsyslogRouting(t *testing.T) {
 	const (
@@ -40,8 +48,8 @@ func TestRsyslogRouting(t *testing.T) {
 		file    = `action(type="omfile" file="/var/log/all")` + "\n"
 		off     = `action(type="omfile" file="/var/log/x" config.enabled="off")` + "\n"
 		forward = `action(type="omfwd" target="logs.example" port="6514" protocol="tcp"`
-		tls     = forward + ` streamdriver="gtls" streamdrivermode="1" streamdriverauthmode="x509/name")` + "\n"
-		old     = "$DefaultNetstreamDriver gtls\n$ActionSendStreamDriverMode 1\n$ActionSendStreamDriverAuthMode x509/name\n"
+		tls     = forward + ` streamdriver="gtls" streamdrivermode="1" streamdriverauthmode="x509/name" streamdriver.cafile="/c/ca.pem")` + "\n"
+		old     = "$DefaultNetstreamDriverCAFile /c/ca.pem\n$DefaultNetstreamDriver gtls\n$ActionSendStreamDriverMode 1\n$ActionSendStreamDriverAuthMode x509/name\n"
 	)
 	tests := []struct{ name, lines, want string }{
 		{"stock", "", stock + none},
@@ -55,16 +63,16 @@ func TestRsyslogRouting(t *testing.T) {
 
 		// Settings of the connection.
 		{"a mode below zero", forward + ` streamdriver="gtls" streamdrivermode="-1")`, "? yes yes ? | ? ? invalid: -"},
-		{"only the first connection gets the names of servers", "$DefaultNetstreamDriver ossl\n$ActionSendStreamDriverMode 1\n$ActionSendStreamDriverAuthMode x509/name\n$ActionSendStreamDriverPermittedPeer a.example\nmail.* @c.example\nauth.* @@a.example\n*.*;auth.none @@b.example", "yes yes yes ? | ? ossl ? ?"},
-		{"comments, tabs and a second action", "$DefaultNetstreamDriver\tgtls # x\n$ActionSendStreamDriverMode\t1 # x\n  $ActionSendStreamDriverAuthMode   x509/name\n*.*\t@@logs.example:1 # x\n*.* @@(o)[2001:db8::1]:2;RSYSLOG_ForwardFormat", good},
+		{"only the first connection gets the names of servers", "$DefaultNetstreamDriverCAFile /c/ca.pem\n$DefaultNetstreamDriver ossl\n$ActionSendStreamDriverMode 1\n$ActionSendStreamDriverAuthMode x509/name\n$ActionSendStreamDriverPermittedPeer a.example\nmail.* @c.example\nauth.* @@a.example\n*.*;auth.none @@b.example", "yes yes yes ? | ? ossl ? ?"},
+		{"comments, tabs and a second action", "$DefaultNetstreamDriverCAFile /c/ca.pem\n$DefaultNetstreamDriver\tgtls # x\n$ActionSendStreamDriverMode\t1 # x\n  $ActionSendStreamDriverAuthMode   x509/name\n*.*\t@@logs.example:1 # x\n*.* @@(o)[2001:db8::1]:2;RSYSLOG_ForwardFormat", good},
 		{"the old notation does not count for RainerScript", old + forward + ")", all + "yes gtls - -"},
-		{"the default driver counts for lines before it", tls[:len(tls)-2] + ")\n" + forward + ` streamdrivermode="1" streamdriverauthmode="x509/name")` + "\nglobal(defaultNetstreamDriver=\"gtls\")", good},
+		{"the default driver counts for lines before it", tls[:len(tls)-2] + ")\n" + forward + ` streamdrivermode="1" streamdriverauthmode="x509/name")` + "\nglobal(defaultNetstreamDriver=\"gtls\" defaultNetstreamDriverCAFile=\"/c/ca.pem\")", good},
 		{"settings after the action", "*.* @@logs.example\n" + old, all + "yes gtls - -"},
-		{"no way to check the server", forward + ` streamdriver="gtls" streamdrivermode="1")`, all + "yes gtls 1 -"},
+		{"no way to check the server", forward + ` streamdriver="gtls" streamdrivermode="1" streamdriver.cafile="/c/ca.pem")`, all + "yes gtls 1 -"},
 		{"plain text", forward + ` streamdriver="gtls" streamdrivermode="0" streamdriverauthmode="anon")`, all + "yes gtls 0 anon"},
-		{"another driver", forward + ` streamdriver="ossl" streamdrivermode="1" streamdriverauthmode="x509/name" streamdriverpermittedpeers="logs.example")`, all + "yes ossl 1 x509/name"},
+		{"another driver", forward + ` streamdriver="ossl" streamdrivermode="1" streamdriverauthmode="x509/name" streamdriverpermittedpeers="logs.example" streamdriver.cafile="/c/ca.pem")`, all + "yes ossl 1 x509/name"},
 		{"names with a dot", forward + ` streamdriver.name="gtls" streamdriver.mode="1" streamdriver.authmode="x509/name")`, all + "yes gtls ? ?"},
-		{"the driver's name with a dot", forward + ` streamdriver.name="gtls" streamdrivermode="1" streamdriverauthmode="x509/name")`, good},
+		{"the driver's name with a dot", forward + ` streamdriver.name="gtls" streamdrivermode="1" streamdriverauthmode="x509/name" streamdriver.cafile="/c/ca.pem")`, good},
 		{"in the module", `module(load="builtin:omfwd" streamdriver.name="gtls" streamdriver.mode="1")` + "\n" + forward + ")", plain},
 		{"numbers", strings.ReplaceAll(old, " 1\n", " 01,\n") + "*.* @@logs.example", good},
 		{"one of two is plain", tls + forward + ")", plain},
@@ -82,7 +90,7 @@ func TestRsyslogRouting(t *testing.T) {
 		{"one that takes the settings of another with it", "global(defaultNetstreamDriver=\"gtls\")\n" + forward + ")\nglobal(maxMessageSize=\"64kb\")", unknown},
 		{"a user for rsyslogd that is not there", "global(privDrop.user.name=\"nobody2\")\n*.* /var/log/all", unknown},
 		{"a cipher that is none", forward + ` streamdriver="gtls" streamdrivermode="1" gnutlsprioritystring="NORMAL:+NULL")`, unknown},
-		{"another list of ciphers", forward + ` streamdriver="gtls" streamdrivermode="1" streamdriverauthmode="x509/name" gnutlsprioritystring="NORMAL:-VERS-TLS1.0:+COMP-NULL")`, good},
+		{"another list of ciphers", forward + ` streamdriver="gtls" streamdrivermode="1" streamdriverauthmode="x509/name" gnutlsprioritystring="NORMAL:-VERS-TLS1.0:+COMP-NULL" streamdriver.cafile="/c/ca.pem")`, good},
 
 		// Where messages go.
 		{"UDP", "*.* @logs.example", all + none},
@@ -123,7 +131,7 @@ func TestRsyslogRouting(t *testing.T) {
 		{"stop", "authpriv.* stop\ncron.* ~", "no no no no | " + none},
 		{"stop after a line of its own", "*.* /var/log/all\n& stop", all + none},
 		{"stop for some", ":msg, contains, \"x\" stop", "no ? ? no | " + none},
-		{"stop for others", "if $syslogfacility-text == 'cron' then { if $msg contains 'x' then { " + file + "stop } }", "no yes ? no | " + none},
+		{"stop for others", "if $syslogfacility-text == 'cron' then { if $msg contains 'x' then { " + file + "stop } }", "no yes yes no | " + none},
 		{"continue", "*.* continue\n*.* { continue\n" + file + "}", all + none},
 		{"without a filter, only the first of what & joins counts", file + "& stop\n*.* @@logs.example", plain},
 		{"but all of them at the end", "$IncludeConfig /etc/none/*.conf\ntemplate(name=\"x\" type=\"string\" string=\"x\")\n" + file + "& stop", all + none},
@@ -166,7 +174,7 @@ func TestRsyslogRouting(t *testing.T) {
 		{"a template that comes later", "*.* /var/log/x;late\ntemplate(name=\"late\" type=\"string\" string=\"%msg%\")", unknown},
 		{"a template that rsyslogd refuses", "template(name=\"t\" type=\"string\" string=\"%mgs%\")\n*.* /var/log/x;t", unknown},
 		{"a template as a list", "template(name=\"t\" type=\"list\") { property(name=\"timestamp\" dateFormat=\"rfc3339\") constant(value=\"\\n\") }\n*.* /var/log/x;t", all + none},
-		{"a property that rsyslogd refuses", "template(name=\"t\" type=\"list\") { property(name=\"timestamp\" dateFormat=\"iso\") }", unknown},
+		{"a property that rsyslogd refuses", "template(name=\"t\" type=\"list\") { property(name=\"timestamp\" dateFormat=\"iso\") }\n*.* /var/log/x;t", unknown},
 		{"a wrong value", `action(type="omfile" file="/var/log/x" sync="yes")`, unknown},
 		{"another protocol", `action(type="omfwd" target="logs.example" protocol="tls")`, unknown},
 		{"no host", `action(type="omfwd" protocol="tcp")`, unknown},
@@ -190,12 +198,81 @@ func TestRsyslogRouting(t *testing.T) {
 		{"a file that is missing, optional", `include(file="/etc/none.conf" mode="optional")` + "\n" + file, all + none},
 		{"itself", "$IncludeConfig " + include, unknown},
 		{"foreach", "foreach ($.x in $!y) do { stop }", unknown},
+		// Settings that rsyslogd takes, or refuses, with messages lost. Only what is known to be harmless passes.
+		{"a mode of the driver that is not sent anywhere", forward + ` streamdriver.cafile="/c/ca.pem")`, "? yes yes ? | ? - - -"},
+		{"names of servers without TLS", "$ActionSendStreamDriverPermittedPeer logs.example\n*.* @@logs.example", "? yes yes ? | ? - - -"},
+		{"every server is the right one", tls[:len(tls)-2] + ` streamdriverpermittedpeers=["logs.example", "*.*.*"])`, unknown},
+		{"the server is checked without authorities", forward + ` streamdriver="gtls" streamdrivermode="1" streamdriverauthmode="x509/name")`, "? yes yes ? | ? ? ? ?"},
+		{"the server is not checked, without authorities", forward + ` streamdriver="gtls" streamdrivermode="1" streamdriverauthmode="anon")`, all + "yes gtls 1 anon"},
+		{"authorities that are missing", tls + `global(defaultNetstreamDriverCAFile="/c/none.pem")`, "? yes yes ? | ? ? ? ?"},
+		{"a certificate that is missing", tls[:len(tls)-2] + ` streamdriver.certfile="/c/none.pem" streamdriver.keyfile="/c/none.key")`, "? yes yes ? | ? ? ? ?"},
+		{"a connection that never works holds up the others", "$ActionResumeRetryCount -1\n$DefaultNetstreamDriver gtls\n$ActionSendStreamDriverMode 1\n$ActionSendStreamDriverAuthMode x509/name\n*.* @@logs.example\n*.* /var/log/x", "? ? ? ? | ? ? ? ?"},
+		{"but not with a queue", "$ActionQueueType LinkedList\n$ActionResumeRetryCount -1\n$DefaultNetstreamDriver gtls\n$ActionSendStreamDriverMode 1\n$ActionSendStreamDriverAuthMode x509/name\n*.* @@logs.example\n*.* /var/log/x", all + "? ? ? ?"},
+		{"but not with the queue of another action", "$ActionQueueType LinkedList\n$ActionResumeRetryCount -1\n" + file + "*.* |/run/x", unknown},
+		{"a pipe that nobody reads holds up the others", "$ActionResumeRetryCount -1\n*.* |/dev/xconsole\n" + file, unknown},
+		{"a pipe that nobody reads", `action(type="ompipe" pipe="/run/x" action.resumeRetryCount="-1" queue.type="LinkedList")` + "\n" + file, all + none},
+		{"it stops at an error", `global(abortOnUncleanConfig="on")` + "\n" + file, unknown},
+		{"it stops at an error, the old notation", "$AbortOnUncleanConfig on\n" + file, unknown},
+		{"it goes on after an error", "$AbortOnUncleanConfig off\n" + file, all + none},
+		{"another user", "$PrivDropToUser daemon\n" + file, unknown},
+		{"another user, by number", `global(privdrop.user.id="2")` + "\n" + file, unknown},
+		{"another group", "$PrivDropToGroupID 2\n" + file, unknown},
+		{"the same user", "$PrivDropToUser root\n$PrivDropToGroup root\n$PrivDropToUserID 0\n" + file, all + none},
+		{"a limit for the size", `action(type="omfile" file="/var/log/x" rotation.sizeLimit="1g" rotation.sizeLimitCommand="/bin/x")`, "? yes yes ? | " + none},
+		{"compressed", `action(type="omfile" file="/var/log/x" zipLevel="6")`, "? yes yes ? | " + none},
+		{"compressed on the way", forward + ` zipLevel="6")`, plain},
+		{"a buffer of nothing", `action(type="omfile" file="/var/log/x" ioBufferSize="0")`, unknown},
+		{"what the documentation of Red Hat has for a busy host", `action(type="omfile" file="/var/log/x" asyncWriting="on" ioBufferSize="64k" flushOnTXEnd="off" flushInterval="1" queue.type="LinkedList" queue.size="50000" queue.workerThreads="4" queue.dequeueBatchSize="1024")`, all + none},
+		{"an unknown parameter", `action(type="omfile" file="/var/log/x" action.externalState.file="/x")`, unknown},
+		{"a template without a name", `action(type="omfile" file="/var/log/x" template="")`, unknown},
+		{"a batch of nothing", `main_queue(queue.dequeueBatchSize="0")` + "\n" + file, unknown},
+		{"only at night", `action(type="omfile" file="/var/log/x" queue.type="LinkedList" queue.dequeueTimeBegin="1" queue.dequeueTimeEnd="2")`, unknown},
+		{"only at night, the old notation", "$MainMsgQueueDequeueTimeBegin 1\n" + file, unknown},
+		{"a queue on the disk", "$WorkDirectory /etc\n$ActionQueueType LinkedList\n$ActionQueueFileName fwd\n$ActionQueueMaxDiskSpace 1g\n$ActionQueueSaveOnShutdown on\n$ActionResumeRetryCount -1\n*.* @@logs.example", plain},
+		{"a queue on a disk that is missing", `action(type="omfile" file="/var/log/x" queue.type="Disk" queue.filename="x" queue.spoolDirectory="/srv/none")`, unknown},
+		{"another socket", "$SystemLogSocketName /run/x\n" + file, unknown},
+		{"few files", "$MaxOpenFiles 3\n" + file, unknown},
+		{"a parser that not every message suits", "$RulesetParser rsyslog.rfc5424\n" + file, unknown},
+		{"another network", forward + ` networkNamespace="x")`, unknown},
+		{"another device", forward + ` device="eth9")`, unknown},
+		{"directives for other inputs", "$ModLoad imudp\n$UDPServerAddress 127.0.0.1\n$UDPServerRun 514\n$InputFilePollInterval 10\n" + file, all + none},
+		{"a port of letters", forward[:len(forward)-len(`port="6514" protocol="tcp"`)] + `port="XXX" protocol="tcp")`, unknown},
+		{"a port that is too large", "*.* @@logs.example:65536", unknown},
+		{"no directories", "$CreateDirs off\n*.* /var/log/none/x", stock + none},
+		{"no directories, in an action", `action(type="omfile" file="/var/log/none/x" createDirs="off")`, stock + none},
+		{"no directories, but it is there", "$CreateDirs off\n*.* /etc/x", all + none},
+		{"a file of the kernel", "*.* /proc/kmsg", stock + none},
+		{"a file in a home directory", "*.* /root/x", "? yes yes ? | " + none},
+		{"a directory in place of a file", "*.* /etc", stock + none},
+
+		// Templates.
+		{"the parts of a property", "$template t,\"%timestamp:::date-rfc3339% %HOSTNAME:1:32% %syslogtag%%msg:::sp-if-no-1st-sp%%msg:::drop-last-lf% %msg:F,58:2% %msg:2:$% %$!% %$.x% %$!a!b:::json:a%\\n\"\n*.* /var/log/x;t", all + none},
+		{"a regular expression", "$template t,\"%msg:R,ERE,1,DFLT:([a-z]+)--end%\\n\"\n*.* /var/log/x;t", all + none},
+		{"a field without its end", "$template t,\"%msg:F,58%\\n\"\n*.* /var/log/x;t", unknown},
+		{"an expression without its end", "$template t,\"%msg:R,ERE,1,DFLT:x%\\n\"\n*.* /var/log/x;t", unknown},
+		{"an expression with a part that is not there", "$template t,\"%msg:R,ERE,99,DFLT:x--end%\\n\"\n*.* /var/log/x;t", unknown},
+		{"an expression of an unknown kind", "$template t,\"%msg:R,XXX,1,DFLT:x--end%\\n\"\n*.* /var/log/x;t", unknown},
+		{"an expression that is wrong", "$template t,\"%msg:R,ERE,1,DFLT:([a--end%\\n\"\n*.* /var/log/x;t", unknown},
+		{"a part that ends before it begins", `template(name="t" type="list") { property(name="msg" position.from="5" position.to="1") }` + "\n*.* /var/log/x;t", unknown},
+		{"a quote in the text", "$template t,\"\"%msg%\\n\"\n*.* /var/log/x;t", unknown},
+		{"a template of nothing", "$template t,\"\"\n*.* /var/log/x;t", unknown},
+		{"a driver without a name", forward + ` streamdriver.name="")`, unknown},
+		{"a constant in a format that is for properties", `template(name="t" type="list") { constant(value="x" format="json") }` + "\n*.* /var/log/x;t", unknown},
+
+		// Ways that end in the same place.
+		{"haproxy", "cron.* {\n:programname, startswith, \"haproxy\" /var/log/haproxy.log\n& stop\n}", "no yes yes no | " + none},
+		{"haproxy, before everything", "if $programname startswith \"haproxy\" then /var/log/haproxy.log\n& stop", "? yes yes ? | " + none},
+		{"both ways of a filter", "if $msg contains 'x' then " + file + "else /var/log/y", all + none},
+		{"both ways of a filter, one to a device", "if $msg contains 'x' then " + file + "else /dev/null", "? yes yes ? | " + none},
+		{"both ways of a filter, over TCP", "if $hostname == 'a' then @@a.example\nelse @@b.example", plain},
+		{"one way stops before", "if $msg contains 'x' then stop\n" + file, "? ? ? ? | " + none},
+		{"one way stops in a ruleset", "ruleset(name=\"rr\") { if $msg contains 'x' then { " + file + "stop } }\ncall rr\n*.* /var/log/y", all + none},
 		{"$ResetConfigVariables", old + "$ResetConfigVariables\n*.* @@logs.example", unknown},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			v, f := collectOf[RsyslogRouting](t, rsyslogRoutingCollector{}, logsTimeHost(t, map[string]string{
-				include: tt.lines + "\n", "/etc/passwd": "root:x:0:0:root:/root:/bin/bash\n", "/etc/group": "root:x:0:\n",
+			v, f := collectOf[RsyslogRouting](t, rsyslogRoutingCollector{}, rsyslogHost(t, map[string]string{
+				include: tt.lines + "\n",
 			}), false)
 			if got := routing(f, v); got != tt.want || !v.Present {
 				t.Errorf("%s\nwant %s\n%+v\n%q", got, tt.want, v, f.Skipped)
@@ -216,11 +293,11 @@ func TestRsyslogRoutingEvidence(t *testing.T) {
 		{"\n\n*.* @@logs.example", "forwarding", "tcp", "yes | " + include + ":3"},
 		{"*.* @logs.example", "forwarding", "tcp", "no | over UDP: " + include + ":1"},
 		{"*.* @logs.example", "forwarding", "driver", " | " + include + ":1 (over UDP, without encryption)"},
-		{"$DefaultNetstreamDriver hunter2\n*.* @@logs.example", "forwarding", "driver", "invalid: another value | " + include + ":2 (its network stream driver is not one of rsyslog, or does not take its mode or authentication mode, so that nothing is sent)"},
+		{"$DefaultNetstreamDriver hunter2\n*.* @@logs.example", "forwarding", "driver", "invalid: another value | " + include + ":2 (nothing is sent: its network stream driver is not one of rsyslog, or does not take its mode, authentication mode or another setting)"},
 		{"foreach", "logged", "auth", "? " + include + ":1: " + rsyslogNotRead},
 	}
 	for _, tt := range tests {
-		v, f := collectOf[RsyslogRouting](t, rsyslogRoutingCollector{}, logsTimeHost(t, map[string]string{include: tt.lines + "\n"}), false)
+		v, f := collectOf[RsyslogRouting](t, rsyslogRoutingCollector{}, rsyslogHost(t, map[string]string{include: tt.lines + "\n"}), false)
 		values := v.Logged
 		if tt.field == "forwarding" {
 			values = v.Forwarding
@@ -234,7 +311,7 @@ func TestRsyslogRoutingEvidence(t *testing.T) {
 
 func TestRsyslogRoutingHost(t *testing.T) {
 	collect := func(changes map[string]string) (string, engine.Facts, *RsyslogRouting) {
-		v, f := collectOf[RsyslogRouting](t, rsyslogRoutingCollector{}, logsTimeHost(t, changes), false)
+		v, f := collectOf[RsyslogRouting](t, rsyslogRoutingCollector{}, rsyslogHost(t, changes), false)
 		noHunter2(t, f)
 		return routing(f, v), f, v
 	}
@@ -247,7 +324,7 @@ func TestRsyslogRoutingHost(t *testing.T) {
 	if got, f, _ := collect(map[string]string{"/etc/sysconfig/rsyslog": "SYSLOGD_OPTIONS=\"-f /srv/hunter2\"\n"}); got != "? ? ? ? | ? ? ? ?" {
 		t.Errorf("another file: %s %+v", got, f)
 	}
-	const tls = `action(type="omfwd" target="logs.example" port="6514" protocol="tcp" streamdriver="gtls" streamdrivermode="1" streamdriverauthmode="x509/name")` + "\n"
+	const tls = `action(type="omfwd" target="logs.example" port="6514" protocol="tcp" streamdriver="gtls" streamdrivermode="1" streamdriverauthmode="x509/name" streamdriver.cafile="/c/ca.pem")` + "\n"
 	// Without an input for them, no message of the host comes to rsyslogd.
 	for conf, want := range map[string]string{
 		"*.* /var/log/x\n": "no no no no | no - - -",
@@ -269,23 +346,90 @@ func TestRsyslogRoutingHost(t *testing.T) {
 		"module(load=\"imjournal\" ratelimit.burst=\"0\")\n*.* /var/log/x\n":                                                  "? ? ? ? | ? ? ? ?",
 		"module(load=\"imjournal\" ratelimit.burst=\"0\" ratelimit.interval=\"0\")\n*.* /var/log/x\n":                         "yes yes yes yes | no - - -",
 		"$ModLoad imuxsock\n$SystemLogRateLimitBurst 0\n$SystemLogRateLimitInterval 5\n*.* /var/log/x\n":                      "? ? ? ? | ? ? ? ?",
-		"$ModLoad imuxsock\n$SystemLogRateLimitBurst 0\n*.* /var/log/x\n":                                                     "yes yes yes yes | no - - -",
+		"$ModLoad imuxsock\n$SystemLogRateLimitBurst 1\n$SystemLogRateLimitInterval 5\n*.* /var/log/x\n":                      "? ? ? ? | ? ? ? ?",
+		"$ModLoad imuxsock\n$SystemLogRateLimitBurst 500\n$SystemLogRateLimitInterval 2\n*.* /var/log/x\n":                    "yes yes yes yes | no - - -",
+		"module(load=\"imjournal\" ratelimit.name=\"x\")\n*.* /var/log/x\n":                                                   "? ? ? ? | ? ? ? ?",
+		"module(load=\"imjournal\" statefile=\"\")\n*.* /var/log/x\n":                                                         "? ? ? ? | ? ? ? ?",
+		"module(load=\"imjournal\")\nmodule(load=\"imfile\")\nruleset(name=\"a\") { action(type=\"omfwd\" target=\"logs.example\" port=\"514\" protocol=\"udp\") }\ninput(type=\"imfile\" file=\"/var/log/audit/audit.log\" tag=\"a\" ruleset=\"a\")\n" + tls: "yes yes yes yes | ? ? ? ?",
+		"$ModLoad imuxsock\n$SystemLogRateLimitBurst 0\n*.* /var/log/x\n": "yes yes yes yes | no - - -",
 	} {
 		if got, f, _ := collect(map[string]string{rsyslogConf: conf}); got != want {
 			t.Errorf("%q: %s, not %s: %+v", conf, got, want, f)
 		}
 	}
-	m := logsTimeHost(t, map[string]string{"/etc/rsyslog.d/x.conf": "\n"})
+	m := rsyslogHost(t, map[string]string{"/etc/rsyslog.d/x.conf": "\n"})
 	m.SetError("/etc/rsyslog.d/x.conf", fsErrPermission)
 	if v, f := collectOf[RsyslogRouting](t, rsyslogRoutingCollector{}, m, false); routing(f, v) != "? ? ? ? | ? ? ? ?" {
 		t.Errorf("a file that cannot be read: %+v", f)
 	}
 }
 
+// What is on the disk and in the unit of rsyslogd decides too.
+func TestRsyslogRoutingDisk(t *testing.T) {
+	const (
+		include = "/etc/rsyslog.d/x.conf"
+		good    = "yes yes yes yes | yes gtls 1 x509/name"
+		tls     = `action(type="omfwd" target="logs.example" port="6514" protocol="tcp" streamdriver="gtls" streamdrivermode="1" streamdriverauthmode="x509/name" streamdriver.cafile="/c/ca.pem")` + "\n"
+		all     = "*.* /var/log/x\n"
+		logged  = "yes yes yes yes | no - - -"
+		stock   = "no yes yes no | no - - -"
+		unknown = "? ? ? ? | ? ? ? ?"
+		dropIn  = "/etc/systemd/system/rsyslog.service.d/x.conf"
+	)
+	for _, tt := range []struct {
+		name    string
+		changes map[string]string
+		want    string
+	}{
+		{"everything is there", map[string]string{include: tls}, good},
+		{"without rsyslog-gnutls", map[string]string{include: tls, "/usr/lib64/rsyslog/lmnsd_gtls.so": "\x00"}, "? yes yes ? | ? ? ? ?"},
+		{"without rsyslog-openssl", map[string]string{include: strings.Replace(tls, `"gtls"`, `"ossl" streamdriverpermittedpeers="logs.example"`, 1), "/usr/lib64/rsyslog/lmnsd_ossl.so": "\x00"}, "? yes yes ? | ? ossl ? ?"},
+		{"without the authorities", map[string]string{include: tls, "/c/ca.pem": "\x00"}, "? yes yes ? | ? ? ? ?"},
+		{"a directory with a slash", map[string]string{rsyslogConf: "$ModLoad imuxsock\n$IncludeConfig /etc/rsyslog.d/\n", include: all}, logged},
+		{"a directory with a slash, RainerScript", map[string]string{rsyslogConf: "$ModLoad imuxsock\ninclude(file=\"/etc/rsyslog.d/\")\n", include: all, "/etc/rsyslog.d/.a.conf": "*.* stop\n"}, logged},
+		{"every file of a directory", map[string]string{rsyslogConf: "$ModLoad imuxsock\n$IncludeConfig /etc/rsyslog.d/\n", include: all, "/etc/rsyslog.d/a.conf~": "*.* stop\n"}, "no no no no | no - - -"},
+		{"a directory without a slash", map[string]string{rsyslogConf: "$ModLoad imuxsock\n$IncludeConfig /etc/rsyslog.d\n", include: all}, logged},
+		{"a directory in a directory", map[string]string{rsyslogConf: "$ModLoad imuxsock\n$IncludeConfig /etc/rsyslog.d/\n", "/etc/rsyslog.d/a/x": all}, logged},
+		{"a link to nothing", map[string]string{include: all, "/var/log/x": "\x00/dev/null"}, stock},
+		{"a link to a directory of the kernel", map[string]string{include: "*.* /var/log/d/x\n", "/var/log/d": "\x00../../proc"}, stock},
+		{"a link to another disk", map[string]string{include: all, "/var/log": "\x00/srv/log", "/srv/log/y": ""}, logged},
+		{"links in a circle", map[string]string{include: all, "/var/log/x": "\x00y", "/var/log/y": "\x00x"}, "? yes yes ? | no - - -"},
+		{"only version 4", map[string]string{include: "*.* @@[2001:db8::1]:514\n", "/etc/sysconfig/rsyslog": "SYSLOGD_OPTIONS=\"-4\"\n"}, unknown},
+		{"only version 4, to such an address", map[string]string{include: "*.* @@192.0.2.1:514\n", "/etc/sysconfig/rsyslog": "SYSLOGD_OPTIONS=\"-4\"\n"}, "yes yes yes yes | yes - - -"},
+		{"it only checks the configuration", map[string]string{include: all, "/etc/sysconfig/rsyslog": "SYSLOGD_OPTIONS=\"-N1\"\n"}, unknown},
+		{"other modules", map[string]string{include: all, "/etc/sysconfig/rsyslog": "RSYSLOG_MODDIR=/srv/hunter2\n"}, unknown},
+		{"another user", map[string]string{include: all, dropIn: "[Service]\nUser=syslog\n"}, unknown},
+		{"files that it cannot write", map[string]string{include: all, dropIn: "[Service]\nProtectSystem=strict\n"}, unknown},
+		{"files that it cannot write, by name", map[string]string{include: all, dropIn: "[Service]\nReadOnlyPaths=/var/log\n"}, unknown},
+		{"files that nobody sees", map[string]string{include: all, dropIn: "[Service]\nTemporaryFileSystem=/var/log\n"}, unknown},
+		{"no network", map[string]string{include: tls, dropIn: "[Service]\nPrivateNetwork=yes\n"}, unknown},
+		{"what does no harm", map[string]string{include: tls, dropIn: "[Service]\nProtectSystem=full\nPrivateNetwork=no\nPrivateTmp=yes\n"}, good},
+	} {
+		v, f := collectOf[RsyslogRouting](t, rsyslogRoutingCollector{}, rsyslogHost(t, tt.changes), false)
+		if got := routing(f, v); got != tt.want {
+			t.Errorf("%s: %s\nwant %s\n%q", tt.name, got, tt.want, f.Skipped)
+		}
+		noHunter2(t, f)
+	}
+}
+
+func TestRsyslogIsLoopback(t *testing.T) {
+	for _, target := range []string{"localhost", "LOCALHOST.", "localhost.localdomain", "x.localhost", "127.0.0.1", "127.1", "127.0.0.1%lo", "2130706433", "0x7f000001", "0177.0.0.1", "0x7f.1", "0.0.0.0", "0", "::1", "0:0::1", "::", "::ffff:127.0.0.2", "::ffff:7f00:1"} {
+		if !rsyslogIsLoopback(target) {
+			t.Errorf("%s is this host", target)
+		}
+	}
+	for _, target := range []string{"logs.example", "192.0.2.1", "128.0.0.1", "3232235521", "0xc0.1", "127.example", "localhost.example", "2001:db8::1", "::2", "fe80::1%eth0", "1.2.3.4.5", "7f000001", ""} {
+		if rsyslogIsLoopback(target) {
+			t.Errorf("%s is another host", target)
+		}
+	}
+}
+
 func TestRsyslogRoutingStops(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	f, err := rsyslogRoutingCollector{}.Collect(ctx, hostfs.NewTestHost(logsTimeHost(t, nil), nil, false))
+	f, err := rsyslogRoutingCollector{}.Collect(ctx, hostfs.NewTestHost(rsyslogHost(t, nil), nil, false))
 	if err != nil || !slices.Equal(f.Unknown, []string{"logged", "forwarding"}) {
 		t.Errorf("%+v %v", f, err)
 	}
@@ -307,7 +451,7 @@ func TestRsyslogRoutingHasNoSecrets(t *testing.T) {
 		"hunter2" + strings.Repeat("x", rsyslogMaxLine), "*.* /var/log/x\\\nhunter2 \\",
 	}
 	for _, line := range lines {
-		_, f := collectOf[RsyslogRouting](t, rsyslogRoutingCollector{}, logsTimeHost(t, map[string]string{"/etc/rsyslog.d/x.conf": line + "\n"}), false)
+		_, f := collectOf[RsyslogRouting](t, rsyslogRoutingCollector{}, rsyslogHost(t, map[string]string{"/etc/rsyslog.d/x.conf": line + "\n"}), false)
 		noHunter2(t, f)
 	}
 }

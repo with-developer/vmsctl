@@ -6,12 +6,12 @@ severity: medium
 description: >-
   Checks that every message with the facility auth, authpriv or daemon, whatever its priority, gets into a file or to another host. vmsctl follows /etc/rsyslog.conf and the files that it includes as rsyslogd does, in both notations: the
   order of the lines, selectors, conditions, `stop`, `&`, rulesets and `call`. Several lines count together. `*.info` is not enough, as it leaves out debug messages. Terminals, pipes, devices and other output modules do not count. When a
-  filter on the text or the sender decides, or a line is one that rsyslogd refuses or vmsctl does not follow, the result is an error. vmsctl does not look at what journald passes on, at the files themselves, or at whether the other host
-  answers. Not applicable without /etc/rsyslog.conf, and to a container image.
+  filter on the text or the sender decides whether a message is kept, or a line is one that rsyslogd refuses or vmsctl does not follow, the result is an error. vmsctl does not look at what journald passes on, at what is in the files, or at whether the other host
+  answers: with action.resumeRetryCount and no queue, rsyslogd writes nothing into local files while it does not. Not applicable without /etc/rsyslog.conf, and to a container image.
 description_ko: >-
   facility가 auth, authpriv, daemon인 메시지가 우선순위와 관계없이 모두 파일에 기록되거나 다른 호스트로 전송되는지 확인합니다. /etc/rsyslog.conf와 그 파일이 포함하는 파일을 rsyslogd와
   같은 방식으로 해석합니다. 옛 문법과 RainerScript를 모두 읽고 줄 순서, 셀렉터, 조건문, `stop`, `&`, ruleset과 `call`을 반영합니다. 여러 줄은 합쳐서 판정합니다. `*.info`는 debug 메시지가 빠지므로 부족합니다. 터미널, 파이프, 장치 파일, 다른 출력 모듈은 인정하지 않습니다. 메시지
-  내용이나 보낸 프로그램에 따라 결과가 달라지는 필터가 있거나, rsyslogd가 거부하는 줄이나 vmsctl이 해석하지 않는 줄이 있으면 결과는 오류입니다. journald가 무엇을 넘기는지, 로그 파일이 실제로 있는지, 다른 호스트가 응답하는지는 확인하지 않습니다. /etc/rsyslog.conf가 없는 호스트와
+  내용이나 보낸 프로그램에 따라 기록되지 않을 수 있는 필터가 있거나, rsyslogd가 거부하는 줄이나 vmsctl이 해석하지 않는 줄이 있으면 결과는 오류입니다. journald가 무엇을 넘기는지, 로그 파일의 내용, 다른 호스트가 응답하는지는 확인하지 않습니다. action.resumeRetryCount를 지정하고 큐를 두지 않으면 그 호스트가 응답하지 않는 동안 로컬 파일에도 기록되지 않습니다. /etc/rsyslog.conf가 없는 호스트와
   컨테이너 이미지에는 해당하지 않습니다.
 rationale: >-
   Logins over the network, the use of privileges and what services report can only be looked into later when the messages were kept.

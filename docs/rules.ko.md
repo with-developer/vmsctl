@@ -3007,7 +3007,7 @@ dconf 데이터베이스가 설정 파일을 마지막으로 바꾼 뒤에 만�
 
 rsyslog가 로그인과 데몬의 메시지를 모두 기록함 — 심각도 중간, 식을 평가합니다.
 
-facility가 auth, authpriv, daemon인 메시지가 우선순위와 관계없이 모두 파일에 기록되거나 다른 호스트로 전송되는지 확인합니다. /etc/rsyslog.conf와 그 파일이 포함하는 파일을 rsyslogd와 같은 방식으로 해석합니다. 옛 문법과 RainerScript를 모두 읽고 줄 순서, 셀렉터, 조건문, `stop`, `&`, ruleset과 `call`을 반영합니다. 여러 줄은 합쳐서 판정합니다. `*.info`는 debug 메시지가 빠지므로 부족합니다. 터미널, 파이프, 장치 파일, 다른 출력 모듈은 인정하지 않습니다. 메시지 내용이나 보낸 프로그램에 따라 결과가 달라지는 필터가 있거나, rsyslogd가 거부하는 줄이나 vmsctl이 해석하지 않는 줄이 있으면 결과는 오류입니다. journald가 무엇을 넘기는지, 로그 파일이 실제로 있는지, 다른 호스트가 응답하는지는 확인하지 않습니다. /etc/rsyslog.conf가 없는 호스트와 컨테이너 이미지에는 해당하지 않습니다.
+facility가 auth, authpriv, daemon인 메시지가 우선순위와 관계없이 모두 파일에 기록되거나 다른 호스트로 전송되는지 확인합니다. /etc/rsyslog.conf와 그 파일이 포함하는 파일을 rsyslogd와 같은 방식으로 해석합니다. 옛 문법과 RainerScript를 모두 읽고 줄 순서, 셀렉터, 조건문, `stop`, `&`, ruleset과 `call`을 반영합니다. 여러 줄은 합쳐서 판정합니다. `*.info`는 debug 메시지가 빠지므로 부족합니다. 터미널, 파이프, 장치 파일, 다른 출력 모듈은 인정하지 않습니다. 메시지 내용이나 보낸 프로그램에 따라 기록되지 않을 수 있는 필터가 있거나, rsyslogd가 거부하는 줄이나 vmsctl이 해석하지 않는 줄이 있으면 결과는 오류입니다. journald가 무엇을 넘기는지, 로그 파일의 내용, 다른 호스트가 응답하는지는 확인하지 않습니다. action.resumeRetryCount를 지정하고 큐를 두지 않으면 그 호스트가 응답하지 않는 동안 로컬 파일에도 기록되지 않습니다. /etc/rsyslog.conf가 없는 호스트와 컨테이너 이미지에는 해당하지 않습니다.
 
 **이유.** 네트워크 로그인, 권한 사용, 서비스가 남기는 기록은 메시지가 남아 있어야 나중에 확인할 수 있습니다.
 
@@ -3017,7 +3017,7 @@ facility가 auth, authpriv, daemon인 메시지가 우선순위와 관계없이 
 
 rsyslog가 cron의 메시지를 모두 기록함 — 심각도 중간, 식을 평가합니다.
 
-facility가 cron인 메시지가 우선순위와 관계없이 모두 파일에 기록되거나 다른 호스트로 전송되는지 확인합니다. /etc/rsyslog.conf와 그 파일이 포함하는 파일을 rsyslogd와 같은 방식으로 해석합니다. 옛 문법과 RainerScript를 모두 읽고 줄 순서, 셀렉터, 조건문, `stop`, `&`, ruleset과 `call`을 반영합니다. 여러 줄은 합쳐서 판정합니다. `*.info`는 debug 메시지가 빠지므로 부족합니다. 터미널, 파이프, 장치 파일, 다른 출력 모듈은 인정하지 않습니다. 메시지 내용이나 보낸 프로그램에 따라 결과가 달라지는 필터가 있거나, rsyslogd가 거부하는 줄이나 vmsctl이 해석하지 않는 줄이 있으면 결과는 오류입니다. journald가 무엇을 넘기는지, 로그 파일이 실제로 있는지, 다른 호스트가 응답하는지는 확인하지 않습니다. /etc/rsyslog.conf가 없는 호스트와 컨테이너 이미지에는 해당하지 않습니다.
+facility가 cron인 메시지가 우선순위와 관계없이 모두 파일에 기록되거나 다른 호스트로 전송되는지 확인합니다. /etc/rsyslog.conf와 그 파일이 포함하는 파일을 rsyslogd와 같은 방식으로 해석합니다. 옛 문법과 RainerScript를 모두 읽고 줄 순서, 셀렉터, 조건문, `stop`, `&`, ruleset과 `call`을 반영합니다. 여러 줄은 합쳐서 판정합니다. `*.info`는 debug 메시지가 빠지므로 부족합니다. 터미널, 파이프, 장치 파일, 다른 출력 모듈은 인정하지 않습니다. 메시지 내용이나 보낸 프로그램에 따라 기록되지 않을 수 있는 필터가 있거나, rsyslogd가 거부하는 줄이나 vmsctl이 해석하지 않는 줄이 있으면 결과는 오류입니다. journald가 무엇을 넘기는지, 로그 파일의 내용, 다른 호스트가 응답하는지는 확인하지 않습니다. action.resumeRetryCount를 지정하고 큐를 두지 않으면 그 호스트가 응답하지 않는 동안 로컬 파일에도 기록되지 않습니다. /etc/rsyslog.conf가 없는 호스트와 컨테이너 이미지에는 해당하지 않습니다.
 
 **이유.** 예약 작업은 침입자가 호스트에 계속 남아 있으려고 자주 쓰는 방법입니다. cron의 메시지를 보면 어떤 작업이 실행됐고 누가 바꿨는지 알 수 있습니다.
 
@@ -3027,11 +3027,11 @@ facility가 cron인 메시지가 우선순위와 관계없이 모두 파일에 �
 
 rsyslog가 점검 항목이 지정한 방식으로 감사 기록을 다른 호스트에 전송함 — 심각도 중간, 식을 평가합니다.
 
-매개변수 `setting`이 가리키는 항목을 확인합니다. `tcp`는 감사 기록이 실리는 메시지(facility가 user, auth, local0~local7이고 우선순위가 info나 notice인 메시지)가 모두 TCP로 다른 호스트에 전송되는지, `driver`는 연결이 네트워크 스트림 드라이버 gtls를 쓰는지, `mode`는 모드가 1이어서 암호화되는지, `auth_mode`는 로그 서버 인증서의 이름을 확인하는지(x509/name) 봅니다. /etc/rsyslog.conf와 그 파일이 포함하는 파일을 rsyslogd와 같은 방식으로 해석하며 옛 문법과 RainerScript를 모두 읽습니다. 루프백 주소로 보내는 것은 인정하지 않습니다. `$ActionSendStreamDriverMode` 같은 지시어는 그 뒤에 나오는 옛 문법의 줄에만 적용되고 action()에는 적용되지 않습니다. 설정이 없으면 기본값이 같더라도 실패합니다. 감사 기록이 어느 연결로 가는지 알 수 없거나, rsyslogd가 거부하는 줄이나 vmsctl이 해석하지 않는 줄이 있으면 결과는 오류입니다. `StreamDriver.Mode`와 `StreamDriver.AuthMode`를 써도 오류입니다. rsyslog 8.2604는 점이 들어간 이 이름을 받아들이지만 암호화하지 않고 전송하기 때문입니다. 인증서, auditd가 기록을 넘기는지, 다른 호스트가 응답하는지는 확인하지 않습니다. 어느 항목인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. /etc/rsyslog.conf가 없는 호스트와 컨테이너 이미지에는 해당하지 않습니다.
+매개변수 `setting`이 가리키는 항목을 확인합니다. `tcp`는 감사 기록이 실리는 메시지(facility가 user, auth, local0~local7이고 우선순위가 info나 notice인 메시지)가 모두 TCP로 다른 호스트에 전송되는지, `driver`는 연결이 네트워크 스트림 드라이버 gtls를 쓰는지, `mode`는 모드가 1이어서 암호화되는지, `auth_mode`는 로그 서버 인증서의 이름을 확인하는지(x509/name) 봅니다. /etc/rsyslog.conf와 그 파일이 포함하는 파일을 rsyslogd와 같은 방식으로 해석하며 옛 문법과 RainerScript를 모두 읽습니다. 루프백 주소로 보내는 것은 인정하지 않습니다. `$ActionSendStreamDriverMode` 같은 지시어는 그 뒤에 나오는 옛 문법의 줄에만 적용되고 action()에는 적용되지 않습니다. 설정이 없으면 기본값이 같더라도 실패합니다. 감사 기록이 어느 연결로 가는지 알 수 없거나, rsyslogd가 거부하는 줄이나 vmsctl이 해석하지 않는 줄이 있거나, 절대 연결될 수 없는 설정이면(드라이버가 설치되지 않았거나 인증 기관을 지정하지 않은 경우) 결과는 오류입니다. `StreamDriver.Mode`와 `StreamDriver.AuthMode`를 써도 오류입니다. rsyslog 8.2604는 점이 들어간 이 이름을 받아들이지만 암호화하지 않고 전송하기 때문입니다. 인증서, auditd가 기록을 넘기는지, 다른 호스트가 응답하는지는 확인하지 않습니다. 어느 항목인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. /etc/rsyslog.conf가 없는 호스트와 컨테이너 이미지에는 해당하지 않습니다.
 
 **이유.** 호스트에 침입한 공격자는 그 안의 로그를 고칠 수 있습니다. 다른 호스트에 보낸 사본은 남습니다. 다만 빠짐없이 도착해야 하고, 중간에서 읽거나 고칠 수 없어야 하며, 올바른 서버로 가야 합니다.
 
-**조치 방법.** /etc/rsyslog.d의 파일에 로그 서버의 이름과 포트를 넣어 다음 action을 적으세요. `action(type="omfwd" target="logs.example.com" port="6514" protocol="tcp" StreamDriver="gtls" StreamDriverMode="1" StreamDriverAuthMode="x509/name" StreamDriverPermittedPeers="logs.example.com")`. 드라이버는 rsyslog-gnutls 패키지에 있고, 인증 기관의 인증서는 `global(DefaultNetstreamDriverCAFile="...")`로 지정합니다. `rsyslogd -N1`로 문법을 확인한 뒤 rsyslog를 다시 시작하세요(`systemctl restart rsyslog`).
+**조치 방법.** /etc/rsyslog.d의 파일에 로그 서버의 이름과 포트를 넣어 다음 action을 적으세요. `action(type="omfwd" target="logs.example.com" port="6514" protocol="tcp" StreamDriver="gtls" StreamDriverMode="1" StreamDriverAuthMode="x509/name" StreamDriverPermittedPeers="logs.example.com" action.resumeRetryCount="-1" queue.type="LinkedList" queue.size="10000" queue.filename="remote" queue.maxDiskSpace="1g" queue.saveOnShutdown="on")`. 큐는 서버가 응답하지 않는 동안 메시지를 보관하고, 그동안에도 로컬 파일이 기록되게 합니다. 드라이버는 rsyslog-gnutls 패키지에 있고, 인증 기관의 인증서는 `global(DefaultNetstreamDriverCAFile="...")`로 지정합니다. `rsyslogd -N1`로 문법을 확인한 뒤 rsyslog를 다시 시작하세요(`systemctl restart rsyslog`).
 
 **매개변수** (설명은 영어).
 
