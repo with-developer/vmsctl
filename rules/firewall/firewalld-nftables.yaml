@@ -1,0 +1,54 @@
+id: firewall.firewalld-nftables
+version: 1
+title: firewalld makes its rules with nftables
+title_ko: firewalld가 nftables로 규칙을 만듦
+severity: medium
+description: >-
+  Checks that /etc/firewalld/firewalld.conf has `FirewallBackend=nftables`. The first line counts, as for firewalld. A default does not count, and neither does a value that firewalld does not know, although it takes nftables then. When firewalld is started with options that can name another
+  configuration, the result is an error. Whether there are rules that limit how often somebody can connect is not looked at. Not applicable without firewalld, and to a container image.
+description_ko: >-
+  /etc/firewalld/firewalld.conf에 `FirewallBackend=nftables`가 있는지 확인합니다. firewalld처럼 첫 줄로 판정합니다. 기본값은 인정하지 않으며, firewalld가 모르는 값도 실제로는 nftables를 쓰게 되지만 인정하지 않습니다. 다른 설정을 가리킬 수 있는 옵션으로 firewalld가 시작되면 결과는
+  오류입니다. 접속 횟수를 제한하는 규칙이 있는지는 보지 않습니다. firewalld가 없는 호스트와 컨테이너 이미지에는 해당하지 않습니다.
+rationale: >-
+  iptables is deprecated in Enterprise Linux 9. nftables changes the rules in one step and has the limits for connections that a flood of requests calls for.
+rationale_ko: >-
+  Enterprise Linux 9에서 iptables는 더 이상 권장되지 않습니다. nftables는 규칙을 한 번에 바꾸며, 요청이 몰릴 때 필요한 접속 제한 기능을 제공합니다.
+remediation: >-
+  Write `FirewallBackend=nftables` into /etc/firewalld/firewalld.conf, remove other lines for it, and restart firewalld (`systemctl restart firewalld`).
+remediation_ko: >-
+  /etc/firewalld/firewalld.conf에 `FirewallBackend=nftables`를 적고 같은 설정의 다른 줄은 지운 뒤 firewalld를 다시 시작하세요(`systemctl restart firewalld`).
+applies: >-
+  !target.image && "FirewallBackend" in firewall.firewalld.settings
+failure: >-
+  FirewallBackend is not nftables in /etc/firewalld/firewalld.conf.
+expect: >-
+  firewall.firewalld.settings["FirewallBackend"].value == "nftables"
+tests:
+  - name: nftables
+    facts:
+      firewall: {firewalld: {settings: {FirewallBackend: {value: nftables, explicit: true, source: "/etc/firewalld/firewalld.conf:60"}}}}
+    want: PASS
+  - name: iptables
+    facts:
+      firewall: {firewalld: {settings: {FirewallBackend: {value: iptables, explicit: true, source: "/etc/firewalld/firewalld.conf:60"}}}}
+    want: FAIL
+  - name: no line
+    facts:
+      firewall: {firewalld: {settings: {FirewallBackend: {value: "", explicit: false, source: /etc/firewalld/firewalld.conf}}}}
+    want: FAIL
+  - name: the file cannot be read
+    input: incomplete
+    incomplete: [firewall]
+    facts:
+      firewall: {firewalld: {settings: {FirewallBackend: {value: nftables, explicit: true, source: "/etc/firewalld/firewalld.conf:60"}}}}
+    want: ERROR
+  - name: no firewalld
+    input: absent
+    facts:
+      firewall: {firewalld: {settings: {}}}
+    want: NOT_APPLICABLE
+  - name: a container image
+    facts:
+      target: {image: true}
+      firewall: {firewalld: {settings: {}}}
+    want: NOT_APPLICABLE

@@ -189,7 +189,14 @@ func TestNoPlantedSecretInASTIGScan(t *testing.T) {
 			AddFile("/usr/sbin/gdm", "", 0o755, 0, 0).AddFile("/etc/gdm/custom.conf", "[daemon]\nAutomaticLoginEnable=PLANTEDLOGIN\n", 0o644, 0, 0).AddFile("/etc/dconf/profile/user", "user-db:user\nsystem-db:local\n", 0o644, 0, 0).
 			AddFile("/etc/dconf/db/local", string(planted), 0o644, 0, 0).
 			AddFile("/etc/rsyslog.conf", rsyslogConf, 0o644, 0, 0).
-			AddFile("/etc/chrony.conf", "server PLANTEDTIME key 7\nport PLANTEDPORT\ncmdport 0 PLANTEDCOMMENT\n", 0o644, 0, 0).
+			AddFile("/etc/chrony.conf", "server time.example key 7 # PLANTEDTIME\nport PLANTEDPORT\ncmdport 0 PLANTEDCOMMENT\nserver PLANTEDTIMEKEY/x\n", 0o644, 0, 0).
+			AddFile("/usr/bin/dnf", "", 0o755, 0, 0).
+			AddFile("/etc/dnf/dnf.conf", "[main]\ngpgcheck=PLANTEDBOOLEAN\nproxy=http://PLANTEDPROXYUSER:PLANTEDPROXY@proxy.example\nproxy_username=PLANTEDPROXYNAME\nproxy_password=PLANTEDPROXYPASSWORD\n", 0o600, 0, 0).
+			AddFile("/etc/yum.repos.d/own.repo", "[own]\nbaseurl=https://PLANTEDREPOUSER:PLANTEDREPO@packages.example/\nusername=PLANTEDREPONAME\npassword=PLANTEDREPOPASSWORD\ngpgcheck=PLANTEDREPOCHECK\n[PLANTED token]\n", 0o600, 0, 0).
+			AddFile("/etc/yum.repos.d/bad.repo", "[bad]\nPLANTEDREPOLINE\n", 0o600, 0, 0).
+			AddFile("/etc/aliases", "postmaster: \"|/usr/bin/x --token=PLANTEDALIASCOMMAND\"\nroot: PLANTEDALIASADDRESS\n", 0o644, 0, 0).
+			AddFile("/usr/sbin/NetworkManager", "", 0o755, 0, 0).AddFile("/etc/NetworkManager/NetworkManager.conf", "[main]\ndns=PLANTEDDNS\n[global-dns-domain-*]\nservers=PLANTEDSERVER\n", 0o600, 0, 0).
+			AddFile("/etc/resolv.conf", "search PLANTEDDOMAIN\nnameserver PLANTEDNAMESERVER\n", 0o644, 0, 0).
 			AddFile("/usr/lib/systemd/system/emergency.service", "[Service]\nExecStart=/usr/bin/shell --token=PLANTEDRECOVERY\n", 0o644, 0, 0).
 			AddFile("/usr/lib/systemd/system/rescue.service", "[Service]\nEnvironment=TOKEN=PLANTEDRESCUE\nExecStart=/usr/sbin/sulogin\n", 0o644, 0, 0).
 			AddFile("/usr/bin/x", "PLANTEDPROGRAM", 0o777, 1000, 1000)
@@ -198,7 +205,8 @@ func TestNoPlantedSecretInASTIGScan(t *testing.T) {
 			t.Fatal(err)
 		}
 		doc := noPlanted(t, res)
-		want := []string{"/srv/nfs (nfs4) is set up in /etc/systemd/system/srv-nfs.mount.d/o.conf:2 without nodev", "/mnt/removable (/etc/fstab:7) without noexec",
+		want := []string{"own: gpgcheck is not a boolean (/etc/yum.repos.d/own.repo:5)", "/etc/yum.repos.d/bad.repo has a line that dnf does not take", "/etc/dnf/dnf.conf:2", "another address than root", "/etc/NetworkManager/NetworkManager.conf:2", "smtpd_client_restrictions is not set",
+			"the line `server` (/etc/chrony.conf:4): it names no server", "/srv/nfs (nfs4) is set up in /etc/systemd/system/srv-nfs.mount.d/o.conf:2 without nodev", "/mnt/removable (/etc/fstab:7) without noexec",
 			"/etc/ipsec.conf does not include it", "openssl_conf has a variable", "another value (/etc/crypto-policies/config)", "/usr/bin/x (mode 0777)", "imtcp at /etc/rsyslog.conf:1", "/etc/chrony.conf:2", "/etc/chrony.conf:3", "another program than sulogin", "/usr/lib/systemd/system/rescue.service:3", `AutomaticLoginEnable = \"another value\" (explicit)`}
 		if live {
 			want = append(want, "/srv/nfs (nfs4) is mounted now without nodev", "tmpfs is mounted at /tmp now without nodev", "/etc/rsyslog.conf:3: an include that vmsctl does not follow")

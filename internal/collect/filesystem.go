@@ -48,6 +48,9 @@ type Filesystem struct {
 	// logrotate names it, has the path without that, whether the log itself is there or not. There is one entry for each path, type,
 	// owner, group and mode, in the order of the paths, so a rotation does not change the list and nothing in it is left out.
 	Logs []FileEntry `json:"logs"`
+	// Shosts are everything named shosts.equiv or .shosts, of any kind, which sshd can take for a login without a password or key. It is partial with a file system that was
+	// not walked and may have one: one of the network, or one that is mounted when somebody enters it.
+	Shosts []FileEntry `json:"shosts"`
 	// Excluded lists the mount points and the container storage that were not
 	// walked, as "path (type)". Container storage that others than root can
 	// enter, or that is of a user (rootless Podman), is walked, and Excluded
@@ -106,13 +109,13 @@ const defaultStorage = "container storage"
 type filesystemCollector struct{}
 
 func (filesystemCollector) Name() string           { return "filesystem" }
-func (filesystemCollector) Version() int           { return 7 }
+func (filesystemCollector) Version() int           { return 8 }
 func (filesystemCollector) Access() engine.Access  { return engine.AccessFilesystem }
 func (filesystemCollector) Type() reflect.Type     { return reflect.TypeFor[Filesystem]() }
 func (filesystemCollector) Timeout() time.Duration { return walkTimeout }
 
 func (filesystemCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, error) {
-	fsf := &Filesystem{SetID: []FileEntry{}, WorldWritable: []FileEntry{}, Unowned: []FileEntry{}, DevFiles: []FileEntry{}, OddNames: []FileEntry{}, LogFiles: []FileEntry{}, Logs: []FileEntry{}, Excluded: []string{}}
+	fsf := &Filesystem{SetID: []FileEntry{}, WorldWritable: []FileEntry{}, Unowned: []FileEntry{}, DevFiles: []FileEntry{}, OddNames: []FileEntry{}, LogFiles: []FileEntry{}, Logs: []FileEntry{}, Shosts: []FileEntry{}, Excluded: []string{}}
 	w := &walker{facts: fsf, partial: map[string]bool{}, fsys: h.FS}
 	w.users, w.groups = w.names(h.FS)
 
@@ -151,6 +154,11 @@ func (filesystemCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.
 		if !slices.ContainsFunc(listed, func(e string) bool { return strings.HasPrefix(p, e+"/") }) {
 			listed = append(listed, p)
 			fsf.Excluded = append(fsf.Excluded, fmt.Sprintf("%s (%s)", p, excluded[p]))
+		} else if !strings.HasPrefix(p, "/dev/") {
+			continue
+		}
+		if mayHaveShosts(p, excluded[p]) {
+			w.markPartial([]string{fmt.Sprintf("%s (%s) is not looked at", p, excluded[p])}, "shosts")
 		}
 	}
 	w.log = hostfs.RealPath(h.FS, "/var/log", skip)
@@ -172,13 +180,14 @@ func (filesystemCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.
 	fsf.Entries = int64(res.Entries)
 	fsf.Logs = logsOf(fsf.LogFiles)
 	if !res.Complete {
-		w.markPartial(res.Problems, "setid", "world_writable", "unowned", "odd_names", "log_files")
+		w.markPartial(res.Problems, "setid", "world_writable", "unowned", "odd_names", "log_files", "shosts")
 	}
 	if w.partial["log_files"] {
 		w.partial["logs"] = true
 	}
 	for _, p := range res.NotEntered {
 		fsf.Excluded = append(fsf.Excluded, p+" (automount)")
+		w.markPartial([]string{p + " (automount) is not looked at"}, "shosts")
 	}
 
 	// /dev on its own: regular files and odd names matter there.
@@ -191,6 +200,7 @@ func (filesystemCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.
 			if isOddName(path.Base(fi.Path)) { // "..." is a place to hide files in /dev too
 				w.add(&w.facts.OddNames, "odd_names", fi)
 			}
+			w.shosts(fi)
 			return nil
 		})
 	switch {
@@ -198,7 +208,15 @@ func (filesystemCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.
 		return engine.Facts{}, err
 	case err != nil && !isNotExist(err), err == nil && !devRes.Complete:
 		// Out of time or interrupted: /dev was not fully seen.
-		w.markPartial(devRes.Problems, "dev_files", "odd_names")
+		w.markPartial(devRes.Problems, "dev_files", "odd_names", "shosts")
+	}
+	// Everybody can write there, so what it holds is no concern of the other lists.
+	shmRes, err := hostfs.Walk(ctx, h.FS, "/dev/shm", hostfs.WalkOptions{MaxEntries: 200_000, MaxDepth: 8, Timeout: budget(), Skip: skip}, func(fi hostfs.FileInfo) error {
+		w.shosts(fi)
+		return nil
+	})
+	if err != nil && !isNotExist(err) || err == nil && !shmRes.Complete {
+		w.markPartial(append(shmRes.Problems, "/dev/shm could not be looked at completely"), "shosts")
 	}
 
 	f := engine.Facts{Value: fsf, Complete: true, Skipped: w.skipped, Partial: slices.Sorted(maps.Keys(w.partial))}
@@ -301,6 +319,7 @@ func (w *walker) visit(fi hostfs.FileInfo) error {
 	if isOddName(path.Base(fi.Path)) {
 		w.add(&w.facts.OddNames, "odd_names", fi)
 	}
+	w.shosts(fi)
 	if fi.UID != 0 && w.isLog(fi.Path) && (fi.IsRegular() || fi.IsDir()) {
 		w.add(&w.facts.LogFiles, "log_files", fi)
 	}
@@ -316,6 +335,32 @@ func (w *walker) visit(fi hostfs.FileInfo) error {
 		}
 	}
 	return nil
+}
+
+// shosts lists the files with the names that sshd reads beside those of rlogin and rsh.
+func (w *walker) shosts(fi hostfs.FileInfo) {
+	if name := path.Base(fi.Path); name == "shosts.equiv" || name == ".shosts" {
+		w.add(&w.facts.Shosts, "shosts", fi)
+	}
+}
+
+// ownMounts are the places where programs mount what they show of themselves, of other files or of an image, for the kinds that can be anywhere: with FUSE a
+// user mounts what they like in their home directory, and says what kind it is.
+var ownMounts = map[string]*regexp.Regexp{
+	"fuse.portal":     regexp.MustCompile(`^/run/user/\d+/doc$`),
+	"fuse.gvfsd-fuse": regexp.MustCompile(`^/run/user/\d+/gvfs$`),
+	"fuse.lxcfs":      regexp.MustCompile(`^/var/lib/lxcfs$`),
+	"squashfs":        regexp.MustCompile(`^(/snap|/var/lib/snapd/snap)/[^/]+/[^/]+$`),
+	"overlay":         regexp.MustCompile(`/(merged|rootfs)$`), // the root directory of a container
+}
+
+// mayHaveShosts reports whether a mount that is not walked can have the files of Filesystem.Shosts: any but those of the kernel and of ownMounts.
+func mayHaveShosts(p, kind string) bool {
+	if own := ownMounts[kind]; own != nil && own.MatchString(p) {
+		return false
+	}
+	_, known := excludedPaths[p]
+	return !known && !kernelTypes[kind] && kind != "nsfs" && kind != "fusectl"
 }
 
 // What a path shows of a directory that a bind mount has at others too: see hostfs.WalkOptions.

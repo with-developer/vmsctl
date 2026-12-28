@@ -1,0 +1,48 @@
+id: services.postfix-client-restrictions
+version: 1
+title: Postfix takes mail from the hosts of its own networks alone
+title_ko: Postfix가 자체 네트워크의 호스트에서만 메일을 받음
+severity: medium
+description: >-
+  Checks that `smtpd_client_restrictions` of /etc/postfix/main.cf has `reject`, and nothing else but `permit_mynetworks`. Without the setting it fails, as every host may connect then. It also fails when an smtpd service of /etc/postfix/master.cf sets something else for itself (`-o`), and when
+  `mynetworks` has every address, or a large part of all. Other instances of Postfix that are started with the first count too. Other entries are not shown. A mail server for others needs them: record a waiver. Not applicable without /etc/postfix/main.cf, and to a container image.
+description_ko: >-
+  /etc/postfix/main.cf의 `smtpd_client_restrictions`에 `reject`가 있고 그 밖에는 `permit_mynetworks`만 있는지 확인합니다. 이 설정이 없으면 모든 호스트가 접속할 수 있으므로 실패합니다. /etc/postfix/master.cf의 smtpd 서비스가 따로 다른 값을 정하거나(`-o`) `mynetworks`가 모든 주소나 그 상당 부분을 포함해도
+  실패합니다. 첫 번째와 함께 시작되는 다른 Postfix 인스턴스도 봅니다. 다른 항목의 내용은 보여 주지 않습니다. 외부 메일을 받는 서버는 다른 항목이 필요하므로 예외로 등록하세요. /etc/postfix/main.cf가 없는 호스트와 컨테이너 이미지에는 해당하지 않습니다.
+rationale: >-
+  A host that is no mail server needs to take mail only from itself. Who cannot connect cannot send mail through it.
+rationale_ko: >-
+  메일 서버가 아닌 호스트는 자신이 보내는 메일만 받으면 됩니다. 접속할 수 없으면 이 호스트를 거쳐 메일을 보낼 수도 없습니다.
+remediation: >-
+  Run `postconf -e 'smtpd_client_restrictions = permit_mynetworks,reject'`, remove other values for it from the services of /etc/postfix/master.cf, and run `postfix reload`.
+remediation_ko: >-
+  `postconf -e 'smtpd_client_restrictions = permit_mynetworks,reject'`를 실행하고 /etc/postfix/master.cf의 서비스에서 이 설정의 다른 값을 지운 뒤 `postfix reload`를 실행하세요.
+applies: >-
+  !target.image && postfix.present
+violations:
+  over: postfix.client_problems
+  as: p
+  where: "true"
+  key: p
+  text: p
+  allow_empty: true
+tests:
+  - name: as required
+    facts:
+      postfix: {present: true, client_problems: []}
+    want: PASS
+  - name: not set
+    facts:
+      postfix: {present: true, client_problems: ["smtpd_client_restrictions is not set, so every host may connect (/etc/postfix/main.cf)"]}
+    want: FAIL
+  - name: master.cf cannot be read
+    input: incomplete
+    incomplete: [postfix]
+    facts:
+      postfix: {present: true, client_problems: []}
+    want: ERROR
+  - name: no Postfix
+    input: absent
+    facts:
+      postfix: {present: false, client_problems: []}
+    want: NOT_APPLICABLE

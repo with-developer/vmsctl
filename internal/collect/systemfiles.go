@@ -2,6 +2,7 @@ package collect
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path"
 	"reflect"
@@ -14,7 +15,7 @@ import (
 )
 
 // SystemFiles are the `system_files` facts: the commands and libraries of the system that others than root own or can write, and the owners of
-// cron's configuration.
+// the configuration of cron and of the SSH server.
 type SystemFiles struct {
 	// Commands are everything in /bin, /sbin, /usr/bin, /usr/sbin, /usr/libexec, /usr/local/bin and /usr/local/sbin, the directories too. A symbolic link
 	// counts as what it leads to, wherever that is, with all that is in it when it is a directory.
@@ -27,6 +28,10 @@ type SystemFiles struct {
 	// Cron are the files and directories of /etc whose name begins with cron, all of them, but not what is in the directories. A symbolic link is there
 	// twice: itself, and with the owner and group of what it leads to.
 	Cron []SystemFile `json:"cron"`
+	// HasSSHDConfig is true when there is an /etc/ssh/sshd_config or an /etc/ssh/sshd_config.d.
+	HasSSHDConfig bool `json:"has_sshd_config"`
+	// SSHDConfig are these two and everything below the directory, all of them. A symbolic link is there twice, as in Cron.
+	SSHDConfig []SystemFile `json:"sshd_config"`
 }
 
 // SystemFileLists are those of the files that are not as they should be. A list holds at most 500 files (and as many directories), and is partial when there are more, or when not
@@ -66,7 +71,7 @@ const maxSystemFiles = 500
 type systemFilesCollector struct{}
 
 func (systemFilesCollector) Name() string           { return "system_files" }
-func (systemFilesCollector) Version() int           { return 1 }
+func (systemFilesCollector) Version() int           { return 2 }
 func (systemFilesCollector) Access() engine.Access  { return engine.AccessFilesystem }
 func (systemFilesCollector) Type() reflect.Type     { return reflect.TypeFor[SystemFiles]() }
 func (systemFilesCollector) Timeout() time.Duration { return systemFilesTimeout }
@@ -77,7 +82,7 @@ func (systemFilesCollector) Collect(ctx context.Context, h *hostfs.Host) (engine
 	lists := func() SystemFileLists {
 		return SystemFileLists{Writable: []SystemFile{}, OtherOwner: []SystemFile{}, OtherGroup: []SystemFile{}}
 	}
-	s := &SystemFiles{Commands: lists(), Libraries: lists(), Cron: []SystemFile{}}
+	s := &SystemFiles{Commands: lists(), Libraries: lists(), Cron: []SystemFile{}, SSHDConfig: []SystemFile{}}
 	w := &systemWalker{ctx: ctx, h: h, partial: map[string]bool{}, listed: map[[2]string]bool{}, count: map[string]int{}, mounts: map[string]string{}}
 	for _, m := range h.Mounts {
 		w.mounts[m.Path] = m.Type
@@ -96,6 +101,9 @@ func (systemFilesCollector) Collect(ctx context.Context, h *hostfs.Host) (engine
 	w.cron(s)
 	if w.unknownCron {
 		unknown = append(unknown, "has_cron")
+	}
+	if w.sshdConfig(s); !s.HasSSHDConfig && w.partial["sshd_config"] {
+		unknown = append(unknown, "has_sshd_config")
 	}
 	return engine.Facts{Value: s, Complete: true, Unknown: unknown, Partial: slices.Sorted(mapsKeys(w.partial)), Skipped: w.skipped}, nil
 }
@@ -394,3 +402,62 @@ func (w *systemWalker) cron(s *SystemFiles) {
 		w.unknownCron = !s.HasCron
 	}
 }
+
+// sshdConfig lists the configuration of the SSH server, as "find /etc/ssh/sshd_config /etc/ssh/sshd_config.d" does, and what symbolic links there lead to.
+func (w *systemWalker) sshdConfig(s *SystemFiles) {
+	missed := func(why string) {
+		w.partial["sshd_config"] = true
+		w.skipped = append(w.skipped, why)
+	}
+	add := func(fi hostfs.FileInfo) error {
+		if len(s.SSHDConfig) >= maxSystemFiles {
+			missed(fmt.Sprintf("/etc/ssh/sshd_config.d has more than %d files; the rest are not listed", maxSystemFiles))
+			return errEnough
+		}
+		s.SSHDConfig = append(s.SSHDConfig, w.entry(fi))
+		if fi.IsSymlink() {
+			switch to, err := w.h.FS.Stat(fi.Path); {
+			case err == nil:
+				s.SSHDConfig = append(s.SSHDConfig, w.entry(to))
+			case !hostfs.IsMissing(err):
+				missed(err.Error())
+			}
+		}
+		return nil
+	}
+	for _, at := range []string{sshdConfig, sshdConfig + ".d"} {
+		fi, err := w.h.FS.Lstat(at)
+		if hostfs.IsMissing(err) {
+			continue
+		}
+		if err != nil {
+			missed(err.Error())
+			continue
+		}
+		if !fi.IsDir() {
+			if fi.IsSymlink() {
+				// find does not go into a directory that a link leads to; sshd reads the files there.
+				if to, err := w.h.FS.Stat(at); err == nil && to.IsDir() {
+					missed(at + " is a symbolic link to a directory, whose files are not looked at")
+				}
+			}
+			if add(fi) != nil {
+				break
+			}
+			continue
+		}
+		res, err := hostfs.Walk(w.ctx, w.h.FS, at, hostfs.WalkOptions{MaxEntries: 10 * maxSystemFiles, MaxDepth: walkMaxDepth, Timeout: w.budget()}, add)
+		if errors.Is(err, errEnough) {
+			break
+		}
+		if err != nil {
+			missed(err.Error())
+		} else if !res.Complete {
+			missed(strings.Join(res.Problems, "; "))
+		}
+	}
+	s.HasSSHDConfig = len(s.SSHDConfig) > 0
+}
+
+// errEnough stops a walk.
+var errEnough = errors.New("enough")

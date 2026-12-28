@@ -1,0 +1,62 @@
+id: packages.dnf-setting
+version: 1
+title: A setting of dnf that the control requires is on
+title_ko: 점검 항목이 요구하는 dnf 설정이 켜져 있음
+severity: high
+description: >-
+  Checks that the setting named by the parameter `setting` is on in [main] of /etc/dnf/dnf.conf: `gpgcheck` (the signature of packages from repositories), `localpkg_gpgcheck` (that of a package file that somebody names) or `clean_requirements_on_remove`
+  (packages that nothing needs any more are removed too). The last line counts, and 1, true, yes and on are the same to dnf, in any case. A default does not count. The profile that uses this check says which setting. Only a profile sets the
+  parameter. Options of the command line, such as `--nogpgcheck`, are not seen. Not applicable without dnf.
+description_ko: >-
+  매개변수 `setting`이 가리키는 /etc/dnf/dnf.conf [main]의 설정이 켜져 있는지 확인합니다. `gpgcheck`는 저장소에서 받은 패키지의 서명을, `localpkg_gpgcheck`는 직접 지정한 패키지 파일의 서명을 검사하고, `clean_requirements_on_remove`는 더 필요하지 않은 패키지를 함께 제거합니다.
+  마지막 줄로 판정하며 dnf는 1, true, yes, on을 대소문자 구분 없이 같게 봅니다. 기본값은 인정하지 않습니다. 어느 설정인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. `--nogpgcheck` 같은 명령줄 옵션은 보지 않습니다. dnf가 없으면 해당하지 않습니다.
+rationale: >-
+  Whoever can put a package into a mirror or into a download changes every host that installs it. The signature says that the package is the one that its vendor made. Packages that are left over keep their holes.
+rationale_ko: >-
+  미러나 다운로드에 패키지를 끼워 넣을 수 있는 사람은 그 패키지를 설치하는 모든 호스트를 바꿀 수 있습니다. 서명은 패키지가 공급자가 만든 그대로임을 보장합니다. 쓰지 않는 패키지가 남아 있으면 취약점도 함께 남습니다.
+remediation: >-
+  Write the setting with the value 1 into [main] of /etc/dnf/dnf.conf (for example `localpkg_gpgcheck=1`), with nothing behind the value, and remove other lines for it.
+remediation_ko: >-
+  /etc/dnf/dnf.conf의 [main]에 해당 설정을 1로 적고(예: `localpkg_gpgcheck=1`) 값 뒤에는 아무것도 붙이지 마세요. 같은 설정의 다른 줄은 지우세요.
+applies: >-
+  params.setting != "" && dnf.present
+params:
+  setting: {type: string, default: "", description: "The setting that must be on: gpgcheck, localpkg_gpgcheck or clean_requirements_on_remove"}
+failure: >-
+  The setting that the profile names is not on in [main] of /etc/dnf/dnf.conf.
+expect: >-
+  dnf.settings[params.setting].value == "yes"
+tests:
+  - name: "on"
+    params: {setting: gpgcheck}
+    facts:
+      dnf: {present: true, settings: {gpgcheck: {value: "yes", explicit: true, source: "/etc/dnf/dnf.conf:2"}}, repositories: []}
+    want: PASS
+  - name: "off"
+    params: {setting: localpkg_gpgcheck}
+    facts:
+      dnf: {present: true, settings: {localpkg_gpgcheck: {value: "no", explicit: true, source: "/etc/dnf/dnf.conf:2"}}, repositories: []}
+    want: FAIL
+  - name: no line
+    params: {setting: localpkg_gpgcheck}
+    facts:
+      dnf: {present: true, settings: {localpkg_gpgcheck: {value: "", explicit: false, source: "no line"}}, repositories: []}
+    want: FAIL
+  - name: no boolean
+    params: {setting: gpgcheck}
+    facts:
+      dnf: {present: true, settings: {gpgcheck: {value: "invalid: not a boolean", explicit: true, source: "/etc/dnf/dnf.conf:2"}}, repositories: []}
+    want: FAIL
+  - name: the file cannot be read
+    params: {setting: gpgcheck}
+    input: unavailable
+    unavailable: [dnf]
+    facts:
+      dnf: {present: true, settings: {}, repositories: []}
+    want: ERROR
+  - name: no dnf
+    params: {setting: gpgcheck}
+    input: absent
+    facts:
+      dnf: {present: false, settings: {}, repositories: []}
+    want: NOT_APPLICABLE

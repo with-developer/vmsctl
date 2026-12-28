@@ -15,6 +15,18 @@ standard_controls: 445
 title: Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
 title_ko: Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 controls:
+  - id: RHEL-09-211030
+    title: The host boots to the command line
+    title_ko: 호스트가 명령줄 환경으로 부팅됨
+    severity: medium
+    area: services
+    checks: [services.default-target]
+  - id: RHEL-09-211035
+    title: rngd feeds the random numbers of the hardware to the kernel
+    title_ko: rngd가 하드웨어 난수를 커널에 공급함
+    severity: low
+    area: services
+    checks: [services.entropy-daemon]
   - id: RHEL-09-211040
     title: The systemd journal is running
     title_ko: systemd 저널이 실행 중임
@@ -286,6 +298,36 @@ controls:
     checks: [services.unit-masked]
     params:
       services.unit-masked: {unit: kdump.service}
+  - id: RHEL-09-214015
+    title: dnf checks the signatures of packages from repositories
+    title_ko: dnf가 저장소에서 받은 패키지의 서명을 검사함
+    severity: high
+    area: patches
+    checks: [packages.dnf-setting]
+    params:
+      packages.dnf-setting: {setting: gpgcheck}
+  - id: RHEL-09-214020
+    title: dnf checks the signatures of package files
+    title_ko: dnf가 패키지 파일의 서명을 검사함
+    severity: high
+    area: patches
+    checks: [packages.dnf-setting]
+    params:
+      packages.dnf-setting: {setting: localpkg_gpgcheck}
+  - id: RHEL-09-214025
+    title: dnf checks the signatures of the packages of every repository
+    title_ko: dnf가 모든 저장소의 패키지 서명을 검사함
+    severity: high
+    area: patches
+    checks: [packages.repositories-gpgcheck]
+  - id: RHEL-09-214035
+    title: dnf removes packages that nothing needs any more
+    title_ko: dnf가 더 필요하지 않은 패키지를 제거함
+    severity: low
+    area: patches
+    checks: [packages.dnf-setting]
+    params:
+      packages.dnf-setting: {setting: clean_requirements_on_remove}
   - id: RHEL-09-215010
     title: subscription-manager is installed
     title_ko: subscription-manager 패키지가 설치되어 있음
@@ -1093,6 +1135,12 @@ controls:
     checks: [services.unit-active]
     params:
       services.unit-active: {unit: firewalld.service}
+  - id: RHEL-09-251030
+    title: firewalld makes its rules with nftables
+    title_ko: firewalld가 nftables로 규칙을 만듦
+    severity: medium
+    area: services
+    checks: [firewall.firewalld-nftables]
   - id: RHEL-09-251045
     title: The BPF compiler of the kernel is hardened for all users
     title_ko: 커널의 BPF 컴파일러가 모든 사용자에 대해 보호됨
@@ -1117,6 +1165,12 @@ controls:
     checks: [services.unit-active]
     params:
       services.unit-active: {unit: chronyd.service}
+  - id: RHEL-09-252020
+    title: chronyd compares the clock with an approved time server every day
+    title_ko: chronyd가 승인된 시간 서버와 매일 시각을 비교함
+    severity: medium
+    area: logs
+    checks: [services.chrony-maxpoll, services.review-time-servers]
   - id: RHEL-09-252025
     title: chronyd does not answer time clients of the network
     title_ko: chronyd가 네트워크의 다른 호스트에 시각을 제공하지 않음
@@ -1133,6 +1187,46 @@ controls:
     checks: [services.chrony-port-closed]
     params:
       services.chrony-port-closed: {setting: cmdport}
+  - id: RHEL-09-252035
+    title: The host has at least two name servers
+    title_ko: 호스트에 이름 서버가 둘 이상 설정되어 있음
+    severity: medium
+    area: services
+    checks: [services.two-name-servers]
+  - id: RHEL-09-252040
+    title: NetworkManager has a DNS mode
+    title_ko: NetworkManager에 DNS 처리 방식이 지정되어 있음
+    severity: medium
+    area: services
+    checks: [services.network-manager-dns]
+  - id: RHEL-09-252050
+    title: Postfix takes mail from the hosts of its own networks alone
+    title_ko: Postfix가 자체 네트워크의 호스트에서만 메일을 받음
+    severity: medium
+    area: services
+    checks: [services.postfix-client-restrictions]
+  - id: RHEL-09-252060
+    title: root gets the mail for postmaster
+    title_ko: postmaster로 온 메일을 root가 받음
+    severity: medium
+    area: logs
+    checks: [services.postmaster-alias]
+  - id: RHEL-09-252070
+    title: There are no shosts.equiv files
+    title_ko: shosts.equiv 파일이 없음
+    severity: high
+    area: files
+    checks: [files.no-shosts]
+    params:
+      files.no-shosts: {name: shosts.equiv}
+  - id: RHEL-09-252075
+    title: There are no .shosts files
+    title_ko: .shosts 파일이 없음
+    severity: high
+    area: files
+    checks: [files.no-shosts]
+    params:
+      files.no-shosts: {name: .shosts}
   - id: RHEL-09-253010
     title: TCP SYN cookies are on
     title_ko: TCP SYN 쿠키가 켜져 있음
@@ -1443,6 +1537,34 @@ controls:
     params:
       ssh.setting: {setting: clientaliveinterval, pattern: "([1-9][0-9]?|[1-5][0-9][0-9]|600)s?|([1-9]|10)m"}
       ssh.match-setting: {setting: clientaliveinterval, pattern: "([1-9][0-9]?|[1-5][0-9][0-9]|600)s?|([1-9]|10)m"}
+  - id: RHEL-09-255105
+    title: The group of the SSH server's configuration is root
+    title_ko: SSH 서버 설정의 그룹이 root임
+    severity: medium
+    area: files
+    checks: [files.sshd-config-owned]
+    params:
+      files.sshd-config-owned: {what: group}
+  - id: RHEL-09-255110
+    title: root owns the SSH server's configuration
+    title_ko: SSH 서버 설정의 소유자가 root임
+    severity: medium
+    area: files
+    checks: [files.sshd-config-owned]
+    params:
+      files.sshd-config-owned: {what: owner}
+  - id: RHEL-09-255120
+    title: The private host keys of SSH are 0600 or stricter
+    title_ko: SSH 호스트 개인 키의 권한이 0600 이하임
+    severity: medium
+    area: files
+    checks: [files.ssh-private-keys-mode]
+  - id: RHEL-09-255125
+    title: The public host keys of SSH are 0644 or stricter
+    title_ko: SSH 호스트 공개 키의 권한이 0644 이하임
+    severity: medium
+    area: files
+    checks: [files.ssh-public-keys-mode]
   - id: RHEL-09-255135
     title: SSH does not accept GSSAPI authentication
     title_ko: SSH가 GSSAPI 인증을 받지 않음

@@ -1,0 +1,44 @@
+id: files.ssh-public-keys-mode
+version: 1
+title: Only the owner can change the public keys of the SSH server
+title_ko: SSH 서버의 공개 키를 소유자만 바꿀 수 있음
+severity: medium
+description: >-
+  Checks that every file /etc/ssh/*.pub has mode 0644 or stricter. Public keys in other directories are not looked at. Not applicable without such a file.
+description_ko: >-
+  /etc/ssh/*.pub 파일의 권한이 모두 0644 이하인지 확인합니다. 다른 디렉터리의 공개 키는 보지 않습니다. 해당하는 파일이 없으면 해당하지 않습니다.
+rationale: >-
+  Administrators copy the public key to the clients that are to trust this server. Whoever changes it can have them trust another one.
+rationale_ko: >-
+  관리자는 이 서버를 신뢰할 클라이언트에 공개 키를 복사합니다. 공개 키를 바꿀 수 있는 사람은 다른 서버를 신뢰하게 만들 수 있습니다.
+remediation: >-
+  Run `chmod 0644` on each listed file, and compare it with its private key (`ssh-keygen -y -f <key>`).
+remediation_ko: >-
+  나열된 파일마다 `chmod 0644`를 실행하고 개인 키와 맞는지 비교하세요(`ssh-keygen -y -f <키>`).
+file:
+  paths: ["/etc/ssh/*.pub"]
+  mode: "0644"
+  missing: not_applicable
+  no_match: not_applicable
+tests:
+  - name: the mode is the allowed one
+    files:
+      /etc/ssh/ssh_host_ed25519_key.pub: {mode: "0644"}
+    want: PASS
+  - name: fewer permissions
+    files:
+      /etc/ssh/ssh_host_ed25519_key.pub: {mode: "0400"}
+    want: PASS
+  - name: more permissions
+    files:
+      /etc/ssh/ssh_host_ed25519_key.pub: {mode: "0664"}
+    want: FAIL
+  - name: no key
+    input: absent
+    want: NOT_APPLICABLE
+  - name: the directory cannot be read
+    input: unavailable
+    files:
+      /etc/ssh: {type: dir, mode: "0700", error: permission}
+      /etc/ssh/ssh_host_ed25519_key.pub: {mode: "0400"}
+    want: ERROR

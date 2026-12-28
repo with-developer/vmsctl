@@ -1,0 +1,56 @@
+id: services.chrony-maxpoll
+version: 1
+title: chronyd asks its time servers at least once a day
+title_ko: chronyd가 시간 서버에 하루에 한 번 이상 시각을 확인함
+severity: medium
+description: >-
+  Checks that /etc/chrony.conf has a line `server`, and that each line `server`, `pool` and `peer` sets `maxpoll` to 16 or less (2^16 seconds are about 18 hours). The files of `include` and `confdir` count too, and so do those of `sourcedir`, where the time servers of DHCP are. A `minpoll` above
+  `maxpoll` counts in its place. The default of `maxpoll` is 10, but a line without it fails. A line with an option that chronyd does not know fails, as chronyd does not start with it. `noselect` alone is no server to take the time from.
+  When chronyd is started with another file or with settings on its command line, the result is an error. Not applicable without chrony, and to a container image.
+description_ko: >-
+  /etc/chrony.conf에 `server` 줄이 있고, `server`, `pool`, `peer` 줄마다 `maxpoll`이 16 이하인지 확인합니다(2^16초는 약 18시간). `include`와 `confdir`의 파일, 그리고 DHCP가 알려 준 시간 서버가 들어가는 `sourcedir`의 파일도 봅니다. `minpoll`이 `maxpoll`보다 크면 그 값으로 봅니다.
+  `maxpoll`의 기본값은 10이지만 적지 않은 줄은 실패합니다. chronyd가 모르는 옵션이 있는 줄도 chronyd가 시작되지 않으므로 실패합니다. `noselect`만 있는 서버는 시각을 가져오는 서버로 보지 않습니다. chronyd가 다른 설정 파일이나 명령줄에 적은 설정으로 시작되면 결과는 오류입니다. chrony가 없는 호스트와
+  컨테이너 이미지에는 해당하지 않습니다.
+rationale: >-
+  A clock that nobody compares drifts by seconds a day. Logs of several hosts cannot be put in order then, and certificates and logins with a time in them fail.
+rationale_ko: >-
+  비교하지 않는 시계는 하루에 몇 초씩 어긋납니다. 그러면 여러 호스트의 로그를 시간순으로 맞출 수 없고, 시각을 쓰는 인증서와 로그인이 실패합니다.
+remediation: >-
+  Write a line for each time server into /etc/chrony.conf, such as `server ntp.example.com iburst maxpoll 16`, give `pool` and `peer` lines a `maxpoll` too or remove them, and restart chronyd (`systemctl restart chronyd`). Without `sourcedir /run/chrony-dhcp` the servers of DHCP
+  are not used.
+remediation_ko: >-
+  시간 서버마다 /etc/chrony.conf에 `server ntp.example.com iburst maxpoll 16`처럼 적고, `pool`과 `peer` 줄에도 `maxpoll`을 넣거나 지운 뒤 chronyd를 다시 시작하세요(`systemctl restart chronyd`). `sourcedir /run/chrony-dhcp`를 빼면 DHCP가 알려 준 서버는 쓰지 않습니다.
+applies: >-
+  !target.image && chrony.present
+violations:
+  over: chrony.source_problems
+  as: p
+  where: "true"
+  key: p
+  text: p
+  allow_empty: true
+tests:
+  - name: a server that is asked often enough
+    facts:
+      chrony: {present: true, source_problems: []}
+    want: PASS
+  - name: one without maxpoll
+    facts:
+      chrony: {present: true, source_problems: ["the line `server` (/etc/chrony.conf:4) does not set maxpoll"]}
+    want: FAIL
+  - name: a file that cannot be read
+    input: incomplete
+    incomplete: [chrony]
+    facts:
+      chrony: {present: true, source_problems: []}
+    want: ERROR
+  - name: no chrony
+    input: absent
+    facts:
+      chrony: {present: false, source_problems: []}
+    want: NOT_APPLICABLE
+  - name: a container image
+    facts:
+      target: {image: true}
+      chrony: {present: true, source_problems: []}
+    want: NOT_APPLICABLE

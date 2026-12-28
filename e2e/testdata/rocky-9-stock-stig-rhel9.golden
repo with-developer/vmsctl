@@ -1,6 +1,23 @@
 os: Rocky Linux 9.8 (Blue Onyx) (id rocky, version 9.8, family rhel, supported true)
-profile stig-rhel9 revision 5: FAIL 169 ERROR 2 PASS 61 NOT_APPLICABLE 75 (and 43 controls of the kernel of the host) (and 1 controls of the firewall, updates and access control of a host)
+profile stig-rhel9 revision 5: FAIL 173 ERROR 2 PASS 67 NOT_APPLICABLE 82 (and 43 controls of the kernel of the host) (and 2 controls of the firewall, updates and access control of a host)
 collector boot: ok, complete false  [no entry of a boot menu was found in /boot/loader/entries or /boot/grub2/grub.cfg]
+
+RHEL-09-211030 FAIL
+  services.default-target FAIL
+    - The default target of systemd is not multi-user.target.
+    - services.units["default.target"].alias_of: not set
+    - services.units["multi-user.target"].alias_of: not set
+    - services.units["multi-user.target"].file: not set
+    - services.units["multi-user.target"].masked: not set
+
+RHEL-09-211035 FAIL
+  services.entropy-daemon FAIL
+    - crypto_policy.settings["fips_enabled"] = "0" (default)  [/proc/sys/crypto/fips_enabled does not exist: the kernel has no FIPS mode]
+    - rngd.service is not running, or is not enabled, is masked or does not exist.
+    - services.active["rngd.service"]: not set
+    - services.units["rngd.service"].enabled: not set
+    - services.units["rngd.service"].masked: not set
+    - target.live = true
 
 RHEL-09-211040 FAIL
   services.unit-active FAIL
@@ -143,6 +160,22 @@ RHEL-09-213115 FAIL
   services.unit-masked FAIL
     - The unit that the profile forbids is not masked.
     - services.units["kdump.service"].masked: not set
+
+RHEL-09-214015 PASS
+  packages.dnf-setting PASS
+    - dnf.settings["gpgcheck"] = "yes" (explicit)  [/etc/dnf/dnf.conf:2]
+
+RHEL-09-214020 FAIL
+  packages.dnf-setting FAIL
+    - dnf.settings["localpkg_gpgcheck"] = "" (default)  [no line in [main] of /etc/dnf/dnf.conf sets localpkg_gpgcheck]
+    - The setting that the profile names is not on in [main] of /etc/dnf/dnf.conf.
+
+RHEL-09-214025 PASS
+  packages.repositories-gpgcheck PASS
+
+RHEL-09-214035 PASS
+  packages.dnf-setting PASS
+    - dnf.settings["clean_requirements_on_remove"] = "yes" (explicit)  [/etc/dnf/dnf.conf:4]
 
 RHEL-09-215010 FAIL
   packages.installed FAIL
@@ -617,6 +650,9 @@ RHEL-09-251015 FAIL
     - services.units["firewalld.service"].masked: not set
     - target.live = true
 
+RHEL-09-251030 (the firewall, updates and access control of a host)
+  firewall.firewalld-nftables
+
 RHEL-09-251045 (the kernel of the host)
   sysctl.parameter
 
@@ -634,6 +670,15 @@ RHEL-09-252015 FAIL
     - services.units["chronyd.service"].masked: not set
     - target.live = true
 
+RHEL-09-252020 NOT_APPLICABLE
+  services.chrony-maxpoll NOT_APPLICABLE: applies is false: !target.image && chrony.present
+    - chrony.present = false
+    - target.image = false
+  services.review-time-servers NOT_APPLICABLE: applies is false: !target.image && chrony.present && size(chrony.sources) > 0
+    - chrony.present = false
+    - chrony.sources = []
+    - target.image = false
+
 RHEL-09-252025 NOT_APPLICABLE
   services.chrony-port-closed NOT_APPLICABLE: applies is false: params.setting != "" && !target.image && chrony.present
     - chrony.present = false
@@ -643,6 +688,31 @@ RHEL-09-252030 NOT_APPLICABLE
   services.chrony-port-closed NOT_APPLICABLE: applies is false: params.setting != "" && !target.image && chrony.present
     - chrony.present = false
     - target.image = false
+
+RHEL-09-252035 FAIL
+  services.two-name-servers FAIL
+    - /etc/resolv.conf has fewer than two different name servers.
+    - resolver.usable = 1
+
+RHEL-09-252040 NOT_APPLICABLE
+  services.network-manager-dns NOT_APPLICABLE: applies is false: !target.image && network_manager.present
+    - network_manager.present = false
+    - target.image = false
+
+RHEL-09-252050 NOT_APPLICABLE
+  services.postfix-client-restrictions NOT_APPLICABLE: applies is false: !target.image && postfix.present
+    - postfix.present = false
+    - target.image = false
+
+RHEL-09-252060 PASS
+  services.postmaster-alias PASS
+    - mail_aliases.settings["postmaster"] = "root" (explicit)  [/etc/aliases:12]
+
+RHEL-09-252070 PASS
+  files.no-shosts PASS
+
+RHEL-09-252075 PASS
+  files.no-shosts PASS
 
 RHEL-09-253010 (the kernel of the host)
   sysctl.syncookies
@@ -829,6 +899,22 @@ RHEL-09-255100 NOT_APPLICABLE
     - sshd.present = false
   ssh.review-other-server NOT_APPLICABLE: applies is false: other_ssh.servers.size() > 0
     - other_ssh.servers = []
+
+RHEL-09-255105 NOT_APPLICABLE
+  files.sshd-config-owned NOT_APPLICABLE: applies is false: params.what != "" && system_files.has_sshd_config
+    - system_files.has_sshd_config = false
+
+RHEL-09-255110 NOT_APPLICABLE
+  files.sshd-config-owned NOT_APPLICABLE: applies is false: params.what != "" && system_files.has_sshd_config
+    - system_files.has_sshd_config = false
+
+RHEL-09-255120 NOT_APPLICABLE
+  files.ssh-private-keys-mode NOT_APPLICABLE: no matching files exist
+    - /etc/ssh/*_key: no matching files  [/etc/ssh/*_key]
+
+RHEL-09-255125 NOT_APPLICABLE
+  files.ssh-public-keys-mode NOT_APPLICABLE: no matching files exist
+    - /etc/ssh/*.pub: no matching files  [/etc/ssh/*.pub]
 
 RHEL-09-255135 NOT_APPLICABLE
   ssh.setting NOT_APPLICABLE: applies is false: params.setting != "" && params.pattern != "" && sshd.present

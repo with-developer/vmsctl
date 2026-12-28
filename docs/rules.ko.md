@@ -1954,6 +1954,8 @@ Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 
 | 점검 항목 | 심각도 | 제목 | 점검 |
 |---|---|---|---|
+| RHEL-09-211030 | 중간 | 호스트가 명령줄 환경으로 부팅됨 | [`services.default-target`](#servicesdefault-target) |
+| RHEL-09-211035 | 낮음 | rngd가 하드웨어 난수를 커널에 공급함 | [`services.entropy-daemon`](#servicesentropy-daemon) |
 | RHEL-09-211040 | 중간 | systemd 저널이 실행 중임 | [`services.unit-active`](#servicesunit-active) |
 | RHEL-09-211045 | 높음 | Ctrl-Alt-Delete를 연달아 눌러도 호스트가 재부팅되지 않음 | [`services.systemd-setting`](#servicessystemd-setting) |
 | RHEL-09-211050 | 높음 | Ctrl-Alt-Delete로 호스트가 재부팅되지 않음 | [`services.unit-masked`](#servicesunit-masked) |
@@ -1988,6 +1990,10 @@ Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 | RHEL-09-213105 | 중간 | 사용자 네임스페이스가 꺼져 있음 | [`sysctl.parameter`](#sysctlparameter) |
 | RHEL-09-213110 | 중간 | 메모리의 데이터를 코드로 실행할 수 없음 | [`kernel.processor-nx`](#kernelprocessor-nx), [`kernel.no-boot-argument`](#kernelno-boot-argument) |
 | RHEL-09-213115 | 중간 | kdump를 시작할 수 없음 | [`services.unit-masked`](#servicesunit-masked) |
+| RHEL-09-214015 | 높음 | dnf가 저장소에서 받은 패키지의 서명을 검사함 | [`packages.dnf-setting`](#packagesdnf-setting) |
+| RHEL-09-214020 | 높음 | dnf가 패키지 파일의 서명을 검사함 | [`packages.dnf-setting`](#packagesdnf-setting) |
+| RHEL-09-214025 | 높음 | dnf가 모든 저장소의 패키지 서명을 검사함 | [`packages.repositories-gpgcheck`](#packagesrepositories-gpgcheck) |
+| RHEL-09-214035 | 낮음 | dnf가 더 필요하지 않은 패키지를 제거함 | [`packages.dnf-setting`](#packagesdnf-setting) |
 | RHEL-09-215010 | 중간 | subscription-manager 패키지가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-215015 | 높음 | FTP 서버(vsftpd)가 설치되어 있지 않음 | [`packages.absent`](#packagesabsent) |
 | RHEL-09-215020 | 중간 | sendmail이 설치되어 있지 않음 | [`packages.absent`](#packagesabsent) |
@@ -2091,11 +2097,19 @@ Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 | RHEL-09-232270 | 중간 | /etc/shadow에 root만 접근할 수 있음(모드 0000) | [`files.path-perms`](#filespath-perms) |
 | RHEL-09-251010 | 중간 | firewalld가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-251015 | 중간 | firewalld가 실행 중임 | [`services.unit-active`](#servicesunit-active) |
+| RHEL-09-251030 | 중간 | firewalld가 nftables로 규칙을 만듦 | [`firewall.firewalld-nftables`](#firewallfirewalld-nftables) |
 | RHEL-09-251045 | 중간 | 커널의 BPF 컴파일러가 모든 사용자에 대해 보호됨 | [`sysctl.parameter`](#sysctlparameter) |
 | RHEL-09-252010 | 중간 | chrony가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-252015 | 중간 | chronyd가 실행 중임 | [`services.unit-active`](#servicesunit-active) |
+| RHEL-09-252020 | 중간 | chronyd가 승인된 시간 서버와 매일 시각을 비교함 | [`services.chrony-maxpoll`](#serviceschrony-maxpoll), [`services.review-time-servers`](#servicesreview-time-servers) |
 | RHEL-09-252025 | 낮음 | chronyd가 네트워크의 다른 호스트에 시각을 제공하지 않음 | [`services.chrony-port-closed`](#serviceschrony-port-closed) |
 | RHEL-09-252030 | 낮음 | chronyd가 네트워크로 명령을 받지 않음 | [`services.chrony-port-closed`](#serviceschrony-port-closed) |
+| RHEL-09-252035 | 중간 | 호스트에 이름 서버가 둘 이상 설정되어 있음 | [`services.two-name-servers`](#servicestwo-name-servers) |
+| RHEL-09-252040 | 중간 | NetworkManager에 DNS 처리 방식이 지정되어 있음 | [`services.network-manager-dns`](#servicesnetwork-manager-dns) |
+| RHEL-09-252050 | 중간 | Postfix가 자체 네트워크의 호스트에서만 메일을 받음 | [`services.postfix-client-restrictions`](#servicespostfix-client-restrictions) |
+| RHEL-09-252060 | 중간 | postmaster로 온 메일을 root가 받음 | [`services.postmaster-alias`](#servicespostmaster-alias) |
+| RHEL-09-252070 | 높음 | shosts.equiv 파일이 없음 | [`files.no-shosts`](#filesno-shosts) |
+| RHEL-09-252075 | 높음 | .shosts 파일이 없음 | [`files.no-shosts`](#filesno-shosts) |
 | RHEL-09-253010 | 중간 | TCP SYN 쿠키가 켜져 있음 | [`sysctl.syncookies`](#sysctlsyncookies) |
 | RHEL-09-253015 | 중간 | IPv4: ICMP 리다이렉트를 받지 않음 | [`sysctl.parameter`](#sysctlparameter) |
 | RHEL-09-253020 | 중간 | IPv4: 소스 라우팅 패킷을 받지 않음 | [`sysctl.parameter`](#sysctlparameter) |
@@ -2134,6 +2148,10 @@ Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 | RHEL-09-255090 | 중간 | SSH가 일정한 데이터양과 시간이 지나면 세션 키를 새로 만듦 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
 | RHEL-09-255095 | 중간 | SSH가 클라이언트 확인에 한 번 응답이 없으면 연결을 끊음 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
 | RHEL-09-255100 | 중간 | SSH가 응답 없는 클라이언트를 10분 안에 확인함 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| RHEL-09-255105 | 중간 | SSH 서버 설정의 그룹이 root임 | [`files.sshd-config-owned`](#filessshd-config-owned) |
+| RHEL-09-255110 | 중간 | SSH 서버 설정의 소유자가 root임 | [`files.sshd-config-owned`](#filessshd-config-owned) |
+| RHEL-09-255120 | 중간 | SSH 호스트 개인 키의 권한이 0600 이하임 | [`files.ssh-private-keys-mode`](#filesssh-private-keys-mode) |
+| RHEL-09-255125 | 중간 | SSH 호스트 공개 키의 권한이 0644 이하임 | [`files.ssh-public-keys-mode`](#filesssh-public-keys-mode) |
 | RHEL-09-255135 | 중간 | SSH가 GSSAPI 인증을 받지 않음 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
 | RHEL-09-255140 | 중간 | SSH가 Kerberos로 비밀번호를 확인하지 않음 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
 | RHEL-09-255145 | 중간 | SSH가 .rhosts 파일을 무시함 | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
@@ -2720,6 +2738,20 @@ cron 설정 파일과 디렉터리의 소유자가 root임 — 심각도 중간,
 - `kind` (string, 기본값 ``): The kind of mount: nfs, partition or removable
 - `option` (string, 기본값 `nodev`): The option they must have: nodev, nosuid or noexec
 
+#### `files.no-shosts`
+
+호스트 이름만으로 SSH 로그인을 허용하는 파일이 없음 — 심각도 높음, 위반하는 것을 나열합니다.
+
+매개변수 `name`이 가리키는 이름(shosts.equiv 또는 .shosts)의 파일을 모든 로컬 파일 시스템에서 찾습니다. 종류와 내용은 따지지 않습니다. 어느 이름인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. 네트워크 파일 시스템은 응답하지 않을 수 있어 보지 않으며, 이때 파일이 발견되지 않으면 결과는 오류입니다. root만 들어갈 수 있는 컨테이너 엔진의 저장소는 보지 않습니다.
+
+**이유.** 호스트 기반 인증을 쓰면 sshd는 이런 파일에 적힌 호스트에서 온 사용자를 비밀번호나 개인 키 없이 로그인시킵니다.
+
+**조치 방법.** 나열된 파일을 누가 만들었는지 확인하고 삭제하세요.
+
+**매개변수** (설명은 영어).
+
+- `name` (string, 프로파일이 지정, 필수): The name of the files: shosts.equiv or .shosts. 쓸 수 있는 값: `shosts.equiv`, `.shosts`
+
 #### `files.passwd-perms`
 
 /etc/passwd는 root 소유, 다른 사용자 쓰기 금지 — 심각도 높음, 파일의 메타데이터를 읽습니다.
@@ -2771,6 +2803,50 @@ cron 설정 파일과 디렉터리의 소유자가 root임 — 심각도 중간,
 **이유.** /etc/shadow의 비밀번호 해시는 읽을 수 있는 사람이 오프라인으로 크래킹할 수 있습니다.
 
 **조치 방법.** `chown root /etc/shadow`와 `chmod 400 /etc/shadow`를 실행하세요.
+
+#### `files.ssh-private-keys-mode`
+
+SSH 서버의 개인 키를 소유자만 읽을 수 있음 — 심각도 중간, 파일의 메타데이터를 읽습니다.
+
+/etc/ssh/*_key 파일의 권한이 모두 0600 이하인지 확인합니다. Enterprise Linux 9가 키에 주는 ssh_keys 그룹의 0640은 여기서 실패하며, files.ssh-host-keys-perms는 이를 허용합니다. 권한만 읽고 키 내용은 읽지 않습니다. HostKey 줄이 가리키는 다른 위치의 키는 보지 않습니다. 해당하는 파일이 없으면 해당하지 않습니다.
+
+**이유.** 호스트 개인 키를 읽을 수 있는 사람은 이 서버로 위장할 수 있습니다.
+
+**조치 방법.** 나열된 키마다 `chmod 0600`을 실행하고 sshd를 다시 시작하세요. 이렇게 하면 Enterprise Linux 9에서 이 호스트의 호스트 기반 로그인에 쓰는 ssh-keysign이 키를 읽지 못합니다.
+
+#### `files.ssh-public-keys-mode`
+
+SSH 서버의 공개 키를 소유자만 바꿀 수 있음 — 심각도 중간, 파일의 메타데이터를 읽습니다.
+
+/etc/ssh/*.pub 파일의 권한이 모두 0644 이하인지 확인합니다. 다른 디렉터리의 공개 키는 보지 않습니다. 해당하는 파일이 없으면 해당하지 않습니다.
+
+**이유.** 관리자는 이 서버를 신뢰할 클라이언트에 공개 키를 복사합니다. 공개 키를 바꿀 수 있는 사람은 다른 서버를 신뢰하게 만들 수 있습니다.
+
+**조치 방법.** 나열된 파일마다 `chmod 0644`를 실행하고 개인 키와 맞는지 비교하세요(`ssh-keygen -y -f <키>`).
+
+#### `files.sshd-config-owned`
+
+SSH 서버 설정과 그 디렉터리의 모든 파일이 root 소유임 — 심각도 중간, 위반하는 것을 나열합니다.
+
+/etc/ssh/sshd_config, /etc/ssh/sshd_config.d와 그 아래 모든 파일의 소유자나 그룹이 root인지 확인합니다. 어느 쪽을 볼지는 매개변수 `what`이 정합니다. sshd가 읽지 않는 파일도 포함하며, 심볼릭 링크는 링크와 그 대상을 모두 봅니다. 어느 쪽인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. Include 줄이 가리키는 다른 위치의 파일은 보지 않습니다. 둘 다 없으면 해당하지 않습니다.
+
+**이유.** SSH 서버 설정을 바꿀 수 있는 사람은 누가 로그인할 수 있는지 정하고, sshd가 root 권한으로 프로그램을 실행하게 할 수 있습니다.
+
+**조치 방법.** `chown -R root:root /etc/ssh/sshd_config /etc/ssh/sshd_config.d`를 실행하고 나열된 파일의 내용을 확인하세요.
+
+**매개변수** (설명은 영어).
+
+- `what` (string, 프로파일이 지정, 필수): What must be root: owner or group. 쓸 수 있는 값: `owner`, `group`
+
+#### `firewall.firewalld-nftables`
+
+firewalld가 nftables로 규칙을 만듦 — 심각도 중간, 식을 평가합니다.
+
+/etc/firewalld/firewalld.conf에 `FirewallBackend=nftables`가 있는지 확인합니다. firewalld처럼 첫 줄로 판정합니다. 기본값은 인정하지 않으며, firewalld가 모르는 값도 실제로는 nftables를 쓰게 되지만 인정하지 않습니다. 다른 설정을 가리킬 수 있는 옵션으로 firewalld가 시작되면 결과는 오류입니다. 접속 횟수를 제한하는 규칙이 있는지는 보지 않습니다. firewalld가 없는 호스트와 컨테이너 이미지에는 해당하지 않습니다.
+
+**이유.** Enterprise Linux 9에서 iptables는 더 이상 권장되지 않습니다. nftables는 규칙을 한 번에 바꾸며, 요청이 몰릴 때 필요한 접속 제한 기능을 제공합니다.
+
+**조치 방법.** /etc/firewalld/firewalld.conf에 `FirewallBackend=nftables`를 적고 같은 설정의 다른 줄은 지운 뒤 firewalld를 다시 시작하세요(`systemctl restart firewalld`).
 
 #### `homes.exists`
 
@@ -2872,6 +2948,20 @@ SELinux는 /etc/selinux/config가 SELINUX=enforcing으로 설정되어 있는지
 - `package_2` (string, 기본값 ``): Another package of the same service that must not be installed
 - `package_3` (string, 기본값 ``): A third package of the same service that must not be installed
 
+#### `packages.dnf-setting`
+
+점검 항목이 요구하는 dnf 설정이 켜져 있음 — 심각도 높음, 식을 평가합니다.
+
+매개변수 `setting`이 가리키는 /etc/dnf/dnf.conf [main]의 설정이 켜져 있는지 확인합니다. `gpgcheck`는 저장소에서 받은 패키지의 서명을, `localpkg_gpgcheck`는 직접 지정한 패키지 파일의 서명을 검사하고, `clean_requirements_on_remove`는 더 필요하지 않은 패키지를 함께 제거합니다. 마지막 줄로 판정하며 dnf는 1, true, yes, on을 대소문자 구분 없이 같게 봅니다. 기본값은 인정하지 않습니다. 어느 설정인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. `--nogpgcheck` 같은 명령줄 옵션은 보지 않습니다. dnf가 없으면 해당하지 않습니다.
+
+**이유.** 미러나 다운로드에 패키지를 끼워 넣을 수 있는 사람은 그 패키지를 설치하는 모든 호스트를 바꿀 수 있습니다. 서명은 패키지가 공급자가 만든 그대로임을 보장합니다. 쓰지 않는 패키지가 남아 있으면 취약점도 함께 남습니다.
+
+**조치 방법.** /etc/dnf/dnf.conf의 [main]에 해당 설정을 1로 적고(예: `localpkg_gpgcheck=1`) 값 뒤에는 아무것도 붙이지 마세요. 같은 설정의 다른 줄은 지우세요.
+
+**매개변수** (설명은 영어).
+
+- `setting` (string, 기본값 ``): The setting that must be on: gpgcheck, localpkg_gpgcheck or clean_requirements_on_remove
+
 #### `packages.installed`
 
 점검 항목이 요구하는 패키지가 설치되어 있음 — 심각도 중간, 식을 평가합니다.
@@ -2886,6 +2976,16 @@ SELinux는 /etc/selinux/config가 SELINUX=enforcing으로 설정되어 있는지
 
 - `package` (string, 기본값 ``): The name of the package that must be installed
 
+#### `packages.repositories-gpgcheck`
+
+dnf가 모든 저장소의 패키지 서명을 검사함 — 심각도 높음, 위반하는 것을 나열합니다.
+
+dnf의 .repo 파일(/etc/yum.repos.d, 또는 /etc/dnf/dnf.conf의 `reposdir`가 가리키는 곳)과 dnf.conf에 있는 저장소마다 `gpgcheck`가 켜져 있는지 확인합니다. 이 줄이 없으면 [main]의 설정이 적용되더라도 실패하고, 꺼 둔 저장소도 `--enablerepo`로 한 번만 켤 수 있으므로 실패합니다. 여러 파일에 있는 저장소는 모든 절을 봅니다. 저장소 이름만 보여 주고 주소는 보여 주지 않습니다. dnf가 없으면 해당하지 않습니다.
+
+**이유.** 저장소의 설정은 전체 설정보다 우선하므로, 한 줄만으로 그 저장소의 패키지가 서명 검사 없이 설치될 수 있습니다.
+
+**조치 방법.** 나열된 저장소의 절마다 `gpgcheck=1`을 적고, `gpgkey=`에 공급자의 키를 지정하세요.
+
 #### `services.bind-crypto-policy`
 
 BIND가 시스템 전체 암호 정책을 사용함 — 심각도 높음, 식을 평가합니다.
@@ -2895,6 +2995,16 @@ BIND의 options가 시스템 전체 암호 정책의 파일인 /etc/crypto-polic
 **이유.** 이 파일이 없으면 BIND는 SHA-1을 쓰는 것처럼 정책에서 금지한 알고리즘의 DNSSEC 서명도 받아들입니다.
 
 **조치 방법.** /etc/named.conf(BIND를 다른 파일로 시작하면 그 파일)의 `options` 블록에 `include "/etc/crypto-policies/back-ends/bind.config";`를 추가하고 BIND를 다시 시작하세요.
+
+#### `services.chrony-maxpoll`
+
+chronyd가 시간 서버에 하루에 한 번 이상 시각을 확인함 — 심각도 중간, 위반하는 것을 나열합니다.
+
+/etc/chrony.conf에 `server` 줄이 있고, `server`, `pool`, `peer` 줄마다 `maxpoll`이 16 이하인지 확인합니다(2^16초는 약 18시간). `include`와 `confdir`의 파일, 그리고 DHCP가 알려 준 시간 서버가 들어가는 `sourcedir`의 파일도 봅니다. `minpoll`이 `maxpoll`보다 크면 그 값으로 봅니다. `maxpoll`의 기본값은 10이지만 적지 않은 줄은 실패합니다. chronyd가 모르는 옵션이 있는 줄도 chronyd가 시작되지 않으므로 실패합니다. `noselect`만 있는 서버는 시각을 가져오는 서버로 보지 않습니다. chronyd가 다른 설정 파일이나 명령줄에 적은 설정으로 시작되면 결과는 오류입니다. chrony가 없는 호스트와 컨테이너 이미지에는 해당하지 않습니다.
+
+**이유.** 비교하지 않는 시계는 하루에 몇 초씩 어긋납니다. 그러면 여러 호스트의 로그를 시간순으로 맞출 수 없고, 시각을 쓰는 인증서와 로그인이 실패합니다.
+
+**조치 방법.** 시간 서버마다 /etc/chrony.conf에 `server ntp.example.com iburst maxpoll 16`처럼 적고, `pool`과 `peer` 줄에도 `maxpoll`을 넣거나 지운 뒤 chronyd를 다시 시작하세요(`systemctl restart chronyd`). `sourcedir /run/chrony-dhcp`를 빼면 DHCP가 알려 준 서버는 쓰지 않습니다.
 
 #### `services.chrony-port-closed`
 
@@ -2929,6 +3039,16 @@ FIPS 암호 정책을 덮어쓰는 것이 없음 — 심각도 높음, 위반하
 **이유.** 파일 하나만 바꿔도 정책 이름은 FIPS인 채로 프로그램 하나가 다른 알고리즘을 쓰게 됩니다.
 
 **조치 방법.** /etc/crypto-policies/local.d와 /etc/crypto-policies/policies에서 정책을 바꾸는 파일을 지우고, 패키지의 파일이 바뀌었으면 다시 설치한 뒤(`dnf reinstall crypto-policies`) `update-crypto-policies --set FIPS`를 실행하세요.
+
+#### `services.default-target`
+
+호스트가 명령줄 환경으로 부팅됨 — 심각도 중간, 식을 평가합니다.
+
+`systemctl get-default`가 보여 주는 systemd의 기본 target이 multi-user.target인지 확인합니다. /etc/systemd/system의 default.target, 없으면 패키지의 default.target이 multi-user.target이나 runlevel3.target을 가리키는 심볼릭 링크여야 합니다. 한 번의 부팅을 위해 커널 명령줄에 적는 target(`systemd.unit=`)은 보지 않습니다. systemd가 없는 호스트와 컨테이너 이미지에는 해당하지 않습니다.
+
+**이유.** 그래픽 로그인 화면은 root 권한으로 실행되며 콘솔 앞의 누구에게나 열려 있는 큰 프로그램입니다. 서버에는 필요하지 않습니다.
+
+**조치 방법.** `systemctl set-default multi-user.target`을 실행하세요. 그래픽 화면이 필요한 호스트라면 이유를 적어 예외로 등록하세요.
 
 #### `services.desktop-automatic-login`
 
@@ -2979,6 +3099,26 @@ dconf 데이터베이스가 설정 파일을 마지막으로 바꾼 뒤에 만�
 
 **조치 방법.** 무엇이 바뀌었는지 확인한 뒤 `dconf update`를 실행하세요.
 
+#### `services.entropy-daemon`
+
+rngd가 하드웨어 난수를 커널에 공급함 — 심각도 낮음, 식을 평가합니다.
+
+실행 중인 호스트에서 rngd.service가 활성 상태인지, 그리고 활성화되어 있고 마스크되어 있지 않아 다음 부팅에도 시작하는지 확인합니다. 커널이 FIPS 모드로 동작하면 패키지의 유닛이 시작되지 않으므로 해당하지 않습니다. 마운트한 루트에서는 부팅할 때 시작하는지만 보며, FIPS 모드인지 알 수 없으므로 시작하지 않는 유닛은 오류입니다. systemd가 없는 호스트와 컨테이너 이미지에는 해당하지 않습니다.
+
+**이유.** 키의 강도는 키를 만들 때 쓴 난수에 달려 있습니다. rngd는 프로세서나 전용 칩의 난수를 커널이 모은 값에 더합니다. 가상 머신은 시작 직후에 커널이 모은 값이 적습니다.
+
+**조치 방법.** `dnf install rng-tools`와 `systemctl enable --now rngd`를 실행하세요. 계속 실행되지 않으면 `systemctl status rngd`에서 이유를 확인하세요. 가상 머신에 난수 장치가 없을 수 있습니다(virtio-rng 장치 추가).
+
+#### `services.network-manager-dns`
+
+NetworkManager에 DNS 처리 방식이 지정되어 있음 — 심각도 중간, 식을 평가합니다.
+
+NetworkManager 설정의 [main]에 있는 `dns`가 default, none, systemd-resolved 가운데 하나인지 `NetworkManager --print-config`가 보여 주는 값으로 확인합니다. /etc/NetworkManager/NetworkManager.conf와 그 뒤에 읽는 conf.d의 파일, 그 앞에 읽는 패키지와 /run의 파일을 모두 봅니다. 이 줄이 없으면 NetworkManager가 스스로 고르지만 실패로 판정합니다. 조건([.config])이 맞을 때만 적용되는 파일이 이 값을 정하거나 다른 설정을 가리키는 옵션으로 시작되면 결과는 오류입니다. NetworkManager가 없는 호스트와 컨테이너 이미지에는 해당하지 않습니다.
+
+**이유.** 이 설정은 누가 /etc/resolv.conf를 쓰는지 정합니다. 명시해 두면 네트워크나 패키지가 바뀌어도 이름 서버가 모르는 사이에 바뀌지 않습니다.
+
+**조치 방법.** /etc/NetworkManager/NetworkManager.conf의 [main]에 `dns=default`, `dns=none`, `dns=systemd-resolved` 가운데 하나를 적고 conf.d의 파일에서는 이 설정을 지운 뒤 `systemctl reload NetworkManager`를 실행하세요. `none`이면 /etc/resolv.conf를 직접 관리해야 합니다.
+
 #### `services.no-automount`
 
 자동 마운터(autofs) 미사용 — 심각도 높음, 위반하는 것을 나열합니다.
@@ -2988,6 +3128,26 @@ dconf 데이터베이스가 설정 파일을 마지막으로 바꾼 뒤에 만�
 **이유.** 자동 마운터는 접근할 때 파일 시스템을 마운트하므로, 로컬이나 원격 파일 시스템이 뜻하지 않게 드러날 수 있습니다.
 
 **조치 방법.** 필요한 것이 없다면 autofs를 끄세요(`systemctl disable --now autofs`).
+
+#### `services.postfix-client-restrictions`
+
+Postfix가 자체 네트워크의 호스트에서만 메일을 받음 — 심각도 중간, 위반하는 것을 나열합니다.
+
+/etc/postfix/main.cf의 `smtpd_client_restrictions`에 `reject`가 있고 그 밖에는 `permit_mynetworks`만 있는지 확인합니다. 이 설정이 없으면 모든 호스트가 접속할 수 있으므로 실패합니다. /etc/postfix/master.cf의 smtpd 서비스가 따로 다른 값을 정하거나(`-o`) `mynetworks`가 모든 주소나 그 상당 부분을 포함해도 실패합니다. 첫 번째와 함께 시작되는 다른 Postfix 인스턴스도 봅니다. 다른 항목의 내용은 보여 주지 않습니다. 외부 메일을 받는 서버는 다른 항목이 필요하므로 예외로 등록하세요. /etc/postfix/main.cf가 없는 호스트와 컨테이너 이미지에는 해당하지 않습니다.
+
+**이유.** 메일 서버가 아닌 호스트는 자신이 보내는 메일만 받으면 됩니다. 접속할 수 없으면 이 호스트를 거쳐 메일을 보낼 수도 없습니다.
+
+**조치 방법.** `postconf -e 'smtpd_client_restrictions = permit_mynetworks,reject'`를 실행하고 /etc/postfix/master.cf의 서비스에서 이 설정의 다른 값을 지운 뒤 `postfix reload`를 실행하세요.
+
+#### `services.postmaster-alias`
+
+postmaster로 온 메일을 root가 받음 — 심각도 중간, 식을 평가합니다.
+
+/etc/aliases에 postmaster의 메일을 root에게만 보내는 줄이 있는지 확인합니다. `newaliases`처럼 이름의 대소문자를 구분하지 않고, 이어지는 줄까지 합쳐 그 이름의 첫 줄로 판정합니다. Postfix가 다른 별칭 표를 먼저 찾거나(`alias_maps`) 만들어 둔 표가 이 파일보다 오래됐으면 결과는 오류입니다. 다른 값의 내용은 보여 주지 않습니다. root의 메일을 누가 읽는지는 보지 않습니다.
+
+**이유.** auditd와 cron, 다른 메일 서버는 문제가 생기면 postmaster로 메일을 보냅니다. 별칭이 없으면 이 메일은 사라집니다.
+
+**조치 방법.** /etc/aliases에 `postmaster: root`를 적고 postmaster의 다른 줄은 지운 뒤 `newaliases`를 실행하세요.
 
 #### `services.recovery-password`
 
@@ -3002,6 +3162,16 @@ dconf 데이터베이스가 설정 파일을 마지막으로 바꾼 뒤에 만�
 **매개변수** (설명은 영어).
 
 - `mode` (string, 기본값 ``): The mode: emergency or rescue
+
+#### `services.review-time-servers`
+
+chronyd의 시간 서버 검토 — 심각도 중간, 사람이 검토합니다(`MANUAL`).
+
+/etc/chrony.conf와 여기서 읽는 파일의 시간 서버를 보여 줍니다. DHCP가 알려 준 서버(`sourcedir`)도 포함합니다. 조직이 시각의 기준으로 정한 서버인지는 vmsctl이 알 수 없습니다. 시간 서버가 없으면(services.chrony-maxpoll이 실패로 판정) 해당하지 않으며, 컨테이너 이미지에도 해당하지 않습니다.
+
+**이유.** 시간 서버를 운영하는 사람이 이 호스트의 시계를 정하고, 로그의 시각과 인증서·티켓의 유효 기간도 그 시계를 따릅니다.
+
+**조치 방법.** /etc/chrony.conf에 조직이 정한 시간 서버의 줄만 남기고 chronyd를 다시 시작하세요.
 
 #### `services.rsyslog-auth-logs`
 
@@ -3062,6 +3232,16 @@ systemd 설정 파일에 점검 항목이 지정한 설정이 있음 — 심각�
 - `core_dumps` (string, 기본값 `no`): yes: not applicable when the kernel stores no core dumps
 - `setting` (string, 기본값 ``): The file and the setting, for example coredump.Storage
 - `value` (string, 기본값 ``): The value it must have, for example none
+
+#### `services.two-name-servers`
+
+호스트에 이름 서버가 둘 이상 설정되어 있음 — 심각도 중간, 식을 평가합니다.
+
+/etc/resolv.conf에 서로 다른 이름 서버가 둘 이상 있는지 C 라이브러리가 읽는 방식대로 확인합니다. `nameserver`로 시작하는 줄만 보고, 주소가 아닌 값은 건너뛰며, 처음 세 개만 셉니다. 호스트 자신의 주소는 모두 합쳐 서버 하나로 봅니다. 따라서 systemd-resolved의 스텁(127.0.0.53)이나 다른 로컬 리졸버만 있으면 그것이 어느 서버에 묻는지와 관계없이 실패합니다. /etc/nsswitch.conf의 `hosts`에 files처럼 이름 서버를 쓰지 않는 서비스만 있는 호스트와 컨테이너 이미지에는 해당하지 않습니다.
+
+**이유.** 하나뿐인 이름 서버가 응답하지 않으면 로그인, 메일, 업데이트처럼 이름이 필요한 모든 일이 멈춥니다.
+
+**조치 방법.** NetworkManager 연결에 서버 두 개를 지정하거나(`nmcli connection modify <이름> ipv4.dns 192.0.2.1,192.0.2.2` 뒤 `nmcli connection up <이름>`), NetworkManager가 파일을 쓰지 않는 경우(`dns=none`) /etc/resolv.conf에 `nameserver` 줄을 두 개 적으세요. 클라우드가 항상 응답하는 주소 하나를 제공하거나 로컬 리졸버가 여러 서버에 묻는 경우에는 예외로 등록하세요.
 
 #### `services.unit-active`
 
