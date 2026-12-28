@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/with-developer/vmsctl/internal/engine"
 	"github.com/with-developer/vmsctl/internal/facts"
@@ -77,6 +78,7 @@ var postfixDefaults = map[string]string{"disable_vrfy_command": "no"}
 const (
 	postfixMasterCF  = postfixDir + "/master.cf"
 	postfixMaxExpand = 16 << 10 // bytes of a macro-expanded value
+	postfixMaxPath   = 4096     // PATH_MAX
 )
 
 type postfixCollector struct{}
@@ -107,7 +109,7 @@ func (postfixCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fac
 	out := engine.Facts{Value: p, Complete: true}
 	services, masterErr := []postfixService(nil), error(nil)
 	if master, err := h.FS.ReadFile(postfixMasterCF); err == nil {
-		services = postfixServices(master)
+		services = conf.services(h.FS, master)
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		masterErr = err
 	}
@@ -143,6 +145,9 @@ func (postfixCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fac
 	vrfy, open, err := relay.others(ctx, p.Settings["disable_vrfy_command"])
 	if err != nil {
 		return engine.Facts{}, err
+	}
+	if vrfy != p.Settings["disable_vrfy_command"] { // another instance answers it, whatever the first one does
+		out.Unknown = nil
 	}
 	p.Settings["disable_vrfy_command"] = vrfy
 	p.RelayProblems = append(p.RelayProblems, relay.problems...)
@@ -226,7 +231,7 @@ func (r *postfixRelay) others(ctx context.Context, first facts.Setting) (vrfy fa
 			if _, set := conf.raw["config_directory"]; !set {
 				conf.raw["config_directory"] = dir
 			}
-			services, sure := conf.enabled(r.fsys, postfixServices(master))
+			services, sure := conf.enabled(r.fsys, conf.services(r.fsys, master))
 			if !hasSMTPD(services) {
 				relay := &postfixRelay{main: conf}
 				relay.otherServices(services)
@@ -248,7 +253,9 @@ func (r *postfixRelay) others(ctx context.Context, first facts.Setting) (vrfy fa
 				r.unknown = appendPrefixed(r.unknown, name, relay.unknown)
 				relay.clients(services)
 				r.client = appendPrefixed(r.client, name, relay.client)
-				r.clientUnknown = cmp.Or(r.clientUnknown, relay.clientUnknown)
+				if relay.clientUnknown != "" {
+					r.clientUnknown = cmp.Or(r.clientUnknown, name+relay.clientUnknown)
+				}
 			} else {
 				if !sure && param == "multi_instance_directories" && wrapper != "" && strings.EqualFold(enabled, "yes") {
 					r.clientUnknown = cmp.Or(r.clientUnknown, name+"which of its services run cannot be told")
@@ -308,7 +315,7 @@ func (c postfixMain) enabled(fsys hostfs.FS, services []postfixService) (left []
 }
 
 func hasSMTPD(services []postfixService) bool {
-	return slices.ContainsFunc(services, func(s postfixService) bool { return s.command == "smtpd" })
+	return slices.ContainsFunc(services, func(s postfixService) bool { return s.program == "smtpd" })
 }
 
 // postfixNoMail are the programs that take no mail when they listen on the network, and smtpd and postscreen, which are judged. Any other one may, such
@@ -319,7 +326,9 @@ var postfixNoMail = []string{"smtpd", "postscreen", "anvil", "dnsblog", "proxyma
 // as a content filter has it (127.0.0.1:10025), is not one of them.
 func (r *postfixRelay) otherServices(services []postfixService) {
 	for _, s := range services {
-		if s.kind == "inet" && !slices.Contains(postfixNoMail, s.command) && !s.loopback() {
+		// services says it of an smtpd that is elsewhere.
+		judged := slices.Contains(postfixNoMail, s.program) && (!s.elsewhere || s.program == "smtpd")
+		if s.kind == "inet" && !judged && !s.loopback() {
 			r.review = append(r.review, fmt.Sprintf("the %s service is not smtpd: whether it takes mail from anyone, as qmqpd can, is not followed (%s:%d)", s.name, r.main.masterCF(), s.line))
 		}
 	}
@@ -346,23 +355,23 @@ const (
 func (c postfixMain) transport(param string, services []postfixService) int {
 	value, _, _ := c.get(param)
 	transport, _, _ := strings.Cut(value, ":")
-	command := transport // what a service of that name runs in the packaged master.cf
+	program, elsewhere := transport, false // what a service of that name runs in the packaged master.cf
 	if transport == "relay" {
-		command = "smtp"
+		program = "smtp"
 	}
 	for i := range services {
 		s := &services[i]
 		if s.name == transport && s.kind == "unix" {
-			command = s.command
+			program, elsewhere = s.program, s.elsewhere
 		}
-		if _, ok := s.overrides(c.with(param)); ok && s.command == "trivial-rewrite" {
+		if _, ok := s.overrides(c.with(param)); s.program == "trivial-rewrite" && (ok || s.elsewhere) {
 			return postfixMaySend
 		}
 	}
 	switch {
-	case strings.Contains(transport, "$"):
+	case strings.Contains(transport, "$"), elsewhere:
 		return postfixMaySend
-	case command == "smtp":
+	case program == "smtp":
 		return postfixSendsOn
 	}
 	return postfixKeeps
@@ -473,15 +482,51 @@ func (c postfixMain) with(params ...string) map[string]bool {
 
 // postfixService is an entry of master.cf.
 type postfixService struct {
-	name, kind, command string // kind is inet, unix, fifo or pass
-	line                int
-	options             map[string]string // "-o name=value"; the last one of a name wins
+	name, kind string // kind is inet, unix, fifo or pass
+	program    string // the name of the program that it runs, see postfixProgram
+	elsewhere  bool   // that program may be another one than Postfix's of this name
+	line       int
+	options    map[string]string // "-o name=value"; the last one of a name wins
 }
 
-// postfixServices reads master.cf. An option is also written as
+// postfixProgram is what a command of master.cf runs: its name, and whether it is, or may be, outside daemon_directory, where a program can be another one than
+// Postfix's of that name. Postfix puts "$daemon_directory/" before any command, so ./smtpd and /smtpd are smtpd, and ../postfix/smtpd is when the
+// directory is /usr/libexec/postfix. Every comparison with the name of a program goes through it.
+// directory is daemon_directory, as directory has it.
+func postfixProgram(directory func() string, command string) (name string, elsewhere bool) {
+	name = path.Base(command)
+	rel := strings.TrimLeft(command, "/")
+	if path.Clean(rel) == name && !strings.Contains(rel, "..") {
+		return name, false
+	}
+	down := rel
+	for strings.HasPrefix(down, "../") {
+		down = strings.TrimLeft(down[len("../"):], "/")
+	}
+	dir := directory()
+	return name, dir == "" || strings.Contains(down, "..") || path.Join(dir, path.Dir(rel)) != dir
+}
+
+// daemonDirectory is daemon_directory when ".." from it can be followed, "" otherwise: when it is not set, as the default depends on the build, or when
+// it is, or may be, behind a link, as ".." is then the directory above what the link leads to.
+func (c postfixMain) daemonDirectory(fsys hostfs.FS) string {
+	dir, _, _ := c.get("daemon_directory")
+	if !path.IsAbs(dir) || len(dir) > postfixMaxPath || strings.Contains(dir, "$") || strings.Contains(dir, "..") {
+		return ""
+	}
+	dir = path.Clean(dir)
+	for at := dir; at != "/"; at = path.Dir(at) {
+		if info, err := fsys.Lstat(at); err != nil && !hostfs.IsMissing(err) || err == nil && info.Mode&fs.ModeSymlink != 0 {
+			return ""
+		}
+	}
+	return dir
+}
+
+// services reads master.cf. An option is also written as
 // "-o { name = value }" (Postfix 3.0). Of the entries with the same name and type,
 // Postfix uses the last.
-func postfixServices(data []byte) []postfixService {
+func (c postfixMain) services(fsys hostfs.FS, data []byte) []postfixService {
 	var out []postfixService
 	var lines [][]string // with the lines that continue them
 	var first []int
@@ -501,12 +546,14 @@ func postfixServices(data []byte) []postfixService {
 		}
 	}
 	last := map[[2]string]int{}
+	directory := sync.OnceValue(func() string { return c.daemonDirectory(fsys) })
 	for i, l := range lines {
 		f := postfixSplit(strings.Join(l, " "), " \t\r\n")
 		if len(f) < 8 {
 			continue // Postfix does not start with such a line
 		}
-		s := postfixService{name: f[0], kind: f[1], command: f[7], line: first[i], options: map[string]string{}}
+		s := postfixService{name: f[0], kind: f[1], line: first[i], options: map[string]string{}}
+		s.program, s.elsewhere = postfixProgram(directory, f[7])
 		for j := 8; j < len(f); j++ {
 			m := postfixOption.FindStringSubmatch(f[j])
 			if m == nil {
@@ -1055,7 +1102,13 @@ func (r *postfixRelay) clients(services []postfixService) {
 	watched, own := r.main.with("smtpd_client_restrictions", "mynetworks"), 0
 	for i := range services {
 		s := &services[i]
-		if _, ok := s.overrides(watched); !ok || path.Base(s.command) != "smtpd" { // ./smtpd is the same program
+		if s.program != "smtpd" {
+			continue
+		}
+		if s.elsewhere {
+			r.clientUnknown = cmp.Or(r.clientUnknown, r.main.notPostfix(s))
+		}
+		if _, ok := s.overrides(watched); !ok {
 			continue
 		}
 		if own++; own > postfixMaxServices {
@@ -1064,6 +1117,12 @@ func (r *postfixRelay) clients(services []postfixService) {
 		}
 		judge(r.main.of(s), fmt.Sprintf("the %s service: ", s.name))
 	}
+}
+
+// notPostfix says that a service may run another smtpd or trivial-rewrite than that of Postfix. It is judged as if it were that one, as a copy of it
+// is: what is wrong with its options is a problem, but nothing passes.
+func (c postfixMain) notPostfix(s *postfixService) string {
+	return fmt.Sprintf("%s:%d: the %s of the %s service may not be that of daemon_directory, so what it does is not known", c.masterCF(), s.line, s.program, s.name)
 }
 
 // postfixElsewhere says why the Postfix that systemd starts may read other files than those of /etc/postfix.
@@ -1099,7 +1158,7 @@ func newPostfixRelay(fsys hostfs.FS, conf postfixMain, services []postfixService
 // services judges the services with their options, and returns the
 // disable_vrfy_command of the first that answers VRFY, or of the first; it is
 // that of main.cf when there is none. known is false when a service that was not
-// looked at may answer it.
+// looked at, or whose program is not known, may answer it.
 func (r *postfixRelay) services(services []postfixService, main facts.Setting) (vrfy facts.Setting, known bool) {
 	domains := r.main.with("relay_domains", "virtual_mailbox_domains", r.main.virtualDomains())
 	if r.local != postfixKeeps {
@@ -1109,16 +1168,21 @@ func (r *postfixRelay) services(services []postfixService, main facts.Setting) (
 	watched := r.main.with("disable_vrfy_command")
 	maps.Copy(watched, relay)
 	vrfy = main
+	known = true
 	overriding, smtpd := 0, 0
 	for i := range services {
 		s := &services[i]
 		reads := watched
-		switch s.command {
+		switch s.program {
 		case "smtpd":
+			known = known && !s.elsewhere
 		case "trivial-rewrite": // smtpd asks it for the relay domains
 			reads = domains
 		default:
 			continue // it does not decide what is relayed
+		}
+		if s.elsewhere {
+			r.unknown = append(r.unknown, r.main.notPostfix(s))
 		}
 		own := main
 		if name, ok := s.overrides(reads); ok {
@@ -1126,7 +1190,7 @@ func (r *postfixRelay) services(services []postfixService, main facts.Setting) (
 				r.unknown = append(r.unknown, r.main.masterCF()+": more services override parameters")
 				return vrfy, answersVRFY(vrfy) == 2
 			}
-			if s.command != "smtpd" {
+			if s.program != "smtpd" {
 				r.unknown = append(r.unknown, fmt.Sprintf("%s:%d: the %s service overrides %s", r.main.masterCF(), s.line, s.name, name))
 				continue
 			}
@@ -1138,14 +1202,14 @@ func (r *postfixRelay) services(services []postfixService, main facts.Setting) (
 				r.judge(conf, fmt.Sprintf("the %s service: ", s.name))
 			}
 		}
-		if s.command != "smtpd" {
+		if s.program != "smtpd" {
 			continue
 		}
 		if smtpd++; smtpd == 1 || answersVRFY(own) > answersVRFY(vrfy) {
 			vrfy = own
 		}
 	}
-	return vrfy, true
+	return vrfy, known || answersVRFY(vrfy) == 2
 }
 
 // answersVRFY is 0 when disable_vrfy_command is yes, 1 when it has a macro that is

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"maps"
 	"slices"
 	"strings"
@@ -211,6 +212,110 @@ func TestPostfixServiceOptions(t *testing.T) {
 		}
 		if !strings.HasPrefix(unknown, tt.unknown) || (unknown == "") != (tt.unknown == "") || (len(f.Partial) == 0) != (tt.unknown == "") || !f.Complete {
 			t.Errorf("%s: unknown %q (partial %v, complete %v), want %q", tt.name, unknown, f.Partial, f.Complete, tt.unknown)
+		}
+	}
+}
+
+// Postfix puts daemon_directory before the command of master.cf. On Postfix 3.5 (Rocky Linux 9) with daemon_directory = /usr/libexec/postfix,
+// the services of ./smtpd, .//smtpd, /smtpd and ../postfix/smtpd were smtpd and had their options, ../other/smtpd was the program of the
+// other directory, and that of /usr/libexec/postfix/smtpd did not start.
+func TestPostfixProgramPaths(t *testing.T) {
+	const relay = "smtpd_relay_restrictions = permit_mynetworks, defer_unauth_destination\n"
+	const main = relay + "smtpd_client_restrictions = permit_mynetworks, reject\nmynetworks = 127.0.0.0/8\ndisable_vrfy_command = yes\n"
+	const packaged = "daemon_directory = /usr/libexec/postfix\n"
+	for _, tt := range []struct {
+		main, command string
+		same          bool
+	}{
+		{packaged, "smtpd", true},
+		{"", "./smtpd", true},
+		{"", ".//smtpd", true},
+		{"", "/smtpd", true},
+		{packaged, "../postfix/smtpd", true},
+		{packaged, "../../libexec/./postfix/smtpd", true},
+		{"base = /usr/libexec\ndaemon_directory = $base/postfix/\n", "../postfix/smtpd", true},
+		{packaged, "../other/smtpd", false},
+		{packaged, "sub/smtpd", false},
+		{packaged, "/usr/libexec/postfix/smtpd", false},
+		{packaged, "sub/../smtpd", false}, // sub can be a link
+		{"", "../postfix/smtpd", false},   // the default depends on the build
+		{"daemon_directory = ${x?/usr/libexec}/postfix\n", "../postfix/smtpd", false},
+		{"daemon_directory = /opt/link/postfix\n", "../postfix/smtpd", false},
+		{"daemon_directory = /opt/closed/postfix\n", "../postfix/smtpd", false}, // may be behind a link
+		{"daemon_directory = /opt" + strings.Repeat("/x", 3000) + "/postfix\n", "../postfix/smtpd", false},
+	} {
+		scan := func(options string) (*Postfix, engine.Facts) {
+			f := postfixFacts(t, postfixConf(main+tt.main).AddFile(postfixMasterCF, "a inet n - n - - "+tt.command+options+"\n", 0o644, 0, 0).
+				AddSymlink("/opt/link", "/usr/libexec").SetError("/opt/closed", fs.ErrPermission))
+			return f.Value.(*Postfix), f
+		}
+		p, f := scan(" -o mynetworks=0.0.0.0/0 -o disable_vrfy_command=no")
+		if v := p.Settings["disable_vrfy_command"]; len(p.RelayProblems) != 1 || len(p.ClientProblems) != 1 || v.Value != "no" || !strings.HasSuffix(v.Source, "master.cf:1") {
+			t.Errorf("%q, %s: the options are not seen: %+v", tt.main, tt.command, f)
+		}
+		p, f = scan("")
+		if len(p.RelayProblems)+len(p.ClientProblems)+len(p.RelayReview) != 0 || p.Settings["disable_vrfy_command"].Value != "yes" {
+			t.Errorf("%q, %s: %+v", tt.main, tt.command, f)
+		}
+		if known := len(f.Skipped)+len(f.Partial)+len(f.Unknown) == 0; known != tt.same {
+			t.Errorf("%q, %s: known %v, want %v: %+v", tt.main, tt.command, known, tt.same, f)
+		}
+		if !tt.same && (!slices.Equal(f.Partial, []string{"relay_problems", "client_problems"}) || !slices.Equal(f.Unknown, []string{"settings.disable_vrfy_command"}) || len(f.Skipped) != 1) {
+			t.Errorf("%q, %s: %+v", tt.main, tt.command, f)
+		}
+	}
+}
+
+// Another instance, with an smtpd that may not be that of Postfix in one of the two.
+func TestPostfixProgramPathsOfInstances(t *testing.T) {
+	const own, other = "26 inet n - n - - smtpd\n", "26 inet n - n - - ../other/smtpd\n"
+	for _, tt := range []struct {
+		first, second, vrfy, value string
+		unknown                    int
+		skipped                    string
+	}{
+		{other, own, "no", "no", 0, "/etc/postfix/master.cf:1: the smtpd of the 26 service"},
+		{other, own, "yes", "yes", 1, "/etc/postfix/master.cf:1: the smtpd of the 26 service"},
+		{own, other, "yes", "yes", 1, "the instance in /etc/postfix-b: /etc/postfix-b/master.cf:1: the smtpd of the 26 service"},
+	} {
+		f := postfixFacts(t, postfixConf("disable_vrfy_command = yes\nmulti_instance_wrapper = x\nmulti_instance_directories = /etc/postfix-b\n").
+			AddFile(postfixMasterCF, tt.first, 0o644, 0, 0).
+			AddFile("/etc/postfix-b/main.cf", "multi_instance_enable = yes\ndisable_vrfy_command = "+tt.vrfy+"\n", 0o644, 0, 0).
+			AddFile("/etc/postfix-b/master.cf", tt.second, 0o644, 0, 0))
+		v := f.Value.(*Postfix).Settings["disable_vrfy_command"]
+		if v.Value != tt.value || len(f.Unknown) != tt.unknown || !strings.HasPrefix(f.Skipped[0], tt.skipped) {
+			t.Errorf("%+v: %+v, %+v", tt, v, f)
+		}
+		if n := strings.Count(strings.Join(f.Skipped, "\n"), "may not be that of"); n != 1 {
+			t.Errorf("%+v: said %d times: %q", tt, n, f.Skipped)
+		}
+	}
+}
+
+// The other programs that are told by their name.
+func TestPostfixProgramPathsOfOthers(t *testing.T) {
+	const everyone = "relay_domains =\nsmtpd_relay_restrictions = permit_mynetworks, reject_unauth_destination\nvirtual_mailbox_domains = static:all\nvirtual_transport = out\n"
+	for _, tt := range []struct{ name, main, master, problem, review, unknown string }{
+		{"the SMTP client", everyone, "out unix - - n - - ./smtp\n", "virtual_mailbox_domains has every domain and virtual_transport sends the mail on", "", ""},
+		{"an SMTP client of another directory", everyone, "out unix - - n - - ../other/smtp\n", "", "virtual_mailbox_domains has every domain, so mail", ""},
+		{"trivial-rewrite", "", "rewrite unix - - n - - ./trivial-rewrite -o relay_domains=static:all\n", "", "", "/etc/postfix/master.cf:1: the rewrite service overrides relay_domains"},
+		{"trivial-rewrite of another directory", "", "rewrite unix - - n - - ../other/trivial-rewrite\n", "", "", "/etc/postfix/master.cf:1: the trivial-rewrite of the rewrite service may not be that of daemon_directory"},
+		{"postscreen", "", "smtp inet n - n - 1 ./postscreen\n", "", "", ""},
+		{"postscreen of another directory", "", "smtp inet n - n - 1 ../other/postscreen\n", "", "the smtp service is not smtpd", ""},
+		{"qmqpd", "", "628 inet n - n - - ./qmqpd\n", "", "the 628 service is not smtpd", ""},
+		{"smtpd is off, but not all of it", "master_service_disable = smtp/inet\nmynetworks = 0.0.0.0/0\n", "smtp inet n - n - - smtpd\n25 inet n - n - - ./smtpd\n", "mynetworks trusts every address", "", ""},
+		{"all of it is off", "master_service_disable = inet\nmynetworks = 0.0.0.0/0\n", "smtp inet n - n - - ./smtpd\n", "", "", ""},
+	} {
+		m := postfixConf(tt.main).AddFile(postfixMasterCF, tt.master, 0o644, 0, 0).AddFile("/etc/os-release", "ID=rocky\nID_LIKE=\"rhel centos fedora\"\nVERSION_ID=9.6\n", 0o644, 0, 0)
+		f := postfixFacts(t, m)
+		p := f.Value.(*Postfix)
+		for _, c := range []struct {
+			got  []string
+			want string
+		}{{p.RelayProblems, tt.problem}, {p.RelayReview, tt.review}, {f.Skipped, tt.unknown}} {
+			if got := strings.Join(c.got, "\n"); !strings.HasPrefix(got, c.want) || (got == "") != (c.want == "") {
+				t.Errorf("%s: %q, want %q", tt.name, got, c.want)
+			}
 		}
 	}
 }
