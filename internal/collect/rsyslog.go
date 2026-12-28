@@ -76,7 +76,7 @@ func (rsyslogCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fac
 	if err := p.file(rsyslogConf, 0); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			f := engine.Facts{Value: r, Complete: true}
-			if p.command(ctx, h); len(p.inputProblems) > 0 {
+			if p.inputProblems = rsyslogCommand(ctx, h); len(p.inputProblems) > 0 {
 				f.Unknown, f.Skipped = []string{"present"}, p.inputProblems
 			}
 			return f, nil
@@ -88,7 +88,7 @@ func (rsyslogCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fac
 	}
 	r.Present = true
 	f := engine.Facts{Value: r, Complete: len(p.skipped) == 0, Skipped: p.skipped}
-	p.command(ctx, h)
+	p.inputProblems = append(p.inputProblems, rsyslogCommand(ctx, h)...)
 	if len(p.inputProblems) > 0 {
 		f.Partial, f.Skipped = []string{"network_inputs"}, append(f.Skipped, p.inputProblems...)
 	}
@@ -104,17 +104,17 @@ type rsyslogParser struct {
 	inputProblems []string
 }
 
-// command looks for another configuration file in the command line of rsyslogd.
-func (p *rsyslogParser) command(ctx context.Context, h *hostfs.Host) {
+// rsyslogCommand looks for another configuration file in the command line of rsyslogd.
+func rsyslogCommand(ctx context.Context, h *hostfs.Host) (problems []string) {
 	if h.Image {
-		return
+		return nil
 	}
 	units := newServiceReader(ctx, h)
 	units.units()
 	if problem := units.unitFiles.ownDaemonConfig("rsyslog.service", "rsyslogd", rsyslogConf, "46AdnqQwx", "iNu"); problem != "" {
-		p.inputProblems = append(p.inputProblems, problem)
+		problems = append(problems, problem)
 	}
-	p.inputProblems = append(p.inputProblems, units.skipped...)
+	return append(problems, units.skipped...)
 }
 
 func (p *rsyslogParser) inputProblem(where, problem string) {

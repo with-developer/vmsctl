@@ -1,0 +1,58 @@
+id: services.rsyslog-cron-logs
+version: 1
+title: rsyslog logs all messages of cron
+title_ko: rsyslog가 cron의 메시지를 모두 기록함
+severity: medium
+description: >-
+  Checks that every message with the facility cron, whatever its priority, gets into a file or to another host. vmsctl follows /etc/rsyslog.conf and the files that it includes as rsyslogd does, in both notations: the
+  order of the lines, selectors, conditions, `stop`, `&`, rulesets and `call`. Several lines count together. `*.info` is not enough, as it leaves out debug messages. Terminals, pipes, devices and other output modules do not count. When a
+  filter on the text or the sender decides, or a line is one that rsyslogd refuses or vmsctl does not follow, the result is an error. vmsctl does not look at what journald passes on, at the files themselves, or at whether the other host
+  answers. Not applicable without /etc/rsyslog.conf, and to a container image.
+description_ko: >-
+  facility가 cron인 메시지가 우선순위와 관계없이 모두 파일에 기록되거나 다른 호스트로 전송되는지 확인합니다. /etc/rsyslog.conf와 그 파일이 포함하는 파일을 rsyslogd와
+  같은 방식으로 해석합니다. 옛 문법과 RainerScript를 모두 읽고 줄 순서, 셀렉터, 조건문, `stop`, `&`, ruleset과 `call`을 반영합니다. 여러 줄은 합쳐서 판정합니다. `*.info`는 debug 메시지가 빠지므로 부족합니다. 터미널, 파이프, 장치 파일, 다른 출력 모듈은 인정하지 않습니다. 메시지
+  내용이나 보낸 프로그램에 따라 결과가 달라지는 필터가 있거나, rsyslogd가 거부하는 줄이나 vmsctl이 해석하지 않는 줄이 있으면 결과는 오류입니다. journald가 무엇을 넘기는지, 로그 파일이 실제로 있는지, 다른 호스트가 응답하는지는 확인하지 않습니다. /etc/rsyslog.conf가 없는 호스트와
+  컨테이너 이미지에는 해당하지 않습니다.
+rationale: >-
+  A job that runs at a set time is a common way to stay on a host. The messages of cron show which jobs ran and who changed them.
+rationale_ko: >-
+  예약 작업은 침입자가 호스트에 계속 남아 있으려고 자주 쓰는 방법입니다. cron의 메시지를 보면 어떤 작업이 실행됐고 누가 바꿨는지 알 수 있습니다.
+remediation: >-
+  Add the line `cron.* /var/log/cron` to /etc/rsyslog.conf, or to a file in /etc/rsyslog.d, before any line that stops these messages. Check the configuration with `rsyslogd -N1` and restart rsyslog (`systemctl restart rsyslog`).
+remediation_ko: >-
+  /etc/rsyslog.conf나 /etc/rsyslog.d의 파일에 `cron.* /var/log/cron` 줄을 추가하세요. 이 메시지를 멈추는 줄보다 앞에 두어야 합니다. `rsyslogd -N1`로 설정을 확인한 뒤 rsyslog를 다시 시작하세요(`systemctl restart rsyslog`).
+applies: >-
+  !target.image && rsyslog_routing.present
+failure: >-
+  Not all messages of cron get into a file or to another host.
+expect: >-
+  rsyslog_routing.logged["cron"].value == "yes"
+tests:
+  - name: logged
+    facts:
+      rsyslog_routing: {present: true, logged: &logged {cron: {value: "yes", explicit: true, source: "/etc/rsyslog.conf:58"}}}
+    want: PASS
+  - name: some messages of cron are not
+    facts:
+      rsyslog_routing: {present: true, logged: {cron: {value: "no", explicit: true, source: "only some of the messages: /etc/rsyslog.conf:49"}}}
+    want: FAIL
+  - name: no line
+    facts:
+      rsyslog_routing: {present: true, logged: {cron: {value: "no", explicit: false, source: "no line for these messages in /etc/rsyslog.conf and the files that it includes"}}}
+    want: FAIL
+  - name: a filter decides, or a line cannot be followed
+    input: incomplete
+    incomplete: [rsyslog_routing]
+    facts:
+      rsyslog_routing: {present: true, logged: *logged}
+    want: ERROR
+  - name: no rsyslog
+    input: absent
+    facts:
+      rsyslog_routing: {present: false, logged: {}}
+    want: NOT_APPLICABLE
+  - name: a container image
+    facts:
+      target: {image: true}
+      rsyslog_routing: {present: true, logged: {}}
+    want: NOT_APPLICABLE

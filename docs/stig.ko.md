@@ -1,4 +1,4 @@
-<!-- translated from docs/stig.md @ bff6eeb5 -->
+<!-- translated from docs/stig.md @ a1ea2ac1 -->
 # DISA STIG 프로파일 (Ubuntu 22.04, RHEL 9)
 
 vmsctl에서 미국 기준을 다루는 프로파일은 미 국방부가 DISA를 통해 공개하는
@@ -7,7 +7,7 @@ Security Technical Implementation Guide([STIG](https://public.cyber.mil/stigs/))
 | 프로파일 | STIG | 점검하는 항목 | 대상 |
 |---|---|---|---|
 | `stig-ubuntu2204` | Canonical Ubuntu 22.04 LTS, V2R10 | 191개 중 76개 | Ubuntu 22.04 |
-| `stig-rhel9` | Red Hat Enterprise Linux 9, V2R10 | 445개 중 345개 | RHEL 9, Rocky Linux 9, AlmaLinux 9 |
+| `stig-rhel9` | Red Hat Enterprise Linux 9, V2R10 | 445개 중 351개 | RHEL 9, Rocky Linux 9, AlmaLinux 9 |
 
 ```sh
 sudo vmsctl scan --profile stig-ubuntu2204
@@ -126,7 +126,7 @@ vmsctl이 읽을 수 없는 줄이 있으면 결과는 `ERROR`이며 통과로 �
 
 ## RHEL 9
 
-`stig-rhel9`에는 2026년 9월 30일에 나온 V2R10의 점검 항목 445개 중 vmsctl이 지금 읽는 정보로 판정할 수 있는 345개가 있습니다. 나머지 100개는
+`stig-rhel9`에는 2026년 9월 30일에 나온 V2R10의 점검 항목 445개 중 vmsctl이 지금 읽는 정보로 판정할 수 있는 351개가 있습니다. 나머지 94개는
 아무것도 말하지 않습니다. 패키지가 설치한 상태와 달라진 파일, 소유자가 없는 파일, 부트로더 비밀번호, 스마트카드와 SSSD는 아직 점검하지 않습니다. 점검 항목 ID와 중요도, 점검
 내용은 DISA가 공개한 STIG의 것이고, [ComplianceAsCode](https://github.com/ComplianceAsCode/content)가 이 STIG에 대해 공개한 점검 항목 목록과도
 대조했습니다. 제목은 vmsctl이 직접 쓴 것입니다.
@@ -135,7 +135,7 @@ vmsctl이 읽을 수 없는 줄이 있으면 결과는 `ERROR`이며 통과로 �
 |---|---|
 | 패키지 | 설치되어 있어야 함: `215010`, `215075`, `215080`, `215085`, `215090`, `215095`, `215100`, `215101`, `251010`, `252010`, `255010`, `255020`, `431025`, `431030`, `432010`, `433010`, `611175`, `611185`, `651010`, `652010`, `652015`, `653010`, `653130`(firewalld, chrony, fapolicyd, aide, rsyslog, audit 등). 설치되어 있지 않아야 함: `215015`, `215020`, `215025`, `215040`, `215045`, `215050`, `215055`, `215060`, `215070`(vsftpd, sendmail, nfs-utils, telnet-server, gssproxy, iprutils, tuned, tftp-server, X 서버) |
 | 서비스 | 실행 중이고 부팅할 때 시작: `211040`, `251015`, `252015`, `255015`, `433015`, `611180`, `652020`, `653015`(저널, firewalld, chronyd, sshd, fapolicyd, pcscd, rsyslog, auditd). 마스크: `211050`, `211055`, `213100`, `213115`(Ctrl-Alt-Delete, 디버그 셸, systemd의 코어 덤프, kdump). 시작하지 않음: `231040`(autofs) |
-| 시각, 로그, 복구 모드 | `252025`, `252030`(chronyd가 다른 호스트에 시각을 제공하지 않고 네트워크로 명령을 받지 않음), `652025`(rsyslog가 다른 호스트의 로그를 받지 않음), `611195`, `611200`(응급 모드와 단일 사용자 모드가 root 비밀번호를 물음) |
+| 시각, 로그, 복구 모드 | `252025`, `252030`(chronyd가 다른 호스트에 시각을 제공하지 않고 네트워크로 명령을 받지 않음), `652025`(rsyslog가 다른 호스트의 로그를 받지 않음), `652030`, `652060`(rsyslog가 auth, authpriv, daemon, cron을 기록함), `652055`, `652050`, `652045`, `652040`(감사 기록을 다른 호스트로 전송함: TCP 사용, gtls 드라이버 사용, 암호화, 서버 인증서의 이름 확인), `611195`, `611200`(응급 모드와 단일 사용자 모드가 root 비밀번호를 물음) |
 | 커널 부팅 인자 | `212035`~`212055`(vsyscall, page_poison, init_on_free, pti, audit), `653120`(audit_backlog_limit), `212015`(systemd.confirm_spawn이 없을 것), `213110`(noexec이 없고 프로세서에 NX가 있을 것) |
 | 불러올 수 없어야 하는 커널 모듈 | `213045`~`213065`(atm, can, firewire-core, sctp, tipc), `231195`(cramfs), `291010`(usb-storage), `291035`(bluetooth) |
 | 커널 매개변수 | `213010`~`213040`, `213070`, `213075`, `213080`, `213105`, `251045`, `253010`~`253075`, `254010`~`254040` |
@@ -251,8 +251,14 @@ GNOME과 함께 다른 데스크톱(Plasma 등)의 세션도 설치되어 있으
 - `611195`와 `611200`은 systemd가 최종으로 실행하는 명령을 봅니다. STIG의 `grep`은 두 위치의 아무 줄에서나 sulogin이라는 단어를 찾습니다. 그래서 패키지의 파일에 그 줄이 남아 있어도 드롭인이 셸을 시작하면 실패합니다. 빈 `ExecStart=` 없이 `ExecStart=`를 하나 더 추가한 드롭인도
   systemd가 그 유닛을 거부하므로 실패합니다. 유닛이나 system.conf에 있는 `SYSTEMD_SULOGIN_FORCE`와 `sulogin --force`는 root가 잠겨 있을 때 누구나 들어오게 하므로 실패입니다. 커널 명령줄의 `systemd.setenv=`는 보지 않습니다. 마스크된 유닛은 셸을 시작하지 않으므로 통과합니다.
   `ExecStartPre=` 등으로 유닛에 추가한 다른 명령은 셸일 수 있으므로 `ERROR`입니다. emergency.target과 rescue.target이 함께 시작하는 다른 유닛은 보지 않습니다(디버그 셸은 `211055`가 봅니다). 서비스 자신의 `Wants=`나 `OnFailure=` 등으로 함께 시작되는 다른 유닛도 보지 않습니다.
-- 제외한 항목: `652030`, `652040`~`652055`, `652060`(rsyslog가 무엇을 기록하고 다른 호스트로 어떻게 보내는지). `stop`이나 ruleset, 줄의 순서에 따라 결과가 달라져 rsyslog의 설정 언어를 모두 읽어야 하는데, vmsctl은 아직 읽지 않습니다. 직접 확인할 때는 다음에 주의하세요. Enterprise Linux 9의 rsyslog 8.2604는 action에 쓴
-  `StreamDriver.Mode="1"`을 오류 없이 받아들이지만 적용하지 않아 로그를 평문으로 보냅니다. STIG의 문구는 이 설정을 인정합니다. `StreamDriverMode="1"`은 제대로 동작합니다.
+- `652030`, `652040`~`652055`, `652060`은 메시지가 /etc/rsyslog.conf와 그 파일이 포함하는 파일을 거쳐 어디로 가는지, Enterprise Linux 9의 rsyslogd 8.2604와 같은 방식으로 따라갑니다. 셀렉터, 조건문, `stop`, `~`, `&`, ruleset, `call`을 줄 순서대로 반영합니다. 앞에 있는 `stop` 때문에 쓸모없어진 줄도 STIG의 `grep`에는 나오지만, 이 항목들은 실패로 판정합니다.
+  - `652030`과 `652060`은 auth, authpriv, daemon, cron의 모든 우선순위가 파일에 기록되거나 다른 호스트로 전송되어야 통과합니다. 여러 줄로 나누어 적어도 됩니다. 기본 설정은 auth와 daemon을 info 이상만 기록하므로 설치한 상태 그대로는 `652030`이 실패합니다. `652060`은 통과합니다.
+  - `652055`는 감사 기록이 실리는 메시지가 TCP로 다른 호스트에 전송되는지 봅니다. auditd의 syslog 플러그인은 facility로 user, auth, local0~local7을, 우선순위로 info와 notice를 쓸 수 있습니다. `652050`, `652045`, `652040`은 이 메시지를 보내는 연결을 하나씩 확인하고, 그런 연결이 없으면 실패합니다. 이 메시지가 모두 전송되는지 알 수 없을 때는 설정이 올바르더라도 `ERROR`입니다.
+  - **점이 들어간 `StreamDriver.Mode="1"`과 `StreamDriver.AuthMode`는 `ERROR`입니다.** STIG의 문구는 이 이름도 인정하지만, rsyslog 8.2604는 action에 쓴 이 이름을 오류 없이 받아들이고 로그를 평문으로 보냅니다. `StreamDriverMode="1"`과 `StreamDriverAuthMode="x509/name"`으로 적으세요.
+  - 기본값이 같더라도 설정을 직접 적어야 합니다. STIG에 나오는 `$ActionSendStreamDriverMode 1`과 `$ActionSendStreamDriverAuthMode x509/name`은 그 뒤에 `*.* @@logs.example.com:6514`처럼 옛 문법으로 적은 줄에만 적용됩니다. `action()`에는 매개변수를 따로 적어야 합니다. `$DefaultNetstreamDriver gtls`는 양쪽 모두에 적용됩니다.
+  - 다음도 `ERROR`입니다. 메시지 내용, 프로그램, 보낸 호스트를 보는 필터에 따라 그 메시지가 가는 곳이 달라지는 경우, rsyslogd가 거부하거나 rsyslogd를 멈추게 하는 줄, 절대 연결될 수 없는 설정(예: ptcp 드라이버에 모드 1), omrelp처럼 다른 호스트로 보낼 수 있는 그 밖의 출력 모듈, `lookup()`이나 `foreach` 같은 문법입니다. 오류에는 몇 번째 줄인지만 나오고 그 줄의
+    내용은 나오지 않습니다.
+  - 템플릿이 줄에 무엇을 적는지, 인증서와 그 이름이 `StreamDriverPermittedPeers`와 맞는지, 다른 호스트가 응답하는지, auditd가 기록을 넘기는지(`/etc/audit/plugins.d/syslog.conf`), journald가 메시지를 rsyslog에 넘기는지는 보지 않습니다. /etc/rsyslog.conf가 없으면 이 항목들은 해당하지 않습니다.
 - 제외한 항목: `291015`~`291030`(USBGuard). STIG는 USB 장치가 없는 가상 머신을 예외로 두는데, vmsctl은 아직 USB 장치가 있는지 보지 않습니다.
 
 **문서로 남긴 예외.** STIG는 몇몇 항목에서 필요하다는 것을 ISSO와 문서로 남겼으면 금지한 것을 받아들입니다(금지한 패키지, 코어 덤프, X11 포워딩,

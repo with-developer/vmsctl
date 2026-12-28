@@ -655,6 +655,24 @@ the files it includes.
 | `rsyslog.network_inputs[].name` | string | Name is the input module (imtcp), or the directive that opens a port ($UDPServerRun), in small letters. |
 | `rsyslog.network_inputs[].where` | string |  |
 
+## `rsyslog_routing`
+
+RsyslogRouting is the `rsyslog_routing` facts: where the configuration of rsyslog sends the messages of the host, with the filters, the rulesets, what stops a
+message and the order of the lines taken into account. The names of hosts, the parameters of other modules and the text of expressions are in no fact and in no
+error: they can hold a password.
+
+| Path | Type | |
+|---|---|---|
+| `rsyslog_routing.present` | bool | Present is false when there is no /etc/rsyslog.conf. |
+| `rsyslog_routing.logged` | map of setting | Logged says for the facilities auth, authpriv, cron and daemon "yes" when every message, whatever its priority, text or sender, gets into a file or to another host, or else "no". |
+| `rsyslog_routing.logged{}.value` | string | Value is the effective value as text. |
+| `rsyslog_routing.logged{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `rsyslog_routing.logged{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+| `rsyslog_routing.forwarding` | map of setting | Forwarding is about the messages that audit records come in (the facilities user, auth and local0 to local7, with the priorities info and notice). "tcp" says "yes" when all of them go to another host over TCP, or else "no". "driver", "mode" and "auth_mode" are the network stream driver, its mode and how it checks the server, for each connection that can carry them: what the compliant value is not (gtls, 1 and x509/name) comes first. They are empty when nothing is sent to another host. |
+| `rsyslog_routing.forwarding{}.value` | string | Value is the effective value as text. |
+| `rsyslog_routing.forwarding{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `rsyslog_routing.forwarding{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+
 ## `samba`
 
 Samba is the `samba` facts: the shares of the smb.conf that smbd is started with (a unit with its drop-ins and environment

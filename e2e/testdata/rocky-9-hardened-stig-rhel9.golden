@@ -1,5 +1,5 @@
 os: Rocky Linux 9.8 (Blue Onyx) (id rocky, version 9.8, family rhel, supported true)
-profile stig-rhel9 revision 5: FAIL 175 ERROR 2 PASS 75 NOT_APPLICABLE 49 (and 43 controls of the kernel of the host) (and 1 controls of the firewall, updates and access control of a host)
+profile stig-rhel9 revision 5: FAIL 175 ERROR 2 PASS 75 NOT_APPLICABLE 55 (and 43 controls of the kernel of the host) (and 1 controls of the firewall, updates and access control of a host)
 collector boot: ok, complete false  [no entry of a boot menu was found in /boot/loader/entries or /boot/grub2/grub.cfg]
 
 RHEL-09-211040 FAIL
@@ -1278,6 +1278,36 @@ RHEL-09-652020 FAIL
 RHEL-09-652025 NOT_APPLICABLE
   services.rsyslog-no-remote-logs NOT_APPLICABLE: applies is false: !target.image && rsyslog.present
     - rsyslog.present = false
+    - target.image = false
+
+RHEL-09-652030 NOT_APPLICABLE
+  services.rsyslog-auth-logs NOT_APPLICABLE: applies is false: !target.image && rsyslog_routing.present
+    - rsyslog_routing.present = false
+    - target.image = false
+
+RHEL-09-652040 NOT_APPLICABLE
+  services.rsyslog-forwarding NOT_APPLICABLE: applies is false: params.setting != "" && !target.image && rsyslog_routing.present
+    - rsyslog_routing.present = false
+    - target.image = false
+
+RHEL-09-652045 NOT_APPLICABLE
+  services.rsyslog-forwarding NOT_APPLICABLE: applies is false: params.setting != "" && !target.image && rsyslog_routing.present
+    - rsyslog_routing.present = false
+    - target.image = false
+
+RHEL-09-652050 NOT_APPLICABLE
+  services.rsyslog-forwarding NOT_APPLICABLE: applies is false: params.setting != "" && !target.image && rsyslog_routing.present
+    - rsyslog_routing.present = false
+    - target.image = false
+
+RHEL-09-652055 NOT_APPLICABLE
+  services.rsyslog-forwarding NOT_APPLICABLE: applies is false: params.setting != "" && !target.image && rsyslog_routing.present
+    - rsyslog_routing.present = false
+    - target.image = false
+
+RHEL-09-652060 NOT_APPLICABLE
+  services.rsyslog-cron-logs NOT_APPLICABLE: applies is false: !target.image && rsyslog_routing.present
+    - rsyslog_routing.present = false
     - target.image = false
 
 RHEL-09-653010 FAIL

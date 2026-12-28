@@ -2097,6 +2097,50 @@ controls:
     severity: medium
     area: logs
     checks: [services.rsyslog-no-remote-logs]
+  - id: RHEL-09-652030
+    title: rsyslog logs logins and daemons (auth, authpriv and daemon)
+    title_ko: rsyslog가 로그인과 데몬의 메시지를 기록함(auth, authpriv, daemon)
+    severity: medium
+    area: logs
+    checks: [services.rsyslog-auth-logs]
+  - id: RHEL-09-652040
+    title: rsyslog checks the certificate of the log server (x509/name)
+    title_ko: rsyslog가 로그 서버의 인증서를 확인함(x509/name)
+    severity: medium
+    area: logs
+    checks: [services.rsyslog-forwarding]
+    params:
+      services.rsyslog-forwarding: {setting: auth_mode}
+  - id: RHEL-09-652045
+    title: rsyslog encrypts what it sends to the log server
+    title_ko: rsyslog가 로그 서버로 보내는 로그를 암호화함
+    severity: medium
+    area: logs
+    checks: [services.rsyslog-forwarding]
+    params:
+      services.rsyslog-forwarding: {setting: mode}
+  - id: RHEL-09-652050
+    title: rsyslog sends audit records with the network stream driver gtls
+    title_ko: rsyslog가 네트워크 스트림 드라이버 gtls로 감사 기록을 전송함
+    severity: medium
+    area: logs
+    checks: [services.rsyslog-forwarding]
+    params:
+      services.rsyslog-forwarding: {setting: driver}
+  - id: RHEL-09-652055
+    title: rsyslog sends audit records to another host over TCP
+    title_ko: rsyslog가 감사 기록을 TCP로 다른 호스트에 전송함
+    severity: medium
+    area: logs
+    checks: [services.rsyslog-forwarding]
+    params:
+      services.rsyslog-forwarding: {setting: tcp}
+  - id: RHEL-09-652060
+    title: rsyslog logs the messages of cron
+    title_ko: rsyslog가 cron의 메시지를 기록함
+    severity: medium
+    area: logs
+    checks: [services.rsyslog-cron-logs]
   - id: RHEL-09-653010
     title: The audit daemon is installed
     title_ko: 감사 데몬(auditd)이 설치되어 있음
