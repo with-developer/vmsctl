@@ -249,7 +249,7 @@ func aliasesOfPostfix(ctx context.Context, h *hostfs.Host) string {
 	if err != nil && !hostfs.IsMissing(err) {
 		return err.Error()
 	}
-	for _, s := range postfixServices(master) {
+	for _, s := range conf.services(h.FS, master) {
 		if _, ok := s.overrides(conf.with("alias_maps")); ok {
 			return fmt.Sprintf("the %s service of Postfix has its own alias_maps (%s:%d)", s.name, postfixMasterCF, s.line)
 		}
