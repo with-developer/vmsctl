@@ -1,0 +1,47 @@
+id: services.review-time-servers
+version: 1
+title: Review the time servers of chronyd
+title_ko: chronyd의 시간 서버 검토
+severity: medium
+description: >-
+  Shows the time servers of /etc/chrony.conf and of the files that it includes, also those that DHCP gives (`sourcedir`). vmsctl cannot tell whether they are the ones that your organization takes the time from. Not applicable without a time server, which services.chrony-maxpoll fails, and to a container
+  image.
+description_ko: >-
+  /etc/chrony.conf와 여기서 읽는 파일의 시간 서버를 보여 줍니다. DHCP가 알려 준 서버(`sourcedir`)도 포함합니다. 조직이 시각의 기준으로 정한 서버인지는 vmsctl이 알 수 없습니다. 시간 서버가 없으면(services.chrony-maxpoll이 실패로 판정) 해당하지 않으며, 컨테이너 이미지에도 해당하지 않습니다.
+rationale: >-
+  Whoever runs the time server sets the clock of this host, and with it the times in its logs and how long certificates and tickets are valid.
+rationale_ko: >-
+  시간 서버를 운영하는 사람이 이 호스트의 시계를 정하고, 로그의 시각과 인증서·티켓의 유효 기간도 그 시계를 따릅니다.
+remediation: >-
+  Keep only lines for the time servers that your organization names in /etc/chrony.conf and restart chronyd.
+remediation_ko: >-
+  /etc/chrony.conf에 조직이 정한 시간 서버의 줄만 남기고 chronyd를 다시 시작하세요.
+applies: >-
+  !target.image && chrony.present && size(chrony.sources) > 0
+manual:
+  guidance: >-
+    Compare the servers with those that your organization has named as its source of time. For a host of the US Department of Defense these are the authoritative time servers of the department.
+  guidance_ko: >-
+    조직이 시각의 기준으로 정한 서버와 같은지 비교하세요. 미국 국방부 호스트라면 국방부의 공인 시간 서버여야 합니다.
+  show: >-
+    chrony.sources.map(s, s.kind + " " + (s.name == "" ? "(not shown: chronyd refuses the line)" : s.name) + " (" + s.source + ")")
+tests:
+  - name: a server
+    facts:
+      chrony: {present: true, sources: [{kind: server, name: ntp.example.com, max_poll: 16, source: "/etc/chrony.conf:3"}]}
+    want: MANUAL
+  - name: a file that cannot be read
+    input: incomplete
+    incomplete: [chrony]
+    facts:
+      chrony: {present: true, sources: []}
+    want: ERROR
+  - name: no server
+    facts:
+      chrony: {present: true, sources: []}
+    want: NOT_APPLICABLE
+  - name: no chrony
+    input: absent
+    facts:
+      chrony: {present: false, sources: []}
+    want: NOT_APPLICABLE

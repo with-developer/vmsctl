@@ -15,6 +15,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/with-developer/vmsctl/internal/engine"
@@ -48,6 +49,9 @@ type Postfix struct {
 	// each; and the services of any instance on the network that are not judged
 	// (qmqpd).
 	RelayReview []string `json:"relay_review"`
+	// ClientProblems say why smtpd_client_restrictions of main.cf, or of an smtpd service, lets others connect than the hosts of mynetworks, one sentence each: it is not set, it has an entry
+	// besides permit_mynetworks and reject, or no reject, or mynetworks has every address. Other instances that are started count too.
+	ClientProblems []string `json:"client_problems"`
 }
 
 const (
@@ -79,13 +83,13 @@ type postfixCollector struct{}
 
 func (postfixCollector) Name() string { return "postfix" }
 
-// Version 6 reads the other instances of Postfix (#746), and does not show a disable_vrfy_command that is neither yes nor no.
-func (postfixCollector) Version() int          { return 6 }
+// Version 6 reads the other instances of Postfix (#746), and does not show a disable_vrfy_command that is neither yes nor no. Version 7 adds client_problems.
+func (postfixCollector) Version() int          { return 7 }
 func (postfixCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (postfixCollector) Type() reflect.Type    { return reflect.TypeFor[Postfix]() }
 
 func (postfixCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, error) {
-	p := &Postfix{Settings: map[string]facts.Setting{}, RelayProblems: []string{}, RelayReview: []string{}}
+	p := &Postfix{Settings: map[string]facts.Setting{}, RelayProblems: []string{}, RelayReview: []string{}, ClientProblems: []string{}}
 	data, err := h.FS.ReadFile(postfixMainCF)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -120,6 +124,8 @@ func (postfixCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fac
 		relay = newPostfixRelay(h.FS, conf, services)
 	}
 	relay.otherServices(services)
+	relay.clients(services)
+	elsewhere := postfixElsewhere(ctx, h)
 	switch {
 	case off:
 		_, source, _ := conf.get("master_service_disable")
@@ -147,6 +153,16 @@ func (postfixCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fac
 	}
 	if len(out.Skipped) > 0 {
 		out.Partial = []string{"relay_problems"} // the other facts do not depend on it
+	}
+	if elsewhere != "" { // these are not the settings that count
+		relay.client, relay.clientUnknown = nil, elsewhere
+	}
+	p.ClientProblems = append(p.ClientProblems, relay.client...)
+	if relay.clientUnknown != "" || masterErr != nil {
+		out.Partial = append(out.Partial, "client_problems")
+		if relay.clientUnknown != "" && !slices.Contains(out.Skipped, relay.clientUnknown) {
+			out.Skipped = append(out.Skipped, relay.clientUnknown)
+		}
 	}
 	switch {
 	case answersVRFY(vrfy) == 1:
@@ -176,6 +192,9 @@ func (r *postfixRelay) others(ctx context.Context, first facts.Setting) (vrfy fa
 			// Without the name, which can be anything until there is a file.
 			said := fmt.Sprintf("%s names other instances of Postfix, and %s (%s)", param, why, source)
 			open = cmp.Or(open, said)
+			if param == "multi_instance_directories" && wrapper != "" {
+				r.clientUnknown = cmp.Or(r.clientUnknown, said)
+			}
 			if !slices.Contains(r.review, said) {
 				r.review = append(r.review, said)
 			}
@@ -227,7 +246,13 @@ func (r *postfixRelay) others(ctx context.Context, first facts.Setting) (vrfy fa
 			if started {
 				r.problems = appendPrefixed(r.problems, name, relay.problems)
 				r.unknown = appendPrefixed(r.unknown, name, relay.unknown)
+				relay.clients(services)
+				r.client = appendPrefixed(r.client, name, relay.client)
+				r.clientUnknown = cmp.Or(r.clientUnknown, relay.clientUnknown)
 			} else {
+				if !sure && param == "multi_instance_directories" && wrapper != "" && strings.EqualFold(enabled, "yes") {
+					r.clientUnknown = cmp.Or(r.clientUnknown, name+"which of its services run cannot be told")
+				}
 				name = "the instance in " + dir + ", whose smtpd may not be started: "
 				r.review = appendPrefixed(r.review, name, append(relay.problems, relay.unknown...))
 			}
@@ -691,6 +716,13 @@ func postfixWideNetwork(pattern string) bool {
 	return hostfs.WideNetwork(strings.NewReplacer("[", "", "]", "").Replace(pattern))
 }
 
+// postfixLargeNetwork reports whether a pattern is a network of more addresses than 10.0.0.0/8, or fc00::/7 for IPv6.
+func postfixLargeNetwork(pattern string) bool {
+	address, size, ok := strings.Cut(strings.NewReplacer("[", "", "]", "").Replace(pattern), "/")
+	bits, err := strconv.Atoi(size)
+	return ok && err == nil && (bits < 7 || bits < 8 && !strings.Contains(address, ":"))
+}
+
 const (
 	postfixMaxFiles    = 100 // files that the match lists may name
 	postfixMaxNesting  = 5   // of files that name other files
@@ -714,6 +746,7 @@ type postfixMatchList struct {
 	// quotes a file: main.cf may name one that is no list of patterns, with a secret in it.
 	everything      string
 	part            bool
+	large           string // the first line with a network larger than /8
 	unknown, review []string
 }
 
@@ -769,6 +802,8 @@ func (l *postfixMatchList) read(list, source string, excluded bool, nesting int)
 			l.table(tok, source)
 		case l.addresses && postfixWideNetwork(tok):
 			l.matchesNetwork(tok, source)
+		case l.addresses && postfixLargeNetwork(tok):
+			l.large = cmp.Or(l.large, source)
 		}
 	}
 }
@@ -884,6 +919,9 @@ func (l *postfixMatchList) cidrTable(name, source string) {
 		case strings.HasPrefix(f[0], "!"):
 			l.cannotJudge("has a cidr table with a pattern that is not followed (%s)", at)
 		case !postfixWideNetwork(f[0]):
+			if postfixLargeNetwork(f[0]) {
+				l.large = cmp.Or(l.large, at)
+			}
 		case conditions > 0:
 			l.cannotJudge("has a cidr table with a condition that is not followed (%s)", at)
 		default:
@@ -973,6 +1011,80 @@ type postfixRelay struct {
 	files, otherFiles         int
 	virtual, local            int // what virtual_transport and local_transport do, see transport
 	problems, unknown, review []string
+	client                    []string // see clients
+	clientUnknown             string   // why client may not have all
+}
+
+// clients judges who may connect: smtpd_client_restrictions of main.cf, and that of the smtpd services that set it or mynetworks themselves. Its entries are not
+// shown, as one can have a password (a static: table).
+func (r *postfixRelay) clients(services []postfixService) {
+	judge := func(conf postfixMain, service string) {
+		say := func(format string, args ...any) {
+			said := fmt.Sprintf(format, args...)
+			if !slices.Contains(r.client, said) {
+				r.client = append(r.client, service+said)
+			}
+		}
+		value, source, _ := conf.get("smtpd_client_restrictions")
+		entries := postfixFields(strings.ToLower(value))
+		if len(entries) == 0 {
+			say("smtpd_client_restrictions is not set, so every host may connect (%s)", conf.mainCF())
+			return
+		}
+		if slices.ContainsFunc(entries, func(e string) bool { return e != "permit_mynetworks" && e != "reject" }) {
+			say("smtpd_client_restrictions has other entries than permit_mynetworks and reject (%s)", source)
+		}
+		if !slices.Contains(entries, "reject") {
+			say("smtpd_client_restrictions has no reject, so every host may connect (%s)", source)
+		}
+		if entries[0] == "reject" {
+			return
+		}
+		networks := r.matches(conf, "mynetworks", true)
+		if networks.everything != "" {
+			say("permit_mynetworks lets every host, or a large part of all, connect: see mynetworks (%s)", networks.everything)
+		}
+		for _, why := range slices.Concat(networks.unknown, networks.review) { // it may have every address
+			r.clientUnknown = cmp.Or(r.clientUnknown, service+why)
+		}
+		if networks.large != "" && networks.everything == "" { // several of them can be all
+			r.clientUnknown = cmp.Or(r.clientUnknown, service+"mynetworks has a network larger than /8, and whether these are your own is not known ("+networks.large+")")
+		}
+	}
+	judge(r.main, "")
+	watched, own := r.main.with("smtpd_client_restrictions", "mynetworks"), 0
+	for i := range services {
+		s := &services[i]
+		if _, ok := s.overrides(watched); !ok || path.Base(s.command) != "smtpd" { // ./smtpd is the same program
+			continue
+		}
+		if own++; own > postfixMaxServices {
+			r.clientUnknown = r.main.masterCF() + ": more services override parameters"
+			return
+		}
+		judge(r.main.of(s), fmt.Sprintf("the %s service: ", s.name))
+	}
+}
+
+// postfixElsewhere says why the Postfix that systemd starts may read other files than those of /etc/postfix.
+func postfixElsewhere(ctx context.Context, h *hostfs.Host) string {
+	if h.Image {
+		return ""
+	}
+	const unit = "postfix.service"
+	units := newServiceReader(ctx, h)
+	units.units()
+	s := units.unitFiles.load(unit)
+	if len(s.exec) > 0 && !slices.ContainsFunc(s.exec, func(c unitCommand) bool { return path.Base(c.program) != "true" }) {
+		return "" // Debian starts postfix@-.service with it
+	}
+	if v, state := units.unitFiles.variable(s, unit, "MAIL_CONFIG"); state == varUnknown || state == varSet && path.Clean(v.value) != postfixDir {
+		return unit + " may give Postfix another directory than " + postfixDir + " (MAIL_CONFIG)"
+	}
+	if len(s.exec) > 0 && path.Base(s.exec[0].program) == "postmulti" { // "-" is the instance of /etc/postfix
+		return units.unitFiles.onlyOptions(unit, "postmulti", postfixMainCF, "-i", "-", "-p", "start")
+	}
+	return units.unitFiles.onlyOptions(unit, "postfix", postfixMainCF, "start", "start-fg")
 }
 
 // newPostfixRelay judges what main.cf has, of an instance with these services.

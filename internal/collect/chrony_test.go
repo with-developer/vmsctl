@@ -2,10 +2,13 @@ package collect
 
 import (
 	"io/fs"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/with-developer/vmsctl/internal/facts"
+	"github.com/with-developer/vmsctl/internal/hostfs"
 )
 
 func TestChrony(t *testing.T) {
@@ -76,6 +79,128 @@ func TestChrony(t *testing.T) {
 			t.Errorf("%s cannot be read, and the facts are complete", file)
 		}
 	}
+}
+
+// What chronyd 4.8 of Rocky Linux 9 took the same lines for: with those that have a problem it did not start.
+func TestChronySources(t *testing.T) {
+	const (
+		at   = "/etc/chrony.conf:"
+		none = "no line `server` names a time server to take the time from"
+	)
+	conf := func(text string) map[string]string { return map[string]string{chronyConf: text} }
+	for _, tt := range []struct {
+		name    string
+		changes map[string]string
+		sources string
+		want    []string
+	}{
+		{"stock", nil, "pool 2.rocky.pool.ntp.org -1", []string{none, "the line `pool` (" + at + "3) does not set maxpoll"}},
+		{"as required", conf("server 192.0.2.1 iburst maxpoll 16\nserver ntp.example.org maxpoll 10\n"), "server 192.0.2.1 16, server ntp.example.org 10", nil},
+		{"another case, blanks, zeros", conf(" SERVER\tntp.example.org  MaxPoll +016\n"), "server ntp.example.org 16", nil},
+		{"a time that is too long", conf("server a maxpoll 17\n"), "server a 17", []string{"the line `server` (" + at + "1) lets chronyd ask less than once a day: 2^17 seconds"}},
+		{"minpoll is longer", conf("server a minpoll 17 maxpoll 10\n"), "server a 17", []string{"the line `server` (" + at + "1) lets chronyd ask less than once a day: 2^17 seconds"}},
+		{"the last option counts", conf("server a maxpoll 24 maxpoll 9\n"), "server a 9", nil},
+		{"no maxpoll", conf("server a minpoll 4 key 7\n"), "server a -1", []string{"the line `server` (" + at + "1) does not set maxpoll"}},
+		{"a pool and a peer count too", conf("server a maxpoll 10\npool b maxpoll 16\npeer c maxpoll 20\n"), "server a 10, pool b 16, peer c 20", []string{"the line `peer` (" + at + "3) lets chronyd ask less than once a day: 2^20 seconds"}},
+		{"only a server that is watched", conf("server a noselect maxpoll 10\n"), "server a 10", []string{none}},
+		{"values of every kind", conf("server a maxpoll 16 version 4 port 123 offset -0.5 maxdelay 0.1 extfield F323 presend -2 key 7 minstratum 0 xleave ipv4\n"), "server a 16", nil},
+		{"a directory without such a file", map[string]string{chronyConf: "server a maxpoll 10\ninclude /etc/chrony.d/*.conf\n", "/etc/chrony.d/x": ""}, "server a 10", nil},
+		{"comments", conf("#server a\n! server b\n%server c\n;server d\n"), "", []string{none}},
+		{"in files", map[string]string{chronyConf: "confdir /etc/a\nsourcedir /run/b /etc/b\n", "/etc/a/x.conf": "server a maxpoll 10\n", "/etc/b/y.sources": "server b maxpoll 9\nport 0\n", "/etc/b/x.sources": "server c\n", "/run/b/x.sources": "server d maxpoll 8\n", "/etc/b/x.conf": "server e\n", "/run/b/.z.sources": "server f\n"},
+			"server a 10, server d 8, server b 9", nil},
+	} {
+		c, f := collectOf[Chrony](t, chronyCollector{}, logsTimeHost(t, tt.changes), false)
+		var got []string
+		for _, s := range c.Sources {
+			got = append(got, s.Kind+" "+s.Name+" "+strconv.FormatInt(s.MaxPoll, 10))
+		}
+		if strings.Join(got, ", ") != tt.sources || !slices.Equal(c.SourceProblems, tt.want) && len(c.SourceProblems)+len(tt.want) > 0 || !f.Complete {
+			t.Errorf("%s: %q %q, want %q %q (%v)", tt.name, got, c.SourceProblems, tt.sources, tt.want, f.Skipped)
+		}
+		noHunter2(t, f)
+	}
+	// chronyd does not start, or may not ask: nothing passes, and what is wrong for certain still fails.
+	line := func(why string) string { return "the line `server` (" + at + "1): " + why }
+	const refused = " has a value that chronyd may not start with"
+	for _, tt := range []struct {
+		name, text, want string
+		problems         int
+	}{
+		{"a comment after it", "server a maxpoll 10 # hunter2\n", line(chronyNoOption), 0},
+		{"an option without its value", "server a maxpoll\n", line(chronyNoOption), 0},
+		{"no number", "server a maxpoll hunter2\n", line("its maxpoll" + refused), 0},
+		{"a number that goes around", "server a maxpoll 4294967312\n", line("its maxpoll" + refused), 0},
+		{"a number with a fraction", "server a maxpoll 9.5\n", line("its maxpoll" + refused), 0},
+		{"a version that is none", "server a maxpoll 10 version 9\n", line("its version" + refused), 0},
+		{"a port that is none", "server a maxpoll 10 port 99999\n", line("its port" + refused), 0},
+		{"a word for a number", "server a maxpoll 10 offset hunter2\n", line("its offset" + refused), 0},
+		{"another field", "server a maxpoll 10 extfield hunter2\n", line("its extfield" + refused), 0},
+		{"no name", "server\n", line("it names no server"), 0},
+		{"an odd name", "server hunter2/x maxpoll 10\n", line("it names no server"), 0},
+		{"offline", "server a maxpoll 10 offline\n", line(chronyOffline), 0},
+		{"offline when it cannot send", "server a maxpoll 10 auto_offline\n", line(chronyOffline), 0},
+		{"another directive", "hunter2 x\nserver a maxpoll 10\n", at + "1: a directive that vmsctl does not know, and chronyd does not start with one that it does not know", 0},
+		{"a port that is no number", "port hunter2\nserver a maxpoll 10\n", at + "1: port is no number, so chronyd does not start", 0},
+		{"files in a directory that is not there", "include /etc/none/*.conf\nserver a maxpoll 10\n", at + "1: the directory of the files that it includes is not there, so chronyd does not start", 0},
+		{"another server is wrong too", "server a offline maxpoll 10\nserver b\n", line(chronyOffline), 1},
+	} {
+		c, f := collectOf[Chrony](t, chronyCollector{}, logsTimeHost(t, conf(tt.text)), false)
+		if !f.Complete || !slices.Equal(f.Partial, []string{"source_problems"}) || !slices.Equal(f.Skipped, []string{tt.want}) || len(c.SourceProblems) != tt.problems {
+			t.Errorf("%s: %q %+v, want %q", tt.name, c.SourceProblems, f, tt.want)
+		}
+		noHunter2(t, f)
+	}
+	for _, tt := range []struct{ name, text, want string }{
+		{"a line that is not taken", "server a hunter2\nserver b maxpoll 9\n", "b"},
+		{"no newline at the end", "server b maxpoll 9\nserver a maxpoll 9", "b"},
+		{"a long line", "server b maxpoll 9\nserver a maxpoll 9" + strings.Repeat(" ", chronyMaxLine) + "\nserver c maxpoll 9\n", "b"},
+	} {
+		c, f := collectOf[Chrony](t, chronyCollector{}, logsTimeHost(t, map[string]string{chronyConf: "sourcedir /run/b\n", "/run/b/x.sources": tt.text}), false)
+		if len(c.Sources) != 1 || c.Sources[0].Name != tt.want || len(c.SourceProblems) != 0 || !f.Complete {
+			t.Errorf("%s: %+v", tt.name, c)
+		}
+	}
+	if _, f := collectOf[Chrony](t, chronyCollector{}, logsTimeHost(t, map[string]string{chronyConf: "sourcedir /run/b\n", "/run/b/x.sources": "server b maxpoll 9\nserver a maxpoll 0x20\n"}), false); len(f.Partial) != 1 {
+		t.Errorf("a value that chronyd may take: %+v", f)
+	}
+	// What was not read decides nothing, and what was read still does.
+	for _, tt := range []struct {
+		name, text, args string
+		want             int
+	}{
+		{"right so far", "server a maxpoll 10\ninclude /etc/none\n", "", 0},
+		{"no server so far", "include /etc/none\n", "", 0},
+		{"wrong already", "server a\ninclude /etc/none\n", "", 1},
+		{"another file on the command line", "server a\n", "OPTIONS=\"-f /etc/x\"\n", 0},
+	} {
+		c, f := collectOf[Chrony](t, chronyCollector{}, logsTimeHost(t, map[string]string{chronyConf: tt.text, "/etc/sysconfig/chronyd": tt.args}), false)
+		if len(c.SourceProblems) != tt.want || f.Complete {
+			t.Errorf("%s: %+v, complete %v", tt.name, c, f.Complete)
+		}
+	}
+	if c, f := collectOf[Chrony](t, chronyCollector{}, logsTimeHost(t, nil).SetError(chronyConf, fs.ErrPermission), false); len(c.SourceProblems) != 0 || f.Complete {
+		t.Errorf("unreadable: %+v, complete %v", c, f.Complete)
+	}
+	for name, m := range map[string]*hostfs.MemFS{
+		"a file that cannot be read":       logsTimeHost(t, map[string]string{chronyConf: "sourcedir /run/b\n", "/run/b/x.sources": ""}).SetError("/run/b/x.sources", fs.ErrPermission),
+		"a directory that cannot be read":  logsTimeHost(t, map[string]string{chronyConf: "sourcedir /run/b\n", "/run/b/x.sources": ""}).SetError("/run/b", fs.ErrPermission),
+		"more servers than are read":       logsTimeHost(t, conf(strings.Repeat("server a maxpoll 10\n", chronyMaxSources+1))),
+		"another file on the command line": logsTimeHost(t, map[string]string{chronyConf: "server a maxpoll 10\n", "/etc/sysconfig/chronyd": "OPTIONS=\"-f /etc/x\"\n"}),
+	} {
+		if c, f := collectOf[Chrony](t, chronyCollector{}, m, false); f.Complete || len(c.Sources) > chronyMaxSources {
+			t.Errorf("%s: complete", name)
+		}
+	}
+}
+
+func FuzzChronySources(f *testing.F) {
+	f.Add([]byte("server a maxpoll 16\npool b iburst\nport 0\nSERVER\nserver x key\n"))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		m := hostfs.NewMemFS().AddFile("/run/chrony-dhcp/eth0.sources", string(data), 0o644, 0, 0).AddFile(chronyConf, "sourcedir /run/chrony-dhcp\n", 0o644, 0, 0)
+		if c, _ := collectOf[Chrony](t, chronyCollector{}, m, false); len(c.Sources) > chronyMaxSources {
+			t.Fatal("too many")
+		}
+	})
 }
 
 func FuzzChronyConf(f *testing.F) {

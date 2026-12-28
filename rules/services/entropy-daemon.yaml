@@ -1,0 +1,77 @@
+id: services.entropy-daemon
+version: 1
+title: rngd feeds the random numbers of the hardware to the kernel
+title_ko: rngd가 하드웨어 난수를 커널에 공급함
+severity: low
+description: >-
+  Checks that rngd.service is active on a running host, and that it is enabled and not masked, so it starts at the next boot too. Not applicable while the kernel runs in FIPS mode, where the unit of the package does not start. In a mounted root only what starts at boot is checked, and a unit that does not is an
+  error, as the mode is not known there. Not applicable without systemd, and to a container image.
+description_ko: >-
+  실행 중인 호스트에서 rngd.service가 활성 상태인지, 그리고 활성화되어 있고 마스크되어 있지 않아 다음 부팅에도 시작하는지 확인합니다. 커널이 FIPS 모드로 동작하면 패키지의 유닛이 시작되지 않으므로 해당하지 않습니다. 마운트한 루트에서는 부팅할 때 시작하는지만 보며, FIPS 모드인지 알 수 없으므로 시작하지 않는 유닛은
+  오류입니다. systemd가 없는 호스트와 컨테이너 이미지에는 해당하지 않습니다.
+rationale: >-
+  Keys are only as strong as the random numbers that they are made of. rngd adds those of the processor or of a chip to what the kernel gathers itself, which is little right after the start of a virtual machine.
+rationale_ko: >-
+  키의 강도는 키를 만들 때 쓴 난수에 달려 있습니다. rngd는 프로세서나 전용 칩의 난수를 커널이 모은 값에 더합니다. 가상 머신은 시작 직후에 커널이 모은 값이 적습니다.
+remediation: >-
+  Run `dnf install rng-tools` and `systemctl enable --now rngd`. When it does not stay up, `systemctl status rngd` says why: a virtual machine may have no source of random numbers (add a virtio-rng device).
+remediation_ko: >-
+  `dnf install rng-tools`와 `systemctl enable --now rngd`를 실행하세요. 계속 실행되지 않으면 `systemctl status rngd`에서 이유를 확인하세요. 가상 머신에 난수 장치가 없을 수 있습니다(virtio-rng 장치 추가).
+applies: >-
+  services.systemd && !target.image && !(target.live && crypto_policy.settings["fips_enabled"].value == "1")
+failure: >-
+  rngd.service is not running, or is not enabled, is masked or does not exist.
+expect: >-
+  ("rngd.service" in services.units && services.units["rngd.service"].enabled && !services.units["rngd.service"].masked &&
+   (!target.live || ("rngd.service" in services.active && services.active["rngd.service"] == "running"))) ||
+  (!target.live && crypto_policy.settings["fips_enabled"].value == "1")
+tests:
+  - name: running
+    facts:
+      target: {live: true}
+      crypto_policy: {settings: {fips_enabled: {value: "0", explicit: true, source: /proc/sys/crypto/fips_enabled}}}
+      services: {systemd: true, active: {rngd.service: running}, units: {rngd.service: {enabled: true, file: /usr/lib/systemd/system/rngd.service}}}
+    want: PASS
+  - name: stopped
+    facts:
+      target: {live: true}
+      crypto_policy: {settings: {fips_enabled: {value: "0", explicit: true, source: /proc/sys/crypto/fips_enabled}}}
+      services: {systemd: true, active: {}, units: {rngd.service: {enabled: true, file: /usr/lib/systemd/system/rngd.service}}}
+    want: FAIL
+  - name: started by hand
+    facts:
+      target: {live: true}
+      crypto_policy: {settings: {fips_enabled: {value: "0", explicit: true, source: /proc/sys/crypto/fips_enabled}}}
+      services: {systemd: true, active: {rngd.service: running}, units: {rngd.service: {enabled: false, file: /usr/lib/systemd/system/rngd.service}}}
+    want: FAIL
+  - name: not installed
+    facts:
+      target: {live: true}
+      crypto_policy: {settings: {fips_enabled: {value: "0", explicit: true, source: /proc/sys/crypto/fips_enabled}}}
+      services: {systemd: true, active: {}, units: {}}
+    want: FAIL
+  - name: FIPS mode
+    facts:
+      target: {live: true}
+      crypto_policy: {settings: {fips_enabled: {value: "1", explicit: true, source: /proc/sys/crypto/fips_enabled}}}
+      services: {systemd: true, active: {}, units: {}}
+    want: NOT_APPLICABLE
+  - name: enabled in a mounted root
+    facts:
+      target: {live: false}
+      crypto_policy: {settings: {}}
+      services: {systemd: true, active: {}, units: {rngd.service: {enabled: true, file: /usr/lib/systemd/system/rngd.service}}}
+    want: PASS
+  - name: not enabled in a mounted root, which may run in FIPS mode
+    input: absent
+    facts:
+      target: {live: false}
+      crypto_policy: {settings: {}}
+      services: {systemd: true, active: {}, units: {rngd.service: {enabled: false, file: /usr/lib/systemd/system/rngd.service}}}
+    want: ERROR
+  - name: a container image
+    facts:
+      target: {image: true}
+      crypto_policy: {settings: {}}
+      services: {systemd: true, units: {}}
+    want: NOT_APPLICABLE

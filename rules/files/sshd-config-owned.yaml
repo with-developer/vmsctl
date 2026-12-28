@@ -1,0 +1,69 @@
+id: files.sshd-config-owned
+version: 1
+title: root owns the configuration of the SSH server and everything beside it
+title_ko: SSH 서버 설정과 그 디렉터리의 모든 파일이 root 소유임
+severity: medium
+description: >-
+  Checks the owner or the group, as the parameter `what` says, of /etc/ssh/sshd_config, /etc/ssh/sshd_config.d and everything below it, also files that sshd does not read. Of a symbolic link both it and what it leads to count. The profile that uses this check says which of the two. Only a profile sets the
+  parameter. Files that an Include line puts elsewhere are not looked at. Not applicable without both.
+description_ko: >-
+  /etc/ssh/sshd_config, /etc/ssh/sshd_config.d와 그 아래 모든 파일의 소유자나 그룹이 root인지 확인합니다. 어느 쪽을 볼지는 매개변수 `what`이 정합니다. sshd가 읽지 않는 파일도 포함하며, 심볼릭 링크는 링크와 그 대상을 모두 봅니다. 어느 쪽인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만
+  정합니다. Include 줄이 가리키는 다른 위치의 파일은 보지 않습니다. 둘 다 없으면 해당하지 않습니다.
+rationale: >-
+  Whoever can change the configuration of the SSH server decides who may log in, and can let sshd run a program as root.
+rationale_ko: >-
+  SSH 서버 설정을 바꿀 수 있는 사람은 누가 로그인할 수 있는지 정하고, sshd가 root 권한으로 프로그램을 실행하게 할 수 있습니다.
+remediation: >-
+  Run `chown -R root:root /etc/ssh/sshd_config /etc/ssh/sshd_config.d`, and look at what is in the listed files.
+remediation_ko: >-
+  `chown -R root:root /etc/ssh/sshd_config /etc/ssh/sshd_config.d`를 실행하고 나열된 파일의 내용을 확인하세요.
+applies: >-
+  params.what != "" && system_files.has_sshd_config
+params:
+  what:
+    type: string
+    default: ""
+    description: "What must be root: owner or group"
+    from_profile: required
+    one_of: [owner, group]
+violations:
+  over: system_files.sshd_config
+  as: f
+  where: 'params.what == "group" ? f.gid != 0 : f.uid != 0'
+  key: f.path + " " + f.type
+  text: >-
+    f.path + (params.what == "group" ? " (group " + (f.group != "" ? f.group : "gid " + string(f.gid)) : " (owner " + (f.owner != "" ? f.owner : "uid " + string(f.uid))) + ")"
+tests:
+  - name: all of root
+    params: {what: owner}
+    facts:
+      system_files: {has_sshd_config: true, sshd_config: [{path: /etc/ssh/sshd_config, type: file, mode: "0600", uid: 0, gid: 0, owner: root, group: root}]}
+    want: PASS
+  - name: a file of a user
+    params: {what: owner}
+    facts:
+      system_files: {has_sshd_config: true, sshd_config: [{path: /etc/ssh/sshd_config.d/x.conf, type: file, mode: "0600", uid: 1000, gid: 0, owner: alice, group: root}]}
+    want: FAIL
+  - name: the group is not asked for
+    params: {what: owner}
+    facts:
+      system_files: {has_sshd_config: true, sshd_config: [{path: /etc/ssh/sshd_config, type: file, mode: "0600", uid: 0, gid: 10, owner: root, group: wheel}]}
+    want: PASS
+  - name: another group
+    params: {what: group}
+    facts:
+      system_files: {has_sshd_config: true, sshd_config: [{path: /etc/ssh/sshd_config, type: file, mode: "0600", uid: 0, gid: 10, owner: root, group: wheel}]}
+    want: FAIL
+  - name: not everything could be read
+    params: {what: owner}
+    input: incomplete
+    incomplete: [system_files]
+    facts:
+      system_files: {has_sshd_config: true, sshd_config: [{path: /etc/ssh/sshd_config, type: file, mode: "0600", uid: 0, gid: 0, owner: root, group: root}]}
+    want: ERROR
+  - name: no SSH server
+    params: {what: owner}
+    input: absent
+    facts:
+      system_files: {has_sshd_config: false, sshd_config: []}
+    want: NOT_APPLICABLE

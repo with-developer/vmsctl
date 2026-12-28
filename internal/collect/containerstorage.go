@@ -2,6 +2,7 @@ package collect
 
 import (
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -238,6 +239,27 @@ func (s *containerStorage) kind(dir string) storageKind {
 		s.kinds[dir] = kind
 	}
 	return kind
+}
+
+// containerRoots are where engines have the root directories of running containers besides their storage.
+var containerRoots = []string{"/run/containerd", "/run/containers", "/run/docker", "/var/lib/buildkit"}
+
+// hasRoot reports whether a mount is the root directory of a container: one in the storage of an engine of root.
+func (s *containerStorage) hasRoot(p string) bool {
+	if s == nil {
+		return false
+	}
+	for at := path.Dir(p); at != "/"; at = path.Dir(at) {
+		if s.skip(at) { // below a mount that may hang
+			return false
+		}
+	}
+	for at := path.Dir(p); at != "/"; at = path.Dir(at) {
+		if (slices.Contains(containerRoots, at) || s.isStorage(at)) && s.ofRoot(at) {
+			return true
+		}
+	}
+	return false
 }
 
 // ofRoot reports whether root alone decides what is at a directory: it and everything on the way there belong to root, and no one

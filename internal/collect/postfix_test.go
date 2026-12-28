@@ -258,7 +258,7 @@ func TestPostfixVRFYOfServices(t *testing.T) {
 // Without master.cf the services are not known, so nothing passes; a problem of main.cf is one still.
 func TestPostfixUnreadableMaster(t *testing.T) {
 	f := postfixFacts(t, postfixConf("mynetworks = 0.0.0.0/0\n").AddDir(postfixMasterCF, 0o755, 0, 0))
-	if p := f.Value.(*Postfix); !p.Present || len(p.RelayProblems) != 1 || !slices.Equal(f.Partial, []string{"relay_problems"}) || !slices.Equal(f.Unknown, []string{"settings.disable_vrfy_command"}) || len(f.Skipped) != 1 {
+	if p := f.Value.(*Postfix); !p.Present || len(p.RelayProblems) != 1 || !slices.Equal(f.Partial, []string{"relay_problems", "client_problems"}) || !slices.Equal(f.Unknown, []string{"settings.disable_vrfy_command"}) || len(f.Skipped) != 1 {
 		t.Errorf("%+v", f)
 	}
 }
@@ -607,8 +607,72 @@ func TestPostfixProblemsAreBounded(t *testing.T) {
 	}
 	f = postfixFacts(t, postfixConf("disable_vrfy_command = yes\n"+strings.Repeat("a = x\n", lines)).
 		AddFile(postfixMasterCF, many.String(), 0o644, 0, 0))
-	if len(f.Partial) != 1 || len(f.Unknown) != 1 || len(f.Skipped) != 1 {
+	if len(f.Partial) != 2 || len(f.Unknown) != 1 || len(f.Skipped) != 1 {
 		t.Errorf("%+v", f)
+	}
+}
+
+// Who may connect: only what permit_mynetworks and reject say passes.
+func TestPostfixClientRestrictions(t *testing.T) {
+	const (
+		right  = "smtpd_client_restrictions = permit_mynetworks,reject\n"
+		notSet = "smtpd_client_restrictions is not set, so every host may connect (/etc/postfix/main.cf)"
+		others = "smtpd_client_restrictions has other entries than permit_mynetworks and reject ("
+		main   = "/etc/postfix/main.cf:1)"
+		wide   = "permit_mynetworks lets every host, or a large part of all, connect: see mynetworks ("
+	)
+	for _, tt := range []struct {
+		name, main, master string
+		want               []string
+	}{
+		{"not set", "", "", []string{notSet}},
+		{"empty", "smtpd_client_restrictions =\n", "", []string{notSet}},
+		{"as required", right, "", nil},
+		{"in lines, another case", "smtpd_client_restrictions = Permit_MyNetworks\n  REJECT\n", "", nil},
+		{"nobody", "smtpd_client_restrictions = reject\nmynetworks = 0.0.0.0/0\n", "", nil},
+		{"the last line counts", right + "smtpd_client_restrictions = permit\n", "", []string{others + "/etc/postfix/main.cf:2)", "smtpd_client_restrictions has no reject, so every host may connect (/etc/postfix/main.cf:2)"}},
+		{"no reject", "smtpd_client_restrictions = permit_mynetworks\n", "", []string{"smtpd_client_restrictions has no reject, so every host may connect (" + main}},
+		{"others before", "smtpd_client_restrictions = permit_mynetworks, check_client_access static:hunter2, reject\n", "", []string{others + main}},
+		{"others after it", "smtpd_client_restrictions = permit_mynetworks, reject, hunter2\n", "", []string{others + main}},
+		{"through a parameter", "who = permit_mynetworks, reject\nsmtpd_client_restrictions = $who\n", "", nil},
+		{"every address", right + "mynetworks = 0.0.0.0/0\n", "", []string{wide + "/etc/postfix/main.cf:2)"}},
+		{"a service of its own", right, "submission inet n - n - - smtpd -o smtpd_client_restrictions=permit_sasl_authenticated,reject\n", []string{"the submission service: " + others + "/etc/postfix/master.cf:2)"}},
+		{"a service that sets the same", right, "submission inet n - n - - smtpd -o smtpd_client_restrictions=permit_mynetworks,reject\n", nil},
+		{"a service that sets nothing", right, "submission inet n - n - - smtpd -o smtpd_client_restrictions=\n", []string{"the submission service: " + notSet}},
+		{"a service with networks of its own", right, "x inet n - n - - smtpd -o mynetworks=0.0.0.0/0\n", []string{"the x service: " + wide + "/etc/postfix/master.cf:2)"}},
+		{"the program by its place", right, "x inet n - n - - ./smtpd -o smtpd_client_restrictions=\n", []string{"the x service: " + notSet}},
+		{"networks of your own", right + "mynetworks = 10.0.0.0/8 [fc00::]/7\n", "", nil},
+		{"another program", right, "x unix - - n - - smtp -o smtpd_client_restrictions=\n", nil},
+	} {
+		m := postfixConf(tt.main).AddFile(postfixMasterCF, "smtp inet n - n - - smtpd\n"+tt.master, 0o644, 0, 0)
+		f := postfixFacts(t, m)
+		if got := f.Value.(*Postfix).ClientProblems; strings.Join(got, "\n") != strings.Join(tt.want, "\n") || slices.Contains(f.Partial, "client_problems") {
+			t.Errorf("%s: %q (partial %v), want %q", tt.name, got, f.Partial, tt.want)
+		}
+		noHunter2(t, f.Value.(*Postfix).ClientProblems)
+	}
+	for name, main := range map[string]string{
+		"a table":                           right + "mynetworks = regexp:/etc/postfix/nets\n",
+		"a file that cannot be read":        right + "mynetworks = /etc/hunter2\n",
+		"many large networks":               right + "mynetworks = 0.0.0.0/6 4.0.0.0/6\n",
+		"a large network in a table":        right + "mynetworks = cidr:/etc/postfix/large\n",
+		"an instance that may run no smtpd": right + "multi_instance_wrapper = x\nmulti_instance_directories = /etc/postfix-out\n",
+	} {
+		m := postfixConf(main).AddFile(postfixMasterCF, "smtp inet n - n - - smtpd\n", 0o644, 0, 0).AddFile("/etc/postfix/nets", "/./ x\n", 0o644, 0, 0).AddFile("/etc/postfix/large", "[fc00::]/6 x\n", 0o644, 0, 0).
+			AddFile("/etc/postfix-out/main.cf", "multi_instance_enable = yes\nmaster_service_disable = ${a?{b}:{c}}\n", 0o644, 0, 0).AddFile("/etc/postfix-out/master.cf", "smtp inet n - n - - smtpd\n", 0o644, 0, 0)
+		if f := postfixFacts(t, m); !slices.Contains(f.Partial, "client_problems") {
+			t.Errorf("%s: %+v %+v", name, f, f.Value)
+		}
+	}
+	// Another instance that is started: what it lacks is a problem, and one that cannot be read passes nothing.
+	both := "multi_instance_enable = yes\nmulti_instance_wrapper = x\nmulti_instance_directories = /etc/postfix-out\n" + right
+	m := postfixConf(both).AddFile(postfixMasterCF, "smtp inet n - n - - smtpd\n", 0o644, 0, 0)
+	if f := postfixFacts(t, m); !slices.Contains(f.Partial, "client_problems") {
+		t.Errorf("an instance that is not there: %+v", f)
+	}
+	m.AddFile("/etc/postfix-out/main.cf", "multi_instance_enable = yes\n", 0o644, 0, 0).AddFile("/etc/postfix-out/master.cf", "smtp inet n - n - - smtpd\n", 0o644, 0, 0)
+	if got := postfixFacts(t, m).Value.(*Postfix).ClientProblems; len(got) != 1 || !strings.Contains(got[0], "/etc/postfix-out/main.cf") {
+		t.Errorf("another instance: %q", got)
 	}
 }
 

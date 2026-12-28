@@ -260,7 +260,8 @@ func installed(t *testing.T, bin, image, name string) string {
 // its result.
 func scan(t *testing.T, image, profile string) *engine.Result {
 	t.Helper()
-	out := run(t, "docker", "run", "--rm", "--network", "none", "--hostname", "e2e-host",
+	// Docker writes the name servers of the machine into /etc/resolv.conf otherwise, which a check counts.
+	out := run(t, "docker", "run", "--rm", "--network", "none", "--dns", "192.0.2.1", "--hostname", "e2e-host",
 		image, "/usr/local/bin/vmsctl", "scan", "--profile", profile, "--format", "json", "--fail-on", "none")
 	var res engine.Result
 	if err := json.Unmarshal([]byte(out), &res); err != nil {

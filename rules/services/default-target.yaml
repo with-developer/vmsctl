@@ -1,0 +1,64 @@
+id: services.default-target
+version: 1
+title: The host boots to the command line
+title_ko: 호스트가 명령줄 환경으로 부팅됨
+severity: medium
+description: >-
+  Checks that the default target of systemd is multi-user.target, as `systemctl get-default` prints it: default.target in /etc/systemd/system, or the one of the package, is a symbolic link to it or to runlevel3.target. A target on the kernel command line (`systemd.unit=`), which a person gives for one
+  start, is not looked at. Not applicable without systemd, and to a container image.
+description_ko: >-
+  `systemctl get-default`가 보여 주는 systemd의 기본 target이 multi-user.target인지 확인합니다. /etc/systemd/system의 default.target, 없으면 패키지의 default.target이 multi-user.target이나 runlevel3.target을 가리키는 심볼릭 링크여야 합니다. 한 번의 부팅을 위해 커널 명령줄에 적는 target(`systemd.unit=`)은
+  보지 않습니다. systemd가 없는 호스트와 컨테이너 이미지에는 해당하지 않습니다.
+rationale: >-
+  A graphical login screen is a large program that runs as root and waits for anybody at the console. A server needs none.
+rationale_ko: >-
+  그래픽 로그인 화면은 root 권한으로 실행되며 콘솔 앞의 누구에게나 열려 있는 큰 프로그램입니다. 서버에는 필요하지 않습니다.
+remediation: >-
+  Run `systemctl set-default multi-user.target`. Where a graphical interface is needed, record a waiver with the reason.
+remediation_ko: >-
+  `systemctl set-default multi-user.target`을 실행하세요. 그래픽 화면이 필요한 호스트라면 이유를 적어 예외로 등록하세요.
+applies: >-
+  services.systemd && !target.image
+failure: >-
+  The default target of systemd is not multi-user.target.
+expect: >-
+  "multi-user.target" in services.units && services.units["multi-user.target"].alias_of == "" && !services.units["multi-user.target"].masked && services.units["multi-user.target"].file != "" &&
+  "default.target" in services.units &&
+  (services.units["default.target"].alias_of == "multi-user.target" ||
+   (services.units["default.target"].alias_of in services.units && services.units[services.units["default.target"].alias_of].alias_of == "multi-user.target"))
+tests:
+  - name: the command line
+    facts:
+      services: {systemd: true, units: {default.target: {alias_of: multi-user.target}, multi-user.target: {file: /usr/lib/systemd/system/multi-user.target}}}
+    want: PASS
+  - name: by the name of the runlevel
+    facts:
+      services: {systemd: true, units: {default.target: {alias_of: runlevel3.target}, runlevel3.target: {alias_of: multi-user.target}, multi-user.target: {file: /usr/lib/systemd/system/multi-user.target}}}
+    want: PASS
+  - name: the graphical interface
+    facts:
+      services: {systemd: true, units: {default.target: {alias_of: graphical.target}, graphical.target: {file: /usr/lib/systemd/system/graphical.target}, multi-user.target: {file: /usr/lib/systemd/system/multi-user.target}}}
+    want: FAIL
+  - name: multi-user.target leads to the graphical one
+    facts:
+      services: {systemd: true, units: {default.target: {alias_of: multi-user.target}, multi-user.target: {alias_of: graphical.target}}}
+    want: FAIL
+  - name: a unit of its own
+    facts:
+      services: {systemd: true, units: {default.target: {file: /etc/systemd/system/default.target}, multi-user.target: {file: /usr/lib/systemd/system/multi-user.target}}}
+    want: FAIL
+  - name: no default target
+    facts:
+      services: {systemd: true, units: {multi-user.target: {file: /usr/lib/systemd/system/multi-user.target}}}
+    want: FAIL
+  - name: the units cannot be read
+    input: unavailable
+    unavailable: [services]
+    facts:
+      services: {systemd: true, units: {}}
+    want: ERROR
+  - name: no systemd
+    input: absent
+    facts:
+      services: {systemd: false, units: {}}
+    want: NOT_APPLICABLE

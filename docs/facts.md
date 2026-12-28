@@ -174,6 +174,14 @@ Chrony are the `chrony` facts: lines of /etc/chrony.conf and the files that it i
 | `chrony.settings{}.value` | string | Value is the effective value as text. |
 | `chrony.settings{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `chrony.settings{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+| `chrony.sources` | list of object | Sources are the lines for time servers (server, pool and peer), also those in the files of a sourcedir, where the servers that DHCP gives are. At most 200. |
+| `chrony.sources[].kind` | string | server, pool or peer |
+| `chrony.sources[].name` | string | "" with a problem |
+| `chrony.sources[].max_poll` | int | MaxPoll is the longest time between two questions, as a power of two in seconds: 16 is about 18 hours. A minpoll that is higher counts. It is -1 when the line does not set maxpoll. |
+| `chrony.sources[].no_select` | bool | NoSelect is true for a server that chronyd asks and never takes the time from. |
+| `chrony.sources[].problem` | string | Problem says why chronyd does not start with the line, "" when it does. |
+| `chrony.sources[].source` | string |  |
+| `chrony.source_problems` | list of string | SourceProblems say why chronyd may not compare the clock with a server every day, one sentence each: no line `server` that it takes the time from, or a line without maxpoll (the default is 10) or with one above 16. It is partial when chronyd does not start with a line of the configuration, or asks a server only when somebody says so (offline). |
 
 ## `crypto_policy`
 
@@ -229,6 +237,22 @@ makes from the files in /etc/dconf/db/*.d: an edit of those files alone changes 
 | `desktop.login{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `desktop.login{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
 | `desktop.not_applied` | list of string | NotApplied are the databases in /etc/dconf/db that are older than one of the files that they are made from, or than the directory of these, and those that were not made at all. |
+
+## `dnf`
+
+DNF are the `dnf` facts: what dnf checks when it installs a package. Nothing else of its configuration is here, as a repository can have a password in its address.
+
+| Path | Type | |
+|---|---|---|
+| `dnf.present` | bool | Present is false without /etc/dnf/dnf.conf and without the program. |
+| `dnf.settings` | map of setting | Settings are gpgcheck, localpkg_gpgcheck and clean_requirements_on_remove in [main] of /etc/dnf/dnf.conf: "yes", "no", or that it is no boolean, and dnf then takes the default. A setting without a line has an empty value and explicit false. |
+| `dnf.settings{}.value` | string | Value is the effective value as text. |
+| `dnf.settings{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `dnf.settings{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+| `dnf.repositories` | list of object | Repositories are the sections of dnf.conf and of the .repo files for repositories, also those that are turned off. A repository that is in two files is there twice. |
+| `dnf.repositories[].id` | string | "" for a name that dnf does not take |
+| `dnf.repositories[].gpgcheck` | string | GPGCheck is as in Settings; "" without a line, where that of [main] counts. |
+| `dnf.repositories[].source` | string | the line, or the file |
 
 ## `filesystem`
 
@@ -303,6 +327,15 @@ everything, so what it holds can fail a check but never make one pass.
 | `filesystem.logs[].owner` | string | "" when the uid has no name |
 | `filesystem.logs[].group` | string | "" when the gid has no name |
 | `filesystem.logs[].log` | bool | Log is true for /var/log and what is below it, or where it leads. |
+| `filesystem.shosts` | list of object | Shosts are everything named shosts.equiv or .shosts, of any kind, which sshd can take for a login without a password or key. It is partial with a file system that was not walked and may have one: one of the network, or one that is mounted when somebody enters it. |
+| `filesystem.shosts[].path` | string |  |
+| `filesystem.shosts[].type` | string | file, dir, symlink, socket, fifo, char, block |
+| `filesystem.shosts[].mode` | string | Mode is the permission and special bits in octal, e.g. "4755", "1777". |
+| `filesystem.shosts[].uid` | int |  |
+| `filesystem.shosts[].gid` | int |  |
+| `filesystem.shosts[].owner` | string | "" when the uid has no name |
+| `filesystem.shosts[].group` | string | "" when the gid has no name |
+| `filesystem.shosts[].log` | bool | Log is true for /var/log and what is below it, or where it leads. |
 | `filesystem.excluded` | list of string | Excluded lists the mount points and the container storage that were not walked, as "path (type)". Container storage that others than root can enter, or that is of a user (rootless Podman), is walked, and Excluded says which of its files are not listed. |
 | `filesystem.entries` | int | Entries is the number of entries the walk visited. |
 
@@ -329,6 +362,10 @@ the `services` facts.)
 | `firewall.effective{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
 | `firewall.firewalld` | object |  |
 | `firewall.firewalld.keeps_rules` | bool | KeepsRules is true with CleanupOnExit=no: the rules stay loaded when firewalld stops. Otherwise it takes them away. |
+| `firewall.firewalld.settings` | map of setting | Settings has FirewallBackend, what firewalld makes its rules with, as the file has it; "" and not explicit without a line that firewalld can use. It is absent without firewalld. |
+| `firewall.firewalld.settings{}.value` | string | Value is the effective value as text. |
+| `firewall.firewalld.settings{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `firewall.firewalld.settings{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
 
 ## `ftp`
 
@@ -447,6 +484,17 @@ For a mounted root, which has no running kernel to ask, the arguments of the ker
 | `mac.kernel.selinux` | bool | Selinux is true when SELinux is in the kernel and on (selinuxfs in /proc/filesystems). |
 | `mac.kernel.selinux_permissive` | bool | SelinuxPermissive is true when SELinux only logs at the moment (/sys/fs/selinux/enforce is 0, as after `setenforce 0`). |
 
+## `mail_aliases`
+
+MailAliases are the `mail_aliases` facts: who gets the mail of accounts that are none.
+
+| Path | Type | |
+|---|---|---|
+| `mail_aliases.settings` | map of setting | Settings has postmaster: "root", or that it is something else, which is not shown, as it can be a command. It has an empty value and explicit false when /etc/aliases has no line for it. |
+| `mail_aliases.settings{}.value` | string | Value is the effective value as text. |
+| `mail_aliases.settings{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `mail_aliases.settings{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+
 ## `modules`
 
 Modules are the `modules` facts: whether the configuration of modprobe keeps some modules of the kernel from being loaded, and whether they are loaded.
@@ -490,6 +538,18 @@ next boot changes it; in a mounted root they are what a boot mounts. What else i
 | `mounts.entries[].kinds` | list of string | Kinds has "nfs" for a share of an NFS server, "partition" for a local disk, and "removable" for a line of /etc/fstab (or a unit) about removable media, or "maybe-removable" when that cannot be told. |
 | `mounts.entries[].options` | list of string | Options are those of nodev, nosuid and noexec that it has. |
 | `mounts.entries[].source` | string | Source is "mounted", or the file and line. |
+
+## `network_manager`
+
+NetworkManager are the `network_manager` facts: how it writes /etc/resolv.conf.
+
+| Path | Type | |
+|---|---|---|
+| `network_manager.present` | bool | Present is false without the program. |
+| `network_manager.settings` | map of setting | Settings has dns, the key of [main] that `NetworkManager --print-config` shows: default, none, systemd-resolved, dnsmasq, unbound, dnsconfd, or that it is another word. It has an empty value and explicit false when no file sets it. |
+| `network_manager.settings{}.value` | string | Value is the effective value as text. |
+| `network_manager.settings{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `network_manager.settings{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
 
 ## `nfs`
 
@@ -609,6 +669,7 @@ instances of Postfix that main.cf names.
 | `postfix.settings{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
 | `postfix.relay_problems` | list of string | RelayProblems say why the configuration lets anyone relay mail through the server, one sentence each; empty when it does not. |
 | `postfix.relay_review` | list of string | RelayReview says what a person has to look at to know whether anyone can relay mail through the server, when nothing else decides it: tables that are not followed, every domain in relay_domains, mydestination or virtual_mailbox_domains with recipients that are listed or a transport that may send the mail on, and other instances of Postfix whose configuration cannot be read, or that have a problem and may not be started, one sentence each; and the services of any instance on the network that are not judged (qmqpd). |
+| `postfix.client_problems` | list of string | ClientProblems say why smtpd_client_restrictions of main.cf, or of an smtpd service, lets others connect than the hosts of mynetworks, one sentence each: it is not set, it has an entry besides permit_mynetworks and reject, or no reject, or mynetworks has every address. Other instances that are started count too. |
 
 ## `recovery_modes`
 
@@ -620,6 +681,15 @@ RecoveryModes are the `recovery_modes` facts: whether the shells that systemd st
 | `recovery_modes.password{}.value` | string | Value is the effective value as text. |
 | `recovery_modes.password{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `recovery_modes.password{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+
+## `resolver`
+
+Resolver are the `resolver` facts: where programs of the host ask for names.
+
+| Path | Type | |
+|---|---|---|
+| `resolver.uses_dns` | bool | UsesDNS is false when the line hosts of /etc/nsswitch.conf has only services that look into files of the host or know its own name. |
+| `resolver.usable` | int | Usable is how many different name servers of /etc/resolv.conf the C library asks, of the first three. The loopback addresses (127.0.0.53, ::1) and 0.0.0.0 count as one server together. Another address of the host itself is not told from that of another server. |
 
 ## `rhosts`
 
@@ -942,7 +1012,7 @@ Sysctl are the `sysctl` facts: the kernel parameters that checks read (sysctlKey
 ## `system_files`
 
 SystemFiles are the `system_files` facts: the commands and libraries of the system that others than root own or can write, and the owners of
-cron's configuration.
+the configuration of cron and of the SSH server.
 
 | Path | Type | |
 |---|---|---|
@@ -1005,6 +1075,15 @@ cron's configuration.
 | `system_files.cron[].gid` | int |  |
 | `system_files.cron[].owner` | string | "" when the uid has no name |
 | `system_files.cron[].group` | string | "" when the gid has no name |
+| `system_files.has_sshd_config` | bool | HasSSHDConfig is true when there is an /etc/ssh/sshd_config or an /etc/ssh/sshd_config.d. |
+| `system_files.sshd_config` | list of object | SSHDConfig are these two and everything below the directory, all of them. A symbolic link is there twice, as in Cron. |
+| `system_files.sshd_config[].path` | string | where it was found, for what a symbolic link leads to |
+| `system_files.sshd_config[].type` | string | file, dir, symlink, socket, fifo, char, block |
+| `system_files.sshd_config[].mode` | string | Mode is the permission and special bits in octal, e.g. "0775". |
+| `system_files.sshd_config[].uid` | int |  |
+| `system_files.sshd_config[].gid` | int |  |
+| `system_files.sshd_config[].owner` | string | "" when the uid has no name |
+| `system_files.sshd_config[].group` | string | "" when the gid has no name |
 
 ## `systemd_conf`
 

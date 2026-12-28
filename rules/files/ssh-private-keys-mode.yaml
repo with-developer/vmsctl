@@ -1,0 +1,44 @@
+id: files.ssh-private-keys-mode
+version: 1
+title: Only the owner can read the private keys of the SSH server
+title_ko: SSH 서버의 개인 키를 소유자만 읽을 수 있음
+severity: medium
+description: >-
+  Checks that every file /etc/ssh/*_key has mode 0600 or stricter. The 0640 with the group ssh_keys that Enterprise Linux 9 gives the keys fails here; files.ssh-host-keys-perms accepts it. Only the mode is read, never the key. Keys that a HostKey line puts elsewhere are not looked at. Not applicable without such a file.
+description_ko: >-
+  /etc/ssh/*_key 파일의 권한이 모두 0600 이하인지 확인합니다. Enterprise Linux 9가 키에 주는 ssh_keys 그룹의 0640은 여기서 실패하며, files.ssh-host-keys-perms는 이를 허용합니다. 권한만 읽고 키 내용은 읽지 않습니다. HostKey 줄이 가리키는 다른 위치의 키는 보지 않습니다. 해당하는 파일이 없으면 해당하지 않습니다.
+rationale: >-
+  Whoever reads a private host key can pretend to be this server.
+rationale_ko: >-
+  호스트 개인 키를 읽을 수 있는 사람은 이 서버로 위장할 수 있습니다.
+remediation: >-
+  Run `chmod 0600` on each listed key and restart sshd. ssh-keysign, which hostbased logins from this host need, cannot read the keys then on Enterprise Linux 9.
+remediation_ko: >-
+  나열된 키마다 `chmod 0600`을 실행하고 sshd를 다시 시작하세요. 이렇게 하면 Enterprise Linux 9에서 이 호스트의 호스트 기반 로그인에 쓰는 ssh-keysign이 키를 읽지 못합니다.
+file:
+  paths: ["/etc/ssh/*_key"]
+  mode: "0600"
+  missing: not_applicable
+  no_match: not_applicable
+tests:
+  - name: the mode is the allowed one
+    files:
+      /etc/ssh/ssh_host_ed25519_key: {mode: "0600"}
+    want: PASS
+  - name: fewer permissions
+    files:
+      /etc/ssh/ssh_host_ed25519_key: {mode: "0400"}
+    want: PASS
+  - name: more permissions
+    files:
+      /etc/ssh/ssh_host_ed25519_key: {mode: "0640"}
+    want: FAIL
+  - name: no key
+    input: absent
+    want: NOT_APPLICABLE
+  - name: the directory cannot be read
+    input: unavailable
+    files:
+      /etc/ssh: {type: dir, mode: "0700", error: permission}
+      /etc/ssh/ssh_host_ed25519_key: {mode: "0400"}
+    want: ERROR

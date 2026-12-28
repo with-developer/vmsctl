@@ -1955,6 +1955,8 @@ Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
 
 | Control | Severity | Title | Checks |
 |---|---|---|---|
+| RHEL-09-211030 | medium | The host boots to the command line (호스트가 명령줄 환경으로 부팅됨) | [`services.default-target`](#servicesdefault-target) |
+| RHEL-09-211035 | low | rngd feeds the random numbers of the hardware to the kernel (rngd가 하드웨어 난수를 커널에 공급함) | [`services.entropy-daemon`](#servicesentropy-daemon) |
 | RHEL-09-211040 | medium | The systemd journal is running (systemd 저널이 실행 중임) | [`services.unit-active`](#servicesunit-active) |
 | RHEL-09-211045 | high | Ctrl-Alt-Delete pressed again and again does not reboot the host (Ctrl-Alt-Delete를 연달아 눌러도 호스트가 재부팅되지 않음) | [`services.systemd-setting`](#servicessystemd-setting) |
 | RHEL-09-211050 | high | Ctrl-Alt-Delete does not reboot the host (Ctrl-Alt-Delete로 호스트가 재부팅되지 않음) | [`services.unit-masked`](#servicesunit-masked) |
@@ -1989,6 +1991,10 @@ Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
 | RHEL-09-213105 | medium | User namespaces are off (사용자 네임스페이스가 꺼져 있음) | [`sysctl.parameter`](#sysctlparameter) |
 | RHEL-09-213110 | medium | Data in memory cannot be run as code (메모리의 데이터를 코드로 실행할 수 없음) | [`kernel.processor-nx`](#kernelprocessor-nx), [`kernel.no-boot-argument`](#kernelno-boot-argument) |
 | RHEL-09-213115 | medium | kdump cannot be started (kdump를 시작할 수 없음) | [`services.unit-masked`](#servicesunit-masked) |
+| RHEL-09-214015 | high | dnf checks the signatures of packages from repositories (dnf가 저장소에서 받은 패키지의 서명을 검사함) | [`packages.dnf-setting`](#packagesdnf-setting) |
+| RHEL-09-214020 | high | dnf checks the signatures of package files (dnf가 패키지 파일의 서명을 검사함) | [`packages.dnf-setting`](#packagesdnf-setting) |
+| RHEL-09-214025 | high | dnf checks the signatures of the packages of every repository (dnf가 모든 저장소의 패키지 서명을 검사함) | [`packages.repositories-gpgcheck`](#packagesrepositories-gpgcheck) |
+| RHEL-09-214035 | low | dnf removes packages that nothing needs any more (dnf가 더 필요하지 않은 패키지를 제거함) | [`packages.dnf-setting`](#packagesdnf-setting) |
 | RHEL-09-215010 | medium | subscription-manager is installed (subscription-manager 패키지가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-215015 | high | No FTP server (vsftpd) is installed (FTP 서버(vsftpd)가 설치되어 있지 않음) | [`packages.absent`](#packagesabsent) |
 | RHEL-09-215020 | medium | sendmail is not installed (sendmail이 설치되어 있지 않음) | [`packages.absent`](#packagesabsent) |
@@ -2092,11 +2098,19 @@ Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
 | RHEL-09-232270 | medium | Only root can use /etc/shadow (mode 0000) (/etc/shadow에 root만 접근할 수 있음(모드 0000)) | [`files.path-perms`](#filespath-perms) |
 | RHEL-09-251010 | medium | firewalld is installed (firewalld가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-251015 | medium | firewalld is running (firewalld가 실행 중임) | [`services.unit-active`](#servicesunit-active) |
+| RHEL-09-251030 | medium | firewalld makes its rules with nftables (firewalld가 nftables로 규칙을 만듦) | [`firewall.firewalld-nftables`](#firewallfirewalld-nftables) |
 | RHEL-09-251045 | medium | The BPF compiler of the kernel is hardened for all users (커널의 BPF 컴파일러가 모든 사용자에 대해 보호됨) | [`sysctl.parameter`](#sysctlparameter) |
 | RHEL-09-252010 | medium | chrony is installed (chrony가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-252015 | medium | chronyd is running (chronyd가 실행 중임) | [`services.unit-active`](#servicesunit-active) |
+| RHEL-09-252020 | medium | chronyd compares the clock with an approved time server every day (chronyd가 승인된 시간 서버와 매일 시각을 비교함) | [`services.chrony-maxpoll`](#serviceschrony-maxpoll), [`services.review-time-servers`](#servicesreview-time-servers) |
 | RHEL-09-252025 | low | chronyd does not answer time clients of the network (chronyd가 네트워크의 다른 호스트에 시각을 제공하지 않음) | [`services.chrony-port-closed`](#serviceschrony-port-closed) |
 | RHEL-09-252030 | low | chronyd takes no commands over the network (chronyd가 네트워크로 명령을 받지 않음) | [`services.chrony-port-closed`](#serviceschrony-port-closed) |
+| RHEL-09-252035 | medium | The host has at least two name servers (호스트에 이름 서버가 둘 이상 설정되어 있음) | [`services.two-name-servers`](#servicestwo-name-servers) |
+| RHEL-09-252040 | medium | NetworkManager has a DNS mode (NetworkManager에 DNS 처리 방식이 지정되어 있음) | [`services.network-manager-dns`](#servicesnetwork-manager-dns) |
+| RHEL-09-252050 | medium | Postfix takes mail from the hosts of its own networks alone (Postfix가 자체 네트워크의 호스트에서만 메일을 받음) | [`services.postfix-client-restrictions`](#servicespostfix-client-restrictions) |
+| RHEL-09-252060 | medium | root gets the mail for postmaster (postmaster로 온 메일을 root가 받음) | [`services.postmaster-alias`](#servicespostmaster-alias) |
+| RHEL-09-252070 | high | There are no shosts.equiv files (shosts.equiv 파일이 없음) | [`files.no-shosts`](#filesno-shosts) |
+| RHEL-09-252075 | high | There are no .shosts files (.shosts 파일이 없음) | [`files.no-shosts`](#filesno-shosts) |
 | RHEL-09-253010 | medium | TCP SYN cookies are on (TCP SYN 쿠키가 켜져 있음) | [`sysctl.syncookies`](#sysctlsyncookies) |
 | RHEL-09-253015 | medium | IPv4: ICMP redirects are ignored (IPv4: ICMP 리다이렉트를 받지 않음) | [`sysctl.parameter`](#sysctlparameter) |
 | RHEL-09-253020 | medium | IPv4: source-routed packets are refused (IPv4: 소스 라우팅 패킷을 받지 않음) | [`sysctl.parameter`](#sysctlparameter) |
@@ -2135,6 +2149,10 @@ Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
 | RHEL-09-255090 | medium | SSH renews session keys after an amount of data and a time (SSH가 일정한 데이터양과 시간이 지나면 세션 키를 새로 만듦) | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
 | RHEL-09-255095 | medium | SSH closes a connection after one unanswered check of its client (SSH가 클라이언트 확인에 한 번 응답이 없으면 연결을 끊음) | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
 | RHEL-09-255100 | medium | SSH checks a silent client within 10 minutes (SSH가 응답 없는 클라이언트를 10분 안에 확인함) | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
+| RHEL-09-255105 | medium | The group of the SSH server's configuration is root (SSH 서버 설정의 그룹이 root임) | [`files.sshd-config-owned`](#filessshd-config-owned) |
+| RHEL-09-255110 | medium | root owns the SSH server's configuration (SSH 서버 설정의 소유자가 root임) | [`files.sshd-config-owned`](#filessshd-config-owned) |
+| RHEL-09-255120 | medium | The private host keys of SSH are 0600 or stricter (SSH 호스트 개인 키의 권한이 0600 이하임) | [`files.ssh-private-keys-mode`](#filesssh-private-keys-mode) |
+| RHEL-09-255125 | medium | The public host keys of SSH are 0644 or stricter (SSH 호스트 공개 키의 권한이 0644 이하임) | [`files.ssh-public-keys-mode`](#filesssh-public-keys-mode) |
 | RHEL-09-255135 | medium | SSH does not accept GSSAPI authentication (SSH가 GSSAPI 인증을 받지 않음) | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
 | RHEL-09-255140 | medium | SSH does not check passwords with Kerberos (SSH가 Kerberos로 비밀번호를 확인하지 않음) | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
 | RHEL-09-255145 | medium | SSH ignores .rhosts files (SSH가 .rhosts 파일을 무시함) | [`ssh.setting`](#sshsetting), [`ssh.match-setting`](#sshmatch-setting), [`ssh.review-other-server`](#sshreview-other-server) |
@@ -2721,6 +2739,20 @@ Lists the mounts of a kind (parameter `kind`) without an option (`option`: nodev
 - `kind` (string, default ``): The kind of mount: nfs, partition or removable
 - `option` (string, default `nodev`): The option they must have: nodev, nosuid or noexec
 
+#### `files.no-shosts`
+
+There is no file that lets SSH clients in by the name of their host (호스트 이름만으로 SSH 로그인을 허용하는 파일이 없음) — severity high, lists what violates it.
+
+Looks for files with the name that the parameter `name` has, shosts.equiv or .shosts, on all local file systems, whatever they are and whatever is in them. The profile that uses this check says which name. Only a profile sets the parameter. File systems of the network are not looked at, as they can hang: the result is an error then, unless a file is found. The storage of container engines is not looked at when only root can enter it, and an overlay that is mounted elsewhere is an error too.
+
+**Why.** With hostbased authentication sshd lets anybody in who comes from a host in such a file, without a password or a key of their own.
+
+**Fix.** Find out who made the listed files, and remove them.
+
+**Parameters.**
+
+- `name` (string, set by the profile, required): The name of the files: shosts.equiv or .shosts. One of `shosts.equiv`, `.shosts`
+
 #### `files.passwd-perms`
 
 /etc/passwd is owned by root and not writable by others (/etc/passwd는 root 소유, 다른 사용자 쓰기 금지) — severity high, reads file metadata.
@@ -2772,6 +2804,50 @@ Checks that /etc/shadow is owned by root with mode 0400 or stricter. Debian-fami
 **Why.** Password hashes in /etc/shadow can be cracked offline by anyone who can read them.
 
 **Fix.** Run `chown root /etc/shadow` and `chmod 400 /etc/shadow`.
+
+#### `files.ssh-private-keys-mode`
+
+Only the owner can read the private keys of the SSH server (SSH 서버의 개인 키를 소유자만 읽을 수 있음) — severity medium, reads file metadata.
+
+Checks that every file /etc/ssh/*_key has mode 0600 or stricter. The 0640 with the group ssh_keys that Enterprise Linux 9 gives the keys fails here; files.ssh-host-keys-perms accepts it. Only the mode is read, never the key. Keys that a HostKey line puts elsewhere are not looked at. Not applicable without such a file.
+
+**Why.** Whoever reads a private host key can pretend to be this server.
+
+**Fix.** Run `chmod 0600` on each listed key and restart sshd. ssh-keysign, which hostbased logins from this host need, cannot read the keys then on Enterprise Linux 9.
+
+#### `files.ssh-public-keys-mode`
+
+Only the owner can change the public keys of the SSH server (SSH 서버의 공개 키를 소유자만 바꿀 수 있음) — severity medium, reads file metadata.
+
+Checks that every file /etc/ssh/*.pub has mode 0644 or stricter. Public keys in other directories are not looked at. Not applicable without such a file.
+
+**Why.** Administrators copy the public key to the clients that are to trust this server. Whoever changes it can have them trust another one.
+
+**Fix.** Run `chmod 0644` on each listed file, and compare it with its private key (`ssh-keygen -y -f <key>`).
+
+#### `files.sshd-config-owned`
+
+root owns the configuration of the SSH server and everything beside it (SSH 서버 설정과 그 디렉터리의 모든 파일이 root 소유임) — severity medium, lists what violates it.
+
+Checks the owner or the group, as the parameter `what` says, of /etc/ssh/sshd_config, /etc/ssh/sshd_config.d and everything below it, also files that sshd does not read. Of a symbolic link both it and what it leads to count. The profile that uses this check says which of the two. Only a profile sets the parameter. Files that an Include line puts elsewhere are not looked at. Not applicable without both.
+
+**Why.** Whoever can change the configuration of the SSH server decides who may log in, and can let sshd run a program as root.
+
+**Fix.** Run `chown -R root:root /etc/ssh/sshd_config /etc/ssh/sshd_config.d`, and look at what is in the listed files.
+
+**Parameters.**
+
+- `what` (string, set by the profile, required): What must be root: owner or group. One of `owner`, `group`
+
+#### `firewall.firewalld-nftables`
+
+firewalld makes its rules with nftables (firewalld가 nftables로 규칙을 만듦) — severity medium, evaluates an expression.
+
+Checks that /etc/firewalld/firewalld.conf has `FirewallBackend=nftables`. The first line counts, as for firewalld. A default does not count, and neither does a value that firewalld does not know, although it takes nftables then. When firewalld is started with options that can name another configuration, the result is an error. Whether there are rules that limit how often somebody can connect is not looked at. Not applicable without firewalld, and to a container image.
+
+**Why.** iptables is deprecated in Enterprise Linux 9. nftables changes the rules in one step and has the limits for connections that a flood of requests calls for.
+
+**Fix.** Write `FirewallBackend=nftables` into /etc/firewalld/firewalld.conf, remove other lines for it, and restart firewalld (`systemctl restart firewalld`).
 
 #### `homes.exists`
 
@@ -2873,6 +2949,20 @@ Checks that the package named by the parameter `package` is not installed (dpkg 
 - `package_2` (string, default ``): Another package of the same service that must not be installed
 - `package_3` (string, default ``): A third package of the same service that must not be installed
 
+#### `packages.dnf-setting`
+
+A setting of dnf that the control requires is on (점검 항목이 요구하는 dnf 설정이 켜져 있음) — severity high, evaluates an expression.
+
+Checks that the setting named by the parameter `setting` is on in [main] of /etc/dnf/dnf.conf: `gpgcheck` (the signature of packages from repositories), `localpkg_gpgcheck` (that of a package file that somebody names) or `clean_requirements_on_remove` (packages that nothing needs any more are removed too). The last line counts, and 1, true, yes and on are the same to dnf, in any case. A default does not count. The profile that uses this check says which setting. Only a profile sets the parameter. Options of the command line, such as `--nogpgcheck`, are not seen. Not applicable without dnf.
+
+**Why.** Whoever can put a package into a mirror or into a download changes every host that installs it. The signature says that the package is the one that its vendor made. Packages that are left over keep their holes.
+
+**Fix.** Write the setting with the value 1 into [main] of /etc/dnf/dnf.conf (for example `localpkg_gpgcheck=1`), with nothing behind the value, and remove other lines for it.
+
+**Parameters.**
+
+- `setting` (string, default ``): The setting that must be on: gpgcheck, localpkg_gpgcheck or clean_requirements_on_remove
+
 #### `packages.installed`
 
 A package that the control requires is installed (점검 항목이 요구하는 패키지가 설치되어 있음) — severity medium, evaluates an expression.
@@ -2887,6 +2977,16 @@ Checks that the package named by the parameter `package` is installed (dpkg or r
 
 - `package` (string, default ``): The name of the package that must be installed
 
+#### `packages.repositories-gpgcheck`
+
+dnf checks the signature of the packages of every repository (dnf가 모든 저장소의 패키지 서명을 검사함) — severity high, lists what violates it.
+
+Checks that each repository in the .repo files of dnf (in /etc/yum.repos.d, or where `reposdir` of /etc/dnf/dnf.conf says) and in dnf.conf itself has `gpgcheck` on. A repository without the line fails, although the setting of [main] counts for it then, and so does one that is turned off, as `--enablerepo` turns it on for one command. Of a repository in several files every section counts. The names of repositories are shown, but no address. Not applicable without dnf.
+
+**Why.** The setting of a repository replaces the one for all of them, so one line lets the packages of that repository in without a signature.
+
+**Fix.** Write `gpgcheck=1` into the section of each listed repository, and `gpgkey=` with the key of its vendor.
+
 #### `services.bind-crypto-policy`
 
 BIND takes the system-wide crypto policy (BIND가 시스템 전체 암호 정책을 사용함) — severity high, evaluates an expression.
@@ -2896,6 +2996,16 @@ Checks that the options of BIND include the file of the system-wide crypto polic
 **Why.** Without the file, BIND takes signatures of DNSSEC made with algorithms that the policy forbids, such as those with SHA-1.
 
 **Fix.** Add `include "/etc/crypto-policies/back-ends/bind.config";` to the block `options` in /etc/named.conf, or in the file that BIND is started with, and restart it.
+
+#### `services.chrony-maxpoll`
+
+chronyd asks its time servers at least once a day (chronyd가 시간 서버에 하루에 한 번 이상 시각을 확인함) — severity medium, lists what violates it.
+
+Checks that /etc/chrony.conf has a line `server`, and that each line `server`, `pool` and `peer` sets `maxpoll` to 16 or less (2^16 seconds are about 18 hours). The files of `include` and `confdir` count too, and so do those of `sourcedir`, where the time servers of DHCP are. A `minpoll` above `maxpoll` counts in its place. The default of `maxpoll` is 10, but a line without it fails. `noselect` alone is no server to take the time from. The result is an error when chronyd does not start with a line (a directive, an option or a value that it does not know), when a server is `offline`, and when chronyd is started with another file or with settings on its command line. Not applicable without chrony, and to a container image.
+
+**Why.** A clock that nobody compares drifts by seconds a day. Logs of several hosts cannot be put in order then, and certificates and logins with a time in them fail.
+
+**Fix.** Write a line for each time server into /etc/chrony.conf, such as `server ntp.example.com iburst maxpoll 16`, give `pool` and `peer` lines a `maxpoll` too or remove them, and restart chronyd (`systemctl restart chronyd`). Without `sourcedir /run/chrony-dhcp` the servers of DHCP are not used.
 
 #### `services.chrony-port-closed`
 
@@ -2930,6 +3040,16 @@ Checks that the files that programs get from the system-wide crypto policy are t
 **Why.** A single file that somebody replaced gives one program its own algorithms, while the name of the policy still says FIPS.
 
 **Fix.** Take away the files in /etc/crypto-policies/local.d and /etc/crypto-policies/policies that change the policy, reinstall the package when one of its files was changed (`dnf reinstall crypto-policies`), and run `update-crypto-policies --set FIPS`.
+
+#### `services.default-target`
+
+The host boots to the command line (호스트가 명령줄 환경으로 부팅됨) — severity medium, evaluates an expression.
+
+Checks that the default target of systemd is multi-user.target, as `systemctl get-default` prints it: default.target in /etc/systemd/system, or the one of the package, is a symbolic link to it or to runlevel3.target. A target on the kernel command line (`systemd.unit=`), which a person gives for one start, is not looked at. Not applicable without systemd, and to a container image.
+
+**Why.** A graphical login screen is a large program that runs as root and waits for anybody at the console. A server needs none.
+
+**Fix.** Run `systemctl set-default multi-user.target`. Where a graphical interface is needed, record a waiver with the reason.
 
 #### `services.desktop-automatic-login`
 
@@ -2980,6 +3100,26 @@ Checks that each database in /etc/dconf/db is as new as the files that `dconf up
 
 **Fix.** Look at what was changed, then run `dconf update`.
 
+#### `services.entropy-daemon`
+
+rngd feeds the random numbers of the hardware to the kernel (rngd가 하드웨어 난수를 커널에 공급함) — severity low, evaluates an expression.
+
+Checks that rngd.service is active on a running host, and that it is enabled and not masked, so it starts at the next boot too. Not applicable while the kernel runs in FIPS mode, where the unit of the package does not start. In a mounted root only what starts at boot is checked, and a unit that does not is an error, as the mode is not known there. Not applicable without systemd, and to a container image.
+
+**Why.** Keys are only as strong as the random numbers that they are made of. rngd adds those of the processor or of a chip to what the kernel gathers itself, which is little right after the start of a virtual machine.
+
+**Fix.** Run `dnf install rng-tools` and `systemctl enable --now rngd`. When it does not stay up, `systemctl status rngd` says why: a virtual machine may have no source of random numbers (add a virtio-rng device).
+
+#### `services.network-manager-dns`
+
+NetworkManager has a DNS mode (NetworkManager에 DNS 처리 방식이 지정되어 있음) — severity medium, evaluates an expression.
+
+Checks that `dns` in [main] of the configuration of NetworkManager is default, none or systemd-resolved, as `NetworkManager --print-config` shows it: /etc/NetworkManager/NetworkManager.conf, the files of conf.d beside it, which come after it, and those of the packages and of /run, which come before it. Without a line it fails, although NetworkManager then chooses for itself. A drop-in that counts only on a condition ([.config]), and a program that is started with options for another configuration, make the result an error. Not applicable without NetworkManager, and to a container image.
+
+**Why.** The mode decides who writes /etc/resolv.conf. When it is written down, a change of the network or of a package does not change the name servers of the host unnoticed.
+
+**Fix.** Write `dns=default`, `dns=none` or `dns=systemd-resolved` into [main] of /etc/NetworkManager/NetworkManager.conf, remove the setting from the files of conf.d, and run `systemctl reload NetworkManager`. With `none`, /etc/resolv.conf is yours to write.
+
 #### `services.no-automount`
 
 The automounter is not started (자동 마운터(autofs) 미사용) — severity high, lists what violates it.
@@ -2989,6 +3129,26 @@ Lists the ways the automounter (autofs) is started: enabled units, units running
 **Why.** The automounter mounts file systems on access, which can expose local or remote file systems unexpectedly.
 
 **Fix.** Disable autofs (`systemctl disable --now autofs`) if nothing needs it.
+
+#### `services.postfix-client-restrictions`
+
+Postfix takes mail from the hosts of its own networks alone (Postfix가 자체 네트워크의 호스트에서만 메일을 받음) — severity medium, lists what violates it.
+
+Checks that `smtpd_client_restrictions` of /etc/postfix/main.cf has `reject`, and nothing else but `permit_mynetworks`. Without the setting it fails, as every host may connect then. It also fails when an smtpd service of /etc/postfix/master.cf sets something else for itself (`-o`), and when `mynetworks` has every address, or a large part of all. Other instances of Postfix that are started with the first count too. A network in `mynetworks` that is larger than /8, and a postfix.service that gives Postfix another directory for its configuration, are an error. Other entries are not shown. A mail server for others needs them: record a waiver. Not applicable without /etc/postfix/main.cf, and to a container image.
+
+**Why.** A host that is no mail server needs to take mail only from itself. Who cannot connect cannot send mail through it.
+
+**Fix.** Run `postconf -e 'smtpd_client_restrictions = permit_mynetworks,reject'`, remove other values for it from the services of /etc/postfix/master.cf, and run `postfix reload`.
+
+#### `services.postmaster-alias`
+
+root gets the mail for postmaster (postmaster로 온 메일을 root가 받음) — severity medium, evaluates an expression.
+
+Checks that /etc/aliases has a line that gives the mail for postmaster to root alone. The first line for the name counts, in any case, with the lines that go on with it, as for `newaliases`. When Postfix looks into another table of aliases first (`alias_maps`), its table is older than the file or than the last change of it, `newaliases` does not make that table, or postfix.service gives Postfix another directory for its configuration, the result is an error. What another entry names is not shown. Who reads the mail of root is not looked at.
+
+**Why.** auditd, cron and other mail servers write to postmaster when something is wrong. Without the alias these messages are lost.
+
+**Fix.** Write `postmaster: root` into /etc/aliases, remove other lines for postmaster, and run `newaliases`.
 
 #### `services.recovery-password`
 
@@ -3003,6 +3163,16 @@ Checks that the shell of emergency mode (emergency.service) or of rescue mode, w
 **Parameters.**
 
 - `mode` (string, default ``): The mode: emergency or rescue
+
+#### `services.review-time-servers`
+
+Review the time servers of chronyd (chronyd의 시간 서버 검토) — severity medium, a review (`MANUAL`).
+
+Shows the time servers of /etc/chrony.conf and of the files that it includes, also those that DHCP gives (`sourcedir`). vmsctl cannot tell whether they are the ones that your organization takes the time from. Not applicable without a time server, which services.chrony-maxpoll fails, and to a container image.
+
+**Why.** Whoever runs the time server sets the clock of this host, and with it the times in its logs and how long certificates and tickets are valid.
+
+**Fix.** Keep only lines for the time servers that your organization names in /etc/chrony.conf and restart chronyd.
 
 #### `services.rsyslog-auth-logs`
 
@@ -3063,6 +3233,16 @@ Checks that a line of a configuration file of systemd in /etc sets the setting n
 - `core_dumps` (string, default `no`): yes: not applicable when the kernel stores no core dumps
 - `setting` (string, default ``): The file and the setting, for example coredump.Storage
 - `value` (string, default ``): The value it must have, for example none
+
+#### `services.two-name-servers`
+
+The host has at least two name servers (호스트에 이름 서버가 둘 이상 설정되어 있음) — severity medium, evaluates an expression.
+
+Checks that /etc/resolv.conf has at least two different name servers, as the C library reads it: a line begins with `nameserver`, an address that is not one is passed over, and only the first three count. The loopback addresses count as one server together: with the stub of systemd-resolved (127.0.0.53) or another local resolver alone the check fails, whatever servers that one asks. Another address of the host itself is not told from that of another server. Not applicable when the line `hosts` of /etc/nsswitch.conf has only files and the like, and to a container image.
+
+**Why.** When the only name server does not answer, logins, mail, updates and everything else that needs a name stop.
+
+**Fix.** Give the connection of NetworkManager two servers (`nmcli connection modify <name> ipv4.dns 192.0.2.1,192.0.2.2`, then `nmcli connection up <name>`), or write two `nameserver` lines into /etc/resolv.conf when NetworkManager does not write it (`dns=none`). Where a cloud gives one address that is always there, or a local resolver asks several servers, record a waiver.
 
 #### `services.unit-active`
 

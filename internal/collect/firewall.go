@@ -46,6 +46,9 @@ type Firewall struct {
 type Firewalld struct {
 	// KeepsRules is true with CleanupOnExit=no: the rules stay loaded when firewalld stops. Otherwise it takes them away.
 	KeepsRules bool `json:"keeps_rules"`
+	// Settings has FirewallBackend, what firewalld makes its rules with, as the file has it; "" and not explicit without a line that firewalld can use. It is
+	// absent without firewalld.
+	Settings map[string]facts.Setting `json:"settings"`
 }
 
 // Ufw is /etc/ufw/ufw.conf, with /etc/default/ufw, which ufw reads before it.
@@ -68,13 +71,14 @@ type firewallCollector struct{}
 
 func (firewallCollector) Name() string { return "firewall" }
 
-// Version 3 adds firewalld.keeps_rules (#689), 4 ufw.started_since_change (#711), and 5 reads several assignments on a line (#733).
-func (firewallCollector) Version() int          { return 5 }
+// Version 3 adds firewalld.keeps_rules (#689), 4 ufw.started_since_change (#711), 5 reads several assignments on a line (#733), and 6 adds
+// firewalld.settings.
+func (firewallCollector) Version() int          { return 6 }
 func (firewallCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (firewallCollector) Type() reflect.Type    { return reflect.TypeFor[Firewall]() }
 
-func (firewallCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Facts, error) {
-	f := &Firewall{Ufw: Ufw{Settings: map[string]facts.Setting{}}, Effective: map[string]facts.Setting{}}
+func (firewallCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, error) {
+	f := &Firewall{Ufw: Ufw{Settings: map[string]facts.Setting{}}, Effective: map[string]facts.Setting{}, Firewalld: Firewalld{Settings: map[string]facts.Setting{}}}
 	out := engine.Facts{Value: f, Complete: true}
 	unknown := func(field string, err error) {
 		out.Unknown = append(out.Unknown, field)
@@ -105,7 +109,39 @@ func (firewallCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Fact
 	} else {
 		f.Firewalld.KeepsRules = strings.EqualFold(cleanup, "no") || strings.EqualFold(cleanup, "false")
 	}
+	if installed(h.FS, []string{"/usr/sbin/firewalld", firewalldConf}) {
+		s, err := firewalldBackend(ctx, h)
+		if err != nil {
+			unknown("firewalld.settings.FirewallBackend", err)
+		} else {
+			f.Firewalld.Settings["FirewallBackend"] = s
+		}
+	}
 	return out, nil
+}
+
+// firewalldBackend reads FirewallBackend. firewalld takes nftables for a value that it does not know, which is not shown.
+func firewalldBackend(ctx context.Context, h *hostfs.Host) (facts.Setting, error) {
+	value, source, err := firewalldSetting(h.FS, "FirewallBackend")
+	if err != nil {
+		return facts.Setting{}, err
+	}
+	if data, err := h.FS.ReadFile(firewalldConf); err == nil && strings.ContainsFunc(strings.ReplaceAll(string(data), "\r\n", "\n"), func(c rune) bool { return c < ' ' && c != '\t' && c != '\n' }) {
+		return facts.Setting{}, errors.New(firewalldConf + " has a control character, where firewalld may see the end of a line or a blank")
+	}
+	if !h.Image {
+		units := newServiceReader(ctx, h)
+		units.units()
+		if problem := units.unitFiles.onlyOptions("firewalld.service", "firewalld", firewalldConf, "--nofork", "--nopid", "--debug", "--debug="); problem != "" {
+			return facts.Setting{}, errors.New(problem)
+		}
+	}
+	switch value {
+	case "", "nftables", "iptables":
+	default:
+		value = facts.Invalid("neither nftables nor iptables")
+	}
+	return facts.Setting{Value: value, Explicit: value != "", Source: source}, nil
 }
 
 // What a firewall does with the incoming traffic that its configuration does not name.

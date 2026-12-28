@@ -1,0 +1,49 @@
+id: services.network-manager-dns
+version: 1
+title: NetworkManager has a DNS mode
+title_ko: NetworkManager에 DNS 처리 방식이 지정되어 있음
+severity: medium
+description: >-
+  Checks that `dns` in [main] of the configuration of NetworkManager is default, none or systemd-resolved, as `NetworkManager --print-config` shows it: /etc/NetworkManager/NetworkManager.conf, the files of conf.d beside it, which come after it, and those of the packages and of /run, which come before
+  it. Without a line it fails, although NetworkManager then chooses for itself. A drop-in that counts only on a condition ([.config]), and a program that is started with options for another configuration, make the result an error. Not applicable without NetworkManager, and to a container image.
+description_ko: >-
+  NetworkManager 설정의 [main]에 있는 `dns`가 default, none, systemd-resolved 가운데 하나인지 `NetworkManager --print-config`가 보여 주는 값으로 확인합니다. /etc/NetworkManager/NetworkManager.conf와 그 뒤에 읽는 conf.d의 파일, 그 앞에 읽는 패키지와 /run의 파일을 모두 봅니다. 이 줄이 없으면
+  NetworkManager가 스스로 고르지만 실패로 판정합니다. 조건([.config])이 맞을 때만 적용되는 파일이 이 값을 정하거나 다른 설정을 가리키는 옵션으로 시작되면 결과는 오류입니다. NetworkManager가 없는 호스트와 컨테이너 이미지에는 해당하지 않습니다.
+rationale: >-
+  The mode decides who writes /etc/resolv.conf. When it is written down, a change of the network or of a package does not change the name servers of the host unnoticed.
+rationale_ko: >-
+  이 설정은 누가 /etc/resolv.conf를 쓰는지 정합니다. 명시해 두면 네트워크나 패키지가 바뀌어도 이름 서버가 모르는 사이에 바뀌지 않습니다.
+remediation: >-
+  Write `dns=default`, `dns=none` or `dns=systemd-resolved` into [main] of /etc/NetworkManager/NetworkManager.conf, remove the setting from the files of conf.d, and run `systemctl reload NetworkManager`. With `none`, /etc/resolv.conf is yours to write.
+remediation_ko: >-
+  /etc/NetworkManager/NetworkManager.conf의 [main]에 `dns=default`, `dns=none`, `dns=systemd-resolved` 가운데 하나를 적고 conf.d의 파일에서는 이 설정을 지운 뒤 `systemctl reload NetworkManager`를 실행하세요. `none`이면 /etc/resolv.conf를 직접 관리해야 합니다.
+applies: >-
+  !target.image && network_manager.present
+failure: >-
+  dns is not default, none or systemd-resolved in the configuration of NetworkManager.
+expect: >-
+  network_manager.settings["dns"].value in ["default", "none", "systemd-resolved"]
+tests:
+  - name: none
+    facts:
+      network_manager: {present: true, settings: {dns: {value: none, explicit: true, source: "/etc/NetworkManager/NetworkManager.conf:3"}}}
+    want: PASS
+  - name: dnsmasq
+    facts:
+      network_manager: {present: true, settings: {dns: {value: dnsmasq, explicit: true, source: "/etc/NetworkManager/conf.d/x.conf:2"}}}
+    want: FAIL
+  - name: no line
+    facts:
+      network_manager: {present: true, settings: {dns: {value: "", explicit: false, source: "no line sets it"}}}
+    want: FAIL
+  - name: a file that cannot be followed
+    input: incomplete
+    incomplete: [network_manager]
+    facts:
+      network_manager: {present: true, settings: {}}
+    want: ERROR
+  - name: no NetworkManager
+    input: absent
+    facts:
+      network_manager: {present: false, settings: {}}
+    want: NOT_APPLICABLE

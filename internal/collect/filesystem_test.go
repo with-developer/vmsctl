@@ -57,7 +57,7 @@ func TestFilesystem(t *testing.T) {
 	h := hostfs.NewTestHost(fsTree(), nil, false)
 	h.Mounts = []hostfs.Mount{{Path: "/", Type: "ext4"}, {Path: "/proc", Type: "proc"}, {Path: "/proc/sys", Type: "proc"}, {Path: "/mnt/nfs", Type: "nfs4"}, {Path: "/tmp", Type: "tmpfs"}}
 	f := collectFS(t, h)
-	if !f.Complete || len(f.Partial) != 0 || len(f.Unknown) != 0 {
+	if !f.Complete || strings.Join(f.Partial, " ") != "shosts" || len(f.Unknown) != 0 { // one can be on the file system of the network
 		t.Fatalf("complete %v, partial %v, unknown %v, skipped %v", f.Complete, f.Partial, f.Unknown, f.Skipped)
 	}
 	got := f.Value.(*Filesystem)
@@ -79,7 +79,7 @@ func TestFilesystem(t *testing.T) {
 func TestFilesystemIncomplete(t *testing.T) {
 	m := fsTree().SetError("/srv", fs.ErrPermission)
 	f := collectFS(t, hostfs.NewTestHost(m, nil, false))
-	if strings.Join(f.Partial, " ") != "log_files logs odd_names setid unowned world_writable" || f.Complete != true {
+	if strings.Join(f.Partial, " ") != "log_files logs odd_names setid shosts unowned world_writable" || f.Complete != true {
 		t.Errorf("partial %v, complete %v", f.Partial, f.Complete)
 	}
 	if !strings.Contains(strings.Join(f.Skipped, "; "), "/srv") {
@@ -264,5 +264,51 @@ func TestLogsOrder(t *testing.T) {
 	c := logsOf([]FileEntry{log("db-20261225", "0600"), log("db-20261226", "0660"), log("db-x", "0600")})
 	if len(a) != 3 || !slices.Equal(a, b) || !slices.Equal(a, c) {
 		t.Errorf("%v\n%v\n%v", a, b, c)
+	}
+}
+
+// The files are found wherever sshd or somebody can have put them, and a file system that is not walked makes the list partial when it can have one.
+func TestFilesystemShosts(t *testing.T) {
+	m := fsTree().AddFile("/etc/ssh/shosts.equiv", "", 0o644, 0, 0).AddFile("/home/alice/.shosts", "", 0o600, 1000, 1000).AddFile("/dev/shm/x/.shosts", "", 0o600, 1000, 1000).
+		AddDir("/srv/.shosts", 0o755, 0, 0).AddSymlink("/opt/shosts.equiv", "/none").AddFile("/dev/shosts.equiv", "", 0o644, 0, 0).
+		AddFile("/home/alice/x.shosts", "", 0o644, 0, 0).AddFile("/home/alice/shosts", "", 0o644, 0, 0).AddFile("/home/alice/.shosts.bak", "", 0o644, 0, 0).
+		AddFile("/mnt/nfs/.shosts", "", 0o644, 0, 0).AddFile("/var/lib/docker/overlay2/x/merged/.shosts", "", 0o644, 0, 0)
+	h := hostfs.NewTestHost(m, nil, true)
+	h.Mounts = []hostfs.Mount{{Path: "/", Type: "xfs"}, {Path: "/dev", Type: "devtmpfs"}, {Path: "/dev/shm", Type: "tmpfs"}, {Path: "/mnt/nfs", Type: "nfs4"}}
+	f := collectFS(t, h)
+	var got []string
+	for _, e := range f.Value.(*Filesystem).Shosts {
+		got = append(got, e.Path+" "+e.Type)
+	}
+	slices.Sort(got)
+	want := "/dev/shm/x/.shosts file, /dev/shosts.equiv file, /etc/ssh/shosts.equiv file, /home/alice/.shosts file, /opt/shosts.equiv symlink, /srv/.shosts dir"
+	if strings.Join(got, ", ") != want || !slices.Contains(f.Partial, "shosts") {
+		t.Errorf("got %s (partial %v), want %s", strings.Join(got, ", "), f.Partial, want)
+	}
+	for _, tt := range []struct {
+		path, kind string
+		partial    bool
+	}{
+		{"/home", "xfs", false}, {"/run", "tmpfs", false}, {"/proc", "proc", false}, {"/sys/fs/cgroup", "cgroup2", false}, {"/run/user/1000/gvfs", "fuse.gvfsd-fuse", false}, {"/run/docker/netns/x", "nsfs", false},
+		{"/snap/core/1", "squashfs", false}, {"/run/containerd/io.containerd.runtime.v2.task/k8s.io/x/rootfs", "overlay", false},
+		{"/data/docker/overlay2/x/merged", "overlay", false}, {"/srv/app/merged", "overlay", true}, {"/mnt/rootfs", "overlay", true}, {"/home/alice/io.containerd.x/rootfs", "overlay", true}, {"/run/vmblock-fuse", "fuse.vmware-vmblock", false},
+		{"/home/alice/x", "fuse.vmware-vmblock", true},
+		{"/run/user/1000/doc", "fuse.portal", false}, {"/var/lib/lxcfs", "fuse.lxcfs", false}, {"/dev/pts", "devpts", false},
+		{"/home/alice", "fuse.portal", true}, {"/home/alice/.shosts", "fuse.gvfsd-fuse", true}, {"/dev/shm/x", "fuse.portal", true}, {"/dev/shm/x", "nfs4", true},
+		{"/home", "nfs", true}, {"/home", "cifs", true}, {"/home", "autofs", true}, {"/home", "overlay", true}, {"/srv", "fuse.sshfs", true}, {"/srv", "fuse.mergerfs", true}, {"/mnt/image", "squashfs", true}, {"/mnt/cd", "iso9660", true},
+		{"/srv", "a kind of tomorrow", true},
+	} {
+		m := dockerRoot(fsTree(), "/data/docker", 0).AddFile("/data/docker/engine-id", "", 0o600, 0, 0)
+		h := hostfs.NewTestHost(m.AddDir("/home/alice", 0o700, 1000, 1000).AddDir(tt.path, 0o755, 0, 0), nil, true)
+		h.Mounts = []hostfs.Mount{{Path: "/", Type: "xfs"}, {Path: tt.path, Type: tt.kind}}
+		if f := collectFS(t, h); slices.Contains(f.Partial, "shosts") != tt.partial {
+			t.Errorf("%s of kind %s: partial %v, %v", tt.path, tt.kind, f.Partial, f.Skipped)
+		}
+	}
+	for _, name := range []string{"/dev/shm", "/home/alice"} {
+		f := collectFS(t, hostfs.NewTestHost(fsTree().AddDir(name, 0o755, 0, 0).SetError(name, fs.ErrPermission), nil, true))
+		if !slices.Contains(f.Partial, "shosts") {
+			t.Errorf("%s cannot be read: %+v", name, f)
+		}
 	}
 }

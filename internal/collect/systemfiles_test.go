@@ -320,6 +320,41 @@ func TestSystemFilesOfCron(t *testing.T) {
 	}
 }
 
+// The configuration of the SSH server is listed whole: directories, files of any name, and links with what they lead to.
+func TestSystemFilesOfSSHD(t *testing.T) {
+	m := systemHost().AddFile("/etc/ssh/sshd_config", "", 0o600, 0, 0).AddDir("/etc/ssh/sshd_config.d", 0o700, 0, 0).AddFile("/etc/ssh/sshd_config.d/50.conf", "", 0o600, 0, 10).
+		AddFile("/etc/ssh/sshd_config.d/old/x", "", 0o600, 1000, 0).AddSymlink("/etc/ssh/sshd_config.d/40.conf", "/srv/40.conf").AddFile("/srv/40.conf", "", 0o644, 1000, 1000).
+		AddSymlink("/etc/ssh/sshd_config.d/30.conf", "/none").AddFile("/etc/ssh/ssh_config", "", 0o644, 1000, 1000)
+	s, f := collectOf[SystemFiles](t, systemFilesCollector{}, m, true)
+	want := "/etc/ssh/sshd_config 0600 root:root\n/etc/ssh/sshd_config.d 0700 root:root\n/etc/ssh/sshd_config.d/30.conf 0777 root:root\n/etc/ssh/sshd_config.d/40.conf 0644 alice:alice\n/etc/ssh/sshd_config.d/40.conf 0777 root:root\n" +
+		"/etc/ssh/sshd_config.d/50.conf 0600 root:wheel\n/etc/ssh/sshd_config.d/old 0755 root:root\n/etc/ssh/sshd_config.d/old/x 0600 alice:root"
+	if got := listed("", s.SSHDConfig); got != want || len(f.Partial) != 0 || !s.HasSSHDConfig {
+		t.Errorf("got\n%s\nwant\n%s\n%v", got, want, f.Skipped)
+	}
+	stock := func() *hostfs.MemFS {
+		return systemHost().AddFile("/etc/ssh/sshd_config", "", 0o600, 0, 0).AddFile("/etc/ssh/sshd_config.d/50.conf", "", 0o600, 0, 0)
+	}
+	for _, name := range []string{"/etc/ssh", "/etc/ssh/sshd_config.d"} {
+		if _, f := collectOf[SystemFiles](t, systemFilesCollector{}, stock().SetError(name, fs.ErrPermission), true); !slices.Contains(f.Partial, "sshd_config") || slices.Contains(f.Unknown, "has_sshd_config") != (name == "/etc/ssh") {
+			t.Errorf("%s: %+v", name, f)
+		}
+	}
+	linked := systemHost().AddFile("/etc/ssh/sshd_config", "", 0o600, 0, 0).AddFile("/srv/conf/x.conf", "", 0o600, 1000, 0).AddSymlink("/etc/ssh/sshd_config.d", "/srv/conf")
+	if _, f := collectOf[SystemFiles](t, systemFilesCollector{}, linked, true); !slices.Contains(f.Partial, "sshd_config") {
+		t.Errorf("a link to a directory: %+v", f)
+	}
+	many := stock()
+	for i := range maxSystemFiles + 1 {
+		many.AddFile(fmt.Sprintf("/etc/ssh/sshd_config.d/%d.conf", i), "", 0o600, 0, 0)
+	}
+	if s, f := collectOf[SystemFiles](t, systemFilesCollector{}, many, true); !slices.Contains(f.Partial, "sshd_config") || len(s.SSHDConfig) > maxSystemFiles {
+		t.Errorf("many files: %v", f.Skipped)
+	}
+	if s, f := collectOf[SystemFiles](t, systemFilesCollector{}, systemHost(), true); s.HasSSHDConfig || len(f.Partial)+len(f.Unknown) != 0 {
+		t.Errorf("without sshd: %+v", f)
+	}
+}
+
 // What could not be looked at makes the controls about it an ERROR, no other, and hides no file that fails.
 func TestSystemFilesVerdicts(t *testing.T) {
 	osRelease := "ID=rocky\nID_LIKE=\"rhel centos fedora\"\nVERSION_ID=\"9.6\"\n"

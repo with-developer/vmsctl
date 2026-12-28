@@ -1,0 +1,48 @@
+id: services.postmaster-alias
+version: 1
+title: root gets the mail for postmaster
+title_ko: postmaster로 온 메일을 root가 받음
+severity: medium
+description: >-
+  Checks that /etc/aliases has a line that gives the mail for postmaster to root alone. The first line for the name counts, in any case, with the lines that go on with it, as for `newaliases`. When Postfix looks into another table of aliases first (`alias_maps`), its table is older than the file or than the last change of it, `newaliases` does not make that table, or postfix.service gives Postfix another directory for its configuration, the
+  result is an error. What another entry names is not shown. Who reads the mail of root is not looked at.
+description_ko: >-
+  /etc/aliases에 postmaster의 메일을 root에게만 보내는 줄이 있는지 확인합니다. `newaliases`처럼 이름의 대소문자를 구분하지 않고, 이어지는 줄까지 합쳐 그 이름의 첫 줄로 판정합니다. Postfix가 다른 별칭 표를 먼저 찾거나(`alias_maps`) 만들어 둔 표가 이 파일이나 파일의 마지막 변경보다 오래됐거나, `newaliases`가 그 표를 만들지 않거나, postfix.service가 다른 설정 디렉터리로 Postfix를 시작하면 결과는 오류입니다. 다른 값의 내용은
+  보여 주지 않습니다. root의 메일을 누가 읽는지는 보지 않습니다.
+rationale: >-
+  auditd, cron and other mail servers write to postmaster when something is wrong. Without the alias these messages are lost.
+rationale_ko: >-
+  auditd와 cron, 다른 메일 서버는 문제가 생기면 postmaster로 메일을 보냅니다. 별칭이 없으면 이 메일은 사라집니다.
+remediation: >-
+  Write `postmaster: root` into /etc/aliases, remove other lines for postmaster, and run `newaliases`.
+remediation_ko: >-
+  /etc/aliases에 `postmaster: root`를 적고 postmaster의 다른 줄은 지운 뒤 `newaliases`를 실행하세요.
+applies: "!target.image"
+failure: >-
+  /etc/aliases does not give the mail for postmaster to root alone.
+expect: >-
+  mail_aliases.settings["postmaster"].value == "root"
+tests:
+  - name: root
+    facts:
+      mail_aliases: {settings: {postmaster: {value: root, explicit: true, source: "/etc/aliases:12"}}}
+    want: PASS
+  - name: somebody else
+    facts:
+      mail_aliases: {settings: {postmaster: {value: another address than root, explicit: true, source: "/etc/aliases:12"}}}
+    want: FAIL
+  - name: no line
+    facts:
+      mail_aliases: {settings: {postmaster: {value: "", explicit: false, source: no line}}}
+    want: FAIL
+  - name: another table comes first
+    input: incomplete
+    incomplete: [mail_aliases]
+    facts:
+      mail_aliases: {settings: {}}
+    want: ERROR
+  - name: a container image
+    facts:
+      target: {image: true}
+      mail_aliases: {settings: {}}
+    want: NOT_APPLICABLE
