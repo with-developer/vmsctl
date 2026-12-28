@@ -258,6 +258,14 @@ The checks of the shell startup files follow more of what real servers have.
 - **Shell timeout**: more valid startup files pass, and what an error in a file does to the lines after it is judged as the shell does.
 - **`su`**: a group that a directory such as LDAP can add members to does not pass by its members in `/etc/group` alone.
 
+## v1.10.0
+
+More of the STIG for RHEL 9: where logs go, packages, the network, mail and the files of SSH.
+
+- **`stig-rhel9`** has 369 of the 445 controls. What rsyslog logs and how it forwards is followed through its whole configuration, in both notations, as rsyslogd does.
+- **New**: the signature checks of dnf and its repositories, the time servers and ports of chrony, name servers and NetworkManager, the backend of firewalld, who may connect to Postfix, the mail for postmaster, the default target,
+  rngd, `shosts` files, the owner of sshd's configuration and the mode of its host keys, and the password for emergency and single-user mode.
+
 ## Next
 
 Candidates for a later 1.x:
