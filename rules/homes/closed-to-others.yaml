@@ -1,0 +1,64 @@
+id: homes.closed-to-others
+version: 1
+title: Home directories are closed to others, and their group cannot write (0750 or stricter)
+title_ko: 홈 디렉터리를 다른 사용자가 볼 수 없고 그룹이 쓸 수 없음(0750 이하)
+severity: medium
+description: >-
+  Lists the accounts whose home directory has a permission that 0750 does not: any for others, writing for the group, or a special bit such as
+  setgid. The accounts are those with a login shell, and those with a UID of 1000 or more whose shell is not nologin. A symbolic link is followed to the
+  directory. An access ACL shows in the bits of the group. A home that does not exist is another check (homes.exists).
+description_ko: >-
+  홈 디렉터리에 0750에 없는 권한이 있는 계정을 나열합니다. 기타 사용자의 모든 권한, 그룹의 쓰기 권한, setgid 같은 특수 비트가 해당합니다. 로그인 셸이 있는 계정과, UID가 1000 이상이면서 셸이
+  nologin이 아닌 계정이 대상입니다. 심볼릭 링크는 따라가서 실제 디렉터리를 봅니다. 접근 ACL로 준 권한은 그룹 권한 비트에 나타납니다. 홈이 없는 경우는 다른 점검(homes.exists)이 봅니다.
+rationale: >-
+  Whoever can enter a home directory can read what its owner left readable there, such as a script with a password.
+rationale_ko: >-
+  홈 디렉터리에 들어갈 수 있는 사람은 주인이 읽기 권한을 열어 둔 파일(예: 비밀번호가 적힌 스크립트)을 읽을 수 있습니다.
+remediation: >-
+  Where the directory is one of the system, such as /, do not change it: give the account a home directory of its own (`usermod -d /home/<user> <user>`). Else run `chmod 0750 <home>` for each listed account, and `chmod g-s <home>` where the setgid bit is set. New homes get the mode of `HOME_MODE` in /etc/login.defs.
+remediation_ko: >-
+  홈이 / 같은 시스템 디렉터리이면 그 디렉터리를 바꾸지 말고 계정에 별도의 홈을 지정하세요(`usermod -d /home/사용자 사용자`). 그 밖에는 나열된 계정마다 `chmod 0750 홈`을 실행하고, setgid 비트가 있으면 `chmod g-s 홈`도 실행하세요. 새로 만드는 홈의 권한은 /etc/login.defs의 `HOME_MODE`가 정합니다.
+violations:
+  over: homes.accounts
+  as: h
+  where: >-
+    h.interactive && (h.unmounted ? !homes.mounted : h.exists && !h.mode.matches("^0[0-7][0145]0$"))
+  key: h.user
+  text: >-
+    h.user + ": " + h.path + " (" + h.mode + ")"
+  allow_empty: true
+tests:
+  - name: closed
+    facts:
+      homes: {accounts: [{user: root, interactive: true, path: /root, exists: true, mode: "0550"}, {user: alice, uid: 1000, interactive: true, path: /home/alice, exists: true, mode: "0750"}]}
+    want: PASS
+  - name: open to others
+    facts:
+      homes: {accounts: [{user: alice, uid: 1000, interactive: true, path: /home/alice, exists: true, mode: "0755"}]}
+    want: FAIL
+  - name: writable by the group
+    facts:
+      homes: {accounts: [{user: alice, uid: 1000, interactive: true, path: /home/alice, exists: true, mode: "0770"}]}
+    want: FAIL
+  - name: a special bit
+    facts:
+      homes: {accounts: [{user: alice, uid: 1000, interactive: true, path: /home/alice, exists: true, mode: "2750"}]}
+    want: FAIL
+  - name: no home
+    facts:
+      homes: {accounts: [{user: alice, uid: 1000, interactive: true, path: /home/alice, exists: false}]}
+    want: PASS
+  - name: an account of a service
+    facts:
+      homes: {accounts: [{user: ftp, uid: 14, path: /var/ftp, exists: true, mode: "0755"}]}
+    want: PASS
+  - name: a home that cannot be looked at
+    input: incomplete
+    incomplete: [homes]
+    facts:
+      homes: {accounts: [{user: alice, uid: 1000, interactive: true, path: /home/alice, exists: false, exists_unsure: true}]}
+    want: ERROR
+  - name: accounts unreadable
+    input: unavailable
+    unavailable: [homes]
+    want: ERROR

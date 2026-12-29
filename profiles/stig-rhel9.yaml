@@ -9,7 +9,7 @@
 # DISA wrote the STIG for RHEL. Rocky Linux and AlmaLinux are rebuilds with the same packages, paths and defaults, so the same checks say the
 # same there.
 id: stig-rhel9
-revision: 5
+revision: 6
 os: [rhel-9, rocky-9, almalinux-9]
 standard_controls: 445
 title: Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
@@ -813,6 +813,18 @@ controls:
     checks: [files.path-perms]
     params:
       files.path-perms: {paths: "/sbin/auditctl, /sbin/aureport, /sbin/ausearch, /sbin/autrace, /sbin/auditd, /sbin/rsyslogd, /sbin/augenrules", mode: "0755", missing: not_applicable}
+  - id: RHEL-09-232045
+    title: Startup files in home directories are closed to others (0740 or stricter)
+    title_ko: 홈 디렉터리의 시작 파일을 다른 사용자가 볼 수 없음(0740 이하)
+    severity: medium
+    area: files
+    checks: [homes.dot-files-mode]
+  - id: RHEL-09-232050
+    title: Home directories are closed to others (0750 or stricter)
+    title_ko: 홈 디렉터리를 다른 사용자가 볼 수 없음(0750 이하)
+    severity: medium
+    area: files
+    checks: [homes.closed-to-others]
   - id: RHEL-09-232055
     title: /etc/group is not writable by others (0644 or stricter)
     title_ko: /etc/group을 다른 사용자가 쓸 수 없음(0644 이하)
@@ -1841,6 +1853,14 @@ controls:
     checks: [accounts.password-max-age]
     params:
       accounts.password-max-age: {max_days: 180}
+  - id: RHEL-09-411015
+    title: The passwords of existing accounts expire after at most 180 days
+    title_ko: 기존 계정의 비밀번호가 180일 안에 만료됨
+    severity: medium
+    area: accounts
+    checks: [accounts.password-max-age-existing, accounts.passwd-no-hashes]
+    params:
+      accounts.password-max-age-existing: {max_days: 180, locked: "yes"}
   - id: RHEL-09-411020
     title: A new account gets a home directory
     title_ko: 새 계정에 홈 디렉터리가 만들어짐
@@ -1849,6 +1869,12 @@ controls:
     checks: [accounts.login-defs-setting]
     params:
       accounts.login-defs-setting: {setting: CREATE_HOME, pattern: "yes"}
+  - id: RHEL-09-411025
+    title: No startup file of a user sets a umask looser than 077
+    title_ko: 사용자의 시작 파일이 umask를 077보다 느슨하게 정하지 않음
+    severity: medium
+    area: accounts
+    checks: [homes.startup-umask]
   - id: RHEL-09-411030
     title: Every account has its own UID
     title_ko: 계정마다 고유한 UID를 가짐
@@ -1861,12 +1887,44 @@ controls:
     severity: medium
     area: accounts
     checks: [accounts.system-account-shells]
+  - id: RHEL-09-411045
+    title: The primary group of every account exists
+    title_ko: 모든 계정의 기본 그룹이 있음
+    severity: medium
+    area: accounts
+    checks: [accounts.primary-group-exists]
+  - id: RHEL-09-411050
+    title: A new account is turned off at most 35 days after its password has expired
+    title_ko: 새 계정이 비밀번호 만료 뒤 35일 안에 비활성화됨
+    severity: medium
+    area: accounts
+    checks: [accounts.useradd-inactive]
+    params:
+      accounts.useradd-inactive: {max_days: 35}
+  - id: RHEL-09-411055
+    title: Startup files of users only add directories of their own home to PATH
+    title_ko: 사용자의 시작 파일이 자신의 홈 디렉터리만 PATH에 추가함
+    severity: medium
+    area: accounts
+    checks: [homes.startup-path]
+  - id: RHEL-09-411060
+    title: Every account of a person has a home directory in /etc/passwd
+    title_ko: 사용자 계정마다 /etc/passwd에 홈 디렉터리가 지정됨
+    severity: medium
+    area: accounts
+    checks: [accounts.home-assigned]
   - id: RHEL-09-411065
     title: The home directory of every account that can log in exists
     title_ko: 로그인할 수 있는 모든 계정의 홈 디렉터리가 있음
     severity: medium
     area: accounts
     checks: [homes.exists]
+  - id: RHEL-09-411070
+    title: Home directories belong to the primary group of their account
+    title_ko: 홈 디렉터리의 그룹이 계정의 기본 그룹임
+    severity: medium
+    area: accounts
+    checks: [homes.group]
   - id: RHEL-09-411075
     title: An account is locked after three failed logins
     title_ko: 로그인에 세 번 실패하면 계정이 잠김
@@ -1905,6 +1963,12 @@ controls:
     severity: high
     area: accounts
     checks: [accounts.uid0-only-root]
+  - id: RHEL-09-411110
+    title: Every group has its own GID
+    title_ko: 그룹마다 고유한 GID를 가짐
+    severity: medium
+    area: accounts
+    checks: [accounts.unique-gids]
   - id: RHEL-09-412040
     title: An account has at most 10 sessions at a time
     title_ko: 계정 하나의 동시 세션이 10개 이하임
@@ -2047,6 +2111,14 @@ controls:
     checks: [accounts.password-min-age]
     params:
       accounts.password-min-age: {min_days: 1}
+  - id: RHEL-09-611080
+    title: Existing accounts cannot change a password again within a day
+    title_ko: 기존 계정이 비밀번호를 하루 안에 다시 바꿀 수 없음
+    severity: medium
+    area: accounts
+    checks: [accounts.password-min-age-existing, accounts.passwd-no-hashes]
+    params:
+      accounts.password-min-age-existing: {min_days: 1}
   - id: RHEL-09-611085
     title: No sudo rule goes without a password
     title_ko: 비밀번호 없이 쓰는 sudo 규칙이 없음
@@ -2883,6 +2955,14 @@ controls:
     severity: high
     area: services
     checks: [kernel.fips-enabled]
+  - id: RHEL-09-671015
+    title: Every stored password is hashed with SHA-512
+    title_ko: 저장된 비밀번호가 모두 SHA-512로 해시됨
+    severity: medium
+    area: accounts
+    checks: [accounts.password-hash-only, accounts.passwd-no-hashes]
+    params:
+      accounts.password-hash-only: {method: sha512}
   - id: RHEL-09-671020
     title: Libreswan takes the system-wide crypto policy
     title_ko: Libreswan이 시스템 전체 암호 정책을 사용함

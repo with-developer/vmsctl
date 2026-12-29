@@ -1,0 +1,70 @@
+id: accounts.useradd-inactive
+version: 1
+title: useradd turns off new accounts whose password has expired
+title_ko: useradd로 만든 계정이 비밀번호 만료 뒤 비활성화됨
+severity: medium
+description: >-
+  Checks that INACTIVE in /etc/default/useradd is at most `max_days`: so many days after its password has expired, a new account cannot be used
+  any more. 0 is at once. Without the line, and with a value that useradd does not take, such as "35 days", the account stays usable (-1). Every line for
+  INACTIVE has to be right, though useradd takes the last one. Accounts that exist already keep the value of their own in /etc/shadow (`chage -I`).
+description_ko: >-
+  /etc/default/useradd의 INACTIVE가 `max_days` 이하인지 확인합니다. 새 계정은 비밀번호가 만료되고 이 일수가 지나면 사용할 수 없게 됩니다. 0이면 만료 즉시입니다. 이 줄이 없거나 "35 days"처럼
+  useradd가 받아들이지 않는 값이면 계정을 계속 사용할 수 있습니다(-1). useradd는 마지막 줄을 쓰지만, INACTIVE 줄이 여럿이면 모두 올바라야 합니다. 이미 있는 계정에는 /etc/shadow에 적힌
+  계정별 값이 적용됩니다(`chage -I`).
+rationale: >-
+  An account that nobody uses any more is one whose misuse nobody notices.
+rationale_ko: >-
+  아무도 쓰지 않는 계정은 악용되어도 알아차릴 사람이 없습니다.
+remediation: >-
+  Run `useradd -D -f 35`, and remove other INACTIVE lines from /etc/default/useradd.
+remediation_ko: >-
+  `useradd -D -f 35`를 실행하고, /etc/default/useradd에 다른 INACTIVE 줄이 있으면 지우세요.
+params:
+  max_days: {type: int, default: 35, stricter: lower, description: The days between the end of the password and that of the account}
+violations:
+  over: useradd.inactive
+  as: i
+  where: "!i.valid || i.days < 0 || i.days > params.max_days"
+  key: i.source
+  text: >-
+    !i.explicit ? "/etc/default/useradd does not set INACTIVE, so new accounts stay usable" :
+    !i.valid ? i.source + ": useradd does not take the value of INACTIVE" :
+    i.source + ": INACTIVE is " + string(i.days)
+tests:
+  - name: 35 days
+    facts:
+      useradd: {present: true, inactive: [{days: 35, valid: true, explicit: true, source: "/etc/default/useradd:4"}]}
+    want: PASS
+  - name: at once
+    facts:
+      useradd: {present: true, inactive: [{days: 0, valid: true, explicit: true, source: "/etc/default/useradd:4"}]}
+    want: PASS
+  - name: as installed
+    facts:
+      useradd: {present: true, inactive: [{days: -1, valid: true, explicit: true, source: "/etc/default/useradd:4"}]}
+    want: FAIL
+  - name: too long
+    facts:
+      useradd: {present: true, inactive: [{days: 36, valid: true, explicit: true, source: "/etc/default/useradd:4"}]}
+    want: FAIL
+  - name: not a number for useradd
+    facts:
+      useradd: {present: true, inactive: [{days: -1, valid: false, explicit: true, source: "/etc/default/useradd:4"}]}
+    want: FAIL
+  - name: one of two lines is wrong
+    facts:
+      useradd: {present: true, inactive: [{days: -1, valid: true, explicit: true, source: "/etc/default/useradd:4"}, {days: 35, valid: true, explicit: true, source: "/etc/default/useradd:9"}]}
+    want: FAIL
+  - name: no line
+    facts:
+      useradd: {present: true, inactive: [{days: -1, valid: true, explicit: false, source: /etc/default/useradd}]}
+    want: FAIL
+  - name: no file
+    input: absent
+    facts:
+      useradd: {present: false, inactive: [{days: -1, valid: true, explicit: false, source: /etc/default/useradd}]}
+    want: FAIL
+  - name: the file unreadable
+    input: unavailable
+    unavailable: [useradd]
+    want: ERROR

@@ -1,0 +1,51 @@
+id: accounts.unique-gids
+version: 1
+title: Every group has its own GID
+title_ko: 그룹마다 GID가 다름
+severity: medium
+description: Lists the groups of /etc/group that share a GID with another group.
+description_ko: >-
+  /etc/group에서 다른 그룹과 GID가 같은 그룹을 나열합니다.
+rationale: >-
+  Groups with the same GID are the same group to the kernel, so the members of one have what the other may read and write.
+rationale_ko: >-
+  GID가 같은 그룹은 커널에게 같은 그룹이므로, 한 그룹의 구성원이 다른 그룹의 권한도 갖게 됩니다.
+remediation: >-
+  Give each group a GID of its own (`groupmod -g <GID> <group>`), and set the group of its files (`find / -xdev -gid <old GID>` lists them).
+remediation_ko: >-
+  그룹마다 고유한 GID를 주고(`groupmod -g GID 그룹`), 그 그룹에 속한 파일의 그룹을 바로잡으세요(`find / -xdev -gid 이전GID`로 찾을 수 있습니다).
+violations:
+  over: accounts.groups
+  as: g
+  where: size(g.sharing_gid) > 0
+  key: g.name
+  text: >-
+    g.name + " shares GID " + string(g.gid) + " with " +
+    (g.sharing_gid.all(n, n == g.name) ? "another entry of the same name" : g.sharing_gid.filter(n, n != g.name).join(", "))
+tests:
+  - name: unique
+    facts:
+      accounts: {groups: [{name: root, gid: 0}, {name: alice, gid: 1000}]}
+    want: PASS
+  - name: shared
+    facts:
+      accounts: {groups: [{name: alice, gid: 1000, sharing_gid: [alice, staff]}, {name: staff, gid: 1000, sharing_gid: [alice, staff]}]}
+    want: FAIL
+  - name: the same group twice
+    facts:
+      accounts: {groups: [{name: alice, gid: 1000, sharing_gid: [alice, alice]}, {name: alice, gid: 1000, sharing_gid: [alice, alice]}]}
+    want: FAIL
+  - name: no groups at all
+    facts:
+      accounts: {groups: []}
+    want: ERROR
+  - name: a file with a line that cannot be read
+    input: incomplete
+    incomplete: [accounts]
+    facts:
+      accounts: {groups: [{name: alice, gid: 1000}]}
+    want: ERROR
+  - name: groups unreadable
+    input: unavailable
+    unavailable: [accounts]
+    want: ERROR

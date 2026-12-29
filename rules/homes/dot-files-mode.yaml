@@ -1,0 +1,48 @@
+id: homes.dot-files-mode
+version: 1
+title: Startup files in home directories are closed to others (0740 or stricter)
+title_ko: 홈 디렉터리의 시작 파일을 다른 사용자가 볼 수 없음(0740 이하)
+severity: medium
+description: >-
+  Lists the files whose name starts with a dot and that have a permission that 0740 does not: any for others, writing or running for the group, or a special
+  bit. It looks directly in /home and /root and in the directories there, in the homes of the accounts that a person may use wherever they are, and in their
+  ~/.bashrc.d. A symbolic link counts when it has the name of a startup file of a shell. The files that /etc/skel brings have 0644, so
+  most hosts fail until that is changed.
+description_ko: >-
+  이름이 점으로 시작하는 파일 중에서 0740에 없는 권한이 있는 것을 나열합니다. 기타 사용자의 모든 권한, 그룹의 쓰기와 실행 권한, 특수 비트가 해당합니다. /home과 /root의 바로 아래와 그 안의 디렉터리, 다른 위치에 있더라도 사람이
+  쓸 수 있는 계정의 홈, 그리고 ~/.bashrc.d를 봅니다. 심볼릭 링크는 이름이 셸 시작 파일일 때만 봅니다. /etc/skel에서 복사되는 파일의 권한이 0644라서, 바꾸기 전에는 대부분의 호스트가 실패합니다.
+rationale: >-
+  Startup files often hold tokens and the addresses of other systems, and whoever can change one runs commands as its owner.
+rationale_ko: >-
+  시작 파일에는 토큰이나 다른 시스템의 주소가 들어 있는 경우가 많고, 이 파일을 바꿀 수 있는 사람은 주인의 권한으로 명령을 실행할 수 있습니다.
+remediation: >-
+  Run `chmod u-s,g-wxs,o-rwxt <file>` for each listed file, and the same for the files in /etc/skel, which new homes are made from.
+remediation_ko: >-
+  나열된 파일마다 `chmod u-s,g-wxs,o-rwxt 파일`을 실행하고, 새 홈에 복사되는 /etc/skel의 파일에도 똑같이 실행하세요.
+violations:
+  over: user_files.loose
+  as: f
+  where: "true"
+  key: f.path
+  text: >-
+    f.path + " (" + f.mode + ", owner uid " + string(f.uid) + ")"
+  allow_empty: true
+tests:
+  - name: none
+    facts:
+      user_files: {loose: []}
+    want: PASS
+  - name: as installed
+    facts:
+      user_files: {loose: [{path: /home/alice/.bashrc, uid: 1000, mode: "0644"}]}
+    want: FAIL
+  - name: a home that cannot be looked at
+    input: incomplete
+    incomplete: [user_files]
+    facts:
+      user_files: {loose: []}
+    want: ERROR
+  - name: accounts unreadable
+    input: unavailable
+    unavailable: [user_files]
+    want: ERROR

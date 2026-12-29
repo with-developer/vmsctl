@@ -4,15 +4,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>RHEL 9 STIG: the 369 controls vmsctl checks, and how to fix them — vmsctl</title>
-<meta name="description" content="The 369 controls of the DISA STIG for Red Hat Enterprise Linux 9 (V2R10) that vmsctl checks on a server: what each one looks at, why it matters and how to fix it. Not a complete STIG assessment.">
+<title>RHEL 9 STIG: the 381 controls vmsctl checks, and how to fix them — vmsctl</title>
+<meta name="description" content="The 381 controls of the DISA STIG for Red Hat Enterprise Linux 9 (V2R10) that vmsctl checks on a server: what each one looks at, why it matters and how to fix it. Not a complete STIG assessment.">
 <meta name="color-scheme" content="light dark">
 <link rel="canonical" href="https://with-developer.github.io/vmsctl/stig/rhel9/">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="vmsctl">
 <meta property="og:locale" content="en_US">
-<meta property="og:title" content="RHEL 9 STIG: the 369 controls vmsctl checks, and how to fix them — vmsctl">
-<meta property="og:description" content="The 369 controls of the DISA STIG for Red Hat Enterprise Linux 9 (V2R10) that vmsctl checks on a server: what each one looks at, why it matters and how to fix it. Not a complete STIG assessment.">
+<meta property="og:title" content="RHEL 9 STIG: the 381 controls vmsctl checks, and how to fix them — vmsctl">
+<meta property="og:description" content="The 381 controls of the DISA STIG for Red Hat Enterprise Linux 9 (V2R10) that vmsctl checks on a server: what each one looks at, why it matters and how to fix it. Not a complete STIG assessment.">
 <meta property="og:url" content="https://with-developer.github.io/vmsctl/stig/rhel9/">
 <link rel="stylesheet" href="../../style.css">
 </head>
@@ -28,8 +28,8 @@
 </header>
 <main>
 <article class="wrap doc">
-<h1>RHEL 9 STIG: the 369 controls vmsctl checks</h1>
-<p class="lead">These are 369 of the 445 controls of the DISA Security Technical Implementation Guide for Red Hat Enterprise Linux 9 (V2R10) that <code>vmsctl</code> can decide by reading the host, each with what it looks at, why it matters and how to fix it. <strong>This is not a complete STIG assessment:</strong> the other controls (the owners and modes of commands and libraries, FIPS and the crypto policies, the graphical session, ...) are not checked yet. The control IDs and importance are the STIG's, a US government work; the titles and texts are vmsctl's own. A check is mapped only when it decides what the STIG requires, or more; the documentation lists the few differences. It applies to RHEL 9 and its rebuilds Rocky Linux 9 and AlmaLinux 9; on any other host every control is not applicable.</p>
+<h1>RHEL 9 STIG: the 381 controls vmsctl checks</h1>
+<p class="lead">These are 381 of the 445 controls of the DISA Security Technical Implementation Guide for Red Hat Enterprise Linux 9 (V2R10) that <code>vmsctl</code> can decide by reading the host, each with what it looks at, why it matters and how to fix it. <strong>This is not a complete STIG assessment:</strong> the other controls (the owners and modes of commands and libraries, FIPS and the crypto policies, the graphical session, ...) are not checked yet. The control IDs and importance are the STIG's, a US government work; the titles and texts are vmsctl's own. A check is mapped only when it decides what the STIG requires, or more; the documentation lists the few differences. It applies to RHEL 9 and its rebuilds Rocky Linux 9 and AlmaLinux 9; on any other host every control is not applicable.</p>
 <pre class="cmd" tabindex="0"><code>curl -fsSL https://raw.githubusercontent.com/with-developer/vmsctl/main/install.sh | sh
 sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p class="muted">Every result carries its evidence (the value, the file and the line); <code>vmsctl explain RHEL-09-255045</code> prints a control in the terminal. What the profile covers: <a href="https://github.com/with-developer/vmsctl/blob/main/docs/stig.md">docs/stig.md</a>. About the tool: <a href="../../">vmsctl</a>.</p>
@@ -136,6 +136,8 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <li><a href="#rhel-09-232025"><b>RHEL-09-232025</b> /var/log is not writable by others (0755 or stricter)</a></li>
 <li><a href="#rhel-09-232030"><b>RHEL-09-232030</b> /var/log/messages is not readable by everyone (0640 or stricter)</a></li>
 <li><a href="#rhel-09-232035"><b>RHEL-09-232035</b> The audit tools and rsyslogd are not writable by others (0755 or stricter)</a></li>
+<li><a href="#rhel-09-232045"><b>RHEL-09-232045</b> Startup files in home directories are closed to others (0740 or stricter)</a></li>
+<li><a href="#rhel-09-232050"><b>RHEL-09-232050</b> Home directories are closed to others (0750 or stricter)</a></li>
 <li><a href="#rhel-09-232055"><b>RHEL-09-232055</b> /etc/group is not writable by others (0644 or stricter)</a></li>
 <li><a href="#rhel-09-232060"><b>RHEL-09-232060</b> /etc/group- is not writable by others (0644 or stricter)</a></li>
 <li><a href="#rhel-09-232065"><b>RHEL-09-232065</b> Only root can use /etc/gshadow (mode 0000)</a></li>
@@ -267,15 +269,23 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <li><a href="#rhel-09-291010"><b>RHEL-09-291010</b> The kernel module for USB storage cannot be loaded</a></li>
 <li><a href="#rhel-09-291035"><b>RHEL-09-291035</b> The kernel module for Bluetooth cannot be loaded</a></li>
 <li><a href="#rhel-09-411010"><b>RHEL-09-411010</b> A new password expires after 180 days</a></li>
+<li><a href="#rhel-09-411015"><b>RHEL-09-411015</b> The passwords of existing accounts expire after at most 180 days</a></li>
 <li><a href="#rhel-09-411020"><b>RHEL-09-411020</b> A new account gets a home directory</a></li>
+<li><a href="#rhel-09-411025"><b>RHEL-09-411025</b> No startup file of a user sets a umask looser than 077</a></li>
 <li><a href="#rhel-09-411030"><b>RHEL-09-411030</b> Every account has its own UID</a></li>
 <li><a href="#rhel-09-411035"><b>RHEL-09-411035</b> System accounts have no login shell</a></li>
+<li><a href="#rhel-09-411045"><b>RHEL-09-411045</b> The primary group of every account exists</a></li>
+<li><a href="#rhel-09-411050"><b>RHEL-09-411050</b> A new account is turned off at most 35 days after its password has expired</a></li>
+<li><a href="#rhel-09-411055"><b>RHEL-09-411055</b> Startup files of users only add directories of their own home to PATH</a></li>
+<li><a href="#rhel-09-411060"><b>RHEL-09-411060</b> Every account of a person has a home directory in /etc/passwd</a></li>
 <li><a href="#rhel-09-411065"><b>RHEL-09-411065</b> The home directory of every account that can log in exists</a></li>
+<li><a href="#rhel-09-411070"><b>RHEL-09-411070</b> Home directories belong to the primary group of their account</a></li>
 <li><a href="#rhel-09-411075"><b>RHEL-09-411075</b> An account is locked after three failed logins</a></li>
 <li><a href="#rhel-09-411080"><b>RHEL-09-411080</b> faillock.conf applies the lock after failed logins to root too</a></li>
 <li><a href="#rhel-09-411085"><b>RHEL-09-411085</b> Failed logins are counted over at most 15 minutes</a></li>
 <li><a href="#rhel-09-411090"><b>RHEL-09-411090</b> A locked account stays locked until an administrator unlocks it</a></li>
 <li><a href="#rhel-09-411100"><b>RHEL-09-411100</b> Only root has UID 0</a></li>
+<li><a href="#rhel-09-411110"><b>RHEL-09-411110</b> Every group has its own GID</a></li>
 <li><a href="#rhel-09-412040"><b>RHEL-09-412040</b> An account has at most 10 sessions at a time</a></li>
 <li><a href="#rhel-09-412045"><b>RHEL-09-412045</b> The name used in a failed login is logged</a></li>
 <li><a href="#rhel-09-412050"><b>RHEL-09-412050</b> login.defs makes a failed console login wait at least four seconds</a></li>
@@ -294,6 +304,7 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <li><a href="#rhel-09-611065"><b>RHEL-09-611065</b> A password has a lower-case letter</a></li>
 <li><a href="#rhel-09-611070"><b>RHEL-09-611070</b> A password has a digit</a></li>
 <li><a href="#rhel-09-611075"><b>RHEL-09-611075</b> A password cannot be changed again within a day</a></li>
+<li><a href="#rhel-09-611080"><b>RHEL-09-611080</b> Existing accounts cannot change a password again within a day</a></li>
 <li><a href="#rhel-09-611085"><b>RHEL-09-611085</b> No sudo rule goes without a password</a></li>
 <li><a href="#rhel-09-611090"><b>RHEL-09-611090</b> A password has at least 15 characters</a></li>
 <li><a href="#rhel-09-611100"><b>RHEL-09-611100</b> A password has a special character</a></li>
@@ -400,6 +411,7 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <li><a href="#rhel-09-654270"><b>RHEL-09-654270</b> The login that audit records name cannot be changed</a></li>
 <li><a href="#rhel-09-654275"><b>RHEL-09-654275</b> The audit rules cannot be changed until a reboot</a></li>
 <li><a href="#rhel-09-671010"><b>RHEL-09-671010</b> The kernel runs in FIPS mode</a></li>
+<li><a href="#rhel-09-671015"><b>RHEL-09-671015</b> Every stored password is hashed with SHA-512</a></li>
 <li><a href="#rhel-09-671020"><b>RHEL-09-671020</b> Libreswan takes the system-wide crypto policy</a></li>
 <li><a href="#rhel-09-672020"><b>RHEL-09-672020</b> Nothing overrides the FIPS crypto policy</a></li>
 <li><a href="#rhel-09-672050"><b>RHEL-09-672050</b> BIND takes the system-wide crypto policy</a></li>
@@ -1545,6 +1557,26 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p><b>Why it matters.</b> Whoever owns a system file, or can write it, decides what it says: who has an account, what is logged, which program runs. A file with password hashes or logs must not be readable by everyone either.</p>
 <p><b>How to fix it.</b> Set what the evidence names on the listed file: <code>chown &lt;owner&gt; &lt;file&gt;</code>, <code>chgrp &lt;group&gt; &lt;file&gt;</code> or <code>chmod &lt;mode&gt; &lt;file&gt;</code>. On a directory a numeric mode such as <code>chmod 0755</code> leaves the setuid and setgid bits: remove special bits with <code>chmod u-s,g-s,-t &lt;directory&gt;</code>. For a file that a package brings, <code>rpm --restore &lt;package&gt;</code> puts back all three.</p>
 <p class="muted">Values used for this control: <code>missing</code> = <code>not_applicable</code>, <code>mode</code> = <code>0755</code>, <code>paths</code> = <code>/sbin/auditctl, /sbin/aureport, /sbin/ausearch, /sbin/autrace, /sbin/auditd, /sbin/rsyslogd, /sbin/augenrules</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-232045">
+<h2><span class="cid">RHEL-09-232045</span> Startup files in home directories are closed to others (0740 or stricter)</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>homes.dot-files-mode</code> Startup files in home directories are closed to others (0740 or stricter)</h3>
+<p>Lists the files whose name starts with a dot and that have a permission that 0740 does not: any for others, writing or running for the group, or a special bit. It looks directly in /home and /root and in the directories there, in the homes of the accounts that a person may use wherever they are, and in their ~/.bashrc.d. A symbolic link counts when it has the name of a startup file of a shell. The files that /etc/skel brings have 0644, so most hosts fail until that is changed.</p>
+<p><b>Why it matters.</b> Startup files often hold tokens and the addresses of other systems, and whoever can change one runs commands as its owner.</p>
+<p><b>How to fix it.</b> Run <code>chmod u-s,g-wxs,o-rwxt &lt;file&gt;</code> for each listed file, and the same for the files in /etc/skel, which new homes are made from.</p>
+</div>
+</section>
+<section class="control" id="rhel-09-232050">
+<h2><span class="cid">RHEL-09-232050</span> Home directories are closed to others (0750 or stricter)</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>homes.closed-to-others</code> Home directories are closed to others, and their group cannot write (0750 or stricter)</h3>
+<p>Lists the accounts whose home directory has a permission that 0750 does not: any for others, writing for the group, or a special bit such as setgid. The accounts are those with a login shell, and those with a UID of 1000 or more whose shell is not nologin. A symbolic link is followed to the directory. An access ACL shows in the bits of the group. A home that does not exist is another check (homes.exists).</p>
+<p><b>Why it matters.</b> Whoever can enter a home directory can read what its owner left readable there, such as a script with a password.</p>
+<p><b>How to fix it.</b> Where the directory is one of the system, such as /, do not change it: give the account a home directory of its own (<code>usermod -d /home/&lt;user&gt; &lt;user&gt;</code>). Else run <code>chmod 0750 &lt;home&gt;</code> for each listed account, and <code>chmod g-s &lt;home&gt;</code> where the setgid bit is set. New homes get the mode of <code>HOME_MODE</code> in /etc/login.defs.</p>
 </div>
 </section>
 <section class="control" id="rhel-09-232055">
@@ -3228,6 +3260,23 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p class="muted">Values used for this control: <code>max_days</code> = <code>180</code></p>
 </div>
 </section>
+<section class="control" id="rhel-09-411015">
+<h2><span class="cid">RHEL-09-411015</span> The passwords of existing accounts expire after at most 180 days</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>accounts.password-max-age-existing</code> Existing accounts have expiring passwords</h3>
+<p>Lists accounts with a password whose own maximum age in /etc/shadow is empty, 0 or more than <code>max_days</code>. The login.defs value only applies to accounts created after it was set, so an existing account (root keeps 99999 on many systems) can still never expire. The age counts from the date of the last change, so accounts where that date is in the future (the password does not age until then) or empty are listed too. An empty date turns aging off (shadow(5)), but what a login does depends on the version of PAM: on RHEL 9 and later, Debian 13 and Ubuntu 26.04 the password never expires, and on older ones, such as RHEL 8, Debian 12 and Ubuntu 24.04, the next login asks for a new password. A date of 0 means that the password has to be changed at the next login, which is fine. With <code>locked: &#34;yes&#34;</code> the locked accounts that are not of the system (UID 1000 or more, or not in /etc/passwd) count too, as somebody can unlock them.</p>
+<p><b>Why it matters.</b> A password that never changes stays useful to whoever obtained it.</p>
+<p><b>How to fix it.</b> Run <code>chage -M 90 account</code> for each listed account, and set <code>PASS_MAX_DAYS 90</code> in /etc/login.defs for new ones. Where the date of the last change is empty or in the future, have the user change the password (<code>chage -d 0 account</code> forces it at the next login).</p>
+<p class="muted">Values used for this control: <code>locked</code> = <code>yes</code>, <code>max_days</code> = <code>180</code></p>
+</div>
+<div class="check">
+<h3><code>accounts.passwd-no-hashes</code> No password hashes or empty passwords in /etc/passwd</h3>
+<p>Lists accounts whose /etc/passwd password field holds a hash or is empty instead of pointing to /etc/shadow (&#34;x&#34;). A note behind a lock marker (&#34;!DISABLED-20261225&#34;) is no hash. A line for NIS (&#34;+user:...&#34;) is listed when it has a hash; its empty field is no empty password.</p>
+<p><b>Why it matters.</b> /etc/passwd is readable by every user, so a hash there can be cracked offline, and an empty field means no password at all.</p>
+<p><b>How to fix it.</b> Run <code>pwconv</code> to move passwords to /etc/shadow, and lock or set passwords for empty ones.</p>
+</div>
+</section>
 <section class="control" id="rhel-09-411020">
 <h2><span class="cid">RHEL-09-411020</span> A new account gets a home directory</h2>
 <p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
@@ -3237,6 +3286,16 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p><b>Why it matters.</b> shadow-utils takes the defaults for new accounts, new files and new passwords from login.defs: a control that fixes one of them is met only when the file says so.</p>
 <p><b>How to fix it.</b> Set the setting to the required value in /etc/login.defs (for example <code>UMASK 077</code> or <code>ENCRYPT_METHOD SHA512</code>).</p>
 <p class="muted">Values used for this control: <code>pattern</code> = <code>yes</code>, <code>setting</code> = <code>CREATE_HOME</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-411025">
+<h2><span class="cid">RHEL-09-411025</span> No startup file of a user sets a umask looser than 077</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>homes.startup-umask</code> No startup file of a user sets a umask looser than 077</h3>
+<p>Lists the umask commands in the files of the home directories whose name starts with a dot, and in ~/.bashrc.d, that leave the group or others a permission, each one, whether a login gets to it or not. The files are those in /home and in the homes of the accounts that a person may use, but not root&#39;s; what a startup file reads in the same home counts too. When a startup file cannot be read, or sets the umask in a way that only running it would tell (a variable, eval), the result is ERROR. What another program or a file outside of the home sets is not seen, and the umask of the system is another check.</p>
+<p><b>Why it matters.</b> A user who sets a looser umask makes every new file readable for others, whatever the system sets.</p>
+<p><b>How to fix it.</b> Remove the umask commands from the listed files, or change them to <code>umask 077</code>.</p>
 </div>
 </section>
 <section class="control" id="rhel-09-411030">
@@ -3259,6 +3318,47 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p><b>How to fix it.</b> Set the shell to /usr/sbin/nologin (<code>usermod -s /usr/sbin/nologin account</code>), once you know that nothing uses it. Some packages give their account a shell because they need one: without it, <code>su - postgres</code> no longer works for PostgreSQL, nor does git over SSH for the git account of GitLab. Where the account needs its shell, keep it and record why with a waiver.</p>
 </div>
 </section>
+<section class="control" id="rhel-09-411045">
+<h2><span class="cid">RHEL-09-411045</span> The primary group of every account exists</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>accounts.primary-group-exists</code> The primary group of every account exists</h3>
+<p>Lists the accounts of /etc/passwd whose primary group (the GID there) is not in /etc/group, as <code>pwck -r</code> does: those with a login shell, and those with a UID of 1000 or more whose shell is not nologin. A group that only a directory service (SSSD, LDAP, NIS) has is not in /etc/group either.</p>
+<p><b>Why it matters.</b> Whoever creates a group later can get this GID for it, and its members then have the files of the account.</p>
+<p><b>How to fix it.</b> Create the group (<code>groupadd -g &lt;GID&gt; &lt;name&gt;</code>), or give the account another primary group (<code>usermod -g &lt;group&gt; &lt;user&gt;</code>).</p>
+</div>
+</section>
+<section class="control" id="rhel-09-411050">
+<h2><span class="cid">RHEL-09-411050</span> A new account is turned off at most 35 days after its password has expired</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>accounts.useradd-inactive</code> useradd turns off new accounts whose password has expired</h3>
+<p>Checks that INACTIVE in /etc/default/useradd is at most <code>max_days</code>: so many days after its password has expired, a new account cannot be used any more. 0 is at once. Without the line, and with a value that useradd does not take, such as &#34;35 days&#34;, the account stays usable (-1). Every line for INACTIVE has to be right, though useradd takes the last one. Accounts that exist already keep the value of their own in /etc/shadow (<code>chage -I</code>).</p>
+<p><b>Why it matters.</b> An account that nobody uses any more is one whose misuse nobody notices.</p>
+<p><b>How to fix it.</b> Run <code>useradd -D -f 35</code>, and remove other INACTIVE lines from /etc/default/useradd.</p>
+<p class="muted">Values used for this control: <code>max_days</code> = <code>35</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-411055">
+<h2><span class="cid">RHEL-09-411055</span> Startup files of users only add directories of their own home to PATH</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>homes.startup-path</code> Startup files of users only add directories of their own home to PATH</h3>
+<p>Lists the statements in the files of the home directories whose name starts with a dot, and in ~/.bashrc.d, that put a directory outside of the home of the user into PATH, each one, whether a login gets to it or not: another user&#39;s, the current one, and those of the system such as /usr/local/bin too. What PATH had before is fine. The files are those in /home and in the homes of the accounts that a person may use, but not root&#39;s; what a startup file reads in the same home counts too. When a startup file cannot be read, or sets PATH in a way that only running it would tell, the result is ERROR. What another program or a file outside of the home adds is not seen.</p>
+<p><b>Why it matters.</b> A command is looked for in every directory of PATH, so whoever can write to one of them can put a program of their own there under the name of a command.</p>
+<p><b>How to fix it.</b> Take the listed directories out of the startup files. When a mission or a service needs one, document it and waive the check for it (docs/usage.md).</p>
+</div>
+</section>
+<section class="control" id="rhel-09-411060">
+<h2><span class="cid">RHEL-09-411060</span> Every account of a person has a home directory in /etc/passwd</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>accounts.home-assigned</code> Every account of a person has a home directory of its own in /etc/passwd</h3>
+<p>Lists the accounts whose home directory in /etc/passwd is empty, is not a full path or is &#34;/&#34;: those with a login shell, and those with a UID of 1000 or more whose shell is not nologin. Whether the directory exists is another check (homes.exists).</p>
+<p><b>Why it matters.</b> Without a home directory a user starts in &#34;/&#34;, and has no place where files and settings are safe from others.</p>
+<p><b>How to fix it.</b> Give the account a home directory (<code>usermod -d /home/&lt;user&gt; &lt;user&gt;</code>, then <code>mkhomedir_helper &lt;user&gt;</code>), or remove the account.</p>
+</div>
+</section>
 <section class="control" id="rhel-09-411065">
 <h2><span class="cid">RHEL-09-411065</span> The home directory of every account that can log in exists</h2>
 <p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
@@ -3267,6 +3367,16 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p>Lists accounts with a login shell whose home directory does not exist. When a home cannot be looked at, the result is ERROR: a symbolic link on the way that belongs to another account than root is not followed, for example.</p>
 <p><b>Why it matters.</b> Without a home directory a user logs in to &#34;/&#34;, and startup files and keys end up in unexpected places.</p>
 <p><b>How to fix it.</b> Create the home directory (<code>mkhomedir_helper &lt;user&gt;</code>), or remove or lock the account.</p>
+</div>
+</section>
+<section class="control" id="rhel-09-411070">
+<h2><span class="cid">RHEL-09-411070</span> Home directories belong to the primary group of their account</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>homes.group</code> Home directories belong to the primary group of their account</h3>
+<p>Lists the accounts whose home directory has another group than the primary one of the account in /etc/passwd: those with a login shell, and those with a UID of 1000 or more whose shell is not nologin. A symbolic link is followed to the directory. A home that does not exist is another check (homes.exists).</p>
+<p><b>Why it matters.</b> The permissions of the group on a home are for its members: with the group of others, they are for others.</p>
+<p><b>How to fix it.</b> Where the directory is one of the system, such as /, do not change it: give the account a home directory of its own (<code>usermod -d /home/&lt;user&gt; &lt;user&gt;</code>). Else run <code>chgrp &lt;primary group&gt; &lt;home&gt;</code> for each listed account (<code>id -gn &lt;user&gt;</code> shows the group).</p>
 </div>
 </section>
 <section class="control" id="rhel-09-411075">
@@ -3321,6 +3431,16 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p>Lists accounts other than root whose UID is 0.</p>
 <p><b>Why it matters.</b> Every UID 0 account has full root privileges, under a name that may escape notice.</p>
 <p><b>How to fix it.</b> Give the account another UID (usermod -u) or remove it.</p>
+</div>
+</section>
+<section class="control" id="rhel-09-411110">
+<h2><span class="cid">RHEL-09-411110</span> Every group has its own GID</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>accounts.unique-gids</code> Every group has its own GID</h3>
+<p>Lists the groups of /etc/group that share a GID with another group.</p>
+<p><b>Why it matters.</b> Groups with the same GID are the same group to the kernel, so the members of one have what the other may read and write.</p>
+<p><b>How to fix it.</b> Give each group a GID of its own (<code>groupmod -g &lt;GID&gt; &lt;group&gt;</code>), and set the group of its files (<code>find / -xdev -gid &lt;old GID&gt;</code> lists them).</p>
 </div>
 </section>
 <section class="control" id="rhel-09-412040">
@@ -3518,6 +3638,23 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p><b>Why it matters.</b> Without a minimum age, a user can cycle through passwords in minutes to get back to the old one and defeat the password history.</p>
 <p><b>How to fix it.</b> Set <code>PASS_MIN_DAYS 1</code> (or more) in /etc/login.defs.</p>
 <p class="muted">Values used for this control: <code>min_days</code> = <code>1</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-611080">
+<h2><span class="cid">RHEL-09-611080</span> Existing accounts cannot change a password again within a day</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>accounts.password-min-age-existing</code> Existing accounts cannot change a password again at once</h3>
+<p>Lists the accounts of /etc/shadow whose own minimum age of the password is empty or less than <code>min_days</code>: those with a password, and the locked ones that are not of the system (UID 1000 or more, or not in /etc/passwd). The value in login.defs applies only to accounts that are created after it was set.</p>
+<p><b>Why it matters.</b> Someone who can change a password many times in a row gets past the password history, back to the old one.</p>
+<p><b>How to fix it.</b> Run <code>chage -m 1 &lt;account&gt;</code> for each listed account, and set <code>PASS_MIN_DAYS 1</code> in /etc/login.defs for new ones.</p>
+<p class="muted">Values used for this control: <code>min_days</code> = <code>1</code></p>
+</div>
+<div class="check">
+<h3><code>accounts.passwd-no-hashes</code> No password hashes or empty passwords in /etc/passwd</h3>
+<p>Lists accounts whose /etc/passwd password field holds a hash or is empty instead of pointing to /etc/shadow (&#34;x&#34;). A note behind a lock marker (&#34;!DISABLED-20261225&#34;) is no hash. A line for NIS (&#34;+user:...&#34;) is listed when it has a hash; its empty field is no empty password.</p>
+<p><b>Why it matters.</b> /etc/passwd is readable by every user, so a hash there can be cracked offline, and an empty field means no password at all.</p>
+<p><b>How to fix it.</b> Run <code>pwconv</code> to move passwords to /etc/shadow, and lock or set passwords for empty ones.</p>
 </div>
 </section>
 <section class="control" id="rhel-09-611085">
@@ -4685,6 +4822,23 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p>Checks that the running kernel is in FIPS mode (crypto.fips_enabled is 1), in which the kernel and the libraries for cryptography use only the algorithms that FIPS 140 allows and test themselves at the start. A kernel without the setting has no such mode and fails. For a mounted root it is not known whether the kernel will run in it: ERROR. Not applicable to a container image. That the modules of the installed version are validated is not checked.</p>
 <p><b>Why it matters.</b> Without it, programs may use cryptography that nobody has validated, and that a standard for federal systems does not accept.</p>
 <p><b>How to fix it.</b> Install the system with <code>fips=1</code> among the arguments of the installer&#39;s kernel. Turning the mode on later (<code>fips-mode-setup --enable</code> and a reboot) passes this check, but keys that were made before it may not be as the standard asks.</p>
+</div>
+</section>
+<section class="control" id="rhel-09-671015">
+<h2><span class="cid">RHEL-09-671015</span> Every stored password is hashed with SHA-512</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>accounts.password-hash-only</code> Stored passwords all use the hash method that is asked for</h3>
+<p>Lists the accounts of /etc/shadow that can log in with a password and whose hash is of another method than <code>method</code>, and those with an empty field. A locked account (&#34;!&#34; or &#34;*&#34; in front) does not count. Whether the method is a strong one is another check (accounts.password-hash-strength): with sha512, an account with yescrypt is listed. The hash itself is never in a result.</p>
+<p><b>Why it matters.</b> A rule for how new passwords are stored does nothing for those that are stored already, and some standards accept only one method, such as SHA-512 for FIPS 140-3.</p>
+<p><b>How to fix it.</b> Set the method for new passwords (<code>ENCRYPT_METHOD SHA512</code> in /etc/login.defs and <code>sha512</code> on the pam_unix lines), then have the listed accounts change their password (<code>chage -d 0 &lt;account&gt;</code> asks for it at the next login), or lock them (<code>passwd -l &lt;account&gt;</code>).</p>
+<p class="muted">Values used for this control: <code>method</code> = <code>sha512</code></p>
+</div>
+<div class="check">
+<h3><code>accounts.passwd-no-hashes</code> No password hashes or empty passwords in /etc/passwd</h3>
+<p>Lists accounts whose /etc/passwd password field holds a hash or is empty instead of pointing to /etc/shadow (&#34;x&#34;). A note behind a lock marker (&#34;!DISABLED-20261225&#34;) is no hash. A line for NIS (&#34;+user:...&#34;) is listed when it has a hash; its empty field is no empty password.</p>
+<p><b>Why it matters.</b> /etc/passwd is readable by every user, so a hash there can be cracked offline, and an empty field means no password at all.</p>
+<p><b>How to fix it.</b> Run <code>pwconv</code> to move passwords to /etc/shadow, and lock or set passwords for empty ones.</p>
 </div>
 </section>
 <section class="control" id="rhel-09-671020">

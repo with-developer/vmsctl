@@ -121,7 +121,7 @@ Checks PASS_MAX_DAYS in /etc/login.defs, the maximum password age given to new a
 
 Existing accounts have expiring passwords (기존 계정의 비밀번호가 만료됨) — severity medium, lists what violates it.
 
-Lists accounts with a password whose own maximum age in /etc/shadow is empty, 0 or more than `max_days`. The login.defs value only applies to accounts created after it was set, so an existing account (root keeps 99999 on many systems) can still never expire. The age counts from the date of the last change, so accounts where that date is in the future (the password does not age until then) or empty are listed too. An empty date turns aging off (shadow(5)), but what a login does depends on the version of PAM: on RHEL 9 and later, Debian 13 and Ubuntu 26.04 the password never expires, and on older ones, such as RHEL 8, Debian 12 and Ubuntu 24.04, the next login asks for a new password. A date of 0 means that the password has to be changed at the next login, which is fine.
+Lists accounts with a password whose own maximum age in /etc/shadow is empty, 0 or more than `max_days`. The login.defs value only applies to accounts created after it was set, so an existing account (root keeps 99999 on many systems) can still never expire. The age counts from the date of the last change, so accounts where that date is in the future (the password does not age until then) or empty are listed too. An empty date turns aging off (shadow(5)), but what a login does depends on the version of PAM: on RHEL 9 and later, Debian 13 and Ubuntu 26.04 the password never expires, and on older ones, such as RHEL 8, Debian 12 and Ubuntu 24.04, the next login asks for a new password. A date of 0 means that the password has to be changed at the next login, which is fine. With `locked: "yes"` the locked accounts that are not of the system (UID 1000 or more, or not in /etc/passwd) count too, as somebody can unlock them.
 
 **Why.** A password that never changes stays useful to whoever obtained it.
 
@@ -129,6 +129,7 @@ Lists accounts with a password whose own maximum age in /etc/shadow is empty, 0 
 
 **Parameters.**
 
+- `locked` (string, default `no`): yes: the locked accounts of people count too
 - `max_days` (int, default `90`, lower is stricter): Maximum password age in days
 
 #### `accounts.password-min-length`
@@ -1009,7 +1010,7 @@ Checks PASS_MAX_DAYS in /etc/login.defs, the maximum password age given to new a
 
 Existing accounts have expiring passwords (기존 계정의 비밀번호가 만료됨) — severity medium, lists what violates it.
 
-Lists accounts with a password whose own maximum age in /etc/shadow is empty, 0 or more than `max_days`. The login.defs value only applies to accounts created after it was set, so an existing account (root keeps 99999 on many systems) can still never expire. The age counts from the date of the last change, so accounts where that date is in the future (the password does not age until then) or empty are listed too. An empty date turns aging off (shadow(5)), but what a login does depends on the version of PAM: on RHEL 9 and later, Debian 13 and Ubuntu 26.04 the password never expires, and on older ones, such as RHEL 8, Debian 12 and Ubuntu 24.04, the next login asks for a new password. A date of 0 means that the password has to be changed at the next login, which is fine.
+Lists accounts with a password whose own maximum age in /etc/shadow is empty, 0 or more than `max_days`. The login.defs value only applies to accounts created after it was set, so an existing account (root keeps 99999 on many systems) can still never expire. The age counts from the date of the last change, so accounts where that date is in the future (the password does not age until then) or empty are listed too. An empty date turns aging off (shadow(5)), but what a login does depends on the version of PAM: on RHEL 9 and later, Debian 13 and Ubuntu 26.04 the password never expires, and on older ones, such as RHEL 8, Debian 12 and Ubuntu 24.04, the next login asks for a new password. A date of 0 means that the password has to be changed at the next login, which is fine. With `locked: "yes"` the locked accounts that are not of the system (UID 1000 or more, or not in /etc/passwd) count too, as somebody can unlock them.
 
 **Why.** A password that never changes stays useful to whoever obtained it.
 
@@ -1017,6 +1018,7 @@ Lists accounts with a password whose own maximum age in /etc/shadow is empty, 0 
 
 **Parameters.**
 
+- `locked` (string, default `no`): yes: the locked accounts of people count too
 - `max_days` (int, default `90`, lower is stricter): Maximum password age in days
 
 #### `accounts.password-min-age`
@@ -1949,7 +1951,7 @@ Applies when the host starts an SSH server other than OpenSSH (dropbear, tinyssh
 
 **Fix.** Turn the server off if nobody needs it, or give it the settings that the control asks for. dropbear takes them as options, in /etc/default/dropbear on Debian and Ubuntu: `-w` refuses root logins, `-s` refuses passwords, `-T` limits the attempts and `-I` closes idle connections. tinysshd has no password logins, but lets root log in with a key.
 
-## stig-rhel9 (revision 5)
+## stig-rhel9 (revision 6)
 
 Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
 
@@ -2056,6 +2058,8 @@ Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
 | RHEL-09-232025 | medium | /var/log is not writable by others (0755 or stricter) (/var/log를 다른 사용자가 쓸 수 없음(0755 이하)) | [`files.path-perms`](#filespath-perms) |
 | RHEL-09-232030 | medium | /var/log/messages is not readable by everyone (0640 or stricter) (/var/log/messages를 아무나 읽을 수 없음(0640 이하)) | [`files.path-perms`](#filespath-perms) |
 | RHEL-09-232035 | medium | The audit tools and rsyslogd are not writable by others (0755 or stricter) (감사 도구와 rsyslogd를 다른 사용자가 쓸 수 없음(0755 이하)) | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232045 | medium | Startup files in home directories are closed to others (0740 or stricter) (홈 디렉터리의 시작 파일을 다른 사용자가 볼 수 없음(0740 이하)) | [`homes.dot-files-mode`](#homesdot-files-mode) |
+| RHEL-09-232050 | medium | Home directories are closed to others (0750 or stricter) (홈 디렉터리를 다른 사용자가 볼 수 없음(0750 이하)) | [`homes.closed-to-others`](#homesclosed-to-others) |
 | RHEL-09-232055 | medium | /etc/group is not writable by others (0644 or stricter) (/etc/group을 다른 사용자가 쓸 수 없음(0644 이하)) | [`files.path-perms`](#filespath-perms) |
 | RHEL-09-232060 | medium | /etc/group- is not writable by others (0644 or stricter) (/etc/group-를 다른 사용자가 쓸 수 없음(0644 이하)) | [`files.path-perms`](#filespath-perms) |
 | RHEL-09-232065 | medium | Only root can use /etc/gshadow (mode 0000) (/etc/gshadow에 root만 접근할 수 있음(모드 0000)) | [`files.path-perms`](#filespath-perms) |
@@ -2187,15 +2191,23 @@ Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
 | RHEL-09-291010 | medium | The kernel module for USB storage cannot be loaded (USB 저장 장치 커널 모듈을 불러올 수 없음) | [`kernel.module-blocked`](#kernelmodule-blocked) |
 | RHEL-09-291035 | medium | The kernel module for Bluetooth cannot be loaded (블루투스 커널 모듈을 불러올 수 없음) | [`kernel.module-blocked`](#kernelmodule-blocked) |
 | RHEL-09-411010 | medium | A new password expires after 180 days (새 비밀번호가 180일 뒤에 만료됨) | [`accounts.password-max-age`](#accountspassword-max-age) |
+| RHEL-09-411015 | medium | The passwords of existing accounts expire after at most 180 days (기존 계정의 비밀번호가 180일 안에 만료됨) | [`accounts.password-max-age-existing`](#accountspassword-max-age-existing), [`accounts.passwd-no-hashes`](#accountspasswd-no-hashes) |
 | RHEL-09-411020 | medium | A new account gets a home directory (새 계정에 홈 디렉터리가 만들어짐) | [`accounts.login-defs-setting`](#accountslogin-defs-setting) |
+| RHEL-09-411025 | medium | No startup file of a user sets a umask looser than 077 (사용자의 시작 파일이 umask를 077보다 느슨하게 정하지 않음) | [`homes.startup-umask`](#homesstartup-umask) |
 | RHEL-09-411030 | medium | Every account has its own UID (계정마다 고유한 UID를 가짐) | [`accounts.unique-uids`](#accountsunique-uids) |
 | RHEL-09-411035 | medium | System accounts have no login shell (시스템 계정에 로그인 셸이 없음) | [`accounts.system-account-shells`](#accountssystem-account-shells) |
+| RHEL-09-411045 | medium | The primary group of every account exists (모든 계정의 기본 그룹이 있음) | [`accounts.primary-group-exists`](#accountsprimary-group-exists) |
+| RHEL-09-411050 | medium | A new account is turned off at most 35 days after its password has expired (새 계정이 비밀번호 만료 뒤 35일 안에 비활성화됨) | [`accounts.useradd-inactive`](#accountsuseradd-inactive) |
+| RHEL-09-411055 | medium | Startup files of users only add directories of their own home to PATH (사용자의 시작 파일이 자신의 홈 디렉터리만 PATH에 추가함) | [`homes.startup-path`](#homesstartup-path) |
+| RHEL-09-411060 | medium | Every account of a person has a home directory in /etc/passwd (사용자 계정마다 /etc/passwd에 홈 디렉터리가 지정됨) | [`accounts.home-assigned`](#accountshome-assigned) |
 | RHEL-09-411065 | medium | The home directory of every account that can log in exists (로그인할 수 있는 모든 계정의 홈 디렉터리가 있음) | [`homes.exists`](#homesexists) |
+| RHEL-09-411070 | medium | Home directories belong to the primary group of their account (홈 디렉터리의 그룹이 계정의 기본 그룹임) | [`homes.group`](#homesgroup) |
 | RHEL-09-411075 | medium | An account is locked after three failed logins (로그인에 세 번 실패하면 계정이 잠김) | [`accounts.lockout-setting`](#accountslockout-setting) |
 | RHEL-09-411080 | medium | faillock.conf applies the lock after failed logins to root too (faillock.conf가 로그인 실패로 인한 잠금을 root에도 적용함) | [`accounts.lockout-setting`](#accountslockout-setting) |
 | RHEL-09-411085 | medium | Failed logins are counted over at most 15 minutes (로그인 실패를 최대 15분 동안 합쳐서 셈) | [`accounts.lockout-setting`](#accountslockout-setting) |
 | RHEL-09-411090 | medium | A locked account stays locked until an administrator unlocks it (잠긴 계정이 관리자가 풀 때까지 잠겨 있음) | [`accounts.lockout-setting`](#accountslockout-setting) |
 | RHEL-09-411100 | high | Only root has UID 0 (UID 0인 계정이 root뿐임) | [`accounts.uid0-only-root`](#accountsuid0-only-root) |
+| RHEL-09-411110 | medium | Every group has its own GID (그룹마다 고유한 GID를 가짐) | [`accounts.unique-gids`](#accountsunique-gids) |
 | RHEL-09-412040 | low | An account has at most 10 sessions at a time (계정 하나의 동시 세션이 10개 이하임) | [`accounts.login-limit`](#accountslogin-limit) |
 | RHEL-09-412045 | medium | The name used in a failed login is logged (실패한 로그인에 쓰인 사용자 이름을 기록함) | [`accounts.lockout-setting`](#accountslockout-setting) |
 | RHEL-09-412050 | medium | login.defs makes a failed console login wait at least four seconds (login.defs가 콘솔 로그인 실패 뒤 4초 이상 기다리게 함) | [`accounts.login-defs-setting`](#accountslogin-defs-setting) |
@@ -2214,6 +2226,7 @@ Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
 | RHEL-09-611065 | medium | A password has a lower-case letter (비밀번호에 소문자가 있음) | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
 | RHEL-09-611070 | medium | A password has a digit (비밀번호에 숫자가 있음) | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
 | RHEL-09-611075 | medium | A password cannot be changed again within a day (비밀번호를 하루 안에 다시 바꿀 수 없음) | [`accounts.password-min-age`](#accountspassword-min-age) |
+| RHEL-09-611080 | medium | Existing accounts cannot change a password again within a day (기존 계정이 비밀번호를 하루 안에 다시 바꿀 수 없음) | [`accounts.password-min-age-existing`](#accountspassword-min-age-existing), [`accounts.passwd-no-hashes`](#accountspasswd-no-hashes) |
 | RHEL-09-611085 | medium | No sudo rule goes without a password (비밀번호 없이 쓰는 sudo 규칙이 없음) | [`accounts.sudo-no-line`](#accountssudo-no-line) |
 | RHEL-09-611090 | medium | A password has at least 15 characters (비밀번호가 15자 이상임) | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
 | RHEL-09-611100 | medium | A password has a special character (비밀번호에 특수문자가 있음) | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
@@ -2320,12 +2333,23 @@ Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
 | RHEL-09-654270 | medium | The login that audit records name cannot be changed (감사 기록에 남는 로그인 사용자를 바꿀 수 없음) | [`audit.rules-setting`](#auditrules-setting) |
 | RHEL-09-654275 | medium | The audit rules cannot be changed until a reboot (재부팅하기 전에는 감사 규칙을 바꿀 수 없음) | [`audit.rules-setting`](#auditrules-setting) |
 | RHEL-09-671010 | high | The kernel runs in FIPS mode (커널이 FIPS 모드로 동작함) | [`kernel.fips-enabled`](#kernelfips-enabled) |
+| RHEL-09-671015 | medium | Every stored password is hashed with SHA-512 (저장된 비밀번호가 모두 SHA-512로 해시됨) | [`accounts.password-hash-only`](#accountspassword-hash-only), [`accounts.passwd-no-hashes`](#accountspasswd-no-hashes) |
 | RHEL-09-671020 | high | Libreswan takes the system-wide crypto policy (Libreswan이 시스템 전체 암호 정책을 사용함) | [`services.uses-crypto-policy`](#servicesuses-crypto-policy) |
 | RHEL-09-672020 | high | Nothing overrides the FIPS crypto policy (FIPS 암호 정책을 덮어쓰는 것이 없음) | [`services.crypto-policy-unchanged`](#servicescrypto-policy-unchanged) |
 | RHEL-09-672050 | high | BIND takes the system-wide crypto policy (BIND가 시스템 전체 암호 정책을 사용함) | [`services.bind-crypto-policy`](#servicesbind-crypto-policy) |
 | RHEL-09-672055 | high | OpenSSL takes the system-wide crypto policy (OpenSSL이 시스템 전체 암호 정책을 사용함) | [`services.uses-crypto-policy`](#servicesuses-crypto-policy) |
 
 ### Checks
+
+#### `accounts.home-assigned`
+
+Every account of a person has a home directory of its own in /etc/passwd (사용자 계정마다 /etc/passwd에 자신의 홈 디렉터리가 지정됨) — severity medium, lists what violates it.
+
+Lists the accounts whose home directory in /etc/passwd is empty, is not a full path or is "/": those with a login shell, and those with a UID of 1000 or more whose shell is not nologin. Whether the directory exists is another check (homes.exists).
+
+**Why.** Without a home directory a user starts in "/", and has no place where files and settings are safe from others.
+
+**Fix.** Give the account a home directory (`usermod -d /home/<user> <user>`, then `mkhomedir_helper <user>`), or remove the account.
 
 #### `accounts.lockout-setting`
 
@@ -2383,6 +2407,30 @@ Lists the accounts whose password field in /etc/shadow is empty, which means no 
 
 **Fix.** Set a password for each listed account (`passwd user`), or lock it (`passwd -l user`). When the empty field is in /etc/passwd, run `pwconv` first, so that the password is kept in /etc/shadow. Remove `nullok` from the pam_unix lines in the PAM configuration so an empty password is refused.
 
+#### `accounts.passwd-no-hashes`
+
+No password hashes or empty passwords in /etc/passwd (/etc/passwd에 비밀번호 해시나 빈 비밀번호 없음) — severity high, lists what violates it.
+
+Lists accounts whose /etc/passwd password field holds a hash or is empty instead of pointing to /etc/shadow ("x"). A note behind a lock marker ("!DISABLED-20261225") is no hash. A line for NIS ("+user:...") is listed when it has a hash; its empty field is no empty password.
+
+**Why.** /etc/passwd is readable by every user, so a hash there can be cracked offline, and an empty field means no password at all.
+
+**Fix.** Run `pwconv` to move passwords to /etc/shadow, and lock or set passwords for empty ones.
+
+#### `accounts.password-hash-only`
+
+Stored passwords all use the hash method that is asked for (저장된 비밀번호가 모두 지정한 해시 방식을 씀) — severity medium, lists what violates it.
+
+Lists the accounts of /etc/shadow that can log in with a password and whose hash is of another method than `method`, and those with an empty field. A locked account ("!" or "*" in front) does not count. Whether the method is a strong one is another check (accounts.password-hash-strength): with sha512, an account with yescrypt is listed. The hash itself is never in a result.
+
+**Why.** A rule for how new passwords are stored does nothing for those that are stored already, and some standards accept only one method, such as SHA-512 for FIPS 140-3.
+
+**Fix.** Set the method for new passwords (`ENCRYPT_METHOD SHA512` in /etc/login.defs and `sha512` on the pam_unix lines), then have the listed accounts change their password (`chage -d 0 <account>` asks for it at the next login), or lock them (`passwd -l <account>`).
+
+**Parameters.**
+
+- `method` (string, default `sha512`): The hash method: sha512, sha256, yescrypt, gost-yescrypt or bcrypt
+
 #### `accounts.password-max-age`
 
 Passwords expire (비밀번호가 만료됨) — severity medium, compares one setting.
@@ -2395,6 +2443,21 @@ Checks PASS_MAX_DAYS in /etc/login.defs, the maximum password age given to new a
 
 **Parameters.**
 
+- `max_days` (int, default `90`, lower is stricter): Maximum password age in days
+
+#### `accounts.password-max-age-existing`
+
+Existing accounts have expiring passwords (기존 계정의 비밀번호가 만료됨) — severity medium, lists what violates it.
+
+Lists accounts with a password whose own maximum age in /etc/shadow is empty, 0 or more than `max_days`. The login.defs value only applies to accounts created after it was set, so an existing account (root keeps 99999 on many systems) can still never expire. The age counts from the date of the last change, so accounts where that date is in the future (the password does not age until then) or empty are listed too. An empty date turns aging off (shadow(5)), but what a login does depends on the version of PAM: on RHEL 9 and later, Debian 13 and Ubuntu 26.04 the password never expires, and on older ones, such as RHEL 8, Debian 12 and Ubuntu 24.04, the next login asks for a new password. A date of 0 means that the password has to be changed at the next login, which is fine. With `locked: "yes"` the locked accounts that are not of the system (UID 1000 or more, or not in /etc/passwd) count too, as somebody can unlock them.
+
+**Why.** A password that never changes stays useful to whoever obtained it.
+
+**Fix.** Run `chage -M 90 account` for each listed account, and set `PASS_MAX_DAYS 90` in /etc/login.defs for new ones. Where the date of the last change is empty or in the future, have the user change the password (`chage -d 0 account` forces it at the next login).
+
+**Parameters.**
+
+- `locked` (string, default `no`): yes: the locked accounts of people count too
 - `max_days` (int, default `90`, lower is stricter): Maximum password age in days
 
 #### `accounts.password-min-age`
@@ -2410,6 +2473,30 @@ Checks PASS_MIN_DAYS in /etc/login.defs, the minimum days between password chang
 **Parameters.**
 
 - `min_days` (int, default `1`, higher is stricter): Minimum password age in days
+
+#### `accounts.password-min-age-existing`
+
+Existing accounts cannot change a password again at once (기존 계정이 바꾼 비밀번호를 바로 다시 바꿀 수 없음) — severity medium, lists what violates it.
+
+Lists the accounts of /etc/shadow whose own minimum age of the password is empty or less than `min_days`: those with a password, and the locked ones that are not of the system (UID 1000 or more, or not in /etc/passwd). The value in login.defs applies only to accounts that are created after it was set.
+
+**Why.** Someone who can change a password many times in a row gets past the password history, back to the old one.
+
+**Fix.** Run `chage -m 1 <account>` for each listed account, and set `PASS_MIN_DAYS 1` in /etc/login.defs for new ones.
+
+**Parameters.**
+
+- `min_days` (int, default `1`, higher is stricter): Minimum password age in days
+
+#### `accounts.primary-group-exists`
+
+The primary group of every account exists (모든 계정의 기본 그룹이 있음) — severity medium, lists what violates it.
+
+Lists the accounts of /etc/passwd whose primary group (the GID there) is not in /etc/group, as `pwck -r` does: those with a login shell, and those with a UID of 1000 or more whose shell is not nologin. A group that only a directory service (SSSD, LDAP, NIS) has is not in /etc/group either.
+
+**Why.** Whoever creates a group later can get this GID for it, and its members then have the files of the account.
+
+**Fix.** Create the group (`groupadd -g <GID> <name>`), or give the account another primary group (`usermod -g <group> <user>`).
 
 #### `accounts.pwquality-file-setting`
 
@@ -2483,6 +2570,16 @@ Lists accounts other than root whose UID is 0.
 
 **Fix.** Give the account another UID (usermod -u) or remove it.
 
+#### `accounts.unique-gids`
+
+Every group has its own GID (그룹마다 GID가 다름) — severity medium, lists what violates it.
+
+Lists the groups of /etc/group that share a GID with another group.
+
+**Why.** Groups with the same GID are the same group to the kernel, so the members of one have what the other may read and write.
+
+**Fix.** Give each group a GID of its own (`groupmod -g <GID> <group>`), and set the group of its files (`find / -xdev -gid <old GID>` lists them).
+
 #### `accounts.unique-uids`
 
 Every account has its own UID (계정마다 UID가 다름) — severity medium, lists what violates it.
@@ -2492,6 +2589,20 @@ Lists accounts that share a UID with another account.
 **Why.** Accounts sharing a UID are the same user to the kernel, so access and audit trails cannot tell them apart.
 
 **Fix.** Give each account a unique UID (usermod -u) and fix the ownership of its files.
+
+#### `accounts.useradd-inactive`
+
+useradd turns off new accounts whose password has expired (useradd로 만든 계정이 비밀번호 만료 뒤 비활성화됨) — severity medium, lists what violates it.
+
+Checks that INACTIVE in /etc/default/useradd is at most `max_days`: so many days after its password has expired, a new account cannot be used any more. 0 is at once. Without the line, and with a value that useradd does not take, such as "35 days", the account stays usable (-1). Every line for INACTIVE has to be right, though useradd takes the last one. Accounts that exist already keep the value of their own in /etc/shadow (`chage -I`).
+
+**Why.** An account that nobody uses any more is one whose misuse nobody notices.
+
+**Fix.** Run `useradd -D -f 35`, and remove other INACTIVE lines from /etc/default/useradd.
+
+**Parameters.**
+
+- `max_days` (int, default `35`, lower is stricter): The days between the end of the password and that of the account
 
 #### `audit.auditd-setting`
 
@@ -2849,6 +2960,26 @@ Checks that /etc/firewalld/firewalld.conf has `FirewallBackend=nftables`. The fi
 
 **Fix.** Write `FirewallBackend=nftables` into /etc/firewalld/firewalld.conf, remove other lines for it, and restart firewalld (`systemctl restart firewalld`).
 
+#### `homes.closed-to-others`
+
+Home directories are closed to others, and their group cannot write (0750 or stricter) (홈 디렉터리를 다른 사용자가 볼 수 없고 그룹이 쓸 수 없음(0750 이하)) — severity medium, lists what violates it.
+
+Lists the accounts whose home directory has a permission that 0750 does not: any for others, writing for the group, or a special bit such as setgid. The accounts are those with a login shell, and those with a UID of 1000 or more whose shell is not nologin. A symbolic link is followed to the directory. An access ACL shows in the bits of the group. A home that does not exist is another check (homes.exists).
+
+**Why.** Whoever can enter a home directory can read what its owner left readable there, such as a script with a password.
+
+**Fix.** Where the directory is one of the system, such as /, do not change it: give the account a home directory of its own (`usermod -d /home/<user> <user>`). Else run `chmod 0750 <home>` for each listed account, and `chmod g-s <home>` where the setgid bit is set. New homes get the mode of `HOME_MODE` in /etc/login.defs.
+
+#### `homes.dot-files-mode`
+
+Startup files in home directories are closed to others (0740 or stricter) (홈 디렉터리의 시작 파일을 다른 사용자가 볼 수 없음(0740 이하)) — severity medium, lists what violates it.
+
+Lists the files whose name starts with a dot and that have a permission that 0740 does not: any for others, writing or running for the group, or a special bit. It looks directly in /home and /root and in the directories there, in the homes of the accounts that a person may use wherever they are, and in their ~/.bashrc.d. A symbolic link counts when it has the name of a startup file of a shell. The files that /etc/skel brings have 0644, so most hosts fail until that is changed.
+
+**Why.** Startup files often hold tokens and the addresses of other systems, and whoever can change one runs commands as its owner.
+
+**Fix.** Run `chmod u-s,g-wxs,o-rwxt <file>` for each listed file, and the same for the files in /etc/skel, which new homes are made from.
+
 #### `homes.exists`
 
 Accounts that can log in have a home directory (로그인 가능 계정의 홈 디렉터리 존재) — severity medium, lists what violates it.
@@ -2858,6 +2989,36 @@ Lists accounts with a login shell whose home directory does not exist. When a ho
 **Why.** Without a home directory a user logs in to "/", and startup files and keys end up in unexpected places.
 
 **Fix.** Create the home directory (`mkhomedir_helper <user>`), or remove or lock the account.
+
+#### `homes.group`
+
+Home directories belong to the primary group of their account (홈 디렉터리의 그룹이 계정의 기본 그룹임) — severity medium, lists what violates it.
+
+Lists the accounts whose home directory has another group than the primary one of the account in /etc/passwd: those with a login shell, and those with a UID of 1000 or more whose shell is not nologin. A symbolic link is followed to the directory. A home that does not exist is another check (homes.exists).
+
+**Why.** The permissions of the group on a home are for its members: with the group of others, they are for others.
+
+**Fix.** Where the directory is one of the system, such as /, do not change it: give the account a home directory of its own (`usermod -d /home/<user> <user>`). Else run `chgrp <primary group> <home>` for each listed account (`id -gn <user>` shows the group).
+
+#### `homes.startup-path`
+
+Startup files of users only add directories of their own home to PATH (사용자의 시작 파일이 자신의 홈 디렉터리만 PATH에 추가함) — severity medium, lists what violates it.
+
+Lists the statements in the files of the home directories whose name starts with a dot, and in ~/.bashrc.d, that put a directory outside of the home of the user into PATH, each one, whether a login gets to it or not: another user's, the current one, and those of the system such as /usr/local/bin too. What PATH had before is fine. The files are those in /home and in the homes of the accounts that a person may use, but not root's; what a startup file reads in the same home counts too. When a startup file cannot be read, or sets PATH in a way that only running it would tell, the result is ERROR. What another program or a file outside of the home adds is not seen.
+
+**Why.** A command is looked for in every directory of PATH, so whoever can write to one of them can put a program of their own there under the name of a command.
+
+**Fix.** Take the listed directories out of the startup files. When a mission or a service needs one, document it and waive the check for it (docs/usage.md).
+
+#### `homes.startup-umask`
+
+No startup file of a user sets a umask looser than 077 (사용자의 시작 파일이 umask를 077보다 느슨하게 정하지 않음) — severity medium, lists what violates it.
+
+Lists the umask commands in the files of the home directories whose name starts with a dot, and in ~/.bashrc.d, that leave the group or others a permission, each one, whether a login gets to it or not. The files are those in /home and in the homes of the accounts that a person may use, but not root's; what a startup file reads in the same home counts too. When a startup file cannot be read, or sets the umask in a way that only running it would tell (a variable, eval), the result is ERROR. What another program or a file outside of the home sets is not seen, and the umask of the system is another check.
+
+**Why.** A user who sets a looser umask makes every new file readable for others, whatever the system sets.
+
+**Fix.** Remove the umask commands from the listed files, or change them to `umask 077`.
 
 #### `kernel.boot-argument`
 

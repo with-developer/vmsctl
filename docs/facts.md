@@ -28,11 +28,14 @@ Accounts are the `accounts` facts: /etc/passwd and /etc/group.
 | `accounts.users[].password` | string | Password describes the password field of /etc/passwd itself: "shadowed" ("x"), "empty", "locked" ("*" or "!") or "hash" (a hash stored in the world-readable /etc/passwd). The value is never exposed. |
 | `accounts.users[].source` | string |  |
 | `accounts.users[].sharing_uid` | list of string | SharingUID are the names of the accounts with this UID, that of this one too, when it is not the only one. |
+| `accounts.users[].interactive` | bool | Interactive is true for an account that a person may use, as the STIG for RHEL 9 tells them: one with a login shell, and one with a UID of 1000 or more unless its shell is nologin (/bin/false counts). |
+| `accounts.users[].no_primary_group` | bool | NoPrimaryGroup is true when no line of /etc/group has the GID of the account. A line for NIS is none. When /etc/group has a line that cannot be read, it is false, and the facts are not complete. |
 | `accounts.groups` | list of object | Groups have the members that a line for NIS ("+wheel:x:10:bob") puts in the group of its GID too. Only when no group has the GID is the line there itself. |
 | `accounts.groups[].name` | string |  |
 | `accounts.groups[].gid` | int |  |
 | `accounts.groups[].members` | list of string |  |
 | `accounts.groups[].source` | string |  |
+| `accounts.groups[].sharing_gid` | list of string | SharingGID are the names of the groups with this GID, that of this one too, when it is not the only one. A line for NIS is no group. |
 | `accounts.duplicate_uids` | list of object | DuplicateUIDs are the UIDs shared by more than one account, so a check does not compare every account with every other (it would run out of its evaluation budget on a host with thousands of accounts). |
 | `accounts.duplicate_uids[].uid` | int |  |
 | `accounts.duplicate_uids[].users` | list of string | in /etc/passwd order |
@@ -42,6 +45,7 @@ Accounts are the `accounts` facts: /etc/passwd and /etc/group.
 | `accounts.empty_groups[].gid` | int |  |
 | `accounts.empty_groups[].members` | list of string |  |
 | `accounts.empty_groups[].source` | string |  |
+| `accounts.empty_groups[].sharing_gid` | list of string | SharingGID are the names of the groups with this GID, that of this one too, when it is not the only one. A line for NIS is no group. |
 | `accounts.password_fields` | list of object | PasswordFields are the password fields of the lines of /etc/passwd: those of Users, and those of the lines for NIS ("+user:...") that have a hash. A line for NIS is no user: the accounts that it takes in from a directory are not looked at, and users, duplicate_uids, groups and empty_groups are then not all there is. |
 | `accounts.password_fields[].name` | string |  |
 | `accounts.password_fields[].password` | string | as that of a user |
@@ -396,10 +400,14 @@ Homes are the `homes` facts: the home directory of every account in
 | `homes.accounts[].user` | string |  |
 | `homes.accounts[].uid` | int |  |
 | `homes.accounts[].login_shell` | bool | LoginShell is the account's accounts.login_shell. |
+| `homes.accounts[].interactive` | bool | Interactive is the account's accounts.interactive. |
+| `homes.accounts[].gid` | int | GID is the primary group of the account, -1 when that is no number: the C library does not know the account then. |
 | `homes.accounts[].path` | string |  |
 | `homes.accounts[].exists` | bool | Exists is false when nothing is at Path (or Path is empty). |
 | `homes.accounts[].exists_unsure` | bool | ExistsUnsure is true when that is not known, as Path could not be looked at: a symbolic link on the way belongs to another account than root, or an error. Exists is false then, and the facts are not complete. |
-| `homes.accounts[].owner_uid` | int | Owner and Mode describe Path (following a symbolic link) when it exists. |
+| `homes.accounts[].unmounted` | bool | Unmounted is true in a mounted root when Path is an empty directory, or is not there and the directory above it is empty, as the mount point of a file system that is not mounted is. Only homes of accounts with Interactive have it. |
+| `homes.accounts[].owner_uid` | int | OwnerUID, OwnerGID and Mode describe Path (following a symbolic link) when it exists. |
+| `homes.accounts[].owner_gid` | int |  |
 | `homes.accounts[].mode` | string | octal, e.g. "0750" |
 | `homes.accounts[].writers` | list of object | Writers are the accounts, other than root, that the group of the directory or its access ACL lets write it, once for each UID; more than 10 end with "others". The account itself can be one of them. Everyone that the bits of others let is in Mode. |
 | `homes.accounts[].writers[].user` | string |  |
@@ -423,6 +431,7 @@ Homes are the `homes` facts: the home directory of every account in
 | `homes.accounts[].startup_files[].writers_unsure` | bool |  |
 | `homes.accounts[].startup_files[].dangling` | bool | Dangling is true for a symbolic link whose target does not exist: whoever creates the target controls the file. |
 | `homes.groups_known` | bool | GroupsKnown is not determined when who is in a group that can write one of these files is not known: the account has WritersUnsure then. |
+| `homes.mounted` | bool | Mounted is not determined when the file system with the home of an account may not be mounted below a mounted root: the account has Unmounted then. |
 
 ## `limits`
 
@@ -821,6 +830,7 @@ Shadow are the `shadow` facts: the non-secret part of /etc/shadow.
 | `shadow.entries[].algorithm` | string | Algorithm is the hash algorithm (yescrypt, sha512, sha256, bcrypt, md5, des, ...), or "" without a hash. |
 | `shadow.entries[].empty_in_passwd` | bool | EmptyInPasswd is true when the password field of the account in /etc/passwd is empty: the account then has no password, whatever State is. An account that is only in /etc/passwd is listed for it too. |
 | `shadow.entries[].set_in_passwd` | bool | SetInPasswd is true when the password field of the account in /etc/passwd has a hash that no lock marker precedes: that password logs in, whatever State is. |
+| `shadow.entries[].system` | bool | System is true for an account of the system: all lines of /etc/passwd with its name have a UID below 1000 or that of nobody (65534). It is false for one that /etc/passwd does not have. |
 | `shadow.entries[].last_change` | int | Aging fields in days; -1 when empty. |
 | `shadow.entries[].last_change_in_future` | bool | LastChangeInFuture is true when LastChange is after today (UTC, on the clock of the machine that scans): the password does not age until then. |
 | `shadow.entries[].min_days` | int |  |
@@ -835,6 +845,7 @@ Shadow are the `shadow` facts: the non-secret part of /etc/shadow.
 | `shadow.root[].algorithm` | string | Algorithm is the hash algorithm (yescrypt, sha512, sha256, bcrypt, md5, des, ...), or "" without a hash. |
 | `shadow.root[].empty_in_passwd` | bool | EmptyInPasswd is true when the password field of the account in /etc/passwd is empty: the account then has no password, whatever State is. An account that is only in /etc/passwd is listed for it too. |
 | `shadow.root[].set_in_passwd` | bool | SetInPasswd is true when the password field of the account in /etc/passwd has a hash that no lock marker precedes: that password logs in, whatever State is. |
+| `shadow.root[].system` | bool | System is true for an account of the system: all lines of /etc/passwd with its name have a UID below 1000 or that of nobody (65534). It is false for one that /etc/passwd does not have. |
 | `shadow.root[].last_change` | int | Aging fields in days; -1 when empty. |
 | `shadow.root[].last_change_in_future` | bool | LastChangeInFuture is true when LastChange is after today (UTC, on the clock of the machine that scans): the password does not age until then. |
 | `shadow.root[].min_days` | int |  |
@@ -1138,3 +1149,36 @@ Updates are the `updates` facts: whether the tools that install updates by thems
 | `updates.units{}.service` | string | Service is the service that runs: the one a timer starts (its Unit=, else the one of the same name), or the unit itself. |
 | `updates.units{}.problem` | string | Problem says why nothing runs although the unit may be enabled: it or its service is masked or missing, a timer has no schedule, a condition is not met. It is "" when nothing prevents it. The whole entry is unknown when the service runs a command that is not known to install updates. |
 | `updates.units{}.installs` | bool | Installs is true when the command line of dnf-automatic says so (--installupdates), whatever apply_updates is. |
+
+## `user_files`
+
+UserFiles are the `user_files` facts: the files whose name starts with a dot in the home directories, as the STIG for RHEL 9 looks for
+them: directly in /home and /root and in the directories there, and in the homes of the accounts that a person may use
+(accounts.interactive), wherever they are. The files of ~/.bashrc.d, which the .bashrc of Enterprise Linux 9 reads, are among them. A
+symbolic link is looked at only when it has the name of a startup file of a shell.
+
+| Path | Type | |
+|---|---|---|
+| `user_files.loose` | list of object | Loose are the regular files with a permission that is not in 0740, 1000 at most. |
+| `user_files.loose[].path` | string |  |
+| `user_files.loose[].uid` | int |  |
+| `user_files.loose[].mode` | string | octal, e.g. "0644" |
+| `user_files.umask` | list of object | Umask are the commands that set a umask with less than 077, in the homes other than /root. Partial when there may be another, such as one with a variable, or a startup file that cannot be read. |
+| `user_files.umask[].problem` | string | Problem is what is wrong with it, such as "sets the umask 022". |
+| `user_files.umask[].source` | string |  |
+| `user_files.path` | list of object | Path are the statements that add something other than a directory below the home of the user to PATH, in the same files. The directories of the system count too. Partial as Umask. |
+| `user_files.path[].problem` | string | Problem is what is wrong with it, such as "sets the umask 022". |
+| `user_files.path[].source` | string |  |
+
+## `useradd`
+
+Useradd are the `useradd` facts: what /etc/default/useradd, the defaults of the program useradd, gives to new accounts.
+
+| Path | Type | |
+|---|---|---|
+| `useradd.present` | bool | Present is false when the file does not exist. |
+| `useradd.inactive` | list of object | Inactive are the lines that set INACTIVE, the days after which an account whose password has expired is disabled. useradd uses the last of them. Without a line there is one element for the default, that no account is disabled. |
+| `useradd.inactive[].days` | int | Days is -1 for no limit, and for a value that useradd does not take: it uses -1 then. |
+| `useradd.inactive[].valid` | bool | Valid is false for a value that useradd does not take, such as "35 # days". |
+| `useradd.inactive[].explicit` | bool | Explicit is false for the default. |
+| `useradd.inactive[].source` | string |  |

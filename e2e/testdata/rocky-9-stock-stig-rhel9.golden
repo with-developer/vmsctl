@@ -1,5 +1,5 @@
 os: Rocky Linux 9.8 (Blue Onyx) (id rocky, version 9.8, family rhel, supported true)
-profile stig-rhel9 revision 5: FAIL 173 ERROR 2 PASS 67 NOT_APPLICABLE 82 (and 43 controls of the kernel of the host) (and 2 controls of the firewall, updates and access control of a host)
+profile stig-rhel9 revision 6: FAIL 175 ERROR 2 PASS 77 NOT_APPLICABLE 82 (and 43 controls of the kernel of the host) (and 2 controls of the firewall, updates and access control of a host)
 collector boot: ok, complete false  [no entry of a boot menu was found in /boot/loader/entries or /boot/grub2/grub.cfg]
 
 RHEL-09-211030 FAIL
@@ -469,6 +469,17 @@ RHEL-09-232035 NOT_APPLICABLE
     - /sbin/ausearch: does not exist  [/sbin/ausearch]
     - /sbin/autrace: does not exist  [/sbin/autrace]
     - /sbin/rsyslogd: does not exist  [/sbin/rsyslogd]
+
+RHEL-09-232045 FAIL
+  homes.dot-files-mode FAIL
+    - /root/.bash_logout (0644, owner uid 0)
+    - /root/.bash_profile (0644, owner uid 0)
+    - /root/.bashrc (0644, owner uid 0)
+    - /root/.cshrc (0644, owner uid 0)
+    - /root/.tcshrc (0644, owner uid 0)
+
+RHEL-09-232050 PASS
+  homes.closed-to-others PASS
 
 RHEL-09-232055 PASS
   files.path-perms PASS
@@ -1082,9 +1093,16 @@ RHEL-09-411010 FAIL
   accounts.password-max-age FAIL
     - "99999" (explicit); expected 1–180  [/etc/login.defs:131]
 
+RHEL-09-411015 PASS
+  accounts.password-max-age-existing PASS
+  accounts.passwd-no-hashes PASS
+
 RHEL-09-411020 PASS
   accounts.login-defs-setting PASS
     - login_defs.settings["CREATE_HOME"] = "yes" (explicit)  [/etc/login.defs:262]
+
+RHEL-09-411025 PASS
+  homes.startup-umask PASS
 
 RHEL-09-411030 PASS
   accounts.unique-uids PASS
@@ -1092,8 +1110,24 @@ RHEL-09-411030 PASS
 RHEL-09-411035 PASS
   accounts.system-account-shells PASS
 
+RHEL-09-411045 PASS
+  accounts.primary-group-exists PASS
+
+RHEL-09-411050 FAIL
+  accounts.useradd-inactive FAIL
+    - /etc/default/useradd:4: INACTIVE is -1
+
+RHEL-09-411055 PASS
+  homes.startup-path PASS
+
+RHEL-09-411060 PASS
+  accounts.home-assigned PASS
+
 RHEL-09-411065 PASS
   homes.exists PASS
+
+RHEL-09-411070 PASS
+  homes.group PASS
 
 RHEL-09-411075 FAIL
   accounts.lockout-setting FAIL
@@ -1145,6 +1179,9 @@ RHEL-09-411090 FAIL
 
 RHEL-09-411100 PASS
   accounts.uid0-only-root PASS
+
+RHEL-09-411110 PASS
+  accounts.unique-gids PASS
 
 RHEL-09-412040 FAIL
   accounts.login-limit FAIL
@@ -1249,6 +1286,10 @@ RHEL-09-611070 FAIL
 RHEL-09-611075 FAIL
   accounts.password-min-age FAIL
     - "0" (explicit); expected 1–99999  [/etc/login.defs:132]
+
+RHEL-09-611080 PASS
+  accounts.password-min-age-existing PASS
+  accounts.passwd-no-hashes PASS
 
 RHEL-09-611085 NOT_APPLICABLE
   accounts.sudo-no-line NOT_APPLICABLE: applies is false: params.kind != "" && sudo.present
@@ -1885,6 +1926,10 @@ RHEL-09-654275 FAIL
 
 RHEL-09-671010 (the kernel of the host)
   kernel.fips-enabled
+
+RHEL-09-671015 PASS
+  accounts.password-hash-only PASS
+  accounts.passwd-no-hashes PASS
 
 RHEL-09-671020 NOT_APPLICABLE
   services.uses-crypto-policy NOT_APPLICABLE: applies is false: params.program != "" && crypto_policy.uses[params.program].value != "not installed"

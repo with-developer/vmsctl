@@ -119,7 +119,7 @@ func TestHomesCancelled(t *testing.T) {
 // startupOf is what the collector finds for alice, whose home is /home/alice, as "path uid mode", and what it could not see.
 func startupOf(t *testing.T, m *hostfs.MemFS) (files, skipped []string) {
 	t.Helper()
-	m.AddFile("/etc/passwd", "alice:x:1000:1000::/home/alice:/bin/bash\n", 0o644, 0, 0).AddDir("/home/alice", 0o700, 1000, 1000)
+	m.AddFile("/etc/passwd", "alice:x:1000:1000::/home/alice:/bin/bash\n", 0o644, 0, 0).AddDir("/home/alice", 0o700, 1000, 1000).AddFile("/home/alice/notes", "", 0o600, 1000, 1000)
 	f, err := homesCollector{}.Collect(context.Background(), hostfs.NewTestHost(m, nil, false))
 	if err != nil || f.Complete != (len(f.Skipped) == 0) {
 		t.Fatalf("err %v, complete %v, skipped %v", err, f.Complete, f.Skipped)
@@ -321,5 +321,48 @@ func TestHomesNotLookedAt(t *testing.T) {
 				t.Errorf("%s (%s), want %s with %q and without %q", c.Status, says, tt.want, tt.says, tt.not)
 			}
 		})
+	}
+}
+
+// TestHomeControls has what the STIG for RHEL 9 asks of home directories, from the files to the result.
+func TestHomeControls(t *testing.T) {
+	checks := []string{"homes.group", "homes.closed-to-others", "homes.dot-files-mode", "homes.startup-umask", "homes.startup-path"}
+	well := func() *hostfs.MemFS {
+		return hostfs.NewMemFS().AddFile("/etc/os-release", "ID=rocky\nVERSION_ID=\"9.6\"\n", 0o644, 0, 0).AddFile("/etc/passwd", "root:x:0:0:root:/root:/bin/bash\nann:x:1000:1000::/home/ann:/bin/bash\n", 0o644, 0, 0).
+			AddDir("/root", 0o550, 0, 0).AddFile("/root/.bashrc", "", 0o600, 0, 0).AddDir("/home/ann", 0o700, 1000, 1000).AddFile("/home/ann/.bashrc", "", 0o600, 1000, 1000)
+	}
+	without := func(home string) *hostfs.MemFS {
+		return hostfs.NewMemFS().AddFile("/etc/os-release", "ID=rocky\nVERSION_ID=\"9.6\"\n", 0o644, 0, 0).AddFile("/etc/passwd", "root:x:0:0:root:/root:/bin/bash\nann:x:1000:1000::/home/ann:/bin/bash\n", 0o644, 0, 0).
+			AddDir("/root", 0o550, 0, 0).AddFile("/root/.bashrc", "", 0o600, 0, 0).AddDir(home, 0o755, 0, 0)
+	}
+	const pass, fail, unsure = "PASS PASS PASS PASS PASS", "FAIL FAIL PASS PASS PASS", "ERROR ERROR ERROR ERROR ERROR"
+	for _, tt := range []struct {
+		name string
+		m    *hostfs.MemFS
+		live bool
+		want string
+	}{
+		{"all is well", well(), true, pass},
+		{"all is well in a mounted root", well(), false, pass},
+		{"another group, open to others", well().AddDir("/home/ann", 0o755, 1000, 0), true, fail},
+		{"loose files", well().AddFile("/home/ann/.bashrc", "umask 022\nPATH=/opt/x\n", 0o644, 1000, 1000), true, "PASS PASS FAIL FAIL FAIL"},
+		{"no home", without("/home"), true, pass},
+		{"no home in a mounted root", without("/home"), false, unsure},
+		{"an empty home in a mounted root", without("/home/ann"), false, unsure},
+		{"no home, and another there, in a mounted root", without("/home/bob"), false, pass},
+	} {
+		got := scanProfile(t, hostfs.NewTestHost(tt.m, nil, tt.live), "stig-rhel9")
+		var statuses []string
+		for _, c := range checks {
+			statuses = append(statuses, string(got[c].Status))
+		}
+		if s := strings.Join(statuses, " "); s != tt.want {
+			t.Errorf("%s: %s, want %s; %s", tt.name, s, tt.want, got["homes.group"].Reason)
+		}
+	}
+	image := hostfs.NewTestHost(without("/home"), nil, false)
+	image.Image = true
+	if got := scanProfile(t, image, "stig-rhel9")["homes.group"]; got.Status != "PASS" {
+		t.Errorf("an image: %s (%s)", got.Status, got.Reason)
 	}
 }
