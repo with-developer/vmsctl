@@ -437,11 +437,17 @@ func TestSysctlMaskedByAnyLinkToDevNull(t *testing.T) {
 	for _, target := range []string{"/dev/null", "../../dev/null", "/dev/../dev/null", "../../usr/../dev/null"} {
 		m := hostfs.NewMemFS().
 			AddFile("/usr/lib/sysctl.d/50-default.conf", "kernel.randomize_va_space = 0\n", 0o644, 0, 0).
-			AddSymlink("/etc/sysctl.d/50-default.conf", target)
+			AddSymlink("/etc/sysctl.d/50-default.conf", target).AddFile("/dev/null", "", 0o666, 0, 0)
 		s, _, _ := sysctlOf(t, m, false)
 		if _, ok := s.Params["kernel.randomize_va_space"]; ok {
 			t.Errorf("a link to %s did not mask the file", target)
 		}
+	}
+	// One that only reads like it is a file with lines.
+	through := hostfs.NewMemFS().AddFile("/data/dev/null", "kernel.randomize_va_space = 0\n", 0o644, 0, 0).AddDir("/data/a/b/c", 0o755, 0, 0).
+		AddSymlink("/etc/sysctl.d/d", "/data/a/b/c").AddSymlink("/etc/sysctl.d/50-default.conf", "d/../../../dev/null")
+	if s, _, _ := sysctlOf(t, through, false); s.Params["kernel.randomize_va_space"].Value != "0" {
+		t.Error("a link through another link was taken for one to /dev/null")
 	}
 	m := hostfs.NewMemFS().
 		AddFile("/usr/lib/sysctl.d/50-default.conf", "kernel.randomize_va_space = 0\n", 0o644, 0, 0).

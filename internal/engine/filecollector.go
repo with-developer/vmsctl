@@ -261,10 +261,8 @@ func observePattern(ctx context.Context, fsys hostfs.FS, pattern string) (patter
 // missing only if no element on the way is a symbolic link to a missing
 // target.
 func observeFile(fsys hostfs.FS, p string) fileObservation {
-	if li, err := fsys.Lstat(p); err == nil && li.IsSymlink() {
-		if target, err := fsys.ReadLink(p); err == nil && linkTarget(p, target) == nullDevice {
-			return fileObservation{Path: p, Masked: true}
-		}
+	if hostfs.LinksToNull(fsys, p) {
+		return fileObservation{Path: p, Masked: true}
 	}
 	fi, err := fsys.Stat(p)
 	switch {
@@ -372,16 +370,6 @@ func rootOnlyDir(fsys hostfs.FS, p string) string {
 // rootOnly reports whether fi is a directory that only root can write.
 func rootOnly(fi hostfs.FileInfo) bool {
 	return fi.IsDir() && fi.UID == 0 && fi.Perm()&0o022 == 0
-}
-
-const nullDevice = "/dev/null"
-
-// linkTarget is where the link at p points, as a clean absolute path.
-func linkTarget(p, target string) string {
-	if path.IsAbs(target) {
-		return path.Clean(target)
-	}
-	return path.Join(path.Dir(p), target)
 }
 
 // isGlob reports whether a file check path is a glob (hostfs.Glob syntax).

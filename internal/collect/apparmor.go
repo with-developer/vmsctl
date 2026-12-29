@@ -169,7 +169,7 @@ func turnedOff(fsys hostfs.FS, name string) (bool, error) {
 		if _, err := fsys.Stat(link); !hostfs.IsMissing(err) {
 			return err == nil, err
 		}
-		if target, err := fsys.ReadLink(link); err == nil && isDevNull(path.Dir(link), target) {
+		if hostfs.LinksToNull(fsys, link) {
 			return true, nil
 		}
 	}

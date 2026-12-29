@@ -287,10 +287,11 @@ func (r *rsyslogReader) isLog(where, file string, create bool) (log, sure bool) 
 		if err != nil {
 			return false, false
 		}
-		if !path.IsAbs(target) {
-			target = path.Join(path.Dir(link), target)
+		to, ok := hostfs.LinkTarget(path.Dir(link), target)
+		if !ok {
+			return false, false
 		}
-		name = path.Join(target, name[len(link):])
+		name = path.Join(to, name[len(link):])
 	}
 	return false, false
 }

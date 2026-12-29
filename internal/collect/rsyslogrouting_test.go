@@ -393,6 +393,7 @@ func TestRsyslogRoutingDisk(t *testing.T) {
 		{"a link to nothing", map[string]string{include: all, "/var/log/x": "\x00/dev/null"}, stock},
 		{"a link to a directory of the kernel", map[string]string{include: "*.* /var/log/d/x\n", "/var/log/d": "\x00../../proc"}, stock},
 		{"a link to another disk", map[string]string{include: all, "/var/log": "\x00/srv/log", "/srv/log/y": ""}, logged},
+		{"a link through a link", map[string]string{include: all, "/var/log/x": "\x00d/../y", "/var/log/y": "", "/var/log/d": "\x00/srv/e/f", "/srv/e/f/z": "", "/srv/e/y": "\x00/dev/null"}, "? yes yes ? | no - - -"},
 		{"links in a circle", map[string]string{include: all, "/var/log/x": "\x00y", "/var/log/y": "\x00x"}, "? yes yes ? | no - - -"},
 		{"only version 4", map[string]string{include: "*.* @@[2001:db8::1]:514\n", "/etc/sysconfig/rsyslog": "SYSLOGD_OPTIONS=\"-4\"\n"}, unknown},
 		{"only version 4, to such an address", map[string]string{include: "*.* @@192.0.2.1:514\n", "/etc/sysconfig/rsyslog": "SYSLOGD_OPTIONS=\"-4\"\n"}, "yes yes yes yes | yes - - -"},

@@ -428,3 +428,44 @@ func TestReadDirN(t *testing.T) {
 		}
 	}
 }
+
+// A ".." goes up from where the names before it lead, which a user can choose.
+func TestLinksToNull(t *testing.T) {
+	m := NewMemFS().AddDir("/home/ann/1/2/3/4", 0o755, 1000, 1000).AddSymlink("/home/ann/d", "1/2/3/4").AddSymlink("/home/ann/null", "/dev/null").
+		AddDir("/data/a/b", 0o755, 0, 0).AddSymlink("/srv/l", "/data/a/b").AddFile("/home/ann/file", "", 0o600, 1000, 1000).
+		SetOwner("/home/ann/d", 1000, 1000).SetOwner("/home/ann/null", 1000, 1000).AddSymlink("/data/null", "/dev/null").AddSymlink("/data/e/dev", "/dev").AddSymlink("/data/round", "round")
+	for _, tt := range []struct {
+		link, target string
+		want         bool
+	}{
+		{"/home/ann/x", "/dev/null", true}, {"/home/ann/x", "../../dev/null", true}, {"/home/ann/x", ".././../dev//null", true}, {"/home/ann/x", "../../../../dev/null", true},
+		{"/home/ann/x", "//dev/./null", true}, {"/home/ann/x", "/../dev/null", true}, {"/x", "dev/null", true},
+		{"/home/ann/x", "d/../../../dev/null", false}, {"/home/ann/x", "/home/ann/d/../../../dev/null", false}, {"/home/ann/x", "../ann/../../dev/null", true}, {"/home/ann/x", "gone/../../../dev/null", false}, {"/home/ann/x", "file/../../../dev/null", false},
+		{"/home/ann/x", "/data/null", true}, {"/home/ann/x", "/data/e/dev/null", true}, {"/home/ann/x", "/data/round", false}, {"/home/ann/x", "x", false},
+		{"/home/ann/x", "../dev/null", false}, {"/home/ann/x", "dev/null", false}, {"/home/ann/x", "/dev/null/x", false}, {"/home/ann/x", "/dev/zero", false}, {"/home/ann/x", "null", false},
+		{"/srv/l/x", "../../../dev/null", true}, {"/srv/l/x", "../../dev/null", false}, // /data/dev/null
+	} {
+		m.AddSymlink(tt.link, tt.target)
+		if got := LinksToNull(m, tt.link); got != tt.want {
+			t.Errorf("%s -> %s: %v", tt.link, tt.target, got)
+		}
+	}
+	m.AddSymlink("/home/ann/x", "/dev/../dev/null").AddFile("/dev/null", "", 0o666, 0, 0) // and with a /dev that is there
+	if !LinksToNull(m, "/home/ann/x") {
+		t.Error("/dev/../dev/null")
+	}
+	for _, name := range []string{"/home/ann/file", "/home/ann/none", "/home/ann"} {
+		if LinksToNull(m, name) {
+			t.Errorf("%s is no link", name)
+		}
+	}
+}
+
+// LinkTarget says only what the text does.
+func TestLinkTarget(t *testing.T) {
+	for target, want := range map[string]string{"/a/b": "/a/b", "b": "/srv/x/b", "../b/": "/srv/b", "./../../b": "/b", "/../b": "/b", "b/..": "", "/a/../b": "", "../a/../b": "", "..b/c": "/srv/x/..b/c"} {
+		if got, ok := LinkTarget("/srv/x", target); got != want || ok != (want != "") {
+			t.Errorf("%s: %q, %v", target, got, ok)
+		}
+	}
+}

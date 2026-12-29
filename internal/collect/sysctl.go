@@ -392,7 +392,7 @@ func (s *Sysctl) savedIn(fsys hostfs.FS, files []string, ufw map[string]sysctlSt
 	named, covered := map[string]*said{}, map[string]*said{} // by a line with its name, and by a wildcard
 	contents, seen := map[string][]byte{}, map[string]bool{}
 	for _, file := range append([]string{sysctlConf}, files...) {
-		if target, err := fsys.ReadLink(file); err == nil && isDevNull(path.Dir(file), target) {
+		if hostfs.LinksToNull(fsys, file) {
 			continue
 		}
 		data, err := fsys.ReadFile(file)
@@ -496,14 +496,12 @@ func sysctlFiles(fsys hostfs.FS, matches []string, hidden bool, read func(string
 		if _, seen := byName[name]; seen || masked[name] {
 			continue
 		}
-		if li, err := fsys.Lstat(m); err == nil && li.IsSymlink() {
-			if target, err := fsys.ReadLink(m); err == nil && isDevNull(path.Dir(m), target) {
-				masked[name] = true
-				continue
-			}
-			if leadsToSysctlConf(fsys, m, read) {
-				m = sysctlConf
-			}
+		if hostfs.LinksToNull(fsys, m) {
+			masked[name] = true
+			continue
+		}
+		if leadsToSysctlConf(fsys, m, read) {
+			m = sysctlConf
 		}
 		byName[name] = m
 	}
@@ -994,11 +992,3 @@ func sysctlPattern(pattern string) func(name string) bool {
 
 // globClass is a character class of glob(3) at the start of the text: a "]" that comes first is one of its characters.
 var globClass = regexp.MustCompile(`^\[[!^]?\]?(?:\[:[a-z]+:\]|[^\]])*\]`)
-
-// isDevNull reports whether a link in dir with this target leads to /dev/null, however it is written.
-func isDevNull(dir, target string) bool {
-	if !path.IsAbs(target) {
-		target = path.Join(dir, target)
-	}
-	return path.Clean(target) == "/dev/null"
-}

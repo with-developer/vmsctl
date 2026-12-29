@@ -181,7 +181,13 @@ func TestApparmorFiles(t *testing.T) {
 		"complain in parser.conf, in capitals":                  {func(m *hostfs.MemFS) { m.AddFile(apparmorConf, "COMPLAIN\n", 0o644, 0, 0) }, true, false},
 		"complain in parser.conf, a longer word":                {func(m *hostfs.MemFS) { m.AddFile(apparmorConf, "complain-x\ncomplain# x\n", 0o644, 0, 0) }, true, false},
 		"disabled, a link to /dev/null":                         {func(m *hostfs.MemFS) { m.AddSymlink(apparmorDir+"/disable/a", "/dev/null") }, false, false},
-		"force-complain by /dev/null":                           {func(m *hostfs.MemFS) { m.AddSymlink(apparmorDir+"/force-complain/a", "../../../dev/null") }, false, false},
+		"disabled, by a link to a link to /dev/null": {func(m *hostfs.MemFS) {
+			m.AddSymlink(apparmorDir+"/disable/a", "b").AddSymlink(apparmorDir+"/disable/b", "/dev/null")
+		}, false, false},
+		"a link that only reads like one to /dev/null": {func(m *hostfs.MemFS) {
+			m.AddSymlink(apparmorDir+"/disable/a", "d/../../../../dev/null").AddSymlink(apparmorDir+"/disable/d", "/srv/a/b/c/d").AddDir("/srv/a/b/c/d", 0o755, 0, 0)
+		}, true, false},
+		"force-complain by /dev/null": {func(m *hostfs.MemFS) { m.AddSymlink(apparmorDir+"/force-complain/a", "../../../dev/null") }, false, false},
 		"a profile in tunables": {func(m *hostfs.MemFS) {
 			m.AddFile(a, "#include <tunables/global>\nprofile a flags=(complain) { }\n", 0o644, 0, 0).AddFile(apparmorDir+"/tunables/global", "#include <tunables/home>\n", 0o644, 0, 0).
 				AddFile(apparmorDir+"/tunables/home.d/y/x", "@{HOME}=/home/{a,b}/\nprofile b { }\n", 0o644, 0, 0)
