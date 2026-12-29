@@ -266,6 +266,15 @@ More of the STIG for RHEL 9: where logs go, packages, the network, mail and the 
 - **New**: the signature checks of dnf and its repositories, the time servers and ports of chrony, name servers and NetworkManager, the backend of firewalld, who may connect to Postfix, the mail for postmaster, the default target,
   rngd, `shosts` files, the owner of sshd's configuration and the mode of its host keys, and the password for emergency and single-user mode.
 
+## v1.11.0
+
+More of the STIG for RHEL 9: accounts and home directories, umasks and idle sessions, SELinux, su, and the PAM files.
+
+- **`stig-rhel9`** has 400 of the 445 controls. The lines of system-auth and password-auth are run as PAM does, so a line that is there and does nothing fails.
+- **New**: the age and the hash of existing passwords, primary groups, the group and mode of homes and dot files, the umask and PATH in the startup files of users, the umask of the system, `StopIdleSessionSec`, a record of failed logins
+  that outlives a restart, the SELinux policy, pam_wheel for su, and the hashes of libuser.
+- **Fixed**: a link of a user that only reads like one to /dev/null does not pass the checks of .rhosts and startup files any more.
+
 ## Next
 
 Candidates for a later 1.x:
