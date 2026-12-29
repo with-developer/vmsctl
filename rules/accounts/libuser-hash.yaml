@@ -5,10 +5,10 @@ title_ko: libuser의 계정 도구가 정한 방식으로 비밀번호를 해시
 severity: medium
 description: >-
   Checks that crypt_style in the section [defaults] of /etc/libuser.conf is the method named by the parameter `style`, in small or capital letters. The file is read as libuser does: the first of several lines counts, a comment behind the value is a part
-  of it, and a line in another section does nothing. Without a line the check fails, also where libuser takes the method of /etc/login.defs. Not applicable without the package libuser. The profile that uses this check says which method. Only a profile sets the parameter.
+  of it, and a line in another section does nothing. Without a line the check fails, also where libuser takes the method of /etc/login.defs. A value that is no method of libuser is not shown, and another file that LIBUSER_CONF names in the environment is not looked at. Not applicable without the package libuser. The profile that uses this check says which method. Only a profile sets the parameter.
 description_ko: >-
   /etc/libuser.conf의 [defaults] 섹션에 있는 crypt_style이 매개변수 `style`이 가리키는 방식인지 확인합니다. 대소문자는 구분하지 않습니다. 파일은 libuser가 읽는 방식대로 읽습니다. 줄이 여럿이면 첫 번째 줄이 적용되고, 값 뒤의 주석은 값의
-  일부가 되며, 다른 섹션에 있는 줄은 효과가 없습니다. 줄이 없으면 libuser가 /etc/login.defs의 방식을 가져오는 경우에도 실패합니다. libuser 패키지가 없으면 해당하지 않습니다. 어느 방식인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+  일부가 되며, 다른 섹션에 있는 줄은 효과가 없습니다. 줄이 없으면 libuser가 /etc/login.defs의 방식을 가져오는 경우에도 실패합니다. libuser가 모르는 값은 결과에 표시하지 않고, 환경 변수 LIBUSER_CONF로 지정한 다른 파일은 보지 않습니다. libuser 패키지가 없으면 해당하지 않습니다. 어느 방식인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
 rationale: >-
   luseradd, lpasswd and the programs that use libuser do not go through PAM. With a weak method, or one that is misspelled, the passwords they store are easy to recover.
 rationale_ko: >-

@@ -255,6 +255,14 @@ func TestSelinuxOfTheBootMenu(t *testing.T) {
 		"permissive, off at the start":  {"permissive", "selinux=0", "yes | selinux=0 in " + rescue},
 		"enforcing, off at the start":   {"enforcing", "enforcing=0 selinux=0", "yes | selinux=0 in " + rescue},
 		"only logs":                     {"enforcing", "enforcing=0", "no | "},
+		"a list of modules without it":  {"enforcing", "lsm=lockdown,yama,bpf", "yes | lsm= without selinux in " + rescue},
+		"an empty list":                 {"enforcing", "lsm=", "yes | lsm= without selinux in " + rescue},
+		"a list with it":                {"enforcing", "security=apparmor lsm=lockdown,selinux,bpf", "no | "},
+		"the last list counts":          {"enforcing", "lsm=selinux lsm=yama", "yes | lsm= "},
+		"after another large module":    {"enforcing", "lsm=apparmor,selinux", "? whether the kernel is started with SELinux is not known: "},
+		"another large module":          {"enforcing", "security=apparmor", "yes | security= with another module in " + rescue},
+		"the last one counts":           {"enforcing", "security=apparmor security=selinux", "no | "},
+		"for init":                      {"enforcing", "-- lsm=yama security=smack", "no | "},
 		"permissive, unknown arguments": {"permissive", "$kernelopts", "? whether the kernel is started with SELinux is not known: "},
 	} {
 		changes := entry(tc.options)

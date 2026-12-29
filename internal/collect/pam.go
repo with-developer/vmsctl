@@ -57,8 +57,10 @@ type PAM struct {
 	//     administrators (wheel, sudo, admin, adm), not executable by others.
 	//     Absent when neither stack has a pam_wheel.so nor su is so restricted.
 	//   - su_wheel_line: "yes" when /etc/pam.d/su itself, not a file that it
-	//     includes, has an auth line with pam_wheel.so, whatever that line
-	//     does; otherwise "no".
+	//     includes, has an auth line with pam_wheel.so for the group wheel,
+	//     whatever that line does; otherwise "no". It is also "no", with that
+	//     line as the source, when another pam_wheel.so lets the members of
+	//     another group past it (trust).
 	//   - password_hash: the hash pam_unix in the passwd stack uses (md5,
 	//     sha256, sha512, yescrypt, ...): its last hash option, or else the
 	//     first ENCRYPT_METHOD of /etc/login.defs, which pam_unix reads.
@@ -209,13 +211,23 @@ func (pamCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, 
 		p.Effective["su_wheel"] = wheel
 	}
 	line := slices.IndexFunc(p.Stacks["su"], func(rule PAMRule) bool {
-		return rule.Type == "auth" && rule.Module == "pam_wheel.so" && strings.HasPrefix(rule.Source, "/etc/pam.d/su:")
+		return rule.Type == "auth" && rule.Module == "pam_wheel.so" && wheelGroup(rule) == "wheel" && strings.HasPrefix(rule.Source, "/etc/pam.d/su:")
 	})
+	trusted, unsure := r.trustedGroup("su", p.Stacks["su"])
+	if trusted == "" && r.suHasLogin() {
+		var unsureLogin string
+		trusted, unsureLogin = r.trustedGroup("su-l", p.Stacks["su-l"])
+		unsure = cmp.Or(unsure, unsureLogin)
+	}
 	switch {
-	case line >= 0:
-		p.Effective["su_wheel_line"] = facts.Setting{Value: "yes", Explicit: true, Source: p.Stacks["su"][line].Source}
 	case oddSu != "":
 		r.unknownField("effective.su_wheel_line", oddSu)
+	case trusted != "":
+		p.Effective["su_wheel_line"] = facts.Setting{Value: "no", Explicit: true, Source: trusted}
+	case line >= 0 && unsure != "":
+		r.unknownField("effective.su_wheel_line", unsure)
+	case line >= 0:
+		p.Effective["su_wheel_line"] = facts.Setting{Value: "yes", Explicit: true, Source: p.Stacks["su"][line].Source}
 	default:
 		p.Effective["su_wheel_line"] = facts.Setting{Value: "no", Source: "/etc/pam.d/su"}
 	}

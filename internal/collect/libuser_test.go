@@ -28,8 +28,10 @@ func TestLibuser(t *testing.T) {
 		"no value":                  {"[defaults]\ncrypt_style =\n", " | /etc/libuser.conf:2"},
 		"no equals sign":            {"[defaults]\ncrypt_style sha512\n", none},
 		"after a NUL":               {"[defaults]\n\x00\n" + line, none},
-		"a comment after the value": {"[defaults]\ncrypt_style = sha512 # x\n", facts.Invalid("a value that is not shown") + " | /etc/libuser.conf:2"},
-		"a quoted value":            {"[defaults]\ncrypt_style = \"sha512\"\n", facts.Invalid("a value that is not shown") + " | /etc/libuser.conf:2"},
+		"a comment after the value": {"[defaults]\ncrypt_style = sha512 # x\n", facts.Invalid("a value that is no known method, and is not shown") + " | /etc/libuser.conf:2"},
+		"a quoted value":            {"[defaults]\ncrypt_style = \"sha512\"\n", facts.Invalid("a value that is no known method, and is not shown") + " | /etc/libuser.conf:2"},
+		"another method":            {"[defaults]\ncrypt_style = blowfish\n", "blowfish | /etc/libuser.conf:2"},
+		"a word that is none":       {"[defaults]\ncrypt_style = S3cretPw\n", facts.Invalid("a value that is no known method, and is not shown") + " | /etc/libuser.conf:2"},
 		"empty":                     {"", none},
 	} {
 		l, f := collectOf[Libuser](t, libuserCollector{}, hostfs.NewMemFS().AddFile(libuserConf, tt.text, 0o644, 0, 0), false)
@@ -48,13 +50,15 @@ func TestLibuser(t *testing.T) {
 
 // The file can have the password of a directory server.
 func TestLibuserTellsNoSecret(t *testing.T) {
-	text := "[defaults]\ncrypt_style = PLANTED/1 x\n[ldap]\nbinddn = cn=PLANTED\npassword = PLANTED\n[sasl]\nPLANTED\n[PLANTED]\n"
-	f, err := collect(t, libuserCollector{}, hostfs.NewMemFS().AddFile(libuserConf, text, 0o600, 0, 0))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if data, err := json.Marshal(f); err != nil || strings.Contains(string(data), "PLANTED") {
-		t.Errorf("%s, %v", data, err)
+	for _, style := range []string{"PLANTED/1 x", "PLANTED", "S3cretPLANTED"} {
+		text := "[defaults]\ncrypt_style = " + style + "\n[ldap]\nbinddn = cn=PLANTED\npassword = PLANTED\n[sasl]\nPLANTED\n[PLANTED]\n"
+		f, err := collect(t, libuserCollector{}, hostfs.NewMemFS().AddFile(libuserConf, text, 0o600, 0, 0))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if data, err := json.Marshal(f); err != nil || strings.Contains(string(data), "PLANTED") {
+			t.Errorf("%s, %v", data, err)
+		}
 	}
 }
 

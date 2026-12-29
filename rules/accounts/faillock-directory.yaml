@@ -5,11 +5,11 @@ title_ko: pam_faillock이 센 로그인 실패 기록이 재시작 뒤에도 남
 severity: medium
 description: >-
   Checks the directory of `dir` in /etc/security/faillock.conf, or the default /var/run/faillock without a line: with symbolic links followed, it must not be in /run or on another file system in memory (tmpfs), now or by
-  /etc/fstab and mount units, and not in /tmp or /var/tmp, where systemd-tmpfiles removes old files. A directory that is not there yet passes when pam_faillock can make it, which it does when only the last
+  /etc/fstab and mount units, and not in /tmp or /var/tmp, where systemd-tmpfiles removes old files. What other files of /etc/tmpfiles.d remove is not looked at. A directory that is not there yet passes when pam_faillock can make it, which it does when only the last
   directory of the path is missing; otherwise it counts nothing at all, and the check fails. Whether pam_faillock is used, and whether a PAM line names another directory, is a check of its own (accounts.lockout-setting).
 description_ko: >-
   /etc/security/faillock.conf의 `dir`이 가리키는 디렉터리, 줄이 없으면 기본값인 /var/run/faillock을 확인합니다. 심볼릭 링크를 따라간 위치가 /run이나 메모리에 있는 다른 파일 시스템(tmpfs)이면 실패합니다. 지금 마운트된
-  것과 /etc/fstab, 마운트 유닛을 모두 봅니다. systemd-tmpfiles가 오래된 파일을 지우는 /tmp와 /var/tmp도 실패합니다. 디렉터리가 아직 없어도 pam_faillock이 만들 수 있으면 통과합니다. pam_faillock은 경로의 마지막 디렉터리만
+  것과 /etc/fstab, 마운트 유닛을 모두 봅니다. systemd-tmpfiles가 오래된 파일을 지우는 /tmp와 /var/tmp도 실패합니다. /etc/tmpfiles.d의 다른 설정이 지우는 위치인지는 보지 않습니다. 디렉터리가 아직 없어도 pam_faillock이 만들 수 있으면 통과합니다. pam_faillock은 경로의 마지막 디렉터리만
   없을 때 만듭니다. 만들 수 없으면 실패를 전혀 세지 못하므로 이 점검도 실패합니다. pam_faillock을 쓰는지, PAM 줄이 다른 디렉터리를 가리키는지는 따로 확인합니다(accounts.lockout-setting).
 rationale: >-
   When the record of failed logins is gone after a restart, every locked account is open again, and whoever can restart the host can go on guessing.

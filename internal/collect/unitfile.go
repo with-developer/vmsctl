@@ -245,7 +245,7 @@ func (u *unitFiles) load(name string) *unitSettings {
 	u.loaded[name] = s
 	// systemd can make the unit of an init script, which has no file here. Its drop-ins count.
 	if file := u.file(name); file != "" {
-		u.parse(s, file)
+		u.parse(s, file, true)
 	}
 	names := dropinNames(name)
 	for _, alias := range slices.Sorted(mapsKeys(u.aliasOf)) {
@@ -260,7 +260,7 @@ func (u *unitFiles) load(name string) *unitSettings {
 		dirs = append(dirs, u.dropins[n+".d"]...)
 	}
 	for _, f := range u.confFiles(s, dirs) {
-		u.parse(s, f)
+		u.parse(s, f, false)
 	}
 	return s
 }
@@ -317,13 +317,22 @@ func (u *unitFiles) read(s *unitSettings, file string) (data []byte, ok bool) {
 	return data, true
 }
 
-// parse adds the settings of one unit file or drop-in to s.
-func (u *unitFiles) parse(s *unitSettings, file string) {
+// parse adds the settings of a unit file, a drop-in or a configuration file to s. It returns false when systemd stops in the middle of the file, which is a
+// problem of s. Of a unit's own file, whole, the settings count to the end all the same: systemd does not load such a unit, and what it would start is not to
+// look harmless. Of another file only those before the broken line do.
+func (u *unitFiles) parse(s *unitSettings, file string, whole bool) bool {
 	data, ok := u.read(s, file)
 	if !ok {
-		return
+		return true
 	}
-	for _, l := range unitLines(data) {
+	lines, good, broken := unitLines(data)
+	if broken > 0 {
+		s.problems = append(s.problems, brokenFile(file, broken))
+		if !whole {
+			lines = lines[:good]
+		}
+	}
+	for _, l := range lines {
 		src := file + ":" + strconv.Itoa(l.line)
 		if l.section == "Unit" && (strings.HasPrefix(l.key, "Condition") || strings.HasPrefix(l.key, "Assert")) {
 			s.conditions = append(s.conditions, updateUnitLine{l.section + "." + l.key, l.value, src})
@@ -433,6 +442,12 @@ func (u *unitFiles) parse(s *unitSettings, file string) {
 			}
 		}
 	}
+	return broken == 0
+}
+
+// brokenFile says that systemd does not read a file to its end.
+func brokenFile(file string, line int) string {
+	return file + ":" + strconv.Itoa(line) + ": systemd cannot read this line and what follows it"
 }
 
 func (s *unitSettings) setNoAudit(key, source string, lost bool) {
@@ -480,31 +495,72 @@ type unitLine struct {
 	line                int // where it starts
 }
 
-// unitLines splits a unit file into its assignments: a line that ends in a
-// backslash goes on in the next one, and a comment line in between is left
-// out.
-func unitLines(data []byte) []unitLine {
-	var out []unitLine
+// maxSystemdLine is LONG_LINE_MAX of systemd.
+const maxSystemdLine = 1 << 20
+
+// systemdLine cuts the first line off a text as read_line of systemd does: a line feed, a carriage return and a NUL each end one, and two different
+// ones in a row are one end, but nothing goes on after a NUL.
+func systemdLine(text string) (line, rest string) {
+	const ends = "\n\r\x00"
+	end := strings.IndexAny(text, ends)
+	if end < 0 {
+		return text, ""
+	}
+	next := end + 1
+	for next < len(text) && text[next-1] != 0 && strings.IndexByte(ends, text[next]) >= 0 && strings.IndexByte(text[end:next], text[next]) < 0 {
+		next++
+	}
+	return text[:end], text[next:]
+}
+
+// validForSystemd is utf8_is_valid of systemd, which has no noncharacters either.
+func validForSystemd(text string) bool {
+	return utf8.ValidString(text) && !strings.ContainsFunc(text, func(r rune) bool { return r >= 0xfdd0 && r <= 0xfdef || r&0xfffe == 0xfffe })
+}
+
+// unitLines splits a unit file, or a configuration file of systemd, into its assignments as config_parse of systemd does: a line that ends in a
+// backslash goes on in the next one, and a comment line in between is left out. systemd stops at a line that is broken: a section header without its
+// "]" at the end or with a quote in it, text that is no UTF-8, or 1 MiB in a line. broken is that line, 0 for none, and systemd takes only the first
+// good assignments. What follows is there for the callers that cannot pass over it.
+func unitLines(data []byte) (out []unitLine, good, broken int) {
 	section, joined, start, open := "", []byte(nil), 0, false
+	stop := func(line int) {
+		if broken == 0 {
+			good, broken = len(out), line
+		}
+	}
 	add := func(text string, line int) {
-		text = strings.Trim(text, systemdSpace)
+		if text = strings.Trim(text, systemdSpace); !validForSystemd(text) {
+			stop(line)
+		}
 		if strings.HasPrefix(text, "[") {
-			section = strings.TrimSuffix(text[1:], "]")
+			name, closed := strings.CutSuffix(text[1:], "]")
+			if !closed || strings.ContainsFunc(name, func(r rune) bool { return r < ' ' || strings.ContainsRune("\"'\\\x7f", r) }) {
+				stop(line)
+			}
+			section = name
 			return
 		}
 		if key, value, ok := strings.Cut(text, "="); ok && key != "" {
 			out = append(out, unitLine{section, strings.Trim(key, systemdSpace), strings.Trim(value, systemdSpace), line})
 		}
 	}
-	n := 0
-	for line := range strings.Lines(string(bytes.TrimPrefix(data, []byte("\ufeff")))) {
+	n, marked := 0, false
+	for line, rest := "", string(data); rest != ""; {
 		n++
-		line = strings.TrimRight(line, "\r\n")
+		if line, rest = systemdLine(rest); len(line) >= maxSystemdLine {
+			stop(n)
+		}
 		if t := strings.TrimLeft(line, systemdSpace); t != "" && (t[0] == '#' || t[0] == ';') {
 			continue
 		}
+		if !marked {
+			line, marked = strings.CutPrefix(line, "\ufeff")
+		}
 		if !open {
 			start, joined = n, joined[:0]
+		} else if len(joined)+len(line) > maxSystemdLine {
+			stop(n)
 		}
 		joined = append(joined, line...)
 		slashes := len(joined) - len(bytes.TrimRight(joined, `\`))
@@ -517,7 +573,10 @@ func unitLines(data []byte) []unitLine {
 	if open {
 		add(string(joined), start)
 	}
-	return out
+	if broken == 0 {
+		good = len(out)
+	}
+	return out, good, broken
 }
 
 // addUnitCommands adds the commands of an Exec line; an empty one takes out
@@ -980,7 +1039,10 @@ func (u *unitFiles) managerSettings() *unitSettings {
 	if u.manager == nil {
 		u.manager = &unitSettings{}
 		for _, f := range u.systemdConf(u.manager, "system.conf") {
-			u.parse(u.manager, f)
+			if problems := u.manager.problems; !u.parse(u.manager, f, false) {
+				u.manager.problems = problems // what systemd has then is known: it reads no further file
+				break
+			}
 		}
 	}
 	return u.manager

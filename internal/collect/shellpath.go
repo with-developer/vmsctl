@@ -1836,6 +1836,10 @@ func (w *pathWalk) command(n *shellNode, st *shellState) shellFlow {
 	if strings.ContainsAny(name, "$`") {
 		texts := w.expand(&st, words[0].raw, false)
 		one, ok := known(texts[0])
+		declares := func(text string) bool { return slices.Contains([]string{"local", "typeset", "declare"}, text) }
+		if !slices.ContainsFunc(texts, func(text string) bool { return !declares(text) }) {
+			texts = texts[:1] // in a function they do the same; cloud-init takes the one that the shell has
+		}
 		if !ok || len(texts) > 1 || one == "" || strings.ContainsAny(one, " \t\n") {
 			return either(w.eval(words, st))
 		}

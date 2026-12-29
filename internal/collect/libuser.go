@@ -18,12 +18,13 @@ const libuserConf = "/etc/libuser.conf"
 type Libuser struct {
 	// Settings has crypt_style of the section [defaults], the method that new passwords are hashed with, as libuser reads the file: the first of several
 	// lines counts, and the names are the same in small and capital letters. Without a line the value is empty and explicit is false. libuser takes
-	// ENCRYPT_METHOD of /etc/login.defs then, where the section [import] names that file. A value that is no plain word is not shown: the file can have the
-	// password of a directory.
+	// ENCRYPT_METHOD of /etc/login.defs then, where the section [import] names that file. A value that is no method of libuser is not shown: the file can have the
+	// password of a directory. LIBUSER_CONF in the environment of a tool, which names another file, is not looked at.
 	Settings map[string]facts.Setting `json:"settings"`
 }
 
-var libuserStyleRe = regexp.MustCompile(`^[A-Za-z0-9]{0,32}$`)
+// libuserStyleRe are the methods of libuser 0.64, which has yescrypt besides those of 0.63, and no value.
+var libuserStyleRe = regexp.MustCompile(`^(?i:des|md5|blowfish|sha256|sha512|yescrypt|)$`)
 
 type libuserCollector struct{}
 
@@ -44,7 +45,7 @@ func (libuserCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Facts
 	}
 	if value, line := libuserSetting(string(data), "defaults", style); line > 0 {
 		if !libuserStyleRe.MatchString(value) {
-			value = facts.Invalid("a value that is not shown")
+			value = facts.Invalid("a value that is no known method, and is not shown")
 		}
 		l.Settings[style] = facts.Setting{Value: value, Explicit: true, Source: fmt.Sprintf("%s:%d", libuserConf, line)}
 	}

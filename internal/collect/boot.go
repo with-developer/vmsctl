@@ -50,6 +50,9 @@ const pageTableIsolation = "pti"
 const (
 	selinuxOn        = "selinux"
 	selinuxEnforcing = "enforcing"
+	// The security modules that the kernel starts, and the one of the large modules, which counts only without the list.
+	securityModules = "lsm"
+	securityModule  = "security"
 )
 
 // confirmSpawn is the argument of systemd that asks at the console before each program is started. With "rd." before it, it is for the initramfs.
@@ -238,6 +241,11 @@ func kernelArguments(line string, grub bool) map[string]string {
 			continue
 		case name == selinuxOn:
 			if _, err := strconv.ParseUint(value, 0, 64); err == nil && !forInit { // the kernel passes over what is no number
+				out[name] = value
+			}
+			continue
+		case name == securityModules || name == securityModule:
+			if ok && !forInit {
 				out[name] = value
 			}
 			continue

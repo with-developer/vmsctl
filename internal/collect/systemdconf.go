@@ -18,6 +18,7 @@ type SystemdConf struct {
 	// Settings are lines of a file and its drop-ins, by the name of the file and of the setting: system.CtrlAltDelBurstAction,
 	// coredump.ProcessSizeMax, coredump.Storage and logind.StopIdleSessionSec. Of several lines the last one that systemd reads counts. A setting without a line has an empty value and explicit false.
 	// logind.StopIdleSessionSec is in seconds ("600" for 10min), and "infinity" for 0, which means the same. systemd passes over a line with a time that it cannot read.
+	// It reads nothing after a broken line, such as a section header without its "]", in the file or in the files after it.
 	Settings map[string]facts.Setting `json:"settings"`
 }
 
@@ -53,12 +54,17 @@ func (systemdConfCollector) Collect(ctx context.Context, h *hostfs.Host) (engine
 		for _, key := range conf.keys {
 			found[key] = facts.Setting{Source: "no line of /etc/systemd/" + conf.name + ".conf or its drop-ins sets " + key}
 		}
-		for _, file := range u.systemdConf(s, conf.name+".conf") {
+		// systemd stops at a broken line, keeps what it has read, and reads no further file.
+		for files, broken := u.systemdConf(s, conf.name+".conf"), 0; len(files) > 0 && broken == 0; files = files[1:] {
+			file := files[0]
 			data, ok := u.read(s, file)
 			if !ok {
 				continue
 			}
-			for _, l := range unitLines(data) {
+			var lines []unitLine
+			var good int
+			lines, good, broken = unitLines(data)
+			for _, l := range lines[:good] {
 				if _, known := found[l.key]; !known || l.section != conf.section {
 					continue
 				}
@@ -76,6 +82,11 @@ func (systemdConfCollector) Collect(ctx context.Context, h *hostfs.Host) (engine
 					l.value = facts.Invalid("a value that is not shown")
 				}
 				found[l.key] = facts.Setting{Value: l.value, Explicit: true, Source: file + ":" + strconv.Itoa(l.line)}
+			}
+			for key, setting := range found {
+				if broken > 0 && !setting.Explicit {
+					found[key] = facts.Setting{Source: "no line sets " + key + " before " + brokenFile(file, broken)}
+				}
 			}
 		}
 		f.Skipped = append(f.Skipped, s.problems...)

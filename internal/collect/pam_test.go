@@ -72,10 +72,25 @@ func TestSuWheelLine(t *testing.T) {
 		su, other string
 		want      facts.Setting
 	}{
-		"the line":        {"#%PAM-1.0\n" + line, "", facts.Setting{Value: "yes", Explicit: true, Source: "/etc/pam.d/su:2"}},
-		"a comment":       {"#" + line, "", facts.Setting{Value: "no", Source: "/etc/pam.d/su"}},
-		"another type":    {"account required pam_wheel.so\n", "", facts.Setting{Value: "no", Source: "/etc/pam.d/su"}},
-		"in another file": {"auth include system-auth\n", line, facts.Setting{Value: "no", Source: "/etc/pam.d/su"}},
+		"the line":                             {"#%PAM-1.0\n" + line, "", facts.Setting{Value: "yes", Explicit: true, Source: "/etc/pam.d/su:2"}},
+		"a comment":                            {"#" + line, "", facts.Setting{Value: "no", Source: "/etc/pam.d/su"}},
+		"another type":                         {"account required pam_wheel.so\n", "", facts.Setting{Value: "no", Source: "/etc/pam.d/su"}},
+		"another group":                        {"auth required pam_wheel.so use_uid group=ops\n", "", facts.Setting{Value: "no", Source: "/etc/pam.d/su"}},
+		"group=wheel":                          {"auth required pam_wheel.so group=ops group=wheel\n", "", facts.Setting{Value: "yes", Explicit: true, Source: "/etc/pam.d/su:1"}},
+		"two groups":                           {"auth required pam_wheel.so group=ops\n" + line, "", facts.Setting{Value: "yes", Explicit: true, Source: "/etc/pam.d/su:2"}},
+		"trust for another group":              {"auth sufficient pam_wheel.so trust use_uid group=ops\n" + line, "", facts.Setting{Value: "no", Explicit: true, Source: "/etc/pam.d/su:1"}},
+		"trust for another group, in brackets": {"auth [success=done default=ignore] pam_wheel.so trust group=ops\n" + line, "", facts.Setting{Value: "no", Explicit: true, Source: "/etc/pam.d/su:1"}},
+		"trust for all but wheel":              {"auth sufficient pam_wheel.so trust deny\n" + line, "", facts.Setting{Value: "no", Explicit: true, Source: "/etc/pam.d/su:1"}},
+		"trust for another group in between":   {"auth optional pam_wheel.so\nauth sufficient pam_wheel.so trust group=ops\n" + line, "", facts.Setting{Value: "no", Explicit: true, Source: "/etc/pam.d/su:2"}},
+		"trust for another group in a file":    {"auth include system-auth\n" + line, "auth sufficient pam_wheel.so trust group=ops\n", facts.Setting{Value: "no", Explicit: true, Source: "/etc/pam.d/system-auth:1"}},
+		"trust for another group after it":     {line + "auth sufficient pam_wheel.so trust group=ops\n", "", facts.Setting{Value: "yes", Explicit: true, Source: "/etc/pam.d/su:1"}},
+		"trust that does not end the stack":    {"auth optional pam_wheel.so trust group=ops\n" + line, "", facts.Setting{Value: "yes", Explicit: true, Source: "/etc/pam.d/su:2"}},
+		"trust that goes on, in brackets":      {"auth [success=ok default=ignore] pam_wheel.so trust group=ops\n" + line, "", facts.Setting{Value: "yes", Explicit: true, Source: "/etc/pam.d/su:2"}},
+		"trust that jumps over it":             {"auth [success=1 default=ignore] pam_wheel.so trust group=ops\n" + line + "auth required pam_unix.so\n", "", facts.Setting{Value: "no", Explicit: true, Source: "/etc/pam.d/su:1"}},
+		"trust that ends a substack":           {"auth substack system-auth\n" + line, "auth sufficient pam_wheel.so trust group=ops\n", facts.Setting{Value: "yes", Explicit: true, Source: "/etc/pam.d/su:2"}},
+		"after a continued line":               {"auth optional pam_echo.so \\\n\n" + line, "", facts.Setting{}},
+		"trust for wheel":                      {"auth sufficient pam_wheel.so trust use_uid\n" + line, "", facts.Setting{Value: "yes", Explicit: true, Source: "/etc/pam.d/su:1"}},
+		"in another file":                      {"auth include system-auth\n", line, facts.Setting{Value: "no", Source: "/etc/pam.d/su"}},
 	} {
 		m := fixtureFS(t, "rocky-9").AddFile("/etc/pam.d/su", tt.su, 0o644, 0, 0)
 		if tt.other != "" {

@@ -4,11 +4,11 @@ title: SELinux uses the policy that the control names
 title_ko: SELinux가 점검 항목이 정한 정책을 사용함
 severity: medium
 description: >-
-  Checks that SELINUXTYPE in /etc/selinux/config is the policy named by the parameter `policy`, such as targeted, that SELINUX is not disabled there, and on a running host that the kernel has a policy loaded. In a mounted root, no entry of the boot menu may have `selinux=0`, and the result is an error when the arguments of an entry cannot be told. The file is read as libselinux does: the last line counts, and
+  Checks that SELINUXTYPE in /etc/selinux/config is the policy named by the parameter `policy`, such as targeted, that SELINUX is not disabled there, and on a running host that the kernel has a policy loaded. In a mounted root, no entry of the boot menu may have `selinux=0`, an `lsm=` without selinux, or a `security=` for another module, and the result is an error when the arguments of an entry cannot be told. The file is read as libselinux does: the last line counts, and
   quotes or a comment behind the name are a part of it. Without a line the check fails, although libselinux takes targeted then. `sestatus` prints the name in the file too, not one that the kernel tells. Whether SELinux enforces the policy is a check of its own
   (mac.enabled). In a container, where /sys/fs/selinux is not there, the result is an error when the kernel has SELinux. The profile that uses this check says which policy. Only a profile sets the parameter. Not applicable to a container image.
 description_ko: >-
-  /etc/selinux/config의 SELINUXTYPE이 매개변수 `policy`가 가리키는 정책(예: targeted)이고, 같은 파일의 SELINUX가 disabled가 아니며, 실행 중인 호스트에서는 커널이 정책을 불러왔는지 확인합니다. 마운트한 루트에서는 부팅 메뉴에 `selinux=0`이 있는 항목이 있으면 실패하고, 인자를 확정할 수 없는 항목이 있으면 오류로 표시합니다. 파일은 libselinux가 읽는 방식대로 읽습니다. 마지막 줄이
+  /etc/selinux/config의 SELINUXTYPE이 매개변수 `policy`가 가리키는 정책(예: targeted)이고, 같은 파일의 SELINUX가 disabled가 아니며, 실행 중인 호스트에서는 커널이 정책을 불러왔는지 확인합니다. 마운트한 루트에서는 부팅 메뉴에 `selinux=0`, selinux가 빠진 `lsm=`, 다른 모듈을 지정한 `security=`가 있는 항목이 있으면 실패하고, 인자를 확정할 수 없는 항목이 있으면 오류로 표시합니다. 파일은 libselinux가 읽는 방식대로 읽습니다. 마지막 줄이
   적용되고, 따옴표나 이름 뒤의 주석은 이름의 일부가 됩니다. 줄이 없으면 libselinux는 targeted를 쓰지만 이 점검은 실패합니다. `sestatus`도 커널이 알려 주는 이름이 아니라 이 파일의 이름을 출력합니다. SELinux가 정책을 강제하는지는 따로 확인합니다(mac.enabled).
   /sys/fs/selinux가 없는 컨테이너에서는 커널에 SELinux가 있으면 오류로 표시합니다. 어느 정책인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. 컨테이너 이미지에는 해당하지 않습니다.
 rationale: >-

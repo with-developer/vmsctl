@@ -137,6 +137,31 @@ func TestUnitFileLines(t *testing.T) {
 	}
 }
 
+// systemd does not load a unit with a broken line, and of a drop-in it takes what is before one (systemd 252). Both are a problem.
+func TestUnitFileThatIsBroken(t *testing.T) {
+	const main, dropin = "/lib/systemd/system/x.service", "/lib/systemd/system/x.service.d/a.conf"
+	const good = "[Service]\nExecStart=/bin/x main\n"
+	for name, tt := range map[string]struct {
+		main, dropin string
+		args         []string
+		problem      string
+	}{
+		"good":               {good, "[Service]\nType=simple\n", []string{"main"}, ""},
+		"the unit":           {"[Unit\n" + good, "", []string{"main"}, main + ":1: "},
+		"no UTF-8":           {good + "KillMode=\xff\n", "", []string{"main"}, main + ":3: "},
+		"a drop-in":          {good, "[Service]\nExecStart=\nExecStart=/bin/x a\n[Bad\n[Service]\nExecStart=\nExecStart=/bin/x b\n", []string{"a"}, dropin + ":4: "},
+		"a drop-in at first": {good, "[Service # x\nExecStart=\n", []string{"main"}, dropin + ":1: "},
+	} {
+		m := hostfs.NewMemFS().AddFile(main, tt.main, 0o644, 0, 0).AddFile(dropin, tt.dropin, 0o644, 0, 0)
+		h := hostfs.NewTestHost(m, nil, false)
+		checkArgs(t, name, unitArgs(t, h, "x.service"), tt.args)
+		_, r, _ := readServices(t.Context(), h)
+		if got := strings.Join(r.unitFiles.load("x.service").problems, "; "); !strings.HasPrefix(got, tt.problem) || tt.problem == "" && got != "" {
+			t.Errorf("%s: problems %q", name, got)
+		}
+	}
+}
+
 // Which drop-ins count, and in which order (systemd.unit(5)); the results are
 // those of systemd 249 and 257.
 func TestUnitDropins(t *testing.T) {

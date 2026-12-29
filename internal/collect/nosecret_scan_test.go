@@ -55,7 +55,7 @@ func plantedHost() *hostfs.MemFS {
 		AddFile("/etc/bashrc", "export NPM_TOKEN=PLANTEDBASHRCSYSTEM\numask PLANTEDUMASK\numask 022\n", 0o644, 0, 0).
 		AddFile("/etc/csh.cshrc", "setenv API_TOKEN PLANTEDCSHRC\numask 022\numask PLANTEDCSHUMASK\nsource /opt/$PLANTEDCSHNAME\n", 0o644, 0, 0).
 		AddFile("/etc/profile.d/site.csh", "setenv DB_URL postgres://alice:PLANTEDCSHURL@db.example/x\n", 0o644, 0, 0).
-		AddFile("/etc/libuser.conf", "[defaults]\ncrypt_style = PLANTEDSTYLE/x\n[ldap]\npassword = PLANTEDLDAPPASSWORD\n[sasl]\nPLANTEDSASLLINE\n", 0o600, 0, 0).
+		AddFile("/etc/libuser.conf", "[defaults]\ncrypt_style = PLANTEDSTYLE\n[ldap]\npassword = PLANTEDLDAPPASSWORD\n[sasl]\nPLANTEDSASLLINE\n", 0o600, 0, 0).
 		AddFile("/etc/security/faillock.conf", "dir = /var/log/faillock\n# PLANTEDFAILLOCKCOMMENT\nPLANTEDFAILLOCKLINE = PLANTEDFAILLOCKVALUE\n", 0o644, 0, 0).
 		AddFile("/etc/systemd/logind.conf", "[Login]\nStopIdleSessionSec=PLANTEDTIME\n#PLANTEDLOGIND\n", 0o644, 0, 0).
 		AddFile("/etc/crontab", "0 * * * * root curl -fsS -H 'Authorization: Bearer PLANTEDCRON' https://hooks.example/ping\n", 0o600, 0, 0).

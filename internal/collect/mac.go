@@ -61,7 +61,8 @@ type Selinux struct {
 	// unknown when they decide whether it is enforcing, and "type" keeps them. Where the file of a mounted root says enforcing and an
 	// entry of its boot menu has selinux=0 or enforcing=0, which count more, "mode" is "disabled" or "permissive" and its source is the
 	// entry. It is unknown when an entry cannot be read, and that of the file when there are none, as where /boot is not mounted.
-	// "off_at_boot", of a mounted root whose file does not say disabled, is "yes" when an entry of the boot menu has selinux=0.
+	// "off_at_boot", of a mounted root whose file does not say disabled, is "yes" when an entry of the boot menu has selinux=0, an
+	// lsm= without selinux, or without lsm= a security= for another module.
 	Settings map[string]facts.Setting `json:"settings"`
 }
 
@@ -196,6 +197,26 @@ func selinuxMode(data []byte, skipBlanks bool) facts.Setting {
 // atoiNotZeroRe is a number other than 0 to atoi of C, which takes what is no number for 0.
 var atoiNotZeroRe = regexp.MustCompile(`^[+-]?0*[1-9]`)
 
+// withoutSelinux returns the argument that keeps the kernel from starting SELinux: a list of modules without it, or the name of another large module. unsure
+// is true for a list with another large module before it: the kernel takes the first one that it was built with.
+func withoutSelinux(said map[string]string) (by string, unsure bool) {
+	if n, err := strconv.ParseUint(said[selinuxOn], 0, 64); err == nil && n == 0 {
+		return selinuxOn + "=0", false
+	}
+	if list, ok := said[securityModules]; ok {
+		modules := strings.Split(list, ",")
+		at := slices.Index(modules, "selinux")
+		if at < 0 {
+			return securityModules + "= without selinux", false
+		}
+		return "", slices.Contains(modules[:at], "apparmor") || slices.Contains(modules[:at], "smack")
+	}
+	if module, ok := said[securityModule]; ok && module != "selinux" {
+		return securityModule + "= with another module", false
+	}
+	return "", false
+}
+
 // selinuxAtBoot looks in the boot menu for an entry that starts the kernel without SELinux, or with SELinux only logging, whatever
 // /etc/selinux/config says. The mode is "" when no entry does.
 func selinuxAtBoot(fsys hostfs.FS) (mode, off facts.Setting, err, offErr error) {
@@ -213,28 +234,37 @@ func selinuxAtBoot(fsys hostfs.FS) (mode, off facts.Setting, err, offErr error) 
 		offErr = err
 	}
 	for _, e := range r.entries {
-		ways, disabled, permissive, empty := r.arguments(e), 0, 0, 0
+		ways, disabled, permissive, without, open, why := r.arguments(e), 0, 0, 0, 0, ""
 		for _, said := range ways {
+			if by, unsure := withoutSelinux(said); by != "" {
+				without, why = without+1, by
+			} else if unsure {
+				open++
+			}
 			if n, err := strconv.ParseUint(said[selinuxOn], 0, 64); err == nil && n == 0 {
 				disabled++
 			} else if value, ok := said[selinuxEnforcing]; ok && !atoiNotZeroRe.MatchString(value) {
 				permissive++
 			}
 			if value, ok := said[selinuxOn]; ok && value == "" { // also what stands for arguments that nobody knows
-				empty++
+				open++
 			}
 		}
 		unsure := undecided(e.source + ": what a variable of GRUB in the arguments stands for is not known")
+		offUnsure := unsure
+		if len(ways) == 1 {
+			offUnsure = undecided(e.source + ": which security modules the arguments let the kernel start is not known")
+		}
 		switch {
-		case disabled == len(ways):
-			off = facts.Setting{Value: "yes", Explicit: true, Source: selinuxOn + "=0 in " + e.source}
-		case disabled+empty > 0 && offErr == nil:
-			offErr = unsure
+		case without == len(ways):
+			off = facts.Setting{Value: "yes", Explicit: true, Source: why + " in " + e.source}
+		case without+open > 0 && offErr == nil:
+			offErr = offUnsure
 		}
 		switch {
 		case mode.Value != "": // of an entry before it
 		case disabled == len(ways):
-			mode = facts.Setting{Value: "disabled", Explicit: true, Source: off.Source}
+			mode = facts.Setting{Value: "disabled", Explicit: true, Source: selinuxOn + "=0 in " + e.source}
 		case disabled+permissive == len(ways):
 			mode = facts.Setting{Value: "permissive", Explicit: true, Source: selinuxEnforcing + "=0 in " + e.source}
 		case disabled+permissive > 0 && err == nil:

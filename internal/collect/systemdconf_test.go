@@ -91,6 +91,49 @@ func TestStopIdleSession(t *testing.T) {
 	}
 }
 
+// systemd-logind stops at a line that is broken, keeps what it had until then, and reads no drop-in any more. The times are those that it had with these
+// files (systemd 252 of Rocky Linux 9).
+func TestStopIdleSessionInABrokenFile(t *testing.T) {
+	const conf, dropin = "/etc/systemd/logind.conf", "/etc/systemd/logind.conf.d/x.conf"
+	const good, none = "[Login]\nStopIdleSessionSec=600\n", " | no line sets StopIdleSessionSec before " + conf + ":"
+	long := func(n int) string { return "[Login]\n#" + strings.Repeat("x", n-1) + "\nStopIdleSessionSec=600\n" }
+	continued := func(n int) string {
+		return "[Login]\nX=" + strings.Repeat("x", 599997) + "\\\n" + strings.Repeat("y", n-600000) + "\nStopIdleSessionSec=600\n"
+	}
+	for name, tt := range map[string]struct{ conf, dropin, want string }{
+		"a header without its end":      {"[Login\nStopIdleSessionSec=600\n", "", none + "1: "},
+		"a good header after it":        {"[Login\n" + good, "", none + "1: "},
+		"a header with a comment":       {"[Login] # x\nStopIdleSessionSec=600\n", "", none + "1: "},
+		"a header with a quote":         {"[Lo\"g]\n" + good, "", none + "1: "},
+		"only a bracket":                {"[\n" + good, "", none + "1: "},
+		"an empty header":               {"[]\n" + good, "", "600 | " + conf + ":3"},
+		"in a drop-in after it":         {"[Login\n", good, none + "1: "},
+		"600 before it":                 {good + "[Foo\nStopIdleSessionSec=5\n", "", "600 | " + conf + ":2"},
+		"600, and a broken drop-in":     {good, "[Login\n[Login]\nStopIdleSessionSec=5\n", "600 | " + conf + ":2"},
+		"no UTF-8":                      {"[Login]\nKillUserProcesses=\xff\nStopIdleSessionSec=600\n", "", none + "2: "},
+		"no UTF-8 in a comment":         {"[Login]\n# \xff\nStopIdleSessionSec=600\n", "", "600 | " + conf + ":3"},
+		"a noncharacter":                {"[Login]\nX=\ufdd0\nStopIdleSessionSec=600\n", "", none + "2: "},
+		"a long line":                   {long(1<<20 - 1), "", "600 | " + conf + ":3"},
+		"a longer line":                 {long(1 << 20), "", none + "2: "},
+		"a long line in two":            {continued(1 << 20), "", "600 | " + conf + ":4"},
+		"a longer line in two":          {continued(1<<20 + 1), "", none + "3: "},
+		"a carriage return ends a line": {"[Login]\nStopIdleSessionSec=600\n#\rStopIdleSessionSec=0\n", "", "infinity | " + conf + ":4"},
+		"a NUL ends a line":             {"[Login]\nStopIdleSessionSec=600\n#\x00StopIdleSessionSec=0\n", "", "infinity | " + conf + ":4"},
+		"a line feed after a NUL":       {"[Login]\nX=a\\\x00\nStopIdleSessionSec=600\n", "", "600 | " + conf + ":4"},
+		"a carriage return after one":   {"[Login]\nX=a\\\n\rStopIdleSessionSec=600\n", "", " | no line of "},
+		"a mark on the second line":     {"[Login]\n\ufeffStopIdleSessionSec=600\n", "", "600 | " + conf + ":2"},
+	} {
+		changes := map[string]string{conf: tt.conf}
+		if tt.dropin != "" {
+			changes[dropin] = tt.dropin
+		}
+		c, f := collectOf[SystemdConf](t, systemdConfCollector{}, kernelHost(t, changes), false)
+		if got := said(f, "settings", "logind.StopIdleSessionSec", c.Settings); !strings.HasPrefix(got, tt.want) {
+			t.Errorf("%s: %s, want %s", name, got, tt.want)
+		}
+	}
+}
+
 func TestSystemdConfThatCannotBeRead(t *testing.T) {
 	for _, file := range []string{"/etc/systemd/coredump.conf", "/etc/systemd/coredump.conf.d", "/etc/systemd/coredump.conf.d/x.conf"} {
 		m := kernelHost(t, map[string]string{"/etc/systemd/coredump.conf.d/x.conf": "[Coredump]\nStorage=none\n"}).SetError(file, fs.ErrPermission)

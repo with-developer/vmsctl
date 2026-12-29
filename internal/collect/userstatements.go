@@ -253,6 +253,51 @@ func joinsTooMuch(data []byte) bool {
 // maxJoinedText bounds what joinsTooMuch counts.
 const maxJoinedText = 32 << 20
 
+// cshCondition matches comparisons of what every session has: numbers, the ids of the user, whether a variable is set, and the umask.
+const cshCondition = cshComparison + `(?:\s*(?:&&|\|\|)\s*` + cshComparison + `)*`
+
+const (
+	cshNumber     = "(?:\\$e?[ug]id|\\$\\?[A-Za-z]\\w*|0|[1-9]\\d{0,8}|0[0-7]{1,3}|`umask`)"
+	cshID         = "\"`(?:/usr)?/bin/id -[gu]n`\""
+	cshComparison = `(?:!\s*)?(?:` + cshNumber + `(?:\s+(?:[=!]=|[<>]=?)\s+` + cshNumber + `)?|` + cshID + `\s+[=!]=\s+` + cshID + `)`
+)
+
+// cshOdd are the variables that csh does more with than keep them: it may not take the value, reads its input in another way, or has the ids of the user in them.
+var cshOdd = []string{"histchars", "LS_COLORS", "LSCOLORS", "uid", "gid", "euid", "egid"}
+
+// cshReach follows a file for csh from line to line to know which of them every session gets to.
+type cshReach struct {
+	left   bool   // csh may have stopped before: a line may have failed, or left the file
+	blocks []bool // the open ifs, true after the else
+}
+
+// pass goes over a line.
+func (r *cshReach) pass(text string) {
+	word := strings.TrimSpace(text)
+	switch m := cshIfRe.FindStringSubmatch(text); {
+	case r.left, word == "", cshAloneRe.MatchString(text):
+	case m != nil && m[1] == "":
+		r.left = len(r.blocks) == maxUserStatements
+		r.blocks = append(r.blocks, false)
+	case m != nil || word == "else": // csh looks for the end of an if that is not there, and passes over all the rest
+		if last := len(r.blocks) - 1; last < 0 || r.blocks[last] {
+			r.left = true
+		} else {
+			r.blocks[last] = m == nil
+		}
+	case word == "endif":
+		r.blocks = r.blocks[:max(0, len(r.blocks)-1)]
+	default:
+		m := cshConstantRe.FindStringSubmatch(text)
+		if m == nil {
+			r.left = true
+			return
+		}
+		name := m[1] + m[2] + m[3]
+		r.left = slices.Contains(cshOdd, name) || (name == "history" || name == "killring") && !cshNumberRe.MatchString(m[4])
+	}
+}
+
 var (
 	cshStart = `(?:^|[;&|({)]|\bthen\b|\belse\b)\s*`
 	// A command of csh for the umask, for PATH and for path, the list that csh keeps equal to it.
@@ -263,10 +308,14 @@ var (
 	cshPathRe   = regexp.MustCompile(`\bsetenv\s+["']?PATH\b|\bset\b[^;]*\bpath\b\s*(?:=|\[)|\bPATH=`)
 	cshSourceRe = regexp.MustCompile(cshStart + `source\s+(?:-h\s+)?([^\s;&|)]+)`)
 	cshWordRe   = regexp.MustCompile(`\bumask\b`)
-	// A umask that is all there is on its line, but for a condition.
-	cshAloneRe = regexp.MustCompile(`^\s*(?:if\s*\(.*\)\s*)?umask\s+[0-7]+\s*;?\s*$`)
-	// What keeps csh from the lines after it: it leaves the file, or takes them for text.
-	cshLeavesRe   = regexp.MustCompile(cshStart + `(?:exit|goto|logout|exec)\b|<<`)
+	// The lines after which csh goes on for certain: it leaves a file at the first error, which can be a variable that is not set or a directory that is
+	// not there. These are a umask that is all there is on its line, the parts of an if with a condition that has a value in every session, and variables
+	// set to plain text.
+	cshAloneRe    = regexp.MustCompile(`^\s*(?:if\s*\(\s*` + cshCondition + `\s*\)\s*)?umask\s+0*[0-7]{1,3}\s*;?\s*$`)
+	cshIfRe       = regexp.MustCompile(`^\s*(else\s+)?if\s*\(\s*` + cshCondition + `\s*\)\s*then\s*$`)
+	cshConstantRe = regexp.MustCompile(`^\s*set(?:\s+([A-Za-z]\w*)\s*=\s+|\s+([A-Za-z]\w*)=|env\s+([A-Za-z]\w*)\s+)([\w./:@%+,-][\w./:@%+,=-]{0,999})\s*;?\s*$`)
+	cshWantedRe   = regexp.MustCompile(`^\s*umask\s+0*77\s*;?\s*$`)
+	cshNumberRe   = regexp.MustCompile(`^\d{1,9}$`)
 	cshForeachRe  = regexp.MustCompile(`^\s*foreach\s+(\w+)\s*\((.*)\)\s*$`)
 	cshSetsRe     = regexp.MustCompile(`^\s*end\s*$|\b(?:set|setenv|unset|shift)\b|@`)
 	cshVariableRe = regexp.MustCompile(`^\$(?:(\w+)|\{(\w+)\})$`)
@@ -284,7 +333,8 @@ func readCshScript(name, home string, users map[string]string, data []byte) *use
 	u := &userScript{}
 	e := &pathEntries{home: home, csh: true, shown: isUserStartup(name)}
 	lines := strings.Split(string(data), "\n")
-	left := false
+	reach := &cshReach{}
+	certain := false               // a umask 077 before is one that every session runs
 	loops := map[string][]string{} // the lists of foreach, by the variable
 	for next := 0; next < len(lines); {
 		at := next + 1
@@ -294,7 +344,11 @@ func readCshScript(name, home string, users map[string]string, data []byte) *use
 		}
 		returned := strings.HasSuffix(text, "\r")
 		text = cshComment(strings.TrimSuffix(text, "\r"))
-		left = left || cshLeavesRe.MatchString(text)
+		runs := certain || !reach.left && !returned && cshAloneRe.MatchString(text)
+		if reach.pass(text); returned {
+			reach.left = true
+		}
+		certain = certain || runs && len(reach.blocks) == 0 && cshWantedRe.MatchString(text)
 		if len(loops) > 0 && cshSetsRe.MatchString(text) {
 			clear(loops) // what a variable is after its loop, or once it is set, is not followed
 		}
@@ -319,7 +373,7 @@ func readCshScript(name, home string, users map[string]string, data []byte) *use
 			v, why := judgeUmask([]shellWord{{text: m[1]}})
 			u.add("umask", v, at, why)
 			if len(u.masks) < maxUserStatements {
-				u.masks = append(u.masks, cshMask{at, m[1], !left && !returned && cshAloneRe.MatchString(text)})
+				u.masks = append(u.masks, cshMask{at, m[1], runs})
 			} else {
 				u.notNamed(at)
 			}

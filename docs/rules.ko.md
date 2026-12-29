@@ -2354,7 +2354,7 @@ Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 
 pam_faillock이 센 로그인 실패 기록이 재시작 뒤에도 남음 — 심각도 중간, 설정 하나를 비교합니다.
 
-/etc/security/faillock.conf의 `dir`이 가리키는 디렉터리, 줄이 없으면 기본값인 /var/run/faillock을 확인합니다. 심볼릭 링크를 따라간 위치가 /run이나 메모리에 있는 다른 파일 시스템(tmpfs)이면 실패합니다. 지금 마운트된 것과 /etc/fstab, 마운트 유닛을 모두 봅니다. systemd-tmpfiles가 오래된 파일을 지우는 /tmp와 /var/tmp도 실패합니다. 디렉터리가 아직 없어도 pam_faillock이 만들 수 있으면 통과합니다. pam_faillock은 경로의 마지막 디렉터리만 없을 때 만듭니다. 만들 수 없으면 실패를 전혀 세지 못하므로 이 점검도 실패합니다. pam_faillock을 쓰는지, PAM 줄이 다른 디렉터리를 가리키는지는 따로 확인합니다(accounts.lockout-setting).
+/etc/security/faillock.conf의 `dir`이 가리키는 디렉터리, 줄이 없으면 기본값인 /var/run/faillock을 확인합니다. 심볼릭 링크를 따라간 위치가 /run이나 메모리에 있는 다른 파일 시스템(tmpfs)이면 실패합니다. 지금 마운트된 것과 /etc/fstab, 마운트 유닛을 모두 봅니다. systemd-tmpfiles가 오래된 파일을 지우는 /tmp와 /var/tmp도 실패합니다. /etc/tmpfiles.d의 다른 설정이 지우는 위치인지는 보지 않습니다. 디렉터리가 아직 없어도 pam_faillock이 만들 수 있으면 통과합니다. pam_faillock은 경로의 마지막 디렉터리만 없을 때 만듭니다. 만들 수 없으면 실패를 전혀 세지 못하므로 이 점검도 실패합니다. pam_faillock을 쓰는지, PAM 줄이 다른 디렉터리를 가리키는지는 따로 확인합니다(accounts.lockout-setting).
 
 **이유.** 로그인 실패 기록이 재시작으로 사라지면 잠긴 계정이 모두 풀리고, 호스트를 재시작할 수 있는 사람은 비밀번호를 계속 추측할 수 있습니다.
 
@@ -2384,7 +2384,7 @@ pam_faillock의 디렉터리에 프로그램이 쓸 수 있는 SELinux 유형이
 
 libuser의 계정 도구가 정한 방식으로 비밀번호를 해시함 — 심각도 중간, 식을 평가합니다.
 
-/etc/libuser.conf의 [defaults] 섹션에 있는 crypt_style이 매개변수 `style`이 가리키는 방식인지 확인합니다. 대소문자는 구분하지 않습니다. 파일은 libuser가 읽는 방식대로 읽습니다. 줄이 여럿이면 첫 번째 줄이 적용되고, 값 뒤의 주석은 값의 일부가 되며, 다른 섹션에 있는 줄은 효과가 없습니다. 줄이 없으면 libuser가 /etc/login.defs의 방식을 가져오는 경우에도 실패합니다. libuser 패키지가 없으면 해당하지 않습니다. 어느 방식인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+/etc/libuser.conf의 [defaults] 섹션에 있는 crypt_style이 매개변수 `style`이 가리키는 방식인지 확인합니다. 대소문자는 구분하지 않습니다. 파일은 libuser가 읽는 방식대로 읽습니다. 줄이 여럿이면 첫 번째 줄이 적용되고, 값 뒤의 주석은 값의 일부가 되며, 다른 섹션에 있는 줄은 효과가 없습니다. 줄이 없으면 libuser가 /etc/login.defs의 방식을 가져오는 경우에도 실패합니다. libuser가 모르는 값은 결과에 표시하지 않고, 환경 변수 LIBUSER_CONF로 지정한 다른 파일은 보지 않습니다. libuser 패키지가 없으면 해당하지 않습니다. 어느 방식인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
 
 **이유.** luseradd, lpasswd처럼 libuser를 쓰는 프로그램은 PAM을 거치지 않습니다. 약한 방식이거나 이름이 잘못되어 있으면 이 프로그램이 저장한 비밀번호를 쉽게 알아낼 수 있습니다.
 
@@ -2600,11 +2600,11 @@ passwd 서비스의 PAM 스택에서 pam_pwquality가 경고만 하는 모드가
 
 /etc/pam.d/su 파일에 pam_wheel 줄이 있음 — 심각도 중간, 설정 하나를 비교합니다.
 
-/etc/pam.d/su가 포함하는 파일이 아니라 /etc/pam.d/su 자체에 주석이 아닌 pam_wheel.so auth 줄이 있는지 확인합니다. 이 줄이 다른 사용자를 실제로 막는지는 따로 확인합니다(accounts.su-wheel-only). 그 점검은 su 프로그램의 권한으로 막은 경우에도 통과합니다.
+/etc/pam.d/su가 포함하는 파일이 아니라 /etc/pam.d/su 자체에 wheel 그룹을 확인하는 pam_wheel.so auth 줄이 주석이 아닌 상태로 있는지 확인합니다. `group=`으로 다른 그룹을 지정한 줄은 인정하지 않습니다. 다른 pam_wheel 줄이 다른 그룹의 구성원을 이 제한 없이 통과시키면(`sufficient pam_wheel.so trust group=ops`)이 있으면 실패합니다. 이 줄이 다른 사용자를 실제로 막는지는 따로 확인합니다(accounts.su-wheel-only). 그 점검은 su 프로그램의 권한으로 막은 경우에도 통과합니다.
 
 **이유.** 파일을 정한 기준은 감사에서 확인하는 위치에 제한이 있기를 요구합니다.
 
-**조치 방법.** 먼저 관리자를 wheel 그룹에 추가한 뒤, /etc/pam.d/su의 `auth required pam_wheel.so use_uid` 줄에서 "#"을 지우세요.
+**조치 방법.** 먼저 관리자를 wheel 그룹에 추가한 뒤, /etc/pam.d/su의 `auth required pam_wheel.so use_uid` 줄에서 "#"을 지우세요. 다른 그룹에 `trust`를 주는 pam_wheel 줄이 있으면 삭제하세요.
 
 #### `accounts.su-wheel-only`
 
@@ -2818,11 +2818,11 @@ auditd.conf에 점검 항목이 지정한 설정이 있음 — 심각도 중간,
 
 시스템 시작 파일이 umask를 077로 설정함 — 심각도 중간, 식을 평가합니다.
 
-매개변수 `file`이 가리키는 파일(/etc/bashrc, /etc/profile, /etc/csh.cshrc 중 하나)에 umask 명령이 있고, `if` 안이나 `&&` 뒤에 있는 것까지 모두 077로 설정하는지 확인합니다. /etc/profile.d의 파일처럼 이 파일이 읽는 다른 파일도 함께 봅니다. 거기에 다른 값이 있으면 실패하지만, 077이 거기에만 있으면 충분하지 않습니다. /etc/profile을 볼 때 /etc/bashrc의 명령은 보지 않고, /etc/csh.cshrc를 볼 때는 로그인 셸이 그 뒤에 읽는 /etc/csh.login의 명령도 봅니다. 주석, 출력만 하는 글, 그리고 bash용 파일에서 `(umask 022)`처럼 하위 셸에서 실행되는 명령은 세지 않습니다. 조건이 참이 되는지는 판단하지 않습니다. 설치한 상태의 /etc/bashrc는 umask가 0일 때만 값을 설정합니다. 값을 알 수 없는 명령(`umask $MASK`), `eval`이나 `source`가 명령의 출력을 실행하는 줄, `eval`, `trap`, PROMPT_COMMAND에 있는 파일을 읽는 명령, 함수 안이나 일부 세션이 실행할 수 있는 `return`, `exec`(csh용 파일에서는 `exit`) 뒤에 있거나 리디렉션이 붙은 077, 문법 오류가 있는 bash용 파일, csh용 파일에서 같은 줄에 다른 명령이 있는 077, 이름을 알 수 없는 파일을 읽는 줄은 다른 명령 때문에 실패하지 않는 한 오류로 표시합니다. 일부 사용자가 읽을 수 없는 파일이면 실패합니다. 사용자의 홈 디렉터리에 있는 파일은 보지 않습니다. csh용 파일에서 앞의 오류 때문에 셸이 나머지를 읽지 않는 경우도 찾지 않습니다.
+매개변수 `file`이 가리키는 파일(/etc/bashrc, /etc/profile, /etc/csh.cshrc 중 하나)에 umask 명령이 있고, `if` 안이나 `&&` 뒤에 있는 것까지 모두 077로 설정하는지 확인합니다. /etc/profile.d의 파일처럼 이 파일이 읽는 다른 파일도 함께 봅니다. 거기에 다른 값이 있으면 실패하지만, 077이 거기에만 있으면 충분하지 않습니다. /etc/profile을 볼 때 /etc/bashrc의 명령은 보지 않고, /etc/csh.cshrc를 볼 때는 로그인 셸이 그 뒤에 읽는 /etc/csh.login의 명령도 봅니다. 주석, 출력만 하는 글, 그리고 bash용 파일에서 `(umask 022)`처럼 하위 셸에서 실행되는 명령은 세지 않습니다. 조건이 참이 되는지는 판단하지 않습니다. 설치한 상태의 /etc/bashrc는 umask가 0일 때만 값을 설정합니다. 값을 알 수 없는 명령(`umask $MASK`), `eval`이나 `source`가 명령의 출력을 실행하는 줄, `eval`, `trap`, PROMPT_COMMAND에 있는 파일을 읽는 명령, 함수 안이나 일부 세션이 실행할 수 있는 `return`, `exec`(csh용 파일에서는 `exit`) 뒤에 있거나 리디렉션이 붙은 077, 문법 오류가 있는 bash용 파일, csh용 파일에서 같은 줄에 다른 명령이 있는 077, 이름을 알 수 없는 파일을 읽는 줄은 다른 명령 때문에 실패하지 않는 한 오류로 표시합니다. 일부 사용자가 읽을 수 없는 파일이면 실패합니다. 사용자의 홈 디렉터리에 있는 파일은 보지 않습니다. csh는 첫 오류에서 파일 읽기를 멈추므로, csh용 파일에서 077 앞에 실패할 수 있는 줄이 있어도 오류로 표시합니다. 빈 줄, 주석, 다른 umask 명령, 고정된 글자만 넣는 `set`과 `setenv`, `$uid > 199`처럼 모든 세션에서 판단할 수 있는 조건의 `if`는 괜찮습니다.
 
 **이유.** umask는 세션에서 만드는 파일을 누가 읽고 쓸 수 있는지 정합니다. 077이면 그 사용자만 할 수 있습니다.
 
-**조치 방법.** 파일에 `umask 077`을 한 줄로 쓰고, 패키지에 들어 있는 `umask 022`처럼 이미 있는 umask 명령도 077로 바꾸세요. /etc/profile.d의 파일에 있는 다른 umask 명령은 지우세요.
+**조치 방법.** 파일 앞부분에, 실패하거나 파일을 끝낼 수 있는 명령보다 먼저 `umask 077`을 한 줄로 쓰고, 패키지에 들어 있는 `umask 022`처럼 이미 있는 umask 명령도 077로 바꾸세요. /etc/profile.d의 파일에 있는 다른 umask 명령은 지우세요.
 
 **매개변수** (설명은 영어).
 
@@ -3213,7 +3213,7 @@ SELinux는 /etc/selinux/config가 SELINUX=enforcing으로 설정되어 있는지
 
 SELinux가 점검 항목이 정한 정책을 사용함 — 심각도 중간, 식을 평가합니다.
 
-/etc/selinux/config의 SELINUXTYPE이 매개변수 `policy`가 가리키는 정책(예: targeted)이고, 같은 파일의 SELINUX가 disabled가 아니며, 실행 중인 호스트에서는 커널이 정책을 불러왔는지 확인합니다. 마운트한 루트에서는 부팅 메뉴에 `selinux=0`이 있는 항목이 있으면 실패하고, 인자를 확정할 수 없는 항목이 있으면 오류로 표시합니다. 파일은 libselinux가 읽는 방식대로 읽습니다. 마지막 줄이 적용되고, 따옴표나 이름 뒤의 주석은 이름의 일부가 됩니다. 줄이 없으면 libselinux는 targeted를 쓰지만 이 점검은 실패합니다. `sestatus`도 커널이 알려 주는 이름이 아니라 이 파일의 이름을 출력합니다. SELinux가 정책을 강제하는지는 따로 확인합니다(mac.enabled). /sys/fs/selinux가 없는 컨테이너에서는 커널에 SELinux가 있으면 오류로 표시합니다. 어느 정책인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. 컨테이너 이미지에는 해당하지 않습니다.
+/etc/selinux/config의 SELINUXTYPE이 매개변수 `policy`가 가리키는 정책(예: targeted)이고, 같은 파일의 SELINUX가 disabled가 아니며, 실행 중인 호스트에서는 커널이 정책을 불러왔는지 확인합니다. 마운트한 루트에서는 부팅 메뉴에 `selinux=0`, selinux가 빠진 `lsm=`, 다른 모듈을 지정한 `security=`가 있는 항목이 있으면 실패하고, 인자를 확정할 수 없는 항목이 있으면 오류로 표시합니다. 파일은 libselinux가 읽는 방식대로 읽습니다. 마지막 줄이 적용되고, 따옴표나 이름 뒤의 주석은 이름의 일부가 됩니다. 줄이 없으면 libselinux는 targeted를 쓰지만 이 점검은 실패합니다. `sestatus`도 커널이 알려 주는 이름이 아니라 이 파일의 이름을 출력합니다. SELinux가 정책을 강제하는지는 따로 확인합니다(mac.enabled). /sys/fs/selinux가 없는 컨테이너에서는 커널에 SELinux가 있으면 오류로 표시합니다. 어느 정책인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. 컨테이너 이미지에는 해당하지 않습니다.
 
 **이유.** 각 서비스가 할 수 있는 일은 정책이 정합니다. 배포판이 지원하는 정책은 배포판의 서비스를 다룹니다. 다른 정책을 쓰면 서비스에 제한이 없거나 호스트가 시작되지 않을 수 있습니다.
 
@@ -3512,7 +3512,7 @@ rsyslog가 다른 호스트의 로그를 받지 않음 — 심각도 중간, 위
 
 systemd 설정 파일에 점검 항목이 지정한 설정이 있음 — 심각도 중간, 식을 평가합니다.
 
-매개변수 `setting`의 설정이 /etc에 있는 systemd 설정 파일에서 정확히 `value`의 값인지 확인합니다. system.CtrlAltDelBurstAction(/etc/systemd/system.conf), coredump.Storage와 coredump.ProcessSizeMax(/etc/systemd/coredump.conf), logind.StopIdleSessionSec(/etc/systemd/logind.conf)를 볼 수 있습니다. logind.StopIdleSessionSec은 초로 바꿔 비교하므로 `10min`과 `600s`는 600입니다. 드롭인(/etc/systemd/coredump.conf.d/*.conf 등)은 그 파일 뒤에 이름 순서로 읽고 마지막 줄을 봅니다. 기본값과 /etc 밖의 줄은 인정하지 않습니다. `core_dumps: "yes"`이면 커널이 코어 덤프를 전혀 저장하지 않을 때(kernel.core_pattern이 `|/bin/false`) 해당하지 않습니다. 실행 중인 systemd가 아니라 파일을 읽으므로, system.conf를 바꾸면 `systemctl daemon-reload` 뒤에, logind.conf를 바꾸면 systemd-logind를 재시작한 뒤에 적용됩니다. 어느 설정과 값인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. 컨테이너 이미지에는 해당하지 않습니다.
+매개변수 `setting`의 설정이 /etc에 있는 systemd 설정 파일에서 정확히 `value`의 값인지 확인합니다. system.CtrlAltDelBurstAction(/etc/systemd/system.conf), coredump.Storage와 coredump.ProcessSizeMax(/etc/systemd/coredump.conf), logind.StopIdleSessionSec(/etc/systemd/logind.conf)를 볼 수 있습니다. logind.StopIdleSessionSec은 초로 바꿔 비교하므로 `10min`과 `600s`는 600입니다. 드롭인(/etc/systemd/coredump.conf.d/*.conf 등)은 그 파일 뒤에 이름 순서로 읽고 마지막 줄을 봅니다. systemd는 `]`가 빠진 `[Login`, 섹션 이름 뒤의 주석, UTF-8이 아닌 글자처럼 잘못된 줄에서 읽기를 멈추므로, 그 뒤의 줄과 다음 파일은 세지 않습니다. 기본값과 /etc 밖의 줄은 인정하지 않습니다. `core_dumps: "yes"`이면 커널이 코어 덤프를 전혀 저장하지 않을 때(kernel.core_pattern이 `|/bin/false`) 해당하지 않습니다. 실행 중인 systemd가 아니라 파일을 읽으므로, system.conf를 바꾸면 `systemctl daemon-reload` 뒤에, logind.conf를 바꾸면 systemd-logind를 재시작한 뒤에 적용됩니다. 어느 설정과 값인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. 컨테이너 이미지에는 해당하지 않습니다.
 
 **이유.** 코어 덤프에는 프로그램의 메모리가 그대로 담겨 비밀번호나 키가 들어 있을 수 있습니다. 또 기본 설정의 systemd는 누군가 콘솔에서 Ctrl-Alt-Delete를 일곱 번 연달아 누르면 호스트를 바로 재시작하고, systemd-logind는 아무도 쓰지 않는 세션을 끝내지 않습니다.
 

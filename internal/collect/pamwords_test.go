@@ -320,7 +320,7 @@ func TestPAMContinuedBeforeBlank(t *testing.T) {
 		"another type":    {"login", "pam_deny.so\n", "pam_deny.so\nsession optional pam_x.so \\\n#\nsession optional pam_y.so\n", []string{"stacks.login"}},
 		"the next type":   {"login", "pam_deny.so\n", "pam_deny.so\nsession optional pam_x.so \\\n#\n", []string{"lockout.login", "stacks.login"}},
 		"an include":      {"login", "pam_deny.so\n", "pam_deny.so\nsession optional pam_x.so \\\n#\n@include common-password\n", []string{"lockout.login", "stacks.login"}},
-		"su":              {"su", "pam_rootok.so\n", "pam_rootok.so \\\n# only wheel may su\n", []string{"effective.su_wheel", "lockout.su", "stacks.su"}},
+		"su":              {"su", "pam_rootok.so\n", "pam_rootok.so \\\n# only wheel may su\n", []string{"effective.su_wheel", "effective.su_wheel_line", "lockout.su", "stacks.su"}},
 		"passwd":          {"passwd", "pam_pwquality.so\n", "pam_pwquality.so \\\n\n", []string{"effective.password_hash", "effective.password_rounds", "password_history", "password_quality", "stacks.passwd"}},
 		"nothing before":  {"su", "auth sufficient pam_rootok.so\n", "\\\n\nauth sufficient pam_rootok.so\n", nil},
 		"a continuation":  {"login", "pam_unix.so\n", "pam_unix.so \\\n  nodelay # not blank\n", nil},
