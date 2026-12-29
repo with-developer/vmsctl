@@ -199,7 +199,11 @@ func TestNoPlantedSecretInASTIGScan(t *testing.T) {
 			AddFile("/etc/resolv.conf", "search PLANTEDDOMAIN\nnameserver PLANTEDNAMESERVER\n", 0o644, 0, 0).
 			AddFile("/usr/lib/systemd/system/emergency.service", "[Service]\nExecStart=/usr/bin/shell --token=PLANTEDRECOVERY\n", 0o644, 0, 0).
 			AddFile("/usr/lib/systemd/system/rescue.service", "[Service]\nEnvironment=TOKEN=PLANTEDRESCUE\nExecStart=/usr/sbin/sulogin\n", 0o644, 0, 0).
-			AddFile("/usr/bin/x", "PLANTEDPROGRAM", 0o777, 1000, 1000)
+			AddFile("/usr/bin/x", "PLANTEDPROGRAM", 0o777, 1000, 1000).
+			AddFile("/etc/default/useradd", "INACTIVE=PLANTEDDAYS\n", 0o644, 0, 0).
+			AddFile("/home/alice/.bash_profile", "TOKEN=PLANTEDTOKEN PATH=/opt/tool/bin:$PATH\nexport PATH=$PATH:PLANTEDDIRECTORY\nPATH=/opt/$(vault read PLANTEDVAULT):$PATH\n", 0o600, 1000, 1000).
+			AddFile("/home/alice/.zshrc", "umask PLANTEDMASK\npath=(/opt/\"PLANTED LIST\" $path)\n", 0o600, 1000, 1000).
+			AddFile("/home/alice/.login", "umask 'PLANTEDLOGINMASK'\nsetenv PATH /opt/x?PLANTEDSETENV\n", 0o600, 1000, 1000)
 		res, err := e.Scan(context.Background(), hostfs.NewTestHost(host, nil, live), engine.Options{Profiles: stig})
 		if err != nil {
 			t.Fatal(err)
@@ -207,7 +211,9 @@ func TestNoPlantedSecretInASTIGScan(t *testing.T) {
 		doc := noPlanted(t, res)
 		want := []string{"own: gpgcheck is not a boolean (/etc/yum.repos.d/own.repo:5)", "/etc/yum.repos.d/bad.repo has a line that dnf does not take", "/etc/dnf/dnf.conf:2", "another address than root", "/etc/NetworkManager/NetworkManager.conf:2", "smtpd_client_restrictions is not set",
 			"the line `server` (/etc/chrony.conf:1): it has an option that chronyd does not know", "/srv/nfs (nfs4) is set up in /etc/systemd/system/srv-nfs.mount.d/o.conf:2 without nodev", "/mnt/removable (/etc/fstab:7) without noexec",
-			"/etc/ipsec.conf does not include it", "openssl_conf has a variable", "another value (/etc/crypto-policies/config)", "/usr/bin/x (mode 0777)", "imtcp at /etc/rsyslog.conf:1", "/etc/chrony.conf:2", "/etc/chrony.conf:3", "another program than sulogin", "/usr/lib/systemd/system/rescue.service:3", `AutomaticLoginEnable = \"another value\" (explicit)`}
+			"/etc/ipsec.conf does not include it", "openssl_conf has a variable", "another value (/etc/crypto-policies/config)", "/usr/bin/x (mode 0777)", "imtcp at /etc/rsyslog.conf:1", "/etc/chrony.conf:2", "/etc/chrony.conf:3", "another program than sulogin", "/usr/lib/systemd/system/rescue.service:3", `AutomaticLoginEnable = \"another value\" (explicit)`,
+			"/home/alice/.bashrc:2 sets the umask 022", "/home/alice/.bash_profile:1 adds /opt/tool/bin to PATH", "/home/alice/.bash_profile:2 adds a directory to PATH that is looked up in the current one", "/home/alice/.bashrc (0644", "/etc/default/useradd:1: useradd does not take the value",
+			"alice has a password hash of another method (yescrypt)"}
 		if live {
 			want = append(want, "/srv/nfs (nfs4) is mounted now without nodev", "tmpfs is mounted at /tmp now without nodev", "/etc/rsyslog.conf:3: an include that vmsctl does not follow")
 		} else {

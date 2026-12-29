@@ -1,0 +1,48 @@
+id: homes.startup-path
+version: 1
+title: Startup files of users only add directories of their own home to PATH
+title_ko: 사용자의 시작 파일이 자신의 홈 디렉터리만 PATH에 추가함
+severity: medium
+description: >-
+  Lists the statements in the files of the home directories whose name starts with a dot, and in ~/.bashrc.d, that put a directory outside of the home of the user into PATH, each one, whether a login gets
+  to it or not: another user's, the current one, and those of the system such as /usr/local/bin too. What PATH had before is fine. The files are those in /home and in the homes of the accounts that a
+  person may use, but not root's; what a startup file reads in the same home counts too. When a startup file cannot be read, or sets PATH in a way that only running it would tell, the result is ERROR. What another program or a file outside of the home adds is not seen.
+description_ko: >-
+  홈 디렉터리에서 이름이 점으로 시작하는 파일과 ~/.bashrc.d의 파일에 있는 명령 중에서 사용자의 홈 밖에 있는 디렉터리를 PATH에 넣는 것을 나열합니다. 로그인할 때 실제로 실행되는지는 따지지 않습니다. 다른 사용자의 디렉터리와 현재
+  디렉터리는 물론 /usr/local/bin 같은 시스템 디렉터리도 해당합니다. 원래의 PATH를 이어 쓰는 것은 문제없습니다. /home 아래와 사람이 쓸 수 있는 계정의 홈을 보며, root의 홈은 제외합니다. 시작 파일이 같은 홈 안에서 읽는 파일도 봅니다. 시작 파일을 읽을 수 없거나 실행해
+  봐야 값을 알 수 있으면 ERROR입니다. 다른 프로그램이나 홈 밖의 파일이 추가하는 것은 보지 않습니다.
+rationale: >-
+  A command is looked for in every directory of PATH, so whoever can write to one of them can put a program of their own there under the name of a command.
+rationale_ko: >-
+  명령은 PATH의 모든 디렉터리에서 찾으므로, 그중 한 곳에 쓸 수 있는 사람은 명령과 같은 이름으로 자기 프로그램을 놓아둘 수 있습니다.
+remediation: >-
+  Take the listed directories out of the startup files. When a mission or a service needs one, document it and waive the check for it (docs/usage.md).
+remediation_ko: >-
+  나열된 디렉터리를 시작 파일에서 빼세요. 업무에 꼭 필요한 디렉터리이면 그 사유를 기록하고 예외로 등록하세요(docs/usage.ko.md).
+violations:
+  over: user_files.path
+  as: s
+  where: "true"
+  key: s.source
+  text: >-
+    s.source + " " + s.problem
+  allow_empty: true
+tests:
+  - name: none
+    facts:
+      user_files: {path: []}
+    want: PASS
+  - name: a directory of the system
+    facts:
+      user_files: {path: [{problem: adds /opt/tool/bin to PATH, source: "/home/alice/.bashrc:3"}]}
+    want: FAIL
+  - name: one that cannot be told
+    input: incomplete
+    incomplete: [user_files]
+    facts:
+      user_files: {path: []}
+    want: ERROR
+  - name: accounts unreadable
+    input: unavailable
+    unavailable: [user_files]
+    want: ERROR

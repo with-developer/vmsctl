@@ -286,7 +286,7 @@ func TestHomesAboveIsBounded(t *testing.T) {
 	}
 	m.AddFile("/etc/passwd", "a:x:1:1::"+long+":/bin/sh\n", 0o644, 0, 0)
 	f, err = homesCollector{}.Collect(t.Context(), hostfs.NewTestHost(m, nil, false))
-	if err != nil || f.Complete || !strings.Contains(strings.Join(f.Skipped, " "), "more than 100 directories and links") {
+	if err != nil || accountsWhole(f) || !strings.Contains(strings.Join(f.Skipped, " "), "more than 100 directories and links") {
 		t.Errorf("err %v, complete %v, skipped %v", err, f.Complete, f.Skipped)
 	}
 }

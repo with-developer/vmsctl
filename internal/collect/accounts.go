@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"math"
 	"reflect"
 	"slices"
 	"strconv"
@@ -24,7 +25,7 @@ import (
 
 // All returns every collector, for engine.New.
 func All() []engine.Collector {
-	return []engine.Collector{accountsCollector{}, shadowCollector{}, loginDefsCollector{}, sysctlCollector{}, bootCollector{}, modulesCollector{}, cryptoPolicyCollector{}, desktopCollector{}, systemdConfCollector{}, limitsCollector{}, sudoCollector{}, sshdCollector{}, otherSSHCollector{}, snmpCollector{}, firewallCollector{}, macCollector{}, auditCollector{}, auditdCollector{}, updatesCollector{}, postfixCollector{}, bindCollector{}, nfsCollector{}, ftpCollector{}, sambaCollector{}, bannerCollector{}, rsyslogCollector{}, rsyslogRoutingCollector{}, chronyCollector{}, dnfCollector{}, networkManagerCollector{}, resolverCollector{}, mailAliasesCollector{}, recoveryModesCollector{}, pamCollector{}, shellEnvCollector{}, packagesCollector{}, servicesCollector{}, socketsCollector{}, filesystemCollector{}, systemFilesCollector{}, mountsCollector{}, homesCollector{}, rhostsCollector{}}
+	return []engine.Collector{accountsCollector{}, shadowCollector{}, loginDefsCollector{}, useraddCollector{}, sysctlCollector{}, bootCollector{}, modulesCollector{}, cryptoPolicyCollector{}, desktopCollector{}, systemdConfCollector{}, limitsCollector{}, sudoCollector{}, sshdCollector{}, otherSSHCollector{}, snmpCollector{}, firewallCollector{}, macCollector{}, auditCollector{}, auditdCollector{}, updatesCollector{}, postfixCollector{}, bindCollector{}, nfsCollector{}, ftpCollector{}, sambaCollector{}, bannerCollector{}, rsyslogCollector{}, rsyslogRoutingCollector{}, chronyCollector{}, dnfCollector{}, networkManagerCollector{}, resolverCollector{}, mailAliasesCollector{}, recoveryModesCollector{}, pamCollector{}, shellEnvCollector{}, packagesCollector{}, servicesCollector{}, socketsCollector{}, filesystemCollector{}, systemFilesCollector{}, mountsCollector{}, homesCollector{}, userFilesCollector{}, rhostsCollector{}}
 }
 
 // Accounts are the `accounts` facts: /etc/passwd and /etc/group.
@@ -78,6 +79,12 @@ type User struct {
 	Source   string `json:"source"`
 	// SharingUID are the names of the accounts with this UID, that of this one too, when it is not the only one.
 	SharingUID []string `json:"sharing_uid"`
+	// Interactive is true for an account that a person may use, as the STIG for RHEL 9 tells them: one with a login shell, and one with a
+	// UID of 1000 or more unless its shell is nologin (/bin/false counts).
+	Interactive bool `json:"interactive"`
+	// NoPrimaryGroup is true when no line of /etc/group has the GID of the account. A line for NIS is none. When /etc/group has a line that
+	// cannot be read, it is false, and the facts are not complete.
+	NoPrimaryGroup bool `json:"no_primary_group"`
 }
 
 // Group is one /etc/group entry.
@@ -86,6 +93,8 @@ type Group struct {
 	GID     int64    `json:"gid"`
 	Members []string `json:"members"`
 	Source  string   `json:"source"`
+	// SharingGID are the names of the groups with this GID, that of this one too, when it is not the only one. A line for NIS is no group.
+	SharingGID []string `json:"sharing_gid"`
 }
 
 // noLoginShells cannot be used to log in interactively.
@@ -94,10 +103,22 @@ var noLoginShells = map[string]bool{
 	"/sbin/shutdown": true, "/sbin/halt": true, "/bin/sync": true, "/usr/bin/sync": true,
 }
 
+// firstPersonUID is the lowest UID that useradd gives to an account that is not one of the system (UID_MIN of login.defs as installed). The
+// STIG for RHEL 9 has the number in its commands, whatever login.defs says.
+const (
+	firstPersonUID = 1000
+	overflowUID    = 65534 // nobody
+)
+
+// interactive is User.Interactive.
+func interactive(uid int64, shell string) bool {
+	return !noLoginShells[shell] || uid >= firstPersonUID && !strings.Contains(shell, "nologin")
+}
+
 type accountsCollector struct{}
 
 func (accountsCollector) Name() string          { return "accounts" }
-func (accountsCollector) Version() int          { return 3 }
+func (accountsCollector) Version() int          { return 4 }
 func (accountsCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (accountsCollector) Type() reflect.Type    { return reflect.TypeFor[Accounts]() }
 
@@ -113,6 +134,7 @@ func (accountsCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Fact
 		a.Users = append(a.Users, User{
 			Name: f[0], UID: uid, GID: gid, Home: f[5], Shell: f[6],
 			LoginShell: !noLoginShells[f[6]], Password: passwdField(f[1]), Source: src, SharingUID: []string{},
+			Interactive: interactive(uid, f[6]),
 		})
 		a.PasswordFields = append(a.PasswordFields, PasswordField{Name: f[0], Password: passwdField(f[1]), Source: src})
 		return nil
@@ -126,18 +148,23 @@ func (accountsCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Fact
 			a.PasswordFields = append(a.PasswordFields, PasswordField{Name: l.fields[0], Password: "hash", Source: l.source})
 		}
 	}
+	readable := len(skipped)
 	group, err := eachEntry(h.FS, "/etc/group", 4, func(f []string, src string) error {
 		gid, err := strconv.ParseInt(f[2], 10, 64)
 		if err != nil {
 			return errMalformed
 		}
-		a.Groups = append(a.Groups, Group{Name: f[0], GID: gid, Members: groupMembers(f[3]), Source: src})
+		a.Groups = append(a.Groups, Group{Name: f[0], GID: gid, Members: groupMembers(f[3]), Source: src, SharingGID: []string{}})
 		return nil
 	}, &skipped)
 	if err != nil {
 		return engine.Facts{}, err
 	}
 	a.DuplicateUIDs = sharedUIDs(a.Users)
+	shareGIDs(a.Groups)
+	if len(skipped) == readable {
+		findPrimaryGroups(a.Users, a.Groups)
+	}
 	a.Groups = withNISMembers(a.Groups, group.lines)
 	a.EmptyGroups = emptyGroups(a.Users, a.Groups)
 	out := engine.Facts{Value: a, Complete: len(skipped) == 0, Skipped: skipped, Notes: slices.Concat(
@@ -192,7 +219,7 @@ func withNISMembers(groups []Group, lines []nisLine) []Group {
 			if !ok {
 				i = len(groups)
 				at[gid] = i
-				groups = append(groups, Group{Name: l.fields[0], GID: gid, Members: []string{}, Source: l.source})
+				groups = append(groups, Group{Name: l.fields[0], GID: gid, Members: []string{}, Source: l.source, SharingGID: []string{}})
 			}
 			groups[i].Members = append(groups[i].Members, m)
 		}
@@ -250,6 +277,30 @@ func sharedUIDs(users []User) []SharedUID {
 		out = append(out, s)
 	}
 	return out
+}
+
+// shareGIDs tells each of the groups that share a GID the names of all of them.
+func shareGIDs(groups []Group) {
+	names := map[int64][]string{}
+	for _, g := range groups {
+		names[g.GID] = append(names[g.GID], g.Name)
+	}
+	for i := range groups {
+		if shared := names[groups[i].GID]; len(shared) > 1 {
+			groups[i].SharingGID = shared // one list for all, as for the UIDs
+		}
+	}
+}
+
+// findPrimaryGroups looks for the primary group of each account.
+func findPrimaryGroups(users []User, groups []Group) {
+	known := map[int64]bool{}
+	for _, g := range groups {
+		known[g.GID] = g.GID <= math.MaxUint32 // the C library takes no larger one
+	}
+	for i := range users {
+		users[i].NoPrimaryGroup = !known[users[i].GID]
+	}
 }
 
 // passwdField classifies the password field of /etc/passwd. A hash behind
@@ -390,6 +441,9 @@ type ShadowEntry struct {
 	// has a hash that no lock marker precedes: that password logs in, whatever
 	// State is.
 	SetInPasswd bool `json:"set_in_passwd"`
+	// System is true for an account of the system: all lines of /etc/passwd with its name have a UID below 1000 or that of nobody (65534).
+	// It is false for one that /etc/passwd does not have.
+	System bool `json:"system"`
 	// Aging fields in days; -1 when empty.
 	LastChange int64 `json:"last_change"`
 	// LastChangeInFuture is true when LastChange is after today (UTC, on the
@@ -407,7 +461,7 @@ type ShadowEntry struct {
 type shadowCollector struct{ now func() time.Time }
 
 func (shadowCollector) Name() string          { return "shadow" }
-func (shadowCollector) Version() int          { return 3 }
+func (shadowCollector) Version() int          { return 4 }
 func (shadowCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (shadowCollector) Type() reflect.Type    { return reflect.TypeFor[Shadow]() }
 
@@ -422,7 +476,7 @@ func (c shadowCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Fact
 		}
 		return engine.Facts{}, err
 	}
-	unshadowed, unseen, err := unshadowedAccounts(h.FS)
+	unshadowed, system, unseen, err := passwdAccounts(h.FS)
 	if err != nil {
 		return engine.Facts{}, err
 	}
@@ -446,7 +500,7 @@ func (c shadowCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Fact
 		inShadow[e.Name] = true
 		s.Entries = append(s.Entries, ShadowEntry{
 			Name: e.Name, State: e.State, Algorithm: e.Algorithm,
-			EmptyInPasswd: unshadowed[e.Name].field == "empty", SetInPasswd: unshadowed[e.Name].field == "hash",
+			EmptyInPasswd: unshadowed[e.Name].field == "empty", SetInPasswd: unshadowed[e.Name].field == "hash", System: system[e.Name],
 			LastChange: e.LastChange, LastChangeInFuture: e.LastChange > today,
 			MinDays: e.MinDays, MaxDays: e.MaxDays, WarnDays: e.WarnDays,
 			InactiveDays: e.InactiveDays, Expire: e.Expire,
@@ -456,13 +510,13 @@ func (c shadowCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Fact
 	for _, name := range slices.Sorted(maps.Keys(unshadowed)) {
 		if !inShadow[name] && unshadowed[name].field == "empty" {
 			s.Entries = append(s.Entries, ShadowEntry{
-				Name: name, State: "empty", EmptyInPasswd: true,
+				Name: name, State: "empty", EmptyInPasswd: true, System: system[name],
 				LastChange: -1, MinDays: -1, MaxDays: -1, WarnDays: -1, InactiveDays: -1, Expire: -1,
 				Source: unshadowed[name].source,
 			})
 		}
 	}
-	s.Root = []ShadowEntry{{Name: "root", State: "absent", LastChange: -1, MinDays: -1, MaxDays: -1, WarnDays: -1, InactiveDays: -1, Expire: -1, Source: "/etc/shadow"}}
+	s.Root = []ShadowEntry{{Name: "root", State: "absent", System: system["root"], LastChange: -1, MinDays: -1, MaxDays: -1, WarnDays: -1, InactiveDays: -1, Expire: -1, Source: "/etc/shadow"}}
 	if i := slices.IndexFunc(s.Entries, func(e ShadowEntry) bool { return e.Name == "root" }); i >= 0 {
 		s.Root = s.Entries[i : i+1 : i+1]
 	}
@@ -477,17 +531,21 @@ func (c shadowCollector) Collect(_ context.Context, h *hostfs.Host) (engine.Fact
 // decides whether a password logs in: "empty", or "hash" for one without a lock marker.
 type unshadowed struct{ field, source string }
 
-// unshadowedAccounts returns the accounts whose password is not in /etc/shadow.
+// passwdAccounts returns the accounts whose password is not in /etc/shadow, and which accounts are of the system (ShadowEntry.System).
 // pam_unix and su look there only when the field in /etc/passwd is "x", so
 // what these accounts have there does not count. The first line of a name
 // counts, as in glibc. Lines that glibc does not read as an account (fewer than
 // three fields) do not, nor do the "+" and "-" lines of NIS. unseen is that of the lines (nisLines).
-func unshadowedAccounts(fsys hostfs.FS) (accounts map[string]unshadowed, unseen string, err error) {
+func passwdAccounts(fsys hostfs.FS) (accounts map[string]unshadowed, system map[string]bool, unseen string, err error) {
 	found := map[string]unshadowed{}
+	system = map[string]bool{}
 	seen := map[string]bool{}
 	var ignored []string
 	nis, err := eachEntry(fsys, "/etc/passwd", 7, func(f []string, src string) error {
 		name := f[0]
+		uid, err1 := strconv.ParseUint(f[2], 10, 32)
+		before, again := system[name]
+		system[name] = (before || !again) && err1 == nil && (uid < firstPersonUID || uid == overflowUID)
 		if seen[name] {
 			return nil
 		}
@@ -496,13 +554,12 @@ func unshadowedAccounts(fsys hostfs.FS) (accounts map[string]unshadowed, unseen 
 			found[name] = unshadowed{field, src}
 		}
 		// glibc passes over a line without a UID and a GID: a later one can count.
-		_, err1 := strconv.ParseUint(f[2], 10, 32)
 		_, err2 := strconv.ParseUint(f[3], 10, 32)
 		seen[name] = err1 == nil && err2 == nil
 		return nil
 	}, &ignored)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, "", err
+		return nil, nil, "", err
 	}
-	return found, nis.unseen, nil
+	return found, system, nis.unseen, nil
 }

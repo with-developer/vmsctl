@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -55,9 +56,14 @@ func TestHomes(t *testing.T) {
 
 	// What cannot be observed makes the facts incomplete.
 	f, err = homesCollector{}.Collect(context.Background(), hostfs.NewTestHost(m.SetError("/home/alice", fs.ErrPermission), nil, false))
-	if err != nil || f.Complete {
-		t.Errorf("complete %v, err %v", f.Complete, err)
+	if err != nil || accountsWhole(f) {
+		t.Errorf("partial %v, err %v", f.Partial, err)
 	}
+}
+
+// accountsWhole reports whether homes.accounts has all there is.
+func accountsWhole(f engine.Facts) bool {
+	return f.Complete && !slices.Contains(f.Partial, "accounts")
 }
 
 // A startup file linked to /dev/null is blanked, not world-writable; shared
@@ -129,8 +135,8 @@ func TestHomesOneUnreadableFileDoesNotHideTheRest(t *testing.T) {
 		AddSymlink("/home/alice/.bashrc", "/home/alice/.bashrc").
 		AddFile("/home/alice/.zshrc", "", 0o666, 1000, 1000)
 	f, err := homesCollector{}.Collect(context.Background(), hostfs.NewTestHost(m, nil, false))
-	if err != nil || f.Complete {
-		t.Fatalf("complete %v, err %v", f.Complete, err)
+	if err != nil || accountsWhole(f) {
+		t.Fatalf("partial %v, err %v", f.Partial, err)
 	}
 	if len(f.Skipped) != 2 {
 		t.Errorf("skipped = %v, want both files", f.Skipped)
@@ -154,9 +160,9 @@ func TestHomesCancelled(t *testing.T) {
 // startupOf is what the collector finds for alice, whose home is /home/alice, as "path uid mode", and what it could not see.
 func startupOf(t *testing.T, m *hostfs.MemFS) (files, skipped []string) {
 	t.Helper()
-	m.AddFile("/etc/passwd", "alice:x:1000:1000::/home/alice:/bin/bash\n", 0o644, 0, 0).AddDir("/home/alice", 0o700, 1000, 1000)
+	m.AddFile("/etc/passwd", "alice:x:1000:1000::/home/alice:/bin/bash\n", 0o644, 0, 0).AddDir("/home/alice", 0o700, 1000, 1000).AddFile("/home/alice/notes", "", 0o600, 1000, 1000)
 	f, err := homesCollector{}.Collect(context.Background(), hostfs.NewTestHost(m, nil, false))
-	if err != nil || f.Complete != (len(f.Skipped) == 0) {
+	if err != nil || accountsWhole(f) != (len(f.Skipped) == 0) {
 		t.Fatalf("err %v, complete %v, skipped %v", err, f.Complete, f.Skipped)
 	}
 	for _, sf := range f.Value.(*Homes).Accounts[0].StartupFiles {
@@ -282,8 +288,8 @@ func TestHomesAreBounded(t *testing.T) {
 		return f, files, fsys.stats
 	}
 
-	f, files, stats := collect(func(i int) string { return fmt.Sprintf("/h/%d/..", i) }, nil)
-	if !f.Complete || files != perDir+1 || stats > 200 {
+	f, files, stats := collect(func(i int) string { return "/h" + strings.Repeat("/", i) }, nil)
+	if !accountsWhole(f) || files != perDir+1 || stats > 200 {
 		t.Errorf("one home of many names: complete %v (%v), %d files, %d stats", f.Complete, f.Skipped, files, stats)
 	}
 
@@ -292,7 +298,7 @@ func TestHomesAreBounded(t *testing.T) {
 			m.AddSymlink(fmt.Sprintf("/l/%d", i), "/h")
 		}
 	})
-	if f.Complete || len(f.Skipped) != 1 || !strings.Contains(f.Skipped[0], "more than 500 startup files") || files != limit || stats > 10*accounts {
+	if accountsWhole(f) || len(f.Skipped) != 1 || !strings.Contains(f.Skipped[0], "more than 500 startup files") || files != limit || stats > 10*accounts {
 		t.Errorf("links to one home: complete %v (%v), %d files, %d stats", f.Complete, f.Skipped, files, stats)
 	}
 
@@ -305,7 +311,7 @@ func TestHomesAreBounded(t *testing.T) {
 			m.AddFile(fmt.Sprintf("/e/%d/.profile", i), "", 0o644, 0, 0)
 		}
 	})
-	if !f.Complete || files != limit {
+	if !accountsWhole(f) || files != limit {
 		t.Errorf("as many startup files as allowed: complete %v (%v), %d files", f.Complete, f.Skipped, files)
 	}
 
@@ -316,7 +322,7 @@ func TestHomesAreBounded(t *testing.T) {
 			m.AddDir(dir, 0o755, 0, 0).AddSymlink(dir+"/.bashrc", dir+"/.bashrc")
 		}
 	})
-	if f.Complete || len(f.Skipped) != maxHomeProblems+1 || !strings.HasPrefix(f.Skipped[maxHomeProblems], "more of the homes") {
+	if accountsWhole(f) || len(f.Skipped) != maxHomeProblems+1 || !strings.HasPrefix(f.Skipped[maxHomeProblems], "more of the homes") {
 		t.Errorf("links to themselves: complete %v, %d problems", f.Complete, len(f.Skipped))
 	}
 }
@@ -356,5 +362,75 @@ func TestHomesNotLookedAt(t *testing.T) {
 				t.Errorf("%s (%s), want %s with %q and without %q", c.Status, says, tt.want, tt.says, tt.not)
 			}
 		})
+	}
+}
+
+// TestHomeControls has what the STIG for RHEL 9 asks of home directories, from the files to the result.
+func TestHomeControls(t *testing.T) {
+	checks := []string{"homes.group", "homes.closed-to-others", "homes.dot-files-mode", "homes.startup-umask", "homes.startup-path"}
+	well := func() *hostfs.MemFS {
+		return hostfs.NewMemFS().AddFile("/etc/os-release", "ID=rocky\nVERSION_ID=\"9.6\"\n", 0o644, 0, 0).AddFile("/etc/passwd", "root:x:0:0:root:/root:/bin/bash\nann:x:1000:1000::/home/ann:/bin/bash\n", 0o644, 0, 0).
+			AddDir("/root", 0o550, 0, 0).AddFile("/root/.bashrc", "", 0o600, 0, 0).AddDir("/home/ann", 0o700, 1000, 1000).AddFile("/home/ann/.bashrc", "", 0o600, 1000, 1000)
+	}
+	without := func(home string) *hostfs.MemFS {
+		return hostfs.NewMemFS().AddFile("/etc/os-release", "ID=rocky\nVERSION_ID=\"9.6\"\n", 0o644, 0, 0).AddFile("/etc/passwd", "root:x:0:0:root:/root:/bin/bash\nann:x:1000:1000::/home/ann:/bin/bash\n", 0o644, 0, 0).
+			AddDir("/root", 0o550, 0, 0).AddFile("/root/.bashrc", "", 0o600, 0, 0).AddDir(home, 0o755, 0, 0)
+	}
+	const pass, fail, unsure = "PASS PASS PASS PASS PASS", "FAIL FAIL PASS PASS PASS", "ERROR ERROR ERROR ERROR ERROR"
+	for _, tt := range []struct {
+		name string
+		m    *hostfs.MemFS
+		live bool
+		want string
+	}{
+		{"all is well", well(), true, pass},
+		{"all is well in a mounted root", well(), false, pass},
+		{"another group, open to others", well().AddDir("/home/ann", 0o755, 1000, 0), true, fail},
+		{"loose files", well().AddFile("/home/ann/.bashrc", "umask 022\nPATH=/opt/x\n", 0o644, 1000, 1000), true, "PASS PASS FAIL FAIL FAIL"},
+		{"no home", without("/home"), true, pass},
+		{"no home in a mounted root", without("/home"), false, unsure},
+		{"an empty home in a mounted root", without("/home/ann"), false, unsure},
+		{"no home, and another there, in a mounted root", without("/home/bob"), false, pass},
+	} {
+		got := scanProfile(t, hostfs.NewTestHost(tt.m, nil, tt.live), "stig-rhel9")
+		var statuses []string
+		for _, c := range checks {
+			statuses = append(statuses, string(got[c].Status))
+		}
+		if s := strings.Join(statuses, " "); s != tt.want {
+			t.Errorf("%s: %s, want %s; %s", tt.name, s, tt.want, got["homes.group"].Reason)
+		}
+	}
+	// A startup file that is not looked at says nothing about the home itself, and leaves the check of startup files undecided.
+	for name, tt := range map[string]struct {
+		m                 *hostfs.MemFS
+		directory, inside engine.Status // homes.exists, homes.group and homes.closed-to-others; homes.startup-files and homes.owner-perms
+	}{
+		"nothing special":                {well(), "PASS", "PASS"},
+		"a link of the user":             {well().AddFile("/home/ann/dot/bashrc", "", 0o666, 1000, 1000).AddSymlink("/home/ann/.bashrc", "dot/bashrc").SetOwner("/home/ann/.bashrc", 1000, 1000), "PASS", "ERROR"},
+		"a link of the user, for ~/.ssh": {well().AddFile("/home/ann/d/rc", "", 0o600, 1000, 1000).AddSymlink("/home/ann/.ssh", "d").SetOwner("/home/ann/.ssh", 1000, 1000), "PASS", "ERROR"},
+		"a startup directory not listed": {well().AddDir("/home/ann/.bashrc.d", 0o700, 1000, 1000).SetError("/home/ann/.bashrc.d", fs.ErrPermission), "PASS", "ERROR"},
+		"a .. in the path": {well().AddFile("/etc/passwd", "root:x:0:0:root:/root:/bin/bash\nann:x:1000:1000::/srv/l/../ann:/bin/bash\n", 0o644, 0, 0).
+			AddDir("/srv/ann", 0o700, 1000, 1000).AddDir("/data/x", 0o755, 0, 0).AddDir("/data/ann", 0o777, 0, 0).AddSymlink("/srv/l", "/data/x"), "ERROR", "ERROR"},
+		"a .. in the path of a service":    {well().AddFile("/etc/passwd", "root:x:0:0:root:/root:/bin/bash\nann:x:1000:1000::/home/ann:/bin/bash\nsvc:x:14:14::/var/lib/x/../y:/sbin/nologin\n", 0o644, 0, 0), "PASS", "PASS"},
+		"a home behind a link of the user": {without("/home/bob").AddDir("/data/ann", 0o700, 1000, 1000).AddSymlink("/home/ann", "/data/ann").SetOwner("/home/ann", 1000, 1000), "ERROR", "ERROR"},
+	} {
+		got := scanProfile(t, hostfs.NewTestHost(tt.m, nil, true), "stig-rhel9")
+		for _, c := range []string{"homes.exists", "homes.group", "homes.closed-to-others"} {
+			if got[c].Status != tt.directory {
+				t.Errorf("%s: %s is %s (%s), want %s", name, c, got[c].Status, got[c].Reason, tt.directory)
+			}
+		}
+		got = scanChecks(t, builtinEngine(t), hostfs.NewTestHost(tt.m, nil, true))
+		for _, c := range []string{"homes.startup-files", "homes.owner-perms"} {
+			if got[c].Status != tt.inside {
+				t.Errorf("%s: %s is %s (%s), want %s", name, c, got[c].Status, got[c].Reason, tt.inside)
+			}
+		}
+	}
+	image := hostfs.NewTestHost(without("/home"), nil, false)
+	image.Image = true
+	if got := scanProfile(t, image, "stig-rhel9")["homes.group"]; got.Status != "PASS" {
+		t.Errorf("an image: %s (%s)", got.Status, got.Reason)
 	}
 }

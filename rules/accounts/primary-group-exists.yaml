@@ -1,0 +1,53 @@
+id: accounts.primary-group-exists
+version: 1
+title: The primary group of every account exists
+title_ko: 모든 계정의 기본 그룹이 있음
+severity: medium
+description: >-
+  Lists the accounts of /etc/passwd whose primary group (the GID there) is not in /etc/group, as `pwck -r` does: those with a login shell, and
+  those with a UID of 1000 or more whose shell is not nologin. A group that only a directory service (SSSD, LDAP, NIS) has is not in /etc/group either.
+description_ko: >-
+  /etc/passwd에 적힌 기본 그룹(GID)이 /etc/group에 없는 계정을 `pwck -r`처럼 나열합니다. 로그인 셸이 있는 계정과, UID가 1000 이상이면서 셸이 nologin이 아닌 계정이
+  대상입니다. 디렉터리 서비스(SSSD, LDAP, NIS)에만 있는 그룹도 /etc/group에는 없으므로 나열합니다.
+rationale: >-
+  Whoever creates a group later can get this GID for it, and its members then have the files of the account.
+rationale_ko: >-
+  나중에 만든 그룹이 이 GID를 받으면 그 그룹의 구성원이 이 계정의 파일에 접근하게 됩니다.
+remediation: >-
+  Create the group (`groupadd -g <GID> <name>`), or give the account another primary group (`usermod -g <group> <user>`).
+remediation_ko: >-
+  그룹을 만들거나(`groupadd -g GID 이름`), 계정의 기본 그룹을 바꾸세요(`usermod -g 그룹 사용자`).
+violations:
+  over: accounts.users
+  as: u
+  where: u.interactive && u.no_primary_group
+  key: u.name
+  text: >-
+    u.name + " has the GID " + string(u.gid) + ", which no group in /etc/group has"
+tests:
+  - name: every group exists
+    facts:
+      accounts: {users: [{name: root, uid: 0, interactive: true}, {name: alice, uid: 1000, gid: 1000, interactive: true}]}
+    want: PASS
+  - name: a group that is gone
+    facts:
+      accounts: {users: [{name: root, uid: 0, interactive: true}, {name: alice, uid: 1000, gid: 1500, interactive: true, no_primary_group: true}]}
+    want: FAIL
+  - name: of an account that nobody logs in to
+    facts:
+      accounts: {users: [{name: root, uid: 0, interactive: true}, {name: app, uid: 990, gid: 991, no_primary_group: true}]}
+    want: PASS
+  - name: no accounts at all
+    facts:
+      accounts: {users: []}
+    want: ERROR
+  - name: a file with a line that cannot be read
+    input: incomplete
+    incomplete: [accounts]
+    facts:
+      accounts: {users: [{name: alice, uid: 1000, gid: 1000, interactive: true}]}
+    want: ERROR
+  - name: accounts unreadable
+    input: unavailable
+    unavailable: [accounts]
+    want: ERROR

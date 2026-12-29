@@ -120,7 +120,7 @@ login과 (SSH 서버가 있으면) sshd의 PAM 스택이 pam_faillock이나 pam_
 
 기존 계정의 비밀번호가 만료됨 — 심각도 중간, 위반하는 것을 나열합니다.
 
-/etc/shadow에서 해당 계정 자신의 최대 사용 기간이 비어 있거나 0이거나 `max_days`보다 큰 비밀번호 계정을 나열합니다. login.defs의 값은 그 값을 정한 뒤에 만든 계정에만 적용되므로, 이미 있던 계정(많은 시스템에서 root는 99999를 유지합니다)은 여전히 만료되지 않을 수 있습니다. 사용 기간은 마지막 변경일부터 세므로, 변경일이 미래이거나(그날까지 기간이 흐르지 않습니다) 비어 있는 계정도 나열합니다. 변경일이 비어 있으면 shadow(5)상으로는 사용 기간 제한이 꺼지지만, 실제 로그인 동작은 PAM 버전에 따라 다릅니다. RHEL 9 이후, Debian 13, Ubuntu 26.04에서는 비밀번호가 만료되지 않고, RHEL 8, Debian 12, Ubuntu 24.04 같은 이전 버전에서는 다음 로그인 때 새 비밀번호를 요구합니다. 변경일이 0이면 다음 로그인 때 비밀번호를 바꿔야 한다는 뜻이므로 문제가 없습니다.
+/etc/shadow에서 해당 계정 자신의 최대 사용 기간이 비어 있거나 0이거나 `max_days`보다 큰 비밀번호 계정을 나열합니다. login.defs의 값은 그 값을 정한 뒤에 만든 계정에만 적용되므로, 이미 있던 계정(많은 시스템에서 root는 99999를 유지합니다)은 여전히 만료되지 않을 수 있습니다. 사용 기간은 마지막 변경일부터 세므로, 변경일이 미래이거나(그날까지 기간이 흐르지 않습니다) 비어 있는 계정도 나열합니다. 변경일이 비어 있으면 shadow(5)상으로는 사용 기간 제한이 꺼지지만, 실제 로그인 동작은 PAM 버전에 따라 다릅니다. RHEL 9 이후, Debian 13, Ubuntu 26.04에서는 비밀번호가 만료되지 않고, RHEL 8, Debian 12, Ubuntu 24.04 같은 이전 버전에서는 다음 로그인 때 새 비밀번호를 요구합니다. 변경일이 0이면 다음 로그인 때 비밀번호를 바꿔야 한다는 뜻이므로 문제가 없습니다. `locked: "yes"`이면 잠긴 계정이라도 시스템 계정이 아닌 것(UID 1000 이상이거나 /etc/passwd에 없는 계정)은 잠금이 풀릴 수 있으므로 함께 봅니다.
 
 **이유.** 바뀌지 않는 비밀번호는 그것을 알아낸 사람에게 계속 쓸모가 있습니다.
 
@@ -128,6 +128,7 @@ login과 (SSH 서버가 있으면) sshd의 PAM 스택이 pam_faillock이나 pam_
 
 **매개변수** (설명은 영어).
 
+- `locked` (string, 기본값 `no`): yes: the locked accounts of people count too
 - `max_days` (int, 기본값 `90`, 더 낮을수록 엄격): Maximum password age in days
 
 #### `accounts.password-min-length`
@@ -1008,7 +1009,7 @@ passwd 서비스가 최근 `remember`개의 비밀번호를 거부하는지, roo
 
 기존 계정의 비밀번호가 만료됨 — 심각도 중간, 위반하는 것을 나열합니다.
 
-/etc/shadow에서 해당 계정 자신의 최대 사용 기간이 비어 있거나 0이거나 `max_days`보다 큰 비밀번호 계정을 나열합니다. login.defs의 값은 그 값을 정한 뒤에 만든 계정에만 적용되므로, 이미 있던 계정(많은 시스템에서 root는 99999를 유지합니다)은 여전히 만료되지 않을 수 있습니다. 사용 기간은 마지막 변경일부터 세므로, 변경일이 미래이거나(그날까지 기간이 흐르지 않습니다) 비어 있는 계정도 나열합니다. 변경일이 비어 있으면 shadow(5)상으로는 사용 기간 제한이 꺼지지만, 실제 로그인 동작은 PAM 버전에 따라 다릅니다. RHEL 9 이후, Debian 13, Ubuntu 26.04에서는 비밀번호가 만료되지 않고, RHEL 8, Debian 12, Ubuntu 24.04 같은 이전 버전에서는 다음 로그인 때 새 비밀번호를 요구합니다. 변경일이 0이면 다음 로그인 때 비밀번호를 바꿔야 한다는 뜻이므로 문제가 없습니다.
+/etc/shadow에서 해당 계정 자신의 최대 사용 기간이 비어 있거나 0이거나 `max_days`보다 큰 비밀번호 계정을 나열합니다. login.defs의 값은 그 값을 정한 뒤에 만든 계정에만 적용되므로, 이미 있던 계정(많은 시스템에서 root는 99999를 유지합니다)은 여전히 만료되지 않을 수 있습니다. 사용 기간은 마지막 변경일부터 세므로, 변경일이 미래이거나(그날까지 기간이 흐르지 않습니다) 비어 있는 계정도 나열합니다. 변경일이 비어 있으면 shadow(5)상으로는 사용 기간 제한이 꺼지지만, 실제 로그인 동작은 PAM 버전에 따라 다릅니다. RHEL 9 이후, Debian 13, Ubuntu 26.04에서는 비밀번호가 만료되지 않고, RHEL 8, Debian 12, Ubuntu 24.04 같은 이전 버전에서는 다음 로그인 때 새 비밀번호를 요구합니다. 변경일이 0이면 다음 로그인 때 비밀번호를 바꿔야 한다는 뜻이므로 문제가 없습니다. `locked: "yes"`이면 잠긴 계정이라도 시스템 계정이 아닌 것(UID 1000 이상이거나 /etc/passwd에 없는 계정)은 잠금이 풀릴 수 있으므로 함께 봅니다.
 
 **이유.** 바뀌지 않는 비밀번호는 그것을 알아낸 사람에게 계속 쓸모가 있습니다.
 
@@ -1016,6 +1017,7 @@ passwd 서비스가 최근 `remember`개의 비밀번호를 거부하는지, roo
 
 **매개변수** (설명은 영어).
 
+- `locked` (string, 기본값 `no`): yes: the locked accounts of people count too
 - `max_days` (int, 기본값 `90`, 더 낮을수록 엄격): Maximum password age in days
 
 #### `accounts.password-min-age`
@@ -1948,7 +1950,7 @@ OpenSSH가 아닌 SSH 서버(dropbear, tinysshd, lshd, wolfsshd, Tectia)를 syst
 
 **조치 방법.** 필요 없는 서버라면 끄고, 필요하다면 점검 항목이 요구하는 대로 설정하세요. dropbear는 설정을 옵션으로 받습니다(Debian과 Ubuntu에서는 /etc/default/dropbear). `-w`는 root 로그인을, `-s`는 비밀번호 로그인을 거부하고, `-T`는 인증 시도 횟수를 제한하고, `-I`는 유휴 연결을 끊습니다. tinysshd는 비밀번호 로그인이 없지만 root가 키로 로그인할 수 있습니다.
 
-## stig-rhel9 (리비전 5)
+## stig-rhel9 (리비전 6)
 
 Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 
@@ -2055,6 +2057,8 @@ Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 | RHEL-09-232025 | 중간 | /var/log를 다른 사용자가 쓸 수 없음(0755 이하) | [`files.path-perms`](#filespath-perms) |
 | RHEL-09-232030 | 중간 | /var/log/messages를 아무나 읽을 수 없음(0640 이하) | [`files.path-perms`](#filespath-perms) |
 | RHEL-09-232035 | 중간 | 감사 도구와 rsyslogd를 다른 사용자가 쓸 수 없음(0755 이하) | [`files.path-perms`](#filespath-perms) |
+| RHEL-09-232045 | 중간 | 홈 디렉터리의 시작 파일을 다른 사용자가 볼 수 없음(0740 이하) | [`homes.dot-files-mode`](#homesdot-files-mode) |
+| RHEL-09-232050 | 중간 | 홈 디렉터리를 다른 사용자가 볼 수 없음(0750 이하) | [`homes.closed-to-others`](#homesclosed-to-others) |
 | RHEL-09-232055 | 중간 | /etc/group을 다른 사용자가 쓸 수 없음(0644 이하) | [`files.path-perms`](#filespath-perms) |
 | RHEL-09-232060 | 중간 | /etc/group-를 다른 사용자가 쓸 수 없음(0644 이하) | [`files.path-perms`](#filespath-perms) |
 | RHEL-09-232065 | 중간 | /etc/gshadow에 root만 접근할 수 있음(모드 0000) | [`files.path-perms`](#filespath-perms) |
@@ -2186,15 +2190,23 @@ Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 | RHEL-09-291010 | 중간 | USB 저장 장치 커널 모듈을 불러올 수 없음 | [`kernel.module-blocked`](#kernelmodule-blocked) |
 | RHEL-09-291035 | 중간 | 블루투스 커널 모듈을 불러올 수 없음 | [`kernel.module-blocked`](#kernelmodule-blocked) |
 | RHEL-09-411010 | 중간 | 새 비밀번호가 180일 뒤에 만료됨 | [`accounts.password-max-age`](#accountspassword-max-age) |
+| RHEL-09-411015 | 중간 | 기존 계정의 비밀번호가 180일 안에 만료됨 | [`accounts.password-max-age-existing`](#accountspassword-max-age-existing), [`accounts.passwd-no-hashes`](#accountspasswd-no-hashes) |
 | RHEL-09-411020 | 중간 | 새 계정에 홈 디렉터리가 만들어짐 | [`accounts.login-defs-setting`](#accountslogin-defs-setting) |
+| RHEL-09-411025 | 중간 | 사용자의 시작 파일이 umask를 077보다 느슨하게 정하지 않음 | [`homes.startup-umask`](#homesstartup-umask) |
 | RHEL-09-411030 | 중간 | 계정마다 고유한 UID를 가짐 | [`accounts.unique-uids`](#accountsunique-uids) |
 | RHEL-09-411035 | 중간 | 시스템 계정에 로그인 셸이 없음 | [`accounts.system-account-shells`](#accountssystem-account-shells) |
+| RHEL-09-411045 | 중간 | 모든 계정의 기본 그룹이 있음 | [`accounts.primary-group-exists`](#accountsprimary-group-exists) |
+| RHEL-09-411050 | 중간 | 새 계정이 비밀번호 만료 뒤 35일 안에 비활성화됨 | [`accounts.useradd-inactive`](#accountsuseradd-inactive) |
+| RHEL-09-411055 | 중간 | 사용자의 시작 파일이 자신의 홈 디렉터리만 PATH에 추가함 | [`homes.startup-path`](#homesstartup-path) |
+| RHEL-09-411060 | 중간 | 사용자 계정마다 /etc/passwd에 홈 디렉터리가 지정됨 | [`accounts.home-assigned`](#accountshome-assigned) |
 | RHEL-09-411065 | 중간 | 로그인할 수 있는 모든 계정의 홈 디렉터리가 있음 | [`homes.exists`](#homesexists) |
+| RHEL-09-411070 | 중간 | 홈 디렉터리의 그룹이 계정의 기본 그룹임 | [`homes.group`](#homesgroup) |
 | RHEL-09-411075 | 중간 | 로그인에 세 번 실패하면 계정이 잠김 | [`accounts.lockout-setting`](#accountslockout-setting) |
 | RHEL-09-411080 | 중간 | faillock.conf가 로그인 실패로 인한 잠금을 root에도 적용함 | [`accounts.lockout-setting`](#accountslockout-setting) |
 | RHEL-09-411085 | 중간 | 로그인 실패를 최대 15분 동안 합쳐서 셈 | [`accounts.lockout-setting`](#accountslockout-setting) |
 | RHEL-09-411090 | 중간 | 잠긴 계정이 관리자가 풀 때까지 잠겨 있음 | [`accounts.lockout-setting`](#accountslockout-setting) |
 | RHEL-09-411100 | 높음 | UID 0인 계정이 root뿐임 | [`accounts.uid0-only-root`](#accountsuid0-only-root) |
+| RHEL-09-411110 | 중간 | 그룹마다 고유한 GID를 가짐 | [`accounts.unique-gids`](#accountsunique-gids) |
 | RHEL-09-412040 | 낮음 | 계정 하나의 동시 세션이 10개 이하임 | [`accounts.login-limit`](#accountslogin-limit) |
 | RHEL-09-412045 | 중간 | 실패한 로그인에 쓰인 사용자 이름을 기록함 | [`accounts.lockout-setting`](#accountslockout-setting) |
 | RHEL-09-412050 | 중간 | login.defs가 콘솔 로그인 실패 뒤 4초 이상 기다리게 함 | [`accounts.login-defs-setting`](#accountslogin-defs-setting) |
@@ -2213,6 +2225,7 @@ Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 | RHEL-09-611065 | 중간 | 비밀번호에 소문자가 있음 | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
 | RHEL-09-611070 | 중간 | 비밀번호에 숫자가 있음 | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
 | RHEL-09-611075 | 중간 | 비밀번호를 하루 안에 다시 바꿀 수 없음 | [`accounts.password-min-age`](#accountspassword-min-age) |
+| RHEL-09-611080 | 중간 | 기존 계정이 비밀번호를 하루 안에 다시 바꿀 수 없음 | [`accounts.password-min-age-existing`](#accountspassword-min-age-existing), [`accounts.passwd-no-hashes`](#accountspasswd-no-hashes) |
 | RHEL-09-611085 | 중간 | 비밀번호 없이 쓰는 sudo 규칙이 없음 | [`accounts.sudo-no-line`](#accountssudo-no-line) |
 | RHEL-09-611090 | 중간 | 비밀번호가 15자 이상임 | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
 | RHEL-09-611100 | 중간 | 비밀번호에 특수문자가 있음 | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
@@ -2319,12 +2332,23 @@ Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 | RHEL-09-654270 | 중간 | 감사 기록에 남는 로그인 사용자를 바꿀 수 없음 | [`audit.rules-setting`](#auditrules-setting) |
 | RHEL-09-654275 | 중간 | 재부팅하기 전에는 감사 규칙을 바꿀 수 없음 | [`audit.rules-setting`](#auditrules-setting) |
 | RHEL-09-671010 | 높음 | 커널이 FIPS 모드로 동작함 | [`kernel.fips-enabled`](#kernelfips-enabled) |
+| RHEL-09-671015 | 중간 | 저장된 비밀번호가 모두 SHA-512로 해시됨 | [`accounts.password-hash-only`](#accountspassword-hash-only), [`accounts.passwd-no-hashes`](#accountspasswd-no-hashes) |
 | RHEL-09-671020 | 높음 | Libreswan이 시스템 전체 암호 정책을 사용함 | [`services.uses-crypto-policy`](#servicesuses-crypto-policy) |
 | RHEL-09-672020 | 높음 | FIPS 암호 정책을 덮어쓰는 것이 없음 | [`services.crypto-policy-unchanged`](#servicescrypto-policy-unchanged) |
 | RHEL-09-672050 | 높음 | BIND가 시스템 전체 암호 정책을 사용함 | [`services.bind-crypto-policy`](#servicesbind-crypto-policy) |
 | RHEL-09-672055 | 높음 | OpenSSL이 시스템 전체 암호 정책을 사용함 | [`services.uses-crypto-policy`](#servicesuses-crypto-policy) |
 
 ### 점검
+
+#### `accounts.home-assigned`
+
+사용자 계정마다 /etc/passwd에 자신의 홈 디렉터리가 지정됨 — 심각도 중간, 위반하는 것을 나열합니다.
+
+/etc/passwd의 홈 디렉터리가 비어 있거나, 전체 경로가 아니거나, "/"인 계정을 나열합니다. 로그인 셸이 있는 계정과, UID가 1000 이상이면서 셸이 nologin이 아닌 계정이 대상입니다. 디렉터리가 실제로 있는지는 다른 점검(homes.exists)이 봅니다.
+
+**이유.** 홈 디렉터리가 없으면 사용자가 "/"에서 시작하고, 파일과 설정을 다른 사용자로부터 지킬 곳이 없습니다.
+
+**조치 방법.** 계정에 홈 디렉터리를 지정하거나(`usermod -d /home/사용자 사용자` 다음 `mkhomedir_helper 사용자`), 계정을 삭제하세요.
 
 #### `accounts.lockout-setting`
 
@@ -2382,6 +2406,30 @@ limits.conf가 모든 로그인을 점검 항목이 요구하는 대로 제한�
 
 **조치 방법.** 나열된 계정마다 비밀번호를 정하거나(`passwd 사용자`) 잠그세요(`passwd -l 사용자`). /etc/passwd의 필드가 비어 있으면 먼저 `pwconv`를 실행해 비밀번호를 /etc/shadow에서 관리하게 하세요. PAM 설정의 pam_unix 줄에서 `nullok`을 지우면 빈 비밀번호를 거부합니다.
 
+#### `accounts.passwd-no-hashes`
+
+/etc/passwd에 비밀번호 해시나 빈 비밀번호 없음 — 심각도 높음, 위반하는 것을 나열합니다.
+
+/etc/passwd의 비밀번호 필드가 /etc/shadow를 가리키는 "x"가 아니라 해시이거나 비어 있는 계정을 나열합니다. 잠금 표시 뒤에 적은 메모("!DISABLED-20261225")는 해시로 보지 않습니다. NIS용 줄("+user:...")은 해시가 있을 때만 나열합니다. 이런 줄의 빈 필드는 비밀번호가 없다는 뜻이 아닙니다.
+
+**이유.** /etc/passwd는 모든 사용자가 읽을 수 있어서 그 안의 해시는 오프라인으로 크래킹할 수 있고, 필드가 비어 있으면 비밀번호가 아예 없다는 뜻입니다.
+
+**조치 방법.** `pwconv`로 비밀번호를 /etc/shadow로 옮기고, 필드가 비어 있던 계정은 잠그거나 비밀번호를 설정하세요.
+
+#### `accounts.password-hash-only`
+
+저장된 비밀번호가 모두 지정한 해시 방식을 씀 — 심각도 중간, 위반하는 것을 나열합니다.
+
+비밀번호로 로그인할 수 있는 /etc/shadow의 계정 중에서 해시가 `method`와 다른 방식이거나 필드가 비어 있는 것을 나열합니다. 잠긴 계정(앞에 "!"나 "*"가 붙은 것)은 제외합니다. 방식이 강한지는 다른 점검(accounts.password-hash-strength)이 봅니다. 예를 들어 sha512를 지정하면 yescrypt를 쓰는 계정도 나열합니다. 해시 자체는 결과에 나오지 않습니다.
+
+**이유.** 새 비밀번호를 저장하는 방식을 정해도 이미 저장된 비밀번호는 그대로입니다. FIPS 140-3에 따라 SHA-512만 인정하는 표준도 있습니다.
+
+**조치 방법.** 새 비밀번호의 방식을 정하고(/etc/login.defs의 `ENCRYPT_METHOD SHA512`와 pam_unix 줄의 `sha512`), 나열된 계정의 비밀번호를 바꾸게 하거나(`chage -d 0 계정`을 실행하면 다음 로그인 때 새 비밀번호를 요구합니다) 계정을 잠그세요(`passwd -l 계정`).
+
+**매개변수** (설명은 영어).
+
+- `method` (string, 기본값 `sha512`): The hash method: sha512, sha256, yescrypt, gost-yescrypt or bcrypt
+
 #### `accounts.password-max-age`
 
 비밀번호가 만료됨 — 심각도 중간, 설정 하나를 비교합니다.
@@ -2394,6 +2442,21 @@ limits.conf가 모든 로그인을 점검 항목이 요구하는 대로 제한�
 
 **매개변수** (설명은 영어).
 
+- `max_days` (int, 기본값 `90`, 더 낮을수록 엄격): Maximum password age in days
+
+#### `accounts.password-max-age-existing`
+
+기존 계정의 비밀번호가 만료됨 — 심각도 중간, 위반하는 것을 나열합니다.
+
+/etc/shadow에서 해당 계정 자신의 최대 사용 기간이 비어 있거나 0이거나 `max_days`보다 큰 비밀번호 계정을 나열합니다. login.defs의 값은 그 값을 정한 뒤에 만든 계정에만 적용되므로, 이미 있던 계정(많은 시스템에서 root는 99999를 유지합니다)은 여전히 만료되지 않을 수 있습니다. 사용 기간은 마지막 변경일부터 세므로, 변경일이 미래이거나(그날까지 기간이 흐르지 않습니다) 비어 있는 계정도 나열합니다. 변경일이 비어 있으면 shadow(5)상으로는 사용 기간 제한이 꺼지지만, 실제 로그인 동작은 PAM 버전에 따라 다릅니다. RHEL 9 이후, Debian 13, Ubuntu 26.04에서는 비밀번호가 만료되지 않고, RHEL 8, Debian 12, Ubuntu 24.04 같은 이전 버전에서는 다음 로그인 때 새 비밀번호를 요구합니다. 변경일이 0이면 다음 로그인 때 비밀번호를 바꿔야 한다는 뜻이므로 문제가 없습니다. `locked: "yes"`이면 잠긴 계정이라도 시스템 계정이 아닌 것(UID 1000 이상이거나 /etc/passwd에 없는 계정)은 잠금이 풀릴 수 있으므로 함께 봅니다.
+
+**이유.** 바뀌지 않는 비밀번호는 그것을 알아낸 사람에게 계속 쓸모가 있습니다.
+
+**조치 방법.** 나열된 계정마다 `chage -M 90 계정`을 실행하고, 새 계정을 위해 /etc/login.defs에 `PASS_MAX_DAYS 90`을 설정하세요. 마지막 변경일이 비어 있거나 미래인 계정은 비밀번호를 바꾸게 하세요(`chage -d 0 계정`은 다음 로그인 때 변경을 강제합니다).
+
+**매개변수** (설명은 영어).
+
+- `locked` (string, 기본값 `no`): yes: the locked accounts of people count too
 - `max_days` (int, 기본값 `90`, 더 낮을수록 엄격): Maximum password age in days
 
 #### `accounts.password-min-age`
@@ -2409,6 +2472,30 @@ limits.conf가 모든 로그인을 점검 항목이 요구하는 대로 제한�
 **매개변수** (설명은 영어).
 
 - `min_days` (int, 기본값 `1`, 더 높을수록 엄격): Minimum password age in days
+
+#### `accounts.password-min-age-existing`
+
+기존 계정이 바꾼 비밀번호를 바로 다시 바꿀 수 없음 — 심각도 중간, 위반하는 것을 나열합니다.
+
+/etc/shadow에서 계정 자신의 비밀번호 최소 사용 기간이 비어 있거나 `min_days`보다 짧은 계정을 나열합니다. 2147483647보다 큰 값은 계정 도구가 음수로 읽으므로 함께 나열합니다. 비밀번호가 있는 계정과, 잠겨 있더라도 시스템 계정이 아닌 것(UID 1000 이상이거나 /etc/passwd에 없는 계정)이 대상입니다. login.defs의 값은 그 값을 정한 뒤에 만든 계정에만 적용됩니다.
+
+**이유.** 비밀번호를 연달아 여러 번 바꿀 수 있으면 비밀번호 이력 검사를 지나쳐 예전 비밀번호로 돌아갈 수 있습니다.
+
+**조치 방법.** 나열된 계정마다 `chage -m 1 계정`을 실행하고, 새 계정을 위해 /etc/login.defs에 `PASS_MIN_DAYS 1`을 설정하세요.
+
+**매개변수** (설명은 영어).
+
+- `min_days` (int, 기본값 `1`, 더 높을수록 엄격): Minimum password age in days
+
+#### `accounts.primary-group-exists`
+
+모든 계정의 기본 그룹이 있음 — 심각도 중간, 위반하는 것을 나열합니다.
+
+/etc/passwd에 적힌 기본 그룹(GID)이 /etc/group에 없는 계정을 `pwck -r`처럼 나열합니다. 로그인 셸이 있는 계정과, UID가 1000 이상이면서 셸이 nologin이 아닌 계정이 대상입니다. 디렉터리 서비스(SSSD, LDAP, NIS)에만 있는 그룹도 /etc/group에는 없으므로 나열합니다.
+
+**이유.** 나중에 만든 그룹이 이 GID를 받으면 그 그룹의 구성원이 이 계정의 파일에 접근하게 됩니다.
+
+**조치 방법.** 그룹을 만들거나(`groupadd -g GID 이름`), 계정의 기본 그룹을 바꾸세요(`usermod -g 그룹 사용자`).
 
 #### `accounts.pwquality-file-setting`
 
@@ -2482,6 +2569,16 @@ root가 아닌데 UID가 0인 계정을 나열합니다.
 
 **조치 방법.** 그 계정에 다른 UID를 주거나(`usermod -u`) 계정을 지우세요.
 
+#### `accounts.unique-gids`
+
+그룹마다 GID가 다름 — 심각도 중간, 위반하는 것을 나열합니다.
+
+/etc/group에서 다른 그룹과 GID가 같은 그룹을 나열합니다.
+
+**이유.** GID가 같은 그룹은 커널에게 같은 그룹이므로, 한 그룹의 구성원이 다른 그룹의 권한도 갖게 됩니다.
+
+**조치 방법.** 그룹마다 고유한 GID를 주고(`groupmod -g GID 그룹`), 그 그룹에 속한 파일의 그룹을 바로잡으세요(`find / -xdev -gid 이전GID`로 찾을 수 있습니다).
+
 #### `accounts.unique-uids`
 
 계정마다 UID가 다름 — 심각도 중간, 위반하는 것을 나열합니다.
@@ -2491,6 +2588,20 @@ root가 아닌데 UID가 0인 계정을 나열합니다.
 **이유.** UID가 같은 계정은 커널에게 같은 사용자이므로, 접근 권한과 감사 기록으로는 서로 구분할 수 없습니다.
 
 **조치 방법.** 계정마다 고유한 UID를 주고(`usermod -u`), 그 계정의 파일 소유자를 바로잡으세요.
+
+#### `accounts.useradd-inactive`
+
+useradd로 만든 계정이 비밀번호 만료 뒤 비활성화됨 — 심각도 중간, 위반하는 것을 나열합니다.
+
+/etc/default/useradd의 INACTIVE가 `max_days` 이하인지 확인합니다. 새 계정은 비밀번호가 만료되고 이 일수가 지나면 사용할 수 없게 됩니다. 0이면 만료 즉시입니다. 이 줄이 없거나 "35 days"처럼 useradd가 받아들이지 않는 값이면 계정을 계속 사용할 수 있습니다(-1). useradd는 마지막 줄을 쓰지만, INACTIVE 줄이 여럿이면 모두 올바라야 합니다. 이미 있는 계정에는 /etc/shadow에 적힌 계정별 값이 적용됩니다(`chage -I`).
+
+**이유.** 아무도 쓰지 않는 계정은 악용되어도 알아차릴 사람이 없습니다.
+
+**조치 방법.** `useradd -D -f 35`를 실행하고, /etc/default/useradd에 다른 INACTIVE 줄이 있으면 지우세요.
+
+**매개변수** (설명은 영어).
+
+- `max_days` (int, 기본값 `35`, 더 낮을수록 엄격): The days between the end of the password and that of the account
 
 #### `audit.auditd-setting`
 
@@ -2848,6 +2959,26 @@ firewalld가 nftables로 규칙을 만듦 — 심각도 중간, 식을 평가합
 
 **조치 방법.** /etc/firewalld/firewalld.conf에 `FirewallBackend=nftables`를 적고 같은 설정의 다른 줄은 지운 뒤 firewalld를 다시 시작하세요(`systemctl restart firewalld`).
 
+#### `homes.closed-to-others`
+
+홈 디렉터리를 다른 사용자가 볼 수 없고 그룹이 쓸 수 없음(0750 이하) — 심각도 중간, 위반하는 것을 나열합니다.
+
+홈 디렉터리에 0750에 없는 권한이 있는 계정을 나열합니다. 기타 사용자의 모든 권한, 그룹의 쓰기 권한, setgid 같은 특수 비트가 해당합니다. 로그인 셸이 있는 계정과, UID가 1000 이상이면서 셸이 nologin이 아닌 계정이 대상입니다. 심볼릭 링크는 따라가서 실제 디렉터리를 봅니다. 접근 ACL로 준 권한은 그룹 권한 비트에 나타납니다. 홈이 없는 경우는 다른 점검(homes.exists)이 봅니다.
+
+**이유.** 홈 디렉터리에 들어갈 수 있는 사람은 주인이 읽기 권한을 열어 둔 파일(예: 비밀번호가 적힌 스크립트)을 읽을 수 있습니다.
+
+**조치 방법.** 홈이 / 같은 시스템 디렉터리이면 그 디렉터리를 바꾸지 말고 계정에 별도의 홈을 지정하세요(`usermod -d /home/사용자 사용자`). 그 밖에는 나열된 계정마다 `chmod 0750 홈`을 실행하고, setgid 비트가 있으면 `chmod g-s 홈`도 실행하세요. 새로 만드는 홈의 권한은 /etc/login.defs의 `HOME_MODE`가 정합니다.
+
+#### `homes.dot-files-mode`
+
+홈 디렉터리의 시작 파일을 다른 사용자가 볼 수 없음(0740 이하) — 심각도 중간, 위반하는 것을 나열합니다.
+
+이름이 점으로 시작하는 파일 중에서 0740에 없는 권한이 있는 것을 나열합니다. 기타 사용자의 모든 권한, 그룹의 쓰기와 실행 권한, 특수 비트가 해당합니다. /home과 /root의 바로 아래와 그 안의 디렉터리, 다른 위치에 있더라도 사람이 쓸 수 있는 계정의 홈, 그리고 ~/.bashrc.d를 봅니다. 심볼릭 링크는 이름이 셸 시작 파일일 때만 봅니다. /etc/skel에서 복사되는 파일의 권한이 0644라서, 바꾸기 전에는 대부분의 호스트가 실패합니다.
+
+**이유.** 시작 파일에는 토큰이나 다른 시스템의 주소가 들어 있는 경우가 많고, 이 파일을 바꿀 수 있는 사람은 주인의 권한으로 명령을 실행할 수 있습니다.
+
+**조치 방법.** 나열된 파일마다 `chmod u-s,g-wxs,o-rwxt 파일`을 실행하고, 새 홈에 복사되는 /etc/skel의 파일에도 똑같이 실행하세요.
+
 #### `homes.exists`
 
 로그인 가능 계정의 홈 디렉터리 존재 — 심각도 중간, 위반하는 것을 나열합니다.
@@ -2857,6 +2988,36 @@ firewalld가 nftables로 규칙을 만듦 — 심각도 중간, 식을 평가합
 **이유.** 홈 디렉터리가 없으면 사용자가 "/"로 로그인하게 되고, 시작 파일과 키가 엉뚱한 곳에 생깁니다.
 
 **조치 방법.** 홈 디렉터리를 만들거나(`mkhomedir_helper 사용자`), 계정을 지우거나 잠그세요.
+
+#### `homes.group`
+
+홈 디렉터리의 그룹이 계정의 기본 그룹임 — 심각도 중간, 위반하는 것을 나열합니다.
+
+홈 디렉터리의 그룹이 /etc/passwd에 적힌 계정의 기본 그룹과 다른 계정을 나열합니다. 로그인 셸이 있는 계정과, UID가 1000 이상이면서 셸이 nologin이 아닌 계정이 대상입니다. 심볼릭 링크는 따라가서 실제 디렉터리를 봅니다. 홈이 없는 경우는 다른 점검(homes.exists)이 봅니다.
+
+**이유.** 홈 디렉터리의 그룹 권한은 그 그룹의 구성원에게 주어집니다. 다른 그룹으로 되어 있으면 다른 사용자가 그 권한을 갖습니다.
+
+**조치 방법.** 홈이 / 같은 시스템 디렉터리이면 그 디렉터리를 바꾸지 말고 계정에 별도의 홈을 지정하세요(`usermod -d /home/사용자 사용자`). 그 밖에는 나열된 계정마다 `chgrp 기본그룹 홈`을 실행하세요(`id -gn 사용자`로 그룹을 확인할 수 있습니다).
+
+#### `homes.startup-path`
+
+사용자의 시작 파일이 자신의 홈 디렉터리만 PATH에 추가함 — 심각도 중간, 위반하는 것을 나열합니다.
+
+홈 디렉터리에서 이름이 점으로 시작하는 파일과 ~/.bashrc.d의 파일에 있는 명령 중에서 사용자의 홈 밖에 있는 디렉터리를 PATH에 넣는 것을 나열합니다. 로그인할 때 실제로 실행되는지는 따지지 않습니다. 다른 사용자의 디렉터리와 현재 디렉터리는 물론 /usr/local/bin 같은 시스템 디렉터리도 해당합니다. 원래의 PATH를 이어 쓰는 것은 문제없습니다. /home 아래와 사람이 쓸 수 있는 계정의 홈을 보며, root의 홈은 제외합니다. 시작 파일이 같은 홈 안에서 읽는 파일도 봅니다. 시작 파일을 읽을 수 없거나 실행해 봐야 값을 알 수 있으면 ERROR입니다. 다른 프로그램이나 홈 밖의 파일이 추가하는 것은 보지 않습니다.
+
+**이유.** 명령은 PATH의 모든 디렉터리에서 찾으므로, 그중 한 곳에 쓸 수 있는 사람은 명령과 같은 이름으로 자기 프로그램을 놓아둘 수 있습니다.
+
+**조치 방법.** 나열된 디렉터리를 시작 파일에서 빼세요. 업무에 꼭 필요한 디렉터리이면 그 사유를 기록하고 예외로 등록하세요(docs/usage.ko.md).
+
+#### `homes.startup-umask`
+
+사용자의 시작 파일이 umask를 077보다 느슨하게 정하지 않음 — 심각도 중간, 위반하는 것을 나열합니다.
+
+홈 디렉터리에서 이름이 점으로 시작하는 파일과 ~/.bashrc.d의 파일에 있는 umask 명령 중에서 그룹이나 기타 사용자에게 권한을 남기는 것을 나열합니다. 로그인할 때 실제로 실행되는지는 따지지 않습니다. /home 아래와 사람이 쓸 수 있는 계정의 홈을 보며, root의 홈은 제외합니다. 시작 파일이 같은 홈 안에서 읽는 파일도 봅니다. 시작 파일을 읽을 수 없거나 실행해 봐야 값을 알 수 있으면(변수, eval) ERROR입니다. 다른 프로그램이나 홈 밖의 파일이 정하는 값은 보지 않으며, 시스템 전체의 umask는 다른 점검이 봅니다.
+
+**이유.** 사용자가 umask를 느슨하게 정하면 시스템 설정과 관계없이 새로 만드는 모든 파일을 다른 사용자가 읽을 수 있게 됩니다.
+
+**조치 방법.** 나열된 파일에서 umask 명령을 지우거나 `umask 077`로 바꾸세요.
 
 #### `kernel.boot-argument`
 

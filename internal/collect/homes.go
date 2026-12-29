@@ -25,6 +25,33 @@ type Homes struct {
 	// GroupsKnown is not determined when who is in a group that can write one of these files is not known: the account has
 	// WritersUnsure then.
 	GroupsKnown bool `json:"groups_known"`
+	// Directories are the homes of the same accounts without what is in them. They are complete also when a startup file, or who can
+	// write something, could not be looked at, which leaves Accounts partial.
+	Directories []HomeDirectory `json:"directories"`
+	// Mounted is not determined when the file system with the home of an account may not be mounted below a mounted root: the account
+	// has Unmounted then.
+	Mounted bool `json:"mounted"`
+}
+
+// HomeDirectory is the home directory of one account, as `stat -L` has it.
+type HomeDirectory struct {
+	User string `json:"user"`
+	UID  int64  `json:"uid"`
+	// LoginShell is the account's accounts.login_shell, and Interactive its accounts.interactive.
+	LoginShell  bool `json:"login_shell"`
+	Interactive bool `json:"interactive"`
+	// GID is the primary group of the account, -1 when that is no number: the C library does not know the account then.
+	GID  int64  `json:"gid"`
+	Path string `json:"path"`
+	// Exists and ExistsUnsure are those of homes.accounts.
+	Exists       bool `json:"exists"`
+	ExistsUnsure bool `json:"exists_unsure"`
+	// Unmounted is true in a mounted root when Path is an empty directory, or is not there and the directory above it is empty, as the
+	// mount point of a file system that is not mounted is. Only homes of accounts with Interactive have it.
+	Unmounted bool `json:"unmounted"`
+	// OwnerGID and Mode describe Path when it exists.
+	OwnerGID int64  `json:"owner_gid"`
+	Mode     string `json:"mode"` // octal, e.g. "0750"
 }
 
 // Home is one account's home directory.
@@ -37,9 +64,9 @@ type Home struct {
 	// Exists is false when nothing is at Path (or Path is empty).
 	Exists bool `json:"exists"`
 	// ExistsUnsure is true when that is not known, as Path could not be looked at: a symbolic link on the way belongs to another account
-	// than root, or an error. Exists is false then, and the facts are not complete.
+	// than root, an error, or a ".." in it. Exists is false then, and the facts are not complete.
 	ExistsUnsure bool `json:"exists_unsure"`
-	// Owner and Mode describe Path (following a symbolic link) when it exists.
+	// OwnerUID and Mode describe Path (following a symbolic link) when it exists.
 	OwnerUID int64  `json:"owner_uid"`
 	Mode     string `json:"mode"` // octal, e.g. "0750"
 	// Writers are the accounts, other than root, that the group of the directory or its access ACL lets write it, once for
@@ -113,20 +140,23 @@ const (
 type homesCollector struct{ maxFiles int }
 
 func (homesCollector) Name() string          { return "homes" }
-func (homesCollector) Version() int          { return 6 }
+func (homesCollector) Version() int          { return 7 }
 func (homesCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (homesCollector) Type() reflect.Type    { return reflect.TypeFor[Homes]() }
 
 func (c homesCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, error) {
 	var skipped []string
-	homes := &Homes{Accounts: []Home{}, GroupsKnown: true}
+	homes := &Homes{Accounts: []Home{}, Directories: []HomeDirectory{}, GroupsKnown: true, Mounted: true}
 	type observed struct {
 		home  Home
+		gid   int64 // of the directory
 		above []*HomeParent
 	}
 	seen := map[string]observed{} // accounts often share a home (/, /var/empty), by its clean path
 	limit := cmp.Or(c.maxFiles, maxStartupFiles)
 	l := &homeLooker{fsys: h.FS, max: limit, left: limit, noted: map[string]bool{}, parents: map[string]*HomeParent{}}
+	unmounted := map[string]string{} // by home: maybeUnmounted
+	var notMounted []string
 	var stopped error // the context ended: stop looking at homes
 	nis, err := eachEntry(h.FS, "/etc/passwd", 7, func(f []string, _ string) error {
 		uid, err := strconv.ParseInt(f[2], 10, 64)
@@ -137,21 +167,38 @@ func (c homesCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fac
 			stopped = ctx.Err()
 			return nil
 		}
+		gid, err := strconv.ParseInt(strings.TrimLeft(f[3], asciiSpace), 10, 64)
+		if err != nil {
+			gid = -1
+		}
 		home := Home{User: f[0], UID: uid, LoginShell: !noLoginShells[f[6]], Path: f[5], Writers: []Writer{}, Above: []HomeParent{}, StartupFiles: []HomeFile{}}
-		key := home.Path
-		if path.IsAbs(key) {
+		key, up := home.Path, goesUp(home.Path) && (home.LoginShell || interactive(uid, f[6]))
+		if path.IsAbs(key) && !up { // what is said of the home of an account of a service with a ".." is what the text of it says
 			key = path.Clean(key)
 		}
-		var above []*HomeParent
-		if prev, ok := seen[key]; ok {
+		prev, ok := seen[key]
+		if ok {
 			prev.home.User, prev.home.UID, prev.home.LoginShell, prev.home.Path = home.User, home.UID, home.LoginShell, home.Path
-			home, above = prev.home, prev.above
+			home = prev.home
 		} else {
-			above = l.observe(&home)
-			seen[key] = observed{home, above}
+			prev.gid, prev.above = l.observe(&home, up)
+			prev.home = home
+			seen[key] = prev
 		}
-		home.Above = othersAbove(above, uid)
+		home.Above = othersAbove(prev.above, uid)
+		dir := HomeDirectory{User: home.User, UID: uid, LoginShell: home.LoginShell, Interactive: interactive(uid, f[6]), GID: gid, Path: home.Path, Exists: home.Exists, ExistsUnsure: home.ExistsUnsure, OwnerGID: prev.gid, Mode: home.Mode}
+		if dir.Interactive && path.IsAbs(key) && len(home.StartupFiles) == 0 { // one with a file is mounted
+			why, done := unmounted[key]
+			if !done {
+				why = maybeUnmounted(h, key)
+				unmounted[key] = why
+			}
+			if dir.Unmounted = why != ""; dir.Unmounted && !slices.Contains(notMounted, why) && len(notMounted) < 10 {
+				notMounted = append(notMounted, why)
+			}
+		}
 		homes.Accounts = append(homes.Accounts, home)
+		homes.Directories = append(homes.Directories, dir)
 		return nil
 	}, &skipped)
 	if err == nil {
@@ -160,17 +207,52 @@ func (c homesCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fac
 	if err != nil {
 		return engine.Facts{}, err
 	}
-	skipped = append(skipped, l.problems...)
-	facts := engine.Facts{Value: homes, Complete: len(skipped) == 0, Skipped: append(skipped, l.unsure...), Notes: directoryNote(h.FS, "passwd", "accounts")}
-	if nis.unseen != "" {
+	facts := engine.Facts{Value: homes, Complete: len(skipped) == 0 && !l.unseen, Skipped: slices.Concat(skipped, l.problems, l.unsure), Notes: directoryNote(h.FS, "passwd", "accounts", "directories")}
+	if len(l.problems) > 0 {
 		facts.Partial = []string{"accounts"}
+	}
+	if nis.unseen != "" {
+		facts.Partial = []string{"accounts", "directories"}
 		facts.Skipped = append(facts.Skipped, nis.unseen)
 	}
 	if len(l.unsure) > 0 {
 		homes.GroupsKnown = false
 		facts.Unknown = []string{"groups_known"}
 	}
+	if len(notMounted) > 0 {
+		homes.Mounted = false
+		facts.Unknown = append(facts.Unknown, "mounted")
+		facts.Skipped = append(facts.Skipped, notMounted...)
+	}
 	return facts, nil
+}
+
+// goesUp reports whether a path has a "..": what that leads to is only known on the way, as what is before it can be a link.
+func goesUp(name string) bool {
+	return slices.Contains(strings.Split(name, "/"), "..")
+}
+
+// maybeUnmounted says why what a mounted root has at dir may not be what the host has there: it is an empty directory, or it is not there
+// and the nearest directory above it is empty. "" when neither is so, on a running host and for an image, which has all there is.
+// /root is always on the file system of /.
+func maybeUnmounted(h *hostfs.Host, dir string) string {
+	if h.Live || h.Image || dir == "/root" {
+		return ""
+	}
+	for {
+		fi, err := h.FS.Stat(dir)
+		if hostfs.IsMissing(err) && dir != "/" {
+			dir = path.Dir(dir)
+			continue
+		}
+		if err != nil || !fi.IsDir() {
+			return "" // that is noted elsewhere
+		}
+		if entries, _, err := hostfs.ReadDirN(h.FS, dir, 1); err != nil || len(entries) > 0 {
+			return ""
+		}
+		return dir + " is empty in this mounted root: the file system that belongs there may not be mounted"
+	}
 }
 
 // homeLooker looks at the homes of a host.
@@ -181,6 +263,7 @@ type homeLooker struct {
 	over     bool // there are more
 	problems []string
 	noted    map[string]bool
+	unseen   bool                   // a home itself is among them
 	groups   *groupTable            // read when a group can write something
 	unsure   []string               // why who can write something is not known
 	parents  map[string]*HomeParent // see parent
@@ -231,31 +314,37 @@ func (l *homeLooker) unsureOf(why string) {
 	}
 }
 
-// observe fills in what is at the account's home directory, and returns the directories on the way there in which someone besides
-// root can replace what comes next.
-func (l *homeLooker) observe(home *Home) (above []*HomeParent) {
+// observe fills in what is at the account's home directory, and returns its group and the directories on the way there in which someone
+// besides root can replace what comes next. up is true for one that is not looked at for the ".." in its path.
+func (l *homeLooker) observe(home *Home, up bool) (gid int64, above []*HomeParent) {
 	fsys := l.fsys
 	p := path.Clean(home.Path)
 	if home.Path == "" || !path.IsAbs(p) {
-		return nil // no home directory to look at
+		return 0, nil // no home directory to look at
+	}
+	if up {
+		l.problem("%s: a home directory with .. in its path is not looked at", home.Path)
+		l.unseen, home.ExistsUnsure = true, true
+		return 0, nil
 	}
 	fi, err := fsys.Stat(p)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		if target, ok := hostfs.DanglingLink(fsys, p); ok {
 			l.problem("%s: symbolic link to %s, which does not exist", p, target)
+			l.unseen = true
 		}
-		return nil
+		return 0, nil
 	case err != nil:
 		l.problem("%v", err)
-		home.ExistsUnsure = !hostfs.IsUnreachable(err)
-		return nil
+		l.unseen, home.ExistsUnsure = true, !hostfs.IsUnreachable(err)
+		return 0, nil
 	}
 	above = l.above(p)
 	home.Exists, home.OwnerUID, home.Mode = true, fi.UID, fmt.Sprintf("%04o", fi.Perm())
 	home.Writers, home.WritersUnsure = l.writers(p, fi)
 	if !fi.IsDir() || l.over {
-		return above
+		return fi.GID, above
 	}
 	for _, name := range startupFiles {
 		l.look(home, path.Join(p, name), func(hostfs.FileInfo) bool { return true })
@@ -264,12 +353,12 @@ func (l *homeLooker) observe(home *Home) (above []*HomeParent) {
 	// .bashrc reads the regular files that "*" gives: none that starts with a dot.
 	dir := path.Join(p, startupDir)
 	if !l.look(home, dir, hostfs.FileInfo.IsDir) {
-		return above
+		return fi.GID, above
 	}
 	entries, truncated, err := hostfs.ReadDirN(fsys, dir, maxStartupDir)
 	if err != nil {
 		l.problem("%v", err)
-		return above
+		return fi.GID, above
 	}
 	if truncated {
 		l.problem("%s: more than %d files", dir, maxStartupDir)
@@ -279,7 +368,7 @@ func (l *homeLooker) observe(home *Home) (above []*HomeParent) {
 			l.look(home, path.Join(dir, name), hostfs.FileInfo.IsRegular)
 		}
 	}
-	return above
+	return fi.GID, above
 }
 
 // above goes the way to a home, through its symbolic links, and returns the directories in which someone besides root can replace what
