@@ -131,6 +131,9 @@ type LockoutPolicy struct {
 // pamServices are the stacks collected, besides that of the SSH server.
 var pamServices = []string{"login", "su", "su-l", "passwd"}
 
+// unixAliases are the links to pam_unix.so that Enterprise Linux has beside it.
+var unixAliases = []string{"pam_unix_acct.so", "pam_unix_auth.so", "pam_unix_passwd.so", "pam_unix_session.so"}
+
 // passwordModules verify the password in an auth stack.
 var passwordModules = []string{"pam_unix.so", "pam_unix2.so", "pam_sss.so", "pam_ldap.so", "pam_krb5.so", "pam_winbind.so"}
 
@@ -334,7 +337,7 @@ type pamReader struct {
 	absent   bool            // a file of an include or substack line does not exist
 	odd      oddLines        // of the stacks read since it was reset
 	accounts []pamAccount    // see passwordAccounts
-	included bool            // the rules are those of a file that services include
+	included bool            // it is one of pam_files, which knows more of what a file that services include can have
 	libpam   map[string]bool // see readsDir
 	modules  []string        // see lacksModule
 	// unknown are policy fields that could not be decided, while the stacks
@@ -541,14 +544,23 @@ func (r *pamReader) read(file, onlyType, scope string, depth int) ([]PAMRule, er
 			continue
 		}
 		module := path.Base(f[2])
+		if r.included && slices.Contains(unixAliases, strings.TrimSuffix(module, "\r")) {
+			module = "pam_unix.so"
+		}
 		args, cut := redactArgs(module, f[3:])
 		if cut && slices.Contains(argModules, strings.TrimSuffix(module, "\r")) {
 			r.skip(src + ": an argument with the name of a credential hides the options of " + strings.TrimSuffix(module, "\r"))
 		}
 		rule := PAMRule{Type: typ, Control: control, Module: module, Args: args, Source: src, Scope: scope, absent: r.lacksModule(f[2])}
-		if path.IsAbs(f[2]) {
-			_, err := r.fsys.Lstat(path.Clean(f[2]))
-			rule.gone = errors.Is(err, fs.ErrNotExist)
+		if strings.Contains(f[2], "/") {
+			dirs := r.modules // where libpam looks for a relative path
+			if path.IsAbs(f[2]) {
+				dirs = []string{"/"}
+			}
+			rule.gone = !slices.ContainsFunc(dirs, func(dir string) bool {
+				_, err := r.fsys.Lstat(path.Join(dir, f[2]))
+				return !errors.Is(err, fs.ErrNotExist)
+			})
 		}
 		rules = append(rules, rule)
 		if len(rules) > maxPAMRules {
@@ -891,7 +903,7 @@ func (r *pamReader) passwordOptions(rules []PAMRule) func(i int) []string {
 		if o, ok := (pamLogin{}).plain(rules[i]); ok {
 			return o
 		}
-		if m := rules[i].Module; r.included && m != "pam_deny.so" && !slices.Contains(passwordModules, m) && !slices.Contains(askingModules, m) {
+		if m := rules[i].Module; r.included && m != "pam_deny.so" && m != "pam_unix.so" && !slices.Contains(askingModules, m) {
 			return opaqueOptions(rules[i])
 		}
 		return passed
@@ -1161,7 +1173,11 @@ func (r *pamReader) pwqualityConf(lib pwqualityLib) map[string]facts.Setting {
 			key = strings.ToLower(key)
 			v, ok := pwqualityValue(lib, key, value)
 			if !ok {
-				r.notes = append(r.notes, fmt.Sprintf("%s:%d: libpwquality stops reading its configuration at %q", file, line, key))
+				at := "a word that is none of its settings"
+				if slices.Contains(pwqualityOptions, key) {
+					at = strconv.Quote(key)
+				}
+				r.notes = append(r.notes, fmt.Sprintf("%s:%d: libpwquality stops reading its configuration at %s", file, line, at))
 				stopped = true
 				return false
 			}

@@ -712,7 +712,7 @@ maps are the names of the files, system-auth and password-auth; a file is read w
 | `pam_files.pwquality{}.value` | string | Value is the effective value as text. |
 | `pam_files.pwquality{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `pam_files.pwquality{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
-| `pam_files.retry` | map of setting | Retry is how often that pam_pwquality asks for another password: the option of its line, or else the setting of the files; "" without the module. |
+| `pam_files.retry` | map of setting | Retry is how often pam_pwquality asks for another password, whether it rejects any or not: the option of its line, or else the setting of the files; of several lines, the highest number. "" without the module. |
 | `pam_files.retry{}.value` | string | Value is the effective value as text. |
 | `pam_files.retry{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `pam_files.retry{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |

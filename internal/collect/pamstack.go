@@ -343,15 +343,18 @@ func (r *pamReader) rootIsRegular() bool {
 }
 
 // logins returns the logins of users to a service: root runs the program
-// (login, sshd), or, with su, each of callers.
+// (login, sshd), or, with su, each of callers. A file of pam_files is for both.
 func (r *pamReader) logins(service string, users, callers []pamAccount) []pamLogin {
-	if service != "su" && service != "su-l" {
+	switch {
+	case r.included:
+		callers = append([]pamAccount{r.root()}, callers...)
+	case service != "su" && service != "su-l":
 		callers = []pamAccount{r.root()}
 	}
 	var out []pamLogin
 	for _, user := range users {
 		for _, caller := range callers {
-			out = append(out, pamLogin{service: service, user: user, caller: caller})
+			out = append(out, pamLogin{service: service, user: user, caller: caller, included: r.included})
 		}
 	}
 	return out
@@ -362,6 +365,8 @@ type pamLogin struct {
 	service string
 	user    pamAccount // PAM_USER
 	caller  pamAccount // who runs the program (use_uid)
+	// included is true when service is a file that any service may include.
+	included bool
 	// otherWay reports whether a rule is for something else than a password,
 	// for a check of what a password does; nil when that does not matter.
 	otherWay func(PAMRule) bool
@@ -499,7 +504,7 @@ func (l pamLogin) holds(who pamAccount, attribute, comparison, value string) (ho
 		}
 		name = l.caller.name
 	case "service":
-		if slices.Contains(pamIncluded, l.service) {
+		if l.included {
 			return false, false // any service may include the file
 		}
 		name = l.service

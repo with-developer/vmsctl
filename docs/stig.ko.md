@@ -254,14 +254,14 @@ vmsctl은 /var/lib/containers 같은 컨테이너 엔진의 저장소를 보지 
 
 **PAM 파일 system-auth와 password-auth.** STIG는 두 파일의 이름을 정해 줄이 있기를 요구합니다. vmsctl은 파일마다 그 파일이 포함하는 파일까지 함께 읽고 PAM이 실행하는 대로 따라가면서, `grep`에 줄이 나오는지만이 아니라 실제로 동작하는지 확인합니다.
 
-- `611030`과 `611035`는 첫 pam_unix 줄보다 앞에 있는 pam_faillock의 `preauth` 줄, 틀린 비밀번호가 도달하는 `authfail` 줄, 로그인할 때 도달해서 실패 횟수를 지우는 account 줄을 요구합니다. `optional`인 preauth, 일부 서비스나 계정에서 이 줄을 건너뛰게 하는 규칙, 디렉터리가 서로 다른 두 줄, `deny = 0`은 실패합니다. 횟수가 얼마이고 어디에 적혀 있는지는
+- `611030`과 `611035`는 첫 pam_unix 줄보다 앞에 있는 pam_faillock의 `preauth` 줄, 틀린 비밀번호가 도달하는 `authfail` 줄, 로그인할 때 도달해서 실패 횟수를 지우는 account 줄을 요구합니다. `optional`인 preauth, 일부 서비스나 계정에서(`su`를 실행하는 일부 계정도 포함) 이 줄을 건너뛰게 하는 규칙, 로컬 사용자의 스택을 먼저 끝내는 줄 뒤에 있는 account 줄, 디렉터리가 서로 다른 두 줄, `deny = 0`은 실패합니다. 횟수가 얼마이고 어디에 적혀 있는지는
   `411075`가 봅니다. root만 pam_faillock을 건너뛰게 하는 줄은 찾지 못합니다.
 - `611040`과 `611045`는 pam_pwquality가 거부한 비밀번호가 저장되지 않기를 요구합니다. `optional`, pam_unix보다 뒤에 있는 줄, `required` 줄 뒤에 있는데 `use_authtok`이 없는 pam_unix, `enforcing = 0`은 실패합니다. pam_succeed_if처럼 일부 계정에서 이 줄을 건너뛰게 할 수 있는 규칙이 앞에 있으면 `ERROR`입니다.
 - `671025`는 pam_unix처럼 그 줄의 마지막 해시 옵션을 봅니다. `sha512 yescrypt`는 yescrypt이므로 실패합니다. 줄에 `sha512`가 없으면 /etc/login.defs에 `ENCRYPT_METHOD SHA512`가 있어도 실패합니다. 옵션이 다른 pam_unix 줄 두 개가 모두 실행되면 `ERROR`입니다.
 - `611050`과 `611055`는 그 파일 자체에 있는 `rounds=`만 인정합니다. 이 두 항목에는 포함된 파일에 대한 예외가 없습니다. 줄의 마지막 `rounds=`를 보고, 값은 숫자로만 되어 있어야 합니다. pam_unix가 /etc/login.defs의 `SHA_CRYPT_MAX_ROUNDS`에서 받은 10만 번도 실제로 적용되지만, 점검 내용이 줄을 요구하므로 실패합니다. 해시는 줄의 옵션이든 `ENCRYPT_METHOD`이든 SHA-512여야 합니다. `yescrypt`에서는
   이 수가 아무 일도 하지 않습니다. authselect의 어느 프로필도 rounds를 넣지 않으므로 직접 만든 프로필(`authselect create-profile`)이 필요합니다.
 - `611025`는 줄의 종류나 모듈, 대소문자와 관계없이 모든 줄의 옵션에서 `nullok`을 찾고, 낱말의 일부인 경우(`nullok_secure`)도 셉니다. 만료된 빈 비밀번호로 들어올 수 있게 하는 `nullresetok`도 실패하며, 이것은 STIG의 `grep`에 나오지 않습니다. 서비스 login, sshd, su, su-l, passwd의 파일도 함께 보고, /etc/pam.d의 나머지 파일은 보지 않습니다. STIG의 `grep`에는 이 낱말이 있는 주석도 나오지만 vmsctl은 세지 않습니다.
-- `611010`은 pwquality.conf나 pwquality.conf.d에 1부터 3 사이의 `retry`가 있고, pam_pwquality가 두 파일에서 실제로 그 범위의 수를 쓰기를 요구합니다. PAM 줄의 `retry=` 옵션이 파일보다 우선하기 때문입니다. pam 패키지가 넣는 `retry=3`은 통과하고 `retry=5`는 실패합니다.
+- `611010`은 pwquality.conf나 pwquality.conf.d에 1부터 3 사이의 `retry`가 있고, pam_pwquality가 두 파일에서 실제로 그 범위의 수를 쓰기를 요구합니다. PAM 줄의 `retry=` 옵션이 파일보다 우선하기 때문입니다. pam 패키지가 넣는 `retry=3`은 통과하고 `retry=5`는 실패합니다. pam_pwquality 줄이 여러 개면 가장 큰 수를 봅니다. pam_pwquality가 실제로 비밀번호를 거부하는지는 `611040`과 `611045`에서 봅니다.
 - 파일이 없거나 링크가 가리키는 곳이 없으면 `611025`를 뺀 모든 항목이 실패합니다. `611025`는 그 파일을 포함하는 서비스가 있거나 두 파일이 모두 없으면 `ERROR`입니다. PAM이 읽을 수 없는 줄, 빈 줄이나 주석으로 이어지는 줄, 포함하는 파일이 없는 경우는 `ERROR`입니다.
 
 **데스크톱(GNOME과 GDM).** `271010`~`271115`는 STIG가 말하는 대로 그래픽 화면이 없는 호스트에는 적용되지 않습니다. GDM과 GNOME Shell, 다른 로그인 화면(SDDM, LightDM, LXDM, XDM), X.Org 서버가 없고 /usr/share/xsessions와 wayland-sessions에 세션도 없으면 그래픽 화면이 없다고 봅니다. Xvfb나 X 라이브러리만
@@ -416,5 +416,5 @@ auditd.conf, 감사 로그, 감사 규칙에 새로 더한 35개는 x86-64용 Ro
 계정과 홈 디렉터리에 대한 12개는 Rocky Linux 9 컨테이너에서 `pwck`, `useradd -D`와 STIG의 `awk`, `find`, `stat`, `grep` 결과와 대조했습니다. 설치한 그대로, STIG대로 고친 뒤, 하나씩 바꾼 66가지, 시작 파일에 넣은 줄 52가지, 마운트한 루트입니다.
 세션, 계정 잠금, SELinux, su, libuser에 대한 10개는 Rocky Linux 9 컨테이너에서 bash, tcsh, systemd-logind, pam_faillock, libselinux, libuser가 실제로 동작하는 결과와 대조했습니다. 설치한 그대로, STIG대로 고친 뒤, 하나씩 바꾼 67가지, 마운트한 루트입니다. 그 커널에는 SELinux가 없어서
 `431015`와 `431020`은 마운트한 루트로 확인했고, 레이블은 테스트로만 확인했습니다.
-PAM 파일에 대한 9개는 Rocky Linux 9 컨테이너에서 파일마다 실제로 로그인하고 비밀번호를 바꿔 보면서 pam_unix, pam_faillock, pam_pwquality가 동작하는 결과와 대조했습니다. 설치한 그대로, STIG대로 고친 뒤, 하나씩 바꾼 67가지, authselect 프로필 세 개의 모든 기능, 마운트한 루트입니다. SSSD, winbind, 지문 인식기, 보안 키는
+PAM 파일에 대한 9개는 Rocky Linux 9 컨테이너에서 파일마다 실제로 로그인하고 비밀번호를 바꿔 보면서 pam_unix, pam_faillock, pam_pwquality가 동작하는 결과와 대조했습니다. 설치한 그대로, STIG대로 고친 뒤, 하나씩 바꾼 87가지, authselect 프로필 세 개의 모든 기능, 마운트한 루트입니다. SSSD, winbind, 지문 인식기, 보안 키는
 없는 환경이었습니다.

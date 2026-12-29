@@ -3,6 +3,7 @@ package collect
 import (
 	"cmp"
 	"context"
+	"maps"
 	"path"
 	"reflect"
 	"regexp"
@@ -23,7 +24,8 @@ type PAMFiles struct {
 	Faillock map[string]facts.Setting `json:"faillock"`
 	// Pwquality is "yes" when pam_pwquality rejects weak new passwords in the file, not in warning-only mode; otherwise "no", with why as the source.
 	Pwquality map[string]facts.Setting `json:"pwquality"`
-	// Retry is how often that pam_pwquality asks for another password: the option of its line, or else the setting of the files; "" without the module.
+	// Retry is how often pam_pwquality asks for another password, whether it rejects any or not: the option of its line, or else the setting of the
+	// files; of several lines, the highest number. "" without the module.
 	Retry map[string]facts.Setting `json:"retry"`
 	// Hash is the hash of the pam_unix line that sets the password: its last hash option, or else ENCRYPT_METHOD of /etc/login.defs, with
 	// explicit false. "" without such a line, "other" for a word of login.defs that is no hash of pam_unix.
@@ -98,7 +100,6 @@ func (pamFilesCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fa
 			{"hash", []string{"password"}, func(r *pamReader) { out.Hash[name], out.Rounds[name] = r.fileHash(file, rules) }},
 		} {
 			p := newPAMReader(ctx, h.FS)
-			p.included = true
 			part.read(p)
 			why := slices.Concat(r.skipped, p.skipped, p.notesOfUnknown())
 			if odd := r.odd.any(part.types...); odd != "" {
@@ -156,7 +157,7 @@ func (pamFilesCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fa
 }
 
 func newPAMReader(ctx context.Context, fsys hostfs.FS) *pamReader {
-	return &pamReader{ctx: ctx, fsys: fsys, unknown: map[string]bool{}}
+	return &pamReader{ctx: ctx, fsys: fsys, unknown: map[string]bool{}, included: true}
 }
 
 // notesOfUnknown says why a policy could not be decided; none when it could.
@@ -208,56 +209,117 @@ func (r *pamReader) fileFaillock(name string, rules []PAMRule) facts.Setting {
 	return facts.Setting{Value: "yes", Explicit: true, Source: rules[preauth].Source}
 }
 
-// accountFaillock says why no account line of pam_faillock runs for a login that passes, "" when one does: that line clears the count of failures.
+// accountFaillock says why no account line of pam_faillock runs for some login that passes, "" when one does for all: that line clears the count of
+// failures.
 func (r *pamReader) accountFaillock(name string, rules []PAMRule) string {
-	line := slices.IndexFunc(rules, func(rule PAMRule) bool {
+	isLine := func(rule PAMRule) bool {
 		return rule.Type == "account" && rule.Module == "pam_faillock.so" && !rule.missing()
-	})
+	}
+	line := slices.IndexFunc(rules, isLine)
 	if line < 0 {
 		return path.Join(pamDirs[0], name) + " has no account line of pam_faillock.so"
 	}
+	where := "the account line of pam_faillock.so at " + rules[line].Source
+	complete := true
+	var skipped, unsure string // the first login that passes without the line, and the first that may
 	reached := false
-	complete := r.eachCase(rules, func(i int) []string {
-		switch rules[i].Module {
-		case "pam_deny.so":
-			return refused
-		case "pam_unix.so", "pam_faillock.so":
-			return passed
-		}
-		return opaqueOptions(rules[i])
-	}, func(c *pamCase) {
-		ok, ran := evaluate(rules, "account", c.result)
-		for i := range ran {
-			reached = reached || ok && rules[i].Module == "pam_faillock.so" && !rules[i].missing()
-		}
-	})
-	if !reached && !complete {
-		r.unknownField("faillock", rules[line].Source+": too many modules that may or may not keep a login from this account line")
+	for _, login := range r.logins(name, r.passwordAccounts(), otherAccounts) {
+		complete = r.eachCase(rules, func(i int) []string {
+			rule := rules[i]
+			if o, ok := login.condition(rule); ok {
+				return o
+			}
+			if o, ok := login.plain(rule); ok && rule.Module != "pam_permit.so" {
+				return o
+			}
+			switch rule.Module {
+			case "pam_deny.so":
+				return refused
+			case "pam_unix.so", "pam_faillock.so", "pam_permit.so":
+				return passed
+			}
+			return opaqueOptions(rule)
+		}, func(c *pamCase) {
+			ok, ran := evaluate(rules, "account", c.result)
+			if !ok {
+				return
+			}
+			for i := range ran {
+				if isLine(rules[i]) {
+					reached = true
+					return
+				}
+			}
+			by, opaque := c.decidedBy(rules, login)
+			if by != "" {
+				by = ", when " + by
+			}
+			why := where + " is not reached" + by + login.who() + ": a rule before it ends the stack or jumps over it"
+			if opaque || login.user.unsure {
+				unsure = cmp.Or(unsure, why)
+			} else {
+				skipped = cmp.Or(skipped, why)
+			}
+		}) && complete
 	}
-	if !reached {
-		return "the account line of pam_faillock.so at " + rules[line].Source + " is not reached: a rule before it ends the stack"
+	switch {
+	case skipped != "":
+		return skipped
+	case !complete:
+		r.unknownField("faillock", rules[line].Source+": too many modules that may or may not keep a login from this account line")
+	case unsure != "":
+		r.unknownField("faillock", unsure)
+	case !reached:
+		return where + " is not reached: no login passes the account lines"
 	}
 	return ""
 }
 
-// fileQuality decides whether pam_pwquality rejects weak passwords in a file, and says how often it asks.
+// fileQuality decides whether pam_pwquality rejects weak passwords in a file, and says how often it asks: of several lines, what the one that asks
+// most often has.
 func (r *pamReader) fileQuality(file string, rules []PAMRule) (enforced, retry facts.Setting) {
-	p := r.quality(rules)
-	why := ""
-	switch enforcing := p.Settings["enforcing"]; {
-	case p.Module == "" && len(p.Ignored) > 0:
-		why = p.Ignored[0]
-	case p.Module != "pam_pwquality.so":
-		why = file + " has no password line of pam_pwquality.so"
-	case enforcing.Value == "0":
-		why = "pam_pwquality.so only warns: enforcing is 0 at " + enforcing.Source
+	isLine := func(rule PAMRule) bool { return rule.Type == "password" && rule.Module == "pam_pwquality.so" }
+	no := func(why string) facts.Setting { return facts.Setting{Value: "no", Explicit: true, Source: why} }
+	if !slices.ContainsFunc(rules, isLine) {
+		why := file + " has no password line of pam_pwquality.so"
+		return no(why), facts.Setting{Source: why}
 	}
-	if why != "" {
-		return facts.Setting{Value: "no", Explicit: true, Source: why}, facts.Setting{Source: why}
+	lib, ok := r.pwqualityLibrary()
+	if !ok {
+		r.unknownField("password_quality", "libpwquality not found, so its version, defaults and configuration files are unknown")
 	}
-	addDefaults(p.Settings, map[string]string{"retry": "1"}, "default (pwquality.conf(5))")
-	i := slices.IndexFunc(rules, func(rule PAMRule) bool { return rule.Type == "password" && rule.Module == p.Module })
-	return facts.Setting{Value: "yes", Explicit: true, Source: rules[i].Source}, p.Settings["retry"]
+	conf := r.pwqualityConf(lib)
+	addDefaults(conf, lib.defaults, lib.defaultSource)
+	addDefaults(conf, map[string]string{"retry": "1"}, "default (pwquality.conf(5))")
+	settings := func(rule PAMRule) map[string]facts.Setting {
+		s := maps.Clone(conf)
+		pwqualityArgs(s, lib, rule)
+		return s
+	}
+
+	retry = facts.Setting{Source: file + ": the module pam_pwquality.so is not installed"}
+	warns := ""
+	for _, rule := range rules {
+		if !isLine(rule) || rule.missing() {
+			continue
+		}
+		s := settings(rule)
+		if n := leadingInt(s["retry"].Value); retry.Value == "" || leadingInt(retry.Value) > 0 && (n <= 0 || n > leadingInt(retry.Value)) {
+			retry = s["retry"] // no number of times, such as 0, is the worst
+		}
+		if enforcing := s["enforcing"]; enforcing.Value == "0" {
+			warns = cmp.Or(warns, "pam_pwquality.so only warns: enforcing is 0 at "+enforcing.Source)
+		}
+	}
+	p := PasswordPolicy{}
+	rule, ok := r.rejecting(rules, func(rule PAMRule) bool { return isLine(rule) && settings(rule)["enforcing"].Value != "0" }, "password_quality", &p)
+	switch {
+	case ok:
+		return facts.Setting{Value: "yes", Explicit: true, Source: rule.Source}, retry
+	case len(p.Ignored) > 0:
+		return no(p.Ignored[0]), retry
+	}
+	return no(warns), retry
 }
 
 var wholeNumber = regexp.MustCompile(`^[-+]?[0-9]+$`)

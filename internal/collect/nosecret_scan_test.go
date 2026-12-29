@@ -294,7 +294,7 @@ func noPlanted(t *testing.T, res *engine.Result) string {
 		t.Fatal(err)
 	}
 	// the key file's path names it; the path is not a secret, its content is
-	for _, m := range regexp.MustCompile(`.{0,60}PLANTED[A-Z]*(?:-is-not-a-secret)?.{0,30}`).FindAllString(string(doc), -1) {
+	for _, m := range regexp.MustCompile(`(?i).{0,60}PLANTED[A-Z]*(?:-is-not-a-secret)?.{0,30}`).FindAllString(string(doc), -1) {
 		if !regexp.MustCompile(`PLANTEDKEYPATH-is-not-a-secret`).MatchString(m) {
 			t.Errorf("a planted secret is in the result: %s", m)
 		}
